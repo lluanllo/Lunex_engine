@@ -5,8 +5,11 @@
 #include "Core/Core.h"
 
 #include <glm/glm.hpp>
+#include <functional>
 
 namespace Lunex {
+	class Model;
+	class MaterialInstance;
 
 	class Scene;
 
@@ -33,6 +36,9 @@ namespace Lunex {
 		// ---- Rendering helpers (called by SceneRenderSystem) ----
 		// Mesh particles of the Simple simulation, inside the geometry pass
 		static void SubmitMeshParticles(Scene* scene, entt::registry& registry, bool deferred);
+		// Every particle of Mesh-mode systems: world transform, mesh, material (may be null), emitter entity
+		static void ForEachMeshParticle(Scene* scene,
+			const std::function<void(const glm::mat4&, const Ref<Model>&, const Ref<MaterialInstance>&, int)>& fn);
 		// Sprite particles, after lighting (inside Renderer2D::BeginScene/EndScene)
 		static void DrawBillboards(Scene* scene, entt::registry& registry, const glm::vec3& cameraPosition);
 

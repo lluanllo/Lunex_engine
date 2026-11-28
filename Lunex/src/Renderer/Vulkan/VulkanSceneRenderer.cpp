@@ -17,6 +17,7 @@
 #include "Renderer/Texture.h"
 #include "Renderer/Renderer2DVertex.h"
 #include "Renderer/PostProcess/PostProcessRenderer.h"
+#include "Scene/Systems/ParticleSystem.h"
 #include "Log/Log.h"
 
 #include <shaderc/shaderc.hpp>
@@ -2285,6 +2286,61 @@ void main() {
 				else draws.push_back(d);
 			}
 		}
+		// Mesh particles (one draw per particle, material of the system or the default one)
+		{
+			std::unordered_map<const MaterialInstance*, std::pair<int, VkDescriptorSet>> classic;
+			std::unordered_map<const MaterialInstance*, GraphBinding> graph;
+			ParticleSystem::ForEachMeshParticle(&scene, [&](const glm::mat4& world, const Ref<Model>& model, const Ref<MaterialInstance>& inst, int entityID) {
+				const Ref<MaterialAsset> asset = inst ? inst->GetBaseAsset() : nullptr;
+				GraphBinding gb;
+				int material = 0;
+				VkDescriptorSet set = defaultSet;
+				if (asset && asset->UsesNodeGraph()) {
+					auto it = graph.find(inst.get());
+					if (it == graph.end()) it = graph.emplace(inst.get(), bindGraph(asset, inst.get(), false)).first;
+					gb = it->second;
+				}
+				if (!gb.Pipeline && inst) {
+					auto it = classic.find(inst.get());
+					if (it == classic.end()) {
+						GPUMaterial gm{};
+						const VkDescriptorSet s = FillMaterial(gm, inst->GetUniformData(), asset);
+						it = classic.emplace(inst.get(), std::make_pair(static_cast<int>(materials.size()), s)).first;
+						materials.push_back(gm);
+					}
+					material = it->second.first;
+					set = it->second.second;
+				}
+				for (const auto& mesh : model->GetMeshes()) {
+					const GPUMesh* g = GetMesh(*mesh);
+					if (!g) continue;
+					glm::vec3 mn, mx;
+					Mesh::TransformAABB(world, mesh->GetAABBMin(), mesh->GetAABBMax(), mn, mx);
+					DrawItem d;
+					d.Mesh = g;
+					d.Model = world;
+					d.Entity = entityID;
+					d.BoundsCenter = (mn + mx) * 0.5f;
+					d.BoundsRadius = glm::length(mx - mn) * 0.5f;
+					if ((sunIndex >= 0 || !localCandidates.empty()) && view.Shadows) casters.push_back(d);
+					if (!frustum.IntersectsAABB(mn, mx)) { stats.Culled++; continue; }
+					d.Material = material;
+					d.Textures = set;
+					if (gb.Pipeline) {
+						d.Pipeline = gb.Pipeline;
+						d.BackFaces = gb.BackFaces;
+						d.Textures = gb.Textures;
+						d.ParamsOffset = gb.ParamsOffset;
+					}
+					if (gb.Pipeline && gb.Forward) {
+						d.Distance = glm::length(d.BoundsCenter - view.CameraPosition);
+						transparent.push_back(d);
+					}
+					else draws.push_back(d);
+				}
+			});
+		}
+
 		// Fewer state changes: group by pipeline, then by texture set
 		std::sort(draws.begin(), draws.end(), [](const DrawItem& a, const DrawItem& b) {
 			if (a.Pipeline != b.Pipeline) return a.Pipeline < b.Pipeline;

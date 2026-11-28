@@ -917,7 +917,8 @@ namespace Lunex {
 
 				if (auto particles = entity["ParticleSystemComponent"]) {
 					auto& ps = deserializedEntity.AddComponent<ParticleSystemComponent>();
-#define LNX_READ_FIELD(name) if (particles[#name]) ps.name = particles[#name].as<std::decay_t<decltype(ps.name)>>();
+// A malformed field (hand-edited scene, older format) keeps its default instead of aborting the load
+#define LNX_READ_FIELD(name) if (particles[#name]) { try { ps.name = particles[#name].as<std::decay_t<decltype(ps.name)>>(); } 	catch (const YAML::Exception&) { LNX_LOG_WARN("Particle system: field '{0}' has the wrong type, using the default", #name); } }
 					LNX_PARTICLE_FIELDS(LNX_READ_FIELD)
 #undef LNX_READ_FIELD
 					if (particles["Shape"]) ps.Shape = static_cast<ParticleSystemComponent::EmitterShape>(particles["Shape"].as<int>());

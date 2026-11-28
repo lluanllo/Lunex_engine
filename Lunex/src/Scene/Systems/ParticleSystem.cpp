@@ -301,6 +301,21 @@ namespace Lunex {
 	// RENDERING
 	// ============================================================================
 
+	void ParticleSystem::ForEachMeshParticle(Scene* scene,
+		const std::function<void(const glm::mat4&, const Ref<Model>&, const Ref<MaterialInstance>&, int)>& fn) {
+		auto view = scene->GetAllEntitiesWith<PSC>();
+		for (auto handle : view) {
+			auto& ps = view.get<PSC>(handle);
+			if (ps.Mode != PSC::RenderMode::Mesh || ps.Particles.empty() || !ps.RuntimeMesh) continue;
+			const glm::mat4 emitter = scene->GetWorldTransform(Entity{ handle, scene });
+			for (const auto& p : ps.Particles) {
+				if (p.Entity) continue;   // drawn by its own entity
+				const float t = std::clamp(p.Age / p.Life, 0.0f, 1.0f);
+				fn(ParticleTransform(ps, p, emitter, p.Size * glm::mix(1.0f, ps.EndSizeScale, t)), ps.RuntimeMesh, ps.RuntimeMaterial, static_cast<int>(handle));
+			}
+		}
+	}
+
 	void ParticleSystem::SubmitMeshParticles(Scene* scene, entt::registry& registry, bool deferred) {
 		static MeshComponent& s_Mesh = *new MeshComponent();   // leaked: no GL teardown after the context
 		static MaterialComponent& s_Material = *new MaterialComponent();
