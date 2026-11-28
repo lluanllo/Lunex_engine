@@ -31,6 +31,7 @@ namespace Lunex {
 		class NodePreviewRenderer {
 		public:
 			explicit NodePreviewRenderer(uint32_t tileSize = 128);
+			~NodePreviewRenderer();
 
 			// Re-renders the previews when the graph changed (call outside ImGui, e.g. OnUpdate)
 			void Update(const Graph::NodeGraph& graph);
@@ -56,6 +57,7 @@ namespace Lunex {
 			uint64_t m_Version = 0;
 			uint64_t m_CodeHash = 0;
 			bool m_ShaderFailed = false;
+			uint32_t m_VulkanAtlas = 0;   // ImGui ID of the Vulkan renderer's atlas (Vulkan backend)
 			std::string m_LastError;
 		};
 

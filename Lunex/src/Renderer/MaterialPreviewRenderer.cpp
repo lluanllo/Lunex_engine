@@ -9,6 +9,8 @@
 #include "Scene/Scene.h"
 #include "Scene/Entity.h"
 #include "Scene/Components.h"
+#include "Renderer/Vulkan/VulkanSceneRenderer.h"
+#include "Math/Math.h"
 
 #include <glm/gtc/matrix_transform.hpp>
 #include <glad/glad.h>
@@ -154,6 +156,7 @@ namespace Lunex {
 	}
 
 	uint32_t MaterialPreviewRenderer::GetPreviewTextureID() const {
+		if (RHI::GetCurrentAPI() == RHI::GraphicsAPI::Vulkan) return m_VulkanPreview ? m_VulkanPreview->GetRendererID() : 0;
 		if (m_Framebuffer) {
 			return m_Framebuffer->GetColorAttachmentRendererID();
 		}
@@ -168,9 +171,14 @@ namespace Lunex {
 			return nullptr;
 		}
 
+		if (RHI::GetCurrentAPI() == RHI::GraphicsAPI::Vulkan) {
+			Ref<Texture2D> texture = Texture2D::Create(m_Width, m_Height);
+			return (texture && RenderVulkan(material, *texture)) ? texture : nullptr;
+		}
+
 		// Render the material
 		RenderInternal(material);
-		
+
 		// Copy framebuffer to standalone texture
 		return CopyFramebufferToTexture();
 	}
@@ -284,7 +292,55 @@ namespace Lunex {
 		m_MainLight = lightComp.LightInstance;
 	}
 
+	bool MaterialPreviewRenderer::RenderVulkan(const Ref<MaterialAsset>& material, Texture2D& target) {
+		if (!m_PreviewScene || !m_PreviewModel || !material) return false;
+
+		// Mesh entity of the preview scene (lights are already there)
+		Entity entity{ static_cast<entt::entity>(m_PreviewEntity), m_PreviewScene.get() };
+		if (m_PreviewEntity == 0xFFFFFFFFu || !entity) {
+			entity = m_PreviewScene->CreateEntity("Preview Mesh");
+			entity.AddComponent<MeshComponent>();
+			entity.AddComponent<MaterialComponent>();
+			m_PreviewEntity = static_cast<uint32_t>(static_cast<entt::entity>(entity));
+		}
+		auto& mesh = entity.GetComponent<MeshComponent>();
+		mesh.MeshModel = m_PreviewModel;
+		mesh.Color = glm::vec4(1.0f);
+		auto& matComp = entity.GetComponent<MaterialComponent>();
+		if (!matComp.Instance || matComp.Instance->GetBaseAsset() != material) {
+			matComp.Instance = MaterialInstance::Create(material);
+			matComp.MaterialAssetID = material->GetID();
+		}
+
+		// Same transform as the GL path: auto-rotation around Y, then the framing transform
+		glm::mat4 transform = glm::mat4(1.0f);
+		if (m_AutoRotate) transform = glm::rotate(transform, glm::radians(m_CurrentRotation), glm::vec3(0.0f, 1.0f, 0.0f));
+		transform = transform * m_ModelTransform;
+		auto& tc = entity.GetComponent<TransformComponent>();
+		Math::DecomposeTransform(transform, tc.Translation, tc.Rotation, tc.Scale);
+
+		m_Camera.SetViewportSize(static_cast<float>(m_Width), static_cast<float>(m_Height));
+		VulkanRenderView view;
+		view.Width = m_Width;
+		view.Height = m_Height;
+		view.View = m_Camera.GetViewMatrix();
+		view.Projection = m_Camera.GetProjection();
+		view.CameraPosition = m_Camera.GetPosition();
+		view.DrawSky = false;
+		view.Shadows = false;
+		view.PostProcess = false;
+		// Background is tone mapped + gamma corrected like the rest: approximate the display color
+		view.Background = glm::vec4(glm::pow(glm::vec3(m_BackgroundColor), glm::vec3(2.2f)), 1.0f);
+		return VulkanSceneRenderer::Get().RenderPreview(*m_PreviewScene, view, target);
+	}
+
 	void MaterialPreviewRenderer::RenderInternal(Ref<MaterialAsset> material) {
+		if (RHI::GetCurrentAPI() == RHI::GraphicsAPI::Vulkan) {
+			if (!m_VulkanPreview || m_VulkanPreview->GetWidth() != m_Width || m_VulkanPreview->GetHeight() != m_Height)
+				m_VulkanPreview = Texture2D::Create(m_Width, m_Height);
+			if (m_VulkanPreview) RenderVulkan(material, *m_VulkanPreview);
+			return;
+		}
 		if (!m_PreviewScene || !m_PreviewModel) {
 			LNX_LOG_ERROR("MaterialPreviewRenderer::RenderInternal - Preview scene or model not initialized");
 			return;
@@ -527,6 +583,18 @@ namespace Lunex {
 	bool MaterialPreviewRenderer::SaveThumbnailToDisk(const std::filesystem::path& thumbnailPath, Ref<Texture2D> thumbnail) {
 		if (!thumbnail) {
 			return false;
+		}
+
+		// Vulkan: the image is written by this frame's command buffer: save it once the GPU is done
+		if (RHI::GetCurrentAPI() == RHI::GraphicsAPI::Vulkan) {
+			const std::string file = thumbnailPath.string();
+			VulkanSceneRenderer::ReadbackWhenReady(thumbnail, [file](std::vector<uint8_t>&& pixels, uint32_t w, uint32_t h) {
+				const uint32_t row = w * 4;
+				std::vector<uint8_t> flipped(pixels.size());
+				for (uint32_t y = 0; y < h; y++) memcpy(flipped.data() + y * row, pixels.data() + (h - 1 - y) * row, row);
+				if (!stbi_write_png(file.c_str(), w, h, 4, flipped.data(), w * 4)) LNX_LOG_ERROR("Failed to save thumbnail to disk: {0}", file);
+			});
+			return true;
 		}
 
 		// Get pixel data from texture

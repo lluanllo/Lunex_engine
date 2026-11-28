@@ -25,6 +25,8 @@
 #include <glm/glm.hpp>
 
 #include <cstdint>
+#include <functional>
+#include <string>
 #include <vector>
 
 namespace Lunex {
@@ -44,6 +46,8 @@ namespace Lunex {
 		uint32_t ViewID = 0;
 		bool DrawGrid = true;
 		bool DrawSky = true;
+		// HDR clear color where nothing is drawn (DrawSky = false)
+		glm::vec4 Background{ 0.1f, 0.1f, 0.1f, 1.0f };
 		bool Shadows = true;
 		bool PostProcess = true;
 		// Draw the Renderer2D batches submitted since the last Render (sprites, overlays)
@@ -78,6 +82,24 @@ namespace Lunex {
 		uint32_t GetOutputTextureID(uint32_t viewID = 0) const;
 		// Entity under the pick position of the editor view, a frame or two late (-1 = none)
 		int GetPickedEntity() const { return m_PickedEntity; }
+
+		// ---- Offscreen previews (material / mesh thumbnails, material editor, inspector) ----
+		// Renders `scene` into a free preview slot of this frame (view.ViewID is ignored) and copies
+		// the image into `target` (RGBA8, same GL row order as the viewport). False when every
+		// slot of this frame is taken or no frame is being recorded: try again next frame.
+		bool RenderPreview(Scene& scene, const VulkanRenderView& view, Texture2D& target);
+		// Copy of the last image of a view (recorded in this frame's commands), e.g. to save it
+		Ref<Texture2D> SnapshotOutput(uint32_t viewID);
+		// RGBA8 pixels of `texture` (rows bottom-up), delivered once the GPU finished this frame
+		static void ReadbackWhenReady(const Ref<Texture2D>& texture, std::function<void(std::vector<uint8_t>&&, uint32_t, uint32_t)> done);
+
+		// ---- Material node previews ----
+		// Draws `count` tiles of a preview graph (lnx_preview(target) from CompilePreviews) into an
+		// RGBA8 atlas owned by the renderer for `owner` (cols tiles per row, `tile` pixels each, GL
+		// row order). Returns the ImGui texture ID of the atlas (0 = failed).
+		uint32_t RenderNodePreviews(const void* owner, const std::string& code, uint64_t codeHash, const std::vector<glm::vec4>& params,
+			const std::vector<Ref<Texture2D>>& textures, uint32_t count, uint32_t cols, uint32_t tile);
+		void ReleaseNodePreviews(const void* owner);
 
 		// ---- Renderer2D capture ----
 		void Submit2D(Vulkan2DBatch&& batch);

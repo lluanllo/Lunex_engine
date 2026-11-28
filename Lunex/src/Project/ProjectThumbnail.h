@@ -21,4 +21,8 @@ namespace Lunex::ProjectThumbnail {
 	bool SaveFromTexture(uint32_t glTextureID, uint32_t width, uint32_t height,
 		const std::filesystem::path& outPath, uint32_t maxWidth = 480);
 
+	// Same from RGBA8 pixels in GL row order (first row = bottom), e.g. a Vulkan readback
+	bool SaveFromPixels(const uint8_t* rgba, uint32_t width, uint32_t height,
+		const std::filesystem::path& outPath, uint32_t maxWidth = 480);
+
 }
