@@ -93,7 +93,20 @@ namespace Lunex {
 		// Render helpers
 		// Draws every mesh whose world AABB intersects the light frustum.
 		// cullNearPlane=false keeps casters that sit between the light and the shadow volume (CSM/spot).
-		void RenderShadowCasters(Scene* scene, const glm::mat4& lightVP, bool cullNearPlane);
+		// tinted = false: opaque casters only (transmissive ones cast tinted shadows instead);
+		// tinted = true: transmissive casters only, with their tint in the UBO
+		void RenderShadowCasters(Scene* scene, const glm::mat4& lightVP, bool cullNearPlane, bool tinted = false);
+
+		// ----- Tinted shadows (glass / transmission), OpenGL only -----
+		// Depth + color texture arrays with the same layers as the atlas (half resolution):
+		// light reaching a point behind a transmissive surface is multiplied by its color
+		void EnsureTintTargets(uint32_t resolution, uint32_t layers);
+		void DestroyTintTargets();
+		void RenderTintLayer(Scene* scene, const glm::mat4& lightVP, int layer);
+		uint32_t m_TintDepthTex = 0, m_TintColorTex = 0, m_TintFBO = 0;
+		uint32_t m_TintResolution = 0, m_TintLayers = 0;
+		bool m_TintCastersPresent = false;
+		Ref<Shader> m_TintShader;
 
 	private:
 		ShadowConfig m_Config;
@@ -127,6 +140,7 @@ namespace Lunex {
 			glm::vec4 LightPosAndRange;            // 16 bytes (xyz = pos, w = range)
 			int Skinned = 0;                       // 1 = apply bone palette (SSBO binding 4)
 			int _pad[3] = { 0, 0, 0 };
+			glm::vec4 Tint{ 1.0f };                // ShadowTint.glsl: color let through by the caster
 		};
 
 		// GPU data

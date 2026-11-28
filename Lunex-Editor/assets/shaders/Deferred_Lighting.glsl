@@ -237,6 +237,41 @@ float SampleShadowPCF(float layer, vec2 uv, float compareDepth, float radius, fl
 }
 
 // Find the shadow entry owned by the light at 'lightIndex' (ShadowParams2.z = light index)
+// ---- Tinted shadows: light through glass / transmissive casters (OpenGL renderer) ----
+layout (binding = 17) uniform sampler2DArray u_ShadowTintDepth;
+layout (binding = 18) uniform sampler2DArray u_ShadowTintColor;
+
+vec3 SampleShadowTint(float layer, vec3 projCoords) {
+	if (projCoords.x < 0.0 || projCoords.x > 1.0 || projCoords.y < 0.0 || projCoords.y > 1.0 || projCoords.z > 1.0) return vec3(1.0);
+	vec2 texel = 1.0 / vec2(textureSize(u_ShadowTintDepth, 0).xy);
+	vec3 sum = vec3(0.0);
+	for (int i = 0; i < 4; i++) {
+		vec2 o = (vec2(float(i & 1), float(i >> 1)) - 0.5) * texel * 1.5;
+		vec3 uvl = vec3(projCoords.xy + o, layer);
+		float d = texture(u_ShadowTintDepth, uvl).r;
+		sum += (projCoords.z > d + 0.0015) ? texture(u_ShadowTintColor, uvl).rgb : vec3(1.0);
+	}
+	return sum * 0.25;
+}
+
+vec3 DirectionalShadowTint(int shadowIndex, vec3 fragPos, vec3 normal, float viewDepth) {
+	if (shadowIndex < 0 || shadowIndex >= u_NumShadowLights || viewDepth > u_MaxShadowDistance) return vec3(1.0);
+	ShadowLightData sd = u_Shadows[shadowIndex];
+	int count = clamp(u_CSMCascadeCount, 1, MAX_SHADOW_CASCADES);
+	int cascade = count - 1;
+	for (int c = 0; c < count; c++) { if (viewDepth < u_Cascades[c].SplitDepth) { cascade = c; break; } }
+	float texelWorld = max(u_Cascades[cascade].TexelWorldSize, 1e-4);
+	vec4 lp = sd.ViewProjection[cascade] * vec4(fragPos + normal * texelWorld * 3.0, 1.0);
+	return SampleShadowTint(sd.ShadowParams.z + float(cascade), lp.xyz / lp.w * 0.5 + 0.5);
+}
+
+vec3 SpotShadowTint(int shadowIndex, vec3 fragPos, vec3 normal) {
+	if (shadowIndex < 0 || shadowIndex >= u_NumShadowLights) return vec3(1.0);
+	ShadowLightData sd = u_Shadows[shadowIndex];
+	vec4 lp = sd.ViewProjection[0] * vec4(fragPos + normal * sd.ShadowParams.y, 1.0);
+	return SampleShadowTint(sd.ShadowParams.z, lp.xyz / lp.w * 0.5 + 0.5);
+}
+
 int FindShadowForLight(int lightIndex) {
 	for (int s = 0; s < u_NumShadowLights && s < MAX_SHADOW_LIGHTS; s++) {
 		if (int(u_Shadows[s].ShadowParams2.z + 0.5) == lightIndex) return s;
@@ -473,6 +508,7 @@ vec3 CalculateDirectLighting(vec3 N, vec3 V, vec3 F0, vec3 albedo, float metalli
 			lightRadius = 0.0;
 			if (castsShadows) {
 				shadowFactor = CalculateDirectionalShadow(FindShadowForLight(i), fragPos, N, viewDepth);
+				radiance *= DirectionalShadowTint(FindShadowForLight(i), fragPos, N, viewDepth);
 				g_DirectionalShadowFactor = min(g_DirectionalShadowFactor, shadowFactor);
 			}
 		} else if (lightType == 1) {
@@ -502,6 +538,7 @@ vec3 CalculateDirectLighting(vec3 N, vec3 V, vec3 F0, vec3 albedo, float metalli
 			lightRadius = max(range * 0.08, 0.08);
 			if (castsShadows) {
 				shadowFactor = CalculateSpotShadow(FindShadowForLight(i), fragPos, N);
+				radiance *= SpotShadowTint(FindShadowForLight(i), fragPos, N);
 			}
 		}
 		

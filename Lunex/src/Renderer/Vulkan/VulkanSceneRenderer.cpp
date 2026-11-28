@@ -773,7 +773,8 @@ void main() { oColor = vColor; oEntity = vEntity; }
 			FrameResources Frames[kFramesInFlight];
 		};
 
-		struct GraphPipeline { VkPipeline Pipeline = VK_NULL_HANDLE; bool Failed = false; };
+		// Blended forward materials also get a back-faces pipeline: far side first, then near side
+		struct GraphPipeline { VkPipeline Pipeline = VK_NULL_HANDLE, BackFaces = VK_NULL_HANDLE; bool Failed = false; };
 
 		struct Renderer {
 			bool Initialized = false;
@@ -838,6 +839,7 @@ void main() { oColor = vColor; oEntity = vEntity; }
 			bool DepthBias = false;
 			bool ClipControl = false;          // GL clip space z in [-1, 1]
 			bool DynamicLineWidth = false;
+			VkCullModeFlags Cull = VK_CULL_MODE_NONE;
 			VkPipelineLayout Layout = VK_NULL_HANDLE;
 		};
 
@@ -915,7 +917,7 @@ void main() { oColor = vColor; oEntity = vEntity; }
 
 			VkPipelineRasterizationStateCreateInfo rs{ VK_STRUCTURE_TYPE_PIPELINE_RASTERIZATION_STATE_CREATE_INFO };
 			rs.polygonMode = VK_POLYGON_MODE_FILL;
-			rs.cullMode = VK_CULL_MODE_NONE;     // double sided like the deferred path
+			rs.cullMode = d.Cull;                // double sided like the deferred path (blended glass: two passes)
 			// Same rows as GL (positive viewport) but Vulkan's area formula has the opposite sign:
 			// GL's counter-clockwise front faces are clockwise here
 			rs.frontFace = VK_FRONT_FACE_CLOCKWISE;
@@ -1248,27 +1250,36 @@ void main() { oColor = vColor; oEntity = vEntity; }
 		}
 
 		// Node graph material pipeline: compiled on first use for (code, forward, skinned)
-		VkPipeline GetGraphPipeline(const MaterialGraph::CompiledGraph& compiled, bool forward, bool skinned) {
+		const GraphPipeline& GetGraphPipeline(const MaterialGraph::CompiledGraph& compiled, bool forward, bool skinned) {
 			auto& r = R();
 			const uint64_t key = compiled.CodeHash * 4 + (forward ? 2 : 0) + (skinned ? 1 : 0);
 			GraphPipeline& gp = r.GraphPipes[key];
-			if (gp.Pipeline || gp.Failed) return gp.Pipeline;
+			if (gp.Pipeline || gp.Failed) return gp;
 			const std::string source = std::string(kCommon) + kShading + kGraphHeader + compiled.Code + kGraphMain;
 			char name[64];
 			snprintf(name, sizeof(name), "graph_%016llx_%s.frag", static_cast<unsigned long long>(compiled.CodeHash), forward ? "fwd" : "opq");
 			std::vector<const char*> defines;
 			if (forward) defines.push_back("FORWARD");
 			VkShaderModule fs = Module(Compile(source, shaderc_fragment_shader, name, defines, true));
-			if (!fs) { gp.Failed = true; return VK_NULL_HANDLE; }
+			if (!fs) { gp.Failed = true; return gp; }
 			PipelineDesc d = HDRPass(skinned ? r.MeshSkinVS : r.MeshVS, fs, skinned ? VertexInput::MeshSkinned : VertexInput::Mesh);
-			if (forward) {
+			if (forward && compiled.Blended) {
+				// No depth writes while blending: without the split, the back faces of a glass object
+				// drawn after its front faces covered them (dark faces, Fresnel = 1 from inside)
+				d.DepthWrite = false;
+				d.BlendMode = Blend::Premultiplied;
+				d.Cull = VK_CULL_MODE_FRONT_BIT;
+				gp.BackFaces = CreatePipeline(d);
+				d.Cull = VK_CULL_MODE_BACK_BIT;
+			}
+			else if (forward) {
 				d.DepthWrite = false;
 				d.BlendMode = Blend::Premultiplied;
 			}
 			gp.Pipeline = CreatePipeline(d);
 			gp.Failed = gp.Pipeline == VK_NULL_HANDLE;
 			vkDestroyShaderModule(VulkanContext::Get().GetDevice(), fs, nullptr);
-			return gp.Pipeline;
+			return gp;
 		}
 
 		// Loads the scene HDRI as a mipmapped RGBA16F equirect (max 2048 wide: sky + IBL)
@@ -1425,6 +1436,7 @@ void main() { oColor = vColor; oEntity = vEntity; }
 			bool Skinned = false;
 			VkDescriptorSet Textures = VK_NULL_HANDLE;
 			VkPipeline Pipeline = VK_NULL_HANDLE;   // graph material pipeline (null = classic)
+			VkPipeline BackFaces = VK_NULL_HANDLE;  // blended graph material: far side, drawn first
 			uint32_t ParamsOffset = 0;              // graph params (dynamic offset)
 			float Distance = 0.0f;                  // transparent sorting
 		};
@@ -1456,7 +1468,7 @@ void main() { oColor = vColor; oEntity = vEntity; }
 		}
 
 		// Graph material of an asset for this draw (null pipeline = use the classic path)
-		struct GraphBinding { VkPipeline Pipeline = VK_NULL_HANDLE; VkDescriptorSet Textures = VK_NULL_HANDLE; uint32_t ParamsOffset = 0; bool Forward = false; };
+		struct GraphBinding { VkPipeline Pipeline = VK_NULL_HANDLE, BackFaces = VK_NULL_HANDLE; VkDescriptorSet Textures = VK_NULL_HANDLE; uint32_t ParamsOffset = 0; bool Forward = false; };
 
 		void BindViewport(VkCommandBuffer cmd, uint32_t w, uint32_t h) {
 			// Positive height: NDC -1 -> row 0, so image rows match the GL framebuffer
@@ -1713,7 +1725,9 @@ void main() { oColor = vColor; oEntity = vEntity; }
 			MaterialGraph::GraphRuntime* runtime = asset ? asset->GetGraphRuntime() : nullptr;
 			if (!runtime || !runtime->GetCompiled().IsValid() || !asset->GetNodeGraph()) return gb;
 			gb.Forward = runtime->IsForward();
-			gb.Pipeline = GetGraphPipeline(runtime->GetCompiled(), gb.Forward, skinned);
+			const GraphPipeline& gp = GetGraphPipeline(runtime->GetCompiled(), gb.Forward, skinned);
+			gb.Pipeline = gp.Pipeline;
+			gb.BackFaces = gp.BackFaces;
 			if (!gb.Pipeline) return gb;
 			runtime->GatherData(*asset->GetNodeGraph(), instance ? &instance->GetGraphParameters() : nullptr, paramScratch, texScratch);
 			const size_t aligned = (graphParams.size() + r.StorageAlign - 1) / r.StorageAlign * r.StorageAlign;
@@ -1754,6 +1768,9 @@ void main() { oColor = vColor; oEntity = vEntity; }
 				materials.push_back(gm);
 			}
 			GraphBinding entityGraph[2];   // static / skinned
+			// Glass / transmissive materials let the light through: no opaque shadow
+			MaterialGraph::GraphRuntime* entityRuntime = (entityAsset && entityAsset->UsesNodeGraph()) ? entityAsset->GetGraphRuntime() : nullptr;
+			const bool transmissiveCaster = entityRuntime && entityRuntime->GetCompiled().IsValid() && entityRuntime->GetCompiled().CastsTintedShadow();
 
 			const auto& meshes = mc.MeshModel->GetMeshes();
 			for (size_t i = 0; i < meshes.size(); i++) {
@@ -1767,7 +1784,7 @@ void main() { oColor = vColor; oEntity = vEntity; }
 				d.Skinned = hasBones && mesh->IsSkinned() && g->Bones.Handle;
 				d.BoneOffset = boneOffset;
 				// Off-screen meshes still cast shadows into the view
-				if (sunIndex >= 0 && view.Shadows) casters.push_back(d);
+				if (sunIndex >= 0 && view.Shadows && !transmissiveCaster) casters.push_back(d);
 				glm::vec3 mn, mx;
 				Mesh::TransformAABB(world, mesh->GetAABBMin(), mesh->GetAABBMax(), mn, mx);
 				if (!mesh->IsSkinned() && !frustum.IntersectsAABB(mn, mx)) { stats.Culled++; continue; }
@@ -1792,6 +1809,7 @@ void main() { oColor = vColor; oEntity = vEntity; }
 				}
 				if (gb.Pipeline) {
 					d.Pipeline = gb.Pipeline;
+					d.BackFaces = gb.BackFaces;
 					d.Textures = gb.Textures;
 					d.ParamsOffset = gb.ParamsOffset;
 					stats.GraphDraws++;
@@ -1960,6 +1978,13 @@ void main() { oColor = vColor; oEntity = vEntity; }
 				VkDeviceSize offsets[2] = { 0, 0 };
 				vkCmdBindVertexBuffers(cmd, 0, d.Skinned ? 2 : 1, vbs, offsets);
 				vkCmdBindIndexBuffer(cmd, d.Mesh->Indices.Handle, 0, VK_INDEX_TYPE_UINT32);
+				if (d.BackFaces) {
+					// Far side of the glass first, then the near side over it
+					vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, d.BackFaces);
+					vkCmdDrawIndexed(cmd, d.Mesh->IndexCount, 1, 0, 0, 0);
+					vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, pipeline);
+					stats.DrawCalls++;
+				}
 				vkCmdDrawIndexed(cmd, d.Mesh->IndexCount, 1, 0, 0, 0);
 				stats.DrawCalls++;
 				stats.Triangles += d.Mesh->IndexCount / 3;

@@ -739,6 +739,9 @@ namespace Lunex {
 			else Renderer3D::UnbindEnvironment();
 		}
 		if (s_Data.SceneCopyTex) glBindTextureUnit(16, s_Data.SceneCopyTex);
+		const GLboolean cullWasEnabled = glIsEnabled(GL_CULL_FACE);
+		GLint cullFaceWas = GL_BACK;
+		glGetIntegerv(GL_CULL_FACE_MODE, &cullFaceWas);
 
 		for (const auto& item : queue) {
 			MaterialGraph::GraphRuntime* runtime = item.Asset->GetGraphRuntime();
@@ -758,8 +761,23 @@ namespace Lunex {
 			Ref<Shader> shader = runtime->Bind(MaterialGraph::GraphRuntime::Mode::ForwardHDR, *item.Asset->GetNodeGraph(),
 				item.Instance ? &item.Instance->GetGraphParameters() : nullptr);
 			if (!shader) continue;
-			DrawForwardItem(item);
+			if (item.Blended) {
+				// No depth writes while blending: draw the far side first, then the near side, so the
+				// back faces of a glass object never cover its front faces
+				glEnable(GL_CULL_FACE);
+				glCullFace(GL_FRONT);
+				DrawForwardItem(item);
+				glCullFace(GL_BACK);
+				DrawForwardItem(item);
+			}
+			else {
+				if (cullWasEnabled) glEnable(GL_CULL_FACE); else glDisable(GL_CULL_FACE);
+				glCullFace(cullFaceWas);
+				DrawForwardItem(item);
+			}
 		}
+		if (cullWasEnabled) glEnable(GL_CULL_FACE); else glDisable(GL_CULL_FACE);
+		glCullFace(cullFaceWas);
 		glDisable(GL_BLEND);
 		glDepthMask(GL_TRUE);
 

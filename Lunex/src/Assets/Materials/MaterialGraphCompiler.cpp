@@ -1925,6 +1925,49 @@ vec3 lnx_rotate_axis(vec3 v, vec3 axis, float angle) {
 		}
 	}
 
+	namespace {
+		// Color of the light a surface lets through, from the shader closures feeding the output
+		// (uniform approximation: linked colors count as white). Used for tinted shadows.
+		glm::vec3 ShadowTintOf(const NodeGraph& graph, ID inputPin, int depth = 0) {
+			if (depth > 16) return glm::vec3(0.0f);
+			const Link* link = graph.GetLinkInto(inputPin);
+			if (!link) return glm::vec3(0.0f);
+			const Node* n = graph.FindPinOwner(link->FromPin);
+			if (!n) return glm::vec3(0.0f);
+			if (n->IsReroute()) return n->Inputs.empty() ? glm::vec3(0.0f) : ShadowTintOf(graph, n->Inputs[0].PinID, depth + 1);
+			auto color = [&](const char* name) {
+				const Pin* p = n->FindInput(name);
+				if (!p) return glm::vec3(1.0f);
+				return graph.GetLinkInto(p->PinID) ? glm::vec3(1.0f) : glm::clamp(glm::vec3(p->DefaultValue), glm::vec3(0.0f), glm::vec3(1.0f));
+			};
+			auto value = [&](const char* name, float fallback) {
+				const Pin* p = n->FindInput(name);
+				if (!p) return fallback;
+				return graph.GetLinkInto(p->PinID) ? 0.5f : std::clamp(p->DefaultValue.x, 0.0f, 1.0f);
+			};
+			const std::string& t = n->TypeName;
+			if (t == GlassBSDF || t == RefractionBSDF) return color("Color") * 0.92f;   // ~8% reflected at the surfaces
+			if (t == TransparentBSDF) return color("Color");
+			if (t == PrincipledBSDF) {
+				const float transmission = value("Transmission Weight", 0.0f) * (1.0f - value("Metallic", 0.0f));
+				const float alpha = value("Alpha", 1.0f);
+				return color("Base Color") * transmission * 0.92f * alpha + glm::vec3(1.0f - alpha);
+			}
+			if (t == MixShader) {
+				const Pin* a = n->Inputs.size() > 1 ? &n->Inputs[1] : nullptr;
+				const Pin* b = n->Inputs.size() > 2 ? &n->Inputs[2] : nullptr;
+				const float f = value("Fac", 0.5f);
+				return glm::mix(a ? ShadowTintOf(graph, a->PinID, depth + 1) : glm::vec3(0.0f), b ? ShadowTintOf(graph, b->PinID, depth + 1) : glm::vec3(0.0f), f);
+			}
+			if (t == AddShader) {
+				glm::vec3 sum(0.0f);
+				for (const auto& p : n->Inputs) sum += ShadowTintOf(graph, p.PinID, depth + 1);
+				return glm::min(sum, glm::vec3(1.0f));
+			}
+			return glm::vec3(0.0f);
+		}
+	}
+
 	CompiledGraph Compile(const NodeGraph& graph) {
 		CompiledGraph out;
 		Generator gen(graph, out);
@@ -1938,6 +1981,10 @@ vec3 lnx_rotate_axis(vec3 v, vec3 axis, float angle) {
 		}
 		out.Blended = gen.m_Transmission || method == "Blended" || (method == "Auto" && gen.m_PartialAlpha);
 		out.Forward = out.Blended || gen.m_ShaderToRGB;
+		if (gen.m_Transmission) {
+			if (const Node* o = graph.FindNodeByType(MaterialOutput))
+				if (const Pin* surfacePin = o->FindInput("Surface")) out.ShadowTint = ShadowTintOf(graph, surfacePin->PinID);
+		}
 
 		std::string code;
 		code.reserve(32 * 1024);
