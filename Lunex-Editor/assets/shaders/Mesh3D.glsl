@@ -77,7 +77,7 @@ void main() {
 	}
 	
 	vec4 clipPos = u_ViewProjection * worldPos;
-	v_ViewDepth = clipPos.w; // Linear view-space depth for CSM cascade selection
+	v_ViewDepth = -(u_View * worldPos).z; // linear view depth for CSM cascades (clip.w is 1 in orthographic views)
 	gl_Position = clipPos;
 }
 
@@ -103,6 +103,13 @@ vec3 WeightHeatmap(float w) {
 	               : mix(vec3(0.1, 0.9, 0.2), vec3(1.0, 0.1, 0.05), (w - 0.5) * 2.0);
 }
 layout (location = 8) in float v_ViewDepth;
+
+layout(std140, binding = 0) uniform Camera { mat4 u_ViewProjection; mat4 u_View; mat4 u_Projection; vec3 u_ViewPos; float _cameraPad; } lnx_cam;
+
+// Direction from a surface point to the viewer (orthographic cameras: the same for every point)
+vec3 ViewDirection(vec3 p, vec3 viewPos) {
+	return lnx_cam.u_Projection[3][3] > 0.5 ? normalize(vec3(lnx_cam.u_View[0][2], lnx_cam.u_View[1][2], lnx_cam.u_View[2][2])) : normalize(viewPos - p);
+}
 
 // ============ MATERIAL PROPERTIES ============
 layout(std140, binding = 2) uniform Material {
@@ -354,7 +361,9 @@ float CalculateDirectionalShadowAtDepth(int shadowIndex, vec3 fragPos, vec3 norm
 	}
 
 	// Fade out towards the max shadow distance instead of cutting off
-	float fadeStart = u_MaxShadowDistance * 0.85;
+	// Inside the last cascade (orthographic views shadow a slab far from the eye: not 85% of the max)
+	float lastStart = count > 1 ? u_Cascades[count - 2].SplitDepth : 0.0;
+	float fadeStart = mix(lastStart, u_MaxShadowDistance, 0.7);
 	shadow = mix(shadow, 1.0, clamp((viewDepth - fadeStart) / max(u_MaxShadowDistance - fadeStart, 1e-4), 0.0, 1.0));
 	return shadow;
 }
@@ -953,7 +962,6 @@ layout (binding = 14) uniform sampler2D u_GraphTex10;
 layout (binding = 15) uniform sampler2D u_GraphTex11;
 
 // Engine data for the node graph (same blocks as the vertex stage; instanced to avoid name clashes)
-layout(std140, binding = 0) uniform Camera { mat4 u_ViewProjection; mat4 u_View; mat4 u_Projection; vec3 u_ViewPos; float _cameraPad; } lnx_cam;
 layout(std140, binding = 1) uniform Transform { mat4 u_Transform; mat4 u_NormalMatrix; int u_EntityID; int u_Skinned; int u_DebugBone; } lnx_xf;
 #define LNX_VIEW lnx_cam.u_View
 #define LNX_VIEWPROJ lnx_cam.u_ViewProjection
@@ -967,7 +975,7 @@ layout (binding = 16) uniform sampler2D u_SceneColor;   // opaque scene (mipmapp
 
 // Shader to RGB: full lighting of a closure (forward pass)
 vec3 lnx_light(vec3 albedo, float metallic, float roughness, float specular, vec3 N, float ao) {
-	vec3 V = normalize(u_ViewPos - Input.FragPos);
+	vec3 V = ViewDirection(Input.FragPos, u_ViewPos);
 	roughness = max(roughness, MIN_ROUGHNESS);
 	vec3 F0 = mix(vec3(MIN_DIELECTRIC_F0 * specular * 2.0), albedo, metallic);
 	vec3 c = CalculateDirectLighting(N, V, F0, albedo, metallic, roughness, Input.FragPos, ao);
@@ -1116,7 +1124,7 @@ void main() {
 
 	// ========== PBR LIGHTING ==========
 	
-	vec3 V = normalize(u_ViewPos - Input.FragPos);
+	vec3 V = ViewDirection(Input.FragPos, u_ViewPos);
 	
 	vec3 F0 = vec3(MIN_DIELECTRIC_F0 * specular * 2.0);
 	F0 = mix(F0, albedo, metallic);

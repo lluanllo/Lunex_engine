@@ -111,6 +111,10 @@ namespace Lunex {
 	private:
 		ShadowConfig m_Config;
 		bool m_Enabled = true;
+		// Orthographic views: the eye sits far behind the scene, so the shadowed depth range is
+		// the slab around the focal point instead of [near, MaxShadowDistance]
+		bool m_OrthoView = false;
+		float m_ShadowFar = 0.0f;
 		bool m_Initialized = false;
 
 		// Shadow atlas (RHI resources)

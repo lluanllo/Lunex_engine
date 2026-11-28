@@ -131,6 +131,16 @@ namespace Lunex {
 		float nearClip = camera.GetNearClip();
 		float farClip = camera.GetFarClip();
 
+		m_OrthoView = camera.IsOrthographic();
+		if (m_OrthoView) {
+			// Slab around the focal point, as deep as the visible area is wide
+			const float focalDepth = glm::length(camera.GetFocalPoint() - pos);
+			const float halfH = 1.0f / std::max(std::abs(proj[1][1]), 1e-6f), halfW = 1.0f / std::max(std::abs(proj[0][0]), 1e-6f);
+			const float range = std::clamp(std::max(halfW, halfH) * 1.5f, 2.0f, m_Config.MaxShadowDistance);
+			nearClip = std::max(focalDepth - range, 0.05f);
+			farClip = focalDepth + range;
+		}
+
 		UpdateInternal(scene, view, proj, pos, nearClip, farClip);
 	}
 
@@ -146,11 +156,18 @@ namespace Lunex {
 		float nearClip = 0.1f;
 		float farClip = 1000.0f;
 
+		m_OrthoView = std::abs(proj[3][3] - 1.0f) < 1e-4f;
 		if (std::abs(proj[2][3] + 1.0f) < 0.001f) {
 			float a = proj[2][2];
 			float b = proj[3][2];
 			nearClip = b / (a - 1.0f);
 			farClip = b / (a + 1.0f);
+		}
+		else if (m_OrthoView && std::abs(proj[2][2]) > 1e-8f) {
+			// glm::ortho: P[2][2] = -2/(f-n), P[3][2] = -(f+n)/(f-n)
+			nearClip = std::max((proj[3][2] + 1.0f) / proj[2][2], 0.01f);
+			farClip = std::max((proj[3][2] - 1.0f) / proj[2][2], nearClip + 1.0f);
+			farClip = std::min(farClip, nearClip + m_Config.MaxShadowDistance);
 		}
 
 		UpdateInternal(scene, view, proj, pos, nearClip, farClip);
@@ -371,11 +388,12 @@ namespace Lunex {
 
 			switch (caster.Type) {
 			case ShadowType::Directional_CSM: {
+				m_ShadowFar = m_OrthoView ? cameraFar : std::min(cameraFar, m_Config.MaxShadowDistance);
 				auto cascades = CascadedShadowMap::CalculateCascades(
 					cameraView, cameraProj,
 					caster.Direction,
 					cameraNear,
-					std::min(cameraFar, m_Config.MaxShadowDistance),
+					m_ShadowFar,
 					m_Config.CSMCascadeCount,
 					m_Config.CSMSplitLambda,
 					m_Config.DirectionalResolution
@@ -751,7 +769,7 @@ namespace Lunex {
 
 		m_GPUData.NumShadowLights = static_cast<int>(m_ShadowCasters.size());
 		m_GPUData.CSMCascadeCount = m_Config.CSMCascadeCount;
-		m_GPUData.MaxShadowDistance = m_Config.MaxShadowDistance;
+		m_GPUData.MaxShadowDistance = m_OrthoView && m_ShadowFar > 0.0f ? m_ShadowFar : m_Config.MaxShadowDistance;
 		m_GPUData.DistanceSofteningStart = m_Config.DistanceSofteningStart;
 		m_GPUData.DistanceSofteningMax = m_Config.DistanceSofteningMax;
 		m_GPUData.SkyTintStrength = m_Config.EnableSkyColorTint ? m_Config.SkyTintStrength : 0.0f;

@@ -58,6 +58,8 @@ struct Material { vec4 Albedo; vec4 Emission; vec4 Params; ivec4 Maps; ivec4 Map
 layout(set = 0, binding = 3, std430) readonly buffer Materials { Material M[]; };
 layout(set = 0, binding = 4) uniform sampler2D uEnv;
 layout(set = 0, binding = 5) uniform sampler2DShadow uShadow;
+// Surface to viewer (orthographic cameras: the same direction everywhere)
+vec3 ViewDir(vec3 p) { return F.Proj[3][3] > 0.5 ? normalize(vec3(F.View[0][2], F.View[1][2], F.View[2][2])) : normalize(F.CamPos.xyz - p); }
 layout(set = 0, binding = 6) uniform sampler2D uSceneColor;   // opaque scene (mipmapped) for refraction
 layout(push_constant) uniform Push { mat4 Model; int Material; int Entity; int BoneOffset; int Skinned; } P;
 const float PI = 3.14159265359;
@@ -249,7 +251,7 @@ void main() {
 	roughness = clamp(roughness, 0.045, 1.0);
 	gSubsurface = vec4(m.Subsurface.rgb, m.Extra.x);
 
-	vec3 V = normalize(F.CamPos.xyz - vPos);
+	vec3 V = ViewDir(vPos);
 	vec3 F0 = mix(vec3(0.08 * m.Params.w), albedo.rgb, metallic);
 	vec3 color = Shade(vPos, N, V, albedo.rgb, F0, metallic, roughness, ao);
 	vec3 emission = m.Emission.rgb;
@@ -288,7 +290,7 @@ layout(set = 1, binding = 11) uniform sampler2D u_GraphTex11;
 
 // Shader to RGB: full lighting of a closure
 vec3 lnx_light(vec3 albedo, float metallic, float roughness, float specular, vec3 N, float ao) {
-	vec3 V = normalize(F.CamPos.xyz - vPos);
+	vec3 V = ViewDir(vPos);
 	roughness = max(roughness, 0.045);
 	vec3 F0 = mix(vec3(0.08 * specular), albedo, metallic);
 	return Shade(vPos, N, V, albedo, F0, metallic, roughness, ao);
@@ -314,7 +316,7 @@ void main() {
 	gCoat = clamp(gm.Coat, 0.0, 1.0); gCoatRough = gm.CoatRoughness; gCoatTint = gm.CoatTint;
 	gSheen = clamp(gm.Sheen, 0.0, 1.0); gSheenRough = gm.SheenRoughness; gSheenTint = gm.SheenTint;
 
-	vec3 V = normalize(F.CamPos.xyz - vPos);
+	vec3 V = ViewDir(vPos);
 	vec3 F0 = mix(vec3(0.08 * specular) * gm.SpecularTint, baseColor, metallic);
 	vec3 color = Shade(vPos, N, V, albedo, F0, metallic, roughness, ao) + max(gm.Emission, vec3(0.0));
 #ifdef FORWARD
@@ -1838,6 +1840,10 @@ void main() { oColor = vColor; oEntity = vEntity; }
 		if (shadows) {
 			constexpr float kShadowDistance = 60.0f;
 			const glm::mat4 invVP = glm::inverse(viewProj);
+			const bool ortho = std::abs(view.Projection[3][3] - 1.0f) < 1e-4f;
+			// Orthographic: a slab around the focal depth, as deep as the visible area is wide
+			const float orthoRange = ortho ? std::min(std::max(1.0f / std::max(std::abs(view.Projection[0][0]), 1e-6f),
+				1.0f / std::max(std::abs(view.Projection[1][1]), 1e-6f)) * 1.5f, 200.0f) : 0.0f;
 			glm::vec3 corners[8];
 			int c = 0;
 			for (int y = -1; y <= 1; y += 2)
@@ -1845,9 +1851,17 @@ void main() { oColor = vColor; oEntity = vEntity; }
 					glm::vec4 n = invVP * glm::vec4(x, y, -1.0f, 1.0f);
 					glm::vec4 f = invVP * glm::vec4(x, y, 1.0f, 1.0f);
 					const glm::vec3 np = glm::vec3(n) / n.w, fp = glm::vec3(f) / f.w;
-					const float len = glm::length(fp - np);
-					corners[c++] = np;
-					corners[c++] = np + (fp - np) * std::min(1.0f, kShadowDistance / std::max(len, 1e-4f));
+					const float len = std::max(glm::length(fp - np), 1e-4f);
+					if (ortho) {
+						// The near plane sits at the eye (ortho near = small): depth along the ray ~ distance
+						const float focus = view.FocusDistance > 0.0f ? view.FocusDistance : orthoRange;
+						corners[c++] = np + (fp - np) * std::clamp((focus - orthoRange) / len, 0.0f, 1.0f);
+						corners[c++] = np + (fp - np) * std::clamp((focus + orthoRange) / len, 0.0f, 1.0f);
+					}
+					else {
+						corners[c++] = np;
+						corners[c++] = np + (fp - np) * std::min(1.0f, kShadowDistance / len);
+					}
 				}
 			glm::vec3 center(0.0f);
 			for (const auto& p : corners) center += p;

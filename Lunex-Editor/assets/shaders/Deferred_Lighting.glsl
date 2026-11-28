@@ -50,6 +50,11 @@ layout(std140, binding = 0) uniform Camera {
 	float _cameraPad;
 };
 
+// Direction from a surface point to the viewer (orthographic cameras: the same for every point)
+vec3 ViewDirection(vec3 p) {
+	return u_Projection[3][3] > 0.5 ? normalize(vec3(u_View[0][2], u_View[1][2], u_View[2][2])) : normalize(u_ViewPos - p);
+}
+
 // ============ LIGHTING SYSTEM (SSBO) ============
 #define MAX_LIGHTS 10000
 
@@ -318,7 +323,9 @@ float CalculateDirectionalShadowAtDepth(int shadowIndex, vec3 fragPos, vec3 norm
 	}
 
 	// Fade out towards the max shadow distance instead of cutting off
-	float fadeStart = u_MaxShadowDistance * 0.85;
+	// Inside the last cascade (orthographic views shadow a slab far from the eye: not 85% of the max)
+	float lastStart = count > 1 ? u_Cascades[count - 2].SplitDepth : 0.0;
+	float fadeStart = mix(lastStart, u_MaxShadowDistance, 0.7);
 	shadow = mix(shadow, 1.0, clamp((viewDepth - fadeStart) / max(u_MaxShadowDistance - fadeStart, 1e-4), 0.0, 1.0));
 	return shadow;
 }
@@ -664,11 +671,11 @@ void main() {
 	float specular = positionSpecular.a;
 	
 	// Compute view depth (for CSM cascade selection)
-	vec4 clipPos = u_ViewProjection * vec4(fragPos, 1.0);
-	float viewDepth = clipPos.w;
+	// (clip.w is 1 in orthographic views: use the real view-space depth)
+	float viewDepth = -(u_View * vec4(fragPos, 1.0)).z;
 	
 	// PBR Lighting
-	vec3 V = normalize(u_ViewPos - fragPos);
+	vec3 V = ViewDirection(fragPos);
 	
 	vec3 F0 = vec3(MIN_DIELECTRIC_F0 * specular * 2.0);
 	F0 = mix(F0, albedo, metallic);

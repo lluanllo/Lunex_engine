@@ -82,7 +82,7 @@ void main() {
 	vec3 worldN = normalize(normalRough.rgb * 2.0 - 1.0);
 	vec3 viewPos = (u_View * vec4(posSpec.xyz, 1.0)).xyz;
 	vec3 viewN = normalize(mat3(u_View) * worldN);
-	vec3 V = normalize(-viewPos);
+	vec3 V = u_Projection[3][3] > 0.5 ? vec3(0.0, 0.0, 1.0) : normalize(-viewPos);   // orthographic: parallel rays
 	vec3 R = normalize(reflect(-V, viewN));
 
 	// Rays pointing back at the camera rarely hit anything visible on screen
