@@ -107,6 +107,18 @@ layout(location = 3) in vec3 vTangent;
 layout(location = 4) in vec3 vBitangent;
 layout(location = 0) out vec4 oColor;
 layout(location = 1) out int oEntity;
+#ifndef FORWARD
+// Surface data for screen-space reflections (opaque pass): world normal + roughness, reflection weight
+layout(location = 2) out vec4 oNormalRough;
+layout(location = 3) out vec4 oSpecular;
+void WriteSurface(vec3 N, vec3 V, vec3 F0, float roughness) {
+	float NdotV = max(dot(N, V), 0.0);
+	vec3 Fr = F0 + (max(vec3(1.0 - roughness), F0) - F0) * pow(1.0 - NdotV, 5.0);
+	float glossy = (1.0 - roughness) * (1.0 - roughness);
+	oNormalRough = vec4(N, roughness);
+	oSpecular = vec4(clamp(Fr * glossy, 0.0, 1.0), 1.0);
+}
+#endif
 
 float D_GGX(float NdotH, float r) { float a = r * r; float a2 = a * a; float d = NdotH * NdotH * (a2 - 1.0) + 1.0; return a2 / (PI * d * d); }
 float V_Smith(float NdotV, float NdotL, float r) { float a = r * r; float gv = NdotL * sqrt(NdotV * NdotV * (1.0 - a * a) + a * a); float gl = NdotV * sqrt(NdotL * NdotL * (1.0 - a * a) + a * a); return 0.5 / max(gv + gl, 1e-5); }
@@ -258,6 +270,7 @@ void main() {
 	if (m.Maps2.y != 0) emission *= pow(texture(tEmission, uv).rgb, vec3(2.2));
 	oColor = vec4(color + emission, 1.0);
 	oEntity = P.Entity;
+	WriteSurface(N, V, F0, roughness);
 }
 )GLSL";
 
@@ -334,6 +347,7 @@ void main() {
 	oColor = vec4(color * alpha, alpha);   // premultiplied (blend ONE, ONE_MINUS_SRC_ALPHA)
 #else
 	oColor = vec4(color, 1.0);
+	WriteSurface(N, V, F0, roughness);
 #endif
 	oEntity = P.Entity;
 }
@@ -353,7 +367,11 @@ void main() {
 layout(location = 0) in vec2 vNDC;
 layout(location = 0) out vec4 oColor;
 layout(location = 1) out int oEntity;
+layout(location = 2) out vec4 oNormalRough;
+layout(location = 3) out vec4 oSpecular;
 void main() {
+	oNormalRough = vec4(0.0);
+	oSpecular = vec4(0.0);
 	vec4 a = F.InvViewProj * vec4(vNDC, -1.0, 1.0);
 	vec4 b = F.InvViewProj * vec4(vNDC, 1.0, 1.0);
 	vec3 d = normalize(b.xyz / b.w - a.xyz / a.w);
@@ -538,6 +556,94 @@ void main() {
 	}
 	oColor = vec4(color, 1.0);
 	oEntity = 0;
+}
+)GLSL";
+
+		// ---- Screen-space reflections: view-space march against the depth buffer (same algorithm as the GL pass) ----
+		const char* kSSRFS = R"GLSL(
+#version 450
+// Own copy of the frame block (kCommon also declares the mesh push constants)
+layout(set = 0, binding = 0) uniform FrameData {
+	mat4 View; mat4 Proj; mat4 ViewProj; mat4 InvViewProj;
+	vec4 CamPos; vec4 EnvParams; ivec4 Counts; mat4 LightViewProj;
+	vec4 ShadowParams; vec4 OutlineColor; vec4 Viewport; vec4 Time;
+} F;
+layout(location = 0) in vec2 vNDC;
+layout(location = 0) out vec4 oColor;
+layout(set = 1, binding = 0) uniform sampler2D tNormalRough;
+layout(set = 1, binding = 1) uniform sampler2D tSpecular;
+layout(set = 1, binding = 2) uniform sampler2D tDepth;
+layout(set = 1, binding = 3) uniform sampler2D tColor;
+// A: max distance, thickness, max roughness, intensity. B: x edge fade, y 1 = depth holds GL z (clip control). Flags.x steps
+layout(push_constant) uniform SSRParams { vec4 A; vec4 B; vec4 C; ivec4 Flags; } PP;
+float IGN(vec2 p) { return fract(52.9829189 * fract(dot(p, vec2(0.06711056, 0.00583715)))); }
+vec3 ViewPosAt(vec2 uv, float d) {
+	float z = PP.B.y > 0.5 ? d * 2.0 - 1.0 : d;
+	vec4 w = F.InvViewProj * vec4(uv * 2.0 - 1.0, z, 1.0);
+	return (F.View * vec4(w.xyz / w.w, 1.0)).xyz;
+}
+vec3 ViewPosAt(vec2 uv) { return ViewPosAt(uv, textureLod(tDepth, uv, 0.0).r); }
+vec2 ProjectToUV(vec3 v) { vec4 c = F.Proj * vec4(v, 1.0); return c.xy / c.w * 0.5 + 0.5; }
+void main() {
+	vec2 uv0 = vNDC * 0.5 + 0.5;
+	float depth = textureLod(tDepth, uv0, 0.0).r;
+	vec4 nr = textureLod(tNormalRough, uv0, 0.0);
+	vec3 weight = textureLod(tSpecular, uv0, 0.0).rgb;
+	float roughness = nr.a;
+	if (depth >= 1.0 || dot(nr.xyz, nr.xyz) < 0.01 || roughness > PP.A.z || max(weight.r, max(weight.g, weight.b)) < 0.002) { oColor = vec4(0.0); return; }
+	vec3 viewPos = ViewPosAt(uv0, depth);
+	vec3 viewN = normalize(mat3(F.View) * nr.xyz);
+	vec3 V = F.Proj[3][3] > 0.5 ? vec3(0.0, 0.0, 1.0) : normalize(-viewPos);
+	vec3 R = normalize(reflect(-V, viewN));
+	// Rays pointing back at the camera rarely hit anything visible on screen
+	float facingFade = 1.0 - smoothstep(0.25, 0.6, R.z);
+	if (facingFade <= 0.0) { oColor = vec4(0.0); return; }
+	int steps = max(PP.Flags.x, 1);
+	float stepLen = PP.A.x / float(steps);
+	float jitter = IGN(gl_FragCoord.xy);
+	vec3 origin = viewPos + viewN * 0.02;
+	vec3 prevP = origin, hitP = vec3(0.0);
+	bool hit = false;
+	float traveled = 0.0;
+	for (int i = 1; i <= steps; i++) {
+		traveled = (float(i) - 1.0 + jitter) * stepLen;
+		vec3 p = origin + R * traveled;
+		vec2 uv = ProjectToUV(p);
+		if (any(lessThan(uv, vec2(0.0))) || any(greaterThan(uv, vec2(1.0)))) break;
+		if (p.z > -0.01) break;
+		float d = textureLod(tDepth, uv, 0.0).r;
+		if (d >= 1.0) { prevP = p; continue; }
+		float delta = ViewPosAt(uv, d).z - p.z;
+		if (delta > 0.0 && delta < PP.A.y + stepLen) { hit = true; hitP = p; break; }
+		prevP = p;
+	}
+	if (!hit) { oColor = vec4(0.0); return; }
+	vec3 a = prevP, b = hitP;
+	for (int i = 0; i < 6; i++) { vec3 m = (a + b) * 0.5; if (ViewPosAt(ProjectToUV(m)).z - m.z > 0.0) b = m; else a = m; }
+	vec2 hitUV = ProjectToUV(b);
+	// The coarse test accepts thickness + step: verify (rays passing behind objects stretch otherwise)
+	float hitDelta = ViewPosAt(hitUV).z - b.z;
+	if (hitDelta > PP.A.y) { oColor = vec4(0.0); return; }
+	float hitFade = 1.0 - smoothstep(PP.A.y * 0.35, PP.A.y, hitDelta);
+	vec3 hitN = normalize(mat3(F.View) * textureLod(tNormalRough, hitUV, 0.0).xyz);
+	if (dot(hitN, R) > 0.0) { oColor = vec4(0.0); return; }
+	vec2 edge = smoothstep(vec2(0.0), vec2(PP.B.x), hitUV) * smoothstep(vec2(0.0), vec2(PP.B.x), 1.0 - hitUV);
+	float confidence = edge.x * edge.y * (1.0 - smoothstep(0.6, 1.0, traveled / PP.A.x)) *
+		(1.0 - smoothstep(PP.A.z * 0.5, PP.A.z, roughness)) * facingFade * hitFade;
+	oColor = vec4(textureLod(tColor, hitUV, 0.0).rgb * weight * confidence * PP.A.w, confidence);
+}
+)GLSL";
+
+		// 3x3 filter of the jittered march, added onto the HDR image. A.xy = SSR texel
+		const char* kSSRApplyFS = R"GLSL(
+void main() {
+	vec2 uv = vNDC * 0.5 + 0.5;
+	vec2 t = PP.A.xy * 1.5;
+	vec3 s = vec3(0.0);
+	for (int y = -1; y <= 1; y++)
+		for (int x = -1; x <= 1; x++)
+			s += texture(tSrc, uv + vec2(x, y) * t).rgb * ((x == 0 && y == 0) ? 0.25 : 0.09375);
+	oColor = vec4(s, 1.0);
 }
 )GLSL";
 
@@ -828,6 +934,7 @@ void main() {
 
 		struct ViewTargets {
 			Ref<VulkanTexture2D> HDR, Entity, Depth, Output, Mask, SceneColor;
+			Ref<VulkanTexture2D> NormalRough, Specular, SSR;   // opaque surface data + reflections
 			std::vector<Ref<VulkanTexture2D>> Bloom;
 			uint32_t Width = 0, Height = 0;
 			FrameResources Frames[kFramesInFlight];
@@ -846,6 +953,9 @@ void main() {
 			VkPipeline ShadowPipe = VK_NULL_HANDLE, ShadowSkinnedPipe = VK_NULL_HANDLE, OutlinePipe = VK_NULL_HANDLE;
 			VkPipeline MaskPipe = VK_NULL_HANDLE, MaskSkinnedPipe = VK_NULL_HANDLE;
 			VkPipeline BloomDownPipe = VK_NULL_HANDLE, BloomUpPipe = VK_NULL_HANDLE, CompositePipe = VK_NULL_HANDLE;
+			VkPipeline SSRPipe = VK_NULL_HANDLE, SSRApplyPipe = VK_NULL_HANDLE;
+			VkDescriptorSetLayout SSRSetLayout = VK_NULL_HANDLE;
+			VkPipelineLayout SSRLayout = VK_NULL_HANDLE;
 			VkPipeline Pipes2D[48] = {};
 			VkShaderModule Modules2D[6] = {};   // quad, circle, line: vs, fs
 			VkShaderModule MeshVS = VK_NULL_HANDLE, MeshSkinVS = VK_NULL_HANDLE;
@@ -1071,6 +1181,13 @@ void main() {
 			d.Layout = R().Layout;
 			return d;
 		}
+		// Opaque pass: HDR + entity + surface data for screen-space reflections
+		PipelineDesc OpaquePass(VkShaderModule vs, VkShaderModule fs, VertexInput input) {
+			PipelineDesc d = HDRPass(vs, fs, input);
+			d.Colors.push_back(kHDRFormat);   // world normal + roughness
+			d.Colors.push_back(kLDRFormat);   // reflection weight
+			return d;
+		}
 		// Composite / overlay pass attachments (8-bit output + entity IDs + depth)
 		PipelineDesc LDRPass(VkShaderModule vs, VkShaderModule fs) {
 			PipelineDesc d;
@@ -1179,10 +1296,10 @@ void main() {
 				postVS, bloomDownFS, bloomUpFS, compositeFS, r.Modules2D[0], r.Modules2D[1], r.Modules2D[2], r.Modules2D[3], r.Modules2D[4], r.Modules2D[5] };
 			for (VkShaderModule m : all) if (!m) return false;
 
-			r.MeshPipe = CreatePipeline(HDRPass(r.MeshVS, meshFS, VertexInput::Mesh));
-			r.SkinnedPipe = CreatePipeline(HDRPass(r.MeshSkinVS, meshFS, VertexInput::MeshSkinned));
+			r.MeshPipe = CreatePipeline(OpaquePass(r.MeshVS, meshFS, VertexInput::Mesh));
+			r.SkinnedPipe = CreatePipeline(OpaquePass(r.MeshSkinVS, meshFS, VertexInput::MeshSkinned));
 			{
-				PipelineDesc d = HDRPass(fullVS, skyFS, VertexInput::None);
+				PipelineDesc d = OpaquePass(fullVS, skyFS, VertexInput::None);
 				d.DepthWrite = false;
 				d.DepthCompare = VK_COMPARE_OP_LESS_OR_EQUAL;
 				d.ClipControl = false;
@@ -1234,6 +1351,26 @@ void main() {
 				c.Depth = kDepthFormat;
 				c.Layout = r.PostLayout;
 				r.CompositePipe = CreatePipeline(c);
+			}
+			{
+				r.SSRSetLayout = SamplerLayout(4, false);
+				r.SSRLayout = PipelineLayout({ r.Set0Layout, r.SSRSetLayout }, sizeof(PostPush), VK_SHADER_STAGE_FRAGMENT_BIT);
+				VkShaderModule ssrFS = Module(Compile(kSSRFS, shaderc_fragment_shader, "ssr.frag"));
+				VkShaderModule applyFS = Module(Compile(post + kSSRApplyFS, shaderc_fragment_shader, "ssr_apply.frag"));
+				if (ssrFS && applyFS) {
+					PipelineDesc d;
+					d.VS = fullVS; d.FS = ssrFS;
+					d.Colors = { kHDRFormat };
+					d.Layout = r.SSRLayout;
+					r.SSRPipe = CreatePipeline(d);
+					PipelineDesc a;
+					a.VS = postVS; a.FS = applyFS;
+					a.Colors = { kHDRFormat };
+					a.BlendMode = Blend::Additive;
+					a.Layout = r.PostLayout;
+					r.SSRApplyPipe = CreatePipeline(a);
+				}
+				for (VkShaderModule m : { ssrFS, applyFS }) if (m) vkDestroyShaderModule(dev, m, nullptr);
 			}
 			for (VkShaderModule m : { meshFS, fullVS, skyFS, gridFS, shadowVS, shadowSkinVS, outlineFS, maskVS, maskSkinVS, maskFS, postVS, bloomDownFS, bloomUpFS, compositeFS })
 				vkDestroyShaderModule(dev, m, nullptr);
@@ -1327,7 +1464,8 @@ void main() {
 			if (forward) defines.push_back("FORWARD");
 			VkShaderModule fs = Module(Compile(source, shaderc_fragment_shader, name, defines, true));
 			if (!fs) { gp.Failed = true; return gp; }
-			PipelineDesc d = HDRPass(skinned ? r.MeshSkinVS : r.MeshVS, fs, skinned ? VertexInput::MeshSkinned : VertexInput::Mesh);
+			PipelineDesc d = forward ? HDRPass(skinned ? r.MeshSkinVS : r.MeshVS, fs, skinned ? VertexInput::MeshSkinned : VertexInput::Mesh)
+				: OpaquePass(skinned ? r.MeshSkinVS : r.MeshVS, fs, skinned ? VertexInput::MeshSkinned : VertexInput::Mesh);
 			if (forward && compiled.Blended) {
 				// No depth writes while blending: without the split, the back faces of a glass object
 				// drawn after its front faces covered them (dark faces, Fresnel = 1 from inside)
@@ -1396,9 +1534,12 @@ void main() {
 			t.SceneColor.reset();
 			t.Bloom.clear();
 			if (t.HDR) {
-				for (auto* tex : { &t.HDR, &t.Entity, &t.Depth, &t.Output, &t.Mask }) (*tex)->Resize(w, h);
+				for (auto* tex : { &t.HDR, &t.Entity, &t.Depth, &t.Output, &t.Mask, &t.NormalRough, &t.Specular, &t.SSR }) (*tex)->Resize(w, h);
 				return;
 			}
+			t.NormalRough = CreateRef<VulkanTexture2D>(RHI::TextureDesc::RenderTarget(w, h, RHI::TextureFormat::RGBA16F));
+			t.Specular = CreateRef<VulkanTexture2D>(RHI::TextureDesc::RenderTarget(w, h, RHI::TextureFormat::RGBA8));
+			t.SSR = CreateRef<VulkanTexture2D>(RHI::TextureDesc::RenderTarget(w, h, RHI::TextureFormat::RGBA16F));
 			t.HDR = CreateRef<VulkanTexture2D>(RHI::TextureDesc::RenderTarget(w, h, RHI::TextureFormat::RGBA16F));
 			t.Entity = CreateRef<VulkanTexture2D>(RHI::TextureDesc::RenderTarget(w, h, RHI::TextureFormat::R32I));
 			t.Depth = CreateRef<VulkanTexture2D>(RHI::TextureDesc::RenderTarget(w, h, RHI::TextureFormat::Depth32F));
@@ -2297,24 +2438,88 @@ void main() {
 		// 2. Opaque HDR pass
 		vt.HDR->Transition(cmd, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL);
 		vt.Entity->Transition(cmd, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL);
+		vt.NormalRough->Transition(cmd, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL);
+		vt.Specular->Transition(cmd, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL);
 		vt.Depth->Transition(cmd, VK_IMAGE_LAYOUT_DEPTH_ATTACHMENT_OPTIMAL);
-		VkRenderingAttachmentInfo hdrColors[2] = {
+		VkRenderingAttachmentInfo hdrColors[4] = {
 			Attachment(vt.HDR.get(), VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, true),
 			Attachment(vt.Entity.get(), VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, true),
+			Attachment(vt.NormalRough.get(), VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, true),
+			Attachment(vt.Specular.get(), VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, true),
 		};
 		hdrColors[0].clearValue.color = { { view.Background.r, view.Background.g, view.Background.b, view.Background.a } };
 		hdrColors[1].clearValue.color.int32[0] = -1;
 		VkRenderingAttachmentInfo depth = Attachment(vt.Depth.get(), VK_IMAGE_LAYOUT_DEPTH_ATTACHMENT_OPTIMAL, true);
 		depth.clearValue.depthStencil = { 1.0f, 0 };
-		BeginPass(cmd, W, H, hdrColors, 2, &depth);
+		BeginPass(cmd, W, H, hdrColors, 4, &depth);
 		vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, r.Layout, 0, 1, &fr.Set0, 0, nullptr);
 		drawMeshes(draws);
 		stats.Meshes = static_cast<uint32_t>(draws.size() + transparent.size());
 		if (view.DrawSky) { vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, r.SkyPipe); vkCmdDraw(cmd, 3, 1, 0, 0); }
 		vkCmdEndRendering(cmd);
 
+		// 2b. Screen-space reflections of the opaque scene (march + filtered add onto the HDR image)
+		const PostProcessConfig& ppConfig = PostProcessRenderer::GetConfig();
+		const bool ssr = view.PostProcess && ppConfig.EnableSSR && r.SSRPipe && r.SSRApplyPipe && W >= 16 && H >= 16;
+		if (ssr) {
+			CopySceneColor(cmd, vt);
+			vt.NormalRough->Transition(cmd, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
+			vt.Specular->Transition(cmd, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
+			vt.Depth->Transition(cmd, VK_IMAGE_LAYOUT_DEPTH_STENCIL_READ_ONLY_OPTIMAL);
+			VkDescriptorSet ssrSet = VK_NULL_HANDLE;
+			{
+				VkDescriptorSetAllocateInfo alloc{ VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO };
+				alloc.descriptorPool = fr.Pool;
+				alloc.descriptorSetCount = 1;
+				alloc.pSetLayouts = &r.SSRSetLayout;
+				vkAllocateDescriptorSets(dev, &alloc, &ssrSet);
+			}
+			if (ssrSet) {
+				const VkSampler nearest = ctx.GetSampler(VK_FILTER_NEAREST, VK_SAMPLER_MIPMAP_MODE_NEAREST, VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE);
+				const VkSampler linear = ctx.GetSampler(VK_FILTER_LINEAR, VK_SAMPLER_MIPMAP_MODE_LINEAR, VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE);
+				VkDescriptorImageInfo images[4] = {
+					{ nearest, vt.NormalRough->GetView(), VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL },
+					{ nearest, vt.Specular->GetView(), VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL },
+					{ nearest, vt.Depth->GetView(), VK_IMAGE_LAYOUT_DEPTH_STENCIL_READ_ONLY_OPTIMAL },
+					{ linear, GetSceneColor(vt)->GetView(), VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL },
+				};
+				VkWriteDescriptorSet writes[4];
+				for (uint32_t i = 0; i < 4; i++)
+					writes[i] = { VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, nullptr, ssrSet, i, 0, 1, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, &images[i], nullptr, nullptr };
+				vkUpdateDescriptorSets(dev, 4, writes, 0, nullptr);
+
+				vt.SSR->Transition(cmd, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL);
+				VkRenderingAttachmentInfo ssrTarget = Attachment(vt.SSR.get(), VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, true);
+				ssrTarget.clearValue.color = { { 0.0f, 0.0f, 0.0f, 0.0f } };
+				BeginPass(cmd, W, H, &ssrTarget, 1, nullptr);
+				vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, r.SSRPipe);
+				vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, r.SSRLayout, 0, 1, &fr.Set0, 0, nullptr);
+				vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, r.SSRLayout, 1, 1, &ssrSet, 0, nullptr);
+				PostPush push{ glm::vec4(std::max(ppConfig.SSRMaxDistance, 0.1f), std::max(ppConfig.SSRThickness, 0.001f), ppConfig.SSRMaxRoughness, ppConfig.SSRIntensity),
+					glm::vec4(0.1f, ctx.HasDepthClipControl() ? 1.0f : 0.0f, 0.0f, 0.0f), {}, glm::ivec4(std::clamp(ppConfig.SSRMaxSteps, 8, 256), 0, 0, 0) };
+				vkCmdPushConstants(cmd, r.SSRLayout, VK_SHADER_STAGE_FRAGMENT_BIT, 0, sizeof(push), &push);
+				vkCmdDraw(cmd, 3, 1, 0, 0);
+				vkCmdEndRendering(cmd);
+
+				// Filtered add onto the opaque HDR image
+				vt.SSR->Transition(cmd, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
+				vt.HDR->Transition(cmd, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL);
+				VkRenderingAttachmentInfo hdrTarget = Attachment(vt.HDR.get(), VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, false);
+				BeginPass(cmd, W, H, &hdrTarget, 1, nullptr);
+				vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, r.SSRApplyPipe);
+				VkDescriptorSet applySet = PostSet(fr, vt.SSR.get(), nullptr);
+				vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, r.PostLayout, 0, 1, &applySet, 0, nullptr);
+				PostPush applyPush{ glm::vec4(1.0f / W, 1.0f / H, 0.0f, 0.0f), {}, {}, {} };
+				vkCmdPushConstants(cmd, r.PostLayout, VK_SHADER_STAGE_FRAGMENT_BIT, 0, sizeof(applyPush), &applyPush);
+				vkCmdDraw(cmd, 3, 1, 0, 0);
+				vkCmdEndRendering(cmd);
+			}
+			vt.Depth->Transition(cmd, VK_IMAGE_LAYOUT_DEPTH_ATTACHMENT_OPTIMAL);
+		}
+
 		// 3. Transparent HDR pass: refraction source, sorted glass / blended graph materials, 2D scene batches
 		if (needSceneColor || scene2D) {
+			// (again after SSR: glass refracts the reflections too)
 			if (needSceneColor) CopySceneColor(cmd, vt);
 			vt.HDR->Transition(cmd, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL);
 			hdrColors[0].loadOp = hdrColors[1].loadOp = VK_ATTACHMENT_LOAD_OP_LOAD;
