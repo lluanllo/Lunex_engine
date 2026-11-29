@@ -307,9 +307,10 @@ namespace Lunex::Graph {
 		try {
 			const YAML::Node data = YAML::Load(fileText);
 			if (!data || !data.IsMap()) return result;
-			const bool isAsset = static_cast<bool>(data["NodeGraph"]);
+			const char* key = data["NodeGraph"] ? "NodeGraph" : data["Graph"] ? "Graph" : nullptr;   // material / blueprint
+			const bool isAsset = key != nullptr;
 			NodeGraph source(registry);
-			if (!source.Deserialize(isAsset ? data["NodeGraph"] : data)) return result;
+			if (!source.Deserialize(isAsset ? data[key] : data)) return result;
 			std::function<void(const NodeGraph&)> collect = [&](const NodeGraph& g) {
 				for (const auto& n : g.m_Nodes) {
 					if (!n.IsGroup()) continue;
@@ -454,8 +455,10 @@ namespace Lunex::Graph {
 			}
 		}
 
-		// One link per input
-		m_Links.erase(std::remove_if(m_Links.begin(), m_Links.end(), [&](const Link& l) { return l.ToPin == to; }), m_Links.end());
+		// One link per input (execution inputs take as many as needed: several branches can end in the same node)
+		const Pin* into = FindPin(to);
+		const bool flow = into && into->Type == PinType::Flow && !(FindPinOwner(to) && FindPinOwner(to)->IsReroute());
+		m_Links.erase(std::remove_if(m_Links.begin(), m_Links.end(), [&](const Link& l) { return l.ToPin == to && (!flow || l.FromPin == from); }), m_Links.end());
 		m_Links.push_back({ NextID(), from, to });
 
 		// Reroutes take the type of their source (link colors, compatibility further down)

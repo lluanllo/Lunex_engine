@@ -1351,11 +1351,12 @@ namespace Lunex {
 	// Runs a .lublueprint node graph on this entity in Play mode (BlueprintSystem)
 	struct BlueprintComponent {
 		std::string BlueprintPath;                 // relative to the asset directory when possible
+		std::map<std::string, std::string> Values; // exposed variables changed on this entity
 		std::shared_ptr<void> Runtime;             // Blueprint::Instance (not serialized, not copied)
 
 		BlueprintComponent() = default;
-		BlueprintComponent(const BlueprintComponent& other) : BlueprintPath(other.BlueprintPath) {}
-		BlueprintComponent& operator=(const BlueprintComponent& other) { BlueprintPath = other.BlueprintPath; Runtime.reset(); return *this; }
+		BlueprintComponent(const BlueprintComponent& other) : BlueprintPath(other.BlueprintPath), Values(other.Values) {}
+		BlueprintComponent& operator=(const BlueprintComponent& other) { BlueprintPath = other.BlueprintPath; Values = other.Values; Runtime.reset(); return *this; }
 	};
 
 	// ========================================================================

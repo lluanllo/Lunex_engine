@@ -35,6 +35,7 @@ namespace Lunex {
 
 		// Scene change requested by a script (LoadScene). Returns true once per request.
 		static bool ConsumePendingSceneLoad(std::string& outScenePath);
+		static void RequestSceneLoad(const std::string& scenePath);
 
 	private:
 		// Contexto del engine para scripts

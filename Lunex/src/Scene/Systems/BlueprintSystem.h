@@ -4,6 +4,10 @@
 #include "Scene/Core/SceneContext.h"
 #include "Core/Core.h"
 
+#include <glm/glm.hpp>
+
+#include <map>
+
 namespace Lunex {
 
 	/**
@@ -23,6 +27,10 @@ namespace Lunex {
 		SceneSystemPriority GetPriority() const override { return SceneSystemPriority::Script; }
 
 	private:
+		struct Contact { glm::vec3 Point{ 0.0f }, Normal{ 0.0f }; };
+		void UpdateCollisions();
+
+		std::map<std::pair<uint32_t, uint32_t>, Contact> m_Contacts;   // touching now (entity handles)
 		bool m_Running = false;
 		static inline std::string s_Name = "BlueprintSystem";
 	};

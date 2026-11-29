@@ -1153,6 +1153,7 @@ m_MenuBarPanel.SetOnOpenOutlinePreferencesCallback([this]() { m_OutlinePreferenc
 		m_PropertiesPanel.OnImGuiRender();
 		m_ContentBrowserPanel.OnImGuiRender();
 		m_MaterialGraphPanel.OnImGuiRender();
+		m_BlueprintEditorPanel.SetContext(m_ActiveScene);
 		m_BlueprintEditorPanel.OnImGuiRender();
 		m_AudioMixerPanel.OnImGuiRender();
 		m_AudioEditorPanel.OnImGuiRender();

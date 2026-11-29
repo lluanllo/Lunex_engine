@@ -1,116 +1,25 @@
 #include "stpch.h"
 #include "Blueprint.h"
-
-#include "Scene/Scene.h"
-#include "Scene/Entity.h"
-#include "Scene/Components.h"
-#include "Physics/Components/RigidBodyComponent.h"
-#include "Core/Input.h"
-#include "Log/Log.h"
+#include "BlueprintExec.h"
 
 #include <yaml-cpp/yaml.h>
 
+#include <algorithm>
 #include <fstream>
-#include <functional>
 #include <glm/gtc/constants.hpp>
 
 namespace Lunex::Blueprint {
 
 	using namespace Graph;
+	using namespace Detail;
 
-	// ============================================================================
-	// EXECUTION CONTEXT
-	// ============================================================================
-
-	namespace {
-		struct Exec;
-		using RunFn = std::function<void(Exec&, const Node&, const std::string& entered)>;
-
+	namespace Detail {
 		std::unordered_map<std::string, RunFn>& Impls() {
 			static std::unordered_map<std::string, RunFn> impls;
 			return impls;
 		}
 
-		bool IsPure(const Node& n) {
-			for (const auto& p : n.Inputs) if (p.Type == PinType::Flow) return false;
-			for (const auto& p : n.Outputs) if (p.Type == PinType::Flow) return false;
-			return true;
-		}
-
-		struct Exec {
-			Scene* SceneRef = nullptr;
-			Entity Self;
-			const NodeGraph& G;
-			Instance& Inst;
-			float DeltaTime = 0.0f;
-			int Budget = 20000;                       // runaway loop guard
-			std::unordered_map<ID, Value> Out;        // output pin -> value
-
-			Exec(Scene* scene, Entity self, const NodeGraph& g, Instance& inst, float dt)
-				: SceneRef(scene), Self(self), G(g), Inst(inst), DeltaTime(dt) {}
-
-			Value In(const Node& n, const char* name) {
-				const Pin* pin = n.FindInput(name);
-				if (!pin) return {};
-				if (G.GetLinkInto(pin->PinID)) {
-					// Reroutes are walked through
-					const auto [src, srcPin] = G.GetSource(pin->PinID);
-					if (!src || !srcPin) return {};
-					if (IsPure(*src)) {
-						auto it = Impls().find(src->TypeName);
-						if (it != Impls().end() && --Budget > 0) it->second(*this, *src, "");
-					}
-					auto v = Out.find(srcPin->PinID);
-					return v != Out.end() ? v->second : Value{};
-				}
-				Value v;
-				v.V = pin->DefaultValue;
-				v.S = pin->StringValue;
-				return v;
-			}
-			float F(const Node& n, const char* name) { return In(n, name).V.x; }
-			int I(const Node& n, const char* name) { return static_cast<int>(std::round(In(n, name).V.x)); }
-			bool B(const Node& n, const char* name) { return In(n, name).V.x != 0.0f; }
-			glm::vec3 V3(const Node& n, const char* name) { return glm::vec3(In(n, name).V); }
-			glm::vec4 C(const Node& n, const char* name) { return In(n, name).V; }
-			std::string S(const Node& n, const char* name) {
-				Value v = In(n, name);
-				if (!v.S.empty()) return v.S;
-				char buf[64]; snprintf(buf, sizeof(buf), "%g", v.V.x);
-				return buf;
-			}
-			Entity E(const Node& n, const char* name = "Target") {
-				const Value v = In(n, name);
-				if (v.Entity == 0) return Self;
-				return SceneRef->GetEntityByUUID(UUID(v.Entity));
-			}
-
-			void Set(const Node& n, const char* outName, const Value& v) {
-				if (const Pin* p = n.FindOutput(outName)) Out[p->PinID] = v;
-			}
-			void SetF(const Node& n, const char* outName, float f) { Value v; v.V = glm::vec4(f); Set(n, outName, v); }
-			void SetV(const Node& n, const char* outName, const glm::vec3& f) { Value v; v.V = glm::vec4(f, 0.0f); Set(n, outName, v); }
-			void SetB(const Node& n, const char* outName, bool b) { SetF(n, outName, b ? 1.0f : 0.0f); }
-
-			// Follow an execution output
-			void Then(const Node& n, const char* execOut = "Then") {
-				const Pin* out = n.FindOutput(execOut);
-				if (!out) return;
-				for (const auto& [target, entered] : G.GetTargets(out->PinID))
-					if (target && entered) Run(*target, entered->Name);
-			}
-
-			void Run(const Node& n, const std::string& entered) {
-				if (--Budget <= 0) return;
-				auto it = Impls().find(n.TypeName);
-				if (it != Impls().end()) it->second(*this, n, entered);
-			}
-		};
-
-		std::string Prop(const Node& n, const char* key, const char* fallback = "") {
-			auto it = n.Properties.find(key);
-			return it != n.Properties.end() ? it->second : fallback;
-		}
+		std::vector<uint64_t>& PendingDestroy() { static std::vector<uint64_t> list; return list; }
 
 		MaterialInstance* UniqueMaterial(Entity e) {
 			if (!e || !e.HasComponent<MaterialComponent>()) return nullptr;
@@ -125,15 +34,23 @@ namespace Lunex::Blueprint {
 			return static_cast<RigidBodyComponent*>(e.GetComponent<Rigidbody3DComponent>().RuntimeBody);
 		}
 
+		Entity FindByName(Scene& scene, const std::string& name) {
+			auto view = scene.GetAllEntitiesWith<TagComponent>();
+			for (auto h : view) if (view.get<TagComponent>(h).Tag == name) return Entity(h, &scene);
+			return {};
+		}
+
 		// Keys offered in the drop-downs (Lunex key codes = GLFW)
-		const std::vector<std::pair<std::string, int>>& Keys() {
+		static const std::vector<std::pair<std::string, int>>& Keys() {
 			static const std::vector<std::pair<std::string, int>> keys = [] {
 				std::vector<std::pair<std::string, int>> k = {
-					{ "Space", 32 }, { "Enter", 257 }, { "Escape", 256 }, { "Tab", 258 }, { "Left Shift", 340 }, { "Left Ctrl", 341 },
-					{ "Up", 265 }, { "Down", 264 }, { "Left", 263 }, { "Right", 262 },
+					{ "Space", 32 }, { "Enter", 257 }, { "Escape", 256 }, { "Tab", 258 }, { "Backspace", 259 }, { "Delete", 261 },
+					{ "Left Shift", 340 }, { "Left Ctrl", 341 }, { "Left Alt", 342 }, { "Right Shift", 344 }, { "Right Ctrl", 345 },
+					{ "Up", 265 }, { "Down", 264 }, { "Left", 263 }, { "Right", 262 }, { "Home", 268 }, { "End", 269 }, { "Page Up", 266 }, { "Page Down", 267 },
 				};
 				for (char c = 'A'; c <= 'Z'; c++) k.push_back({ std::string(1, c), static_cast<int>(c) });
 				for (char c = '0'; c <= '9'; c++) k.push_back({ std::string(1, c), static_cast<int>(c) });
+				for (int i = 1; i <= 12; i++) k.push_back({ "F" + std::to_string(i), 289 + i });
 				return k;
 			}();
 			return keys;
@@ -146,12 +63,14 @@ namespace Lunex::Blueprint {
 		}
 		bool KeyDown(int code) { return Input::IsKeyPressed(static_cast<KeyCode>(code)); }
 
-		// ---- Pin builders ----
-		Pin P(const char* name, PinType t, const glm::vec4& def = glm::vec4(0.0f)) { Pin p; p.Name = name; p.Type = t; p.DefaultValue = def; return p; }
-		Pin FlowIn(const char* name = "In") { Pin p = P(name, PinType::Flow); p.Label = name == std::string("In") ? " " : name; return p; }
-		Pin FlowOut(const char* name = "Then") { Pin p = P(name, PinType::Flow); p.Label = name == std::string("Then") ? " " : name; return p; }
-		Pin Target() { Pin p = P("Target", PinType::Entity); p.Label = "Target (self)"; return p; }
-		Pin Str(const char* name, const char* def = "") { Pin p = P(name, PinType::String); p.StringValue = def; return p; }
+		NodeTypeInfo& Define(NodeRegistry& r, const char* type, const char* title, const char* category, float width, std::function<void(Node&)> build, RunFn run) {
+			NodeTypeInfo info;
+			info.TypeName = type; info.Title = title; info.Category = category; info.Width = width;
+			info.Build = std::move(build);
+			r.Register(info);
+			Impls()[type] = std::move(run);
+			return const_cast<NodeTypeInfo&>(*r.Get(type));
+		}
 	}
 
 	// ============================================================================
@@ -162,14 +81,7 @@ namespace Lunex::Blueprint {
 		static NodeRegistry registry = [] {
 			NodeRegistry r;
 			auto def = [&](const char* type, const char* title, const char* category, float width,
-				std::function<void(Node&)> build, RunFn run) -> NodeTypeInfo& {
-				NodeTypeInfo info;
-				info.TypeName = type; info.Title = title; info.Category = category; info.Width = width;
-				info.Build = std::move(build);
-				r.Register(info);
-				Impls()[type] = std::move(run);
-				return const_cast<NodeTypeInfo&>(*r.Get(type));
-			};
+				std::function<void(Node&)> build, RunFn run) -> NodeTypeInfo& { return Define(r, type, title, category, width, std::move(build), std::move(run)); };
 			const std::vector<std::string> keyNames = KeyNames();
 
 			// ---------------- Events ----------------
@@ -203,14 +115,16 @@ namespace Lunex::Blueprint {
 				},
 				[](Exec& x, const Node& n, const std::string&) {
 					const int first = x.I(n, "First"), last = x.I(n, "Last");
-					for (int i = first; i <= last && x.Budget > 0; i++) { x.SetF(n, "Index", static_cast<float>(i)); x.Then(n, "Loop Body"); }
+					x.Break = false;
+					for (int i = first; i <= last && x.Budget > 0 && !x.Break; i++) { x.SetF(n, "Index", static_cast<float>(i)); x.Then(n, "Loop Body"); }
+					x.Break = false;
 					x.Then(n, "Completed");
 				});
 			def("BP.Delay", "Delay", "Flow", 150.0f,
 				[](Node& n) { n.Inputs = { FlowIn(), P("Duration", PinType::Float, glm::vec4(1.0f)) }; n.Outputs = { FlowOut("Completed") }; },
 				[](Exec& x, const Node& n, const std::string& entered) {
 					if (entered == "__resume") { x.Then(n, "Completed"); return; }
-					x.Inst.Delays.push_back({ n.NodeID, std::max(0.0f, x.F(n, "Duration")) });
+					x.Inst.Delays.push_back({ n.NodeID, std::max(0.0f, x.F(n, "Duration")), "__resume" });
 				}).Description = "Continues after Duration seconds";
 			def("BP.DoOnce", "Do Once", "Flow", 140.0f,
 				[](Node& n) { n.Inputs = { FlowIn(), FlowIn("Reset") }; n.Outputs = { FlowOut() }; },
@@ -227,15 +141,8 @@ namespace Lunex::Blueprint {
 			def("BP.FindEntity", "Find Entity", "Transform", 170.0f,
 				[](Node& n) { n.Inputs = { Str("Name", "Player") }; n.Outputs = { P("Entity", PinType::Entity), P("Found", PinType::Bool) }; },
 				[](Exec& x, const Node& n, const std::string&) {
-					Value v;
-					Entity e;
-					const std::string name = x.S(n, "Name");
-					auto view = x.SceneRef->GetAllEntitiesWith<TagComponent>();
-					for (auto h : view) {
-						if (view.get<TagComponent>(h).Tag == name) { e = Entity(h, x.SceneRef); break; }
-					}
-					if (e) v.Entity = static_cast<uint64_t>(e.GetUUID());
-					x.Set(n, "Entity", v);
+					const Entity e = FindByName(*x.SceneRef, x.S(n, "Name"));
+					x.SetE(n, "Entity", e);
 					x.SetB(n, "Found", static_cast<bool>(e));
 				});
 			auto transformGet = [&](const char* type, const char* title, const char* out, int which) {
@@ -376,30 +283,6 @@ namespace Lunex::Blueprint {
 			def("BP.Vector", "Vector", "Math", 150.0f,
 				[](Node& n) { n.Inputs = { P("Value", PinType::Vec3) }; n.Outputs = { P("Out", PinType::Vec3) }; },
 				[](Exec& x, const Node& n, const std::string&) { x.SetV(n, "Out", x.V3(n, "Value")); });
-			auto& math = def("BP.Math", "Math", "Math", 150.0f,
-				[](Node& n) { n.Inputs = { P("A", PinType::Float), P("B", PinType::Float) }; n.Outputs = { P("Result", PinType::Float) }; n.Properties["Operation"] = "Add"; },
-				[](Exec& x, const Node& n, const std::string&) {
-					const float a = x.F(n, "A"), b = x.F(n, "B");
-					const std::string op = Prop(n, "Operation", "Add");
-					float r = 0.0f;
-					if (op == "Add") r = a + b; else if (op == "Subtract") r = a - b; else if (op == "Multiply") r = a * b;
-					else if (op == "Divide") r = b != 0.0f ? a / b : 0.0f; else if (op == "Power") r = std::pow(a, b);
-					else if (op == "Minimum") r = std::min(a, b); else if (op == "Maximum") r = std::max(a, b);
-					else if (op == "Modulo") r = b != 0.0f ? std::fmod(a, b) : 0.0f;
-					else if (op == "Sine") r = std::sin(a); else if (op == "Cosine") r = std::cos(a);
-					else if (op == "Absolute") r = std::abs(a); else if (op == "Square Root") r = a > 0.0f ? std::sqrt(a) : 0.0f;
-					else if (op == "Floor") r = std::floor(a); else if (op == "Ceil") r = std::ceil(a); else if (op == "Negate") r = -a;
-					x.SetF(n, "Result", r);
-				});
-			math.Enums = { { "Operation", { "Add", "Subtract", "Multiply", "Divide", "Power", "Minimum", "Maximum", "Modulo",
-				"Sine", "Cosine", "Absolute", "Square Root", "Floor", "Ceil", "Negate" } } };
-			math.PinVisible = [](const Node& n, const Pin& p) {
-				static const char* unary[] = { "Sine", "Cosine", "Absolute", "Square Root", "Floor", "Ceil", "Negate" };
-				if (p.Name != "B") return true;
-				const std::string op = Prop(n, "Operation", "Add");
-				for (const char* u : unary) if (op == u) return false;
-				return true;
-			};
 			def("BP.Compare", "Compare", "Math", 150.0f,
 				[](Node& n) { n.Inputs = { P("A", PinType::Float), P("B", PinType::Float) }; n.Outputs = { P("Result", PinType::Bool) }; n.Properties["Operation"] = ">"; },
 				[](Exec& x, const Node& n, const std::string&) {
@@ -421,18 +304,6 @@ namespace Lunex::Blueprint {
 			def("BP.BreakVector", "Break Vector", "Math", 140.0f,
 				[](Node& n) { n.Inputs = { P("Vector", PinType::Vec3) }; n.Outputs = { P("X", PinType::Float), P("Y", PinType::Float), P("Z", PinType::Float) }; },
 				[](Exec& x, const Node& n, const std::string&) { const glm::vec3 v = x.V3(n, "Vector"); x.SetF(n, "X", v.x); x.SetF(n, "Y", v.y); x.SetF(n, "Z", v.z); });
-			def("BP.VectorMath", "Vector Math", "Math", 160.0f,
-				[](Node& n) { n.Inputs = { P("A", PinType::Vec3), P("B", PinType::Vec3), P("Scale", PinType::Float, glm::vec4(1.0f)) }; n.Outputs = { P("Vector", PinType::Vec3), P("Value", PinType::Float) }; n.Properties["Operation"] = "Add"; },
-				[](Exec& x, const Node& n, const std::string&) {
-					const glm::vec3 a = x.V3(n, "A"), b = x.V3(n, "B");
-					const std::string op = Prop(n, "Operation", "Add");
-					glm::vec3 r(0.0f); float v = 0.0f;
-					if (op == "Add") r = a + b; else if (op == "Subtract") r = a - b; else if (op == "Multiply") r = a * b;
-					else if (op == "Scale") r = a * x.F(n, "Scale"); else if (op == "Normalize") r = glm::length(a) > 0.0f ? glm::normalize(a) : a;
-					else if (op == "Cross") r = glm::cross(a, b);
-					else if (op == "Length") v = glm::length(a); else if (op == "Distance") v = glm::distance(a, b); else if (op == "Dot") v = glm::dot(a, b);
-					x.SetV(n, "Vector", r); x.SetF(n, "Value", v);
-				}).Enums = { { "Operation", { "Add", "Subtract", "Multiply", "Scale", "Normalize", "Cross", "Length", "Distance", "Dot" } } };
 			def("BP.Lerp", "Lerp", "Math", 140.0f,
 				[](Node& n) { n.Inputs = { P("A", PinType::Float), P("B", PinType::Float, glm::vec4(1.0f)), P("T", PinType::Float, glm::vec4(0.5f)) }; n.Outputs = { P("Result", PinType::Float) }; },
 				[](Exec& x, const Node& n, const std::string&) { x.SetF(n, "Result", glm::mix(x.F(n, "A"), x.F(n, "B"), x.F(n, "T"))); });
@@ -447,29 +318,16 @@ namespace Lunex::Blueprint {
 				[](Node& n) { n.Outputs = { P("Seconds", PinType::Float) }; },
 				[](Exec& x, const Node& n, const std::string&) { x.SetF(n, "Seconds", x.Inst.Variables["__time"].V.x); });
 
-			// ---------------- Variables ----------------
-			def("BP.GetVariable", "Get Variable", "Variables", 160.0f,
-				[](Node& n) { n.Outputs = { P("Value", PinType::Float), P("Vector", PinType::Vec3) }; n.Properties["Name"] = "Speed"; },
-				[](Exec& x, const Node& n, const std::string&) {
-					const Value& v = x.Inst.Variables[Prop(n, "Name")];
-					x.SetF(n, "Value", v.V.x); x.SetV(n, "Vector", glm::vec3(v.V));
-				}).Description = "Reads a blueprint variable (per entity)";
-			def("BP.SetVariable", "Set Variable", "Variables", 160.0f,
-				[](Node& n) { n.Inputs = { FlowIn(), P("Value", PinType::Float) }; n.Outputs = { FlowOut() }; n.Properties["Name"] = "Speed"; },
-				[](Exec& x, const Node& n, const std::string&) { x.Inst.Variables[Prop(n, "Name")].V = glm::vec4(x.F(n, "Value")); x.Then(n); });
-			def("BP.SetVectorVariable", "Set Vector Variable", "Variables", 180.0f,
-				[](Node& n) { n.Inputs = { FlowIn(), P("Value", PinType::Vec3) }; n.Outputs = { FlowOut() }; n.Properties["Name"] = "Direction"; },
-				[](Exec& x, const Node& n, const std::string&) { x.Inst.Variables[Prop(n, "Name")].V = glm::vec4(x.V3(n, "Value"), 0.0f); x.Then(n); });
-
 			// ---------------- Debug ----------------
 			def("BP.Print", "Print", "Debug", 180.0f,
 				[](Node& n) { n.Inputs = { FlowIn(), Str("Text", "Hello"), P("Value", PinType::Float) }; n.Outputs = { FlowOut() }; },
 				[](Exec& x, const Node& n, const std::string&) {
-					const Pin* vp = n.FindInput("Value");
-					if (vp && x.G.GetLinkInto(vp->PinID)) LNX_LOG_INFO("[Blueprint] {0} {1}", x.S(n, "Text"), x.F(n, "Value"));
+					if (x.Linked(n, "Value")) LNX_LOG_INFO("[Blueprint] {0} {1}", x.S(n, "Text"), x.F(n, "Value"));
 					else LNX_LOG_INFO("[Blueprint] {0}", x.S(n, "Text"));
 					x.Then(n);
 				});
+			RegisterMathNodes(r);
+			RegisterEngineNodes(r);
 			return r;
 		}();
 		return registry;
@@ -494,6 +352,11 @@ namespace Lunex::Blueprint {
 		YAML::Emitter out;
 		out << YAML::BeginMap;
 		out << YAML::Key << "Blueprint" << YAML::Value << Name;
+		out << YAML::Key << "Variables" << YAML::Value << YAML::BeginSeq;
+		for (const Variable& v : Variables)
+			out << YAML::Flow << YAML::BeginMap << YAML::Key << "Name" << YAML::Value << v.Name << YAML::Key << "Type" << YAML::Value << v.Type << YAML::Key << "Default" << YAML::Value << v.Default
+				<< YAML::Key << "Exposed" << YAML::Value << v.Exposed << YAML::EndMap;
+		out << YAML::EndSeq;
 		out << YAML::Key << "Graph" << YAML::Value;
 		Graph->Serialize(out);
 		out << YAML::EndMap;
@@ -515,8 +378,18 @@ namespace Lunex::Blueprint {
 		auto asset = CreateRef<BlueprintAsset>();
 		asset->Path = path;
 		asset->Name = data["Blueprint"] ? data["Blueprint"].as<std::string>() : path.stem().string();
+		for (const auto& v : data["Variables"])
+			asset->Variables.push_back({ v["Name"].as<std::string>(""), v["Type"].as<std::string>("Float"), v["Default"].as<std::string>(""), v["Exposed"].as<bool>(false) });
 		asset->Graph = std::make_shared<NodeGraph>(&GetRegistry());
 		if (data["Graph"]) asset->Graph->Deserialize(data["Graph"]);
+		// Older files: Get Variable had a number and a vector socket, without a type
+		for (auto& n : asset->Graph->GetNodes()) {
+			if (n.TypeName != "BP.GetVariable") continue;
+			const Pin* value = n.FindOutput("Value");
+			const Pin* vector = n.FindOutput("Vector");
+			if (value && vector && Prop(n, "Type", "Float") == "Float" && asset->Graph->GetTargets(value->PinID).empty() && !asset->Graph->GetTargets(vector->PinID).empty())
+				n.Properties["Type"] = "Vector";
+		}
 		std::error_code ec;
 		asset->m_LoadedTime = std::filesystem::last_write_time(path, ec);
 		return asset;
@@ -545,44 +418,171 @@ namespace Lunex::Blueprint {
 		return asset;
 	}
 
+	Value ParseValue(const std::string& type, const std::string& text) {
+		Value v;
+		if (type == "String") { v.S = text; return v; }
+		if (type == "Entity") { v.Entity = std::strtoull(text.c_str(), nullptr, 10); return v; }
+		if (type == "Bool") { v.V = glm::vec4(text == "1" || text == "true" ? 1.0f : 0.0f); return v; }
+		const int n = sscanf_s(text.c_str(), "%f %f %f %f", &v.V.x, &v.V.y, &v.V.z, &v.V.w);
+		if (n == 1) v.V = glm::vec4(v.V.x);
+		if (n == 3 && type == "Color") v.V.w = 1.0f;
+		return v;
+	}
+
+	std::string FormatValue(PinType type, const Value& v, Scene* scene) {
+		char b[160];
+		switch (type) {
+			case PinType::Bool: return v.V.x != 0.0f ? "true" : "false";
+			case PinType::Int: snprintf(b, sizeof(b), "%d", static_cast<int>(std::round(v.V.x))); return b;
+			case PinType::Vec2: snprintf(b, sizeof(b), "%.2f, %.2f", v.V.x, v.V.y); return b;
+			case PinType::Vec3: snprintf(b, sizeof(b), "%.2f, %.2f, %.2f", v.V.x, v.V.y, v.V.z); return b;
+			case PinType::Color: snprintf(b, sizeof(b), "%.2f, %.2f, %.2f, %.2f", v.V.x, v.V.y, v.V.z, v.V.w); return b;
+			case PinType::String: return "\"" + (v.S.size() > 28 ? v.S.substr(0, 28) + "..." : v.S) + "\"";
+			case PinType::Entity: {
+				if (!v.Entity) return "none";
+				Entity e = scene ? scene->GetEntityByUUID(UUID(v.Entity)) : Entity{};
+				return e ? e.GetName() : "#" + std::to_string(v.Entity);
+			}
+			default: snprintf(b, sizeof(b), "%.4g", v.V.x); return b;
+		}
+	}
+
 	// ============================================================================
 	// INSTANCE
 	// ============================================================================
 
-	void Instance::FireEvent(Scene* scene, Entity self, const Node& node, float deltaTime) {
-		Exec x(scene, self, *m_Asset->Graph, *this, deltaTime);
-		x.Run(node, "");
+	static std::vector<Instance*>& Running() { static std::vector<Instance*> list; return list; }
+
+	Instance::Instance(Ref<BlueprintAsset> asset) : m_Asset(std::move(asset)) { Running().push_back(this); }
+	Instance::~Instance() { std::erase(Running(), this); }
+
+	std::vector<Instance*> Instance::FindRunning(const std::filesystem::path& path) {
+		std::vector<Instance*> found;
+		std::error_code ec;
+		for (Instance* i : Running()) if (i->m_Asset && std::filesystem::equivalent(i->m_Asset->Path, path, ec)) found.push_back(i);
+		return found;
+	}
+
+	Instance::Owner Instance::OwnerOf(ID node) {
+		Index();
+		auto it = m_Owners.find(node);
+		return it != m_Owners.end() ? it->second : Owner{ m_Asset->Graph.get(), nullptr };
+	}
+
+	const Node* Instance::FindNode(ID node) { return m_Asset->Graph->FindNodeDeep(node); }
+
+	void Instance::Index() {
+		const NodeGraph* root = m_Asset->Graph.get();
+		if (m_Indexed && m_IndexedVersion == root->GetVersion()) return;
+		m_Indexed = true;
+		m_IndexedVersion = root->GetVersion();
+		m_Owners.clear();
+		m_Events.clear();
+		m_UsesCollisions = false;
+		std::function<void(const NodeGraph&, const Node*)> visit = [&](const NodeGraph& g, const Node* group) {
+			for (const Node& n : g.GetNodes()) {
+				m_Owners[n.NodeID] = { &g, group };
+				if (n.TypeName.rfind("BP.On", 0) == 0) m_Events.push_back(&n);
+				if (n.TypeName == "BP.OnCollision") m_UsesCollisions = true;
+				if (n.IsGroup() && n.Subgraph) visit(*n.Subgraph, &n);
+			}
+		};
+		visit(*root, nullptr);
+	}
+
+	bool Instance::UsesCollisions() { if (!m_Asset || !m_Asset->Graph) return false; Index(); return m_UsesCollisions; }
+
+	void Instance::Fire(Scene* scene, Entity self, const Node& node, float deltaTime, const std::string& entered) {
+		Exec x(scene, self, *this, deltaTime);
+		x.Run(node, entered);
 	}
 
 	void Instance::Start(Scene* scene, Entity self) {
 		if (!m_Asset || !m_Asset->Graph) return;
-		Variables.clear(); Timers.clear(); Flags.clear(); Delays.clear();
-		for (const auto& n : m_Asset->Graph->GetNodes())
-			if (n.TypeName == "BP.OnStart") FireEvent(scene, self, n, 0.0f);
+		Variables.clear(); Lists.clear(); Timers.clear(); Flags.clear(); Counters.clear(); Delays.clear(); Tweens.clear(); Outputs.clear(); RunTimes.clear(); FlowTimes.clear();
+		Owner_ = self ? static_cast<uint64_t>(self.GetUUID()) : 0;
+		for (const auto& v : m_Asset->Variables) Variables[v.Name] = ParseValue(v.Type, v.Default);
+		if (self && self.HasComponent<BlueprintComponent>())
+			for (const auto& [name, text] : self.GetComponent<BlueprintComponent>().Values)
+				for (const auto& v : m_Asset->Variables) if (v.Name == name) Variables[name] = ParseValue(v.Type, text);
+		Index();
+		const auto events = m_Events;
+		for (const Node* n : events) if (n->TypeName == "BP.OnStart") Fire(scene, self, *n, 0.0f);
+	}
+
+	void Instance::Stop(Scene* scene, Entity self) {
+		if (!m_Asset || !m_Asset->Graph) return;
+		Index();
+		const auto events = m_Events;
+		for (const Node* n : events) if (n->TypeName == "BP.OnEnd") Fire(scene, self, *n, 0.0f);
+	}
+
+	void Instance::FireCustom(Scene* scene, Entity self, const std::string& name, const Value& value, Entity sender) {
+		static int s_Depth = 0;   // events that call each other
+		if (!m_Asset || !m_Asset->Graph || s_Depth > 24) return;
+		s_Depth++;
+		Index();
+		const auto events = m_Events;
+		for (const Node* n : events) {
+			if (n->TypeName != "BP.OnCustomEvent" || Prop(*n, "Name") != name) continue;
+			Exec x(scene, self, *this, 0.0f);
+			x.Set(*n, "Value", value);
+			x.Set(*n, "Vector", value);
+			x.SetS(*n, "Text", value.S);
+			x.SetE(*n, "Sender", sender);
+			x.Run(*n, "");
+		}
+		s_Depth--;
+	}
+
+	void Instance::FireCollision(Scene* scene, Entity self, Entity other, bool begin, const glm::vec3& point, const glm::vec3& normal) {
+		Index();
+		const auto events = m_Events;
+		for (const Node* n : events) {
+			if (n->TypeName != "BP.OnCollision") continue;
+			Exec x(scene, self, *this, 0.0f);
+			x.SetE(*n, "Other", other);
+			x.SetV(*n, "Point", point);
+			x.SetV(*n, "Normal", normal);
+			x.SetS(*n, "Other Name", other && other.HasComponent<TagComponent>() ? other.GetComponent<TagComponent>().Tag : std::string());
+			x.Run(*n, begin ? "Begin" : "End");
+		}
 	}
 
 	void Instance::Update(Scene* scene, Entity self, float dt) {
 		if (!m_Asset || !m_Asset->Graph) return;
 		Variables["__time"].V.x += dt;
-		const NodeGraph& g = *m_Asset->Graph;
+		Index();
 
-		for (const auto& n : g.GetNodes()) {
-			if (n.TypeName == "BP.OnUpdate") FireEvent(scene, self, n, dt);
+		const auto events = m_Events;
+		for (const Node* event : events) {
+			const Node& n = *event;
+			if (n.TypeName == "BP.OnUpdate") Fire(scene, self, n, dt);
 			else if (n.TypeName == "BP.OnKeyPressed" || n.TypeName == "BP.OnKeyReleased") {
 				const bool down = KeyDown(KeyCodeOf(n));
 				bool& was = Flags[n.NodeID];
-				if (n.TypeName == "BP.OnKeyPressed" ? (down && !was) : (!down && was)) FireEvent(scene, self, n, dt);
+				const bool fire = n.TypeName == "BP.OnKeyPressed" ? (down && !was) : (!down && was);
 				was = down;
+				if (fire) Fire(scene, self, n, dt);
 			}
 			else if (n.TypeName == "BP.OnTimer") {
-				Exec x(scene, self, g, *this, dt);
+				Exec x(scene, self, *this, dt);
 				const float interval = std::max(0.01f, x.F(n, "Interval"));
 				float& t = Timers[n.NodeID];
 				t += dt;
-				if (t >= interval) { t -= interval; FireEvent(scene, self, n, dt); }
+				if (t >= interval) { t -= interval; Fire(scene, self, n, dt); }
+			}
+			else if (n.TypeName != "BP.OnStart" && n.TypeName != "BP.OnEnd" && n.TypeName != "BP.OnCustomEvent" && n.TypeName != "BP.OnCollision") {
+				// The rest check their own condition every frame
+				Fire(scene, self, n, dt, "__poll");
 			}
 		}
 
+		// Tweens
+		if (!Tweens.empty()) {
+			const auto running = Tweens;   // (a node can start or stop others)
+			for (const auto& [id, state] : running) if (const Node* n = FindNode(id)) Fire(scene, self, *n, dt, "__tick");
+		}
 		// Latent Delay nodes
 		if (!Delays.empty()) {
 			std::vector<PendingDelay> ready;
@@ -591,12 +591,7 @@ namespace Lunex::Blueprint {
 				if (it->Remaining <= 0.0f) { ready.push_back(*it); it = Delays.erase(it); }
 				else ++it;
 			}
-			for (const auto& d : ready) {
-				if (const Node* n = g.FindNode(d.Node)) {
-					Exec x(scene, self, g, *this, dt);
-					x.Run(*n, "__resume");
-				}
-			}
+			for (const auto& d : ready) if (const Node* n = FindNode(d.Node)) Fire(scene, self, *n, dt, d.Entered);
 		}
 	}
 
