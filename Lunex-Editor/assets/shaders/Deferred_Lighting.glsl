@@ -778,7 +778,9 @@ void main() {
 		color = pow(color, vec3(1.0 / 2.2));
 	}
 	
-	FragColor = vec4(color, 1.0);
+	// Alpha = emitted part of the pixel (bloom source mask)
+	float emitted = max(emission.r, max(emission.g, emission.b)) / max(max(color.r, max(color.g, color.b)), 1e-4);
+	FragColor = vec4(color, u_SkipToneMapGamma != 0 ? clamp(emitted, 0.0, 1.0) : 1.0);
 }
 
 #endif

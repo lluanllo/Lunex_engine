@@ -139,6 +139,8 @@ namespace Lunex {
 		static void CreateBloomResources(uint32_t width, uint32_t height);
 		static void CreateFrameResources(uint32_t width, uint32_t height, uint32_t sceneFormat);
 		static void ExecuteSSR(uint32_t width, uint32_t height);
+		static void ExecuteSSGI(uint32_t width, uint32_t height);
+		static void ExecuteLensFlare(uint32_t width, uint32_t height);
 };
 
 } // namespace Lunex

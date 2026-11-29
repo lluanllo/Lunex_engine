@@ -111,7 +111,8 @@ void main() {
 	}
 	// else: output linear HDR, composite pass will tone map + gamma correct
 	
-	o_Color = vec4(envColor, 1.0);
+	// Only the bright parts of the sky (the sun) are light sources for the bloom
+	o_Color = vec4(envColor, u_SkipToneMapGamma != 0 ? smoothstep(6.0, 16.0, max(envColor.r, max(envColor.g, envColor.b))) : 1.0);
 	
 	// EntityID = -1 means this won't be picked by mouse selection
 	o_EntityID = -1;

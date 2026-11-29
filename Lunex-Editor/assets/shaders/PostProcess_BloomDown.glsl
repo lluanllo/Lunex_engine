@@ -33,26 +33,33 @@ layout(std140, binding = 0) uniform BloomDownParams {
 	int u_ApplyThreshold;
 };
 
+// First level (u_ApplyThreshold == 2): only light sources. The scene alpha holds the emitted part of
+// each pixel; very bright pixels (sun, glints, particles) count as lights too.
+vec4 LightMask(vec4 c) {
+	if (u_ApplyThreshold == 2) c.rgb *= max(clamp(c.a, 0.0, 1.0), smoothstep(5.0, 12.0, max(c.r, max(c.g, c.b))));
+	return c;
+}
+
 // 13-tap downsample filter (CoD:AW style - energy conserving)
 vec3 DownsampleBox13(sampler2D tex, vec2 uv, vec2 texelSize) {
 	// Center
-	vec3 A = texture(tex, uv).rgb;
+	vec3 A = LightMask(texture(tex, uv)).rgb;
 
 	// Inner box (4 samples)
-	vec3 B = texture(tex, uv + texelSize * vec2(-1.0, -1.0)).rgb;
-	vec3 C = texture(tex, uv + texelSize * vec2( 1.0, -1.0)).rgb;
-	vec3 D = texture(tex, uv + texelSize * vec2(-1.0,  1.0)).rgb;
-	vec3 E = texture(tex, uv + texelSize * vec2( 1.0,  1.0)).rgb;
+	vec3 B = LightMask(texture(tex, uv + texelSize * vec2(-1.0, -1.0))).rgb;
+	vec3 C = LightMask(texture(tex, uv + texelSize * vec2( 1.0, -1.0))).rgb;
+	vec3 D = LightMask(texture(tex, uv + texelSize * vec2(-1.0,  1.0))).rgb;
+	vec3 E = LightMask(texture(tex, uv + texelSize * vec2( 1.0,  1.0))).rgb;
 
 	// Outer ring (8 samples)
-	vec3 F = texture(tex, uv + texelSize * vec2(-2.0, -2.0)).rgb;
-	vec3 G = texture(tex, uv + texelSize * vec2( 0.0, -2.0)).rgb;
-	vec3 H = texture(tex, uv + texelSize * vec2( 2.0, -2.0)).rgb;
-	vec3 I = texture(tex, uv + texelSize * vec2(-2.0,  0.0)).rgb;
-	vec3 J = texture(tex, uv + texelSize * vec2( 2.0,  0.0)).rgb;
-	vec3 K = texture(tex, uv + texelSize * vec2(-2.0,  2.0)).rgb;
-	vec3 L = texture(tex, uv + texelSize * vec2( 0.0,  2.0)).rgb;
-	vec3 M = texture(tex, uv + texelSize * vec2( 2.0,  2.0)).rgb;
+	vec3 F = LightMask(texture(tex, uv + texelSize * vec2(-2.0, -2.0))).rgb;
+	vec3 G = LightMask(texture(tex, uv + texelSize * vec2( 0.0, -2.0))).rgb;
+	vec3 H = LightMask(texture(tex, uv + texelSize * vec2( 2.0, -2.0))).rgb;
+	vec3 I = LightMask(texture(tex, uv + texelSize * vec2(-2.0,  0.0))).rgb;
+	vec3 J = LightMask(texture(tex, uv + texelSize * vec2( 2.0,  0.0))).rgb;
+	vec3 K = LightMask(texture(tex, uv + texelSize * vec2(-2.0,  2.0))).rgb;
+	vec3 L = LightMask(texture(tex, uv + texelSize * vec2( 0.0,  2.0))).rgb;
+	vec3 M = LightMask(texture(tex, uv + texelSize * vec2( 2.0,  2.0))).rgb;
 
 	// Weighted combination (total weight = 1.0)
 	vec3 result = vec3(0.0);
