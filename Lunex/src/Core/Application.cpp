@@ -9,6 +9,7 @@
 
 // NEW: Unified Asset System
 #include "Assets/Core/AssetCore.h"
+#include "Audio/AudioEngine.h"
 
 #include "Input.h"
 
@@ -80,6 +81,8 @@ namespace Lunex{
 	
 	Application::~Application() {
 		LNX_PROFILE_FUNCTION();
+
+		AudioEngine::Shutdown();
 		
 		// ========================================
 		// Shutdown Material System
@@ -143,6 +146,8 @@ namespace Lunex{
 			
 			// Update Asset System (hot-reload, async callbacks)
 			AssetManager::Update(timestep.GetSeconds());
+
+			AudioEngine::Update(timestep.GetSeconds());
 
 			// Vulkan: acquire the swapchain image and open the frame's command buffer before any rendering
 			if (RHI::GetCurrentAPI() == RHI::GraphicsAPI::Vulkan && !m_Minimized) RHI::Vk::VulkanContext::Get().BeginFrame();

@@ -111,6 +111,7 @@ namespace Lunex {
 		void RenderBillboards(const Camera& camera, const glm::vec3& cameraPosition);
 		void RenderCameraFrustums(const Camera& camera);
 		void RenderLightGizmos(const Camera& camera);
+		void RenderAudioGizmos();
 		
 		// Helpers
 		glm::mat4 GetWorldTransform(entt::entity entity);

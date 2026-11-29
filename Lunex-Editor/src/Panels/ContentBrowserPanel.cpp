@@ -6,6 +6,7 @@
 #include "stpch.h"
 #include "ContentBrowserPanel.h"
 #include "BlueprintEditorPanel.h"
+#include "AudioEditorPanel.h"
 #include "Events/Event.h"
 #include "Events/FileDropEvent.h"
 #include "Assets/Materials/MaterialRegistry.h"
@@ -460,7 +461,7 @@ namespace Lunex {
 		std::string ext = path.extension().string();
 		std::transform(ext.begin(), ext.end(), ext.begin(), ::tolower);
 		
-		if (ext == ".lumat" || ext == ".lumesh" || ext == ".luprefab") {
+		if (ext == ".lumat" || ext == ".lumesh" || ext == ".luprefab" || ext == ".luaudio") {
 			name = path.stem().string();
 		}
 		
@@ -520,7 +521,14 @@ namespace Lunex {
 				Blueprint::BlueprintAsset::CreateNew(path);
 				if (auto* editor = BlueprintEditorPanel::Get()) editor->Open(path);
 			}
-			
+			if (MenuItem("New Audio Asset")) {
+				std::filesystem::path path = m_CurrentDirectory / "NewAudio.luaudio";
+				for (int i = 1; std::filesystem::exists(path); i++) path = m_CurrentDirectory / ("NewAudio_" + std::to_string(i) + ".luaudio");
+				AudioAsset::CreateNew(path);
+				AudioEngine::RefreshEvents();
+				if (auto* editor = AudioEditorPanel::Get()) editor->Open(path);
+			}
+
 			Separator();
 			
 			if (MenuItem("Open in Explorer")) {
@@ -723,6 +731,9 @@ namespace Lunex {
 			else if (ext == ".lublueprint") {
 				if (auto* editor = BlueprintEditorPanel::Get()) editor->Open(path);
 			}
+			else if (ext == ".luaudio" || AudioAsset::IsAudioFile(ext)) {
+				if (auto* editor = AudioEditorPanel::Get()) editor->Open(path);
+			}
 			else if (ext == ".lumat") {
 				if (m_OnMaterialOpenCallback) {
 					m_OnMaterialOpenCallback(path);
@@ -866,7 +877,7 @@ namespace Lunex {
 			return m_TextureIcon ? m_TextureIcon : m_FileIcon;
 		if (extension == ".glsl" || extension == ".shader")
 			return m_ShaderIcon ? m_ShaderIcon : m_FileIcon;
-		if (extension == ".wav" || extension == ".mp3" || extension == ".ogg")
+		if (extension == ".luaudio" || AudioAsset::IsAudioFile(extension))
 			return m_AudioIcon ? m_AudioIcon : m_FileIcon;
 		if (extension == ".cpp" || extension == ".h" || extension == ".cs")
 			return m_ScriptIcon ? m_ScriptIcon : m_FileIcon;
@@ -1081,7 +1092,8 @@ namespace Lunex {
 		if (extension == ".hdr" || extension == ".hdri" || extension == ".exr") return "HDRI";
 		if (extension == ".png" || extension == ".jpg" || extension == ".jpeg" || extension == ".tga" || extension == ".bmp") return "TEXTURE";
 		if (extension == ".glsl" || extension == ".shader") return "SHADER";
-		if (extension == ".wav" || extension == ".mp3" || extension == ".ogg") return "AUDIO";
+		if (extension == ".luaudio") return "AUDIO";
+		if (AudioAsset::IsAudioFile(extension)) return "AUDIO";
 		if (extension == ".cpp" || extension == ".h" || extension == ".cs") return "SCRIPT";
 
 		return "FILE";

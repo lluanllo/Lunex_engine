@@ -138,6 +138,13 @@ namespace Lunex {
 				EndMenu();
 			}
 			
+			if (BeginMenu("Audio")) {
+				if (MenuItem("Audio Source")) CreateEntityWithComponent<AudioSourceComponent>("Audio Source");
+				if (MenuItem("Audio Listener")) CreateEntityWithComponent<AudioListenerComponent>("Audio Listener");
+				if (MenuItem("Reverb Zone")) CreateEntityWithComponent<AudioReverbZoneComponent>("Reverb Zone");
+				EndMenu();
+			}
+
 			if (BeginMenu("UI")) {
 				using UE = UIElementComponent;
 				struct Preset { const char* Name; UE::ElementType Type; glm::vec2 Size; const char* Text; };
