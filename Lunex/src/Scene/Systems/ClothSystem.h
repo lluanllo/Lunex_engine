@@ -1,0 +1,75 @@
+#pragma once
+
+/**
+ * @file ClothSystem.h
+ * @brief Cloth simulation (XPBD with small substeps)
+ *
+ * Every ClothComponent owns a particle mesh simulated in world space: stretch and bending
+ * constraints, wind, pins, collision against the Bullet world (dynamic bodies are pushed back),
+ * optional self collision and tearing. The result is written to a private copy of the mesh, so
+ * the source asset is never modified.
+ */
+
+#include "Scene/Core/ISceneSystem.h"
+
+#include <entt.hpp>
+#include <glm/glm.hpp>
+
+#include <memory>
+#include <vector>
+
+namespace Lunex {
+
+	struct ClothComponent;
+	class Model;
+	class Mesh;
+
+	// Simulation state of one cloth
+	struct ClothRuntime {
+		struct Particle {
+			glm::vec3 Position{ 0.0f }, Previous{ 0.0f }, Velocity{ 0.0f };
+			float InvMass = 1.0f;
+			glm::vec3 PinLocal{ 0.0f };   // pinned particles: position in the space of the pin target
+		};
+		struct Edge { uint32_t A = 0, B = 0; float Rest = 0.0f; bool Broken = false; };
+
+		std::vector<Particle> Particles;
+		std::vector<Edge> Stretch, Bend;
+		std::vector<uint32_t> Triangles;                    // particle indices
+		std::vector<bool> TriangleAlive;
+		std::vector<std::vector<uint32_t>> EdgeTriangles;   // per stretch edge
+		std::vector<uint32_t> VertexParticle;               // render vertex -> particle
+		Ref<Model> Render;                                  // private copy shown instead of the source mesh
+		Ref<Model> Source;
+		float Time = 0.0f;
+		uint32_t TornEdges = 0;
+		bool IndicesDirty = false;
+	};
+
+	class ClothSystem : public ISceneSystem {
+	public:
+		void OnAttach(SceneContext& context) override;
+		void OnDetach() override;
+		void OnRuntimeStart(SceneMode mode) override;
+		void OnRuntimeStop() override;
+		void OnUpdate(Timestep ts, SceneMode mode) override;
+		void OnSceneEvent(const SceneSystemEvent&) override {}
+
+		const std::string& GetName() const override { return s_Name; }
+		SceneSystemPriority GetPriority() const override { return SceneSystemPriority::Animation; }   // after physics
+		// Edit mode: only shows the generated grid
+		bool IsActiveInMode(SceneMode mode) const override { return IsPhysicsActiveInMode(mode) || mode == SceneMode::Edit; }
+
+		// Grid mesh used when the cloth does not simulate the entity's own mesh
+		static Ref<Model> CreateGrid(const ClothComponent& cloth);
+
+	private:
+		void Build(entt::entity e, ClothComponent& cloth);
+		void Step(entt::entity e, ClothComponent& cloth, float dt);
+		void UpdateMesh(entt::entity e, ClothComponent& cloth);
+
+		static inline std::string s_Name = "ClothSystem";
+		SceneContext* m_Context = nullptr;
+	};
+
+}
