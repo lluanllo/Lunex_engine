@@ -178,6 +178,40 @@ float Diffuse_Burley(float NdotV, float NdotL, float LdotH, float roughness) {
 	return lightScatter * viewScatter / PI;
 }
 
+// Box area light (emissive meshes). E: irradiance per unit radiance at P (horizon aware); specular through
+// the representative point on the box nearest to the reflection ray (GGX widened to the light's size)
+struct BoxLight { vec3 L; vec3 Ls; float E; float Spec; float SpecRough; float Size; float Distance; };
+BoxLight EvalBoxLight(vec3 P, vec3 N, vec3 V, float roughness, vec3 C, vec3 ax, vec3 ay, float hz, float range) {
+	BoxLight b;
+	float hx = length(ax), hy = length(ay);
+	vec3 ux = ax / hx, uy = ay / hy, uz = cross(ux, uy);
+	vec3 d = C - P;
+	float d2 = max(dot(d, d), 1e-4);
+	float dist = sqrt(d2);
+	b.L = d / dist;
+	b.Distance = dist;
+	// Area of the box seen from P, then its solid angle (saturates to a full hemisphere)
+	float A = 4.0 * (hx * hy * abs(dot(b.L, uz)) + hy * hz * abs(dot(b.L, ux)) + hz * hx * abs(dot(b.L, uy)));
+	float x = dist / max(range, 1e-3);
+	float window = clamp(1.0 - x * x * x * x, 0.0, 1.0);
+	window *= window;
+	float solid = A / (d2 + A / PI);
+	float s = sqrt(clamp(solid / PI, 0.0, 1.0));
+	b.Size = sqrt(A / PI);
+	b.E = solid * window * pow(clamp((dot(N, b.L) + s) / (1.0 + s), 0.0, 1.0), 1.0 + s);
+	vec3 R = reflect(-V, N);
+	vec3 q = R * max(dot(d, R), 0.0) - d;
+	q = ux * clamp(dot(q, ux), -hx, hx) + uy * clamp(dot(q, uy), -hy, hy) + uz * clamp(dot(q, uz), -hz, hz);
+	vec3 ls = d + q;
+	float ds = max(length(ls), 1e-3);
+	b.Ls = ls / ds;
+	float a = roughness * roughness;
+	float aw = clamp(a + b.Size / (2.0 * ds), 1e-3, 1.0);
+	b.Spec = solid * window * (a / aw) * (a / aw);
+	b.SpecRough = roughness;
+	return b;
+}
+
 // ============ ATTENUATION ============
 
 float GetPhysicalAttenuation(float distance, float range) {
@@ -377,15 +411,16 @@ float CalculatePointShadow(int shadowIndex, vec3 fragPos, vec3 normal, vec3 ligh
 	vec3 biasedFrag = fragPos + normal * normalBiasScale;
 	float biasedDist = length(biasedFrag - lightPos);
 	
-	// Determine which cubemap face to sample
-	vec3 absDir = abs(fragToLight);
+	// Cubemap face of the point that is looked up (with the bias: choosing it from fragPos left lit seams)
+	vec3 faceDir = biasedFrag - lightPos;
+	vec3 absDir = abs(faceDir);
 	int face;
 	if (absDir.x >= absDir.y && absDir.x >= absDir.z) {
-		face = fragToLight.x > 0.0 ? 0 : 1;
+		face = faceDir.x > 0.0 ? 0 : 1;
 	} else if (absDir.y >= absDir.x && absDir.y >= absDir.z) {
-		face = fragToLight.y > 0.0 ? 2 : 3;
+		face = faceDir.y > 0.0 ? 2 : 3;
 	} else {
-		face = fragToLight.z > 0.0 ? 4 : 5;
+		face = faceDir.z > 0.0 ? 4 : 5;
 	}
 	
 	// Project onto the selected face
@@ -393,10 +428,7 @@ float CalculatePointShadow(int shadowIndex, vec3 fragPos, vec3 normal, vec3 ligh
 	vec3 projCoords = lightSpacePos.xyz / lightSpacePos.w;
 	projCoords = projCoords * 0.5 + 0.5;
 	
-	// UV boundary check with small margin to avoid face-edge artifacts
-	float margin = 2.0 / max(resolution, 1.0);
-	if (projCoords.x < margin || projCoords.x > 1.0 - margin ||
-		projCoords.y < margin || projCoords.y > 1.0 - margin) return 1.0;
+	// Faces are rendered a little wider than 90 degrees: the filter stays inside
 	
 	// Compare using linear depth (matches gl_FragDepth = dist/range in depth shader)
 	float normalizedDist = biasedDist / lightRange;
@@ -547,6 +579,19 @@ vec3 CalculateDirectLighting(vec3 N, vec3 V, vec3 F0, vec3 albedo, float metalli
 				shadowFactor = CalculateSpotShadow(FindShadowForLight(i), fragPos, N);
 				radiance *= SpotShadowTint(FindShadowForLight(i), fragPos, N);
 			}
+		} else if (lightType == 3) {
+			// Emissive mesh (box area light)
+			float range = light.Direction.w;
+			if (distance(light.Position.xyz, fragPos) >= range) continue;
+			BoxLight b = EvalBoxLight(fragPos, N, V, roughness, light.Position.xyz, light.Direction.xyz, light.Attenuation.xyz, light.Params.x, range);
+			if (castsShadows) shadowFactor = CalculatePointShadow(FindShadowForLight(i), fragPos, N, light.Position.xyz);
+			vec3 Le = light.Color.rgb * light.Color.a * shadowFactor;
+			vec3 Hb = normalize(V + b.Ls);
+			float NdotLs = max(dot(N, b.Ls), 0.0);
+			vec3 Fb = F_Schlick(max(dot(V, Hb), 0.0), F0);
+			Lo += (1.0 - Fb) * (1.0 - metallic) * albedo / PI * b.E * Le;
+			if (NdotLs > 0.0) Lo += D_GGX(max(dot(N, Hb), 0.0), b.SpecRough) * V_SmithGGXCorrelated(NdotV, NdotLs, b.SpecRough) * Fb * b.Spec * NdotLs * Le;
+			continue;
 		}
 		
 		if (attenuation < EPSILON) continue;
@@ -717,7 +762,7 @@ void main() {
 	if (u_SkyTintStrength > 0.0 && u_NumShadowLights > 0) {
 		vec3 skyColor;
 		if (u_UseIBL != 0) {
-			skyColor = texture(u_IrradianceMap, vec3(0.0, 1.0, 0.0)).rgb;
+			skyColor = texture(u_IrradianceMap, vec3(0.0, 1.0, 0.0)).rgb * u_IBLIntensity;
 		} else {
 			skyColor = vec3(0.4, 0.5, 0.7);
 		}

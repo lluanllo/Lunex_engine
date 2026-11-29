@@ -18,6 +18,7 @@
 #include "Renderer/Renderer2DVertex.h"
 #include "Renderer/PostProcess/PostProcessRenderer.h"
 #include "Scene/Systems/ParticleSystem.h"
+#include "Scene/Lighting/LightSystem.h"
 #include "Log/Log.h"
 
 #include <shaderc/shaderc.hpp>
@@ -45,14 +46,14 @@ layout(set = 0, binding = 0) uniform FrameData {
 	mat4 View; mat4 Proj; mat4 ViewProj; mat4 InvViewProj;
 	vec4 CamPos;
 	vec4 EnvParams;    // x intensity, y rotation, z has env, w max mip
-	ivec4 Counts;      // x lights, y 1 = refraction sees the environment (previews), z sun light index (-1 = none)
+	ivec4 Counts;      // x lights, y 1 = refraction sees the environment (previews), z sun light index (-1 = none), w 1 = SSR draws mirror reflections
 	mat4 LightViewProj;
 	vec4 ShadowParams; // x enabled, y texel size (uv), z strength, w texel size (world)
 	vec4 OutlineColor;
 	vec4 Viewport;     // w, h, 1/w, 1/h
 	vec4 Time;         // x seconds
 } F;
-struct Light { vec4 PosRange; vec4 DirType; vec4 Color; vec4 Cone; };
+struct Light { vec4 PosRange; vec4 DirType; vec4 Color; vec4 Cone; vec4 Axis; };   // area: DirType.xyz / Axis.xyz = box half axes X / Y, Cone.x = half Z
 layout(set = 0, binding = 1, std430) readonly buffer Lights { Light L[]; };
 layout(set = 0, binding = 2, std430) readonly buffer Bones { mat4 B[]; };
 struct Material { vec4 Albedo; vec4 Emission; vec4 Params; ivec4 Maps; ivec4 Maps2; vec4 UV; vec4 Subsurface; vec4 Extra; };
@@ -161,31 +162,78 @@ float SunShadow(vec3 P, vec3 N, vec3 Ld) {
 	return mix(1.0, lit, F.ShadowParams.z);
 }
 
-// Point / spot shadow: 3x3 PCF kept inside the light's tile
-float LocalShadowAt(int first, int type, vec3 P, vec3 N, vec3 lightPos) {
+// Point / spot / area shadow: PCF kept inside the light's tile. spread: filter step in texels
+float LocalShadowAt(int first, int type, vec3 P, vec3 N, vec3 lightPos, float spread) {
 	int idx = first;
-	vec3 d = P - lightPos;
-	if (type == 1) {
+	vec3 p = P + N * (0.01 + length(P - lightPos) * 0.006);   // normal offset grows with the texel footprint
+	if (type != 2) {
+		// Cube face of the point that is looked up (with the offset): choosing it from P made the
+		// lookup fall outside its tile along the face borders and left lit lines on the floor
+		vec3 d = p - lightPos;
 		vec3 a = abs(d);
 		if (a.x >= a.y && a.x >= a.z) idx += d.x > 0.0 ? 0 : 1;
 		else if (a.y >= a.z) idx += d.y > 0.0 ? 2 : 3;
 		else idx += d.z > 0.0 ? 4 : 5;
 	}
-	vec3 p = P + N * (0.01 + length(d) * 0.006);   // normal offset grows with the texel footprint
 	vec4 lp = LS[idx].VP * vec4(p, 1.0);
 	vec3 s = lp.xyz / lp.w;
 	vec2 uv = s.xy * 0.5 + 0.5;
 	float depth = s.z * 0.5 + 0.5;
-	if (any(lessThan(uv, vec2(0.0))) || any(greaterThan(uv, vec2(1.0))) || depth >= 1.0 || lp.w <= 0.0) return 1.0;
+	if (depth >= 1.0 || lp.w <= 0.0) return 1.0;
+	if (type == 2 && (any(lessThan(uv, vec2(0.0))) || any(greaterThan(uv, vec2(1.0))))) return 1.0;
 	vec4 rect = LS[idx].Rect;
 	vec2 t = 1.0 / vec2(textureSize(uLocalShadow, 0));
 	vec2 lo = rect.xy + t, hi = rect.xy + rect.zw - t;
 	vec2 c = rect.xy + uv * rect.zw;
 	float sum = 0.0;
-	for (int y = -1; y <= 1; y++)
-		for (int x = -1; x <= 1; x++)
-			sum += texture(uLocalShadow, vec3(clamp(c + vec2(x, y) * t, lo, hi), depth));
-	return sum / 9.0;
+	if (type != 3) {
+		for (int y = -1; y <= 1; y++)
+			for (int x = -1; x <= 1; x++)
+				sum += texture(uLocalShadow, vec3(clamp(c + vec2(x, y) * t, lo, hi), depth));
+		return sum / 9.0;
+	}
+	// Area light: wide disk rotated per pixel
+	float angle = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715)))) * 6.2831853;
+	for (int i = 0; i < 16; i++) {
+		float r = sqrt((float(i) + 0.5) / 16.0) * spread;
+		float th = float(i) * 2.39996323 + angle;
+		sum += texture(uLocalShadow, vec3(clamp(c + vec2(cos(th), sin(th)) * r * t, lo, hi), depth));
+	}
+	return sum / 16.0;
+}
+
+// Box area light (emissive meshes). E: irradiance per unit radiance at P (horizon aware); specular through
+// the representative point on the box nearest to the reflection ray (GGX widened to the light's size)
+struct BoxLight { vec3 L; vec3 Ls; float E; float Spec; float SpecRough; float Size; float Distance; };
+BoxLight EvalBoxLight(vec3 P, vec3 N, vec3 V, float roughness, vec3 C, vec3 ax, vec3 ay, float hz, float range) {
+	BoxLight b;
+	float hx = length(ax), hy = length(ay);
+	vec3 ux = ax / hx, uy = ay / hy, uz = cross(ux, uy);
+	vec3 d = C - P;
+	float d2 = max(dot(d, d), 1e-4);
+	float dist = sqrt(d2);
+	b.L = d / dist;
+	b.Distance = dist;
+	// Area of the box seen from P, then its solid angle (saturates to a full hemisphere)
+	float A = 4.0 * (hx * hy * abs(dot(b.L, uz)) + hy * hz * abs(dot(b.L, ux)) + hz * hx * abs(dot(b.L, uy)));
+	float x = dist / max(range, 1e-3);
+	float window = clamp(1.0 - x * x * x * x, 0.0, 1.0);
+	window *= window;
+	float solid = A / (d2 + A / PI);
+	float s = sqrt(clamp(solid / PI, 0.0, 1.0));
+	b.Size = sqrt(A / PI);
+	b.E = solid * window * pow(clamp((dot(N, b.L) + s) / (1.0 + s), 0.0, 1.0), 1.0 + s);
+	vec3 R = reflect(-V, N);
+	vec3 q = R * max(dot(d, R), 0.0) - d;
+	q = ux * clamp(dot(q, ux), -hx, hx) + uy * clamp(dot(q, uy), -hy, hy) + uz * clamp(dot(q, uz), -hz, hz);
+	vec3 ls = d + q;
+	float ds = max(length(ls), 1e-3);
+	b.Ls = ls / ds;
+	float a = roughness * roughness;
+	float aw = clamp(a + b.Size / (2.0 * ds), 1e-3, 1.0);
+	b.Spec = solid * window * (a / aw) * (a / aw);
+	b.SpecRough = roughness;
+	return b;
 }
 
 // Extra lobes (set by graph materials before calling Shade)
@@ -210,18 +258,42 @@ vec3 Shade(vec3 P, vec3 N, vec3 V, vec3 albedo, vec3 F0, float metallic, float r
 			Ld = d / max(dist, 1e-4);
 			float range = max(l.PosRange.w, 1e-3);
 			float x = dist / range;
+			if (type == 3) {
+				// Emissive mesh
+				if (x >= 1.0) continue;
+				BoxLight b = EvalBoxLight(P, N, V, roughness, l.PosRange.xyz, l.DirType.xyz, l.Axis.xyz, l.Cone.x, range);
+				float shadow = 1.0;
+				if (l.Cone.z >= 0.0 && b.E + b.Spec > 1e-5) shadow = LocalShadowAt(int(l.Cone.z), 3, P, N, l.PosRange.xyz, 2.0 + 14.0 * clamp(b.Size / b.Distance, 0.0, 1.0));
+				vec3 Le = l.Color.rgb * l.Color.w * shadow;
+				vec3 H = normalize(V + b.Ls);
+				float NdotLs = max(dot(N, b.Ls), 0.0);
+				vec3 Fs = F_Schlick(max(dot(V, H), 0.0), F0);
+				Lo += (1.0 - Fs) * (1.0 - metallic) * albedo / PI * b.E * Le;
+				if (NdotLs > 0.0) {
+					// Mirror-like reflections of the emitter come from SSR when it is on
+					float keep = F.Counts.w != 0 ? 1.0 - (1.0 - roughness) * (1.0 - roughness) : 1.0;
+					Lo += D_GGX(max(dot(N, H), 0.0), b.SpecRough) * V_Smith(NdotV, NdotLs, b.SpecRough) * Fs * b.Spec * NdotLs * Le * keep;
+					if (gCoat > 0.0) {
+						float cr = max(gCoatRough, 0.03);
+						Lo += D_GGX(max(dot(N, H), 0.0), cr) * V_Smith(NdotV, NdotLs, cr) * F_Schlick(max(dot(V, H), 0.0), vec3(0.04)).x * gCoat * b.Spec * NdotLs * Le * 0.25;
+					}
+				}
+				continue;
+			}
+			// Same falloff as the OpenGL renderer: inverse square windowed by the range
 			att = clamp(1.0 - x * x * x * x, 0.0, 1.0);
-			att = att * att / (dist * dist + 1.0);
+			att = att * att / (dist * dist + 1e-4) / max(range * range * 0.01, 1.0);
 			if (type == 2) {
 				float cd = dot(-Ld, normalize(l.DirType.xyz));
-				att *= clamp((cd - l.Cone.y) / max(l.Cone.x - l.Cone.y, 1e-4), 0.0, 1.0);
+				float k = clamp((cd - l.Cone.y) / max(l.Cone.x - l.Cone.y, 1e-4), 0.0, 1.0);
+				att *= k * k * (3.0 - 2.0 * k);
 			}
 		}
 		if (att <= 0.0) continue;
 		float NdotLraw = dot(N, Ld);
 		float shadow = 1.0;
 		if (i == F.Counts.z && F.ShadowParams.x > 0.5) { shadow = SunShadow(P, N, Ld); gSunShadow = shadow; }
-		else if (type != 0 && l.Cone.z >= 0.0) shadow = LocalShadowAt(int(l.Cone.z), type, P, N, l.PosRange.xyz);
+		else if (type != 0 && l.Cone.z >= 0.0) shadow = LocalShadowAt(int(l.Cone.z), type, P, N, l.PosRange.xyz, 1.0);
 		vec3 radiance = l.Color.rgb * l.Color.w * att * shadow;
 		// Subsurface: wrapped diffuse through the surface
 		if (gSubsurface.a > 0.0) {
@@ -881,10 +953,9 @@ void main() {
 		constexpr VkFormat kEntityFormat = VK_FORMAT_R32_SINT;
 		constexpr VkFormat kDepthFormat = VK_FORMAT_D32_SFLOAT;
 
-		struct GPULight { glm::vec4 PosRange, DirType, Color, Cone; };   // Cone.z: first local shadow tile (-1 none)
+		struct GPULight { glm::vec4 PosRange, DirType, Color, Cone, Axis{ 0.0f }; };   // Cone.z: first local shadow tile (-1 none)
 		struct GPULocalShadow { glm::mat4 VP; glm::vec4 Rect; };
-		constexpr uint32_t kLocalShadowSize = 4096, kLocalShadowTile = 1024;
-		constexpr uint32_t kLocalShadowTiles = (kLocalShadowSize / kLocalShadowTile) * (kLocalShadowSize / kLocalShadowTile);
+		constexpr uint32_t kLocalShadowSize = 4096;   // split in 1024, 512 or 256 tiles depending on the number of lights
 		struct GPUMaterial {
 			glm::vec4 Albedo;
 			glm::vec4 Emission;    // rgb emission, w roughness multiplier
@@ -2142,7 +2213,7 @@ void main() {
 		std::vector<GPULight> lights;
 		int sunIndex = -1;
 		bool sunIsFlagged = false;
-		struct LocalCandidate { int Light; float Distance; float OuterCone; };
+		struct LocalCandidate { int Light; float Distance; float OuterCone; int Entity; };
 		std::vector<LocalCandidate> localCandidates;
 		{
 			auto lightView = scene.GetAllEntitiesWith<TransformComponent, LightComponent>();
@@ -2158,7 +2229,7 @@ void main() {
 				l.Color = glm::vec4(lc.GetColor(), lc.GetIntensity());
 				l.Cone = glm::vec4(std::cos(glm::radians(lc.GetInnerConeAngle())), std::cos(glm::radians(lc.GetOuterConeAngle())), -1.0f, 0.0f);
 				if ((type == 1 || type == 2) && lc.GetCastShadows() && view.Shadows)
-					localCandidates.push_back({ static_cast<int>(lights.size()), glm::length(glm::vec3(world[3]) - view.CameraPosition), lc.GetOuterConeAngle() });
+					localCandidates.push_back({ static_cast<int>(lights.size()), glm::length(glm::vec3(world[3]) - view.CameraPosition), lc.GetOuterConeAngle(), static_cast<int>(e) });
 				// Shadowed sun: the light flagged as sun, else the first shadow-casting directional light
 				if (type == 0 && lc.GetCastShadows() && (sunIndex < 0 || (lc.IsSunLight() && !sunIsFlagged))) {
 					sunIndex = static_cast<int>(lights.size());
@@ -2166,6 +2237,21 @@ void main() {
 				}
 				lights.push_back(l);
 				if (lights.size() >= 1024) break;
+			}
+			// Emissive meshes light the scene too
+			std::vector<LightEntry> emissive;
+			LightSystem::CollectEmissive(&scene, emissive);
+			for (const LightEntry& entry : emissive) {
+				const LightProperties& p = entry.Properties;
+				GPULight l;
+				l.PosRange = glm::vec4(entry.WorldPosition, p.Range);
+				l.DirType = glm::vec4(p.BoxAxisX, 3.0f);
+				l.Color = glm::vec4(p.Color, p.Intensity);
+				l.Cone = glm::vec4(p.BoxHalfZ, 0.0f, -1.0f, 0.0f);
+				l.Axis = glm::vec4(p.BoxAxisY, 0.0f);
+				if (p.CastShadows && view.Shadows)
+					localCandidates.push_back({ static_cast<int>(lights.size()), glm::length(entry.WorldPosition - view.CameraPosition), 0.0f, static_cast<int>(entry.EntityHandle) });
+				lights.push_back(l);
 			}
 		}
 		stats.Lights = static_cast<uint32_t>(lights.size());
@@ -2426,29 +2512,39 @@ void main() {
 		frame.CamPos = glm::vec4(view.CameraPosition, 1.0f);
 		Ref<EnvironmentMap> envMap = SkyboxRenderer::GetGlobalEnvironment();
 		frame.EnvParams = glm::vec4(envMap ? envMap->GetIntensity() : 1.0f, envMap ? glm::radians(envMap->GetRotation()) : 0.0f, r.Env ? 1.0f : 0.0f, r.EnvMips);
-		frame.Counts = glm::ivec4(static_cast<int>(lights.size()), view.DrawSky ? 0 : 1, shadows ? sunIndex : -1, 0);
+		frame.Counts = glm::ivec4(static_cast<int>(lights.size()), view.DrawSky ? 0 : 1, shadows ? sunIndex : -1,
+			view.PostProcess && PostProcessRenderer::GetConfig().EnableSSR ? 1 : 0);
 		frame.LightViewProj = lightViewProj;
 		frame.ShadowParams = glm::vec4(shadows ? 1.0f : 0.0f, 1.0f / static_cast<float>(kShadowSize), 1.0f, worldTexel);
 		frame.OutlineColor = glm::vec4(1.0f, 0.55f, 0.1f, 1.0f);
 		frame.Viewport = glm::vec4(static_cast<float>(W), static_cast<float>(H), 1.0f / W, 1.0f / H);
 		// ---- Point / spot shadow tiles: nearest shadow-casting lights first ----
 		std::vector<GPULocalShadow> localShadows;
-		struct LocalTile { glm::vec3 LightPos; float Range; };
+		struct LocalTile { glm::vec3 LightPos; float Range; int Entity; };
 		std::vector<LocalTile> localTiles;
+		uint32_t localTileSize = 1024;
 		if (!localCandidates.empty() && !casters.empty()) {
 			std::sort(localCandidates.begin(), localCandidates.end(), [](const LocalCandidate& a, const LocalCandidate& b) { return a.Distance < b.Distance; });
-			const uint32_t perRow = kLocalShadowSize / kLocalShadowTile;
-			const float tileUV = static_cast<float>(kLocalShadowTile) / static_cast<float>(kLocalShadowSize);
+			uint32_t wanted = 0;
+			for (const LocalCandidate& c : localCandidates) wanted += static_cast<int>(lights[c.Light].DirType.w) == 2 ? 1u : 6u;
+			while (localTileSize > 256 && wanted > (kLocalShadowSize / localTileSize) * (kLocalShadowSize / localTileSize)) localTileSize /= 2;
+			const uint32_t perRow = kLocalShadowSize / localTileSize;
+			const uint32_t maxTiles = perRow * perRow;
+			const float tileUV = static_cast<float>(localTileSize) / static_cast<float>(kLocalShadowSize);
+			// Cube faces overlap a few texels: filters never need a neighbour face
+			const float faceFov = 2.0f * std::atan(1.0f + 40.0f / static_cast<float>(localTileSize));
+			int owner = -1;
 			auto addTile = [&](const glm::mat4& vp, const glm::vec3& pos, float range) {
 				const uint32_t t = static_cast<uint32_t>(localShadows.size());
 				localShadows.push_back({ vp, glm::vec4((t % perRow) * tileUV, (t / perRow) * tileUV, tileUV, tileUV) });
-				localTiles.push_back({ pos, range });
+				localTiles.push_back({ pos, range, owner });
 			};
 			for (const LocalCandidate& c : localCandidates) {
 				GPULight& l = lights[c.Light];
 				const int type = static_cast<int>(l.DirType.w);
-				const uint32_t need = type == 1 ? 6u : 1u;
-				if (localShadows.size() + need > kLocalShadowTiles) continue;
+				const uint32_t need = type == 2 ? 1u : 6u;
+				if (localShadows.size() + need > maxTiles) continue;
+				owner = c.Entity;
 				const glm::vec3 pos = glm::vec3(l.PosRange);
 				const float range = std::max(l.PosRange.w, 0.1f);
 				l.Cone.z = static_cast<float>(localShadows.size());
@@ -2461,7 +2557,7 @@ void main() {
 				else {
 					static const glm::vec3 targets[6] = { { 1, 0, 0 }, { -1, 0, 0 }, { 0, 1, 0 }, { 0, -1, 0 }, { 0, 0, 1 }, { 0, 0, -1 } };
 					static const glm::vec3 ups[6] = { { 0, -1, 0 }, { 0, -1, 0 }, { 0, 0, 1 }, { 0, 0, -1 }, { 0, -1, 0 }, { 0, -1, 0 } };
-					const glm::mat4 proj = glm::perspective(glm::radians(90.0f), 1.0f, 0.05f, range);
+					const glm::mat4 proj = glm::perspective(faceFov, 1.0f, 0.05f, range);
 					for (int f = 0; f < 6; f++) addTile(proj * glm::lookAt(pos, pos + targets[f], ups[f]), pos, range);
 				}
 			}
@@ -2602,17 +2698,19 @@ void main() {
 			depth.clearValue.depthStencil = { 1.0f, 0 };
 			BeginPass(cmd, kLocalShadowSize, kLocalShadowSize, nullptr, 0, &depth);
 			vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, r.Layout, 0, 1, &fr.Set0, 0, nullptr);
-			const uint32_t perRow = kLocalShadowSize / kLocalShadowTile;
+			const uint32_t perRow = kLocalShadowSize / localTileSize;
 			for (uint32_t t = 0; t < localTileCount; t++) {
-				const float x = static_cast<float>((t % perRow) * kLocalShadowTile), y = static_cast<float>((t / perRow) * kLocalShadowTile);
-				VkViewport vp{ x, y, static_cast<float>(kLocalShadowTile), static_cast<float>(kLocalShadowTile), 0.0f, 1.0f };
-				VkRect2D sc{ { static_cast<int32_t>(x), static_cast<int32_t>(y) }, { kLocalShadowTile, kLocalShadowTile } };
+				const float x = static_cast<float>((t % perRow) * localTileSize), y = static_cast<float>((t / perRow) * localTileSize);
+				VkViewport vp{ x, y, static_cast<float>(localTileSize), static_cast<float>(localTileSize), 0.0f, 1.0f };
+				VkRect2D sc{ { static_cast<int32_t>(x), static_cast<int32_t>(y) }, { localTileSize, localTileSize } };
 				vkCmdSetViewport(cmd, 0, 1, &vp);
 				vkCmdSetScissor(cmd, 0, 1, &sc);
 				const LocalTile& tile = localTiles[t];
 				VkPipeline bound = VK_NULL_HANDLE;
 				for (const DrawItem& d : casters) {
 					if (glm::length(d.BoundsCenter - tile.LightPos) - d.BoundsRadius > tile.Range) continue;
+					// The mesh that carries the light (a bulb, an emissive cube) does not block it
+					if (d.Entity == tile.Entity) continue;
 					const VkPipeline pipeline = d.Skinned ? r.ShadowLocalSkinnedPipe : r.ShadowLocalPipe;
 					if (pipeline != bound) { vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, pipeline); bound = pipeline; }
 					PushData push{ d.Model, static_cast<int>(t), d.Entity, d.BoneOffset, d.Skinned ? 1 : 0 };

@@ -29,6 +29,7 @@ namespace Lunex {
 	 */
 	struct LightEntry {
 		UUID EntityID;
+		uint32_t EntityHandle = 0xFFFFFFFFu;   // registry handle of the owner (its own mesh does not shadow the light)
 		LightProperties Properties;
 		glm::vec3 WorldPosition;
 		glm::vec3 WorldDirection;
@@ -69,6 +70,12 @@ namespace Lunex {
 		 */
 		void ClearLights();
 		
+		// Emissive meshes as area lights (strongest first; at most kMaxEmissiveLights).
+		// Entities that also have a LightComponent are skipped: that light is the authored version.
+		static void CollectEmissive(Scene* scene, std::vector<LightEntry>& out);
+		static constexpr uint32_t kMaxEmissiveLights = 48;
+		static constexpr uint32_t kMaxEmissiveShadows = 4;
+
 		// ========== CULLING ==========
 		
 		/**

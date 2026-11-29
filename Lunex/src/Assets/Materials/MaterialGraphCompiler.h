@@ -58,11 +58,17 @@ namespace Lunex {
 			// Light that passes through the surface (glass, transmission, transparent BSDF): the object
 			// casts a tinted shadow of this color instead of an opaque one. Zero = opaque caster.
 			glm::vec3 ShadowTint{ 0.0f };
+			bool Emissive = false;   // some closure of the surface may emit light
 			bool CastsTintedShadow() const { return ShadowTint.x + ShadowTint.y + ShadowTint.z > 0.003f; }
 			bool IsValid() const { return Errors.empty() && !Code.empty(); }
 		};
 
 		CompiledGraph Compile(const Graph::NodeGraph& graph);
+		// Light the surface emits, as one color (image textures count with their average color).
+		// Used to turn emissive meshes into lights.
+		glm::vec3 EvaluateEmission(const Graph::NodeGraph& graph, const std::unordered_map<std::string, glm::vec4>* overrides = nullptr);
+		// Average linear color of an image file (cached; black when it cannot be read)
+		glm::vec3 AverageImageColor(const std::string& path, bool sRGB);
 		// Every node of `graph` in one function: `vec4 lnx_preview(int target)`, target = index in `order`
 		CompiledGraph CompilePreviews(const Graph::NodeGraph& graph, std::vector<Graph::ID>& order);
 		uint32_t SlotForTexture(int index);

@@ -22,7 +22,7 @@ namespace Lunex {
 		Directional = 0,
 		Point = 1,
 		Spot = 2,
-		Area = 3  // Future: area lights
+		Area = 3  // Box emitter: emissive meshes (created by LightSystem::CollectEmissive)
 	};
 
 	/**
@@ -105,6 +105,11 @@ namespace Lunex {
 		// Area light (future)
 		glm::vec2 AreaSize = { 1.0f, 1.0f };
 		
+		// Area lights: oriented box. Half-length axes (X and Y); Z is their cross product with length BoxHalfZ
+		glm::vec3 BoxAxisX = { 0.5f, 0.0f, 0.0f };
+		glm::vec3 BoxAxisY = { 0.0f, 0.5f, 0.0f };
+		float BoxHalfZ = 0.5f;
+
 		// Sun/Sky settings (Directional lights only)
 		SunSkySettings SunSky;
 		
@@ -112,6 +117,16 @@ namespace Lunex {
 		 * @brief Convert to GPU-ready LightData
 		 */
 		LightData ToGPUData(const glm::vec3& worldPosition, const glm::vec3& worldDirection) const {
+			if (Type == LightType::Area) {
+				// Color.rgb * Color.a = emitted radiance
+				return {
+					glm::vec4(worldPosition, static_cast<float>(Type)),
+					glm::vec4(BoxAxisX, Range),
+					glm::vec4(Color, Intensity),
+					glm::vec4(BoxHalfZ, 0.0f, CastShadows ? 1.0f : 0.0f, -1.0f),
+					glm::vec4(BoxAxisY, 0.0f)
+				};
+			}
 			return {
 				glm::vec4(worldPosition, static_cast<float>(Type)),
 				glm::vec4(worldDirection, Range),

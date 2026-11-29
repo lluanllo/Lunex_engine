@@ -70,6 +70,21 @@ namespace Lunex {
 		float SSRThickness = 0.15f;
 		int   SSRMaxSteps = 64;
 		float SSRMaxRoughness = 0.6f;
+
+		// Emissive lighting, global illumination, bloom source and lens flares (see PostProcessConfig)
+		bool EmissiveLighting = true;
+		float EmissiveLightIntensity = 1.0f;
+		bool EnableSSGI = false;
+		float SSGIIntensity = 1.0f;
+		float SSGIRadius = 4.0f;
+		int SSGIRays = 2;
+		int BloomSource = 1;
+		bool EnableLensFlare = false;
+		float LensFlareIntensity = 0.5f;
+		int LensFlareGhosts = 5;
+		float LensFlareHalo = 0.45f;
+		float LensFlareDistortion = 2.0f;
+		float LensFlareStreaks = 0.5f;
 	};
 	
 	struct ProjectConfig {

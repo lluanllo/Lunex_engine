@@ -95,7 +95,7 @@ namespace Lunex {
 		// cullNearPlane=false keeps casters that sit between the light and the shadow volume (CSM/spot).
 		// tinted = false: opaque casters only (transmissive ones cast tinted shadows instead);
 		// tinted = true: transmissive casters only, with their tint in the UBO
-		void RenderShadowCasters(Scene* scene, const glm::mat4& lightVP, bool cullNearPlane, bool tinted = false);
+		void RenderShadowCasters(Scene* scene, const glm::mat4& lightVP, bool cullNearPlane, bool tinted = false, uint32_t ignoredEntity = 0xFFFFFFFFu);
 
 		// ----- Tinted shadows (glass / transmission), OpenGL only -----
 		// Depth + color texture arrays with the same layers as the atlas (half resolution):

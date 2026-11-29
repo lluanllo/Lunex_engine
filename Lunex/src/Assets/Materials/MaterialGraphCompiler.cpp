@@ -7,7 +7,10 @@
 #include "Renderer/UniformBuffer.h"
 #include "Log/Log.h"
 
+#include <stb_image.h>
+
 #include <chrono>
+#include <cmath>
 #include <filesystem>
 #include <fstream>
 #include <sstream>
@@ -1968,6 +1971,117 @@ vec3 lnx_rotate_axis(vec3 v, vec3 axis, float angle) {
 		}
 	}
 
+	glm::vec3 AverageImageColor(const std::string& path, bool sRGB) {
+		static std::unordered_map<std::string, glm::vec3> s_Cache;
+		const std::string key = path + (sRGB ? "|s" : "|l");
+		auto it = s_Cache.find(key);
+		if (it != s_Cache.end()) return it->second;
+		glm::vec3 average(0.0f);
+		int w = 0, h = 0, c = 0;
+		if (stbi_uc* data = stbi_load(path.c_str(), &w, &h, &c, 4)) {
+			// Up to ~64x64 samples are enough for an average
+			const int sx = std::max(1, w / 64), sy = std::max(1, h / 64);
+			int count = 0;
+			for (int y = 0; y < h; y += sy)
+				for (int x = 0; x < w; x += sx) {
+					const stbi_uc* p = data + (static_cast<size_t>(y) * w + x) * 4;
+					glm::vec3 v(p[0] / 255.0f, p[1] / 255.0f, p[2] / 255.0f);
+					if (sRGB) v = glm::pow(v, glm::vec3(2.2f));
+					average += v;
+					count++;
+				}
+			if (count > 0) average /= static_cast<float>(count);
+			stbi_image_free(data);
+		}
+		return s_Cache[key] = average;
+	}
+
+	namespace {
+		using Overrides = std::unordered_map<std::string, glm::vec4>;
+
+		// Value of a socket as a constant: follows Value / RGB / Blackbody / Image Texture / Mix nodes.
+		// Anything procedural counts as `fallback`.
+		glm::vec4 ConstantOf(const NodeGraph& graph, const Pin& pin, const Overrides* overrides, const glm::vec4& fallback, int depth = 0) {
+			const Link* link = graph.GetLinkInto(pin.PinID);
+			if (!link) return pin.DefaultValue;
+			if (depth > 16) return fallback;
+			const Node* n = graph.FindPinOwner(link->FromPin);
+			if (!n) return fallback;
+			if (n->IsReroute()) return n->Inputs.empty() ? fallback : ConstantOf(graph, n->Inputs[0], overrides, fallback, depth + 1);
+			const std::string& t = n->TypeName;
+			if (t == ValueNode || t == RGBNode || t == ColorNode || t == FloatNode) {
+				auto name = n->Properties.find("Name");
+				if (overrides && name != n->Properties.end() && !name->second.empty()) {
+					auto o = overrides->find(name->second);
+					if (o != overrides->end()) return o->second;
+				}
+				return n->Value;
+			}
+			if (t == ImageTexture || t == TextureNode) {
+				auto path = n->Properties.find("Path");
+				if (path == n->Properties.end() || path->second.empty()) return glm::vec4(0.0f);
+				auto space = n->Properties.find("Color Space");
+				return glm::vec4(AverageImageColor(path->second, space == n->Properties.end() || space->second != "Non-Color"), 1.0f);
+			}
+			if (t == BlackbodyNode) {
+				const Pin* k = n->FindInput("Temperature");
+				const float temp = std::clamp(k ? ConstantOf(graph, *k, overrides, glm::vec4(6500.0f), depth + 1).x : 6500.0f, 800.0f, 12000.0f) / 100.0f;
+				glm::vec3 c;
+				c.r = temp <= 66.0f ? 1.0f : std::clamp(1.29293618606f * std::pow(temp - 60.0f, -0.1332047592f), 0.0f, 1.0f);
+				c.g = temp <= 66.0f ? std::clamp(0.39008157876f * std::log(temp) - 0.63184144378f, 0.0f, 1.0f) : std::clamp(1.12989086089f * std::pow(temp - 60.0f, -0.0755148492f), 0.0f, 1.0f);
+				c.b = temp >= 66.0f ? 1.0f : (temp <= 19.0f ? 0.0f : std::clamp(0.54320678911f * std::log(temp - 10.0f) - 1.19625408914f, 0.0f, 1.0f));
+				return glm::vec4(glm::pow(c, glm::vec3(2.2f)), 1.0f);
+			}
+			if (t == MathNode && n->Inputs.size() >= 2) {
+				auto op = n->Properties.find("Operation");
+				const float a = ConstantOf(graph, n->Inputs[0], overrides, fallback, depth + 1).x;
+				const float b = ConstantOf(graph, n->Inputs[1], overrides, fallback, depth + 1).x;
+				if (op == n->Properties.end() || op->second == "Add") return glm::vec4(a + b);
+				if (op->second == "Multiply") return glm::vec4(a * b);
+				if (op->second == "Subtract") return glm::vec4(a - b);
+				if (op->second == "Divide") return glm::vec4(b != 0.0f ? a / b : 0.0f);
+				// Animated pulses (sine...) and the rest: their middle value
+				return fallback;
+			}
+			return fallback;
+		}
+
+		glm::vec3 EmissionOf(const NodeGraph& graph, ID inputPin, const Overrides* overrides, int depth = 0) {
+			if (depth > 16) return glm::vec3(0.0f);
+			const Link* link = graph.GetLinkInto(inputPin);
+			if (!link) return glm::vec3(0.0f);
+			const Node* n = graph.FindPinOwner(link->FromPin);
+			if (!n) return glm::vec3(0.0f);
+			if (n->IsReroute()) return n->Inputs.empty() ? glm::vec3(0.0f) : EmissionOf(graph, n->Inputs[0].PinID, overrides, depth + 1);
+			auto constant = [&](const char* name, const glm::vec4& fallback) {
+				const Pin* p = n->FindInput(name);
+				return p ? ConstantOf(graph, *p, overrides, fallback) : fallback;
+			};
+			const std::string& t = n->TypeName;
+			if (t == EmissionShader) return glm::vec3(constant("Color", glm::vec4(0.5f))) * std::max(constant("Strength", glm::vec4(1.0f)).x, 0.0f);
+			if (t == PrincipledBSDF) return glm::vec3(constant("Emission Color", glm::vec4(0.5f))) * std::max(constant("Emission Strength", glm::vec4(1.0f)).x, 0.0f);
+			if (t == MixShader) {
+				const float f = std::clamp(constant("Fac", glm::vec4(0.5f)).x, 0.0f, 1.0f);
+				const glm::vec3 a = n->Inputs.size() > 1 ? EmissionOf(graph, n->Inputs[1].PinID, overrides, depth + 1) : glm::vec3(0.0f);
+				const glm::vec3 b = n->Inputs.size() > 2 ? EmissionOf(graph, n->Inputs[2].PinID, overrides, depth + 1) : glm::vec3(0.0f);
+				return glm::mix(a, b, f);
+			}
+			if (t == AddShader) {
+				glm::vec3 sum(0.0f);
+				for (const auto& p : n->Inputs) sum += EmissionOf(graph, p.PinID, overrides, depth + 1);
+				return sum;
+			}
+			if (t == OutputNode) return glm::vec3(constant("Emission", glm::vec4(0.0f))) * std::max(constant("Emission Strength", glm::vec4(0.0f)).x, 0.0f);
+			return glm::vec3(0.0f);
+		}
+	}
+
+	glm::vec3 EvaluateEmission(const NodeGraph& graph, const std::unordered_map<std::string, glm::vec4>* overrides) {
+		if (const Node* o = graph.FindNodeByType(MaterialOutput))
+			if (const Pin* surface = o->FindInput("Surface")) return glm::max(EmissionOf(graph, surface->PinID, overrides), glm::vec3(0.0f));
+		return glm::vec3(0.0f);
+	}
+
 	CompiledGraph Compile(const NodeGraph& graph) {
 		CompiledGraph out;
 		Generator gen(graph, out);
@@ -1984,6 +2098,15 @@ vec3 lnx_rotate_axis(vec3 v, vec3 axis, float angle) {
 		if (gen.m_Transmission) {
 			if (const Node* o = graph.FindNodeByType(MaterialOutput))
 				if (const Pin* surfacePin = o->FindInput("Surface")) out.ShadowTint = ShadowTintOf(graph, surfacePin->PinID);
+		}
+
+		// Any emission closure in the graph (its strength may be changed per instance)
+		for (const auto& n : graph.GetNodes()) {
+			if (n.TypeName == EmissionShader) out.Emissive = true;
+			if (n.TypeName == PrincipledBSDF || n.TypeName == OutputNode) {
+				const Pin* strength = n.FindInput("Emission Strength");
+				if (strength && (graph.GetLinkInto(strength->PinID) || strength->DefaultValue.x > 0.0f)) out.Emissive = true;
+			}
 		}
 
 		std::string code;

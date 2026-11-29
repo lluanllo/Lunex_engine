@@ -425,6 +425,15 @@ namespace Lunex {
 			// ========================================
 				EndSettingsPanel();
 			}
+			if (BeginSettingsPanel("Emissive Lighting")) {
+				if (PropertyCheckbox("Emissive Materials Light the Scene", ppConfig.EmissiveLighting,
+					"Meshes with an emission shader illuminate their surroundings (no Light component needed)"))
+					NotifyPostProcessChanged();
+				if (ppConfig.EmissiveLighting && PropertySlider("Intensity##EmissiveLight", ppConfig.EmissiveLightIntensity, 0.0f, 5.0f, "%.2f",
+					"Scale of the light received from emissive meshes"))
+					NotifyPostProcessChanged();
+				EndSettingsPanel();
+			}
 			if (BeginSettingsPanel("Screen-Space Reflections")) {
 
 			if (PropertyCheckbox("Enable SSR", ppConfig.EnableSSR, "Enable screen-space reflections")) {
@@ -1069,6 +1078,19 @@ namespace Lunex {
 		ppConfig.SSRThickness = config.SSRThickness;
 		ppConfig.SSRMaxSteps = config.SSRMaxSteps;
 		ppConfig.SSRMaxRoughness = config.SSRMaxRoughness;
+		ppConfig.EmissiveLighting = config.EmissiveLighting;
+		ppConfig.EmissiveLightIntensity = config.EmissiveLightIntensity;
+		ppConfig.EnableSSGI = config.EnableSSGI;
+		ppConfig.SSGIIntensity = config.SSGIIntensity;
+		ppConfig.SSGIRadius = config.SSGIRadius;
+		ppConfig.SSGIRays = config.SSGIRays;
+		ppConfig.BloomSource = config.BloomSource;
+		ppConfig.EnableLensFlare = config.EnableLensFlare;
+		ppConfig.LensFlareIntensity = config.LensFlareIntensity;
+		ppConfig.LensFlareGhosts = config.LensFlareGhosts;
+		ppConfig.LensFlareHalo = config.LensFlareHalo;
+		ppConfig.LensFlareDistortion = config.LensFlareDistortion;
+		ppConfig.LensFlareStreaks = config.LensFlareStreaks;
 
 		// Sync RenderSystem config
 		renderConfig.EnableBloom = config.EnableBloom;
@@ -1114,6 +1136,19 @@ namespace Lunex {
 		config.SSRThickness = ppConfig.SSRThickness;
 		config.SSRMaxSteps = ppConfig.SSRMaxSteps;
 		config.SSRMaxRoughness = ppConfig.SSRMaxRoughness;
+		config.EmissiveLighting = ppConfig.EmissiveLighting;
+		config.EmissiveLightIntensity = ppConfig.EmissiveLightIntensity;
+		config.EnableSSGI = ppConfig.EnableSSGI;
+		config.SSGIIntensity = ppConfig.SSGIIntensity;
+		config.SSGIRadius = ppConfig.SSGIRadius;
+		config.SSGIRays = ppConfig.SSGIRays;
+		config.BloomSource = ppConfig.BloomSource;
+		config.EnableLensFlare = ppConfig.EnableLensFlare;
+		config.LensFlareIntensity = ppConfig.LensFlareIntensity;
+		config.LensFlareGhosts = ppConfig.LensFlareGhosts;
+		config.LensFlareHalo = ppConfig.LensFlareHalo;
+		config.LensFlareDistortion = ppConfig.LensFlareDistortion;
+		config.LensFlareStreaks = ppConfig.LensFlareStreaks;
 	}
 	
 	void SettingsPanel::NotifyPostProcessChanged() {
