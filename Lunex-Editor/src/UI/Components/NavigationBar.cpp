@@ -133,7 +133,7 @@ namespace Lunex::UI {
 		});
 		
 		ImGui::SetNextItemWidth(m_Style.searchWidth);
-		ImGui::InputTextWithHint("##Search", "?? Search...", buffer, bufferSize);
+		ImGui::InputTextWithHint("##Search", "Search...", buffer, bufferSize);
 	}
 	
 	void NavigationBar::RenderBottomShadow() {

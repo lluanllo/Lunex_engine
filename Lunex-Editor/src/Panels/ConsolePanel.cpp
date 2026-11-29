@@ -1,4 +1,5 @@
 #include "ConsolePanel.h"
+#include "ImGui/ImGuiLayer.h"
 #include "Project/Project.h"
 #include "Log/Log.h"
 
@@ -344,6 +345,7 @@ namespace Lunex {
 		ScopedStyle outputSpacing(ImGuiStyleVar_ItemSpacing, ImVec2(0, 0));
 
 		float inputHeight = 30.0f;
+		ScopedFont mono(ImGuiLayer::Fonts().Mono);
 		if (BeginChild("##terminal_output", Size(0, -inputHeight), false, ImGuiWindowFlags_HorizontalScrollbar)) {
 			ScopedColor textColor(ImGuiCol_Text, Color(0.9f, 0.9f, 0.9f, 1.0f));
 

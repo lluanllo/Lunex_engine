@@ -6,60 +6,301 @@
 #include "stpch.h"
 #include "ComponentDrawer.h"
 
+#include "ImGui/ImGuiLayer.h"
+
+#include <cctype>
+#include <cmath>
+
 namespace Lunex::UI {
+
+	// ============================================================================
+	// CATEGORIES AND ICONS
+	// ============================================================================
+
+	namespace {
+		struct Filter {
+			char Text[64] = {};
+			ComponentCategory Category = ComponentCategory::All;
+			int ForceOpen = -1;          // 0 / 1: collapse / expand every card this frame
+		};
+		Filter s_Filter;
+
+		ImU32 U32(const ImVec4& c) { return ImGui::ColorConvertFloat4ToU32(c); }
+
+		bool ContainsNoCase(const std::string& text, const char* what) {
+			if (!what[0]) return true;
+			auto lower = [](std::string s) { for (char& c : s) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c))); return s; };
+			return lower(text).find(lower(what)) != std::string::npos;
+		}
+
+		bool Has(const std::string& text, const char* what) { return text.find(what) != std::string::npos; }
+	}
+
+	ComponentCategory ComponentDrawer::CategoryOf(const std::string& name) {
+		if (Has(name, "Collider") || Has(name, "Rigidbody") || Has(name, "Character") || name == "Joint" || name == "Cloth") return ComponentCategory::Physics;
+		if (Has(name, "Script") || name == "Blueprint") return ComponentCategory::Logic;
+		if (name == "Animator") return ComponentCategory::Animation;
+		if (Has(name, "Audio")) return ComponentCategory::Audio;
+		if (Has(name, "UI")) return ComponentCategory::Interface;
+		if (name == "Transform") return ComponentCategory::Object;
+		return ComponentCategory::Rendering;
+	}
+
+	const char* ComponentDrawer::CategoryName(ComponentCategory category) {
+		switch (category) {
+			case ComponentCategory::Object:    return "Object";
+			case ComponentCategory::Rendering: return "Rendering";
+			case ComponentCategory::Animation: return "Animation";
+			case ComponentCategory::Physics:   return "Physics";
+			case ComponentCategory::Logic:     return "Logic";
+			case ComponentCategory::Audio:     return "Audio";
+			case ComponentCategory::Interface: return "Interface";
+			default:                           return "All";
+		}
+	}
+
+	ImVec4 ComponentDrawer::CategoryColor(ComponentCategory category) {
+		switch (category) {
+			case ComponentCategory::Object:    return ImVec4(0.92f, 0.62f, 0.28f, 1.0f);
+			case ComponentCategory::Rendering: return ImVec4(0.36f, 0.68f, 0.96f, 1.0f);
+			case ComponentCategory::Animation: return ImVec4(0.80f, 0.52f, 0.94f, 1.0f);
+			case ComponentCategory::Physics:   return ImVec4(0.42f, 0.82f, 0.50f, 1.0f);
+			case ComponentCategory::Logic:     return ImVec4(0.96f, 0.82f, 0.36f, 1.0f);
+			case ComponentCategory::Audio:     return ImVec4(0.96f, 0.50f, 0.56f, 1.0f);
+			case ComponentCategory::Interface: return ImVec4(0.36f, 0.84f, 0.82f, 1.0f);
+			default:                           return ToImVec4(Colors::Primary());
+		}
+	}
+
+	void ComponentDrawer::DrawIcon(ImDrawList* dl, const std::string& name, ImVec2 p, float size, ImU32 col) {
+		const float u = size / 16.0f, w = std::max(1.2f, 1.25f * u);
+		auto at = [&](float x, float y) { return ImVec2(p.x + x * u, p.y + y * u); };
+		auto line = [&](float x0, float y0, float x1, float y1) { dl->AddLine(at(x0, y0), at(x1, y1), col, w); };
+		if (name == "Transform") {
+			line(3, 13, 3, 3); line(3, 13, 13, 13); line(3, 13, 10, 6);
+			dl->AddTriangleFilled(at(1, 4), at(5, 4), at(3, 1), col);
+			dl->AddTriangleFilled(at(12, 11), at(12, 15), at(15, 13), col);
+		}
+		else if (Has(name, "Script")) { line(5, 4, 1.5f, 8); line(1.5f, 8, 5, 12); line(11, 4, 14.5f, 8); line(14.5f, 8, 11, 12); line(9, 3, 7, 13); }
+		else if (name == "Blueprint") {
+			dl->AddRect(at(1, 2), at(7, 6), col, 1.0f, 0, w); dl->AddRect(at(9, 10), at(15, 14), col, 1.0f, 0, w);
+			dl->AddBezierCubic(at(7, 4), at(12, 4), at(4, 12), at(9, 12), col, w);
+		}
+		else if (name == "Camera") { dl->AddRect(at(1, 4), at(10, 12), col, 1.5f, 0, w); dl->AddTriangleFilled(at(10, 8), at(15, 4.5f), at(15, 11.5f), col); }
+		else if (Has(name, "Sprite") || Has(name, "Image")) { dl->AddRect(at(2, 3), at(14, 13), col, 1.5f, 0, w); dl->AddTriangleFilled(at(3.5f, 12), at(7, 7), at(10.5f, 12), col); dl->AddCircleFilled(at(11, 6), 1.5f * u, col); }
+		else if (name == "Mesh Renderer") {
+			line(8, 1.5f, 14, 5); line(14, 5, 14, 11); line(14, 11, 8, 14.5f); line(8, 14.5f, 2, 11); line(2, 11, 2, 5); line(2, 5, 8, 1.5f);
+			line(2, 5, 8, 8.2f); line(14, 5, 8, 8.2f); line(8, 8.2f, 8, 14.5f);
+		}
+		else if (name == "Material") { dl->AddCircle(at(8, 8), 6.2f * u, col, 24, w); dl->AddCircleFilled(at(6, 6), 2.0f * u, col); }
+		else if (name == "Light") {
+			dl->AddCircleFilled(at(8, 8), 3.0f * u, col);
+			for (int i = 0; i < 8; i++) { const float a = i * 0.7853982f; line(8 + 4.6f * std::cos(a), 8 + 4.6f * std::sin(a), 8 + 6.8f * std::cos(a), 8 + 6.8f * std::sin(a)); }
+		}
+		else if (name == "Animator") { dl->AddCircle(at(8, 3.2f), 1.9f * u, col, 12, w); line(8, 5, 8, 10); line(8, 6.5f, 3.5f, 8.5f); line(8, 6.5f, 12.5f, 5); line(8, 10, 5, 14.5f); line(8, 10, 11.5f, 14); }
+		else if (name == "Particle System") { const float d[][3] = { { 8, 12, 2 }, { 5, 8, 1.5f }, { 11, 8, 1.5f }, { 8, 5, 1.2f }, { 3, 3.5f, 1 }, { 13, 4, 1 } }; for (auto& c : d) dl->AddCircleFilled(at(c[0], c[1]), c[2] * u, col); }
+		else if (Has(name, "UI")) { dl->AddRect(at(1.5f, 3), at(14.5f, 13), col, 1.5f, 0, w); dl->AddRectFilled(at(4, 8.5f), at(12, 11), col, 1.0f); line(4, 5.8f, 9, 5.8f); }
+		else if (name == "Cloth") { for (int i = 0; i < 3; i++) { const float y = 3.5f + i * 4.5f; dl->AddBezierCubic(at(2, y), at(6, y - 2.5f), at(10, y + 2.5f), at(14, y), col, w); } line(2, 3.5f, 2, 12.5f); line(14, 3.5f, 14, 12.5f); line(8, 3.5f, 8, 12.5f); }
+		else if (name == "Joint") { dl->AddCircle(at(4, 12), 2.6f * u, col, 14, w); dl->AddCircle(at(12, 4), 2.6f * u, col, 14, w); line(6, 10, 10, 6); }
+		else if (Has(name, "Audio")) {
+			dl->AddTriangleFilled(at(2, 8), at(8, 3), at(8, 13), col); dl->AddRectFilled(at(1.5f, 6), at(5, 10), col);
+			dl->PathArcTo(at(8, 8), 3.5f * u, -0.8f, 0.8f, 8); dl->PathStroke(col, 0, w);
+			dl->PathArcTo(at(8, 8), 6.2f * u, -0.8f, 0.8f, 10); dl->PathStroke(col, 0, w);
+		}
+		else if (Has(name, "Character")) { dl->AddRect(at(5, 1.5f), at(11, 14.5f), col, 3.0f * u, 0, w); dl->AddCircleFilled(at(8, 5), 1.4f * u, col); }
+		else if (Has(name, "Rigidbody")) { dl->AddCircle(at(8, 6), 4.2f * u, col, 20, w); line(8, 11, 8, 14.5f); dl->AddTriangleFilled(at(5.8f, 12.8f), at(10.2f, 12.8f), at(8, 15.6f), col); }
+		else if (Has(name, "Circle") || Has(name, "Sphere")) { dl->AddCircle(at(8, 8), 5.8f * u, col, 24, w); if (Has(name, "Collider")) dl->AddEllipse(at(8, 8), ImVec2(5.8f * u, 2.2f * u), col, 0.0f, 20, w * 0.8f); }
+		else if (Has(name, "Collider")) { dl->AddRect(at(2.5f, 2.5f), at(13.5f, 13.5f), col, 1.0f, 0, w); for (float x : { 2.5f, 13.5f }) for (float y : { 2.5f, 13.5f }) dl->AddCircleFilled(at(x, y), 1.6f * u, col); }
+		else dl->AddRect(at(3, 3), at(13, 13), col, 2.0f, 0, w);
+	}
+
+	// ============================================================================
+	// FILTER BAR
+	// ============================================================================
+
+	void ComponentDrawer::DrawFilterBar(const std::vector<ComponentCategory>& present) {
+		s_Filter.ForceOpen = -1;
+		const float h = ImGui::GetFrameHeight();
+
+		ImGui::SetNextItemWidth(ImGui::GetContentRegionAvail().x - 2.0f * (h + 4.0f));
+		ImGui::InputTextWithHint("##componentfilter", "Search components", s_Filter.Text, sizeof(s_Filter.Text));
+
+		auto glyph = [&](const char* id, bool expand, const char* tip) {
+			ImGui::SameLine(0.0f, 4.0f);
+			const ImVec2 p = ImGui::GetCursorScreenPos();
+			const bool pressed = ImGui::InvisibleButton(id, ImVec2(h, h));
+			const bool hov = ImGui::IsItemHovered();
+			ImDrawList* dl = ImGui::GetWindowDrawList();
+			if (hov) { dl->AddRectFilled(p, ImVec2(p.x + h, p.y + h), U32(ToImVec4(Colors::BgHover())), 4.0f); ImGui::SetTooltip("%s", tip); }
+			const ImU32 c = U32(ToImVec4(hov ? Colors::TextPrimary() : Colors::TextSecondary()));
+			const float cx = p.x + h * 0.5f, cy = p.y + h * 0.5f, s = h * 0.17f, d = expand ? 1.0f : -1.0f;
+			for (float o : { -s * 1.2f, s * 1.2f }) {
+				dl->AddLine(ImVec2(cx - s, cy + o - d * s * 0.5f), ImVec2(cx, cy + o + d * s * 0.5f), c, 1.5f);
+				dl->AddLine(ImVec2(cx, cy + o + d * s * 0.5f), ImVec2(cx + s, cy + o - d * s * 0.5f), c, 1.5f);
+			}
+			return pressed;
+		};
+		if (glyph("##expand", true, "Expand every component")) s_Filter.ForceOpen = 1;
+		if (glyph("##collapse", false, "Collapse every component")) s_Filter.ForceOpen = 0;
+
+		if (present.size() < 3) { s_Filter.Category = ComponentCategory::All; return; }
+		if (s_Filter.Category != ComponentCategory::All && std::find(present.begin(), present.end(), s_Filter.Category) == present.end())
+			s_Filter.Category = ComponentCategory::All;
+
+		// Category chips
+		ImGui::PushStyleVar(ImGuiStyleVar_FrameRounding, 10.0f);
+		ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(9.0f, 2.0f));
+		const float right = ImGui::GetCursorScreenPos().x + ImGui::GetContentRegionAvail().x;
+		bool first = true;
+		auto chip = [&](ComponentCategory c) {
+			const char* label = CategoryName(c);
+			const float w = ImGui::CalcTextSize(label).x + 18.0f;
+			if (!first && ImGui::GetItemRectMax().x + 4.0f + w <= right) ImGui::SameLine(0.0f, 4.0f);
+			first = false;
+			const bool on = s_Filter.Category == c;
+			ImVec4 tint = CategoryColor(c);
+			ImGui::PushStyleColor(ImGuiCol_Button, on ? ImVec4(tint.x, tint.y, tint.z, 0.24f) : ToImVec4(Colors::BgLight()));
+			ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(tint.x, tint.y, tint.z, 0.18f));
+			ImGui::PushStyleColor(ImGuiCol_ButtonActive, ImVec4(tint.x, tint.y, tint.z, 0.32f));
+			ImGui::PushStyleColor(ImGuiCol_Text, on ? tint : ToImVec4(Colors::TextSecondary()));
+			if (ImGui::Button(label)) s_Filter.Category = on ? ComponentCategory::All : c;
+			ImGui::PopStyleColor(4);
+		};
+		chip(ComponentCategory::All);
+		for (ComponentCategory c : present) chip(c);
+		ImGui::PopStyleVar(2);
+	}
+
+	bool ComponentDrawer::IsFilteredOut(const std::string& name) {
+		if (s_Filter.Category != ComponentCategory::All && CategoryOf(name) != s_Filter.Category) return true;
+		return !ContainsNoCase(name, s_Filter.Text);
+	}
+
+	// ============================================================================
+	// CARD
+	// ============================================================================
+
+	ComponentDrawResult ComponentDrawer::BeginCard(const std::string& name, bool canRemove) {
+		ComponentDrawResult result;
+		if (IsFilteredOut(name)) return result;
+
+		ImGui::PushID(name.c_str());
+		const ImGuiID openID = ImGui::GetID("##open");
+		ImGuiStorage* storage = ImGui::GetStateStorage();
+		bool open = storage->GetBool(openID, true);
+		if (s_Filter.ForceOpen >= 0) open = s_Filter.ForceOpen == 1;
+
+		const ImVec4 tint = CategoryColor(CategoryOf(name));
+		const float h = ImGui::GetTextLineHeight() + 14.0f, width = ImGui::GetContentRegionAvail().x;
+		const ImVec2 p = ImGui::GetCursorScreenPos();
+		ImDrawList* dl = ImGui::GetWindowDrawList();
+
+		ImGui::SetNextItemAllowOverlap();
+		if (ImGui::InvisibleButton("##header", ImVec2(width, h))) open = !open;
+		const bool hovered = ImGui::IsItemHovered();
+		if (canRemove && ImGui::IsItemClicked(ImGuiMouseButton_Right)) ImGui::OpenPopup("ComponentSettings");
+		storage->SetBool(openID, open);
+
+		// Header: category strip, icon, title, arrow
+		const ImDrawFlags corners = open ? ImDrawFlags_RoundCornersTop : ImDrawFlags_RoundCornersAll;
+		dl->AddRectFilled(p, ImVec2(p.x + width, p.y + h), U32(ToImVec4(hovered ? Colors::BgHover() : Colors::BgLight())), 5.0f, corners);
+		dl->AddRectFilled(p, ImVec2(p.x + 3.0f, p.y + h), U32(tint), 5.0f, open ? ImDrawFlags_RoundCornersTopLeft : ImDrawFlags_RoundCornersLeft);
+		const float cy = p.y + h * 0.5f;
+		const ImU32 arrow = U32(ToImVec4(Colors::TextMuted()));
+		if (open) dl->AddTriangleFilled(ImVec2(p.x + 11, cy - 2.5f), ImVec2(p.x + 19, cy - 2.5f), ImVec2(p.x + 15, cy + 3.0f), arrow);
+		else dl->AddTriangleFilled(ImVec2(p.x + 12.5f, cy - 4), ImVec2(p.x + 12.5f, cy + 4), ImVec2(p.x + 18, cy), arrow);
+		DrawIcon(dl, name, ImVec2(p.x + 27.0f, cy - 8.0f), 16.0f, U32(tint));
+		ImGui::PushFont(ImGuiLayer::Fonts().SemiBold, 0.0f);
+		dl->AddText(ImVec2(p.x + 52.0f, cy - ImGui::GetTextLineHeight() * 0.5f), U32(ToImVec4(Colors::TextPrimary())), name.c_str());
+		ImGui::PopFont();
+
+		if (canRemove) {
+			const ImVec2 back = ImGui::GetCursorScreenPos();
+			ImGui::SetCursorScreenPos(ImVec2(p.x + width - h, p.y));
+			if (ImGui::InvisibleButton("##menu", ImVec2(h, h))) ImGui::OpenPopup("ComponentSettings");
+			const bool hov = ImGui::IsItemHovered();
+			const ImU32 c = U32(ToImVec4(hov ? Colors::TextPrimary() : Colors::TextMuted()));
+			for (int i = -1; i <= 1; i++) dl->AddCircleFilled(ImVec2(p.x + width - h * 0.5f, cy + i * 5.0f), 1.6f, c);
+			ImGui::SetCursorScreenPos(back);
+			if (ImGui::BeginPopup("ComponentSettings")) {
+				if (ImGui::MenuItem("Collapse all")) s_Filter.ForceOpen = 0;
+				if (ImGui::MenuItem("Expand all")) s_Filter.ForceOpen = 1;
+				ImGui::Separator();
+				if (ImGui::MenuItem("Remove component")) result.removeClicked = true;
+				ImGui::EndPopup();
+			}
+		}
+
+		result.isOpen = open;
+		if (open) {
+			ImGui::SetCursorScreenPos(ImVec2(p.x, p.y + h));
+			ImGui::PushStyleColor(ImGuiCol_ChildBg, ToImVec4(Colors::BgCard()));
+			ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(12.0f, 10.0f));
+			ImGui::PushStyleVar(ImGuiStyleVar_ChildRounding, 5.0f);
+			ImGui::BeginChild("##body", ImVec2(0.0f, 0.0f), ImGuiChildFlags_AutoResizeY | ImGuiChildFlags_AlwaysUseWindowPadding,
+				ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse);
+			ImGui::PopStyleVar(2);
+			ImGui::PopStyleColor();
+			BeginPropertyGrid();
+		}
+		else {
+			ImGui::Dummy(ImVec2(0.0f, 1.0f));
+			ImGui::PopID();
+		}
+		return result;
+	}
 
 	void ComponentDrawer::End() {
 		EndPropertyGrid();
-		ImGui::Unindent(ComponentStyle::INDENT_SIZE);
-		ImGui::TreePop();
+		ImGui::EndChild();
+		ImGui::Dummy(ImVec2(0.0f, 3.0f));
+		ImGui::PopID();
 	}
-	
+
 	void ComponentDrawer::DrawSectionHeader(const char* icon, const std::string& title) {
-		ImGui::Spacing();
-		ScopedColor textColor(ImGuiCol_Text, ComponentStyle::HeaderColor());
-		if (icon && icon[0] != '\0') {
-			ImGui::Text("%s  %s", icon, title.c_str());
-		} else {
-			ImGui::Text("%s", title.c_str());
+		(void)icon;
+		if (ImGui::GetCursorPosY() > 24.0f) ImGui::Dummy(ImVec2(0.0f, 4.0f));
+		ImGui::PushFont(ImGuiLayer::Fonts().SemiBold, 0.0f);
+		{
+			ScopedColor textColor(ImGuiCol_Text, ComponentStyle::HeaderColor());
+			ImGui::TextUnformatted(title.c_str());
 		}
-		ImGui::Spacing();
-		ImGui::Separator();
-		ImGui::Spacing();
+		ImGui::PopFont();
+		const ImVec2 mn = ImGui::GetItemRectMin(), mx = ImGui::GetItemRectMax();
+		const float y = (mn.y + mx.y) * 0.5f + 1.0f, right = ImGui::GetWindowPos().x + ImGui::GetWindowContentRegionMax().x;
+		if (right > mx.x + 10.0f) ImGui::GetWindowDrawList()->AddLine(ImVec2(mx.x + 8.0f, y), ImVec2(right, y), U32(ToImVec4(Colors::BorderLight())));
 	}
-	
-	void ComponentDrawer::BeginIndent() {
-		ImGui::Indent(ComponentStyle::INDENT_SIZE);
-	}
-	
-	void ComponentDrawer::EndIndent() {
-		ImGui::Unindent(ComponentStyle::INDENT_SIZE);
-	}
-	
+
+	// Rows already line up: sections are told apart by their header
+	void ComponentDrawer::BeginIndent() {}
+	void ComponentDrawer::EndIndent() {}
+
 	bool ComponentDrawer::BeginInfoCard(const std::string& id, float height) {
 		ImGui::PushStyleColor(ImGuiCol_ChildBg, ToImVec4(ComponentStyle::BgDark()));
 		ImGui::PushStyleVar(ImGuiStyleVar_ChildRounding, 4.0f);
-		return ImGui::BeginChild(id.c_str(), ImVec2(-1, height), true, 
+		return ImGui::BeginChild(id.c_str(), ImVec2(-1, height), true,
 			ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse);
 	}
-	
+
 	void ComponentDrawer::EndInfoCard() {
 		ImGui::EndChild();
 		ImGui::PopStyleVar();
 		ImGui::PopStyleColor();
 	}
-	
+
 	void ComponentDrawer::DrawDropZone(const std::string& text, const Size& size) {
 		ImGui::PushStyleColor(ImGuiCol_Button, ToImVec4(ComponentStyle::BgDark()));
 		ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ToImVec4(Colors::BgHover()));
-		ImGui::PushStyleColor(ImGuiCol_Border, ToImVec4(ComponentStyle::AccentColor()));
-		ImGui::PushStyleVar(ImGuiStyleVar_FrameBorderSize, 1.5f);
-		
+		ImGui::PushStyleColor(ImGuiCol_Border, ToImVec4(Colors::BorderLight()));
+		ImGui::PushStyleColor(ImGuiCol_Text, ToImVec4(Colors::TextSecondary()));
+		ImGui::PushStyleVar(ImGuiStyleVar_FrameBorderSize, 1.0f);
+
 		ImGui::Button(text.c_str(), ToImVec2(size));
-		
+
 		ImGui::PopStyleVar();
-		ImGui::PopStyleColor(3);
+		ImGui::PopStyleColor(4);
 	}
-	
+
 	bool ComponentDrawer::AcceptDropPayload(const char* payloadType, void** outData) {
 		if (ImGui::BeginDragDropTarget()) {
 			if (const ImGuiPayload* payload = ImGui::AcceptDragDropPayload(payloadType)) {
@@ -71,13 +312,16 @@ namespace Lunex::UI {
 		}
 		return false;
 	}
-	
+
 	void ComponentDrawer::BeginPropertyGrid() {
-		ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(4.0f, 4.0f));
-		ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(8.0f, 6.0f));
+		ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(7.0f, 4.0f));
+		ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(8.0f, 5.0f));
+		ImGui::PushStyleColor(ImGuiCol_FrameBg, ToImVec4(Colors::BgDark().Darker(0.02f)));
+		ImGui::PushStyleColor(ImGuiCol_FrameBgHovered, ToImVec4(Colors::BgDark().Lighter(0.02f)));
 	}
-	
+
 	void ComponentDrawer::EndPropertyGrid() {
+		ImGui::PopStyleColor(2);
 		ImGui::PopStyleVar(2);
 	}
 

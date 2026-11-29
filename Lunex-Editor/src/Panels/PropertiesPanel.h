@@ -1,6 +1,7 @@
 #pragma once
 
 #include "../UI/LunexUI.h"
+#include "../UI/Components/ComponentDrawer.h"
 #include "Core/Core.h"
 #include "Scene/Scene.h"
 #include "Scene/Entity.h"
@@ -74,6 +75,8 @@ namespace Lunex {
 	private:
 		Ref<Scene> m_Context;
 		Entity m_SelectedEntity;
+		char m_AddSearch[64] = {};
+		UI::ComponentCategory m_AddCategory = UI::ComponentCategory::All;   // last group drawn in the Add popup
 		
 		// Callback
 		std::function<void(Ref<MaterialAsset>)> m_OnMaterialEditCallback;

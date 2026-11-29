@@ -56,19 +56,19 @@ namespace Lunex::UI {
 	}
 	
 	void MaterialPreview::RenderInfo(const std::string& materialName, const std::string& assetPath, bool hasOverrides) {
-		TextStyled("?? " + materialName, TextVariant::Primary);
+		TextStyled("" + materialName, TextVariant::Primary);
 		
 		if (!assetPath.empty()) {
 			std::filesystem::path matPath(assetPath);
-			TextStyled("?? " + matPath.filename().string(), TextVariant::Muted);
+			TextStyled("" + matPath.filename().string(), TextVariant::Muted);
 		} else {
-			TextStyled("?? Default Material", TextVariant::Muted);
+			TextStyled("Default Material", TextVariant::Muted);
 		}
 		
 		AddSpacing(SpacingValues::SM);
 		
 		if (hasOverrides) {
-			TextStyled("?? Has local overrides", TextVariant::Warning);
+			TextStyled("Has local overrides", TextVariant::Warning);
 		} else {
 			TextStyled("? Using base asset", TextVariant::Success);
 		}
@@ -86,7 +86,7 @@ namespace Lunex::UI {
 		SameLine();
 		
 		if (hasOverrides) {
-			if (Button("?? Reset Overrides", ButtonVariant::Warning, ButtonSize::Small, Size(140, 0))) {
+			if (Button("Reset Overrides", ButtonVariant::Warning, ButtonSize::Small, Size(140, 0))) {
 				result.resetClicked = true;
 			}
 		}

@@ -1,5 +1,6 @@
 ﻿#include "stpch.h"
 #include "ImGuiLayer.h"
+#include <filesystem>
 
 #include "imgui.h"
 #include "backends/imgui_impl_glfw.h"
@@ -44,6 +45,9 @@ namespace Lunex {
 		
 	}
 	
+	static InterfaceFonts s_Fonts;
+	const InterfaceFonts& ImGuiLayer::Fonts() { return s_Fonts; }
+
 	ImGuiLayer::~ImGuiLayer() {
 		
 	}
@@ -58,11 +62,22 @@ namespace Lunex {
 		io.ConfigFlags |= ImGuiConfigFlags_DockingEnable;
 		io.ConfigFlags |= ImGuiConfigFlags_ViewportsEnable;
 		
-		float m_FontSize = 15.0f;  // ✅ Ligeramente más pequeño para look profesional
-		
-		io.Fonts->AddFontFromFileTTF("assets/Fonts/JetBrainsMono/JetBrainsMono-Bold.ttf", m_FontSize);
-		io.FontDefault = io.Fonts->AddFontFromFileTTF("assets/Fonts/JetBrainsMono/JetBrainsMono-Regular.ttf", m_FontSize);
-		
+		const float fontSize = 15.5f;
+		ImFontConfig config;
+		config.RasterizerMultiply = 1.08f;   // Inter is drawn light at small sizes
+		auto load = [&](const char* file, float size) -> ImFont* {
+			return std::filesystem::exists(file) ? io.Fonts->AddFontFromFileTTF(file, size, &config) : nullptr;
+		};
+		s_Fonts.Regular = load("assets/Fonts/Inter/Inter-Regular.ttf", fontSize);
+		s_Fonts.Medium = load("assets/Fonts/Inter/Inter-Medium.ttf", fontSize);
+		s_Fonts.SemiBold = load("assets/Fonts/Inter/Inter-SemiBold.ttf", fontSize);
+		s_Fonts.Mono = load("assets/Fonts/JetBrainsMono/JetBrainsMono-Regular.ttf", 14.0f);
+		if (!s_Fonts.Regular) s_Fonts.Regular = s_Fonts.Mono ? s_Fonts.Mono : io.Fonts->AddFontDefault();
+		if (!s_Fonts.Medium) s_Fonts.Medium = s_Fonts.Regular;
+		if (!s_Fonts.SemiBold) s_Fonts.SemiBold = s_Fonts.Medium;
+		if (!s_Fonts.Mono) s_Fonts.Mono = s_Fonts.Regular;
+		io.FontDefault = s_Fonts.Regular;
+
 		// Setup Dear ImGui style
 		ImGui::StyleColorsDark();
 		

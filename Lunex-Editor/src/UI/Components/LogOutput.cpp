@@ -5,6 +5,7 @@
 
 #include "stpch.h"
 #include "LogOutput.h"
+#include "ImGui/ImGuiLayer.h"
 #include <algorithm>
 
 namespace Lunex::UI {
@@ -151,6 +152,7 @@ namespace Lunex::UI {
 	void LogOutput::RenderMessages() {
 		ImGui::PushStyleColor(ImGuiCol_ChildBg, m_Style.Background.ToImVec4());
 		
+		ImGui::PushFont(ImGuiLayer::Fonts().Mono, 0.0f);
 		if (ImGui::BeginChild("##LogMessages", ImVec2(0, 0), false, ImGuiWindowFlags_HorizontalScrollbar)) {
 			ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(4, m_Style.MessageSpacing));
 			
@@ -171,6 +173,7 @@ namespace Lunex::UI {
 			ImGui::PopStyleVar();
 		}
 		ImGui::EndChild();
+		ImGui::PopFont();
 		
 		ImGui::PopStyleColor();
 	}

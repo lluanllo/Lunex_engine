@@ -187,13 +187,13 @@ namespace Lunex::UI {
 			".png", ".jpg", ".jpeg", ".bmp", ".tga", ".hdr"
 		};
 		
-		return DropZone(id, size, "?? Drop Texture Here\n(.png, .jpg, .bmp, .tga, .hdr)", &textureExtensions);
+		return DropZone(id, size, "Drop Texture Here\n(.png, .jpg, .bmp, .tga, .hdr)", &textureExtensions);
 	}
 	
 	DropZoneResult MaterialDropZone(const std::string& id, const Size& size) {
 		static std::vector<std::string> materialExtensions = { ".lumat" };
 		
-		return DropZone(id, size, "?? Drop Material Here\n(.lumat)", &materialExtensions);
+		return DropZone(id, size, "Drop Material Here\n(.lumat)", &materialExtensions);
 	}
 	
 	DropZoneResult MeshDropZone(const std::string& id, const Size& size) {
@@ -201,13 +201,13 @@ namespace Lunex::UI {
 			".lumesh", ".obj", ".fbx", ".gltf", ".glb", ".dae"
 		};
 		
-		return DropZone(id, size, "?? Drop Mesh Here\n(.lumesh, .obj, .fbx, .gltf)", &meshExtensions);
+		return DropZone(id, size, "Drop Mesh Here\n(.lumesh, .obj, .fbx, .gltf)", &meshExtensions);
 	}
 	
 	DropZoneResult ScriptDropZone(const std::string& id, const Size& size) {
 		static std::vector<std::string> scriptExtensions = { ".cpp", ".h" };
 		
-		return DropZone(id, size, "?? Drop Script Here\n(.cpp)", &scriptExtensions);
+		return DropZone(id, size, "Drop Script Here\n(.cpp)", &scriptExtensions);
 	}
 
 } // namespace Lunex::UI
