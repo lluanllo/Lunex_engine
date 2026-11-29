@@ -58,8 +58,11 @@ namespace Lunex::UI {
 		// Selection (first selected node, 0 = none) - the node lives in GetCurrentGraph()
 		Graph::ID GetSelectedNode() const { return m_SelectedNode; }
 
-		// Node groups (Ctrl+G make, Tab enter/exit, Ctrl+Alt+G ungroup)
+		// Node groups (Ctrl+G make, Tab or double-click enter / Tab exit, Ctrl+Alt+G ungroup)
 		bool EnableGroups = false;
+		std::string RootName = "Material";             // first step of the group breadcrumb
+		void EnterGroup(Graph::ID node) { m_EnterGroup = node; }
+		void ExitGroup() { m_ExitLevels = 1; }
 		Graph::NodeGraph* GetCurrentGraph() const { return m_CurrentGraph; }
 		bool IsInsideGroup() const { return !m_GroupPath.empty(); }
 		void ExitAllGroups() { m_GroupPath.clear(); }
@@ -78,6 +81,8 @@ namespace Lunex::UI {
 		// Return true when the graph changed.
 		std::function<bool(Graph::NodeGraph&, const glm::vec2& spawn)> DrawAddMenuExtra;
 		std::function<bool(Graph::NodeGraph&, Graph::ID node)> DrawNodeMenuExtra;
+		// Save button in the header of a group node / of the breadcrumb
+		std::function<void(Graph::NodeGraph&, Graph::ID node)> OnSaveGroup;
 		// Nodes added from outside the canvas: placed and selected on the next frame
 		void SelectAdded(const std::vector<Graph::ID>& nodes) { m_AddedNodes = nodes; m_PositionsDirty = true; }
 
@@ -156,6 +161,8 @@ namespace Lunex::UI {
 
 		// Groups
 		std::vector<Graph::ID> m_GroupPath;            // group nodes entered, from the root
+		Graph::ID m_EnterGroup = 0;                    // applied at the start of the next frame
+		int m_ExitLevels = 0;
 		Graph::NodeGraph* m_CurrentGraph = nullptr;
 
 		// Canvas tools (canvas space points; overlays are drawn above the nodes after ed::End)

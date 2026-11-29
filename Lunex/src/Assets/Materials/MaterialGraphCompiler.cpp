@@ -2105,12 +2105,15 @@ vec3 lnx_rotate_axis(vec3 v, vec3 axis, float angle) {
 	namespace {
 		using Overrides = std::unordered_map<std::string, glm::vec4>;
 
-		// Value of a socket as a constant: follows Value / RGB / Blackbody / Image Texture / Mix nodes.
-		// Anything procedural counts as `fallback`.
+		// Set when the value being evaluated is not a constant (EvaluateEmission)
+		thread_local bool t_Varies = false;
+
+		// Value of a socket as a constant: follows Value / RGB / Blackbody / Math nodes.
+		// Anything else counts as `fallback`.
 		glm::vec4 ConstantOf(const NodeGraph& graph, const Pin& pin, const Overrides* overrides, const glm::vec4& fallback, int depth = 0) {
 			const Link* link = graph.GetLinkInto(pin.PinID);
 			if (!link) return pin.DefaultValue;
-			if (depth > 16) return fallback;
+			if (depth > 16) { t_Varies = true; return fallback; }
 			const Node* n = graph.FindPinOwner(link->FromPin);
 			if (!n) return fallback;
 			if (n->IsReroute()) return n->Inputs.empty() ? fallback : ConstantOf(graph, n->Inputs[0], overrides, fallback, depth + 1);
@@ -2126,6 +2129,7 @@ vec3 lnx_rotate_axis(vec3 v, vec3 axis, float angle) {
 			if (t == ImageTexture || t == TextureNode) {
 				auto path = n->Properties.find("Path");
 				if (path == n->Properties.end() || path->second.empty()) return glm::vec4(0.0f);
+				t_Varies = true;
 				auto space = n->Properties.find("Color Space");
 				return glm::vec4(AverageImageColor(path->second, space == n->Properties.end() || space->second != "Non-Color"), 1.0f);
 			}
@@ -2146,9 +2150,8 @@ vec3 lnx_rotate_axis(vec3 v, vec3 axis, float angle) {
 				if (op->second == "Multiply") return glm::vec4(a * b);
 				if (op->second == "Subtract") return glm::vec4(a - b);
 				if (op->second == "Divide") return glm::vec4(b != 0.0f ? a / b : 0.0f);
-				// Animated pulses (sine...) and the rest: their middle value
-				return fallback;
 			}
+			t_Varies = true;
 			return fallback;
 		}
 
@@ -2168,8 +2171,21 @@ vec3 lnx_rotate_axis(vec3 v, vec3 axis, float angle) {
 				return p ? ConstantOf(graph, *p, overrides, fallback) : fallback;
 			};
 			const std::string& t = n->TypeName;
-			if (t == EmissionShader) return glm::vec3(constant("Color", glm::vec4(0.5f))) * std::max(constant("Strength", glm::vec4(1.0f)).x, 0.0f);
-			if (t == PrincipledBSDF) return glm::vec3(constant("Emission Color", glm::vec4(0.5f))) * std::max(constant("Emission Strength", glm::vec4(1.0f)).x, 0.0f);
+			// Color * strength; a zero on either side is an exact zero whatever the other one does
+			auto product = [&](const char* color, const char* strength) {
+				const bool before = t_Varies;
+				t_Varies = false;
+				const glm::vec3 c = glm::vec3(constant(color, glm::vec4(0.5f)));
+				const bool colorVaries = t_Varies;
+				t_Varies = false;
+				const float s = std::max(constant(strength, glm::vec4(1.0f)).x, 0.0f);
+				const bool strengthVaries = t_Varies;
+				const bool zero = (!colorVaries && c.x + c.y + c.z <= 0.0f) || (!strengthVaries && s <= 0.0f);
+				t_Varies = before || (!zero && (colorVaries || strengthVaries));
+				return zero ? glm::vec3(0.0f) : c * s;
+			};
+			if (t == EmissionShader) return product("Color", "Strength");
+			if (t == PrincipledBSDF) return product("Emission Color", "Emission Strength");
 			if (t == MixShader) {
 				const float f = std::clamp(constant("Fac", glm::vec4(0.5f)).x, 0.0f, 1.0f);
 				const glm::vec3 a = n->Inputs.size() > 1 ? EmissionOf(graph, n->Inputs[1].PinID, overrides, depth + 1) : glm::vec3(0.0f);
@@ -2181,14 +2197,39 @@ vec3 lnx_rotate_axis(vec3 v, vec3 axis, float angle) {
 				for (const auto& p : n->Inputs) sum += EmissionOf(graph, p.PinID, overrides, depth + 1);
 				return sum;
 			}
-			if (t == OutputNode) return glm::vec3(constant("Emission", glm::vec4(0.0f))) * std::max(constant("Emission Strength", glm::vec4(0.0f)).x, 0.0f);
+			if (t == OutputNode) return product("Emission", "Emission Strength");
+			if (t == SpecularBSDF) return glm::vec3(constant("Emissive Color", glm::vec4(0.5f)));
+			if (n->IsGroup()) t_Varies = true;
 			return glm::vec3(0.0f);
+		}
+
+		// Any emission closure in the graph or its groups
+		bool HasEmission(const NodeGraph& graph, int depth = 0) {
+			for (const auto& n : graph.GetNodes()) {
+				if (n.TypeName == EmissionShader) return true;
+				if (n.TypeName == SpecularBSDF) {
+					const Pin* c = n.FindInput("Emissive Color");
+					if (c && (graph.GetLinkInto(c->PinID) || c->DefaultValue.x + c->DefaultValue.y + c->DefaultValue.z > 0.0f)) return true;
+				}
+				if (n.IsGroup() && n.Subgraph && depth < 16 && HasEmission(*n.Subgraph, depth + 1)) return true;
+				const char* strengthName = n.TypeName == PrincipledBSDF || n.TypeName == OutputNode ? "Emission Strength" : nullptr;
+				if (!strengthName) continue;
+				const Pin* strength = n.FindInput(strengthName);
+				if (strength && (graph.GetLinkInto(strength->PinID) || strength->DefaultValue.x > 0.0f)) return true;
+			}
+			return false;
 		}
 	}
 
-	glm::vec3 EvaluateEmission(const NodeGraph& graph, const std::unordered_map<std::string, glm::vec4>* overrides) {
+	glm::vec3 EvaluateEmission(const NodeGraph& graph, const std::unordered_map<std::string, glm::vec4>* overrides, bool& exact) {
+		t_Varies = false;
+		exact = true;
 		if (const Node* o = graph.FindNodeByType(MaterialOutput))
-			if (const Pin* surface = o->FindInput("Surface")) return glm::max(EmissionOf(graph, surface->PinID, overrides), glm::vec3(0.0f));
+			if (const Pin* surface = o->FindInput("Surface")) {
+				const glm::vec3 emission = glm::max(EmissionOf(graph, surface->PinID, overrides), glm::vec3(0.0f));
+				exact = !t_Varies;
+				return emission;
+			}
 		return glm::vec3(0.0f);
 	}
 
@@ -2211,13 +2252,7 @@ vec3 lnx_rotate_axis(vec3 v, vec3 axis, float angle) {
 		}
 
 		// Any emission closure in the graph (its strength may be changed per instance)
-		for (const auto& n : graph.GetNodes()) {
-			if (n.TypeName == EmissionShader) out.Emissive = true;
-			if (n.TypeName == PrincipledBSDF || n.TypeName == OutputNode) {
-				const Pin* strength = n.FindInput("Emission Strength");
-				if (strength && (graph.GetLinkInto(strength->PinID) || strength->DefaultValue.x > 0.0f)) out.Emissive = true;
-			}
-		}
+		out.Emissive = HasEmission(graph);
 
 		std::string code;
 		code.reserve(32 * 1024);

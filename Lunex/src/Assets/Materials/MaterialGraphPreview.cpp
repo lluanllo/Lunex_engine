@@ -122,26 +122,9 @@ void main() {
 			LNX_LOG_WARN("Node previews: {0}", m_LastError);
 		}
 
-		// Shader: only when the structure changed (Vulkan: the renderer builds its own pipeline)
-		if (IsVulkan()) {
-			m_CodeHash = compiled.CodeHash;
-			m_ShaderFailed = false;
-		}
-		else if (compiled.CodeHash != m_CodeHash) {
-			if (std::getenv("LUNEX_DUMP_GRAPH_CODE")) std::ofstream("Cache/PreviewGraphCode.glsl") << compiled.Code;
-			m_CodeHash = compiled.CodeHash;
-			char name[64];
-			snprintf(name, sizeof(name), "NodePreview_%016llx", static_cast<unsigned long long>(compiled.CodeHash));
-			m_Shader = Shader::Create(name, MakeStage("VERTEX", compiled.Code), MakeStage("FRAGMENT", compiled.Code));
-			m_ShaderFailed = !m_Shader || !m_Shader->IsValid();
-			if (m_ShaderFailed) {
-				LNX_LOG_WARN("Node previews: shader failed to compile (source saved to Cache/FailedPreviewShader.glsl)");
-				std::ofstream("Cache/FailedPreviewShader.glsl") << MakeStage("FRAGMENT", compiled.Code);
-				m_Shader.reset();
-			}
-		}
 		if (compiled.TexturePaths != m_Compiled.TexturePaths) m_Textures.clear();
 		m_Compiled = std::move(compiled);
+		PrepareShader();
 		if (m_ShaderFailed) { m_Index.clear(); return; }
 
 		m_Index.clear();
@@ -153,6 +136,44 @@ void main() {
 			m_Params[i + 1] = EvaluateParam(graph, m_Compiled.Params[i]);
 
 		Render();
+	}
+
+	// Shader: only when the structure changed (Vulkan: the renderer builds its own pipeline)
+	void NodePreviewRenderer::PrepareShader() {
+		if (IsVulkan()) {
+			m_CodeHash = m_Compiled.CodeHash;
+			m_ShaderFailed = false;
+			return;
+		}
+		if (m_Compiled.CodeHash == m_CodeHash) return;
+		if (std::getenv("LUNEX_DUMP_GRAPH_CODE")) std::ofstream("Cache/PreviewGraphCode.glsl") << m_Compiled.Code;
+		m_CodeHash = m_Compiled.CodeHash;
+		char name[64];
+		snprintf(name, sizeof(name), "NodePreview_%016llx", static_cast<unsigned long long>(m_CodeHash));
+		m_Shader = Shader::Create(name, MakeStage("VERTEX", m_Compiled.Code), MakeStage("FRAGMENT", m_Compiled.Code));
+		m_ShaderFailed = !m_Shader || !m_Shader->IsValid();
+		if (m_ShaderFailed) {
+			LNX_LOG_WARN("Node previews: shader failed to compile (source saved to Cache/FailedPreviewShader.glsl)");
+			std::ofstream("Cache/FailedPreviewShader.glsl") << MakeStage("FRAGMENT", m_Compiled.Code);
+			m_Shader.reset();
+		}
+	}
+
+	uint32_t NodePreviewRenderer::RenderSingle(const std::string& code, uint64_t codeHash, std::vector<glm::vec4> params, std::vector<Ref<Texture2D>> textures) {
+		m_Compiled.Code = code;
+		m_Compiled.CodeHash = codeHash;
+		m_Compiled.TexturePaths.resize(textures.size());
+		m_Textures = std::move(textures);
+		m_Params = std::move(params);
+		m_Params.resize(kMaxGraphParams, glm::vec4(0.0f));
+		m_Params[0].y = 0.0f;
+		m_Cols = 1;
+		m_Index = { { 0, 0 } };
+		PrepareShader();
+		if (m_ShaderFailed) return 0;
+		Render();
+		if (IsVulkan()) return m_VulkanAtlas;
+		return m_Atlas ? m_Atlas->GetColorAttachmentRendererID(0) : 0;
 	}
 
 	void NodePreviewRenderer::Render() {
