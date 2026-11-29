@@ -40,8 +40,8 @@ namespace Lunex {
 
 		using SavedCallback = std::function<void(const std::filesystem::path&)>;
 		void SetOnSavedCallback(SavedCallback cb) { m_OnSaved = std::move(cb); }
-		using OpenPropertiesCallback = std::function<void(Ref<MaterialAsset>)>;
-		void SetOnOpenPropertiesCallback(OpenPropertiesCallback cb) { m_OnOpenProperties = std::move(cb); }
+		// Project folder for the group library (<assets>/NodeGroups)
+		void SetProjectAssets(const std::filesystem::path& assets) { m_ProjectAssets = assets; }
 
 	private:
 		void DrawToolbar();
@@ -66,11 +66,24 @@ namespace Lunex {
 		Ref<MaterialAsset> m_Material;
 		std::unique_ptr<UI::NodeGraphEditor> m_Editor;
 		std::unique_ptr<MaterialGraph::NodePreviewRenderer> m_NodePreviews;
-		bool m_ShowNodePreviews = true;
+		bool m_ShowNodePreviews = false;   // the viewport shows the material; per-node previews on demand
 		std::unordered_map<std::string, Ref<Texture2D>> m_Thumbnails;
 		std::vector<std::string> m_Messages;
 		SavedCallback m_OnSaved;
-		OpenPropertiesCallback m_OnOpenProperties;
+		std::filesystem::path m_ProjectAssets;
+
+		// Node group library (.lunodegroup files) and append from other materials / projects
+		struct LibraryEntry { std::string Name; std::filesystem::path File; };
+		std::vector<LibraryEntry> ListLibrary(const std::filesystem::path& folder) const;
+		std::filesystem::path ProjectLibrary() const;
+		static std::filesystem::path GlobalLibrary();
+		bool SaveGroup(Graph::NodeGraph& graph, Graph::ID node, const std::filesystem::path& file);
+		bool AppendFile(Graph::NodeGraph& graph, const std::filesystem::path& file, const glm::vec2& at);
+		void DrawAppendPopup();
+		struct AppendItem { std::string Name; std::string Text; bool Selected = true; };
+		std::vector<AppendItem> m_AppendItems;     // groups found in the chosen file
+		std::string m_AppendSource;
+		bool m_OpenAppend = false;
 
 		bool m_IsOpen = false;
 		bool m_Dirty = false;

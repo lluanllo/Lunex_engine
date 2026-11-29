@@ -138,6 +138,42 @@ namespace Lunex {
 				EndMenu();
 			}
 			
+			if (BeginMenu("UI")) {
+				using UE = UIElementComponent;
+				struct Preset { const char* Name; UE::ElementType Type; glm::vec2 Size; const char* Text; };
+				static const Preset presets[] = {
+					{ "Panel", UE::ElementType::Panel, { 600, 400 }, "" }, { "Text", UE::ElementType::Text, { 400, 60 }, "Text" },
+					{ "Image", UE::ElementType::Image, { 256, 256 }, "" }, { "Button", UE::ElementType::Button, { 320, 80 }, "Button" },
+					{ "Toggle", UE::ElementType::Toggle, { 320, 48 }, "Option" }, { "Slider", UE::ElementType::Slider, { 400, 40 }, "" },
+					{ "Progress Bar", UE::ElementType::ProgressBar, { 400, 32 }, "" }, { "Input Field", UE::ElementType::InputField, { 400, 64 }, "" },
+				};
+				for (const Preset& p : presets) {
+					if (!MenuItem(p.Name)) continue;
+					Entity parent = m_SelectedEntities.empty() ? Entity{} : *m_SelectedEntities.begin();
+					Entity entity = m_Context->CreateEntity(p.Name);
+					auto& ui = entity.AddComponent<UIElementComponent>();
+					ui.Type = p.Type;
+					ui.Size = p.Size;
+					ui.Text = p.Text;
+					if (p.Type == UE::ElementType::Image) ui.Color = glm::vec4(1.0f);
+					if (p.Type == UE::ElementType::Slider || p.Type == UE::ElementType::ProgressBar) ui.Color = glm::vec4(0.16f, 0.17f, 0.20f, 1.0f);
+					// Inside the selected panel
+					if (parent && parent.HasComponent<UIElementComponent>()) m_Context->SetParent(entity, parent);
+					SelectEntity(entity, true);
+				}
+				EndMenu();
+			}
+
+			if (BeginMenu("Physics")) {
+				if (MenuItem("Cloth")) {
+					Entity entity = m_Context->CreateEntity("Cloth");
+					entity.AddComponent<ClothComponent>();
+					entity.GetComponent<TransformComponent>().Translation = { 0.0f, 2.0f, 0.0f };
+					SelectEntity(entity, true);
+				}
+				EndMenu();
+			}
+
 			if (BeginMenu("Light")) {
 				if (MenuItem("Directional Light")) {
 					Entity entity = m_Context->CreateEntity("Directional Light");
