@@ -173,6 +173,8 @@ namespace Lunex::UI {
 		enum class Stroke { None, Knife, Reroute };
 		Stroke m_Stroke = Stroke::None;
 		std::vector<ImVec2> m_StrokePoints;
+		Graph::ID m_ResizeNode = 0;                    // node whose side edge is being dragged
+		float m_ResizeGrab = 0.0f;
 		bool m_BoxSelecting = false;
 		ImVec2 m_BoxStart{ 0, 0 };
 		Graph::ID m_PressNode = 0;                     // node under the mouse when the left button went down
