@@ -42,6 +42,9 @@ namespace Lunex {
 		std::vector<UUID> LocalChildIDs;
 	};
 
+	// Mesh asset of an entity of a prefab (empty = it has none)
+	std::string PrefabMeshAssetPath(const PrefabEntityData& entity);
+
 	// ============================================================================
 	// PREFAB METADATA
 	// Lightweight info about the prefab

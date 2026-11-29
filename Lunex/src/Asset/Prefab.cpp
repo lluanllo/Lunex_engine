@@ -3,6 +3,7 @@
 
 #include "Scene/Entity.h"
 #include "Scene/Components.h"
+#include "Scene/SceneSerializer.h"
 #include "Log/Log.h"
 
 #include <fstream>
@@ -37,6 +38,9 @@ namespace Lunex {
 			return out;
 		}
 	}
+
+	// Record with all the components of an entity (YAML of the scene serializer)
+	static const char* const kEntityData = "EntityData";
 
 	// ============================================================================
 	// PREFAB IMPLEMENTATION
@@ -298,8 +302,29 @@ namespace Lunex {
 		std::unordered_map<UUID, Entity> idMapping;
 		
 		// Create all entities first
+		std::unordered_map<uint64_t, UUID> newIDs;
+		for (const auto& entityData : m_EntityData) newIDs[static_cast<uint64_t>(entityData.EntityID)] = UUID();
 		for (const auto& entityData : m_EntityData) {
-			Entity newEntity = DeserializeEntityFromData(scene, entityData, idMapping);
+			Entity newEntity;
+			const bool complete = entityData.Components.size() == 1 && entityData.Components[0].ComponentType == kEntityData;
+			if (complete) {
+				// References between the entities of the prefab (joints, cloth pins, buttons...) follow them
+				std::string text = entityData.Components[0].SerializedData;
+				const std::string own = "Entity: " + std::to_string(static_cast<uint64_t>(entityData.EntityID));
+				if (const size_t p = text.find(own); p != std::string::npos) text.replace(p, own.size(), "Entity: " + std::to_string(static_cast<uint64_t>(newIDs[static_cast<uint64_t>(entityData.EntityID)])));
+				for (const auto& [from, to] : newIDs) {
+					if (from < 10000000000ull) continue;   // not a generated ID: could be any other number
+					const std::string a = std::to_string(from), b = std::to_string(static_cast<uint64_t>(to));
+					for (size_t p = text.find(a); p != std::string::npos; p = text.find(a, p + b.size())) {
+						const bool digitBefore = p > 0 && std::isdigit(static_cast<unsigned char>(text[p - 1]));
+						const bool digitAfter = p + a.size() < text.size() && std::isdigit(static_cast<unsigned char>(text[p + a.size()]));
+						if (!digitBefore && !digitAfter) text.replace(p, a.size(), b);
+					}
+				}
+				newEntity = SceneSerializer::DeserializeEntity(scene, text);
+				if (newEntity && newEntity.HasComponent<RelationshipComponent>()) newEntity.GetComponent<RelationshipComponent>().ParentID = UUID(0);
+			}
+			if (!newEntity) newEntity = DeserializeEntityFromData(scene, entityData, idMapping);
 			idMapping[entityData.EntityID] = newEntity;
 		}
 		
@@ -381,331 +406,9 @@ namespace Lunex {
 			data.Tag = entity.GetComponent<TagComponent>().Tag;
 		}
 		
-		// Serialize TransformComponent
-		if (entity.HasComponent<TransformComponent>()) {
-			PrefabComponentData compData;
-			compData.ComponentType = "TransformComponent";
-			
-			auto& tc = entity.GetComponent<TransformComponent>();
-			std::ostringstream oss;
-			oss << tc.Translation.x << "," << tc.Translation.y << "," << tc.Translation.z << ";";
-			oss << tc.Rotation.x << "," << tc.Rotation.y << "," << tc.Rotation.z << ";";
-			oss << tc.Scale.x << "," << tc.Scale.y << "," << tc.Scale.z;
-			compData.SerializedData = oss.str();
-			
-			data.Components.push_back(compData);
-		}
-		
-		// Serialize CameraComponent
-		if (entity.HasComponent<CameraComponent>()) {
-			PrefabComponentData compData;
-			compData.ComponentType = "CameraComponent";
-			
-			auto& cc = entity.GetComponent<CameraComponent>();
-			std::ostringstream oss;
-			oss << (int)cc.Camera.GetProjectionType() << ";";
-			oss << cc.Camera.GetPerspectiveVerticalFOV() << ";";
-			oss << cc.Camera.GetPerspectiveNearClip() << ";";
-			oss << cc.Camera.GetPerspectiveFarClip() << ";";
-			oss << cc.Camera.GetOrthographicSize() << ";";
-			oss << cc.Camera.GetOrthographicNearClip() << ";";
-			oss << cc.Camera.GetOrthographicFarClip() << ";";
-			oss << (cc.Primary ? "1" : "0") << ";";
-			oss << (cc.FixedAspectRatio ? "1" : "0") << ";";
-			oss << (cc.DepthOfField ? "1" : "0") << ";" << cc.FocusDistance << ";" << cc.FStop << ";" << cc.ApertureBlades;
-			compData.SerializedData = oss.str();
-			
-			data.Components.push_back(compData);
-		}
-		
-		// Serialize SpriteRendererComponent
-		if (entity.HasComponent<SpriteRendererComponent>()) {
-			PrefabComponentData compData;
-			compData.ComponentType = "SpriteRendererComponent";
-			
-			auto& src = entity.GetComponent<SpriteRendererComponent>();
-			std::ostringstream oss;
-			oss << src.Color.r << "," << src.Color.g << "," << src.Color.b << "," << src.Color.a << ";";
-			oss << (src.Texture ? src.Texture->GetPath() : "") << ";";
-			oss << src.TilingFactor;
-			compData.SerializedData = oss.str();
-			
-			data.Components.push_back(compData);
-		}
-		
-		// Serialize CircleRendererComponent
-		if (entity.HasComponent<CircleRendererComponent>()) {
-			PrefabComponentData compData;
-			compData.ComponentType = "CircleRendererComponent";
-			
-			auto& crc = entity.GetComponent<CircleRendererComponent>();
-			std::ostringstream oss;
-			oss << crc.Color.r << "," << crc.Color.g << "," << crc.Color.b << "," << crc.Color.a << ";";
-			oss << crc.Thickness << ";";
-			oss << crc.Fade;
-			compData.SerializedData = oss.str();
-			
-			data.Components.push_back(compData);
-		}
-		
-		// Serialize MeshComponent
-		if (entity.HasComponent<MeshComponent>()) {
-			PrefabComponentData compData;
-			compData.ComponentType = "MeshComponent";
-			
-			auto& mc = entity.GetComponent<MeshComponent>();
-			std::ostringstream oss;
-			oss << (int)mc.Type << ";";
-			oss << mc.Color.r << "," << mc.Color.g << "," << mc.Color.b << "," << mc.Color.a << ";";
-			oss << (uint64_t)mc.MeshAssetID << ";";
-			oss << mc.MeshAssetPath << ";";
-			oss << mc.FilePath;
-			compData.SerializedData = oss.str();
-			
-			data.Components.push_back(compData);
-		}
-		
-		// Serialize MaterialComponent
-		if (entity.HasComponent<MaterialComponent>()) {
-			PrefabComponentData compData;
-			compData.ComponentType = "MaterialComponent";
-			
-			auto& mat = entity.GetComponent<MaterialComponent>();
-			std::ostringstream oss;
-			oss << (uint64_t)mat.GetAssetID() << ";";
-			oss << mat.GetAssetPath() << ";";
-			oss << (mat.HasLocalOverrides() ? "1" : "0") << ";";
-			auto albedo = mat.GetAlbedo();
-			oss << albedo.r << "," << albedo.g << "," << albedo.b << "," << albedo.a << ";";
-			oss << mat.GetMetallic() << ";";
-			oss << mat.GetRoughness() << ";";
-			oss << mat.GetSpecular() << ";";
-			auto emission = mat.GetEmissionColor();
-			oss << emission.r << "," << emission.g << "," << emission.b << ";";
-			oss << mat.GetEmissionIntensity();
-			compData.SerializedData = oss.str();
-			
-			data.Components.push_back(compData);
-		}
-		
-		// Serialize LightComponent
-		if (entity.HasComponent<LightComponent>()) {
-			PrefabComponentData compData;
-			compData.ComponentType = "LightComponent";
-			
-			auto& light = entity.GetComponent<LightComponent>();
-			std::ostringstream oss;
-			oss << (int)light.GetType() << ";";
-			oss << light.GetColor().r << "," << light.GetColor().g << "," << light.GetColor().b << ";";
-			oss << light.GetIntensity() << ";";
-			oss << light.GetRange() << ";";
-			auto atten = light.GetAttenuation();
-			oss << atten.x << "," << atten.y << "," << atten.z << ";";
-			oss << light.GetInnerConeAngle() << ";";
-			oss << light.GetOuterConeAngle() << ";";
-			oss << (light.GetCastShadows() ? "1" : "0");
-			compData.SerializedData = oss.str();
-			
-			data.Components.push_back(compData);
-		}
-		
-		// Serialize Rigidbody2DComponent
-		if (entity.HasComponent<Rigidbody2DComponent>()) {
-			PrefabComponentData compData;
-			compData.ComponentType = "Rigidbody2DComponent";
-			
-			auto& rb = entity.GetComponent<Rigidbody2DComponent>();
-			std::ostringstream oss;
-			oss << (int)rb.Type << ";";
-			oss << (rb.FixedRotation ? "1" : "0");
-			compData.SerializedData = oss.str();
-			
-			data.Components.push_back(compData);
-		}
-		
-		// Serialize BoxCollider2DComponent
-		if (entity.HasComponent<BoxCollider2DComponent>()) {
-			PrefabComponentData compData;
-			compData.ComponentType = "BoxCollider2DComponent";
-			
-			auto& bc = entity.GetComponent<BoxCollider2DComponent>();
-			std::ostringstream oss;
-			oss << bc.Offset.x << "," << bc.Offset.y << ";";
-			oss << bc.Size.x << "," << bc.Size.y << ";";
-			oss << bc.Density << ";";
-			oss << bc.Friction << ";";
-			oss << bc.Restitution << ";";
-			oss << bc.RestitutionThreshold;
-			compData.SerializedData = oss.str();
-			
-			data.Components.push_back(compData);
-		}
-		
-		// Serialize CircleCollider2DComponent
-		if (entity.HasComponent<CircleCollider2DComponent>()) {
-			PrefabComponentData compData;
-			compData.ComponentType = "CircleCollider2DComponent";
-			
-			auto& cc = entity.GetComponent<CircleCollider2DComponent>();
-			std::ostringstream oss;
-			oss << cc.Offset.x << "," << cc.Offset.y << ";";
-			oss << cc.Radius << ";";
-			oss << cc.Density << ";";
-			oss << cc.Friction << ";";
-			oss << cc.Restitution << ";";
-			oss << cc.RestitutionThreshold;
-			compData.SerializedData = oss.str();
-			
-			data.Components.push_back(compData);
-		}
-		
-		// Serialize Rigidbody3DComponent
-		if (entity.HasComponent<Rigidbody3DComponent>()) {
-			PrefabComponentData compData;
-			compData.ComponentType = "Rigidbody3DComponent";
-			
-			auto& rb = entity.GetComponent<Rigidbody3DComponent>();
-			std::ostringstream oss;
-			oss << (int)rb.Type << ";";
-			oss << rb.Mass << ";";
-			oss << rb.Friction << ";";
-			oss << rb.Restitution << ";";
-			oss << rb.LinearDamping << ";";
-			oss << rb.AngularDamping << ";";
-			oss << rb.LinearFactor.x << "," << rb.LinearFactor.y << "," << rb.LinearFactor.z << ";";
-			oss << rb.AngularFactor.x << "," << rb.AngularFactor.y << "," << rb.AngularFactor.z << ";";
-			oss << (rb.UseCCD ? "1" : "0") << ";";
-			oss << rb.CcdMotionThreshold << ";";
-			oss << rb.CcdSweptSphereRadius << ";";
-			oss << (rb.IsTrigger ? "1" : "0");
-			compData.SerializedData = oss.str();
-			
-			data.Components.push_back(compData);
-		}
-		
-		// Serialize BoxCollider3DComponent
-		if (entity.HasComponent<BoxCollider3DComponent>()) {
-			PrefabComponentData compData;
-			compData.ComponentType = "BoxCollider3DComponent";
-			
-			auto& bc = entity.GetComponent<BoxCollider3DComponent>();
-			std::ostringstream oss;
-			oss << bc.HalfExtents.x << "," << bc.HalfExtents.y << "," << bc.HalfExtents.z << ";";
-			oss << bc.Offset.x << "," << bc.Offset.y << "," << bc.Offset.z;
-			compData.SerializedData = oss.str();
-			
-			data.Components.push_back(compData);
-		}
-		
-		// Serialize SphereCollider3DComponent
-		if (entity.HasComponent<SphereCollider3DComponent>()) {
-			PrefabComponentData compData;
-			compData.ComponentType = "SphereCollider3DComponent";
-			
-			auto& sc = entity.GetComponent<SphereCollider3DComponent>();
-			std::ostringstream oss;
-			oss << sc.Radius << ";";
-			oss << sc.Offset.x << "," << sc.Offset.y << "," << sc.Offset.z;
-			compData.SerializedData = oss.str();
-			
-			data.Components.push_back(compData);
-		}
-		
-		// Serialize CapsuleCollider3DComponent
-		if (entity.HasComponent<CapsuleCollider3DComponent>()) {
-			PrefabComponentData compData;
-			compData.ComponentType = "CapsuleCollider3DComponent";
-			
-			auto& cc = entity.GetComponent<CapsuleCollider3DComponent>();
-			std::ostringstream oss;
-			oss << cc.Radius << ";";
-			oss << cc.Height << ";";
-			oss << cc.Offset.x << "," << cc.Offset.y << "," << cc.Offset.z;
-			compData.SerializedData = oss.str();
-			
-			data.Components.push_back(compData);
-		}
-		
-		// Serialize MeshCollider3DComponent
-		if (entity.HasComponent<MeshCollider3DComponent>()) {
-			PrefabComponentData compData;
-			compData.ComponentType = "MeshCollider3DComponent";
-			
-			auto& mc = entity.GetComponent<MeshCollider3DComponent>();
-			std::ostringstream oss;
-			oss << (int)mc.Type << ";";
-			oss << (mc.UseEntityMesh ? "1" : "0");
-			compData.SerializedData = oss.str();
-			
-			data.Components.push_back(compData);
-		}
-		
-		// Serialize CylinderCollider3DComponent
-		if (entity.HasComponent<CylinderCollider3DComponent>()) {
-			PrefabComponentData compData;
-			compData.ComponentType = "CylinderCollider3DComponent";
-			
-			auto& cy = entity.GetComponent<CylinderCollider3DComponent>();
-			std::ostringstream oss;
-			oss << cy.HalfExtents.x << "," << cy.HalfExtents.y << "," << cy.HalfExtents.z << ";";
-			oss << cy.Offset.x << "," << cy.Offset.y << "," << cy.Offset.z;
-			compData.SerializedData = oss.str();
-			
-			data.Components.push_back(compData);
-		}
-		
-		// Serialize ConeCollider3DComponent
-		if (entity.HasComponent<ConeCollider3DComponent>()) {
-			PrefabComponentData compData;
-			compData.ComponentType = "ConeCollider3DComponent";
-			
-			auto& cn = entity.GetComponent<ConeCollider3DComponent>();
-			std::ostringstream oss;
-			oss << cn.Radius << ";";
-			oss << cn.Height << ";";
-			oss << cn.Offset.x << "," << cn.Offset.y << "," << cn.Offset.z;
-			compData.SerializedData = oss.str();
-			
-			data.Components.push_back(compData);
-		}
-		
-		// Serialize CharacterController3DComponent
-		if (entity.HasComponent<CharacterController3DComponent>()) {
-			PrefabComponentData compData;
-			compData.ComponentType = "CharacterController3DComponent";
-			
-			auto& cc = entity.GetComponent<CharacterController3DComponent>();
-			std::ostringstream oss;
-			oss << cc.Radius << ";";
-			oss << cc.Height << ";";
-			oss << cc.StepHeight << ";";
-			oss << cc.MaxSlopeAngle << ";";
-			oss << cc.MoveSpeed << ";";
-			oss << cc.JumpForce << ";";
-			oss << cc.GravityScale << ";";
-			oss << cc.SkinWidth;
-			compData.SerializedData = oss.str();
-			
-			data.Components.push_back(compData);
-		}
-		
-		// Serialize ScriptComponent
-		if (entity.HasComponent<ScriptComponent>()) {
-			PrefabComponentData compData;
-			compData.ComponentType = "ScriptComponent";
-			
-			auto& script = entity.GetComponent<ScriptComponent>();
-			std::ostringstream oss;
-			oss << (script.AutoCompile ? "1" : "0") << ";";
-			for (size_t i = 0; i < script.GetScriptCount(); i++) {
-				if (i > 0) oss << "|";
-				oss << script.GetScriptPath(i);
-			}
-			compData.SerializedData = oss.str();
-			
-			data.Components.push_back(compData);
-		}
-		
+		// Every component, exactly as scenes store them (older prefabs listed some of them one by one)
+		data.Components.push_back({ kEntityData, SceneSerializer::EntityToText(entity) });
+
 		m_EntityData.push_back(data);
 	}
 
@@ -713,25 +416,46 @@ namespace Lunex {
 		// Serialize this entity
 		SerializeEntityToData(entity, parentLocalID == 0);
 		
-		// Update local parent ID
-		m_EntityData.back().LocalParentID = parentLocalID;
+		// Update local parent ID (by index: the children add entries behind it)
+		const size_t self = m_EntityData.size() - 1;
+		m_EntityData[self].LocalParentID = parentLocalID;
 		
 		// Recursively serialize children
 		if (entity.HasComponent<RelationshipComponent>()) {
-			auto& rel = entity.GetComponent<RelationshipComponent>();
+			const auto children = entity.GetComponent<RelationshipComponent>().ChildrenIDs;
 			
-			for (UUID childID : rel.ChildrenIDs) {
+			for (UUID childID : children) {
 				// Get child entity from scene
 				Scene* scene = GetEntityScene(entity);
 				if (scene) {
 					Entity childEntity = scene->GetEntityByUUID(childID);
 					if (childEntity) {
-						m_EntityData.back().LocalChildIDs.push_back(childID);
+						m_EntityData[self].LocalChildIDs.push_back(childID);
 						SerializeEntityHierarchy(childEntity, entity.GetUUID());
 					}
 				}
 			}
 		}
+	}
+
+	std::string PrefabMeshAssetPath(const PrefabEntityData& entity) {
+		for (const auto& component : entity.Components) {
+			if (component.ComponentType == kEntityData) {
+				try {
+					const YAML::Node mesh = YAML::Load(component.SerializedData)["MeshComponent"];
+					if (mesh && mesh["MeshAssetPath"]) return mesh["MeshAssetPath"].as<std::string>();
+				}
+				catch (const YAML::Exception&) {}
+			}
+			else if (component.ComponentType == "MeshComponent") {
+				// Older prefabs: 4th field
+				std::istringstream iss(component.SerializedData);
+				std::string token;
+				for (int i = 0; i < 4; i++) std::getline(iss, token, ';');
+				return token;
+			}
+		}
+		return {};
 	}
 
 	Scene* Prefab::GetEntityScene(Entity entity) const {

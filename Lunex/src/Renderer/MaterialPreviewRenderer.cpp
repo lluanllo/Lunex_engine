@@ -542,7 +542,8 @@ namespace Lunex {
 
 	std::filesystem::path MaterialPreviewRenderer::GetThumbnailCachePath() const {
 		// Cache thumbnails in "Cache/Thumbnails" folder relative to assets
-		std::filesystem::path cacheDir = "Cache/Thumbnails";
+		// (v2: the preview sphere was inside out before)
+		std::filesystem::path cacheDir = "Cache/Thumbnails/v2";
 		
 		// Create directory if it doesn't exist
 		if (!std::filesystem::exists(cacheDir)) {

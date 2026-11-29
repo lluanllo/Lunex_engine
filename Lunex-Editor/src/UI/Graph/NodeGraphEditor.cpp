@@ -797,16 +797,14 @@ namespace Lunex::UI {
 			ImGui::SetCursorScreenPos(ImVec2(origin.x, next));
 		}
 
-		ImGui::Dummy(ImVec2(W, 6.0f));
-
 		// ---- Side edges: drag to resize, double click for the default width ----
-		const float bottom = ImGui::GetItemRectMax().y;
+		const float bottom = ImGui::GetCursorScreenPos().y + 6.0f;
 		for (int side = 0; side < 2; side++) {
 			const bool mine = m_ResizeNode == node.NodeID;
 			if (!mine && (m_ResizeNode || m_Creating || m_Grabbing || m_BoxSelecting || ed::GetHoveredPin())) continue;
 			const ImVec2 back = ImGui::GetCursorScreenPos();
-			ImGui::SetCursorScreenPos(ImVec2(side ? origin.x + W - 7.0f : origin.x, origin.y));
-			ImGui::InvisibleButton(side ? "##resizeR" : "##resizeL", ImVec2(7.0f, std::max(bottom - origin.y, 1.0f)));
+			ImGui::SetCursorScreenPos(ImVec2(side ? origin.x + W - 9.0f : origin.x, origin.y));
+			ImGui::InvisibleButton(side ? "##resizeR" : "##resizeL", ImVec2(9.0f, std::max(bottom - origin.y, 1.0f)));
 			if (ImGui::IsItemHovered() || ImGui::IsItemActive()) ImGui::SetMouseCursor(ImGuiMouseCursor_ResizeEW);
 			const float mouseX = ImGui::GetMousePos().x;
 			if (ImGui::IsItemActivated()) { m_ResizeNode = node.NodeID; m_ResizeGrab = side ? origin.x + W - mouseX : origin.x - mouseX; }
@@ -827,6 +825,7 @@ namespace Lunex::UI {
 			if (ImGui::IsItemDeactivated()) { m_ResizeNode = 0; changed = true; }
 			ImGui::SetCursorScreenPos(back);
 		}
+		ImGui::Dummy(ImVec2(W, 6.0f));
 		ImGui::PopID();
 		ed::EndNode();
 

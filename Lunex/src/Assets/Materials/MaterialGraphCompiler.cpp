@@ -2343,7 +2343,11 @@ vec3 lnx_rotate_axis(vec3 v, vec3 axis, float angle) {
 		out.Forward = out.Blended || gen.m_ShaderToRGB;
 		if (gen.m_Transmission) {
 			if (const Node* o = graph.FindNodeByType(MaterialOutput))
-				if (const Pin* surfacePin = o->FindInput("Surface")) out.ShadowTint = ShadowTintOf(graph, surfacePin->PinID);
+				if (const Pin* surfacePin = o->FindInput("Surface")) {
+					// Only a volume: the boundary itself casts nothing
+					const bool invisible = !graph.GetLinkInto(surfacePin->PinID);
+					out.ShadowTint = invisible ? glm::vec3(1.0f) : ShadowTintOf(graph, surfacePin->PinID);
+				}
 		}
 
 		// Any emission closure in the graph (its strength may be changed per instance)

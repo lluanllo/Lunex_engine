@@ -222,7 +222,7 @@ float LocalShadowAt(int first, int type, vec3 P, vec3 N, vec3 lightPos, float sp
 
 // Box area light (emissive meshes). E: irradiance per unit radiance at P (horizon aware); specular through
 // the representative point on the box nearest to the reflection ray (GGX widened to the light's size)
-struct BoxLight { vec3 L; vec3 Ls; float E; float Spec; float SpecRough; float Size; float Distance; };
+struct BoxLight { vec3 L; vec3 Ls; float E; float Spec; float SpecRough; float Size; float Distance; float Solid; };
 BoxLight EvalBoxLight(vec3 P, vec3 N, vec3 V, float roughness, vec3 C, vec3 ax, vec3 ay, float hz, float range) {
 	BoxLight b;
 	float hx = length(ax), hy = length(ay);
@@ -249,7 +249,8 @@ BoxLight EvalBoxLight(vec3 P, vec3 N, vec3 V, float roughness, vec3 C, vec3 ax, 
 	b.Ls = ls / ds;
 	float a = roughness * roughness;
 	float aw = clamp(a + b.Size / (2.0 * ds), 1e-3, 1.0);
-	b.Spec = solid * window * (a / aw) * (a / aw);
+	b.Solid = solid * window;
+	b.Spec = b.Solid * (a / aw) * (a / aw);
 	b.SpecRough = roughness;
 	return b;
 }
@@ -317,7 +318,9 @@ vec3 Shade(vec3 P, vec3 N, vec3 V, vec3 albedo, vec3 F0, float metallic, float r
 					Lo += dv * Fs * b.Spec * NdotLs * Le * keep;
 					if (gCoat > 0.0) {
 						float cr = max(gCoatRough, 0.03);
-						Lo += D_GGX(max(dot(N, H), 0.0), cr) * V_Smith(NdotV, NdotLs, cr) * F_Schlick(max(dot(V, H), 0.0), vec3(0.04)).x * gCoat * b.Spec * NdotLs * Le * 0.25;
+						float ca = cr * cr, caw = clamp(ca + b.Size / (2.0 * b.Distance), 1e-3, 1.0);
+						float coatSpec = b.Solid * (ca / caw) * (ca / caw);
+						Lo += D_GGX(max(dot(N, H), 0.0), cr) * V_Smith(NdotV, NdotLs, cr) * F_Schlick(max(dot(V, H), 0.0), vec3(0.04)).x * gCoat * coatSpec * NdotLs * Le;
 					}
 				}
 				continue;

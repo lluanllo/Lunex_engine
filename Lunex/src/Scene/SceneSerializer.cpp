@@ -924,6 +924,18 @@ namespace Lunex {
 		return true;
 	}
 
+	Entity SceneSerializer::DeserializeEntity(const Ref<Scene>& scene, const std::string& text) {
+		try {
+			YAML::Node list;
+			list.push_back(YAML::Load(text));
+			const uint64_t id = list[0]["Entity"].as<uint64_t>();
+			ReadEntities(scene, list);
+			return scene->GetEntityByUUID(UUID(id));
+		}
+		catch (const YAML::Exception& e) { LNX_LOG_ERROR("Entity: {0}", e.what()); }
+		return {};
+	}
+
 	static void ReadEntities(const Ref<Scene>& scene, const YAML::Node& entities) {
 		std::unordered_set<uint64_t> seenIds;
 		{

@@ -1444,8 +1444,10 @@ void main() {
 				vec3 sAlb = envBRDF(s.F0, s.f90, s.rough, nv) + vec3(s.coat * 0.05) + s.sheen * s.sheenTint * 0.1;
 				if (s.trans > 0.0) sAlb = mix(sAlb, vec3(1.0), s.trans);
 				if (F.Quality.w > 0 && F.Quality.w < 7) dAlb = sAlb = vec3(1.0);
-				imageStore(uImg[IMG_DALB], px, vec4(max(dAlb, vec3(0.02)), 0.0));
-				imageStore(uImg[IMG_SALB], px, vec4(max(sAlb, vec3(0.02)), s.mirror ? 0.0 : s.rough));
+				// Tint of what is in front (colored transparent surfaces, absorption) is part of the albedo: the light behind filters clean
+				vec3 tint = max(T, vec3(0.02));
+				imageStore(uImg[IMG_DALB], px, vec4(max(dAlb * tint, vec3(0.02)), 0.0));
+				imageStore(uImg[IMG_SALB], px, vec4(max(sAlb * tint, vec3(0.02)), s.mirror ? 0.0 : s.rough));
 				imageStore(uImg[guideImg], px, vec4(octEncode(s.N), distance(s.P, F.CamPos.xyz), float(s.inst + 1)));
 				Instance ins = I[s.inst];
 				uvec3 idx = ins.Indices.i[s.prim];
@@ -1717,6 +1719,20 @@ void main() {
 			}
 			if (ok) {
 				vec4 hs = fetch(IMG_SHIST0 + prev, bs, ws);
+				// Sharp reflections: what is not in the current neighbourhood is a ghost
+				if (rough < 0.35) {
+					vec3 m1 = vec3(0.0), m2 = vec3(0.0);
+					for (int y = -2; y <= 2; y++)
+						for (int x = -2; x <= 2; x++) {
+							vec3 c = imageLoad(uImg[IMG_SPEC], clampPx(px + ivec2(x, y))).rgb;
+							c = c / (1.0 + max3(c));
+							m1 += c; m2 += c * c;
+						}
+					m1 /= 25.0;
+					vec3 sd = sqrt(max(m2 / 25.0 - m1 * m1, vec3(0.0))) * mix(1.0, 2.5, rough / 0.35);
+					vec3 h = clamp(hs.rgb / (1.0 + max3(hs.rgb)), m1 - sd, m1 + sd);
+					hs.rgb = h / max(1.0 - max3(h), 1e-3);
+				}
 				float lenS = min(hs.a + 1.0, cap);
 				float as = 1.0 / lenS;
 				sh = vec4(mix(hs.rgb, s.rgb, as), lenS);

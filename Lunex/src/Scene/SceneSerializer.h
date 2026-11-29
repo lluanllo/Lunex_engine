@@ -28,6 +28,8 @@ namespace Lunex {
 		
 		// ========== PARTS (undo history, save games) ==========
 		static std::string EntityToText(Entity entity);
+		// One entity written by EntityToText, added to the scene (its ID is the one in the text)
+		static Entity DeserializeEntity(const Ref<Scene>& scene, const std::string& text);
 		// `yaml`: a document with an "Entities" list. Global settings are not touched
 		static bool DeserializeEntities(const Ref<Scene>& scene, const std::string& yaml);
 
