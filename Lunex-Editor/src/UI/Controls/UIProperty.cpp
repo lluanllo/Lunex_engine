@@ -107,6 +107,17 @@ namespace Lunex::UI {
 		return changed;
 	}
 	
+	bool PropertyInt(const std::string& label, int& value, float speed, int min, int max, const char* tooltip) {
+		BeginPropertyRow(label, tooltip);
+		ScopedColor colors({
+			{ImGuiCol_FrameBgActive, Colors::BgHover()}
+		});
+		ImGui::SetNextItemWidth(-1);
+		bool changed = ImGui::DragInt(("##" + label).c_str(), &value, speed, min, max, "%d", ImGuiSliderFlags_AlwaysClamp);
+		EndPropertyRow();
+		return changed;
+	}
+
 	bool PropertySlider(const std::string& label, float& value, float min, float max, const char* format, const char* tooltip) {
 		BeginPropertyRow(label, tooltip);
 		ScopedColor colors({

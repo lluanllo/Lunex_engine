@@ -100,7 +100,21 @@ namespace Lunex {
 			out << YAML::Key << "LensFlareHalo" << YAML::Value << pp.LensFlareHalo;
 			out << YAML::Key << "LensFlareDistortion" << YAML::Value << pp.LensFlareDistortion;
 			out << YAML::Key << "LensFlareStreaks" << YAML::Value << pp.LensFlareStreaks;
-out << YAML::EndMap;
+			out << YAML::Key << "PathTracer" << YAML::Value << YAML::BeginMap;
+			out << YAML::Key << "MaxBounces" << YAML::Value << pp.PathTracer.MaxBounces;
+			out << YAML::Key << "RealtimeBounces" << YAML::Value << pp.PathTracer.RealtimeBounces;
+			out << YAML::Key << "SamplesPerPixel" << YAML::Value << pp.PathTracer.SamplesPerPixel;
+			out << YAML::Key << "MaxSamples" << YAML::Value << pp.PathTracer.MaxSamples;
+			out << YAML::Key << "RenderScale" << YAML::Value << pp.PathTracer.RenderScale;
+			out << YAML::Key << "Denoise" << YAML::Value << pp.PathTracer.Denoise;
+			out << YAML::Key << "Progressive" << YAML::Value << pp.PathTracer.Progressive;
+			out << YAML::Key << "ClampIndirect" << YAML::Value << pp.PathTracer.ClampIndirect;
+			out << YAML::Key << "TintedShadows" << YAML::Value << pp.PathTracer.TintedShadows;
+			out << YAML::Key << "SunAngle" << YAML::Value << pp.PathTracer.SunAngle;
+			out << YAML::Key << "LightRadius" << YAML::Value << pp.PathTracer.LightRadius;
+			out << YAML::Key << "InvocationReorder" << YAML::Value << pp.PathTracer.InvocationReorder;
+			out << YAML::EndMap;
+			out << YAML::EndMap;
 		}
 		
 		out << YAML::EndMap;
@@ -248,6 +262,20 @@ out << YAML::EndMap;
 			if (ppNode["LensFlareHalo"]) pp.LensFlareHalo = ppNode["LensFlareHalo"].as<float>();
 			if (ppNode["LensFlareDistortion"]) pp.LensFlareDistortion = ppNode["LensFlareDistortion"].as<float>();
 			if (ppNode["LensFlareStreaks"]) pp.LensFlareStreaks = ppNode["LensFlareStreaks"].as<float>();
+			if (YAML::Node pt = ppNode["PathTracer"]) {
+				if (pt["MaxBounces"]) pp.PathTracer.MaxBounces = pt["MaxBounces"].as<int>();
+				if (pt["RealtimeBounces"]) pp.PathTracer.RealtimeBounces = pt["RealtimeBounces"].as<int>();
+				if (pt["SamplesPerPixel"]) pp.PathTracer.SamplesPerPixel = pt["SamplesPerPixel"].as<int>();
+				if (pt["MaxSamples"]) pp.PathTracer.MaxSamples = pt["MaxSamples"].as<int>();
+				if (pt["RenderScale"]) pp.PathTracer.RenderScale = pt["RenderScale"].as<float>();
+				if (pt["Denoise"]) pp.PathTracer.Denoise = pt["Denoise"].as<bool>();
+				if (pt["Progressive"]) pp.PathTracer.Progressive = pt["Progressive"].as<bool>();
+				if (pt["ClampIndirect"]) pp.PathTracer.ClampIndirect = pt["ClampIndirect"].as<float>();
+				if (pt["TintedShadows"]) pp.PathTracer.TintedShadows = pt["TintedShadows"].as<bool>();
+				if (pt["SunAngle"]) pp.PathTracer.SunAngle = pt["SunAngle"].as<float>();
+				if (pt["LightRadius"]) pp.PathTracer.LightRadius = pt["LightRadius"].as<float>();
+				if (pt["InvocationReorder"]) pp.PathTracer.InvocationReorder = pt["InvocationReorder"].as<bool>();
+			}
 
 			LNX_LOG_INFO("Loaded post-processing preferences from project");
 		}

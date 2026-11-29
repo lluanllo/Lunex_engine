@@ -1,0 +1,129 @@
+#pragma once
+
+/**
+ * @file VulkanPathTracer.h
+ * @brief Hardware path tracer of the Vulkan backend (Render Engine > Lunex Path Tracer).
+ *
+ * The scene renderer gathers the frame (lights, meshes, materials) exactly like for the raster
+ * engine and hands it over:
+ *  - BVH: one bottom level structure per mesh (compacted), refitted every frame for skinned and
+ *    cloth meshes; one top level structure per view and frame
+ *  - every node graph is a hit group of the ray tracing pipeline: the same generated GLSL as in the
+ *    raster engine, with derivatives, textures and ray data emulated. Groups compile in the
+ *    background and are linked as pipeline libraries, so editing a material never stalls the editor
+ *  - unidirectional paths with next event estimation (punctual lights, emissive triangles, HDRI) and
+ *    multiple importance sampling; GGX / coat / sheen / glass / subsurface random walk / volumes
+ *  - real time: spatiotemporal variance-guided filter + TAA; still image: progressive accumulation
+ *
+ * The result (HDR color + emitted fraction, depth, entity) goes back to the view's attachments and
+ * the usual post-processing follows.
+ */
+
+#include "Core/Core.h"
+#include "RHI/Vulkan/VulkanTexture.h"
+#include "Renderer/Pipeline/PathTracerConfig.h"
+
+#include <glm/glm.hpp>
+
+#include <cstdint>
+#include <vector>
+
+namespace Lunex {
+
+	class Mesh;
+	namespace MaterialGraph { struct CompiledGraph; }
+
+	// One mesh of the scene
+	struct PathTraceItem {
+		const Mesh* Source = nullptr;
+		uint64_t MeshKey = 0;                 // unique per GPU mesh
+		VkBuffer Vertices = VK_NULL_HANDLE, Indices = VK_NULL_HANDLE, Bones = VK_NULL_HANDLE;
+		VkBuffer PrevVertices = VK_NULL_HANDLE;   // meshes rewritten on the CPU: last frame
+		uint32_t VertexCount = 0, IndexCount = 0;
+		bool Dynamic = false;
+		uint64_t Version = 0;                 // of the vertices (dynamic meshes)
+		glm::mat4 Model{ 1.0f };
+		int Entity = -1;
+		uint32_t SubKey = 0;                  // submesh: entity + submesh identify the instance over frames
+		bool Skinned = false;
+		uint32_t BoneOffset = 0, BoneCount = 0;
+		// Material: a node graph, or a classic one (index in the materials buffer)
+		const MaterialGraph::CompiledGraph* Graph = nullptr;
+		uint32_t ParamsOffset = 0, ParamsSize = 0;
+		int Material = 0;
+		bool ClassicAlpha = false;
+		RHI::Vk::VulkanTexture2D* Textures[12] = {};
+		float Radiance = 0.0f;                // average emitted light (0 = not sampled as a light)
+	};
+
+	struct PathTraceInput {
+		uint32_t View = 0, Width = 1, Height = 1;
+		glm::mat4 ViewMatrix{ 1.0f }, Projection{ 1.0f };
+		glm::vec3 CameraPosition{ 0.0f };
+		bool DrawSky = true;
+		glm::vec4 Background{ 0.0f };
+		float Seconds = 0.0f;
+		// Lens (radius 0 = pinhole)
+		float LensRadius = 0.0f, FocusDistance = 10.0f;
+		int Blades = 0;
+
+		const std::vector<PathTraceItem>* Items = nullptr;
+		// Buffers of the frame (shared with the raster engine)
+		VkBuffer Lights = VK_NULL_HANDLE, Materials = VK_NULL_HANDLE, GraphParams = VK_NULL_HANDLE, Bones = VK_NULL_HANDLE;
+		const uint8_t* GraphParamsData = nullptr;
+		size_t GraphParamsSize = 0;
+		const void* LightsData = nullptr;
+		size_t LightsSize = 0;
+		const void* MaterialsData = nullptr;
+		size_t MaterialsSize = 0;
+		const void* BonesData = nullptr;
+		size_t BonesSize = 0;
+		uint32_t PunctualCount = 0, LightCount = 0;
+
+		RHI::Vk::VulkanTexture2D* Environment = nullptr;   // null = gradient sky
+		float EnvIntensity = 1.0f, EnvRotation = 0.0f, EnvMips = 1.0f;
+		bool EmissiveLighting = true;
+		float EmissiveIntensity = 1.0f;
+	};
+
+	class VulkanPathTracer {
+	public:
+		static VulkanPathTracer& Get();
+		// Vulkan backend running on a GPU with hardware ray tracing
+		static bool IsSupported();
+
+		// Starts compiling on first use. False until the pipeline can draw
+		bool Prepare();
+		// Luminance of the environment (w x h, equirectangular) for importance sampling
+		void SetEnvironment(uint32_t w, uint32_t h, const std::vector<float>& luminance);
+
+		// Traces the view. Afterwards: GetColor (HDR, alpha = emitted fraction) and GetAux (depth, entity bits)
+		bool Render(VkCommandBuffer cmd, const PathTraceInput& input);
+		RHI::Vk::VulkanTexture2D* GetColor(uint32_t view);
+		RHI::Vk::VulkanTexture2D* GetAux(uint32_t view);
+		// The last image already has the lens blur
+		bool LensResolved(uint32_t view) const;
+		// The view was not path traced this frame
+		void ResetView(uint32_t view);
+
+		struct Statistics {
+			uint32_t Samples = 0;            // accumulated
+			uint32_t Instances = 0, Triangles = 0, Emissive = 0;
+			uint32_t Materials = 0, Compiling = 0;
+			uint32_t Blas = 0;
+			uint64_t BlasBytes = 0;
+			bool Reordering = false;
+			float BuildMs = 0.0f, TraceMs = 0.0f, FilterMs = 0.0f;   // GPU
+		};
+		const Statistics& GetStatistics() const { return m_Stats; }
+
+		void Shutdown();
+
+	private:
+		VulkanPathTracer() = default;
+		struct Impl;
+		Impl* m = nullptr;
+		Statistics m_Stats;
+	};
+
+}

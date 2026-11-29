@@ -411,7 +411,8 @@ namespace Lunex {
 			oss << cc.Camera.GetOrthographicNearClip() << ";";
 			oss << cc.Camera.GetOrthographicFarClip() << ";";
 			oss << (cc.Primary ? "1" : "0") << ";";
-			oss << (cc.FixedAspectRatio ? "1" : "0");
+			oss << (cc.FixedAspectRatio ? "1" : "0") << ";";
+			oss << (cc.DepthOfField ? "1" : "0") << ";" << cc.FocusDistance << ";" << cc.FStop << ";" << cc.ApertureBlades;
 			compData.SerializedData = oss.str();
 			
 			data.Components.push_back(compData);
@@ -791,6 +792,11 @@ namespace Lunex {
 				cc.Camera.SetOrthographicFarClip(orthoFar);
 				cc.Primary = primary != 0;
 				cc.FixedAspectRatio = fixedAspect != 0;
+				// Depth of field (newer prefabs)
+				if (std::getline(iss, token, ';') && !token.empty()) cc.DepthOfField = std::stoi(token) != 0;
+				if (std::getline(iss, token, ';') && !token.empty()) cc.FocusDistance = std::stof(token);
+				if (std::getline(iss, token, ';') && !token.empty()) cc.FStop = std::stof(token);
+				if (std::getline(iss, token, ';') && !token.empty()) cc.ApertureBlades = std::stoi(token);
 			}
 			else if (compData.ComponentType == "SpriteRendererComponent") {
 				auto& src = entity.AddComponent<SpriteRendererComponent>();

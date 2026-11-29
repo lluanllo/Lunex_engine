@@ -6,10 +6,10 @@
  *
  * Each pipeline declares how it renders and which shader set it loads:
  *   - Lunex Raster:      the current deferred rasterizer (G-Buffer, CSM, IBL, SSR...)
- *   - Lunex Path Tracer: progressive unidirectional path tracer, Cycles-like (planned)
+ *   - Lunex Path Tracer: hardware ray traced, real time and progressive (Vulkan, see VulkanPathTracer)
  *
  * The active pipeline is stored per project (ProjectConfig::RenderEngine). Pipelines
- * that are not implemented yet report IsAvailable() == false and the registry falls
+ * that cannot run here (other graphics API, no ray tracing hardware) report IsAvailable() == false and the registry falls
  * back to the rasterizer, so projects that select them keep working.
  *
  * Adding a pipeline: implement IRenderPipeline, register it in RenderPipelineRegistry
@@ -44,6 +44,10 @@ namespace Lunex {
 		virtual const char* GetName() const = 0;
 		virtual const char* GetDescription() const = 0;
 		virtual bool IsAvailable() const = 0;
+		// Why it is not, for the user
+		virtual std::string GetUnavailableReason() const { return {}; }
+		// One or two lines about what it is doing
+		virtual std::string GetStatus() const { return {}; }
 		virtual RenderPipelineFeatures GetFeatures() const = 0;
 
 		// Shader set this pipeline loads (relative to the editor working directory)

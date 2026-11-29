@@ -14,6 +14,7 @@
  */
 
 #include "Core/Core.h"
+#include "Renderer/Pipeline/PathTracerConfig.h"
 #include "Renderer/Shader.h"
 #include "Renderer/VertexArray.h"
 #include "Renderer/FrameBuffer.h"
@@ -78,6 +79,8 @@ namespace Lunex {
 		float LensFlareHalo = 0.45f;       // halo radius (fraction of the screen)
 		float LensFlareDistortion = 2.0f;  // color fringes
 		float LensFlareStreaks = 0.5f;     // anamorphic streak strength
+
+		PathTracerConfig PathTracer;
 	};
 
 	/**

@@ -1,6 +1,7 @@
 #pragma once
 
 #include "Core/Core.h"
+#include "Renderer/Pipeline/PathTracerConfig.h"
 #include <string>
 #include <filesystem>
 #include <vector>
@@ -85,6 +86,8 @@ namespace Lunex {
 		float LensFlareHalo = 0.45f;
 		float LensFlareDistortion = 2.0f;
 		float LensFlareStreaks = 0.5f;
+
+		PathTracerConfig PathTracer;
 	};
 	
 	struct ProjectConfig {

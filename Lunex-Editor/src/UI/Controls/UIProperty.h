@@ -45,6 +45,10 @@ namespace Lunex::UI {
 					   float speed = 0.1f, float min = 0.0f, float max = 0.0f,
 					   const char* tooltip = nullptr);
 	
+	bool PropertyInt(const std::string& label, int& value,
+					 float speed = 0.1f, int min = 0, int max = 0,
+					 const char* tooltip = nullptr);
+	
 	bool PropertySlider(const std::string& label, float& value,
 						float min, float max, const char* format = "%.2f",
 						const char* tooltip = nullptr);

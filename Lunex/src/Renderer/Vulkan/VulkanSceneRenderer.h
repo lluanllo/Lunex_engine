@@ -16,6 +16,8 @@
  *  5. composite to the 8-bit output: exposure, tone mapping, gamma, vignette, chromatic
  *     aberration; then the editor grid, Renderer2D overlays (icons, gizmos, frustums,
  *     colliders) and the selection outline
+ * With the path tracer (VulkanPathTracer) steps 1-3 are traced instead: it fills the HDR image,
+ * the entity IDs and the depth; everything after is the same.
  * Output is an RGBA8 image in GL row order (standard Vulkan viewport), shown by the viewport
  * like the GL framebuffer.
  */
@@ -46,6 +48,10 @@ namespace Lunex {
 		uint32_t ViewID = 0;
 		bool DrawGrid = true;
 		bool DrawSky = true;
+		// Depth of field (radius of the lens in world units, 0 = everything in focus)
+		float LensRadius = 0.0f;
+		float LensFocus = 10.0f;
+		int LensBlades = 0;
 		// HDR clear color where nothing is drawn (DrawSky = false)
 		glm::vec4 Background{ 0.1f, 0.1f, 0.1f, 1.0f };
 		bool Shadows = true;
@@ -114,6 +120,9 @@ namespace Lunex {
 			uint32_t GraphDraws = 0, TransparentDraws = 0, Batches2D = 0;
 			float CpuMs = 0.0f;
 			float GpuMs = -1.0f;
+			// Path traced view: samples accumulated, materials still compiling
+			bool PathTraced = false;
+			uint32_t PathSamples = 0, PathCompiling = 0;
 		};
 		// Statistics of the editor view (view 0)
 		const Statistics& GetStats() const { return m_Stats; }

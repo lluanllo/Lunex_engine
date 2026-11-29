@@ -60,6 +60,11 @@ namespace Lunex {
 			// casts a tinted shadow of this color instead of an opaque one. Zero = opaque caster.
 			glm::vec3 ShadowTint{ 0.0f };
 			bool Emissive = false;   // some closure of the surface may emit light
+			// For the path tracer
+			bool UsesAlpha = false;        // alpha below 1 somewhere
+			bool Transmissive = false;     // transmission / glass / transparent / volume closures
+			bool UsesDerivatives = false;  // bump, true normal, anti-aliased patterns...
+			bool UsesTime = false;         // animated
 			bool CastsTintedShadow() const { return ShadowTint.x + ShadowTint.y + ShadowTint.z > 0.003f; }
 			bool IsValid() const { return Errors.empty() && !Code.empty(); }
 		};

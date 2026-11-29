@@ -790,7 +790,19 @@ namespace Lunex {
 		SceneCamera Camera;
 		bool Primary = true;
 		bool FixedAspectRatio = false;
+		// Depth of field
+		bool DepthOfField = false;
+		float FocusDistance = 10.0f;     // what is sharp (world units from the camera)
+		float FStop = 2.8f;              // aperture: smaller = more blur
+		int ApertureBlades = 0;          // shape of the blur (0 = round)
 		Ref<Texture2D> IconTexture;
+
+		// Radius of the lens in world units (35 mm film); 0 = everything in focus
+		float GetLensRadius() const {
+			if (!DepthOfField || Camera.GetProjectionType() != SceneCamera::ProjectionType::Perspective) return 0.0f;
+			const float focalLength = 0.012f / glm::tan(Camera.GetPerspectiveVerticalFOV() * 0.5f);
+			return focalLength / (2.0f * glm::max(FStop, 0.01f));
+		}
 
 		CameraComponent() {
 			LoadIcon();
@@ -800,6 +812,7 @@ namespace Lunex {
 			: Camera(other.Camera),
 			  Primary(other.Primary),
 			  FixedAspectRatio(other.FixedAspectRatio),
+			  DepthOfField(other.DepthOfField), FocusDistance(other.FocusDistance), FStop(other.FStop), ApertureBlades(other.ApertureBlades),
 			  IconTexture(other.IconTexture) {
 		}
 

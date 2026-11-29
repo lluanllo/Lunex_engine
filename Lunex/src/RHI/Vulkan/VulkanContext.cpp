@@ -85,8 +85,8 @@ namespace Lunex::RHI::Vk {
 		LNX_VK_CHECK(vkCreateFence(m_Device, &fence, nullptr, &m_UploadFence));
 
 		if (!CreateSwapchain()) return false;
-		LNX_LOG_INFO("Vulkan initialized: {0} (API {1}.{2}.{3}){4}", m_DeviceName, VK_API_VERSION_MAJOR(m_Properties.apiVersion),
-			VK_API_VERSION_MINOR(m_Properties.apiVersion), VK_API_VERSION_PATCH(m_Properties.apiVersion), m_Validation ? " + validation" : "");
+		LNX_LOG_INFO("Vulkan initialized: {0} (API {1}.{2}.{3}){4}{5}", m_DeviceName, VK_API_VERSION_MAJOR(m_Properties.apiVersion),
+			VK_API_VERSION_MINOR(m_Properties.apiVersion), VK_API_VERSION_PATCH(m_Properties.apiVersion), m_Validation ? " + validation" : "", m_RayTracing ? (m_InvocationReorder ? " + ray tracing (invocation reorder)" : " + ray tracing") : "");
 		return true;
 	}
 
@@ -180,6 +180,48 @@ namespace Lunex::RHI::Vk {
 		m_DepthClipControl = has(VK_EXT_DEPTH_CLIP_CONTROL_EXTENSION_NAME);
 		if (m_DepthClipControl) extensions.push_back(VK_EXT_DEPTH_CLIP_CONTROL_EXTENSION_NAME);
 
+		// ---- Ray tracing: all of it or nothing ----
+		VkPhysicalDeviceRayQueryFeaturesKHR rayQuery{ VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_RAY_QUERY_FEATURES_KHR };
+		VkPhysicalDeviceRayTracingPipelineFeaturesKHR rayPipeline{ VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_RAY_TRACING_PIPELINE_FEATURES_KHR };
+		VkPhysicalDeviceAccelerationStructureFeaturesKHR acceleration{ VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_ACCELERATION_STRUCTURE_FEATURES_KHR };
+		VkPhysicalDeviceRayTracingInvocationReorderFeaturesNV reorder{ VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_RAY_TRACING_INVOCATION_REORDER_FEATURES_NV };
+		VkPhysicalDeviceVulkan12Features s12{ VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_2_FEATURES };
+		const bool rtExtensions = has(VK_KHR_ACCELERATION_STRUCTURE_EXTENSION_NAME) && has(VK_KHR_RAY_TRACING_PIPELINE_EXTENSION_NAME) &&
+			has(VK_KHR_RAY_QUERY_EXTENSION_NAME) && has(VK_KHR_DEFERRED_HOST_OPERATIONS_EXTENSION_NAME) && has(VK_KHR_PIPELINE_LIBRARY_EXTENSION_NAME);
+		if (rtExtensions) {
+			const bool reorderExtension = has(VK_NV_RAY_TRACING_INVOCATION_REORDER_EXTENSION_NAME);
+			VkPhysicalDeviceFeatures2 q{ VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2 };
+			q.pNext = &s12;
+			s12.pNext = &acceleration;
+			acceleration.pNext = &rayPipeline;
+			rayPipeline.pNext = &rayQuery;
+			rayQuery.pNext = reorderExtension ? &reorder : nullptr;
+			vkGetPhysicalDeviceFeatures2(m_PhysicalDevice, &q);
+			m_RayTracing = acceleration.accelerationStructure && rayPipeline.rayTracingPipeline && rayQuery.rayQuery && s12.bufferDeviceAddress &&
+				s12.runtimeDescriptorArray && s12.shaderSampledImageArrayNonUniformIndexing && s12.descriptorBindingPartiallyBound &&
+				s12.descriptorBindingSampledImageUpdateAfterBind && s12.scalarBlockLayout && q.features.shaderInt64 &&
+				q.features.shaderStorageImageReadWithoutFormat && q.features.shaderStorageImageWriteWithoutFormat;
+			m_InvocationReorder = m_RayTracing && reorderExtension && reorder.rayTracingInvocationReorder;
+			// Only what is used
+			acceleration.accelerationStructureCaptureReplay = VK_FALSE;
+			acceleration.accelerationStructureIndirectBuild = VK_FALSE;
+			acceleration.accelerationStructureHostCommands = VK_FALSE;
+			rayPipeline.rayTracingPipelineShaderGroupHandleCaptureReplay = VK_FALSE;
+			rayPipeline.rayTracingPipelineShaderGroupHandleCaptureReplayMixed = VK_FALSE;
+		}
+		if (m_RayTracing) {
+			for (const char* e : { VK_KHR_ACCELERATION_STRUCTURE_EXTENSION_NAME, VK_KHR_RAY_TRACING_PIPELINE_EXTENSION_NAME, VK_KHR_RAY_QUERY_EXTENSION_NAME,
+				VK_KHR_DEFERRED_HOST_OPERATIONS_EXTENSION_NAME, VK_KHR_PIPELINE_LIBRARY_EXTENSION_NAME }) extensions.push_back(e);
+			if (m_InvocationReorder) extensions.push_back(VK_NV_RAY_TRACING_INVOCATION_REORDER_EXTENSION_NAME);
+			m_RTProperties = { VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_RAY_TRACING_PIPELINE_PROPERTIES_KHR };
+			m_ASProperties = { VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_ACCELERATION_STRUCTURE_PROPERTIES_KHR };
+			VkPhysicalDeviceProperties2 props{ VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PROPERTIES_2 };
+			props.pNext = &m_RTProperties;
+			m_RTProperties.pNext = &m_ASProperties;
+			vkGetPhysicalDeviceProperties2(m_PhysicalDevice, &props);
+			m_RTProperties.pNext = nullptr;
+		}
+
 		VkPhysicalDeviceFeatures supported{};
 		vkGetPhysicalDeviceFeatures(m_PhysicalDevice, &supported);
 		VkPhysicalDeviceFeatures2 features{ VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2 };
@@ -191,6 +233,10 @@ namespace Lunex::RHI::Vk {
 		features.features.depthClamp = supported.depthClamp;
 		features.features.imageCubeArray = supported.imageCubeArray;
 		features.features.shaderStorageImageWriteWithoutFormat = supported.shaderStorageImageWriteWithoutFormat;
+		features.features.shaderStorageImageReadWithoutFormat = supported.shaderStorageImageReadWithoutFormat;
+		features.features.shaderInt64 = supported.shaderInt64;
+		features.features.shaderStorageImageArrayDynamicIndexing = supported.shaderStorageImageArrayDynamicIndexing;
+		features.features.shaderSampledImageArrayDynamicIndexing = supported.shaderSampledImageArrayDynamicIndexing;
 		VkPhysicalDeviceVulkan13Features v13{ VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_3_FEATURES };
 		v13.dynamicRendering = VK_TRUE;
 		v13.synchronization2 = VK_TRUE;
@@ -201,6 +247,22 @@ namespace Lunex::RHI::Vk {
 		features.pNext = &v13;
 		v13.pNext = &v12;
 		v12.pNext = m_DepthClipControl ? &clip : nullptr;
+		if (m_RayTracing) {
+			m_DeviceAddress = true;
+			v12.bufferDeviceAddress = VK_TRUE;
+			v12.descriptorIndexing = s12.descriptorIndexing;
+			v12.runtimeDescriptorArray = VK_TRUE;
+			v12.shaderSampledImageArrayNonUniformIndexing = VK_TRUE;
+			v12.shaderStorageImageArrayNonUniformIndexing = s12.shaderStorageImageArrayNonUniformIndexing;
+			v12.descriptorBindingPartiallyBound = VK_TRUE;
+			v12.descriptorBindingSampledImageUpdateAfterBind = VK_TRUE;
+			v12.descriptorBindingUpdateUnusedWhilePending = s12.descriptorBindingUpdateUnusedWhilePending;
+			v12.descriptorBindingVariableDescriptorCount = s12.descriptorBindingVariableDescriptorCount;
+			rayQuery.pNext = m_InvocationReorder ? &reorder : nullptr;
+			reorder.pNext = const_cast<void*>(v12.pNext);
+			if (!m_InvocationReorder) rayQuery.pNext = const_cast<void*>(v12.pNext);
+			v12.pNext = &acceleration;
+		}
 
 		const float priority = 1.0f;
 		VkDeviceQueueCreateInfo queue{ VK_STRUCTURE_TYPE_DEVICE_QUEUE_CREATE_INFO };
@@ -493,6 +555,9 @@ namespace Lunex::RHI::Vk {
 
 	Allocation VulkanContext::Allocate(const VkMemoryRequirements& req, VkMemoryPropertyFlags props) {
 		std::lock_guard<std::mutex> lock(m_AllocMutex);
+		// Any buffer may be read through its address (ray tracing)
+		VkMemoryAllocateFlagsInfo addressable{ VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_FLAGS_INFO };
+		addressable.flags = VK_MEMORY_ALLOCATE_DEVICE_ADDRESS_BIT;
 		Allocation a;
 		a.MemoryType = FindMemoryType(req.memoryTypeBits, props);
 		const bool hostVisible = (m_MemoryProperties.memoryTypes[a.MemoryType].propertyFlags & VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT) != 0;
@@ -527,6 +592,7 @@ namespace Lunex::RHI::Vk {
 			block.Size = kBlockSize;
 			VkMemoryAllocateInfo info{ VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO };
 			info.allocationSize = kBlockSize;
+			info.pNext = m_DeviceAddress ? &addressable : nullptr;
 			info.memoryTypeIndex = a.MemoryType;
 			if (vkAllocateMemory(m_Device, &info, nullptr, &block.Memory) != VK_SUCCESS) { LNX_LOG_ERROR("Vulkan: out of memory (block)"); return {}; }
 			if (hostVisible) vkMapMemory(m_Device, block.Memory, 0, VK_WHOLE_SIZE, 0, &block.Mapped);
@@ -543,6 +609,7 @@ namespace Lunex::RHI::Vk {
 		// Large resources: dedicated allocation
 		VkMemoryAllocateInfo info{ VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO };
 		info.allocationSize = req.size;
+		info.pNext = m_DeviceAddress ? &addressable : nullptr;
 		info.memoryTypeIndex = a.MemoryType;
 		if (vkAllocateMemory(m_Device, &info, nullptr, &a.Memory) != VK_SUCCESS) { LNX_LOG_ERROR("Vulkan: out of memory"); return {}; }
 		if (hostVisible) vkMapMemory(m_Device, a.Memory, 0, VK_WHOLE_SIZE, 0, &a.Mapped);
@@ -656,6 +723,8 @@ namespace Lunex::RHI::Vk {
 
 	void VulkanContext::Shutdown() {
 		if (!m_Device) return;
+		for (auto& fn : m_ShutdownCallbacks) fn();
+		m_ShutdownCallbacks.clear();
 		vkDeviceWaitIdle(m_Device);
 		FlushDeletions(true);
 		for (auto& f : m_Frames) {

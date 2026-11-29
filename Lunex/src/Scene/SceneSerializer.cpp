@@ -173,6 +173,10 @@ namespace Lunex {
 			
 			out << YAML::Key << "Primary" << YAML::Value << cameraComponent.Primary;
 			out << YAML::Key << "FixedAspectRatio" << YAML::Value << cameraComponent.FixedAspectRatio;
+			out << YAML::Key << "DepthOfField" << YAML::Value << cameraComponent.DepthOfField;
+			out << YAML::Key << "FocusDistance" << YAML::Value << cameraComponent.FocusDistance;
+			out << YAML::Key << "FStop" << YAML::Value << cameraComponent.FStop;
+			out << YAML::Key << "ApertureBlades" << YAML::Value << cameraComponent.ApertureBlades;
 			
 			out << YAML::EndMap; // CameraComponent
 		}
@@ -973,6 +977,10 @@ namespace Lunex {
 					
 					cc.Primary = cameraComponent["Primary"].as<bool>();
 					cc.FixedAspectRatio = cameraComponent["FixedAspectRatio"].as<bool>();
+					if (cameraComponent["DepthOfField"]) cc.DepthOfField = cameraComponent["DepthOfField"].as<bool>();
+					if (cameraComponent["FocusDistance"]) cc.FocusDistance = cameraComponent["FocusDistance"].as<float>();
+					if (cameraComponent["FStop"]) cc.FStop = cameraComponent["FStop"].as<float>();
+					if (cameraComponent["ApertureBlades"]) cc.ApertureBlades = cameraComponent["ApertureBlades"].as<int>();
 				}
 				
 				auto spriteRendererComponent = entity["SpriteRendererComponent"];

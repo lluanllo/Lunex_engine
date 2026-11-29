@@ -876,7 +876,7 @@ namespace Lunex {
 				// Calculate tangent and bitangent for sphere
 				float const theta = 2 * glm::pi<float>() * s * S;
 				vertex.Tangent = glm::normalize(glm::vec3(-sin(theta), 0.0f, cos(theta)));
-				vertex.Bitangent = glm::normalize(glm::cross(vertex.Normal, vertex.Tangent));
+				vertex.Bitangent = glm::normalize(glm::cross(vertex.Tangent, vertex.Normal));   // towards +V
 
 				vertices.push_back(vertex);
 			}
@@ -886,13 +886,14 @@ namespace Lunex {
 		{
 			for (uint32_t s = 0; s < sectors - 1; s++)
 			{
+				// Counter-clockwise from outside
 				indices.push_back(r * sectors + s);
-				indices.push_back(r * sectors + (s + 1));
 				indices.push_back((r + 1) * sectors + (s + 1));
+				indices.push_back(r * sectors + (s + 1));
 
 				indices.push_back(r * sectors + s);
-				indices.push_back((r + 1) * sectors + (s + 1));
 				indices.push_back((r + 1) * sectors + s);
+				indices.push_back((r + 1) * sectors + (s + 1));
 			}
 		}
 
@@ -956,13 +957,14 @@ namespace Lunex {
 			uint32_t topNext = (i + 1) * 2;
 			uint32_t bottomNext = (i + 1) * 2 + 1;
 
+			// Counter-clockwise from outside
 			indices.push_back(topCurrent);
-			indices.push_back(bottomCurrent);
 			indices.push_back(topNext);
+			indices.push_back(bottomCurrent);
 
 			indices.push_back(topNext);
-			indices.push_back(bottomCurrent);
 			indices.push_back(bottomNext);
+			indices.push_back(bottomCurrent);
 		}
 
 		model->m_Meshes.push_back(CreateRef<Mesh>(vertices, indices, std::vector<MeshTexture>()));

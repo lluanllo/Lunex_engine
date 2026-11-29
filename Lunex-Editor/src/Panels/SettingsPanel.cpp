@@ -212,7 +212,7 @@ namespace Lunex {
 			std::vector<std::string> names;
 			int current = 0;
 			for (size_t i = 0; i < pipelines.size(); i++) {
-				names.push_back(std::string(pipelines[i]->GetName()) + (pipelines[i]->IsAvailable() ? "" : "  (planned)"));
+				names.push_back(std::string(pipelines[i]->GetName()) + (pipelines[i]->IsAvailable() ? "" : "  (not available)"));
 				if (pipelines[i]->GetType() == RenderPipelineRegistry::GetRequested()) current = static_cast<int>(i);
 			}
 			if (PropertyDropdown("Render Engine", current, names, "Which renderer draws the viewport and the game")) {
@@ -225,7 +225,7 @@ namespace Lunex {
 			}
 			IRenderPipeline* requested = pipelines[current];
 			if (!requested->IsAvailable())
-				TextWrapped(("Rendering with " + std::string(RenderPipelineRegistry::GetActive()->GetName()) + " until it is implemented.").c_str(), TextVariant::Muted);
+				TextWrapped((requested->GetUnavailableReason() + " Rendering with " + std::string(RenderPipelineRegistry::GetActive()->GetName()) + ".").c_str(), TextVariant::Muted);
 			AddSpacing(SpacingValues::SM);
 
 			// Graphics API: the window and every GPU resource depend on it, so the editor relaunches
@@ -253,6 +253,37 @@ namespace Lunex {
 				}
 				AddSpacing(SpacingValues::SM);
 			}
+		}
+
+		if (RenderPipelineRegistry::GetRequested() == RenderEngineType::PathTracer) {
+			auto& pt = PostProcessRenderer::GetConfig().PathTracer;
+			bool changed = false;
+			if (BeginSettingsPanel("Path Tracer")) {
+				changed |= PropertyInt("Max Bounces", pt.MaxBounces, 0.1f, 1, 32, "How many times light bounces (1 = direct light only)");
+				if (pt.Progressive) changed |= PropertyInt("Moving Bounces", pt.RealtimeBounces, 0.1f, 1, 32, "Limit of the bounces while something moves");
+				changed |= PropertyInt("Samples per Frame", pt.SamplesPerPixel, 0.1f, 1, 16, "Paths per pixel and frame: less noise while moving, slower");
+				changed |= PropertySlider("Render Scale", pt.RenderScale, 0.25f, 1.0f, "%.2f", "Resolution of the traced image");
+				changed |= PropertyCheckbox("Denoise", pt.Denoise, "Filters the image while it is noisy (moving camera, animated scenes)");
+				changed |= PropertyCheckbox("Progressive", pt.Progressive, "While nothing moves the samples add up until the image is exact");
+				if (pt.Progressive) changed |= PropertyInt("Max Samples", pt.MaxSamples, 8.0f, 16, 65536, "The image is finished with this many samples per pixel");
+				EndSettingsPanel();
+			}
+			if (BeginSettingsPanel("Path Tracer Light")) {
+				changed |= PropertySlider("Sun Size", pt.SunAngle, 0.0f, 10.0f, "%.2f deg", "Angular size of directional lights: softness of their shadows");
+				changed |= PropertySlider("Light Radius", pt.LightRadius, 0.0f, 1.0f, "%.3f", "Size of point and spot lights: softness of their shadows");
+				changed |= PropertyFloat("Clamp Indirect", pt.ClampIndirect, 0.1f, 0.0f, 1000.0f, "Limits very bright bounced samples (fireflies). 0 = no limit");
+				changed |= PropertyCheckbox("Tinted Glass Shadows", pt.TintedShadows, "Light goes straight through glass, colored by it. Off: refracted caustics, with much more noise");
+				EndSettingsPanel();
+			}
+			if (BeginSettingsPanel("Path Tracer Debug")) {
+				std::vector<std::string> views(std::begin(PathTracerDebugViews), std::end(PathTracerDebugViews));
+				changed |= PropertyDropdown("View", pt.DebugView, views, "Shows one part of the traced image");
+				changed |= PropertyCheckbox("Invocation Reordering", pt.InvocationReorder, "Groups rays by material before shading (NVIDIA RTX 40 and newer)");
+				const std::string status = RenderPipelineRegistry::Get(RenderEngineType::PathTracer)->GetStatus();
+				if (!status.empty()) TextWrapped(status.c_str(), TextVariant::Muted);
+				EndSettingsPanel();
+			}
+			if (changed) NotifyPostProcessChanged();
 		}
 
 		if (BeginSettingsPanel("Quality")) {
@@ -1124,6 +1155,7 @@ namespace Lunex {
 		ppConfig.LensFlareHalo = config.LensFlareHalo;
 		ppConfig.LensFlareDistortion = config.LensFlareDistortion;
 		ppConfig.LensFlareStreaks = config.LensFlareStreaks;
+		ppConfig.PathTracer = config.PathTracer;
 
 		// Sync RenderSystem config
 		renderConfig.EnableBloom = config.EnableBloom;
@@ -1182,6 +1214,7 @@ namespace Lunex {
 		config.LensFlareHalo = ppConfig.LensFlareHalo;
 		config.LensFlareDistortion = ppConfig.LensFlareDistortion;
 		config.LensFlareStreaks = ppConfig.LensFlareStreaks;
+		config.PathTracer = ppConfig.PathTracer;
 	}
 	
 	void SettingsPanel::NotifyPostProcessChanged() {
