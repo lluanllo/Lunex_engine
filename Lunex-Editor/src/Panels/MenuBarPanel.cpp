@@ -142,6 +142,8 @@ namespace Lunex {
 				if (m_OnSaveProjectAs) m_OnSaveProjectAs();
 			}
 
+			if (MenuItem("Version Control...") && OnOpenVersionControl) OnOpenVersionControl();
+
 			Separator();
 
 			// Scene section

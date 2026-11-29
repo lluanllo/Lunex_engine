@@ -240,6 +240,12 @@ m_MenuBarPanel.SetOnOpenOutlinePreferencesCallback([this]() { m_OutlinePreferenc
 		m_MenuBarPanel.CanUndo = [this] { return m_SceneState == SceneState::Edit && UndoHistory::Get().CanUndo(); };
 		m_MenuBarPanel.CanRedo = [this] { return m_SceneState == SceneState::Edit && UndoHistory::Get().CanRedo(); };
 		m_MenuBarPanel.OnOpenHistory = [this] { m_ShowHistory = true; };
+		m_MenuBarPanel.OnOpenVersionControl = [this] {
+			auto project = ProjectManager::GetActiveProject();
+			if (!project) { m_ConsolePanel.AddLog("Open a project first", LogLevel::Warning, "Project"); return; }
+			CaptureProjectThumbnail();   // the cover of the next commit
+			m_ProjectLauncher.OpenVersionControl(project->GetProjectPath(), "Commits take what is saved: Ctrl+S first");
+		};
 		m_MenuBarPanel.OnOpenAudio = [this] { m_AudioMixerPanel.Toggle(); };
 		// Undone render settings are saved to the project like any other change
 		UndoHistory::Get().OnSettingsRestored = [this] {

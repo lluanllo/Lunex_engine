@@ -3,6 +3,7 @@
 #include "Core/Core.h"
 #include "Renderer/Texture.h"
 #include "Project/ProjectVersioning.h"
+#include "../UI/VersionControl/VersionControlView.h"
 
 #include <filesystem>
 #include <functional>
@@ -17,7 +18,8 @@ namespace Lunex {
 	 * @brief Startup project browser (Unreal-style).
 	 *
 	 * Sections: Projects (recent grid with auto-captured thumbnails), New Project
-	 * (inline form, no modal) and Versions (snapshots of the selected project).
+	 * (inline form, no modal), Version Control (git history of the selected project as a tree in
+	 * space) and the older local snapshots.
 	 *
 	 * Shown full-window when the editor starts without a project. Recent projects are
 	 * stored per user in %APPDATA%/Lunex/RecentProjects.txt (one path per line,
@@ -34,10 +36,12 @@ namespace Lunex {
 
 		ProjectLauncherPanel();
 
-		enum class Section { Projects, Create, Versions };
+		enum class Section { Projects, Create, Git, Versions };
 
 		void Open() { m_IsOpen = true; m_Section = Section::Projects; RefreshRecentInfo(); m_Thumbnails.clear(); }
 		void OpenCreate() { Open(); m_Section = Section::Create; }
+		// From the editor: version control of the open project
+		void OpenVersionControl(const std::filesystem::path& projectFile, const std::string& unsavedHint);
 		void Close() { m_IsOpen = false; }
 		bool IsOpen() const { return m_IsOpen; }
 
@@ -61,6 +65,8 @@ namespace Lunex {
 		void DrawProjectsSection(int& openRequest, int& removeRequest);
 		void DrawCreateSection();
 		void DrawVersionsSection();
+		void DrawGitSection();
+		void SelectGitProject();
 		Ref<Texture2D> GetThumbnail(const std::filesystem::path& projectFile);
 		void RefreshVersions();
 
@@ -76,6 +82,12 @@ namespace Lunex {
 		char m_NewName[64] = "NewProject";
 		char m_NewLocation[512] = "";
 		std::string m_CreateError;
+
+		// Version control
+		UI::VersionControlView m_Git;
+		std::filesystem::path m_EditorProject;      // project open in the editor behind the launcher
+		std::string m_UnsavedHint;
+		bool m_ReloadEditor = false;                // its files changed: open it again when leaving
 
 		// Versions
 		char m_SnapshotMessage[256] = "";
