@@ -1,4 +1,7 @@
 ﻿#include "EditorLayer.h"
+#include "UndoHistory.h"
+#include "Scene/SaveGame.h"
+#include "Scene/Systems/UISystem.h"
 #include "imgui.h"
 #include "Core/FrameProfiler.h"
 
@@ -232,6 +235,18 @@ m_MenuBarPanel.SetOnOpenOutlinePreferencesCallback([this]() { m_OutlinePreferenc
 			ProjectManager::SaveActive(projectPath);
 		});
 		
+		m_MenuBarPanel.OnUndo = [] { UndoHistory::Get().Undo(); };
+		m_MenuBarPanel.OnRedo = [] { UndoHistory::Get().Redo(); };
+		m_MenuBarPanel.CanUndo = [this] { return m_SceneState == SceneState::Edit && UndoHistory::Get().CanUndo(); };
+		m_MenuBarPanel.CanRedo = [this] { return m_SceneState == SceneState::Edit && UndoHistory::Get().CanRedo(); };
+		m_MenuBarPanel.OnOpenHistory = [this] { m_ShowHistory = true; };
+		// Undone render settings are saved to the project like any other change
+		UndoHistory::Get().OnSettingsRestored = [this] {
+			auto project = ProjectManager::GetActiveProject();
+			if (!project || project->GetProjectPath().empty()) return;
+			m_SettingsPanel.SavePostProcessToConfig(project->GetConfig().PostProcessPreferences);
+			ProjectManager::SaveActive(project->GetProjectPath());
+		};
 		m_SettingsPanel.SetOnGraphicsAPISwitch([this](bool vulkan) { SwitchGraphicsAPI(vulkan); });
 
 		// ✅ Post-Processing autosave: save to project on every change
@@ -251,23 +266,12 @@ m_MenuBarPanel.SetOnOpenOutlinePreferencesCallback([this]() { m_OutlinePreferenc
 		
 		// 1. Content Browser -> Material Editor (double-click .umat files)
 		m_ContentBrowserPanel.SetOnMaterialOpenCallback([this](const std::filesystem::path& path) {
-			// Node materials open straight in the node editor window
-			auto material = MaterialRegistry::Get().LoadMaterial(path);
-			if (material && material->UsesNodeGraph()) m_MaterialGraphPanel.Open(material);
-			else m_MaterialEditorPanel.OpenMaterial(path);
-		});
-		m_MaterialGraphPanel.SetOnOpenPropertiesCallback([this](Ref<MaterialAsset> material) {
-			m_MaterialEditorPanel.OpenMaterial(material);
-		});
-
-		// Material Editor -> standalone node editor (Unreal-style window)
-		m_MaterialEditorPanel.SetOnOpenNodeEditorCallback([this](Ref<MaterialAsset> material) {
-			m_MaterialGraphPanel.Open(material);
+			if (auto material = MaterialRegistry::Get().LoadMaterial(path)) OpenMaterialNodes(material);
 		});
 		
 		// 2. Properties Panel -> Material Editor (Edit Material button)
 		m_PropertiesPanel.SetOnMaterialEditCallback([this](Ref<MaterialAsset> asset) {
-			m_MaterialEditorPanel.OpenMaterial(asset);
+			OpenMaterialNodes(asset);
 		});
 		
 		// 3. Material Editor / Node Editor -> Content Browser & Properties Panel (hot reload when saved)
@@ -287,7 +291,6 @@ m_MenuBarPanel.SetOnOpenOutlinePreferencesCallback([this]() { m_OutlinePreferenc
 			
 			LNX_LOG_INFO("Hot reload: Material thumbnails invalidated for {0}", path.filename().string());
 		};
-		m_MaterialEditorPanel.SetOnMaterialSavedCallback(onMaterialSaved);
 		m_MaterialGraphPanel.SetOnSavedCallback(onMaterialSaved);
 		
 		LNX_LOG_INFO("✅ Material Editor Panel callbacks configured");
@@ -962,6 +965,7 @@ m_MenuBarPanel.SetOnOpenOutlinePreferencesCallback([this]() { m_OutlinePreferenc
 
 				// Scene switches requested by scripts are applied after the frame finished
 				ProcessScriptSceneRequests();
+				ProcessGameRequests();
 				break;
 			}
 		}
@@ -1078,7 +1082,6 @@ m_MenuBarPanel.SetOnOpenOutlinePreferencesCallback([this]() { m_OutlinePreferenc
 		// ========================================
 
 		// Material Editor Preview (has own UBOs but shares bindings)
-		m_MaterialEditorPanel.OnUpdate(ts.GetSeconds());
 		m_MaterialGraphPanel.OnUpdate(ts.GetSeconds());
 		
 		Entity selectedEntity = m_SceneHierarchyPanel.GetSelectedEntity();
@@ -1148,7 +1151,6 @@ m_MenuBarPanel.SetOnOpenOutlinePreferencesCallback([this]() { m_OutlinePreferenc
 		m_SceneHierarchyPanel.OnImGuiRender();
 		m_PropertiesPanel.OnImGuiRender();
 		m_ContentBrowserPanel.OnImGuiRender();
-		m_MaterialEditorPanel.OnImGuiRender();
 		m_MaterialGraphPanel.OnImGuiRender();
 		m_BlueprintEditorPanel.OnImGuiRender();
 		{
@@ -1183,6 +1185,7 @@ m_MenuBarPanel.SetOnOpenOutlinePreferencesCallback([this]() { m_OutlinePreferenc
 			cameraPreview = m_CameraPreviewFramebuffer;
 		}
 		
+		m_ViewportPanel.SetScene(m_ActiveScene);
 		m_ViewportPanel.OnImGuiRender(m_Framebuffer, cameraPreview, m_SceneHierarchyPanel, m_EditorCamera,
 			selectedEntity, m_GizmoType, m_ToolbarPanel,
 			m_SceneState, (bool)m_ActiveScene, m_GizmoSettingsPanel);
@@ -1197,6 +1200,7 @@ m_MenuBarPanel.SetOnOpenOutlinePreferencesCallback([this]() { m_OutlinePreferenc
 			toolbarEnabled
 		);
 
+		UpdateUndoHistory();
 		ImGui::End();
 
 		// Startup project browser: rendered last so it covers the editor (incl. floating toolbars)
@@ -1331,7 +1335,7 @@ m_MenuBarPanel.SetOnOpenOutlinePreferencesCallback([this]() { m_OutlinePreferenc
 		// ✅ MULTI-SELECTION RAY PICKING (Blender-style)
 		if (e.GetMouseButton() == Mouse::ButtonLeft) {
 			auto* animEditor = AnimationEditorPanel::GetActive();
-			if (m_ViewportPanel.IsViewportHovered() && !ImGuizmo::IsOver() && !m_ViewportPanel.IsOverNavigationGizmo() &&
+			if (m_ViewportPanel.IsViewportHovered() && !ImGuizmo::IsOver() && !m_ViewportPanel.IsOverNavigationGizmo() && !m_ViewportPanel.IsEditingUI() &&
 				!(animEditor && animEditor->IsHoveringJoint())) {
 				// ✅ Use Input system for modifier detection
 				bool shiftPressed = Input::IsKeyPressed(Key::LeftShift) || Input::IsKeyPressed(Key::RightShift);
@@ -1682,6 +1686,12 @@ m_MenuBarPanel.SetOnOpenOutlinePreferencesCallback([this]() { m_OutlinePreferenc
 		Renderer2D::EndScene();
 	}
 
+	void EditorLayer::OpenMaterialNodes(const Ref<MaterialAsset>& material) {
+		if (!material) return;
+		if (auto project = ProjectManager::GetActiveProject()) m_MaterialGraphPanel.SetProjectAssets(project->GetAssetDirectory());
+		m_MaterialGraphPanel.Open(material);
+	}
+
 	void EditorLayer::NewScene() {
 		m_EditorScene = CreateRef<Scene>();
 		m_ActiveScene = m_EditorScene;
@@ -1873,6 +1883,18 @@ m_MenuBarPanel.SetOnOpenOutlinePreferencesCallback([this]() { m_OutlinePreferenc
 		if (m_SceneState == SceneState::Simulate)
 			OnSceneStop();
 
+		// What a save slot of this game remembers as its scene
+		{
+			std::string current;
+			if (!m_EditorScenePath.empty() && Project::GetActive()) {
+				std::error_code ec;
+				const auto relative = std::filesystem::relative(m_EditorScenePath, Project::GetActiveAssetDirectory(), ec);
+				current = ec || relative.empty() ? m_EditorScenePath.string() : relative.generic_string();
+			}
+			SaveGame::SetCurrentScene(current);
+			SaveGame::ClearValues();
+			UISystem::ConsumeActions();
+		}
 		m_SceneState = SceneState::Play;
 		m_ActiveScene = Scene::Copy(m_EditorScene);
 		m_ActiveScene->OnRuntimeStart();
@@ -1929,13 +1951,7 @@ m_MenuBarPanel.SetOnOpenOutlinePreferencesCallback([this]() { m_OutlinePreferenc
 			return;
 		}
 
-		std::filesystem::path scenePath = requested;
-		if (scenePath.is_relative()) {
-			if (Project::GetActive())
-				scenePath = Project::GetActiveAssetDirectory() / scenePath;
-			else
-				scenePath = std::filesystem::path("assets") / scenePath;
-		}
+		const std::filesystem::path scenePath = ResolveScenePath(requested);
 		if (!std::filesystem::exists(scenePath)) {
 			LNX_LOG_ERROR("LoadScene: scene not found: {0}", scenePath.string());
 			return;
@@ -1948,16 +1964,87 @@ m_MenuBarPanel.SetOnOpenOutlinePreferencesCallback([this]() { m_OutlinePreferenc
 			return;
 		}
 
-		// Swap only the runtime scene; m_EditorScene stays untouched so Stop
-		// returns to the scene that was being edited.
+		SaveGame::SetCurrentScene(requested);
+		SwapRuntimeScene(nextScene);
+		LNX_LOG_INFO("LoadScene: switched to {0}", scenePath.filename().string());
+	}
+
+	std::filesystem::path EditorLayer::ResolveScenePath(const std::string& path) const {
+		std::filesystem::path scenePath = path;
+		if (scenePath.is_relative())
+			scenePath = (Project::GetActive() ? Project::GetActiveAssetDirectory() : std::filesystem::path("assets")) / scenePath;
+		return scenePath;
+	}
+
+	// Swaps only the runtime scene; m_EditorScene stays untouched so Stop returns to the scene being edited
+	void EditorLayer::SwapRuntimeScene(const Ref<Scene>& next, const std::string& loadedSlot) {
 		m_ActiveScene->OnRuntimeStop();
-		m_ActiveScene = nextScene;
+		m_ActiveScene = next;
 		m_ActiveScene->OnViewportResize((uint32_t)m_ViewportSize.x, (uint32_t)m_ViewportSize.y);
+		if (!loadedSlot.empty()) SaveGame::Restore(*m_ActiveScene, loadedSlot);
 		m_ActiveScene->OnRuntimeStart();
+		if (!loadedSlot.empty()) SaveGame::RestoreVelocities(*m_ActiveScene, loadedSlot);
+		m_SceneHierarchyPanel.ClearSelection();
 		m_SceneHierarchyPanel.SetContext(m_ActiveScene);
 		m_PropertiesPanel.SetContext(m_ActiveScene);
+	}
 
-		LNX_LOG_INFO("LoadScene: switched to {0}", scenePath.filename().string());
+	void EditorLayer::ProcessGameRequests() {
+		if (m_SceneState != SceneState::Play) return;
+		using CA = UIElementComponent::ClickAction;
+		for (const UISystem::Action& action : UISystem::ConsumeActions()) {
+			switch (action.Type) {
+				case CA::LoadScene: {
+					const std::filesystem::path path = ResolveScenePath(action.Target);
+					Ref<Scene> next = CreateRef<Scene>();
+					if (!std::filesystem::exists(path) || !SceneSerializer(next).Deserialize(path.string())) { LNX_LOG_ERROR("UI: scene not found: {0}", path.string()); break; }
+					SaveGame::SetCurrentScene(action.Target);
+					SwapRuntimeScene(next);
+					return;   // the other actions belonged to the previous scene
+				}
+				case CA::Pause: Scene::SetTimeScale(0.0f); break;
+				case CA::Resume: Scene::SetTimeScale(1.0f); break;
+				case CA::QuitGame: Scene::RequestQuit(); break;
+				case CA::SaveGame: SaveGame::Save(*m_ActiveScene, action.Target.empty() ? "slot1" : action.Target); break;
+				case CA::LoadGame: SaveGame::RequestLoad(action.Target.empty() ? "slot1" : action.Target); break;
+				default: break;
+			}
+		}
+
+		std::string slot, scene;
+		if (SaveGame::ConsumePendingLoad(slot, scene)) {
+			Ref<Scene> next;
+			const std::filesystem::path path = ResolveScenePath(scene);
+			if (!scene.empty() && std::filesystem::exists(path)) {
+				next = CreateRef<Scene>();
+				if (!SceneSerializer(next).Deserialize(path.string())) next.reset();
+			}
+			// Saved from a scene that was never written to disk: the one being edited
+			if (!next) next = Scene::Copy(m_EditorScene);
+			SaveGame::SetCurrentScene(scene);
+			SwapRuntimeScene(next, slot);
+		}
+		if (Scene::ConsumeQuitRequest()) OnSceneStop();
+	}
+
+	// Ctrl+Z / Ctrl+Y and the state watcher (Edit mode only)
+	void EditorLayer::UpdateUndoHistory() {
+		UndoHistory& history = UndoHistory::Get();
+		ImGuiIO& io = ImGui::GetIO();
+		if (m_SceneState == SceneState::Edit && m_EditorScene) {
+			bool mouseDown = false, activity = false;
+			for (int b = 0; b < ImGuiMouseButton_COUNT; b++) { mouseDown |= ImGui::IsMouseDown(b); activity |= ImGui::IsMouseReleased(b); }
+			for (int k = ImGuiKey_NamedKey_BEGIN; k < ImGuiKey_NamedKey_END && !activity; k++) activity = ImGui::IsKeyReleased(static_cast<ImGuiKey>(k));
+			if (activity || io.MouseWheel != 0.0f) history.MarkActivity();
+			const bool idle = !mouseDown && !ImGui::IsAnyItemActive() && !ImGuizmo::IsUsing() && !ImGui::GetDragDropPayload();
+			history.Update(m_EditorScene, idle);
+
+			if (!io.WantTextInput && io.KeyCtrl && idle) {
+				if (ImGui::IsKeyPressed(ImGuiKey_Z, true)) { if (io.KeyShift) history.Redo(); else history.Undo(); }
+				else if (ImGui::IsKeyPressed(ImGuiKey_Y, true)) history.Redo();
+			}
+		}
+		history.DrawPanel(&m_ShowHistory);
 	}
 
 	void EditorLayer::OnSceneStop() {

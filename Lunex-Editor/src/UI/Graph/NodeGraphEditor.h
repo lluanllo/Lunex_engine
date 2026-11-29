@@ -74,6 +74,12 @@ namespace Lunex::UI {
 		// in canvas space. Return true when nodes were added.
 		std::function<bool(Graph::NodeGraph&, const ImGuiPayload& payload, const glm::vec2& position)> OnCanvasDrop;
 		std::string CanvasDropPayload = "CONTENT_BROWSER_ITEM";
+		// Extra entries of the Add menu (e.g. the group library) / of the node context menu.
+		// Return true when the graph changed.
+		std::function<bool(Graph::NodeGraph&, const glm::vec2& spawn)> DrawAddMenuExtra;
+		std::function<bool(Graph::NodeGraph&, Graph::ID node)> DrawNodeMenuExtra;
+		// Nodes added from outside the canvas: placed and selected on the next frame
+		void SelectAdded(const std::vector<Graph::ID>& nodes) { m_AddedNodes = nodes; m_PositionsDirty = true; }
 
 		// Node Wrangler hooks (domain specific; return true when the graph changed)
 		std::function<bool(Graph::NodeGraph&, Graph::ID node, int outputIndex)> OnPreviewNode;   // Ctrl+Shift+Click
@@ -111,6 +117,7 @@ namespace Lunex::UI {
 		std::string m_ID;
 		Graph::NodeGraph* m_LastGraph = nullptr;
 		bool m_PositionsDirty = true;
+		uint64_t m_LastRevision = 0;
 		int m_FrameDelay = 2;
 		Graph::ID m_SelectedNode = 0;
 
@@ -142,6 +149,7 @@ namespace Lunex::UI {
 		bool m_Grabbing = false;
 		ImVec2 m_GrabStart{ 0, 0 };
 		std::vector<std::pair<Graph::ID, ImVec2>> m_GrabNodes;   // node, position before the grab
+		std::vector<Graph::ID> m_AddedNodes;
 		bool m_SwallowClick = false;                               // the click that ended a grab
 		ImVec2 m_CanvasMouse{ 0, 0 };                              // mouse in canvas space (last frame)
 

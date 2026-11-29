@@ -153,6 +153,13 @@ namespace Lunex::UI {
 		bool changed = false;
 		NodeGraph& graph = ResolveCurrentGraph(root);
 		m_CurrentGraph = &graph;
+		// Restored by undo: same graph, other nodes
+		if (root.GetRevision() != m_LastRevision) {
+			m_LastRevision = root.GetRevision();
+			m_PositionsDirty = true;
+			m_SocketPos.clear();
+			m_InsertLink = 0;
+		}
 		if (&graph != m_LastGraph) {
 			m_LastGraph = &graph;
 			m_PositionsDirty = true;
@@ -175,6 +182,11 @@ namespace Lunex::UI {
 			DrawNode(graph, node, changed);
 		}
 		m_PositionsDirty = false;
+		if (!m_AddedNodes.empty()) {
+			ed::ClearSelection();
+			for (ID id : m_AddedNodes) if (graph.FindNode(id)) ed::SelectNode(ed::NodeId(id), true);
+			m_AddedNodes.clear();
+		}
 
 		// Links tinted by the source socket type
 		for (const auto& link : graph.GetLinks()) {
@@ -1097,6 +1109,15 @@ namespace Lunex::UI {
 		// ---- Node Wrangler ----
 		std::vector<ID> ids;
 		for (auto id : selected) ids.push_back(id.Get());
+		// Ctrl+C / Ctrl+V: through the system clipboard, so it works between materials (and projects)
+		if (io.KeyCtrl && !io.KeyShift && ImGui::IsKeyPressed(ImGuiKey_C, false) && !ids.empty())
+			ImGui::SetClipboardText(graph.ExportNodes(ids).c_str());
+		if (io.KeyCtrl && !io.KeyShift && ImGui::IsKeyPressed(ImGuiKey_V, false)) {
+			if (const char* text = ImGui::GetClipboardText(); text && strstr(text, "Nodes:")) {
+				const auto added = graph.ImportNodes(text, { m_CanvasMouse.x, m_CanvasMouse.y });
+				if (!added.empty()) { SelectAdded(added); changed = true; }
+			}
+		}
 		// F / Shift+F: make links between the selected nodes (Shift replaces existing links)
 		if (!io.KeyCtrl && ImGui::IsKeyPressed(ImGuiKey_F, false) && ids.size() >= 2) {
 			if (MakeLinks(graph, ids, io.KeyShift)) changed = true;
@@ -1407,6 +1428,7 @@ namespace Lunex::UI {
 		if (ImGui::BeginPopup("##AddNode")) {
 			ImGui::TextDisabled("Add");
 			if (DrawAddMenu(graph)) changed = true;
+			if (m_Search[0] == '\0' && DrawAddMenuExtra && DrawAddMenuExtra(graph, { m_CanvasMouse.x, m_CanvasMouse.y })) changed = true;
 			ImGui::EndPopup();
 		}
 		else {
@@ -1421,7 +1443,9 @@ namespace Lunex::UI {
 					changed = true;
 				}
 			}
+			if (ImGui::MenuItem("Copy", "Ctrl+C")) ImGui::SetClipboardText(graph.ExportNodes({ nodeID }).c_str());
 			if (ImGui::MenuItem("Delete", "X")) ed::DeleteNode(ed::NodeId(nodeID));
+			if (DrawNodeMenuExtra && DrawNodeMenuExtra(graph, nodeID)) changed = true;
 			ImGui::EndPopup();
 		}
 		if (ImGui::BeginPopup("##LinkContext")) {
