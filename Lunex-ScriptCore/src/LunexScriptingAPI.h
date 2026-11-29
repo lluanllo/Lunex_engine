@@ -357,6 +357,50 @@ namespace Lunex {
     // Forward declaration
     struct EngineContext;
 
+    // Game level services (EngineContext::services). Append only: Size tells how many a build has.
+    struct GameServices
+    {
+        uint32_t Size;
+
+        // === GAME UI (UIElementComponent, by entity name) ===
+        bool (*UIWasClicked)(const char* element);
+        bool (*UIWasChanged)(const char* element);
+        bool (*UIIsHovered)(const char* element);
+        void (*UISetText)(const char* element, const char* text);
+        int  (*UIGetText)(const char* element, char* out, int outSize);
+        void (*UISetValue)(const char* element, float value);
+        float (*UIGetValue)(const char* element);
+        void (*UISetChecked)(const char* element, bool checked);
+        bool (*UIGetChecked)(const char* element);
+        void (*UISetVisible)(const char* element, bool visible);
+        bool (*UIIsVisible)(const char* element);
+        void (*UISetInteractable)(const char* element, bool interactable);
+        void (*UISetColor)(const char* element, const float* rgba, bool textColor);
+        bool (*UIPointerOver)();
+
+        // === SAVE GAMES ===
+        bool (*SaveGame)(const char* slot);
+        bool (*LoadGame)(const char* slot);          // at the end of the frame
+        bool (*SaveExists)(const char* slot);
+        bool (*DeleteSave)(const char* slot);
+        void (*SetNumber)(const char* key, double value);
+        double (*GetNumber)(const char* key, double fallback);
+        void (*SetString)(const char* key, const char* value);
+        int  (*GetString)(const char* key, char* out, int outSize, const char* fallback);
+        bool (*HasKey)(const char* key);
+
+        // === TIME / APPLICATION ===
+        void (*SetTimeScale)(float scale);           // 0 = paused
+        float (*GetTimeScale)();
+        void (*QuitGame)();
+
+        // === PHYSICS JOINTS / CLOTH ===
+        bool (*JointIsBroken)(void* entity);
+        bool (*JointBrokeThisFrame)(void* entity);
+        void (*BreakJoint)(void* entity);
+        void (*SetClothWind)(void* entity, const float* xyz);
+    };
+
     // Materials of an entity: changes are local to that entity (the asset is untouched).
     // Example (wet look when a character enters water):
     //     material.SetRoughness(0.08f); material.SetColor(Vec3(0.35f, 0.3f, 0.28f));
@@ -533,6 +577,60 @@ namespace Lunex {
         EngineContext* m_Context;
     };
 
+    // In-game interface: elements are found by the name of their entity.
+    //     if (ui.Clicked("PlayButton")) LoadScene("Scenes/Level1.lunex");
+    //     ui.SetText("Score", "Score: " + std::to_string(score));
+    class UIAPI {
+    public:
+        UIAPI() : m_Context(nullptr) {}
+        UIAPI(EngineContext* ctx) : m_Context(ctx) {}
+
+        bool Clicked(const std::string& e)      { return S() && S()->UIWasClicked(e.c_str()); }
+        bool Changed(const std::string& e)      { return S() && S()->UIWasChanged(e.c_str()); }
+        bool Hovered(const std::string& e)      { return S() && S()->UIIsHovered(e.c_str()); }
+        void SetText(const std::string& e, const std::string& text) { if (S()) S()->UISetText(e.c_str(), text.c_str()); }
+        std::string GetText(const std::string& e) { char buf[1024] = { 0 }; if (S()) S()->UIGetText(e.c_str(), buf, sizeof(buf)); return buf; }
+        void SetValue(const std::string& e, float v) { if (S()) S()->UISetValue(e.c_str(), v); }
+        float GetValue(const std::string& e)    { return S() ? S()->UIGetValue(e.c_str()) : 0.0f; }
+        void SetChecked(const std::string& e, bool v) { if (S()) S()->UISetChecked(e.c_str(), v); }
+        bool IsChecked(const std::string& e)    { return S() && S()->UIGetChecked(e.c_str()); }
+        void Show(const std::string& e)         { if (S()) S()->UISetVisible(e.c_str(), true); }
+        void Hide(const std::string& e)         { if (S()) S()->UISetVisible(e.c_str(), false); }
+        void SetVisible(const std::string& e, bool v) { if (S()) S()->UISetVisible(e.c_str(), v); }
+        bool IsVisible(const std::string& e)    { return S() && S()->UIIsVisible(e.c_str()); }
+        void SetInteractable(const std::string& e, bool v) { if (S()) S()->UISetInteractable(e.c_str(), v); }
+        void SetColor(const std::string& e, float r, float g, float b, float a = 1.0f) { const float c[4] = { r, g, b, a }; if (S()) S()->UISetColor(e.c_str(), c, false); }
+        void SetTextColor(const std::string& e, float r, float g, float b, float a = 1.0f) { const float c[4] = { r, g, b, a }; if (S()) S()->UISetColor(e.c_str(), c, true); }
+        // The pointer is over a widget: ignore the click for the game
+        bool PointerOver()                      { return S() && S()->UIPointerOver(); }
+
+    private:
+        const GameServices* S() const;   // (EngineContext is defined below)
+        EngineContext* m_Context;
+    };
+
+    // Save slots. Values are saved with every slot and kept between scenes while playing.
+    //     save.SetNumber("coins", coins);  save.Save("slot1");  ...  save.Load("slot1");
+    class SaveAPI {
+    public:
+        SaveAPI() : m_Context(nullptr) {}
+        SaveAPI(EngineContext* ctx) : m_Context(ctx) {}
+
+        bool Save(const std::string& slot)      { return S() && S()->SaveGame(slot.c_str()); }
+        bool Load(const std::string& slot)      { return S() && S()->LoadGame(slot.c_str()); }
+        bool Exists(const std::string& slot)    { return S() && S()->SaveExists(slot.c_str()); }
+        bool Delete(const std::string& slot)    { return S() && S()->DeleteSave(slot.c_str()); }
+        void SetNumber(const std::string& key, double v) { if (S()) S()->SetNumber(key.c_str(), v); }
+        double GetNumber(const std::string& key, double fallback = 0.0) { return S() ? S()->GetNumber(key.c_str(), fallback) : fallback; }
+        void SetString(const std::string& key, const std::string& v) { if (S()) S()->SetString(key.c_str(), v.c_str()); }
+        std::string GetString(const std::string& key, const std::string& fallback = "") { char buf[2048] = { 0 }; if (!S()) return fallback; S()->GetString(key.c_str(), buf, sizeof(buf), fallback.c_str()); return buf; }
+        bool Has(const std::string& key)        { return S() && S()->HasKey(key.c_str()); }
+
+    private:
+        const GameServices* S() const;   // (EngineContext is defined below)
+        EngineContext* m_Context;
+    };
+
     class DebugAPI {
     public:
         DebugAPI() : m_Context(nullptr) {}
@@ -674,9 +772,13 @@ namespace Lunex {
         void (*SetParticlesPlaying)(void* entity, bool playing);
         void (*SetParticleRate)(void* entity, float particlesPerSecond);
 
-        // Reservado para expansion futura sin romper ABI
-        void* reserved[1];
+        // === GAME SERVICES (UI, saves, time...) ===
+        // (Took the last reserved slot: the layout is unchanged.)
+        const GameServices* services;
     };
+
+    inline const GameServices* UIAPI::S() const { return m_Context ? m_Context->services : nullptr; }
+    inline const GameServices* SaveAPI::S() const { return m_Context ? m_Context->services : nullptr; }
 
     // ========================================================================
     // BASE SCRIPT CLASS - Simplified Interface
@@ -721,6 +823,8 @@ namespace Lunex {
             input = InputAPI(ctx);
             time = TimeAPI(ctx);
             debug = DebugAPI(ctx);
+            ui = UIAPI(ctx);
+            save = SaveAPI(ctx);
 
             // Start runs at load so RegisterVar() calls are visible in the inspector.
             // The m_Started guard makes sure it runs only once per play session
@@ -760,6 +864,8 @@ namespace Lunex {
         InputAPI input;
         TimeAPI time;
         DebugAPI debug;
+        UIAPI ui;
+        SaveAPI save;
 
         // Seconds since last frame (valid inside Update)
         float deltaTime = 0.0f;
@@ -798,6 +904,19 @@ namespace Lunex {
         void LoadScene(const std::string& scenePath) {
             if (m_Context && m_Context->RequestLoadScene) m_Context->RequestLoadScene(scenePath.c_str());
         }
+
+        // ---------------- Game flow ----------------
+        void SetTimeScale(float scale) { if (m_Context && m_Context->services) m_Context->services->SetTimeScale(scale); }
+        float GetTimeScale() { return m_Context && m_Context->services ? m_Context->services->GetTimeScale() : 1.0f; }
+        void Pause()    { SetTimeScale(0.0f); }
+        void Resume()   { SetTimeScale(1.0f); }
+        void QuitGame() { if (m_Context && m_Context->services) m_Context->services->QuitGame(); }
+
+        // ---------------- Joints / cloth of an entity ----------------
+        bool IsJointBroken(void* entity = nullptr) { return m_Context && m_Context->services && m_Context->services->JointIsBroken(entity ? entity : m_Self); }
+        bool JointBroke(void* entity = nullptr)    { return m_Context && m_Context->services && m_Context->services->JointBrokeThisFrame(entity ? entity : m_Self); }
+        void BreakJoint(void* entity = nullptr)    { if (m_Context && m_Context->services) m_Context->services->BreakJoint(entity ? entity : m_Self); }
+        void SetClothWind(const Vec3& wind, void* entity = nullptr) { const float w[3] = { wind.x, wind.y, wind.z }; if (m_Context && m_Context->services) m_Context->services->SetClothWind(entity ? entity : m_Self, w); }
 
         // Variable registration helpers
         void RegisterVar(const std::string& name, float* var) {

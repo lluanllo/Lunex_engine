@@ -1,5 +1,7 @@
 #include "stpch.h"
 #include "ScriptingEngine.h"
+#include "Scene/Systems/UISystem.h"
+#include "Scene/SaveGame.h"
 #include "ScriptBuild.h"
 #include "ScriptReflection.h"
 #include "Core/Input.h"
@@ -913,9 +915,54 @@ namespace Lunex {
 
 		// CurrentEntity se establecerá cuando se cargue el script
 
-		for (int i = 0; i < static_cast<int>(std::size(m_EngineContext->reserved)); ++i) {
-			m_EngineContext->reserved[i] = nullptr;
-		}
+		// ---------------- Game services ----------------
+		static auto uiOf = [](const char* name) -> UIElementComponent* { return name && g_CurrentScene ? UISystem::Find(*g_CurrentScene, name) : nullptr; };
+		static auto jointOf = [](void* entity) -> JointComponent* {
+			if (!g_CurrentScene) return nullptr;
+			Entity ent{ static_cast<entt::entity>(reinterpret_cast<uintptr_t>(entity)), g_CurrentScene };
+			return ent.HasComponent<JointComponent>() ? &ent.GetComponent<JointComponent>() : nullptr;
+		};
+		static auto copyText = [](const std::string& text, char* out, int size) -> int {
+			if (out && size > 0) strncpy_s(out, static_cast<size_t>(size), text.c_str(), _TRUNCATE);
+			return static_cast<int>(text.size());
+		};
+		static GameServices services{};
+		services.Size = sizeof(GameServices);
+		services.UIWasClicked = [](const char* e) { auto* u = uiOf(e); return u && u->Clicked; };
+		services.UIWasChanged = [](const char* e) { auto* u = uiOf(e); return u && u->Changed; };
+		services.UIIsHovered = [](const char* e) { auto* u = uiOf(e); return u && u->Hovered; };
+		services.UISetText = [](const char* e, const char* text) { if (auto* u = uiOf(e); u && text) u->Text = text; };
+		services.UIGetText = [](const char* e, char* out, int size) { auto* u = uiOf(e); return copyText(u ? u->Text : std::string(), out, size); };
+		services.UISetValue = [](const char* e, float v) { if (auto* u = uiOf(e)) u->Value = v; };
+		services.UIGetValue = [](const char* e) { auto* u = uiOf(e); return u ? u->Value : 0.0f; };
+		services.UISetChecked = [](const char* e, bool v) { if (auto* u = uiOf(e)) u->Checked = v; };
+		services.UIGetChecked = [](const char* e) { auto* u = uiOf(e); return u && u->Checked; };
+		services.UISetVisible = [](const char* e, bool v) { if (auto* u = uiOf(e)) u->Visible = v; };
+		services.UIIsVisible = [](const char* e) { auto* u = uiOf(e); return u && u->Visible; };
+		services.UISetInteractable = [](const char* e, bool v) { if (auto* u = uiOf(e)) u->Interactable = v; };
+		services.UISetColor = [](const char* e, const float* c, bool text) { if (auto* u = uiOf(e); u && c) (text ? u->TextColor : u->Color) = glm::vec4(c[0], c[1], c[2], c[3]); };
+		services.UIPointerOver = [] { return UISystem::IsPointerOverUI(); };
+		services.SaveGame = [](const char* slot) { return slot && g_CurrentScene && SaveGame::Save(*g_CurrentScene, slot); };
+		services.LoadGame = [](const char* slot) { return slot && SaveGame::RequestLoad(slot); };
+		services.SaveExists = [](const char* slot) { return slot && SaveGame::Exists(slot); };
+		services.DeleteSave = [](const char* slot) { return slot && SaveGame::Delete(slot); };
+		services.SetNumber = [](const char* key, double v) { if (key) SaveGame::SetNumber(key, v); };
+		services.GetNumber = [](const char* key, double fallback) { return key ? SaveGame::GetNumber(key, fallback) : fallback; };
+		services.SetString = [](const char* key, const char* v) { if (key && v) SaveGame::SetString(key, v); };
+		services.GetString = [](const char* key, char* out, int size, const char* fallback) { return copyText(key ? SaveGame::GetString(key, fallback ? fallback : "") : std::string(), out, size); };
+		services.HasKey = [](const char* key) { return key && SaveGame::HasKey(key); };
+		services.SetTimeScale = [](float scale) { Scene::SetTimeScale(scale); };
+		services.GetTimeScale = [] { return Scene::GetTimeScale(); };
+		services.QuitGame = [] { Scene::RequestQuit(); };
+		services.JointIsBroken = [](void* e) { auto* j = jointOf(e); return j && j->Broken; };
+		services.JointBrokeThisFrame = [](void* e) { auto* j = jointOf(e); return j && j->BrokeThisFrame; };
+		services.BreakJoint = [](void* e) { if (auto* j = jointOf(e)) j->BreakRequested = true; };
+		services.SetClothWind = [](void* entity, const float* w) {
+			if (!g_CurrentScene || !w) return;
+			Entity ent{ static_cast<entt::entity>(reinterpret_cast<uintptr_t>(entity)), g_CurrentScene };
+			if (ent.HasComponent<ClothComponent>()) ent.GetComponent<ClothComponent>().Wind = { w[0], w[1], w[2] };
+		};
+		m_EngineContext->services = &services;
 	}
 
 	bool ScriptingEngine::ConsumePendingSceneLoad(std::string& outScenePath) {
