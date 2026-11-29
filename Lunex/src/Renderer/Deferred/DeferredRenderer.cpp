@@ -613,6 +613,7 @@ namespace Lunex {
 			auto posSpec = rhiFB->GetColorAttachment(static_cast<uint32_t>(GBufferAttachment::PositionSpecular));
 			auto depth = rhiFB->GetDepthAttachment();
 			auto subsurface = rhiFB->GetColorAttachment(static_cast<uint32_t>(GBufferAttachment::Subsurface));
+			auto anisotropy = rhiFB->GetColorAttachment(static_cast<uint32_t>(GBufferAttachment::Anisotropy));
 			auto coatSheen = rhiFB->GetColorAttachment(static_cast<uint32_t>(GBufferAttachment::CoatSheen));
 
 			if (albedoMet)   albedoMet->Bind(0);
@@ -622,6 +623,7 @@ namespace Lunex {
 			if (depth)       depth->Bind(4);
 			if (subsurface)  subsurface->Bind(5);
 			if (coatSheen)   coatSheen->Bind(6);
+			if (anisotropy)  anisotropy->Bind(7);
 		}
 
 		// Draw full-screen quad (6 vertices = 2 triangles)
@@ -785,11 +787,11 @@ namespace Lunex {
 		auto* glGBuffer = s_Data.GBuffer.GetFramebuffer() ? dynamic_cast<RHI::OpenGLRHIFramebuffer*>(s_Data.GBuffer.GetFramebuffer()->GetRHIFramebuffer()) : nullptr;
 		if (glGBuffer && s_Data.GeometryShader && s_Data.GeometryShader->IsValid()) {
 			const GLuint fbo = glGBuffer->GetFramebufferID();
-			const GLenum idOnly[7] = { GL_NONE, GL_NONE, GL_NONE, GL_NONE, GL_COLOR_ATTACHMENT4, GL_NONE, GL_NONE };
-			const GLenum all[7] = { GL_COLOR_ATTACHMENT0, GL_COLOR_ATTACHMENT1, GL_COLOR_ATTACHMENT2, GL_COLOR_ATTACHMENT3,
-				GL_COLOR_ATTACHMENT4, GL_COLOR_ATTACHMENT5, GL_COLOR_ATTACHMENT6 };
+			const GLenum idOnly[8] = { GL_NONE, GL_NONE, GL_NONE, GL_NONE, GL_COLOR_ATTACHMENT4, GL_NONE, GL_NONE, GL_NONE };
+			const GLenum all[8] = { GL_COLOR_ATTACHMENT0, GL_COLOR_ATTACHMENT1, GL_COLOR_ATTACHMENT2, GL_COLOR_ATTACHMENT3,
+				GL_COLOR_ATTACHMENT4, GL_COLOR_ATTACHMENT5, GL_COLOR_ATTACHMENT6, GL_COLOR_ATTACHMENT7 };
 			glBindFramebuffer(GL_FRAMEBUFFER, fbo);
-			glNamedFramebufferDrawBuffers(fbo, 7, idOnly);
+			glNamedFramebufferDrawBuffers(fbo, 8, idOnly);
 			glViewport(0, 0, s_Data.GBuffer.GetWidth(), s_Data.GBuffer.GetHeight());
 			glDepthMask(GL_FALSE);
 			memset(&s_Data.MaterialBuffer, 0, sizeof(DeferredRendererData::MaterialUniformData));
@@ -805,7 +807,7 @@ namespace Lunex {
 				if (item.Submesh >= 0) { if (item.Submesh < static_cast<int>(meshes.size())) meshes[item.Submesh]->DrawGeometry(); }
 				else for (const auto& mesh : meshes) mesh->DrawGeometry();
 			}
-			glNamedFramebufferDrawBuffers(fbo, 7, all);
+			glNamedFramebufferDrawBuffers(fbo, 8, all);
 			glDepthMask(GL_TRUE);
 		}
 		glDepthFunc(GL_LESS);

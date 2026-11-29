@@ -156,6 +156,7 @@ namespace Lunex {
 			}
 
 			std::filesystem::path lumatPath = outputDir / (safeName + ".lumat");
+			material->EnsureNodeGraph();
 			material->SaveToFile(lumatPath);
 			material->SetPath(lumatPath);
 

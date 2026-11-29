@@ -48,6 +48,7 @@ namespace Lunex {
 
 		struct CompiledGraph {
 			std::string Code;                                   // GLSL helpers + lnx_evaluate_graph()
+			std::string Functions;                              // user functions (Custom GLSL nodes), emitted before the graph
 			uint64_t CodeHash = 0;
 			std::vector<ParamRef> Params;                       // index i -> u_GraphParams[i + 1]
 			std::unordered_map<std::string, int> NamedParams;   // Value/RGB node Name -> param index

@@ -2,6 +2,7 @@
 #include "MaterialGraph.h"
 
 #include "MaterialAsset.h"
+#include "MaterialExpressionNodes.h"
 #include "Renderer/Texture.h"
 
 #include <filesystem>
@@ -736,6 +737,8 @@ namespace Lunex::MaterialGraph {
 			const_cast<NodeTypeInfo*>(r.Get(MagicTexture))->Numbers = { { "Depth", 0.0f, 10.0f, true } };
 			const_cast<NodeTypeInfo*>(r.Get(BevelNode))->Numbers = { { "Samples", 2.0f, 128.0f, true } };
 
+			RegisterExpressionNodes(r);
+
 			// ---------------- Legacy (v1 graphs) ----------------
 			reg(OutputNode, "Material Output (v1)", "Legacy", kLegacy, 220.0f, [](Node& n) {
 				n.Inputs = {
@@ -943,6 +946,44 @@ namespace Lunex::MaterialGraph {
 		if (m.HasSpecularMap()) linkScalar(addImage(m.GetSpecularPath()), "Red", "Specular", m.GetSpecularMultiplier());
 		if (m.HasAOMap()) linkScalar(addImage(m.GetAOPath()), "Red", "Ambient Occlusion", m.GetAOMultiplier());
 		if (m.HasEmissionMap()) link(addImage(m.GetEmissionPath(), true), "Color", bsdfID, "Emission Color");
+
+		// Detail normals: combined with the main one
+		for (const auto& detail : m.GetDetailNormalMaps()) {
+			if (detail.Path.empty()) continue;
+			const ID tex = addImage(detail.Path);
+			const ID mapID = graph->AddNode(MappingNode, { -260.0f, graph->FindNode(tex)->Position.y })->NodeID;
+			graph->FindNode(mapID)->FindInput("Scale")->DefaultValue = glm::vec4(detail.TilingX, detail.TilingY, 1.0f, 0.0f);
+			const ID tcID = graph->AddNode(TexCoordNode, { -440.0f, graph->FindNode(tex)->Position.y })->NodeID;
+			link(tcID, "UV", mapID, "Vector");
+			link(mapID, "Vector", tex, "Vector");
+			const ID nmID = graph->AddNode(NormalMapNode, { 220.0f, graph->FindNode(tex)->Position.y })->NodeID;
+			graph->FindNode(nmID)->FindInput("Strength")->DefaultValue = glm::vec4(detail.Intensity);
+			link(tex, "Color", nmID, "Color");
+			auto [src, srcPin] = graph->GetSource(bsdfIn("Normal")->PinID);
+			if (src && srcPin) {
+				const ID from = srcPin->PinID;
+				const ID blendID = graph->AddNode("Expr.BlendNormals", { 380.0f, graph->FindNode(tex)->Position.y })->NodeID;
+				graph->Connect(from, graph->FindNode(blendID)->FindInput("A")->PinID);
+				link(nmID, "Normal", blendID, "B");
+				link(blendID, "Normal", bsdfID, "Normal");
+			}
+			else link(nmID, "Normal", bsdfID, "Normal");
+		}
+
+		// Tiling / offset shared by every image: one Texture Coordinate + Mapping
+		if (m.GetUVTiling() != glm::vec2(1.0f) || m.GetUVOffset() != glm::vec2(0.0f)) {
+			std::vector<ID> free;
+			for (const auto& n : graph->GetNodes())
+				if (n.TypeName == ImageTexture) if (const Pin* v = n.FindInput("Vector"); v && !graph->GetLinkInto(v->PinID)) free.push_back(n.NodeID);
+			if (!free.empty()) {
+				const ID tcID = graph->AddNode(TexCoordNode, { -480.0f, 0.0f })->NodeID;
+				const ID mapID = graph->AddNode(MappingNode, { -280.0f, 0.0f })->NodeID;
+				graph->FindNode(mapID)->FindInput("Scale")->DefaultValue = glm::vec4(m.GetUVTiling(), 1.0f, 0.0f);
+				graph->FindNode(mapID)->FindInput("Location")->DefaultValue = glm::vec4(m.GetUVOffset(), 0.0f, 0.0f);
+				link(tcID, "UV", mapID, "Vector");
+				for (ID f : free) link(mapID, "Vector", f, "Vector");
+			}
+		}
 
 		graph->FindNode(bsdfID)->Position.y = std::max(0.0f, (y - 230.0f) * 0.5f - 150.0f);
 		graph->FindNode(outID)->Position.y = graph->FindNode(bsdfID)->Position.y;

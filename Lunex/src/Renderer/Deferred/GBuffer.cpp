@@ -19,6 +19,7 @@ namespace Lunex {
 			FramebufferTextureFormat::RED_INTEGER,  // RT4: EntityID
 			FramebufferTextureFormat::RGBA8,        // RT5: Subsurface color + amount
 			FramebufferTextureFormat::RGBA8,        // RT6: Coat / sheen
+			FramebufferTextureFormat::RGBA8,        // RT7: Anisotropy (tangent + amount)
 			FramebufferTextureFormat::Depth         // Depth24Stencil8
 		};
 

@@ -145,6 +145,10 @@ namespace Lunex {
 		std::shared_ptr<Graph::NodeGraph> GetNodeGraph() const { return m_NodeGraph; }
 		void SetNodeGraph(std::shared_ptr<Graph::NodeGraph> graph) { m_NodeGraph = std::move(graph); MarkDirty(); }
 
+		// Every material is a node graph: builds one from the classic parameters when it has none
+		// (old files, imported models). Returns the graph.
+		std::shared_ptr<Graph::NodeGraph> EnsureNodeGraph();
+
 		// Regenerate the graph shader code (keeps the GL program when only values changed)
 		// and re-bake the fallback parameters. Returns compile errors + bake notes.
 		std::vector<std::string> RebuildGraph();

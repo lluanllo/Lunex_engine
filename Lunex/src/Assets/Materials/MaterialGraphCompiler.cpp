@@ -2,6 +2,7 @@
 #include "MaterialGraphCompiler.h"
 
 #include "MaterialGraph.h"
+#include "MaterialExpressionNodes.h"
 #include "Renderer/Shader.h"
 #include "Renderer/Texture.h"
 #include "Renderer/UniformBuffer.h"
@@ -32,6 +33,7 @@ struct LnxBSDF {
 	float IOR; float Transmission; float Refract; vec3 SpecularTint;
 	float Coat; float CoatRoughness; float CoatIOR; vec3 CoatTint;
 	float Sheen; float SheenRoughness; vec3 SheenTint;
+	float Anisotropy; vec3 Tangent;
 };
 
 LnxBSDF lnx_bsdf_default() {
@@ -41,7 +43,17 @@ LnxBSDF lnx_bsdf_default() {
 	b.IOR = 1.5; b.Transmission = 0.0; b.Refract = 1.0; b.SpecularTint = vec3(1.0);
 	b.Coat = 0.0; b.CoatRoughness = 0.03; b.CoatIOR = 1.5; b.CoatTint = vec3(1.0);
 	b.Sheen = 0.0; b.SheenRoughness = 0.5; b.SheenTint = vec3(1.0);
+	b.Anisotropy = 0.0; b.Tangent = vec3(1.0, 0.0, 0.0);
 	return b;
+}
+
+// Direction the highlight is stretched along: tangent made perpendicular to N, rotated (0..1 = full turn)
+vec3 lnx_aniso_tangent(vec3 t, vec3 n, float rotation) {
+	t -= n * dot(n, t);
+	if (dot(t, t) < 1e-6) t = abs(n.y) < 0.99 ? cross(n, vec3(0.0, 1.0, 0.0)) : vec3(1.0, 0.0, 0.0);
+	t = normalize(t);
+	float a = rotation * 6.2831853;
+	return t * cos(a) + cross(n, t) * sin(a);
 }
 
 LnxBSDF lnx_bsdf_mix(LnxBSDF a, LnxBSDF b, float t) {
@@ -67,6 +79,8 @@ LnxBSDF lnx_bsdf_mix(LnxBSDF a, LnxBSDF b, float t) {
 	r.Sheen = mix(a.Sheen, b.Sheen, t);
 	r.SheenRoughness = mix(a.SheenRoughness, b.SheenRoughness, t);
 	r.SheenTint = mix(a.SheenTint, b.SheenTint, t);
+	r.Anisotropy = mix(a.Anisotropy, b.Anisotropy, t);
+	r.Tangent = normalize((b.Anisotropy > a.Anisotropy ? b.Tangent : a.Tangent) + vec3(1e-6));
 	return r;
 }
 
@@ -1071,6 +1085,8 @@ vec3 lnx_rotate_axis(vec3 v, vec3 axis, float angle) {
 					return Conv("0.0", T::Float, want);
 				}
 				const int slot = AddParam({ n.NodeID, pin->PinID });
+				// Instances / scripts can override every unlinked Principled socket by its name ("Roughness"...)
+				if (n.TypeName == PrincipledBSDF) m_Out.NamedParams.try_emplace(pin->Name, slot);
 				return Conv(ParamExpr(slot, TypeOf(pin->Type)), TypeOf(pin->Type), want);
 			}
 
@@ -1081,16 +1097,36 @@ vec3 lnx_rotate_axis(vec3 v, vec3 axis, float angle) {
 			}
 
 			// ---- Nodes ----
-			void Emit(const Node& n) {
-				if (m_Done.count(n.NodeID)) return;
-				if (m_Visiting.count(n.NodeID)) {
-					m_Out.Errors.push_back("The graph contains a cycle (" + n.Title + ")");
-					return;
+			// Dependencies first, with an explicit stack: long node chains must not recurse
+			// (EmitNode has a big frame; ~70 chained nodes overflowed the stack)
+			void Emit(const Node& root) {
+				if (m_Done.count(root.NodeID)) return;
+				struct Frame { const Node* N; size_t Input; };
+				std::vector<Frame> stack;
+				auto push = [&](const Node& n) {
+					if (!m_Visiting.insert(n.NodeID).second) {
+						m_Out.Errors.push_back("The graph contains a cycle (" + n.Title + ")");
+						return false;
+					}
+					stack.push_back({ &n, 0 });
+					return true;
+				};
+				if (!push(root)) return;
+				while (!stack.empty()) {
+					const Node& n = *stack.back().N;
+					if (stack.back().Input < n.Inputs.size()) {
+						const Pin& pin = n.Inputs[stack.back().Input++];
+						const NodeTypeInfo* info = m_Graph.GetTypeInfo(n.TypeName);
+						if (info && info->PinVisible && !info->PinVisible(n, pin)) continue;
+						const auto [src, srcPin] = m_Graph.GetSource(pin.PinID);
+						if (src && srcPin && !m_Done.count(src->NodeID)) push(*src);
+						continue;
+					}
+					EmitNode(n);
+					m_Visiting.erase(n.NodeID);
+					m_Done.insert(n.NodeID);
+					stack.pop_back();
 				}
-				m_Visiting.insert(n.NodeID);
-				EmitNode(n);
-				m_Visiting.erase(n.NodeID);
-				m_Done.insert(n.NodeID);
 			}
 
 			void EmitNode(const Node& n) {
@@ -1155,6 +1191,10 @@ vec3 lnx_rotate_axis(vec3 v, vec3 axis, float angle) {
 					Line(b + ".SheenRoughness = clamp(" + In(n, "Sheen Roughness", T::Float) + ", 0.0, 1.0);");
 					Line(b + ".SheenTint = max(" + In(n, "Sheen Tint", T::Vec3) + ", vec3(0.0));");
 					Line(b + ".Emission = " + In(n, "Emission Color", T::Vec3) + " * " + In(n, "Emission Strength", T::Float) + ";");
+					if (PinActive(n, "Anisotropic", 0.001f, true)) {
+						Line(b + ".Anisotropy = clamp(" + In(n, "Anisotropic", T::Float) + ", 0.0, 1.0);");
+						Line(b + ".Tangent = lnx_aniso_tangent(" + In(n, "Tangent", T::Vec3, "LNX_TBN[0]") + ", " + b + ".Normal, " + In(n, "Anisotropic Rotation", T::Float) + ");");
+					}
 					m_Transmission |= PinActive(n, "Transmission Weight", 0.001f, true);
 					m_PartialAlpha |= PinActive(n, "Alpha", 0.999f, false);
 					RegisterOut(n, "BSDF", T::BSDF);
@@ -1184,6 +1224,15 @@ vec3 lnx_rotate_axis(vec3 v, vec3 axis, float angle) {
 					RegisterOut(n, outName, T::BSDF);
 					return b;
 				};
+				// Anisotropy -1..1: negative values stretch across the tangent
+				auto anisotropy = [&](const std::string& b) {
+					const Pin* p = n.FindInput("Anisotropy");
+					if (!p || (!m_Graph.GetLinkInto(p->PinID) && std::abs(p->DefaultValue.x) < 0.001f)) return;
+					const std::string a = "n" + std::to_string(n.NodeID) + "_an";
+					Line("float " + a + " = clamp(" + In(n, "Anisotropy", T::Float) + ", -1.0, 1.0);");
+					Line(b + ".Anisotropy = abs(" + a + ");");
+					Line(b + ".Tangent = lnx_aniso_tangent(" + In(n, "Tangent", T::Vec3, "LNX_TBN[0]") + ", " + b + ".Normal, " + In(n, "Rotation", T::Float) + " + (" + a + " < 0.0 ? 0.25 : 0.0));");
+				};
 				if (t == DiffuseBSDF) {
 					const std::string b = closure("BSDF");
 					Line(b + ".BaseColor = " + In(n, "Color", T::Vec3) + "; " + b + ".Specular = 0.0; " + b + ".Roughness = 1.0;");
@@ -1192,12 +1241,14 @@ vec3 lnx_rotate_axis(vec3 v, vec3 axis, float angle) {
 				if (t == GlossyBSDF) {
 					const std::string b = closure("BSDF");
 					Line(b + ".BaseColor = " + In(n, "Color", T::Vec3) + "; " + b + ".Metallic = 1.0; " + b + ".Roughness = clamp(" + In(n, "Roughness", T::Float) + ", 0.0, 1.0);");
+					anisotropy(b);
 					return;
 				}
 				if (t == MetallicBSDF) {
 					const std::string b = closure("BSDF");
 					Line(b + ".BaseColor = " + In(n, "Base Color", T::Vec3) + "; " + b + ".Metallic = 1.0; " + b + ".Roughness = clamp(" + In(n, "Roughness", T::Float) + ", 0.0, 1.0);");
 					Line(b + ".SpecularTint = " + In(n, "Edge Tint", T::Vec3) + ";");
+					anisotropy(b);
 					return;
 				}
 				if (t == GlassBSDF || t == RefractionBSDF) {
@@ -1245,13 +1296,16 @@ vec3 lnx_rotate_axis(vec3 v, vec3 axis, float angle) {
 				}
 				if (t == HairBSDF) {
 					const std::string b = closure("BSDF");
-					Line(b + ".BaseColor = " + In(n, "Color", T::Vec3) + "; " + b + ".Roughness = clamp(" + In(n, "Roughness U", T::Float) + ", 0.0, 1.0);");
+					Line(b + ".BaseColor = " + In(n, "Color", T::Vec3) + "; " + b + ".Roughness = clamp((" + In(n, "Roughness U", T::Float) + " + " + In(n, "Roughness V", T::Float) + ") * 0.35, 0.0, 1.0);");
+					// Highlights run across the strands
+					Line(b + ".Anisotropy = 0.85; " + b + ".Tangent = lnx_aniso_tangent(" + In(n, "Tangent", T::Vec3, "LNX_TBN[1]") + ", " + b + ".Normal, 0.25);");
 					return;
 				}
 				if (t == PrincipledHair) {
 					const std::string b = closure("BSDF");
 					Line(b + ".BaseColor = " + In(n, "Color", T::Vec3) + " * " + In(n, "Tint", T::Vec3) + "; " + b + ".Roughness = clamp(" + In(n, "Roughness", T::Float) + ", 0.0, 1.0);");
 					Line(b + ".Coat = clamp(" + In(n, "Coat", T::Float) + ", 0.0, 1.0);");
+					Line(b + ".Anisotropy = 0.85; " + b + ".Tangent = lnx_aniso_tangent(LNX_TBN[1], " + b + ".Normal, 0.25);");
 					return;
 				}
 				if (t == SpecularBSDF) {
@@ -1284,6 +1338,32 @@ vec3 lnx_rotate_axis(vec3 v, vec3 axis, float angle) {
 					Decl(n, "Color", T::Vec4, "vec4(" + c + ".rgb, 1.0)");
 					Decl(n, "Alpha", T::Float, c + ".a");
 					m_ShaderToRGB = true;
+					return;
+				}
+
+				// ---------------- Expression nodes (data driven) ----------------
+				if (const ExprNode* expr = FindExpressionNode(t)) {
+					EmitExpression(n, *expr);
+					return;
+				}
+				if (t == ParallaxNode) {
+					const std::string path = Prop(n, "Path");
+					const std::string uv = In(n, "Vector", T::Vec3, "vec3(LNX_UV, 0.0)");
+					const int tex = path.empty() ? -1 : AddTexture(path);
+					const std::string v = id + "_pom";
+					if (tex >= 0) Line("vec3 " + v + " = lnx_parallax(u_GraphTex" + std::to_string(tex) + ", (" + uv + ").xy, " + In(n, "Scale", T::Float) + ", " + In(n, "Steps", T::Float) + ");");
+					else Line("vec3 " + v + " = vec3((" + uv + ").xy, 1.0);");
+					Decl(n, "UV", T::Vec3, "vec3(" + v + ".xy, 0.0)");
+					Decl(n, "Height", T::Float, v + ".z");
+					return;
+				}
+				if (t == CustomCodeNode) {
+					const std::string fn = "lnx_custom_" + std::to_string(n.NodeID);
+					if (m_Out.Functions.find(fn + "(") == std::string::npos)
+						m_Out.Functions += "vec4 " + fn + "(vec4 A, vec4 B, vec4 C, vec4 D, float time, vec2 uv, vec3 pos, vec3 normal, vec3 view) {\n" + Prop(n, "Code", "return vec4(0.0);") + "\n}\n";
+					const std::string a = In(n, "A", T::Vec4), b = In(n, "B", T::Vec4), c = In(n, "C", T::Vec4), d = In(n, "D", T::Vec4);
+					Decl(n, "Color", T::Vec4, fn + "(" + a + ", " + b + ", " + c + ", " + d + ", u_GraphParams[0].x, LNX_UV, LNX_POS, LNX_NORMAL, normalize(LNX_VIEWPOS - LNX_POS))");
+					Decl(n, "Value", T::Float, Var(n, "Color") + ".x");
 					return;
 				}
 
@@ -1873,6 +1953,32 @@ vec3 lnx_rotate_axis(vec3 v, vec3 axis, float angle) {
 				m_ShaderToRGB |= child.m_ShaderToRGB;
 			}
 
+			void EmitExpression(const Node& n, const ExprNode& expr) {
+				const std::string dataType = Prop(n, "Data Type", "Float");
+				const T poly = dataType == "Vector" ? T::Vec3 : dataType == "Color" ? T::Vec4 : T::Float;
+				auto typeOf = [&](char c) { return c == 'v' ? T::Vec3 : c == 'c' ? T::Vec4 : c == 'p' ? poly : T::Float; };
+				// Inputs into locals: an expression may use them several times
+				const std::string id = "n" + std::to_string(n.NodeID);
+				std::vector<std::pair<std::string, std::string>> subst = { { "${id}", id }, { "${T}", GL(poly) } };
+				int index = 0;
+				for (const auto& i : expr.Inputs) {
+					const std::string pin = i.Type == 'p' ? PolyPinName(i.Name, dataType) : i.Name;
+					const T want = typeOf(i.Type);
+					const std::string value = In(n, pin.c_str(), want, i.Implicit.empty() ? nullptr : i.Implicit.c_str(), i.Implicit.empty() ? T::Vec3 : want);
+					const std::string local = id + "_in" + std::to_string(index++);
+					Line(std::string(GL(want)) + " " + local + " = " + value + ";");
+					subst.push_back({ "${" + i.Name + "}", local });
+				}
+				auto expand = [&](std::string s) {
+					for (const auto& [key, value] : subst)
+						for (size_t at = s.find(key); at != std::string::npos; at = s.find(key, at + value.size())) s.replace(at, key.size(), value);
+					return s;
+				};
+				if (!expr.Prelude.empty()) Line(expand(expr.Prelude));
+				for (const auto& o : expr.Outputs)
+					Decl(n, o.Type == 'p' ? PolyPinName(o.Name, dataType) : o.Name, typeOf(o.Type), expand(o.Expr));
+			}
+
 			// Records a variable declared manually (multi-line nodes)
 			void RegisterOut(const Node& n, const char* outName, T type) {
 				if (const Pin* pin = n.FindOutput(outName)) {
@@ -2055,6 +2161,10 @@ vec3 lnx_rotate_axis(vec3 v, vec3 axis, float angle) {
 			if (n->IsReroute()) return n->Inputs.empty() ? glm::vec3(0.0f) : EmissionOf(graph, n->Inputs[0].PinID, overrides, depth + 1);
 			auto constant = [&](const char* name, const glm::vec4& fallback) {
 				const Pin* p = n->FindInput(name);
+				if (p && overrides && n->TypeName == PrincipledBSDF && !graph.GetLinkInto(p->PinID)) {
+					auto o = overrides->find(name);
+					if (o != overrides->end()) return o->second;
+				}
 				return p ? ConstantOf(graph, *p, overrides, fallback) : fallback;
 			};
 			const std::string& t = n->TypeName;
@@ -2117,6 +2227,8 @@ vec3 lnx_rotate_axis(vec3 v, vec3 axis, float angle) {
 		code += kLibNodes;
 		code += kLibNodes2;
 		code += kLibMath;
+		code += GetExpressionLibrary();
+		code += out.Functions;
 		code += "\nLnxBSDF lnx_evaluate_graph() {\n";
 		code += gen.Body();
 		code += "\treturn " + surface + ";\n}\n";
@@ -2144,6 +2256,8 @@ vec3 lnx_rotate_axis(vec3 v, vec3 axis, float angle) {
 		code += kLibNodes;
 		code += kLibNodes2;
 		code += kLibMath;
+		code += GetExpressionLibrary();
+		code += out.Functions;
 		code += "\nvec4 lnx_preview(int target) {\n";
 		code += gen.Body();
 		code += select;

@@ -33,6 +33,7 @@ namespace Lunex {
 		EntityID        = 4,   // RT4: EntityID (R32I)
 		Subsurface      = 5,   // RT5: Subsurface color.rgb + amount (RGBA8)
 		CoatSheen       = 6,   // RT6: coat weight, coat roughness, sheen weight, sheen roughness (RGBA8)
+		Anisotropy      = 7,   // RT7: tangent, anisotropy amount (RGBA8)
 		Count           = 7
 	};
 

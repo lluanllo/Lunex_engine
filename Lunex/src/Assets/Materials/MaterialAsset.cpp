@@ -415,6 +415,9 @@ out << YAML::EndMap;
 }
 		}
 
+		// Old slider materials become node materials (written to disk the next time they are saved)
+		material->EnsureNodeGraph();
+
 		material->ClearDirty();
 		material->SetLoaded(true);
 		LNX_LOG_INFO("Material loaded: {0}", path.string());
@@ -547,6 +550,16 @@ out << YAML::EndMap;
 				}
 			}
 		}
+	}
+
+	std::shared_ptr<Graph::NodeGraph> MaterialAsset::EnsureNodeGraph() {
+		if (!m_NodeGraph || !m_UseNodeGraph) {
+			m_NodeGraph = MaterialGraph::CreateFromMaterial(*this);
+			m_UseNodeGraph = true;
+			RebuildGraph();
+		}
+		else if (!m_GraphRuntime) RebuildGraph();
+		return m_NodeGraph;
 	}
 
 	std::vector<std::string> MaterialAsset::RebuildGraph() {
