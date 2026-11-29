@@ -1336,6 +1336,7 @@ m_MenuBarPanel.SetOnOpenOutlinePreferencesCallback([this]() { m_OutlinePreferenc
 		if (e.GetMouseButton() == Mouse::ButtonLeft) {
 			auto* animEditor = AnimationEditorPanel::GetActive();
 			if (m_ViewportPanel.IsViewportHovered() && !ImGuizmo::IsOver() && !m_ViewportPanel.IsOverNavigationGizmo() && !m_ViewportPanel.IsEditingUI() &&
+				!(m_SceneState == SceneState::Play && UISystem::IsPointerOverUI()) &&
 				!(animEditor && animEditor->IsHoveringJoint())) {
 				// ✅ Use Input system for modifier detection
 				bool shiftPressed = Input::IsKeyPressed(Key::LeftShift) || Input::IsKeyPressed(Key::RightShift);

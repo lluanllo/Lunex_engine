@@ -128,6 +128,7 @@ namespace Lunex::UI {
 		bool m_OpenAddMenu = false;
 		ImVec2 m_SpawnPos{ 0, 0 };
 		char m_Search[64] = {};
+		Graph::ID m_ContextNode = 0, m_ContextLink = 0;   // under the context menus
 		Graph::ID m_PendingLinkPin = 0;   // connect the spawned node to this pin
 
 		// Generic popup

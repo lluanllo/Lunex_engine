@@ -1407,11 +1407,11 @@ namespace Lunex::UI {
 		}
 		else if (ed::ShowNodeContextMenu(&contextNode)) {
 			ImGui::OpenPopup("##NodeContext");
-			ImGui::GetStateStorage()->SetInt(ImGui::GetID("##ctxnode"), static_cast<int>(contextNode.Get()));
+			m_ContextNode = contextNode.Get();
 		}
 		else if (ed::ShowLinkContextMenu(&contextLink)) {
 			ImGui::OpenPopup("##LinkContext");
-			ImGui::GetStateStorage()->SetInt(ImGui::GetID("##ctxlink"), static_cast<int>(contextLink.Get()));
+			m_ContextLink = contextLink.Get();
 		}
 		else if (ed::ShowBackgroundContextMenu()) {
 			m_SpawnPos = canvasMouse;
@@ -1436,7 +1436,7 @@ namespace Lunex::UI {
 		}
 
 		if (ImGui::BeginPopup("##NodeContext")) {
-			const ID nodeID = static_cast<ID>(ImGui::GetStateStorage()->GetInt(ImGui::GetID("##ctxnode")));
+			const ID nodeID = m_ContextNode;
 			if (ImGui::MenuItem("Duplicate", "Shift+D")) {
 				if (Node* copy = graph.DuplicateNode(nodeID, glm::vec2(30.0f, 30.0f))) {
 					ed::SetNodePosition(ed::NodeId(copy->NodeID), ImVec2(copy->Position.x, copy->Position.y));
@@ -1449,7 +1449,7 @@ namespace Lunex::UI {
 			ImGui::EndPopup();
 		}
 		if (ImGui::BeginPopup("##LinkContext")) {
-			const ID linkID = static_cast<ID>(ImGui::GetStateStorage()->GetInt(ImGui::GetID("##ctxlink")));
+			const ID linkID = m_ContextLink;
 			if (ImGui::MenuItem("Delete Link")) { if (graph.RemoveLink(linkID)) changed = true; }
 			ImGui::EndPopup();
 		}
