@@ -48,7 +48,7 @@ namespace Lunex {
 				const auto& s = VulkanPathTracer::Get().GetStatistics();
 				char text[384];
 				snprintf(text, sizeof(text), "%u samples, %u instances, %u triangles, %u emissive meshes\n%u BVH (%.1f MB), %u materials%s%s\nBVH %.2f ms, rays %.2f ms, filter %.2f ms", s.Samples, s.Instances, s.Triangles, s.Emissive,
-					s.Blas, static_cast<double>(s.BlasBytes) / (1024.0 * 1024.0), s.Materials, s.Reordering ? ", reordering" : "", s.Compiling ? ", compiling..." : "", s.BuildMs, s.TraceMs, s.FilterMs);
+					s.Blas, static_cast<double>(s.BlasBytes) / (1024.0 * 1024.0), s.Materials, s.Reordering ? ", reordering" : "", s.Compiling ? ", compiling..." : "", s.BlasMs + s.TlasMs, s.TraceMs, s.TemporalMs + s.AtrousMs + s.ResolveMs);
 				return text;
 			}
 			RenderPipelineFeatures GetFeatures() const override { return { true, true, true, false }; }

@@ -33,6 +33,7 @@ namespace Lunex {
 		LightProperties Properties;
 		glm::vec3 WorldPosition;
 		glm::vec3 WorldDirection;
+		bool UniformEmission = false;   // emissive mesh that gives the same light everywhere
 		bool IsActive = true;
 		bool IsVisible = true;  // After culling
 	};

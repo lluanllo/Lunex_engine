@@ -50,6 +50,7 @@ namespace Lunex {
 			// Vulkan: no GL context on the window (the swapchain owns the surface)
 			glfwDefaultWindowHints();
 			if (RHI::GetRequestedAPI() == RHI::GraphicsAPI::Vulkan) glfwWindowHint(GLFW_CLIENT_API, GLFW_NO_API);
+			if (std::getenv("LUNEX_BENCHMARK")) glfwWindowHint(GLFW_VISIBLE, GLFW_FALSE);   // experiments run unattended
 			m_Window = glfwCreateWindow((int)m_Data.Width, (int)m_Data.Height, m_Data.Title.c_str(), nullptr, nullptr);
 			++s_GLFWInitialized;
 			LNX_CORE_ASSERT(m_Window, "Could not create GLFW window!");

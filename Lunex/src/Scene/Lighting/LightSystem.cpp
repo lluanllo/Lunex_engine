@@ -172,7 +172,7 @@ namespace Lunex {
 
 			const glm::mat4 world = scene->GetWorldTransform(entity);
 			const auto& meshes = mc.MeshModel->GetMeshes();
-			auto add = [&](const glm::vec3& emission, const glm::vec3& mn, const glm::vec3& mx) {
+			auto add = [&](const glm::vec3& emission, const glm::vec3& mn, const glm::vec3& mx, bool uniform) {
 				const float peak = std::max(emission.x, std::max(emission.y, emission.z));
 				if (peak < 0.02f) return;
 				// Local box -> world oriented box
@@ -199,6 +199,7 @@ namespace Lunex {
 					entry.WorldDirection = glm::vec3(0.0f, -1.0f, 0.0f);
 					float l[3] = { length[0], length[1], length[2] };
 					l[longest] = pieceHalf;
+					entry.UniformEmission = uniform;
 					auto& props = entry.Properties;
 					props.Type = LightType::Area;
 					props.Color = emission / peak;
@@ -218,7 +219,7 @@ namespace Lunex {
 			// Only the part that glows becomes a light
 			auto addMap = [&](const std::vector<Ref<Mesh>>& parts, const Ref<const EmissionMap>& emission) {
 				const EmissiveRegion region = MaterialEmission::RegionOf(parts, emission);
-				if (region.Valid) add(region.Radiance, region.Min, region.Max);
+				if (region.Valid) add(region.Radiance, region.Min, region.Max, false);
 			};
 
 			if (perSubmesh) {
@@ -228,14 +229,16 @@ namespace Lunex {
 					Ref<const EmissionMap> subMap;
 					const glm::vec3 emission = EmissionOf(sub, nullptr, subMap);
 					if (subMap) addMap({ meshes[i] }, subMap);
-					else add(emission, meshes[i]->GetAABBMin(), meshes[i]->GetAABBMax());
+					else add(emission, meshes[i]->GetAABBMin(), meshes[i]->GetAABBMax(), false);   // (other submeshes may differ)
 				}
 			}
 			else if (map) addMap(meshes, map);
 			else if (!meshes.empty()) {
 				glm::vec3 mn(1e30f), mx(-1e30f);
 				for (const auto& m : meshes) { mn = glm::min(mn, m->GetAABBMin()); mx = glm::max(mx, m->GetAABBMax()); }
-				add(whole, mn, mx);
+				// (the emission map of a classic material is only known as an average)
+				const Ref<MaterialAsset> base = material->Instance->GetBaseAsset();
+				add(whole, mn, mx, base && (base->UsesNodeGraph() || !base->HasEmissionMap()));
 			}
 		}
 

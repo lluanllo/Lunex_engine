@@ -263,12 +263,24 @@ namespace Lunex {
 				if (pt.Progressive) changed |= PropertyInt("Moving Bounces", pt.RealtimeBounces, 0.1f, 1, 32, "Limit of the bounces while something moves");
 				changed |= PropertyInt("Samples per Frame", pt.SamplesPerPixel, 0.1f, 1, 16, "Paths per pixel and frame: less noise while moving, slower");
 				changed |= PropertySlider("Render Scale", pt.RenderScale, 0.25f, 1.0f, "%.2f", "Resolution of the traced image");
+				changed |= PropertySlider("Moving Scale", pt.MovingScale, 0.25f, 1.0f, "%.2f", "Resolution while something moves: the temporal upsampling fills the rest");
 				changed |= PropertyCheckbox("Denoise", pt.Denoise, "Filters the image while it is noisy (moving camera, animated scenes)");
 				changed |= PropertyCheckbox("Progressive", pt.Progressive, "While nothing moves the samples add up until the image is exact");
 				if (pt.Progressive) changed |= PropertyInt("Max Samples", pt.MaxSamples, 8.0f, 16, 65536, "The image is finished with this many samples per pixel");
 				EndSettingsPanel();
 			}
+			if (BeginSettingsPanel("Path Tracer Radiance Cache")) {
+				changed |= PropertyCheckbox("Enabled##cache", pt.RadianceCache, "Paths end in the light already known for a surface: a fraction of the cost and any number of bounces, with a small error");
+				if (pt.RadianceCache) {
+					changed |= PropertyCheckbox("Also When Still", pt.CacheWhenStill, "Off: a still image converges without the cache, exactly");
+					changed |= PropertySlider("Cell Size", pt.CacheVoxelPixels, 4.0f, 96.0f, "%.0f px", "Size of the cells on screen");
+					changed |= PropertyInt("Min Samples", pt.CacheMinSamples, 0.5f, 1, 512, "Samples a cell needs before paths end in it");
+					changed |= PropertyInt("History##cache", pt.CacheHistory, 2.0f, 16, 4096, "Samples a cell remembers: shorter reacts faster");
+				}
+				EndSettingsPanel();
+			}
 			if (BeginSettingsPanel("Path Tracer Light")) {
+				changed |= PropertyCheckbox("One Shadow Ray", pt.OneShadowRay, "Per surface: the light chosen by what it would give. Cheaper with many kinds of light, more noise");
 				changed |= PropertySlider("Sun Size", pt.SunAngle, 0.0f, 10.0f, "%.2f deg", "Angular size of directional lights: softness of their shadows");
 				changed |= PropertySlider("Light Radius", pt.LightRadius, 0.0f, 1.0f, "%.3f", "Size of point and spot lights: softness of their shadows");
 				changed |= PropertyFloat("Clamp Indirect", pt.ClampIndirect, 0.1f, 0.0f, 1000.0f, "Limits very bright bounced samples (fireflies). 0 = no limit");
@@ -278,6 +290,16 @@ namespace Lunex {
 			if (BeginSettingsPanel("Path Tracer Debug")) {
 				std::vector<std::string> views(std::begin(PathTracerDebugViews), std::end(PathTracerDebugViews));
 				changed |= PropertyDropdown("View", pt.DebugView, views, "Shows one part of the traced image");
+				changed |= PropertyCheckbox("Temporal Accumulation", pt.FilterTemporal, "Parts of the filter, to see what each one does");
+				changed |= PropertyCheckbox("Reprojection", pt.FilterReproject, "Follow the motion of surfaces and camera");
+				changed |= PropertyCheckbox("History Rejection", pt.FilterReject, "Discard the history of other surfaces");
+				changed |= PropertyCheckbox("Strict History", pt.StrictHistory, "History only of the same object, on the same plane");
+				changed |= PropertyCheckbox("Anti-Lag", pt.AntiLag, "Drops the history where the light has changed (moving shadows, moving lights)");
+				changed |= PropertyInt("History Frames", pt.HistoryFrames, 0.2f, 1, 128, "Longest history while something moves");
+				changed |= PropertyCheckbox("Spatial Filter", pt.FilterSpatial, "Wavelet passes");
+				changed |= PropertyCheckbox("Variance Guidance", pt.FilterVariance, "Filter only what is noisy");
+				changed |= PropertyCheckbox("TAA", pt.FilterTaa, "Temporal anti-aliasing of the final image");
+				changed |= PropertyCheckbox("Count Rays", pt.CountRays, "Ray statistics below (costs a little)");
 				changed |= PropertyCheckbox("Invocation Reordering", pt.InvocationReorder, "Groups rays by material before shading (NVIDIA RTX 40 and newer)");
 				const std::string status = RenderPipelineRegistry::Get(RenderEngineType::PathTracer)->GetStatus();
 				if (!status.empty()) TextWrapped(status.c_str(), TextVariant::Muted);

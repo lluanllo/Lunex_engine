@@ -5,14 +5,17 @@
  * @brief Settings of the Lunex Path Tracer (per project, see ProjectConfig::PostProcessPreferences).
  */
 
+#include <string>
+
 namespace Lunex {
 
 	struct PathTracerConfig {
 		int   MaxBounces = 6;             // light bounces (1 = direct light only)
-		int   RealtimeBounces = 3;        // at most, while something moves
+		int   RealtimeBounces = 6;        // at most, while something moves (the radiance cache ends most paths at the second)
 		int   SamplesPerPixel = 1;        // paths per pixel and frame
 		int   MaxSamples = 2048;          // the progressive image stops here (no GPU work afterwards)
 		float RenderScale = 1.0f;         // resolution of the traced image
+		float MovingScale = 0.75f;        // ...while something moves (temporal upsampling)
 		bool  Denoise = true;             // while the image is not converged
 		bool  Progressive = true;         // accumulate while nothing moves
 		float ClampIndirect = 12.0f;      // fireflies (0 = off)
@@ -21,8 +24,49 @@ namespace Lunex {
 		float LightRadius = 0.03f;        // softness of point / spot shadows (world units)
 		bool  InvocationReorder = true;   // NVIDIA SER
 		int   DebugView = 0;              // see PathTracerDebugViews
+
+		bool  OneShadowRay = false;       // per vertex: the light chosen by its unshadowed contribution
+		// Radiance cache: paths end in what is already known about a surface
+		bool  RadianceCache = true;       // while something moves: a still image converges without it (exact)
+		bool  CacheWhenStill = false;
+		bool  CacheSkipShading = true;    // surfaces found in the cache do not run their material (needs reordering)
+		float CacheVoxelPixels = 24.0f;   // size of a cell on screen
+		int   CacheMinSamples = 16;       // to trust a cell
+		int   CacheHistory = 64;          // samples a cell remembers
+
+		// Parts of the filter that can be switched off to study them
+		bool  FilterTemporal = true;      // accumulation over frames
+		bool  FilterReproject = true;     // follow the motion (off: same pixel)
+		bool  FilterReject = true;        // discard history of other surfaces
+		bool  FilterSpatial = true;       // wavelet passes
+		bool  FilterVariance = true;      // guided by the variance (off: fixed strength)
+		bool  FilterTaa = true;
+		bool  FilterWide = false;         // 5 x 5 taps per wavelet pass instead of 3 x 3
+		int   FilterPasses = 4;
+		bool  StrictHistory = true;       // history only of the same object and plane
+		bool  AntiLag = true;             // statistical test: drops history when the light changed
+		float AntiLagThreshold = 1.5f;    // standard errors
+		int   HistoryFrames = 24;
+		float FilterDetail = 0.0f;        // how much the filter trusts a long history: the variance of the average is that of a sample / frames^this
+		bool  CountRays = false;          // ray statistics (costs a little)
 	};
 
-	inline const char* const PathTracerDebugViews[] = { "Off", "Base Color", "Normal", "Roughness / Metallic / Transmission", "Emission", "Barycentrics", "Instances", "Diffuse Light", "Specular Light" };
+	// Every field by name (project files, experiments)
+	#define LNX_PATH_TRACER_FIELDS(X) \
+		X(MaxBounces) X(RealtimeBounces) X(SamplesPerPixel) X(MaxSamples) X(RenderScale) X(MovingScale) X(Denoise) X(Progressive) X(ClampIndirect) \
+		X(TintedShadows) X(SunAngle) X(LightRadius) X(InvocationReorder) X(DebugView) \
+		X(FilterTemporal) X(FilterReproject) X(FilterReject) X(FilterSpatial) X(FilterVariance) X(FilterTaa) X(CountRays) X(FilterDetail) \
+		X(FilterWide) X(FilterPasses) X(StrictHistory) X(AntiLag) X(AntiLagThreshold) X(HistoryFrames) \
+		X(OneShadowRay) X(RadianceCache) X(CacheWhenStill) X(CacheSkipShading) X(CacheVoxelPixels) X(CacheMinSamples) X(CacheHistory)
+
+	inline bool SetPathTracerField(PathTracerConfig& c, const std::string& name, float value) {
+		#define LNX_X(f) if (name == #f) { c.f = static_cast<decltype(c.f)>(value); return true; }
+		LNX_PATH_TRACER_FIELDS(LNX_X)
+		#undef LNX_X
+		return false;
+	}
+
+	inline const char* const PathTracerDebugViews[] = { "Off", "Base Color", "Normal", "Roughness / Metallic / Transmission", "Emission", "Barycentrics", "Instances", "Diffuse Light", "Specular Light",
+		"Motion", "Depth", "Guide Normal", "History Length", "Variance", "Rejected History", "Noisy Image", "Filtered Diffuse", "Filtered Specular" };
 
 }

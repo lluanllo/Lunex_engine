@@ -2601,6 +2601,9 @@ void main() {
 		});
 	}
 
+	void VulkanSceneRenderer::ResetPathTracer() { VulkanPathTracer::Get().ResetAll(); }
+	void VulkanSceneRenderer::CapturePathTracer(const std::string& path) { VulkanPathTracer::Get().CaptureNext(path); }
+
 	void VulkanSceneRenderer::Submit2D(Vulkan2DBatch&& batch) {
 		if (batch.QuadCount || batch.CircleCount || batch.LineVertexCount) m_2DBatches.push_back(std::move(batch));
 	}
@@ -2652,6 +2655,7 @@ void main() {
 		if (!pathTrace && view.ViewID < kPreviewFirstView) tracer.ResetView(view.ViewID);
 		std::vector<PathTraceItem> traced;
 		std::unordered_map<int, float> radianceOf;   // entity -> average emitted light
+		std::unordered_map<int, glm::vec3> uniformOf;   // ...the same on its whole surface
 		uint32_t punctualCount = 0;
 		vkResetDescriptorPool(dev, fr.Pool, 0);
 
@@ -2704,6 +2708,7 @@ void main() {
 				const LightProperties& p = entry.Properties;
 				if (pathTrace) {
 					float& radiance = radianceOf[static_cast<int>(entry.EntityHandle)];
+					if (entry.UniformEmission && settings.EmissiveLightIntensity > 0.0f) uniformOf[static_cast<int>(entry.EntityHandle)] = p.Color * p.Intensity / settings.EmissiveLightIntensity;
 					radiance = std::max(radiance, glm::dot(p.Color, glm::vec3(0.2126f, 0.7152f, 0.0722f)) * p.Intensity);
 				}
 				GPULight l;
@@ -2804,6 +2809,8 @@ void main() {
 				}
 				glows = gm.Emission.r + gm.Emission.g + gm.Emission.b > 0.0f;
 			}
+			t.Glows = glows;
+			if (glows) if (auto it = uniformOf.find(d.Entity); it != uniformOf.end()) { t.EmissionColor = it->second; t.UniformEmission = true; }
 			if (glows) if (auto it = radianceOf.find(d.Entity); it != radianceOf.end()) t.Radiance = it->second;
 			traced.push_back(t);
 		};
@@ -3306,7 +3313,8 @@ void main() {
 			tracedView = tracer.Render(cmd, in);
 			if (tracedView) {
 				const VulkanPathTracer::Statistics& ts = tracer.GetStatistics();
-				if (mainView) { stats.Meshes = ts.Instances; stats.Triangles = ts.Triangles; stats.PathSamples = ts.Samples; stats.PathCompiling = ts.Compiling; stats.PathTraced = true; }
+				if (mainView) { stats.Meshes = ts.Instances; stats.Triangles = ts.Triangles; stats.PathSamples = ts.Samples; stats.PathCompiling = ts.Compiling; stats.PathTraced = true;
+					stats.Path = { ts.BlasMs, ts.TlasMs, ts.TraceMs, ts.CacheMs, ts.ReuseMs, ts.TemporalMs, ts.AtrousMs, ts.ResolveMs, ts.RadianceRays, ts.ShadowRays, ts.SubsurfaceRays, ts.Callables, ts.Paths, ts.Bounces, ts.SavedRays }; }
 			}
 		}
 
@@ -3333,6 +3341,8 @@ void main() {
 			vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, r.PresentPipe);
 			VkDescriptorSet set = PostSet(fr, tracer.GetColor(view.ViewID), tracer.GetAux(view.ViewID));
 			vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, r.PostLayout, 0, 1, &set, 0, nullptr);
+			PostPush push{ glm::vec4(tracer.GetTracedSize(view.ViewID), 0.0f, 0.0f), {}, {}, {} };
+			vkCmdPushConstants(cmd, r.PostLayout, VK_SHADER_STAGE_FRAGMENT_BIT, 0, sizeof(push), &push);
 			vkCmdDraw(cmd, 3, 1, 0, 0);
 		}
 		else {
