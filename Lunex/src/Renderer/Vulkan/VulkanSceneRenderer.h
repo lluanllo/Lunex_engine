@@ -122,6 +122,9 @@ namespace Lunex {
 			float Probe[3] = {};             // traversal alone: camera, diffuse, shadow rays
 			int Arm = 0;                     // 1 = with invocation reordering
 			uint32_t Switches = 0, TlasSkipped = 0;
+			float Stage[6] = {};             // split paths (VulkanPathTracer::Statistics::StageMs)
+			uint32_t Batches = 0;
+			float PathMB = 0.0f, VideoMB = 0.0f, BudgetMB = 0.0f;   // of the split paths, of the process, available to it
 		};
 		struct Statistics {
 			uint32_t DrawCalls = 0, ShadowDrawCalls = 0, Triangles = 0, Culled = 0, Meshes = 0, Lights = 0;
