@@ -118,10 +118,11 @@ layout(location = 1) out int oEntity;
 layout(location = 2) out vec4 oNormalRough;
 layout(location = 3) out vec4 oSpecular;
 layout(location = 4) out vec4 oAlbedo;        // diffuse color + metallic (global illumination)
+vec3 EnvSpecular(vec3 F0, float roughness, float NdotV);
 void WriteSurface(vec3 N, vec3 V, vec3 F0, float roughness, vec3 albedo, float metallic) {
 	oAlbedo = vec4(clamp(albedo, 0.0, 1.0), metallic);
 	float NdotV = max(dot(N, V), 0.0);
-	vec3 Fr = F0 + (max(vec3(1.0 - roughness), F0) - F0) * pow(1.0 - NdotV, 5.0);
+	vec3 Fr = EnvSpecular(F0, roughness, NdotV);
 	float glossy = (1.0 - roughness) * (1.0 - roughness);
 	oNormalRough = vec4(N, roughness);
 	oSpecular = vec4(clamp(Fr * glossy, 0.0, 1.0), 1.0);
@@ -132,7 +133,17 @@ float LightFraction(vec3 emission, vec3 color) { return clamp(max(emission.r, ma
 
 float D_GGX(float NdotH, float r) { float a = r * r; float a2 = a * a; float d = NdotH * NdotH * (a2 - 1.0) + 1.0; return a2 / (PI * d * d); }
 float V_Smith(float NdotV, float NdotL, float r) { float a = r * r; float gv = NdotL * sqrt(NdotV * NdotV * (1.0 - a * a) + a * a); float gl = NdotV * sqrt(NdotL * NdotL * (1.0 - a * a) + a * a); return 0.5 / max(gv + gl, 1e-5); }
-vec3 F_Schlick(float c, vec3 f0) { return f0 + (1.0 - f0) * pow(1.0 - c, 5.0); }
+// Grazing reflectance: full for any real dielectric / metal, none for surfaces without a specular
+// lobe (Diffuse, Emission...), which would otherwise get a bright rim
+float F90Of(vec3 f0) { return clamp(dot(f0, vec3(16.5)), 0.0, 1.0); }
+vec3 F_Schlick(float c, vec3 f0) { return f0 + (F90Of(f0) - f0) * pow(1.0 - c, 5.0); }
+// Reflected share of the environment (analytic split sum)
+vec3 EnvSpecular(vec3 F0, float roughness, float NdotV) {
+	vec4 r = roughness * vec4(-1.0, -0.0275, -0.572, 0.022) + vec4(1.0, 0.0425, 1.04, -0.04);
+	float a004 = min(r.x * r.x, exp2(-9.28 * NdotV)) * r.x + r.y;
+	vec2 ab = vec2(-1.04, 1.04) * a004 + r.zw;
+	return max(F0 * ab.x + F90Of(F0) * ab.y, vec3(0.0));
+}
 float D_Charlie(float r, float NdotH) { float inv = 1.0 / max(r, 0.05); float s2 = 1.0 - NdotH * NdotH; return (2.0 + inv) * pow(max(s2, 0.0), inv * 0.5) / (2.0 * PI); }
 float V_Neubelt(float NdotV, float NdotL) { return 1.0 / (4.0 * (NdotL + NdotV - NdotL * NdotV) + 1e-4); }
 float Channel(vec4 s, int c) { return c == 0 ? s.r : c == 1 ? s.g : c == 2 ? s.b : s.a; }
@@ -346,7 +357,7 @@ vec3 Shade(vec3 P, vec3 N, vec3 V, vec3 albedo, vec3 F0, float metallic, float r
 		Lo += base * radiance * NdotL;
 	}
 	// Image based lighting from the HDRI (mip by roughness); darker inside the sun shadow
-	vec3 Fa = F0 + (max(vec3(1.0 - roughness), F0) - F0) * pow(1.0 - NdotV, 5.0);
+	vec3 Fa = EnvSpecular(F0, roughness, NdotV);
 	vec3 diffuseIBL = Env(N, F.EnvParams.w - 1.0) * albedo * (1.0 - Fa) * (1.0 - metallic);
 	vec3 specIBL = Env(gAniso > 0.0 ? AnisoReflect(N, V, roughness, gAniso, gTangent) : reflect(-V, N), roughness * F.EnvParams.w) * Fa;
 	vec3 ambient = (diffuseIBL + specIBL) * ao;
@@ -2430,25 +2441,38 @@ void main() {
 		}
 	}
 
+	static Ref<Texture2D> CopyOfImage(VulkanTexture2D& src, uint32_t width, uint32_t height) {
+		Ref<Texture2D> copy = Texture2D::Create(width, height);
+		auto* dst = copy ? dynamic_cast<VulkanTexture2D*>(copy->GetRHITexture()) : nullptr;
+		if (!dst || !dst->GetImage()) return nullptr;
+		VkCommandBuffer cmd = VulkanContext::Get().GetCommandBuffer();
+		src.Transition(cmd, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL);
+		dst->Transition(cmd, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL);
+		VkImageCopy region{};
+		region.srcSubresource = { VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1 };
+		region.dstSubresource = { VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1 };
+		region.extent = { width, height, 1 };
+		vkCmdCopyImage(cmd, src.GetImage(), VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, dst->GetImage(), VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &region);
+		src.Transition(cmd, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
+		dst->Transition(cmd, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
+		return copy;
+	}
+
+	bool VulkanSceneRenderer::ReadNodePreviews(const void* owner, std::function<void(std::vector<uint8_t>&&, uint32_t, uint32_t)> done) {
+		auto it = NP().Atlases.find(owner);
+		if (it == NP().Atlases.end() || !it->second.Atlas || !VulkanContext::Get().IsFrameActive()) return false;
+		Ref<Texture2D> copy = CopyOfImage(*it->second.Atlas, it->second.Atlas->GetWidth(), it->second.Atlas->GetHeight());
+		if (!copy) return false;
+		ReadbackWhenReady(copy, std::move(done));
+		return true;
+	}
+
 	Ref<Texture2D> VulkanSceneRenderer::SnapshotOutput(uint32_t viewID) {
 		auto& ctx = VulkanContext::Get();
 		if (!ctx.IsFrameActive() || viewID >= kMaxViews) return nullptr;
 		ViewTargets& vt = R().Views[viewID];
 		if (!vt.Output || vt.Width == 0 || vt.Height == 0) return nullptr;
-		Ref<Texture2D> copy = Texture2D::Create(vt.Width, vt.Height);
-		auto* dst = copy ? dynamic_cast<VulkanTexture2D*>(copy->GetRHITexture()) : nullptr;
-		if (!dst || !dst->GetImage()) return nullptr;
-		VkCommandBuffer cmd = ctx.GetCommandBuffer();
-		vt.Output->Transition(cmd, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL);
-		dst->Transition(cmd, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL);
-		VkImageCopy region{};
-		region.srcSubresource = { VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1 };
-		region.dstSubresource = { VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1 };
-		region.extent = { vt.Width, vt.Height, 1 };
-		vkCmdCopyImage(cmd, vt.Output->GetImage(), VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, dst->GetImage(), VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &region);
-		vt.Output->Transition(cmd, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
-		dst->Transition(cmd, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
-		return copy;
+		return CopyOfImage(*vt.Output, vt.Width, vt.Height);
 	}
 
 	void VulkanSceneRenderer::ReadbackWhenReady(const Ref<Texture2D>& texture, std::function<void(std::vector<uint8_t>&&, uint32_t, uint32_t)> done) {

@@ -100,6 +100,8 @@ namespace Lunex {
 		uint32_t RenderNodePreviews(const void* owner, const std::string& code, uint64_t codeHash, const std::vector<glm::vec4>& params,
 			const std::vector<Ref<Texture2D>>& textures, uint32_t count, uint32_t cols, uint32_t tile);
 		void ReleaseNodePreviews(const void* owner);
+		// Pixels of the atlas of `owner` as drawn in this frame (see ReadbackWhenReady)
+		bool ReadNodePreviews(const void* owner, std::function<void(std::vector<uint8_t>&&, uint32_t, uint32_t)> done);
 
 		// ---- Renderer2D capture ----
 		void Submit2D(Vulkan2DBatch&& batch);

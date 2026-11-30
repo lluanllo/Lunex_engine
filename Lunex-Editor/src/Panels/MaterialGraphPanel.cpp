@@ -51,7 +51,7 @@ namespace Lunex {
 			const auto* data = static_cast<const ContentBrowserPayload*>(payload.Data);
 			std::string ext = data->Extension;
 			for (char& c : ext) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
-			if (!data->IsDirectory && ext == ".lunodegroup") return AppendFile(g, data->FilePath, at);
+			if (!data->IsDirectory && ext == ".lunodegroup") return m_Library->AppendFile(g, data->FilePath, at);
 			if (data->IsDirectory || !(ext == ".png" || ext == ".jpg" || ext == ".jpeg" || ext == ".tga" || ext == ".hdr" || ext == ".bmp")) return false;
 			Node* img = g.AddNode(MaterialGraph::ImageTexture, at);
 			if (!img) return false;
@@ -59,45 +59,9 @@ namespace Lunex {
 			img->Properties["Color Space"] = MaterialGraph::GuessColorSpace(data->FilePath);
 			return true;
 		};
-		// Add menu: saved groups. Node menu: save a group
-		m_Editor->DrawAddMenuExtra = [this](NodeGraph& g, const glm::vec2& at) {
-			bool added = false;
-			auto library = [&](const char* title, const std::filesystem::path& folder) {
-				const auto entries = ListLibrary(folder);
-				if (entries.empty() || !ImGui::BeginMenu(title)) return;
-				for (const auto& e : entries)
-					if (ImGui::MenuItem(e.Name.c_str())) added |= AppendFile(g, e.File, at);
-				ImGui::EndMenu();
-			};
-			ImGui::Separator();
-			// Groups of this material
-			std::vector<const Node*> groups;
-			if (auto root = m_Material->GetNodeGraph())
-				for (const auto& n : root->GetNodes()) if (n.IsGroup()) groups.push_back(&n);
-			if (!groups.empty() && ImGui::BeginMenu("Group (this material)")) {
-				for (const Node* n : groups)
-					if (ImGui::MenuItem(n->Title.c_str())) {
-						const auto ids = g.ImportNodes(m_Material->GetNodeGraph()->ExportNodes({ n->NodeID }), at);
-						m_Editor->SelectAdded(ids);
-						added |= !ids.empty();
-						break;
-					}
-				ImGui::EndMenu();
-			}
-			library("Group (project library)", ProjectLibrary());
-			library("Group (global library)", GlobalLibrary());
-			if (ImGui::MenuItem("Append from file...")) m_OpenAppend = true;
-			return added;
-		};
-		m_Editor->DrawNodeMenuExtra = [this](NodeGraph& g, ID node) {
-			const Node* n = g.FindNode(node);
-			if (!n || !n->IsGroup()) return false;
-			ImGui::Separator();
-			const std::string file = n->Title + ".lunodegroup";
-			if (ImGui::MenuItem("Save group to project library")) SaveGroup(g, node, ProjectLibrary() / file);
-			if (ImGui::MenuItem("Save group to global library (all projects)")) SaveGroup(g, node, GlobalLibrary() / file);
-			return false;
-		};
+		m_Library = std::make_unique<UI::NodeGroupLibrary>(*m_Editor,
+			UI::NodeGroupLibrary::Config{ "NodeGroups", "material", MaterialGraph::MaterialOutput, "Materials and node groups (*.lumat;*.lunodegroup)\0*.lumat;*.lunodegroup\0" },
+			[this] { return m_Material ? m_Material->GetNodeGraph() : nullptr; }, [this] { OnGraphChanged(); });
 		m_Editor->OnPreviewNode = [this](NodeGraph& g, ID node, int output) { return PreviewNode(g, node, output); };
 		m_Editor->OnTextureSetup = [this](NodeGraph& g, ID node) { return TextureSetup(g, node); };
 		m_Editor->OnPrincipledTextureSetup = [this](NodeGraph& g, ID node) { return PrincipledTextureSetup(g, node); };
@@ -197,11 +161,11 @@ namespace Lunex {
 			};
 			UI::Layouts::Split(split, slots);
 			ImGui::EndChild();
-			DrawAppendPopup();
+			m_Library->DrawPopups();
 
 			// Shortcut hints (Blender status bar)
 			ImGui::SetCursorPos(ImVec2(10.0f, ImGui::GetCursorPosY() + 3.0f));
-			ImGui::TextDisabled("Shift+A Add | G Move | Ctrl+C / Ctrl+V Copy, paste (between materials) | Ctrl+G Group, Tab enter/exit | Ctrl+RMB drag Cut links | Shift+RMB drag Reroute | Drop node on link: insert | Drop image: Image Texture | Ctrl+Shift+Click Preview | Ctrl+T / Ctrl+Shift+T Textures | F Link | Ctrl+X Dissolve | Alt+RMB Lazy connect | Ctrl+H Hide sockets");
+			ImGui::TextDisabled("Shift+A Add | G Move | Ctrl+C / Ctrl+V Copy, paste (between materials) | Ctrl+G Group, Tab or double-click enter, Tab exit | Ctrl+RMB drag Cut links | Shift+RMB drag Reroute | Drop node on link: insert | Drop image: Image Texture | Ctrl+Shift+Click Preview | Ctrl+T / Ctrl+Shift+T Textures | F Link | Ctrl+X Dissolve | Alt+RMB Lazy connect | Ctrl+H Hide sockets");
 		}
 		ImGui::End();
 		if (!open) Close();
@@ -216,7 +180,7 @@ namespace Lunex {
 		ImGui::SameLine();
 		if (ImGui::Button("Frame All")) m_Editor->RequestFrameAll();
 		ImGui::SameLine();
-		if (ImGui::Button("Append...")) m_OpenAppend = true;
+		if (ImGui::Button("Append...")) m_Library->RequestAppend();
 		if (ImGui::IsItemHovered()) ImGui::SetTooltip("Bring node groups from another material or a saved .lunodegroup (any project)");
 		ImGui::SameLine();
 		ImGui::TextDisabled("|");
@@ -339,10 +303,9 @@ namespace Lunex {
 			ImGui::SetNextItemWidth(ImGui::GetContentRegionAvail().x);
 			if (ImGui::InputText("##groupname", buf, sizeof(buf)) && buf[0]) { node->Title = buf; commit(); }
 			ImGui::TextDisabled("Tab: edit the group   Ctrl+Alt+G: ungroup");
-			const std::string file = node->Title + ".lunodegroup";
-			if (ImGui::Button("Save to project library")) SaveGroup(graph, node->NodeID, ProjectLibrary() / file);
-			if (ImGui::Button("Save to global library")) SaveGroup(graph, node->NodeID, GlobalLibrary() / file);
-			if (ImGui::IsItemHovered()) ImGui::SetTooltip("Available in every project (Add menu)");
+			if (ImGui::Button("Open group")) m_Editor->EnterGroup(node->NodeID);
+			ImGui::SameLine();
+			if (ImGui::Button("Save group...")) m_Library->RequestSave(graph, node->NodeID);
 		}
 		else ImGui::TextUnformatted(node->Title.c_str());
 		if (info && !info->Description.empty()) ImGui::TextDisabled("%s", info->Description.c_str());
@@ -424,99 +387,6 @@ namespace Lunex {
 		}
 		ImGui::PopID();
 		if (changed) commit();
-	}
-
-	// ============================================================================
-	// GROUP LIBRARY / APPEND
-	// ============================================================================
-
-	std::filesystem::path MaterialGraphPanel::ProjectLibrary() const { return m_ProjectAssets.empty() ? std::filesystem::path() : m_ProjectAssets / "NodeGroups"; }
-
-	std::filesystem::path MaterialGraphPanel::GlobalLibrary() {
-		char* appData = nullptr;
-		size_t len = 0;
-		std::filesystem::path base;
-		if (_dupenv_s(&appData, &len, "APPDATA") == 0 && appData) base = appData;
-		free(appData);
-		return base / "Lunex" / "NodeGroups";
-	}
-
-	std::vector<MaterialGraphPanel::LibraryEntry> MaterialGraphPanel::ListLibrary(const std::filesystem::path& folder) const {
-		std::vector<LibraryEntry> entries;
-		std::error_code ec;
-		if (folder.empty() || !std::filesystem::exists(folder, ec)) return entries;
-		for (const auto& e : std::filesystem::recursive_directory_iterator(folder, ec))
-			if (e.is_regular_file() && e.path().extension() == ".lunodegroup") entries.push_back({ e.path().stem().string(), e.path() });
-		std::sort(entries.begin(), entries.end(), [](const auto& a, const auto& b) { return a.Name < b.Name; });
-		return entries;
-	}
-
-	bool MaterialGraphPanel::SaveGroup(NodeGraph& graph, ID node, const std::filesystem::path& file) {
-		if (!file.has_parent_path()) { LNX_LOG_WARN("Node group: open a project first"); return false; }
-		std::error_code ec;
-		std::filesystem::create_directories(file.parent_path(), ec);
-		std::ofstream out(file);
-		if (!out) { LNX_LOG_ERROR("Node group: could not write {0}", file.string()); return false; }
-		out << graph.ExportNodes({ node });
-		LNX_LOG_INFO("Node group saved: {0}", file.string());
-		return true;
-	}
-
-	bool MaterialGraphPanel::AppendFile(NodeGraph& graph, const std::filesystem::path& file, const glm::vec2& at) {
-		std::ifstream in(file);
-		if (!in) return false;
-		std::stringstream text;
-		text << in.rdbuf();
-		const auto ids = graph.ImportNodes(text.str(), at);
-		if (ids.empty()) { LNX_LOG_WARN("Nothing to append in {0}", file.string()); return false; }
-		m_Editor->SelectAdded(ids);
-		return true;
-	}
-
-	// Blender's Append: pick a file, choose which of its groups to bring
-	void MaterialGraphPanel::DrawAppendPopup() {
-		if (m_OpenAppend) {
-			m_OpenAppend = false;
-			const std::string file = FileDialogs::OpenFile("Materials and node groups (*.lumat;*.lunodegroup)\0*.lumat;*.lunodegroup\0");
-			if (!file.empty()) {
-				m_AppendItems.clear();
-				m_AppendSource = file;
-				std::ifstream in(file);
-				std::stringstream text;
-				text << in.rdbuf();
-				for (auto& group : NodeGraph::ExtractGroups(text.str(), &MaterialGraph::GetRegistry(), MaterialGraph::MaterialOutput))
-					m_AppendItems.push_back({ group.Name, group.Text, m_AppendItems.empty() || group.Name != "All the nodes" });
-				ImGui::OpenPopup("Append node groups");
-			}
-		}
-		if (!ImGui::BeginPopupModal("Append node groups", nullptr, ImGuiWindowFlags_AlwaysAutoResize)) return;
-		ImGui::TextDisabled("%s", m_AppendSource.c_str());
-		ImGui::Separator();
-		if (m_AppendItems.empty()) ImGui::TextUnformatted("This file has no node groups.");
-		for (size_t i = 0; i < m_AppendItems.size(); i++) {
-			ImGui::PushID(static_cast<int>(i));
-			ImGui::Checkbox(m_AppendItems[i].Name.c_str(), &m_AppendItems[i].Selected);
-			ImGui::PopID();
-		}
-		ImGui::Spacing();
-		if (ImGui::Button("Append", ImVec2(120, 0))) {
-			if (auto root = m_Material->GetNodeGraph()) {
-				NodeGraph& g = m_Editor->ResolveCurrentGraph(*root);
-				std::vector<ID> added;
-				float y = 0.0f;
-				for (const auto& item : m_AppendItems) {
-					if (!item.Selected) continue;
-					const auto ids = g.ImportNodes(item.Text, { -300.0f, y });
-					added.insert(added.end(), ids.begin(), ids.end());
-					y += 260.0f;
-				}
-				if (!added.empty()) { m_Editor->SelectAdded(added); OnGraphChanged(); }
-			}
-			ImGui::CloseCurrentPopup();
-		}
-		ImGui::SameLine();
-		if (ImGui::Button("Cancel", ImVec2(120, 0))) ImGui::CloseCurrentPopup();
-		ImGui::EndPopup();
 	}
 
 	// ============================================================================

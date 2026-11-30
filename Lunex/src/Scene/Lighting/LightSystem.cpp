@@ -8,6 +8,7 @@
 #include "Resources/Render/MaterialInstance.h"
 #include "Resources/Mesh/Model.h"
 #include "Assets/Materials/MaterialGraphCompiler.h"
+#include "Assets/Materials/MaterialEmission.h"
 
 #include <algorithm>
 #include <cmath>
@@ -129,12 +130,19 @@ namespace Lunex {
 	// EMISSIVE MESHES
 	// ============================================================================
 
-	static glm::vec3 EmissionOf(const Ref<MaterialAsset>& asset, const MaterialInstance* instance) {
+	// Emission of a whole surface. When it is not the same everywhere (masks, images...) the color is
+	// zero and `map` tells where it glows (null until it has been baked: nothing is lit meanwhile).
+	static glm::vec3 EmissionOf(const Ref<MaterialAsset>& asset, const MaterialInstance* instance, Ref<const EmissionMap>& map) {
 		if (!asset) return glm::vec3(0.0f);
 		if (asset->UsesNodeGraph()) {
 			MaterialGraph::GraphRuntime* runtime = asset->GetGraphRuntime();
 			if (!runtime || !runtime->GetCompiled().IsValid() || !runtime->GetCompiled().Emissive) return glm::vec3(0.0f);
-			return MaterialGraph::EvaluateEmission(*asset->GetNodeGraph(), instance ? &instance->GetGraphParameters() : nullptr);
+			const auto* overrides = instance ? &instance->GetGraphParameters() : nullptr;
+			bool exact = true;
+			const glm::vec3 emission = MaterialGraph::EvaluateEmission(*asset->GetNodeGraph(), overrides, exact);
+			if (exact) return emission;
+			map = MaterialEmission::Get(asset, overrides);
+			return glm::vec3(0.0f);
 		}
 		const float intensity = instance ? instance->GetEmissionIntensity() : asset->GetEmissionIntensity();
 		if (intensity <= 0.0f) return glm::vec3(0.0f);
@@ -147,6 +155,8 @@ namespace Lunex {
 		const PostProcessConfig& config = PostProcessRenderer::GetConfig();
 		if (!scene || !config.EmissiveLighting || config.EmissiveLightIntensity <= 0.0f) return;
 
+		MaterialEmission::Process();
+
 		struct Emitter { LightEntry Entry; float Power; };
 		std::vector<Emitter> emitters;
 		auto view = scene->GetAllEntitiesWith<TransformComponent, MeshComponent>();
@@ -156,8 +166,9 @@ namespace Lunex {
 			if (!mc.MeshModel || entity.HasComponent<LightComponent>()) continue;
 			MaterialComponent* material = entity.HasComponent<MaterialComponent>() ? &entity.GetComponent<MaterialComponent>() : nullptr;
 			const bool perSubmesh = mc.HasPerSubmeshMaterials() && (!material || material->IsDefaultMaterial());
-			const glm::vec3 whole = (!perSubmesh && material && material->Instance) ? EmissionOf(material->Instance->GetBaseAsset(), material->Instance.get()) : glm::vec3(0.0f);
-			if (!perSubmesh && whole.x + whole.y + whole.z <= 0.0f) continue;
+			Ref<const EmissionMap> map;
+			const glm::vec3 whole = (!perSubmesh && material && material->Instance) ? EmissionOf(material->Instance->GetBaseAsset(), material->Instance.get(), map) : glm::vec3(0.0f);
+			if (!perSubmesh && !map && whole.x + whole.y + whole.z <= 0.0f) continue;
 
 			const glm::mat4 world = scene->GetWorldTransform(entity);
 			const auto& meshes = mc.MeshModel->GetMeshes();
@@ -204,12 +215,23 @@ namespace Lunex {
 				}
 			};
 
+			// Only the part that glows becomes a light
+			auto addMap = [&](const std::vector<Ref<Mesh>>& parts, const Ref<const EmissionMap>& emission) {
+				const EmissiveRegion region = MaterialEmission::RegionOf(parts, emission);
+				if (region.Valid) add(region.Radiance, region.Min, region.Max);
+			};
+
 			if (perSubmesh) {
 				for (size_t i = 0; i < meshes.size(); i++) {
-					if (Ref<MaterialAsset> sub = mc.GetSubmeshMaterial(static_cast<uint32_t>(i)))
-						add(EmissionOf(sub, nullptr), meshes[i]->GetAABBMin(), meshes[i]->GetAABBMax());
+					Ref<MaterialAsset> sub = mc.GetSubmeshMaterial(static_cast<uint32_t>(i));
+					if (!sub) continue;
+					Ref<const EmissionMap> subMap;
+					const glm::vec3 emission = EmissionOf(sub, nullptr, subMap);
+					if (subMap) addMap({ meshes[i] }, subMap);
+					else add(emission, meshes[i]->GetAABBMin(), meshes[i]->GetAABBMax());
 				}
 			}
+			else if (map) addMap(meshes, map);
 			else if (!meshes.empty()) {
 				glm::vec3 mn(1e30f), mx(-1e30f);
 				for (const auto& m : meshes) { mn = glm::min(mn, m->GetAABBMin()); mx = glm::max(mx, m->GetAABBMax()); }

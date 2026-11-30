@@ -151,6 +151,16 @@ namespace Lunex::UI {
 
 	bool NodeGraphEditor::Draw(NodeGraph& root, const char* emptyHint) {
 		bool changed = false;
+		if (m_EnterGroup || m_ExitLevels) {
+			const Node* group = m_EnterGroup ? ResolveCurrentGraph(root).FindNode(m_EnterGroup) : nullptr;
+			if (group && group->IsGroup()) m_GroupPath.push_back(m_EnterGroup);
+			else if (m_ExitLevels) m_GroupPath.resize(m_GroupPath.size() - std::min<size_t>(m_GroupPath.size(), m_ExitLevels));
+			m_EnterGroup = 0;
+			m_ExitLevels = 0;
+			ed::SetCurrentEditor(m_Context);
+			ed::ClearSelection();
+			ed::SetCurrentEditor(nullptr);
+		}
 		NodeGraph& graph = ResolveCurrentGraph(root);
 		m_CurrentGraph = &graph;
 		// Restored by undo: same graph, other nodes
@@ -171,6 +181,7 @@ namespace Lunex::UI {
 		m_ScreenInsert.clear();
 		m_ScreenLazy.clear();
 
+		ImGui::PushItemFlag(ImGuiItemFlags_NoTabStop, true);   // Tab opens / closes groups
 		ed::SetCurrentEditor(m_Context);
 		ed::Begin(m_ID.c_str());
 		m_CanvasMouse = ImGui::GetMousePos();   // canvas space inside Begin / End
@@ -221,6 +232,7 @@ namespace Lunex::UI {
 
 		ed::End();
 		ed::SetCurrentEditor(nullptr);
+		ImGui::PopItemFlag();
 
 		// Drop on the canvas (an image from the Content Browser becomes an Image Texture node).
 		// Smaller targets (the image slot of a node) win over this one.
@@ -292,18 +304,36 @@ namespace Lunex::UI {
 
 		// Breadcrumb while editing a group (Blender shows the group path in the header)
 		if (!m_GroupPath.empty()) {
-			std::string path = "Material";
+			struct Step { std::string Text; int Exit; };      // Exit: levels to leave on click, -1 = save
+			std::vector<Step> steps = { { RootName, static_cast<int>(m_GroupPath.size()) } };
 			NodeGraph* g = &root;
-			for (ID id : m_GroupPath) {
-				Node* n = g->FindNode(id);
+			NodeGraph* owner = &root;
+			for (size_t i = 0; i < m_GroupPath.size(); i++) {
+				Node* n = g->FindNode(m_GroupPath[i]);
 				if (!n || !n->Subgraph) break;
-				path += "  >  " + n->Title;
+				steps.push_back({ n->Title, static_cast<int>(m_GroupPath.size() - 1 - i) });
+				owner = g;
 				g = n->Subgraph.get();
 			}
-			path += "      (Tab: exit group)";
-			const ImVec2 size = ImGui::CalcTextSize(path.c_str());
-			dl->AddRectFilled(ImVec2(canvasMin.x + 8, canvasMin.y + 8), ImVec2(canvasMin.x + 20 + size.x, canvasMin.y + 14 + size.y), IM_COL32(40, 70, 60, 230), 4.0f);
-			dl->AddText(ImVec2(canvasMin.x + 14, canvasMin.y + 11), IM_COL32(230, 255, 240, 255), path.c_str());
+			if (OnSaveGroup) steps.push_back({ "Save group", -1 });
+			const float h = ImGui::GetTextLineHeight() + 10.0f;
+			float x = canvasMin.x + 8.0f;
+			const float y = canvasMin.y + 8.0f;
+			const ImVec2 mouse = ImGui::GetIO().MousePos;
+			const bool usable = ImGui::IsWindowHovered(ImGuiHoveredFlags_ChildWindows | ImGuiHoveredFlags_AllowWhenBlockedByActiveItem);
+			for (const Step& s : steps) {
+				const float w = ImGui::CalcTextSize(s.Text.c_str()).x + 18.0f;
+				const bool here = s.Exit == 0;
+				const bool hov = usable && !here && mouse.x >= x && mouse.x < x + w && mouse.y >= y && mouse.y < y + h;
+				dl->AddRectFilled(ImVec2(x, y), ImVec2(x + w, y + h), here ? IM_COL32(38, 96, 76, 240) : (hov ? IM_COL32(74, 84, 92, 245) : IM_COL32(44, 50, 56, 235)), 5.0f);
+				dl->AddText(ImVec2(x + 9.0f, y + 5.0f), IM_COL32(232, 238, 240, 255), s.Text.c_str());
+				if (hov && ImGui::IsMouseClicked(ImGuiMouseButton_Left)) {
+					if (s.Exit > 0) m_ExitLevels = s.Exit;
+					else OnSaveGroup(*owner, m_GroupPath.back());
+				}
+				x += w + 4.0f;
+			}
+			dl->AddText(ImVec2(x + 6.0f, y + 5.0f), IM_COL32(150, 158, 164, 255), "Tab: back");
 		}
 	}
 
@@ -529,6 +559,43 @@ namespace Lunex::UI {
 		ImGui::SetCursorScreenPos(ImVec2(origin.x + kMargin, origin.y + 4.0f));
 		ImGui::TextUnformatted(node.Title.c_str());
 		const float headerBottom = ImGui::GetItemRectMax().y + 4.0f;
+		// Groups: open and save buttons in the header
+		if (node.IsGroup() && EnableGroups) {
+			const float size = ImGui::GetTextLineHeight() + 2.0f;
+			float x = origin.x + W - 6.0f;
+			auto button = [&](const char* id, const char* tip) {
+				x -= size + 2.0f;
+				const ImVec2 p(x, origin.y + 3.0f);
+				ImGui::SetCursorScreenPos(p);
+				const bool pressed = ImGui::InvisibleButton(id, ImVec2(size, size));
+				const bool hov = ImGui::IsItemHovered();
+				if (hov) {
+					ImGui::GetWindowDrawList()->AddRectFilled(p, ImVec2(p.x + size, p.y + size), IM_COL32(255, 255, 255, 40), 3.0f);
+					ed::Suspend();
+					ImGui::SetTooltip("%s", tip);
+					ed::Resume();
+				}
+				return std::tuple(pressed, p, U32(hov ? ImVec4(1, 1, 1, 1) : ImVec4(0.86f, 0.9f, 0.88f, 0.9f)));
+			};
+			ImDrawList* dl = ImGui::GetWindowDrawList();
+			const float u = size / 16.0f;
+			{
+				// Two overlapping sheets: open
+				const auto [pressed, p, col] = button("##opengroup", "Open group (Tab or double-click)");
+				dl->AddRect(ImVec2(p.x + 3 * u, p.y + 6 * u), ImVec2(p.x + 10 * u, p.y + 13 * u), col, 1.0f, 0, 1.2f);
+				dl->AddLine(ImVec2(p.x + 8 * u, p.y + 8 * u), ImVec2(p.x + 13 * u, p.y + 3 * u), col, 1.4f);
+				dl->AddLine(ImVec2(p.x + 9 * u, p.y + 3 * u), ImVec2(p.x + 13 * u, p.y + 3 * u), col, 1.4f);
+				dl->AddLine(ImVec2(p.x + 13 * u, p.y + 3 * u), ImVec2(p.x + 13 * u, p.y + 7 * u), col, 1.4f);
+				if (pressed) m_EnterGroup = node.NodeID;
+			}
+			if (OnSaveGroup) {
+				const auto [pressed, p, col] = button("##savegroup", "Save the group to reuse it (project or global library)");
+				dl->AddRect(ImVec2(p.x + 3 * u, p.y + 3 * u), ImVec2(p.x + 13 * u, p.y + 13 * u), col, 1.5f, 0, 1.2f);
+				dl->AddRectFilled(ImVec2(p.x + 5.5f * u, p.y + 3 * u), ImVec2(p.x + 10.5f * u, p.y + 6.5f * u), col);
+				dl->AddRect(ImVec2(p.x + 5 * u, p.y + 9 * u), ImVec2(p.x + 11 * u, p.y + 13 * u), col, 0.0f, 0, 1.0f);
+				if (pressed) OnSaveGroup(graph, node.NodeID);
+			}
+		}
 		ImGui::SetCursorScreenPos(ImVec2(origin.x, headerBottom + 4.0f));
 
 		auto socketRow = [&](Pin& pin, bool output, float y) {
@@ -1063,6 +1130,31 @@ namespace Lunex::UI {
 
 	void NodeGraphEditor::HandleShortcuts(NodeGraph& graph, bool& changed) {
 		const ImGuiIO& io = ImGui::GetIO();
+		// Tab: open the group under the mouse or the selected one, else go back out. Raw key state
+		// (ImGui may claim Tab) and also with the mouse outside the canvas while its window has focus
+		if (EnableGroups && !io.WantTextInput) {
+			const bool hovering = ImGui::IsWindowHovered(ImGuiHoveredFlags_ChildWindows | ImGuiHoveredFlags_AllowWhenBlockedByActiveItem);
+			const bool usable = hovering || (ImGui::IsWindowFocused(ImGuiFocusedFlags_RootAndChildWindows) && !ImGui::IsPopupOpen(nullptr, ImGuiPopupFlags_AnyPopup));
+			auto groupAt = [&](ID id) { const Node* n = id ? graph.FindNode(id) : nullptr; return n && n->IsGroup(); };
+			const ed::NodeId hovered = ed::GetHoveredNode();
+			const ImGuiKeyData* tab = ImGui::GetKeyData(ImGuiKey_Tab);
+			if (usable && tab->Down && tab->DownDuration == 0.0f && !io.KeyAlt) {
+				ID target = 0;
+				if (!io.KeyCtrl) {
+					std::vector<ed::NodeId> sel(static_cast<size_t>(std::max(ed::GetSelectedObjectCount(), 0)));
+					const int n = sel.empty() ? 0 : ed::GetSelectedNodes(sel.data(), static_cast<int>(sel.size()));
+					std::vector<ID> groups;
+					for (int i = 0; i < n; i++) if (groupAt(sel[i].Get())) groups.push_back(sel[i].Get());
+					if (groups.size() == 1) target = groups[0];
+					else if (hovered && groupAt(hovered.Get())) target = hovered.Get();
+					else if (!groups.empty()) target = groups[0];
+				}
+				if (target) m_EnterGroup = target;
+				else if (!m_GroupPath.empty()) m_ExitLevels = 1;
+			}
+			const ed::NodeId opened = ed::GetDoubleClickedNode();
+			if (opened && groupAt(opened.Get())) m_EnterGroup = opened.Get();
+		}
 		if (io.WantTextInput || !ImGui::IsWindowHovered(ImGuiHoveredFlags_ChildWindows | ImGuiHoveredFlags_AllowWhenBlockedByActiveItem))
 			return;
 
@@ -1144,13 +1236,8 @@ namespace Lunex::UI {
 			else if (OnTextureSetup && OnTextureSetup(graph, ids[0])) changed = true;
 			m_PositionsDirty = true;
 		}
-		// Node groups: Ctrl+G make (and enter), Tab enter / exit, Ctrl+Alt+G ungroup
+		// Node groups: Ctrl+G make (and enter), Ctrl+Alt+G ungroup
 		if (EnableGroups) {
-			if (ImGui::IsKeyPressed(ImGuiKey_Tab, false)) {
-				Node* sel = ids.size() == 1 ? graph.FindNode(ids[0]) : nullptr;
-				if (!io.KeyCtrl && sel && sel->IsGroup()) { m_GroupPath.push_back(sel->NodeID); ed::ClearSelection(); }
-				else if (!m_GroupPath.empty()) { m_GroupPath.pop_back(); ed::ClearSelection(); }
-			}
 			if (io.KeyCtrl && !io.KeyAlt && ImGui::IsKeyPressed(ImGuiKey_G, false) && !ids.empty()) {
 				if (const ID group = graph.MakeGroup(ids)) {
 					changed = true;

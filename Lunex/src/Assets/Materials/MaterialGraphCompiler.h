@@ -65,9 +65,9 @@ namespace Lunex {
 		};
 
 		CompiledGraph Compile(const Graph::NodeGraph& graph);
-		// Light the surface emits, as one color (image textures count with their average color).
-		// Used to turn emissive meshes into lights.
-		glm::vec3 EvaluateEmission(const Graph::NodeGraph& graph, const std::unordered_map<std::string, glm::vec4>* overrides = nullptr);
+		// Light the surface emits, as one color. `exact` is false when it depends on images, masks,
+		// groups... and has to be baked instead (see MaterialEmission).
+		glm::vec3 EvaluateEmission(const Graph::NodeGraph& graph, const std::unordered_map<std::string, glm::vec4>* overrides, bool& exact);
 		// Average linear color of an image file (cached; black when it cannot be read)
 		glm::vec3 AverageImageColor(const std::string& path, bool sRGB);
 		// Every node of `graph` in one function: `vec4 lnx_preview(int target)`, target = index in `order`

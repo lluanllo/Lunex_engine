@@ -163,13 +163,17 @@ float V_SmithGGXCorrelated(float NdotV, float NdotL, float roughness) {
 	return 0.5 / max(lambdaV + lambdaL, EPSILON);
 }
 
+// Grazing reflectance: full for any real dielectric / metal, none for surfaces without a specular
+// lobe (Diffuse, Emission...), which would otherwise get a bright rim
+float F90Of(vec3 F0) { return clamp(dot(F0, vec3(16.5)), 0.0, 1.0); }
+
 vec3 F_Schlick(float cosTheta, vec3 F0) {
 	float f = pow(clamp(1.0 - cosTheta, 0.0, 1.0), 5.0);
-	return F0 + (1.0 - F0) * f;
+	return F0 + (F90Of(F0) - F0) * f;
 }
 
 vec3 F_SchlickRoughness(float cosTheta, vec3 F0, float roughness) {
-	return F0 + (max(vec3(1.0 - roughness), F0) - F0) * pow(clamp(1.0 - cosTheta, 0.0, 1.0), 5.0);
+	return F0 + (max(vec3(1.0 - roughness) * F90Of(F0), F0) - F0) * pow(clamp(1.0 - cosTheta, 0.0, 1.0), 5.0);
 }
 
 float Diffuse_Burley(float NdotV, float NdotL, float LdotH, float roughness) {
@@ -675,7 +679,7 @@ vec3 CalculateIBLAmbient(vec3 N, vec3 V, vec3 F0, vec3 albedo, float metallic, f
 	float lod= roughness * MAX_REFLECTION_LOD;
 	vec3 prefilteredColor = textureLod(u_PrefilteredMap, rotatedR, lod).rgb;
 	vec2 brdf = texture(u_BRDFLUT, vec2(NdotV, roughness)).rg;
-	vec3 specularIBL = prefilteredColor * (F * brdf.x + brdf.y);
+	vec3 specularIBL = prefilteredColor * (F0 * brdf.x + F90Of(F0) * brdf.y);
 	
 	return (diffuseIBL + specularIBL) * u_IBLIntensity * ao;
 }
@@ -772,14 +776,6 @@ void main() {
 	ambient = LayerAmbient(ambient, N, V, ao);
 	
 	// Emission contribution
-	vec3 emissiveContribution = vec3(0.0);
-	float emissiveLuminance = dot(emission, vec3(0.2126, 0.7152, 0.0722));
-	if (emissiveLuminance > EPSILON) {
-		vec3 emissiveLight = emission * 0.3;
-		float upwardBias = max(dot(N, vec3(0.0, 1.0, 0.0)), 0.0) * 0.5 + 0.5;
-		float kD = (1.0 - metallic);
-		emissiveContribution = albedo * emissiveLight * kD * upwardBias * ao;
-	}
 	
 	// Shadow modulation on ambient
 	if (u_NumShadowLights > 0 && g_DirectionalShadowFactor < 1.0) {
@@ -787,7 +783,7 @@ void main() {
 		ambient *= ambientShadow;
 	}
 	
-	vec3 color = ambient + directLighting + emission + emissiveContribution;
+	vec3 color = ambient + directLighting + emission;
 	
 	// Sky tinting
 	if (u_SkyTintStrength > 0.0 && u_NumShadowLights > 0) {

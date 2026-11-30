@@ -154,7 +154,8 @@ void main() {
 	float metallic = albedoMetal.a;
 	vec3 F0 = mix(vec3(0.04 * posSpec.a * 2.0), albedoMetal.rgb, metallic);
 	float NdotV = max(dot(viewN, V), 0.0);
-	vec3 F = F0 + (max(vec3(1.0 - roughness), F0) - F0) * pow(1.0 - NdotV, 5.0);
+	float F90 = clamp(dot(F0, vec3(16.5)), 0.0, 1.0);   // no specular lobe: no rim
+	vec3 F = F0 + (max(vec3(1.0 - roughness) * F90, F0) - F0) * pow(1.0 - NdotV, 5.0);
 	float glossy = (1.0 - roughness) * (1.0 - roughness);
 
 	vec3 reflected = texture(u_SceneColor, hitUV).rgb;

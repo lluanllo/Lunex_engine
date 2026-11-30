@@ -38,9 +38,13 @@ namespace Lunex {
 			// Atlas texture + UVs (ImGui order: uv0 = top-left) of a node's preview
 			bool GetTile(Graph::ID node, uint32_t& textureID, glm::vec2& uv0, glm::vec2& uv1) const;
 			void Invalidate() { m_Version = 0; }
+			// One image from complete code (it has to define lnx_preview). Params / textures as in
+			// GraphRuntime::GatherData. Returns the texture (GL row order), 0 when it cannot be drawn
+			uint32_t RenderSingle(const std::string& code, uint64_t codeHash, std::vector<glm::vec4> params, std::vector<Ref<Texture2D>> textures);
 
 		private:
 			void Render();
+			void PrepareShader();
 
 			uint32_t m_TileSize;
 			uint32_t m_Cols = 8, m_Rows = 0;
