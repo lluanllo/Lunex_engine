@@ -1,5 +1,8 @@
 #include "stpch.h"
 #include "VulkanSceneRenderer.h"
+#include "VulkanPathTracer.h"
+#include "PathTracerShaders.h"
+#include "Renderer/Pipeline/RenderPipeline.h"
 
 #include "RHI/Vulkan/VulkanContext.h"
 #include "RHI/Vulkan/VulkanTexture.h"
@@ -219,7 +222,7 @@ float LocalShadowAt(int first, int type, vec3 P, vec3 N, vec3 lightPos, float sp
 
 // Box area light (emissive meshes). E: irradiance per unit radiance at P (horizon aware); specular through
 // the representative point on the box nearest to the reflection ray (GGX widened to the light's size)
-struct BoxLight { vec3 L; vec3 Ls; float E; float Spec; float SpecRough; float Size; float Distance; };
+struct BoxLight { vec3 L; vec3 Ls; float E; float Spec; float SpecRough; float Size; float Distance; float Solid; };
 BoxLight EvalBoxLight(vec3 P, vec3 N, vec3 V, float roughness, vec3 C, vec3 ax, vec3 ay, float hz, float range) {
 	BoxLight b;
 	float hx = length(ax), hy = length(ay);
@@ -246,7 +249,8 @@ BoxLight EvalBoxLight(vec3 P, vec3 N, vec3 V, float roughness, vec3 C, vec3 ax, 
 	b.Ls = ls / ds;
 	float a = roughness * roughness;
 	float aw = clamp(a + b.Size / (2.0 * ds), 1e-3, 1.0);
-	b.Spec = solid * window * (a / aw) * (a / aw);
+	b.Solid = solid * window;
+	b.Spec = b.Solid * (a / aw) * (a / aw);
 	b.SpecRough = roughness;
 	return b;
 }
@@ -314,7 +318,9 @@ vec3 Shade(vec3 P, vec3 N, vec3 V, vec3 albedo, vec3 F0, float metallic, float r
 					Lo += dv * Fs * b.Spec * NdotLs * Le * keep;
 					if (gCoat > 0.0) {
 						float cr = max(gCoatRough, 0.03);
-						Lo += D_GGX(max(dot(N, H), 0.0), cr) * V_Smith(NdotV, NdotLs, cr) * F_Schlick(max(dot(V, H), 0.0), vec3(0.04)).x * gCoat * b.Spec * NdotLs * Le * 0.25;
+						float ca = cr * cr, caw = clamp(ca + b.Size / (2.0 * b.Distance), 1e-3, 1.0);
+						float coatSpec = b.Solid * (ca / caw) * (ca / caw);
+						Lo += D_GGX(max(dot(N, H), 0.0), cr) * V_Smith(NdotV, NdotLs, cr) * F_Schlick(max(dot(V, H), 0.0), vec3(0.04)).x * gCoat * coatSpec * NdotLs * Le;
 					}
 				}
 				continue;
@@ -496,6 +502,51 @@ void main() {
 	WriteSurface(N, V, F0, roughness, albedo, metallic);
 #endif
 	oEntity = P.Entity;
+}
+)GLSL";
+
+		// Depth of field: gathers a disk as big as the blur of each pixel (circle of confusion from the depth)
+		const char* kDofFS = R"GLSL(
+layout(location = 0) in vec2 vNDC;
+layout(location = 0) out vec4 oColor;
+layout(set = 0, binding = 0) uniform sampler2D tColor;
+layout(set = 0, binding = 1) uniform sampler2D tDepth;
+layout(push_constant) uniform Push { vec4 A; vec4 B; vec4 C; ivec4 Flags; } P;   // A: texel xy, focus, lens  B: near, far, pixels per unit of slope, max radius
+float ViewZ(vec2 uv) {
+	float z = textureLod(tDepth, uv, 0.0).r;
+	float n = P.C.x != 0.0 ? z * 2.0 - 1.0 : z;
+	if (z >= 1.0) return P.B.y;
+	return 2.0 * P.B.x * P.B.y / (P.B.y + P.B.x - n * (P.B.y - P.B.x));
+}
+// Blur radius in pixels: negative in front of the focal plane
+float Coc(float z) { return clamp(P.A.w * (z - P.A.z) / max(z, 1e-3) / P.A.z * P.B.z, -P.B.w, P.B.w); }
+void main() {
+	vec2 vUV = vNDC * 0.5 + 0.5;
+	float zc = ViewZ(vUV), cc = Coc(zc);
+	vec4 sum = textureLod(tColor, vUV, 0.0);
+	float total = 1.0;
+	// Around a sharp pixel: something blurred in front may cover it
+	float reach = P.B.w;
+	float blades = float(P.Flags.x);
+	float r0 = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715)))) * 6.2831853;
+	const int N = 64;
+	for (int i = 0; i < N; i++) {
+		float r = sqrt((float(i) + 0.5) / float(N)), th = float(i) * 2.39996323 + r0;
+		float shape = 1.0;
+		if (blades >= 3.0) {
+			float seg = 6.2831853 / blades;
+			shape = cos(seg * 0.5) / cos(mod(th, seg) - seg * 0.5);
+		}
+		float d = r * reach;
+		vec2 uv = vUV + vec2(cos(th), sin(th)) * d * shape * P.A.xy;
+		float z = ViewZ(uv), c = Coc(z);
+		// Background does not bleed over what is in front of it
+		float size = z > zc ? min(abs(c), abs(cc) * 2.0) : abs(c);
+		float w = smoothstep(d - 1.0, d + 1.0, size);
+		sum += mix(sum / total, textureLod(tColor, uv, 0.0), w);
+		total += 1.0;
+	}
+	oColor = sum / total;
 }
 )GLSL";
 
@@ -1239,8 +1290,16 @@ void main() {
 			return gpu;
 		}
 
+		// Geometry buffers are also inputs of the BVH and read by the ray tracing shaders
+		VkBufferUsageFlags RayTracingUsage() {
+			return VulkanContext::Get().HasRayTracing() ? VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT | VK_BUFFER_USAGE_STORAGE_BUFFER_BIT |
+				VK_BUFFER_USAGE_ACCELERATION_STRUCTURE_BUILD_INPUT_READ_ONLY_BIT_KHR : 0;
+		}
+		uint64_t NextMeshKey() { static uint64_t key = 0; return ++key; }
+
 		struct GPUMesh {
 			Buffer Vertices, Indices, Bones;
+			uint64_t Key = NextMeshKey();
 			uint32_t IndexCount = 0;
 			size_t VertexCount = 0;
 			uint64_t LastUsed = 0;
@@ -1277,7 +1336,7 @@ void main() {
 			Ref<VulkanTexture2D> GITrace, GIHistory[2], GIFilter;   // screen-space GI (half resolution, on demand)
 			bool GIValid = false;
 			glm::mat4 GIPrevViewProj{ 1.0f };
-			Ref<VulkanTexture2D> Flare;
+			Ref<VulkanTexture2D> Flare, Blur;                  // lens flare, depth of field
 			std::vector<Ref<VulkanTexture2D>> Bloom;
 			uint32_t Width = 0, Height = 0;
 			FrameResources Frames[kFramesInFlight];
@@ -1298,6 +1357,7 @@ void main() {
 			VkPipeline BloomDownPipe = VK_NULL_HANDLE, BloomUpPipe = VK_NULL_HANDLE, CompositePipe = VK_NULL_HANDLE;
 			VkPipeline SSRPipe = VK_NULL_HANDLE, SSRApplyPipe = VK_NULL_HANDLE;
 			VkPipeline SSGIPipe = VK_NULL_HANDLE, SSGIApplyPipe = VK_NULL_HANDLE, FlarePipe = VK_NULL_HANDLE;
+			VkPipeline DofPipe = VK_NULL_HANDLE, PresentPipe = VK_NULL_HANDLE;   // PresentPipe: path traced image to the attachments
 			VkDescriptorSetLayout SSRSetLayout = VK_NULL_HANDLE;
 			VkPipelineLayout SSRLayout = VK_NULL_HANDLE;
 			VkPipeline Pipes2D[48] = {};
@@ -1319,6 +1379,9 @@ void main() {
 			Ref<VulkanTexture2D> Env;
 			std::string EnvPath;
 			float EnvMips = 1.0f;
+			std::vector<float> EnvLuminance;               // what the path tracer samples the environment with
+			uint32_t EnvLumW = 0, EnvLumH = 0;
+			bool EnvLumDirty = true;
 
 			std::unordered_map<const Mesh*, GPUMesh> Meshes;
 			uint64_t FrameCounter = 0;
@@ -1750,6 +1813,31 @@ void main() {
 					d.Layout = r.PostLayout;
 					r.FlarePipe = CreatePipeline(d);
 				}
+				VkShaderModule dofFS = Module(Compile(std::string("#version 450\n") + kDofFS, shaderc_fragment_shader, "dof.frag"));
+				if (dofFS) {
+					PipelineDesc d;
+					d.VS = postVS; d.FS = dofFS;
+					d.Colors = { kHDRFormat };
+					d.Layout = r.PostLayout;
+					r.DofPipe = CreatePipeline(d);
+					vkDestroyShaderModule(dev, dofFS, nullptr);
+				}
+				if (ctx.HasRayTracing()) {
+					VkShaderModule vs = Module(Compile(PathTracerShaders::kPresentVS, shaderc_vertex_shader, "pt_present.vert"));
+					VkShaderModule fs = Module(Compile(PathTracerShaders::kPresentFS, shaderc_fragment_shader, "pt_present.frag"));
+					if (vs && fs) {
+						PipelineDesc d;
+						d.VS = vs; d.FS = fs;
+						d.Colors = { kHDRFormat, kEntityFormat };
+						d.WriteEntity = true;
+						d.Depth = kDepthFormat;
+						d.DepthTest = true; d.DepthWrite = true;
+						d.DepthCompare = VK_COMPARE_OP_ALWAYS;
+						d.Layout = r.PostLayout;
+						r.PresentPipe = CreatePipeline(d);
+					}
+					for (VkShaderModule m : { vs, fs }) if (m) vkDestroyShaderModule(dev, m, nullptr);
+				}
 				for (VkShaderModule m : { ssrFS, applyFS, giFS, flareFS }) if (m) vkDestroyShaderModule(dev, m, nullptr);
 			}
 			for (VkShaderModule m : { localVS, localSkinVS }) if (m) vkDestroyShaderModule(dev, m, nullptr);
@@ -1874,6 +1962,8 @@ void main() {
 			if (path == r.EnvPath) return;
 			r.EnvPath = path;
 			r.Env.reset();
+			r.EnvLuminance.clear();
+			r.EnvLumDirty = true;
 			if (path.empty()) return;
 			int w = 0, h = 0, c = 0;
 			stbi_set_flip_vertically_on_load_thread(0);
@@ -1896,6 +1986,22 @@ void main() {
 					for (int k = 0; k < 4; k++) half[(static_cast<size_t>(y) * dw + x) * 4 + k] = glm::packHalf1x16(std::min(sum[k], 60000.0f));
 				}
 			stbi_image_free(data);
+			{
+				const int lumStep = std::max(1, dw / 1024);
+				r.EnvLumW = static_cast<uint32_t>(dw / lumStep);
+				r.EnvLumH = static_cast<uint32_t>(dh / lumStep);
+				r.EnvLuminance.assign(static_cast<size_t>(r.EnvLumW) * r.EnvLumH, 0.0f);
+				for (uint32_t y = 0; y < r.EnvLumH; y++)
+					for (uint32_t x = 0; x < r.EnvLumW; x++) {
+						float sum = 0.0f;
+						for (int sy = 0; sy < lumStep; sy++)
+							for (int sx = 0; sx < lumStep; sx++) {
+								const uint16_t* p = &half[((static_cast<size_t>(y) * lumStep + sy) * dw + static_cast<size_t>(x) * lumStep + sx) * 4];
+								sum += glm::dot(glm::vec3(glm::unpackHalf1x16(p[0]), glm::unpackHalf1x16(p[1]), glm::unpackHalf1x16(p[2])), glm::vec3(0.2126f, 0.7152f, 0.0722f));
+							}
+						r.EnvLuminance[static_cast<size_t>(y) * r.EnvLumW + x] = sum / static_cast<float>(lumStep * lumStep);
+					}
+			}
 			RHI::TextureDesc desc(dw, dh, RHI::TextureFormat::RGBA16F);
 			desc.GenerateMipmaps = true;
 			r.Env = CreateRef<VulkanTexture2D>(desc, half.data(), half.size() * sizeof(uint16_t));
@@ -1915,6 +2021,7 @@ void main() {
 			t.SceneColor.reset();
 			t.Bloom.clear();
 			t.Flare.reset();
+			t.Blur.reset();
 			t.GITrace.reset(); t.GIHistory[0].reset(); t.GIHistory[1].reset(); t.GIFilter.reset();
 			t.GIValid = false;
 			if (t.HDR) {
@@ -1967,7 +2074,7 @@ void main() {
 			Buffer& b = g.Dynamic[slot];
 			if (b.Size < size || g.VertexCount != mesh.GetVertices().size()) {
 				DestroyBuffer(b);
-				b = CreateBuffer(size, VK_BUFFER_USAGE_VERTEX_BUFFER_BIT, VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT);
+				b = CreateBuffer(size, VK_BUFFER_USAGE_VERTEX_BUFFER_BIT | RayTracingUsage(), VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT);
 				g.DynamicVersion[slot] = 0;
 			}
 			if (g.DynamicVersion[slot] != mesh.GetVertexVersion()) {
@@ -1976,7 +2083,8 @@ void main() {
 			}
 			if (g.IndexVersion != mesh.GetIndexVersion() || g.IndexCount != mesh.GetIndices().size()) {
 				DestroyBuffer(g.Indices);
-				g.Indices = UploadStatic(mesh.GetIndices().data(), mesh.GetIndices().size() * sizeof(uint32_t), VK_BUFFER_USAGE_INDEX_BUFFER_BIT);
+				g.Indices = UploadStatic(mesh.GetIndices().data(), mesh.GetIndices().size() * sizeof(uint32_t), VK_BUFFER_USAGE_INDEX_BUFFER_BIT | RayTracingUsage());
+				g.Key = NextMeshKey();   // other triangles: other BVH
 				g.IndexVersion = mesh.GetIndexVersion();
 			}
 			g.Vertices = b;
@@ -2005,13 +2113,13 @@ void main() {
 			if (it != r.Meshes.end()) { it->second.LastUsed = r.FrameCounter; return &it->second; }
 			if (mesh.GetVertices().empty() || mesh.GetIndices().empty()) return nullptr;
 			GPUMesh g;
-			g.Vertices = UploadStatic(mesh.GetVertices().data(), mesh.GetVertices().size() * sizeof(Vertex), VK_BUFFER_USAGE_VERTEX_BUFFER_BIT);
-			g.Indices = UploadStatic(mesh.GetIndices().data(), mesh.GetIndices().size() * sizeof(uint32_t), VK_BUFFER_USAGE_INDEX_BUFFER_BIT);
+			g.Vertices = UploadStatic(mesh.GetVertices().data(), mesh.GetVertices().size() * sizeof(Vertex), VK_BUFFER_USAGE_VERTEX_BUFFER_BIT | RayTracingUsage());
+			g.Indices = UploadStatic(mesh.GetIndices().data(), mesh.GetIndices().size() * sizeof(uint32_t), VK_BUFFER_USAGE_INDEX_BUFFER_BIT | RayTracingUsage());
 			if (mesh.IsSkinned() && mesh.GetBoneIDs().size() == mesh.GetVertices().size()) {
 				struct BoneVertex { glm::ivec4 IDs; glm::vec4 Weights; };
 				std::vector<BoneVertex> bones(mesh.GetVertices().size());
 				for (size_t i = 0; i < bones.size(); i++) bones[i] = { mesh.GetBoneIDs()[i], mesh.GetBoneWeights()[i] };
-				g.Bones = UploadStatic(bones.data(), bones.size() * sizeof(BoneVertex), VK_BUFFER_USAGE_VERTEX_BUFFER_BIT);
+				g.Bones = UploadStatic(bones.data(), bones.size() * sizeof(BoneVertex), VK_BUFFER_USAGE_VERTEX_BUFFER_BIT | RayTracingUsage());
 			}
 			g.IndexCount = static_cast<uint32_t>(mesh.GetIndices().size());
 			g.VertexCount = mesh.GetVertices().size();
@@ -2079,7 +2187,7 @@ void main() {
 
 		// Fills a GPU material from the engine's material data; returns the texture set
 		template<typename UniformData>
-		VkDescriptorSet FillMaterial(GPUMaterial& out, const UniformData& u, const Ref<MaterialAsset>& asset) {
+		VkDescriptorSet FillMaterial(GPUMaterial& out, const UniformData& u, const Ref<MaterialAsset>& asset, VulkanTexture2D** outTextures = nullptr) {
 			out.Albedo = u.Albedo;
 			out.Emission = glm::vec4(u.EmissionColor * u.EmissionIntensity, u.RoughnessMultiplier);
 			out.Params = glm::vec4(u.Metallic, u.Roughness, u.NormalIntensity, u.Specular);
@@ -2100,11 +2208,13 @@ void main() {
 			int layeredFlags = (u.LayeredUseMetallic ? 1 : 0) | (u.LayeredUseRoughness ? 2 : 0) | (u.LayeredUseAO ? 4 : 0) |
 				((u.LayeredMetallicChannel & 3) << 4) | ((u.LayeredRoughnessChannel & 3) << 6) | ((u.LayeredAOChannel & 3) << 8);
 			out.Maps2 = glm::ivec4(tex[4] != nullptr, tex[5] != nullptr, tex[6] != nullptr, layeredFlags);
+			if (outTextures) for (int i = 0; i < 7; i++) outTextures[i] = tex[i];
 			return MaterialSet(tex, 7, true);
 		}
 
 		// Graph material of an asset for this draw (null pipeline = use the classic path)
-		struct GraphBinding { VkPipeline Pipeline = VK_NULL_HANDLE, BackFaces = VK_NULL_HANDLE; VkDescriptorSet Textures = VK_NULL_HANDLE; uint32_t ParamsOffset = 0; bool Forward = false; };
+		struct GraphBinding { VkPipeline Pipeline = VK_NULL_HANDLE, BackFaces = VK_NULL_HANDLE; VkDescriptorSet Textures = VK_NULL_HANDLE; uint32_t ParamsOffset = 0; bool Forward = false;
+			const MaterialGraph::CompiledGraph* Compiled = nullptr; uint32_t ParamsSize = 0; VulkanTexture2D* Tex[MaterialGraph::kMaxGraphTextures] = {}; };   // path tracer
 
 		void BindViewport(VkCommandBuffer cmd, uint32_t w, uint32_t h) {
 			// Positive height: NDC -1 -> row 0, so image rows match the GL framebuffer
@@ -2530,6 +2640,19 @@ void main() {
 
 		EnsureTargets(vt, W, H);
 		UpdateEnvironment();
+		// Path traced views: the raster engine draws until its pipeline is compiled
+		const PostProcessConfig& settings = PostProcessRenderer::GetConfig();
+		VulkanPathTracer& tracer = VulkanPathTracer::Get();
+		const bool pathTrace = view.ViewID < kPreviewFirstView && view.PostProcess && r.PresentPipe &&
+			RenderPipelineRegistry::GetActive()->GetType() == RenderEngineType::PathTracer && tracer.Prepare();
+		if (pathTrace && r.EnvLumDirty) {
+			r.EnvLumDirty = false;
+			tracer.SetEnvironment(r.EnvLuminance.empty() ? 0 : r.EnvLumW, r.EnvLumH, r.EnvLuminance);
+		}
+		if (!pathTrace && view.ViewID < kPreviewFirstView) tracer.ResetView(view.ViewID);
+		std::vector<PathTraceItem> traced;
+		std::unordered_map<int, float> radianceOf;   // entity -> average emitted light
+		uint32_t punctualCount = 0;
 		vkResetDescriptorPool(dev, fr.Pool, 0);
 
 		// ---- Gather lights ----
@@ -2551,6 +2674,18 @@ void main() {
 				l.DirType = glm::vec4(-glm::normalize(glm::vec3(world[2])), static_cast<float>(type));
 				l.Color = glm::vec4(lc.GetColor(), lc.GetIntensity());
 				l.Cone = glm::vec4(std::cos(glm::radians(lc.GetInnerConeAngle())), std::cos(glm::radians(lc.GetOuterConeAngle())), -1.0f, 0.0f);
+				if (pathTrace) {
+					l.Cone.w = lc.GetCastShadows() ? 0.0f : 1.0f;
+					// The mesh around the light (a bulb) does not block it
+					if (type != 0 && entity.HasComponent<MeshComponent>() && entity.GetComponent<MeshComponent>().MeshModel)
+						for (const auto& mesh : entity.GetComponent<MeshComponent>().MeshModel->GetMeshes()) {
+							glm::vec3 mn, mx;
+							Mesh::TransformAABB(world, mesh->GetAABBMin(), mesh->GetAABBMax(), mn, mx);
+							const glm::vec3 p = glm::vec3(world[3]);
+							if (glm::all(glm::greaterThanEqual(p, mn)) && glm::all(glm::lessThanEqual(p, mx)))
+								l.Axis.w = std::max(l.Axis.w, glm::length(glm::max(p - mn, mx - p)) * 1.02f);
+						}
+				}
 				if ((type == 1 || type == 2) && lc.GetCastShadows() && view.Shadows)
 					localCandidates.push_back({ static_cast<int>(lights.size()), glm::length(glm::vec3(world[3]) - view.CameraPosition), lc.GetOuterConeAngle(), static_cast<int>(e) });
 				// Shadowed sun: the light flagged as sun, else the first shadow-casting directional light
@@ -2561,11 +2696,16 @@ void main() {
 				lights.push_back(l);
 				if (lights.size() >= 1024) break;
 			}
+			punctualCount = static_cast<uint32_t>(lights.size());
 			// Emissive meshes light the scene too
 			std::vector<LightEntry> emissive;
 			LightSystem::CollectEmissive(&scene, emissive);
 			for (const LightEntry& entry : emissive) {
 				const LightProperties& p = entry.Properties;
+				if (pathTrace) {
+					float& radiance = radianceOf[static_cast<int>(entry.EntityHandle)];
+					radiance = std::max(radiance, glm::dot(p.Color, glm::vec3(0.2126f, 0.7152f, 0.0722f)) * p.Intensity);
+				}
 				GPULight l;
 				l.PosRange = glm::vec4(entry.WorldPosition, p.Range);
 				l.DirType = glm::vec4(p.BoxAxisX, 3.0f);
@@ -2597,20 +2737,77 @@ void main() {
 			MaterialGraph::GraphRuntime* runtime = asset ? asset->GetGraphRuntime() : nullptr;
 			if (!runtime || !runtime->GetCompiled().IsValid() || !asset->GetNodeGraph()) return gb;
 			gb.Forward = runtime->IsForward();
-			const GraphPipeline& gp = GetGraphPipeline(runtime->GetCompiled(), gb.Forward, skinned);
-			gb.Pipeline = gp.Pipeline;
-			gb.BackFaces = gp.BackFaces;
-			if (!gb.Pipeline) return gb;
+			if (pathTrace) gb.Compiled = &runtime->GetCompiled();
+			else {
+				const GraphPipeline& gp = GetGraphPipeline(runtime->GetCompiled(), gb.Forward, skinned);
+				gb.Pipeline = gp.Pipeline;
+				gb.BackFaces = gp.BackFaces;
+				if (!gb.Pipeline) return gb;
+			}
 			runtime->GatherData(*asset->GetNodeGraph(), instance ? &instance->GetGraphParameters() : nullptr, paramScratch, texScratch);
 			const size_t aligned = (graphParams.size() + r.StorageAlign - 1) / r.StorageAlign * r.StorageAlign;
 			graphParams.resize(aligned + paramScratch.size() * sizeof(glm::vec4));
 			std::memcpy(graphParams.data() + aligned, paramScratch.data(), paramScratch.size() * sizeof(glm::vec4));
 			gb.ParamsOffset = static_cast<uint32_t>(aligned);
+			gb.ParamsSize = static_cast<uint32_t>(paramScratch.size() * sizeof(glm::vec4));
 			VulkanTexture2D* tex[MaterialGraph::kMaxGraphTextures] = {};
 			for (size_t i = 0; i < texScratch.size() && i < MaterialGraph::kMaxGraphTextures; i++) tex[i] = VkTex(texScratch[i]);
+			if (pathTrace) {
+				for (int i = 0; i < MaterialGraph::kMaxGraphTextures; i++) gb.Tex[i] = tex[i];
+				return gb;
+			}
 			gb.Textures = MaterialSet(tex, MaterialGraph::kMaxGraphTextures, false);
 			return gb;
 		};
+
+		// Mesh of the path tracer
+		std::unordered_map<int, std::vector<VulkanTexture2D*>> classicTextures;   // by material index
+		auto addTraced = [&](const Mesh& mesh, const GPUMesh& g, const DrawItem& d, uint32_t sub, uint32_t boneCount, const GraphBinding& gb, int material) {
+			PathTraceItem t;
+			t.Source = &mesh;
+			t.MeshKey = g.Key;
+			t.Vertices = g.Vertices.Handle;
+			t.Indices = g.Indices.Handle;
+			t.VertexCount = static_cast<uint32_t>(g.VertexCount);
+			t.IndexCount = g.IndexCount;
+			if (g.IndexVersion != 0) {
+				t.Dynamic = true;
+				t.Version = mesh.GetVertexVersion();
+				const uint32_t other = (ctx.GetFrameIndex() + 1) % kFramesInFlight;
+				if (g.Dynamic[other].Handle && g.Dynamic[other].Size >= g.VertexCount * sizeof(Vertex) && g.DynamicVersion[other] != 0) t.PrevVertices = g.Dynamic[other].Handle;
+			}
+			t.Model = d.Model;
+			t.Entity = d.Entity;
+			t.SubKey = sub;
+			t.Skinned = d.Skinned;
+			t.Bones = d.Skinned ? g.Bones.Handle : VK_NULL_HANDLE;
+			t.BoneOffset = static_cast<uint32_t>(d.BoneOffset);
+			t.BoneCount = boneCount;
+			bool glows = false;
+			if (gb.Compiled) {
+				t.Graph = gb.Compiled;
+				t.ParamsOffset = gb.ParamsOffset;
+				t.ParamsSize = gb.ParamsSize;
+				for (int i = 0; i < MaterialGraph::kMaxGraphTextures && i < 12; i++) t.Textures[i] = gb.Tex[i];
+				glows = gb.Compiled->Emissive;
+			}
+			else {
+				const GPUMaterial& gm = materials[material];
+				t.Material = material;
+				if (auto it = classicTextures.find(material); it != classicTextures.end())
+					for (size_t i = 0; i < it->second.size() && i < 12; i++) t.Textures[i] = it->second[i];
+				t.ClassicAlpha = gm.Albedo.a < 0.999f;
+				if (t.Textures[0]) {
+					const auto format = t.Textures[0]->GetFormat();
+					t.ClassicAlpha |= format == RHI::TextureFormat::RGBA8 || format == RHI::TextureFormat::SRGBA8 || format == RHI::TextureFormat::BC3 ||
+						format == RHI::TextureFormat::BC3_SRGB || format == RHI::TextureFormat::BC7 || format == RHI::TextureFormat::BC7_SRGB;
+				}
+				glows = gm.Emission.r + gm.Emission.g + gm.Emission.b > 0.0f;
+			}
+			if (glows) if (auto it = radianceOf.find(d.Entity); it != radianceOf.end()) t.Radiance = it->second;
+			traced.push_back(t);
+		};
+		VulkanTexture2D* classicScratch[7] = {};
 
 		auto meshView = scene.GetAllEntitiesWith<TransformComponent, MeshComponent>();
 		for (auto e : meshView) {
@@ -2619,10 +2816,12 @@ void main() {
 			if (!mc.MeshModel) continue;
 			const glm::mat4 world = scene.GetWorldTransform(entity);
 			int boneOffset = 0;
+			uint32_t boneCount = 0;
 			bool hasBones = false;
 			if (AnimatorComponent* animator = entity.HasComponent<AnimatorComponent>() ? &entity.GetComponent<AnimatorComponent>() : nullptr; animator && !animator->BoneMatrices.empty()) {
 				boneOffset = static_cast<int>(bones.size());
 				bones.insert(bones.end(), animator->BoneMatrices.begin(), animator->BoneMatrices.end());
+				boneCount = static_cast<uint32_t>(animator->BoneMatrices.size());
 				hasBones = true;
 			}
 
@@ -2635,8 +2834,9 @@ void main() {
 			if (matComp && matComp->Instance && !perSubmesh) {
 				GPUMaterial gm{};
 				entityAsset = matComp->Instance->GetBaseAsset();
-				entitySet = FillMaterial(gm, matComp->Instance->GetUniformData(), entityAsset);
+				entitySet = FillMaterial(gm, matComp->Instance->GetUniformData(), entityAsset, classicScratch);
 				entityMaterial = static_cast<int>(materials.size());
+				if (pathTrace) classicTextures[entityMaterial].assign(classicScratch, classicScratch + 7);
 				materials.push_back(gm);
 			}
 			GraphBinding entityGraph[2];   // static / skinned
@@ -2660,26 +2860,35 @@ void main() {
 				Mesh::TransformAABB(world, mesh->GetAABBMin(), mesh->GetAABBMax(), mn, mx);
 				d.BoundsCenter = (mn + mx) * 0.5f;
 				d.BoundsRadius = glm::length(mx - mn) * 0.5f;
-				if ((sunIndex >= 0 || !localCandidates.empty()) && view.Shadows && !transmissiveCaster) casters.push_back(d);
-				if (!mesh->IsSkinned() && !frustum.IntersectsAABB(mn, mx)) { stats.Culled++; continue; }
+				if (!pathTrace && (sunIndex >= 0 || !localCandidates.empty()) && view.Shadows && !transmissiveCaster) casters.push_back(d);
+				const bool visible = mesh->IsSkinned() || frustum.IntersectsAABB(mn, mx);
+				// (rays also find what the camera does not see)
+				if (!pathTrace && !mesh->IsSkinned() && !frustum.IntersectsAABB(mn, mx)) { stats.Culled++; continue; }
 				d.Material = entityMaterial;
 				d.Textures = entitySet;
 				GraphBinding gb;
 				if (perSubmesh) {
 					if (Ref<MaterialAsset> sub = mc.GetSubmeshMaterial(static_cast<uint32_t>(i))) {
 						gb = bindGraph(sub, nullptr, d.Skinned);
-						if (!gb.Pipeline) {
+						if (!gb.Pipeline && !gb.Compiled) {
 							GPUMaterial gm{};
-							d.Textures = FillMaterial(gm, sub->GetUniformData(), sub);
+							d.Textures = FillMaterial(gm, sub->GetUniformData(), sub, classicScratch);
 							d.Material = static_cast<int>(materials.size());
+							if (pathTrace) classicTextures[d.Material].assign(classicScratch, classicScratch + 7);
 							materials.push_back(gm);
 						}
 					}
 				}
 				else if (entityAsset && entityAsset->UsesNodeGraph()) {
 					GraphBinding& cached = entityGraph[d.Skinned ? 1 : 0];
-					if (!cached.Pipeline) cached = bindGraph(entityAsset, matComp->Instance.get(), d.Skinned);
+					if (!cached.Pipeline && !cached.Compiled) cached = bindGraph(entityAsset, matComp->Instance.get(), d.Skinned);
 					gb = cached;
+				}
+				if (pathTrace) {
+					addTraced(*mesh, *g, d, static_cast<uint32_t>(i), boneCount, gb, d.Material);
+					if (visible) draws.push_back(d);
+					else stats.Culled++;
+					continue;
 				}
 				if (gb.Pipeline) {
 					d.Pipeline = gb.Pipeline;
@@ -2709,11 +2918,12 @@ void main() {
 					if (it == graph.end()) it = graph.emplace(inst.get(), bindGraph(asset, inst.get(), false)).first;
 					gb = it->second;
 				}
-				if (!gb.Pipeline && inst) {
+				if (!gb.Pipeline && !gb.Compiled && inst) {
 					auto it = classic.find(inst.get());
 					if (it == classic.end()) {
 						GPUMaterial gm{};
-						const VkDescriptorSet s = FillMaterial(gm, inst->GetUniformData(), asset);
+						const VkDescriptorSet s = FillMaterial(gm, inst->GetUniformData(), asset, classicScratch);
+						if (pathTrace) classicTextures[static_cast<int>(materials.size())].assign(classicScratch, classicScratch + 7);
 						it = classic.emplace(inst.get(), std::make_pair(static_cast<int>(materials.size()), s)).first;
 						materials.push_back(gm);
 					}
@@ -2731,6 +2941,12 @@ void main() {
 					d.Entity = entityID;
 					d.BoundsCenter = (mn + mx) * 0.5f;
 					d.BoundsRadius = glm::length(mx - mn) * 0.5f;
+					if (pathTrace) {
+						addTraced(*mesh, *g, d, 0x10000u + static_cast<uint32_t>(&mesh - model->GetMeshes().data()), 0, gb, material);
+						if (frustum.IntersectsAABB(mn, mx)) draws.push_back(d);
+						else stats.Culled++;
+						continue;
+					}
 					if ((sunIndex >= 0 || !localCandidates.empty()) && view.Shadows) casters.push_back(d);
 					if (!frustum.IntersectsAABB(mn, mx)) { stats.Culled++; continue; }
 					d.Material = material;
@@ -2896,10 +3112,11 @@ void main() {
 		if (vertices2D.empty()) vertices2D.resize(64);
 
 		fr.Frame.Ensure(sizeof(FrameUBO), VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT);
-		fr.Lights.Ensure(lights.size() * sizeof(GPULight), VK_BUFFER_USAGE_STORAGE_BUFFER_BIT);
-		fr.Bones.Ensure(bones.size() * sizeof(glm::mat4), VK_BUFFER_USAGE_STORAGE_BUFFER_BIT);
-		fr.Materials.Ensure(materials.size() * sizeof(GPUMaterial), VK_BUFFER_USAGE_STORAGE_BUFFER_BIT);
-		fr.GraphParams.Ensure(graphParams.size(), VK_BUFFER_USAGE_STORAGE_BUFFER_BIT);
+		fr.Lights.Ensure(lights.size() * sizeof(GPULight), VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_SRC_BIT);
+		const VkBufferUsageFlags addressable = ctx.HasRayTracing() ? VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT | VK_BUFFER_USAGE_TRANSFER_SRC_BIT : VK_BUFFER_USAGE_STORAGE_BUFFER_BIT;
+		fr.Bones.Ensure(bones.size() * sizeof(glm::mat4), addressable);
+		fr.Materials.Ensure(materials.size() * sizeof(GPUMaterial), VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_SRC_BIT);
+		fr.GraphParams.Ensure(graphParams.size(), addressable);
 		fr.Vertices2D.Ensure(vertices2D.size(), VK_BUFFER_USAGE_VERTEX_BUFFER_BIT);
 		fr.LocalShadows.Ensure(localShadows.size() * sizeof(GPULocalShadow), VK_BUFFER_USAGE_STORAGE_BUFFER_BIT);
 		std::memcpy(fr.LocalShadows.Buf.Memory.Mapped, localShadows.data(), localShadows.size() * sizeof(GPULocalShadow));
@@ -3050,6 +3267,49 @@ void main() {
 			r.LocalShadow->Transition(cmd, VK_IMAGE_LAYOUT_DEPTH_STENCIL_READ_ONLY_OPTIMAL);
 		}
 
+		// Lighting by rays: fills the HDR image, the entities and the depth
+		bool tracedView = false;
+		if (pathTrace) {
+			PathTraceInput in;
+			in.View = view.ViewID;
+			in.Width = W;
+			in.Height = H;
+			in.ViewMatrix = view.View;
+			in.Projection = view.Projection;
+			in.CameraPosition = view.CameraPosition;
+			in.DrawSky = view.DrawSky;
+			in.Background = view.Background;
+			in.LensRadius = view.LensRadius;
+			in.FocusDistance = view.LensFocus;
+			in.Blades = view.LensBlades;
+			in.Items = &traced;
+			in.Lights = fr.Lights.Buf.Handle;
+			in.Materials = fr.Materials.Buf.Handle;
+			in.GraphParams = fr.GraphParams.Buf.Handle;
+			in.Bones = fr.Bones.Buf.Handle;
+			in.GraphParamsData = graphParams.data();
+			in.GraphParamsSize = graphParams.size();
+			in.LightsData = lights.data();
+			in.LightsSize = lights.size() * sizeof(GPULight);
+			in.MaterialsData = materials.data();
+			in.MaterialsSize = materials.size() * sizeof(GPUMaterial);
+			in.BonesData = bones.data();
+			in.BonesSize = bones.size() * sizeof(glm::mat4);
+			in.PunctualCount = punctualCount;
+			in.LightCount = static_cast<uint32_t>(stats.Lights);
+			in.Environment = r.Env.get();
+			in.EnvIntensity = frame.EnvParams.x;
+			in.EnvRotation = frame.EnvParams.y;
+			in.EnvMips = r.EnvMips;
+			in.EmissiveLighting = settings.EmissiveLighting;
+			in.EmissiveIntensity = settings.EmissiveLightIntensity;
+			tracedView = tracer.Render(cmd, in);
+			if (tracedView) {
+				const VulkanPathTracer::Statistics& ts = tracer.GetStatistics();
+				if (mainView) { stats.Meshes = ts.Instances; stats.Triangles = ts.Triangles; stats.PathSamples = ts.Samples; stats.PathCompiling = ts.Compiling; stats.PathTraced = true; }
+			}
+		}
+
 		// 2. Opaque HDR pass
 		vt.HDR->Transition(cmd, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL);
 		vt.Entity->Transition(cmd, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL);
@@ -3068,17 +3328,26 @@ void main() {
 		hdrColors[1].clearValue.color.int32[0] = -1;
 		VkRenderingAttachmentInfo depth = Attachment(vt.Depth.get(), VK_IMAGE_LAYOUT_DEPTH_ATTACHMENT_OPTIMAL, true);
 		depth.clearValue.depthStencil = { 1.0f, 0 };
-		BeginPass(cmd, W, H, hdrColors, 5, &depth);
-		vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, r.Layout, 0, 1, &fr.Set0, 0, nullptr);
-		drawMeshes(draws);
-		stats.Meshes = static_cast<uint32_t>(draws.size() + transparent.size());
-		if (view.DrawSky) { vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, r.SkyPipe); vkCmdDraw(cmd, 3, 1, 0, 0); }
+		if (tracedView) {
+			BeginPass(cmd, W, H, hdrColors, 2, &depth);
+			vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, r.PresentPipe);
+			VkDescriptorSet set = PostSet(fr, tracer.GetColor(view.ViewID), tracer.GetAux(view.ViewID));
+			vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, r.PostLayout, 0, 1, &set, 0, nullptr);
+			vkCmdDraw(cmd, 3, 1, 0, 0);
+		}
+		else {
+			BeginPass(cmd, W, H, hdrColors, 5, &depth);
+			vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, r.Layout, 0, 1, &fr.Set0, 0, nullptr);
+			if (!pathTrace) drawMeshes(draws);
+			stats.Meshes = static_cast<uint32_t>(draws.size() + transparent.size());
+		}
+		if (!tracedView && view.DrawSky) { vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, r.SkyPipe); vkCmdDraw(cmd, 3, 1, 0, 0); }
 		vkCmdEndRendering(cmd);
 
 		const PostProcessConfig& ppConfig = PostProcessRenderer::GetConfig();
 
 		// 2a. Screen-space global illumination: one diffuse bounce of what the view shows
-		if (view.PostProcess && ppConfig.EnableSSGI && r.SSGIPipe && r.SSGIApplyPipe && W >= 32 && H >= 32) {
+		if (!pathTrace && view.PostProcess && ppConfig.EnableSSGI && r.SSGIPipe && r.SSGIApplyPipe && W >= 32 && H >= 32) {
 			const uint32_t gw = W / 2, gh = H / 2;
 			if (!vt.GITrace) {
 				const RHI::TextureDesc desc = RHI::TextureDesc::RenderTarget(gw, gh, RHI::TextureFormat::RGBA16F);
@@ -3143,7 +3412,7 @@ void main() {
 		else vt.GIValid = false;
 
 		// 2b. Screen-space reflections of the opaque scene (march + filtered add onto the HDR image)
-		const bool ssr = view.PostProcess && ppConfig.EnableSSR && r.SSRPipe && r.SSRApplyPipe && W >= 16 && H >= 16;
+		const bool ssr = !pathTrace && view.PostProcess && ppConfig.EnableSSR && r.SSRPipe && r.SSRApplyPipe && W >= 16 && H >= 16;
 		if (ssr) {
 			CopySceneColor(cmd, vt);
 			vt.NormalRough->Transition(cmd, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
@@ -3212,6 +3481,30 @@ void main() {
 			drawMeshes(transparent);
 			if (scene2D) Draw2D(cmd, fr, m_2DBatches, offsets2D, false, stats);
 			vkCmdEndRendering(cmd);
+		}
+
+		// 3b. Depth of field (path traced images that have settled already have the real lens blur)
+		if (view.LensRadius > 0.0f && view.PostProcess && r.DofPipe && W >= 16 && H >= 16 && view.Projection[3][3] < 0.5f &&
+			!(tracedView && tracer.LensResolved(view.ViewID))) {
+			if (!vt.Blur) vt.Blur = CreateRef<VulkanTexture2D>(RHI::TextureDesc::RenderTarget(W, H, RHI::TextureFormat::RGBA16F));
+			vt.HDR->Transition(cmd, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
+			vt.Depth->Transition(cmd, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
+			vt.Blur->Transition(cmd, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL);
+			VkRenderingAttachmentInfo a = Attachment(vt.Blur.get(), VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, true);
+			BeginPass(cmd, W, H, &a, 1, nullptr);
+			vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, r.DofPipe);
+			VkDescriptorSet set = PostSet(fr, vt.HDR.get(), vt.Depth.get());
+			vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, r.PostLayout, 0, 1, &set, 0, nullptr);
+			const float A = view.Projection[2][2], B = view.Projection[3][2];
+			const float nearZ = B / (A - 1.0f), farZ = B / (A + 1.0f);
+			PostPush push{ glm::vec4(1.0f / W, 1.0f / H, std::max(view.LensFocus, 0.01f), view.LensRadius),
+				glm::vec4(nearZ, farZ, 0.5f * static_cast<float>(H) * std::abs(view.Projection[1][1]), static_cast<float>(H) * 0.03f),
+				glm::vec4(ctx.HasDepthClipControl() ? 1.0f : 0.0f, 0.0f, 0.0f, 0.0f), glm::ivec4(view.LensBlades, 0, 0, 0) };
+			vkCmdPushConstants(cmd, r.PostLayout, VK_SHADER_STAGE_FRAGMENT_BIT, 0, sizeof(push), &push);
+			vkCmdDraw(cmd, 3, 1, 0, 0);
+			vkCmdEndRendering(cmd);
+			vt.Depth->Transition(cmd, VK_IMAGE_LAYOUT_DEPTH_ATTACHMENT_OPTIMAL);
+			std::swap(vt.HDR, vt.Blur);
 		}
 		vt.HDR->Transition(cmd, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
 

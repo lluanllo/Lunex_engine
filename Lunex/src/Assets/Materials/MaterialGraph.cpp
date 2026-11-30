@@ -236,7 +236,7 @@ namespace Lunex::MaterialGraph {
 				n.Inputs = { C("Color", glm::vec4(0.5f, 0.5f, 0.5f, 1.0f)), F("Density", 1.0f), F("Anisotropy", 0.0f, -1.0f, 1.0f),
 					C("Absorption Color", glm::vec4(0.0f, 0.0f, 0.0f, 1.0f)), F("Emission Strength", 0.0f), C("Emission Color", glm::vec4(1.0f)),
 					F("Blackbody Intensity", 0.0f, 0.0f, 1.0f), C("Blackbody Tint", glm::vec4(1.0f)), F("Temperature", 1000.0f) };
-			}).Description = "Volumes are not rendered by the raster engine yet (connect to Material Output > Volume)";
+			}).Description = "Rendered by the path tracer (connect to Material Output > Volume)";
 			reg(VolumeAbsorption, "Volume Absorption", "Shader", kShader, 160.0f, [](Node& n) {
 				n.Outputs = { Out("Volume", PinType::Shader) };
 				n.Inputs = { C("Color", glm::vec4(0.8f, 0.8f, 0.8f, 1.0f)), F("Density", 1.0f) };
@@ -284,7 +284,7 @@ namespace Lunex::MaterialGraph {
 				n.Properties["Only Local"] = "0";
 			});
 			ao.Toggles = { "Inside", "Only Local" };
-			ao.Description = "Screen-space AO is applied by the renderer; AO output = 1 in the raster engine";
+			ao.Description = "Ray traced in the path tracer; AO output = 1 in the raster engine";
 			auto& attr = reg(AttributeNode, "Attribute", "Input", kInput, 160.0f, [](Node& n) {
 				n.Outputs = { Out("Color", PinType::Color), Out("Vector", PinType::Vec3), Out("Fac", PinType::Float), Out("Alpha", PinType::Float) };
 				n.Properties["Name"] = "UVMap";
@@ -315,7 +315,7 @@ namespace Lunex::MaterialGraph {
 					Out("Is Transmission Ray", PinType::Float), Out("Ray Length", PinType::Float), Out("Ray Depth", PinType::Float),
 					Out("Diffuse Depth", PinType::Float), Out("Glossy Depth", PinType::Float), Out("Transparent Depth", PinType::Float),
 					Out("Transmission Depth", PinType::Float) };
-			}).Description = "Raster engine: only camera rays (Is Camera Ray = 1)";
+			}).Description = "What kind of ray hit the surface. Raster engine: only camera rays (Is Camera Ray = 1)";
 			reg(ObjectInfoNode, "Object Info", "Input", kInput, 160.0f, [](Node& n) {
 				n.Outputs = { Out("Location", PinType::Vec3), Out("Color", PinType::Color), Out("Alpha", PinType::Float), Out("Object Index", PinType::Float),
 					Out("Material Index", PinType::Float), Out("Random", PinType::Float), Out("Scale", PinType::Vec3) };

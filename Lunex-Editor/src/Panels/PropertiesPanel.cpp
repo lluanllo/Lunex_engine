@@ -669,6 +669,18 @@ namespace Lunex {
 			}
 
 			ComponentDrawer::EndIndent();
+
+			if (camera.GetProjectionType() == SceneCamera::ProjectionType::Perspective) {
+				ComponentDrawer::DrawSectionHeader("", "Depth of Field");
+				ComponentDrawer::BeginIndent();
+				PropertyCheckbox("Enabled##dof", component.DepthOfField, "Blur what is out of focus (Vulkan: real lens in the path tracer, post-process in the raster engine)");
+				if (component.DepthOfField) {
+					PropertyFloat("Focus Distance", component.FocusDistance, 0.05f, 0.01f, 100000.0f, "Distance from the camera that is sharp");
+					PropertyFloat("F-Stop", component.FStop, 0.05f, 0.05f, 64.0f, "Aperture: lower values blur more");
+					PropertyInt("Blades", component.ApertureBlades, 0.1f, 0, 12, "Shape of the blur (0 = round)");
+				}
+				ComponentDrawer::EndIndent();
+			}
 		});
 	}
 

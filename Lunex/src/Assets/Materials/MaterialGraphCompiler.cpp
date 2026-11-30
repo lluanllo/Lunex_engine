@@ -34,7 +34,21 @@ struct LnxBSDF {
 	float Coat; float CoatRoughness; float CoatIOR; vec3 CoatTint;
 	float Sheen; float SheenRoughness; vec3 SheenTint;
 	float Anisotropy; vec3 Tangent;
+	// Path tracer only (the raster engine approximates them with the fields above)
+	float Translucent; vec3 SubsurfaceRadius; vec3 SubsurfaceAlbedo;
+	vec3 VolAbsorption; vec3 VolScatter; vec3 VolEmission; float VolG;
 };
+
+// What only a ray tracer can answer: constants in the raster engine
+#ifndef LNX_RAYTRACING
+float lnx_ao(vec3 n, float dist, bool inside, bool local) { return 1.0; }
+vec3 lnx_bevel(vec3 n, float radius, int samples) { return n; }
+float lnx_wireframe(float size, bool pixels) { return 0.0; }
+float lnx_light_path(int i) { return i == 0 ? 1.0 : i == 7 ? length(LNX_POS - LNX_VIEWPOS) : 0.0; }
+#endif
+#ifndef LNX_CAMERAPOS
+#define LNX_CAMERAPOS LNX_VIEWPOS
+#endif
 
 LnxBSDF lnx_bsdf_default() {
 	LnxBSDF b;
@@ -44,6 +58,8 @@ LnxBSDF lnx_bsdf_default() {
 	b.Coat = 0.0; b.CoatRoughness = 0.03; b.CoatIOR = 1.5; b.CoatTint = vec3(1.0);
 	b.Sheen = 0.0; b.SheenRoughness = 0.5; b.SheenTint = vec3(1.0);
 	b.Anisotropy = 0.0; b.Tangent = vec3(1.0, 0.0, 0.0);
+	b.Translucent = 0.0; b.SubsurfaceRadius = vec3(0.05, 0.01, 0.005); b.SubsurfaceAlbedo = vec3(0.8);
+	b.VolAbsorption = vec3(0.0); b.VolScatter = vec3(0.0); b.VolEmission = vec3(0.0); b.VolG = 0.0;
 	return b;
 }
 
@@ -81,6 +97,13 @@ LnxBSDF lnx_bsdf_mix(LnxBSDF a, LnxBSDF b, float t) {
 	r.SheenTint = mix(a.SheenTint, b.SheenTint, t);
 	r.Anisotropy = mix(a.Anisotropy, b.Anisotropy, t);
 	r.Tangent = normalize((b.Anisotropy > a.Anisotropy ? b.Tangent : a.Tangent) + vec3(1e-6));
+	r.Translucent = mix(a.Translucent, b.Translucent, t);
+	r.SubsurfaceRadius = b.Subsurface.a > a.Subsurface.a ? b.SubsurfaceRadius : a.SubsurfaceRadius;
+	r.SubsurfaceAlbedo = b.Subsurface.a > a.Subsurface.a ? b.SubsurfaceAlbedo : a.SubsurfaceAlbedo;
+	r.VolAbsorption = mix(a.VolAbsorption, b.VolAbsorption, t);
+	r.VolScatter = mix(a.VolScatter, b.VolScatter, t);
+	r.VolEmission = mix(a.VolEmission, b.VolEmission, t);
+	r.VolG = b.VolScatter.x + b.VolScatter.y + b.VolScatter.z > a.VolScatter.x + a.VolScatter.y + a.VolScatter.z ? b.VolG : a.VolG;
 	return r;
 }
 
@@ -92,6 +115,9 @@ LnxBSDF lnx_bsdf_add(LnxBSDF a, LnxBSDF b) {
 	r.Coat = min(a.Coat + b.Coat, 1.0);
 	r.Sheen = min(a.Sheen + b.Sheen, 1.0);
 	r.Transmission = min(a.Transmission + b.Transmission, 1.0);
+	r.VolAbsorption = a.VolAbsorption + b.VolAbsorption;
+	r.VolScatter = a.VolScatter + b.VolScatter;
+	r.VolEmission = a.VolEmission + b.VolEmission;
 	return r;
 }
 
@@ -943,7 +969,19 @@ vec3 lnx_rotate_axis(vec3 v, vec3 axis, float angle) {
 
 			std::string Surface() {
 				if (const Node* out = m_Graph.FindNodeByType(MaterialOutput)) {
-					const std::string surface = In(*out, "Surface", T::BSDF);
+					std::string surface = In(*out, "Surface", T::BSDF);
+					const Pin* volume = out->FindInput("Volume");
+					if (volume && m_Graph.GetLinkInto(volume->PinID)) {
+						// Without a surface the boundary is invisible (Blender)
+						const Pin* sp = out->FindInput("Surface");
+						const bool only = !sp || !m_Graph.GetLinkInto(sp->PinID);
+						Line("LnxBSDF lnx_body = " + surface + ";");
+						if (only) Line("lnx_body.BaseColor = vec3(1.0); lnx_body.Specular = 0.0; lnx_body.Roughness = 0.0; lnx_body.Transmission = 1.0; lnx_body.Refract = 0.0; lnx_body.IOR = 1.0;");
+						Line("LnxBSDF lnx_inside = " + In(*out, "Volume", T::BSDF) + ";");
+						Line("lnx_body.VolAbsorption = lnx_inside.VolAbsorption; lnx_body.VolScatter = lnx_inside.VolScatter; lnx_body.VolEmission = lnx_inside.VolEmission; lnx_body.VolG = lnx_inside.VolG;");
+						surface = "lnx_body";
+						m_Transmission |= only;
+					}
 					const Pin* disp = out->FindInput("Displacement");
 					if (!disp || !m_Graph.GetLinkInto(disp->PinID)) return surface;
 					Line("LnxBSDF lnx_surface = " + surface + ";");
@@ -1195,6 +1233,8 @@ vec3 lnx_rotate_axis(vec3 v, vec3 axis, float angle) {
 						Line(b + ".Anisotropy = clamp(" + In(n, "Anisotropic", T::Float) + ", 0.0, 1.0);");
 						Line(b + ".Tangent = lnx_aniso_tangent(" + In(n, "Tangent", T::Vec3, "LNX_TBN[0]") + ", " + b + ".Normal, " + In(n, "Anisotropic Rotation", T::Float) + ");");
 					}
+					Line(b + ".SubsurfaceRadius = max(" + In(n, "Subsurface Radius", T::Vec3) + ", vec3(0.0)) * " + In(n, "Subsurface Scale", T::Float) + ";");
+					Line(b + ".SubsurfaceAlbedo = " + (customSss ? In(n, "Subsurface Color", T::Vec3) : b + ".BaseColor") + ";");
 					m_Transmission |= PinActive(n, "Transmission Weight", 0.001f, true);
 					m_PartialAlpha |= PinActive(n, "Alpha", 0.999f, false);
 					RegisterOut(n, "BSDF", T::BSDF);
@@ -1270,7 +1310,7 @@ vec3 lnx_rotate_axis(vec3 v, vec3 axis, float angle) {
 				if (t == TranslucentBSDF) {
 					const std::string b = closure("BSDF");
 					Line(b + ".BaseColor = " + In(n, "Color", T::Vec3) + "; " + b + ".Specular = 0.0; " + b + ".Roughness = 1.0;");
-					Line(b + ".Subsurface = vec4(vec3(1.0), 1.0);");
+					Line(b + ".Subsurface = vec4(vec3(1.0), 1.0); " + b + ".Translucent = 1.0;");
 					return;
 				}
 				if (t == SubsurfaceBSDF) {
@@ -1279,6 +1319,7 @@ vec3 lnx_rotate_axis(vec3 v, vec3 axis, float angle) {
 					Line(b + ".BaseColor = " + In(n, "Color", T::Vec3) + "; " + b + ".Roughness = clamp(" + In(n, "Roughness", T::Float) + ", 0.0, 1.0);");
 					Line("vec3 " + r + " = max(" + In(n, "Radius", T::Vec3) + ", vec3(0.0));");
 					Line(b + ".Subsurface = vec4(" + b + ".BaseColor * (" + r + " / max(max(" + r + ".x, " + r + ".y), max(" + r + ".z, 1e-4))), 1.0);");
+					Line(b + ".SubsurfaceRadius = " + r + " * " + In(n, "Scale", T::Float) + "; " + b + ".SubsurfaceAlbedo = " + b + ".BaseColor;");
 					return;
 				}
 				if (t == SheenBSDF) {
@@ -1330,6 +1371,17 @@ vec3 lnx_rotate_axis(vec3 v, vec3 axis, float angle) {
 					// No volumetrics in the raster engine: plugged into a surface it shows its color
 					const std::string b = closure("Volume");
 					Line(b + ".BaseColor = " + In(n, "Color", T::Vec3) + ";");
+					const std::string d = "max(" + In(n, "Density", T::Float) + ", 0.0)";
+					const std::string c = "clamp(" + b + ".BaseColor, 0.0, 1.0)";
+					if (t == VolumeAbsorption) Line(b + ".VolAbsorption = (1.0 - " + c + ") * " + d + ";");
+					else {
+						Line(b + ".VolScatter = " + c + " * " + d + "; " + b + ".VolG = clamp(" + In(n, "Anisotropy", T::Float) + ", -0.98, 0.98);");
+						if (t == PrincipledVolume) {
+							Line(b + ".VolAbsorption = (1.0 - " + c + ") * (1.0 - sqrt(clamp(" + In(n, "Absorption Color", T::Vec3) + ", 0.0, 1.0))) * " + d + ";");
+							Line(b + ".VolEmission = " + In(n, "Emission Color", T::Vec3) + " * " + In(n, "Emission Strength", T::Float) + " + vec3(lnx_blackbody(" +
+								In(n, "Temperature", T::Float) + ")) * " + In(n, "Blackbody Tint", T::Vec3) + " * " + In(n, "Blackbody Intensity", T::Float) + ";");
+						}
+					}
 					return;
 				}
 				if (t == ShaderToRGB) {
@@ -1625,8 +1677,9 @@ vec3 lnx_rotate_axis(vec3 v, vec3 axis, float angle) {
 					return;
 				}
 				if (t == AmbientOcclusionNode) {
-					Decl(n, "Color", T::Vec4, In(n, "Color", T::Vec4));
-					Decl(n, "AO", T::Float, "1.0");
+					Decl(n, "AO", T::Float, "lnx_ao(normalize(" + In(n, "Normal", T::Vec3, "LNX_NORMAL") + "), " + In(n, "Distance", T::Float) + ", " +
+						(Prop(n, "Inside") == "1" ? "true" : "false") + ", " + (Prop(n, "Only Local") == "1" ? "true" : "false") + ")");
+					Decl(n, "Color", T::Vec4, "vec4(" + In(n, "Color", T::Vec4) + ".rgb * " + Var(n, "AO") + ", 1.0)");
 					return;
 				}
 				if (t == AttributeNode) {
@@ -1643,7 +1696,8 @@ vec3 lnx_rotate_axis(vec3 v, vec3 axis, float angle) {
 					return;
 				}
 				if (t == BevelNode) {
-					Decl(n, "Normal", T::Vec3, "normalize(" + In(n, "Normal", T::Vec3, "LNX_NORMAL") + ")");
+					Decl(n, "Normal", T::Vec3, "lnx_bevel(normalize(" + In(n, "Normal", T::Vec3, "LNX_NORMAL") + "), " + In(n, "Radius", T::Float) + ", " +
+						std::to_string(std::clamp(std::atoi(Prop(n, "Samples").c_str()), 2, 32)) + ")");
 					return;
 				}
 				if (t == CameraDataNode) {
@@ -1651,7 +1705,7 @@ vec3 lnx_rotate_axis(vec3 v, vec3 axis, float angle) {
 					Decl(n, "View Vector", T::Vec3, "normalize(" + id + "_v)");
 					Decl(n, "View Z Depth", T::Float, "-" + id + "_v.z");
 					Decl(n, "View Distance", T::Float, "length(" + id + "_v)");
-					Decl(n, "Camera Position", T::Vec3, "LNX_VIEWPOS");
+					Decl(n, "Camera Position", T::Vec3, "LNX_CAMERAPOS");
 					Decl(n, "Camera Forward", T::Vec3, "normalize(-vec3(LNX_VIEW[0][2], LNX_VIEW[1][2], LNX_VIEW[2][2]))");
 					return;
 				}
@@ -1671,10 +1725,8 @@ vec3 lnx_rotate_axis(vec3 v, vec3 axis, float angle) {
 				}
 				if (t == LightPathNode) {
 					for (const auto& o : n.Outputs) {
-						std::string v = "0.0";
-						if (o.Name == "Is Camera Ray") v = "1.0";
-						else if (o.Name == "Ray Length") v = "length(LNX_POS - LNX_VIEWPOS)";
-						Decl(n, o.Name, T::Float, v);
+						const int index = static_cast<int>(&o - n.Outputs.data());
+						Decl(n, o.Name, T::Float, "lnx_light_path(" + std::to_string(index) + ")");
 					}
 					return;
 				}
@@ -1702,7 +1754,7 @@ vec3 lnx_rotate_axis(vec3 v, vec3 axis, float angle) {
 					return;
 				}
 				if (t == UVMapNode) { Decl(n, "UV", T::Vec3, "vec3(LNX_UV, 0.0)"); return; }
-				if (t == WireframeNode) { Decl(n, "Fac", T::Float, "0.0"); return; }
+				if (t == WireframeNode) { Decl(n, "Fac", T::Float, "lnx_wireframe(" + In(n, "Size", T::Float) + ", " + (Prop(n, "Pixel Size") == "1" ? "true" : "false") + ")"); return; }
 				if (t == AOVOutput) return;
 
 				// ---------------- Texture (Blender 4.x) ----------------
@@ -1994,7 +2046,7 @@ vec3 lnx_rotate_axis(vec3 v, vec3 axis, float angle) {
 
 			std::string LegacyOutput(const Node& n) {
 				const std::string b = "legacy_out";
-				std::string code = "LnxBSDF " + b + ";\n";
+				std::string code = "LnxBSDF " + b + " = lnx_bsdf_default();\n";
 				code += "\t" + b + ".BaseColor = " + In(n, "Base Color", T::Vec3) + ";\n";
 				code += "\t" + b + ".Metallic = clamp(" + In(n, "Metallic", T::Float) + ", 0.0, 1.0);\n";
 				code += "\t" + b + ".Roughness = clamp(" + In(n, "Roughness", T::Float) + ", 0.0, 1.0);\n";
@@ -2233,6 +2285,49 @@ vec3 lnx_rotate_axis(vec3 v, vec3 axis, float angle) {
 		return glm::vec3(0.0f);
 	}
 
+	// Whether lnx_evaluate_graph ends up calling dFdx / dFdy / fwidth, through any library function
+	static bool UsesDerivatives(const std::string& code) {
+		struct Function { std::string Name; std::string Body; bool Uses = false; };
+		std::vector<Function> functions;
+		std::istringstream in(code);
+		std::string line;
+		bool inside = false;
+		auto isName = [](char c) { return std::isalnum(static_cast<unsigned char>(c)) || c == '_'; };
+		while (std::getline(in, line)) {
+			const bool starts = !line.empty() && (std::isalpha(static_cast<unsigned char>(line[0])) || line[0] == '_');
+			const size_t open = line.find('('), brace = line.find('{');
+			if (starts && open != std::string::npos && brace != std::string::npos) {
+				size_t end = open;
+				while (end > 0 && line[end - 1] == ' ') end--;
+				size_t begin = end;
+				while (begin > 0 && isName(line[begin - 1])) begin--;
+				functions.push_back({ line.substr(begin, end - begin), line.substr(brace) });
+				inside = true;
+			}
+			else if (inside) { functions.back().Body += ' '; functions.back().Body += line; }
+			if (!line.empty() && line[0] == '}') inside = false;
+		}
+		auto calls = [&](const std::string& body, const std::string& name) {
+			for (size_t p = body.find(name); p != std::string::npos; p = body.find(name, p + 1)) {
+				if (p > 0 && isName(body[p - 1])) continue;
+				const size_t e = p + name.size();
+				if (e < body.size() && isName(body[e])) continue;
+				return true;
+			}
+			return false;
+		};
+		for (auto& f : functions) f.Uses = calls(f.Body, "dFdx") || calls(f.Body, "dFdy") || calls(f.Body, "fwidth");
+		for (bool changed = true; changed;) {
+			changed = false;
+			for (auto& f : functions) {
+				if (f.Uses) continue;
+				for (const auto& g : functions) if (g.Uses && calls(f.Body, g.Name)) { f.Uses = changed = true; break; }
+			}
+		}
+		for (const auto& f : functions) if (f.Name == "lnx_evaluate_graph") return f.Uses;
+		return true;
+	}
+
 	CompiledGraph Compile(const NodeGraph& graph) {
 		CompiledGraph out;
 		Generator gen(graph, out);
@@ -2248,11 +2343,18 @@ vec3 lnx_rotate_axis(vec3 v, vec3 axis, float angle) {
 		out.Forward = out.Blended || gen.m_ShaderToRGB;
 		if (gen.m_Transmission) {
 			if (const Node* o = graph.FindNodeByType(MaterialOutput))
-				if (const Pin* surfacePin = o->FindInput("Surface")) out.ShadowTint = ShadowTintOf(graph, surfacePin->PinID);
+				if (const Pin* surfacePin = o->FindInput("Surface")) {
+					// Only a volume: the boundary itself casts nothing
+					const bool invisible = !graph.GetLinkInto(surfacePin->PinID);
+					out.ShadowTint = invisible ? glm::vec3(1.0f) : ShadowTintOf(graph, surfacePin->PinID);
+				}
 		}
 
 		// Any emission closure in the graph (its strength may be changed per instance)
 		out.Emissive = HasEmission(graph);
+		out.UsesAlpha = gen.m_PartialAlpha;
+		out.Transmissive = gen.m_Transmission;
+		out.UsesTime = gen.Body().find("u_GraphParams[0]") != std::string::npos;
 
 		std::string code;
 		code.reserve(32 * 1024);
@@ -2269,6 +2371,7 @@ vec3 lnx_rotate_axis(vec3 v, vec3 axis, float angle) {
 		code += "\treturn " + surface + ";\n}\n";
 		out.Code = std::move(code);
 		out.CodeHash = HashString(out.Code);
+		out.UsesDerivatives = UsesDerivatives(out.Code);
 		return out;
 	}
 

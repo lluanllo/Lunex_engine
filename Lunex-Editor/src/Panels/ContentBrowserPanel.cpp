@@ -1003,17 +1003,9 @@ namespace Lunex {
 				auto prefab = Prefab::LoadFromFile(path);
 				if (prefab && m_MaterialPreviewRenderer) {
 					for (const auto& entityData : prefab->GetEntityData()) {
-						for (const auto& compData : entityData.Components) {
-							if (compData.ComponentType == "MeshComponent") {
-								std::istringstream iss(compData.SerializedData);
-								std::string token;
-
-								std::getline(iss, token, ';');
-								std::getline(iss, token, ';');
-								std::getline(iss, token, ';');
-								std::getline(iss, token, ';');
-								std::string meshAssetPath = token;
-
+						{
+							const std::string meshAssetPath = PrefabMeshAssetPath(entityData);
+							{
 								if (!meshAssetPath.empty()) {
 									std::filesystem::path fullMeshPath = m_BaseDirectory / meshAssetPath;
 									if (std::filesystem::exists(fullMeshPath)) {
@@ -1053,7 +1045,7 @@ namespace Lunex {
 										}
 									}
 								}
-								break;
+								if (!meshAssetPath.empty()) break;
 							}
 						}
 					}

@@ -425,6 +425,9 @@ namespace Lunex::Blueprint::Detail {
 			for (auto h : x.SceneRef->GetAllEntitiesWith<CameraComponent>()) Entity{ h, x.SceneRef }.GetComponent<CameraComponent>().Primary = false;
 			e.GetComponent<CameraComponent>().Primary = true;
 		});
+		action("BP.SetDepthOfField", "Set Depth Of Field", "Rendering", 190.0f, { Target(), P("Enabled", PinType::Bool, glm::vec4(1.0f)), PF("Focus Distance", 10.0f, 0.0f, 10000.0f), PF("F-Stop", 2.8f, 0.05f, 64.0f) }, {}, [](Exec& x, const Node& n) {
+			if (auto* c = Get<CameraComponent>(x.E(n))) { c->DepthOfField = x.B(n, "Enabled"); c->FocusDistance = x.F(n, "Focus Distance"); c->FStop = x.F(n, "F-Stop"); }
+		});
 		action("BP.SetFOV", "Set Camera FOV", "Rendering", 170.0f, { Target(), PF("FOV", 60.0f, 1.0f, 170.0f) }, {}, [](Exec& x, const Node& n) { if (auto* c = Get<CameraComponent>(x.E(n))) c->Camera.SetPerspectiveVerticalFOV(glm::radians(x.F(n, "FOV"))); });
 		action("BP.SetMaterial", "Set Material", "Material", 190.0f, { Target(), Str("Material", "Materials/New.lumat") }, {}, [](Exec& x, const Node& n) { if (auto* m = Get<MaterialComponent>(x.E(n))) m->SetMaterialAsset(AssetPath(x.S(n, "Material"))); });
 		action("BP.SetEmission", "Set Emission", "Material", 180.0f, { Target(), P("Color", PinType::Color, glm::vec4(1.0f)), PF("Strength", 1.0f) }, {}, [](Exec& x, const Node& n) {

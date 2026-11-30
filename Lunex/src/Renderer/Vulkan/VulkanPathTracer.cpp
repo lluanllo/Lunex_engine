@@ -1,0 +1,1418 @@
+#include "stpch.h"
+#include "VulkanPathTracer.h"
+#include "PathTracerShaders.h"
+
+#include "RHI/Vulkan/VulkanContext.h"
+#include "Assets/Materials/MaterialGraphCompiler.h"
+#include "Renderer/PostProcess/PostProcessRenderer.h"
+#include "Resources/Mesh/Mesh.h"
+#include "Log/Log.h"
+
+#include <shaderc/shaderc.hpp>
+
+#include <algorithm>
+#include <atomic>
+#include <condition_variable>
+#include <cstring>
+#include <deque>
+#include <mutex>
+#include <thread>
+#include <unordered_map>
+#include <unordered_set>
+
+namespace Lunex {
+
+	using namespace RHI::Vk;
+
+	namespace {
+
+		// ============================================================================
+		// FUNCTIONS OF THE EXTENSIONS
+		// ============================================================================
+
+		struct RTFunctions {
+			PFN_vkCreateAccelerationStructureKHR CreateAS = nullptr;
+			PFN_vkDestroyAccelerationStructureKHR DestroyAS = nullptr;
+			PFN_vkGetAccelerationStructureBuildSizesKHR BuildSizes = nullptr;
+			PFN_vkGetAccelerationStructureDeviceAddressKHR ASAddress = nullptr;
+			PFN_vkCmdBuildAccelerationStructuresKHR CmdBuild = nullptr;
+			PFN_vkCmdCopyAccelerationStructureKHR CmdCopyAS = nullptr;
+			PFN_vkCmdWriteAccelerationStructuresPropertiesKHR CmdWriteProperties = nullptr;
+			PFN_vkCreateRayTracingPipelinesKHR CreatePipelines = nullptr;
+			PFN_vkGetRayTracingShaderGroupHandlesKHR GroupHandles = nullptr;
+			PFN_vkCmdTraceRaysKHR CmdTrace = nullptr;
+			bool Load(VkDevice d) {
+				#define LNX_LOAD(field, name) field = reinterpret_cast<PFN_##name>(vkGetDeviceProcAddr(d, #name))
+				LNX_LOAD(CreateAS, vkCreateAccelerationStructureKHR);
+				LNX_LOAD(DestroyAS, vkDestroyAccelerationStructureKHR);
+				LNX_LOAD(BuildSizes, vkGetAccelerationStructureBuildSizesKHR);
+				LNX_LOAD(ASAddress, vkGetAccelerationStructureDeviceAddressKHR);
+				LNX_LOAD(CmdBuild, vkCmdBuildAccelerationStructuresKHR);
+				LNX_LOAD(CmdCopyAS, vkCmdCopyAccelerationStructureKHR);
+				LNX_LOAD(CmdWriteProperties, vkCmdWriteAccelerationStructuresPropertiesKHR);
+				LNX_LOAD(CreatePipelines, vkCreateRayTracingPipelinesKHR);
+				LNX_LOAD(GroupHandles, vkGetRayTracingShaderGroupHandlesKHR);
+				LNX_LOAD(CmdTrace, vkCmdTraceRaysKHR);
+				#undef LNX_LOAD
+				return CreateAS && DestroyAS && BuildSizes && ASAddress && CmdBuild && CmdCopyAS && CmdWriteProperties && CreatePipelines && GroupHandles && CmdTrace;
+			}
+		};
+		RTFunctions vk;
+
+		// ============================================================================
+		// BUFFERS
+		// ============================================================================
+
+		struct Buf {
+			VkBuffer Handle = VK_NULL_HANDLE;
+			Allocation Memory;
+			VkDeviceSize Size = 0;
+			VkDeviceAddress Address = 0;
+		};
+
+		VkDeviceAddress AddressOf(VkBuffer b) {
+			VkBufferDeviceAddressInfo info{ VK_STRUCTURE_TYPE_BUFFER_DEVICE_ADDRESS_INFO };
+			info.buffer = b;
+			return vkGetBufferDeviceAddress(VulkanContext::Get().GetDevice(), &info);
+		}
+
+		constexpr VkMemoryPropertyFlags kHost = VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT;
+
+		Buf MakeBuffer(VkDeviceSize size, VkBufferUsageFlags usage, VkMemoryPropertyFlags props) {
+			auto& ctx = VulkanContext::Get();
+			Buf b;
+			VkBufferCreateInfo info{ VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO };
+			info.size = std::max<VkDeviceSize>(size, 16);
+			info.usage = usage | VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT;
+			vkCreateBuffer(ctx.GetDevice(), &info, nullptr, &b.Handle);
+			VkMemoryRequirements req;
+			vkGetBufferMemoryRequirements(ctx.GetDevice(), b.Handle, &req);
+			req.alignment = std::max<VkDeviceSize>(req.alignment, 256);
+			b.Memory = ctx.Allocate(req, props);
+			vkBindBufferMemory(ctx.GetDevice(), b.Handle, b.Memory.Memory, b.Memory.Offset);
+			b.Size = info.size;
+			b.Address = AddressOf(b.Handle);
+			return b;
+		}
+
+		void Drop(Buf& b) {
+			if (!b.Handle) return;
+			const VkBuffer h = b.Handle;
+			const Allocation m = b.Memory;
+			const VkDevice dev = VulkanContext::Get().GetDevice();
+			VulkanContext::Get().DeferDelete([dev, h, m] { vkDestroyBuffer(dev, h, nullptr); VulkanContext::Get().Free(m); });
+			b = {};
+		}
+
+		Buf Upload(const void* data, VkDeviceSize size, VkBufferUsageFlags usage) {
+			auto& ctx = VulkanContext::Get();
+			Buf staging = MakeBuffer(size, VK_BUFFER_USAGE_TRANSFER_SRC_BIT, kHost);
+			std::memcpy(staging.Memory.Mapped, data, size);
+			Buf gpu = MakeBuffer(size, usage | VK_BUFFER_USAGE_TRANSFER_DST_BIT, VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT);
+			ctx.ImmediateSubmit([&](VkCommandBuffer cmd) {
+				VkBufferCopy copy{ 0, 0, size };
+				vkCmdCopyBuffer(cmd, staging.Handle, gpu.Handle, 1, &copy);
+			});
+			vkDestroyBuffer(ctx.GetDevice(), staging.Handle, nullptr);
+			ctx.Free(staging.Memory);
+			return gpu;
+		}
+
+		void EnsureGpu(Buf& b, VkDeviceSize size) {
+			if (b.Handle && b.Size >= size) return;
+			Drop(b);
+			b = MakeBuffer(std::max<VkDeviceSize>(size, 4096) * 3 / 2, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT, VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT);
+		}
+
+		void EnsureHost(Buf& b, VkDeviceSize size, VkBufferUsageFlags usage) {
+			if (b.Handle && b.Size >= size) return;
+			Drop(b);
+			b = MakeBuffer(std::max<VkDeviceSize>(size, 4096) * 3 / 2, usage, kHost);
+		}
+
+		// ============================================================================
+		// GPU LAYOUTS (scalar, see PathTracerShaders.h)
+		// ============================================================================
+
+		struct GPUInstance {
+			glm::mat4 Model, ModelInv, PrevModel;
+			VkDeviceAddress Vertices, Indices, PrevVertices, Params, Cdf;
+			int Material, Entity, Light, Group;
+			uint32_t Tex[12];
+		};
+		static_assert(sizeof(GPUInstance) == 296);
+
+		struct GPUEmissive { int Instance; uint32_t Triangles; float Cdf, Prob; };
+
+		struct GPUFrame {
+			glm::mat4 View, Proj, ViewProj, InvViewProj, PrevViewProj;
+			glm::vec4 CamPos, CamRight, CamUp, CamForward, PrevCamPos;
+			glm::vec4 Env, EnvDist;
+			glm::ivec4 Counts, Quality;
+			glm::vec4 Params, Size, Jitter, Background;
+			glm::ivec4 Accum;
+			glm::vec4 PixelCone;
+		};
+		constexpr int kFlagTintedShadows = 1, kFlagNoEmissiveLight = 2;
+
+		enum Image { Diff, Spec, Emit, DAlb, SAlb, Guide0, Guide1, Motion, DHist0, DHist1, SHist0, SHist1, Mom0, Mom1, DFil0, DFil1, SFil0, SFil1, Accum, Taa0, Taa1, Out, Aux, ImageCount };
+		constexpr uint32_t kImageSlots = 32;
+		constexpr uint32_t kMaxTextures = 4096;
+		constexpr uint32_t kMaxViews = 2;
+		constexpr uint32_t kPayloadSize = 128;
+
+		uint64_t Hash(uint64_t h, const void* data, size_t size) {
+			const uint8_t* p = static_cast<const uint8_t*>(data);
+			size_t i = 0;
+			for (; i + 8 <= size; i += 8) { uint64_t v; std::memcpy(&v, p + i, 8); h = (h ^ v) * 0x9E3779B97F4A7C15ull; h ^= h >> 29; }
+			for (; i < size; i++) h = (h ^ p[i]) * 1099511628211ull;
+			return h;
+		}
+		template<typename T> uint64_t Hash(uint64_t h, const T& v) { return Hash(h, &v, sizeof(T)); }
+
+		float Halton(uint32_t i, uint32_t base) {
+			float f = 1.0f, r = 0.0f;
+			while (i > 0) { f /= static_cast<float>(base); r += f * static_cast<float>(i % base); i /= base; }
+			return r;
+		}
+
+		std::vector<uint32_t> CompileStage(const std::string& source, shaderc_shader_kind kind, const std::string& name, const std::vector<const char*>& defines) {
+			shaderc::Compiler compiler;
+			shaderc::CompileOptions options;
+			options.SetTargetEnvironment(shaderc_target_env_vulkan, shaderc_env_version_vulkan_1_3);
+			options.SetOptimizationLevel(shaderc_optimization_level_performance);
+			for (const char* d : defines) options.AddMacroDefinition(d);
+			auto result = compiler.CompileGlslToSpv(source, kind, name.c_str(), options);
+			if (result.GetCompilationStatus() != shaderc_compilation_status_success) {
+				LNX_LOG_ERROR("Path tracer shader {0}: {1}", name, result.GetErrorMessage());
+				return {};
+			}
+			return { result.cbegin(), result.cend() };
+		}
+
+		VkShaderModule MakeModule(const std::vector<uint32_t>& spirv) {
+			if (spirv.empty()) return VK_NULL_HANDLE;
+			VkShaderModuleCreateInfo info{ VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO };
+			info.codeSize = spirv.size() * 4;
+			info.pCode = spirv.data();
+			VkShaderModule m = VK_NULL_HANDLE;
+			vkCreateShaderModule(VulkanContext::Get().GetDevice(), &info, nullptr, &m);
+			return m;
+		}
+
+		std::string ReplaceAll(std::string s, const std::string& from, const std::string& to) {
+			for (size_t p = s.find(from); p != std::string::npos; p = s.find(from, p + to.size())) s.replace(p, from.size(), to);
+			return s;
+		}
+
+		void MemoryBarrier(VkCommandBuffer cmd, VkPipelineStageFlags2 src, VkAccessFlags2 srcAccess, VkPipelineStageFlags2 dst, VkAccessFlags2 dstAccess) {
+			VkMemoryBarrier2 b{ VK_STRUCTURE_TYPE_MEMORY_BARRIER_2 };
+			b.srcStageMask = src; b.srcAccessMask = srcAccess;
+			b.dstStageMask = dst; b.dstAccessMask = dstAccess;
+			VkDependencyInfo dep{ VK_STRUCTURE_TYPE_DEPENDENCY_INFO };
+			dep.memoryBarrierCount = 1;
+			dep.pMemoryBarriers = &b;
+			vkCmdPipelineBarrier2(cmd, &dep);
+		}
+	}
+
+	// ============================================================================
+	// STATE
+	// ============================================================================
+
+	struct VulkanPathTracer::Impl {
+		bool Failed = false;
+		VkDescriptorSetLayout Set0Layout = VK_NULL_HANDLE, Set1Layout = VK_NULL_HANDLE;
+		VkPipelineLayout Layout = VK_NULL_HANDLE, SkinLayout = VK_NULL_HANDLE;
+		VkDescriptorPool BindlessPool = VK_NULL_HANDLE;
+		VkDescriptorSet Set1 = VK_NULL_HANDLE;
+		VkPipeline SkinPipe = VK_NULL_HANDLE, TemporalPipe = VK_NULL_HANDLE, AtrousPipe = VK_NULL_HANDLE, ResolvePipe = VK_NULL_HANDLE;
+		Ref<VulkanTexture2D> White, Black;
+
+		// ---- Materials ----
+		struct Job { uint64_t Key = 0; std::string Source; bool AnyHit = false, ShadowHit = false, Blended = false, Derivatives = false; };
+		struct Linked { VkPipeline Pipeline = VK_NULL_HANDLE; std::vector<uint64_t> Keys; bool Reorder = false; };
+		std::thread Worker;
+		std::mutex Mutex;
+		std::condition_variable Signal;
+		std::deque<Job> Jobs;
+		bool Stop = false;
+		std::atomic<uint32_t> Pending{ 0 };
+		std::atomic<bool> BaseFailed{ false };
+		std::unique_ptr<Linked> Ready;                           // linked by the worker, not in use yet
+		std::unordered_set<uint64_t> Requested;                  // main thread
+		// Worker only
+		VkPipeline BaseLib[2] = {};                              // raygen + misses (normal, reordering)
+		std::vector<std::pair<uint64_t, VkPipeline>> Libraries;  // [0] = classic materials
+
+		VkPipeline Pipeline = VK_NULL_HANDLE;
+		std::unordered_map<uint64_t, int> Groups;                // material key -> group
+		Buf SBT;
+		VkStridedDeviceAddressRegionKHR Raygen{}, Miss{}, Hit{}, Callable{};
+		std::atomic<bool> WantReorder{ true };
+		bool ActiveReorder = false;
+
+		// ---- BVH ----
+		struct Blas {
+			VkAccelerationStructureKHR AS = VK_NULL_HANDLE;
+			Buf Storage;
+			VkDeviceAddress Address = 0;
+			uint64_t LastUsed = 0, Built = 0, Version = 0;
+			uint32_t Updates = 0, Triangles = 0;
+			VkDeviceSize UpdateScratch = 0;
+			int Query = -1;                       // waiting for its compacted size
+			uint64_t QueryFrame = 0;
+		};
+		struct Skin { Buf Vertices[2]; int Current = 0; Blas Bvh; uint64_t MeshKey = 0, LastFrame = 0; uint32_t VertexCount = 0; uint64_t PoseHash = 0; bool HasPrevious = false; };
+		struct Emitter { Buf Cdf; float Area = 0.0f; uint64_t LastUsed = 0; };
+		std::unordered_map<uint64_t, Blas> Meshes;
+		std::unordered_map<uint64_t, Skin> Skins;
+		std::unordered_map<uint64_t, Emitter> Emitters;
+		VkQueryPool CompactQueries = VK_NULL_HANDLE;
+		std::vector<int> FreeQueries;
+		Buf Scratch;
+		VkDeviceSize ScratchUsed = 0;
+		uint64_t BlasBytes = 0;
+		uint64_t Tick = 0;
+
+		// ---- Textures ----
+		struct TextureSlot { uint32_t Slot = 0; uint64_t LastUsed = 0; };
+		std::unordered_map<uint64_t, TextureSlot> Textures;
+		std::vector<uint32_t> FreeSlots;
+
+		Buf EnvCdf;
+		uint32_t EnvW = 0, EnvH = 0;
+		float EnvIntegral = 0.0f;
+
+		// ---- Views ----
+		struct FrameSlot {
+			VkDescriptorPool Pool = VK_NULL_HANDLE;
+			VkDescriptorSet Set = VK_NULL_HANDLE;
+			Buf Frame, Instances, Emissive, TlasInstances;
+			// What the rays read lives in video memory: reading it over PCIe for every hit is very slow
+			Buf GpuFrame, GpuInstances, GpuEmissive, GpuLights, GpuMaterials, GpuParams;
+			VkAccelerationStructureKHR Tlas = VK_NULL_HANDLE;
+			Buf TlasStorage, TlasScratch;
+			VkQueryPool Times = VK_NULL_HANDLE;
+			bool TimesPending = false;
+			uint32_t TlasCapacity = 0;
+		};
+		struct View {
+			uint32_t Width = 0, Height = 0;       // traced
+			Ref<VulkanTexture2D> Images[ImageCount];
+			FrameSlot Slots[kFramesInFlight];
+			std::unordered_map<uint64_t, glm::mat4> Previous, Current;   // instance transforms
+			glm::mat4 PrevViewProj{ 1.0f };
+			glm::vec3 PrevCamPos{ 0.0f };
+			uint64_t StateHash = 0;
+			uint64_t LastTick = 0;
+			uint32_t Accumulated = 0, StillFrames = 0;
+			uint64_t FrameIndex = 0;
+			bool HistoryValid = false, TaaValid = false, LensResolved = false;
+		};
+		View Views[kMaxViews];
+
+		bool Init();
+		void WorkerLoop();
+		VkPipeline BuildLibrary(const Job& job);
+		void Link();
+		bool AdoptPipeline();
+		void EnsureImages(View& v, uint32_t w, uint32_t h);
+		uint32_t TextureIndex(VulkanTexture2D* t);
+		uint64_t MaterialKey(const MaterialGraph::CompiledGraph& g) const;
+		void Request(const MaterialGraph::CompiledGraph& g, uint64_t key);
+		VkDeviceAddress ScratchFor(VkCommandBuffer cmd, VkDeviceSize size);
+		void BuildMesh(VkCommandBuffer cmd, Blas& blas, VkBuffer vertices, VkBuffer indices, uint32_t vertexCount, uint32_t indexCount, bool dynamic, bool update);
+		void DropBlas(Blas& b);
+		void Compact(VkCommandBuffer cmd);
+		void Purge();
+	};
+
+	VulkanPathTracer& VulkanPathTracer::Get() { static VulkanPathTracer& p = *new VulkanPathTracer(); return p; }
+
+	bool VulkanPathTracer::IsSupported() { return VulkanContext::IsActive() && VulkanContext::Get().HasRayTracing(); }
+
+	// ============================================================================
+	// SETUP
+	// ============================================================================
+
+	bool VulkanPathTracer::Impl::Init() {
+		auto& ctx = VulkanContext::Get();
+		const VkDevice dev = ctx.GetDevice();
+		if (!vk.Load(dev)) { LNX_LOG_ERROR("Path tracer: ray tracing functions not available"); return false; }
+
+		const VkShaderStageFlags stages = VK_SHADER_STAGE_RAYGEN_BIT_KHR | VK_SHADER_STAGE_MISS_BIT_KHR | VK_SHADER_STAGE_CLOSEST_HIT_BIT_KHR |
+			VK_SHADER_STAGE_ANY_HIT_BIT_KHR | VK_SHADER_STAGE_CALLABLE_BIT_KHR | VK_SHADER_STAGE_COMPUTE_BIT;
+		{
+			VkDescriptorSetLayoutBinding b[10] = {};
+			auto set = [&](uint32_t i, VkDescriptorType type, uint32_t count = 1) { b[i].binding = i; b[i].descriptorType = type; b[i].descriptorCount = count; b[i].stageFlags = stages; };
+			set(0, VK_DESCRIPTOR_TYPE_ACCELERATION_STRUCTURE_KHR);
+			for (uint32_t i : { 1u, 2u, 3u, 4u, 5u, 7u }) set(i, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER);
+			set(6, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER);
+			set(8, VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, kImageSlots);
+			set(9, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, kImageSlots);
+			VkDescriptorSetLayoutCreateInfo info{ VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO };
+			info.bindingCount = 10;
+			info.pBindings = b;
+			vkCreateDescriptorSetLayout(dev, &info, nullptr, &Set0Layout);
+		}
+		{
+			VkDescriptorSetLayoutBinding b{};
+			b.descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
+			b.descriptorCount = kMaxTextures;
+			b.stageFlags = stages;
+			const VkDescriptorBindingFlags flags = VK_DESCRIPTOR_BINDING_PARTIALLY_BOUND_BIT | VK_DESCRIPTOR_BINDING_UPDATE_AFTER_BIND_BIT;
+			VkDescriptorSetLayoutBindingFlagsCreateInfo bf{ VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_BINDING_FLAGS_CREATE_INFO };
+			bf.bindingCount = 1;
+			bf.pBindingFlags = &flags;
+			VkDescriptorSetLayoutCreateInfo info{ VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO };
+			info.pNext = &bf;
+			info.flags = VK_DESCRIPTOR_SET_LAYOUT_CREATE_UPDATE_AFTER_BIND_POOL_BIT;
+			info.bindingCount = 1;
+			info.pBindings = &b;
+			vkCreateDescriptorSetLayout(dev, &info, nullptr, &Set1Layout);
+			const VkDescriptorPoolSize size{ VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, kMaxTextures };
+			VkDescriptorPoolCreateInfo pool{ VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO };
+			pool.flags = VK_DESCRIPTOR_POOL_CREATE_UPDATE_AFTER_BIND_BIT;
+			pool.maxSets = 1;
+			pool.poolSizeCount = 1;
+			pool.pPoolSizes = &size;
+			vkCreateDescriptorPool(dev, &pool, nullptr, &BindlessPool);
+			VkDescriptorSetAllocateInfo alloc{ VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO };
+			alloc.descriptorPool = BindlessPool;
+			alloc.descriptorSetCount = 1;
+			alloc.pSetLayouts = &Set1Layout;
+			if (vkAllocateDescriptorSets(dev, &alloc, &Set1) != VK_SUCCESS) return false;
+		}
+		{
+			const VkDescriptorSetLayout layouts[2] = { Set0Layout, Set1Layout };
+			VkPushConstantRange push{ VK_SHADER_STAGE_COMPUTE_BIT, 0, 32 };
+			VkPipelineLayoutCreateInfo info{ VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO };
+			info.setLayoutCount = 2;
+			info.pSetLayouts = layouts;
+			info.pushConstantRangeCount = 1;
+			info.pPushConstantRanges = &push;
+			vkCreatePipelineLayout(dev, &info, nullptr, &Layout);
+			VkPushConstantRange skin{ VK_SHADER_STAGE_COMPUTE_BIT, 0, 40 };
+			VkPipelineLayoutCreateInfo si{ VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO };
+			si.pushConstantRangeCount = 1;
+			si.pPushConstantRanges = &skin;
+			vkCreatePipelineLayout(dev, &si, nullptr, &SkinLayout);
+		}
+		auto compute = [&](const std::string& source, const char* name, VkPipelineLayout layout) {
+			VkShaderModule mod = MakeModule(CompileStage(source, shaderc_compute_shader, name, {}));
+			VkPipeline p = VK_NULL_HANDLE;
+			if (!mod) return p;
+			VkComputePipelineCreateInfo info{ VK_STRUCTURE_TYPE_COMPUTE_PIPELINE_CREATE_INFO };
+			info.stage = { VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO, nullptr, 0, VK_SHADER_STAGE_COMPUTE_BIT, mod, "main" };
+			info.layout = layout;
+			vkCreateComputePipelines(dev, VK_NULL_HANDLE, 1, &info, nullptr, &p);
+			vkDestroyShaderModule(dev, mod, nullptr);
+			return p;
+		};
+		namespace S = PathTracerShaders;
+		const std::string head = std::string(S::kCommon) + S::kComputeHeader;
+		SkinPipe = compute(S::kSkin, "pt_skin.comp", SkinLayout);
+		TemporalPipe = compute(head + S::kTemporal, "pt_temporal.comp", Layout);
+		AtrousPipe = compute(head + S::kAtrous, "pt_atrous.comp", Layout);
+		ResolvePipe = compute(head + S::kResolve, "pt_resolve.comp", Layout);
+		if (!SkinPipe || !TemporalPipe || !AtrousPipe || !ResolvePipe) return false;
+
+		VkQueryPoolCreateInfo query{ VK_STRUCTURE_TYPE_QUERY_POOL_CREATE_INFO };
+		query.queryType = VK_QUERY_TYPE_ACCELERATION_STRUCTURE_COMPACTED_SIZE_KHR;
+		query.queryCount = 512;
+		vkCreateQueryPool(dev, &query, nullptr, &CompactQueries);
+		for (int i = 511; i >= 0; i--) FreeQueries.push_back(i);
+
+		const uint32_t white = 0xFFFFFFFF, black = 0xFF000000;
+		White = CreateRef<VulkanTexture2D>(RHI::TextureDesc(1, 1, RHI::TextureFormat::RGBA8), &white, 4);
+		Black = CreateRef<VulkanTexture2D>(RHI::TextureDesc(1, 1, RHI::TextureFormat::RGBA8), &black, 4);
+		for (uint32_t i = kMaxTextures - 1; i > 0; i--) FreeSlots.push_back(i);
+		{
+			VkDescriptorImageInfo image{ White->GetDefaultSampler(), White->GetView(), VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL };
+			VkWriteDescriptorSet w{ VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, nullptr, Set1, 0, 0, 1, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, &image, nullptr, nullptr };
+			vkUpdateDescriptorSets(dev, 1, &w, 0, nullptr);
+		}
+		for (View& v : Views)
+			for (FrameSlot& s : v.Slots) {
+				const VkDescriptorPoolSize sizes[] = { { VK_DESCRIPTOR_TYPE_ACCELERATION_STRUCTURE_KHR, 1 }, { VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 8 },
+					{ VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, kImageSlots + 1 }, { VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, kImageSlots } };
+				VkDescriptorPoolCreateInfo pool{ VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO };
+				pool.maxSets = 1;
+				pool.poolSizeCount = 4;
+				pool.pPoolSizes = sizes;
+				vkCreateDescriptorPool(dev, &pool, nullptr, &s.Pool);
+				VkDescriptorSetAllocateInfo alloc{ VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO };
+				alloc.descriptorPool = s.Pool;
+				alloc.descriptorSetCount = 1;
+				alloc.pSetLayouts = &Set0Layout;
+				if (vkAllocateDescriptorSets(dev, &alloc, &s.Set) != VK_SUCCESS) return false;
+				VkQueryPoolCreateInfo times{ VK_STRUCTURE_TYPE_QUERY_POOL_CREATE_INFO };
+				times.queryType = VK_QUERY_TYPE_TIMESTAMP;
+				times.queryCount = 4;
+				vkCreateQueryPool(dev, &times, nullptr, &s.Times);
+			}
+		const float one = 1.0f;
+		EnvCdf = Upload(&one, sizeof(one), VK_BUFFER_USAGE_STORAGE_BUFFER_BIT);
+
+		// Ray generation and classic materials first, then whatever the scene uses
+		Pending = 1;
+		Worker = std::thread([this] { WorkerLoop(); });
+		return true;
+	}
+
+	bool VulkanPathTracer::Prepare() {
+		if (!IsSupported()) return false;
+		if (!m) {
+			m = new Impl();
+			if (!m->Init()) { m->Failed = true; LNX_LOG_ERROR("The path tracer could not start"); }
+			else VulkanContext::Get().AddShutdownCallback([this] { Shutdown(); });
+		}
+		if (m->Failed || m->BaseFailed) return false;
+		m->WantReorder = PostProcessRenderer::GetConfig().PathTracer.InvocationReorder;
+		m->AdoptPipeline();
+		return m->Pipeline != VK_NULL_HANDLE;
+	}
+
+	void VulkanPathTracer::Shutdown() {
+		if (!m || !m->Worker.joinable()) return;
+		{
+			std::lock_guard<std::mutex> lock(m->Mutex);
+			m->Stop = true;
+		}
+		m->Signal.notify_all();
+		m->Worker.join();
+	}
+
+	// ============================================================================
+	// MATERIALS: one hit group (and a callable for its emission) per node graph
+	// ============================================================================
+
+	uint64_t VulkanPathTracer::Impl::MaterialKey(const MaterialGraph::CompiledGraph& g) const {
+		return g.CodeHash * 32 + (g.Forward ? 1 : 0) + (g.UsesAlpha ? 2 : 0) + (g.Transmissive ? 4 : 0) + 8;
+	}
+
+	void VulkanPathTracer::Impl::Request(const MaterialGraph::CompiledGraph& g, uint64_t key) {
+		if (!Requested.insert(key).second) return;
+		namespace S = PathTracerShaders;
+		Job job;
+		job.Key = key;
+		std::string code = ReplaceAll(ReplaceAll(g.Code, "gl_FrontFacing", "gFront"), "gl_FragCoord", "gFragCoord");
+		job.Source = std::string(S::kCommon) + S::kMaterialHeader + S::kMaterialGraph + S::kMaterialLight + S::kMaterialDefines + code + S::kMaterialMain;
+		job.AnyHit = g.UsesAlpha;
+		job.ShadowHit = g.UsesAlpha || g.Transmissive;
+		job.Blended = g.Forward;
+		job.Derivatives = g.UsesDerivatives;
+		Pending++;
+		{
+			std::lock_guard<std::mutex> lock(Mutex);
+			Jobs.push_back(std::move(job));
+		}
+		Signal.notify_one();
+	}
+
+	VkPipeline VulkanPathTracer::Impl::BuildLibrary(const Job& job) {
+		const VkDevice dev = VulkanContext::Get().GetDevice();
+		char name[48];
+		snprintf(name, sizeof(name), "pt_%016llx", static_cast<unsigned long long>(job.Key));
+		std::vector<VkPipelineShaderStageCreateInfo> stages;
+		auto add = [&](shaderc_shader_kind kind, VkShaderStageFlagBits stage, const char* define, const char* suffix) -> uint32_t {
+			std::vector<const char*> defines = { "PT_TRACE", define };
+			if (job.Blended) defines.push_back("BLENDED");
+			if (job.Derivatives && stage == VK_SHADER_STAGE_CLOSEST_HIT_BIT_KHR) defines.push_back("DERIVATIVES");
+			VkShaderModule mod = MakeModule(CompileStage(job.Source, kind, std::string(name) + suffix, defines));
+			if (!mod) return VK_SHADER_UNUSED_KHR;
+			stages.push_back({ VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO, nullptr, 0, stage, mod, "main" });
+			return static_cast<uint32_t>(stages.size() - 1);
+		};
+		VkRayTracingShaderGroupCreateInfoKHR groups[3];
+		for (auto& g : groups) {
+			g = { VK_STRUCTURE_TYPE_RAY_TRACING_SHADER_GROUP_CREATE_INFO_KHR };
+			g.type = VK_RAY_TRACING_SHADER_GROUP_TYPE_TRIANGLES_HIT_GROUP_KHR;
+			g.generalShader = g.closestHitShader = g.anyHitShader = g.intersectionShader = VK_SHADER_UNUSED_KHR;
+		}
+		groups[2].type = VK_RAY_TRACING_SHADER_GROUP_TYPE_GENERAL_KHR;
+		groups[0].closestHitShader = add(shaderc_closesthit_shader, VK_SHADER_STAGE_CLOSEST_HIT_BIT_KHR, "STAGE_CHIT", ".rchit");
+		if (job.AnyHit) groups[0].anyHitShader = add(shaderc_anyhit_shader, VK_SHADER_STAGE_ANY_HIT_BIT_KHR, "STAGE_AHIT", ".rahit");
+		if (job.ShadowHit) groups[1].anyHitShader = add(shaderc_anyhit_shader, VK_SHADER_STAGE_ANY_HIT_BIT_KHR, "STAGE_SHADOW", ".shadow.rahit");
+		groups[2].generalShader = add(shaderc_callable_shader, VK_SHADER_STAGE_CALLABLE_BIT_KHR, "STAGE_CALL", ".rcall");
+		const bool ok = groups[0].closestHitShader != VK_SHADER_UNUSED_KHR && groups[2].generalShader != VK_SHADER_UNUSED_KHR;
+
+		VkPipeline pipeline = VK_NULL_HANDLE;
+		if (ok) {
+			VkRayTracingPipelineInterfaceCreateInfoKHR interface_{ VK_STRUCTURE_TYPE_RAY_TRACING_PIPELINE_INTERFACE_CREATE_INFO_KHR };
+			interface_.maxPipelineRayPayloadSize = kPayloadSize;
+			interface_.maxPipelineRayHitAttributeSize = 8;
+			VkRayTracingPipelineCreateInfoKHR info{ VK_STRUCTURE_TYPE_RAY_TRACING_PIPELINE_CREATE_INFO_KHR };
+			info.flags = VK_PIPELINE_CREATE_LIBRARY_BIT_KHR;
+			info.stageCount = static_cast<uint32_t>(stages.size());
+			info.pStages = stages.data();
+			info.groupCount = 3;
+			info.pGroups = groups;
+			info.maxPipelineRayRecursionDepth = 1;
+			info.pLibraryInterface = &interface_;
+			info.layout = Layout;
+			if (vk.CreatePipelines(dev, VK_NULL_HANDLE, VK_NULL_HANDLE, 1, &info, nullptr, &pipeline) != VK_SUCCESS) pipeline = VK_NULL_HANDLE;
+		}
+		for (auto& s : stages) vkDestroyShaderModule(dev, s.module, nullptr);
+		return pipeline;
+	}
+
+	// Links every library built so far (worker thread)
+	void VulkanPathTracer::Impl::Link() {
+		const VkDevice dev = VulkanContext::Get().GetDevice();
+		const bool reorder = WantReorder && VulkanContext::Get().HasInvocationReorder();
+		namespace S = PathTracerShaders;
+		VkRayTracingPipelineInterfaceCreateInfoKHR interface_{ VK_STRUCTURE_TYPE_RAY_TRACING_PIPELINE_INTERFACE_CREATE_INFO_KHR };
+		interface_.maxPipelineRayPayloadSize = kPayloadSize;
+		interface_.maxPipelineRayHitAttributeSize = 8;
+
+		VkPipeline& base = BaseLib[reorder ? 1 : 0];
+		if (!base) {
+			std::vector<const char*> defines = { "PT_TRACE" };
+			if (reorder) defines.push_back("REORDER");
+			VkShaderModule mods[3] = {
+				MakeModule(CompileStage(std::string(S::kCommon) + S::kBsdf + S::kLights + S::kRaygen + S::kRaygenMain, shaderc_raygen_shader, "pt.rgen", defines)),
+				MakeModule(CompileStage(std::string(S::kCommon) + S::kMiss, shaderc_miss_shader, "pt.rmiss", defines)),
+				MakeModule(CompileStage(std::string(S::kCommon) + S::kShadowMiss, shaderc_miss_shader, "pt_shadow.rmiss", defines)) };
+			if (mods[0] && mods[1] && mods[2]) {
+				VkPipelineShaderStageCreateInfo stages[3];
+				VkRayTracingShaderGroupCreateInfoKHR groups[3];
+				for (uint32_t i = 0; i < 3; i++) {
+					stages[i] = { VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO, nullptr, 0, i == 0 ? VK_SHADER_STAGE_RAYGEN_BIT_KHR : VK_SHADER_STAGE_MISS_BIT_KHR, mods[i], "main" };
+					groups[i] = { VK_STRUCTURE_TYPE_RAY_TRACING_SHADER_GROUP_CREATE_INFO_KHR };
+					groups[i].type = VK_RAY_TRACING_SHADER_GROUP_TYPE_GENERAL_KHR;
+					groups[i].generalShader = i;
+					groups[i].closestHitShader = groups[i].anyHitShader = groups[i].intersectionShader = VK_SHADER_UNUSED_KHR;
+				}
+				VkRayTracingPipelineCreateInfoKHR info{ VK_STRUCTURE_TYPE_RAY_TRACING_PIPELINE_CREATE_INFO_KHR };
+				info.flags = VK_PIPELINE_CREATE_LIBRARY_BIT_KHR;
+				info.stageCount = 3;
+				info.pStages = stages;
+				info.groupCount = 3;
+				info.pGroups = groups;
+				info.maxPipelineRayRecursionDepth = 1;
+				info.pLibraryInterface = &interface_;
+				info.layout = Layout;
+				if (vk.CreatePipelines(dev, VK_NULL_HANDLE, VK_NULL_HANDLE, 1, &info, nullptr, &base) != VK_SUCCESS) base = VK_NULL_HANDLE;
+			}
+			for (VkShaderModule mod : mods) if (mod) vkDestroyShaderModule(dev, mod, nullptr);
+		}
+		if (!base || Libraries.empty()) { BaseFailed = true; return; }
+
+		std::vector<VkPipeline> libs = { base };
+		auto linked = std::make_unique<Linked>();
+		linked->Reorder = reorder;
+		for (const auto& [key, lib] : Libraries) { libs.push_back(lib); linked->Keys.push_back(key); }
+		VkPipelineLibraryCreateInfoKHR library{ VK_STRUCTURE_TYPE_PIPELINE_LIBRARY_CREATE_INFO_KHR };
+		library.libraryCount = static_cast<uint32_t>(libs.size());
+		library.pLibraries = libs.data();
+		VkRayTracingPipelineCreateInfoKHR info{ VK_STRUCTURE_TYPE_RAY_TRACING_PIPELINE_CREATE_INFO_KHR };
+		info.maxPipelineRayRecursionDepth = 1;
+		info.pLibraryInfo = &library;
+		info.pLibraryInterface = &interface_;
+		info.layout = Layout;
+		if (vk.CreatePipelines(dev, VK_NULL_HANDLE, VK_NULL_HANDLE, 1, &info, nullptr, &linked->Pipeline) != VK_SUCCESS) {
+			LNX_LOG_ERROR("Path tracer: pipeline link failed");
+			if (Libraries.size() == 1) BaseFailed = true;
+			return;
+		}
+		std::lock_guard<std::mutex> lock(Mutex);
+		if (Ready && Ready->Pipeline) vkDestroyPipeline(dev, Ready->Pipeline, nullptr);   // never used
+		Ready = std::move(linked);
+	}
+
+	void VulkanPathTracer::Impl::WorkerLoop() {
+		{
+			namespace S = PathTracerShaders;
+			Job classic;
+			classic.Source = std::string(S::kCommon) + S::kMaterialHeader + S::kMaterialClassic + S::kMaterialMain;
+			classic.AnyHit = classic.ShadowHit = true;   // used by those with transparent textures
+			if (VkPipeline lib = BuildLibrary(classic)) Libraries.emplace_back(0, lib);
+			Link();
+			Pending--;
+		}
+		bool linkedReorder = WantReorder;
+		while (true) {
+			Job job;
+			bool relink = false, more = false;
+			{
+				std::unique_lock<std::mutex> lock(Mutex);
+				Signal.wait_for(lock, std::chrono::milliseconds(250), [&] { return Stop || !Jobs.empty(); });
+				if (Stop) return;
+				if (Jobs.empty()) relink = linkedReorder != WantReorder;
+				else { job = std::move(Jobs.front()); Jobs.pop_front(); }
+				more = !Jobs.empty();
+			}
+			if (job.Key) {
+				if (VkPipeline lib = BuildLibrary(job)) Libraries.emplace_back(job.Key, lib);
+				// Several in a row are linked together
+				relink = !more || Libraries.size() % 8 == 0;
+			}
+			if (relink) { linkedReorder = WantReorder; Link(); }
+			if (job.Key) Pending--;
+		}
+	}
+
+	// Takes the pipeline the worker linked: new shader binding table
+	bool VulkanPathTracer::Impl::AdoptPipeline() {
+		std::unique_ptr<Linked> ready;
+		{
+			std::lock_guard<std::mutex> lock(Mutex);
+			ready = std::move(Ready);
+		}
+		if (!ready) return false;
+		auto& ctx = VulkanContext::Get();
+		const VkDevice dev = ctx.GetDevice();
+		const auto& props = ctx.GetRayTracingProperties();
+		const uint32_t materials = static_cast<uint32_t>(ready->Keys.size());
+		const uint32_t handleSize = props.shaderGroupHandleSize;
+		const uint32_t stride = (handleSize + props.shaderGroupHandleAlignment - 1) & ~(props.shaderGroupHandleAlignment - 1);
+		auto alignBase = [&](VkDeviceSize v) { return (v + props.shaderGroupBaseAlignment - 1) & ~static_cast<VkDeviceSize>(props.shaderGroupBaseAlignment - 1); };
+		const uint32_t groupCount = 3 + materials * 3;
+		std::vector<uint8_t> handles(static_cast<size_t>(groupCount) * handleSize);
+		if (vk.GroupHandles(dev, ready->Pipeline, 0, groupCount, handles.size(), handles.data()) != VK_SUCCESS) return false;
+
+		const VkDeviceSize raygenSize = alignBase(stride), missSize = alignBase(2 * stride), hitSize = alignBase(static_cast<VkDeviceSize>(2) * materials * stride), callSize = alignBase(static_cast<VkDeviceSize>(materials) * stride);
+		std::vector<uint8_t> table(raygenSize + missSize + hitSize + callSize, 0);
+		auto put = [&](VkDeviceSize offset, uint32_t group) { std::memcpy(table.data() + offset, handles.data() + static_cast<size_t>(group) * handleSize, handleSize); };
+		put(0, 0);
+		put(raygenSize, 1);
+		put(raygenSize + stride, 2);
+		for (uint32_t i = 0; i < materials; i++) {
+			put(raygenSize + missSize + static_cast<VkDeviceSize>(2 * i) * stride, 3 + 3 * i);
+			put(raygenSize + missSize + static_cast<VkDeviceSize>(2 * i + 1) * stride, 3 + 3 * i + 1);
+			put(raygenSize + missSize + hitSize + static_cast<VkDeviceSize>(i) * stride, 3 + 3 * i + 2);
+		}
+		Drop(SBT);
+		// In video memory: every hit reads its record
+		SBT = Upload(table.data(), table.size(), VK_BUFFER_USAGE_SHADER_BINDING_TABLE_BIT_KHR);
+		const VkDeviceAddress start = SBT.Address;   // buffers are aligned to 256
+		Raygen = { start, raygenSize, raygenSize };
+		Miss = { start + raygenSize, stride, missSize };
+		Hit = { start + raygenSize + missSize, stride, hitSize };
+		Callable = { start + raygenSize + missSize + hitSize, stride, callSize };
+		if (Pipeline) { const VkPipeline old = Pipeline; ctx.DeferDelete([dev, old] { vkDestroyPipeline(dev, old, nullptr); }); }
+		Pipeline = ready->Pipeline;
+		ActiveReorder = ready->Reorder;
+		Groups.clear();
+		for (uint32_t i = 0; i < materials; i++) Groups[ready->Keys[i]] = static_cast<int>(i);
+		for (View& v : Views) v.StateHash = 0;
+		return true;
+	}
+
+	// ============================================================================
+	// TEXTURES, IMAGES
+	// ============================================================================
+
+	uint32_t VulkanPathTracer::Impl::TextureIndex(VulkanTexture2D* t) {
+		if (!t) return 0;
+		auto it = Textures.find(t->GetSerial());
+		if (it != Textures.end()) { it->second.LastUsed = Tick; return it->second.Slot; }
+		if (FreeSlots.empty()) return 0;
+		const uint32_t slot = FreeSlots.back();
+		FreeSlots.pop_back();
+		VkDescriptorImageInfo image{ t->GetDefaultSampler(), t->GetView(), VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL };
+		VkWriteDescriptorSet w{ VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, nullptr, Set1, 0, slot, 1, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, &image, nullptr, nullptr };
+		vkUpdateDescriptorSets(VulkanContext::Get().GetDevice(), 1, &w, 0, nullptr);
+		Textures[t->GetSerial()] = { slot, Tick };
+		return slot;
+	}
+
+	void VulkanPathTracer::Impl::EnsureImages(View& v, uint32_t w, uint32_t h) {
+		if (v.Width == w && v.Height == h && v.Images[Out]) return;
+		v.Width = w;
+		v.Height = h;
+		for (int i = 0; i < ImageCount; i++) {
+			RHI::TextureFormat format = RHI::TextureFormat::RGBA16F;
+			if (i == Guide0 || i == Guide1 || i == Accum) format = RHI::TextureFormat::RGBA32F;
+			if (i == Aux) format = RHI::TextureFormat::RG32F;
+			RHI::TextureDesc desc = RHI::TextureDesc::RenderTarget(w, h, format);
+			desc.IsStorage = true;
+			v.Images[i] = CreateRef<VulkanTexture2D>(desc);
+		}
+		v.HistoryValid = v.TaaValid = false;
+		v.Accumulated = v.StillFrames = 0;
+		v.StateHash = 0;
+	}
+
+	void VulkanPathTracer::SetEnvironment(uint32_t w, uint32_t h, const std::vector<float>& lum) {
+		if (!m || m->Failed) return;
+		Impl& r = *m;
+		r.EnvIntegral = 0.0f;
+		r.EnvW = r.EnvH = 0;
+		if (w == 0 || h == 0 || lum.size() < static_cast<size_t>(w) * h) return;
+		std::vector<float> cdf(h + static_cast<size_t>(w) * h);
+		std::vector<double> rows(h);
+		double total = 0.0;
+		for (uint32_t y = 0; y < h; y++) {
+			const double st = std::sin(3.14159265358979 * (y + 0.5) / h);
+			double sum = 0.0;
+			for (uint32_t x = 0; x < w; x++) { sum += std::max(lum[static_cast<size_t>(y) * w + x], 0.0f) * st; cdf[h + static_cast<size_t>(y) * w + x] = static_cast<float>(sum); }
+			float* row = &cdf[h + static_cast<size_t>(y) * w];
+			for (uint32_t x = 0; x < w; x++) row[x] = sum > 0.0 ? static_cast<float>(row[x] / sum) : static_cast<float>(x + 1) / w;
+			row[w - 1] = 1.0f;
+			total += sum;
+			rows[y] = total;
+		}
+		if (total <= 0.0) return;
+		for (uint32_t y = 0; y < h; y++) cdf[y] = static_cast<float>(rows[y] / total);
+		cdf[h - 1] = 1.0f;
+		Drop(r.EnvCdf);
+		r.EnvCdf = Upload(cdf.data(), cdf.size() * sizeof(float), VK_BUFFER_USAGE_STORAGE_BUFFER_BIT);
+		r.EnvW = w;
+		r.EnvH = h;
+		r.EnvIntegral = static_cast<float>(total);
+		for (auto& v : r.Views) v.StateHash = 0;
+	}
+
+	VulkanTexture2D* VulkanPathTracer::GetColor(uint32_t view) { return m && view < kMaxViews ? m->Views[view].Images[Out].get() : nullptr; }
+	VulkanTexture2D* VulkanPathTracer::GetAux(uint32_t view) { return m && view < kMaxViews ? m->Views[view].Images[Aux].get() : nullptr; }
+	bool VulkanPathTracer::LensResolved(uint32_t view) const { return m && view < kMaxViews && m->Views[view].LensResolved; }
+	void VulkanPathTracer::ResetView(uint32_t view) {
+		if (!m || view >= kMaxViews) return;
+		Impl::View& v = m->Views[view];
+		v.HistoryValid = v.TaaValid = v.LensResolved = false;
+		v.StateHash = 0;
+		v.Accumulated = 0;
+	}
+
+	// ============================================================================
+	// BVH
+	// ============================================================================
+
+	VkDeviceAddress VulkanPathTracer::Impl::ScratchFor(VkCommandBuffer cmd, VkDeviceSize size) {
+		const VkDeviceSize align = std::max<VkDeviceSize>(VulkanContext::Get().GetAccelerationProperties().minAccelerationStructureScratchOffsetAlignment, 1);
+		const VkDeviceSize aligned = (size + align - 1) & ~(align - 1);
+		if (ScratchUsed + aligned + align > Scratch.Size) {
+			if (ScratchUsed > 0)
+				MemoryBarrier(cmd, VK_PIPELINE_STAGE_2_ACCELERATION_STRUCTURE_BUILD_BIT_KHR, VK_ACCESS_2_ACCELERATION_STRUCTURE_WRITE_BIT_KHR | VK_ACCESS_2_ACCELERATION_STRUCTURE_READ_BIT_KHR,
+					VK_PIPELINE_STAGE_2_ACCELERATION_STRUCTURE_BUILD_BIT_KHR, VK_ACCESS_2_ACCELERATION_STRUCTURE_WRITE_BIT_KHR | VK_ACCESS_2_ACCELERATION_STRUCTURE_READ_BIT_KHR);
+			ScratchUsed = 0;
+			if (aligned + align > Scratch.Size) {
+				Drop(Scratch);
+				Scratch = MakeBuffer(std::max<VkDeviceSize>(aligned + align, 32ull << 20), VK_BUFFER_USAGE_STORAGE_BUFFER_BIT, VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT);
+			}
+		}
+		const VkDeviceAddress start = (Scratch.Address + ScratchUsed + align - 1) & ~(align - 1);
+		ScratchUsed = start - Scratch.Address + aligned;
+		return start;
+	}
+
+	void VulkanPathTracer::Impl::DropBlas(Blas& b) {
+		if (b.Query >= 0) { FreeQueries.push_back(b.Query); b.Query = -1; }
+		if (!b.AS) return;
+		const VkAccelerationStructureKHR as = b.AS;
+		const VkDevice dev = VulkanContext::Get().GetDevice();
+		VulkanContext::Get().DeferDelete([dev, as] { vk.DestroyAS(dev, as, nullptr); });
+		BlasBytes -= b.Storage.Size;
+		Drop(b.Storage);
+		const uint64_t used = b.LastUsed;
+		b = {};
+		b.LastUsed = used;
+	}
+
+	void VulkanPathTracer::Impl::BuildMesh(VkCommandBuffer cmd, Blas& blas, VkBuffer vertices, VkBuffer indices, uint32_t vertexCount, uint32_t indexCount, bool dynamic, bool update) {
+		const VkDevice dev = VulkanContext::Get().GetDevice();
+		VkAccelerationStructureGeometryKHR geometry{ VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_GEOMETRY_KHR };
+		geometry.geometryType = VK_GEOMETRY_TYPE_TRIANGLES_KHR;
+		geometry.flags = VK_GEOMETRY_NO_DUPLICATE_ANY_HIT_INVOCATION_BIT_KHR;   // opaque or not: per instance
+		auto& tri = geometry.geometry.triangles;
+		tri = { VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_GEOMETRY_TRIANGLES_DATA_KHR };
+		tri.vertexFormat = VK_FORMAT_R32G32B32_SFLOAT;
+		tri.vertexData.deviceAddress = AddressOf(vertices);
+		tri.vertexStride = sizeof(Vertex);
+		tri.maxVertex = vertexCount - 1;
+		tri.indexType = VK_INDEX_TYPE_UINT32;
+		tri.indexData.deviceAddress = AddressOf(indices);
+		const uint32_t triangles = indexCount / 3;
+
+		VkAccelerationStructureBuildGeometryInfoKHR info{ VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_BUILD_GEOMETRY_INFO_KHR };
+		info.type = VK_ACCELERATION_STRUCTURE_TYPE_BOTTOM_LEVEL_KHR;
+		info.flags = dynamic ? VK_BUILD_ACCELERATION_STRUCTURE_PREFER_FAST_BUILD_BIT_KHR | VK_BUILD_ACCELERATION_STRUCTURE_ALLOW_UPDATE_BIT_KHR
+			: VK_BUILD_ACCELERATION_STRUCTURE_PREFER_FAST_TRACE_BIT_KHR | VK_BUILD_ACCELERATION_STRUCTURE_ALLOW_COMPACTION_BIT_KHR;
+		info.geometryCount = 1;
+		info.pGeometries = &geometry;
+
+		// Refits degrade the tree: whole build now and then
+		update = update && blas.AS && blas.Triangles == triangles && blas.Updates < 90;
+		VkDeviceSize scratch = 0;
+		if (update) {
+			info.mode = VK_BUILD_ACCELERATION_STRUCTURE_MODE_UPDATE_KHR;
+			info.srcAccelerationStructure = blas.AS;
+			scratch = blas.UpdateScratch;
+			blas.Updates++;
+		}
+		else {
+			VkAccelerationStructureBuildSizesInfoKHR sizes{ VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_BUILD_SIZES_INFO_KHR };
+			vk.BuildSizes(dev, VK_ACCELERATION_STRUCTURE_BUILD_TYPE_DEVICE_KHR, &info, &triangles, &sizes);
+			if (!blas.AS || blas.Storage.Size < sizes.accelerationStructureSize || blas.Triangles != triangles) {
+				DropBlas(blas);
+				blas.Storage = MakeBuffer(sizes.accelerationStructureSize, VK_BUFFER_USAGE_ACCELERATION_STRUCTURE_STORAGE_BIT_KHR, VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT);
+				BlasBytes += blas.Storage.Size;
+				VkAccelerationStructureCreateInfoKHR create{ VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_CREATE_INFO_KHR };
+				create.buffer = blas.Storage.Handle;
+				create.size = sizes.accelerationStructureSize;
+				create.type = VK_ACCELERATION_STRUCTURE_TYPE_BOTTOM_LEVEL_KHR;
+				vk.CreateAS(dev, &create, nullptr, &blas.AS);
+				VkAccelerationStructureDeviceAddressInfoKHR ai{ VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_DEVICE_ADDRESS_INFO_KHR };
+				ai.accelerationStructure = blas.AS;
+				blas.Address = vk.ASAddress(dev, &ai);
+			}
+			info.mode = VK_BUILD_ACCELERATION_STRUCTURE_MODE_BUILD_KHR;
+			scratch = sizes.buildScratchSize;
+			blas.UpdateScratch = sizes.updateScratchSize;
+			blas.Updates = 0;
+			blas.Triangles = triangles;
+		}
+		info.dstAccelerationStructure = blas.AS;
+		info.scratchData.deviceAddress = ScratchFor(cmd, scratch);
+		VkAccelerationStructureBuildRangeInfoKHR range{ triangles, 0, 0, 0 };
+		const VkAccelerationStructureBuildRangeInfoKHR* ranges = &range;
+		vk.CmdBuild(cmd, 1, &info, &ranges);
+		blas.Built = Tick;
+	}
+
+	// Structures built a few frames ago are copied to their compacted size
+	void VulkanPathTracer::Impl::Compact(VkCommandBuffer cmd) {
+		auto& ctx = VulkanContext::Get();
+		const VkDevice dev = ctx.GetDevice();
+		int copies = 0;
+		for (auto& [key, b] : Meshes) {
+			if (b.Query < 0 || ctx.GetFrameNumber() < b.QueryFrame + kFramesInFlight + 1 || copies >= 32) continue;
+			VkDeviceSize size = 0;
+			if (vkGetQueryPoolResults(dev, CompactQueries, static_cast<uint32_t>(b.Query), 1, sizeof(size), &size, sizeof(size), VK_QUERY_RESULT_64_BIT) != VK_SUCCESS) continue;
+			FreeQueries.push_back(b.Query);
+			b.Query = -1;
+			if (size == 0 || size >= b.Storage.Size) continue;
+			Buf storage = MakeBuffer(size, VK_BUFFER_USAGE_ACCELERATION_STRUCTURE_STORAGE_BIT_KHR, VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT);
+			VkAccelerationStructureCreateInfoKHR create{ VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_CREATE_INFO_KHR };
+			create.buffer = storage.Handle;
+			create.size = size;
+			create.type = VK_ACCELERATION_STRUCTURE_TYPE_BOTTOM_LEVEL_KHR;
+			VkAccelerationStructureKHR as = VK_NULL_HANDLE;
+			vk.CreateAS(dev, &create, nullptr, &as);
+			VkCopyAccelerationStructureInfoKHR copy{ VK_STRUCTURE_TYPE_COPY_ACCELERATION_STRUCTURE_INFO_KHR };
+			copy.src = b.AS;
+			copy.dst = as;
+			copy.mode = VK_COPY_ACCELERATION_STRUCTURE_MODE_COMPACT_KHR;
+			vk.CmdCopyAS(cmd, &copy);
+			const VkAccelerationStructureKHR old = b.AS;
+			ctx.DeferDelete([dev, old] { vk.DestroyAS(dev, old, nullptr); });
+			BlasBytes += storage.Size;
+			BlasBytes -= b.Storage.Size;
+			Drop(b.Storage);
+			b.Storage = storage;
+			b.AS = as;
+			VkAccelerationStructureDeviceAddressInfoKHR ai{ VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_DEVICE_ADDRESS_INFO_KHR };
+			ai.accelerationStructure = as;
+			b.Address = vk.ASAddress(dev, &ai);
+			copies++;
+		}
+	}
+
+	void VulkanPathTracer::Impl::Purge() {
+		if ((Tick & 127) != 0) return;
+		for (auto it = Meshes.begin(); it != Meshes.end();) {
+			if (Tick - it->second.LastUsed > 600) { DropBlas(it->second); it = Meshes.erase(it); }
+			else ++it;
+		}
+		for (auto it = Skins.begin(); it != Skins.end();) {
+			if (Tick - it->second.Bvh.LastUsed > 300) {
+				DropBlas(it->second.Bvh);
+				Drop(it->second.Vertices[0]);
+				Drop(it->second.Vertices[1]);
+				it = Skins.erase(it);
+			}
+			else ++it;
+		}
+		for (auto it = Emitters.begin(); it != Emitters.end();) {
+			if (Tick - it->second.LastUsed > 600) { Drop(it->second.Cdf); it = Emitters.erase(it); }
+			else ++it;
+		}
+		for (auto it = Textures.begin(); it != Textures.end();) {
+			if (Tick - it->second.LastUsed > 300) { FreeSlots.push_back(it->second.Slot); it = Textures.erase(it); }
+			else ++it;
+		}
+	}
+
+	// ============================================================================
+	// FRAME
+	// ============================================================================
+
+	bool VulkanPathTracer::Render(VkCommandBuffer cmd, const PathTraceInput& in) {
+		if (!m || m->Failed || !m->Pipeline || in.View >= kMaxViews || !in.Items) return false;
+		Impl& r = *m;
+		auto& ctx = VulkanContext::Get();
+		const VkDevice dev = ctx.GetDevice();
+		const PathTracerConfig& cfg = PostProcessRenderer::GetConfig().PathTracer;
+		Impl::View& v = r.Views[in.View];
+		Impl::FrameSlot& slot = v.Slots[ctx.GetFrameIndex()];
+		r.Tick++;
+		r.ScratchUsed = 0;
+		if (slot.TimesPending) {
+			uint64_t t[4] = {};
+			if (in.View == 0 && vkGetQueryPoolResults(dev, slot.Times, 0, 4, sizeof(t), t, sizeof(uint64_t), VK_QUERY_RESULT_64_BIT) == VK_SUCCESS) {
+				const float k = ctx.GetProperties().limits.timestampPeriod * 1e-6f;
+				m_Stats.BuildMs = static_cast<float>(t[1] - t[0]) * k;
+				m_Stats.TraceMs = static_cast<float>(t[2] - t[1]) * k;
+				m_Stats.FilterMs = static_cast<float>(t[3] - t[2]) * k;
+			}
+		}
+		slot.TimesPending = true;
+		vkCmdResetQueryPool(cmd, slot.Times, 0, 4);
+		auto stamp = [&](uint32_t i) { vkCmdWriteTimestamp2(cmd, VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT, slot.Times, i); };
+		stamp(0);
+
+		const float scale = std::clamp(cfg.RenderScale, 0.25f, 1.0f);
+		const uint32_t W = std::max(1u, static_cast<uint32_t>(in.Width * scale + 0.5f)), H = std::max(1u, static_cast<uint32_t>(in.Height * scale + 0.5f));
+		r.EnsureImages(v, W, H);
+		if (v.LastTick + 4 * kMaxViews < r.Tick) v.HistoryValid = v.TaaValid = false;
+		v.LastTick = r.Tick;
+
+		// ---- Instances: materials, BVH, lights ----
+		const std::vector<PathTraceItem>& items = *in.Items;
+		std::vector<GPUInstance> instances;
+		std::vector<VkAccelerationStructureInstanceKHR> tlas;
+		std::vector<GPUEmissive> emissive;
+		std::vector<float> emissivePower;
+		instances.reserve(items.size());
+		tlas.reserve(items.size());
+		v.Previous.swap(v.Current);
+		v.Current.clear();
+		uint64_t state = 1469598103934665603ull;
+		EnsureGpu(slot.GpuParams, std::max<size_t>(in.GraphParamsSize, 16));
+		const VkDeviceAddress paramsAddress = slot.GpuParams.Address;
+		const VkDeviceAddress bonesAddress = in.Bones ? AddressOf(in.Bones) : 0;
+		const VkDeviceAddress zeroCdf = r.EnvCdf.Address;
+		uint32_t triangles = 0, builtTriangles = 0;
+		bool skinned = false;
+
+		// Skinning first: every pose is written before any structure is built
+		struct PendingSkin { Impl::Skin* S; const PathTraceItem* Item; bool Update; };
+		std::vector<PendingSkin> skins;
+		std::vector<Impl::Skin*> itemSkin(items.size(), nullptr);
+		for (size_t i = 0; i < items.size(); i++) {
+			const PathTraceItem& item = items[i];
+			if (!item.Skinned || !item.Bones || !bonesAddress) continue;
+			const uint64_t key = (static_cast<uint64_t>(static_cast<uint32_t>(item.Entity)) << 32) ^ (static_cast<uint64_t>(item.SubKey) * 0x9E3779B1u) ^ (item.MeshKey << 8);
+			Impl::Skin& s = r.Skins[key];
+			itemSkin[i] = &s;
+			s.Bvh.LastUsed = r.Tick;
+			if (s.VertexCount != item.VertexCount || s.MeshKey != item.MeshKey) {
+				r.DropBlas(s.Bvh);
+				s.Bvh.LastUsed = r.Tick;
+				for (Buf& b : s.Vertices) {
+					Drop(b);
+					b = MakeBuffer(static_cast<VkDeviceSize>(item.VertexCount) * sizeof(Vertex), VK_BUFFER_USAGE_STORAGE_BUFFER_BIT |
+						VK_BUFFER_USAGE_ACCELERATION_STRUCTURE_BUILD_INPUT_READ_ONLY_BIT_KHR, VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT);
+				}
+				s.VertexCount = item.VertexCount;
+				s.MeshKey = item.MeshKey;
+				s.PoseHash = 0;
+				s.HasPrevious = false;
+				s.LastFrame = 0;
+			}
+			if (s.LastFrame == ctx.GetFrameNumber()) continue;   // another view did it
+			s.LastFrame = ctx.GetFrameNumber();
+			uint64_t pose = 1;
+			if (in.BonesData && (item.BoneOffset + item.BoneCount) * sizeof(glm::mat4) <= in.BonesSize)
+				pose = Hash(pose, static_cast<const uint8_t*>(in.BonesData) + item.BoneOffset * sizeof(glm::mat4), item.BoneCount * sizeof(glm::mat4));
+			const bool changed = pose != s.PoseHash;
+			s.PoseHash = pose;
+			if (!changed) { s.HasPrevious = false; continue; }   // nothing moved since the last frame
+			s.HasPrevious = s.Bvh.AS != VK_NULL_HANDLE;
+			s.Current = 1 - s.Current;
+			struct SkinPush { VkDeviceAddress Src, Dst, BoneVertices, Bones; uint32_t Count, Pad; } push{
+				AddressOf(item.Vertices), s.Vertices[s.Current].Address, AddressOf(item.Bones), bonesAddress + item.BoneOffset * sizeof(glm::mat4), item.VertexCount, 0 };
+			if (!skinned) {
+				// The buffers were read by the previous frame
+				MemoryBarrier(cmd, VK_PIPELINE_STAGE_2_RAY_TRACING_SHADER_BIT_KHR | VK_PIPELINE_STAGE_2_ACCELERATION_STRUCTURE_BUILD_BIT_KHR, VK_ACCESS_2_MEMORY_READ_BIT,
+					VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT, VK_ACCESS_2_SHADER_WRITE_BIT);
+				vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, r.SkinPipe);
+				skinned = true;
+			}
+			vkCmdPushConstants(cmd, r.SkinLayout, VK_SHADER_STAGE_COMPUTE_BIT, 0, 40, &push);
+			vkCmdDispatch(cmd, (item.VertexCount + 63) / 64, 1, 1);
+			skins.push_back({ &s, &item, s.Bvh.AS != VK_NULL_HANDLE });
+		}
+		if (skinned)
+			MemoryBarrier(cmd, VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT, VK_ACCESS_2_SHADER_WRITE_BIT,
+				VK_PIPELINE_STAGE_2_ACCELERATION_STRUCTURE_BUILD_BIT_KHR | VK_PIPELINE_STAGE_2_RAY_TRACING_SHADER_BIT_KHR, VK_ACCESS_2_SHADER_READ_BIT | VK_ACCESS_2_ACCELERATION_STRUCTURE_READ_BIT_KHR);
+		// Refits write structures the previous frame traced
+		MemoryBarrier(cmd, VK_PIPELINE_STAGE_2_RAY_TRACING_SHADER_BIT_KHR | VK_PIPELINE_STAGE_2_ACCELERATION_STRUCTURE_BUILD_BIT_KHR,
+			VK_ACCESS_2_ACCELERATION_STRUCTURE_READ_BIT_KHR | VK_ACCESS_2_ACCELERATION_STRUCTURE_WRITE_BIT_KHR,
+			VK_PIPELINE_STAGE_2_ACCELERATION_STRUCTURE_BUILD_BIT_KHR, VK_ACCESS_2_ACCELERATION_STRUCTURE_READ_BIT_KHR | VK_ACCESS_2_ACCELERATION_STRUCTURE_WRITE_BIT_KHR);
+		for (const PendingSkin& p : skins) {
+			p.S->Bvh.LastUsed = r.Tick;
+			r.BuildMesh(cmd, p.S->Bvh, p.S->Vertices[p.S->Current].Handle, p.Item->Indices, p.Item->VertexCount, p.Item->IndexCount, true, p.Update);
+		}
+
+		std::vector<Impl::Blas*> fresh;
+		std::unordered_map<uint64_t, uint32_t> repeats;
+		for (size_t i = 0; i < items.size(); i++) {
+			const PathTraceItem& item = items[i];
+			if (item.IndexCount < 3 || item.VertexCount < 3) continue;
+			Impl::Skin* skin = itemSkin[i];
+			Impl::Blas* blas = nullptr;
+			if (skin) blas = &skin->Bvh;
+			else {
+				blas = &r.Meshes[item.MeshKey];
+				blas->LastUsed = r.Tick;
+				if (item.Dynamic) {
+					if (!blas->AS || blas->Version != item.Version) {
+						r.BuildMesh(cmd, *blas, item.Vertices, item.Indices, item.VertexCount, item.IndexCount, true, blas->AS != VK_NULL_HANDLE);
+						blas->Version = item.Version;
+					}
+				}
+				else if (!blas->AS) {
+					// Big scenes load over several frames
+					if (builtTriangles > 4000000) continue;
+					builtTriangles += item.IndexCount / 3;
+					r.BuildMesh(cmd, *blas, item.Vertices, item.Indices, item.VertexCount, item.IndexCount, false, false);
+					fresh.push_back(blas);
+				}
+			}
+			if (!blas->AS) continue;
+			triangles += item.IndexCount / 3;
+
+			GPUInstance g{};
+			g.Model = item.Model;
+			g.ModelInv = glm::inverse(item.Model);
+			const uint64_t idBase = (static_cast<uint64_t>(static_cast<uint32_t>(item.Entity)) << 32) ^ (static_cast<uint64_t>(item.SubKey) << 20) ^ item.MeshKey;
+			const uint64_t id = idBase * 31 + repeats[idBase]++;
+			auto prev = v.Previous.find(id);
+			g.PrevModel = prev != v.Previous.end() ? prev->second : item.Model;
+			v.Current[id] = item.Model;
+			g.Vertices = skin ? skin->Vertices[skin->Current].Address : AddressOf(item.Vertices);
+			g.PrevVertices = skin ? (skin->HasPrevious ? skin->Vertices[1 - skin->Current].Address : g.Vertices) : (item.PrevVertices ? AddressOf(item.PrevVertices) : g.Vertices);
+			g.Indices = AddressOf(item.Indices);
+			g.Params = item.Graph ? paramsAddress + item.ParamsOffset : 0;
+			g.Cdf = zeroCdf;
+			g.Material = item.Material;
+			g.Entity = item.Entity;
+			g.Light = -1;
+			g.Group = 0;
+			bool opaque = !item.ClassicAlpha;
+			if (item.Graph) {
+				const uint64_t key = r.MaterialKey(*item.Graph);
+				auto it = r.Groups.find(key);
+				if (it != r.Groups.end()) {
+					g.Group = it->second;
+					opaque = !item.Graph->UsesAlpha && !item.Graph->Transmissive;
+				}
+				else r.Request(*item.Graph, key);
+			}
+			for (int t = 0; t < 12; t++) g.Tex[t] = r.TextureIndex(item.Textures[t]);
+
+			state = Hash(state, item.Model);
+			state = Hash(state, g.Group);
+			state = Hash(state, g.Material);
+			state = Hash(state, blas->Address);
+			state = Hash(state, g.Tex);
+			if (skin) state = Hash(state, skin->PoseHash);
+			if (item.Dynamic) state = Hash(state, item.Version);
+			if (item.Graph && in.GraphParamsData) {
+				const bool time = item.Graph->UsesTime;
+				const size_t skip = time ? 0 : sizeof(glm::vec4);
+				if (item.ParamsSize > skip) state = Hash(state, in.GraphParamsData + item.ParamsOffset + skip, item.ParamsSize - skip);
+			}
+
+			// Emissive: triangles chosen by area
+			if (item.Radiance > 0.0f && !item.Dynamic && item.Source) {
+				Impl::Emitter& e = r.Emitters[item.MeshKey];
+				e.LastUsed = r.Tick;
+				if (!e.Cdf.Handle) {
+					const auto& verts = item.Source->GetVertices();
+					const auto& idx = item.Source->GetIndices();
+					std::vector<float> cdf(idx.size() / 3);
+					double sum = 0.0;
+					for (size_t t = 0; t < cdf.size(); t++) {
+						const glm::vec3& a = verts[idx[t * 3]].Position;
+						sum += 0.5 * glm::length(glm::cross(verts[idx[t * 3 + 1]].Position - a, verts[idx[t * 3 + 2]].Position - a));
+						cdf[t] = static_cast<float>(sum);
+					}
+					if (sum > 0.0) for (float& c : cdf) c = static_cast<float>(c / sum);
+					if (!cdf.empty()) cdf.back() = 1.0f;
+					e.Area = static_cast<float>(sum);
+					e.Cdf = Upload(cdf.data(), cdf.size() * sizeof(float), VK_BUFFER_USAGE_STORAGE_BUFFER_BIT);
+				}
+				const float s = std::pow(std::abs(glm::determinant(glm::mat3(item.Model))), 2.0f / 3.0f);
+				const float power = e.Area * std::max(s, 1e-8f) * item.Radiance;
+				if (power > 0.0f && emissive.size() < 65536) {
+					g.Light = static_cast<int>(emissive.size());
+					g.Cdf = e.Cdf.Address;
+					emissive.push_back({ static_cast<int>(instances.size()), item.IndexCount / 3, 0.0f, 0.0f });
+					emissivePower.push_back(power);
+				}
+			}
+
+			VkAccelerationStructureInstanceKHR t{};
+			const glm::mat4 rows = glm::transpose(item.Model);
+			std::memcpy(&t.transform, &rows, sizeof(t.transform));
+			t.instanceCustomIndex = static_cast<uint32_t>(instances.size()) & 0xFFFFFF;
+			t.mask = 0xFF;
+			t.instanceShaderBindingTableRecordOffset = static_cast<uint32_t>(g.Group * 2) & 0xFFFFFF;
+			t.flags = VK_GEOMETRY_INSTANCE_TRIANGLE_FACING_CULL_DISABLE_BIT_KHR |
+				(opaque ? VK_GEOMETRY_INSTANCE_FORCE_OPAQUE_BIT_KHR : VK_GEOMETRY_INSTANCE_FORCE_NO_OPAQUE_BIT_KHR);
+			t.accelerationStructureReference = blas->Address;
+			instances.push_back(g);
+			tlas.push_back(t);
+		}
+		{
+			double sum = 0.0;
+			for (float p : emissivePower) sum += p;
+			double acc = 0.0;
+			for (size_t i = 0; i < emissive.size(); i++) {
+				acc += emissivePower[i];
+				emissive[i].Prob = static_cast<float>(emissivePower[i] / sum);
+				emissive[i].Cdf = i + 1 == emissive.size() ? 1.0f : static_cast<float>(acc / sum);
+			}
+		}
+		const uint32_t emissiveCount = static_cast<uint32_t>(emissive.size()), instanceCount = static_cast<uint32_t>(instances.size());
+		if (emissive.empty()) emissive.push_back({ 0, 1, 1.0f, 0.0f });
+		if (instances.empty()) instances.emplace_back();
+
+		// Meshes built this frame: their compacted size is known a few frames later
+		if (!fresh.empty()) {
+			MemoryBarrier(cmd, VK_PIPELINE_STAGE_2_ACCELERATION_STRUCTURE_BUILD_BIT_KHR, VK_ACCESS_2_ACCELERATION_STRUCTURE_WRITE_BIT_KHR,
+				VK_PIPELINE_STAGE_2_ACCELERATION_STRUCTURE_BUILD_BIT_KHR, VK_ACCESS_2_ACCELERATION_STRUCTURE_READ_BIT_KHR);
+			for (Impl::Blas* b : fresh) {
+				if (r.FreeQueries.empty()) break;
+				b->Query = r.FreeQueries.back();
+				r.FreeQueries.pop_back();
+				b->QueryFrame = ctx.GetFrameNumber();
+				vkCmdResetQueryPool(cmd, r.CompactQueries, static_cast<uint32_t>(b->Query), 1);
+				vk.CmdWriteProperties(cmd, 1, &b->AS, VK_QUERY_TYPE_ACCELERATION_STRUCTURE_COMPACTED_SIZE_KHR, r.CompactQueries, static_cast<uint32_t>(b->Query));
+			}
+		}
+
+		// ---- Top level ----
+		EnsureHost(slot.TlasInstances, std::max<size_t>(tlas.size(), 1) * sizeof(VkAccelerationStructureInstanceKHR), VK_BUFFER_USAGE_ACCELERATION_STRUCTURE_BUILD_INPUT_READ_ONLY_BIT_KHR);
+		if (!tlas.empty()) std::memcpy(slot.TlasInstances.Memory.Mapped, tlas.data(), tlas.size() * sizeof(VkAccelerationStructureInstanceKHR));
+		{
+			VkAccelerationStructureGeometryKHR geometry{ VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_GEOMETRY_KHR };
+			geometry.geometryType = VK_GEOMETRY_TYPE_INSTANCES_KHR;
+			geometry.geometry.instances = { VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_GEOMETRY_INSTANCES_DATA_KHR };
+			geometry.geometry.instances.data.deviceAddress = slot.TlasInstances.Address;
+			VkAccelerationStructureBuildGeometryInfoKHR info{ VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_BUILD_GEOMETRY_INFO_KHR };
+			info.type = VK_ACCELERATION_STRUCTURE_TYPE_TOP_LEVEL_KHR;
+			info.flags = VK_BUILD_ACCELERATION_STRUCTURE_PREFER_FAST_TRACE_BIT_KHR;
+			info.mode = VK_BUILD_ACCELERATION_STRUCTURE_MODE_BUILD_KHR;
+			info.geometryCount = 1;
+			info.pGeometries = &geometry;
+			if (!slot.Tlas || slot.TlasCapacity < instanceCount) {
+				const uint32_t capacity = std::max(64u, instanceCount * 3 / 2);
+				VkAccelerationStructureBuildSizesInfoKHR sizes{ VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_BUILD_SIZES_INFO_KHR };
+				vk.BuildSizes(dev, VK_ACCELERATION_STRUCTURE_BUILD_TYPE_DEVICE_KHR, &info, &capacity, &sizes);
+				if (slot.Tlas) { const VkAccelerationStructureKHR old = slot.Tlas; ctx.DeferDelete([dev, old] { vk.DestroyAS(dev, old, nullptr); }); }
+				Drop(slot.TlasStorage);
+				Drop(slot.TlasScratch);
+				slot.TlasStorage = MakeBuffer(sizes.accelerationStructureSize, VK_BUFFER_USAGE_ACCELERATION_STRUCTURE_STORAGE_BIT_KHR, VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT);
+				slot.TlasScratch = MakeBuffer(sizes.buildScratchSize + 256, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT, VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT);
+				VkAccelerationStructureCreateInfoKHR create{ VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_CREATE_INFO_KHR };
+				create.buffer = slot.TlasStorage.Handle;
+				create.size = sizes.accelerationStructureSize;
+				create.type = VK_ACCELERATION_STRUCTURE_TYPE_TOP_LEVEL_KHR;
+				vk.CreateAS(dev, &create, nullptr, &slot.Tlas);
+				slot.TlasCapacity = capacity;
+			}
+			MemoryBarrier(cmd, VK_PIPELINE_STAGE_2_ACCELERATION_STRUCTURE_BUILD_BIT_KHR, VK_ACCESS_2_ACCELERATION_STRUCTURE_WRITE_BIT_KHR,
+				VK_PIPELINE_STAGE_2_ACCELERATION_STRUCTURE_BUILD_BIT_KHR, VK_ACCESS_2_ACCELERATION_STRUCTURE_READ_BIT_KHR | VK_ACCESS_2_ACCELERATION_STRUCTURE_WRITE_BIT_KHR);
+			info.dstAccelerationStructure = slot.Tlas;
+			const VkDeviceSize align = std::max<VkDeviceSize>(ctx.GetAccelerationProperties().minAccelerationStructureScratchOffsetAlignment, 1);
+			info.scratchData.deviceAddress = (slot.TlasScratch.Address + align - 1) & ~(align - 1);
+			VkAccelerationStructureBuildRangeInfoKHR range{ instanceCount, 0, 0, 0 };
+			const VkAccelerationStructureBuildRangeInfoKHR* ranges = &range;
+			vk.CmdBuild(cmd, 1, &info, &ranges);
+			// Compacted copies are used from the next frame on
+			r.Compact(cmd);
+			MemoryBarrier(cmd, VK_PIPELINE_STAGE_2_ACCELERATION_STRUCTURE_BUILD_BIT_KHR, VK_ACCESS_2_ACCELERATION_STRUCTURE_WRITE_BIT_KHR,
+				VK_PIPELINE_STAGE_2_RAY_TRACING_SHADER_BIT_KHR | VK_PIPELINE_STAGE_2_ACCELERATION_STRUCTURE_BUILD_BIT_KHR, VK_ACCESS_2_ACCELERATION_STRUCTURE_READ_BIT_KHR);
+		}
+
+		// ---- Did anything change? ----
+		const glm::mat4 viewProj = in.Projection * in.ViewMatrix;
+		state = Hash(state, viewProj);
+		state = Hash(state, in.LightsData, in.LightsSize);
+		state = Hash(state, in.MaterialsData, in.MaterialsSize);
+		state = Hash(state, in.Environment ? in.Environment->GetSerial() : 0ull);
+		for (float f : { in.EnvIntensity, in.EnvRotation, in.LensRadius, in.FocusDistance, static_cast<float>(in.Blades), in.EmissiveIntensity, in.EmissiveLighting ? 1.0f : 0.0f, in.DrawSky ? 1.0f : 0.0f }) state = Hash(state, f);
+		for (float p : emissivePower) state = Hash(state, p);
+		const PathTracerConfig& c = cfg;
+		for (float f : { static_cast<float>(c.MaxBounces), static_cast<float>(c.RealtimeBounces), static_cast<float>(c.SamplesPerPixel), c.ClampIndirect, c.TintedShadows ? 1.0f : 0.0f, c.SunAngle, c.LightRadius, static_cast<float>(c.DebugView), c.Denoise ? 1.0f : 0.0f }) state = Hash(state, f);
+		const bool still = state == v.StateHash;
+		v.StateHash = state;
+		v.StillFrames = still ? v.StillFrames + 1 : 0;
+		const bool lens = in.LensRadius > 0.0f;
+		const bool debug = cfg.DebugView > 0;
+		// With a lens: a few frames for the filter first (it needs pinhole images), then the real blur
+		const bool accumulate = cfg.Progressive && !debug && v.StillFrames >= (lens && cfg.Denoise ? 12u : 1u);
+		if (!accumulate) v.Accumulated = 0;
+		const uint32_t spp = static_cast<uint32_t>(std::clamp(cfg.SamplesPerPixel, 1, 16));
+		const bool done = accumulate && v.Accumulated >= static_cast<uint32_t>(std::max(cfg.MaxSamples, 16));
+		const bool lensTrace = lens && (accumulate || !cfg.Denoise);
+
+		// ---- Frame data ----
+		GPUFrame f{};
+		f.View = in.ViewMatrix;
+		f.Proj = in.Projection;
+		f.ViewProj = viewProj;
+		f.InvViewProj = glm::inverse(viewProj);
+		f.PrevViewProj = v.HistoryValid || v.TaaValid ? v.PrevViewProj : viewProj;
+		const bool ortho = in.Projection[3][3] > 0.5f;
+		const glm::mat4 camera = glm::inverse(in.ViewMatrix);
+		f.CamPos = glm::vec4(in.CameraPosition, ortho ? 1.0f : 0.0f);
+		f.CamRight = glm::vec4(glm::normalize(glm::vec3(camera[0])), in.LensRadius);
+		f.CamUp = glm::vec4(glm::normalize(glm::vec3(camera[1])), std::max(in.FocusDistance, 0.01f));
+		f.CamForward = glm::vec4(-glm::normalize(glm::vec3(camera[2])), static_cast<float>(in.Blades));
+		f.PrevCamPos = glm::vec4(v.HistoryValid ? v.PrevCamPos : in.CameraPosition, 0.0f);
+		const bool env = in.Environment != nullptr;
+		f.Env = glm::vec4(in.EnvIntensity, in.EnvRotation, env ? 1.0f : 0.0f, in.EnvMips);
+		f.EnvDist = glm::vec4(static_cast<float>(r.EnvW), static_cast<float>(r.EnvH), env ? r.EnvIntegral : 0.0f, env ? 1.0f : 0.6f);
+		if (!done) v.FrameIndex++;
+		const int parity = static_cast<int>(v.FrameIndex & 1);
+		f.Counts = glm::ivec4(static_cast<int>(in.PunctualCount), static_cast<int>(emissiveCount), static_cast<int>(in.LightCount), parity);
+		f.Quality = glm::ivec4(std::clamp(accumulate || !cfg.Progressive ? cfg.MaxBounces : std::min(cfg.MaxBounces, cfg.RealtimeBounces), 1, 32), static_cast<int>(spp), (cfg.TintedShadows ? kFlagTintedShadows : 0) | (in.EmissiveLighting ? 0 : kFlagNoEmissiveLight), cfg.DebugView);
+		f.Params = glm::vec4(cfg.ClampIndirect, std::cos(glm::radians(std::max(cfg.SunAngle, 0.0f) * 0.5f)), std::max(cfg.LightRadius, 0.0f), in.EmissiveIntensity);
+		f.Size = glm::vec4(static_cast<float>(W), static_cast<float>(H), 1.0f / W, 1.0f / H);
+		const uint32_t phase = static_cast<uint32_t>(v.FrameIndex % 16) + 1;
+		const bool jitter = cfg.Denoise && !debug;
+		f.Jitter = glm::vec4(jitter ? Halton(phase, 2) - 0.5f : 0.0f, jitter ? Halton(phase, 3) - 0.5f : 0.0f, in.Seconds, scale);
+		f.Background = glm::vec4(glm::vec3(in.Background), in.DrawSky ? 1.0f : 0.0f);
+		const uint32_t sampleIndex = accumulate ? v.Accumulated : static_cast<uint32_t>(v.FrameIndex * spp);
+		f.Accum = glm::ivec4(static_cast<int>(sampleIndex & 0xFFFF), static_cast<int>(v.Accumulated), accumulate ? 1 : 0, lensTrace ? 1 : 0);
+		const float pixel = 2.0f / (std::abs(in.Projection[1][1]) * static_cast<float>(H));
+		f.PixelCone = ortho ? glm::vec4(pixel, 0.0f, 0.0f, 0.0f) : glm::vec4(0.0f, pixel, 0.0f, 0.0f);
+
+		EnsureHost(slot.Frame, sizeof(GPUFrame), VK_BUFFER_USAGE_TRANSFER_SRC_BIT);
+		EnsureHost(slot.Instances, instances.size() * sizeof(GPUInstance), VK_BUFFER_USAGE_TRANSFER_SRC_BIT);
+		EnsureHost(slot.Emissive, emissive.size() * sizeof(GPUEmissive), VK_BUFFER_USAGE_TRANSFER_SRC_BIT);
+		std::memcpy(slot.Frame.Memory.Mapped, &f, sizeof(f));
+		std::memcpy(slot.Instances.Memory.Mapped, instances.data(), instances.size() * sizeof(GPUInstance));
+		std::memcpy(slot.Emissive.Memory.Mapped, emissive.data(), emissive.size() * sizeof(GPUEmissive));
+		{
+			auto copy = [&](VkBuffer from, Buf& to, VkDeviceSize size) {
+				if (!from || size == 0) return;
+				EnsureGpu(to, size);
+				VkBufferCopy c{ 0, 0, size };
+				vkCmdCopyBuffer(cmd, from, to.Handle, 1, &c);
+			};
+			copy(slot.Frame.Handle, slot.GpuFrame, sizeof(GPUFrame));
+			copy(slot.Instances.Handle, slot.GpuInstances, instances.size() * sizeof(GPUInstance));
+			copy(slot.Emissive.Handle, slot.GpuEmissive, emissive.size() * sizeof(GPUEmissive));
+			copy(in.Lights, slot.GpuLights, in.LightsSize);
+			copy(in.Materials, slot.GpuMaterials, in.MaterialsSize);
+			copy(in.GraphParams, slot.GpuParams, in.GraphParamsSize);
+			MemoryBarrier(cmd, VK_PIPELINE_STAGE_2_TRANSFER_BIT, VK_ACCESS_2_TRANSFER_WRITE_BIT,
+				VK_PIPELINE_STAGE_2_RAY_TRACING_SHADER_BIT_KHR | VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT, VK_ACCESS_2_SHADER_READ_BIT);
+		}
+
+		// ---- Descriptors ----
+		{
+			VkWriteDescriptorSetAccelerationStructureKHR as{ VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET_ACCELERATION_STRUCTURE_KHR };
+			as.accelerationStructureCount = 1;
+			as.pAccelerationStructures = &slot.Tlas;
+			VkDescriptorBufferInfo bufs[6] = {
+				{ slot.GpuFrame.Handle, 0, VK_WHOLE_SIZE }, { slot.GpuLights.Handle, 0, VK_WHOLE_SIZE }, { slot.GpuInstances.Handle, 0, VK_WHOLE_SIZE },
+				{ slot.GpuMaterials.Handle, 0, VK_WHOLE_SIZE }, { slot.GpuEmissive.Handle, 0, VK_WHOLE_SIZE }, { r.EnvCdf.Handle, 0, VK_WHOLE_SIZE } };
+			const uint32_t bindings[6] = { 1, 2, 3, 4, 5, 7 };
+			VulkanTexture2D* envTex = env ? in.Environment : r.Black.get();
+			VkDescriptorImageInfo envInfo{ ctx.GetSampler(VK_FILTER_LINEAR, VK_SAMPLER_MIPMAP_MODE_LINEAR, VK_SAMPLER_ADDRESS_MODE_REPEAT), envTex->GetView(), VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL };
+			VkDescriptorImageInfo storage[kImageSlots], sampled[kImageSlots];
+			const VkSampler linear = ctx.GetSampler(VK_FILTER_LINEAR, VK_SAMPLER_MIPMAP_MODE_NEAREST, VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE);
+			for (uint32_t i = 0; i < kImageSlots; i++) {
+				VulkanTexture2D* t = v.Images[std::min<uint32_t>(i, ImageCount - 1)].get();
+				storage[i] = { VK_NULL_HANDLE, t->GetView(), VK_IMAGE_LAYOUT_GENERAL };
+				sampled[i] = { linear, t->GetView(), VK_IMAGE_LAYOUT_GENERAL };
+			}
+			VkWriteDescriptorSet writes[10];
+			uint32_t n = 0;
+			writes[n++] = { VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, &as, slot.Set, 0, 0, 1, VK_DESCRIPTOR_TYPE_ACCELERATION_STRUCTURE_KHR, nullptr, nullptr, nullptr };
+			for (int i = 0; i < 6; i++) writes[n++] = { VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, nullptr, slot.Set, bindings[i], 0, 1, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, nullptr, &bufs[i], nullptr };
+			writes[n++] = { VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, nullptr, slot.Set, 6, 0, 1, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, &envInfo, nullptr, nullptr };
+			writes[n++] = { VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, nullptr, slot.Set, 8, 0, kImageSlots, VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, storage, nullptr, nullptr };
+			writes[n++] = { VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, nullptr, slot.Set, 9, 0, kImageSlots, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, sampled, nullptr, nullptr };
+			vkUpdateDescriptorSets(dev, n, writes, 0, nullptr);
+		}
+		for (auto& image : v.Images) image->Transition(cmd, VK_IMAGE_LAYOUT_GENERAL);
+
+		// ---- Trace ----
+		stamp(1);
+		const VkDescriptorSet sets[2] = { slot.Set, r.Set1 };
+		if (!done) {
+			vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_RAY_TRACING_KHR, r.Pipeline);
+			vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_RAY_TRACING_KHR, r.Layout, 0, 2, sets, 0, nullptr);
+			vk.CmdTrace(cmd, &r.Raygen, &r.Miss, &r.Hit, &r.Callable, W, H, 1);
+			if (accumulate) v.Accumulated += spp;
+		}
+		auto barrier = [&] {
+			MemoryBarrier(cmd, VK_PIPELINE_STAGE_2_RAY_TRACING_SHADER_BIT_KHR | VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT, VK_ACCESS_2_SHADER_WRITE_BIT,
+				VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT | VK_PIPELINE_STAGE_2_RAY_TRACING_SHADER_BIT_KHR | VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT, VK_ACCESS_2_SHADER_READ_BIT | VK_ACCESS_2_SHADER_WRITE_BIT);
+		};
+
+		// ---- Filter ----
+		stamp(2);
+		float blend = 0.0f;   // of the accumulated image
+		if (accumulate) {
+			if (lensTrace) blend = v.Accumulated >= 24 ? 1.0f : 0.0f;
+			else if (!cfg.Denoise) blend = 1.0f;
+			else { const float t = std::clamp((static_cast<float>(v.Accumulated) - 48.0f) / 208.0f, 0.0f, 1.0f); blend = t * t * (3.0f - 2.0f * t); }
+		}
+		vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, r.Layout, 0, 2, sets, 0, nullptr);
+		struct Push { glm::ivec4 A; glm::vec4 B; } push{};
+		auto dispatch = [&](VkPipeline pipeline) {
+			vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, pipeline);
+			vkCmdPushConstants(cmd, r.Layout, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(push), &push);
+			vkCmdDispatch(cmd, (W + 7) / 8, (H + 7) / 8, 1);
+			barrier();
+		};
+		// While the lens is being accumulated the filtered pinhole image stays on screen
+		const bool frozen = lensTrace && accumulate;
+		if (!done) {
+			barrier();
+			int filtered = -1;
+			// (also under the converged image: the filter has its history ready when something moves)
+			const bool denoise = cfg.Denoise && !debug && !frozen;
+			if (denoise) {
+				push.A = glm::ivec4(parity, v.HistoryValid ? 1 : 0, 32, 32);
+				dispatch(r.TemporalPipe);
+				int src = 0;
+				for (int i = 0; i < 4; i++) {
+					push.A = glm::ivec4(parity, 1 << i, src, i == 0 ? 1 : 0);
+					dispatch(r.AtrousPipe);
+					src = 1 - src;
+				}
+				filtered = src;
+			}
+			if (!frozen || blend >= 1.0f) {
+				push.A = glm::ivec4(parity, filtered, v.TaaValid && cfg.Denoise ? 1 : 0, 0);
+				push.B = glm::vec4(blend, debug ? 1.0f : 0.0f, 0.0f, 0.0f);
+				dispatch(r.ResolvePipe);
+				v.TaaValid = !debug;
+			}
+			v.HistoryValid = denoise;
+		}
+		stamp(3);
+		v.LensResolved = lensTrace && (blend >= 1.0f || !cfg.Denoise);
+		v.Images[Out]->Transition(cmd, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
+		v.Images[Aux]->Transition(cmd, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
+		v.PrevViewProj = viewProj;
+		v.PrevCamPos = in.CameraPosition;
+		r.Purge();
+
+		if (in.View == 0) {
+			m_Stats.Samples = v.Accumulated;
+			m_Stats.Instances = instanceCount;
+			m_Stats.Triangles = triangles;
+			m_Stats.Emissive = emissiveCount;
+			m_Stats.Materials = static_cast<uint32_t>(r.Groups.size());
+			m_Stats.Compiling = r.Pending;
+			m_Stats.Blas = static_cast<uint32_t>(r.Meshes.size() + r.Skins.size());
+			m_Stats.BlasBytes = r.BlasBytes;
+			m_Stats.Reordering = r.ActiveReorder;
+		}
+		return true;
+	}
+
+}

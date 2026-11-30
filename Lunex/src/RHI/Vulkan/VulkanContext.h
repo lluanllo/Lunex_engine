@@ -10,6 +10,7 @@
  *  - Vulkan 1.3 core: dynamic rendering + synchronization2 (no VkRenderPass objects)
  *  - 2 frames in flight; per-frame command buffer, fence, semaphores and deferred deletions
  *  - Block sub-allocator per memory type (64 MB blocks): few vkAllocateMemory calls
+ *  - Hardware ray tracing (acceleration structures, pipelines, ray queries) when the GPU has it
  *  - Immediate submit for uploads (textures, static buffers) outside the frame
  *  - ImGui texture registry: engine 32-bit texture IDs -> VkDescriptorSet
  */
@@ -75,6 +76,8 @@ namespace Lunex::RHI::Vk {
 		// Destroy after the GPU is done with the current frame
 		void DeferDelete(std::function<void()> fn);
 		void WaitIdle();
+		// Before the device goes away (worker threads that use it)
+		void AddShutdownCallback(std::function<void()> fn) { m_ShutdownCallbacks.push_back(std::move(fn)); }
 
 		// ---- Memory ----
 		uint32_t FindMemoryType(uint32_t typeBits, VkMemoryPropertyFlags props) const;
@@ -107,6 +110,11 @@ namespace Lunex::RHI::Vk {
 		const VkPhysicalDeviceProperties& GetProperties() const { return m_Properties; }
 		const std::string& GetDeviceName() const { return m_DeviceName; }
 		bool HasDepthClipControl() const { return m_DepthClipControl; }
+		// Acceleration structures + ray tracing pipelines + ray queries + bindless textures
+		bool HasRayTracing() const { return m_RayTracing; }
+		bool HasInvocationReorder() const { return m_InvocationReorder; }   // VK_NV_ray_tracing_invocation_reorder
+		const VkPhysicalDeviceRayTracingPipelinePropertiesKHR& GetRayTracingProperties() const { return m_RTProperties; }
+		const VkPhysicalDeviceAccelerationStructurePropertiesKHR& GetAccelerationProperties() const { return m_ASProperties; }
 
 	private:
 		bool CreateInstance();
@@ -130,6 +138,9 @@ namespace Lunex::RHI::Vk {
 		VkQueue m_Queue = VK_NULL_HANDLE;
 		uint32_t m_QueueFamily = 0;
 		bool m_DepthClipControl = false;
+		bool m_RayTracing = false, m_InvocationReorder = false, m_DeviceAddress = false;
+		VkPhysicalDeviceRayTracingPipelinePropertiesKHR m_RTProperties{};
+		VkPhysicalDeviceAccelerationStructurePropertiesKHR m_ASProperties{};
 		bool m_Validation = false;
 
 		VkSwapchainKHR m_Swapchain = VK_NULL_HANDLE;
@@ -147,6 +158,7 @@ namespace Lunex::RHI::Vk {
 		// frame that could reference the resource
 		std::deque<std::pair<uint64_t, std::function<void()>>> m_Deletions;
 		std::mutex m_DeletionMutex;
+		std::vector<std::function<void()>> m_ShutdownCallbacks;
 		uint32_t m_FrameIndex = 0;
 		uint64_t m_FrameNumber = 0;
 		uint32_t m_ImageIndex = 0;

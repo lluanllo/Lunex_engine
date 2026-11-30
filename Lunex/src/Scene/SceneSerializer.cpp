@@ -173,6 +173,10 @@ namespace Lunex {
 			
 			out << YAML::Key << "Primary" << YAML::Value << cameraComponent.Primary;
 			out << YAML::Key << "FixedAspectRatio" << YAML::Value << cameraComponent.FixedAspectRatio;
+			out << YAML::Key << "DepthOfField" << YAML::Value << cameraComponent.DepthOfField;
+			out << YAML::Key << "FocusDistance" << YAML::Value << cameraComponent.FocusDistance;
+			out << YAML::Key << "FStop" << YAML::Value << cameraComponent.FStop;
+			out << YAML::Key << "ApertureBlades" << YAML::Value << cameraComponent.ApertureBlades;
 			
 			out << YAML::EndMap; // CameraComponent
 		}
@@ -920,6 +924,18 @@ namespace Lunex {
 		return true;
 	}
 
+	Entity SceneSerializer::DeserializeEntity(const Ref<Scene>& scene, const std::string& text) {
+		try {
+			YAML::Node list;
+			list.push_back(YAML::Load(text));
+			const uint64_t id = list[0]["Entity"].as<uint64_t>();
+			ReadEntities(scene, list);
+			return scene->GetEntityByUUID(UUID(id));
+		}
+		catch (const YAML::Exception& e) { LNX_LOG_ERROR("Entity: {0}", e.what()); }
+		return {};
+	}
+
 	static void ReadEntities(const Ref<Scene>& scene, const YAML::Node& entities) {
 		std::unordered_set<uint64_t> seenIds;
 		{
@@ -973,6 +989,10 @@ namespace Lunex {
 					
 					cc.Primary = cameraComponent["Primary"].as<bool>();
 					cc.FixedAspectRatio = cameraComponent["FixedAspectRatio"].as<bool>();
+					if (cameraComponent["DepthOfField"]) cc.DepthOfField = cameraComponent["DepthOfField"].as<bool>();
+					if (cameraComponent["FocusDistance"]) cc.FocusDistance = cameraComponent["FocusDistance"].as<float>();
+					if (cameraComponent["FStop"]) cc.FStop = cameraComponent["FStop"].as<float>();
+					if (cameraComponent["ApertureBlades"]) cc.ApertureBlades = cameraComponent["ApertureBlades"].as<int>();
 				}
 				
 				auto spriteRendererComponent = entity["SpriteRendererComponent"];

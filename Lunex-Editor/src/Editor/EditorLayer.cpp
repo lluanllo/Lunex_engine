@@ -991,16 +991,24 @@ m_MenuBarPanel.SetOnOpenOutlinePreferencesCallback([this]() { m_OutlinePreferenc
 			VulkanRenderView view;
 			view.Width = (uint32_t)m_ViewportSize.x;
 			view.Height = (uint32_t)m_ViewportSize.y;
-			bool hasView = true;
+			// Playing without a camera: the editor camera
+			Entity camera = m_SceneState == SceneState::Play ? m_ActiveScene->GetPrimaryCameraEntity() : Entity();
 			if (m_SceneState == SceneState::Play) {
-				Entity camera = m_ActiveScene->GetPrimaryCameraEntity();
 				if (camera) {
 					const glm::mat4 world = m_ActiveScene->GetWorldTransform(camera);
 					view.Projection = camera.GetComponent<CameraComponent>().Camera.GetProjection();
 					view.View = glm::inverse(world);
 					view.CameraPosition = glm::vec3(world[3]);
+					const auto& lens = camera.GetComponent<CameraComponent>();
+					view.LensRadius = lens.GetLensRadius();
+					view.LensFocus = lens.FocusDistance;
+					view.LensBlades = lens.ApertureBlades;
 				}
-				else hasView = false;
+				else {
+					view.View = m_EditorCamera.GetViewMatrix();
+					view.Projection = m_EditorCamera.GetProjection();
+					view.CameraPosition = m_EditorCamera.GetPosition();
+				}
 				view.DrawGrid = false;
 			}
 			else {
@@ -1024,7 +1032,7 @@ m_MenuBarPanel.SetOnOpenOutlinePreferencesCallback([this]() { m_OutlinePreferenc
 			}
 			// Debug / collider overlays go through Renderer2D: record them before the scene is drawn
 			{ ProfileScope scope("Selection / debug overlay", true); OnOverlayRender(); }
-			if (hasView) {
+			{
 				ProfileScope scope("Vulkan scene", true);
 				VulkanSceneRenderer::Get().Render(*m_ActiveScene, view);
 			}
@@ -2311,6 +2319,9 @@ m_ThumbnailCaptureFrames = 120;   // once the start scene has rendered
 			view.Projection = cameraComp.Camera.GetProjection();
 			view.View = glm::inverse(cameraWorldTransform);
 			view.CameraPosition = glm::vec3(cameraWorldTransform[3]);
+			view.LensRadius = cameraComp.GetLensRadius();
+			view.LensFocus = cameraComp.FocusDistance;
+			view.LensBlades = cameraComp.ApertureBlades;
 			view.DrawGrid = false;
 			view.Draw2D = false;
 			VulkanSceneRenderer::Get().Render(*m_ActiveScene, view);

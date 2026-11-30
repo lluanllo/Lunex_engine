@@ -1,6 +1,8 @@
 #include "stpch.h"
 #include "RenderPipeline.h"
 
+#include "RHI/RHI.h"
+#include "Renderer/Vulkan/VulkanPathTracer.h"
 #include "Log/Log.h"
 
 namespace Lunex {
@@ -34,11 +36,22 @@ namespace Lunex {
 			RenderEngineType GetType() const override { return RenderEngineType::PathTracer; }
 			const char* GetName() const override { return "Lunex Path Tracer"; }
 			const char* GetDescription() const override {
-				return "Progressive physically based path tracer (Cycles-like): global illumination, soft shadows, "
-					"true reflections/refractions. Planned - the rasterizer renders meanwhile.";
+				return "Hardware path tracer: every light, shadow, reflection and refraction comes from rays. Filtered in real time, "
+					"converges to the exact image while nothing moves. Same materials and editor as the raster engine.";
 			}
-			bool IsAvailable() const override { return false; }
-			RenderPipelineFeatures GetFeatures() const override { return { false, true, true, false }; }
+			bool IsAvailable() const override { return VulkanPathTracer::IsSupported(); }
+			std::string GetUnavailableReason() const override {
+				return RHI::GetCurrentAPI() == RHI::GraphicsAPI::Vulkan ? "This GPU has no hardware ray tracing." : "Needs the Vulkan graphics API: choose it below and restart.";
+			}
+			std::string GetStatus() const override {
+				if (!IsAvailable()) return {};
+				const auto& s = VulkanPathTracer::Get().GetStatistics();
+				char text[384];
+				snprintf(text, sizeof(text), "%u samples, %u instances, %u triangles, %u emissive meshes\n%u BVH (%.1f MB), %u materials%s%s\nBVH %.2f ms, rays %.2f ms, filter %.2f ms", s.Samples, s.Instances, s.Triangles, s.Emissive,
+					s.Blas, static_cast<double>(s.BlasBytes) / (1024.0 * 1024.0), s.Materials, s.Reordering ? ", reordering" : "", s.Compiling ? ", compiling..." : "", s.BuildMs, s.TraceMs, s.FilterMs);
+				return text;
+			}
+			RenderPipelineFeatures GetFeatures() const override { return { true, true, true, false }; }
 			const char* GetShaderDirectory() const override { return "assets/shaders/pathtracer"; }
 		};
 
@@ -67,7 +80,7 @@ namespace Lunex {
 			after->OnActivate();
 		}
 		if (!Get(type)->IsAvailable())
-			LNX_LOG_WARN("Render engine '{0}' is not available yet; using '{1}'", Get(type)->GetName(), after->GetName());
+			LNX_LOG_WARN("Render engine '{0}' is not available ({1}); using '{2}'", Get(type)->GetName(), Get(type)->GetUnavailableReason(), after->GetName());
 	}
 
 	RenderEngineType RenderPipelineRegistry::GetRequested() { return s_Requested; }

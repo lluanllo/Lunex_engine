@@ -95,6 +95,8 @@ namespace Lunex::UI {
 
 		constexpr float kSocketRadius = 5.0f;
 		constexpr float kMargin = 10.0f;
+		constexpr const char* kWidthKey = "__width";   // node property
+		constexpr float kMinWidth = 90.0f, kMaxWidth = 900.0f;
 	}
 
 	// ============================================================================
@@ -552,7 +554,10 @@ namespace Lunex::UI {
 
 	void NodeGraphEditor::DrawNode(NodeGraph& graph, Node& node, bool& changed) {
 		const NodeTypeInfo* info = InfoOf(graph, node);
-		const float W = (info && info->Width > 0.0f) ? info->Width : 160.0f;
+		const float defaultWidth = (info && info->Width > 0.0f) ? info->Width : 160.0f;
+		float W = defaultWidth;
+		// Width set by dragging the node edges
+		if (auto it = node.Properties.find(kWidthKey); it != node.Properties.end()) W = std::clamp(static_cast<float>(std::atof(it->second.c_str())), kMinWidth, kMaxWidth);
 		const float inner = W - 2.0f * kMargin;
 		const float rowH = ImGui::GetFrameHeight() + 2.0f;
 
@@ -792,6 +797,34 @@ namespace Lunex::UI {
 			ImGui::SetCursorScreenPos(ImVec2(origin.x, next));
 		}
 
+		// ---- Side edges: drag to resize, double click for the default width ----
+		const float bottom = ImGui::GetCursorScreenPos().y + 6.0f;
+		for (int side = 0; side < 2; side++) {
+			const bool mine = m_ResizeNode == node.NodeID;
+			if (!mine && (m_ResizeNode || m_Creating || m_Grabbing || m_BoxSelecting || ed::GetHoveredPin())) continue;
+			const ImVec2 back = ImGui::GetCursorScreenPos();
+			ImGui::SetCursorScreenPos(ImVec2(side ? origin.x + W - 9.0f : origin.x, origin.y));
+			ImGui::InvisibleButton(side ? "##resizeR" : "##resizeL", ImVec2(9.0f, std::max(bottom - origin.y, 1.0f)));
+			if (ImGui::IsItemHovered() || ImGui::IsItemActive()) ImGui::SetMouseCursor(ImGuiMouseCursor_ResizeEW);
+			const float mouseX = ImGui::GetMousePos().x;
+			if (ImGui::IsItemActivated()) { m_ResizeNode = node.NodeID; m_ResizeGrab = side ? origin.x + W - mouseX : origin.x - mouseX; }
+			if (ImGui::IsItemHovered() && ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left)) {
+				if (node.Properties.erase(kWidthKey)) changed = true;
+			}
+			else if (ImGui::IsItemActive() && ImGui::IsMouseDragging(ImGuiMouseButton_Left, 1.0f)) {
+				const float edge = mouseX + m_ResizeGrab;
+				const float w = std::round(std::clamp(side ? edge - origin.x : origin.x + W - edge, kMinWidth, kMaxWidth));
+				if (w != W) {
+					if (!side) {
+						const ImVec2 p = ed::GetNodePosition(ed::NodeId(node.NodeID));
+						ed::SetNodePosition(ed::NodeId(node.NodeID), ImVec2(p.x + W - w, p.y));
+					}
+					node.Properties[kWidthKey] = std::to_string(static_cast<int>(w));
+				}
+			}
+			if (ImGui::IsItemDeactivated()) { m_ResizeNode = 0; changed = true; }
+			ImGui::SetCursorScreenPos(back);
+		}
 		ImGui::Dummy(ImVec2(W, 6.0f));
 		ImGui::PopID();
 		ed::EndNode();
