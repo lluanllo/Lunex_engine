@@ -211,11 +211,7 @@ namespace Lunex {
 			shaderc::CompileOptions options;
 			options.SetTargetEnvironment(shaderc_target_env_vulkan, shaderc_env_version_vulkan_1_3);
 			options.SetOptimizationLevel(shaderc_optimization_level_performance);
-			for (const std::string d : defines) {
-				const size_t eq = d.find('=');
-				if (eq == std::string::npos) options.AddMacroDefinition(d);
-				else options.AddMacroDefinition(d.substr(0, eq), d.substr(eq + 1));
-			}
+			for (const char* d : defines) options.AddMacroDefinition(d);
 			auto result = compiler.CompileGlslToSpv(source, kind, name.c_str(), options);
 			if (result.GetCompilationStatus() != shaderc_compilation_status_success) {
 				LNX_LOG_ERROR("Path tracer shader {0}: {1}", name, result.GetErrorMessage());
@@ -724,7 +720,7 @@ namespace Lunex {
 		if (m->Failed || m->BaseFailed) return false;
 		{
 			const PathTracerConfig& c = PostProcessRenderer::GetConfig().PathTracer;
-			m->WantReorder = !c.InvocationReorder || !VulkanContext::Get().HasInvocationReorder() ? 0 : c.ReorderPolicy <= 1 ? 1 : std::min(c.ReorderPolicy, 4);
+			m->WantReorder = !c.InvocationReorder || !VulkanContext::Get().HasInvocationReorder() ? 0 : 1;
 		}
 		m->WantCount = PostProcessRenderer::GetConfig().PathTracer.CountRays;
 		m->AdoptPipeline();
@@ -829,7 +825,7 @@ namespace Lunex {
 		VkPipeline& base = BaseLib[kind + (count ? 8 : 0)];
 		if (!base) {
 			std::vector<const char*> defines = { "PT_TRACE" };
-			if (kind > 0) defines.push_back(kind == 1 ? "REORDER=1" : kind == 2 ? "REORDER=2" : kind == 3 ? "REORDER=3" : "REORDER=4");
+			if (kind > 0) defines.push_back("REORDER");
 			if (count) defines.push_back("PT_COUNT");
 			auto with = [](std::vector<const char*> list, const char* more) { list.push_back(more); return list; };
 			const std::string transport = std::string(S::kCommon) + S::kCache + S::kBsdf + S::kCaustics + S::kLights + S::kRaygen + S::kPathCommon;

@@ -1490,14 +1490,7 @@ void trace(vec3 o, vec3 d, uint kind, float cone, float spread, bool first, bool
 			if (cacheGet(cacheJitter(P, n), n, gCachedL)) { gCached = true; gCachedT = t; payload.t = t; COUNT(cSaved); return; }
 		}
 	}
-#if REORDER == 1
 	reorderThreadNV(ho);
-#elif REORDER == 2
-	// Told which material it is
-	reorderThreadNV(ho, hitObjectIsHitNV(ho) ? uint(I[hitObjectGetInstanceCustomIndexNV(ho)].Group & 127) + 1u : 0u, 7);
-#elif REORDER == 3
-	if (((kind >> 8) & 255u) >= 1u) reorderThreadNV(ho);   // (the last bounces are the ones that diverge)
-#endif
 	hitObjectExecuteShaderNV(ho, 0);
 #else
 	traceRayEXT(uScene, gl_RayFlagsNoneEXT, 0xFF, 0, 2, 0, o, 0.0, d, gTMax, 0);

@@ -25,7 +25,7 @@ namespace Lunex {
 		float SunAngle = 0.53f;           // angular diameter in degrees: softness of directional shadows
 		float LightRadius = 0.03f;        // softness of point / spot shadows (world units)
 		bool  InvocationReorder = true;   // NVIDIA SER
-		int   ReorderPolicy = 0;          // 0 = measured while running (only where it pays), 1 = always, experiments: 2 = material hint, 3 = after the first bounce, 4 = hit objects without reordering
+		int   ReorderPolicy = 0;          // 0 = measured while running (only where it pays), 1 = always
 		bool  SplitPaths = true;          // first surfaces, bounces and what is left to shade in passes of their own (one sample per pixel)
 		bool  RefineSlivers = true;       // long thin triangles are cut for the rays (same surface); when a mesh is loaded
 		int   RefitLimit = -1;            // structures of skinned meshes: built again when the updates cost more than that (-1), or after so many
