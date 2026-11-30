@@ -488,6 +488,12 @@ m_MenuBarPanel.SetOnOpenOutlinePreferencesCallback([this]() { m_OutlinePreferenc
 			m_Benchmark.OnStop = [this] { if (m_SceneState != SceneState::Edit) OnSceneStop(); };
 			m_Benchmark.OnFinished = [] { Application::Get().Close(); };
 		}
+		if (m_Soak.Load()) {
+			m_Soak.OnOpenScene = [this](const std::filesystem::path& path) { OpenScene(path); };
+			m_Soak.OnPlay = [this] { OnScenePlay(); };
+			m_Soak.OnStop = [this] { if (m_SceneState != SceneState::Edit) OnSceneStop(); };
+			m_Soak.OnFinished = [] { Application::Get().Close(); };
+		}
 		m_ProjectLauncher.SetOnOpenProject([this](const std::filesystem::path& path) { OpenProject(path); });
 		m_ProjectLauncher.SetOnBrowseProject([this]() { OpenProject(); });
 		m_ProjectLauncher.SetOnCreateProject([this](const std::string& name, const std::filesystem::path& location) {
@@ -798,6 +804,7 @@ m_MenuBarPanel.SetOnOpenOutlinePreferencesCallback([this]() { m_OutlinePreferenc
 
 	void EditorLayer::OnUpdate(Lunex::Timestep ts) {
 		LNX_PROFILE_FUNCTION();
+		if (m_Soak.IsActive()) m_Soak.Update(ts, m_ActiveScene.get());
 		ts = m_Benchmark.BeginFrame(ts);
 		
 		// ========================================
