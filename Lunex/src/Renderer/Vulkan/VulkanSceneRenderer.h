@@ -117,7 +117,7 @@ namespace Lunex {
 
 		// GPU time of the path tracer passes (ms) and its rays (with CountRays)
 		struct PathTimes {
-			float Blas = 0, Tlas = 0, Trace = 0, Cache = 0, Reuse = 0, Temporal = 0, Atrous = 0, Resolve = 0;
+			float Blas = 0, Tlas = 0, Trace = 0, Cache = 0, Caustics = 0, Temporal = 0, Atrous = 0, Resolve = 0;
 			uint64_t RadianceRays = 0, ShadowRays = 0, SubsurfaceRays = 0, Callables = 0, Paths = 0, Bounces = 0, SavedRays = 0;
 		};
 		struct Statistics {

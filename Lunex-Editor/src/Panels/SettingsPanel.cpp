@@ -284,7 +284,16 @@ namespace Lunex {
 				changed |= PropertySlider("Sun Size", pt.SunAngle, 0.0f, 10.0f, "%.2f deg", "Angular size of directional lights: softness of their shadows");
 				changed |= PropertySlider("Light Radius", pt.LightRadius, 0.0f, 1.0f, "%.3f", "Size of point and spot lights: softness of their shadows");
 				changed |= PropertyFloat("Clamp Indirect", pt.ClampIndirect, 0.1f, 0.0f, 1000.0f, "Limits very bright bounced samples (fireflies). 0 = no limit");
-				changed |= PropertyCheckbox("Tinted Glass Shadows", pt.TintedShadows, "Light goes straight through glass, colored by it. Off: refracted caustics, with much more noise");
+				changed |= PropertyCheckbox("Tinted Glass Shadows", pt.TintedShadows, "Light goes straight through windows and other thin glass, colored by it (through every glass when the caustics are off)");
+				EndSettingsPanel();
+			}
+			if (BeginSettingsPanel("Path Tracer Caustics")) {
+				changed |= PropertyCheckbox("Enabled##caustics", pt.Caustics, "Light focused by glass and polished metal: photons from the lights");
+				if (pt.Caustics) {
+					changed |= PropertyInt("Photons", pt.CausticPhotons, 1000.0f, 1000, 2000000, "Per frame: more, sharper and cleaner");
+					changed |= PropertySlider("Radius##caustics", pt.CausticRadius, 0.5f, 16.0f, "%.1f px", "Sharpness on screen (wider when the photons are few). A still image sharpens by itself");
+					changed |= PropertySlider("Brightness Limit", pt.CausticLimit, 0.1f, 50.0f, "%.1f", "Sky and emissive surfaces brighter than this reach through glass as photons, the rest as ordinary paths");
+				}
 				EndSettingsPanel();
 			}
 			if (BeginSettingsPanel("Path Tracer Debug")) {
