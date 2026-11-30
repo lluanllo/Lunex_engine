@@ -158,12 +158,29 @@ namespace Lunex::UI {
 			
 			std::lock_guard<std::mutex> lock(m_Mutex);
 			
-			for (size_t i = 0; i < m_Messages.size(); i++) {
-				const auto& msg = m_Messages[i];
-				if (PassesFilters(msg)) {
-					DrawLogMessage(msg, (int)i);
-				}
+			// Only what is on screen is drawn; the rest leaves the room it took the last time (lines wrap: not all the same)
+			const float width = ImGui::GetContentRegionAvail().x;
+			if (std::abs(width - m_DrawnWidth) > 0.5f) {
+				m_DrawnWidth = width;
+				for (auto& msg : m_Messages) msg.Height = 0.0f;
 			}
+			const float top = ImGui::GetScrollY() - 100.0f, bottom = ImGui::GetScrollY() + ImGui::GetWindowHeight() + 100.0f;
+			float y = ImGui::GetCursorPosY(), skipped = 0.0f;
+			auto flush = [&] {
+				if (skipped <= 0.0f) return;
+				ImGui::SetCursorPosY(y);
+				skipped = 0.0f;
+			};
+			for (size_t i = 0; i < m_Messages.size(); i++) {
+				auto& msg = m_Messages[i];
+				if (!PassesFilters(msg)) continue;
+				if (msg.Height > 0.0f && (y + msg.Height < top || y > bottom)) { y += msg.Height; skipped += msg.Height; continue; }
+				flush();
+				DrawLogMessage(msg, (int)i);
+				msg.Height = ImGui::GetCursorPosY() - y;
+				y = ImGui::GetCursorPosY();
+			}
+			if (skipped > 0.0f) { flush(); ImGui::Dummy(ImVec2(0.0f, 0.0f)); }
 			
 			if (m_ScrollToBottom && m_Filters.AutoScroll) {
 				ImGui::SetScrollHereY(1.0f);

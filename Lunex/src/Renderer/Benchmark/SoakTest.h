@@ -8,6 +8,7 @@
  *   LUNEX_SOAK_SCENE=<scene>         relative to the assets (default: the start scene)
  *   LUNEX_SOAK_SECONDS=<n>           length (default 600)
  *   LUNEX_SOAK_STRESS=1              also leaves and enters play mode, changes samples, scale and engine settings now and then
+ *   LUNEX_SOAK_SIZE=<w>x<h>          size of the rendered image (default: the viewport)
  *   LUNEX_SOAK_IMAGE_EVERY=<n>       seconds between images (default 60, 0 = none)
  *
  * The frame times are those of the whole editor. The editor closes when it ends.
@@ -31,6 +32,7 @@ namespace Lunex {
 		bool IsActive() const { return m_Active; }
 		// Once per frame, in real seconds
 		void Update(float seconds, Scene* scene);
+		void Override(uint32_t& width, uint32_t& height) const { if (m_Started && m_Width > 0 && m_Height > 0) { width = m_Width; height = m_Height; } }
 
 		std::function<void(const std::filesystem::path&)> OnOpenScene;
 		std::function<void()> OnPlay, OnStop, OnFinished;
@@ -43,7 +45,8 @@ namespace Lunex {
 		std::filesystem::path m_Output, m_Scene;
 		float m_Seconds = 600.0f, m_ImageEvery = 60.0f;
 		float m_Wait = 0.0f, m_Time = 0.0f, m_Second = 0.0f, m_NextImage = 5.0f, m_NextStress = 45.0f;
-		int m_StressStep = 0, m_Settle = 60;
+		uint32_t m_Width = 0, m_Height = 0;
+		int m_StressStep = 0, m_Settle = 60, m_Rows = 0;
 		PathTracerConfig m_Settings;                  // of the project: given back at the end
 		std::vector<float> m_Frames;
 		std::string m_Csv;

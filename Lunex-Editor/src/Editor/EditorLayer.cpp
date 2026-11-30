@@ -1048,6 +1048,7 @@ m_MenuBarPanel.SetOnOpenOutlinePreferencesCallback([this]() { m_OutlinePreferenc
 			{ ProfileScope scope("Selection / debug overlay", true); OnOverlayRender(); }
 			m_Benchmark.Animate(*m_ActiveScene);
 			m_Benchmark.Override(view);
+			if (m_Soak.IsActive()) m_Soak.Override(view.Width, view.Height);
 			{
 				ProfileScope scope("Vulkan scene", true);
 				VulkanSceneRenderer::Get().Render(*m_ActiveScene, view);
@@ -1177,13 +1178,13 @@ m_MenuBarPanel.SetOnOpenOutlinePreferencesCallback([this]() { m_OutlinePreferenc
 		style.WindowMinSize.x = minWinSizeX;
 
 		// Render MenuBar using MenuBarPanel
-		m_MenuBarPanel.OnImGuiRender();
+		{ ProfileScope scope("MenuBar"); m_MenuBarPanel.OnImGuiRender(); }
 
 		// Render all panels
-		m_SceneHierarchyPanel.OnImGuiRender();
-		m_PropertiesPanel.OnImGuiRender();
-		m_ContentBrowserPanel.OnImGuiRender();
-		m_MaterialGraphPanel.OnImGuiRender();
+		{ ProfileScope scope("SceneHierarchy"); m_SceneHierarchyPanel.OnImGuiRender(); }
+		{ ProfileScope scope("Properties"); m_PropertiesPanel.OnImGuiRender(); }
+		{ ProfileScope scope("ContentBrowser"); m_ContentBrowserPanel.OnImGuiRender(); }
+		{ ProfileScope scope("MaterialGraph"); m_MaterialGraphPanel.OnImGuiRender(); }
 		m_BlueprintEditorPanel.SetContext(m_ActiveScene);
 		m_BlueprintEditorPanel.OnImGuiRender();
 		m_AudioMixerPanel.OnImGuiRender();
@@ -1200,11 +1201,11 @@ m_MenuBarPanel.SetOnOpenOutlinePreferencesCallback([this]() { m_OutlinePreferenc
 			m_TimelinePanel.SetSelectedEntity(sel);
 			m_TimelinePanel.OnImGuiRender();
 		}
-		m_StatsPanel.OnImGuiRender();
-		m_SettingsPanel.OnImGuiRender();
-		m_ConsolePanel.OnImGuiRender();
+		{ ProfileScope scope("Stats"); m_StatsPanel.OnImGuiRender(); }
+		{ ProfileScope scope("Settings"); m_SettingsPanel.OnImGuiRender(); }
+		{ ProfileScope scope("Console"); m_ConsolePanel.OnImGuiRender(); }
 		m_InputSettingsPanel.OnImGuiRender();
-		m_JobSystemPanel.OnImGuiRender();
+		{ ProfileScope scope("JobSystem"); m_JobSystemPanel.OnImGuiRender(); }
 		m_MeshImportModal.OnImGuiRender();  // NEW: Mesh import modal
 		m_OutlinePreferencesPanel.OnImGuiRender();
 
@@ -1221,6 +1222,7 @@ m_MenuBarPanel.SetOnOpenOutlinePreferencesCallback([this]() { m_OutlinePreferenc
 		}
 		
 		m_ViewportPanel.SetScene(m_ActiveScene);
+		ProfileScope viewportScope("Viewport panel");
 		m_ViewportPanel.OnImGuiRender(m_Framebuffer, cameraPreview, m_SceneHierarchyPanel, m_EditorCamera,
 			selectedEntity, m_GizmoType, m_ToolbarPanel,
 			m_SceneState, (bool)m_ActiveScene, m_GizmoSettingsPanel);

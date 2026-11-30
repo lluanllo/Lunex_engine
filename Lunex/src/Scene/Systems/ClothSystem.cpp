@@ -239,6 +239,16 @@ namespace Lunex {
 		cloth.Runtime = rt;
 	}
 
+	struct ClothSystem::Work {
+		entt::entity Entity{ entt::null };
+		ClothComponent* Cloth = nullptr;
+		glm::mat4 PinWorld{ 1.0f };
+		glm::vec3 Gravity{ 0.0f, -9.81f, 0.0f };
+		OverlapCallback Overlap;
+		struct Push { btRigidBody* Body; btVector3 Impulse, At; };
+		std::vector<Push> Pushes;
+	};
+
 	void ClothSystem::OnUpdate(Timestep ts, SceneMode mode) {
 		if (!m_Context || !m_Context->Registry) return;
 		if (!IsPhysicsActiveInMode(mode)) {
@@ -255,35 +265,46 @@ namespace Lunex {
 		}
 		const float dt = std::min(static_cast<float>(ts), 1.0f / 30.0f);
 		if (dt <= 0.0f) return;
+		std::vector<Work> work;
 		for (auto e : m_Context->Registry->view<ClothComponent, TransformComponent, MeshComponent>()) {
 			auto& cloth = m_Context->Registry->get<ClothComponent>(e);
 			if (!cloth.Runtime) Build(e, cloth);   // spawned while running
 			if (!cloth.Runtime) continue;
-			Step(e, cloth, dt);
-			UpdateMesh(e, cloth);
+			Work w;
+			w.Entity = e;
+			w.Cloth = &cloth;
+			Prepare(w);
+			work.push_back(std::move(w));
+		}
+		// Every cloth on its own; what they do to the bodies is applied afterwards, in order
+		if (work.size() > 1) {
+			auto counter = JobSystem::Get().ParallelFor(0, static_cast<uint32_t>(work.size()), [&work, dt](uint32_t i) { Step(work[i], dt); }, 1, JobPriority::High);
+			JobSystem::Get().Wait(counter);
+		}
+		else if (!work.empty()) Step(work[0], dt);
+		for (Work& w : work) {
+			for (const Work::Push& p : w.Pushes) { p.Body->activate(); p.Body->applyImpulse(p.Impulse, p.At); }
+			UpdateMesh(w.Entity, *w.Cloth);
 		}
 	}
 
-	void ClothSystem::Step(entt::entity e, ClothComponent& cloth, float dt) {
-		ClothRuntime& rt = *cloth.Runtime;
-		auto& particles = rt.Particles;
-		const int substeps = std::clamp(cloth.Substeps, 1, 32);
-		const float h = dt / substeps;
-		rt.Time += dt;
+	void ClothSystem::Prepare(Work& work) {
+		ClothComponent& cloth = *work.Cloth;
+		auto& particles = cloth.Runtime->Particles;
+		const entt::entity e = work.Entity;
 
 		// Pinned particles follow the entity (or the pin target)
 		Entity entity{ e, m_Context->OwningScene };
 		Entity target;
 		if (cloth.PinTarget != 0) target = m_Context->OwningScene->GetEntityByUUID(cloth.PinTarget);
-		const glm::mat4 pinWorld = m_Context->OwningScene->GetWorldTransform(target ? target : entity);
+		work.PinWorld = m_Context->OwningScene->GetWorldTransform(target ? target : entity);
 
 		// Colliders near the cloth
 		btDiscreteDynamicsWorld* world = nullptr;
 		if (PhysicsWorld* pw = PhysicsCore::Get().GetWorld()) world = pw->GetDynamicsWorld();
-		glm::vec3 gravity(0.0f, -9.81f, 0.0f);
-		OverlapCallback overlap;
+		OverlapCallback& overlap = work.Overlap;
 		if (world) {
-			gravity = FromBt(world->getGravity());
+			work.Gravity = FromBt(world->getGravity());
 			glm::vec3 mn(1e30f), mx(-1e30f);
 			for (const auto& p : particles) { mn = glm::min(mn, p.Position); mx = glm::max(mx, p.Position); }
 			const glm::vec3 margin(cloth.Thickness + 0.25f);
@@ -291,6 +312,19 @@ namespace Lunex {
 			const void* own = reinterpret_cast<void*>(static_cast<intptr_t>(e));
 			std::erase_if(overlap.Objects, [own](btCollisionObject* o) { return o->getUserPointer() == own && static_cast<intptr_t>(reinterpret_cast<intptr_t>(own)) != 0; });
 		}
+
+	}
+
+	void ClothSystem::Step(Work& work, float dt) {
+		ClothComponent& cloth = *work.Cloth;
+		ClothRuntime& rt = *cloth.Runtime;
+		auto& particles = rt.Particles;
+		const glm::mat4& pinWorld = work.PinWorld;
+		const glm::vec3 gravity = work.Gravity;
+		const OverlapCallback& overlap = work.Overlap;
+		const int substeps = std::clamp(cloth.Substeps, 1, 32);
+		const float h = dt / substeps;
+		rt.Time += dt;
 
 		const glm::vec3 windBase = cloth.Wind;
 		const float turbulence = cloth.WindTurbulence;
@@ -401,8 +435,7 @@ namespace Lunex {
 						// Dynamic bodies feel the cloth
 						if (body && cloth.PushBodies && !body->isStaticOrKinematicObject()) {
 							const float impulse = std::min(depth / h, 4.0f) / p.InvMass;
-							body->activate();
-							body->applyImpulse(ToBt(-normal * impulse), ToBt(p.Position) - objXf.getOrigin());
+							work.Pushes.push_back({ body, ToBt(-normal * impulse), ToBt(p.Position) - objXf.getOrigin() });
 						}
 					}
 				};

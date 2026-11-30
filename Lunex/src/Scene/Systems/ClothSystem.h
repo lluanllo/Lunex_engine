@@ -65,7 +65,9 @@ namespace Lunex {
 
 	private:
 		void Build(entt::entity e, ClothComponent& cloth);
-		void Step(entt::entity e, ClothComponent& cloth, float dt);
+		struct Work;
+		void Prepare(Work& work);                       // what it needs from the scene and the physics world
+		static void Step(Work& work, float dt);        // any thread
 		void UpdateMesh(entt::entity e, ClothComponent& cloth);
 
 		static inline std::string s_Name = "ClothSystem";

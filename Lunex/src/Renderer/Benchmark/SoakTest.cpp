@@ -2,6 +2,7 @@
 #include "SoakTest.h"
 
 #include "Audio/AudioEngine.h"
+#include "Core/FrameProfiler.h"
 #include "Physics/PhysicsCore.h"
 #include "Project/Project.h"
 #include "Log/Log.h"
@@ -32,6 +33,7 @@ namespace Lunex {
 		if (const char* v = std::getenv("LUNEX_SOAK_SCENE")) m_Scene = v;
 		if (const char* v = std::getenv("LUNEX_SOAK_SECONDS")) m_Seconds = static_cast<float>(std::atof(v));
 		if (const char* v = std::getenv("LUNEX_SOAK_IMAGE_EVERY")) m_ImageEvery = static_cast<float>(std::atof(v));
+		if (const char* v = std::getenv("LUNEX_SOAK_SIZE")) sscanf_s(v, "%ux%u", &m_Width, &m_Height);
 		if (const char* v = std::getenv("LUNEX_SOAK_STRESS")) m_Stress = std::atoi(v) != 0;
 		m_Csv = "time,playing,fps,frame_p50,frame_p95,frame_p99,frame_max,pt_ms,trace_ms,blas_ms,samples,ram_mb,handles,video_mb,budget_mb,path_mb,entities,bodies,contacts,meshes,voices\n";
 		std::ofstream(m_Output / "soak.csv") << m_Csv;
@@ -68,6 +70,14 @@ namespace Lunex {
 			at(0.5f), at(0.95f), at(0.99f), m_Frames.empty() ? 0.0f : m_Frames.back(), p.Blas + p.Tlas + p.Trace + p.Cache + p.Caustics + p.Temporal + p.Atrous + p.Resolve, p.Trace, p.Blas, s.PathSamples, ram, handles, p.VideoMB, p.BudgetMB, p.PathMB,
 			entities, world ? world->GetNumRigidBodies() : 0, world ? world->GetNumManifolds() : 0, s.Meshes, static_cast<int>(AudioEngine::GetVoices().size()));
 		std::ofstream(m_Output / "soak.csv", std::ios::app) << line;
+		// What the frame is spent on, now and then
+		if (m_Rows++ % 20 == 5) {
+			std::ofstream profile(m_Output / "profile.csv", std::ios::app);
+			for (const auto& section : FrameProfiler::GetSections()) {
+				snprintf(line, sizeof(line), "%.1f,%d,%.3f,%.3f,", m_Time, section.Depth, section.CpuMs, section.GpuMs);
+				profile << line << section.Name << std::endl;
+			}
+		}
 		m_Frames.clear();
 		m_Second = 0.0f;
 	}

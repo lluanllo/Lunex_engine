@@ -160,7 +160,7 @@ namespace Lunex {
 		static_assert(sizeof(GPUInstance) == 304 && sizeof(GPUInstance) % 16 == 0);
 
 		struct GPUEmissive { int Instance; uint32_t Triangles; float Cdf, Prob, Radiance; glm::vec3 Color; float Uniform; uint32_t Trail; };
-		struct GPULightNode { glm::vec3 Center; float Power; glm::vec3 Half; int Child; };
+		struct GPULightNode { glm::vec4 Sphere; float Power; int Child; };
 
 		struct GPUFrame {
 			glm::mat4 View, Proj, ViewProj, InvViewProj, PrevViewProj;
@@ -390,7 +390,7 @@ namespace Lunex {
 		uint64_t PathSmall = 0;              // last frame when they were not much bigger than needed
 		VkPipeline BouncePipe = VK_NULL_HANDLE, FinishPipe = VK_NULL_HANDLE, ShadePipe = VK_NULL_HANDLE;
 		// Objects able to focus light, learnt from what the paths find on them
-		struct CasterInfo { bool Caster = false; uint32_t Misses = 0; };
+		struct CasterInfo { bool Caster = false; uint32_t Misses = 0; float Seen = 1.0f; };   // Seen: how much paths have met it lately
 		std::unordered_map<uint64_t, CasterInfo> CasterKnown;
 		// Sky brighter than a level: luminance in order, what is above each one
 		std::vector<float> EnvSorted, EnvSumL, EnvSumW;
@@ -1335,12 +1335,13 @@ namespace Lunex {
 			const uint32_t* seen = static_cast<const uint32_t*>(slot.SeenRead.Memory.Mapped);
 			for (size_t i = 0; i < slot.SeenIds.size(); i++) {
 				const uint32_t hits = seen[i * 2], able = seen[i * 2 + 1];
+				if (auto it = r.CasterKnown.find(slot.SeenIds[i]); it != r.CasterKnown.end()) it->second.Seen += (std::min(static_cast<float>(hits) / 24.0f, 1.0f) - it->second.Seen) * 0.08f;
 				if (hits == 0) continue;
 				if (able * 10 < hits) {
 					auto it = r.CasterKnown.find(slot.SeenIds[i]);
 					if (it != r.CasterKnown.end() && hits >= 8 && ++it->second.Misses > 8) r.CasterKnown.erase(it);
 				}
-				else r.CasterKnown[slot.SeenIds[i]] = { true, 0 };
+				else { Impl::CasterInfo& info = r.CasterKnown[slot.SeenIds[i]]; info.Caster = true; info.Misses = 0; }
 			}
 			slot.SeenIds.clear();
 		}
@@ -1383,7 +1384,7 @@ namespace Lunex {
 		const VkDeviceAddress zeroCdf = r.EnvCdf.Address;
 		uint32_t triangles = 0, builtTriangles = 0;
 		std::vector<uint64_t> ids;
-		struct Caster { int Instance; glm::vec3 Center; float Radius; };
+		struct Caster { int Instance; glm::vec3 Center; float Radius; float Seen; };
 		std::vector<Caster> casters;
 		const LightRecord* lightRecords = in.LightsData && in.LightsSize >= in.PunctualCount * sizeof(LightRecord) ? static_cast<const LightRecord*>(in.LightsData) : nullptr;
 		bool skinned = false;
@@ -1566,7 +1567,7 @@ namespace Lunex {
 					if (!lamp) {
 						glm::vec3 wmn, wmx;
 						Mesh::TransformAABB(item.Model, mn, mx, wmn, wmx);
-						casters.push_back({ static_cast<int>(instances.size()), (wmn + wmx) * 0.5f, 0.5f * std::min(glm::length(wmx - wmn), glm::length(size)) });
+						casters.push_back({ static_cast<int>(instances.size()), (wmn + wmx) * 0.5f, 0.5f * std::min(glm::length(wmx - wmn), glm::length(size)), r.CasterKnown[id].Seen });
 						g.Pad += 2.0f;
 					}
 				}
@@ -1677,8 +1678,7 @@ namespace Lunex {
 					lo = glm::min(lo, c - h); hi = glm::max(hi, c + h); clo = glm::min(clo, c); chi = glm::max(chi, c);
 					power += emissivePower[order[i]];
 				}
-				lightTree[node].Center = (lo + hi) * 0.5f;
-				lightTree[node].Half = (hi - lo) * 0.5f;
+				lightTree[node].Sphere = glm::vec4((lo + hi) * 0.5f, 0.25f * glm::dot(hi - lo, hi - lo));
 				lightTree[node].Power = power;
 				if (last - first == 1) { lightTree[node].Child = ~static_cast<int>(order[first]); emissive[order[first]].Trail = trail; return; }
 				const glm::vec3 size = chi - clo;
@@ -1691,7 +1691,7 @@ namespace Lunex {
 				grow(child, first, mid, trail, depth + 1);
 				grow(child + 1, mid, last, trail | (1u << depth), depth + 1);
 			};
-			// The biggest boxes are opened first, until there are 48 of them: a list of small trees
+			// The biggest boxes are opened first, until there are 16 of them: a list of small trees
 			struct Range { uint32_t First, Last; };
 			std::vector<Range> cut = { { 0, emissiveCount } };
 			auto extent = [&](const Range& g, int& axis) {
@@ -1702,7 +1702,7 @@ namespace Lunex {
 				axis = size.x >= size.y && size.x >= size.z ? 0 : size.y >= size.z ? 1 : 2;
 				return glm::dot(size, size) * power;
 			};
-			while (cut.size() < 48) {
+			while (cut.size() < 16) {
 				int best = -1, axis = 0;
 				float most = -1.0f;
 				for (size_t i = 0; i < cut.size(); i++) {
@@ -1921,14 +1921,16 @@ namespace Lunex {
 					const float radiance = emissive[i].Radiance * in.EmissiveIntensity;
 					if (radiance > limit) emitters += emissivePower[i] * in.EmissiveIntensity * (1.0f - limit / radiance);
 				}
+			const bool each = casters.size() * emissivePower.size() <= 8192;
 			for (const Caster& k : casters) {
 				const float R = std::max(k.Radius, 1e-3f), away = std::max(glm::length(k.Center - in.CameraPosition) - R, 0.5f * R);
-				const float importance = std::min(R / away, 1.0f);
-				auto add = [&](int light, float power) {
+				// (in another room: the light it throws is hardly ever seen)
+				const float importance = std::min(R / away, 1.0f) * std::max(std::sqrt(k.Seen), 0.08f);
+				auto add = [&](int light, float power, int emitter = -1) {
 					if (power <= 1e-7f) return;
 					GPUCausticPair p{};
 					p.Sphere = glm::vec4(k.Center, R);
-					p.Ids = glm::ivec4(light, k.Instance, 0, 0);
+					p.Ids = glm::ivec4(light, k.Instance, emitter + 1, 0);
 					pairs.push_back(p);
 					// (the square root: dim ones too are seen)
 					weights.push_back(std::sqrt(power / (R * R)) * importance);
@@ -1950,7 +1952,15 @@ namespace Lunex {
 					add(static_cast<int>(i), lum * solid / std::max(range * range * 0.01f, 1.0f));
 				}
 				add(-1, skyExcess * 3.14159f * R * R);
-				if (emitters > 0.0f) add(-2, emitters * 0.25f);
+				// Emissive meshes one by one, the near ones get most of the photons
+				if (emitters > 0.0f && !each) add(-2, emitters * 0.25f);
+				for (size_t i = 0; each && i < emissivePower.size(); i++) {
+					const float radiance = emissive[i].Radiance * in.EmissiveIntensity;
+					if (radiance <= limit) continue;
+					const glm::vec3 to = emissiveBoxes[i].first - k.Center;
+					const float d2 = std::max(glm::dot(to, to), R * R);
+					add(-2, emissivePower[i] * in.EmissiveIntensity * (1.0f - limit / radiance) * std::min(R * R / (4.0f * d2), 0.25f) * 4.0f, static_cast<int>(i));
+				}
 			}
 			float sum = 0.0f;
 			for (float w : weights) sum += w;

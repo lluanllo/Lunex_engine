@@ -43,6 +43,7 @@ namespace Lunex::UI {
 	// ============================================================================
 	
 	struct LogMessage {
+		float Height = 0.0f;   // it took on screen the last time (0: not drawn yet)
 		std::string Message;
 		std::string Category;
 		LogLevel Level;
@@ -160,6 +161,7 @@ namespace Lunex::UI {
 		mutable std::mutex m_Mutex;
 		
 		static constexpr size_t MAX_MESSAGES = 10000;
+		float m_DrawnWidth = 0.0f;
 	};
 	
 	// ============================================================================
