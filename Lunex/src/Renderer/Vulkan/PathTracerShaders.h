@@ -33,7 +33,8 @@ const float PI = 3.14159265359;
 struct Vertex { vec3 P; vec3 N; vec2 UV; vec3 T; vec3 B; int E; };
 layout(buffer_reference, scalar, buffer_reference_align = 4) readonly buffer VertexRef { Vertex v[]; };
 layout(buffer_reference, scalar, buffer_reference_align = 4) readonly buffer IndexRef { uvec3 i[]; };
-layout(buffer_reference, scalar, buffer_reference_align = 4) readonly buffer ParamRef { vec4 v[]; };
+// Aligned: a vec4 is one load, not four
+layout(buffer_reference, std430, buffer_reference_align = 16) readonly buffer ParamRef { vec4 v[]; };
 layout(buffer_reference, scalar, buffer_reference_align = 4) readonly buffer CdfRef { float c[]; };
 
 struct Instance {
@@ -41,15 +42,16 @@ struct Instance {
 	VertexRef Vertices; IndexRef Indices; VertexRef PrevVertices; ParamRef Params; CdfRef Cdf;
 	int Material; int Entity; int Light; int Group;
 	uint Tex[12];
+	float Identity; float Pad;   // the same on every frame (history of other objects is not reused)
 };
-struct EmissiveLight { int Instance; uint Triangles; float Cdf; float Prob; };
+struct EmissiveLight { int Instance; uint Triangles; float Cdf; float Prob; float Radiance; vec3 Color; float Uniform; };   // Uniform: the same light everywhere (Color)
 struct Light { vec4 PosRange; vec4 DirType; vec4 Color; vec4 Cone; vec4 Axis; };   // Cone.w: 1 = no shadows, Axis.w: radius of the mesh around the light
 struct Material { vec4 Albedo; vec4 Emission; vec4 Params; ivec4 Maps; ivec4 Maps2; vec4 UV; vec4 Subsurface; vec4 Extra; };
 
 #ifdef PT_TRACE
 layout(set = 0, binding = 0) uniform accelerationStructureEXT uScene;
 #endif
-layout(set = 0, binding = 1, scalar) readonly buffer FrameData {
+layout(set = 0, binding = 1, std430) readonly buffer FrameData {
 	mat4 View; mat4 Proj; mat4 ViewProj; mat4 InvViewProj; mat4 PrevViewProj;
 	vec4 CamPos;       // w 1 = orthographic
 	vec4 CamRight;     // w lens radius
@@ -66,12 +68,20 @@ layout(set = 0, binding = 1, scalar) readonly buffer FrameData {
 	vec4 Background;   // a 1 = the sky is drawn
 	ivec4 Accum;       // first sample index, samples already accumulated, write accumulation, lens on
 	vec4 PixelCone;    // x cone width at distance 0, y spread per unit
+	vec4 Ray0, RayDX, RayDY;          // unnormalized direction of pixel (x, y) = Ray0 + x RayDX + y RayDY
+	vec4 PrevRay0, PrevRayDX, PrevRayDY;
+	vec4 Filter;       // history test threshold, its width, shadow rays per vertex (0 = one per kind of light), detail of the filter
+	vec4 Cache;        // radiance cache: voxel size per unit of distance, smallest voxel, samples to trust it, longest history
+	vec4 Out;          // size of the final image (the traced one may be smaller), 1 / size
 } F;
+vec3 pixelRay(vec2 p) { return normalize(F.Ray0.xyz + F.RayDX.xyz * p.x + F.RayDY.xyz * p.y); }
+vec3 prevPixelRay(vec2 p) { return normalize(F.PrevRay0.xyz + F.PrevRayDX.xyz * p.x + F.PrevRayDY.xyz * p.y); }
 const int FLAG_TINTED_SHADOWS = 1;
 const int FLAG_NO_EMISSIVE_LIGHT = 2;
-layout(set = 0, binding = 2, scalar) readonly buffer LightB { Light L[]; };
-layout(set = 0, binding = 3, scalar) readonly buffer InstanceB { Instance I[]; };
-layout(set = 0, binding = 4, scalar) readonly buffer MaterialB { Material M[]; };
+const int FLAG_TEMPORAL = 256, FLAG_REPROJECT = 512, FLAG_REJECT = 1024, FLAG_SPATIAL = 2048, FLAG_VARIANCE = 4096, FLAG_TAA = 8192, FLAG_ANTILAG = 16384, FLAG_IDS = 32768, FLAG_CACHE = 65536, FLAG_SKIP_SHADING = 131072;
+layout(set = 0, binding = 2, std430) readonly buffer LightB { Light L[]; };
+layout(set = 0, binding = 3, std430) readonly buffer InstanceB { Instance I[]; };
+layout(set = 0, binding = 4, std430) readonly buffer MaterialB { Material M[]; };
 layout(set = 0, binding = 5, scalar) readonly buffer EmissiveB { EmissiveLight EL[]; };
 layout(set = 0, binding = 6) uniform sampler2D uEnv;
 layout(set = 0, binding = 7, scalar) readonly buffer EnvB { float EnvCdf[]; };   // marginal (h), then conditional rows (w each)
@@ -82,6 +92,7 @@ layout(set = 1, binding = 0) uniform sampler2D uTextures[];
 const int IMG_DIFF = 0, IMG_SPEC = 1, IMG_EMIT = 2, IMG_DALB = 3, IMG_SALB = 4, IMG_GUIDE0 = 5, IMG_GUIDE1 = 6, IMG_MOTION = 7;
 const int IMG_DHIST0 = 8, IMG_DHIST1 = 9, IMG_SHIST0 = 10, IMG_SHIST1 = 11, IMG_MOM0 = 12, IMG_MOM1 = 13;
 const int IMG_DFIL0 = 14, IMG_DFIL1 = 15, IMG_SFIL0 = 16, IMG_SFIL1 = 17, IMG_ACCUM = 18, IMG_TAA0 = 19, IMG_TAA1 = 20, IMG_OUT = 21, IMG_AUX = 22;
+const int IMG_STAT0 = 23, IMG_FASTD0 = 25, IMG_FASTS0 = 27, IMG_CHANGED = 29, IMG_CHANGES = 30, IMG_COMP = 31;
 
 float luma(vec3 c) { return dot(c, vec3(0.2126, 0.7152, 0.0722)); }
 float max3(vec3 c) { return max(c.r, max(c.g, c.b)); }
@@ -96,8 +107,12 @@ vec3 octDecode(vec2 e) {
 	n.xy += vec2(n.x >= 0.0 ? -t : t, n.y >= 0.0 ? -t : t);
 	return normalize(n);
 }
+// 15 + 14 bits and never a NaN or a denormal: bit 30 is 0, bit 29 is 1
+uint packGuideNormal(vec3 n) { vec2 o = clamp(octEncode(n) * 0.5 + 0.5, 0.0, 1.0); return uint(o.x * 32767.0 + 0.5) | (uint(o.y * 16383.0 + 0.5) << 15) | (1u << 29); }
+vec4 makeGuide(vec3 n, float rough, float dist, float identity) { return vec4(uintBitsToFloat(packGuideNormal(n)), rough, dist, identity); }
 uint packDir(vec3 n) { return packSnorm2x16(octEncode(n)); }
 vec3 unpackDir(uint p) { return octDecode(unpackSnorm2x16(p)); }
+vec3 guideNormal(vec4 g) { uint b = floatBitsToUint(g.x); return octDecode(vec2(float(b & 32767u) / 32767.0, float((b >> 15) & 16383u) / 16383.0) * 2.0 - 1.0); }
 void basis(vec3 n, out vec3 t, out vec3 b) {
 	float s = n.z >= 0.0 ? 1.0 : -1.0;
 	float a = -1.0 / (s + n.z), c = n.x * n.y * a;
@@ -551,7 +566,8 @@ void main() {
 	vec3 Ng = normalize(gFront ? gNg : -gNg);
 	vec3 N = finite(b.Normal);
 	N = dot(N, N) > 1e-8 ? normalize(N) : gNormal;
-	vec3 tangent = b.Anisotropy > 0.0 ? finite(b.Tangent) : gTBN[0];
+	// (without anisotropy any tangent will do: the vertices do not have to load theirs)
+	vec3 tangent = b.Anisotropy > 0.0 ? finite(b.Tangent) : vec3(1.0, 0.0, 0.0);
 	tangent = dot(tangent, tangent) > 1e-8 ? normalize(tangent) : vec3(1.0, 0.0, 0.0);
 	vec3 base = max(finite(b.BaseColor), vec3(0.0)), emission = clamp(finite(b.Emission), vec3(0.0), vec3(60000.0));
 	payload.t = gl_HitTEXT;
@@ -653,6 +669,110 @@ void main() { shadow.hit = 0; }
 )GLSL";
 
 	// ============================================================================
+	// RADIANCE CACHE
+	// ============================================================================
+
+	// World space hash grid with the light that leaves rough surfaces (without their emission).
+	// Sparse paths feed it, every path of the image may end in it
+	inline const char* kCache = R"GLSL(
+layout(set = 0, binding = 11, scalar) buffer CacheKeyB { uint CK[]; };
+layout(set = 0, binding = 12, scalar) buffer CacheAccB { uint CA[]; };     // r, g, b (fixed point), samples of this frame
+layout(set = 0, binding = 13, std430) buffer CacheDataB { uvec4 CD[]; };   // rg, b + fast luminance (half floats), samples, age
+const uint CACHE_MASK = (1u << 20) - 1u, CACHE_PROBES = 8u, CACHE_NONE = 0xFFFFFFFFu;
+const float CACHE_SCALE = 2048.0;
+float cacheVoxel(vec3 P, out int level) {
+	float s = max(distance(P, F.CamPos.xyz) * F.Cache.x, F.Cache.y);
+	level = int(ceil(log2(s / F.Cache.y)));
+	return F.Cache.y * exp2(float(level));
+}
+// The normal picks one of six sides: the two faces of a thin wall do not mix
+void cacheHash(vec3 P, vec3 N, out uint slot, out uint key) {
+	int level;
+	float size = cacheVoxel(P, level);
+	// A little above the surface: flat walls that lie on a voxel border do not flicker between two
+	ivec3 c = ivec3(floor((P + N * size * 0.05) / size));
+	vec3 a = abs(N);
+	int side = a.x >= a.y && a.x >= a.z ? (N.x > 0.0 ? 0 : 1) : a.y >= a.z ? (N.y > 0.0 ? 2 : 3) : (N.z > 0.0 ? 4 : 5);
+	uint h = hashU(uint(c.x) + 0x9E3779B9u);
+	h = hashU(h ^ (uint(c.y) * 0x85EBCA6Bu));
+	h = hashU(h ^ (uint(c.z) * 0xC2B2AE35u));
+	h = hashU(h ^ uint(level * 8 + side));
+	slot = h & CACHE_MASK;
+	key = hashU(h ^ (uint(c.x) * 73856093u) ^ (uint(c.y) * 19349663u) ^ (uint(c.z) * 83492791u)) | 1u;
+}
+uint cacheFind(vec3 P, vec3 N) {
+	uint slot, key;
+	cacheHash(P, N, slot, key);
+	for (uint i = 0u; i < CACHE_PROBES; i++) { uint e = (slot + i) & CACHE_MASK; if (CK[e] == key) return e; }
+	return CACHE_NONE;
+}
+bool cacheGet(vec3 P, vec3 N, out vec3 L) {
+	L = vec3(0.0);
+	uint e = cacheFind(P, N);
+	if (e == CACHE_NONE) return false;
+	uvec4 d = CD[e];
+	if (float(d.z) < F.Cache.z) return false;
+	vec2 bf = unpackHalf2x16(d.y);
+	L = vec3(unpackHalf2x16(d.x), bf.x);
+	return true;
+}
+)GLSL";
+
+	inline const char* kCacheWrite = R"GLSL(
+uint cacheInsert(vec3 P, vec3 N) {
+	uint slot, key;
+	cacheHash(P, N, slot, key);
+	uint found = cacheFind(P, N);
+	if (found != CACHE_NONE) return found;
+	for (uint i = 0u; i < CACHE_PROBES; i++) {
+		uint e = (slot + i) & CACHE_MASK;
+		uint before = atomicCompSwap(CK[e], 0u, key);
+		if (before == 0u || before == key) return e;
+	}
+	return CACHE_NONE;
+}
+void cacheAdd(uint e, vec3 L, vec4 u) {
+	// Stochastic rounding: dim light is not lost
+	uvec3 v = uvec3(floor(min(L, vec3(64.0)) * CACHE_SCALE + u.xyz));
+	if (v.x > 0u) atomicAdd(CA[e * 4u], v.x);
+	if (v.y > 0u) atomicAdd(CA[e * 4u + 1u], v.y);
+	if (v.z > 0u) atomicAdd(CA[e * 4u + 2u], v.z);
+	atomicAdd(CA[e * 4u + 3u], 1u);
+}
+)GLSL";
+
+	// Samples of the frame into the entries
+	inline const char* kCacheResolve = R"GLSL(
+layout(local_size_x = 256) in;
+void main() {
+	uint e = gl_GlobalInvocationID.x;
+	uint key = CK[e];
+	if (key == 0u) return;
+	uint c = CA[e * 4u + 3u];
+	uvec4 d = CD[e];
+	if (c > 0u) {
+		vec3 now = vec3(CA[e * 4u], CA[e * 4u + 1u], CA[e * 4u + 2u]) / (CACHE_SCALE * float(c));
+		vec2 bf = unpackHalf2x16(d.y);
+		vec3 L = vec3(unpackHalf2x16(d.x), bf.x);
+		float n = float(d.z), fast = bf.y;
+		// The light changed: shorter history
+		fast = n > 0.0 ? mix(fast, luma(now), min(float(c) / 24.0, 0.5)) : luma(now);
+		float slow = luma(L);
+		if (n > 32.0 && abs(fast - slow) > 0.2 * max(fast, slow) + 0.01) n = min(n, 24.0);
+		n = min(n + float(c), F.Cache.w);
+		L = mix(L, now, min(float(c) / n, 1.0));
+		CD[e] = uvec4(packHalf2x16(L.rg), packHalf2x16(vec2(L.b, fast)), uint(n), 0u);
+		CA[e * 4u] = 0u; CA[e * 4u + 1u] = 0u; CA[e * 4u + 2u] = 0u; CA[e * 4u + 3u] = 0u;
+	}
+	else {
+		d.w++;
+		if (d.w > 90u) { CK[e] = 0u; d = uvec4(0u); }
+		CD[e] = d;
+	}
+}
+)GLSL";
+
+	// ============================================================================
 	// LIGHT TRANSPORT
 	// ============================================================================
 
@@ -660,6 +780,13 @@ void main() { shadow.hit = 0; }
 layout(location = 0) rayPayloadEXT HitPayload payload;
 layout(location = 1) rayPayloadEXT ShadowPayload shadow;
 layout(location = 2) callableDataEXT EmissionQuery query;
+#ifdef PT_COUNT
+layout(set = 0, binding = 10, scalar) buffer CounterB { uint Cnt[32]; };
+uint cRadiance = 0u, cShadow = 0u, cSss = 0u, cCall = 0u, cBounce = 0u, cSaved = 0u;
+#define COUNT(x) x++
+#else
+#define COUNT(x)
+#endif
 
 // ---- Random numbers: Owen scrambled Sobol, 4 dimensions at a time (Burley 2020) ----
 const uint SOBOL[48] = uint[](
@@ -749,7 +876,7 @@ Surf unpackSurface(HitPayload p, vec3 o, vec3 d) {
 	float nv = dot(s.N, s.V);
 	if (nv < 0.02) s.N = normalize(s.N + s.V * (0.02 - nv));
 	s.T = s.T - s.N * dot(s.N, s.T);
-	s.T = dot(s.T, s.T) > 1e-8 ? normalize(s.T) : s.T;
+	s.T = dot(s.T, s.T) > 1e-4 ? normalize(s.T) : vec3(0.0);
 	if (dot(s.T, s.T) < 0.5) basis(s.N, s.T, s.B);
 	s.B = cross(s.N, s.T);
 
@@ -947,6 +1074,19 @@ vec3 visibility(vec3 p, vec3 ng, vec3 d, float tmax) {
 	shadow.hit = 1;
 	shadow.seed = hashCombine(gPixelSeed, gDim + gIndex * 64u);
 	vec3 o = offsetRay(p, dot(ng, d) >= 0.0 ? ng : -ng);
+	COUNT(cShadow);
+#ifndef NO_INLINE_SHADOWS
+	// Inline first: only what is not opaque (glass, alpha) needs the material shaders. A trace call
+	// saves and restores the whole state of the path
+	{
+		rayQueryEXT q;
+		rayQueryInitializeEXT(q, uScene, gl_RayFlagsTerminateOnFirstHitEXT, 0xFF, o, 0.0, d, tmax);
+		bool colored = false;
+		while (rayQueryProceedEXT(q)) colored = true;
+		if (rayQueryGetIntersectionTypeEXT(q, true) != gl_RayQueryCommittedIntersectionNoneEXT) return vec3(0.0);
+		if (!colored) return vec3(1.0);
+	}
+#endif
 	traceRayEXT(uScene, gl_RayFlagsTerminateOnFirstHitEXT | gl_RayFlagsSkipClosestHitShaderEXT, 0xFF, 1, 2, 1, o, 0.0, d, tmax, 1);
 	return shadow.hit != 0 ? vec3(0.0) : shadow.T;
 }
@@ -1037,12 +1177,11 @@ float powerHeuristic(float a, float b) { float a2 = a * a; return a2 / max(a2 + 
 // Direct light at a surface: up to 3 shadow rays, traced once the surface is not needed any more
 // (what is alive across a trace call is saved and restored). `all`: every kind of light, or one at random
 struct ShadowJob { vec3 d; float tmax; vec3 D; vec3 S; int inst; int prim; vec2 bary; };
-ShadowJob gJobs[3];
-int gJobCount;
-void addJob(vec3 d, float tmax, vec3 D, vec3 S, int inst, int prim, vec2 bary) { gJobs[gJobCount] = ShadowJob(d, tmax, D, S, inst, prim, bary); gJobCount++; }
-void directLight(Surf s, bool all, out float categoryProb) {
-	gJobCount = 0;
-	bool hasP = F.Counts.x > 0, hasE = F.Counts.y > 0 && (F.Quality.z & FLAG_NO_EMISSIVE_LIGHT) == 0, hasS = F.Env.z > 0.5 && F.EnvDist.z > 0.0;
+struct Jobs { ShadowJob j[3]; int n; };
+void addJob(inout Jobs J, vec3 d, float tmax, vec3 D, vec3 S, int inst, int prim, vec2 bary) { J.j[J.n] = ShadowJob(d, tmax, D, S, inst, prim, bary); J.n++; }
+void directLight(Surf s, bool all, inout Jobs J, out float categoryProb) {
+	J.n = 0;
+	bool hasP = F.Counts.x > 0, hasE = F.Counts.y > 0 && (F.Quality.z & FLAG_NO_EMISSIVE_LIGHT) == 0, hasS = F.EnvDist.z > 0.0;
 	int n = (hasP ? 1 : 0) + (hasE ? 1 : 0) + (hasS ? 1 : 0);
 	categoryProb = 1.0;
 	vec4 u = rnd4();
@@ -1086,7 +1225,7 @@ void directLight(Surf s, bool all, out float categoryProb) {
 			softenLight(l, s.P, u.yz, ds, distS);
 			Eval e = evalBsdf(s, d, true);
 			vec3 k = Li * (sum / chosenW * float(count) / float(m) * scale);
-			addJob(ds, l.Cone.w > 0.5 ? -1.0 : distS, e.diff * k, e.spec * k, -1, 0, vec2(0.0));   // tmax < 0: no shadows
+			addJob(J, ds, l.Cone.w > 0.5 ? -1.0 : distS, e.diff * k, e.spec * k, -1, 0, vec2(0.0));   // tmax < 0: no shadows
 		}
 	}
 	if (hasE) {
@@ -1109,7 +1248,7 @@ void directLight(Surf s, bool all, out float categoryProb) {
 		float pdf = emissivePdf(el.Instance, tl, s.P, q);
 		if (pdf > 0.0 && max3(e.diff + e.spec) > 0.0 && !(el.Instance == s.inst && tl == s.prim)) {
 			float k = powerHeuristic(pdf * categoryProb, e.pdf) / pdf * scale * F.Params.w;
-			addJob(d, max(dist * 0.9995 - 1e-4, 0.0), e.diff * k, e.spec * k, el.Instance, tl, b);
+			addJob(J, d, max(dist * 0.9995 - 1e-4, 0.0), e.diff * k, e.spec * k, el.Instance, tl, b);
 		}
 	}
 	if (hasS) {
@@ -1119,31 +1258,62 @@ void directLight(Surf s, bool all, out float categoryProb) {
 		Eval e = evalBsdf(s, d, false);
 		if (pdf > 0.0 && max3(e.diff + e.spec) > 0.0) {
 			vec3 k = envSky(d, 0.0) * (powerHeuristic(pdf * categoryProb, e.pdf) / pdf * scale);
-			addJob(d, 1e7, e.diff * k, e.spec * k, -1, 0, vec2(0.0));
+			addJob(J, d, 1e7, e.diff * k, e.spec * k, -1, 0, vec2(0.0));
 		}
 	}
 }
 
-void traceJobs(vec3 P, vec3 Ng, out vec3 D, out vec3 S) {
+// One shadow ray instead of one per kind of light: chosen by what each would give without shadows.
+// Each candidate keeps its own MIS weight, so the expected value is the same
+void pickJob(inout Jobs J) {
+	if (F.Filter.z < 0.5 || J.n < 2) return;
+	float w[3], sum = 0.0;
+	for (int i = 0; i < J.n; i++) {
+		w[i] = luma(J.j[i].D + J.j[i].S);
+		if (J.j[i].inst >= 0) w[i] *= EL[I[J.j[i].inst].Light].Radiance;
+		sum += w[i];
+	}
+	if (sum <= 0.0) { J.n = 0; return; }
+	float x = rnd4().x * sum;
+	int k = J.n - 1;
+	for (int i = 0; i < J.n - 1; i++) { if (x < w[i]) { k = i; break; } x -= w[i]; }
+	if (w[k] <= 0.0) { J.n = 0; return; }
+	float scale = sum / w[k];
+	J.j[0] = J.j[k];
+	J.j[0].D *= scale;
+	J.j[0].S *= scale;
+	J.n = 1;
+}
+
+void traceJobs(Jobs J, vec3 P, vec3 Ng, out vec3 D, out vec3 S) {
 	D = vec3(0.0);
 	S = vec3(0.0);
-	for (int i = 0; i < gJobCount; i++) {
-		ShadowJob j = gJobs[i];
+	for (int i = 0; i < J.n; i++) {
+		ShadowJob j = J.j[i];
 		vec3 vis = j.tmax < 0.0 ? vec3(1.0) : visibility(P, Ng, j.d, j.tmax);
 		if (max3(vis) <= 0.0) continue;
 		if (j.inst >= 0) {
-			// What the emitter gives at that point
-			query.inst = j.inst; query.prim = j.prim; query.bary = j.bary; query.from = P; query.value = vec3(0.0);
-			executeCallableEXT(I[j.inst].Group, 2);
-			vis *= query.value;
+			EmissiveLight el = EL[I[j.inst].Light];
+			if (el.Uniform > 0.5) vis *= el.Color;
+			else {
+				// What the emitter gives at that point
+				COUNT(cCall);
+				query.inst = j.inst; query.prim = j.prim; query.bary = j.bary; query.from = P; query.value = vec3(0.0);
+				executeCallableEXT(I[j.inst].Group, 2);
+				vis *= query.value;
+			}
 		}
 		D += j.D * vis;
 		S += j.S * vis;
 	}
 }
 
+// Surfaces whose outgoing light hardly depends on the direction
+bool cacheable(Surf s) { return s.trans < 0.05 && s.metallic < 0.4 && s.rough > 0.2 && s.sssWeight < 0.05 && s.translucent < 0.05 && max3(s.volA + s.volS) <= 0.0; }
+
 // ---- Subsurface: random walk inside the object (Chiang et al.), ray queries against its own mesh ----
 bool walkStep(int inst, vec3 o, vec3 d, float tmax, out float t, out vec3 n) {
+	COUNT(cSss);
 	rayQueryEXT q;
 	rayQueryInitializeEXT(q, uScene, gl_RayFlagsOpaqueEXT, 0xFF, o, 0.0, d, tmax);
 	rayQueryProceedEXT(q);
@@ -1243,7 +1413,23 @@ void cameraRay(vec2 pixel, vec4 lens, out vec3 o, out vec3 d) {
 	}
 }
 
-void trace(vec3 o, vec3 d, uint kind, float cone, float spread, bool first) {
+// Between voxels by chance: no visible blocks
+vec3 cacheJitter(vec3 P, vec3 N) {
+	int level;
+	float size = cacheVoxel(P, level);
+	vec3 t, b;
+	basis(N, t, b);
+	uint h = hashCombine(gPixelSeed, gIndex * 5557u + gDim);
+	h = hashU(h); float x = float(h >> 8) / 16777216.0 - 0.5;
+	h = hashU(h + 1u); float y = float(h >> 8) / 16777216.0 - 0.5;
+	return P + (t * x + b * y) * size;
+}
+bool gCached;          // the ray ended in the cache...
+vec3 gCachedL;         // ...with this light
+float gCachedT;
+void trace(vec3 o, vec3 d, uint kind, float cone, float spread, bool first, bool useCache) {
+	gCached = false;
+	COUNT(cRadiance);
 	payload.t = -1.0;
 	payload.d[0] = kind;
 	payload.d[1] = floatBitsToUint(cone);
@@ -1253,6 +1439,20 @@ void trace(vec3 o, vec3 d, uint kind, float cone, float spread, bool first) {
 	if (first) { traceRayEXT(uScene, gl_RayFlagsNoneEXT, 0xFF, 0, 2, 0, o, 0.0, d, 1e7, 0); return; }
 	hitObjectNV ho;
 	hitObjectTraceRayNV(ho, uScene, gl_RayFlagsNoneEXT, 0xFF, 0, 2, 0, o, 0.0, d, 1e7, 0);
+	if (useCache && (F.Quality.z & FLAG_SKIP_SHADING) != 0 && hitObjectIsHitNV(ho)) {
+		// The surface does not even need its material when the cache knows what leaves it
+		Instance ins = I[hitObjectGetInstanceCustomIndexNV(ho)];
+		float t = hitObjectGetRayTMaxNV(ho);
+		int level;
+		if (ins.Pad < 0.5 && t > cacheVoxel(o, level)) {
+			vec3 p0, p1, p2;
+			emissiveTriangle(ins, hitObjectGetPrimitiveIndexNV(ho), p0, p1, p2);
+			vec3 n = normalize(cross(p1 - p0, p2 - p0));
+			if (dot(n, d) > 0.0) n = -n;
+			vec3 P = o + d * t;
+			if (cacheGet(cacheJitter(P, n), n, gCachedL)) { gCached = true; gCachedT = t; payload.t = t; COUNT(cSaved); return; }
+		}
+	}
 	reorderThreadNV(ho);
 	hitObjectExecuteShaderNV(ho, 0);
 #else
@@ -1262,55 +1462,76 @@ void trace(vec3 o, vec3 d, uint kind, float cone, float spread, bool first) {
 
 )GLSL";
 
+	// The state of a path is kept as small as possible: whatever is alive when a ray is traced goes to
+	// memory and back (the traversal itself costs almost nothing). Light of the first surface goes
+	// straight to the images
 	inline const char* kRaygenMain = R"GLSL(
+const uint PRIMARY = 1u, SUPPRESS = 2u, SCATTERED = 4u, IN_VOLUME = 8u, CH_DIFFUSE = 16u, CH_SPECULAR = 32u;
+void addImage(int img, ivec2 px, vec4 v) { imageStore(uImg[img], px, imageLoad(uImg[img], px) + v); }
+// Probability of every kind of light at a vertex (all of them at the first one)
+float categoryOf(uint depth) {
+	if (depth <= 1u) return 1.0;
+	int n = (F.Counts.x > 0 ? 1 : 0) + (F.Counts.y > 0 && (F.Quality.z & FLAG_NO_EMISSIVE_LIGHT) == 0 ? 1 : 0) + (F.EnvDist.z > 0.0 ? 1 : 0);
+	return n > 1 ? 1.0 / float(n) : 1.0;
+}
+void pathSeed(ivec2 px, int smp) { gPixelSeed = hashU(uint(px.x) + uint(px.y) * 65537u); gIndex = uint(F.Accum.x + smp); }
+
 void main() {
 	ivec2 px = ivec2(gl_LaunchIDEXT.xy);
 	int spp = max(F.Quality.y, 1);
-	vec3 sumD = vec3(0.0), sumS = vec3(0.0), sumE = vec3(0.0);
-	float sumEmit = 0.0, hitD = 0.0, hitS = 0.0;
-	vec3 debug = vec3(0.0);
 	int guideImg = (F.Counts.w & 1) == 0 ? IMG_GUIDE0 : IMG_GUIDE1;
-	// What the filter needs is written as soon as it is known (nothing to keep alive while tracing)
 	imageStore(uImg[IMG_DALB], px, vec4(0.02));
 	imageStore(uImg[IMG_SALB], px, vec4(0.02, 0.02, 0.02, 1.0));
 	imageStore(uImg[guideImg], px, vec4(0.0, 0.0, 1e6, 0.0));
 	imageStore(uImg[IMG_MOTION], px, vec4(0.0));
-	gPixelSeed = hashU(uint(px.x) + uint(px.y) * 65537u);
+	imageStore(uImg[IMG_DIFF], px, vec4(0.0));
+	imageStore(uImg[IMG_SPEC], px, vec4(0.0));
+	imageStore(uImg[IMG_EMIT], px, vec4(0.0));
 
 	for (int smp = 0; smp < spp; smp++) {
-		gIndex = uint(F.Accum.x + smp);
+		pathSeed(px, smp);
 		gDim = 0u;
-		vec4 u0 = rnd4();
-		// Same sub-pixel offset for the whole image in real time (TAA), free when accumulating
-		vec2 jitter = F.Accum.z != 0 ? u0.xy - 0.5 : F.Jitter.xy;
 		vec3 o, d;
-		cameraRay(vec2(px) + 0.5 + jitter, u0, o, d);
-
-		vec3 T = vec3(1.0), D = vec3(0.0), S = vec3(0.0), E = vec3(0.0);
-		float emitted = 0.0;
-		bool primary = true;      // nothing but straight-through surfaces so far
-		int channel = 0;          // 1 diffuse, 2 specular
+		{
+			vec4 u0 = rnd4();
+			// Same sub-pixel offset for the whole image in real time (TAA), free when accumulating
+			cameraRay(vec2(px) + 0.5 + (F.Accum.z != 0 ? u0.xy - 0.5 : F.Jitter.xy), u0, o, d);
+		}
+		// Path state: o, d, T, Lo, lastPdf, straight, bits, flags, cone, medium
+		vec3 T = vec3(1.0), Lo = vec3(0.0);
 		float lastPdf = -1.0;     // < 0: emission counts whole (camera, mirrors, refraction)
-		float lastCategory = 1.0;
-		vec3 lastP = o;
-		bool suppress = false, scattered = false;
-		vec3 volA = vec3(0.0), volS = vec3(0.0), volE = vec3(0.0);
-		float volG = 0.0;
-		bool inVolume = false;
-		float cone = F.PixelCone.x, spread = F.PixelCone.y;
-		uint kind = RAY_CAMERA;
-		uint diffuseDepth = 0u, glossyDepth = 0u, straightDepth = 0u, transDepth = 0u;
-		int depth = 0;
-		float firstHit = 0.0;
+		float straight = 0.0;     // distance behind the origin where the last real vertex is (straight-through surfaces)
+		uint bits = RAY_CAMERA;   // kind of ray | depth << 8 | diffuse << 16 | glossy << 20 | straight << 24 | transmission << 28
+		uint flags = PRIMARY;
+		uint cones = packHalf2x16(vec2(F.PixelCone.x, F.PixelCone.y * 1000.0));
+		uint medium[5];
 
 		for (int seg = 0; seg < F.Quality.x + 24; seg++) {
-			uint rayBits = kind | (uint(min(depth, 255)) << 8) | (min(diffuseDepth, 15u) << 16) | (min(glossyDepth, 15u) << 20) | (min(straightDepth, 15u) << 24) | (min(transDepth, 15u) << 28);
-			trace(o, d, rayBits, cone, spread, seg == 0);
-			float tHit = payload.t < 0.0 ? 1e6 : payload.t;
-			if (depth == 1 && firstHit == 0.0) firstHit = min(tHit, 1000.0);
+			uint depth = (bits >> 8) & 255u;
+			bool primary = (flags & PRIMARY) != 0u;
+			bool mayEnd = (F.Quality.z & FLAG_CACHE) != 0 && depth >= 1u && (flags & (SCATTERED | IN_VOLUME | SUPPRESS)) == SCATTERED;
+			{
+				vec2 c = unpackHalf2x16(cones);
+				trace(o, d, bits, c.x, c.y * 0.001, seg == 0, mayEnd);
+			}
+			pathSeed(px, smp);
+			float tHit = gCached ? gCachedT : payload.t < 0.0 ? 1e6 : payload.t;
+			if (depth == 1u && (flags & 64u) == 0u) {
+				flags |= 64u;
+				if ((flags & CH_DIFFUSE) != 0u) addImage(IMG_DIFF, px, vec4(0.0, 0.0, 0.0, min(tHit, 1000.0)));
+				else addImage(IMG_SPEC, px, vec4(0.0, 0.0, 0.0, min(tHit, 1000.0)));
+			}
+			if (gCached) {
+				vec3 k = safe(T * gCachedL);
+				Lo += depth > 1u ? clampLuma(k, F.Params.x) : k;
+				break;
+			}
 
 			// ---- Volume between surfaces ----
-			if (inVolume) {
+			if ((flags & IN_VOLUME) != 0u) {
+				vec2 m0 = unpackHalf2x16(medium[0]), m1 = unpackHalf2x16(medium[1]), m2 = unpackHalf2x16(medium[2]), m3 = unpackHalf2x16(medium[3]), m4 = unpackHalf2x16(medium[4]);
+				vec3 volA = vec3(m0, m1.x), volS = vec3(m1.y, m2), volE = vec3(m3, m4.x);
+				float volG = m4.y;
 				vec3 sigmaT = volA + volS;
 				if (max3(volS) > 0.0) {
 					vec4 uv = rnd4();
@@ -1319,7 +1540,7 @@ void main() {
 					vec3 tr = exp(-sigmaT * min(dist, tHit));
 					if (max3(volE) > 0.0) {
 						vec3 gl = T * volE * (1.0 - tr) / max(sigmaT, vec3(1e-4));
-						if (channel == 1) D += gl; else if (channel == 2) S += gl; else E += gl;
+						if (primary) addImage(IMG_EMIT, px, vec4(gl, 0.0)); else Lo += gl;
 					}
 					if (dist < tHit) {
 						T *= volS * tr / max((sigmaT.r * tr.r + sigmaT.g * tr.g + sigmaT.b * tr.b) / 3.0, 1e-8);
@@ -1327,17 +1548,14 @@ void main() {
 						if (primary) {
 							vec4 pc = F.PrevViewProj * vec4(p, 1.0), cc = F.ViewProj * vec4(p, 1.0);
 							if (smp == 0) {
-								imageStore(uImg[guideImg], px, vec4(octEncode(-d), distance(p, F.CamPos.xyz), 0.5));
+								imageStore(uImg[guideImg], px, makeGuide(-d, 1.0, distance(p, F.CamPos.xyz), 0.5));
 								imageStore(uImg[IMG_DALB], px, vec4(1.0));
 								imageStore(uImg[IMG_SALB], px, vec4(1.0));
 								imageStore(uImg[IMG_MOTION], px, vec4(pc.xy / pc.w * 0.5 - cc.xy / cc.w * 0.5, distance(p, F.PrevCamPos.xyz), 1.0));
 							}
-							primary = false;
-							channel = 1;
+							flags = (flags & ~PRIMARY) | CH_DIFFUSE;
 						}
-						// In-scattering: one punctual light, the sky by chance (isotropic + HG phase)
-						Surf v;
-						v.P = p; v.Ng = -d; v.inst = -1; v.prim = -1;
+						// In-scattering: one punctual light, the sky by chance (HG phase)
 						if (F.Counts.x > 0) {
 							vec4 ul = rnd4();
 							int li = min(int(ul.x * float(F.Counts.x)), F.Counts.x - 1);
@@ -1347,10 +1565,7 @@ void main() {
 								softenLight(L[li], p, ul.yz, ld, ldist);
 								float c = dot(d, ld), g = volG;
 								float phase = (1.0 - g * g) / (4.0 * PI * pow(max(1.0 + g * g - 2.0 * g * c, 1e-4), 1.5));
-								vec3 tl = exp(-sigmaT * 0.0);
-								vec3 k = T * Li * visibility(p, ld, ld, ldist) * (phase * float(F.Counts.x)) * tl;
-								k = clampLuma(safe(k), F.Params.x);
-								if (channel == 1) D += k; else S += k;
+								Lo += clampLuma(safe(T * Li * visibility(p, ld, ld, ldist) * (phase * float(F.Counts.x))), F.Params.x);
 							}
 						}
 						float g = volG, c;
@@ -1362,13 +1577,13 @@ void main() {
 						d = normalize(tt * (st * cos(a)) + bb * (st * sin(a)) + d * c);
 						o = p;
 						lastPdf = -1.0;
-						scattered = true;
-						suppress = false;
-						depth++;
-						kind = RAY_DIFFUSE | RAY_REFLECTION;
-						if (depth > F.Quality.x) break;
+						straight = 0.0;
+						flags = (flags | SCATTERED) & ~SUPPRESS;
+						bits = (bits & 0xFFFFFF00u) | RAY_DIFFUSE | RAY_REFLECTION;
+						bits += 1u << 8;
+						if (int(depth) + 1 > F.Quality.x) break;
 						float q = clamp(max3(T), 0.05, 0.95);
-						if (depth > 3) { if (rnd4().x > q) break; T /= q; }
+						if (depth > 2u) { if (rnd4().x > q) break; T /= q; }
 						continue;
 					}
 					T *= tr / max((tr.r + tr.g + tr.b) / 3.0, 1e-8);
@@ -1377,7 +1592,7 @@ void main() {
 					vec3 tr = exp(-volA * tHit);
 					if (max3(volE) > 0.0) {
 						vec3 gl = T * volE * mix((1.0 - tr) / max(volA, vec3(1e-4)), vec3(min(tHit, 100.0)), lessThan(volA, vec3(1e-4)));
-						if (channel == 1) D += gl; else if (channel == 2) S += gl; else E += gl;
+						if (primary) addImage(IMG_EMIT, px, vec4(gl, 0.0)); else Lo += gl;
 					}
 					T *= tr;
 				}
@@ -1387,51 +1602,61 @@ void main() {
 			if (payload.t < 0.0) {
 				if (primary) {
 					vec3 c = F.Background.a > 0.5 ? envSky(d, 0.0) : F.Background.rgb;
-					E += T * c;
-					if (F.Background.a > 0.5) emitted = max(emitted, max3(T * c) * smoothstep(6.0, 16.0, max3(c)));
-					if (smp == 0 && depth == 0) {
+					addImage(IMG_EMIT, px, vec4(T * c, F.Background.a > 0.5 ? max3(T * c) * smoothstep(6.0, 16.0, max3(c)) : 0.0));
+					if (smp == 0 && depth == 0u) {
 						vec4 pc = F.PrevViewProj * vec4(d, 0.0), cc = F.ViewProj * vec4(d, 0.0);
 						if (F.CamPos.w < 0.5 && pc.w > 0.0 && cc.w > 0.0) imageStore(uImg[IMG_MOTION], px, vec4(pc.xy / pc.w * 0.5 - cc.xy / cc.w * 0.5, 1e6, 0.0));
 					}
 				}
-				else if (!suppress) {
+				else if ((flags & SUPPRESS) == 0u) {
 					vec3 c = envSky(d, 0.0) * F.EnvDist.w;
 					float w = 1.0;
-					if (lastPdf > 0.0 && F.EnvDist.z > 0.0 && F.Env.z > 0.5) w = powerHeuristic(lastPdf, envPdf(d) * lastCategory);
+					if (lastPdf > 0.0 && F.EnvDist.z > 0.0) w = powerHeuristic(lastPdf, envPdf(d) * categoryOf(depth));
 					vec3 k = safe(T * c * w);
-					if (depth > 0) k = clampLuma(k, F.Params.x);
-					if (channel == 1) D += k; else if (channel == 2) S += k; else E += k;
+					Lo += depth > 0u ? clampLuma(k, F.Params.x) : k;
 				}
 				break;
 			}
 
-			Surf s = unpackSurface(payload, o, d);
-			cone += spread * payload.t;
+)GLSL"
+	R"GLSL(			Surf s = unpackSurface(payload, o, d);
+			{ vec2 c = unpackHalf2x16(cones); c.x += c.y * 0.001 * payload.t; cones = packHalf2x16(c); }
 
 			// ---- Emission ----
 			if (max3(s.emission) > 0.0) {
 				float w = 1.0;
 				bool counts = true;
+				bool scattered = (flags & SCATTERED) != 0u;
 				if (!primary) {
-					if (suppress) counts = false;
+					if ((flags & SUPPRESS) != 0u) counts = false;
 					else if (scattered && (F.Quality.z & FLAG_NO_EMISSIVE_LIGHT) != 0) counts = false;
 					else if (lastPdf > 0.0) {
-						float lp = emissivePdf(s.inst, s.prim, lastP, s.P) * lastCategory;
+						float lp = emissivePdf(s.inst, s.prim, o - d * straight, s.P) * categoryOf(depth);
 						if (lp > 0.0) w = powerHeuristic(lastPdf, lp);
 					}
 					w *= scattered || lastPdf > 0.0 ? F.Params.w : 1.0;
 				}
 				if (counts) {
 					vec3 k = safe(T * s.emission * w);
-					if (primary) { E += k; emitted = max(emitted, max3(k)); }
+					if (primary) addImage(IMG_EMIT, px, vec4(k, max3(k)));
 					else {
 						if (scattered) k = clampLuma(k, F.Params.x);
-						else emitted = max(emitted, max3(k));
-						if (channel == 1) D += k; else S += k;
+						else addImage(IMG_EMIT, px, vec4(0.0, 0.0, 0.0, max3(k)));
+						Lo += k;
 					}
 				}
 			}
 
+			if (mayEnd && cacheable(s)) {
+				int level;
+				vec3 L;
+				if (payload.t > cacheVoxel(o, level) && cacheGet(cacheJitter(s.P, s.Ng), s.Ng, L)) {
+					COUNT(cSaved);
+					vec3 k = safe(T * L);
+					Lo += depth > 1u ? clampLuma(k, F.Params.x) : k;
+					break;
+				}
+			}
 			lobeProbabilities(s);
 			vec4 u = rnd4();
 
@@ -1448,150 +1673,155 @@ void main() {
 				vec3 tint = max(T, vec3(0.02));
 				imageStore(uImg[IMG_DALB], px, vec4(max(dAlb * tint, vec3(0.02)), 0.0));
 				imageStore(uImg[IMG_SALB], px, vec4(max(sAlb * tint, vec3(0.02)), s.mirror ? 0.0 : s.rough));
-				imageStore(uImg[guideImg], px, vec4(octEncode(s.N), distance(s.P, F.CamPos.xyz), float(s.inst + 1)));
-				Instance ins = I[s.inst];
-				uvec3 idx = ins.Indices.i[s.prim];
+				imageStore(uImg[guideImg], px, makeGuide(s.N, s.mirror ? 0.0 : s.rough, distance(s.P, F.CamPos.xyz), I[s.inst].Identity));
+				uvec3 idx = I[s.inst].Indices.i[s.prim];
+				VertexRef pv = I[s.inst].PrevVertices;
 				vec2 b = unpackUnorm2x16(payload.bary);
-				vec3 prev = ins.PrevVertices.v[idx.x].P * (1.0 - b.x - b.y) + ins.PrevVertices.v[idx.y].P * b.x + ins.PrevVertices.v[idx.z].P * b.y;
-				prev = (ins.PrevModel * vec4(prev, 1.0)).xyz;
+				vec3 prev = pv.v[idx.x].P * (1.0 - b.x - b.y) + pv.v[idx.y].P * b.x + pv.v[idx.z].P * b.y;
+				prev = (I[s.inst].PrevModel * vec4(prev, 1.0)).xyz;
 				vec4 pc = F.PrevViewProj * vec4(prev, 1.0), cc = F.ViewProj * vec4(s.P, 1.0);
 				imageStore(uImg[IMG_MOTION], px, vec4(pc.xy / pc.w * 0.5 - cc.xy / cc.w * 0.5, distance(prev, F.PrevCamPos.xyz), 1.0));
-				switch (F.Quality.w) {
-					case 1: debug = s.base; break;
-					case 2: debug = s.N * 0.5 + 0.5; break;
-					case 3: debug = vec3(s.rough, s.metallic, s.trans); break;
-					case 4: debug = s.emission; break;
-					case 5: debug = vec3(unpackUnorm2x16(payload.bary), 0.0); break;
-					case 6: debug = vec3(hashU(uint(s.inst) * 3u + 1u) & 255u, hashU(uint(s.inst) * 7u + 2u) & 255u, hashU(uint(s.inst) * 11u + 3u) & 255u) / 255.0; break;
+				if (F.Quality.w > 0 && F.Quality.w < 7) {
+					vec3 debug = vec3(0.0);
+					switch (F.Quality.w) {
+						case 1: debug = s.base; break;
+						case 2: debug = s.N * 0.5 + 0.5; break;
+						case 3: debug = vec3(s.rough, s.metallic, s.trans); break;
+						case 4: debug = s.emission; break;
+						case 5: debug = vec3(b, 0.0); break;
+						case 6: debug = vec3(hashU(uint(s.inst) * 3u + 1u) & 255u, hashU(uint(s.inst) * 7u + 2u) & 255u, hashU(uint(s.inst) * 11u + 3u) & 255u) / 255.0; break;
+					}
+					imageStore(uImg[IMG_EMIT], px, vec4(debug, 0.0));
+					break;
 				}
 			}
-			if (depth >= F.Quality.x) break;
+			if (int(depth) >= F.Quality.x) break;
 
 			// ---- Direct light ----
 			vec3 nD, nS;
 			float category = 1.0;
-			gJobCount = 0;
-			if (!invisible) directLight(s, depth == 0, category);
+			Jobs J;
+			J.n = 0;
+			if (!invisible) { directLight(s, depth == 0u, J, category); pickJob(J); }
 
 			// ---- Next direction ----
 			Sample sm = sampleBsdf(s, u);
-			vec3 hitP = s.P, hitNg = s.Ng, hitN = s.N, volA1 = s.volA, volS1 = s.volS, volE1 = s.volE;
-			float volG1 = s.volG, hitRough = s.rough;
-			bool hitFront = s.front, hitRefr = s.refr;
-			vec3 sssA = s.sssAlbedo, sssR = s.sssRadius;
-			int hitInst = s.inst;
-			if (gJobCount > 0) {
-				traceJobs(hitP, hitNg, nD, nS);
-				if (primary) { D += safe(T * nD); S += safe(T * nS); }
-				else {
-					vec3 k = clampLuma(safe(T * (nD + nS)), F.Params.x);
-					if (channel == 1) D += k; else S += k;
-				}
+			vec3 hitP = s.P, hitNg = s.Ng;
+			if (J.n > 0) {
+				traceJobs(J, hitP, hitNg, nD, nS);
+				if (primary) { addImage(IMG_DIFF, px, vec4(safe(T * nD), 0.0)); addImage(IMG_SPEC, px, vec4(safe(T * nS), 0.0)); }
+				else Lo += clampLuma(safe(T * (nD + nS)), F.Params.x);
 			}
 			if (!sm.ok) break;
-			if (primary && !invisible) {
-				channel = sm.lobe == LOBE_DIFFUSE || sm.lobe == LOBE_TRANSLUCENT || sm.lobe == LOBE_SUBSURFACE ? 1 : 2;
-				primary = false;
-			}
+			if (primary && !invisible)
+				flags = (flags & ~PRIMARY) | (sm.lobe == LOBE_DIFFUSE || sm.lobe == LOBE_TRANSLUCENT || sm.lobe == LOBE_SUBSURFACE ? CH_DIFFUSE : CH_SPECULAR);
 			bool through = sm.lobe == LOBE_TRANSMIT || sm.lobe == LOBE_STRAIGHT;
+			vec2 cn = unpackHalf2x16(cones);
 			if (sm.lobe == LOBE_SUBSURFACE) {
 				vec3 P, N;
-				vec3 w = subsurface(hitP, hitN, hitNg, hitInst, sssA, sssR, P, N);
+				vec3 w = subsurface(hitP, s.N, hitNg, s.inst, s.sssAlbedo, s.sssRadius, P, N);
 				T *= w * sm.weight;
 				if (max3(T) <= 0.0) break;
 				// Leaves as diffuse light
 				Surf e;
-				e.inst = hitInst; e.prim = -1; e.metallic = 0.0; e.rough = 1.0; e.ax = e.ay = 1.0; e.ior = 1.5; e.refr = false; e.front = true; e.specScale = 0.0; e.base = vec3(1.0);
+				e.inst = s.inst; e.prim = -1; e.metallic = 0.0; e.rough = 1.0; e.ax = e.ay = 1.0; e.ior = 1.5; e.refr = false; e.front = true; e.specScale = 0.0; e.base = vec3(1.0);
 				e.P = P; e.N = N; e.Ng = N; e.V = N;
 				basis(N, e.T, e.B);
 				e.diffuse = vec3(1.0); e.F0 = vec3(0.0); e.f90 = 0.0; e.trans = 0.0; e.mirror = false; e.sssWeight = 0.0; e.translucent = 0.0; e.coat = 0.0; e.sheen = 0.0;
 				e.pD = 1.0; e.pS = e.pT = e.pC = e.pH = e.pL = e.pX = 0.0;
-				directLight(e, depth == 0, category);
-				traceJobs(P, N, nD, nS);
+				directLight(e, depth == 0u, J, category);
+				pickJob(J);
+				traceJobs(J, P, N, nD, nS);
 				vec3 k = safe(T * nD);
-				if (depth > 0) k = clampLuma(k, F.Params.x);
-				if (channel == 1) D += k; else S += k;
+				Lo += depth > 0u ? clampLuma(k, F.Params.x) : k;
 				vec4 uc = rnd4();
 				o = offsetRay(P, N);
 				d = cosineSample(N, uc.xy);
 				lastPdf = max(dot(N, d), 1e-4) / PI;
-				lastP = P;
-				kind = RAY_DIFFUSE | RAY_REFLECTION;
-				diffuseDepth++;
-				scattered = true;
-				suppress = false;
-				spread = max(spread, 0.25);
+				straight = 0.0;
+				bits = ((bits & 0xFFFFFF00u) | RAY_DIFFUSE | RAY_REFLECTION) + (1u << 16);
+				flags = (flags | SCATTERED) & ~SUPPRESS;
+				cn.y = max(cn.y, 250.0);
 			}
 			else {
 				T *= sm.weight;
+				straight = sm.lobe == LOBE_STRAIGHT ? straight + payload.t : 0.0;
 				o = offsetRay(hitP, through || sm.lobe == LOBE_TRANSLUCENT ? -hitNg : hitNg);
 				d = sm.L;
-				if (sm.lobe != LOBE_STRAIGHT) lastP = hitP;
 				if (through) {
 					// Refracted light is only found by following it (shadow rays go straight through glass,
 					// so after a diffuse bounce they already counted it)
-					if (sm.lobe == LOBE_TRANSMIT && hitRefr && scattered && (F.Quality.z & FLAG_TINTED_SHADOWS) != 0) suppress = true;
-					if (sm.lobe == LOBE_STRAIGHT) { straightDepth++; kind = (kind & RAY_CAMERA) != 0u && primary ? kind : kind; }
+					if (sm.lobe == LOBE_TRANSMIT && s.refr && (flags & SCATTERED) != 0u && (F.Quality.z & FLAG_TINTED_SHADOWS) != 0) flags |= SUPPRESS;
+					if (sm.lobe == LOBE_STRAIGHT) { if (((bits >> 24) & 15u) < 15u) bits += 1u << 24; }
 					else {
 						lastPdf = -1.0;
-						kind = RAY_TRANSMISSION | (sm.delta ? RAY_SINGULAR : RAY_GLOSSY);
-						transDepth++;
-						if (!sm.delta) spread = max(spread, hitRough * hitRough * 0.5);
+						bits = (bits & 0xFFFFFF00u) | RAY_TRANSMISSION | (sm.delta ? RAY_SINGULAR : RAY_GLOSSY);
+						if ((bits >> 28) < 15u) bits += 1u << 28;
+						if (!sm.delta) cn.y = max(cn.y, s.rough * s.rough * 500.0);
 					}
 					// Volume inside the object
-					if (max3(volA1 + volS1 + volE1) > 0.0) {
-						if (hitFront) { volA = volA1; volS = volS1; volE = volE1; volG = volG1; inVolume = true; }
-						else inVolume = false;
+					if (max3(s.volA + s.volS + s.volE) > 0.0) {
+						if (s.front) {
+							flags |= IN_VOLUME;
+							medium[0] = packHalf2x16(s.volA.xy); medium[1] = packHalf2x16(vec2(s.volA.z, s.volS.x)); medium[2] = packHalf2x16(s.volS.yz);
+							medium[3] = packHalf2x16(s.volE.xy); medium[4] = packHalf2x16(vec2(s.volE.z, s.volG));
+						}
+						else flags &= ~IN_VOLUME;
 					}
-					else if (!hitFront) inVolume = false;
+					else if (!s.front) flags &= ~IN_VOLUME;
 				}
 				else if (sm.lobe == LOBE_SPECULAR) {
 					lastPdf = sm.delta ? -1.0 : sm.pdf;
-					kind = RAY_REFLECTION | (sm.delta ? RAY_SINGULAR : RAY_GLOSSY);
-					glossyDepth++;
-					if (!sm.delta) { suppress = false; scattered = scattered || hitRough > 0.25; spread = max(spread, hitRough * hitRough * 0.5); }
+					bits = (bits & 0xFFFFFF00u) | RAY_REFLECTION | (sm.delta ? RAY_SINGULAR : RAY_GLOSSY);
+					if (((bits >> 20) & 15u) < 15u) bits += 1u << 20;
+					if (!sm.delta) { flags &= ~SUPPRESS; if (s.rough > 0.25) flags |= SCATTERED; cn.y = max(cn.y, s.rough * s.rough * 500.0); }
 				}
 				else {
 					lastPdf = sm.pdf;
-					kind = RAY_DIFFUSE | (sm.lobe == LOBE_TRANSLUCENT ? RAY_TRANSMISSION : RAY_REFLECTION);
-					diffuseDepth++;
-					scattered = true;
-					suppress = false;
-					spread = max(spread, 0.25);
+					bits = (bits & 0xFFFFFF00u) | RAY_DIFFUSE | (sm.lobe == LOBE_TRANSLUCENT ? RAY_TRANSMISSION : RAY_REFLECTION);
+					if (((bits >> 16) & 15u) < 15u) bits += 1u << 16;
+					flags = (flags | SCATTERED) & ~SUPPRESS;
+					cn.y = max(cn.y, 250.0);
 				}
 			}
-			if (sm.lobe == LOBE_STRAIGHT) { if (straightDepth > 20u) break; }
+			cones = packHalf2x16(cn);
+			if (sm.lobe == LOBE_STRAIGHT) { if (seg > F.Quality.x + 18) break; }
 			else {
-				lastCategory = category;
+				if (((bits >> 8) & 255u) < 255u) bits += 1u << 8;
 				depth++;
+				COUNT(cBounce);
 			}
 			// Russian roulette
-			if (depth >= 1) {
-				float q = clamp(max3(T) * (depth == 1 ? 1.5 : 1.0), 0.05, 1.0);
+			if (depth >= 1u) {
+				float q = clamp(max3(T) * (depth == 1u ? 1.5 : 1.0), 0.05, 1.0);
 				if (q < 1.0) { if (rnd4().x > q) break; T /= q; }
 			}
 			if (max3(T) < 1e-5) break;
 		}
-		sumD += D; sumS += S; sumE += E;
-		sumEmit += emitted;
-		hitD += firstHit; hitS += firstHit;
+		if ((flags & CH_DIFFUSE) != 0u) addImage(IMG_DIFF, px, vec4(Lo, 0.0));
+		else if ((flags & CH_SPECULAR) != 0u) addImage(IMG_SPEC, px, vec4(Lo, 0.0));
+		else addImage(IMG_EMIT, px, vec4(Lo, 0.0));
 	}
 	float inv = 1.0 / float(spp);
-	sumD *= inv; sumS *= inv; sumE *= inv; sumEmit *= inv;
-	vec3 total = sumE + sumD + sumS;
+	vec4 sumD = imageLoad(uImg[IMG_DIFF], px) * inv, sumS = imageLoad(uImg[IMG_SPEC], px) * inv, sumE = imageLoad(uImg[IMG_EMIT], px) * inv;
 
 	// Progressive image
 	if (F.Accum.z != 0) {
 		vec4 prev = F.Accum.y > 0 ? imageLoad(uImg[IMG_ACCUM], px) : vec4(0.0);
 		float n = float(F.Accum.y);
-		imageStore(uImg[IMG_ACCUM], px, (prev * n + vec4(total, sumEmit) * float(spp)) / (n + float(spp)));
+		imageStore(uImg[IMG_ACCUM], px, (prev * n + vec4(sumE.rgb + sumD.rgb + sumS.rgb, sumE.a) * float(spp)) / (n + float(spp)));
 	}
-	if (F.Quality.w > 0 && F.Quality.w < 7) { sumE = debug; sumD = sumS = vec3(0.0); }
-	if (F.Quality.w == 7) { sumE = vec3(0.0); sumS = vec3(0.0); }
-	if (F.Quality.w == 8) { sumE = vec3(0.0); sumD = vec3(0.0); }
-	imageStore(uImg[IMG_DIFF], px, vec4(sumD / imageLoad(uImg[IMG_DALB], px).rgb, hitD * inv));
-	imageStore(uImg[IMG_SPEC], px, vec4(sumS / imageLoad(uImg[IMG_SALB], px).rgb, hitS * inv));
-	imageStore(uImg[IMG_EMIT], px, vec4(sumE, sumEmit));
+	if (F.Quality.w > 0 && F.Quality.w < 7) { sumE = sumE * float(spp); sumD = sumS = vec4(0.0); }
+	if (F.Quality.w == 7) { sumE = vec4(0.0); sumS = vec4(0.0); }
+	if (F.Quality.w == 8) { sumE = vec4(0.0); sumD = vec4(0.0); }
+	imageStore(uImg[IMG_DIFF], px, vec4(sumD.rgb / imageLoad(uImg[IMG_DALB], px).rgb, sumD.a));
+	imageStore(uImg[IMG_SPEC], px, vec4(sumS.rgb / imageLoad(uImg[IMG_SALB], px).rgb, sumS.a));
+	imageStore(uImg[IMG_EMIT], px, sumE);
+
+#ifdef PT_COUNT
+	atomicAdd(Cnt[0], cRadiance); atomicAdd(Cnt[1], cShadow); atomicAdd(Cnt[2], cSss); atomicAdd(Cnt[3], cCall);
+	atomicAdd(Cnt[4], uint(spp)); atomicAdd(Cnt[5], cBounce); atomicAdd(Cnt[6], cSaved);
+#endif
 
 	// Depth and entity at the pixel center (picking, outline, 2D layers)
 	{
@@ -1612,6 +1842,94 @@ void main() {
 		}
 		imageStore(uImg[IMG_AUX], px, vec4(depth, intBitsToFloat(entity), 0.0, 0.0));
 	}
+}
+)GLSL";
+
+	// Feeds the radiance cache: one path for every 5 x 5 pixels
+	inline const char* kRaygenCache = R"GLSL(
+void main() {
+	uint frame = uint(F.Accum.x);
+	uint r = hashCombine(hashU(gl_LaunchIDEXT.x + gl_LaunchIDEXT.y * 65537u), frame);
+	r = hashU(r);
+	ivec2 px = ivec2(gl_LaunchIDEXT.xy) * 5 + ivec2(r % 5u, (r / 5u) % 5u);
+	gPixelSeed = hashU(uint(px.x) + uint(px.y) * 65537u + 0xA511E9B3u);
+	gIndex = frame;
+	gDim = 0u;
+	vec3 o, d;
+	cameraRay(vec2(px) + 0.5, vec4(0.5), o, d);
+	const int MAXV = 4;
+	uint entry[MAXV];
+	vec3 weight[MAXV], light[MAXV];
+	int n = 0;
+	float lastPdf = -1.0, lastCategory = 1.0;
+	vec3 lastP = o;
+	float cone = F.PixelCone.x, spread = F.PixelCone.y;
+	uint kind = RAY_CAMERA;
+	bool scattered = false, suppress = false;
+	for (int seg = 0; seg < 8 && n < MAXV + 1; seg++) {
+		trace(o, d, kind | (uint(seg) << 8), cone, spread, seg == 0, false);
+		if (payload.t < 0.0) {
+			if (!suppress) {
+				vec3 c = envSky(d, 0.0) * F.EnvDist.w;
+				float w = 1.0;
+				if (lastPdf > 0.0 && F.EnvDist.z > 0.0) w = powerHeuristic(lastPdf, envPdf(d) * lastCategory);
+				for (int i = 0; i < n; i++) light[i] += clampLuma(safe(weight[i] * c * w), 32.0);
+			}
+			break;
+		}
+		Surf s = unpackSurface(payload, o, d);
+		cone += spread * payload.t;
+		if (max3(s.emission) > 0.0 && !suppress && (F.Quality.z & FLAG_NO_EMISSIVE_LIGHT) == 0) {
+			float w = F.Params.w;
+			if (lastPdf > 0.0) { float lp = emissivePdf(s.inst, s.prim, lastP, s.P) * lastCategory; if (lp > 0.0) w *= powerHeuristic(lastPdf, lp); }
+			for (int i = 0; i < n; i++) light[i] += clampLuma(safe(weight[i] * s.emission * w), 32.0);
+		}
+		bool store = cacheable(s);
+		// The rest of the path is what the cache already knows (more bounces for free)
+		if (n >= 2 && store && n >= MAXV - 1) {
+			vec3 L;
+			if (cacheGet(s.P, s.Ng, L)) { for (int i = 0; i < n; i++) light[i] += safe(weight[i] * L); break; }
+		}
+		if (n >= MAXV) break;
+		if (store) {
+			entry[n] = cacheInsert(s.P, s.Ng);
+			weight[n] = vec3(1.0);
+			light[n] = vec3(0.0);
+			n++;
+		}
+		lobeProbabilities(s);
+		vec4 u = rnd4();
+		float category = 1.0;
+		Jobs J;
+		directLight(s, false, J, category);
+		pickJob(J);
+		Sample sm = sampleBsdf(s, u);
+		vec3 P = s.P, Ng = s.Ng, nD, nS;
+		bool through = sm.lobe == LOBE_TRANSMIT || sm.lobe == LOBE_STRAIGHT;
+		bool refr = s.refr;
+		float rough = s.rough;
+		if (J.n > 0) {
+			traceJobs(J, P, Ng, nD, nS);
+			for (int i = 0; i < n; i++) light[i] += clampLuma(safe(weight[i] * (nD + nS)), 32.0);
+		}
+		if (!sm.ok || sm.lobe == LOBE_SUBSURFACE) break;
+		for (int i = 0; i < n; i++) weight[i] *= sm.weight;
+		if (n > 0) {
+			float q = clamp(max3(weight[0]), 0.1, 1.0);
+			if (rnd4().x > q) break;
+			for (int i = 0; i < n; i++) weight[i] /= q;
+		}
+		o = offsetRay(P, through || sm.lobe == LOBE_TRANSLUCENT ? -Ng : Ng);
+		d = sm.L;
+		if (sm.lobe != LOBE_STRAIGHT) { lastP = P; lastCategory = category; }
+		if (through) { if (sm.lobe == LOBE_TRANSMIT) { lastPdf = -1.0; if (refr && scattered && (F.Quality.z & FLAG_TINTED_SHADOWS) != 0) suppress = true; } }
+		else {
+			lastPdf = sm.delta ? -1.0 : sm.pdf;
+			if (!sm.delta) { suppress = false; scattered = scattered || rough > 0.25 || sm.lobe == LOBE_DIFFUSE; spread = max(spread, sm.lobe == LOBE_DIFFUSE ? 0.25 : rough * rough * 0.5); }
+		}
+		kind = through ? RAY_TRANSMISSION : sm.lobe == LOBE_SPECULAR ? RAY_REFLECTION | RAY_GLOSSY : RAY_REFLECTION | RAY_DIFFUSE;
+	}
+	for (int i = 0; i < n; i++) if (entry[i] != CACHE_NONE) cacheAdd(entry[i], light[i], rnd4());
 }
 )GLSL";
 
@@ -1655,19 +1973,84 @@ const int CUR = 0;
 ivec2 clampPx(ivec2 p) { return clamp(p, ivec2(0), ivec2(F.Size.xy) - 1); }
 )GLSL";
 
+	// Evidence that the light changed, every 2 x 2 pixels: sums of (sample - slow history) and
+	// (fast - slow history), variance and number of pixels of the same object
+	inline const char* kDetect = R"GLSL(
+float comp(vec3 c) { float l = luma(c); return l / (1.0 + l); }
+void main() {
+	ivec2 id = ivec2(gl_GlobalInvocationID.xy), base = id * 2;
+	if (any(greaterThanEqual(base + 1, ivec2(F.Size.xy)))) return;
+	int cur = P.A.x, prev = 1 - cur;
+	float identity = imageLoad(uImg[IMG_GUIDE0 + cur], base).w;
+	vec4 D = vec4(0.0), S = vec4(0.0);
+	if (identity > 0.0) for (int i = 0; i < 4; i++) {
+		ivec2 q = base + ivec2(i & 1, i >> 1);
+		if (i > 0 && imageLoad(uImg[IMG_GUIDE0 + cur], q).w != identity) continue;
+		vec2 uv = (vec2(q) + 0.5) * F.Size.zw + imageLoad(uImg[IMG_MOTION], q).xy;
+		ivec2 o = ivec2(floor(uv * F.Size.xy));
+		if (any(lessThan(o, ivec2(0))) || any(greaterThanEqual(o, ivec2(F.Size.xy)))) continue;
+		if (imageLoad(uImg[IMG_GUIDE0 + prev], o).w != identity) continue;
+		vec4 st = imageLoad(uImg[IMG_STAT0 + prev], o);
+		float fd = imageLoad(uImg[IMG_FASTD0 + prev], o).a, fs = imageLoad(uImg[IMG_FASTS0 + prev], o).a;
+		D += vec4(comp(imageLoad(uImg[IMG_DIFF], q).rgb) - st.x, fd - st.x, max(st.y - st.x * st.x, 0.0), 1.0);
+		S += vec4(comp(imageLoad(uImg[IMG_SPEC], q).rgb) - st.z, fs - st.z, max(st.w - st.z * st.z, 0.0), 1.0);
+	}
+	imageStore(uImg[IMG_CHANGED], id, D);
+	imageStore(uImg[IMG_CHANGES], id, S);
+}
+)GLSL";
+
+	// The same over tiles of 16 x 16 pixels (below the fine sums in the same images): small changes
+	// that the noise hides in a few pixels. A tile speaks for the object in its middle
+	inline const char* kDetectTiles = R"GLSL(
+void main() {
+	ivec2 id = ivec2(gl_GlobalInvocationID.xy);
+	ivec2 hs = ivec2(F.Size.xy) >> 1;
+	if (any(greaterThanEqual(id * 8, hs))) return;
+	float identity = imageLoad(uImg[IMG_GUIDE0 + P.A.x], min(id * 16 + 8, ivec2(F.Size.xy) - 1)).w;
+	vec4 D = vec4(0.0), S = vec4(0.0);
+	if (identity > 0.0) for (int y = 0; y < 8; y++)
+		for (int x = 0; x < 8; x++) {
+			ivec2 q = id * 8 + ivec2(x, y);
+			if (any(greaterThanEqual(q, hs)) || imageLoad(uImg[IMG_GUIDE0 + P.A.x], q * 2).w != identity) continue;
+			D += imageLoad(uImg[IMG_CHANGED], q);
+			S += imageLoad(uImg[IMG_CHANGES], q);
+		}
+	imageStore(uImg[IMG_CHANGED], id + ivec2(0, hs.y), D);
+	imageStore(uImg[IMG_CHANGES], id + ivec2(0, hs.y), S);
+}
+)GLSL";
+
 	// Temporal reprojection + moments. A.x frame parity, A.y history valid, A.z max history, A.w spec max history
 	inline const char* kTemporal = R"GLSL(
-bool taps(ivec2 px, vec2 uv, vec4 guide, float expected, int gPrev, out vec4 w, out ivec2 base) {
+// History of the same surface: identity, orientation and position must agree
+bool taps(vec2 uv, vec4 guide, vec3 expected, int gPrev, out vec4 w, out ivec2 base) {
 	vec2 p = uv * F.Size.xy - 0.5;
 	base = ivec2(floor(p));
 	vec2 f = p - vec2(base);
 	w = vec4((1.0 - f.x) * (1.0 - f.y), f.x * (1.0 - f.y), (1.0 - f.x) * f.y, f.x * f.y);
-	vec3 n = octDecode(guide.xy);
+	vec3 n = guideNormal(guide);
+	float dist = distance(expected, F.PrevCamPos.xyz);
+	// How far the surface is from the plane of the pixel: independent of the viewing angle
+	float tolerance = max(0.004 * dist, 0.004);
 	for (int i = 0; i < 4; i++) {
 		ivec2 q = base + ivec2(i & 1, i >> 1);
 		if (any(lessThan(q, ivec2(0))) || any(greaterThanEqual(q, ivec2(F.Size.xy)))) { w[i] = 0.0; continue; }
+		if ((F.Quality.z & FLAG_REJECT) == 0) continue;
 		vec4 g = imageLoad(uImg[gPrev], q);
-		if (abs(g.z - expected) > 0.05 * expected + 0.02 || dot(octDecode(g.xy), n) < 0.7 || (guide.w > 0.5) != (g.w > 0.5)) w[i] = 0.0;
+		bool ok;
+		if ((F.Quality.z & FLAG_IDS) != 0) {
+			if (g.w != guide.w) ok = false;
+			else if (guide.w < 0.6) ok = true;
+			else {
+				// Orthographic views: distances along parallel rays, no reconstruction
+				vec3 pq = F.CamPos.w > 0.5 ? expected : F.PrevCamPos.xyz + prevPixelRay(vec2(q) + 0.5) * g.z;
+				float off = abs(dot(pq - expected, guideNormal(g)));
+				ok = off < tolerance * 2.0 && dot(guideNormal(g), n) > 0.5;
+			}
+		}
+		else ok = abs(g.z - dist) <= 0.05 * dist + 0.02 && dot(guideNormal(g), n) >= 0.7 && (guide.w > 0.5) == (g.w > 0.5);
+		if (!ok) w[i] = 0.0;
 	}
 	float sum = w.x + w.y + w.z + w.w;
 	if (sum < 0.01) return false;
@@ -1678,6 +2061,47 @@ vec4 fetch(int img, ivec2 base, vec4 w) {
 	return imageLoad(uImg[img], clampPx(base)) * w.x + imageLoad(uImg[img], clampPx(base + ivec2(1, 0))) * w.y +
 		imageLoad(uImg[img], clampPx(base + ivec2(0, 1))) * w.z + imageLoad(uImg[img], clampPx(base + ivec2(1, 1))) * w.w;
 }
+float comp(vec3 c) { float l = luma(c); return l / (1.0 + l); }
+
+// Is the old light still there? Differences with the slow history, pixel by pixel (texture and
+// shading do not count), summed over some pixels. x: the slow history is no longer valid, y: nor the fast one
+vec2 changeTest(vec4 sum, float least, float lenSlow, vec2 visible) {
+	float n = sum.w;
+	if (n < least) return vec2(0.0);
+	float dNow = abs(sum.x) / n, dFast = abs(sum.y) / n, dLate = abs(sum.x - sum.y) / n, var = sum.z / n + 1e-5;
+	float one = sqrt(var / n);                                                    // standard error of this frame
+	float zNow = dNow / (one * sqrt(1.0 + 1.0 / lenSlow));                        // reacts in the same frame
+	float zFast = lenSlow > 8.0 ? dFast / (one * sqrt(1.0 / 9.0 + 1.0 / lenSlow)) : 0.0;   // sees small changes (9: samples behind an average with weight 0.2)
+	float zLate = dLate / (one * sqrt(1.0 + 1.0 / 9.0));
+	vec2 z = smoothstep(vec2(F.Filter.x), vec2(F.Filter.x + F.Filter.y), vec2(max(zNow, zFast), zLate));
+	return z * smoothstep(vec2(visible.x), vec2(visible.y), vec2(max(dNow, dFast), dLate));
+}
+vec2 lightChanged(ivec2 px, vec4 guide, int img, float lenSlow) {
+	ivec2 c = px >> 1;
+	ivec2 hs = ivec2(F.Size.xy) >> 1;
+	vec4 sum = vec4(0.0);
+	for (int y = -1; y <= 1; y++)
+		for (int x = -1; x <= 1; x++) {
+			ivec2 q = c + ivec2(x, y);
+			if (any(lessThan(q, ivec2(0))) || any(greaterThanEqual(q, hs))) continue;
+			if (imageLoad(uImg[IMG_GUIDE0 + P.A.x], q * 2).w != guide.w) continue;
+			sum += imageLoad(uImg[img], q);
+		}
+	vec2 fine = changeTest(sum, 6.0, lenSlow, vec2(0.008, 0.03));
+	// Tiles around the pixel
+	vec2 tp = (vec2(px) + 0.5) / 16.0 - 0.5;
+	ivec2 tb = ivec2(floor(tp)), ts = (hs + 7) / 8;
+	vec2 f = tp - vec2(tb);
+	sum = vec4(0.0);
+	for (int i = 0; i < 4; i++) {
+		ivec2 q = tb + ivec2(i & 1, i >> 1);
+		if (any(lessThan(q, ivec2(0))) || any(greaterThanEqual(q, ts))) continue;
+		if (imageLoad(uImg[IMG_GUIDE0 + P.A.x], min(q * 16 + 8, ivec2(F.Size.xy) - 1)).w != guide.w) continue;
+		sum += imageLoad(uImg[img], q + ivec2(0, hs.y)) * ((i & 1) == 0 ? 1.0 - f.x : f.x) * ((i >> 1) == 0 ? 1.0 - f.y : f.y);
+	}
+	return max(fine, changeTest(sum, 48.0, lenSlow, vec2(0.004, 0.012)));
+}
+
 void main() {
 	ivec2 px = ivec2(gl_GlobalInvocationID.xy);
 	if (any(greaterThanEqual(px, ivec2(F.Size.xy)))) return;
@@ -1685,40 +2109,66 @@ void main() {
 	vec4 d = imageLoad(uImg[IMG_DIFF], px), s = imageLoad(uImg[IMG_SPEC], px);
 	vec4 guide = imageLoad(uImg[IMG_GUIDE0 + cur], px);
 	vec4 motion = imageLoad(uImg[IMG_MOTION], px);
-	float rough = imageLoad(uImg[IMG_SALB], px).a;
+	float rough = guide.y;
 	vec4 dh = vec4(d.rgb, 1.0), sh = vec4(s.rgb, 1.0);
 	vec2 ld = vec2(luma(d.rgb), luma(d.rgb) * luma(d.rgb)), ls = vec2(luma(s.rgb), luma(s.rgb) * luma(s.rgb));
 	vec4 mom = vec4(ld, ls);
-	if (guide.w > 0.0 && P.A.y != 0) {
+	float cd = comp(d.rgb), cs = comp(s.rgb);
+	vec4 stat = vec4(cd, cd * cd, cs, cs * cs);
+	vec4 fastD = vec4(d.rgb, cd), fastS = vec4(s.rgb, cs);
+	if (guide.w > 0.0 && P.A.y != 0 && (F.Quality.z & FLAG_TEMPORAL) != 0) {
+		bool follow = (F.Quality.z & FLAG_REPROJECT) != 0;
+		if (!follow) motion.xy = vec2(0.0);
 		vec2 uv = (vec2(px) + 0.5) * F.Size.zw + motion.xy;
+		// Where this surface point was
+		vec3 here = F.CamPos.xyz + pixelRay(vec2(px) + 0.5) * guide.z;
+		vec3 was = F.PrevCamPos.xyz + prevPixelRay(uv * F.Size.xy) * motion.z;
 		vec4 w; ivec2 base;
-		if (taps(px, uv, guide, motion.z, IMG_GUIDE0 + prev, w, base)) {
+		if (taps(uv, guide, was, IMG_GUIDE0 + prev, w, base)) {
 			vec4 hd = fetch(IMG_DHIST0 + prev, base, w);
 			vec4 hm = fetch(IMG_MOM0 + prev, base, w);
+			vec4 hst = fetch(IMG_STAT0 + prev, base, w);
+			vec4 hf = fetch(IMG_FASTD0 + prev, base, w);
 			float len = min(hd.a + 1.0, float(P.A.z));
+			vec2 change = vec2(0.0);
+			if ((F.Quality.z & FLAG_ANTILAG) != 0) {
+				change = lightChanged(px, guide, IMG_CHANGED, hd.a);
+				// The old light goes, what was seen in the last frames stays
+				hd.rgb = mix(hd.rgb, hf.rgb, change.x);
+				len = mix(mix(len, min(len, 3.0), change.x), min(len, 2.0), change.y);
+				hst.xy = mix(hst.xy, vec2(hf.a, hf.a * hf.a + max(hst.y - hst.x * hst.x, 0.0)), change.x);
+				hm.xy = mix(hm.xy, vec2(luma(hf.rgb), luma(hf.rgb) * luma(hf.rgb) + max(hm.y - hm.x * hm.x, 0.0)), change.x);
+			}
 			float a = 1.0 / len;
 			dh = vec4(mix(hd.rgb, d.rgb, a), len);
 			mom.xy = mix(hm.xy, ld, max(a, 0.1));
+			stat.xy = mix(hst.xy, stat.xy, a);
+			fastD = mix(hf, fastD, max(a, mix(0.2, 0.5, change.y)));
 			// Reflections move with what they reflect, not with the surface
 			vec4 ws = w; ivec2 bs = base;
+			vec2 suv = uv;
 			bool ok = true;
 			float cap = float(P.A.w);
-			if (rough < 0.4) {
-				vec4 nd = vec4((vec2(px) + 0.5) * F.Size.zw * 2.0 - 1.0, -1.0, 1.0);
-				vec4 wp = F.InvViewProj * nd;
-				vec3 ray = normalize(wp.xyz / wp.w - F.CamPos.xyz);
-				if (F.CamPos.w < 0.5) {
-					vec3 virt = F.CamPos.xyz + ray * (guide.z + min(s.a, 50.0) * (1.0 - rough / 0.4));
-					vec4 pc = F.PrevViewProj * vec4(virt, 1.0);
-					if (pc.w > 0.0) {
-						vec2 vuv = pc.xy / pc.w * 0.5 + 0.5;
-						ok = taps(px, vuv, guide, motion.z, IMG_GUIDE0 + prev, ws, bs);
-					}
+			if (rough < 0.4 && follow && F.CamPos.w < 0.5) {
+				vec3 virt = F.CamPos.xyz + pixelRay(vec2(px) + 0.5) * (guide.z + min(s.a, 50.0) * (1.0 - rough / 0.4));
+				// (a moving surface carries its reflection along)
+				virt += was - here;
+				vec4 pc = F.PrevViewProj * vec4(virt, 1.0);
+				if (pc.w > 0.0) {
+					suv = pc.xy / pc.w * 0.5 + 0.5;
+					vec3 at = F.PrevCamPos.xyz + prevPixelRay(suv * F.Size.xy) * motion.z;
+					// On the surface, not on the straight line of the old distance
+					vec4 gv = imageLoad(uImg[IMG_GUIDE0 + prev], clampPx(ivec2(suv * F.Size.xy)));
+					if (gv.w == guide.w) at = F.PrevCamPos.xyz + prevPixelRay(suv * F.Size.xy) * gv.z;
+					ok = taps(suv, guide, at, IMG_GUIDE0 + prev, ws, bs);
 				}
 				cap = min(cap, mix(10.0, cap, rough / 0.4));
 			}
 			if (ok) {
 				vec4 hs = fetch(IMG_SHIST0 + prev, bs, ws);
+				vec4 hfs = fetch(IMG_FASTS0 + prev, bs, ws);
+				vec4 sst = fetch(IMG_STAT0 + prev, bs, ws);
+				vec4 sm = fetch(IMG_MOM0 + prev, bs, ws);
 				// Sharp reflections: what is not in the current neighbourhood is a ghost
 				if (rough < 0.35) {
 					vec3 m1 = vec3(0.0), m2 = vec3(0.0);
@@ -1733,13 +2183,25 @@ void main() {
 					vec3 h = clamp(hs.rgb / (1.0 + max3(hs.rgb)), m1 - sd, m1 + sd);
 					hs.rgb = h / max(1.0 - max3(h), 1e-3);
 				}
-				float lenS = min(hs.a + 1.0, cap);
+				float lenS = min(hs.a + 1.0, cap), lateS = 0.0;
+				if ((F.Quality.z & FLAG_ANTILAG) != 0) {
+					vec2 changeS = rough < 0.15 ? change * 0.5 : max(change * 0.5, lightChanged(px, guide, IMG_CHANGES, hs.a));
+					hs.rgb = mix(hs.rgb, hfs.rgb, changeS.x);
+					lenS = mix(mix(lenS, min(lenS, 3.0), changeS.x), min(lenS, 2.0), changeS.y);
+					lateS = changeS.y;
+					sst.zw = mix(sst.zw, vec2(hfs.a, hfs.a * hfs.a + max(sst.w - sst.z * sst.z, 0.0)), changeS.x);
+				}
 				float as = 1.0 / lenS;
 				sh = vec4(mix(hs.rgb, s.rgb, as), lenS);
-				mom.zw = mix(hm.zw, ls, max(as, 0.1));
+				mom.zw = mix(sm.zw, ls, max(as, 0.1));
+				stat.zw = mix(sst.zw, stat.zw, as);
+				fastS = mix(hfs, fastS, max(as, mix(0.2, 0.5, lateS)));
 			}
 		}
 	}
+	imageStore(uImg[IMG_STAT0 + cur], px, stat);
+	imageStore(uImg[IMG_FASTD0 + cur], px, fastD);
+	imageStore(uImg[IMG_FASTS0 + cur], px, fastS);
 	// Variance: over time, or over the neighbourhood while the history is short
 	vec2 var = max(vec2(mom.y - mom.x * mom.x, mom.w - mom.z * mom.z), vec2(0.0));
 	if (min(dh.a, sh.a) < 4.0) {
@@ -1757,6 +2219,9 @@ void main() {
 		if (dh.a < 4.0) var.x = max(var.x, sv.x) * 4.0 / dh.a;
 		if (sh.a < 4.0) var.y = max(var.y, sv.y) * 4.0 / sh.a;
 	}
+	// What is filtered is an average of many frames, not one sample
+	if (dh.a >= 4.0) var.x *= pow(dh.a * 0.25, -F.Filter.w);
+	if (sh.a >= 4.0) var.y *= pow(sh.a * 0.25, -F.Filter.w);
 	imageStore(uImg[IMG_DHIST0 + cur], px, dh);
 	imageStore(uImg[IMG_SHIST0 + cur], px, sh);
 	imageStore(uImg[IMG_MOM0 + cur], px, mom);
@@ -1767,7 +2232,8 @@ void main() {
 
 	// Edge-avoiding wavelet filter. A.x parity, A.y step, A.z source (0/1), A.w 1 = first pass (feeds the history)
 	inline const char* kAtrous = R"GLSL(
-const float K[3] = float[](0.375, 0.25, 0.0625);
+const float K5[3] = float[](0.375, 0.25, 0.0625);
+const float K3[2] = float[](0.5, 0.25);
 void main() {
 	ivec2 px = ivec2(gl_GlobalInvocationID.xy);
 	if (any(greaterThanEqual(px, ivec2(F.Size.xy)))) return;
@@ -1775,8 +2241,8 @@ void main() {
 	vec4 c = imageLoad(uImg[IMG_DFIL0 + src], px), s = imageLoad(uImg[IMG_SFIL0 + src], px);
 	vec4 guide = imageLoad(uImg[g], px);
 	if (guide.w <= 0.0) { imageStore(uImg[IMG_DFIL0 + dst], px, c); imageStore(uImg[IMG_SFIL0 + dst], px, s); return; }
-	vec3 n = octDecode(guide.xy);
-	float rough = imageLoad(uImg[IMG_SALB], px).a;
+	vec3 n = guideNormal(guide);
+	float rough = guide.y;
 	float ld = luma(c.rgb), ls = luma(s.rgb);
 	// Blurred variance
 	float vd = 0.0, vs = 0.0;
@@ -1789,23 +2255,27 @@ void main() {
 		}
 	float lenD = imageLoad(uImg[IMG_DHIST0 + P.A.x], px).a, lenS = imageLoad(uImg[IMG_SHIST0 + P.A.x], px).a;
 	float phiD = 4.0 * sqrt(max(vd, 0.0)) + 1e-3, phiS = 4.0 * sqrt(max(vs, 0.0)) + 1e-3;
+	if ((F.Quality.z & FLAG_VARIANCE) == 0) { phiD = 0.5 * ld + 1e-3; phiS = 0.5 * ls + 1e-3; }
 	float specPow = mix(2048.0, 64.0, clamp(rough * 2.0, 0.0, 1.0));
+	vec3 pc = F.CamPos.xyz + pixelRay(vec2(px) + 0.5) * guide.z;
+	bool planes = (F.Quality.z & FLAG_IDS) != 0 && F.CamPos.w < 0.5 && guide.w > 0.6;
 	float specReach = rough < 0.045 ? 0.0 : clamp(rough * 3.0, 0.15, 1.0);   // mirrors stay sharp
 	vec4 sumD = vec4(0.0), sumS = vec4(0.0);
 	float wD = 0.0, wS = 0.0;
-	for (int y = -2; y <= 2; y++)
-		for (int x = -2; x <= 2; x++) {
+	int R = int(P.B.x);
+	for (int y = -R; y <= R; y++)
+		for (int x = -R; x <= R; x++) {
 			ivec2 q = px + ivec2(x, y) * P.A.y;
 			if (any(lessThan(q, ivec2(0))) || any(greaterThanEqual(q, ivec2(F.Size.xy)))) continue;
-			float k = K[abs(x)] * K[abs(y)];
+			float k = R == 2 ? K5[abs(x)] * K5[abs(y)] : K3[abs(x)] * K3[abs(y)];
 			vec4 gq = imageLoad(uImg[g], q);
 			if (gq.w <= 0.0) continue;
-			vec3 nq = octDecode(gq.xy);
+			vec3 nq = guideNormal(gq);
 			float nn = max(dot(n, nq), 0.0);
 			float dist = float(max(abs(x), abs(y)) * P.A.y);
-			float wz = exp(-abs(gq.z - guide.z) / (guide.z * 0.004 * dist + 1e-3));
+			float wz = planes ? exp(-abs(dot(F.CamPos.xyz + pixelRay(vec2(q) + 0.5) * gq.z - pc, n)) / (guide.z * 0.0025 + 1e-3)) : exp(-abs(gq.z - guide.z) / (guide.z * 0.004 * dist + 1e-3));
 			vec4 cq = imageLoad(uImg[IMG_DFIL0 + src], q), sq = imageLoad(uImg[IMG_SFIL0 + src], q);
-			float rq = imageLoad(uImg[IMG_SALB], q).a;
+			float rq = gq.y;
 			float a = k * wz * pow(nn, 64.0) * exp(-abs(luma(cq.rgb) - ld) / phiD);
 			float b = k * wz * pow(nn, specPow) * exp(-abs(luma(sq.rgb) - ls) / phiS) * exp(-abs(rq - rough) * 12.0);
 			if (x != 0 || y != 0) b *= specReach * (dist <= 2.0 || rough > 0.2 ? 1.0 : 0.4);
@@ -1819,62 +2289,99 @@ void main() {
 	s = vec4(sumS.rgb / wS, sumS.a / (wS * wS));
 	imageStore(uImg[IMG_DFIL0 + dst], px, c);
 	imageStore(uImg[IMG_SFIL0 + dst], px, s);
-	if (P.A.w != 0) {
+	if (P.A.w != 0 && (F.Quality.z & FLAG_TEMPORAL) != 0) {
 		imageStore(uImg[IMG_DHIST0 + P.A.x], px, vec4(c.rgb, lenD));
 		if (specReach > 0.0) imageStore(uImg[IMG_SHIST0 + P.A.x], px, vec4(s.rgb, lenS));
 	}
 }
 )GLSL";
 
-	// Final image. A.x parity, A.y filtered image (0/1, -1 = the noisy one), A.z TAA history valid,
-	// B.x weight of the accumulated image, B.y 1 = debug view
-	inline const char* kResolve = R"GLSL(
-vec3 tonemap(vec3 c) { return c / (1.0 + max3(c)); }
-vec3 untonemap(vec3 c) { return c / max(1.0 - max3(c), 1e-3); }
-vec4 composite(ivec2 px) {
+	// Everything together at the traced resolution (tone mapped: the next pass blends it). A.y filtered image (0/1, -1 = the noisy one)
+	inline const char* kComposite = R"GLSL(
+void main() {
+	ivec2 px = ivec2(gl_GlobalInvocationID.xy);
+	if (any(greaterThanEqual(px, ivec2(F.Size.xy)))) return;
 	vec4 e = imageLoad(uImg[IMG_EMIT], px);
 	vec3 d, s;
 	if (P.A.y >= 0) { d = imageLoad(uImg[IMG_DFIL0 + P.A.y], px).rgb; s = imageLoad(uImg[IMG_SFIL0 + P.A.y], px).rgb; }
 	else { d = imageLoad(uImg[IMG_DIFF], px).rgb; s = imageLoad(uImg[IMG_SPEC], px).rgb; }
 	vec3 c = e.rgb + d * imageLoad(uImg[IMG_DALB], px).rgb + s * imageLoad(uImg[IMG_SALB], px).rgb;
-	return vec4(c, e.a);
+	imageStore(uImg[IMG_COMP], px, vec4(c / (1.0 + max3(c)), e.a));
+}
+)GLSL";
+
+	// Final image at the output resolution: temporal anti-aliasing (and upsampling: the jittered samples of
+	// several frames fill the pixels). A.x parity, A.y filtered image, A.z history valid,
+	// B.x weight of the accumulated image, B.y 1 = debug view
+	inline const char* kResolve = R"GLSL(
+vec3 untonemap(vec3 c) { return c / max(1.0 - max3(c), 1e-3); }
+vec3 heat(float x) { x = clamp(x, 0.0, 1.0); return clamp(vec3(x * 3.0 - 1.5, 1.5 - abs(x * 3.0 - 1.5), 1.5 - x * 3.0), 0.0, 1.0); }
+vec3 bufferView(ivec2 px, int cur) {
+	vec4 guide = imageLoad(uImg[IMG_GUIDE0 + cur], px), motion = imageLoad(uImg[IMG_MOTION], px);
+	vec4 dh = imageLoad(uImg[IMG_DHIST0 + cur], px);
+	switch (F.Quality.w) {
+		case 9: return vec3(0.5 + motion.xy * F.Size.xy * 0.05, 0.5);
+		case 10: return vec3(1.0 - exp(-guide.z * 0.05));
+		case 11: return guide.w > 0.0 ? guideNormal(guide) * 0.5 + 0.5 : vec3(0.0);
+		case 12: return heat(dh.a / 32.0);
+		case 13: return vec3(sqrt(imageLoad(uImg[IMG_DFIL0 + max(P.A.y, 0)], px).a), sqrt(imageLoad(uImg[IMG_SFIL0 + max(P.A.y, 0)], px).a), 0.0);
+		case 14: return guide.w > 0.0 && dh.a <= 1.0 ? vec3(1.0, 0.1, 0.1) : vec3(0.05);
+		case 15: return imageLoad(uImg[IMG_EMIT], px).rgb + imageLoad(uImg[IMG_DIFF], px).rgb * imageLoad(uImg[IMG_DALB], px).rgb + imageLoad(uImg[IMG_SPEC], px).rgb * imageLoad(uImg[IMG_SALB], px).rgb;
+		case 16: return imageLoad(uImg[IMG_DFIL0 + max(P.A.y, 0)], px).rgb;
+		case 17: return imageLoad(uImg[IMG_SFIL0 + max(P.A.y, 0)], px).rgb;
+	}
+	return vec3(0.0);
 }
 void main() {
 	ivec2 px = ivec2(gl_GlobalInvocationID.xy);
-	if (any(greaterThanEqual(px, ivec2(F.Size.xy)))) return;
+	if (any(greaterThanEqual(px, ivec2(F.Out.xy)))) return;
 	int cur = P.A.x, prev = 1 - cur;
+	vec2 at = (vec2(px) + 0.5) * F.Out.zw * F.Size.xy;   // in traced pixels
+	ivec2 c0 = clampPx(ivec2(floor(at)));
+	if (F.Quality.w >= 9) { imageStore(uImg[IMG_OUT], px, vec4(bufferView(c0, cur), 0.0)); return; }
+	if (P.B.y > 0.5) { imageStore(uImg[IMG_OUT], px, vec4(untonemap(imageLoad(uImg[IMG_COMP], c0).rgb), 0.0)); return; }
 	float wa = P.B.x;
 	vec4 result = vec4(0.0);
-	if (wa <= 1.0) {
-		vec4 c = composite(px);
-		if (P.B.y > 0.5) { imageStore(uImg[IMG_OUT], px, vec4(c.rgb, 0.0)); return; }
-		vec3 t = tonemap(c.rgb), m1 = vec3(0.0), m2 = vec3(0.0);
-		// Motion of the nearest surface around
-		vec2 motion = imageLoad(uImg[IMG_MOTION], px).xy;
-		float nearest = 1e9;
+	{
+		vec3 m1 = vec3(0.0), m2 = vec3(0.0);
+		vec4 sum = vec4(0.0);
+		float total = 0.0, best = 0.0, nearest = 1e9;
+		vec2 motion = vec2(0.0);
+		// Upsampling: narrower than the traced pixels
+		float sharp = 2.3 * max(F.Out.x * F.Size.z, 1.0);
+		bool jittered = F.Accum.z == 0;
 		for (int y = -1; y <= 1; y++)
 			for (int x = -1; x <= 1; x++) {
-				ivec2 q = clampPx(px + ivec2(x, y));
-				vec3 n = tonemap(composite(q).rgb);
-				m1 += n; m2 += n * n;
+				ivec2 q = clampPx(c0 + ivec2(x, y));
+				vec4 c = imageLoad(uImg[IMG_COMP], q);
+				m1 += c.rgb; m2 += c.rgb * c.rgb;
+				vec2 off = vec2(c0 + ivec2(x, y)) + 0.5 + (jittered ? F.Jitter.xy : vec2(0.0)) - at;
+				float w = exp(-dot(off, off) * sharp);
+				sum += c * w;
+				total += w;
+				best = max(best, w);
 				float z = imageLoad(uImg[IMG_GUIDE0 + cur], q).z;
 				if (z < nearest) { nearest = z; motion = imageLoad(uImg[IMG_MOTION], q).xy; }
 			}
+		vec4 t = sum / max(total, 1e-5);
 		m1 /= 9.0;
 		vec3 sd = sqrt(max(m2 / 9.0 - m1 * m1, vec3(0.0)));
-		vec2 uv = (vec2(px) + 0.5) * F.Size.zw + motion;
-		if (P.A.z != 0 && all(greaterThan(uv, vec2(0.0))) && all(lessThan(uv, vec2(1.0)))) {
+		vec2 uv = (vec2(px) + 0.5) * F.Out.zw + motion;
+		if (P.A.z != 0 && (F.Quality.z & FLAG_TAA) != 0 && all(greaterThan(uv, vec2(0.0))) && all(lessThan(uv, vec2(1.0)))) {
 			vec4 h = textureLod(uTexImg[IMG_TAA0 + prev], uv, 0.0);
 			vec3 ht = clamp(h.rgb, m1 - sd * 1.25, m1 + sd * 1.25);
-			float speed = length(motion * F.Size.xy);
-			t = mix(ht, t, mix(0.08, 0.2, clamp(speed * 0.1, 0.0, 1.0)));
-			c.a = mix(h.a, c.a, 0.1);
+			float speed = length(motion * F.Out.xy);
+			float a = mix(0.08, 0.2, clamp(speed * 0.1, 0.0, 1.0));
+			// A pixel without a sample near its center this frame trusts its history
+			a *= clamp(best * 1.6, 0.25, 1.0);
+			t.rgb = mix(ht, t.rgb, a);
+			t.a = mix(h.a, t.a, 0.1);
 		}
-		imageStore(uImg[IMG_TAA0 + cur], px, vec4(t, c.a));
-		result = vec4(untonemap(t), c.a);
+		imageStore(uImg[IMG_TAA0 + cur], px, t);
+		result = vec4(untonemap(t.rgb), t.a);
 	}
 	if (wa > 0.0) {
-		vec4 a = imageLoad(uImg[IMG_ACCUM], px);
+		vec4 a = F.Out.x > F.Size.x + 0.5 ? textureLod(uTexImg[IMG_ACCUM], (vec2(px) + 0.5) * F.Out.zw * F.Size.xy / vec2(imageSize(uImg[IMG_ACCUM])), 0.0) : imageLoad(uImg[IMG_ACCUM], px);
 		result = wa >= 1.0 ? a : mix(result, a, wa);
 	}
 	// Alpha: part of the pixel that is emitted light (bloom source)
@@ -1899,9 +2406,10 @@ layout(location = 0) out vec4 oColor;
 layout(location = 1) out int oEntity;
 layout(set = 0, binding = 0) uniform sampler2D uColor;
 layout(set = 0, binding = 1) uniform sampler2D uAux;
+layout(push_constant) uniform Push { vec4 A; vec4 B; vec4 C; ivec4 Flags; } P;
 void main() {
 	oColor = textureLod(uColor, vUV, 0.0);
-	vec2 aux = texelFetch(uAux, ivec2(vUV * vec2(textureSize(uAux, 0))), 0).rg;
+	vec2 aux = texelFetch(uAux, ivec2(vUV * P.A.xy), 0).rg;   // (traced size)
 	gl_FragDepth = aux.r;
 	oEntity = floatBitsToInt(aux.g);
 }

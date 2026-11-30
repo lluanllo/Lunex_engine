@@ -115,6 +115,11 @@ namespace Lunex {
 		Vulkan2DBatch::Layer Get2DLayer() const { return m_2DLayer; }
 		void Clear2D();
 
+		// GPU time of the path tracer passes (ms) and its rays (with CountRays)
+		struct PathTimes {
+			float Blas = 0, Tlas = 0, Trace = 0, Cache = 0, Reuse = 0, Temporal = 0, Atrous = 0, Resolve = 0;
+			uint64_t RadianceRays = 0, ShadowRays = 0, SubsurfaceRays = 0, Callables = 0, Paths = 0, Bounces = 0, SavedRays = 0;
+		};
 		struct Statistics {
 			uint32_t DrawCalls = 0, ShadowDrawCalls = 0, Triangles = 0, Culled = 0, Meshes = 0, Lights = 0;
 			uint32_t GraphDraws = 0, TransparentDraws = 0, Batches2D = 0;
@@ -123,9 +128,14 @@ namespace Lunex {
 			// Path traced view: samples accumulated, materials still compiling
 			bool PathTraced = false;
 			uint32_t PathSamples = 0, PathCompiling = 0;
+			PathTimes Path;
 		};
 		// Statistics of the editor view (view 0)
 		const Statistics& GetStats() const { return m_Stats; }
+
+		// Experiments (see RenderBenchmark)
+		void ResetPathTracer();
+		void CapturePathTracer(const std::string& path);
 
 	private:
 		VulkanSceneRenderer() = default;

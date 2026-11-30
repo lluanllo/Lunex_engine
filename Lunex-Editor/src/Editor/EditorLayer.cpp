@@ -482,6 +482,12 @@ m_MenuBarPanel.SetOnOpenOutlinePreferencesCallback([this]() { m_OutlinePreferenc
 		// ========================================
 		// PROJECT LAUNCHER (startup project browser)
 		// ========================================
+		if (m_Benchmark.Load()) {
+			m_Benchmark.OnOpenScene = [this](const std::filesystem::path& path) { OpenScene(path); };
+			m_Benchmark.OnPlay = [this] { OnScenePlay(); };
+			m_Benchmark.OnStop = [this] { if (m_SceneState != SceneState::Edit) OnSceneStop(); };
+			m_Benchmark.OnFinished = [] { Application::Get().Close(); };
+		}
 		m_ProjectLauncher.SetOnOpenProject([this](const std::filesystem::path& path) { OpenProject(path); });
 		m_ProjectLauncher.SetOnBrowseProject([this]() { OpenProject(); });
 		m_ProjectLauncher.SetOnCreateProject([this](const std::string& name, const std::filesystem::path& location) {
@@ -792,6 +798,7 @@ m_MenuBarPanel.SetOnOpenOutlinePreferencesCallback([this]() { m_OutlinePreferenc
 
 	void EditorLayer::OnUpdate(Lunex::Timestep ts) {
 		LNX_PROFILE_FUNCTION();
+		ts = m_Benchmark.BeginFrame(ts);
 		
 		// ========================================
 		// FLUSH MAIN-THREAD COMMANDS (Job System)
@@ -1032,10 +1039,13 @@ m_MenuBarPanel.SetOnOpenOutlinePreferencesCallback([this]() { m_OutlinePreferenc
 			}
 			// Debug / collider overlays go through Renderer2D: record them before the scene is drawn
 			{ ProfileScope scope("Selection / debug overlay", true); OnOverlayRender(); }
+			m_Benchmark.Animate(*m_ActiveScene);
+			m_Benchmark.Override(view);
 			{
 				ProfileScope scope("Vulkan scene", true);
 				VulkanSceneRenderer::Get().Render(*m_ActiveScene, view);
 			}
+			m_Benchmark.EndFrame();
 		}
 
 		if (vulkan) {

@@ -1,0 +1,87 @@
+#pragma once
+
+/**
+ * @file RenderBenchmark.h
+ * @brief Reproducible rendering experiments (environment variable LUNEX_BENCHMARK = script).
+ *
+ * Runs a list of tests with a fixed time step, resolution, camera and seeds, records the GPU time of
+ * every pass and the number of rays, and stores HDR images to compare with a converged reference.
+ *
+ * Script (YAML):
+ *   Output: folder
+ *   Width, Height, Dt
+ *   Tests:
+ *     - Name: room_static
+ *       Scene: path to .lunex
+ *       Play: true
+ *       Camera: { Eye: [x,y,z], Target: [x,y,z], Fov: 50, Velocity: [x,y,z], Lens: 0, Focus: 10 }
+ *       Move: [ { Entity: Tag, Amplitude: [x,y,z], Frequency: 0.5, Spin: [x,y,z] } ]
+ *       Config: { MaxBounces: 12, ... }      (fields of PathTracerConfig)
+ *       Frames: 120                          measured frames
+ *       Warmup: 30                           frames before measuring (the scene already moves)
+ *       Capture: [60, 119]                   image of these frames
+ *       Reference: [60]                      image of these frames converged (the time stops there)
+ *       ReferenceSamples: 2048
+ */
+
+#include <glm/glm.hpp>
+
+#include <filesystem>
+#include <functional>
+#include <string>
+#include <unordered_map>
+#include <vector>
+
+namespace Lunex {
+
+	class Scene;
+	struct VulkanRenderView;
+
+	class RenderBenchmark {
+	public:
+		// Reads the script of the environment, if any
+		bool Load();
+		bool IsActive() const { return m_Active; }
+
+		// Start of a frame: time step of the simulation
+		float BeginFrame(float ts);
+		void Animate(Scene& scene);
+		void Override(VulkanRenderView& view) const;
+		void EndFrame();
+
+		std::function<void(const std::filesystem::path&)> OnOpenScene;
+		std::function<void()> OnPlay, OnStop, OnFinished;
+
+	private:
+		struct Motion { std::string Entity; glm::vec3 Amplitude{ 0.0f }, Spin{ 0.0f }; float Frequency = 0.0f; };
+		struct Test {
+			std::string Name;
+			std::filesystem::path Scene;
+			bool Play = true;
+			glm::vec3 Eye{ 0.0f }, Target{ 0.0f }, Velocity{ 0.0f };
+			float Fov = 50.0f, Lens = 0.0f, Focus = 10.0f;
+			std::vector<Motion> Motions;
+			std::unordered_map<std::string, float> Config;
+			int Frames = 120, Warmup = 30, ReferenceSamples = 2048;
+			std::vector<int> Capture, Reference;
+		};
+		void StartTest();
+		void FinishTest();
+
+		bool m_Active = false;
+		std::filesystem::path m_Output;
+		uint32_t m_Width = 1920, m_Height = 1080;
+		float m_Dt = 1.0f / 60.0f;
+		std::vector<Test> m_Tests;
+		size_t m_Current = 0;
+		int m_Frame = 0;              // simulated frames of the test
+		int m_Delay = 0;              // frames before the test starts (shaders, BVH)
+		int m_Settle = 0;
+		int m_Linger = 0;
+		bool m_Frozen = false, m_Taking = false;        // converging a reference
+		bool m_Started = false;
+		std::unordered_map<std::string, glm::vec3> m_Origin, m_OriginRotation;
+		std::string m_Csv;
+	};
+
+}

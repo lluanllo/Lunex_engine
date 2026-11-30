@@ -1,6 +1,7 @@
 #pragma once
 
 #include <Lunex.h>
+#include "Renderer/Benchmark/RenderBenchmark.h"
 #include "../Panels/SceneHierarchyPanel.h"
 #include "../Panels/PropertiesPanel.h"
 #include "../Panels/ContentBrowserPanel.h"
@@ -134,6 +135,7 @@ namespace Lunex {
 			bool m_PrimaryCamera = true;
 			
 			EditorCamera m_EditorCamera;
+			RenderBenchmark m_Benchmark;
 			
 			Ref<Texture2D> m_CheckerboardTexture;
 			

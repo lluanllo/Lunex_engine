@@ -26,6 +26,7 @@
 #include <glm/glm.hpp>
 
 #include <cstdint>
+#include <string>
 #include <vector>
 
 namespace Lunex {
@@ -53,6 +54,9 @@ namespace Lunex {
 		int Material = 0;
 		bool ClassicAlpha = false;
 		RHI::Vk::VulkanTexture2D* Textures[12] = {};
+		bool Glows = false;                   // the material may emit
+		glm::vec3 EmissionColor{ 0.0f };      // when it is the same everywhere
+		bool UniformEmission = false;
 		float Radiance = 0.0f;                // average emitted light (0 = not sampled as a light)
 	};
 
@@ -101,8 +105,14 @@ namespace Lunex {
 		bool Render(VkCommandBuffer cmd, const PathTraceInput& input);
 		RHI::Vk::VulkanTexture2D* GetColor(uint32_t view);
 		RHI::Vk::VulkanTexture2D* GetAux(uint32_t view);
+		// Part of GetAux in use (the traced size)
+		glm::vec2 GetTracedSize(uint32_t view) const;
 		// The last image already has the lens blur
 		bool LensResolved(uint32_t view) const;
+		// Forgets every history: the next frames are the same on every run
+		void ResetAll();
+		// The next traced image (view 0, HDR before post-processing) goes to a file: "PTIM", width, height, RGBA half floats
+		void CaptureNext(const std::string& path) { m_Capture = path; }
 		// The view was not path traced this frame
 		void ResetView(uint32_t view);
 
@@ -113,7 +123,10 @@ namespace Lunex {
 			uint32_t Blas = 0;
 			uint64_t BlasBytes = 0;
 			bool Reordering = false;
-			float BuildMs = 0.0f, TraceMs = 0.0f, FilterMs = 0.0f;   // GPU
+			// GPU time of every pass (ms)
+			float BlasMs = 0.0f, TlasMs = 0.0f, TraceMs = 0.0f, CacheMs = 0.0f, ReuseMs = 0.0f, TemporalMs = 0.0f, AtrousMs = 0.0f, ResolveMs = 0.0f;
+			// With CountRays
+			uint64_t RadianceRays = 0, ShadowRays = 0, SubsurfaceRays = 0, Callables = 0, Paths = 0, Bounces = 0, SavedRays = 0;
 		};
 		const Statistics& GetStatistics() const { return m_Stats; }
 
@@ -124,6 +137,7 @@ namespace Lunex {
 		struct Impl;
 		Impl* m = nullptr;
 		Statistics m_Stats;
+		std::string m_Capture;
 	};
 
 }
