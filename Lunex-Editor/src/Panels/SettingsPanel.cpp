@@ -335,6 +335,10 @@ namespace Lunex {
 			}
 			
 			if (ppConfig.EnableBloom) {
+				const char* bloomSources[] = { "Everything bright", "Only lights" };
+				if (PropertyDropdown("Source", ppConfig.BloomSource, bloomSources, 2,
+					"Only lights: emissive materials, particles and the sun. Lit white walls do not glow"))
+					NotifyPostProcessChanged();
 				if (PropertyFloat("Threshold", ppConfig.BloomThreshold, 0.05f, 0.0f, 5.0f,
 					"Brightness threshold for bloom extraction (lower = more glow)")) {
 					renderConfig.BloomThreshold = ppConfig.BloomThreshold;
@@ -423,6 +427,44 @@ namespace Lunex {
 			// ========================================
 			// SCREEN-SPACE REFLECTIONS
 			// ========================================
+				EndSettingsPanel();
+			}
+			if (BeginSettingsPanel("Emissive Lighting")) {
+				if (PropertyCheckbox("Emissive Materials Light the Scene", ppConfig.EmissiveLighting,
+					"Meshes with an emission shader illuminate their surroundings (no Light component needed)"))
+					NotifyPostProcessChanged();
+				if (ppConfig.EmissiveLighting && PropertySlider("Intensity##EmissiveLight", ppConfig.EmissiveLightIntensity, 0.0f, 5.0f, "%.2f",
+					"Scale of the light received from emissive meshes"))
+					NotifyPostProcessChanged();
+				EndSettingsPanel();
+			}
+			if (BeginSettingsPanel("Global Illumination")) {
+				if (PropertyCheckbox("Enable SSGI", ppConfig.EnableSSGI, "Screen-space global illumination: light bounces between the visible surfaces"))
+					NotifyPostProcessChanged();
+				if (ppConfig.EnableSSGI) {
+					if (PropertySlider("Intensity##SSGI", ppConfig.SSGIIntensity, 0.0f, 4.0f, "%.2f", "Strength of the bounced light")) NotifyPostProcessChanged();
+					if (PropertySlider("Radius##SSGI", ppConfig.SSGIRadius, 0.5f, 30.0f, "%.1f", "How far the bounced light reaches (world units)")) NotifyPostProcessChanged();
+					float rays = static_cast<float>(ppConfig.SSGIRays);
+					if (PropertySlider("Rays##SSGI", rays, 1.0f, 8.0f, "%.0f", "Rays per pixel and frame (quality vs. performance)")) {
+						ppConfig.SSGIRays = static_cast<int>(rays);
+						NotifyPostProcessChanged();
+					}
+				}
+				EndSettingsPanel();
+			}
+			if (BeginSettingsPanel("Lens Flare")) {
+				if (PropertyCheckbox("Enable Lens Flare", ppConfig.EnableLensFlare, "Ghosts, halo and streaks of the lights in view")) NotifyPostProcessChanged();
+				if (ppConfig.EnableLensFlare) {
+					if (PropertySlider("Intensity##Flare", ppConfig.LensFlareIntensity, 0.0f, 2.0f, "%.2f", "Strength of the flare")) NotifyPostProcessChanged();
+					float ghosts = static_cast<float>(ppConfig.LensFlareGhosts);
+					if (PropertySlider("Ghosts##Flare", ghosts, 0.0f, 12.0f, "%.0f", "Mirrored copies of the lights across the screen center")) {
+						ppConfig.LensFlareGhosts = static_cast<int>(ghosts);
+						NotifyPostProcessChanged();
+					}
+					if (PropertySlider("Halo Radius##Flare", ppConfig.LensFlareHalo, 0.0f, 1.0f, "%.2f", "Radius of the halo ring")) NotifyPostProcessChanged();
+					if (PropertySlider("Color Fringes##Flare", ppConfig.LensFlareDistortion, 0.0f, 10.0f, "%.1f", "Chromatic separation of ghosts and halo")) NotifyPostProcessChanged();
+					if (PropertySlider("Streaks##Flare", ppConfig.LensFlareStreaks, 0.0f, 2.0f, "%.2f", "Horizontal anamorphic streaks")) NotifyPostProcessChanged();
+				}
 				EndSettingsPanel();
 			}
 			if (BeginSettingsPanel("Screen-Space Reflections")) {
@@ -1069,6 +1111,19 @@ namespace Lunex {
 		ppConfig.SSRThickness = config.SSRThickness;
 		ppConfig.SSRMaxSteps = config.SSRMaxSteps;
 		ppConfig.SSRMaxRoughness = config.SSRMaxRoughness;
+		ppConfig.EmissiveLighting = config.EmissiveLighting;
+		ppConfig.EmissiveLightIntensity = config.EmissiveLightIntensity;
+		ppConfig.EnableSSGI = config.EnableSSGI;
+		ppConfig.SSGIIntensity = config.SSGIIntensity;
+		ppConfig.SSGIRadius = config.SSGIRadius;
+		ppConfig.SSGIRays = config.SSGIRays;
+		ppConfig.BloomSource = config.BloomSource;
+		ppConfig.EnableLensFlare = config.EnableLensFlare;
+		ppConfig.LensFlareIntensity = config.LensFlareIntensity;
+		ppConfig.LensFlareGhosts = config.LensFlareGhosts;
+		ppConfig.LensFlareHalo = config.LensFlareHalo;
+		ppConfig.LensFlareDistortion = config.LensFlareDistortion;
+		ppConfig.LensFlareStreaks = config.LensFlareStreaks;
 
 		// Sync RenderSystem config
 		renderConfig.EnableBloom = config.EnableBloom;
@@ -1114,6 +1169,19 @@ namespace Lunex {
 		config.SSRThickness = ppConfig.SSRThickness;
 		config.SSRMaxSteps = ppConfig.SSRMaxSteps;
 		config.SSRMaxRoughness = ppConfig.SSRMaxRoughness;
+		config.EmissiveLighting = ppConfig.EmissiveLighting;
+		config.EmissiveLightIntensity = ppConfig.EmissiveLightIntensity;
+		config.EnableSSGI = ppConfig.EnableSSGI;
+		config.SSGIIntensity = ppConfig.SSGIIntensity;
+		config.SSGIRadius = ppConfig.SSGIRadius;
+		config.SSGIRays = ppConfig.SSGIRays;
+		config.BloomSource = ppConfig.BloomSource;
+		config.EnableLensFlare = ppConfig.EnableLensFlare;
+		config.LensFlareIntensity = ppConfig.LensFlareIntensity;
+		config.LensFlareGhosts = ppConfig.LensFlareGhosts;
+		config.LensFlareHalo = ppConfig.LensFlareHalo;
+		config.LensFlareDistortion = ppConfig.LensFlareDistortion;
+		config.LensFlareStreaks = ppConfig.LensFlareStreaks;
 	}
 	
 	void SettingsPanel::NotifyPostProcessChanged() {

@@ -123,6 +123,7 @@ namespace Lunex {
 
 	struct ShadowCasterInfo {
 		int LightIndex = -1;             // Index into LightSystem's light array
+		uint32_t Owner = 0xFFFFFFFFu;    // Entity that carries the light: its own mesh does not block it
 		ShadowType Type = ShadowType::None;
 		float Priority = 0.0f;           // Higher = more important
 

@@ -279,6 +279,7 @@ namespace Lunex {
 
 			ShadowCasterInfo info;
 			info.LightIndex = i;
+			info.Owner = light.EntityHandle;
 			info.Position = light.WorldPosition;
 			info.Direction = light.WorldDirection;
 			info.Range = light.Properties.Range;
@@ -303,6 +304,12 @@ namespace Lunex {
 			case LightType::Point:
 				info.Type = ShadowType::Point_Cubemap;
 				info.Priority = 50.0f / (glm::distance(cameraPos, light.WorldPosition) + 1.0f);
+				info.Bias = m_Config.PointBias;
+				info.NormalBias = m_Config.DefaultNormalBias;
+				break;
+			case LightType::Area:   // emissive mesh: cube map from its center
+				info.Type = ShadowType::Point_Cubemap;
+				info.Priority = 25.0f / (glm::distance(cameraPos, light.WorldPosition) + 1.0f);
 				info.Bias = m_Config.PointBias;
 				info.NormalBias = m_Config.DefaultNormalBias;
 				break;
@@ -424,7 +431,8 @@ namespace Lunex {
 
 			case ShadowType::Point_Cubemap: {
 				float nearPlane = 0.05f;
-				glm::mat4 proj = glm::perspective(glm::radians(90.0f), 1.0f, nearPlane, caster.Range);
+				// Slightly wider than 90 degrees: no seams between the faces
+				glm::mat4 proj = glm::perspective(2.0f * std::atan(1.0f + 16.0f / static_cast<float>(std::max(m_AtlasResolution, 64u))), 1.0f, nearPlane, caster.Range);
 
 				struct FaceDir { glm::vec3 target; glm::vec3 up; };
 				FaceDir faces[6] = {
@@ -540,7 +548,7 @@ namespace Lunex {
 					// Set UBO data for this face
 					m_DepthUBOData.LightVP = caster.ViewProjections[face];
 					m_DepthUBOData.LightPosAndRange = glm::vec4(caster.Position, caster.Range);
-					RenderShadowCasters(scene, caster.ViewProjections[face], true);
+					RenderShadowCasters(scene, caster.ViewProjections[face], true, false, caster.Owner);
 
 					cmd->SetPolygonOffset(false);
 					m_Stats.PointFacesRendered++;
@@ -587,7 +595,7 @@ namespace Lunex {
 					cmd->SetPolygonOffset(true, caster.Bias * 2.0f, caster.Bias * 2.0f);
 
 					m_DepthUBOData.LightVP = caster.ViewProjections[m];
-					RenderShadowCasters(scene, caster.ViewProjections[m], false);
+					RenderShadowCasters(scene, caster.ViewProjections[m], false, false, caster.Type == ShadowType::Spot ? caster.Owner : 0xFFFFFFFFu);
 
 					cmd->SetPolygonOffset(false);
 					if (m_TintCastersPresent) tintLayers.push_back({ caster.ViewProjections[m], layer });
@@ -648,12 +656,13 @@ namespace Lunex {
 		return runtime->GetCompiled().ShadowTint;
 	}
 
-	void ShadowSystem::RenderShadowCasters(Scene* scene, const glm::mat4& lightVP, bool cullNearPlane, bool tinted) {
+	void ShadowSystem::RenderShadowCasters(Scene* scene, const glm::mat4& lightVP, bool cullNearPlane, bool tinted, uint32_t ignoredEntity) {
 		auto* cmd = RHI::GetImmediateCommandList();
 		ViewFrustum frustum = ViewFrustum::FromViewProjection(lightVP);
 
 		auto view = scene->GetAllEntitiesWith<TransformComponent, MeshComponent>();
 		for (auto entityID : view) {
+			if (static_cast<uint32_t>(entityID) == ignoredEntity) continue;
 			Entity entity{ entityID, scene };
 			auto& mesh = entity.GetComponent<MeshComponent>();
 			if (!mesh.MeshModel) continue;

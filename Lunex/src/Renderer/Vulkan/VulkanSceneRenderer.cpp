@@ -18,6 +18,7 @@
 #include "Renderer/Renderer2DVertex.h"
 #include "Renderer/PostProcess/PostProcessRenderer.h"
 #include "Scene/Systems/ParticleSystem.h"
+#include "Scene/Lighting/LightSystem.h"
 #include "Log/Log.h"
 
 #include <shaderc/shaderc.hpp>
@@ -45,14 +46,14 @@ layout(set = 0, binding = 0) uniform FrameData {
 	mat4 View; mat4 Proj; mat4 ViewProj; mat4 InvViewProj;
 	vec4 CamPos;
 	vec4 EnvParams;    // x intensity, y rotation, z has env, w max mip
-	ivec4 Counts;      // x lights, y 1 = refraction sees the environment (previews), z sun light index (-1 = none)
+	ivec4 Counts;      // x lights, y 1 = refraction sees the environment (previews), z sun light index (-1 = none), w 1 = SSR draws mirror reflections
 	mat4 LightViewProj;
 	vec4 ShadowParams; // x enabled, y texel size (uv), z strength, w texel size (world)
 	vec4 OutlineColor;
 	vec4 Viewport;     // w, h, 1/w, 1/h
 	vec4 Time;         // x seconds
 } F;
-struct Light { vec4 PosRange; vec4 DirType; vec4 Color; vec4 Cone; };
+struct Light { vec4 PosRange; vec4 DirType; vec4 Color; vec4 Cone; vec4 Axis; };   // area: DirType.xyz / Axis.xyz = box half axes X / Y, Cone.x = half Z
 layout(set = 0, binding = 1, std430) readonly buffer Lights { Light L[]; };
 layout(set = 0, binding = 2, std430) readonly buffer Bones { mat4 B[]; };
 struct Material { vec4 Albedo; vec4 Emission; vec4 Params; ivec4 Maps; ivec4 Maps2; vec4 UV; vec4 Subsurface; vec4 Extra; };
@@ -116,7 +117,9 @@ layout(location = 1) out int oEntity;
 // Surface data for screen-space reflections (opaque pass): world normal + roughness, reflection weight
 layout(location = 2) out vec4 oNormalRough;
 layout(location = 3) out vec4 oSpecular;
-void WriteSurface(vec3 N, vec3 V, vec3 F0, float roughness) {
+layout(location = 4) out vec4 oAlbedo;        // diffuse color + metallic (global illumination)
+void WriteSurface(vec3 N, vec3 V, vec3 F0, float roughness, vec3 albedo, float metallic) {
+	oAlbedo = vec4(clamp(albedo, 0.0, 1.0), metallic);
 	float NdotV = max(dot(N, V), 0.0);
 	vec3 Fr = F0 + (max(vec3(1.0 - roughness), F0) - F0) * pow(1.0 - NdotV, 5.0);
 	float glossy = (1.0 - roughness) * (1.0 - roughness);
@@ -124,6 +127,8 @@ void WriteSurface(vec3 N, vec3 V, vec3 F0, float roughness) {
 	oSpecular = vec4(clamp(Fr * glossy, 0.0, 1.0), 1.0);
 }
 #endif
+// Part of a pixel that is emitted light: HDR alpha, bloom source mask
+float LightFraction(vec3 emission, vec3 color) { return clamp(max(emission.r, max(emission.g, emission.b)) / max(max(color.r, max(color.g, color.b)), 1e-4), 0.0, 1.0); }
 
 float D_GGX(float NdotH, float r) { float a = r * r; float a2 = a * a; float d = NdotH * NdotH * (a2 - 1.0) + 1.0; return a2 / (PI * d * d); }
 float V_Smith(float NdotV, float NdotL, float r) { float a = r * r; float gv = NdotL * sqrt(NdotV * NdotV * (1.0 - a * a) + a * a); float gl = NdotV * sqrt(NdotL * NdotL * (1.0 - a * a) + a * a); return 0.5 / max(gv + gl, 1e-5); }
@@ -161,31 +166,78 @@ float SunShadow(vec3 P, vec3 N, vec3 Ld) {
 	return mix(1.0, lit, F.ShadowParams.z);
 }
 
-// Point / spot shadow: 3x3 PCF kept inside the light's tile
-float LocalShadowAt(int first, int type, vec3 P, vec3 N, vec3 lightPos) {
+// Point / spot / area shadow: PCF kept inside the light's tile. spread: filter step in texels
+float LocalShadowAt(int first, int type, vec3 P, vec3 N, vec3 lightPos, float spread) {
 	int idx = first;
-	vec3 d = P - lightPos;
-	if (type == 1) {
+	vec3 p = P + N * (0.01 + length(P - lightPos) * 0.006);   // normal offset grows with the texel footprint
+	if (type != 2) {
+		// Cube face of the point that is looked up (with the offset): choosing it from P made the
+		// lookup fall outside its tile along the face borders and left lit lines on the floor
+		vec3 d = p - lightPos;
 		vec3 a = abs(d);
 		if (a.x >= a.y && a.x >= a.z) idx += d.x > 0.0 ? 0 : 1;
 		else if (a.y >= a.z) idx += d.y > 0.0 ? 2 : 3;
 		else idx += d.z > 0.0 ? 4 : 5;
 	}
-	vec3 p = P + N * (0.01 + length(d) * 0.006);   // normal offset grows with the texel footprint
 	vec4 lp = LS[idx].VP * vec4(p, 1.0);
 	vec3 s = lp.xyz / lp.w;
 	vec2 uv = s.xy * 0.5 + 0.5;
 	float depth = s.z * 0.5 + 0.5;
-	if (any(lessThan(uv, vec2(0.0))) || any(greaterThan(uv, vec2(1.0))) || depth >= 1.0 || lp.w <= 0.0) return 1.0;
+	if (depth >= 1.0 || lp.w <= 0.0) return 1.0;
+	if (type == 2 && (any(lessThan(uv, vec2(0.0))) || any(greaterThan(uv, vec2(1.0))))) return 1.0;
 	vec4 rect = LS[idx].Rect;
 	vec2 t = 1.0 / vec2(textureSize(uLocalShadow, 0));
 	vec2 lo = rect.xy + t, hi = rect.xy + rect.zw - t;
 	vec2 c = rect.xy + uv * rect.zw;
 	float sum = 0.0;
-	for (int y = -1; y <= 1; y++)
-		for (int x = -1; x <= 1; x++)
-			sum += texture(uLocalShadow, vec3(clamp(c + vec2(x, y) * t, lo, hi), depth));
-	return sum / 9.0;
+	if (type != 3) {
+		for (int y = -1; y <= 1; y++)
+			for (int x = -1; x <= 1; x++)
+				sum += texture(uLocalShadow, vec3(clamp(c + vec2(x, y) * t, lo, hi), depth));
+		return sum / 9.0;
+	}
+	// Area light: wide disk rotated per pixel
+	float angle = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715)))) * 6.2831853;
+	for (int i = 0; i < 16; i++) {
+		float r = sqrt((float(i) + 0.5) / 16.0) * spread;
+		float th = float(i) * 2.39996323 + angle;
+		sum += texture(uLocalShadow, vec3(clamp(c + vec2(cos(th), sin(th)) * r * t, lo, hi), depth));
+	}
+	return sum / 16.0;
+}
+
+// Box area light (emissive meshes). E: irradiance per unit radiance at P (horizon aware); specular through
+// the representative point on the box nearest to the reflection ray (GGX widened to the light's size)
+struct BoxLight { vec3 L; vec3 Ls; float E; float Spec; float SpecRough; float Size; float Distance; };
+BoxLight EvalBoxLight(vec3 P, vec3 N, vec3 V, float roughness, vec3 C, vec3 ax, vec3 ay, float hz, float range) {
+	BoxLight b;
+	float hx = length(ax), hy = length(ay);
+	vec3 ux = ax / hx, uy = ay / hy, uz = cross(ux, uy);
+	vec3 d = C - P;
+	float d2 = max(dot(d, d), 1e-4);
+	float dist = sqrt(d2);
+	b.L = d / dist;
+	b.Distance = dist;
+	// Area of the box seen from P, then its solid angle (saturates to a full hemisphere)
+	float A = 4.0 * (hx * hy * abs(dot(b.L, uz)) + hy * hz * abs(dot(b.L, ux)) + hz * hx * abs(dot(b.L, uy)));
+	float x = dist / max(range, 1e-3);
+	float window = clamp(1.0 - x * x * x * x, 0.0, 1.0);
+	window *= window;
+	float solid = A / (d2 + A / PI);
+	float s = sqrt(clamp(solid / PI, 0.0, 1.0));
+	b.Size = sqrt(A / PI);
+	b.E = solid * window * pow(clamp((dot(N, b.L) + s) / (1.0 + s), 0.0, 1.0), 1.0 + s);
+	vec3 R = reflect(-V, N);
+	vec3 q = R * max(dot(d, R), 0.0) - d;
+	q = ux * clamp(dot(q, ux), -hx, hx) + uy * clamp(dot(q, uy), -hy, hy) + uz * clamp(dot(q, uz), -hz, hz);
+	vec3 ls = d + q;
+	float ds = max(length(ls), 1e-3);
+	b.Ls = ls / ds;
+	float a = roughness * roughness;
+	float aw = clamp(a + b.Size / (2.0 * ds), 1e-3, 1.0);
+	b.Spec = solid * window * (a / aw) * (a / aw);
+	b.SpecRough = roughness;
+	return b;
 }
 
 // Extra lobes (set by graph materials before calling Shade)
@@ -210,18 +262,42 @@ vec3 Shade(vec3 P, vec3 N, vec3 V, vec3 albedo, vec3 F0, float metallic, float r
 			Ld = d / max(dist, 1e-4);
 			float range = max(l.PosRange.w, 1e-3);
 			float x = dist / range;
+			if (type == 3) {
+				// Emissive mesh
+				if (x >= 1.0) continue;
+				BoxLight b = EvalBoxLight(P, N, V, roughness, l.PosRange.xyz, l.DirType.xyz, l.Axis.xyz, l.Cone.x, range);
+				float shadow = 1.0;
+				if (l.Cone.z >= 0.0 && b.E + b.Spec > 1e-5) shadow = LocalShadowAt(int(l.Cone.z), 3, P, N, l.PosRange.xyz, 2.0 + 14.0 * clamp(b.Size / b.Distance, 0.0, 1.0));
+				vec3 Le = l.Color.rgb * l.Color.w * shadow;
+				vec3 H = normalize(V + b.Ls);
+				float NdotLs = max(dot(N, b.Ls), 0.0);
+				vec3 Fs = F_Schlick(max(dot(V, H), 0.0), F0);
+				Lo += (1.0 - Fs) * (1.0 - metallic) * albedo / PI * b.E * Le;
+				if (NdotLs > 0.0) {
+					// Mirror-like reflections of the emitter come from SSR when it is on
+					float keep = F.Counts.w != 0 ? 1.0 - (1.0 - roughness) * (1.0 - roughness) : 1.0;
+					Lo += D_GGX(max(dot(N, H), 0.0), b.SpecRough) * V_Smith(NdotV, NdotLs, b.SpecRough) * Fs * b.Spec * NdotLs * Le * keep;
+					if (gCoat > 0.0) {
+						float cr = max(gCoatRough, 0.03);
+						Lo += D_GGX(max(dot(N, H), 0.0), cr) * V_Smith(NdotV, NdotLs, cr) * F_Schlick(max(dot(V, H), 0.0), vec3(0.04)).x * gCoat * b.Spec * NdotLs * Le * 0.25;
+					}
+				}
+				continue;
+			}
+			// Same falloff as the OpenGL renderer: inverse square windowed by the range
 			att = clamp(1.0 - x * x * x * x, 0.0, 1.0);
-			att = att * att / (dist * dist + 1.0);
+			att = att * att / (dist * dist + 1e-4) / max(range * range * 0.01, 1.0);
 			if (type == 2) {
 				float cd = dot(-Ld, normalize(l.DirType.xyz));
-				att *= clamp((cd - l.Cone.y) / max(l.Cone.x - l.Cone.y, 1e-4), 0.0, 1.0);
+				float k = clamp((cd - l.Cone.y) / max(l.Cone.x - l.Cone.y, 1e-4), 0.0, 1.0);
+				att *= k * k * (3.0 - 2.0 * k);
 			}
 		}
 		if (att <= 0.0) continue;
 		float NdotLraw = dot(N, Ld);
 		float shadow = 1.0;
 		if (i == F.Counts.z && F.ShadowParams.x > 0.5) { shadow = SunShadow(P, N, Ld); gSunShadow = shadow; }
-		else if (type != 0 && l.Cone.z >= 0.0) shadow = LocalShadowAt(int(l.Cone.z), type, P, N, l.PosRange.xyz);
+		else if (type != 0 && l.Cone.z >= 0.0) shadow = LocalShadowAt(int(l.Cone.z), type, P, N, l.PosRange.xyz, 1.0);
 		vec3 radiance = l.Color.rgb * l.Color.w * att * shadow;
 		// Subsurface: wrapped diffuse through the surface
 		if (gSubsurface.a > 0.0) {
@@ -301,9 +377,9 @@ void main() {
 	vec3 color = Shade(vPos, N, V, albedo.rgb, F0, metallic, roughness, ao);
 	vec3 emission = m.Emission.rgb;
 	if (m.Maps2.y != 0) emission *= pow(texture(tEmission, uv).rgb, vec3(2.2));
-	oColor = vec4(color + emission, 1.0);
+	oColor = vec4(color + emission, LightFraction(emission, color + emission));
 	oEntity = P.Entity;
-	WriteSurface(N, V, F0, roughness);
+	WriteSurface(N, V, F0, roughness, albedo.rgb, metallic);
 }
 )GLSL";
 
@@ -379,8 +455,8 @@ void main() {
 	}
 	oColor = vec4(color * alpha, alpha);   // premultiplied (blend ONE, ONE_MINUS_SRC_ALPHA)
 #else
-	oColor = vec4(color, 1.0);
-	WriteSurface(N, V, F0, roughness);
+	oColor = vec4(color, LightFraction(max(gm.Emission, vec3(0.0)), color));
+	WriteSurface(N, V, F0, roughness, albedo, metallic);
 #endif
 	oEntity = P.Entity;
 }
@@ -402,9 +478,11 @@ layout(location = 0) out vec4 oColor;
 layout(location = 1) out int oEntity;
 layout(location = 2) out vec4 oNormalRough;
 layout(location = 3) out vec4 oSpecular;
+layout(location = 4) out vec4 oAlbedo;
 void main() {
 	oNormalRough = vec4(0.0);
 	oSpecular = vec4(0.0);
+	oAlbedo = vec4(0.0);
 	vec4 a = F.InvViewProj * vec4(vNDC, -1.0, 1.0);
 	vec4 b = F.InvViewProj * vec4(vNDC, 1.0, 1.0);
 	vec3 d = normalize(b.xyz / b.w - a.xyz / a.w);
@@ -416,7 +494,8 @@ void main() {
 		c = textureLod(uEnv, uv, 0.0).rgb * F.EnvParams.x;
 	}
 	else c = mix(vec3(0.25, 0.22, 0.2), vec3(0.45, 0.6, 0.85), clamp(d.y * 0.5 + 0.5, 0.0, 1.0));
-	oColor = vec4(c, 1.0);
+	// Only the bright parts of the sky (the sun) are light sources for the bloom
+	oColor = vec4(c, smoothstep(6.0, 16.0, max(c.r, max(c.g, c.b))));
 	oEntity = -1;
 }
 )GLSL";
@@ -510,6 +589,7 @@ void main() {
 #version 450
 layout(set = 0, binding = 0) uniform sampler2D tSrc;
 layout(set = 0, binding = 1) uniform sampler2D tSrc2;
+layout(set = 0, binding = 2) uniform sampler2D tSrc3;
 layout(push_constant) uniform PostParams { vec4 A; vec4 B; vec4 C; ivec4 Flags; } PP;
 layout(location = 0) in vec2 vNDC;
 layout(location = 0) out vec4 oColor;
@@ -527,7 +607,12 @@ void main() {
 
 		// 13-tap downsample (CoD: AW), soft threshold on the first level. A.xy = source texel, A.z threshold, Flags.x apply
 		const char* kBloomDownFS = R"GLSL(
-vec3 S(vec2 uv) { return texture(tSrc, uv).rgb; }
+// Flags.y: only light sources (HDR alpha = emitted part; very bright pixels count too)
+vec3 S(vec2 uv) {
+	vec4 c = texture(tSrc, uv);
+	if (PP.Flags.y != 0) c.rgb *= max(clamp(c.a, 0.0, 1.0), smoothstep(5.0, 12.0, max(c.r, max(c.g, c.b))));
+	return c.rgb;
+}
 void main() {
 	vec2 uv = vNDC * 0.5 + 0.5;
 	vec2 t = PP.A.xy;
@@ -578,7 +663,8 @@ vec3 SampleCA(vec2 uv, float intensity) {
 void main() {
 	vec2 uv = vNDC * 0.5 + 0.5;
 	vec3 color = PP.Flags.z != 0 ? SampleCA(uv, PP.A.w) : texture(tSrc, uv).rgb;
-	if (PP.Flags.x != 0) color += texture(tSrc2, uv).rgb * PP.A.x;
+	if ((PP.Flags.x & 1) != 0) color += texture(tSrc2, uv).rgb * PP.A.x;
+	if ((PP.Flags.x & 2) != 0) color += texture(tSrc3, uv).rgb * PP.B.w;   // lens flare
 	color *= PP.A.y;
 	if (PP.Flags.w == 0) color = ACESFilm(color);
 	else if (PP.Flags.w == 1) color = color / (color + 1.0);
@@ -679,6 +765,179 @@ void main() {
 		for (int x = -1; x <= 1; x++)
 			s += texture(tSrc, uv + vec2(x, y) * t).rgb * ((x == 0 && y == 0) ? 0.25 : 0.09375);
 	oColor = vec4(s, 1.0);
+}
+)GLSL";
+
+		// ---- Screen-space global illumination (half resolution): trace -> temporal -> a-trous x2 -> apply ----
+		// PP.Flags.x mode, PP.A: radius, intensity, frame, 1 = depth holds GL z. PP.B.xy = texel of the GI image, z = a-trous step
+		const char* kSSGIFS = R"GLSL(
+#version 450
+layout(set = 0, binding = 0) uniform FrameData {
+	mat4 View; mat4 Proj; mat4 ViewProj; mat4 InvViewProj;
+	vec4 CamPos; vec4 EnvParams; ivec4 Counts; mat4 LightViewProj;
+	vec4 ShadowParams; vec4 OutlineColor; vec4 Viewport; vec4 Time;
+} F;
+layout(location = 0) in vec2 vNDC;
+layout(location = 0) out vec4 oColor;
+layout(set = 1, binding = 0) uniform sampler2D tNormalRough;
+layout(set = 1, binding = 1) uniform sampler2D tA;       // trace: albedo. temporal: trace. a-trous / apply: GI
+layout(set = 1, binding = 2) uniform sampler2D tDepth;
+layout(set = 1, binding = 3) uniform sampler2D tB;       // trace: scene color. temporal: history. apply: albedo
+layout(push_constant) uniform Params { vec4 A; vec4 B; vec4 C; ivec4 Flags; mat4 PrevViewProj; } PP;
+
+vec3 WorldAt(vec2 uv, float d) {
+	float z = PP.A.w > 0.5 ? d * 2.0 - 1.0 : d;
+	vec4 w = F.InvViewProj * vec4(uv * 2.0 - 1.0, z, 1.0);
+	return w.xyz / w.w;
+}
+vec3 ViewAt(vec2 uv, float d) { return (F.View * vec4(WorldAt(uv, d), 1.0)).xyz; }
+float LinearDepth(vec4 clip) { return F.Proj[3][3] > 0.5 ? clip.z * 100.0 : clip.w; }
+uint gSeed;
+float Rand() { gSeed = gSeed * 747796405u + 2891336453u; uint w = ((gSeed >> ((gSeed >> 28u) + 4u)) ^ gSeed) * 277803737u; return float((w >> 22u) ^ w) / 4294967295.0; }
+
+void main() {
+	vec2 uv = vNDC * 0.5 + 0.5;
+	float depth = textureLod(tDepth, uv, 0.0).r;
+	vec4 nr = textureLod(tNormalRough, uv, 0.0);
+	oColor = vec4(0.0);
+	if (depth >= 1.0 || dot(nr.xyz, nr.xyz) < 0.01) return;
+	vec3 N = normalize(nr.xyz);
+	vec3 world = WorldAt(uv, depth);
+	float linear = LinearDepth(F.ViewProj * vec4(world, 1.0));
+
+	if (PP.Flags.x == 0) {
+		vec3 P = (F.View * vec4(world, 1.0)).xyz;
+		vec3 n = normalize(mat3(F.View) * N);
+		vec3 up = abs(n.z) < 0.99 ? vec3(0.0, 0.0, 1.0) : vec3(1.0, 0.0, 0.0);
+		vec3 tx = normalize(cross(up, n)), ty = cross(n, tx);
+		uvec2 pix = uvec2(gl_FragCoord.xy);
+		gSeed = pix.x * 1973u + pix.y * 9277u + uint(PP.A.z) * 26699u + 1u;
+		Rand();
+		const int STEPS = 14;
+		vec3 sum = vec3(0.0);
+		for (int r = 0; r < PP.Flags.y; r++) {
+			float u1 = Rand(), u2 = Rand() * 6.2831853;
+			float s = sqrt(u1);
+			vec3 dir = normalize(tx * (cos(u2) * s) + ty * (sin(u2) * s) + n * sqrt(max(1.0 - u1, 0.0)));
+			float jitter = Rand();
+			vec3 origin = P + n * (0.01 + 0.002 * abs(P.z));
+			float prevT = 0.0;
+			for (int i = 0; i < STEPS; i++) {
+				float k = (float(i) + jitter) / float(STEPS);
+				float t = PP.A.x * k * k + 0.01;
+				vec3 q = origin + dir * t;
+				if (q.z > -0.02) break;
+				vec4 c = F.Proj * vec4(q, 1.0);
+				vec2 quv = c.xy / c.w * 0.5 + 0.5;
+				if (any(lessThan(quv, vec2(0.0))) || any(greaterThan(quv, vec2(1.0)))) break;
+				float d = textureLod(tDepth, quv, 0.0).r;
+				if (d < 1.0) {
+					float delta = ViewAt(quv, d).z - q.z;
+					if (delta > 0.0 && delta < max(0.12, (t - prevT) * 1.5)) {
+						vec3 hitN = textureLod(tNormalRough, quv, 0.0).xyz;
+						if (dot(mat3(F.View) * hitN, dir) < 0.0) {
+							vec4 hit = textureLod(tB, quv, 1.5);
+							// Emission already lights the scene through area lights
+							vec3 c3 = hit.rgb * (1.0 - clamp(hit.a, 0.0, 1.0));
+							float lum = max(c3.r, max(c3.g, c3.b));
+							vec2 edge = smoothstep(vec2(0.0), vec2(0.06), quv) * smoothstep(vec2(0.0), vec2(0.06), 1.0 - quv);
+							sum += c3 * min(1.0, 4.0 / max(lum, 1e-3)) * (1.0 - smoothstep(0.7, 1.0, k)) * edge.x * edge.y;
+						}
+						break;
+					}
+				}
+				prevT = t;
+			}
+		}
+		oColor = vec4(sum / float(max(PP.Flags.y, 1)), linear);
+	}
+	else if (PP.Flags.x == 1) {
+		vec3 now = textureLod(tA, uv, 0.0).rgb;
+		vec4 prev = PP.PrevViewProj * vec4(world, 1.0);
+		vec2 puv = prev.xy / prev.w * 0.5 + 0.5;
+		float blend = 1.0;
+		vec3 history = vec3(0.0);
+		if (PP.Flags.z != 0 && prev.w > 0.0 && all(greaterThan(puv, vec2(0.0))) && all(lessThan(puv, vec2(1.0)))) {
+			vec4 h = textureLod(tB, puv, 0.0);
+			float expected = LinearDepth(prev);
+			if (abs(h.a - expected) < 0.04 * abs(expected) + 0.05) { history = h.rgb; blend = 0.06; }
+		}
+		oColor = vec4(mix(history, now, blend), linear);
+	}
+	else if (PP.Flags.x == 2) {
+		const float w1[3] = float[](0.375, 0.25, 0.0625);
+		vec4 center = textureLod(tA, uv, 0.0);
+		vec3 sum = vec3(0.0);
+		float weight = 0.0;
+		for (int y = -2; y <= 2; y++)
+			for (int x = -2; x <= 2; x++) {
+				vec2 suv = uv + vec2(x, y) * PP.B.xy * PP.B.z;
+				vec4 s = textureLod(tA, suv, 0.0);
+				vec3 sn = textureLod(tNormalRough, suv, 0.0).xyz;
+				float w = w1[abs(x)] * w1[abs(y)];
+				w *= pow(max(dot(sn, N), 0.0), 16.0);
+				w *= exp(-abs(s.a - center.a) / (0.03 * abs(center.a) + 0.02));
+				sum += s.rgb * w;
+				weight += w;
+			}
+		oColor = vec4(weight > 1e-4 ? sum / weight : center.rgb, center.a);
+	}
+	else {
+		// Upsample with depth weights, times the surface color
+		vec3 sum = vec3(0.0);
+		float weight = 0.0;
+		for (int y = 0; y < 2; y++)
+			for (int x = 0; x < 2; x++) {
+				vec4 s = textureLod(tA, uv + (vec2(x, y) - 0.5) * PP.B.xy, 0.0);
+				float w = exp(-abs(s.a - linear) / (0.02 * abs(linear) + 0.02)) + 1e-4;
+				sum += s.rgb * w;
+				weight += w;
+			}
+		vec4 albedo = textureLod(tB, uv, 0.0);
+		oColor = vec4(sum / weight * albedo.rgb * (1.0 - albedo.a) * PP.A.y, 0.0);
+	}
+}
+)GLSL";
+
+		// ---- Lens flare: ghosts, halo and anamorphic streak of the bloom image (screen space) ----
+		// A: ghosts, halo radius, distortion, streaks. B.x aspect, B.yz = source texel
+		const char* kFlareFS = R"GLSL(
+vec3 Fetch(vec2 uv, vec2 dir, float amount) {
+	if (any(lessThan(uv, vec2(0.0))) || any(greaterThan(uv, vec2(1.0)))) return vec3(0.0);
+	return min(vec3(texture(tSrc, uv + dir * amount).r, texture(tSrc, uv).g, texture(tSrc, uv - dir * amount).b), vec3(6.0));
+}
+void main() {
+	vec2 uv = vNDC * 0.5 + 0.5;
+	vec2 flip = 1.0 - uv;
+	vec2 toCenter = vec2(0.5) - flip;
+	vec2 dir = length(toCenter) > 1e-4 ? normalize(toCenter) : vec2(0.0);
+	float amount = 0.006 * PP.A.z;
+	vec3 sum = vec3(0.0);
+	int ghosts = int(PP.A.x);
+	const vec3 tint[4] = vec3[](vec3(1.0, 0.75, 0.5), vec3(0.6, 0.85, 1.0), vec3(0.8, 1.0, 0.7), vec3(1.0, 0.7, 0.95));
+	for (int i = 0; i < ghosts; i++) {
+		vec2 g = flip + toCenter * (0.35 * float(i) + (i > 1 ? 0.2 : 0.0));
+		float w = pow(clamp(1.0 - length(g - 0.5) / 0.7, 0.0, 1.0), 3.0);
+		sum += Fetch(g, dir, amount) * w * tint[i & 3] * 0.12;
+	}
+	// Halo ring around the image center
+	vec2 hd = vec2(toCenter.x * PP.B.x, toCenter.y);
+	hd = length(hd) > 1e-4 ? normalize(hd) : vec2(0.0);
+	vec2 h = flip + vec2(hd.x / PP.B.x, hd.y) * PP.A.y;
+	sum += Fetch(h, dir, amount * 1.5) * pow(clamp(1.0 - length(h - 0.5) / 0.6, 0.0, 1.0), 3.0) * 0.15;
+	// Anamorphic streak
+	if (PP.A.w > 0.0) {
+		vec3 streak = vec3(0.0);
+		float total = 0.0;
+		for (int i = -20; i <= 20; i++) {
+			float x = float(i) / 20.0;
+			float w = exp(-abs(x) * 3.0);
+			streak += texture(tSrc, uv + vec2(x * abs(x) * 0.35, 0.0)).rgb * w;
+			total += w;
+		}
+		sum += streak / total * vec3(0.55, 0.7, 1.0) * PP.A.w * 1.6;
+	}
+	oColor = vec4(min(sum, vec3(64.0)), 1.0);
 }
 )GLSL";
 
@@ -881,10 +1140,9 @@ void main() {
 		constexpr VkFormat kEntityFormat = VK_FORMAT_R32_SINT;
 		constexpr VkFormat kDepthFormat = VK_FORMAT_D32_SFLOAT;
 
-		struct GPULight { glm::vec4 PosRange, DirType, Color, Cone; };   // Cone.z: first local shadow tile (-1 none)
+		struct GPULight { glm::vec4 PosRange, DirType, Color, Cone, Axis{ 0.0f }; };   // Cone.z: first local shadow tile (-1 none)
 		struct GPULocalShadow { glm::mat4 VP; glm::vec4 Rect; };
-		constexpr uint32_t kLocalShadowSize = 4096, kLocalShadowTile = 1024;
-		constexpr uint32_t kLocalShadowTiles = (kLocalShadowSize / kLocalShadowTile) * (kLocalShadowSize / kLocalShadowTile);
+		constexpr uint32_t kLocalShadowSize = 4096;   // split in 1024, 512 or 256 tiles depending on the number of lights
 		struct GPUMaterial {
 			glm::vec4 Albedo;
 			glm::vec4 Emission;    // rgb emission, w roughness multiplier
@@ -897,6 +1155,7 @@ void main() {
 		};
 		struct PushData { glm::mat4 Model; int Material; int Entity; int BoneOffset; int Skinned; };
 		struct PostPush { glm::vec4 A, B, C; glm::ivec4 Flags; };
+		struct SSGIPush { PostPush P; glm::mat4 PrevViewProj; };
 
 		struct Buffer {
 			VkBuffer Handle = VK_NULL_HANDLE;
@@ -973,6 +1232,11 @@ void main() {
 		struct ViewTargets {
 			Ref<VulkanTexture2D> HDR, Entity, Depth, Output, Mask, SceneColor;
 			Ref<VulkanTexture2D> NormalRough, Specular, SSR;   // opaque surface data + reflections
+			Ref<VulkanTexture2D> Albedo;                       // diffuse color + metallic
+			Ref<VulkanTexture2D> GITrace, GIHistory[2], GIFilter;   // screen-space GI (half resolution, on demand)
+			bool GIValid = false;
+			glm::mat4 GIPrevViewProj{ 1.0f };
+			Ref<VulkanTexture2D> Flare;
 			std::vector<Ref<VulkanTexture2D>> Bloom;
 			uint32_t Width = 0, Height = 0;
 			FrameResources Frames[kFramesInFlight];
@@ -992,6 +1256,7 @@ void main() {
 			VkPipeline MaskPipe = VK_NULL_HANDLE, MaskSkinnedPipe = VK_NULL_HANDLE;
 			VkPipeline BloomDownPipe = VK_NULL_HANDLE, BloomUpPipe = VK_NULL_HANDLE, CompositePipe = VK_NULL_HANDLE;
 			VkPipeline SSRPipe = VK_NULL_HANDLE, SSRApplyPipe = VK_NULL_HANDLE;
+			VkPipeline SSGIPipe = VK_NULL_HANDLE, SSGIApplyPipe = VK_NULL_HANDLE, FlarePipe = VK_NULL_HANDLE;
 			VkDescriptorSetLayout SSRSetLayout = VK_NULL_HANDLE;
 			VkPipelineLayout SSRLayout = VK_NULL_HANDLE;
 			VkPipeline Pipes2D[48] = {};
@@ -1034,7 +1299,8 @@ void main() {
 		// ============================================================================
 
 		enum class VertexInput { None, Mesh, MeshSkinned, Position, PositionSkinned, Quad, Circle, Line };
-		enum class Blend { None, Alpha, Premultiplied, Additive };
+		// HDR alpha = bloom mask. Premultiplied (glass) and Additive keep it, AdditiveAlpha (particles) raises it
+		enum class Blend { None, Alpha, Premultiplied, Additive, AdditiveAlpha };
 
 		struct PipelineDesc {
 			VkShaderModule VS = VK_NULL_HANDLE, FS = VK_NULL_HANDLE;
@@ -1163,8 +1429,14 @@ void main() {
 					case Blend::Premultiplied:
 						blend[i].srcColorBlendFactor = VK_BLEND_FACTOR_ONE;
 						blend[i].dstColorBlendFactor = VK_BLEND_FACTOR_ONE_MINUS_SRC_ALPHA;
+						blend[i].srcAlphaBlendFactor = VK_BLEND_FACTOR_ZERO;
+						blend[i].dstAlphaBlendFactor = VK_BLEND_FACTOR_ONE;
+						break;
+					case Blend::AdditiveAlpha:
+						blend[i].srcColorBlendFactor = VK_BLEND_FACTOR_SRC_ALPHA;
+						blend[i].dstColorBlendFactor = VK_BLEND_FACTOR_ONE;
 						blend[i].srcAlphaBlendFactor = VK_BLEND_FACTOR_ONE;
-						blend[i].dstAlphaBlendFactor = VK_BLEND_FACTOR_ONE_MINUS_SRC_ALPHA;
+						blend[i].dstAlphaBlendFactor = VK_BLEND_FACTOR_ONE;
 						break;
 					case Blend::Additive:
 						blend[i].srcColorBlendFactor = VK_BLEND_FACTOR_SRC_ALPHA;
@@ -1226,6 +1498,7 @@ void main() {
 			PipelineDesc d = HDRPass(vs, fs, input);
 			d.Colors.push_back(kHDRFormat);   // world normal + roughness
 			d.Colors.push_back(kLDRFormat);   // reflection weight
+			d.Colors.push_back(kLDRFormat);   // albedo + metallic
 			return d;
 		}
 		// Composite / overlay pass attachments (8-bit output + entity IDs + depth)
@@ -1298,7 +1571,7 @@ void main() {
 			lg.pBindings = &g;
 			vkCreateDescriptorSetLayout(dev, &lg, nullptr, &r.GraphSetLayout);
 			r.Layout = PipelineLayout({ r.Set0Layout, r.Set1Layout, r.GraphSetLayout }, sizeof(PushData), vf);
-			r.PostSetLayout = SamplerLayout(2, false);
+			r.PostSetLayout = SamplerLayout(3, false);
 			r.PostLayout = PipelineLayout({ r.PostSetLayout }, sizeof(PostPush), VK_SHADER_STAGE_FRAGMENT_BIT);
 			r.Set2DLayout = SamplerLayout(32, true);
 			r.Layout2D = PipelineLayout({ r.Set2DLayout }, sizeof(glm::mat4), VK_SHADER_STAGE_VERTEX_BIT);
@@ -1402,7 +1675,7 @@ void main() {
 			}
 			{
 				r.SSRSetLayout = SamplerLayout(4, false);
-				r.SSRLayout = PipelineLayout({ r.Set0Layout, r.SSRSetLayout }, sizeof(PostPush), VK_SHADER_STAGE_FRAGMENT_BIT);
+				r.SSRLayout = PipelineLayout({ r.Set0Layout, r.SSRSetLayout }, sizeof(SSGIPush), VK_SHADER_STAGE_FRAGMENT_BIT);
 				VkShaderModule ssrFS = Module(Compile(kSSRFS, shaderc_fragment_shader, "ssr.frag"));
 				VkShaderModule applyFS = Module(Compile(post + kSSRApplyFS, shaderc_fragment_shader, "ssr_apply.frag"));
 				if (ssrFS && applyFS) {
@@ -1418,7 +1691,25 @@ void main() {
 					a.Layout = r.PostLayout;
 					r.SSRApplyPipe = CreatePipeline(a);
 				}
-				for (VkShaderModule m : { ssrFS, applyFS }) if (m) vkDestroyShaderModule(dev, m, nullptr);
+				VkShaderModule giFS = Module(Compile(kSSGIFS, shaderc_fragment_shader, "ssgi.frag"));
+				VkShaderModule flareFS = Module(Compile(post + kFlareFS, shaderc_fragment_shader, "lens_flare.frag"));
+				if (giFS) {
+					PipelineDesc d;
+					d.VS = fullVS; d.FS = giFS;
+					d.Colors = { kHDRFormat };
+					d.Layout = r.SSRLayout;
+					r.SSGIPipe = CreatePipeline(d);
+					d.BlendMode = Blend::Premultiplied;   // alpha 0: plain addition
+					r.SSGIApplyPipe = CreatePipeline(d);
+				}
+				if (flareFS) {
+					PipelineDesc d;
+					d.VS = postVS; d.FS = flareFS;
+					d.Colors = { kHDRFormat };
+					d.Layout = r.PostLayout;
+					r.FlarePipe = CreatePipeline(d);
+				}
+				for (VkShaderModule m : { ssrFS, applyFS, giFS, flareFS }) if (m) vkDestroyShaderModule(dev, m, nullptr);
 			}
 			for (VkShaderModule m : { localVS, localSkinVS }) if (m) vkDestroyShaderModule(dev, m, nullptr);
 			for (VkShaderModule m : { meshFS, fullVS, skyFS, gridFS, shadowVS, shadowSkinVS, outlineFS, maskVS, maskSkinVS, maskFS, postVS, bloomDownFS, bloomUpFS, compositeFS })
@@ -1492,7 +1783,7 @@ void main() {
 			d.DepthTest = depthTest;
 			d.DepthWrite = depthWrite;
 			d.DepthCompare = VK_COMPARE_OP_LESS_OR_EQUAL;
-			d.BlendMode = additive ? Blend::Additive : Blend::Alpha;
+			d.BlendMode = additive ? Blend::AdditiveAlpha : Blend::Alpha;
 			d.ClipControl = true;
 			d.DynamicLineWidth = kind == 2 && r.WideLines;
 			d.Layout = r.Layout2D;
@@ -1582,10 +1873,14 @@ void main() {
 			t.Height = h;
 			t.SceneColor.reset();
 			t.Bloom.clear();
+			t.Flare.reset();
+			t.GITrace.reset(); t.GIHistory[0].reset(); t.GIHistory[1].reset(); t.GIFilter.reset();
+			t.GIValid = false;
 			if (t.HDR) {
-				for (auto* tex : { &t.HDR, &t.Entity, &t.Depth, &t.Output, &t.Mask, &t.NormalRough, &t.Specular, &t.SSR }) (*tex)->Resize(w, h);
+				for (auto* tex : { &t.HDR, &t.Entity, &t.Depth, &t.Output, &t.Mask, &t.NormalRough, &t.Specular, &t.SSR, &t.Albedo }) (*tex)->Resize(w, h);
 				return;
 			}
+			t.Albedo = CreateRef<VulkanTexture2D>(RHI::TextureDesc::RenderTarget(w, h, RHI::TextureFormat::RGBA8));
 			t.NormalRough = CreateRef<VulkanTexture2D>(RHI::TextureDesc::RenderTarget(w, h, RHI::TextureFormat::RGBA16F));
 			t.Specular = CreateRef<VulkanTexture2D>(RHI::TextureDesc::RenderTarget(w, h, RHI::TextureFormat::RGBA8));
 			t.SSR = CreateRef<VulkanTexture2D>(RHI::TextureDesc::RenderTarget(w, h, RHI::TextureFormat::RGBA16F));
@@ -1756,7 +2051,7 @@ void main() {
 		}
 
 		// Post-processing descriptor set (per frame, from the view-frame pool)
-		VkDescriptorSet PostSet(FrameResources& fr, VulkanTexture2D* a, VulkanTexture2D* b) {
+		VkDescriptorSet PostSet(FrameResources& fr, VulkanTexture2D* a, VulkanTexture2D* b, VulkanTexture2D* c = nullptr) {
 			auto& r = R();
 			VkDescriptorSetAllocateInfo alloc{ VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO };
 			alloc.descriptorPool = fr.Pool;
@@ -1765,15 +2060,17 @@ void main() {
 			VkDescriptorSet set = VK_NULL_HANDLE;
 			if (vkAllocateDescriptorSets(VulkanContext::Get().GetDevice(), &alloc, &set) != VK_SUCCESS) return VK_NULL_HANDLE;
 			const VkSampler linear = VulkanContext::Get().GetSampler(VK_FILTER_LINEAR, VK_SAMPLER_MIPMAP_MODE_NEAREST, VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE);
-			VkDescriptorImageInfo images[2] = {
+			VkDescriptorImageInfo images[3] = {
 				{ linear, a->GetView(), VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL },
 				{ linear, (b ? b : a)->GetView(), VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL },
+				{ linear, (c ? c : a)->GetView(), VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL },
 			};
-			VkWriteDescriptorSet writes[2] = {
+			VkWriteDescriptorSet writes[3] = {
+				{ VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, nullptr, set, 2, 0, 1, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, &images[2], nullptr, nullptr },
 				{ VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, nullptr, set, 0, 0, 1, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, &images[0], nullptr, nullptr },
 				{ VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, nullptr, set, 1, 0, 1, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, &images[1], nullptr, nullptr },
 			};
-			vkUpdateDescriptorSets(VulkanContext::Get().GetDevice(), 2, writes, 0, nullptr);
+			vkUpdateDescriptorSets(VulkanContext::Get().GetDevice(), 3, writes, 0, nullptr);
 			return set;
 		}
 
@@ -2142,7 +2439,7 @@ void main() {
 		std::vector<GPULight> lights;
 		int sunIndex = -1;
 		bool sunIsFlagged = false;
-		struct LocalCandidate { int Light; float Distance; float OuterCone; };
+		struct LocalCandidate { int Light; float Distance; float OuterCone; int Entity; };
 		std::vector<LocalCandidate> localCandidates;
 		{
 			auto lightView = scene.GetAllEntitiesWith<TransformComponent, LightComponent>();
@@ -2158,7 +2455,7 @@ void main() {
 				l.Color = glm::vec4(lc.GetColor(), lc.GetIntensity());
 				l.Cone = glm::vec4(std::cos(glm::radians(lc.GetInnerConeAngle())), std::cos(glm::radians(lc.GetOuterConeAngle())), -1.0f, 0.0f);
 				if ((type == 1 || type == 2) && lc.GetCastShadows() && view.Shadows)
-					localCandidates.push_back({ static_cast<int>(lights.size()), glm::length(glm::vec3(world[3]) - view.CameraPosition), lc.GetOuterConeAngle() });
+					localCandidates.push_back({ static_cast<int>(lights.size()), glm::length(glm::vec3(world[3]) - view.CameraPosition), lc.GetOuterConeAngle(), static_cast<int>(e) });
 				// Shadowed sun: the light flagged as sun, else the first shadow-casting directional light
 				if (type == 0 && lc.GetCastShadows() && (sunIndex < 0 || (lc.IsSunLight() && !sunIsFlagged))) {
 					sunIndex = static_cast<int>(lights.size());
@@ -2166,6 +2463,21 @@ void main() {
 				}
 				lights.push_back(l);
 				if (lights.size() >= 1024) break;
+			}
+			// Emissive meshes light the scene too
+			std::vector<LightEntry> emissive;
+			LightSystem::CollectEmissive(&scene, emissive);
+			for (const LightEntry& entry : emissive) {
+				const LightProperties& p = entry.Properties;
+				GPULight l;
+				l.PosRange = glm::vec4(entry.WorldPosition, p.Range);
+				l.DirType = glm::vec4(p.BoxAxisX, 3.0f);
+				l.Color = glm::vec4(p.Color, p.Intensity);
+				l.Cone = glm::vec4(p.BoxHalfZ, 0.0f, -1.0f, 0.0f);
+				l.Axis = glm::vec4(p.BoxAxisY, 0.0f);
+				if (p.CastShadows && view.Shadows)
+					localCandidates.push_back({ static_cast<int>(lights.size()), glm::length(entry.WorldPosition - view.CameraPosition), 0.0f, static_cast<int>(entry.EntityHandle) });
+				lights.push_back(l);
 			}
 		}
 		stats.Lights = static_cast<uint32_t>(lights.size());
@@ -2426,29 +2738,39 @@ void main() {
 		frame.CamPos = glm::vec4(view.CameraPosition, 1.0f);
 		Ref<EnvironmentMap> envMap = SkyboxRenderer::GetGlobalEnvironment();
 		frame.EnvParams = glm::vec4(envMap ? envMap->GetIntensity() : 1.0f, envMap ? glm::radians(envMap->GetRotation()) : 0.0f, r.Env ? 1.0f : 0.0f, r.EnvMips);
-		frame.Counts = glm::ivec4(static_cast<int>(lights.size()), view.DrawSky ? 0 : 1, shadows ? sunIndex : -1, 0);
+		frame.Counts = glm::ivec4(static_cast<int>(lights.size()), view.DrawSky ? 0 : 1, shadows ? sunIndex : -1,
+			view.PostProcess && PostProcessRenderer::GetConfig().EnableSSR ? 1 : 0);
 		frame.LightViewProj = lightViewProj;
 		frame.ShadowParams = glm::vec4(shadows ? 1.0f : 0.0f, 1.0f / static_cast<float>(kShadowSize), 1.0f, worldTexel);
 		frame.OutlineColor = glm::vec4(1.0f, 0.55f, 0.1f, 1.0f);
 		frame.Viewport = glm::vec4(static_cast<float>(W), static_cast<float>(H), 1.0f / W, 1.0f / H);
 		// ---- Point / spot shadow tiles: nearest shadow-casting lights first ----
 		std::vector<GPULocalShadow> localShadows;
-		struct LocalTile { glm::vec3 LightPos; float Range; };
+		struct LocalTile { glm::vec3 LightPos; float Range; int Entity; };
 		std::vector<LocalTile> localTiles;
+		uint32_t localTileSize = 1024;
 		if (!localCandidates.empty() && !casters.empty()) {
 			std::sort(localCandidates.begin(), localCandidates.end(), [](const LocalCandidate& a, const LocalCandidate& b) { return a.Distance < b.Distance; });
-			const uint32_t perRow = kLocalShadowSize / kLocalShadowTile;
-			const float tileUV = static_cast<float>(kLocalShadowTile) / static_cast<float>(kLocalShadowSize);
+			uint32_t wanted = 0;
+			for (const LocalCandidate& c : localCandidates) wanted += static_cast<int>(lights[c.Light].DirType.w) == 2 ? 1u : 6u;
+			while (localTileSize > 256 && wanted > (kLocalShadowSize / localTileSize) * (kLocalShadowSize / localTileSize)) localTileSize /= 2;
+			const uint32_t perRow = kLocalShadowSize / localTileSize;
+			const uint32_t maxTiles = perRow * perRow;
+			const float tileUV = static_cast<float>(localTileSize) / static_cast<float>(kLocalShadowSize);
+			// Cube faces overlap a few texels: filters never need a neighbour face
+			const float faceFov = 2.0f * std::atan(1.0f + 40.0f / static_cast<float>(localTileSize));
+			int owner = -1;
 			auto addTile = [&](const glm::mat4& vp, const glm::vec3& pos, float range) {
 				const uint32_t t = static_cast<uint32_t>(localShadows.size());
 				localShadows.push_back({ vp, glm::vec4((t % perRow) * tileUV, (t / perRow) * tileUV, tileUV, tileUV) });
-				localTiles.push_back({ pos, range });
+				localTiles.push_back({ pos, range, owner });
 			};
 			for (const LocalCandidate& c : localCandidates) {
 				GPULight& l = lights[c.Light];
 				const int type = static_cast<int>(l.DirType.w);
-				const uint32_t need = type == 1 ? 6u : 1u;
-				if (localShadows.size() + need > kLocalShadowTiles) continue;
+				const uint32_t need = type == 2 ? 1u : 6u;
+				if (localShadows.size() + need > maxTiles) continue;
+				owner = c.Entity;
 				const glm::vec3 pos = glm::vec3(l.PosRange);
 				const float range = std::max(l.PosRange.w, 0.1f);
 				l.Cone.z = static_cast<float>(localShadows.size());
@@ -2461,7 +2783,7 @@ void main() {
 				else {
 					static const glm::vec3 targets[6] = { { 1, 0, 0 }, { -1, 0, 0 }, { 0, 1, 0 }, { 0, -1, 0 }, { 0, 0, 1 }, { 0, 0, -1 } };
 					static const glm::vec3 ups[6] = { { 0, -1, 0 }, { 0, -1, 0 }, { 0, 0, 1 }, { 0, 0, -1 }, { 0, -1, 0 }, { 0, -1, 0 } };
-					const glm::mat4 proj = glm::perspective(glm::radians(90.0f), 1.0f, 0.05f, range);
+					const glm::mat4 proj = glm::perspective(faceFov, 1.0f, 0.05f, range);
 					for (int f = 0; f < 6; f++) addTile(proj * glm::lookAt(pos, pos + targets[f], ups[f]), pos, range);
 				}
 			}
@@ -2602,17 +2924,19 @@ void main() {
 			depth.clearValue.depthStencil = { 1.0f, 0 };
 			BeginPass(cmd, kLocalShadowSize, kLocalShadowSize, nullptr, 0, &depth);
 			vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, r.Layout, 0, 1, &fr.Set0, 0, nullptr);
-			const uint32_t perRow = kLocalShadowSize / kLocalShadowTile;
+			const uint32_t perRow = kLocalShadowSize / localTileSize;
 			for (uint32_t t = 0; t < localTileCount; t++) {
-				const float x = static_cast<float>((t % perRow) * kLocalShadowTile), y = static_cast<float>((t / perRow) * kLocalShadowTile);
-				VkViewport vp{ x, y, static_cast<float>(kLocalShadowTile), static_cast<float>(kLocalShadowTile), 0.0f, 1.0f };
-				VkRect2D sc{ { static_cast<int32_t>(x), static_cast<int32_t>(y) }, { kLocalShadowTile, kLocalShadowTile } };
+				const float x = static_cast<float>((t % perRow) * localTileSize), y = static_cast<float>((t / perRow) * localTileSize);
+				VkViewport vp{ x, y, static_cast<float>(localTileSize), static_cast<float>(localTileSize), 0.0f, 1.0f };
+				VkRect2D sc{ { static_cast<int32_t>(x), static_cast<int32_t>(y) }, { localTileSize, localTileSize } };
 				vkCmdSetViewport(cmd, 0, 1, &vp);
 				vkCmdSetScissor(cmd, 0, 1, &sc);
 				const LocalTile& tile = localTiles[t];
 				VkPipeline bound = VK_NULL_HANDLE;
 				for (const DrawItem& d : casters) {
 					if (glm::length(d.BoundsCenter - tile.LightPos) - d.BoundsRadius > tile.Range) continue;
+					// The mesh that carries the light (a bulb, an emissive cube) does not block it
+					if (d.Entity == tile.Entity) continue;
 					const VkPipeline pipeline = d.Skinned ? r.ShadowLocalSkinnedPipe : r.ShadowLocalPipe;
 					if (pipeline != bound) { vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, pipeline); bound = pipeline; }
 					PushData push{ d.Model, static_cast<int>(t), d.Entity, d.BoneOffset, d.Skinned ? 1 : 0 };
@@ -2634,26 +2958,94 @@ void main() {
 		vt.Entity->Transition(cmd, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL);
 		vt.NormalRough->Transition(cmd, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL);
 		vt.Specular->Transition(cmd, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL);
+		vt.Albedo->Transition(cmd, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL);
 		vt.Depth->Transition(cmd, VK_IMAGE_LAYOUT_DEPTH_ATTACHMENT_OPTIMAL);
-		VkRenderingAttachmentInfo hdrColors[4] = {
+		VkRenderingAttachmentInfo hdrColors[5] = {
 			Attachment(vt.HDR.get(), VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, true),
 			Attachment(vt.Entity.get(), VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, true),
 			Attachment(vt.NormalRough.get(), VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, true),
 			Attachment(vt.Specular.get(), VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, true),
+			Attachment(vt.Albedo.get(), VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, true),
 		};
-		hdrColors[0].clearValue.color = { { view.Background.r, view.Background.g, view.Background.b, view.Background.a } };
+		hdrColors[0].clearValue.color = { { view.Background.r, view.Background.g, view.Background.b, view.PostProcess ? 0.0f : view.Background.a } };
 		hdrColors[1].clearValue.color.int32[0] = -1;
 		VkRenderingAttachmentInfo depth = Attachment(vt.Depth.get(), VK_IMAGE_LAYOUT_DEPTH_ATTACHMENT_OPTIMAL, true);
 		depth.clearValue.depthStencil = { 1.0f, 0 };
-		BeginPass(cmd, W, H, hdrColors, 4, &depth);
+		BeginPass(cmd, W, H, hdrColors, 5, &depth);
 		vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, r.Layout, 0, 1, &fr.Set0, 0, nullptr);
 		drawMeshes(draws);
 		stats.Meshes = static_cast<uint32_t>(draws.size() + transparent.size());
 		if (view.DrawSky) { vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, r.SkyPipe); vkCmdDraw(cmd, 3, 1, 0, 0); }
 		vkCmdEndRendering(cmd);
 
-		// 2b. Screen-space reflections of the opaque scene (march + filtered add onto the HDR image)
 		const PostProcessConfig& ppConfig = PostProcessRenderer::GetConfig();
+
+		// 2a. Screen-space global illumination: one diffuse bounce of what the view shows
+		if (view.PostProcess && ppConfig.EnableSSGI && r.SSGIPipe && r.SSGIApplyPipe && W >= 32 && H >= 32) {
+			const uint32_t gw = W / 2, gh = H / 2;
+			if (!vt.GITrace) {
+				const RHI::TextureDesc desc = RHI::TextureDesc::RenderTarget(gw, gh, RHI::TextureFormat::RGBA16F);
+				for (auto* t : { &vt.GITrace, &vt.GIHistory[0], &vt.GIHistory[1], &vt.GIFilter }) *t = CreateRef<VulkanTexture2D>(desc);
+				vt.GIValid = false;
+			}
+			CopySceneColor(cmd, vt);
+			vt.NormalRough->Transition(cmd, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
+			vt.Albedo->Transition(cmd, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
+			vt.Depth->Transition(cmd, VK_IMAGE_LAYOUT_DEPTH_STENCIL_READ_ONLY_OPTIMAL);
+			const VkSampler nearest = ctx.GetSampler(VK_FILTER_NEAREST, VK_SAMPLER_MIPMAP_MODE_NEAREST, VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE);
+			const VkSampler linear = ctx.GetSampler(VK_FILTER_LINEAR, VK_SAMPLER_MIPMAP_MODE_LINEAR, VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE);
+			SSGIPush push{};
+			push.P.A = glm::vec4(std::max(ppConfig.SSGIRadius, 0.1f), ppConfig.SSGIIntensity, static_cast<float>(r.FrameCounter & 1023), ctx.HasDepthClipControl() ? 1.0f : 0.0f);
+			push.P.B = glm::vec4(1.0f / gw, 1.0f / gh, 1.0f, 0.0f);
+			push.P.Flags = glm::ivec4(0, std::clamp(ppConfig.SSGIRays, 1, 8), vt.GIValid ? 1 : 0, 0);
+			push.PrevViewProj = vt.GIPrevViewProj;
+			auto pass = [&](int mode, VulkanTexture2D* dst, VulkanTexture2D* a, VulkanTexture2D* b, bool apply) {
+				VkDescriptorSet set = VK_NULL_HANDLE;
+				VkDescriptorSetAllocateInfo alloc{ VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO };
+				alloc.descriptorPool = fr.Pool;
+				alloc.descriptorSetCount = 1;
+				alloc.pSetLayouts = &r.SSRSetLayout;
+				if (vkAllocateDescriptorSets(dev, &alloc, &set) != VK_SUCCESS) return;
+				VkDescriptorImageInfo images[4] = {
+					{ nearest, vt.NormalRough->GetView(), VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL },
+					{ linear, a->GetView(), VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL },
+					{ nearest, vt.Depth->GetView(), VK_IMAGE_LAYOUT_DEPTH_STENCIL_READ_ONLY_OPTIMAL },
+					{ linear, b->GetView(), VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL },
+				};
+				VkWriteDescriptorSet writes[4];
+				for (uint32_t i = 0; i < 4; i++)
+					writes[i] = { VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, nullptr, set, i, 0, 1, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, &images[i], nullptr, nullptr };
+				vkUpdateDescriptorSets(dev, 4, writes, 0, nullptr);
+				dst->Transition(cmd, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL);
+				VkRenderingAttachmentInfo target = Attachment(dst, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, !apply);
+				BeginPass(cmd, dst->GetWidth(), dst->GetHeight(), &target, 1, nullptr);
+				vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, apply ? r.SSGIApplyPipe : r.SSGIPipe);
+				vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, r.SSRLayout, 0, 1, &fr.Set0, 0, nullptr);
+				vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, r.SSRLayout, 1, 1, &set, 0, nullptr);
+				push.P.Flags.x = mode;
+				vkCmdPushConstants(cmd, r.SSRLayout, VK_SHADER_STAGE_FRAGMENT_BIT, 0, sizeof(push), &push);
+				vkCmdDraw(cmd, 3, 1, 0, 0);
+				vkCmdEndRendering(cmd);
+				dst->Transition(cmd, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
+			};
+			pass(0, vt.GITrace.get(), vt.Albedo.get(), GetSceneColor(vt).get(), false);
+			if (!vt.GIValid) vt.GIHistory[0]->Transition(cmd, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
+			pass(1, vt.GIHistory[1].get(), vt.GITrace.get(), vt.GIHistory[0].get(), false);
+			std::swap(vt.GIHistory[0], vt.GIHistory[1]);   // [0] = newest
+			push.P.B.z = 1.0f;
+			pass(2, vt.GITrace.get(), vt.GIHistory[0].get(), vt.Albedo.get(), false);
+			push.P.B.z = 2.0f;
+			pass(2, vt.GIFilter.get(), vt.GITrace.get(), vt.Albedo.get(), false);
+			push.P.B.z = 4.0f;
+			pass(2, vt.GITrace.get(), vt.GIFilter.get(), vt.Albedo.get(), false);
+			pass(3, vt.HDR.get(), vt.GITrace.get(), vt.Albedo.get(), true);
+			vt.GIValid = true;
+			vt.GIPrevViewProj = viewProj;
+			vt.Depth->Transition(cmd, VK_IMAGE_LAYOUT_DEPTH_ATTACHMENT_OPTIMAL);
+		}
+		else vt.GIValid = false;
+
+		// 2b. Screen-space reflections of the opaque scene (march + filtered add onto the HDR image)
 		const bool ssr = view.PostProcess && ppConfig.EnableSSR && r.SSRPipe && r.SSRApplyPipe && W >= 16 && H >= 16;
 		if (ssr) {
 			CopySceneColor(cmd, vt);
@@ -2728,7 +3120,9 @@ void main() {
 
 		// 4. Bloom
 		const PostProcessConfig& pp = PostProcessRenderer::GetConfig();
-		const bool bloom = view.PostProcess && pp.EnableBloom && W >= 16 && H >= 16;
+		const bool flare = view.PostProcess && pp.EnableLensFlare && pp.LensFlareIntensity > 0.0f && r.FlarePipe && W >= 64 && H >= 64;
+		const bool bloomVisible = view.PostProcess && pp.EnableBloom;
+		const bool bloom = (bloomVisible || flare) && W >= 16 && H >= 16;   // the flare reads the bloom chain
 		if (bloom) {
 			const int levels = std::clamp(pp.BloomMipLevels, 2, 8);
 			EnsureBloom(vt, levels);
@@ -2742,11 +3136,28 @@ void main() {
 				BeginPass(cmd, dst->GetWidth(), dst->GetHeight(), &a, 1, nullptr);
 				VkDescriptorSet set = PostSet(fr, src, nullptr);
 				vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, r.PostLayout, 0, 1, &set, 0, nullptr);
-				PostPush push{ glm::vec4(1.0f / src->GetWidth(), 1.0f / src->GetHeight(), pp.BloomThreshold, 0.0f), {}, {}, glm::ivec4(i == 0 ? 1 : 0, 0, 0, 0) };
+				PostPush push{ glm::vec4(1.0f / src->GetWidth(), 1.0f / src->GetHeight(), pp.BloomThreshold, 0.0f), {}, {}, glm::ivec4(i == 0 ? 1 : 0, i == 0 && pp.BloomSource == 1 ? 1 : 0, 0, 0) };
 				vkCmdPushConstants(cmd, r.PostLayout, VK_SHADER_STAGE_FRAGMENT_BIT, 0, sizeof(push), &push);
 				vkCmdDraw(cmd, 3, 1, 0, 0);
 				vkCmdEndRendering(cmd);
 				dst->Transition(cmd, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
+			}
+			if (flare) {
+				// From the downsampled lights (before the upsample spreads them)
+				if (!vt.Flare) vt.Flare = CreateRef<VulkanTexture2D>(RHI::TextureDesc::RenderTarget(std::max(1u, W / 2), std::max(1u, H / 2), RHI::TextureFormat::RGBA16F));
+				VulkanTexture2D* src = vt.Bloom[std::min<size_t>(4, vt.Bloom.size() - 1)].get();   // blurred: soft ghosts
+				vt.Flare->Transition(cmd, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL);
+				VkRenderingAttachmentInfo a = Attachment(vt.Flare.get(), VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, true);
+				BeginPass(cmd, vt.Flare->GetWidth(), vt.Flare->GetHeight(), &a, 1, nullptr);
+				vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, r.FlarePipe);
+				VkDescriptorSet set = PostSet(fr, src, nullptr);
+				vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, r.PostLayout, 0, 1, &set, 0, nullptr);
+				PostPush push{ glm::vec4(static_cast<float>(std::clamp(pp.LensFlareGhosts, 0, 12)), pp.LensFlareHalo, pp.LensFlareDistortion, pp.LensFlareStreaks),
+					glm::vec4(static_cast<float>(W) / H, 1.0f / src->GetWidth(), 1.0f / src->GetHeight(), 0.0f), {}, glm::ivec4(0) };
+				vkCmdPushConstants(cmd, r.PostLayout, VK_SHADER_STAGE_FRAGMENT_BIT, 0, sizeof(push), &push);
+				vkCmdDraw(cmd, 3, 1, 0, 0);
+				vkCmdEndRendering(cmd);
+				vt.Flare->Transition(cmd, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
 			}
 			vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, r.BloomUpPipe);
 			for (int i = levels - 1; i > 0; i--) {
@@ -2808,13 +3219,13 @@ void main() {
 		BeginPass(cmd, W, H, ldrColors, 2, &depth);
 		{
 			vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, r.CompositePipe);
-			VkDescriptorSet set = PostSet(fr, vt.HDR.get(), bloom ? vt.Bloom[0].get() : nullptr);
+			VkDescriptorSet set = PostSet(fr, vt.HDR.get(), bloom ? vt.Bloom[0].get() : nullptr, flare ? vt.Flare.get() : nullptr);
 			vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, r.PostLayout, 0, 1, &set, 0, nullptr);
 			const bool post = view.PostProcess;
 			PostPush push{
 				glm::vec4(pp.BloomIntensity, post ? pp.Exposure : 1.0f, post ? pp.Gamma : 2.2f, pp.ChromaticAberrationIntensity),
-				glm::vec4(pp.VignetteIntensity, pp.VignetteRoundness, pp.VignetteSmoothness, 0.0f), {},
-				glm::ivec4(bloom ? 1 : 0, post && pp.EnableVignette ? 1 : 0, post && pp.EnableChromaticAberration ? 1 : 0, post ? pp.ToneMapOperator : 0) };
+				glm::vec4(pp.VignetteIntensity, pp.VignetteRoundness, pp.VignetteSmoothness, pp.LensFlareIntensity), {},
+				glm::ivec4((bloomVisible ? 1 : 0) | (flare ? 2 : 0), post && pp.EnableVignette ? 1 : 0, post && pp.EnableChromaticAberration ? 1 : 0, post ? pp.ToneMapOperator : 0) };
 			vkCmdPushConstants(cmd, r.PostLayout, VK_SHADER_STAGE_FRAGMENT_BIT, 0, sizeof(push), &push);
 			vkCmdDraw(cmd, 3, 1, 0, 0);
 		}

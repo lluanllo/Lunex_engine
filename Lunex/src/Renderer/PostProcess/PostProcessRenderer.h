@@ -57,6 +57,27 @@ namespace Lunex {
 		float SSRThickness = 0.15f;// world units
 		int   SSRMaxSteps = 64;
 		float SSRMaxRoughness = 0.6f;
+
+		// Emissive materials light the scene (area light per emissive mesh)
+		bool  EmissiveLighting = true;
+		float EmissiveLightIntensity = 1.0f;
+
+		// Screen-space global illumination (one bounce of the visible scene)
+		bool  EnableSSGI = false;
+		float SSGIIntensity = 1.0f;
+		float SSGIRadius = 4.0f;        // world units
+		int   SSGIRays = 2;             // per pixel and frame
+
+		// Bloom source: 0 = everything bright, 1 = only lights (emission, bright sky, particles)
+		int   BloomSource = 1;
+
+		// Lens flares of the bloom sources
+		bool  EnableLensFlare = false;
+		float LensFlareIntensity = 0.5f;
+		int   LensFlareGhosts = 5;
+		float LensFlareHalo = 0.45f;       // halo radius (fraction of the screen)
+		float LensFlareDistortion = 2.0f;  // color fringes
+		float LensFlareStreaks = 0.5f;     // anamorphic streak strength
 	};
 
 	/**
@@ -118,6 +139,8 @@ namespace Lunex {
 		static void CreateBloomResources(uint32_t width, uint32_t height);
 		static void CreateFrameResources(uint32_t width, uint32_t height, uint32_t sceneFormat);
 		static void ExecuteSSR(uint32_t width, uint32_t height);
+		static void ExecuteSSGI(uint32_t width, uint32_t height);
+		static void ExecuteLensFlare(uint32_t width, uint32_t height);
 };
 
 } // namespace Lunex

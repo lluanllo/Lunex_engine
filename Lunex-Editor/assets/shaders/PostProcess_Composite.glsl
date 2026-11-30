@@ -29,6 +29,7 @@ layout(location = 0) in vec2 v_TexCoords;
 layout(binding = 0) uniform sampler2D u_SceneColor;
 layout(binding = 1) uniform sampler2D u_BloomTexture;
 layout(binding = 2) uniform sampler2D u_SSRTexture;
+layout(binding = 3) uniform sampler2D u_FlareTexture;
 
 // ============ UNIFORMS (packed in UBO for SPIR-V) ============
 layout(std140, binding = 0) uniform CompositeParams {
@@ -48,6 +49,10 @@ layout(std140, binding = 0) uniform CompositeParams {
 	float u_Exposure;
 	float u_Gamma;
 	int   u_EnableSSR;
+	float u_FlareIntensity;   // 0 = off
+	float u_CompPad0;
+	float u_CompPad1;
+	float u_CompPad2;
 };
 
 // ============ TONE MAP FUNCTIONS ============
@@ -158,6 +163,9 @@ void main() {
 		vec3 bloom = texture(u_BloomTexture, v_TexCoords).rgb;
 		color += bloom * u_BloomIntensity;
 	}
+
+	// Lens flare
+	if (u_FlareIntensity > 0.0) color += texture(u_FlareTexture, v_TexCoords).rgb * u_FlareIntensity;
 
 	// Exposure
 	color *= u_Exposure;

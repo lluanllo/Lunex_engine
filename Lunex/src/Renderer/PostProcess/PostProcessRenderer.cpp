@@ -50,6 +50,8 @@ namespace Lunex {
 		float Exposure;
 		float Gamma;
 		int   EnableSSR;
+		float FlareIntensity;
+		float _pad[3];
 	};
 
 	// UBO data matching shader layout(std140, binding = 0) uniform SSRParams
@@ -66,6 +68,24 @@ namespace Lunex {
 		float _pad1;
 	};
 
+	// UBO data matching PostProcess_SSGI.glsl
+	struct SSGIParamsUBO {
+		glm::mat4 View;
+		glm::mat4 Projection;
+		glm::mat4 PrevViewProj;
+		glm::vec4 Params;
+		glm::vec4 Texel;
+		int Mode;
+		int Rays;
+		int HistoryValid;
+		int _pad;
+	};
+
+	struct FlareParamsUBO {
+		glm::vec4 Flare;
+		glm::vec4 Screen;
+	};
+
 	struct PostProcessData {
 		bool Initialized = false;
 
@@ -76,12 +96,16 @@ namespace Lunex {
 		Ref<Shader> BloomUpsampleShader;
 		Ref<Shader> CompositeShader;
 		Ref<Shader> SSRShader;
+		Ref<Shader> SSGIShader;
+		Ref<Shader> FlareShader;
 
 		// ========== UNIFORM BUFFERS ==========
 		Ref<UniformBuffer> BloomDownUBO;
 		Ref<UniformBuffer> BloomUpUBO;
 		Ref<UniformBuffer> CompositeUBO;
 		Ref<UniformBuffer> SSRUBO;
+		Ref<UniformBuffer> SSGIUBO;
+		Ref<UniformBuffer> FlareUBO;
 
 		// ========== FRAME RESOURCES ==========
 		// Copy of the scene color: effects read from here while writing the real target
@@ -89,6 +113,12 @@ namespace Lunex {
 		uint32_t SceneCopyTex = 0;
 		uint32_t SceneCopyFormat = 0;
 		uint32_t SSRTex = 0;
+		uint32_t GITex[4] = {};          // trace, history x2, filter (half resolution)
+		uint32_t GIWidth = 0, GIHeight = 0;
+		bool GIHistoryValid = false;
+		uint32_t GIFrame = 0;
+		glm::mat4 GIPrevViewProj = glm::mat4(1.0f);
+		uint32_t FlareTex = 0, FlareWidth = 0, FlareHeight = 0;
 		uint32_t FrameWidth = 0;
 		uint32_t FrameHeight = 0;
 		PostProcessFrameInputs Inputs;
@@ -141,11 +171,20 @@ namespace Lunex {
 		if (!s_Data.CompositeShader || !s_Data.CompositeShader->IsValid())
 			LNX_LOG_ERROR("PostProcessRenderer: Failed to compile PostProcess_Composite shader!");
 
+		s_Data.SSGIShader = Shader::Create("assets/shaders/PostProcess_SSGI.glsl");
+		s_Data.FlareShader = Shader::Create("assets/shaders/PostProcess_LensFlare.glsl");
+		if (!s_Data.SSGIShader || !s_Data.SSGIShader->IsValid())
+			LNX_LOG_ERROR("PostProcessRenderer: Failed to compile PostProcess_SSGI shader!");
+		if (!s_Data.FlareShader || !s_Data.FlareShader->IsValid())
+			LNX_LOG_ERROR("PostProcessRenderer: Failed to compile PostProcess_LensFlare shader!");
+
 		// Create UBOs (binding 0 for each shader - they are separate programs)
 		s_Data.BloomDownUBO = UniformBuffer::Create(sizeof(BloomDownParamsUBO), 0);
 		s_Data.BloomUpUBO   = UniformBuffer::Create(sizeof(BloomUpParamsUBO), 0);
 		s_Data.CompositeUBO = UniformBuffer::Create(sizeof(CompositeParamsUBO), 0);
 		s_Data.SSRUBO       = UniformBuffer::Create(sizeof(SSRParamsUBO), 0);
+		s_Data.SSGIUBO      = UniformBuffer::Create(sizeof(SSGIParamsUBO), 0);
+		s_Data.FlareUBO     = UniformBuffer::Create(sizeof(FlareParamsUBO), 0);
 
 		// Create full-screen quad (same as DeferredRenderer)
 		float quadVertices[] = {
@@ -193,6 +232,8 @@ namespace Lunex {
 
 		if (s_Data.SceneCopyTex) { glDeleteTextures(1, &s_Data.SceneCopyTex); s_Data.SceneCopyTex = 0; }
 		if (s_Data.SSRTex)       { glDeleteTextures(1, &s_Data.SSRTex);       s_Data.SSRTex = 0; }
+		for (auto& tex : s_Data.GITex) if (tex) { glDeleteTextures(1, &tex); tex = 0; }
+		if (s_Data.FlareTex)     { glDeleteTextures(1, &s_Data.FlareTex);     s_Data.FlareTex = 0; }
 
 		s_Data.Initialized = false;
 		LNX_LOG_INFO("PostProcessRenderer shutdown");
@@ -308,6 +349,104 @@ namespace Lunex {
 	}
 
 	// ============================================================================
+	// SSGI
+	// ============================================================================
+
+	void PostProcessRenderer::ExecuteSSGI(uint32_t width, uint32_t height) {
+		const auto& in = s_Data.Inputs;
+		if (!s_Data.SSGIShader || !s_Data.SSGIShader->IsValid()) return;
+		if (!in.NormalRoughnessTex || !in.PositionSpecularTex || !in.DepthTex || !in.AlbedoMetallicTex) return;
+		const uint32_t w = std::max(1u, width / 2), h = std::max(1u, height / 2);
+		if (w != s_Data.GIWidth || h != s_Data.GIHeight || !s_Data.GITex[0]) {
+			for (auto& tex : s_Data.GITex) {
+				if (tex) glDeleteTextures(1, &tex);
+				glCreateTextures(GL_TEXTURE_2D, 1, &tex);
+				glTextureStorage2D(tex, 1, GL_RGBA16F, w, h);
+				glTextureParameteri(tex, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+				glTextureParameteri(tex, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+				glTextureParameteri(tex, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+				glTextureParameteri(tex, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+			}
+			s_Data.GIWidth = w;
+			s_Data.GIHeight = h;
+			s_Data.GIHistoryValid = false;
+		}
+
+		glBindFramebuffer(GL_FRAMEBUFFER, s_Data.BloomFBO);
+		glNamedFramebufferDrawBuffer(s_Data.BloomFBO, GL_COLOR_ATTACHMENT0);
+		glDisable(GL_DEPTH_TEST);
+		glDisable(GL_BLEND);
+		s_Data.SSGIShader->Bind();
+		glBindTextureUnit(1, in.NormalRoughnessTex);
+		glBindTextureUnit(2, in.AlbedoMetallicTex);
+		glBindTextureUnit(3, in.PositionSpecularTex);
+		glBindTextureUnit(4, in.DepthTex);
+
+		SSGIParamsUBO params{};
+		params.View = in.View;
+		params.Projection = in.Projection;
+		params.PrevViewProj = s_Data.GIPrevViewProj;
+		params.Params = glm::vec4(std::max(s_Data.Config.SSGIRadius, 0.1f), s_Data.Config.SSGIIntensity, static_cast<float>(s_Data.GIFrame++ & 1023), 1.0f);
+		params.Texel = glm::vec4(1.0f / w, 1.0f / h, 0.0f, 0.0f);
+		params.Rays = std::clamp(s_Data.Config.SSGIRays, 1, 8);
+		params.HistoryValid = s_Data.GIHistoryValid ? 1 : 0;
+		auto pass = [&](int mode, uint32_t target, uint32_t source, uint32_t tw, uint32_t th, float step) {
+			params.Mode = mode;
+			params.Params.w = step;
+			s_Data.SSGIUBO->SetData(&params, sizeof(params));
+			glNamedFramebufferTexture(s_Data.BloomFBO, GL_COLOR_ATTACHMENT0, target, 0);
+			glViewport(0, 0, tw, th);
+			glBindTextureUnit(0, source);
+			DrawFullScreenQuad();
+		};
+		pass(0, s_Data.GITex[0], s_Data.SceneCopyTex, w, h, 1.0f);
+		glBindTextureUnit(5, s_Data.GITex[1]);
+		pass(1, s_Data.GITex[2], s_Data.GITex[0], w, h, 1.0f);
+		std::swap(s_Data.GITex[1], s_Data.GITex[2]);   // [1] = newest history
+		pass(2, s_Data.GITex[0], s_Data.GITex[1], w, h, 1.0f);
+		pass(2, s_Data.GITex[3], s_Data.GITex[0], w, h, 2.0f);
+		pass(2, s_Data.GITex[0], s_Data.GITex[3], w, h, 4.0f);
+		// Added onto the scene copy every later effect reads (its alpha, the bloom mask, stays)
+		glEnable(GL_BLEND);
+		glBlendFuncSeparate(GL_ONE, GL_ONE, GL_ZERO, GL_ONE);
+		pass(3, s_Data.SceneCopyTex, s_Data.GITex[0], width, height, 1.0f);
+		glDisable(GL_BLEND);
+		glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+		s_Data.GIHistoryValid = true;
+		s_Data.GIPrevViewProj = in.Projection * in.View;
+	}
+
+	// ============================================================================
+	// LENS FLARE
+	// ============================================================================
+
+	void PostProcessRenderer::ExecuteLensFlare(uint32_t width, uint32_t height) {
+		if (!s_Data.FlareShader || !s_Data.FlareShader->IsValid() || s_Data.BloomMips.empty()) return;
+		const uint32_t w = std::max(1u, width / 2), h = std::max(1u, height / 2);
+		if (w != s_Data.FlareWidth || h != s_Data.FlareHeight || !s_Data.FlareTex) {
+			if (s_Data.FlareTex) glDeleteTextures(1, &s_Data.FlareTex);
+			glCreateTextures(GL_TEXTURE_2D, 1, &s_Data.FlareTex);
+			glTextureStorage2D(s_Data.FlareTex, 1, GL_R11F_G11F_B10F, w, h);
+			glTextureParameteri(s_Data.FlareTex, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+			glTextureParameteri(s_Data.FlareTex, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+			glTextureParameteri(s_Data.FlareTex, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+			glTextureParameteri(s_Data.FlareTex, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+			s_Data.FlareWidth = w;
+			s_Data.FlareHeight = h;
+		}
+		s_Data.FlareShader->Bind();
+		FlareParamsUBO params;
+		params.Flare = glm::vec4(static_cast<float>(std::clamp(s_Data.Config.LensFlareGhosts, 0, 12)), s_Data.Config.LensFlareHalo,
+			s_Data.Config.LensFlareDistortion, s_Data.Config.LensFlareStreaks);
+		params.Screen = glm::vec4(static_cast<float>(width) / static_cast<float>(std::max(height, 1u)), 0.0f, 0.0f, 0.0f);
+		s_Data.FlareUBO->SetData(&params, sizeof(params));
+		glNamedFramebufferTexture(s_Data.BloomFBO, GL_COLOR_ATTACHMENT0, s_Data.FlareTex, 0);
+		glViewport(0, 0, w, h);
+		glBindTextureUnit(0, s_Data.BloomMips[std::min<size_t>(4, s_Data.BloomMips.size() - 1)].TexID);
+		DrawFullScreenQuad();
+	}
+
+	// ============================================================================
 	// VIEWPORT RESIZE
 	// ============================================================================
 
@@ -348,7 +487,7 @@ namespace Lunex {
 				: glm::vec2((float)s_Data.BloomMips[i - 1].Size.x,
 							(float)s_Data.BloomMips[i - 1].Size.y);
 			downParams.Threshold = s_Data.Config.BloomThreshold;
-			downParams.ApplyThreshold = (i == 0) ? 1 : 0;
+			downParams.ApplyThreshold = (i == 0) ? (s_Data.Config.BloomSource == 1 ? 2 : 1) : 0;
 			s_Data.BloomDownUBO->SetData(&downParams, sizeof(BloomDownParamsUBO));
 
 			glBindTextureUnit(0, srcTexture);
@@ -356,6 +495,10 @@ namespace Lunex {
 
 			srcTexture = mip.TexID;
 		}
+
+		// Lens flare: from the downsampled lights, before the upsample spreads them
+		if (s_Data.Config.EnableLensFlare && s_Data.Config.LensFlareIntensity > 0.0f)
+			ExecuteLensFlare(width, height);
 
 		// ===== UPSAMPLE PASS (additive) =====
 		s_Data.BloomUpsampleShader->Bind();
@@ -407,6 +550,10 @@ namespace Lunex {
 						   width, height, 1);
 		const uint32_t sourceTex = s_Data.SceneCopyTex;
 
+		// ===== GLOBAL ILLUMINATION =====
+		if (s_Data.Config.EnableSSGI) ExecuteSSGI(width, height);
+		else s_Data.GIHistoryValid = false;
+
 		// ===== SSR =====
 		const bool hasSSR = s_Data.Config.EnableSSR;
 		if (hasSSR) {
@@ -414,7 +561,8 @@ namespace Lunex {
 		}
 
 		// Ensure bloom resources match viewport size
-		if (s_Data.Config.EnableBloom) {
+		const bool hasFlare = s_Data.Config.EnableLensFlare && s_Data.Config.LensFlareIntensity > 0.0f;
+		if (s_Data.Config.EnableBloom || hasFlare) {
 			if (width != s_Data.CurrentWidth || height != s_Data.CurrentHeight ||
 				s_Data.BloomMips.empty()) {
 				CreateBloomResources(width, height);
@@ -451,8 +599,13 @@ namespace Lunex {
 			glBindTextureUnit(1, s_Data.BloomMips[0].TexID);
 		}
 
+		const bool flareReady = hasFlare && s_Data.FlareTex != 0;
+		if (flareReady) glBindTextureUnit(3, s_Data.FlareTex);
+
 		// Upload composite UBO
 		CompositeParamsUBO compositeParams;
+		compositeParams.FlareIntensity = flareReady ? s_Data.Config.LensFlareIntensity : 0.0f;
+		compositeParams._pad[0] = compositeParams._pad[1] = compositeParams._pad[2] = 0.0f;
 		compositeParams.EnableBloom = hasBloom ? 1 : 0;
 		compositeParams.BloomIntensity = s_Data.Config.BloomIntensity;
 		compositeParams.EnableVignette = s_Data.Config.EnableVignette ? 1 : 0;

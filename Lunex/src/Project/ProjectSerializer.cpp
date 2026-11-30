@@ -87,6 +87,19 @@ namespace Lunex {
 			out << YAML::Key << "SSRThickness" << YAML::Value << pp.SSRThickness;
 			out << YAML::Key << "SSRMaxSteps" << YAML::Value << pp.SSRMaxSteps;
 			out << YAML::Key << "SSRMaxRoughness" << YAML::Value << pp.SSRMaxRoughness;
+			out << YAML::Key << "EmissiveLighting" << YAML::Value << pp.EmissiveLighting;
+			out << YAML::Key << "EmissiveLightIntensity" << YAML::Value << pp.EmissiveLightIntensity;
+			out << YAML::Key << "EnableSSGI" << YAML::Value << pp.EnableSSGI;
+			out << YAML::Key << "SSGIIntensity" << YAML::Value << pp.SSGIIntensity;
+			out << YAML::Key << "SSGIRadius" << YAML::Value << pp.SSGIRadius;
+			out << YAML::Key << "SSGIRays" << YAML::Value << pp.SSGIRays;
+			out << YAML::Key << "BloomSource" << YAML::Value << pp.BloomSource;
+			out << YAML::Key << "EnableLensFlare" << YAML::Value << pp.EnableLensFlare;
+			out << YAML::Key << "LensFlareIntensity" << YAML::Value << pp.LensFlareIntensity;
+			out << YAML::Key << "LensFlareGhosts" << YAML::Value << pp.LensFlareGhosts;
+			out << YAML::Key << "LensFlareHalo" << YAML::Value << pp.LensFlareHalo;
+			out << YAML::Key << "LensFlareDistortion" << YAML::Value << pp.LensFlareDistortion;
+			out << YAML::Key << "LensFlareStreaks" << YAML::Value << pp.LensFlareStreaks;
 out << YAML::EndMap;
 		}
 		
@@ -222,6 +235,19 @@ out << YAML::EndMap;
 				pp.SSRMaxSteps = ppNode["SSRMaxSteps"].as<int>();
 			if (ppNode["SSRMaxRoughness"])
 				pp.SSRMaxRoughness = ppNode["SSRMaxRoughness"].as<float>();
+			if (ppNode["EmissiveLighting"]) pp.EmissiveLighting = ppNode["EmissiveLighting"].as<bool>();
+			if (ppNode["EmissiveLightIntensity"]) pp.EmissiveLightIntensity = ppNode["EmissiveLightIntensity"].as<float>();
+			if (ppNode["EnableSSGI"]) pp.EnableSSGI = ppNode["EnableSSGI"].as<bool>();
+			if (ppNode["SSGIIntensity"]) pp.SSGIIntensity = ppNode["SSGIIntensity"].as<float>();
+			if (ppNode["SSGIRadius"]) pp.SSGIRadius = ppNode["SSGIRadius"].as<float>();
+			if (ppNode["SSGIRays"]) pp.SSGIRays = ppNode["SSGIRays"].as<int>();
+			if (ppNode["BloomSource"]) pp.BloomSource = ppNode["BloomSource"].as<int>();
+			if (ppNode["EnableLensFlare"]) pp.EnableLensFlare = ppNode["EnableLensFlare"].as<bool>();
+			if (ppNode["LensFlareIntensity"]) pp.LensFlareIntensity = ppNode["LensFlareIntensity"].as<float>();
+			if (ppNode["LensFlareGhosts"]) pp.LensFlareGhosts = ppNode["LensFlareGhosts"].as<int>();
+			if (ppNode["LensFlareHalo"]) pp.LensFlareHalo = ppNode["LensFlareHalo"].as<float>();
+			if (ppNode["LensFlareDistortion"]) pp.LensFlareDistortion = ppNode["LensFlareDistortion"].as<float>();
+			if (ppNode["LensFlareStreaks"]) pp.LensFlareStreaks = ppNode["LensFlareStreaks"].as<float>();
 
 			LNX_LOG_INFO("Loaded post-processing preferences from project");
 		}

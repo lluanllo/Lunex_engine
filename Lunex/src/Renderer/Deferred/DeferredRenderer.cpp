@@ -748,7 +748,7 @@ namespace Lunex {
 			if (!runtime || !item.Mesh || !item.Mesh->MeshModel) continue;
 			if (item.Blended) {
 				glEnable(GL_BLEND);
-				glBlendFunci(0, GL_ONE, GL_ONE_MINUS_SRC_ALPHA);   // premultiplied
+				glBlendFuncSeparatei(0, GL_ONE, GL_ONE_MINUS_SRC_ALPHA, GL_ZERO, GL_ONE);   // premultiplied; target alpha (bloom mask) kept
 				glDepthMask(GL_FALSE);
 			}
 			else {
