@@ -298,7 +298,8 @@ namespace Lunex {
 				EndSettingsPanel();
 			}
 			if (BeginSettingsPanel("Path Tracer Acceleration")) {
-				changed |= PropertyCheckbox("Split Paths", pt.SplitPaths, "First surfaces, bounces and what is left to shade in passes of their own (one sample per pixel). The image is the same");
+				changed |= PropertyCheckbox("Split Paths", pt.SplitPaths, "First surfaces, bounces and what is left to shade in passes of their own. The image is the same");
+				changed |= PropertyCheckbox("Light Tree", pt.LightTree, "Emissive meshes are chosen by power and distance: less noise with lamps in many rooms");
 				changed |= PropertyCheckbox("Opacity Micromaps", pt.OpacityMicromaps, "Alpha tested surfaces: the opacity goes into the structure the rays go through (restart to remove them)");
 				changed |= PropertyCheckbox("Refine Thin Triangles", pt.RefineSlivers, "Long thin triangles are cut for the rays, the surface is the same (meshes loaded from now on)");
 				changed |= PropertyCheckbox("Measure Traversal", pt.TraversalProbe, "GPU time of the rays alone, in benchmarks (costs three more rays per pixel)");

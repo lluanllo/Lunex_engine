@@ -26,7 +26,7 @@ namespace Lunex {
 		float LightRadius = 0.03f;        // softness of point / spot shadows (world units)
 		bool  InvocationReorder = true;   // NVIDIA SER
 		int   ReorderPolicy = 0;          // 0 = measured while running (only where it pays), 1 = always
-		bool  SplitPaths = true;          // first surfaces, bounces and what is left to shade in passes of their own (one sample per pixel)
+		bool  SplitPaths = true;          // first surfaces, bounces and what is left to shade in passes of their own
 		int   SplitBatch = 0;             // samples per pixel traced at once by the split passes (memory grows with it); 0 = automatic
 		bool  SplitShare = true;          // samples traced at once share the surface they see
 		bool  RefineSlivers = true;       // long thin triangles are cut for the rays (same surface); when a mesh is loaded
