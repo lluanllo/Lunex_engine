@@ -1402,6 +1402,7 @@ namespace Lunex {
 		const uint32_t spp = static_cast<uint32_t>(std::clamp(cfg.SamplesPerPixel, 1, 16));
 		const bool done = accumulate && v.Accumulated >= static_cast<uint32_t>(std::max(cfg.MaxSamples, 16));
 		const bool useCache = cfg.RadianceCache && (!accumulate || cfg.CacheWhenStill) && in.Projection[3][3] < 0.5f;
+		const bool through = cfg.FilterThrough && cfg.Denoise && !accumulate && cfg.DebugView == 0 && in.Projection[3][3] < 0.5f;
 		const bool lensTrace = lens && (accumulate || !cfg.Denoise);
 
 		// ---- Frame data ----
@@ -1425,7 +1426,7 @@ namespace Lunex {
 		const int parity = static_cast<int>(v.FrameIndex & 1);
 		f.Counts = glm::ivec4(static_cast<int>(in.PunctualCount), static_cast<int>(emissiveCount), static_cast<int>(in.LightCount), parity);
 		f.Quality = glm::ivec4(std::clamp(accumulate || !cfg.Progressive ? cfg.MaxBounces : std::min(cfg.MaxBounces, cfg.RealtimeBounces), 1, 32), static_cast<int>(spp), (cfg.TintedShadows ? kFlagTintedShadows : 0) | (in.EmissiveLighting ? 0 : kFlagNoEmissiveLight) |
-			(cfg.FilterTemporal ? 256 : 0) | (cfg.FilterReproject ? 512 : 0) | (cfg.FilterReject ? 1024 : 0) | (cfg.FilterSpatial ? 2048 : 0) | (cfg.FilterVariance ? 4096 : 0) | (cfg.FilterTaa ? 8192 : 0) | (cfg.AntiLag ? 16384 : 0) | (cfg.StrictHistory ? 32768 : 0) | (useCache ? 65536 : 0) | (cfg.CacheSkipShading ? 131072 : 0) | (caustics ? 262144 : 0), cfg.DebugView);
+			(cfg.FilterTemporal ? 256 : 0) | (cfg.FilterReproject ? 512 : 0) | (cfg.FilterReject ? 1024 : 0) | (cfg.FilterSpatial ? 2048 : 0) | (cfg.FilterVariance ? 4096 : 0) | (cfg.FilterTaa ? 8192 : 0) | (cfg.AntiLag ? 16384 : 0) | (cfg.StrictHistory ? 32768 : 0) | (useCache ? 65536 : 0) | (cfg.CacheSkipShading ? 131072 : 0) | (caustics ? 262144 : 0) | (through ? 524288 : 0), cfg.DebugView);
 		f.Params = glm::vec4(cfg.ClampIndirect, std::cos(glm::radians(std::max(cfg.SunAngle, 0.0f) * 0.5f)), std::max(cfg.LightRadius, 0.0f), in.EmissiveIntensity);
 		f.Size = glm::vec4(static_cast<float>(W), static_cast<float>(H), 1.0f / W, 1.0f / H);
 		f.Out = glm::vec4(static_cast<float>(in.Width), static_cast<float>(in.Height), 1.0f / in.Width, 1.0f / in.Height);

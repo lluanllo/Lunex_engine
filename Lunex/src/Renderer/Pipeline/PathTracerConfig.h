@@ -47,6 +47,7 @@ namespace Lunex {
 		bool  FilterSpatial = true;       // wavelet passes
 		bool  FilterVariance = true;      // guided by the variance (off: fixed strength)
 		bool  FilterTaa = true;
+		bool  FilterThrough = true;       // behind clean glass and in mirrors the filter works on what is seen there
 		bool  FilterWide = false;         // 5 x 5 taps per wavelet pass instead of 3 x 3
 		int   FilterPasses = 4;
 		bool  StrictHistory = true;       // history only of the same object and plane
@@ -61,7 +62,7 @@ namespace Lunex {
 	#define LNX_PATH_TRACER_FIELDS(X) \
 		X(MaxBounces) X(RealtimeBounces) X(SamplesPerPixel) X(MaxSamples) X(RenderScale) X(MovingScale) X(Denoise) X(Progressive) X(ClampIndirect) \
 		X(TintedShadows) X(SunAngle) X(LightRadius) X(InvocationReorder) X(DebugView) \
-		X(FilterTemporal) X(FilterReproject) X(FilterReject) X(FilterSpatial) X(FilterVariance) X(FilterTaa) X(CountRays) X(FilterDetail) \
+		X(FilterTemporal) X(FilterReproject) X(FilterReject) X(FilterSpatial) X(FilterVariance) X(FilterTaa) X(FilterThrough) X(CountRays) X(FilterDetail) \
 		X(FilterWide) X(FilterPasses) X(StrictHistory) X(AntiLag) X(AntiLagThreshold) X(HistoryFrames) \
 		X(OneShadowRay) X(Caustics) X(CausticPhotons) X(CausticRadius) X(CausticLimit) X(RadianceCache) X(CacheWhenStill) X(CacheSkipShading) X(CacheVoxelPixels) X(CacheMinSamples) X(CacheHistory)
 
