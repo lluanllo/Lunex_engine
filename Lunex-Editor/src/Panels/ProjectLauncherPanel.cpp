@@ -176,6 +176,43 @@ namespace Lunex {
 	}
 
 	// ============================================================================
+	// VERSION CONTROL
+	// ============================================================================
+
+	void ProjectLauncherPanel::SelectGitProject() {
+		if (m_Selected < 0 && !m_Recent.empty()) m_Selected = 0;
+		if (m_Selected < 0 || m_Selected >= static_cast<int>(m_Recent.size()) || !m_Recent[m_Selected].Exists) return;
+		const auto& p = m_Recent[m_Selected];
+		m_Git.SetProject(p.ProjectFile.parent_path(), p.Name);
+		m_Git.UnsavedHint = p.ProjectFile == m_EditorProject ? m_UnsavedHint : std::string();
+		m_Git.OnFilesChanged = [this, file = p.ProjectFile] { if (file == m_EditorProject) m_ReloadEditor = true; };
+		m_Git.Refresh();
+	}
+
+	void ProjectLauncherPanel::OpenVersionControl(const std::filesystem::path& projectFile, const std::string& unsavedHint) {
+		AddRecentProject(projectFile);
+		m_IsOpen = true;
+		m_CommandLineChecked = true;
+		m_Section = Section::Git;
+		m_Selected = 0;
+		m_EditorProject = m_Recent.empty() ? projectFile : m_Recent[0].ProjectFile;
+		m_UnsavedHint = unsavedHint;
+		m_ReloadEditor = false;
+		m_Thumbnails.clear();
+		SelectGitProject();
+	}
+
+	void ProjectLauncherPanel::DrawGitSection() {
+		const bool hasProject = m_Selected >= 0 && m_Selected < static_cast<int>(m_Recent.size()) && m_Recent[m_Selected].Exists;
+		if (!hasProject) {
+			ImGui::SetCursorPos(ImVec2(32.0f, 24.0f));
+			ImGui::TextColored(TextMuted(), "Choose a project on the left.");
+			return;
+		}
+		m_Git.Draw();
+	}
+
+	// ============================================================================
 	// UI
 	// ============================================================================
 
@@ -253,6 +290,7 @@ namespace Lunex {
 		switch (m_Section) {
 			case Section::Projects: DrawProjectsSection(openRequest, removeRequest); break;
 			case Section::Create:   DrawCreateSection(); break;
+			case Section::Git:      DrawGitSection(); break;
 			case Section::Versions: DrawVersionsSection(); break;
 		}
 		ImGui::EndChild();
@@ -306,6 +344,7 @@ namespace Lunex {
 			if (ImGui::Button(label, ImVec2(w, 32.0f))) {
 				m_Section = section;
 				if (section == Section::Versions) RefreshVersions();
+				if (section == Section::Git) SelectGitProject();
 				m_CreateError.clear();
 			}
 			ImGui::PopStyleVar();
@@ -318,7 +357,37 @@ namespace Lunex {
 		ImGui::Dummy(ImVec2(0, 6));
 		navItem("   Projects", Section::Projects);
 		navItem("   New Project", Section::Create);
-		navItem("   Versions", Section::Versions);
+		navItem("   Version Control", Section::Git);
+		navItem("   Local Snapshots", Section::Versions);
+
+		// Which project the history is of
+		if (m_Section == Section::Git || m_Section == Section::Versions) {
+			ImGui::Dummy(ImVec2(0, 10));
+			ImGui::TextColored(TextMuted(), "PROJECT");
+			ImGui::SetNextItemWidth(w);
+			const bool valid = m_Selected >= 0 && m_Selected < static_cast<int>(m_Recent.size());
+			if (ImGui::BeginCombo("##gitproject", valid ? m_Recent[m_Selected].Name.c_str() : "Choose...")) {
+				for (int i = 0; i < static_cast<int>(m_Recent.size()); i++) {
+					if (!m_Recent[i].Exists) continue;
+					ImGui::PushID(i);
+					if (ImGui::Selectable(m_Recent[i].Name.c_str(), i == m_Selected)) { m_Selected = i; if (m_Section == Section::Git) SelectGitProject(); else RefreshVersions(); }
+					ImGui::PopID();
+				}
+				ImGui::EndCombo();
+			}
+		}
+		// Opened from the editor
+		if (!m_EditorProject.empty()) {
+			ImGui::Dummy(ImVec2(0, 10));
+			if (AccentButton(m_ReloadEditor ? "Reload project" : "Back to the editor", ImVec2(w, 34.0f))) {
+				const auto project = m_EditorProject;
+				const bool reload = m_ReloadEditor;
+				m_EditorProject.clear();
+				m_ReloadEditor = false;
+				Close();
+				if (reload && m_OnOpenProject) m_OnOpenProject(project);
+			}
+		}
 
 		ImGui::Dummy(ImVec2(0, 18));
 		if (ImGui::Button("Open Project...", ImVec2(w, 32.0f)) && m_OnBrowseProject) m_OnBrowseProject();
@@ -370,7 +439,8 @@ namespace Lunex {
 
 			if (ImGui::BeginPopupContextItem("##cardctx")) {
 				if (ImGui::MenuItem("Open", nullptr, false, p.Exists)) openRequest = i;
-				if (ImGui::MenuItem("Versions...", nullptr, false, p.Exists)) { m_Selected = i; m_Section = Section::Versions; RefreshVersions(); }
+				if (ImGui::MenuItem("Version control...", nullptr, false, p.Exists)) { m_Selected = i; m_Section = Section::Git; SelectGitProject(); }
+				if (ImGui::MenuItem("Local snapshots...", nullptr, false, p.Exists)) { m_Selected = i; m_Section = Section::Versions; RefreshVersions(); }
 				ImGui::Separator();
 				if (ImGui::MenuItem("Remove from list")) removeRequest = i;
 				ImGui::EndPopup();
@@ -505,7 +575,7 @@ namespace Lunex {
 		ImGui::SetCursorPos(ImVec2(32.0f, 24.0f));
 		ImGui::BeginGroup();
 		ImGui::SetWindowFontScale(1.3f);
-		ImGui::TextUnformatted("Versions");
+		ImGui::TextUnformatted("Local Snapshots");
 		ImGui::SetWindowFontScale(1.0f);
 
 		const bool hasProject = m_Selected >= 0 && m_Selected < static_cast<int>(m_Recent.size()) && m_Recent[m_Selected].Exists;

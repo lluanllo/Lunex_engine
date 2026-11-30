@@ -42,7 +42,7 @@ namespace Lunex {
 		
 		// Other callbacks
 		void SetOnExitCallback(const std::function<void()>& callback) { m_OnExit = callback; }
-		std::function<void()> OnUndo, OnRedo, OnOpenHistory, OnOpenAudio;
+		std::function<void()> OnUndo, OnRedo, OnOpenHistory, OnOpenAudio, OnOpenVersionControl;
 		std::function<bool()> CanUndo, CanRedo;
 		void SetOnOpenInputSettingsCallback(const std::function<void()>& callback) { m_OnOpenInputSettings = callback; }
 		void SetOnOpenJobSystemPanelCallback(const std::function<void()>& callback) { m_OnOpenJobSystemPanel = callback; }
