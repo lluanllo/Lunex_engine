@@ -94,6 +94,30 @@ namespace Lunex::Blueprint::Detail {
 		}
 		pure("BP.MousePosition", "Mouse Position", "Input Devices", 160.0f, {}, { P("Position", PinType::Vec3), P("X", PinType::Float), P("Y", PinType::Float) },
 			[](Exec& x, const Node& n) { const auto [mx, my] = Input::GetMousePosition(); x.SetV(n, "Position", { mx, my, 0.0f }); x.SetF(n, "X", mx); x.SetF(n, "Y", my); });
+		pure("BP.MouseDelta", "Mouse Delta", "Input Devices", 150.0f, {}, { P("X", PinType::Float), P("Y", PinType::Float) },
+			[](Exec& x, const Node& n) { const auto [dx, dy] = Input::GetMouseDelta(); const bool on = Input::IsCursorLocked(); x.SetF(n, "X", on ? dx : 0.0f); x.SetF(n, "Y", on ? dy : 0.0f); })
+			.Description = "Movement of the mouse this frame in pixels, while the mouse is locked";
+		action("BP.LockMouse", "Lock Mouse", "Input Devices", 150.0f, { P("Locked", PinType::Bool, glm::vec4(1.0f)) }, {}, [](Exec& x, const Node& n) { Input::SetCursorLocked(x.B(n, "Locked")); })
+			.Description = "Hides the cursor and keeps it in the window (Escape gives it back in the editor, a click on the viewport takes it again)";
+		pure("BP.IsMouseLocked", "Is Mouse Locked", "Input Devices", 160.0f, {}, { P("Locked", PinType::Bool) }, [](Exec& x, const Node& n) { x.SetB(n, "Locked", Input::IsCursorLocked()); });
+		action("BP.MoveCharacter", "Move Character", "Physics", 190.0f, { Target(), P("Direction", PinType::Vec3), PF("Speed", 0.0f) }, {}, [](Exec& x, const Node& n) {
+			auto* c = Get<CharacterController3DComponent>(x.E(n));
+			if (!c) return;
+			glm::vec3 d = x.V3(n, "Direction");
+			d.y = 0.0f;
+			const float l = glm::length(d), speed = x.F(n, "Speed");
+			c->MoveInput = d * ((speed > 0.0f ? speed : c->MoveSpeed) / std::max(l, 1.0f));
+		}).Description = "Horizontal direction in the world (up to length 1), every frame. Speed 0: the one of the component";
+		action("BP.JumpCharacter", "Jump Character", "Physics", 180.0f, { Target(), PF("Speed", 0.0f) }, {}, [](Exec& x, const Node& n) {
+			if (auto* c = Get<CharacterController3DComponent>(x.E(n))) c->JumpRequest = x.F(n, "Speed") > 0.0f ? x.F(n, "Speed") : c->JumpForce;
+		}).Description = "From the ground (or just after leaving it). Speed 0: the one of the component";
+		pure("BP.GetCharacter", "Get Character", "Physics", 170.0f, { Target() }, { P("Grounded", PinType::Bool), P("Velocity", PinType::Vec3), P("Speed", PinType::Float), P("Ground Normal", PinType::Vec3) }, [](Exec& x, const Node& n) {
+			auto* c = Get<CharacterController3DComponent>(x.E(n));
+			x.SetB(n, "Grounded", c && c->IsGrounded);
+			x.SetV(n, "Velocity", c ? c->Velocity : glm::vec3(0.0f));
+			x.SetF(n, "Speed", c ? glm::length(glm::vec2(c->Velocity.x, c->Velocity.z)) : 0.0f);
+			x.SetV(n, "Ground Normal", c ? c->GroundNormal : glm::vec3(0.0f, 1.0f, 0.0f));
+		});
 		def("BP.OnUIClicked", "On UI Clicked", "Events", 180.0f, [](Node& n) { n.Inputs = { Str("Element", "Button") }; n.Outputs = { FlowOut() }; },
 			[](Exec& x, const Node& n, const std::string&) { const auto* e = UISystem::Find(*x.SceneRef, x.S(n, "Element")); if (e && e->Clicked) x.Then(n); });
 		def("BP.OnUIChanged", "On UI Changed", "Events", 180.0f, [](Node& n) { n.Inputs = { Str("Element", "Slider") }; n.Outputs = { FlowOut(), P("Value", PinType::Float), P("Checked", PinType::Bool), P("Text", PinType::String) }; },

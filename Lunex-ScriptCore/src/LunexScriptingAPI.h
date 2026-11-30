@@ -428,6 +428,15 @@ namespace Lunex {
         void (*AudioSetSnapshot)(const char* name, float seconds);
         bool (*AudioLoadBank)(const char* name);
         void (*AudioUnloadBank)(const char* name);
+
+        // Characters (CharacterController3DComponent), mouse. (Scripts built before these were here do not see them)
+        void (*CharacterMove)(void* entity, const float* xyz, float speed);
+        void (*CharacterJump)(void* entity, float speed);
+        bool (*CharacterIsGrounded)(void* entity);
+        void (*CharacterGetVelocity)(void* entity, float* xyz);
+        void (*LockMouse)(bool locked);
+        bool (*IsMouseLocked)();
+        void (*GetMouseDelta)(float* x, float* y);
     };
 
     // Materials of an entity: changes are local to that entity (the asset is untouched).
@@ -715,6 +724,27 @@ namespace Lunex {
         void* m_Entity;
     };
 
+    // ========================================================================
+    // CHARACTER API - character.Move(direction) every frame, character.Jump()...
+    // ========================================================================
+
+    class CharacterAPI {
+    public:
+        CharacterAPI() : m_Context(nullptr), m_Entity(nullptr) {}
+        CharacterAPI(EngineContext* ctx, void* entity) : m_Context(ctx), m_Entity(entity) {}
+
+        // Horizontal direction in the world, every frame (speed 0: the one of the component)
+        void Move(const Vec3& direction, float speed = 0.0f) { const float d[3] = { direction.x, direction.y, direction.z }; if (S()) S()->CharacterMove(m_Entity, d, speed); }
+        void Jump(float speed = 0.0f)           { if (S()) S()->CharacterJump(m_Entity, speed); }
+        bool IsGrounded()                       { return S() && S()->CharacterIsGrounded(m_Entity); }
+        Vec3 GetVelocity()                      { float v[3] = { 0, 0, 0 }; if (S()) S()->CharacterGetVelocity(m_Entity, v); return Vec3(v[0], v[1], v[2]); }
+
+    private:
+        const GameServices* S() const;   // (EngineContext is defined below)
+        EngineContext* m_Context;
+        void* m_Entity;
+    };
+
     class DebugAPI {
     public:
         DebugAPI() : m_Context(nullptr) {}
@@ -866,6 +896,10 @@ namespace Lunex {
         const GameServices* s = m_Context ? m_Context->services : nullptr;
         return s && s->Size >= sizeof(GameServices) ? s : nullptr;   // older engine: no audio
     }
+    inline const GameServices* CharacterAPI::S() const {
+        const GameServices* s = m_Context ? m_Context->services : nullptr;
+        return s && s->Size >= sizeof(GameServices) ? s : nullptr;
+    }
     inline const GameServices* SaveAPI::S() const { return m_Context ? m_Context->services : nullptr; }
 
     // ========================================================================
@@ -914,6 +948,7 @@ namespace Lunex {
             ui = UIAPI(ctx);
             save = SaveAPI(ctx);
             audio = AudioAPI(ctx, ctx ? ctx->CurrentEntity : nullptr);
+            character = CharacterAPI(ctx, ctx ? ctx->CurrentEntity : nullptr);
 
             // Start runs at load so RegisterVar() calls are visible in the inspector.
             // The m_Started guard makes sure it runs only once per play session
@@ -956,6 +991,7 @@ namespace Lunex {
         UIAPI ui;
         SaveAPI save;
         AudioAPI audio;
+        CharacterAPI character;
 
         // Seconds since last frame (valid inside Update)
         float deltaTime = 0.0f;
@@ -1001,6 +1037,15 @@ namespace Lunex {
         void Pause()    { SetTimeScale(0.0f); }
         void Resume()   { SetTimeScale(1.0f); }
         void QuitGame() { if (m_Context && m_Context->services) m_Context->services->QuitGame(); }
+
+        // ---------------- Mouse (first person cameras) ----------------
+        void LockMouse(bool locked = true) { if (auto* s = Services()) s->LockMouse(locked); }
+        bool IsMouseLocked()               { auto* s = Services(); return s && s->IsMouseLocked(); }
+        Vec2 GetMouseDelta()               { Vec2 d(0, 0); if (auto* s = Services()) s->GetMouseDelta(&d.x, &d.y); return d; }
+        const GameServices* Services() const {
+            const GameServices* s = m_Context ? m_Context->services : nullptr;
+            return s && s->Size >= sizeof(GameServices) ? s : nullptr;
+        }
 
         // ---------------- Joints / cloth of an entity ----------------
         bool IsJointBroken(void* entity = nullptr) { return m_Context && m_Context->services && m_Context->services->JointIsBroken(entity ? entity : m_Self); }

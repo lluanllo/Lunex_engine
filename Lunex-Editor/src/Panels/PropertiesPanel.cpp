@@ -2128,6 +2128,10 @@ namespace Lunex {
 			PropertyFloat("Move Speed", component.MoveSpeed, 0.1f, 0.0f, 100.0f, "Default movement speed (m/s)");
 			PropertyFloat("Jump Force", component.JumpForce, 0.1f, 0.0f, 50.0f, "Initial jump velocity (m/s)");
 			PropertyFloat("Gravity Scale", component.GravityScale, 0.01f, 0.0f, 10.0f, "Multiplier for gravity");
+			PropertyFloat("Ground Acceleration", component.GroundAcceleration, 0.1f, 0.1f, 100.0f, "How fast it reaches the speed it is asked for");
+			PropertyFloat("Air Acceleration", component.AirAcceleration, 0.1f, 0.0f, 100.0f, "The same in the air");
+			PropertyFloat("Push Mass", component.PushMass, 1.0f, 0.0f, 1000.0f, "Weight with which it pushes bodies and stands on them (kg)");
+			PropertyFloat("Coyote Time", component.CoyoteTime, 0.01f, 0.0f, 1.0f, "Seconds after leaving the ground when it may still jump");
 
 			ComponentDrawer::EndIndent();
 

@@ -147,6 +147,7 @@ namespace Lunex {
 			int m_GizmoType = -1;
 			
 			SceneState m_SceneState = SceneState::Edit;
+			bool m_MouseReleased = false;       // the game wants the mouse, Escape gave it back
 			
 			// Panels
 			SceneHierarchyPanel m_SceneHierarchyPanel;

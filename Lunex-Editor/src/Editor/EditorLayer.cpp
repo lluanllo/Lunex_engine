@@ -963,7 +963,7 @@ m_MenuBarPanel.SetOnOpenOutlinePreferencesCallback([this]() { m_OutlinePreferenc
 						auto& cameraComp = camera.GetComponent<CameraComponent>();
 						auto& transformComp = camera.GetComponent<TransformComponent>();
 						if (auto* renderSystem = m_ActiveScene->GetSystem<SceneRenderSystem>()) {
-							renderSystem->RenderPostLightingRuntime(cameraComp.Camera, transformComp.GetTransform());
+							renderSystem->RenderPostLightingRuntime(cameraComp.Camera, m_ActiveScene->GetWorldTransform(camera));
 						}
 					}
 
@@ -1268,6 +1268,12 @@ m_MenuBarPanel.SetOnOpenOutlinePreferencesCallback([this]() { m_OutlinePreferenc
 		if (Input::IsKeyPressed(Key::LeftAlt) || Input::IsKeyPressed(Key::RightAlt))
 			modifiers |= KeyModifiers::Alt;
 
+		// The game has the mouse: Escape gives it back to the editor, a click on the viewport takes it again
+		if (e.GetKeyCode() == Key::Escape && m_SceneState == SceneState::Play && Input::IsCursorLocked()) {
+			Input::SetCursorLocked(false);
+			m_MouseReleased = true;
+		}
+
 		// F = frame the selection (Unreal/Unity style)
 		if (e.GetKeyCode() == Key::F && modifiers == KeyModifiers::None && m_SceneState != SceneState::Play &&
 			m_ViewportPanel.IsViewportFocused() && !ImGui::GetIO().WantTextInput) {
@@ -1358,6 +1364,13 @@ m_MenuBarPanel.SetOnOpenOutlinePreferencesCallback([this]() { m_OutlinePreferenc
 		// ✅ PREVENT SELECTION when fly camera is active (right click held)
 		if (m_EditorCamera.IsFlyCameraActive()) {
 			return false; // Don't process clicks while flying
+		}
+
+		if (m_SceneState == SceneState::Play && Input::IsCursorLocked()) return false;
+		if (m_SceneState == SceneState::Play && m_MouseReleased && m_ViewportPanel.IsViewportHovered() && !UISystem::IsPointerOverUI()) {
+			m_MouseReleased = false;
+			Input::SetCursorLocked(true);
+			return false;
 		}
 
 		// ✅ MULTI-SELECTION RAY PICKING (Blender-style)
@@ -2084,6 +2097,7 @@ m_MenuBarPanel.SetOnOpenOutlinePreferencesCallback([this]() { m_OutlinePreferenc
 		else if (m_SceneState == SceneState::Simulate)
 			m_ActiveScene->OnSimulationStop();
 
+		m_MouseReleased = false;
 		m_SceneState = SceneState::Edit;
 		m_ActiveScene = m_EditorScene;
 		m_SceneHierarchyPanel.SetContext(m_ActiveScene);
