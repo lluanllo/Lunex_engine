@@ -101,6 +101,7 @@ namespace Lunex {
 			out << YAML::Key << "LensFlareDistortion" << YAML::Value << pp.LensFlareDistortion;
 			out << YAML::Key << "LensFlareStreaks" << YAML::Value << pp.LensFlareStreaks;
 			out << YAML::Key << "PathTracer" << YAML::Value << YAML::BeginMap;
+			out << YAML::Key << "Version" << YAML::Value << PathTracerConfig::kVersion;
 			#define LNX_X(f) out << YAML::Key << #f << YAML::Value << pp.PathTracer.f;
 			LNX_PATH_TRACER_FIELDS(LNX_X)
 			#undef LNX_X
@@ -257,6 +258,17 @@ namespace Lunex {
 				#define LNX_X(f) if (pt[#f]) pp.PathTracer.f = pt[#f].as<decltype(pp.PathTracer.f)>();
 				LNX_PATH_TRACER_FIELDS(LNX_X)
 				#undef LNX_X
+				if (!pt["Version"]) {
+					// Settings of the first versions that were never touched: the new default values
+					PathTracerConfig& c = pp.PathTracer;
+					const PathTracerConfig d;
+					if (c.RealtimeBounces == 3) c.RealtimeBounces = d.RealtimeBounces;
+					if (c.FilterWide) c.FilterWide = d.FilterWide;
+					if (c.AntiLagThreshold == 3.0f) c.AntiLagThreshold = d.AntiLagThreshold;
+					if (c.HistoryFrames == 32) c.HistoryFrames = d.HistoryFrames;
+					if (c.CacheHistory == 256) c.CacheHistory = d.CacheHistory;
+					c.RadianceCache = d.RadianceCache;
+				}
 				pp.PathTracer.DebugView = 0;   // (a project never opens in a debug view)
 			}
 

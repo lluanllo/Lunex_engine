@@ -302,6 +302,7 @@ namespace Lunex {
 				changed |= PropertyCheckbox("Temporal Accumulation", pt.FilterTemporal, "Parts of the filter, to see what each one does");
 				changed |= PropertyCheckbox("Reprojection", pt.FilterReproject, "Follow the motion of surfaces and camera");
 				changed |= PropertyCheckbox("History Rejection", pt.FilterReject, "Discard the history of other surfaces");
+				changed |= PropertyCheckbox("Filter Behind Glass", pt.FilterThrough, "The filter works on what clean glass and mirrors show");
 				changed |= PropertyCheckbox("Strict History", pt.StrictHistory, "History only of the same object, on the same plane");
 				changed |= PropertyCheckbox("Anti-Lag", pt.AntiLag, "Drops the history where the light has changed (moving shadows, moving lights)");
 				changed |= PropertyInt("History Frames", pt.HistoryFrames, 0.2f, 1, 128, "Longest history while something moves");
