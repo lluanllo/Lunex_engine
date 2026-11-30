@@ -25,6 +25,11 @@ namespace Lunex {
 		float SunAngle = 0.53f;           // angular diameter in degrees: softness of directional shadows
 		float LightRadius = 0.03f;        // softness of point / spot shadows (world units)
 		bool  InvocationReorder = true;   // NVIDIA SER
+		int   ReorderPolicy = 0;          // 0 = measured while running (only where it pays), 1 = always, experiments: 2 = material hint, 3 = after the first bounce, 4 = hit objects without reordering
+		bool  SplitPaths = true;          // first surfaces, bounces and what is left to shade in passes of their own (one sample per pixel)
+		bool  RefineSlivers = true;       // long thin triangles are cut for the rays (same surface); when a mesh is loaded
+		bool  SkipStillTlas = true;       // the top level structure is not built again when nothing in it changed
+		bool  TraversalProbe = false;     // GPU time of the traversal alone (costs three more rays per pixel)
 		int   DebugView = 0;              // see PathTracerDebugViews
 
 		bool  OneShadowRay = false;       // per vertex: the light chosen by its unshadowed contribution
@@ -66,7 +71,7 @@ namespace Lunex {
 	// Every field by name (project files, experiments)
 	#define LNX_PATH_TRACER_FIELDS(X) \
 		X(MaxBounces) X(RealtimeBounces) X(SamplesPerPixel) X(MaxSamples) X(RenderScale) X(MovingScale) X(Denoise) X(Progressive) X(ClampIndirect) \
-		X(TintedShadows) X(SunAngle) X(LightRadius) X(InvocationReorder) X(DebugView) \
+		X(TintedShadows) X(SunAngle) X(LightRadius) X(InvocationReorder) X(ReorderPolicy) X(SkipStillTlas) X(RefineSlivers) X(SplitPaths) X(TraversalProbe) X(DebugView) \
 		X(FilterTemporal) X(FilterReproject) X(FilterReject) X(FilterSpatial) X(FilterVariance) X(FilterTaa) X(FilterThrough) X(FilterDirect) X(CountRays) X(FilterDetail) \
 		X(FilterWide) X(FilterPasses) X(StrictHistory) X(AntiLag) X(AntiLagThreshold) X(HistoryFrames) \
 		X(OneShadowRay) X(ReuseDirect) X(Caustics) X(CausticPhotons) X(CausticRadius) X(CausticLimit) X(RadianceCache) X(CacheWhenStill) X(CacheSkipShading) X(CacheVoxelPixels) X(CacheMinSamples) X(CacheHistory)

@@ -1307,7 +1307,9 @@ void main() {
 			Buffer Dynamic[kFramesInFlight];
 			uint64_t DynamicVersion[kFramesInFlight] = {};
 			uint64_t IndexVersion = 0;
+			uint64_t Share = 0;                   // the buffers belong to every mesh with the same contents
 		};
+		struct SharedMesh { Buffer Vertices, Indices, Bones; uint64_t Key = 0; uint32_t Users = 0; };
 
 		// Host-visible per-frame buffer that grows on demand
 		struct DynamicBuffer {
@@ -1384,6 +1386,7 @@ void main() {
 			bool EnvLumDirty = true;
 
 			std::unordered_map<const Mesh*, GPUMesh> Meshes;
+			std::unordered_map<uint64_t, SharedMesh> SharedMeshes;   // by contents
 			uint64_t FrameCounter = 0;
 		};
 		Renderer& R() { static Renderer& r = *new Renderer(); return r; }   // leaked: outlives static destruction
@@ -2058,6 +2061,18 @@ void main() {
 		}
 
 		void DestroyMesh(GPUMesh& g) {
+			if (g.Share) {
+				auto& shared = R().SharedMeshes;
+				if (auto it = shared.find(g.Share); it != shared.end() && --it->second.Users == 0) {
+					DestroyBuffer(it->second.Vertices);
+					DestroyBuffer(it->second.Indices);
+					DestroyBuffer(it->second.Bones);
+					shared.erase(it);
+				}
+				g.Vertices = {}; g.Indices = {}; g.Bones = {};
+				g.Share = 0;
+				return;
+			}
 			bool dynamic = false;
 			for (Buffer& b : g.Dynamic) { dynamic |= b.Handle != VK_NULL_HANDLE; DestroyBuffer(b); }
 			if (!dynamic) DestroyBuffer(g.Vertices);   // (dynamic meshes: alias of one of the buffers above)
@@ -2094,6 +2109,27 @@ void main() {
 			return &g;
 		}
 
+		uint64_t ContentHash(const Mesh& mesh) {
+			uint64_t a = 1469598103934665603ull ^ mesh.GetVertices().size(), b = 0x9E3779B97F4A7C15ull ^ mesh.GetIndices().size();
+			auto mix = [&](const void* data, size_t size) {
+				const uint8_t* p = static_cast<const uint8_t*>(data);
+				for (size_t i = 0; i < size; i += 8) {
+					uint64_t v = 0;
+					std::memcpy(&v, p + i, std::min<size_t>(8, size - i));
+					a = (a ^ v) * 0x9E3779B97F4A7C15ull; a ^= a >> 29;
+					b = (b + v) * 0xC2B2AE3D27D4EB4Full; b ^= b >> 31;
+				}
+			};
+			for (const Vertex& v : mesh.GetVertices()) mix(&v, offsetof(Vertex, EntityID));
+			mix(mesh.GetIndices().data(), mesh.GetIndices().size() * sizeof(uint32_t));
+			const bool skinned = mesh.IsSkinned() && mesh.GetBoneIDs().size() == mesh.GetVertices().size();
+			if (skinned) {
+				mix(mesh.GetBoneIDs().data(), mesh.GetBoneIDs().size() * sizeof(glm::ivec4));
+				mix(mesh.GetBoneWeights().data(), mesh.GetBoneWeights().size() * sizeof(glm::vec4));
+			}
+			return (a ^ (b * 31)) | 1;
+		}
+
 		GPUMesh* GetMesh(const Mesh& mesh) {
 			auto& r = R();
 			auto it = r.Meshes.find(&mesh);
@@ -2113,6 +2149,17 @@ void main() {
 			if (it != r.Meshes.end()) { it->second.LastUsed = r.FrameCounter; return &it->second; }
 			if (mesh.GetVertices().empty() || mesh.GetIndices().empty()) return nullptr;
 			GPUMesh g;
+			// The same mesh in many entities: one copy (and one BVH). What the entity writes in its vertices does not count
+			g.Share = ContentHash(mesh);
+			g.IndexCount = static_cast<uint32_t>(mesh.GetIndices().size());
+			g.VertexCount = mesh.GetVertices().size();
+			g.LastUsed = r.FrameCounter;
+			SharedMesh& shared = r.SharedMeshes[g.Share];
+			if (shared.Users++ > 0) {
+				g.Vertices = shared.Vertices; g.Indices = shared.Indices; g.Bones = shared.Bones;
+				g.Key = shared.Key;
+				return &(r.Meshes[&mesh] = g);
+			}
 			g.Vertices = UploadStatic(mesh.GetVertices().data(), mesh.GetVertices().size() * sizeof(Vertex), VK_BUFFER_USAGE_VERTEX_BUFFER_BIT | RayTracingUsage());
 			g.Indices = UploadStatic(mesh.GetIndices().data(), mesh.GetIndices().size() * sizeof(uint32_t), VK_BUFFER_USAGE_INDEX_BUFFER_BIT | RayTracingUsage());
 			if (mesh.IsSkinned() && mesh.GetBoneIDs().size() == mesh.GetVertices().size()) {
@@ -2121,9 +2168,8 @@ void main() {
 				for (size_t i = 0; i < bones.size(); i++) bones[i] = { mesh.GetBoneIDs()[i], mesh.GetBoneWeights()[i] };
 				g.Bones = UploadStatic(bones.data(), bones.size() * sizeof(BoneVertex), VK_BUFFER_USAGE_VERTEX_BUFFER_BIT | RayTracingUsage());
 			}
-			g.IndexCount = static_cast<uint32_t>(mesh.GetIndices().size());
-			g.VertexCount = mesh.GetVertices().size();
-			g.LastUsed = r.FrameCounter;
+			shared.Vertices = g.Vertices; shared.Indices = g.Indices; shared.Bones = g.Bones;
+			shared.Key = g.Key;
 			return &(r.Meshes[&mesh] = g);
 		}
 
@@ -3314,7 +3360,7 @@ void main() {
 			if (tracedView) {
 				const VulkanPathTracer::Statistics& ts = tracer.GetStatistics();
 				if (mainView) { stats.Meshes = ts.Instances; stats.Triangles = ts.Triangles; stats.PathSamples = ts.Samples; stats.PathCompiling = ts.Compiling; stats.PathTraced = true;
-					stats.Path = { ts.BlasMs, ts.TlasMs, ts.TraceMs, ts.CacheMs, ts.CausticsMs, ts.TemporalMs, ts.AtrousMs, ts.ResolveMs, ts.RadianceRays, ts.ShadowRays, ts.SubsurfaceRays, ts.Callables, ts.Paths, ts.Bounces, ts.SavedRays }; }
+					stats.Path = { ts.BlasMs, ts.TlasMs, ts.TraceMs, ts.CacheMs, ts.CausticsMs, ts.TemporalMs, ts.AtrousMs, ts.ResolveMs, ts.RadianceRays, ts.ShadowRays, ts.SubsurfaceRays, ts.Callables, ts.Paths, ts.Bounces, ts.SavedRays, { ts.ProbeMs[0], ts.ProbeMs[1], ts.ProbeMs[2] }, ts.Arm, ts.Switches, ts.TlasSkipped }; }
 			}
 		}
 

@@ -201,6 +201,7 @@ namespace Lunex::RHI::Vk {
 				s12.runtimeDescriptorArray && s12.shaderSampledImageArrayNonUniformIndexing && s12.descriptorBindingPartiallyBound &&
 				s12.descriptorBindingSampledImageUpdateAfterBind && s12.scalarBlockLayout && q.features.shaderInt64 &&
 				q.features.shaderStorageImageReadWithoutFormat && q.features.shaderStorageImageWriteWithoutFormat;
+			m_TraceIndirect = m_RayTracing && rayPipeline.rayTracingPipelineTraceRaysIndirect;
 			m_InvocationReorder = m_RayTracing && reorderExtension && reorder.rayTracingInvocationReorder;
 			// Only what is used
 			acceleration.accelerationStructureCaptureReplay = VK_FALSE;

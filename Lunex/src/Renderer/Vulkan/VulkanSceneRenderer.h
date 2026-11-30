@@ -119,6 +119,9 @@ namespace Lunex {
 		struct PathTimes {
 			float Blas = 0, Tlas = 0, Trace = 0, Cache = 0, Caustics = 0, Temporal = 0, Atrous = 0, Resolve = 0;
 			uint64_t RadianceRays = 0, ShadowRays = 0, SubsurfaceRays = 0, Callables = 0, Paths = 0, Bounces = 0, SavedRays = 0;
+			float Probe[3] = {};             // traversal alone: camera, diffuse, shadow rays
+			int Arm = 0;                     // 1 = with invocation reordering
+			uint32_t Switches = 0, TlasSkipped = 0;
 		};
 		struct Statistics {
 			uint32_t DrawCalls = 0, ShadowDrawCalls = 0, Triangles = 0, Culled = 0, Meshes = 0, Lights = 0;
