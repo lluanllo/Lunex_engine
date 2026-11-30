@@ -138,6 +138,17 @@ namespace Lunex {
 		if (IsVulkan()) ImGui_ImplVulkan_NewFrame();
 		else ImGui_ImplOpenGL3_NewFrame();
 		ImGui_ImplGlfw_NewFrame();
+		// Every display gone (monitor asleep / unplugged, remote session): GLFW reports no monitor and
+		// ImGui's multi-viewport code asserts. Keep a monitor covering the main window until one returns.
+		ImGuiPlatformIO& platformIO = ImGui::GetPlatformIO();
+		if (platformIO.Monitors.Size == 0) {
+			const ImGuiViewport* main = ImGui::GetMainViewport();
+			ImGuiPlatformMonitor monitor;
+			monitor.MainPos = monitor.WorkPos = main->Pos;
+			monitor.MainSize = monitor.WorkSize = ImVec2(std::max(main->Size.x, 1.0f), std::max(main->Size.y, 1.0f));
+			monitor.DpiScale = 1.0f;
+			platformIO.Monitors.push_back(monitor);
+		}
 		ImGui::NewFrame();
 		ImGuizmo::BeginFrame();
 	}

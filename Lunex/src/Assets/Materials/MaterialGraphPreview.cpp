@@ -8,6 +8,7 @@
 #include "Renderer/VertexArray.h"
 #include "Renderer/FrameBuffer.h"
 #include "RHI/RHI.h"
+#include "Renderer/Vulkan/VulkanSceneRenderer.h"
 #include "Log/Log.h"
 
 #include <glad/glad.h>
@@ -88,13 +89,19 @@ void main() {
 
 	NodePreviewRenderer::NodePreviewRenderer(uint32_t tileSize) : m_TileSize(tileSize) {}
 
+	NodePreviewRenderer::~NodePreviewRenderer() {
+		if (RHI::GetCurrentAPI() == RHI::GraphicsAPI::Vulkan) VulkanSceneRenderer::Get().ReleaseNodePreviews(this);
+	}
+
+	static bool IsVulkan() { return RHI::GetCurrentAPI() == RHI::GraphicsAPI::Vulkan; }
+
 	bool NodePreviewRenderer::GetTile(ID node, uint32_t& textureID, glm::vec2& uv0, glm::vec2& uv1) const {
 		auto it = m_Index.find(node);
-		if (it == m_Index.end() || !m_Atlas || m_Rows == 0) return false;
+		if (it == m_Index.end() || m_Rows == 0 || (IsVulkan() ? m_VulkanAtlas == 0 : !m_Atlas)) return false;
 		const int i = it->second;
 		const float col = static_cast<float>(i % m_Cols), row = static_cast<float>(i / m_Cols);
 		const float W = static_cast<float>(m_Cols), H = static_cast<float>(m_Rows);
-		textureID = m_Atlas->GetColorAttachmentRendererID(0);
+		textureID = IsVulkan() ? m_VulkanAtlas : m_Atlas->GetColorAttachmentRendererID(0);
 		// GL textures are bottom-up: the top of the tile is the larger v
 		uv0 = { col / W, (row + 1.0f) / H };
 		uv1 = { (col + 1.0f) / W, row / H };
@@ -115,8 +122,12 @@ void main() {
 			LNX_LOG_WARN("Node previews: {0}", m_LastError);
 		}
 
-		// Shader: only when the structure changed
-		if (compiled.CodeHash != m_CodeHash) {
+		// Shader: only when the structure changed (Vulkan: the renderer builds its own pipeline)
+		if (IsVulkan()) {
+			m_CodeHash = compiled.CodeHash;
+			m_ShaderFailed = false;
+		}
+		else if (compiled.CodeHash != m_CodeHash) {
 			if (std::getenv("LUNEX_DUMP_GRAPH_CODE")) std::ofstream("Cache/PreviewGraphCode.glsl") << compiled.Code;
 			m_CodeHash = compiled.CodeHash;
 			char name[64];
@@ -145,8 +156,22 @@ void main() {
 	}
 
 	void NodePreviewRenderer::Render() {
-		if (!m_Shader) return;
 		const uint32_t count = static_cast<uint32_t>(m_Index.size());
+		if (IsVulkan()) {
+			// Textures (same cache as the GL path below)
+			if (m_Textures.size() != m_Compiled.TexturePaths.size()) {
+				m_Textures.clear();
+				for (const auto& path : m_Compiled.TexturePaths) {
+					Ref<Texture2D> t = Texture2D::Create(path);
+					m_Textures.push_back(t && t->IsLoaded() ? t : nullptr);
+				}
+			}
+			m_Rows = (count + m_Cols - 1) / m_Cols;
+			m_VulkanAtlas = VulkanSceneRenderer::Get().RenderNodePreviews(this, m_Compiled.Code, m_CodeHash, m_Params, m_Textures, count, m_Cols, m_TileSize);
+			if (!m_VulkanAtlas) m_Version = 0;   // no frame being recorded / not ready: try again next update
+			return;
+		}
+		if (!m_Shader) return;
 		m_Rows = (count + m_Cols - 1) / m_Cols;
 		const uint32_t W = m_Cols * m_TileSize, H = std::max(1u, m_Rows) * m_TileSize;
 

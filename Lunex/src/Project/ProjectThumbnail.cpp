@@ -11,6 +11,9 @@
 
 namespace Lunex::ProjectThumbnail {
 
+	// Box-filter downscale + vertical flip of float RGBA (GL row order) and PNG write
+	static bool SaveFloat(const std::vector<float>& src, uint32_t width, uint32_t height, const std::filesystem::path& outPath, uint32_t maxWidth);
+
 	std::filesystem::path GetPath(const std::filesystem::path& projectDir) {
 		return projectDir / ".lunex" / "thumbnail.png";
 	}
@@ -25,7 +28,21 @@ namespace Lunex::ProjectThumbnail {
 		glBindTexture(GL_TEXTURE_2D, glTextureID);
 		glGetTexImage(GL_TEXTURE_2D, 0, GL_RGBA, GL_FLOAT, src.data());
 		glBindTexture(GL_TEXTURE_2D, 0);
+		return SaveFloat(src, width, height, outPath, maxWidth);
+	}
 
+	bool SaveFromPixels(const uint8_t* rgba, uint32_t width, uint32_t height,
+		const std::filesystem::path& outPath, uint32_t maxWidth)
+	{
+		if (!rgba || width == 0 || height == 0) return false;
+		std::vector<float> src(static_cast<size_t>(width) * height * 4);
+		for (size_t i = 0; i < src.size(); i++) src[i] = rgba[i] / 255.0f;
+		return SaveFloat(src, width, height, outPath, maxWidth);
+	}
+
+	static bool SaveFloat(const std::vector<float>& src, uint32_t width, uint32_t height,
+		const std::filesystem::path& outPath, uint32_t maxWidth)
+	{
 		// Box-filter downscale + vertical flip (GL origin is bottom-left)
 		const uint32_t outW = std::min(width, maxWidth);
 		const uint32_t outH = std::max(1u, static_cast<uint32_t>(static_cast<uint64_t>(height) * outW / width));

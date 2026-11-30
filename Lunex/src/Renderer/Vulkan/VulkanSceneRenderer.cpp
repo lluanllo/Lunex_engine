@@ -17,6 +17,7 @@
 #include "Renderer/Texture.h"
 #include "Renderer/Renderer2DVertex.h"
 #include "Renderer/PostProcess/PostProcessRenderer.h"
+#include "Scene/Systems/ParticleSystem.h"
 #include "Log/Log.h"
 
 #include <shaderc/shaderc.hpp>
@@ -44,7 +45,7 @@ layout(set = 0, binding = 0) uniform FrameData {
 	mat4 View; mat4 Proj; mat4 ViewProj; mat4 InvViewProj;
 	vec4 CamPos;
 	vec4 EnvParams;    // x intensity, y rotation, z has env, w max mip
-	ivec4 Counts;      // x lights, z sun light index (-1 = none)
+	ivec4 Counts;      // x lights, y 1 = refraction sees the environment (previews), z sun light index (-1 = none)
 	mat4 LightViewProj;
 	vec4 ShadowParams; // x enabled, y texel size (uv), z strength, w texel size (world)
 	vec4 OutlineColor;
@@ -58,6 +59,10 @@ struct Material { vec4 Albedo; vec4 Emission; vec4 Params; ivec4 Maps; ivec4 Map
 layout(set = 0, binding = 3, std430) readonly buffer Materials { Material M[]; };
 layout(set = 0, binding = 4) uniform sampler2D uEnv;
 layout(set = 0, binding = 5) uniform sampler2DShadow uShadow;
+// Point / spot light shadows: tiles of one atlas (point lights: 6 tiles, +X -X +Y -Y +Z -Z)
+struct LocalShadow { mat4 VP; vec4 Rect; };   // Rect: atlas uv offset (xy) and size (zw)
+layout(set = 0, binding = 7, std430) readonly buffer LocalShadows { LocalShadow LS[]; };
+layout(set = 0, binding = 8) uniform sampler2DShadow uLocalShadow;
 // Surface to viewer (orthographic cameras: the same direction everywhere)
 vec3 ViewDir(vec3 p) { return F.Proj[3][3] > 0.5 ? normalize(vec3(F.View[0][2], F.View[1][2], F.View[2][2])) : normalize(F.CamPos.xyz - p); }
 layout(set = 0, binding = 6) uniform sampler2D uSceneColor;   // opaque scene (mipmapped) for refraction
@@ -107,6 +112,18 @@ layout(location = 3) in vec3 vTangent;
 layout(location = 4) in vec3 vBitangent;
 layout(location = 0) out vec4 oColor;
 layout(location = 1) out int oEntity;
+#ifndef FORWARD
+// Surface data for screen-space reflections (opaque pass): world normal + roughness, reflection weight
+layout(location = 2) out vec4 oNormalRough;
+layout(location = 3) out vec4 oSpecular;
+void WriteSurface(vec3 N, vec3 V, vec3 F0, float roughness) {
+	float NdotV = max(dot(N, V), 0.0);
+	vec3 Fr = F0 + (max(vec3(1.0 - roughness), F0) - F0) * pow(1.0 - NdotV, 5.0);
+	float glossy = (1.0 - roughness) * (1.0 - roughness);
+	oNormalRough = vec4(N, roughness);
+	oSpecular = vec4(clamp(Fr * glossy, 0.0, 1.0), 1.0);
+}
+#endif
 
 float D_GGX(float NdotH, float r) { float a = r * r; float a2 = a * a; float d = NdotH * NdotH * (a2 - 1.0) + 1.0; return a2 / (PI * d * d); }
 float V_Smith(float NdotV, float NdotL, float r) { float a = r * r; float gv = NdotL * sqrt(NdotV * NdotV * (1.0 - a * a) + a * a); float gl = NdotV * sqrt(NdotL * NdotL * (1.0 - a * a) + a * a); return 0.5 / max(gv + gl, 1e-5); }
@@ -144,6 +161,33 @@ float SunShadow(vec3 P, vec3 N, vec3 Ld) {
 	return mix(1.0, lit, F.ShadowParams.z);
 }
 
+// Point / spot shadow: 3x3 PCF kept inside the light's tile
+float LocalShadowAt(int first, int type, vec3 P, vec3 N, vec3 lightPos) {
+	int idx = first;
+	vec3 d = P - lightPos;
+	if (type == 1) {
+		vec3 a = abs(d);
+		if (a.x >= a.y && a.x >= a.z) idx += d.x > 0.0 ? 0 : 1;
+		else if (a.y >= a.z) idx += d.y > 0.0 ? 2 : 3;
+		else idx += d.z > 0.0 ? 4 : 5;
+	}
+	vec3 p = P + N * (0.01 + length(d) * 0.006);   // normal offset grows with the texel footprint
+	vec4 lp = LS[idx].VP * vec4(p, 1.0);
+	vec3 s = lp.xyz / lp.w;
+	vec2 uv = s.xy * 0.5 + 0.5;
+	float depth = s.z * 0.5 + 0.5;
+	if (any(lessThan(uv, vec2(0.0))) || any(greaterThan(uv, vec2(1.0))) || depth >= 1.0 || lp.w <= 0.0) return 1.0;
+	vec4 rect = LS[idx].Rect;
+	vec2 t = 1.0 / vec2(textureSize(uLocalShadow, 0));
+	vec2 lo = rect.xy + t, hi = rect.xy + rect.zw - t;
+	vec2 c = rect.xy + uv * rect.zw;
+	float sum = 0.0;
+	for (int y = -1; y <= 1; y++)
+		for (int x = -1; x <= 1; x++)
+			sum += texture(uLocalShadow, vec3(clamp(c + vec2(x, y) * t, lo, hi), depth));
+	return sum / 9.0;
+}
+
 // Extra lobes (set by graph materials before calling Shade)
 float gCoat = 0.0, gCoatRough = 0.03; vec3 gCoatTint = vec3(1.0);
 float gSheen = 0.0, gSheenRough = 0.5; vec3 gSheenTint = vec3(1.0);
@@ -177,6 +221,7 @@ vec3 Shade(vec3 P, vec3 N, vec3 V, vec3 albedo, vec3 F0, float metallic, float r
 		float NdotLraw = dot(N, Ld);
 		float shadow = 1.0;
 		if (i == F.Counts.z && F.ShadowParams.x > 0.5) { shadow = SunShadow(P, N, Ld); gSunShadow = shadow; }
+		else if (type != 0 && l.Cone.z >= 0.0) shadow = LocalShadowAt(int(l.Cone.z), type, P, N, l.PosRange.xyz);
 		vec3 radiance = l.Color.rgb * l.Color.w * att * shadow;
 		// Subsurface: wrapped diffuse through the surface
 		if (gSubsurface.a > 0.0) {
@@ -258,6 +303,7 @@ void main() {
 	if (m.Maps2.y != 0) emission *= pow(texture(tEmission, uv).rgb, vec3(2.2));
 	oColor = vec4(color + emission, 1.0);
 	oEntity = P.Entity;
+	WriteSurface(N, V, F0, roughness);
 }
 )GLSL";
 
@@ -327,12 +373,14 @@ void main() {
 		vec3 Fv = F_Schlick(max(dot(N, V), 0.0), F0);
 		vec4 clip = F.ViewProj * vec4(vPos + dir * 0.35, 1.0);
 		vec2 uv = clamp(clip.xy / max(clip.w, 1e-4) * 0.5 + 0.5, vec2(0.001), vec2(0.999));
-		vec3 behind = textureLod(uSceneColor, uv, roughness * 6.0).rgb;
+		// Previews have no backdrop to refract: the environment instead (like the GL previews)
+		vec3 behind = F.Counts.y != 0 ? Env(dir, roughness * F.EnvParams.w) : textureLod(uSceneColor, uv, roughness * 6.0).rgb;
 		color += behind * baseColor * transmission * (1.0 - Fv);
 	}
 	oColor = vec4(color * alpha, alpha);   // premultiplied (blend ONE, ONE_MINUS_SRC_ALPHA)
 #else
 	oColor = vec4(color, 1.0);
+	WriteSurface(N, V, F0, roughness);
 #endif
 	oEntity = P.Entity;
 }
@@ -352,7 +400,11 @@ void main() {
 layout(location = 0) in vec2 vNDC;
 layout(location = 0) out vec4 oColor;
 layout(location = 1) out int oEntity;
+layout(location = 2) out vec4 oNormalRough;
+layout(location = 3) out vec4 oSpecular;
 void main() {
+	oNormalRough = vec4(0.0);
+	oSpecular = vec4(0.0);
 	vec4 a = F.InvViewProj * vec4(vNDC, -1.0, 1.0);
 	vec4 b = F.InvViewProj * vec4(vNDC, 1.0, 1.0);
 	vec3 d = normalize(b.xyz / b.w - a.xyz / a.w);
@@ -419,6 +471,8 @@ void main() {
 #endif
 #ifdef MASK
 	gl_Position = F.ViewProj * (model * vec4(aPos, 1.0));
+#elif defined(LOCAL)
+	gl_Position = LS[P.Material].VP * (model * vec4(aPos, 1.0));   // Material = local shadow tile
 #else
 	gl_Position = F.LightViewProj * (model * vec4(aPos, 1.0));
 #endif
@@ -540,6 +594,94 @@ void main() {
 }
 )GLSL";
 
+		// ---- Screen-space reflections: view-space march against the depth buffer (same algorithm as the GL pass) ----
+		const char* kSSRFS = R"GLSL(
+#version 450
+// Own copy of the frame block (kCommon also declares the mesh push constants)
+layout(set = 0, binding = 0) uniform FrameData {
+	mat4 View; mat4 Proj; mat4 ViewProj; mat4 InvViewProj;
+	vec4 CamPos; vec4 EnvParams; ivec4 Counts; mat4 LightViewProj;
+	vec4 ShadowParams; vec4 OutlineColor; vec4 Viewport; vec4 Time;
+} F;
+layout(location = 0) in vec2 vNDC;
+layout(location = 0) out vec4 oColor;
+layout(set = 1, binding = 0) uniform sampler2D tNormalRough;
+layout(set = 1, binding = 1) uniform sampler2D tSpecular;
+layout(set = 1, binding = 2) uniform sampler2D tDepth;
+layout(set = 1, binding = 3) uniform sampler2D tColor;
+// A: max distance, thickness, max roughness, intensity. B: x edge fade, y 1 = depth holds GL z (clip control). Flags.x steps
+layout(push_constant) uniform SSRParams { vec4 A; vec4 B; vec4 C; ivec4 Flags; } PP;
+float IGN(vec2 p) { return fract(52.9829189 * fract(dot(p, vec2(0.06711056, 0.00583715)))); }
+vec3 ViewPosAt(vec2 uv, float d) {
+	float z = PP.B.y > 0.5 ? d * 2.0 - 1.0 : d;
+	vec4 w = F.InvViewProj * vec4(uv * 2.0 - 1.0, z, 1.0);
+	return (F.View * vec4(w.xyz / w.w, 1.0)).xyz;
+}
+vec3 ViewPosAt(vec2 uv) { return ViewPosAt(uv, textureLod(tDepth, uv, 0.0).r); }
+vec2 ProjectToUV(vec3 v) { vec4 c = F.Proj * vec4(v, 1.0); return c.xy / c.w * 0.5 + 0.5; }
+void main() {
+	vec2 uv0 = vNDC * 0.5 + 0.5;
+	float depth = textureLod(tDepth, uv0, 0.0).r;
+	vec4 nr = textureLod(tNormalRough, uv0, 0.0);
+	vec3 weight = textureLod(tSpecular, uv0, 0.0).rgb;
+	float roughness = nr.a;
+	if (depth >= 1.0 || dot(nr.xyz, nr.xyz) < 0.01 || roughness > PP.A.z || max(weight.r, max(weight.g, weight.b)) < 0.002) { oColor = vec4(0.0); return; }
+	vec3 viewPos = ViewPosAt(uv0, depth);
+	vec3 viewN = normalize(mat3(F.View) * nr.xyz);
+	vec3 V = F.Proj[3][3] > 0.5 ? vec3(0.0, 0.0, 1.0) : normalize(-viewPos);
+	vec3 R = normalize(reflect(-V, viewN));
+	// Rays pointing back at the camera rarely hit anything visible on screen
+	float facingFade = 1.0 - smoothstep(0.25, 0.6, R.z);
+	if (facingFade <= 0.0) { oColor = vec4(0.0); return; }
+	int steps = max(PP.Flags.x, 1);
+	float stepLen = PP.A.x / float(steps);
+	float jitter = IGN(gl_FragCoord.xy);
+	vec3 origin = viewPos + viewN * 0.02;
+	vec3 prevP = origin, hitP = vec3(0.0);
+	bool hit = false;
+	float traveled = 0.0;
+	for (int i = 1; i <= steps; i++) {
+		traveled = (float(i) - 1.0 + jitter) * stepLen;
+		vec3 p = origin + R * traveled;
+		vec2 uv = ProjectToUV(p);
+		if (any(lessThan(uv, vec2(0.0))) || any(greaterThan(uv, vec2(1.0)))) break;
+		if (p.z > -0.01) break;
+		float d = textureLod(tDepth, uv, 0.0).r;
+		if (d >= 1.0) { prevP = p; continue; }
+		float delta = ViewPosAt(uv, d).z - p.z;
+		if (delta > 0.0 && delta < PP.A.y + stepLen) { hit = true; hitP = p; break; }
+		prevP = p;
+	}
+	if (!hit) { oColor = vec4(0.0); return; }
+	vec3 a = prevP, b = hitP;
+	for (int i = 0; i < 6; i++) { vec3 m = (a + b) * 0.5; if (ViewPosAt(ProjectToUV(m)).z - m.z > 0.0) b = m; else a = m; }
+	vec2 hitUV = ProjectToUV(b);
+	// The coarse test accepts thickness + step: verify (rays passing behind objects stretch otherwise)
+	float hitDelta = ViewPosAt(hitUV).z - b.z;
+	if (hitDelta > PP.A.y) { oColor = vec4(0.0); return; }
+	float hitFade = 1.0 - smoothstep(PP.A.y * 0.35, PP.A.y, hitDelta);
+	vec3 hitN = normalize(mat3(F.View) * textureLod(tNormalRough, hitUV, 0.0).xyz);
+	if (dot(hitN, R) > 0.0) { oColor = vec4(0.0); return; }
+	vec2 edge = smoothstep(vec2(0.0), vec2(PP.B.x), hitUV) * smoothstep(vec2(0.0), vec2(PP.B.x), 1.0 - hitUV);
+	float confidence = edge.x * edge.y * (1.0 - smoothstep(0.6, 1.0, traveled / PP.A.x)) *
+		(1.0 - smoothstep(PP.A.z * 0.5, PP.A.z, roughness)) * facingFade * hitFade;
+	oColor = vec4(textureLod(tColor, hitUV, 0.0).rgb * weight * confidence * PP.A.w, confidence);
+}
+)GLSL";
+
+		// 3x3 filter of the jittered march, added onto the HDR image. A.xy = SSR texel
+		const char* kSSRApplyFS = R"GLSL(
+void main() {
+	vec2 uv = vNDC * 0.5 + 0.5;
+	vec2 t = PP.A.xy * 1.5;
+	vec3 s = vec3(0.0);
+	for (int y = -1; y <= 1; y++)
+		for (int x = -1; x <= 1; x++)
+			s += texture(tSrc, uv + vec2(x, y) * t).rgb * ((x == 0 && y == 0) ? 0.25 : 0.09375);
+	oColor = vec4(s, 1.0);
+}
+)GLSL";
+
 		// ---- Renderer2D batches (own layout: set 0 = 32 textures, view-projection in push constants) ----
 		const char* k2DCommon = R"GLSL(
 #version 450
@@ -642,6 +784,61 @@ layout(location = 1) out int oEntity;
 void main() { oColor = vColor; oEntity = vEntity; }
 )GLSL";
 
+
+		// ---- Node previews: flat UV plane per node (same template as the GL NodePreviewRenderer) ----
+		const char* kNodePreviewVS = R"GLSL(
+#version 450
+layout(location = 0) out vec2 vUV;
+void main() {
+	vec2 p = vec2((gl_VertexIndex << 1) & 2, gl_VertexIndex & 2);
+	vUV = p;
+	gl_Position = vec4(p * 2.0 - 1.0, 0.0, 1.0);
+}
+)GLSL";
+
+		const char* kNodePreviewHeader = R"GLSL(
+#version 450
+layout(location = 0) in vec2 vUV;
+layout(location = 0) out vec4 oColor;
+layout(push_constant) uniform Push { mat4 Model; int Material; int Entity; int BoneOffset; int Skinned; } P;
+#define LNX_UV vUV
+#define LNX_POS vec3(vUV, 0.0)
+#define LNX_NORMAL vec3(0.0, 0.0, 1.0)
+#define LNX_TBN mat3(1.0)
+#define LNX_VIEWPOS vec3(0.5, 0.5, 2.0)
+#define LNX_VIEW mat4(1.0)
+#define LNX_VIEWPROJ mat4(1.0)
+#define LNX_MODEL mat4(1.0)
+#define LNX_MODEL_INV mat4(1.0)
+#define LNX_OBJECT_ID 0.0
+#define LNX_OBJPOS LNX_POS
+#define LNX_MATERIAL_GRAPH
+vec3 lnx_light(vec3 albedo, float metallic, float roughness, float specular, vec3 N, float ao) {
+	vec3 L = normalize(vec3(0.4, 0.5, 0.8));
+	return albedo * (1.0 - metallic) * (0.25 + 0.75 * max(dot(N, L), 0.0)) * ao;
+}
+layout(set = 2, binding = 0, std430) readonly buffer GraphParams { vec4 u_GraphParams[]; };
+layout(set = 1, binding = 0) uniform sampler2D u_GraphTex0;
+layout(set = 1, binding = 1) uniform sampler2D u_GraphTex1;
+layout(set = 1, binding = 2) uniform sampler2D u_GraphTex2;
+layout(set = 1, binding = 3) uniform sampler2D u_GraphTex3;
+layout(set = 1, binding = 4) uniform sampler2D u_GraphTex4;
+layout(set = 1, binding = 5) uniform sampler2D u_GraphTex5;
+layout(set = 1, binding = 6) uniform sampler2D u_GraphTex6;
+layout(set = 1, binding = 7) uniform sampler2D u_GraphTex7;
+layout(set = 1, binding = 8) uniform sampler2D u_GraphTex8;
+layout(set = 1, binding = 9) uniform sampler2D u_GraphTex9;
+layout(set = 1, binding = 10) uniform sampler2D u_GraphTex10;
+layout(set = 1, binding = 11) uniform sampler2D u_GraphTex11;
+)GLSL";
+
+		const char* kNodePreviewMain = R"GLSL(
+void main() {
+	vec4 c = lnx_preview(P.Entity);
+	oColor = vec4(pow(clamp(c.rgb, 0.0, 1.0), vec3(1.0 / 2.2)), 1.0);   // display transform like Blender
+}
+)GLSL";
+
 		std::vector<uint32_t> Compile(const std::string& source, shaderc_shader_kind kind, const char* name,
 			const std::vector<const char*>& defines = {}, bool quiet = false) {
 			shaderc::Compiler compiler;
@@ -674,7 +871,9 @@ void main() { oColor = vColor; oEntity = vEntity; }
 			glm::vec4 Time;
 		};
 		constexpr uint32_t kShadowSize = 4096;
-		constexpr uint32_t kMaxViews = 2;
+		constexpr uint32_t kPreviewFirstView = 2;     // 0 = viewport, 1 = camera preview
+		constexpr uint32_t kPreviewSlots = 12;        // offscreen previews per frame
+		constexpr uint32_t kMaxViews = kPreviewFirstView + kPreviewSlots;
 		constexpr uint32_t kMaterialTextures = 16;
 		constexpr uint32_t kMaxQuads2D = 20000;
 		constexpr VkFormat kHDRFormat = VK_FORMAT_R16G16B16A16_SFLOAT;
@@ -682,7 +881,10 @@ void main() { oColor = vColor; oEntity = vEntity; }
 		constexpr VkFormat kEntityFormat = VK_FORMAT_R32_SINT;
 		constexpr VkFormat kDepthFormat = VK_FORMAT_D32_SFLOAT;
 
-		struct GPULight { glm::vec4 PosRange, DirType, Color, Cone; };
+		struct GPULight { glm::vec4 PosRange, DirType, Color, Cone; };   // Cone.z: first local shadow tile (-1 none)
+		struct GPULocalShadow { glm::mat4 VP; glm::vec4 Rect; };
+		constexpr uint32_t kLocalShadowSize = 4096, kLocalShadowTile = 1024;
+		constexpr uint32_t kLocalShadowTiles = (kLocalShadowSize / kLocalShadowTile) * (kLocalShadowSize / kLocalShadowTile);
 		struct GPUMaterial {
 			glm::vec4 Albedo;
 			glm::vec4 Emission;    // rgb emission, w roughness multiplier
@@ -760,7 +962,7 @@ void main() { oColor = vColor; oEntity = vEntity; }
 
 		// Per view and frame in flight
 		struct FrameResources {
-			DynamicBuffer Frame, Lights, Bones, Materials, GraphParams, Vertices2D;
+			DynamicBuffer Frame, Lights, Bones, Materials, GraphParams, Vertices2D, LocalShadows;
 			VkDescriptorPool Pool = VK_NULL_HANDLE;
 			VkDescriptorSet Set0 = VK_NULL_HANDLE, GraphSet = VK_NULL_HANDLE;
 			Buffer Readback;
@@ -770,6 +972,7 @@ void main() { oColor = vColor; oEntity = vEntity; }
 
 		struct ViewTargets {
 			Ref<VulkanTexture2D> HDR, Entity, Depth, Output, Mask, SceneColor;
+			Ref<VulkanTexture2D> NormalRough, Specular, SSR;   // opaque surface data + reflections
 			std::vector<Ref<VulkanTexture2D>> Bloom;
 			uint32_t Width = 0, Height = 0;
 			FrameResources Frames[kFramesInFlight];
@@ -788,6 +991,9 @@ void main() { oColor = vColor; oEntity = vEntity; }
 			VkPipeline ShadowPipe = VK_NULL_HANDLE, ShadowSkinnedPipe = VK_NULL_HANDLE, OutlinePipe = VK_NULL_HANDLE;
 			VkPipeline MaskPipe = VK_NULL_HANDLE, MaskSkinnedPipe = VK_NULL_HANDLE;
 			VkPipeline BloomDownPipe = VK_NULL_HANDLE, BloomUpPipe = VK_NULL_HANDLE, CompositePipe = VK_NULL_HANDLE;
+			VkPipeline SSRPipe = VK_NULL_HANDLE, SSRApplyPipe = VK_NULL_HANDLE;
+			VkDescriptorSetLayout SSRSetLayout = VK_NULL_HANDLE;
+			VkPipelineLayout SSRLayout = VK_NULL_HANDLE;
 			VkPipeline Pipes2D[48] = {};
 			VkShaderModule Modules2D[6] = {};   // quad, circle, line: vs, fs
 			VkShaderModule MeshVS = VK_NULL_HANDLE, MeshSkinVS = VK_NULL_HANDLE;
@@ -797,6 +1003,8 @@ void main() { oColor = vColor; oEntity = vEntity; }
 			std::unordered_map<size_t, VkDescriptorSet> MaterialSets;
 			ViewTargets Views[kMaxViews];
 			Ref<VulkanTexture2D> Shadow;
+			Ref<VulkanTexture2D> LocalShadow;   // point / spot tiles (created with the first such light)
+			VkPipeline ShadowLocalPipe = VK_NULL_HANDLE, ShadowLocalSkinnedPipe = VK_NULL_HANDLE;
 			Buffer QuadIndices;
 			bool WideLines = false;
 			VkDeviceSize StorageAlign = 16;
@@ -1013,6 +1221,13 @@ void main() { oColor = vColor; oEntity = vEntity; }
 			d.Layout = R().Layout;
 			return d;
 		}
+		// Opaque pass: HDR + entity + surface data for screen-space reflections
+		PipelineDesc OpaquePass(VkShaderModule vs, VkShaderModule fs, VertexInput input) {
+			PipelineDesc d = HDRPass(vs, fs, input);
+			d.Colors.push_back(kHDRFormat);   // world normal + roughness
+			d.Colors.push_back(kLDRFormat);   // reflection weight
+			return d;
+		}
 		// Composite / overlay pass attachments (8-bit output + entity IDs + depth)
 		PipelineDesc LDRPass(VkShaderModule vs, VkShaderModule fs) {
 			PipelineDesc d;
@@ -1059,7 +1274,7 @@ void main() { oColor = vColor; oEntity = vEntity; }
 
 			// Set 0: frame UBO, lights, bones, materials, environment, sun shadow, scene color
 			const VkShaderStageFlags vf = VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT;
-			VkDescriptorSetLayoutBinding b0[7] = {
+			VkDescriptorSetLayoutBinding b0[9] = {
 				{ 0, VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, 1, vf, nullptr },
 				{ 1, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 1, VK_SHADER_STAGE_FRAGMENT_BIT, nullptr },
 				{ 2, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 1, VK_SHADER_STAGE_VERTEX_BIT, nullptr },   // bones
@@ -1067,9 +1282,11 @@ void main() { oColor = vColor; oEntity = vEntity; }
 				{ 4, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 1, VK_SHADER_STAGE_FRAGMENT_BIT, nullptr },
 				{ 5, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 1, VK_SHADER_STAGE_FRAGMENT_BIT, nullptr },
 				{ 6, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 1, VK_SHADER_STAGE_FRAGMENT_BIT, nullptr },
+				{ 7, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 1, vf, nullptr },   // local shadow tiles
+				{ 8, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 1, VK_SHADER_STAGE_FRAGMENT_BIT, nullptr },
 			};
 			VkDescriptorSetLayoutCreateInfo l0{ VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO };
-			l0.bindingCount = 7;
+			l0.bindingCount = 9;
 			l0.pBindings = b0;
 			vkCreateDescriptorSetLayout(dev, &l0, nullptr, &r.Set0Layout);
 			// Set 1: material textures (classic maps 0-6, graph images 0-11)
@@ -1105,6 +1322,8 @@ void main() { oColor = vColor; oEntity = vEntity; }
 			VkShaderModule maskVS = Module(Compile(common + kShadowVS, shaderc_vertex_shader, "mask.vert", { "MASK" }));
 			VkShaderModule maskSkinVS = Module(Compile(common + kShadowVS, shaderc_vertex_shader, "mask_skinned.vert", { "SKINNED", "MASK" }));
 			VkShaderModule maskFS = Module(Compile(common + kMaskFS, shaderc_fragment_shader, "mask.frag"));
+			VkShaderModule localVS = Module(Compile(common + kShadowVS, shaderc_vertex_shader, "shadow_local.vert", { "LOCAL" }));
+			VkShaderModule localSkinVS = Module(Compile(common + kShadowVS, shaderc_vertex_shader, "shadow_local_skinned.vert", { "SKINNED", "LOCAL" }));
 			const std::string post = kPostCommon;
 			VkShaderModule postVS = Module(Compile(kPostVS, shaderc_vertex_shader, "post.vert"));
 			VkShaderModule bloomDownFS = Module(Compile(post + kBloomDownFS, shaderc_fragment_shader, "bloom_down.frag"));
@@ -1121,10 +1340,10 @@ void main() { oColor = vColor; oEntity = vEntity; }
 				postVS, bloomDownFS, bloomUpFS, compositeFS, r.Modules2D[0], r.Modules2D[1], r.Modules2D[2], r.Modules2D[3], r.Modules2D[4], r.Modules2D[5] };
 			for (VkShaderModule m : all) if (!m) return false;
 
-			r.MeshPipe = CreatePipeline(HDRPass(r.MeshVS, meshFS, VertexInput::Mesh));
-			r.SkinnedPipe = CreatePipeline(HDRPass(r.MeshSkinVS, meshFS, VertexInput::MeshSkinned));
+			r.MeshPipe = CreatePipeline(OpaquePass(r.MeshVS, meshFS, VertexInput::Mesh));
+			r.SkinnedPipe = CreatePipeline(OpaquePass(r.MeshSkinVS, meshFS, VertexInput::MeshSkinned));
 			{
-				PipelineDesc d = HDRPass(fullVS, skyFS, VertexInput::None);
+				PipelineDesc d = OpaquePass(fullVS, skyFS, VertexInput::None);
 				d.DepthWrite = false;
 				d.DepthCompare = VK_COMPARE_OP_LESS_OR_EQUAL;
 				d.ClipControl = false;
@@ -1160,6 +1379,10 @@ void main() { oColor = vColor; oEntity = vEntity; }
 				m.ClipControl = true;
 				m.Layout = r.Layout;
 				(s ? r.MaskSkinnedPipe : r.MaskPipe) = CreatePipeline(m);
+
+				PipelineDesc local = d;
+				local.VS = s ? localSkinVS : localVS;
+				(s ? r.ShadowLocalSkinnedPipe : r.ShadowLocalPipe) = CreatePipeline(local);
 			}
 			{
 				PipelineDesc d;
@@ -1177,6 +1400,27 @@ void main() { oColor = vColor; oEntity = vEntity; }
 				c.Layout = r.PostLayout;
 				r.CompositePipe = CreatePipeline(c);
 			}
+			{
+				r.SSRSetLayout = SamplerLayout(4, false);
+				r.SSRLayout = PipelineLayout({ r.Set0Layout, r.SSRSetLayout }, sizeof(PostPush), VK_SHADER_STAGE_FRAGMENT_BIT);
+				VkShaderModule ssrFS = Module(Compile(kSSRFS, shaderc_fragment_shader, "ssr.frag"));
+				VkShaderModule applyFS = Module(Compile(post + kSSRApplyFS, shaderc_fragment_shader, "ssr_apply.frag"));
+				if (ssrFS && applyFS) {
+					PipelineDesc d;
+					d.VS = fullVS; d.FS = ssrFS;
+					d.Colors = { kHDRFormat };
+					d.Layout = r.SSRLayout;
+					r.SSRPipe = CreatePipeline(d);
+					PipelineDesc a;
+					a.VS = postVS; a.FS = applyFS;
+					a.Colors = { kHDRFormat };
+					a.BlendMode = Blend::Additive;
+					a.Layout = r.PostLayout;
+					r.SSRApplyPipe = CreatePipeline(a);
+				}
+				for (VkShaderModule m : { ssrFS, applyFS }) if (m) vkDestroyShaderModule(dev, m, nullptr);
+			}
+			for (VkShaderModule m : { localVS, localSkinVS }) if (m) vkDestroyShaderModule(dev, m, nullptr);
 			for (VkShaderModule m : { meshFS, fullVS, skyFS, gridFS, shadowVS, shadowSkinVS, outlineFS, maskVS, maskSkinVS, maskFS, postVS, bloomDownFS, bloomUpFS, compositeFS })
 				vkDestroyShaderModule(dev, m, nullptr);
 			for (VkPipeline p : { r.MeshPipe, r.SkinnedPipe, r.SkyPipe, r.GridPipe, r.OutlinePipe, r.ShadowPipe, r.ShadowSkinnedPipe, r.MaskPipe, r.MaskSkinnedPipe,
@@ -1188,12 +1432,17 @@ void main() { oColor = vColor; oEntity = vEntity; }
 			const VkDescriptorPoolSize sizes[] = {
 				{ VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, 8 }, { VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 16 }, { VK_DESCRIPTOR_TYPE_STORAGE_BUFFER_DYNAMIC, 4 },
 				{ VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 512 * 32 } };
-			for (auto& view : r.Views)
-				for (auto& f : view.Frames) {
+			// Preview slots draw one object without 2D batches: small pools
+			const VkDescriptorPoolSize previewSizes[] = {
+				{ VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, 8 }, { VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 16 }, { VK_DESCRIPTOR_TYPE_STORAGE_BUFFER_DYNAMIC, 4 },
+				{ VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 64 * 32 } };
+			for (uint32_t v = 0; v < kMaxViews; v++)
+				for (auto& f : r.Views[v].Frames) {
+					const bool preview = v >= kPreviewFirstView;
 					VkDescriptorPoolCreateInfo pool{ VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO };
-					pool.maxSets = 600;
+					pool.maxSets = preview ? 64 : 600;
 					pool.poolSizeCount = 4;
-					pool.pPoolSizes = sizes;
+					pool.pPoolSizes = preview ? previewSizes : sizes;
 					vkCreateDescriptorPool(dev, &pool, nullptr, &f.Pool);
 					f.Readback = CreateBuffer(16, VK_BUFFER_USAGE_TRANSFER_DST_BIT, VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT);
 				}
@@ -1264,7 +1513,8 @@ void main() { oColor = vColor; oEntity = vEntity; }
 			if (forward) defines.push_back("FORWARD");
 			VkShaderModule fs = Module(Compile(source, shaderc_fragment_shader, name, defines, true));
 			if (!fs) { gp.Failed = true; return gp; }
-			PipelineDesc d = HDRPass(skinned ? r.MeshSkinVS : r.MeshVS, fs, skinned ? VertexInput::MeshSkinned : VertexInput::Mesh);
+			PipelineDesc d = forward ? HDRPass(skinned ? r.MeshSkinVS : r.MeshVS, fs, skinned ? VertexInput::MeshSkinned : VertexInput::Mesh)
+				: OpaquePass(skinned ? r.MeshSkinVS : r.MeshVS, fs, skinned ? VertexInput::MeshSkinned : VertexInput::Mesh);
 			if (forward && compiled.Blended) {
 				// No depth writes while blending: without the split, the back faces of a glass object
 				// drawn after its front faces covered them (dark faces, Fresnel = 1 from inside)
@@ -1333,9 +1583,12 @@ void main() { oColor = vColor; oEntity = vEntity; }
 			t.SceneColor.reset();
 			t.Bloom.clear();
 			if (t.HDR) {
-				for (auto* tex : { &t.HDR, &t.Entity, &t.Depth, &t.Output, &t.Mask }) (*tex)->Resize(w, h);
+				for (auto* tex : { &t.HDR, &t.Entity, &t.Depth, &t.Output, &t.Mask, &t.NormalRough, &t.Specular, &t.SSR }) (*tex)->Resize(w, h);
 				return;
 			}
+			t.NormalRough = CreateRef<VulkanTexture2D>(RHI::TextureDesc::RenderTarget(w, h, RHI::TextureFormat::RGBA16F));
+			t.Specular = CreateRef<VulkanTexture2D>(RHI::TextureDesc::RenderTarget(w, h, RHI::TextureFormat::RGBA8));
+			t.SSR = CreateRef<VulkanTexture2D>(RHI::TextureDesc::RenderTarget(w, h, RHI::TextureFormat::RGBA16F));
 			t.HDR = CreateRef<VulkanTexture2D>(RHI::TextureDesc::RenderTarget(w, h, RHI::TextureFormat::RGBA16F));
 			t.Entity = CreateRef<VulkanTexture2D>(RHI::TextureDesc::RenderTarget(w, h, RHI::TextureFormat::R32I));
 			t.Depth = CreateRef<VulkanTexture2D>(RHI::TextureDesc::RenderTarget(w, h, RHI::TextureFormat::Depth32F));
@@ -1441,6 +1694,8 @@ void main() { oColor = vColor; oEntity = vEntity; }
 			VkPipeline BackFaces = VK_NULL_HANDLE;  // blended graph material: far side, drawn first
 			uint32_t ParamsOffset = 0;              // graph params (dynamic offset)
 			float Distance = 0.0f;                  // transparent sorting
+			glm::vec3 BoundsCenter{ 0.0f };         // world bounding sphere (local shadow culling)
+			float BoundsRadius = 0.0f;
 		};
 
 		// Fills a GPU material from the engine's material data; returns the texture set
@@ -1569,6 +1824,46 @@ void main() { oColor = vColor; oEntity = vEntity; }
 			dst->SetTrackedLayout(VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
 		}
 
+		// ============================================================================
+		// NODE PREVIEWS
+		// ============================================================================
+
+		struct NodePreviewAtlas {
+			Ref<VulkanTexture2D> Atlas;
+			Buffer Params[kFramesInFlight];
+			VkDescriptorSet ParamSet[kFramesInFlight] = {};
+		};
+
+		struct NodePreviewState {
+			VkShaderModule VS = VK_NULL_HANDLE;
+			VkDescriptorPool Pool = VK_NULL_HANDLE;
+			std::unordered_map<uint64_t, VkPipeline> Pipelines;   // code hash -> pipeline (null = failed)
+			std::unordered_map<const void*, NodePreviewAtlas> Atlases;
+		};
+		NodePreviewState& NP() { static NodePreviewState& s = *new NodePreviewState(); return s; }
+
+		VkPipeline NodePreviewPipeline(const std::string& code, uint64_t hash) {
+			auto& np = NP();
+			auto it = np.Pipelines.find(hash);
+			if (it != np.Pipelines.end()) return it->second;
+			if (!np.VS) np.VS = Module(Compile(kNodePreviewVS, shaderc_vertex_shader, "node_preview.vert"));
+			char name[64];
+			snprintf(name, sizeof(name), "node_preview_%016llx.frag", static_cast<unsigned long long>(hash));
+			VkShaderModule fs = Module(Compile(std::string(kNodePreviewHeader) + code + kNodePreviewMain, shaderc_fragment_shader, name, {}, true));
+			VkPipeline pipeline = VK_NULL_HANDLE;
+			if (np.VS && fs) {
+				PipelineDesc d;
+				d.VS = np.VS;
+				d.FS = fs;
+				d.Colors = { kLDRFormat };
+				d.Layout = R().Layout;
+				pipeline = CreatePipeline(d);
+			}
+			if (fs) vkDestroyShaderModule(VulkanContext::Get().GetDevice(), fs, nullptr);
+			np.Pipelines[hash] = pipeline;
+			return pipeline;
+		}
+
 		// Records the captured Renderer2D batches of one layer
 		void Draw2D(VkCommandBuffer cmd, FrameResources& fr, const std::vector<Vulkan2DBatch>& batches, const std::vector<VkDeviceSize>& offsets,
 			bool overlay, VulkanSceneRenderer::Statistics& stats) {
@@ -1640,6 +1935,168 @@ void main() { oColor = vColor; oEntity = vEntity; }
 		return t.Output ? t.Output->GetRendererID() : 0;
 	}
 
+	bool VulkanSceneRenderer::RenderPreview(Scene& scene, const VulkanRenderView& view, Texture2D& target) {
+		auto& ctx = VulkanContext::Get();
+		if (!ctx.IsFrameActive() || view.Width == 0 || view.Height == 0) return false;
+		static uint64_t s_Frame = ~0ull;
+		static uint32_t s_Used = 0;
+		if (s_Frame != ctx.GetFrameNumber()) { s_Frame = ctx.GetFrameNumber(); s_Used = 0; }
+		if (s_Used >= kPreviewSlots) return false;
+
+		VulkanRenderView v = view;
+		v.ViewID = kPreviewFirstView + s_Used++;
+		v.DrawGrid = false;
+		v.Draw2D = false;
+		v.PickX = v.PickY = -1;
+		v.Selected.clear();
+		Render(scene, v);
+
+		auto& r = R();
+		if (r.Failed) return false;
+		ViewTargets& vt = r.Views[v.ViewID];
+		VulkanTexture2D* dst = dynamic_cast<VulkanTexture2D*>(target.GetRHITexture());
+		if (!vt.Output || !dst || !dst->GetImage()) return false;
+		VkCommandBuffer cmd = ctx.GetCommandBuffer();
+		vt.Output->Transition(cmd, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL);
+		dst->Transition(cmd, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL);
+		VkImageCopy region{};
+		region.srcSubresource = { VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1 };
+		region.dstSubresource = { VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1 };
+		region.extent = { std::min(v.Width, target.GetWidth()), std::min(v.Height, target.GetHeight()), 1 };
+		vkCmdCopyImage(cmd, vt.Output->GetImage(), VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, dst->GetImage(), VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &region);
+		vt.Output->Transition(cmd, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
+		dst->Transition(cmd, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
+		return true;
+	}
+
+	uint32_t VulkanSceneRenderer::RenderNodePreviews(const void* owner, const std::string& code, uint64_t codeHash, const std::vector<glm::vec4>& params,
+		const std::vector<Ref<Texture2D>>& textures, uint32_t count, uint32_t cols, uint32_t tile) {
+		auto& r = R();
+		auto& ctx = VulkanContext::Get();
+		if (!ctx.IsFrameActive() || count == 0 || cols == 0 || tile == 0) return 0;
+		if (!r.Initialized) {
+			r.Initialized = true;
+			if (!Init()) { r.Failed = true; return 0; }
+		}
+		if (r.Failed) return 0;
+		const VkPipeline pipeline = NodePreviewPipeline(code, codeHash);
+		if (!pipeline) return 0;
+		auto& np = NP();
+		const VkDevice dev = ctx.GetDevice();
+		if (!np.Pool) {
+			const VkDescriptorPoolSize size{ VK_DESCRIPTOR_TYPE_STORAGE_BUFFER_DYNAMIC, 64 };
+			VkDescriptorPoolCreateInfo info{ VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO };
+			info.flags = VK_DESCRIPTOR_POOL_CREATE_FREE_DESCRIPTOR_SET_BIT;
+			info.maxSets = 64;
+			info.poolSizeCount = 1;
+			info.pPoolSizes = &size;
+			vkCreateDescriptorPool(dev, &info, nullptr, &np.Pool);
+		}
+
+		NodePreviewAtlas& a = np.Atlases[owner];
+		const uint32_t rows = (count + cols - 1) / cols;
+		const uint32_t W = cols * tile, H = rows * tile;
+		if (!a.Atlas) a.Atlas = CreateRef<VulkanTexture2D>(RHI::TextureDesc::RenderTarget(W, H, RHI::TextureFormat::RGBA8));
+		else if (a.Atlas->GetWidth() != W || a.Atlas->GetHeight() != H) a.Atlas->Resize(W, H);
+
+		// Params of this frame slot (the GPU finished with it: its fence was waited)
+		const uint32_t frame = ctx.GetFrameIndex();
+		const VkDeviceSize bytes = MaterialGraph::kMaxGraphParams * sizeof(glm::vec4);
+		if (!a.Params[frame].Handle) {
+			a.Params[frame] = CreateBuffer(bytes, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT, VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT);
+			VkDescriptorSetAllocateInfo alloc{ VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO };
+			alloc.descriptorPool = np.Pool;
+			alloc.descriptorSetCount = 1;
+			alloc.pSetLayouts = &r.GraphSetLayout;
+			if (vkAllocateDescriptorSets(dev, &alloc, &a.ParamSet[frame]) != VK_SUCCESS) return 0;
+			VkDescriptorBufferInfo info{ a.Params[frame].Handle, 0, bytes };
+			VkWriteDescriptorSet write{ VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, nullptr, a.ParamSet[frame], 0, 0, 1, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER_DYNAMIC, nullptr, &info, nullptr };
+			vkUpdateDescriptorSets(dev, 1, &write, 0, nullptr);
+		}
+		if (!a.Params[frame].Memory.Mapped) return 0;
+		std::memset(a.Params[frame].Memory.Mapped, 0, static_cast<size_t>(bytes));
+		std::memcpy(a.Params[frame].Memory.Mapped, params.data(), std::min<size_t>(params.size() * sizeof(glm::vec4), static_cast<size_t>(bytes)));
+
+		VulkanTexture2D* tex[MaterialGraph::kMaxGraphTextures] = {};
+		for (size_t i = 0; i < textures.size() && i < MaterialGraph::kMaxGraphTextures; i++) tex[i] = VkTex(textures[i]);
+		const VkDescriptorSet texSet = MaterialSet(tex, MaterialGraph::kMaxGraphTextures, false);
+
+		VkCommandBuffer cmd = ctx.GetCommandBuffer();
+		a.Atlas->Transition(cmd, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL);
+		VkRenderingAttachmentInfo color = Attachment(a.Atlas.get(), VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, true);
+		color.clearValue.color = { { 0.0f, 0.0f, 0.0f, 1.0f } };
+		BeginPass(cmd, W, H, &color, 1, nullptr);
+		vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, pipeline);
+		const uint32_t zero = 0;
+		vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, r.Layout, 1, 1, &texSet, 0, nullptr);
+		vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, r.Layout, 2, 1, &a.ParamSet[frame], 1, &zero);
+		for (uint32_t i = 0; i < count; i++) {
+			// Tile i at GL row (i / cols): same layout as the GL atlas, read by GetTile
+			VkViewport vp{ static_cast<float>((i % cols) * tile), static_cast<float>((i / cols) * tile), static_cast<float>(tile), static_cast<float>(tile), 0.0f, 1.0f };
+			VkRect2D sc{ { static_cast<int32_t>((i % cols) * tile), static_cast<int32_t>((i / cols) * tile) }, { tile, tile } };
+			vkCmdSetViewport(cmd, 0, 1, &vp);
+			vkCmdSetScissor(cmd, 0, 1, &sc);
+			PushData push{ glm::mat4(1.0f), 0, static_cast<int>(i), 0, 0 };
+			vkCmdPushConstants(cmd, r.Layout, VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT, 0, sizeof(push), &push);
+			vkCmdDraw(cmd, 3, 1, 0, 0);
+		}
+		vkCmdEndRendering(cmd);
+		a.Atlas->Transition(cmd, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
+		return a.Atlas->GetRendererID();
+	}
+
+	void VulkanSceneRenderer::ReleaseNodePreviews(const void* owner) {
+		auto& np = NP();
+		auto it = np.Atlases.find(owner);
+		if (it == np.Atlases.end()) return;
+		NodePreviewAtlas atlas = std::move(it->second);
+		np.Atlases.erase(it);
+		const VkDescriptorPool pool = np.Pool;
+		const VkDevice dev = VulkanContext::Get().GetDevice();
+		for (uint32_t f = 0; f < kFramesInFlight; f++) {
+			const VkDescriptorSet set = atlas.ParamSet[f];
+			if (set) VulkanContext::Get().DeferDelete([dev, pool, set] { vkFreeDescriptorSets(dev, pool, 1, &set); });
+			DestroyBuffer(atlas.Params[f]);
+		}
+	}
+
+	Ref<Texture2D> VulkanSceneRenderer::SnapshotOutput(uint32_t viewID) {
+		auto& ctx = VulkanContext::Get();
+		if (!ctx.IsFrameActive() || viewID >= kMaxViews) return nullptr;
+		ViewTargets& vt = R().Views[viewID];
+		if (!vt.Output || vt.Width == 0 || vt.Height == 0) return nullptr;
+		Ref<Texture2D> copy = Texture2D::Create(vt.Width, vt.Height);
+		auto* dst = copy ? dynamic_cast<VulkanTexture2D*>(copy->GetRHITexture()) : nullptr;
+		if (!dst || !dst->GetImage()) return nullptr;
+		VkCommandBuffer cmd = ctx.GetCommandBuffer();
+		vt.Output->Transition(cmd, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL);
+		dst->Transition(cmd, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL);
+		VkImageCopy region{};
+		region.srcSubresource = { VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1 };
+		region.dstSubresource = { VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1 };
+		region.extent = { vt.Width, vt.Height, 1 };
+		vkCmdCopyImage(cmd, vt.Output->GetImage(), VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, dst->GetImage(), VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &region);
+		vt.Output->Transition(cmd, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
+		dst->Transition(cmd, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
+		return copy;
+	}
+
+	void VulkanSceneRenderer::ReadbackWhenReady(const Ref<Texture2D>& texture, std::function<void(std::vector<uint8_t>&&, uint32_t, uint32_t)> done) {
+		if (!texture || !done || !VulkanContext::IsActive()) return;
+		// Deferred deletions run once the frames recorded so far completed: the image is final then
+		VulkanContext::Get().DeferDelete([texture, done = std::move(done)] {
+			auto* tex = dynamic_cast<VulkanTexture2D*>(texture->GetRHITexture());
+			if (!tex) return;
+			const uint32_t w = texture->GetWidth(), h = texture->GetHeight();
+			std::vector<uint8_t> pixels(static_cast<size_t>(w) * h * 4);
+			RHI::TextureRegion region;
+			region.Width = w;
+			region.Height = h;
+			tex->GetData(pixels.data(), pixels.size(), region);
+			done(std::move(pixels), w, h);
+		});
+	}
+
 	void VulkanSceneRenderer::Submit2D(Vulkan2DBatch&& batch) {
 		if (batch.QuadCount || batch.CircleCount || batch.LineVertexCount) m_2DBatches.push_back(std::move(batch));
 	}
@@ -1685,6 +2142,8 @@ void main() { oColor = vColor; oEntity = vEntity; }
 		std::vector<GPULight> lights;
 		int sunIndex = -1;
 		bool sunIsFlagged = false;
+		struct LocalCandidate { int Light; float Distance; float OuterCone; };
+		std::vector<LocalCandidate> localCandidates;
 		{
 			auto lightView = scene.GetAllEntitiesWith<TransformComponent, LightComponent>();
 			for (auto e : lightView) {
@@ -1697,7 +2156,9 @@ void main() { oColor = vColor; oEntity = vEntity; }
 				l.PosRange = glm::vec4(glm::vec3(world[3]), lc.GetRange());
 				l.DirType = glm::vec4(-glm::normalize(glm::vec3(world[2])), static_cast<float>(type));
 				l.Color = glm::vec4(lc.GetColor(), lc.GetIntensity());
-				l.Cone = glm::vec4(std::cos(glm::radians(lc.GetInnerConeAngle())), std::cos(glm::radians(lc.GetOuterConeAngle())), 0.0f, 0.0f);
+				l.Cone = glm::vec4(std::cos(glm::radians(lc.GetInnerConeAngle())), std::cos(glm::radians(lc.GetOuterConeAngle())), -1.0f, 0.0f);
+				if ((type == 1 || type == 2) && lc.GetCastShadows() && view.Shadows)
+					localCandidates.push_back({ static_cast<int>(lights.size()), glm::length(glm::vec3(world[3]) - view.CameraPosition), lc.GetOuterConeAngle() });
 				// Shadowed sun: the light flagged as sun, else the first shadow-casting directional light
 				if (type == 0 && lc.GetCastShadows() && (sunIndex < 0 || (lc.IsSunLight() && !sunIsFlagged))) {
 					sunIndex = static_cast<int>(lights.size());
@@ -1786,9 +2247,11 @@ void main() { oColor = vColor; oEntity = vEntity; }
 				d.Skinned = hasBones && mesh->IsSkinned() && g->Bones.Handle;
 				d.BoneOffset = boneOffset;
 				// Off-screen meshes still cast shadows into the view
-				if (sunIndex >= 0 && view.Shadows && !transmissiveCaster) casters.push_back(d);
 				glm::vec3 mn, mx;
 				Mesh::TransformAABB(world, mesh->GetAABBMin(), mesh->GetAABBMax(), mn, mx);
+				d.BoundsCenter = (mn + mx) * 0.5f;
+				d.BoundsRadius = glm::length(mx - mn) * 0.5f;
+				if ((sunIndex >= 0 || !localCandidates.empty()) && view.Shadows && !transmissiveCaster) casters.push_back(d);
 				if (!mesh->IsSkinned() && !frustum.IntersectsAABB(mn, mx)) { stats.Culled++; continue; }
 				d.Material = entityMaterial;
 				d.Textures = entitySet;
@@ -1823,6 +2286,61 @@ void main() { oColor = vColor; oEntity = vEntity; }
 				else draws.push_back(d);
 			}
 		}
+		// Mesh particles (one draw per particle, material of the system or the default one)
+		{
+			std::unordered_map<const MaterialInstance*, std::pair<int, VkDescriptorSet>> classic;
+			std::unordered_map<const MaterialInstance*, GraphBinding> graph;
+			ParticleSystem::ForEachMeshParticle(&scene, [&](const glm::mat4& world, const Ref<Model>& model, const Ref<MaterialInstance>& inst, int entityID) {
+				const Ref<MaterialAsset> asset = inst ? inst->GetBaseAsset() : nullptr;
+				GraphBinding gb;
+				int material = 0;
+				VkDescriptorSet set = defaultSet;
+				if (asset && asset->UsesNodeGraph()) {
+					auto it = graph.find(inst.get());
+					if (it == graph.end()) it = graph.emplace(inst.get(), bindGraph(asset, inst.get(), false)).first;
+					gb = it->second;
+				}
+				if (!gb.Pipeline && inst) {
+					auto it = classic.find(inst.get());
+					if (it == classic.end()) {
+						GPUMaterial gm{};
+						const VkDescriptorSet s = FillMaterial(gm, inst->GetUniformData(), asset);
+						it = classic.emplace(inst.get(), std::make_pair(static_cast<int>(materials.size()), s)).first;
+						materials.push_back(gm);
+					}
+					material = it->second.first;
+					set = it->second.second;
+				}
+				for (const auto& mesh : model->GetMeshes()) {
+					const GPUMesh* g = GetMesh(*mesh);
+					if (!g) continue;
+					glm::vec3 mn, mx;
+					Mesh::TransformAABB(world, mesh->GetAABBMin(), mesh->GetAABBMax(), mn, mx);
+					DrawItem d;
+					d.Mesh = g;
+					d.Model = world;
+					d.Entity = entityID;
+					d.BoundsCenter = (mn + mx) * 0.5f;
+					d.BoundsRadius = glm::length(mx - mn) * 0.5f;
+					if ((sunIndex >= 0 || !localCandidates.empty()) && view.Shadows) casters.push_back(d);
+					if (!frustum.IntersectsAABB(mn, mx)) { stats.Culled++; continue; }
+					d.Material = material;
+					d.Textures = set;
+					if (gb.Pipeline) {
+						d.Pipeline = gb.Pipeline;
+						d.BackFaces = gb.BackFaces;
+						d.Textures = gb.Textures;
+						d.ParamsOffset = gb.ParamsOffset;
+					}
+					if (gb.Pipeline && gb.Forward) {
+						d.Distance = glm::length(d.BoundsCenter - view.CameraPosition);
+						transparent.push_back(d);
+					}
+					else draws.push_back(d);
+				}
+			});
+		}
+
 		// Fewer state changes: group by pipeline, then by texture set
 		std::sort(draws.begin(), draws.end(), [](const DrawItem& a, const DrawItem& b) {
 			if (a.Pipeline != b.Pipeline) return a.Pipeline < b.Pipeline;
@@ -1908,11 +2426,51 @@ void main() { oColor = vColor; oEntity = vEntity; }
 		frame.CamPos = glm::vec4(view.CameraPosition, 1.0f);
 		Ref<EnvironmentMap> envMap = SkyboxRenderer::GetGlobalEnvironment();
 		frame.EnvParams = glm::vec4(envMap ? envMap->GetIntensity() : 1.0f, envMap ? glm::radians(envMap->GetRotation()) : 0.0f, r.Env ? 1.0f : 0.0f, r.EnvMips);
-		frame.Counts = glm::ivec4(static_cast<int>(lights.size()), 0, shadows ? sunIndex : -1, 0);
+		frame.Counts = glm::ivec4(static_cast<int>(lights.size()), view.DrawSky ? 0 : 1, shadows ? sunIndex : -1, 0);
 		frame.LightViewProj = lightViewProj;
 		frame.ShadowParams = glm::vec4(shadows ? 1.0f : 0.0f, 1.0f / static_cast<float>(kShadowSize), 1.0f, worldTexel);
 		frame.OutlineColor = glm::vec4(1.0f, 0.55f, 0.1f, 1.0f);
 		frame.Viewport = glm::vec4(static_cast<float>(W), static_cast<float>(H), 1.0f / W, 1.0f / H);
+		// ---- Point / spot shadow tiles: nearest shadow-casting lights first ----
+		std::vector<GPULocalShadow> localShadows;
+		struct LocalTile { glm::vec3 LightPos; float Range; };
+		std::vector<LocalTile> localTiles;
+		if (!localCandidates.empty() && !casters.empty()) {
+			std::sort(localCandidates.begin(), localCandidates.end(), [](const LocalCandidate& a, const LocalCandidate& b) { return a.Distance < b.Distance; });
+			const uint32_t perRow = kLocalShadowSize / kLocalShadowTile;
+			const float tileUV = static_cast<float>(kLocalShadowTile) / static_cast<float>(kLocalShadowSize);
+			auto addTile = [&](const glm::mat4& vp, const glm::vec3& pos, float range) {
+				const uint32_t t = static_cast<uint32_t>(localShadows.size());
+				localShadows.push_back({ vp, glm::vec4((t % perRow) * tileUV, (t / perRow) * tileUV, tileUV, tileUV) });
+				localTiles.push_back({ pos, range });
+			};
+			for (const LocalCandidate& c : localCandidates) {
+				GPULight& l = lights[c.Light];
+				const int type = static_cast<int>(l.DirType.w);
+				const uint32_t need = type == 1 ? 6u : 1u;
+				if (localShadows.size() + need > kLocalShadowTiles) continue;
+				const glm::vec3 pos = glm::vec3(l.PosRange);
+				const float range = std::max(l.PosRange.w, 0.1f);
+				l.Cone.z = static_cast<float>(localShadows.size());
+				if (type == 2) {
+					const glm::vec3 dir = glm::normalize(glm::vec3(l.DirType));
+					const glm::vec3 up = std::abs(dir.y) > 0.999f ? glm::vec3(0, 0, 1) : glm::vec3(0, 1, 0);
+					const float fov = glm::clamp(glm::radians(c.OuterCone) * 2.0f + 0.05f, glm::radians(5.0f), glm::radians(170.0f));
+					addTile(glm::perspective(fov, 1.0f, 0.05f, range) * glm::lookAt(pos, pos + dir, up), pos, range);
+				}
+				else {
+					static const glm::vec3 targets[6] = { { 1, 0, 0 }, { -1, 0, 0 }, { 0, 1, 0 }, { 0, -1, 0 }, { 0, 0, 1 }, { 0, 0, -1 } };
+					static const glm::vec3 ups[6] = { { 0, -1, 0 }, { 0, -1, 0 }, { 0, 0, 1 }, { 0, 0, -1 }, { 0, -1, 0 }, { 0, -1, 0 } };
+					const glm::mat4 proj = glm::perspective(glm::radians(90.0f), 1.0f, 0.05f, range);
+					for (int f = 0; f < 6; f++) addTile(proj * glm::lookAt(pos, pos + targets[f], ups[f]), pos, range);
+				}
+			}
+			if (!localShadows.empty() && !r.LocalShadow)
+				r.LocalShadow = CreateRef<VulkanTexture2D>(RHI::TextureDesc::RenderTarget(kLocalShadowSize, kLocalShadowSize, RHI::TextureFormat::Depth32F));
+		}
+		const size_t localTileCount = localShadows.size();
+		if (localShadows.empty()) localShadows.push_back({ glm::mat4(1.0f), glm::vec4(0.0f) });
+
 		if (bones.empty()) bones.push_back(glm::mat4(1.0f));
 		if (lights.empty()) lights.push_back({});
 		graphParams.resize(graphParams.size() + MaterialGraph::kMaxGraphParams * sizeof(glm::vec4));   // tail: whole binding range valid
@@ -1924,6 +2482,8 @@ void main() { oColor = vColor; oEntity = vEntity; }
 		fr.Materials.Ensure(materials.size() * sizeof(GPUMaterial), VK_BUFFER_USAGE_STORAGE_BUFFER_BIT);
 		fr.GraphParams.Ensure(graphParams.size(), VK_BUFFER_USAGE_STORAGE_BUFFER_BIT);
 		fr.Vertices2D.Ensure(vertices2D.size(), VK_BUFFER_USAGE_VERTEX_BUFFER_BIT);
+		fr.LocalShadows.Ensure(localShadows.size() * sizeof(GPULocalShadow), VK_BUFFER_USAGE_STORAGE_BUFFER_BIT);
+		std::memcpy(fr.LocalShadows.Buf.Memory.Mapped, localShadows.data(), localShadows.size() * sizeof(GPULocalShadow));
 		std::memcpy(fr.Frame.Buf.Memory.Mapped, &frame, sizeof(frame));
 		std::memcpy(fr.Lights.Buf.Memory.Mapped, lights.data(), lights.size() * sizeof(GPULight));
 		std::memcpy(fr.Bones.Buf.Memory.Mapped, bones.data(), bones.size() * sizeof(glm::mat4));
@@ -1958,7 +2518,11 @@ void main() { oColor = vColor; oEntity = vEntity; }
 			VulkanTexture2D* sceneTex = sceneColor ? sceneColor.get() : r.Black.get();
 			VkDescriptorImageInfo sceneInfo{ ctx.GetSampler(VK_FILTER_LINEAR, VK_SAMPLER_MIPMAP_MODE_LINEAR, VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE),
 				sceneTex->GetView(), VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL };
-			VkWriteDescriptorSet writes[8] = {
+			VkDescriptorBufferInfo localBuf{ fr.LocalShadows.Buf.Handle, 0, VK_WHOLE_SIZE };
+			VulkanTexture2D* localTex = r.LocalShadow ? r.LocalShadow.get() : r.Shadow.get();   // placeholder until a light needs it
+			VkDescriptorImageInfo localInfo{ ctx.GetSampler(VK_FILTER_LINEAR, VK_SAMPLER_MIPMAP_MODE_NEAREST, VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE, true),
+				localTex->GetView(), VK_IMAGE_LAYOUT_DEPTH_STENCIL_READ_ONLY_OPTIMAL };
+			VkWriteDescriptorSet writes[10] = {
 				{ VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, nullptr, fr.Set0, 0, 0, 1, VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, nullptr, &bufs[0], nullptr },
 				{ VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, nullptr, fr.Set0, 1, 0, 1, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, nullptr, &bufs[1], nullptr },
 				{ VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, nullptr, fr.Set0, 2, 0, 1, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, nullptr, &bufs[2], nullptr },
@@ -1967,8 +2531,10 @@ void main() { oColor = vColor; oEntity = vEntity; }
 				{ VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, nullptr, fr.Set0, 5, 0, 1, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, &shadowInfo, nullptr, nullptr },
 				{ VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, nullptr, fr.Set0, 6, 0, 1, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, &sceneInfo, nullptr, nullptr },
 				{ VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, nullptr, fr.GraphSet, 0, 0, 1, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER_DYNAMIC, nullptr, &bufs[4], nullptr },
+				{ VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, nullptr, fr.Set0, 7, 0, 1, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, nullptr, &localBuf, nullptr },
+				{ VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, nullptr, fr.Set0, 8, 0, 1, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, &localInfo, nullptr, nullptr },
 			};
-			vkUpdateDescriptorSets(dev, 8, writes, 0, nullptr);
+			vkUpdateDescriptorSets(dev, 10, writes, 0, nullptr);
 		}
 
 		// ---- Record ----
@@ -2029,27 +2595,125 @@ void main() { oColor = vColor; oEntity = vEntity; }
 		}
 		r.Shadow->Transition(cmd, VK_IMAGE_LAYOUT_DEPTH_STENCIL_READ_ONLY_OPTIMAL);
 
+		// 1b. Point / spot shadow tiles (casters inside the light's range only)
+		if (localTileCount > 0 && r.LocalShadow && r.ShadowLocalPipe) {
+			r.LocalShadow->Transition(cmd, VK_IMAGE_LAYOUT_DEPTH_ATTACHMENT_OPTIMAL);
+			VkRenderingAttachmentInfo depth = Attachment(r.LocalShadow.get(), VK_IMAGE_LAYOUT_DEPTH_ATTACHMENT_OPTIMAL, true);
+			depth.clearValue.depthStencil = { 1.0f, 0 };
+			BeginPass(cmd, kLocalShadowSize, kLocalShadowSize, nullptr, 0, &depth);
+			vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, r.Layout, 0, 1, &fr.Set0, 0, nullptr);
+			const uint32_t perRow = kLocalShadowSize / kLocalShadowTile;
+			for (uint32_t t = 0; t < localTileCount; t++) {
+				const float x = static_cast<float>((t % perRow) * kLocalShadowTile), y = static_cast<float>((t / perRow) * kLocalShadowTile);
+				VkViewport vp{ x, y, static_cast<float>(kLocalShadowTile), static_cast<float>(kLocalShadowTile), 0.0f, 1.0f };
+				VkRect2D sc{ { static_cast<int32_t>(x), static_cast<int32_t>(y) }, { kLocalShadowTile, kLocalShadowTile } };
+				vkCmdSetViewport(cmd, 0, 1, &vp);
+				vkCmdSetScissor(cmd, 0, 1, &sc);
+				const LocalTile& tile = localTiles[t];
+				VkPipeline bound = VK_NULL_HANDLE;
+				for (const DrawItem& d : casters) {
+					if (glm::length(d.BoundsCenter - tile.LightPos) - d.BoundsRadius > tile.Range) continue;
+					const VkPipeline pipeline = d.Skinned ? r.ShadowLocalSkinnedPipe : r.ShadowLocalPipe;
+					if (pipeline != bound) { vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, pipeline); bound = pipeline; }
+					PushData push{ d.Model, static_cast<int>(t), d.Entity, d.BoneOffset, d.Skinned ? 1 : 0 };
+					vkCmdPushConstants(cmd, r.Layout, VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT, 0, sizeof(push), &push);
+					VkBuffer vbs[2] = { d.Mesh->Vertices.Handle, d.Mesh->Bones.Handle };
+					VkDeviceSize offsets[2] = { 0, 0 };
+					vkCmdBindVertexBuffers(cmd, 0, d.Skinned ? 2 : 1, vbs, offsets);
+					vkCmdBindIndexBuffer(cmd, d.Mesh->Indices.Handle, 0, VK_INDEX_TYPE_UINT32);
+					vkCmdDrawIndexed(cmd, d.Mesh->IndexCount, 1, 0, 0, 0);
+					stats.ShadowDrawCalls++;
+				}
+			}
+			vkCmdEndRendering(cmd);
+			r.LocalShadow->Transition(cmd, VK_IMAGE_LAYOUT_DEPTH_STENCIL_READ_ONLY_OPTIMAL);
+		}
+
 		// 2. Opaque HDR pass
 		vt.HDR->Transition(cmd, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL);
 		vt.Entity->Transition(cmd, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL);
+		vt.NormalRough->Transition(cmd, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL);
+		vt.Specular->Transition(cmd, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL);
 		vt.Depth->Transition(cmd, VK_IMAGE_LAYOUT_DEPTH_ATTACHMENT_OPTIMAL);
-		VkRenderingAttachmentInfo hdrColors[2] = {
+		VkRenderingAttachmentInfo hdrColors[4] = {
 			Attachment(vt.HDR.get(), VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, true),
 			Attachment(vt.Entity.get(), VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, true),
+			Attachment(vt.NormalRough.get(), VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, true),
+			Attachment(vt.Specular.get(), VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, true),
 		};
-		hdrColors[0].clearValue.color = { { 0.1f, 0.1f, 0.1f, 1.0f } };
+		hdrColors[0].clearValue.color = { { view.Background.r, view.Background.g, view.Background.b, view.Background.a } };
 		hdrColors[1].clearValue.color.int32[0] = -1;
 		VkRenderingAttachmentInfo depth = Attachment(vt.Depth.get(), VK_IMAGE_LAYOUT_DEPTH_ATTACHMENT_OPTIMAL, true);
 		depth.clearValue.depthStencil = { 1.0f, 0 };
-		BeginPass(cmd, W, H, hdrColors, 2, &depth);
+		BeginPass(cmd, W, H, hdrColors, 4, &depth);
 		vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, r.Layout, 0, 1, &fr.Set0, 0, nullptr);
 		drawMeshes(draws);
 		stats.Meshes = static_cast<uint32_t>(draws.size() + transparent.size());
 		if (view.DrawSky) { vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, r.SkyPipe); vkCmdDraw(cmd, 3, 1, 0, 0); }
 		vkCmdEndRendering(cmd);
 
+		// 2b. Screen-space reflections of the opaque scene (march + filtered add onto the HDR image)
+		const PostProcessConfig& ppConfig = PostProcessRenderer::GetConfig();
+		const bool ssr = view.PostProcess && ppConfig.EnableSSR && r.SSRPipe && r.SSRApplyPipe && W >= 16 && H >= 16;
+		if (ssr) {
+			CopySceneColor(cmd, vt);
+			vt.NormalRough->Transition(cmd, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
+			vt.Specular->Transition(cmd, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
+			vt.Depth->Transition(cmd, VK_IMAGE_LAYOUT_DEPTH_STENCIL_READ_ONLY_OPTIMAL);
+			VkDescriptorSet ssrSet = VK_NULL_HANDLE;
+			{
+				VkDescriptorSetAllocateInfo alloc{ VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO };
+				alloc.descriptorPool = fr.Pool;
+				alloc.descriptorSetCount = 1;
+				alloc.pSetLayouts = &r.SSRSetLayout;
+				vkAllocateDescriptorSets(dev, &alloc, &ssrSet);
+			}
+			if (ssrSet) {
+				const VkSampler nearest = ctx.GetSampler(VK_FILTER_NEAREST, VK_SAMPLER_MIPMAP_MODE_NEAREST, VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE);
+				const VkSampler linear = ctx.GetSampler(VK_FILTER_LINEAR, VK_SAMPLER_MIPMAP_MODE_LINEAR, VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE);
+				VkDescriptorImageInfo images[4] = {
+					{ nearest, vt.NormalRough->GetView(), VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL },
+					{ nearest, vt.Specular->GetView(), VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL },
+					{ nearest, vt.Depth->GetView(), VK_IMAGE_LAYOUT_DEPTH_STENCIL_READ_ONLY_OPTIMAL },
+					{ linear, GetSceneColor(vt)->GetView(), VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL },
+				};
+				VkWriteDescriptorSet writes[4];
+				for (uint32_t i = 0; i < 4; i++)
+					writes[i] = { VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, nullptr, ssrSet, i, 0, 1, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, &images[i], nullptr, nullptr };
+				vkUpdateDescriptorSets(dev, 4, writes, 0, nullptr);
+
+				vt.SSR->Transition(cmd, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL);
+				VkRenderingAttachmentInfo ssrTarget = Attachment(vt.SSR.get(), VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, true);
+				ssrTarget.clearValue.color = { { 0.0f, 0.0f, 0.0f, 0.0f } };
+				BeginPass(cmd, W, H, &ssrTarget, 1, nullptr);
+				vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, r.SSRPipe);
+				vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, r.SSRLayout, 0, 1, &fr.Set0, 0, nullptr);
+				vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, r.SSRLayout, 1, 1, &ssrSet, 0, nullptr);
+				PostPush push{ glm::vec4(std::max(ppConfig.SSRMaxDistance, 0.1f), std::max(ppConfig.SSRThickness, 0.001f), ppConfig.SSRMaxRoughness, ppConfig.SSRIntensity),
+					glm::vec4(0.1f, ctx.HasDepthClipControl() ? 1.0f : 0.0f, 0.0f, 0.0f), {}, glm::ivec4(std::clamp(ppConfig.SSRMaxSteps, 8, 256), 0, 0, 0) };
+				vkCmdPushConstants(cmd, r.SSRLayout, VK_SHADER_STAGE_FRAGMENT_BIT, 0, sizeof(push), &push);
+				vkCmdDraw(cmd, 3, 1, 0, 0);
+				vkCmdEndRendering(cmd);
+
+				// Filtered add onto the opaque HDR image
+				vt.SSR->Transition(cmd, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
+				vt.HDR->Transition(cmd, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL);
+				VkRenderingAttachmentInfo hdrTarget = Attachment(vt.HDR.get(), VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, false);
+				BeginPass(cmd, W, H, &hdrTarget, 1, nullptr);
+				vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, r.SSRApplyPipe);
+				VkDescriptorSet applySet = PostSet(fr, vt.SSR.get(), nullptr);
+				vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, r.PostLayout, 0, 1, &applySet, 0, nullptr);
+				PostPush applyPush{ glm::vec4(1.0f / W, 1.0f / H, 0.0f, 0.0f), {}, {}, {} };
+				vkCmdPushConstants(cmd, r.PostLayout, VK_SHADER_STAGE_FRAGMENT_BIT, 0, sizeof(applyPush), &applyPush);
+				vkCmdDraw(cmd, 3, 1, 0, 0);
+				vkCmdEndRendering(cmd);
+			}
+			vt.Depth->Transition(cmd, VK_IMAGE_LAYOUT_DEPTH_ATTACHMENT_OPTIMAL);
+		}
+
 		// 3. Transparent HDR pass: refraction source, sorted glass / blended graph materials, 2D scene batches
 		if (needSceneColor || scene2D) {
+			// (again after SSR: glass refracts the reflections too)
 			if (needSceneColor) CopySceneColor(cmd, vt);
 			vt.HDR->Transition(cmd, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL);
 			hdrColors[0].loadOp = hdrColors[1].loadOp = VK_ATTACHMENT_LOAD_OP_LOAD;

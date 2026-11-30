@@ -137,6 +137,11 @@ namespace Lunex {
 		void InitializeFramebuffer();
 		void InitializePreviewScene();
 		void RenderInternal(Ref<MaterialAsset> material);
+
+		// Vulkan: the native renderer draws the preview scene offscreen into `target`
+		bool RenderVulkan(const Ref<MaterialAsset>& material, Texture2D& target);
+		Ref<Texture2D> m_VulkanPreview;              // what GetPreviewTextureID shows under Vulkan
+		uint32_t m_PreviewEntity = 0xFFFFFFFFu;      // mesh entity of the preview scene (Vulkan)
 		
 		// Copy framebuffer content to a standalone texture
 		Ref<Texture2D> CopyFramebufferToTexture();

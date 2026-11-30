@@ -1839,7 +1839,18 @@ m_MenuBarPanel.SetOnOpenOutlinePreferencesCallback([this]() { m_OutlinePreferenc
 	void EditorLayer::CaptureProjectThumbnail() {
 		auto project = ProjectManager::GetActiveProject();
 		if (!project || !m_ActiveScene || m_SceneState != SceneState::Edit) return;
-		if (RHI::GetCurrentAPI() == RHI::GraphicsAPI::Vulkan) return;   // thumbnails are read back through GL
+		if (RHI::GetCurrentAPI() == RHI::GraphicsAPI::Vulkan) {
+			// Copy of the camera preview (or the viewport) read back once the GPU finished the frame
+			uint32_t viewID = 0;
+			if (Entity camera = m_ActiveScene->GetPrimaryCameraEntity()) { RenderCameraPreview(camera); viewID = 1; }
+			Ref<Texture2D> snapshot = VulkanSceneRenderer::Get().SnapshotOutput(viewID);
+			if (!snapshot) return;
+			const std::filesystem::path out = ProjectThumbnail::GetPath(project->GetProjectDirectory());
+			VulkanSceneRenderer::ReadbackWhenReady(snapshot, [out](std::vector<uint8_t>&& pixels, uint32_t w, uint32_t h) {
+				ProjectThumbnail::SaveFromPixels(pixels.data(), w, h, out);
+			});
+			return;
+		}
 
 		uint32_t texture = 0, width = 0, height = 0;
 		Entity camera = m_ActiveScene->GetPrimaryCameraEntity();
