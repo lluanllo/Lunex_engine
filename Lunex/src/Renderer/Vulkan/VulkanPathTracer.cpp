@@ -157,8 +157,10 @@ namespace Lunex {
 			glm::ivec4 Accum;
 			glm::vec4 PixelCone;
 			glm::vec4 Ray0, RayDX, RayDY, PrevRay0, PrevRayDX, PrevRayDY;
-			glm::vec4 Filter, Cache, Out;
+			glm::vec4 Filter, Cache, Out, Caustic, Caustic2;
 		};
+		struct GPUCausticPair { glm::vec4 Sphere; glm::ivec4 Ids; glm::vec4 Pick; };
+		struct LightRecord { glm::vec4 PosRange, DirType, Color, Cone, Axis; };   // of the lights buffer
 		constexpr int kFlagTintedShadows = 1, kFlagNoEmissiveLight = 2;
 
 		enum Image { Diff, Spec, Emit, DAlb, SAlb, Guide0, Guide1, Motion, DHist0, DHist1, SHist0, SHist1, Mom0, Mom1, DFil0, DFil1, SFil0, SFil1, Accum, Taa0, Taa1, Out, Aux, Stat0, Stat1, FastD0, FastD1, FastS0, FastS1, ChangeD, ChangeS, Comp, ImageCount };
@@ -169,7 +171,8 @@ namespace Lunex {
 		constexpr uint32_t kTimes = 9;   // start, then the end of every pass
 		constexpr uint32_t kCounters = 32;
 		constexpr uint32_t kCacheEntries = 1u << 20;
-		constexpr uint32_t kBaseGroups = 4;   // raygen, miss, shadow miss, raygen of the radiance cache
+		constexpr uint32_t kPhotonCells = 1u << 18;
+		constexpr uint32_t kBaseGroups = 5;   // raygen, miss, shadow miss, raygen of the radiance cache, raygen of the caustics
 
 		uint64_t Hash(uint64_t h, const void* data, size_t size) {
 			const uint8_t* p = static_cast<const uint8_t*>(data);
@@ -239,6 +242,16 @@ namespace Lunex {
 		VkPipeline SkinPipe = VK_NULL_HANDLE, TemporalPipe = VK_NULL_HANDLE, AtrousPipe = VK_NULL_HANDLE, DetectPipe = VK_NULL_HANDLE, DetectTilesPipe = VK_NULL_HANDLE, CompositePipe = VK_NULL_HANDLE, ResolvePipe = VK_NULL_HANDLE, CachePipe = VK_NULL_HANDLE;
 		Buf CacheKeys, CacheAcc, CacheData;
 		bool CacheClear = true;
+		Buf PhotonHeads, Photons;
+		// Objects able to focus light, learnt from what the paths find on them
+		struct CasterInfo { bool Caster = false; uint32_t Misses = 0; };
+		std::unordered_map<uint64_t, CasterInfo> CasterKnown;
+		// Sky brighter than a level: luminance in order, what is above each one
+		std::vector<float> EnvSorted, EnvSumL, EnvSumW;
+		float EnvExcess(float level) const {
+			const size_t i = std::upper_bound(EnvSorted.begin(), EnvSorted.end(), level) - EnvSorted.begin();
+			return i < EnvSorted.size() ? std::max(EnvSumL[i] - level * EnvSumW[i], 0.0f) : 0.0f;
+		}
 		Ref<VulkanTexture2D> White, Black;
 
 		// ---- Materials ----
@@ -260,7 +273,7 @@ namespace Lunex {
 		VkPipeline Pipeline = VK_NULL_HANDLE;
 		std::unordered_map<uint64_t, int> Groups;                // material key -> group
 		Buf SBT;
-		VkStridedDeviceAddressRegionKHR Raygen{}, RaygenCache{}, Miss{}, Hit{}, Callable{};
+		VkStridedDeviceAddressRegionKHR Raygen{}, RaygenCache{}, RaygenCaustics{}, Miss{}, Hit{}, Callable{};
 		std::atomic<bool> WantReorder{ true }, WantCount{ false };
 		bool ActiveCount = false;
 		bool ActiveReorder = false;
@@ -309,6 +322,8 @@ namespace Lunex {
 			VkQueryPool Times = VK_NULL_HANDLE;
 			bool TimesPending = false, CountersPending = false;
 			Buf Counters, CountersRead;
+			Buf Pairs, GpuPairs, Seen, SeenRead;
+			std::vector<uint64_t> SeenIds;        // instances of the readback
 			uint32_t TlasCapacity = 0;
 		};
 		struct View {
@@ -360,15 +375,15 @@ namespace Lunex {
 		const VkShaderStageFlags stages = VK_SHADER_STAGE_RAYGEN_BIT_KHR | VK_SHADER_STAGE_MISS_BIT_KHR | VK_SHADER_STAGE_CLOSEST_HIT_BIT_KHR |
 			VK_SHADER_STAGE_ANY_HIT_BIT_KHR | VK_SHADER_STAGE_CALLABLE_BIT_KHR | VK_SHADER_STAGE_COMPUTE_BIT;
 		{
-			VkDescriptorSetLayoutBinding b[14] = {};
+			VkDescriptorSetLayoutBinding b[18] = {};
 			auto set = [&](uint32_t i, VkDescriptorType type, uint32_t count = 1) { b[i].binding = i; b[i].descriptorType = type; b[i].descriptorCount = count; b[i].stageFlags = stages; };
 			set(0, VK_DESCRIPTOR_TYPE_ACCELERATION_STRUCTURE_KHR);
-			for (uint32_t i : { 1u, 2u, 3u, 4u, 5u, 7u, 10u, 11u, 12u, 13u }) set(i, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER);
+			for (uint32_t i : { 1u, 2u, 3u, 4u, 5u, 7u, 10u, 11u, 12u, 13u, 14u, 15u, 16u, 17u }) set(i, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER);
 			set(6, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER);
 			set(8, VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, kImageSlots);
 			set(9, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, kImageSlots);
 			VkDescriptorSetLayoutCreateInfo info{ VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO };
-			info.bindingCount = 14;
+			info.bindingCount = 18;
 			info.pBindings = b;
 			vkCreateDescriptorSetLayout(dev, &info, nullptr, &Set0Layout);
 		}
@@ -438,6 +453,8 @@ namespace Lunex {
 		CachePipe = compute(std::string(S::kCommon) + S::kCache + S::kCacheResolve, "pt_cache.comp", Layout);
 		for (auto [b, size] : { std::pair<Buf*, VkDeviceSize>{ &CacheKeys, 4 }, { &CacheAcc, 16 }, { &CacheData, 16 } })
 			*b = MakeBuffer(size * kCacheEntries, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT, VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT);
+		PhotonHeads = MakeBuffer(kPhotonCells * 8 + 16 + kPhotonCells / 8, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT, VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT);
+		EnsureGpu(Photons, 4096);
 		if (!CachePipe) return false;
 		if (!SkinPipe || !CompositePipe || !DetectPipe || !DetectTilesPipe || !TemporalPipe || !AtrousPipe || !ResolvePipe) return false;
 
@@ -458,7 +475,7 @@ namespace Lunex {
 		}
 		for (View& v : Views)
 			for (FrameSlot& s : v.Slots) {
-				const VkDescriptorPoolSize sizes[] = { { VK_DESCRIPTOR_TYPE_ACCELERATION_STRUCTURE_KHR, 1 }, { VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 16 },
+				const VkDescriptorPoolSize sizes[] = { { VK_DESCRIPTOR_TYPE_ACCELERATION_STRUCTURE_KHR, 1 }, { VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 20 },
 					{ VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, kImageSlots + 1 }, { VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, kImageSlots } };
 				VkDescriptorPoolCreateInfo pool{ VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO };
 				pool.maxSets = 1;
@@ -597,17 +614,18 @@ namespace Lunex {
 			std::vector<const char*> defines = { "PT_TRACE" };
 			if (reorder) defines.push_back("REORDER");
 			if (count) defines.push_back("PT_COUNT");
-			const std::string transport = std::string(S::kCommon) + S::kCache + S::kBsdf + S::kLights + S::kRaygen;
+			const std::string transport = std::string(S::kCommon) + S::kCache + S::kBsdf + S::kCaustics + S::kLights + S::kRaygen;
 			VkShaderModule mods[kBaseGroups] = {
 				MakeModule(CompileStage(transport + S::kRaygenMain, shaderc_raygen_shader, "pt.rgen", defines)),
 				MakeModule(CompileStage(std::string(S::kCommon) + S::kMiss, shaderc_miss_shader, "pt.rmiss", defines)),
 				MakeModule(CompileStage(std::string(S::kCommon) + S::kShadowMiss, shaderc_miss_shader, "pt_shadow.rmiss", defines)),
-				MakeModule(CompileStage(transport + S::kCacheWrite + S::kRaygenCache, shaderc_raygen_shader, "pt_cache.rgen", defines)) };
-			if (mods[0] && mods[1] && mods[2] && mods[3]) {
+				MakeModule(CompileStage(transport + S::kCacheWrite + S::kRaygenCache, shaderc_raygen_shader, "pt_cache.rgen", defines)),
+				MakeModule(CompileStage(transport + S::kRaygenCaustics, shaderc_raygen_shader, "pt_caustics.rgen", defines)) };
+			if (mods[0] && mods[1] && mods[2] && mods[3] && mods[4]) {
 				VkPipelineShaderStageCreateInfo stages[kBaseGroups];
 				VkRayTracingShaderGroupCreateInfoKHR groups[kBaseGroups];
 				for (uint32_t i = 0; i < kBaseGroups; i++) {
-					stages[i] = { VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO, nullptr, 0, i == 0 || i == 3 ? VK_SHADER_STAGE_RAYGEN_BIT_KHR : VK_SHADER_STAGE_MISS_BIT_KHR, mods[i], "main" };
+					stages[i] = { VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO, nullptr, 0, i == 0 || i >= 3 ? VK_SHADER_STAGE_RAYGEN_BIT_KHR : VK_SHADER_STAGE_MISS_BIT_KHR, mods[i], "main" };
 					groups[i] = { VK_STRUCTURE_TYPE_RAY_TRACING_SHADER_GROUP_CREATE_INFO_KHR };
 					groups[i].type = VK_RAY_TRACING_SHADER_GROUP_TYPE_GENERAL_KHR;
 					groups[i].generalShader = i;
@@ -702,11 +720,12 @@ namespace Lunex {
 		std::vector<uint8_t> handles(static_cast<size_t>(groupCount) * handleSize);
 		if (vk.GroupHandles(dev, ready->Pipeline, 0, groupCount, handles.size(), handles.data()) != VK_SUCCESS) return false;
 
-		const VkDeviceSize oneRaygen = alignBase(stride), raygenSize = 2 * oneRaygen, missSize = alignBase(2 * stride), hitSize = alignBase(static_cast<VkDeviceSize>(2) * materials * stride), callSize = alignBase(static_cast<VkDeviceSize>(materials) * stride);
+		const VkDeviceSize oneRaygen = alignBase(stride), raygenSize = 3 * oneRaygen, missSize = alignBase(2 * stride), hitSize = alignBase(static_cast<VkDeviceSize>(2) * materials * stride), callSize = alignBase(static_cast<VkDeviceSize>(materials) * stride);
 		std::vector<uint8_t> table(raygenSize + missSize + hitSize + callSize, 0);
 		auto put = [&](VkDeviceSize offset, uint32_t group) { std::memcpy(table.data() + offset, handles.data() + static_cast<size_t>(group) * handleSize, handleSize); };
 		put(0, 0);
 		put(oneRaygen, 3);
+		put(2 * oneRaygen, 4);
 		put(raygenSize, 1);
 		put(raygenSize + stride, 2);
 		for (uint32_t i = 0; i < materials; i++) {
@@ -720,6 +739,7 @@ namespace Lunex {
 		const VkDeviceAddress start = SBT.Address;   // buffers are aligned to 256
 		Raygen = { start, oneRaygen, oneRaygen };
 		RaygenCache = { start + oneRaygen, oneRaygen, oneRaygen };
+		RaygenCaustics = { start + 2 * oneRaygen, oneRaygen, oneRaygen };
 		Miss = { start + raygenSize, stride, missSize };
 		Hit = { start + raygenSize + missSize, stride, hitSize };
 		Callable = { start + raygenSize + missSize + hitSize, stride, callSize };
@@ -784,6 +804,8 @@ namespace Lunex {
 		Impl& r = *m;
 		r.EnvIntegral = 0.0f;
 		r.EnvW = r.EnvH = 0;
+		r.EnvSorted.clear();
+		for (auto& v : r.Views) v.StateHash = 0;
 		if (w == 0 || h == 0 || lum.size() < static_cast<size_t>(w) * h) return;
 		std::vector<float> cdf(h + static_cast<size_t>(w) * h);
 		std::vector<double> rows(h);
@@ -806,6 +828,21 @@ namespace Lunex {
 		r.EnvW = w;
 		r.EnvH = h;
 		r.EnvIntegral = static_cast<float>(total);
+		{
+			std::vector<std::pair<float, float>> texels;
+			for (uint32_t y = 0; y < h; y++) {
+				const float solid = static_cast<float>(2.0 * 3.14159265358979 * 3.14159265358979 / (static_cast<double>(w) * h) * std::sin(3.14159265358979 * (y + 0.5) / h));
+				for (uint32_t x = 0; x < w; x++) { const float l = lum[static_cast<size_t>(y) * w + x]; if (l > 0.1f) texels.emplace_back(l, solid); }
+			}
+			std::sort(texels.begin(), texels.end());
+			r.EnvSorted.resize(texels.size()); r.EnvSumL.resize(texels.size()); r.EnvSumW.resize(texels.size());
+			double sl = 0.0, sw = 0.0;
+			for (size_t i = texels.size(); i-- > 0;) {
+				sl += static_cast<double>(texels[i].first) * texels[i].second;
+				sw += texels[i].second;
+				r.EnvSorted[i] = texels[i].first; r.EnvSumL[i] = static_cast<float>(sl); r.EnvSumW[i] = static_cast<float>(sw);
+			}
+		}
 		for (auto& v : r.Views) v.StateHash = 0;
 	}
 
@@ -1008,7 +1045,7 @@ namespace Lunex {
 			uint64_t t[kTimes] = {};
 			if (in.View == 0 && vkGetQueryPoolResults(dev, slot.Times, 0, kTimes, sizeof(t), t, sizeof(uint64_t), VK_QUERY_RESULT_64_BIT) == VK_SUCCESS) {
 				const float k = ctx.GetProperties().limits.timestampPeriod * 1e-6f;
-				float* ms[] = { &m_Stats.BlasMs, &m_Stats.TlasMs, &m_Stats.CacheMs, &m_Stats.TraceMs, &m_Stats.ReuseMs, &m_Stats.TemporalMs, &m_Stats.AtrousMs, &m_Stats.ResolveMs };
+				float* ms[] = { &m_Stats.BlasMs, &m_Stats.TlasMs, &m_Stats.CausticsMs, &m_Stats.CacheMs, &m_Stats.TraceMs, &m_Stats.TemporalMs, &m_Stats.AtrousMs, &m_Stats.ResolveMs };
 				for (uint32_t i = 0; i < 8; i++) *ms[i] = static_cast<float>(t[i + 1] - t[i]) * k;
 			}
 		}
@@ -1017,6 +1054,20 @@ namespace Lunex {
 			m_Stats.RadianceRays = c[0]; m_Stats.ShadowRays = c[1]; m_Stats.SubsurfaceRays = c[2]; m_Stats.Callables = c[3];
 			m_Stats.Paths = c[4]; m_Stats.Bounces = c[5]; m_Stats.SavedRays = c[6];
 			slot.CountersPending = false;
+		}
+		const bool caustics = cfg.Caustics && in.Projection[3][3] < 0.5f;
+		if (!slot.SeenIds.empty() && slot.SeenRead.Handle) {
+			const uint32_t* seen = static_cast<const uint32_t*>(slot.SeenRead.Memory.Mapped);
+			for (size_t i = 0; i < slot.SeenIds.size(); i++) {
+				const uint32_t hits = seen[i * 2], able = seen[i * 2 + 1];
+				if (hits == 0) continue;
+				if (able * 10 < hits) {
+					auto it = r.CasterKnown.find(slot.SeenIds[i]);
+					if (it != r.CasterKnown.end() && hits >= 8 && ++it->second.Misses > 8) r.CasterKnown.erase(it);
+				}
+				else r.CasterKnown[slot.SeenIds[i]] = { true, 0 };
+			}
+			slot.SeenIds.clear();
 		}
 		slot.TimesPending = true;
 		vkCmdResetQueryPool(cmd, slot.Times, 0, kTimes);
@@ -1054,6 +1105,10 @@ namespace Lunex {
 		const VkDeviceAddress bonesAddress = in.Bones ? AddressOf(in.Bones) : 0;
 		const VkDeviceAddress zeroCdf = r.EnvCdf.Address;
 		uint32_t triangles = 0, builtTriangles = 0;
+		std::vector<uint64_t> ids;
+		struct Caster { int Instance; glm::vec3 Center; float Radius; };
+		std::vector<Caster> casters;
+		const LightRecord* lightRecords = in.LightsData && in.LightsSize >= in.PunctualCount * sizeof(LightRecord) ? static_cast<const LightRecord*>(in.LightsData) : nullptr;
 		bool skinned = false;
 
 		// Skinning first: every pose is written before any structure is built
@@ -1163,6 +1218,27 @@ namespace Lunex {
 			g.Entity = item.Entity;
 			g.Light = -1;
 			g.Group = 0;
+			if (caustics && item.Source && r.CasterKnown.count(id)) {
+				// Not sheets (windows, floors: straight shadows do better) nor what has a lamp inside
+				glm::vec3 mn = item.Source->GetAABBMin(), mx = item.Source->GetAABBMax();
+				const glm::vec3 size = (mx - mn) * glm::vec3(glm::length(glm::vec3(item.Model[0])), glm::length(glm::vec3(item.Model[1])), glm::length(glm::vec3(item.Model[2])));
+				const float longest = std::max({ size.x, size.y, size.z }), thinnest = std::min({ size.x, size.y, size.z });
+				if (longest > 1e-4f && thinnest > 0.04f * (size.x + size.y + size.z - longest - thinnest)) {
+					if (skin) { const glm::vec3 grow = (mx - mn) * 0.25f; mn -= grow; mx += grow; }
+					bool lamp = false;
+					for (uint32_t k = 0; lightRecords && k < in.PunctualCount && !lamp; k++) {
+						if (static_cast<int>(lightRecords[k].DirType.w) == 0) continue;
+						const glm::vec3 p = glm::vec3(g.ModelInv * glm::vec4(glm::vec3(lightRecords[k].PosRange), 1.0f)), slack = (mx - mn) * 0.02f;
+						lamp = glm::all(glm::greaterThan(p, mn - slack)) && glm::all(glm::lessThan(p, mx + slack));
+					}
+					if (!lamp) {
+						glm::vec3 wmn, wmx;
+						Mesh::TransformAABB(item.Model, mn, mx, wmn, wmx);
+						casters.push_back({ static_cast<int>(instances.size()), (wmn + wmx) * 0.5f, 0.5f * std::min(glm::length(wmx - wmn), glm::length(size)) });
+						g.Pad += 2.0f;
+					}
+				}
+			}
 			bool opaque = !item.ClassicAlpha;
 			if (item.Graph) {
 				const uint64_t key = r.MaterialKey(*item.Graph);
@@ -1176,6 +1252,7 @@ namespace Lunex {
 			for (int t = 0; t < 12; t++) g.Tex[t] = r.TextureIndex(item.Textures[t]);
 
 			state = Hash(state, item.Model);
+			state = Hash(state, g.Pad);
 			state = Hash(state, g.Group);
 			state = Hash(state, g.Material);
 			state = Hash(state, blas->Address);
@@ -1227,6 +1304,7 @@ namespace Lunex {
 				(opaque ? VK_GEOMETRY_INSTANCE_FORCE_OPAQUE_BIT_KHR : VK_GEOMETRY_INSTANCE_FORCE_NO_OPAQUE_BIT_KHR);
 			t.accelerationStructureReference = blas->Address;
 			instances.push_back(g);
+			ids.push_back(id);
 			tlas.push_back(t);
 		}
 		{
@@ -1311,7 +1389,7 @@ namespace Lunex {
 		for (float f : { in.EnvIntensity, in.EnvRotation, in.LensRadius, in.FocusDistance, static_cast<float>(in.Blades), in.EmissiveIntensity, in.EmissiveLighting ? 1.0f : 0.0f, in.DrawSky ? 1.0f : 0.0f }) state = Hash(state, f);
 		for (float p : emissivePower) state = Hash(state, p);
 		const PathTracerConfig& c = cfg;
-		for (float f : { static_cast<float>(c.MaxBounces), static_cast<float>(c.RealtimeBounces), static_cast<float>(c.SamplesPerPixel), c.ClampIndirect, c.TintedShadows ? 1.0f : 0.0f, c.SunAngle, c.LightRadius, static_cast<float>(c.DebugView), c.Denoise ? 1.0f : 0.0f }) state = Hash(state, f);
+		for (float f : { static_cast<float>(c.MaxBounces), static_cast<float>(c.RealtimeBounces), static_cast<float>(c.SamplesPerPixel), c.ClampIndirect, c.TintedShadows ? 1.0f : 0.0f, c.SunAngle, c.LightRadius, static_cast<float>(c.DebugView), c.Denoise ? 1.0f : 0.0f, caustics ? 1.0f : 0.0f, static_cast<float>(c.CausticPhotons), c.CausticRadius, c.CausticLimit }) state = Hash(state, f);
 		const bool still = state == v.StateHash;
 		v.StateHash = state;
 		v.StillFrames = still ? v.StillFrames + 1 : 0;
@@ -1347,7 +1425,7 @@ namespace Lunex {
 		const int parity = static_cast<int>(v.FrameIndex & 1);
 		f.Counts = glm::ivec4(static_cast<int>(in.PunctualCount), static_cast<int>(emissiveCount), static_cast<int>(in.LightCount), parity);
 		f.Quality = glm::ivec4(std::clamp(accumulate || !cfg.Progressive ? cfg.MaxBounces : std::min(cfg.MaxBounces, cfg.RealtimeBounces), 1, 32), static_cast<int>(spp), (cfg.TintedShadows ? kFlagTintedShadows : 0) | (in.EmissiveLighting ? 0 : kFlagNoEmissiveLight) |
-			(cfg.FilterTemporal ? 256 : 0) | (cfg.FilterReproject ? 512 : 0) | (cfg.FilterReject ? 1024 : 0) | (cfg.FilterSpatial ? 2048 : 0) | (cfg.FilterVariance ? 4096 : 0) | (cfg.FilterTaa ? 8192 : 0) | (cfg.AntiLag ? 16384 : 0) | (cfg.StrictHistory ? 32768 : 0) | (useCache ? 65536 : 0) | (cfg.CacheSkipShading ? 131072 : 0), cfg.DebugView);
+			(cfg.FilterTemporal ? 256 : 0) | (cfg.FilterReproject ? 512 : 0) | (cfg.FilterReject ? 1024 : 0) | (cfg.FilterSpatial ? 2048 : 0) | (cfg.FilterVariance ? 4096 : 0) | (cfg.FilterTaa ? 8192 : 0) | (cfg.AntiLag ? 16384 : 0) | (cfg.StrictHistory ? 32768 : 0) | (useCache ? 65536 : 0) | (cfg.CacheSkipShading ? 131072 : 0) | (caustics ? 262144 : 0), cfg.DebugView);
 		f.Params = glm::vec4(cfg.ClampIndirect, std::cos(glm::radians(std::max(cfg.SunAngle, 0.0f) * 0.5f)), std::max(cfg.LightRadius, 0.0f), in.EmissiveIntensity);
 		f.Size = glm::vec4(static_cast<float>(W), static_cast<float>(H), 1.0f / W, 1.0f / H);
 		f.Out = glm::vec4(static_cast<float>(in.Width), static_cast<float>(in.Height), 1.0f / in.Width, 1.0f / in.Height);
@@ -1376,6 +1454,80 @@ namespace Lunex {
 			f.Filter = glm::vec4(cfg.AntiLagThreshold, cfg.AntiLagThreshold, cfg.OneShadowRay ? 1.0f : 0.0f, cfg.FilterDetail);
 			f.Cache = glm::vec4(std::max(f.PixelCone.y, 1e-5f) * std::max(cfg.CacheVoxelPixels, 1.0f), 0.02f, static_cast<float>(cfg.CacheMinSamples), static_cast<float>(cfg.CacheHistory));
 		}
+		// ---- Caustics: who throws light at whom ----
+		std::vector<GPUCausticPair> pairs;
+		uint32_t photons = 0;
+		if (!casters.empty() && !debug) {
+			const float limit = std::max(cfg.CausticLimit, 0.01f);
+			std::vector<float> weights;
+			float finest = 1e9f, spread = 0.0f, best = 0.0f;
+			const float skyExcess = env && in.EnvIntensity > 0.0f && f.EnvDist.z > 0.0f ? r.EnvExcess(limit / in.EnvIntensity) * in.EnvIntensity : 0.0f;
+			float emitters = 0.0f;
+			if (in.EmissiveLighting)
+				for (size_t i = 0; i < emissivePower.size(); i++) {
+					const float radiance = emissive[i].Radiance * in.EmissiveIntensity;
+					if (radiance > limit) emitters += emissivePower[i] * in.EmissiveIntensity * (1.0f - limit / radiance);
+				}
+			for (const Caster& k : casters) {
+				const float R = std::max(k.Radius, 1e-3f), away = std::max(glm::length(k.Center - in.CameraPosition) - R, 0.5f * R);
+				const float importance = std::min(R / away, 1.0f);
+				auto add = [&](int light, float power) {
+					if (power <= 1e-7f) return;
+					GPUCausticPair p{};
+					p.Sphere = glm::vec4(k.Center, R);
+					p.Ids = glm::ivec4(light, k.Instance, 0, 0);
+					pairs.push_back(p);
+					// (the square root: dim ones too are seen)
+					weights.push_back(std::sqrt(power / (R * R)) * importance);
+					if (weights.back() > best) { best = weights.back(); finest = away; spread = R; }
+				};
+				for (uint32_t i = 0; lightRecords && i < in.PunctualCount; i++) {
+					const LightRecord& l = lightRecords[i];
+					if (l.Cone.w > 0.5f) continue;   // casts no shadows
+					const float lum = glm::dot(glm::vec3(l.Color), glm::vec3(0.2126f, 0.7152f, 0.0722f)) * l.Color.w;
+					if (static_cast<int>(l.DirType.w) == 0) { add(static_cast<int>(i), lum * 3.14159f * R * R); continue; }
+					const glm::vec3 to = k.Center - glm::vec3(l.PosRange);
+					const float dist = glm::length(to), range = std::max(l.PosRange.w, 1e-3f);
+					if (dist - R > range) continue;
+					if (static_cast<int>(l.DirType.w) == 2) {
+						const float angle = std::acos(std::clamp(glm::dot(to / std::max(dist, 1e-4f), glm::normalize(glm::vec3(l.DirType))), -1.0f, 1.0f));
+						if (dist > R && angle > std::acos(std::clamp(l.Cone.y, -1.0f, 1.0f)) + std::asin(R / dist)) continue;
+					}
+					const float solid = dist > R ? 2.0f * 3.14159f * (1.0f - std::sqrt(1.0f - R * R / (dist * dist))) : 4.0f * 3.14159f;
+					add(static_cast<int>(i), lum * solid / std::max(range * range * 0.01f, 1.0f));
+				}
+				add(-1, skyExcess * 3.14159f * R * R);
+				if (emitters > 0.0f) add(-2, emitters * 0.25f);
+			}
+			float sum = 0.0f;
+			for (float w : weights) sum += w;
+			if (sum > 0.0f) {
+				photons = static_cast<uint32_t>(std::clamp(cfg.CausticPhotons, 1000, 2000000));
+				float acc = 0.0f;
+				for (size_t i = 0; i < pairs.size(); i++) {
+					acc += weights[i];
+					pairs[i].Pick = glm::vec4(i + 1 == pairs.size() ? 1.0f : acc / sum, weights[i] / sum, 0.0f, 0.0f);
+				}
+				// Fine enough for the screen, wide enough to hold some photons; shrinks while the image accumulates
+				float radius = std::max(finest * std::max(f.PixelCone.y, 1e-5f) * cfg.CausticRadius, spread * std::sqrt(12.0f * sum / (best * static_cast<float>(photons))));
+				radius = std::clamp(radius, 0.0005f, std::max(0.15f * spread, 0.001f));
+				if (accumulate) radius *= std::pow(static_cast<float>(v.Accumulated / spp) + 1.0f, -1.0f / 6.0f);
+				f.Caustic = glm::vec4(radius, 0.5f / radius, static_cast<float>(photons), limit);
+				f.Caustic2 = glm::vec4(static_cast<float>(pairs.size()), 0.0f, 0.0f, 0.0f);
+			}
+		}
+		if (f.Caustic.w <= 0.0f) f.Caustic.w = 1e30f;
+		if (pairs.empty()) pairs.emplace_back();
+		EnsureHost(slot.Pairs, pairs.size() * sizeof(GPUCausticPair), VK_BUFFER_USAGE_TRANSFER_SRC_BIT);
+		std::memcpy(slot.Pairs.Memory.Mapped, pairs.data(), pairs.size() * sizeof(GPUCausticPair));
+		EnsureGpu(r.Photons, static_cast<VkDeviceSize>(photons) * 64);
+		if (!slot.Seen.Handle || slot.Seen.Size < instances.size() * 8) {
+			Drop(slot.Seen);
+			Drop(slot.SeenRead);
+			const VkDeviceSize size = std::max<VkDeviceSize>(instances.size() * 12, 4096);
+			slot.Seen = MakeBuffer(size, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT | VK_BUFFER_USAGE_TRANSFER_SRC_BIT, VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT);
+			slot.SeenRead = MakeBuffer(size, VK_BUFFER_USAGE_TRANSFER_DST_BIT, kHost);
+		}
 		EnsureHost(slot.Frame, sizeof(GPUFrame), VK_BUFFER_USAGE_TRANSFER_SRC_BIT);
 		EnsureHost(slot.Instances, instances.size() * sizeof(GPUInstance), VK_BUFFER_USAGE_TRANSFER_SRC_BIT);
 		EnsureHost(slot.Emissive, emissive.size() * sizeof(GPUEmissive), VK_BUFFER_USAGE_TRANSFER_SRC_BIT);
@@ -1392,6 +1544,7 @@ namespace Lunex {
 			copy(slot.Frame.Handle, slot.GpuFrame, sizeof(GPUFrame));
 			copy(slot.Instances.Handle, slot.GpuInstances, instances.size() * sizeof(GPUInstance));
 			copy(slot.Emissive.Handle, slot.GpuEmissive, emissive.size() * sizeof(GPUEmissive));
+			copy(slot.Pairs.Handle, slot.GpuPairs, pairs.size() * sizeof(GPUCausticPair));
 			copy(in.Lights, slot.GpuLights, in.LightsSize);
 			copy(in.Materials, slot.GpuMaterials, in.MaterialsSize);
 			copy(in.GraphParams, slot.GpuParams, in.GraphParamsSize);
@@ -1408,11 +1561,12 @@ namespace Lunex {
 				slot.Counters = MakeBuffer(kCounters * 4, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT | VK_BUFFER_USAGE_TRANSFER_SRC_BIT, VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT);
 				slot.CountersRead = MakeBuffer(kCounters * 4, VK_BUFFER_USAGE_TRANSFER_DST_BIT, kHost);
 			}
-			VkDescriptorBufferInfo bufs[10] = {
+			VkDescriptorBufferInfo bufs[14] = {
 				{ slot.GpuFrame.Handle, 0, VK_WHOLE_SIZE }, { slot.GpuLights.Handle, 0, VK_WHOLE_SIZE }, { slot.GpuInstances.Handle, 0, VK_WHOLE_SIZE },
 				{ slot.GpuMaterials.Handle, 0, VK_WHOLE_SIZE }, { slot.GpuEmissive.Handle, 0, VK_WHOLE_SIZE }, { r.EnvCdf.Handle, 0, VK_WHOLE_SIZE }, { slot.Counters.Handle, 0, VK_WHOLE_SIZE },
-				{ r.CacheKeys.Handle, 0, VK_WHOLE_SIZE }, { r.CacheAcc.Handle, 0, VK_WHOLE_SIZE }, { r.CacheData.Handle, 0, VK_WHOLE_SIZE } };
-			const uint32_t bindings[10] = { 1, 2, 3, 4, 5, 7, 10, 11, 12, 13 };
+				{ r.CacheKeys.Handle, 0, VK_WHOLE_SIZE }, { r.CacheAcc.Handle, 0, VK_WHOLE_SIZE }, { r.CacheData.Handle, 0, VK_WHOLE_SIZE },
+				{ r.PhotonHeads.Handle, 0, VK_WHOLE_SIZE }, { r.Photons.Handle, 0, VK_WHOLE_SIZE }, { slot.GpuPairs.Handle, 0, VK_WHOLE_SIZE }, { slot.Seen.Handle, 0, VK_WHOLE_SIZE } };
+			const uint32_t bindings[14] = { 1, 2, 3, 4, 5, 7, 10, 11, 12, 13, 14, 15, 16, 17 };
 			VulkanTexture2D* envTex = env ? in.Environment : r.Black.get();
 			VkDescriptorImageInfo envInfo{ ctx.GetSampler(VK_FILTER_LINEAR, VK_SAMPLER_MIPMAP_MODE_LINEAR, VK_SAMPLER_ADDRESS_MODE_REPEAT), envTex->GetView(), VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL };
 			VkDescriptorImageInfo storage[kImageSlots], sampled[kImageSlots];
@@ -1422,10 +1576,10 @@ namespace Lunex {
 				storage[i] = { VK_NULL_HANDLE, t->GetView(), VK_IMAGE_LAYOUT_GENERAL };
 				sampled[i] = { linear, t->GetView(), VK_IMAGE_LAYOUT_GENERAL };
 			}
-			VkWriteDescriptorSet writes[14];
+			VkWriteDescriptorSet writes[18];
 			uint32_t n = 0;
 			writes[n++] = { VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, &as, slot.Set, 0, 0, 1, VK_DESCRIPTOR_TYPE_ACCELERATION_STRUCTURE_KHR, nullptr, nullptr, nullptr };
-			for (int i = 0; i < 10; i++) writes[n++] = { VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, nullptr, slot.Set, bindings[i], 0, 1, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, nullptr, &bufs[i], nullptr };
+			for (int i = 0; i < 14; i++) writes[n++] = { VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, nullptr, slot.Set, bindings[i], 0, 1, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, nullptr, &bufs[i], nullptr };
 			writes[n++] = { VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, nullptr, slot.Set, 6, 0, 1, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, &envInfo, nullptr, nullptr };
 			writes[n++] = { VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, nullptr, slot.Set, 8, 0, kImageSlots, VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, storage, nullptr, nullptr };
 			writes[n++] = { VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, nullptr, slot.Set, 9, 0, kImageSlots, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, sampled, nullptr, nullptr };
@@ -1443,10 +1597,22 @@ namespace Lunex {
 		if (!done) {
 			vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_RAY_TRACING_KHR, r.Pipeline);
 			vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_RAY_TRACING_KHR, r.Layout, 0, 2, sets, 0, nullptr);
+			auto between = [&](VkPipelineStageFlags2 from, VkPipelineStageFlags2 to) {
+				MemoryBarrier(cmd, from, from == VK_PIPELINE_STAGE_2_TRANSFER_BIT ? VK_ACCESS_2_TRANSFER_WRITE_BIT : VK_ACCESS_2_SHADER_WRITE_BIT, to,
+					to == VK_PIPELINE_STAGE_2_TRANSFER_BIT ? VK_ACCESS_2_TRANSFER_WRITE_BIT : VK_ACCESS_2_SHADER_READ_BIT | VK_ACCESS_2_SHADER_WRITE_BIT);
+			};
+			if (caustics) vkCmdFillBuffer(cmd, slot.Seen.Handle, 0, VK_WHOLE_SIZE, 0);
+			if (photons > 0) {
+				between(VK_PIPELINE_STAGE_2_RAY_TRACING_SHADER_BIT_KHR, VK_PIPELINE_STAGE_2_TRANSFER_BIT);
+				vkCmdFillBuffer(cmd, r.PhotonHeads.Handle, 0, VK_WHOLE_SIZE, 0);
+			}
+			if (caustics) between(VK_PIPELINE_STAGE_2_TRANSFER_BIT, VK_PIPELINE_STAGE_2_RAY_TRACING_SHADER_BIT_KHR);
+			if (photons > 0) {
+				vk.CmdTrace(cmd, &r.RaygenCaustics, &r.Miss, &r.Hit, &r.Callable, photons, 1, 1);
+				between(VK_PIPELINE_STAGE_2_RAY_TRACING_SHADER_BIT_KHR, VK_PIPELINE_STAGE_2_RAY_TRACING_SHADER_BIT_KHR);
+			}
+			stamp(3);
 			if (useCache) {
-				auto between = [&](VkPipelineStageFlags2 from, VkPipelineStageFlags2 to) {
-					MemoryBarrier(cmd, from, from == VK_PIPELINE_STAGE_2_TRANSFER_BIT ? VK_ACCESS_2_TRANSFER_WRITE_BIT : VK_ACCESS_2_SHADER_WRITE_BIT, to, VK_ACCESS_2_SHADER_READ_BIT | VK_ACCESS_2_SHADER_WRITE_BIT);
-				};
 				if (r.CacheClear) {
 					for (Buf* b : { &r.CacheKeys, &r.CacheAcc, &r.CacheData }) vkCmdFillBuffer(cmd, b->Handle, 0, VK_WHOLE_SIZE, 0);
 					between(VK_PIPELINE_STAGE_2_TRANSFER_BIT, VK_PIPELINE_STAGE_2_RAY_TRACING_SHADER_BIT_KHR | VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT);
@@ -1461,9 +1627,15 @@ namespace Lunex {
 				between(VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT, VK_PIPELINE_STAGE_2_RAY_TRACING_SHADER_BIT_KHR);
 			}
 			else if (!cfg.RadianceCache) r.CacheClear = true;
-			stamp(3);
+			stamp(4);
 			vk.CmdTrace(cmd, &r.Raygen, &r.Miss, &r.Hit, &r.Callable, W, H, 1);
 			if (accumulate) v.Accumulated += spp;
+			if (caustics) {
+				MemoryBarrier(cmd, VK_PIPELINE_STAGE_2_RAY_TRACING_SHADER_BIT_KHR, VK_ACCESS_2_SHADER_WRITE_BIT, VK_PIPELINE_STAGE_2_TRANSFER_BIT, VK_ACCESS_2_TRANSFER_READ_BIT);
+				VkBufferCopy c{ 0, 0, std::max<VkDeviceSize>(ids.size() * 8, 8) };
+				vkCmdCopyBuffer(cmd, slot.Seen.Handle, slot.SeenRead.Handle, 1, &c);
+				slot.SeenIds = ids;
+			}
 		}
 		auto barrier = [&] {
 			MemoryBarrier(cmd, VK_PIPELINE_STAGE_2_RAY_TRACING_SHADER_BIT_KHR | VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT, VK_ACCESS_2_SHADER_WRITE_BIT,
@@ -1477,8 +1649,7 @@ namespace Lunex {
 			slot.CountersPending = true;
 		}
 		// ---- Filter ----
-		if (done) stamp(3);
-		stamp(4);
+		if (done) { stamp(3); stamp(4); }
 		stamp(5);
 		float blend = 0.0f;   // of the accumulated image
 		if (accumulate) {

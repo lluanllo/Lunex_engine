@@ -42,7 +42,7 @@ struct Instance {
 	VertexRef Vertices; IndexRef Indices; VertexRef PrevVertices; ParamRef Params; CdfRef Cdf;
 	int Material; int Entity; int Light; int Group;
 	uint Tex[12];
-	float Identity; float Pad;   // the same on every frame (history of other objects is not reused)
+	float Identity; float Pad;   // the same on every frame (history of other objects is not reused) | 1 = may emit, 2 = focuses light
 };
 struct EmissiveLight { int Instance; uint Triangles; float Cdf; float Prob; float Radiance; vec3 Color; float Uniform; };   // Uniform: the same light everywhere (Color)
 struct Light { vec4 PosRange; vec4 DirType; vec4 Color; vec4 Cone; vec4 Axis; };   // Cone.w: 1 = no shadows, Axis.w: radius of the mesh around the light
@@ -73,12 +73,14 @@ layout(set = 0, binding = 1, std430) readonly buffer FrameData {
 	vec4 Filter;       // history test threshold, its width, shadow rays per vertex (0 = one per kind of light), detail of the filter
 	vec4 Cache;        // radiance cache: voxel size per unit of distance, smallest voxel, samples to trust it, longest history
 	vec4 Out;          // size of the final image (the traced one may be smaller), 1 / size
+	vec4 Caustic;      // photons: radius (0 = none this frame), 1 / cell, how many, light the paths keep
+	vec4 Caustic2;     // light + object pairs
 } F;
 vec3 pixelRay(vec2 p) { return normalize(F.Ray0.xyz + F.RayDX.xyz * p.x + F.RayDY.xyz * p.y); }
 vec3 prevPixelRay(vec2 p) { return normalize(F.PrevRay0.xyz + F.PrevRayDX.xyz * p.x + F.PrevRayDY.xyz * p.y); }
 const int FLAG_TINTED_SHADOWS = 1;
 const int FLAG_NO_EMISSIVE_LIGHT = 2;
-const int FLAG_TEMPORAL = 256, FLAG_REPROJECT = 512, FLAG_REJECT = 1024, FLAG_SPATIAL = 2048, FLAG_VARIANCE = 4096, FLAG_TAA = 8192, FLAG_ANTILAG = 16384, FLAG_IDS = 32768, FLAG_CACHE = 65536, FLAG_SKIP_SHADING = 131072;
+const int FLAG_TEMPORAL = 256, FLAG_REPROJECT = 512, FLAG_REJECT = 1024, FLAG_SPATIAL = 2048, FLAG_VARIANCE = 4096, FLAG_TAA = 8192, FLAG_ANTILAG = 16384, FLAG_IDS = 32768, FLAG_CACHE = 65536, FLAG_SKIP_SHADING = 131072, FLAG_CAUSTICS = 262144;
 layout(set = 0, binding = 2, std430) readonly buffer LightB { Light L[]; };
 layout(set = 0, binding = 3, std430) readonly buffer InstanceB { Instance I[]; };
 layout(set = 0, binding = 4, std430) readonly buffer MaterialB { Material M[]; };
@@ -631,7 +633,8 @@ void main() {
 	float trans = clamp(b.Transmission, 0.0, 1.0) * (1.0 - clamp(b.Metallic, 0.0, 1.0));
 	// Glass: tinted shadow without refraction. (Off: only straight-through surfaces let light pass)
 	if (b.Refract > 0.5) {
-		if ((F.Quality.z & FLAG_TINTED_SHADOWS) == 0) trans = 0.0;
+		// (its caustics arrive as photons)
+		if ((F.Quality.z & FLAG_TINTED_SHADOWS) == 0 || gI.Pad > 1.5) trans = 0.0;
 		float f0 = min(0.08 * max(b.Specular, 0.0), 1.0);
 		trans *= 1.0 - (f0 + (1.0 - f0) * pow(1.0 - min(abs(dot(normalize(b.Normal), gRayD)), 1.0), 5.0));
 	}
@@ -1179,6 +1182,7 @@ float powerHeuristic(float a, float b) { float a2 = a * a; return a2 / max(a2 + 
 struct ShadowJob { vec3 d; float tmax; vec3 D; vec3 S; int inst; int prim; vec2 bary; };
 struct Jobs { ShadowJob j[3]; int n; };
 void addJob(inout Jobs J, vec3 d, float tmax, vec3 D, vec3 S, int inst, int prim, vec2 bary) { J.j[J.n] = ShadowJob(d, tmax, D, S, inst, prim, bary); J.n++; }
+bool gFocusing = false;   // the surface sends focused light: what the photons bring is left out
 void directLight(Surf s, bool all, inout Jobs J, out float categoryProb) {
 	J.n = 0;
 	bool hasP = F.Counts.x > 0, hasE = F.Counts.y > 0 && (F.Quality.z & FLAG_NO_EMISSIVE_LIGHT) == 0, hasS = F.EnvDist.z > 0.0;
@@ -1208,6 +1212,7 @@ void directLight(Surf s, bool all, inout Jobs J, out float categoryProb) {
 			vec3 Li = punctualLight(L[i], s.P, d, dist);
 			if (max3(Li) <= 0.0) continue;
 			Eval e = evalBsdf(s, d, true);
+			if (gFocusing) e.spec = vec3(0.0);
 			float w = luma((e.diff + e.spec) * Li);
 			if (w <= 0.0) continue;
 			sum += w;
@@ -1224,6 +1229,7 @@ void directLight(Surf s, bool all, inout Jobs J, out float categoryProb) {
 			ds = d; distS = dist;
 			softenLight(l, s.P, u.yz, ds, distS);
 			Eval e = evalBsdf(s, d, true);
+			if (gFocusing) e.spec = vec3(0.0);
 			vec3 k = Li * (sum / chosenW * float(count) / float(m) * scale);
 			addJob(J, ds, l.Cone.w > 0.5 ? -1.0 : distS, e.diff * k, e.spec * k, -1, 0, vec2(0.0));   // tmax < 0: no shadows
 		}
@@ -1257,7 +1263,9 @@ void directLight(Surf s, bool all, inout Jobs J, out float categoryProb) {
 		vec3 d = envSample(v.xy, v.zw, pdf);
 		Eval e = evalBsdf(s, d, false);
 		if (pdf > 0.0 && max3(e.diff + e.spec) > 0.0) {
-			vec3 k = envSky(d, 0.0) * (powerHeuristic(pdf * categoryProb, e.pdf) / pdf * scale);
+			vec3 c = envSky(d, 0.0);
+			if (gFocusing) c *= causticLimit(c);
+			vec3 k = c * (powerHeuristic(pdf * categoryProb, e.pdf) / pdf * scale);
 			addJob(J, d, 1e7, e.diff * k, e.spec * k, -1, 0, vec2(0.0));
 		}
 	}
@@ -1302,6 +1310,7 @@ void traceJobs(Jobs J, vec3 P, vec3 Ng, out vec3 D, out vec3 S) {
 				executeCallableEXT(I[j.inst].Group, 2);
 				vis *= query.value;
 			}
+			if (gFocusing) vis *= causticLimit(vis * F.Params.w);
 		}
 		D += j.D * vis;
 		S += j.S * vis;
@@ -1444,7 +1453,7 @@ void trace(vec3 o, vec3 d, uint kind, float cone, float spread, bool first, bool
 		Instance ins = I[hitObjectGetInstanceCustomIndexNV(ho)];
 		float t = hitObjectGetRayTMaxNV(ho);
 		int level;
-		if (ins.Pad < 0.5 && t > cacheVoxel(o, level)) {
+		if (mod(ins.Pad, 2.0) < 0.5 && t > cacheVoxel(o, level)) {
 			vec3 p0, p1, p2;
 			emissiveTriangle(ins, hitObjectGetPrimitiveIndexNV(ho), p0, p1, p2);
 			vec3 n = normalize(cross(p1 - p0, p2 - p0));
@@ -1466,7 +1475,7 @@ void trace(vec3 o, vec3 d, uint kind, float cone, float spread, bool first, bool
 	// memory and back (the traversal itself costs almost nothing). Light of the first surface goes
 	// straight to the images
 	inline const char* kRaygenMain = R"GLSL(
-const uint PRIMARY = 1u, SUPPRESS = 2u, SCATTERED = 4u, IN_VOLUME = 8u, CH_DIFFUSE = 16u, CH_SPECULAR = 32u;
+const uint PRIMARY = 1u, SUPPRESS = 2u, SCATTERED = 4u, IN_VOLUME = 8u, CH_DIFFUSE = 16u, CH_SPECULAR = 32u, FOCUSED = 128u;   // FOCUSED: light found now comes through a caster
 void addImage(int img, ivec2 px, vec4 v) { imageStore(uImg[img], px, imageLoad(uImg[img], px) + v); }
 // Probability of every kind of light at a vertex (all of them at the first one)
 float categoryOf(uint depth) {
@@ -1578,7 +1587,7 @@ void main() {
 						o = p;
 						lastPdf = -1.0;
 						straight = 0.0;
-						flags = (flags | SCATTERED) & ~SUPPRESS;
+						flags = (flags | SCATTERED) & ~(SUPPRESS | FOCUSED);
 						bits = (bits & 0xFFFFFF00u) | RAY_DIFFUSE | RAY_REFLECTION;
 						bits += 1u << 8;
 						if (int(depth) + 1 > F.Quality.x) break;
@@ -1611,7 +1620,8 @@ void main() {
 				else if ((flags & SUPPRESS) == 0u) {
 					vec3 c = envSky(d, 0.0) * F.EnvDist.w;
 					float w = 1.0;
-					if (lastPdf > 0.0 && F.EnvDist.z > 0.0) w = powerHeuristic(lastPdf, envPdf(d) * categoryOf(depth));
+					if ((flags & FOCUSED) != 0u && F.EnvDist.z > 0.0) w = causticLimit(c);
+					if (lastPdf > 0.0 && F.EnvDist.z > 0.0) w *= powerHeuristic(lastPdf, envPdf(d) * categoryOf(depth));
 					vec3 k = safe(T * c * w);
 					Lo += depth > 0u ? clampLuma(k, F.Params.x) : k;
 				}
@@ -1635,6 +1645,7 @@ void main() {
 						if (lp > 0.0) w = powerHeuristic(lastPdf, lp);
 					}
 					w *= scattered || lastPdf > 0.0 ? F.Params.w : 1.0;
+					if ((flags & FOCUSED) != 0u) w *= causticLimit(s.emission * F.Params.w);
 				}
 				if (counts) {
 					vec3 k = safe(T * s.emission * w);
@@ -1702,7 +1713,20 @@ void main() {
 			float category = 1.0;
 			Jobs J;
 			J.n = 0;
-			if (!invisible) { directLight(s, depth == 0u, J, category); pickJob(J); }
+			bool caster = causticsOn() && isCaster(s.inst);
+			if (causticsOn()) causticSeen(s);
+			gFocusing = caster && (flags & SCATTERED) != 0u && focuses(s);
+			if (!invisible) {
+				directLight(s, depth == 0u, J, category);
+				pickJob(J);
+				vec3 cD, cS;
+				gatherCaustics(s, cD, cS);
+				if (primary) {
+					if (max3(cD) > 0.0) addImage(IMG_DIFF, px, vec4(safe(T * cD), 0.0));
+					if (max3(cS) > 0.0) addImage(IMG_SPEC, px, vec4(safe(T * cS), 0.0));
+				}
+				else Lo += (flags & SCATTERED) != 0u ? clampLuma(safe(T * (cD + cS)), F.Params.x) : safe(T * (cD + cS));
+			}
 
 			// ---- Next direction ----
 			Sample sm = sampleBsdf(s, u);
@@ -1729,10 +1753,13 @@ void main() {
 				basis(N, e.T, e.B);
 				e.diffuse = vec3(1.0); e.F0 = vec3(0.0); e.f90 = 0.0; e.trans = 0.0; e.mirror = false; e.sssWeight = 0.0; e.translucent = 0.0; e.coat = 0.0; e.sheen = 0.0;
 				e.pD = 1.0; e.pS = e.pT = e.pC = e.pH = e.pL = e.pX = 0.0;
+				gFocusing = false;
 				directLight(e, depth == 0u, J, category);
 				pickJob(J);
+				vec3 cD, cS;
+				gatherCaustics(e, cD, cS);
 				traceJobs(J, P, N, nD, nS);
-				vec3 k = safe(T * nD);
+				vec3 k = safe(T * (nD + cD));
 				Lo += depth > 0u ? clampLuma(k, F.Params.x) : k;
 				vec4 uc = rnd4();
 				o = offsetRay(P, N);
@@ -1740,7 +1767,7 @@ void main() {
 				lastPdf = max(dot(N, d), 1e-4) / PI;
 				straight = 0.0;
 				bits = ((bits & 0xFFFFFF00u) | RAY_DIFFUSE | RAY_REFLECTION) + (1u << 16);
-				flags = (flags | SCATTERED) & ~SUPPRESS;
+				flags = (flags | SCATTERED) & ~(SUPPRESS | FOCUSED);
 				cn.y = max(cn.y, 250.0);
 			}
 			else {
@@ -1751,7 +1778,10 @@ void main() {
 				if (through) {
 					// Refracted light is only found by following it (shadow rays go straight through glass,
 					// so after a diffuse bounce they already counted it)
-					if (sm.lobe == LOBE_TRANSMIT && s.refr && (flags & SCATTERED) != 0u && (F.Quality.z & FLAG_TINTED_SHADOWS) != 0) flags |= SUPPRESS;
+					if (sm.lobe == LOBE_TRANSMIT && s.refr && (flags & SCATTERED) != 0u) {
+						if (caster) flags = (flags | FOCUSED) & ~SUPPRESS;
+						else if ((F.Quality.z & FLAG_TINTED_SHADOWS) != 0 && (flags & FOCUSED) == 0u) flags |= SUPPRESS;
+					}
 					if (sm.lobe == LOBE_STRAIGHT) { if (((bits >> 24) & 15u) < 15u) bits += 1u << 24; }
 					else {
 						lastPdf = -1.0;
@@ -1774,13 +1804,15 @@ void main() {
 					lastPdf = sm.delta ? -1.0 : sm.pdf;
 					bits = (bits & 0xFFFFFF00u) | RAY_REFLECTION | (sm.delta ? RAY_SINGULAR : RAY_GLOSSY);
 					if (((bits >> 20) & 15u) < 15u) bits += 1u << 20;
+					if (caster && (flags & SCATTERED) != 0u && focuses(s)) flags = (flags | FOCUSED) & ~SUPPRESS;
+					else flags &= ~FOCUSED;
 					if (!sm.delta) { flags &= ~SUPPRESS; if (s.rough > 0.25) flags |= SCATTERED; cn.y = max(cn.y, s.rough * s.rough * 500.0); }
 				}
 				else {
 					lastPdf = sm.pdf;
 					bits = (bits & 0xFFFFFF00u) | RAY_DIFFUSE | (sm.lobe == LOBE_TRANSLUCENT ? RAY_TRANSMISSION : RAY_REFLECTION);
 					if (((bits >> 16) & 15u) < 15u) bits += 1u << 16;
-					flags = (flags | SCATTERED) & ~SUPPRESS;
+					flags = (flags | SCATTERED) & ~(SUPPRESS | FOCUSED);
 					cn.y = max(cn.y, 250.0);
 				}
 			}
@@ -1845,6 +1877,247 @@ void main() {
 }
 )GLSL";
 
+	// ============================================================================
+	// CAUSTICS
+	// ============================================================================
+
+	// Photons of the frame: lists in a hash grid. The light that reaches a rough surface through glass or
+	// off polished metal belongs to them; everything else to the paths, so nothing is counted twice
+	inline const char* kCaustics = R"GLSL(
+struct Photon { vec3 P; uint RG; uint B; uint Dir; uint Normal; uint Next; };       // Dir: towards where the light came from
+struct CausticPair { vec4 Sphere; ivec4 Ids; vec4 Pick; };                          // light (-1 sky, -2 emissive meshes), instance | cdf, probability
+layout(set = 0, binding = 14, scalar) buffer PhotonHeadB { uint PH[]; };            // first photon + 1, photons of the cell... then how many in total
+layout(set = 0, binding = 15, scalar) buffer PhotonB { Photon PB[]; };
+layout(set = 0, binding = 16, std430) readonly buffer CausticPairB { CausticPair CP[]; };
+layout(set = 0, binding = 17, scalar) buffer CausticSeenB { uint CS[]; };           // per instance: times seen, times it was able to focus light
+const uint PHOTON_CELLS = 1u << 18, PHOTON_VISITS = 32u;
+uint photonCell(ivec3 c) {
+	uint h = hashU(uint(c.x) + 0x9E3779B9u);
+	h = hashU(h ^ (uint(c.y) * 0x85EBCA6Bu));
+	return hashU(h ^ (uint(c.z) * 0xC2B2AE35u)) & (PHOTON_CELLS - 1u);
+}
+// One bit per block of 8 x 8 x 8 cells with photons around: nothing else to look up almost everywhere
+uint photonBlock(ivec3 b) { return photonCell(b ^ ivec3(0x2F61, 0x5A13, 0x39C7)); }
+bool photonsNear(vec3 P) { uint b = photonBlock(ivec3(floor(P * F.Caustic.y * 0.125))); return (PH[PHOTON_CELLS * 2u + 4u + (b >> 5)] & (1u << (b & 31u))) != 0u; }
+bool causticsOn() { return (F.Quality.z & FLAG_CAUSTICS) != 0; }
+bool isCaster(int inst) { return I[inst].Pad > 1.5; }
+// Able to focus light: what its polished lobes send on is the business of the photons
+bool focuses(Surf s) { return (s.trans > 0.5 && s.refr) || (s.metallic > 0.7 && s.rough < 0.2); }
+// Light as paths see it behind such a surface: up to a limit. What exceeds it arrives as photons
+float causticLimit(vec3 L) { float m = max3(L); return m > F.Caustic.w ? F.Caustic.w / m : 1.0; }
+void causticSeen(Surf s) {
+	if (((gPixelSeed ^ (gIndex * 0x9E3779B9u)) & 31u) != 0u) return;
+	atomicAdd(CS[s.inst * 2], 1u);
+	if (focuses(s)) atomicAdd(CS[s.inst * 2 + 1], 1u);
+}
+void gatherCaustics(Surf s, out vec3 D, out vec3 S) {
+	D = vec3(0.0);
+	S = vec3(0.0);
+	float r = F.Caustic.x;
+	if (r <= 0.0 || (max3(s.diffuse) < 0.002 && (s.rough <= 0.25 || s.trans > 0.5)) || !photonsNear(s.P)) return;
+	ivec3 first = ivec3(floor((s.P - r) * F.Caustic.y));
+	float norm = 2.0 / (PI * r * r * F.Caustic.z);
+	for (int k = 0; k < 8; k++) {
+		ivec3 c = first + ivec3(k & 1, (k >> 1) & 1, k >> 2);
+		uint cell = photonCell(c), at = PH[cell * 2u];
+		if (at == 0u) continue;
+		vec3 cd = vec3(0.0), cs = vec3(0.0);
+		uint seen = 0u;
+		while (at != 0u && seen < PHOTON_VISITS) {
+			Photon p = PB[at - 1u];
+			at = p.Next;
+			seen++;
+			vec3 v = p.P - s.P;
+			float d2 = dot(v, v) / (r * r);
+			if (d2 >= 1.0 || abs(dot(v, s.Ng)) > 0.4 * r || any(notEqual(ivec3(floor(p.P * F.Caustic.y)), c)) || dot(unpackDir(p.Normal), s.Ng) < 0.6) continue;
+			vec3 Ld = unpackDir(p.Dir);
+			Eval e = evalBsdf(s, Ld, false);
+			vec3 flux = vec3(unpackHalf2x16(p.RG), unpackHalf2x16(p.B).x) * ((1.0 - d2) / max(dot(s.N, Ld), 0.05));
+			cd += flux * e.diff;
+			if (s.rough > 0.25) cs += flux * e.spec;
+		}
+		float scale = norm * float(PH[cell * 2u + 1u]) / float(max(seen, 1u));   // a crowded cell: part of its photons stands for all
+		D += cd * scale;
+		S += cs * scale;
+	}
+}
+)GLSL";
+
+	// Light paths from the lights: polished surfaces until a rough one
+	inline const char* kRaygenCaustics = R"GLSL(
+void deposit(Surf s, vec3 power) {
+	uint i = atomicAdd(PH[PHOTON_CELLS * 2u], 1u);
+	if (i >= uint(F.Caustic.z) * 2u) return;
+	uint cell = photonCell(ivec3(floor(s.P * F.Caustic.y)));
+	uint next = atomicExchange(PH[cell * 2u], i + 1u);
+	atomicAdd(PH[cell * 2u + 1u], 1u);
+	ivec3 b0 = ivec3(floor((s.P - F.Caustic.x) * F.Caustic.y * 0.125)), b1 = ivec3(floor((s.P + F.Caustic.x) * F.Caustic.y * 0.125));
+	for (int z = b0.z; z <= b1.z; z++) for (int y = b0.y; y <= b1.y; y++) for (int x = b0.x; x <= b1.x; x++) {
+		uint b = photonBlock(ivec3(x, y, z)), word = PHOTON_CELLS * 2u + 4u + (b >> 5), bit = 1u << (b & 31u);
+		if ((PH[word] & bit) == 0u) atomicOr(PH[word], bit);
+	}
+	power = min(power, vec3(60000.0));
+	PB[i] = Photon(s.P, packHalf2x16(power.rg), packHalf2x16(vec2(power.b, 0.0)), packDir(s.V), packDir(s.Ng), next);
+}
+vec2 diskOf(vec2 u) { float r = sqrt(u.x), a = 2.0 * PI * u.y; return r * vec2(cos(a), sin(a)); }
+// Direction from a point to a sphere (anywhere from inside); solid angle it was chosen from
+vec3 towards(vec3 o, vec4 sphere, vec2 u, out float solid) {
+	vec3 v = sphere.xyz - o;
+	float d = length(v), cosMax = -1.0;
+	bool outside = d > sphere.w * 1.0001;
+	if (outside) cosMax = sqrt(max(1.0 - sphere.w * sphere.w / (d * d), 0.0));
+	solid = 2.0 * PI * (outside ? sphere.w * sphere.w / (d * d) / (1.0 + cosMax) : 2.0);
+	vec3 axis = v / max(d, 1e-6), t, b;
+	if (d < 1e-5) axis = vec3(0.0, 1.0, 0.0);
+	basis(axis, t, b);
+	float c = mix(1.0, cosMax, u.x), st = sqrt(max(1.0 - c * c, 0.0)), a = 2.0 * PI * u.y;
+	return normalize(axis * c + (t * cos(a) + b * sin(a)) * st);
+}
+void main() {
+	uint id = gl_LaunchIDEXT.x, frame = uint(F.Accum.x) + uint(F.Counts.w) * 65536u;
+	gPixelSeed = hashU(id + 0x51ED270Bu);
+	gIndex = frame;
+	gDim = 0u;
+	// Evenly spread over the frame (R3 sequence)
+	uvec3 q = id * uvec3(3518319155u, 2882110346u, 2360945575u) + uvec3(hashU(frame * 3u + 1u), hashU(frame * 3u + 2u), hashU(frame * 3u + 3u));
+	vec3 x = vec3(q >> 8) / 16777216.0;
+	int lo = 0, hi = int(F.Caustic2.x) - 1;
+	while (lo < hi) { int mid = (lo + hi) >> 1; if (CP[mid].Pick.x < x.x) lo = mid + 1; else hi = mid; }
+	CausticPair cp = CP[lo];
+	vec4 sphere = cp.Sphere;
+	int target = cp.Ids.y;
+	vec3 o, d, T = vec3(1.0 / cp.Pick.y);   // power x photons
+	float range = 0.0, travelled = 0.0;
+	vec4 u = rnd4();
+	if (cp.Ids.x >= 0) {
+		Light l = L[cp.Ids.x];
+		int type = int(l.DirType.w);
+		if (type == 0) {
+			d = normalize(l.DirType.xyz);
+			vec3 t, b;
+			basis(d, t, b);
+			float c = mix(1.0, F.Params.y, u.x), st = sqrt(max(1.0 - c * c, 0.0)), a = 2.0 * PI * u.y;
+			d = normalize(d * c + (t * cos(a) + b * sin(a)) * st);
+			basis(d, t, b);
+			vec2 k = diskOf(x.yz) * sphere.w;
+			o = sphere.xyz + t * k.x + b * k.y - d * (500.0 + sphere.w);
+			T *= l.Color.rgb * (l.Color.w * PI * sphere.w * sphere.w);
+		}
+		else {
+			range = max(l.PosRange.w, 1e-3);
+			o = l.PosRange.xyz;
+			vec3 axis = normalize(sphere.xyz - o + vec3(0.0, 1e-6, 0.0)), t, b;
+			basis(axis, t, b);
+			vec2 k = diskOf(u.xy) * min(F.Params.z, distance(sphere.xyz, o) * 0.5);
+			o += t * k.x + b * k.y;
+			float solid;
+			d = towards(o, sphere, x.yz, solid);
+			T *= l.Color.rgb * (l.Color.w * solid / max(range * range * 0.01, 1.0));
+			if (type == 2) {
+				float c = clamp((dot(d, normalize(l.DirType.xyz)) - l.Cone.y) / max(l.Cone.x - l.Cone.y, 1e-4), 0.0, 1.0);
+				T *= c * c * (3.0 - 2.0 * c);
+			}
+			if (l.Axis.w > 0.0) { o += d * l.Axis.w; travelled = l.Axis.w; }
+		}
+	}
+	else if (cp.Ids.x == -1) {
+		// The bright part of the sky: one direction out of a few
+		float sum = 0.0, chosen = 0.0;
+		vec3 Lx = vec3(0.0);
+		uint h = hashCombine(gPixelSeed, frame);
+		d = vec3(0.0, -1.0, 0.0);
+		for (int k = 0; k < 8; k++) {
+			vec4 v;
+			for (int j = 0; j < 4; j++) { h = hashU(h + 0x9e3779b9u); v[j] = float(h >> 8) / 16777216.0; }
+			float pdf;
+			vec3 e = envSample(v.xy, v.zw, pdf);
+			if (pdf <= 0.0) continue;
+			vec3 c = envSky(e, 0.0);
+			c *= 1.0 - causticLimit(c);
+			float w = luma(c) / pdf;
+			if (w <= 0.0) continue;
+			sum += w;
+			h = hashU(h + 1u);
+			if (float(h >> 8) / 16777216.0 * sum <= w) { chosen = w; Lx = c / pdf; d = -e; }
+		}
+		if (chosen <= 0.0) return;
+		vec3 t, b;
+		basis(d, t, b);
+		vec2 k = diskOf(x.yz) * sphere.w;
+		o = sphere.xyz + t * k.x + b * k.y - d * (500.0 + sphere.w);
+		T *= Lx * (sum / (8.0 * chosen) * PI * sphere.w * sphere.w);
+	}
+	else {
+		vec4 v = rnd4();
+		int a = 0, z = F.Counts.y - 1;
+		while (a < z) { int mid = (a + z) >> 1; if (EL[mid].Cdf < v.x) a = mid + 1; else z = mid; }
+		EmissiveLight el = EL[a];
+		if (el.Instance == target) return;
+		Instance ins = I[el.Instance];
+		int tl = 0, th = int(el.Triangles) - 1;
+		while (tl < th) { int mid = (tl + th) >> 1; if (ins.Cdf.c[mid] < v.y) tl = mid + 1; else th = mid; }
+		vec3 p0, p1, p2;
+		emissiveTriangle(ins, tl, p0, p1, p2);
+		float r = sqrt(v.z);
+		vec2 b = vec2(r * (1.0 - v.w), r * v.w);
+		o = p0 * (1.0 - b.x - b.y) + p1 * b.x + p2 * b.y;
+		vec3 n = cross(p1 - p0, p2 - p0);
+		float area = 0.5 * length(n), solid;
+		float tri = ins.Cdf.c[tl] - (tl > 0 ? ins.Cdf.c[tl - 1] : 0.0);
+		if (area <= 0.0 || tri <= 0.0) return;
+		n = normalize(n);
+		d = towards(o, sphere, x.yz, solid);
+		vec3 Le = el.Color;
+		if (el.Uniform < 0.5) {
+			query.inst = el.Instance; query.prim = tl; query.bary = b; query.from = sphere.xyz; query.value = vec3(0.0);
+			executeCallableEXT(ins.Group, 2);
+			Le = query.value;
+		}
+		Le *= F.Params.w;
+		T *= Le * ((1.0 - causticLimit(Le)) * abs(dot(n, d)) * solid * area / (el.Prob * tri));
+		o = offsetRay(o, dot(n, d) > 0.0 ? n : -n);
+	}
+	if (max3(T) <= 0.0) return;
+
+	bool started = false, inside = false;
+	vec3 sigma = vec3(0.0);
+	for (int seg = 0; seg < 12; seg++) {
+		trace(o, d, RAY_TRANSMISSION | RAY_SINGULAR, 0.002, 0.002, false, false);
+		if (payload.t < 0.0) return;
+		travelled += payload.t;
+		if (range > 0.0 && travelled > range) return;
+		if (inside) T *= exp(-sigma * payload.t);
+		Surf s = unpackSurface(payload, o, d);
+		if (!started && s.inst != target) {
+			// Straight through windows and transparent surfaces, like the shadow rays
+			if (s.trans < 0.5 || (s.refr && (isCaster(s.inst) || (F.Quality.z & FLAG_TINTED_SHADOWS) == 0))) return;
+			T *= s.base * s.trans * (1.0 - schlick(s.F0, s.f90, clamp(dot(s.N, s.V), 0.0, 1.0)));
+			o = offsetRay(s.P, -s.Ng);
+			continue;
+		}
+		lobeProbabilities(s);
+		if (started && s.pD + s.pX + s.pL > 0.02) {
+			vec3 power = T;
+			if (range > 0.0) { float k = travelled / range; k = clamp(1.0 - k * k * k * k, 0.0, 1.0); power *= k * k; }
+			deposit(s, power);
+		}
+		Sample sm = sampleBsdf(s, rnd4());
+		if (!sm.ok) return;
+		bool refracted = sm.lobe == LOBE_TRANSMIT && s.refr, straight = sm.lobe == LOBE_STRAIGHT;
+		if (!refracted && !straight && !(sm.lobe == LOBE_SPECULAR && s.rough <= 0.25)) return;
+		if (!straight) started = true;
+		T *= sm.weight;
+		if (refracted) {
+			inside = s.front && max3(s.volA + s.volS) > 0.0;
+			sigma = s.volA + s.volS;
+		}
+		o = offsetRay(s.P, sm.lobe == LOBE_SPECULAR ? s.Ng : -s.Ng);
+		d = sm.L;
+		if (max3(T) <= 0.0) return;
+	}
+}
+)GLSL";
+
 	// Feeds the radiance cache: one path for every 5 x 5 pixels
 	inline const char* kRaygenCache = R"GLSL(
 void main() {
@@ -1865,14 +2138,14 @@ void main() {
 	vec3 lastP = o;
 	float cone = F.PixelCone.x, spread = F.PixelCone.y;
 	uint kind = RAY_CAMERA;
-	bool scattered = false, suppress = false;
+	bool scattered = false, suppress = false, focused = false;
 	for (int seg = 0; seg < 8 && n < MAXV + 1; seg++) {
 		trace(o, d, kind | (uint(seg) << 8), cone, spread, seg == 0, false);
 		if (payload.t < 0.0) {
 			if (!suppress) {
 				vec3 c = envSky(d, 0.0) * F.EnvDist.w;
-				float w = 1.0;
-				if (lastPdf > 0.0 && F.EnvDist.z > 0.0) w = powerHeuristic(lastPdf, envPdf(d) * lastCategory);
+				float w = focused && F.EnvDist.z > 0.0 ? causticLimit(c) : 1.0;
+				if (lastPdf > 0.0 && F.EnvDist.z > 0.0) w *= powerHeuristic(lastPdf, envPdf(d) * lastCategory);
 				for (int i = 0; i < n; i++) light[i] += clampLuma(safe(weight[i] * c * w), 32.0);
 			}
 			break;
@@ -1881,6 +2154,7 @@ void main() {
 		cone += spread * payload.t;
 		if (max3(s.emission) > 0.0 && !suppress && (F.Quality.z & FLAG_NO_EMISSIVE_LIGHT) == 0) {
 			float w = F.Params.w;
+			if (focused) w *= causticLimit(s.emission * F.Params.w);
 			if (lastPdf > 0.0) { float lp = emissivePdf(s.inst, s.prim, lastP, s.P) * lastCategory; if (lp > 0.0) w *= powerHeuristic(lastPdf, lp); }
 			for (int i = 0; i < n; i++) light[i] += clampLuma(safe(weight[i] * s.emission * w), 32.0);
 		}
@@ -1901,8 +2175,15 @@ void main() {
 		vec4 u = rnd4();
 		float category = 1.0;
 		Jobs J;
+		bool caster = causticsOn() && isCaster(s.inst), focus = caster && scattered && focuses(s);
+		gFocusing = focus;
 		directLight(s, false, J, category);
 		pickJob(J);
+		if (n > 0) {
+			vec3 cD, cS;
+			gatherCaustics(s, cD, cS);
+			if (max3(cD + cS) > 0.0) for (int i = 0; i < n; i++) light[i] += clampLuma(safe(weight[i] * (cD + cS)), 32.0);
+		}
 		Sample sm = sampleBsdf(s, u);
 		vec3 P = s.P, Ng = s.Ng, nD, nS;
 		bool through = sm.lobe == LOBE_TRANSMIT || sm.lobe == LOBE_STRAIGHT;
@@ -1922,9 +2203,10 @@ void main() {
 		o = offsetRay(P, through || sm.lobe == LOBE_TRANSLUCENT ? -Ng : Ng);
 		d = sm.L;
 		if (sm.lobe != LOBE_STRAIGHT) { lastP = P; lastCategory = category; }
-		if (through) { if (sm.lobe == LOBE_TRANSMIT) { lastPdf = -1.0; if (refr && scattered && (F.Quality.z & FLAG_TINTED_SHADOWS) != 0) suppress = true; } }
+		if (through) { if (sm.lobe == LOBE_TRANSMIT) { lastPdf = -1.0; if (refr && scattered) { if (caster) { focused = true; suppress = false; } else if ((F.Quality.z & FLAG_TINTED_SHADOWS) != 0 && !focused) suppress = true; } } }
 		else {
 			lastPdf = sm.delta ? -1.0 : sm.pdf;
+			focused = sm.lobe == LOBE_SPECULAR && focus;
 			if (!sm.delta) { suppress = false; scattered = scattered || rough > 0.25 || sm.lobe == LOBE_DIFFUSE; spread = max(spread, sm.lobe == LOBE_DIFFUSE ? 0.25 : rough * rough * 0.5); }
 		}
 		kind = through ? RAY_TRANSMISSION : sm.lobe == LOBE_SPECULAR ? RAY_REFLECTION | RAY_GLOSSY : RAY_REFLECTION | RAY_DIFFUSE;

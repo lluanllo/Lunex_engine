@@ -3314,7 +3314,7 @@ void main() {
 			if (tracedView) {
 				const VulkanPathTracer::Statistics& ts = tracer.GetStatistics();
 				if (mainView) { stats.Meshes = ts.Instances; stats.Triangles = ts.Triangles; stats.PathSamples = ts.Samples; stats.PathCompiling = ts.Compiling; stats.PathTraced = true;
-					stats.Path = { ts.BlasMs, ts.TlasMs, ts.TraceMs, ts.CacheMs, ts.ReuseMs, ts.TemporalMs, ts.AtrousMs, ts.ResolveMs, ts.RadianceRays, ts.ShadowRays, ts.SubsurfaceRays, ts.Callables, ts.Paths, ts.Bounces, ts.SavedRays }; }
+					stats.Path = { ts.BlasMs, ts.TlasMs, ts.TraceMs, ts.CacheMs, ts.CausticsMs, ts.TemporalMs, ts.AtrousMs, ts.ResolveMs, ts.RadianceRays, ts.ShadowRays, ts.SubsurfaceRays, ts.Callables, ts.Paths, ts.Bounces, ts.SavedRays }; }
 			}
 		}
 

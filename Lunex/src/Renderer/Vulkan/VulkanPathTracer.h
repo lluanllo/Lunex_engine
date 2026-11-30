@@ -124,7 +124,7 @@ namespace Lunex {
 			uint64_t BlasBytes = 0;
 			bool Reordering = false;
 			// GPU time of every pass (ms)
-			float BlasMs = 0.0f, TlasMs = 0.0f, TraceMs = 0.0f, CacheMs = 0.0f, ReuseMs = 0.0f, TemporalMs = 0.0f, AtrousMs = 0.0f, ResolveMs = 0.0f;
+			float BlasMs = 0.0f, TlasMs = 0.0f, TraceMs = 0.0f, CacheMs = 0.0f, CausticsMs = 0.0f, TemporalMs = 0.0f, AtrousMs = 0.0f, ResolveMs = 0.0f;
 			// With CountRays
 			uint64_t RadianceRays = 0, ShadowRays = 0, SubsurfaceRays = 0, Callables = 0, Paths = 0, Bounces = 0, SavedRays = 0;
 		};
