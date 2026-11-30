@@ -43,6 +43,10 @@ namespace Lunex {
 			PFN_vkGetRayTracingShaderGroupHandlesKHR GroupHandles = nullptr;
 			PFN_vkCmdTraceRaysKHR CmdTrace = nullptr;
 			PFN_vkCmdTraceRaysIndirectKHR CmdTraceIndirect = nullptr;
+			PFN_vkCreateMicromapEXT CreateMicromap = nullptr;
+			PFN_vkDestroyMicromapEXT DestroyMicromap = nullptr;
+			PFN_vkCmdBuildMicromapsEXT CmdBuildMicromaps = nullptr;
+			PFN_vkGetMicromapBuildSizesEXT MicromapSizes = nullptr;
 			PFN_vkGetRayTracingShaderGroupStackSizeKHR StackSize = nullptr;
 			bool Load(VkDevice d) {
 				#define LNX_LOAD(field, name) field = reinterpret_cast<PFN_##name>(vkGetDeviceProcAddr(d, #name))
@@ -56,6 +60,12 @@ namespace Lunex {
 				LNX_LOAD(CreatePipelines, vkCreateRayTracingPipelinesKHR);
 				LNX_LOAD(GroupHandles, vkGetRayTracingShaderGroupHandlesKHR);
 				LNX_LOAD(CmdTrace, vkCmdTraceRaysKHR);
+				if (VulkanContext::Get().HasOpacityMicromaps()) {
+					LNX_LOAD(CreateMicromap, vkCreateMicromapEXT);
+					LNX_LOAD(DestroyMicromap, vkDestroyMicromapEXT);
+					LNX_LOAD(CmdBuildMicromaps, vkCmdBuildMicromapsEXT);
+					LNX_LOAD(MicromapSizes, vkGetMicromapBuildSizesEXT);
+				}
 				LNX_LOAD(CmdTraceIndirect, vkCmdTraceRaysIndirectKHR);
 				LNX_LOAD(StackSize, vkGetRayTracingShaderGroupStackSizeKHR);
 				#undef LNX_LOAD
@@ -177,7 +187,7 @@ namespace Lunex {
 		// this much at most when the bones are as far apart as the mesh is big
 		constexpr float kBuildMsPerTriangle = 1.0e-5f, kDebtPerFrame = 8.0e-4f;
 		constexpr uint32_t kPhotonCells = 1u << 18;
-		constexpr uint32_t kBaseGroups = 9;   // raygen, miss, shadow miss, raygen of the radiance cache, of the caustics, of the direct light, of the reservoirs, of the split paths (first surface, what is left)
+		constexpr uint32_t kBaseGroups = 10;   // raygen, miss, shadow miss, raygen of the radiance cache, of the caustics, of the direct light, of the reservoirs, of the split paths (first surface, what is left), of the opacity micromaps
 
 		uint64_t Hash(uint64_t h, const void* data, size_t size) {
 			const uint8_t* p = static_cast<const uint8_t*>(data);
@@ -187,6 +197,8 @@ namespace Lunex {
 			return h;
 		}
 		template<typename T> uint64_t Hash(uint64_t h, const T& v) { return Hash(h, &v, sizeof(T)); }
+
+		VkPipelineCreateFlags MicromapFlag() { return VulkanContext::Get().HasOpacityMicromaps() ? VK_PIPELINE_CREATE_RAY_TRACING_OPACITY_MICROMAP_BIT_EXT : 0; }
 
 		float Halton(uint32_t i, uint32_t base) {
 			float f = 1.0f, r = 0.0f;
@@ -395,7 +407,7 @@ namespace Lunex {
 		struct Variant {
 			VkPipeline Pipeline = VK_NULL_HANDLE;
 			Buf SBT;
-			VkStridedDeviceAddressRegionKHR Raygen{}, RaygenCache{}, RaygenCaustics{}, RaygenDirect{}, RaygenReuse{}, RaygenFirst{}, RaygenNext{}, Miss{}, Hit{}, Callable{};
+			VkStridedDeviceAddressRegionKHR Raygen{}, RaygenCache{}, RaygenCaustics{}, RaygenDirect{}, RaygenReuse{}, RaygenFirst{}, RaygenNext{}, RaygenOpacity{}, Miss{}, Hit{}, Callable{};
 		};
 		std::thread Worker;
 		std::mutex Mutex;
@@ -450,6 +462,11 @@ namespace Lunex {
 			uint32_t Updates = 0, Triangles = 0;
 			Buf Vertices, Indices;                // of its own (refined), else those of the mesh
 			bool Refined = false;                 // looked at
+			// Opacity micromap (alpha that depends on the UV): 0 = not looked at, 1 = waiting, 2 = there, -1 = no
+			int OmmState = 0;
+			uint64_t FirstUsed = 0;
+			VkMicromapEXT Omm = VK_NULL_HANDLE;
+			Buf OmmStorage, OmmIndices;
 			VkDeviceSize UpdateScratch = 0;
 			int Query = -1;                       // waiting for its compacted size
 			uint64_t QueryFrame = 0;
@@ -550,15 +567,15 @@ namespace Lunex {
 		const VkShaderStageFlags stages = VK_SHADER_STAGE_RAYGEN_BIT_KHR | VK_SHADER_STAGE_MISS_BIT_KHR | VK_SHADER_STAGE_CLOSEST_HIT_BIT_KHR |
 			VK_SHADER_STAGE_ANY_HIT_BIT_KHR | VK_SHADER_STAGE_CALLABLE_BIT_KHR | VK_SHADER_STAGE_COMPUTE_BIT;
 		{
-			VkDescriptorSetLayoutBinding b[21] = {};
+			VkDescriptorSetLayoutBinding b[23] = {};
 			auto set = [&](uint32_t i, VkDescriptorType type, uint32_t count = 1) { b[i].binding = i; b[i].descriptorType = type; b[i].descriptorCount = count; b[i].stageFlags = stages; };
 			set(0, VK_DESCRIPTOR_TYPE_ACCELERATION_STRUCTURE_KHR);
-			for (uint32_t i : { 1u, 2u, 3u, 4u, 5u, 7u, 10u, 11u, 12u, 13u, 14u, 15u, 16u, 17u, 18u, 19u, 20u }) set(i, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER);
+			for (uint32_t i : { 1u, 2u, 3u, 4u, 5u, 7u, 10u, 11u, 12u, 13u, 14u, 15u, 16u, 17u, 18u, 19u, 20u, 21u, 22u }) set(i, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER);
 			set(6, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER);
 			set(8, VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, kImageSlots);
 			set(9, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, kImageSlots);
 			VkDescriptorSetLayoutCreateInfo info{ VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO };
-			info.bindingCount = 21;
+			info.bindingCount = 23;
 			info.pBindings = b;
 			vkCreateDescriptorSetLayout(dev, &info, nullptr, &Set0Layout);
 		}
@@ -671,7 +688,7 @@ namespace Lunex {
 		}
 		for (View& v : Views)
 			for (FrameSlot& s : v.Slots) {
-				const VkDescriptorPoolSize sizes[] = { { VK_DESCRIPTOR_TYPE_ACCELERATION_STRUCTURE_KHR, 1 }, { VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 24 },
+				const VkDescriptorPoolSize sizes[] = { { VK_DESCRIPTOR_TYPE_ACCELERATION_STRUCTURE_KHR, 1 }, { VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 28 },
 					{ VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, kImageSlots + 1 }, { VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, kImageSlots } };
 				VkDescriptorPoolCreateInfo pool{ VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO };
 				pool.maxSets = 1;
@@ -784,7 +801,7 @@ namespace Lunex {
 			interface_.maxPipelineRayPayloadSize = kPayloadSize;
 			interface_.maxPipelineRayHitAttributeSize = 8;
 			VkRayTracingPipelineCreateInfoKHR info{ VK_STRUCTURE_TYPE_RAY_TRACING_PIPELINE_CREATE_INFO_KHR };
-			info.flags = VK_PIPELINE_CREATE_LIBRARY_BIT_KHR;
+			info.flags = VK_PIPELINE_CREATE_LIBRARY_BIT_KHR | MicromapFlag();
 			info.stageCount = static_cast<uint32_t>(stages.size());
 			info.pStages = stages.data();
 			info.groupCount = 3;
@@ -825,8 +842,9 @@ namespace Lunex {
 				MakeModule(CompileStage(transport + S::kRaygenDirect, shaderc_raygen_shader, "pt_direct.rgen", defines)),
 				MakeModule(CompileStage(transport + S::kRaygenReuse, shaderc_raygen_shader, "pt_reuse.rgen", defines)),
 				MakeModule(CompileStage(transport + S::kSplit + S::kRaygenMain, shaderc_raygen_shader, "pt_first.rgen", with(defines, "SPLIT"))),
-				MakeModule(CompileStage(transport + S::kSplit + S::kRaygenMain, shaderc_raygen_shader, "pt_next.rgen", with(with(defines, "SPLIT"), "SPLIT_NEXT"))) };
-			if (mods[0] && mods[1] && mods[2] && mods[3] && mods[4] && mods[5] && mods[6] && mods[7] && mods[8]) {
+				MakeModule(CompileStage(transport + S::kSplit + S::kRaygenMain, shaderc_raygen_shader, "pt_next.rgen", with(with(defines, "SPLIT"), "SPLIT_NEXT"))),
+				MakeModule(CompileStage(transport + S::kRaygenOpacity, shaderc_raygen_shader, "pt_opacity.rgen", defines)) };
+			if (mods[0] && mods[1] && mods[2] && mods[3] && mods[4] && mods[5] && mods[6] && mods[7] && mods[8] && mods[9]) {
 				VkPipelineShaderStageCreateInfo stages[kBaseGroups];
 				VkRayTracingShaderGroupCreateInfoKHR groups[kBaseGroups];
 				for (uint32_t i = 0; i < kBaseGroups; i++) {
@@ -837,7 +855,7 @@ namespace Lunex {
 					groups[i].closestHitShader = groups[i].anyHitShader = groups[i].intersectionShader = VK_SHADER_UNUSED_KHR;
 				}
 				VkRayTracingPipelineCreateInfoKHR info{ VK_STRUCTURE_TYPE_RAY_TRACING_PIPELINE_CREATE_INFO_KHR };
-				info.flags = VK_PIPELINE_CREATE_LIBRARY_BIT_KHR;
+				info.flags = VK_PIPELINE_CREATE_LIBRARY_BIT_KHR | MicromapFlag();
 				info.stageCount = kBaseGroups;
 				info.pStages = stages;
 				info.groupCount = kBaseGroups;
@@ -864,6 +882,7 @@ namespace Lunex {
 		library.libraryCount = static_cast<uint32_t>(libs.size());
 		library.pLibraries = libs.data();
 		VkRayTracingPipelineCreateInfoKHR info{ VK_STRUCTURE_TYPE_RAY_TRACING_PIPELINE_CREATE_INFO_KHR };
+		info.flags = MicromapFlag();
 		info.maxPipelineRayRecursionDepth = 1;
 		info.pLibraryInfo = &library;
 		info.pLibraryInterface = &interface_;
@@ -937,7 +956,7 @@ namespace Lunex {
 		std::vector<uint8_t> handles(static_cast<size_t>(groupCount) * handleSize);
 		if (vk.GroupHandles(dev, pipeline, 0, groupCount, handles.size(), handles.data()) != VK_SUCCESS) return false;
 
-		const VkDeviceSize oneRaygen = alignBase(stride), raygenSize = 7 * oneRaygen, missSize = alignBase(2 * stride), hitSize = alignBase(static_cast<VkDeviceSize>(2) * materials * stride), callSize = alignBase(static_cast<VkDeviceSize>(materials) * stride);
+		const VkDeviceSize oneRaygen = alignBase(stride), raygenSize = 8 * oneRaygen, missSize = alignBase(2 * stride), hitSize = alignBase(static_cast<VkDeviceSize>(2) * materials * stride), callSize = alignBase(static_cast<VkDeviceSize>(materials) * stride);
 		std::vector<uint8_t> table(raygenSize + missSize + hitSize + callSize, 0);
 		auto put = [&](VkDeviceSize offset, uint32_t group) { std::memcpy(table.data() + offset, handles.data() + static_cast<size_t>(group) * handleSize, handleSize); };
 		put(0, 0);
@@ -947,6 +966,7 @@ namespace Lunex {
 		put(4 * oneRaygen, 6);
 		put(5 * oneRaygen, 7);
 		put(6 * oneRaygen, 8);
+		put(7 * oneRaygen, 9);
 		put(raygenSize, 1);
 		put(raygenSize + stride, 2);
 		for (uint32_t i = 0; i < materials; i++) {
@@ -965,6 +985,7 @@ namespace Lunex {
 		a.RaygenReuse = { start + 4 * oneRaygen, oneRaygen, oneRaygen };
 		a.RaygenFirst = { start + 5 * oneRaygen, oneRaygen, oneRaygen };
 		a.RaygenNext = { start + 6 * oneRaygen, oneRaygen, oneRaygen };
+		a.RaygenOpacity = { start + 7 * oneRaygen, oneRaygen, oneRaygen };
 		a.Miss = { start + raygenSize, stride, missSize };
 		a.Hit = { start + raygenSize + missSize, stride, hitSize };
 		a.Callable = { start + raygenSize + missSize + hitSize, stride, callSize };
@@ -1124,6 +1145,9 @@ namespace Lunex {
 		VulkanContext::Get().DeferDelete([dev, as] { vk.DestroyAS(dev, as, nullptr); });
 		BlasBytes -= b.Storage.Size;
 		Drop(b.Storage);
+		if (b.Omm) { const VkMicromapEXT old = b.Omm; VulkanContext::Get().DeferDelete([dev, old] { vk.DestroyMicromap(dev, old, nullptr); }); }
+		Drop(b.OmmStorage);
+		Drop(b.OmmIndices);
 		const uint64_t used = b.LastUsed;
 		const Buf vertices = b.Vertices, indices = b.Indices;
 		const bool refined = b.Refined;
@@ -1436,16 +1460,29 @@ namespace Lunex {
 		}
 
 		std::vector<Impl::Blas*> fresh;
+		Impl::Blas* bake = nullptr;             // opacity micromap made this frame
+		const PathTraceItem* bakeItem = nullptr;
+		uint32_t bakeInstance = 0;
 		std::unordered_map<uint64_t, uint32_t> repeats;
 		for (size_t i = 0; i < items.size(); i++) {
 			const PathTraceItem& item = items[i];
 			if (item.IndexCount < 3 || item.VertexCount < 3) continue;
 			Impl::Skin* skin = itemSkin[i];
 			Impl::Blas* blas = nullptr;
+			bool micromap = false;
 			if (skin) blas = &skin->Bvh;
 			else {
-				blas = &r.Meshes[item.MeshKey];
+				// Alpha that depends on the UV: structures of their own (mesh + material), with the opacity in them
+				uint64_t key = item.MeshKey;
+				micromap = cfg.OpacityMicromaps && vk.CmdBuildMicromaps && item.Graph && item.Graph->AlphaByUV && !item.Graph->Transmissive && !item.Graph->UsesTime && item.Source && !item.Dynamic;
+				if (micromap) {
+					key = Hash(Hash(1469598103934665603ull, item.MeshKey), item.Graph->CodeHash);
+					if (in.GraphParamsData && item.ParamsSize > sizeof(glm::vec4)) key = Hash(key, in.GraphParamsData + item.ParamsOffset + sizeof(glm::vec4), item.ParamsSize - sizeof(glm::vec4));
+					for (VulkanTexture2D* t : item.Textures) key = Hash(key, t ? t->GetSerial() : 0ull);
+				}
+				blas = &r.Meshes[key];
 				blas->LastUsed = r.Tick;
+				if (blas->FirstUsed == 0) blas->FirstUsed = r.Tick;
 				if (item.Dynamic) {
 					if (!blas->AS || blas->Version != item.Version) {
 						// (cloth: no skeleton to measure, built again once in a while)
@@ -1525,6 +1562,12 @@ namespace Lunex {
 				if (it != r.Groups.end()) {
 					g.Group = it->second;
 					opaque = !item.Graph->UsesAlpha && !item.Graph->Transmissive;
+					// (a little later: materials are being edited, textures are still coming)
+					if (micromap && blas->OmmState == 0 && !bake && r.Tick - blas->FirstUsed > 10 && !blas->Vertices.Handle) {
+						bake = blas;
+						bakeItem = &item;
+						bakeInstance = static_cast<uint32_t>(instances.size());
+					}
 				}
 				else r.Request(*item.Graph, key);
 			}
@@ -1580,7 +1623,7 @@ namespace Lunex {
 			t.mask = 0xFF;
 			t.instanceShaderBindingTableRecordOffset = static_cast<uint32_t>(g.Group * 2) & 0xFFFFFF;
 			t.flags = VK_GEOMETRY_INSTANCE_TRIANGLE_FACING_CULL_DISABLE_BIT_KHR |
-				(opaque ? VK_GEOMETRY_INSTANCE_FORCE_OPAQUE_BIT_KHR : VK_GEOMETRY_INSTANCE_FORCE_NO_OPAQUE_BIT_KHR);
+				(opaque ? VK_GEOMETRY_INSTANCE_FORCE_OPAQUE_BIT_KHR : blas->OmmState == 2 ? 0 : VK_GEOMETRY_INSTANCE_FORCE_NO_OPAQUE_BIT_KHR);
 			t.accelerationStructureReference = blas->Address;
 			instances.push_back(g);
 			ids.push_back(id);
@@ -1868,6 +1911,39 @@ namespace Lunex {
 				VK_PIPELINE_STAGE_2_RAY_TRACING_SHADER_BIT_KHR | VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT, VK_ACCESS_2_SHADER_READ_BIT);
 		}
 
+		// ---- Opacity micromap of one mesh + material ----
+		struct Bake { Buf Data, Params, Triangles; uint32_t Level = 0, Unique = 0, Count = 0; } baking;
+		if (bake) {
+			const auto& sv = bakeItem->Source->GetVertices();
+			const auto& si = bakeItem->Source->GetIndices();
+			const uint32_t count = static_cast<uint32_t>(si.size() / 3);
+			// Triangles with the same UVs share theirs
+			std::unordered_map<uint64_t, uint32_t> seen;
+			std::vector<uint32_t> index(count), prims(4);
+			for (uint32_t t = 0; t < count; t++) {
+				uint64_t h = 1469598103934665603ull;
+				for (int k = 0; k < 3; k++) h = Hash(h, sv[si[t * 3 + k]].TexCoords);
+				const auto it = seen.emplace(h, static_cast<uint32_t>(prims.size() - 4));
+				if (it.second) prims.push_back(t);
+				index[t] = it.first->second;
+			}
+			baking.Unique = static_cast<uint32_t>(prims.size() - 4);
+			baking.Count = count;
+			baking.Level = baking.Unique <= 64 ? 6 : baking.Unique <= 512 ? 5 : baking.Unique <= 8192 ? 4 : baking.Unique <= 65536 ? 3 : 0;
+			if (baking.Level == 0 || done) { if (baking.Level == 0) bake->OmmState = -1; bake = nullptr; }
+			else {
+				prims[0] = bakeInstance; prims[1] = baking.Level; prims[2] = bakeItem->Graph->Forward ? 1u : 0u; prims[3] = 0;
+				const uint32_t bytes = std::max((1u << (2 * baking.Level)) / 4u, 4u);
+				std::vector<VkMicromapTriangleEXT> tris(baking.Unique);
+				for (uint32_t t = 0; t < baking.Unique; t++) tris[t] = { t * bytes, static_cast<uint16_t>(baking.Level), static_cast<uint16_t>(VK_OPACITY_MICROMAP_FORMAT_4_STATE_EXT) };
+				baking.Params = Upload(prims.data(), prims.size() * 4, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT);
+				baking.Triangles = Upload(tris.data(), tris.size() * sizeof(VkMicromapTriangleEXT), VK_BUFFER_USAGE_MICROMAP_BUILD_INPUT_READ_ONLY_BIT_EXT);
+				baking.Data = MakeBuffer(static_cast<VkDeviceSize>(baking.Unique) * bytes, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT | VK_BUFFER_USAGE_MICROMAP_BUILD_INPUT_READ_ONLY_BIT_EXT, VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT);
+				Drop(bake->OmmIndices);
+				bake->OmmIndices = Upload(index.data(), index.size() * 4, VK_BUFFER_USAGE_ACCELERATION_STRUCTURE_BUILD_INPUT_READ_ONLY_BIT_KHR);
+			}
+		}
+
 		// ---- Descriptors ----
 		{
 			VkWriteDescriptorSetAccelerationStructureKHR as{ VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET_ACCELERATION_STRUCTURE_KHR };
@@ -1877,14 +1953,15 @@ namespace Lunex {
 				slot.Counters = MakeBuffer(kCounters * 4, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT | VK_BUFFER_USAGE_TRANSFER_SRC_BIT, VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT);
 				slot.CountersRead = MakeBuffer(kCounters * 4, VK_BUFFER_USAGE_TRANSFER_DST_BIT, kHost);
 			}
-			VkDescriptorBufferInfo bufs[17] = {
+			VkDescriptorBufferInfo bufs[19] = {
 				{ slot.GpuFrame.Handle, 0, VK_WHOLE_SIZE }, { slot.GpuLights.Handle, 0, VK_WHOLE_SIZE }, { slot.GpuInstances.Handle, 0, VK_WHOLE_SIZE },
 				{ slot.GpuMaterials.Handle, 0, VK_WHOLE_SIZE }, { slot.GpuEmissive.Handle, 0, VK_WHOLE_SIZE }, { r.EnvCdf.Handle, 0, VK_WHOLE_SIZE }, { slot.Counters.Handle, 0, VK_WHOLE_SIZE },
 				{ r.CacheKeys.Handle, 0, VK_WHOLE_SIZE }, { r.CacheAcc.Handle, 0, VK_WHOLE_SIZE }, { r.CacheData.Handle, 0, VK_WHOLE_SIZE },
 				{ r.PhotonHeads.Handle, 0, VK_WHOLE_SIZE }, { r.Photons.Handle, 0, VK_WHOLE_SIZE }, { slot.GpuPairs.Handle, 0, VK_WHOLE_SIZE }, { slot.Seen.Handle, 0, VK_WHOLE_SIZE },
 				{ v.Reservoirs.Handle ? v.Reservoirs.Handle : r.Photons.Handle, 0, VK_WHOLE_SIZE },
-				{ r.PathRecs.Handle, 0, VK_WHOLE_SIZE }, { r.PathQueue.Handle, 0, VK_WHOLE_SIZE } };
-			const uint32_t bindings[17] = { 1, 2, 3, 4, 5, 7, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20 };
+				{ r.PathRecs.Handle, 0, VK_WHOLE_SIZE }, { r.PathQueue.Handle, 0, VK_WHOLE_SIZE },
+				{ baking.Data.Handle ? baking.Data.Handle : r.Photons.Handle, 0, VK_WHOLE_SIZE }, { baking.Params.Handle ? baking.Params.Handle : r.Photons.Handle, 0, VK_WHOLE_SIZE } };
+			const uint32_t bindings[19] = { 1, 2, 3, 4, 5, 7, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22 };
 			VulkanTexture2D* envTex = env ? in.Environment : r.Black.get();
 			VkDescriptorImageInfo envInfo{ ctx.GetSampler(VK_FILTER_LINEAR, VK_SAMPLER_MIPMAP_MODE_LINEAR, VK_SAMPLER_ADDRESS_MODE_REPEAT), envTex->GetView(), VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL };
 			VkDescriptorImageInfo storage[kImageSlots], sampled[kImageSlots];
@@ -1894,10 +1971,10 @@ namespace Lunex {
 				storage[i] = { VK_NULL_HANDLE, t->GetView(), VK_IMAGE_LAYOUT_GENERAL };
 				sampled[i] = { linear, t->GetView(), VK_IMAGE_LAYOUT_GENERAL };
 			}
-			VkWriteDescriptorSet writes[24];
+			VkWriteDescriptorSet writes[26];
 			uint32_t n = 0;
 			writes[n++] = { VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, &as, slot.Set, 0, 0, 1, VK_DESCRIPTOR_TYPE_ACCELERATION_STRUCTURE_KHR, nullptr, nullptr, nullptr };
-			for (int i = 0; i < 17; i++) writes[n++] = { VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, nullptr, slot.Set, bindings[i], 0, 1, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, nullptr, &bufs[i], nullptr };
+			for (int i = 0; i < 19; i++) writes[n++] = { VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, nullptr, slot.Set, bindings[i], 0, 1, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, nullptr, &bufs[i], nullptr };
 			writes[n++] = { VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, nullptr, slot.Set, 6, 0, 1, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, &envInfo, nullptr, nullptr };
 			writes[n++] = { VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, nullptr, slot.Set, 8, 0, kImageSlots, VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, storage, nullptr, nullptr };
 			writes[n++] = { VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, nullptr, slot.Set, 9, 0, kImageSlots, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, sampled, nullptr, nullptr };
@@ -1996,6 +2073,109 @@ namespace Lunex {
 				vk.CmdTrace(cmd, &a.RaygenDirect, &a.Miss, &a.Hit, &a.Callable, W, H, 1);
 			}
 			if (accumulate) v.Accumulated += spp;
+			if (bake) {
+				const VkPipelineStageFlags2 rt = VK_PIPELINE_STAGE_2_RAY_TRACING_SHADER_BIT_KHR, mm = VK_PIPELINE_STAGE_2_MICROMAP_BUILD_BIT_EXT, as = VK_PIPELINE_STAGE_2_ACCELERATION_STRUCTURE_BUILD_BIT_KHR;
+				vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_RAY_TRACING_KHR, a.Pipeline);
+				vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_RAY_TRACING_KHR, r.Layout, 0, 2, sets, 0, nullptr);
+				vkCmdFillBuffer(cmd, baking.Data.Handle, 0, VK_WHOLE_SIZE, 0);
+				between(VK_PIPELINE_STAGE_2_TRANSFER_BIT, rt);
+				vk.CmdTrace(cmd, &a.RaygenOpacity, &a.Miss, &a.Hit, &a.Callable, 1u << (2 * baking.Level), baking.Unique, 1);
+				MemoryBarrier(cmd, rt, VK_ACCESS_2_SHADER_WRITE_BIT, mm, VK_ACCESS_2_SHADER_READ_BIT);
+
+				VkMicromapUsageEXT made{ baking.Unique, baking.Level, VK_OPACITY_MICROMAP_FORMAT_4_STATE_EXT };
+				VkMicromapBuildInfoEXT build{ VK_STRUCTURE_TYPE_MICROMAP_BUILD_INFO_EXT };
+				build.type = VK_MICROMAP_TYPE_OPACITY_MICROMAP_EXT;
+				build.flags = VK_BUILD_MICROMAP_PREFER_FAST_TRACE_BIT_EXT;
+				build.mode = VK_BUILD_MICROMAP_MODE_BUILD_EXT;
+				build.usageCountsCount = 1;
+				build.pUsageCounts = &made;
+				VkMicromapBuildSizesInfoEXT need{ VK_STRUCTURE_TYPE_MICROMAP_BUILD_SIZES_INFO_EXT };
+				vk.MicromapSizes(dev, VK_ACCELERATION_STRUCTURE_BUILD_TYPE_DEVICE_KHR, &build, &need);
+				Buf storage = MakeBuffer(need.micromapSize, VK_BUFFER_USAGE_MICROMAP_STORAGE_BIT_EXT, VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT);
+				VkMicromapCreateInfoEXT create{ VK_STRUCTURE_TYPE_MICROMAP_CREATE_INFO_EXT };
+				create.buffer = storage.Handle;
+				create.size = need.micromapSize;
+				create.type = VK_MICROMAP_TYPE_OPACITY_MICROMAP_EXT;
+				VkMicromapEXT micromap = VK_NULL_HANDLE;
+				vk.CreateMicromap(dev, &create, nullptr, &micromap);
+				Buf scratch = MakeBuffer(need.buildScratchSize + 256, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT, VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT);
+				build.dstMicromap = micromap;
+				build.data.deviceAddress = baking.Data.Address;
+				build.triangleArray.deviceAddress = baking.Triangles.Address;
+				build.triangleArrayStride = sizeof(VkMicromapTriangleEXT);
+				build.scratchData.deviceAddress = (scratch.Address + 255) & ~255ull;
+				vk.CmdBuildMicromaps(cmd, 1, &build);
+				MemoryBarrier(cmd, mm, VK_ACCESS_2_MICROMAP_WRITE_BIT_EXT, as, VK_ACCESS_2_MICROMAP_READ_BIT_EXT);
+
+				// The same triangles with it
+				VkMicromapUsageEXT used{ baking.Count, baking.Level, VK_OPACITY_MICROMAP_FORMAT_4_STATE_EXT };
+				VkAccelerationStructureTrianglesOpacityMicromapEXT opacity{ VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_TRIANGLES_OPACITY_MICROMAP_EXT };
+				opacity.indexType = VK_INDEX_TYPE_UINT32;
+				opacity.indexBuffer.deviceAddress = bake->OmmIndices.Address;
+				opacity.indexStride = 4;
+				opacity.usageCountsCount = 1;
+				opacity.pUsageCounts = &used;
+				opacity.micromap = micromap;
+				VkAccelerationStructureGeometryKHR geometry{ VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_GEOMETRY_KHR };
+				geometry.geometryType = VK_GEOMETRY_TYPE_TRIANGLES_KHR;
+				geometry.flags = VK_GEOMETRY_NO_DUPLICATE_ANY_HIT_INVOCATION_BIT_KHR;
+				auto& tri = geometry.geometry.triangles;
+				tri = { VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_GEOMETRY_TRIANGLES_DATA_KHR };
+				tri.pNext = &opacity;
+				tri.vertexFormat = VK_FORMAT_R32G32B32_SFLOAT;
+				tri.vertexData.deviceAddress = AddressOf(bakeItem->Vertices);
+				tri.vertexStride = sizeof(Vertex);
+				tri.maxVertex = bakeItem->VertexCount - 1;
+				tri.indexType = VK_INDEX_TYPE_UINT32;
+				tri.indexData.deviceAddress = AddressOf(bakeItem->Indices);
+				VkAccelerationStructureBuildGeometryInfoKHR info{ VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_BUILD_GEOMETRY_INFO_KHR };
+				info.type = VK_ACCELERATION_STRUCTURE_TYPE_BOTTOM_LEVEL_KHR;
+				info.flags = VK_BUILD_ACCELERATION_STRUCTURE_PREFER_FAST_TRACE_BIT_KHR;
+				info.mode = VK_BUILD_ACCELERATION_STRUCTURE_MODE_BUILD_KHR;
+				info.geometryCount = 1;
+				info.pGeometries = &geometry;
+				VkAccelerationStructureBuildSizesInfoKHR sizes{ VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_BUILD_SIZES_INFO_KHR };
+				vk.BuildSizes(dev, VK_ACCELERATION_STRUCTURE_BUILD_TYPE_DEVICE_KHR, &info, &baking.Count, &sizes);
+				Impl::Blas made2;
+				made2.Storage = MakeBuffer(sizes.accelerationStructureSize, VK_BUFFER_USAGE_ACCELERATION_STRUCTURE_STORAGE_BIT_KHR, VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT);
+				VkAccelerationStructureCreateInfoKHR ci{ VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_CREATE_INFO_KHR };
+				ci.buffer = made2.Storage.Handle;
+				ci.size = sizes.accelerationStructureSize;
+				ci.type = VK_ACCELERATION_STRUCTURE_TYPE_BOTTOM_LEVEL_KHR;
+				vk.CreateAS(dev, &ci, nullptr, &made2.AS);
+				VkAccelerationStructureDeviceAddressInfoKHR ai{ VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_DEVICE_ADDRESS_INFO_KHR };
+				ai.accelerationStructure = made2.AS;
+				made2.Address = vk.ASAddress(dev, &ai);
+				Buf scratch2 = MakeBuffer(sizes.buildScratchSize + 256, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT, VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT);
+				info.dstAccelerationStructure = made2.AS;
+				info.scratchData.deviceAddress = (scratch2.Address + 255) & ~255ull;
+				VkAccelerationStructureBuildRangeInfoKHR range{ baking.Count, 0, 0, 0 };
+				const VkAccelerationStructureBuildRangeInfoKHR* ranges = &range;
+				vk.CmdBuild(cmd, 1, &info, &ranges);
+				MemoryBarrier(cmd, as, VK_ACCESS_2_ACCELERATION_STRUCTURE_WRITE_BIT_KHR, as | rt | VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT, VK_ACCESS_2_ACCELERATION_STRUCTURE_READ_BIT_KHR);
+
+				// It takes the place of the plain one from the next frame on
+				made2.LastUsed = bake->LastUsed;
+				made2.FirstUsed = bake->FirstUsed;
+				made2.Triangles = baking.Count;
+				made2.Refined = bake->Refined;
+				made2.OmmIndices = bake->OmmIndices;
+				bake->OmmIndices = {};
+				r.DropBlas(*bake);
+				*bake = made2;
+				bake->Omm = micromap;
+				bake->OmmStorage = storage;
+				bake->OmmState = 2;
+				r.BlasBytes += made2.Storage.Size;
+				r.Generation++;
+				Drop(scratch);
+				Drop(scratch2);
+				Drop(baking.Data);
+				Drop(baking.Params);
+				Drop(baking.Triangles);
+				m_Stats.Micromaps++;
+				LNX_LOG_INFO("Path tracer: opacity micromap of {0} triangles ({1} different, level {2}, {3} KB)", baking.Count, baking.Unique, baking.Level, storage.Size / 1024);
+			}
 			if (caustics) {
 				MemoryBarrier(cmd, VK_PIPELINE_STAGE_2_RAY_TRACING_SHADER_BIT_KHR, VK_ACCESS_2_SHADER_WRITE_BIT, VK_PIPELINE_STAGE_2_TRANSFER_BIT, VK_ACCESS_2_TRANSFER_READ_BIT);
 				VkBufferCopy c{ 0, 0, std::max<VkDeviceSize>(ids.size() * 8, 8) };

@@ -62,7 +62,8 @@ namespace Lunex {
 			bool Emissive = false;   // some closure of the surface may emit light
 			// For the path tracer
 			bool UsesAlpha = false;        // alpha below 1 somewhere
-			bool Transmissive = false;     // transmission / glass / transparent / volume closures
+			bool AlphaByUV = false;        // nothing in the graph depends on where the surface is or who looks: the alpha is the same for the same UV
+		bool Transmissive = false;     // transmission / glass / transparent / volume closures
 			bool UsesDerivatives = false;  // bump, true normal, anti-aliased patterns...
 			bool UsesTime = false;         // animated
 			bool CastsTintedShadow() const { return ShadowTint.x + ShadowTint.y + ShadowTint.z > 0.003f; }

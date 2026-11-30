@@ -146,7 +146,7 @@ vec3 envSky(vec3 d, float lod) {
 // In: d[0] ray kind + depth, d[1] cone width, d[2] cone spread, d[3] seed
 struct HitPayload { float t; int inst; int prim; uint bary; uint d[27]; };
 struct ShadowPayload { vec3 T; int hit; uint seed; };
-struct EmissionQuery { vec3 value; int inst; vec3 from; int prim; vec2 bary; };
+struct EmissionQuery { vec3 value; int inst; vec3 from; int prim; vec2 bary; float cone; };   // out: light, and the alpha in `from`
 const uint RAY_CAMERA = 1u, RAY_DIFFUSE = 2u, RAY_GLOSSY = 4u, RAY_SINGULAR = 8u, RAY_REFLECTION = 16u, RAY_TRANSMISSION = 32u, RAY_SHADOW = 64u;
 )GLSL";
 
@@ -652,7 +652,7 @@ void main() {
 	gSeed = 1u;
 	gPass = 1;
 	vec3 w = vec3(1.0 - query.bary.x - query.bary.y, query.bary);
-	gCone = 0.01; gRayKind = RAY_DIFFUSE; gRayO = query.from;
+	gCone = query.cone; gRayKind = RAY_DIFFUSE; gRayO = query.from;
 	lnxSetup(query.inst, query.prim);
 	vec3 p = gP[0] * w.x + gP[1] * w.y + gP[2] * w.z;
 	gRayT = distance(p, query.from);
@@ -664,6 +664,7 @@ void main() {
 	lnxFootprint(dx, dy);
 	LnxBSDF b = lnx_evaluate_graph();
 	query.value = clamp(finite(b.Emission), vec3(0.0), vec3(60000.0));
+	query.from = vec3(b.Alpha);
 }
 #endif
 )GLSL";
@@ -1329,7 +1330,7 @@ void traceJobs(Jobs J, vec3 P, vec3 Ng, out vec3 D, out vec3 S) {
 			else {
 				// What the emitter gives at that point
 				COUNT(cCall);
-				query.inst = j.inst; query.prim = j.prim; query.bary = j.bary; query.from = P; query.value = vec3(0.0);
+				query.inst = j.inst; query.prim = j.prim; query.bary = j.bary; query.cone = 0.01; query.from = P; query.value = vec3(0.0);
 				executeCallableEXT(I[j.inst].Group, 2);
 				vis *= query.value;
 			}
@@ -2379,7 +2380,7 @@ void main() {
 			if ((o.r.Sel & RES_SKY) == 0u) {
 				EmissiveLight el = EL[I[o.r.Sel & 0xFFFFFFu].Light];
 				if (el.Uniform < 0.5) {
-					query.inst = int(o.r.Sel & 0xFFFFFFu); query.prim = int(o.r.Prim); query.bary = unpackUnorm2x16(o.r.UV); query.from = P; query.value = vec3(0.0);
+					query.inst = int(o.r.Sel & 0xFFFFFFu); query.prim = int(o.r.Prim); query.bary = unpackUnorm2x16(o.r.UV); query.cone = 0.01; query.from = P; query.value = vec3(0.0);
 					executeCallableEXT(I[query.inst].Group, 2);
 					Le *= query.value / max(el.Radiance, 1e-6);
 				}
@@ -2390,6 +2391,51 @@ void main() {
 	}
 	RS[at] = Res(resSel(keep, min(keepM, MAX_M)), keep.Prim, keep.UV, keepW);
 	imageStore(uImg[IMG_DIFF], px, imageLoad(uImg[IMG_DIFF], px) + vec4(safe(E), 0.0));
+}
+)GLSL";
+
+	// Opacity micromaps: what every small piece of a triangle is (2 bits: 0 transparent, 1 opaque, 3 ask the material).
+	// One invocation per piece, the graph of the material decides
+	inline const char* kRaygenOpacity = R"GLSL(
+layout(set = 0, binding = 21, scalar) buffer OmmOutB { uint OD[]; };
+layout(set = 0, binding = 22, scalar) readonly buffer OmmInB { uint OInst, OLevel, OBlend, OPad; uint OPrim[]; };
+uint evenBits(uint x) { x &= 0x55555555u; x = (x | (x >> 1)) & 0x33333333u; x = (x | (x >> 2)) & 0x0f0f0f0fu; x = (x | (x >> 4)) & 0x00ff00ffu; x = (x | (x >> 8)) & 0x0000ffffu; return x; }
+uint prefixEor(uint x) { x ^= x >> 1; x ^= x >> 2; x ^= x >> 4; x ^= x >> 8; return x; }
+// Corners (barycentrics of the vertices 1 and 2) of a piece, in the order of the specification
+void pieceOf(uint index, uint level, out vec2 a, out vec2 b, out vec2 c) {
+	uint b0 = evenBits(index), b1 = evenBits(index >> 1);
+	uint fx = prefixEor(b0), fy = prefixEor(b0 & ~b1);
+	uint t = fy ^ b1;
+	uint iu = (fx & ~t) | (b0 & ~t) | (~b0 & ~fx & t);
+	uint iv = fy ^ b0;
+	uint iw = (~fx & ~t) | (b0 & ~t) | (~b0 & fx & t);
+	uint mask = (1u << level) - 1u;
+	iu &= mask; iv &= mask; iw &= mask;
+	bool upright = ((iu ^ iv ^ iw) & 1u) != 0u;
+	if (!upright) { iu++; iv++; }
+	float s = exp2(-float(level)), d = upright ? s : -s;
+	a = vec2(iu, iv) * s;
+	b = a + vec2(d, 0.0);
+	c = a + vec2(0.0, d);
+}
+void main() {
+	uint micro = gl_LaunchIDEXT.x, tri = gl_LaunchIDEXT.y;
+	vec2 a, b, c;
+	pieceOf(micro, OLevel, a, b, c);
+	float lo = 1.0, hi = 0.0;
+	const int N = 6;
+	for (int y = 0; y <= N; y++) for (int x = 0; x + y <= N; x++) {
+		vec2 w = vec2(x, y) / float(N);
+		query.inst = int(OInst); query.prim = int(OPrim[tri]); query.bary = a * (1.0 - w.x - w.y) + b * w.x + c * w.y;
+		query.cone = 1e-7; query.from = vec3(0.0); query.value = vec3(0.0);
+		executeCallableEXT(I[OInst].Group, 2);
+		lo = min(lo, query.from.x);
+		hi = max(hi, query.from.x);
+	}
+	// (the same limits as the any hit shaders)
+	uint state = OBlend != 0u ? (lo >= 0.999 ? 1u : hi <= 0.001 ? 0u : 3u) : (lo >= 0.55 ? 1u : hi < 0.45 ? 0u : 3u);
+	uint words = max((1u << (2u * OLevel)) / 16u, 1u);
+	if (state != 0u) atomicOr(OD[tri * words + micro / 16u], state << ((micro & 15u) * 2u));
 }
 )GLSL";
 
@@ -2519,7 +2565,7 @@ void main() {
 		d = towards(o, sphere, x.yz, solid);
 		vec3 Le = el.Color;
 		if (el.Uniform < 0.5) {
-			query.inst = el.Instance; query.prim = tl; query.bary = b; query.from = sphere.xyz; query.value = vec3(0.0);
+			query.inst = el.Instance; query.prim = tl; query.bary = b; query.cone = 0.01; query.from = sphere.xyz; query.value = vec3(0.0);
 			executeCallableEXT(ins.Group, 2);
 			Le = query.value;
 		}
