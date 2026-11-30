@@ -42,6 +42,8 @@ namespace Lunex {
 					t.Target = Vec3(c["Target"], t.Target);
 					t.Velocity = Vec3(c["Velocity"], t.Velocity);
 					if (c["Fov"]) t.Fov = c["Fov"].as<float>();
+					if (c["Lens"]) t.Lens = c["Lens"].as<float>();
+					if (c["Focus"]) t.Focus = c["Focus"].as<float>();
 				}
 				for (const YAML::Node& m : n["Move"]) {
 					Motion motion;
@@ -140,7 +142,8 @@ namespace Lunex {
 		view.CameraPosition = t.Eye + offset;
 		view.View = glm::lookAt(t.Eye + offset, t.Target + offset, glm::vec3(0, 1, 0));
 		view.Projection = glm::perspective(glm::radians(t.Fov), static_cast<float>(m_Width) / static_cast<float>(m_Height), 0.05f, 500.0f);
-		view.LensRadius = 0.0f;
+		view.LensRadius = t.Lens;
+		view.LensFocus = t.Focus;
 		view.DrawGrid = false;
 		view.Draw2D = false;
 		view.PickX = view.PickY = -1;

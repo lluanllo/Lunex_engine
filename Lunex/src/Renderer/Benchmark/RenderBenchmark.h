@@ -14,7 +14,7 @@
  *     - Name: room_static
  *       Scene: path to .lunex
  *       Play: true
- *       Camera: { Eye: [x,y,z], Target: [x,y,z], Fov: 50, Velocity: [x,y,z] }
+ *       Camera: { Eye: [x,y,z], Target: [x,y,z], Fov: 50, Velocity: [x,y,z], Lens: 0, Focus: 10 }
  *       Move: [ { Entity: Tag, Amplitude: [x,y,z], Frequency: 0.5, Spin: [x,y,z] } ]
  *       Config: { MaxBounces: 12, ... }      (fields of PathTracerConfig)
  *       Frames: 120                          measured frames
@@ -59,7 +59,7 @@ namespace Lunex {
 			std::filesystem::path Scene;
 			bool Play = true;
 			glm::vec3 Eye{ 0.0f }, Target{ 0.0f }, Velocity{ 0.0f };
-			float Fov = 50.0f;
+			float Fov = 50.0f, Lens = 0.0f, Focus = 10.0f;
 			std::vector<Motion> Motions;
 			std::unordered_map<std::string, float> Config;
 			int Frames = 120, Warmup = 30, ReferenceSamples = 2048;
