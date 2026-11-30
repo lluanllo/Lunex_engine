@@ -43,6 +43,7 @@
 
 // ✅ Deferred Renderer
 #include "Renderer/Deferred/DeferredRenderer.h"
+#include "Renderer/Vulkan/VulkanSceneRenderer.h"
 
 // ✅ SceneRenderSystem for post-lighting overlays
 #include "Scene/Systems/SceneRenderSystem.h"
@@ -231,6 +232,8 @@ m_MenuBarPanel.SetOnOpenOutlinePreferencesCallback([this]() { m_OutlinePreferenc
 			ProjectManager::SaveActive(projectPath);
 		});
 		
+		m_SettingsPanel.SetOnGraphicsAPISwitch([this](bool vulkan) { SwitchGraphicsAPI(vulkan); });
+
 		// ✅ Post-Processing autosave: save to project on every change
 		m_SettingsPanel.SetOnPostProcessChangedCallback([this]() {
 			auto project = ProjectManager::GetActiveProject();
@@ -847,6 +850,8 @@ m_MenuBarPanel.SetOnOpenOutlinePreferencesCallback([this]() { m_OutlinePreferenc
 		// Clear our entity ID attachment to -1
 		m_Framebuffer->ClearAttachment(1, -1);
 
+		const bool vulkan = RHI::GetCurrentAPI() == RHI::GraphicsAPI::Vulkan;
+		if (vulkan) VulkanSceneRenderer::Get().Clear2D();   // 2D batches of this frame only
 		switch (m_SceneState) {
 			case SceneState::Edit:
 			{
@@ -863,7 +868,7 @@ m_MenuBarPanel.SetOnOpenOutlinePreferencesCallback([this]() { m_OutlinePreferenc
 				}
 
 				// Execute deferred lighting pass into the scene framebuffer
-				if (DeferredRenderer::IsEnabled()) {
+				if (DeferredRenderer::IsEnabled() && !vulkan) {
 					{ ProfileScope scope("Lighting", true); DeferredRenderer::ExecuteLightingPass(m_Framebuffer); }
 
 					// Render skybox, grid, sprites AFTER lighting (affected by bloom)
@@ -881,6 +886,14 @@ m_MenuBarPanel.SetOnOpenOutlinePreferencesCallback([this]() { m_OutlinePreferenc
 						renderSystem->RenderPostLightingOverlays(m_EditorCamera);
 					}
 				}
+				else if (vulkan) {
+					// Sprites / particles (HDR) and icons / gizmos (overlay) for the Vulkan renderer
+					if (auto* renderSystem = m_ActiveScene->GetSystem<SceneRenderSystem>()) {
+						ProfileScope scope("Sprites, icons, gizmos");
+						renderSystem->RenderPostLighting(m_EditorCamera);
+						renderSystem->RenderPostLightingOverlays(m_EditorCamera);
+					}
+				}
 				break;
 			}
 			case SceneState::Simulate:
@@ -893,7 +906,7 @@ m_MenuBarPanel.SetOnOpenOutlinePreferencesCallback([this]() { m_OutlinePreferenc
 					m_ActiveScene->OnUpdateSimulation(ts, m_EditorCamera);
 				}
 
-				if (DeferredRenderer::IsEnabled()) {
+				if (DeferredRenderer::IsEnabled() && !vulkan) {
 					{ ProfileScope scope("Lighting", true); DeferredRenderer::ExecuteLightingPass(m_Framebuffer); }
 					
 					// Render skybox, grid, sprites AFTER lighting (affected by bloom)
@@ -909,6 +922,12 @@ m_MenuBarPanel.SetOnOpenOutlinePreferencesCallback([this]() { m_OutlinePreferenc
 						renderSystem->RenderPostLightingOverlays(m_EditorCamera);
 					}
 				}
+				else if (vulkan) {
+					if (auto* renderSystem = m_ActiveScene->GetSystem<SceneRenderSystem>()) {
+						renderSystem->RenderPostLighting(m_EditorCamera);
+						renderSystem->RenderPostLightingOverlays(m_EditorCamera);
+					}
+				}
 				break;
 			}
 			case SceneState::Play:
@@ -918,7 +937,7 @@ m_MenuBarPanel.SetOnOpenOutlinePreferencesCallback([this]() { m_OutlinePreferenc
 					m_ActiveScene->OnUpdateRuntime(ts);
 				}
 
-				if (DeferredRenderer::IsEnabled()) {
+				if (DeferredRenderer::IsEnabled() && !vulkan) {
 					{ ProfileScope scope("Lighting", true); DeferredRenderer::ExecuteLightingPass(m_Framebuffer); }
 					
 					// Render skybox, sprites AFTER lighting (runtime, affected by bloom)
@@ -933,6 +952,12 @@ m_MenuBarPanel.SetOnOpenOutlinePreferencesCallback([this]() { m_OutlinePreferenc
 
 					// Post-processing (bloom + tone mapping) on complete scene
 					DeferredRenderer::ExecutePostProcessing(m_Framebuffer);
+				}
+				else if (vulkan) {
+					Entity camera = m_ActiveScene->GetPrimaryCameraEntity();
+					auto* renderSystem = m_ActiveScene->GetSystem<SceneRenderSystem>();
+					if (camera && renderSystem)
+						renderSystem->RenderPostLightingRuntime(camera.GetComponent<CameraComponent>().Camera, m_ActiveScene->GetWorldTransform(camera));
 				}
 
 				// Scene switches requested by scripts are applied after the frame finished
@@ -950,7 +975,54 @@ m_MenuBarPanel.SetOnOpenOutlinePreferencesCallback([this]() { m_OutlinePreferenc
 		int mouseX = (int)mx;
 		int mouseY = (int)my;
 
-		if (mouseX >= 0 && mouseY >= 0 && mouseX < (int)viewportSize.x && mouseY < (int)viewportSize.y) {
+		// Vulkan: native scene renderer (editor camera, or the primary camera while playing)
+		if (vulkan && m_ViewportSize.x > 0.0f && m_ViewportSize.y > 0.0f) {
+			VulkanRenderView view;
+			view.Width = (uint32_t)m_ViewportSize.x;
+			view.Height = (uint32_t)m_ViewportSize.y;
+			bool hasView = true;
+			if (m_SceneState == SceneState::Play) {
+				Entity camera = m_ActiveScene->GetPrimaryCameraEntity();
+				if (camera) {
+					const glm::mat4 world = m_ActiveScene->GetWorldTransform(camera);
+					view.Projection = camera.GetComponent<CameraComponent>().Camera.GetProjection();
+					view.View = glm::inverse(world);
+					view.CameraPosition = glm::vec3(world[3]);
+				}
+				else hasView = false;
+				view.DrawGrid = false;
+			}
+			else {
+				view.View = m_EditorCamera.GetViewMatrix();
+				view.Projection = m_EditorCamera.GetProjection();
+				view.CameraPosition = m_EditorCamera.GetPosition();
+				// Selected entities and their children (a selected parent outlines its whole hierarchy)
+				std::vector<Entity> pending(m_SceneHierarchyPanel.GetSelectedEntities().begin(), m_SceneHierarchyPanel.GetSelectedEntities().end());
+				while (!pending.empty() && view.Selected.size() < 4096) {
+					Entity e = pending.back();
+					pending.pop_back();
+					if (!e) continue;
+					view.Selected.push_back(static_cast<int>(static_cast<uint32_t>(e)));
+					for (Entity child : m_ActiveScene->GetChildren(e)) pending.push_back(child);
+				}
+			}
+			if (mouseX >= 0 && mouseY >= 0 && mouseX < (int)viewportSize.x && mouseY < (int)viewportSize.y) {
+				view.PickX = mouseX;
+				view.PickY = mouseY;
+			}
+			// Debug / collider overlays go through Renderer2D: record them before the scene is drawn
+			{ ProfileScope scope("Selection / debug overlay", true); OnOverlayRender(); }
+			if (hasView) {
+				ProfileScope scope("Vulkan scene", true);
+				VulkanSceneRenderer::Get().Render(*m_ActiveScene, view);
+			}
+		}
+
+		if (vulkan) {
+			const int picked = VulkanSceneRenderer::Get().GetPickedEntity();
+			m_HoveredEntity = picked < 0 ? Entity() : Entity((entt::entity)picked, m_ActiveScene.get());
+		}
+		else if (mouseX >= 0 && mouseY >= 0 && mouseX < (int)viewportSize.x && mouseY < (int)viewportSize.y) {
 			int pixelData;
 			if (DeferredRenderer::IsEnabled()) {
 				// Read from G-Buffer entity ID attachment first (for 3D meshes)
@@ -970,7 +1042,7 @@ m_MenuBarPanel.SetOnOpenOutlinePreferencesCallback([this]() { m_OutlinePreferenc
 		m_StatsPanel.SetHoveredEntity(m_HoveredEntity);
 		m_StatsPanel.SetContext(m_ActiveScene);
 
-		{ ProfileScope scope("Selection / debug overlay", true); OnOverlayRender(); }
+		if (!vulkan) { ProfileScope scope("Selection / debug overlay", true); OnOverlayRender(); }
 
 		m_Framebuffer->Unbind();
 
@@ -987,6 +1059,15 @@ m_MenuBarPanel.SetOnOpenOutlinePreferencesCallback([this]() { m_OutlinePreferenc
 			counters.Triangles = static_cast<uint64_t>(deferred.TriangleCount) + stats3D.TriangleCount;
 			counters.DrawCalls2D = stats2D.DrawCalls;
 			counters.Quads2D = stats2D.QuadCount;
+			if (RHI::GetCurrentAPI() == RHI::GraphicsAPI::Vulkan) {
+				const auto& vk = VulkanSceneRenderer::Get().GetStats();
+				counters.GeometryDrawCalls = vk.DrawCalls + vk.ShadowDrawCalls;
+				counters.LightingDrawCalls = 0;
+				counters.Meshes = vk.Meshes;
+				counters.CulledMeshes = vk.Culled;
+				counters.Triangles = vk.Triangles;
+				FrameProfiler::ReportGpuTime("Vulkan scene", vk.GpuMs);
+			}
 			FrameProfiler::SetRenderCounters(counters);
 		}
 		FrameProfiler::Begin("Previews (materials, camera)", true);
@@ -1651,6 +1732,103 @@ m_MenuBarPanel.SetOnOpenOutlinePreferencesCallback([this]() { m_OutlinePreferenc
 		}
 	}
 
+	// ============================================================================
+	// GRAPHICS API SWITCH
+	// ============================================================================
+
+	static std::filesystem::path APISwitchDirectory() {
+		return std::filesystem::temp_directory_path() / "Lunex" / "APISwitch";
+	}
+
+	void EditorLayer::SwitchGraphicsAPI(bool vulkan) {
+		if (m_SceneState != SceneState::Edit) OnSceneStop();
+		RHI::SetPreferredAPI(vulkan ? RHI::GraphicsAPI::Vulkan : RHI::GraphicsAPI::OpenGL);
+
+		std::vector<std::string> args;
+		auto project = ProjectManager::GetActiveProject();
+		if (project) args.push_back(project->GetProjectPath().string());
+		args.push_back(vulkan ? "--vulkan" : "--opengl");
+
+		// State of this session in a temp folder (the user's scene file is not touched)
+		if (project && m_EditorScene) {
+			std::error_code ec;
+			const std::filesystem::path dir = APISwitchDirectory();
+			std::filesystem::create_directories(dir, ec);
+			SerializeScene(m_EditorScene, dir / "Scene.lunex");
+			std::ofstream state(dir / "State.txt");
+			const glm::vec3 pos = m_EditorCamera.GetPosition();
+			const glm::vec3 fwd = m_EditorCamera.GetForwardDirection();
+			state << "Position " << pos.x << " " << pos.y << " " << pos.z << "\n";
+			state << "Forward " << fwd.x << " " << fwd.y << " " << fwd.z << "\n";
+			state << "Distance " << m_EditorCamera.GetDistance() << "\n";
+			state << "Ortho " << (m_EditorCamera.IsOrthographic() ? 1 : 0) << "\n";
+			for (Entity e : m_SceneHierarchyPanel.GetSelectedEntities())
+				if (e) state << "Selected " << static_cast<uint64_t>(e.GetUUID()) << "\n";
+			const WindowPlacement wp = GetMainWindowPlacement();
+			state << "Window " << wp.X << " " << wp.Y << " " << wp.Width << " " << wp.Height << " " << (wp.Maximized ? 1 : 0) << "\n";
+			state << "ScenePath " << m_EditorScenePath.string() << "\n";
+			state.close();
+			args.push_back("--restore-session");
+			args.push_back((dir / "State.txt").string());
+		}
+		LNX_LOG_INFO("Switching graphics API to {0}", vulkan ? "Vulkan" : "OpenGL");
+		if (RestartApplication(args)) Application::Get().Close();
+		else LNX_LOG_ERROR("Could not relaunch the editor; the new graphics API applies on the next start");
+	}
+
+	void EditorLayer::RestoreAfterGraphicsAPISwitch() {
+		const auto args = Application::Get().GetCommandLineArgs();
+		std::filesystem::path statePath;
+		for (int i = 1; i + 1 < args.Count; i++)
+			if (std::string(args[i]) == "--restore-session") statePath = args[i + 1];
+		if (statePath.empty() || !std::filesystem::exists(statePath)) return;
+
+		const std::filesystem::path scene = statePath.parent_path() / "Scene.lunex";
+		std::filesystem::path originalPath;
+		glm::vec3 pos(0.0f), fwd(0.0f, 0.0f, -1.0f);
+		float distance = 10.0f;
+		int ortho = 0;
+		std::vector<uint64_t> selected;
+		int win[5] = { 0, 0, 0, 0, 0 };
+		bool hasWindow = false;
+		std::ifstream in(statePath);
+		std::string key;
+		while (in >> key) {
+			if (key == "Position") in >> pos.x >> pos.y >> pos.z;
+			else if (key == "Forward") in >> fwd.x >> fwd.y >> fwd.z;
+			else if (key == "Distance") in >> distance;
+			else if (key == "Ortho") in >> ortho;
+			else if (key == "Selected") { uint64_t id = 0; in >> id; selected.push_back(id); }
+			else if (key == "Window") { in >> win[0] >> win[1] >> win[2] >> win[3] >> win[4]; hasWindow = true; }
+			else if (key == "ScenePath") {
+				std::string rest;
+				std::getline(in, rest);
+				if (!rest.empty() && rest[0] == ' ') rest.erase(0, 1);
+				originalPath = rest;
+			}
+		}
+		in.close();
+
+		if (std::filesystem::exists(scene)) {
+			OpenScene(scene);
+			m_EditorScenePath = originalPath;   // Save keeps writing to the user's scene
+		}
+		m_EditorCamera.SetDistance(distance);
+		m_EditorCamera.SetFromTransform(pos, fwd);
+		m_EditorCamera.SetOrthographic(ortho != 0);
+		for (size_t i = 0; i < selected.size(); i++) {
+			Entity e = m_ActiveScene->GetEntityByUUID(UUID(selected[i]));
+			if (e && i == 0) m_SceneHierarchyPanel.SetSelectedEntity(e);
+		}
+		UI_UpdateWindowTitle();
+		if (hasWindow) SetMainWindowPlacement({ win[0], win[1], win[2], win[3], win[4] != 0 });
+
+		std::error_code ec;
+		std::filesystem::remove(scene, ec);
+		std::filesystem::remove(statePath, ec);
+		LNX_LOG_INFO("Session restored after the graphics API switch ({0})", RHI::GraphicsAPIName(RHI::GetCurrentAPI()));
+	}
+
 	void EditorLayer::SerializeScene(Ref<Scene> scene, const std::filesystem::path& path) {
 		SceneSerializer serializer(scene);
 		serializer.Serialize(path.string());
@@ -1660,6 +1838,7 @@ m_MenuBarPanel.SetOnOpenOutlinePreferencesCallback([this]() { m_OutlinePreferenc
 	void EditorLayer::CaptureProjectThumbnail() {
 		auto project = ProjectManager::GetActiveProject();
 		if (!project || !m_ActiveScene || m_SceneState != SceneState::Edit) return;
+		if (RHI::GetCurrentAPI() == RHI::GraphicsAPI::Vulkan) return;   // thumbnails are read back through GL
 
 		uint32_t texture = 0, width = 0, height = 0;
 		Entity camera = m_ActiveScene->GetPrimaryCameraEntity();
@@ -1910,6 +2089,12 @@ m_ThumbnailCaptureFrames = 120;   // once the start scene has rendered
 
 		UI_UpdateWindowTitle();
 		m_ConsolePanel.AddLog("Project opened: " + project->GetName(), LogLevel::Info, "Project");
+
+		// Relaunched by a graphics API switch: bring back the scene, camera, selection and window
+		if (!m_APISwitchRestoreChecked) {
+			m_APISwitchRestoreChecked = true;
+			RestoreAfterGraphicsAPISwitch();
+		}
 	}
 
 	void EditorLayer::SaveProject() {
@@ -2005,6 +2190,21 @@ m_ThumbnailCaptureFrames = 120;   // once the start scene has rendered
 		auto previewSpec = m_CameraPreviewFramebuffer->GetSpecification();
 		if (previewSpec.Width != previewWidth || previewSpec.Height != previewHeight) {
 			m_CameraPreviewFramebuffer->Resize(previewWidth, previewHeight);
+		}
+
+		// Vulkan: the native renderer draws the preview into its second view
+		if (RHI::GetCurrentAPI() == RHI::GraphicsAPI::Vulkan) {
+			VulkanRenderView view;
+			view.ViewID = 1;
+			view.Width = previewWidth;
+			view.Height = previewHeight;
+			view.Projection = cameraComp.Camera.GetProjection();
+			view.View = glm::inverse(cameraWorldTransform);
+			view.CameraPosition = glm::vec3(cameraWorldTransform[3]);
+			view.DrawGrid = false;
+			view.Draw2D = false;
+			VulkanSceneRenderer::Get().Render(*m_ActiveScene, view);
+			return;
 		}
 
 		// ========================================
