@@ -124,7 +124,7 @@ namespace Lunex {
 			uint64_t BlasBytes = 0;
 			bool Reordering = false;
 			int Arm = 0;                     // of the measured frame: 1 = with invocation reordering
-			uint32_t Switches = 0, TlasSkipped = 0, RefinedTriangles = 0;
+			uint32_t Switches = 0, TlasSkipped = 0, RefinedTriangles = 0, Rebuilds = 0;
 			float ProbeMs[3] = {};           // traversal alone: camera, diffuse bounce, shadow rays (with TraversalProbe)
 			// GPU time of every pass (ms)
 			float BlasMs = 0.0f, TlasMs = 0.0f, TraceMs = 0.0f, CacheMs = 0.0f, CausticsMs = 0.0f, TemporalMs = 0.0f, AtrousMs = 0.0f, ResolveMs = 0.0f;

@@ -173,6 +173,9 @@ namespace Lunex {
 		constexpr uint32_t kTimes = 13;   // start, then the end of every pass (9...: traversal probes)
 		constexpr uint32_t kCounters = 32;
 		constexpr uint32_t kCacheEntries = 1u << 20;
+		// Measured (36 dancing characters, RTX 4070 Laptop): a build costs so much, and a frame on an updated structure
+		// this much at most when the bones are as far apart as the mesh is big
+		constexpr float kBuildMsPerTriangle = 1.0e-5f, kDebtPerFrame = 8.0e-4f;
 		constexpr uint32_t kPhotonCells = 1u << 18;
 		constexpr uint32_t kBaseGroups = 9;   // raygen, miss, shadow miss, raygen of the radiance cache, of the caustics, of the direct light, of the reservoirs, of the split paths (first surface, what is left)
 
@@ -451,7 +454,11 @@ namespace Lunex {
 			int Query = -1;                       // waiting for its compacted size
 			uint64_t QueryFrame = 0;
 		};
-		struct Skin { Buf Vertices[2]; int Current = 0; Blas Bvh; uint64_t MeshKey = 0, LastFrame = 0; uint32_t VertexCount = 0; uint64_t PoseHash = 0; bool HasPrevious = false; };
+		struct Skin { Buf Vertices[2]; int Current = 0; Blas Bvh; uint64_t MeshKey = 0, LastFrame = 0; uint32_t VertexCount = 0; uint64_t PoseHash = 0; bool HasPrevious = false;
+			// Traversal Quality Debt: what the updates since the last build are thought to have cost the rays (ms)
+			float Debt = 0.0f;
+			std::vector<glm::vec3> Built;         // the middle of the mesh in every bone, in the pose of the last build
+		};
 		struct Emitter { Buf Cdf; float Area = 0.0f; uint64_t LastUsed = 0; };
 		std::unordered_map<uint64_t, Blas> Meshes;
 		std::unordered_map<uint64_t, Skin> Skins;
@@ -1149,8 +1156,8 @@ namespace Lunex {
 		info.geometryCount = 1;
 		info.pGeometries = &geometry;
 
-		// Refits degrade the tree: whole build now and then
-		update = update && blas.AS && blas.Triangles == triangles && blas.Updates < 90;
+		// (who calls decides when updates have degraded it too much, see TraversalDebt)
+		update = update && blas.AS && blas.Triangles == triangles;
 		VkDeviceSize scratch = 0;
 		if (update) {
 			info.mode = VK_BUILD_ACCELERATION_STRUCTURE_MODE_UPDATE_KHR;
@@ -1387,6 +1394,21 @@ namespace Lunex {
 			}
 			vkCmdPushConstants(cmd, r.SkinLayout, VK_SHADER_STAGE_COMPUTE_BIT, 0, 40, &push);
 			vkCmdDispatch(cmd, (item.VertexCount + 63) / 64, 1, 1);
+			// How far from the pose it was built in: spread of the bones, next to the size of the mesh
+			if (cfg.RefitLimit < 0 && item.Source && in.BonesData && (item.BoneOffset + item.BoneCount) * sizeof(glm::mat4) <= in.BonesSize && item.BoneCount > 0) {
+				const glm::mat4* bones = reinterpret_cast<const glm::mat4*>(static_cast<const uint8_t*>(in.BonesData) + item.BoneOffset * sizeof(glm::mat4));
+				const glm::vec3 center = (item.Source->GetAABBMin() + item.Source->GetAABBMax()) * 0.5f;
+				const float radius = std::max(glm::length(item.Source->GetAABBMax() - item.Source->GetAABBMin()) * 0.5f, 1e-6f);
+				if (s.Built.size() != item.BoneCount || s.Bvh.Updates == 0) {
+					s.Built.resize(item.BoneCount);
+					for (uint32_t b = 0; b < item.BoneCount; b++) s.Built[b] = glm::vec3(glm::inverse(bones[b]) * glm::vec4(center, 1.0f));
+					s.Debt = 0.0f;
+				}
+				const glm::vec3 root = glm::vec3(bones[0] * glm::vec4(s.Built[0], 1.0f));
+				float spread = 0.0f;
+				for (uint32_t b = 0; b < item.BoneCount; b++) spread += glm::length(glm::vec3(bones[b] * glm::vec4(s.Built[b], 1.0f)) - root);
+				s.Debt += kDebtPerFrame * std::min(spread / (static_cast<float>(item.BoneCount) * radius), 4.0f);
+			}
 			skins.push_back({ &s, &item, s.Bvh.AS != VK_NULL_HANDLE });
 		}
 		if (skinned)
@@ -1396,7 +1418,19 @@ namespace Lunex {
 		MemoryBarrier(cmd, VK_PIPELINE_STAGE_2_RAY_TRACING_SHADER_BIT_KHR | VK_PIPELINE_STAGE_2_ACCELERATION_STRUCTURE_BUILD_BIT_KHR,
 			VK_ACCESS_2_ACCELERATION_STRUCTURE_READ_BIT_KHR | VK_ACCESS_2_ACCELERATION_STRUCTURE_WRITE_BIT_KHR,
 			VK_PIPELINE_STAGE_2_ACCELERATION_STRUCTURE_BUILD_BIT_KHR, VK_ACCESS_2_ACCELERATION_STRUCTURE_READ_BIT_KHR | VK_ACCESS_2_ACCELERATION_STRUCTURE_WRITE_BIT_KHR);
+		// One build per frame at most, the structure that owes most: no peaks
+		if (cfg.RefitLimit < 0) {
+			PendingSkin* worst = nullptr;
+			float ratio = 1.0f;
+			for (PendingSkin& p : skins) {
+				const float cost = std::max(static_cast<float>(p.Item->IndexCount / 3) * kBuildMsPerTriangle, 0.02f);
+				if (p.Update && p.S->Debt / cost > ratio) { ratio = p.S->Debt / cost; worst = &p; }
+			}
+			if (worst) worst->Update = false;
+		}
+		else for (PendingSkin& p : skins) if (p.S->Bvh.Updates >= static_cast<uint32_t>(cfg.RefitLimit)) p.Update = false;
 		for (const PendingSkin& p : skins) {
+			if (!p.Update) m_Stats.Rebuilds++;
 			p.S->Bvh.LastUsed = r.Tick;
 			r.BuildMesh(cmd, p.S->Bvh, p.S->Vertices[p.S->Current].Handle, p.Item->Indices, p.Item->VertexCount, p.Item->IndexCount, true, p.Update);
 		}
@@ -1414,7 +1448,8 @@ namespace Lunex {
 				blas->LastUsed = r.Tick;
 				if (item.Dynamic) {
 					if (!blas->AS || blas->Version != item.Version) {
-						r.BuildMesh(cmd, *blas, item.Vertices, item.Indices, item.VertexCount, item.IndexCount, true, blas->AS != VK_NULL_HANDLE);
+						// (cloth: no skeleton to measure, built again once in a while)
+						r.BuildMesh(cmd, *blas, item.Vertices, item.Indices, item.VertexCount, item.IndexCount, true, blas->AS != VK_NULL_HANDLE && blas->Updates < 240);
 						blas->Version = item.Version;
 					}
 				}
