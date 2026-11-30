@@ -23,7 +23,6 @@ namespace Lunex::UI {
 			Theme t;
 			t.Name = "Lunex Dark";
 			t.Tokens = ThemeTokens{};   // defaults are the Lunex Dark palette
-			t.Tokens.FrameRounding = 3.0f;
 			return t;
 		}
 

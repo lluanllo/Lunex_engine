@@ -22,6 +22,7 @@
 
 #include "Scene/Components.h"
 #include "Assets/Mesh/MeshAsset.h"
+#include "ImGui/ImGuiLayer.h"
 
 namespace Lunex {
 	extern const std::filesystem::path g_AssetPath;
@@ -140,86 +141,81 @@ namespace Lunex {
 	void PropertiesPanel::DrawComponents(Entity entity) {
 		using namespace UI;
 		
-		// Entity Tag Header
-		if (entity.HasComponent<TagComponent>()) {
-			auto& tag = entity.GetComponent<TagComponent>().Tag;
-			
-			{
-				ScopedStyle padding(ImGuiStyleVar_FramePadding, ImVec2(8.0f, 8.0f));
-				ScopedColor colors({
-					{ImGuiCol_FrameBg, ComponentStyle::BgDark()},
-					{ImGuiCol_FrameBgHovered, ComponentStyle::BgMedium()}
-				});
-				
+		// Name + Add button
+		const float h = ImGui::GetFrameHeight() + 6.0f;
+		{
+			ScopedStyle padding(ImGuiStyleVar_FramePadding, ImVec2(10.0f, ImGui::GetStyle().FramePadding.y + 3.0f));
+			const float addWidth = ImGui::CalcTextSize("+  Add").x + 26.0f;
+			if (entity.HasComponent<TagComponent>()) {
+				auto& tag = entity.GetComponent<TagComponent>().Tag;
 				char buffer[256];
 				memset(buffer, 0, sizeof(buffer));
 				strcpy_s(buffer, sizeof(buffer), tag.c_str());
-				
-				ImGui::SetNextItemWidth(-1);
-				if (InputText("##Tag", buffer, sizeof(buffer))) {
-					tag = std::string(buffer);
-				}
+				ImGui::SetNextItemWidth(ImGui::GetContentRegionAvail().x - addWidth - 6.0f);
+				ImGui::PushFont(ImGuiLayer::Fonts().SemiBold, 0.0f);
+				if (ImGui::InputText("##Tag", buffer, sizeof(buffer))) tag = std::string(buffer);
+				ImGui::PopFont();
+				ImGui::SameLine(0.0f, 6.0f);
 			}
+			if (Button("+  Add", ButtonVariant::Primary, ButtonSize::Medium, Size(addWidth, h))) {
+				m_AddSearch[0] = 0;
+				OpenPopup("AddComponent");
+			}
+			if (ImGui::IsItemHovered()) ImGui::SetTooltip("Add a component");
 		}
 
-		AddSpacing(SpacingValues::SM);
-
-		// Add Component Button
-		if (Button("+ Add Component", ButtonVariant::Primary, ButtonSize::Large, Size(-1, 32))) {
-			OpenPopup("AddComponent");
+		ImGui::SetNextWindowSize(ImVec2(290.0f, 440.0f));
+		if (ImGui::BeginPopup("AddComponent")) {
+			if (ImGui::IsWindowAppearing()) ImGui::SetKeyboardFocusHere();
+			ImGui::SetNextItemWidth(-FLT_MIN);
+			ImGui::InputTextWithHint("##addsearch", "Search", m_AddSearch, sizeof(m_AddSearch));
+			ImGui::Spacing();
+			if (ImGui::BeginChild("##addlist")) {
+				m_AddCategory = ComponentCategory::All;
+				DisplayAddComponentEntry<CameraComponent>("Camera");
+				DisplayAddComponentEntry<MeshComponent>("Mesh Renderer");
+				DisplayAddComponentEntry<LightComponent>("Light");
+				DisplayAddComponentEntry<ParticleSystemComponent>("Particle System");
+				DisplayAddComponentEntry<SpriteRendererComponent>("Sprite Renderer");
+				DisplayAddComponentEntry<CircleRendererComponent>("Circle Renderer");
+				DisplayAddComponentEntry<AnimatorComponent>("Animator");
+				DisplayAddComponentEntry<ScriptComponent>("C++ Script");
+				DisplayAddComponentEntry<BlueprintComponent>("Blueprint");
+				DisplayAddComponentEntry<UIElementComponent>("UI Element");
+				DisplayAddComponentEntry<Rigidbody3DComponent>("Rigidbody 3D");
+				DisplayAddComponentEntry<BoxCollider3DComponent>("Box Collider 3D");
+				DisplayAddComponentEntry<SphereCollider3DComponent>("Sphere Collider 3D");
+				DisplayAddComponentEntry<CapsuleCollider3DComponent>("Capsule Collider 3D");
+				DisplayAddComponentEntry<CylinderCollider3DComponent>("Cylinder Collider 3D");
+				DisplayAddComponentEntry<ConeCollider3DComponent>("Cone Collider 3D");
+				DisplayAddComponentEntry<MeshCollider3DComponent>("Mesh Collider 3D");
+				DisplayAddComponentEntry<CharacterController3DComponent>("Character Controller 3D");
+				DisplayAddComponentEntry<JointComponent>("Joint");
+				DisplayAddComponentEntry<ClothComponent>("Cloth");
+				DisplayAddComponentEntry<Rigidbody2DComponent>("Rigidbody 2D");
+				DisplayAddComponentEntry<BoxCollider2DComponent>("Box Collider 2D");
+				DisplayAddComponentEntry<CircleCollider2DComponent>("Circle Collider 2D");
+			}
+			ImGui::EndChild();
+			ImGui::EndPopup();
 		}
 
-		if (BeginPopup("AddComponent")) {
-			{
-				ScopedColor textColor(ImGuiCol_Text, ComponentStyle::HeaderColor());
-				Text("Add Component");
-			}
-			Separator();
-
-			DisplayAddComponentEntry<CameraComponent>("Camera");
-			DisplayAddComponentEntry<ScriptComponent>("C++ Script");
-			DisplayAddComponentEntry<SpriteRendererComponent>("Sprite Renderer");
-			DisplayAddComponentEntry<CircleRendererComponent>("Circle Renderer");
-			DisplayAddComponentEntry<MeshComponent>("Mesh Renderer");
-			DisplayAddComponentEntry<LightComponent>("Light");
-			DisplayAddComponentEntry<AnimatorComponent>("Animator");
-			DisplayAddComponentEntry<ParticleSystemComponent>("Particle System");
-			DisplayAddComponentEntry<BlueprintComponent>("Blueprint");
-			DisplayAddComponentEntry<UIElementComponent>("UI Element");
-
-			Separator();
-			{
-				ScopedColor textColor(ImGuiCol_Text, ComponentStyle::SubheaderColor());
-				Text("Physics 2D");
-			}
-
-			DisplayAddComponentEntry<Rigidbody2DComponent>("Rigidbody 2D");
-			DisplayAddComponentEntry<BoxCollider2DComponent>("Box Collider 2D");
-			DisplayAddComponentEntry<CircleCollider2DComponent>("Circle Collider 2D");
-
-			Separator();
-			{
-				ScopedColor textColor(ImGuiCol_Text, ComponentStyle::SubheaderColor());
-				Text("Physics 3D");
-			}
-
-			DisplayAddComponentEntry<Rigidbody3DComponent>("Rigidbody 3D");
-			DisplayAddComponentEntry<BoxCollider3DComponent>("Box Collider 3D");
-			DisplayAddComponentEntry<SphereCollider3DComponent>("Sphere Collider 3D");
-			DisplayAddComponentEntry<CapsuleCollider3DComponent>("Capsule Collider 3D");
-			DisplayAddComponentEntry<CylinderCollider3DComponent>("Cylinder Collider 3D");
-			DisplayAddComponentEntry<ConeCollider3DComponent>("Cone Collider 3D");
-			DisplayAddComponentEntry<MeshCollider3DComponent>("Mesh Collider 3D");
-			DisplayAddComponentEntry<CharacterController3DComponent>("Character Controller 3D");
-			DisplayAddComponentEntry<JointComponent>("Joint");
-			DisplayAddComponentEntry<ClothComponent>("Cloth");
-
-			EndPopup();
-		}
-
-		AddSpacing(SpacingValues::SM);
-		Separator();
-		AddSpacing(SpacingValues::SM);
+		// Categories in use
+		std::vector<ComponentCategory> present;
+		auto note = [&](bool has, ComponentCategory c) { if (has && std::find(present.begin(), present.end(), c) == present.end()) present.push_back(c); };
+		note(entity.HasComponent<TransformComponent>(), ComponentCategory::Object);
+		note(entity.HasComponent<CameraComponent>() || entity.HasComponent<MeshComponent>() || entity.HasComponent<LightComponent>() || entity.HasComponent<MaterialComponent>() ||
+			entity.HasComponent<ParticleSystemComponent>() || entity.HasComponent<SpriteRendererComponent>() || entity.HasComponent<CircleRendererComponent>(), ComponentCategory::Rendering);
+		note(entity.HasComponent<AnimatorComponent>(), ComponentCategory::Animation);
+		note(entity.HasComponent<Rigidbody3DComponent>() || entity.HasComponent<BoxCollider3DComponent>() || entity.HasComponent<SphereCollider3DComponent>() ||
+			entity.HasComponent<CapsuleCollider3DComponent>() || entity.HasComponent<CylinderCollider3DComponent>() || entity.HasComponent<ConeCollider3DComponent>() ||
+			entity.HasComponent<MeshCollider3DComponent>() || entity.HasComponent<CharacterController3DComponent>() || entity.HasComponent<JointComponent>() ||
+			entity.HasComponent<ClothComponent>() || entity.HasComponent<Rigidbody2DComponent>() || entity.HasComponent<BoxCollider2DComponent>() ||
+			entity.HasComponent<CircleCollider2DComponent>(), ComponentCategory::Physics);
+		note(entity.HasComponent<ScriptComponent>() || entity.HasComponent<BlueprintComponent>(), ComponentCategory::Logic);
+		note(entity.HasComponent<UIElementComponent>(), ComponentCategory::Interface);
+		ComponentDrawer::DrawFilterBar(present);
+		AddSpacing(SpacingValues::XS);
 
 		// Draw all components
 		DrawTransformComponent(entity);
@@ -1307,8 +1303,7 @@ namespace Lunex {
 			bool changed = false;
 			Entity current = id ? scene->GetEntityByUUID(UUID(id)) : Entity{};
 			std::string name = current ? current.GetName() : (id ? "(missing)" : none);
-			ImGui::TextUnformatted(label);
-			ImGui::SameLine(ImGui::GetContentRegionAvail().x * 0.4f);
+			UI::BeginPropertyRow(label);
 			ImGui::SetNextItemWidth(-FLT_MIN);
 			if (ImGui::BeginCombo((std::string("##") + label).c_str(), name.c_str())) {
 				if (ImGui::Selectable(none, id == 0)) { id = 0; changed = true; }
@@ -1329,6 +1324,7 @@ namespace Lunex {
 				}
 				ImGui::EndDragDropTarget();
 			}
+			UI::EndPropertyRow();
 			return changed;
 		}
 
@@ -1339,34 +1335,34 @@ namespace Lunex {
 		}
 
 		void Vec2Field(const char* label, glm::vec2& v, float speed) {
-			ImGui::TextUnformatted(label);
-			ImGui::SameLine(ImGui::GetContentRegionAvail().x * 0.4f);
+			UI::BeginPropertyRow(label);
 			ImGui::SetNextItemWidth(-FLT_MIN);
 			ImGui::DragFloat2((std::string("##") + label).c_str(), glm::value_ptr(v), speed);
+			UI::EndPropertyRow();
 		}
 		void IntField(const char* label, int& v, int min, int max) {
-			ImGui::TextUnformatted(label);
-			ImGui::SameLine(ImGui::GetContentRegionAvail().x * 0.4f);
+			UI::BeginPropertyRow(label);
 			ImGui::SetNextItemWidth(-FLT_MIN);
 			ImGui::DragInt((std::string("##") + label).c_str(), &v, 0.2f, min, max);
+			UI::EndPropertyRow();
 		}
 		void ColorField(const char* label, glm::vec4& c) {
-			ImGui::TextUnformatted(label);
-			ImGui::SameLine(ImGui::GetContentRegionAvail().x * 0.4f);
+			UI::BeginPropertyRow(label);
 			ImGui::SetNextItemWidth(-FLT_MIN);
-			ImGui::ColorEdit4((std::string("##") + label).c_str(), glm::value_ptr(c), ImGuiColorEditFlags_AlphaBar | ImGuiColorEditFlags_NoInputs);
+			ImGui::ColorEdit4((std::string("##") + label).c_str(), glm::value_ptr(c), ImGuiColorEditFlags_AlphaBar);
+			UI::EndPropertyRow();
 		}
 		bool TextField(const char* label, std::string& text, bool multiline = false) {
 			char buffer[2048];
 			strncpy_s(buffer, text.c_str(), sizeof(buffer) - 1);
-			ImGui::TextUnformatted(label);
+			UI::BeginPropertyRow(label);
 			bool changed;
 			if (multiline) changed = ImGui::InputTextMultiline((std::string("##") + label).c_str(), buffer, sizeof(buffer), ImVec2(-FLT_MIN, ImGui::GetTextLineHeight() * 3.5f));
 			else {
-				ImGui::SameLine(ImGui::GetContentRegionAvail().x * 0.4f);
 				ImGui::SetNextItemWidth(-FLT_MIN);
 				changed = ImGui::InputText((std::string("##") + label).c_str(), buffer, sizeof(buffer));
 			}
+			UI::EndPropertyRow();
 			if (changed) text = buffer;
 			return changed;
 		}
@@ -2003,7 +1999,22 @@ namespace Lunex {
 	template<typename T>
 	void PropertiesPanel::DisplayAddComponentEntry(const std::string& entryName) {
 		if (!m_SelectedEntity.HasComponent<T>()) {
-			if (UI::MenuItem(entryName.c_str())) {
+			using UI::ComponentDrawer;
+			const UI::ComponentCategory category = ComponentDrawer::CategoryOf(entryName);
+			auto lower = [](std::string t) { for (char& c : t) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c))); return t; };
+			if (m_AddSearch[0] && lower(entryName).find(lower(m_AddSearch)) == std::string::npos && lower(ComponentDrawer::CategoryName(category)).find(lower(m_AddSearch)) == std::string::npos) return;
+			const ImVec4 tint = ComponentDrawer::CategoryColor(category);
+			if (category != m_AddCategory) {
+				m_AddCategory = category;
+				ImGui::Dummy(ImVec2(0.0f, 2.0f));
+				ImGui::TextColored(tint, "%s", ComponentDrawer::CategoryName(category));
+			}
+			const ImVec2 p = ImGui::GetCursorScreenPos();
+			const float h = ImGui::GetTextLineHeight() + 8.0f;
+			const bool picked = ImGui::Selectable(("##" + entryName).c_str(), false, 0, ImVec2(0.0f, h));
+			ComponentDrawer::DrawIcon(ImGui::GetWindowDrawList(), entryName, ImVec2(p.x + 6.0f, p.y + (h - 16.0f) * 0.5f), 16.0f, ImGui::ColorConvertFloat4ToU32(tint));
+			ImGui::GetWindowDrawList()->AddText(ImVec2(p.x + 32.0f, p.y + 4.0f), ImGui::GetColorU32(ImGuiCol_Text), entryName.c_str());
+			if (picked) {
 				m_SelectedEntity.AddComponent<T>();
 				// Auto-add MaterialComponent when MeshComponent is created via UI
 				if constexpr (std::is_same_v<T, MeshComponent>) {

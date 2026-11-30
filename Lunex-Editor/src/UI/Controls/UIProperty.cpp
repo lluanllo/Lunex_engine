@@ -8,143 +8,58 @@
 #include "UIText.h"
 #include "UIInput.h"
 
+#include <algorithm>
+#include <cmath>
+
 namespace Lunex::UI {
 
-	bool Vec3Control(const std::string& label, glm::vec3& values, float resetValue, float columnWidth) {
+	namespace {
+		// Drag field with a colored axis mark; double-click on the mark resets it
+		bool AxisField(const char* id, const char* axis, float& value, float resetValue, float width, const Color& color) {
+			ImGui::PushID(id);
+			const ImVec2 p = ImGui::GetCursorScreenPos();
+			const float h = ImGui::GetFrameHeight(), mark = 18.0f;
+			bool changed = false;
+			ImDrawList* dl = ImGui::GetWindowDrawList();
+			if (ImGui::InvisibleButton("##axis", ImVec2(mark, h))) { changed = value != resetValue; value = resetValue; }
+			const bool hov = ImGui::IsItemHovered();
+			if (hov) ImGui::SetTooltip("Reset");
+			const ImVec4 c = ToImVec4(color);
+			dl->AddRectFilled(p, ImVec2(p.x + mark, p.y + h), ImGui::ColorConvertFloat4ToU32(ImVec4(c.x, c.y, c.z, hov ? 0.55f : 0.28f)), 4.0f, ImDrawFlags_RoundCornersLeft);
+			const ImVec2 ts = ImGui::CalcTextSize(axis);
+			dl->AddText(ImVec2(p.x + (mark - ts.x) * 0.5f, p.y + (h - ts.y) * 0.5f), ImGui::ColorConvertFloat4ToU32(ImVec4(c.x * 0.5f + 0.5f, c.y * 0.5f + 0.5f, c.z * 0.5f + 0.5f, 1.0f)), axis);
+			ImGui::SameLine(0.0f, 0.0f);
+			ImGui::SetNextItemWidth(std::max(20.0f, width - mark));
+			if (ImGui::DragFloat("##v", &value, 0.05f, 0.0f, 0.0f, "%.3g")) changed = true;
+			ImGui::PopID();
+			return changed;
+		}
+	}
+
+	bool Vec3Control(const std::string& label, glm::vec3& values, float resetValue, float) {
 		ScopedID scopedID(label);
-		
-		ImGui::Columns(2, nullptr, false);
-		ImGui::SetColumnWidth(0, columnWidth);
-		
-		Label(label);
-		
-		ImGui::NextColumn();
-		
-		ImGui::PushMultiItemsWidths(3, ImGui::CalcItemWidth());
-		ScopedStyle spacing(ImGuiStyleVar_ItemSpacing, ImVec2(2, 0));
-		
-		bool changed = false;
-		
-		// X Component
-		{
-			ScopedColor xColors({
-				{ImGuiCol_Button, Colors::AxisX()},
-				{ImGuiCol_ButtonHovered, Colors::AxisXHover()},
-				{ImGuiCol_ButtonActive, Color(0.75f, 0.15f, 0.15f, 1.0f)}
-			});
-			
-			if (ImGui::Button("X", ImVec2(25, 25))) {
-				values.x = resetValue;
-				changed = true;
-			}
-		}
-		
-		ImGui::SameLine();
-		
-		{
-			ScopedColor frameColors({
-				{ImGuiCol_FrameBg, Color(0.15f, 0.09f, 0.10f, 1.0f)},
-				{ImGuiCol_FrameBgHovered, Color(0.20f, 0.12f, 0.13f, 1.0f)},
-				{ImGuiCol_FrameBgActive, Color(0.89f, 0.22f, 0.21f, 0.40f)}
-			});
-			
-			if (ImGui::DragFloat("##X", &values.x, 0.1f, 0.0f, 0.0f, "%.2f")) {
-				changed = true;
-			}
-		}
-		
-		ImGui::PopItemWidth();
-		ImGui::SameLine();
-		
-		// Y Component
-		{
-			ScopedColor yColors({
-				{ImGuiCol_Button, Colors::AxisY()},
-				{ImGuiCol_ButtonHovered, Colors::AxisYHover()},
-				{ImGuiCol_ButtonActive, Color(0.15f, 0.60f, 0.15f, 1.0f)}
-			});
-			
-			if (ImGui::Button("Y", ImVec2(25, 25))) {
-				values.y = resetValue;
-				changed = true;
-			}
-		}
-		
-		ImGui::SameLine();
-		
-		{
-			ScopedColor frameColors({
-				{ImGuiCol_FrameBg, Color(0.09f, 0.15f, 0.10f, 1.0f)},
-				{ImGuiCol_FrameBgHovered, Color(0.12f, 0.20f, 0.13f, 1.0f)},
-				{ImGuiCol_FrameBgActive, Color(0.27f, 0.75f, 0.27f, 0.40f)}
-			});
-			
-			if (ImGui::DragFloat("##Y", &values.y, 0.1f, 0.0f, 0.0f, "%.2f")) {
-				changed = true;
-			}
-		}
-		
-		ImGui::PopItemWidth();
-		ImGui::SameLine();
-		
-		// Z Component
-		{
-			ScopedColor zColors({
-				{ImGuiCol_Button, Colors::AxisZ()},
-				{ImGuiCol_ButtonHovered, Colors::AxisZHover()},
-				{ImGuiCol_ButtonActive, Color(0.15f, 0.35f, 0.80f, 1.0f)}
-			});
-			
-			if (ImGui::Button("Z", ImVec2(25, 25))) {
-				values.z = resetValue;
-				changed = true;
-			}
-		}
-		
-		ImGui::SameLine();
-		
-		{
-			ScopedColor frameColors({
-				{ImGuiCol_FrameBg, Color(0.09f, 0.11f, 0.18f, 1.0f)},
-				{ImGuiCol_FrameBgHovered, Color(0.12f, 0.14f, 0.24f, 1.0f)},
-				{ImGuiCol_FrameBgActive, Color(0.22f, 0.46f, 0.93f, 0.40f)}
-			});
-			
-			if (ImGui::DragFloat("##Z", &values.z, 0.1f, 0.0f, 0.0f, "%.2f")) {
-				changed = true;
-			}
-		}
-		
-		ImGui::PopItemWidth();
-		ImGui::Columns(1);
-		
+		BeginPropertyRow(label);
+		const float gap = 4.0f, w = std::floor((ImGui::GetContentRegionAvail().x - gap * 2.0f) / 3.0f);
+		bool changed = AxisField("x", "X", values.x, resetValue, w, Colors::AxisX());
+		ImGui::SameLine(0.0f, gap);
+		changed |= AxisField("y", "Y", values.y, resetValue, w, Colors::AxisY());
+		ImGui::SameLine(0.0f, gap);
+		changed |= AxisField("z", "Z", values.z, resetValue, w, Colors::AxisZ());
+		EndPropertyRow();
 		return changed;
 	}
-	
-	bool Vec2Control(const std::string& label, glm::vec2& values, float resetValue, float columnWidth) {
+
+	bool Vec2Control(const std::string& label, glm::vec2& values, float resetValue, float) {
 		ScopedID scopedID(label);
-		
-		ImGui::Columns(2, nullptr, false);
-		ImGui::SetColumnWidth(0, columnWidth);
-		
-		Label(label);
-		
-		ImGui::NextColumn();
-		
-		ScopedColor colors({
-			{ImGuiCol_FrameBg, Colors::BgMedium()},
-			{ImGuiCol_FrameBgHovered, Colors::BgHover()},
-			{ImGuiCol_FrameBgActive, Colors::Primary()}
-		});
-		
-		ImGui::SetNextItemWidth(-1);
-		bool changed = ImGui::DragFloat2("##vec2", glm::value_ptr(values), 0.01f);
-		
-		ImGui::Columns(1);
-		
+		BeginPropertyRow(label);
+		const float gap = 4.0f, w = std::floor((ImGui::GetContentRegionAvail().x - gap) / 2.0f);
+		bool changed = AxisField("x", "X", values.x, resetValue, w, Colors::AxisX());
+		ImGui::SameLine(0.0f, gap);
+		changed |= AxisField("y", "Y", values.y, resetValue, w, Colors::AxisY());
+		EndPropertyRow();
 		return changed;
 	}
-	
+
 	namespace { bool s_SplitLayout = false; }
 
 	void SetPropertySplitLayout(bool enabled) { s_SplitLayout = enabled; }
@@ -153,19 +68,27 @@ namespace Lunex::UI {
 		// "Name##id" -> show only "Name"
 		const size_t hidden = label.find("##");
 		const std::string shown = hidden == std::string::npos ? label : label.substr(0, hidden);
+		// Hovered row
+		const ImVec2 p = ImGui::GetCursorScreenPos();
+		const float avail = ImGui::GetContentRegionAvail().x, h = ImGui::GetFrameHeight();
+		if (ImGui::IsWindowHovered(ImGuiHoveredFlags_AllowWhenBlockedByActiveItem) && !ImGui::IsAnyItemActive() &&
+			ImGui::IsMouseHoveringRect(ImVec2(p.x - 6.0f, p.y - 2.0f), ImVec2(p.x + avail + 6.0f, p.y + h + 2.0f)))
+			ImGui::GetWindowDrawList()->AddRectFilled(ImVec2(p.x - 6.0f, p.y - 2.0f), ImVec2(p.x + avail + 6.0f, p.y + h + 2.0f), IM_COL32(255, 255, 255, 8), 4.0f);
+
 		ImGui::Columns(2, nullptr, false);
-		if (s_SplitLayout) {
-			// Blender property split: label right-aligned in the left 40%
-			const float colW = std::max(120.0f, ImGui::GetContentRegionAvail().x * 0.45f);
-			ImGui::SetColumnWidth(0, colW);
-			const float textW = ImGui::CalcTextSize(shown.c_str()).x;
-			const float x = ImGui::GetCursorPosX() + std::max(0.0f, colW - textW - 12.0f);
-			ImGui::SetCursorPosX(x);
+		const float column = s_SplitLayout ? std::max(120.0f, avail * 0.45f) : std::clamp(avail * 0.36f, 84.0f, 220.0f);
+		ImGui::SetColumnWidth(0, column);
+		float textW = ImGui::CalcTextSize(shown.c_str()).x;
+		// Long names are cut with an ellipsis; the tooltip has the whole one
+		std::string text = shown;
+		const float room = column - 14.0f;
+		if (textW > room) {
+			while (text.size() > 1 && ImGui::CalcTextSize((text + "...").c_str()).x > room) text.pop_back();
+			text += "...";
+			textW = ImGui::CalcTextSize(text.c_str()).x;
 		}
-		else {
-			ImGui::SetColumnWidth(0, SpacingValues::PropertyLabelWidth);
-		}
-		Label(shown, tooltip);
+		if (s_SplitLayout) ImGui::SetCursorPosX(ImGui::GetCursorPosX() + std::max(0.0f, column - textW - 12.0f));   // Blender property split
+		Label(text, text != shown ? (tooltip ? tooltip : shown.c_str()) : tooltip);
 		ImGui::NextColumn();
 	}
 	
@@ -176,7 +99,7 @@ namespace Lunex::UI {
 	bool PropertyFloat(const std::string& label, float& value, float speed, float min, float max, const char* tooltip) {
 		BeginPropertyRow(label, tooltip);
 		ScopedColor colors({
-			{ImGuiCol_FrameBgActive, Colors::Primary()}
+			{ImGuiCol_FrameBgActive, Colors::BgHover()}
 		});
 		ImGui::SetNextItemWidth(-1);
 		bool changed = ImGui::DragFloat(("##" + label).c_str(), &value, speed, min, max, "%.2f");
@@ -187,7 +110,7 @@ namespace Lunex::UI {
 	bool PropertySlider(const std::string& label, float& value, float min, float max, const char* format, const char* tooltip) {
 		BeginPropertyRow(label, tooltip);
 		ScopedColor colors({
-			{ImGuiCol_FrameBgActive, Colors::Primary()},
+			{ImGuiCol_FrameBgActive, Colors::BgHover()},
 			{ImGuiCol_SliderGrab, Colors::Primary()},
 			{ImGuiCol_SliderGrabActive, Colors::PrimaryHover()}
 		});
@@ -237,7 +160,7 @@ namespace Lunex::UI {
 	bool PropertyVec2(const std::string& label, glm::vec2& value, float speed, const char* tooltip) {
 		BeginPropertyRow(label, tooltip);
 		ScopedColor colors({
-			{ImGuiCol_FrameBgActive, Colors::Primary()}
+			{ImGuiCol_FrameBgActive, Colors::BgHover()}
 		});
 		ImGui::SetNextItemWidth(-1);
 		bool changed = ImGui::DragFloat2(("##" + label).c_str(), glm::value_ptr(value), speed);
@@ -248,7 +171,7 @@ namespace Lunex::UI {
 	bool PropertyVec3(const std::string& label, glm::vec3& value, float speed, const char* tooltip) {
 		BeginPropertyRow(label, tooltip);
 		ScopedColor colors({
-			{ImGuiCol_FrameBgActive, Colors::Primary()}
+			{ImGuiCol_FrameBgActive, Colors::BgHover()}
 		});
 		ImGui::SetNextItemWidth(-1);
 		bool changed = ImGui::DragFloat3(("##" + label).c_str(), glm::value_ptr(value), speed);

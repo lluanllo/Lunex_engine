@@ -139,8 +139,8 @@ namespace Lunex::UI {
 		Color Danger = Color::FromHex(0xEF5350);
 		Color Info = Color::FromHex(0x42A5F5);
 		Color TextPrimary = Color(0.86f, 0.86f, 0.86f, 1.0f);
-		Color TextSecondary = Color(0.56f, 0.56f, 0.56f, 1.0f);
-		Color TextMuted = Color(0.42f, 0.42f, 0.42f, 1.0f);
+		Color TextSecondary = Color(0.66f, 0.66f, 0.67f, 1.0f);
+		Color TextMuted = Color(0.50f, 0.50f, 0.51f, 1.0f);
 		Color TextDisabled = Color(0.30f, 0.30f, 0.30f, 1.0f);
 		Color BgDark = Color::FromHex(0x151515);
 		Color BgMedium = Color::FromHex(0x1A1A1A);
@@ -162,11 +162,11 @@ namespace Lunex::UI {
 
 		// Metrics
 		float WindowRounding = 0.0f;
-		float FrameRounding = 3.0f;
-		float TabRounding = 2.0f;
+		float FrameRounding = 4.0f;
+		float TabRounding = 4.0f;
 		float GrabRounding = 3.0f;
-		ImVec2 FramePadding = ImVec2(6.0f, 4.0f);
-		ImVec2 ItemSpacing = ImVec2(8.0f, 5.0f);
+		ImVec2 FramePadding = ImVec2(8.0f, 4.0f);
+		ImVec2 ItemSpacing = ImVec2(8.0f, 6.0f);
 	};
 
 	// Tokens of the active theme (defined in Lunexi/Theme.cpp)
@@ -424,7 +424,7 @@ namespace Lunex::UI {
 	class ScopedFont {
 	public:
 		ScopedFont(ImFont* font) { 
-			if (font) ImGui::PushFont(font); 
+			if (font) ImGui::PushFont(font, 0.0f);   // keeps the current size
 			m_Pushed = (font != nullptr);
 		}
 		~ScopedFont() { 
