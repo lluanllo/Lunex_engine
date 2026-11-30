@@ -80,21 +80,22 @@ vec3 pixelRay(vec2 p) { return normalize(F.Ray0.xyz + F.RayDX.xyz * p.x + F.RayD
 vec3 prevPixelRay(vec2 p) { return normalize(F.PrevRay0.xyz + F.PrevRayDX.xyz * p.x + F.PrevRayDY.xyz * p.y); }
 const int FLAG_TINTED_SHADOWS = 1;
 const int FLAG_NO_EMISSIVE_LIGHT = 2;
-const int FLAG_TEMPORAL = 256, FLAG_REPROJECT = 512, FLAG_REJECT = 1024, FLAG_SPATIAL = 2048, FLAG_VARIANCE = 4096, FLAG_TAA = 8192, FLAG_ANTILAG = 16384, FLAG_IDS = 32768, FLAG_CACHE = 65536, FLAG_SKIP_SHADING = 131072, FLAG_CAUSTICS = 262144, FLAG_THROUGH = 524288;
+const int FLAG_TEMPORAL = 256, FLAG_REPROJECT = 512, FLAG_REJECT = 1024, FLAG_SPATIAL = 2048, FLAG_VARIANCE = 4096, FLAG_TAA = 8192, FLAG_ANTILAG = 16384, FLAG_IDS = 32768, FLAG_CACHE = 65536, FLAG_SKIP_SHADING = 131072, FLAG_CAUSTICS = 262144, FLAG_THROUGH = 524288, FLAG_DIRECT = 1048576;
 layout(set = 0, binding = 2, std430) readonly buffer LightB { Light L[]; };
 layout(set = 0, binding = 3, std430) readonly buffer InstanceB { Instance I[]; };
 layout(set = 0, binding = 4, std430) readonly buffer MaterialB { Material M[]; };
 layout(set = 0, binding = 5, scalar) readonly buffer EmissiveB { EmissiveLight EL[]; };
 layout(set = 0, binding = 6) uniform sampler2D uEnv;
 layout(set = 0, binding = 7, scalar) readonly buffer EnvB { float EnvCdf[]; };   // marginal (h), then conditional rows (w each)
-layout(set = 0, binding = 8) uniform image2D uImg[32];
-layout(set = 0, binding = 9) uniform sampler2D uTexImg[32];
+layout(set = 0, binding = 8) uniform image2D uImg[36];
+layout(set = 0, binding = 9) uniform sampler2D uTexImg[36];
 layout(set = 1, binding = 0) uniform sampler2D uTextures[];
 
 const int IMG_DIFF = 0, IMG_SPEC = 1, IMG_EMIT = 2, IMG_DALB = 3, IMG_SALB = 4, IMG_GUIDE0 = 5, IMG_GUIDE1 = 6, IMG_MOTION = 7;
 const int IMG_DHIST0 = 8, IMG_DHIST1 = 9, IMG_SHIST0 = 10, IMG_SHIST1 = 11, IMG_MOM0 = 12, IMG_MOM1 = 13;
 const int IMG_DFIL0 = 14, IMG_DFIL1 = 15, IMG_SFIL0 = 16, IMG_SFIL1 = 17, IMG_ACCUM = 18, IMG_TAA0 = 19, IMG_TAA1 = 20, IMG_OUT = 21, IMG_AUX = 22;
 const int IMG_STAT0 = 23, IMG_FASTD0 = 25, IMG_FASTS0 = 27, IMG_CHANGED = 29, IMG_CHANGES = 30, IMG_COMP = 31;
+const int IMG_SUN = 32, IMG_SUNH0 = 33, IMG_SUNH1 = 34, IMG_SUNF = 35;   // diffuse light straight from sun, point and spot lights: almost no noise, its own short filter
 
 float luma(vec3 c) { return dot(c, vec3(0.2126, 0.7152, 0.0722)); }
 float max3(vec3 c) { return max(c.r, max(c.g, c.b)); }
@@ -1180,8 +1181,12 @@ float powerHeuristic(float a, float b) { float a2 = a * a; return a2 / max(a2 + 
 // Direct light at a surface: up to 3 shadow rays, traced once the surface is not needed any more
 // (what is alive across a trace call is saved and restored). `all`: every kind of light, or one at random
 struct ShadowJob { vec3 d; float tmax; vec3 D; vec3 S; int inst; int prim; vec2 bary; };
-struct Jobs { ShadowJob j[3]; int n; };
+struct Jobs { ShadowJob j[3]; int n; };   // (instance -1: 1 in `prim` = sun, point or spot light)
 void addJob(inout Jobs J, vec3 d, float tmax, vec3 D, vec3 S, int inst, int prim, vec2 bary) { J.j[J.n] = ShadowJob(d, tmax, D, S, inst, prim, bary); J.n++; }
+bool gSeparate = false;   // sun, point and spot lights apart...
+vec3 gSunLight = vec3(0.0);   // ...here
+bool gApart = false;      // their diffuse light without shadows goes here instead (the shadows are traced by another pass)
+vec3 gUnshadowed = vec3(0.0);
 bool gFocusing = false;   // the surface sends focused light: what the photons bring is left out
 void directLight(Surf s, bool all, inout Jobs J, out float categoryProb) {
 	J.n = 0;
@@ -1213,6 +1218,7 @@ void directLight(Surf s, bool all, inout Jobs J, out float categoryProb) {
 			if (max3(Li) <= 0.0) continue;
 			Eval e = evalBsdf(s, d, true);
 			if (gFocusing) e.spec = vec3(0.0);
+			if (gApart) { gUnshadowed += e.diff * Li * (float(count) / float(m)); e.diff = vec3(0.0); }
 			float w = luma((e.diff + e.spec) * Li);
 			if (w <= 0.0) continue;
 			sum += w;
@@ -1230,8 +1236,9 @@ void directLight(Surf s, bool all, inout Jobs J, out float categoryProb) {
 			softenLight(l, s.P, u.yz, ds, distS);
 			Eval e = evalBsdf(s, d, true);
 			if (gFocusing) e.spec = vec3(0.0);
+			if (gApart) e.diff = vec3(0.0);
 			vec3 k = Li * (sum / chosenW * float(count) / float(m) * scale);
-			addJob(J, ds, l.Cone.w > 0.5 ? -1.0 : distS, e.diff * k, e.spec * k, -1, 0, vec2(0.0));   // tmax < 0: no shadows
+			addJob(J, ds, l.Cone.w > 0.5 ? -1.0 : distS, e.diff * k, e.spec * k, -1, 1, vec2(0.0));   // tmax < 0: no shadows
 		}
 	}
 	if (hasE) {
@@ -1296,6 +1303,7 @@ void pickJob(inout Jobs J) {
 void traceJobs(Jobs J, vec3 P, vec3 Ng, out vec3 D, out vec3 S) {
 	D = vec3(0.0);
 	S = vec3(0.0);
+	gSunLight = vec3(0.0);
 	for (int i = 0; i < J.n; i++) {
 		ShadowJob j = J.j[i];
 		vec3 vis = j.tmax < 0.0 ? vec3(1.0) : visibility(P, Ng, j.d, j.tmax);
@@ -1312,7 +1320,7 @@ void traceJobs(Jobs J, vec3 P, vec3 Ng, out vec3 D, out vec3 S) {
 			}
 			if (gFocusing) vis *= causticLimit(vis * F.Params.w);
 		}
-		D += j.D * vis;
+		if (gSeparate && j.inst < 0 && j.prim == 1) gSunLight += j.D * vis; else D += j.D * vis;
 		S += j.S * vis;
 	}
 }
@@ -1507,6 +1515,7 @@ void main() {
 	imageStore(uImg[IMG_DIFF], px, vec4(0.0));
 	imageStore(uImg[IMG_SPEC], px, vec4(0.0));
 	imageStore(uImg[IMG_EMIT], px, vec4(0.0));
+	imageStore(uImg[IMG_SUN], px, vec4(0.0));
 
 	int paths = spp;
 	for (int path = 0; path < paths; path++) {
@@ -1750,9 +1759,13 @@ void main() {
 			bool caster = causticsOn() && isCaster(s.inst);
 			if (causticsOn()) causticSeen(s);
 			gFocusing = caster && (flags & SCATTERED) != 0u && focuses(s);
+			gApart = primary && !through && throughDist <= 0.0 && (F.Quality.z & FLAG_DIRECT) != 0;
+			gUnshadowed = vec3(0.0);
 			if (!invisible && !counted) {
 				directLight(s, depth == 0u || (flags & (EXTRA | SCATTERED)) == EXTRA, J, category);
 				pickJob(J);
+				if (gApart) addImage(IMG_SUN, px, vec4(safe(T * gUnshadowed), 1.0));
+				gApart = false;
 				vec3 cD, cS;
 				gatherCaustics(s, cD, cS);
 				if (primary) {
@@ -1780,9 +1793,11 @@ void main() {
 			Sample sm = sampleBsdf(s, u);
 			vec3 hitP = s.P, hitNg = s.Ng;
 			if (J.n > 0) {
+				gSeparate = primary && (F.Quality.z & FLAG_DIRECT) != 0;
 				traceJobs(J, hitP, hitNg, nD, nS);
+				gSeparate = false;
 				if (through) addImage(IMG_EMIT, px, vec4(safe(T * (nD + nS)), 0.0));
-				else if (primary) { addImage(IMG_DIFF, px, vec4(safe(T * nD), 0.0)); addImage(IMG_SPEC, px, vec4(safe(T * nS), 0.0)); }
+				else if (primary) { if (max3(gSunLight) > 0.0) addImage(IMG_SUN, px, vec4(safe(T * gSunLight), 0.0)); addImage(IMG_DIFF, px, vec4(safe(T * nD), 0.0)); addImage(IMG_SPEC, px, vec4(safe(T * nS), 0.0)); }
 				else Lo += clampLuma(safe(T * (nD + nS)), F.Params.x);
 			}
 			if (!sm.ok) break;
@@ -1814,7 +1829,7 @@ void main() {
 				basis(N, e.T, e.B);
 				e.diffuse = vec3(1.0); e.F0 = vec3(0.0); e.f90 = 0.0; e.trans = 0.0; e.mirror = false; e.sssWeight = 0.0; e.translucent = 0.0; e.coat = 0.0; e.sheen = 0.0;
 				e.pD = 1.0; e.pS = e.pT = e.pC = e.pH = e.pL = e.pX = 0.0;
-				gFocusing = false;
+				gFocusing = gApart = false;
 				directLight(e, depth == 0u, J, category);
 				pickJob(J);
 				vec3 cD, cS;
@@ -1896,18 +1911,19 @@ void main() {
 		else addImage(IMG_EMIT, px, vec4(Lo, 0.0));
 	}
 	float inv = 1.0 / float(spp);
-	vec4 sumD = imageLoad(uImg[IMG_DIFF], px) * inv, sumS = imageLoad(uImg[IMG_SPEC], px) * inv, sumE = imageLoad(uImg[IMG_EMIT], px) * inv;
+	vec4 sumD = imageLoad(uImg[IMG_DIFF], px) * inv, sumS = imageLoad(uImg[IMG_SPEC], px) * inv, sumE = imageLoad(uImg[IMG_EMIT], px) * inv, sumP = imageLoad(uImg[IMG_SUN], px) * inv;
 
 	// Progressive image
 	if (F.Accum.z != 0) {
 		vec4 prev = F.Accum.y > 0 ? imageLoad(uImg[IMG_ACCUM], px) : vec4(0.0);
 		float n = float(F.Accum.y);
-		imageStore(uImg[IMG_ACCUM], px, (prev * n + vec4(sumE.rgb + sumD.rgb + sumS.rgb, sumE.a) * float(spp)) / (n + float(spp)));
+		imageStore(uImg[IMG_ACCUM], px, (prev * n + vec4(sumE.rgb + sumD.rgb + sumS.rgb + sumP.rgb, sumE.a) * float(spp)) / (n + float(spp)));
 	}
-	if (F.Quality.w > 0 && F.Quality.w < 7) { sumE = sumE * float(spp); sumD = sumS = vec4(0.0); }
+	if (F.Quality.w > 0 && F.Quality.w < 7) { sumE = sumE * float(spp); sumD = sumS = sumP = vec4(0.0); }
 	if (F.Quality.w == 7) { sumE = vec4(0.0); sumS = vec4(0.0); }
-	if (F.Quality.w == 8) { sumE = vec4(0.0); sumD = vec4(0.0); }
+	if (F.Quality.w == 8) sumE = sumD = sumP = vec4(0.0);
 	imageStore(uImg[IMG_DIFF], px, vec4(sumD.rgb / imageLoad(uImg[IMG_DALB], px).rgb, sumD.a));
+	imageStore(uImg[IMG_SUN], px, vec4(sumP.rgb / imageLoad(uImg[IMG_DALB], px).rgb, sumP.a));
 	imageStore(uImg[IMG_SPEC], px, vec4(sumS.rgb / imageLoad(uImg[IMG_SALB], px).rgb, sumS.a));
 	imageStore(uImg[IMG_EMIT], px, sumE);
 
@@ -2001,6 +2017,60 @@ void gatherCaustics(Surf s, out vec3 D, out vec3 S) {
 		D += cd * scale;
 		S += cs * scale;
 	}
+}
+)GLSL";
+
+	// Shadows of sun, point and spot lights at the visible surfaces (a pass of its own: almost nothing is alive
+	// across its rays, the paths would pay for every light). The diffuse light is there already, without them
+	inline const char* kRaygenDirect = R"GLSL(
+void main() {
+	ivec2 px = ivec2(gl_LaunchIDEXT.xy);
+	vec4 sun = imageLoad(uImg[IMG_SUN], px);
+	if (sun.a < 0.5 || max3(sun.rgb) <= 0.0) return;
+	vec4 guide = imageLoad(uImg[IMG_GUIDE0 + (F.Counts.w & 1)], px);
+	vec3 N = guideNormal(guide), P = F.CamPos.xyz + pixelRay(vec2(px) + 0.5 + F.Jitter.xy) * guide.z;
+	float lift = max(guide.z * 3e-4, 2e-4);
+	gPixelSeed = hashU(uint(px.x) + uint(px.y) * 65537u + 0x7F4A7C15u);
+	gIndex = uint(F.Accum.x);
+	gDim = 0u;
+	int count = F.Counts.x, m = min(count, 16), n = 0;
+	float w[16], sum = 0.0;
+	int id[16];
+	uint h = hashCombine(gPixelSeed, gIndex * 977u);
+	for (int k = 0; k < m; k++) {
+		int i = k;
+		if (count > 16) { h = hashU(h + uint(k)); i = int(h % uint(count)); }
+		vec3 d;
+		float dist;
+		float v = luma(punctualLight(L[i], P, d, dist)) * (max(dot(N, d), 0.0) + 0.01);
+		if (v <= 1e-6) continue;
+		w[n] = v; id[n] = i; sum += v; n++;
+	}
+	const int RAYS = 4;
+	bool every = n <= RAYS;
+	vec3 num = vec3(0.0), den = vec3(0.0);
+	float start = rnd4().x;
+	for (int r = 0; r < (every ? n : RAYS); r++) {
+		int k = r;
+		if (!every) {
+			float x = (float(r) + start) / float(RAYS) * sum;
+			for (k = 0; k < n - 1; k++) { if (x < w[k]) break; x -= w[k]; }
+		}
+		Light l = L[id[k]];
+		vec3 d;
+		float dist;
+		vec3 Li = punctualLight(l, P, d, dist) * (max(dot(N, d), 0.0) + 0.01);
+		if (!every) Li *= sum / max(w[k], 1e-6);
+		vec3 vis = vec3(1.0);
+		if (l.Cone.w < 0.5) {
+			softenLight(l, P, rnd4().xy, d, dist);
+			vec3 side = dot(N, d) >= 0.0 ? N : -N;
+			vis = visibility(P + side * lift, side, d, dist);
+		}
+		num += Li * vis;
+		den += Li;
+	}
+	imageStore(uImg[IMG_SUN], px, vec4(sun.rgb * num / max(den, vec3(1e-6)), 1.0));
 }
 )GLSL";
 
@@ -2460,6 +2530,8 @@ void main() {
 	float cd = comp(d.rgb), cs = comp(s.rgb);
 	vec4 stat = vec4(cd, cd * cd, cs, cs * cs);
 	vec4 fastD = vec4(d.rgb, cd), fastS = vec4(s.rgb, cs);
+	bool direct = (F.Quality.z & FLAG_DIRECT) != 0;
+	vec4 sun = direct ? vec4(imageLoad(uImg[IMG_SUN], px).rgb, 1.0) : vec4(0.0);
 	if (guide.w > 0.0 && P.A.y != 0 && (F.Quality.z & FLAG_TEMPORAL) != 0) {
 		bool follow = (F.Quality.z & FLAG_REPROJECT) != 0;
 		if (!follow) motion.xy = vec2(0.0);
@@ -2496,6 +2568,26 @@ void main() {
 				len = mix(mix(len, min(len, 3.0), change.x), min(len, 2.0), change.y);
 				hst.xy = mix(hst.xy, vec2(hf.a, hf.a * hf.a + max(hst.y - hst.x * hst.x, 0.0)), change.x);
 				hm.xy = mix(hm.xy, vec2(luma(hf.rgb), luma(hf.rgb) * luma(hf.rgb) + max(hm.y - hm.x * hm.x, 0.0)), change.x);
+			}
+			if (direct) {
+				// Shadows: what is not around now is a ghost
+				vec4 h = fetch(IMG_SUNH0 + prev, base, w);
+				vec3 m1 = vec3(0.0), m2 = vec3(0.0);
+				float n = 0.0;
+				for (int y = -2; y <= 2; y++)
+					for (int x = -2; x <= 2; x++) {
+						ivec2 q = clampPx(px + ivec2(x, y));
+						if (imageLoad(uImg[IMG_GUIDE0 + cur], q).w != guide.w) continue;
+						vec3 c = imageLoad(uImg[IMG_SUN], q).rgb;
+						c /= 1.0 + max3(c);
+						m1 += c; m2 += c * c; n += 1.0;
+					}
+				m1 /= n;
+				vec3 sd = sqrt(max(m2 / n - m1 * m1, vec3(0.0)));
+				vec3 k = clamp(h.rgb / (1.0 + max3(h.rgb)), m1 - sd, m1 + sd);
+				k /= max(1.0 - max3(k), 1e-3);
+				sun.a = min(h.a + 1.0, 12.0);
+				sun.rgb = mix(k, sun.rgb, 1.0 / sun.a);
 			}
 			float a = 1.0 / len;
 			dh = vec4(mix(hd.rgb, d.rgb, a), len);
@@ -2557,6 +2649,7 @@ void main() {
 			}
 		}
 	}
+	if (direct) imageStore(uImg[IMG_SUNH0 + cur], px, sun);
 	imageStore(uImg[IMG_STAT0 + cur], px, stat);
 	imageStore(uImg[IMG_FASTD0 + cur], px, fastD);
 	imageStore(uImg[IMG_FASTS0 + cur], px, fastS);
@@ -2656,6 +2749,35 @@ void main() {
 }
 )GLSL";
 
+	// Short filter of the direct light: the grain of the penumbras, not their edges. A.x parity
+	inline const char* kDirect = R"GLSL(
+void main() {
+	ivec2 px = ivec2(gl_GlobalInvocationID.xy);
+	if (any(greaterThanEqual(px, ivec2(F.Size.xy)))) return;
+	int img = IMG_SUNH0 + P.A.x, g = IMG_GUIDE0 + P.A.x;
+	vec4 c = imageLoad(uImg[img], px), guide = imageLoad(uImg[g], px);
+	if (guide.w <= 0.0) { imageStore(uImg[IMG_SUNF], px, c); return; }
+	vec3 n = guideNormal(guide), pc = F.CamPos.xyz + pixelRay(vec2(px) + 0.5) * guide.z;
+	bool planes = F.CamPos.w < 0.5 && guide.w > 0.6 && fract(guide.w) < 0.1;
+	float m1 = 0.0, m2 = 0.0;
+	for (int y = -1; y <= 1; y++) for (int x = -1; x <= 1; x++) { float l = luma(imageLoad(uImg[img], clampPx(px + ivec2(x, y))).rgb); m1 += l; m2 += l * l; }
+	float lc = luma(c.rgb), phi = sqrt(max(m2 / 9.0 - m1 * m1 / 81.0, 0.0)) * 1.2 + 0.01 * lc + 1e-4;
+	vec4 sum = vec4(0.0);
+	for (int y = -2; y <= 2; y++)
+		for (int x = -2; x <= 2; x++) {
+			ivec2 q = px + ivec2(x, y);
+			if (any(lessThan(q, ivec2(0))) || any(greaterThanEqual(q, ivec2(F.Size.xy)))) continue;
+			vec4 gq = imageLoad(uImg[g], q);
+			if (gq.w != guide.w) continue;
+			vec3 v = imageLoad(uImg[img], q).rgb;
+			float w = exp(-float(x * x + y * y) * 0.3) * pow(max(dot(n, guideNormal(gq)), 0.0), 64.0) * exp(-abs(luma(v) - lc) / phi);
+			if (planes) w *= exp(-abs(dot(F.CamPos.xyz + pixelRay(vec2(q) + 0.5) * gq.z - pc, n)) / (guide.z * 0.0025 + 1e-3));
+			sum += vec4(v, 1.0) * w;
+		}
+	imageStore(uImg[IMG_SUNF], px, sum.a > 0.0 ? vec4(sum.rgb / sum.a, c.a) : c);
+}
+)GLSL";
+
 	// Everything together at the traced resolution (tone mapped: the next pass blends it). A.y filtered image (0/1, -1 = the noisy one)
 	inline const char* kComposite = R"GLSL(
 void main() {
@@ -2665,6 +2787,7 @@ void main() {
 	vec3 d, s;
 	if (P.A.y >= 0) { d = imageLoad(uImg[IMG_DFIL0 + P.A.y], px).rgb; s = imageLoad(uImg[IMG_SFIL0 + P.A.y], px).rgb; }
 	else { d = imageLoad(uImg[IMG_DIFF], px).rgb; s = imageLoad(uImg[IMG_SPEC], px).rgb; }
+	if ((F.Quality.z & FLAG_DIRECT) != 0) d += imageLoad(uImg[P.A.y >= 0 ? IMG_SUNF : IMG_SUN], px).rgb;
 	vec3 c = e.rgb + d * imageLoad(uImg[IMG_DALB], px).rgb + s * imageLoad(uImg[IMG_SALB], px).rgb;
 	imageStore(uImg[IMG_COMP], px, vec4(c / (1.0 + max3(c)), e.a));
 }
@@ -2686,7 +2809,7 @@ vec3 bufferView(ivec2 px, int cur) {
 		case 12: return heat(dh.a / 32.0);
 		case 13: return vec3(sqrt(imageLoad(uImg[IMG_DFIL0 + max(P.A.y, 0)], px).a), sqrt(imageLoad(uImg[IMG_SFIL0 + max(P.A.y, 0)], px).a), 0.0);
 		case 14: return guide.w > 0.0 && dh.a <= 1.0 ? vec3(1.0, 0.1, 0.1) : vec3(0.05);
-		case 15: return imageLoad(uImg[IMG_EMIT], px).rgb + imageLoad(uImg[IMG_DIFF], px).rgb * imageLoad(uImg[IMG_DALB], px).rgb + imageLoad(uImg[IMG_SPEC], px).rgb * imageLoad(uImg[IMG_SALB], px).rgb;
+		case 15: return imageLoad(uImg[IMG_EMIT], px).rgb + (imageLoad(uImg[IMG_DIFF], px).rgb + imageLoad(uImg[IMG_SUN], px).rgb) * imageLoad(uImg[IMG_DALB], px).rgb + imageLoad(uImg[IMG_SPEC], px).rgb * imageLoad(uImg[IMG_SALB], px).rgb;
 		case 16: return imageLoad(uImg[IMG_DFIL0 + max(P.A.y, 0)], px).rgb;
 		case 17: return imageLoad(uImg[IMG_SFIL0 + max(P.A.y, 0)], px).rgb;
 	}
