@@ -10,6 +10,7 @@
 
 #include "Mesh.h"
 #include "Core/Core.h"
+#include "Resources/Animation/Animation.h"
 
 #include <string>
 #include <vector>
@@ -82,6 +83,10 @@ namespace Lunex {
 		const std::vector<Ref<Mesh>>& GetMeshes() const { return m_Meshes; }
 		const std::string& GetDirectory() const { return m_Directory; }
 
+		// Skeletal animation (null / empty for static models)
+		bool IsSkinned() const { return m_Skeleton != nullptr && m_Skeleton->GetBoneCount() > 0; }
+		Ref<Skeleton> GetSkeleton() const { return m_Skeleton; }
+		const std::vector<Ref<AnimationClip>>& GetAnimations() const { return m_Animations; }
 		// Per-mesh material data extracted during import
 		const std::vector<ModelMaterialData>& GetMaterialData() const { return m_MaterialData; }
 		bool HasMaterialData() const { return !m_MaterialData.empty(); }
@@ -108,6 +113,16 @@ namespace Lunex {
 		std::vector<uint32_t> m_SubmeshMaterialIndices; // Maps each submesh to index in m_MaterialData
 		std::string m_Directory;
 		std::vector<MeshTexture> m_TexturesLoaded;
+
+		// Textures decoded in parallel before mesh processing, keyed by the material's texture path
+		std::unordered_map<std::string, Ref<Texture2D>> m_PreloadedTextures;
+		void PreloadTexturesParallel(const aiScene* scene);
+
+		void BuildSkeleton(const aiScene* scene);
+		void LoadAnimations(const aiScene* scene);
+
+		Ref<Skeleton> m_Skeleton;
+		std::vector<Ref<AnimationClip>> m_Animations;
 		
 		// Temporary: used during LoadModel to map Assimp material indices to m_MaterialData indices
 		std::unordered_map<unsigned int, uint32_t> m_AssimpMatToIndex;

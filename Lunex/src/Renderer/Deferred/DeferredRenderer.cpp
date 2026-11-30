@@ -8,12 +8,15 @@
 #include "Renderer/VertexArray.h"
 #include "Renderer/Buffer.h"
 #include "Renderer/SkyboxRenderer.h"
+#include "Renderer/Renderer3D.h"
+#include "Renderer/SkinningBuffer.h"
 #include "Renderer/Shadows/ShadowSystem.h"
 #include "Renderer/PostProcess/PostProcessRenderer.h"
 #include "Assets/Materials/MaterialRegistry.h"
 #include "Resources/Mesh/Model.h"
 #include "Scene/Components.h"
 #include "Scene/Lighting/LightTypes.h"
+#include "Scene/Camera/CameraData.h"
 #include "Log/Log.h"
 
 #include <glm/gtc/type_ptr.hpp>
@@ -50,8 +53,14 @@ namespace Lunex {
 			float _padding;
 		};
 
+		// Matches std140 layout of 'Transform' UBO (binding 1) in Mesh3D / Deferred_Geometry
 		struct TransformData {
 			glm::mat4 Transform;
+			glm::mat4 NormalMatrix;
+			int EntityID;
+			int Skinned;
+			int DebugBone = -1;
+			int _pad = 0;
 		};
 
 		// Post-process control UBO (binding 6) - matches shader layout
@@ -102,6 +111,9 @@ namespace Lunex {
 			glm::vec4 DetailNormalIntensities;
 			glm::vec4 DetailNormalTilingX;
 			glm::vec4 DetailNormalTilingY;
+
+			glm::vec4 SubsurfaceColorAmount;   // rgb color, a amount
+			glm::vec4 UVTilingOffset = { 1.0f, 1.0f, 0.0f, 0.0f };
 		};
 
 		CameraData CameraBuffer;
@@ -118,6 +130,8 @@ namespace Lunex {
 		glm::vec3 CameraPosition = { 0.0f, 0.0f, 0.0f };
 		glm::mat4 ViewMatrix = glm::mat4(1.0f);
 		glm::mat4 ProjectionMatrix = glm::mat4(1.0f);
+		ViewFrustum CameraFrustum;
+		bool FrustumCullingEnabled = true;
 
 		// ========== STATISTICS ==========
 		DeferredRenderer::Statistics Stats;
@@ -207,6 +221,7 @@ namespace Lunex {
 		s_Data.CameraBuffer.Projection = s_Data.ProjectionMatrix;
 		s_Data.CameraBuffer.ViewPos = s_Data.CameraPosition;
 		s_Data.CameraUniformBuffer->SetData(&s_Data.CameraBuffer, sizeof(DeferredRendererData::CameraData));
+		s_Data.CameraFrustum = ViewFrustum::FromViewProjection(s_Data.CameraBuffer.ViewProjection);
 
 		// Bind shadow atlas for reading
 		ShadowSystem::Get().BindForSceneRendering();
@@ -224,6 +239,7 @@ namespace Lunex {
 		s_Data.CameraBuffer.Projection = s_Data.ProjectionMatrix;
 		s_Data.CameraBuffer.ViewPos = s_Data.CameraPosition;
 		s_Data.CameraUniformBuffer->SetData(&s_Data.CameraBuffer, sizeof(DeferredRendererData::CameraData));
+		s_Data.CameraFrustum = ViewFrustum::FromViewProjection(s_Data.CameraBuffer.ViewProjection);
 
 		ShadowSystem::Get().BindForSceneRendering();
 	}
@@ -236,6 +252,28 @@ namespace Lunex {
 	// GEOMETRY PASS
 	// ============================================================================
 
+	// Draws every submesh of a model whose world AABB intersects the camera frustum.
+	static void DrawModelCulled(Model& model, const glm::mat4& transform, const Ref<Shader>& shader) {
+		for (const auto& mesh : model.GetMeshes()) {
+			// Skinned meshes deform beyond their bind-pose bounds: never cull them
+			if (s_Data.FrustumCullingEnabled && !mesh->IsSkinned()) {
+				glm::vec3 wMin, wMax;
+				Mesh::TransformAABB(transform, mesh->GetAABBMin(), mesh->GetAABBMax(), wMin, wMax);
+				if (!s_Data.CameraFrustum.IntersectsAABB(wMin, wMax)) {
+					s_Data.Stats.CulledMeshes++;
+					continue;
+				}
+			}
+			mesh->Draw(shader);
+			s_Data.Stats.GeometryDrawCalls++;
+			s_Data.Stats.MeshCount++;
+			s_Data.Stats.TriangleCount += static_cast<uint32_t>(mesh->GetIndices().size()) / 3;
+		}
+	}
+
+	void DeferredRenderer::SetFrustumCullingEnabled(bool enabled) { s_Data.FrustumCullingEnabled = enabled; }
+	bool DeferredRenderer::IsFrustumCullingEnabled() { return s_Data.FrustumCullingEnabled; }
+
 	void DeferredRenderer::BeginGeometryPass() {
 		LNX_PROFILE_FUNCTION();
 
@@ -244,6 +282,10 @@ namespace Lunex {
 		}
 
 		s_Data.GBuffer.Bind();
+
+		// G-Buffer targets store data in alpha (metallic, roughness, AO, specular): blending
+		// must be off, whatever the previous pass (2D overlays, UI) left enabled.
+		glDisable(GL_BLEND);
 
 		auto* cmdList = RHI::GetImmediateCommandList();
 		if (cmdList) {
@@ -262,306 +304,139 @@ namespace Lunex {
 		s_Data.GBuffer.Unbind();
 	}
 
+	template<typename TUniformData>
+	static void FillMaterialBuffer(const TUniformData& u) {
+		auto& m = s_Data.MaterialBuffer;
+		m.Color = u.Albedo;
+		m.Metallic = u.Metallic;
+		m.Roughness = u.Roughness;
+		m.Specular = u.Specular;
+		m.EmissionIntensity = u.EmissionIntensity;
+		m.EmissionColor = u.EmissionColor;
+		m.NormalIntensity = u.NormalIntensity;
+		m.ViewPos = s_Data.CameraPosition;
+
+		m.UseAlbedoMap = u.UseAlbedoMap;
+		m.UseNormalMap = u.UseNormalMap;
+		m.UseMetallicMap = u.UseMetallicMap;
+		m.UseRoughnessMap = u.UseRoughnessMap;
+		m.UseSpecularMap = u.UseSpecularMap;
+		m.UseEmissionMap = u.UseEmissionMap;
+		m.UseAOMap = u.UseAOMap;
+
+		m.MetallicMultiplier = u.MetallicMultiplier;
+		m.RoughnessMultiplier = u.RoughnessMultiplier;
+		m.SpecularMultiplier = u.SpecularMultiplier;
+		m.AOMultiplier = u.AOMultiplier;
+
+		m.DetailNormalCount = u.DetailNormalCount;
+		m.UseLayeredTexture = u.UseLayeredTexture;
+		m.LayeredMetallicChannel = u.LayeredMetallicChannel;
+		m.LayeredRoughnessChannel = u.LayeredRoughnessChannel;
+		m.LayeredAOChannel = u.LayeredAOChannel;
+		m.LayeredUseMetallic = u.LayeredUseMetallic;
+		m.LayeredUseRoughness = u.LayeredUseRoughness;
+		m.LayeredUseAO = u.LayeredUseAO;
+		m.DetailNormalIntensities = u.DetailNormalIntensities;
+		m.DetailNormalTilingX = u.DetailNormalTilingX;
+		m.DetailNormalTilingY = u.DetailNormalTilingY;
+		m.SubsurfaceColorAmount = u.SubsurfaceColorAmount;
+		m.UVTilingOffset = u.UVTilingOffset;
+
+		s_Data.MaterialUniformBuffer->SetData(&s_Data.MaterialBuffer, sizeof(DeferredRendererData::MaterialUniformData));
+	}
+
+	static void UploadTransform(const glm::mat4& transform, const Model& model, int entityID, const std::vector<glm::mat4>* bones) {
+		s_Data.TransformBuffer.Transform = transform;
+		s_Data.TransformBuffer.NormalMatrix = glm::transpose(glm::inverse(transform));
+		s_Data.TransformBuffer.EntityID = entityID;
+		s_Data.TransformBuffer.Skinned = model.IsSkinned() ? SkinningBuffer::Upload(bones) : 0;
+		s_Data.TransformBuffer.DebugBone = s_Data.TransformBuffer.Skinned ? SkinningBuffer::GetDebugBone() : -1;
+		s_Data.TransformUniformBuffer->SetData(&s_Data.TransformBuffer, sizeof(DeferredRendererData::TransformData));
+	}
+
+	static void BindMaterialAssetTextures(const Ref<MaterialAsset>& mat) {
+		if (mat->HasAlbedoMap()) mat->GetAlbedoMap()->Bind(0); else Texture2D::UnbindSlot(0);
+		if (mat->HasNormalMap()) mat->GetNormalMap()->Bind(1); else Texture2D::UnbindSlot(1);
+		if (mat->HasMetallicMap()) mat->GetMetallicMap()->Bind(2); else Texture2D::UnbindSlot(2);
+		if (mat->HasRoughnessMap()) mat->GetRoughnessMap()->Bind(3); else Texture2D::UnbindSlot(3);
+		if (mat->HasSpecularMap()) mat->GetSpecularMap()->Bind(4); else Texture2D::UnbindSlot(4);
+		if (mat->HasEmissionMap()) mat->GetEmissionMap()->Bind(5); else Texture2D::UnbindSlot(5);
+		if (mat->HasAOMap()) mat->GetAOMap()->Bind(6); else Texture2D::UnbindSlot(6);
+		if (mat->HasLayeredTexture()) mat->GetLayeredTextureConfig().Texture->Bind(7); else Texture2D::UnbindSlot(7);
+	}
+
+	static bool IsSubmeshCulled(const Ref<Mesh>& mesh, const glm::mat4& transform) {
+		// Skinned meshes deform beyond their bind-pose bounds: never cull them
+		if (!s_Data.FrustumCullingEnabled || mesh->IsSkinned()) return false;
+		glm::vec3 wMin, wMax;
+		Mesh::TransformAABB(transform, mesh->GetAABBMin(), mesh->GetAABBMax(), wMin, wMax);
+		if (s_Data.CameraFrustum.IntersectsAABB(wMin, wMax)) return false;
+		s_Data.Stats.CulledMeshes++;
+		return true;
+	}
+
+	// Imported models: one material per submesh. `fallback` binds the entity material when a
+	// submesh has none (may be null -> default material).
+	static void DrawPerSubmeshMaterials(const glm::mat4& transform, MeshComponent& meshComponent, MaterialInstance* fallback) {
+		const auto& meshes = meshComponent.MeshModel->GetMeshes();
+		for (size_t i = 0; i < meshes.size(); i++) {
+			if (IsSubmeshCulled(meshes[i], transform)) continue;
+
+			Ref<MaterialAsset> submeshMaterial = meshComponent.GetSubmeshMaterial(static_cast<uint32_t>(i));
+			if (submeshMaterial) {
+				FillMaterialBuffer(submeshMaterial->GetUniformData());
+				s_Data.GeometryShader->Bind();
+				BindMaterialAssetTextures(submeshMaterial);
+			}
+			else if (fallback) {
+				FillMaterialBuffer(fallback->GetUniformData());
+				s_Data.GeometryShader->Bind();
+				fallback->BindTextures();
+			}
+			else {
+				s_Data.GeometryShader->Bind();
+				for (int slot = 0; slot < 8; slot++) Texture2D::UnbindSlot(slot);
+			}
+
+			meshes[i]->Draw(s_Data.GeometryShader);
+			s_Data.Stats.GeometryDrawCalls++;
+			s_Data.Stats.MeshCount++;
+			s_Data.Stats.TriangleCount += static_cast<uint32_t>(meshes[i]->GetIndices().size()) / 3;
+		}
+	}
+
 	void DeferredRenderer::SubmitMesh(const glm::mat4& transform, MeshComponent& meshComponent,
-									  MaterialComponent& materialComponent, int entityID) {
+									  MaterialComponent& materialComponent, int entityID, const std::vector<glm::mat4>* bones) {
 		if (!meshComponent.MeshModel || !materialComponent.Instance)
 			return;
 
 		if (!s_Data.GeometryShader || !s_Data.GeometryShader->IsValid() || !s_Data.GBuffer.IsInitialized())
 			return;
 
-		const_cast<Model*>(meshComponent.MeshModel.get())->SetEntityID(entityID);
+		UploadTransform(transform, *meshComponent.MeshModel, entityID, bones);
 
-		// Check if model has per-submesh materials from import
 		if (meshComponent.HasPerSubmeshMaterials()) {
-			const auto& meshes = meshComponent.MeshModel->GetMeshes();
-			
-			for (size_t i = 0; i < meshes.size(); i++) {
-				Ref<MaterialAsset> submeshMaterial = meshComponent.GetSubmeshMaterial(static_cast<uint32_t>(i));
-				
-				s_Data.TransformBuffer.Transform = transform;
-				s_Data.TransformUniformBuffer->SetData(&s_Data.TransformBuffer, sizeof(DeferredRendererData::TransformData));
-				
-				if (submeshMaterial) {
-					auto uniformData = submeshMaterial->GetUniformData();
-					
-					s_Data.MaterialBuffer.Color = uniformData.Albedo;
-					s_Data.MaterialBuffer.Metallic = uniformData.Metallic;
-					s_Data.MaterialBuffer.Roughness = uniformData.Roughness;
-					s_Data.MaterialBuffer.Specular = uniformData.Specular;
-					s_Data.MaterialBuffer.EmissionIntensity = uniformData.EmissionIntensity;
-					s_Data.MaterialBuffer.EmissionColor = uniformData.EmissionColor;
-					s_Data.MaterialBuffer.NormalIntensity = uniformData.NormalIntensity;
-					s_Data.MaterialBuffer.ViewPos = s_Data.CameraPosition;
-					
-					s_Data.MaterialBuffer.UseAlbedoMap = uniformData.UseAlbedoMap;
-					s_Data.MaterialBuffer.UseNormalMap = uniformData.UseNormalMap;
-					s_Data.MaterialBuffer.UseMetallicMap = uniformData.UseMetallicMap;
-					s_Data.MaterialBuffer.UseRoughnessMap = uniformData.UseRoughnessMap;
-					s_Data.MaterialBuffer.UseSpecularMap = uniformData.UseSpecularMap;
-					s_Data.MaterialBuffer.UseEmissionMap = uniformData.UseEmissionMap;
-					s_Data.MaterialBuffer.UseAOMap = uniformData.UseAOMap;
-					
-					s_Data.MaterialBuffer.MetallicMultiplier = uniformData.MetallicMultiplier;
-					s_Data.MaterialBuffer.RoughnessMultiplier = uniformData.RoughnessMultiplier;
-					s_Data.MaterialBuffer.SpecularMultiplier = uniformData.SpecularMultiplier;
-					s_Data.MaterialBuffer.AOMultiplier = uniformData.AOMultiplier;
-					
-					s_Data.MaterialBuffer.DetailNormalCount = uniformData.DetailNormalCount;
-					s_Data.MaterialBuffer.UseLayeredTexture = uniformData.UseLayeredTexture;
-					s_Data.MaterialBuffer.LayeredMetallicChannel = uniformData.LayeredMetallicChannel;
-					s_Data.MaterialBuffer.LayeredRoughnessChannel = uniformData.LayeredRoughnessChannel;
-					s_Data.MaterialBuffer.LayeredAOChannel = uniformData.LayeredAOChannel;
-					s_Data.MaterialBuffer.LayeredUseMetallic = uniformData.LayeredUseMetallic;
-					s_Data.MaterialBuffer.LayeredUseRoughness = uniformData.LayeredUseRoughness;
-					s_Data.MaterialBuffer.LayeredUseAO = uniformData.LayeredUseAO;
-					s_Data.MaterialBuffer.DetailNormalIntensities = uniformData.DetailNormalIntensities;
-					s_Data.MaterialBuffer.DetailNormalTilingX = uniformData.DetailNormalTilingX;
-					s_Data.MaterialBuffer.DetailNormalTilingY = uniformData.DetailNormalTilingY;
-					
-					s_Data.MaterialUniformBuffer->SetData(&s_Data.MaterialBuffer, sizeof(DeferredRendererData::MaterialUniformData));
-					
-					s_Data.GeometryShader->Bind();
-					
-					// Bind textures from submesh material
-					if (submeshMaterial->HasAlbedoMap()) submeshMaterial->GetAlbedoMap()->Bind(0);
-					else Texture2D::UnbindSlot(0);
-					if (submeshMaterial->HasNormalMap()) submeshMaterial->GetNormalMap()->Bind(1);
-					else Texture2D::UnbindSlot(1);
-					if (submeshMaterial->HasMetallicMap()) submeshMaterial->GetMetallicMap()->Bind(2);
-					else Texture2D::UnbindSlot(2);
-					if (submeshMaterial->HasRoughnessMap()) submeshMaterial->GetRoughnessMap()->Bind(3);
-					else Texture2D::UnbindSlot(3);
-					if (submeshMaterial->HasSpecularMap()) submeshMaterial->GetSpecularMap()->Bind(4);
-					else Texture2D::UnbindSlot(4);
-					if (submeshMaterial->HasEmissionMap()) submeshMaterial->GetEmissionMap()->Bind(5);
-					else Texture2D::UnbindSlot(5);
-					if (submeshMaterial->HasAOMap()) submeshMaterial->GetAOMap()->Bind(6);
-					else Texture2D::UnbindSlot(6);
-					if (submeshMaterial->HasLayeredTexture()) submeshMaterial->GetLayeredTextureConfig().Texture->Bind(7);
-					else Texture2D::UnbindSlot(7);
-				} else {
-					// Fallback to MaterialComponent
-					auto uniformData = materialComponent.Instance->GetUniformData();
-					
-					s_Data.MaterialBuffer.Color = uniformData.Albedo;
-					s_Data.MaterialBuffer.Metallic = uniformData.Metallic;
-					s_Data.MaterialBuffer.Roughness = uniformData.Roughness;
-					s_Data.MaterialBuffer.Specular = uniformData.Specular;
-					s_Data.MaterialBuffer.EmissionIntensity = uniformData.EmissionIntensity;
-					s_Data.MaterialBuffer.EmissionColor = uniformData.EmissionColor;
-					s_Data.MaterialBuffer.NormalIntensity = uniformData.NormalIntensity;
-					s_Data.MaterialBuffer.ViewPos = s_Data.CameraPosition;
-					
-					s_Data.MaterialBuffer.UseAlbedoMap = uniformData.UseAlbedoMap;
-					s_Data.MaterialBuffer.UseNormalMap = uniformData.UseNormalMap;
-					s_Data.MaterialBuffer.UseMetallicMap = uniformData.UseMetallicMap;
-					s_Data.MaterialBuffer.UseRoughnessMap = uniformData.UseRoughnessMap;
-					s_Data.MaterialBuffer.UseSpecularMap = uniformData.UseSpecularMap;
-					s_Data.MaterialBuffer.UseEmissionMap = uniformData.UseEmissionMap;
-					s_Data.MaterialBuffer.UseAOMap = uniformData.UseAOMap;
-					
-					s_Data.MaterialBuffer.MetallicMultiplier = uniformData.MetallicMultiplier;
-					s_Data.MaterialBuffer.RoughnessMultiplier = uniformData.RoughnessMultiplier;
-					s_Data.MaterialBuffer.SpecularMultiplier = uniformData.SpecularMultiplier;
-					s_Data.MaterialBuffer.AOMultiplier = uniformData.AOMultiplier;
-					
-					s_Data.MaterialBuffer.DetailNormalCount = uniformData.DetailNormalCount;
-					s_Data.MaterialBuffer.UseLayeredTexture = uniformData.UseLayeredTexture;
-					s_Data.MaterialBuffer.LayeredMetallicChannel = uniformData.LayeredMetallicChannel;
-					s_Data.MaterialBuffer.LayeredRoughnessChannel = uniformData.LayeredRoughnessChannel;
-					s_Data.MaterialBuffer.LayeredAOChannel = uniformData.LayeredAOChannel;
-					s_Data.MaterialBuffer.LayeredUseMetallic = uniformData.LayeredUseMetallic;
-					s_Data.MaterialBuffer.LayeredUseRoughness = uniformData.LayeredUseRoughness;
-					s_Data.MaterialBuffer.LayeredUseAO = uniformData.LayeredUseAO;
-					s_Data.MaterialBuffer.DetailNormalIntensities = uniformData.DetailNormalIntensities;
-					s_Data.MaterialBuffer.DetailNormalTilingX = uniformData.DetailNormalTilingX;
-					s_Data.MaterialBuffer.DetailNormalTilingY = uniformData.DetailNormalTilingY;
-					
-					s_Data.MaterialUniformBuffer->SetData(&s_Data.MaterialBuffer, sizeof(DeferredRendererData::MaterialUniformData));
-					
-					s_Data.GeometryShader->Bind();
-					materialComponent.Instance->BindTextures();
-				}
-				
-				meshes[i]->Draw(s_Data.GeometryShader);
-				
-				s_Data.Stats.GeometryDrawCalls++;
-				s_Data.Stats.TriangleCount += static_cast<uint32_t>(meshes[i]->GetIndices().size()) / 3;
-			}
-			
-			s_Data.Stats.MeshCount += static_cast<uint32_t>(meshes.size());
+			DrawPerSubmeshMaterials(transform, meshComponent, materialComponent.Instance.get());
 			return;
 		}
 
-		// Single material path (no per-submesh materials)
-		// Update Transform UBO
-		s_Data.TransformBuffer.Transform = transform;
-		s_Data.TransformUniformBuffer->SetData(&s_Data.TransformBuffer, sizeof(DeferredRendererData::TransformData));
-
-		// Get material uniform data
-		auto uniformData = materialComponent.Instance->GetUniformData();
-
-		// Fill material buffer
-		s_Data.MaterialBuffer.Color = uniformData.Albedo;
-		s_Data.MaterialBuffer.Metallic = uniformData.Metallic;
-		s_Data.MaterialBuffer.Roughness = uniformData.Roughness;
-		s_Data.MaterialBuffer.Specular = uniformData.Specular;
-		s_Data.MaterialBuffer.EmissionIntensity = uniformData.EmissionIntensity;
-		s_Data.MaterialBuffer.EmissionColor = uniformData.EmissionColor;
-		s_Data.MaterialBuffer.NormalIntensity = uniformData.NormalIntensity;
-		s_Data.MaterialBuffer.ViewPos = s_Data.CameraPosition;
-
-		s_Data.MaterialBuffer.UseAlbedoMap = uniformData.UseAlbedoMap;
-		s_Data.MaterialBuffer.UseNormalMap = uniformData.UseNormalMap;
-		s_Data.MaterialBuffer.UseMetallicMap = uniformData.UseMetallicMap;
-		s_Data.MaterialBuffer.UseRoughnessMap = uniformData.UseRoughnessMap;
-		s_Data.MaterialBuffer.UseSpecularMap = uniformData.UseSpecularMap;
-		s_Data.MaterialBuffer.UseEmissionMap = uniformData.UseEmissionMap;
-		s_Data.MaterialBuffer.UseAOMap = uniformData.UseAOMap;
-
-		s_Data.MaterialBuffer.MetallicMultiplier = uniformData.MetallicMultiplier;
-		s_Data.MaterialBuffer.RoughnessMultiplier = uniformData.RoughnessMultiplier;
-		s_Data.MaterialBuffer.SpecularMultiplier = uniformData.SpecularMultiplier;
-		s_Data.MaterialBuffer.AOMultiplier = uniformData.AOMultiplier;
-
-		s_Data.MaterialBuffer.DetailNormalCount = uniformData.DetailNormalCount;
-		s_Data.MaterialBuffer.UseLayeredTexture = uniformData.UseLayeredTexture;
-		s_Data.MaterialBuffer.LayeredMetallicChannel = uniformData.LayeredMetallicChannel;
-		s_Data.MaterialBuffer.LayeredRoughnessChannel = uniformData.LayeredRoughnessChannel;
-		s_Data.MaterialBuffer.LayeredAOChannel = uniformData.LayeredAOChannel;
-		s_Data.MaterialBuffer.LayeredUseMetallic = uniformData.LayeredUseMetallic;
-		s_Data.MaterialBuffer.LayeredUseRoughness = uniformData.LayeredUseRoughness;
-		s_Data.MaterialBuffer.LayeredUseAO = uniformData.LayeredUseAO;
-		s_Data.MaterialBuffer.DetailNormalIntensities = uniformData.DetailNormalIntensities;
-		s_Data.MaterialBuffer.DetailNormalTilingX = uniformData.DetailNormalTilingX;
-		s_Data.MaterialBuffer.DetailNormalTilingY = uniformData.DetailNormalTilingY;
-
-		s_Data.MaterialUniformBuffer->SetData(&s_Data.MaterialBuffer, sizeof(DeferredRendererData::MaterialUniformData));
-
-		// Bind geometry shader and material textures
+		FillMaterialBuffer(materialComponent.Instance->GetUniformData());
 		s_Data.GeometryShader->Bind();
 		materialComponent.Instance->BindTextures();
-
-		// Draw
-		meshComponent.MeshModel->Draw(s_Data.GeometryShader);
-
-		s_Data.Stats.GeometryDrawCalls++;
-		s_Data.Stats.MeshCount += static_cast<uint32_t>(meshComponent.MeshModel->GetMeshes().size());
-		for (const auto& mesh : meshComponent.MeshModel->GetMeshes()) {
-			s_Data.Stats.TriangleCount += static_cast<uint32_t>(mesh->GetIndices().size()) / 3;
-		}
+		DrawModelCulled(*meshComponent.MeshModel, transform, s_Data.GeometryShader);
 	}
 
-	void DeferredRenderer::SubmitMesh(const glm::mat4& transform, MeshComponent& meshComponent, int entityID) {
+	void DeferredRenderer::SubmitMesh(const glm::mat4& transform, MeshComponent& meshComponent, int entityID, const std::vector<glm::mat4>* bones) {
 		if (!meshComponent.MeshModel)
 			return;
 
 		if (!s_Data.GeometryShader || !s_Data.GeometryShader->IsValid() || !s_Data.GBuffer.IsInitialized())
 			return;
 
-		const_cast<Model*>(meshComponent.MeshModel.get())->SetEntityID(entityID);
+		UploadTransform(transform, *meshComponent.MeshModel, entityID, bones);
 
-		// Check if model has per-submesh materials from import
-		if (meshComponent.HasPerSubmeshMaterials()) {
-			const auto& meshes = meshComponent.MeshModel->GetMeshes();
-			
-			for (size_t i = 0; i < meshes.size(); i++) {
-				Ref<MaterialAsset> submeshMaterial = meshComponent.GetSubmeshMaterial(static_cast<uint32_t>(i));
-				
-				s_Data.TransformBuffer.Transform = transform;
-				s_Data.TransformUniformBuffer->SetData(&s_Data.TransformBuffer, sizeof(DeferredRendererData::TransformData));
-				
-				if (submeshMaterial) {
-					auto uniformData = submeshMaterial->GetUniformData();
-					
-					s_Data.MaterialBuffer.Color = uniformData.Albedo;
-					s_Data.MaterialBuffer.Metallic = uniformData.Metallic;
-					s_Data.MaterialBuffer.Roughness = uniformData.Roughness;
-					s_Data.MaterialBuffer.Specular = uniformData.Specular;
-					s_Data.MaterialBuffer.EmissionIntensity = uniformData.EmissionIntensity;
-					s_Data.MaterialBuffer.EmissionColor = uniformData.EmissionColor;
-					s_Data.MaterialBuffer.NormalIntensity = uniformData.NormalIntensity;
-					s_Data.MaterialBuffer.ViewPos = s_Data.CameraPosition;
-					
-					s_Data.MaterialBuffer.UseAlbedoMap = uniformData.UseAlbedoMap;
-					s_Data.MaterialBuffer.UseNormalMap = uniformData.UseNormalMap;
-					s_Data.MaterialBuffer.UseMetallicMap = uniformData.UseMetallicMap;
-					s_Data.MaterialBuffer.UseRoughnessMap = uniformData.UseRoughnessMap;
-					s_Data.MaterialBuffer.UseSpecularMap = uniformData.UseSpecularMap;
-					s_Data.MaterialBuffer.UseEmissionMap = uniformData.UseEmissionMap;
-					s_Data.MaterialBuffer.UseAOMap = uniformData.UseAOMap;
-					
-					s_Data.MaterialBuffer.MetallicMultiplier = uniformData.MetallicMultiplier;
-					s_Data.MaterialBuffer.RoughnessMultiplier = uniformData.RoughnessMultiplier;
-					s_Data.MaterialBuffer.SpecularMultiplier = uniformData.SpecularMultiplier;
-					s_Data.MaterialBuffer.AOMultiplier = uniformData.AOMultiplier;
-					
-					s_Data.MaterialBuffer.DetailNormalCount = uniformData.DetailNormalCount;
-					s_Data.MaterialBuffer.UseLayeredTexture = uniformData.UseLayeredTexture;
-					s_Data.MaterialBuffer.LayeredMetallicChannel = uniformData.LayeredMetallicChannel;
-					s_Data.MaterialBuffer.LayeredRoughnessChannel = uniformData.LayeredRoughnessChannel;
-					s_Data.MaterialBuffer.LayeredAOChannel = uniformData.LayeredAOChannel;
-					s_Data.MaterialBuffer.LayeredUseMetallic = uniformData.LayeredUseMetallic;
-					s_Data.MaterialBuffer.LayeredUseRoughness = uniformData.LayeredUseRoughness;
-					s_Data.MaterialBuffer.LayeredUseAO = uniformData.LayeredUseAO;
-					s_Data.MaterialBuffer.DetailNormalIntensities = uniformData.DetailNormalIntensities;
-					s_Data.MaterialBuffer.DetailNormalTilingX = uniformData.DetailNormalTilingX;
-					s_Data.MaterialBuffer.DetailNormalTilingY = uniformData.DetailNormalTilingY;
-					
-					s_Data.MaterialUniformBuffer->SetData(&s_Data.MaterialBuffer, sizeof(DeferredRendererData::MaterialUniformData));
-					
-					s_Data.GeometryShader->Bind();
-					
-					if (submeshMaterial->HasAlbedoMap()) submeshMaterial->GetAlbedoMap()->Bind(0);
-					else Texture2D::UnbindSlot(0);
-					if (submeshMaterial->HasNormalMap()) submeshMaterial->GetNormalMap()->Bind(1);
-					else Texture2D::UnbindSlot(1);
-					if (submeshMaterial->HasMetallicMap()) submeshMaterial->GetMetallicMap()->Bind(2);
-					else Texture2D::UnbindSlot(2);
-					if (submeshMaterial->HasRoughnessMap()) submeshMaterial->GetRoughnessMap()->Bind(3);
-					else Texture2D::UnbindSlot(3);
-					if (submeshMaterial->HasSpecularMap()) submeshMaterial->GetSpecularMap()->Bind(4);
-					else Texture2D::UnbindSlot(4);
-					if (submeshMaterial->HasEmissionMap()) submeshMaterial->GetEmissionMap()->Bind(5);
-					else Texture2D::UnbindSlot(5);
-					if (submeshMaterial->HasAOMap()) submeshMaterial->GetAOMap()->Bind(6);
-					else Texture2D::UnbindSlot(6);
-					if (submeshMaterial->HasLayeredTexture()) submeshMaterial->GetLayeredTextureConfig().Texture->Bind(7);
-					else Texture2D::UnbindSlot(7);
-				} else {
-					memset(&s_Data.MaterialBuffer, 0, sizeof(DeferredRendererData::MaterialUniformData));
-					s_Data.MaterialBuffer.Color = meshComponent.Color;
-					s_Data.MaterialBuffer.Roughness = 0.5f;
-					s_Data.MaterialBuffer.Specular = 0.5f;
-					s_Data.MaterialBuffer.NormalIntensity = 1.0f;
-					s_Data.MaterialBuffer.MetallicMultiplier = 1.0f;
-					s_Data.MaterialBuffer.RoughnessMultiplier = 1.0f;
-					s_Data.MaterialBuffer.SpecularMultiplier = 1.0f;
-					s_Data.MaterialBuffer.AOMultiplier = 1.0f;
-					s_Data.MaterialBuffer.ViewPos = s_Data.CameraPosition;
-					s_Data.MaterialUniformBuffer->SetData(&s_Data.MaterialBuffer, sizeof(DeferredRendererData::MaterialUniformData));
-					
-					s_Data.GeometryShader->Bind();
-					for (uint32_t slot = 0; slot <= 7; ++slot) Texture2D::UnbindSlot(slot);
-				}
-				
-				meshes[i]->Draw(s_Data.GeometryShader);
-				
-				s_Data.Stats.GeometryDrawCalls++;
-				s_Data.Stats.TriangleCount += static_cast<uint32_t>(meshes[i]->GetIndices().size()) / 3;
-			}
-			
-			s_Data.Stats.MeshCount += static_cast<uint32_t>(meshes.size());
-			return;
-		}
-
-		// No per-submesh materials: default material path
-		// Update Transform UBO
-		s_Data.TransformBuffer.Transform = transform;
-		s_Data.TransformUniformBuffer->SetData(&s_Data.TransformBuffer, sizeof(DeferredRendererData::TransformData));
-
-		// Default material
+		// Default material (also the fallback for submeshes without an imported material)
 		memset(&s_Data.MaterialBuffer, 0, sizeof(DeferredRendererData::MaterialUniformData));
 		s_Data.MaterialBuffer.Color = glm::vec4(1.0f);
 		s_Data.MaterialBuffer.Roughness = 0.5f;
@@ -571,12 +446,17 @@ namespace Lunex {
 		s_Data.MaterialBuffer.RoughnessMultiplier = 1.0f;
 		s_Data.MaterialBuffer.SpecularMultiplier = 1.0f;
 		s_Data.MaterialBuffer.AOMultiplier = 1.0f;
+		s_Data.MaterialBuffer.UVTilingOffset = glm::vec4(1.0f, 1.0f, 0.0f, 0.0f);
 		s_Data.MaterialBuffer.ViewPos = s_Data.CameraPosition;
-
 		s_Data.MaterialUniformBuffer->SetData(&s_Data.MaterialBuffer, sizeof(DeferredRendererData::MaterialUniformData));
 
+		if (meshComponent.HasPerSubmeshMaterials()) {
+			DrawPerSubmeshMaterials(transform, meshComponent, nullptr);
+			return;
+		}
+
 		s_Data.GeometryShader->Bind();
-		meshComponent.MeshModel->Draw(s_Data.GeometryShader);
+		DrawModelCulled(*meshComponent.MeshModel, transform, s_Data.GeometryShader);
 	}
 
 	// ============================================================================
@@ -584,9 +464,9 @@ namespace Lunex {
 	// ============================================================================
 
 	bool DeferredRenderer::IsPostProcessingActive() {
-		auto& config = PostProcessRenderer::GetConfig();
-		return PostProcessRenderer::IsInitialized() &&
-			   (config.EnableBloom || config.EnableVignette || config.EnableChromaticAberration);
+		// The composite pass always runs so exposure / tone-map operator / gamma settings
+		// apply even when no other effect is enabled. The lighting pass then outputs linear HDR.
+		return PostProcessRenderer::IsInitialized();
 	}
 
 	void DeferredRenderer::ExecuteLightingPass(const Ref<Framebuffer>& targetFramebuffer) {
@@ -618,6 +498,15 @@ namespace Lunex {
 		// ? FIX: Disable blending for the lighting pass.
 		glDisable(GL_BLEND);
 
+		// Sky lighting/reflections (IBL). Bound here every frame: the deferred path used to
+		// rely on whatever state Renderer3D left behind, and the material preview renderer
+		// unbinds the environment, which turned sky reflections off for the whole scene.
+		{
+			auto environment = SkyboxRenderer::GetGlobalEnvironment();
+			if (environment && environment->IsLoaded()) Renderer3D::BindEnvironment(environment);
+			else Renderer3D::UnbindEnvironment();
+		}
+
 		// Bind the lighting shader
 		s_Data.LightingShader->Bind();
 
@@ -645,12 +534,14 @@ namespace Lunex {
 			auto emissionAO = rhiFB->GetColorAttachment(static_cast<uint32_t>(GBufferAttachment::EmissionAO));
 			auto posSpec = rhiFB->GetColorAttachment(static_cast<uint32_t>(GBufferAttachment::PositionSpecular));
 			auto depth = rhiFB->GetDepthAttachment();
+			auto subsurface = rhiFB->GetColorAttachment(static_cast<uint32_t>(GBufferAttachment::Subsurface));
 
 			if (albedoMet)   albedoMet->Bind(0);
 			if (normalRough) normalRough->Bind(1);
 			if (emissionAO)  emissionAO->Bind(2);
 			if (posSpec)     posSpec->Bind(3);
 			if (depth)       depth->Bind(4);
+			if (subsurface)  subsurface->Bind(5);
 		}
 
 		// Draw full-screen quad (6 vertices = 2 triangles)
@@ -700,6 +591,15 @@ namespace Lunex {
 		uint32_t sceneColorTexID = targetFramebuffer->GetColorAttachmentRendererID(0);
 		uint32_t width = targetFramebuffer->GetSpecification().Width;
 		uint32_t height = targetFramebuffer->GetSpecification().Height;
+
+		PostProcessFrameInputs inputs;
+		inputs.AlbedoMetallicTex   = s_Data.GBuffer.GetAttachmentRendererID(GBufferAttachment::AlbedoMetallic);
+		inputs.NormalRoughnessTex  = s_Data.GBuffer.GetAttachmentRendererID(GBufferAttachment::NormalRoughness);
+		inputs.PositionSpecularTex = s_Data.GBuffer.GetAttachmentRendererID(GBufferAttachment::PositionSpecular);
+		inputs.DepthTex            = s_Data.GBuffer.GetDepthAttachmentRendererID();
+		inputs.View                = s_Data.ViewMatrix;
+		inputs.Projection          = s_Data.ProjectionMatrix;
+		PostProcessRenderer::SetFrameInputs(inputs);
 
 		PostProcessRenderer::Execute(sceneColorTexID, targetFramebuffer, width, height);
 
