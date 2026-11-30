@@ -229,9 +229,25 @@ namespace Lunex::Graph {
 		Pin* FindPinDeep(ID pinID);
 		const Pin* FindPinDeep(ID pinID) const;
 
+		// ---- Copies between graphs (clipboard, group library, append) ----
+		// The nodes (with groups) and the links between them as YAML text
+		std::string ExportNodes(const std::vector<ID>& nodes) const;
+		// Adds exported nodes with fresh IDs, centered at `position`. Returns the new node IDs
+		std::vector<ID> ImportNodes(const std::string& text, const glm::vec2& position);
+
+		// Groups stored in a file (exported nodes, or an asset with a "NodeGraph" key), nested ones too.
+		// Assets also give one entry with every node except `outputType`.
+		struct NamedNodes { std::string Name; std::string Text; };
+		static std::vector<NamedNodes> ExtractGroups(const std::string& fileText, const NodeRegistry* registry, const std::string& outputType);
+
 		// ---- Change tracking ----
 		uint64_t GetVersion() const { return m_Version; }
 		void Touch() { m_Version++; }
+		// Whole state as text, and back into this same object (undo history)
+		std::string ToText() const;
+		bool FromText(const std::string& text);
+		// Changes when the content was replaced from outside: editors refresh node positions
+		uint64_t GetRevision() const { return m_Revision; }
 
 		// ---- Serialization ----
 		void Serialize(YAML::Emitter& out) const;
@@ -251,6 +267,7 @@ namespace Lunex::Graph {
 		std::shared_ptr<ID> m_Counter;          // shared by a graph and all its subgraphs
 		std::vector<InterfaceSocket> m_InterfaceInputs, m_InterfaceOutputs;
 		uint64_t m_Version = 1;
+		uint64_t m_Revision = 1;
 	};
 
 } // namespace Lunex::Graph

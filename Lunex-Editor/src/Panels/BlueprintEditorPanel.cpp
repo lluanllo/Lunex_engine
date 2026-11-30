@@ -1,5 +1,6 @@
 #include "stpch.h"
 #include "BlueprintEditorPanel.h"
+#include "../Editor/UndoHistory.h"
 
 #include "Project/Project.h"
 #include "Log/Log.h"
@@ -51,6 +52,7 @@ namespace Lunex {
 
 	void BlueprintEditorPanel::OnImGuiRender() {
 		if (!m_Open || !m_Asset || !m_Asset->Graph) return;
+		UndoHistory::Get().TrackGraph(m_Asset->Name, m_Asset->Graph, [this] { m_Dirty = true; });
 
 		const std::string title = "Blueprint - " + m_Asset->Name + (m_Dirty ? " *" : "") + "###BlueprintEditor";
 		const ImGuiViewport* vp = ImGui::GetMainViewport();

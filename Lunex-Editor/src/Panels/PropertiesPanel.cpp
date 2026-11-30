@@ -8,6 +8,9 @@
 #include "Scripting/ScriptBuild.h"
 #include "Scripting/ScriptReflection.h"
 #include "PropertiesPanel.h"
+#include "../UI/Graph/MaterialSurfaceUI.h"
+#include "Assets/Materials/MaterialRegistry.h"
+#include "Project/ProjectManager.h"
 #include "ContentBrowserPanel.h"
 #include "AnimationEditorPanel.h"
 #include "BlueprintEditorPanel.h"
@@ -182,6 +185,7 @@ namespace Lunex {
 			DisplayAddComponentEntry<AnimatorComponent>("Animator");
 			DisplayAddComponentEntry<ParticleSystemComponent>("Particle System");
 			DisplayAddComponentEntry<BlueprintComponent>("Blueprint");
+			DisplayAddComponentEntry<UIElementComponent>("UI Element");
 
 			Separator();
 			{
@@ -207,6 +211,8 @@ namespace Lunex {
 			DisplayAddComponentEntry<ConeCollider3DComponent>("Cone Collider 3D");
 			DisplayAddComponentEntry<MeshCollider3DComponent>("Mesh Collider 3D");
 			DisplayAddComponentEntry<CharacterController3DComponent>("Character Controller 3D");
+			DisplayAddComponentEntry<JointComponent>("Joint");
+			DisplayAddComponentEntry<ClothComponent>("Cloth");
 
 			EndPopup();
 		}
@@ -225,6 +231,9 @@ namespace Lunex {
 		DrawAnimatorComponent(entity);
 		DrawParticleSystemComponent(entity);
 		DrawBlueprintComponent(entity);
+		DrawUIElementComponent(entity);
+		DrawClothComponent(entity);
+		DrawJointComponent(entity);
 		DrawMaterialComponent(entity);
 		DrawLightComponent(entity);
 		DrawRigidbody2DComponent(entity);
@@ -1173,185 +1182,334 @@ namespace Lunex {
 	
 	void PropertiesPanel::DrawMaterialComponent(Entity entity) {
 		using namespace UI;
-		
+
 		ComponentDrawer::Draw<MaterialComponent>("Material", entity, [&](auto& component) {
-			ComponentDrawer::DrawSectionHeader("", "Material Asset");
-			ComponentDrawer::BeginIndent();
+			MeshComponent* mesh = entity.HasComponent<MeshComponent>() ? &entity.GetComponent<MeshComponent>() : nullptr;
+			const bool isDefault = component.IsDefaultMaterial();
+			const bool perSubmesh = mesh && mesh->HasPerSubmeshMaterials() && isDefault;
 
-			if (ComponentDrawer::BeginInfoCard("##MaterialAssetCard", 150.0f)) {
-				if (component.Instance && component.Instance->GetBaseAsset()) {
-					auto asset = component.Instance->GetBaseAsset();
+			// New material file next to the project's other materials, based on `source` (or empty)
+			auto createMaterial = [&](const Ref<MaterialAsset>& source, const std::string& baseName) -> Ref<MaterialAsset> {
+				std::filesystem::path folder;
+				if (auto project = ProjectManager::GetActiveProject()) folder = project->GetAssetDirectory() / "Materials";
+				if (folder.empty()) { LNX_LOG_WARN("Open a project to create materials"); return nullptr; }
+				std::error_code ec;
+				std::filesystem::create_directories(folder, ec);
+				std::string safe;
+				for (char c : baseName) safe += (std::isalnum(static_cast<unsigned char>(c)) || c == '_' || c == '-' || c == ' ') ? c : '_';
+				if (safe.empty()) safe = "Material";
+				std::filesystem::path path = folder / (safe + ".lumat");
+				for (int i = 1; std::filesystem::exists(path); i++) path = folder / (safe + "." + (i < 10 ? "00" : i < 100 ? "0" : "") + std::to_string(i) + ".lumat");
+				Ref<MaterialAsset> material = source ? source->Clone() : MaterialRegistry::Get().CreateNewMaterial(path.stem().string());
+				material->SetName(path.stem().string());
+				material->EnsureNodeGraph();
+				if (!material->SaveToFile(path)) return nullptr;
+				return MaterialRegistry::Get().LoadMaterial(path);
+			};
 
-					ImGui::BeginGroup();
-
-					// Thumbnail
-					Ref<Texture2D> thumbnail = GetOrGenerateThumbnail(asset);
-					
-					if (thumbnail) {
-						Image(thumbnail, Size(70, 70));
-						
-						if (ImGui::IsItemHovered()) {
-							ImGui::SetTooltip("Material Preview\nClick 'Edit Material' to modify");
-						}
-					}
-					else {
-						auto albedo = asset->GetAlbedo();
-						ColorPreviewButton("##preview", Color(albedo.r, albedo.g, albedo.b, albedo.a), Size(70, 70));
-						
-						if (ImGui::IsItemHovered()) {
-							ImGui::SetTooltip("Material Preview\n(Thumbnail generation failed)");
-						}
-					}
-
-					ImGui::EndGroup();
-					SameLine();
-
-					ImGui::BeginGroup();
-
-					{
-						ScopedColor textColor(ImGuiCol_Text, ComponentStyle::HeaderColor());
-						Text("%s", component.GetMaterialName().c_str());
-					}
-
-					{
-						ScopedColor textColor(ImGuiCol_Text, ComponentStyle::HintColor());
-						if (!component.GetAssetPath().empty()) {
-							std::filesystem::path matPath(component.GetAssetPath());
-							Text("%s", matPath.filename().string().c_str());
-						}
-						else {
-							Text("Default Material");
-						}
-					}
-
-					AddSpacing(SpacingValues::XS);
-
-					if (component.HasLocalOverrides()) {
-						TextStyled("Has local overrides", TextVariant::Warning);
-					}
-					else {
-						TextStyled("Using base asset", TextVariant::Success);
-					}
-
-					ImGui::EndGroup();
-
-					AddSpacing(SpacingValues::XS);
-					Separator();
-					AddSpacing(SpacingValues::XS);
-
-					ImGui::BeginGroup();
-
-					if (Button("Edit Material", ButtonVariant::Primary, ButtonSize::Medium, Size(120, 0))) {
-						if (m_OnMaterialEditCallback && asset) {
-							m_OnMaterialEditCallback(asset);
-						}
-						else {
-							LNX_LOG_WARN("Material editor not connected or asset is null");
-						}
-					}
-
-					SameLine();
-
-					if (component.HasLocalOverrides()) {
-						if (Button("Reset Overrides", ButtonVariant::Warning, ButtonSize::Medium, Size(120, 0))) {
-							component.ResetOverrides();
-						}
-					}
-
-					ImGui::EndGroup();
+			// ---- Slots: one per imported submesh material, or the entity's material ----
+			Ref<MaterialAsset> current;
+			if (perSubmesh) {
+				static std::unordered_map<uint64_t, int> s_Slots;
+				int& slot = s_Slots[static_cast<uint64_t>(entity.GetUUID())];
+				std::vector<Ref<MaterialAsset>> slots;
+				for (uint32_t i = 0; i < mesh->MeshModel->GetMeshes().size(); i++) {
+					Ref<MaterialAsset> m = mesh->GetSubmeshMaterial(i);
+					if (m && std::find(slots.begin(), slots.end(), m) == slots.end()) slots.push_back(m);
 				}
-				else {
-					TextWrapped("No material assigned. Drop a .lumat file here.", TextVariant::Muted);
+				slot = std::clamp(slot, 0, std::max(0, static_cast<int>(slots.size()) - 1));
+				const float rows = std::clamp(static_cast<float>(slots.size()), 2.0f, 6.0f);
+				if (ImGui::BeginListBox("##slots", ImVec2(-FLT_MIN, rows * ImGui::GetTextLineHeightWithSpacing() + 6.0f))) {
+					for (int i = 0; i < static_cast<int>(slots.size()); i++) {
+						ImGui::PushID(i);
+						if (ImGui::Selectable(slots[i]->GetName().c_str(), slot == i)) slot = i;
+						ImGui::PopID();
+					}
+					ImGui::EndListBox();
 				}
+				if (!slots.empty()) current = slots[slot];
 			}
-			ComponentDrawer::EndInfoCard();
+			else if (!isDefault && component.Instance) current = component.Instance->GetBaseAsset();
+
+			// ---- Data block row: browse, name, new, single user copy, unlink, node editor ----
+			const float h = ImGui::GetFrameHeight();
+			if (ImGui::Button("v##browse", ImVec2(h, h))) ImGui::OpenPopup("##materials");
+			if (ImGui::IsItemHovered()) ImGui::SetTooltip("Browse materials");
+			if (ImGui::BeginPopup("##materials")) {
+				auto all = MaterialRegistry::Get().GetAllMaterials();
+				std::sort(all.begin(), all.end(), [](const auto& a, const auto& b) { return a->GetName() < b->GetName(); });
+				for (const auto& m : all) {
+					if (!m || m == MaterialRegistry::Get().GetDefaultMaterial() || m->GetPath().empty()) continue;
+					ImGui::PushID(m.get());
+					if (ImGui::MenuItem(m->GetName().c_str(), nullptr, m == current)) component.SetMaterialAsset(m);
+					ImGui::PopID();
+				}
+				ImGui::EndPopup();
+			}
+			ImGui::SameLine(0.0f, 2.0f);
+			if (current) {
+				const float buttons = (h + 2.0f) * (perSubmesh ? 2.0f : 3.0f) + 62.0f;
+				char name[128];
+				strncpy_s(name, current->GetName().c_str(), sizeof(name) - 1);
+				ImGui::SetNextItemWidth(std::max(60.0f, ImGui::GetContentRegionAvail().x - buttons));
+				if (ImGui::InputText("##matname", name, sizeof(name), ImGuiInputTextFlags_EnterReturnsTrue) && name[0]) {
+					current->SetName(name);
+					if (!current->GetPath().empty()) current->Save();
+				}
+				ImGui::SameLine(0.0f, 2.0f);
+				if (ImGui::Button("2##copy", ImVec2(h, h))) {
+					if (auto copy = createMaterial(current, current->GetName())) component.SetMaterialAsset(copy);
+				}
+				if (ImGui::IsItemHovered()) ImGui::SetTooltip("Make a copy for this object (edits stop affecting the others)");
+				ImGui::SameLine(0.0f, 2.0f);
+				if (!perSubmesh) {
+					if (ImGui::Button("x##unlink", ImVec2(h, h))) component.SetMaterialAsset(MaterialRegistry::Get().GetDefaultMaterial());
+					if (ImGui::IsItemHovered()) ImGui::SetTooltip("Unlink the material");
+					ImGui::SameLine(0.0f, 2.0f);
+				}
+				if (ImGui::Button("Nodes", ImVec2(60.0f, h)) && m_OnMaterialEditCallback) m_OnMaterialEditCallback(current);
+				if (ImGui::IsItemHovered()) ImGui::SetTooltip("Open the node editor");
+			}
+			else if (ImGui::Button("+ New", ImVec2(-FLT_MIN, h))) {
+				if (auto created = createMaterial(nullptr, entity.GetName())) component.SetMaterialAsset(created);
+			}
 
 			void* payloadData = nullptr;
 			if (ComponentDrawer::AcceptDropPayload("CONTENT_BROWSER_ITEM", &payloadData)) {
 				ContentBrowserPayload* data = (ContentBrowserPayload*)payloadData;
-				std::string ext = data->Extension;
-				if (ext == ".lumat") {
-					component.SetMaterialAsset(data->FilePath);
-					LNX_LOG_INFO("Material assigned: {0}", data->FilePath);
-				}
-				else {
-					LNX_LOG_WARN("Only .lumat files are valid materials");
-				}
+				if (std::string(data->Extension) == ".lumat") component.SetMaterialAsset(data->FilePath);
+				else LNX_LOG_WARN("Only .lumat files are valid materials");
 			}
 
-			ComponentDrawer::EndIndent();
-
-			ComponentDrawer::DrawSectionHeader("", "Surface Properties");
-			ComponentDrawer::BeginIndent();
-
-			TextWrapped("Tip: Changes here create local overrides. Use 'Reset Overrides' to revert.", TextVariant::Muted);
-			AddSpacing(SpacingValues::XS);
-
-			glm::vec4 colorGlm = component.GetAlbedo();
-			Color color(colorGlm);
-			if (PropertyColor4("Base Color", color)) {
-				component.SetAlbedo(glm::vec4(color), true);
+			if (component.HasLocalOverrides()) {
+				TextStyled("Values overridden by scripts on this entity", TextVariant::Warning);
+				ImGui::SameLine();
+				if (ImGui::SmallButton("Reset")) component.ResetOverrides();
 			}
 
-			float metallic = component.GetMetallic();
-			if (PropertySlider("Metallic", metallic, 0.0f, 1.0f, "%.2f", "0 = Dielectric, 1 = Metal")) {
-				component.SetMetallic(metallic, true);
-			}
-
-			float roughness = component.GetRoughness();
-			if (PropertySlider("Roughness", roughness, 0.0f, 1.0f, "%.2f", "0 = Smooth, 1 = Rough")) {
-				component.SetRoughness(roughness, true);
-			}
-
-			float specular = component.GetSpecular();
-			if (PropertySlider("Specular", specular, 0.0f, 1.0f, "%.2f", "Specular reflection intensity")) {
-				component.SetSpecular(specular, true);
-			}
-
-			float normalIntensity = component.GetNormalIntensity();
-			if (PropertySlider("Normal Intensity", normalIntensity, 0.0f, 2.0f, "%.2f", "Strength of the normal map effect")) {
-				component.SetNormalIntensity(normalIntensity, true);
-			}
-
-			ComponentDrawer::EndIndent();
-
-			ComponentDrawer::DrawSectionHeader("", "Emission");
-			ComponentDrawer::BeginIndent();
-
-			glm::vec3 emissionColor = component.GetEmissionColor();
-			if (PropertyColor("Color", emissionColor)) {
-				component.SetEmissionColor(emissionColor, true);
-			}
-
-			float emissionIntensity = component.GetEmissionIntensity();
-			if (PropertyFloat("Intensity", emissionIntensity, 0.1f, 0.0f, 100.0f)) {
-				component.SetEmissionIntensity(emissionIntensity, true);
-			}
-
-			ComponentDrawer::EndIndent();
-
-			if (component.Instance && component.Instance->GetBaseAsset()) {
-				auto asset = component.Instance->GetBaseAsset();
-
-				if (asset->HasAnyTexture()) {
-					ComponentDrawer::DrawSectionHeader("", "Texture Maps");
-					ComponentDrawer::BeginIndent();
-
-					TextWrapped("Textures are managed in the Material Asset. Open the Material Editor to modify them.", TextVariant::Muted);
-					AddSpacing(SpacingValues::XS);
-
-					if (asset->HasAlbedoMap()) BulletText("Albedo Map");
-					if (asset->HasNormalMap()) BulletText("Normal Map");
-					if (asset->HasMetallicMap()) BulletText("Metallic Map");
-					if (asset->HasRoughnessMap()) BulletText("Roughness Map");
-					if (asset->HasSpecularMap()) BulletText("Specular Map");
-					if (asset->HasEmissionMap()) BulletText("Emission Map");
-					if (asset->HasAOMap()) BulletText("AO Map");
-
-					ComponentDrawer::EndIndent();
+			// ---- Surface (Principled BSDF and whatever feeds it) ----
+			if (current) {
+				if (ImGui::CollapsingHeader("Surface", ImGuiTreeNodeFlags_DefaultOpen)) {
+					if (UI::DrawMaterialSurface(current)) InvalidateMaterialThumbnail(current->GetID());
 				}
 			}
+			else if (!perSubmesh) TextWrapped("Default material. Press New to give this object its own.", TextVariant::Muted);
 		}, false); // Material cannot be removed independently
+	}
+
+	// ============================================================================
+	// CLOTH / JOINT / GAME UI
+	// ============================================================================
+
+	namespace {
+		// Entity picker: drop from the hierarchy, or choose from the list
+		bool EntityField(const char* label, Scene* scene, uint64_t& id, const char* none, bool onlyBodies) {
+			bool changed = false;
+			Entity current = id ? scene->GetEntityByUUID(UUID(id)) : Entity{};
+			std::string name = current ? current.GetName() : (id ? "(missing)" : none);
+			ImGui::TextUnformatted(label);
+			ImGui::SameLine(ImGui::GetContentRegionAvail().x * 0.4f);
+			ImGui::SetNextItemWidth(-FLT_MIN);
+			if (ImGui::BeginCombo((std::string("##") + label).c_str(), name.c_str())) {
+				if (ImGui::Selectable(none, id == 0)) { id = 0; changed = true; }
+				for (auto e : scene->GetAllEntitiesWith<TagComponent, IDComponent>()) {
+					Entity entity{ e, scene };
+					if (onlyBodies && !entity.HasComponent<Rigidbody3DComponent>()) continue;
+					ImGui::PushID(static_cast<int>(static_cast<uint32_t>(e)));
+					const uint64_t other = static_cast<uint64_t>(entity.GetUUID());
+					if (ImGui::Selectable(entity.GetName().c_str(), other == id)) { id = other; changed = true; }
+					ImGui::PopID();
+				}
+				ImGui::EndCombo();
+			}
+			if (ImGui::BeginDragDropTarget()) {
+				if (const ImGuiPayload* payload = ImGui::AcceptDragDropPayload("ENTITY_NODE")) {
+					Entity dropped = *static_cast<const Entity*>(payload->Data);
+					if (dropped) { id = static_cast<uint64_t>(dropped.GetUUID()); changed = true; }
+				}
+				ImGui::EndDragDropTarget();
+			}
+			return changed;
+		}
+
+		template<typename E>
+		void EnumField(const char* label, E& value, const std::vector<std::string>& options) {
+			int index = static_cast<int>(value);
+			if (UI::PropertyDropdown(label, index, options)) value = static_cast<E>(index);
+		}
+
+		void Vec2Field(const char* label, glm::vec2& v, float speed) {
+			ImGui::TextUnformatted(label);
+			ImGui::SameLine(ImGui::GetContentRegionAvail().x * 0.4f);
+			ImGui::SetNextItemWidth(-FLT_MIN);
+			ImGui::DragFloat2((std::string("##") + label).c_str(), glm::value_ptr(v), speed);
+		}
+		void IntField(const char* label, int& v, int min, int max) {
+			ImGui::TextUnformatted(label);
+			ImGui::SameLine(ImGui::GetContentRegionAvail().x * 0.4f);
+			ImGui::SetNextItemWidth(-FLT_MIN);
+			ImGui::DragInt((std::string("##") + label).c_str(), &v, 0.2f, min, max);
+		}
+		void ColorField(const char* label, glm::vec4& c) {
+			ImGui::TextUnformatted(label);
+			ImGui::SameLine(ImGui::GetContentRegionAvail().x * 0.4f);
+			ImGui::SetNextItemWidth(-FLT_MIN);
+			ImGui::ColorEdit4((std::string("##") + label).c_str(), glm::value_ptr(c), ImGuiColorEditFlags_AlphaBar | ImGuiColorEditFlags_NoInputs);
+		}
+		bool TextField(const char* label, std::string& text, bool multiline = false) {
+			char buffer[2048];
+			strncpy_s(buffer, text.c_str(), sizeof(buffer) - 1);
+			ImGui::TextUnformatted(label);
+			bool changed;
+			if (multiline) changed = ImGui::InputTextMultiline((std::string("##") + label).c_str(), buffer, sizeof(buffer), ImVec2(-FLT_MIN, ImGui::GetTextLineHeight() * 3.5f));
+			else {
+				ImGui::SameLine(ImGui::GetContentRegionAvail().x * 0.4f);
+				ImGui::SetNextItemWidth(-FLT_MIN);
+				changed = ImGui::InputText((std::string("##") + label).c_str(), buffer, sizeof(buffer));
+			}
+			if (changed) text = buffer;
+			return changed;
+		}
+	}
+
+	void PropertiesPanel::DrawClothComponent(Entity entity) {
+		using namespace UI;
+		Scene* scene = m_Context.get();
+		ComponentDrawer::Draw<ClothComponent>("Cloth", entity, [entity, scene](auto& c) mutable {
+			ComponentDrawer::BeginIndent();
+			PropertyCheckbox("Generate Grid", c.GenerateGrid, "Off: simulate the mesh of the Mesh component");
+			if (c.GenerateGrid) {
+				Vec2Field("Size", c.Size, 0.05f);
+				IntField("Segments X", c.SegmentsX, 1, 128);
+				IntField("Segments Y", c.SegmentsY, 1, 128);
+			}
+			EnumField("Pins", c.Pins, { "None", "Top Edge", "Top Corners", "Left Edge", "Four Corners", "All Edges" });
+			if (c.Pins != ClothComponent::PinMode::None) EntityField("Pinned To", scene, c.PinTarget, "This entity", false);
+			Separator();
+			PropertyFloat("Mass", c.Mass, 0.05f, 0.01f, 1000.0f, "Whole cloth, kg");
+			PropertyFloat("Stretch", c.StretchCompliance, 0.00001f, 0.0f, 0.1f, "0 = does not stretch");
+			PropertyFloat("Softness", c.BendCompliance, 0.0005f, 0.0f, 10.0f, "Bending: higher = softer folds");
+			PropertyFloat("Damping", c.Damping, 0.02f, 0.0f, 10.0f);
+			PropertyFloat("Thickness", c.Thickness, 0.002f, 0.001f, 1.0f, "Distance kept to the colliders");
+			PropertySlider("Friction", c.Friction, 0.0f, 1.0f);
+			Separator();
+			PropertyFloat("Gravity Scale", c.GravityScale, 0.02f, -5.0f, 5.0f);
+			PropertyVec3("Wind", c.Wind, 0.05f);
+			PropertySlider("Turbulence", c.WindTurbulence, 0.0f, 2.0f);
+			PropertyFloat("Air Drag", c.AirDrag, 0.02f, 0.0f, 10.0f);
+			Separator();
+			PropertyCheckbox("Push Bodies", c.PushBodies, "Dynamic rigid bodies feel the cloth");
+			PropertyCheckbox("Self Collision", c.SelfCollision);
+			PropertyCheckbox("Tearable", c.Tearable, "Edges stretched too much open up");
+			if (c.Tearable) PropertySlider("Tear At", c.TearStretch, 1.05f, 4.0f, "x%.2f", "Length of an edge relative to its rest length");
+			IntField("Substeps", c.Substeps, 1, 32);
+			if (c.Runtime) TextStyled("Simulating", TextVariant::Success);
+			ComponentDrawer::EndIndent();
+		});
+	}
+
+	void PropertiesPanel::DrawJointComponent(Entity entity) {
+		using namespace UI;
+		Scene* scene = m_Context.get();
+		ComponentDrawer::Draw<JointComponent>("Joint", entity, [entity, scene](auto& c) mutable {
+			using JT = JointComponent::JointType;
+			ComponentDrawer::BeginIndent();
+			if (!entity.HasComponent<Rigidbody3DComponent>()) TextWrapped("Needs a Rigidbody 3D on this entity (and on the connected one).", TextVariant::Warning);
+			EnumField("Type", c.Type, { "Fixed", "Ball Socket", "Hinge", "Slider", "Spring", "Rope" });
+			EntityField("Connected To", scene, c.ConnectedEntity, "World", true);
+			PropertyVec3("Anchor", c.Anchor, 0.02f, "Local to this entity");
+			if (c.Type == JT::Hinge || c.Type == JT::Slider || c.Type == JT::BallSocket) PropertyVec3("Axis", c.Axis, 0.02f, "Local to this entity");
+			if (c.Type == JT::Hinge || c.Type == JT::Slider || c.Type == JT::BallSocket) {
+				PropertyCheckbox("Limits", c.UseLimits);
+				if (c.UseLimits) {
+					PropertyFloat(c.Type == JT::Slider ? "Lower (m)" : "Lower (deg)", c.LowerLimit, 0.5f, -360.0f, 360.0f);
+					PropertyFloat(c.Type == JT::Slider ? "Upper (m)" : "Upper (deg)", c.UpperLimit, 0.5f, -360.0f, 360.0f);
+				}
+			}
+			if (c.Type == JT::Hinge || c.Type == JT::Slider) {
+				PropertyCheckbox("Motor", c.UseMotor);
+				if (c.UseMotor) {
+					PropertyFloat(c.Type == JT::Slider ? "Speed (m/s)" : "Speed (deg/s)", c.MotorSpeed, 0.5f, -10000.0f, 10000.0f);
+					PropertyFloat("Force", c.MotorForce, 0.5f, 0.0f, 100000.0f);
+				}
+			}
+			if (c.Type == JT::Spring) {
+				PropertyFloat("Stiffness", c.Stiffness, 1.0f, 0.0f, 100000.0f);
+				PropertyFloat("Damping", c.SpringDamping, 0.05f, 0.0f, 1000.0f);
+			}
+			if (c.Type == JT::Rope) PropertyFloat("Length", c.RopeLength, 0.05f, 0.0f, 1000.0f, "0 = distance when the game starts");
+			PropertyCheckbox("Collide Connected", c.CollideConnected);
+			PropertyCheckbox("Breakable", c.Breakable);
+			if (c.Breakable) PropertyFloat("Break Force (N)", c.BreakForce, 5.0f, 0.0f, 1000000.0f, "Force that breaks the joint");
+			if (c.Broken) TextStyled("Broken", TextVariant::Danger);
+			ComponentDrawer::EndIndent();
+		});
+	}
+
+	void PropertiesPanel::DrawUIElementComponent(Entity entity) {
+		using namespace UI;
+		ComponentDrawer::Draw<UIElementComponent>("UI Element", entity, [](auto& c) {
+			using ET = UIElementComponent::ElementType;
+			ComponentDrawer::BeginIndent();
+			EnumField("Type", c.Type, { "Panel", "Text", "Image", "Button", "Toggle", "Slider", "Progress Bar", "Input Field" });
+			EnumField("Anchor", c.Anchor, { "Top Left", "Top", "Top Right", "Left", "Center", "Right", "Bottom Left", "Bottom", "Bottom Right", "Stretch" });
+			const bool stretch = c.Anchor == UIElementComponent::AnchorPreset::Stretch;
+			Vec2Field(stretch ? "Left / Top" : "Position", c.Position, 1.0f);
+			Vec2Field(stretch ? "Right / Bottom" : "Size", c.Size, 1.0f);
+			IntField("Order", c.Order, -1000, 1000);
+			PropertyCheckbox("Visible", c.Visible);
+			PropertyCheckbox("Interactable", c.Interactable);
+			if (c.Type != ET::Image && c.Type != ET::Slider) {
+				Separator();
+				TextField("Text", c.Text, true);
+				PropertyFloat("Font Size", c.FontSize, 0.5f, 4.0f, 400.0f);
+				int align = c.TextAlign;
+				if (PropertyDropdown("Align", align, std::vector<std::string>{ "Left", "Center", "Right" })) c.TextAlign = align;
+				ColorField("Text Color", c.TextColor);
+			}
+			Separator();
+			if (c.Type != ET::Text) ColorField("Color", c.Color);
+			if (c.Type == ET::Button || c.Type == ET::InputField || c.Type == ET::Toggle) ColorField("Hover", c.HoverColor);
+			if (c.Type == ET::Button) ColorField("Pressed", c.PressedColor);
+			if (c.Type == ET::Slider || c.Type == ET::ProgressBar || c.Type == ET::Toggle) ColorField("Accent", c.AccentColor);
+			if (c.Type != ET::Text) {
+				PropertyFloat("Rounding", c.Rounding, 0.5f, 0.0f, 500.0f);
+				PropertyFloat("Border", c.BorderSize, 0.1f, 0.0f, 50.0f);
+				if (c.BorderSize > 0.0f) ColorField("Border Color", c.BorderColor);
+			}
+			if (c.Type == ET::Panel || c.Type == ET::Image || c.Type == ET::Button) {
+				TextField("Image", c.ImagePath);
+				if (ImGui::BeginDragDropTarget()) {
+					if (const ImGuiPayload* payload = ImGui::AcceptDragDropPayload("CONTENT_BROWSER_ITEM")) {
+						const auto* data = static_cast<const ContentBrowserPayload*>(payload->Data);
+						std::filesystem::path p(data->FilePath);
+						if (Project::GetActive()) {
+							std::error_code ec;
+							auto rel = std::filesystem::relative(p, Project::GetActiveAssetDirectory(), ec);
+							if (!ec && !rel.empty()) p = rel;
+						}
+						c.ImagePath = p.generic_string();
+					}
+					ImGui::EndDragDropTarget();
+				}
+			}
+			if (c.Type == ET::Slider || c.Type == ET::ProgressBar) {
+				Separator();
+				PropertyFloat("Min", c.MinValue, 0.05f, -1e6f, 1e6f);
+				PropertyFloat("Max", c.MaxValue, 0.05f, -1e6f, 1e6f);
+				PropertyFloat("Value", c.Value, 0.01f, c.MinValue, c.MaxValue);
+			}
+			if (c.Type == ET::Toggle) PropertyCheckbox("Checked", c.Checked);
+			if (c.Type == ET::Button || c.Type == ET::Toggle) {
+				Separator();
+				using CA = UIElementComponent::ClickAction;
+				EnumField("On Click", c.Action, { "None (scripts)", "Load Scene", "Pause", "Resume", "Quit Game", "Save Game", "Load Game", "Show Element", "Hide Element", "Toggle Element" });
+				if (c.Action == CA::LoadScene) TextField("Scene", c.ActionTarget);
+				else if (c.Action == CA::SaveGame || c.Action == CA::LoadGame) TextField("Slot", c.ActionTarget);
+				else if (c.Action == CA::ShowElement || c.Action == CA::HideElement || c.Action == CA::ToggleElement) TextField("Element", c.ActionTarget);
+			}
+			ComponentDrawer::EndIndent();
+		});
 	}
 
 	// ============================================================================

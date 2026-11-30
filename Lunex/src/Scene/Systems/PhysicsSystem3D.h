@@ -85,6 +85,15 @@ namespace Lunex {
 		void CreatePendingBodies();
 		static void DestroyBody(struct Rigidbody3DComponent& rb3d);
 		void OnRigidbodyDestroyed(entt::registry& registry, entt::entity e);
+		// Joints (JointComponent): created when both bodies exist, removed when they break
+		void CreatePendingJoints();
+		void UpdateBrokenJoints();
+		void DestroyJoint(struct JointComponent& joint);
+		void DestroyJointsOf(entt::entity e);
+		void OnJointDestroyed(entt::registry& registry, entt::entity e);
+		void SolveRopes(float dt);          // every physics substep
+		void* BodyOf(uint64_t uuid) const;  // btRigidBody
+
 		void SyncTransformsFromPhysics();
 		void PushTransformsToPhysics();
 void ClampVelocities();
@@ -97,6 +106,8 @@ void ClampVelocities();
 		Physics3DSettings m_Settings;
 		
 		bool m_Initialized = false;
+		// Entities by UUID, rebuilt once per frame while there are joints
+		std::unordered_map<uint64_t, entt::entity> m_JointLookup;
 		float m_TimeAccumulator = 0.0f;
 	};
 

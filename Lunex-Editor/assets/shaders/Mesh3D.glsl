@@ -561,6 +561,29 @@ float Diffuse_OrenNayar(float NdotV, float NdotL, float LdotV, float roughness) 
 
 // ============ PHYSICALLY-BASED LIGHT ATTENUATION ============
 
+float g_Aniso = 0.0;
+vec3 g_AnisoTangent = vec3(1.0, 0.0, 0.0);
+// Anisotropic GGX (Burley): highlight stretched along T. Returns D * V
+float AnisoDV(vec3 N, vec3 V, vec3 L, vec3 H, float NdotV, float NdotL, float NdotH, float roughness, float aniso, vec3 T) {
+	vec3 B = cross(N, T);
+	float a = roughness * roughness;
+	float aspect = sqrt(1.0 - 0.9 * aniso);
+	float ax = max(a / aspect, 0.002), ay = max(a * aspect, 0.002);
+	float TdotH = dot(T, H), BdotH = dot(B, H);
+	float f = TdotH * TdotH / (ax * ax) + BdotH * BdotH / (ay * ay) + NdotH * NdotH;
+	float D = 1.0 / (PI * ax * ay * f * f);
+	float lv = NdotL * length(vec3(ax * dot(T, V), ay * dot(B, V), NdotV));
+	float ll = NdotV * length(vec3(ax * dot(T, L), ay * dot(B, L), NdotL));
+	return D * 0.5 / max(lv + ll, 1e-5);
+}
+// Reflection of the environment: normal bent so that it stretches across the tangent
+vec3 AnisoReflect(vec3 N, vec3 V, float roughness, float aniso, vec3 T) {
+	vec3 B = cross(N, T);
+	vec3 bent = cross(cross(B, V), B);
+	float k = aniso * clamp(5.0 * roughness, 0.0, 1.0) * 0.85;
+	return reflect(-V, dot(bent, bent) > 1e-6 ? normalize(mix(N, normalize(bent), k)) : N);
+}
+
 // Box area light (emissive meshes). E: irradiance per unit radiance at P (horizon aware); specular through
 // the representative point on the box nearest to the reflection ray (GGX widened to the light's size)
 struct BoxLight { vec3 L; vec3 Ls; float E; float Spec; float SpecRough; float Size; float Distance; };
@@ -839,7 +862,7 @@ vec3 CalculateDirectLighting(vec3 N, vec3 V, vec3 F0, vec3 albedo, float metalli
 			float NdotLs = max(dot(N, b.Ls), 0.0);
 			vec3 Fb = F_Schlick(max(dot(V, Hb), 0.0), F0);
 			Lo += (1.0 - Fb) * (1.0 - metallic) * albedo / PI * b.E * Le;
-			if (NdotLs > 0.0) Lo += D_GGX(max(dot(N, Hb), 0.0), b.SpecRough) * V_SmithGGXCorrelated(NdotV, NdotLs, b.SpecRough) * Fb * b.Spec * NdotLs * Le;
+			if (NdotLs > 0.0) Lo += (g_Aniso > 0.0 ? AnisoDV(N, V, b.Ls, Hb, NdotV, NdotLs, max(dot(N, Hb), 0.0), b.SpecRough, g_Aniso, g_AnisoTangent) : D_GGX(max(dot(N, Hb), 0.0), b.SpecRough) * V_SmithGGXCorrelated(NdotV, NdotLs, b.SpecRough)) * Fb * b.Spec * NdotLs * Le;
 			continue;
 		}
 		
@@ -870,7 +893,7 @@ vec3 CalculateDirectLighting(vec3 N, vec3 V, vec3 F0, vec3 albedo, float metalli
 		float V_term = V_SmithGGXCorrelated(NdotV, NdotL, roughness);
 		vec3 F = F_Schlick(VdotH, F0);
 		
-		vec3 specular = D * V_term * F;
+		vec3 specular = (g_Aniso > 0.0 ? AnisoDV(N, V, L, H, NdotV, NdotL, NdotH, roughness, g_Aniso, g_AnisoTangent) : D * V_term) * F;
 		
 		// ========== DIFFUSE TERM (Burley for realism) ==========
 		vec3 kS = F;
@@ -910,7 +933,7 @@ vec3 CalculateIBLAmbient(vec3 N, vec3 V, vec3 F0, vec3 albedo, float metallic, f
 	vec3 irradiance = texture(u_IrradianceMap, rotatedN).rgb;
 	vec3 diffuseIBL = irradiance * albedo * kD;
 	
-	vec3 R = reflect(-V, N);
+	vec3 R = g_Aniso > 0.0 ? AnisoReflect(N, V, roughness, g_Aniso, g_AnisoTangent) : reflect(-V, N);
 	vec3 rotatedR = vec3(
 		cosR * R.x - sinR * R.z,
 		R.y,
@@ -1052,6 +1075,8 @@ void main() {
 	g_CoatWeight = clamp(gm.Coat, 0.0, 1.0); g_CoatRoughness = gm.CoatRoughness; g_CoatTint = gm.CoatTint;
 	g_SheenWeight = clamp(gm.Sheen, 0.0, 1.0); g_SheenRoughness = gm.SheenRoughness; g_SheenTint = gm.SheenTint;
 	g_SpecularTint = gm.SpecularTint;
+	g_Aniso = clamp(gm.Anisotropy, 0.0, 1.0);
+	g_AnisoTangent = lnx_aniso_tangent(gm.Tangent, N, 0.0);
 #else
 	// ========== TEXTURE SAMPLING ==========
 	

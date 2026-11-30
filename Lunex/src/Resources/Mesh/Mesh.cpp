@@ -78,6 +78,26 @@ namespace Lunex {
 		m_Skinned = true;
 	}
 
+	void Mesh::UpdateVertices(std::vector<Vertex>&& vertices) {
+		if (vertices.size() != m_Vertices.size() || vertices.empty()) return;
+		m_Vertices = std::move(vertices);
+		m_AABBMin = m_AABBMax = m_Vertices[0].Position;
+		for (const auto& v : m_Vertices) {
+			m_AABBMin = glm::min(m_AABBMin, v.Position);
+			m_AABBMax = glm::max(m_AABBMax, v.Position);
+		}
+		m_VertexVersion++;
+		m_VertexBuffer->SetData(m_Vertices.data(), static_cast<uint32_t>(m_Vertices.size() * sizeof(Vertex)));
+	}
+
+	void Mesh::UpdateIndices(std::vector<uint32_t>&& indices) {
+		if (indices.size() != m_Indices.size()) return;
+		m_Indices = std::move(indices);
+		m_IndexVersion++;
+		m_IndexBuffer = IndexBuffer::Create(m_Indices.data(), static_cast<uint32_t>(m_Indices.size()));
+		m_VertexArray->SetIndexBuffer(m_IndexBuffer);
+	}
+
 	void Mesh::SetEntityID(int entityID) {
 		for (auto& vertex : m_Vertices) {
 			vertex.EntityID = entityID;

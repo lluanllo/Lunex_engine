@@ -273,6 +273,100 @@ namespace Lunex::Graph {
 		return &m_Nodes.back();
 	}
 
+	std::string NodeGraph::ToText() const {
+		YAML::Emitter out;
+		Serialize(out);
+		return out.c_str();
+	}
+
+	bool NodeGraph::FromText(const std::string& text) {
+		try {
+			if (!Deserialize(YAML::Load(text))) return false;
+		}
+		catch (const YAML::Exception&) { return false; }
+		m_Revision++;
+		return true;
+	}
+
+	std::string NodeGraph::ExportNodes(const std::vector<ID>& nodes) const {
+		NodeGraph copy(m_Registry);
+		for (ID id : nodes) {
+			const Node* n = FindNode(id);
+			// Group Input / Output belong to their group; they make no sense elsewhere
+			if (n && n->TypeName != GroupInputType && n->TypeName != GroupOutputType) copy.m_Nodes.push_back(*n);
+		}
+		for (const auto& l : m_Links)
+			if (copy.FindPin(l.FromPin) && copy.FindPin(l.ToPin)) copy.m_Links.push_back(l);
+		YAML::Emitter out;
+		copy.Serialize(out);
+		return out.c_str();
+	}
+
+	std::vector<NodeGraph::NamedNodes> NodeGraph::ExtractGroups(const std::string& fileText, const NodeRegistry* registry, const std::string& outputType) {
+		std::vector<NamedNodes> result;
+		try {
+			const YAML::Node data = YAML::Load(fileText);
+			if (!data || !data.IsMap()) return result;
+			const bool isAsset = static_cast<bool>(data["NodeGraph"]);
+			NodeGraph source(registry);
+			if (!source.Deserialize(isAsset ? data["NodeGraph"] : data)) return result;
+			std::function<void(const NodeGraph&)> collect = [&](const NodeGraph& g) {
+				for (const auto& n : g.m_Nodes) {
+					if (!n.IsGroup()) continue;
+					result.push_back({ n.Title, g.ExportNodes({ n.NodeID }) });
+					if (n.Subgraph) collect(*n.Subgraph);
+				}
+			};
+			collect(source);
+			if (isAsset) {
+				std::vector<ID> all;
+				for (const auto& n : source.m_Nodes) if (n.TypeName != outputType) all.push_back(n.NodeID);
+				result.push_back({ "All the nodes", source.ExportNodes(all) });
+			}
+		}
+		catch (const YAML::Exception&) {}
+		return result;
+	}
+
+	std::vector<ID> NodeGraph::ImportNodes(const std::string& text, const glm::vec2& position) {
+		std::vector<ID> added;
+		YAML::Node data;
+		try { data = YAML::Load(text); } catch (const YAML::Exception&) { return added; }
+		if (!data || !data.IsMap() || !data["Nodes"]) return added;
+		NodeGraph loaded(m_Registry);
+		if (!loaded.Deserialize(data) || loaded.m_Nodes.empty()) return added;
+
+		std::unordered_map<ID, ID> remap;
+		auto fresh = [&](ID old) { auto [it, inserted] = remap.try_emplace(old, 0); if (inserted) it->second = NextID(); return it->second; };
+		std::function<void(NodeGraph&)> reid = [&](NodeGraph& g) {
+			g.m_Counter = m_Counter;
+			for (auto& n : g.m_Nodes) {
+				n.NodeID = fresh(n.NodeID);
+				for (auto& p : n.Inputs) p.PinID = fresh(p.PinID);
+				for (auto& p : n.Outputs) p.PinID = fresh(p.PinID);
+				if (n.Subgraph) reid(*n.Subgraph);
+			}
+			for (auto& l : g.m_Links) { l.LinkID = fresh(l.LinkID); l.FromPin = fresh(l.FromPin); l.ToPin = fresh(l.ToPin); }
+		};
+		reid(loaded);
+
+		glm::vec2 mn(1e30f), mx(-1e30f);
+		for (const auto& n : loaded.m_Nodes) { mn = glm::min(mn, n.Position); mx = glm::max(mx, n.Position); }
+		const glm::vec2 offset = position - (mn + mx) * 0.5f;
+		std::unordered_map<ID, bool> skipped;
+		for (auto& n : loaded.m_Nodes) {
+			const NodeTypeInfo* info = GetTypeInfo(n.TypeName);
+			if (!info || (info->Unique && FindNodeByType(n.TypeName))) { skipped[n.NodeID] = true; continue; }
+			n.Position += offset;
+			added.push_back(n.NodeID);
+			m_Nodes.push_back(std::move(n));
+		}
+		for (const auto& l : loaded.m_Links)
+			if (FindPin(l.FromPin) && FindPin(l.ToPin)) m_Links.push_back(l);
+		Touch();
+		return added;
+	}
+
 	Node* NodeGraph::FindNode(ID nodeID) {
 		for (auto& n : m_Nodes) if (n.NodeID == nodeID) return &n;
 		return nullptr;

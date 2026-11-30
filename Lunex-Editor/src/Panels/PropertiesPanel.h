@@ -61,6 +61,9 @@ namespace Lunex {
 		void DrawAnimatorComponent(Entity entity);
 		void DrawParticleSystemComponent(Entity entity);
 		void DrawBlueprintComponent(Entity entity);
+		void DrawUIElementComponent(Entity entity);
+		void DrawClothComponent(Entity entity);
+		void DrawJointComponent(Entity entity);
 
 		template<typename T>
 		void DisplayAddComponentEntry(const std::string& entryName);

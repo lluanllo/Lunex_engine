@@ -245,6 +245,28 @@ float gCoat = 0.0, gCoatRough = 0.03; vec3 gCoatTint = vec3(1.0);
 float gSheen = 0.0, gSheenRough = 0.5; vec3 gSheenTint = vec3(1.0);
 vec4 gSubsurface = vec4(0.0);
 float gSunShadow = 1.0;
+float gAniso = 0.0; vec3 gTangent = vec3(1.0, 0.0, 0.0);
+
+// Anisotropic GGX (Burley): highlight stretched along T. Returns D * V
+float AnisoDV(vec3 N, vec3 V, vec3 L, vec3 H, float NdotV, float NdotL, float NdotH, float roughness, float aniso, vec3 T) {
+	vec3 B = cross(N, T);
+	float a = roughness * roughness;
+	float aspect = sqrt(1.0 - 0.9 * aniso);
+	float ax = max(a / aspect, 0.002), ay = max(a * aspect, 0.002);
+	float TdotH = dot(T, H), BdotH = dot(B, H);
+	float f = TdotH * TdotH / (ax * ax) + BdotH * BdotH / (ay * ay) + NdotH * NdotH;
+	float D = 1.0 / (PI * ax * ay * f * f);
+	float lv = NdotL * length(vec3(ax * dot(T, V), ay * dot(B, V), NdotV));
+	float ll = NdotV * length(vec3(ax * dot(T, L), ay * dot(B, L), NdotL));
+	return D * 0.5 / max(lv + ll, 1e-5);
+}
+// Reflection of the environment: normal bent so that it stretches across the tangent
+vec3 AnisoReflect(vec3 N, vec3 V, float roughness, float aniso, vec3 T) {
+	vec3 B = cross(N, T);
+	vec3 bent = cross(cross(B, V), B);
+	float k = aniso * clamp(5.0 * roughness, 0.0, 1.0) * 0.85;
+	return reflect(-V, dot(bent, bent) > 1e-6 ? normalize(mix(N, normalize(bent), k)) : N);
+}
 
 vec3 Shade(vec3 P, vec3 N, vec3 V, vec3 albedo, vec3 F0, float metallic, float roughness, float ao) {
 	float NdotV = max(dot(N, V), 1e-4);
@@ -276,7 +298,9 @@ vec3 Shade(vec3 P, vec3 N, vec3 V, vec3 albedo, vec3 F0, float metallic, float r
 				if (NdotLs > 0.0) {
 					// Mirror-like reflections of the emitter come from SSR when it is on
 					float keep = F.Counts.w != 0 ? 1.0 - (1.0 - roughness) * (1.0 - roughness) : 1.0;
-					Lo += D_GGX(max(dot(N, H), 0.0), b.SpecRough) * V_Smith(NdotV, NdotLs, b.SpecRough) * Fs * b.Spec * NdotLs * Le * keep;
+					float dv = gAniso > 0.0 ? AnisoDV(N, V, b.Ls, H, NdotV, NdotLs, max(dot(N, H), 0.0), b.SpecRough, gAniso, gTangent)
+						: D_GGX(max(dot(N, H), 0.0), b.SpecRough) * V_Smith(NdotV, NdotLs, b.SpecRough);
+					Lo += dv * Fs * b.Spec * NdotLs * Le * keep;
 					if (gCoat > 0.0) {
 						float cr = max(gCoatRough, 0.03);
 						Lo += D_GGX(max(dot(N, H), 0.0), cr) * V_Smith(NdotV, NdotLs, cr) * F_Schlick(max(dot(V, H), 0.0), vec3(0.04)).x * gCoat * b.Spec * NdotLs * Le * 0.25;
@@ -309,7 +333,8 @@ vec3 Shade(vec3 P, vec3 N, vec3 V, vec3 albedo, vec3 F0, float metallic, float r
 		vec3 H = normalize(V + Ld);
 		float NdotH = max(dot(N, H), 0.0), VdotH = max(dot(V, H), 0.0);
 		vec3 Fs = F_Schlick(VdotH, F0);
-		vec3 spec = D_GGX(NdotH, roughness) * V_Smith(NdotV, NdotL, roughness) * Fs;
+		float dv = gAniso > 0.0 ? AnisoDV(N, V, Ld, H, NdotV, NdotL, NdotH, roughness, gAniso, gTangent) : D_GGX(NdotH, roughness) * V_Smith(NdotV, NdotL, roughness);
+		vec3 spec = dv * Fs;
 		vec3 kd = (1.0 - Fs) * (1.0 - metallic);
 		vec3 base = kd * albedo / PI + spec;
 		if (gSheen > 0.0) base += gSheen * gSheenTint * D_Charlie(gSheenRough, NdotH) * V_Neubelt(NdotV, NdotL);
@@ -323,7 +348,7 @@ vec3 Shade(vec3 P, vec3 N, vec3 V, vec3 albedo, vec3 F0, float metallic, float r
 	// Image based lighting from the HDRI (mip by roughness); darker inside the sun shadow
 	vec3 Fa = F0 + (max(vec3(1.0 - roughness), F0) - F0) * pow(1.0 - NdotV, 5.0);
 	vec3 diffuseIBL = Env(N, F.EnvParams.w - 1.0) * albedo * (1.0 - Fa) * (1.0 - metallic);
-	vec3 specIBL = Env(reflect(-V, N), roughness * F.EnvParams.w) * Fa;
+	vec3 specIBL = Env(gAniso > 0.0 ? AnisoReflect(N, V, roughness, gAniso, gTangent) : reflect(-V, N), roughness * F.EnvParams.w) * Fa;
 	vec3 ambient = (diffuseIBL + specIBL) * ao;
 	if (gSheen > 0.0) ambient += gSheen * gSheenTint * Env(N, F.EnvParams.w - 1.0) * 0.15 * ao;
 	if (gCoat > 0.0) {
@@ -437,6 +462,7 @@ void main() {
 	gSubsurface = gm.Subsurface;
 	gCoat = clamp(gm.Coat, 0.0, 1.0); gCoatRough = gm.CoatRoughness; gCoatTint = gm.CoatTint;
 	gSheen = clamp(gm.Sheen, 0.0, 1.0); gSheenRough = gm.SheenRoughness; gSheenTint = gm.SheenTint;
+	gAniso = clamp(gm.Anisotropy, 0.0, 1.0); gTangent = lnx_aniso_tangent(gm.Tangent, N, 0.0);
 
 	vec3 V = ViewDir(vPos);
 	vec3 F0 = mix(vec3(0.08 * specular) * gm.SpecularTint, baseColor, metallic);
@@ -1207,6 +1233,10 @@ void main() {
 			uint32_t IndexCount = 0;
 			size_t VertexCount = 0;
 			uint64_t LastUsed = 0;
+			// Meshes rewritten every frame (cloth): one host-visible buffer per frame in flight
+			Buffer Dynamic[kFramesInFlight];
+			uint64_t DynamicVersion[kFramesInFlight] = {};
+			uint64_t IndexVersion = 0;
 		};
 
 		// Host-visible per-frame buffer that grows on demand
@@ -1909,12 +1939,55 @@ void main() {
 			}
 		}
 
+		void DestroyMesh(GPUMesh& g) {
+			bool dynamic = false;
+			for (Buffer& b : g.Dynamic) { dynamic |= b.Handle != VK_NULL_HANDLE; DestroyBuffer(b); }
+			if (!dynamic) DestroyBuffer(g.Vertices);   // (dynamic meshes: alias of one of the buffers above)
+			DestroyBuffer(g.Indices);
+			DestroyBuffer(g.Bones);
+		}
+
+		// Cloth and other meshes rewritten on the CPU: current vertices in this frame's buffer
+		GPUMesh* GetDynamicMesh(const Mesh& mesh) {
+			auto& r = R();
+			GPUMesh& g = r.Meshes[&mesh];
+			const uint32_t slot = VulkanContext::Get().GetFrameIndex();
+			const VkDeviceSize size = mesh.GetVertices().size() * sizeof(Vertex);
+			Buffer& b = g.Dynamic[slot];
+			if (b.Size < size || g.VertexCount != mesh.GetVertices().size()) {
+				DestroyBuffer(b);
+				b = CreateBuffer(size, VK_BUFFER_USAGE_VERTEX_BUFFER_BIT, VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT);
+				g.DynamicVersion[slot] = 0;
+			}
+			if (g.DynamicVersion[slot] != mesh.GetVertexVersion()) {
+				std::memcpy(b.Memory.Mapped, mesh.GetVertices().data(), size);
+				g.DynamicVersion[slot] = mesh.GetVertexVersion();
+			}
+			if (g.IndexVersion != mesh.GetIndexVersion() || g.IndexCount != mesh.GetIndices().size()) {
+				DestroyBuffer(g.Indices);
+				g.Indices = UploadStatic(mesh.GetIndices().data(), mesh.GetIndices().size() * sizeof(uint32_t), VK_BUFFER_USAGE_INDEX_BUFFER_BIT);
+				g.IndexVersion = mesh.GetIndexVersion();
+			}
+			g.Vertices = b;
+			g.IndexCount = static_cast<uint32_t>(mesh.GetIndices().size());
+			g.VertexCount = mesh.GetVertices().size();
+			g.LastUsed = r.FrameCounter;
+			return &g;
+		}
+
 		GPUMesh* GetMesh(const Mesh& mesh) {
 			auto& r = R();
 			auto it = r.Meshes.find(&mesh);
+			// An address reused by the other kind of mesh: start over
+			if (it != r.Meshes.end() && mesh.IsDynamic() != (it->second.IndexVersion != 0)) {
+				DestroyMesh(it->second);
+				r.Meshes.erase(it);
+				it = r.Meshes.end();
+			}
+			if (mesh.IsDynamic()) return mesh.GetVertices().empty() || mesh.GetIndices().empty() ? nullptr : GetDynamicMesh(mesh);
 			// Same address reused by another mesh: rebuild
 			if (it != r.Meshes.end() && (it->second.VertexCount != mesh.GetVertices().size() || it->second.IndexCount != mesh.GetIndices().size())) {
-				DestroyBuffer(it->second.Vertices); DestroyBuffer(it->second.Indices); DestroyBuffer(it->second.Bones);
+				DestroyMesh(it->second);
 				r.Meshes.erase(it);
 				it = r.Meshes.end();
 			}
@@ -3269,7 +3342,7 @@ void main() {
 		if ((r.FrameCounter & 255) == 0) {
 			for (auto it = r.Meshes.begin(); it != r.Meshes.end();) {
 				if (r.FrameCounter - it->second.LastUsed > 600) {
-					DestroyBuffer(it->second.Vertices); DestroyBuffer(it->second.Indices); DestroyBuffer(it->second.Bones);
+					DestroyMesh(it->second);
 					it = r.Meshes.erase(it);
 				}
 				else ++it;

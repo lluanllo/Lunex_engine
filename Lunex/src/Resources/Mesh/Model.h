@@ -95,6 +95,7 @@ namespace Lunex {
 		const std::vector<uint32_t>& GetSubmeshMaterialIndices() const { return m_SubmeshMaterialIndices; }
 
 		// Factory methods for primitives
+		static Ref<Model> CreateFromMeshes(std::vector<Ref<Mesh>> meshes) { auto m = CreateRef<Model>(); m->m_Meshes = std::move(meshes); return m; }
 		static Ref<Model> CreateCube();
 		static Ref<Model> CreateSphere(uint32_t segments = 32);
 		static Ref<Model> CreatePlane();

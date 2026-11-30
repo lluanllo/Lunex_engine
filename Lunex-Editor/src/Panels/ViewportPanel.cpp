@@ -22,6 +22,7 @@
 #include "Renderer/Vulkan/VulkanSceneRenderer.h"
 #include "Core/Input.h"
 #include "Scene/Components.h"
+#include "Scene/Systems/UISystem.h"
 #include "Math/Math.h"
 #include "Assets/Mesh/MeshImporter.h"
 #include "Asset/Prefab.h"
@@ -108,6 +109,9 @@ namespace Lunex {
 			// Handle drag & drop
 			HandleDragDrop();
 
+			// In-game interface
+			RenderGameUI(hierarchyPanel, selectedEntity, sceneState);
+
 			// Animation editor joints (clickable) + bone gizmo
 			auto* boneEditor = AnimationEditorPanel::GetActive();
 			if (boneEditor) {
@@ -120,7 +124,7 @@ namespace Lunex {
 			if (boneEditor && boneEditor->WantsBoneGizmo()) {
 				RenderGizmos(hierarchyPanel, editorCamera, gizmoType == -1 ? ImGuizmo::ROTATE : gizmoType, gizmoSettings);
 			}
-			else if (!selectedEntities.empty() && gizmoType != -1) {
+			else if (!selectedEntities.empty() && gizmoType != -1 && !(selectedEntity && selectedEntity.HasComponent<UIElementComponent>())) {
 				RenderGizmos(hierarchyPanel, editorCamera, gizmoType, gizmoSettings);
 			}
 			else {
@@ -154,6 +158,54 @@ namespace Lunex {
 			: framebuffer->GetColorAttachmentRendererID();
 		if (textureID == 0) return;
 		Image(static_cast<uint32_t>(textureID), Size(m_ViewportSize.x, m_ViewportSize.y), true);
+	}
+
+	// ============================================================================
+	// GAME UI
+	// ============================================================================
+
+	void ViewportPanel::RenderGameUI(SceneHierarchyPanel& hierarchyPanel, Entity selectedEntity, SceneState sceneState) {
+		m_EditingUI = false;
+		if (!m_Scene || (sceneState == SceneState::Edit && !ShowGameUI)) return;
+		const bool play = sceneState == SceneState::Play;
+		const bool editing = !play && selectedEntity && selectedEntity.HasComponent<UIElementComponent>();
+		UISystem::Render(*m_Scene, ImGui::GetWindowDrawList(), glm::vec2(m_ViewportBounds[0]), m_ViewportSize, play && m_ViewportHovered,
+			editing ? static_cast<uint32_t>(selectedEntity) : 0xFFFFFFFFu);
+		if (!editing) { m_UIDrag = 0; return; }
+
+		// While a UI element is selected: click selects elements, drag moves them, the corner resizes
+		const float scale = std::max(std::min(m_ViewportSize.x / UISystem::kReferenceWidth, m_ViewportSize.y / UISystem::kReferenceHeight), 1e-4f);
+		const ImVec2 mouse = ImGui::GetMousePos();
+		auto& element = selectedEntity.GetComponent<UIElementComponent>();
+		const glm::vec4 r = element.Rect;
+		const ImVec2 corner(r.x + r.z, r.y + r.w);
+		ImGui::GetWindowDrawList()->AddRectFilled(ImVec2(corner.x - 5, corner.y - 5), ImVec2(corner.x + 5, corner.y + 5), IM_COL32(255, 150, 30, 255));
+		const bool onCorner = std::abs(mouse.x - corner.x) < 9.0f && std::abs(mouse.y - corner.y) < 9.0f;
+		const bool inside = mouse.x >= r.x && mouse.y >= r.y && mouse.x <= corner.x && mouse.y <= corner.y;
+		if (m_ViewportHovered && ImGui::IsMouseClicked(ImGuiMouseButton_Left)) {
+			if (onCorner) m_UIDrag = 2;
+			else {
+				Entity picked = UISystem::Pick(*m_Scene, { mouse.x, mouse.y });
+				if (picked && picked != selectedEntity) { hierarchyPanel.SetSelectedEntity(picked); m_UIDrag = 1; }
+				else if (inside) m_UIDrag = 1;
+			}
+		}
+		if (!ImGui::IsMouseDown(ImGuiMouseButton_Left)) m_UIDrag = 0;
+		m_EditingUI = m_UIDrag != 0 || onCorner || inside;
+		if (m_UIDrag && ImGui::IsMouseDragging(ImGuiMouseButton_Left, 1.0f)) {
+			const ImVec2 d = ImGui::GetIO().MouseDelta;
+			const glm::vec2 delta(d.x / scale, d.y / scale);
+			const bool stretch = element.Anchor == UIElementComponent::AnchorPreset::Stretch;
+			if (m_UIDrag == 1) { element.Position += delta; if (stretch) element.Size -= delta; }
+			else if (stretch) element.Size -= delta;
+			else {
+				// The anchored side stays: anchors at the center / right move twice as much
+				const int a = static_cast<int>(element.Anchor);
+				const float ax = (a % 3) * 0.5f, ay = (a / 3) * 0.5f;
+				element.Size = glm::max(element.Size + delta, glm::vec2(4.0f));
+				element.Position += delta * glm::vec2(ax, ay);
+			}
+		}
 	}
 
 	// ============================================================================

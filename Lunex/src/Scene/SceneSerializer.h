@@ -26,6 +26,11 @@ namespace Lunex {
 		void Serialize(const std::string& filepath);
 		bool Deserialize(const std::string& filepath);
 		
+		// ========== PARTS (undo history, save games) ==========
+		static std::string EntityToText(Entity entity);
+		// `yaml`: a document with an "Entities" list. Global settings are not touched
+		static bool DeserializeEntities(const Ref<Scene>& scene, const std::string& yaml);
+
 		// ========== BINARY FORMAT (Future) ==========
 		void SerializeRuntime(const std::string& filepath);
 		bool DeserializeRuntime(const std::string& filepath);

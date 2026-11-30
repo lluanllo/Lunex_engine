@@ -22,6 +22,8 @@
 #include "Scene/Systems/AnimationSystem.h"
 #include "Scene/Systems/ParticleSystem.h"
 #include "Scene/Systems/BlueprintSystem.h"
+#include "Scene/Systems/ClothSystem.h"
+#include "Scene/Systems/UISystem.h"
 #include "Core/FrameProfiler.h"
 
 #include <glm/glm.hpp>
@@ -84,6 +86,11 @@ namespace Lunex {
 		auto particleSystem = std::make_unique<ParticleSystem>();
 		particleSystem->OnAttach(m_Context);
 		m_Systems.push_back(std::move(particleSystem));
+
+		// Cloth System (priority: 300) - after physics: collides with the stepped bodies
+		auto clothSystem = std::make_unique<ClothSystem>();
+		clothSystem->OnAttach(m_Context);
+		m_Systems.push_back(std::move(clothSystem));
 
 		// Render System (priority: 1000)
 		auto renderSystem = std::make_unique<SceneRenderSystem>();
@@ -213,6 +220,8 @@ namespace Lunex {
 
 	void Scene::OnRuntimeStart() {
 		m_Context.Mode = SceneMode::Play;
+		s_TimeScale = 1.0f;
+		s_QuitRequested = false;
 		
 		// Start all AAA systems (Script, Physics2D, Physics3D, Render)
 		for (auto& system : m_Systems) {
@@ -253,7 +262,7 @@ namespace Lunex {
 
 	void Scene::OnUpdateRuntime(Timestep ts) {
 		// Update all AAA systems (Script, Physics2D, Physics3D)
-		UpdateSystems(ts, SceneMode::Play);
+		UpdateSystems(Timestep(static_cast<float>(ts) * s_TimeScale), SceneMode::Play);
 
 		// Get render system and render with runtime camera
 		Camera* mainCamera = nullptr;
@@ -533,6 +542,21 @@ namespace Lunex {
 
 	template<>
 	void Scene::OnComponentAdded<BlueprintComponent>(Entity entity, BlueprintComponent& component) {
+	}
+
+	template<>
+	void Scene::OnComponentAdded<ClothComponent>(Entity entity, ClothComponent& component) {
+		// The simulated mesh is shown through the Mesh / Material components
+		if (!entity.HasComponent<MeshComponent>()) entity.AddComponent<MeshComponent>();
+		if (!entity.HasComponent<MaterialComponent>()) entity.AddComponent<MaterialComponent>();
+	}
+
+	template<>
+	void Scene::OnComponentAdded<JointComponent>(Entity entity, JointComponent& component) {
+	}
+
+	template<>
+	void Scene::OnComponentAdded<UIElementComponent>(Entity entity, UIElementComponent& component) {
 	}
 
 	// ========================================

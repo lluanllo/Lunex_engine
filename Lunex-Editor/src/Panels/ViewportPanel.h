@@ -35,6 +35,12 @@ namespace Lunex {
 		ViewportPanel() = default;
 		~ViewportPanel() = default;
 
+		// Scene whose interface is drawn over the image
+		void SetScene(const Ref<Scene>& scene) { m_Scene = scene; }
+		bool ShowGameUI = true;     // also while editing
+		// The last click started on a UI element being edited
+		bool IsEditingUI() const { return m_EditingUI; }
+
 		void OnImGuiRender(
 			Ref<Framebuffer> framebuffer, 
 			Ref<Framebuffer> cameraPreviewFramebuffer,
@@ -77,6 +83,7 @@ namespace Lunex {
 		// Render helpers
 		void RenderFramebufferImage(Ref<Framebuffer> framebuffer);
 		void HandleDragDrop();
+		void RenderGameUI(SceneHierarchyPanel& hierarchyPanel, Entity selectedEntity, SceneState sceneState);
 		void RenderGizmos(
 			SceneHierarchyPanel& hierarchyPanel,
 			const EditorCamera& editorCamera,
@@ -88,6 +95,10 @@ namespace Lunex {
 		void RenderNavigationGizmo(EditorCamera& camera);
 		
 	private:
+		Ref<Scene> m_Scene;
+		bool m_EditingUI = false;
+		int m_UIDrag = 0;   // 1 move, 2 resize
+
 		// Viewport state
 		bool m_ViewportFocused = false;
 		bool m_ViewportHovered = false;

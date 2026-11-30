@@ -1471,6 +1471,168 @@ namespace Lunex {
 	// Serialized fields of ParticleSystemComponent (enums are handled separately)
 #define LNX_PARTICLE_FIELDS(F) 	F(PlayOnStart) F(PreviewInEditor) F(Looping) F(Duration) F(Rate) F(Burst) F(MaxParticles) F(WorldSpace) 	F(ShapeRadius) F(BoxSize) F(ConeAngle) F(Lifetime) F(Speed) F(StartSize) F(EndSizeScale) F(AngularSpeed) 	F(StartColor) F(EndColor) F(GravityScale) F(Drag) F(CollideWithGround) F(GroundHeight) F(Bounce) 	F(TexturePath) F(MeshPath) F(MaterialPath) F(PrefabPath) F(AdditiveBlend) F(ParticleMass)
 
+	// ========================================================================
+	// CLOTH
+	// ========================================================================
+
+	struct ClothRuntime;
+
+	// Simulated cloth (ClothSystem). Generates its own grid or simulates the entity's mesh.
+	struct ClothComponent {
+		enum class PinMode { None = 0, TopEdge, TopCorners, LeftEdge, FourCorners, AllEdges };
+
+		// ---- Shape ----
+		bool GenerateGrid = true;          // false: simulate the mesh of the Mesh component
+		glm::vec2 Size{ 2.0f, 2.0f };
+		int SegmentsX = 32, SegmentsY = 32;
+		// ---- Pins ----
+		PinMode Pins = PinMode::TopEdge;
+		uint64_t PinTarget = 0;            // pinned points follow this entity (0 = this one)
+		// ---- Material ----
+		float Mass = 1.0f;                 // whole cloth, kg
+		float StretchCompliance = 0.0f;    // 0 = does not stretch
+		float BendCompliance = 0.0005f;    // higher = softer folds
+		float Damping = 0.4f;
+		float Thickness = 0.03f;
+		float Friction = 0.4f;
+		// ---- Forces ----
+		float GravityScale = 1.0f;
+		glm::vec3 Wind{ 0.0f };
+		float WindTurbulence = 0.5f;
+		float AirDrag = 0.6f;
+		// ---- Collisions ----
+		bool PushBodies = true;            // dynamic rigid bodies feel the cloth
+		bool SelfCollision = false;
+		// ---- Tearing ----
+		bool Tearable = false;
+		float TearStretch = 1.6f;          // edge length / rest length that breaks it
+		// ---- Quality ----
+		int Substeps = 10;
+
+		std::shared_ptr<ClothRuntime> Runtime;   // not serialized, not copied
+		Ref<Model> Preview;                      // edit mode grid
+		glm::vec4 PreviewKey{ 0.0f };
+
+		ClothComponent() = default;
+		ClothComponent(const ClothComponent& o) { *this = o; }
+		ClothComponent& operator=(const ClothComponent& o) {
+			GenerateGrid = o.GenerateGrid; Size = o.Size; SegmentsX = o.SegmentsX; SegmentsY = o.SegmentsY; Pins = o.Pins; PinTarget = o.PinTarget;
+			Mass = o.Mass; StretchCompliance = o.StretchCompliance; BendCompliance = o.BendCompliance; Damping = o.Damping; Thickness = o.Thickness;
+			Friction = o.Friction; GravityScale = o.GravityScale; Wind = o.Wind; WindTurbulence = o.WindTurbulence; AirDrag = o.AirDrag;
+			PushBodies = o.PushBodies; SelfCollision = o.SelfCollision; Tearable = o.Tearable; TearStretch = o.TearStretch; Substeps = o.Substeps;
+			Runtime.reset();
+			return *this;
+		}
+	};
+#define LNX_CLOTH_FIELDS(F) F(GenerateGrid) F(Size) F(SegmentsX) F(SegmentsY) F(PinTarget) F(Mass) F(StretchCompliance) F(BendCompliance) F(Damping) F(Thickness) F(Friction) \
+	F(GravityScale) F(Wind) F(WindTurbulence) F(AirDrag) F(PushBodies) F(SelfCollision) F(Tearable) F(TearStretch) F(Substeps)
+
+	// ========================================================================
+	// JOINT (physics constraint between two rigid bodies, optionally breakable)
+	// ========================================================================
+
+	struct JointComponent {
+		enum class JointType { Fixed = 0, BallSocket, Hinge, Slider, Spring, Rope };
+		JointType Type = JointType::Fixed;
+		uint64_t ConnectedEntity = 0;             // 0 = the world
+		glm::vec3 Anchor{ 0.0f };                 // local to this entity (unscaled)
+		glm::vec3 Axis{ 0.0f, 1.0f, 0.0f };       // hinge / slider axis, local
+		bool UseLimits = false;
+		float LowerLimit = -45.0f;                // degrees (hinge, ball) or meters (slider)
+		float UpperLimit = 45.0f;
+		bool UseMotor = false;
+		float MotorSpeed = 90.0f;                 // degrees/s or m/s
+		float MotorForce = 10.0f;
+		float Stiffness = 100.0f;                 // spring, N/m
+		float SpringDamping = 2.0f;
+		float RopeLength = 0.0f;                  // 0 = distance at start
+		bool CollideConnected = false;
+		bool Breakable = false;
+		float BreakForce = 500.0f;                // newtons
+
+		// Runtime (not serialized, not copied)
+		void* Runtime = nullptr;                  // btTypedConstraint
+		bool Broken = false;
+		bool Created = false;
+		bool BrokeThisFrame = false;
+		bool BreakRequested = false;              // BreakJoint() from a script
+		float RuntimeLength = 0.0f;
+		glm::vec3 RuntimeAnchorB{ 0.0f };         // rope: anchor in the other body's space
+
+		JointComponent() = default;
+		JointComponent(const JointComponent& o) { *this = o; }
+		JointComponent& operator=(const JointComponent& o) {
+			Type = o.Type; ConnectedEntity = o.ConnectedEntity; Anchor = o.Anchor; Axis = o.Axis; UseLimits = o.UseLimits; LowerLimit = o.LowerLimit;
+			UpperLimit = o.UpperLimit; UseMotor = o.UseMotor; MotorSpeed = o.MotorSpeed; MotorForce = o.MotorForce; Stiffness = o.Stiffness;
+			SpringDamping = o.SpringDamping; RopeLength = o.RopeLength; CollideConnected = o.CollideConnected; Breakable = o.Breakable; BreakForce = o.BreakForce;
+			Runtime = nullptr; Broken = o.Broken; Created = false; BrokeThisFrame = false; BreakRequested = false; RuntimeLength = 0.0f;
+			return *this;
+		}
+	};
+#define LNX_JOINT_FIELDS(F) F(ConnectedEntity) F(Anchor) F(Axis) F(UseLimits) F(LowerLimit) F(UpperLimit) F(UseMotor) F(MotorSpeed) F(MotorForce) F(Stiffness) \
+	F(SpringDamping) F(RopeLength) F(CollideConnected) F(Breakable) F(BreakForce) F(Broken)
+
+	// ========================================================================
+	// GAME UI
+	// ========================================================================
+
+	// Widget of the in-game interface (UISystem). Positions and sizes are pixels of a 1920x1080
+	// screen, scaled to the viewport. Children are laid out inside the rect of their parent.
+	struct UIElementComponent {
+		enum class ElementType { Panel = 0, Text, Image, Button, Toggle, Slider, ProgressBar, InputField };
+		enum class AnchorPreset { TopLeft = 0, Top, TopRight, Left, Center, Right, BottomLeft, Bottom, BottomRight, Stretch };
+		enum class ClickAction { None = 0, LoadScene, Pause, Resume, QuitGame, SaveGame, LoadGame, ShowElement, HideElement, ToggleElement };
+
+		ElementType Type = ElementType::Panel;
+		AnchorPreset Anchor = AnchorPreset::Center;
+		glm::vec2 Position{ 0.0f };                // offset from the anchor (Stretch: margins left/top)
+		glm::vec2 Size{ 300.0f, 80.0f };           // (Stretch: margins right/bottom)
+		int Order = 0;
+		bool Visible = true;
+		bool Interactable = true;
+
+		std::string Text;
+		float FontSize = 32.0f;
+		int TextAlign = 1;                         // 0 left, 1 center, 2 right
+		glm::vec4 TextColor{ 1.0f };
+
+		glm::vec4 Color{ 0.10f, 0.11f, 0.13f, 0.85f };
+		glm::vec4 HoverColor{ 0.20f, 0.22f, 0.26f, 0.95f };
+		glm::vec4 PressedColor{ 0.06f, 0.07f, 0.08f, 0.95f };
+		glm::vec4 AccentColor{ 0.95f, 0.55f, 0.15f, 1.0f };   // fill of sliders / bars / toggles
+		float Rounding = 10.0f;
+		float BorderSize = 0.0f;
+		glm::vec4 BorderColor{ 1.0f, 1.0f, 1.0f, 0.4f };
+		std::string ImagePath;
+
+		float Value = 0.5f, MinValue = 0.0f, MaxValue = 1.0f;
+		bool Checked = false;
+
+		// Without scripts: what a click does
+		ClickAction Action = ClickAction::None;
+		std::string ActionTarget;                  // scene path, save slot or element name
+
+		// Runtime (not serialized, not copied)
+		bool Hovered = false, Pressed = false, Clicked = false, Changed = false, Focused = false;
+		glm::vec4 Rect{ 0.0f };                    // last screen rect (x, y, w, h)
+		Ref<Texture2D> RuntimeImage;
+		std::string LoadedImage;
+
+		UIElementComponent() = default;
+		UIElementComponent(const UIElementComponent& o) { *this = o; }
+		UIElementComponent& operator=(const UIElementComponent& o) {
+			Type = o.Type; Anchor = o.Anchor; Position = o.Position; Size = o.Size; Order = o.Order; Visible = o.Visible; Interactable = o.Interactable;
+			Text = o.Text; FontSize = o.FontSize; TextAlign = o.TextAlign; TextColor = o.TextColor; Color = o.Color; HoverColor = o.HoverColor;
+			PressedColor = o.PressedColor; AccentColor = o.AccentColor; Rounding = o.Rounding; BorderSize = o.BorderSize; BorderColor = o.BorderColor;
+			ImagePath = o.ImagePath; Value = o.Value; MinValue = o.MinValue; MaxValue = o.MaxValue; Checked = o.Checked; Action = o.Action; ActionTarget = o.ActionTarget;
+			Hovered = Pressed = Clicked = Changed = Focused = false;
+			RuntimeImage = o.RuntimeImage; LoadedImage = o.LoadedImage;
+			return *this;
+		}
+	};
+#define LNX_UI_FIELDS(F) F(Position) F(Size) F(Order) F(Visible) F(Interactable) F(Text) F(FontSize) F(TextAlign) F(TextColor) F(Color) F(HoverColor) F(PressedColor) \
+	F(AccentColor) F(Rounding) F(BorderSize) F(BorderColor) F(ImagePath) F(Value) F(MinValue) F(MaxValue) F(Checked) F(ActionTarget)
+
 	template<typename... Component>
 	struct ComponentGroup
 	{
@@ -1485,5 +1647,5 @@ namespace Lunex {
 		MeshCollider3DComponent, CharacterController3DComponent,
 		MeshComponent, MaterialComponent, LightComponent, TextureComponent, ScriptComponent,
 		RelationshipComponent, EnvironmentComponent, AnimatorComponent, GroupComponent,
-		ParticleSystemComponent, BlueprintComponent>;
+		ParticleSystemComponent, BlueprintComponent, ClothComponent, JointComponent, UIElementComponent>;
 }

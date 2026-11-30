@@ -4,7 +4,6 @@
 #include "../Panels/SceneHierarchyPanel.h"
 #include "../Panels/PropertiesPanel.h"
 #include "../Panels/ContentBrowserPanel.h"
-#include "../Panels/MaterialEditorPanel.h"
 #include "../Panels/MaterialGraphPanel.h"
 #include "../Panels/TimelinePanel.h"
 #include "../Panels/BlueprintEditorPanel.h"
@@ -63,6 +62,12 @@ namespace Lunex {
 			
 			// Scene management
 			void NewScene();
+			void ProcessGameRequests();        // UI actions, load game, quit
+			void SwapRuntimeScene(const Ref<Scene>& next, const std::string& loadedSlot = "");
+			std::filesystem::path ResolveScenePath(const std::string& path) const;
+			void UpdateUndoHistory();
+			bool m_ShowHistory = false;
+			void OpenMaterialNodes(const Ref<MaterialAsset>& material);
 			void OpenScene();
 			void OpenScene(const std::filesystem::path& path);
 			void SaveScene();
@@ -143,7 +148,6 @@ namespace Lunex {
 			SceneHierarchyPanel m_SceneHierarchyPanel;
 			PropertiesPanel m_PropertiesPanel;
 			ContentBrowserPanel m_ContentBrowserPanel;
-			MaterialEditorPanel m_MaterialEditorPanel;
 			MaterialGraphPanel m_MaterialGraphPanel;
 			TimelinePanel m_TimelinePanel;
 			BlueprintEditorPanel m_BlueprintEditorPanel;

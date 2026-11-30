@@ -40,6 +40,7 @@ layout (binding = 3) uniform sampler2D gPositionSpecular;
 layout (binding = 4) uniform sampler2D gDepth;
 layout (binding = 5) uniform sampler2D gSubsurface;   // color.rgb + amount
 layout (binding = 6) uniform sampler2D gCoatSheen;    // coat, coat roughness, sheen, sheen roughness
+layout (binding = 7) uniform sampler2D gAnisotropy;   // tangent * 0.5 + 0.5, amount
 
 // ============ CAMERA UBO ============
 layout(std140, binding = 0) uniform Camera {
@@ -176,6 +177,29 @@ float Diffuse_Burley(float NdotV, float NdotL, float LdotH, float roughness) {
 	float lightScatter = 1.0 + (f90 - 1.0) * pow(1.0 - NdotL, 5.0);
 	float viewScatter = 1.0 + (f90 - 1.0) * pow(1.0 - NdotV, 5.0);
 	return lightScatter * viewScatter / PI;
+}
+
+float g_Aniso = 0.0;
+vec3 g_AnisoTangent = vec3(1.0, 0.0, 0.0);
+// Anisotropic GGX (Burley): highlight stretched along T. Returns D * V
+float AnisoDV(vec3 N, vec3 V, vec3 L, vec3 H, float NdotV, float NdotL, float NdotH, float roughness, float aniso, vec3 T) {
+	vec3 B = cross(N, T);
+	float a = roughness * roughness;
+	float aspect = sqrt(1.0 - 0.9 * aniso);
+	float ax = max(a / aspect, 0.002), ay = max(a * aspect, 0.002);
+	float TdotH = dot(T, H), BdotH = dot(B, H);
+	float f = TdotH * TdotH / (ax * ax) + BdotH * BdotH / (ay * ay) + NdotH * NdotH;
+	float D = 1.0 / (PI * ax * ay * f * f);
+	float lv = NdotL * length(vec3(ax * dot(T, V), ay * dot(B, V), NdotV));
+	float ll = NdotV * length(vec3(ax * dot(T, L), ay * dot(B, L), NdotL));
+	return D * 0.5 / max(lv + ll, 1e-5);
+}
+// Reflection of the environment: normal bent so that it stretches across the tangent
+vec3 AnisoReflect(vec3 N, vec3 V, float roughness, float aniso, vec3 T) {
+	vec3 B = cross(N, T);
+	vec3 bent = cross(cross(B, V), B);
+	float k = aniso * clamp(5.0 * roughness, 0.0, 1.0) * 0.85;
+	return reflect(-V, dot(bent, bent) > 1e-6 ? normalize(mix(N, normalize(bent), k)) : N);
 }
 
 // Box area light (emissive meshes). E: irradiance per unit radiance at P (horizon aware); specular through
@@ -590,7 +614,7 @@ vec3 CalculateDirectLighting(vec3 N, vec3 V, vec3 F0, vec3 albedo, float metalli
 			float NdotLs = max(dot(N, b.Ls), 0.0);
 			vec3 Fb = F_Schlick(max(dot(V, Hb), 0.0), F0);
 			Lo += (1.0 - Fb) * (1.0 - metallic) * albedo / PI * b.E * Le;
-			if (NdotLs > 0.0) Lo += D_GGX(max(dot(N, Hb), 0.0), b.SpecRough) * V_SmithGGXCorrelated(NdotV, NdotLs, b.SpecRough) * Fb * b.Spec * NdotLs * Le;
+			if (NdotLs > 0.0) Lo += (g_Aniso > 0.0 ? AnisoDV(N, V, b.Ls, Hb, NdotV, NdotLs, max(dot(N, Hb), 0.0), b.SpecRough, g_Aniso, g_AnisoTangent) : D_GGX(max(dot(N, Hb), 0.0), b.SpecRough) * V_SmithGGXCorrelated(NdotV, NdotLs, b.SpecRough)) * Fb * b.Spec * NdotLs * Le;
 			continue;
 		}
 		
@@ -615,7 +639,7 @@ vec3 CalculateDirectLighting(vec3 N, vec3 V, vec3 F0, vec3 albedo, float metalli
 		float D = D_GGX(NdotH, roughness);
 		float V_term = V_SmithGGXCorrelated(NdotV, NdotL, roughness);
 		vec3 F = F_Schlick(VdotH, F0);
-		vec3 spec = D * V_term * F;
+		vec3 spec = (g_Aniso > 0.0 ? AnisoDV(N, V, L, H, NdotV, NdotL, NdotH, roughness, g_Aniso, g_AnisoTangent) : D * V_term) * F;
 		
 		vec3 kS = F;
 		vec3 kD = (1.0 - kS) * (1.0 - metallic);
@@ -645,10 +669,10 @@ vec3 CalculateIBLAmbient(vec3 N, vec3 V, vec3 F0, vec3 albedo, float metallic, f
 	vec3 irradiance = texture(u_IrradianceMap, rotatedN).rgb;
 	vec3 diffuseIBL = irradiance * albedo * kD;
 	
-	vec3 R = reflect(-V, N);
+	vec3 R = g_Aniso > 0.0 ? AnisoReflect(N, V, roughness, g_Aniso, g_AnisoTangent) : reflect(-V, N);
 	vec3 rotatedR = vec3(cosR * R.x - sinR * R.z, R.y, sinR * R.x + cosR * R.z);
-	
-	float lod = roughness * MAX_REFLECTION_LOD;
+
+	float lod= roughness * MAX_REFLECTION_LOD;
 	vec3 prefilteredColor = textureLod(u_PrefilteredMap, rotatedR, lod).rgb;
 	vec2 brdf = texture(u_BRDFLUT, vec2(NdotV, roughness)).rg;
 	vec3 specularIBL = prefilteredColor * (F * brdf.x + brdf.y);
@@ -729,6 +753,13 @@ void main() {
 	vec4 coatSheen = texture(gCoatSheen, v_TexCoords);
 	g_CoatWeight = coatSheen.r; g_CoatRoughness = coatSheen.g;
 	g_SheenWeight = coatSheen.b; g_SheenRoughness = coatSheen.a;
+	vec4 anisotropy = texture(gAnisotropy, v_TexCoords);
+	g_Aniso = anisotropy.a > 0.004 ? anisotropy.a : 0.0;
+	if (g_Aniso > 0.0) {
+		vec3 t = anisotropy.rgb * 2.0 - 1.0;
+		t -= N * dot(N, t);
+		g_AnisoTangent = dot(t, t) > 1e-4 ? normalize(t) : normalize(cross(N, abs(N.y) < 0.99 ? vec3(0.0, 1.0, 0.0) : vec3(1.0, 0.0, 0.0)));
+	}
 	vec3 directLighting = CalculateDirectLighting(N, V, F0, albedo, metallic, roughness, fragPos, ao, viewDepth,
 	                                              subsurface.rgb, subsurface.a);
 	

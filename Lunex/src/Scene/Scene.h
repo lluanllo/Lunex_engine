@@ -67,6 +67,16 @@ namespace Lunex {
 			std::vector<Entity> GetChildren(Entity entity);
 			bool IsAncestorOf(Entity potentialAncestor, Entity entity);
 			Entity GetEntityByUUID(UUID uuid);
+
+			// Game time: 0 = paused. Back to 1 whenever a game starts
+			static void SetTimeScale(float scale) { s_TimeScale = scale < 0.0f ? 0.0f : scale; }
+			static float GetTimeScale() { return s_TimeScale; }
+			// The running game asked to end (menu "Quit")
+			static void RequestQuit() { s_QuitRequested = true; }
+			static bool ConsumeQuitRequest() { const bool q = s_QuitRequested; s_QuitRequested = false; return q; }
+			static inline float s_TimeScale = 1.0f;
+			static inline bool s_QuitRequested = false;
+
 			glm::mat4 GetWorldTransform(Entity entity);
 			bool IsEntityValid(Entity entity) const;
 			

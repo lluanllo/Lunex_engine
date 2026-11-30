@@ -68,6 +68,14 @@ namespace Lunex {
 		const glm::vec3& GetAABBMin() const { return m_AABBMin; }
 		const glm::vec3& GetAABBMax() const { return m_AABBMax; }
 
+		// Meshes rewritten every frame (cloth). Vertex / index counts stay the same
+		void SetDynamic() { m_Dynamic = true; }
+		bool IsDynamic() const { return m_Dynamic; }
+		void UpdateVertices(std::vector<Vertex>&& vertices);
+		void UpdateIndices(std::vector<uint32_t>&& indices);
+		uint64_t GetVertexVersion() const { return m_VertexVersion; }
+		uint64_t GetIndexVersion() const { return m_IndexVersion; }
+
 		// Skinning data (second vertex buffer, attribute locations 6 = bone ids, 7 = weights)
 		void SetBoneData(const std::vector<glm::ivec4>& boneIDs, const std::vector<glm::vec4>& boneWeights);
 		bool IsSkinned() const { return m_Skinned; }
@@ -95,6 +103,8 @@ namespace Lunex {
 		std::vector<glm::ivec4> m_BoneIDs;
 		std::vector<glm::vec4> m_BoneWeights;
 		bool m_Skinned = false;
+		bool m_Dynamic = false;
+		uint64_t m_VertexVersion = 1, m_IndexVersion = 1;
 
 		glm::vec3 m_AABBMin = glm::vec3(0.0f);
 		glm::vec3 m_AABBMax = glm::vec3(0.0f);

@@ -124,6 +124,8 @@ namespace Lunex {
 	{
 	}
 	
+	static void ReadEntities(const Ref<Scene>& scene, const YAML::Node& entities);
+
 	static void SerializeEntity(YAML::Emitter& out, Entity entity) {
 		LNX_ASSERT(entity.HasComponent<IDComponent>());
 		out << YAML::BeginMap; // Entity
@@ -200,6 +202,38 @@ namespace Lunex {
 		if (entity.HasComponent<BlueprintComponent>()) {
 			out << YAML::Key << "BlueprintComponent" << YAML::BeginMap;
 			out << YAML::Key << "Blueprint" << YAML::Value << entity.GetComponent<BlueprintComponent>().BlueprintPath;
+			out << YAML::EndMap;
+		}
+
+		if (entity.HasComponent<ClothComponent>()) {
+			auto& c = entity.GetComponent<ClothComponent>();
+			out << YAML::Key << "ClothComponent" << YAML::BeginMap;
+#define LNX_EMIT_FIELD(name) out << YAML::Key << #name << YAML::Value << c.name;
+			LNX_CLOTH_FIELDS(LNX_EMIT_FIELD)
+#undef LNX_EMIT_FIELD
+			out << YAML::Key << "Pins" << YAML::Value << static_cast<int>(c.Pins);
+			out << YAML::EndMap;
+		}
+
+		if (entity.HasComponent<JointComponent>()) {
+			auto& c = entity.GetComponent<JointComponent>();
+			out << YAML::Key << "JointComponent" << YAML::BeginMap;
+#define LNX_EMIT_FIELD(name) out << YAML::Key << #name << YAML::Value << c.name;
+			LNX_JOINT_FIELDS(LNX_EMIT_FIELD)
+#undef LNX_EMIT_FIELD
+			out << YAML::Key << "Type" << YAML::Value << static_cast<int>(c.Type);
+			out << YAML::EndMap;
+		}
+
+		if (entity.HasComponent<UIElementComponent>()) {
+			auto& c = entity.GetComponent<UIElementComponent>();
+			out << YAML::Key << "UIElementComponent" << YAML::BeginMap;
+#define LNX_EMIT_FIELD(name) out << YAML::Key << #name << YAML::Value << c.name;
+			LNX_UI_FIELDS(LNX_EMIT_FIELD)
+#undef LNX_EMIT_FIELD
+			out << YAML::Key << "Type" << YAML::Value << static_cast<int>(c.Type);
+			out << YAML::Key << "Anchor" << YAML::Value << static_cast<int>(c.Anchor);
+			out << YAML::Key << "Action" << YAML::Value << static_cast<int>(c.Action);
 			out << YAML::EndMap;
 		}
 
@@ -838,10 +872,25 @@ namespace Lunex {
 			LNX_LOG_INFO("No global shadow data found, using defaults");
 		}
 		
+		ReadEntities(m_Scene, data["Entities"]);
+		return true;
+	}
+
+	std::string SceneSerializer::EntityToText(Entity entity) {
+		YAML::Emitter out;
+		SerializeEntity(out, entity);
+		return out.c_str();
+	}
+
+	bool SceneSerializer::DeserializeEntities(const Ref<Scene>& scene, const std::string& yaml) {
+		try { ReadEntities(scene, YAML::Load(yaml)["Entities"]); }
+		catch (const YAML::Exception& e) { LNX_LOG_ERROR("Entities: {0}", e.what()); return false; }
+		return true;
+	}
+
+	static void ReadEntities(const Ref<Scene>& scene, const YAML::Node& entities) {
 		std::unordered_set<uint64_t> seenIds;
-		
-		auto entities = data["Entities"];
-		if (entities) {
+		{
 			for (auto entity : entities) {
 			 uint64_t uuid = entity["Entity"].as<uint64_t>();
 				
@@ -864,7 +913,7 @@ namespace Lunex {
 				
 				LNX_LOG_TRACE("Deserialized entity with ID = {0}, name = {1}", uuid, name);
 				
-				Entity deserializedEntity = m_Scene->CreateEntityWithUUID(uuid, name);
+				Entity deserializedEntity = scene->CreateEntityWithUUID(uuid, name);
 				
 				auto transformComponent = entity["TransformComponent"];
 				if (transformComponent) {
@@ -913,6 +962,35 @@ namespace Lunex {
 				if (auto blueprint = entity["BlueprintComponent"]) {
 					auto& bp = deserializedEntity.AddOrReplaceComponent<BlueprintComponent>();
 					if (blueprint["Blueprint"]) bp.BlueprintPath = blueprint["Blueprint"].as<std::string>();
+				}
+
+				if (auto node = entity["ClothComponent"]) {
+					auto& c = deserializedEntity.AddOrReplaceComponent<ClothComponent>();
+#define LNX_READ_FIELD(name) if (node[#name]) { try { c.name = node[#name].as<std::decay_t<decltype(c.name)>>(); } \
+	catch (const YAML::Exception&) { LNX_LOG_WARN("ClothComponent: field '{0}' has the wrong type, using the default", #name); } }
+					LNX_CLOTH_FIELDS(LNX_READ_FIELD)
+#undef LNX_READ_FIELD
+					if (node["Pins"]) c.Pins = static_cast<ClothComponent::PinMode>(node["Pins"].as<int>());
+				}
+
+				if (auto node = entity["JointComponent"]) {
+					auto& c = deserializedEntity.AddOrReplaceComponent<JointComponent>();
+#define LNX_READ_FIELD(name) if (node[#name]) { try { c.name = node[#name].as<std::decay_t<decltype(c.name)>>(); } \
+	catch (const YAML::Exception&) { LNX_LOG_WARN("JointComponent: field '{0}' has the wrong type, using the default", #name); } }
+					LNX_JOINT_FIELDS(LNX_READ_FIELD)
+#undef LNX_READ_FIELD
+					if (node["Type"]) c.Type = static_cast<JointComponent::JointType>(node["Type"].as<int>());
+				}
+
+				if (auto node = entity["UIElementComponent"]) {
+					auto& c = deserializedEntity.AddOrReplaceComponent<UIElementComponent>();
+#define LNX_READ_FIELD(name) if (node[#name]) { try { c.name = node[#name].as<std::decay_t<decltype(c.name)>>(); } \
+	catch (const YAML::Exception&) { LNX_LOG_WARN("UIElementComponent: field '{0}' has the wrong type, using the default", #name); } }
+					LNX_UI_FIELDS(LNX_READ_FIELD)
+#undef LNX_READ_FIELD
+					if (node["Type"]) c.Type = static_cast<UIElementComponent::ElementType>(node["Type"].as<int>());
+					if (node["Anchor"]) c.Anchor = static_cast<UIElementComponent::AnchorPreset>(node["Anchor"].as<int>());
+					if (node["Action"]) c.Action = static_cast<UIElementComponent::ClickAction>(node["Action"].as<int>());
 				}
 
 				if (auto particles = entity["ParticleSystemComponent"]) {
@@ -1067,7 +1145,7 @@ namespace Lunex {
 
 				auto meshComponent = entity["MeshComponent"];
 				if (meshComponent) {
-					auto& mc = deserializedEntity.AddComponent<MeshComponent>();
+					auto& mc = deserializedEntity.AddOrReplaceComponent<MeshComponent>();   // (a cloth already added it)
 					mc.Type = (ModelType)meshComponent["Type"].as<int>();
 					mc.Color = meshComponent["Color"].as<glm::vec4>();
 					
@@ -1430,7 +1508,5 @@ namespace Lunex {
 				}
 			}
 		}
-		
-		return true;
 	}
 }

@@ -181,8 +181,9 @@ namespace Lunex {
 		using namespace UI;
 		
 		if (BeginMenu("Edit")) {
-			MenuItem("Undo", "Ctrl+Z", false, false);
-			MenuItem("Redo", "Ctrl+Y", false, false);
+			if (MenuItem("Undo", "Ctrl+Z", false, CanUndo && CanUndo()) && OnUndo) OnUndo();
+			if (MenuItem("Redo", "Ctrl+Y", false, CanRedo && CanRedo()) && OnRedo) OnRedo();
+			if (MenuItem("History") && OnOpenHistory) OnOpenHistory();
 			Separator();
 			MenuItem("Cut", "Ctrl+X", false, false);
 			MenuItem("Copy", "Ctrl+C", false, false);

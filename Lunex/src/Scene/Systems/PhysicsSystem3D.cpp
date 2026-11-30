@@ -37,13 +37,22 @@ namespace Lunex {
 		InitializePhysics();
 		CreateRigidBodies();
 		m_Context->Registry->on_destroy<Rigidbody3DComponent>().connect<&PhysicsSystem3D::OnRigidbodyDestroyed>(this);
+		m_Context->Registry->on_destroy<JointComponent>().connect<&PhysicsSystem3D::OnJointDestroyed>(this);
+		// Ropes are solved before every substep
+		PhysicsCore::Get().GetWorld()->GetDynamicsWorld()->setInternalTickCallback(
+			[](btDynamicsWorld* world, btScalar dt) { static_cast<PhysicsSystem3D*>(world->getWorldUserInfo())->SolveRopes(dt); }, this, true);
+		CreatePendingJoints();
 		
 		LNX_LOG_INFO("PhysicsSystem3D started (mode: {0})", SceneModeToString(mode));
 	}
 
 	void PhysicsSystem3D::OnRuntimeStop() {
-		if (m_Context && m_Context->Registry)
+		if (m_Context && m_Context->Registry) {
 			m_Context->Registry->on_destroy<Rigidbody3DComponent>().disconnect<&PhysicsSystem3D::OnRigidbodyDestroyed>(this);
+			m_Context->Registry->on_destroy<JointComponent>().disconnect<&PhysicsSystem3D::OnJointDestroyed>(this);
+			if (m_Initialized)
+				for (auto e : m_Context->Registry->view<JointComponent>()) DestroyJoint(m_Context->Registry->get<JointComponent>(e));
+		}
 		CleanupRuntimeBodies();
 		ShutdownPhysics();
 		
@@ -54,6 +63,7 @@ namespace Lunex {
 		if (!IsActiveInMode(mode) || !m_Initialized) return;
 
 		CreatePendingBodies();
+		CreatePendingJoints();
 
 		// Apply transform edits made by scripts / editor since the last step
 		PushTransformsToPhysics();
@@ -65,6 +75,8 @@ namespace Lunex {
 			m_Settings.FixedTimestep
 		);
 		
+		UpdateBrokenJoints();
+
 		// Clamp velocities for stability
 		ClampVelocities();
 		
@@ -158,7 +170,8 @@ namespace Lunex {
 	}
 
 	void PhysicsSystem3D::OnRigidbodyDestroyed(entt::registry& registry, entt::entity e) {
-		// Entity destroyed while running: its body must leave the world with it
+		// Entity destroyed while running: its body must leave the world with it (and the joints that use it)
+		if (m_Initialized) DestroyJointsOf(e);
 		if (m_Initialized) DestroyBody(registry.get<Rigidbody3DComponent>(e));
 	}
 
@@ -293,6 +306,188 @@ namespace Lunex {
 }
 	}
 
+	// ========================================================================
+	// JOINTS
+	// ========================================================================
+
+	static btRigidBody* RawBody(entt::registry& registry, entt::entity e) {
+		auto* rb = registry.try_get<Rigidbody3DComponent>(e);
+		return rb && rb->RuntimeBody ? static_cast<RigidBodyComponent*>(rb->RuntimeBody)->GetRigidBody() : nullptr;
+	}
+
+	void* PhysicsSystem3D::BodyOf(uint64_t uuid) const {
+		auto it = m_JointLookup.find(uuid);
+		if (it == m_JointLookup.end() || !m_Context->Registry->valid(it->second)) return nullptr;
+		return RawBody(*m_Context->Registry, it->second);
+	}
+
+	void PhysicsSystem3D::CreatePendingJoints() {
+		auto& registry = *m_Context->Registry;
+		auto view = registry.view<JointComponent, TransformComponent>();
+		m_JointLookup.clear();
+		if (view.begin() == view.end()) return;
+		for (auto e : registry.view<IDComponent, Rigidbody3DComponent>()) m_JointLookup[static_cast<uint64_t>(registry.get<IDComponent>(e).ID)] = e;
+
+		for (auto e : view) {
+			auto& joint = view.get<JointComponent>(e);
+			joint.BrokeThisFrame = false;
+			if (joint.Created || joint.Broken) continue;
+			btRigidBody* a = RawBody(registry, e);
+			btRigidBody* b = joint.ConnectedEntity ? static_cast<btRigidBody*>(BodyOf(joint.ConnectedEntity)) : &btTypedConstraint::getFixedBody();
+			if (!a || !b || a == b) continue;   // needs a Rigidbody 3D on both sides
+
+			const glm::vec3 scale = view.get<TransformComponent>(e).Scale;
+			const btVector3 pivotA(joint.Anchor.x * scale.x, joint.Anchor.y * scale.y, joint.Anchor.z * scale.z);
+			const btTransform xfA = a->getWorldTransform(), xfB = b->getWorldTransform();
+			const btVector3 anchor = xfA * pivotA;
+			// Joint frame in the world: Z = axis
+			btVector3 axis = xfA.getBasis() * btVector3(joint.Axis.x, joint.Axis.y, joint.Axis.z);
+			if (axis.length2() < 1e-8f) axis = btVector3(0, 1, 0);
+			axis.normalize();
+			btVector3 side, up;
+			btPlaneSpace1(axis, side, up);
+			const btTransform frame(btMatrix3x3(side.x(), up.x(), axis.x(), side.y(), up.y(), axis.y(), side.z(), up.z(), axis.z()), anchor);
+			const btTransform frameA = xfA.inverse() * frame, frameB = xfB.inverse() * frame;
+
+			btTypedConstraint* constraint = nullptr;
+			switch (joint.Type) {
+				case JointComponent::JointType::Fixed:
+					constraint = new btFixedConstraint(*a, *b, frameA, frameB);
+					break;
+				case JointComponent::JointType::BallSocket:
+					if (joint.UseLimits) {
+						// Cone-twist axis = X of its frames
+						const btTransform cone(btMatrix3x3(axis.x(), side.x(), up.x(), axis.y(), side.y(), up.y(), axis.z(), side.z(), up.z()), anchor);
+						auto* c = new btConeTwistConstraint(*a, *b, xfA.inverse() * cone, xfB.inverse() * cone);
+						const float limit = glm::radians(std::max(std::abs(joint.LowerLimit), std::abs(joint.UpperLimit)));
+						c->setLimit(limit, limit, SIMD_PI);
+						constraint = c;
+					}
+					else constraint = new btPoint2PointConstraint(*a, *b, pivotA, xfB.inverse() * anchor);
+					break;
+				case JointComponent::JointType::Hinge: {
+					auto* c = new btHingeConstraint(*a, *b, frameA, frameB);
+					if (joint.UseLimits) c->setLimit(glm::radians(joint.LowerLimit), glm::radians(joint.UpperLimit));
+					if (joint.UseMotor) c->enableAngularMotor(true, glm::radians(joint.MotorSpeed), joint.MotorForce / 60.0f);
+					constraint = c;
+					break;
+				}
+				case JointComponent::JointType::Slider: {
+					// Slider axis = X of its frames
+					const btTransform rail(btMatrix3x3(axis.x(), side.x(), up.x(), axis.y(), side.y(), up.y(), axis.z(), side.z(), up.z()), anchor);
+					auto* c = new btSliderConstraint(*a, *b, xfA.inverse() * rail, xfB.inverse() * rail, true);
+					c->setLowerLinLimit(joint.UseLimits ? joint.LowerLimit : 1.0f);   // lower > upper = free
+					c->setUpperLinLimit(joint.UseLimits ? joint.UpperLimit : -1.0f);
+					c->setLowerAngLimit(0.0f);
+					c->setUpperAngLimit(0.0f);
+					if (joint.UseMotor) { c->setPoweredLinMotor(true); c->setTargetLinMotorVelocity(joint.MotorSpeed); c->setMaxLinMotorForce(joint.MotorForce); }
+					constraint = c;
+					break;
+				}
+				case JointComponent::JointType::Spring: {
+					auto* c = new btGeneric6DofSpring2Constraint(*a, *b, frameA, frameB);
+					for (int i = 0; i < 3; i++) {
+						c->setLimit(i, 1.0f, -1.0f);       // free, held by the spring
+						c->setLimit(i + 3, 1.0f, -1.0f);
+						c->enableSpring(i, true);
+						c->setStiffness(i, joint.Stiffness);
+						c->setDamping(i, joint.SpringDamping);
+						c->setEquilibriumPoint(i, 0.0f);
+					}
+					constraint = c;
+					break;
+				}
+				case JointComponent::JointType::Rope:
+					// Solved by SolveRopes: the anchor of the other body is its center (or the start point in the world)
+					joint.RuntimeAnchorB = joint.ConnectedEntity ? glm::vec3(0.0f) : glm::vec3(anchor.x(), anchor.y(), anchor.z());
+					if (!joint.ConnectedEntity && joint.RopeLength > 0.0f) joint.RuntimeAnchorB.y += joint.RopeLength;
+					joint.RuntimeLength = joint.RopeLength > 0.0f ? joint.RopeLength : (anchor - xfB.getOrigin()).length();
+					break;
+			}
+			joint.Created = true;
+			a->activate();
+			if (!constraint) continue;
+			if (joint.Breakable) constraint->setBreakingImpulseThreshold(std::max(joint.BreakForce, 0.0f) * m_Settings.FixedTimestep);
+			PhysicsCore::Get().GetWorld()->GetDynamicsWorld()->addConstraint(constraint, !joint.CollideConnected);
+			joint.Runtime = constraint;
+		}
+	}
+
+	void PhysicsSystem3D::SolveRopes(float dt) {
+		if (!m_Context || dt <= 0.0f) return;
+		auto& registry = *m_Context->Registry;
+		for (auto e : registry.view<JointComponent, TransformComponent>()) {
+			auto& joint = registry.get<JointComponent>(e);
+			if (joint.Type != JointComponent::JointType::Rope || !joint.Created || joint.Broken) continue;
+			btRigidBody* a = RawBody(registry, e);
+			btRigidBody* b = joint.ConnectedEntity ? static_cast<btRigidBody*>(BodyOf(joint.ConnectedEntity)) : nullptr;
+			if (!a || (joint.ConnectedEntity && !b)) continue;
+			const glm::vec3 scale = registry.get<TransformComponent>(e).Scale;
+			const btVector3 pa = a->getWorldTransform() * btVector3(joint.Anchor.x * scale.x, joint.Anchor.y * scale.y, joint.Anchor.z * scale.z);
+			const btVector3 local(joint.RuntimeAnchorB.x, joint.RuntimeAnchorB.y, joint.RuntimeAnchorB.z);
+			const btVector3 pb = b ? b->getWorldTransform() * local : local;
+			btVector3 dir = pb - pa;
+			const float length = dir.length();
+			if (length <= joint.RuntimeLength || length < 1e-5f) continue;
+			dir /= length;
+			const btVector3 ra = pa - a->getWorldTransform().getOrigin();
+			const btVector3 rb = b ? pb - b->getWorldTransform().getOrigin() : btVector3(0, 0, 0);
+			const btVector3 velocity = (b ? b->getVelocityInLocalPoint(rb) : btVector3(0, 0, 0)) - a->getVelocityInLocalPoint(ra);
+			const float separating = velocity.dot(dir) + 0.2f * (length - joint.RuntimeLength) / dt;
+			if (separating <= 0.0f) continue;
+			const float invMass = a->computeImpulseDenominator(pa, dir) + (b ? b->computeImpulseDenominator(pb, dir) : 0.0f);
+			if (invMass <= 0.0f) continue;
+			const float impulse = separating / invMass;
+			if (joint.Breakable && impulse > joint.BreakForce * dt) { joint.Broken = joint.BrokeThisFrame = true; continue; }
+			a->activate();
+			a->applyImpulse(dir * impulse, ra);
+			if (b) { b->activate(); b->applyImpulse(dir * -impulse, rb); }
+		}
+	}
+
+	void PhysicsSystem3D::UpdateBrokenJoints() {
+		auto& registry = *m_Context->Registry;
+		for (auto e : registry.view<JointComponent>()) {
+			auto& joint = registry.get<JointComponent>(e);
+			auto* constraint = static_cast<btTypedConstraint*>(joint.Runtime);
+			if (joint.BreakRequested && joint.Created) {
+				joint.BreakRequested = false;
+				if (!constraint) { joint.Broken = joint.BrokeThisFrame = true; continue; }   // rope
+				constraint->setEnabled(false);
+			}
+			if (!constraint || constraint->isEnabled()) continue;
+			// Bullet disables a constraint whose impulse passed the threshold
+			constraint->getRigidBodyA().activate();
+			constraint->getRigidBodyB().activate();
+			DestroyJoint(joint);
+			joint.Created = joint.Broken = joint.BrokeThisFrame = true;
+		}
+	}
+
+	void PhysicsSystem3D::DestroyJoint(JointComponent& joint) {
+		if (auto* constraint = static_cast<btTypedConstraint*>(joint.Runtime)) {
+			if (PhysicsWorld* world = PhysicsCore::Get().GetWorld()) world->GetDynamicsWorld()->removeConstraint(constraint);
+			delete constraint;
+		}
+		joint.Runtime = nullptr;
+		joint.Created = false;
+	}
+
+	void PhysicsSystem3D::DestroyJointsOf(entt::entity e) {
+		auto& registry = *m_Context->Registry;
+		btRigidBody* body = RawBody(registry, e);
+		if (!body) return;
+		for (auto j : registry.view<JointComponent>()) {
+			auto& joint = registry.get<JointComponent>(j);
+			auto* constraint = static_cast<btTypedConstraint*>(joint.Runtime);
+			if (constraint && (&constraint->getRigidBodyA() == body || &constraint->getRigidBodyB() == body)) DestroyJoint(joint);
+		}
+	}
+
+	void PhysicsSystem3D::OnJointDestroyed(entt::registry& registry, entt::entity e) {
+		if (m_Initialized) DestroyJoint(registry.get<JointComponent>(e));
+	}
+
 	static bool Vec3Changed(const glm::vec3& a, const glm::vec3& b) {
 		const float eps = 1e-5f;
 		return std::abs(a.x - b.x) > eps || std::abs(a.y - b.y) > eps || std::abs(a.z - b.z) > eps;
@@ -389,6 +584,8 @@ namespace Lunex {
 
 	void PhysicsSystem3D::CleanupRuntimeBodies() {
 		if (!m_Context || !m_Context->Registry) return;
+		if (m_Initialized)
+			for (auto e : m_Context->Registry->view<JointComponent>()) DestroyJoint(m_Context->Registry->get<JointComponent>(e));
 		
 		auto view = m_Context->Registry->view<Rigidbody3DComponent>();
 		for (auto e : view) {

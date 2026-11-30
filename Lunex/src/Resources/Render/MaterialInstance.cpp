@@ -43,6 +43,7 @@ namespace Lunex {
 		clone->m_RoughnessMultiplierOverride = m_RoughnessMultiplierOverride;
 		clone->m_SpecularMultiplierOverride = m_SpecularMultiplierOverride;
 		clone->m_AOMultiplierOverride = m_AOMultiplierOverride;
+		clone->m_GraphParams = m_GraphParams;
 		
 		return clone;
 	}
@@ -76,6 +77,7 @@ namespace Lunex {
 	void MaterialInstance::SetAlbedo(const glm::vec4& color, bool asOverride) {
 		if (asOverride) {
 			m_AlbedoOverride = color;
+			m_GraphParams["Base Color"] = color;   // node materials: Principled socket override
 			MarkAsOverridden();
 		} else {
 			m_BaseAsset->SetAlbedo(color);
@@ -89,6 +91,7 @@ namespace Lunex {
 	void MaterialInstance::SetMetallic(float metallic, bool asOverride) {
 		if (asOverride) {
 			m_MetallicOverride = metallic;
+			m_GraphParams["Metallic"] = glm::vec4(metallic);
 			MarkAsOverridden();
 		} else {
 			m_BaseAsset->SetMetallic(metallic);
@@ -102,6 +105,7 @@ namespace Lunex {
 	void MaterialInstance::SetRoughness(float roughness, bool asOverride) {
 		if (asOverride) {
 			m_RoughnessOverride = roughness;
+			m_GraphParams["Roughness"] = glm::vec4(roughness);
 			MarkAsOverridden();
 		} else {
 			m_BaseAsset->SetRoughness(roughness);
@@ -115,6 +119,7 @@ namespace Lunex {
 	void MaterialInstance::SetSpecular(float specular, bool asOverride) {
 		if (asOverride) {
 			m_SpecularOverride = specular;
+			m_GraphParams["Specular"] = glm::vec4(specular);
 			MarkAsOverridden();
 		} else {
 			m_BaseAsset->SetSpecular(specular);
@@ -128,6 +133,7 @@ namespace Lunex {
 	void MaterialInstance::SetEmissionColor(const glm::vec3& color, bool asOverride) {
 		if (asOverride) {
 			m_EmissionColorOverride = color;
+			m_GraphParams["Emission Color"] = glm::vec4(color, 1.0f);
 			MarkAsOverridden();
 		} else {
 			m_BaseAsset->SetEmissionColor(color);
@@ -141,6 +147,7 @@ namespace Lunex {
 	void MaterialInstance::SetEmissionIntensity(float intensity, bool asOverride) {
 		if (asOverride) {
 			m_EmissionIntensityOverride = intensity;
+			m_GraphParams["Emission Strength"] = glm::vec4(intensity);
 			MarkAsOverridden();
 		} else {
 			m_BaseAsset->SetEmissionIntensity(intensity);
