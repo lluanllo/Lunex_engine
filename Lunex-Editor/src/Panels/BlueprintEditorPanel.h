@@ -11,6 +11,8 @@
 #include "Core/Core.h"
 #include "Scripting/Blueprint/Blueprint.h"
 #include "../UI/Graph/NodeGraphEditor.h"
+#include "../UI/Graph/NodeGroupLibrary.h"
+#include "Scene/Scene.h"
 
 #include <filesystem>
 #include <memory>
@@ -25,6 +27,7 @@ namespace Lunex {
 
 		void Open(const std::filesystem::path& path);
 		void OnImGuiRender();
+		void SetContext(const Ref<Scene>& scene) { m_Scene = scene; }
 
 		// Global access for inspector buttons / content browser
 		static BlueprintEditorPanel* Get() { return s_Instance; }
@@ -32,10 +35,16 @@ namespace Lunex {
 
 	private:
 		void Save();
+		void DrawToolbar();
 		void DrawSidebar(Graph::NodeGraph& graph);
 
 		Ref<Blueprint::BlueprintAsset> m_Asset;
 		std::unique_ptr<UI::NodeGraphEditor> m_Editor;
+		std::unique_ptr<UI::NodeGroupLibrary> m_Library;
+		Ref<Scene> m_Scene;
+		Blueprint::Instance* m_Live = nullptr;     // the running instance being looked at (this frame)
+		uint64_t m_LiveOwner = 0;
+		bool m_ShowValues = false;
 		bool m_Open = false;
 		bool m_Dirty = false;
 		int m_Focus = 0;

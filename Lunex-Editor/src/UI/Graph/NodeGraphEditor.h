@@ -76,7 +76,11 @@ namespace Lunex::UI {
 		// Something dropped on the empty canvas (e.g. an image from the Content Browser), at `position`
 		// in canvas space. Return true when nodes were added.
 		std::function<bool(Graph::NodeGraph&, const ImGuiPayload& payload, const glm::vec2& position)> OnCanvasDrop;
-		std::string CanvasDropPayload = "CONTENT_BROWSER_ITEM";
+		std::vector<std::string> CanvasDropPayloads = { "CONTENT_BROWSER_ITEM" };
+		// Live state (running blueprints): 0..1 glow of a node / link, text floating above a node
+		std::function<float(const Graph::Node&)> GetNodeActivity;
+		std::function<float(const Graph::Link&)> GetLinkActivity;
+		std::function<bool(const Graph::Node&, std::string& text)> GetNodeBadge;
 		// Extra entries of the Add menu (e.g. the group library) / of the node context menu.
 		// Return true when the graph changed.
 		std::function<bool(Graph::NodeGraph&, const glm::vec2& spawn)> DrawAddMenuExtra;

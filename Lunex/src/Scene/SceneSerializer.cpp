@@ -202,6 +202,11 @@ namespace Lunex {
 		if (entity.HasComponent<BlueprintComponent>()) {
 			out << YAML::Key << "BlueprintComponent" << YAML::BeginMap;
 			out << YAML::Key << "Blueprint" << YAML::Value << entity.GetComponent<BlueprintComponent>().BlueprintPath;
+			if (const auto& values = entity.GetComponent<BlueprintComponent>().Values; !values.empty()) {
+				out << YAML::Key << "Values" << YAML::BeginMap;
+				for (const auto& [name, value] : values) out << YAML::Key << name << YAML::Value << value;
+				out << YAML::EndMap;
+			}
 			out << YAML::EndMap;
 		}
 
@@ -989,6 +994,7 @@ namespace Lunex {
 				if (auto blueprint = entity["BlueprintComponent"]) {
 					auto& bp = deserializedEntity.AddOrReplaceComponent<BlueprintComponent>();
 					if (blueprint["Blueprint"]) bp.BlueprintPath = blueprint["Blueprint"].as<std::string>();
+					for (const auto& v : blueprint["Values"]) bp.Values[v.first.as<std::string>()] = v.second.as<std::string>("");
 				}
 
 				if (auto node = entity["ClothComponent"]) {

@@ -9,6 +9,7 @@
 #include "Scripting/ScriptReflection.h"
 #include "PropertiesPanel.h"
 #include "../UI/Graph/MaterialSurfaceUI.h"
+#include "../UI/Graph/NodeWidgets.h"
 #include "Assets/Materials/MaterialRegistry.h"
 #include "Project/ProjectManager.h"
 #include "ContentBrowserPanel.h"
@@ -420,6 +421,25 @@ namespace Lunex {
 						if (auto* editor = BlueprintEditorPanel::Get()) editor->Open(resolve(component.BlueprintPath));
 					}
 					if (Button("Remove Blueprint", ButtonVariant::Default, ButtonSize::Small)) component.BlueprintPath.clear();
+
+					// Exposed variables
+					if (auto asset = component.BlueprintPath.empty() ? nullptr : Blueprint::BlueprintAsset::GetOrLoad(resolve(component.BlueprintPath))) {
+						bool header = false;
+						for (const auto& v : asset->Variables) {
+							if (!v.Exposed) continue;
+							if (!header) { ComponentDrawer::DrawSectionHeader("", "Variables"); header = true; }
+							auto it = component.Values.find(v.Name);
+							std::string text = it != component.Values.end() ? it->second : v.Default;
+							BeginPropertyRow(v.Name, it != component.Values.end() ? "Changed on this entity (right-click to reset)" : nullptr);
+							ImGui::SetNextItemWidth(-FLT_MIN);
+							if (VariableField(("##" + v.Name).c_str(), v.Type, text)) component.Values[v.Name] = text;
+							if (it != component.Values.end() && ImGui::BeginPopupContextItem(("##reset" + v.Name).c_str())) {
+								if (ImGui::MenuItem("Reset to the blueprint value")) component.Values.erase(v.Name);
+								ImGui::EndPopup();
+							}
+							EndPropertyRow();
+						}
+					}
 				}
 				// Drop an existing .lublueprint from the Content Browser
 				if (ImGui::BeginDragDropTarget()) {

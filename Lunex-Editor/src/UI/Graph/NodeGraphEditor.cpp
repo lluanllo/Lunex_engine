@@ -64,6 +64,15 @@ namespace Lunex::UI {
 				{ "Input Devices", ImVec4(0.514f, 0.192f, 0.290f, 1.0f) },
 				{ "Math",      ImVec4(0.141f, 0.384f, 0.514f, 1.0f) },
 				{ "Debug",     ImVec4(0.35f, 0.35f, 0.38f, 1.0f) },
+				{ "Entity",    ImVec4(0.05f, 0.42f, 0.36f, 1.0f) },
+				{ "Audio",     ImVec4(0.52f, 0.20f, 0.30f, 1.0f) },
+				{ "Interface", ImVec4(0.10f, 0.40f, 0.45f, 1.0f) },
+				{ "Game",      ImVec4(0.36f, 0.24f, 0.52f, 1.0f) },
+				{ "Rendering", ImVec4(0.18f, 0.42f, 0.24f, 1.0f) },
+				{ "Animation", ImVec4(0.45f, 0.22f, 0.52f, 1.0f) },
+				{ "Text",      ImVec4(0.18f, 0.34f, 0.56f, 1.0f) },
+				{ "Variables", ImVec4(0.20f, 0.44f, 0.18f, 1.0f) },
+				{ "Lists",     ImVec4(0.26f, 0.42f, 0.14f, 1.0f) },
 			};
 			auto it = colors.find(category);
 			return it != colors.end() ? it->second : ImVec4(0.32f, 0.32f, 0.34f, 1.0f);
@@ -203,7 +212,13 @@ namespace Lunex::UI {
 		for (const auto& link : graph.GetLinks()) {
 			const Pin* from = graph.FindPin(link.FromPin);
 			ImVec4 color = from ? PinTypeColor(from->Type) : ImVec4(1, 1, 1, 1);
-			ed::Link(ed::LinkId(link.LinkID), ed::PinId(link.FromPin), ed::PinId(link.ToPin), color, from && from->Type == PinType::Flow ? 3.0f : 2.2f);
+			float width = from && from->Type == PinType::Flow ? 3.0f : 2.2f;
+			// Execution that just went through it
+			if (GetLinkActivity) if (const float glow = GetLinkActivity(link); glow > 0.0f) {
+				color = ImVec4(color.x + (1.0f - color.x) * glow, color.y + (0.62f - color.y) * glow, color.z + (0.15f - color.z) * glow, 1.0f);
+				width += 2.5f * glow;
+			}
+			ed::Link(ed::LinkId(link.LinkID), ed::PinId(link.FromPin), ed::PinId(link.ToPin), color, width);
 		}
 
 		HandleCreation(graph, changed);
@@ -239,7 +254,7 @@ namespace Lunex::UI {
 		if (OnCanvasDrop) {
 			const ImRect canvas(ImGui::GetItemRectMin(), ImGui::GetItemRectMax());
 			if (ImGui::BeginDragDropTargetCustom(canvas, ImGui::GetID("##canvasdrop"))) {
-				if (const ImGuiPayload* payload = ImGui::AcceptDragDropPayload(CanvasDropPayload.c_str())) {
+				for (const std::string& type : CanvasDropPayloads) if (const ImGuiPayload* payload = ImGui::AcceptDragDropPayload(type.c_str())) {
 					if (OnCanvasDrop(graph, *payload, glm::vec2(m_CanvasMouse.x, m_CanvasMouse.y))) {
 						changed = true;
 						m_PositionsDirty = true;
@@ -791,6 +806,23 @@ namespace Lunex::UI {
 			const float half = ed::GetStyle().NodeBorderWidth * 0.5f;
 			bg->AddRectFilled(ImVec2(nmin.x + half, nmin.y + half), ImVec2(nmax.x - half, headerBottom),
 				U32(color), ed::GetStyle().NodeRounding, ImDrawFlags_RoundCornersTop);
+		}
+
+		// ---- Running: glow around the node, its values above ----
+		if (GetNodeActivity) if (const float glow = GetNodeActivity(node); glow > 0.0f) {
+			const ImVec2 nmin = ImGui::GetItemRectMin(), nmax = ImGui::GetItemRectMax();
+			ImDrawList* bg = ed::GetNodeBackgroundDrawList(ed::NodeId(node.NodeID));
+			for (int i = 1; i <= 3; i++)
+				bg->AddRect(ImVec2(nmin.x - i, nmin.y - i), ImVec2(nmax.x + i, nmax.y + i), IM_COL32(255, 160, 50, static_cast<int>(glow * 190.0f / i)), ed::GetStyle().NodeRounding + i, 0, 1.5f);
+		}
+		if (std::string badge; GetNodeBadge && GetNodeBadge(node, badge)) {
+			const ImVec2 nmin = ImGui::GetItemRectMin();
+			ImDrawList* bg = ed::GetNodeBackgroundDrawList(ed::NodeId(node.NodeID));
+			const ImVec2 size = ImGui::CalcTextSize(badge.c_str());
+			const ImVec2 a(nmin.x, nmin.y - 10.0f - size.y), b(nmin.x + size.x + 12.0f, nmin.y - 5.0f);
+			bg->AddRectFilled(a, b, IM_COL32(18, 20, 22, 235), 4.0f);
+			bg->AddRect(a, b, IM_COL32(255, 160, 50, 120), 4.0f);
+			bg->AddText(ImVec2(a.x + 6.0f, a.y + 2.0f), IM_COL32(255, 214, 160, 255), badge.c_str());
 		}
 
 		// ---- Preview: a square image floating above the node (Blender), not part of its body ----

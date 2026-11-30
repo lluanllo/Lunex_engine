@@ -1043,6 +1043,11 @@ namespace Lunex {
 		m_EngineContext->services = &services;
 	}
 
+	void ScriptingEngine::RequestSceneLoad(const std::string& scenePath) {
+		std::scoped_lock lock(s_PendingSceneMutex);
+		s_PendingSceneLoad = scenePath;
+	}
+
 	bool ScriptingEngine::ConsumePendingSceneLoad(std::string& outScenePath) {
 		std::scoped_lock lock(s_PendingSceneMutex);
 		if (s_PendingSceneLoad.empty()) return false;
