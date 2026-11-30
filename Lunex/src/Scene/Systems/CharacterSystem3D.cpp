@@ -81,6 +81,27 @@ namespace Lunex {
 		};
 	}
 
+	// The contact is on the edge of something: what is on top of it, a little further in?
+	static bool InWorld(const btCollisionObject* o) {
+		const auto& all = World()->getCollisionObjectArray();
+		for (int i = 0; i < all.size(); i++) if (all[i] == o) return true;
+		return false;
+	}
+	static btTransform PoseOf(const TransformComponent& t) {
+		const glm::quat q(t.Rotation);
+		return btTransform(btQuaternion(q.x, q.y, q.z, q.w), Bt(t.Translation));
+	}
+	// (Only if it is not higher than `highest`: higher than a step is a wall)
+	static bool EdgeNormal(const btCollisionObject* self, const Touch& t, float highest, glm::vec3& normal) {
+		glm::vec3 in(-t.Normal.x, 0.0f, -t.Normal.z);
+		in = glm::dot(in, in) > 1e-8f ? glm::normalize(in) * 0.04f : glm::vec3(0.0f);
+		btCollisionWorld::ClosestRayResultCallback ray(Bt(t.Point + in + glm::vec3(0.0f, 0.06f, 0.0f)), Bt(t.Point + in - glm::vec3(0.0f, 0.1f, 0.0f)));
+		World()->rayTest(ray.m_rayFromWorld, ray.m_rayToWorld, ray);
+		if (!ray.hasHit() || ray.m_collisionObject == self || ray.m_hitPointWorld.y() > highest) return false;
+		normal = Glm(ray.m_hitNormalWorld);
+		return true;
+	}
+
 	void CharacterSystem3D::OnRuntimeStart(SceneMode mode) {
 		if (!IsActiveInMode(mode) || !m_Context || !m_Context->Registry || m_Running) return;
 		m_Running = true;
@@ -136,9 +157,6 @@ namespace Lunex {
 			x.setOrigin(Bt(p));
 			r.Body->setWorldTransform(x);
 		};
-
-		// Standing on something that moves: along with it
-		if (c.IsGrounded) position += c.GroundVelocity * dt;
 
 		// Out of whatever moved into it
 		for (int i = 0; i < 4; i++) {
@@ -214,6 +232,7 @@ namespace Lunex {
 		};
 
 		const bool wasGrounded = c.IsGrounded;
+		const float foot = std::max(c.Height, 2.0f * c.Radius) * 0.5f, highest = c.StandHeight + c.StepHeight + 0.03f;
 		const glm::vec3 start = position, before = c.Velocity;
 		glm::vec3 horizontal(c.Velocity.x * dt, 0.0f, c.Velocity.z * dt);
 		const glm::vec3 flat = horizontal;
@@ -229,7 +248,9 @@ namespace Lunex {
 			const glm::vec3 p = slide(start + up * rise, flat, true);
 			const Touch ground = SweepCapsule(r, p, p - up * (rise + skin));
 			const glm::vec3 moved(p.x - start.x, 0.0f, p.z - start.z);
-			if (ground.Hit && ground.Normal.y > 0.35f && glm::dot(moved, moved) > glm::dot(got, got) * 1.05f + 1e-10f) {
+			glm::vec3 top = ground.Normal;
+			if (ground.Hit && top.y < walkable) EdgeNormal(r.Body.get(), ground, highest, top);
+			if (ground.Hit && top.y >= walkable && glm::dot(moved, moved) > glm::dot(got, got) * 1.05f + 1e-10f) {
 				position = p - up * std::max(ground.Fraction * (rise + skin) - 0.002f, 0.0f);
 				c.Velocity.y = 0.0f;
 			}
@@ -244,19 +265,15 @@ namespace Lunex {
 			const Touch t = SweepCapsule(r, position, position - up * reach);
 			if (t.Hit) {
 				glm::vec3 n = t.Normal;
-				if (n.y < walkable) {
-					// The edge of a step gives a slanted normal: what is right below?
-					btCollisionWorld::ClosestRayResultCallback ray(Bt(t.Point + up * 0.05f), Bt(t.Point - up * 0.1f));
-					world->rayTest(ray.m_rayFromWorld, ray.m_rayToWorld, ray);
-					if (ray.hasHit() && ray.m_collisionObject != r.Body.get()) n = Glm(ray.m_hitNormalWorld);
-				}
+				if (n.y < walkable) EdgeNormal(r.Body.get(), t, highest, n);   // (the edge of a step gives a slanted one)
 				if (n.y >= walkable) {
+					if (t.Normal.y >= walkable) c.StandHeight = position.y - std::max(t.Fraction * reach - 0.002f, 0.0f) - foot;   // (not on an edge)
 					c.IsGrounded = true;
 					c.GroundNormal = n;
 					position -= up * std::max(t.Fraction * reach - 0.002f, 0.0f);
 					c.Velocity.y = 0.0f;
 					const auto* body = btRigidBody::upcast(t.Object);
-					c.GroundVelocity = body && body->isKinematicObject() ? Glm(body->getVelocityInLocalPoint(Bt(t.Point) - body->getCenterOfMassPosition())) : glm::vec3(0.0f);
+					c.GroundObject = t.Object;
 					// Its weight on what it stands on
 					if (body && !body->isStaticOrKinematicObject()) {
 						auto* moving = const_cast<btRigidBody*>(body);
@@ -266,7 +283,7 @@ namespace Lunex {
 				}
 			}
 		}
-		if (!c.IsGrounded && !jumped) c.GroundVelocity = glm::vec3(0.0f);
+		if (!c.IsGrounded) { c.GroundObject = nullptr; c.StandHeight = position.y - foot; }
 		c.SinceGround = c.IsGrounded ? 0.0f : c.SinceGround + dt;
 		place(position);
 	}
@@ -275,6 +292,19 @@ namespace Lunex {
 		if (!IsActiveInMode(mode) || !m_Running || !World()) return;
 		const float dt = static_cast<float>(ts);
 		auto& registry = *m_Context->Registry;
+		// Kinematic bodies that scripts moved this frame get there in the physics step; for the characters, they are already
+		// there (and back where they were afterwards: their velocity comes from that movement)
+		struct Moved { btRigidBody* Body; btTransform Before; };
+		std::vector<Moved> moved;
+		if (dt > 0.0f && registry.view<CharacterController3DComponent>().size() > 0)
+			for (auto k : registry.view<TransformComponent, Rigidbody3DComponent>()) {
+				auto& rb = registry.get<Rigidbody3DComponent>(k);
+				if (rb.Type != Rigidbody3DComponent::BodyType::Kinematic || !rb.RuntimeBody) continue;
+				btRigidBody* body = static_cast<RigidBodyComponent*>(rb.RuntimeBody)->GetRigidBody();
+				moved.push_back({ body, body->getWorldTransform() });
+				body->setWorldTransform(PoseOf(registry.get<TransformComponent>(k)));
+				World()->updateSingleAabb(body);
+			}
 		for (auto e : registry.view<TransformComponent, CharacterController3DComponent>()) {
 			auto& c = registry.get<CharacterController3DComponent>(e);
 			auto& t = registry.get<TransformComponent>(e);
@@ -283,6 +313,16 @@ namespace Lunex {
 			if (glm::length(t.Translation - c.LastSynced) > 1e-4f) {
 				c.Velocity = c.GroundVelocity = glm::vec3(0.0f);
 				c.IsGrounded = false;
+				c.GroundObject = nullptr;
+			}
+			// Standing on something that moved: along with it
+			if (dt > 0.0f) {
+				c.GroundVelocity = glm::vec3(0.0f);
+				if (c.IsGrounded && c.GroundObject && InWorld(static_cast<const btCollisionObject*>(c.GroundObject))) {
+					const glm::vec3 now = Glm(static_cast<const btCollisionObject*>(c.GroundObject)->getWorldTransform() * Bt(c.GroundLocal));
+					const glm::vec3 d = now - c.GroundPoint;
+					if (glm::dot(d, d) < 4.0f) { t.Translation += d; c.StandHeight += d.y; c.GroundVelocity = d / dt; }
+				}
 			}
 			if (dt > 0.0f) {
 				// The same movement at any frame rate
@@ -294,10 +334,18 @@ namespace Lunex {
 					left -= step;
 				}
 				t.Translation = p;
+				if (c.IsGrounded && c.GroundObject) {
+					c.GroundPoint = p;
+					c.GroundLocal = Glm(static_cast<const btCollisionObject*>(c.GroundObject)->getWorldTransform().inverse() * Bt(p));
+				}
 				c.JumpRequest = 0.0f;
 				c.MoveInput = glm::vec3(0.0f);   // asked for again every frame
 			}
 			c.LastSynced = t.Translation;
+		}
+		for (const Moved& k : moved) {
+			k.Body->setWorldTransform(k.Before);
+			World()->updateSingleAabb(k.Body);
 		}
 	}
 
