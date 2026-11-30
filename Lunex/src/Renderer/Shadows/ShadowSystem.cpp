@@ -9,6 +9,8 @@
 #include "Resources/Mesh/Model.h"
 #include "Scene/Camera/CameraData.h"
 #include "Renderer/SkinningBuffer.h"
+#include "Assets/Materials/MaterialAsset.h"
+#include "Assets/Materials/MaterialGraphCompiler.h"
 #include "Log/Log.h"
 #include "RHI/RHI.h"
 
@@ -71,6 +73,10 @@ namespace Lunex {
 		// ---- Load shaders ----
 		m_DepthShader = Shader::Create("assets/shaders/ShadowDepth.glsl");
 		m_DepthPointShader = Shader::Create("assets/shaders/ShadowDepthPoint.glsl");
+		if (RHI::GetCurrentAPI() == RHI::GraphicsAPI::OpenGL) {
+			m_TintShader = Shader::Create("assets/shaders/ShadowTint.glsl");
+			EnsureTintTargets(1, 1);   // "nothing tinted" until a transmissive caster shows up
+		}
 
 		m_Initialized = true;
 		LNX_LOG_INFO("ShadowSystem initialized: atlas {0}x{0} x{1} layers, Depth32F",
@@ -99,6 +105,8 @@ namespace Lunex {
 
 		m_DepthShader.reset();
 		m_DepthPointShader.reset();
+		m_TintShader.reset();
+		DestroyTintTargets();
 		m_ShadowUBO.reset();
 		m_DepthShaderUBO.reset();
 		m_ShadowCasters.clear();
@@ -123,6 +131,16 @@ namespace Lunex {
 		float nearClip = camera.GetNearClip();
 		float farClip = camera.GetFarClip();
 
+		m_OrthoView = camera.IsOrthographic();
+		if (m_OrthoView) {
+			// Slab around the focal point, as deep as the visible area is wide
+			const float focalDepth = glm::length(camera.GetFocalPoint() - pos);
+			const float halfH = 1.0f / std::max(std::abs(proj[1][1]), 1e-6f), halfW = 1.0f / std::max(std::abs(proj[0][0]), 1e-6f);
+			const float range = std::clamp(std::max(halfW, halfH) * 1.5f, 2.0f, m_Config.MaxShadowDistance);
+			nearClip = std::max(focalDepth - range, 0.05f);
+			farClip = focalDepth + range;
+		}
+
 		UpdateInternal(scene, view, proj, pos, nearClip, farClip);
 	}
 
@@ -138,11 +156,18 @@ namespace Lunex {
 		float nearClip = 0.1f;
 		float farClip = 1000.0f;
 
+		m_OrthoView = std::abs(proj[3][3] - 1.0f) < 1e-4f;
 		if (std::abs(proj[2][3] + 1.0f) < 0.001f) {
 			float a = proj[2][2];
 			float b = proj[3][2];
 			nearClip = b / (a - 1.0f);
 			farClip = b / (a + 1.0f);
+		}
+		else if (m_OrthoView && std::abs(proj[2][2]) > 1e-8f) {
+			// glm::ortho: P[2][2] = -2/(f-n), P[3][2] = -(f+n)/(f-n)
+			nearClip = std::max((proj[3][2] + 1.0f) / proj[2][2], 0.01f);
+			farClip = std::max((proj[3][2] - 1.0f) / proj[2][2], nearClip + 1.0f);
+			farClip = std::min(farClip, nearClip + m_Config.MaxShadowDistance);
 		}
 
 		UpdateInternal(scene, view, proj, pos, nearClip, farClip);
@@ -164,6 +189,10 @@ namespace Lunex {
 
 		m_AtlasDepthTexture->Bind(11);
 		m_ShadowSampler->Bind(11);
+		if (m_TintDepthTex) {
+			glBindTextureUnit(17, m_TintDepthTex);
+			glBindTextureUnit(18, m_TintColorTex);
+		}
 
 		auto* cmdList = RHI::GetImmediateCommandList();
 
@@ -359,11 +388,12 @@ namespace Lunex {
 
 			switch (caster.Type) {
 			case ShadowType::Directional_CSM: {
+				m_ShadowFar = m_OrthoView ? cameraFar : std::min(cameraFar, m_Config.MaxShadowDistance);
 				auto cascades = CascadedShadowMap::CalculateCascades(
 					cameraView, cameraProj,
 					caster.Direction,
 					cameraNear,
-					std::min(cameraFar, m_Config.MaxShadowDistance),
+					m_ShadowFar,
 					m_Config.CSMCascadeCount,
 					m_Config.CSMSplitLambda,
 					m_Config.DirectionalResolution
@@ -471,6 +501,22 @@ namespace Lunex {
 
 		uint32_t res = m_AtlasResolution;
 
+		// Transmissive casters present? They leave the opaque maps and get tint layers
+		m_TintCastersPresent = false;
+		if (m_TintShader) {
+			auto meshes = scene->GetAllEntitiesWith<TransformComponent, MeshComponent, MaterialComponent>();
+			for (auto entityID : meshes) {
+				auto& mc = meshes.get<MaterialComponent>(entityID);
+				Ref<MaterialAsset> asset = mc.Instance ? mc.Instance->GetBaseAsset() : nullptr;
+				MaterialGraph::GraphRuntime* runtime = (asset && asset->UsesNodeGraph()) ? asset->GetGraphRuntime() : nullptr;
+				if (runtime && runtime->GetCompiled().IsValid() && runtime->GetCompiled().CastsTintedShadow()) { m_TintCastersPresent = true; break; }
+			}
+			if (m_TintCastersPresent) EnsureTintTargets(std::max(256u, m_AtlasResolution / 2), m_AtlasMaxLayers);
+			else if (m_TintLayers > 1) EnsureTintTargets(1, 1);   // drop the big targets: nothing tinted
+		}
+		struct TintLayer { glm::mat4 VP; int Layer; };
+		std::vector<TintLayer> tintLayers;
+
 		for (auto& caster : m_ShadowCasters) {
 			if (caster.AtlasFirstLayer < 0) continue;
 
@@ -544,6 +590,7 @@ namespace Lunex {
 					RenderShadowCasters(scene, caster.ViewProjections[m], false);
 
 					cmd->SetPolygonOffset(false);
+					if (m_TintCastersPresent) tintLayers.push_back({ caster.ViewProjections[m], layer });
 
 					if (caster.Type == ShadowType::Directional_CSM) {
 						m_Stats.CascadesRendered++;
@@ -554,6 +601,13 @@ namespace Lunex {
 				}
 				m_Stats.ShadowMapsRendered++;
 			}
+		}
+
+		// Tinted shadows of transmissive casters (raw GL: OpenGL renderer only)
+		for (const auto& t : tintLayers) RenderTintLayer(scene, t.VP, t.Layer);
+		if (!tintLayers.empty()) {
+			cmd->BindFramebufferByHandle(fboHandle);
+			glColorMask(GL_FALSE, GL_FALSE, GL_FALSE, GL_FALSE);   // what the command list expects
 		}
 
 		// Restore ALL state that was modified
@@ -583,7 +637,18 @@ namespace Lunex {
 	// RENDER SHADOW CASTERS (frustum-culled, shared by all light types)
 	// ========================================================================
 
-	void ShadowSystem::RenderShadowCasters(Scene* scene, const glm::mat4& lightVP, bool cullNearPlane) {
+	// Color a transmissive material lets through (zero = opaque caster)
+	static glm::vec3 ShadowTintOf(Entity entity) {
+		if (!entity.HasComponent<MaterialComponent>()) return glm::vec3(0.0f);
+		auto& mc = entity.GetComponent<MaterialComponent>();
+		Ref<MaterialAsset> asset = mc.Instance ? mc.Instance->GetBaseAsset() : nullptr;
+		if (!asset || !asset->UsesNodeGraph()) return glm::vec3(0.0f);
+		MaterialGraph::GraphRuntime* runtime = asset->GetGraphRuntime();
+		if (!runtime || !runtime->GetCompiled().IsValid() || !runtime->GetCompiled().CastsTintedShadow()) return glm::vec3(0.0f);
+		return runtime->GetCompiled().ShadowTint;
+	}
+
+	void ShadowSystem::RenderShadowCasters(Scene* scene, const glm::mat4& lightVP, bool cullNearPlane, bool tinted) {
 		auto* cmd = RHI::GetImmediateCommandList();
 		ViewFrustum frustum = ViewFrustum::FromViewProjection(lightVP);
 
@@ -592,6 +657,11 @@ namespace Lunex {
 			Entity entity{ entityID, scene };
 			auto& mesh = entity.GetComponent<MeshComponent>();
 			if (!mesh.MeshModel) continue;
+			// Transmissive (glass) casters: tinted layers on OpenGL, no opaque shadow anywhere
+			const glm::vec3 tint = m_TintShader ? ShadowTintOf(entity) : glm::vec3(0.0f);
+			const bool transmissive = tint.x + tint.y + tint.z > 0.003f;
+			if (transmissive != tinted) continue;
+			m_DepthUBOData.Tint = glm::vec4(tint, 1.0f);
 
 			glm::mat4 worldTransform = scene->GetWorldTransform(entity);
 			bool uploaded = false;
@@ -637,6 +707,60 @@ namespace Lunex {
 	}
 
 	// ========================================================================
+	// TINTED SHADOWS (OpenGL)
+	// ========================================================================
+
+	void ShadowSystem::EnsureTintTargets(uint32_t resolution, uint32_t layers) {
+		if (m_TintDepthTex && m_TintResolution == resolution && m_TintLayers == layers) return;
+		DestroyTintTargets();
+		m_TintResolution = resolution;
+		m_TintLayers = layers;
+		glCreateTextures(GL_TEXTURE_2D_ARRAY, 1, &m_TintDepthTex);
+		glTextureStorage3D(m_TintDepthTex, 1, GL_DEPTH_COMPONENT32F, resolution, resolution, layers);
+		glCreateTextures(GL_TEXTURE_2D_ARRAY, 1, &m_TintColorTex);
+		glTextureStorage3D(m_TintColorTex, 1, GL_RGBA8, resolution, resolution, layers);
+		for (GLuint tex : { m_TintDepthTex, m_TintColorTex }) {
+			glTextureParameteri(tex, GL_TEXTURE_MIN_FILTER, tex == m_TintDepthTex ? GL_NEAREST : GL_LINEAR);
+			glTextureParameteri(tex, GL_TEXTURE_MAG_FILTER, tex == m_TintDepthTex ? GL_NEAREST : GL_LINEAR);
+			glTextureParameteri(tex, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+			glTextureParameteri(tex, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+		}
+		glTextureParameteri(m_TintDepthTex, GL_TEXTURE_COMPARE_MODE, GL_NONE);
+		// Untouched layers: far depth (nothing in front), white light
+		const float one = 1.0f;
+		const float white[4] = { 1.0f, 1.0f, 1.0f, 1.0f };
+		glClearTexImage(m_TintDepthTex, 0, GL_DEPTH_COMPONENT, GL_FLOAT, &one);
+		glClearTexImage(m_TintColorTex, 0, GL_RGBA, GL_FLOAT, white);
+		if (!m_TintFBO) glCreateFramebuffers(1, &m_TintFBO);
+	}
+
+	void ShadowSystem::DestroyTintTargets() {
+		if (m_TintDepthTex) glDeleteTextures(1, &m_TintDepthTex);
+		if (m_TintColorTex) glDeleteTextures(1, &m_TintColorTex);
+		if (m_TintFBO) glDeleteFramebuffers(1, &m_TintFBO);
+		m_TintDepthTex = m_TintColorTex = m_TintFBO = 0;
+		m_TintResolution = m_TintLayers = 0;
+	}
+
+	void ShadowSystem::RenderTintLayer(Scene* scene, const glm::mat4& lightVP, int layer) {
+		if (!m_TintFBO || !m_TintShader || layer < 0 || static_cast<uint32_t>(layer) >= m_TintLayers) return;
+		glNamedFramebufferTextureLayer(m_TintFBO, GL_DEPTH_ATTACHMENT, m_TintDepthTex, 0, layer);
+		glNamedFramebufferTextureLayer(m_TintFBO, GL_COLOR_ATTACHMENT0, m_TintColorTex, 0, layer);
+		glNamedFramebufferDrawBuffer(m_TintFBO, GL_COLOR_ATTACHMENT0);
+		glBindFramebuffer(GL_FRAMEBUFFER, m_TintFBO);
+		glViewport(0, 0, static_cast<GLsizei>(m_TintResolution), static_cast<GLsizei>(m_TintResolution));
+		glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
+		glDepthMask(GL_TRUE);
+		const float one = 1.0f;
+		const float white[4] = { 1.0f, 1.0f, 1.0f, 1.0f };
+		glClearNamedFramebufferfv(m_TintFBO, GL_COLOR, 0, white);
+		glClearNamedFramebufferfv(m_TintFBO, GL_DEPTH, 0, &one);
+		m_TintShader->Bind();
+		m_DepthUBOData.LightVP = lightVP;
+		RenderShadowCasters(scene, lightVP, false, true);
+	}
+
+	// ========================================================================
 	// STEP 5: UPLOAD GPU DATA
 	// ========================================================================
 
@@ -645,7 +769,7 @@ namespace Lunex {
 
 		m_GPUData.NumShadowLights = static_cast<int>(m_ShadowCasters.size());
 		m_GPUData.CSMCascadeCount = m_Config.CSMCascadeCount;
-		m_GPUData.MaxShadowDistance = m_Config.MaxShadowDistance;
+		m_GPUData.MaxShadowDistance = m_OrthoView && m_ShadowFar > 0.0f ? m_ShadowFar : m_Config.MaxShadowDistance;
 		m_GPUData.DistanceSofteningStart = m_Config.DistanceSofteningStart;
 		m_GPUData.DistanceSofteningMax = m_Config.DistanceSofteningMax;
 		m_GPUData.SkyTintStrength = m_Config.EnableSkyColorTint ? m_Config.SkyTintStrength : 0.0f;

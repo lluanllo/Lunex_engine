@@ -1,0 +1,55 @@
+#version 450 core
+
+// ============================================================================
+// SHADOW TINT SHADER - glass / transmissive casters (OpenGL renderer)
+// Writes the depth of the transmissive surface nearest to the light and the color of the
+// light it lets through. Lighting multiplies the light by that color behind the surface.
+// ============================================================================
+
+#ifdef VERTEX
+
+layout(location = 0) in vec3 a_Position;
+layout(location = 6) in ivec4 a_BoneIDs;
+layout(location = 7) in vec4  a_BoneWeights;
+
+layout(std430, binding = 4) readonly buffer BoneMatrices {
+	mat4 u_Bones[];
+};
+
+layout(std140, binding = 6) uniform ShadowDepthData {
+	mat4 u_LightVP;
+	mat4 u_Model;
+	vec4 _lightPosAndRange;
+	int  u_Skinned;
+	vec4 u_Tint;
+};
+
+mat4 GetSkinMatrix() {
+	if (u_Skinned == 0) return mat4(1.0);
+	return a_BoneWeights.x * u_Bones[a_BoneIDs.x] +
+	       a_BoneWeights.y * u_Bones[a_BoneIDs.y] +
+	       a_BoneWeights.z * u_Bones[a_BoneIDs.z] +
+	       a_BoneWeights.w * u_Bones[a_BoneIDs.w];
+}
+
+void main() {
+	gl_Position = u_LightVP * u_Model * (GetSkinMatrix() * vec4(a_Position, 1.0));
+}
+
+#elif defined(FRAGMENT)
+
+layout(std140, binding = 6) uniform ShadowDepthData {
+	mat4 u_LightVP;
+	mat4 u_Model;
+	vec4 _lightPosAndRange;
+	int  u_Skinned;
+	vec4 u_Tint;
+};
+
+layout(location = 0) out vec4 o_Tint;
+
+void main() {
+	o_Tint = vec4(clamp(u_Tint.rgb, 0.0, 1.0), 1.0);
+}
+
+#endif

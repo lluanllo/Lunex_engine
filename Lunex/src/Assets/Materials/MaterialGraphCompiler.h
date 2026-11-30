@@ -55,6 +55,10 @@ namespace Lunex {
 			std::vector<std::string> Errors;
 			bool Forward = false;    // rendered after lighting (transparent pass / Shader to RGB), not in the G-Buffer
 			bool Blended = false;    // sorted, alpha blended, with screen-space refraction
+			// Light that passes through the surface (glass, transmission, transparent BSDF): the object
+			// casts a tinted shadow of this color instead of an opaque one. Zero = opaque caster.
+			glm::vec3 ShadowTint{ 0.0f };
+			bool CastsTintedShadow() const { return ShadowTint.x + ShadowTint.y + ShadowTint.z > 0.003f; }
 			bool IsValid() const { return Errors.empty() && !Code.empty(); }
 		};
 

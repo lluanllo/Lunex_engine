@@ -88,10 +88,16 @@ namespace Lunex {
 			// Build a sub-frustum projection for this cascade range
 			// We modify the projection to use the split near/far
 			glm::mat4 cascadeProj = cameraProj;
-			// Overwrite near/far in projection (perspective assumed)
-			// P[2][2] = -(far+near)/(far-near), P[3][2] = -(2*far*near)/(far-near)
-			cascadeProj[2][2] = -(farSplit + nearSplit) / (farSplit - nearSplit);
-			cascadeProj[3][2] = -(2.0f * farSplit * nearSplit) / (farSplit - nearSplit);
+			if (std::abs(cameraProj[3][3] - 1.0f) < 1e-4f) {
+				// Orthographic camera: P[2][2] = -2/(far-near), P[3][2] = -(far+near)/(far-near)
+				cascadeProj[2][2] = -2.0f / (farSplit - nearSplit);
+				cascadeProj[3][2] = -(farSplit + nearSplit) / (farSplit - nearSplit);
+			}
+			else {
+				// Perspective: P[2][2] = -(far+near)/(far-near), P[3][2] = -(2*far*near)/(far-near)
+				cascadeProj[2][2] = -(farSplit + nearSplit) / (farSplit - nearSplit);
+				cascadeProj[3][2] = -(2.0f * farSplit * nearSplit) / (farSplit - nearSplit);
+			}
 
 			glm::mat4 viewProj = cascadeProj * cameraView;
 			auto corners = GetFrustumCornersWorldSpace(viewProj);

@@ -36,6 +36,9 @@ namespace Lunex {
 		glm::mat4 View{ 1.0f };
 		glm::mat4 Projection{ 1.0f };
 		glm::vec3 CameraPosition{ 0.0f };
+		// Orthographic views: distance from the eye to the point being looked at. The eye sits far
+		// behind the scene, so the sun shadow covers a slab around this depth (0 = use the near plane)
+		float FocusDistance = 0.0f;
 		uint32_t Width = 1, Height = 1;
 		// 0 = editor viewport, 1 = camera preview (separate targets)
 		uint32_t ViewID = 0;

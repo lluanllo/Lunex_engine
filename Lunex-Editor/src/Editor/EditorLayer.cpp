@@ -996,6 +996,7 @@ m_MenuBarPanel.SetOnOpenOutlinePreferencesCallback([this]() { m_OutlinePreferenc
 				view.View = m_EditorCamera.GetViewMatrix();
 				view.Projection = m_EditorCamera.GetProjection();
 				view.CameraPosition = m_EditorCamera.GetPosition();
+				if (m_EditorCamera.IsOrthographic()) view.FocusDistance = glm::length(m_EditorCamera.GetFocalPoint() - m_EditorCamera.GetPosition());
 				// Selected entities and their children (a selected parent outlines its whole hierarchy)
 				std::vector<Entity> pending(m_SceneHierarchyPanel.GetSelectedEntities().begin(), m_SceneHierarchyPanel.GetSelectedEntities().end());
 				while (!pending.empty() && view.Selected.size() < 4096) {
