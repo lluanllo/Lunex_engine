@@ -34,6 +34,8 @@ namespace Lunex {
 		float CausticRadius = 3.0f;       // of the photons on screen, pixels (wider when there are few)
 		float CausticLimit = 4.0f;        // light (radiance) of the sky and emissive surfaces that paths find by themselves behind glass
 
+		bool  ReuseDirect = false;        // ReSTIR: diffuse light of emissive meshes and the sky at the visible surfaces, samples of other frames and pixels
+
 		// Radiance cache: paths end in what is already known about a surface
 		bool  RadianceCache = true;       // while something moves: a still image converges without it (exact)
 		bool  CacheWhenStill = false;
@@ -67,7 +69,7 @@ namespace Lunex {
 		X(TintedShadows) X(SunAngle) X(LightRadius) X(InvocationReorder) X(DebugView) \
 		X(FilterTemporal) X(FilterReproject) X(FilterReject) X(FilterSpatial) X(FilterVariance) X(FilterTaa) X(FilterThrough) X(FilterDirect) X(CountRays) X(FilterDetail) \
 		X(FilterWide) X(FilterPasses) X(StrictHistory) X(AntiLag) X(AntiLagThreshold) X(HistoryFrames) \
-		X(OneShadowRay) X(Caustics) X(CausticPhotons) X(CausticRadius) X(CausticLimit) X(RadianceCache) X(CacheWhenStill) X(CacheSkipShading) X(CacheVoxelPixels) X(CacheMinSamples) X(CacheHistory)
+		X(OneShadowRay) X(ReuseDirect) X(Caustics) X(CausticPhotons) X(CausticRadius) X(CausticLimit) X(RadianceCache) X(CacheWhenStill) X(CacheSkipShading) X(CacheVoxelPixels) X(CacheMinSamples) X(CacheHistory)
 
 	inline bool SetPathTracerField(PathTracerConfig& c, const std::string& name, float value) {
 		#define LNX_X(f) if (name == #f) { c.f = static_cast<decltype(c.f)>(value); return true; }

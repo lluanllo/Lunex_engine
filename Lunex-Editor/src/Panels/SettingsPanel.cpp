@@ -280,6 +280,7 @@ namespace Lunex {
 				EndSettingsPanel();
 			}
 			if (BeginSettingsPanel("Path Tracer Light")) {
+				changed |= PropertyCheckbox("Reuse Light Samples", pt.ReuseDirect, "Experimental (ReSTIR): light of emissive surfaces and the sky with the good samples of other frames and pixels. Less noise with many of them, some lag");
 				changed |= PropertyCheckbox("One Shadow Ray", pt.OneShadowRay, "Per surface: the light chosen by what it would give. Cheaper with many kinds of light, more noise");
 				changed |= PropertySlider("Sun Size", pt.SunAngle, 0.0f, 10.0f, "%.2f deg", "Angular size of directional lights: softness of their shadows");
 				changed |= PropertySlider("Light Radius", pt.LightRadius, 0.0f, 1.0f, "%.3f", "Size of point and spot lights: softness of their shadows");
