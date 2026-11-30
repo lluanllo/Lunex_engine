@@ -399,6 +399,35 @@ namespace Lunex {
         bool (*JointBrokeThisFrame)(void* entity);
         void (*BreakJoint)(void* entity);
         void (*SetClothWind)(void* entity, const float* xyz);
+
+        // === AUDIO (voice 0 = none) ===
+        uint64_t (*AudioPlay)(const char* source, const float* position, float volume, float pitch, int loop, const char* bus);
+        uint64_t (*AudioPostEvent)(const char* name, void* entity);
+        void (*AudioStop)(uint64_t voice, float fade);
+        void (*AudioStopAll)();
+        void (*AudioSetPaused)(uint64_t voice, bool paused);
+        void (*AudioSetVolume)(uint64_t voice, float volume);
+        void (*AudioSetPitch)(uint64_t voice, float pitch);
+        void (*AudioSeek)(uint64_t voice, float seconds);
+        bool (*AudioIsPlaying)(uint64_t voice);
+        float (*AudioGetTime)(uint64_t voice);
+        float (*AudioGetDuration)(uint64_t voice);
+        uint64_t (*AudioSourcePlay)(void* entity, const char* source);   // source null: the one of the component
+        void (*AudioSourceStop)(void* entity, float fade);
+        bool (*AudioSourceIsPlaying)(void* entity);
+        void (*AudioSourceSetVolume)(void* entity, float volume);
+        void (*AudioSourceSetPitch)(void* entity, float pitch);
+        void (*AudioSetParameter)(const char* name, float value, void* entity);
+        float (*AudioGetParameter)(const char* name);
+        void (*AudioSetSwitch)(const char* group, const char* value, void* entity);
+        void (*AudioSetState)(const char* group, const char* value);
+        void (*AudioTrigger)(const char* name, void* entity);
+        void (*AudioSetBusVolume)(const char* bus, float db);
+        float (*AudioGetBusVolume)(const char* bus);
+        void (*AudioSetBusMute)(const char* bus, bool mute);
+        void (*AudioSetSnapshot)(const char* name, float seconds);
+        bool (*AudioLoadBank)(const char* name);
+        void (*AudioUnloadBank)(const char* name);
     };
 
     // Materials of an entity: changes are local to that entity (the asset is untouched).
@@ -631,6 +660,61 @@ namespace Lunex {
         EngineContext* m_Context;
     };
 
+    // Sound. `source` is a .luaudio asset, an audio file (relative to the project assets) or an event name.
+    //     audio.PlayAt("Audio/Hit.luaudio", transform.GetPosition());
+    //     audio.PostEvent("Play_Footstep");            // .luaudio asset or Wwise event, on this entity
+    //     audio.SetParameter("Health", health);        // game parameter (RTPC)
+    //     audio.Play();  audio.Stop(0.5f);             // the Audio Source of this entity
+    class AudioAPI {
+    public:
+        AudioAPI() : m_Context(nullptr), m_Entity(nullptr) {}
+        AudioAPI(EngineContext* ctx, void* entity) : m_Context(ctx), m_Entity(entity) {}
+
+        // ---- Audio Source component ----
+        uint64_t Play()                         { return S() ? S()->AudioSourcePlay(m_Entity, nullptr) : 0; }
+        uint64_t PlayOnSource(const std::string& source) { return S() ? S()->AudioSourcePlay(m_Entity, source.c_str()) : 0; }
+        void Stop(float fade = -1.0f)           { if (S()) S()->AudioSourceStop(m_Entity, fade); }
+        bool IsPlaying()                        { return S() && S()->AudioSourceIsPlaying(m_Entity); }
+        void SetVolume(float v)                 { if (S()) S()->AudioSourceSetVolume(m_Entity, v); }
+        void SetPitch(float v)                  { if (S()) S()->AudioSourceSetPitch(m_Entity, v); }
+
+        // ---- Any sound ----
+        uint64_t Play2D(const std::string& source, float volume = 1.0f, float pitch = 1.0f, const std::string& bus = "") { return S() ? S()->AudioPlay(source.c_str(), nullptr, volume, pitch, -1, bus.c_str()) : 0; }
+        uint64_t PlayLoop(const std::string& source, float volume = 1.0f, const std::string& bus = "") { return S() ? S()->AudioPlay(source.c_str(), nullptr, volume, 1.0f, 1, bus.c_str()) : 0; }
+        uint64_t PlayAt(const std::string& source, const Vec3& p, float volume = 1.0f, float pitch = 1.0f, const std::string& bus = "") { const float xyz[3] = { p.x, p.y, p.z }; return S() ? S()->AudioPlay(source.c_str(), xyz, volume, pitch, -1, bus.c_str()) : 0; }
+        uint64_t PostEvent(const std::string& name) { return S() ? S()->AudioPostEvent(name.c_str(), m_Entity) : 0; }
+        void StopVoice(uint64_t voice, float fade = -1.0f) { if (S()) S()->AudioStop(voice, fade); }
+        void StopAll()                          { if (S()) S()->AudioStopAll(); }
+        void SetPaused(uint64_t voice, bool v)  { if (S()) S()->AudioSetPaused(voice, v); }
+        void SetVoiceVolume(uint64_t voice, float v) { if (S()) S()->AudioSetVolume(voice, v); }
+        void SetVoicePitch(uint64_t voice, float v) { if (S()) S()->AudioSetPitch(voice, v); }
+        void Seek(uint64_t voice, float seconds) { if (S()) S()->AudioSeek(voice, seconds); }
+        bool IsVoicePlaying(uint64_t voice)     { return S() && S()->AudioIsPlaying(voice); }
+        float GetTime(uint64_t voice)           { return S() ? S()->AudioGetTime(voice) : 0.0f; }
+        float GetDuration(uint64_t voice)       { return S() ? S()->AudioGetDuration(voice) : 0.0f; }
+
+        // ---- Game parameters, switches, states (Wwise and mixer) ----
+        void SetParameter(const std::string& name, float v) { if (S()) S()->AudioSetParameter(name.c_str(), v, nullptr); }
+        void SetEntityParameter(const std::string& name, float v) { if (S()) S()->AudioSetParameter(name.c_str(), v, m_Entity); }
+        float GetParameter(const std::string& name) { return S() ? S()->AudioGetParameter(name.c_str()) : 0.0f; }
+        void SetSwitch(const std::string& group, const std::string& v) { if (S()) S()->AudioSetSwitch(group.c_str(), v.c_str(), m_Entity); }
+        void SetState(const std::string& group, const std::string& v) { if (S()) S()->AudioSetState(group.c_str(), v.c_str()); }
+        void Trigger(const std::string& name)   { if (S()) S()->AudioTrigger(name.c_str(), m_Entity); }
+
+        // ---- Mixer ----
+        void SetBusVolume(const std::string& bus, float db) { if (S()) S()->AudioSetBusVolume(bus.c_str(), db); }
+        float GetBusVolume(const std::string& bus) { return S() ? S()->AudioGetBusVolume(bus.c_str()) : 0.0f; }
+        void SetBusMute(const std::string& bus, bool mute) { if (S()) S()->AudioSetBusMute(bus.c_str(), mute); }
+        void SetSnapshot(const std::string& name, float seconds = 0.5f) { if (S()) S()->AudioSetSnapshot(name.c_str(), seconds); }
+        bool LoadBank(const std::string& name)  { return S() && S()->AudioLoadBank(name.c_str()); }
+        void UnloadBank(const std::string& name) { if (S()) S()->AudioUnloadBank(name.c_str()); }
+
+    private:
+        const GameServices* S() const;   // (EngineContext is defined below)
+        EngineContext* m_Context;
+        void* m_Entity;
+    };
+
     class DebugAPI {
     public:
         DebugAPI() : m_Context(nullptr) {}
@@ -778,6 +862,10 @@ namespace Lunex {
     };
 
     inline const GameServices* UIAPI::S() const { return m_Context ? m_Context->services : nullptr; }
+    inline const GameServices* AudioAPI::S() const {
+        const GameServices* s = m_Context ? m_Context->services : nullptr;
+        return s && s->Size >= sizeof(GameServices) ? s : nullptr;   // older engine: no audio
+    }
     inline const GameServices* SaveAPI::S() const { return m_Context ? m_Context->services : nullptr; }
 
     // ========================================================================
@@ -825,6 +913,7 @@ namespace Lunex {
             debug = DebugAPI(ctx);
             ui = UIAPI(ctx);
             save = SaveAPI(ctx);
+            audio = AudioAPI(ctx, ctx ? ctx->CurrentEntity : nullptr);
 
             // Start runs at load so RegisterVar() calls are visible in the inspector.
             // The m_Started guard makes sure it runs only once per play session
@@ -866,6 +955,7 @@ namespace Lunex {
         DebugAPI debug;
         UIAPI ui;
         SaveAPI save;
+        AudioAPI audio;
 
         // Seconds since last frame (valid inside Update)
         float deltaTime = 0.0f;

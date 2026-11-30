@@ -63,6 +63,7 @@ namespace Lunex {
 		void DrawParticleSystemComponent(Entity entity);
 		void DrawBlueprintComponent(Entity entity);
 		void DrawUIElementComponent(Entity entity);
+		void DrawAudioComponents(Entity entity);
 		void DrawClothComponent(Entity entity);
 		void DrawJointComponent(Entity entity);
 

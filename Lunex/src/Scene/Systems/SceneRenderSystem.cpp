@@ -18,6 +18,7 @@
 #include "Renderer/Vulkan/VulkanSceneRenderer.h"
 
 #include <algorithm>
+#include <glm/gtc/constants.hpp>
 
 namespace Lunex {
 
@@ -114,6 +115,7 @@ namespace Lunex {
 					}
 					
 					RenderLightGizmos(camera);
+					RenderAudioGizmos();
 					
 					Renderer2D::SetLineWidth(previousLineWidth);
 				}
@@ -199,6 +201,7 @@ namespace Lunex {
 				}
 				
 				RenderLightGizmos(camera);
+				RenderAudioGizmos();
 				
 				Renderer2D::SetLineWidth(previousLineWidth);
 			}
@@ -408,6 +411,14 @@ namespace Lunex {
 			}
 		}
 		
+		// Audio sources
+		for (auto entity : m_Context->Registry->view<TransformComponent, AudioSourceComponent>()) {
+			static Ref<Texture2D>& s_Icon = *new Ref<Texture2D>(Texture2D::Create("Resources/Icons/ContentBrowser/AudioIcon.png"));   // leaked: owns a GPU texture
+			if (!s_Icon || !s_Icon->IsLoaded()) break;
+			const glm::vec3 position = glm::vec3(GetWorldTransform(entity)[3]);
+			billboards.push_back({ position, s_Icon, static_cast<int>(entity), glm::length(cameraPosition - position), 0.5f, 0 });
+		}
+
 		// Sort by distance (back to front)
 		std::sort(billboards.begin(), billboards.end(),
 			[](const BillboardData& a, const BillboardData& b) {
@@ -476,6 +487,34 @@ namespace Lunex {
 					Renderer2D::DrawSpotLightGizmo(worldPos, forward, light.GetRange(), light.GetOuterConeAngle(), gizmoColor, static_cast<int>(entity));
 					break;
 			}
+		}
+	}
+
+	void SceneRenderSystem::RenderAudioGizmos() {
+		auto circle = [](const glm::vec3& c, float r, int axis, const glm::vec4& color, int id) {
+			const int segments = 48;
+			glm::vec3 last(0.0f);
+			for (int i = 0; i <= segments; i++) {
+				const float a = glm::two_pi<float>() * static_cast<float>(i) / segments;
+				glm::vec3 p = c;
+				p[(axis + 1) % 3] += std::cos(a) * r;
+				p[(axis + 2) % 3] += std::sin(a) * r;
+				if (i) Renderer2D::DrawLine(last, p, color, id);
+				last = p;
+			}
+		};
+		for (auto entity : m_Context->Registry->view<TransformComponent, AudioSourceComponent>()) {
+			const auto& c = m_Context->Registry->get<AudioSourceComponent>(entity);
+			if (!c.Override || !c.Spatial) continue;
+			const glm::vec3 p = glm::vec3(GetWorldTransform(entity)[3]);
+			for (int axis = 0; axis < 3; axis++) circle(p, c.MinDistance, axis, { 0.96f, 0.50f, 0.56f, 0.8f }, static_cast<int>(entity));
+			circle(p, c.MaxDistance, 1, { 0.96f, 0.50f, 0.56f, 0.35f }, static_cast<int>(entity));
+		}
+		for (auto entity : m_Context->Registry->view<TransformComponent, AudioReverbZoneComponent>()) {
+			const auto& z = m_Context->Registry->get<AudioReverbZoneComponent>(entity);
+			const glm::vec3 p = glm::vec3(GetWorldTransform(entity)[3]);
+			for (int axis = 0; axis < 3; axis++) circle(p, z.Radius, axis, { 0.55f, 0.75f, 0.96f, 0.7f }, static_cast<int>(entity));
+			circle(p, z.Radius + z.Falloff, 1, { 0.55f, 0.75f, 0.96f, 0.3f }, static_cast<int>(entity));
 		}
 	}
 

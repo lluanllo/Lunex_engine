@@ -51,6 +51,28 @@ else
     print("KTX-Software SDK not found - texture compression will use compatibility mode")
 end
 
+-- ============================================================================
+-- Wwise SDK detection (optional): WWISESDK is set by the Audiokinetic launcher
+-- ============================================================================
+WWISE_SDK = os.getenv("WWISESDK") or ((os.getenv("WWISEROOT") or "") ~= "" and (os.getenv("WWISEROOT") .. "/SDK")) or nil
+WWISE_AVAILABLE = WWISE_SDK ~= nil and os.isfile(WWISE_SDK .. "/include/AK/AkWwiseSDKVersion.h")
+if WWISE_AVAILABLE then
+    WWISE_SDK = WWISE_SDK:gsub("\\", "/")
+    print("Wwise SDK found: " .. WWISE_SDK)
+    -- Static libraries of the installed toolset (Profile: can be profiled from the Wwise authoring tool)
+    local wwise_platform = os.isdir(WWISE_SDK .. "/x64_vc170") and "/x64_vc170" or "/x64_vc160"
+    filter "configurations:Debug"
+        libdirs { WWISE_SDK .. wwise_platform .. "/Debug/lib" }
+    filter "configurations:Release"
+        libdirs { WWISE_SDK .. wwise_platform .. "/Profile/lib" }
+    filter "configurations:Dist"
+        libdirs { WWISE_SDK .. wwise_platform .. "/Release/lib" }
+        defines { "AK_OPTIMIZED" }
+    filter {}
+else
+    print("Wwise SDK not found - audio uses the built-in engine only")
+end
+
 -- Include directories relative to the solution directory
 IncludeDir = {}
 IncludeDir["GLFW"]      = "vendor/GLFW/include"
@@ -65,6 +87,7 @@ IncludeDir["ImGuizmo"]  = "vendor/ImGuizmo"
 IncludeDir["Assimp"]    = "vendor/assimp/include"
 IncludeDir["Bullet3"]   = "vendor/Bullet3/src"
 IncludeDir["NodeEditor"] = "vendor/imgui-node-editor"
+IncludeDir["miniaudio"] = "vendor/miniaudio"
 IncludeDir["Lunex"]     = "Lunex/src"
 IncludeDir["VulkanSDK"] = "%{VULKAN_SDK}/Include"
 
@@ -499,8 +522,15 @@ project "Lunex"
         "%{IncludeDir.ImGuizmo}",
         "%{IncludeDir.Assimp}",
         "%{IncludeDir.VulkanSDK}",
+        "%{IncludeDir.miniaudio}",
         "Lunex-ScriptCore/src"
     }
+
+    if WWISE_AVAILABLE then
+        defines { "LNX_HAS_WWISE" }
+        includedirs { WWISE_SDK .. "/include", WWISE_SDK .. "/samples/SoundEngine/Win32", WWISE_SDK .. "/samples/SoundEngine/Common" }
+        files { WWISE_SDK .. "/samples/SoundEngine/Win32/*.cpp", WWISE_SDK .. "/samples/SoundEngine/Common/*.cpp" }
+    end
 
     -- Add KTX include if available
     if KTX_AVAILABLE then
@@ -525,6 +555,11 @@ project "Lunex"
     
     filter "files:vendor/Bullet3/**.cpp"
         flags { "NoPCH" }
+
+    if WWISE_AVAILABLE then
+        filter { "files:" .. WWISE_SDK .. "/samples/**.cpp" }
+            flags { "NoPCH" }
+    end
 
     filter "files:%{prj.name}/src/Physics/**.cpp"
         flags { "NoPCH" }

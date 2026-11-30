@@ -24,6 +24,7 @@
 #include "Scene/Systems/BlueprintSystem.h"
 #include "Scene/Systems/ClothSystem.h"
 #include "Scene/Systems/UISystem.h"
+#include "Scene/Systems/AudioSystem.h"
 #include "Core/FrameProfiler.h"
 
 #include <glm/glm.hpp>
@@ -91,6 +92,10 @@ namespace Lunex {
 		auto clothSystem = std::make_unique<ClothSystem>();
 		clothSystem->OnAttach(m_Context);
 		m_Systems.push_back(std::move(clothSystem));
+
+		auto audioSystem = std::make_unique<AudioSystem>();
+		audioSystem->OnAttach(m_Context);
+		m_Systems.push_back(std::move(audioSystem));
 
 		// Render System (priority: 1000)
 		auto renderSystem = std::make_unique<SceneRenderSystem>();
@@ -557,6 +562,18 @@ namespace Lunex {
 
 	template<>
 	void Scene::OnComponentAdded<UIElementComponent>(Entity entity, UIElementComponent& component) {
+	}
+
+	template<>
+	void Scene::OnComponentAdded<AudioSourceComponent>(Entity entity, AudioSourceComponent& component) {
+	}
+
+	template<>
+	void Scene::OnComponentAdded<AudioListenerComponent>(Entity entity, AudioListenerComponent& component) {
+	}
+
+	template<>
+	void Scene::OnComponentAdded<AudioReverbZoneComponent>(Entity entity, AudioReverbZoneComponent& component) {
 	}
 
 	// ========================================

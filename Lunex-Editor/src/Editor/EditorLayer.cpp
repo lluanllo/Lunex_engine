@@ -240,6 +240,7 @@ m_MenuBarPanel.SetOnOpenOutlinePreferencesCallback([this]() { m_OutlinePreferenc
 		m_MenuBarPanel.CanUndo = [this] { return m_SceneState == SceneState::Edit && UndoHistory::Get().CanUndo(); };
 		m_MenuBarPanel.CanRedo = [this] { return m_SceneState == SceneState::Edit && UndoHistory::Get().CanRedo(); };
 		m_MenuBarPanel.OnOpenHistory = [this] { m_ShowHistory = true; };
+		m_MenuBarPanel.OnOpenAudio = [this] { m_AudioMixerPanel.Toggle(); };
 		// Undone render settings are saved to the project like any other change
 		UndoHistory::Get().OnSettingsRestored = [this] {
 			auto project = ProjectManager::GetActiveProject();
@@ -1153,6 +1154,8 @@ m_MenuBarPanel.SetOnOpenOutlinePreferencesCallback([this]() { m_OutlinePreferenc
 		m_ContentBrowserPanel.OnImGuiRender();
 		m_MaterialGraphPanel.OnImGuiRender();
 		m_BlueprintEditorPanel.OnImGuiRender();
+		m_AudioMixerPanel.OnImGuiRender();
+		m_AudioEditorPanel.OnImGuiRender();
 		{
 			// Animation editor follows the selection (only rigged entities retarget it)
 			m_AnimationEditorPanel.SetContext(m_SceneState == SceneState::Edit ? m_ActiveScene : nullptr);

@@ -237,6 +237,33 @@ namespace Lunex {
 			out << YAML::EndMap;
 		}
 
+		if (entity.HasComponent<AudioSourceComponent>()) {
+			auto& c = entity.GetComponent<AudioSourceComponent>();
+			out << YAML::Key << "AudioSourceComponent" << YAML::BeginMap;
+#define LNX_EMIT_FIELD(name) out << YAML::Key << #name << YAML::Value << c.name;
+			LNX_AUDIO_SOURCE_FIELDS(LNX_EMIT_FIELD)
+#undef LNX_EMIT_FIELD
+			out << YAML::EndMap;
+		}
+
+		if (entity.HasComponent<AudioListenerComponent>()) {
+			auto& c = entity.GetComponent<AudioListenerComponent>();
+			out << YAML::Key << "AudioListenerComponent" << YAML::BeginMap;
+#define LNX_EMIT_FIELD(name) out << YAML::Key << #name << YAML::Value << c.name;
+			LNX_AUDIO_LISTENER_FIELDS(LNX_EMIT_FIELD)
+#undef LNX_EMIT_FIELD
+			out << YAML::EndMap;
+		}
+
+		if (entity.HasComponent<AudioReverbZoneComponent>()) {
+			auto& c = entity.GetComponent<AudioReverbZoneComponent>();
+			out << YAML::Key << "AudioReverbZoneComponent" << YAML::BeginMap;
+#define LNX_EMIT_FIELD(name) out << YAML::Key << #name << YAML::Value << c.name;
+			LNX_AUDIO_ZONE_FIELDS(LNX_EMIT_FIELD)
+#undef LNX_EMIT_FIELD
+			out << YAML::EndMap;
+		}
+
 		if (entity.HasComponent<ParticleSystemComponent>()) {
 			auto& ps = entity.GetComponent<ParticleSystemComponent>();
 			out << YAML::Key << "ParticleSystemComponent" << YAML::BeginMap;
@@ -991,6 +1018,30 @@ namespace Lunex {
 					if (node["Type"]) c.Type = static_cast<UIElementComponent::ElementType>(node["Type"].as<int>());
 					if (node["Anchor"]) c.Anchor = static_cast<UIElementComponent::AnchorPreset>(node["Anchor"].as<int>());
 					if (node["Action"]) c.Action = static_cast<UIElementComponent::ClickAction>(node["Action"].as<int>());
+				}
+
+				if (auto node = entity["AudioSourceComponent"]) {
+					auto& c = deserializedEntity.AddOrReplaceComponent<AudioSourceComponent>();
+#define LNX_READ_FIELD(name) if (node[#name]) { try { c.name = node[#name].as<std::decay_t<decltype(c.name)>>(); } \
+	catch (const YAML::Exception&) { LNX_LOG_WARN("AudioSourceComponent: field '{0}' has the wrong type, using the default", #name); } }
+					LNX_AUDIO_SOURCE_FIELDS(LNX_READ_FIELD)
+#undef LNX_READ_FIELD
+				}
+
+				if (auto node = entity["AudioListenerComponent"]) {
+					auto& c = deserializedEntity.AddOrReplaceComponent<AudioListenerComponent>();
+#define LNX_READ_FIELD(name) if (node[#name]) { try { c.name = node[#name].as<std::decay_t<decltype(c.name)>>(); } \
+	catch (const YAML::Exception&) { LNX_LOG_WARN("AudioListenerComponent: field '{0}' has the wrong type, using the default", #name); } }
+					LNX_AUDIO_LISTENER_FIELDS(LNX_READ_FIELD)
+#undef LNX_READ_FIELD
+				}
+
+				if (auto node = entity["AudioReverbZoneComponent"]) {
+					auto& c = deserializedEntity.AddOrReplaceComponent<AudioReverbZoneComponent>();
+#define LNX_READ_FIELD(name) if (node[#name]) { try { c.name = node[#name].as<std::decay_t<decltype(c.name)>>(); } \
+	catch (const YAML::Exception&) { LNX_LOG_WARN("AudioReverbZoneComponent: field '{0}' has the wrong type, using the default", #name); } }
+					LNX_AUDIO_ZONE_FIELDS(LNX_READ_FIELD)
+#undef LNX_READ_FIELD
 				}
 
 				if (auto particles = entity["ParticleSystemComponent"]) {

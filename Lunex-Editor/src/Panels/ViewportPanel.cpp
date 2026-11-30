@@ -23,6 +23,7 @@
 #include "Core/Input.h"
 #include "Scene/Components.h"
 #include "Scene/Systems/UISystem.h"
+#include "Audio/AudioAsset.h"
 #include "Math/Math.h"
 #include "Assets/Mesh/MeshImporter.h"
 #include "Asset/Prefab.h"
@@ -235,6 +236,12 @@ namespace Lunex {
 				else if (ext == ".luprefab") {
 					if (m_OnPrefabDropCallback) {
 						m_OnPrefabDropCallback(filePath);
+					}
+				}
+				else if (ext == ".luaudio" || AudioAsset::IsAudioFile(ext)) {
+					if (m_Scene) {
+						Entity source = m_Scene->CreateEntity(std::filesystem::path(filePath).stem().string());
+						source.AddComponent<AudioSourceComponent>().Source = AudioAsset::MakeRelative(filePath);
 					}
 				}
 				// 3D model files - open import modal
