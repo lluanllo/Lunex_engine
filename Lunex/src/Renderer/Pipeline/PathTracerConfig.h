@@ -10,6 +10,8 @@
 namespace Lunex {
 
 	struct PathTracerConfig {
+		static constexpr int kVersion = 2;   // of the settings in a project file
+
 		int   MaxBounces = 6;             // light bounces (1 = direct light only)
 		int   RealtimeBounces = 6;        // at most, while something moves (the radiance cache ends most paths at the second)
 		int   SamplesPerPixel = 1;        // paths per pixel and frame
