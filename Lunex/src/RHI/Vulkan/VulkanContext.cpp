@@ -180,6 +180,9 @@ namespace Lunex::RHI::Vk {
 		m_DepthClipControl = has(VK_EXT_DEPTH_CLIP_CONTROL_EXTENSION_NAME);
 		if (m_DepthClipControl) extensions.push_back(VK_EXT_DEPTH_CLIP_CONTROL_EXTENSION_NAME);
 
+		m_MemoryBudget = has(VK_EXT_MEMORY_BUDGET_EXTENSION_NAME);
+		if (m_MemoryBudget) extensions.push_back(VK_EXT_MEMORY_BUDGET_EXTENSION_NAME);
+
 		// ---- Ray tracing: all of it or nothing ----
 		VkPhysicalDeviceRayQueryFeaturesKHR rayQuery{ VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_RAY_QUERY_FEATURES_KHR };
 		VkPhysicalDeviceRayTracingPipelineFeaturesKHR rayPipeline{ VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_RAY_TRACING_PIPELINE_FEATURES_KHR };
@@ -292,6 +295,22 @@ namespace Lunex::RHI::Vk {
 		if (r != VK_SUCCESS) { LNX_LOG_ERROR("Vulkan: vkCreateDevice failed ({0})", ResultString(r)); return false; }
 		vkGetDeviceQueue(m_Device, m_QueueFamily, 0, &m_Queue);
 		return true;
+	}
+
+	void VulkanContext::GetVideoMemory(uint64_t& used, uint64_t& budget) const {
+		VkPhysicalDeviceMemoryBudgetPropertiesEXT b{ VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_MEMORY_BUDGET_PROPERTIES_EXT };
+		VkPhysicalDeviceMemoryProperties2 p{ VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_MEMORY_PROPERTIES_2 };
+		p.pNext = m_MemoryBudget ? &b : nullptr;
+		vkGetPhysicalDeviceMemoryProperties2(m_PhysicalDevice, &p);
+		used = budget = 0;
+		uint64_t largest = 0;
+		for (uint32_t i = 0; i < p.memoryProperties.memoryHeapCount; i++) {
+			const VkMemoryHeap& heap = p.memoryProperties.memoryHeaps[i];
+			if (!(heap.flags & VK_MEMORY_HEAP_DEVICE_LOCAL_BIT) || heap.size <= largest) continue;
+			largest = heap.size;
+			used = m_MemoryBudget ? b.heapUsage[i] : 0;
+			budget = m_MemoryBudget ? b.heapBudget[i] : heap.size;
+		}
 	}
 
 	// ============================================================================
