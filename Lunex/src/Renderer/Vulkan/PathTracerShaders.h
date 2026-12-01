@@ -2002,6 +2002,7 @@ void body() {
 		VB[at].t = -2.0;
 		if (F.Adapt2.w > 0.0 && (F.Quality.z & FLAG_THROUGH) != 0 && rough < 0.045 && coat <= 0.0 && sheen <= 0.0 && (trans > 0.95 || mirror) && sss <= 0.0 && !volume) QI[chainList() + atomicAdd(QCmd[5].x, 1u)] = at;
 		else {
+			if ((F.Quality.z & FLAG_THROUGH) != 0 && rough < 0.045 && coat <= 0.0 && sheen <= 0.0 && (trans > 0.95 || mirror) && sss <= 0.0 && !volume) atomicAdd(QCmd[0].w, 2u);
 			uint slot = atomicAdd(QCmd[1].x, 1u);
 			QI[complexList() + slot] = at;
 			VB[at].prim = int(slot);
@@ -2185,15 +2186,29 @@ void body() {
 	Visible v = VB[at];
 	if (v.t < -1.5) return;   // of the general path, that runs at the same time
 	if (F.Adapt3.w > 0.0) QI[waveHeads() + at] = 0xFFFFFFFFu;
-	bool packed_ = noLayers();
+	// (variants: what is not used costs registers)
+#ifdef PACKED
+	const bool packed_ = true;
+#else
+	const bool packed_ = false;
+#endif
 	if (!packed_) for (int k = 0; k < Batch.y; k++) PR[recordOf(px, k)].Info = 0u;
-	bool first = Batch.x == 0, adaptive = F.Adapt.y > 0.0;
+#ifdef PACKED
+	const bool adaptive = false;
+#else
+	bool adaptive = F.Adapt.y > 0.0;
+#endif
+	bool first = Batch.x == 0;
 	int samples = Batch.y;
 	// Behind clean glass or in a mirror (see the pass above)
 	PathRec way;
 	vec3 tint = vec3(1.0);
 	uint wayBits = 0u;
+#ifdef NOCHAIN
+	const bool behind = false;
+#else
 	bool behind = v.behind != 0u;
+#endif
 	if (behind) { way = PR[chainRecords() + v.behind - 1u]; tint = vec3(uintBitsToFloat(way.D), uintBitsToFloat(way.TP.x), uintBitsToFloat(way.TP.y)); wayBits = way.Path & 0xFFFF0000u; }
 	if (adaptive && v.t < 0.0) QI[moreList() + at] = 0u;
 	if (adaptive && behind && v.t >= 0.0 && first) samples += chooseMore(px, imageLoad(uImg[IMG_MOTION], px), vec2(1.0));
