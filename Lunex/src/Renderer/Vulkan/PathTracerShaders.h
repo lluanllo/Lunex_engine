@@ -85,6 +85,7 @@ layout(set = 0, binding = 1, std430) readonly buffer FrameData {
 	vec4 Caustic2;     // light + object pairs, reservoirs of the last frame valid
 	vec4 Adapt;        // more paths of a pixel: per unit of error, at most (0 = off), first index of their sequence, history valid
 	vec4 Adapt2;       // records of those paths and of the second paths of glass, 1 / exposure (limits are of the picture, not of the units of the scene), second paths go on in the split passes, records of the ways through glass
+	vec4 Adapt3;       // light that needs materials: how much may be kept
 } F;
 vec3 pixelRay(vec2 p) { return normalize(F.Ray0.xyz + F.RayDX.xyz * p.x + F.RayDY.xyz * p.y); }
 vec3 prevPixelRay(vec2 p) { return normalize(F.PrevRay0.xyz + F.PrevRayDX.xyz * p.x + F.PrevRayDY.xyz * p.y); }
@@ -1718,7 +1719,7 @@ void finishPixel(ivec2 px, int spp) {
 // (the depth is always 1; no volume, no straight distance)
 struct PathRec { vec3 O; uint D; uvec2 TP; uint Path; uint Info; uint Cones; float Hit; };
 layout(set = 0, binding = 19, scalar) buffer PathB { PathRec PR[]; };
-layout(set = 0, binding = 20, scalar) buffer QueueB { uvec4 QCmd[4]; uint QI[]; };   // indirect commands (the last one: groups for the rays of the paths only some pixels take, how many), then: rays left to shade | pixels for the general path | pixel, shadow rays that need materials | those paths: first and how many of a pixel | pixel and which of its own (the top bit: of a second path) | lists of the second paths
+layout(set = 0, binding = 20, scalar) buffer QueueB { uvec4 QCmd[5]; uint QI[]; };   // indirect commands (the last one: groups for the rays of the paths only some pixels take, how many), then: rays left to shade | pixels for the general path | pixel, shadow rays that need materials | those paths: first and how many of a pixel | pixel and which of its own (the top bit: of a second path) | lists of the second paths
 // The visible surface of a pixel: its samples share it. Only what plain surfaces need (t < 0: sky, < -1.5: for the general path)
 struct Visible { float t; int inst; int prim; uint bary; vec3 P; uint d[15]; uint behind; };   // (P: computed again it is rounded in another way, and some surfaces shadow themselves)
 layout(set = 0, binding = 23, scalar) buffer VisibleB { Visible VB[]; };
@@ -1765,11 +1766,16 @@ uint morePixels() { return moreList() + perLayer(); }
 // Records of the second paths of glass: the next one of the same pixel, and the first one of every pixel
 uint moreNext() { return morePixels() + uint(F.Adapt2.x); }
 uint moreHeads() { return moreNext() + uint(F.Adapt2.x); }
+// Light of the pass that shades visible surfaces that needs materials (colored shadows, textured emission): pixels (which, first one + 1), then
+// 13 each: next + 1, kind (1 the shadow crosses something, 2 sun and punctual), origin, direction, distance, D and S (halves), instance, triangle, where
+uint jobPixels() { return moreHeads() + perLayer(); }
+uint jobList() { return jobPixels() + 2u * perLayer(); }
 uint moreRecords() { return uint(Batch.w & 0xFFFF) * perLayer(); }
 int moreSamples(ivec2 px) { return F.Adapt.y > 0.0 ? int(QI[moreList() + uint(px.y) * uint(F.Size.x) + uint(px.x)] & 3u) : 0; }
 // Ways through clean glass and mirrors. One per pixel (VB.behind - 1): O direction it arrives with, D and TP tint, Path bits, Cones cone, Info first
 // place it could have gone another way + 1. Those: O, D the other way, TP what it carries (halves), Hit probability, Path bits, Cones cone, Info next + 1
 uint chainRecords() { return moreRecords() + uint(F.Adapt2.x); }
+uint packPair(float a, float b) { return packHalf2x16(min(vec2(a, b), vec2(65000.0))); }
 uint recordOf(ivec2 px, int layer) {
 	if (layer >= Batch.y) return moreRecords() + (QI[moreList() + uint(px.y) * uint(F.Size.x) + uint(px.x)] >> 2) + uint(layer - Batch.y);
 	return (uint(layer) * uint(F.Size.y) + uint(px.y)) * uint(F.Size.x) + uint(px.x);
@@ -2069,6 +2075,19 @@ int chooseMore(ivec2 px, vec4 motion, vec2 albedo) {
 	QI[moreList() + pix] = (first << 2) | n;
 	return int(n);
 }
+bool keepJob(uint kind, vec3 o, vec3 d, float tmax, vec3 D, vec3 S, int inst, int prim, vec2 bary, inout uint head) {
+	uint slot = atomicAdd(QCmd[4].w, 1u);
+	if (slot >= uint(F.Adapt3.x)) return false;
+	uint a = jobList() + slot * 13u;
+	D = ditherHalf(D); S = ditherHalf(S);
+	QI[a] = head; QI[a + 1u] = kind;
+	QI[a + 2u] = floatBitsToUint(o.x); QI[a + 3u] = floatBitsToUint(o.y); QI[a + 4u] = floatBitsToUint(o.z);
+	QI[a + 5u] = packDir(d); QI[a + 6u] = floatBitsToUint(tmax);
+	QI[a + 7u] = packPair(D.x, D.y); QI[a + 8u] = packPair(D.z, S.x); QI[a + 9u] = packPair(S.y, S.z);
+	QI[a + 10u] = uint(inst); QI[a + 11u] = uint(prim); QI[a + 12u] = packUnorm2x16(bary);
+	head = slot + 1u;
+	return true;
+}
 void put(int img, ivec2 px, vec4 v) { imageStore(uImg[img], px, Batch.x == 0 ? v : imageLoad(uImg[img], px) + v); }
 void body() {
 	ivec2 px = ivec2(gl_GlobalInvocationID.xy);
@@ -2198,7 +2217,7 @@ void body() {
 	cone.x += cone.y * 0.001 * v.t;
 	cone = behind ? unpackHalf2x16(way.Cones) : unpackHalf2x16(packHalf2x16(cone));
 	bool apart = !behind && (F.Quality.z & FLAG_DIRECT) != 0;
-	uint rest = 0u;
+	uint rest = 0u, kept = 0u;
 	for (int k = 0; k < samples; k++) {
 		pathSeed(px, Batch.x + k, false);
 		gDim = 1u;
@@ -2222,21 +2241,23 @@ void body() {
 		for (int i = 0; i < J.n; i++) {
 			ShadowJob j = J.j[i];
 			vec3 vis = vec3(1.0);
+			vec3 so = offsetRay(s.P, dot(s.Ng, j.d) >= 0.0 ? s.Ng : -s.Ng);
+			bool colored = false;
 			if (j.tmax >= 0.0) {
 				uint tv = TNOW();
 				rayQueryEXT q;
-				rayQueryInitializeEXT(q, uScene, gl_RayFlagsTerminateOnFirstHitEXT, MASK_SHADOW, offsetRay(s.P, dot(s.Ng, j.d) >= 0.0 ? s.Ng : -s.Ng), 0.0, j.d, j.tmax);
-				bool colored = false;
+				rayQueryInitializeEXT(q, uScene, gl_RayFlagsTerminateOnFirstHitEXT, MASK_SHADOW, so, 0.0, j.d, j.tmax);
 				while (rayQueryProceedEXT(q)) colored = true;
 				TADD(3, tv);
 				if (rayQueryGetIntersectionTypeEXT(q, true) != gl_RayQueryCommittedIntersectionNoneEXT) continue;
-				if (colored) { rest |= 1u << (3 * k + i); continue; }
 			}
-			if (j.inst >= 0) {
-				EmissiveLight el = EL[I[j.inst].Light];
-				if (el.Uniform < 0.5) { rest |= 1u << (3 * k + i); continue; }
-				vis *= el.Color;
+			bool textured = j.inst >= 0 && EL[I[j.inst].Light].Uniform < 0.5;
+			if (colored || textured) {
+				// Needs materials: for the passes that have them
+				if (!keepJob((colored ? 1u : 0u) | (apart && j.inst < 0 && j.prim == 1 ? 2u : 0u), so, j.d, j.tmax, tint * j.D, tint * j.S, j.inst, j.prim, j.bary, kept)) rest |= 1u << (3 * k + i);
+				continue;
 			}
+			if (j.inst >= 0) vis *= EL[I[j.inst].Light].Color;
 			if (apart && j.inst < 0 && j.prim == 1) sumP.rgb += safe(j.D * vis); else sumD.rgb += safe(j.D * vis);
 			sumS.rgb += safe(j.S * vis);
 		}
@@ -2270,6 +2291,11 @@ void body() {
 	put(IMG_SUN, px, sumP);
 	vec3 e = safe(tint * s.emission);
 	put(IMG_EMIT, px, vec4(e, max3(e)) * n);
+	if (kept != 0u) {
+		uint slot = jobPixels() + 2u * atomicAdd(QCmd[4].x, 1u);
+		QI[slot] = at;
+		QI[slot + 1u] = kept;
+	}
 	if (rest != 0u) {
 		uint slot = restList() + 2u * atomicAdd(QCmd[2].x, 1u);
 		QI[slot] = at;
@@ -2343,6 +2369,50 @@ void main() {
 	TADD(0, t0);
 	tickFlush(80, gl_LaunchIDEXT.x);
 #endif
+}
+)GLSL";
+
+	// Light that was chosen for the visible surfaces and needs materials: shadows that cross glass or alpha, emission with textures
+	inline const char* kRaygenJobs = R"GLSL(
+void main() {
+	uint entry = jobPixels() + 2u * gl_LaunchIDEXT.x, at = QI[entry], i = QI[entry + 1u];
+	ivec2 px = ivec2(at % uint(F.Size.x), at / uint(F.Size.x));
+	gPx = uvec2(px);
+	pathSeed(px, Batch.x, false);
+	vec3 sumD = vec3(0.0), sumS = vec3(0.0), sumP = vec3(0.0);
+	for (int n = 0; i != 0u && n < 40; n++) {
+		uint a = jobList() + (i - 1u) * 13u;
+		i = QI[a];
+		uint kind = QI[a + 1u];
+		vec3 vis = vec3(1.0);
+		if ((kind & 1u) != 0u) {
+			shadow.T = vec3(1.0);
+			shadow.hit = 1;
+			shadow.seed = hashCombine(gPixelSeed, uint(n) * 7919u + gIndex * 64u);
+			traceRayEXT(uScene, gl_RayFlagsTerminateOnFirstHitEXT | gl_RayFlagsSkipClosestHitShaderEXT, MASK_SHADOW, 1, 2, 1,
+				vec3(uintBitsToFloat(QI[a + 2u]), uintBitsToFloat(QI[a + 3u]), uintBitsToFloat(QI[a + 4u])), 0.0, unpackDir(QI[a + 5u]), uintBitsToFloat(QI[a + 6u]), 1);
+			if (shadow.hit != 0) continue;
+			vis = shadow.T;
+		}
+		int inst = int(QI[a + 10u]);
+		if (inst >= 0) {
+			EmissiveLight el = EL[I[inst].Light];
+			if (el.Uniform > 0.5) vis *= el.Color;
+			else {
+				query.inst = inst; query.prim = int(QI[a + 11u]); query.bary = unpackUnorm2x16(QI[a + 12u]); query.cone = 0.01;
+				query.from = vec3(uintBitsToFloat(QI[a + 2u]), uintBitsToFloat(QI[a + 3u]), uintBitsToFloat(QI[a + 4u])); query.value = vec3(0.0);
+				executeCallableEXT(I[inst].Group, 2);
+				vis *= query.value;
+			}
+		}
+		vec2 p = unpackHalf2x16(QI[a + 7u]), q = unpackHalf2x16(QI[a + 8u]), r = unpackHalf2x16(QI[a + 9u]);
+		vec3 D = safe(vec3(p, q.x) * vis);
+		if ((kind & 2u) != 0u) sumP += D; else sumD += D;
+		sumS += safe(vec3(q.y, r) * vis);
+	}
+	if (max3(sumP) > 0.0) addImage(IMG_SUN, px, vec4(sumP, 0.0));
+	if (max3(sumD) > 0.0) addImage(IMG_DIFF, px, vec4(sumD, 0.0));
+	if (max3(sumS) > 0.0) addImage(IMG_SPEC, px, vec4(sumS, 0.0));
 }
 )GLSL";
 
