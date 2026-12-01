@@ -34,7 +34,7 @@ namespace Lunex {
 		bool  SplitChain = true;          // ...and the way through clean glass and mirrors, the same for all the samples, is followed once
 		bool  SplitJobs = true;           // ...and the light that needs materials is kept instead of chosen again
 		bool  SplitOne = true;            // ...and when the general path has few pixels, every sample of them is a thread
-		bool  SplitInline = true;         // the first bounce is traced where the surface is shaded: only the paths that go on are written (off: a record per sample)
+		bool  SplitInline = false;        // the first bounce is traced where the surface is shaded: only the paths that go on are written (less memory; faster only where much of the image is sky)
 		int   SplitWaves = 3;             // bounces shaded in compute (a ray tracing pass only brings their materials); the rest of the path in a loop
 		bool  SplitShare = true;          // samples traced at once share the surface they see
 		bool  RefineSlivers = true;       // long thin triangles are cut for the rays (same surface); when a mesh is loaded
