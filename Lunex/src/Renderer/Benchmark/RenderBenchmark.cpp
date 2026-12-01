@@ -92,7 +92,7 @@ namespace Lunex {
 		m_Settle = 45;          // nothing moves: new materials compile, BVH is built and compacted
 		m_Origin.clear();
 		m_OriginRotation.clear();
-		m_Csv = "frame,frozen,skin_blas_ms,tlas_ms,trace_ms,cache_ms,caustics_ms,temporal_ms,atrous_ms,resolve_ms,total_ms,samples,radiance_rays,shadow_rays,sss_rays,callables,paths,bounces,saved_rays\n";
+		m_Csv = "frame,frozen,skin_blas_ms,tlas_ms,trace_ms,cache_ms,caustics_ms,temporal_ms,atrous_ms,resolve_ms,total_ms,samples,radiance_rays,shadow_rays,sss_rays,callables,paths,bounces,saved_rays,probe_camera,probe_diffuse,probe_shadow,arm,switches,tlas_skipped\n";
 	}
 
 	float RenderBenchmark::BeginFrame(float ts) {
@@ -174,10 +174,10 @@ namespace Lunex {
 			if (measured >= 0) {
 				const VulkanSceneRenderer::PathTimes& p = s.Path;
 				char line[512];
-				snprintf(line, sizeof(line), "%d,0,%.4f,%.4f,%.4f,%.4f,%.4f,%.4f,%.4f,%.4f,%.4f,%u,%llu,%llu,%llu,%llu,%llu,%llu,%llu\n", measured, p.Blas, p.Tlas, p.Trace, p.Cache, p.Caustics, p.Temporal, p.Atrous, p.Resolve,
+				snprintf(line, sizeof(line), "%d,0,%.4f,%.4f,%.4f,%.4f,%.4f,%.4f,%.4f,%.4f,%.4f,%u,%llu,%llu,%llu,%llu,%llu,%llu,%llu,%.4f,%.4f,%.4f,%d,%u,%u\n", measured, p.Blas, p.Tlas, p.Trace, p.Cache, p.Caustics, p.Temporal, p.Atrous, p.Resolve,
 					p.Blas + p.Tlas + p.Trace + p.Cache + p.Caustics + p.Temporal + p.Atrous + p.Resolve, s.PathSamples,
 					(unsigned long long)p.RadianceRays, (unsigned long long)p.ShadowRays, (unsigned long long)p.SubsurfaceRays, (unsigned long long)p.Callables,
-					(unsigned long long)p.Paths, (unsigned long long)p.Bounces, (unsigned long long)p.SavedRays);
+					(unsigned long long)p.Paths, (unsigned long long)p.Bounces, (unsigned long long)p.SavedRays, p.Probe[0], p.Probe[1], p.Probe[2], p.Arm, p.Switches, p.TlasSkipped);
 				m_Csv += line;
 			}
 			if (std::find(t.Reference.begin(), t.Reference.end(), measured) != t.Reference.end()) { m_Frozen = true; return; }

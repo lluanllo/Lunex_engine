@@ -297,6 +297,13 @@ namespace Lunex {
 				}
 				EndSettingsPanel();
 			}
+			if (BeginSettingsPanel("Path Tracer Acceleration")) {
+				changed |= PropertyCheckbox("Split Paths", pt.SplitPaths, "First surfaces, bounces and what is left to shade in passes of their own (one sample per pixel). The image is the same");
+				changed |= PropertyCheckbox("Opacity Micromaps", pt.OpacityMicromaps, "Alpha tested surfaces: the opacity goes into the structure the rays go through (restart to remove them)");
+				changed |= PropertyCheckbox("Refine Thin Triangles", pt.RefineSlivers, "Long thin triangles are cut for the rays, the surface is the same (meshes loaded from now on)");
+				changed |= PropertyCheckbox("Measure Traversal", pt.TraversalProbe, "GPU time of the rays alone, in benchmarks (costs three more rays per pixel)");
+				EndSettingsPanel();
+			}
 			if (BeginSettingsPanel("Path Tracer Debug")) {
 				std::vector<std::string> views(std::begin(PathTracerDebugViews), std::end(PathTracerDebugViews));
 				changed |= PropertyDropdown("View", pt.DebugView, views, "Shows one part of the traced image");

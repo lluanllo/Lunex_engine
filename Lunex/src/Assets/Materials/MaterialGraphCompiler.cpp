@@ -2356,6 +2356,15 @@ vec3 lnx_rotate_axis(vec3 v, vec3 axis, float angle) {
 		out.Transmissive = gen.m_Transmission;
 		out.UsesTime = gen.Body().find("u_GraphParams[0]") != std::string::npos;
 
+		{
+			const std::string& body = gen.Body();
+			auto count = [&](const std::string& what) { int n = 0; for (size_t p = body.find(what); p != std::string::npos; p = body.find(what, p + 1)) n++; return n; };
+			out.AlphaByUV = out.UsesAlpha && count("LNX_NORMAL") == count(".Normal = normalize(LNX_NORMAL)");
+			for (const char* other : { "LNX_POS", "LNX_OBJPOS", "LNX_VIEW", "LNX_CAMERA", "LNX_MODEL", "LNX_OBJECT_ID", "lnx_light_path", "gl_FragCoord", "gl_FrontFacing", "lnx_view_dir", "lnx_fresnel", "lnx_layer_weight", "lnx_ao", "lnx_bevel", "lnx_raycast", "lnx_light", "u_GraphParams[0]" })
+				if (count(other) > 0) out.AlphaByUV = false;
+			if (!out.Functions.empty()) out.AlphaByUV = false;   // (the code of the user may look at anything)
+		}
+
 		std::string code;
 		code.reserve(32 * 1024);
 		code += kLibCore;

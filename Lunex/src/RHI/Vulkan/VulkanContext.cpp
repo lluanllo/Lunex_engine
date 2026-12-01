@@ -185,22 +185,30 @@ namespace Lunex::RHI::Vk {
 		VkPhysicalDeviceRayTracingPipelineFeaturesKHR rayPipeline{ VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_RAY_TRACING_PIPELINE_FEATURES_KHR };
 		VkPhysicalDeviceAccelerationStructureFeaturesKHR acceleration{ VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_ACCELERATION_STRUCTURE_FEATURES_KHR };
 		VkPhysicalDeviceRayTracingInvocationReorderFeaturesNV reorder{ VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_RAY_TRACING_INVOCATION_REORDER_FEATURES_NV };
+		VkPhysicalDeviceOpacityMicromapFeaturesEXT micromap{ VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_OPACITY_MICROMAP_FEATURES_EXT };
 		VkPhysicalDeviceVulkan12Features s12{ VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_2_FEATURES };
 		const bool rtExtensions = has(VK_KHR_ACCELERATION_STRUCTURE_EXTENSION_NAME) && has(VK_KHR_RAY_TRACING_PIPELINE_EXTENSION_NAME) &&
 			has(VK_KHR_RAY_QUERY_EXTENSION_NAME) && has(VK_KHR_DEFERRED_HOST_OPERATIONS_EXTENSION_NAME) && has(VK_KHR_PIPELINE_LIBRARY_EXTENSION_NAME);
 		if (rtExtensions) {
 			const bool reorderExtension = has(VK_NV_RAY_TRACING_INVOCATION_REORDER_EXTENSION_NAME);
+			const bool micromapExtension = has(VK_EXT_OPACITY_MICROMAP_EXTENSION_NAME);
 			VkPhysicalDeviceFeatures2 q{ VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2 };
 			q.pNext = &s12;
 			s12.pNext = &acceleration;
 			acceleration.pNext = &rayPipeline;
 			rayPipeline.pNext = &rayQuery;
 			rayQuery.pNext = reorderExtension ? &reorder : nullptr;
+			if (micromapExtension) (reorderExtension ? reorder.pNext : rayQuery.pNext) = &micromap;
 			vkGetPhysicalDeviceFeatures2(m_PhysicalDevice, &q);
 			m_RayTracing = acceleration.accelerationStructure && rayPipeline.rayTracingPipeline && rayQuery.rayQuery && s12.bufferDeviceAddress &&
 				s12.runtimeDescriptorArray && s12.shaderSampledImageArrayNonUniformIndexing && s12.descriptorBindingPartiallyBound &&
 				s12.descriptorBindingSampledImageUpdateAfterBind && s12.scalarBlockLayout && q.features.shaderInt64 &&
 				q.features.shaderStorageImageReadWithoutFormat && q.features.shaderStorageImageWriteWithoutFormat;
+			m_OpacityMicromaps = m_RayTracing && micromapExtension && micromap.micromap && !m_Validation;   // (the device is lost with the layers of SDK 1.3.290 on)
+			micromap.micromapCaptureReplay = VK_FALSE;
+			micromap.micromapHostCommands = VK_FALSE;
+			micromap.pNext = nullptr;
+			m_TraceIndirect = m_RayTracing && rayPipeline.rayTracingPipelineTraceRaysIndirect;
 			m_InvocationReorder = m_RayTracing && reorderExtension && reorder.rayTracingInvocationReorder;
 			// Only what is used
 			acceleration.accelerationStructureCaptureReplay = VK_FALSE;
@@ -213,6 +221,7 @@ namespace Lunex::RHI::Vk {
 			for (const char* e : { VK_KHR_ACCELERATION_STRUCTURE_EXTENSION_NAME, VK_KHR_RAY_TRACING_PIPELINE_EXTENSION_NAME, VK_KHR_RAY_QUERY_EXTENSION_NAME,
 				VK_KHR_DEFERRED_HOST_OPERATIONS_EXTENSION_NAME, VK_KHR_PIPELINE_LIBRARY_EXTENSION_NAME }) extensions.push_back(e);
 			if (m_InvocationReorder) extensions.push_back(VK_NV_RAY_TRACING_INVOCATION_REORDER_EXTENSION_NAME);
+			if (m_OpacityMicromaps) extensions.push_back(VK_EXT_OPACITY_MICROMAP_EXTENSION_NAME);
 			m_RTProperties = { VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_RAY_TRACING_PIPELINE_PROPERTIES_KHR };
 			m_ASProperties = { VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_ACCELERATION_STRUCTURE_PROPERTIES_KHR };
 			VkPhysicalDeviceProperties2 props{ VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PROPERTIES_2 };
@@ -261,6 +270,10 @@ namespace Lunex::RHI::Vk {
 			rayQuery.pNext = m_InvocationReorder ? &reorder : nullptr;
 			reorder.pNext = const_cast<void*>(v12.pNext);
 			if (!m_InvocationReorder) rayQuery.pNext = const_cast<void*>(v12.pNext);
+			if (m_OpacityMicromaps) {
+				micromap.pNext = const_cast<void*>(v12.pNext);
+				(m_InvocationReorder ? reorder.pNext : rayQuery.pNext) = &micromap;
+			}
 			v12.pNext = &acceleration;
 		}
 
