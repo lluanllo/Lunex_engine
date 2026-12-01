@@ -265,7 +265,7 @@ namespace Lunex {
 					if (c.RealtimeBounces == 3) c.RealtimeBounces = d.RealtimeBounces;
 					if (c.FilterWide) c.FilterWide = d.FilterWide;
 					if (c.AntiLagThreshold == 3.0f) c.AntiLagThreshold = d.AntiLagThreshold;
-					if (c.HistoryFrames == 32) c.HistoryFrames = d.HistoryFrames;
+					if (c.HistoryFrames == 32 || c.HistoryFrames == 24) c.HistoryFrames = d.HistoryFrames;
 					if (c.CacheHistory == 256) c.CacheHistory = d.CacheHistory;
 					c.RadianceCache = d.RadianceCache;
 				}

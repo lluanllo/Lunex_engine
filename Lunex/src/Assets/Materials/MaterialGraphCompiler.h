@@ -63,6 +63,7 @@ namespace Lunex {
 			// For the path tracer
 			bool UsesAlpha = false;        // alpha below 1 somewhere
 			bool AlphaByUV = false;        // nothing in the graph depends on where the surface is or who looks: the alpha is the same for the same UV
+		bool Straight = false;         // light may go through without refraction (Transparent BSDF, volumes without surface)
 		bool Transmissive = false;     // transmission / glass / transparent / volume closures
 			bool UsesDerivatives = false;  // bump, true normal, anti-aliased patterns...
 			bool UsesTime = false;         // animated

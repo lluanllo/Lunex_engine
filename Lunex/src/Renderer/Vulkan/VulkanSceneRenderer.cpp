@@ -1281,12 +1281,10 @@ void main() {
 			Buffer staging = CreateBuffer(size, VK_BUFFER_USAGE_TRANSFER_SRC_BIT, VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT);
 			std::memcpy(staging.Memory.Mapped, data, size);
 			Buffer gpu = CreateBuffer(size, usage | VK_BUFFER_USAGE_TRANSFER_DST_BIT, VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT);
-			ctx.ImmediateSubmit([&](VkCommandBuffer cmd) {
+			ctx.QueueUpload([&](VkCommandBuffer cmd) {
 				VkBufferCopy copy{ 0, 0, size };
 				vkCmdCopyBuffer(cmd, staging.Handle, gpu.Handle, 1, &copy);
-			});
-			vkDestroyBuffer(ctx.GetDevice(), staging.Handle, nullptr);
-			ctx.Free(staging.Memory);
+			}, [dev = ctx.GetDevice(), h = staging.Handle, m = staging.Memory] { vkDestroyBuffer(dev, h, nullptr); VulkanContext::Get().Free(m); }, size);
 			return gpu;
 		}
 
@@ -2633,6 +2631,36 @@ void main() {
 
 	void VulkanSceneRenderer::ReadbackWhenReady(const Ref<Texture2D>& texture, std::function<void(std::vector<uint8_t>&&, uint32_t, uint32_t)> done) {
 		if (!texture || !done || !VulkanContext::IsActive()) return;
+		auto& context = VulkanContext::Get();
+		if (auto* source = dynamic_cast<VulkanTexture2D*>(texture->GetRHITexture()); source && source->GetImage() && context.IsFrameActive()) {
+			// Copied by this frame (nobody waits for the GPU), read when it is done
+			const uint32_t w = texture->GetWidth(), h = texture->GetHeight();
+			VkBufferCreateInfo info{ VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO };
+			info.size = std::max<VkDeviceSize>(static_cast<VkDeviceSize>(w) * h * 4, 4);
+			info.usage = VK_BUFFER_USAGE_TRANSFER_DST_BIT;
+			VkBuffer buffer = VK_NULL_HANDLE;
+			if (vkCreateBuffer(context.GetDevice(), &info, nullptr, &buffer) == VK_SUCCESS) {
+				VkMemoryRequirements req;
+				vkGetBufferMemoryRequirements(context.GetDevice(), buffer, &req);
+				Allocation memory = context.Allocate(req, VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT | VK_MEMORY_PROPERTY_HOST_CACHED_BIT);
+				vkBindBufferMemory(context.GetDevice(), buffer, memory.Memory, memory.Offset);
+				VkCommandBuffer cmd = context.GetCommandBuffer();
+				source->Transition(cmd, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL);
+				VkBufferImageCopy copy{};
+				copy.imageSubresource = { VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1 };
+				copy.imageExtent = { w, h, 1 };
+				vkCmdCopyImageToBuffer(cmd, source->GetImage(), VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, buffer, 1, &copy);
+				source->Transition(cmd, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
+				context.DeferDelete([texture, buffer, memory, w, h, done = std::move(done)]() mutable {
+					std::vector<uint8_t> pixels(static_cast<size_t>(w) * h * 4);
+					std::memcpy(pixels.data(), memory.Mapped, pixels.size());
+					vkDestroyBuffer(VulkanContext::Get().GetDevice(), buffer, nullptr);
+					VulkanContext::Get().Free(memory);
+					done(std::move(pixels), w, h);
+				});
+				return;
+			}
+		}
 		// Deferred deletions run once the frames recorded so far completed: the image is final then
 		VulkanContext::Get().DeferDelete([texture, done = std::move(done)] {
 			auto* tex = dynamic_cast<VulkanTexture2D*>(texture->GetRHITexture());
@@ -3362,7 +3390,9 @@ void main() {
 				if (mainView) { stats.Meshes = ts.Instances; stats.Triangles = ts.Triangles; stats.PathSamples = ts.Samples; stats.PathCompiling = ts.Compiling; stats.PathTraced = true;
 					stats.Path = { ts.BlasMs, ts.TlasMs, ts.TraceMs, ts.CacheMs, ts.CausticsMs, ts.TemporalMs, ts.AtrousMs, ts.ResolveMs, ts.RadianceRays, ts.ShadowRays, ts.SubsurfaceRays, ts.Callables, ts.Paths, ts.Bounces, ts.SavedRays, { ts.ProbeMs[0], ts.ProbeMs[1], ts.ProbeMs[2] }, ts.Arm, ts.Switches, ts.Rebuilds };
 					for (int i = 0; i < 6; i++) stats.Path.Stage[i] = ts.StageMs[i];
+					for (int i = 0; i < 12; i++) stats.Path.Filter[i] = ts.FilterMs[i];
 					stats.Path.Batches = ts.Batches;
+					stats.Path.MoreSamples = ts.MoreSamples;
 					stats.Path.PathMB = static_cast<float>(ts.PathBytes) / 1048576.0f;
 					uint64_t used = 0, budget = 0;
 					ctx.GetVideoMemory(used, budget);

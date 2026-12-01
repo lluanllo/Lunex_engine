@@ -3,6 +3,7 @@
 
 #include "Log/Log.h"
 
+#include <chrono>
 #include <GLFW/glfw3.h>
 #include "backends/imgui_impl_vulkan.h"
 
@@ -54,6 +55,7 @@ namespace Lunex::RHI::Vk {
 	bool VulkanContext::Init(GLFWwindow* window) {
 		m_Window = window;
 		m_Validation = std::getenv("LUNEX_VULKAN_VALIDATION") != nullptr;
+		m_PlainHandles = m_Validation && std::string(std::getenv("LUNEX_VULKAN_VALIDATION")) != "handles";
 		if (!CreateInstance()) return false;
 		if (glfwCreateWindowSurface(m_Instance, window, nullptr, &m_Surface) != VK_SUCCESS) {
 			LNX_LOG_ERROR("Vulkan: could not create the window surface");
@@ -104,7 +106,14 @@ namespace Lunex::RHI::Vk {
 			extensions.push_back(VK_EXT_DEBUG_UTILS_EXTENSION_NAME);
 			layers.push_back("VK_LAYER_KHRONOS_validation");
 		}
+		// The layer of SDK 1.3.290 gives handles of its own and does not translate the one of the micromap that an acceleration
+		// structure build brings in pNext: the device is lost (LUNEX_VULKAN_VALIDATION=handles LUNEX_OMM_REPRO=1 shows it)
 		VkInstanceCreateInfo info{ VK_STRUCTURE_TYPE_INSTANCE_CREATE_INFO };
+		const VkValidationFeatureDisableEXT unique = VK_VALIDATION_FEATURE_DISABLE_UNIQUE_HANDLES_EXT;
+		VkValidationFeaturesEXT features{ VK_STRUCTURE_TYPE_VALIDATION_FEATURES_EXT };
+		features.disabledValidationFeatureCount = 1;
+		features.pDisabledValidationFeatures = &unique;
+		if (m_PlainHandles) info.pNext = &features;
 		info.pApplicationInfo = &app;
 		info.enabledExtensionCount = static_cast<uint32_t>(extensions.size());
 		info.ppEnabledExtensionNames = extensions.data();
@@ -207,7 +216,7 @@ namespace Lunex::RHI::Vk {
 				s12.runtimeDescriptorArray && s12.shaderSampledImageArrayNonUniformIndexing && s12.descriptorBindingPartiallyBound &&
 				s12.descriptorBindingSampledImageUpdateAfterBind && s12.scalarBlockLayout && q.features.shaderInt64 &&
 				q.features.shaderStorageImageReadWithoutFormat && q.features.shaderStorageImageWriteWithoutFormat;
-			m_OpacityMicromaps = m_RayTracing && micromapExtension && micromap.micromap && !m_Validation;   // (the device is lost with the layers of SDK 1.3.290 on)
+			m_OpacityMicromaps = m_RayTracing && micromapExtension && micromap.micromap && (!m_Validation || m_PlainHandles || std::getenv("LUNEX_OMM_REPRO"));
 			micromap.micromapCaptureReplay = VK_FALSE;
 			micromap.micromapHostCommands = VK_FALSE;
 			micromap.pNext = nullptr;
@@ -426,6 +435,8 @@ namespace Lunex::RHI::Vk {
 	// FRAME
 	// ============================================================================
 
+	static double Now() { return std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now().time_since_epoch()).count(); }
+
 	bool VulkanContext::BeginFrame() {
 		if (m_FrameActive) return true;
 		if (m_SwapchainDirty || !m_Swapchain) {
@@ -436,10 +447,17 @@ namespace Lunex::RHI::Vk {
 			if (!m_Swapchain) return false;
 		}
 		FrameData& frame = m_Frames[m_FrameIndex];
+		m_LastTimes = m_Times;
+		m_Times = {};
+		const double t0 = Now();
 		vkWaitForFences(m_Device, 1, &frame.InFlight, VK_TRUE, UINT64_MAX);
+		const double t1 = Now();
+		m_Times.Fence = static_cast<float>(t1 - t0);
 		FlushDeletions(false);
 
+		const double t2 = Now();
 		VkResult r = vkAcquireNextImageKHR(m_Device, m_Swapchain, UINT64_MAX, frame.ImageAvailable, VK_NULL_HANDLE, &m_ImageIndex);
+		m_Times.Acquire = static_cast<float>(Now() - t2);
 		if (r == VK_ERROR_OUT_OF_DATE_KHR) { m_SwapchainDirty = true; return false; }
 		if (r == VK_SUBOPTIMAL_KHR) m_SwapchainDirty = true;
 		vkResetFences(m_Device, 1, &frame.InFlight);
@@ -501,25 +519,44 @@ namespace Lunex::RHI::Vk {
 		VkSemaphoreSubmitInfo signal{ VK_STRUCTURE_TYPE_SEMAPHORE_SUBMIT_INFO };
 		signal.semaphore = m_RenderFinished[m_ImageIndex];
 		signal.stageMask = VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT;
-		VkCommandBufferSubmitInfo cmdInfo{ VK_STRUCTURE_TYPE_COMMAND_BUFFER_SUBMIT_INFO };
-		cmdInfo.commandBuffer = cmd;
+		VkCommandBufferSubmitInfo cmdInfo[2] = { { VK_STRUCTURE_TYPE_COMMAND_BUFFER_SUBMIT_INFO }, { VK_STRUCTURE_TYPE_COMMAND_BUFFER_SUBMIT_INFO } };
 		VkSubmitInfo2 submit{ VK_STRUCTURE_TYPE_SUBMIT_INFO_2 };
 		submit.waitSemaphoreInfoCount = 1;
 		submit.pWaitSemaphoreInfos = &wait;
-		submit.commandBufferInfoCount = 1;
-		submit.pCommandBufferInfos = &cmdInfo;
+		submit.pCommandBufferInfos = cmdInfo;
 		submit.signalSemaphoreInfoCount = 1;
 		submit.pSignalSemaphoreInfos = &signal;
 		{
 			std::lock_guard<std::mutex> lock(m_UploadMutex);   // the queue is shared with uploads
+			// What was uploaded since the last frame goes first
+			uint32_t buffers = 0;
+			if (m_Uploads) {
+				const VkCommandBuffer uploads = m_Uploads;
+				cmdInfo[buffers++].commandBuffer = uploads;
+				EndUploads(uploads);
+				m_Uploads = VK_NULL_HANDLE;
+				m_UploadBytes = 0;
+				DeferDelete([this, uploads, releases = std::move(m_UploadReleases)] {
+					for (const auto& release : releases) if (release) release();
+					std::lock_guard<std::mutex> lock(m_UploadMutex);
+					vkFreeCommandBuffers(m_Device, m_UploadPool, 1, &uploads);
+				});
+				m_UploadReleases.clear();
+			}
+			cmdInfo[buffers++].commandBuffer = cmd;
+			submit.commandBufferInfoCount = buffers;
+			const double t0 = Now();
 			LNX_VK_CHECK(vkQueueSubmit2(m_Queue, 1, &submit, frame.InFlight));
+			m_Times.Submit = static_cast<float>(Now() - t0);
 			VkPresentInfoKHR present{ VK_STRUCTURE_TYPE_PRESENT_INFO_KHR };
 			present.waitSemaphoreCount = 1;
 			present.pWaitSemaphores = &m_RenderFinished[m_ImageIndex];
 			present.swapchainCount = 1;
 			present.pSwapchains = &m_Swapchain;
 			present.pImageIndices = &m_ImageIndex;
+			const double t1 = Now();
 			const VkResult r = vkQueuePresentKHR(m_Queue, &present);
+			m_Times.Present = static_cast<float>(Now() - t1);
 			if (r == VK_ERROR_OUT_OF_DATE_KHR || r == VK_SUBOPTIMAL_KHR) m_SwapchainDirty = true;
 		}
 		m_FrameActive = false;
@@ -561,15 +598,72 @@ namespace Lunex::RHI::Vk {
 		vkBeginCommandBuffer(cmd, &begin);
 		record(cmd);
 		vkEndCommandBuffer(cmd);
-		VkCommandBufferSubmitInfo cmdInfo{ VK_STRUCTURE_TYPE_COMMAND_BUFFER_SUBMIT_INFO };
-		cmdInfo.commandBuffer = cmd;
+		SubmitAndWait(cmd);
+	}
+
+	// (with the lock) What is waiting goes first: the order is the one of the calls
+	void VulkanContext::SubmitAndWait(VkCommandBuffer cmd) {
+		const double t0 = Now();
+		VkCommandBufferSubmitInfo cmdInfo[2] = { { VK_STRUCTURE_TYPE_COMMAND_BUFFER_SUBMIT_INFO }, { VK_STRUCTURE_TYPE_COMMAND_BUFFER_SUBMIT_INFO } };
+		uint32_t buffers = 0;
+		if (m_Uploads) { EndUploads(m_Uploads); cmdInfo[buffers++].commandBuffer = m_Uploads; }
+		if (cmd) cmdInfo[buffers++].commandBuffer = cmd;
 		VkSubmitInfo2 submit{ VK_STRUCTURE_TYPE_SUBMIT_INFO_2 };
-		submit.commandBufferInfoCount = 1;
-		submit.pCommandBufferInfos = &cmdInfo;
+		submit.commandBufferInfoCount = buffers;
+		submit.pCommandBufferInfos = cmdInfo;
 		vkResetFences(m_Device, 1, &m_UploadFence);
 		vkQueueSubmit2(m_Queue, 1, &submit, m_UploadFence);
 		vkWaitForFences(m_Device, 1, &m_UploadFence, VK_TRUE, UINT64_MAX);
-		vkFreeCommandBuffers(m_Device, m_UploadPool, 1, &cmd);
+		if (cmd) vkFreeCommandBuffers(m_Device, m_UploadPool, 1, &cmd);
+		if (m_Uploads) {
+			vkFreeCommandBuffers(m_Device, m_UploadPool, 1, &m_Uploads);
+			m_Uploads = VK_NULL_HANDLE;
+			m_UploadBytes = 0;
+			for (const auto& release : m_UploadReleases) if (release) release();
+			m_UploadReleases.clear();
+		}
+		m_Times.Immediate += static_cast<float>(Now() - t0);
+		m_Times.Immediates++;
+	}
+
+	static void EverythingBefore(VkCommandBuffer cmd) {
+		VkMemoryBarrier2 b{ VK_STRUCTURE_TYPE_MEMORY_BARRIER_2 };
+		b.srcStageMask = b.dstStageMask = VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT;
+		b.srcAccessMask = VK_ACCESS_2_MEMORY_WRITE_BIT;
+		b.dstAccessMask = VK_ACCESS_2_MEMORY_READ_BIT | VK_ACCESS_2_MEMORY_WRITE_BIT;
+		VkDependencyInfo dep{ VK_STRUCTURE_TYPE_DEPENDENCY_INFO };
+		dep.memoryBarrierCount = 1;
+		dep.pMemoryBarriers = &b;
+		vkCmdPipelineBarrier2(cmd, &dep);
+	}
+
+	void VulkanContext::EndUploads(VkCommandBuffer cmd) {
+		EverythingBefore(cmd);
+		vkEndCommandBuffer(cmd);
+	}
+
+	VkCommandBuffer VulkanContext::BeginUploads() {
+		if (m_Uploads) return m_Uploads;
+		VkCommandBufferAllocateInfo alloc{ VK_STRUCTURE_TYPE_COMMAND_BUFFER_ALLOCATE_INFO };
+		alloc.commandPool = m_UploadPool;
+		alloc.level = VK_COMMAND_BUFFER_LEVEL_PRIMARY;
+		alloc.commandBufferCount = 1;
+		vkAllocateCommandBuffers(m_Device, &alloc, &m_Uploads);
+		VkCommandBufferBeginInfo begin{ VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO };
+		begin.flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT;
+		vkBeginCommandBuffer(m_Uploads, &begin);
+		EverythingBefore(m_Uploads);
+		return m_Uploads;
+	}
+
+	void VulkanContext::QueueUpload(const std::function<void(VkCommandBuffer)>& record, std::function<void()> release, uint64_t bytes) {
+		std::lock_guard<std::mutex> lock(m_UploadMutex);
+		record(BeginUploads());
+		m_UploadReleases.push_back(std::move(release));
+		m_UploadBytes += bytes;
+		m_Times.Uploads++;
+		// (a scene that is being loaded: the staging memory has to be given back)
+		if (m_UploadBytes > 256ull * 1024 * 1024) SubmitAndWait(VK_NULL_HANDLE);
 	}
 
 	// ============================================================================
