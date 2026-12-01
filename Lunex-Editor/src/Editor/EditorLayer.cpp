@@ -488,6 +488,12 @@ m_MenuBarPanel.SetOnOpenOutlinePreferencesCallback([this]() { m_OutlinePreferenc
 			m_Benchmark.OnStop = [this] { if (m_SceneState != SceneState::Edit) OnSceneStop(); };
 			m_Benchmark.OnFinished = [] { Application::Get().Close(); };
 		}
+		if (m_Soak.Load()) {
+			m_Soak.OnOpenScene = [this](const std::filesystem::path& path) { OpenScene(path); };
+			m_Soak.OnPlay = [this] { OnScenePlay(); };
+			m_Soak.OnStop = [this] { if (m_SceneState != SceneState::Edit) OnSceneStop(); };
+			m_Soak.OnFinished = [] { Application::Get().Close(); };
+		}
 		m_ProjectLauncher.SetOnOpenProject([this](const std::filesystem::path& path) { OpenProject(path); });
 		m_ProjectLauncher.SetOnBrowseProject([this]() { OpenProject(); });
 		m_ProjectLauncher.SetOnCreateProject([this](const std::string& name, const std::filesystem::path& location) {
@@ -798,6 +804,7 @@ m_MenuBarPanel.SetOnOpenOutlinePreferencesCallback([this]() { m_OutlinePreferenc
 
 	void EditorLayer::OnUpdate(Lunex::Timestep ts) {
 		LNX_PROFILE_FUNCTION();
+		if (m_Soak.IsActive()) m_Soak.Update(ts, m_ActiveScene.get());
 		ts = m_Benchmark.BeginFrame(ts);
 		
 		// ========================================
@@ -963,7 +970,7 @@ m_MenuBarPanel.SetOnOpenOutlinePreferencesCallback([this]() { m_OutlinePreferenc
 						auto& cameraComp = camera.GetComponent<CameraComponent>();
 						auto& transformComp = camera.GetComponent<TransformComponent>();
 						if (auto* renderSystem = m_ActiveScene->GetSystem<SceneRenderSystem>()) {
-							renderSystem->RenderPostLightingRuntime(cameraComp.Camera, transformComp.GetTransform());
+							renderSystem->RenderPostLightingRuntime(cameraComp.Camera, m_ActiveScene->GetWorldTransform(camera));
 						}
 					}
 
@@ -1041,6 +1048,7 @@ m_MenuBarPanel.SetOnOpenOutlinePreferencesCallback([this]() { m_OutlinePreferenc
 			{ ProfileScope scope("Selection / debug overlay", true); OnOverlayRender(); }
 			m_Benchmark.Animate(*m_ActiveScene);
 			m_Benchmark.Override(view);
+			if (m_Soak.IsActive()) m_Soak.Override(view.Width, view.Height);
 			{
 				ProfileScope scope("Vulkan scene", true);
 				VulkanSceneRenderer::Get().Render(*m_ActiveScene, view);
@@ -1170,13 +1178,13 @@ m_MenuBarPanel.SetOnOpenOutlinePreferencesCallback([this]() { m_OutlinePreferenc
 		style.WindowMinSize.x = minWinSizeX;
 
 		// Render MenuBar using MenuBarPanel
-		m_MenuBarPanel.OnImGuiRender();
+		{ ProfileScope scope("MenuBar"); m_MenuBarPanel.OnImGuiRender(); }
 
 		// Render all panels
-		m_SceneHierarchyPanel.OnImGuiRender();
-		m_PropertiesPanel.OnImGuiRender();
-		m_ContentBrowserPanel.OnImGuiRender();
-		m_MaterialGraphPanel.OnImGuiRender();
+		{ ProfileScope scope("SceneHierarchy"); m_SceneHierarchyPanel.OnImGuiRender(); }
+		{ ProfileScope scope("Properties"); m_PropertiesPanel.OnImGuiRender(); }
+		{ ProfileScope scope("ContentBrowser"); m_ContentBrowserPanel.OnImGuiRender(); }
+		{ ProfileScope scope("MaterialGraph"); m_MaterialGraphPanel.OnImGuiRender(); }
 		m_BlueprintEditorPanel.SetContext(m_ActiveScene);
 		m_BlueprintEditorPanel.OnImGuiRender();
 		m_AudioMixerPanel.OnImGuiRender();
@@ -1193,11 +1201,11 @@ m_MenuBarPanel.SetOnOpenOutlinePreferencesCallback([this]() { m_OutlinePreferenc
 			m_TimelinePanel.SetSelectedEntity(sel);
 			m_TimelinePanel.OnImGuiRender();
 		}
-		m_StatsPanel.OnImGuiRender();
-		m_SettingsPanel.OnImGuiRender();
-		m_ConsolePanel.OnImGuiRender();
+		{ ProfileScope scope("Stats"); m_StatsPanel.OnImGuiRender(); }
+		{ ProfileScope scope("Settings"); m_SettingsPanel.OnImGuiRender(); }
+		{ ProfileScope scope("Console"); m_ConsolePanel.OnImGuiRender(); }
 		m_InputSettingsPanel.OnImGuiRender();
-		m_JobSystemPanel.OnImGuiRender();
+		{ ProfileScope scope("JobSystem"); m_JobSystemPanel.OnImGuiRender(); }
 		m_MeshImportModal.OnImGuiRender();  // NEW: Mesh import modal
 		m_OutlinePreferencesPanel.OnImGuiRender();
 
@@ -1214,6 +1222,7 @@ m_MenuBarPanel.SetOnOpenOutlinePreferencesCallback([this]() { m_OutlinePreferenc
 		}
 		
 		m_ViewportPanel.SetScene(m_ActiveScene);
+		ProfileScope viewportScope("Viewport panel");
 		m_ViewportPanel.OnImGuiRender(m_Framebuffer, cameraPreview, m_SceneHierarchyPanel, m_EditorCamera,
 			selectedEntity, m_GizmoType, m_ToolbarPanel,
 			m_SceneState, (bool)m_ActiveScene, m_GizmoSettingsPanel);
@@ -1267,6 +1276,12 @@ m_MenuBarPanel.SetOnOpenOutlinePreferencesCallback([this]() { m_OutlinePreferenc
 			modifiers |= KeyModifiers::Shift;
 		if (Input::IsKeyPressed(Key::LeftAlt) || Input::IsKeyPressed(Key::RightAlt))
 			modifiers |= KeyModifiers::Alt;
+
+		// The game has the mouse: Escape gives it back to the editor, a click on the viewport takes it again
+		if (e.GetKeyCode() == Key::Escape && m_SceneState == SceneState::Play && Input::IsCursorLocked()) {
+			Input::SetCursorLocked(false);
+			m_MouseReleased = true;
+		}
 
 		// F = frame the selection (Unreal/Unity style)
 		if (e.GetKeyCode() == Key::F && modifiers == KeyModifiers::None && m_SceneState != SceneState::Play &&
@@ -1358,6 +1373,13 @@ m_MenuBarPanel.SetOnOpenOutlinePreferencesCallback([this]() { m_OutlinePreferenc
 		// ✅ PREVENT SELECTION when fly camera is active (right click held)
 		if (m_EditorCamera.IsFlyCameraActive()) {
 			return false; // Don't process clicks while flying
+		}
+
+		if (m_SceneState == SceneState::Play && Input::IsCursorLocked()) return false;
+		if (m_SceneState == SceneState::Play && m_MouseReleased && m_ViewportPanel.IsViewportHovered() && !UISystem::IsPointerOverUI()) {
+			m_MouseReleased = false;
+			Input::SetCursorLocked(true);
+			return false;
 		}
 
 		// ✅ MULTI-SELECTION RAY PICKING (Blender-style)
@@ -2084,6 +2106,7 @@ m_MenuBarPanel.SetOnOpenOutlinePreferencesCallback([this]() { m_OutlinePreferenc
 		else if (m_SceneState == SceneState::Simulate)
 			m_ActiveScene->OnSimulationStop();
 
+		m_MouseReleased = false;
 		m_SceneState = SceneState::Edit;
 		m_ActiveScene = m_EditorScene;
 		m_SceneHierarchyPanel.SetContext(m_ActiveScene);

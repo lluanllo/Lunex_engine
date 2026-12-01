@@ -26,7 +26,7 @@ namespace Lunex {
 		float LightRadius = 0.03f;        // softness of point / spot shadows (world units)
 		bool  InvocationReorder = true;   // NVIDIA SER
 		int   ReorderPolicy = 0;          // 0 = measured while running (only where it pays), 1 = always
-		bool  SplitPaths = true;          // first surfaces, bounces and what is left to shade in passes of their own (one sample per pixel)
+		bool  SplitPaths = true;          // first surfaces, bounces and what is left to shade in passes of their own
 		int   SplitBatch = 0;             // samples per pixel traced at once by the split passes (memory grows with it); 0 = automatic
 		bool  SplitShare = true;          // samples traced at once share the surface they see
 		bool  RefineSlivers = true;       // long thin triangles are cut for the rays (same surface); when a mesh is loaded
@@ -36,6 +36,7 @@ namespace Lunex {
 		bool  TraversalProbe = false;     // GPU time of the traversal alone (costs three more rays per pixel)
 		int   DebugView = 0;              // see PathTracerDebugViews
 
+		bool  LightTree = true;           // emissive meshes are chosen by power and distance (off: by power alone)
 		bool  OneShadowRay = false;       // per vertex: the light chosen by its unshadowed contribution
 		// Caustics: photons from the lights to the objects that focus them (glass, polished metal)
 		bool  Caustics = true;
@@ -78,7 +79,7 @@ namespace Lunex {
 		X(TintedShadows) X(SunAngle) X(LightRadius) X(InvocationReorder) X(ReorderPolicy) X(SkipStillTlas) X(OpacityMicromaps) X(RefitLimit) X(RefineSlivers) X(SplitPaths) X(SplitBatch) X(SplitShare) X(TraversalProbe) X(DebugView) \
 		X(FilterTemporal) X(FilterReproject) X(FilterReject) X(FilterSpatial) X(FilterVariance) X(FilterTaa) X(FilterThrough) X(FilterDirect) X(CountRays) X(FilterDetail) \
 		X(FilterWide) X(FilterPasses) X(StrictHistory) X(AntiLag) X(AntiLagThreshold) X(HistoryFrames) \
-		X(OneShadowRay) X(ReuseDirect) X(Caustics) X(CausticPhotons) X(CausticRadius) X(CausticLimit) X(RadianceCache) X(CacheWhenStill) X(CacheSkipShading) X(CacheVoxelPixels) X(CacheMinSamples) X(CacheHistory)
+		X(LightTree) X(OneShadowRay) X(ReuseDirect) X(Caustics) X(CausticPhotons) X(CausticRadius) X(CausticLimit) X(RadianceCache) X(CacheWhenStill) X(CacheSkipShading) X(CacheVoxelPixels) X(CacheMinSamples) X(CacheHistory)
 
 	inline bool SetPathTracerField(PathTracerConfig& c, const std::string& name, float value) {
 		#define LNX_X(f) if (name == #f) { c.f = static_cast<decltype(c.f)>(value); return true; }

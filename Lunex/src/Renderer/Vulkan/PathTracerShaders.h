@@ -44,7 +44,8 @@ struct Instance {
 	uint Tex[12];
 	float Identity; float Pad;   // the same on every frame (history of other objects is not reused) | 1 = may emit, 2 = focuses light
 };
-struct EmissiveLight { int Instance; uint Triangles; float Cdf; float Prob; float Radiance; vec3 Color; float Uniform; };   // Uniform: the same light everywhere (Color)
+struct EmissiveLight { int Instance; uint Triangles; float Cdf; float Prob; float Radiance; vec3 Color; float Uniform; uint Trail; };   // Trail: tree it is in, way down it, a bit per level
+struct LightNode { vec4 Sphere; float Power; int Child; };   // center, radius squared; Child: the first of two, or ~light   // Uniform: the same light everywhere (Color)
 struct Light { vec4 PosRange; vec4 DirType; vec4 Color; vec4 Cone; vec4 Axis; };   // Cone.w: 1 = no shadows, Axis.w: radius of the mesh around the light
 struct Material { vec4 Albedo; vec4 Emission; vec4 Params; ivec4 Maps; ivec4 Maps2; vec4 UV; vec4 Subsurface; vec4 Extra; };
 
@@ -80,11 +81,12 @@ vec3 pixelRay(vec2 p) { return normalize(F.Ray0.xyz + F.RayDX.xyz * p.x + F.RayD
 vec3 prevPixelRay(vec2 p) { return normalize(F.PrevRay0.xyz + F.PrevRayDX.xyz * p.x + F.PrevRayDY.xyz * p.y); }
 const int FLAG_TINTED_SHADOWS = 1;
 const int FLAG_NO_EMISSIVE_LIGHT = 2;
-const int FLAG_TEMPORAL = 256, FLAG_REPROJECT = 512, FLAG_REJECT = 1024, FLAG_SPATIAL = 2048, FLAG_VARIANCE = 4096, FLAG_TAA = 8192, FLAG_ANTILAG = 16384, FLAG_IDS = 32768, FLAG_CACHE = 65536, FLAG_SKIP_SHADING = 131072, FLAG_CAUSTICS = 262144, FLAG_THROUGH = 524288, FLAG_DIRECT = 1048576, FLAG_REUSE = 2097152;
+const int FLAG_TEMPORAL = 256, FLAG_REPROJECT = 512, FLAG_REJECT = 1024, FLAG_SPATIAL = 2048, FLAG_VARIANCE = 4096, FLAG_TAA = 8192, FLAG_ANTILAG = 16384, FLAG_IDS = 32768, FLAG_CACHE = 65536, FLAG_SKIP_SHADING = 131072, FLAG_CAUSTICS = 262144, FLAG_THROUGH = 524288, FLAG_DIRECT = 1048576, FLAG_REUSE = 2097152, FLAG_LIGHT_TREE = 4194304;
 layout(set = 0, binding = 2, std430) readonly buffer LightB { Light L[]; };
 layout(set = 0, binding = 3, std430) readonly buffer InstanceB { Instance I[]; };
 layout(set = 0, binding = 4, std430) readonly buffer MaterialB { Material M[]; };
 layout(set = 0, binding = 5, scalar) readonly buffer EmissiveB { EmissiveLight EL[]; };
+layout(set = 0, binding = 24, scalar) readonly buffer LightTreeB { LightNode LN[]; };
 layout(set = 0, binding = 6) uniform sampler2D uEnv;
 layout(set = 0, binding = 7, scalar) readonly buffer EnvB { float EnvCdf[]; };   // marginal (h), then conditional rows (w each)
 layout(set = 0, binding = 8) uniform image2D uImg[36];
@@ -1174,6 +1176,56 @@ void emissiveTriangle(Instance o, int prim, out vec3 p0, out vec3 p1, out vec3 p
 	p1 = (o.Model * vec4(o.Vertices.v[idx.y].P, 1.0)).xyz;
 	p2 = (o.Model * vec4(o.Vertices.v[idx.z].P, 1.0)).xyz;
 }
+// ---- Which emissive mesh: by power and distance, going down a tree of boxes. The probability of any of them is known
+float nodeImportance(int n, vec3 from) {
+	vec4 s = LN[n].Sphere;
+	vec3 v = from - s.xyz;
+	return LN[n].Power / max(max(dot(v, v), s.w), 1e-6);
+}
+int pickEmissive(vec3 from, float x, out float prob) {
+	if ((F.Quality.z & FLAG_LIGHT_TREE) == 0) {
+		int lo = 0, hi = F.Counts.y - 1;
+		while (lo < hi) { int mid = (lo + hi) >> 1; if (EL[mid].Cdf < x) lo = mid + 1; else hi = mid; }
+		prob = EL[lo].Prob;
+		return lo;
+	}
+	// First a list of boxes, all of them looked at (far from the top of a tree the boxes are too big to tell anything)
+	int cut = int(F.Caustic2.z), n = cut - 1;
+	float sum = 0.0, chosen = 0.0;
+	for (int i = 0; i < cut; i++) {
+		float w = nodeImportance(i, from);
+		sum += w;
+		float p = w / max(sum, 1e-30);
+		if (x < p) { n = i; chosen = w; x /= p; }
+		else x = (x - p) / max(1.0 - p, 1e-7);
+	}
+	x = clamp(x, 0.0, 0.9999999);
+	prob = max(chosen / max(sum, 1e-30), 1e-6);
+	for (int depth = 0; depth < 32 && LN[n].Child >= 0; depth++) {
+		int c = LN[n].Child;
+		float a = nodeImportance(c, from), b = nodeImportance(c + 1, from), p = clamp(a / max(a + b, 1e-30), 1e-4, 1.0 - 1e-4);
+		if (x < p) { n = c; prob *= p; x /= p; }
+		else { n = c + 1; prob *= 1.0 - p; x = (x - p) / (1.0 - p); }
+	}
+	return ~LN[n].Child;
+}
+float emissiveProb(int light, vec3 from) {
+	if ((F.Quality.z & FLAG_LIGHT_TREE) == 0) return EL[light].Prob;
+	uint trail = EL[light].Trail;
+	int cut = int(F.Caustic2.z), n = int(trail & 63u);
+	trail >>= 6;
+	float sum = 0.0;
+	for (int i = 0; i < cut; i++) sum += nodeImportance(i, from);
+	float prob = max(nodeImportance(n, from) / max(sum, 1e-30), 1e-6);
+	for (int depth = 0; depth < 32 && LN[n].Child >= 0; depth++) {
+		int c = LN[n].Child;
+		float a = nodeImportance(c, from), b = nodeImportance(c + 1, from), p = clamp(a / max(a + b, 1e-30), 1e-4, 1.0 - 1e-4);
+		if ((trail & 1u) == 0u) { n = c; prob *= p; }
+		else { n = c + 1; prob *= 1.0 - p; }
+		trail >>= 1;
+	}
+	return prob;
+}
 // Density (solid angle from `from`) of choosing this point of an emissive triangle
 float emissivePdf(int inst, int prim, vec3 from, vec3 P) {
 	Instance o = I[inst];
@@ -1186,7 +1238,7 @@ float emissivePdf(int inst, int prim, vec3 from, vec3 P) {
 	vec3 v = P - from;
 	float d2 = dot(v, v);
 	float c = abs(dot(n / max(area2, 1e-20), v)) / sqrt(max(d2, 1e-20));
-	return EL[o.Light].Prob * tri * d2 / max(0.5 * area2 * c, 1e-12);
+	return emissiveProb(o.Light, from) * tri * d2 / max(0.5 * area2 * c, 1e-12);
 }
 float powerHeuristic(float a, float b) { float a2 = a * a; return a2 / max(a2 + b * b, 1e-20); }
 
@@ -1256,9 +1308,8 @@ void directLight(Surf s, bool all, inout Jobs J, out float categoryProb) {
 	}
 	if (hasE) {
 		vec4 v = rnd4();
-		int lo = 0, hi = F.Counts.y - 1;
-		while (lo < hi) { int mid = (lo + hi) >> 1; if (EL[mid].Cdf < v.x) lo = mid + 1; else hi = mid; }
-		EmissiveLight el = EL[lo];
+		float chosenProb;
+		EmissiveLight el = EL[pickEmissive(s.P, v.x, chosenProb)];
 		Instance o = I[el.Instance];
 		int tl = 0, th = int(el.Triangles) - 1;
 		while (tl < th) { int mid = (tl + th) >> 1; if (o.Cdf.c[mid] < v.y) tl = mid + 1; else th = mid; }
@@ -2846,7 +2897,9 @@ void main() {
 		vec4 v = rnd4();
 		int a = 0, z = F.Counts.y - 1;
 		while (a < z) { int mid = (a + z) >> 1; if (EL[mid].Cdf < v.x) a = mid + 1; else z = mid; }
+		if (cp.Ids.z > 0) a = cp.Ids.z - 1;      // (the pair already chose it)
 		EmissiveLight el = EL[a];
+		if (cp.Ids.z > 0) el.Prob = 1.0;
 		if (el.Instance == target) return;
 		Instance ins = I[el.Instance];
 		int tl = 0, th = int(el.Triangles) - 1;

@@ -1087,13 +1087,33 @@ namespace Lunex {
 		// Ground detection
 		float SkinWidth = 0.08f;        // Small offset to prevent getting stuck
 		bool IsGrounded = false;        // Runtime: is the character on the ground
+		float GroundAcceleration = 14.0f;   // how fast it reaches the speed asked for (1/s)
+		float AirAcceleration = 2.5f;
+		float PushMass = 70.0f;         // weight with which it pushes bodies and stands on them (kg)
+		float CoyoteTime = 0.12f;       // seconds after leaving the ground when it may still jump
+
+		// Runtime (CharacterSystem3D). MoveInput: horizontal velocity wanted this frame (m/s), JumpRequest: speed of a jump
+		glm::vec3 MoveInput{ 0.0f };
+		float JumpRequest = 0.0f;
+		glm::vec3 Velocity{ 0.0f }, GroundNormal{ 0.0f, 1.0f, 0.0f }, GroundVelocity{ 0.0f }, LastSynced{ 0.0f };
+		float SinceGround = 1000.0f, StandHeight = 0.0f;
+		const void* GroundObject = nullptr;   // btCollisionObject it stands on
+		glm::vec3 GroundLocal{ 0.0f }, GroundPoint{ 0.0f };
 		
 		// Runtime data (not serialized)
 		void* RuntimeController = nullptr;
 		void* RuntimeGhostObject = nullptr;
 		
 		CharacterController3DComponent() = default;
-		CharacterController3DComponent(const CharacterController3DComponent&) = default;
+		// (copies have their own capsule)
+		CharacterController3DComponent(const CharacterController3DComponent& o) { *this = o; }
+		CharacterController3DComponent& operator=(const CharacterController3DComponent& o) {
+			Radius = o.Radius; Height = o.Height; StepHeight = o.StepHeight; MaxSlopeAngle = o.MaxSlopeAngle; MoveSpeed = o.MoveSpeed; JumpForce = o.JumpForce;
+			GravityScale = o.GravityScale; SkinWidth = o.SkinWidth; GroundAcceleration = o.GroundAcceleration; AirAcceleration = o.AirAcceleration;
+			PushMass = o.PushMass; CoyoteTime = o.CoyoteTime;
+			IsGrounded = false;
+			return *this;
+		}
 	};
 
 	// C++ Script Component - integración con sistema de scripting dinámico

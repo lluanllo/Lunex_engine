@@ -25,6 +25,35 @@ namespace Lunex {
 		return { (float)xpos, (float)ypos };
 	}
 	
+	static bool s_CursorLocked = false;
+	static bool s_DeltaKnown = false;
+	static double s_LastX = 0.0, s_LastY = 0.0;
+	static float s_DeltaX = 0.0f, s_DeltaY = 0.0f;
+
+	void Input::SetCursorLocked(bool locked) {
+		if (s_CursorLocked == locked) return;
+		auto window = static_cast<GLFWwindow*>(Application::Get().GetWindow().GetNativeWindow());
+		glfwSetInputMode(window, GLFW_CURSOR, locked ? GLFW_CURSOR_DISABLED : GLFW_CURSOR_NORMAL);
+		if (glfwRawMouseMotionSupported()) glfwSetInputMode(window, GLFW_RAW_MOUSE_MOTION, locked ? GLFW_TRUE : GLFW_FALSE);
+		s_CursorLocked = locked;
+		s_DeltaKnown = false;   // the cursor jumps: that is not movement
+	}
+
+	bool Input::IsCursorLocked() { return s_CursorLocked; }
+
+	std::pair<float, float> Input::GetMouseDelta() { return { s_DeltaX, s_DeltaY }; }
+
+	void Input::BeginFrame() {
+		auto window = static_cast<GLFWwindow*>(Application::Get().GetWindow().GetNativeWindow());
+		double x = 0.0, y = 0.0;
+		glfwGetCursorPos(window, &x, &y);
+		s_DeltaX = s_DeltaKnown ? static_cast<float>(x - s_LastX) : 0.0f;
+		s_DeltaY = s_DeltaKnown ? static_cast<float>(y - s_LastY) : 0.0f;
+		s_LastX = x;
+		s_LastY = y;
+		s_DeltaKnown = true;
+	}
+
 	float Input::GetMouseX() {
 		auto [x, y] = GetMousePosition();
 		return x;

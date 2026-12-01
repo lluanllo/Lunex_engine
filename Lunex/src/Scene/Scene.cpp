@@ -17,6 +17,7 @@
 // AAA Architecture: Include Systems
 #include "Scene/Systems/PhysicsSystem2D.h"
 #include "Scene/Systems/PhysicsSystem3D.h"
+#include "Scene/Systems/CharacterSystem3D.h"
 #include "Scene/Systems/ScriptSystem.h"
 #include "Scene/Systems/SceneRenderSystem.h"
 #include "Scene/Systems/AnimationSystem.h"
@@ -68,6 +69,11 @@ namespace Lunex {
 		physics2D->OnAttach(m_Context);
 		m_Systems.push_back(std::move(physics2D));
 		
+		// Characters (priority: 190) - between scripts and the physics step
+		auto characters = std::make_unique<CharacterSystem3D>();
+		characters->OnAttach(m_Context);
+		m_Systems.push_back(std::move(characters));
+
 		// Physics 3D System (priority: 200)
 		auto physics3D = std::make_unique<PhysicsSystem3D>();
 		physics3D->OnAttach(m_Context);
@@ -237,6 +243,7 @@ namespace Lunex {
 	}
 
 	void Scene::OnRuntimeStop() {
+		Input::SetCursorLocked(false);
 		// Stop all AAA systems
 		for (auto& system : m_Systems) {
 			system->OnRuntimeStop();
@@ -266,6 +273,7 @@ namespace Lunex {
 	}
 
 	void Scene::OnUpdateRuntime(Timestep ts) {
+		Input::BeginFrame();
 		// Update all AAA systems (Script, Physics2D, Physics3D)
 		UpdateSystems(Timestep(static_cast<float>(ts) * s_TimeScale), SceneMode::Play);
 
@@ -279,7 +287,7 @@ namespace Lunex {
 
 				if (camera.Primary) {
 					mainCamera = &camera.Camera;
-					cameraTransform = transform.GetTransform();
+					cameraTransform = GetWorldTransform(Entity{ entity, this });   // (it may be the child of a character)
 					break;
 				}
 			}

@@ -1040,6 +1040,25 @@ namespace Lunex {
 		services.AudioSetSnapshot = [](const char* name, float seconds) { AudioEngine::SetSnapshot(name ? name : "", seconds); };
 		services.AudioLoadBank = [](const char* name) { return name && Wwise::LoadBank(name); };
 		services.AudioUnloadBank = [](const char* name) { if (name) Wwise::UnloadBank(name); };
+		static auto characterOf = [](void* handle) -> CharacterController3DComponent* {
+			Entity e = entityOf(handle);
+			return e && e.HasComponent<CharacterController3DComponent>() ? &e.GetComponent<CharacterController3DComponent>() : nullptr;
+		};
+		services.CharacterMove = [](void* handle, const float* xyz, float speed) {
+			auto* c = characterOf(handle);
+			if (!c || !xyz) return;
+			const float l = std::sqrt(xyz[0] * xyz[0] + xyz[2] * xyz[2]);
+			c->MoveInput = glm::vec3(xyz[0], 0.0f, xyz[2]) * ((speed > 0.0f ? speed : c->MoveSpeed) / std::max(l, 1.0f));
+		};
+		services.CharacterJump = [](void* handle, float speed) { if (auto* c = characterOf(handle)) c->JumpRequest = speed > 0.0f ? speed : c->JumpForce; };
+		services.CharacterIsGrounded = [](void* handle) { auto* c = characterOf(handle); return c && c->IsGrounded; };
+		services.CharacterGetVelocity = [](void* handle, float* xyz) {
+			auto* c = characterOf(handle);
+			for (int i = 0; i < 3; i++) xyz[i] = c ? c->Velocity[i] : 0.0f;
+		};
+		services.LockMouse = [](bool locked) { Input::SetCursorLocked(locked); };
+		services.IsMouseLocked = [] { return Input::IsCursorLocked(); };
+		services.GetMouseDelta = [](float* x, float* y) { const auto [dx, dy] = Input::GetMouseDelta(); *x = Input::IsCursorLocked() ? dx : 0.0f; *y = Input::IsCursorLocked() ? dy : 0.0f; };
 		m_EngineContext->services = &services;
 	}
 

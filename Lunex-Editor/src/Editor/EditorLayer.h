@@ -2,6 +2,7 @@
 
 #include <Lunex.h>
 #include "Renderer/Benchmark/RenderBenchmark.h"
+#include "Renderer/Benchmark/SoakTest.h"
 #include "../Panels/SceneHierarchyPanel.h"
 #include "../Panels/PropertiesPanel.h"
 #include "../Panels/ContentBrowserPanel.h"
@@ -136,6 +137,7 @@ namespace Lunex {
 			
 			EditorCamera m_EditorCamera;
 			RenderBenchmark m_Benchmark;
+			SoakTest m_Soak;
 			
 			Ref<Texture2D> m_CheckerboardTexture;
 			
@@ -147,6 +149,7 @@ namespace Lunex {
 			int m_GizmoType = -1;
 			
 			SceneState m_SceneState = SceneState::Edit;
+			bool m_MouseReleased = false;       // the game wants the mouse, Escape gave it back
 			
 			// Panels
 			SceneHierarchyPanel m_SceneHierarchyPanel;

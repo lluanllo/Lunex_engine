@@ -475,6 +475,10 @@ namespace Lunex {
 			out << YAML::Key << "JumpForce" << YAML::Value << cc3d.JumpForce;
 			out << YAML::Key << "GravityScale" << YAML::Value << cc3d.GravityScale;
 			out << YAML::Key << "SkinWidth" << YAML::Value << cc3d.SkinWidth;
+			out << YAML::Key << "GroundAcceleration" << YAML::Value << cc3d.GroundAcceleration;
+			out << YAML::Key << "AirAcceleration" << YAML::Value << cc3d.AirAcceleration;
+			out << YAML::Key << "PushMass" << YAML::Value << cc3d.PushMass;
+			out << YAML::Key << "CoyoteTime" << YAML::Value << cc3d.CoyoteTime;
 			
 			out << YAML::EndMap;
 		}
@@ -1218,6 +1222,10 @@ namespace Lunex {
 					cc3d.JumpForce = characterController3DComponent["JumpForce"].as<float>();
 					cc3d.GravityScale = characterController3DComponent["GravityScale"].as<float>();
 					cc3d.SkinWidth = characterController3DComponent["SkinWidth"].as<float>();
+					cc3d.GroundAcceleration = characterController3DComponent["GroundAcceleration"].as<float>(cc3d.GroundAcceleration);
+					cc3d.AirAcceleration = characterController3DComponent["AirAcceleration"].as<float>(cc3d.AirAcceleration);
+					cc3d.PushMass = characterController3DComponent["PushMass"].as<float>(cc3d.PushMass);
+					cc3d.CoyoteTime = characterController3DComponent["CoyoteTime"].as<float>(cc3d.CoyoteTime);
 				}
 
 				auto meshComponent = entity["MeshComponent"];

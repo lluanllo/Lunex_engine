@@ -11,6 +11,7 @@
 #include <shaderc/shaderc.hpp>
 
 #include <algorithm>
+#include <functional>
 #include <atomic>
 #include <condition_variable>
 #include <cstring>
@@ -158,7 +159,8 @@ namespace Lunex {
 		};
 		static_assert(sizeof(GPUInstance) == 304 && sizeof(GPUInstance) % 16 == 0);
 
-		struct GPUEmissive { int Instance; uint32_t Triangles; float Cdf, Prob, Radiance; glm::vec3 Color; float Uniform; };
+		struct GPUEmissive { int Instance; uint32_t Triangles; float Cdf, Prob, Radiance; glm::vec3 Color; float Uniform; uint32_t Trail; };
+		struct GPULightNode { glm::vec4 Sphere; float Power; int Child; };
 
 		struct GPUFrame {
 			glm::mat4 View, Proj, ViewProj, InvViewProj, PrevViewProj;
@@ -388,7 +390,7 @@ namespace Lunex {
 		uint64_t PathSmall = 0;              // last frame when they were not much bigger than needed
 		VkPipeline BouncePipe = VK_NULL_HANDLE, FinishPipe = VK_NULL_HANDLE, ShadePipe = VK_NULL_HANDLE;
 		// Objects able to focus light, learnt from what the paths find on them
-		struct CasterInfo { bool Caster = false; uint32_t Misses = 0; };
+		struct CasterInfo { bool Caster = false; uint32_t Misses = 0; float Seen = 1.0f; };   // Seen: how much paths have met it lately
 		std::unordered_map<uint64_t, CasterInfo> CasterKnown;
 		// Sky brighter than a level: luminance in order, what is above each one
 		std::vector<float> EnvSorted, EnvSumL, EnvSumW;
@@ -498,9 +500,9 @@ namespace Lunex {
 		struct FrameSlot {
 			VkDescriptorPool Pool = VK_NULL_HANDLE;
 			VkDescriptorSet Set = VK_NULL_HANDLE;
-			Buf Frame, Instances, Emissive, TlasInstances;
+			Buf Frame, Instances, Emissive, LightTree, TlasInstances;
 			// What the rays read lives in video memory: reading it over PCIe for every hit is very slow
-			Buf GpuFrame, GpuInstances, GpuEmissive, GpuLights, GpuMaterials, GpuParams;
+			Buf GpuFrame, GpuInstances, GpuEmissive, GpuLightTree, GpuLights, GpuMaterials, GpuParams;
 			VkAccelerationStructureKHR Tlas = VK_NULL_HANDLE;
 			Buf TlasStorage, TlasScratch;
 			VkQueryPool Times = VK_NULL_HANDLE;
@@ -566,15 +568,15 @@ namespace Lunex {
 		const VkShaderStageFlags stages = VK_SHADER_STAGE_RAYGEN_BIT_KHR | VK_SHADER_STAGE_MISS_BIT_KHR | VK_SHADER_STAGE_CLOSEST_HIT_BIT_KHR |
 			VK_SHADER_STAGE_ANY_HIT_BIT_KHR | VK_SHADER_STAGE_CALLABLE_BIT_KHR | VK_SHADER_STAGE_COMPUTE_BIT;
 		{
-			VkDescriptorSetLayoutBinding b[24] = {};
+			VkDescriptorSetLayoutBinding b[25] = {};
 			auto set = [&](uint32_t i, VkDescriptorType type, uint32_t count = 1) { b[i].binding = i; b[i].descriptorType = type; b[i].descriptorCount = count; b[i].stageFlags = stages; };
 			set(0, VK_DESCRIPTOR_TYPE_ACCELERATION_STRUCTURE_KHR);
-			for (uint32_t i : { 1u, 2u, 3u, 4u, 5u, 7u, 10u, 11u, 12u, 13u, 14u, 15u, 16u, 17u, 18u, 19u, 20u, 21u, 22u, 23u }) set(i, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER);
+			for (uint32_t i : { 1u, 2u, 3u, 4u, 5u, 7u, 10u, 11u, 12u, 13u, 14u, 15u, 16u, 17u, 18u, 19u, 20u, 21u, 22u, 23u, 24u }) set(i, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER);
 			set(6, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER);
 			set(8, VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, kImageSlots);
 			set(9, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, kImageSlots);
 			VkDescriptorSetLayoutCreateInfo info{ VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO };
-			info.bindingCount = 24;
+			info.bindingCount = 25;
 			info.pBindings = b;
 			vkCreateDescriptorSetLayout(dev, &info, nullptr, &Set0Layout);
 		}
@@ -1333,12 +1335,13 @@ namespace Lunex {
 			const uint32_t* seen = static_cast<const uint32_t*>(slot.SeenRead.Memory.Mapped);
 			for (size_t i = 0; i < slot.SeenIds.size(); i++) {
 				const uint32_t hits = seen[i * 2], able = seen[i * 2 + 1];
+				if (auto it = r.CasterKnown.find(slot.SeenIds[i]); it != r.CasterKnown.end()) it->second.Seen += (std::min(static_cast<float>(hits) / 24.0f, 1.0f) - it->second.Seen) * 0.08f;
 				if (hits == 0) continue;
 				if (able * 10 < hits) {
 					auto it = r.CasterKnown.find(slot.SeenIds[i]);
 					if (it != r.CasterKnown.end() && hits >= 8 && ++it->second.Misses > 8) r.CasterKnown.erase(it);
 				}
-				else r.CasterKnown[slot.SeenIds[i]] = { true, 0 };
+				else { Impl::CasterInfo& info = r.CasterKnown[slot.SeenIds[i]]; info.Caster = true; info.Misses = 0; }
 			}
 			slot.SeenIds.clear();
 		}
@@ -1369,6 +1372,7 @@ namespace Lunex {
 		std::vector<VkAccelerationStructureInstanceKHR> tlas;
 		std::vector<GPUEmissive> emissive;
 		std::vector<float> emissivePower;
+		std::vector<std::pair<glm::vec3, glm::vec3>> emissiveBoxes;   // center, half size
 		instances.reserve(items.size());
 		tlas.reserve(items.size());
 		v.Previous.swap(v.Current);
@@ -1380,7 +1384,7 @@ namespace Lunex {
 		const VkDeviceAddress zeroCdf = r.EnvCdf.Address;
 		uint32_t triangles = 0, builtTriangles = 0;
 		std::vector<uint64_t> ids;
-		struct Caster { int Instance; glm::vec3 Center; float Radius; };
+		struct Caster { int Instance; glm::vec3 Center; float Radius; float Seen; };
 		std::vector<Caster> casters;
 		const LightRecord* lightRecords = in.LightsData && in.LightsSize >= in.PunctualCount * sizeof(LightRecord) ? static_cast<const LightRecord*>(in.LightsData) : nullptr;
 		bool skinned = false;
@@ -1563,7 +1567,7 @@ namespace Lunex {
 					if (!lamp) {
 						glm::vec3 wmn, wmx;
 						Mesh::TransformAABB(item.Model, mn, mx, wmn, wmx);
-						casters.push_back({ static_cast<int>(instances.size()), (wmn + wmx) * 0.5f, 0.5f * std::min(glm::length(wmx - wmn), glm::length(size)) });
+						casters.push_back({ static_cast<int>(instances.size()), (wmn + wmx) * 0.5f, 0.5f * std::min(glm::length(wmx - wmn), glm::length(size)), r.CasterKnown[id].Seen });
 						g.Pad += 2.0f;
 					}
 				}
@@ -1624,7 +1628,11 @@ namespace Lunex {
 				if (power > 0.0f && emissive.size() < 65536) {
 					g.Light = static_cast<int>(emissive.size());
 					g.Cdf = e.Cdf.Address;
-					emissive.push_back({ static_cast<int>(instances.size()), item.IndexCount / 3, 0.0f, 0.0f, item.Radiance, item.EmissionColor, item.UniformEmission ? 1.0f : 0.0f });
+					emissive.push_back({ static_cast<int>(instances.size()), item.IndexCount / 3, 0.0f, 0.0f, item.Radiance, item.EmissionColor, item.UniformEmission ? 1.0f : 0.0f, 0u });
+					const glm::vec3 lo = item.Source->GetAABBMin(), hi = item.Source->GetAABBMax();
+					const glm::mat3 m3 = glm::mat3(item.Model);
+					const glm::vec3 half = (hi - lo) * 0.5f;
+					emissiveBoxes.push_back({ glm::vec3(item.Model * glm::vec4((lo + hi) * 0.5f, 1.0f)), glm::abs(m3[0]) * half.x + glm::abs(m3[1]) * half.y + glm::abs(m3[2]) * half.z });
 					emissivePower.push_back(power);
 				}
 			}
@@ -1653,7 +1661,66 @@ namespace Lunex {
 			}
 		}
 		const uint32_t emissiveCount = static_cast<uint32_t>(emissive.size()), instanceCount = static_cast<uint32_t>(instances.size());
-		if (emissive.empty()) emissive.push_back({ 0, 1, 1.0f, 0.0f, 0.0f, glm::vec3(0.0f), 0.0f });
+		if (emissive.empty()) emissive.push_back({ 0, 1, 1.0f, 0.0f, 0.0f, glm::vec3(0.0f), 0.0f, 0u });
+		// Light tree: halves along the longest side, over and over
+		std::vector<GPULightNode> lightTree(1);
+		uint32_t lightCut = 0;
+		const bool useTree = cfg.LightTree && emissiveCount > 1 && emissiveCount <= 4096;
+		if (useTree) {
+			std::vector<uint32_t> order(emissiveCount);
+			for (uint32_t i = 0; i < emissiveCount; i++) order[i] = i;
+			lightTree.reserve(emissiveCount * 2);
+			std::function<void(int, uint32_t, uint32_t, uint32_t, uint32_t)> grow = [&](int node, uint32_t first, uint32_t last, uint32_t trail, uint32_t depth) {
+				glm::vec3 lo(1e30f), hi(-1e30f), clo(1e30f), chi(-1e30f);
+				float power = 0.0f;
+				for (uint32_t i = first; i < last; i++) {
+					const auto& [c, h] = emissiveBoxes[order[i]];
+					lo = glm::min(lo, c - h); hi = glm::max(hi, c + h); clo = glm::min(clo, c); chi = glm::max(chi, c);
+					power += emissivePower[order[i]];
+				}
+				lightTree[node].Sphere = glm::vec4((lo + hi) * 0.5f, 0.25f * glm::dot(hi - lo, hi - lo));
+				lightTree[node].Power = power;
+				if (last - first == 1) { lightTree[node].Child = ~static_cast<int>(order[first]); emissive[order[first]].Trail = trail; return; }
+				const glm::vec3 size = chi - clo;
+				const int axis = size.x >= size.y && size.x >= size.z ? 0 : size.y >= size.z ? 1 : 2;
+				const uint32_t mid = (first + last) / 2;
+				std::nth_element(order.begin() + first, order.begin() + mid, order.begin() + last, [&](uint32_t a, uint32_t b) { return emissiveBoxes[a].first[axis] < emissiveBoxes[b].first[axis]; });
+				const int child = static_cast<int>(lightTree.size());
+				lightTree[node].Child = child;
+				lightTree.resize(lightTree.size() + 2);
+				grow(child, first, mid, trail, depth + 1);
+				grow(child + 1, mid, last, trail | (1u << depth), depth + 1);
+			};
+			// The biggest boxes are opened first, until there are 16 of them: a list of small trees
+			struct Range { uint32_t First, Last; };
+			std::vector<Range> cut = { { 0, emissiveCount } };
+			auto extent = [&](const Range& g, int& axis) {
+				glm::vec3 clo(1e30f), chi(-1e30f);
+				float power = 0.0f;
+				for (uint32_t i = g.First; i < g.Last; i++) { clo = glm::min(clo, emissiveBoxes[order[i]].first); chi = glm::max(chi, emissiveBoxes[order[i]].first); power += emissivePower[order[i]]; }
+				const glm::vec3 size = chi - clo;
+				axis = size.x >= size.y && size.x >= size.z ? 0 : size.y >= size.z ? 1 : 2;
+				return glm::dot(size, size) * power;
+			};
+			while (cut.size() < 16) {
+				int best = -1, axis = 0;
+				float most = -1.0f;
+				for (size_t i = 0; i < cut.size(); i++) {
+					int a = 0;
+					if (cut[i].Last - cut[i].First < 2) continue;
+					if (const float e = extent(cut[i], a); e > most) { most = e; best = static_cast<int>(i); axis = a; }
+				}
+				if (best < 0) break;
+				const Range g = cut[best];
+				const uint32_t mid = (g.First + g.Last) / 2;
+				std::nth_element(order.begin() + g.First, order.begin() + mid, order.begin() + g.Last, [&](uint32_t a, uint32_t b) { return emissiveBoxes[a].first[axis] < emissiveBoxes[b].first[axis]; });
+				cut[best] = { g.First, mid };
+				cut.push_back({ mid, g.Last });
+			}
+			lightTree.resize(cut.size());
+			lightCut = static_cast<uint32_t>(cut.size());
+			for (uint32_t i = 0; i < lightCut; i++) grow(static_cast<int>(i), cut[i].First, cut[i].Last, i, 6);
+		}
 		if (instances.empty()) instances.emplace_back();
 
 		// Meshes built this frame: their compacted size is known a few frames later
@@ -1808,7 +1875,7 @@ namespace Lunex {
 		const int parity = static_cast<int>(v.FrameIndex & 1);
 		f.Counts = glm::ivec4(static_cast<int>(in.PunctualCount), static_cast<int>(emissiveCount), static_cast<int>(in.LightCount), parity);
 		f.Quality = glm::ivec4(std::clamp(accumulate || !cfg.Progressive ? cfg.MaxBounces : std::min(cfg.MaxBounces, cfg.RealtimeBounces), 1, 32), static_cast<int>(spp), (cfg.TintedShadows ? kFlagTintedShadows : 0) | (in.EmissiveLighting ? 0 : kFlagNoEmissiveLight) |
-			(cfg.FilterTemporal ? 256 : 0) | (cfg.FilterReproject ? 512 : 0) | (cfg.FilterReject ? 1024 : 0) | (cfg.FilterSpatial ? 2048 : 0) | (cfg.FilterVariance ? 4096 : 0) | (cfg.FilterTaa ? 8192 : 0) | (cfg.AntiLag ? 16384 : 0) | (cfg.StrictHistory ? 32768 : 0) | (useCache ? 65536 : 0) | (cfg.CacheSkipShading ? 131072 : 0) | (caustics ? 262144 : 0) | (through ? 524288 : 0) | (direct ? 1048576 : 0) | (reuse ? 2097152 : 0), cfg.DebugView);
+			(cfg.FilterTemporal ? 256 : 0) | (cfg.FilterReproject ? 512 : 0) | (cfg.FilterReject ? 1024 : 0) | (cfg.FilterSpatial ? 2048 : 0) | (cfg.FilterVariance ? 4096 : 0) | (cfg.FilterTaa ? 8192 : 0) | (cfg.AntiLag ? 16384 : 0) | (cfg.StrictHistory ? 32768 : 0) | (useCache ? 65536 : 0) | (cfg.CacheSkipShading ? 131072 : 0) | (caustics ? 262144 : 0) | (through ? 524288 : 0) | (direct ? 1048576 : 0) | (reuse ? 2097152 : 0) | (useTree ? 4194304 : 0), cfg.DebugView);
 		f.Params = glm::vec4(cfg.ClampIndirect, std::cos(glm::radians(std::max(cfg.SunAngle, 0.0f) * 0.5f)), std::max(cfg.LightRadius, 0.0f), in.EmissiveIntensity);
 		f.Size = glm::vec4(static_cast<float>(W), static_cast<float>(H), 1.0f / W, 1.0f / H);
 		f.Out = glm::vec4(static_cast<float>(in.Width), static_cast<float>(in.Height), 1.0f / in.Width, 1.0f / in.Height);
@@ -1837,6 +1904,7 @@ namespace Lunex {
 			f.Filter = glm::vec4(cfg.AntiLagThreshold, cfg.AntiLagThreshold, cfg.OneShadowRay ? 1.0f : 0.0f, cfg.FilterDetail);
 			f.Cache = glm::vec4(std::max(f.PixelCone.y, 1e-5f) * std::max(cfg.CacheVoxelPixels, 1.0f), 0.02f, static_cast<float>(cfg.CacheMinSamples), static_cast<float>(cfg.CacheHistory));
 		}
+		f.Caustic2.z = static_cast<float>(lightCut);
 		f.Caustic2.y = reuse && v.ReservoirsValid && v.HistoryValid ? 1.0f : 0.0f;
 		if (!done) v.ReservoirsValid = reuse;
 		// ---- Caustics: who throws light at whom ----
@@ -1853,14 +1921,16 @@ namespace Lunex {
 					const float radiance = emissive[i].Radiance * in.EmissiveIntensity;
 					if (radiance > limit) emitters += emissivePower[i] * in.EmissiveIntensity * (1.0f - limit / radiance);
 				}
+			const bool each = casters.size() * emissivePower.size() <= 8192;
 			for (const Caster& k : casters) {
 				const float R = std::max(k.Radius, 1e-3f), away = std::max(glm::length(k.Center - in.CameraPosition) - R, 0.5f * R);
-				const float importance = std::min(R / away, 1.0f);
-				auto add = [&](int light, float power) {
+				// (in another room: the light it throws is hardly ever seen)
+				const float importance = std::min(R / away, 1.0f) * std::max(std::sqrt(k.Seen), 0.08f);
+				auto add = [&](int light, float power, int emitter = -1) {
 					if (power <= 1e-7f) return;
 					GPUCausticPair p{};
 					p.Sphere = glm::vec4(k.Center, R);
-					p.Ids = glm::ivec4(light, k.Instance, 0, 0);
+					p.Ids = glm::ivec4(light, k.Instance, emitter + 1, 0);
 					pairs.push_back(p);
 					// (the square root: dim ones too are seen)
 					weights.push_back(std::sqrt(power / (R * R)) * importance);
@@ -1882,7 +1952,15 @@ namespace Lunex {
 					add(static_cast<int>(i), lum * solid / std::max(range * range * 0.01f, 1.0f));
 				}
 				add(-1, skyExcess * 3.14159f * R * R);
-				if (emitters > 0.0f) add(-2, emitters * 0.25f);
+				// Emissive meshes one by one, the near ones get most of the photons
+				if (emitters > 0.0f && !each) add(-2, emitters * 0.25f);
+				for (size_t i = 0; each && i < emissivePower.size(); i++) {
+					const float radiance = emissive[i].Radiance * in.EmissiveIntensity;
+					if (radiance <= limit) continue;
+					const glm::vec3 to = emissiveBoxes[i].first - k.Center;
+					const float d2 = std::max(glm::dot(to, to), R * R);
+					add(-2, emissivePower[i] * in.EmissiveIntensity * (1.0f - limit / radiance) * std::min(R * R / (4.0f * d2), 0.25f) * 4.0f, static_cast<int>(i));
+				}
 			}
 			float sum = 0.0f;
 			for (float w : weights) sum += w;
@@ -1916,6 +1994,8 @@ namespace Lunex {
 		EnsureHost(slot.Frame, sizeof(GPUFrame), VK_BUFFER_USAGE_TRANSFER_SRC_BIT);
 		EnsureHost(slot.Instances, instances.size() * sizeof(GPUInstance), VK_BUFFER_USAGE_TRANSFER_SRC_BIT);
 		EnsureHost(slot.Emissive, emissive.size() * sizeof(GPUEmissive), VK_BUFFER_USAGE_TRANSFER_SRC_BIT);
+		EnsureHost(slot.LightTree, lightTree.size() * sizeof(GPULightNode), VK_BUFFER_USAGE_TRANSFER_SRC_BIT);
+		std::memcpy(slot.LightTree.Memory.Mapped, lightTree.data(), lightTree.size() * sizeof(GPULightNode));
 		std::memcpy(slot.Frame.Memory.Mapped, &f, sizeof(f));
 		std::memcpy(slot.Instances.Memory.Mapped, instances.data(), instances.size() * sizeof(GPUInstance));
 		std::memcpy(slot.Emissive.Memory.Mapped, emissive.data(), emissive.size() * sizeof(GPUEmissive));
@@ -1929,6 +2009,7 @@ namespace Lunex {
 			copy(slot.Frame.Handle, slot.GpuFrame, sizeof(GPUFrame));
 			copy(slot.Instances.Handle, slot.GpuInstances, instances.size() * sizeof(GPUInstance));
 			copy(slot.Emissive.Handle, slot.GpuEmissive, emissive.size() * sizeof(GPUEmissive));
+			copy(slot.LightTree.Handle, slot.GpuLightTree, lightTree.size() * sizeof(GPULightNode));
 			copy(slot.Pairs.Handle, slot.GpuPairs, pairs.size() * sizeof(GPUCausticPair));
 			copy(in.Lights, slot.GpuLights, in.LightsSize);
 			copy(in.Materials, slot.GpuMaterials, in.MaterialsSize);
@@ -1979,15 +2060,15 @@ namespace Lunex {
 				slot.Counters = MakeBuffer(kCounters * 4, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT | VK_BUFFER_USAGE_TRANSFER_SRC_BIT, VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT);
 				slot.CountersRead = MakeBuffer(kCounters * 4, VK_BUFFER_USAGE_TRANSFER_DST_BIT, kHost);
 			}
-			VkDescriptorBufferInfo bufs[20] = {
+			VkDescriptorBufferInfo bufs[21] = {
 				{ slot.GpuFrame.Handle, 0, VK_WHOLE_SIZE }, { slot.GpuLights.Handle, 0, VK_WHOLE_SIZE }, { slot.GpuInstances.Handle, 0, VK_WHOLE_SIZE },
 				{ slot.GpuMaterials.Handle, 0, VK_WHOLE_SIZE }, { slot.GpuEmissive.Handle, 0, VK_WHOLE_SIZE }, { r.EnvCdf.Handle, 0, VK_WHOLE_SIZE }, { slot.Counters.Handle, 0, VK_WHOLE_SIZE },
 				{ r.CacheKeys.Handle, 0, VK_WHOLE_SIZE }, { r.CacheAcc.Handle, 0, VK_WHOLE_SIZE }, { r.CacheData.Handle, 0, VK_WHOLE_SIZE },
 				{ r.PhotonHeads.Handle, 0, VK_WHOLE_SIZE }, { r.Photons.Handle, 0, VK_WHOLE_SIZE }, { slot.GpuPairs.Handle, 0, VK_WHOLE_SIZE }, { slot.Seen.Handle, 0, VK_WHOLE_SIZE },
 				{ v.Reservoirs.Handle ? v.Reservoirs.Handle : r.Photons.Handle, 0, VK_WHOLE_SIZE },
-				{ r.PathRecs.Handle, 0, VK_WHOLE_SIZE }, { r.PathQueue.Handle, 0, VK_WHOLE_SIZE }, { r.PathVisible.Handle, 0, VK_WHOLE_SIZE },
+				{ r.PathRecs.Handle, 0, VK_WHOLE_SIZE }, { r.PathQueue.Handle, 0, VK_WHOLE_SIZE }, { r.PathVisible.Handle, 0, VK_WHOLE_SIZE }, { slot.GpuLightTree.Handle, 0, VK_WHOLE_SIZE },
 				{ baking.Data.Handle ? baking.Data.Handle : r.Photons.Handle, 0, VK_WHOLE_SIZE }, { baking.Params.Handle ? baking.Params.Handle : r.Photons.Handle, 0, VK_WHOLE_SIZE } };
-			const uint32_t bindings[20] = { 1, 2, 3, 4, 5, 7, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 23, 21, 22 };
+			const uint32_t bindings[21] = { 1, 2, 3, 4, 5, 7, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 23, 24, 21, 22 };
 			VulkanTexture2D* envTex = env ? in.Environment : r.Black.get();
 			VkDescriptorImageInfo envInfo{ ctx.GetSampler(VK_FILTER_LINEAR, VK_SAMPLER_MIPMAP_MODE_LINEAR, VK_SAMPLER_ADDRESS_MODE_REPEAT), envTex->GetView(), VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL };
 			VkDescriptorImageInfo storage[kImageSlots], sampled[kImageSlots];
@@ -1997,10 +2078,10 @@ namespace Lunex {
 				storage[i] = { VK_NULL_HANDLE, t->GetView(), VK_IMAGE_LAYOUT_GENERAL };
 				sampled[i] = { linear, t->GetView(), VK_IMAGE_LAYOUT_GENERAL };
 			}
-			VkWriteDescriptorSet writes[27];
+			VkWriteDescriptorSet writes[28];
 			uint32_t n = 0;
 			writes[n++] = { VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, &as, slot.Set, 0, 0, 1, VK_DESCRIPTOR_TYPE_ACCELERATION_STRUCTURE_KHR, nullptr, nullptr, nullptr };
-			for (int i = 0; i < 20; i++) writes[n++] = { VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, nullptr, slot.Set, bindings[i], 0, 1, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, nullptr, &bufs[i], nullptr };
+			for (int i = 0; i < 21; i++) writes[n++] = { VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, nullptr, slot.Set, bindings[i], 0, 1, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, nullptr, &bufs[i], nullptr };
 			writes[n++] = { VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, nullptr, slot.Set, 6, 0, 1, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, &envInfo, nullptr, nullptr };
 			writes[n++] = { VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, nullptr, slot.Set, 8, 0, kImageSlots, VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, storage, nullptr, nullptr };
 			writes[n++] = { VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, nullptr, slot.Set, 9, 0, kImageSlots, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, sampled, nullptr, nullptr };

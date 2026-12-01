@@ -423,7 +423,10 @@ namespace Lunex::Blueprint {
 		if (type == "String") { v.S = text; return v; }
 		if (type == "Entity") { v.Entity = std::strtoull(text.c_str(), nullptr, 10); return v; }
 		if (type == "Bool") { v.V = glm::vec4(text == "1" || text == "true" ? 1.0f : 0.0f); return v; }
-		const int n = sscanf_s(text.c_str(), "%f %f %f %f", &v.V.x, &v.V.y, &v.V.z, &v.V.w);
+		// ("1 0 0" and "1, 0, 0")
+		std::string numbers = text;
+		std::replace(numbers.begin(), numbers.end(), ',', ' ');
+		const int n = sscanf_s(numbers.c_str(), "%f %f %f %f", &v.V.x, &v.V.y, &v.V.z, &v.V.w);
 		if (n == 1) v.V = glm::vec4(v.V.x);
 		if (n == 3 && type == "Color") v.V.w = 1.0f;
 		return v;
