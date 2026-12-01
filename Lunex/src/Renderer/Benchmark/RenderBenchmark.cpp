@@ -93,7 +93,7 @@ namespace Lunex {
 		m_Settle = 45;          // nothing moves: new materials compile, BVH is built and compacted
 		m_Origin.clear();
 		m_OriginRotation.clear();
-		m_Csv = "frame,frozen,skin_blas_ms,tlas_ms,trace_ms,cache_ms,caustics_ms,temporal_ms,atrous_ms,resolve_ms,total_ms,samples,radiance_rays,shadow_rays,sss_rays,callables,paths,bounces,saved_rays,probe_camera,probe_diffuse,probe_shadow,arm,switches,tlas_skipped,visible_ms,chain_ms,shade_ms,first_ms,rest_ms,bounce_ms,next_ms,sum_ms,batches,path_mb,video_mb,budget_mb,f_detect,f_sums,f_temporal,f_direct,f_a0,f_a1,f_a2,f_a3,f_a4,f_a5,f_comp,f_resolve,more";
+		m_Csv = "frame,frozen,skin_blas_ms,tlas_ms,trace_ms,cache_ms,caustics_ms,temporal_ms,atrous_ms,resolve_ms,total_ms,samples,radiance_rays,shadow_rays,sss_rays,callables,paths,bounces,saved_rays,probe_camera,probe_diffuse,probe_shadow,arm,switches,tlas_skipped,visible_ms,chain_ms,first_ms,shade_ms,rest_ms,bounce_ms,next_ms,sum_ms,batches,path_mb,video_mb,budget_mb,f_detect,f_sums,f_temporal,f_direct,f_a0,f_a1,f_a2,f_a3,f_a4,f_a5,f_comp,f_resolve,more";
 		if (std::getenv("LUNEX_PT_CLOCK")) for (int i = 0; i < 96; i++) m_Csv += ",t" + std::to_string(i);
 		m_Csv += "\n";
 	}

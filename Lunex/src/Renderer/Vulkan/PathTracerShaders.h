@@ -1658,7 +1658,13 @@ void pathSeed(ivec2 px, int smp, bool extra) {
 		gIndex = uint(int(F.Adapt.z) + smp - F.Quality.y);
 	}
 }
+#ifdef SPLIT_ONE
+// (several threads of the same pixel: each keeps what it adds, and another pass adds it)
+vec4 gOne[4] = vec4[](vec4(0.0), vec4(0.0), vec4(0.0), vec4(0.0));
+void addImage(int img, ivec2 px, vec4 v) { if (img == IMG_DIFF) gOne[0] += v; else if (img == IMG_SPEC) gOne[1] += v; else if (img == IMG_EMIT) gOne[2] += v; else if (img == IMG_SUN) gOne[3] += v; }
+#else
 void addImage(int img, ivec2 px, vec4 v) { imageStore(uImg[img], px, imageLoad(uImg[img], px) + v); }
+#endif
 // Probability of every kind of light at a vertex (all of them at the first one)
 float categoryOf(uint depth) {
 	if (depth <= 1u) return 1.0;
@@ -1715,11 +1721,14 @@ void finishPixel(ivec2 px, int spp) {
 
 	// A path between its first surface and the next: what the passes of the split tracer hand over
 	inline const char* kSplit = R"GLSL(
+#ifdef NO_TRACE
+#extension GL_KHR_shader_subgroup_arithmetic : require
+#endif
 // 40 bytes: O, direction, T and density of the last choice as halves, flags + kind of ray + counts, dimension + state + share, cone, distance.
 // (the depth is always 1; no volume, no straight distance)
 struct PathRec { vec3 O; uint D; uvec2 TP; uint Path; uint Info; uint Cones; float Hit; };
 layout(set = 0, binding = 19, scalar) buffer PathB { PathRec PR[]; };
-layout(set = 0, binding = 20, scalar) buffer QueueB { uvec4 QCmd[5]; uint QI[]; };   // indirect commands (the last one: groups for the rays of the paths only some pixels take, how many), then: rays left to shade | pixels for the general path | pixel, shadow rays that need materials | those paths: first and how many of a pixel | pixel and which of its own (the top bit: of a second path) | lists of the second paths
+layout(set = 0, binding = 20, scalar) buffer QueueB { uvec4 QCmd[9]; uint QI[]; };   // indirect commands (the last one: groups for the rays of the paths only some pixels take, how many), then: rays left to shade | pixels for the general path | pixel, shadow rays that need materials | those paths: first and how many of a pixel | pixel and which of its own (the top bit: of a second path) | lists of the second paths
 // The visible surface of a pixel: its samples share it. Only what plain surfaces need (t < 0: sky, < -1.5: for the general path)
 struct Visible { float t; int inst; int prim; uint bary; vec3 P; uint d[15]; uint behind; };   // (P: computed again it is rounded in another way, and some surfaces shadow themselves)
 layout(set = 0, binding = 23, scalar) buffer VisibleB { Visible VB[]; };
@@ -1770,6 +1779,11 @@ uint moreHeads() { return moreNext() + uint(F.Adapt2.x); }
 // 13 each: next + 1, kind (1 the shadow crosses something, 2 sun and punctual), origin, direction, distance, D and S (halves), instance, triangle, where
 uint jobPixels() { return moreHeads() + perLayer(); }
 uint jobList() { return jobPixels() + 2u * perLayer(); }
+// Pixels of clean glass and mirrors | pixels whose way did not fit: for the general path
+uint chainList() { return jobList() + 13u * uint(F.Adapt3.x); }
+uint overflowList() { return chainList() + perLayer(); }
+// What the threads of the general path found when each is a sample: 16 numbers (diffuse, specular, emitted, sun)
+uint oneResults() { return overflowList() + perLayer(); }
 uint moreRecords() { return uint(Batch.w & 0xFFFF) * perLayer(); }
 int moreSamples(ivec2 px) { return F.Adapt.y > 0.0 ? int(QI[moreList() + uint(px.y) * uint(F.Size.x) + uint(px.x)] & 3u) : 0; }
 // Ways through clean glass and mirrors. One per pixel (VB.behind - 1): O direction it arrives with, D and TP tint, Path bits, Cones cone, Info first
@@ -1779,6 +1793,42 @@ uint packPair(float a, float b) { return packHalf2x16(min(vec2(a, b), vec2(65000
 uint recordOf(ivec2 px, int layer) {
 	if (layer >= Batch.y) return moreRecords() + (QI[moreList() + uint(px.y) * uint(F.Size.x) + uint(px.x)] >> 2) + uint(layer - Batch.y);
 	return (uint(layer) * uint(F.Size.y) + uint(px.y)) * uint(F.Size.x) + uint(px.x);
+}
+// How many paths more this pixel takes. Only what the frames before this one left is looked at: the number does not
+// depend on the samples it is for, so their average has no bias. With weight a = 1 / length in the history, what this
+// frame adds to the error is (a s)^2 / n; for so many paths in all, the least is with n proportional to a s (Neyman)
+int chooseMore(ivec2 px, vec4 motion, vec2 albedo) {
+	uint pix = uint(px.y) * uint(F.Size.x) + uint(px.x), n = 0u, first = 0u;
+	if (motion.w > 0.0) {
+		float more = F.Adapt.y;
+		ivec2 o = ivec2(floor(vec2(px) + 0.5 + motion.xy * F.Size.xy));
+		if (F.Adapt.w > 0.5 && all(greaterThanEqual(o, ivec2(0))) && all(lessThan(o, ivec2(F.Size.xy)))) {
+			int prev = 1 - (F.Counts.w & 1);
+			vec4 book = imageLoad(uImg[IMG_BOOK0 + prev], o);
+			if (book.x > 0.0 && floor(book.x / 128.0) + 16.0 * floor(book.y / 128.0) + 1.0 == motion.w) {
+				vec2 a = 1.0 / max(mod(book.xy, 128.0), vec2(1.0));
+				vec4 st = imageLoad(uImg[IMG_STAT0 + prev], o);
+				vec2 sd = sqrt(max(vec2(st.y - st.x * st.x, st.w - st.z * st.z), vec2(0.0)));
+				more = clamp(F.Adapt.x * length(a * sd * min(albedo, vec2(1.0))) - float(F.Quality.y), 0.0, F.Adapt.y);
+			}
+		}
+		// (the threads that run together take as many: they end together)
+#ifdef NO_TRACE
+		more = subgroupAdd(more) / float(subgroupAdd(1));
+#endif
+		n = uint(more + float(hashU(uint(px.x >> 3) * 2654435769u + uint(px.y >> 2) * 3266489917u + uint(F.Adapt.z) * 40503u) >> 8) / 16777216.0);
+	}
+	if (n > 0u) {
+		atomicAdd(QCmd[2].w, n);
+		first = atomicAdd(QCmd[3].w, n);
+		if (first + n > uint(F.Adapt2.x)) n = 0u;
+		else {
+			atomicMax(QCmd[3].x, (first + n + 31u) / 32u);
+			for (uint k = 0u; k < n; k++) { PR[moreRecords() + first + k].Info = 0u; QI[morePixels() + first + k] = pix | (k << 28); }
+		}
+	}
+	QI[moreList() + pix] = (first << 2) | n;
+	return int(n);
 }
 )GLSL";
 
@@ -1879,7 +1929,13 @@ void body() {
 	bool mirror = (F.Quality.z & FLAG_THROUGH) != 0 && metallic > 0.95 && rough < 0.1 && coat <= 0.0 && sheen <= 0.0;
 	if (trans > 0.0 || sss > 0.0 || volume || mirror) {
 		VB[at].t = -2.0;
-		if (F.Adapt2.w > 0.0 && (F.Quality.z & FLAG_THROUGH) != 0 && rough < 0.045 && coat <= 0.0 && sheen <= 0.0 && (trans > 0.95 || mirror) && sss <= 0.0 && !volume) QI[complexList() + atomicAdd(QCmd[1].x, 1u)] = at;
+		if (F.Adapt2.w > 0.0 && (F.Quality.z & FLAG_THROUGH) != 0 && rough < 0.045 && coat <= 0.0 && sheen <= 0.0 && (trans > 0.95 || mirror) && sss <= 0.0 && !volume) QI[chainList() + atomicAdd(QCmd[5].x, 1u)] = at;
+		else {
+			uint slot = atomicAdd(QCmd[1].x, 1u);
+			QI[complexList() + slot] = at;
+			VB[at].prim = int(slot);
+			if (F.Adapt2.z > 0.5) QI[moreHeads() + at] = 0xFFFFFFFFu;
+		}
 		return;
 	}
 	Visible v;
@@ -1908,7 +1964,7 @@ void main() {
 	// Anything that is not exactly that (rough, subsurface, volumes, light on the way) is left to the general path
 	inline const char* kRaygenChain = R"GLSL(
 void body() {
-	uint at = QI[complexList() + gl_LaunchIDEXT.x];
+	uint at = QI[chainList() + gl_LaunchIDEXT.x];
 	ivec2 px = ivec2(at % uint(F.Size.x), at / uint(F.Size.x));
 	gPx = uvec2(px);
 	pathSeed(px, 0, false);
@@ -2033,48 +2089,20 @@ void body() {
 }
 void main() {
 	body();
+	uint at = QI[chainList() + gl_LaunchIDEXT.x];
+	if (VB[at].behind == 0u) {
+		uint slot = atomicAdd(QCmd[1].x, 1u);
+		QI[complexList() + slot] = at;
+		VB[at].prim = int(slot);
+		if (F.Adapt2.z > 0.5) QI[moreHeads() + at] = 0xFFFFFFFFu;
+	}
 }
 )GLSL";
 
 	// Every sample of a plain visible surface: its light and where its path goes. In compute, with shadow rays inline:
 	// nothing is saved and restored around them
 	inline const char* kShade = R"GLSL(
-#extension GL_KHR_shader_subgroup_arithmetic : require
 layout(local_size_x = 8, local_size_y = 8) in;
-// How many paths more this pixel takes. Only what the frames before this one left is looked at: the number does not
-// depend on the samples it is for, so their average has no bias. With weight a = 1 / length in the history, what this
-// frame adds to the error is (a s)^2 / n; for so many paths in all, the least is with n proportional to a s (Neyman)
-int chooseMore(ivec2 px, vec4 motion, vec2 albedo) {
-	uint pix = uint(px.y) * uint(F.Size.x) + uint(px.x), n = 0u, first = 0u;
-	if (motion.w > 0.0) {
-		float more = F.Adapt.y;
-		ivec2 o = ivec2(floor(vec2(px) + 0.5 + motion.xy * F.Size.xy));
-		if (F.Adapt.w > 0.5 && all(greaterThanEqual(o, ivec2(0))) && all(lessThan(o, ivec2(F.Size.xy)))) {
-			int prev = 1 - (F.Counts.w & 1);
-			vec4 book = imageLoad(uImg[IMG_BOOK0 + prev], o);
-			if (book.x > 0.0 && floor(book.x / 128.0) + 16.0 * floor(book.y / 128.0) + 1.0 == motion.w) {
-				vec2 a = 1.0 / max(mod(book.xy, 128.0), vec2(1.0));
-				vec4 st = imageLoad(uImg[IMG_STAT0 + prev], o);
-				vec2 sd = sqrt(max(vec2(st.y - st.x * st.x, st.w - st.z * st.z), vec2(0.0)));
-				more = clamp(F.Adapt.x * length(a * sd * min(albedo, vec2(1.0))) - float(F.Quality.y), 0.0, F.Adapt.y);
-			}
-		}
-		// (the threads that run together take as many: they end together)
-		more = subgroupAdd(more) / float(subgroupAdd(1));
-		n = uint(more + float(hashU(uint(px.x >> 3) * 2654435769u + uint(px.y >> 2) * 3266489917u + uint(F.Adapt.z) * 40503u) >> 8) / 16777216.0);
-	}
-	if (n > 0u) {
-		atomicAdd(QCmd[2].w, n);
-		first = atomicAdd(QCmd[3].w, n);
-		if (first + n > uint(F.Adapt2.x)) n = 0u;
-		else {
-			atomicMax(QCmd[3].x, (first + n + 31u) / 32u);
-			for (uint k = 0u; k < n; k++) { PR[moreRecords() + first + k].Info = 0u; QI[morePixels() + first + k] = pix | (k << 28); }
-		}
-	}
-	QI[moreList() + pix] = (first << 2) | n;
-	return int(n);
-}
 bool keepJob(uint kind, vec3 o, vec3 d, float tmax, vec3 D, vec3 S, int inst, int prim, vec2 bary, inout uint head) {
 	uint slot = atomicAdd(QCmd[4].w, 1u);
 	if (slot >= uint(F.Adapt3.x)) return false;
@@ -2094,19 +2122,18 @@ void body() {
 	if (any(greaterThanEqual(px, ivec2(F.Size.xy)))) return;
 	uint at = recordOf(px, 0);
 	int guideImg = (F.Counts.w & 1) == 0 ? IMG_GUIDE0 : IMG_GUIDE1;
+	Visible v = VB[at];
+	if (v.t < -1.5) return;   // of the general path, that runs at the same time
 	for (int k = 0; k < Batch.y; k++) PR[recordOf(px, k)].Info = 0u;
 	bool first = Batch.x == 0, adaptive = F.Adapt.y > 0.0;
 	int samples = Batch.y;
-	Visible v = VB[at];
 	// Behind clean glass or in a mirror (see the pass above)
 	PathRec way;
 	vec3 tint = vec3(1.0);
 	uint wayBits = 0u;
 	bool behind = v.behind != 0u;
 	if (behind) { way = PR[chainRecords() + v.behind - 1u]; tint = vec3(uintBitsToFloat(way.D), uintBitsToFloat(way.TP.x), uintBitsToFloat(way.TP.y)); wayBits = way.Path & 0xFFFF0000u; }
-	// (what the general path sees is not known yet: where it was in the last frame will do)
-	if (adaptive && v.t < -1.5) chooseMore(px, imageLoad(uImg[IMG_MOTION], px), vec2(0.35));   // (for paths that cost c times more, the best number is sqrt(c) times smaller)
-	else if (adaptive && v.t < 0.0) QI[moreList() + at] = 0u;
+	if (adaptive && v.t < 0.0) QI[moreList() + at] = 0u;
 	if (adaptive && behind && v.t >= 0.0 && first) samples += chooseMore(px, imageLoad(uImg[IMG_MOTION], px), vec2(1.0));
 	if (behind && first) {
 		imageStore(uImg[IMG_DIFF], px, vec4(0.0));
@@ -2124,11 +2151,11 @@ void body() {
 		imageStore(uImg[IMG_EMIT], px, vec4(0.0));
 		imageStore(uImg[IMG_SUN], px, vec4(0.0));
 	}
-	if ((v.t < -1.5 || behind) && F.Adapt2.z > 0.5) QI[moreHeads() + at] = 0xFFFFFFFFu;
+	if (behind && F.Adapt2.z > 0.5) QI[moreHeads() + at] = 0xFFFFFFFFu;
 	if (behind) {
 		// The other ways: every sample takes one, or none
 		uint slots = atomicAdd(QCmd[3].w, uint(samples));
-		if (slots + uint(samples) > uint(F.Adapt2.x)) { QI[complexList() + atomicAdd(QCmd[1].x, 1u)] = at; return; }
+		if (slots + uint(samples) > uint(F.Adapt2.x)) { QI[overflowList() + atomicAdd(QCmd[6].x, 1u)] = at; return; }
 		atomicMax(QCmd[3].x, (slots + uint(samples) + 31u) / 32u);
 		for (int k = 0; k < samples; k++) {
 			uint slot = slots + uint(k);
@@ -2158,7 +2185,6 @@ void body() {
 			}
 		}
 	}
-	if (v.t < -1.5) { QI[complexList() + atomicAdd(QCmd[1].x, 1u)] = at; return; }
 	pathSeed(px, Batch.x, false);
 	gDim = 0u;
 	vec3 o, d;
@@ -2416,6 +2442,18 @@ void main() {
 }
 )GLSL";
 
+	// Few pixels in the general path: a thread per sample and path, not per pixel (its paths are long, one after another they take as long as
+	// everything else, with the GPU waiting). Many: there is enough to do anyway
+	inline const char* kSplitArgs = R"GLSL(
+layout(local_size_x = 1) in;
+void main() {
+	uint count = QCmd[1].x, threads = count * uint(Batch.y) * 2u;
+	bool one = count > 0u && threads <= uint(F.Adapt3.y) && F.Adapt.y <= 0.0;
+	QCmd[7] = uvec4(one ? 0u : count, 1u, 1u, 0u);
+	QCmd[8] = uvec4(one ? count : 0u, uint(Batch.y), 2u, 0u);
+}
+)GLSL";
+
 	// What every pixel does at the end (see the end of kRaygenMain)
 	inline const char* kFinish = R"GLSL(
 layout(local_size_x = 8, local_size_y = 8) in;
@@ -2434,6 +2472,16 @@ void main() {
 	}
 	// Second paths of glass (what their first ray hit does not count)
 	uint pix = recordOf(px, 0);
+	if (QCmd[8].x > 0u && VB[pix].t < -1.5) {
+		// General path, a thread per sample
+		vec4 one[4] = vec4[](vec4(0.0), vec4(0.0), vec4(0.0), vec4(0.0));
+		uint from = oneResults() + uint(VB[pix].prim) * uint(Batch.y) * 32u;
+		for (int k = 0; k < Batch.y * 2; k++)
+			for (int i = 0; i < 4; i++) for (int j = 0; j < 4; j++) one[i][j] += uintBitsToFloat(QI[from + uint(k * 16 + i * 4 + j)]);
+		sumD += one[0]; sumS += one[1];
+		addImage(IMG_EMIT, px, one[2]);
+		addImage(IMG_SUN, px, one[3]);
+	}
 	if (F.Adapt2.z > 0.5 && (VB[pix].t < -1.5 || VB[pix].behind != 0u))
 		for (uint slot = QI[moreHeads() + pix], n = 0u; slot < uint(F.Adapt2.x) && n < 16u; slot = QI[moreNext() + slot], n++) {
 			uint at = moreRecords() + slot;
@@ -2441,6 +2489,7 @@ void main() {
 			if ((PR[at].Path & CH_DIFFUSE) != 0u) sumD.rgb += PR[at].O; else sumS.rgb += PR[at].O;
 			emitted += uintBitsToFloat(PR[at].TP.x);
 		}
+	if (F.Adapt2.z > 0.5 && VB[pix].t < -1.5) QI[moreHeads() + pix] = 0xFFFFFFFFu;
 	addImage(IMG_DIFF, px, sumD);
 	addImage(IMG_SPEC, px, sumS);
 	if (emitted > 0.0) addImage(IMG_EMIT, px, vec4(0.0, 0.0, 0.0, emitted));
@@ -2474,8 +2523,24 @@ void body() {
 	ivec2 px = ivec2(gl_LaunchIDEXT.xy);
 #ifdef SPLIT
 	bool listed = (Batch.w & 65536) != 0;
-	if (listed) { uint at = QI[complexList() + gl_LaunchIDEXT.x]; px = ivec2(at % uint(F.Size.x), at / uint(F.Size.x)); }
+#ifdef SPLIT_ONE
+	{
+		uint at = QI[complexList() + gl_LaunchIDEXT.x];
+		px = ivec2(at % uint(F.Size.x), at / uint(F.Size.x));
+		if (gl_LaunchIDEXT.z == 0u) PR[recordOf(px, int(gl_LaunchIDEXT.y))].Info = 0u;
+	}
+	int base = Batch.x + int(gl_LaunchIDEXT.y), spp = 1, layer = int(gl_LaunchIDEXT.y), path0 = int(gl_LaunchIDEXT.z);
+#else
+	if (listed) {
+		uint at = QI[((Batch.w & 131072) != 0 ? overflowList() : complexList()) + gl_LaunchIDEXT.x];
+		px = ivec2(at % uint(F.Size.x), at / uint(F.Size.x));
+		for (int k = 0; k < Batch.y; k++) PR[recordOf(px, k)].Info = 0u;
+		if (F.Adapt2.z > 0.5) QI[moreHeads() + at] = 0xFFFFFFFFu;
+		// (what will be seen is not known yet: where it was in the last frame will do. For paths that cost c times more the best number is sqrt(c) times smaller)
+		if (F.Adapt.y > 0.0 && (Batch.w & 131072) == 0) chooseMore(px, imageLoad(uImg[IMG_MOTION], px), vec2(0.35));
+	}
 	int base = Batch.x, spp = Batch.y + (listed ? moreSamples(px) : 0);
+#endif
 #else
 	int base = 0, spp = max(F.Quality.y, 1);
 #endif
@@ -2484,7 +2549,11 @@ void body() {
 #ifndef SPLIT_NEXT
 #ifdef SPLIT
 	if (!listed) for (int k = 0; k < spp; k++) PR[recordOf(px, k)].Info = 0u;
-	if (base == 0 && !listed) {
+	if (base == 0
+#ifdef SPLIT_ONE
+		&& path0 == 0
+#endif
+	) {
 #else
 	{
 #endif
@@ -2503,8 +2572,13 @@ void body() {
 #ifndef SPLIT_NEXT
 	const bool second = false;
 #endif
+#ifdef SPLIT_ONE
+	int paths = path0 + 1;
+	for (int path = path0; path < path0 + 1; path++) {
+#else
 	int paths = spp;
 	for (int path = 0; path < paths; path++) {
+#endif
 		int smp = base + path % spp;
 		pathSeed(px, smp, second || path >= spp);
 		gDim = 0u;
@@ -2939,7 +3013,13 @@ void body() {
 #if defined(SPLIT) && !defined(SPLIT_NEXT)
 			// The rest of the path belongs to the next passes
 			if (depth == 1u && path < spp && (flags & (IN_VOLUME | PRIMARY)) == 0u && straight == 0.0) {
-				PR[recordOf(px, path)] = makeRec(o, d, flags, bits, T, lastPdf, share, unpackHalf2x16(cones), gDim);
+				PR[recordOf(px,
+#ifdef SPLIT_ONE
+					layer
+#else
+					path
+#endif
+				)] = makeRec(o, d, flags, bits, T, lastPdf, share, unpackHalf2x16(cones), gDim);
 				break;
 			}
 			if (depth == 1u && path >= spp && F.Adapt2.z > 0.5 && (flags & (IN_VOLUME | PRIMARY)) == 0u && straight == 0.0) {
@@ -2948,9 +3028,14 @@ void body() {
 					atomicMax(QCmd[3].x, (slot + 32u) / 32u);
 					uint pix = uint(px.y) * uint(F.Size.x) + uint(px.x);
 					PR[moreRecords() + slot] = makeRec(o, d, flags, bits, T, lastPdf, share, unpackHalf2x16(cones), gDim);
+#ifdef SPLIT_ONE
+					QI[morePixels() + slot] = pix | (uint(8 | layer) << 28);
+					QI[moreNext() + slot] = atomicExchange(QI[moreHeads() + pix], slot);
+#else
 					QI[morePixels() + slot] = pix | (uint(8 | (path % spp)) << 28);
 					QI[moreNext() + slot] = QI[moreHeads() + pix];
 					QI[moreHeads() + pix] = slot;
+#endif
 					// (what it found until here)
 					if ((flags & CH_DIFFUSE) != 0u) addImage(IMG_DIFF, px, vec4(Lo, 0.0)); else addImage(IMG_SPEC, px, vec4(Lo, 0.0));
 					Lo = vec3(0.0);
@@ -2981,6 +3066,10 @@ void body() {
 void main() {
 	uint t0 = TNOW();
 	body();
+#ifdef SPLIT_ONE
+	uint to = oneResults() + ((gl_LaunchIDEXT.x * uint(Batch.y) + gl_LaunchIDEXT.y) * 2u + gl_LaunchIDEXT.z) * 16u;
+	for (int i = 0; i < 4; i++) for (int j = 0; j < 4; j++) QI[to + uint(i * 4 + j)] = floatBitsToUint(gOne[i][j]);
+#endif
 #ifdef PT_CLOCK
 	TADD(0, t0);
 #ifdef SPLIT_NEXT
