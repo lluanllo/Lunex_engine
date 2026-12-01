@@ -189,6 +189,8 @@ namespace Lunex::RHI::Vk {
 		m_DepthClipControl = has(VK_EXT_DEPTH_CLIP_CONTROL_EXTENSION_NAME);
 		if (m_DepthClipControl) extensions.push_back(VK_EXT_DEPTH_CLIP_CONTROL_EXTENSION_NAME);
 
+		m_ShaderClock = std::getenv("LUNEX_PT_CLOCK") && has(VK_KHR_SHADER_CLOCK_EXTENSION_NAME);
+		if (m_ShaderClock) extensions.push_back(VK_KHR_SHADER_CLOCK_EXTENSION_NAME);
 		m_MemoryBudget = has(VK_EXT_MEMORY_BUDGET_EXTENSION_NAME);
 		if (m_MemoryBudget) extensions.push_back(VK_EXT_MEMORY_BUDGET_EXTENSION_NAME);
 
@@ -289,6 +291,9 @@ namespace Lunex::RHI::Vk {
 			v12.pNext = &acceleration;
 		}
 
+		VkPhysicalDeviceShaderClockFeaturesKHR clock{ VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_SHADER_CLOCK_FEATURES_KHR };
+		clock.shaderDeviceClock = VK_TRUE;
+		if (m_ShaderClock) { clock.pNext = features.pNext; features.pNext = &clock; }
 		const float priority = 1.0f;
 		VkDeviceQueueCreateInfo queue{ VK_STRUCTURE_TYPE_DEVICE_QUEUE_CREATE_INFO };
 		queue.queueFamilyIndex = m_QueueFamily;

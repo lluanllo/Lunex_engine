@@ -119,6 +119,7 @@ namespace Lunex::RHI::Vk {
 		bool HasDepthClipControl() const { return m_DepthClipControl; }
 		// Acceleration structures + ray tracing pipelines + ray queries + bindless textures
 		bool HasRayTracing() const { return m_RayTracing; }
+		bool HasShaderClock() const { return m_ShaderClock; }
 		bool HasOpacityMicromaps() const { return m_OpacityMicromaps; }
 		// Video memory of the process and what the system lets it have (VK_EXT_memory_budget; without it, the size of the heap)
 		void GetVideoMemory(uint64_t& used, uint64_t& budget) const;
@@ -152,6 +153,7 @@ namespace Lunex::RHI::Vk {
 		bool m_RayTracing = false, m_InvocationReorder = false, m_TraceIndirect = false, m_MemoryBudget = false, m_OpacityMicromaps = false, m_DeviceAddress = false;
 		VkPhysicalDeviceRayTracingPipelinePropertiesKHR m_RTProperties{};
 		VkPhysicalDeviceAccelerationStructurePropertiesKHR m_ASProperties{};
+		bool m_ShaderClock = false;   // LUNEX_PT_CLOCK: the path tracer measures itself
 		bool m_PlainHandles = false;   // validation without handles of its own
 		bool m_Validation = false;
 

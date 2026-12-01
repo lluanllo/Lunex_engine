@@ -28,6 +28,13 @@ namespace Lunex::PathTracerShaders {
 #ifdef REORDER
 #extension GL_NV_shader_invocation_reorder : require
 #endif
+#ifdef PT_CLOCK
+// What the parts of a pass take (time of the threads, the waiting included): audits only
+#extension GL_EXT_shader_realtime_clock : require
+#define TNOW() clockRealtime2x32EXT().x
+#else
+#define TNOW() 0u
+#endif
 const float PI = 3.14159265359;
 
 struct Vertex { vec3 P; vec3 N; vec2 UV; vec3 T; vec3 B; int E; };
@@ -152,7 +159,11 @@ vec3 envSky(vec3 d, float lod) {
 // What a ray brings back: the surface packed (material stages write it, raygen reads it)
 // In: d[0] ray kind + depth, d[1] cone width, d[2] cone spread, d[3] seed
 struct HitPayload { float t; int inst; int prim; uint bary; uint d[27]; };
-struct ShadowPayload { vec3 T; int hit; uint seed; };
+struct ShadowPayload { vec3 T; int hit; uint seed;
+#ifdef PT_CLOCK
+	uint ticks;
+#endif
+};
 struct EmissionQuery { vec3 value; int inst; vec3 from; int prim; vec2 bary; float cone; };   // out: light, and the alpha in `from`
 const uint MASK_RADIANCE = 1u, MASK_SHADOW = 2u;   // glass is there twice: opaque for the rays that look for surfaces, not for those that look for light
 const uint RAY_CAMERA = 1u, RAY_DIFFUSE = 2u, RAY_GLOSSY = 4u, RAY_SINGULAR = 8u, RAY_REFLECTION = 16u, RAY_TRANSMISSION = 32u, RAY_SHADOW = 64u;
@@ -567,6 +578,9 @@ void lnxBegin(int inst, int prim, vec2 bary, vec3 o, vec3 d, float t, uint kind,
 
 #if defined(STAGE_CHIT)
 void main() {
+#ifdef PT_CLOCK
+	uint t0 = TNOW();
+#endif
 	float cone = uintBitsToFloat(payload.d[1]) + uintBitsToFloat(payload.d[2]) * gl_HitTEXT;
 	gSeed = payload.d[3];
 	lnxBegin(gl_InstanceCustomIndexEXT, gl_PrimitiveID, attribs, gl_WorldRayOriginEXT, gl_WorldRayDirectionEXT, gl_HitTEXT, payload.d[0], cone);
@@ -616,6 +630,9 @@ void main() {
 	payload.d[23] = packHalf2x16(b.VolEmission.rg);
 	payload.d[24] = packHalf2x16(vec2(b.VolEmission.b, b.VolG));
 	payload.d[25] = packDir(gNormal);
+#ifdef PT_CLOCK
+	payload.d[26] = TNOW() - t0;
+#endif
 }
 #elif defined(STAGE_AHIT)
 void main() {
@@ -634,6 +651,9 @@ void main() {
 }
 #elif defined(STAGE_SHADOW)
 void main() {
+#ifdef PT_CLOCK
+	uint t0 = TNOW();
+#endif
 	gSeed = hashCombine(shadow.seed, uint(gl_PrimitiveID));
 	gPass = 1;
 	lnxBegin(gl_InstanceCustomIndexEXT, gl_PrimitiveID, attribs, gl_WorldRayOriginEXT, gl_WorldRayDirectionEXT, gl_HitTEXT, RAY_SHADOW, 0.002 * gl_HitTEXT);
@@ -653,6 +673,9 @@ void main() {
 		trans *= 1.0 - (f0 + (1.0 - f0) * pow(1.0 - min(abs(dot(normalize(b.Normal), gRayD)), 1.0), 5.0));
 	}
 	shadow.T *= mix(vec3(1.0), clamp(b.BaseColor, 0.0, 1.0) * trans, alpha);
+#ifdef PT_CLOCK
+	shadow.ticks += TNOW() - t0;
+#endif
 	if (max3(shadow.T) > 0.004) ignoreIntersectionEXT;
 }
 #elif defined(STAGE_CALL)
@@ -801,8 +824,22 @@ layout(location = 1) rayPayloadEXT ShadowPayload shadow;
 layout(location = 2) callableDataEXT EmissionQuery query;
 #endif
 uvec2 gPx = uvec2(0u);   // pixel of the path
+#if defined(PT_COUNT) || defined(PT_CLOCK)
+layout(set = 0, binding = 10, scalar) buffer CounterB { uint Cnt[128]; };
+#endif
+#ifdef PT_CLOCK
+// 0 all, 1 rays (their materials too), 2 materials of those, 3 shadow rays, 4 materials of those, 5 choice of lights, 6 BSDF, 7 subsurface, 8 volumes, 9 cache, 10 caustics, 11 emission of textured lights, 12 how many
+uint gTk[16] = uint[](0u, 0u, 0u, 0u, 0u, 0u, 0u, 0u, 0u, 0u, 0u, 0u, 0u, 0u, 0u, 0u);
+#define TADD(i, t) gTk[i] += TNOW() - (t)
+void tickFlush(int base, uint seed) {
+	uint k = seed * 2654435769u;
+	for (int i = 0; i < 12; i++) { k = k * 747796405u + 2891336453u; if (gTk[i] != 0u) atomicAdd(Cnt[base + i], (gTk[i] + (k >> 22)) >> 10); }
+	atomicAdd(Cnt[base + 12], 1u);
+}
+#else
+#define TADD(i, t)
+#endif
 #ifdef PT_COUNT
-layout(set = 0, binding = 10, scalar) buffer CounterB { uint Cnt[32]; };
 uint cRadiance = 0u, cShadow = 0u, cSss = 0u, cCall = 0u, cBounce = 0u, cSaved = 0u;
 #define COUNT(x) x++
 #else
@@ -1091,6 +1128,9 @@ vec3 visibility(vec3 p, vec3 ng, vec3 d, float tmax) {
 	shadow.T = vec3(1.0);
 	shadow.hit = 1;
 	shadow.seed = hashCombine(gPixelSeed, gDim + gIndex * 64u);
+#ifdef PT_CLOCK
+	shadow.ticks = 0u;
+#endif
 	vec3 o = offsetRay(p, dot(ng, d) >= 0.0 ? ng : -ng);
 	COUNT(cShadow);
 #ifndef NO_INLINE_SHADOWS
@@ -1106,6 +1146,9 @@ vec3 visibility(vec3 p, vec3 ng, vec3 d, float tmax) {
 	}
 #endif
 	traceRayEXT(uScene, gl_RayFlagsTerminateOnFirstHitEXT | gl_RayFlagsSkipClosestHitShaderEXT, MASK_SHADOW, 1, 2, 1, o, 0.0, d, tmax, 1);
+#ifdef PT_CLOCK
+	gTk[4] += shadow.ticks;
+#endif
 	return shadow.hit != 0 ? vec3(0.0) : shadow.T;
 }
 #endif
@@ -1408,7 +1451,9 @@ void traceJobs(Jobs J, vec3 P, vec3 Ng, out vec3 D, out vec3 S) {
 	gSunLight = vec3(0.0);
 	for (int i = 0; i < J.n; i++) {
 		ShadowJob j = J.j[i];
+		uint tv = TNOW();
 		vec3 vis = j.tmax < 0.0 ? vec3(1.0) : visibility(P, Ng, j.d, j.tmax);
+		TADD(3, tv);
 		if (max3(vis) <= 0.0) continue;
 		if (j.inst >= 0) {
 			EmissiveLight el = EL[I[j.inst].Light];
@@ -1417,7 +1462,9 @@ void traceJobs(Jobs J, vec3 P, vec3 Ng, out vec3 D, out vec3 S) {
 				// What the emitter gives at that point
 				COUNT(cCall);
 				query.inst = j.inst; query.prim = j.prim; query.bary = j.bary; query.cone = 0.01; query.from = P; query.value = vec3(0.0);
+				uint tc = TNOW();
 				executeCallableEXT(I[j.inst].Group, 2);
+				TADD(11, tc);
 				vis *= query.value;
 			}
 			if (gFocusing) vis *= causticLimit(vis * F.Params.w);
@@ -1549,7 +1596,7 @@ vec3 gCachedL;         // ...with this light
 float gCachedT;
 #ifndef NO_TRACE
 float gTMax = 1e7;       // of the next trace, when where it ends is already known
-void trace(vec3 o, vec3 d, uint kind, float cone, float spread, bool first, bool useCache) {
+void traceIt(vec3 o, vec3 d, uint kind, float cone, float spread, bool first, bool useCache) {
 	gCached = false;
 	COUNT(cRadiance);
 	payload.t = -1.0;
@@ -1582,6 +1629,17 @@ void trace(vec3 o, vec3 d, uint kind, float cone, float spread, bool first, bool
 	traceRayEXT(uScene, gl_RayFlagsNoneEXT, MASK_RADIANCE, 0, 2, 0, o, 0.0, d, gTMax, 0);
 #endif
 	gTMax = 1e7;
+}
+void trace(vec3 o, vec3 d, uint kind, float cone, float spread, bool first, bool useCache) {
+#ifdef PT_CLOCK
+	uint t0 = TNOW();
+	payload.d[26] = 0u;
+	traceIt(o, d, kind, cone, spread, first, useCache);
+	gTk[1] += TNOW() - t0;
+	gTk[2] += payload.d[26];
+#else
+	traceIt(o, d, kind, cone, spread, first, useCache);
+#endif
 }
 #endif
 
@@ -1716,7 +1774,7 @@ layout(local_size_x = 32) in;
 #else
 layout(local_size_x = 8, local_size_y = 4) in;
 #endif
-void main() {
+void body() {
 #ifdef MORE
 	if (gl_GlobalInvocationID.x >= min(QCmd[3].w, uint(F.Adapt2.x))) return;
 	uint at = moreRecords() + gl_GlobalInvocationID.x;
@@ -1734,7 +1792,9 @@ void main() {
 	rayQueryEXT q;
 	rayQueryInitializeEXT(q, uScene, gl_RayFlagsNoneEXT, MASK_RADIANCE, o, 0.0, d, 1e7);
 	bool plain = true;
+	uint tq = TNOW();
 	while (rayQueryProceedEXT(q)) { plain = false; break; }
+	TADD(1, tq);
 	float t = 1e7;
 	vec3 k = vec3(0.0);
 	bool done = false;
@@ -1772,11 +1832,19 @@ void main() {
 	uint slot = atomicAdd(QCmd[0].x, 1u);
 	QI[slot] = at;
 }
+void main() {
+	uint t0 = TNOW();
+	body();
+#ifdef PT_CLOCK
+	TADD(0, t0);
+	tickFlush(112, gl_GlobalInvocationID.x + gl_GlobalInvocationID.y * 8191u);
+#endif
+}
 )GLSL";
 
 	// What is seen through every pixel
 	inline const char* kRaygenVisible = R"GLSL(
-void main() {
+void body() {
 	ivec2 px = ivec2(gl_LaunchIDEXT.xy);
 	gPx = uvec2(px);
 	pathSeed(px, Batch.x, false);
@@ -1800,6 +1868,14 @@ void main() {
 	for (int i = 0; i < 3; i++) v.d[11 + i] = payload.d[17 + i];
 	v.d[14] = packHalf2x16(vec2(coat, translucent));
 	VB[at] = v;
+}
+void main() {
+	uint t0 = TNOW();
+	body();
+#ifdef PT_CLOCK
+	TADD(0, t0);
+	tickFlush(32, gl_LaunchIDEXT.x + gl_LaunchIDEXT.y * 8191u);
+#endif
 }
 )GLSL";
 
@@ -1843,7 +1919,7 @@ int chooseMore(ivec2 px, vec4 motion, vec2 albedo) {
 	return int(n);
 }
 void put(int img, ivec2 px, vec4 v) { imageStore(uImg[img], px, Batch.x == 0 ? v : imageLoad(uImg[img], px) + v); }
-void main() {
+void body() {
 	ivec2 px = ivec2(gl_GlobalInvocationID.xy);
 	if (any(greaterThanEqual(px, ivec2(F.Size.xy)))) return;
 	uint at = recordOf(px, 0);
@@ -1913,7 +1989,9 @@ void main() {
 	vec4 sumD = vec4(0.0), sumS = vec4(0.0), sumP = vec4(0.0);
 	vec3 cD, cS;
 	gFocusing = false;
+	uint tg = TNOW();
 	gatherCaustics(s, cD, cS);
+	TADD(10, tg);
 	sumD.rgb = safe(cD) * n;
 	sumS.rgb = safe(cS) * n;
 	vec2 cone = unpackHalf2x16(packHalf2x16(vec2(F.PixelCone.x, F.PixelCone.y * 1000.0)));
@@ -1932,19 +2010,25 @@ void main() {
 		gApart = apart;
 		gUnshadowed = vec3(0.0);
 		gReuse = reuse;
+		uint td = TNOW();
 		directLight(s, true, J, category);
 		pickJob(J);
+		TADD(5, td);
 		if (apart) sumP += vec4(safe(gUnshadowed), 1.0);
 		gApart = gReuse = false;
+		uint tb = TNOW();
 		Sample sm = sampleBsdf(s, u);
+		TADD(6, tb);
 		for (int i = 0; i < J.n; i++) {
 			ShadowJob j = J.j[i];
 			vec3 vis = vec3(1.0);
 			if (j.tmax >= 0.0) {
+				uint tv = TNOW();
 				rayQueryEXT q;
 				rayQueryInitializeEXT(q, uScene, gl_RayFlagsTerminateOnFirstHitEXT, MASK_SHADOW, offsetRay(s.P, dot(s.Ng, j.d) >= 0.0 ? s.Ng : -s.Ng), 0.0, j.d, j.tmax);
 				bool colored = false;
 				while (rayQueryProceedEXT(q)) colored = true;
+				TADD(3, tv);
 				if (rayQueryGetIntersectionTypeEXT(q, true) != gl_RayQueryCommittedIntersectionNoneEXT) continue;
 				if (colored) { rest |= 1u << (3 * k + i); continue; }
 			}
@@ -1991,11 +2075,19 @@ void main() {
 		QI[slot + 1u] = rest;
 	}
 }
+void main() {
+	uint t0 = TNOW();
+	body();
+#ifdef PT_CLOCK
+	TADD(0, t0);
+	tickFlush(96, gl_GlobalInvocationID.x + gl_GlobalInvocationID.y * 8191u);
+#endif
+}
 )GLSL";
 
 	// Shadow rays of the pass above that cross glass or alpha, or that see textured emission: they need the materials
 	inline const char* kRaygenRest = R"GLSL(
-void main() {
+void body() {
 	uint slot = restList() + 2u * gl_LaunchIDEXT.x, at = QI[slot], rest = QI[slot + 1u];
 	ivec2 px = ivec2(at % uint(F.Size.x), at / uint(F.Size.x));
 	gPx = uvec2(px);
@@ -2039,6 +2131,14 @@ void main() {
 	if (max3(sumP) > 0.0) addImage(IMG_SUN, px, vec4(sumP, 0.0));
 	if (max3(sumD) > 0.0) addImage(IMG_DIFF, px, vec4(sumD, 0.0));
 	if (max3(sumS) > 0.0) addImage(IMG_SPEC, px, vec4(sumS, 0.0));
+}
+void main() {
+	uint t0 = TNOW();
+	body();
+#ifdef PT_CLOCK
+	TADD(0, t0);
+	tickFlush(80, gl_LaunchIDEXT.x);
+#endif
 }
 )GLSL";
 
@@ -2090,7 +2190,7 @@ void onlyLobe(inout Surf s, bool reflection) {
 	s.pT = reflection ? 0.0 : 1.0;
 }
 
-void main() {
+void body() {
 #ifdef SPLIT_NEXT
 	uint at = QI[gl_LaunchIDEXT.x];
 	uint inLayer = at % perLayer();
@@ -2336,7 +2436,10 @@ void main() {
 			if (mayEnd && cacheable(s)) {
 				int level;
 				vec3 L;
-				if (payload.t > cacheVoxel(o, level) && cacheGet(cacheJitter(s.P, s.Ng), s.Ng, L)) {
+				uint tk = TNOW();
+				bool known = payload.t > cacheVoxel(o, level) && cacheGet(cacheJitter(s.P, s.Ng), s.Ng, L);
+				TADD(9, tk);
+				if (known) {
 					COUNT(cSaved);
 					vec3 k = safe(T * L);
 					Lo += depth > 1u ? clampLuma(k, F.Params.x) : k;
@@ -2415,12 +2518,16 @@ void main() {
 			gUnshadowed = vec3(0.0);
 			gReuse = reuse && !invisible;
 			if (!invisible && !counted) {
+				uint td = TNOW();
 				directLight(s, depth == 0u || (flags & (EXTRA | SCATTERED)) == EXTRA, J, category);
 				pickJob(J);
+				TADD(5, td);
 				if (gApart) addImage(IMG_SUN, px, vec4(safe(T * gUnshadowed), 1.0));
 				gApart = gReuse = false;
 				vec3 cD, cS;
+				uint tg = TNOW();
 				gatherCaustics(s, cD, cS);
+				TADD(10, tg);
 				if (primary) {
 					if (max3(cD) > 0.0) addImage(IMG_DIFF, px, vec4(safe(T * cD), 0.0));
 					if (max3(cS) > 0.0) addImage(IMG_SPEC, px, vec4(safe(T * cS), 0.0));
@@ -2443,7 +2550,9 @@ void main() {
 				}
 				onlyLobe(s, reflection);
 			}
+			uint tb = TNOW();
 			Sample sm = sampleBsdf(s, u);
+			TADD(6, tb);
 			vec3 hitP = s.P, hitNg = s.Ng;
 			if (J.n > 0) {
 				gSeparate = primary && (F.Quality.z & FLAG_DIRECT) != 0;
@@ -2473,7 +2582,9 @@ void main() {
 			vec2 cn = unpackHalf2x16(cones);
 			if (sm.lobe == LOBE_SUBSURFACE) {
 				vec3 P, N;
+				uint ts = TNOW();
 				vec3 w = subsurface(hitP, s.N, hitNg, s.inst, s.sssAlbedo, s.sssRadius, P, N);
+				TADD(7, ts);
 				T *= w * sm.weight;
 				if (max3(T) <= 0.0) break;
 				// Leaves as diffuse light
@@ -2599,6 +2710,18 @@ void main() {
 
 #ifndef SPLIT
 	finishPixel(px, spp);
+#endif
+}
+void main() {
+	uint t0 = TNOW();
+	body();
+#ifdef PT_CLOCK
+	TADD(0, t0);
+#ifdef SPLIT_NEXT
+	tickFlush(64, gl_LaunchIDEXT.x);
+#else
+	tickFlush(48, gl_LaunchIDEXT.x);
+#endif
 #endif
 }
 )GLSL";

@@ -182,7 +182,7 @@ namespace Lunex {
 		constexpr uint32_t kPayloadSize = 128;
 		constexpr uint32_t kStageTimes = 13;                    // split paths: their start, then four per batch
 		constexpr uint32_t kStages = 6, kFilterTimes = kStageTimes + 1 + 16 * kStages, kTimes = kFilterTimes + 10;   // start, then the end of every pass (9...: traversal probes)
-		constexpr uint32_t kCounters = 32;
+		constexpr uint32_t kCounters = 128;
 		constexpr uint32_t kCacheEntries = 1u << 20;
 		// Measured (36 dancing characters, RTX 4070 Laptop): a build costs so much, and a frame on an updated structure
 		// this much at most when the bones are as far apart as the mesh is big
@@ -213,6 +213,7 @@ namespace Lunex {
 			options.SetTargetEnvironment(shaderc_target_env_vulkan, shaderc_env_version_vulkan_1_3);
 			options.SetOptimizationLevel(shaderc_optimization_level_performance);
 			for (const char* d : defines) options.AddMacroDefinition(d);
+			if (VulkanContext::Get().HasShaderClock()) options.AddMacroDefinition("PT_CLOCK");
 			auto result = compiler.CompileGlslToSpv(source, kind, name.c_str(), options);
 			if (result.GetCompilationStatus() != shaderc_compilation_status_success) {
 				LNX_LOG_ERROR("Path tracer shader {0}: {1}", name, result.GetErrorMessage());
@@ -1424,6 +1425,7 @@ namespace Lunex {
 		if (slot.CountersPending && in.View == 0) {
 			const uint32_t* c = static_cast<const uint32_t*>(slot.CountersRead.Memory.Mapped);
 			m_Stats.RadianceRays = c[0]; m_Stats.ShadowRays = c[1]; m_Stats.SubsurfaceRays = c[2]; m_Stats.Callables = c[3];
+			for (uint32_t i = 0; i < 96; i++) m_Stats.Ticks[i] = c[32 + i];
 			m_Stats.Paths = c[4]; m_Stats.Bounces = c[5]; m_Stats.SavedRays = c[6];
 			slot.CountersPending = false;
 		}
@@ -2233,7 +2235,7 @@ namespace Lunex {
 		// ---- Trace ----
 		stamp(2);
 		const VkDescriptorSet sets[2] = { slot.Set, r.Set1 };
-		if (r.ActiveCount) {
+		if (r.ActiveCount || ctx.HasShaderClock()) {
 			vkCmdFillBuffer(cmd, slot.Counters.Handle, 0, VK_WHOLE_SIZE, 0);
 			MemoryBarrier(cmd, VK_PIPELINE_STAGE_2_TRANSFER_BIT, VK_ACCESS_2_TRANSFER_WRITE_BIT, VK_PIPELINE_STAGE_2_RAY_TRACING_SHADER_BIT_KHR | VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT, VK_ACCESS_2_SHADER_READ_BIT | VK_ACCESS_2_SHADER_WRITE_BIT);
 		}
@@ -2470,8 +2472,8 @@ namespace Lunex {
 				VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT | VK_PIPELINE_STAGE_2_RAY_TRACING_SHADER_BIT_KHR | VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT, VK_ACCESS_2_SHADER_READ_BIT | VK_ACCESS_2_SHADER_WRITE_BIT);
 		};
 
-		if (r.ActiveCount && !done) {
-			MemoryBarrier(cmd, VK_PIPELINE_STAGE_2_RAY_TRACING_SHADER_BIT_KHR, VK_ACCESS_2_SHADER_WRITE_BIT, VK_PIPELINE_STAGE_2_TRANSFER_BIT, VK_ACCESS_2_TRANSFER_READ_BIT);
+		if ((r.ActiveCount || ctx.HasShaderClock()) && !done) {
+			MemoryBarrier(cmd, VK_PIPELINE_STAGE_2_RAY_TRACING_SHADER_BIT_KHR | VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT, VK_ACCESS_2_SHADER_WRITE_BIT, VK_PIPELINE_STAGE_2_TRANSFER_BIT, VK_ACCESS_2_TRANSFER_READ_BIT);
 			VkBufferCopy c{ 0, 0, kCounters * 4 };
 			vkCmdCopyBuffer(cmd, slot.Counters.Handle, slot.CountersRead.Handle, 1, &c);
 			slot.CountersPending = true;

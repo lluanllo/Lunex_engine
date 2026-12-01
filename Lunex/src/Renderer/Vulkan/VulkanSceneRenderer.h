@@ -125,6 +125,7 @@ namespace Lunex {
 			float Stage[6] = {};             // split paths (VulkanPathTracer::Statistics::StageMs)
 			uint32_t Batches = 0;
 			float Filter[12] = {};           // VulkanPathTracer::Statistics::FilterMs
+			uint32_t Ticks[96] = {};
 			float MoreSamples = 0.0f;   // adaptive, per pixel
 			float PathMB = 0.0f, VideoMB = 0.0f, BudgetMB = 0.0f;   // of the split paths, of the process, available to it
 		};
