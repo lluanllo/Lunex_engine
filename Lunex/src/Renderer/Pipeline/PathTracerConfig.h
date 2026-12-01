@@ -61,7 +61,7 @@ namespace Lunex {
 		bool  CacheSkipShading = true;    // surfaces found in the cache do not run their material (needs reordering)
 		float CacheVoxelPixels = 24.0f;   // size of a cell on screen
 		int   CacheMinSamples = 16;       // to trust a cell
-		int   CacheHistory = 16;          // samples a cell remembers
+		int   CacheHistory = 64;          // samples a cell remembers
 
 		// Parts of the filter that can be switched off to study them
 		bool  FilterTemporal = true;      // accumulation over frames
