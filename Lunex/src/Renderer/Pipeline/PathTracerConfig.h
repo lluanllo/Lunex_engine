@@ -72,7 +72,7 @@ namespace Lunex {
 		bool  StrictHistory = true;       // history only of the same object and plane
 		bool  AntiLag = true;             // statistical test: drops history when the light changed
 		float AntiLagThreshold = 1.5f;    // standard errors
-		int   HistoryFrames = 24;
+		int   HistoryFrames = 12;         // with one path per pixel (with n: / sqrt(n))
 		float FilterDetail = 0.0f;        // how much the filter trusts a long history: the variance of the average is that of a sample / frames^this
 		bool  CountRays = false;          // ray statistics (costs a little)
 	};

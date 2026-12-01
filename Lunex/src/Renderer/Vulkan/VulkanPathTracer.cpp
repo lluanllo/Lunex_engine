@@ -2511,7 +2511,9 @@ namespace Lunex {
 				// (each version of the filter keeps its own images)
 				if (v.SecondFilter != second) v.HistoryValid = false;
 				v.SecondFilter = second;
-				push.A = glm::ivec4(parity, v.HistoryValid ? 1 : 0, std::clamp(cfg.HistoryFrames, 1, 128), std::clamp(cfg.HistoryFrames, 1, 128));
+				// With more paths per frame a shorter history has the same noise and follows changes better
+				const int history = std::clamp(static_cast<int>(static_cast<float>(cfg.HistoryFrames) / std::sqrt(static_cast<float>(spp)) + 0.5f), std::min(cfg.HistoryFrames, 4), 100);
+				push.A = glm::ivec4(parity, v.HistoryValid ? 1 : 0, std::max(history, 1), std::max(history, 1));
 				if (cfg.AntiLag && cfg.FilterTemporal && v.HistoryValid) {
 					vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, second ? r.Detect2Pipe : r.DetectPipe);
 					vkCmdPushConstants(cmd, r.Layout, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(push), &push);
