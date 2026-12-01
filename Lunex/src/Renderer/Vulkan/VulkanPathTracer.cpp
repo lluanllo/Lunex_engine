@@ -539,6 +539,8 @@ namespace Lunex {
 			bool HistoryValid = false, TaaValid = false, LensResolved = false, SecondFilter = false;
 		};
 		View Views[kMaxViews];
+		struct CaptureJob { Buf Buffer; std::thread Writer; std::atomic<bool> Done = false; };
+		std::vector<std::unique_ptr<CaptureJob>> Captures;
 
 		bool Init();
 		void WorkerLoop();
@@ -762,7 +764,19 @@ namespace Lunex {
 		return m->Variants[0].Pipeline != VK_NULL_HANDLE;
 	}
 
+	void VulkanPathTracer::FinishCaptures(bool wait) {
+		if (!m) return;
+		std::erase_if(m->Captures, [wait](auto& job) {
+			if (!wait && !job->Done) return false;
+			job->Writer.join();
+			vkDestroyBuffer(VulkanContext::Get().GetDevice(), job->Buffer.Handle, nullptr);
+			VulkanContext::Get().Free(job->Buffer.Memory);
+			return true;
+		});
+	}
+
 	void VulkanPathTracer::Shutdown() {
+		FinishCaptures(true);
 		if (!m || !m->Worker.joinable()) return;
 		{
 			std::lock_guard<std::mutex> lock(m->Mutex);
@@ -1373,6 +1387,7 @@ namespace Lunex {
 		Impl::View& v = r.Views[in.View];
 		Impl::FrameSlot& slot = v.Slots[ctx.GetFrameIndex()];
 		r.Tick++;
+		FinishCaptures(false);
 		r.ScratchUsed = 0;
 		if (slot.TimesPending) {
 			uint64_t t[kTimes] = {};
@@ -1984,7 +1999,11 @@ namespace Lunex {
 		f.Counts = glm::ivec4(static_cast<int>(in.PunctualCount), static_cast<int>(emissiveCount), static_cast<int>(in.LightCount), parity);
 		f.Quality = glm::ivec4(std::clamp(accumulate || !cfg.Progressive ? cfg.MaxBounces : std::min(cfg.MaxBounces, cfg.RealtimeBounces), 1, 32), static_cast<int>(spp), (cfg.TintedShadows ? kFlagTintedShadows : 0) | (in.EmissiveLighting ? 0 : kFlagNoEmissiveLight) |
 			(cfg.FilterTemporal ? 256 : 0) | (cfg.FilterReproject ? 512 : 0) | (cfg.FilterReject ? 1024 : 0) | (cfg.FilterSpatial ? 2048 : 0) | (cfg.FilterVariance ? 4096 : 0) | (cfg.FilterTaa ? 8192 : 0) | (cfg.AntiLag ? 16384 : 0) | (cfg.StrictHistory ? 32768 : 0) | (useCache ? 65536 : 0) | (cfg.CacheSkipShading ? 131072 : 0) | (caustics ? 262144 : 0) | (through ? 524288 : 0) | (direct ? 1048576 : 0) | (reuse ? 2097152 : 0) | (useTree ? 4194304 : 0), cfg.DebugView);
-		f.Params = glm::vec4(cfg.ClampIndirect, std::cos(glm::radians(std::max(cfg.SunAngle, 0.0f) * 0.5f)), std::max(cfg.LightRadius, 0.0f), in.EmissiveIntensity);
+		// The limit is of the picture: the same scene ten times brighter with a tenth of the exposure is the same picture.
+		// It grows with the samples of a still image: what it takes away tends to nothing
+		const float unit = 1.0f / std::clamp(PostProcessRenderer::GetConfig().Exposure, 1e-6f, 1e6f);
+		const float clampIndirect = cfg.ClampIndirect * unit * (accumulate ? std::max(std::sqrt(static_cast<float>(v.Accumulated) / 64.0f), 1.0f) : 1.0f);
+		f.Params = glm::vec4(clampIndirect, std::cos(glm::radians(std::max(cfg.SunAngle, 0.0f) * 0.5f)), std::max(cfg.LightRadius, 0.0f), in.EmissiveIntensity);
 		f.Size = glm::vec4(static_cast<float>(W), static_cast<float>(H), 1.0f / W, 1.0f / H);
 		f.Out = glm::vec4(static_cast<float>(in.Width), static_cast<float>(in.Height), 1.0f / in.Width, 1.0f / in.Height);
 		const uint32_t phase = static_cast<uint32_t>(v.FrameIndex % 16) + 1;
@@ -1994,7 +2013,7 @@ namespace Lunex {
 		const uint32_t sampleIndex = accumulate ? v.Accumulated : static_cast<uint32_t>(v.FrameIndex * spp);
 		f.Accum = glm::ivec4(static_cast<int>(sampleIndex & 0xFFFF), static_cast<int>(v.Accumulated), accumulate ? 1 : 0, lensTrace ? 1 : 0);
 		f.Adapt = glm::vec4(v.AdaptScale, adaptive ? static_cast<float>(mostMore) : 0.0f, static_cast<float>((v.FrameIndex * 3) % 65520), v.HistoryValid ? 1.0f : 0.0f);
-		f.Adapt2 = glm::vec4(static_cast<float>(extra), 0.0f, 0.0f, 0.0f);
+		f.Adapt2 = glm::vec4(static_cast<float>(extra), 1.0f / std::clamp(PostProcessRenderer::GetConfig().Exposure, 1e-6f, 1e6f), 0.0f, 0.0f);
 		const float pixel = 2.0f / (std::abs(in.Projection[1][1]) * static_cast<float>(in.Height));   // texture detail of the final image
 		f.PixelCone = ortho ? glm::vec4(pixel, 0.0f, 0.0f, 0.0f) : glm::vec4(0.0f, pixel, 0.0f, 0.0f);
 
@@ -2021,7 +2040,7 @@ namespace Lunex {
 		std::vector<GPUCausticPair> pairs;
 		uint32_t photons = 0;
 		if (!casters.empty() && !debug) {
-			const float limit = std::max(cfg.CausticLimit, 0.01f);
+			const float limit = std::max(cfg.CausticLimit, 0.01f) / std::clamp(PostProcessRenderer::GetConfig().Exposure, 1e-6f, 1e6f);
 			std::vector<float> weights;
 			float finest = 1e9f, spread = 0.0f, best = 0.0f;
 			const float skyExcess = env && in.EnvIntensity > 0.0f && f.EnvDist.z > 0.0f ? r.EnvExcess(limit / in.EnvIntensity) * in.EnvIntensity : 0.0f;
@@ -2559,14 +2578,20 @@ namespace Lunex {
 			region.imageExtent = { OW, OH, 1 };
 			vkCmdCopyImageToBuffer(cmd, v.Images[Out]->GetImage(), VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, read.Handle, 1, &region);
 			ctx.DeferDelete([read, OW, OH, path = m_Capture]() mutable {
-				std::ofstream out(path, std::ios::binary);
-				out.write("PTIM", 4);
-				out.write(reinterpret_cast<const char*>(&OW), 4);
-				out.write(reinterpret_cast<const char*>(&OH), 4);
-				out.write(static_cast<const char*>(read.Memory.Mapped), static_cast<std::streamsize>(OW) * OH * 8);
-				out.close();
-				vkDestroyBuffer(VulkanContext::Get().GetDevice(), read.Handle, nullptr);
-				VulkanContext::Get().Free(read.Memory);
+				// Written by a thread of its own: it is megabytes, and the frame goes on
+				auto& captures = VulkanPathTracer::Get().m->Captures;
+				captures.push_back(std::make_unique<Impl::CaptureJob>());
+				Impl::CaptureJob* job = captures.back().get();
+				job->Buffer = read;
+				job->Writer = std::thread([job, OW, OH, path] {
+					std::ofstream out(path, std::ios::binary);
+					out.write("PTIM", 4);
+					out.write(reinterpret_cast<const char*>(&OW), 4);
+					out.write(reinterpret_cast<const char*>(&OH), 4);
+					out.write(static_cast<const char*>(job->Buffer.Memory.Mapped), static_cast<std::streamsize>(OW) * OH * 8);
+					out.close();
+					job->Done = true;
+				});
 			});
 			m_Capture.clear();
 		}

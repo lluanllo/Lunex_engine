@@ -4,6 +4,7 @@
 #include "Log/Log.h"
 #include "Renderer/Pipeline/RenderPipeline.h"
 #include "Renderer/PostProcess/PostProcessRenderer.h"
+#include "Renderer/Vulkan/VulkanPathTracer.h"
 #include "Renderer/Vulkan/VulkanSceneRenderer.h"
 #include "Scene/Components.h"
 #include "Scene/Entity.h"
@@ -193,6 +194,7 @@ namespace Lunex {
 		LNX_LOG_INFO("Benchmark: {0} done", m_Tests[m_Current].Name);
 		m_Current++;
 		if (m_Current < m_Tests.size()) { StartTest(); return; }
+		VulkanPathTracer::Get().FinishCaptures(true);
 		std::ofstream(m_Output / "done.txt") << "done";
 		m_Active = false;
 		if (OnFinished) OnFinished();

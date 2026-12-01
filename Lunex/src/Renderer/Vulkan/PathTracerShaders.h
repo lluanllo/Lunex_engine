@@ -77,7 +77,7 @@ layout(set = 0, binding = 1, std430) readonly buffer FrameData {
 	vec4 Caustic;      // photons: radius (0 = none this frame), 1 / cell, how many, light the paths keep
 	vec4 Caustic2;     // light + object pairs, reservoirs of the last frame valid
 	vec4 Adapt;        // more paths of a pixel: per unit of error, at most (0 = off), first index of their sequence, history valid
-	vec4 Adapt2;       // records of those paths
+	vec4 Adapt2;       // records of those paths, 1 / exposure (limits are of the picture, not of the units of the scene)
 } F;
 vec3 pixelRay(vec2 p) { return normalize(F.Ray0.xyz + F.RayDX.xyz * p.x + F.RayDY.xyz * p.y); }
 vec3 prevPixelRay(vec2 p) { return normalize(F.PrevRay0.xyz + F.PrevRayDX.xyz * p.x + F.PrevRayDY.xyz * p.y); }
@@ -3101,7 +3101,7 @@ void main() {
 				vec3 c = envSky(d, 0.0) * F.EnvDist.w;
 				float w = focused && F.EnvDist.z > 0.0 ? causticLimit(c) : 1.0;
 				if (lastPdf > 0.0 && F.EnvDist.z > 0.0) w *= powerHeuristic(lastPdf, envPdf(d) * lastCategory);
-				for (int i = 0; i < n; i++) light[i] += clampLuma(safe(weight[i] * c * w), 32.0);
+				for (int i = 0; i < n; i++) light[i] += clampLuma(safe(weight[i] * c * w), 32.0 * F.Adapt2.y);
 			}
 			break;
 		}
@@ -3111,7 +3111,7 @@ void main() {
 			float w = F.Params.w;
 			if (focused) w *= causticLimit(s.emission * F.Params.w);
 			if (lastPdf > 0.0) { float lp = emissivePdf(s.inst, s.prim, lastP, s.P) * lastCategory; if (lp > 0.0) w *= powerHeuristic(lastPdf, lp); }
-			for (int i = 0; i < n; i++) light[i] += clampLuma(safe(weight[i] * s.emission * w), 32.0);
+			for (int i = 0; i < n; i++) light[i] += clampLuma(safe(weight[i] * s.emission * w), 32.0 * F.Adapt2.y);
 		}
 		bool store = cacheable(s);
 		// The rest of the path is what the cache already knows (more bounces for free)
@@ -3137,7 +3137,7 @@ void main() {
 		if (n > 0) {
 			vec3 cD, cS;
 			gatherCaustics(s, cD, cS);
-			if (max3(cD + cS) > 0.0) for (int i = 0; i < n; i++) light[i] += clampLuma(safe(weight[i] * (cD + cS)), 32.0);
+			if (max3(cD + cS) > 0.0) for (int i = 0; i < n; i++) light[i] += clampLuma(safe(weight[i] * (cD + cS)), 32.0 * F.Adapt2.y);
 		}
 		Sample sm = sampleBsdf(s, u);
 		vec3 P = s.P, Ng = s.Ng, nD, nS;
@@ -3146,7 +3146,7 @@ void main() {
 		float rough = s.rough;
 		if (J.n > 0) {
 			traceJobs(J, P, Ng, nD, nS);
-			for (int i = 0; i < n; i++) light[i] += clampLuma(safe(weight[i] * (nD + nS)), 32.0);
+			for (int i = 0; i < n; i++) light[i] += clampLuma(safe(weight[i] * (nD + nS)), 32.0 * F.Adapt2.y);
 		}
 		if (!sm.ok || sm.lobe == LOBE_SUBSURFACE) break;
 		for (int i = 0; i < n; i++) weight[i] *= sm.weight;

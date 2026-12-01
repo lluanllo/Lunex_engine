@@ -1947,8 +1947,11 @@ m_MenuBarPanel.SetOnOpenOutlinePreferencesCallback([this]() { m_OutlinePreferenc
 			UISystem::ConsumeActions();
 		}
 		m_SceneState = SceneState::Play;
+		const auto started = std::chrono::steady_clock::now();
 		m_ActiveScene = Scene::Copy(m_EditorScene);
+		const auto copied = std::chrono::steady_clock::now();
 		m_ActiveScene->OnRuntimeStart();
+		LNX_LOG_INFO("Play: scene copied in {0} ms, started in {1} ms", std::chrono::duration<float, std::milli>(copied - started).count(), std::chrono::duration<float, std::milli>(std::chrono::steady_clock::now() - copied).count());
 		m_SceneHierarchyPanel.SetContext(m_ActiveScene);
 		m_PropertiesPanel.SetContext(m_ActiveScene);
 	}

@@ -55,6 +55,7 @@ namespace Lunex::RHI::Vk {
 	bool VulkanContext::Init(GLFWwindow* window) {
 		m_Window = window;
 		m_Validation = std::getenv("LUNEX_VULKAN_VALIDATION") != nullptr;
+		m_PlainHandles = m_Validation && std::string(std::getenv("LUNEX_VULKAN_VALIDATION")) != "handles";
 		if (!CreateInstance()) return false;
 		if (glfwCreateWindowSurface(m_Instance, window, nullptr, &m_Surface) != VK_SUCCESS) {
 			LNX_LOG_ERROR("Vulkan: could not create the window surface");
@@ -105,7 +106,14 @@ namespace Lunex::RHI::Vk {
 			extensions.push_back(VK_EXT_DEBUG_UTILS_EXTENSION_NAME);
 			layers.push_back("VK_LAYER_KHRONOS_validation");
 		}
+		// The layer of SDK 1.3.290 gives handles of its own and does not translate the one of the micromap that an acceleration
+		// structure build brings in pNext: the device is lost (LUNEX_VULKAN_VALIDATION=handles LUNEX_OMM_REPRO=1 shows it)
 		VkInstanceCreateInfo info{ VK_STRUCTURE_TYPE_INSTANCE_CREATE_INFO };
+		const VkValidationFeatureDisableEXT unique = VK_VALIDATION_FEATURE_DISABLE_UNIQUE_HANDLES_EXT;
+		VkValidationFeaturesEXT features{ VK_STRUCTURE_TYPE_VALIDATION_FEATURES_EXT };
+		features.disabledValidationFeatureCount = 1;
+		features.pDisabledValidationFeatures = &unique;
+		if (m_PlainHandles) info.pNext = &features;
 		info.pApplicationInfo = &app;
 		info.enabledExtensionCount = static_cast<uint32_t>(extensions.size());
 		info.ppEnabledExtensionNames = extensions.data();
@@ -208,7 +216,7 @@ namespace Lunex::RHI::Vk {
 				s12.runtimeDescriptorArray && s12.shaderSampledImageArrayNonUniformIndexing && s12.descriptorBindingPartiallyBound &&
 				s12.descriptorBindingSampledImageUpdateAfterBind && s12.scalarBlockLayout && q.features.shaderInt64 &&
 				q.features.shaderStorageImageReadWithoutFormat && q.features.shaderStorageImageWriteWithoutFormat;
-			m_OpacityMicromaps = m_RayTracing && micromapExtension && micromap.micromap && !m_Validation;   // (the device is lost with the layers of SDK 1.3.290 on)
+			m_OpacityMicromaps = m_RayTracing && micromapExtension && micromap.micromap && (!m_Validation || m_PlainHandles || std::getenv("LUNEX_OMM_REPRO"));
 			micromap.micromapCaptureReplay = VK_FALSE;
 			micromap.micromapHostCommands = VK_FALSE;
 			micromap.pNext = nullptr;

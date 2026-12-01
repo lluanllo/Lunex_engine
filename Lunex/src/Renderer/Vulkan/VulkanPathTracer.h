@@ -113,6 +113,7 @@ namespace Lunex {
 		void ResetAll();
 		// The next traced image (view 0, HDR before post-processing) goes to a file: "PTIM", width, height, RGBA half floats
 		void CaptureNext(const std::string& path) { m_Capture = path; }
+		void FinishCaptures(bool wait);   // frees what was written (wait: after it is)
 		// The view was not path traced this frame
 		void ResetView(uint32_t view);
 

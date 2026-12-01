@@ -47,6 +47,7 @@ namespace Lunex {
 		static void ReportGpuTime(const char* name, float ms);
 
 		static const std::vector<Section>& GetSections() { return s_Results; }
+		static std::vector<Section> GetLastFrame();   // of the frame before this one, as they were (CPU)
 		static const std::vector<float>& GetFrameTimes() { return s_FrameTimes; }   // oldest first
 		static float GetAverageMs();
 		static float GetMaxMs();

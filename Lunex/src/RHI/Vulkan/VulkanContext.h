@@ -152,6 +152,7 @@ namespace Lunex::RHI::Vk {
 		bool m_RayTracing = false, m_InvocationReorder = false, m_TraceIndirect = false, m_MemoryBudget = false, m_OpacityMicromaps = false, m_DeviceAddress = false;
 		VkPhysicalDeviceRayTracingPipelinePropertiesKHR m_RTProperties{};
 		VkPhysicalDeviceAccelerationStructurePropertiesKHR m_ASProperties{};
+		bool m_PlainHandles = false;   // validation without handles of its own
 		bool m_Validation = false;
 
 		VkSwapchainKHR m_Swapchain = VK_NULL_HANDLE;

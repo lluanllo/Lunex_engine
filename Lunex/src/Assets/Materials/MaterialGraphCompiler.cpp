@@ -1,5 +1,7 @@
 #include "stpch.h"
 #include "MaterialGraphCompiler.h"
+#include "Renderer/TextureCompression.h"
+#include <future>
 
 #include "MaterialGraph.h"
 #include "MaterialExpressionNodes.h"
@@ -2538,8 +2540,15 @@ vec3 lnx_rotate_axis(vec3 v, vec3 axis, float angle) {
 		if (m_Textures.size() == m_Compiled.TexturePaths.size()) return;
 		static auto& s_Cache = *new std::unordered_map<std::string, Ref<Texture2D>>();
 		m_Textures.clear();
+		// Several files at once: the frame waits for the longest, not for the sum
+		std::unordered_map<std::string, std::future<Texture2D::DecodedImage>> decoding;
+		if (m_Compiled.TexturePaths.size() > 1 && !(TextureCompressionConfig::Get().EnableAutoCompression && TextureCompressionConfig::IsKTXAvailable()))
+			for (const auto& path : m_Compiled.TexturePaths)
+				if (auto it = s_Cache.find(path); it == s_Cache.end() || !it->second || !it->second->IsLoaded())
+					if (!decoding.contains(path)) decoding[path] = std::async(std::launch::async, [path] { return Texture2D::DecodeFromFile(path); });
 		for (const auto& path : m_Compiled.TexturePaths) {
 			auto& cached = s_Cache[path];
+			if (auto it = decoding.find(path); it != decoding.end() && it->second.valid()) cached = Texture2D::CreateFromDecoded(it->second.get());
 			if (!cached || !cached->IsLoaded()) cached = Texture2D::Create(path);
 			m_Textures.push_back(cached && cached->IsLoaded() ? cached : nullptr);
 		}

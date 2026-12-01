@@ -118,6 +118,15 @@ namespace Lunex {
 			snprintf(line, sizeof(line), "%.3f,%.2f,%.2f,%.2f,%.2f,%.2f,%.2f,%u,%u\n", m_Time, seconds * 1000.0f, ft.Fence, ft.Acquire, ft.Submit, ft.Present, ft.Immediate, ft.Immediates, ft.Uploads);
 			
 			m_FrameLog += line;
+			if (seconds > 0.1f) {
+				// What a long frame was spent on
+				std::ofstream hitches(m_Output / "hitches.csv", std::ios::app);
+				for (const auto& section : FrameProfiler::GetLastFrame()) {
+					if (section.CpuMs < 2.0f) continue;
+					snprintf(line, sizeof(line), "%.2f,%.1f,%d,%.2f,", m_Time, seconds * 1000.0f, section.Depth, section.CpuMs);
+					hitches << line << section.Name << std::endl;
+				}
+			}
 		}
 		if (m_Second >= 1.0f) Row(scene);
 		if (m_ImageEvery > 0.0f && m_Time >= m_NextImage) {

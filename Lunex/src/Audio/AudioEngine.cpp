@@ -251,6 +251,7 @@ namespace Lunex {
 		struct State {
 			ma_engine Engine{};
 			bool Ready = false, Tried = false;
+			std::future<bool> Opening;   // opening the device takes most of a second: ahead of the first sound, apart
 			std::string Device;
 			AudioMixer Mixer;
 			std::unordered_map<std::string, std::unique_ptr<Bus>> Buses;
@@ -542,11 +543,20 @@ namespace Lunex {
 			}
 		}
 
+		bool OpenDevice() {
+			ma_engine_config config = ma_engine_config_init();
+			config.channels = 2;
+			config.sampleRate = 48000;
+			config.listenerCount = 1;
+			return ma_engine_init(&config, &S().Engine) == MA_SUCCESS;
+		}
+
 		void CheckProject() {
 			State& s = S();
 			const std::filesystem::path now = Project::GetActive() ? Project::GetActive()->GetProjectPath() : std::filesystem::path();
 			if (now == s.Project) return;
 			s.Project = now;
+			if (!now.empty() && !s.Ready && !s.Tried && !s.Opening.valid()) s.Opening = std::async(std::launch::async, OpenDevice);
 			AudioEngine::StopAll(true);
 			AudioDecoder::ClearCache();
 			Wwise::Stop();
@@ -566,11 +576,7 @@ namespace Lunex {
 		State& s = S();
 		if (s.Ready || s.Tried) return s.Ready;
 		s.Tried = true;
-		ma_engine_config config = ma_engine_config_init();
-		config.channels = 2;
-		config.sampleRate = 48000;
-		config.listenerCount = 1;
-		if (ma_engine_init(&config, &s.Engine) != MA_SUCCESS) {
+		if (!(s.Opening.valid() ? s.Opening.get() : OpenDevice())) {
 			LNX_LOG_ERROR("Audio: no sound device could be opened");
 			return false;
 		}
@@ -586,6 +592,7 @@ namespace Lunex {
 	void AudioEngine::Shutdown() {
 		State& s = S();
 		Wwise::Stop();
+		if (s.Opening.valid() && s.Opening.get()) s.Ready = true;
 		if (!s.Ready) return;
 		ma_engine_stop(&s.Engine);
 		s.Voices.clear();

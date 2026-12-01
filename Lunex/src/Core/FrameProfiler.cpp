@@ -99,6 +99,12 @@ namespace Lunex {
 		for (auto& o : ordered) s_Results.push_back(o.second);
 	}
 
+	std::vector<FrameProfiler::Section> FrameProfiler::GetLastFrame() {
+		std::vector<Section> out;
+		for (const Recorded& r : g_Slots[(g_Frame + kSlots - 1) % kSlots]) out.push_back({ r.Name, r.CpuMs, -1.0f, r.Depth });
+		return out;
+	}
+
 	void FrameProfiler::Begin(const char* name, bool gpu) {
 		std::vector<Recorded>& slot = g_Slots[g_Frame % kSlots];
 		Recorded r;
