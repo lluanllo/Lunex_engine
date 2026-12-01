@@ -169,7 +169,7 @@ namespace Lunex {
 			glm::ivec4 Accum;
 			glm::vec4 PixelCone;
 			glm::vec4 Ray0, RayDX, RayDY, PrevRay0, PrevRayDX, PrevRayDY;
-			glm::vec4 Filter, Cache, Out, Caustic, Caustic2, Adapt, Adapt2;
+			glm::vec4 Filter, Cache, Out, Caustic, Caustic2, Adapt, Adapt2, Adapt3;
 		};
 		struct GPUCausticPair { glm::vec4 Sphere; glm::ivec4 Ids; glm::vec4 Pick; };
 		struct LightRecord { glm::vec4 PosRange, DirType, Color, Cone, Axis; };   // of the lights buffer
@@ -181,14 +181,16 @@ namespace Lunex {
 		constexpr uint32_t kMaxViews = 2;
 		constexpr uint32_t kPayloadSize = 128;
 		constexpr uint32_t kStageTimes = 13;                    // split paths: their start, then four per batch
-		constexpr uint32_t kStages = 6, kFilterTimes = kStageTimes + 1 + 16 * kStages, kTimes = kFilterTimes + 10;   // start, then the end of every pass (9...: traversal probes)
-		constexpr uint32_t kCounters = 32;
+		constexpr uint32_t kStages = 9, kFilterTimes = kStageTimes + 1 + 16 * kStages, kTimes = kFilterTimes + 10;   // start, then the end of every pass (9...: traversal probes)
+		constexpr uint32_t kCounters = 192;                 // (128...: how many things the split passes made)
 		constexpr uint32_t kCacheEntries = 1u << 20;
 		// Measured (36 dancing characters, RTX 4070 Laptop): a build costs so much, and a frame on an updated structure
 		// this much at most when the bones are as far apart as the mesh is big
 		constexpr float kBuildMsPerTriangle = 1.0e-5f, kDebtPerFrame = 8.0e-4f;
 		constexpr uint32_t kPhotonCells = 1u << 18;
-		constexpr uint32_t kBaseGroups = 12;   // raygen, miss, shadow miss, raygen of the radiance cache, of the caustics, of the direct light, of the reservoirs, of the split paths (first surface, what is left), of the opacity micromaps
+		constexpr uint32_t kBaseGroups = 17;
+		constexpr double kPathBudget = 224.0 * 1048576.0;   // bytes, of what the paths that go on take
+		constexpr uint32_t kOneThreads = 65536;             // of the general path, when each is a sample   // raygen, miss, shadow miss, raygen of the radiance cache, of the caustics, of the direct light, of the reservoirs, of the split paths (first surface, what is left), of the opacity micromaps
 
 		uint64_t Hash(uint64_t h, const void* data, size_t size) {
 			const uint8_t* p = static_cast<const uint8_t*>(data);
@@ -213,6 +215,7 @@ namespace Lunex {
 			options.SetTargetEnvironment(shaderc_target_env_vulkan, shaderc_env_version_vulkan_1_3);
 			options.SetOptimizationLevel(shaderc_optimization_level_performance);
 			for (const char* d : defines) options.AddMacroDefinition(d);
+			if (VulkanContext::Get().HasShaderClock()) options.AddMacroDefinition("PT_CLOCK");
 			auto result = compiler.CompileGlslToSpv(source, kind, name.c_str(), options);
 			if (result.GetCompilationStatus() != shaderc_compilation_status_success) {
 				LNX_LOG_ERROR("Path tracer shader {0}: {1}", name, result.GetErrorMessage());
@@ -384,11 +387,15 @@ namespace Lunex {
 		VkPipeline Detect2Pipe = VK_NULL_HANDLE, DetectSumPipe = VK_NULL_HANDLE, Temporal2Pipe = VK_NULL_HANDLE, Atrous2Pipe[4] = {}, Direct2Pipe = VK_NULL_HANDLE;   // second version of the filter (wavelet: steps 1, 2, 4, any)
 		Buf CacheKeys, CacheAcc, CacheData;
 		bool CacheClear = true;
+		// Is the cache worth its time? (what it saves less what it takes, smoothed; frames it has been looked at; until when it rests, for how long)
+		float CacheGain = 0.0f;
+		uint32_t CacheLooked = 0, CacheRestFor = 900;
+		uint64_t CacheRest = 0;
 		Buf PhotonHeads, Photons;
 		Buf PathRecs, PathQueue, PathVisible;
 		std::vector<float> Sobol;            // points of every byte of the index (see rnd4), at the start of EnvCdf
 		uint64_t PathSmall = 0;              // last frame when they were not much bigger than needed
-		VkPipeline BouncePipe = VK_NULL_HANDLE, BounceMorePipe = VK_NULL_HANDLE, FinishPipe = VK_NULL_HANDLE, ShadePipe = VK_NULL_HANDLE;
+		VkPipeline BouncePipe = VK_NULL_HANDLE, BounceMorePipe = VK_NULL_HANDLE, SplitArgsPipe = VK_NULL_HANDLE, BounceWavePipe = VK_NULL_HANDLE, ShadeHitPipe = VK_NULL_HANDLE, FinishPipe = VK_NULL_HANDLE, ShadePipe = VK_NULL_HANDLE, ShadeVariants[4] = {};
 		// Objects able to focus light, learnt from what the paths find on them
 		struct CasterInfo { bool Caster = false; uint32_t Misses = 0; float Seen = 1.0f; };   // Seen: how much paths have met it lately
 		std::unordered_map<uint64_t, CasterInfo> CasterKnown;
@@ -407,7 +414,7 @@ namespace Lunex {
 		struct Variant {
 			VkPipeline Pipeline = VK_NULL_HANDLE;
 			Buf SBT;
-			VkStridedDeviceAddressRegionKHR Raygen{}, RaygenCache{}, RaygenCaustics{}, RaygenDirect{}, RaygenReuse{}, RaygenFirst{}, RaygenNext{}, RaygenOpacity{}, RaygenVisible{}, RaygenRest{}, Miss{}, Hit{}, Callable{};
+			VkStridedDeviceAddressRegionKHR Raygen{}, RaygenCache{}, RaygenCaustics{}, RaygenDirect{}, RaygenReuse{}, RaygenFirst{}, RaygenNext{}, RaygenOpacity{}, RaygenVisible{}, RaygenRest{}, RaygenChain{}, RaygenJobs{}, RaygenOne{}, RaygenHit{}, RaygenWaveJobs{}, Miss{}, Hit{}, Callable{};
 		};
 		std::thread Worker;
 		std::mutex Mutex;
@@ -508,6 +515,9 @@ namespace Lunex {
 			Buf TlasStorage, TlasScratch;
 			VkQueryPool Times = VK_NULL_HANDLE;
 			bool Seconds = false;
+			bool Packed = false;
+			float RoundSamples = 0.0f;   // of the last round of samples
+			bool CacheUsed = false;
 			float Adapted = 0.0f, AdaptedPixels = 0.0f;   // paths more per pixel that were asked for
 			bool TimesPending = false, CountersPending = false, Probed = false;
 			uint32_t Batches = 0;
@@ -533,7 +543,8 @@ namespace Lunex {
 			uint64_t LastTick = 0;
 			uint32_t Accumulated = 0, StillFrames = 0;
 			uint64_t FrameIndex = 0;
-			float AdaptScale = 500.0f, SecondPaths = 0.0f;
+			bool ManyGoOn = false;
+			float AdaptScale = 500.0f, SecondPaths = 0.0f, GoOn = 0.2f, Ways = 0.0f, LightJobs = 0.0f, WaveHits = 0.0f;
 			Buf Reservoirs;
 			bool ReservoirsValid = false;
 			uint64_t ReservoirIds = 0;
@@ -676,7 +687,12 @@ namespace Lunex {
 			ProbePipe = inline_(std::string(S::kCommon) + S::kProbe, "pt_probe.comp");
 			BouncePipe = inline_(transport + S::kSplit + S::kBounce, "pt_bounce.comp");
 			BounceMorePipe = inline_(transport + S::kSplit + "#define MORE\n" + S::kBounce, "pt_bounce_more.comp");
-			ShadePipe = inline_(transport + S::kSplit + S::kShade, "pt_shade.comp");
+			BounceWavePipe = inline_(transport + S::kSplit + "#define WAVE\n" + S::kBounce, "pt_bounce_wave.comp");
+			ShadeHitPipe = inline_(transport + S::kSplit + S::kShadeHit, "pt_shade_hit.comp");
+			SplitArgsPipe = inline_(transport + S::kSplit + S::kSplitArgs, "pt_args.comp");
+			for (int i = 0; i < 4; i++)   // packed records | nothing behind glass or in mirrors
+				ShadeVariants[i] = inline_(transport + S::kSplit + ((i & 1) ? "#define PACKED\n" : "") + ((i & 2) ? "#define NOCHAIN\n" : "") + S::kShade, "pt_shade.comp");
+			ShadePipe = ShadeVariants[0] && ShadeVariants[1] && ShadeVariants[2] && ShadeVariants[3] ? ShadeVariants[0] : VK_NULL_HANDLE;
 			FinishPipe = inline_(transport + S::kSplit + S::kFinish, "pt_finish.comp");
 			PathQueue = MakeBuffer(256, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT | VK_BUFFER_USAGE_TRANSFER_SRC_BIT | VK_BUFFER_USAGE_INDIRECT_BUFFER_BIT, VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT);
 			EnsureGpu(PathRecs, 4096);
@@ -895,8 +911,13 @@ namespace Lunex {
 				MakeModule(CompileStage(transport + S::kSplit + S::kRaygenMain, shaderc_raygen_shader, "pt_next.rgen", with(with(defines, "SPLIT"), "SPLIT_NEXT"))),
 				MakeModule(CompileStage(transport + S::kRaygenOpacity, shaderc_raygen_shader, "pt_opacity.rgen", defines)),
 				MakeModule(CompileStage(transport + S::kSplit + S::kRaygenVisible, shaderc_raygen_shader, "pt_visible.rgen", defines)),
-				MakeModule(CompileStage(transport + S::kSplit + S::kRaygenRest, shaderc_raygen_shader, "pt_rest.rgen", defines)) };
-			if (mods[0] && mods[1] && mods[2] && mods[3] && mods[4] && mods[5] && mods[6] && mods[7] && mods[8] && mods[9] && mods[10] && mods[11]) {
+				MakeModule(CompileStage(transport + S::kSplit + S::kRaygenRest, shaderc_raygen_shader, "pt_rest.rgen", defines)),
+				MakeModule(CompileStage(transport + S::kSplit + S::kRaygenChain, shaderc_raygen_shader, "pt_chain.rgen", plain)),
+				MakeModule(CompileStage(transport + S::kSplit + S::kRaygenJobs, shaderc_raygen_shader, "pt_jobs.rgen", plain)),
+				MakeModule(CompileStage(transport + S::kSplit + S::kRaygenMain, shaderc_raygen_shader, "pt_one.rgen", with(plain, "SPLIT_ONE"))),
+				MakeModule(CompileStage(transport + S::kSplit + S::kRaygenHit, shaderc_raygen_shader, "pt_hit.rgen", defines)),
+				MakeModule(CompileStage(transport + S::kSplit + S::kRaygenWaveJobs, shaderc_raygen_shader, "pt_wave_jobs.rgen", plain)) };
+			if (mods[0] && mods[1] && mods[2] && mods[3] && mods[4] && mods[5] && mods[6] && mods[7] && mods[8] && mods[9] && mods[10] && mods[11] && mods[12] && mods[13] && mods[14] && mods[15] && mods[16]) {
 				VkPipelineShaderStageCreateInfo stages[kBaseGroups];
 				VkRayTracingShaderGroupCreateInfoKHR groups[kBaseGroups];
 				for (uint32_t i = 0; i < kBaseGroups; i++) {
@@ -1034,6 +1055,11 @@ namespace Lunex {
 		put(7 * oneRaygen, 9);
 		put(8 * oneRaygen, 10);
 		put(9 * oneRaygen, 11);
+		put(10 * oneRaygen, 12);
+		put(11 * oneRaygen, 13);
+		put(12 * oneRaygen, 14);
+		put(13 * oneRaygen, 15);
+		put(14 * oneRaygen, 16);
 		put(raygenSize, 1);
 		put(raygenSize + stride, 2);
 		for (uint32_t i = 0; i < materials; i++) {
@@ -1055,6 +1081,11 @@ namespace Lunex {
 		a.RaygenOpacity = { start + 7 * oneRaygen, oneRaygen, oneRaygen };
 		a.RaygenVisible = { start + 8 * oneRaygen, oneRaygen, oneRaygen };
 		a.RaygenRest = { start + 9 * oneRaygen, oneRaygen, oneRaygen };
+		a.RaygenChain = { start + 10 * oneRaygen, oneRaygen, oneRaygen };
+		a.RaygenJobs = { start + 11 * oneRaygen, oneRaygen, oneRaygen };
+		a.RaygenOne = { start + 12 * oneRaygen, oneRaygen, oneRaygen };
+		a.RaygenHit = { start + 13 * oneRaygen, oneRaygen, oneRaygen };
+		a.RaygenWaveJobs = { start + 14 * oneRaygen, oneRaygen, oneRaygen };
 		a.Miss = { start + raygenSize, stride, missSize };
 		a.Hit = { start + raygenSize + missSize, stride, hitSize };
 		a.Callable = { start + raygenSize + missSize + hitSize, stride, callSize };
@@ -1196,6 +1227,9 @@ namespace Lunex {
 			v.FrameIndex = 0;
 		}
 		m->CacheClear = true;
+		m->CacheRest = 0;
+		m->CacheLooked = 0;
+		m->CacheRestFor = 900;
 	}
 	bool VulkanPathTracer::LensResolved(uint32_t view) const { return m && view < kMaxViews && m->Views[view].LensResolved; }
 	void VulkanPathTracer::ResetView(uint32_t view) {
@@ -1424,17 +1458,37 @@ namespace Lunex {
 		if (slot.CountersPending && in.View == 0) {
 			const uint32_t* c = static_cast<const uint32_t*>(slot.CountersRead.Memory.Mapped);
 			m_Stats.RadianceRays = c[0]; m_Stats.ShadowRays = c[1]; m_Stats.SubsurfaceRays = c[2]; m_Stats.Callables = c[3];
+			for (uint32_t i = 0; i < 96; i++) m_Stats.Ticks[i] = c[32 + i];
 			m_Stats.Paths = c[4]; m_Stats.Bounces = c[5]; m_Stats.SavedRays = c[6];
 			slot.CountersPending = false;
 		}
 		if (slot.Seconds && slot.CountersRead.Handle) {
-			const uint32_t* c = static_cast<const uint32_t*>(slot.CountersRead.Memory.Mapped) + 16;
+			const uint32_t* c = static_cast<const uint32_t*>(slot.CountersRead.Memory.Mapped) + 128;
 			v.SecondPaths = std::max(static_cast<float>(c[15] - std::min(c[11], c[15])), v.SecondPaths * 0.98f);
+			if (slot.RoundSamples > 0.0f) v.GoOn = std::max((slot.Packed ? static_cast<float>(c[15]) : static_cast<float>(std::max(c[59], c[0]))) / slot.RoundSamples, v.GoOn * 0.98f);   // (per pixel and sample)
+			v.Ways = std::max(static_cast<float>(c[3]), v.Ways * 0.98f);   // (wanted, also what did not fit)
+			if (in.View == 0 && slot.CacheUsed && m_Stats.Batches > 0) {
+				// Rays that ended in it, each as long as the ones that did not take
+				const float rounds = static_cast<float>(m_Stats.Batches), perRay = (m_Stats.StageMs[6] + m_Stats.StageMs[7]) / std::max(static_cast<float>(std::max(c[0], c[59])) * rounds, 1000.0f);
+				const float gain = static_cast<float>(c[27]) * rounds * perRay - m_Stats.CacheMs;
+				if (++r.CacheLooked > 40) {
+					r.CacheGain = r.CacheLooked == 41 ? gain : r.CacheGain + (gain - r.CacheGain) * 0.1f;
+					if (r.CacheLooked > 80 && r.CacheGain < 0.0f && cfg.CacheAuto) {
+						r.CacheRest = r.Tick + r.CacheRestFor;
+						r.CacheRestFor = std::min(r.CacheRestFor * 2, 7200u);
+						r.CacheLooked = 0;
+						r.CacheClear = true;
+					}
+					else if (r.CacheGain > 0.5f) r.CacheRestFor = 900;
+				}
+			}
+			v.WaveHits = std::max(static_cast<float>(c[59]), v.WaveHits * 0.98f);
+			v.LightJobs = std::max(static_cast<float>(c[19]), v.LightJobs * 0.98f);
 		}
 		if (in.View == 0) m_Stats.MoreSamples = 0.0f;
 		if (slot.Adapted > 0.0f && slot.CountersRead.Handle) {
 			// The scale follows the number of paths that was asked for
-			const float more = static_cast<float>(static_cast<const uint32_t*>(slot.CountersRead.Memory.Mapped)[16 + 11]) / std::max(slot.AdaptedPixels, 1.0f);
+			const float more = static_cast<float>(static_cast<const uint32_t*>(slot.CountersRead.Memory.Mapped)[128 + 11]) / std::max(slot.AdaptedPixels, 1.0f);
 			if (in.View == 0) m_Stats.MoreSamples = more;
 			v.AdaptScale = std::clamp(v.AdaptScale * std::clamp(std::sqrt(slot.Adapted / std::max(more, 1e-3f)), 0.8f, 1.25f), 1.0f, 1e6f);
 		}
@@ -1729,6 +1783,14 @@ namespace Lunex {
 					}
 					if (sum > 0.0) for (float& c : cdf) c = static_cast<float>(c / sum);
 					if (!cdf.empty()) cdf.back() = 1.0f;
+					// Where the search of every part starts
+					const size_t triangleCount = cdf.size();
+					cdf.resize(triangleCount * 2);
+					for (size_t k = 0, at = 0; k < triangleCount; k++) {
+						while (at + 1 < triangleCount && cdf[at] < static_cast<float>(k) / static_cast<float>(triangleCount)) at++;
+						const int start = static_cast<int>(at);
+						std::memcpy(&cdf[triangleCount + k], &start, 4);
+					}
 					e.Area = static_cast<float>(sum);
 					e.Cdf = Upload(cdf.data(), cdf.size() * sizeof(float), VK_BUFFER_USAGE_STORAGE_BUFFER_BIT);
 				}
@@ -1932,7 +1994,7 @@ namespace Lunex {
 		if (!accumulate) v.Accumulated = 0;
 		const uint32_t spp = static_cast<uint32_t>(std::clamp(cfg.SamplesPerPixel, 1, 16));
 		const bool done = accumulate && v.Accumulated >= static_cast<uint32_t>(std::max(cfg.MaxSamples, 16));
-		const bool useCache = cfg.RadianceCache && (!accumulate || cfg.CacheWhenStill) && in.Projection[3][3] < 0.5f;
+		const bool useCache = cfg.RadianceCache && (!cfg.CacheAuto || r.Tick >= r.CacheRest) && (!accumulate || cfg.CacheWhenStill) && in.Projection[3][3] < 0.5f;
 		const bool through = cfg.FilterThrough && cfg.Denoise && !accumulate && cfg.DebugView == 0 && in.Projection[3][3] < 0.5f;
 		const bool direct = cfg.FilterDirect && cfg.Denoise && !accumulate && !debug && in.PunctualCount > 0 && in.Projection[3][3] < 0.5f;
 		const bool reuse = cfg.ReuseDirect && cfg.Denoise && !accumulate && !debug && in.Projection[3][3] < 0.5f &&
@@ -1960,10 +2022,18 @@ namespace Lunex {
 		// The second paths of glass go on in the split passes too: as many records as they needed lately
 		const bool seconds = shade && cfg.SplitSeconds && !perSample && cfg.Denoise && !accumulate;
 		slot.Adapted = adaptive && !done ? std::min(cfg.AdaptiveSamples, static_cast<float>(mostMore)) : 0.0f;
+		const bool chain = seconds && cfg.SplitChain && cfg.FilterThrough && cfg.DebugView == 0 && v.Ways >= 1.0f;
+		const bool one = seconds && cfg.SplitOne && !adaptive && r.SplitArgsPipe;
+		const uint32_t waves = seconds && r.BounceWavePipe && r.ShadeHitPipe ? static_cast<uint32_t>(std::clamp(cfg.SplitWaves, 0, 4)) : 0u;
+		// (where most paths go on there is nothing to save: a record per sample, traced apart)
+		if (v.GoOn > 0.45f) v.ManyGoOn = true;
+		else if (v.GoOn < 0.35f) v.ManyGoOn = false;
+		const bool packed = seconds && cfg.SplitInline && !v.ManyGoOn && !adaptive && r.BounceMorePipe && cfg.SplitBatch == 0;
 		slot.Seconds = seconds && !done;
+		slot.CacheUsed = useCache && !done;
 		slot.AdaptedPixels = static_cast<float>(W) * static_cast<float>(H);
 		uint32_t batch = 1;
-		VkDeviceSize extra = 0;   // records of the paths that only some pixels take
+		VkDeviceSize extra = 0, ways = 0, jobs = 0, waveHits = 0;   // records of the paths that only some pixels take, of the ways through glass
 		if (split) {
 			// Big: never more than needed, and given back when much less is (a smaller image, fewer samples)
 			auto exact = [&](Buf& b, VkDeviceSize size, VkBufferUsageFlags usage) {
@@ -1974,17 +2044,35 @@ namespace Lunex {
 				b = MakeBuffer(size, usage, VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT);
 			};
 			// So many samples at once: two share more than one, four hardly more than two
-			batch = std::min(cfg.SplitBatch > 0 ? static_cast<uint32_t>(std::min(cfg.SplitBatch, 8)) : 2u, spp);
+			// (and in fewer rounds the tails of the passes are waited for fewer times: all that 320 MB of records allow)
+			if (cfg.SplitBatch > 0) batch = std::min(static_cast<uint32_t>(std::min(cfg.SplitBatch, 8)), spp);
+			else {
+				const uint32_t fit = std::clamp(static_cast<uint32_t>(320.0 * 1048576.0 / (static_cast<double>(W) * H * 40.0)), 2u, 8u), rounds = (spp + fit - 1) / fit;
+				batch = std::min((spp + rounds - 1) / rounds, 8u);
+			}
+			if (packed) {
+				// Only the paths that go on take room (216 bytes each): as many samples at once as that allows
+				const double perSample_ = static_cast<double>(W) * H * std::max(v.GoOn, 0.02f) * 1.2 * 216.0;
+				const uint32_t fit = std::clamp(static_cast<uint32_t>(std::min(kPathBudget / perSample_, 8.0)), 2u, 8u), rounds = (spp + fit - 1) / fit;
+				batch = std::min((spp + rounds - 1) / rounds, 8u);
+			}
 			if (perSample) batch = 1;   // (every sample sees another point of the pixel)
-			const VkDeviceSize rays = static_cast<VkDeviceSize>(W) * H * batch;
+			slot.Packed = packed;
+			slot.RoundSamples = seconds ? static_cast<float>(W) * static_cast<float>(H) * static_cast<float>(spp - (spp - 1) / batch * batch) : 0.0f;
+			const VkDeviceSize rays = packed ? 0 : static_cast<VkDeviceSize>(W) * H * batch;
 			if (adaptive) extra = static_cast<VkDeviceSize>(static_cast<double>(W) * H * std::min(cfg.AdaptiveSamples * 1.25f + 0.05f, static_cast<float>(mostMore)));
 			if (seconds) {
 				const VkDeviceSize step = std::max<VkDeviceSize>(static_cast<VkDeviceSize>(W) * H / 16, 1);
-				extra += (static_cast<VkDeviceSize>(v.SecondPaths * 1.15f) + step - 1) / step * step;
+				const double round = static_cast<double>(W) * H * batch;
+				extra += (static_cast<VkDeviceSize>(packed ? round * v.GoOn * 1.15 : v.SecondPaths * 1.15) + step - 1) / step * step;
+				if (packed) extra = std::max(extra, step * 2);
+				if (waves > 0) waveHits = std::min((static_cast<VkDeviceSize>(packed ? round * v.GoOn * 1.1 : v.WaveHits * 1.15) + step - 1) / step * step + step / 4, static_cast<VkDeviceSize>(kPathBudget / 168.0));   // (the rest, in the loop)
+				if (cfg.SplitJobs) jobs = (static_cast<VkDeviceSize>(v.LightJobs * 1.2f) + step - 1) / step * step + step / 4;
+				if (chain) ways = (static_cast<VkDeviceSize>(v.Ways * 1.15f) + step - 1) / step * step + step / 4;
 			}
-			exact(r.PathRecs, (rays + extra) * 40, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT);
-			const VkDeviceSize pixels = static_cast<VkDeviceSize>(W) * H, queue = 64 + (rays + extra + pixels * 3 + (adaptive || seconds ? pixels * 2 + extra * 2 : 0)) * 4;
-			if (shade) exact(r.PathVisible, pixels * 88, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT);
+			exact(r.PathRecs, (rays + extra + ways) * 40, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT);
+			const VkDeviceSize pixels = static_cast<VkDeviceSize>(W) * H, queue = 240 + (rays + extra + pixels * 3 + (adaptive || seconds ? pixels * 2 + extra * 2 : 0) + (seconds ? pixels * 4 + jobs * 13 : 0) + (one ? kOneThreads * 16 : 0) + (waves > 0 ? pixels + waveHits * (3 + 16) : 0)) * 4;
+			if (shade) exact(r.PathVisible, (pixels + waveHits) * 92, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT);
 			exact(r.PathQueue, queue, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT | VK_BUFFER_USAGE_TRANSFER_SRC_BIT | VK_BUFFER_USAGE_INDIRECT_BUFFER_BIT);
 		}
 		const bool lensTrace = lens && (accumulate || !cfg.Denoise);
@@ -2025,7 +2113,8 @@ namespace Lunex {
 		const uint32_t sampleIndex = accumulate ? v.Accumulated : static_cast<uint32_t>(v.FrameIndex * spp);
 		f.Accum = glm::ivec4(static_cast<int>(sampleIndex & 0xFFFF), static_cast<int>(v.Accumulated), accumulate ? 1 : 0, lensTrace ? 1 : 0);
 		f.Adapt = glm::vec4(v.AdaptScale, adaptive ? static_cast<float>(mostMore) : 0.0f, static_cast<float>((v.FrameIndex * 3) % 65520), v.HistoryValid ? 1.0f : 0.0f);
-		f.Adapt2 = glm::vec4(static_cast<float>(extra), 1.0f / std::clamp(PostProcessRenderer::GetConfig().Exposure, 1e-6f, 1e6f), seconds ? 1.0f : 0.0f, 0.0f);
+		f.Adapt2 = glm::vec4(static_cast<float>(extra), 1.0f / std::clamp(PostProcessRenderer::GetConfig().Exposure, 1e-6f, 1e6f), seconds ? 1.0f : 0.0f, static_cast<float>(ways));
+		f.Adapt3 = glm::vec4(static_cast<float>(jobs), one ? static_cast<float>(kOneThreads) : 0.0f, static_cast<float>(waveHits), waveHits > 0 ? static_cast<float>(waves) : 0.0f);
 		const float pixel = 2.0f / (std::abs(in.Projection[1][1]) * static_cast<float>(in.Height));   // texture detail of the final image
 		f.PixelCone = ortho ? glm::vec4(pixel, 0.0f, 0.0f, 0.0f) : glm::vec4(0.0f, pixel, 0.0f, 0.0f);
 
@@ -2233,7 +2322,7 @@ namespace Lunex {
 		// ---- Trace ----
 		stamp(2);
 		const VkDescriptorSet sets[2] = { slot.Set, r.Set1 };
-		if (r.ActiveCount) {
+		if (r.ActiveCount || ctx.HasShaderClock()) {
 			vkCmdFillBuffer(cmd, slot.Counters.Handle, 0, VK_WHOLE_SIZE, 0);
 			MemoryBarrier(cmd, VK_PIPELINE_STAGE_2_TRANSFER_BIT, VK_ACCESS_2_TRANSFER_WRITE_BIT, VK_PIPELINE_STAGE_2_RAY_TRACING_SHADER_BIT_KHR | VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT, VK_ACCESS_2_SHADER_READ_BIT | VK_ACCESS_2_SHADER_WRITE_BIT);
 		}
@@ -2298,50 +2387,116 @@ namespace Lunex {
 					vkCmdDispatch(cmd, gx, gy, gz);
 				};
 				const VkPipelineStageFlags2 rt = VK_PIPELINE_STAGE_2_RAY_TRACING_SHADER_BIT_KHR, cs = VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT;
-				const uint32_t command[16] = { 0, 1, 1, 0, 0, 1, 1, 0, 0, 1, 1, 0, 0, 1, 1, 0 };
+				const uint32_t command[60] = { 0, 1, 1, 0, 0, 1, 1, 0, 0, 1, 1, 0, 0, 1, 1, 0, 0, 1, 1, 0, 0, 1, 1, 0, 0, 1, 1, 0, 0, 1, 1, 0, 0, 1, 1, 0,
+					0, 1, 1, 0, 0, 1, 1, 0, 0, 1, 1, 0, 0, 1, 1, 0, 0, 1, 1, 0, 0, 1, 1, 0 };
 				slot.Batches = 0;
 				stamp(kStageTimes);
 				for (uint32_t first = 0; first < spp; first += batch) {
 					const uint32_t count = std::min(batch, spp - first), at = kStageTimes + 1 + slot.Batches * kStages;
-					const glm::ivec4 push(static_cast<int>(first), static_cast<int>(count), first + count >= spp ? 1 : 0, static_cast<int>(batch) + (shade ? 65536 : 0));
+					const glm::ivec4 push(static_cast<int>(first), static_cast<int>(count), first + count >= spp ? 1 : 0, (packed ? 0 : static_cast<int>(batch)) + (shade ? 65536 : 0));
 					vkCmdPushConstants(cmd, r.Layout, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(push), &push);
 					vkCmdPushConstants(cmd, r.Layout, VK_SHADER_STAGE_RAYGEN_BIT_KHR, 32, sizeof(push), &push);
 					between(rt | cs, VK_PIPELINE_STAGE_2_TRANSFER_BIT);
-					vkCmdUpdateBuffer(cmd, r.PathQueue.Handle, 0, sizeof(command), command);
+					// (how many ways through glass there are, and the pixels of the general path, stay for the whole frame)
+					if (first == 0 || perSample) vkCmdUpdateBuffer(cmd, r.PathQueue.Handle, 0, sizeof(command), command);
+					else {
+						vkCmdUpdateBuffer(cmd, r.PathQueue.Handle, 0, 12, command);
+						vkCmdUpdateBuffer(cmd, r.PathQueue.Handle, 32, sizeof(command) - 32, command + 8);
+					}
 					between(VK_PIPELINE_STAGE_2_TRANSFER_BIT, rt | cs);
 					const auto indirect = [&] { MemoryBarrier(cmd, cs, VK_ACCESS_2_SHADER_WRITE_BIT, rt | VK_PIPELINE_STAGE_2_DRAW_INDIRECT_BIT, VK_ACCESS_2_SHADER_READ_BIT | VK_ACCESS_2_SHADER_WRITE_BIT | VK_ACCESS_2_INDIRECT_COMMAND_READ_BIT); };
 					if (shade) {
 						if (first == 0 || perSample) {
 							vk.CmdTrace(cmd, &a.RaygenVisible, &a.Miss, &a.Hit, &a.Callable, W, H, 1);
-							between(rt, cs);
+							const auto listed = [&] { MemoryBarrier(cmd, rt, VK_ACCESS_2_SHADER_WRITE_BIT, rt | cs | VK_PIPELINE_STAGE_2_DRAW_INDIRECT_BIT, VK_ACCESS_2_SHADER_READ_BIT | VK_ACCESS_2_SHADER_WRITE_BIT | VK_ACCESS_2_INDIRECT_COMMAND_READ_BIT); };
+							listed();
+							stamp(at);
+							if (chain) {
+								vk.CmdTraceIndirect(cmd, &a.RaygenChain, &a.Miss, &a.Hit, &a.Callable, r.PathQueue.Address + 80);
+								listed();
+							}
 						}
-						stamp(at);
-						run(r.ShadePipe, (W + 7) / 8, (H + 7) / 8, 1);
-						indirect();
+						else stamp(at);
 						stamp(at + 1);
-						vk.CmdTraceIndirect(cmd, &a.RaygenFirst, &a.Miss, &a.Hit, &a.Callable, r.PathQueue.Address + 16);
+						// The general path and the pass that shades the rest have nothing in common but counters: at the same time.
+						// (A few of its paths are very long: waiting for them alone, nothing else runs)
+						if (one) {
+							run(r.SplitArgsPipe, 1, 1, 1);
+							indirect();
+							vk.CmdTraceIndirect(cmd, &a.RaygenOne, &a.Miss, &a.Hit, &a.Callable, r.PathQueue.Address + 128);
+						}
+						vk.CmdTraceIndirect(cmd, &a.RaygenFirst, &a.Miss, &a.Hit, &a.Callable, r.PathQueue.Address + (one ? 112 : 16));
+						stamp(at + 2);
+						run(r.ShadeVariants[(packed ? 1 : 0) + (chain ? 0 : 2)], (W + 7) / 8, (H + 7) / 8, 1);
+						indirect();
+						stamp(at + 3);
+						if (chain || packed) {
+							glm::ivec4 overflow = push;
+							overflow.w += 131072;
+							vkCmdPushConstants(cmd, r.Layout, VK_SHADER_STAGE_RAYGEN_BIT_KHR, 32, sizeof(overflow), &overflow);
+							vk.CmdTraceIndirect(cmd, &a.RaygenFirst, &a.Miss, &a.Hit, &a.Callable, r.PathQueue.Address + 96);
+							vkCmdPushConstants(cmd, r.Layout, VK_SHADER_STAGE_RAYGEN_BIT_KHR, 32, sizeof(push), &push);
+						}
 						vk.CmdTraceIndirect(cmd, &a.RaygenRest, &a.Miss, &a.Hit, &a.Callable, r.PathQueue.Address + 32);
+						between(rt, rt);
+						if (seconds) vk.CmdTraceIndirect(cmd, &a.RaygenJobs, &a.Miss, &a.Hit, &a.Callable, r.PathQueue.Address + 64);
 					}
 					else {
-						stamp(at);
-						stamp(at + 1);
+						for (uint32_t i = 0; i < 3; i++) stamp(at + i);
 						vk.CmdTrace(cmd, &a.RaygenFirst, &a.Miss, &a.Hit, &a.Callable, W, H, 1);
+						stamp(at + 3);
 					}
 					MemoryBarrier(cmd, rt, VK_ACCESS_2_SHADER_WRITE_BIT, cs | VK_PIPELINE_STAGE_2_DRAW_INDIRECT_BIT, VK_ACCESS_2_SHADER_READ_BIT | VK_ACCESS_2_SHADER_WRITE_BIT | VK_ACCESS_2_INDIRECT_COMMAND_READ_BIT);
-					stamp(at + 2);
-					run(r.BouncePipe, (W + 7) / 8, (H + 3) / 4, count);
+					stamp(at + 4);
+					if (!packed) run(r.BouncePipe, (W + 7) / 8, (H + 3) / 4, count);
 					if (adaptive || seconds) {
 						vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, r.BounceMorePipe);
+						vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, r.Layout, 0, 2, sets, 0, nullptr);
 						vkCmdDispatchIndirect(cmd, r.PathQueue.Handle, 48);
 					}
 					indirect();
-					stamp(at + 3);
+					stamp(at + 5);
+					if (f.Adapt3.w > 0.0f) {
+						const auto all = [&] { MemoryBarrier(cmd, rt | cs, VK_ACCESS_2_SHADER_WRITE_BIT, rt | cs | VK_PIPELINE_STAGE_2_DRAW_INDIRECT_BIT, VK_ACCESS_2_SHADER_READ_BIT | VK_ACCESS_2_SHADER_WRITE_BIT | VK_ACCESS_2_INDIRECT_COMMAND_READ_BIT); };
+						const auto say = [&](const glm::ivec4& p) {
+							vkCmdPushConstants(cmd, r.Layout, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(p), &p);
+							vkCmdPushConstants(cmd, r.Layout, VK_SHADER_STAGE_RAYGEN_BIT_KHR, 32, sizeof(p), &p);
+						};
+						const auto list = [&](VkPipeline p, VkDeviceSize args) {
+							vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, p);
+							vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, r.Layout, 0, 2, sets, 0, nullptr);
+							vkCmdDispatchIndirect(cmd, r.PathQueue.Handle, args);
+						};
+						for (uint32_t w = 0; w < waves; w++) {
+							const VkDeviceSize args = (w & 1) == 0 ? 144 : 176, other = (w & 1) == 0 ? 176 : 144;
+							glm::ivec4 p = push;
+							p.w += static_cast<int>(w) << 18;
+							say(p);
+							if (w > 0) {
+								// The lists of the wave before are free again
+								MemoryBarrier(cmd, rt | cs | VK_PIPELINE_STAGE_2_DRAW_INDIRECT_BIT, VK_ACCESS_2_SHADER_WRITE_BIT, VK_PIPELINE_STAGE_2_TRANSFER_BIT, VK_ACCESS_2_TRANSFER_WRITE_BIT);
+								vkCmdFillBuffer(cmd, r.PathQueue.Handle, other, 4, 0);
+								vkCmdFillBuffer(cmd, r.PathQueue.Handle, other + 16, 4, 0);
+								vkCmdFillBuffer(cmd, r.PathQueue.Handle, 208, 4, 0);
+								MemoryBarrier(cmd, VK_PIPELINE_STAGE_2_TRANSFER_BIT, VK_ACCESS_2_TRANSFER_WRITE_BIT, rt | cs | VK_PIPELINE_STAGE_2_DRAW_INDIRECT_BIT, VK_ACCESS_2_SHADER_READ_BIT | VK_ACCESS_2_SHADER_WRITE_BIT | VK_ACCESS_2_INDIRECT_COMMAND_READ_BIT);
+							}
+							vk.CmdTraceIndirect(cmd, &a.RaygenHit, &a.Miss, &a.Hit, &a.Callable, r.PathQueue.Address + args);
+							all();
+							list(r.ShadeHitPipe, args + 16);
+							all();
+							vk.CmdTraceIndirect(cmd, &a.RaygenWaveJobs, &a.Miss, &a.Hit, &a.Callable, r.PathQueue.Address + 208);
+							list(r.BounceWavePipe, args + 16);
+							all();
+						}
+						say(push);
+					}
+					stamp(at + 6);
 					vk.CmdTraceIndirect(cmd, &a.RaygenNext, &a.Miss, &a.Hit, &a.Callable, r.PathQueue.Address);
 					between(rt, cs);
-					stamp(at + 4);
+					stamp(at + 7);
 					run(r.FinishPipe, (W + 7) / 8, (H + 7) / 8, 1);
 					between(cs, rt | cs);
-					stamp(at + 5);
+					stamp(at + 8);
 					slot.Batches++;
 				}
 			}
@@ -2470,15 +2625,15 @@ namespace Lunex {
 				VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT | VK_PIPELINE_STAGE_2_RAY_TRACING_SHADER_BIT_KHR | VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT, VK_ACCESS_2_SHADER_READ_BIT | VK_ACCESS_2_SHADER_WRITE_BIT);
 		};
 
-		if (r.ActiveCount && !done) {
-			MemoryBarrier(cmd, VK_PIPELINE_STAGE_2_RAY_TRACING_SHADER_BIT_KHR, VK_ACCESS_2_SHADER_WRITE_BIT, VK_PIPELINE_STAGE_2_TRANSFER_BIT, VK_ACCESS_2_TRANSFER_READ_BIT);
+		if ((r.ActiveCount || ctx.HasShaderClock()) && !done) {
+			MemoryBarrier(cmd, VK_PIPELINE_STAGE_2_RAY_TRACING_SHADER_BIT_KHR | VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT, VK_ACCESS_2_SHADER_WRITE_BIT, VK_PIPELINE_STAGE_2_TRANSFER_BIT, VK_ACCESS_2_TRANSFER_READ_BIT);
 			VkBufferCopy c{ 0, 0, kCounters * 4 };
 			vkCmdCopyBuffer(cmd, slot.Counters.Handle, slot.CountersRead.Handle, 1, &c);
 			slot.CountersPending = true;
 		}
 		if (slot.Seconds || slot.Adapted > 0.0f) {
 			MemoryBarrier(cmd, VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT, VK_ACCESS_2_SHADER_WRITE_BIT | VK_ACCESS_2_TRANSFER_WRITE_BIT, VK_PIPELINE_STAGE_2_TRANSFER_BIT, VK_ACCESS_2_TRANSFER_READ_BIT | VK_ACCESS_2_TRANSFER_WRITE_BIT);
-			VkBufferCopy c{ 0, 64, 64 };
+			VkBufferCopy c{ 0, 512, 240 };
 			vkCmdCopyBuffer(cmd, r.PathQueue.Handle, slot.CountersRead.Handle, 1, &c);
 		}
 		// ---- Filter ----

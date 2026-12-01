@@ -126,8 +126,9 @@ namespace Lunex {
 			bool Reordering = false;
 			int Arm = 0;                     // of the measured frame: 1 = with invocation reordering
 			uint32_t Switches = 0, TlasSkipped = 0, RefinedTriangles = 0, Rebuilds = 0, Micromaps = 0;
-			float StageMs[6] = {};           // split paths: visible surfaces, their samples, general path + colored shadows, bounces, what is left to shade, sum
+			float StageMs[9] = {};           // split paths: visible surfaces, ways through glass, general path, samples of both, colored shadows, bounces, waves, what is left to shade, sum
 			uint32_t Batches = 0;
+			uint32_t Ticks[96] = {};    // LUNEX_PT_CLOCK: visible, first, next, rest, shade, bounce; see TADD
 			float MoreSamples = 0.0f;   // per pixel, of the adaptive sampling
 			float FilterMs[12] = {};         // detection, its sums, temporal, direct light, wavelet passes (6), composition, resolve
 			uint64_t PathBytes = 0;          // records and queue of the split paths

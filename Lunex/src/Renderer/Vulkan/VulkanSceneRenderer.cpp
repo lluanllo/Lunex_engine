@@ -3389,10 +3389,11 @@ void main() {
 				const VulkanPathTracer::Statistics& ts = tracer.GetStatistics();
 				if (mainView) { stats.Meshes = ts.Instances; stats.Triangles = ts.Triangles; stats.PathSamples = ts.Samples; stats.PathCompiling = ts.Compiling; stats.PathTraced = true;
 					stats.Path = { ts.BlasMs, ts.TlasMs, ts.TraceMs, ts.CacheMs, ts.CausticsMs, ts.TemporalMs, ts.AtrousMs, ts.ResolveMs, ts.RadianceRays, ts.ShadowRays, ts.SubsurfaceRays, ts.Callables, ts.Paths, ts.Bounces, ts.SavedRays, { ts.ProbeMs[0], ts.ProbeMs[1], ts.ProbeMs[2] }, ts.Arm, ts.Switches, ts.Rebuilds };
-					for (int i = 0; i < 6; i++) stats.Path.Stage[i] = ts.StageMs[i];
+					for (int i = 0; i < 9; i++) stats.Path.Stage[i] = ts.StageMs[i];
 					for (int i = 0; i < 12; i++) stats.Path.Filter[i] = ts.FilterMs[i];
 					stats.Path.Batches = ts.Batches;
 					stats.Path.MoreSamples = ts.MoreSamples;
+					std::copy(std::begin(ts.Ticks), std::end(ts.Ticks), std::begin(stats.Path.Ticks));
 					stats.Path.PathMB = static_cast<float>(ts.PathBytes) / 1048576.0f;
 					uint64_t used = 0, budget = 0;
 					ctx.GetVideoMemory(used, budget);
