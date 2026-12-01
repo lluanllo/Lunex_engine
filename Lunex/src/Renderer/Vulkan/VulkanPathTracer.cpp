@@ -507,6 +507,7 @@ namespace Lunex {
 			VkAccelerationStructureKHR Tlas = VK_NULL_HANDLE;
 			Buf TlasStorage, TlasScratch;
 			VkQueryPool Times = VK_NULL_HANDLE;
+			bool Seconds = false;
 			float Adapted = 0.0f, AdaptedPixels = 0.0f;   // paths more per pixel that were asked for
 			bool TimesPending = false, CountersPending = false, Probed = false;
 			uint32_t Batches = 0;
@@ -532,7 +533,7 @@ namespace Lunex {
 			uint64_t LastTick = 0;
 			uint32_t Accumulated = 0, StillFrames = 0;
 			uint64_t FrameIndex = 0;
-			float AdaptScale = 500.0f;
+			float AdaptScale = 500.0f, SecondPaths = 0.0f;
 			Buf Reservoirs;
 			bool ReservoirsValid = false;
 			uint64_t ReservoirIds = 0;
@@ -1426,10 +1427,14 @@ namespace Lunex {
 			m_Stats.Paths = c[4]; m_Stats.Bounces = c[5]; m_Stats.SavedRays = c[6];
 			slot.CountersPending = false;
 		}
+		if (slot.Seconds && slot.CountersRead.Handle) {
+			const uint32_t* c = static_cast<const uint32_t*>(slot.CountersRead.Memory.Mapped) + 16;
+			v.SecondPaths = std::max(static_cast<float>(c[15] - std::min(c[11], c[15])), v.SecondPaths * 0.98f);
+		}
 		if (in.View == 0) m_Stats.MoreSamples = 0.0f;
 		if (slot.Adapted > 0.0f && slot.CountersRead.Handle) {
 			// The scale follows the number of paths that was asked for
-			const float more = static_cast<float>(static_cast<const uint32_t*>(slot.CountersRead.Memory.Mapped)[16]) / std::max(slot.AdaptedPixels, 1.0f);
+			const float more = static_cast<float>(static_cast<const uint32_t*>(slot.CountersRead.Memory.Mapped)[16 + 11]) / std::max(slot.AdaptedPixels, 1.0f);
 			if (in.View == 0) m_Stats.MoreSamples = more;
 			v.AdaptScale = std::clamp(v.AdaptScale * std::clamp(std::sqrt(slot.Adapted / std::max(more, 1e-3f)), 0.8f, 1.25f), 1.0f, 1e6f);
 		}
@@ -1952,7 +1957,10 @@ namespace Lunex {
 		// More paths where the history is short or noisy
 		const uint32_t most = static_cast<uint32_t>(std::clamp(cfg.AdaptiveMax, 1, 16)), mostMore = most > spp ? std::min(most - spp, 3u) : 0u;   // (two bits)
 		const bool adaptive = shade && cfg.AdaptiveSamples > 0.0f && mostMore > 0 && !perSample && cfg.Denoise && cfg.FilterTemporal && cfg.FilterVersion >= 2 && v.SecondFilter && r.BounceMorePipe && spp <= 2 && cfg.SplitBatch == 0;
+		// The second paths of glass go on in the split passes too: as many records as they needed lately
+		const bool seconds = shade && cfg.SplitSeconds && !perSample && cfg.Denoise && !accumulate;
 		slot.Adapted = adaptive && !done ? std::min(cfg.AdaptiveSamples, static_cast<float>(mostMore)) : 0.0f;
+		slot.Seconds = seconds && !done;
 		slot.AdaptedPixels = static_cast<float>(W) * static_cast<float>(H);
 		uint32_t batch = 1;
 		VkDeviceSize extra = 0;   // records of the paths that only some pixels take
@@ -1970,8 +1978,12 @@ namespace Lunex {
 			if (perSample) batch = 1;   // (every sample sees another point of the pixel)
 			const VkDeviceSize rays = static_cast<VkDeviceSize>(W) * H * batch;
 			if (adaptive) extra = static_cast<VkDeviceSize>(static_cast<double>(W) * H * std::min(cfg.AdaptiveSamples * 1.25f + 0.05f, static_cast<float>(mostMore)));
+			if (seconds) {
+				const VkDeviceSize step = std::max<VkDeviceSize>(static_cast<VkDeviceSize>(W) * H / 16, 1);
+				extra += (static_cast<VkDeviceSize>(v.SecondPaths * 1.15f) + step - 1) / step * step;
+			}
 			exact(r.PathRecs, (rays + extra) * 40, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT);
-			const VkDeviceSize pixels = static_cast<VkDeviceSize>(W) * H, queue = 64 + (rays + extra + pixels * 3 + (adaptive ? pixels + extra : 0)) * 4;
+			const VkDeviceSize pixels = static_cast<VkDeviceSize>(W) * H, queue = 64 + (rays + extra + pixels * 3 + (adaptive || seconds ? pixels * 2 + extra * 2 : 0)) * 4;
 			if (shade) exact(r.PathVisible, pixels * 88, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT);
 			exact(r.PathQueue, queue, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT | VK_BUFFER_USAGE_TRANSFER_SRC_BIT | VK_BUFFER_USAGE_INDIRECT_BUFFER_BIT);
 		}
@@ -2013,7 +2025,7 @@ namespace Lunex {
 		const uint32_t sampleIndex = accumulate ? v.Accumulated : static_cast<uint32_t>(v.FrameIndex * spp);
 		f.Accum = glm::ivec4(static_cast<int>(sampleIndex & 0xFFFF), static_cast<int>(v.Accumulated), accumulate ? 1 : 0, lensTrace ? 1 : 0);
 		f.Adapt = glm::vec4(v.AdaptScale, adaptive ? static_cast<float>(mostMore) : 0.0f, static_cast<float>((v.FrameIndex * 3) % 65520), v.HistoryValid ? 1.0f : 0.0f);
-		f.Adapt2 = glm::vec4(static_cast<float>(extra), 1.0f / std::clamp(PostProcessRenderer::GetConfig().Exposure, 1e-6f, 1e6f), 0.0f, 0.0f);
+		f.Adapt2 = glm::vec4(static_cast<float>(extra), 1.0f / std::clamp(PostProcessRenderer::GetConfig().Exposure, 1e-6f, 1e6f), seconds ? 1.0f : 0.0f, 0.0f);
 		const float pixel = 2.0f / (std::abs(in.Projection[1][1]) * static_cast<float>(in.Height));   // texture detail of the final image
 		f.PixelCone = ortho ? glm::vec4(pixel, 0.0f, 0.0f, 0.0f) : glm::vec4(0.0f, pixel, 0.0f, 0.0f);
 
@@ -2315,10 +2327,10 @@ namespace Lunex {
 						stamp(at + 1);
 						vk.CmdTrace(cmd, &a.RaygenFirst, &a.Miss, &a.Hit, &a.Callable, W, H, 1);
 					}
-					between(rt, cs);
+					MemoryBarrier(cmd, rt, VK_ACCESS_2_SHADER_WRITE_BIT, cs | VK_PIPELINE_STAGE_2_DRAW_INDIRECT_BIT, VK_ACCESS_2_SHADER_READ_BIT | VK_ACCESS_2_SHADER_WRITE_BIT | VK_ACCESS_2_INDIRECT_COMMAND_READ_BIT);
 					stamp(at + 2);
 					run(r.BouncePipe, (W + 7) / 8, (H + 3) / 4, count);
-					if (adaptive) {
+					if (adaptive || seconds) {
 						vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, r.BounceMorePipe);
 						vkCmdDispatchIndirect(cmd, r.PathQueue.Handle, 48);
 					}
@@ -2464,9 +2476,9 @@ namespace Lunex {
 			vkCmdCopyBuffer(cmd, slot.Counters.Handle, slot.CountersRead.Handle, 1, &c);
 			slot.CountersPending = true;
 		}
-		if (slot.Adapted > 0.0f) {
+		if (slot.Seconds || slot.Adapted > 0.0f) {
 			MemoryBarrier(cmd, VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT, VK_ACCESS_2_SHADER_WRITE_BIT | VK_ACCESS_2_TRANSFER_WRITE_BIT, VK_PIPELINE_STAGE_2_TRANSFER_BIT, VK_ACCESS_2_TRANSFER_READ_BIT | VK_ACCESS_2_TRANSFER_WRITE_BIT);
-			VkBufferCopy c{ 60, 64, 4 };
+			VkBufferCopy c{ 0, 64, 64 };
 			vkCmdCopyBuffer(cmd, r.PathQueue.Handle, slot.CountersRead.Handle, 1, &c);
 		}
 		// ---- Filter ----
