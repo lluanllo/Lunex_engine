@@ -85,7 +85,7 @@ layout(set = 0, binding = 1, std430) readonly buffer FrameData {
 	vec4 Caustic2;     // light + object pairs, reservoirs of the last frame valid
 	vec4 Adapt;        // more paths of a pixel: per unit of error, at most (0 = off), first index of their sequence, history valid
 	vec4 Adapt2;       // records of those paths and of the second paths of glass, 1 / exposure (limits are of the picture, not of the units of the scene), second paths go on in the split passes, records of the ways through glass
-	vec4 Adapt3;       // light that needs materials: how much may be kept
+	vec4 Adapt3;       // light that needs materials: how much may be kept, threads of the general path when each is a sample, bounces shaded in compute: how many, waves
 } F;
 vec3 pixelRay(vec2 p) { return normalize(F.Ray0.xyz + F.RayDX.xyz * p.x + F.RayDY.xyz * p.y); }
 vec3 prevPixelRay(vec2 p) { return normalize(F.PrevRay0.xyz + F.PrevRayDX.xyz * p.x + F.PrevRayDY.xyz * p.y); }
@@ -1742,7 +1742,7 @@ void finishPixel(ivec2 px, int spp) {
 // (the depth is always 1; no volume, no straight distance)
 struct PathRec { vec3 O; uint D; uvec2 TP; uint Path; uint Info; uint Cones; float Hit; };
 layout(set = 0, binding = 19, scalar) buffer PathB { PathRec PR[]; };
-layout(set = 0, binding = 20, scalar) buffer QueueB { uvec4 QCmd[9]; uint QI[]; };   // indirect commands (the last one: groups for the rays of the paths only some pixels take, how many), then: rays left to shade | pixels for the general path | pixel, shadow rays that need materials | those paths: first and how many of a pixel | pixel and which of its own (the top bit: of a second path) | lists of the second paths
+layout(set = 0, binding = 20, scalar) buffer QueueB { uvec4 QCmd[15]; uint QI[]; };   // indirect commands (the last one: groups for the rays of the paths only some pixels take, how many), then: rays left to shade | pixels for the general path | pixel, shadow rays that need materials | those paths: first and how many of a pixel | pixel and which of its own (the top bit: of a second path) | lists of the second paths
 // The visible surface of a pixel: its samples share it. Only what plain surfaces need (t < 0: sky, < -1.5: for the general path)
 struct Visible { float t; int inst; int prim; uint bary; vec3 P; uint d[15]; uint behind; };   // (P: computed again it is rounded in another way, and some surfaces shadow themselves)
 layout(set = 0, binding = 23, scalar) buffer VisibleB { Visible VB[]; };
@@ -1771,10 +1771,10 @@ vec3 ditherHalf(vec3 v) {
 PathRec makeRec(vec3 o, vec3 d, uint flags, uint bits, vec3 T, float pdf, float share, vec2 cone, uint dim) {
 	vec4 tp = min(vec4(ditherHalf(T), pdf), vec4(65000.0));
 	return PathRec(o, packDir(d), uvec2(packHalf2x16(tp.xy), packHalf2x16(tp.zw)), (flags & 255u) | ((bits & 255u) << 8) | (bits & 0xFFFF0000u),
-		(dim & 0x3FFFu) | REC_VALID | (packHalf2x16(vec2(0.0, share)) & 0xFFFF0000u), packHalf2x16(cone), 1e7);
+		(dim & 0x3FFu) | REC_VALID | (packHalf2x16(vec2(0.0, share)) & 0xFFFF0000u), packHalf2x16(cone), 1e7);
 }
 float recShare(uint info) { return unpackHalf2x16(info).y; }
-uint recBits(uint path) { return ((path >> 8) & 255u) | (1u << 8) | (path & 0xFFFF0000u); }
+uint recBits(uint path, uint info) { return ((path >> 8) & 255u) | (((info >> 10) & 15u) + 1u << 8) | (path & 0xFFFF0000u); }   // (dimension 10 bits, depth - 1 in 4)
 #ifdef NO_TRACE
 layout(push_constant) uniform SplitPush { ivec4 Batch; };                         // first sample, samples at once, last of the frame, samples the lists were made for (+ 65536: the general path takes its pixels from a list)
 #else
@@ -1798,12 +1798,55 @@ uint chainList() { return jobList() + 13u * uint(F.Adapt3.x); }
 uint overflowList() { return chainList() + perLayer(); }
 // What the threads of the general path found when each is a sample: 16 numbers (diffuse, specular, emitted, sun)
 uint oneResults() { return overflowList() + perLayer(); }
+// Waves: bounces whose material a ray tracing pass brings and a compute pass shades. Two lists of records (in, out), light that needs materials (which),
+// results of a pixel (first, -1 none), and the results: light, distance of the first hit, emission, next of the pixel + 1 and channel, -, -
+uint waveCap() { return uint(F.Adapt3.z); }
+int waveIndex() { return (Batch.w >> 18) & 3; }
+bool waveLast() { return waveIndex() + 1 >= int(F.Adapt3.w); }
+uint waveList(int k) { return oneResults() + uint(F.Adapt3.y) * 16u + (uint(k) & 1u) * waveCap(); }
+uint waveJobs() { return waveList(0) + 2u * waveCap(); }
+uint waveHeads() { return waveJobs() + waveCap(); }
+uint waveResult(int wave, uint slot) { return waveHeads() + perLayer() + (uint(wave) * waveCap() + slot) * 8u; }
 uint moreRecords() { return uint(Batch.w & 0xFFFF) * perLayer(); }
 int moreSamples(ivec2 px) { return F.Adapt.y > 0.0 ? int(QI[moreList() + uint(px.y) * uint(F.Size.x) + uint(px.x)] & 3u) : 0; }
 // Ways through clean glass and mirrors. One per pixel (VB.behind - 1): O direction it arrives with, D and TP tint, Path bits, Cones cone, Info first
 // place it could have gone another way + 1. Those: O, D the other way, TP what it carries (halves), Hit probability, Path bits, Cones cone, Info next + 1
 uint chainRecords() { return moreRecords() + uint(F.Adapt2.x); }
 uint packPair(float a, float b) { return packHalf2x16(min(vec2(a, b), vec2(65000.0))); }
+bool keepJob(uint kind, vec3 o, vec3 d, float tmax, vec3 D, vec3 S, int inst, int prim, vec2 bary, inout uint head) {
+	uint slot = atomicAdd(QCmd[4].w, 1u);
+	if (slot >= uint(F.Adapt3.x)) return false;
+	uint a = jobList() + slot * 13u;
+	D = ditherHalf(D); S = ditherHalf(S);
+	QI[a] = head; QI[a + 1u] = kind;
+	QI[a + 2u] = floatBitsToUint(o.x); QI[a + 3u] = floatBitsToUint(o.y); QI[a + 4u] = floatBitsToUint(o.z);
+	QI[a + 5u] = packDir(d); QI[a + 6u] = floatBitsToUint(tmax);
+	QI[a + 7u] = packPair(D.x, D.y); QI[a + 8u] = packPair(D.z, S.x); QI[a + 9u] = packPair(S.y, S.z);
+	QI[a + 10u] = uint(inst); QI[a + 11u] = uint(prim); QI[a + 12u] = packUnorm2x16(bary);
+	head = slot + 1u;
+	return true;
+}
+// Whose a record is
+void recordOwner(uint at, out ivec2 px, out int smp, out bool second) {
+	uint inLayer = at % perLayer();
+	smp = Batch.x + int(at / perLayer());
+	second = false;
+	if (at >= moreRecords()) {
+		uint own = QI[morePixels() + at - moreRecords()];
+		inLayer = own & 0xFFFFFFFu;
+		second = (own >> 31) != 0u;
+		smp = second ? Batch.x + int((own >> 28) & 7u) : Batch.y + int(own >> 28);
+	}
+	px = ivec2(inLayer % uint(F.Size.x), inLayer / uint(F.Size.x));
+}
+// What is left of a path: to the next wave, or to the passes that follow it to its end
+void pushPath(uint at, int wave) {
+	if (wave < int(F.Adapt3.w)) {
+		uint args = (wave & 1) == 0 ? 9u : 11u, slot = atomicAdd(QCmd[args].x, 1u);
+		if (slot < waveCap()) { QI[waveList(wave) + slot] = at; atomicMax(QCmd[args + 1u].x, (slot + 32u) / 32u); return; }
+	}
+	QI[atomicAdd(QCmd[0].x, 1u)] = at;
+}
 uint recordOf(ivec2 px, int layer) {
 	if (layer >= Batch.y) return moreRecords() + (QI[moreList() + uint(px.y) * uint(F.Size.x) + uint(px.x)] >> 2) + uint(layer - Batch.y);
 	return (uint(layer) * uint(F.Size.y) + uint(px.y)) * uint(F.Size.x) + uint(px.x);
@@ -1850,13 +1893,19 @@ int chooseMore(ivec2 px, vec4 motion, vec2 albedo) {
 	// material at all. In a pass of its own a million of them costs a fraction of a millisecond; inside the path,
 	// several (every trace call saves and restores it, and its threads come back scattered)
 	inline const char* kBounce = R"GLSL(
-#ifdef MORE
+#if defined(MORE) || defined(WAVE)
 layout(local_size_x = 32) in;
 #else
 layout(local_size_x = 8, local_size_y = 4) in;
 #endif
 void body() {
-#ifdef MORE
+#ifdef WAVE
+	uint listArgs = (waveIndex() & 1) == 0 ? 9u : 11u;
+	if (gl_GlobalInvocationID.x >= min(QCmd[listArgs].x, waveCap())) return;
+	if (VB[perLayer() + gl_GlobalInvocationID.x].t < 0.0) return;   // the loop has it
+	uint at = QI[waveList(waveIndex()) + gl_GlobalInvocationID.x];
+	ivec2 px = ivec2(at, 2);
+#elif defined(MORE)
 	if (gl_GlobalInvocationID.x >= min(QCmd[3].w, uint(F.Adapt2.x))) return;
 	uint at = moreRecords() + gl_GlobalInvocationID.x;
 	ivec2 px = ivec2(QI[morePixels() + gl_GlobalInvocationID.x] & 0xFFFFFFFu, 1);
@@ -1886,7 +1935,7 @@ void body() {
 				vec3 c = envSky(d, 0.0) * F.EnvDist.w;
 				float w = 1.0, lastPdf = tp.w;
 				if ((flags & FOCUSED) != 0u && F.EnvDist.z > 0.0) w = causticLimit(c);
-				if (lastPdf > 0.0 && F.EnvDist.z > 0.0) w *= powerHeuristic(lastPdf, envPdf(d) * categoryOf(1u));
+				if (lastPdf > 0.0 && F.EnvDist.z > 0.0) w *= powerHeuristic(lastPdf, envPdf(d) * categoryOf(((r.Info >> 10) & 15u) + 1u));
 				k = clampLuma(safe(tp.rgb * c * (F.EnvDist.z > 0.0 ? w * recShare(r.Info) : w)), F.Params.x);
 			}
 		}
@@ -1901,17 +1950,20 @@ void body() {
 					if (dot(n, d) > 0.0) n = -n;
 					gPixelSeed = hashU(uint(px.x) + uint(px.y) * 65537u);
 					gIndex = uint(F.Accum.x + Batch.x + int(gl_GlobalInvocationID.z));
-					gDim = r.Info & 0x3FFFu;
+					gDim = r.Info & 0x3FFu;
 					vec3 P = o + d * t;
-					if (cacheGet(cacheJitter(P, n), n, L)) { done = true; k = safe(tp.rgb * L); atomicAdd(QCmd[6].w, 1u); }
+					if (cacheGet(cacheJitter(P, n), n, L)) { done = true; k = safe(tp.rgb * L); if (((r.Info >> 10) & 15u) > 0u) k = clampLuma(k, F.Params.x); atomicAdd(QCmd[6].w, 1u); }
 				}
 			}
 		}
 	}
-	if (done) { PR[at].O = k; PR[at].TP.x = 0u; PR[at].Hit = min(t, 1000.0); PR[at].Info = REC_DONE; return; }
+	if (done) { PR[at].O = k; PR[at].TP.x = 0u; PR[at].Hit = (flags & 64u) != 0u ? 0.0 : min(t, 1000.0); PR[at].Info = REC_DONE; return; }
 	PR[at].Hit = plain ? t * 1.0001 + 1e-5 : 1e7;
-	uint slot = atomicAdd(QCmd[0].x, 1u);
-	QI[slot] = at;
+#ifdef WAVE
+	pushPath(at, waveIndex() + 1);
+#else
+	pushPath(at, 0);
+#endif
 }
 void main() {
 	uint t0 = TNOW();
@@ -1949,6 +2001,7 @@ void body() {
 			QI[complexList() + slot] = at;
 			VB[at].prim = int(slot);
 			if (F.Adapt2.z > 0.5) QI[moreHeads() + at] = 0xFFFFFFFFu;
+			if (F.Adapt3.w > 0.0) QI[waveHeads() + at] = 0xFFFFFFFFu;
 		}
 		return;
 	}
@@ -2109,6 +2162,7 @@ void main() {
 		QI[complexList() + slot] = at;
 		VB[at].prim = int(slot);
 		if (F.Adapt2.z > 0.5) QI[moreHeads() + at] = 0xFFFFFFFFu;
+		if (F.Adapt3.w > 0.0) QI[waveHeads() + at] = 0xFFFFFFFFu;
 	}
 }
 )GLSL";
@@ -2117,19 +2171,6 @@ void main() {
 	// nothing is saved and restored around them
 	inline const char* kShade = R"GLSL(
 layout(local_size_x = 8, local_size_y = 8) in;
-bool keepJob(uint kind, vec3 o, vec3 d, float tmax, vec3 D, vec3 S, int inst, int prim, vec2 bary, inout uint head) {
-	uint slot = atomicAdd(QCmd[4].w, 1u);
-	if (slot >= uint(F.Adapt3.x)) return false;
-	uint a = jobList() + slot * 13u;
-	D = ditherHalf(D); S = ditherHalf(S);
-	QI[a] = head; QI[a + 1u] = kind;
-	QI[a + 2u] = floatBitsToUint(o.x); QI[a + 3u] = floatBitsToUint(o.y); QI[a + 4u] = floatBitsToUint(o.z);
-	QI[a + 5u] = packDir(d); QI[a + 6u] = floatBitsToUint(tmax);
-	QI[a + 7u] = packPair(D.x, D.y); QI[a + 8u] = packPair(D.z, S.x); QI[a + 9u] = packPair(S.y, S.z);
-	QI[a + 10u] = uint(inst); QI[a + 11u] = uint(prim); QI[a + 12u] = packUnorm2x16(bary);
-	head = slot + 1u;
-	return true;
-}
 void put(int img, ivec2 px, vec4 v) { imageStore(uImg[img], px, Batch.x == 0 ? v : imageLoad(uImg[img], px) + v); }
 void body() {
 	ivec2 px = ivec2(gl_GlobalInvocationID.xy);
@@ -2138,6 +2179,7 @@ void body() {
 	int guideImg = (F.Counts.w & 1) == 0 ? IMG_GUIDE0 : IMG_GUIDE1;
 	Visible v = VB[at];
 	if (v.t < -1.5) return;   // of the general path, that runs at the same time
+	if (F.Adapt3.w > 0.0) QI[waveHeads() + at] = 0xFFFFFFFFu;
 	for (int k = 0; k < Batch.y; k++) PR[recordOf(px, k)].Info = 0u;
 	bool first = Batch.x == 0, adaptive = F.Adapt.y > 0.0;
 	int samples = Batch.y;
@@ -2472,6 +2514,236 @@ void main() {
 }
 )GLSL";
 
+	// A bounce of a path: where it lands and its material, nothing else (the threads that run the same material, together)
+	inline const char* kRaygenHit = R"GLSL(
+void main() {
+	uint slot = gl_LaunchIDEXT.x;
+	if (slot >= waveCap()) return;
+	if (slot == 0u && waveIndex() == 0) QCmd[14].w = gl_LaunchSizeEXT.x;
+	uint at = QI[waveList(waveIndex()) + slot], to = perLayer() + slot;
+	PathRec r = PR[at];
+	ivec2 px;
+	int smp;
+	bool second;
+	recordOwner(at, px, smp, second);
+	gPx = uvec2(px);
+	pathSeed(px, smp, second);
+	gDim = r.Info & 0x3FFu;
+	vec3 o = r.O, d = unpackDir(r.D);
+	vec2 c = unpackHalf2x16(r.Cones);
+	gTMax = r.Hit;
+	trace(o, d, recBits(r.Path, r.Info), c.x, c.y * 0.001, false, false);
+	bool plain = payload.t >= 0.0;
+	if (plain) {
+		float sss = unpackHalf2x16(payload.d[8]).y, trans = unpackHalf2x16(payload.d[11]).y;
+		bool volume = ((payload.d[20] | payload.d[21] | payload.d[22] | payload.d[23]) & 0x7FFF7FFFu) != 0u || (payload.d[24] & 0x7FFFu) != 0u;
+		plain = !(sss > 0.0 || volume || (trans > 0.0 && unpackHalf2x16(payload.d[12]).x < 0.5));   // (glass yes, what lets light straight through no)
+	}
+	if (!plain) {
+		// For the loop that knows everything
+		VB[to].t = -1.0;
+		QI[atomicAdd(QCmd[0].x, 1u)] = at;
+		return;
+	}
+	Visible v;
+	v.P = o + d * payload.t;
+	v.t = payload.t; v.inst = payload.inst; v.prim = payload.prim; v.bary = payload.bary;
+	for (int i = 0; i < 7; i++) v.d[i] = payload.d[i];
+	for (int i = 0; i < 4; i++) v.d[7 + i] = payload.d[13 + i];
+	for (int i = 0; i < 3; i++) v.d[11 + i] = payload.d[17 + i];
+	v.d[14] = packHalf2x16(vec2(unpackHalf2x16(payload.d[12]).y, unpackHalf2x16(payload.d[10]).y));
+	v.behind = payload.d[11];   // (index of refraction and transmission, of glass)
+	VB[to] = v;
+}
+)GLSL";
+
+	// ...and the light there, and where the path goes next (the same as the loop of the general path does at a plain surface)
+	inline const char* kShadeHit = R"GLSL(
+layout(local_size_x = 32) in;
+void main() {
+	uint slot = gl_GlobalInvocationID.x, listArgs = (waveIndex() & 1) == 0 ? 9u : 11u;
+	if (slot >= min(QCmd[listArgs].x, waveCap())) return;
+	uint at = QI[waveList(waveIndex()) + slot], res = waveResult(waveIndex(), slot);
+	Visible v = VB[perLayer() + slot];
+	if (v.t < 0.0) return;
+	PathRec r = PR[at];
+	ivec2 px;
+	int smp;
+	bool second;
+	recordOwner(at, px, smp, second);
+	pathSeed(px, smp, second);
+	uint flags = r.Path & 255u, bits = recBits(r.Path, r.Info), depth = (bits >> 8) & 255u;
+	if (second) flags |= 256u;
+	gDim = r.Info & 0x3FFu;
+	vec3 o = r.O, d = unpackDir(r.D), Lo = vec3(0.0);
+	vec4 tp = vec4(unpackHalf2x16(r.TP.x), unpackHalf2x16(r.TP.y));
+	vec3 T = tp.rgb;
+	float lastPdf = tp.w, share = recShare(r.Info), hitT = 0.0, emitted = 0.0;
+	if ((flags & (64u | 256u)) == 0u) { flags |= 64u; hitT = min(v.t, 1000.0); }
+	HitPayload hit = visiblePayload(v);
+	hit.d[11] = v.behind;
+	if (unpackHalf2x16(v.behind).y > 0.0) hit.d[12] = packHalf2x16(vec2(1.0, unpackHalf2x16(v.d[14]).x));
+	Surf s = unpackSurface(hit, o, d);
+	s.P = v.P;
+	vec2 cn = unpackHalf2x16(r.Cones);
+	cn.x += cn.y * 0.001 * v.t;
+	bool scattered = (flags & SCATTERED) != 0u, going = false;
+	uint job = 0u;
+	PathRec next = r;
+	do {
+		if (max3(s.emission) > 0.0) {
+			bool counts = (flags & SUPPRESS) == 0u && !(scattered && (F.Quality.z & FLAG_NO_EMISSIVE_LIGHT) != 0);
+			if (counts) {
+				float w = 1.0;
+				if (lastPdf > 0.0) {
+					float lp = emissivePdf(s.inst, s.prim, o, s.P) * categoryOf(depth);
+					if (lp > 0.0) w = powerHeuristic(lastPdf, lp);
+				}
+				w *= scattered || lastPdf > 0.0 ? F.Params.w : 1.0;
+				if ((flags & FOCUSED) != 0u) w *= causticLimit(s.emission * F.Params.w);
+				vec3 k = safe(T * s.emission * (I[s.inst].Light >= 0 ? w * share : w));
+				if (scattered) k = clampLuma(k, F.Params.x); else emitted += max3(k);
+				Lo += k;
+			}
+		}
+		bool mayEnd = (F.Quality.z & FLAG_CACHE) != 0 && (flags & (SCATTERED | SUPPRESS)) == SCATTERED;
+		if (mayEnd && cacheable(s)) {
+			int level;
+			vec3 L;
+			if (v.t > cacheVoxel(o, level) && cacheGet(cacheJitter(s.P, s.Ng), s.Ng, L)) {
+				atomicAdd(QCmd[6].w, 1u);
+				vec3 k = safe(T * L);
+				Lo += depth > 1u ? clampLuma(k, F.Params.x) : k;
+				break;
+			}
+		}
+		lobeProbabilities(s);
+		vec4 u = rnd4();
+		if (int(depth) >= F.Quality.x) break;
+		bool caster = causticsOn() && isCaster(s.inst);
+		if (causticsOn()) causticSeen(s);
+		gFocusing = caster && scattered && focuses(s);
+		gApart = gReuse = false;
+		float category;
+		Jobs J;
+		J.n = 0;
+		directLight(s, (flags & (256u | SCATTERED)) == 256u, J, category);
+		pickJob(J);
+		vec3 cD, cS;
+		gatherCaustics(s, cD, cS);
+		vec3 ck = safe(T * (cD + cS));
+		Lo += scattered ? clampLuma(ck, F.Params.x) : ck;
+		Sample sm = sampleBsdf(s, u);
+		vec3 direct = vec3(0.0);
+		bool leave = false;
+		for (int i = 0; i < J.n; i++) {
+			ShadowJob j = J.j[i];
+			vec3 so = offsetRay(s.P, dot(s.Ng, j.d) >= 0.0 ? s.Ng : -s.Ng);
+			bool colored = false;
+			if (j.tmax >= 0.0) {
+				rayQueryEXT q;
+				rayQueryInitializeEXT(q, uScene, gl_RayFlagsTerminateOnFirstHitEXT, MASK_SHADOW, so, 0.0, j.d, j.tmax);
+				while (rayQueryProceedEXT(q)) colored = true;
+				if (rayQueryGetIntersectionTypeEXT(q, true) != gl_RayQueryCommittedIntersectionNoneEXT) continue;
+			}
+			bool textured = j.inst >= 0 && EL[I[j.inst].Light].Uniform < 0.5;
+			if (colored || textured) {
+				// (one per vertex is kept; when there is no room, or it focuses light, the loop does this vertex again)
+				uint kept = slot;
+				if (gFocusing || job != 0u || !keepJob((colored ? 1u : 0u) | 4u, so, j.d, j.tmax, T * (j.D + j.S), vec3(0.0), j.inst, j.prim, j.bary, kept)) { leave = true; break; }
+				job = kept;
+				continue;
+			}
+			vec3 vis = vec3(1.0);
+			if (j.inst >= 0) { vis = EL[I[j.inst].Light].Color; if (gFocusing) vis *= causticLimit(vis * F.Params.w); }
+			direct += (j.D + j.S) * vis;
+		}
+		if (leave) {
+			// (what was kept stays in its list without an owner: it is never looked at)
+			VB[perLayer() + slot].t = -1.0;
+			QI[atomicAdd(QCmd[0].x, 1u)] = at;
+			return;
+		}
+		if (max3(direct) > 0.0) Lo += clampLuma(safe(T * direct), F.Params.x);
+		if (!sm.ok) break;
+		T *= sm.weight;
+		if (sm.lobe == LOBE_TRANSMIT) {
+			// Refracted light is only found by following it (see the general path)
+			if (scattered) {
+				if (caster) flags = (flags | FOCUSED) & ~SUPPRESS;
+				else if ((F.Quality.z & FLAG_TINTED_SHADOWS) != 0 && (flags & FOCUSED) == 0u) flags |= SUPPRESS;
+			}
+			lastPdf = -1.0;
+			bits = (bits & 0xFFFFFF00u) | RAY_TRANSMISSION | (sm.delta ? RAY_SINGULAR : RAY_GLOSSY);
+			if ((bits >> 28) < 15u) bits += 1u << 28;
+			if (!sm.delta) cn.y = max(cn.y, s.rough * s.rough * 500.0);
+		}
+		else if (sm.lobe == LOBE_SPECULAR) {
+			lastPdf = sm.delta ? -1.0 : sm.pdf;
+			bits = (bits & 0xFFFFFF00u) | RAY_REFLECTION | (sm.delta ? RAY_SINGULAR : RAY_GLOSSY);
+			if (((bits >> 20) & 15u) < 15u) bits += 1u << 20;
+			if (caster && scattered && focuses(s)) flags = (flags | FOCUSED) & ~SUPPRESS;
+			else flags &= ~FOCUSED;
+			if (!sm.delta) { flags &= ~SUPPRESS; if (s.rough > 0.25) flags |= SCATTERED; cn.y = max(cn.y, s.rough * s.rough * 500.0); }
+		}
+		else {
+			lastPdf = sm.pdf;
+			bits = (bits & 0xFFFFFF00u) | RAY_DIFFUSE | (sm.lobe == LOBE_TRANSLUCENT ? RAY_TRANSMISSION : RAY_REFLECTION);
+			if (((bits >> 16) & 15u) < 15u) bits += 1u << 16;
+			flags = (flags | SCATTERED) & ~(SUPPRESS | FOCUSED);
+			cn.y = max(cn.y, 250.0);
+		}
+		depth++;
+		float q = clamp(max3(T), 0.05, 1.0);
+		if (q < 1.0) { if (rnd4().x > q) break; T /= q; }
+		if (max3(T) < 1e-5) break;
+		if (depth > 16u) { VB[perLayer() + slot].t = -1.0; QI[atomicAdd(QCmd[0].x, 1u)] = at; return; }
+		going = true;
+		next = makeRec(offsetRay(s.P, sm.lobe == LOBE_TRANSLUCENT || sm.lobe == LOBE_TRANSMIT ? -s.Ng : s.Ng), sm.L, flags, bits, T, lastPdf, 1.0, cn, gDim);
+		next.Info |= (depth - 1u) << 10;
+	} while (false);
+	// Light that needs materials has an owner now
+	if (job != 0u) QI[waveJobs() + atomicAdd(QCmd[13].x, 1u)] = job;
+	QI[res] = floatBitsToUint(Lo.x); QI[res + 1u] = floatBitsToUint(Lo.y); QI[res + 2u] = floatBitsToUint(Lo.z);
+	QI[res + 3u] = floatBitsToUint(hitT); QI[res + 4u] = floatBitsToUint(emitted);
+	QI[res + 6u] = (r.Path & CH_DIFFUSE) != 0u ? 1u : 0u;
+	uint pix = uint(px.y) * uint(F.Size.x) + uint(px.x);
+	QI[res + 5u] = atomicExchange(QI[waveHeads() + pix], uint(waveIndex()) * waveCap() + slot);
+	if (going) PR[at] = next;
+	else { PR[at].O = vec3(0.0); PR[at].Hit = 0.0; PR[at].TP.x = 0u; PR[at].Info = REC_DONE; }
+}
+)GLSL";
+
+	// Light of a wave that needs materials
+	inline const char* kRaygenWaveJobs = R"GLSL(
+void main() {
+	uint a = jobList() + (QI[waveJobs() + gl_LaunchIDEXT.x] - 1u) * 13u, res = waveResult(waveIndex(), QI[a]), kind = QI[a + 1u];
+	gPixelSeed = hashU(gl_LaunchIDEXT.x + uint(F.Accum.x) * 65537u);
+	gIndex = uint(F.Accum.x + Batch.x);
+	vec3 from = vec3(uintBitsToFloat(QI[a + 2u]), uintBitsToFloat(QI[a + 3u]), uintBitsToFloat(QI[a + 4u])), vis = vec3(1.0);
+	if ((kind & 1u) != 0u) {
+		shadow.T = vec3(1.0);
+		shadow.hit = 1;
+		shadow.seed = hashCombine(gPixelSeed, gIndex * 64u);
+		traceRayEXT(uScene, gl_RayFlagsTerminateOnFirstHitEXT | gl_RayFlagsSkipClosestHitShaderEXT, MASK_SHADOW, 1, 2, 1, from, 0.0, unpackDir(QI[a + 5u]), uintBitsToFloat(QI[a + 6u]), 1);
+		if (shadow.hit != 0) return;
+		vis = shadow.T;
+	}
+	int inst = int(QI[a + 10u]);
+	if (inst >= 0) {
+		EmissiveLight el = EL[I[inst].Light];
+		if (el.Uniform > 0.5) vis *= el.Color;
+		else {
+			query.inst = inst; query.prim = int(QI[a + 11u]); query.bary = unpackUnorm2x16(QI[a + 12u]); query.cone = 0.01; query.from = from; query.value = vec3(0.0);
+			executeCallableEXT(I[inst].Group, 2);
+			vis *= query.value;
+		}
+	}
+	vec3 k = clampLuma(safe(vec3(unpackHalf2x16(QI[a + 7u]), unpackHalf2x16(QI[a + 8u]).x) * vis), F.Params.x);
+	for (int i = 0; i < 3; i++) QI[res + uint(i)] = floatBitsToUint(uintBitsToFloat(QI[res + uint(i)]) + k[i]);
+}
+)GLSL";
+
 	// What every pixel does at the end (see the end of kRaygenMain)
 	inline const char* kFinish = R"GLSL(
 layout(local_size_x = 8, local_size_y = 8) in;
@@ -2508,6 +2780,18 @@ void main() {
 			emitted += uintBitsToFloat(PR[at].TP.x);
 		}
 	if (F.Adapt2.z > 0.5 && VB[pix].t < -1.5) QI[moreHeads() + pix] = 0xFFFFFFFFu;
+	// What the waves found
+	if (F.Adapt3.w > 0.0) {
+		uint cap = waveCap() * uint(F.Adapt3.w);
+		for (uint i = QI[waveHeads() + pix], n = 0u; i < cap && n < 96u; n++) {
+			uint res = waveHeads() + perLayer() + i * 8u;
+			vec4 c = vec4(uintBitsToFloat(QI[res]), uintBitsToFloat(QI[res + 1u]), uintBitsToFloat(QI[res + 2u]), uintBitsToFloat(QI[res + 3u]));
+			if (QI[res + 6u] != 0u) sumD += c; else sumS += c;
+			emitted += uintBitsToFloat(QI[res + 4u]);
+			i = QI[res + 5u];
+		}
+		if (VB[pix].t < -1.5) QI[waveHeads() + pix] = 0xFFFFFFFFu;
+	}
 	addImage(IMG_DIFF, px, sumD);
 	addImage(IMG_SPEC, px, sumS);
 	if (emitted > 0.0) addImage(IMG_EMIT, px, vec4(0.0, 0.0, 0.0, emitted));
@@ -2526,16 +2810,10 @@ const uint EXTRA = 256u;
 void body() {
 #ifdef SPLIT_NEXT
 	uint at = QI[gl_LaunchIDEXT.x];
-	uint inLayer = at % perLayer();
-	int base = Batch.x + int(at / perLayer()), spp = 1;
-	bool second = false;
-	if (at >= moreRecords()) {
-		uint own = QI[morePixels() + at - moreRecords()];
-		inLayer = own & 0xFFFFFFFu;
-		second = (own >> 31) != 0u;
-		base = second ? Batch.x + int((own >> 28) & 7u) : Batch.y + int(own >> 28);
-	}
-	ivec2 px = ivec2(inLayer % uint(F.Size.x), inLayer / uint(F.Size.x));
+	ivec2 px;
+	int base, spp = 1;
+	bool second;
+	recordOwner(at, px, base, second);
 	float emitted = 0.0, firstHit = 0.0;
 #else
 	ivec2 px = ivec2(gl_LaunchIDEXT.xy);
@@ -2624,10 +2902,10 @@ void body() {
 		{
 			PathRec r = PR[at];
 			vec4 tp = vec4(unpackHalf2x16(r.TP.x), unpackHalf2x16(r.TP.y));
-			o = r.O; d = unpackDir(r.D); T = tp.rgb; lastPdf = tp.w; share = recShare(r.Info); cones = r.Cones; bits = recBits(r.Path);
+			o = r.O; d = unpackDir(r.D); T = tp.rgb; lastPdf = tp.w; share = recShare(r.Info); cones = r.Cones; bits = recBits(r.Path, r.Info);
 			flags = r.Path & 255u;
 			if (second) flags |= EXTRA;
-			gDim = r.Info & 0x3FFFu;
+			gDim = r.Info & 0x3FFu;
 			gTMax = r.Hit;
 		}
 		for (int seg = 1; seg < F.Quality.x + 24; seg++) {
