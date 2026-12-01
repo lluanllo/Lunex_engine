@@ -49,7 +49,7 @@ namespace Lunex {
 		int m_StressStep = 0, m_Settle = 60, m_Rows = 0;
 		PathTracerConfig m_Settings;                  // of the project: given back at the end
 		std::vector<float> m_Frames;
-		std::string m_Csv;
+		std::string m_Csv, m_FrameLog;
 	};
 
 }

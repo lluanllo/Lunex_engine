@@ -63,6 +63,7 @@ namespace Lunex {
 		bool  FilterTaa = true;
 		bool  FilterDirect = true;        // light of sun, point and spot lights apart from the rest: sharp shadows
 		bool  FilterThrough = true;       // behind clean glass and in mirrors the filter works on what is seen there
+		int   FilterVersion = 2;          // 1 = the first one, 2 = the same filter with fewer reads
 		bool  FilterWide = false;         // 5 x 5 taps per wavelet pass instead of 3 x 3
 		int   FilterPasses = 4;
 		bool  StrictHistory = true;       // history only of the same object and plane
@@ -78,7 +79,7 @@ namespace Lunex {
 		X(MaxBounces) X(RealtimeBounces) X(SamplesPerPixel) X(MaxSamples) X(RenderScale) X(MovingScale) X(Denoise) X(Progressive) X(ClampIndirect) \
 		X(TintedShadows) X(SunAngle) X(LightRadius) X(InvocationReorder) X(ReorderPolicy) X(SkipStillTlas) X(OpacityMicromaps) X(RefitLimit) X(RefineSlivers) X(SplitPaths) X(SplitBatch) X(SplitShare) X(TraversalProbe) X(DebugView) \
 		X(FilterTemporal) X(FilterReproject) X(FilterReject) X(FilterSpatial) X(FilterVariance) X(FilterTaa) X(FilterThrough) X(FilterDirect) X(CountRays) X(FilterDetail) \
-		X(FilterWide) X(FilterPasses) X(StrictHistory) X(AntiLag) X(AntiLagThreshold) X(HistoryFrames) \
+		X(FilterVersion) X(FilterWide) X(FilterPasses) X(StrictHistory) X(AntiLag) X(AntiLagThreshold) X(HistoryFrames) \
 		X(LightTree) X(OneShadowRay) X(ReuseDirect) X(Caustics) X(CausticPhotons) X(CausticRadius) X(CausticLimit) X(RadianceCache) X(CacheWhenStill) X(CacheSkipShading) X(CacheVoxelPixels) X(CacheMinSamples) X(CacheHistory)
 
 	inline bool SetPathTracerField(PathTracerConfig& c, const std::string& name, float value) {

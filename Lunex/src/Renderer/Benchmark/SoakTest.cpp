@@ -8,6 +8,7 @@
 #include "Log/Log.h"
 #include "Renderer/PostProcess/PostProcessRenderer.h"
 #include "Renderer/Vulkan/VulkanSceneRenderer.h"
+#include "RHI/Vulkan/VulkanContext.h"
 #include "Scene/Components.h"
 #include "Scene/Entity.h"
 #include "Scene/Scene.h"
@@ -38,6 +39,7 @@ namespace Lunex {
 		m_Csv = "time,playing,fps,frame_p50,frame_p95,frame_p99,frame_max,pt_ms,trace_ms,blas_ms,samples,ram_mb,handles,video_mb,budget_mb,path_mb,entities,bodies,contacts,meshes,voices\n";
 		std::ofstream(m_Output / "soak.csv") << m_Csv;
 		std::ofstream(m_Output / "events.txt") << "";
+		std::ofstream(m_Output / "frames.csv") << "time,frame,fence,acquire,submit,present,immediate,immediates,uploads\n";
 		m_Active = true;
 		return true;
 	}
@@ -70,6 +72,8 @@ namespace Lunex {
 			at(0.5f), at(0.95f), at(0.99f), m_Frames.empty() ? 0.0f : m_Frames.back(), p.Blas + p.Tlas + p.Trace + p.Cache + p.Caustics + p.Temporal + p.Atrous + p.Resolve, p.Trace, p.Blas, s.PathSamples, ram, handles, p.VideoMB, p.BudgetMB, p.PathMB,
 			entities, world ? world->GetNumRigidBodies() : 0, world ? world->GetNumManifolds() : 0, s.Meshes, static_cast<int>(AudioEngine::GetVoices().size()));
 		std::ofstream(m_Output / "soak.csv", std::ios::app) << line;
+		std::ofstream(m_Output / "frames.csv", std::ios::app) << m_FrameLog;
+		m_FrameLog.clear();
 		// What the frame is spent on, now and then
 		if (m_Rows++ % 20 == 5) {
 			std::ofstream profile(m_Output / "profile.csv", std::ios::app);
@@ -107,6 +111,14 @@ namespace Lunex {
 		m_Time += seconds;
 		m_Second += seconds;
 		m_Frames.push_back(seconds * 1000.0f);
+		{
+			const auto& ft = RHI::Vk::VulkanContext::Get().GetFrameTimes();
+			
+			char line[160];
+			snprintf(line, sizeof(line), "%.3f,%.2f,%.2f,%.2f,%.2f,%.2f,%.2f,%u,%u\n", m_Time, seconds * 1000.0f, ft.Fence, ft.Acquire, ft.Submit, ft.Present, ft.Immediate, ft.Immediates, ft.Uploads);
+			
+			m_FrameLog += line;
+		}
 		if (m_Second >= 1.0f) Row(scene);
 		if (m_ImageEvery > 0.0f && m_Time >= m_NextImage) {
 			m_NextImage += m_ImageEvery;

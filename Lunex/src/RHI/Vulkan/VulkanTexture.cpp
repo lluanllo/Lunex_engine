@@ -165,7 +165,7 @@ namespace Lunex::RHI::Vk {
 		const VkImage image = m_Image;
 		const VkImageAspectFlags aspect = AspectOf(m_Desc.Format);
 		const bool clearable = !RHI::IsCompressedFormat(m_Desc.Format);
-		ctx.ImmediateSubmit([&](VkCommandBuffer cmd) {
+		ctx.QueueUpload([&](VkCommandBuffer cmd) {
 			TransitionImage(cmd, image, aspect, VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL);
 			if (clearable) {
 				VkImageSubresourceRange range{ aspect, 0, VK_REMAINING_MIP_LEVELS, 0, 1 };
@@ -173,7 +173,7 @@ namespace Lunex::RHI::Vk {
 				else { VkClearColorValue v{}; vkCmdClearColorImage(cmd, image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, &v, 1, &range); }
 			}
 			TransitionImage(cmd, image, aspect, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, ready);
-		});
+		}, nullptr);
 		m_Layout = ready;
 	}
 
@@ -233,7 +233,7 @@ namespace Lunex::RHI::Vk {
 		const VkImage image = m_Image;
 		const VkImageAspectFlags aspect = AspectOf(m_Desc.Format);
 		const VkImageLayout prev = m_Layout;
-		ctx.ImmediateSubmit([&](VkCommandBuffer cmd) {
+		ctx.QueueUpload([&](VkCommandBuffer cmd) {
 			TransitionImage(cmd, image, aspect, prev, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL);
 			VkBufferImageCopy copy{};
 			copy.imageSubresource = { aspect, mip, 0, 1 };
@@ -241,10 +241,8 @@ namespace Lunex::RHI::Vk {
 			copy.imageExtent = { w, h, 1 };
 			vkCmdCopyBufferToImage(cmd, staging, image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &copy);
 			TransitionImage(cmd, image, aspect, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, prev == VK_IMAGE_LAYOUT_UNDEFINED ? VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL : prev);
-		});
+		}, [dev = ctx.GetDevice(), staging, mem] { vkDestroyBuffer(dev, staging, nullptr); VulkanContext::Get().Free(mem); }, size);
 		if (m_Layout == VK_IMAGE_LAYOUT_UNDEFINED) m_Layout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
-		vkDestroyBuffer(ctx.GetDevice(), staging, nullptr);
-		ctx.Free(mem);
 	}
 
 	void VulkanTexture2D::SetData(const void* data, uint64_t size, const TextureRegion& region) {
@@ -293,7 +291,7 @@ namespace Lunex::RHI::Vk {
 		const uint32_t mips = m_Desc.MipLevels;
 		int32_t w = static_cast<int32_t>(m_Desc.Width), h = static_cast<int32_t>(m_Desc.Height);
 		const VkImageLayout layout = m_Layout;
-		ctx.ImmediateSubmit([&](VkCommandBuffer cmd) {
+		ctx.QueueUpload([&](VkCommandBuffer cmd) {
 			TransitionImage(cmd, image, VK_IMAGE_ASPECT_COLOR_BIT, layout, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL);
 			for (uint32_t i = 1; i < mips; i++) {
 				VkImageMemoryBarrier2 b{ VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER_2 };
@@ -334,7 +332,7 @@ namespace Lunex::RHI::Vk {
 			dep.imageMemoryBarrierCount = 2;
 			dep.pImageMemoryBarriers = b;
 			vkCmdPipelineBarrier2(cmd, &dep);
-		});
+		}, nullptr);
 		m_Layout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
 	}
 

@@ -2354,6 +2354,7 @@ vec3 lnx_rotate_axis(vec3 v, vec3 axis, float angle) {
 		out.Emissive = HasEmission(graph);
 		out.UsesAlpha = gen.m_PartialAlpha;
 		out.Transmissive = gen.m_Transmission;
+		out.Straight = gen.Body().find(".Refract = 0.0") != std::string::npos || !out.Functions.empty();
 		out.UsesTime = gen.Body().find("u_GraphParams[0]") != std::string::npos;
 
 		{

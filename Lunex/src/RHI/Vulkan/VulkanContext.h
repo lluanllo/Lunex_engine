@@ -42,6 +42,9 @@ namespace Lunex::RHI::Vk {
 		bool IsValid() const { return Memory != VK_NULL_HANDLE; }
 	};
 
+	// Where the CPU time of a frame went (ms)
+	struct FrameTimes { float Fence = 0.0f, Acquire = 0.0f, Submit = 0.0f, Present = 0.0f, Immediate = 0.0f; uint32_t Immediates = 0, Uploads = 0; };
+
 	struct FrameData {
 		VkCommandPool Pool = VK_NULL_HANDLE;
 		VkCommandBuffer Cmd = VK_NULL_HANDLE;
@@ -63,6 +66,7 @@ namespace Lunex::RHI::Vk {
 		bool BeginFrame();
 		// Records `renderUI` into the swapchain image, submits and presents.
 		void EndFrame(const std::function<void(VkCommandBuffer)>& renderUI);
+		const FrameTimes& GetFrameTimes() const { return m_LastTimes; }   // of the last frame
 		bool IsFrameActive() const { return m_FrameActive; }
 		VkCommandBuffer GetCommandBuffer() const { return m_Frames[m_FrameIndex].Cmd; }
 		uint32_t GetFrameIndex() const { return m_FrameIndex; }
@@ -73,6 +77,9 @@ namespace Lunex::RHI::Vk {
 
 		// ---- Work outside the frame ----
 		void ImmediateSubmit(const std::function<void(VkCommandBuffer)>& record);
+		// Work (uploads) that goes to the GPU with the next frame, before anything of it, without waiting. `release`: once the
+		// GPU is done (staging buffers); bytes: of staging memory, many of them are sent at once
+		void QueueUpload(const std::function<void(VkCommandBuffer)>& record, std::function<void()> release, uint64_t bytes = 0);
 		// Destroy after the GPU is done with the current frame
 		void DeferDelete(std::function<void()> fn);
 		void WaitIdle();
@@ -156,6 +163,14 @@ namespace Lunex::RHI::Vk {
 		bool m_SwapchainDirty = false;
 		bool m_VSync = true;
 
+		// Uploads waiting for the next submit
+		VkCommandBuffer BeginUploads();
+		static void EndUploads(VkCommandBuffer cmd);
+		void SubmitAndWait(VkCommandBuffer cmd);
+		VkCommandBuffer m_Uploads = VK_NULL_HANDLE;
+		std::vector<std::function<void()>> m_UploadReleases;
+		uint64_t m_UploadBytes = 0;
+		FrameTimes m_Times, m_LastTimes;
 		FrameData m_Frames[kFramesInFlight];
 		// Deferred deletions tagged with the frame number they were requested in: any thread may
 		// add one, and one requested between frames (or in a skipped frame) still waits for every

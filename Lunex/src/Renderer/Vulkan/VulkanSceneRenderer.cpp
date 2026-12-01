@@ -1281,12 +1281,10 @@ void main() {
 			Buffer staging = CreateBuffer(size, VK_BUFFER_USAGE_TRANSFER_SRC_BIT, VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT);
 			std::memcpy(staging.Memory.Mapped, data, size);
 			Buffer gpu = CreateBuffer(size, usage | VK_BUFFER_USAGE_TRANSFER_DST_BIT, VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT);
-			ctx.ImmediateSubmit([&](VkCommandBuffer cmd) {
+			ctx.QueueUpload([&](VkCommandBuffer cmd) {
 				VkBufferCopy copy{ 0, 0, size };
 				vkCmdCopyBuffer(cmd, staging.Handle, gpu.Handle, 1, &copy);
-			});
-			vkDestroyBuffer(ctx.GetDevice(), staging.Handle, nullptr);
-			ctx.Free(staging.Memory);
+			}, [dev = ctx.GetDevice(), h = staging.Handle, m = staging.Memory] { vkDestroyBuffer(dev, h, nullptr); VulkanContext::Get().Free(m); }, size);
 			return gpu;
 		}
 
@@ -3362,6 +3360,7 @@ void main() {
 				if (mainView) { stats.Meshes = ts.Instances; stats.Triangles = ts.Triangles; stats.PathSamples = ts.Samples; stats.PathCompiling = ts.Compiling; stats.PathTraced = true;
 					stats.Path = { ts.BlasMs, ts.TlasMs, ts.TraceMs, ts.CacheMs, ts.CausticsMs, ts.TemporalMs, ts.AtrousMs, ts.ResolveMs, ts.RadianceRays, ts.ShadowRays, ts.SubsurfaceRays, ts.Callables, ts.Paths, ts.Bounces, ts.SavedRays, { ts.ProbeMs[0], ts.ProbeMs[1], ts.ProbeMs[2] }, ts.Arm, ts.Switches, ts.Rebuilds };
 					for (int i = 0; i < 6; i++) stats.Path.Stage[i] = ts.StageMs[i];
+					for (int i = 0; i < 12; i++) stats.Path.Filter[i] = ts.FilterMs[i];
 					stats.Path.Batches = ts.Batches;
 					stats.Path.PathMB = static_cast<float>(ts.PathBytes) / 1048576.0f;
 					uint64_t used = 0, budget = 0;
