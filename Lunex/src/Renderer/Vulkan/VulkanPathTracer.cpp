@@ -386,6 +386,10 @@ namespace Lunex {
 		VkPipeline Detect2Pipe = VK_NULL_HANDLE, DetectSumPipe = VK_NULL_HANDLE, Temporal2Pipe = VK_NULL_HANDLE, Atrous2Pipe[4] = {}, Direct2Pipe = VK_NULL_HANDLE;   // second version of the filter (wavelet: steps 1, 2, 4, any)
 		Buf CacheKeys, CacheAcc, CacheData;
 		bool CacheClear = true;
+		// Is the cache worth its time? (what it saves less what it takes, smoothed; frames it has been looked at; until when it rests, for how long)
+		float CacheGain = 0.0f;
+		uint32_t CacheLooked = 0, CacheRestFor = 900;
+		uint64_t CacheRest = 0;
 		Buf PhotonHeads, Photons;
 		Buf PathRecs, PathQueue, PathVisible;
 		std::vector<float> Sobol;            // points of every byte of the index (see rnd4), at the start of EnvCdf
@@ -510,6 +514,7 @@ namespace Lunex {
 			Buf TlasStorage, TlasScratch;
 			VkQueryPool Times = VK_NULL_HANDLE;
 			bool Seconds = false;
+			bool CacheUsed = false;
 			float Adapted = 0.0f, AdaptedPixels = 0.0f;   // paths more per pixel that were asked for
 			bool TimesPending = false, CountersPending = false, Probed = false;
 			uint32_t Batches = 0;
@@ -1208,6 +1213,9 @@ namespace Lunex {
 			v.FrameIndex = 0;
 		}
 		m->CacheClear = true;
+		m->CacheRest = 0;
+		m->CacheLooked = 0;
+		m->CacheRestFor = 900;
 	}
 	bool VulkanPathTracer::LensResolved(uint32_t view) const { return m && view < kMaxViews && m->Views[view].LensResolved; }
 	void VulkanPathTracer::ResetView(uint32_t view) {
@@ -1444,6 +1452,21 @@ namespace Lunex {
 			const uint32_t* c = static_cast<const uint32_t*>(slot.CountersRead.Memory.Mapped) + 128;
 			v.SecondPaths = std::max(static_cast<float>(c[15] - std::min(c[11], c[15])), v.SecondPaths * 0.98f);
 			v.Ways = std::max(static_cast<float>(c[3]), v.Ways * 0.98f);   // (wanted, also what did not fit)
+			if (in.View == 0 && slot.CacheUsed && m_Stats.Batches > 0) {
+				// Rays that ended in it, each as long as the ones that did not take
+				const float rounds = static_cast<float>(m_Stats.Batches), perRay = m_Stats.StageMs[6] / std::max(static_cast<float>(c[0]) * rounds, 1000.0f);
+				const float gain = static_cast<float>(c[27]) * rounds * perRay - m_Stats.CacheMs;
+				if (++r.CacheLooked > 40) {
+					r.CacheGain = r.CacheLooked == 41 ? gain : r.CacheGain + (gain - r.CacheGain) * 0.1f;
+					if (r.CacheLooked > 80 && r.CacheGain < 0.0f && cfg.CacheAuto) {
+						r.CacheRest = r.Tick + r.CacheRestFor;
+						r.CacheRestFor = std::min(r.CacheRestFor * 2, 7200u);
+						r.CacheLooked = 0;
+						r.CacheClear = true;
+					}
+					else if (r.CacheGain > 0.5f) r.CacheRestFor = 900;
+				}
+			}
 			v.LightJobs = std::max(static_cast<float>(c[19]), v.LightJobs * 0.98f);
 		}
 		if (in.View == 0) m_Stats.MoreSamples = 0.0f;
@@ -1744,6 +1767,14 @@ namespace Lunex {
 					}
 					if (sum > 0.0) for (float& c : cdf) c = static_cast<float>(c / sum);
 					if (!cdf.empty()) cdf.back() = 1.0f;
+					// Where the search of every part starts
+					const size_t triangleCount = cdf.size();
+					cdf.resize(triangleCount * 2);
+					for (size_t k = 0, at = 0; k < triangleCount; k++) {
+						while (at + 1 < triangleCount && cdf[at] < static_cast<float>(k) / static_cast<float>(triangleCount)) at++;
+						const int start = static_cast<int>(at);
+						std::memcpy(&cdf[triangleCount + k], &start, 4);
+					}
 					e.Area = static_cast<float>(sum);
 					e.Cdf = Upload(cdf.data(), cdf.size() * sizeof(float), VK_BUFFER_USAGE_STORAGE_BUFFER_BIT);
 				}
@@ -1947,7 +1978,7 @@ namespace Lunex {
 		if (!accumulate) v.Accumulated = 0;
 		const uint32_t spp = static_cast<uint32_t>(std::clamp(cfg.SamplesPerPixel, 1, 16));
 		const bool done = accumulate && v.Accumulated >= static_cast<uint32_t>(std::max(cfg.MaxSamples, 16));
-		const bool useCache = cfg.RadianceCache && (!accumulate || cfg.CacheWhenStill) && in.Projection[3][3] < 0.5f;
+		const bool useCache = cfg.RadianceCache && (!cfg.CacheAuto || r.Tick >= r.CacheRest) && (!accumulate || cfg.CacheWhenStill) && in.Projection[3][3] < 0.5f;
 		const bool through = cfg.FilterThrough && cfg.Denoise && !accumulate && cfg.DebugView == 0 && in.Projection[3][3] < 0.5f;
 		const bool direct = cfg.FilterDirect && cfg.Denoise && !accumulate && !debug && in.PunctualCount > 0 && in.Projection[3][3] < 0.5f;
 		const bool reuse = cfg.ReuseDirect && cfg.Denoise && !accumulate && !debug && in.Projection[3][3] < 0.5f &&
@@ -1978,6 +2009,7 @@ namespace Lunex {
 		const bool chain = seconds && cfg.SplitChain && cfg.FilterThrough && cfg.DebugView == 0;
 		const bool one = seconds && cfg.SplitOne && !adaptive && r.SplitArgsPipe;
 		slot.Seconds = seconds && !done;
+		slot.CacheUsed = useCache && !done;
 		slot.AdaptedPixels = static_cast<float>(W) * static_cast<float>(H);
 		uint32_t batch = 1;
 		VkDeviceSize extra = 0, ways = 0, jobs = 0;   // records of the paths that only some pixels take, of the ways through glass

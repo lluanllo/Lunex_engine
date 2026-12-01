@@ -42,7 +42,7 @@ layout(buffer_reference, scalar, buffer_reference_align = 4) readonly buffer Ver
 layout(buffer_reference, scalar, buffer_reference_align = 4) readonly buffer IndexRef { uvec3 i[]; };
 // Aligned: a vec4 is one load, not four
 layout(buffer_reference, std430, buffer_reference_align = 16) readonly buffer ParamRef { vec4 v[]; };
-layout(buffer_reference, scalar, buffer_reference_align = 4) readonly buffer CdfRef { float c[]; };
+layout(buffer_reference, scalar, buffer_reference_align = 4) readonly buffer CdfRef { float c[]; };   // of the triangles; then, for as many equal parts of [0, 1), where the search starts (integers)
 
 struct Instance {
 	mat4 Model; mat4 ModelInv; mat4 PrevModel;
@@ -836,6 +836,8 @@ void tickFlush(int base, uint seed) {
 	uint k = seed * 2654435769u;
 	for (int i = 0; i < 12; i++) { k = k * 747796405u + 2891336453u; if (gTk[i] != 0u) atomicAdd(Cnt[base + i], (gTk[i] + (k >> 22)) >> 10); }
 	atomicAdd(Cnt[base + 12], 1u);
+	if (gTk[13] != 0u) atomicAdd(Cnt[base + 13], gTk[13]);   // rays
+	if (gTk[14] != 0u) atomicAdd(Cnt[base + 14], gTk[14]);   // ended in the cache
 }
 #else
 #define TADD(i, t)
@@ -1226,6 +1228,14 @@ float nodeImportance(int n, vec3 from) {
 	vec3 v = from - s.xyz;
 	return LN[n].Power / max(max(dot(v, v), s.w), 1e-6);
 }
+float gCut[16];          // importance of the boxes from a point that several samples share (gCutCount 0: not known)
+int gCutCount = 0;
+int findTriangle(CdfRef cdf, int count, float x) {
+	int part = clamp(int(x * float(count)), 0, count - 1);
+	int lo = floatBitsToInt(cdf.c[count + part]), hi = part + 1 < count ? floatBitsToInt(cdf.c[count + part + 1]) : count - 1;
+	while (lo < hi) { int mid = (lo + hi) >> 1; if (cdf.c[mid] < x) lo = mid + 1; else hi = mid; }
+	return lo;
+}
 int pickEmissive(vec3 from, float x, out float prob) {
 	if ((F.Quality.z & FLAG_LIGHT_TREE) == 0) {
 		int lo = 0, hi = F.Counts.y - 1;
@@ -1237,7 +1247,7 @@ int pickEmissive(vec3 from, float x, out float prob) {
 	int cut = int(F.Caustic2.z), n = cut - 1;
 	float sum = 0.0, chosen = 0.0;
 	for (int i = 0; i < cut; i++) {
-		float w = nodeImportance(i, from);
+		float w = i < gCutCount ? gCut[i] : nodeImportance(i, from);
 		sum += w;
 		float p = w / max(sum, 1e-30);
 		if (x < p) { n = i; chosen = w; x /= p; }
@@ -1271,9 +1281,12 @@ float emissiveProb(int light, vec3 from) {
 	return prob;
 }
 // Density (solid angle from `from`) of choosing this point of an emissive triangle
+float trianglePdf(Instance o, int prim, vec3 from, vec3 P, float prob);
 float emissivePdf(int inst, int prim, vec3 from, vec3 P) {
-	Instance o = I[inst];
-	if (o.Light < 0) return 0.0;
+	if (I[inst].Light < 0) return 0.0;
+	return trianglePdf(I[inst], prim, from, P, emissiveProb(I[inst].Light, from));
+}
+float trianglePdf(Instance o, int prim, vec3 from, vec3 P, float prob) {
 	float tri = o.Cdf.c[prim] - (prim > 0 ? o.Cdf.c[prim - 1] : 0.0);
 	vec3 p0, p1, p2;
 	emissiveTriangle(o, prim, p0, p1, p2);
@@ -1282,7 +1295,7 @@ float emissivePdf(int inst, int prim, vec3 from, vec3 P) {
 	vec3 v = P - from;
 	float d2 = dot(v, v);
 	float c = abs(dot(n / max(area2, 1e-20), v)) / sqrt(max(d2, 1e-20));
-	return emissiveProb(o.Light, from) * tri * d2 / max(0.5 * area2 * c, 1e-12);
+	return prob * tri * d2 / max(0.5 * area2 * c, 1e-12);
 }
 float powerHeuristic(float a, float b) { float a2 = a * a; return a2 / max(a2 + b * b, 1e-20); }
 
@@ -1390,8 +1403,7 @@ void directLight(Surf s, bool all, inout Jobs J, out float categoryProb) {
 		float chosenProb;
 		EmissiveLight el = EL[pickEmissive(s.P, v.x, chosenProb)];
 		Instance o = I[el.Instance];
-		int tl = 0, th = int(el.Triangles) - 1;
-		while (tl < th) { int mid = (tl + th) >> 1; if (o.Cdf.c[mid] < v.y) tl = mid + 1; else th = mid; }
+		int tl = findTriangle(o.Cdf, int(el.Triangles), v.y);
 		vec3 p0, p1, p2;
 		emissiveTriangle(o, tl, p0, p1, p2);
 		float r = sqrt(v.z);
@@ -1402,7 +1414,7 @@ void directLight(Surf s, bool all, inout Jobs J, out float categoryProb) {
 		d /= max(dist, 1e-6);
 		Eval e = evalBsdf(s, d, false);
 		if (gReuse) e.diff = vec3(0.0);
-		float pdf = emissivePdf(el.Instance, tl, s.P, q);
+		float pdf = trianglePdf(o, tl, s.P, q, chosenProb);
 		if (pdf > 0.0 && max3(e.diff + e.spec) > 0.0 && !(el.Instance == s.inst && tl == s.prim)) {
 			float k = powerHeuristic(pdf * categoryProb, e.pdf) / pdf * scale * F.Params.w;
 			addJob(J, d, max(dist * 0.9995 - 1e-4, 0.0), e.diff * k, e.spec * k, el.Instance, tl, b);
@@ -1637,6 +1649,8 @@ void trace(vec3 o, vec3 d, uint kind, float cone, float spread, bool first, bool
 	payload.d[26] = 0u;
 	traceIt(o, d, kind, cone, spread, first, useCache);
 	gTk[1] += TNOW() - t0;
+	gTk[13]++;
+	if (gCached) gTk[14]++;
 	gTk[2] += payload.d[26];
 #else
 	traceIt(o, d, kind, cone, spread, first, useCache);
@@ -1889,7 +1903,7 @@ void body() {
 					gIndex = uint(F.Accum.x + Batch.x + int(gl_GlobalInvocationID.z));
 					gDim = r.Info & 0x3FFFu;
 					vec3 P = o + d * t;
-					if (cacheGet(cacheJitter(P, n), n, L)) { done = true; k = safe(tp.rgb * L); }
+					if (cacheGet(cacheJitter(P, n), n, L)) { done = true; k = safe(tp.rgb * L); atomicAdd(QCmd[6].w, 1u); }
 				}
 			}
 		}
@@ -2244,6 +2258,10 @@ void body() {
 	cone = behind ? unpackHalf2x16(way.Cones) : unpackHalf2x16(packHalf2x16(cone));
 	bool apart = !behind && (F.Quality.z & FLAG_DIRECT) != 0;
 	uint rest = 0u, kept = 0u;
+	if (samples > 1 && (F.Quality.z & FLAG_LIGHT_TREE) != 0 && F.Counts.y > 0) {
+		gCutCount = min(int(F.Caustic2.z), 16);
+		for (int i = 0; i < gCutCount; i++) gCut[i] = nodeImportance(i, s.P);
+	}
 	for (int k = 0; k < samples; k++) {
 		pathSeed(px, Batch.x + k, false);
 		gDim = 1u;
@@ -2635,6 +2653,9 @@ void body() {
 #endif
 			}
 			if (gCached) {
+#ifdef SPLIT_NEXT
+				atomicAdd(QCmd[6].w, 1u);
+#endif
 				vec3 k = safe(T * gCachedL);
 				Lo += depth > 1u ? clampLuma(k, F.Params.x) : k;
 				break;
@@ -2780,6 +2801,9 @@ void body() {
 				bool known = payload.t > cacheVoxel(o, level) && cacheGet(cacheJitter(s.P, s.Ng), s.Ng, L);
 				TADD(9, tk);
 				if (known) {
+#ifdef SPLIT_NEXT
+					atomicAdd(QCmd[6].w, 1u);
+#endif
 					COUNT(cSaved);
 					vec3 k = safe(T * L);
 					Lo += depth > 1u ? clampLuma(k, F.Params.x) : k;

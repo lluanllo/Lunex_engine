@@ -55,6 +55,7 @@ namespace Lunex {
 		// Radiance cache: paths end in what is already known about a surface
 		bool  RadianceCache = true;       // while something moves: a still image converges without it (exact)
 		bool  CacheWhenStill = false;
+		bool  CacheAuto = true;           // used only where it saves more time than it takes (measured)
 		bool  CacheSkipShading = true;    // surfaces found in the cache do not run their material (needs reordering)
 		float CacheVoxelPixels = 24.0f;   // size of a cell on screen
 		int   CacheMinSamples = 16;       // to trust a cell
@@ -86,7 +87,7 @@ namespace Lunex {
 		X(TintedShadows) X(SunAngle) X(LightRadius) X(InvocationReorder) X(ReorderPolicy) X(SkipStillTlas) X(OpacityMicromaps) X(RefitLimit) X(RefineSlivers) X(SplitPaths) X(SplitBatch) X(SplitShare) X(SplitSeconds) X(SplitChain) X(SplitJobs) X(SplitOne) X(TraversalProbe) X(DebugView) \
 		X(FilterTemporal) X(FilterReproject) X(FilterReject) X(FilterSpatial) X(FilterVariance) X(FilterTaa) X(FilterThrough) X(FilterDirect) X(CountRays) X(FilterDetail) \
 		X(FilterVersion) X(FilterWide) X(FilterPasses) X(StrictHistory) X(AntiLag) X(AntiLagThreshold) X(HistoryFrames) \
-		X(LightTree) X(OneShadowRay) X(ReuseDirect) X(Caustics) X(CausticPhotons) X(CausticRadius) X(CausticLimit) X(RadianceCache) X(CacheWhenStill) X(CacheSkipShading) X(CacheVoxelPixels) X(CacheMinSamples) X(CacheHistory)
+		X(LightTree) X(OneShadowRay) X(ReuseDirect) X(Caustics) X(CausticPhotons) X(CausticRadius) X(CausticLimit) X(RadianceCache) X(CacheWhenStill) X(CacheAuto) X(CacheSkipShading) X(CacheVoxelPixels) X(CacheMinSamples) X(CacheHistory)
 
 	inline bool SetPathTracerField(PathTracerConfig& c, const std::string& name, float value) {
 		#define LNX_X(f) if (name == #f) { c.f = static_cast<decltype(c.f)>(value); return true; }
