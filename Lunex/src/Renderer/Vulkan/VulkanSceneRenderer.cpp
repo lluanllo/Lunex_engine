@@ -3362,6 +3362,7 @@ void main() {
 					for (int i = 0; i < 6; i++) stats.Path.Stage[i] = ts.StageMs[i];
 					for (int i = 0; i < 12; i++) stats.Path.Filter[i] = ts.FilterMs[i];
 					stats.Path.Batches = ts.Batches;
+					stats.Path.MoreSamples = ts.MoreSamples;
 					stats.Path.PathMB = static_cast<float>(ts.PathBytes) / 1048576.0f;
 					uint64_t used = 0, budget = 0;
 					ctx.GetVideoMemory(used, budget);

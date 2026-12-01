@@ -76,6 +76,8 @@ layout(set = 0, binding = 1, std430) readonly buffer FrameData {
 	vec4 Out;          // size of the final image (the traced one may be smaller), 1 / size
 	vec4 Caustic;      // photons: radius (0 = none this frame), 1 / cell, how many, light the paths keep
 	vec4 Caustic2;     // light + object pairs, reservoirs of the last frame valid
+	vec4 Adapt;        // more paths of a pixel: per unit of error, at most (0 = off), first index of their sequence, history valid
+	vec4 Adapt2;       // records of those paths
 } F;
 vec3 pixelRay(vec2 p) { return normalize(F.Ray0.xyz + F.RayDX.xyz * p.x + F.RayDY.xyz * p.y); }
 vec3 prevPixelRay(vec2 p) { return normalize(F.PrevRay0.xyz + F.PrevRayDX.xyz * p.x + F.PrevRayDY.xyz * p.y); }
@@ -90,15 +92,15 @@ layout(set = 0, binding = 24, scalar) readonly buffer LightTreeB { LightNode LN[
 layout(set = 0, binding = 6) uniform sampler2D uEnv;
 layout(set = 0, binding = 7, scalar) readonly buffer EnvB { float EnvCdf[]; };   // (after the table of random numbers)
 const int ENV_AT = 1536;   // marginal (h), conditional rows (w each), density of every texel, where the searches start (marginal, rows)
-layout(set = 0, binding = 8) uniform image2D uImg[40];
-layout(set = 0, binding = 9) uniform sampler2D uTexImg[40];
+layout(set = 0, binding = 8) uniform image2D uImg[44];
+layout(set = 0, binding = 9) uniform sampler2D uTexImg[44];
 layout(set = 1, binding = 0) uniform sampler2D uTextures[];
 
 const int IMG_DIFF = 0, IMG_SPEC = 1, IMG_EMIT = 2, IMG_DALB = 3, IMG_SALB = 4, IMG_GUIDE0 = 5, IMG_GUIDE1 = 6, IMG_MOTION = 7;
 const int IMG_DHIST0 = 8, IMG_DHIST1 = 9, IMG_SHIST0 = 10, IMG_SHIST1 = 11, IMG_MOM0 = 12, IMG_MOM1 = 13;
 const int IMG_DFIL0 = 14, IMG_DFIL1 = 15, IMG_SFIL0 = 16, IMG_SFIL1 = 17, IMG_ACCUM = 18, IMG_TAA0 = 19, IMG_TAA1 = 20, IMG_OUT = 21, IMG_AUX = 22;
 const int IMG_STAT0 = 23, IMG_FASTD0 = 25, IMG_FASTS0 = 27, IMG_CHANGED = 29, IMG_CHANGES = 30, IMG_COMP = 31;
-const int IMG_SUN = 32, IMG_SUNH0 = 33, IMG_SUNH1 = 34, IMG_SUNF = 35, IMG_FG = 36, IMG_CHANGE = 37, IMG_BOOK0 = 38, IMG_BOOK1 = 39;   // diffuse light straight from sun, point and spot lights: almost no noise, its own short filter
+const int IMG_SUN = 32, IMG_SUNH0 = 33, IMG_SUNH1 = 34, IMG_SUNF = 35, IMG_FG0 = 36, IMG_FG1 = 37, IMG_CHANGE = 38, IMG_BOOK0 = 39, IMG_BOOK1 = 40;   // diffuse light straight from sun, point and spot lights: almost no noise, its own short filter
 
 float luma(vec3 c) { return dot(c, vec3(0.2126, 0.7152, 0.0722)); }
 float max3(vec3 c) { return max(c.r, max(c.g, c.b)); }
@@ -1587,7 +1589,16 @@ void trace(vec3 o, vec3 d, uint kind, float cone, float spread, bool first, bool
 
 	inline const char* kPathCommon = R"GLSL(
 const uint PRIMARY = 1u, SUPPRESS = 2u, SCATTERED = 4u, IN_VOLUME = 8u, CH_DIFFUSE = 16u, CH_SPECULAR = 32u, FOCUSED = 128u;   // FOCUSED: light found now comes through a caster
-void pathSeed(ivec2 px, int smp, bool extra) { gPixelSeed = hashU(uint(px.x) + uint(px.y) * 65537u + (extra ? 0x3C6EF372u : 0u)); gIndex = uint(F.Accum.x + smp); }
+// (the samples that only some pixels take have a sequence of their own, three points per frame: a stride of two or
+// four of the same one would always fall in the same part of it)
+void pathSeed(ivec2 px, int smp, bool extra) {
+	gPixelSeed = hashU(uint(px.x) + uint(px.y) * 65537u + (extra ? 0x3C6EF372u : 0u));
+	gIndex = uint(F.Accum.x + smp);
+	if (F.Adapt.y > 0.0 && smp >= F.Quality.y) {
+		gPixelSeed = hashU(gPixelSeed ^ 0x9E3779B9u);
+		gIndex = uint(int(F.Adapt.z) + smp - F.Quality.y);
+	}
+}
 void addImage(int img, ivec2 px, vec4 v) { imageStore(uImg[img], px, imageLoad(uImg[img], px) + v); }
 // Probability of every kind of light at a vertex (all of them at the first one)
 float categoryOf(uint depth) {
@@ -1641,7 +1652,7 @@ void finishPixel(ivec2 px, int spp) {
 // (the depth is always 1; no volume, no straight distance)
 struct PathRec { vec3 O; uint D; uvec2 TP; uint Path; uint Info; uint Cones; float Hit; };
 layout(set = 0, binding = 19, scalar) buffer PathB { PathRec PR[]; };
-layout(set = 0, binding = 20, scalar) buffer QueueB { uvec4 QCmd[3]; uint QI[]; };   // indirect trace commands, then: rays left to shade | pixels for the general path | pixel, shadow rays that need materials
+layout(set = 0, binding = 20, scalar) buffer QueueB { uvec4 QCmd[4]; uint QI[]; };   // indirect commands (the last one: groups for the rays of the paths only some pixels take, how many), then: rays left to shade | pixels for the general path | pixel, shadow rays that need materials | those paths: first and how many of a pixel | pixel and which of its own
 // The visible surface of a pixel: its samples share it. Only what plain surfaces need (t < 0: sky, < -1.5: for the general path)
 struct Visible { float t; int inst; int prim; uint bary; vec3 P; uint d[15]; };   // (P: computed again it is rounded in another way, and some surfaces shadow themselves)
 layout(set = 0, binding = 23, scalar) buffer VisibleB { Visible VB[]; };
@@ -1680,21 +1691,38 @@ layout(push_constant) uniform SplitPush { ivec4 Batch; };                       
 layout(push_constant) uniform SplitPush { layout(offset = 32) ivec4 Batch; };
 #endif
 uint perLayer() { return uint(F.Size.x) * uint(F.Size.y); }
-uint complexList() { return uint(Batch.w & 0xFFFF) * perLayer(); }
+uint complexList() { return uint(Batch.w & 0xFFFF) * perLayer() + uint(F.Adapt2.x); }
 uint restList() { return complexList() + perLayer(); }
-// The records of a sample are together
-uint recordOf(ivec2 px, int layer) { return (uint(layer) * uint(F.Size.y) + uint(px.y)) * uint(F.Size.x) + uint(px.x); }
+// The records of a sample are together (the ones of the paths that only some pixels take, at the end and packed)
+uint moreList() { return restList() + 2u * perLayer(); }
+uint morePixels() { return moreList() + perLayer(); }
+uint moreRecords() { return uint(Batch.w & 0xFFFF) * perLayer(); }
+int moreSamples(ivec2 px) { return F.Adapt.y > 0.0 ? int(QI[moreList() + uint(px.y) * uint(F.Size.x) + uint(px.x)] & 3u) : 0; }
+uint recordOf(ivec2 px, int layer) {
+	if (layer >= Batch.y) return moreRecords() + (QI[moreList() + uint(px.y) * uint(F.Size.x) + uint(px.x)] >> 2) + uint(layer - Batch.y);
+	return (uint(layer) * uint(F.Size.y) + uint(px.y)) * uint(F.Size.x) + uint(px.x);
+}
 )GLSL";
 
 	// Bounces of every pixel, inline: those that leave the scene or end in what the radiance cache knows need no
 	// material at all. In a pass of its own a million of them costs a fraction of a millisecond; inside the path,
 	// several (every trace call saves and restores it, and its threads come back scattered)
 	inline const char* kBounce = R"GLSL(
+#ifdef MORE
+layout(local_size_x = 32) in;
+#else
 layout(local_size_x = 8, local_size_y = 4) in;
+#endif
 void main() {
+#ifdef MORE
+	if (gl_GlobalInvocationID.x >= min(QCmd[3].w, uint(F.Adapt2.x))) return;
+	uint at = moreRecords() + gl_GlobalInvocationID.x;
+	ivec2 px = ivec2(QI[morePixels() + gl_GlobalInvocationID.x] & 0xFFFFFFFu, 1);
+#else
 	ivec2 px = ivec2(gl_GlobalInvocationID.xy);
 	if (any(greaterThanEqual(px, ivec2(F.Size.xy)))) return;
 	uint at = recordOf(px, int(gl_GlobalInvocationID.z));
+#endif
 	PathRec r = PR[at];
 	if ((r.Info & REC_VALID) == 0u) return;
 	uint flags = r.Path & 255u;
@@ -1775,7 +1803,41 @@ void main() {
 	// Every sample of a plain visible surface: its light and where its path goes. In compute, with shadow rays inline:
 	// nothing is saved and restored around them
 	inline const char* kShade = R"GLSL(
+#extension GL_KHR_shader_subgroup_arithmetic : require
 layout(local_size_x = 8, local_size_y = 8) in;
+// How many paths more this pixel takes. Only what the frames before this one left is looked at: the number does not
+// depend on the samples it is for, so their average has no bias. With weight a = 1 / length in the history, what this
+// frame adds to the error is (a s)^2 / n; for so many paths in all, the least is with n proportional to a s (Neyman)
+int chooseMore(ivec2 px, vec4 motion, vec2 albedo) {
+	uint pix = uint(px.y) * uint(F.Size.x) + uint(px.x), n = 0u, first = 0u;
+	if (motion.w > 0.0) {
+		float more = F.Adapt.y;
+		ivec2 o = ivec2(floor(vec2(px) + 0.5 + motion.xy * F.Size.xy));
+		if (F.Adapt.w > 0.5 && all(greaterThanEqual(o, ivec2(0))) && all(lessThan(o, ivec2(F.Size.xy)))) {
+			int prev = 1 - (F.Counts.w & 1);
+			vec4 book = imageLoad(uImg[IMG_BOOK0 + prev], o);
+			if (book.x > 0.0 && floor(book.x / 128.0) + 16.0 * floor(book.y / 128.0) + 1.0 == motion.w) {
+				vec2 a = 1.0 / max(mod(book.xy, 128.0), vec2(1.0));
+				vec4 st = imageLoad(uImg[IMG_STAT0 + prev], o);
+				vec2 sd = sqrt(max(vec2(st.y - st.x * st.x, st.w - st.z * st.z), vec2(0.0)));
+				more = clamp(F.Adapt.x * length(a * sd * min(albedo, vec2(1.0))) - float(F.Quality.y), 0.0, F.Adapt.y);
+			}
+		}
+		// (the threads that run together take as many: they end together)
+		more = subgroupAdd(more) / float(subgroupAdd(1));
+		n = uint(more + float(hashU(uint(px.x >> 3) * 2654435769u + uint(px.y >> 2) * 3266489917u + uint(F.Adapt.z) * 40503u) >> 8) / 16777216.0);
+	}
+	if (n > 0u) {
+		first = atomicAdd(QCmd[3].w, n);
+		if (first + n > uint(F.Adapt2.x)) n = 0u;
+		else {
+			atomicMax(QCmd[3].x, (first + n + 31u) / 32u);
+			for (uint k = 0u; k < n; k++) { PR[moreRecords() + first + k].Info = 0u; QI[morePixels() + first + k] = pix | (k << 28); }
+		}
+	}
+	QI[moreList() + pix] = (first << 2) | n;
+	return int(n);
+}
 void put(int img, ivec2 px, vec4 v) { imageStore(uImg[img], px, Batch.x == 0 ? v : imageLoad(uImg[img], px) + v); }
 void main() {
 	ivec2 px = ivec2(gl_GlobalInvocationID.xy);
@@ -1783,8 +1845,12 @@ void main() {
 	uint at = recordOf(px, 0);
 	int guideImg = (F.Counts.w & 1) == 0 ? IMG_GUIDE0 : IMG_GUIDE1;
 	for (int k = 0; k < Batch.y; k++) PR[recordOf(px, k)].Info = 0u;
+	bool first = Batch.x == 0, adaptive = F.Adapt.y > 0.0;
+	int samples = Batch.y;
 	Visible v = VB[at];
-	bool first = Batch.x == 0;
+	// (what the general path sees is not known yet: where it was in the last frame will do)
+	if (adaptive && v.t < -1.5) chooseMore(px, imageLoad(uImg[IMG_MOTION], px), vec2(0.35));   // (for paths that cost c times more, the best number is sqrt(c) times smaller)
+	else if (adaptive && v.t < 0.0) QI[moreList() + at] = 0u;
 	if (v.t < 0.0 && first) {
 		imageStore(uImg[IMG_DALB], px, vec4(0.02, 0.02, 0.02, 0.0));
 		imageStore(uImg[IMG_SALB], px, vec4(0.02, 0.02, 0.02, 1.0));
@@ -1803,7 +1869,7 @@ void main() {
 		vec4 u0 = rnd4();
 		cameraRay(vec2(px) + 0.5 + (F.Accum.z != 0 ? u0.xy - 0.5 : F.Jitter.xy), u0, o, d);
 	}
-	float n = float(Batch.y);
+	float n = float(samples);
 	if (v.t < 0.0) {
 		vec3 c = F.Background.a > 0.5 ? envSky(d, 0.0) : F.Background.rgb;
 		put(IMG_EMIT, px, vec4(c, F.Background.a > 0.5 ? max3(c) * smoothstep(6.0, 16.0, max3(c)) : 0.0) * n);
@@ -1835,7 +1901,9 @@ void main() {
 		vec3 prev = pv.v[idx.x].P * (1.0 - b.x - b.y) + pv.v[idx.y].P * b.x + pv.v[idx.z].P * b.y;
 		prev = (I[s.inst].PrevModel * vec4(prev, 1.0)).xyz;
 		vec4 pc = F.PrevViewProj * vec4(prev, 1.0), cc = F.ViewProj * vec4(s.P, 1.0);
-		imageStore(uImg[IMG_MOTION], px, vec4(pc.xy / pc.w * 0.5 - cc.xy / cc.w * 0.5, distance(prev, F.PrevCamPos.xyz), identityHash(I[s.inst].Identity)));
+		vec4 motion = vec4(pc.xy / pc.w * 0.5 - cc.xy / cc.w * 0.5, distance(prev, F.PrevCamPos.xyz), identityHash(I[s.inst].Identity));
+		imageStore(uImg[IMG_MOTION], px, motion);
+		if (adaptive) { samples += chooseMore(px, motion, vec2(luma(dAlb), luma(sAlb))); n = float(samples); }
 	}
 	vec4 sumD = vec4(0.0), sumS = vec4(0.0), sumP = vec4(0.0);
 	vec3 cD, cS;
@@ -1848,7 +1916,7 @@ void main() {
 	cone = unpackHalf2x16(packHalf2x16(cone));
 	bool apart = (F.Quality.z & FLAG_DIRECT) != 0;
 	uint rest = 0u;
-	for (int k = 0; k < Batch.y; k++) {
+	for (int k = 0; k < samples; k++) {
 		pathSeed(px, Batch.x + k, false);
 		gDim = 1u;
 		vec4 u = rnd4();
@@ -1935,7 +2003,7 @@ void main() {
 	}
 	bool apart = (F.Quality.z & FLAG_DIRECT) != 0;
 	vec3 sumD = vec3(0.0), sumS = vec3(0.0), sumP = vec3(0.0);
-	for (int k = 0; k < Batch.y; k++) {
+	for (int k = 0; rest >> (3 * k) != 0u; k++) {
 		uint which = (rest >> (3 * k)) & 7u;
 		if (which == 0u) continue;
 		Surf s = unpackSurface(visiblePayload(VB[at]), o, d);
@@ -1977,7 +2045,8 @@ void main() {
 	if (any(greaterThanEqual(px, ivec2(F.Size.xy)))) return;
 	vec4 sumD = vec4(0.0), sumS = vec4(0.0);
 	float emitted = 0.0;
-	for (int k = 0; k < Batch.y; k++) {
+	int more = moreSamples(px), records = Batch.y + more;
+	for (int k = 0; k < records; k++) {
 		uint at = recordOf(px, k);
 		if ((PR[at].Info & REC_DONE) == 0u) continue;
 		vec4 c = vec4(PR[at].O, PR[at].Hit);
@@ -1987,7 +2056,7 @@ void main() {
 	addImage(IMG_DIFF, px, sumD);
 	addImage(IMG_SPEC, px, sumS);
 	if (emitted > 0.0) addImage(IMG_EMIT, px, vec4(0.0, 0.0, 0.0, emitted));
-	if (Batch.z != 0) { memoryBarrierImage(); finishPixel(px, max(F.Quality.y, 1)); }
+	if (Batch.z != 0) { memoryBarrierImage(); finishPixel(px, max(F.Quality.y, 1) + more); }
 }
 )GLSL";
 
@@ -2011,15 +2080,20 @@ void main() {
 #ifdef SPLIT_NEXT
 	uint at = QI[gl_LaunchIDEXT.x];
 	uint inLayer = at % perLayer();
-	ivec2 px = ivec2(inLayer % uint(F.Size.x), inLayer / uint(F.Size.x));
 	int base = Batch.x + int(at / perLayer()), spp = 1;
+	if (at >= moreRecords()) {
+		uint own = QI[morePixels() + at - moreRecords()];
+		inLayer = own & 0xFFFFFFFu;
+		base = Batch.y + int(own >> 28);
+	}
+	ivec2 px = ivec2(inLayer % uint(F.Size.x), inLayer / uint(F.Size.x));
 	float emitted = 0.0, firstHit = 0.0;
 #else
 	ivec2 px = ivec2(gl_LaunchIDEXT.xy);
 #ifdef SPLIT
 	bool listed = (Batch.w & 65536) != 0;
 	if (listed) { uint at = QI[complexList() + gl_LaunchIDEXT.x]; px = ivec2(at % uint(F.Size.x), at / uint(F.Size.x)); }
-	int base = Batch.x, spp = Batch.y;
+	int base = Batch.x, spp = Batch.y + (listed ? moreSamples(px) : 0);
 #else
 	int base = 0, spp = max(F.Quality.y, 1);
 #endif
@@ -3679,12 +3753,15 @@ void main() {
 
 	inline const char* kFilterCommon = R"GLSL(
 // Normal (11 + 11 bits) and roughness (7) as a float that is never a NaN or a denormal (bit 30 is 0, bit 29 is 1) | distance (0 = sky, negative = behind glass, in a mirror)
-vec2 packFilterGuide(vec4 guide) {
+// (the lowest 8 bits of the distance are the hash of the surface)
+vec2 packFilterGuide(vec4 guide, float hash) {
 	if (guide.w <= 0.0) return vec2(uintBitsToFloat(1u << 29), 0.0);
 	vec2 o = clamp(octEncode(guideNormal(guide)) * 0.5 + 0.5, 0.0, 1.0);
 	uint bits = uint(o.x * 2047.0 + 0.5) | (uint(o.y * 2047.0 + 0.5) << 11) | ((guide.w < 0.6 ? 127u : uint(clamp(guide.y, 0.0, 1.0) * 126.0 + 0.5)) << 22) | (1u << 29);
-	return vec2(uintBitsToFloat(bits), fract(guide.w) > 0.1 && guide.w > 0.6 ? -guide.z : guide.z);
+	float z = uintBitsToFloat((floatBitsToUint(max(guide.z, 1e-6)) & 0xFFFFFF00u) | uint(hash - 1.0));
+	return vec2(uintBitsToFloat(bits), fract(guide.w) > 0.1 && guide.w > 0.6 ? -z : z);
 }
+float filterHash(float z) { return z == 0.0 ? 0.0 : float(floatBitsToUint(z) & 255u) + 1.0; }
 vec3 filterNormal(float g) { uint b = floatBitsToUint(g); return octDecode(vec2(float(b & 2047u), float((b >> 11) & 2047u)) / 2047.0 * 2.0 - 1.0); }
 float filterRough(float g) { return min(float((floatBitsToUint(g) >> 22) & 127u) / 126.0, 1.0); }
 bool filterVolume(float g) { return ((floatBitsToUint(g) >> 22) & 127u) == 127u; }
@@ -3811,7 +3888,7 @@ shared float gI[T * T];
 shared vec3 gSun[T * T], gSpec[T * T];
 shared vec2 gLum[T * T];
 // History of the same surface (see the first version). all4: the sampler may be used
-bool taps(vec2 uv, vec4 guide, vec3 expected, int gPrev, out vec4 w, out ivec2 base, out bool all4) {
+bool taps(vec2 uv, vec4 guide, float hash, vec3 expected, int gPrev, out vec4 w, out ivec2 base, out bool all4) {
 	vec2 p = uv * F.Size.xy - 0.5;
 	base = ivec2(floor(p));
 	vec2 f = p - vec2(base);
@@ -3824,19 +3901,20 @@ bool taps(vec2 uv, vec4 guide, vec3 expected, int gPrev, out vec4 w, out ivec2 b
 		ivec2 q = base + ivec2(i & 1, i >> 1);
 		if (any(lessThan(q, ivec2(0))) || any(greaterThanEqual(q, ivec2(F.Size.xy)))) { w[i] = 0.0; all4 = false; continue; }
 		if ((F.Quality.z & FLAG_REJECT) == 0) continue;
-		vec4 g = imageLoad(uImg[gPrev], q);
+		vec2 g = imageLoad(uImg[gPrev], q).xy;
+		float gz = abs(g.y);
+		vec3 nq = filterNormal(g.x);
 		bool ok;
 		if ((F.Quality.z & FLAG_IDS) != 0) {
-			if (g.w != guide.w) ok = false;
+			if (filterHash(g.y) != hash || (g.y < 0.0) != (fract(guide.w) > 0.1 && guide.w > 0.6)) ok = false;
 			else if (guide.w < 0.6) ok = true;
-			else if (fract(guide.w) > 0.1) ok = abs(g.z - dist) < 0.1 * dist + 0.02 && dot(guideNormal(g), n) > 0.5;
+			else if (g.y < 0.0) ok = abs(gz - dist) < 0.1 * dist + 0.02 && dot(nq, n) > 0.5;
 			else {
-				vec3 nq = guideNormal(g);
-				vec3 pq = F.CamPos.w > 0.5 ? expected : F.PrevCamPos.xyz + prevPixelRay(vec2(q) + 0.5) * g.z;
+				vec3 pq = F.CamPos.w > 0.5 ? expected : F.PrevCamPos.xyz + prevPixelRay(vec2(q) + 0.5) * gz;
 				ok = abs(dot(pq - expected, nq)) < tolerance * 2.0 && dot(nq, n) > 0.5;
 			}
 		}
-		else ok = abs(g.z - dist) <= 0.05 * dist + 0.02 && dot(guideNormal(g), n) >= 0.7 && (guide.w > 0.5) == (g.w > 0.5);
+		else ok = abs(gz - dist) <= 0.05 * dist + 0.02 && dot(nq, n) >= 0.7 && g.y != 0.0;
 		if (!ok) { w[i] = 0.0; all4 = false; }
 	}
 	float sum = w.x + w.y + w.z + w.w;
@@ -3870,7 +3948,9 @@ void main() {
 	int center = (int(gl_LocalInvocationID.y) + B) * T + int(gl_LocalInvocationID.x) + B;
 	vec4 d = imageLoad(uImg[IMG_DIFF], px), s = imageLoad(uImg[IMG_SPEC], px);
 	vec4 guide = imageLoad(uImg[IMG_GUIDE0 + cur], px);
-	imageStore(uImg[IMG_FG], px, vec4(packFilterGuide(guide), 0.0, 0.0));
+	vec4 motion = imageLoad(uImg[IMG_MOTION], px);
+	vec2 fgNow = packFilterGuide(guide, motion.w);
+	imageStore(uImg[IMG_FG0 + cur], px, vec4(fgNow, 0.0, 0.0));
 	if (guide.w <= 0.0) {
 		// Sky: nothing to filter
 		imageStore(uImg[IMG_DFIL0], px, vec4(d.rgb, 0.0));
@@ -3879,7 +3959,6 @@ void main() {
 		if (direct) imageStore(uImg[IMG_SUNH0 + cur], px, vec4(imageLoad(uImg[IMG_SUN], px).rgb, 1.0));
 		return;
 	}
-	vec4 motion = imageLoad(uImg[IMG_MOTION], px);
 	float rough = guide.y;
 	vec4 dh = vec4(d.rgb, 1.0), sh = vec4(s.rgb, 1.0);
 	vec2 ld = vec2(luma(d.rgb), luma(d.rgb) * luma(d.rgb)), ls = vec2(luma(s.rgb), luma(s.rgb) * luma(s.rgb));
@@ -3895,7 +3974,7 @@ void main() {
 		vec3 here = F.CamPos.xyz + pixelRay(vec2(px) + 0.5) * guide.z;
 		vec3 was = F.PrevCamPos.xyz + prevPixelRay(uv * F.Size.xy) * motion.z;
 		vec4 w; ivec2 base; bool all4;
-		if (taps(uv, guide, was, IMG_GUIDE0 + prev, w, base, all4)) {
+		if (taps(uv, guide, motion.w, was, IMG_FG0 + prev, w, base, all4)) {
 			vec4 hd = fetch(IMG_DHIST0 + prev, uv, base, w, all4);
 			vec4 hm = fetch(IMG_MOM0 + prev, uv, base, w, all4);
 			vec4 hst = fetch(IMG_STAT0 + prev, uv, base, w, all4);
@@ -3962,9 +4041,9 @@ void main() {
 					suv = pc.xy / pc.w * 0.5 + 0.5;
 					own = true;
 					vec3 at = F.PrevCamPos.xyz + prevPixelRay(suv * F.Size.xy) * motion.z;
-					vec4 gv = imageLoad(uImg[IMG_GUIDE0 + prev], clampPx(ivec2(suv * F.Size.xy)));
-					if (gv.w == guide.w) at = F.PrevCamPos.xyz + prevPixelRay(suv * F.Size.xy) * gv.z;
-					ok = taps(suv, guide, at, IMG_GUIDE0 + prev, ws, bs, alls);
+					float gv = imageLoad(uImg[IMG_FG0 + prev], clampPx(ivec2(suv * F.Size.xy))).y;
+					if (filterHash(gv) == motion.w) at = F.PrevCamPos.xyz + prevPixelRay(suv * F.Size.xy) * abs(gv);
+					ok = taps(suv, guide, motion.w, at, IMG_FG0 + prev, ws, bs, alls);
 				}
 				cap = min(cap, mix(10.0, cap, rough / 0.4));
 			}
@@ -4037,7 +4116,7 @@ void main() {
 	for (uint i = gl_LocalInvocationIndex; i < uint(T * T); i += 64u) {
 		ivec2 q = origin + ivec2(i % uint(T), i / uint(T));
 		bool in_ = all(greaterThanEqual(q, ivec2(0))) && all(lessThan(q, ivec2(F.Size.xy)));
-		gG[i] = in_ ? imageLoad(uImg[IMG_FG], q).xy : vec2(0.0);
+		gG[i] = in_ ? imageLoad(uImg[IMG_FG0 + P.A.x], q).xy : vec2(0.0);
 		gD[i] = in_ ? imageLoad(uImg[IMG_DFIL0 + src], q) : vec4(0.0);
 		gS[i] = in_ ? imageLoad(uImg[IMG_SFIL0 + src], q) : vec4(0.0);
 	}
@@ -4049,11 +4128,11 @@ void main() {
 #else
 	if (any(greaterThanEqual(px, ivec2(F.Size.xy)))) return;
 	vec4 c = imageLoad(uImg[IMG_DFIL0 + src], px), s = imageLoad(uImg[IMG_SFIL0 + src], px);
-	vec2 fg = imageLoad(uImg[IMG_FG], px).xy;
+	vec2 fg = imageLoad(uImg[IMG_FG0 + P.A.x], px).xy;
 #endif
 	if (fg.y == 0.0) { imageStore(uImg[IMG_DFIL0 + dst], px, c); imageStore(uImg[IMG_SFIL0 + dst], px, s); return; }
 	bool virt = fg.y < 0.0;
-	float identity = virt ? imageLoad(uImg[IMG_GUIDE0 + P.A.x], px).w : 0.0;
+	float identity = filterHash(fg.y);
 	vec3 n = filterNormal(fg.x);
 	float rough = filterRough(fg.x), z = abs(fg.y);
 	float ld = luma(c.rgb), ls = luma(s.rgb);
@@ -4094,11 +4173,11 @@ void main() {
 #else
 			ivec2 q = px + off;
 			if (any(lessThan(q, ivec2(0))) || any(greaterThanEqual(q, ivec2(F.Size.xy)))) continue;
-			vec2 gq = imageLoad(uImg[IMG_FG], q).xy;
+			vec2 gq = imageLoad(uImg[IMG_FG0 + P.A.x], q).xy;
 			if (gq.y == 0.0) continue;
 			vec4 cq = imageLoad(uImg[IMG_DFIL0 + src], q), sq = imageLoad(uImg[IMG_SFIL0 + src], q);
 #endif
-			if (virt && imageLoad(uImg[IMG_GUIDE0 + P.A.x], px + off).w != identity) continue;
+			if (virt && filterHash(gq.y) != identity) continue;
 			float k = (x == 0 ? 0.5 : 0.25) * (y == 0 ? 0.5 : 0.25);
 			float zq = abs(gq.y), dist = float(P.A.y), e;
 			if (planes) {
@@ -4129,25 +4208,26 @@ void main() {
 
 	inline const char* kDirect2 = R"GLSL(
 const int B = 2, T = 12;
-shared vec4 gG[T * T];
+shared vec2 gG[T * T];
 shared vec3 gSun[T * T];
 void main() {
-	int img = IMG_SUNH0 + P.A.x, g = IMG_GUIDE0 + P.A.x;
+	int img = IMG_SUNH0 + P.A.x, g = IMG_FG0 + P.A.x;
 	ivec2 origin = ivec2(gl_WorkGroupID.xy) * 8 - B;
 	for (uint i = gl_LocalInvocationIndex; i < uint(T * T); i += 64u) {
 		ivec2 q = clampPx(origin + ivec2(i % uint(T), i / uint(T)));
-		gG[i] = imageLoad(uImg[g], q);
+		gG[i] = imageLoad(uImg[g], q).xy;
 		gSun[i] = imageLoad(uImg[img], q).rgb;
 	}
 	barrier();
 	ivec2 px = ivec2(gl_GlobalInvocationID.xy);
 	if (any(greaterThanEqual(px, ivec2(F.Size.xy)))) return;
 	int at = (int(gl_LocalInvocationID.y) + B) * T + int(gl_LocalInvocationID.x) + B;
-	vec4 guide = gG[at];
+	vec2 guide = gG[at];
 	vec3 c = gSun[at];
-	if (guide.w <= 0.0) { imageStore(uImg[IMG_SUNF], px, vec4(c, 1.0)); return; }
-	vec3 n = guideNormal(guide);
-	bool planes = F.CamPos.w < 0.5 && guide.w > 0.6 && fract(guide.w) < 0.1;
+	if (guide.y == 0.0) { imageStore(uImg[IMG_SUNF], px, vec4(c, 1.0)); return; }
+	vec3 n = filterNormal(guide.x);
+	float z = abs(guide.y), hash = filterHash(guide.y);
+	bool planes = F.CamPos.w < 0.5 && !filterVolume(guide.x) && guide.y > 0.0;
 	float m1 = 0.0, m2 = 0.0;
 	for (int y = -1; y <= 1; y++) for (int x = -1; x <= 1; x++) { float l = luma(gSun[at + y * T + x]); m1 += l; m2 += l * l; }
 	float lc = luma(c), sd = sqrt(max(m2 / 9.0 - m1 * m1 / 81.0, 0.0));
@@ -4155,20 +4235,20 @@ void main() {
 	if (sd <= 1e-4 * lc + 1e-6) { imageStore(uImg[IMG_SUNF], px, vec4(c, 1.0)); return; }
 	float phi = 1.0 / (sd * 1.2 + 0.01 * lc + 1e-4);
 	vec3 ray0 = F.Ray0.xyz + F.RayDX.xyz * (float(px.x) + 0.5) + F.RayDY.xyz * (float(px.y) + 0.5);
-	float plane = dot(ray0, n) * inversesqrt(dot(ray0, ray0)) * guide.z, zScale = 1.0 / (guide.z * 0.0025 + 1e-3);
+	float plane = dot(ray0, n) * inversesqrt(dot(ray0, ray0)) * z, zScale = 1.0 / (z * 0.0025 + 1e-3);
 	vec4 sum = vec4(0.0);
 	for (int y = -2; y <= 2; y++)
 		for (int x = -2; x <= 2; x++) {
 			int k = at + y * T + x;
-			vec4 gq = gG[k];
+			vec2 gq = gG[k];
 			ivec2 q = px + ivec2(x, y);
-			if (gq.w != guide.w || any(lessThan(q, ivec2(0))) || any(greaterThanEqual(q, ivec2(F.Size.xy)))) continue;
+			if (filterHash(gq.y) != hash || any(lessThan(q, ivec2(0))) || any(greaterThanEqual(q, ivec2(F.Size.xy)))) continue;
 			float e = float(x * x + y * y) * 0.3 + abs(luma(gSun[k]) - lc) * phi;
 			if (planes) {
 				vec3 rq = ray0 + F.RayDX.xyz * float(x) + F.RayDY.xyz * float(y);
-				e += abs(dot(rq, n) * inversesqrt(dot(rq, rq)) * gq.z - plane) * zScale;
+				e += abs(dot(rq, n) * inversesqrt(dot(rq, rq)) * abs(gq.y) - plane) * zScale;
 			}
-			float w = exp2(64.0 * log2(max(dot(n, guideNormal(gq)), 1e-4)) - 1.442695 * e);
+			float w = exp2(64.0 * log2(max(dot(n, filterNormal(gq.x)), 1e-4)) - 1.442695 * e);
 			sum += vec4(gSun[k], 1.0) * w;
 		}
 	imageStore(uImg[IMG_SUNF], px, vec4(sum.a > 0.0 ? sum.rgb / sum.a : c, 1.0));

@@ -127,6 +127,7 @@ namespace Lunex {
 			uint32_t Switches = 0, TlasSkipped = 0, RefinedTriangles = 0, Rebuilds = 0, Micromaps = 0;
 			float StageMs[6] = {};           // split paths: visible surfaces, their samples, general path + colored shadows, bounces, what is left to shade, sum
 			uint32_t Batches = 0;
+			float MoreSamples = 0.0f;   // per pixel, of the adaptive sampling
 			float FilterMs[12] = {};         // detection, its sums, temporal, direct light, wavelet passes (6), composition, resolve
 			uint64_t PathBytes = 0;          // records and queue of the split paths
 			float ProbeMs[3] = {};           // traversal alone: camera, diffuse bounce, shadow rays (with TraversalProbe)

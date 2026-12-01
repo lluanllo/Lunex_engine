@@ -15,6 +15,8 @@ namespace Lunex {
 		int   MaxBounces = 6;             // light bounces (1 = direct light only)
 		int   RealtimeBounces = 6;        // at most, while something moves (the radiance cache ends most paths at the second)
 		int   SamplesPerPixel = 1;        // paths per pixel and frame
+		float AdaptiveSamples = 0.0f;     // paths per pixel and frame more, on average, given to the pixels that need them (while the filter works)
+		int   AdaptiveMax = 4;            // paths of one pixel, at most
 		int   MaxSamples = 2048;          // the progressive image stops here (no GPU work afterwards)
 		float RenderScale = 1.0f;         // resolution of the traced image
 		float MovingScale = 0.75f;        // ...while something moves (temporal upsampling)
@@ -76,7 +78,7 @@ namespace Lunex {
 
 	// Every field by name (project files, experiments)
 	#define LNX_PATH_TRACER_FIELDS(X) \
-		X(MaxBounces) X(RealtimeBounces) X(SamplesPerPixel) X(MaxSamples) X(RenderScale) X(MovingScale) X(Denoise) X(Progressive) X(ClampIndirect) \
+		X(MaxBounces) X(RealtimeBounces) X(SamplesPerPixel) X(AdaptiveSamples) X(AdaptiveMax) X(MaxSamples) X(RenderScale) X(MovingScale) X(Denoise) X(Progressive) X(ClampIndirect) \
 		X(TintedShadows) X(SunAngle) X(LightRadius) X(InvocationReorder) X(ReorderPolicy) X(SkipStillTlas) X(OpacityMicromaps) X(RefitLimit) X(RefineSlivers) X(SplitPaths) X(SplitBatch) X(SplitShare) X(TraversalProbe) X(DebugView) \
 		X(FilterTemporal) X(FilterReproject) X(FilterReject) X(FilterSpatial) X(FilterVariance) X(FilterTaa) X(FilterThrough) X(FilterDirect) X(CountRays) X(FilterDetail) \
 		X(FilterVersion) X(FilterWide) X(FilterPasses) X(StrictHistory) X(AntiLag) X(AntiLagThreshold) X(HistoryFrames) \

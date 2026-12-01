@@ -261,6 +261,7 @@ namespace Lunex {
 			if (BeginSettingsPanel("Path Tracer")) {
 				changed |= PropertyInt("Max Bounces", pt.MaxBounces, 0.1f, 1, 32, "How many times light bounces (1 = direct light only)");
 				if (pt.Progressive) changed |= PropertyInt("Moving Bounces", pt.RealtimeBounces, 0.1f, 1, 32, "Limit of the bounces while something moves");
+				changed |= PropertyFloat("Adaptive Samples", pt.AdaptiveSamples, 0.01f, 0.0f, 2.0f, "More paths per pixel, on average, for the pixels with short or noisy history (experimental, while moving)");
 				changed |= PropertyInt("Samples per Frame", pt.SamplesPerPixel, 0.1f, 1, 16, "Paths per pixel and frame: less noise while moving, slower");
 				changed |= PropertySlider("Render Scale", pt.RenderScale, 0.25f, 1.0f, "%.2f", "Resolution of the traced image");
 				changed |= PropertySlider("Moving Scale", pt.MovingScale, 0.25f, 1.0f, "%.2f", "Resolution while something moves: the temporal upsampling fills the rest");
