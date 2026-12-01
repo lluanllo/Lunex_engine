@@ -2018,6 +2018,7 @@ namespace Lunex {
 		const bool chain = seconds && cfg.SplitChain && cfg.FilterThrough && cfg.DebugView == 0;
 		const bool one = seconds && cfg.SplitOne && !adaptive && r.SplitArgsPipe;
 		const uint32_t waves = seconds && r.BounceWavePipe && r.ShadeHitPipe ? static_cast<uint32_t>(std::clamp(cfg.SplitWaves, 0, 4)) : 0u;
+		const bool packed = seconds && cfg.SplitInline && !adaptive && r.BounceMorePipe && cfg.SplitBatch == 0;
 		slot.Seconds = seconds && !done;
 		slot.CacheUsed = useCache && !done;
 		slot.AdaptedPixels = static_cast<float>(W) * static_cast<float>(H);
@@ -2039,12 +2040,14 @@ namespace Lunex {
 				const uint32_t fit = std::clamp(static_cast<uint32_t>(320.0 * 1048576.0 / (static_cast<double>(W) * H * 40.0)), 2u, 8u), rounds = (spp + fit - 1) / fit;
 				batch = std::min((spp + rounds - 1) / rounds, 8u);
 			}
+			if (packed) batch = std::min(spp, 8u);   // (no record per sample: as many as there are)
 			if (perSample) batch = 1;   // (every sample sees another point of the pixel)
-			const VkDeviceSize rays = static_cast<VkDeviceSize>(W) * H * batch;
+			const VkDeviceSize rays = packed ? 0 : static_cast<VkDeviceSize>(W) * H * batch;
 			if (adaptive) extra = static_cast<VkDeviceSize>(static_cast<double>(W) * H * std::min(cfg.AdaptiveSamples * 1.25f + 0.05f, static_cast<float>(mostMore)));
 			if (seconds) {
 				const VkDeviceSize step = std::max<VkDeviceSize>(static_cast<VkDeviceSize>(W) * H / 16, 1);
 				extra += (static_cast<VkDeviceSize>(v.SecondPaths * 1.15f) + step - 1) / step * step;
+				if (packed) extra = std::max(extra, step * 4);
 				if (waves > 0) waveHits = (static_cast<VkDeviceSize>(v.WaveHits * 1.15f) + step - 1) / step * step + step / 4;
 				if (cfg.SplitJobs) jobs = (static_cast<VkDeviceSize>(v.LightJobs * 1.2f) + step - 1) / step * step + step / 4;
 				if (chain) ways = (static_cast<VkDeviceSize>(v.Ways * 1.15f) + step - 1) / step * step + step / 4;
@@ -2372,7 +2375,7 @@ namespace Lunex {
 				stamp(kStageTimes);
 				for (uint32_t first = 0; first < spp; first += batch) {
 					const uint32_t count = std::min(batch, spp - first), at = kStageTimes + 1 + slot.Batches * kStages;
-					const glm::ivec4 push(static_cast<int>(first), static_cast<int>(count), first + count >= spp ? 1 : 0, static_cast<int>(batch) + (shade ? 65536 : 0));
+					const glm::ivec4 push(static_cast<int>(first), static_cast<int>(count), first + count >= spp ? 1 : 0, (packed ? 0 : static_cast<int>(batch)) + (shade ? 65536 : 0));
 					vkCmdPushConstants(cmd, r.Layout, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(push), &push);
 					vkCmdPushConstants(cmd, r.Layout, VK_SHADER_STAGE_RAYGEN_BIT_KHR, 32, sizeof(push), &push);
 					between(rt | cs, VK_PIPELINE_STAGE_2_TRANSFER_BIT);
@@ -2409,7 +2412,7 @@ namespace Lunex {
 						run(r.ShadePipe, (W + 7) / 8, (H + 7) / 8, 1);
 						indirect();
 						stamp(at + 3);
-						if (chain) {
+						if (chain || packed) {
 							glm::ivec4 overflow = push;
 							overflow.w += 131072;
 							vkCmdPushConstants(cmd, r.Layout, VK_SHADER_STAGE_RAYGEN_BIT_KHR, 32, sizeof(overflow), &overflow);
@@ -2427,9 +2430,10 @@ namespace Lunex {
 					}
 					MemoryBarrier(cmd, rt, VK_ACCESS_2_SHADER_WRITE_BIT, cs | VK_PIPELINE_STAGE_2_DRAW_INDIRECT_BIT, VK_ACCESS_2_SHADER_READ_BIT | VK_ACCESS_2_SHADER_WRITE_BIT | VK_ACCESS_2_INDIRECT_COMMAND_READ_BIT);
 					stamp(at + 4);
-					run(r.BouncePipe, (W + 7) / 8, (H + 3) / 4, count);
+					if (!packed) run(r.BouncePipe, (W + 7) / 8, (H + 3) / 4, count);
 					if (adaptive || seconds) {
 						vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, r.BounceMorePipe);
+						vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, r.Layout, 0, 2, sets, 0, nullptr);
 						vkCmdDispatchIndirect(cmd, r.PathQueue.Handle, 48);
 					}
 					indirect();
