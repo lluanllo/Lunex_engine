@@ -189,6 +189,7 @@ namespace Lunex {
 		constexpr float kBuildMsPerTriangle = 1.0e-5f, kDebtPerFrame = 8.0e-4f;
 		constexpr uint32_t kPhotonCells = 1u << 18;
 		constexpr uint32_t kBaseGroups = 17;
+		constexpr double kPathBudget = 224.0 * 1048576.0;   // bytes, of what the paths that go on take
 		constexpr uint32_t kOneThreads = 65536;             // of the general path, when each is a sample   // raygen, miss, shadow miss, raygen of the radiance cache, of the caustics, of the direct light, of the reservoirs, of the split paths (first surface, what is left), of the opacity micromaps
 
 		uint64_t Hash(uint64_t h, const void* data, size_t size) {
@@ -514,6 +515,7 @@ namespace Lunex {
 			Buf TlasStorage, TlasScratch;
 			VkQueryPool Times = VK_NULL_HANDLE;
 			bool Seconds = false;
+			float RoundSamples = 0.0f;   // of the last round of samples (0: no records without layers)
 			bool CacheUsed = false;
 			float Adapted = 0.0f, AdaptedPixels = 0.0f;   // paths more per pixel that were asked for
 			bool TimesPending = false, CountersPending = false, Probed = false;
@@ -540,7 +542,7 @@ namespace Lunex {
 			uint64_t LastTick = 0;
 			uint32_t Accumulated = 0, StillFrames = 0;
 			uint64_t FrameIndex = 0;
-			float AdaptScale = 500.0f, SecondPaths = 0.0f, Ways = 0.0f, LightJobs = 0.0f, WaveHits = 0.0f;
+			float AdaptScale = 500.0f, SecondPaths = 0.0f, GoOn = 0.2f, Ways = 0.0f, LightJobs = 0.0f, WaveHits = 0.0f;
 			Buf Reservoirs;
 			bool ReservoirsValid = false;
 			uint64_t ReservoirIds = 0;
@@ -1459,6 +1461,7 @@ namespace Lunex {
 		if (slot.Seconds && slot.CountersRead.Handle) {
 			const uint32_t* c = static_cast<const uint32_t*>(slot.CountersRead.Memory.Mapped) + 128;
 			v.SecondPaths = std::max(static_cast<float>(c[15] - std::min(c[11], c[15])), v.SecondPaths * 0.98f);
+			if (slot.RoundSamples > 0.0f) v.GoOn = std::max(static_cast<float>(c[15]) / slot.RoundSamples, v.GoOn * 0.98f);   // (per pixel and sample)
 			v.Ways = std::max(static_cast<float>(c[3]), v.Ways * 0.98f);   // (wanted, also what did not fit)
 			if (in.View == 0 && slot.CacheUsed && m_Stats.Batches > 0) {
 				// Rays that ended in it, each as long as the ones that did not take
@@ -2040,20 +2043,27 @@ namespace Lunex {
 				const uint32_t fit = std::clamp(static_cast<uint32_t>(320.0 * 1048576.0 / (static_cast<double>(W) * H * 40.0)), 2u, 8u), rounds = (spp + fit - 1) / fit;
 				batch = std::min((spp + rounds - 1) / rounds, 8u);
 			}
-			if (packed) batch = std::min(spp, 8u);   // (no record per sample: as many as there are)
+			if (packed) {
+				// Only the paths that go on take room (216 bytes each): as many samples at once as that allows
+				const double perSample_ = static_cast<double>(W) * H * std::max(v.GoOn, 0.02f) * 1.2 * 216.0;
+				const uint32_t fit = std::clamp(static_cast<uint32_t>(std::min(kPathBudget / perSample_, 8.0)), 1u, 8u), rounds = (spp + fit - 1) / fit;
+				batch = std::min((spp + rounds - 1) / rounds, 8u);
+			}
 			if (perSample) batch = 1;   // (every sample sees another point of the pixel)
+			slot.RoundSamples = packed ? static_cast<float>(W) * static_cast<float>(H) * static_cast<float>(spp - (spp - 1) / batch * batch) : 0.0f;
 			const VkDeviceSize rays = packed ? 0 : static_cast<VkDeviceSize>(W) * H * batch;
 			if (adaptive) extra = static_cast<VkDeviceSize>(static_cast<double>(W) * H * std::min(cfg.AdaptiveSamples * 1.25f + 0.05f, static_cast<float>(mostMore)));
 			if (seconds) {
 				const VkDeviceSize step = std::max<VkDeviceSize>(static_cast<VkDeviceSize>(W) * H / 16, 1);
-				extra += (static_cast<VkDeviceSize>(v.SecondPaths * 1.15f) + step - 1) / step * step;
-				if (packed) extra = std::max(extra, step * 4);
-				if (waves > 0) waveHits = (static_cast<VkDeviceSize>(v.WaveHits * 1.15f) + step - 1) / step * step + step / 4;
+				const double round = static_cast<double>(W) * H * batch;
+				extra += (static_cast<VkDeviceSize>(packed ? round * v.GoOn * 1.15 : v.SecondPaths * 1.15) + step - 1) / step * step;
+				if (packed) extra = std::max(extra, step * 2);
+				if (waves > 0) waveHits = (static_cast<VkDeviceSize>(packed ? round * v.GoOn * 1.1 : v.WaveHits * 1.15) + step - 1) / step * step + step / 4;
 				if (cfg.SplitJobs) jobs = (static_cast<VkDeviceSize>(v.LightJobs * 1.2f) + step - 1) / step * step + step / 4;
 				if (chain) ways = (static_cast<VkDeviceSize>(v.Ways * 1.15f) + step - 1) / step * step + step / 4;
 			}
 			exact(r.PathRecs, (rays + extra + ways) * 40, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT);
-			const VkDeviceSize pixels = static_cast<VkDeviceSize>(W) * H, queue = 240 + (rays + extra + pixels * 3 + (adaptive || seconds ? pixels * 2 + extra * 2 : 0) + (seconds ? pixels * 4 + jobs * 13 : 0) + (one ? kOneThreads * 16 : 0) + (waves > 0 ? pixels + waveHits * (3 + 8 * waves) : 0)) * 4;
+			const VkDeviceSize pixels = static_cast<VkDeviceSize>(W) * H, queue = 240 + (rays + extra + pixels * 3 + (adaptive || seconds ? pixels * 2 + extra * 2 : 0) + (seconds ? pixels * 4 + jobs * 13 : 0) + (one ? kOneThreads * 16 : 0) + (waves > 0 ? pixels + waveHits * (3 + 16) : 0)) * 4;
 			if (shade) exact(r.PathVisible, (pixels + waveHits) * 92, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT);
 			exact(r.PathQueue, queue, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT | VK_BUFFER_USAGE_TRANSFER_SRC_BIT | VK_BUFFER_USAGE_INDIRECT_BUFFER_BIT);
 		}

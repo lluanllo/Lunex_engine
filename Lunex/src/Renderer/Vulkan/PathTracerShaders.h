@@ -1808,7 +1808,7 @@ bool waveLast() { return waveIndex() + 1 >= int(F.Adapt3.w); }
 uint waveList(int k) { return oneResults() + uint(F.Adapt3.y) * 16u + (uint(k) & 1u) * waveCap(); }
 uint waveJobs() { return waveList(0) + 2u * waveCap(); }
 uint waveHeads() { return waveJobs() + waveCap(); }
-uint waveResult(int wave, uint slot) { return waveHeads() + perLayer() + (uint(wave) * waveCap() + slot) * 8u; }
+uint waveResult(uint i) { return waveHeads() + perLayer() + i * 8u; }
 uint moreRecords() { return uint(Batch.w & 0xFFFF) * perLayer(); }
 int moreSamples(ivec2 px) { return F.Adapt.y > 0.0 ? int(QI[moreList() + uint(px.y) * uint(F.Size.x) + uint(px.x)] & 3u) : 0; }
 // Ways through clean glass and mirrors. One per pixel (VB.behind - 1): O direction it arrives with, D and TP tint, Path bits, Cones cone, Info first
@@ -2625,9 +2625,11 @@ layout(local_size_x = 32) in;
 void main() {
 	uint slot = gl_GlobalInvocationID.x, listArgs = (waveIndex() & 1) == 0 ? 9u : 11u;
 	if (slot >= min(QCmd[listArgs].x, waveCap())) return;
-	uint at = QI[waveList(waveIndex()) + slot], res = waveResult(waveIndex(), slot);
+	uint at = QI[waveList(waveIndex()) + slot];
 	Visible v = VB[perLayer() + slot];
 	if (v.t < 0.0) return;
+	uint resSlot = atomicAdd(QCmd[13].w, 1u), res = waveResult(resSlot);
+	if (resSlot >= 2u * waveCap()) { VB[perLayer() + slot].t = -1.0; QI[atomicAdd(QCmd[0].x, 1u)] = at; return; }
 	PathRec r = PR[at];
 	ivec2 px;
 	int smp;
@@ -2711,7 +2713,7 @@ void main() {
 			bool textured = j.inst >= 0 && EL[I[j.inst].Light].Uniform < 0.5;
 			if (colored || textured) {
 				// (one per vertex is kept; when there is no room, or it focuses light, the loop does this vertex again)
-				uint kept = slot;
+				uint kept = resSlot;
 				if (gFocusing || job != 0u || !keepJob((colored ? 1u : 0u) | 4u, so, j.d, j.tmax, T * (j.D + j.S), vec3(0.0), j.inst, j.prim, j.bary, kept)) { leave = true; break; }
 				job = kept;
 				continue;
@@ -2770,7 +2772,7 @@ void main() {
 	QI[res + 3u] = floatBitsToUint(hitT); QI[res + 4u] = floatBitsToUint(emitted);
 	QI[res + 6u] = (r.Path & CH_DIFFUSE) != 0u ? 1u : 0u;
 	uint pix = uint(px.y) * uint(F.Size.x) + uint(px.x);
-	QI[res + 5u] = atomicExchange(QI[waveHeads() + pix], uint(waveIndex()) * waveCap() + slot);
+	QI[res + 5u] = atomicExchange(QI[waveHeads() + pix], resSlot);
 	if (going) PR[at] = next;
 	else { PR[at].O = vec3(0.0); PR[at].Hit = 0.0; PR[at].TP.x = 0u; PR[at].Info = REC_DONE; }
 }
@@ -2779,7 +2781,7 @@ void main() {
 	// Light of a wave that needs materials
 	inline const char* kRaygenWaveJobs = R"GLSL(
 void main() {
-	uint a = jobList() + (QI[waveJobs() + gl_LaunchIDEXT.x] - 1u) * 13u, res = waveResult(waveIndex(), QI[a]), kind = QI[a + 1u];
+	uint a = jobList() + (QI[waveJobs() + gl_LaunchIDEXT.x] - 1u) * 13u, res = waveResult(QI[a]), kind = QI[a + 1u];
 	gPixelSeed = hashU(gl_LaunchIDEXT.x + uint(F.Accum.x) * 65537u);
 	gIndex = uint(F.Accum.x + Batch.x);
 	vec3 from = vec3(uintBitsToFloat(QI[a + 2u]), uintBitsToFloat(QI[a + 3u]), uintBitsToFloat(QI[a + 4u])), vis = vec3(1.0);
@@ -2845,7 +2847,7 @@ void main() {
 	if (F.Adapt2.z > 0.5 && VB[pix].t < -1.5) QI[moreHeads() + pix] = 0xFFFFFFFFu;
 	// What the waves found
 	if (F.Adapt3.w > 0.0) {
-		uint cap = waveCap() * uint(F.Adapt3.w);
+		uint cap = waveCap() * 2u;
 		for (uint i = QI[waveHeads() + pix], n = 0u; i < cap && n < 96u; n++) {
 			uint res = waveHeads() + perLayer() + i * 8u;
 			vec4 c = vec4(uintBitsToFloat(QI[res]), uintBitsToFloat(QI[res + 1u]), uintBitsToFloat(QI[res + 2u]), uintBitsToFloat(QI[res + 3u]));
