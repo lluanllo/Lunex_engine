@@ -122,7 +122,7 @@ namespace Lunex {
 			float Probe[3] = {};             // traversal alone: camera, diffuse, shadow rays
 			int Arm = 0;                     // 1 = with invocation reordering
 			uint32_t Switches = 0, TlasSkipped = 0;
-			float Stage[6] = {};             // split paths (VulkanPathTracer::Statistics::StageMs)
+			float Stage[8] = {};             // split paths (VulkanPathTracer::Statistics::StageMs)
 			uint32_t Batches = 0;
 			float Filter[12] = {};           // VulkanPathTracer::Statistics::FilterMs
 			uint32_t Ticks[96] = {};
