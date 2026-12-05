@@ -1,0 +1,338 @@
+#include "stpch.h"
+#include "ComponentSerializerEntries.h"
+#include "YamlFields.h"
+
+#include "Scene/Components.h"
+
+#include <filesystem>
+
+namespace Lunex::ComponentSerializers::Entries {
+
+	using YamlFields::Read;
+	using YamlFields::ReadInto;
+
+	ComponentSerializer Camera() {
+		return ComponentSerializer::For<CameraComponent>("CameraComponent",
+			[](YAML::Emitter& out, CameraComponent& c) {
+				auto& camera = c.Camera;
+				out << YAML::Key << "Camera" << YAML::Value << YAML::BeginMap;
+				out << YAML::Key << "ProjectionType" << YAML::Value << static_cast<int>(camera.GetProjectionType());
+				out << YAML::Key << "PerspectiveFOV" << YAML::Value << camera.GetPerspectiveVerticalFOV();
+				out << YAML::Key << "PerspectiveNear" << YAML::Value << camera.GetPerspectiveNearClip();
+				out << YAML::Key << "PerspectiveFar" << YAML::Value << camera.GetPerspectiveFarClip();
+				out << YAML::Key << "OrthographicSize" << YAML::Value << camera.GetOrthographicSize();
+				out << YAML::Key << "OrthographicNear" << YAML::Value << camera.GetOrthographicNearClip();
+				out << YAML::Key << "OrthographicFar" << YAML::Value << camera.GetOrthographicFarClip();
+				out << YAML::EndMap;
+				out << YAML::Key << "Primary" << YAML::Value << c.Primary;
+				out << YAML::Key << "FixedAspectRatio" << YAML::Value << c.FixedAspectRatio;
+				out << YAML::Key << "DepthOfField" << YAML::Value << c.DepthOfField;
+				out << YAML::Key << "FocusDistance" << YAML::Value << c.FocusDistance;
+				out << YAML::Key << "FStop" << YAML::Value << c.FStop;
+				out << YAML::Key << "ApertureBlades" << YAML::Value << c.ApertureBlades;
+			},
+			[](const YAML::Node& node, Entity entity) {
+				constexpr const char* kName = "CameraComponent";
+				auto& c = entity.AddComponent<CameraComponent>();
+				if (auto camera = node["Camera"]) {
+					auto& sc = c.Camera;
+					ReadInto<int>(camera, "ProjectionType", [&](int v) { sc.SetProjectionType(static_cast<SceneCamera::ProjectionType>(v)); });
+					ReadInto<float>(camera, "PerspectiveFOV", [&](float v) { sc.SetPerspectiveVerticalFOV(v); });
+					ReadInto<float>(camera, "PerspectiveNear", [&](float v) { sc.SetPerspectiveNearClip(v); });
+					ReadInto<float>(camera, "PerspectiveFar", [&](float v) { sc.SetPerspectiveFarClip(v); });
+					ReadInto<float>(camera, "OrthographicSize", [&](float v) { sc.SetOrthographicSize(v); });
+					ReadInto<float>(camera, "OrthographicNear", [&](float v) { sc.SetOrthographicNearClip(v); });
+					ReadInto<float>(camera, "OrthographicFar", [&](float v) { sc.SetOrthographicFarClip(v); });
+				}
+				Read(node, "Primary", c.Primary, kName);
+				Read(node, "FixedAspectRatio", c.FixedAspectRatio, kName);
+				Read(node, "DepthOfField", c.DepthOfField, kName);
+				Read(node, "FocusDistance", c.FocusDistance, kName);
+				Read(node, "FStop", c.FStop, kName);
+				Read(node, "ApertureBlades", c.ApertureBlades, kName);
+			});
+	}
+
+	ComponentSerializer SpriteRenderer() {
+		return ComponentSerializer::For<SpriteRendererComponent>("SpriteRendererComponent",
+			[](YAML::Emitter& out, SpriteRendererComponent& c) {
+				out << YAML::Key << "Color" << YAML::Value << c.Color;
+				if (c.Texture) out << YAML::Key << "TexturePath" << YAML::Value << c.Texture->GetPath();
+				out << YAML::Key << "TilingFactor" << YAML::Value << c.TilingFactor;
+			},
+			[](const YAML::Node& node, Entity entity) {
+				constexpr const char* kName = "SpriteRendererComponent";
+				auto& c = entity.AddComponent<SpriteRendererComponent>();
+				Read(node, "Color", c.Color, kName);
+				ReadInto<std::string>(node, "TexturePath", [&](const std::string& path) { c.Texture = Texture2D::Create(path); });
+				Read(node, "TilingFactor", c.TilingFactor, kName);
+			});
+	}
+
+	ComponentSerializer CircleRenderer() {
+		return ComponentSerializer::For<CircleRendererComponent>("CircleRendererComponent",
+			[](YAML::Emitter& out, CircleRendererComponent& c) {
+				out << YAML::Key << "Color" << YAML::Value << c.Color;
+				out << YAML::Key << "Thickness" << YAML::Value << c.Thickness;
+				out << YAML::Key << "Fade" << YAML::Value << c.Fade;
+			},
+			[](const YAML::Node& node, Entity entity) {
+				constexpr const char* kName = "CircleRendererComponent";
+				auto& c = entity.AddComponent<CircleRendererComponent>();
+				Read(node, "Color", c.Color, kName);
+				Read(node, "Thickness", c.Thickness, kName);
+				Read(node, "Fade", c.Fade, kName);
+			});
+	}
+
+	namespace {
+		// Materials the model import produced (avoids importing them again); missing ones are
+		// imported again from the model
+		void ReadImportedMaterials(const YAML::Node& paths, MeshComponent& c) {
+			c.ImportedMaterials.clear();
+			bool allLoaded = true;
+			for (auto pathNode : paths) {
+				const std::string path = pathNode.as<std::string>();
+				Ref<MaterialAsset> material = (!path.empty() && std::filesystem::exists(path)) ? MaterialAsset::LoadFromFile(path) : nullptr;
+				if (material) MaterialRegistry::Get().RegisterMaterial(material);
+				else allLoaded = false;
+				c.ImportedMaterials.push_back(material);
+			}
+			if (!allLoaded && c.MeshModel && c.MeshModel->HasMaterialData()) {
+				LNX_LOG_INFO("Some imported materials missing, re-importing from model");
+				c.AutoImportMaterials();
+			}
+		}
+	}
+
+	ComponentSerializer Mesh() {
+		return ComponentSerializer::For<MeshComponent>("MeshComponent",
+			[](YAML::Emitter& out, MeshComponent& c) {
+				out << YAML::Key << "Type" << YAML::Value << static_cast<int>(c.Type);
+				out << YAML::Key << "Color" << YAML::Value << c.Color;
+				if (!c.MaterialOutputDir.empty()) out << YAML::Key << "MaterialOutputDir" << YAML::Value << c.MaterialOutputDir;
+				if (c.HasMeshAsset()) {
+					out << YAML::Key << "MeshAssetID" << YAML::Value << static_cast<uint64_t>(c.MeshAssetID);
+					out << YAML::Key << "MeshAssetPath" << YAML::Value << c.MeshAssetPath;
+				}
+				out << YAML::Key << "FilePath" << YAML::Value << c.FilePath;   // older files load the model directly
+				if (!c.ImportedMaterials.empty()) {
+					out << YAML::Key << "ImportedMaterialPaths" << YAML::Value << YAML::BeginSeq;
+					for (const auto& material : c.ImportedMaterials)
+						out << ((material && !material->GetPath().empty()) ? material->GetPath().string() : std::string());
+					out << YAML::EndSeq;
+				}
+			},
+			[](const YAML::Node& node, Entity entity) {
+				constexpr const char* kName = "MeshComponent";
+				auto& c = entity.AddOrReplaceComponent<MeshComponent>();   // a cloth already added one
+				YamlFields::ReadEnum(node, "Type", c.Type);
+				Read(node, "Color", c.Color, kName);
+				ReadInto<std::string>(node, "MaterialOutputDir", [&](const std::string& dir) { c.MaterialOutputDir = dir; });
+
+				if (node["MeshAssetID"] && node["MeshAssetPath"]) {
+					const uint64_t id = node["MeshAssetID"].as<uint64_t>();
+					const std::string path = node["MeshAssetPath"].as<std::string>();
+					if (!path.empty()) {
+						if (Ref<MeshAsset> mesh = MeshAsset::LoadFromFile(path)) c.SetMeshAsset(mesh);
+						else {
+							// Kept so it can be loaded later
+							LNX_LOG_WARN("MeshAsset with UUID {0} at path '{1}' not found", id, path);
+							c.MeshAssetID = UUID(id);
+							c.MeshAssetPath = path;
+						}
+					}
+				}
+				else if (node["FilePath"]) {
+					c.FilePath = node["FilePath"].as<std::string>();
+					if (!c.FilePath.empty() && c.Type == ModelType::FromFile) c.LoadFromFile(c.FilePath);
+				}
+
+				if (auto paths = node["ImportedMaterialPaths"]; paths && paths.IsSequence()) ReadImportedMaterials(paths, c);
+				if (c.Type != ModelType::FromFile) c.CreatePrimitive(c.Type);
+			});
+	}
+
+	ComponentSerializer Material() {
+		return ComponentSerializer::For<MaterialComponent>("MaterialComponent",
+			[](YAML::Emitter& out, MaterialComponent& c) {
+				out << YAML::Key << "MaterialAssetID" << YAML::Value << static_cast<uint64_t>(c.GetAssetID());
+				out << YAML::Key << "MaterialAssetPath" << YAML::Value << c.GetAssetPath();
+				out << YAML::Key << "HasLocalOverrides" << YAML::Value << c.HasLocalOverrides();
+				// Only the overridden values: the file stays small
+				if (c.HasLocalOverrides()) {
+					out << YAML::Key << "Color" << YAML::Value << c.GetAlbedo();
+					out << YAML::Key << "Metallic" << YAML::Value << c.GetMetallic();
+					out << YAML::Key << "Roughness" << YAML::Value << c.GetRoughness();
+					out << YAML::Key << "Specular" << YAML::Value << c.GetSpecular();
+					out << YAML::Key << "EmissionColor" << YAML::Value << c.GetEmissionColor();
+					out << YAML::Key << "EmissionIntensity" << YAML::Value << c.GetEmissionIntensity();
+				}
+			},
+			[](const YAML::Node& node, Entity entity) {
+				// The mesh component already created it
+				auto& c = entity.HasComponent<MaterialComponent>() ? entity.GetComponent<MaterialComponent>() : entity.AddComponent<MaterialComponent>();
+
+				if (node["MaterialAssetID"]) {
+					const UUID id(node["MaterialAssetID"].as<uint64_t>());
+					auto& registry = MaterialRegistry::Get();
+					Ref<MaterialAsset> material = registry.GetMaterial(id);
+					if (!material && node["MaterialAssetPath"]) {
+						const std::string path = node["MaterialAssetPath"].as<std::string>();
+						if (!path.empty()) material = registry.LoadMaterial(path);
+					}
+					if (material) c.SetMaterialAsset(material);
+					else LNX_LOG_WARN("MaterialAsset with UUID {0} not found, using default material", static_cast<uint64_t>(id));
+				}
+
+				// Local overrides; files older than material assets (no MaterialAssetID) stored their values the same way
+				const bool overrides = (node["HasLocalOverrides"] && node["HasLocalOverrides"].as<bool>()) ||
+					(!node["MaterialAssetID"] && node["Color"]);
+				if (!overrides) return;
+				ReadInto<glm::vec4>(node, "Color", [&](const glm::vec4& v) { c.SetAlbedo(v, true); });
+				ReadInto<float>(node, "Metallic", [&](float v) { c.SetMetallic(v, true); });
+				ReadInto<float>(node, "Roughness", [&](float v) { c.SetRoughness(v, true); });
+				ReadInto<float>(node, "Specular", [&](float v) { c.SetSpecular(v, true); });
+				ReadInto<glm::vec3>(node, "EmissionColor", [&](const glm::vec3& v) { c.SetEmissionColor(v, true); });
+				ReadInto<float>(node, "EmissionIntensity", [&](float v) { c.SetEmissionIntensity(v, true); });
+			});
+	}
+
+	ComponentSerializer Light() {
+		return ComponentSerializer::For<LightComponent>("LightComponent",
+			[](YAML::Emitter& out, LightComponent& c) {
+				out << YAML::Key << "Type" << YAML::Value << static_cast<int>(c.GetType());
+				out << YAML::Key << "Color" << YAML::Value << c.GetColor();
+				out << YAML::Key << "Intensity" << YAML::Value << c.GetIntensity();
+				out << YAML::Key << "Range" << YAML::Value << c.GetRange();
+				out << YAML::Key << "Attenuation" << YAML::Value << c.GetAttenuation();
+				out << YAML::Key << "InnerConeAngle" << YAML::Value << c.GetInnerConeAngle();
+				out << YAML::Key << "OuterConeAngle" << YAML::Value << c.GetOuterConeAngle();
+				out << YAML::Key << "CastShadows" << YAML::Value << c.GetCastShadows();
+				// Sun and sky (directional lights)
+				out << YAML::Key << "IsSunLight" << YAML::Value << c.IsSunLight();
+				out << YAML::Key << "LinkToSkyboxRotation" << YAML::Value << c.GetLinkToSkyboxRotation();
+				out << YAML::Key << "SkyboxIntensityMultiplier" << YAML::Value << c.GetSkyboxIntensityMultiplier();
+				out << YAML::Key << "AffectAtmosphere" << YAML::Value << c.GetAffectAtmosphere();
+				out << YAML::Key << "AtmosphericDensity" << YAML::Value << c.GetAtmosphericDensity();
+				out << YAML::Key << "RenderSunDisk" << YAML::Value << c.GetRenderSunDisk();
+				out << YAML::Key << "SunDiskSize" << YAML::Value << c.GetSunDiskSize();
+				out << YAML::Key << "SunDiskIntensity" << YAML::Value << c.GetSunDiskIntensity();
+				out << YAML::Key << "ContributeToAmbient" << YAML::Value << c.GetContributeToAmbient();
+				out << YAML::Key << "AmbientContribution" << YAML::Value << c.GetAmbientContribution();
+				out << YAML::Key << "GroundColor" << YAML::Value << c.GetGroundColor();
+				out << YAML::Key << "UseTimeOfDay" << YAML::Value << c.GetUseTimeOfDay();
+				out << YAML::Key << "TimeOfDay" << YAML::Value << c.GetTimeOfDay();
+				out << YAML::Key << "TimeOfDaySpeed" << YAML::Value << c.GetTimeOfDaySpeed();
+			},
+			[](const YAML::Node& node, Entity entity) {
+				auto& c = entity.AddComponent<LightComponent>();
+				ReadInto<int>(node, "Type", [&](int v) { c.SetType(static_cast<LightType>(v)); });
+				ReadInto<glm::vec3>(node, "Color", [&](const glm::vec3& v) { c.SetColor(v); });
+				ReadInto<float>(node, "Intensity", [&](float v) { c.SetIntensity(v); });
+				ReadInto<float>(node, "Range", [&](float v) { c.SetRange(v); });
+				ReadInto<glm::vec3>(node, "Attenuation", [&](const glm::vec3& v) { c.SetAttenuation(v); });
+				ReadInto<float>(node, "InnerConeAngle", [&](float v) { c.SetInnerConeAngle(v); });
+				ReadInto<float>(node, "OuterConeAngle", [&](float v) { c.SetOuterConeAngle(v); });
+				ReadInto<bool>(node, "CastShadows", [&](bool v) { c.SetCastShadows(v); });
+				ReadInto<bool>(node, "IsSunLight", [&](bool v) { c.SetIsSunLight(v); });
+				ReadInto<bool>(node, "LinkToSkyboxRotation", [&](bool v) { c.SetLinkToSkyboxRotation(v); });
+				ReadInto<float>(node, "SkyboxIntensityMultiplier", [&](float v) { c.SetSkyboxIntensityMultiplier(v); });
+				ReadInto<bool>(node, "AffectAtmosphere", [&](bool v) { c.SetAffectAtmosphere(v); });
+				ReadInto<float>(node, "AtmosphericDensity", [&](float v) { c.SetAtmosphericDensity(v); });
+				ReadInto<bool>(node, "RenderSunDisk", [&](bool v) { c.SetRenderSunDisk(v); });
+				ReadInto<float>(node, "SunDiskSize", [&](float v) { c.SetSunDiskSize(v); });
+				ReadInto<float>(node, "SunDiskIntensity", [&](float v) { c.SetSunDiskIntensity(v); });
+				ReadInto<bool>(node, "ContributeToAmbient", [&](bool v) { c.SetContributeToAmbient(v); });
+				ReadInto<float>(node, "AmbientContribution", [&](float v) { c.SetAmbientContribution(v); });
+				ReadInto<glm::vec3>(node, "GroundColor", [&](const glm::vec3& v) { c.SetGroundColor(v); });
+				ReadInto<bool>(node, "UseTimeOfDay", [&](bool v) { c.SetUseTimeOfDay(v); });
+				ReadInto<float>(node, "TimeOfDay", [&](float v) { c.SetTimeOfDay(v); });
+				ReadInto<float>(node, "TimeOfDaySpeed", [&](float v) { c.SetTimeOfDaySpeed(v); });
+			});
+	}
+
+	ComponentSerializer Texture() {
+		return ComponentSerializer::For<TextureComponent>("TextureComponent",
+			[](YAML::Emitter& out, TextureComponent& c) {
+				out << YAML::Key << "AlbedoPath" << YAML::Value << c.AlbedoPath;
+				out << YAML::Key << "NormalPath" << YAML::Value << c.NormalPath;
+				out << YAML::Key << "MetallicPath" << YAML::Value << c.MetallicPath;
+				out << YAML::Key << "RoughnessPath" << YAML::Value << c.RoughnessPath;
+				out << YAML::Key << "SpecularPath" << YAML::Value << c.SpecularPath;
+				out << YAML::Key << "EmissionPath" << YAML::Value << c.EmissionPath;
+				out << YAML::Key << "AOPath" << YAML::Value << c.AOPath;
+				out << YAML::Key << "MetallicMultiplier" << YAML::Value << c.MetallicMultiplier;
+				out << YAML::Key << "RoughnessMultiplier" << YAML::Value << c.RoughnessMultiplier;
+				out << YAML::Key << "SpecularMultiplier" << YAML::Value << c.SpecularMultiplier;
+				out << YAML::Key << "AOMultiplier" << YAML::Value << c.AOMultiplier;
+			},
+			[](const YAML::Node& node, Entity entity) {
+				constexpr const char* kName = "TextureComponent";
+				auto& c = entity.AddComponent<TextureComponent>();
+				auto load = [&](const char* key, void (TextureComponent::*loader)(const std::string&)) {
+					ReadInto<std::string>(node, key, [&](const std::string& path) { if (!path.empty()) (c.*loader)(path); });
+				};
+				load("AlbedoPath", &TextureComponent::LoadAlbedo);
+				load("NormalPath", &TextureComponent::LoadNormal);
+				load("MetallicPath", &TextureComponent::LoadMetallic);
+				load("RoughnessPath", &TextureComponent::LoadRoughness);
+				load("SpecularPath", &TextureComponent::LoadSpecular);
+				load("EmissionPath", &TextureComponent::LoadEmission);
+				load("AOPath", &TextureComponent::LoadAO);
+				Read(node, "MetallicMultiplier", c.MetallicMultiplier, kName);
+				Read(node, "RoughnessMultiplier", c.RoughnessMultiplier, kName);
+				Read(node, "SpecularMultiplier", c.SpecularMultiplier, kName);
+				Read(node, "AOMultiplier", c.AOMultiplier, kName);
+			});
+	}
+
+	// Skybox / HDRI / image based lighting of the entity
+	ComponentSerializer Environment() {
+		return ComponentSerializer::For<EnvironmentComponent>("EnvironmentComponent",
+			[](YAML::Emitter& out, EnvironmentComponent& c) {
+				out << YAML::Key << "HDRIPath" << YAML::Value << c.HDRIPath;
+				out << YAML::Key << "IsActive" << YAML::Value << c.IsActive;
+				out << YAML::Key << "RenderSkybox" << YAML::Value << c.RenderSkybox;
+				out << YAML::Key << "UseForLighting" << YAML::Value << c.UseForLighting;
+				out << YAML::Key << "CubemapResolution" << YAML::Value << c.CubemapResolution;
+				out << YAML::Key << "Intensity" << YAML::Value << c.GetIntensity();
+				out << YAML::Key << "Rotation" << YAML::Value << c.GetRotation();
+				out << YAML::Key << "Tint" << YAML::Value << c.GetTint();
+				out << YAML::Key << "Blur" << YAML::Value << c.GetBlur();
+			},
+			[](const YAML::Node& node, Entity entity) {
+				constexpr const char* kName = "EnvironmentComponent";
+				auto& c = entity.AddComponent<EnvironmentComponent>();
+				// Settings first: the resolution applies to the HDRI loaded next
+				Read(node, "CubemapResolution", c.CubemapResolution, kName);
+				Read(node, "IsActive", c.IsActive, kName);
+				Read(node, "RenderSkybox", c.RenderSkybox, kName);
+				Read(node, "UseForLighting", c.UseForLighting, kName);
+				ReadInto<std::string>(node, "HDRIPath", [&](const std::string& path) { if (!path.empty()) c.LoadHDRI(path); });
+				ReadInto<float>(node, "Intensity", [&](float v) { c.SetIntensity(v); });
+				ReadInto<float>(node, "Rotation", [&](float v) { c.SetRotation(v); });
+				ReadInto<glm::vec3>(node, "Tint", [&](const glm::vec3& v) { c.SetTint(v); });
+				ReadInto<float>(node, "Blur", [&](float v) { c.SetBlur(v); });
+			});
+	}
+
+	ComponentSerializer ParticleSystem() {
+		return ComponentSerializer::For<ParticleSystemComponent>("ParticleSystemComponent",
+			[](YAML::Emitter& out, ParticleSystemComponent& c) {
+				LNX_PARTICLE_FIELDS(LNX_YAML_WRITE_FIELD)
+				YamlFields::WriteEnum(out, "Shape", c.Shape);
+				YamlFields::WriteEnum(out, "Mode", c.Mode);
+				YamlFields::WriteEnum(out, "Simulation", c.Simulation);
+			},
+			[](const YAML::Node& node, Entity entity) {
+				constexpr const char* kName = "ParticleSystemComponent";
+				auto& c = entity.AddComponent<ParticleSystemComponent>();
+				LNX_PARTICLE_FIELDS(LNX_YAML_READ_FIELD)
+				YamlFields::ReadEnum(node, "Shape", c.Shape);
+				YamlFields::ReadEnum(node, "Mode", c.Mode);
+				YamlFields::ReadEnum(node, "Simulation", c.Simulation);
+			});
+	}
+
+}

@@ -8,36 +8,12 @@
 
 #include <fstream>
 #include <sstream>
-#include <yaml-cpp/yaml.h>
+#include "Serialization/YamlMath.h"
 
 namespace Lunex {
 
 	// Reference to the global asset path defined in ContentBrowserPanel
 	extern const std::filesystem::path g_AssetPath;
-
-	// ============================================================================
-	// YAML SERIALIZATION HELPERS (copied from SceneSerializer for consistency)
-	// ============================================================================
-	
-	namespace YAML_Prefab {
-		YAML::Emitter& operator<<(YAML::Emitter& out, const glm::vec2& v) {
-			out << YAML::Flow;
-			out << YAML::BeginSeq << v.x << v.y << YAML::EndSeq;
-			return out;
-		}
-		
-		YAML::Emitter& operator<<(YAML::Emitter& out, const glm::vec3& v) {
-			out << YAML::Flow;
-			out << YAML::BeginSeq << v.x << v.y << v.z << YAML::EndSeq;
-			return out;
-		}
-		
-		YAML::Emitter& operator<<(YAML::Emitter& out, const glm::vec4& v) {
-			out << YAML::Flow;
-			out << YAML::BeginSeq << v.x << v.y << v.z << v.w << YAML::EndSeq;
-			return out;
-		}
-	}
 
 	// Record with all the components of an entity (YAML of the scene serializer)
 	static const char* const kEntityData = "EntityData";
@@ -228,12 +204,9 @@ namespace Lunex {
 		
 		// Original root transform
 		out << YAML::Key << "OriginalTransform" << YAML::Value << YAML::BeginMap;
-		out << YAML::Key << "Position" << YAML::Value;
-		YAML_Prefab::operator<<(out, m_OriginalRootPosition);
-		out << YAML::Key << "Rotation" << YAML::Value;
-		YAML_Prefab::operator<<(out, m_OriginalRootRotation);
-		out << YAML::Key << "Scale" << YAML::Value;
-		YAML_Prefab::operator<<(out, m_OriginalRootScale);
+		out << YAML::Key << "Position" << YAML::Value << m_OriginalRootPosition;
+		out << YAML::Key << "Rotation" << YAML::Value << m_OriginalRootRotation;
+		out << YAML::Key << "Scale" << YAML::Value << m_OriginalRootScale;
 		out << YAML::EndMap; // OriginalTransform
 		
 		out << YAML::EndMap; // Prefab
