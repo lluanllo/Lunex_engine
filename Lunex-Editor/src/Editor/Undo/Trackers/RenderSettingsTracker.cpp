@@ -31,7 +31,6 @@ namespace Lunex {
 		std::memcpy(&PostProcessRenderer::GetConfig(), &config, sizeof(PostProcessConfig));
 		std::memcpy(&m_Last, &config, sizeof(PostProcessConfig));
 		m_HasLast = true;
-		if (OnRestored) OnRestored();
 	}
 
 }

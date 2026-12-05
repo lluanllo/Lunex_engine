@@ -13,6 +13,8 @@
 #include "Input/InputManager.h"
 #include "Project/Project.h"
 #include "Project/ProjectManager.h"
+#include "Project/Settings/EngineSettings.h"
+#include "Editor/Project/EditorSettings.h"
 #include "Scene/Systems/UISystem.h"
 #include "Renderer/Outline/OutlineRenderer.h"
 #include "Renderer/Deferred/DeferredRenderer.h"
@@ -45,14 +47,6 @@ namespace Lunex {
 					return true;
 				default: return false;
 			}
-		}
-
-		// Writes an editor preference into the active project file (nothing without a saved project)
-		void SaveToActiveProject(const std::function<void(ProjectConfig&)>& write) {
-			auto project = ProjectManager::GetActiveProject();
-			if (!project || project->GetProjectPath().empty()) return;
-			write(project->GetConfig());
-			ProjectManager::SaveActive(project->GetProjectPath());
 		}
 	}
 
@@ -129,6 +123,7 @@ namespace Lunex {
 		LNX_LOG_INFO("JobSystem initialized with {0} workers", jobs.NumWorkers);
 
 		InputManager::Get().Initialize();
+		EngineSettings::RegisterSections();   // render, post processing, physics: saved per project
 	}
 
 	void EditorLayer::RegisterEditorActions() {
@@ -221,16 +216,8 @@ namespace Lunex {
 	}
 
 	void EditorLayer::ConnectPreferences() {
-		auto saveOutline = [this] {
-			SaveToActiveProject([this](ProjectConfig& config) { m_OutlinePreferencesPanel.SaveToConfig(config.OutlinePreferences); });
-		};
-		auto savePostProcess = [this] {
-			SaveToActiveProject([this](ProjectConfig& config) { m_SettingsPanel.SavePostProcessToConfig(config.PostProcessPreferences); });
-		};
-		m_OutlinePreferencesPanel.SetOnChangedCallback(saveOutline);
-		m_SettingsPanel.SetOnPostProcessChangedCallback(savePostProcess);
-		// Undone render settings are saved like any other change
-		UndoHistory::Get().OnSettingsRestored = savePostProcess;
+		// Saved with the project (ProjectAutosave writes the changes)
+		EditorSettings::RegisterSections({ m_OutlinePreferencesPanel.GetPreferences(), m_SettingsPanel, m_GizmoSettingsPanel });
 		m_SettingsPanel.SetOnGraphicsAPISwitch([this](bool vulkan) { m_APISwitch.Switch(vulkan); });
 	}
 
@@ -275,6 +262,7 @@ namespace Lunex {
 		RenderPreviews(ts);
 
 		if (m_ThumbnailCapture.Tick()) CaptureProjectThumbnail();
+		m_ProjectAutosave.Update(ts);
 	}
 
 	void EditorLayer::ResizeViewport() {
@@ -355,11 +343,12 @@ namespace Lunex {
 		OverlaySettings settings;
 		settings.Colliders2D = m_SettingsPanel.GetShowPhysicsColliders();
 		settings.Colliders3D = m_SettingsPanel.GetShowPhysics3DColliders();
-		settings.Collider2DColor = m_OutlinePreferencesPanel.GetCollider2DColor();
-		settings.Collider3DColor = m_OutlinePreferencesPanel.GetCollider3DColor();
-		settings.OutlineColor = m_OutlinePreferencesPanel.GetOutlineColor();
-		settings.ColliderLineWidth = m_OutlinePreferencesPanel.GetColliderLineWidth();
-		settings.GizmoLineWidth = m_OutlinePreferencesPanel.GetGizmoLineWidth();
+		const OverlayPreferences& preferences = m_OutlinePreferencesPanel.GetPreferences();
+		settings.Collider2DColor = preferences.Collider2DColor;
+		settings.Collider3DColor = preferences.Collider3DColor;
+		settings.OutlineColor = preferences.OutlineColor;
+		settings.ColliderLineWidth = preferences.ColliderLineWidth;
+		settings.GizmoLineWidth = preferences.GizmoLineWidth;
 		m_OverlayRenderer.Render(*m_Scenes.Active(), m_Scenes.Mode(), m_EditorCamera, m_Selection, *m_Framebuffer, settings);
 	}
 
@@ -528,8 +517,7 @@ namespace Lunex {
 		m_ContentBrowserPanel.SetRootDirectory(project->GetAssetDirectory());
 		m_EntityOperations.SetPrefabsDirectory(project->GetAssetDirectory() / "Prefabs");
 		m_ConsolePanel.SetProjectDirectory(project->GetProjectDirectory());
-		m_OutlinePreferencesPanel.LoadFromConfig(project->GetConfig().OutlinePreferences);
-		m_SettingsPanel.LoadPostProcessFromConfig(project->GetConfig().PostProcessPreferences);
+		m_ProjectAutosave.Reset();   // its options were applied while it loaded
 
 		const std::filesystem::path startScene = project->GetConfig().StartScene;
 		const std::filesystem::path startScenePath = startScene.empty() ? std::filesystem::path() : project->GetAssetFileSystemPath(startScene);

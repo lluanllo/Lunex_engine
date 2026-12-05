@@ -18,9 +18,7 @@ namespace Lunex {
 	UndoHistory& UndoHistory::Get() { static UndoHistory instance; return instance; }
 
 	UndoHistory::UndoHistory() : m_SceneTracker(std::make_shared<SceneTracker>()) {
-		auto settings = std::make_shared<RenderSettingsTracker>();
-		settings->OnRestored = [this] { if (OnSettingsRestored) OnSettingsRestored(); };
-		m_Trackers[&kRenderSettingsKey] = settings;
+		m_Trackers[&kRenderSettingsKey] = std::make_shared<RenderSettingsTracker>();
 	}
 
 	void UndoHistory::Reset() {

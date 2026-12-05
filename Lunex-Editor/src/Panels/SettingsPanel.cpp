@@ -218,10 +218,8 @@ namespace Lunex {
 			if (PropertyDropdown("Render Engine", current, names, "Which renderer draws the viewport and the game")) {
 				RenderEngineType type = pipelines[current]->GetType();
 				RenderPipelineRegistry::SetRequested(type);
-				if (auto project = ProjectManager::GetActiveProject()) {
+				if (auto project = ProjectManager::GetActiveProject())
 					project->GetConfig().RenderEngine = RenderEngineToString(type);
-					if (m_OnPostProcessChanged) m_OnPostProcessChanged();   // saves the project config
-				}
 			}
 			IRenderPipeline* requested = pipelines[current];
 			if (!requested->IsAvailable())
@@ -257,76 +255,74 @@ namespace Lunex {
 
 		if (RenderPipelineRegistry::GetRequested() == RenderEngineType::PathTracer) {
 			auto& pt = PostProcessRenderer::GetConfig().PathTracer;
-			bool changed = false;
 			if (BeginSettingsPanel("Path Tracer")) {
-				changed |= PropertyInt("Max Bounces", pt.MaxBounces, 0.1f, 1, 32, "How many times light bounces (1 = direct light only)");
-				if (pt.Progressive) changed |= PropertyInt("Moving Bounces", pt.RealtimeBounces, 0.1f, 1, 32, "Limit of the bounces while something moves");
-				changed |= PropertyFloat("Adaptive Samples", pt.AdaptiveSamples, 0.01f, 0.0f, 2.0f, "More paths per pixel, on average, for the pixels with short or noisy history (experimental, while moving)");
-				changed |= PropertyInt("Samples per Frame", pt.SamplesPerPixel, 0.1f, 1, 16, "Paths per pixel and frame: less noise while moving, slower");
-				changed |= PropertySlider("Render Scale", pt.RenderScale, 0.25f, 1.0f, "%.2f", "Resolution of the traced image");
-				changed |= PropertySlider("Moving Scale", pt.MovingScale, 0.25f, 1.0f, "%.2f", "Resolution while something moves: the temporal upsampling fills the rest");
-				changed |= PropertyCheckbox("Denoise", pt.Denoise, "Filters the image while it is noisy (moving camera, animated scenes)");
-				changed |= PropertyCheckbox("Progressive", pt.Progressive, "While nothing moves the samples add up until the image is exact");
-				if (pt.Progressive) changed |= PropertyInt("Max Samples", pt.MaxSamples, 8.0f, 16, 65536, "The image is finished with this many samples per pixel");
+				PropertyInt("Max Bounces", pt.MaxBounces, 0.1f, 1, 32, "How many times light bounces (1 = direct light only)");
+				if (pt.Progressive) PropertyInt("Moving Bounces", pt.RealtimeBounces, 0.1f, 1, 32, "Limit of the bounces while something moves");
+				PropertyFloat("Adaptive Samples", pt.AdaptiveSamples, 0.01f, 0.0f, 2.0f, "More paths per pixel, on average, for the pixels with short or noisy history (experimental, while moving)");
+				PropertyInt("Samples per Frame", pt.SamplesPerPixel, 0.1f, 1, 16, "Paths per pixel and frame: less noise while moving, slower");
+				PropertySlider("Render Scale", pt.RenderScale, 0.25f, 1.0f, "%.2f", "Resolution of the traced image");
+				PropertySlider("Moving Scale", pt.MovingScale, 0.25f, 1.0f, "%.2f", "Resolution while something moves: the temporal upsampling fills the rest");
+				PropertyCheckbox("Denoise", pt.Denoise, "Filters the image while it is noisy (moving camera, animated scenes)");
+				PropertyCheckbox("Progressive", pt.Progressive, "While nothing moves the samples add up until the image is exact");
+				if (pt.Progressive) PropertyInt("Max Samples", pt.MaxSamples, 8.0f, 16, 65536, "The image is finished with this many samples per pixel");
 				EndSettingsPanel();
 			}
 			if (BeginSettingsPanel("Path Tracer Radiance Cache")) {
-				changed |= PropertyCheckbox("Enabled##cache", pt.RadianceCache, "Paths end in the light already known for a surface: a fraction of the cost and any number of bounces, with a small error");
+				PropertyCheckbox("Enabled##cache", pt.RadianceCache, "Paths end in the light already known for a surface: a fraction of the cost and any number of bounces, with a small error");
 				if (pt.RadianceCache) {
-					changed |= PropertyCheckbox("Also When Still", pt.CacheWhenStill, "Off: a still image converges without the cache, exactly");
-					changed |= PropertySlider("Cell Size", pt.CacheVoxelPixels, 4.0f, 96.0f, "%.0f px", "Size of the cells on screen");
-					changed |= PropertyInt("Min Samples", pt.CacheMinSamples, 0.5f, 1, 512, "Samples a cell needs before paths end in it");
-					changed |= PropertyInt("History##cache", pt.CacheHistory, 2.0f, 16, 4096, "Samples a cell remembers: shorter reacts faster");
+					PropertyCheckbox("Also When Still", pt.CacheWhenStill, "Off: a still image converges without the cache, exactly");
+					PropertySlider("Cell Size", pt.CacheVoxelPixels, 4.0f, 96.0f, "%.0f px", "Size of the cells on screen");
+					PropertyInt("Min Samples", pt.CacheMinSamples, 0.5f, 1, 512, "Samples a cell needs before paths end in it");
+					PropertyInt("History##cache", pt.CacheHistory, 2.0f, 16, 4096, "Samples a cell remembers: shorter reacts faster");
 				}
 				EndSettingsPanel();
 			}
 			if (BeginSettingsPanel("Path Tracer Light")) {
-				changed |= PropertyCheckbox("Reuse Light Samples", pt.ReuseDirect, "Experimental (ReSTIR): light of emissive surfaces and the sky with the good samples of other frames and pixels. Less noise with many of them, some lag");
-				changed |= PropertyCheckbox("One Shadow Ray", pt.OneShadowRay, "Per surface: the light chosen by what it would give. Cheaper with many kinds of light, more noise");
-				changed |= PropertySlider("Sun Size", pt.SunAngle, 0.0f, 10.0f, "%.2f deg", "Angular size of directional lights: softness of their shadows");
-				changed |= PropertySlider("Light Radius", pt.LightRadius, 0.0f, 1.0f, "%.3f", "Size of point and spot lights: softness of their shadows");
-				changed |= PropertyFloat("Clamp Indirect", pt.ClampIndirect, 0.1f, 0.0f, 1000.0f, "Limits very bright bounced samples (fireflies). 0 = no limit");
-				changed |= PropertyCheckbox("Tinted Glass Shadows", pt.TintedShadows, "Light goes straight through windows and other thin glass, colored by it (through every glass when the caustics are off)");
+				PropertyCheckbox("Reuse Light Samples", pt.ReuseDirect, "Experimental (ReSTIR): light of emissive surfaces and the sky with the good samples of other frames and pixels. Less noise with many of them, some lag");
+				PropertyCheckbox("One Shadow Ray", pt.OneShadowRay, "Per surface: the light chosen by what it would give. Cheaper with many kinds of light, more noise");
+				PropertySlider("Sun Size", pt.SunAngle, 0.0f, 10.0f, "%.2f deg", "Angular size of directional lights: softness of their shadows");
+				PropertySlider("Light Radius", pt.LightRadius, 0.0f, 1.0f, "%.3f", "Size of point and spot lights: softness of their shadows");
+				PropertyFloat("Clamp Indirect", pt.ClampIndirect, 0.1f, 0.0f, 1000.0f, "Limits very bright bounced samples (fireflies). 0 = no limit");
+				PropertyCheckbox("Tinted Glass Shadows", pt.TintedShadows, "Light goes straight through windows and other thin glass, colored by it (through every glass when the caustics are off)");
 				EndSettingsPanel();
 			}
 			if (BeginSettingsPanel("Path Tracer Caustics")) {
-				changed |= PropertyCheckbox("Enabled##caustics", pt.Caustics, "Light focused by glass and polished metal: photons from the lights");
+				PropertyCheckbox("Enabled##caustics", pt.Caustics, "Light focused by glass and polished metal: photons from the lights");
 				if (pt.Caustics) {
-					changed |= PropertyInt("Photons", pt.CausticPhotons, 1000.0f, 1000, 2000000, "Per frame: more, sharper and cleaner");
-					changed |= PropertySlider("Radius##caustics", pt.CausticRadius, 0.5f, 16.0f, "%.1f px", "Sharpness on screen (wider when the photons are few). A still image sharpens by itself");
-					changed |= PropertySlider("Brightness Limit", pt.CausticLimit, 0.1f, 50.0f, "%.1f", "Sky and emissive surfaces brighter than this reach through glass as photons, the rest as ordinary paths");
+					PropertyInt("Photons", pt.CausticPhotons, 1000.0f, 1000, 2000000, "Per frame: more, sharper and cleaner");
+					PropertySlider("Radius##caustics", pt.CausticRadius, 0.5f, 16.0f, "%.1f px", "Sharpness on screen (wider when the photons are few). A still image sharpens by itself");
+					PropertySlider("Brightness Limit", pt.CausticLimit, 0.1f, 50.0f, "%.1f", "Sky and emissive surfaces brighter than this reach through glass as photons, the rest as ordinary paths");
 				}
 				EndSettingsPanel();
 			}
 			if (BeginSettingsPanel("Path Tracer Acceleration")) {
-				changed |= PropertyCheckbox("Split Paths", pt.SplitPaths, "First surfaces, bounces and what is left to shade in passes of their own. The image is the same");
-				changed |= PropertyCheckbox("Light Tree", pt.LightTree, "Emissive meshes are chosen by power and distance: less noise with lamps in many rooms");
-				changed |= PropertyCheckbox("Opacity Micromaps", pt.OpacityMicromaps, "Alpha tested surfaces: the opacity goes into the structure the rays go through (restart to remove them)");
-				changed |= PropertyCheckbox("Refine Thin Triangles", pt.RefineSlivers, "Long thin triangles are cut for the rays, the surface is the same (meshes loaded from now on)");
-				changed |= PropertyCheckbox("Measure Traversal", pt.TraversalProbe, "GPU time of the rays alone, in benchmarks (costs three more rays per pixel)");
+				PropertyCheckbox("Split Paths", pt.SplitPaths, "First surfaces, bounces and what is left to shade in passes of their own. The image is the same");
+				PropertyCheckbox("Light Tree", pt.LightTree, "Emissive meshes are chosen by power and distance: less noise with lamps in many rooms");
+				PropertyCheckbox("Opacity Micromaps", pt.OpacityMicromaps, "Alpha tested surfaces: the opacity goes into the structure the rays go through (restart to remove them)");
+				PropertyCheckbox("Refine Thin Triangles", pt.RefineSlivers, "Long thin triangles are cut for the rays, the surface is the same (meshes loaded from now on)");
+				PropertyCheckbox("Measure Traversal", pt.TraversalProbe, "GPU time of the rays alone, in benchmarks (costs three more rays per pixel)");
 				EndSettingsPanel();
 			}
 			if (BeginSettingsPanel("Path Tracer Debug")) {
 				std::vector<std::string> views(std::begin(PathTracerDebugViews), std::end(PathTracerDebugViews));
-				changed |= PropertyDropdown("View", pt.DebugView, views, "Shows one part of the traced image");
-				changed |= PropertyCheckbox("Temporal Accumulation", pt.FilterTemporal, "Parts of the filter, to see what each one does");
-				changed |= PropertyCheckbox("Reprojection", pt.FilterReproject, "Follow the motion of surfaces and camera");
-				changed |= PropertyCheckbox("History Rejection", pt.FilterReject, "Discard the history of other surfaces");
-				changed |= PropertyCheckbox("Separate Direct Light", pt.FilterDirect, "Sun, point and spot lights apart from the rest, with a short filter: sharp shadows in motion");
-				changed |= PropertyCheckbox("Filter Behind Glass", pt.FilterThrough, "The filter works on what clean glass and mirrors show");
-				changed |= PropertyCheckbox("Strict History", pt.StrictHistory, "History only of the same object, on the same plane");
-				changed |= PropertyCheckbox("Anti-Lag", pt.AntiLag, "Drops the history where the light has changed (moving shadows, moving lights)");
-				changed |= PropertyInt("History Frames", pt.HistoryFrames, 0.2f, 1, 128, "Longest history while something moves");
-				changed |= PropertyCheckbox("Spatial Filter", pt.FilterSpatial, "Wavelet passes");
-				changed |= PropertyCheckbox("Variance Guidance", pt.FilterVariance, "Filter only what is noisy");
-				changed |= PropertyCheckbox("TAA", pt.FilterTaa, "Temporal anti-aliasing of the final image");
-				changed |= PropertyCheckbox("Count Rays", pt.CountRays, "Ray statistics below (costs a little)");
-				changed |= PropertyCheckbox("Invocation Reordering", pt.InvocationReorder, "Groups rays by material before shading (NVIDIA RTX 40 and newer)");
+				PropertyDropdown("View", pt.DebugView, views, "Shows one part of the traced image");
+				PropertyCheckbox("Temporal Accumulation", pt.FilterTemporal, "Parts of the filter, to see what each one does");
+				PropertyCheckbox("Reprojection", pt.FilterReproject, "Follow the motion of surfaces and camera");
+				PropertyCheckbox("History Rejection", pt.FilterReject, "Discard the history of other surfaces");
+				PropertyCheckbox("Separate Direct Light", pt.FilterDirect, "Sun, point and spot lights apart from the rest, with a short filter: sharp shadows in motion");
+				PropertyCheckbox("Filter Behind Glass", pt.FilterThrough, "The filter works on what clean glass and mirrors show");
+				PropertyCheckbox("Strict History", pt.StrictHistory, "History only of the same object, on the same plane");
+				PropertyCheckbox("Anti-Lag", pt.AntiLag, "Drops the history where the light has changed (moving shadows, moving lights)");
+				PropertyInt("History Frames", pt.HistoryFrames, 0.2f, 1, 128, "Longest history while something moves");
+				PropertyCheckbox("Spatial Filter", pt.FilterSpatial, "Wavelet passes");
+				PropertyCheckbox("Variance Guidance", pt.FilterVariance, "Filter only what is noisy");
+				PropertyCheckbox("TAA", pt.FilterTaa, "Temporal anti-aliasing of the final image");
+				PropertyCheckbox("Count Rays", pt.CountRays, "Ray statistics below (costs a little)");
+				PropertyCheckbox("Invocation Reordering", pt.InvocationReorder, "Groups rays by material before shading (NVIDIA RTX 40 and newer)");
 				const std::string status = RenderPipelineRegistry::Get(RenderEngineType::PathTracer)->GetStatus();
 				if (!status.empty()) TextWrapped(status.c_str(), TextVariant::Muted);
 				EndSettingsPanel();
 			}
-			if (changed) NotifyPostProcessChanged();
 		}
 
 		if (BeginSettingsPanel("Quality")) {
@@ -405,37 +401,31 @@ namespace Lunex {
 			
 			if (PropertyCheckbox("Enable Bloom", ppConfig.EnableBloom, "Enable bloom post-processing effect")) {
 				renderConfig.EnableBloom = ppConfig.EnableBloom;
-				NotifyPostProcessChanged();
 			}
 			
 			if (ppConfig.EnableBloom) {
 				const char* bloomSources[] = { "Everything bright", "Only lights" };
-				if (PropertyDropdown("Source", ppConfig.BloomSource, bloomSources, 2,
-					"Only lights: emissive materials, particles and the sun. Lit white walls do not glow"))
-					NotifyPostProcessChanged();
+				PropertyDropdown("Source", ppConfig.BloomSource, bloomSources, 2,
+					"Only lights: emissive materials, particles and the sun. Lit white walls do not glow");
 				if (PropertyFloat("Threshold", ppConfig.BloomThreshold, 0.05f, 0.0f, 5.0f,
 					"Brightness threshold for bloom extraction (lower = more glow)")) {
 					renderConfig.BloomThreshold = ppConfig.BloomThreshold;
-					NotifyPostProcessChanged();
 				}
 				
 				if (PropertyFloat("Intensity", ppConfig.BloomIntensity, 0.01f, 0.0f, 3.0f,
 					"Bloom contribution to the final image")) {
 					renderConfig.BloomIntensity = ppConfig.BloomIntensity;
-					NotifyPostProcessChanged();
 				}
 				
 				if (PropertyFloat("Radius", ppConfig.BloomRadius, 0.1f, 0.1f, 5.0f,
 					"Blur kernel spread (higher = wider glow)")) {
 					renderConfig.BloomRadius = ppConfig.BloomRadius;
-					NotifyPostProcessChanged();
 				}
 				
 				float mipLevelsF = static_cast<float>(ppConfig.BloomMipLevels);
 				if (PropertyFloat("Quality (Mip Levels)", mipLevelsF, 1.0f, 1.0f, 8.0f,
 					"Number of downsample passes (more = smoother bloom, slightly slower)")) {
 					ppConfig.BloomMipLevels = static_cast<int>(mipLevelsF);
-					NotifyPostProcessChanged();
 				}
 			}
 			
@@ -450,26 +440,22 @@ namespace Lunex {
 			
 			if (PropertyCheckbox("Enable Vignette", ppConfig.EnableVignette, "Enable vignette effect")) {
 				renderConfig.EnableVignette = ppConfig.EnableVignette;
-				NotifyPostProcessChanged();
 			}
 			
 			if (ppConfig.EnableVignette) {
 				if (PropertySlider("Intensity##Vignette", ppConfig.VignetteIntensity, 0.0f, 1.0f, "%.2f",
 					"How much the edges darken")) {
 					renderConfig.VignetteIntensity = ppConfig.VignetteIntensity;
-					NotifyPostProcessChanged();
 				}
 				
 				if (PropertySlider("Roundness", ppConfig.VignetteRoundness, 0.0f, 2.0f, "%.2f",
 					"Shape roundness (1.0 = circular, lower = more rectangular)")) {
 					renderConfig.VignetteRoundness = ppConfig.VignetteRoundness;
-					NotifyPostProcessChanged();
 				}
 				
 				if (PropertySlider("Smoothness", ppConfig.VignetteSmoothness, 0.01f, 1.0f, "%.2f",
 					"Transition smoothness from center to edges")) {
 					renderConfig.VignetteSmoothness = ppConfig.VignetteSmoothness;
-					NotifyPostProcessChanged();
 				}
 			}
 			
@@ -485,14 +471,12 @@ namespace Lunex {
 			if (PropertyCheckbox("Enable Chromatic Aberration", ppConfig.EnableChromaticAberration,
 				"Enable chromatic aberration effect")) {
 				renderConfig.EnableChromaticAberration = ppConfig.EnableChromaticAberration;
-				NotifyPostProcessChanged();
 			}
 			
 			if (ppConfig.EnableChromaticAberration) {
 				if (PropertyFloat("Intensity##ChromAb", ppConfig.ChromaticAberrationIntensity, 0.1f, 0.0f, 20.0f,
 					"Amount of color channel separation")) {
 					renderConfig.ChromaticAberrationIntensity = ppConfig.ChromaticAberrationIntensity;
-					NotifyPostProcessChanged();
 				}
 			}
 			
@@ -504,72 +488,56 @@ namespace Lunex {
 				EndSettingsPanel();
 			}
 			if (BeginSettingsPanel("Emissive Lighting")) {
-				if (PropertyCheckbox("Emissive Materials Light the Scene", ppConfig.EmissiveLighting,
-					"Meshes with an emission shader illuminate their surroundings (no Light component needed)"))
-					NotifyPostProcessChanged();
-				if (ppConfig.EmissiveLighting && PropertySlider("Intensity##EmissiveLight", ppConfig.EmissiveLightIntensity, 0.0f, 5.0f, "%.2f",
-					"Scale of the light received from emissive meshes"))
-					NotifyPostProcessChanged();
+				PropertyCheckbox("Emissive Materials Light the Scene", ppConfig.EmissiveLighting,
+					"Meshes with an emission shader illuminate their surroundings (no Light component needed)");
+				ppConfig.EmissiveLighting && PropertySlider("Intensity##EmissiveLight", ppConfig.EmissiveLightIntensity, 0.0f, 5.0f, "%.2f",
+					"Scale of the light received from emissive meshes");
 				EndSettingsPanel();
 			}
 			if (BeginSettingsPanel("Global Illumination")) {
-				if (PropertyCheckbox("Enable SSGI", ppConfig.EnableSSGI, "Screen-space global illumination: light bounces between the visible surfaces"))
-					NotifyPostProcessChanged();
+				PropertyCheckbox("Enable SSGI", ppConfig.EnableSSGI, "Screen-space global illumination: light bounces between the visible surfaces");
 				if (ppConfig.EnableSSGI) {
-					if (PropertySlider("Intensity##SSGI", ppConfig.SSGIIntensity, 0.0f, 4.0f, "%.2f", "Strength of the bounced light")) NotifyPostProcessChanged();
-					if (PropertySlider("Radius##SSGI", ppConfig.SSGIRadius, 0.5f, 30.0f, "%.1f", "How far the bounced light reaches (world units)")) NotifyPostProcessChanged();
+					PropertySlider("Intensity##SSGI", ppConfig.SSGIIntensity, 0.0f, 4.0f, "%.2f", "Strength of the bounced light");
+					PropertySlider("Radius##SSGI", ppConfig.SSGIRadius, 0.5f, 30.0f, "%.1f", "How far the bounced light reaches (world units)");
 					float rays = static_cast<float>(ppConfig.SSGIRays);
 					if (PropertySlider("Rays##SSGI", rays, 1.0f, 8.0f, "%.0f", "Rays per pixel and frame (quality vs. performance)")) {
 						ppConfig.SSGIRays = static_cast<int>(rays);
-						NotifyPostProcessChanged();
 					}
 				}
 				EndSettingsPanel();
 			}
 			if (BeginSettingsPanel("Lens Flare")) {
-				if (PropertyCheckbox("Enable Lens Flare", ppConfig.EnableLensFlare, "Ghosts, halo and streaks of the lights in view")) NotifyPostProcessChanged();
+				PropertyCheckbox("Enable Lens Flare", ppConfig.EnableLensFlare, "Ghosts, halo and streaks of the lights in view");
 				if (ppConfig.EnableLensFlare) {
-					if (PropertySlider("Intensity##Flare", ppConfig.LensFlareIntensity, 0.0f, 2.0f, "%.2f", "Strength of the flare")) NotifyPostProcessChanged();
+					PropertySlider("Intensity##Flare", ppConfig.LensFlareIntensity, 0.0f, 2.0f, "%.2f", "Strength of the flare");
 					float ghosts = static_cast<float>(ppConfig.LensFlareGhosts);
 					if (PropertySlider("Ghosts##Flare", ghosts, 0.0f, 12.0f, "%.0f", "Mirrored copies of the lights across the screen center")) {
 						ppConfig.LensFlareGhosts = static_cast<int>(ghosts);
-						NotifyPostProcessChanged();
 					}
-					if (PropertySlider("Halo Radius##Flare", ppConfig.LensFlareHalo, 0.0f, 1.0f, "%.2f", "Radius of the halo ring")) NotifyPostProcessChanged();
-					if (PropertySlider("Color Fringes##Flare", ppConfig.LensFlareDistortion, 0.0f, 10.0f, "%.1f", "Chromatic separation of ghosts and halo")) NotifyPostProcessChanged();
-					if (PropertySlider("Streaks##Flare", ppConfig.LensFlareStreaks, 0.0f, 2.0f, "%.2f", "Horizontal anamorphic streaks")) NotifyPostProcessChanged();
+					PropertySlider("Halo Radius##Flare", ppConfig.LensFlareHalo, 0.0f, 1.0f, "%.2f", "Radius of the halo ring");
+					PropertySlider("Color Fringes##Flare", ppConfig.LensFlareDistortion, 0.0f, 10.0f, "%.1f", "Chromatic separation of ghosts and halo");
+					PropertySlider("Streaks##Flare", ppConfig.LensFlareStreaks, 0.0f, 2.0f, "%.2f", "Horizontal anamorphic streaks");
 				}
 				EndSettingsPanel();
 			}
 			if (BeginSettingsPanel("Screen-Space Reflections")) {
 
-			if (PropertyCheckbox("Enable SSR", ppConfig.EnableSSR, "Enable screen-space reflections")) {
-				NotifyPostProcessChanged();
-			}
+			PropertyCheckbox("Enable SSR", ppConfig.EnableSSR, "Enable screen-space reflections");
 
 			if (ppConfig.EnableSSR) {
-				if (PropertySlider("Intensity##SSR", ppConfig.SSRIntensity, 0.0f, 2.0f, "%.2f",
-					"Strength of the reflections")) {
-					NotifyPostProcessChanged();
-				}
-				if (PropertyFloat("Max Distance##SSR", ppConfig.SSRMaxDistance, 0.5f, 1.0f, 200.0f,
-					"Maximum ray length in world units")) {
-					NotifyPostProcessChanged();
-				}
-				if (PropertySlider("Thickness##SSR", ppConfig.SSRThickness, 0.01f, 5.0f, "%.2f",
-					"Depth tolerance for a ray hit (higher = fewer gaps, more false hits)")) {
-					NotifyPostProcessChanged();
-				}
+				PropertySlider("Intensity##SSR", ppConfig.SSRIntensity, 0.0f, 2.0f, "%.2f",
+					"Strength of the reflections");
+				PropertyFloat("Max Distance##SSR", ppConfig.SSRMaxDistance, 0.5f, 1.0f, 200.0f,
+					"Maximum ray length in world units");
+				PropertySlider("Thickness##SSR", ppConfig.SSRThickness, 0.01f, 5.0f, "%.2f",
+					"Depth tolerance for a ray hit (higher = fewer gaps, more false hits)");
 				float steps = static_cast<float>(ppConfig.SSRMaxSteps);
 				if (PropertySlider("Steps##SSR", steps, 8.0f, 256.0f, "%.0f",
 					"Ray march steps (quality vs. performance)")) {
 					ppConfig.SSRMaxSteps = static_cast<int>(steps);
-					NotifyPostProcessChanged();
 				}
-				if (PropertySlider("Max Roughness##SSR", ppConfig.SSRMaxRoughness, 0.05f, 1.0f, "%.2f",
-					"Surfaces rougher than this receive no SSR")) {
-					NotifyPostProcessChanged();
-				}
+				PropertySlider("Max Roughness##SSR", ppConfig.SSRMaxRoughness, 0.05f, 1.0f, "%.2f",
+					"Surfaces rougher than this receive no SSR");
 			}
 
 			Separator();
@@ -585,19 +553,15 @@ namespace Lunex {
 			if (PropertyDropdown("Operator", ppConfig.ToneMapOperator, toneMapOptions, 4,
 				"Tone mapping algorithm")) {
 				renderConfig.ToneMapOperator = ppConfig.ToneMapOperator;
-				NotifyPostProcessChanged();
 			}
 			
 			if (PropertyFloat("Exposure##PP", ppConfig.Exposure, 0.01f, 0.01f, 10.0f,
 				"Exposure multiplier before tone mapping")) {
 				renderConfig.Exposure = ppConfig.Exposure;
-				NotifyPostProcessChanged();
 			}
 			
-			if (PropertyFloat("Gamma", ppConfig.Gamma, 0.01f, 1.0f, 3.0f,
-				"Gamma correction value (2.2 = standard sRGB)")) {
-				NotifyPostProcessChanged();
-			}
+			PropertyFloat("Gamma", ppConfig.Gamma, 0.01f, 1.0f, 3.0f,
+				"Gamma correction value (2.2 = standard sRGB)");
 			EndSettingsPanel();
 			}
 		}
@@ -1151,117 +1115,5 @@ namespace Lunex {
 			EndSettingsPanel();
 			}
 		}
-	}
-	
-	// ========================================
-	// POST-PROCESS CONFIG LOAD / SAVE
-	// ========================================
-	
-	void SettingsPanel::LoadPostProcessFromConfig(const PostProcessPreferencesConfig& config) {
-		auto& ppConfig = PostProcessRenderer::GetConfig();
-		auto& renderConfig = RenderSystem::GetConfig();
-		
-		ppConfig.EnableBloom = config.EnableBloom;
-		ppConfig.BloomThreshold = config.BloomThreshold;
-		ppConfig.BloomIntensity = config.BloomIntensity;
-		ppConfig.BloomRadius = config.BloomRadius;
-		ppConfig.BloomMipLevels = config.BloomMipLevels;
-		
-		ppConfig.EnableVignette = config.EnableVignette;
-		ppConfig.VignetteIntensity = config.VignetteIntensity;
-		ppConfig.VignetteRoundness = config.VignetteRoundness;
-		ppConfig.VignetteSmoothness = config.VignetteSmoothness;
-		
-		ppConfig.EnableChromaticAberration = config.EnableChromaticAberration;
-		ppConfig.ChromaticAberrationIntensity = config.ChromaticAberrationIntensity;
-		
-		ppConfig.ToneMapOperator = config.ToneMapOperator;
-		ppConfig.Exposure = config.Exposure;
-		ppConfig.Gamma = config.Gamma;
-
-		ppConfig.EnableSSR = config.EnableSSR;
-		ppConfig.SSRIntensity = config.SSRIntensity;
-		ppConfig.SSRMaxDistance = config.SSRMaxDistance;
-		ppConfig.SSRThickness = config.SSRThickness;
-		ppConfig.SSRMaxSteps = config.SSRMaxSteps;
-		ppConfig.SSRMaxRoughness = config.SSRMaxRoughness;
-		ppConfig.EmissiveLighting = config.EmissiveLighting;
-		ppConfig.EmissiveLightIntensity = config.EmissiveLightIntensity;
-		ppConfig.EnableSSGI = config.EnableSSGI;
-		ppConfig.SSGIIntensity = config.SSGIIntensity;
-		ppConfig.SSGIRadius = config.SSGIRadius;
-		ppConfig.SSGIRays = config.SSGIRays;
-		ppConfig.BloomSource = config.BloomSource;
-		ppConfig.EnableLensFlare = config.EnableLensFlare;
-		ppConfig.LensFlareIntensity = config.LensFlareIntensity;
-		ppConfig.LensFlareGhosts = config.LensFlareGhosts;
-		ppConfig.LensFlareHalo = config.LensFlareHalo;
-		ppConfig.LensFlareDistortion = config.LensFlareDistortion;
-		ppConfig.LensFlareStreaks = config.LensFlareStreaks;
-		ppConfig.PathTracer = config.PathTracer;
-
-		// Sync RenderSystem config
-		renderConfig.EnableBloom = config.EnableBloom;
-		renderConfig.BloomThreshold = config.BloomThreshold;
-		renderConfig.BloomIntensity = config.BloomIntensity;
-		renderConfig.BloomRadius = config.BloomRadius;
-		renderConfig.EnableVignette = config.EnableVignette;
-		renderConfig.VignetteIntensity = config.VignetteIntensity;
-		renderConfig.VignetteRoundness = config.VignetteRoundness;
-		renderConfig.VignetteSmoothness = config.VignetteSmoothness;
-		renderConfig.EnableChromaticAberration = config.EnableChromaticAberration;
-		renderConfig.ChromaticAberrationIntensity = config.ChromaticAberrationIntensity;
-		renderConfig.ToneMapOperator = config.ToneMapOperator;
-		renderConfig.Exposure = config.Exposure;
-		
-		LNX_LOG_INFO("Post-processing preferences loaded from project config");
-	}
-	
-	void SettingsPanel::SavePostProcessToConfig(PostProcessPreferencesConfig& config) const {
-		const auto& ppConfig = PostProcessRenderer::GetConfig();
-		
-		config.EnableBloom = ppConfig.EnableBloom;
-		config.BloomThreshold = ppConfig.BloomThreshold;
-		config.BloomIntensity = ppConfig.BloomIntensity;
-		config.BloomRadius = ppConfig.BloomRadius;
-		config.BloomMipLevels = ppConfig.BloomMipLevels;
-		
-		config.EnableVignette = ppConfig.EnableVignette;
-		config.VignetteIntensity = ppConfig.VignetteIntensity;
-		config.VignetteRoundness = ppConfig.VignetteRoundness;
-		config.VignetteSmoothness = ppConfig.VignetteSmoothness;
-		
-		config.EnableChromaticAberration = ppConfig.EnableChromaticAberration;
-		config.ChromaticAberrationIntensity = ppConfig.ChromaticAberrationIntensity;
-		
-		config.ToneMapOperator = ppConfig.ToneMapOperator;
-		config.Exposure = ppConfig.Exposure;
-		config.Gamma = ppConfig.Gamma;
-
-		config.EnableSSR = ppConfig.EnableSSR;
-		config.SSRIntensity = ppConfig.SSRIntensity;
-		config.SSRMaxDistance = ppConfig.SSRMaxDistance;
-		config.SSRThickness = ppConfig.SSRThickness;
-		config.SSRMaxSteps = ppConfig.SSRMaxSteps;
-		config.SSRMaxRoughness = ppConfig.SSRMaxRoughness;
-		config.EmissiveLighting = ppConfig.EmissiveLighting;
-		config.EmissiveLightIntensity = ppConfig.EmissiveLightIntensity;
-		config.EnableSSGI = ppConfig.EnableSSGI;
-		config.SSGIIntensity = ppConfig.SSGIIntensity;
-		config.SSGIRadius = ppConfig.SSGIRadius;
-		config.SSGIRays = ppConfig.SSGIRays;
-		config.BloomSource = ppConfig.BloomSource;
-		config.EnableLensFlare = ppConfig.EnableLensFlare;
-		config.LensFlareIntensity = ppConfig.LensFlareIntensity;
-		config.LensFlareGhosts = ppConfig.LensFlareGhosts;
-		config.LensFlareHalo = ppConfig.LensFlareHalo;
-		config.LensFlareDistortion = ppConfig.LensFlareDistortion;
-		config.LensFlareStreaks = ppConfig.LensFlareStreaks;
-		config.PathTracer = ppConfig.PathTracer;
-	}
-	
-	void SettingsPanel::NotifyPostProcessChanged() {
-		if (m_OnPostProcessChanged)
-			m_OnPostProcessChanged();
 	}
 }

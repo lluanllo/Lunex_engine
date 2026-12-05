@@ -1,7 +1,6 @@
 #pragma once
 
 #include "Core/Core.h"
-#include "Renderer/Pipeline/PathTracerConfig.h"
 #include <string>
 #include <filesystem>
 #include <vector>
@@ -16,78 +15,6 @@ namespace Lunex {
 		int KeyCode = 0;
 		int Modifiers = 0;
 		std::string ActionName;
-	};
-	
-	/**
-	 * OutlinePreferencesConfig - Stores outline & collider visual settings
-	 */
-	struct OutlinePreferencesConfig {
-		// Selection Outline
-		glm::vec4 OutlineColor       = glm::vec4(1.0f, 0.5f, 0.0f, 1.0f);
-		int       OutlineKernelSize  = 3;
-		float     OutlineHardness    = 0.75f;
-		float     OutlineInsideAlpha = 0.0f;
-		bool      ShowBehindObjects  = true;
-		
-		// Collider Appearance
-		glm::vec4 Collider2DColor    = glm::vec4(1.0f, 0.0f, 0.0f, 1.0f);
-		glm::vec4 Collider3DColor    = glm::vec4(0.0f, 1.0f, 0.0f, 1.0f);
-		float     ColliderLineWidth  = 4.0f;
-		
-		// Gizmo Appearance (frustums, light gizmos, etc.)
-		float     GizmoLineWidth     = 1.5f;
-	};
-	
-	/**
-	 * PostProcessPreferencesConfig - Stores post-processing settings for project serialization
-	 */
-	struct PostProcessPreferencesConfig {
-		// Bloom
-		bool  EnableBloom = false;
-		float BloomThreshold = 1.0f;
-		float BloomIntensity = 0.5f;
-		float BloomRadius = 1.0f;
-		int   BloomMipLevels = 5;
-		
-		// Vignette
-		bool  EnableVignette = false;
-		float VignetteIntensity = 0.3f;
-		float VignetteRoundness = 1.0f;
-		float VignetteSmoothness = 0.4f;
-		
-		// Chromatic Aberration
-		bool  EnableChromaticAberration = false;
-		float ChromaticAberrationIntensity = 3.0f;
-		
-		// Tone Mapping
-		int   ToneMapOperator = 0;
-		float Exposure = 1.0f;
-		float Gamma = 2.2f;
-
-		// Screen-Space Reflections
-		bool  EnableSSR = false;
-		float SSRIntensity = 1.0f;
-		float SSRMaxDistance = 30.0f;
-		float SSRThickness = 0.15f;
-		int   SSRMaxSteps = 64;
-		float SSRMaxRoughness = 0.6f;
-
-		// Emissive lighting, global illumination, bloom source and lens flares (see PostProcessConfig)
-		bool EmissiveLighting = true;
-		float EmissiveLightIntensity = 1.0f;
-		bool EnableSSGI = false;
-		float SSGIIntensity = 1.0f;
-		float SSGIRadius = 4.0f;
-		int SSGIRays = 2;
-		int BloomSource = 1;
-		bool EnableLensFlare = false;
-		float LensFlareIntensity = 0.5f;
-		int LensFlareGhosts = 5;
-		float LensFlareHalo = 0.45f;
-		float LensFlareDistortion = 2.0f;
-		float LensFlareStreaks = 0.5f;
-
-		PathTracerConfig PathTracer;
 	};
 	
 	struct ProjectConfig {
@@ -106,11 +33,7 @@ namespace Lunex {
 		// ? Input Bindings
 		std::vector<InputBindingEntry> InputBindings;
 		
-		// ? Outline & Collider Preferences
-		OutlinePreferencesConfig OutlinePreferences;
-		
-		// ? Post-Processing Preferences
-		PostProcessPreferencesConfig PostProcessPreferences;
+		// Render, physics and editor options: sections of Settings/ProjectSettings.h
 		
 		// Serialization version
 		uint32_t Version = 1;

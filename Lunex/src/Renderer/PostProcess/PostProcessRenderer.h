@@ -83,6 +83,9 @@ namespace Lunex {
 		PathTracerConfig PathTracer;
 	};
 
+	// Every field but PathTracer by name (project files)
+	#define LNX_POST_PROCESS_FIELDS(X) 		X(EnableBloom) X(BloomThreshold) X(BloomIntensity) X(BloomRadius) X(BloomMipLevels) 		X(EnableVignette) X(VignetteIntensity) X(VignetteRoundness) X(VignetteSmoothness) 		X(EnableChromaticAberration) X(ChromaticAberrationIntensity) X(ToneMapOperator) X(Exposure) X(Gamma) 		X(EnableSSR) X(SSRIntensity) X(SSRMaxDistance) X(SSRThickness) X(SSRMaxSteps) X(SSRMaxRoughness) 		X(EmissiveLighting) X(EmissiveLightIntensity) X(EnableSSGI) X(SSGIIntensity) X(SSGIRadius) X(SSGIRays) X(BloomSource) 		X(EnableLensFlare) X(LensFlareIntensity) X(LensFlareGhosts) X(LensFlareHalo) X(LensFlareDistortion) X(LensFlareStreaks)
+
 	/**
 	 * @struct PostProcessFrameInputs
 	 * @brief Per-frame G-Buffer / camera data needed by screen-space effects

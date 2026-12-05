@@ -1,6 +1,7 @@
 #include "stpch.h"
 #include "ProjectManager.h"
 #include "ProjectSerializer.h"
+#include "Settings/ProjectSettings.h"
 
 #include "Log/Log.h"
 #include "Assets/Core/AssetDatabase.h"
@@ -37,6 +38,7 @@ namespace Lunex {
 	
 	Ref<Project> ProjectManager::New() {
 		Project::s_ActiveProject = CreateRef<Project>();
+		ProjectSettings::LoadDefaults();
 		return Project::s_ActiveProject;
 	}
 	

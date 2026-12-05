@@ -66,9 +66,6 @@ namespace Lunex {
 		const std::deque<Entry>& GetEntries() const { return m_Entries; }
 		size_t GetPosition() const { return m_Position; }
 
-		// Render settings were restored: lets the owner save them
-		std::function<void()> OnSettingsRestored;
-
 	private:
 		UndoHistory();
 		void TrackDocumentText(const void* key, const std::string& name, std::function<bool()> alive,
