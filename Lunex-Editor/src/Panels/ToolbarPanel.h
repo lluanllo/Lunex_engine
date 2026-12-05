@@ -30,11 +30,8 @@ namespace Lunex {
 		void OnImGuiRender(SceneMode sceneState, bool toolbarEnabled,
 						   const glm::vec2& viewportBounds, const glm::vec2& viewportSize);
 
-		// Icon setters
-		void SetPlayIcon(Ref<Texture2D> icon) { m_IconPlay = icon; }
-		void SetSimulateIcon(Ref<Texture2D> icon) { m_IconSimulate = icon; }
-		void SetStopIcon(Ref<Texture2D> icon) { m_IconStop = icon; }
-		void SetPauseIcon(Ref<Texture2D> icon) { m_IconPause = icon; }
+		// Play / Simulate / Stop images (missing files: drawn buttons)
+		void LoadIcons();
 
 		// Callbacks
 		void SetOnPlayCallback(std::function<void()> callback) { m_OnPlayCallback = callback; }

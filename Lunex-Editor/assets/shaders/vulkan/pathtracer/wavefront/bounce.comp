@@ -1,0 +1,92 @@
+// Compute, inline rays:
+// Bounces of every pixel, inline: those that leave the scene or end in what the radiance cache knows need no
+// material at all. In a pass of its own a million of them costs a fraction of a millisecond; inside the path,
+// several (every trace call saves and restores it, and its threads come back scattered)
+// Compiled with: PT_TRACE, NO_TRACE, MORE | WAVE
+
+#include "../lib/transport.glsl"
+#include "../lib/split.glsl"
+
+#if defined(MORE) || defined(WAVE)
+layout(local_size_x = 32) in;
+#else
+layout(local_size_x = 8, local_size_y = 4) in;
+#endif
+void body() {
+#ifdef WAVE
+	uint listArgs = (waveIndex() & 1) == 0 ? 9u : 11u;
+	if (gl_GlobalInvocationID.x >= min(QCmd[listArgs].x, waveCap())) return;
+	if (VB[perLayer() + gl_GlobalInvocationID.x].t < 0.0) return;   // the loop has it
+	uint at = QI[waveList(waveIndex()) + gl_GlobalInvocationID.x];
+	ivec2 px = ivec2(at, 2);
+#elif defined(MORE)
+	if (gl_GlobalInvocationID.x >= min(QCmd[3].w, uint(F.Adapt2.x))) return;
+	uint at = moreRecords() + gl_GlobalInvocationID.x;
+	ivec2 px = ivec2(QI[morePixels() + gl_GlobalInvocationID.x] & 0xFFFFFFFu, 1);
+#else
+	ivec2 px = ivec2(gl_GlobalInvocationID.xy);
+	if (any(greaterThanEqual(px, ivec2(F.Size.xy)))) return;
+	uint at = recordOf(px, int(gl_GlobalInvocationID.z));
+#endif
+	PathRec r = PR[at];
+	if ((r.Info & REC_VALID) == 0u) return;
+#ifdef MORE
+	if (r.Hit >= 0.0) return;   // traced already
+#endif
+	uint flags = r.Path & 255u;
+	vec3 o = r.O, d = unpackDir(r.D);
+	vec4 tp = vec4(unpackHalf2x16(r.TP.x), unpackHalf2x16(r.TP.y));
+	rayQueryEXT q;
+	rayQueryInitializeEXT(q, uScene, gl_RayFlagsNoneEXT, MASK_RADIANCE, o, 0.0, d, 1e7);
+	bool plain = true;
+	uint tq = TNOW();
+	while (rayQueryProceedEXT(q)) { plain = false; break; }
+	TADD(1, tq);
+	float t = 1e7;
+	vec3 k = vec3(0.0);
+	bool done = false;
+	if (plain) {
+		if (rayQueryGetIntersectionTypeEXT(q, true) == gl_RayQueryCommittedIntersectionNoneEXT) {
+			done = true;
+			if ((flags & SUPPRESS) == 0u) {
+				vec3 c = envSky(d, 0.0) * F.EnvDist.w;
+				float w = 1.0, lastPdf = tp.w;
+				if ((flags & FOCUSED) != 0u && F.EnvDist.z > 0.0) w = causticLimit(c);
+				if (lastPdf > 0.0 && F.EnvDist.z > 0.0) w *= powerHeuristic(lastPdf, envPdf(d) * categoryOf(((r.Info >> 10) & 15u) + 1u));
+				k = clampLuma(safe(tp.rgb * c * (F.EnvDist.z > 0.0 ? w * recShare(r.Info) : w)), F.Params.x);
+			}
+		}
+		else {
+			t = rayQueryGetIntersectionTEXT(q, true);
+			if ((F.Quality.z & FLAG_CACHE) != 0 && (flags & (SCATTERED | SUPPRESS)) == SCATTERED) {
+				int inst = rayQueryGetIntersectionInstanceCustomIndexEXT(q, true), level;
+				if (mod(I[inst].Pad, 2.0) < 0.5 && t > cacheVoxel(o, level)) {
+					vec3 p0, p1, p2, L;
+					emissiveTriangle(I[inst], rayQueryGetIntersectionPrimitiveIndexEXT(q, true), p0, p1, p2);
+					vec3 n = normalize(cross(p1 - p0, p2 - p0));
+					if (dot(n, d) > 0.0) n = -n;
+					gPixelSeed = hashU(uint(px.x) + uint(px.y) * 65537u);
+					gIndex = uint(F.Accum.x + Batch.x + int(gl_GlobalInvocationID.z));
+					gDim = r.Info & 0x3FFu;
+					vec3 P = o + d * t;
+					if (cacheGet(cacheJitter(P, n), n, L)) { done = true; k = safe(tp.rgb * L); if (((r.Info >> 10) & 15u) > 0u) k = clampLuma(k, F.Params.x); atomicAdd(QCmd[6].w, 1u); }
+				}
+			}
+		}
+	}
+	if (done) { PR[at].O = k; PR[at].TP.x = 0u; PR[at].Hit = (flags & 64u) != 0u ? 0.0 : min(t, 1000.0); PR[at].Info = REC_DONE; return; }
+	PR[at].Hit = plain ? t * 1.0001 + 1e-5 : 1e7;
+#ifdef WAVE
+	pushPath(at, waveIndex() + 1);
+#else
+	pushPath(at, 0);
+#endif
+}
+void main() {
+	uint t0 = TNOW();
+	body();
+#ifdef PT_CLOCK
+	TADD(0, t0);
+	tickFlush(112, gl_GlobalInvocationID.x + gl_GlobalInvocationID.y * 8191u);
+#endif
+}

@@ -1,0 +1,47 @@
+// Ray generation, split tracer:
+// Light that was chosen for the visible surfaces and needs materials: shadows that cross glass or alpha, emission with textures
+// Compiled with: PT_TRACE, SPLIT
+
+#include "../lib/transport.glsl"
+#include "../lib/split.glsl"
+
+void main() {
+	uint entry = jobPixels() + 2u * gl_LaunchIDEXT.x, at = QI[entry], i = QI[entry + 1u];
+	ivec2 px = ivec2(at % uint(F.Size.x), at / uint(F.Size.x));
+	gPx = uvec2(px);
+	pathSeed(px, Batch.x, false);
+	vec3 sumD = vec3(0.0), sumS = vec3(0.0), sumP = vec3(0.0);
+	for (int n = 0; i != 0u && n < 40; n++) {
+		uint a = jobList() + (i - 1u) * 13u;
+		i = QI[a];
+		uint kind = QI[a + 1u];
+		vec3 vis = vec3(1.0);
+		if ((kind & 1u) != 0u) {
+			shadow.T = vec3(1.0);
+			shadow.hit = 1;
+			shadow.seed = hashCombine(gPixelSeed, uint(n) * 7919u + gIndex * 64u);
+			traceRayEXT(uScene, gl_RayFlagsTerminateOnFirstHitEXT | gl_RayFlagsSkipClosestHitShaderEXT, MASK_SHADOW, 1, 2, 1,
+				vec3(uintBitsToFloat(QI[a + 2u]), uintBitsToFloat(QI[a + 3u]), uintBitsToFloat(QI[a + 4u])), 0.0, unpackDir(QI[a + 5u]), uintBitsToFloat(QI[a + 6u]), 1);
+			if (shadow.hit != 0) continue;
+			vis = shadow.T;
+		}
+		int inst = int(QI[a + 10u]);
+		if (inst >= 0) {
+			EmissiveLight el = EL[I[inst].Light];
+			if (el.Uniform > 0.5) vis *= el.Color;
+			else {
+				query.inst = inst; query.prim = int(QI[a + 11u]); query.bary = unpackUnorm2x16(QI[a + 12u]); query.cone = 0.01;
+				query.from = vec3(uintBitsToFloat(QI[a + 2u]), uintBitsToFloat(QI[a + 3u]), uintBitsToFloat(QI[a + 4u])); query.value = vec3(0.0);
+				executeCallableEXT(I[inst].Group, 2);
+				vis *= query.value;
+			}
+		}
+		vec2 p = unpackHalf2x16(QI[a + 7u]), q = unpackHalf2x16(QI[a + 8u]), r = unpackHalf2x16(QI[a + 9u]);
+		vec3 D = safe(vec3(p, q.x) * vis);
+		if ((kind & 2u) != 0u) sumP += D; else sumD += D;
+		sumS += safe(vec3(q.y, r) * vis);
+	}
+	if (max3(sumP) > 0.0) addImage(IMG_SUN, px, vec4(sumP, 0.0));
+	if (max3(sumD) > 0.0) addImage(IMG_DIFF, px, vec4(sumD, 0.0));
+	if (max3(sumS) > 0.0) addImage(IMG_SPEC, px, vec4(sumS, 0.0));
+}

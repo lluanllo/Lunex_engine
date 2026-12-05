@@ -1,0 +1,74 @@
+#include "stpch.h"
+#include "ComponentInspectorRegistry.h"
+
+#include "Scene/Components.h"
+
+namespace Lunex {
+
+	namespace {
+		using DrawFn = void (*)(Entity, InspectorContext&);
+
+		template<typename T>
+		ComponentInspector Entry(const char* name, DrawFn draw, bool addable = true) {
+			ComponentInspector inspector;
+			inspector.Name = name;
+			inspector.Category = UI::ComponentDrawer::CategoryOf(name);
+			inspector.Has = [](Entity e) { return e.HasComponent<T>(); };
+			if (addable) inspector.Add = [](Entity e) { e.AddComponent<T>(); };
+			inspector.Draw = draw;
+			return inspector;
+		}
+
+		std::vector<ComponentInspector> Build() {
+			using namespace Inspectors;
+			std::vector<ComponentInspector> all = {
+				Entry<TransformComponent>("Transform", DrawTransform, false),
+				// Rendering
+				Entry<CameraComponent>("Camera", DrawCamera),
+				Entry<MeshComponent>("Mesh Renderer", DrawMesh),
+				Entry<MaterialComponent>("Material", DrawMaterial, false),   // comes with the mesh
+				Entry<LightComponent>("Light", DrawLight),
+				Entry<ParticleSystemComponent>("Particle System", DrawParticleSystem),
+				Entry<SpriteRendererComponent>("Sprite Renderer", DrawSpriteRenderer),
+				Entry<CircleRendererComponent>("Circle Renderer", DrawCircleRenderer),
+				// Animation
+				Entry<AnimatorComponent>("Animator", DrawAnimator),
+				// Logic
+				Entry<ScriptComponent>("C++ Script", DrawScript),
+				Entry<BlueprintComponent>("Blueprint", DrawBlueprint),
+				// Audio
+				Entry<AudioSourceComponent>("Audio Source", DrawAudioSource),
+				Entry<AudioListenerComponent>("Audio Listener", DrawAudioListener),
+				Entry<AudioReverbZoneComponent>("Audio Reverb Zone", DrawAudioReverbZone),
+				// Interface
+				Entry<UIElementComponent>("UI Element", DrawUIElement),
+				// Physics
+				Entry<Rigidbody3DComponent>("Rigidbody 3D", DrawRigidbody3D),
+				Entry<BoxCollider3DComponent>("Box Collider 3D", DrawBoxCollider3D),
+				Entry<SphereCollider3DComponent>("Sphere Collider 3D", DrawSphereCollider3D),
+				Entry<CapsuleCollider3DComponent>("Capsule Collider 3D", DrawCapsuleCollider3D),
+				Entry<CylinderCollider3DComponent>("Cylinder Collider 3D", DrawCylinderCollider3D),
+				Entry<ConeCollider3DComponent>("Cone Collider 3D", DrawConeCollider3D),
+				Entry<MeshCollider3DComponent>("Mesh Collider 3D", DrawMeshCollider3D),
+				Entry<CharacterController3DComponent>("Character Controller 3D", DrawCharacterController3D),
+				Entry<JointComponent>("Joint", DrawJoint),
+				Entry<ClothComponent>("Cloth", DrawCloth),
+				Entry<Rigidbody2DComponent>("Rigidbody 2D", DrawRigidbody2D),
+				Entry<BoxCollider2DComponent>("Box Collider 2D", DrawBoxCollider2D),
+				Entry<CircleCollider2DComponent>("Circle Collider 2D", DrawCircleCollider2D),
+			};
+			// A mesh added from the UI gets its material slot
+			for (auto& inspector : all) if (inspector.Name == "Mesh Renderer") inspector.Add = [](Entity e) {
+				e.AddComponent<MeshComponent>();
+				if (!e.HasComponent<MaterialComponent>()) e.AddComponent<MaterialComponent>();
+			};
+			return all;
+		}
+	}
+
+	const std::vector<ComponentInspector>& GetComponentInspectors() {
+		static const std::vector<ComponentInspector> inspectors = Build();
+		return inspectors;
+	}
+
+}

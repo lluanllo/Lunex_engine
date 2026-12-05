@@ -1,0 +1,213 @@
+#include "stpch.h"
+#include "TraceStages.h"
+
+#include "Renderer/Vulkan/PathTracer/Acceleration/SliverRefinement.h"
+#include "Renderer/Vulkan/PathTracer/Core/RayTracingFunctions.h"
+#include "Assets/Materials/MaterialGraphCompiler.h"
+#include "Resources/Mesh/Mesh.h"
+#include "Log/Log.h"
+
+#include <algorithm>
+#include <cmath>
+#include <cstring>
+#include <unordered_map>
+
+namespace Lunex::PathTrace::Stages {
+
+	namespace {
+
+		// Structure of a mesh that is not skinned; null when it waits for a later frame (big scenes load over several)
+		Blas* MeshStructure(FrameContext& fc, const PathTraceItem& item, bool micromap, uint32_t& builtTriangles, std::vector<Blas*>& fresh) {
+			TracerState& r = fc.State;
+			// Alpha that depends on the UV: structures of their own (mesh + material), with the opacity in them
+			uint64_t key = item.MeshKey;
+			if (micromap) {
+				key = Hash(Hash(kHashSeed, item.MeshKey), item.Graph->CodeHash);
+				if (fc.In.GraphParamsData && item.ParamsSize > sizeof(glm::vec4)) key = Hash(key, fc.In.GraphParamsData + item.ParamsOffset + sizeof(glm::vec4), item.ParamsSize - sizeof(glm::vec4));
+				for (VulkanTexture2D* t : item.Textures) key = Hash(key, t ? t->GetSerial() : 0ull);
+			}
+			Blas* blas = &r.Structures.MeshBlas(key);
+			blas->LastUsed = r.Tick;
+			if (blas->FirstUsed == 0) blas->FirstUsed = r.Tick;
+			if (item.Dynamic) {
+				if (!blas->AS || blas->Version != item.Version) {
+					// (cloth: no skeleton to measure, built again once in a while)
+					r.Structures.BuildMesh(fc.Cmd, *blas, item.Vertices, item.Indices, item.VertexCount, item.IndexCount, true, blas->AS != VK_NULL_HANDLE && blas->Updates < 240);
+					blas->Version = item.Version;
+				}
+			}
+			else if (!blas->AS) {
+				if (builtTriangles > 4000000) return nullptr;
+				builtTriangles += item.IndexCount / 3;
+				if (fc.Cfg.RefineSlivers && item.Source && !item.Glows && !blas->Refined) {
+					std::vector<Vertex> rv;
+					std::vector<uint32_t> ri;
+					if (RefineSlivers(*item.Source, rv, ri)) {
+						const VkBufferUsageFlags usage = VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_ACCELERATION_STRUCTURE_BUILD_INPUT_READ_ONLY_BIT_KHR;
+						blas->Vertices = Upload(rv.data(), rv.size() * sizeof(Vertex), usage);
+						blas->Indices = Upload(ri.data(), ri.size() * sizeof(uint32_t), usage);
+						fc.Stats.RefinedTriangles += static_cast<uint32_t>((ri.size() - item.IndexCount) / 3);
+						LNX_LOG_INFO("Path tracer: {0} thin triangles of a mesh of {1} cut for the rays", (ri.size() - item.IndexCount) / 3, item.IndexCount / 3);
+					}
+					blas->Refined = true;
+				}
+				if (blas->Vertices.Handle) r.Structures.BuildMesh(fc.Cmd, *blas, blas->Vertices.Handle, blas->Indices.Handle, static_cast<uint32_t>(blas->Vertices.Size / sizeof(Vertex)), static_cast<uint32_t>(blas->Indices.Size / 4), false, false);
+				else r.Structures.BuildMesh(fc.Cmd, *blas, item.Vertices, item.Indices, item.VertexCount, item.IndexCount, false, false);
+				fresh.push_back(blas);
+			}
+			return blas;
+		}
+
+		// Objects that may focus light: not sheets (windows, floors: straight shadows do better) nor what has a lamp inside
+		void AddCaster(FrameContext& fc, SceneInstances& scene, const PathTraceItem& item, GPUInstance& g, bool skinned, uint64_t id) {
+			glm::vec3 mn = item.Source->GetAABBMin(), mx = item.Source->GetAABBMax();
+			const glm::vec3 size = (mx - mn) * glm::vec3(glm::length(glm::vec3(item.Model[0])), glm::length(glm::vec3(item.Model[1])), glm::length(glm::vec3(item.Model[2])));
+			const float longest = std::max({ size.x, size.y, size.z }), thinnest = std::min({ size.x, size.y, size.z });
+			if (!(longest > 1e-4f && thinnest > 0.04f * (size.x + size.y + size.z - longest - thinnest))) return;
+			if (skinned) { const glm::vec3 grow = (mx - mn) * 0.25f; mn -= grow; mx += grow; }
+			const LightRecord* lights = fc.LightRecords();
+			for (uint32_t k = 0; lights && k < fc.In.PunctualCount; k++) {
+				if (static_cast<int>(lights[k].DirType.w) == 0) continue;
+				const glm::vec3 p = glm::vec3(g.ModelInv * glm::vec4(glm::vec3(lights[k].PosRange), 1.0f)), slack = (mx - mn) * 0.02f;
+				if (glm::all(glm::greaterThan(p, mn - slack)) && glm::all(glm::lessThan(p, mx + slack))) return;   // a lamp
+			}
+			glm::vec3 wmn, wmx;
+			Mesh::TransformAABB(item.Model, mn, mx, wmn, wmx);
+			scene.Casters.push_back({ static_cast<int>(scene.Instances.size()), (wmn + wmx) * 0.5f, 0.5f * std::min(glm::length(wmx - wmn), glm::length(size)), fc.State.Caustics.SeenOf(id) });
+			g.Pad += 2.0f;
+		}
+
+		// Emissive: triangles chosen by area
+		void AddEmissive(FrameContext& fc, SceneInstances& scene, const PathTraceItem& item, GPUInstance& g) {
+			const EmissiveMesh& e = fc.State.Emitters.Get(item.MeshKey, *item.Source, fc.State.Tick);
+			const float s = std::pow(std::abs(glm::determinant(glm::mat3(item.Model))), 2.0f / 3.0f);
+			const float power = e.Area * std::max(s, 1e-8f) * item.Radiance;
+			EmissiveLights& lights = scene.Emissive;
+			if (power <= 0.0f || lights.Lights.size() >= 65536) return;
+			g.Light = static_cast<int>(lights.Lights.size());
+			g.Cdf = e.Cdf.Address;
+			lights.Lights.push_back({ static_cast<int>(scene.Instances.size()), item.IndexCount / 3, 0.0f, 0.0f, item.Radiance, item.EmissionColor, item.UniformEmission ? 1.0f : 0.0f, 0u });
+			const glm::vec3 lo = item.Source->GetAABBMin(), hi = item.Source->GetAABBMax();
+			const glm::mat3 m3 = glm::mat3(item.Model);
+			const glm::vec3 half = (hi - lo) * 0.5f;
+			lights.Boxes.push_back({ glm::vec3(item.Model * glm::vec4((lo + hi) * 0.5f, 1.0f)), glm::abs(m3[0]) * half.x + glm::abs(m3[1]) * half.y + glm::abs(m3[2]) * half.z });
+			lights.Power.push_back(power);
+		}
+
+		// Instance of the top level structure. Glass: opaque for the rays that look for surfaces (they never have to ask
+		// its material whether they hit it), and a second time for shadow rays, that go through
+		// (refractive objects whose light arrives as photons throw whole shadows: opaque for everybody)
+		void AddTlasInstances(FrameContext& fc, SceneInstances& scene, const PathTraceItem& item, const GPUInstance& g, const Blas& blas, bool opaque) {
+			VkAccelerationStructureInstanceKHR t{};
+			const glm::mat4 rows = glm::transpose(item.Model);
+			std::memcpy(&t.transform, &rows, sizeof(t.transform));
+			t.instanceCustomIndex = static_cast<uint32_t>(scene.Instances.size()) & 0xFFFFFF;
+			t.mask = 0x3;
+			t.instanceShaderBindingTableRecordOffset = static_cast<uint32_t>(g.Group * 2) & 0xFFFFFF;
+			t.flags = VK_GEOMETRY_INSTANCE_TRIANGLE_FACING_CULL_DISABLE_BIT_KHR |
+				(opaque ? VK_GEOMETRY_INSTANCE_FORCE_OPAQUE_BIT_KHR : blas.OmmState == 2 ? 0 : VK_GEOMETRY_INSTANCE_FORCE_NO_OPAQUE_BIT_KHR);
+			t.accelerationStructureReference = blas.Address;
+			const bool glass = !opaque && item.Graph && g.Group && !item.Graph->UsesAlpha && item.Graph->Transmissive;
+			if (glass && !item.Graph->Straight && (g.Pad > 1.5f || !fc.Cfg.TintedShadows))
+				t.flags = VK_GEOMETRY_INSTANCE_TRIANGLE_FACING_CULL_DISABLE_BIT_KHR | VK_GEOMETRY_INSTANCE_FORCE_OPAQUE_BIT_KHR;
+			else if (glass) {
+				VkAccelerationStructureInstanceKHR seen = t;
+				seen.mask = 0x1;
+				seen.flags = VK_GEOMETRY_INSTANCE_TRIANGLE_FACING_CULL_DISABLE_BIT_KHR | VK_GEOMETRY_INSTANCE_FORCE_OPAQUE_BIT_KHR;
+				scene.Tlas.push_back(seen);
+				t.mask = 0x2;
+			}
+			scene.Tlas.push_back(t);
+		}
+
+	}
+
+	SceneInstances GatherInstances(FrameContext& fc, const std::vector<SkinnedMesh*>& itemSkin, const FramePlan& plan) {
+		const PathTraceInput& in = fc.In;
+		const PathTracerConfig& cfg = fc.Cfg;
+		TracerState& r = fc.State;
+		TraceView& v = fc.View;
+		const std::vector<PathTraceItem>& items = *in.Items;
+		SceneInstances scene;
+		scene.Instances.reserve(items.size());
+		scene.Tlas.reserve(items.size());
+		v.Previous.swap(v.Current);
+		v.Current.clear();
+		EnsureGpu(fc.Slot.GpuParams, std::max<size_t>(in.GraphParamsSize, 16));
+		const VkDeviceAddress paramsAddress = fc.Slot.GpuParams.Address;
+		const VkDeviceAddress zeroCdf = r.Environment.GetBuffer().Address;
+		uint32_t builtTriangles = 0;
+		std::unordered_map<uint64_t, uint32_t> repeats;
+		uint64_t& state = scene.State;
+
+		for (size_t i = 0; i < items.size(); i++) {
+			const PathTraceItem& item = items[i];
+			if (item.IndexCount < 3 || item.VertexCount < 3) continue;
+			SkinnedMesh* skin = itemSkin[i];
+			const bool micromap = !skin && cfg.OpacityMicromaps && Ext.CmdBuildMicromaps && item.Graph && item.Graph->AlphaByUV && !item.Graph->Transmissive && !item.Graph->UsesTime && item.Source && !item.Dynamic;
+			Blas* blas = skin ? &skin->Bvh : MeshStructure(fc, item, micromap, builtTriangles, scene.Fresh);
+			if (!blas || !blas->AS) continue;
+			scene.Triangles += item.IndexCount / 3;
+
+			GPUInstance g{};
+			g.Model = item.Model;
+			g.ModelInv = glm::inverse(item.Model);
+			const uint64_t idBase = (static_cast<uint64_t>(static_cast<uint32_t>(item.Entity)) << 32) ^ (static_cast<uint64_t>(item.SubKey) << 20) ^ item.MeshKey;
+			const uint64_t id = idBase * 31 + repeats[idBase]++;
+			g.Identity = static_cast<float>(1 + (Hash(kHashSeed, id) % 8000000ull));   // exact in a float
+			auto prev = v.Previous.find(id);
+			g.PrevModel = prev != v.Previous.end() ? prev->second : item.Model;
+			v.Current[id] = item.Model;
+			g.Vertices = skin ? skin->Vertices[skin->Current].Address : AddressOf(item.Vertices);
+			if (blas->Vertices.Handle) g.Vertices = blas->Vertices.Address;
+			g.PrevVertices = blas->Vertices.Handle ? g.Vertices : skin ? (skin->HasPrevious ? skin->Vertices[1 - skin->Current].Address : g.Vertices) : (item.PrevVertices ? AddressOf(item.PrevVertices) : g.Vertices);
+			g.Indices = blas->Indices.Handle ? blas->Indices.Address : AddressOf(item.Indices);
+			g.Params = item.Graph ? paramsAddress + item.ParamsOffset : 0;
+			g.Cdf = zeroCdf;
+			g.Pad = item.Glows ? 1.0f : 0.0f;   // its light is not in the radiance cache
+			g.Material = item.Material;
+			g.Entity = item.Entity;
+			g.Light = -1;
+			g.Group = 0;
+			if (plan.Caustics && item.Source && r.Caustics.IsKnown(id)) AddCaster(fc, scene, item, g, skin != nullptr, id);
+			bool opaque = !item.ClassicAlpha;
+			if (item.Graph) {
+				const uint64_t key = r.Materials.MaterialKey(*item.Graph);
+				const int group = r.Materials.GroupOf(key);
+				if (group >= 0) {
+					g.Group = group;
+					opaque = !item.Graph->UsesAlpha && !item.Graph->Transmissive;
+					// (a little later: materials are being edited, textures are still coming)
+					if (micromap && blas->OmmState == 0 && !scene.Bake.Target && r.Tick - blas->FirstUsed > 10 && !blas->Vertices.Handle) {
+						scene.Bake.Target = blas;
+						scene.Bake.Item = &item;
+						scene.Bake.Instance = static_cast<uint32_t>(scene.Instances.size());
+					}
+				}
+				else r.Materials.Request(*item.Graph, key);
+			}
+			for (int t = 0; t < 12; t++) g.Tex[t] = r.Textures.IndexOf(item.Textures[t], r.Tick);
+
+			state = Hash(state, item.Model);
+			state = Hash(state, g.Pad);
+			state = Hash(state, g.Group);
+			state = Hash(state, g.Material);
+			state = Hash(state, blas->Address);
+			state = Hash(state, g.Tex);
+			if (skin) state = Hash(state, skin->PoseHash);
+			if (item.Dynamic) state = Hash(state, item.Version);
+			if (item.Graph && in.GraphParamsData) {
+				const bool time = item.Graph->UsesTime;
+				const size_t skip = time ? 0 : sizeof(glm::vec4);
+				if (item.ParamsSize > skip) state = Hash(state, in.GraphParamsData + item.ParamsOffset + skip, item.ParamsSize - skip);
+			}
+
+			if (item.Radiance > 0.0f && !item.Dynamic && item.Source) AddEmissive(fc, scene, item, g);
+			AddTlasInstances(fc, scene, item, g, *blas, opaque);
+			scene.Instances.push_back(g);
+			scene.Ids.push_back(id);
+		}
+		return scene;
+	}
+
+}

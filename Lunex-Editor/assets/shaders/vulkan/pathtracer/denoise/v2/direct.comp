@@ -1,0 +1,52 @@
+// Compute, denoiser (second version: the same mathematics with far fewer reads):
+
+#include "../../lib/common.glsl"
+#include "../../lib/compute.glsl"
+#include "../../lib/filter.glsl"
+
+const int B = 2, T = 12;
+shared vec2 gG[T * T];
+shared vec3 gSun[T * T];
+void main() {
+	int img = IMG_SUNH0 + P.A.x, g = IMG_FG0 + P.A.x;
+	ivec2 origin = ivec2(gl_WorkGroupID.xy) * 8 - B;
+	for (uint i = gl_LocalInvocationIndex; i < uint(T * T); i += 64u) {
+		ivec2 q = clampPx(origin + ivec2(i % uint(T), i / uint(T)));
+		gG[i] = imageLoad(uImg[g], q).xy;
+		gSun[i] = imageLoad(uImg[img], q).rgb;
+	}
+	barrier();
+	ivec2 px = ivec2(gl_GlobalInvocationID.xy);
+	if (any(greaterThanEqual(px, ivec2(F.Size.xy)))) return;
+	int at = (int(gl_LocalInvocationID.y) + B) * T + int(gl_LocalInvocationID.x) + B;
+	vec2 guide = gG[at];
+	vec3 c = gSun[at];
+	if (guide.y == 0.0) { imageStore(uImg[IMG_SUNF], px, vec4(c, 1.0)); return; }
+	vec3 n = filterNormal(guide.x);
+	float z = abs(guide.y), hash = filterHash(guide.y);
+	bool planes = F.CamPos.w < 0.5 && !filterVolume(guide.x) && guide.y > 0.0;
+	float m1 = 0.0, m2 = 0.0;
+	for (int y = -1; y <= 1; y++) for (int x = -1; x <= 1; x++) { float l = luma(gSun[at + y * T + x]); m1 += l; m2 += l * l; }
+	float lc = luma(c), sd = sqrt(max(m2 / 9.0 - m1 * m1 / 81.0, 0.0));
+	// No grain at all (full light, full shadow): as it is
+	if (sd <= 1e-4 * lc + 1e-6) { imageStore(uImg[IMG_SUNF], px, vec4(c, 1.0)); return; }
+	float phi = 1.0 / (sd * 1.2 + 0.01 * lc + 1e-4);
+	vec3 ray0 = F.Ray0.xyz + F.RayDX.xyz * (float(px.x) + 0.5) + F.RayDY.xyz * (float(px.y) + 0.5);
+	float plane = dot(ray0, n) * inversesqrt(dot(ray0, ray0)) * z, zScale = 1.0 / (z * 0.0025 + 1e-3);
+	vec4 sum = vec4(0.0);
+	for (int y = -2; y <= 2; y++)
+		for (int x = -2; x <= 2; x++) {
+			int k = at + y * T + x;
+			vec2 gq = gG[k];
+			ivec2 q = px + ivec2(x, y);
+			if (filterHash(gq.y) != hash || any(lessThan(q, ivec2(0))) || any(greaterThanEqual(q, ivec2(F.Size.xy)))) continue;
+			float e = float(x * x + y * y) * 0.3 + abs(luma(gSun[k]) - lc) * phi;
+			if (planes) {
+				vec3 rq = ray0 + F.RayDX.xyz * float(x) + F.RayDY.xyz * float(y);
+				e += abs(dot(rq, n) * inversesqrt(dot(rq, rq)) * abs(gq.y) - plane) * zScale;
+			}
+			float w = exp2(64.0 * log2(max(dot(n, filterNormal(gq.x)), 1e-4)) - 1.442695 * e);
+			sum += vec4(gSun[k], 1.0) * w;
+		}
+	imageStore(uImg[IMG_SUNF], px, vec4(sum.a > 0.0 ? sum.rgb / sum.a : c, 1.0));
+}

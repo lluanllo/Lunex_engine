@@ -1,6 +1,6 @@
 ﻿#include "stpch.h"
 #include "SceneHierarchyPanel.h"
-#include "ContentBrowserPanel.h"
+#include "Panels/ContentBrowser/ContentBrowserPayload.h"
 
 #include "Editor/Selection/EntitySelection.h"
 #include "Editor/Entities/EntityOperations.h"

@@ -1,0 +1,17 @@
+// Compute:
+// Everything together at the traced resolution (tone mapped: the next pass blends it). A.y filtered image (0/1, -1 = the noisy one)
+
+#include "../lib/common.glsl"
+#include "../lib/compute.glsl"
+
+void main() {
+	ivec2 px = ivec2(gl_GlobalInvocationID.xy);
+	if (any(greaterThanEqual(px, ivec2(F.Size.xy)))) return;
+	vec4 e = imageLoad(uImg[IMG_EMIT], px);
+	vec3 d, s;
+	if (P.A.y >= 0) { d = imageLoad(uImg[IMG_DFIL0 + P.A.y], px).rgb; s = imageLoad(uImg[IMG_SFIL0 + P.A.y], px).rgb; }
+	else { d = imageLoad(uImg[IMG_DIFF], px).rgb; s = imageLoad(uImg[IMG_SPEC], px).rgb; }
+	if ((F.Quality.z & FLAG_DIRECT) != 0) d += imageLoad(uImg[P.A.y >= 0 ? IMG_SUNF : IMG_SUN], px).rgb;
+	vec3 c = e.rgb + d * imageLoad(uImg[IMG_DALB], px).rgb + s * imageLoad(uImg[IMG_SALB], px).rgb;
+	imageStore(uImg[IMG_COMP], px, vec4(c / (1.0 + max3(c)), e.a));
+}

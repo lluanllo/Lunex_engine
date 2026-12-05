@@ -30,7 +30,7 @@ namespace Lunex {
 			float _padding = 0.0f;
 		};
 
-		// Matches std140 layout of 'Transform' UBO (binding 1) in Mesh3D / Deferred_Geometry
+		// Matches std140 layout of 'Transform' UBO (binding 1) in opengl/forward/mesh.glsl / opengl/deferred/geometry.glsl
 		struct TransformData {
 			glm::mat4 Transform;
 			glm::mat4 NormalMatrix;
@@ -130,7 +130,7 @@ namespace Lunex {
 	void Renderer3D::Init() {
 		LNX_PROFILE_FUNCTION();
 
-		s_Data.MeshShader = Shader::Create("assets/shaders/Mesh3D.glsl");
+		s_Data.MeshShader = Shader::Create("assets/shaders/opengl/forward/mesh.glsl");
 
 		s_Data.CameraUniformBuffer = UniformBuffer::Create(sizeof(Renderer3DData::CameraData), 0);
 		s_Data.TransformUniformBuffer = UniformBuffer::Create(sizeof(Renderer3DData::TransformData), 1);

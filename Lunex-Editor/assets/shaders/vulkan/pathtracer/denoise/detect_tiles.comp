@@ -1,0 +1,23 @@
+// Compute, denoiser:
+// The same over tiles of 16 x 16 pixels (below the fine sums in the same images): small changes
+// that the noise hides in a few pixels. A tile speaks for the object in its middle
+
+#include "../lib/common.glsl"
+#include "../lib/compute.glsl"
+
+void main() {
+	ivec2 id = ivec2(gl_GlobalInvocationID.xy);
+	ivec2 hs = ivec2(F.Size.xy) >> 1;
+	if (any(greaterThanEqual(id * 8, hs))) return;
+	float identity = imageLoad(uImg[IMG_GUIDE0 + P.A.x], min(id * 16 + 8, ivec2(F.Size.xy) - 1)).w;
+	vec4 D = vec4(0.0), S = vec4(0.0);
+	if (identity > 0.0) for (int y = 0; y < 8; y++)
+		for (int x = 0; x < 8; x++) {
+			ivec2 q = id * 8 + ivec2(x, y);
+			if (any(greaterThanEqual(q, hs)) || imageLoad(uImg[IMG_GUIDE0 + P.A.x], q * 2).w != identity) continue;
+			D += imageLoad(uImg[IMG_CHANGED], q);
+			S += imageLoad(uImg[IMG_CHANGES], q);
+		}
+	imageStore(uImg[IMG_CHANGED], id + ivec2(0, hs.y), D);
+	imageStore(uImg[IMG_CHANGES], id + ivec2(0, hs.y), S);
+}

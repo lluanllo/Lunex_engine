@@ -1,0 +1,229 @@
+#include "stpch.h"
+#include "DrawGatherer.h"
+
+#include "Renderer/Vulkan/SceneRenderer/Resources/SceneResources.h"
+#include "Renderer/Vulkan/SceneRenderer/PathTrace/PathTraceBridge.h"
+#include "Scene/Scene.h"
+#include "Scene/Entity.h"
+#include "Scene/Components.h"
+#include "Scene/Camera/CameraData.h"
+#include "Scene/Systems/ParticleSystem.h"
+#include "Resources/Mesh/Model.h"
+#include "Resources/Render/MaterialInstance.h"
+#include "Graph/NodeGraph.h"
+
+#include <algorithm>
+#include <cstring>
+
+namespace Lunex::VulkanScene {
+
+	DrawGatherer::DrawGatherer(SceneResources& resources, const VulkanRenderView& view, bool pathTrace, SceneFrameData& data,
+		VulkanSceneRenderer::Statistics& stats)
+		: m_Resources(resources), m_View(view), m_PathTrace(pathTrace), m_Data(data), m_Stats(stats) {
+		m_Data.Materials.push_back({ glm::vec4(0.8f, 0.8f, 0.8f, 1.0f), glm::vec4(0, 0, 0, 1), glm::vec4(0.0f, 0.5f, 1.0f, 0.5f), {}, {}, glm::vec4(1, 1, 0, 0), glm::vec4(0, 0, 0, 1), glm::vec4(0.0f) });
+		m_DefaultSet = m_Resources.MaterialSets.Get(nullptr, 0, true);
+	}
+
+	bool DrawGatherer::WantsCasters() const {
+		return (m_Data.SunIndex >= 0 || !m_Data.LocalCandidates.empty()) && m_View.Shadows;
+	}
+
+	GraphBinding DrawGatherer::BindGraph(const Ref<MaterialAsset>& asset, const MaterialInstance* instance, bool skinned) {
+		GraphBinding gb;
+		MaterialGraph::GraphRuntime* runtime = asset ? asset->GetGraphRuntime() : nullptr;
+		if (!runtime || !runtime->GetCompiled().IsValid() || !asset->GetNodeGraph()) return gb;
+		gb.Forward = runtime->IsForward();
+		if (m_PathTrace) gb.Compiled = &runtime->GetCompiled();
+		else {
+			const GraphPipeline& gp = m_Resources.Pipelines.GetGraph(runtime->GetCompiled(), gb.Forward, skinned);
+			gb.Pipeline = gp.Pipeline;
+			gb.BackFaces = gp.BackFaces;
+			if (!gb.Pipeline) return gb;
+		}
+		runtime->GatherData(*asset->GetNodeGraph(), instance ? &instance->GetGraphParameters() : nullptr, m_ParamScratch, m_TexScratch);
+		std::vector<uint8_t>& params = m_Data.GraphParams;
+		const VkDeviceSize align = m_Resources.StorageAlign;
+		const size_t aligned = (params.size() + align - 1) / align * align;
+		params.resize(aligned + m_ParamScratch.size() * sizeof(glm::vec4));
+		std::memcpy(params.data() + aligned, m_ParamScratch.data(), m_ParamScratch.size() * sizeof(glm::vec4));
+		gb.ParamsOffset = static_cast<uint32_t>(aligned);
+		gb.ParamsSize = static_cast<uint32_t>(m_ParamScratch.size() * sizeof(glm::vec4));
+		VulkanTexture2D* tex[MaterialGraph::kMaxGraphTextures] = {};
+		for (size_t i = 0; i < m_TexScratch.size() && i < MaterialGraph::kMaxGraphTextures; i++) tex[i] = ToVulkan(m_TexScratch[i]);
+		if (m_PathTrace) {
+			for (int i = 0; i < MaterialGraph::kMaxGraphTextures; i++) gb.Tex[i] = tex[i];
+			return gb;
+		}
+		gb.Textures = m_Resources.MaterialSets.Get(tex, MaterialGraph::kMaxGraphTextures, false);
+		return gb;
+	}
+
+	int DrawGatherer::AddClassicMaterial(const MaterialAsset::MaterialUniformData& u, const Ref<MaterialAsset>& asset, VkDescriptorSet& set) {
+		GPUMaterial gm{};
+		set = PackClassicMaterial(gm, u, asset, m_Resources.MaterialSets, m_ClassicScratch);
+		const int index = static_cast<int>(m_Data.Materials.size());
+		if (m_PathTrace) m_ClassicTextures[index].assign(m_ClassicScratch, m_ClassicScratch + 7);
+		m_Data.Materials.push_back(gm);
+		return index;
+	}
+
+	void DrawGatherer::AddTraced(const Mesh& mesh, const GPUMesh& g, const DrawItem& d, uint32_t subKey, uint32_t boneCount, const GraphBinding& gb, int material) {
+		auto it = m_ClassicTextures.find(material);
+		m_Data.Traced.push_back(MakeTraceItem(mesh, g, d, subKey, boneCount, gb, material, m_Data, it != m_ClassicTextures.end() ? &it->second : nullptr));
+	}
+
+	void DrawGatherer::AddRasterDraw(DrawItem d, const GraphBinding& gb, bool countGraphDraw) {
+		if (gb.Pipeline) {
+			d.Pipeline = gb.Pipeline;
+			d.BackFaces = gb.BackFaces;
+			d.Textures = gb.Textures;
+			d.ParamsOffset = gb.ParamsOffset;
+			if (countGraphDraw) m_Stats.GraphDraws++;
+		}
+		if (gb.Pipeline && gb.Forward) {
+			d.Distance = glm::length(d.BoundsCenter - m_View.CameraPosition);
+			m_Data.Transparent.push_back(d);
+		}
+		else m_Data.Draws.push_back(d);
+	}
+
+	void DrawGatherer::GatherMeshes(Scene& scene, const ViewFrustum& frustum) {
+		const uint64_t frame = m_Resources.FrameCounter;
+		auto meshView = scene.GetAllEntitiesWith<TransformComponent, MeshComponent>();
+		for (auto e : meshView) {
+			Entity entity{ e, &scene };
+			auto& mc = entity.GetComponent<MeshComponent>();
+			if (!mc.MeshModel) continue;
+			const glm::mat4 world = scene.GetWorldTransform(entity);
+			int boneOffset = 0;
+			uint32_t boneCount = 0;
+			bool hasBones = false;
+			if (AnimatorComponent* animator = entity.HasComponent<AnimatorComponent>() ? &entity.GetComponent<AnimatorComponent>() : nullptr; animator && !animator->BoneMatrices.empty()) {
+				boneOffset = static_cast<int>(m_Data.Bones.size());
+				m_Data.Bones.insert(m_Data.Bones.end(), animator->BoneMatrices.begin(), animator->BoneMatrices.end());
+				boneCount = static_cast<uint32_t>(animator->BoneMatrices.size());
+				hasBones = true;
+			}
+
+			// Entity material (or per-submesh imported materials while the default one is assigned)
+			MaterialComponent* matComp = entity.HasComponent<MaterialComponent>() ? &entity.GetComponent<MaterialComponent>() : nullptr;
+			const bool perSubmesh = mc.HasPerSubmeshMaterials() && (!matComp || matComp->IsDefaultMaterial());
+			int entityMaterial = 0;
+			VkDescriptorSet entitySet = m_DefaultSet;
+			Ref<MaterialAsset> entityAsset;
+			if (matComp && matComp->Instance && !perSubmesh) {
+				entityAsset = matComp->Instance->GetBaseAsset();
+				entityMaterial = AddClassicMaterial(matComp->Instance->GetUniformData(), entityAsset, entitySet);
+			}
+			GraphBinding entityGraph[2];   // static / skinned
+			// Glass / transmissive materials let the light through: no opaque shadow
+			MaterialGraph::GraphRuntime* entityRuntime = (entityAsset && entityAsset->UsesNodeGraph()) ? entityAsset->GetGraphRuntime() : nullptr;
+			const bool transmissiveCaster = entityRuntime && entityRuntime->GetCompiled().IsValid() && entityRuntime->GetCompiled().CastsTintedShadow();
+
+			const auto& meshes = mc.MeshModel->GetMeshes();
+			for (size_t i = 0; i < meshes.size(); i++) {
+				const Ref<Mesh>& mesh = meshes[i];
+				const GPUMesh* g = m_Resources.Meshes.Get(*mesh, frame);
+				if (!g) continue;
+				DrawItem d;
+				d.Mesh = g;
+				d.Model = world;
+				d.Entity = static_cast<int>(e);
+				d.Skinned = hasBones && mesh->IsSkinned() && g->Bones.Handle;
+				d.BoneOffset = boneOffset;
+				glm::vec3 mn, mx;
+				Mesh::TransformAABB(world, mesh->GetAABBMin(), mesh->GetAABBMax(), mn, mx);
+				d.BoundsCenter = (mn + mx) * 0.5f;
+				d.BoundsRadius = glm::length(mx - mn) * 0.5f;
+				// Off-screen meshes still cast shadows into the view
+				if (!m_PathTrace && WantsCasters() && !transmissiveCaster) m_Data.Casters.push_back(d);
+				const bool visible = mesh->IsSkinned() || frustum.IntersectsAABB(mn, mx);
+				if (!m_PathTrace && !visible) { m_Stats.Culled++; continue; }
+				d.Material = entityMaterial;
+				d.Textures = entitySet;
+				GraphBinding gb;
+				if (perSubmesh) {
+					if (Ref<MaterialAsset> sub = mc.GetSubmeshMaterial(static_cast<uint32_t>(i))) {
+						gb = BindGraph(sub, nullptr, d.Skinned);
+						if (!gb.Pipeline && !gb.Compiled) d.Material = AddClassicMaterial(sub->GetUniformData(), sub, d.Textures);
+					}
+				}
+				else if (entityAsset && entityAsset->UsesNodeGraph()) {
+					GraphBinding& cached = entityGraph[d.Skinned ? 1 : 0];
+					if (!cached.Pipeline && !cached.Compiled) cached = BindGraph(entityAsset, matComp->Instance.get(), d.Skinned);
+					gb = cached;
+				}
+				if (m_PathTrace) {
+					// (rays also find what the camera does not see)
+					AddTraced(*mesh, *g, d, static_cast<uint32_t>(i), boneCount, gb, d.Material);
+					if (visible) m_Data.Draws.push_back(d);
+					else m_Stats.Culled++;
+					continue;
+				}
+				AddRasterDraw(d, gb, true);
+			}
+		}
+	}
+
+	// Mesh particles: one draw per particle, material of the system or the default one
+	void DrawGatherer::GatherMeshParticles(Scene& scene, const ViewFrustum& frustum) {
+		const uint64_t frame = m_Resources.FrameCounter;
+		std::unordered_map<const MaterialInstance*, std::pair<int, VkDescriptorSet>> classic;
+		std::unordered_map<const MaterialInstance*, GraphBinding> graph;
+		ParticleSystem::ForEachMeshParticle(&scene, [&](const glm::mat4& world, const Ref<Model>& model, const Ref<MaterialInstance>& inst, int entityID) {
+			const Ref<MaterialAsset> asset = inst ? inst->GetBaseAsset() : nullptr;
+			GraphBinding gb;
+			int material = 0;
+			VkDescriptorSet set = m_DefaultSet;
+			if (asset && asset->UsesNodeGraph()) {
+				auto it = graph.find(inst.get());
+				if (it == graph.end()) it = graph.emplace(inst.get(), BindGraph(asset, inst.get(), false)).first;
+				gb = it->second;
+			}
+			if (!gb.Pipeline && !gb.Compiled && inst) {
+				auto it = classic.find(inst.get());
+				if (it == classic.end()) {
+					VkDescriptorSet s = VK_NULL_HANDLE;
+					const int index = AddClassicMaterial(inst->GetUniformData(), asset, s);
+					it = classic.emplace(inst.get(), std::make_pair(index, s)).first;
+				}
+				material = it->second.first;
+				set = it->second.second;
+			}
+			for (const auto& mesh : model->GetMeshes()) {
+				const GPUMesh* g = m_Resources.Meshes.Get(*mesh, frame);
+				if (!g) continue;
+				glm::vec3 mn, mx;
+				Mesh::TransformAABB(world, mesh->GetAABBMin(), mesh->GetAABBMax(), mn, mx);
+				DrawItem d;
+				d.Mesh = g;
+				d.Model = world;
+				d.Entity = entityID;
+				d.BoundsCenter = (mn + mx) * 0.5f;
+				d.BoundsRadius = glm::length(mx - mn) * 0.5f;
+				if (m_PathTrace) {
+					AddTraced(*mesh, *g, d, 0x10000u + static_cast<uint32_t>(&mesh - model->GetMeshes().data()), 0, gb, material);
+					if (frustum.IntersectsAABB(mn, mx)) m_Data.Draws.push_back(d);
+					else m_Stats.Culled++;
+					continue;
+				}
+				if (WantsCasters()) m_Data.Casters.push_back(d);
+				if (!frustum.IntersectsAABB(mn, mx)) { m_Stats.Culled++; continue; }
+				d.Material = material;
+				d.Textures = set;
+				AddRasterDraw(d, gb, false);
+			}
+		});
+	}
+
+	void DrawGatherer::Sort() {
+		std::sort(m_Data.Draws.begin(), m_Data.Draws.end(), [](const DrawItem& a, const DrawItem& b) {
+			if (a.Pipeline != b.Pipeline) return a.Pipeline < b.Pipeline;
+			if (a.Skinned != b.Skinned) return a.Skinned < b.Skinned;
+			return a.Textures < b.Textures;
+		});
+		std::sort(m_Data.Transparent.begin(), m_Data.Transparent.end(), [](const DrawItem& a, const DrawItem& b) { return a.Distance > b.Distance; });
+		std::sort(m_Data.Casters.begin(), m_Data.Casters.end(), [](const DrawItem& a, const DrawItem& b) { return a.Skinned < b.Skinned; });
+	}
+
+}

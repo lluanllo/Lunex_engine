@@ -1,0 +1,96 @@
+#include "stpch.h"
+#include "LightGatherer.h"
+
+#include "Renderer/Vulkan/VulkanSceneRenderer.h"
+#include "Scene/Scene.h"
+#include "Scene/Entity.h"
+#include "Scene/Components.h"
+#include "Scene/Lighting/LightSystem.h"
+#include "Resources/Mesh/Model.h"
+
+#include <algorithm>
+#include <cmath>
+
+namespace Lunex::VulkanScene {
+
+	namespace {
+		constexpr size_t kMaxPunctualLights = 1024;
+		constexpr int kDirectional = 0, kPoint = 1, kSpot = 2, kBox = 3;
+
+		// The mesh around a light (a bulb) does not block it: radius of the mesh's box around the light
+		float BulbRadius(Entity entity, const glm::mat4& world) {
+			float radius = 0.0f;
+			if (!entity.HasComponent<MeshComponent>() || !entity.GetComponent<MeshComponent>().MeshModel) return radius;
+			const glm::vec3 p = glm::vec3(world[3]);
+			for (const auto& mesh : entity.GetComponent<MeshComponent>().MeshModel->GetMeshes()) {
+				glm::vec3 mn, mx;
+				Mesh::TransformAABB(world, mesh->GetAABBMin(), mesh->GetAABBMax(), mn, mx);
+				if (glm::all(glm::greaterThanEqual(p, mn)) && glm::all(glm::lessThanEqual(p, mx)))
+					radius = std::max(radius, glm::length(glm::max(p - mn, mx - p)) * 1.02f);
+			}
+			return radius;
+		}
+
+		void GatherLightComponents(Scene& scene, const VulkanRenderView& view, bool pathTrace, SceneFrameData& data) {
+			bool sunIsFlagged = false;
+			auto lightView = scene.GetAllEntitiesWith<TransformComponent, LightComponent>();
+			for (auto e : lightView) {
+				Entity entity{ e, &scene };
+				auto& lc = entity.GetComponent<LightComponent>();
+				if (!lc.LightInstance) continue;
+				const glm::mat4 world = scene.GetWorldTransform(entity);
+				GPULight l;
+				const int type = static_cast<int>(lc.GetType());
+				l.PosRange = glm::vec4(glm::vec3(world[3]), lc.GetRange());
+				l.DirType = glm::vec4(-glm::normalize(glm::vec3(world[2])), static_cast<float>(type));
+				l.Color = glm::vec4(lc.GetColor(), lc.GetIntensity());
+				l.Cone = glm::vec4(std::cos(glm::radians(lc.GetInnerConeAngle())), std::cos(glm::radians(lc.GetOuterConeAngle())), -1.0f, 0.0f);
+				if (pathTrace) {
+					l.Cone.w = lc.GetCastShadows() ? 0.0f : 1.0f;
+					if (type != kDirectional) l.Axis.w = BulbRadius(entity, world);
+				}
+				const int index = static_cast<int>(data.Lights.size());
+				if ((type == kPoint || type == kSpot) && lc.GetCastShadows() && view.Shadows)
+					data.LocalCandidates.push_back({ index, glm::length(glm::vec3(world[3]) - view.CameraPosition), lc.GetOuterConeAngle(), static_cast<int>(e) });
+				// Shadowed sun: the light flagged as sun, else the first shadow-casting directional light
+				if (type == kDirectional && lc.GetCastShadows() && (data.SunIndex < 0 || (lc.IsSunLight() && !sunIsFlagged))) {
+					data.SunIndex = index;
+					sunIsFlagged = lc.IsSunLight();
+				}
+				data.Lights.push_back(l);
+				if (data.Lights.size() >= kMaxPunctualLights) break;
+			}
+			data.PunctualCount = static_cast<uint32_t>(data.Lights.size());
+		}
+
+		// Emissive meshes light the scene too (box lights)
+		void GatherEmissiveMeshes(Scene& scene, const VulkanRenderView& view, bool pathTrace, float emissiveLightIntensity, SceneFrameData& data) {
+			std::vector<LightEntry> emissive;
+			LightSystem::CollectEmissive(&scene, emissive);
+			for (const LightEntry& entry : emissive) {
+				const LightProperties& p = entry.Properties;
+				const int entity = static_cast<int>(entry.EntityHandle);
+				if (pathTrace) {
+					float& radiance = data.RadianceOf[entity];
+					if (entry.UniformEmission && emissiveLightIntensity > 0.0f) data.UniformEmissionOf[entity] = p.Color * p.Intensity / emissiveLightIntensity;
+					radiance = std::max(radiance, glm::dot(p.Color, glm::vec3(0.2126f, 0.7152f, 0.0722f)) * p.Intensity);
+				}
+				GPULight l;
+				l.PosRange = glm::vec4(entry.WorldPosition, p.Range);
+				l.DirType = glm::vec4(p.BoxAxisX, static_cast<float>(kBox));
+				l.Color = glm::vec4(p.Color, p.Intensity);
+				l.Cone = glm::vec4(p.BoxHalfZ, 0.0f, -1.0f, 0.0f);
+				l.Axis = glm::vec4(p.BoxAxisY, 0.0f);
+				if (p.CastShadows && view.Shadows)
+					data.LocalCandidates.push_back({ static_cast<int>(data.Lights.size()), glm::length(entry.WorldPosition - view.CameraPosition), 0.0f, entity });
+				data.Lights.push_back(l);
+			}
+		}
+	}
+
+	void GatherLights(Scene& scene, const VulkanRenderView& view, bool pathTrace, float emissiveLightIntensity, SceneFrameData& data) {
+		GatherLightComponents(scene, view, pathTrace, data);
+		GatherEmissiveMeshes(scene, view, pathTrace, emissiveLightIntensity, data);
+	}
+
+}

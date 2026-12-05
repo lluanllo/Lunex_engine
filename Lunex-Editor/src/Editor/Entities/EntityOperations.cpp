@@ -4,6 +4,8 @@
 #include "Editor/Selection/EntitySelection.h"
 
 #include "Asset/Prefab.h"
+#include "Assets/Mesh/MeshAsset.h"
+#include "Scene/Components.h"
 #include "Project/Project.h"
 #include "Scene/Scene.h"
 #include "Log/Log.h"
@@ -228,6 +230,15 @@ namespace Lunex {
 		if (!prefab->SaveToFile(path)) { LNX_LOG_ERROR("Could not save the prefab {0}", path.string()); return {}; }
 		LNX_LOG_INFO("Prefab created: {0}", path.filename().string());
 		return path;
+	}
+
+	Entity EntityOperations::CreateMeshEntity(const Ref<MeshAsset>& mesh) {
+		if (!m_Scene || !mesh) return {};
+		Entity entity = m_Scene->CreateEntity(UniqueName(mesh->GetName().empty() ? "Mesh" : mesh->GetName()));
+		entity.AddComponent<MeshComponent>().SetMeshAsset(mesh);
+		if (!entity.HasComponent<MaterialComponent>()) entity.AddComponent<MaterialComponent>();
+		m_Selection.Select(entity);
+		return entity;
 	}
 
 	Entity EntityOperations::InstantiatePrefab(const std::filesystem::path& path, const glm::vec3& position) {

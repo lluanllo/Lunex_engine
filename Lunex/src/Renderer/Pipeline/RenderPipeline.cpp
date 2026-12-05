@@ -28,7 +28,7 @@ namespace Lunex {
 			}
 			bool IsAvailable() const override { return true; }
 			RenderPipelineFeatures GetFeatures() const override { return { true, false, false, true }; }
-			const char* GetShaderDirectory() const override { return "assets/shaders"; }
+			const char* GetShaderDirectory() const override { return "assets/shaders/opengl"; }
 		};
 
 		class PathTracerPipeline final : public IRenderPipeline {
@@ -52,7 +52,7 @@ namespace Lunex {
 				return text;
 			}
 			RenderPipelineFeatures GetFeatures() const override { return { true, true, true, false }; }
-			const char* GetShaderDirectory() const override { return "assets/shaders/pathtracer"; }
+			const char* GetShaderDirectory() const override { return "assets/shaders/vulkan/pathtracer"; }
 		};
 
 		RasterPipeline s_Raster;

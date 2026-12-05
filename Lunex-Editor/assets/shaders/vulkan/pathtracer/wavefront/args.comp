@@ -1,0 +1,15 @@
+// Compute: indirect dispatch arguments of the split tracer.
+// Few pixels in the general path: a thread per sample and path, not per pixel (its paths are long, one after another they take as long as
+// everything else, with the GPU waiting). Many: there is enough to do anyway
+// Compiled with: PT_TRACE, NO_TRACE
+
+#include "../lib/transport.glsl"
+#include "../lib/split.glsl"
+
+layout(local_size_x = 1) in;
+void main() {
+	uint count = QCmd[1].x, threads = count * uint(Batch.y) * 2u;
+	bool one = count > 0u && threads <= uint(F.Adapt3.y) && F.Adapt.y <= 0.0;
+	QCmd[7] = uvec4(one ? 0u : count, 1u, 1u, 0u);
+	QCmd[8] = uvec4(one ? count : 0u, uint(Batch.y), 2u, 0u);
+}

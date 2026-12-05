@@ -6,7 +6,8 @@
 #include "stpch.h"
 #include "ViewportPanel.h"
 
-#include "ContentBrowserPanel.h"
+#include "Panels/ContentBrowser/ContentBrowserPayload.h"
+#include "UI/LunexUI.h"
 #include "AnimationEditorPanel.h"
 #include "Core/Application.h"
 #include "RHI/RHI.h"

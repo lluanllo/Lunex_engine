@@ -43,13 +43,8 @@ namespace Lunex {
 		void SetPivotPoint(PivotPoint pivot) { m_PivotPoint = pivot; }
 		void SetOrientation(TransformOrientation orientation) { m_Orientation = orientation; }
 
-		// Icon setters
-		void SetMedianPointIcon(Ref<Texture2D> icon) { m_IconMedianPoint = icon; }
-		void SetActiveElementIcon(Ref<Texture2D> icon) { m_IconActiveElement = icon; }
-		void SetIndividualOriginsIcon(Ref<Texture2D> icon) { m_IconIndividualOrigins = icon; }
-		void SetBoundingBoxIcon(Ref<Texture2D> icon) { m_IconBoundingBox = icon; }
-		void SetGlobalIcon(Ref<Texture2D> icon) { m_IconGlobal = icon; }
-		void SetLocalIcon(Ref<Texture2D> icon) { m_IconLocal = icon; }
+		// Pivot point and orientation images (missing files: drawn buttons)
+		void LoadIcons();
 
 	private:
 		// Render helpers

@@ -1,6 +1,7 @@
 #include "stpch.h"
 #include "OpenGLRHIShader.h"
 #include "Log/Log.h"
+#include "Renderer/Shaders/ShaderSource.h"
 
 #include <fstream>
 #include <sstream>
@@ -192,15 +193,7 @@ namespace RHI {
 			return "";
 		}
 		
-		std::ifstream file(filePath, std::ios::binary);
-		if (!file) {
-			LNX_LOG_ERROR("RHIShader: Cannot open file: {0}", filePath);
-			return "";
-		}
-		
-		std::stringstream ss;
-		ss << file.rdbuf();
-		return ss.str();
+		return ShaderSource::LoadFile(filePath);   // with its #include lines expanded
 	}
 	
 	std::string OpenGLRHIShader::InsertDefineAfterVersion(const std::string& source, const std::string& defineLine) {

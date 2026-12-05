@@ -1,0 +1,52 @@
+#pragma once
+
+/**
+ * @file TracerState.h
+ * @brief Everything the path tracer keeps between frames, one collaborator per concern. The
+ * facade (VulkanPathTracer) owns one and the stages of a frame (Stages/TraceStages.h) work on it.
+ */
+
+#include "Renderer/Vulkan/PathTracer/Acceleration/AccelerationStructures.h"
+#include "Renderer/Vulkan/PathTracer/Cache/RadianceCache.h"
+#include "Renderer/Vulkan/PathTracer/Caustics/CausticPhotons.h"
+#include "Renderer/Vulkan/PathTracer/Lights/EmissiveMeshes.h"
+#include "Renderer/Vulkan/PathTracer/Lights/EnvironmentSampling.h"
+#include "Renderer/Vulkan/PathTracer/Output/CaptureWriter.h"
+#include "Renderer/Vulkan/PathTracer/Paths/SplitPathBuffers.h"
+#include "Renderer/Vulkan/PathTracer/Pipelines/MaterialPipelineCompiler.h"
+#include "Renderer/Vulkan/PathTracer/Pipelines/ReorderGovernor.h"
+#include "Renderer/Vulkan/PathTracer/Pipelines/TracerPipelines.h"
+#include "Renderer/Vulkan/PathTracer/Resources/BindlessTextures.h"
+#include "Renderer/Vulkan/PathTracer/View/TraceView.h"
+
+namespace Lunex::PathTrace {
+
+	struct TracerState {
+		bool Failed = false;
+		uint64_t Tick = 0;                    // frames traced (any view)
+
+		TracerPipelines Pipelines;
+		MaterialPipelineCompiler Materials;
+		BindlessTextures Textures;
+		ReorderGovernor Governors[kMaxViews];
+		int LastArm = -1, ArmAge = 0;
+
+		AccelerationStructures Structures;
+		EmissiveMeshes Emitters;
+		EnvironmentSampling Environment;
+		RadianceCache Cache;
+		CausticPhotons Caustics;
+		SplitPathBuffers Paths;
+
+		TraceView Views[kMaxViews];
+		CaptureWriter Captures;
+
+		// Every resource; false when one that is needed could not be made
+		bool Init();
+		// What has not been used for a while (every 128 ticks)
+		void Purge();
+		// Every view traces its next image from scratch
+		void InvalidateViews() { for (TraceView& v : Views) v.StateHash = 0; }
+	};
+
+}

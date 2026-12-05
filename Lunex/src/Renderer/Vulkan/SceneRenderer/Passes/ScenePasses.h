@@ -1,0 +1,52 @@
+#pragma once
+
+/**
+ * @file ScenePasses.h
+ * @brief The passes of one view, in the order VulkanSceneRenderer::Render records them. Each
+ * lives in its own file; they share PassContext and leave their images in the layout the next
+ * pass expects (documented per pass).
+ */
+
+#include "Renderer/Vulkan/SceneRenderer/Passes/PassContext.h"
+#include "Renderer/Vulkan/SceneRenderer/Shadows/ShadowLayout.h"
+#include "Renderer/Vulkan/SceneRenderer/Frame/Batches2D.h"
+
+namespace Lunex::VulkanScene::Passes {
+
+	// 1. Sun shadow map, depth only (when `enabled`); left readable either way
+	void SunShadow(PassContext& pc, const std::vector<DrawItem>& casters, bool enabled);
+	// 1b. Point / spot shadow tiles: casters inside each light's range
+	void LocalShadows(PassContext& pc, const std::vector<DrawItem>& casters, const LocalShadowLayout& layout);
+
+	// The path tracer's result for this view (replaces the opaque meshes and the sky)
+	struct TracedImage {
+		VulkanTexture2D* Color = nullptr;   // HDR, alpha = emitted fraction
+		VulkanTexture2D* Aux = nullptr;     // depth, entity bits
+		glm::vec2 Size{ 0.0f };
+	};
+	// 2. Opaque HDR pass: meshes + entity IDs + surface data, sky; or the traced image
+	void Opaque(PassContext& pc, const SceneFrameData& data, const TracedImage* traced, bool pathTrace);
+	// 2a. Screen-space GI: one diffuse bounce of what the view shows (raster views)
+	void ScreenSpaceGI(PassContext& pc, const glm::mat4& viewProj, bool pathTrace);
+	// 2b. Screen-space reflections of the opaque scene, added onto the HDR image
+	void ScreenSpaceReflections(PassContext& pc, bool pathTrace);
+	// 3. Transparent HDR pass: sorted glass / blended graph materials over the refraction copy, 2D scene batches
+	void Transparent(PassContext& pc, const std::vector<DrawItem>& transparent, const Packed2D& batches);
+	// 3b. Depth of field (skipped when the path tracer already resolved the lens); the HDR image is readable after it
+	void DepthOfField(PassContext& pc, bool lensResolved);
+
+	struct BloomResult {
+		bool Chain = false;     // the bloom chain was built (Bloom[0] holds it)
+		bool Visible = false;   // bloom shown in the composite
+		bool Flare = false;     // lens flare built (Flare)
+	};
+	// 4. Bloom (13-tap downsample chain + tent upsample) and the lens flare it feeds
+	BloomResult Bloom(PassContext& pc);
+
+	// Selected meshes into the mask image (no depth test); false when none is visible
+	bool SelectionMask(PassContext& pc, const SceneFrameData& data);
+	// 5. Composite to 8 bit (exposure, tone mapping, gamma, vignette, chromatic aberration),
+	// then wireframe, grid, 2D overlays and the selection outline
+	void Composite(PassContext& pc, const BloomResult& bloom, const SceneFrameData& data, bool outline, const Packed2D& batches);
+
+}

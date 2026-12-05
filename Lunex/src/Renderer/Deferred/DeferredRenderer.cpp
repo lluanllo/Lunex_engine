@@ -58,7 +58,7 @@ namespace Lunex {
 			float _padding;
 		};
 
-		// Matches std140 layout of 'Transform' UBO (binding 1) in Mesh3D / Deferred_Geometry
+		// Matches std140 layout of 'Transform' UBO (binding 1) in opengl/forward/mesh.glsl / opengl/deferred/geometry.glsl
 		struct TransformData {
 			glm::mat4 Transform;
 			glm::mat4 NormalMatrix;
@@ -169,14 +169,14 @@ namespace Lunex {
 		LNX_PROFILE_FUNCTION();
 
 		// Load shaders
-		s_Data.GeometryShader = Shader::Create("assets/shaders/Deferred_Geometry.glsl");
-		s_Data.LightingShader = Shader::Create("assets/shaders/Deferred_Lighting.glsl");
+		s_Data.GeometryShader = Shader::Create("assets/shaders/opengl/deferred/geometry.glsl");
+		s_Data.LightingShader = Shader::Create("assets/shaders/opengl/deferred/lighting.glsl");
 
 		if (!s_Data.GeometryShader || !s_Data.GeometryShader->IsValid()) {
-			LNX_LOG_ERROR("DeferredRenderer: Failed to compile Deferred_Geometry shader!");
+			LNX_LOG_ERROR("DeferredRenderer: Failed to compile deferred/geometry.glsl!");
 		}
 		if (!s_Data.LightingShader || !s_Data.LightingShader->IsValid()) {
-			LNX_LOG_ERROR("DeferredRenderer: Failed to compile Deferred_Lighting shader!");
+			LNX_LOG_ERROR("DeferredRenderer: Failed to compile deferred/lighting.glsl!");
 		}
 
 		// Create UBOs (same bindings as forward renderer for compatibility)

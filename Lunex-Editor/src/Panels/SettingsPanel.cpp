@@ -5,7 +5,7 @@
 
 #include "stpch.h"
 #include "SettingsPanel.h"
-#include "ContentBrowserPanel.h"
+#include "Panels/ContentBrowser/ContentBrowserPayload.h"
 
 #include "Core/Application.h"
 #include "Renderer/SkyboxRenderer.h"

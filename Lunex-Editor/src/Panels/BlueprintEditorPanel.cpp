@@ -1,7 +1,7 @@
 #include "stpch.h"
 #include "BlueprintEditorPanel.h"
-#include "ContentBrowserPanel.h"
-#include "../Editor/UndoHistory.h"
+#include "Panels/ContentBrowser/ContentBrowserPayload.h"
+#include "../Editor/Undo/UndoHistory.h"
 
 #include "Audio/AudioAsset.h"
 #include "Project/Project.h"
@@ -34,19 +34,19 @@ namespace Lunex {
 
 	BlueprintEditorPanel::BlueprintEditorPanel() {
 		m_Editor = std::make_unique<UI::NodeGraphEditor>("BlueprintEditor");
-		m_Editor->EnableGroups = true;
-		m_Editor->RootName = "Blueprint";
+		m_Editor->Config.EnableGroups = true;
+		m_Editor->Config.RootName = "Blueprint";
 		m_Library = std::make_unique<UI::NodeGroupLibrary>(*m_Editor,
 			UI::NodeGroupLibrary::Config{ "BlueprintGroups", "blueprint", "", "Blueprints and node groups (*.lublueprint;*.lunodegroup)\0*.lublueprint;*.lunodegroup\0" },
 			[this] { return m_Asset ? m_Asset->Graph : nullptr; }, [this] { m_Dirty = true; });
 
-		m_Editor->DrawNodeBody = [this](Node& node) {
+		m_Editor->Config.DrawNodeBody = [this](Node& node) {
 			if (node.TypeName == "BP.ColorRamp") return UI::RampWidget(node, *m_Editor);
 			if (node.TypeName == "BP.FloatCurve") return UI::CurveWidget(node, { "V" }, 0.0f, 1.0f);
 			return false;
 		};
 		// Ctrl+Shift+Click: watch the values of a node while the game runs
-		m_Editor->OnPreviewNode = [](NodeGraph& g, ID node, int) {
+		m_Editor->Config.OnPreviewNode = [](NodeGraph& g, ID node, int) {
 			Node* n = g.FindNode(node);
 			if (!n) return false;
 			std::string& watch = n->Properties["__watch"];
@@ -55,17 +55,17 @@ namespace Lunex {
 		};
 
 		// ---- Live view of the running game ----
-		m_Editor->GetNodeActivity = [this](const Node& n) {
+		m_Editor->Config.GetNodeActivity = [this](const Node& n) {
 			if (!m_Live) return 0.0f;
 			auto it = m_Live->RunTimes.find(n.NodeID);
 			return it == m_Live->RunTimes.end() ? 0.0f : std::max(0.0f, 1.0f - static_cast<float>(Now() - it->second) / 0.6f);
 		};
-		m_Editor->GetLinkActivity = [this](const Link& l) {
+		m_Editor->Config.GetLinkActivity = [this](const Link& l) {
 			if (!m_Live) return 0.0f;
 			auto it = m_Live->FlowTimes.find(l.FromPin);
 			return it == m_Live->FlowTimes.end() ? 0.0f : std::max(0.0f, 1.0f - static_cast<float>(Now() - it->second) / 0.6f);
 		};
-		m_Editor->GetNodeBadge = [this](const Node& n, std::string& text) {
+		m_Editor->Config.GetNodeBadge = [this](const Node& n, std::string& text) {
 			auto watch = n.Properties.find("__watch");
 			const bool watched = watch != n.Properties.end() && watch->second == "1";
 			if (!watched && !m_ShowValues) return false;
@@ -83,8 +83,8 @@ namespace Lunex {
 		};
 
 		// ---- Things dropped on the canvas become nodes ----
-		m_Editor->CanvasDropPayloads = { "CONTENT_BROWSER_ITEM", "ENTITY_NODE", kVariablePayload };
-		m_Editor->OnCanvasDrop = [this](NodeGraph& g, const ImGuiPayload& payload, const glm::vec2& at) {
+		m_Editor->Config.CanvasDropPayloads = { "CONTENT_BROWSER_ITEM", "ENTITY_NODE", kVariablePayload };
+		m_Editor->Config.OnCanvasDrop = [this](NodeGraph& g, const ImGuiPayload& payload, const glm::vec2& at) {
 			if (payload.IsDataType("ENTITY_NODE")) {
 				Entity e = *static_cast<const Entity*>(payload.Data);
 				if (!e) return false;

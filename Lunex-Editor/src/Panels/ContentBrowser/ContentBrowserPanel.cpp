@@ -1,0 +1,407 @@
+/**
+ * @file ContentBrowserPanel.cpp
+ * @brief Layout, menus and input of the asset browser
+ */
+
+#include "stpch.h"
+#include "ContentBrowserPanel.h"
+#include "AssetFileOperations.h"
+#include "AssetFileTypes.h"
+
+#include "Panels/BlueprintEditorPanel.h"
+#include "Panels/AudioEditorPanel.h"
+#include "Events/Event.h"
+#include "Events/FileDropEvent.h"
+#include "Audio/AudioAsset.h"
+
+#include <algorithm>
+#include <cctype>
+#include <sstream>
+
+namespace Lunex {
+
+	const std::filesystem::path g_AssetPath = "assets";
+
+	namespace {
+		namespace PanelColors {
+			constexpr UI::Color WindowBg(0.108f, 0.108f, 0.108f, 1.0f);
+			constexpr UI::Color Border(0.084f, 0.084f, 0.084f, 1.0f);
+			constexpr UI::Color SidebarBg(0.096f, 0.096f, 0.096f, 1.0f);
+			constexpr UI::Color FileGridBg(0.132f, 0.132f, 0.132f, 1.0f);
+			constexpr UI::Color BottomBarBg(0.084f, 0.084f, 0.084f, 1.0f);
+		}
+
+		// Look of the browser's context menus
+		struct ScopedMenuStyle {
+			UI::ScopedColor Palette{ {
+				{ImGuiCol_PopupBg, UI::Color(0.134f, 0.134f, 0.134f, 0.98f)},
+				{ImGuiCol_Border, PanelColors::Border},
+				{ImGuiCol_Header, UI::Color(0.167f, 0.167f, 0.167f, 1.0f)},
+				{ImGuiCol_HeaderHovered, UI::Color(0.851f, 0.510f, 0.169f, 0.35f)},
+				{ImGuiCol_HeaderActive, UI::Color(0.851f, 0.510f, 0.169f, 0.50f)},
+				{ImGuiCol_Text, UI::Colors::TextPrimary()},
+				{ImGuiCol_Separator, PanelColors::Border}
+			} };
+			UI::ScopedStyle Padding{ ImGuiStyleVar_WindowPadding, ImVec2(10.0f, 8.0f) };
+			UI::ScopedStyle Rounding{ ImGuiStyleVar_PopupRounding, 6.0f };
+			UI::ScopedStyle Spacing{ ImGuiStyleVar_ItemSpacing, ImVec2(8.0f, 6.0f) };
+			UI::ScopedStyle FramePadding{ ImGuiStyleVar_FramePadding, ImVec2(6.0f, 4.0f) };
+		};
+
+		bool MatchesSearch(const std::string& filename, const char* query) {
+			if (!query[0]) return true;
+			auto lower = [](std::string text) {
+				std::transform(text.begin(), text.end(), text.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+				return text;
+			};
+			return lower(filename).find(lower(query)) != std::string::npos;
+		}
+	}
+
+	ContentBrowserPanel::ContentBrowserPanel() {
+		SetRootDirectory(g_AssetPath);
+		m_FileGrid.GetStyle().thumbnailSize = m_ThumbnailSize;
+	}
+
+	void ContentBrowserPanel::SetRootDirectory(const std::filesystem::path& directory) {
+		m_Navigator.Reset(directory);
+		m_Thumbnails.SetAssetRoot(directory);
+		m_Thumbnails.Clear();
+		m_Selection.Clear();
+	}
+
+	void ContentBrowserPanel::RefreshAllThumbnails() {
+		m_Thumbnails.Clear();
+		LNX_LOG_INFO("Refreshed all Content Browser thumbnails");
+	}
+
+	// ============================================================================
+	// LAYOUT
+	// ============================================================================
+
+	void ContentBrowserPanel::OnImGuiRender() {
+		using namespace UI;
+		ScopedColor panelColors({
+			{ImGuiCol_WindowBg, PanelColors::WindowBg},
+			{ImGuiCol_ChildBg, PanelColors::WindowBg},
+			{ImGuiCol_Border, PanelColors::Border},
+			{ImGuiCol_BorderShadow, Color(0.0f, 0.0f, 0.0f, 0.6f)}
+		});
+		ScopedStyle windowPadding(ImGuiStyleVar_WindowPadding, ImVec2(0, 0));
+
+		if (!BeginPanel("Content Browser", nullptr, ImGuiWindowFlags_MenuBar)) {
+			EndPanel();
+			return;
+		}
+
+		// Clicking another panel drops the selection
+		const bool focused = ImGui::IsWindowFocused(ImGuiFocusedFlags_RootAndChildWindows);
+		if (m_WasFocused && !focused && !ImGui::IsPopupOpen(nullptr, ImGuiPopupFlags_AnyPopupId)) m_Selection.Clear();
+		m_WasFocused = focused;
+
+		RenderTopBar();
+		{
+			ScopedStyle itemSpacing(ImGuiStyleVar_ItemSpacing, ImVec2(0, 0));
+			const ImVec2 avail = ImGui::GetContentRegionAvail();
+			{
+				ScopedColor sidebarBg(ImGuiCol_ChildBg, PanelColors::SidebarBg);
+				if (BeginChild("Sidebar", Size(m_SidebarWidth, avail.y), false)) RenderSidebar();
+				EndChild();
+			}
+			// Shadow on the right of the sidebar
+			ImDrawList* drawList = ImGui::GetWindowDrawList();
+			const ImVec2 sidebarMax = ImGui::GetItemRectMax();
+			for (int i = 0; i < 6; i++) {
+				const float alpha = (1.0f - i / 6.0f) * 0.25f;
+				drawList->AddRectFilled(ImVec2(sidebarMax.x + i, sidebarMax.y - avail.y), ImVec2(sidebarMax.x + i + 1, sidebarMax.y),
+					IM_COL32(0, 0, 0, static_cast<int>(alpha * 255)));
+			}
+			SameLine();
+			VerticalSplitter("##ContentSplitter", m_SidebarWidth, MinSidebarWidth, MaxSidebarWidth, avail.y);
+			SameLine();
+			{
+				ScopedColor gridBg(ImGuiCol_ChildBg, PanelColors::FileGridBg);
+				if (BeginChild("FileGrid", Size(0, avail.y), false)) RenderFileGrid();
+				EndChild();
+			}
+		}
+		m_NameDialog.Render();
+		EndPanel();
+	}
+
+	void ContentBrowserPanel::RenderTopBar() {
+		UI::NavigationBarCallbacks callbacks;
+		callbacks.onBackClicked = [this]() { NavigateBack(); };
+		callbacks.onForwardClicked = [this]() { NavigateForward(); };
+		const AssetIcons& icons = m_Thumbnails.Icons();
+		m_NavigationBar.Render(m_Navigator.Current(), m_Navigator.CanGoBack(), m_Navigator.CanGoForward(),
+			icons.Back, icons.Forward, m_SearchBuffer, sizeof(m_SearchBuffer), callbacks);
+	}
+
+	void ContentBrowserPanel::RenderSidebar() {
+		UI::DirectoryTreeCallbacks callbacks;
+		callbacks.onDirectorySelected = [this](const std::filesystem::path& path) { OpenFolder(path); };
+		callbacks.onSingleItemDropped = [this](const std::filesystem::path& target, const void* data, size_t) {
+			AssetFiles::MoveInto(target, { static_cast<const ContentBrowserPayload*>(data)->FilePath });
+		};
+		callbacks.onFilesDropped = [this](const std::filesystem::path& target, const std::string& data) { MoveDroppedItems(target, data); };
+		m_DirectoryTree.Render(m_Navigator.Root(), "Assets", m_Navigator.Current(), m_Thumbnails.Icons().Folder, callbacks);
+	}
+
+	void ContentBrowserPanel::RenderFileGrid() {
+		using namespace UI;
+		m_FileGrid.GetStyle().thumbnailSize = m_ThumbnailSize;
+		ScopedStyle cellPadding(ImGuiStyleVar_CellPadding, ImVec2(8, 8));
+
+		if (BeginChild("FileGridContent", Size(0, -28), false)) {
+			m_IsHovered = ImGui::IsWindowHovered(ImGuiHoveredFlags_RootAndChildWindows);
+			Indent(16.0f);
+
+			const std::vector<std::filesystem::path> visible = VisibleItems();
+			FileGridCallbacks callbacks;
+			callbacks.onItemClicked = [this, &visible](const std::filesystem::path& path) {
+				m_Selection.Click(path, ImGui::GetIO().KeyCtrl, ImGui::GetIO().KeyShift, visible);
+			};
+			callbacks.onItemDoubleClicked = [this](const std::filesystem::path& path) {
+				if (std::filesystem::is_directory(path)) OpenFolder(path);
+				else OpenAsset(path);
+			};
+			callbacks.onItemRightClicked = [this](const std::filesystem::path& path) {
+				m_Selection.Focus(path);
+				m_MenuTarget = path;
+				m_OpenItemMenu = true;
+			};
+			callbacks.onItemDropped = [](const std::filesystem::path& target, const void* data, size_t) {
+				AssetFiles::MoveInto(target, { static_cast<const ContentBrowserPayload*>(data)->FilePath });
+			};
+			callbacks.onMultiItemDropped = [this](const std::filesystem::path& target, const std::string& data) { MoveDroppedItems(target, data); };
+			callbacks.onEmptySpaceClicked = [this]() { m_Selection.Clear(); };
+			callbacks.onEmptySpaceRightClicked = [this]() { m_OpenCreateMenu = true; };
+
+			m_HoveredFolder = m_FileGrid.Render(BuildFileGridItems(visible), m_Selection.Items(), callbacks).hoveredFolder;
+
+			if (m_OpenCreateMenu) OpenPopup("FileGridContextMenu");
+			if (m_OpenItemMenu) OpenPopup("ItemContextMenu");
+			m_OpenCreateMenu = m_OpenItemMenu = false;
+			{
+				ScopedMenuStyle menuStyle;
+				if (BeginPopup("FileGridContextMenu")) {
+					RenderCreateMenu();
+					EndPopup();
+				}
+				if (!m_MenuTarget.empty() && BeginPopup("ItemContextMenu")) {
+					RenderItemMenu(m_MenuTarget);
+					EndPopup();
+				}
+			}
+			Unindent(16.0f);
+		}
+		EndChild();
+		RenderBottomBar();
+	}
+
+	void ContentBrowserPanel::RenderBottomBar() {
+		using namespace UI;
+		// Shadow above the bar
+		ImDrawList* drawList = ImGui::GetWindowDrawList();
+		const ImVec2 start = ImGui::GetCursorScreenPos();
+		for (int i = 0; i < 3; i++) {
+			const float alpha = (1.0f - i / 3.0f) * 0.3f;
+			drawList->AddRectFilled(ImVec2(start.x, start.y - i), ImVec2(start.x + ImGui::GetContentRegionAvail().x, start.y - i + 1),
+				IM_COL32(0, 0, 0, static_cast<int>(alpha * 255)));
+		}
+
+		ScopedColor barColors({
+			{ImGuiCol_ChildBg, PanelColors::BottomBarBg},
+			{ImGuiCol_FrameBg, Color(0.117f, 0.117f, 0.117f, 1.0f)},
+			{ImGuiCol_SliderGrab, Color(0.251f, 0.251f, 0.251f, 1.0f)},
+			{ImGuiCol_SliderGrabActive, Colors::Primary()}
+		});
+		if (BeginChild("BottomBar", Size(0, 0), false)) {
+			ImGui::SetCursorPosX(ImGui::GetWindowWidth() - 170);
+			ImGui::SetCursorPosY(6);
+			ImGui::SetNextItemWidth(160);
+			ImGui::SliderFloat("##Size", &m_ThumbnailSize, 64, 160);
+		}
+		EndChild();
+	}
+
+	// ============================================================================
+	// ITEMS
+	// ============================================================================
+
+	std::vector<std::filesystem::path> ContentBrowserPanel::VisibleItems() const {
+		std::vector<std::filesystem::path> items;
+		std::error_code error;
+		for (const auto& entry : std::filesystem::directory_iterator(m_Navigator.Current(), error))
+			if (MatchesSearch(entry.path().filename().string(), m_SearchBuffer)) items.push_back(entry.path());
+		return items;
+	}
+
+	std::vector<UI::FileGridItem> ContentBrowserPanel::BuildFileGridItems(const std::vector<std::filesystem::path>& paths) {
+		m_Thumbnails.BeginFrame();
+		std::vector<UI::FileGridItem> items;
+		items.reserve(paths.size());
+		for (const auto& path : paths) {
+			UI::FileGridItem item;
+			item.path = path;
+			item.name = AssetFileTypes::DisplayName(path);
+			item.isDirectory = std::filesystem::is_directory(path);
+			item.typeLabel = AssetFileTypes::TypeLabel(path);
+			item.thumbnail = item.isDirectory ? m_Thumbnails.Icons().Folder : m_Thumbnails.Get(path);
+			item.isHDR = AssetFileTypes::IsHDR(AssetFileTypes::Extension(path));
+			items.push_back(std::move(item));
+		}
+		return items;
+	}
+
+	// ============================================================================
+	// MENUS
+	// ============================================================================
+
+	void ContentBrowserPanel::RenderCreateMenu() {
+		using namespace UI;
+		const std::filesystem::path& folder = m_Navigator.Current();
+		SeparatorText("Create");
+		if (MenuItem("New Folder")) {
+			m_NameDialog.Open("Create New Folder", "Enter folder name:", "Create", "NewFolder",
+				[folder](const std::string& name) { AssetFiles::CreateFolder(folder, name); });
+		}
+		if (MenuItem("New Scene")) AssetFiles::CreateScene(folder);
+		if (MenuItem("New Script")) AssetFiles::CreateScript(folder);
+		if (MenuItem("New Material")) AssetFiles::CreateMaterial(folder);
+		if (MenuItem("New Blueprint")) {
+			const auto path = AssetFiles::CreateBlueprint(folder);
+			if (auto* editor = BlueprintEditorPanel::Get()) editor->Open(path);
+		}
+		if (MenuItem("New Audio Asset")) {
+			const auto path = AssetFiles::CreateAudioAsset(folder);
+			if (auto* editor = AudioEditorPanel::Get()) editor->Open(path);
+		}
+		Separator();
+		if (MenuItem("Open in Explorer")) AssetFiles::ShowInExplorer(folder, false);
+		if (MenuItem("Refresh")) RefreshAllThumbnails();
+	}
+
+	void ContentBrowserPanel::RenderItemMenu(const std::filesystem::path& path) {
+		using namespace UI;
+		const bool single = m_Selection.Count() <= 1;
+		if (single) ImGui::Text("%s", path.filename().string().c_str());
+		else ImGui::Text("%d items selected", static_cast<int>(m_Selection.Count()));
+		Separator();
+
+		const std::string ext = AssetFileTypes::Extension(path);
+		if (single && ext == ".lumesh") {
+			if (MenuItem("Create Prefab")) AssetFiles::CreatePrefabFromMesh(path, m_Navigator.Root() / "Prefabs");
+			Separator();
+		}
+		if (single && ext == ".lumat") {
+			if (MenuItem("Open in Material Editor")) OpenAsset(path);
+			Separator();
+		}
+		if (single && MenuItem("Rename")) BeginRename(path);
+		if (MenuItem("Delete")) {
+			DeleteItems(m_Selection.Paths());
+			m_MenuTarget.clear();
+		}
+		if (single) {
+			Separator();
+			if (MenuItem("Show in Explorer")) AssetFiles::ShowInExplorer(path, true);
+			if (std::filesystem::is_directory(path) && MenuItem("Open in File Explorer")) AssetFiles::ShowInExplorer(path, false);
+		}
+	}
+
+	// ============================================================================
+	// ACTIONS
+	// ============================================================================
+
+	void ContentBrowserPanel::OpenFolder(const std::filesystem::path& directory) {
+		if (m_Navigator.Open(directory)) m_Selection.Clear();
+	}
+
+	void ContentBrowserPanel::OpenAsset(const std::filesystem::path& path) {
+		const std::string ext = AssetFileTypes::Extension(path);
+		if (ext == ".luanim") {
+			if (m_OnAnimationOpen) m_OnAnimationOpen(path);
+		}
+		else if (ext == ".lublueprint") {
+			if (auto* editor = BlueprintEditorPanel::Get()) editor->Open(path);
+		}
+		else if (ext == ".luaudio" || AudioAsset::IsAudioFile(ext)) {
+			if (auto* editor = AudioEditorPanel::Get()) editor->Open(path);
+		}
+		else if (ext == ".lumat") {
+			if (m_OnMaterialOpen) m_OnMaterialOpen(path);
+			else LNX_LOG_WARN("Material editor not connected - cannot open {0}", path.filename().string());
+		}
+		else if (ext == ".lunex") {
+			LNX_LOG_INFO("Double-clicked scene: {0}", path.filename().string());
+		}
+		else {
+			AssetFiles::OpenWithSystem(path);   // scripts open in the code editor of the system
+		}
+	}
+
+	void ContentBrowserPanel::BeginRename(const std::filesystem::path& path) {
+		m_NameDialog.Open("Rename Item", "Enter new name:", "Rename", path.filename().string(),
+			[this, path](const std::string& name) {
+				const auto renamed = AssetFiles::Rename(path, name);
+				if (renamed.empty()) return;
+				m_Thumbnails.Forget(path);
+				m_Selection.Clear();
+			});
+	}
+
+	void ContentBrowserPanel::DeleteItems(const std::vector<std::filesystem::path>& items) {
+		for (const auto& item : items) {
+			if (AssetFiles::Delete(item)) m_Thumbnails.Forget(item);
+		}
+		m_Selection.Clear();
+	}
+
+	void ContentBrowserPanel::MoveDroppedItems(const std::filesystem::path& target, const std::string& pathList) {
+		std::vector<std::filesystem::path> items;
+		std::stringstream lines(pathList);
+		for (std::string line; std::getline(lines, line);)
+			if (!line.empty()) items.emplace_back(line);
+		AssetFiles::MoveInto(target, items);
+		m_Selection.Clear();
+	}
+
+	void ContentBrowserPanel::OnEvent(Event& e) {
+		EventDispatcher dispatcher(e);
+		dispatcher.Dispatch<FileDropEvent>([this](FileDropEvent& event) {
+			if (!m_IsHovered) return false;
+			const bool intoFolder = !m_HoveredFolder.empty() && std::filesystem::exists(m_HoveredFolder);
+			AssetFiles::Import(event.GetPaths(), intoFolder ? m_HoveredFolder : m_Navigator.Current());
+			return true;
+		});
+	}
+
+	// ============================================================================
+	// SHORTCUTS
+	// ============================================================================
+
+	void ContentBrowserPanel::SelectAll() {
+		m_Selection.Clear();
+		for (const auto& item : VisibleItems()) m_Selection.Add(item);
+	}
+
+	void ContentBrowserPanel::DeleteSelectedItems() {
+		DeleteItems(m_Selection.Paths());
+	}
+
+	void ContentBrowserPanel::DuplicateSelectedItem() {
+		if (m_Selection.Count() == 1) AssetFiles::Duplicate(m_Selection.Paths().front());
+	}
+
+	void ContentBrowserPanel::RenameSelectedItem() {
+		if (m_Selection.Count() == 1) BeginRename(m_Selection.Paths().front());
+	}
+
+	void ContentBrowserPanel::PasteItems() {
+		m_Clipboard.PasteInto(m_Navigator.Current());
+		m_Selection.Clear();
+	}
+
+}

@@ -1,0 +1,285 @@
+#include "stpch.h"
+#include "AssetFileOperations.h"
+#include "AssetFileTypes.h"
+#include "AssetTemplates.h"
+#include "ContentBrowserPayload.h"
+
+#include "Assets/Materials/MaterialRegistry.h"
+#include "Assets/Mesh/MeshAsset.h"
+#include "Audio/AudioAsset.h"
+#include "Audio/AudioEngine.h"
+#include "Scripting/Blueprint/Blueprint.h"
+#include "Project/ProjectManager.h"
+#include "Core/UUID.h"
+
+#include <algorithm>
+#include <fstream>
+
+namespace Lunex::AssetFiles {
+
+	namespace fs = std::filesystem;
+
+	namespace {
+		bool WriteText(const fs::path& path, const std::string& text) {
+			std::ofstream file(path);
+			if (!file) {
+				LNX_LOG_ERROR("Failed to write {0}", path.string());
+				return false;
+			}
+			file << text;
+			return true;
+		}
+
+		// Stem and extension of a file or folder ("a.tar" -> "a", ".tar"; folder -> name, "")
+		void SplitName(const fs::path& path, std::string& stem, std::string& extension) {
+			if (fs::is_directory(path)) {
+				stem = path.filename().string();
+				extension.clear();
+			}
+			else {
+				stem = path.stem().string();
+				extension = path.extension().string();
+			}
+		}
+
+		void CopyItem(const fs::path& from, const fs::path& to) {
+			if (fs::is_directory(from)) fs::copy(from, to, fs::copy_options::recursive);
+			else fs::copy_file(from, to);
+		}
+	}
+
+	fs::path UniquePath(const fs::path& folder, const std::string& stem, const std::string& extension, NumberStyle style) {
+		fs::path path = folder / (stem + extension);
+		for (int n = 2; fs::exists(path); n++) {
+			const std::string number = style == NumberStyle::Appended ? std::to_string(n) : " (" + std::to_string(n) + ")";
+			path = folder / (stem + number + extension);
+		}
+		return path;
+	}
+
+	// ------------------------------------------------------------------------
+	// Create
+	// ------------------------------------------------------------------------
+
+	fs::path CreateFolder(const fs::path& parent, const std::string& name) {
+		if (name.empty()) return {};
+		const fs::path path = parent / name;
+		std::error_code error;
+		if (fs::exists(path) || !fs::create_directory(path, error)) {
+			LNX_LOG_WARN("Could not create folder {0}", path.string());
+			return {};
+		}
+		LNX_LOG_INFO("Created folder: {0}", path.string());
+		return path;
+	}
+
+	fs::path CreateScene(const fs::path& folder) {
+		const fs::path path = UniquePath(folder, "NewScene", ".lunex");
+		if (!WriteText(path, AssetTemplates::Scene(path.stem().string()))) return {};
+		LNX_LOG_INFO("Created new scene: {0}", path.string());
+		return path;
+	}
+
+	fs::path CreateScript(const fs::path& folder) {
+		const fs::path path = UniquePath(folder, "NewScript", ".cpp");
+		if (!WriteText(path, AssetTemplates::Script(path.stem().string()))) return {};
+		LNX_LOG_INFO("Created new script: {0}", path.string());
+		return path;
+	}
+
+	fs::path CreateMaterial(const fs::path& folder) {
+		const fs::path path = UniquePath(folder, "NewMaterial", ".lumat");
+		if (!WriteText(path, AssetTemplates::Material(path.stem().string(), static_cast<uint64_t>(UUID())))) return {};
+		LNX_LOG_INFO("Created new material: {0}", path.string());
+		return path;
+	}
+
+	fs::path CreateBlueprint(const fs::path& folder) {
+		const fs::path path = UniquePath(folder, "NewBlueprint", ".lublueprint");
+		Blueprint::BlueprintAsset::CreateNew(path);
+		return path;
+	}
+
+	fs::path CreateAudioAsset(const fs::path& folder) {
+		const fs::path path = UniquePath(folder, "NewAudio", ".luaudio");
+		AudioAsset::CreateNew(path);
+		AudioEngine::RefreshEvents();
+		return path;
+	}
+
+	fs::path CreatePrefabFromMesh(const fs::path& meshAssetPath, const fs::path& prefabFolder) {
+		auto meshAsset = MeshAsset::LoadFromFile(meshAssetPath);
+		if (!meshAsset) {
+			LNX_LOG_ERROR("Failed to load mesh asset: {0}", meshAssetPath.string());
+			return {};
+		}
+
+		std::error_code error;
+		fs::create_directories(prefabFolder, error);
+
+		AssetTemplates::PrefabFromMesh prefab;
+		prefab.MeshName = meshAssetPath.stem().string();
+		const fs::path path = UniquePath(prefabFolder, prefab.MeshName, ".luprefab");
+		prefab.Name = path.stem().string();
+		prefab.MeshID = static_cast<uint64_t>(meshAsset->GetID());
+		prefab.PrefabID = static_cast<uint64_t>(UUID());
+		prefab.EntityID = static_cast<uint64_t>(UUID());
+		// Prefab loading resolves mesh paths against g_AssetPath
+		prefab.MeshPath = fs::relative(meshAssetPath, g_AssetPath).string();
+		std::replace(prefab.MeshPath.begin(), prefab.MeshPath.end(), '\\', '/');
+
+		if (!WriteText(path, AssetTemplates::Prefab(prefab))) return {};
+		LNX_LOG_INFO("Created prefab '{0}' from mesh '{1}'", prefab.Name, prefab.MeshName);
+		return path;
+	}
+
+	// ------------------------------------------------------------------------
+	// Edit
+	// ------------------------------------------------------------------------
+
+	bool Delete(const fs::path& path) {
+		try {
+			if (fs::is_directory(path)) fs::remove_all(path);
+			else fs::remove(path);
+			LNX_LOG_INFO("Deleted {0}", path.string());
+			ProjectManager::RefreshAssetDatabase();
+			return true;
+		}
+		catch (const std::exception& e) {
+			LNX_LOG_ERROR("Failed to delete {0}: {1}", path.string(), e.what());
+			return false;
+		}
+	}
+
+	fs::path Rename(const fs::path& path, const std::string& newName) {
+		if (newName.empty()) return {};
+		const fs::path newPath = path.parent_path() / newName;
+		if (newPath == path) return {};
+		if (fs::exists(newPath)) {
+			LNX_LOG_WARN("Item with name {0} already exists", newName);
+			return {};
+		}
+		try {
+			if (AssetFileTypes::Extension(path) == ".lumat") {
+				// The material keeps its ID; its name and file follow the new name
+				auto material = MaterialRegistry::Get().LoadMaterial(path);
+				if (!material) {
+					LNX_LOG_ERROR("Failed to load material for renaming: {0}", path.string());
+					return {};
+				}
+				material->SetName(newPath.stem().string());
+				material->SetPath(newPath);
+				if (!material->SaveToFile(newPath)) {
+					LNX_LOG_ERROR("Failed to save material with new name: {0}", newName);
+					return {};
+				}
+				fs::remove(path);
+				MaterialRegistry::Get().ReloadMaterial(material->GetID());
+			}
+			else {
+				fs::rename(path, newPath);
+			}
+			LNX_LOG_INFO("Renamed {0} to {1}", path.filename().string(), newName);
+			ProjectManager::RefreshAssetDatabase();
+			return newPath;
+		}
+		catch (const std::exception& e) {
+			LNX_LOG_ERROR("Failed to rename {0}: {1}", path.string(), e.what());
+			return {};
+		}
+	}
+
+	fs::path Duplicate(const fs::path& path) {
+		try {
+			std::string stem, extension;
+			SplitName(path, stem, extension);
+			const fs::path copy = UniquePath(path.parent_path(), stem + " - Copy", extension, NumberStyle::Parenthesized);
+			CopyItem(path, copy);
+			LNX_LOG_INFO("Duplicated {0} as {1}", path.filename().string(), copy.filename().string());
+			ProjectManager::RefreshAssetDatabase();
+			return copy;
+		}
+		catch (const std::exception& e) {
+			LNX_LOG_ERROR("Failed to duplicate {0}: {1}", path.filename().string(), e.what());
+			return {};
+		}
+	}
+
+	// ------------------------------------------------------------------------
+	// Transfer
+	// ------------------------------------------------------------------------
+
+	void Import(const std::vector<std::string>& files, const fs::path& folder) {
+		for (const auto& file : files) {
+			try {
+				const fs::path source(file);
+				const fs::path target = folder / source.filename();
+				if (fs::exists(target)) {
+					LNX_LOG_WARN("File {0} already exists in {1}", source.filename().string(), folder.filename().string());
+					continue;
+				}
+				fs::copy(source, target, fs::copy_options::recursive);
+				LNX_LOG_INFO("Imported {0} to {1}", source.filename().string(), folder.filename().string());
+			}
+			catch (const std::exception& e) {
+				LNX_LOG_ERROR("Failed to import {0}: {1}", file, e.what());
+			}
+		}
+		ProjectManager::RefreshAssetDatabase();
+	}
+
+	void MoveInto(const fs::path& folder, const std::vector<fs::path>& items) {
+		bool moved = false;
+		for (const auto& item : items) {
+			const fs::path target = folder / item.filename();
+			// A folder into itself or into one of its children
+			std::error_code error;
+			const fs::path rel = fs::relative(folder, item, error);
+			const bool intoItself = !rel.empty() && *rel.begin() != "..";
+			if (item == target || intoItself || fs::exists(target)) continue;
+			try {
+				fs::rename(item, target);
+				moved = true;
+				LNX_LOG_INFO("Moved {0} to {1}", item.filename().string(), folder.filename().string());
+			}
+			catch (const std::exception& e) {
+				LNX_LOG_ERROR("Failed to move {0}: {1}", item.filename().string(), e.what());
+			}
+		}
+		if (moved) ProjectManager::RefreshAssetDatabase();
+	}
+
+	void PasteInto(const fs::path& folder, const std::vector<fs::path>& items, bool move) {
+		for (const auto& item : items) {
+			try {
+				std::string stem, extension;
+				SplitName(item, stem, extension);
+				const fs::path target = UniquePath(folder, stem, extension, NumberStyle::Parenthesized);
+				if (move) fs::rename(item, target);
+				else CopyItem(item, target);
+				LNX_LOG_INFO("{0} {1} to {2}", move ? "Moved" : "Copied", item.filename().string(), target.filename().string());
+			}
+			catch (const std::exception& e) {
+				LNX_LOG_ERROR("Failed to paste {0}: {1}", item.filename().string(), e.what());
+			}
+		}
+		ProjectManager::RefreshAssetDatabase();
+	}
+
+	// ------------------------------------------------------------------------
+	// System
+	// ------------------------------------------------------------------------
+
+	void ShowInExplorer(const fs::path& path, bool selectFile) {
+		const std::string command = selectFile
+			? "explorer /select,\"" + path.string() + "\""
+			: "explorer \"" + path.string() + "\"";
+		system(command.c_str());
+	}
+
+	void OpenWithSystem(const fs::path& path) {
+		const std::string command = "cmd /c start \"\" \"" + path.string() + "\"";
+		system(command.c_str());
+	}
+
+}

@@ -1,0 +1,137 @@
+#include "stpch.h"
+#include "GpuMeshCache.h"
+
+#include "Resources/Mesh/Model.h"
+
+#include <algorithm>
+#include <cstddef>
+#include <cstring>
+
+namespace Lunex::VulkanScene {
+
+	namespace {
+		// Hash of what the GPU copy holds (what an entity writes in its vertices does not count)
+		uint64_t ContentHash(const Mesh& mesh) {
+			uint64_t a = 1469598103934665603ull ^ mesh.GetVertices().size(), b = 0x9E3779B97F4A7C15ull ^ mesh.GetIndices().size();
+			auto mix = [&](const void* data, size_t size) {
+				const uint8_t* p = static_cast<const uint8_t*>(data);
+				for (size_t i = 0; i < size; i += 8) {
+					uint64_t v = 0;
+					std::memcpy(&v, p + i, std::min<size_t>(8, size - i));
+					a = (a ^ v) * 0x9E3779B97F4A7C15ull; a ^= a >> 29;
+					b = (b + v) * 0xC2B2AE3D27D4EB4Full; b ^= b >> 31;
+				}
+			};
+			for (const Vertex& v : mesh.GetVertices()) mix(&v, offsetof(Vertex, EntityID));
+			mix(mesh.GetIndices().data(), mesh.GetIndices().size() * sizeof(uint32_t));
+			const bool skinned = mesh.IsSkinned() && mesh.GetBoneIDs().size() == mesh.GetVertices().size();
+			if (skinned) {
+				mix(mesh.GetBoneIDs().data(), mesh.GetBoneIDs().size() * sizeof(glm::ivec4));
+				mix(mesh.GetBoneWeights().data(), mesh.GetBoneWeights().size() * sizeof(glm::vec4));
+			}
+			return (a ^ (b * 31)) | 1;
+		}
+	}
+
+	uint64_t NextMeshKey() { static uint64_t key = 0; return ++key; }
+
+	void GpuMeshCache::Destroy(GPUMesh& g) {
+		if (g.Share) {
+			if (auto it = m_Shared.find(g.Share); it != m_Shared.end() && --it->second.Users == 0) {
+				DestroyBuffer(it->second.Vertices);
+				DestroyBuffer(it->second.Indices);
+				DestroyBuffer(it->second.Bones);
+				m_Shared.erase(it);
+			}
+			g.Vertices = {}; g.Indices = {}; g.Bones = {};
+			g.Share = 0;
+			return;
+		}
+		bool dynamic = false;
+		for (Buffer& b : g.Dynamic) { dynamic |= b.Handle != VK_NULL_HANDLE; DestroyBuffer(b); }
+		if (!dynamic) DestroyBuffer(g.Vertices);   // (dynamic meshes: alias of one of the buffers above)
+		DestroyBuffer(g.Indices);
+		DestroyBuffer(g.Bones);
+	}
+
+	// Cloth and other meshes rewritten on the CPU: current vertices in this frame's buffer
+	GPUMesh* GpuMeshCache::GetDynamic(const Mesh& mesh, uint64_t frame) {
+		GPUMesh& g = m_Meshes[&mesh];
+		const uint32_t slot = VulkanContext::Get().GetFrameIndex();
+		const VkDeviceSize size = mesh.GetVertices().size() * sizeof(Vertex);
+		Buffer& b = g.Dynamic[slot];
+		if (b.Size < size || g.VertexCount != mesh.GetVertices().size()) {
+			DestroyBuffer(b);
+			b = CreateHostBuffer(size, VK_BUFFER_USAGE_VERTEX_BUFFER_BIT | RayTracingUsage());
+			g.DynamicVersion[slot] = 0;
+		}
+		if (g.DynamicVersion[slot] != mesh.GetVertexVersion()) {
+			std::memcpy(b.Memory.Mapped, mesh.GetVertices().data(), size);
+			g.DynamicVersion[slot] = mesh.GetVertexVersion();
+		}
+		if (g.IndexVersion != mesh.GetIndexVersion() || g.IndexCount != mesh.GetIndices().size()) {
+			DestroyBuffer(g.Indices);
+			g.Indices = UploadStatic(mesh.GetIndices().data(), mesh.GetIndices().size() * sizeof(uint32_t), VK_BUFFER_USAGE_INDEX_BUFFER_BIT | RayTracingUsage());
+			g.Key = NextMeshKey();   // other triangles: other BVH
+			g.IndexVersion = mesh.GetIndexVersion();
+		}
+		g.Vertices = b;
+		g.IndexCount = static_cast<uint32_t>(mesh.GetIndices().size());
+		g.VertexCount = mesh.GetVertices().size();
+		g.LastUsed = frame;
+		return &g;
+	}
+
+	GPUMesh* GpuMeshCache::Get(const Mesh& mesh, uint64_t frame) {
+		auto it = m_Meshes.find(&mesh);
+		// An address reused by the other kind of mesh: start over
+		if (it != m_Meshes.end() && mesh.IsDynamic() != (it->second.IndexVersion != 0)) {
+			Destroy(it->second);
+			m_Meshes.erase(it);
+			it = m_Meshes.end();
+		}
+		if (mesh.IsDynamic()) return mesh.GetVertices().empty() || mesh.GetIndices().empty() ? nullptr : GetDynamic(mesh, frame);
+		// Same address reused by another mesh: rebuild
+		if (it != m_Meshes.end() && (it->second.VertexCount != mesh.GetVertices().size() || it->second.IndexCount != mesh.GetIndices().size())) {
+			Destroy(it->second);
+			m_Meshes.erase(it);
+			it = m_Meshes.end();
+		}
+		if (it != m_Meshes.end()) { it->second.LastUsed = frame; return &it->second; }
+		if (mesh.GetVertices().empty() || mesh.GetIndices().empty()) return nullptr;
+		GPUMesh g;
+		// The same mesh in many entities: one copy (and one BVH)
+		g.Share = ContentHash(mesh);
+		g.IndexCount = static_cast<uint32_t>(mesh.GetIndices().size());
+		g.VertexCount = mesh.GetVertices().size();
+		g.LastUsed = frame;
+		SharedMesh& shared = m_Shared[g.Share];
+		if (shared.Users++ > 0) {
+			g.Vertices = shared.Vertices; g.Indices = shared.Indices; g.Bones = shared.Bones;
+			g.Key = shared.Key;
+			return &(m_Meshes[&mesh] = g);
+		}
+		g.Vertices = UploadStatic(mesh.GetVertices().data(), mesh.GetVertices().size() * sizeof(Vertex), VK_BUFFER_USAGE_VERTEX_BUFFER_BIT | RayTracingUsage());
+		g.Indices = UploadStatic(mesh.GetIndices().data(), mesh.GetIndices().size() * sizeof(uint32_t), VK_BUFFER_USAGE_INDEX_BUFFER_BIT | RayTracingUsage());
+		if (mesh.IsSkinned() && mesh.GetBoneIDs().size() == mesh.GetVertices().size()) {
+			struct BoneVertex { glm::ivec4 IDs; glm::vec4 Weights; };
+			std::vector<BoneVertex> bones(mesh.GetVertices().size());
+			for (size_t i = 0; i < bones.size(); i++) bones[i] = { mesh.GetBoneIDs()[i], mesh.GetBoneWeights()[i] };
+			g.Bones = UploadStatic(bones.data(), bones.size() * sizeof(BoneVertex), VK_BUFFER_USAGE_VERTEX_BUFFER_BIT | RayTracingUsage());
+		}
+		shared.Vertices = g.Vertices; shared.Indices = g.Indices; shared.Bones = g.Bones;
+		shared.Key = g.Key;
+		return &(m_Meshes[&mesh] = g);
+	}
+
+	void GpuMeshCache::EvictUnused(uint64_t frame, uint64_t maxAge) {
+		for (auto it = m_Meshes.begin(); it != m_Meshes.end();) {
+			if (frame - it->second.LastUsed > maxAge) {
+				Destroy(it->second);
+				it = m_Meshes.erase(it);
+			}
+			else ++it;
+		}
+	}
+
+}
