@@ -121,6 +121,14 @@ namespace Lunex {
 		else Play();
 	}
 
+	void SceneSession::Update(Timestep ts, EditorCamera& camera) {
+		switch (m_Mode) {
+			case SceneMode::Edit:     m_Active->OnUpdateEditor(ts, camera); break;
+			case SceneMode::Simulate: m_Active->OnUpdateSimulation(ts, camera); break;
+			case SceneMode::Play:     m_Active->OnUpdateRuntime(ts); break;
+		}
+	}
+
 	void SceneSession::ProcessRuntimeRequests() {
 		if (!IsPlaying()) return;
 		ProcessScriptRequests();

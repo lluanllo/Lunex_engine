@@ -23,6 +23,7 @@ namespace Lunex {
 
 	class Scene;
 	class EntitySelection;
+	class MeshAsset;
 
 	class EntityOperations {
 	public:
@@ -57,6 +58,10 @@ namespace Lunex {
 
 		// ---- Transform ----
 		void ResetTransforms(bool translation, bool rotation, bool scale);
+
+		// ---- Assets ----
+		// New entity named after the mesh, with its material slots (selected)
+		Entity CreateMeshEntity(const Ref<MeshAsset>& mesh);
 
 		// ---- Prefabs ----
 		// Saves the entity (and its children) as a .luprefab; returns its path (empty = failed)

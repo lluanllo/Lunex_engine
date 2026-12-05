@@ -1,4 +1,4 @@
-﻿/**
+/**
  * @file GizmoSettingsPanel.cpp
  * @brief Gizmo Settings Panel - Pivot point and orientation controls
  * 
@@ -11,6 +11,7 @@
 
 #include "GizmoSettingsPanel.h"
 #include "Log/Log.h"
+#include "../UI/Icons/ImageIcon.h"
 
 // Lunex UI Framework
 #include "../UI/UICore.h"
@@ -37,6 +38,15 @@ namespace Lunex {
 	// ============================================================================
 	// MAIN RENDER
 	// ============================================================================
+
+	void GizmoSettingsPanel::LoadIcons() {
+		m_IconMedianPoint = UI::LoadImageIcon("GizmoSettings/MedianPointIcon.png");
+		m_IconActiveElement = UI::LoadImageIcon("GizmoSettings/ActiveElementIcon.png");
+		m_IconIndividualOrigins = UI::LoadImageIcon("GizmoSettings/IndividualOriginsIcon.png");
+		m_IconBoundingBox = UI::LoadImageIcon("GizmoSettings/BoundingBoxIcon.png");
+		m_IconGlobal = UI::LoadImageIcon("GizmoSettings/GlobalOrientationIcon.png");
+		m_IconLocal = UI::LoadImageIcon("GizmoSettings/LocalOrientationIcon.png");
+	}
 
 	void GizmoSettingsPanel::OnImGuiRender(const glm::vec2& viewportBounds,
 										   const glm::vec2& viewportSize,

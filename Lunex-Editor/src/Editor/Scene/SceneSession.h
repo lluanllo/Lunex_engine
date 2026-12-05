@@ -11,6 +11,7 @@
  */
 
 #include "Core/Core.h"
+#include "Core/Timestep.h"
 #include "Scene/Core/SceneMode.h"
 
 #include <filesystem>
@@ -20,6 +21,7 @@
 namespace Lunex {
 
 	class Scene;
+	class EditorCamera;
 
 	class SceneSession {
 	public:
@@ -55,6 +57,8 @@ namespace Lunex {
 		void Simulate();
 		void Stop();
 		void TogglePlay();        // Play from Edit / Simulate, Stop while playing
+		// One frame of the active scene: edit (camera only), simulation or game
+		void Update(Timestep ts, EditorCamera& camera);
 		// While playing: apply the scene changes the game asked for this frame
 		void ProcessRuntimeRequests();
 

@@ -1,4 +1,4 @@
-﻿/**
+/**
  * @file ToolbarPanel.cpp
  * @brief Toolbar Panel - Floating Play/Stop/Simulate toolbar
  * 
@@ -11,6 +11,7 @@
 
 #include "ToolbarPanel.h"
 #include "Log/Log.h"
+#include "../UI/Icons/ImageIcon.h"
 
 // Lunex UI Framework
 #include "../UI/UICore.h"
@@ -35,6 +36,12 @@ namespace Lunex {
 	// ============================================================================
 	// MAIN RENDER
 	// ============================================================================
+
+	void ToolbarPanel::LoadIcons() {
+		m_IconPlay = UI::LoadImageIcon("PlayStopButtons/PlayButtonIcon.png");
+		m_IconSimulate = UI::LoadImageIcon("PlayStopButtons/SimulateButtonIcon.png");
+		m_IconStop = UI::LoadImageIcon("PlayStopButtons/StopButtonIcon.png");
+	}
 
 	void ToolbarPanel::OnImGuiRender(SceneMode sceneState, bool toolbarEnabled,
 									 const glm::vec2& viewportBounds, const glm::vec2& viewportSize) {
