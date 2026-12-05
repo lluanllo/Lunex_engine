@@ -5,6 +5,10 @@
 #include "Renderer/Benchmark/SoakTest.h"
 #include "Editor/Selection/EntitySelection.h"
 #include "Editor/Entities/EntityOperations.h"
+#include "Editor/Viewport/CameraPreviewRenderer.h"
+#include "Editor/Viewport/Overlays/SceneOverlayRenderer.h"
+#include "Editor/Project/ProjectThumbnailCapture.h"
+#include "Editor/Scripting/ScriptAutoCompiler.h"
 #include "../Panels/SceneHierarchyPanel.h"
 #include "../Panels/Properties/PropertiesPanel.h"
 #include "../Panels/ContentBrowser/ContentBrowserPanel.h"
@@ -98,23 +102,17 @@ namespace Lunex {
 			void OnSceneSimulate();  
 			void OnSceneStop();
 		void ProcessScriptSceneRequests();
-		void WatchScriptsForChanges(float dt);
 		void FocusSelectedEntity();
 
-		// Compile-on-save: last modification time we compiled (or tried) per script
-		std::unordered_map<std::string, std::filesystem::file_time_type> m_ScriptWatchTimes;
-		float m_ScriptWatchTimer = 0.0f;
+		ScriptAutoCompiler m_ScriptCompiler;   // compile-on-save of the scene's scripts
 
 			// UI Refresh
 			void UI_UpdateWindowTitle();
 			
-			// Camera Preview
-			void RenderCameraPreview(Entity cameraEntity);
-
 			// Launcher thumbnail: captured from the primary camera a few frames after
 			// a project opens / a scene is saved
 			void CaptureProjectThumbnail();
-			int m_ThumbnailCaptureFrames = -1;
+			ProjectThumbnailCapture m_ThumbnailCapture;
 
 			// Mesh Import
 			void OnModelDropped(const std::filesystem::path& modelPath);
@@ -130,7 +128,8 @@ namespace Lunex {
 			// Temp
 			Ref<VertexArray> m_SquareVA;
 			Ref<Framebuffer> m_Framebuffer;
-			Ref<Framebuffer> m_CameraPreviewFramebuffer;
+			CameraPreviewRenderer m_CameraPreview;
+			SceneOverlayRenderer m_OverlayRenderer;
 			
 			Ref<Scene> m_ActiveScene;
 			Ref<Scene> m_EditorScene;

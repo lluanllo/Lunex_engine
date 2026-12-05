@@ -1,4 +1,6 @@
 ﻿#include "EditorLayer.h"
+#include "Editor/Project/ProjectThumbnailCapture.h"
+#include "Editor/Session/EditorSessionState.h"
 #include "UndoHistory.h"
 #include "Scene/SaveGame.h"
 #include "Scene/Systems/UISystem.h"
@@ -11,13 +13,11 @@
 #include "Scene/SceneSerializer.h"
 #include "Scripting/ScriptingEngine.h"
 #include "Scripting/ScriptBuild.h"
-#include "Physics/Debug/ColliderWireframe.h"
 #include "Project/Project.h"
 #include "Project/ProjectManager.h"
 #include "Project/ProjectSerializer.h"
 
 #include "Utils/PlatformUtils.h"
-#include "Project/ProjectThumbnail.h"
 #include "../UI/Lunexi/Theme.h"
 #include "Renderer/Pipeline/RenderPipeline.h"
 
@@ -302,12 +302,7 @@ m_MenuBarPanel.SetOnOpenOutlinePreferencesCallback([this]() { m_OutlinePreferenc
 		fbSpec.Height = 720;
 		m_Framebuffer = Framebuffer::Create(fbSpec);
 
-		// Camera Preview Framebuffer (smaller size for performance)
-		Lunex::FramebufferSpecification previewFbSpec;
-		previewFbSpec.Attachments = { FramebufferTextureFormat::RGBA8, FramebufferTextureFormat::Depth };
-		previewFbSpec.Width = 400;
-		previewFbSpec.Height = 225; // 16:9 aspect ratio
-		m_CameraPreviewFramebuffer = Framebuffer::Create(previewFbSpec);
+		m_CameraPreview.Init();
 
 		// Create initial project
 		ProjectManager::New();
@@ -810,9 +805,7 @@ m_MenuBarPanel.SetOnOpenOutlinePreferencesCallback([this]() { m_OutlinePreferenc
 		JobSystem::Get().FlushMainThreadCommands(0);
 
 		// Background compile of edited scripts (Edit mode only)
-		if (m_SceneState == SceneState::Edit) {
-			WatchScriptsForChanges(ts);
-		}
+		if (m_SceneState == SceneState::Edit) m_ScriptCompiler.Update(ts, m_ActiveScene.get());
 
 		// ✅ NEW: Update Input System
 		InputManager::Get().Update(ts);
@@ -1126,13 +1119,12 @@ m_MenuBarPanel.SetOnOpenOutlinePreferencesCallback([this]() { m_OutlinePreferenc
 		
 		Entity selectedEntity = m_Selection.GetActive();
 		if (selectedEntity && selectedEntity.HasComponent<CameraComponent>() && m_SceneState == SceneState::Edit) {
-			RenderCameraPreview(selectedEntity);
+			m_CameraPreview.Render(*m_ActiveScene, selectedEntity, m_EditorCamera);
 		}
 
 		FrameProfiler::End();
 
-		if (m_ThumbnailCaptureFrames > 0 && --m_ThumbnailCaptureFrames == 0)
-			CaptureProjectThumbnail();
+		if (m_ThumbnailCapture.Tick()) CaptureProjectThumbnail();
 	}
 
 	void EditorLayer::OnImGuiRender() {
@@ -1225,7 +1217,7 @@ m_MenuBarPanel.SetOnOpenOutlinePreferencesCallback([this]() { m_OutlinePreferenc
 		// Pass camera preview framebuffer only if a camera is selected
 		Ref<Framebuffer> cameraPreview = nullptr;
 		if (selectedEntity && selectedEntity.HasComponent<CameraComponent>() && m_SceneState == SceneState::Edit) {
-			cameraPreview = m_CameraPreviewFramebuffer;
+			cameraPreview = m_CameraPreview.GetFramebuffer();
 		}
 		
 		ProfileScope viewportScope("Viewport panel");
@@ -1474,296 +1466,15 @@ m_MenuBarPanel.SetOnOpenOutlinePreferencesCallback([this]() { m_OutlinePreferenc
 	}
 
 	void EditorLayer::OnOverlayRender() {
-		// Sync gizmo line width from preferences to SceneRenderSystem
-		if (auto* renderSystem = m_ActiveScene->GetSystem<SceneRenderSystem>()) {
-			renderSystem->GetSettings().BillboardLineWidth = m_OutlinePreferencesPanel.GetGizmoLineWidth();
-		}
-
-		if (m_SceneState == SceneState::Play) {
-			Entity camera = m_ActiveScene->GetPrimaryCameraEntity();
-			if (camera) {
-				auto& cameraComp = camera.GetComponent<CameraComponent>();
-				auto& transformComp = camera.GetComponent<TransformComponent>();
-				glm::mat4 cameraTransform = transformComp.GetTransform();
-				Renderer3D::BeginScene(cameraComp.Camera, cameraTransform);
-				Renderer3D::UpdateLights(m_ActiveScene.get());
-				Renderer3D::EndScene();
-			}
-		}
-		else {
-			Renderer2D::BeginScene(m_EditorCamera);
-			Renderer2D::ResetStats();
-		}
-		
-		auto& outlineRenderer = OutlineRenderer::Get();
-
-		// ========================================
-		// SELECTION OUTLINE (OutlineRenderer - blurred post-process)
-		// ========================================
-		if (outlineRenderer.IsInitialized()) {
-			uint64_t sceneFBOHandle = static_cast<uint64_t>(m_Framebuffer->GetRendererID());
-			glm::mat4 viewProjection = m_EditorCamera.GetViewProjection();
-
-			const auto& selectedEntities = m_Selection.GetAll();
-			Entity activeEntity = m_Selection.GetActive();
-			
-			if (!selectedEntities.empty()) {
-				// Multi-selection: different outline colors for active vs non-active
-				if (selectedEntities.size() > 1) {
-				 std::set<Entity> nonActiveEntities;
-					for (const auto& e : selectedEntities) {
-						if (e != activeEntity) {
-							nonActiveEntities.insert(e);
-						}
-					}
-					
-					if (!nonActiveEntities.empty()) {
-						// Dark orange for non-active selected
-						glm::vec4 darkOrangeOutline(0.80f, 0.45f, 0.10f, 1.0f);
-						outlineRenderer.RenderSelectionOutline(
-							m_ActiveScene.get(),
-							nonActiveEntities,
-							viewProjection,
-							sceneFBOHandle,
-							darkOrangeOutline
-						);
-					}
-					
-					// Render active entity with light orange outline
-					if (activeEntity) {
-						std::set<Entity> activeSet;
-						activeSet.insert(activeEntity);
-						glm::vec4 lightOrangeOutline(1.0f, 0.70f, 0.25f, 1.0f);
-						outlineRenderer.RenderSelectionOutline(
-							m_ActiveScene.get(),
-							activeSet,
-							viewProjection,
-							sceneFBOHandle,
-							lightOrangeOutline
-						);
-					}
-				}
-				else {
-					// Single selection: use the configured outline color
-					outlineRenderer.RenderSelectionOutline(
-						m_ActiveScene.get(),
-						selectedEntities,
-						viewProjection,
-						sceneFBOHandle,
-						m_OutlinePreferencesPanel.GetOutlineColor()
-					);
-				}
-			}
-
-			// Re-bind the main scene FBO after outline passes
-			m_Framebuffer->Bind();
-		}
-
-		// ========================================
-		// COLLIDER VISUALIZATION (Renderer2D wireframe lines)
-		// ========================================
-
-		// Apply collider line width from settings
-		float previousLineWidth = Renderer2D::GetLineWidth();
-		Renderer2D::SetLineWidth(m_OutlinePreferencesPanel.GetColliderLineWidth());
-
-		// Draw 2D Physics Colliders
-		if (m_SettingsPanel.GetShowPhysicsColliders()) {
-			glm::vec4 collider2DColor = m_OutlinePreferencesPanel.GetCollider2DColor();
-			{
-				auto view = m_ActiveScene->GetAllEntitiesWith<TransformComponent, BoxCollider2DComponent>();
-				for (auto entityID : view) {
-					auto [tc, bc2d] = view.get<TransformComponent, BoxCollider2DComponent>(entityID);
-
-					glm::vec3 translation = tc.Translation + glm::vec3(bc2d.Offset, 0.001f);
-					glm::vec3 scale = tc.Scale * glm::vec3(bc2d.Size * 2.0f, 1.0f);
-
-					glm::mat4 transform = glm::translate(glm::mat4(1.0f), translation)
-						* glm::rotate(glm::mat4(1.0f), tc.Rotation.z, glm::vec3(0.0f, 0.0f, 1.0f))
-						* glm::scale(glm::mat4(1.0f), scale);
-
-					Renderer2D::DrawRect(transform, collider2DColor);
-				}
-			}
-			{
-				auto view = m_ActiveScene->GetAllEntitiesWith<TransformComponent, CircleCollider2DComponent>();
-				for (auto entityID : view) {
-					auto [tc, cc2d] = view.get<TransformComponent, CircleCollider2DComponent>(entityID);
-
-					glm::vec3 translation = tc.Translation + glm::vec3(cc2d.Offset, 0.001f);
-					glm::vec3 scale = tc.Scale * glm::vec3(cc2d.Radius * 2.0f);
-
-					glm::mat4 transform = glm::translate(glm::mat4(1.0f), translation)
-						* glm::scale(glm::mat4(1.0f), scale);
-
-					Renderer2D::DrawCircle(transform, collider2DColor, 0.01f);
-				}
-			}
-		}
-
-		// Draw 3D Physics Colliders
-		// Skeletons of animated meshes (Animator > Show Skeleton)
-		{
-			auto view = m_ActiveScene->GetAllEntitiesWith<MeshComponent, AnimatorComponent>();
-			for (auto entityID : view) {
-				auto [mesh, animator] = view.get<MeshComponent, AnimatorComponent>(entityID);
-				if (!animator.ShowSkeleton || !mesh.MeshModel || !mesh.MeshModel->IsSkinned()) continue;
-
-				const auto& nodes = mesh.MeshModel->GetSkeleton()->Nodes;
-				const auto& model = animator.NodeTransforms;
-				if (model.size() != nodes.size()) continue;   // filled by AnimationSystem next frame
-
-				glm::mat4 world = m_ActiveScene->GetWorldTransform(Entity{ entityID, m_ActiveScene.get() });
-				float previousLineWidth = Renderer2D::GetLineWidth();
-				Renderer2D::SetLineWidth(2.0f);
-				for (size_t i = 0; i < nodes.size(); i++) {
-					int parent = nodes[i].Parent;
-					if (parent < 0 || nodes[i].BoneIndex < 0) continue;   // only bone segments
-					bool parentIsBone = nodes[parent].BoneIndex >= 0;
-					if (!parentIsBone) continue;
-					glm::vec3 a = glm::vec3(world * model[parent][3]);
-					glm::vec3 b = glm::vec3(world * model[i][3]);
-					bool highlighted = (nodes[i].BoneIndex == animator.DebugWeightsBone);
-					bool selectedBone = animator.EditorSelectedNode >= 0 &&
-						(static_cast<int>(i) == animator.EditorSelectedNode || parent == animator.EditorSelectedNode);
-					glm::vec4 color = selectedBone ? glm::vec4(0.2f, 0.85f, 1.0f, 1.0f)
-						: highlighted ? glm::vec4(1.0f, 0.35f, 0.1f, 1.0f) : glm::vec4(1.0f, 0.85f, 0.2f, 1.0f);
-					Renderer2D::DrawLine(a, b, color);
-				}
-				Renderer2D::SetLineWidth(previousLineWidth);
-			}
-		}
-
-		if (m_SettingsPanel.GetShowPhysics3DColliders()) {
-			float previousLineWidth = Renderer2D::GetLineWidth();
-			Renderer2D::SetLineWidth(m_OutlinePreferencesPanel.GetColliderLineWidth());
-
-			glm::vec4 collider3DColor = m_OutlinePreferencesPanel.GetCollider3DColor();
-			{
-				auto view = m_ActiveScene->GetAllEntitiesWith<TransformComponent, BoxCollider3DComponent>();
-				for (auto entityID : view) {
-					auto [tc, bc3d] = view.get<TransformComponent, BoxCollider3DComponent>(entityID);
-
-					glm::vec3 translation = tc.Translation + bc3d.Offset;
-					glm::vec3 scale = tc.Scale * (bc3d.HalfExtents * 2.0f);
-
-					glm::mat4 transform = glm::translate(glm::mat4(1.0f), translation)
-						* glm::toMat4(glm::quat(tc.Rotation))
-						* glm::scale(glm::mat4(1.0f), scale);
-
-					Renderer2D::DrawWireBox(transform, collider3DColor);
-				}
-			}
-			{
-				auto view = m_ActiveScene->GetAllEntitiesWith<TransformComponent, SphereCollider3DComponent>();
-				for (auto entityID : view) {
-					auto [tc, sc3d] = view.get<TransformComponent, SphereCollider3DComponent>(entityID);
-
-					glm::vec3 translation = tc.Translation + sc3d.Offset;
-					glm::vec3 scale = tc.Scale * glm::vec3(sc3d.Radius * 2.0f);
-
-					glm::mat4 transform = glm::translate(glm::mat4(1.0f), translation)
-						* glm::scale(glm::mat4(1.0f), scale);
-
-					Renderer2D::DrawWireSphere(transform, collider3DColor);
-				}
-			}
-			{
-				auto view = m_ActiveScene->GetAllEntitiesWith<TransformComponent, CapsuleCollider3DComponent>();
-				for (auto entityID : view) {
-					auto [tc, cc3d] = view.get<TransformComponent, CapsuleCollider3DComponent>(entityID);
-
-					glm::vec3 translation = tc.Translation + cc3d.Offset;
-
-					glm::mat4 transform = glm::translate(glm::mat4(1.0f), translation)
-						* glm::toMat4(glm::quat(tc.Rotation))
-						* glm::scale(glm::mat4(1.0f), tc.Scale);
-
-					Renderer2D::DrawWireCapsule(transform, cc3d.Radius, cc3d.Height, collider3DColor);
-				}
-			}
-			{
-				auto view = m_ActiveScene->GetAllEntitiesWith<TransformComponent, CylinderCollider3DComponent>();
-				for (auto entityID : view) {
-					auto [tc, cy3d] = view.get<TransformComponent, CylinderCollider3DComponent>(entityID);
-
-					glm::vec3 translation = tc.Translation + cy3d.Offset;
-					glm::vec3 scale = tc.Scale * (cy3d.HalfExtents * 2.0f);
-
-					glm::mat4 transform = glm::translate(glm::mat4(1.0f), translation)
-						* glm::toMat4(glm::quat(tc.Rotation))
-						* glm::scale(glm::mat4(1.0f), scale);
-
-					Renderer2D::DrawWireCylinder(transform, collider3DColor);
-				}
-			}
-			{
-				auto view = m_ActiveScene->GetAllEntitiesWith<TransformComponent, ConeCollider3DComponent>();
-				for (auto entityID : view) {
-					auto [tc, cn3d] = view.get<TransformComponent, ConeCollider3DComponent>(entityID);
-
-					glm::vec3 translation = tc.Translation + cn3d.Offset;
-					float scaledRadius = cn3d.Radius * std::max(tc.Scale.x, tc.Scale.z);
-					float scaledHeight = cn3d.Height * tc.Scale.y;
-
-					glm::mat4 transform = glm::translate(glm::mat4(1.0f), translation)
-						* glm::toMat4(glm::quat(tc.Rotation));
-
-					Renderer2D::DrawWireCone(transform, scaledRadius, scaledHeight, collider3DColor);
-				}
-			}
-			{
-				// Mesh colliders: hull (convex) or triangle edges (concave) of the actual collision shape
-				auto view = m_ActiveScene->GetAllEntitiesWith<TransformComponent, MeshCollider3DComponent>();
-				for (auto entityID : view) {
-					auto [tc, mc3d] = view.get<TransformComponent, MeshCollider3DComponent>(entityID);
-					Entity entity{ entityID, m_ActiveScene.get() };
-					const bool convex = (mc3d.Type == MeshCollider3DComponent::CollisionType::Convex);
-
-					const std::vector<glm::vec3>* edges = nullptr;
-					if (mc3d.UseEntityMesh && entity.HasComponent<MeshComponent>())
-						edges = &ColliderWireframe::GetModelEdges(entity.GetComponent<MeshComponent>().MeshModel, convex);
-					else if (!mc3d.Vertices.empty())
-						edges = &ColliderWireframe::GetCustomEdges(mc3d.Vertices, mc3d.Indices, convex);
-					if (!edges || edges->empty()) continue;
-
-					// Same transform the physics body uses (translation/rotation, vertices pre-scaled)
-					glm::mat4 transform = glm::translate(glm::mat4(1.0f), tc.Translation)
-						* glm::toMat4(glm::quat(tc.Rotation))
-						* glm::scale(glm::mat4(1.0f), tc.Scale);
-
-					for (size_t i = 0; i + 1 < edges->size(); i += 2) {
-						glm::vec3 a = glm::vec3(transform * glm::vec4((*edges)[i], 1.0f));
-						glm::vec3 b = glm::vec3(transform * glm::vec4((*edges)[i + 1], 1.0f));
-						Renderer2D::DrawLine(a, b, collider3DColor);
-					}
-				}
-			}
-			{
-				auto view = m_ActiveScene->GetAllEntitiesWith<TransformComponent, CharacterController3DComponent>();
-				for (auto entityID : view) {
-					auto [tc, cc3d] = view.get<TransformComponent, CharacterController3DComponent>(entityID);
-
-					glm::mat4 transform = glm::translate(glm::mat4(1.0f), tc.Translation)
-						* glm::toMat4(glm::quat(tc.Rotation))
-						* glm::scale(glm::mat4(1.0f), tc.Scale);
-
-					Renderer2D::DrawWireCapsule(transform, cc3d.Radius, cc3d.Height, collider3DColor);
-				}
-			}
-
-			Renderer2D::SetLineWidth(previousLineWidth);
-		}
-
-		// Draw selected entity outline (thin wireframe fallback if OutlineRenderer not available)
-		if (!outlineRenderer.IsInitialized()) {
-			if (Entity selectedEntity = m_Selection.GetActive()) {
-				const TransformComponent& transform = selectedEntity.GetComponent<TransformComponent>();
-				Renderer2D::DrawRect(transform.GetTransform(), glm::vec4(1.0f, 0.5f, 0.0f, 1.0f));
-			}
-		}
-
-		Renderer2D::EndScene();
+		OverlaySettings settings;
+		settings.Colliders2D = m_SettingsPanel.GetShowPhysicsColliders();
+		settings.Colliders3D = m_SettingsPanel.GetShowPhysics3DColliders();
+		settings.Collider2DColor = m_OutlinePreferencesPanel.GetCollider2DColor();
+		settings.Collider3DColor = m_OutlinePreferencesPanel.GetCollider3DColor();
+		settings.OutlineColor = m_OutlinePreferencesPanel.GetOutlineColor();
+		settings.ColliderLineWidth = m_OutlinePreferencesPanel.GetColliderLineWidth();
+		settings.GizmoLineWidth = m_OutlinePreferencesPanel.GetGizmoLineWidth();
+		m_OverlayRenderer.Render(*m_ActiveScene, m_SceneState, m_EditorCamera, m_Selection, *m_Framebuffer, settings);
 	}
 
 	void EditorLayer::OpenMaterialNodes(const Ref<MaterialAsset>& material) {
@@ -1825,10 +1536,6 @@ m_MenuBarPanel.SetOnOpenOutlinePreferencesCallback([this]() { m_OutlinePreferenc
 	// GRAPHICS API SWITCH
 	// ============================================================================
 
-	static std::filesystem::path APISwitchDirectory() {
-		return std::filesystem::temp_directory_path() / "Lunex" / "APISwitch";
-	}
-
 	void EditorLayer::SwitchGraphicsAPI(bool vulkan) {
 		if (m_SceneState != SceneState::Edit) OnSceneStop();
 		RHI::SetPreferredAPI(vulkan ? RHI::GraphicsAPI::Vulkan : RHI::GraphicsAPI::OpenGL);
@@ -1838,27 +1545,22 @@ m_MenuBarPanel.SetOnOpenOutlinePreferencesCallback([this]() { m_OutlinePreferenc
 		if (project) args.push_back(project->GetProjectPath().string());
 		args.push_back(vulkan ? "--vulkan" : "--opengl");
 
-		// State of this session in a temp folder (the user's scene file is not touched)
+		// This session (unsaved scene too) in a temp folder for the relaunched editor
 		if (project && m_EditorScene) {
-			std::error_code ec;
-			const std::filesystem::path dir = APISwitchDirectory();
-			std::filesystem::create_directories(dir, ec);
-			SerializeScene(m_EditorScene, dir / "Scene.lunex");
-			std::ofstream state(dir / "State.txt");
-			const glm::vec3 pos = m_EditorCamera.GetPosition();
-			const glm::vec3 fwd = m_EditorCamera.GetForwardDirection();
-			state << "Position " << pos.x << " " << pos.y << " " << pos.z << "\n";
-			state << "Forward " << fwd.x << " " << fwd.y << " " << fwd.z << "\n";
-			state << "Distance " << m_EditorCamera.GetDistance() << "\n";
-			state << "Ortho " << (m_EditorCamera.IsOrthographic() ? 1 : 0) << "\n";
+			EditorSessionState state;
+			state.CameraPosition = m_EditorCamera.GetPosition();
+			state.CameraForward = m_EditorCamera.GetForwardDirection();
+			state.CameraDistance = m_EditorCamera.GetDistance();
+			state.Orthographic = m_EditorCamera.IsOrthographic();
 			for (Entity e : m_Selection.GetAll())
-				if (e) state << "Selected " << static_cast<uint64_t>(e.GetUUID()) << "\n";
-			const WindowPlacement wp = GetMainWindowPlacement();
-			state << "Window " << wp.X << " " << wp.Y << " " << wp.Width << " " << wp.Height << " " << (wp.Maximized ? 1 : 0) << "\n";
-			state << "ScenePath " << m_EditorScenePath.string() << "\n";
-			state.close();
-			args.push_back("--restore-session");
-			args.push_back((dir / "State.txt").string());
+				if (e) state.Selected.push_back(static_cast<uint64_t>(e.GetUUID()));
+			state.Window = GetMainWindowPlacement();
+			state.ScenePath = m_EditorScenePath;
+			if (state.Write(EditorSessionState::StateFile())) {
+				SerializeScene(m_EditorScene, EditorSessionState::SceneFile());
+				args.push_back(EditorSessionState::RestoreFlag);
+				args.push_back(EditorSessionState::StateFile().string());
+			}
 		}
 		LNX_LOG_INFO("Switching graphics API to {0}", vulkan ? "Vulkan" : "OpenGL");
 		if (RestartApplication(args)) Application::Get().Close();
@@ -1866,95 +1568,38 @@ m_MenuBarPanel.SetOnOpenOutlinePreferencesCallback([this]() { m_OutlinePreferenc
 	}
 
 	void EditorLayer::RestoreAfterGraphicsAPISwitch() {
-		const auto args = Application::Get().GetCommandLineArgs();
-		std::filesystem::path statePath;
-		for (int i = 1; i + 1 < args.Count; i++)
-			if (std::string(args[i]) == "--restore-session") statePath = args[i + 1];
-		if (statePath.empty() || !std::filesystem::exists(statePath)) return;
+		const std::filesystem::path stateFile = EditorSessionState::FromCommandLine();
+		if (stateFile.empty()) return;
+		const auto state = EditorSessionState::Read(stateFile);
+		if (!state) return;
 
-		const std::filesystem::path scene = statePath.parent_path() / "Scene.lunex";
-		std::filesystem::path originalPath;
-		glm::vec3 pos(0.0f), fwd(0.0f, 0.0f, -1.0f);
-		float distance = 10.0f;
-		int ortho = 0;
-		std::vector<uint64_t> selected;
-		int win[5] = { 0, 0, 0, 0, 0 };
-		bool hasWindow = false;
-		std::ifstream in(statePath);
-		std::string key;
-		while (in >> key) {
-			if (key == "Position") in >> pos.x >> pos.y >> pos.z;
-			else if (key == "Forward") in >> fwd.x >> fwd.y >> fwd.z;
-			else if (key == "Distance") in >> distance;
-			else if (key == "Ortho") in >> ortho;
-			else if (key == "Selected") { uint64_t id = 0; in >> id; selected.push_back(id); }
-			else if (key == "Window") { in >> win[0] >> win[1] >> win[2] >> win[3] >> win[4]; hasWindow = true; }
-			else if (key == "ScenePath") {
-				std::string rest;
-				std::getline(in, rest);
-				if (!rest.empty() && rest[0] == ' ') rest.erase(0, 1);
-				originalPath = rest;
-			}
-		}
-		in.close();
-
+		const std::filesystem::path scene = stateFile.parent_path() / EditorSessionState::SceneFile().filename();
 		if (std::filesystem::exists(scene)) {
 			OpenScene(scene);
-			m_EditorScenePath = originalPath;   // Save keeps writing to the user's scene
+			m_EditorScenePath = state->ScenePath;   // Save keeps writing to the user's scene
 		}
-		m_EditorCamera.SetDistance(distance);
-		m_EditorCamera.SetFromTransform(pos, fwd);
-		m_EditorCamera.SetOrthographic(ortho != 0);
-		for (size_t i = 0; i < selected.size(); i++) {
-			Entity e = m_ActiveScene->GetEntityByUUID(UUID(selected[i]));
-			if (e) m_Selection.Add(e);
-		}
+		m_EditorCamera.SetDistance(state->CameraDistance);
+		m_EditorCamera.SetFromTransform(state->CameraPosition, state->CameraForward);
+		m_EditorCamera.SetOrthographic(state->Orthographic);
+		for (uint64_t id : state->Selected)
+			if (Entity e = m_ActiveScene->GetEntityByUUID(UUID(id))) m_Selection.Add(e);
 		UI_UpdateWindowTitle();
-		if (hasWindow) SetMainWindowPlacement({ win[0], win[1], win[2], win[3], win[4] != 0 });
+		if (state->Window) SetMainWindowPlacement(*state->Window);
 
-		std::error_code ec;
-		std::filesystem::remove(scene, ec);
-		std::filesystem::remove(statePath, ec);
+		EditorSessionState::Discard(stateFile);
 		LNX_LOG_INFO("Session restored after the graphics API switch ({0})", RHI::GraphicsAPIName(RHI::GetCurrentAPI()));
 	}
 
 	void EditorLayer::SerializeScene(Ref<Scene> scene, const std::filesystem::path& path) {
 		SceneSerializer serializer(scene);
 		serializer.Serialize(path.string());
-		m_ThumbnailCaptureFrames = 2;   // refresh the launcher thumbnail
+		m_ThumbnailCapture.RequestIn(2);   // refresh the launcher thumbnail
 	}
 
 	void EditorLayer::CaptureProjectThumbnail() {
 		auto project = ProjectManager::GetActiveProject();
 		if (!project || !m_ActiveScene || m_SceneState != SceneState::Edit) return;
-		if (RHI::GetCurrentAPI() == RHI::GraphicsAPI::Vulkan) {
-			// Copy of the camera preview (or the viewport) read back once the GPU finished the frame
-			uint32_t viewID = 0;
-			if (Entity camera = m_ActiveScene->GetPrimaryCameraEntity()) { RenderCameraPreview(camera); viewID = 1; }
-			Ref<Texture2D> snapshot = VulkanSceneRenderer::Get().SnapshotOutput(viewID);
-			if (!snapshot) return;
-			const std::filesystem::path out = ProjectThumbnail::GetPath(project->GetProjectDirectory());
-			VulkanSceneRenderer::ReadbackWhenReady(snapshot, [out](std::vector<uint8_t>&& pixels, uint32_t w, uint32_t h) {
-				ProjectThumbnail::SaveFromPixels(pixels.data(), w, h, out);
-			});
-			return;
-		}
-
-		uint32_t texture = 0, width = 0, height = 0;
-		Entity camera = m_ActiveScene->GetPrimaryCameraEntity();
-		if (camera) {
-			RenderCameraPreview(camera);
-			texture = m_CameraPreviewFramebuffer->GetColorAttachmentRendererID(0);
-			width = m_CameraPreviewFramebuffer->GetSpecification().Width;
-			height = m_CameraPreviewFramebuffer->GetSpecification().Height;
-		}
-		else {
-			// No game camera: use what the editor viewport shows
-			texture = m_Framebuffer->GetColorAttachmentRendererID(0);
-			width = m_Framebuffer->GetSpecification().Width;
-			height = m_Framebuffer->GetSpecification().Height;
-		}
-		ProjectThumbnail::SaveFromTexture(texture, width, height, ProjectThumbnail::GetPath(project->GetProjectDirectory()));
+		ProjectThumbnailCapture::Capture(project->GetProjectDirectory(), *m_ActiveScene, m_CameraPreview, *m_Framebuffer, m_EditorCamera);
 	}
 
 	void EditorLayer::OnScenePlay() {
@@ -1990,34 +1635,6 @@ m_MenuBarPanel.SetOnOpenOutlinePreferencesCallback([this]() { m_OutlinePreferenc
 		m_ActiveScene = Scene::Copy(m_EditorScene);
 		m_ActiveScene->OnSimulationStart();
 		SetSceneContext(m_ActiveScene);
-	}
-
-	void EditorLayer::WatchScriptsForChanges(float dt) {
-		m_ScriptWatchTimer += dt;
-		if (m_ScriptWatchTimer < 1.0f || !m_ActiveScene) return;
-		m_ScriptWatchTimer = 0.0f;
-
-		auto view = m_ActiveScene->GetAllEntitiesWith<ScriptComponent>();
-		for (auto e : view) {
-			Entity entity{ e, m_ActiveScene.get() };
-			auto& sc = entity.GetComponent<ScriptComponent>();
-			if (!sc.AutoCompile) continue;
-
-			for (size_t i = 0; i < sc.GetScriptCount(); i++) {
-				auto path = ScriptBuild::ResolveScriptPath(sc.GetScriptPath(i));
-				std::error_code ec;
-				auto time = std::filesystem::last_write_time(path, ec);
-				if (ec) continue;
-
-				auto& seen = m_ScriptWatchTimes[path.string()];
-				if (seen == time) continue;          // already compiled/tried this version
-				if (!ScriptBuild::NeedsCompile(path)) { seen = time; continue; }
-				if (ScriptBuild::GetStatus(path).State == ScriptBuildState::Compiling) continue;
-
-				seen = time;
-				ScriptBuild::CompileAsync(path);
-			}
-		}
 	}
 
 	void EditorLayer::ProcessScriptSceneRequests() {
@@ -2189,7 +1806,7 @@ m_MenuBarPanel.SetOnOpenOutlinePreferencesCallback([this]() { m_OutlinePreferenc
 
 		m_ProjectLauncher.AddRecentProject(projectFile);
 		m_ProjectLauncher.Close();
-		m_ThumbnailCaptureFrames = 120;
+		m_ThumbnailCapture.RequestIn(120);
 
 		UI_UpdateWindowTitle();
 		m_ConsolePanel.AddLog("Project created: " + name, LogLevel::Info, "Project");
@@ -2221,7 +1838,7 @@ m_MenuBarPanel.SetOnOpenOutlinePreferencesCallback([this]() { m_OutlinePreferenc
 		m_ProjectLauncher.AddRecentProject(path);
 		m_ProjectLauncher.Close();
 		RenderPipelineRegistry::SetRequested(RenderEngineFromString(project->GetConfig().RenderEngine));
-m_ThumbnailCaptureFrames = 120;   // once the start scene has rendered
+		m_ThumbnailCapture.RequestIn(120);   // once the start scene has rendered
 
 		// Update Content Browser to show project assets
 		m_ContentBrowserPanel.SetRootDirectory(project->GetAssetDirectory());
@@ -2332,139 +1949,6 @@ m_ThumbnailCaptureFrames = 120;   // once the start scene has rendered
 		}
 		else {
 			m_MenuBarPanel.SetProjectName("No Project");
-		}
-	}
-
-	void EditorLayer::RenderCameraPreview(Entity cameraEntity) {
-		if (!cameraEntity || !cameraEntity.HasComponent<CameraComponent>())
-			return;
-
-		auto& cameraComp = cameraEntity.GetComponent<CameraComponent>();
-		glm::mat4 cameraWorldTransform = m_ActiveScene->GetWorldTransform(cameraEntity);
-
-		// ========================================
-		// CALCULATE PREVIEW SIZE WITH CORRECT ASPECT RATIO
-		// ========================================
-		float cameraAspect = cameraComp.Camera.GetAspectRatio();
-		if (cameraAspect <= 0.0f) {
-			cameraAspect = 16.0f / 9.0f;
-		}
-		
-		uint32_t previewWidth = 320;
-		uint32_t previewHeight = static_cast<uint32_t>(previewWidth / cameraAspect);
-		previewHeight = std::clamp(previewHeight, 100u, 400u);
-
-		auto previewSpec = m_CameraPreviewFramebuffer->GetSpecification();
-		if (previewSpec.Width != previewWidth || previewSpec.Height != previewHeight) {
-			m_CameraPreviewFramebuffer->Resize(previewWidth, previewHeight);
-		}
-
-		// Vulkan: the native renderer draws the preview into its second view
-		if (RHI::GetCurrentAPI() == RHI::GraphicsAPI::Vulkan) {
-			VulkanRenderView view;
-			view.ViewID = 1;
-			view.Width = previewWidth;
-			view.Height = previewHeight;
-			view.Projection = cameraComp.Camera.GetProjection();
-			view.View = glm::inverse(cameraWorldTransform);
-			view.CameraPosition = glm::vec3(cameraWorldTransform[3]);
-			view.LensRadius = cameraComp.GetLensRadius();
-			view.LensFocus = cameraComp.FocusDistance;
-			view.LensBlades = cameraComp.ApertureBlades;
-			view.DrawGrid = false;
-			view.Draw2D = false;
-			VulkanSceneRenderer::Get().Render(*m_ActiveScene, view);
-			return;
-		}
-
-		// ========================================
-		// SAVE CURRENT STATE
-		// ========================================
-		int currentViewport[4];
-		auto* cmdList = RHI::GetImmediateCommandList();
-		if (cmdList) {
-			cmdList->GetViewport(currentViewport);
-		}
-
-		// Temporarily disable deferred renderer for this preview pass
-		// Camera preview always uses forward rendering to avoid UBO conflicts
-		bool previousDeferredEnabled = DeferredRenderer::IsEnabled();
-		DeferredRenderer::SetEnabled(false);
-
-		// ========================================
-		// RENDER CAMERA PREVIEW (Isolated, always forward)
-		// ========================================
-		m_CameraPreviewFramebuffer->Bind();
-		if (cmdList) {
-			cmdList->SetViewport(0.0f, 0.0f, static_cast<float>(previewWidth), static_cast<float>(previewHeight));
-			cmdList->SetClearColor({ 0.15f, 0.15f, 0.18f, 1.0f });
-			cmdList->Clear();
-		}
-
-		// Render skybox first
-		SkyboxRenderer::RenderGlobalSkybox(cameraComp.Camera, cameraWorldTransform);
-
-		// Render 3D meshes (forward path)
-		Renderer3D::BeginScene(cameraComp.Camera, cameraWorldTransform);
-		Renderer3D::UpdateLights(m_ActiveScene.get());
-
-		{
-			auto view = m_ActiveScene->GetAllEntitiesWith<TransformComponent, MeshComponent>();
-			for (auto entityID : view) {
-				Entity e = { entityID, m_ActiveScene.get() };
-				auto& mesh = e.GetComponent<MeshComponent>();
-				glm::mat4 worldTransform = m_ActiveScene->GetWorldTransform(e);
-
-				if (e.HasComponent<MaterialComponent>()) {
-					auto& material = e.GetComponent<MaterialComponent>();
-					Renderer3D::DrawMesh(worldTransform, mesh, material, -1);
-				}
-				else {
-					Renderer3D::DrawModel(worldTransform, mesh.MeshModel, mesh.Color, -1);
-				}
-			}
-		}
-
-		Renderer3D::EndScene();
-
-		// Render 2D sprites
-		Renderer2D::BeginScene(cameraComp.Camera, cameraWorldTransform);
-
-		{
-			auto view = m_ActiveScene->GetAllEntitiesWith<TransformComponent, SpriteRendererComponent>();
-			for (auto entityID : view) {
-				Entity e = { entityID, m_ActiveScene.get() };
-				auto& sprite = e.GetComponent<SpriteRendererComponent>();
-				glm::mat4 worldTransform = m_ActiveScene->GetWorldTransform(e);
-				Renderer2D::DrawSprite(worldTransform, sprite, -1);
-			}
-		}
-
-		Renderer2D::EndScene();
-
-		// ========================================
-		// RESTORE STATE
-		// ========================================
-		m_CameraPreviewFramebuffer->Unbind();
-
-		// Restore deferred renderer state
-		DeferredRenderer::SetEnabled(previousDeferredEnabled);
-
-		if (cmdList) {
-			cmdList->SetViewport(
-				static_cast<float>(currentViewport[0]), 
-				static_cast<float>(currentViewport[1]),
-				static_cast<float>(currentViewport[2]), 
-				static_cast<float>(currentViewport[3])
-			);
-		}
-
-		// Restore the main scene camera UBOs so that subsequent rendering
-		// (overlay, etc.) uses the correct camera data.
-		// We need to re-upload the deferred camera UBO if deferred is enabled.
-		if (previousDeferredEnabled) {
-			DeferredRenderer::BeginScene(m_EditorCamera);
-			DeferredRenderer::EndScene();
 		}
 	}
 
