@@ -17,6 +17,9 @@
  *
  * The result (HDR color + emitted fraction, depth, entity) goes back to the view's attachments and
  * the usual post-processing follows.
+ *
+ * Implementation: Renderer/Vulkan/PathTracer (TracerState.h holds what lives between frames, one
+ * collaborator per concern; Stages/TraceStages.h lists the stages of a frame in order).
  */
 
 #include "Core/Core.h"
