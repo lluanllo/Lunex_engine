@@ -31,11 +31,11 @@ namespace Lunex {
 		
 		// ? DEBUG: Print all loaded bindings
 		LNX_LOG_INFO("=== LOADED INPUT BINDINGS ===");
-		for (const auto& [binding, actionName] : m_KeyMap.GetAllBindings()) {
-			LNX_LOG_INFO("  Key {0} + Mods {1} -> {2}", 
-				static_cast<int>(binding.Key), 
-				static_cast<int>(binding.Modifiers), 
-				actionName);
+		for (const KeyBinding& binding : m_KeyMap.GetAllBindings()) {
+			LNX_LOG_INFO("  Key {0} + Mods {1} -> {2}",
+				static_cast<int>(binding.Key),
+				static_cast<int>(binding.Modifiers),
+				binding.ActionName);
 		}
 		LNX_LOG_INFO("=== END BINDINGS ({0} total) ===", m_KeyMap.GetBindingCount());
 		
@@ -80,39 +80,34 @@ namespace Lunex {
 	}
 
 	void InputManager::OnKeyPressed(KeyCode key, uint8_t modifiers) {
-		auto actionName = m_KeyMap.GetActionFor(key, modifiers);
-		if (!actionName) {
-			return;
+		// Every action of the key (each one checks whether it applies now); copied because an
+		// action may change the bindings
+		const std::vector<std::string> actions = m_KeyMap.GetActionsFor(key, modifiers);
+		for (const std::string& actionName : actions) {
+			ActionState& state = m_ActionStates[actionName];
+			// WasPressed before IsPressed so JustPressed() works
+			state.WasPressed = state.IsPressed;
+			state.IsPressed = true;
+			ExecuteAction(actionName, state);
 		}
-
-		// Get or create action state
-		ActionState& state = m_ActionStates[*actionName];
-		
-		// ? Update WasPressed BEFORE setting IsPressed so JustPressed() works correctly
-		state.WasPressed = state.IsPressed;
-		state.IsPressed = true;
-
-		// Execute action
-		ExecuteAction(*actionName, state);
 	}
 
 	void InputManager::OnKeyReleased(KeyCode key, uint8_t modifiers) {
-		auto actionName = m_KeyMap.GetActionFor(key, modifiers);
-		if (!actionName)
-			return;
-
-		// Update action state
-		ActionState& state = m_ActionStates[*actionName];
-		
-		// ? FIX: Update WasPressed BEFORE setting IsPressed
-		state.WasPressed = state.IsPressed;
-		state.IsPressed = false;
-
-		// Execute Released context actions
-		Action* action = ActionRegistry::Get().GetAction(*actionName);
-		if (action && action->GetContext() == ActionContext::Released) {
-			action->Execute(state);
+		const std::vector<std::string> actions = m_KeyMap.GetActionsFor(key, modifiers);
+		for (const std::string& actionName : actions) {
+			ActionState& state = m_ActionStates[actionName];
+			state.WasPressed = state.IsPressed;
+			state.IsPressed = false;
+			Action* action = ActionRegistry::Get().GetAction(actionName);
+			if (action && action->GetContext() == ActionContext::Released)
+				action->Execute(state);
 		}
+	}
+
+	bool InputManager::BindDefault(KeyCode key, uint8_t modifiers, const std::string& actionName) {
+		// The user's choice wins: an action they bound (or unbound and saved) keeps its keys
+		if (!m_KeyMap.GetBindingsFor(actionName).empty()) return false;
+		return m_KeyMap.Bind(key, modifiers, actionName);
 	}
 
 	void InputManager::ExecuteAction(const std::string& actionName, const ActionState& state) {
@@ -158,6 +153,16 @@ namespace Lunex {
 		m_KeyMap.Bind(Key::D2, KeyModifiers::None, "Gizmo.Translate");
 		m_KeyMap.Bind(Key::D3, KeyModifiers::None, "Gizmo.Rotate");
 		m_KeyMap.Bind(Key::D4, KeyModifiers::None, "Gizmo.Scale");
+
+		// Viewport (Blender): transform the selection from the keyboard; they share keys with the
+		// fly camera, which only uses them while the right button is held
+		m_KeyMap.Bind(Key::G, KeyModifiers::None, "Viewport.Move");
+		m_KeyMap.Bind(Key::R, KeyModifiers::None, "Viewport.Rotate");
+		m_KeyMap.Bind(Key::S, KeyModifiers::None, "Viewport.Scale");
+		m_KeyMap.Bind(Key::D, KeyModifiers::Shift, "Viewport.Duplicate");
+		m_KeyMap.Bind(Key::D, KeyModifiers::Alt, "Viewport.Instance");
+		m_KeyMap.Bind(Key::X, KeyModifiers::None, "Viewport.Delete");
+		m_KeyMap.Bind(Key::A, KeyModifiers::Shift, "Viewport.AddMenu");
 
 		// Debug - Function keys
 		m_KeyMap.Bind(Key::F1, KeyModifiers::None, "Debug.ToggleStats");
