@@ -1,5 +1,6 @@
 #include "stpch.h"
 #include "MaterialGraphPanel.h"
+#include "UI/Controls/ValueSlider.h"
 
 #include "ContentBrowserPanel.h"
 #include "../Editor/UndoHistory.h"
@@ -28,10 +29,10 @@ namespace Lunex {
 
 	MaterialGraphPanel::MaterialGraphPanel() {
 		m_Editor = std::make_unique<UI::NodeGraphEditor>("MaterialNodeEditor");
-		m_Editor->DrawNodeBody = [this](Node& node) { return DrawNodeBody(node); };
-		m_Editor->EnableGroups = true;
+		m_Editor->Config.DrawNodeBody = [this](Node& node) { return DrawNodeBody(node); };
+		m_Editor->Config.EnableGroups = true;
 		m_NodePreviews = std::make_unique<MaterialGraph::NodePreviewRenderer>(128);
-		m_Editor->GetNodePreview = [this](Node& node, ImTextureID& texture, ImVec2& uv0, ImVec2& uv1) {
+		m_Editor->Config.GetNodePreview = [this](Node& node, ImTextureID& texture, ImVec2& uv0, ImVec2& uv1) {
 			if (!m_ShowNodePreviews) return false;
 			// Like Blender's node previews: textures, colors, vectors, converters (not shaders / constants)
 			const std::string& t = node.TypeName;
@@ -48,7 +49,7 @@ namespace Lunex {
 			return true;
 		};
 		// An image dropped from the Content Browser on the canvas: Image Texture node with it
-		m_Editor->OnCanvasDrop = [this](NodeGraph& g, const ImGuiPayload& payload, const glm::vec2& at) {
+		m_Editor->Config.OnCanvasDrop = [this](NodeGraph& g, const ImGuiPayload& payload, const glm::vec2& at) {
 			const auto* data = static_cast<const ContentBrowserPayload*>(payload.Data);
 			std::string ext = data->Extension;
 			for (char& c : ext) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
@@ -63,9 +64,9 @@ namespace Lunex {
 		m_Library = std::make_unique<UI::NodeGroupLibrary>(*m_Editor,
 			UI::NodeGroupLibrary::Config{ "NodeGroups", "material", MaterialGraph::MaterialOutput, "Materials and node groups (*.lumat;*.lunodegroup)\0*.lumat;*.lunodegroup\0" },
 			[this] { return m_Material ? m_Material->GetNodeGraph() : nullptr; }, [this] { OnGraphChanged(); });
-		m_Editor->OnPreviewNode = [this](NodeGraph& g, ID node, int output) { return PreviewNode(g, node, output); };
-		m_Editor->OnTextureSetup = [this](NodeGraph& g, ID node) { return TextureSetup(g, node); };
-		m_Editor->OnPrincipledTextureSetup = [this](NodeGraph& g, ID node) { return PrincipledTextureSetup(g, node); };
+		m_Editor->Config.OnPreviewNode = [this](NodeGraph& g, ID node, int output) { return PreviewNode(g, node, output); };
+		m_Editor->Config.OnTextureSetup = [this](NodeGraph& g, ID node) { return TextureSetup(g, node); };
+		m_Editor->Config.OnPrincipledTextureSetup = [this](NodeGraph& g, ID node) { return PrincipledTextureSetup(g, node); };
 	}
 
 	// ============================================================================
@@ -296,7 +297,7 @@ namespace Lunex {
 				auto it = node->Properties.find(num.Key);
 				float v = it != node->Properties.end() ? static_cast<float>(std::atof(it->second.c_str())) : num.Min;
 				ImGui::PushID(num.Key.c_str());
-				if (UI::NodeGraphEditor::SliderField("##num", num.Key.c_str(), &v, num.Min, num.Max, width, num.IsInt)) {
+				if (UI::ValueSlider("##num", num.Key.c_str(), &v, num.Min, num.Max, width, num.IsInt)) {
 					char buf[32];
 					if (num.IsInt) snprintf(buf, sizeof(buf), "%d", static_cast<int>(std::round(v)));
 					else snprintf(buf, sizeof(buf), "%g", v);
@@ -307,7 +308,7 @@ namespace Lunex {
 			}
 		}
 		if (node->TypeName == MaterialGraph::ValueNode || node->TypeName == MaterialGraph::FloatNode)
-			changed |= UI::NodeGraphEditor::SliderField("##value", "Value", &node->Value.x, 0.0f, 0.0f, width);
+			changed |= UI::ValueSlider("##value", "Value", &node->Value.x, 0.0f, 0.0f, width);
 		if (node->TypeName == MaterialGraph::RGBNode || node->TypeName == MaterialGraph::ColorNode) {
 			ImGui::SetNextItemWidth(width);
 			changed |= ImGui::ColorPicker4("##rgb", glm::value_ptr(node->Value), ImGuiColorEditFlags_PickerHueWheel | ImGuiColorEditFlags_NoSidePreview);
@@ -330,7 +331,7 @@ namespace Lunex {
 			ImGui::PushID(static_cast<int>(pin.PinID));
 			switch (pin.Type) {
 				case PinType::Float:
-					changed |= UI::NodeGraphEditor::SliderField("##f", pin.DisplayName().c_str(), &pin.DefaultValue.x, pin.Range.x, pin.Range.y, width);
+					changed |= UI::ValueSlider("##f", pin.DisplayName().c_str(), &pin.DefaultValue.x, pin.Range.x, pin.Range.y, width);
 					break;
 				case PinType::Color:
 				case PinType::Texture:
@@ -537,7 +538,7 @@ namespace Lunex {
 		if (t == MaterialGraph::FloatCurveNode) return UI::CurveWidget(node, { "V" }, 0.0f, 1.0f);
 		if (t == MaterialGraph::NormalNode) return DrawNormalBody(node);
 		if (t == MaterialGraph::ValueNode || t == MaterialGraph::FloatNode)
-			return UI::NodeGraphEditor::SliderField("##value", "", &node.Value.x, 0.0f, 0.0f, width);
+			return UI::ValueSlider("##value", "", &node.Value.x, 0.0f, 0.0f, width);
 		if (t == MaterialGraph::RGBNode || t == MaterialGraph::ColorNode) {
 			return m_Editor->ColorField(node.NodeID, 0, node.Value, width, 46.0f);
 		}
@@ -551,7 +552,7 @@ namespace Lunex {
 		static const char* axes[] = { "X", "Y", "Z" };
 		for (int i = 0; i < 3; i++) {
 			ImGui::PushID(i);
-			changed |= UI::NodeGraphEditor::SliderField("##dir", axes[i], &node.Value[i], -1.0f, 1.0f, width);
+			changed |= UI::ValueSlider("##dir", axes[i], &node.Value[i], -1.0f, 1.0f, width);
 			ImGui::PopID();
 		}
 		return changed;
@@ -608,7 +609,7 @@ namespace Lunex {
 		else if (!path.empty() && !node.Properties.count("Color Space")) node.Properties["Color Space"] = MaterialGraph::GuessColorSpace(path);
 
 		if (auto proj = node.Properties.find("Projection"); proj != node.Properties.end() && proj->second == "Box")
-			changed |= UI::NodeGraphEditor::SliderField("##blend", "Blend", &node.Value.x, 0.0f, 1.0f, width);
+			changed |= UI::ValueSlider("##blend", "Blend", &node.Value.x, 0.0f, 1.0f, width);
 		ImGui::Dummy(ImVec2(width, 0.0f));
 		return changed;
 	}

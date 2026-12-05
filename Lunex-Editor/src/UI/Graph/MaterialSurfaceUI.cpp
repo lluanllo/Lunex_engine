@@ -1,5 +1,6 @@
 #include "stpch.h"
 #include "MaterialSurfaceUI.h"
+#include "UI/Controls/ValueSlider.h"
 
 #include "NodeGraphEditor.h"
 #include "../../Panels/ContentBrowserPanel.h"
@@ -227,7 +228,7 @@ namespace Lunex::UI {
 			else {
 				switch (pin.Type) {
 					case PinType::Float:
-						ctx.Changed |= NodeGraphEditor::SliderField("##v", "", &pin.DefaultValue.x, pin.Range.x, pin.Range.y, width);
+						ctx.Changed |= ValueSlider("##v", "", &pin.DefaultValue.x, pin.Range.x, pin.Range.y, width);
 						break;
 					case PinType::Color:
 					case PinType::Texture: {
@@ -277,7 +278,7 @@ namespace Lunex::UI {
 			if (t == MaterialGraph::ValueNode || t == MaterialGraph::FloatNode) {
 				begin();
 				RowLabel("Value", labelWidth + ImGui::GetFrameHeight() * 0.8f + 2.0f);
-				ctx.Changed |= NodeGraphEditor::SliderField("##value", "", &node.Value.x, 0.0f, 0.0f, ImGui::GetContentRegionAvail().x);
+				ctx.Changed |= ValueSlider("##value", "", &node.Value.x, 0.0f, 0.0f, ImGui::GetContentRegionAvail().x);
 			}
 			if (t == MaterialGraph::RGBNode || t == MaterialGraph::ColorNode) {
 				begin();

@@ -32,9 +32,9 @@ namespace Lunex::UI {
 
 	NodeGroupLibrary::NodeGroupLibrary(NodeGraphEditor& editor, Config config, std::function<std::shared_ptr<NodeGraph>()> root, std::function<void()> onChanged)
 		: m_Editor(editor), m_Config(std::move(config)), m_Root(std::move(root)), m_OnChanged(std::move(onChanged)) {
-		m_Editor.DrawAddMenuExtra = [this](NodeGraph& g, const glm::vec2& at) { return DrawAddMenu(g, at); };
-		m_Editor.OnSaveGroup = [this](NodeGraph& g, ID node) { RequestSave(g, node); };
-		m_Editor.DrawNodeMenuExtra = [this](NodeGraph& g, ID node) {
+		m_Editor.Config.DrawAddMenuExtra = [this](NodeGraph& g, const glm::vec2& at) { return DrawAddMenu(g, at); };
+		m_Editor.Config.OnSaveGroup = [this](NodeGraph& g, ID node) { RequestSave(g, node); };
+		m_Editor.Config.DrawNodeMenuExtra = [this](NodeGraph& g, ID node) {
 			const Node* n = g.FindNode(node);
 			if (!n || !n->IsGroup()) return false;
 			ImGui::Separator();

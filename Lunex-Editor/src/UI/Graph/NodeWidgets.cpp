@@ -1,5 +1,6 @@
 #include "stpch.h"
 #include "NodeWidgets.h"
+#include "UI/Controls/ValueSlider.h"
 
 #include "Assets/Materials/MaterialGraph.h"
 
@@ -170,7 +171,7 @@ namespace Lunex::UI {
 
 		// Selected stop: position + color
 		float pos = stops[selected].Position;
-		if (NodeGraphEditor::SliderField("##pos", "Pos", &pos, 0.0f, 1.0f, width * 0.55f)) { stops[selected].Position = pos; changed = true; }
+		if (ValueSlider("##pos", "Pos", &pos, 0.0f, 1.0f, width * 0.55f)) { stops[selected].Position = pos; changed = true; }
 		ImGui::SameLine();
 		const ID nodeID = node.NodeID;
 		const int stopIndex = selected;
@@ -232,7 +233,7 @@ namespace Lunex::UI {
 				ImGui::SameLine();
 				if (ImGui::SmallButton("x")) remove = static_cast<int>(i);
 				if (inputs && sock.Type == PinType::Float)
-					ifaceChanged |= NodeGraphEditor::SliderField("##def", "Default", &sock.Default.x, sock.Range.x, sock.Range.y, ImGui::GetContentRegionAvail().x);
+					ifaceChanged |= ValueSlider("##def", "Default", &sock.Default.x, sock.Range.x, sock.Range.y, ImGui::GetContentRegionAvail().x);
 				else if (inputs && sock.Type == PinType::Color)
 					ifaceChanged |= ImGui::ColorEdit4("Default", glm::value_ptr(sock.Default), ImGuiColorEditFlags_Float | ImGuiColorEditFlags_NoInputs);
 				ImGui::PopID();
