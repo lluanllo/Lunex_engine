@@ -68,7 +68,7 @@ namespace Lunex {
 		float _pad1;
 	};
 
-	// UBO data matching PostProcess_SSGI.glsl
+	// UBO data matching opengl/post/ssgi.glsl
 	struct SSGIParamsUBO {
 		glm::mat4 View;
 		glm::mat4 Projection;
@@ -157,26 +157,26 @@ namespace Lunex {
 		LNX_PROFILE_FUNCTION();
 
 		// Load shaders
-		s_Data.BloomDownsampleShader = Shader::Create("assets/shaders/PostProcess_BloomDown.glsl");
-		s_Data.BloomUpsampleShader   = Shader::Create("assets/shaders/PostProcess_BloomUp.glsl");
-		s_Data.CompositeShader       = Shader::Create("assets/shaders/PostProcess_Composite.glsl");
-		s_Data.SSRShader             = Shader::Create("assets/shaders/PostProcess_SSR.glsl");
+		s_Data.BloomDownsampleShader = Shader::Create("assets/shaders/opengl/post/bloom_down.glsl");
+		s_Data.BloomUpsampleShader   = Shader::Create("assets/shaders/opengl/post/bloom_up.glsl");
+		s_Data.CompositeShader       = Shader::Create("assets/shaders/opengl/post/composite.glsl");
+		s_Data.SSRShader             = Shader::Create("assets/shaders/opengl/post/ssr.glsl");
 		if (!s_Data.SSRShader || !s_Data.SSRShader->IsValid())
-			LNX_LOG_ERROR("PostProcessRenderer: Failed to compile PostProcess_SSR shader!");
+			LNX_LOG_ERROR("PostProcessRenderer: Failed to compile post/ssr.glsl!");
 
 		if (!s_Data.BloomDownsampleShader || !s_Data.BloomDownsampleShader->IsValid())
-			LNX_LOG_ERROR("PostProcessRenderer: Failed to compile PostProcess_BloomDown shader!");
+			LNX_LOG_ERROR("PostProcessRenderer: Failed to compile post/bloom_down.glsl!");
 		if (!s_Data.BloomUpsampleShader || !s_Data.BloomUpsampleShader->IsValid())
-			LNX_LOG_ERROR("PostProcessRenderer: Failed to compile PostProcess_BloomUp shader!");
+			LNX_LOG_ERROR("PostProcessRenderer: Failed to compile post/bloom_up.glsl!");
 		if (!s_Data.CompositeShader || !s_Data.CompositeShader->IsValid())
-			LNX_LOG_ERROR("PostProcessRenderer: Failed to compile PostProcess_Composite shader!");
+			LNX_LOG_ERROR("PostProcessRenderer: Failed to compile post/composite.glsl!");
 
-		s_Data.SSGIShader = Shader::Create("assets/shaders/PostProcess_SSGI.glsl");
-		s_Data.FlareShader = Shader::Create("assets/shaders/PostProcess_LensFlare.glsl");
+		s_Data.SSGIShader = Shader::Create("assets/shaders/opengl/post/ssgi.glsl");
+		s_Data.FlareShader = Shader::Create("assets/shaders/opengl/post/lens_flare.glsl");
 		if (!s_Data.SSGIShader || !s_Data.SSGIShader->IsValid())
-			LNX_LOG_ERROR("PostProcessRenderer: Failed to compile PostProcess_SSGI shader!");
+			LNX_LOG_ERROR("PostProcessRenderer: Failed to compile post/ssgi.glsl!");
 		if (!s_Data.FlareShader || !s_Data.FlareShader->IsValid())
-			LNX_LOG_ERROR("PostProcessRenderer: Failed to compile PostProcess_LensFlare shader!");
+			LNX_LOG_ERROR("PostProcessRenderer: Failed to compile post/lens_flare.glsl!");
 
 		// Create UBOs (binding 0 for each shader - they are separate programs)
 		s_Data.BloomDownUBO = UniformBuffer::Create(sizeof(BloomDownParamsUBO), 0);

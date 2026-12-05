@@ -71,10 +71,10 @@ namespace Lunex {
 		memset(&m_DepthUBOData, 0, sizeof(m_DepthUBOData));
 
 		// ---- Load shaders ----
-		m_DepthShader = Shader::Create("assets/shaders/ShadowDepth.glsl");
-		m_DepthPointShader = Shader::Create("assets/shaders/ShadowDepthPoint.glsl");
+		m_DepthShader = Shader::Create("assets/shaders/opengl/shadow/depth.glsl");
+		m_DepthPointShader = Shader::Create("assets/shaders/opengl/shadow/depth_point.glsl");
 		if (RHI::GetCurrentAPI() == RHI::GraphicsAPI::OpenGL) {
-			m_TintShader = Shader::Create("assets/shaders/ShadowTint.glsl");
+			m_TintShader = Shader::Create("assets/shaders/opengl/shadow/tint.glsl");
 			EnsureTintTargets(1, 1);   // "nothing tinted" until a transmissive caster shows up
 		}
 

@@ -48,7 +48,7 @@ namespace Lunex {
 		LNX_PROFILE_FUNCTION();
 		
 		// Load skybox shader
-		s_Data.SkyboxShader = Shader::Create("assets/shaders/Skybox.glsl");
+		s_Data.SkyboxShader = Shader::Create("assets/shaders/opengl/sky/skybox.glsl");
 		
 		// Create cube vertex array
 		float cubeVertices[] = {

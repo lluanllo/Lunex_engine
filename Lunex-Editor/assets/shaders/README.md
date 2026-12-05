@@ -1,0 +1,50 @@
+# Shaders of the engine
+
+Every shader of Lunex lives here, none inside a C++ file. They are compiled at run time:
+OpenGL with the driver (through SPIR-V), Vulkan with shaderc. `ShaderSource`
+(`Lunex/src/Renderer/Shaders/ShaderSource.h`) reads them and expands `#include "file"`
+(path relative to the including file; every file goes in once, like `#pragma once`).
+
+## Rules
+
+- **One folder per renderer, one subfolder per purpose.** The folder says who uses the file,
+  the name says what it does.
+- **The extension says what the file is.** `.glsl` is code that other files include (no `main`),
+  or an OpenGL shader that holds every stage (`#type vertex` / `#type fragment`).
+  `.vert` `.frag` `.comp` `.rgen` `.rmiss` are one stage of a Vulkan pipeline.
+- **`lib/` holds what several stages share.** A stage includes the libraries it needs, in order,
+  and then has its own code.
+- **The first lines of every file say what it is** and the definitions it is compiled with
+  (`Compiled with: ...`). Variants of a stage are definitions, never copies of the file.
+- **Generated code** (material graphs) goes between a `*_begin.glsl` and a `*_end.glsl`
+  (Vulkan) or replaces the `// @LNX_GRAPH_CODE@` line of the template (OpenGL).
+
+## Layout
+
+```
+opengl/                      OpenGL renderer
+  deferred/                  g-buffer (geometry) and lighting; geometry is also the material graph template
+  forward/                   forward meshes (mesh.glsl, material graph template of the forward path)
+  shadow/                    shadow maps: sun / spot (depth), point lights (depth_point), tinted shadows
+  sky/                       skybox
+  post/                      bloom, composite, SSR, SSGI, lens flare
+  outline/                   selection outline: silhouette, blur, composite
+  2d/                        Renderer2D: quads, circles, lines
+  environment/               HDRI into a cube map, irradiance and specular prefilter (image based light)
+  material/                  node previews of the material editor
+vulkan/
+  raster/                    Vulkan scene renderer (VulkanSceneRenderer)
+    lib/                     frame data and lights (common), surface lighting (shading)
+    mesh/  shadow/  scene/   meshes, depth only passes (shadows, selection mask), sky and fullscreen
+    material/                material graph begin / end, node previews
+    post/  editor/  2d/      post-processing, editor overlays (grid, outline, wireframe), Renderer2D
+  pathtracer/                Vulkan path tracer (VulkanPathTracer)
+    lib/                     scene data, BSDF, lights, radiance cache, path state, split tracer records;
+                             transport.glsl = everything a stage that follows paths needs
+    material/                hit groups of the materials: classic PBR, graph begin + hit_main
+    rt/                      ray tracing pipeline stages (ray generation, miss)
+    wavefront/               compute passes of the split tracer that trace inline (ray queries)
+    denoise/                 screen space filters of the traced light (v2: the same with fewer reads)
+    cache/  geometry/        radiance cache resolve, skinning
+    output/                  composite, resolve (TAA / upsampling), present into the viewport
+```

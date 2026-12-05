@@ -82,6 +82,16 @@ namespace Lunex {
 		return source;
 	}
 
+	std::string ShaderSource::LoadFile(const std::filesystem::path& file) {
+		std::unordered_set<std::string> seen;
+		std::string source;
+		if (!Expand(file, seen, source)) {
+			LNX_LOG_ERROR("Shader file {0} not found", file.generic_string());
+			return {};
+		}
+		return source;
+	}
+
 	void ShaderSource::ClearCache() {
 		std::lock_guard<std::mutex> lock(s_Mutex);
 		s_Cache.clear();

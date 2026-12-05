@@ -25,6 +25,10 @@ namespace Lunex {
 		// a missing include becomes an #error line so the compiler names it
 		static std::string Load(const std::string& path);
 
+		// Any GLSL file (path from the working directory) with its includes expanded, not cached: the files of
+		// the OpenGL shaders (one file with every stage) go through here
+		static std::string LoadFile(const std::filesystem::path& file);
+
 		// Forgets the cache: the next Load reads the files again
 		static void ClearCache();
 	};

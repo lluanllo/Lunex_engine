@@ -209,7 +209,7 @@ namespace Lunex {
 			return r;
 		}
 
-		// GLSL of the path tracer: assets/shaders/vulkan/pathtracer (see its README)
+		// GLSL of the path tracer: assets/shaders/vulkan/pathtracer (see assets/shaders/README.md)
 		std::string Src(const char* file) { return ShaderSource::Load(std::string("vulkan/pathtracer/") + file); }
 
 		std::vector<uint32_t> CompileStage(const std::string& source, shaderc_shader_kind kind, const std::string& name, const std::vector<const char*>& defines) {

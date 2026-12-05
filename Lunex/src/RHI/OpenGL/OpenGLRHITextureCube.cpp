@@ -4,6 +4,7 @@
 #include "Renderer/VertexArray.h"
 #include "Renderer/Buffer.h"
 #include "Renderer/FrameBuffer.h"
+#include "Renderer/Shaders/ShaderSource.h"
 
 #include "stb_image.h"
 
@@ -11,6 +12,38 @@
 #include <glm/gtc/matrix_transform.hpp>
 
 namespace Lunex {
+
+	namespace {
+
+		// GLSL: assets/shaders/opengl/environment
+		GLuint CompileStage(GLenum stage, const std::string& source, const char* file) {
+			GLuint shader = glCreateShader(stage);
+			const char* text = source.c_str();
+			glShaderSource(shader, 1, &text, nullptr);
+			glCompileShader(shader);
+			GLint ok = 0;
+			glGetShaderiv(shader, GL_COMPILE_STATUS, &ok);
+			if (!ok) {
+				char log[1024];
+				glGetShaderInfoLog(shader, sizeof(log), nullptr, log);
+				LNX_LOG_ERROR("Environment shader {0}: {1}", file, log);
+			}
+			return shader;
+		}
+
+		GLuint BuildProgram(const char* vertFile, const char* fragFile) {
+			GLuint vert = CompileStage(GL_VERTEX_SHADER, ShaderSource::Load(vertFile), vertFile);
+			GLuint frag = CompileStage(GL_FRAGMENT_SHADER, ShaderSource::Load(fragFile), fragFile);
+			GLuint program = glCreateProgram();
+			glAttachShader(program, vert);
+			glAttachShader(program, frag);
+			glLinkProgram(program);
+			glDeleteShader(vert);
+			glDeleteShader(frag);
+			return program;
+		}
+
+	}
 	
 	// ========================================
 	// CONSTRUCTOR - FROM 6 FACE IMAGES
@@ -247,55 +280,7 @@ namespace Lunex {
 		glRenderbufferStorage(GL_RENDERBUFFER, GL_DEPTH_COMPONENT24, resolution, resolution);
 		glFramebufferRenderbuffer(GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, GL_RENDERBUFFER, captureRBO);
 		
-		// Load equirectangular to cubemap conversion shader
-		// This shader is embedded as a string for simplicity
-		static const char* equirectToCubeVertSrc = R"(
-			#version 450 core
-			layout (location = 0) in vec3 a_Position;
-			out vec3 v_LocalPos;
-			uniform mat4 u_Projection;
-			uniform mat4 u_View;
-			void main() {
-				v_LocalPos = a_Position;
-				gl_Position = u_Projection * u_View * vec4(a_Position, 1.0);
-			}
-		)";
-		
-		static const char* equirectToCubeFragSrc = R"(
-			#version 450 core
-			out vec4 FragColor;
-			in vec3 v_LocalPos;
-			uniform sampler2D u_EquirectangularMap;
-			const vec2 invAtan = vec2(0.1591, 0.3183);
-			vec2 SampleSphericalMap(vec3 v) {
-				vec2 uv = vec2(atan(v.z, v.x), asin(v.y));
-				uv *= invAtan;
-				uv += 0.5;
-				return uv;
-			}
-			void main() {
-				vec2 uv = SampleSphericalMap(normalize(v_LocalPos));
-				vec3 color = texture(u_EquirectangularMap, uv).rgb;
-				FragColor = vec4(color, 1.0);
-			}
-		)";
-		
-		// Compile shader
-		GLuint vertShader = glCreateShader(GL_VERTEX_SHADER);
-		glShaderSource(vertShader, 1, &equirectToCubeVertSrc, nullptr);
-		glCompileShader(vertShader);
-		
-		GLuint fragShader = glCreateShader(GL_FRAGMENT_SHADER);
-		glShaderSource(fragShader, 1, &equirectToCubeFragSrc, nullptr);
-		glCompileShader(fragShader);
-		
-		GLuint shaderProgram = glCreateProgram();
-		glAttachShader(shaderProgram, vertShader);
-		glAttachShader(shaderProgram, fragShader);
-		glLinkProgram(shaderProgram);
-		
-		glDeleteShader(vertShader);
-		glDeleteShader(fragShader);
+		GLuint shaderProgram = BuildProgram("opengl/environment/cube.vert", "opengl/environment/equirect_to_cube.frag");
 		
 		// Create cube VAO for rendering
 		float cubeVertices[] = {
@@ -419,65 +404,7 @@ namespace Lunex {
 		
 		Ref<OpenGLTextureCube> irradianceMap = CreateRef<OpenGLTextureCube>(resolution, true, 1);
 		
-		// Irradiance convolution shader (embedded for simplicity)
-		static const char* irradianceVertSrc = R"(
-			#version 450 core
-			layout (location = 0) in vec3 a_Position;
-			out vec3 v_LocalPos;
-			uniform mat4 u_Projection;
-			uniform mat4 u_View;
-			void main() {
-				v_LocalPos = a_Position;
-				gl_Position = u_Projection * u_View * vec4(a_Position, 1.0);
-			}
-		)";
-		
-		static const char* irradianceFragSrc = R"(
-			#version 450 core
-			out vec4 FragColor;
-			in vec3 v_LocalPos;
-			uniform samplerCube u_EnvironmentMap;
-			const float PI = 3.14159265359;
-			void main() {
-				vec3 normal = normalize(v_LocalPos);
-				vec3 irradiance = vec3(0.0);
-				
-				vec3 up = vec3(0.0, 1.0, 0.0);
-				vec3 right = normalize(cross(up, normal));
-				up = normalize(cross(normal, right));
-				
-				float sampleDelta = 0.025;
-				float nrSamples = 0.0;
-				
-				for (float phi = 0.0; phi < 2.0 * PI; phi += sampleDelta) {
-					for (float theta = 0.0; theta < 0.5 * PI; theta += sampleDelta) {
-						vec3 tangentSample = vec3(sin(theta) * cos(phi), sin(theta) * sin(phi), cos(theta));
-						vec3 sampleVec = tangentSample.x * right + tangentSample.y * up + tangentSample.z * normal;
-						irradiance += texture(u_EnvironmentMap, sampleVec).rgb * cos(theta) * sin(theta);
-						nrSamples++;
-					}
-				}
-				irradiance = PI * irradiance * (1.0 / float(nrSamples));
-				FragColor = vec4(irradiance, 1.0);
-			}
-		)";
-		
-		// Compile shader
-		GLuint vertShader = glCreateShader(GL_VERTEX_SHADER);
-		glShaderSource(vertShader, 1, &irradianceVertSrc, nullptr);
-		glCompileShader(vertShader);
-		
-		GLuint fragShader = glCreateShader(GL_FRAGMENT_SHADER);
-		glShaderSource(fragShader, 1, &irradianceFragSrc, nullptr);
-		glCompileShader(fragShader);
-		
-		GLuint shaderProgram = glCreateProgram();
-		glAttachShader(shaderProgram, vertShader);
-		glAttachShader(shaderProgram, fragShader);
-		glLinkProgram(shaderProgram);
-		
-		glDeleteShader(vertShader);
-		glDeleteShader(fragShader);
+		GLuint shaderProgram = BuildProgram("opengl/environment/cube.vert", "opengl/environment/irradiance.frag");
 		
 		// Create cube geometry
 		float cubeVertices[] = {
@@ -574,100 +501,7 @@ namespace Lunex {
 		uint32_t maxMipLevels = 5;
 		Ref<OpenGLTextureCube> prefilteredMap = CreateRef<OpenGLTextureCube>(resolution, true, maxMipLevels);
 		
-		// Prefilter shader for split-sum approximation
-		static const char* prefilterVertSrc = R"(
-			#version 450 core
-			layout (location = 0) in vec3 a_Position;
-			out vec3 v_LocalPos;
-			uniform mat4 u_Projection;
-			uniform mat4 u_View;
-			void main() {
-				v_LocalPos = a_Position;
-				gl_Position = u_Projection * u_View * vec4(a_Position, 1.0);
-			}
-		)";
-		
-		static const char* prefilterFragSrc = R"(
-			#version 450 core
-			out vec4 FragColor;
-			in vec3 v_LocalPos;
-			uniform samplerCube u_EnvironmentMap;
-			uniform float u_Roughness;
-			const float PI = 3.14159265359;
-			
-			float RadicalInverse_VdC(uint bits) {
-				bits = (bits << 16u) | (bits >> 16u);
-				bits = ((bits & 0x55555555u) << 1u) | ((bits & 0xAAAAAAAAu) >> 1u);
-				bits = ((bits & 0x33333333u) << 2u) | ((bits & 0xCCCCCCCCu) >> 2u);
-				bits = ((bits & 0x0F0F0F0Fu) << 4u) | ((bits & 0xF0F0F0F0u) >> 4u);
-				bits = ((bits & 0x00FF00FFu) << 8u) | ((bits & 0xFF00FF00u) >> 8u);
-				return float(bits) * 2.3283064365386963e-10;
-			}
-			
-			vec2 Hammersley(uint i, uint N) {
-				return vec2(float(i)/float(N), RadicalInverse_VdC(i));
-			}
-			
-			vec3 ImportanceSampleGGX(vec2 Xi, vec3 N, float roughness) {
-				float a = roughness * roughness;
-				float phi = 2.0 * PI * Xi.x;
-				float cosTheta = sqrt((1.0 - Xi.y) / (1.0 + (a*a - 1.0) * Xi.y));
-				float sinTheta = sqrt(1.0 - cosTheta * cosTheta);
-				
-				vec3 H;
-				H.x = cos(phi) * sinTheta;
-				H.y = sin(phi) * sinTheta;
-				H.z = cosTheta;
-				
-				vec3 up = abs(N.z) < 0.999 ? vec3(0.0, 0.0, 1.0) : vec3(1.0, 0.0, 0.0);
-				vec3 tangent = normalize(cross(up, N));
-				vec3 bitangent = cross(N, tangent);
-				
-				return normalize(tangent * H.x + bitangent * H.y + N * H.z);
-			}
-			
-			void main() {
-				vec3 N = normalize(v_LocalPos);
-				vec3 R = N;
-				vec3 V = R;
-				
-				const uint SAMPLE_COUNT = 1024u;
-				float totalWeight = 0.0;
-				vec3 prefilteredColor = vec3(0.0);
-				
-				for (uint i = 0u; i < SAMPLE_COUNT; i++) {
-					vec2 Xi = Hammersley(i, SAMPLE_COUNT);
-					vec3 H = ImportanceSampleGGX(Xi, N, u_Roughness);
-					vec3 L = normalize(2.0 * dot(V, H) * H - V);
-					float NdotL = max(dot(N, L), 0.0);
-					
-					if (NdotL > 0.0) {
-						prefilteredColor += texture(u_EnvironmentMap, L).rgb * NdotL;
-						totalWeight += NdotL;
-					}
-				}
-				
-				prefilteredColor = prefilteredColor / totalWeight;
-				FragColor = vec4(prefilteredColor, 1.0);
-			}
-		)";
-		
-		// Compile shader
-		GLuint vertShader = glCreateShader(GL_VERTEX_SHADER);
-		glShaderSource(vertShader, 1, &prefilterVertSrc, nullptr);
-		glCompileShader(vertShader);
-		
-		GLuint fragShader = glCreateShader(GL_FRAGMENT_SHADER);
-		glShaderSource(fragShader, 1, &prefilterFragSrc, nullptr);
-		glCompileShader(fragShader);
-		
-		GLuint shaderProgram = glCreateProgram();
-		glAttachShader(shaderProgram, vertShader);
-		glAttachShader(shaderProgram, fragShader);
-		glLinkProgram(shaderProgram);
-		
-		glDeleteShader(vertShader);
-		glDeleteShader(fragShader);
+		GLuint shaderProgram = BuildProgram("opengl/environment/cube.vert", "opengl/environment/prefilter.frag");
 		
 		// Create cube geometry
 		float cubeVertices[] = {

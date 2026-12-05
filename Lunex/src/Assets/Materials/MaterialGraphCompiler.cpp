@@ -1,5 +1,6 @@
 #include "stpch.h"
 #include "MaterialGraphCompiler.h"
+#include "Renderer/Shaders/ShaderSource.h"
 #include "Renderer/TextureCompression.h"
 #include <future>
 
@@ -2449,14 +2450,11 @@ vec3 lnx_rotate_axis(vec3 v, vec3 axis, float angle) {
 	// ============================================================================
 
 	std::string BuildShaderSource(const std::string& templatePath, const std::string& graphCode, const char* stageDefine, const char* extraDefine) {
-		std::ifstream in(templatePath, std::ios::binary);
-		if (!in) {
+		std::string src = ShaderSource::LoadFile(templatePath);
+		if (src.empty()) {
 			LNX_LOG_ERROR("MaterialGraph: shader template not found: {0}", templatePath);
 			return {};
 		}
-		std::stringstream ss;
-		ss << in.rdbuf();
-		std::string src = ss.str();
 
 		const std::string marker = "// @LNX_GRAPH_CODE@";
 		const size_t at = src.find(marker);
@@ -2500,7 +2498,7 @@ vec3 lnx_rotate_axis(vec3 v, vec3 axis, float angle) {
 		if (shader || m_Tried[m]) return shader;
 		m_Tried[m] = true;
 
-		const char* tmpl = mode == Mode::Deferred ? "assets/shaders/Deferred_Geometry.glsl" : "assets/shaders/Mesh3D.glsl";
+		const char* tmpl = mode == Mode::Deferred ? "assets/shaders/opengl/deferred/geometry.glsl" : "assets/shaders/opengl/forward/mesh.glsl";
 		const char* extra = mode == Mode::ForwardHDR ? "LNX_FORWARD_HDR" : nullptr;
 		const std::string vs = BuildShaderSource(tmpl, m_Compiled.Code, "VERTEX", extra);
 		const std::string fs = BuildShaderSource(tmpl, m_Compiled.Code, "FRAGMENT", extra);

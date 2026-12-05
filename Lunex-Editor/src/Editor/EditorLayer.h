@@ -129,7 +129,6 @@ namespace Lunex {
 			
 			// Temp
 			Ref<VertexArray> m_SquareVA;
-			Ref<Shader> m_FlatColorShader;
 			Ref<Framebuffer> m_Framebuffer;
 			Ref<Framebuffer> m_CameraPreviewFramebuffer;
 			

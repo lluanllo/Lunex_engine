@@ -144,7 +144,7 @@ namespace Lunex {
 			glm::vec4 LightPosAndRange;            // 16 bytes (xyz = pos, w = range)
 			int Skinned = 0;                       // 1 = apply bone palette (SSBO binding 4)
 			int _pad[3] = { 0, 0, 0 };
-			glm::vec4 Tint{ 1.0f };                // ShadowTint.glsl: color let through by the caster
+			glm::vec4 Tint{ 1.0f };                // opengl/shadow/tint.glsl: color let through by the caster
 		};
 
 		// GPU data
