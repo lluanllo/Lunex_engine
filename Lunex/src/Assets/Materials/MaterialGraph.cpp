@@ -95,7 +95,7 @@ namespace Lunex::MaterialGraph {
 				n.Properties["Render Method"] = "Auto";
 			});
 			output.Unique = true;
-			output.Enums = { { "Render Method", { "Auto", "Dithered", "Blended" } }, { "Target", { "All", "EEVEE", "Cycles" } } };
+			output.Enums = { { "Render Method", { "Auto", "Dithered", "Blended" } } };
 			output.Description = "Render Method: Auto blends when the surface uses alpha or transmission; Dithered keeps alpha clip (0.5) in the deferred pass; Blended always uses the sorted transparent pass";
 			reg(AOVOutput, "AOV Output", "Output", kOutput, 150.0f, [](Node& n) {
 				n.Inputs = { C("Color", glm::vec4(0.0f, 0.0f, 0.0f, 1.0f)), F("Value", 0.0f) };
