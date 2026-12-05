@@ -216,6 +216,14 @@ namespace RHI {
 		return pixelData;
 	}
 	
+	void OpenGLRHIFramebuffer::ReadIntegers(uint32_t attachmentIndex, int x, int y, uint32_t width, uint32_t height, int* out) {
+		if (attachmentIndex >= m_ColorAttachments.size()) return;
+		Bind();
+		glReadBuffer(GL_COLOR_ATTACHMENT0 + attachmentIndex);
+		glPixelStorei(GL_PACK_ALIGNMENT, 4);
+		glReadPixels(x, y, static_cast<GLsizei>(width), static_cast<GLsizei>(height), GL_RED_INTEGER, GL_INT, out);
+	}
+
 	void OpenGLRHIFramebuffer::ReadPixels(uint32_t attachmentIndex, int x, int y, 
 										  uint32_t width, uint32_t height, void* buffer) {
 		if (attachmentIndex >= m_ColorAttachments.size()) return;

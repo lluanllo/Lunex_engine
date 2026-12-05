@@ -250,6 +250,7 @@ namespace Lunex::RHI::Vk {
 		VkPhysicalDeviceFeatures2 features{ VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2 };
 		features.features.samplerAnisotropy = supported.samplerAnisotropy;
 		features.features.fillModeNonSolid = supported.fillModeNonSolid;
+		m_FillModeNonSolid = supported.fillModeNonSolid == VK_TRUE;
 		features.features.wideLines = supported.wideLines;
 		features.features.independentBlend = supported.independentBlend;
 		features.features.geometryShader = supported.geometryShader;
