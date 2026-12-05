@@ -24,6 +24,8 @@
 #include "../UI/UIComponents.h"
 
 #include <imgui.h>
+#include "UI/Input/Shortcuts.h"
+#include "UI/Input/ShortcutScopes.h"
 
 namespace Lunex {
 
@@ -58,6 +60,7 @@ namespace Lunex {
 			UpdateBounds();
 			m_ViewportFocused = ImGui::IsWindowFocused();
 			m_ViewportHovered = ImGui::IsWindowHovered();
+			if (m_ViewportHovered || m_ViewportFocused) Shortcuts::Activate(ShortcutScope::Viewport);
 			Application::Get().GetImGuiLayer()->BlockEvents(!m_ViewportFocused && !m_ViewportHovered);
 
 			const ViewportRect rect{ m_ViewportBounds[0], m_ViewportBounds[1] };

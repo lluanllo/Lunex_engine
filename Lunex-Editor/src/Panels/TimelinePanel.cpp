@@ -11,6 +11,8 @@
 
 #include <imgui.h>
 #include <imgui_internal.h>
+#include "UI/Input/Shortcuts.h"
+#include "UI/Input/ShortcutScopes.h"
 
 namespace Lunex {
 
@@ -159,14 +161,13 @@ namespace Lunex {
 		ImGui::SameLine();
 		ImGui::Checkbox("Loop", &animator.Loop);
 
-		// Space toggles playback while the timeline is hovered/focused
-		if (ImGui::IsWindowFocused(ImGuiFocusedFlags_RootAndChildWindows) && !ImGui::GetIO().WantTextInput) {
-			if (ImGui::IsKeyPressed(ImGuiKey_Space, false)) playing = !playing;
-			if (ImGui::GetIO().KeyShift && ImGui::IsKeyPressed(ImGuiKey_LeftArrow, false)) setTime(0.0f);
-			if (ImGui::GetIO().KeyShift && ImGui::IsKeyPressed(ImGuiKey_RightArrow, false)) setTime(duration);
-			if (!ImGui::GetIO().KeyShift && ImGui::IsKeyPressed(ImGuiKey_LeftArrow)) setTime(animator.Time - 1.0f / fps);
-			if (!ImGui::GetIO().KeyShift && ImGui::IsKeyPressed(ImGuiKey_RightArrow)) setTime(animator.Time + 1.0f / fps);
-		}
+		// Keys while the timeline has the focus (Input Settings > Timeline)
+		Shortcuts::ActivateIfFocused(ShortcutScope::Timeline);
+		if (Shortcuts::Pressed("Timeline.TogglePlay")) playing = !playing;
+		if (Shortcuts::Pressed("Timeline.First")) setTime(0.0f);
+		if (Shortcuts::Pressed("Timeline.Last")) setTime(duration);
+		if (Shortcuts::Pressed("Timeline.PreviousFrame", true)) setTime(animator.Time - 1.0f / fps);
+		if (Shortcuts::Pressed("Timeline.NextFrame", true)) setTime(animator.Time + 1.0f / fps);
 
 		// ---------------- Ruler + playhead ----------------
 		ImDrawList* dl = ImGui::GetWindowDrawList();

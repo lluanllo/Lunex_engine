@@ -5,6 +5,7 @@
 #include <imgui_node_editor.h>
 
 #include <algorithm>
+#include "UI/Input/Shortcuts.h"
 
 namespace ed = ax::NodeEditor;
 
@@ -33,26 +34,21 @@ namespace Lunex::UI {
 	}
 
 	void GroupNavigator::HandleInput(NodeGraph& graph, const std::vector<ID>& selection) {
-		const ImGuiIO& io = ImGui::GetIO();
-		if (io.WantTextInput) return;
-		// Raw key state (ImGui may claim Tab), and also with the mouse outside the canvas while its window has focus
-		const bool hovering = ImGui::IsWindowHovered(ImGuiHoveredFlags_ChildWindows | ImGuiHoveredFlags_AllowWhenBlockedByActiveItem);
-		const bool usable = hovering || (ImGui::IsWindowFocused(ImGuiFocusedFlags_RootAndChildWindows) && !ImGui::IsPopupOpen(nullptr, ImGuiPopupFlags_AnyPopup));
+		// NodeEditor.EnterGroup / ExitGroup (Tab, Ctrl+Tab): the canvas reports the Node Editor
+		// scope with the mouse over it or while its window has the focus
 		auto isGroup = [&](ID id) { const Node* n = id ? graph.FindNode(id) : nullptr; return n && n->IsGroup(); };
 		const ed::NodeId hovered = ed::GetHoveredNode();
-		const ImGuiKeyData* tab = ImGui::GetKeyData(ImGuiKey_Tab);
-		if (usable && tab->Down && tab->DownDuration == 0.0f && !io.KeyAlt) {
+		if (Shortcuts::Pressed("NodeEditor.EnterGroup")) {
+			std::vector<ID> groups;
+			for (ID id : selection) if (isGroup(id)) groups.push_back(id);
 			ID target = 0;
-			if (!io.KeyCtrl) {
-				std::vector<ID> groups;
-				for (ID id : selection) if (isGroup(id)) groups.push_back(id);
-				if (groups.size() == 1) target = groups[0];
-				else if (hovered && isGroup(hovered.Get())) target = hovered.Get();
-				else if (!groups.empty()) target = groups[0];
-			}
+			if (groups.size() == 1) target = groups[0];
+			else if (hovered && isGroup(hovered.Get())) target = hovered.Get();
+			else if (!groups.empty()) target = groups[0];
 			if (target) m_Enter = target;
 			else if (!m_Path.empty()) m_ExitLevels = 1;
 		}
+		else if (Shortcuts::Pressed("NodeEditor.ExitGroup") && !m_Path.empty()) m_ExitLevels = 1;
 		const ed::NodeId opened = ed::GetDoubleClickedNode();
 		if (opened && isGroup(opened.Get())) m_Enter = opened.Get();
 	}

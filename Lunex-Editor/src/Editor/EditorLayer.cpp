@@ -1,4 +1,4 @@
-#include "EditorLayer.h"
+﻿#include "EditorLayer.h"
 
 #include "Editor/Commands/EditorActions.h"
 #include "Editor/Commands/EditorConsoleCommands.h"
@@ -35,6 +35,16 @@ namespace Lunex {
 			if (Input::IsKeyPressed(Key::LeftShift) || Input::IsKeyPressed(Key::RightShift)) modifiers |= KeyModifiers::Shift;
 			if (Input::IsKeyPressed(Key::LeftAlt) || Input::IsKeyPressed(Key::RightAlt)) modifiers |= KeyModifiers::Alt;
 			return modifiers;
+		}
+
+		// Keys a text field uses with Ctrl (select all, clipboard, undo, word moves)
+		bool IsTextEditingKey(KeyCode key) {
+			switch (key) {
+				case Key::A: case Key::C: case Key::V: case Key::X: case Key::Z: case Key::Y:
+				case Key::Left: case Key::Right: case Key::Backspace: case Key::Delete: case Key::Home: case Key::End:
+					return true;
+				default: return false;
+			}
 		}
 
 		// Writes an editor preference into the active project file (nothing without a saved project)
@@ -461,14 +471,9 @@ namespace Lunex {
 			m_MouseReleased = true;
 		}
 
-		if (!m_Scenes.IsPlaying() && !ImGui::GetIO().WantTextInput) {
-			if (key == Key::F && modifiers == KeyModifiers::None && m_ViewportPanel.IsViewportFocused())
-				FocusSelectedEntity();
-			if (m_ViewportPanel.IsViewportHovered() || m_ViewportPanel.IsViewportFocused())
-				ViewportNavigation::ApplyNumpadView(m_EditorCamera, *m_Scenes.Active(), m_Selection.GetActive(), key,
-					(modifiers & KeyModifiers::Ctrl) != 0);
-		}
-
+		// A text field has the keyboard: only Ctrl chords it does not use itself reach the actions
+		// (Ctrl+S still saves; Ctrl+C copies the text, not the selected files)
+		if (ImGui::GetIO().WantTextInput && (!(modifiers & KeyModifiers::Ctrl) || IsTextEditingKey(key))) return false;
 		InputManager::Get().OnKeyPressed(key, modifiers);
 		return false;
 	}

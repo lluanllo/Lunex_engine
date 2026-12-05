@@ -14,6 +14,8 @@
 
 #include <algorithm>
 #include <cstring>
+#include "UI/Input/Shortcuts.h"
+#include "UI/Input/ShortcutScopes.h"
 
 namespace ed = ax::NodeEditor;
 
@@ -191,21 +193,22 @@ namespace Lunex::UI {
 	// ============================================================================
 
 	void NodeGraphEditor::HandleShortcuts(NodeGraph& graph, bool& changed) {
-		const ImGuiIO& io = ImGui::GetIO();
+		// The keys are remappable actions (Input Settings > Node Editor); their scope is active
+		// with the mouse over the canvas, or while its window has the focus
+		const bool focused = ImGui::IsWindowFocused(ImGuiFocusedFlags_RootAndChildWindows) && !ImGui::IsPopupOpen(nullptr, ImGuiPopupFlags_AnyPopup);
+		if (m_State.Hovered || focused) Shortcuts::Activate(ShortcutScope::NodeEditor);
 		if (Config.EnableGroups) m_Groups.HandleInput(graph, m_State.Selection);
-		if (io.WantTextInput || !m_State.Hovered) return;
+		if (!m_State.Hovered) return;
 
 		const std::vector<ID>& ids = m_State.Selection;
-		auto pressed = [](ImGuiKey key) { return ImGui::IsKeyPressed(key, false); };
+		using Shortcuts::Pressed;
 
-		// Shift+A: add menu at the mouse
-		if (io.KeyShift && pressed(ImGuiKey_A)) m_AddMenu.Open(m_State.Mouse);
-		// X: delete selection (Delete is handled by the node editor itself)
-		if (!io.KeyCtrl && !io.KeyShift && pressed(ImGuiKey_X)) {
+		if (Pressed("NodeEditor.AddMenu")) m_AddMenu.Open(m_State.Mouse);
+		// (Delete is handled by the node editor itself)
+		if (Pressed("NodeEditor.Delete")) {
 			for (ID id : ids) ed::DeleteNode(ed::NodeId(id));
 		}
-		// Shift+D: duplicate selection
-		if (io.KeyShift && pressed(ImGuiKey_D) && !ids.empty()) {
+		if (Pressed("NodeEditor.Duplicate") && !ids.empty()) {
 			ed::ClearSelection();
 			for (ID id : ids) {
 				if (Node* copy = graph.DuplicateNode(id, glm::vec2(30.0f, 30.0f))) {
@@ -215,10 +218,10 @@ namespace Lunex::UI {
 				}
 			}
 		}
-		// Ctrl+C / Ctrl+V: through the system clipboard, so it works between materials (and projects)
-		if (io.KeyCtrl && !io.KeyShift && pressed(ImGuiKey_C) && !ids.empty())
+		// Through the system clipboard, so it works between materials (and projects)
+		if (Pressed("NodeEditor.Copy") && !ids.empty())
 			ImGui::SetClipboardText(graph.ExportNodes(ids).c_str());
-		if (io.KeyCtrl && !io.KeyShift && pressed(ImGuiKey_V)) {
+		if (Pressed("NodeEditor.Paste")) {
 			if (const char* text = ImGui::GetClipboardText(); text && strstr(text, "Nodes:")) {
 				const auto added = graph.ImportNodes(text, { m_State.Mouse.x, m_State.Mouse.y });
 				if (!added.empty()) { SelectAdded(added); changed = true; }
@@ -226,31 +229,29 @@ namespace Lunex::UI {
 		}
 
 		// ---- Node Wrangler ----
-		// F / Shift+F: make links between the selected nodes (Shift replaces existing links)
-		if (!io.KeyCtrl && pressed(ImGuiKey_F) && ids.size() >= 2) {
-			if (NodeWrangler::MakeLinks(graph, ids, io.KeyShift)) changed = true;
+		const bool link = Pressed("NodeEditor.Link"), replace = Pressed("NodeEditor.LinkReplace");
+		if ((link || replace) && ids.size() >= 2) {
+			if (NodeWrangler::MakeLinks(graph, ids, replace)) changed = true;
 		}
-		// Ctrl+X: dissolve (delete and keep the flow connected)
-		if (io.KeyCtrl && !io.KeyShift && pressed(ImGuiKey_X)) {
+		if (Pressed("NodeEditor.Dissolve")) {
 			for (ID id : ids) if (NodeWrangler::Dissolve(graph, id)) { ed::DeleteNode(ed::NodeId(id)); changed = true; }
 		}
-		// Alt+S: swap the links of the first two connected inputs
-		if (io.KeyAlt && pressed(ImGuiKey_S)) {
+		if (Pressed("NodeEditor.SwapInputs")) {
 			for (ID id : ids) if (NodeWrangler::SwapInputs(graph, id)) changed = true;
 		}
-		// Ctrl+H: hide / show unused sockets
-		if (io.KeyCtrl && pressed(ImGuiKey_H)) {
+		if (Pressed("NodeEditor.HideUnused")) {
 			for (ID id : ids) if (NodeWrangler::ToggleHideUnused(graph, id)) changed = true;
 		}
-		// Ctrl+T / Ctrl+Shift+T: texture setups (domain specific, e.g. materials)
-		if (io.KeyCtrl && pressed(ImGuiKey_T) && ids.size() == 1) {
-			if (io.KeyShift) { if (Config.OnPrincipledTextureSetup && Config.OnPrincipledTextureSetup(graph, ids[0])) changed = true; }
+		// Texture setups (domain specific, e.g. materials)
+		const bool texture = Pressed("NodeEditor.TextureSetup"), principled = Pressed("NodeEditor.PrincipledSetup");
+		if ((texture || principled) && ids.size() == 1) {
+			if (principled) { if (Config.OnPrincipledTextureSetup && Config.OnPrincipledTextureSetup(graph, ids[0])) changed = true; }
 			else if (Config.OnTextureSetup && Config.OnTextureSetup(graph, ids[0])) changed = true;
 			m_State.PositionsDirty = true;
 		}
-		// Node groups: Ctrl+G make (and enter), Ctrl+Alt+G ungroup
+		// Node groups: make (and enter), ungroup
 		if (Config.EnableGroups) {
-			if (io.KeyCtrl && !io.KeyAlt && pressed(ImGuiKey_G) && !ids.empty()) {
+			if (Pressed("NodeEditor.Group") && !ids.empty()) {
 				if (const ID group = graph.MakeGroup(ids)) {
 					changed = true;
 					ed::ClearSelection();
@@ -258,23 +259,21 @@ namespace Lunex::UI {
 					m_Groups.Push(group);
 				}
 			}
-			if (io.KeyCtrl && io.KeyAlt && pressed(ImGuiKey_G)) {
+			if (Pressed("NodeEditor.Ungroup")) {
 				for (ID id : ids) if (const Node* n = graph.FindNode(id); n && n->IsGroup() && graph.Ungroup(id)) changed = true;
 				ed::ClearSelection();
 				m_State.PositionsDirty = true;
 			}
 		}
 
-		// Home: frame everything, Period: frame selection (Blender). Immediate navigation: the
-		// animated variant never advanced here. ImGui keyboard navigation claims both keys
-		// (window scrolling): read the raw key state
-		auto rawPressed = [](ImGuiKey key) { const ImGuiKeyData* k = ImGui::GetKeyData(key); return k && k->Down && k->DownDuration == 0.0f; };
-		if (rawPressed(ImGuiKey_Home) || pressed(ImGuiKey_Home)) RequestFrameAll();   // same path as the Frame All button
-		if (rawPressed(ImGuiKey_Period) || rawPressed(ImGuiKey_KeypadDecimal)) {
+		// Immediate navigation: the animated variant never advanced here
+		if (Pressed("NodeEditor.FrameAll")) RequestFrameAll();   // same path as the Frame All button
+		if (Pressed("NodeEditor.FrameSelected")) {
 			if (!ids.empty()) ed::NavigateToSelection(false, 0.0f);
 			else ed::NavigateToContent(0.0f);
 		}
 
+		const ImGuiIO& io = ImGui::GetIO();
 		// Ctrl+Shift+Click: preview the node's output (cycles through outputs)
 		if (io.KeyCtrl && io.KeyShift && ImGui::IsMouseClicked(ImGuiMouseButton_Left)) {
 			const ed::NodeId hovered = ed::GetHoveredNode();

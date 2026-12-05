@@ -17,6 +17,8 @@
 #include <algorithm>
 #include <cmath>
 #include <functional>
+#include "UI/Input/Shortcuts.h"
+#include "UI/Input/ShortcutScopes.h"
 
 namespace Lunex {
 
@@ -422,12 +424,11 @@ namespace Lunex {
 		DrawTimeline();
 		ImGui::EndChild();
 
-		// Shortcuts while the panel is focused
-		if (ImGui::IsWindowFocused(ImGuiFocusedFlags_RootAndChildWindows) && !ImGui::GetIO().WantTextInput) {
-			if (ImGui::IsKeyPressed(ImGuiKey_I, false)) KeySelected(AnimationKeyType::Both);
-			if (ImGui::IsKeyPressed(ImGuiKey_Delete, false)) DeleteSelectedKey();
-			if (ImGui::IsKeyPressed(ImGuiKey_Space, false)) m_Playing = !m_Playing;
-		}
+		// Keys while the panel has the focus (Input Settings > Animation Editor)
+		Shortcuts::ActivateIfFocused(ShortcutScope::AnimationEditor);
+		if (Shortcuts::Pressed("AnimationEditor.InsertKey")) KeySelected(AnimationKeyType::Both);
+		if (Shortcuts::Pressed("AnimationEditor.DeleteKey")) DeleteSelectedKey();
+		if (Shortcuts::Pressed("AnimationEditor.TogglePlay")) m_Playing = !m_Playing;
 
 		ImGui::End();
 		if (!m_IsOpen) ReleaseTarget();

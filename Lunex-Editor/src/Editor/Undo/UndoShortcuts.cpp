@@ -5,6 +5,7 @@
 #include "Editor/Scene/SceneSession.h"
 
 #include <imgui.h>
+#include "UI/Input/Shortcuts.h"
 
 namespace Lunex::UndoShortcuts {
 
@@ -32,10 +33,9 @@ namespace Lunex::UndoShortcuts {
 			const bool idle = !AnyMouseButtonDown() && !ImGui::IsAnyItemActive() && !toolActive && !ImGui::GetDragDropPayload();
 			history.Update(scenes.Edited(), idle);
 
-			const ImGuiIO& io = ImGui::GetIO();
-			if (!io.WantTextInput && io.KeyCtrl && idle) {
-				if (ImGui::IsKeyPressed(ImGuiKey_Z, true)) { if (io.KeyShift) history.Redo(); else history.Undo(); }
-				else if (ImGui::IsKeyPressed(ImGuiKey_Y, true)) history.Redo();
+			if (idle) {
+				if (Shortcuts::Pressed("Edit.Undo", true)) history.Undo();
+				else if (Shortcuts::Pressed("Edit.Redo", true)) history.Redo();
 			}
 		}
 		history.DrawPanel(showHistory);

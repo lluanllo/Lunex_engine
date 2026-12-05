@@ -1,370 +1,219 @@
 #include "stpch.h"
 #include "InputManager.h"
-#include "InputConfig.h"
+
+#include "Input/InputConfig.h"
+#include "Core/Input.h"
 #include "Log/Log.h"
-#include "Project/Project.h"
-#include "Project/ProjectManager.h"
+
+#include <algorithm>
 
 namespace Lunex {
 
-	void InputManager::Initialize() {
-		if (m_Initialized) {
-			LNX_LOG_WARN("InputManager already initialized");
-			return;
+	namespace {
+		uint8_t HeldModifiers() {
+			uint8_t modifiers = KeyModifiers::None;
+			if (Input::IsKeyPressed(Key::LeftControl) || Input::IsKeyPressed(Key::RightControl)) modifiers |= KeyModifiers::Ctrl;
+			if (Input::IsKeyPressed(Key::LeftShift) || Input::IsKeyPressed(Key::RightShift)) modifiers |= KeyModifiers::Shift;
+			if (Input::IsKeyPressed(Key::LeftAlt) || Input::IsKeyPressed(Key::RightAlt)) modifiers |= KeyModifiers::Alt;
+			if (Input::IsKeyPressed(Key::LeftSuper) || Input::IsKeyPressed(Key::RightSuper)) modifiers |= KeyModifiers::Super;
+			return modifiers;
 		}
+	}
 
-		LNX_LOG_INFO("Initializing InputManager...");
+	// ============================================================================
+	// LIFETIME
+	// ============================================================================
 
-		// Register default actions
-		RegisterDefaultActions();
-
-		// ? Load from GLOBAL editor config (assets/InputConfigs/EditorInputBindings.yaml)
-		// This file is committed to the repository with sensible defaults
+	void InputManager::Initialize() {
+		if (m_Initialized) return;
+		RegisterEngineActions();
 		if (!LoadBindings()) {
-			LNX_LOG_ERROR("Failed to load global input bindings!");
-			LNX_LOG_ERROR("Make sure assets/InputConfigs/EditorInputBindings.yaml exists");
-			// Use hardcoded defaults as emergency fallback
+			LNX_LOG_WARN("No input bindings at {0}: using the defaults", InputConfig::GetEditorConfigPath().string());
 			ResetToDefaults();
 		}
-
 		m_Initialized = true;
-		
-		// ? DEBUG: Print all loaded bindings
-		LNX_LOG_INFO("=== LOADED INPUT BINDINGS ===");
-		for (const KeyBinding& binding : m_KeyMap.GetAllBindings()) {
-			LNX_LOG_INFO("  Key {0} + Mods {1} -> {2}",
-				static_cast<int>(binding.Key),
-				static_cast<int>(binding.Modifiers),
-				binding.ActionName);
-		}
-		LNX_LOG_INFO("=== END BINDINGS ({0} total) ===", m_KeyMap.GetBindingCount());
-		
-		LNX_LOG_INFO("InputManager initialized with {0} actions and {1} bindings",
-			ActionRegistry::Get().GetActionCount(), m_KeyMap.GetBindingCount());
+		LNX_LOG_INFO("InputManager: {0} actions, {1} bindings", ActionRegistry::Get().GetActionCount(), m_KeyMap.GetBindingCount());
 	}
 
 	void InputManager::Shutdown() {
-		if (!m_Initialized)
-			return;
-
-		LNX_LOG_INFO("Shutting down InputManager...");
-
-		// ? Save to GLOBAL config on shutdown
+		if (!m_Initialized) return;
 		SaveBindings();
-
-		// Clear states
 		m_ActionStates.clear();
+		m_Scopes.Clear();
 		m_KeyMap.Clear();
-
 		m_Initialized = false;
 	}
 
+	void InputManager::RegisterEngineActions() {
+		// The fly camera (right mouse button over the viewport) reads these while it moves
+		auto fly = [this](const char* name, const char* description, std::vector<KeyChord> keys) {
+			Register(CreateRef<PolledAction>(ActionInfo{ name, description, InputScope::FlyCamera, std::move(keys) }));
+		};
+		fly("Camera.MoveForward", "Fly forward", { { Key::W } });
+		fly("Camera.MoveBackward", "Fly backward", { { Key::S } });
+		fly("Camera.MoveLeft", "Fly left", { { Key::A } });
+		fly("Camera.MoveRight", "Fly right", { { Key::D } });
+		fly("Camera.MoveUp", "Fly up", { { Key::E } });
+		fly("Camera.MoveDown", "Fly down", { { Key::Q } });
+		fly("Camera.Faster", "Fly three times faster while held", { { Key::LeftShift }, { Key::RightShift } });
+	}
+
+	// ============================================================================
+	// EVENTS
+	// ============================================================================
+
 	void InputManager::Update(Timestep ts) {
-		// Update held durations for pressed actions
+		m_Scopes.NextFrame();
 		for (auto& [actionName, state] : m_ActionStates) {
 			state.WasPressed = state.IsPressed;
-
-			if (state.IsPressed) {
-				state.HeldTime += ts;
-
-				// Execute Held context actions
-				Action* action = ActionRegistry::Get().GetAction(actionName);
-				if (action && action->GetContext() == ActionContext::Held) {
-					action->Execute(state);
-				}
-			}
-			else {
-				state.HeldTime = 0.0f;
-			}
+			if (!state.IsPressed) { state.HeldTime = 0.0f; continue; }
+			state.HeldTime += ts;
+			Action* action = FindAction(actionName);
+			if (action && action->GetContext() == ActionContext::Held && !action->IsPolled()) action->Execute(state);
 		}
+	}
+
+	std::vector<Action*> InputManager::ActionsFor(KeyCode key, uint8_t modifiers) const {
+		std::vector<Action*> result;
+		bool claimed = false;   // an active scope other than Global binds the chord
+		for (const std::string& name : m_KeyMap.GetActionsFor(key, modifiers)) {
+			Action* action = FindAction(name);
+			if (!action || !m_Scopes.IsActive(action->GetScope())) continue;
+			claimed |= action->GetScope() != InputScope::Global;
+			result.push_back(action);
+		}
+		if (claimed)
+			result.erase(std::remove_if(result.begin(), result.end(),
+				[](const Action* a) { return a->GetScope() == InputScope::Global; }), result.end());
+		return result;
+	}
+
+	bool InputManager::CanTrigger(const Action& action, KeyCode key, uint8_t modifiers) const {
+		const std::vector<Action*> actions = ActionsFor(key, modifiers);
+		return std::find(actions.begin(), actions.end(), &action) != actions.end();
 	}
 
 	void InputManager::OnKeyPressed(KeyCode key, uint8_t modifiers) {
-		// Every action of the key (each one checks whether it applies now); copied because an
-		// action may change the bindings
-		const std::vector<std::string> actions = m_KeyMap.GetActionsFor(key, modifiers);
-		for (const std::string& actionName : actions) {
-			ActionState& state = m_ActionStates[actionName];
-			// WasPressed before IsPressed so JustPressed() works
-			state.WasPressed = state.IsPressed;
+		// Copied: an action may change the bindings
+		for (Action* action : ActionsFor(key, modifiers)) {
+			ActionState& state = m_ActionStates[action->GetName()];
+			state.WasPressed = state.IsPressed;   // before IsPressed, so JustPressed() works
 			state.IsPressed = true;
-			ExecuteAction(actionName, state);
-		}
-	}
-
-	void InputManager::OnKeyReleased(KeyCode key, uint8_t modifiers) {
-		const std::vector<std::string> actions = m_KeyMap.GetActionsFor(key, modifiers);
-		for (const std::string& actionName : actions) {
-			ActionState& state = m_ActionStates[actionName];
-			state.WasPressed = state.IsPressed;
-			state.IsPressed = false;
-			Action* action = ActionRegistry::Get().GetAction(actionName);
-			if (action && action->GetContext() == ActionContext::Released)
+			if (action->IsPolled()) continue;
+			const ActionContext context = action->GetContext();
+			if ((context == ActionContext::Pressed && state.JustPressed()) || context == ActionContext::Any)
 				action->Execute(state);
 		}
 	}
 
-	bool InputManager::BindDefault(KeyCode key, uint8_t modifiers, const std::string& actionName) {
-		// The user's choice wins: an action they bound (or unbound and saved) keeps its keys
-		if (!m_KeyMap.GetBindingsFor(actionName).empty()) return false;
-		return m_KeyMap.Bind(key, modifiers, actionName);
+	void InputManager::OnKeyReleased(KeyCode key, uint8_t modifiers) {
+		// Every action of the key, active or not: none may stay pressed
+		for (const std::string& name : std::vector<std::string>(m_KeyMap.GetActionsFor(key, modifiers))) {
+			auto it = m_ActionStates.find(name);
+			if (it == m_ActionStates.end() || !it->second.IsPressed) continue;
+			ActionState& state = it->second;
+			state.WasPressed = true;
+			state.IsPressed = false;
+			Action* action = FindAction(name);
+			if (action && !action->IsPolled() &&
+				(action->GetContext() == ActionContext::Released || action->GetContext() == ActionContext::Any))
+				action->Execute(state);
+		}
 	}
 
-	void InputManager::ExecuteAction(const std::string& actionName, const ActionState& state) {
-		Action* action = ActionRegistry::Get().GetAction(actionName);
-		if (!action)
-			return;
+	// ============================================================================
+	// ACTIONS AND BINDINGS
+	// ============================================================================
 
-		// Execute based on context
-		ActionContext context = action->GetContext();
+	void InputManager::Register(Ref<Action> action) {
+		const Action& registered = *action;
+		ActionRegistry::Get().Register(action->GetName(), action);
+		if (!m_Unbound.count(registered.GetName()) && m_KeyMap.GetBindingsFor(registered.GetName()).empty())
+			BindDefaults(registered);
+	}
 
-		if (context == ActionContext::Pressed && state.JustPressed()) {
-			action->Execute(state);
-		}
-		else if (context == ActionContext::Any) {
-			action->Execute(state);
-		}
-		// Held is handled in Update()
+	void InputManager::BindDefaults(const Action& action) {
+		for (const KeyChord& chord : action.GetDefaultKeys()) m_KeyMap.Bind(chord.Key, chord.Modifiers, action.GetName());
+	}
+
+	void InputManager::BindMissingDefaults() {
+		for (const auto& [name, action] : ActionRegistry::Get().GetAllActions())
+			if (!m_Unbound.count(name) && m_KeyMap.GetBindingsFor(name).empty()) BindDefaults(*action);
+	}
+
+	void InputManager::SetKey(const std::string& action, KeyChord chord) {
+		m_KeyMap.UnbindAction(action);
+		m_KeyMap.Bind(chord.Key, chord.Modifiers, action);
+		m_Unbound.erase(action);
+	}
+
+	void InputManager::ClearKeys(const std::string& action) {
+		m_KeyMap.UnbindAction(action);
+		m_Unbound.insert(action);
+	}
+
+	void InputManager::ResetAction(const std::string& action) {
+		m_KeyMap.UnbindAction(action);
+		m_Unbound.erase(action);
+		if (const Action* a = FindAction(action)) BindDefaults(*a);
 	}
 
 	void InputManager::ResetToDefaults() {
-		LNX_LOG_INFO("Resetting to default input bindings");
-
 		m_KeyMap.Clear();
+		m_Unbound.clear();
 		m_ActionStates.clear();
-
-		// Camera Controls - WASD QE for movement
-		m_KeyMap.Bind(Key::W, KeyModifiers::None, "Camera.MoveForward");
-		m_KeyMap.Bind(Key::S, KeyModifiers::None, "Camera.MoveBackward");
-		m_KeyMap.Bind(Key::A, KeyModifiers::None, "Camera.MoveLeft");
-		m_KeyMap.Bind(Key::D, KeyModifiers::None, "Camera.MoveRight");
-		m_KeyMap.Bind(Key::Q, KeyModifiers::None, "Camera.MoveDown");
-		m_KeyMap.Bind(Key::E, KeyModifiers::None, "Camera.MoveUp");
-
-		// Editor Operations - Ctrl+Key
-		m_KeyMap.Bind(Key::S, KeyModifiers::Ctrl, "Editor.SaveScene");
-		m_KeyMap.Bind(Key::O, KeyModifiers::Ctrl, "Editor.OpenScene");
-		m_KeyMap.Bind(Key::N, KeyModifiers::Ctrl, "Editor.NewScene");
-		m_KeyMap.Bind(Key::P, KeyModifiers::Ctrl, "Editor.PlayScene");
-		m_KeyMap.Bind(Key::D, KeyModifiers::Ctrl, "Editor.DuplicateEntity");
-
-		// Gizmo Operations - Number keys ONLY (no conflicts with camera!)
-		m_KeyMap.Bind(Key::D1, KeyModifiers::None, "Gizmo.None");
-		m_KeyMap.Bind(Key::D2, KeyModifiers::None, "Gizmo.Translate");
-		m_KeyMap.Bind(Key::D3, KeyModifiers::None, "Gizmo.Rotate");
-		m_KeyMap.Bind(Key::D4, KeyModifiers::None, "Gizmo.Scale");
-
-		// Viewport (Blender): transform the selection from the keyboard; they share keys with the
-		// fly camera, which only uses them while the right button is held
-		m_KeyMap.Bind(Key::G, KeyModifiers::None, "Viewport.Move");
-		m_KeyMap.Bind(Key::R, KeyModifiers::None, "Viewport.Rotate");
-		m_KeyMap.Bind(Key::S, KeyModifiers::None, "Viewport.Scale");
-		m_KeyMap.Bind(Key::D, KeyModifiers::Shift, "Viewport.Duplicate");
-		m_KeyMap.Bind(Key::D, KeyModifiers::Alt, "Viewport.Instance");
-		m_KeyMap.Bind(Key::X, KeyModifiers::None, "Viewport.Delete");
-		m_KeyMap.Bind(Key::A, KeyModifiers::Shift, "Viewport.AddMenu");
-
-		// Debug - Function keys
-		m_KeyMap.Bind(Key::F1, KeyModifiers::None, "Debug.ToggleStats");
-		m_KeyMap.Bind(Key::F2, KeyModifiers::None, "Debug.ToggleColliders");
-		m_KeyMap.Bind(Key::GraveAccent, KeyModifiers::None, "Debug.ToggleConsole");
-		
-		// Preferences
-		m_KeyMap.Bind(Key::K, KeyModifiers::Ctrl, "Preferences.InputSettings");
-
-		// ? Save to GLOBAL config
+		BindMissingDefaults();
 		SaveBindings();
+	}
 
-		LNX_LOG_INFO("Reset to {0} default bindings", m_KeyMap.GetBindingCount());
+	std::vector<std::string> InputManager::GetConflicts(const std::string& actionName) const {
+		std::vector<std::string> conflicts;
+		const Action* action = FindAction(actionName);
+		if (!action) return conflicts;
+		for (const KeyBinding& binding : m_KeyMap.GetBindingsFor(actionName))
+			for (const std::string& other : m_KeyMap.GetActionsFor(binding.Key, binding.Modifiers)) {
+				const Action* o = FindAction(other);
+				if (other != actionName && o && o->GetScope() == action->GetScope() &&
+					std::find(conflicts.begin(), conflicts.end(), other) == conflicts.end())
+					conflicts.push_back(other);
+			}
+		return conflicts;
+	}
+
+	bool InputManager::SaveBindings() {
+		const std::filesystem::path path = InputConfig::GetEditorConfigPath();
+		std::error_code error;
+		std::filesystem::create_directories(path.parent_path(), error);
+		if (InputConfig::Save(m_KeyMap, m_Unbound, path)) return true;
+		LNX_LOG_ERROR("Failed to save the input bindings to {0}", path.string());
+		return false;
+	}
+
+	bool InputManager::LoadBindings() {
+		InputBindingsFile file;
+		if (!InputConfig::Load(file, InputConfig::GetEditorConfigPath())) return false;
+		m_KeyMap = std::move(file.Bindings);
+		m_Unbound = std::move(file.Unbound);
+		m_ActionStates.clear();
+		// Actions added after the file was saved get their keys
+		BindMissingDefaults();
+		return true;
+	}
+
+	// ============================================================================
+	// STATE
+	// ============================================================================
+
+	bool InputManager::IsActionDown(const std::string& actionName) const {
+		const uint8_t held = HeldModifiers();
+		for (const KeyBinding& binding : m_KeyMap.GetBindingsFor(actionName))
+			if (Input::IsKeyPressed(binding.Key) && (held & binding.Modifiers) == binding.Modifiers) return true;
+		return false;
 	}
 
 	bool InputManager::IsActionPressed(const std::string& actionName) const {
 		auto it = m_ActionStates.find(actionName);
 		return it != m_ActionStates.end() && it->second.IsPressed;
-	}
-
-	bool InputManager::IsActionJustPressed(const std::string& actionName) const {
-		auto it = m_ActionStates.find(actionName);
-		return it != m_ActionStates.end() && it->second.JustPressed();
-	}
-
-	bool InputManager::IsActionJustReleased(const std::string& actionName) const {
-		auto it = m_ActionStates.find(actionName);
-		return it != m_ActionStates.end() && it->second.JustReleased();
-	}
-
-	const ActionState* InputManager::GetActionState(const std::string& actionName) const {
-		auto it = m_ActionStates.find(actionName);
-		return it != m_ActionStates.end() ? &it->second : nullptr;
-	}
-
-	void InputManager::RegisterDefaultActions() {
-		LNX_LOG_INFO("Registering default engine actions...");
-
-		auto& registry = ActionRegistry::Get();
-
-		// Note: These are placeholder actions that can be overridden by EditorLayer
-		// The actual functionality is implemented in EditorLayer callbacks
-
-		// Camera actions (registered but not implemented here - EditorCamera handles them)
-		registry.Register("Camera.MoveForward", CreateRef<FunctionAction>(
-			"Camera.MoveForward", ActionContext::Held,
-			[](const ActionState&) { /* Handled by EditorCamera */ },
-			"Move camera forward"
-		));
-
-		registry.Register("Camera.MoveBackward", CreateRef<FunctionAction>(
-			"Camera.MoveBackward", ActionContext::Held,
-			[](const ActionState&) { /* Handled by EditorCamera */ },
-			"Move camera backward"
-		));
-
-		registry.Register("Camera.MoveLeft", CreateRef<FunctionAction>(
-			"Camera.MoveLeft", ActionContext::Held,
-			[](const ActionState&) { /* Handled by EditorCamera */ },
-			"Move camera left"
-		));
-
-		registry.Register("Camera.MoveRight", CreateRef<FunctionAction>(
-			"Camera.MoveRight", ActionContext::Held,
-			[](const ActionState&) { /* Handled by EditorCamera */ },
-			"Move camera right"
-		));
-
-		registry.Register("Camera.MoveUp", CreateRef<FunctionAction>(
-			"Camera.MoveUp", ActionContext::Held,
-			[](const ActionState&) { /* Handled by EditorCamera */ },
-			"Move camera up"
-		));
-
-		registry.Register("Camera.MoveDown", CreateRef<FunctionAction>(
-			"Camera.MoveDown", ActionContext::Held,
-			[](const ActionState&) { /* Handled by EditorCamera */ },
-			"Move camera down"
-		));
-
-		// Editor operations (will be overridden by EditorLayer)
-		registry.Register("Editor.SaveScene", CreateRef<FunctionAction>(
-			"Editor.SaveScene", ActionContext::Pressed,
-			[](const ActionState&) { LNX_LOG_WARN("SaveScene action not implemented"); },
-			"Save current scene", true
-		));
-
-		registry.Register("Editor.OpenScene", CreateRef<FunctionAction>(
-			"Editor.OpenScene", ActionContext::Pressed,
-			[](const ActionState&) { LNX_LOG_WARN("OpenScene action not implemented"); },
-			"Open scene", true
-		));
-
-		registry.Register("Editor.NewScene", CreateRef<FunctionAction>(
-			"Editor.NewScene", ActionContext::Pressed,
-			[](const ActionState&) { LNX_LOG_WARN("NewScene action not implemented"); },
-			"Create new scene", true
-		));
-
-		registry.Register("Editor.PlayScene", CreateRef<FunctionAction>(
-			"Editor.PlayScene", ActionContext::Pressed,
-			[](const ActionState&) { LNX_LOG_WARN("PlayScene action not implemented"); },
-			"Play scene", true
-		));
-
-		registry.Register("Editor.DuplicateEntity", CreateRef<FunctionAction>(
-			"Editor.DuplicateEntity", ActionContext::Pressed,
-			[](const ActionState&) { LNX_LOG_WARN("DuplicateEntity action not implemented"); },
-			"Duplicate selected entity", true
-		));
-
-		// Gizmo operations
-		registry.Register("Gizmo.None", CreateRef<FunctionAction>(
-			"Gizmo.None", ActionContext::Pressed,
-			[](const ActionState&) { /* Handled by EditorLayer */ },
-			"Deselect gizmo", false
-		));
-
-		registry.Register("Gizmo.Translate", CreateRef<FunctionAction>(
-			"Gizmo.Translate", ActionContext::Pressed,
-			[](const ActionState&) { /* Handled by EditorLayer */ },
-			"Translate gizmo", false
-		));
-
-		registry.Register("Gizmo.Rotate", CreateRef<FunctionAction>(
-			"Gizmo.Rotate", ActionContext::Pressed,
-			[](const ActionState&) { /* Handled by EditorLayer */ },
-			"Rotate gizmo", false
-		));
-
-		registry.Register("Gizmo.Scale", CreateRef<FunctionAction>(
-			"Gizmo.Scale", ActionContext::Pressed,
-			[](const ActionState&) { /* Handled by EditorLayer */ },
-			"Scale gizmo", false
-		));
-
-		// Debug commands
-		registry.Register("Debug.ToggleStats", CreateRef<FunctionAction>(
-			"Debug.ToggleStats", ActionContext::Pressed,
-			[](const ActionState&) { /* Handled by StatsPanel */ },
-			"Toggle stats panel"
-		));
-
-		registry.Register("Debug.ToggleColliders", CreateRef<FunctionAction>(
-			"Debug.ToggleColliders", ActionContext::Pressed,
-			[](const ActionState&) { /* Handled by SettingsPanel */ },
-			"Toggle collider visualization"
-		));
-
-		registry.Register("Debug.ToggleConsole", CreateRef<FunctionAction>(
-			"Debug.ToggleConsole", ActionContext::Pressed,
-			[](const ActionState&) { /* Handled by ConsolePanel */ },
-			"Toggle console panel"
-		));
-		
-		// Preferences
-		registry.Register("Preferences.InputSettings", CreateRef<FunctionAction>(
-			"Preferences.InputSettings", ActionContext::Pressed,
-			[](const ActionState&) { LNX_LOG_WARN("InputSettings action not implemented"); },
-			"Open input settings", true
-		));
-
-		LNX_LOG_INFO("Registered {0} default actions", registry.GetActionCount());
-	}
-
-	// ? Global save/load functions (editor-wide, not per-project)
-	bool InputManager::SaveBindings() {
-		std::filesystem::path configPath = InputConfig::GetEditorConfigPath();
-		
-		// Ensure directory exists
-		std::filesystem::path configDir = configPath.parent_path();
-		if (!std::filesystem::exists(configDir)) {
-			std::filesystem::create_directories(configDir);
-		}
-
-		if (InputConfig::Save(m_KeyMap, configPath)) {
-			LNX_LOG_INFO("Saved {0} global input bindings to: {1}", m_KeyMap.GetBindingCount(), configPath.string());
-			return true;
-		}
-		
-		LNX_LOG_ERROR("Failed to save global input bindings");
-		return false;
-	}
-
-	bool InputManager::LoadBindings() {
-		std::filesystem::path configPath = InputConfig::GetEditorConfigPath();
-		
-		if (!std::filesystem::exists(configPath)) {
-			LNX_LOG_WARN("No global input bindings found at: {0}", configPath.string());
-			return false;
-		}
-
-		m_KeyMap.Clear();
-		m_ActionStates.clear();
-
-		if (InputConfig::Load(m_KeyMap, configPath)) {
-			LNX_LOG_INFO("Loaded {0} global input bindings from: {1}", m_KeyMap.GetBindingCount(), configPath.string());
-			return true;
-		}
-
-		LNX_LOG_ERROR("Failed to load global input bindings");
-		return false;
 	}
 
 } // namespace Lunex

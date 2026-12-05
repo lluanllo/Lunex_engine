@@ -1,18 +1,15 @@
 /**
  * @file InputSettingsPanel.cpp
- * @brief Input Settings Panel - Migrated to Lunex UI Framework
- * 
- * Features:
- * - Visual key binding list with inline remapping
- * - Click on key to remap (shows "..." during capture)
- * - Search/filter actions
- * - Save/Load bindings
- * - Reset to defaults
+ * @brief Input Settings: every action of the engine grouped by the place it works in (its
+ * scope), with its keys. Click a key to remap it, right click to restore its default or leave it
+ * without keys; keys shared with another action of the same place show as a conflict.
  */
 
+#include "stpch.h"
 #include "InputSettingsPanel.h"
 #include "Core/Input.h"
 #include "Log/Log.h"
+#include "UI/Input/ImGuiKeyCodes.h"
 
 // Lunex UI Framework
 #include "../UI/UICore.h"
@@ -38,93 +35,6 @@ namespace Lunex {
 		inline UI::Color CaptureText()     { return UI::Color(1.0f, 1.0f, 1.0f, 1.0f); }
 		inline UI::Color CategoryText()    { return UI::Colors::Primary(); }
 		inline UI::Color TableHeader()     { return UI::Color(0.107f, 0.107f, 0.107f, 1.0f); }
-	}
-
-	// ============================================================================
-	// HELPER: ImGuiKey to KeyCode conversion
-	// ============================================================================
-	
-	namespace {
-		KeyCode ImGuiKeyToKeyCode(ImGuiKey key) {
-			switch (key) {
-				case ImGuiKey_Space: return Key::Space;
-				case ImGuiKey_Apostrophe: return Key::Apostrophe;
-				case ImGuiKey_Comma: return Key::Comma;
-				case ImGuiKey_Minus: return Key::Minus;
-				case ImGuiKey_Period: return Key::Period;
-				case ImGuiKey_Slash: return Key::Slash;
-				case ImGuiKey_0: return Key::D0;
-				case ImGuiKey_1: return Key::D1;
-				case ImGuiKey_2: return Key::D2;
-				case ImGuiKey_3: return Key::D3;
-				case ImGuiKey_4: return Key::D4;
-				case ImGuiKey_5: return Key::D5;
-				case ImGuiKey_6: return Key::D6;
-				case ImGuiKey_7: return Key::D7;
-				case ImGuiKey_8: return Key::D8;
-				case ImGuiKey_9: return Key::D9;
-				case ImGuiKey_A: return Key::A;
-				case ImGuiKey_B: return Key::B;
-				case ImGuiKey_C: return Key::C;
-				case ImGuiKey_D: return Key::D;
-				case ImGuiKey_E: return Key::E;
-				case ImGuiKey_F: return Key::F;
-				case ImGuiKey_G: return Key::G;
-				case ImGuiKey_H: return Key::H;
-				case ImGuiKey_I: return Key::I;
-				case ImGuiKey_J: return Key::J;
-				case ImGuiKey_K: return Key::K;
-				case ImGuiKey_L: return Key::L;
-				case ImGuiKey_M: return Key::M;
-				case ImGuiKey_N: return Key::N;
-				case ImGuiKey_O: return Key::O;
-				case ImGuiKey_P: return Key::P;
-				case ImGuiKey_Q: return Key::Q;
-				case ImGuiKey_R: return Key::R;
-				case ImGuiKey_S: return Key::S;
-				case ImGuiKey_T: return Key::T;
-				case ImGuiKey_U: return Key::U;
-				case ImGuiKey_V: return Key::V;
-				case ImGuiKey_W: return Key::W;
-				case ImGuiKey_X: return Key::X;
-				case ImGuiKey_Y: return Key::Y;
-				case ImGuiKey_Z: return Key::Z;
-				case ImGuiKey_F1: return Key::F1;
-				case ImGuiKey_F2: return Key::F2;
-				case ImGuiKey_F3: return Key::F3;
-				case ImGuiKey_F4: return Key::F4;
-				case ImGuiKey_F5: return Key::F5;
-				case ImGuiKey_F6: return Key::F6;
-				case ImGuiKey_F7: return Key::F7;
-				case ImGuiKey_F8: return Key::F8;
-				case ImGuiKey_F9: return Key::F9;
-				case ImGuiKey_F10: return Key::F10;
-				case ImGuiKey_F11: return Key::F11;
-				case ImGuiKey_F12: return Key::F12;
-				case ImGuiKey_Escape: return Key::Escape;
-				case ImGuiKey_Enter: return Key::Enter;
-				case ImGuiKey_Tab: return Key::Tab;
-				case ImGuiKey_Backspace: return Key::Backspace;
-				case ImGuiKey_Insert: return Key::Insert;
-				case ImGuiKey_Delete: return Key::Delete;
-				case ImGuiKey_RightArrow: return Key::Right;
-				case ImGuiKey_LeftArrow: return Key::Left;
-				case ImGuiKey_DownArrow: return Key::Down;
-				case ImGuiKey_UpArrow: return Key::Up;
-				case ImGuiKey_PageUp: return Key::PageUp;
-				case ImGuiKey_PageDown: return Key::PageDown;
-				case ImGuiKey_Home: return Key::Home;
-				case ImGuiKey_End: return Key::End;
-				case ImGuiKey_LeftShift: return Key::LeftShift;
-				case ImGuiKey_LeftCtrl: return Key::LeftControl;
-				case ImGuiKey_LeftAlt: return Key::LeftAlt;
-				case ImGuiKey_RightShift: return Key::RightShift;
-				case ImGuiKey_RightCtrl: return Key::RightControl;
-				case ImGuiKey_RightAlt: return Key::RightAlt;
-				case ImGuiKey_GraveAccent: return Key::GraveAccent;
-				default: return Key::Space;
-			}
-		}
 	}
 
 	// ============================================================================
@@ -273,18 +183,14 @@ namespace Lunex {
 						}
 					}
 
-					// Extract category
-					std::string category = "Other";
-					size_t dotPos = actionName.find('.');
-					if (dotPos != std::string::npos) {
-						category = actionName.substr(0, dotPos);
-					}
-					
+					// Grouped by the place the action works in; Global first
+					const std::string category = action->GetScope() == InputScope::Global ? " Global" : action->GetScope();
 					groupedActions[category].push_back({actionName, action});
 				}
 
-				// Render grouped actions
-				for (const auto& [category, actions] : groupedActions) {
+				// Render grouped actions (sorted by name inside a group)
+				for (auto& [category, actions] : groupedActions) {
+					std::sort(actions.begin(), actions.end(), [](const auto& a, const auto& b) { return a.first < b.first; });
 					// Category header row
 					ImGui::TableNextRow();
 					ImGui::TableNextColumn();
@@ -292,7 +198,7 @@ namespace Lunex {
 					{
 						ScopedColor categoryColor(ImGuiCol_Text, InputSettingsStyle::CategoryText());
 						ImGui::SetWindowFontScale(1.1f);
-						Text("%s", category.c_str());
+						Text("%s", category.c_str() + (category[0] == ' ' ? 1 : 0));
 						ImGui::SetWindowFontScale(1.0f);
 					}
 
@@ -329,7 +235,7 @@ namespace Lunex {
 		
 		TextStyled(
 			"Total: " + std::to_string(registry.GetActionCount()) + " actions  |  " +
-			std::to_string(keyMap.GetBindingCount()) + " bindings  |  Tip: Press Ctrl+K to open this panel",
+			std::to_string(keyMap.GetBindingCount()) + " bindings  |  Right click a key: default / no key  |  A place's own keys win over Global ones",
 			TextVariant::Muted
 		);
 	}
@@ -364,6 +270,8 @@ namespace Lunex {
 			buttonColor = InputSettingsStyle::KeyBg();
 			textColor = InputSettingsStyle::KeyText();
 		}
+		const std::vector<std::string> conflicts = InputManager::Get().GetConflicts(actionName);
+		if (!conflicts.empty() && !isCapturing) textColor = Colors::Warning();
 
 		// Render button or static text
 		if (action->IsRemappable()) {
@@ -381,7 +289,14 @@ namespace Lunex {
 			}
 			
 			if (IsItemHovered()) {
-				SetTooltip("Click to remap this binding");
+				std::string tip = "Click to remap, right click for more";
+				for (const std::string& other : conflicts) tip += "\nSame key as " + other;
+				SetTooltip(tip.c_str());
+			}
+			if (ImGui::BeginPopupContextItem("##BindingMenu")) {
+				if (ImGui::MenuItem("Reset to default")) InputManager::Get().ResetAction(actionName);
+				if (ImGui::MenuItem("No key")) InputManager::Get().ClearKeys(actionName);
+				ImGui::EndPopup();
 			}
 
 			// Key capture logic
@@ -400,32 +315,14 @@ namespace Lunex {
 	// ============================================================================
 
 	void InputSettingsPanel::CaptureKeyPress(const std::string& actionName) {
-		ImGuiIO& io = ImGui::GetIO();
-		
+		// Escape alone cancels; a modifier alone waits for the key it modifies
 		for (int key = ImGuiKey_NamedKey_BEGIN; key < ImGuiKey_NamedKey_END; key++) {
-			ImGuiKey imguiKey = (ImGuiKey)key;
-			
-			// Skip modifier keys
-			if (imguiKey == ImGuiKey_LeftCtrl || imguiKey == ImGuiKey_RightCtrl ||
-				imguiKey == ImGuiKey_LeftShift || imguiKey == ImGuiKey_RightShift ||
-				imguiKey == ImGuiKey_LeftAlt || imguiKey == ImGuiKey_RightAlt ||
-				imguiKey == ImGuiKey_LeftSuper || imguiKey == ImGuiKey_RightSuper) {
-				continue;
-			}
-			
-			if (ImGui::IsKeyPressed(imguiKey, false)) {
-				KeyCode capturedKey = ImGuiKeyToKeyCode(imguiKey);
-
-				// Capture modifiers
-				uint8_t capturedModifiers = KeyModifiers::None;
-				if (io.KeyCtrl)  capturedModifiers |= KeyModifiers::Ctrl;
-				if (io.KeyShift) capturedModifiers |= KeyModifiers::Shift;
-				if (io.KeyAlt)   capturedModifiers |= KeyModifiers::Alt;
-				if (io.KeySuper) capturedModifiers |= KeyModifiers::Super;
-
-				ApplyRemap(actionName, capturedKey, capturedModifiers);
-				break;
-			}
+			const ImGuiKey imguiKey = static_cast<ImGuiKey>(key);
+			if (UI::IsModifierKey(imguiKey) || !ImGui::IsKeyPressed(imguiKey, false)) continue;
+			const uint8_t modifiers = UI::HeldModifiers();
+			if (imguiKey == ImGuiKey_Escape && modifiers == KeyModifiers::None) { CancelRemap(); return; }
+			if (const std::optional<KeyCode> captured = UI::ToKeyCode(imguiKey)) ApplyRemap(actionName, *captured, modifiers);
+			return;
 		}
 	}
 
@@ -502,13 +399,7 @@ namespace Lunex {
 	}
 
 	void InputSettingsPanel::ApplyRemap(const std::string& actionName, KeyCode key, uint8_t modifiers) {
-		auto& keyMap = InputManager::Get().GetKeyMap();
-
-		// Remove existing binding for this action
-		keyMap.UnbindAction(actionName);
-
-		// Add new binding
-		keyMap.Bind(key, modifiers, actionName);
+		InputManager::Get().SetKey(actionName, { key, modifiers });
 
 		LNX_LOG_INFO("Remapped '{0}' to {1}", actionName, 
 			KeyBinding(key, modifiers, "").ToString());
@@ -546,13 +437,13 @@ namespace Lunex {
 	}
 
 	std::string InputSettingsPanel::GetKeyNameForAction(const std::string& actionName) {
-		auto& keyMap = InputManager::Get().GetKeyMap();
-		auto bindings = keyMap.GetBindingsFor(actionName);
-
-		if (bindings.empty())
-			return "";
-
-		return bindings[0].ToString();
+		std::vector<KeyBinding> bindings = InputManager::Get().GetKeyMap().GetBindingsFor(actionName);
+		std::sort(bindings.begin(), bindings.end(), [](const KeyBinding& a, const KeyBinding& b) {
+			return a.Modifiers != b.Modifiers ? a.Modifiers < b.Modifiers : a.Key < b.Key;
+		});
+		std::string text;
+		for (const KeyBinding& binding : bindings) text += (text.empty() ? "" : ", ") + binding.ToString();
+		return text;
 	}
 
 } // namespace Lunex

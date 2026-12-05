@@ -1,25 +1,29 @@
 #pragma once
 
 #include "Core/Core.h"
+#include "Core/Timestep.h"
 #include "Input/Action.h"
 #include "Input/ActionRegistry.h"
+#include "Input/InputScope.h"
 #include "Input/KeyMap.h"
-#include "Input/InputConfig.h"
-#include "Core/Timestep.h"
+
+#include <set>
+#include <string>
 #include <unordered_map>
+#include <vector>
 
 namespace Lunex {
 
 	/**
-	 * InputManager - Centralized input handling with action remapping
-	 * 
-	 * Manages:
-	 * - KeyMap for bindings
-	 * - ActionRegistry for actions
-	 * - Action state tracking (pressed, held, released)
-	 * - Config file persistence
-	 * 
-	 * Singleton pattern for global access.
+	 * InputManager - Keys to actions, for the whole engine
+	 *
+	 * - Actions (ActionRegistry) carry their scope and default keys; Register binds those keys
+	 *   unless the user chose others (or none) in Input Settings.
+	 * - Key events run the actions of the key whose scope is active. When an active scope other
+	 *   than Global binds the key, the Global actions on it stay quiet (see InputScope.h).
+	 * - Polled actions are read by their owner: IsActionDown (raw keyboard, e.g. the fly camera)
+	 *   or the editor's Shortcuts::Pressed (ImGui panels).
+	 * - Bindings persist in one editor-wide file (InputConfig).
 	 */
 	class InputManager {
 	public:
@@ -28,99 +32,47 @@ namespace Lunex {
 			return instance;
 		}
 
-		/**
-		 * Initialize the input system
-		 * - Loads config file
-		 * - Registers default actions
-		 */
+		// Registers the engine's actions and loads the user's bindings
 		void Initialize();
-
-		/**
-		 * Shutdown and cleanup
-		 */
+		// Saves the bindings
 		void Shutdown();
 
-		/**
-		 * Update action states (call every frame)
-		 * @param ts Delta time for held duration tracking
-		 */
+		// Start of a frame: the scopes reported last frame age, Held actions run
 		void Update(Timestep ts);
-
-		/**
-		 * Process key press event
-		 * @param key Key code
-		 * @param modifiers Modifier flags
-		 */
 		void OnKeyPressed(KeyCode key, uint8_t modifiers);
-
-		/**
-		 * Process key release event
-		 * @param key Key code
-		 * @param modifiers Modifier flags
-		 */
 		void OnKeyReleased(KeyCode key, uint8_t modifiers);
 
-		/**
-		 * Bind a key to an action unless the action already has keys (defaults of actions added
-		 * after the user's config was saved). Returns true if it bound it.
-		 */
-		bool BindDefault(KeyCode key, uint8_t modifiers, const std::string& actionName);
-
-		/**
-		 * Get the KeyMap instance
-		 */
-		KeyMap& GetKeyMap() { return m_KeyMap; }
-		const KeyMap& GetKeyMap() const { return m_KeyMap; }
-
-		/**
-		 * Get ActionRegistry instance
-		 */
+		// ---- Actions ----
+		// Adds (or replaces) an action; its default keys are bound when the user has not chosen
+		void Register(Ref<Action> action);
+		Action* FindAction(const std::string& name) const { return ActionRegistry::Get().GetAction(name); }
 		ActionRegistry& GetRegistry() { return ActionRegistry::Get(); }
 
-		/**
-		 * Save bindings to global editor config (assets/InputConfigs)
-		 */
-		bool SaveBindings();
+		// ---- Scopes ----
+		InputScopes& GetScopes() { return m_Scopes; }
+		void ActivateScope(const std::string& scope) { m_Scopes.Activate(scope); }
+		bool IsScopeActive(const std::string& scope) const { return m_Scopes.IsActive(scope); }
+		// The action may react to this chord now: its scope is active and, being Global, no
+		// active scope claims the chord
+		bool CanTrigger(const Action& action, KeyCode key, uint8_t modifiers) const;
 
-		/**
-		 * Load bindings from global editor config (assets/InputConfigs)
-		 */
+		// ---- Bindings (what Input Settings edits) ----
+		KeyMap& GetKeyMap() { return m_KeyMap; }
+		const KeyMap& GetKeyMap() const { return m_KeyMap; }
+		void SetKey(const std::string& action, KeyChord chord);   // replaces its keys
+		void ClearKeys(const std::string& action);                // no keys, also after restarting
+		void ResetAction(const std::string& action);              // its default keys
+		void ResetToDefaults();                                   // every action, then saves
+		// Other actions on the same keys that can be active at the same time (same scope)
+		std::vector<std::string> GetConflicts(const std::string& action) const;
+		bool SaveBindings();
 		bool LoadBindings();
 
-		/**
-		 * Reset to default bindings (uses ResetToDefaults then saves)
-		 */
-		void ResetToDefaults();
-
-		/**
-		 * Get config file path
-		 */
-		std::filesystem::path GetConfigPath() const { return m_ConfigPath; }
-
-		/**
-		 * Set config file path
-		 */
-		void SetConfigPath(const std::filesystem::path& path) { m_ConfigPath = path; }
-
-		/**
-		 * Check if an action is currently pressed
-		 */
+		// ---- State ----
+		// A key of the action is held now with its modifiers (raw keyboard, any scope)
+		bool IsActionDown(const std::string& actionName) const;
+		// Pressed by key events and not released yet
 		bool IsActionPressed(const std::string& actionName) const;
-
-		/**
-		 * Check if an action was just pressed this frame
-		 */
-		bool IsActionJustPressed(const std::string& actionName) const;
-
-		/**
-		 * Check if an action was just released this frame
-		 */
-		bool IsActionJustReleased(const std::string& actionName) const;
-
-		/**
-		 * Get action state
-		 */
-		const ActionState* GetActionState(const std::string& actionName) const;
 
 	private:
 		InputManager() = default;
@@ -128,20 +80,17 @@ namespace Lunex {
 		InputManager(const InputManager&) = delete;
 		InputManager& operator=(const InputManager&) = delete;
 
-		/**
-		 * Register default engine actions
-		 */
-		void RegisterDefaultActions();
-
-		/**
-		 * Execute an action with given state
-		 */
-		void ExecuteAction(const std::string& actionName, const ActionState& state);
+		void RegisterEngineActions();
+		void BindDefaults(const Action& action);
+		void BindMissingDefaults();
+		// Actions of the chord that may react now (scope rules applied)
+		std::vector<Action*> ActionsFor(KeyCode key, uint8_t modifiers) const;
 
 	private:
 		KeyMap m_KeyMap;
+		std::set<std::string> m_Unbound;   // left without keys on purpose
+		InputScopes m_Scopes;
 		std::unordered_map<std::string, ActionState> m_ActionStates;
-		std::filesystem::path m_ConfigPath = "Config/InputBindings.yaml";
 		bool m_Initialized = false;
 	};
 

@@ -17,6 +17,8 @@
 #include <imgui.h>
 
 #include <chrono>
+#include "UI/Input/Shortcuts.h"
+#include "UI/Input/ShortcutScopes.h"
 
 namespace Lunex {
 
@@ -170,8 +172,8 @@ namespace Lunex {
 		const bool visible = ImGui::Begin(title.c_str(), &open, ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse | ImGuiWindowFlags_NoCollapse);
 		ImGui::PopStyleVar();
 		if (visible) {
-			if (ImGui::IsWindowFocused(ImGuiFocusedFlags_RootAndChildWindows) && ImGui::GetIO().KeyCtrl && ImGui::IsKeyPressed(ImGuiKey_S, false))
-				Save();
+			Shortcuts::ActivateIfFocused(ShortcutScope::BlueprintEditor);
+			if (Shortcuts::Pressed("BlueprintEditor.Save")) Save();
 
 			DrawToolbar();
 
