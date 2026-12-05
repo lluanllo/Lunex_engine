@@ -1,5 +1,6 @@
 ﻿#include "stpch.h"
 #include "Scene.h"
+#include "Math/Math.h"
 
 #include "Components.h"
 #include "ScriptableEntity.h"
@@ -381,53 +382,36 @@ namespace Lunex {
 		}
 	}
 
-	void Scene::DuplicateEntity(Entity entity) {
+	Entity Scene::DuplicateEntity(Entity entity) {
 		if (!entity)
-			return;
-			
-		Entity newEntity = CreateEntity(entity.GetName());
-		CopyComponentIfExists(AllComponents{}, newEntity, entity);
-		
-		// Clear relationship on duplicated entity
-		if (newEntity.HasComponent<RelationshipComponent>()) {
-			newEntity.GetComponent<RelationshipComponent>() = RelationshipComponent{};
-		}
-		
-		// Recursively duplicate children
-		if (entity.HasComponent<RelationshipComponent>()) {
-			auto& rel = entity.GetComponent<RelationshipComponent>();
-			for (UUID childUUID : rel.ChildrenIDs) {
-				Entity child = GetEntityByUUID(childUUID);
-				if (child) {
-					DuplicateEntityWithParent(child, newEntity);
-				}
-			}
-		}
+			return {};
+		return DuplicateEntityWithParent(entity, GetParent(entity));
 	}
-	
-	void Scene::DuplicateEntityWithParent(Entity entity, Entity newParent) {
+
+	Entity Scene::DuplicateEntityWithParent(Entity entity, Entity newParent) {
 		if (!entity)
-			return;
-			
+			return {};
+
 		Entity newEntity = CreateEntity(entity.GetName());
 		CopyComponentIfExists(AllComponents{}, newEntity, entity);
-		
-		// Clear and set new parent
-		if (newEntity.HasComponent<RelationshipComponent>()) {
+		if (newEntity.HasComponent<RelationshipComponent>())
 			newEntity.GetComponent<RelationshipComponent>() = RelationshipComponent{};
+
+		// Same place under the (new) parent: SetParent keeps world positions, the copy keeps the local one
+		if (newParent) {
+			const TransformComponent local = newEntity.GetComponent<TransformComponent>();
+			SetParent(newEntity, newParent);
+			newEntity.GetComponent<TransformComponent>() = local;
 		}
-		SetParent(newEntity, newParent);
-		
-		// Recursively duplicate children
+
+		// Children (copied first: the list changes while they are duplicated)
 		if (entity.HasComponent<RelationshipComponent>()) {
-			auto& rel = entity.GetComponent<RelationshipComponent>();
-			for (UUID childUUID : rel.ChildrenIDs) {
-				Entity child = GetEntityByUUID(childUUID);
-				if (child) {
+			const std::vector<UUID> children = entity.GetComponent<RelationshipComponent>().ChildrenIDs;
+			for (UUID childUUID : children)
+				if (Entity child = GetEntityByUUID(childUUID))
 					DuplicateEntityWithParent(child, newEntity);
-				}
-			}
 		}
+		return newEntity;
 	}
 
 	// ========================================
@@ -738,6 +722,19 @@ namespace Lunex {
 		}
 		
 		return localTransform;
+	}
+
+	void Scene::SetWorldTransform(Entity entity, const glm::mat4& world) {
+		if (!entity || !entity.HasComponent<TransformComponent>()) return;
+		glm::vec3 translation, rotation, scale;
+		if (!Math::DecomposeTransform(world, translation, rotation, scale)) return;
+		// Children inherit the position of their parent only (see GetWorldTransform)
+		Entity parent = GetParent(entity);
+		if (parent && parent.HasComponent<TransformComponent>()) translation -= glm::vec3(GetWorldTransform(parent)[3]);
+		auto& tc = entity.GetComponent<TransformComponent>();
+		tc.Translation = translation;
+		tc.Rotation = rotation;
+		tc.Scale = scale;
 	}
 
 } // namespace Lunex

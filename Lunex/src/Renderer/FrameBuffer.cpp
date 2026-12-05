@@ -97,6 +97,16 @@ namespace Lunex {
 		return -1;
 	}
 	
+	std::vector<int> Framebuffer::ReadIntegers(uint32_t attachmentIndex, int x, int y, int width, int height) {
+		const int x0 = std::max(x, 0), y0 = std::max(y, 0);
+		const int x1 = std::min(x + width, static_cast<int>(m_Specification.Width)), y1 = std::min(y + height, static_cast<int>(m_Specification.Height));
+		std::vector<int> values;
+		if (!m_RHIFramebuffer || x1 <= x0 || y1 <= y0) return values;
+		values.resize(static_cast<size_t>(x1 - x0) * static_cast<size_t>(y1 - y0), -1);
+		m_RHIFramebuffer->ReadIntegers(attachmentIndex, x0, y0, static_cast<uint32_t>(x1 - x0), static_cast<uint32_t>(y1 - y0), values.data());
+		return values;
+	}
+
 	void Framebuffer::ClearAttachment(uint32_t attachmentIndex, int value) {
 		if (m_RHIFramebuffer) {
 			m_RHIFramebuffer->ClearAttachment(attachmentIndex, value);

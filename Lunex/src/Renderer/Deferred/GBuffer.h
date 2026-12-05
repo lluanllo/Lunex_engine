@@ -80,6 +80,8 @@ namespace Lunex {
 		 * @brief Read entity ID at pixel position (for picking)
 		 */
 		int ReadEntityID(int x, int y);
+		// Entity IDs of a rectangle (box selection)
+		std::vector<int> ReadEntityIDs(int x, int y, int width, int height);
 
 		/**
 		 * @brief Get the OpenGL texture ID for a specific attachment (for sampling in lighting pass)

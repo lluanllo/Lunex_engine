@@ -651,6 +651,16 @@ layout(location = 0) out vec4 oMask;
 void main() { oMask = vec4(1.0); }
 )GLSL";
 
+		// Wireframe view. P.Material: bit 0 selected, bit 1 see-through (wires only, light on dark)
+		const char* kWireFS = R"GLSL(
+layout(location = 0) out vec4 oColor;
+void main() {
+	if ((P.Material & 1) != 0) oColor = vec4(1.0, 0.62, 0.2, 1.0);
+	else if ((P.Material & 2) != 0) oColor = vec4(0.78, 0.78, 0.8, 0.9);
+	else oColor = vec4(0.02, 0.02, 0.02, 0.55);
+}
+)GLSL";
+
 		// Selection outline: 2 px edge around the mask
 		const char* kOutlineFS = R"GLSL(
 layout(location = 0) in vec2 vNDC;
@@ -1326,6 +1336,8 @@ void main() {
 			VkDescriptorSet Set0 = VK_NULL_HANDLE, GraphSet = VK_NULL_HANDLE;
 			Buffer Readback;
 			bool ReadbackPending = false;
+			Buffer RegionReadback;             // entity IDs of a box selection (grows on demand)
+			glm::ivec4 RegionPending{ 0 };     // rectangle copied into it (width 0 = none)
 			bool TimestampsPending = false;
 		};
 
@@ -1354,6 +1366,7 @@ void main() {
 			VkPipeline MeshPipe = VK_NULL_HANDLE, SkinnedPipe = VK_NULL_HANDLE, SkyPipe = VK_NULL_HANDLE, GridPipe = VK_NULL_HANDLE;
 			VkPipeline ShadowPipe = VK_NULL_HANDLE, ShadowSkinnedPipe = VK_NULL_HANDLE, OutlinePipe = VK_NULL_HANDLE;
 			VkPipeline MaskPipe = VK_NULL_HANDLE, MaskSkinnedPipe = VK_NULL_HANDLE;
+			VkPipeline WirePipes[2][2] = {};   // [skinned][see-through]
 			VkPipeline BloomDownPipe = VK_NULL_HANDLE, BloomUpPipe = VK_NULL_HANDLE, CompositePipe = VK_NULL_HANDLE;
 			VkPipeline SSRPipe = VK_NULL_HANDLE, SSRApplyPipe = VK_NULL_HANDLE;
 			VkPipeline SSGIPipe = VK_NULL_HANDLE, SSGIApplyPipe = VK_NULL_HANDLE, FlarePipe = VK_NULL_HANDLE;
@@ -1420,6 +1433,8 @@ void main() {
 			bool DepthBias = false;
 			bool ClipControl = false;          // GL clip space z in [-1, 1]
 			bool DynamicLineWidth = false;
+			bool Wireframe = false;            // polygons as lines
+			float DepthBiasSign = 1.0f;        // -1: pulled towards the camera (wires over their own surface)
 			VkCullModeFlags Cull = VK_CULL_MODE_NONE;
 			VkPipelineLayout Layout = VK_NULL_HANDLE;
 		};
@@ -1497,7 +1512,7 @@ void main() {
 			if (ctx.HasDepthClipControl() && d.ClipControl) vp.pNext = &clip;
 
 			VkPipelineRasterizationStateCreateInfo rs{ VK_STRUCTURE_TYPE_PIPELINE_RASTERIZATION_STATE_CREATE_INFO };
-			rs.polygonMode = VK_POLYGON_MODE_FILL;
+			rs.polygonMode = d.Wireframe ? VK_POLYGON_MODE_LINE : VK_POLYGON_MODE_FILL;
 			rs.cullMode = d.Cull;                // double sided like the deferred path (blended glass: two passes)
 			// Same rows as GL (positive viewport) but Vulkan's area formula has the opposite sign:
 			// GL's counter-clockwise front faces are clockwise here
@@ -1505,8 +1520,8 @@ void main() {
 			rs.lineWidth = 1.0f;
 			if (d.DepthBias) {
 				rs.depthBiasEnable = VK_TRUE;
-				rs.depthBiasConstantFactor = 1.5f;
-				rs.depthBiasSlopeFactor = 2.0f;
+				rs.depthBiasConstantFactor = 1.5f * d.DepthBiasSign;
+				rs.depthBiasSlopeFactor = 2.0f * d.DepthBiasSign;
 			}
 			VkPipelineMultisampleStateCreateInfo ms{ VK_STRUCTURE_TYPE_PIPELINE_MULTISAMPLE_STATE_CREATE_INFO };
 			ms.rasterizationSamples = VK_SAMPLE_COUNT_1_BIT;
@@ -1700,6 +1715,7 @@ void main() {
 			VkShaderModule maskVS = Module(Compile(common + kShadowVS, shaderc_vertex_shader, "mask.vert", { "MASK" }));
 			VkShaderModule maskSkinVS = Module(Compile(common + kShadowVS, shaderc_vertex_shader, "mask_skinned.vert", { "SKINNED", "MASK" }));
 			VkShaderModule maskFS = Module(Compile(common + kMaskFS, shaderc_fragment_shader, "mask.frag"));
+			VkShaderModule wireFS = ctx.HasFillModeNonSolid() ? Module(Compile(common + kWireFS, shaderc_fragment_shader, "wire.frag")) : VK_NULL_HANDLE;
 			VkShaderModule localVS = Module(Compile(common + kShadowVS, shaderc_vertex_shader, "shadow_local.vert", { "LOCAL" }));
 			VkShaderModule localSkinVS = Module(Compile(common + kShadowVS, shaderc_vertex_shader, "shadow_local_skinned.vert", { "SKINNED", "LOCAL" }));
 			const std::string post = kPostCommon;
@@ -1757,6 +1773,20 @@ void main() {
 				m.ClipControl = true;
 				m.Layout = r.Layout;
 				(s ? r.MaskSkinnedPipe : r.MaskPipe) = CreatePipeline(m);
+
+				// Wireframe view: over the image (depth tested, pulled forward) or see-through
+				for (int xray = 0; wireFS && xray < 2; xray++) {
+					PipelineDesc w = LDRPass(m.VS, wireFS);
+					w.Input = d.Input;
+					w.Wireframe = true;
+					w.BlendMode = Blend::Alpha;
+					w.DepthTest = xray == 0;
+					w.DepthCompare = VK_COMPARE_OP_LESS_OR_EQUAL;
+					w.DepthBias = xray == 0;
+					w.DepthBiasSign = -1.0f;
+					w.ClipControl = true;
+					r.WirePipes[s][xray] = CreatePipeline(w);
+				}
 
 				PipelineDesc local = d;
 				local.VS = s ? localSkinVS : localVS;
@@ -1842,6 +1872,7 @@ void main() {
 				for (VkShaderModule m : { ssrFS, applyFS, giFS, flareFS }) if (m) vkDestroyShaderModule(dev, m, nullptr);
 			}
 			for (VkShaderModule m : { localVS, localSkinVS }) if (m) vkDestroyShaderModule(dev, m, nullptr);
+			if (wireFS) vkDestroyShaderModule(dev, wireFS, nullptr);
 			for (VkShaderModule m : { meshFS, fullVS, skyFS, gridFS, shadowVS, shadowSkinVS, outlineFS, maskVS, maskSkinVS, maskFS, postVS, bloomDownFS, bloomUpFS, compositeFS })
 				vkDestroyShaderModule(dev, m, nullptr);
 			for (VkPipeline p : { r.MeshPipe, r.SkinnedPipe, r.SkyPipe, r.GridPipe, r.OutlinePipe, r.ShadowPipe, r.ShadowSkinnedPipe, r.MaskPipe, r.MaskSkinnedPipe,
@@ -2714,6 +2745,18 @@ void main() {
 			if (mainView) std::memcpy(&m_PickedEntity, fr.Readback.Memory.Mapped, sizeof(int));
 			fr.ReadbackPending = false;
 		}
+		if (fr.RegionPending.z > 0) {
+			if (mainView) {
+				const int* ids = static_cast<const int*>(fr.RegionReadback.Memory.Mapped);
+				std::vector<int> found(ids, ids + static_cast<size_t>(fr.RegionPending.z) * static_cast<size_t>(fr.RegionPending.w));
+				std::sort(found.begin(), found.end());
+				found.erase(std::unique(found.begin(), found.end()), found.end());
+				found.erase(std::remove(found.begin(), found.end(), -1), found.end());
+				m_PickedRegion = std::move(found);
+				m_PickedRegionReady = true;
+			}
+			fr.RegionPending = glm::ivec4(0);
+		}
 
 		EnsureTargets(vt, W, H);
 		UpdateEnvironment();
@@ -2721,7 +2764,7 @@ void main() {
 		const PostProcessConfig& settings = PostProcessRenderer::GetConfig();
 		VulkanPathTracer& tracer = VulkanPathTracer::Get();
 		const bool pathTrace = view.ViewID < kPreviewFirstView && view.PostProcess && r.PresentPipe &&
-			RenderPipelineRegistry::GetActive()->GetType() == RenderEngineType::PathTracer && tracer.Prepare();
+			RenderPipelineRegistry::GetActive()->GetType() == RenderEngineType::PathTracer && view.Wireframe != 2 && tracer.Prepare();
 		if (pathTrace && r.EnvLumDirty) {
 			r.EnvLumDirty = false;
 			tracer.SetEnvironment(r.EnvLuminance.empty() ? 0 : r.EnvLumW, r.EnvLumH, r.EnvLuminance);
@@ -3714,6 +3757,31 @@ void main() {
 			vkCmdDraw(cmd, 3, 1, 0, 0);
 		}
 		vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, r.Layout, 0, 1, &fr.Set0, 0, nullptr);
+		// Wireframe view: wires of every mesh (selected ones highlighted); "only wires" hides the image
+		if (view.Wireframe != 0 && r.WirePipes[0][0]) {
+			const int xray = view.Wireframe == 2 ? 1 : 0;
+			if (xray) {
+				VkClearAttachment clear{ VK_IMAGE_ASPECT_COLOR_BIT, 0, {} };
+				clear.clearValue.color = { { 0.17f, 0.17f, 0.18f, 1.0f } };
+				const VkClearRect rect{ { { 0, 0 }, { W, H } }, 0, 1 };
+				vkCmdClearAttachments(cmd, 1, &clear, 1, &rect);
+			}
+			VkPipeline bound = VK_NULL_HANDLE;
+			for (const std::vector<DrawItem>* list : { &draws, &transparent })
+				for (const DrawItem& d : *list) {
+					const VkPipeline pipeline = r.WirePipes[d.Skinned ? 1 : 0][xray];
+					if (!pipeline) continue;
+					if (pipeline != bound) { vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, pipeline); bound = pipeline; }
+					const bool selected = std::find(view.Selected.begin(), view.Selected.end(), d.Entity) != view.Selected.end();
+					PushData push{ d.Model, (selected ? 1 : 0) | (xray ? 2 : 0), d.Entity, d.BoneOffset, d.Skinned ? 1 : 0 };
+					vkCmdPushConstants(cmd, r.Layout, VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT, 0, sizeof(push), &push);
+					VkBuffer vbs[2] = { d.Mesh->Vertices.Handle, d.Mesh->Bones.Handle };
+					VkDeviceSize offsets[2] = { 0, 0 };
+					vkCmdBindVertexBuffers(cmd, 0, d.Skinned ? 2 : 1, vbs, offsets);
+					vkCmdBindIndexBuffer(cmd, d.Mesh->Indices.Handle, 0, VK_INDEX_TYPE_UINT32);
+					vkCmdDrawIndexed(cmd, d.Mesh->IndexCount, 1, 0, 0, 0);
+				}
+		}
 		if (view.DrawGrid) { vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, r.GridPipe); vkCmdDraw(cmd, 3, 1, 0, 0); }
 		if (overlay2D) Draw2D(cmd, fr, m_2DBatches, offsets2D, true, stats);
 		if (anySelected) {
@@ -3739,6 +3807,25 @@ void main() {
 				fr.ReadbackPending = true;
 			}
 			else m_PickedEntity = -1;
+		}
+		// Entities inside a rectangle (box selection), read when this slot comes back
+		if (mainView && view.PickRect.z > 0 && view.PickRect.w > 0) {
+			const int x0 = std::clamp(view.PickRect.x, 0, static_cast<int>(W)), y0 = std::clamp(view.PickRect.y, 0, static_cast<int>(H));
+			const int x1 = std::clamp(view.PickRect.x + view.PickRect.z, 0, static_cast<int>(W)), y1 = std::clamp(view.PickRect.y + view.PickRect.w, 0, static_cast<int>(H));
+			if (x1 > x0 && y1 > y0) {
+				const VkDeviceSize size = static_cast<VkDeviceSize>(x1 - x0) * static_cast<VkDeviceSize>(y1 - y0) * sizeof(int);
+				if (fr.RegionReadback.Size < size) {
+					DestroyBuffer(fr.RegionReadback);
+					fr.RegionReadback = CreateBuffer(size, VK_BUFFER_USAGE_TRANSFER_DST_BIT, VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT);
+				}
+				vt.Entity->Transition(cmd, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL);
+				VkBufferImageCopy copy{};
+				copy.imageSubresource = { VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1 };
+				copy.imageOffset = { x0, y0, 0 };
+				copy.imageExtent = { static_cast<uint32_t>(x1 - x0), static_cast<uint32_t>(y1 - y0), 1 };
+				vkCmdCopyImageToBuffer(cmd, vt.Entity->GetImage(), VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, fr.RegionReadback.Handle, 1, &copy);
+				fr.RegionPending = glm::ivec4(x0, y0, x1 - x0, y1 - y0);
+			}
 		}
 		vt.Output->Transition(cmd, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
 		vt.Entity->Transition(cmd, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);

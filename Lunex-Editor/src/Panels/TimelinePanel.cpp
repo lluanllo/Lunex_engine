@@ -7,6 +7,7 @@
 #include "Resources/Mesh/Model.h"
 
 #include "../UI/UICore.h"
+#include "../UI/Icons/Icons.h"
 
 #include <imgui.h>
 #include <imgui_internal.h>
@@ -122,28 +123,29 @@ namespace Lunex {
 		}
 
 		// Transport buttons (centered look: jump start, play/pause, stop, jump end)
-		auto transport = [&](const char* id, const char* label, const char* tip) {
-			const bool r = ImGui::Button((std::string(label) + "##" + id).c_str(), ImVec2(bh * 1.4f, bh));
-			if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", tip);
+		auto transport = [&](const char* id, UI::Icon icon, const char* tip, bool selected = false) {
+			UI::IconButtonProps props;
+			props.Size = bh;
+			props.Selected = selected;
+			props.Tooltip = tip;
+			const bool pressed = UI::IconButton(id, icon, props);
 			ImGui::SameLine(0, 2);
-			return r;
+			return pressed;
 		};
-		if (transport("start", "|<", "Jump to start (Shift+Left)")) setTime(0.0f);
-		if (transport("prevk", "<K", "Previous keyframe")) {
+		if (transport("start", UI::Icon::JumpStart, "Jump to start (Shift+Left)")) setTime(0.0f);
+		if (transport("prevk", UI::Icon::PrevKey, "Previous keyframe")) {
 			float best = 0.0f;
 			for (float k : keyTimes) if (k < animator.Time - 1e-4f) best = std::max(best, k);
 			setTime(best);
 		}
-		ImGui::PushStyleColor(ImGuiCol_Button, playing ? UI::Colors::Primary().ToImVec4() : ImGui::GetStyleColorVec4(ImGuiCol_Button));
-		if (transport("play", playing ? "||" : " >", "Play / Pause (Space in the timeline)")) playing = !playing;
-		ImGui::PopStyleColor();
-		if (transport("nextk", "K>", "Next keyframe")) {
+		if (transport("play", playing ? UI::Icon::Pause : UI::Icon::Play, "Play / Pause (Space in the timeline)", playing)) playing = !playing;
+		if (transport("nextk", UI::Icon::NextKey, "Next keyframe")) {
 			float best = duration;
 			for (float k : keyTimes) if (k > animator.Time + 1e-4f) best = std::min(best, k);
 			setTime(best);
 		}
-		if (transport("end", ">|", "Jump to end (Shift+Right)")) setTime(duration);
-		if (transport("stop", "[]", "Stop and rewind")) { playing = false; animator.Time = 0.0f; }
+		if (transport("end", UI::Icon::JumpEnd, "Jump to end (Shift+Right)")) setTime(duration);
+		if (transport("stop", UI::Icon::Stop, "Stop and rewind")) { playing = false; animator.Time = 0.0f; }
 
 		ImGui::SameLine(0, 12);
 		int frame = static_cast<int>(std::round(std::fmod(animator.Time, duration) * fps));

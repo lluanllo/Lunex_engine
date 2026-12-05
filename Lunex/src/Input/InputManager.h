@@ -61,6 +61,12 @@ namespace Lunex {
 		void OnKeyReleased(KeyCode key, uint8_t modifiers);
 
 		/**
+		 * Bind a key to an action unless the action already has keys (defaults of actions added
+		 * after the user's config was saved). Returns true if it bound it.
+		 */
+		bool BindDefault(KeyCode key, uint8_t modifiers, const std::string& actionName);
+
+		/**
 		 * Get the KeyMap instance
 		 */
 		KeyMap& GetKeyMap() { return m_KeyMap; }

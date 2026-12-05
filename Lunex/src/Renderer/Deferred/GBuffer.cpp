@@ -72,6 +72,11 @@ namespace Lunex {
 		return -1;
 	}
 
+	std::vector<int> GBuffer::ReadEntityIDs(int x, int y, int width, int height) {
+		if (!m_Framebuffer) return {};
+		return m_Framebuffer->ReadIntegers(static_cast<uint32_t>(GBufferAttachment::EntityID), x, y, width, height);
+	}
+
 	uint32_t GBuffer::GetAttachmentRendererID(GBufferAttachment attachment) const {
 		if (m_Framebuffer) {
 			return m_Framebuffer->GetColorAttachmentRendererID(static_cast<uint32_t>(attachment));

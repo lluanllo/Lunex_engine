@@ -62,6 +62,10 @@ namespace Lunex {
 		std::vector<int> Selected;
 		// Mouse position in pixels (GL convention: origin bottom-left), -1 = none
 		int PickX = -1, PickY = -1;
+		// Rectangle whose entities are wanted (x, y, width, height; GL convention), width 0 = none
+		glm::ivec4 PickRect{ 0 };
+		// Wires of the meshes: 0 none, 1 over the image, 2 only the wires (see-through, nothing rendered)
+		uint32_t Wireframe = 0;
 	};
 
 	// Renderer2D batch captured under Vulkan (vertices in world space, drawn by the next Render)
@@ -88,6 +92,13 @@ namespace Lunex {
 		uint32_t GetOutputTextureID(uint32_t viewID = 0) const;
 		// Entity under the pick position of the editor view, a frame or two late (-1 = none)
 		int GetPickedEntity() const { return m_PickedEntity; }
+		// Entities found in the last PickRect of the editor view (once, a frame or two late)
+		bool TakePickedRegion(std::vector<int>& entities) {
+			if (!m_PickedRegionReady) return false;
+			entities = std::move(m_PickedRegion);
+			m_PickedRegionReady = false;
+			return true;
+		}
 
 		// ---- Offscreen previews (material / mesh thumbnails, material editor, inspector) ----
 		// Renders `scene` into a free preview slot of this frame (view.ViewID is ignored) and copies
@@ -149,6 +160,8 @@ namespace Lunex {
 	private:
 		VulkanSceneRenderer() = default;
 		int m_PickedEntity = -1;
+		std::vector<int> m_PickedRegion;
+		bool m_PickedRegionReady = false;
 		Statistics m_Stats;
 		Vulkan2DBatch::Layer m_2DLayer = Vulkan2DBatch::Layer::Overlay;
 		std::vector<Vulkan2DBatch> m_2DBatches;

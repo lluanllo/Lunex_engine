@@ -97,3 +97,24 @@ bindings:
   - key: 87
     modifiers: 0
     action: Camera.MoveForward
+  - key: 71
+    modifiers: 0
+    action: Viewport.Move
+  - key: 82
+    modifiers: 0
+    action: Viewport.Rotate
+  - key: 83
+    modifiers: 0
+    action: Viewport.Scale
+  - key: 68
+    modifiers: 2
+    action: Viewport.Duplicate
+  - key: 68
+    modifiers: 4
+    action: Viewport.Instance
+  - key: 88
+    modifiers: 0
+    action: Viewport.Delete
+  - key: 65
+    modifiers: 2
+    action: Viewport.AddMenu

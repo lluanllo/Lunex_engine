@@ -1,0 +1,78 @@
+#pragma once
+
+/**
+ * @file EntityOperations.h
+ * @brief What the editor does to entities: duplicate, delete, group, parent, prefabs...
+ *
+ * One implementation used by every place that offers these operations (hierarchy menus,
+ * viewport context menu, shortcuts). Operations act on the shared EntitySelection and leave the
+ * result selected, so the user can go on working with it (e.g. moving the duplicates).
+ * Undo needs nothing here: the UndoHistory notices the scene changes.
+ */
+
+#include "Core/Core.h"
+#include "Scene/Entity.h"
+
+#include <glm/glm.hpp>
+
+#include <filesystem>
+#include <string>
+#include <vector>
+
+namespace Lunex {
+
+	class Scene;
+	class EntitySelection;
+
+	class EntityOperations {
+	public:
+		explicit EntityOperations(EntitySelection& selection) : m_Selection(selection) {}
+
+		void SetContext(const Ref<Scene>& scene) { m_Scene = scene; }
+		const Ref<Scene>& GetContext() const { return m_Scene; }
+		void SetPrefabsDirectory(const std::filesystem::path& directory) { m_PrefabsDirectory = directory; }
+
+		// ---- Copies (the copies become the selection) ----
+		// Independent copies (own material overrides)
+		std::vector<Entity> DuplicateSelection();
+		// Copies that share the material of the original (editing one edits all)
+		std::vector<Entity> InstanceSelection();
+
+		// ---- Removal ----
+		// Children of a deleted entity stay in the scene (moved to its parent)
+		void DeleteSelection();
+		// Deletes the selected entities and everything under them
+		void DeleteSelectionWithChildren();
+
+		// ---- Hierarchy ----
+		// Wraps the top-level selected entities in a new group (selected)
+		Entity GroupSelection(const std::string& name = "Group");
+		void Ungroup(Entity group);
+		// Makes every top-level selected entity a child of `parent` (null: root). Keeps world positions
+		void ParentSelectionTo(Entity parent);
+		void Parent(const std::vector<Entity>& entities, Entity parent);
+		Entity CreateChild(Entity parent, const std::string& name = "Child");
+		void SelectChildren();
+		void SelectAll();
+
+		// ---- Transform ----
+		void ResetTransforms(bool translation, bool rotation, bool scale);
+
+		// ---- Prefabs ----
+		// Saves the entity (and its children) as a .luprefab; returns its path (empty = failed)
+		std::filesystem::path CreatePrefab(Entity entity);
+		Entity InstantiatePrefab(const std::filesystem::path& path, const glm::vec3& position);
+
+		// Name not used by any entity: "Cube (2)"
+		std::string UniqueName(const std::string& name) const;
+
+	private:
+		std::vector<Entity> CopySelection(bool shareMaterials);
+		void DestroyRecursive(Entity entity);
+
+		EntitySelection& m_Selection;
+		Ref<Scene> m_Scene;
+		std::filesystem::path m_PrefabsDirectory;
+	};
+
+}

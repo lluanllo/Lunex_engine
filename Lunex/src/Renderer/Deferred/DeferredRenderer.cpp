@@ -892,6 +892,10 @@ namespace Lunex {
 		return s_Data.GBuffer.ReadEntityID(x, y);
 	}
 
+	std::vector<int> DeferredRenderer::ReadEntityIDs(int x, int y, int width, int height) {
+		return s_Data.GBuffer.ReadEntityIDs(x, y, width, height);
+	}
+
 	// ============================================================================
 	// STATISTICS
 	// ============================================================================

@@ -125,6 +125,7 @@ namespace Lunex {
 		 * @brief Read entity ID from G-Buffer at pixel position
 		 */
 		static int ReadEntityID(int x, int y);
+		static std::vector<int> ReadEntityIDs(int x, int y, int width, int height);
 
 		// ========== STATISTICS ==========
 
