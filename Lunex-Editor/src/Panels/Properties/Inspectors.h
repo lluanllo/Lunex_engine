@@ -1,0 +1,63 @@
+#pragma once
+
+/**
+ * @file Inspectors.h
+ * @brief The inspectors of the components: each one draws the card of its component in the
+ * Properties panel (Inspectors/<Name>Inspector.cpp). ComponentInspectorRegistry lists them.
+ */
+
+#include "Core/Core.h"
+#include "Scene/Entity.h"
+
+#include <functional>
+
+namespace Lunex {
+
+	class MaterialAsset;
+	class Scene;
+
+	// What an inspector may need from the panel that shows it
+	struct InspectorContext {
+		Scene* ActiveScene = nullptr;
+		std::function<void(Ref<MaterialAsset>)> OnMaterialEdit;   // "Nodes" button of a material
+	};
+
+	namespace Inspectors {
+		// Object
+		void DrawTransform(Entity entity, InspectorContext& context);
+		// Rendering
+		void DrawCamera(Entity entity, InspectorContext& context);
+		void DrawMesh(Entity entity, InspectorContext& context);
+		void DrawMaterial(Entity entity, InspectorContext& context);
+		void DrawLight(Entity entity, InspectorContext& context);
+		void DrawParticleSystem(Entity entity, InspectorContext& context);
+		void DrawSpriteRenderer(Entity entity, InspectorContext& context);
+		void DrawCircleRenderer(Entity entity, InspectorContext& context);
+		// Animation
+		void DrawAnimator(Entity entity, InspectorContext& context);
+		// Logic
+		void DrawScript(Entity entity, InspectorContext& context);
+		void DrawBlueprint(Entity entity, InspectorContext& context);
+		// Audio
+		void DrawAudioSource(Entity entity, InspectorContext& context);
+		void DrawAudioListener(Entity entity, InspectorContext& context);
+		void DrawAudioReverbZone(Entity entity, InspectorContext& context);
+		// Interface
+		void DrawUIElement(Entity entity, InspectorContext& context);
+		// Physics
+		void DrawRigidbody3D(Entity entity, InspectorContext& context);
+		void DrawBoxCollider3D(Entity entity, InspectorContext& context);
+		void DrawSphereCollider3D(Entity entity, InspectorContext& context);
+		void DrawCapsuleCollider3D(Entity entity, InspectorContext& context);
+		void DrawCylinderCollider3D(Entity entity, InspectorContext& context);
+		void DrawConeCollider3D(Entity entity, InspectorContext& context);
+		void DrawMeshCollider3D(Entity entity, InspectorContext& context);
+		void DrawCharacterController3D(Entity entity, InspectorContext& context);
+		void DrawJoint(Entity entity, InspectorContext& context);
+		void DrawCloth(Entity entity, InspectorContext& context);
+		void DrawRigidbody2D(Entity entity, InspectorContext& context);
+		void DrawBoxCollider2D(Entity entity, InspectorContext& context);
+		void DrawCircleCollider2D(Entity entity, InspectorContext& context);
+	}
+
+}

@@ -6,7 +6,7 @@
 #include "Editor/Selection/EntitySelection.h"
 #include "Editor/Entities/EntityOperations.h"
 #include "../Panels/SceneHierarchyPanel.h"
-#include "../Panels/PropertiesPanel.h"
+#include "../Panels/Properties/PropertiesPanel.h"
 #include "../Panels/ContentBrowserPanel.h"
 #include "../Panels/MaterialGraphPanel.h"
 #include "../Panels/TimelinePanel.h"

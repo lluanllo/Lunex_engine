@@ -289,14 +289,6 @@ m_MenuBarPanel.SetOnOpenOutlinePreferencesCallback([this]() { m_OutlinePreferenc
 			
 			// ✅ Invalidate disk cache so thumbnail is regenerated
 			m_ContentBrowserPanel.InvalidateThumbnailDiskCache(path);
-			
-			// Also invalidate PropertiesPanel thumbnail cache for the material
-			// (we need to get the material's UUID to invalidate it)
-			auto material = MaterialRegistry::Get().LoadMaterial(path);
-			if (material) {
-				m_PropertiesPanel.InvalidateMaterialThumbnail(material->GetID());
-			}
-			
 			LNX_LOG_INFO("Hot reload: Material thumbnails invalidated for {0}", path.filename().string());
 		};
 		m_MaterialGraphPanel.SetOnSavedCallback(onMaterialSaved);
