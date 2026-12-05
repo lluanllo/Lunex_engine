@@ -1,59 +1,66 @@
 /**
  * @file FileGrid.h
- * @brief File Grid Component for Content Browser
+ * @brief Files and folders of one directory, as cards or as a list (content browser).
+ *
+ * Items come ready to draw: name, type label, icon and color of the type, and a picture when
+ * there is one (image, rendered material or mesh). Without a picture the card shows the
+ * vector icon of the type. Selection (click, Ctrl, Shift, rectangle) and drag and drop work
+ * the same in both views.
  */
 
 #pragma once
 
 #include "../UICore.h"
+#include "../Icons/Icons.h"
 #include "Renderer/Texture.h"
+
 #include <filesystem>
 #include <functional>
 #include <set>
 #include <unordered_map>
+#include <vector>
 
 namespace Lunex::UI {
 
-	// ============================================================================
-	// FILE GRID COMPONENT
-	// ============================================================================
-	
+	enum class FileGridView { Grid, List };
+
 	struct FileGridStyle {
-		float thumbnailSize = 96.0f;
+		FileGridView view = FileGridView::Grid;
+		float thumbnailSize = 96.0f;   // grid cell width
 		float padding = 12.0f;
-		float cardRounding = 4.0f;
-		float cardPadding = 8.0f;
-		Color cardBgColor = Colors::BgCard();
-		Color iconBgColor = Colors::BgDark();
-		Color shadowColor = Colors::Shadow();
+		float rowHeight = 24.0f;       // list
+		float cardRounding = 5.0f;
+		float cardPadding = 6.0f;
+		Color cardBgColor = Color(0.165f, 0.165f, 0.165f, 1.0f);
+		Color pictureBgColor = Color(0.105f, 0.105f, 0.105f, 1.0f);
 		Color textColor = Colors::TextPrimary();
-		Color typeColor = Colors::TextMuted();
-		Color hoverColor = Colors::BgHover();
+		Color mutedColor = Colors::TextMuted();
+		Color hoverColor = Color(1.0f, 1.0f, 1.0f, 0.06f);
 		Color selectedBorderColor = Colors::SelectedBorder();
 		Color selectedFillColor = Colors::Selected();
+		Color stripeColor = Color(1.0f, 1.0f, 1.0f, 0.018f);   // every other list row
 		Color selectionRectFill = Color(0.05f, 0.65f, 0.77f, 0.12f);
 		Color selectionRectBorder = Color(0.05f, 0.65f, 0.77f, 0.55f);
 		Color dropTargetColor = Colors::Primary();
 	};
-	
+
 	struct FileGridItem {
 		std::filesystem::path path;
 		std::string name;
 		std::string typeLabel;
-		Ref<Texture2D> thumbnail;
+		Icon icon = Icon::File;
+		Color typeColor = Color(0.5f, 0.5f, 0.55f, 1.0f);
+		Ref<Texture2D> thumbnail;   // null: the icon
+		std::string detail;         // list: size, item count...
 		bool isDirectory = false;
-		bool isHDR = false;  // For ultra-wide aspect ratio
+		bool isWide = false;        // panoramas (HDRI): two cells
 	};
-	
+
 	struct FileGridResult {
-		std::filesystem::path clickedItem;
-		std::filesystem::path doubleClickedItem;
-		std::filesystem::path rightClickedItem;
-		std::filesystem::path hoveredFolder;  // For drag-drop
-		bool clickedEmptySpace = false;
+		std::filesystem::path hoveredFolder;   // OS file drops land here
 		bool isSelecting = false;
 	};
-	
+
 	struct FileGridCallbacks {
 		std::function<void(const std::filesystem::path&)> onItemClicked;
 		std::function<void(const std::filesystem::path&)> onItemDoubleClicked;
@@ -63,71 +70,33 @@ namespace Lunex::UI {
 		std::function<void()> onEmptySpaceClicked;
 		std::function<void()> onEmptySpaceRightClicked;
 	};
-	
-	/**
-	 * @class FileGrid
-	 * @brief Renders a grid of file/folder cards with thumbnails
-	 * 
-	 * Features:
-	 * - Thumbnail preview
-	 * - Selection (single, multi, range, rectangle)
-	 * - Drag & drop (source and target)
-	 * - HDR ultra-wide cards
-	 * - Folder/File differentiation
-	 */
+
 	class FileGrid {
 	public:
-		FileGrid() = default;
-		~FileGrid() = default;
-		
-		/**
-		 * @brief Render the file grid
-		 * @param items Vector of items to display
-		 * @param selectedItems Set of selected item paths
-		 * @param callbacks Event callbacks
-		 * @return Interaction results
-		 */
-		FileGridResult Render(const std::vector<FileGridItem>& items,
-							  std::set<std::string>& selectedItems,
-							  const FileGridCallbacks& callbacks);
-		
-		// Style configuration
-		void SetStyle(const FileGridStyle& style) { m_Style = style; }
+		FileGridResult Render(const std::vector<FileGridItem>& items, std::set<std::string>& selectedItems,
+			const FileGridCallbacks& callbacks);
+
 		FileGridStyle& GetStyle() { return m_Style; }
 		const FileGridStyle& GetStyle() const { return m_Style; }
-		
-		void SetThumbnailSize(float size) { m_Style.thumbnailSize = size; }
-		float GetThumbnailSize() const { return m_Style.thumbnailSize; }
-		
-		// Selection rectangle state (for external management)
-		bool IsSelectingRectangle() const { return m_IsSelecting; }
-		void SetSelectingRectangle(bool selecting) { m_IsSelecting = selecting; }
-		ImVec2 GetSelectionStart() const { return m_SelectionStart; }
-		ImVec2 GetSelectionEnd() const { return m_SelectionEnd; }
-		
+
 	private:
+		// Screen rectangle of every item, in order
+		std::vector<ImRect> Layout(const std::vector<FileGridItem>& items) const;
+
+		void DrawCard(ImDrawList& dl, const FileGridItem& item, const ImRect& rect) const;
+		void DrawFolderCard(ImDrawList& dl, const FileGridItem& item, const ImRect& rect) const;
+		void DrawRow(ImDrawList& dl, const FileGridItem& item, const ImRect& rect, size_t index) const;
+		void DrawPicture(ImDrawList& dl, const FileGridItem& item, ImVec2 min, ImVec2 max) const;
+		void DrawState(ImDrawList& dl, const ImRect& rect, bool selected, bool hovered, bool dropTarget) const;
+
+		void UpdateSelectionRectangle(std::set<std::string>& selectedItems);
+		void DragSource(const FileGridItem& item, const std::set<std::string>& selectedItems) const;
+		void DropTarget(const FileGridItem& item, const FileGridCallbacks& callbacks) const;
+		ImRect SelectionRectangle() const;
+
 		FileGridStyle m_Style;
-		
-		// Selection rectangle state
 		bool m_IsSelecting = false;
-		ImVec2 m_SelectionStart;
-		ImVec2 m_SelectionEnd;
-		
-		// Item bounds for selection rectangle
-		std::unordered_map<std::string, ImRect> m_ItemBounds;
-		
-		void RenderFolderCard(const FileGridItem& item, ImVec2 cursorPos, ImDrawList* drawList);
-		void RenderFileCard(const FileGridItem& item, ImVec2 cursorPos, ImDrawList* drawList);
-		void RenderSelectionEffects(ImVec2 cardMin, ImVec2 cardMax, bool isSelected, bool isHovered, bool isDropTarget);
-		void RenderSelectionRectangle();
-		
-		float GetCardWidth(const FileGridItem& item) const;
-		float GetCardHeight(const FileGridItem& item) const;
-		
-		void HandleDragDropSource(const FileGridItem& item, const std::set<std::string>& selectedItems);
-		void HandleDragDropTarget(const FileGridItem& item, const FileGridCallbacks& callbacks);
-		
-		bool IsInSelectionRectangle(const ImRect& itemBounds) const;
+		ImVec2 m_SelectionStart, m_SelectionEnd;
 	};
 
 } // namespace Lunex::UI

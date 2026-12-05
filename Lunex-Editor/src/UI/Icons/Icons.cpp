@@ -89,7 +89,7 @@ namespace Lunex::UI {
 			case Icon::Search: p.Ring(0.42f, 0.42f, 0.25f); p.Line(0.6f, 0.6f, 0.86f, 0.86f); break;
 			case Icon::Grid:
 				for (int y = 0; y < 2; y++)
-					for (int x = 0; x < 2; x++) p.Rect(0.14f + x * 0.4f, 0.14f + y * 0.4f, 0.46f + x * 0.4f, 0.46f + y * 0.4f, 0.04f);
+					for (int x = 0; x < 2; x++) p.Rect(0.1f + x * 0.46f, 0.1f + y * 0.46f, 0.44f + x * 0.46f, 0.44f + y * 0.46f, 0.05f);
 				break;
 			case Icon::List:
 				for (int i = 0; i < 3; i++) { p.Rect(0.12f, 0.2f + i * 0.25f, 0.24f, 0.32f + i * 0.25f); p.Rect(0.32f, 0.22f + i * 0.25f, 0.88f, 0.3f + i * 0.25f); }
@@ -104,6 +104,69 @@ namespace Lunex::UI {
 				}
 				break;
 			}
+
+			case Icon::ChevronRight: p.Line(0.35f, 0.18f, 0.68f, 0.5f); p.Line(0.68f, 0.5f, 0.35f, 0.82f); break;
+			case Icon::ChevronDown:  p.Line(0.18f, 0.35f, 0.5f, 0.68f); p.Line(0.5f, 0.68f, 0.82f, 0.35f); break;
+
+			// ---------------- Asset types ----------------
+			case Icon::AssetScene: {   // clapperboard
+				p.Rect(0.1f, 0.4f, 0.9f, 0.88f, 0.05f);
+				p.DL->AddQuadFilled(p.P(0.1f, 0.22f), p.P(0.86f, 0.1f), p.P(0.89f, 0.27f), p.P(0.13f, 0.36f), c);
+				for (int i = 0; i < 3; i++)
+					p.DL->AddLine(p.P(0.27f + i * 0.22f, 0.18f - i * 0.03f), p.P(0.36f + i * 0.22f, 0.31f - i * 0.03f), IM_COL32(0, 0, 0, 120), p.T);
+				break;
+			}
+			case Icon::AssetMaterial:   // shaded sphere
+				p.Disc(0.5f, 0.5f, 0.38f);
+				dl->AddCircleFilled(p.P(0.56f, 0.56f), 0.3f * size, IM_COL32(0, 0, 0, 60));
+				dl->AddCircleFilled(p.P(0.38f, 0.36f), 0.1f * size, IM_COL32(255, 255, 255, 140));
+				break;
+			case Icon::AssetImage:
+				p.Frame(0.08f, 0.16f, 0.92f, 0.84f, 0.06f);
+				p.Tri(0.16f, 0.76f, 0.42f, 0.4f, 0.66f, 0.76f);
+				p.Tri(0.5f, 0.76f, 0.68f, 0.52f, 0.86f, 0.76f);
+				p.Disc(0.7f, 0.34f, 0.08f);
+				break;
+			case Icon::AssetAudio:   // two beamed notes
+				p.Line(0.36f, 0.24f, 0.36f, 0.74f); p.Line(0.8f, 0.14f, 0.8f, 0.64f);
+				p.DL->AddQuadFilled(p.P(0.36f, 0.18f), p.P(0.8f, 0.08f), p.P(0.8f, 0.2f), p.P(0.36f, 0.3f), c);
+				p.Disc(0.26f, 0.76f, 0.12f); p.Disc(0.7f, 0.66f, 0.12f);
+				break;
+			case Icon::AssetScript:   // </>
+				p.Line(0.3f, 0.26f, 0.1f, 0.5f); p.Line(0.1f, 0.5f, 0.3f, 0.74f);
+				p.Line(0.7f, 0.26f, 0.9f, 0.5f); p.Line(0.9f, 0.5f, 0.7f, 0.74f);
+				p.Line(0.58f, 0.18f, 0.42f, 0.82f);
+				break;
+			case Icon::AssetShader: {   // three stacked layers
+				for (int i = 2; i >= 0; i--) {
+					const float y = 0.22f + i * 0.2f;
+					p.DL->AddQuadFilled(p.P(0.5f, y - 0.14f), p.P(0.92f, y + 0.06f), p.P(0.5f, y + 0.26f), p.P(0.08f, y + 0.06f), WithAlpha(c, 255 - i * 70));
+				}
+				break;
+			}
+			case Icon::AssetPrefab: {   // cube outline with a solid top
+				const ImVec2 top = p.P(0.5f, 0.08f), l = p.P(0.1f, 0.3f), r = p.P(0.9f, 0.3f), mid = p.P(0.5f, 0.52f);
+				const ImVec2 bl = p.P(0.1f, 0.72f), br = p.P(0.9f, 0.72f), bot = p.P(0.5f, 0.94f);
+				dl->AddQuadFilled(top, r, mid, l, c);
+				dl->AddLine(l, bl, c, p.T); dl->AddLine(r, br, c, p.T); dl->AddLine(mid, bot, c, p.T);
+				dl->AddLine(bl, bot, c, p.T); dl->AddLine(br, bot, c, p.T);
+				break;
+			}
+			case Icon::AssetAnimation:   // keyframes on a track
+				p.Line(0.06f, 0.5f, 0.94f, 0.5f);
+				for (float x : { 0.22f, 0.5f, 0.78f })
+					dl->AddQuadFilled(p.P(x, 0.3f), p.P(x + 0.14f, 0.5f), p.P(x, 0.7f), p.P(x - 0.14f, 0.5f), c);
+				break;
+			case Icon::AssetBlueprint:   // two nodes and a link
+				p.Rect(0.06f, 0.14f, 0.42f, 0.46f, 0.06f);
+				p.Rect(0.58f, 0.54f, 0.94f, 0.86f, 0.06f);
+				dl->AddBezierCubic(p.P(0.42f, 0.3f), p.P(0.62f, 0.3f), p.P(0.38f, 0.7f), p.P(0.58f, 0.7f), c, p.T);
+				break;
+			case Icon::AssetFont:   // T with serifs
+				p.Rect(0.14f, 0.14f, 0.86f, 0.26f, 0.02f);
+				p.Rect(0.43f, 0.14f, 0.57f, 0.86f, 0.02f);
+				p.Rect(0.32f, 0.8f, 0.68f, 0.88f, 0.02f);
+				break;
 
 			// ---------------- Viewport ----------------
 			case Icon::Magnet:

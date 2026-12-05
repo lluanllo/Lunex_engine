@@ -62,7 +62,6 @@ namespace Lunex {
 
 	ContentBrowserPanel::ContentBrowserPanel() {
 		SetRootDirectory(g_AssetPath);
-		m_FileGrid.GetStyle().thumbnailSize = m_ThumbnailSize;
 	}
 
 	void ContentBrowserPanel::SetRootDirectory(const std::filesystem::path& directory) {
@@ -70,10 +69,12 @@ namespace Lunex {
 		m_Thumbnails.SetAssetRoot(directory);
 		m_Thumbnails.Clear();
 		m_Selection.Clear();
+		m_Listing.Invalidate();
 	}
 
 	void ContentBrowserPanel::RefreshAllThumbnails() {
 		m_Thumbnails.Clear();
+		m_Listing.Invalidate();
 		LNX_LOG_INFO("Refreshed all Content Browser thumbnails");
 	}
 
@@ -91,7 +92,7 @@ namespace Lunex {
 		});
 		ScopedStyle windowPadding(ImGuiStyleVar_WindowPadding, ImVec2(0, 0));
 
-		if (!BeginPanel("Content Browser", nullptr, ImGuiWindowFlags_MenuBar)) {
+		if (!BeginPanel("Content Browser")) {
 			EndPanel();
 			return;
 		}
@@ -108,7 +109,7 @@ namespace Lunex {
 			const ImVec2 avail = ImGui::GetContentRegionAvail();
 			{
 				ScopedColor sidebarBg(ImGuiCol_ChildBg, PanelColors::SidebarBg);
-				if (BeginChild("Sidebar", Size(m_SidebarWidth, avail.y), false)) RenderSidebar();
+				if (BeginChild("Sidebar", Size(m_Preferences.SidebarWidth, avail.y), false)) RenderSidebar();
 				EndChild();
 			}
 			// Shadow on the right of the sidebar
@@ -120,7 +121,7 @@ namespace Lunex {
 					IM_COL32(0, 0, 0, static_cast<int>(alpha * 255)));
 			}
 			SameLine();
-			VerticalSplitter("##ContentSplitter", m_SidebarWidth, MinSidebarWidth, MaxSidebarWidth, avail.y);
+			VerticalSplitter("##ContentSplitter", m_Preferences.SidebarWidth, MinSidebarWidth, MaxSidebarWidth, avail.y);
 			SameLine();
 			{
 				ScopedColor gridBg(ImGuiCol_ChildBg, PanelColors::FileGridBg);
@@ -133,12 +134,22 @@ namespace Lunex {
 	}
 
 	void ContentBrowserPanel::RenderTopBar() {
+		UI::NavigationBarState state;
+		state.root = m_Navigator.Root();
+		state.current = m_Navigator.Current();
+		state.canGoBack = m_Navigator.CanGoBack();
+		state.canGoForward = m_Navigator.CanGoForward();
+		state.searchBuffer = m_SearchBuffer;
+		state.searchBufferSize = sizeof(m_SearchBuffer);
+		state.view = &m_Preferences.View;
+
 		UI::NavigationBarCallbacks callbacks;
-		callbacks.onBackClicked = [this]() { NavigateBack(); };
-		callbacks.onForwardClicked = [this]() { NavigateForward(); };
-		const AssetIcons& icons = m_Thumbnails.Icons();
-		m_NavigationBar.Render(m_Navigator.Current(), m_Navigator.CanGoBack(), m_Navigator.CanGoForward(),
-			icons.Back, icons.Forward, m_SearchBuffer, sizeof(m_SearchBuffer), callbacks);
+		callbacks.onBack = [this] { NavigateBack(); };
+		callbacks.onForward = [this] { NavigateForward(); };
+		callbacks.onUp = [this] { NavigateUp(); };
+		callbacks.onRefresh = [this] { RefreshAllThumbnails(); };
+		callbacks.onNavigate = [this](const std::filesystem::path& path) { OpenFolder(path); };
+		m_NavigationBar.Render(state, callbacks);
 	}
 
 	void ContentBrowserPanel::RenderSidebar() {
@@ -146,21 +157,27 @@ namespace Lunex {
 		callbacks.onDirectorySelected = [this](const std::filesystem::path& path) { OpenFolder(path); };
 		callbacks.onSingleItemDropped = [this](const std::filesystem::path& target, const void* data, size_t) {
 			AssetFiles::MoveInto(target, { static_cast<const ContentBrowserPayload*>(data)->FilePath });
+			m_Listing.Invalidate();
 		};
 		callbacks.onFilesDropped = [this](const std::filesystem::path& target, const std::string& data) { MoveDroppedItems(target, data); };
-		m_DirectoryTree.Render(m_Navigator.Root(), "Assets", m_Navigator.Current(), m_Thumbnails.Icons().Folder, callbacks);
+		m_DirectoryTree.Render(m_Navigator.Root(), "Assets", m_Navigator.Current(), callbacks);
 	}
 
 	void ContentBrowserPanel::RenderFileGrid() {
 		using namespace UI;
-		m_FileGrid.GetStyle().thumbnailSize = m_ThumbnailSize;
-		ScopedStyle cellPadding(ImGuiStyleVar_CellPadding, ImVec2(8, 8));
+		m_FileGrid.GetStyle().thumbnailSize = m_Preferences.ThumbnailSize;
+		m_FileGrid.GetStyle().view = m_Preferences.View;
+		const bool list = m_Preferences.View == FileGridView::List;
 
-		if (BeginChild("FileGridContent", Size(0, -28), false)) {
+		ScopedStyle padding(ImGuiStyleVar_WindowPadding, list ? ImVec2(0.0f, 4.0f) : ImVec2(16.0f, 14.0f));
+		if (BeginChild("FileGridContent", Size(0, -26), false, ImGuiWindowFlags_AlwaysUseWindowPadding)) {
 			m_IsHovered = ImGui::IsWindowHovered(ImGuiHoveredFlags_RootAndChildWindows);
-			Indent(16.0f);
 
-			const std::vector<std::filesystem::path> visible = VisibleItems();
+			const std::vector<DirectoryEntry> entries = VisibleEntries();
+			std::vector<std::filesystem::path> visible;
+			visible.reserve(entries.size());
+			for (const DirectoryEntry& entry : entries) visible.push_back(entry.Path);
+			m_VisibleCount = entries.size();
 			FileGridCallbacks callbacks;
 			callbacks.onItemClicked = [this, &visible](const std::filesystem::path& path) {
 				m_Selection.Click(path, ImGui::GetIO().KeyCtrl, ImGui::GetIO().KeyShift, visible);
@@ -174,14 +191,21 @@ namespace Lunex {
 				m_MenuTarget = path;
 				m_OpenItemMenu = true;
 			};
-			callbacks.onItemDropped = [](const std::filesystem::path& target, const void* data, size_t) {
+			callbacks.onItemDropped = [this](const std::filesystem::path& target, const void* data, size_t) {
 				AssetFiles::MoveInto(target, { static_cast<const ContentBrowserPayload*>(data)->FilePath });
+				m_Listing.Invalidate();
 			};
 			callbacks.onMultiItemDropped = [this](const std::filesystem::path& target, const std::string& data) { MoveDroppedItems(target, data); };
 			callbacks.onEmptySpaceClicked = [this]() { m_Selection.Clear(); };
 			callbacks.onEmptySpaceRightClicked = [this]() { m_OpenCreateMenu = true; };
 
-			m_HoveredFolder = m_FileGrid.Render(BuildFileGridItems(visible), m_Selection.Items(), callbacks).hoveredFolder;
+			m_HoveredFolder = m_FileGrid.Render(BuildFileGridItems(entries), m_Selection.Items(), callbacks).hoveredFolder;
+			if (entries.empty()) {
+				const char* message = m_SearchBuffer[0] ? "Nothing matches the search" : "Empty folder: drop files here or right-click to create";
+				const ImVec2 size = ImGui::CalcTextSize(message);
+				ImGui::SetCursorPos(ImVec2((ImGui::GetWindowWidth() - size.x) * 0.5f, ImGui::GetCursorPosY() + 40.0f));
+				ImGui::TextDisabled("%s", message);
+			}
 
 			if (m_OpenCreateMenu) OpenPopup("FileGridContextMenu");
 			if (m_OpenItemMenu) OpenPopup("ItemContextMenu");
@@ -197,7 +221,6 @@ namespace Lunex {
 					EndPopup();
 				}
 			}
-			Unindent(16.0f);
 		}
 		EndChild();
 		RenderBottomBar();
@@ -221,10 +244,20 @@ namespace Lunex {
 			{ImGuiCol_SliderGrabActive, Colors::Primary()}
 		});
 		if (BeginChild("BottomBar", Size(0, 0), false)) {
-			ImGui::SetCursorPosX(ImGui::GetWindowWidth() - 170);
-			ImGui::SetCursorPosY(6);
-			ImGui::SetNextItemWidth(160);
-			ImGui::SliderFloat("##Size", &m_ThumbnailSize, 64, 160);
+			// Item count on the left, card size on the right
+			ImGui::SetCursorPos(ImVec2(12.0f, 5.0f));
+			const size_t selected = m_Selection.Count();
+			if (selected > 0) ImGui::TextDisabled("%zu items  |  %zu selected", m_VisibleCount, selected);
+			else ImGui::TextDisabled("%zu items", m_VisibleCount);
+			if (m_Preferences.View == FileGridView::Grid) {
+				const float width = 150.0f;
+				ImGui::SetCursorPos(ImVec2(ImGui::GetWindowWidth() - width - 34.0f, 6.0f));
+				DrawIcon(ImGui::GetWindowDrawList(), Icon::Grid, ImGui::GetCursorScreenPos(), 13.0f, Colors::TextMuted().ToImU32());
+				ImGui::SetCursorPos(ImVec2(ImGui::GetWindowWidth() - width - 12.0f, 3.0f));
+				ImGui::SetNextItemWidth(width);
+				ImGui::SliderFloat("##Size", &m_Preferences.ThumbnailSize, 64.0f, 192.0f, "");
+				if (ImGui::IsItemHovered()) ImGui::SetTooltip("Card size");
+			}
 		}
 		EndChild();
 	}
@@ -233,26 +266,36 @@ namespace Lunex {
 	// ITEMS
 	// ============================================================================
 
-	std::vector<std::filesystem::path> ContentBrowserPanel::VisibleItems() const {
-		std::vector<std::filesystem::path> items;
-		std::error_code error;
-		for (const auto& entry : std::filesystem::directory_iterator(m_Navigator.Current(), error))
-			if (MatchesSearch(entry.path().filename().string(), m_SearchBuffer)) items.push_back(entry.path());
-		return items;
+	std::vector<DirectoryEntry> ContentBrowserPanel::VisibleEntries() {
+		std::vector<DirectoryEntry> visible;
+		for (const DirectoryEntry& entry : m_Listing.Get(m_Navigator.Current(), ImGui::GetTime()))
+			if (MatchesSearch(entry.Path.filename().string(), m_SearchBuffer)) visible.push_back(entry);
+		return visible;
 	}
 
-	std::vector<UI::FileGridItem> ContentBrowserPanel::BuildFileGridItems(const std::vector<std::filesystem::path>& paths) {
+	std::vector<std::filesystem::path> ContentBrowserPanel::VisiblePaths() {
+		std::vector<std::filesystem::path> paths;
+		for (const DirectoryEntry& entry : VisibleEntries()) paths.push_back(entry.Path);
+		return paths;
+	}
+
+	std::vector<UI::FileGridItem> ContentBrowserPanel::BuildFileGridItems(const std::vector<DirectoryEntry>& entries) {
 		m_Thumbnails.BeginFrame();
 		std::vector<UI::FileGridItem> items;
-		items.reserve(paths.size());
-		for (const auto& path : paths) {
+		items.reserve(entries.size());
+		for (const DirectoryEntry& entry : entries) {
+			const AssetFileTypes::AssetType& type = entry.IsDirectory ? AssetFileTypes::FolderType() : AssetFileTypes::TypeOf(entry.Path);
 			UI::FileGridItem item;
-			item.path = path;
-			item.name = AssetFileTypes::DisplayName(path);
-			item.isDirectory = std::filesystem::is_directory(path);
-			item.typeLabel = AssetFileTypes::TypeLabel(path);
-			item.thumbnail = item.isDirectory ? m_Thumbnails.Icons().Folder : m_Thumbnails.Get(path);
-			item.isHDR = AssetFileTypes::IsHDR(AssetFileTypes::Extension(path));
+			item.path = entry.Path;
+			item.name = entry.IsDirectory ? entry.Path.filename().string() : AssetFileTypes::DisplayName(entry.Path);
+			item.isDirectory = entry.IsDirectory;
+			item.typeLabel = type.Label;
+			item.icon = type.Icon;
+			item.typeColor = type.Color;
+			item.detail = entry.IsDirectory ? std::to_string(entry.ChildCount) + (entry.ChildCount == 1 ? " item" : " items")
+				: DirectoryListing::FormatSize(entry.Size);
+			if (!entry.IsDirectory) item.thumbnail = m_Thumbnails.Get(entry.Path);
+			item.isWide = AssetFileTypes::IsHDR(AssetFileTypes::Extension(entry.Path)) && item.thumbnail;
 			items.push_back(std::move(item));
 		}
 		return items;
@@ -264,23 +307,32 @@ namespace Lunex {
 
 	void ContentBrowserPanel::RenderCreateMenu() {
 		using namespace UI;
-		const std::filesystem::path& folder = m_Navigator.Current();
+		const std::filesystem::path folder = m_Navigator.Current();
+		// Each entry: its icon, then what it creates (shown at once)
+		auto entry = [this](const char* label, Icon icon, Color color, const std::function<void()>& create) {
+			const ImVec2 pos = ImGui::GetCursorScreenPos();
+			const float side = ImGui::GetTextLineHeight();
+			ImGui::SetCursorScreenPos(ImVec2(pos.x + side + 8.0f, pos.y));
+			const bool clicked = MenuItem(label);
+			DrawIcon(ImGui::GetWindowDrawList(), icon, pos, side, color.ToImU32());
+			if (clicked) { create(); m_Listing.Invalidate(); }
+		};
 		SeparatorText("Create");
-		if (MenuItem("New Folder")) {
+		entry("Folder", Icon::Folder, AssetFileTypes::FolderType().Color, [this, folder] {
 			m_NameDialog.Open("Create New Folder", "Enter folder name:", "Create", "NewFolder",
-				[folder](const std::string& name) { AssetFiles::CreateFolder(folder, name); });
-		}
-		if (MenuItem("New Scene")) AssetFiles::CreateScene(folder);
-		if (MenuItem("New Script")) AssetFiles::CreateScript(folder);
-		if (MenuItem("New Material")) AssetFiles::CreateMaterial(folder);
-		if (MenuItem("New Blueprint")) {
+				[this, folder](const std::string& name) { AssetFiles::CreateFolder(folder, name); m_Listing.Invalidate(); });
+		});
+		entry("Scene", Icon::AssetScene, AssetFileTypes::TypeOf("a.lunex").Color, [folder] { AssetFiles::CreateScene(folder); });
+		entry("Script", Icon::AssetScript, AssetFileTypes::TypeOf("a.cpp").Color, [folder] { AssetFiles::CreateScript(folder); });
+		entry("Material", Icon::AssetMaterial, AssetFileTypes::TypeOf("a.lumat").Color, [folder] { AssetFiles::CreateMaterial(folder); });
+		entry("Blueprint", Icon::AssetBlueprint, AssetFileTypes::TypeOf("a.lublueprint").Color, [folder] {
 			const auto path = AssetFiles::CreateBlueprint(folder);
 			if (auto* editor = BlueprintEditorPanel::Get()) editor->Open(path);
-		}
-		if (MenuItem("New Audio Asset")) {
+		});
+		entry("Audio Asset", Icon::AssetAudio, AssetFileTypes::TypeOf("a.luaudio").Color, [folder] {
 			const auto path = AssetFiles::CreateAudioAsset(folder);
 			if (auto* editor = AudioEditorPanel::Get()) editor->Open(path);
-		}
+		});
 		Separator();
 		if (MenuItem("Open in Explorer")) AssetFiles::ShowInExplorer(folder, false);
 		if (MenuItem("Refresh")) RefreshAllThumbnails();
@@ -349,6 +401,7 @@ namespace Lunex {
 		m_NameDialog.Open("Rename Item", "Enter new name:", "Rename", path.filename().string(),
 			[this, path](const std::string& name) {
 				const auto renamed = AssetFiles::Rename(path, name);
+				m_Listing.Invalidate();
 				if (renamed.empty()) return;
 				m_Thumbnails.Forget(path);
 				m_Selection.Clear();
@@ -360,6 +413,7 @@ namespace Lunex {
 			if (AssetFiles::Delete(item)) m_Thumbnails.Forget(item);
 		}
 		m_Selection.Clear();
+		m_Listing.Invalidate();
 	}
 
 	void ContentBrowserPanel::MoveDroppedItems(const std::filesystem::path& target, const std::string& pathList) {
@@ -369,6 +423,7 @@ namespace Lunex {
 			if (!line.empty()) items.emplace_back(line);
 		AssetFiles::MoveInto(target, items);
 		m_Selection.Clear();
+		m_Listing.Invalidate();
 	}
 
 	void ContentBrowserPanel::OnEvent(Event& e) {
@@ -377,6 +432,7 @@ namespace Lunex {
 			if (!m_IsHovered) return false;
 			const bool intoFolder = !m_HoveredFolder.empty() && std::filesystem::exists(m_HoveredFolder);
 			AssetFiles::Import(event.GetPaths(), intoFolder ? m_HoveredFolder : m_Navigator.Current());
+			m_Listing.Invalidate();
 			return true;
 		});
 	}
@@ -387,7 +443,7 @@ namespace Lunex {
 
 	void ContentBrowserPanel::SelectAll() {
 		m_Selection.Clear();
-		for (const auto& item : VisibleItems()) m_Selection.Add(item);
+		for (const auto& item : VisiblePaths()) m_Selection.Add(item);
 	}
 
 	void ContentBrowserPanel::DeleteSelectedItems() {
@@ -396,6 +452,7 @@ namespace Lunex {
 
 	void ContentBrowserPanel::DuplicateSelectedItem() {
 		if (m_Selection.Count() == 1) AssetFiles::Duplicate(m_Selection.Paths().front());
+		m_Listing.Invalidate();
 	}
 
 	void ContentBrowserPanel::RenameSelectedItem() {
@@ -405,6 +462,7 @@ namespace Lunex {
 	void ContentBrowserPanel::PasteItems() {
 		m_Clipboard.PasteInto(m_Navigator.Current());
 		m_Selection.Clear();
+		m_Listing.Invalidate();
 	}
 
 }

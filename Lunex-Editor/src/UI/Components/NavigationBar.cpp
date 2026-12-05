@@ -1,174 +1,134 @@
 /**
  * @file NavigationBar.cpp
- * @brief Navigation Bar Component Implementation
  */
 
 #include "stpch.h"
 #include "NavigationBar.h"
-#include "../UILayout.h"
+#include "../Icons/Icons.h"
 
 namespace Lunex::UI {
 
-	void NavigationBar::Render(const std::filesystem::path& currentPath,
-							   bool canGoBack,
-							   bool canGoForward,
-							   Ref<Texture2D> backIcon,
-							   Ref<Texture2D> forwardIcon,
-							   char* searchBuffer,
-							   size_t searchBufferSize,
-							   const NavigationBarCallbacks& callbacks) {
-		ScopedColor bgColors({
-			{ImGuiCol_ChildBg, m_Style.backgroundColor},
-			{ImGuiCol_Button, m_Style.buttonColor},
-			{ImGuiCol_ButtonHovered, m_Style.buttonHoverColor},
-			{ImGuiCol_ButtonActive, m_Style.buttonActiveColor},
-			{ImGuiCol_FrameBg, m_Style.buttonColor},
-			{ImGuiCol_FrameBgHovered, Color(0.157f, 0.157f, 0.157f, 1.0f)},
-			{ImGuiCol_Border, Color(0.084f, 0.084f, 0.084f, 1.0f)}
-		});
-		
-		ScopedStyle padding(ImGuiStyleVar_FramePadding, ImVec2(6, 6));
-		
-		ImGui::BeginChild("TopBar", ImVec2(0, m_Style.height), true, ImGuiWindowFlags_NoScrollbar);
-		
-		RenderNavigationButtons(canGoBack, canGoForward, backIcon, forwardIcon, callbacks);
-		
-		SameLine();
-		Dummy(Size(16, 0));
-		SameLine();
-		
-		RenderPathDisplay(currentPath);
-		
-		SameLine();
-		
-		RenderSearchBar(searchBuffer, searchBufferSize);
-		
+	namespace {
+		constexpr float kGap = 4.0f;
+	}
+
+	void NavigationBar::Render(const NavigationBarState& state, const NavigationBarCallbacks& callbacks) {
+		ImGui::PushStyleColor(ImGuiCol_ChildBg, m_Style.backgroundColor.ToImVec4());
+		ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(8.0f, (m_Style.height - m_Style.buttonSize) * 0.5f));
+		ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(kGap, 0.0f));
+		ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(8.0f, (m_Style.buttonSize - ImGui::GetTextLineHeight()) * 0.5f));
+		ImGui::PushStyleVar(ImGuiStyleVar_FrameRounding, 4.0f);
+		ImGui::BeginChild("##NavigationBar", ImVec2(0.0f, m_Style.height), ImGuiChildFlags_AlwaysUseWindowPadding,
+			ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse);
+
+		RenderButtons(state, callbacks);
+		ImGui::SameLine(0.0f, 10.0f);
+
+		const float right = m_Style.searchWidth + m_Style.buttonSize * 2.0f + kGap * 4.0f + 8.0f;
+		RenderPath(state, callbacks, ImGui::GetContentRegionAvail().x - right);
+		ImGui::SameLine(0.0f, 8.0f);
+		RenderSearch(state);
+		ImGui::SameLine(0.0f, 8.0f);
+		RenderViewSwitch(state);
+
 		ImGui::EndChild();
-		
-		RenderBottomShadow();
+		ImGui::PopStyleVar(4);
+		ImGui::PopStyleColor();
+
+		// Thin line under the bar
+		const ImVec2 min = ImGui::GetItemRectMin(), max = ImGui::GetItemRectMax();
+		ImGui::GetWindowDrawList()->AddLine(ImVec2(min.x, max.y - 0.5f), ImVec2(max.x, max.y - 0.5f), IM_COL32(0, 0, 0, 160));
 	}
-	
-	void NavigationBar::RenderNavigationButtons(bool canGoBack, bool canGoForward,
-												Ref<Texture2D> backIcon, Ref<Texture2D> forwardIcon,
-												const NavigationBarCallbacks& callbacks) {
-		// Back button
-		if (!canGoBack) {
-			ImGui::PushStyleVar(ImGuiStyleVar_Alpha, 0.3f);
-		}
-		
-		bool backClicked = false;
-		if (backIcon && backIcon->GetRendererID() != 0) {
-			backClicked = ImGui::ImageButton("##BackButton",
-				(ImTextureID)(intptr_t)backIcon->GetRendererID(),
-				ImVec2(m_Style.buttonSize, m_Style.buttonSize),
-				ImVec2(0, 0), ImVec2(1, 1), ImVec4(0, 0, 0, 0));
-		} else {
-			backClicked = ImGui::Button("<", ImVec2(30, 30));
-		}
-		
-		if (backClicked && canGoBack && callbacks.onBackClicked) {
-			callbacks.onBackClicked();
-		}
-		
-		if (!canGoBack) {
-			ImGui::PopStyleVar();
-		}
-		
-		if (ImGui::IsItemHovered()) {
-			ImGui::SetTooltip("Back");
-		}
-		
-		SameLine();
-		
-		// Forward button
-		if (!canGoForward) {
-			ImGui::PushStyleVar(ImGuiStyleVar_Alpha, 0.3f);
-		}
-		
-		bool forwardClicked = false;
-		if (forwardIcon && forwardIcon->GetRendererID() != 0) {
-			forwardClicked = ImGui::ImageButton("##ForwardButton",
-				(ImTextureID)(intptr_t)forwardIcon->GetRendererID(),
-				ImVec2(m_Style.buttonSize, m_Style.buttonSize),
-				ImVec2(0, 0), ImVec2(1, 1), ImVec4(0, 0, 0, 0));
-		} else {
-			forwardClicked = ImGui::Button(">", ImVec2(30, 30));
-		}
-		
-		if (forwardClicked && canGoForward && callbacks.onForwardClicked) {
-			callbacks.onForwardClicked();
-		}
-		
-		if (!canGoForward) {
-			ImGui::PopStyleVar();
-		}
-		
-		if (ImGui::IsItemHovered()) {
-			ImGui::SetTooltip("Forward");
-		}
+
+	void NavigationBar::RenderButtons(const NavigationBarState& state, const NavigationBarCallbacks& callbacks) {
+		IconButtonProps props;
+		props.Size = m_Style.buttonSize;
+		props.Color = m_Style.iconColor.ToImU32();
+		props.Padding = 0.18f;
+		auto button = [&](const char* id, Icon icon, const char* tooltip, bool enabled, const std::function<void()>& onClick) {
+			props.Tooltip = tooltip;
+			props.Enabled = enabled;
+			if (IconButton(id, icon, props) && onClick) onClick();
+			ImGui::SameLine();
+		};
+		button("##Back", Icon::Back, "Back", state.canGoBack, callbacks.onBack);
+		button("##Forward", Icon::Forward, "Forward", state.canGoForward, callbacks.onForward);
+		button("##Up", Icon::Up, "Parent folder", state.current != state.root, callbacks.onUp);
+		props.Padding = 0.22f;
+		button("##Refresh", Icon::Refresh, "Refresh thumbnails", true, callbacks.onRefresh);
 	}
-	
-	void NavigationBar::RenderPathDisplay(const std::filesystem::path& currentPath) {
-		ScopedColor pathColors({
-			{ImGuiCol_Text, m_Style.textColor},
-			{ImGuiCol_FrameBg, m_Style.inputBgColor}
-		});
-		
-		ImGui::AlignTextToFramePadding();
-		
-		static char pathBuffer[512];
-		std::string pathStr = currentPath.string();
-		strncpy_s(pathBuffer, sizeof(pathBuffer), pathStr.c_str(), _TRUNCATE);
-		
-		ImGui::SetNextItemWidth(ImGui::GetContentRegionAvail().x - m_Style.searchWidth - 20);
-		ImGui::InputText("##PathDisplay", pathBuffer, sizeof(pathBuffer), ImGuiInputTextFlags_ReadOnly);
+
+	void NavigationBar::RenderPath(const NavigationBarState& state, const NavigationBarCallbacks& callbacks, float width) {
+		std::vector<BreadcrumbItem> items{ { state.rootLabel, state.root.string() } };
+		std::error_code error;
+		const std::filesystem::path relative = std::filesystem::relative(state.current, state.root, error);
+		std::filesystem::path walked = state.root;
+		if (!error && relative != ".")
+			for (const auto& part : relative) {
+				walked /= part;
+				items.push_back({ part.string(), walked.string() });
+			}
+
+		// Rounded field behind the breadcrumb
+		const ImVec2 pos = ImGui::GetCursorScreenPos();
+		const float height = ImGui::GetFrameHeight();
+		ImGui::GetWindowDrawList()->AddRectFilled(pos, ImVec2(pos.x + width, pos.y + height), m_Style.pathBgColor.ToImU32(), 4.0f);
+		DrawIcon(ImGui::GetWindowDrawList(), Icon::Folder, ImVec2(pos.x + 7.0f, pos.y + (height - 14.0f) * 0.5f), 14.0f, m_Style.mutedColor.ToImU32());
+
+		ImGui::BeginGroup();
+		ImGui::Dummy(ImVec2(26.0f, height));
+		ImGui::SameLine(0.0f, 0.0f);
+		const int clicked = m_Breadcrumb.Render("##Path", items, width - 34.0f);
+		ImGui::EndGroup();
+		if (clicked >= 0 && callbacks.onNavigate) callbacks.onNavigate(items[clicked].path);
+
+		// Reserve the whole field width
+		ImGui::SameLine(0.0f, 0.0f);
+		const float used = ImGui::GetCursorScreenPos().x - pos.x;
+		if (used < width) ImGui::Dummy(ImVec2(width - used, height));
 	}
-	
-	void NavigationBar::RenderSearchBar(char* buffer, size_t bufferSize) {
-		ScopedColor searchColors({
-			{ImGuiCol_FrameBg, m_Style.searchBgColor},
-			{ImGuiCol_FrameBgHovered, m_Style.searchHoverColor},
-			{ImGuiCol_FrameBgActive, Colors::BorderFocus()},
-			{ImGuiCol_Text, m_Style.searchTextColor}
-		});
-		
+
+	void NavigationBar::RenderSearch(const NavigationBarState& state) {
+		if (!state.searchBuffer) return;
+		ImGui::PushStyleColor(ImGuiCol_FrameBg, m_Style.searchBgColor.ToImVec4());
+		ImGui::PushStyleColor(ImGuiCol_FrameBgHovered, m_Style.searchHoverColor.ToImVec4());
+		ImGui::PushStyleColor(ImGuiCol_FrameBgActive, m_Style.searchHoverColor.ToImVec4());
+		const ImVec2 pos = ImGui::GetCursorScreenPos();
+		const float height = ImGui::GetFrameHeight();
+		ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(26.0f, ImGui::GetStyle().FramePadding.y));
 		ImGui::SetNextItemWidth(m_Style.searchWidth);
-		ImGui::InputTextWithHint("##Search", "Search...", buffer, bufferSize);
-	}
-	
-	void NavigationBar::RenderBottomShadow() {
-		ImDrawList* drawList = ImGui::GetWindowDrawList();
-		ImVec2 topbarMax = ImGui::GetItemRectMax();
-		ImVec2 shadowStart = ImVec2(topbarMax.x - ImGui::GetContentRegionAvail().x, topbarMax.y);
-		
-		for (int i = 0; i < 3; i++) {
-			float alpha = (1.0f - (i / 3.0f)) * 0.35f;
-			ImU32 shadowColor = IM_COL32(0, 0, 0, (int)(alpha * 255));
-			drawList->AddRectFilled(
-				ImVec2(shadowStart.x, shadowStart.y + i),
-				ImVec2(topbarMax.x, shadowStart.y + i + 1),
-				shadowColor
-			);
+		ImGui::InputTextWithHint("##Search", "Search", state.searchBuffer, state.searchBufferSize);
+		ImGui::PopStyleVar();
+		ImGui::PopStyleColor(3);
+		DrawIcon(ImGui::GetWindowDrawList(), Icon::Search, ImVec2(pos.x + 7.0f, pos.y + (height - 14.0f) * 0.5f), 14.0f, m_Style.mutedColor.ToImU32());
+
+		// Clear button inside the field
+		if (state.searchBuffer[0]) {
+			const float side = height - 8.0f;
+			ImGui::SetCursorScreenPos(ImVec2(pos.x + m_Style.searchWidth - side - 4.0f, pos.y + 4.0f));
+			IconButtonProps clear;
+			clear.Size = side;
+			clear.Color = m_Style.mutedColor.ToImU32();
+			clear.Tooltip = "Clear search";
+			if (IconButton("##ClearSearch", Icon::Close, clear)) state.searchBuffer[0] = '\0';
+			ImGui::SetCursorScreenPos(ImVec2(pos.x + m_Style.searchWidth, pos.y));
+			ImGui::Dummy(ImVec2(0.0f, height));
 		}
 	}
-	
-	// ============================================================================
-	// STATIC HELPER FUNCTION
-	// ============================================================================
-	
-	void RenderNavigationBar(const std::filesystem::path& currentPath,
-							 bool canGoBack,
-							 bool canGoForward,
-							 Ref<Texture2D> backIcon,
-							 Ref<Texture2D> forwardIcon,
-							 char* searchBuffer,
-							 size_t searchBufferSize,
-							 const NavigationBarCallbacks& callbacks,
-							 const NavigationBarStyle& style) {
-		NavigationBar navBar;
-		navBar.SetStyle(style);
-		navBar.Render(currentPath, canGoBack, canGoForward, backIcon, forwardIcon,
-					  searchBuffer, searchBufferSize, callbacks);
+
+	void NavigationBar::RenderViewSwitch(const NavigationBarState& state) {
+		if (!state.view) return;
+		IconButtonProps props;
+		props.Size = m_Style.buttonSize;
+		props.Color = m_Style.iconColor.ToImU32();
+		props.Padding = 0.25f;
+		props.Selected = *state.view == FileGridView::Grid;
+		props.Tooltip = "Thumbnails";
+		if (IconButton("##GridView", Icon::Grid, props)) *state.view = FileGridView::Grid;
+		ImGui::SameLine();
+		props.Selected = *state.view == FileGridView::List;
+		props.Tooltip = "List";
+		if (IconButton("##ListView", Icon::List, props)) *state.view = FileGridView::List;
 	}
 
 } // namespace Lunex::UI

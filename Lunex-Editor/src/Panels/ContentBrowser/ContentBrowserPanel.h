@@ -5,8 +5,9 @@
  * @brief The asset browser: folder tree, file grid, context menus and dialogs. It draws and
  * wires the pieces of Panels/ContentBrowser:
  *   DirectoryNavigator     current folder and back / forward history
+ *   DirectoryListing       entries of the folder, sorted, with sizes
  *   AssetSelection         selected files and the click rules
- *   AssetThumbnailProvider icons and thumbnails
+ *   AssetThumbnailProvider thumbnails (the rest show the icon of their type, AssetFileTypes)
  *   AssetClipboard         copy / cut / paste
  *   AssetFiles             every change to the files on disk
  *   NameDialog             new folder and rename
@@ -16,6 +17,7 @@
 #include "AssetClipboard.h"
 #include "AssetSelection.h"
 #include "AssetThumbnailProvider.h"
+#include "DirectoryListing.h"
 #include "DirectoryNavigator.h"
 #include "NameDialog.h"
 #include "UI/LunexUI.h"
@@ -28,6 +30,13 @@ namespace Lunex {
 
 	class Event;
 
+	// How the browser looks, saved with the project (EditorSettings)
+	struct ContentBrowserPreferences {
+		UI::FileGridView View = UI::FileGridView::Grid;
+		float ThumbnailSize = 96.0f;
+		float SidebarWidth = 200.0f;
+	};
+
 	class ContentBrowserPanel {
 	public:
 		using OpenFn = std::function<void(const std::filesystem::path&)>;
@@ -38,6 +47,7 @@ namespace Lunex {
 		void OnEvent(Event& e);
 		void SetRootDirectory(const std::filesystem::path& directory);
 		const std::filesystem::path& GetCurrentDirectory() const { return m_Navigator.Current(); }
+		ContentBrowserPreferences& GetPreferences() { return m_Preferences; }
 
 		void SetOnAnimationOpenCallback(const OpenFn& callback) { m_OnAnimationOpen = callback; }
 		void SetOnMaterialOpenCallback(const OpenFn& callback) { m_OnMaterialOpen = callback; }
@@ -69,9 +79,10 @@ namespace Lunex {
 		void RenderCreateMenu();
 		void RenderItemMenu(const std::filesystem::path& path);
 
-		// Items of the current folder that pass the search, in the order shown
-		std::vector<std::filesystem::path> VisibleItems() const;
-		std::vector<UI::FileGridItem> BuildFileGridItems(const std::vector<std::filesystem::path>& paths);
+		// Entries of the current folder that pass the search, in the order shown
+		std::vector<DirectoryEntry> VisibleEntries();
+		std::vector<std::filesystem::path> VisiblePaths();
+		std::vector<UI::FileGridItem> BuildFileGridItems(const std::vector<DirectoryEntry>& entries);
 
 		void OpenFolder(const std::filesystem::path& directory);
 		void OpenAsset(const std::filesystem::path& path);
@@ -80,6 +91,7 @@ namespace Lunex {
 		void MoveDroppedItems(const std::filesystem::path& target, const std::string& pathList);
 
 		DirectoryNavigator m_Navigator;
+		DirectoryListing m_Listing;
 		AssetSelection m_Selection;
 		AssetThumbnailProvider m_Thumbnails;
 		AssetClipboard m_Clipboard;
@@ -98,8 +110,8 @@ namespace Lunex {
 		bool m_WasFocused = false;
 		std::filesystem::path m_HoveredFolder;
 
-		float m_ThumbnailSize = 96.0f;
-		float m_SidebarWidth = 200.0f;
+		ContentBrowserPreferences m_Preferences;
+		size_t m_VisibleCount = 0;
 		static constexpr float MinSidebarWidth = 150.0f;
 		static constexpr float MaxSidebarWidth = 400.0f;
 

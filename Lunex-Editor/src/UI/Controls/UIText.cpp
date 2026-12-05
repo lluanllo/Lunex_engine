@@ -8,6 +8,14 @@
 
 namespace Lunex::UI {
 
+	std::string FitText(const std::string& text, float maxWidth) {
+		if (ImGui::CalcTextSize(text.c_str()).x <= maxWidth) return text;
+		const float dots = ImGui::CalcTextSize("...").x;
+		size_t length = text.size();
+		while (length > 0 && ImGui::CalcTextSize(text.c_str(), text.c_str() + length).x + dots > maxWidth) length--;
+		return text.substr(0, length) + "...";
+	}
+
 	void TextStyled(const std::string& text, TextVariant variant) {
 		Color color;
 		switch (variant) {

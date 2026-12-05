@@ -217,7 +217,8 @@ namespace Lunex {
 
 	void EditorLayer::ConnectPreferences() {
 		// Saved with the project (ProjectAutosave writes the changes)
-		EditorSettings::RegisterSections({ m_OutlinePreferencesPanel.GetPreferences(), m_SettingsPanel, m_GizmoSettingsPanel });
+		EditorSettings::RegisterSections({ m_OutlinePreferencesPanel.GetPreferences(), m_SettingsPanel, m_GizmoSettingsPanel,
+			m_ContentBrowserPanel.GetPreferences() });
 		m_SettingsPanel.SetOnGraphicsAPISwitch([this](bool vulkan) { m_APISwitch.Switch(vulkan); });
 	}
 

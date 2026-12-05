@@ -2,6 +2,7 @@
 #include "EditorSettings.h"
 
 #include "Editor/Preferences/OverlayPreferences.h"
+#include "Panels/ContentBrowser/ContentBrowserPanel.h"
 #include "Panels/GizmoSettingsPanel.h"
 #include "Panels/SettingsPanel.h"
 #include "Project/Settings/ProjectSettings.h"
@@ -57,6 +58,14 @@ namespace Lunex::EditorSettings {
 				gizmos.SetOrientation(orientation);
 			},
 			[&gizmos] { gizmos.SetPivotPoint(PivotPoint::MedianPoint); gizmos.SetOrientation(TransformOrientation::Global); }));
+
+		ProjectSettings::Register(SettingsSection::ForConfig<ContentBrowserPreferences>("ContentBrowser",
+			[&targets = targets.ContentBrowser]() -> ContentBrowserPreferences& { return targets; },
+			[](ContentBrowserPreferences& p, SettingsFieldVisitor& v) {
+				v.Field("View", p.View);
+				v.Field("ThumbnailSize", p.ThumbnailSize);
+				v.Field("SidebarWidth", p.SidebarWidth);
+			}));
 
 		ProjectSettings::Register(SettingsSection("ViewportOverlays",
 			[&settings](SettingsFieldVisitor& v) {

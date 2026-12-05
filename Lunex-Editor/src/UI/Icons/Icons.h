@@ -18,6 +18,10 @@ namespace Lunex::UI {
 		Play, Pause, Stop, JumpStart, JumpEnd, PrevKey, NextKey, Loop, Record,
 		// Navigation / files
 		Back, Forward, Up, Refresh, Folder, FolderOpen, File, Search, Grid, List, Plus, Close, Settings,
+		ChevronRight, ChevronDown,
+		// Asset types (content browser, pickers)
+		AssetScene, AssetMaterial, AssetImage, AssetAudio, AssetScript, AssetShader, AssetPrefab,
+		AssetAnimation, AssetBlueprint, AssetFont,
 		// Viewport
 		Magnet, Wireframe, Solid, Rendered, BoxSelect, Move, Rotate, Scale, Eye, Lock,
 		// Entity types
