@@ -1,0 +1,219 @@
+#include "stpch.h"
+#include "SceneSession.h"
+
+#include "Scene/Scene.h"
+#include "Scene/SceneSerializer.h"
+#include "Scene/SaveGame.h"
+#include "Scene/Components.h"
+#include "Scene/Systems/UISystem.h"
+#include "Scripting/ScriptingEngine.h"
+#include "Project/Project.h"
+#include "Utils/PlatformUtils.h"
+
+#include <chrono>
+
+namespace Lunex {
+
+	namespace {
+		constexpr const char* kSceneFilter = "Lunex Scene (*.lunex)\0*.lunex\0";
+	}
+
+	// ------------------------------------------------------------------------
+	// Edited scene
+	// ------------------------------------------------------------------------
+
+	void SceneSession::New() {
+		if (!IsEditing()) Stop();
+		m_Edited = CreateRef<Scene>();
+		m_Edited->OnViewportResize(m_ViewportWidth, m_ViewportHeight);
+		m_Path.clear();
+		SetActive(m_Edited);
+	}
+
+	bool SceneSession::Open(const std::filesystem::path& path) {
+		if (!IsEditing()) Stop();
+		if (path.extension().string() != ".lunex") {
+			LNX_LOG_WARN("Could not load {0} - not a scene file", path.filename().string());
+			return false;
+		}
+		Ref<Scene> scene = LoadScene(path);
+		if (!scene) return false;
+		m_Edited = scene;
+		m_Edited->OnViewportResize(m_ViewportWidth, m_ViewportHeight);
+		m_Path = path;
+		SetActive(m_Edited);
+		return true;
+	}
+
+	void SceneSession::OpenWithDialog() {
+		const std::string path = FileDialogs::OpenFile(kSceneFilter);
+		if (!path.empty()) Open(path);
+	}
+
+	void SceneSession::Save() {
+		if (m_Path.empty()) SaveAs();
+		else Write(m_Active, m_Path);
+	}
+
+	void SceneSession::SaveAs() {
+		const std::string path = FileDialogs::SaveFile(kSceneFilter);
+		if (path.empty()) return;
+		Write(m_Active, path);
+		m_Path = path;
+	}
+
+	void SceneSession::SaveTo(const std::filesystem::path& path) const {
+		Write(m_Edited, path);
+	}
+
+	void SceneSession::Write(const Ref<Scene>& scene, const std::filesystem::path& path) const {
+		SceneSerializer(scene).Serialize(path.string());
+		if (OnSaved) OnSaved();
+	}
+
+	// ------------------------------------------------------------------------
+	// Runtime
+	// ------------------------------------------------------------------------
+
+	void SceneSession::Play() {
+		if (m_Mode == SceneMode::Simulate) Stop();
+
+		// What a save slot of this game remembers as its scene
+		std::string current;
+		if (!m_Path.empty() && Project::GetActive()) {
+			std::error_code error;
+			const auto relative = std::filesystem::relative(m_Path, Project::GetActiveAssetDirectory(), error);
+			current = error || relative.empty() ? m_Path.string() : relative.generic_string();
+		}
+		SaveGame::SetCurrentScene(current);
+		SaveGame::ClearValues();
+		UISystem::ConsumeActions();
+
+		const auto started = std::chrono::steady_clock::now();
+		Ref<Scene> running = Scene::Copy(m_Edited);
+		const auto copied = std::chrono::steady_clock::now();
+		running->OnRuntimeStart();
+		LNX_LOG_INFO("Play: scene copied in {0} ms, started in {1} ms",
+			std::chrono::duration<float, std::milli>(copied - started).count(),
+			std::chrono::duration<float, std::milli>(std::chrono::steady_clock::now() - copied).count());
+		SetMode(SceneMode::Play);
+		SetActive(running);
+	}
+
+	void SceneSession::Simulate() {
+		if (m_Mode == SceneMode::Play) Stop();
+		Ref<Scene> running = Scene::Copy(m_Edited);
+		running->OnSimulationStart();
+		SetMode(SceneMode::Simulate);
+		SetActive(running);
+	}
+
+	void SceneSession::Stop() {
+		if (m_Mode == SceneMode::Play) m_Active->OnRuntimeStop();
+		else if (m_Mode == SceneMode::Simulate) m_Active->OnSimulationStop();
+		else return;
+		SetMode(SceneMode::Edit);
+		SetActive(m_Edited);
+	}
+
+	void SceneSession::TogglePlay() {
+		if (m_Mode == SceneMode::Play) Stop();
+		else Play();
+	}
+
+	void SceneSession::ProcessRuntimeRequests() {
+		if (!IsPlaying()) return;
+		ProcessScriptRequests();
+		ProcessInterfaceRequests();
+	}
+
+	void SceneSession::ProcessScriptRequests() {
+		std::string requested;
+		if (!ScriptingEngine::ConsumePendingSceneLoad(requested)) return;
+
+		const std::filesystem::path path = ResolveScenePath(requested);
+		if (!std::filesystem::exists(path)) {
+			LNX_LOG_ERROR("LoadScene: scene not found: {0}", path.string());
+			return;
+		}
+		Ref<Scene> next = LoadScene(path);
+		if (!next) {
+			LNX_LOG_ERROR("LoadScene: failed to load {0}", path.string());
+			return;
+		}
+		SaveGame::SetCurrentScene(requested);
+		SwapRuntimeScene(next);
+		LNX_LOG_INFO("LoadScene: switched to {0}", path.filename().string());
+	}
+
+	void SceneSession::ProcessInterfaceRequests() {
+		using ClickAction = UIElementComponent::ClickAction;
+		for (const UISystem::Action& action : UISystem::ConsumeActions()) {
+			switch (action.Type) {
+				case ClickAction::LoadScene: {
+					const std::filesystem::path path = ResolveScenePath(action.Target);
+					Ref<Scene> next = std::filesystem::exists(path) ? LoadScene(path) : nullptr;
+					if (!next) { LNX_LOG_ERROR("UI: scene not found: {0}", path.string()); break; }
+					SaveGame::SetCurrentScene(action.Target);
+					SwapRuntimeScene(next);
+					return;   // the other actions belonged to the previous scene
+				}
+				case ClickAction::Pause: Scene::SetTimeScale(0.0f); break;
+				case ClickAction::Resume: Scene::SetTimeScale(1.0f); break;
+				case ClickAction::QuitGame: Scene::RequestQuit(); break;
+				case ClickAction::SaveGame: SaveGame::Save(*m_Active, action.Target.empty() ? "slot1" : action.Target); break;
+				case ClickAction::LoadGame: SaveGame::RequestLoad(action.Target.empty() ? "slot1" : action.Target); break;
+				default: break;
+			}
+		}
+
+		std::string slot, scene;
+		if (SaveGame::ConsumePendingLoad(slot, scene)) {
+			Ref<Scene> next;
+			const std::filesystem::path path = ResolveScenePath(scene);
+			if (!scene.empty() && std::filesystem::exists(path)) next = LoadScene(path);
+			// Saved from a scene that was never written to disk: the one being edited
+			if (!next) next = Scene::Copy(m_Edited);
+			SaveGame::SetCurrentScene(scene);
+			SwapRuntimeScene(next, slot);
+		}
+		if (Scene::ConsumeQuitRequest()) Stop();
+	}
+
+	void SceneSession::SwapRuntimeScene(const Ref<Scene>& next, const std::string& loadedSlot) {
+		m_Active->OnRuntimeStop();
+		next->OnViewportResize(m_ViewportWidth, m_ViewportHeight);
+		if (!loadedSlot.empty()) SaveGame::Restore(*next, loadedSlot);
+		next->OnRuntimeStart();
+		if (!loadedSlot.empty()) SaveGame::RestoreVelocities(*next, loadedSlot);
+		SetActive(next);
+	}
+
+	// ------------------------------------------------------------------------
+	// Helpers
+	// ------------------------------------------------------------------------
+
+	void SceneSession::SetActive(const Ref<Scene>& scene) {
+		m_Active = scene;
+		if (OnContextChanged) OnContextChanged(scene);
+	}
+
+	void SceneSession::SetMode(SceneMode mode) {
+		m_Mode = mode;
+		if (OnModeChanged) OnModeChanged(mode);
+	}
+
+	std::filesystem::path SceneSession::ResolveScenePath(const std::string& path) const {
+		std::filesystem::path scenePath = path;
+		if (scenePath.is_relative())
+			scenePath = (Project::GetActive() ? Project::GetActiveAssetDirectory() : std::filesystem::path("assets")) / scenePath;
+		return scenePath;
+	}
+
+	Ref<Scene> SceneSession::LoadScene(const std::filesystem::path& path) const {
+		Ref<Scene> scene = CreateRef<Scene>();
+		if (!SceneSerializer(scene).Deserialize(path.string())) return nullptr;
+		return scene;
+	}
+
+}

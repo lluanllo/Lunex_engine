@@ -9,6 +9,8 @@
 #include "Editor/Viewport/Overlays/SceneOverlayRenderer.h"
 #include "Editor/Project/ProjectThumbnailCapture.h"
 #include "Editor/Scripting/ScriptAutoCompiler.h"
+#include "Editor/Scene/SceneSession.h"
+#include "Editor/Project/ProjectController.h"
 #include "../Panels/SceneHierarchyPanel.h"
 #include "../Panels/Properties/PropertiesPanel.h"
 #include "../Panels/ContentBrowser/ContentBrowserPanel.h"
@@ -61,48 +63,26 @@ namespace Lunex {
 			// Input Actions Registration
 			// ========================================
 			void RegisterEditorActions();
-			// Blender-style viewport keys (G / R / S, Shift+D, Alt+D, X, Shift+A)
-			void RegisterViewportActions();
-			// Mouse over the viewport in edit mode, nothing else owns the keyboard or the mouse
-			bool CanUseViewportShortcut() const;
-			// The scene the panels, the selection and the entity operations work on (clears the selection)
+			// Scene session and project controller -> panels, selection, console
+			void ConnectSessions();
+// The scene the panels, the selection and the entity operations work on (clears the selection)
 			void SetSceneContext(const Ref<Scene>& scene);
 			// Box selection: what the renderer found inside the dragged rectangle
 			void ResolveBoxSelection(const std::optional<glm::ivec4>& glRequest);
 			
-			// Project management
-			void NewProject();
-			void CreateProjectWithDialog(const std::string& name, const std::filesystem::path& location);
-			void OpenProject();
-			void OpenProject(const std::filesystem::path& path);
-			void SaveProject();
-			void SaveProjectAs();
-			
-			// Scene management
-			void NewScene();
-			void ProcessGameRequests();        // UI actions, load game, quit
-			void SwapRuntimeScene(const Ref<Scene>& next, const std::string& loadedSlot = "");
-			std::filesystem::path ResolveScenePath(const std::string& path) const;
+			// A project was created or opened: panels, preferences, start scene
+			void OnProjectLoaded(const Ref<Project>& project);
+
 			void UpdateUndoHistory();
 			bool m_ShowHistory = false;
 			void OpenMaterialNodes(const Ref<MaterialAsset>& material);
-			void OpenScene();
-			void OpenScene(const std::filesystem::path& path);
-			void SaveScene();
-			void SaveSceneAs();
-			
-			void SerializeScene(Ref<Scene> scene, const std::filesystem::path& path);
 
 			// Graphics API switch: relaunch on the other API keeping scene (unsaved too), camera, selection
 			void SwitchGraphicsAPI(bool vulkan);
 			void RestoreAfterGraphicsAPISwitch();
 			bool m_APISwitchRestoreChecked = false;
 			
-			void OnScenePlay();
-			void OnSceneSimulate();  
-			void OnSceneStop();
-		void ProcessScriptSceneRequests();
-		void FocusSelectedEntity();
+void FocusSelectedEntity();
 
 		ScriptAutoCompiler m_ScriptCompiler;   // compile-on-save of the scene's scripts
 
@@ -131,10 +111,9 @@ namespace Lunex {
 			CameraPreviewRenderer m_CameraPreview;
 			SceneOverlayRenderer m_OverlayRenderer;
 			
-			Ref<Scene> m_ActiveScene;
-			Ref<Scene> m_EditorScene;
-			std::filesystem::path m_EditorScenePath;
-			Entity m_SquareEntity;
+			SceneSession m_Scenes;
+			ProjectController m_Projects{ m_Scenes };
+Entity m_SquareEntity;
 			Entity m_CameraEntity;
 			Entity m_SecondCamera;
 			Entity m_HoveredEntity;
@@ -154,8 +133,7 @@ namespace Lunex {
 			
 			GizmoOperation m_GizmoOperation = GizmoOperation::None;
 			
-			SceneState m_SceneState = SceneState::Edit;
-			bool m_MouseReleased = false;       // the game wants the mouse, Escape gave it back
+bool m_MouseReleased = false;       // the game wants the mouse, Escape gave it back
 			
 			// Selection and what can be done with it (shared by the hierarchy, the viewport and the actions)
 			EntitySelection m_Selection;
