@@ -1,0 +1,116 @@
+#include "stpch.h"
+#include "FrameUpload.h"
+
+#include "Renderer/Vulkan/SceneRenderer/Resources/SceneResources.h"
+#include "Renderer/Vulkan/VulkanSceneRenderer.h"
+#include "Renderer/EnvironmentMap.h"
+#include "Renderer/SkyboxRenderer.h"
+#include "Renderer/PostProcess/PostProcessRenderer.h"
+
+#include <cstring>
+
+namespace Lunex::VulkanScene {
+
+	namespace {
+		void PadLists(SceneFrameData& data, LocalShadowLayout& localShadows, std::vector<uint8_t>& vertices2D) {
+			if (localShadows.Tiles.empty()) localShadows.Tiles.push_back({ glm::mat4(1.0f), glm::vec4(0.0f) });
+			if (data.Bones.empty()) data.Bones.push_back(glm::mat4(1.0f));
+			if (data.Lights.empty()) data.Lights.push_back({});
+			data.GraphParams.resize(data.GraphParams.size() + MaterialGraph::kMaxGraphParams * sizeof(glm::vec4));   // tail: whole binding range valid
+			if (vertices2D.empty()) vertices2D.resize(64);
+		}
+
+		void WriteDescriptorSets(SceneResources& r, FrameResources& fr, VulkanTexture2D* sceneColor) {
+			auto& ctx = VulkanContext::Get();
+			const VkDevice dev = ctx.GetDevice();
+			const VkDescriptorSetLayout layouts[2] = { r.Pipelines.Set0Layout, r.Pipelines.GraphSetLayout };
+			VkDescriptorSet sets[2] = {};
+			VkDescriptorSetAllocateInfo alloc{ VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO };
+			alloc.descriptorPool = fr.Pool;
+			alloc.descriptorSetCount = 2;
+			alloc.pSetLayouts = layouts;
+			vkAllocateDescriptorSets(dev, &alloc, sets);
+			fr.Set0 = sets[0];
+			fr.GraphSet = sets[1];
+			VkDescriptorBufferInfo bufs[5] = {
+				{ fr.Frame.Buf.Handle, 0, sizeof(FrameUBO) },
+				{ fr.Lights.Buf.Handle, 0, VK_WHOLE_SIZE },
+				{ fr.Bones.Buf.Handle, 0, VK_WHOLE_SIZE },
+				{ fr.Materials.Buf.Handle, 0, VK_WHOLE_SIZE },
+				{ fr.GraphParams.Buf.Handle, 0, MaterialGraph::kMaxGraphParams * sizeof(glm::vec4) },
+			};
+			const VkSampler shadowSampler = ctx.GetSampler(VK_FILTER_LINEAR, VK_SAMPLER_MIPMAP_MODE_NEAREST, VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE, true);
+			VulkanTexture2D* envTex = r.Environment.GetTexture() ? r.Environment.GetTexture() : r.Black.get();
+			VkDescriptorImageInfo envInfo{ ctx.GetSampler(VK_FILTER_LINEAR, VK_SAMPLER_MIPMAP_MODE_LINEAR, VK_SAMPLER_ADDRESS_MODE_REPEAT), envTex->GetView(), VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL };
+			VkDescriptorImageInfo shadowInfo{ shadowSampler, r.Shadow->GetView(), VK_IMAGE_LAYOUT_DEPTH_STENCIL_READ_ONLY_OPTIMAL };
+			VulkanTexture2D* sceneTex = sceneColor ? sceneColor : r.Black.get();
+			VkDescriptorImageInfo sceneInfo{ ctx.GetSampler(VK_FILTER_LINEAR, VK_SAMPLER_MIPMAP_MODE_LINEAR, VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE),
+				sceneTex->GetView(), VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL };
+			VkDescriptorBufferInfo localBuf{ fr.LocalShadows.Buf.Handle, 0, VK_WHOLE_SIZE };
+			VulkanTexture2D* localTex = r.LocalShadow ? r.LocalShadow.get() : r.Shadow.get();   // placeholder until a light needs it
+			VkDescriptorImageInfo localInfo{ shadowSampler, localTex->GetView(), VK_IMAGE_LAYOUT_DEPTH_STENCIL_READ_ONLY_OPTIMAL };
+			auto buffer = [](VkDescriptorSet set, uint32_t binding, VkDescriptorType type, const VkDescriptorBufferInfo* info) {
+				return VkWriteDescriptorSet{ VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, nullptr, set, binding, 0, 1, type, nullptr, info, nullptr };
+			};
+			auto image = [](VkDescriptorSet set, uint32_t binding, const VkDescriptorImageInfo* info) {
+				return VkWriteDescriptorSet{ VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, nullptr, set, binding, 0, 1, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, info, nullptr, nullptr };
+			};
+			const VkWriteDescriptorSet writes[10] = {
+				buffer(fr.Set0, 0, VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, &bufs[0]),
+				buffer(fr.Set0, 1, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, &bufs[1]),
+				buffer(fr.Set0, 2, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, &bufs[2]),
+				buffer(fr.Set0, 3, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, &bufs[3]),
+				image(fr.Set0, 4, &envInfo),
+				image(fr.Set0, 5, &shadowInfo),
+				image(fr.Set0, 6, &sceneInfo),
+				buffer(fr.GraphSet, 0, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER_DYNAMIC, &bufs[4]),
+				buffer(fr.Set0, 7, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, &localBuf),
+				image(fr.Set0, 8, &localInfo),
+			};
+			vkUpdateDescriptorSets(dev, 10, writes, 0, nullptr);
+		}
+	}
+
+	FrameUBO MakeFrameUBO(const VulkanRenderView& view, const glm::mat4& viewProj, const SceneResources& r,
+		const SceneFrameData& data, bool sunShadow, const SunShadowFit& sun) {
+		FrameUBO frame{};
+		frame.View = view.View;
+		frame.Proj = view.Projection;
+		frame.ViewProj = viewProj;
+		frame.InvViewProj = glm::inverse(viewProj);
+		frame.CamPos = glm::vec4(view.CameraPosition, 1.0f);
+		Ref<EnvironmentMap> envMap = SkyboxRenderer::GetGlobalEnvironment();
+		frame.EnvParams = glm::vec4(envMap ? envMap->GetIntensity() : 1.0f, envMap ? glm::radians(envMap->GetRotation()) : 0.0f,
+			r.Environment.GetTexture() ? 1.0f : 0.0f, r.Environment.GetMipCount());
+		frame.Counts = glm::ivec4(static_cast<int>(data.Lights.size()), view.DrawSky ? 0 : 1, sunShadow ? data.SunIndex : -1,
+			view.PostProcess && PostProcessRenderer::GetConfig().EnableSSR ? 1 : 0);
+		frame.LightViewProj = sun.LightViewProj;
+		frame.ShadowParams = glm::vec4(sunShadow ? 1.0f : 0.0f, 1.0f / static_cast<float>(kShadowSize), 1.0f, sun.WorldTexel);
+		frame.OutlineColor = glm::vec4(1.0f, 0.55f, 0.1f, 1.0f);
+		frame.Viewport = glm::vec4(static_cast<float>(view.Width), static_cast<float>(view.Height), 1.0f / view.Width, 1.0f / view.Height);
+		return frame;
+	}
+
+	void UploadFrame(SceneResources& r, FrameResources& fr, const FrameUBO& ubo, SceneFrameData& data,
+		LocalShadowLayout& localShadows, std::vector<uint8_t>& vertices2D, VulkanTexture2D* sceneColor) {
+		PadLists(data, localShadows, vertices2D);
+		const VkBufferUsageFlags addressable = VulkanContext::Get().HasRayTracing()
+			? VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT | VK_BUFFER_USAGE_TRANSFER_SRC_BIT : VK_BUFFER_USAGE_STORAGE_BUFFER_BIT;
+		fr.Frame.Ensure(sizeof(FrameUBO), VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT);
+		fr.Lights.Ensure(data.Lights.size() * sizeof(GPULight), VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_SRC_BIT);
+		fr.Bones.Ensure(data.Bones.size() * sizeof(glm::mat4), addressable);
+		fr.Materials.Ensure(data.Materials.size() * sizeof(GPUMaterial), VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_SRC_BIT);
+		fr.GraphParams.Ensure(data.GraphParams.size(), addressable);
+		fr.Vertices2D.Ensure(vertices2D.size(), VK_BUFFER_USAGE_VERTEX_BUFFER_BIT);
+		fr.LocalShadows.Ensure(localShadows.Tiles.size() * sizeof(GPULocalShadow), VK_BUFFER_USAGE_STORAGE_BUFFER_BIT);
+		std::memcpy(fr.LocalShadows.Buf.Memory.Mapped, localShadows.Tiles.data(), localShadows.Tiles.size() * sizeof(GPULocalShadow));
+		std::memcpy(fr.Frame.Buf.Memory.Mapped, &ubo, sizeof(ubo));
+		std::memcpy(fr.Lights.Buf.Memory.Mapped, data.Lights.data(), data.Lights.size() * sizeof(GPULight));
+		std::memcpy(fr.Bones.Buf.Memory.Mapped, data.Bones.data(), data.Bones.size() * sizeof(glm::mat4));
+		std::memcpy(fr.Materials.Buf.Memory.Mapped, data.Materials.data(), data.Materials.size() * sizeof(GPUMaterial));
+		std::memcpy(fr.GraphParams.Buf.Memory.Mapped, data.GraphParams.data(), data.GraphParams.size());
+		std::memcpy(fr.Vertices2D.Buf.Memory.Mapped, vertices2D.data(), vertices2D.size());
+		WriteDescriptorSets(r, fr, sceneColor);
+	}
+
+}

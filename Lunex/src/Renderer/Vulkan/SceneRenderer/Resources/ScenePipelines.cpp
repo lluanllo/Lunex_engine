@@ -1,0 +1,328 @@
+#include "stpch.h"
+#include "ScenePipelines.h"
+#include "ShaderModules.h"
+
+#include "Renderer/Shaders/ShaderSource.h"
+#include "Assets/Materials/MaterialGraphCompiler.h"
+
+#include <cstdio>
+#include <string>
+
+namespace Lunex::VulkanScene {
+
+	namespace {
+		constexpr ShaderStage VS = ShaderStage::Vertex;
+		constexpr ShaderStage FS = ShaderStage::Fragment;
+	}
+
+	bool ScenePipelines::Create() {
+		CreateLayouts();
+		VkPhysicalDeviceFeatures features{};
+		vkGetPhysicalDeviceFeatures(VulkanContext::Get().GetPhysicalDevice(), &features);
+		WideLines = features.wideLines == VK_TRUE;
+
+		m_FullscreenVS = CompileModule(RasterShaderSource("scene/fullscreen.vert"), VS, "fullscreen.vert");
+		m_PostVS = CompileModule(RasterShaderSource("post/post.vert"), VS, "post.vert");
+		const bool ok = m_FullscreenVS && m_PostVS && CreateMeshAndEditorPipelines() && CreatePostPipelines();
+		if (ok) CreateScreenSpacePipelines();
+		DestroyModule(m_FullscreenVS);
+		DestroyModule(m_PostVS);
+		m_FullscreenVS = m_PostVS = VK_NULL_HANDLE;
+		if (!ok) return false;
+		for (VkPipeline p : { MeshPipe, SkinnedPipe, SkyPipe, GridPipe, OutlinePipe, ShadowPipe, ShadowSkinnedPipe, MaskPipe, MaskSkinnedPipe,
+			BloomDownPipe, BloomUpPipe, CompositePipe })
+			if (!p) return false;
+		return true;
+	}
+
+	void ScenePipelines::CreateLayouts() {
+		// Set 0: frame UBO, lights, bones, materials, environment, sun shadow, scene color, local shadows
+		const VkShaderStageFlags vf = VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT;
+		const VkDescriptorSetLayoutBinding b0[9] = {
+			{ 0, VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, 1, vf, nullptr },
+			{ 1, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 1, VK_SHADER_STAGE_FRAGMENT_BIT, nullptr },
+			{ 2, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 1, VK_SHADER_STAGE_VERTEX_BIT, nullptr },   // bones
+			{ 3, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 1, VK_SHADER_STAGE_FRAGMENT_BIT, nullptr },
+			{ 4, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 1, VK_SHADER_STAGE_FRAGMENT_BIT, nullptr },
+			{ 5, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 1, VK_SHADER_STAGE_FRAGMENT_BIT, nullptr },
+			{ 6, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 1, VK_SHADER_STAGE_FRAGMENT_BIT, nullptr },
+			{ 7, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 1, vf, nullptr },   // local shadow tiles
+			{ 8, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 1, VK_SHADER_STAGE_FRAGMENT_BIT, nullptr },
+		};
+		Set0Layout = CreateSetLayout(b0, 9);
+		// Set 1: material textures (classic maps 0-6, graph images 0-11)
+		Set1Layout = SamplerSetLayout(kMaterialTextures, false);
+		// Set 2: graph parameters (dynamic offset per draw)
+		const VkDescriptorSetLayoutBinding g{ 0, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER_DYNAMIC, 1, VK_SHADER_STAGE_FRAGMENT_BIT, nullptr };
+		GraphSetLayout = CreateSetLayout(&g, 1);
+		Layout = CreatePipelineLayout({ Set0Layout, Set1Layout, GraphSetLayout }, sizeof(PushData), vf);
+		PostSetLayout = SamplerSetLayout(3, false);
+		PostLayout = CreatePipelineLayout({ PostSetLayout }, sizeof(PostPush), VK_SHADER_STAGE_FRAGMENT_BIT);
+		Set2DLayout = SamplerSetLayout(32, true);
+		Layout2D = CreatePipelineLayout({ Set2DLayout }, sizeof(glm::mat4), VK_SHADER_STAGE_VERTEX_BIT);
+		SSRSetLayout = SamplerSetLayout(4, false);
+		SSRLayout = CreatePipelineLayout({ Set0Layout, SSRSetLayout }, sizeof(SSGIPush), VK_SHADER_STAGE_FRAGMENT_BIT);
+	}
+
+	PipelineDesc ScenePipelines::HDRPass(VkShaderModule vs, VkShaderModule fs, VertexInput input) const {
+		PipelineDesc d;
+		d.VS = vs; d.FS = fs; d.Input = input;
+		d.Colors = { kHDRFormat, kEntityFormat };
+		d.WriteEntity = true;
+		d.Depth = kDepthFormat;
+		d.DepthTest = true; d.DepthWrite = true;
+		d.ClipControl = true;
+		d.Layout = Layout;
+		return d;
+	}
+
+	PipelineDesc ScenePipelines::OpaquePass(VkShaderModule vs, VkShaderModule fs, VertexInput input) const {
+		PipelineDesc d = HDRPass(vs, fs, input);
+		d.Colors.push_back(kHDRFormat);   // world normal + roughness
+		d.Colors.push_back(kLDRFormat);   // reflection weight
+		d.Colors.push_back(kLDRFormat);   // albedo + metallic
+		return d;
+	}
+
+	PipelineDesc ScenePipelines::LDRPass(VkShaderModule vs, VkShaderModule fs) const {
+		PipelineDesc d;
+		d.VS = vs; d.FS = fs;
+		d.Colors = { kLDRFormat, kEntityFormat };
+		d.Depth = kDepthFormat;
+		d.Layout = Layout;
+		return d;
+	}
+
+	bool ScenePipelines::CreateMeshAndEditorPipelines() {
+		const bool wires = VulkanContext::Get().HasFillModeNonSolid();
+		m_MeshVS = CompileModule(RasterShaderSource("mesh/mesh.vert"), VS, "mesh.vert");
+		m_MeshSkinVS = CompileModule(RasterShaderSource("mesh/mesh.vert"), VS, "mesh_skinned.vert", { "SKINNED" });
+		VkShaderModule meshFS = CompileModule(RasterShaderSource("mesh/mesh.frag"), FS, "mesh.frag");
+		VkShaderModule skyFS = CompileModule(RasterShaderSource("scene/sky.frag"), FS, "sky.frag");
+		VkShaderModule gridFS = CompileModule(RasterShaderSource("editor/grid.frag"), FS, "grid.frag");
+		const std::string depthVS = RasterShaderSource("shadow/depth.vert");
+		VkShaderModule shadowVS = CompileModule(depthVS, VS, "shadow.vert");
+		VkShaderModule shadowSkinVS = CompileModule(depthVS, VS, "shadow_skinned.vert", { "SKINNED" });
+		VkShaderModule outlineFS = CompileModule(RasterShaderSource("editor/outline.frag"), FS, "outline.frag");
+		VkShaderModule maskVS = CompileModule(depthVS, VS, "mask.vert", { "MASK" });
+		VkShaderModule maskSkinVS = CompileModule(depthVS, VS, "mask_skinned.vert", { "SKINNED", "MASK" });
+		VkShaderModule maskFS = CompileModule(RasterShaderSource("editor/mask.frag"), FS, "mask.frag");
+		VkShaderModule wireFS = wires ? CompileModule(RasterShaderSource("editor/wire.frag"), FS, "wire.frag") : VK_NULL_HANDLE;
+		VkShaderModule localVS = CompileModule(depthVS, VS, "shadow_local.vert", { "LOCAL" });
+		VkShaderModule localSkinVS = CompileModule(depthVS, VS, "shadow_local_skinned.vert", { "SKINNED", "LOCAL" });
+		const char* files2D[6] = { "2d/quad.vert", "2d/quad.frag", "2d/circle.vert", "2d/circle.frag", "2d/line.vert", "2d/line.frag" };
+		const char* names2D[6] = { "quad2d.vert", "quad2d.frag", "circle2d.vert", "circle2d.frag", "line2d.vert", "line2d.frag" };
+		for (int i = 0; i < 6; i++) m_Modules2D[i] = CompileModule(RasterShaderSource(files2D[i]), i % 2 ? FS : VS, names2D[i]);
+
+		const VkShaderModule required[] = { m_MeshVS, m_MeshSkinVS, meshFS, skyFS, gridFS, shadowVS, shadowSkinVS, outlineFS, maskVS, maskSkinVS, maskFS,
+			m_Modules2D[0], m_Modules2D[1], m_Modules2D[2], m_Modules2D[3], m_Modules2D[4], m_Modules2D[5] };
+		for (VkShaderModule m : required) if (!m) return false;
+
+		MeshPipe = CreatePipeline(OpaquePass(m_MeshVS, meshFS, VertexInput::Mesh));
+		SkinnedPipe = CreatePipeline(OpaquePass(m_MeshSkinVS, meshFS, VertexInput::MeshSkinned));
+		{
+			PipelineDesc d = OpaquePass(m_FullscreenVS, skyFS, VertexInput::None);
+			d.DepthWrite = false;
+			d.DepthCompare = VK_COMPARE_OP_LESS_OR_EQUAL;
+			d.ClipControl = false;
+			SkyPipe = CreatePipeline(d);
+		}
+		{
+			PipelineDesc d = LDRPass(m_FullscreenVS, gridFS);
+			d.DepthTest = true;
+			d.BlendMode = Blend::Alpha;
+			GridPipe = CreatePipeline(d);
+		}
+		{
+			PipelineDesc d = LDRPass(m_FullscreenVS, outlineFS);
+			d.BlendMode = Blend::Alpha;
+			OutlinePipe = CreatePipeline(d);
+		}
+		for (int s = 0; s < 2; s++) {
+			PipelineDesc d;
+			d.VS = s ? shadowSkinVS : shadowVS;
+			d.Input = s ? VertexInput::PositionSkinned : VertexInput::Position;
+			d.Depth = kDepthFormat;
+			d.DepthTest = true; d.DepthWrite = true;
+			d.DepthBias = true;
+			d.ClipControl = true;
+			d.Layout = Layout;
+			(s ? ShadowSkinnedPipe : ShadowPipe) = CreatePipeline(d);
+
+			PipelineDesc m;
+			m.VS = s ? maskSkinVS : maskVS;
+			m.FS = maskFS;
+			m.Input = d.Input;
+			m.Colors = { kLDRFormat };
+			m.ClipControl = true;
+			m.Layout = Layout;
+			(s ? MaskSkinnedPipe : MaskPipe) = CreatePipeline(m);
+
+			// Wireframe view: over the image (depth tested, pulled forward) or see-through
+			for (int xray = 0; wireFS && xray < 2; xray++) {
+				PipelineDesc w = LDRPass(m.VS, wireFS);
+				w.Input = d.Input;
+				w.Wireframe = true;
+				w.BlendMode = Blend::Alpha;
+				w.DepthTest = xray == 0;
+				w.DepthCompare = VK_COMPARE_OP_LESS_OR_EQUAL;
+				w.DepthBias = xray == 0;
+				w.DepthBiasSign = -1.0f;
+				w.ClipControl = true;
+				WirePipes[s][xray] = CreatePipeline(w);
+			}
+
+			PipelineDesc local = d;
+			local.VS = s ? localSkinVS : localVS;
+			(s ? ShadowLocalSkinnedPipe : ShadowLocalPipe) = CreatePipeline(local);
+		}
+		for (VkShaderModule m : { meshFS, skyFS, gridFS, shadowVS, shadowSkinVS, outlineFS, maskVS, maskSkinVS, maskFS, wireFS, localVS, localSkinVS })
+			DestroyModule(m);
+		return true;
+	}
+
+	bool ScenePipelines::CreatePostPipelines() {
+		VkShaderModule bloomDownFS = CompileModule(RasterShaderSource("post/bloom_down.frag"), FS, "bloom_down.frag");
+		VkShaderModule bloomUpFS = CompileModule(RasterShaderSource("post/bloom_up.frag"), FS, "bloom_up.frag");
+		VkShaderModule compositeFS = CompileModule(RasterShaderSource("post/composite.frag"), FS, "composite.frag");
+		const bool ok = bloomDownFS && bloomUpFS && compositeFS;
+		if (ok) {
+			PipelineDesc d;
+			d.VS = m_PostVS; d.FS = bloomDownFS;
+			d.Colors = { kHDRFormat };
+			d.Layout = PostLayout;
+			BloomDownPipe = CreatePipeline(d);
+			d.FS = bloomUpFS;
+			d.BlendMode = Blend::Additive;   // the upsample adds onto the destination as is
+			BloomUpPipe = CreatePipeline(d);
+			PipelineDesc c;
+			c.VS = m_PostVS; c.FS = compositeFS;
+			c.Colors = { kLDRFormat, kEntityFormat };
+			c.Depth = kDepthFormat;
+			c.Layout = PostLayout;
+			CompositePipe = CreatePipeline(c);
+		}
+		for (VkShaderModule m : { bloomDownFS, bloomUpFS, compositeFS }) DestroyModule(m);
+		return ok;
+	}
+
+	// Optional: the renderer runs without them (the effects are skipped)
+	void ScenePipelines::CreateScreenSpacePipelines() {
+		VkShaderModule ssrFS = CompileModule(RasterShaderSource("post/ssr.frag"), FS, "ssr.frag");
+		VkShaderModule applyFS = CompileModule(RasterShaderSource("post/ssr_apply.frag"), FS, "ssr_apply.frag");
+		if (ssrFS && applyFS) {
+			PipelineDesc d;
+			d.VS = m_FullscreenVS; d.FS = ssrFS;
+			d.Colors = { kHDRFormat };
+			d.Layout = SSRLayout;
+			SSRPipe = CreatePipeline(d);
+			PipelineDesc a;
+			a.VS = m_PostVS; a.FS = applyFS;
+			a.Colors = { kHDRFormat };
+			a.BlendMode = Blend::Additive;
+			a.Layout = PostLayout;
+			SSRApplyPipe = CreatePipeline(a);
+		}
+		VkShaderModule giFS = CompileModule(RasterShaderSource("post/ssgi.frag"), FS, "ssgi.frag");
+		if (giFS) {
+			PipelineDesc d;
+			d.VS = m_FullscreenVS; d.FS = giFS;
+			d.Colors = { kHDRFormat };
+			d.Layout = SSRLayout;
+			SSGIPipe = CreatePipeline(d);
+			d.BlendMode = Blend::Premultiplied;   // alpha 0: plain addition
+			SSGIApplyPipe = CreatePipeline(d);
+		}
+		VkShaderModule flareFS = CompileModule(RasterShaderSource("post/lens_flare.frag"), FS, "lens_flare.frag");
+		if (flareFS) {
+			PipelineDesc d;
+			d.VS = m_PostVS; d.FS = flareFS;
+			d.Colors = { kHDRFormat };
+			d.Layout = PostLayout;
+			FlarePipe = CreatePipeline(d);
+		}
+		VkShaderModule dofFS = CompileModule(RasterShaderSource("post/dof.frag"), FS, "dof.frag");
+		if (dofFS) {
+			PipelineDesc d;
+			d.VS = m_PostVS; d.FS = dofFS;
+			d.Colors = { kHDRFormat };
+			d.Layout = PostLayout;
+			DofPipe = CreatePipeline(d);
+		}
+		if (VulkanContext::Get().HasRayTracing()) {
+			VkShaderModule vs = CompileModule(ShaderSource::Load("vulkan/pathtracer/output/present.vert"), VS, "pt_present.vert");
+			VkShaderModule fs = CompileModule(ShaderSource::Load("vulkan/pathtracer/output/present.frag"), FS, "pt_present.frag");
+			if (vs && fs) {
+				PipelineDesc d;
+				d.VS = vs; d.FS = fs;
+				d.Colors = { kHDRFormat, kEntityFormat };
+				d.WriteEntity = true;
+				d.Depth = kDepthFormat;
+				d.DepthTest = true; d.DepthWrite = true;
+				d.DepthCompare = VK_COMPARE_OP_ALWAYS;
+				d.Layout = PostLayout;
+				PresentPipe = CreatePipeline(d);
+			}
+			DestroyModule(vs);
+			DestroyModule(fs);
+		}
+		for (VkShaderModule m : { ssrFS, applyFS, giFS, flareFS, dofFS }) DestroyModule(m);
+	}
+
+	VkPipeline ScenePipelines::Get2D(Kind2D kind, bool overlay, bool additive, bool depthTest, bool depthWrite) {
+		const int k = static_cast<int>(kind);
+		const int index = (((k * 2 + (overlay ? 1 : 0)) * 2 + (additive ? 1 : 0)) * 2 + (depthTest ? 1 : 0)) * 2 + (depthWrite ? 1 : 0);
+		if (m_Pipes2D[index]) return m_Pipes2D[index];
+		PipelineDesc d;
+		d.VS = m_Modules2D[k * 2];
+		d.FS = m_Modules2D[k * 2 + 1];
+		d.Input = kind == Kind2D::Quad ? VertexInput::Quad : kind == Kind2D::Circle ? VertexInput::Circle : VertexInput::Line;
+		d.Topology = kind == Kind2D::Line ? VK_PRIMITIVE_TOPOLOGY_LINE_LIST : VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST;
+		d.Colors = { overlay ? kLDRFormat : kHDRFormat, kEntityFormat };
+		d.WriteEntity = true;
+		d.Depth = kDepthFormat;
+		d.DepthTest = depthTest;
+		d.DepthWrite = depthWrite;
+		d.DepthCompare = VK_COMPARE_OP_LESS_OR_EQUAL;
+		d.BlendMode = additive ? Blend::AdditiveAlpha : Blend::Alpha;
+		d.ClipControl = true;
+		d.DynamicLineWidth = kind == Kind2D::Line && WideLines;
+		d.Layout = Layout2D;
+		m_Pipes2D[index] = CreatePipeline(d);
+		return m_Pipes2D[index];
+	}
+
+	const GraphPipeline& ScenePipelines::GetGraph(const MaterialGraph::CompiledGraph& compiled, bool forward, bool skinned) {
+		const uint64_t key = compiled.CodeHash * 4 + (forward ? 2 : 0) + (skinned ? 1 : 0);
+		GraphPipeline& gp = m_GraphPipes[key];
+		if (gp.Pipeline || gp.Failed) return gp;
+		const std::string source = RasterShaderSource("material/graph_begin.glsl") + compiled.Code + RasterShaderSource("material/graph_end.glsl");
+		char name[64];
+		snprintf(name, sizeof(name), "graph_%016llx_%s.frag", static_cast<unsigned long long>(compiled.CodeHash), forward ? "fwd" : "opq");
+		std::vector<const char*> defines;
+		if (forward) defines.push_back("FORWARD");
+		VkShaderModule fs = CompileModule(source, FS, name, defines, true);
+		if (!fs) { gp.Failed = true; return gp; }
+		VkShaderModule vs = skinned ? m_MeshSkinVS : m_MeshVS;
+		const VertexInput input = skinned ? VertexInput::MeshSkinned : VertexInput::Mesh;
+		PipelineDesc d = forward ? HDRPass(vs, fs, input) : OpaquePass(vs, fs, input);
+		if (forward && compiled.Blended) {
+			// No depth writes while blending: without the split, the back faces of a glass object
+			// drawn after its front faces covered them (dark faces, Fresnel = 1 from inside)
+			d.DepthWrite = false;
+			d.BlendMode = Blend::Premultiplied;
+			d.Cull = VK_CULL_MODE_FRONT_BIT;
+			gp.BackFaces = CreatePipeline(d);
+			d.Cull = VK_CULL_MODE_BACK_BIT;
+		}
+		else if (forward) {
+			d.DepthWrite = false;
+			d.BlendMode = Blend::Premultiplied;
+		}
+		gp.Pipeline = CreatePipeline(d);
+		gp.Failed = gp.Pipeline == VK_NULL_HANDLE;
+		DestroyModule(fs);
+		return gp;
+	}
+
+}

@@ -1,0 +1,65 @@
+#pragma once
+
+/**
+ * @file SceneGpuTypes.h
+ * @brief What the scene renderer's shaders read (the layouts match the GLSL under
+ * assets/shaders/vulkan/raster) and the fixed sizes and formats of its images.
+ */
+
+#include "RHI/Vulkan/VulkanContext.h"
+
+#include <glm/glm.hpp>
+
+#include <cstdint>
+
+namespace Lunex::VulkanScene {
+
+	using namespace RHI::Vk;
+
+	// ---- Sizes ----
+	constexpr uint32_t kShadowSize = 4096;
+	constexpr uint32_t kLocalShadowSize = 4096;   // split in 1024, 512 or 256 tiles depending on the number of lights
+	constexpr uint32_t kPreviewFirstView = 2;     // 0 = viewport, 1 = camera preview
+	constexpr uint32_t kPreviewSlots = 12;        // offscreen previews per frame
+	constexpr uint32_t kMaxViews = kPreviewFirstView + kPreviewSlots;
+	constexpr uint32_t kMaterialTextures = 16;
+	constexpr uint32_t kMaxQuads2D = 20000;
+
+	// ---- Formats ----
+	constexpr VkFormat kHDRFormat = VK_FORMAT_R16G16B16A16_SFLOAT;
+	constexpr VkFormat kLDRFormat = VK_FORMAT_R8G8B8A8_UNORM;
+	constexpr VkFormat kEntityFormat = VK_FORMAT_R32_SINT;
+	constexpr VkFormat kDepthFormat = VK_FORMAT_D32_SFLOAT;
+
+	// ---- Shader data ----
+	struct FrameUBO {
+		glm::mat4 View, Proj, ViewProj, InvViewProj;
+		glm::vec4 CamPos;
+		glm::vec4 EnvParams;
+		glm::ivec4 Counts;
+		glm::mat4 LightViewProj;
+		glm::vec4 ShadowParams;
+		glm::vec4 OutlineColor;
+		glm::vec4 Viewport;
+		glm::vec4 Time;
+	};
+
+	struct GPULight { glm::vec4 PosRange, DirType, Color, Cone, Axis{ 0.0f }; };   // Cone.z: first local shadow tile (-1 none)
+	struct GPULocalShadow { glm::mat4 VP; glm::vec4 Rect; };
+
+	struct GPUMaterial {
+		glm::vec4 Albedo;
+		glm::vec4 Emission;    // rgb emission, w roughness multiplier
+		glm::vec4 Params;      // metallic, roughness, normal strength, specular
+		glm::ivec4 Maps;       // albedo, normal, metallic, roughness
+		glm::ivec4 Maps2;      // ao, emission, layered, layered flags | channels
+		glm::vec4 UV;          // tiling xy, offset zw
+		glm::vec4 Subsurface;  // rgb scatter color, w = metallic multiplier
+		glm::vec4 Extra;       // x = subsurface amount
+	};
+
+	struct PushData { glm::mat4 Model; int Material; int Entity; int BoneOffset; int Skinned; };
+	struct PostPush { glm::vec4 A, B, C; glm::ivec4 Flags; };
+	struct SSGIPush { PostPush P; glm::mat4 PrevViewProj; };
+
+}

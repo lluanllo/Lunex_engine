@@ -1,0 +1,131 @@
+#include "stpch.h"
+#include "ScenePasses.h"
+
+#include "Renderer/PostProcess/PostProcessRenderer.h"
+
+#include <algorithm>
+
+namespace Lunex::VulkanScene::Passes {
+
+	namespace {
+		// Set 1 of the screen-space layout: normal + roughness, `a`, depth, `b`
+		VkDescriptorSet ScreenSpaceSet(const PassContext& pc, VkSampler aSampler, VulkanTexture2D* a, VulkanTexture2D* b) {
+			auto& ctx = VulkanContext::Get();
+			VkDescriptorSet set = VK_NULL_HANDLE;
+			VkDescriptorSetAllocateInfo alloc{ VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO };
+			alloc.descriptorPool = pc.Frame.Pool;
+			alloc.descriptorSetCount = 1;
+			alloc.pSetLayouts = &pc.Pipelines().SSRSetLayout;
+			if (vkAllocateDescriptorSets(ctx.GetDevice(), &alloc, &set) != VK_SUCCESS) return VK_NULL_HANDLE;
+			const VkSampler nearest = ctx.GetSampler(VK_FILTER_NEAREST, VK_SAMPLER_MIPMAP_MODE_NEAREST, VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE);
+			const VkSampler linear = ctx.GetSampler(VK_FILTER_LINEAR, VK_SAMPLER_MIPMAP_MODE_LINEAR, VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE);
+			const VkDescriptorImageInfo images[4] = {
+				{ nearest, pc.Targets.NormalRough->GetView(), VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL },
+				{ aSampler ? aSampler : linear, a->GetView(), VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL },
+				{ nearest, pc.Targets.Depth->GetView(), VK_IMAGE_LAYOUT_DEPTH_STENCIL_READ_ONLY_OPTIMAL },
+				{ linear, b->GetView(), VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL },
+			};
+			VkWriteDescriptorSet writes[4];
+			for (uint32_t i = 0; i < 4; i++)
+				writes[i] = { VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, nullptr, set, i, 0, 1, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, &images[i], nullptr, nullptr };
+			vkUpdateDescriptorSets(ctx.GetDevice(), 4, writes, 0, nullptr);
+			return set;
+		}
+
+		void BindScreenSpace(const PassContext& pc, VkPipeline pipeline, VkDescriptorSet set) {
+			const ScenePipelines& pipes = pc.Pipelines();
+			vkCmdBindPipeline(pc.Cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, pipeline);
+			BindFrameSet(pc, pipes.SSRLayout);
+			vkCmdBindDescriptorSets(pc.Cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, pipes.SSRLayout, 1, 1, &set, 0, nullptr);
+		}
+
+		float ClipControl() { return VulkanContext::Get().HasDepthClipControl() ? 1.0f : 0.0f; }
+	}
+
+	void ScreenSpaceGI(PassContext& pc, const glm::mat4& viewProj, bool pathTrace) {
+		const PostProcessConfig& pp = PostProcessRenderer::GetConfig();
+		const ScenePipelines& pipes = pc.Pipelines();
+		ViewTargets& vt = pc.Targets;
+		const uint32_t W = pc.Width(), H = pc.Height();
+		if (pathTrace || !pc.View.PostProcess || !pp.EnableSSGI || !pipes.SSGIPipe || !pipes.SSGIApplyPipe || W < 32 || H < 32) {
+			vt.GIValid = false;
+			return;
+		}
+		const VkCommandBuffer cmd = pc.Cmd;
+		vt.EnsureGI();
+		vt.CopyHDRToSceneColor(cmd);
+		vt.NormalRough->Transition(cmd, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
+		vt.Albedo->Transition(cmd, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
+		vt.Depth->Transition(cmd, VK_IMAGE_LAYOUT_DEPTH_STENCIL_READ_ONLY_OPTIMAL);
+		const uint32_t gw = W / 2, gh = H / 2;
+		SSGIPush push{};
+		push.P.A = glm::vec4(std::max(pp.SSGIRadius, 0.1f), pp.SSGIIntensity, static_cast<float>(pc.Resources.FrameCounter & 1023), ClipControl());
+		push.P.B = glm::vec4(1.0f / gw, 1.0f / gh, 1.0f, 0.0f);
+		push.P.Flags = glm::ivec4(0, std::clamp(pp.SSGIRays, 1, 8), vt.GIValid ? 1 : 0, 0);
+		push.PrevViewProj = vt.GIPrevViewProj;
+		// mode 0 trace, 1 temporal accumulation, 2 a-trous filter step (B.z = step), 3 apply onto the HDR image
+		auto pass = [&](int mode, VulkanTexture2D* dst, VulkanTexture2D* a, VulkanTexture2D* b, bool apply) {
+			VkDescriptorSet set = ScreenSpaceSet(pc, VK_NULL_HANDLE, a, b);
+			if (!set) return;
+			BeginColorPass(cmd, dst, !apply);
+			BindScreenSpace(pc, apply ? pipes.SSGIApplyPipe : pipes.SSGIPipe, set);
+			push.P.Flags.x = mode;
+			vkCmdPushConstants(cmd, pipes.SSRLayout, VK_SHADER_STAGE_FRAGMENT_BIT, 0, sizeof(push), &push);
+			DrawFullscreen(cmd);
+			vkCmdEndRendering(cmd);
+			dst->Transition(cmd, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
+		};
+		pass(0, vt.GITrace.get(), vt.Albedo.get(), vt.GetSceneColor().get(), false);
+		if (!vt.GIValid) vt.GIHistory[0]->Transition(cmd, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
+		pass(1, vt.GIHistory[1].get(), vt.GITrace.get(), vt.GIHistory[0].get(), false);
+		std::swap(vt.GIHistory[0], vt.GIHistory[1]);   // [0] = newest
+		push.P.B.z = 1.0f;
+		pass(2, vt.GITrace.get(), vt.GIHistory[0].get(), vt.Albedo.get(), false);
+		push.P.B.z = 2.0f;
+		pass(2, vt.GIFilter.get(), vt.GITrace.get(), vt.Albedo.get(), false);
+		push.P.B.z = 4.0f;
+		pass(2, vt.GITrace.get(), vt.GIFilter.get(), vt.Albedo.get(), false);
+		pass(3, vt.HDR.get(), vt.GITrace.get(), vt.Albedo.get(), true);
+		vt.GIValid = true;
+		vt.GIPrevViewProj = viewProj;
+		vt.Depth->Transition(cmd, VK_IMAGE_LAYOUT_DEPTH_ATTACHMENT_OPTIMAL);
+	}
+
+	void ScreenSpaceReflections(PassContext& pc, bool pathTrace) {
+		const PostProcessConfig& pp = PostProcessRenderer::GetConfig();
+		const ScenePipelines& pipes = pc.Pipelines();
+		const uint32_t W = pc.Width(), H = pc.Height();
+		if (pathTrace || !pc.View.PostProcess || !pp.EnableSSR || !pipes.SSRPipe || !pipes.SSRApplyPipe || W < 16 || H < 16) return;
+		const VkCommandBuffer cmd = pc.Cmd;
+		ViewTargets& vt = pc.Targets;
+		vt.CopyHDRToSceneColor(cmd);
+		vt.NormalRough->Transition(cmd, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
+		vt.Specular->Transition(cmd, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
+		vt.Depth->Transition(cmd, VK_IMAGE_LAYOUT_DEPTH_STENCIL_READ_ONLY_OPTIMAL);
+		const VkSampler nearest = VulkanContext::Get().GetSampler(VK_FILTER_NEAREST, VK_SAMPLER_MIPMAP_MODE_NEAREST, VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE);
+		if (VkDescriptorSet set = ScreenSpaceSet(pc, nearest, vt.Specular.get(), vt.GetSceneColor().get())) {
+			// March into the reflection image
+			vt.SSR->Transition(cmd, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL);
+			VkRenderingAttachmentInfo target = Attachment(vt.SSR.get(), VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, true);
+			target.clearValue.color = { { 0.0f, 0.0f, 0.0f, 0.0f } };
+			BeginPass(cmd, W, H, &target, 1, nullptr);
+			BindScreenSpace(pc, pipes.SSRPipe, set);
+			const PostPush push{ glm::vec4(std::max(pp.SSRMaxDistance, 0.1f), std::max(pp.SSRThickness, 0.001f), pp.SSRMaxRoughness, pp.SSRIntensity),
+				glm::vec4(0.1f, ClipControl(), 0.0f, 0.0f), {}, glm::ivec4(std::clamp(pp.SSRMaxSteps, 8, 256), 0, 0, 0) };
+			vkCmdPushConstants(cmd, pipes.SSRLayout, VK_SHADER_STAGE_FRAGMENT_BIT, 0, sizeof(push), &push);
+			DrawFullscreen(cmd);
+			vkCmdEndRendering(cmd);
+
+			// Filtered add onto the opaque HDR image
+			vt.SSR->Transition(cmd, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
+			BeginColorPass(cmd, vt.HDR.get(), false);
+			vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, pipes.SSRApplyPipe);
+			BindPostSet(pc, PostSet(pc, vt.SSR.get(), nullptr));
+			PushPost(pc, { glm::vec4(1.0f / W, 1.0f / H, 0.0f, 0.0f), {}, {}, {} });
+			DrawFullscreen(cmd);
+			vkCmdEndRendering(cmd);
+		}
+		vt.Depth->Transition(cmd, VK_IMAGE_LAYOUT_DEPTH_ATTACHMENT_OPTIMAL);
+	}
+
+}

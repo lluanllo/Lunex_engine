@@ -1,0 +1,70 @@
+#pragma once
+
+/**
+ * @file SceneFrameData.h
+ * @brief What one view draws this frame, gathered from the scene before anything is recorded:
+ * lights, materials, bones, the draw lists (opaque, transparent, shadow casters) and, for path
+ * traced views, the meshes handed to the path tracer.
+ */
+
+#include "Renderer/Vulkan/SceneRenderer/SceneGpuTypes.h"
+#include "Renderer/Vulkan/VulkanPathTracer.h"
+#include "Assets/Materials/MaterialGraphCompiler.h"
+
+#include <unordered_map>
+#include <vector>
+
+namespace Lunex::VulkanScene {
+
+	struct GPUMesh;
+
+	struct DrawItem {
+		const GPUMesh* Mesh = nullptr;
+		glm::mat4 Model;
+		int Material = 0;
+		int Entity = -1;
+		int BoneOffset = 0;
+		bool Skinned = false;
+		VkDescriptorSet Textures = VK_NULL_HANDLE;
+		VkPipeline Pipeline = VK_NULL_HANDLE;   // graph material pipeline (null = classic)
+		VkPipeline BackFaces = VK_NULL_HANDLE;  // blended graph material: far side, drawn first
+		uint32_t ParamsOffset = 0;              // graph params (dynamic offset)
+		float Distance = 0.0f;                  // transparent sorting
+		glm::vec3 BoundsCenter{ 0.0f };         // world bounding sphere (local shadow culling)
+		float BoundsRadius = 0.0f;
+	};
+
+	// Graph material of an asset for one draw (no pipeline and no Compiled = use the classic path)
+	struct GraphBinding {
+		VkPipeline Pipeline = VK_NULL_HANDLE, BackFaces = VK_NULL_HANDLE;
+		VkDescriptorSet Textures = VK_NULL_HANDLE;
+		uint32_t ParamsOffset = 0;
+		bool Forward = false;
+		// Path tracer: the compiled graph and its inputs instead of a pipeline
+		const MaterialGraph::CompiledGraph* Compiled = nullptr;
+		uint32_t ParamsSize = 0;
+		VulkanTexture2D* Tex[MaterialGraph::kMaxGraphTextures] = {};
+	};
+
+	// A point / spot light (or emissive box) that wants shadow tiles
+	struct LocalShadowCandidate { int Light; float Distance; float OuterCone; int Entity; };
+
+	struct SceneFrameData {
+		// ---- Lights ----
+		std::vector<GPULight> Lights;            // punctual lights first, then emissive meshes
+		uint32_t PunctualCount = 0;
+		int SunIndex = -1;                       // the shadowed directional light
+		std::vector<LocalShadowCandidate> LocalCandidates;
+		// Emissive entities (path tracer): average emitted light, and its color when uniform
+		std::unordered_map<int, float> RadianceOf;
+		std::unordered_map<int, glm::vec3> UniformEmissionOf;
+
+		// ---- Draws ----
+		std::vector<GPUMaterial> Materials;      // [0] = default material
+		std::vector<glm::mat4> Bones;
+		std::vector<uint8_t> GraphParams;        // every graph material's params, aligned
+		std::vector<DrawItem> Draws, Transparent, Casters;
+		std::vector<PathTraceItem> Traced;
+	};
+
+}

@@ -1,0 +1,128 @@
+#include "stpch.h"
+#include "PathTraceBridge.h"
+
+#include "Renderer/Vulkan/SceneRenderer/Resources/GpuMeshCache.h"
+#include "Renderer/Vulkan/SceneRenderer/Resources/ViewTargets.h"
+#include "Renderer/Vulkan/SceneRenderer/Resources/EnvironmentTexture.h"
+#include "Renderer/PostProcess/PostProcessRenderer.h"
+#include "Resources/Mesh/Model.h"
+
+#include <algorithm>
+#include <iterator>
+
+namespace Lunex::VulkanScene {
+
+	namespace {
+		// Albedo maps with an alpha channel make the classic material cut out / translucent
+		bool HasAlpha(RHI::TextureFormat format) {
+			return format == RHI::TextureFormat::RGBA8 || format == RHI::TextureFormat::SRGBA8 || format == RHI::TextureFormat::BC3 ||
+				format == RHI::TextureFormat::BC3_SRGB || format == RHI::TextureFormat::BC7 || format == RHI::TextureFormat::BC7_SRGB;
+		}
+	}
+
+	PathTraceItem MakeTraceItem(const Mesh& mesh, const GPUMesh& g, const DrawItem& d, uint32_t subKey, uint32_t boneCount,
+		const GraphBinding& gb, int material, const SceneFrameData& data, const std::vector<VulkanTexture2D*>* classicTextures) {
+		PathTraceItem t;
+		t.Source = &mesh;
+		t.MeshKey = g.Key;
+		t.Vertices = g.Vertices.Handle;
+		t.Indices = g.Indices.Handle;
+		t.VertexCount = static_cast<uint32_t>(g.VertexCount);
+		t.IndexCount = g.IndexCount;
+		if (g.IndexVersion != 0) {
+			// Rewritten on the CPU: last frame's vertices for motion
+			t.Dynamic = true;
+			t.Version = mesh.GetVertexVersion();
+			const uint32_t other = (VulkanContext::Get().GetFrameIndex() + 1) % kFramesInFlight;
+			if (g.Dynamic[other].Handle && g.Dynamic[other].Size >= g.VertexCount * sizeof(Vertex) && g.DynamicVersion[other] != 0) t.PrevVertices = g.Dynamic[other].Handle;
+		}
+		t.Model = d.Model;
+		t.Entity = d.Entity;
+		t.SubKey = subKey;
+		t.Skinned = d.Skinned;
+		t.Bones = d.Skinned ? g.Bones.Handle : VK_NULL_HANDLE;
+		t.BoneOffset = static_cast<uint32_t>(d.BoneOffset);
+		t.BoneCount = boneCount;
+		bool glows = false;
+		if (gb.Compiled) {
+			t.Graph = gb.Compiled;
+			t.ParamsOffset = gb.ParamsOffset;
+			t.ParamsSize = gb.ParamsSize;
+			for (int i = 0; i < MaterialGraph::kMaxGraphTextures && i < 12; i++) t.Textures[i] = gb.Tex[i];
+			glows = gb.Compiled->Emissive;
+		}
+		else {
+			const GPUMaterial& gm = data.Materials[material];
+			t.Material = material;
+			if (classicTextures)
+				for (size_t i = 0; i < classicTextures->size() && i < 12; i++) t.Textures[i] = (*classicTextures)[i];
+			t.ClassicAlpha = gm.Albedo.a < 0.999f;
+			if (t.Textures[0]) t.ClassicAlpha |= HasAlpha(t.Textures[0]->GetFormat());
+			glows = gm.Emission.r + gm.Emission.g + gm.Emission.b > 0.0f;
+		}
+		t.Glows = glows;
+		if (glows) if (auto it = data.UniformEmissionOf.find(d.Entity); it != data.UniformEmissionOf.end()) { t.EmissionColor = it->second; t.UniformEmission = true; }
+		if (glows) if (auto it = data.RadianceOf.find(d.Entity); it != data.RadianceOf.end()) t.Radiance = it->second;
+		return t;
+	}
+
+	bool TraceView(VkCommandBuffer cmd, VulkanPathTracer& tracer, const VulkanRenderView& view, const SceneFrameData& data,
+		uint32_t lightCount, const FrameResources& frame, const FrameUBO& ubo, const EnvironmentTexture& environment) {
+		const PostProcessConfig& settings = PostProcessRenderer::GetConfig();
+		PathTraceInput in;
+		in.View = view.ViewID;
+		in.Width = view.Width;
+		in.Height = view.Height;
+		in.ViewMatrix = view.View;
+		in.Projection = view.Projection;
+		in.CameraPosition = view.CameraPosition;
+		in.DrawSky = view.DrawSky;
+		in.Background = view.Background;
+		in.LensRadius = view.LensRadius;
+		in.FocusDistance = view.LensFocus;
+		in.Blades = view.LensBlades;
+		in.Items = &data.Traced;
+		in.Lights = frame.Lights.Buf.Handle;
+		in.Materials = frame.Materials.Buf.Handle;
+		in.GraphParams = frame.GraphParams.Buf.Handle;
+		in.Bones = frame.Bones.Buf.Handle;
+		in.GraphParamsData = data.GraphParams.data();
+		in.GraphParamsSize = data.GraphParams.size();
+		in.LightsData = data.Lights.data();
+		in.LightsSize = data.Lights.size() * sizeof(GPULight);
+		in.MaterialsData = data.Materials.data();
+		in.MaterialsSize = data.Materials.size() * sizeof(GPUMaterial);
+		in.BonesData = data.Bones.data();
+		in.BonesSize = data.Bones.size() * sizeof(glm::mat4);
+		in.PunctualCount = data.PunctualCount;
+		in.LightCount = lightCount;
+		in.Environment = environment.GetTexture();
+		in.EnvIntensity = ubo.EnvParams.x;
+		in.EnvRotation = ubo.EnvParams.y;
+		in.EnvMips = environment.GetMipCount();
+		in.EmissiveLighting = settings.EmissiveLighting;
+		in.EmissiveIntensity = settings.EmissiveLightIntensity;
+		return tracer.Render(cmd, in);
+	}
+
+	void CopyPathTracerStatistics(const VulkanPathTracer::Statistics& ts, VulkanSceneRenderer::Statistics& stats) {
+		stats.Meshes = ts.Instances;
+		stats.Triangles = ts.Triangles;
+		stats.PathSamples = ts.Samples;
+		stats.PathCompiling = ts.Compiling;
+		stats.PathTraced = true;
+		stats.Path = { ts.BlasMs, ts.TlasMs, ts.TraceMs, ts.CacheMs, ts.CausticsMs, ts.TemporalMs, ts.AtrousMs, ts.ResolveMs, ts.RadianceRays, ts.ShadowRays,
+			ts.SubsurfaceRays, ts.Callables, ts.Paths, ts.Bounces, ts.SavedRays, { ts.ProbeMs[0], ts.ProbeMs[1], ts.ProbeMs[2] }, ts.Arm, ts.Switches, ts.Rebuilds };
+		for (int i = 0; i < 9; i++) stats.Path.Stage[i] = ts.StageMs[i];
+		for (int i = 0; i < 12; i++) stats.Path.Filter[i] = ts.FilterMs[i];
+		stats.Path.Batches = ts.Batches;
+		stats.Path.MoreSamples = ts.MoreSamples;
+		std::copy(std::begin(ts.Ticks), std::end(ts.Ticks), std::begin(stats.Path.Ticks));
+		stats.Path.PathMB = static_cast<float>(ts.PathBytes) / 1048576.0f;
+		uint64_t used = 0, budget = 0;
+		VulkanContext::Get().GetVideoMemory(used, budget);
+		stats.Path.VideoMB = static_cast<float>(used) / 1048576.0f;
+		stats.Path.BudgetMB = static_cast<float>(budget) / 1048576.0f;
+	}
+
+}

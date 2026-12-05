@@ -1,0 +1,53 @@
+#pragma once
+
+/**
+ * @file PassContext.h
+ * @brief What every pass of a view records with, and the small recording helpers they share:
+ * dynamic rendering begin, attachments, post-process sets, fullscreen triangles and mesh draws.
+ */
+
+#include "Renderer/Vulkan/SceneRenderer/Resources/SceneResources.h"
+#include "Renderer/Vulkan/SceneRenderer/Gather/SceneFrameData.h"
+#include "Renderer/Vulkan/VulkanSceneRenderer.h"
+
+#include <vector>
+
+namespace Lunex::VulkanScene {
+
+	struct PassContext {
+		VkCommandBuffer Cmd = VK_NULL_HANDLE;
+		SceneResources& Resources;
+		ViewTargets& Targets;
+		FrameResources& Frame;
+		const VulkanRenderView& View;
+		VulkanSceneRenderer::Statistics& Stats;
+
+		uint32_t Width() const { return View.Width; }
+		uint32_t Height() const { return View.Height; }
+		ScenePipelines& Pipelines() const { return Resources.Pipelines; }
+	};
+
+	// ---- Rendering ----
+	VkRenderingAttachmentInfo Attachment(VulkanTexture2D* tex, VkImageLayout layout, bool clear);
+	// Begins dynamic rendering over the whole target and sets its viewport (GL row order)
+	void BeginPass(VkCommandBuffer cmd, uint32_t w, uint32_t h, const VkRenderingAttachmentInfo* colors, uint32_t colorCount, const VkRenderingAttachmentInfo* depth);
+	// Single color target, transitioned to attachment layout first
+	void BeginColorPass(VkCommandBuffer cmd, VulkanTexture2D* target, bool clear);
+	void SetViewport(VkCommandBuffer cmd, float x, float y, uint32_t w, uint32_t h);
+	void DrawFullscreen(VkCommandBuffer cmd);
+
+	// ---- Post-processing (PostLayout: three linear samplers) ----
+	// From the frame pool; b and c default to a. Null when the pool is full
+	VkDescriptorSet PostSet(const PassContext& pc, VulkanTexture2D* a, VulkanTexture2D* b, VulkanTexture2D* c = nullptr);
+	void BindPostSet(const PassContext& pc, VkDescriptorSet set);
+	void PushPost(const PassContext& pc, const PostPush& push);
+
+	// ---- Meshes (mesh layout, set 0 = frame) ----
+	void BindFrameSet(const PassContext& pc, VkPipelineLayout layout);
+	void PushDraw(const PassContext& pc, const PushData& push);
+	// Vertices (+ bones when skinned), indices, then the indexed draw
+	void DrawGeometry(VkCommandBuffer cmd, const DrawItem& d);
+	// With their materials: classic or graph pipeline, texture set, graph params; counted in the stats
+	void DrawMaterialMeshes(const PassContext& pc, const std::vector<DrawItem>& items);
+
+}
