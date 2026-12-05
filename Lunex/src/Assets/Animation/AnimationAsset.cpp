@@ -7,6 +7,7 @@
 
 #include <algorithm>
 #include <fstream>
+#include <sstream>
 #include <mutex>
 
 namespace Lunex {
@@ -130,7 +131,7 @@ namespace Lunex {
 		return AnimationKeyType::Both;
 	}
 
-	bool AnimationAsset::SaveToFile(const std::filesystem::path& path) {
+	std::string AnimationAsset::ToText() const {
 		YAML::Emitter out;
 		out << YAML::BeginMap;
 		out << YAML::Key << "Animation" << YAML::Value << YAML::BeginMap;
@@ -164,38 +165,25 @@ namespace Lunex {
 		out << YAML::EndSeq;
 		out << YAML::EndMap;
 
-		std::error_code ec;
-		std::filesystem::create_directories(path.parent_path(), ec);
-		std::ofstream fout(path);
-		if (!fout) {
-			LNX_LOG_ERROR("AnimationAsset: cannot write {0}", path.string());
-			return false;
-		}
-		fout << out.c_str();
-		m_FilePath = path;
-		ClearDirty();
-		Invalidate(path);
-		return true;
+		return out.c_str();
 	}
 
-	Ref<AnimationAsset> AnimationAsset::LoadFromFile(const std::filesystem::path& path) {
+	bool AnimationAsset::FromText(const std::string& text) {
 		YAML::Node data;
 		try {
-			data = YAML::LoadFile(path.string());
+			data = YAML::Load(text);
 		}
 		catch (const std::exception& e) {
-			LNX_LOG_ERROR("AnimationAsset: failed to parse {0}: {1}", path.string(), e.what());
-			return nullptr;
+			LNX_LOG_ERROR("AnimationAsset {0}: {1}", m_Name, e.what());
+			return false;
 		}
-
-		auto asset = CreateRef<AnimationAsset>(path.stem().string());
-		asset->m_FilePath = path;
+		m_Tracks.clear();
 		if (auto header = data["Animation"]) {
-			if (header["ID"]) asset->SetID(UUID(header["ID"].as<uint64_t>()));
-			if (header["Name"]) asset->m_Name = header["Name"].as<std::string>();
-			asset->Duration = header["Duration"].as<float>(2.0f);
-			asset->FrameRate = header["FrameRate"].as<float>(30.0f);
-			asset->Loop = header["Loop"].as<bool>(true);
+			if (header["ID"]) SetID(UUID(header["ID"].as<uint64_t>()));
+			if (header["Name"]) m_Name = header["Name"].as<std::string>();
+			Duration = header["Duration"].as<float>(2.0f);
+			FrameRate = header["FrameRate"].as<float>(30.0f);
+			Loop = header["Loop"].as<bool>(true);
 		}
 
 		if (auto tracks = data["Tracks"]; tracks && tracks.IsSequence()) {
@@ -215,10 +203,40 @@ namespace Lunex {
 				}
 				std::sort(track.Keys.begin(), track.Keys.end(),
 					[](const AnimationKeyframe& a, const AnimationKeyframe& b) { return a.Time < b.Time; });
-				asset->m_Tracks.push_back(std::move(track));
+				m_Tracks.push_back(std::move(track));
 			}
 		}
 
+		Touch();
+		return true;
+	}
+
+	bool AnimationAsset::SaveToFile(const std::filesystem::path& path) {
+		std::error_code ec;
+		std::filesystem::create_directories(path.parent_path(), ec);
+		std::ofstream fout(path);
+		if (!fout) {
+			LNX_LOG_ERROR("AnimationAsset: cannot write {0}", path.string());
+			return false;
+		}
+		fout << ToText();
+		m_FilePath = path;
+		ClearDirty();
+		Invalidate(path);
+		return true;
+	}
+
+	Ref<AnimationAsset> AnimationAsset::LoadFromFile(const std::filesystem::path& path) {
+		std::ifstream in(path);
+		if (!in) {
+			LNX_LOG_ERROR("AnimationAsset: cannot read {0}", path.string());
+			return nullptr;
+		}
+		std::stringstream text;
+		text << in.rdbuf();
+		auto asset = CreateRef<AnimationAsset>(path.stem().string());
+		asset->m_FilePath = path;
+		if (!asset->FromText(text.str())) return nullptr;
 		asset->ClearDirty();
 		asset->SetLoaded(true);
 		return asset;

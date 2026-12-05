@@ -5,6 +5,7 @@
 #include "Project/Project.h"
 #include "Utils/PlatformUtils.h"
 #include "Log/Log.h"
+#include "Editor/Undo/UndoDocuments.h"
 
 #include "../UI/UICore.h"
 #include "../UI/Controls/UIProperty.h"
@@ -98,6 +99,10 @@ namespace Lunex {
 		if (m_Focus > 0) { ImGui::SetNextWindowFocus(); m_Focus--; }
 		const std::string title = "Audio - " + m_Asset->Name + (m_Dirty ? " *" : "") + "###AudioEditor";
 		bool open = true;
+		UndoDocuments::TrackAudio(m_Asset, [this] {
+			if (m_IsAsset) m_Asset->Save();
+			m_Dirty = false;
+		});
 		if (ImGui::Begin(title.c_str(), &open)) {
 			Shortcuts::ActivateIfFocused(ShortcutScope::AudioEditor);
 			if (Shortcuts::Pressed("AudioEditor.Save") && m_IsAsset) { m_Asset->Save(); m_Dirty = false; }

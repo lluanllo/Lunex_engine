@@ -2,28 +2,29 @@
 
 /**
  * @file UndoHistory.h
- * @brief Undo / redo of everything the editor changes, with a browsable history
+ * @brief Undo / redo of everything the editor changes, with a browsable history.
  *
- * Nothing has to be registered by hand: when an interaction ends (mouse or key released, no widget
- * being edited) the scene, the render settings and the node graphs being edited are compared with
- * their last known state, and any difference becomes one history entry. Scenes are compared entity
- * by entity and only what differs is restored.
+ * Nothing has to be registered per operation: when an interaction ends (mouse or key released,
+ * no widget being edited) every tracker compares what it watches with its last known state and a
+ * difference becomes one entry (UndoTracker.h). The edited scene and the render settings are
+ * always watched; editors add what they show while they show it (TrackDocument: node graphs,
+ * audio assets, animation clips...).
  */
 
 #include "Core/Core.h"
-#include "Graph/NodeGraph.h"
-#include "Renderer/PostProcess/PostProcessRenderer.h"
-#include "Scene/SceneSnapshot.h"
+#include "UndoTracker.h"
 
 #include <deque>
 #include <functional>
 #include <memory>
 #include <string>
 #include <unordered_map>
+#include <vector>
 
 namespace Lunex {
 
 	class Scene;
+	class SceneTracker;
 
 	class UndoHistory {
 	public:
@@ -33,12 +34,22 @@ namespace Lunex {
 		void Update(const Ref<Scene>& scene, bool idle);
 		// Something may have changed (input events)
 		void MarkActivity() { m_Activity = true; }
-		// New / opened scene: the history starts over
+		// Everything is forgotten (another project)
 		void Reset();
 
-		// Graph being edited right now (call every frame it is shown)
-		void TrackGraph(const std::string& name, const std::shared_ptr<Graph::NodeGraph>& graph, std::function<void()> onRestored);
+		// ---- What is watched ----
+		// A tracker of the given key (replaced when one exists)
+		void Track(const void* key, std::shared_ptr<UndoTracker> tracker);
+		UndoTracker* Find(const void* key) const;
 
+		// A document saved as text: call every frame it is shown. `save` / `load` convert it,
+		// `onRestored` runs after undo / redo put it back in a state (mark dirty, refresh...)
+		template<typename T>
+		void TrackDocument(const std::shared_ptr<T>& document, const std::string& name,
+			std::function<std::string(const T&)> save, std::function<void(T&, const std::string&)> load,
+			std::function<void()> onRestored = {});
+
+		// ---- Entries ----
 		struct Entry {
 			std::string Name;
 			std::function<void()> Undo, Redo;
@@ -55,37 +66,37 @@ namespace Lunex {
 		const std::deque<Entry>& GetEntries() const { return m_Entries; }
 		size_t GetPosition() const { return m_Position; }
 
-		// History window (click an entry to go to that state)
-		void DrawPanel(bool* open);
-
 		// Render settings were restored: lets the owner save them
 		std::function<void()> OnSettingsRestored;
 
 	private:
-		void CommitScene(const Ref<Scene>& scene, const Ref<SceneSnapshot>& now);
-		void CheckSettings();
-		void CheckGraphs();
+		UndoHistory();
+		void TrackDocumentText(const void* key, const std::string& name, std::function<bool()> alive,
+			std::function<std::string()> save, std::function<void(const std::string&)> load, std::function<void()> onRestored);
+		void StartOver();
+		void CancelChecks();
 
 		std::deque<Entry> m_Entries;
 		size_t m_Position = 0;
 		static constexpr size_t kMaxEntries = 200;
 
 		bool m_Activity = true;
-		std::weak_ptr<Scene> m_Scene;
-		Ref<SceneSnapshot> m_Last;
-		SceneSnapshot::Progress m_Progress;
-		bool m_Capturing = false;
-
-		bool m_HasSettings = false;
-		PostProcessConfig m_LastSettings;
-
-		struct TrackedGraph {
-			std::string Name, Text;
-			std::weak_ptr<Graph::NodeGraph> Graph;
-			std::function<void()> OnRestored;
-			uint64_t Version = 0;
-		};
-		std::unordered_map<const void*, TrackedGraph> m_Graphs;
+		std::shared_ptr<SceneTracker> m_SceneTracker;
+		std::unordered_map<const void*, std::shared_ptr<UndoTracker>> m_Trackers;
+		std::vector<std::shared_ptr<UndoTracker>> m_Pending;   // checks of this interaction still running
 	};
+
+	template<typename T>
+	void UndoHistory::TrackDocument(const std::shared_ptr<T>& document, const std::string& name,
+		std::function<std::string(const T&)> save, std::function<void(T&, const std::string&)> load,
+		std::function<void()> onRestored) {
+		if (!document) return;
+		std::weak_ptr<T> weak = document;
+		TrackDocumentText(document.get(), name,
+			[weak] { return !weak.expired(); },
+			[weak, save] { const auto d = weak.lock(); return d ? save(*d) : std::string(); },
+			[weak, load](const std::string& state) { if (const auto d = weak.lock()) load(*d, state); },
+			std::move(onRestored));
+	}
 
 }

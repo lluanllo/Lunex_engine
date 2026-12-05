@@ -2,6 +2,7 @@
 #include "UndoShortcuts.h"
 
 #include "UndoHistory.h"
+#include "HistoryPanel.h"
 #include "Editor/Scene/SceneSession.h"
 
 #include <imgui.h>
@@ -38,7 +39,7 @@ namespace Lunex::UndoShortcuts {
 				else if (Shortcuts::Pressed("Edit.Redo", true)) history.Redo();
 			}
 		}
-		history.DrawPanel(showHistory);
+		HistoryPanel::Draw(history, showHistory);
 	}
 
 }

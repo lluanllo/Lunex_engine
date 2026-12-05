@@ -3,7 +3,7 @@
 #include "UI/Controls/ValueSlider.h"
 
 #include "Panels/ContentBrowser/ContentBrowserPayload.h"
-#include "../Editor/Undo/UndoHistory.h"
+#include "../Editor/Undo/UndoDocuments.h"
 #include "Assets/Materials/MaterialGraph.h"
 #include "Assets/Materials/MaterialGraphCompiler.h"
 #include "Assets/Materials/MaterialExpressionNodes.h"
@@ -125,7 +125,7 @@ namespace Lunex {
 
 	void MaterialGraphPanel::OnImGuiRender() {
 		if (!IsOpen()) return;
-		UndoHistory::Get().TrackGraph(m_Material->GetName(), m_Material->GetNodeGraph(), [this, weak = std::weak_ptr<MaterialAsset>(m_Material)] {
+		UndoDocuments::TrackGraph(m_Material->GetName(), m_Material->GetNodeGraph(), [this, weak = std::weak_ptr<MaterialAsset>(m_Material)] {
 			Ref<MaterialAsset> material = weak.lock();
 			if (!material) return;
 			const auto messages = material->RebuildGraph();

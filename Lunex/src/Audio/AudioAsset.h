@@ -71,6 +71,9 @@ namespace Lunex {
 		// Index of the next clip (-1 = none)
 		int PickClip();
 		bool Save() const;
+		// The settings as saved in the file (undo, comparisons); FromText keeps Path and Name
+		std::string ToText() const;
+		bool FromText(const std::string& text);
 
 		// .luaudio or any audio file (an asset with that only clip). Cached, reloaded when the file changes.
 		static Ref<AudioAsset> GetOrLoad(const std::filesystem::path& path);

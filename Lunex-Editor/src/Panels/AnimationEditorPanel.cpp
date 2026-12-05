@@ -6,6 +6,7 @@
 #include "Resources/Mesh/Model.h"
 #include "Project/Project.h"
 #include "Utils/PlatformUtils.h"
+#include "Editor/Undo/UndoDocuments.h"
 
 #include <imgui.h>
 #include <imgui_internal.h>
@@ -397,6 +398,11 @@ namespace Lunex {
 
 	void AnimationEditorPanel::OnImGuiRender() {
 		if (!m_IsOpen) return;
+		// Keys and clip settings are under undo; the pose follows the restored clip
+		UndoDocuments::TrackAnimation(m_Asset, [this] {
+			m_PoseEdited = false;
+			if (HasValidTarget()) SamplePoseAtTime();
+		});
 
 		ImGui::SetNextWindowSize(ImVec2(980, 380), ImGuiCond_FirstUseEver);
 		if (!ImGui::Begin("Animation Editor", &m_IsOpen)) {

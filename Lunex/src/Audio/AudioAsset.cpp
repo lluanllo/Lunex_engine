@@ -25,6 +25,7 @@
 #include <algorithm>
 #include <cmath>
 #include <fstream>
+#include <sstream>
 #include <mutex>
 #include <random>
 
@@ -101,7 +102,7 @@ namespace Lunex {
 #define LNX_AUDIO_FIELDS(F) F(Volume) F(VolumeRandom) F(Pitch) F(PitchRandom) F(Loop) F(Stream) F(FadeIn) F(FadeOut) F(Delay) F(Priority) F(MaxInstances) F(Bus)
 #define LNX_AUDIO_SPATIAL(F) F(Enabled) F(MinDistance) F(MaxDistance) F(RolloffFactor) F(Doppler) F(ConeInner) F(ConeOuter) F(ConeOuterGain) F(Occlusion)
 
-	bool AudioAsset::Save() const {
+	std::string AudioAsset::ToText() const {
 		YAML::Emitter out;
 		out << YAML::BeginMap << YAML::Key << "Audio" << YAML::BeginMap;
 		out << YAML::Key << "Version" << YAML::Value << 1;
@@ -119,24 +120,12 @@ namespace Lunex {
 		LNX_AUDIO_SPATIAL(LNX_EMIT)
 #undef LNX_EMIT
 		out << YAML::EndMap << YAML::EndMap << YAML::EndMap;
-		std::error_code ec;
-		std::filesystem::create_directories(Path.parent_path(), ec);
-		std::ofstream file(Path, std::ios::trunc);
-		return static_cast<bool>(file << out.c_str());
+		return out.c_str();
 	}
 
-	bool AudioAsset::Load() {
-		std::error_code ec;
-		m_Time = std::filesystem::last_write_time(Path, ec);
-		if (ec) return false;
-		Name = Path.stem().string();
-		if (Lower(Path.extension().string()) != ".luaudio") {
-			Clips = { { Path.string(), 1.0f, 1.0f } };
-			return true;
-		}
+	bool AudioAsset::FromText(const std::string& text) {
 		try {
-			std::ifstream in(Path);
-			const YAML::Node root = YAML::Load(in)["Audio"];
+			const YAML::Node root = YAML::Load(text)["Audio"];
 			if (!root) return false;
 			Mode = static_cast<PlayMode>(root["Mode"].as<int>(0));
 #define LNX_READ(name) if (root[#name]) name = root[#name].as<std::decay_t<decltype(name)>>(name);
@@ -156,6 +145,28 @@ namespace Lunex {
 			LNX_LOG_ERROR("Audio asset {0}: {1}", Path.string(), e.what());
 			return false;
 		}
+	}
+
+	bool AudioAsset::Save() const {
+		std::error_code ec;
+		std::filesystem::create_directories(Path.parent_path(), ec);
+		std::ofstream file(Path, std::ios::trunc);
+		return static_cast<bool>(file << ToText());
+	}
+
+	bool AudioAsset::Load() {
+		std::error_code ec;
+		m_Time = std::filesystem::last_write_time(Path, ec);
+		if (ec) return false;
+		Name = Path.stem().string();
+		if (Lower(Path.extension().string()) != ".luaudio") {
+			Clips = { { Path.string(), 1.0f, 1.0f } };
+			return true;
+		}
+		std::ifstream in(Path);
+		std::stringstream text;
+		text << in.rdbuf();
+		return FromText(text.str());
 	}
 
 	Ref<AudioAsset> AudioAsset::GetOrLoad(const std::filesystem::path& path) {
