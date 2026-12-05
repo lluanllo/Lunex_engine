@@ -21,7 +21,6 @@
 #include "../UI/Lunexi/Theme.h"
 #include "Renderer/Pipeline/RenderPipeline.h"
 
-#include "ImGuizmo.h"
 
 #include "Math/Math.h"
 
@@ -55,7 +54,8 @@ namespace Lunex {
 	extern const std::filesystem::path g_AssetPath;
 
 	EditorLayer::EditorLayer()
-		: Layer("EditorLayer"), m_CameraController(1280.0f / 720.0f), m_SquareColor({ 0.2f, 0.3f, 0.8f, 1.0f })
+		: Layer("EditorLayer"), m_CameraController(1280.0f / 720.0f), m_SquareColor({ 0.2f, 0.3f, 0.8f, 1.0f }),
+		m_SceneHierarchyPanel(m_Selection, m_EntityOperations), m_ViewportPanel(m_Selection, m_EntityOperations)
 	{
 		// Inicializar m_ViewportBounds para evitar C26495
 		m_ViewportBounds[0] = { 0.0f, 0.0f };
@@ -194,6 +194,7 @@ namespace Lunex {
 		m_ViewportPanel.SetOnPrefabDropCallback([this](const std::filesystem::path& path) {
 			OnPrefabDropped(path);
 		});
+		m_ViewportPanel.SetOnFocusCallback([this]() { FocusSelectedEntity(); });
 		
 		m_MeshImportModal.SetOnImportCallback([this](Ref<MeshAsset> asset) {
 			OnMeshImported(asset);
@@ -218,7 +219,7 @@ namespace Lunex {
 		m_MenuBarPanel.SetOnOpenJobSystemPanelCallback([this]() { m_JobSystemPanel.Toggle(); });
 		m_MenuBarPanel.SetOnOpenAnimationEditorCallback([this]() { m_AnimationEditorPanel.Toggle(); });
 		m_ContentBrowserPanel.SetOnAnimationOpenCallback([this](const std::filesystem::path& path) {
-			Entity selected = m_SceneHierarchyPanel.GetSelectedEntity();
+			Entity selected = m_Selection.GetActive();
 			if (selected) m_AnimationEditorPanel.SetSelectedEntity(selected);
 			m_AnimationEditorPanel.OpenAsset(path);
 		});
@@ -321,6 +322,7 @@ m_MenuBarPanel.SetOnOpenOutlinePreferencesCallback([this]() { m_OutlinePreferenc
 
 		m_EditorScene = CreateRef<Scene>();
 		m_ActiveScene = m_EditorScene;
+		SetSceneContext(m_ActiveScene);
 
 		// Start above the ground looking at the origin (it used to start at (0,0,0), inside
 		// whatever sits at the origin and with the grid edge-on)
@@ -597,7 +599,7 @@ m_MenuBarPanel.SetOnOpenOutlinePreferencesCallback([this]() { m_OutlinePreferenc
 			"Editor.DuplicateEntity", ActionContext::Pressed,
 			[this](const ActionState&) { 
 				if (m_SceneState != SceneState::Edit) return;
-				m_SceneHierarchyPanel.DuplicateSelectedEntities();
+				m_EntityOperations.DuplicateSelection();
 			},
 			"Duplicate selected entity/item", true
 		));
@@ -608,7 +610,7 @@ m_MenuBarPanel.SetOnOpenOutlinePreferencesCallback([this]() { m_OutlinePreferenc
 				// Detectar qué panel está enfocado (Hierarchy tiene prioridad)
 				if (ImGui::IsWindowFocused(ImGuiFocusedFlags_RootAndChildWindows)) {
 					// TODO: Mejorar detección de panel enfocado
-					m_SceneHierarchyPanel.SelectAll();
+					m_EntityOperations.SelectAll();
 				}
 			},
 			"Select all items in focused panel", true
@@ -641,7 +643,7 @@ m_MenuBarPanel.SetOnOpenOutlinePreferencesCallback([this]() { m_OutlinePreferenc
 				if (focusedWindow && 
 					(strcmp(focusedWindow, "Scene Hierarchy") == 0)) {
 					// Scene Hierarchy is focused - delete entities
-					m_SceneHierarchyPanel.DeleteSelectedEntities();
+					m_EntityOperations.DeleteSelection();
 					LNX_LOG_INFO("Context-aware delete: Scene entities");
 					return;
 				}
@@ -654,8 +656,8 @@ m_MenuBarPanel.SetOnOpenOutlinePreferencesCallback([this]() { m_OutlinePreferenc
 				}
 				
 				// Priority 4: If Scene Hierarchy has selections (fallback)
-				if (!m_SceneHierarchyPanel.GetSelectedEntities().empty()) {
-					m_SceneHierarchyPanel.DeleteSelectedEntities();
+				if (!m_Selection.IsEmpty()) {
+					m_EntityOperations.DeleteSelection();
 					LNX_LOG_INFO("Context-aware delete: Scene entities (fallback)");
 					return;
 				}
@@ -677,7 +679,7 @@ m_MenuBarPanel.SetOnOpenOutlinePreferencesCallback([this]() { m_OutlinePreferenc
 		registry.Register("Editor.ClearSelection", CreateRef<FunctionAction>(
 			"Editor.ClearSelection", ActionContext::Pressed,
 			[this](const ActionState&) {
-				m_SceneHierarchyPanel.ClearSelection();
+				m_Selection.Clear();
 				m_ContentBrowserPanel.ClearSelection();
 			},
 			"Clear selection in all panels", true
@@ -742,28 +744,30 @@ m_MenuBarPanel.SetOnOpenOutlinePreferencesCallback([this]() { m_OutlinePreferenc
 		// ========================================
 		registry.Register("Gizmo.None", CreateRef<FunctionAction>(
 			"Gizmo.None", ActionContext::Pressed,
-			[this](const ActionState&) { if (!ImGuizmo::IsUsing()) m_GizmoType = -1; },
+			[this](const ActionState&) { if (!m_ViewportPanel.IsTransforming()) m_GizmoOperation = GizmoOperation::None; },
 			"Deselect gizmo", false
 		));
 		
 		registry.Register("Gizmo.Translate", CreateRef<FunctionAction>(
 			"Gizmo.Translate", ActionContext::Pressed,
-			[this](const ActionState&) { if (!ImGuizmo::IsUsing()) m_GizmoType = ImGuizmo::OPERATION::TRANSLATE; },
+			[this](const ActionState&) { if (!m_ViewportPanel.IsTransforming()) m_GizmoOperation = GizmoOperation::Translate; },
 			"Translate gizmo", false
 		));
 		
 		registry.Register("Gizmo.Rotate", CreateRef<FunctionAction>(
 			"Gizmo.Rotate", ActionContext::Pressed,
-			[this](const ActionState&) { if (!ImGuizmo::IsUsing()) m_GizmoType = ImGuizmo::OPERATION::ROTATE; },
+			[this](const ActionState&) { if (!m_ViewportPanel.IsTransforming()) m_GizmoOperation = GizmoOperation::Rotate; },
 			"Rotate gizmo", false
 		));
 		
 		registry.Register("Gizmo.Scale", CreateRef<FunctionAction>(
 			"Gizmo.Scale", ActionContext::Pressed,
-			[this](const ActionState&) { if (!ImGuizmo::IsUsing()) m_GizmoType = ImGuizmo::OPERATION::SCALE; },
+			[this](const ActionState&) { if (!m_ViewportPanel.IsTransforming()) m_GizmoOperation = GizmoOperation::Scale; },
 			"Scale gizmo", false
 		));
 		
+		RegisterViewportActions();
+
 		// ========================================
 		// DEBUG COMMANDS
 		// ========================================
@@ -882,7 +886,7 @@ m_MenuBarPanel.SetOnOpenOutlinePreferencesCallback([this]() { m_OutlinePreferenc
 				if (m_ViewportPanel.IsViewportFocused())
 					m_CameraController.OnUpdate(ts);
 				
-				m_EditorCamera.SetAllowFlyCamera(m_ViewportPanel.IsViewportHovered());
+				m_EditorCamera.SetAllowFlyCamera(m_ViewportPanel.IsViewportHovered() && !m_ViewportPanel.IsTransforming());
 				m_EditorCamera.OnUpdate(ts);
 				
 				m_AnimationEditorPanel.OnUpdate(ts.GetSeconds());   // pushes the edited pose before skinning
@@ -922,7 +926,7 @@ m_MenuBarPanel.SetOnOpenOutlinePreferencesCallback([this]() { m_OutlinePreferenc
 			}
 			case SceneState::Simulate:
 			{
-				m_EditorCamera.SetAllowFlyCamera(m_ViewportPanel.IsViewportHovered());
+				m_EditorCamera.SetAllowFlyCamera(m_ViewportPanel.IsViewportHovered() && !m_ViewportPanel.IsTransforming());
 				m_EditorCamera.OnUpdate(ts);
 				
 				{
@@ -1000,6 +1004,9 @@ m_MenuBarPanel.SetOnOpenOutlinePreferencesCallback([this]() { m_OutlinePreferenc
 		int mouseX = (int)mx;
 		int mouseY = (int)my;
 
+		// Box selection dragged last frame: the renderer reads the entity IDs inside it
+		std::optional<glm::ivec4> boxRequest = m_ViewportPanel.GetBoxSelection().TakeRequest();
+
 		// Vulkan: native scene renderer (editor camera, or the primary camera while playing)
 		if (vulkan && m_ViewportSize.x > 0.0f && m_ViewportSize.y > 0.0f) {
 			VulkanRenderView view;
@@ -1030,8 +1037,14 @@ m_MenuBarPanel.SetOnOpenOutlinePreferencesCallback([this]() { m_OutlinePreferenc
 				view.Projection = m_EditorCamera.GetProjection();
 				view.CameraPosition = m_EditorCamera.GetPosition();
 				if (m_EditorCamera.IsOrthographic()) view.FocusDistance = glm::length(m_EditorCamera.GetFocalPoint() - m_EditorCamera.GetPosition());
+				switch (m_ViewportPanel.GetSettings().Shading) {
+					case ViewportShading::Rendered:          view.Wireframe = 0; break;
+					case ViewportShading::RenderedWireframe: view.Wireframe = 1; break;
+					case ViewportShading::Wireframe:         view.Wireframe = 2; break;
+				}
+				if (boxRequest) { view.PickRect = *boxRequest; boxRequest.reset(); }
 				// Selected entities and their children (a selected parent outlines its whole hierarchy)
-				std::vector<Entity> pending(m_SceneHierarchyPanel.GetSelectedEntities().begin(), m_SceneHierarchyPanel.GetSelectedEntities().end());
+				std::vector<Entity> pending(m_Selection.GetAll().begin(), m_Selection.GetAll().end());
 				while (!pending.empty() && view.Selected.size() < 4096) {
 					Entity e = pending.back();
 					pending.pop_back();
@@ -1077,6 +1090,8 @@ m_MenuBarPanel.SetOnOpenOutlinePreferencesCallback([this]() { m_OutlinePreferenc
 			m_HoveredEntity = pixelData == -1 ? Entity() : Entity((entt::entity)pixelData, m_ActiveScene.get());
 		}
 
+		ResolveBoxSelection(boxRequest);
+		m_ViewportPanel.SetHoveredEntity(m_HoveredEntity);
 		m_StatsPanel.SetHoveredEntity(m_HoveredEntity);
 		m_StatsPanel.SetContext(m_ActiveScene);
 
@@ -1117,7 +1132,7 @@ m_MenuBarPanel.SetOnOpenOutlinePreferencesCallback([this]() { m_OutlinePreferenc
 		// Material Editor Preview (has own UBOs but shares bindings)
 		m_MaterialGraphPanel.OnUpdate(ts.GetSeconds());
 		
-		Entity selectedEntity = m_SceneHierarchyPanel.GetSelectedEntity();
+		Entity selectedEntity = m_Selection.GetActive();
 		if (selectedEntity && selectedEntity.HasComponent<CameraComponent>() && m_SceneState == SceneState::Edit) {
 			RenderCameraPreview(selectedEntity);
 		}
@@ -1192,7 +1207,7 @@ m_MenuBarPanel.SetOnOpenOutlinePreferencesCallback([this]() { m_OutlinePreferenc
 		{
 			// Animation editor follows the selection (only rigged entities retarget it)
 			m_AnimationEditorPanel.SetContext(m_SceneState == SceneState::Edit ? m_ActiveScene : nullptr);
-			Entity sel = m_SceneHierarchyPanel.GetSelectedEntity();
+			Entity sel = m_Selection.GetActive();
 			if (sel && sel.HasComponent<AnimatorComponent>()) m_AnimationEditorPanel.SetSelectedEntity(sel);
 			m_AnimationEditorPanel.OnImGuiRender();
 
@@ -1210,7 +1225,7 @@ m_MenuBarPanel.SetOnOpenOutlinePreferencesCallback([this]() { m_OutlinePreferenc
 		m_OutlinePreferencesPanel.OnImGuiRender();
 
 
-		Entity selectedEntity = m_SceneHierarchyPanel.GetSelectedEntity();
+		Entity selectedEntity = m_Selection.GetActive();
 		
 		// Sincronizar la entidad seleccionada con PropertiesPanel
 		m_PropertiesPanel.SetSelectedEntity(selectedEntity);
@@ -1221,10 +1236,8 @@ m_MenuBarPanel.SetOnOpenOutlinePreferencesCallback([this]() { m_OutlinePreferenc
 			cameraPreview = m_CameraPreviewFramebuffer;
 		}
 		
-		m_ViewportPanel.SetScene(m_ActiveScene);
 		ProfileScope viewportScope("Viewport panel");
-		m_ViewportPanel.OnImGuiRender(m_Framebuffer, cameraPreview, m_SceneHierarchyPanel, m_EditorCamera,
-			selectedEntity, m_GizmoType, m_ToolbarPanel,
+		m_ViewportPanel.OnImGuiRender(m_Framebuffer, cameraPreview, m_EditorCamera, m_GizmoOperation, m_ToolbarPanel,
 			m_SceneState, (bool)m_ActiveScene, m_GizmoSettingsPanel);
 		
 		// ========================================
@@ -1277,6 +1290,9 @@ m_MenuBarPanel.SetOnOpenOutlinePreferencesCallback([this]() { m_OutlinePreferenc
 		if (Input::IsKeyPressed(Key::LeftAlt) || Input::IsKeyPressed(Key::RightAlt))
 			modifiers |= KeyModifiers::Alt;
 
+		// G / R / S running: the keyboard belongs to it (axis locks, typed amounts, Enter / Escape)
+		if (m_ViewportPanel.IsModalTransformActive()) return false;
+
 		// The game has the mouse: Escape gives it back to the editor, a click on the viewport takes it again
 		if (e.GetKeyCode() == Key::Escape && m_SceneState == SceneState::Play && Input::IsCursorLocked()) {
 			Input::SetCursorLocked(false);
@@ -1308,7 +1324,7 @@ m_MenuBarPanel.SetOnOpenOutlinePreferencesCallback([this]() { m_OutlinePreferenc
 				case Key::KP2: m_EditorCamera.Orbit(0.0f, step); break;
 				case Key::KPDecimal: FocusSelectedEntity(); break;
 				case Key::KP0: {
-					Entity cam = m_SceneHierarchyPanel.GetSelectedEntity();
+					Entity cam = m_Selection.GetActive();
 					if (!cam || !cam.HasComponent<CameraComponent>()) {
 						// Like Blender: the scene's primary camera
 						cam = m_ActiveScene->GetPrimaryCameraEntity();
@@ -1329,8 +1345,78 @@ m_MenuBarPanel.SetOnOpenOutlinePreferencesCallback([this]() { m_OutlinePreferenc
 		return false;
 	}
 
+	// ============================================================================
+	// VIEWPORT TOOLS
+	// ============================================================================
+
+	bool EditorLayer::CanUseViewportShortcut() const {
+		return m_SceneState == SceneState::Edit && m_ActiveScene && m_ViewportPanel.IsViewportHovered() &&
+			!ImGui::GetIO().WantTextInput && !m_EditorCamera.IsFlyCameraActive() && !m_ViewportPanel.IsTransforming();
+	}
+
+	void EditorLayer::RegisterViewportActions() {
+		auto& registry = ActionRegistry::Get();
+		auto add = [&](const char* name, const char* description, std::function<void()> run) {
+			registry.Register(name, CreateRef<FunctionAction>(name, ActionContext::Pressed,
+				[this, run](const ActionState&) { if (CanUseViewportShortcut()) run(); }, description, true));
+		};
+		using Mode = ModalTransform::Mode;
+		add("Viewport.Move", "Move the selection with the mouse (X / Y / Z lock an axis, type an amount)",
+			[this] { m_ViewportPanel.BeginModalTransform(Mode::Move); });
+		add("Viewport.Rotate", "Rotate the selection with the mouse",
+			[this] { m_ViewportPanel.BeginModalTransform(Mode::Rotate); });
+		add("Viewport.Scale", "Scale the selection with the mouse",
+			[this] { m_ViewportPanel.BeginModalTransform(Mode::Scale); });
+		add("Viewport.Duplicate", "Duplicate the selection and move the copies",
+			[this] { if (!m_EntityOperations.DuplicateSelection().empty()) m_ViewportPanel.BeginModalTransform(Mode::Move); });
+		add("Viewport.Instance", "Instance the selection (shared materials) and move the copies",
+			[this] { if (!m_EntityOperations.InstanceSelection().empty()) m_ViewportPanel.BeginModalTransform(Mode::Move); });
+		add("Viewport.Delete", "Delete the selection",
+			[this] { m_EntityOperations.DeleteSelection(); });
+		add("Viewport.AddMenu", "Add an entity where the mouse points",
+			[this] { m_ViewportPanel.OpenAddMenu(); });
+
+		// Configs saved before these actions existed get their keys
+		auto& input = InputManager::Get();
+		input.BindDefault(Key::G, KeyModifiers::None, "Viewport.Move");
+		input.BindDefault(Key::R, KeyModifiers::None, "Viewport.Rotate");
+		input.BindDefault(Key::S, KeyModifiers::None, "Viewport.Scale");
+		input.BindDefault(Key::D, KeyModifiers::Shift, "Viewport.Duplicate");
+		input.BindDefault(Key::D, KeyModifiers::Alt, "Viewport.Instance");
+		input.BindDefault(Key::X, KeyModifiers::None, "Viewport.Delete");
+		input.BindDefault(Key::A, KeyModifiers::Shift, "Viewport.AddMenu");
+	}
+
+	void EditorLayer::SetSceneContext(const Ref<Scene>& scene) {
+		m_Selection.Clear();
+		m_EntityOperations.SetContext(scene);
+		m_SceneHierarchyPanel.SetContext(scene);
+		m_PropertiesPanel.SetContext(scene);
+		m_ViewportPanel.SetScene(scene);
+	}
+
+	void EditorLayer::ResolveBoxSelection(const std::optional<glm::ivec4>& glRequest) {
+		BoxSelection& box = m_ViewportPanel.GetBoxSelection();
+		std::vector<int> ids;
+		if (RHI::GetCurrentAPI() == RHI::GraphicsAPI::Vulkan) {
+			// The Vulkan renderer copies the rectangle with the frame: it arrives a frame or two later
+			if (VulkanSceneRenderer::Get().TakePickedRegion(ids)) box.Resolve(m_Selection, *m_ActiveScene, ids);
+			return;
+		}
+		if (!glRequest) return;
+		const glm::ivec4 r = *glRequest;
+		// Meshes write their IDs into the G-Buffer, sprites and icons into the scene framebuffer
+		if (DeferredRenderer::IsEnabled()) ids = DeferredRenderer::ReadEntityIDs(r.x, r.y, r.z, r.w);
+		const std::vector<int> scene = m_Framebuffer->ReadIntegers(1, r.x, r.y, r.z, r.w);
+		ids.insert(ids.end(), scene.begin(), scene.end());
+		std::sort(ids.begin(), ids.end());
+		ids.erase(std::unique(ids.begin(), ids.end()), ids.end());
+		ids.erase(std::remove(ids.begin(), ids.end(), -1), ids.end());
+		box.Resolve(m_Selection, *m_ActiveScene, ids);
+	}
+
 	void EditorLayer::FocusSelectedEntity() {
-		Entity entity = m_SceneHierarchyPanel.GetSelectedEntity();
+		Entity entity = m_Selection.GetActive();
 		if (!entity || !m_ActiveScene) return;
 
 		glm::mat4 world = m_ActiveScene->GetWorldTransform(entity);
@@ -1384,61 +1470,12 @@ m_MenuBarPanel.SetOnOpenOutlinePreferencesCallback([this]() { m_OutlinePreferenc
 
 		// ✅ MULTI-SELECTION RAY PICKING (Blender-style)
 		if (e.GetMouseButton() == Mouse::ButtonLeft) {
-			auto* animEditor = AnimationEditorPanel::GetActive();
-			if (m_ViewportPanel.IsViewportHovered() && !ImGuizmo::IsOver() && !m_ViewportPanel.IsOverNavigationGizmo() && !m_ViewportPanel.IsEditingUI() &&
-				!(m_SceneState == SceneState::Play && UISystem::IsPointerOverUI()) &&
-				!(animEditor && animEditor->IsHoveringJoint())) {
-				// ✅ Use Input system for modifier detection
-				bool shiftPressed = Input::IsKeyPressed(Key::LeftShift) || Input::IsKeyPressed(Key::RightShift);
-				bool ctrlPressed = Input::IsKeyPressed(Key::LeftControl) || Input::IsKeyPressed(Key::RightControl);
-
-				if (m_HoveredEntity) {
-					if (shiftPressed) {
-						// Shift+Click: Add to selection (Blender-style)
-						const auto& selectedEntities = m_SceneHierarchyPanel.GetSelectedEntities();
-
-						if (selectedEntities.empty()) {
-							// No selection yet, just select this entity
-							m_SceneHierarchyPanel.SetSelectedEntity(m_HoveredEntity);
-							LNX_LOG_INFO("Selected first entity");
-						}
-						else if (m_SceneHierarchyPanel.IsEntitySelected(m_HoveredEntity)) {
-							// Already selected, do nothing (keep selection)
-							LNX_LOG_INFO("Entity already in selection");
-						}
-						else {
-							// Add clicked entity to selection
-							m_SceneHierarchyPanel.AddEntityToSelection(m_HoveredEntity);
-							LNX_LOG_INFO("Added entity to multi-selection ({0} selected)", selectedEntities.size() + 1);
-						}
-					}
-					else if (ctrlPressed) {
-						// Ctrl+Click: Toggle selection (Blender-style)
-						m_SceneHierarchyPanel.ToggleEntitySelection(m_HoveredEntity);
-						LNX_LOG_INFO("Toggled entity selection");
-					}
-					else {
-						// Normal click (no modifiers)
-						if (m_SceneHierarchyPanel.IsEntitySelected(m_HoveredEntity) && 
-							m_SceneHierarchyPanel.GetSelectedEntities().size() > 1) {
-							// Clicked on an already-selected entity in a multi-selection:
-							// Make it the active entity without clearing others (Blender-style)
-							m_SceneHierarchyPanel.SetActiveEntityInSelection(m_HoveredEntity);
-						}
-						else {
-							// Select only this entity (clear previous)
-							m_SceneHierarchyPanel.SetSelectedEntity(m_HoveredEntity);
-						}
-					}
-				}
-				else {
-					// Clicked on empty space
-					if (!shiftPressed && !ctrlPressed) {
-						// Clear selection if no modifiers
-						m_SceneHierarchyPanel.ClearSelection();
-						LNX_LOG_INFO("Cleared selection");
-					}
-				}
+			// Not when a viewport tool, an overlay or the game interface takes the click
+			if (m_ViewportPanel.IsViewportHovered() && !m_ViewportPanel.IsTransforming() && !m_ViewportPanel.IsOverUI() &&
+				!(m_SceneState == SceneState::Play && UISystem::IsPointerOverUI())) {
+				const bool shift = Input::IsKeyPressed(Key::LeftShift) || Input::IsKeyPressed(Key::RightShift);
+				const bool ctrl = Input::IsKeyPressed(Key::LeftControl) || Input::IsKeyPressed(Key::RightControl);
+				m_Selection.Click(m_HoveredEntity, shift, ctrl);
 			}
 		}
 		return false;
@@ -1475,8 +1512,8 @@ m_MenuBarPanel.SetOnOpenOutlinePreferencesCallback([this]() { m_OutlinePreferenc
 			uint64_t sceneFBOHandle = static_cast<uint64_t>(m_Framebuffer->GetRendererID());
 			glm::mat4 viewProjection = m_EditorCamera.GetViewProjection();
 
-			const auto& selectedEntities = m_SceneHierarchyPanel.GetSelectedEntities();
-			Entity activeEntity = m_SceneHierarchyPanel.GetActiveEntity();
+			const auto& selectedEntities = m_Selection.GetAll();
+			Entity activeEntity = m_Selection.GetActive();
 			
 			if (!selectedEntities.empty()) {
 				// Multi-selection: different outline colors for active vs non-active
@@ -1728,7 +1765,7 @@ m_MenuBarPanel.SetOnOpenOutlinePreferencesCallback([this]() { m_OutlinePreferenc
 
 		// Draw selected entity outline (thin wireframe fallback if OutlineRenderer not available)
 		if (!outlineRenderer.IsInitialized()) {
-			if (Entity selectedEntity = m_SceneHierarchyPanel.GetSelectedEntity()) {
+			if (Entity selectedEntity = m_Selection.GetActive()) {
 				const TransformComponent& transform = selectedEntity.GetComponent<TransformComponent>();
 				Renderer2D::DrawRect(transform.GetTransform(), glm::vec4(1.0f, 0.5f, 0.0f, 1.0f));
 			}
@@ -1747,8 +1784,7 @@ m_MenuBarPanel.SetOnOpenOutlinePreferencesCallback([this]() { m_OutlinePreferenc
 		m_EditorScene = CreateRef<Scene>();
 		m_ActiveScene = m_EditorScene;
 		m_ActiveScene->OnViewportResize((uint32_t)m_ViewportSize.x, (uint32_t)m_ViewportSize.y);
-		m_SceneHierarchyPanel.SetContext(m_ActiveScene);
-		m_PropertiesPanel.SetContext(m_ActiveScene);
+		SetSceneContext(m_ActiveScene);
 		m_EditorScenePath = std::filesystem::path();
 	}
 
@@ -1772,8 +1808,7 @@ m_MenuBarPanel.SetOnOpenOutlinePreferencesCallback([this]() { m_OutlinePreferenc
 		if (serializer.Deserialize(path.string())) {
 			m_EditorScene = newScene;
 			m_EditorScene->OnViewportResize((uint32_t)m_ViewportSize.x, (uint32_t)m_ViewportSize.y);
-			m_SceneHierarchyPanel.SetContext(m_EditorScene);
-			m_PropertiesPanel.SetContext(m_EditorScene);
+			SetSceneContext(m_EditorScene);
 			m_ActiveScene = m_EditorScene;
 			m_EditorScenePath = path;
 		}
@@ -1824,7 +1859,7 @@ m_MenuBarPanel.SetOnOpenOutlinePreferencesCallback([this]() { m_OutlinePreferenc
 			state << "Forward " << fwd.x << " " << fwd.y << " " << fwd.z << "\n";
 			state << "Distance " << m_EditorCamera.GetDistance() << "\n";
 			state << "Ortho " << (m_EditorCamera.IsOrthographic() ? 1 : 0) << "\n";
-			for (Entity e : m_SceneHierarchyPanel.GetSelectedEntities())
+			for (Entity e : m_Selection.GetAll())
 				if (e) state << "Selected " << static_cast<uint64_t>(e.GetUUID()) << "\n";
 			const WindowPlacement wp = GetMainWindowPlacement();
 			state << "Window " << wp.X << " " << wp.Y << " " << wp.Width << " " << wp.Height << " " << (wp.Maximized ? 1 : 0) << "\n";
@@ -1880,7 +1915,7 @@ m_MenuBarPanel.SetOnOpenOutlinePreferencesCallback([this]() { m_OutlinePreferenc
 		m_EditorCamera.SetOrthographic(ortho != 0);
 		for (size_t i = 0; i < selected.size(); i++) {
 			Entity e = m_ActiveScene->GetEntityByUUID(UUID(selected[i]));
-			if (e && i == 0) m_SceneHierarchyPanel.SetSelectedEntity(e);
+			if (e) m_Selection.Add(e);
 		}
 		UI_UpdateWindowTitle();
 		if (hasWindow) SetMainWindowPlacement({ win[0], win[1], win[2], win[3], win[4] != 0 });
@@ -1952,8 +1987,7 @@ m_MenuBarPanel.SetOnOpenOutlinePreferencesCallback([this]() { m_OutlinePreferenc
 		const auto copied = std::chrono::steady_clock::now();
 		m_ActiveScene->OnRuntimeStart();
 		LNX_LOG_INFO("Play: scene copied in {0} ms, started in {1} ms", std::chrono::duration<float, std::milli>(copied - started).count(), std::chrono::duration<float, std::milli>(std::chrono::steady_clock::now() - copied).count());
-		m_SceneHierarchyPanel.SetContext(m_ActiveScene);
-		m_PropertiesPanel.SetContext(m_ActiveScene);
+		SetSceneContext(m_ActiveScene);
 	}
 
 	void EditorLayer::OnSceneSimulate() {
@@ -1963,8 +1997,7 @@ m_MenuBarPanel.SetOnOpenOutlinePreferencesCallback([this]() { m_OutlinePreferenc
 		m_SceneState = SceneState::Simulate;
 		m_ActiveScene = Scene::Copy(m_EditorScene);
 		m_ActiveScene->OnSimulationStart();
-		m_SceneHierarchyPanel.SetContext(m_ActiveScene);
-		m_PropertiesPanel.SetContext(m_ActiveScene);
+		SetSceneContext(m_ActiveScene);
 	}
 
 	void EditorLayer::WatchScriptsForChanges(float dt) {
@@ -2038,9 +2071,7 @@ m_MenuBarPanel.SetOnOpenOutlinePreferencesCallback([this]() { m_OutlinePreferenc
 		if (!loadedSlot.empty()) SaveGame::Restore(*m_ActiveScene, loadedSlot);
 		m_ActiveScene->OnRuntimeStart();
 		if (!loadedSlot.empty()) SaveGame::RestoreVelocities(*m_ActiveScene, loadedSlot);
-		m_SceneHierarchyPanel.ClearSelection();
-		m_SceneHierarchyPanel.SetContext(m_ActiveScene);
-		m_PropertiesPanel.SetContext(m_ActiveScene);
+		SetSceneContext(m_ActiveScene);
 	}
 
 	void EditorLayer::ProcessGameRequests() {
@@ -2090,7 +2121,7 @@ m_MenuBarPanel.SetOnOpenOutlinePreferencesCallback([this]() { m_OutlinePreferenc
 			for (int b = 0; b < ImGuiMouseButton_COUNT; b++) { mouseDown |= ImGui::IsMouseDown(b); activity |= ImGui::IsMouseReleased(b); }
 			for (int k = ImGuiKey_NamedKey_BEGIN; k < ImGuiKey_NamedKey_END && !activity; k++) activity = ImGui::IsKeyReleased(static_cast<ImGuiKey>(k));
 			if (activity || io.MouseWheel != 0.0f) history.MarkActivity();
-			const bool idle = !mouseDown && !ImGui::IsAnyItemActive() && !ImGuizmo::IsUsing() && !ImGui::GetDragDropPayload();
+			const bool idle = !mouseDown && !ImGui::IsAnyItemActive() && !m_ViewportPanel.IsTransforming() && !ImGui::GetDragDropPayload();
 			history.Update(m_EditorScene, idle);
 
 			if (!io.WantTextInput && io.KeyCtrl && idle) {
@@ -2112,17 +2143,7 @@ m_MenuBarPanel.SetOnOpenOutlinePreferencesCallback([this]() { m_OutlinePreferenc
 		m_MouseReleased = false;
 		m_SceneState = SceneState::Edit;
 		m_ActiveScene = m_EditorScene;
-		m_SceneHierarchyPanel.SetContext(m_ActiveScene);
-		m_PropertiesPanel.SetContext(m_ActiveScene);
-	}
-
-	void EditorLayer::OnDuplicateEntity() {
-		if (m_SceneState != SceneState::Edit)
-			return;
-
-		Entity selectedEntity = m_SceneHierarchyPanel.GetSelectedEntity();
-		if (selectedEntity)
-			m_EditorScene->DuplicateEntity(selectedEntity);
+		SetSceneContext(m_ActiveScene);
 	}
 
 	// ============================================================================
@@ -2159,7 +2180,7 @@ m_MenuBarPanel.SetOnOpenOutlinePreferencesCallback([this]() { m_OutlinePreferenc
 		m_ContentBrowserPanel.SetRootDirectory(project->GetAssetDirectory());
 		
 		// Update hierarchy panel prefabs directory
-		m_SceneHierarchyPanel.SetPrefabsDirectory(project->GetAssetDirectory() / "Prefabs");
+		m_EntityOperations.SetPrefabsDirectory(project->GetAssetDirectory() / "Prefabs");
 		
 		// Update Console Panel with project directory for terminal
 		m_ConsolePanel.SetProjectDirectory(project->GetProjectDirectory());
@@ -2214,7 +2235,7 @@ m_ThumbnailCaptureFrames = 120;   // once the start scene has rendered
 		m_ContentBrowserPanel.SetRootDirectory(project->GetAssetDirectory());
 		
 		// Update hierarchy panel prefabs directory
-		m_SceneHierarchyPanel.SetPrefabsDirectory(project->GetAssetDirectory() / "Prefabs");
+		m_EntityOperations.SetPrefabsDirectory(project->GetAssetDirectory() / "Prefabs");
 		
 		// Update Console Panel with project directory for terminal
 		m_ConsolePanel.SetProjectDirectory(project->GetProjectDirectory());
@@ -2514,7 +2535,7 @@ m_ThumbnailCaptureFrames = 120;   // once the start scene has rendered
 		}
 		
 		// Select the new entity
-		m_SceneHierarchyPanel.SetSelectedEntity(newEntity);
+		m_Selection.Select(newEntity);
 		
 		LNX_LOG_INFO("Created entity '{0}' with MeshAsset", entityName);
 		m_ConsolePanel.AddLog("Created mesh entity: " + entityName, LogLevel::Info, "Scene");
@@ -2543,7 +2564,7 @@ m_ThumbnailCaptureFrames = 120;   // once the start scene has rendered
 		}
 		
 		// Select the new entity
-		m_SceneHierarchyPanel.SetSelectedEntity(rootEntity);
+		m_Selection.Select(rootEntity);
 		
 		std::string prefabName = prefab->GetName();
 		LNX_LOG_INFO("Instantiated prefab '{0}' with {1} entities", prefabName, prefab->GetEntityCount());
