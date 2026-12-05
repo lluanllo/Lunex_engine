@@ -22,6 +22,8 @@ OpenGL with the driver (through SPIR-V), Vulkan with shaderc. `ShaderSource`
 ## Layout
 
 ```
+material_graph/              functions the code of the material nodes calls (every renderer uses them):
+                             library.glsl includes core, image, noise, textures and math
 opengl/                      OpenGL renderer
   deferred/                  g-buffer (geometry) and lighting; geometry is also the material graph template
   forward/                   forward meshes (mesh.glsl, material graph template of the forward path)
