@@ -1,7 +1,7 @@
 #include "stpch.h"
 #include "PropertyFields.h"
 
-#include "Panels/ContentBrowserPanel.h"
+#include "Panels/ContentBrowser/ContentBrowserPayload.h"
 #include "Project/Project.h"
 #include "Scene/Components.h"
 #include "Scene/Entity.h"

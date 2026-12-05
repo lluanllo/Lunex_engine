@@ -6,7 +6,7 @@
 #include "stpch.h"
 #include "FileGrid.h"
 #include "AssetCard.h"  // For AssetCard::GetTypeColor
-#include "../../Panels/ContentBrowserPanel.h"  // For ContentBrowserPayload
+#include "Panels/ContentBrowser/ContentBrowserPayload.h"
 #include <sstream>
 
 namespace Lunex::UI {
@@ -404,8 +404,7 @@ namespace Lunex::UI {
 			// Multiple items payload
 			std::string payloadData;
 			for (const auto& path : selectedItems) {
-				std::filesystem::path p(path);
-				payloadData += p.filename().string() + "\n";
+				payloadData += path + "\n";   // full paths, one per line
 			}
 			ImGui::SetDragDropPayload("CONTENT_BROWSER_ITEMS", payloadData.c_str(), payloadData.size() + 1);
 			ImGui::Text("%d items", (int)selectedItems.size());

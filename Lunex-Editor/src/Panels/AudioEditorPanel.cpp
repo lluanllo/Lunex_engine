@@ -1,6 +1,6 @@
 #include "stpch.h"
 #include "AudioEditorPanel.h"
-#include "ContentBrowserPanel.h"
+#include "Panels/ContentBrowser/ContentBrowserPayload.h"
 
 #include "Project/Project.h"
 #include "Utils/PlatformUtils.h"

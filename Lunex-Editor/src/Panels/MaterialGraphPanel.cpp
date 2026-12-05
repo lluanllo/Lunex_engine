@@ -2,7 +2,7 @@
 #include "MaterialGraphPanel.h"
 #include "UI/Controls/ValueSlider.h"
 
-#include "ContentBrowserPanel.h"
+#include "Panels/ContentBrowser/ContentBrowserPayload.h"
 #include "../Editor/UndoHistory.h"
 #include "Assets/Materials/MaterialGraph.h"
 #include "Assets/Materials/MaterialGraphCompiler.h"

@@ -7,7 +7,7 @@
 #include "Editor/Entities/EntityOperations.h"
 #include "../Panels/SceneHierarchyPanel.h"
 #include "../Panels/Properties/PropertiesPanel.h"
-#include "../Panels/ContentBrowserPanel.h"
+#include "../Panels/ContentBrowser/ContentBrowserPanel.h"
 #include "../Panels/MaterialGraphPanel.h"
 #include "../Panels/TimelinePanel.h"
 #include "../Panels/BlueprintEditorPanel.h"

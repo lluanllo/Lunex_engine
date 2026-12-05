@@ -1,6 +1,6 @@
 #include "stpch.h"
 #include "BlueprintEditorPanel.h"
-#include "ContentBrowserPanel.h"
+#include "Panels/ContentBrowser/ContentBrowserPayload.h"
 #include "../Editor/UndoHistory.h"
 
 #include "Audio/AudioAsset.h"

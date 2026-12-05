@@ -3,7 +3,7 @@
 #include "UI/Controls/ValueSlider.h"
 
 #include "NodeGraphEditor.h"
-#include "../../Panels/ContentBrowserPanel.h"
+#include "Panels/ContentBrowser/ContentBrowserPayload.h"
 #include "../../Editor/UndoHistory.h"
 #include "Assets/Materials/MaterialGraph.h"
 #include "Assets/Materials/MaterialExpressionNodes.h"

@@ -6,7 +6,7 @@
 #include "UI/Controls/PropertyFields.h"
 #include "UI/Graph/MaterialSurfaceUI.h"
 #include "UI/Graph/NodeWidgets.h"
-#include "Panels/ContentBrowserPanel.h"
+#include "Panels/ContentBrowser/ContentBrowserPayload.h"
 #include "Panels/AnimationEditorPanel.h"
 #include "Panels/BlueprintEditorPanel.h"
 #include "Panels/AudioEditorPanel.h"
