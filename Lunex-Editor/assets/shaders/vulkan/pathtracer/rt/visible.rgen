@@ -1,0 +1,54 @@
+// Ray generation, split tracer:
+// What is seen through every pixel
+// Compiled with: PT_TRACE, REORDER (with reordering), PT_COUNT (ray counters)
+
+#include "../lib/transport.glsl"
+#include "../lib/split.glsl"
+
+void body() {
+	ivec2 px = ivec2(gl_LaunchIDEXT.xy);
+	gPx = uvec2(px);
+	pathSeed(px, Batch.x, false);
+	gDim = 0u;
+	vec3 o, d;
+	vec4 u0 = rnd4();
+	cameraRay(vec2(px) + 0.5 + (F.Accum.z != 0 ? u0.xy - 0.5 : F.Jitter.xy), u0, o, d);
+	vec2 c = unpackHalf2x16(packHalf2x16(vec2(F.PixelCone.x, F.PixelCone.y * 1000.0)));
+	trace(o, d, RAY_CAMERA, c.x, c.y * 0.001, true, false);
+	uint at = recordOf(px, 0);
+	VB[at].behind = 0u;
+	if (payload.t < 0.0) { VB[at].t = -1.0; return; }
+	float rough = unpackHalf2x16(payload.d[2]).x, metallic = unpackHalf2x16(payload.d[1]).y, sss = unpackHalf2x16(payload.d[8]).y, trans = unpackHalf2x16(payload.d[11]).y, coat = unpackHalf2x16(payload.d[12]).y, translucent = unpackHalf2x16(payload.d[10]).y, sheen = unpackUnorm4x8(payload.d[14]).a;
+	bool volume = ((payload.d[20] | payload.d[21] | payload.d[22] | payload.d[23]) & 0x7FFF7FFFu) != 0u || (payload.d[24] & 0x7FFFu) != 0u;
+	bool mirror = (F.Quality.z & FLAG_THROUGH) != 0 && metallic > 0.95 && rough < 0.1 && coat <= 0.0 && sheen <= 0.0;
+	if (trans > 0.0 || sss > 0.0 || volume || mirror) {
+		VB[at].t = -2.0;
+		if (F.Adapt2.w > 0.0 && (F.Quality.z & FLAG_THROUGH) != 0 && rough < 0.045 && coat <= 0.0 && sheen <= 0.0 && (trans > 0.95 || mirror) && sss <= 0.0 && !volume) QI[chainList() + atomicAdd(QCmd[5].x, 1u)] = at;
+		else {
+			if ((F.Quality.z & FLAG_THROUGH) != 0 && rough < 0.045 && coat <= 0.0 && sheen <= 0.0 && (trans > 0.95 || mirror) && sss <= 0.0 && !volume) atomicAdd(QCmd[0].w, 2u);
+			uint slot = atomicAdd(QCmd[1].x, 1u);
+			QI[complexList() + slot] = at;
+			VB[at].prim = int(slot);
+			if (F.Adapt2.z > 0.5) QI[moreHeads() + at] = 0xFFFFFFFFu;
+			if (F.Adapt3.w > 0.0) QI[waveHeads() + at] = 0xFFFFFFFFu;
+		}
+		return;
+	}
+	Visible v;
+	v.P = o + d * payload.t;
+	v.t = payload.t; v.inst = payload.inst; v.prim = payload.prim; v.bary = payload.bary;
+	for (int i = 0; i < 7; i++) v.d[i] = payload.d[i];
+	for (int i = 0; i < 4; i++) v.d[7 + i] = payload.d[13 + i];
+	for (int i = 0; i < 3; i++) v.d[11 + i] = payload.d[17 + i];
+	v.d[14] = packHalf2x16(vec2(coat, translucent));
+	v.behind = 0u;
+	VB[at] = v;
+}
+void main() {
+	uint t0 = TNOW();
+	body();
+#ifdef PT_CLOCK
+	TADD(0, t0);
+	tickFlush(32, gl_LaunchIDEXT.x + gl_LaunchIDEXT.y * 8191u);
+#endif
+}

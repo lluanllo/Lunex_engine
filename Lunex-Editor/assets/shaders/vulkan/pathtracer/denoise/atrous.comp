@@ -1,0 +1,70 @@
+// Compute, denoiser:
+// Edge-avoiding wavelet filter. A.x parity, A.y step, A.z source (0/1), A.w 1 = first pass (feeds the history)
+
+#include "../lib/common.glsl"
+#include "../lib/compute.glsl"
+
+const float K5[3] = float[](0.375, 0.25, 0.0625);
+const float K3[2] = float[](0.5, 0.25);
+void main() {
+	ivec2 px = ivec2(gl_GlobalInvocationID.xy);
+	if (any(greaterThanEqual(px, ivec2(F.Size.xy)))) return;
+	int src = P.A.z, dst = 1 - src, g = IMG_GUIDE0 + P.A.x;
+	vec4 c = imageLoad(uImg[IMG_DFIL0 + src], px), s = imageLoad(uImg[IMG_SFIL0 + src], px);
+	vec4 guide = imageLoad(uImg[g], px);
+	if (guide.w <= 0.0) { imageStore(uImg[IMG_DFIL0 + dst], px, c); imageStore(uImg[IMG_SFIL0 + dst], px, s); return; }
+	vec3 n = guideNormal(guide);
+	float rough = guide.y;
+	float ld = luma(c.rgb), ls = luma(s.rgb);
+	// Blurred variance
+	float vd = 0.0, vs = 0.0;
+	for (int y = -1; y <= 1; y++)
+		for (int x = -1; x <= 1; x++) {
+			float w = (x == 0 ? 0.5 : 0.25) * (y == 0 ? 0.5 : 0.25);
+			ivec2 q = clampPx(px + ivec2(x, y));
+			vd += imageLoad(uImg[IMG_DFIL0 + src], q).a * w;
+			vs += imageLoad(uImg[IMG_SFIL0 + src], q).a * w;
+		}
+	float lenD = imageLoad(uImg[IMG_DHIST0 + P.A.x], px).a, lenS = imageLoad(uImg[IMG_SHIST0 + P.A.x], px).a;
+	float phiD = 4.0 * sqrt(max(vd, 0.0)) + 1e-3, phiS = 4.0 * sqrt(max(vs, 0.0)) + 1e-3;
+	if ((F.Quality.z & FLAG_VARIANCE) == 0) { phiD = 0.5 * ld + 1e-3; phiS = 0.5 * ls + 1e-3; }
+	float specPow = mix(2048.0, 64.0, clamp(rough * 2.0, 0.0, 1.0));
+	vec3 pc = F.CamPos.xyz + pixelRay(vec2(px) + 0.5) * guide.z;
+	bool virt = fract(guide.w) > 0.1;   // behind glass, in a mirror
+	bool planes = (F.Quality.z & FLAG_IDS) != 0 && F.CamPos.w < 0.5 && guide.w > 0.6 && !virt;
+	float specReach = rough < 0.045 ? 0.0 : clamp(rough * 3.0, 0.15, 1.0);   // mirrors stay sharp
+	vec4 sumD = vec4(0.0), sumS = vec4(0.0);
+	float wD = 0.0, wS = 0.0;
+	int R = int(P.B.x);
+	for (int y = -R; y <= R; y++)
+		for (int x = -R; x <= R; x++) {
+			ivec2 q = px + ivec2(x, y) * P.A.y;
+			if (any(lessThan(q, ivec2(0))) || any(greaterThanEqual(q, ivec2(F.Size.xy)))) continue;
+			float k = R == 2 ? K5[abs(x)] * K5[abs(y)] : K3[abs(x)] * K3[abs(y)];
+			vec4 gq = imageLoad(uImg[g], q);
+			if (gq.w <= 0.0) continue;
+			vec3 nq = guideNormal(gq);
+			float nn = max(dot(n, nq), 0.0);
+			float dist = float(max(abs(x), abs(y)) * P.A.y);
+			float wz = planes ? exp(-abs(dot(F.CamPos.xyz + pixelRay(vec2(q) + 0.5) * gq.z - pc, n)) / (guide.z * 0.0025 + 1e-3)) : exp(-abs(gq.z - guide.z) / (guide.z * (virt ? 0.03 : 0.004) * dist + 1e-3));
+			if (virt && gq.w != guide.w) wz = 0.0;
+			vec4 cq = imageLoad(uImg[IMG_DFIL0 + src], q), sq = imageLoad(uImg[IMG_SFIL0 + src], q);
+			float rq = gq.y;
+			float a = k * wz * pow(nn, 64.0) * exp(-abs(luma(cq.rgb) - ld) / phiD);
+			float b = k * wz * pow(nn, specPow) * exp(-abs(luma(sq.rgb) - ls) / phiS) * exp(-abs(rq - rough) * 12.0);
+			if (x != 0 || y != 0) b *= specReach * (dist <= 2.0 || rough > 0.2 ? 1.0 : 0.4);
+			if (x == 0 && y == 0) { a = k; b = k; }
+			sumD += vec4(cq.rgb * a, cq.a * a * a);
+			wD += a;
+			sumS += vec4(sq.rgb * b, sq.a * b * b);
+			wS += b;
+		}
+	c = vec4(sumD.rgb / wD, sumD.a / (wD * wD));
+	s = vec4(sumS.rgb / wS, sumS.a / (wS * wS));
+	imageStore(uImg[IMG_DFIL0 + dst], px, c);
+	imageStore(uImg[IMG_SFIL0 + dst], px, s);
+	if (P.A.w != 0 && (F.Quality.z & FLAG_TEMPORAL) != 0) {
+		imageStore(uImg[IMG_DHIST0 + P.A.x], px, vec4(c.rgb, lenD));
+		if (specReach > 0.0) imageStore(uImg[IMG_SHIST0 + P.A.x], px, vec4(s.rgb, lenS));
+	}
+}

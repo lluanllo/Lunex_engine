@@ -1,6 +1,6 @@
 #include "stpch.h"
 #include "VulkanPathTracer.h"
-#include "PathTracerShaders.h"
+#include "Renderer/Shaders/ShaderSource.h"
 
 #include "RHI/Vulkan/VulkanContext.h"
 #include "Assets/Materials/MaterialGraphCompiler.h"
@@ -145,7 +145,7 @@ namespace Lunex {
 		}
 
 		// ============================================================================
-		// GPU LAYOUTS (scalar, see PathTracerShaders.h)
+		// GPU LAYOUTS (scalar, see lib/common.glsl in assets/shaders/vulkan/pathtracer)
 		// ============================================================================
 
 		struct GPUInstance {
@@ -209,12 +209,18 @@ namespace Lunex {
 			return r;
 		}
 
+		// GLSL of the path tracer: assets/shaders/vulkan/pathtracer (see its README)
+		std::string Src(const char* file) { return ShaderSource::Load(std::string("vulkan/pathtracer/") + file); }
+
 		std::vector<uint32_t> CompileStage(const std::string& source, shaderc_shader_kind kind, const std::string& name, const std::vector<const char*>& defines) {
 			shaderc::Compiler compiler;
 			shaderc::CompileOptions options;
 			options.SetTargetEnvironment(shaderc_target_env_vulkan, shaderc_env_version_vulkan_1_3);
 			options.SetOptimizationLevel(shaderc_optimization_level_performance);
-			for (const char* d : defines) options.AddMacroDefinition(d);
+			for (const char* d : defines) {   // NAME or NAME=VALUE
+				if (const char* eq = std::strchr(d, '=')) options.AddMacroDefinition(std::string(d, eq), std::string(eq + 1));
+				else options.AddMacroDefinition(d);
+			}
 			if (VulkanContext::Get().HasShaderClock()) options.AddMacroDefinition("PT_CLOCK");
 			auto result = compiler.CompileGlslToSpv(source, kind, name.c_str(), options);
 			if (result.GetCompilationStatus() != shaderc_compilation_status_success) {
@@ -642,8 +648,8 @@ namespace Lunex {
 			si.pPushConstantRanges = &skin;
 			vkCreatePipelineLayout(dev, &si, nullptr, &SkinLayout);
 		}
-		auto compute = [&](const std::string& source, const char* name, VkPipelineLayout layout) {
-			VkShaderModule mod = MakeModule(CompileStage(source, shaderc_compute_shader, name, {}));
+		auto compute = [&](const std::string& source, const char* name, VkPipelineLayout layout, const std::vector<const char*>& defines = {}) {
+			VkShaderModule mod = MakeModule(CompileStage(source, shaderc_compute_shader, name, defines));
 			VkPipeline p = VK_NULL_HANDLE;
 			if (!mod) return p;
 			VkComputePipelineCreateInfo info{ VK_STRUCTURE_TYPE_COMPUTE_PIPELINE_CREATE_INFO };
@@ -653,28 +659,26 @@ namespace Lunex {
 			vkDestroyShaderModule(dev, mod, nullptr);
 			return p;
 		};
-		namespace S = PathTracerShaders;
-		const std::string head = std::string(S::kCommon) + S::kComputeHeader;
-		SkinPipe = compute(S::kSkin, "pt_skin.comp", SkinLayout);
-		TemporalPipe = compute(head + S::kTemporal, "pt_temporal.comp", Layout);
-		CompositePipe = compute(head + S::kComposite, "pt_composite.comp", Layout);
-		DetectPipe = compute(head + S::kDetect, "pt_detect.comp", Layout);
+		SkinPipe = compute(Src("geometry/skin.comp"), "pt_skin.comp", SkinLayout);
+		TemporalPipe = compute(Src("denoise/temporal.comp"), "pt_temporal.comp", Layout);
+		CompositePipe = compute(Src("output/composite.comp"), "pt_composite.comp", Layout);
+		DetectPipe = compute(Src("denoise/detect.comp"), "pt_detect.comp", Layout);
+		Detect2Pipe = compute(Src("denoise/v2/detect.comp"), "pt_detect2.comp", Layout);
+		DetectSumPipe = compute(Src("denoise/v2/detect_sum.comp"), "pt_detect_sum.comp", Layout);
+		Temporal2Pipe = compute(Src("denoise/v2/temporal.comp"), "pt_temporal2.comp", Layout);
+		Direct2Pipe = compute(Src("denoise/v2/direct.comp"), "pt_direct2.comp", Layout);
 		{
-			const std::string head2 = head + S::kFilterCommon;
-			Detect2Pipe = compute(head2 + S::kDetect2, "pt_detect2.comp", Layout);
-			DetectSumPipe = compute(head2 + S::kDetectSum, "pt_detect_sum.comp", Layout);
-			Temporal2Pipe = compute(head2 + S::kTemporal2, "pt_temporal2.comp", Layout);
-			Direct2Pipe = compute(head2 + S::kDirect2, "pt_direct2.comp", Layout);
-			const int borders[4] = { 1, 2, 4, 0 };
-			for (int i = 0; i < 4; i++) Atrous2Pipe[i] = compute(head2 + "#define BORDER " + std::to_string(borders[i]) + "\n" + S::kAtrous2, "pt_atrous2.comp", Layout);
+			const char* borders[4] = { "BORDER=1", "BORDER=2", "BORDER=4", "BORDER=0" };
+			for (int i = 0; i < 4; i++) Atrous2Pipe[i] = compute(Src("denoise/v2/atrous.comp"), "pt_atrous2.comp", Layout, { borders[i] });
 		}
-		DetectTilesPipe = compute(head + S::kDetectTiles, "pt_detect_tiles.comp", Layout);
-		AtrousPipe = compute(head + S::kAtrous, "pt_atrous.comp", Layout);
+		DetectTilesPipe = compute(Src("denoise/detect_tiles.comp"), "pt_detect_tiles.comp", Layout);
+		AtrousPipe = compute(Src("denoise/atrous.comp"), "pt_atrous.comp", Layout);
 		{
 			// Compute passes that trace (inline)
-			auto inline_ = [&](const std::string& source, const char* name) {
+			auto inline_ = [&](const char* file, const char* name, std::vector<const char*> defines = {}) {
 				VkPipeline p = VK_NULL_HANDLE;
-				VkShaderModule mod = MakeModule(CompileStage(source, shaderc_compute_shader, name, { "PT_TRACE", "NO_TRACE" }));
+				defines.insert(defines.begin(), { "PT_TRACE", "NO_TRACE" });
+				VkShaderModule mod = MakeModule(CompileStage(Src(file), shaderc_compute_shader, name, defines));
 				if (!mod) return p;
 				VkComputePipelineCreateInfo info{ VK_STRUCTURE_TYPE_COMPUTE_PIPELINE_CREATE_INFO };
 				info.stage = { VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO, nullptr, 0, VK_SHADER_STAGE_COMPUTE_BIT, mod, "main" };
@@ -683,24 +687,27 @@ namespace Lunex {
 				vkDestroyShaderModule(dev, mod, nullptr);
 				return p;
 			};
-			const std::string transport = std::string(S::kCommon) + S::kCache + S::kBsdf + S::kCaustics + S::kLights + S::kRaygen + S::kPathCommon;
-			ProbePipe = inline_(std::string(S::kCommon) + S::kProbe, "pt_probe.comp");
-			BouncePipe = inline_(transport + S::kSplit + S::kBounce, "pt_bounce.comp");
-			BounceMorePipe = inline_(transport + S::kSplit + "#define MORE\n" + S::kBounce, "pt_bounce_more.comp");
-			BounceWavePipe = inline_(transport + S::kSplit + "#define WAVE\n" + S::kBounce, "pt_bounce_wave.comp");
-			ShadeHitPipe = inline_(transport + S::kSplit + S::kShadeHit, "pt_shade_hit.comp");
-			SplitArgsPipe = inline_(transport + S::kSplit + S::kSplitArgs, "pt_args.comp");
-			for (int i = 0; i < 4; i++)   // packed records | nothing behind glass or in mirrors
-				ShadeVariants[i] = inline_(transport + S::kSplit + ((i & 1) ? "#define PACKED\n" : "") + ((i & 2) ? "#define NOCHAIN\n" : "") + S::kShade, "pt_shade.comp");
+			ProbePipe = inline_("wavefront/probe.comp", "pt_probe.comp");
+			BouncePipe = inline_("wavefront/bounce.comp", "pt_bounce.comp");
+			BounceMorePipe = inline_("wavefront/bounce.comp", "pt_bounce_more.comp", { "MORE" });
+			BounceWavePipe = inline_("wavefront/bounce.comp", "pt_bounce_wave.comp", { "WAVE" });
+			ShadeHitPipe = inline_("wavefront/shade_hit.comp", "pt_shade_hit.comp");
+			SplitArgsPipe = inline_("wavefront/args.comp", "pt_args.comp");
+			for (int i = 0; i < 4; i++) {   // packed records | nothing behind glass or in mirrors
+				std::vector<const char*> variant;
+				if (i & 1) variant.push_back("PACKED");
+				if (i & 2) variant.push_back("NOCHAIN");
+				ShadeVariants[i] = inline_("wavefront/shade.comp", "pt_shade.comp", variant);
+			}
 			ShadePipe = ShadeVariants[0] && ShadeVariants[1] && ShadeVariants[2] && ShadeVariants[3] ? ShadeVariants[0] : VK_NULL_HANDLE;
-			FinishPipe = inline_(transport + S::kSplit + S::kFinish, "pt_finish.comp");
+			FinishPipe = inline_("wavefront/finish.comp", "pt_finish.comp");
 			PathQueue = MakeBuffer(256, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT | VK_BUFFER_USAGE_TRANSFER_SRC_BIT | VK_BUFFER_USAGE_INDIRECT_BUFFER_BIT, VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT);
 			EnsureGpu(PathRecs, 4096);
 			EnsureGpu(PathVisible, 4096);
 		}
-		DirectPipe = compute(head + S::kDirect, "pt_direct.comp", Layout);
-		ResolvePipe = compute(head + S::kResolve, "pt_resolve.comp", Layout);
-		CachePipe = compute(std::string(S::kCommon) + S::kCache + S::kCacheResolve, "pt_cache.comp", Layout);
+		DirectPipe = compute(Src("denoise/direct.comp"), "pt_direct.comp", Layout);
+		ResolvePipe = compute(Src("output/resolve.comp"), "pt_resolve.comp", Layout);
+		CachePipe = compute(Src("cache/resolve.comp"), "pt_cache.comp", Layout);
 		for (auto [b, size] : { std::pair<Buf*, VkDeviceSize>{ &CacheKeys, 4 }, { &CacheAcc, 16 }, { &CacheData, 16 } })
 			*b = MakeBuffer(size * kCacheEntries, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT, VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT);
 		PhotonHeads = MakeBuffer(kPhotonCells * 8 + 16 + kPhotonCells / 8, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT, VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT);
@@ -813,11 +820,10 @@ namespace Lunex {
 
 	void VulkanPathTracer::Impl::Request(const MaterialGraph::CompiledGraph& g, uint64_t key) {
 		if (!Requested.insert(key).second) return;
-		namespace S = PathTracerShaders;
 		Job job;
 		job.Key = key;
 		std::string code = ReplaceAll(ReplaceAll(g.Code, "gl_FrontFacing", "gFront"), "gl_FragCoord", "gFragCoord");
-		job.Source = std::string(S::kCommon) + S::kMaterialHeader + S::kMaterialGraph + S::kMaterialLight + S::kMaterialDefines + code + S::kMaterialMain;
+		job.Source = Src("material/graph_begin.glsl") + code + Src("material/hit_main.glsl");
 		job.AnyHit = g.UsesAlpha;
 		job.ShadowHit = g.UsesAlpha || g.Transmissive;
 		job.Blended = g.Forward;
@@ -881,7 +887,6 @@ namespace Lunex {
 	void VulkanPathTracer::Impl::Link() {
 		const VkDevice dev = VulkanContext::Get().GetDevice();
 		const int mode = WantReorder;
-		namespace S = PathTracerShaders;
 		VkRayTracingPipelineInterfaceCreateInfoKHR interface_{ VK_STRUCTURE_TYPE_RAY_TRACING_PIPELINE_INTERFACE_CREATE_INFO_KHR };
 		interface_.maxPipelineRayPayloadSize = kPayloadSize;
 		interface_.maxPipelineRayHitAttributeSize = 8;
@@ -894,29 +899,28 @@ namespace Lunex {
 			if (kind > 0) defines.push_back("REORDER");
 			if (count) defines.push_back("PT_COUNT");
 			auto with = [](std::vector<const char*> list, const char* more) { list.push_back(more); return list; };
-			const std::string transport = std::string(S::kCommon) + S::kCache + S::kBsdf + S::kCaustics + S::kLights + S::kRaygen + S::kPathCommon;
 			// Without reordering: in the rooms full of glass it is slower with it, and the compiler of the driver (NVIDIA
 			// 610.78) falls in its own thread seconds later, in some builds always (null object, nvrtum64 + 0x26c0b1)
 			std::vector<const char*> plain = { "PT_TRACE", "SPLIT" };
 			if (count) plain.push_back("PT_COUNT");
 			VkShaderModule mods[kBaseGroups] = {
-				MakeModule(CompileStage(transport + S::kRaygenMain, shaderc_raygen_shader, "pt.rgen", defines)),
-				MakeModule(CompileStage(std::string(S::kCommon) + S::kMiss, shaderc_miss_shader, "pt.rmiss", defines)),
-				MakeModule(CompileStage(std::string(S::kCommon) + S::kShadowMiss, shaderc_miss_shader, "pt_shadow.rmiss", defines)),
-				MakeModule(CompileStage(transport + S::kCacheWrite + S::kRaygenCache, shaderc_raygen_shader, "pt_cache.rgen", defines)),
-				MakeModule(CompileStage(transport + S::kRaygenCaustics, shaderc_raygen_shader, "pt_caustics.rgen", defines)),
-				MakeModule(CompileStage(transport + S::kRaygenDirect, shaderc_raygen_shader, "pt_direct.rgen", defines)),
-				MakeModule(CompileStage(transport + S::kRaygenReuse, shaderc_raygen_shader, "pt_reuse.rgen", defines)),
-				MakeModule(CompileStage(transport + S::kSplit + S::kRaygenMain, shaderc_raygen_shader, "pt_first.rgen", plain)),
-				MakeModule(CompileStage(transport + S::kSplit + S::kRaygenMain, shaderc_raygen_shader, "pt_next.rgen", with(with(defines, "SPLIT"), "SPLIT_NEXT"))),
-				MakeModule(CompileStage(transport + S::kRaygenOpacity, shaderc_raygen_shader, "pt_opacity.rgen", defines)),
-				MakeModule(CompileStage(transport + S::kSplit + S::kRaygenVisible, shaderc_raygen_shader, "pt_visible.rgen", defines)),
-				MakeModule(CompileStage(transport + S::kSplit + S::kRaygenRest, shaderc_raygen_shader, "pt_rest.rgen", defines)),
-				MakeModule(CompileStage(transport + S::kSplit + S::kRaygenChain, shaderc_raygen_shader, "pt_chain.rgen", plain)),
-				MakeModule(CompileStage(transport + S::kSplit + S::kRaygenJobs, shaderc_raygen_shader, "pt_jobs.rgen", plain)),
-				MakeModule(CompileStage(transport + S::kSplit + S::kRaygenMain, shaderc_raygen_shader, "pt_one.rgen", with(plain, "SPLIT_ONE"))),
-				MakeModule(CompileStage(transport + S::kSplit + S::kRaygenHit, shaderc_raygen_shader, "pt_hit.rgen", defines)),
-				MakeModule(CompileStage(transport + S::kSplit + S::kRaygenWaveJobs, shaderc_raygen_shader, "pt_wave_jobs.rgen", plain)) };
+				MakeModule(CompileStage(Src("rt/path.rgen"), shaderc_raygen_shader, "pt.rgen", defines)),
+				MakeModule(CompileStage(Src("rt/miss.rmiss"), shaderc_miss_shader, "pt.rmiss", defines)),
+				MakeModule(CompileStage(Src("rt/shadow.rmiss"), shaderc_miss_shader, "pt_shadow.rmiss", defines)),
+				MakeModule(CompileStage(Src("rt/cache.rgen"), shaderc_raygen_shader, "pt_cache.rgen", defines)),
+				MakeModule(CompileStage(Src("rt/caustics.rgen"), shaderc_raygen_shader, "pt_caustics.rgen", defines)),
+				MakeModule(CompileStage(Src("rt/direct.rgen"), shaderc_raygen_shader, "pt_direct.rgen", defines)),
+				MakeModule(CompileStage(Src("rt/reuse.rgen"), shaderc_raygen_shader, "pt_reuse.rgen", defines)),
+				MakeModule(CompileStage(Src("rt/split_path.rgen"), shaderc_raygen_shader, "pt_first.rgen", plain)),
+				MakeModule(CompileStage(Src("rt/split_path.rgen"), shaderc_raygen_shader, "pt_next.rgen", with(with(defines, "SPLIT"), "SPLIT_NEXT"))),
+				MakeModule(CompileStage(Src("rt/opacity.rgen"), shaderc_raygen_shader, "pt_opacity.rgen", defines)),
+				MakeModule(CompileStage(Src("rt/visible.rgen"), shaderc_raygen_shader, "pt_visible.rgen", defines)),
+				MakeModule(CompileStage(Src("rt/rest.rgen"), shaderc_raygen_shader, "pt_rest.rgen", defines)),
+				MakeModule(CompileStage(Src("rt/chain.rgen"), shaderc_raygen_shader, "pt_chain.rgen", plain)),
+				MakeModule(CompileStage(Src("rt/jobs.rgen"), shaderc_raygen_shader, "pt_jobs.rgen", plain)),
+				MakeModule(CompileStage(Src("rt/split_path.rgen"), shaderc_raygen_shader, "pt_one.rgen", with(plain, "SPLIT_ONE"))),
+				MakeModule(CompileStage(Src("rt/hit.rgen"), shaderc_raygen_shader, "pt_hit.rgen", defines)),
+				MakeModule(CompileStage(Src("rt/wave_jobs.rgen"), shaderc_raygen_shader, "pt_wave_jobs.rgen", plain)) };
 			if (mods[0] && mods[1] && mods[2] && mods[3] && mods[4] && mods[5] && mods[6] && mods[7] && mods[8] && mods[9] && mods[10] && mods[11] && mods[12] && mods[13] && mods[14] && mods[15] && mods[16]) {
 				VkPipelineShaderStageCreateInfo stages[kBaseGroups];
 				VkRayTracingShaderGroupCreateInfoKHR groups[kBaseGroups];
@@ -973,9 +977,8 @@ namespace Lunex {
 
 	void VulkanPathTracer::Impl::WorkerLoop() {
 		{
-			namespace S = PathTracerShaders;
 			Job classic;
-			classic.Source = std::string(S::kCommon) + S::kMaterialHeader + S::kMaterialClassic + S::kMaterialMain;
+			classic.Source = Src("material/classic.glsl");
 			classic.AnyHit = classic.ShadowHit = true;   // used by those with transparent textures
 			if (VkPipeline lib = BuildLibrary(classic)) Libraries.emplace_back(0, lib);
 			Link();

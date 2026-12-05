@@ -1,0 +1,145 @@
+// Ray generation, split tracer:
+// Clean glass and mirrors seen directly: the way to what is behind them is the same for all the samples of the pixel. It is followed
+// once; the surface at its end is then one more for the pass that shades the plain ones. What else the light could have done at
+// every surface on the way is kept too: each sample takes one of those ways (what the general path calls the second path).
+// Anything that is not exactly that (rough, subsurface, volumes, light on the way) is left to the general path
+// Compiled with: PT_TRACE, SPLIT
+
+#include "../lib/transport.glsl"
+#include "../lib/split.glsl"
+
+void body() {
+	uint at = QI[chainList() + gl_LaunchIDEXT.x];
+	ivec2 px = ivec2(at % uint(F.Size.x), at / uint(F.Size.x));
+	gPx = uvec2(px);
+	pathSeed(px, 0, false);
+	gDim = 0u;
+	vec3 o, d;
+	vec4 u0 = rnd4();
+	cameraRay(vec2(px) + 0.5 + F.Jitter.xy, u0, o, d);
+	vec3 firstO = o, firstD = d, T = vec3(1.0);
+	uint bits = RAY_CAMERA, cones = packHalf2x16(vec2(F.PixelCone.x, F.PixelCone.y * 1000.0)), branches = 0u, lastInst = 0u;
+	float throughDist = 0.0, throughRest = 0.0, throughBend = 0.0, throughId = 0.0, keep = 1.0;
+	int guideImg = (F.Counts.w & 1) == 0 ? IMG_GUIDE0 : IMG_GUIDE1;
+	for (int seg = 0; seg < 18; seg++) {
+		vec2 c = unpackHalf2x16(cones);
+		trace(o, d, bits, c.x, c.y * 0.001, seg == 0, false);
+		pathSeed(px, 0, false);
+		if (payload.t < 0.0) {
+			if (seg == 0) return;
+			break;
+		}
+		Surf s = unpackSurface(payload, o, d);
+		bool through = (bits >> 28) < 8u && ((bits >> 20) & 15u) < 8u && lookThrough(s);
+		c.x += c.y * 0.001 * payload.t;
+		cones = packHalf2x16(c);
+		bool volume = max3(s.volA + s.volS + s.volE) > 0.0;
+		if (through && (!s.mirror || max3(s.diffuse) > 0.0 || volume || max3(s.emission) > 0.0 || s.sssWeight > 0.0)) return;
+		if (!through && (s.trans > 0.0 || s.sssWeight > 0.0 || volume || (s.metallic > 0.95 && s.rough < 0.1 && s.coat <= 0.0 && s.sheen <= 0.0))) return;
+		if (seg > F.Quality.x + 18) return;
+		float nv = clamp(dot(s.N, s.V), 0.0, 1.0);
+		// What the filter needs (see the general path; the last surface stays)
+		{
+			vec3 tint = max(T, vec3(0.02));
+			vec3 dAlb = s.diffuse, sAlb = envBRDF(s.F0, s.f90, s.rough, nv) + vec3(s.coat * 0.05) + s.sheen * s.sheenTint * 0.1;
+			bool behind = throughDist > 0.0;
+			float rest = throughRest + payload.t, seemDist = throughDist + rest / (1.0 + 2.0 * throughBend * rest);
+			imageStore(uImg[IMG_DALB], px, vec4(max(dAlb * tint, vec3(0.02)), 0.0));
+			imageStore(uImg[IMG_SALB], px, vec4(1.0, 1.0, 1.0, s.rough));
+			imageStore(uImg[guideImg], px, !behind ? makeGuide(s.N, 0.12, distance(s.P, F.CamPos.xyz), I[s.inst].Identity)
+				: makeGuide(s.N, through ? 0.12 : max(s.rough, 0.12), seemDist, mod(throughId * 31.0 + I[s.inst].Identity, 1000000.0) + 1.25));
+			uvec3 idx = I[s.inst].Indices.i[s.prim];
+			VertexRef pv = I[s.inst].PrevVertices;
+			vec2 b = unpackUnorm2x16(payload.bary);
+			vec3 prev = pv.v[idx.x].P * (1.0 - b.x - b.y) + pv.v[idx.y].P * b.x + pv.v[idx.z].P * b.y;
+			prev = (I[s.inst].PrevModel * vec4(prev, 1.0)).xyz;
+			vec3 now = s.P;
+			if (behind) {
+				now = firstO + firstD * seemDist;
+				prev = (bits & RAY_TRANSMISSION) != 0u ? now + prev - s.P : now;
+			}
+			vec4 pc = F.PrevViewProj * vec4(prev, 1.0), cc = F.ViewProj * vec4(now, 1.0);
+			imageStore(uImg[IMG_MOTION], px, vec4(pc.xy / pc.w * 0.5 - cc.xy / cc.w * 0.5, distance(prev, F.PrevCamPos.xyz), identityHash(!behind ? I[s.inst].Identity : mod(throughId * 31.0 + I[s.inst].Identity, 1000000.0) + 1.25)));
+		}
+		if (causticsOn()) causticSeen(s);
+		if (!through) {
+			Visible v;
+			v.P = s.P;
+			v.t = payload.t; v.inst = payload.inst; v.prim = payload.prim; v.bary = payload.bary;
+			for (int i = 0; i < 7; i++) v.d[i] = payload.d[i];
+			for (int i = 0; i < 4; i++) v.d[7 + i] = payload.d[13 + i];
+			for (int i = 0; i < 3; i++) v.d[11 + i] = payload.d[17 + i];
+			v.d[14] = packHalf2x16(vec2(s.coat, s.translucent));
+			v.behind = 0u;
+			VB[at] = v;
+			VB[at].t = -2.0;
+			lastInst = 1u;
+			break;
+		}
+		lobeProbabilities(s);
+		float major = luma(specularF(s, nv));
+		bool reflection = major > 0.5 || s.trans < 0.5, both = s.trans > 0.5 && major < 0.999;
+		if (both) {
+			float minor = min(major, 1.0 - major), leave = minor / (minor + 0.05);
+			Surf q = s;
+			onlyLobe(q, !reflection);
+			Sample sm = sampleBsdf(q, vec4(0.5));
+			if (sm.ok) {
+				uint slot = atomicAdd(QCmd[0].w, 1u);
+				if (slot >= uint(F.Adapt2.w)) return;
+				bool across = sm.lobe == LOBE_TRANSMIT;
+				uint b = across ? (bits & 0xFFFFFF00u) | RAY_TRANSMISSION | RAY_SINGULAR : (bits & 0xFFFFFF00u) | RAY_REFLECTION | RAY_SINGULAR;
+				if (across) { if ((b >> 28) < 15u) b += 1u << 28; } else if (((b >> 20) & 15u) < 15u) b += 1u << 20;
+				PathRec r = makeRec(offsetRay(s.P, across ? -s.Ng : s.Ng), sm.L, 0u, b, T * sm.weight, 0.0, 1.0, unpackHalf2x16(cones), 0u);
+				r.Info = branches;
+				r.Hit = keep * leave;
+				PR[chainRecords() + slot] = r;
+				branches = slot + 1u;
+			}
+			keep *= 1.0 - leave;
+		}
+		onlyLobe(s, reflection);
+		Sample sm = sampleBsdf(s, vec4(0.5));
+		if (!sm.ok) {
+			// The light of this way ends here: black, whatever the samples
+			T = vec3(0.0);
+			payload.t = -1.0;
+			break;
+		}
+		if (throughDist > 0.0) throughRest += payload.t;
+		else {
+			throughDist = payload.t;
+			uvec3 idx = I[s.inst].Indices.i[s.prim];
+			Vertex a = I[s.inst].Vertices.v[idx.x], b = I[s.inst].Vertices.v[idx.y];
+			vec3 edge = (I[s.inst].Model * vec4(a.P - b.P, 0.0)).xyz;
+			throughBend = length(normalize(a.N) - normalize(b.N)) / max(length(edge), 1e-5);
+		}
+		throughId = mod(throughId * 31.0 + I[s.inst].Identity, 1000000.0);
+		bool across = sm.lobe == LOBE_TRANSMIT;
+		T *= sm.weight;
+		o = offsetRay(s.P, across ? -s.Ng : s.Ng);
+		d = sm.L;
+		if (across) { bits = (bits & 0xFFFFFF00u) | RAY_TRANSMISSION | RAY_SINGULAR; if ((bits >> 28) < 15u) bits += 1u << 28; }
+		else { bits = (bits & 0xFFFFFF00u) | RAY_REFLECTION | RAY_SINGULAR; if (((bits >> 20) & 15u) < 15u) bits += 1u << 20; }
+		if (max3(T) < 1e-5) { T = vec3(0.0); payload.t = -1.0; break; }
+	}
+	if (lastInst == 0u && payload.t >= 0.0) return;
+	uint slot = atomicAdd(QCmd[0].w, 1u);
+	if (slot >= uint(F.Adapt2.w)) return;
+	PathRec r;
+	r.O = d; r.D = floatBitsToUint(T.x); r.TP = uvec2(floatBitsToUint(T.y), floatBitsToUint(T.z)); r.Path = bits; r.Info = branches; r.Cones = cones; r.Hit = 0.0;
+	PR[chainRecords() + slot] = r;
+	VB[at].behind = slot + 1u;
+	VB[at].t = lastInst != 0u ? payload.t : -1.0;
+}
+void main() {
+	body();
+	uint at = QI[chainList() + gl_LaunchIDEXT.x];
+	if (VB[at].behind == 0u) {
+		uint slot = atomicAdd(QCmd[1].x, 1u);
+		QI[complexList() + slot] = at;
+		VB[at].prim = int(slot);
+		if (F.Adapt2.z > 0.5) QI[moreHeads() + at] = 0xFFFFFFFFu;
+		if (F.Adapt3.w > 0.0) QI[waveHeads() + at] = 0xFFFFFFFFu;
+	}
+}

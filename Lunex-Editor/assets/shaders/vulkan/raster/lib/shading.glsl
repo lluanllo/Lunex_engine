@@ -1,0 +1,270 @@
+// Surface lighting
+// Shared surface lighting: GGX + Lambert, sun shadow, HDRI IBL, clear coat, sheen, subsurface
+// Needs: common.glsl (included before by the stage)
+
+layout(location = 0) in vec3 vPos;
+layout(location = 1) in vec3 vNormal;
+layout(location = 2) in vec2 vUV;
+layout(location = 3) in vec3 vTangent;
+layout(location = 4) in vec3 vBitangent;
+layout(location = 0) out vec4 oColor;
+layout(location = 1) out int oEntity;
+#ifndef FORWARD
+// Surface data for screen-space reflections (opaque pass): world normal + roughness, reflection weight
+layout(location = 2) out vec4 oNormalRough;
+layout(location = 3) out vec4 oSpecular;
+layout(location = 4) out vec4 oAlbedo;        // diffuse color + metallic (global illumination)
+vec3 EnvSpecular(vec3 F0, float roughness, float NdotV);
+void WriteSurface(vec3 N, vec3 V, vec3 F0, float roughness, vec3 albedo, float metallic) {
+	oAlbedo = vec4(clamp(albedo, 0.0, 1.0), metallic);
+	float NdotV = max(dot(N, V), 0.0);
+	vec3 Fr = EnvSpecular(F0, roughness, NdotV);
+	float glossy = (1.0 - roughness) * (1.0 - roughness);
+	oNormalRough = vec4(N, roughness);
+	oSpecular = vec4(clamp(Fr * glossy, 0.0, 1.0), 1.0);
+}
+#endif
+// Part of a pixel that is emitted light: HDR alpha, bloom source mask
+float LightFraction(vec3 emission, vec3 color) { return clamp(max(emission.r, max(emission.g, emission.b)) / max(max(color.r, max(color.g, color.b)), 1e-4), 0.0, 1.0); }
+
+float D_GGX(float NdotH, float r) { float a = r * r; float a2 = a * a; float d = NdotH * NdotH * (a2 - 1.0) + 1.0; return a2 / (PI * d * d); }
+float V_Smith(float NdotV, float NdotL, float r) { float a = r * r; float gv = NdotL * sqrt(NdotV * NdotV * (1.0 - a * a) + a * a); float gl = NdotV * sqrt(NdotL * NdotL * (1.0 - a * a) + a * a); return 0.5 / max(gv + gl, 1e-5); }
+// Grazing reflectance: full for any real dielectric / metal, none for surfaces without a specular
+// lobe (Diffuse, Emission...), which would otherwise get a bright rim
+float F90Of(vec3 f0) { return clamp(dot(f0, vec3(16.5)), 0.0, 1.0); }
+vec3 F_Schlick(float c, vec3 f0) { return f0 + (F90Of(f0) - f0) * pow(1.0 - c, 5.0); }
+// Reflected share of the environment (analytic split sum)
+vec3 EnvSpecular(vec3 F0, float roughness, float NdotV) {
+	vec4 r = roughness * vec4(-1.0, -0.0275, -0.572, 0.022) + vec4(1.0, 0.0425, 1.04, -0.04);
+	float a004 = min(r.x * r.x, exp2(-9.28 * NdotV)) * r.x + r.y;
+	vec2 ab = vec2(-1.04, 1.04) * a004 + r.zw;
+	return max(F0 * ab.x + F90Of(F0) * ab.y, vec3(0.0));
+}
+float D_Charlie(float r, float NdotH) { float inv = 1.0 / max(r, 0.05); float s2 = 1.0 - NdotH * NdotH; return (2.0 + inv) * pow(max(s2, 0.0), inv * 0.5) / (2.0 * PI); }
+float V_Neubelt(float NdotV, float NdotL) { return 1.0 / (4.0 * (NdotL + NdotV - NdotL * NdotV) + 1e-4); }
+float Channel(vec4 s, int c) { return c == 0 ? s.r : c == 1 ? s.g : c == 2 ? s.b : s.a; }
+
+vec2 EnvUV(vec3 d) {
+	float c = cos(F.EnvParams.y), s = sin(F.EnvParams.y);
+	d = vec3(c * d.x - s * d.z, d.y, s * d.x + c * d.z);
+	return vec2(atan(d.z, d.x) / (2.0 * PI) + 0.5, acos(clamp(d.y, -1.0, 1.0)) / PI);
+}
+vec3 Env(vec3 d, float lod) {
+	if (F.EnvParams.z < 0.5) return mix(vec3(0.25, 0.22, 0.2), vec3(0.45, 0.6, 0.85), clamp(d.y * 0.5 + 0.5, 0.0, 1.0)) * 0.6;
+	return textureLod(uEnv, EnvUV(d), lod).rgb * F.EnvParams.x;
+}
+
+// Sun shadow: 5x5 PCF with hardware comparison (bilinear taps), normal offset against acne
+float SunShadow(vec3 P, vec3 N, vec3 Ld) {
+	float texel = F.ShadowParams.y;
+	vec3 p = P + N * F.ShadowParams.w * (1.5 - dot(N, Ld));
+	vec4 lp = F.LightViewProj * vec4(p, 1.0);
+	vec3 s = lp.xyz / lp.w;
+	vec2 uv = s.xy * 0.5 + 0.5;
+	float depth = s.z * 0.5 + 0.5;
+	if (any(lessThan(uv, vec2(0.0))) || any(greaterThan(uv, vec2(1.0))) || depth >= 1.0) return 1.0;
+	float sum = 0.0;
+	for (int y = -2; y <= 2; y++)
+		for (int x = -2; x <= 2; x++)
+			sum += texture(uShadow, vec3(uv + vec2(x, y) * texel, depth));
+	float lit = sum / 25.0;
+	vec2 edge = min(uv, 1.0 - uv);
+	lit = mix(1.0, lit, clamp(min(edge.x, edge.y) * 20.0, 0.0, 1.0));
+	return mix(1.0, lit, F.ShadowParams.z);
+}
+
+// Point / spot / area shadow: PCF kept inside the light's tile. spread: filter step in texels
+float LocalShadowAt(int first, int type, vec3 P, vec3 N, vec3 lightPos, float spread) {
+	int idx = first;
+	vec3 p = P + N * (0.01 + length(P - lightPos) * 0.006);   // normal offset grows with the texel footprint
+	if (type != 2) {
+		// Cube face of the point that is looked up (with the offset): choosing it from P made the
+		// lookup fall outside its tile along the face borders and left lit lines on the floor
+		vec3 d = p - lightPos;
+		vec3 a = abs(d);
+		if (a.x >= a.y && a.x >= a.z) idx += d.x > 0.0 ? 0 : 1;
+		else if (a.y >= a.z) idx += d.y > 0.0 ? 2 : 3;
+		else idx += d.z > 0.0 ? 4 : 5;
+	}
+	vec4 lp = LS[idx].VP * vec4(p, 1.0);
+	vec3 s = lp.xyz / lp.w;
+	vec2 uv = s.xy * 0.5 + 0.5;
+	float depth = s.z * 0.5 + 0.5;
+	if (depth >= 1.0 || lp.w <= 0.0) return 1.0;
+	if (type == 2 && (any(lessThan(uv, vec2(0.0))) || any(greaterThan(uv, vec2(1.0))))) return 1.0;
+	vec4 rect = LS[idx].Rect;
+	vec2 t = 1.0 / vec2(textureSize(uLocalShadow, 0));
+	vec2 lo = rect.xy + t, hi = rect.xy + rect.zw - t;
+	vec2 c = rect.xy + uv * rect.zw;
+	float sum = 0.0;
+	if (type != 3) {
+		for (int y = -1; y <= 1; y++)
+			for (int x = -1; x <= 1; x++)
+				sum += texture(uLocalShadow, vec3(clamp(c + vec2(x, y) * t, lo, hi), depth));
+		return sum / 9.0;
+	}
+	// Area light: wide disk rotated per pixel
+	float angle = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715)))) * 6.2831853;
+	for (int i = 0; i < 16; i++) {
+		float r = sqrt((float(i) + 0.5) / 16.0) * spread;
+		float th = float(i) * 2.39996323 + angle;
+		sum += texture(uLocalShadow, vec3(clamp(c + vec2(cos(th), sin(th)) * r * t, lo, hi), depth));
+	}
+	return sum / 16.0;
+}
+
+// Box area light (emissive meshes). E: irradiance per unit radiance at P (horizon aware); specular through
+// the representative point on the box nearest to the reflection ray (GGX widened to the light's size)
+struct BoxLight { vec3 L; vec3 Ls; float E; float Spec; float SpecRough; float Size; float Distance; float Solid; };
+BoxLight EvalBoxLight(vec3 P, vec3 N, vec3 V, float roughness, vec3 C, vec3 ax, vec3 ay, float hz, float range) {
+	BoxLight b;
+	float hx = length(ax), hy = length(ay);
+	vec3 ux = ax / hx, uy = ay / hy, uz = cross(ux, uy);
+	vec3 d = C - P;
+	float d2 = max(dot(d, d), 1e-4);
+	float dist = sqrt(d2);
+	b.L = d / dist;
+	b.Distance = dist;
+	// Area of the box seen from P, then its solid angle (saturates to a full hemisphere)
+	float A = 4.0 * (hx * hy * abs(dot(b.L, uz)) + hy * hz * abs(dot(b.L, ux)) + hz * hx * abs(dot(b.L, uy)));
+	float x = dist / max(range, 1e-3);
+	float window = clamp(1.0 - x * x * x * x, 0.0, 1.0);
+	window *= window;
+	float solid = A / (d2 + A / PI);
+	float s = sqrt(clamp(solid / PI, 0.0, 1.0));
+	b.Size = sqrt(A / PI);
+	b.E = solid * window * pow(clamp((dot(N, b.L) + s) / (1.0 + s), 0.0, 1.0), 1.0 + s);
+	vec3 R = reflect(-V, N);
+	vec3 q = R * max(dot(d, R), 0.0) - d;
+	q = ux * clamp(dot(q, ux), -hx, hx) + uy * clamp(dot(q, uy), -hy, hy) + uz * clamp(dot(q, uz), -hz, hz);
+	vec3 ls = d + q;
+	float ds = max(length(ls), 1e-3);
+	b.Ls = ls / ds;
+	float a = roughness * roughness;
+	float aw = clamp(a + b.Size / (2.0 * ds), 1e-3, 1.0);
+	b.Solid = solid * window;
+	b.Spec = b.Solid * (a / aw) * (a / aw);
+	b.SpecRough = roughness;
+	return b;
+}
+
+// Extra lobes (set by graph materials before calling Shade)
+float gCoat = 0.0, gCoatRough = 0.03; vec3 gCoatTint = vec3(1.0);
+float gSheen = 0.0, gSheenRough = 0.5; vec3 gSheenTint = vec3(1.0);
+vec4 gSubsurface = vec4(0.0);
+float gSunShadow = 1.0;
+float gAniso = 0.0; vec3 gTangent = vec3(1.0, 0.0, 0.0);
+
+// Anisotropic GGX (Burley): highlight stretched along T. Returns D * V
+float AnisoDV(vec3 N, vec3 V, vec3 L, vec3 H, float NdotV, float NdotL, float NdotH, float roughness, float aniso, vec3 T) {
+	vec3 B = cross(N, T);
+	float a = roughness * roughness;
+	float aspect = sqrt(1.0 - 0.9 * aniso);
+	float ax = max(a / aspect, 0.002), ay = max(a * aspect, 0.002);
+	float TdotH = dot(T, H), BdotH = dot(B, H);
+	float f = TdotH * TdotH / (ax * ax) + BdotH * BdotH / (ay * ay) + NdotH * NdotH;
+	float D = 1.0 / (PI * ax * ay * f * f);
+	float lv = NdotL * length(vec3(ax * dot(T, V), ay * dot(B, V), NdotV));
+	float ll = NdotV * length(vec3(ax * dot(T, L), ay * dot(B, L), NdotL));
+	return D * 0.5 / max(lv + ll, 1e-5);
+}
+// Reflection of the environment: normal bent so that it stretches across the tangent
+vec3 AnisoReflect(vec3 N, vec3 V, float roughness, float aniso, vec3 T) {
+	vec3 B = cross(N, T);
+	vec3 bent = cross(cross(B, V), B);
+	float k = aniso * clamp(5.0 * roughness, 0.0, 1.0) * 0.85;
+	return reflect(-V, dot(bent, bent) > 1e-6 ? normalize(mix(N, normalize(bent), k)) : N);
+}
+
+vec3 Shade(vec3 P, vec3 N, vec3 V, vec3 albedo, vec3 F0, float metallic, float roughness, float ao) {
+	float NdotV = max(dot(N, V), 1e-4);
+	vec3 Lo = vec3(0.0);
+	gSunShadow = 1.0;
+	for (int i = 0; i < F.Counts.x; i++) {
+		Light l = L[i];
+		int type = int(l.DirType.w);
+		vec3 Ld;
+		float att = 1.0;
+		if (type == 0) Ld = normalize(-l.DirType.xyz);
+		else {
+			vec3 d = l.PosRange.xyz - P;
+			float dist = length(d);
+			Ld = d / max(dist, 1e-4);
+			float range = max(l.PosRange.w, 1e-3);
+			float x = dist / range;
+			if (type == 3) {
+				// Emissive mesh
+				if (x >= 1.0) continue;
+				BoxLight b = EvalBoxLight(P, N, V, roughness, l.PosRange.xyz, l.DirType.xyz, l.Axis.xyz, l.Cone.x, range);
+				float shadow = 1.0;
+				if (l.Cone.z >= 0.0 && b.E + b.Spec > 1e-5) shadow = LocalShadowAt(int(l.Cone.z), 3, P, N, l.PosRange.xyz, 2.0 + 14.0 * clamp(b.Size / b.Distance, 0.0, 1.0));
+				vec3 Le = l.Color.rgb * l.Color.w * shadow;
+				vec3 H = normalize(V + b.Ls);
+				float NdotLs = max(dot(N, b.Ls), 0.0);
+				vec3 Fs = F_Schlick(max(dot(V, H), 0.0), F0);
+				Lo += (1.0 - Fs) * (1.0 - metallic) * albedo / PI * b.E * Le;
+				if (NdotLs > 0.0) {
+					// Mirror-like reflections of the emitter come from SSR when it is on
+					float keep = F.Counts.w != 0 ? 1.0 - (1.0 - roughness) * (1.0 - roughness) : 1.0;
+					float dv = gAniso > 0.0 ? AnisoDV(N, V, b.Ls, H, NdotV, NdotLs, max(dot(N, H), 0.0), b.SpecRough, gAniso, gTangent)
+						: D_GGX(max(dot(N, H), 0.0), b.SpecRough) * V_Smith(NdotV, NdotLs, b.SpecRough);
+					Lo += dv * Fs * b.Spec * NdotLs * Le * keep;
+					if (gCoat > 0.0) {
+						float cr = max(gCoatRough, 0.03);
+						float ca = cr * cr, caw = clamp(ca + b.Size / (2.0 * b.Distance), 1e-3, 1.0);
+						float coatSpec = b.Solid * (ca / caw) * (ca / caw);
+						Lo += D_GGX(max(dot(N, H), 0.0), cr) * V_Smith(NdotV, NdotLs, cr) * F_Schlick(max(dot(V, H), 0.0), vec3(0.04)).x * gCoat * coatSpec * NdotLs * Le;
+					}
+				}
+				continue;
+			}
+			// Same falloff as the OpenGL renderer: inverse square windowed by the range
+			att = clamp(1.0 - x * x * x * x, 0.0, 1.0);
+			att = att * att / (dist * dist + 1e-4) / max(range * range * 0.01, 1.0);
+			if (type == 2) {
+				float cd = dot(-Ld, normalize(l.DirType.xyz));
+				float k = clamp((cd - l.Cone.y) / max(l.Cone.x - l.Cone.y, 1e-4), 0.0, 1.0);
+				att *= k * k * (3.0 - 2.0 * k);
+			}
+		}
+		if (att <= 0.0) continue;
+		float NdotLraw = dot(N, Ld);
+		float shadow = 1.0;
+		if (i == F.Counts.z && F.ShadowParams.x > 0.5) { shadow = SunShadow(P, N, Ld); gSunShadow = shadow; }
+		else if (type != 0 && l.Cone.z >= 0.0) shadow = LocalShadowAt(int(l.Cone.z), type, P, N, l.PosRange.xyz, 1.0);
+		vec3 radiance = l.Color.rgb * l.Color.w * att * shadow;
+		// Subsurface: wrapped diffuse through the surface
+		if (gSubsurface.a > 0.0) {
+			float wrap = max((NdotLraw + 0.5) / 1.5, 0.0) - max(NdotLraw, 0.0);
+			Lo += albedo * gSubsurface.rgb * gSubsurface.a * max(wrap, 0.0) * radiance / PI;
+		}
+		float NdotL = max(NdotLraw, 0.0);
+		if (NdotL <= 0.0) continue;
+		vec3 H = normalize(V + Ld);
+		float NdotH = max(dot(N, H), 0.0), VdotH = max(dot(V, H), 0.0);
+		vec3 Fs = F_Schlick(VdotH, F0);
+		float dv = gAniso > 0.0 ? AnisoDV(N, V, Ld, H, NdotV, NdotL, NdotH, roughness, gAniso, gTangent) : D_GGX(NdotH, roughness) * V_Smith(NdotV, NdotL, roughness);
+		vec3 spec = dv * Fs;
+		vec3 kd = (1.0 - Fs) * (1.0 - metallic);
+		vec3 base = kd * albedo / PI + spec;
+		if (gSheen > 0.0) base += gSheen * gSheenTint * D_Charlie(gSheenRough, NdotH) * V_Neubelt(NdotV, NdotL);
+		if (gCoat > 0.0) {
+			float Fc = F_Schlick(VdotH, vec3(0.04)).x * gCoat;
+			float cr = max(gCoatRough, 0.03);
+			base = base * gCoatTint * (1.0 - Fc) + vec3(D_GGX(NdotH, cr) * V_Smith(NdotV, NdotL, cr) * Fc);
+		}
+		Lo += base * radiance * NdotL;
+	}
+	// Image based lighting from the HDRI (mip by roughness); darker inside the sun shadow
+	vec3 Fa = EnvSpecular(F0, roughness, NdotV);
+	vec3 diffuseIBL = Env(N, F.EnvParams.w - 1.0) * albedo * (1.0 - Fa) * (1.0 - metallic);
+	vec3 specIBL = Env(gAniso > 0.0 ? AnisoReflect(N, V, roughness, gAniso, gTangent) : reflect(-V, N), roughness * F.EnvParams.w) * Fa;
+	vec3 ambient = (diffuseIBL + specIBL) * ao;
+	if (gSheen > 0.0) ambient += gSheen * gSheenTint * Env(N, F.EnvParams.w - 1.0) * 0.15 * ao;
+	if (gCoat > 0.0) {
+		float Fc = F_Schlick(NdotV, vec3(0.04)).x * gCoat;
+		ambient = ambient * gCoatTint * (1.0 - Fc) + Env(reflect(-V, N), max(gCoatRough, 0.03) * F.EnvParams.w) * Fc * ao;
+	}
+	if (F.Counts.z >= 0) ambient *= mix(0.35, 1.0, gSunShadow);
+	return Lo + ambient;
+}

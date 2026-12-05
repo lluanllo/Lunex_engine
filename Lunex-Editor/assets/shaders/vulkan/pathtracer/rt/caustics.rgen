@@ -1,0 +1,179 @@
+// Ray generation:
+// Light paths from the lights: polished surfaces until a rough one
+// Compiled with: PT_TRACE, REORDER (with reordering), PT_COUNT (ray counters)
+
+#include "../lib/transport.glsl"
+
+void deposit(Surf s, vec3 power) {
+	uint i = atomicAdd(PH[PHOTON_CELLS * 2u], 1u);
+	if (i >= uint(F.Caustic.z) * 2u) return;
+	uint cell = photonCell(ivec3(floor(s.P * F.Caustic.y)));
+	uint next = atomicExchange(PH[cell * 2u], i + 1u);
+	atomicAdd(PH[cell * 2u + 1u], 1u);
+	ivec3 b0 = ivec3(floor((s.P - F.Caustic.x) * F.Caustic.y * 0.125)), b1 = ivec3(floor((s.P + F.Caustic.x) * F.Caustic.y * 0.125));
+	for (int z = b0.z; z <= b1.z; z++) for (int y = b0.y; y <= b1.y; y++) for (int x = b0.x; x <= b1.x; x++) {
+		uint b = photonBlock(ivec3(x, y, z)), word = PHOTON_CELLS * 2u + 4u + (b >> 5), bit = 1u << (b & 31u);
+		if ((PH[word] & bit) == 0u) atomicOr(PH[word], bit);
+	}
+	power = min(power, vec3(60000.0));
+	PB[i] = Photon(s.P, packHalf2x16(power.rg), packHalf2x16(vec2(power.b, 0.0)), packDir(s.V), packDir(s.Ng), next);
+}
+vec2 diskOf(vec2 u) { float r = sqrt(u.x), a = 2.0 * PI * u.y; return r * vec2(cos(a), sin(a)); }
+// Direction from a point to a sphere (anywhere from inside); solid angle it was chosen from
+vec3 towards(vec3 o, vec4 sphere, vec2 u, out float solid) {
+	vec3 v = sphere.xyz - o;
+	float d = length(v), cosMax = -1.0;
+	bool outside = d > sphere.w * 1.0001;
+	if (outside) cosMax = sqrt(max(1.0 - sphere.w * sphere.w / (d * d), 0.0));
+	solid = 2.0 * PI * (outside ? sphere.w * sphere.w / (d * d) / (1.0 + cosMax) : 2.0);
+	vec3 axis = v / max(d, 1e-6), t, b;
+	if (d < 1e-5) axis = vec3(0.0, 1.0, 0.0);
+	basis(axis, t, b);
+	float c = mix(1.0, cosMax, u.x), st = sqrt(max(1.0 - c * c, 0.0)), a = 2.0 * PI * u.y;
+	return normalize(axis * c + (t * cos(a) + b * sin(a)) * st);
+}
+void main() {
+	uint id = gl_LaunchIDEXT.x, frame = uint(F.Accum.x) + uint(F.Counts.w) * 65536u;
+	gPixelSeed = hashU(id + 0x51ED270Bu);
+	gIndex = frame;
+	gDim = 0u;
+	// Evenly spread over the frame (R3 sequence)
+	uvec3 q = id * uvec3(3518319155u, 2882110346u, 2360945575u) + uvec3(hashU(frame * 3u + 1u), hashU(frame * 3u + 2u), hashU(frame * 3u + 3u));
+	vec3 x = vec3(q >> 8) / 16777216.0;
+	int lo = 0, hi = int(F.Caustic2.x) - 1;
+	while (lo < hi) { int mid = (lo + hi) >> 1; if (CP[mid].Pick.x < x.x) lo = mid + 1; else hi = mid; }
+	CausticPair cp = CP[lo];
+	vec4 sphere = cp.Sphere;
+	int target = cp.Ids.y;
+	vec3 o, d, T = vec3(1.0 / cp.Pick.y);   // power x photons
+	float range = 0.0, travelled = 0.0;
+	vec4 u = rnd4();
+	if (cp.Ids.x >= 0) {
+		Light l = L[cp.Ids.x];
+		int type = int(l.DirType.w);
+		if (type == 0) {
+			d = normalize(l.DirType.xyz);
+			vec3 t, b;
+			basis(d, t, b);
+			float c = mix(1.0, F.Params.y, u.x), st = sqrt(max(1.0 - c * c, 0.0)), a = 2.0 * PI * u.y;
+			d = normalize(d * c + (t * cos(a) + b * sin(a)) * st);
+			basis(d, t, b);
+			vec2 k = diskOf(x.yz) * sphere.w;
+			o = sphere.xyz + t * k.x + b * k.y - d * (500.0 + sphere.w);
+			T *= l.Color.rgb * (l.Color.w * PI * sphere.w * sphere.w);
+		}
+		else {
+			range = max(l.PosRange.w, 1e-3);
+			o = l.PosRange.xyz;
+			vec3 axis = normalize(sphere.xyz - o + vec3(0.0, 1e-6, 0.0)), t, b;
+			basis(axis, t, b);
+			vec2 k = diskOf(u.xy) * min(F.Params.z, distance(sphere.xyz, o) * 0.5);
+			o += t * k.x + b * k.y;
+			float solid;
+			d = towards(o, sphere, x.yz, solid);
+			T *= l.Color.rgb * (l.Color.w * solid / max(range * range * 0.01, 1.0));
+			if (type == 2) {
+				float c = clamp((dot(d, normalize(l.DirType.xyz)) - l.Cone.y) / max(l.Cone.x - l.Cone.y, 1e-4), 0.0, 1.0);
+				T *= c * c * (3.0 - 2.0 * c);
+			}
+			if (l.Axis.w > 0.0) { o += d * l.Axis.w; travelled = l.Axis.w; }
+		}
+	}
+	else if (cp.Ids.x == -1) {
+		// The bright part of the sky: one direction out of a few
+		float sum = 0.0, chosen = 0.0;
+		vec3 Lx = vec3(0.0);
+		uint h = hashCombine(gPixelSeed, frame);
+		d = vec3(0.0, -1.0, 0.0);
+		for (int k = 0; k < 8; k++) {
+			vec4 v;
+			for (int j = 0; j < 4; j++) { h = hashU(h + 0x9e3779b9u); v[j] = float(h >> 8) / 16777216.0; }
+			float pdf;
+			vec3 e = envSample(v.xy, v.zw, pdf);
+			if (pdf <= 0.0) continue;
+			vec3 c = envSky(e, 0.0);
+			c *= 1.0 - causticLimit(c);
+			float w = luma(c) / pdf;
+			if (w <= 0.0) continue;
+			sum += w;
+			h = hashU(h + 1u);
+			if (float(h >> 8) / 16777216.0 * sum <= w) { chosen = w; Lx = c / pdf; d = -e; }
+		}
+		if (chosen <= 0.0) return;
+		vec3 t, b;
+		basis(d, t, b);
+		vec2 k = diskOf(x.yz) * sphere.w;
+		o = sphere.xyz + t * k.x + b * k.y - d * (500.0 + sphere.w);
+		T *= Lx * (sum / (8.0 * chosen) * PI * sphere.w * sphere.w);
+	}
+	else {
+		vec4 v = rnd4();
+		int a = 0, z = F.Counts.y - 1;
+		while (a < z) { int mid = (a + z) >> 1; if (EL[mid].Cdf < v.x) a = mid + 1; else z = mid; }
+		if (cp.Ids.z > 0) a = cp.Ids.z - 1;      // (the pair already chose it)
+		EmissiveLight el = EL[a];
+		if (cp.Ids.z > 0) el.Prob = 1.0;
+		if (el.Instance == target) return;
+		Instance ins = I[el.Instance];
+		int tl = 0, th = int(el.Triangles) - 1;
+		while (tl < th) { int mid = (tl + th) >> 1; if (ins.Cdf.c[mid] < v.y) tl = mid + 1; else th = mid; }
+		vec3 p0, p1, p2;
+		emissiveTriangle(ins, tl, p0, p1, p2);
+		float r = sqrt(v.z);
+		vec2 b = vec2(r * (1.0 - v.w), r * v.w);
+		o = p0 * (1.0 - b.x - b.y) + p1 * b.x + p2 * b.y;
+		vec3 n = cross(p1 - p0, p2 - p0);
+		float area = 0.5 * length(n), solid;
+		float tri = ins.Cdf.c[tl] - (tl > 0 ? ins.Cdf.c[tl - 1] : 0.0);
+		if (area <= 0.0 || tri <= 0.0) return;
+		n = normalize(n);
+		d = towards(o, sphere, x.yz, solid);
+		vec3 Le = el.Color;
+		if (el.Uniform < 0.5) {
+			query.inst = el.Instance; query.prim = tl; query.bary = b; query.cone = 0.01; query.from = sphere.xyz; query.value = vec3(0.0);
+			executeCallableEXT(ins.Group, 2);
+			Le = query.value;
+		}
+		Le *= F.Params.w;
+		T *= Le * ((1.0 - causticLimit(Le)) * abs(dot(n, d)) * solid * area / (el.Prob * tri));
+		o = offsetRay(o, dot(n, d) > 0.0 ? n : -n);
+	}
+	if (max3(T) <= 0.0) return;
+
+	bool started = false, inside = false;
+	vec3 sigma = vec3(0.0);
+	for (int seg = 0; seg < 12; seg++) {
+		trace(o, d, RAY_TRANSMISSION | RAY_SINGULAR, 0.002, 0.002, false, false);
+		if (payload.t < 0.0) return;
+		travelled += payload.t;
+		if (range > 0.0 && travelled > range) return;
+		if (inside) T *= exp(-sigma * payload.t);
+		Surf s = unpackSurface(payload, o, d);
+		if (!started && s.inst != target) {
+			// Straight through windows and transparent surfaces, like the shadow rays
+			if (s.trans < 0.5 || (s.refr && (isCaster(s.inst) || (F.Quality.z & FLAG_TINTED_SHADOWS) == 0))) return;
+			T *= s.base * s.trans * (1.0 - schlick(s.F0, s.f90, clamp(dot(s.N, s.V), 0.0, 1.0)));
+			o = offsetRay(s.P, -s.Ng);
+			continue;
+		}
+		lobeProbabilities(s);
+		if (started && s.pD + s.pX + s.pL > 0.02) {
+			vec3 power = T;
+			if (range > 0.0) { float k = travelled / range; k = clamp(1.0 - k * k * k * k, 0.0, 1.0); power *= k * k; }
+			deposit(s, power);
+		}
+		Sample sm = sampleBsdf(s, rnd4());
+		if (!sm.ok) return;
+		bool refracted = sm.lobe == LOBE_TRANSMIT && s.refr, straight = sm.lobe == LOBE_STRAIGHT;
+		if (!refracted && !straight && !(sm.lobe == LOBE_SPECULAR && s.rough <= 0.25)) return;
+		if (!straight) started = true;
+		T *= sm.weight;
+		if (refracted) {
+			inside = s.front && max3(s.volA + s.volS) > 0.0;
+			sigma = s.volA + s.volS;
+		}
+		o = offsetRay(s.P, sm.lobe == LOBE_SPECULAR ? s.Ng : -s.Ng);
+		d = sm.L;
+		if (max3(T) <= 0.0) return;
+	}
+}

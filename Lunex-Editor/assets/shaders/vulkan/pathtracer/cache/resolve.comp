@@ -1,0 +1,33 @@
+// Compute, radiance cache:
+// Samples of the frame into the entries
+
+#include "../lib/common.glsl"
+#include "../lib/cache.glsl"
+
+layout(local_size_x = 256) in;
+void main() {
+	uint e = gl_GlobalInvocationID.x;
+	uint key = CK[e];
+	if (key == 0u) return;
+	uint c = CA[e * 4u + 3u];
+	uvec4 d = CD[e];
+	if (c > 0u) {
+		vec3 now = vec3(CA[e * 4u], CA[e * 4u + 1u], CA[e * 4u + 2u]) / (CACHE_SCALE * float(c));
+		vec2 bf = unpackHalf2x16(d.y);
+		vec3 L = vec3(unpackHalf2x16(d.x), bf.x);
+		float n = float(d.z), fast = bf.y;
+		// The light changed: shorter history
+		fast = n > 0.0 ? mix(fast, luma(now), min(float(c) / 24.0, 0.5)) : luma(now);
+		float slow = luma(L);
+		if (n > 32.0 && abs(fast - slow) > 0.2 * max(fast, slow) + 0.01) n = min(n, 24.0);
+		n = min(n + float(c), F.Cache.w);
+		L = mix(L, now, min(float(c) / n, 1.0));
+		CD[e] = uvec4(packHalf2x16(L.rg), packHalf2x16(vec2(L.b, fast)), uint(n), 0u);
+		CA[e * 4u] = 0u; CA[e * 4u + 1u] = 0u; CA[e * 4u + 2u] = 0u; CA[e * 4u + 3u] = 0u;
+	}
+	else {
+		d.w++;
+		if (d.w > 90u) { CK[e] = 0u; d = uvec4(0u); }
+		CD[e] = d;
+	}
+}

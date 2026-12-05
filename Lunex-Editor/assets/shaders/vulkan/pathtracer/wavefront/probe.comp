@@ -1,0 +1,50 @@
+// Compute, inline rays:
+// Rays of a kind through the scene and nothing else (inline, everything opaque): what the traversal costs.
+// A.x kind (0 camera, 1 diffuse bounce, 2 shadow), A.y cull mask
+// Compiled with: PT_TRACE, NO_TRACE
+
+#include "../lib/common.glsl"
+
+layout(local_size_x = 8, local_size_y = 4) in;
+layout(set = 0, binding = 10, scalar) buffer CounterB { uint Cnt[32]; };
+layout(push_constant) uniform Push { ivec4 A; vec4 B; } P;
+bool probeRay(vec3 o, vec3 d, float tmax, uint flags, out float t, out vec3 n) {
+	rayQueryEXT q;
+	rayQueryInitializeEXT(q, uScene, flags | gl_RayFlagsOpaqueEXT, uint(P.A.y), o, 0.0, d, tmax);
+	rayQueryProceedEXT(q);
+	t = -1.0;
+	if (rayQueryGetIntersectionTypeEXT(q, true) == gl_RayQueryCommittedIntersectionNoneEXT) return false;
+	t = rayQueryGetIntersectionTEXT(q, true);
+	Instance i = I[rayQueryGetIntersectionInstanceCustomIndexEXT(q, true)];
+	uvec3 idx = i.Indices.i[rayQueryGetIntersectionPrimitiveIndexEXT(q, true)];
+	vec3 p0 = i.Vertices.v[idx.x].P, p1 = i.Vertices.v[idx.y].P, p2 = i.Vertices.v[idx.z].P;
+	n = normalize(mat3(i.Model) * cross(p1 - p0, p2 - p0));
+	if (dot(n, d) > 0.0) n = -n;
+	return true;
+}
+void main() {
+	ivec2 px = ivec2(gl_GlobalInvocationID.xy);
+	if (any(greaterThanEqual(px, ivec2(F.Size.xy)))) return;
+	// Where the rays start: the surfaces of the last image (nothing to trace before)
+	vec4 g = imageLoad(uImg[IMG_GUIDE0 + (F.Counts.w & 1)], px);
+	vec3 d = pixelRay(vec2(px) + 0.5 + F.Jitter.xy), o = F.CamPos.xyz, n = vec3(0.0, 1.0, 0.0);
+	float t, tmax = 1e7;
+	uint h = hashU(uint(px.x) + uint(px.y) * 65537u + uint(F.Accum.x) * 7919u);
+	if (P.A.x > 0) {
+		if (g.w <= 0.0) return;
+		vec3 N = guideNormal(g);
+		o += d * g.z + N * max(g.z * 3e-4, 2e-4);
+		h = hashU(h + 1u); float x = float(h >> 8) / 16777216.0;
+		h = hashU(h + 1u); float y = float(h >> 8) / 16777216.0;
+		vec3 a, b;
+		basis(N, a, b);
+		if (P.A.x == 1) { float r = sqrt(x), p = 6.2831853 * y; d = normalize(a * (r * cos(p)) + b * (r * sin(p)) + N * sqrt(1.0 - x)); }
+		else {
+			d = F.Counts.x > 0 && int(L[0].DirType.w) == 0 ? normalize(-L[0].DirType.xyz) : normalize(vec3(0.3, 1.0, 0.2));
+			d = normalize(d + (a * (x - 0.5) + b * (y - 0.5)) * 0.01);
+		}
+	}
+	bool hit = probeRay(o, d, tmax, P.A.x == 2 ? gl_RayFlagsTerminateOnFirstHitEXT : gl_RayFlagsNoneEXT, t, n);
+	// (so that nothing is optimized away)
+	if (hit && t + n.x < -1e8) atomicAdd(Cnt[31], 1u);
+}

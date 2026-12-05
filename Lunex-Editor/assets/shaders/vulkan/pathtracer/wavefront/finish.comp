@@ -1,0 +1,59 @@
+// Compute: end of the split tracer.
+// What every pixel does at the end (see the end of kRaygenMain)
+// Compiled with: PT_TRACE, NO_TRACE
+
+#include "../lib/transport.glsl"
+#include "../lib/split.glsl"
+
+layout(local_size_x = 8, local_size_y = 8) in;
+void main() {
+	ivec2 px = ivec2(gl_GlobalInvocationID.xy);
+	if (any(greaterThanEqual(px, ivec2(F.Size.xy)))) return;
+	vec4 sumD = vec4(0.0), sumS = vec4(0.0);
+	float emitted = 0.0;
+	int more = moreSamples(px), records = noLayers() ? 0 : Batch.y + more;
+	for (int k = 0; k < records; k++) {
+		uint at = recordOf(px, k);
+		if ((PR[at].Info & REC_DONE) == 0u) continue;
+		vec4 c = vec4(PR[at].O, PR[at].Hit);
+		if ((PR[at].Path & CH_DIFFUSE) != 0u) sumD += c; else sumS += c;
+		emitted += uintBitsToFloat(PR[at].TP.x);
+	}
+	// Second paths of glass (what their first ray hit does not count)
+	uint pix = recordOf(px, 0);
+	if (QCmd[8].x > 0u && VB[pix].t < -1.5) {
+		// General path, a thread per sample
+		vec4 one[4] = vec4[](vec4(0.0), vec4(0.0), vec4(0.0), vec4(0.0));
+		uint from = oneResults() + uint(VB[pix].prim) * uint(Batch.y) * 32u;
+		for (int k = 0; k < Batch.y * 2; k++)
+			for (int i = 0; i < 4; i++) for (int j = 0; j < 4; j++) one[i][j] += uintBitsToFloat(QI[from + uint(k * 16 + i * 4 + j)]);
+		sumD += one[0]; sumS += one[1];
+		addImage(IMG_EMIT, px, one[2]);
+		addImage(IMG_SUN, px, one[3]);
+	}
+	if (F.Adapt2.z > 0.5 && (noLayers() || VB[pix].t < -1.5 || VB[pix].behind != 0u))
+		for (uint slot = QI[moreHeads() + pix], n = 0u; slot < uint(F.Adapt2.x) && n < 40u; slot = QI[moreNext() + slot], n++) {
+			uint at = moreRecords() + slot;
+			if ((PR[at].Info & REC_DONE) == 0u) continue;
+			vec4 c = vec4(PR[at].O, (QI[morePixels() + slot] >> 31) != 0u ? 0.0 : PR[at].Hit);
+			if ((PR[at].Path & CH_DIFFUSE) != 0u) sumD += c; else sumS += c;
+			emitted += uintBitsToFloat(PR[at].TP.x);
+		}
+	if (F.Adapt2.z > 0.5 && VB[pix].t < -1.5) QI[moreHeads() + pix] = 0xFFFFFFFFu;
+	// What the waves found
+	if (F.Adapt3.w > 0.0) {
+		uint cap = waveCap() * 2u;
+		for (uint i = QI[waveHeads() + pix], n = 0u; i < cap && n < 96u; n++) {
+			uint res = waveHeads() + perLayer() + i * 8u;
+			vec4 c = vec4(uintBitsToFloat(QI[res]), uintBitsToFloat(QI[res + 1u]), uintBitsToFloat(QI[res + 2u]), uintBitsToFloat(QI[res + 3u]));
+			if (QI[res + 6u] != 0u) sumD += c; else sumS += c;
+			emitted += uintBitsToFloat(QI[res + 4u]);
+			i = QI[res + 5u];
+		}
+		if (VB[pix].t < -1.5) QI[waveHeads() + pix] = 0xFFFFFFFFu;
+	}
+	addImage(IMG_DIFF, px, sumD);
+	addImage(IMG_SPEC, px, sumS);
+	if (emitted > 0.0) addImage(IMG_EMIT, px, vec4(0.0, 0.0, 0.0, emitted));
+	if (Batch.z != 0) { memoryBarrierImage(); finishPixel(px, max(F.Quality.y, 1) + more); }
+}
