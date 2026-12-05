@@ -13,33 +13,14 @@
 
 #include "Renderer/Texture.h"
 #include "Scene/Scene.h"
+#include "../Viewport/SelectionTransform.h"
 
 #include <glm/glm.hpp>
 #include <functional>
 
 namespace Lunex {
 
-	// ============================================================================
-	// PIVOT POINT MODES (Blender-style)
-	// ============================================================================
-	
-	enum class PivotPoint {
-		MedianPoint,       // Center of all selected objects
-		ActiveElement,     // Position of the last selected object
-		IndividualOrigins, // Each object transforms around its own origin
-		Cursor3D,          // Transform around 3D cursor (future feature)
-		BoundingBox        // Center of bounding box
-	};
-
-	// ============================================================================
-	// TRANSFORM ORIENTATION (Blender-style)
-	// ============================================================================
-	
-	enum class TransformOrientation {
-		Global,  // World space
-		Local,   // Object's local space
-		View     // Camera view space (future feature)
-	};
+	// PivotPoint and TransformOrientation: Viewport/SelectionTransform.h
 
 	// ============================================================================
 	// GIZMO SETTINGS PANEL
@@ -57,7 +38,6 @@ namespace Lunex {
 		// Getters
 		PivotPoint GetPivotPoint() const { return m_PivotPoint; }
 		TransformOrientation GetOrientation() const { return m_Orientation; }
-		bool IsProportionalEditingEnabled() const { return m_ProportionalEditing; }
 
 		// Setters
 		void SetPivotPoint(PivotPoint pivot) { m_PivotPoint = pivot; }
@@ -80,7 +60,6 @@ namespace Lunex {
 		// Settings
 		PivotPoint m_PivotPoint = PivotPoint::MedianPoint;
 		TransformOrientation m_Orientation = TransformOrientation::Global;
-		bool m_ProportionalEditing = false;
 
 		// Pivot icons
 		Ref<Texture2D> m_IconMedianPoint;

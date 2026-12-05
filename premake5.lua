@@ -758,6 +758,7 @@ project "Lunex-Editor"
     includedirs
     {
         "vendor/spdlog/include",
+        "Lunex-Editor/src",
         "Lunex/src",
         "Lunex/src/Core",
         "vendor/ImGuiLib",

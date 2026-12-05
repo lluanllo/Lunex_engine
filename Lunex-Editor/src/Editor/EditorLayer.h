@@ -3,6 +3,8 @@
 #include <Lunex.h>
 #include "Renderer/Benchmark/RenderBenchmark.h"
 #include "Renderer/Benchmark/SoakTest.h"
+#include "Editor/Selection/EntitySelection.h"
+#include "Editor/Entities/EntityOperations.h"
 #include "../Panels/SceneHierarchyPanel.h"
 #include "../Panels/PropertiesPanel.h"
 #include "../Panels/ContentBrowserPanel.h"
@@ -55,6 +57,14 @@ namespace Lunex {
 			// Input Actions Registration
 			// ========================================
 			void RegisterEditorActions();
+			// Blender-style viewport keys (G / R / S, Shift+D, Alt+D, X, Shift+A)
+			void RegisterViewportActions();
+			// Mouse over the viewport in edit mode, nothing else owns the keyboard or the mouse
+			bool CanUseViewportShortcut() const;
+			// The scene the panels, the selection and the entity operations work on (clears the selection)
+			void SetSceneContext(const Ref<Scene>& scene);
+			// Box selection: what the renderer found inside the dragged rectangle
+			void ResolveBoxSelection(const std::optional<glm::ivec4>& glRequest);
 			
 			// Project management
 			void NewProject();
@@ -95,8 +105,6 @@ namespace Lunex {
 		std::unordered_map<std::string, std::filesystem::file_time_type> m_ScriptWatchTimes;
 		float m_ScriptWatchTimer = 0.0f;
 
-			void OnDuplicateEntity();
-			
 			// UI Refresh
 			void UI_UpdateWindowTitle();
 			
@@ -146,11 +154,15 @@ namespace Lunex {
 			
 			glm::vec4 m_SquareColor = { 0.2f, 0.3f, 0.8f, 1.0f };
 			
-			int m_GizmoType = -1;
+			GizmoOperation m_GizmoOperation = GizmoOperation::None;
 			
 			SceneState m_SceneState = SceneState::Edit;
 			bool m_MouseReleased = false;       // the game wants the mouse, Escape gave it back
 			
+			// Selection and what can be done with it (shared by the hierarchy, the viewport and the actions)
+			EntitySelection m_Selection;
+			EntityOperations m_EntityOperations{ m_Selection };
+
 			// Panels
 			SceneHierarchyPanel m_SceneHierarchyPanel;
 			PropertiesPanel m_PropertiesPanel;

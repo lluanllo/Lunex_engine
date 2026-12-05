@@ -45,7 +45,8 @@ namespace Lunex {
 			Entity CreateEntity(const std::string& name = std::string());
 			Entity CreateEntityWithUUID(UUID uuid, const std::string& name = std::string());
 			void DestroyEntity(Entity entity);
-			void DuplicateEntity(Entity entity);
+			// Copy of the entity and its children, next to it (same parent). Returns the copy
+			Entity DuplicateEntity(Entity entity);
 			
 			// ========== RUNTIME LIFECYCLE ==========
 			void OnRuntimeStart();
@@ -78,6 +79,8 @@ namespace Lunex {
 			static inline bool s_QuitRequested = false;
 
 			glm::mat4 GetWorldTransform(Entity entity);
+			// Sets the local transform so that the entity ends at this world transform
+			void SetWorldTransform(Entity entity, const glm::mat4& world);
 			bool IsEntityValid(Entity entity) const;
 			
 			Entity GetPrimaryCameraEntity();
@@ -132,7 +135,7 @@ namespace Lunex {
 			
 			void RenderScene(EditorCamera& camera);
 			
-			void DuplicateEntityWithParent(Entity entity, Entity newParent);
+			Entity DuplicateEntityWithParent(Entity entity, Entity newParent);
 			
 			// ========== SYSTEM MANAGEMENT ==========
 			void InitializeSystems();

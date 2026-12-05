@@ -18,11 +18,11 @@ namespace Lunex {
 			// Bindings
 			out << YAML::Key << "bindings" << YAML::Value << YAML::BeginSeq;
 
-			for (const auto& [binding, actionName] : keyMap.GetAllBindings()) {
+			for (const KeyBinding& binding : keyMap.GetAllBindings()) {
 				out << YAML::BeginMap;
 				out << YAML::Key << "key" << YAML::Value << static_cast<int>(binding.Key);
 				out << YAML::Key << "modifiers" << YAML::Value << static_cast<int>(binding.Modifiers);
-				out << YAML::Key << "action" << YAML::Value << actionName;
+				out << YAML::Key << "action" << YAML::Value << binding.ActionName;
 				out << YAML::EndMap;
 			}
 
