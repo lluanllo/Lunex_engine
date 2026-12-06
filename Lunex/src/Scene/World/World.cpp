@@ -85,7 +85,7 @@ namespace Lunex {
 		WorldDescription world;
 		World& self = const_cast<World&>(*this);
 		if (const Node* volume = self.FindVolume()) {
-			WorldDescription::Medium& m = world.Volume;
+			VolumeMedium& m = world.Volume;
 			const float density = std::max(FloatOf(*volume, "Density", 0.0f), 0.0f);
 			m.Scattering = glm::max(ColorOf(*m_Graph, *volume, "Color", glm::vec3(1.0f)), glm::vec3(0.0f)) * density;
 			m.Absorption = glm::max(ColorOf(*m_Graph, *volume, "Absorption", glm::vec3(0.0f)), glm::vec3(0.0f)) * density;
@@ -131,9 +131,9 @@ namespace Lunex {
 
 	void World::Apply() {
 		m_AppliedVersion = m_Graph->GetVersion();
-		m_Description = Evaluate();
-		const WorldDescription& world = m_Description;
+		const WorldDescription world = Evaluate();
 		SkyboxRenderer::SetEnabled(m_Enabled);
+		WorldVolume::Set(world.Volume);
 		if (world.HDRIPath != m_AppliedHDRI || (!world.HDRIPath.empty() && !SkyboxRenderer::HasEnvironmentLoaded())) {
 			m_AppliedHDRI = world.HDRIPath;
 			if (world.HDRIPath.empty()) SkyboxRenderer::LoadHDRI("");

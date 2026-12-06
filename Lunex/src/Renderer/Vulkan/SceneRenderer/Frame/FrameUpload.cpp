@@ -6,7 +6,7 @@
 #include "Renderer/EnvironmentMap.h"
 #include "Renderer/SkyboxRenderer.h"
 #include "Renderer/PostProcess/PostProcessRenderer.h"
-#include "Scene/World/World.h"
+#include "Renderer/VolumeMedium.h"
 
 #include <cstring>
 
@@ -90,7 +90,7 @@ namespace Lunex::VulkanScene {
 		frame.OutlineColor = glm::vec4(1.0f, 0.55f, 0.1f, 1.0f);
 		frame.Viewport = glm::vec4(static_cast<float>(view.Width), static_cast<float>(view.Height), 1.0f / view.Width, 1.0f / view.Height);
 		frame.PrevViewProj = prevViewProj;
-		const WorldDescription::Medium& volume = World::Get().GetDescription().Volume;
+		const VolumeMedium& volume = WorldVolume::Get();
 		if (volume.Enabled && view.PostProcess) {
 			frame.VolScatter = glm::vec4(volume.Scattering, volume.Anisotropy);
 			frame.VolAbsorb = glm::vec4(volume.Absorption, 1.0f);

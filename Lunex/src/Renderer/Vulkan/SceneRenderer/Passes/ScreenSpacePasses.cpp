@@ -2,7 +2,7 @@
 #include "ScenePasses.h"
 
 #include "Renderer/PostProcess/PostProcessRenderer.h"
-#include "Scene/World/World.h"
+#include "Renderer/VolumeMedium.h"
 
 #include <algorithm>
 
@@ -138,7 +138,7 @@ namespace Lunex::VulkanScene::Passes {
 	void Volume(PassContext& pc, bool pathTrace) {
 		const ScenePipelines& pipes = pc.Pipelines();
 		const uint32_t W = pc.Width(), H = pc.Height();
-		const WorldDescription::Medium& medium = World::Get().GetDescription().Volume;
+		const VolumeMedium& medium = WorldVolume::Get();
 		if (pathTrace || !pc.View.PostProcess || !medium.Enabled || !pipes.VolumePipe || !pipes.VolumeApplyPipe || W < 16 || H < 16) return;
 		const VkCommandBuffer cmd = pc.Cmd;
 		ViewTargets& vt = pc.Targets;
