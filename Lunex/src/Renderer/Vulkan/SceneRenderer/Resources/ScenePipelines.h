@@ -37,10 +37,13 @@ namespace Lunex::VulkanScene {
 		// ---- Layouts ----
 		VkDescriptorSetLayout Set0Layout = VK_NULL_HANDLE, Set1Layout = VK_NULL_HANDLE, GraphSetLayout = VK_NULL_HANDLE;
 		VkDescriptorSetLayout PostSetLayout = VK_NULL_HANDLE, Set2DLayout = VK_NULL_HANDLE, SSRSetLayout = VK_NULL_HANDLE;
+		VkDescriptorSetLayout GBufferSetLayout = VK_NULL_HANDLE;   // the G-buffer images read by the lighting pass
 		VkPipelineLayout Layout = VK_NULL_HANDLE, PostLayout = VK_NULL_HANDLE, Layout2D = VK_NULL_HANDLE, SSRLayout = VK_NULL_HANDLE;
+		VkPipelineLayout LightingLayout = VK_NULL_HANDLE;           // set 0 = frame (as Layout), set 1 = G-buffer
 
-		// ---- Meshes ----
-		VkPipeline MeshPipe = VK_NULL_HANDLE, SkinnedPipe = VK_NULL_HANDLE, SkyPipe = VK_NULL_HANDLE;
+		// ---- Meshes (G-buffer) and deferred lighting ----
+		VkPipeline MeshPipe = VK_NULL_HANDLE, SkinnedPipe = VK_NULL_HANDLE;
+		VkPipeline LightingPipe = VK_NULL_HANDLE, SkyPipe = VK_NULL_HANDLE;   // lighting pass: HDR + reflection weight
 		VkPipeline ShadowPipe = VK_NULL_HANDLE, ShadowSkinnedPipe = VK_NULL_HANDLE;
 		VkPipeline ShadowLocalPipe = VK_NULL_HANDLE, ShadowLocalSkinnedPipe = VK_NULL_HANDLE;
 		// ---- Editor ----
@@ -62,10 +65,11 @@ namespace Lunex::VulkanScene {
 		bool CreatePostPipelines();
 		void CreateScreenSpacePipelines();
 
-		// Attachments of the forward pass (HDR + entity), the opaque pass (+ surface data for
-		// the screen-space passes) and the 8-bit composite / overlay pass
+		// Attachments of the forward pass (HDR + entity), the G-buffer pass (lib/gbuffer.glsl),
+		// the lighting pass (HDR + reflection weight, depth read only) and the 8-bit composite / overlay pass
 		PipelineDesc HDRPass(VkShaderModule vs, VkShaderModule fs, VertexInput input) const;
-		PipelineDesc OpaquePass(VkShaderModule vs, VkShaderModule fs, VertexInput input) const;
+		PipelineDesc GBufferPass(VkShaderModule vs, VkShaderModule fs, VertexInput input) const;
+		PipelineDesc LightingPass(VkShaderModule fs) const;
 		PipelineDesc LDRPass(VkShaderModule vs, VkShaderModule fs) const;
 
 		VkShaderModule m_MeshVS = VK_NULL_HANDLE, m_MeshSkinVS = VK_NULL_HANDLE;   // kept for graph materials

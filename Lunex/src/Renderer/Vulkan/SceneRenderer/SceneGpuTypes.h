@@ -30,6 +30,7 @@ namespace Lunex::VulkanScene {
 	constexpr VkFormat kLDRFormat = VK_FORMAT_R8G8B8A8_UNORM;
 	constexpr VkFormat kEntityFormat = VK_FORMAT_R32_SINT;
 	constexpr VkFormat kDepthFormat = VK_FORMAT_D32_SFLOAT;
+	constexpr VkFormat kLobesFormat = VK_FORMAT_R32G32B32A32_SINT;   // G-buffer extra lobes (packed)
 
 	// ---- Shader data ----
 	struct FrameUBO {

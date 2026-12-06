@@ -123,7 +123,11 @@ namespace Lunex {
 			if (mainView) CopyPathTracerStatistics(tracer.GetStatistics(), stats);
 			traced = { tracer.GetColor(view.ViewID), tracer.GetAux(view.ViewID), tracer.GetTracedSize(view.ViewID) };
 		}
-		Passes::Opaque(pc, data, tracedView ? &traced : nullptr, pathTrace);
+		if (tracedView) Passes::PresentTraced(pc, traced);
+		else {
+			Passes::GBuffer(pc, data, pathTrace);
+			Passes::Lighting(pc);
+		}
 		Passes::ScreenSpaceGI(pc, viewProj, pathTrace);
 		Passes::ScreenSpaceReflections(pc, pathTrace);
 		Passes::Transparent(pc, data.Transparent, batches2D);

@@ -1,29 +1,8 @@
 // Surface lighting
 // Shared surface lighting: GGX + Lambert, sun shadow, HDRI IBL, clear coat, sheen, subsurface
-// Needs: common.glsl (included before by the stage)
+// Needs: common.glsl (included before by the stage). Functions only: the stage declares its
+// inputs and outputs (mesh_outputs.glsl for materials, the lighting pass for the G-buffer)
 
-layout(location = 0) in vec3 vPos;
-layout(location = 1) in vec3 vNormal;
-layout(location = 2) in vec2 vUV;
-layout(location = 3) in vec3 vTangent;
-layout(location = 4) in vec3 vBitangent;
-layout(location = 0) out vec4 oColor;
-layout(location = 1) out int oEntity;
-#ifndef FORWARD
-// Surface data for screen-space reflections (opaque pass): world normal + roughness, reflection weight
-layout(location = 2) out vec4 oNormalRough;
-layout(location = 3) out vec4 oSpecular;
-layout(location = 4) out vec4 oAlbedo;        // diffuse color + metallic (global illumination)
-vec3 EnvSpecular(vec3 F0, float roughness, float NdotV);
-void WriteSurface(vec3 N, vec3 V, vec3 F0, float roughness, vec3 albedo, float metallic) {
-	oAlbedo = vec4(clamp(albedo, 0.0, 1.0), metallic);
-	float NdotV = max(dot(N, V), 0.0);
-	vec3 Fr = EnvSpecular(F0, roughness, NdotV);
-	float glossy = (1.0 - roughness) * (1.0 - roughness);
-	oNormalRough = vec4(N, roughness);
-	oSpecular = vec4(clamp(Fr * glossy, 0.0, 1.0), 1.0);
-}
-#endif
 // Part of a pixel that is emitted light: HDR alpha, bloom source mask
 float LightFraction(vec3 emission, vec3 color) { return clamp(max(emission.r, max(emission.g, emission.b)) / max(max(color.r, max(color.g, color.b)), 1e-4), 0.0, 1.0); }
 

@@ -29,7 +29,7 @@ namespace Lunex::VulkanScene {
 		DestroyModule(m_PostVS);
 		m_FullscreenVS = m_PostVS = VK_NULL_HANDLE;
 		if (!ok) return false;
-		for (VkPipeline p : { MeshPipe, SkinnedPipe, SkyPipe, GridPipe, OutlinePipe, ShadowPipe, ShadowSkinnedPipe, MaskPipe, MaskSkinnedPipe,
+		for (VkPipeline p : { MeshPipe, SkinnedPipe, LightingPipe, SkyPipe, GridPipe, OutlinePipe, ShadowPipe, ShadowSkinnedPipe, MaskPipe, MaskSkinnedPipe,
 			BloomDownPipe, BloomUpPipe, CompositePipe })
 			if (!p) return false;
 		return true;
@@ -60,6 +60,8 @@ namespace Lunex::VulkanScene {
 		PostLayout = CreatePipelineLayout({ PostSetLayout }, sizeof(PostPush), VK_SHADER_STAGE_FRAGMENT_BIT);
 		Set2DLayout = SamplerSetLayout(32, true);
 		Layout2D = CreatePipelineLayout({ Set2DLayout }, sizeof(glm::mat4), VK_SHADER_STAGE_VERTEX_BIT);
+		GBufferSetLayout = SamplerSetLayout(6, false);
+		LightingLayout = CreatePipelineLayout({ Set0Layout, GBufferSetLayout }, sizeof(PushData), vf);
 		SSRSetLayout = SamplerSetLayout(4, false);
 		SSRLayout = CreatePipelineLayout({ Set0Layout, SSRSetLayout }, sizeof(SSGIPush), VK_SHADER_STAGE_FRAGMENT_BIT);
 	}
@@ -76,11 +78,19 @@ namespace Lunex::VulkanScene {
 		return d;
 	}
 
-	PipelineDesc ScenePipelines::OpaquePass(VkShaderModule vs, VkShaderModule fs, VertexInput input) const {
+	PipelineDesc ScenePipelines::GBufferPass(VkShaderModule vs, VkShaderModule fs, VertexInput input) const {
 		PipelineDesc d = HDRPass(vs, fs, input);
-		d.Colors.push_back(kHDRFormat);   // world normal + roughness
-		d.Colors.push_back(kLDRFormat);   // reflection weight
-		d.Colors.push_back(kLDRFormat);   // albedo + metallic
+		// Emission, entity, normal + roughness, F0 + AO, albedo + metallic, extra lobes
+		d.Colors = { kHDRFormat, kEntityFormat, kHDRFormat, kLDRFormat, kLDRFormat, kLobesFormat };
+		return d;
+	}
+
+	PipelineDesc ScenePipelines::LightingPass(VkShaderModule fs) const {
+		PipelineDesc d;
+		d.VS = m_FullscreenVS; d.FS = fs;
+		d.Colors = { kHDRFormat, kLDRFormat };
+		d.Depth = kDepthFormat;   // read only: the sky is drawn where it is still clear
+		d.Layout = LightingLayout;
 		return d;
 	}
 
@@ -99,6 +109,7 @@ namespace Lunex::VulkanScene {
 		m_MeshSkinVS = CompileModule(RasterShaderSource("mesh/mesh.vert"), VS, "mesh_skinned.vert", { "SKINNED" });
 		VkShaderModule meshFS = CompileModule(RasterShaderSource("mesh/mesh.frag"), FS, "mesh.frag");
 		VkShaderModule skyFS = CompileModule(RasterShaderSource("scene/sky.frag"), FS, "sky.frag");
+		VkShaderModule lightingFS = CompileModule(RasterShaderSource("scene/lighting.frag"), FS, "lighting.frag");
 		VkShaderModule gridFS = CompileModule(RasterShaderSource("editor/grid.frag"), FS, "grid.frag");
 		const std::string depthVS = RasterShaderSource("shadow/depth.vert");
 		VkShaderModule shadowVS = CompileModule(depthVS, VS, "shadow.vert");
@@ -114,17 +125,18 @@ namespace Lunex::VulkanScene {
 		const char* names2D[6] = { "quad2d.vert", "quad2d.frag", "circle2d.vert", "circle2d.frag", "line2d.vert", "line2d.frag" };
 		for (int i = 0; i < 6; i++) m_Modules2D[i] = CompileModule(RasterShaderSource(files2D[i]), i % 2 ? FS : VS, names2D[i]);
 
-		const VkShaderModule required[] = { m_MeshVS, m_MeshSkinVS, meshFS, skyFS, gridFS, shadowVS, shadowSkinVS, outlineFS, maskVS, maskSkinVS, maskFS,
+		const VkShaderModule required[] = { m_MeshVS, m_MeshSkinVS, meshFS, skyFS, lightingFS, gridFS, shadowVS, shadowSkinVS, outlineFS, maskVS, maskSkinVS, maskFS,
 			m_Modules2D[0], m_Modules2D[1], m_Modules2D[2], m_Modules2D[3], m_Modules2D[4], m_Modules2D[5] };
 		for (VkShaderModule m : required) if (!m) return false;
 
-		MeshPipe = CreatePipeline(OpaquePass(m_MeshVS, meshFS, VertexInput::Mesh));
-		SkinnedPipe = CreatePipeline(OpaquePass(m_MeshSkinVS, meshFS, VertexInput::MeshSkinned));
+		MeshPipe = CreatePipeline(GBufferPass(m_MeshVS, meshFS, VertexInput::Mesh));
+		SkinnedPipe = CreatePipeline(GBufferPass(m_MeshSkinVS, meshFS, VertexInput::MeshSkinned));
+		LightingPipe = CreatePipeline(LightingPass(lightingFS));
 		{
-			PipelineDesc d = OpaquePass(m_FullscreenVS, skyFS, VertexInput::None);
-			d.DepthWrite = false;
+			PipelineDesc d = LightingPass(skyFS);
+			d.DepthTest = true;
 			d.DepthCompare = VK_COMPARE_OP_LESS_OR_EQUAL;
-			d.ClipControl = false;
+			d.Layout = Layout;
 			SkyPipe = CreatePipeline(d);
 		}
 		{
@@ -176,7 +188,7 @@ namespace Lunex::VulkanScene {
 			local.VS = s ? localSkinVS : localVS;
 			(s ? ShadowLocalSkinnedPipe : ShadowLocalPipe) = CreatePipeline(local);
 		}
-		for (VkShaderModule m : { meshFS, skyFS, gridFS, shadowVS, shadowSkinVS, outlineFS, maskVS, maskSkinVS, maskFS, wireFS, localVS, localSkinVS })
+		for (VkShaderModule m : { meshFS, skyFS, lightingFS, gridFS, shadowVS, shadowSkinVS, outlineFS, maskVS, maskSkinVS, maskFS, wireFS, localVS, localSkinVS })
 			DestroyModule(m);
 		return true;
 	}
@@ -305,7 +317,7 @@ namespace Lunex::VulkanScene {
 		if (!fs) { gp.Failed = true; return gp; }
 		VkShaderModule vs = skinned ? m_MeshSkinVS : m_MeshVS;
 		const VertexInput input = skinned ? VertexInput::MeshSkinned : VertexInput::Mesh;
-		PipelineDesc d = forward ? HDRPass(vs, fs, input) : OpaquePass(vs, fs, input);
+		PipelineDesc d = forward ? HDRPass(vs, fs, input) : GBufferPass(vs, fs, input);
 		if (forward && compiled.Blended) {
 			// No depth writes while blending: without the split, the back faces of a glass object
 			// drawn after its front faces covered them (dark faces, Fresnel = 1 from inside)

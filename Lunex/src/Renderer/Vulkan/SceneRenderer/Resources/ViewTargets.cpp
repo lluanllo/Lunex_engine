@@ -28,9 +28,12 @@ namespace Lunex::VulkanScene {
 		GITrace.reset(); GIHistory[0].reset(); GIHistory[1].reset(); GIFilter.reset();
 		GIValid = false;
 		if (HDR) {
-			for (auto* tex : { &HDR, &Entity, &Depth, &Output, &Mask, &NormalRough, &Specular, &SSR, &Albedo }) (*tex)->Resize(w, h);
+			for (auto* tex : { &HDR, &Entity, &Depth, &Output, &Mask, &NormalRough, &Specular, &SSR, &Albedo, &Emission, &Surface, &Lobes }) (*tex)->Resize(w, h);
 			return;
 		}
+		Emission = Target(w, h, RHI::TextureFormat::RGBA16F);
+		Surface = Target(w, h, RHI::TextureFormat::RGBA8);
+		Lobes = Target(w, h, RHI::TextureFormat::RGBA32I);
 		Albedo = Target(w, h, RHI::TextureFormat::RGBA8);
 		NormalRough = Target(w, h, RHI::TextureFormat::RGBA16F);
 		Specular = Target(w, h, RHI::TextureFormat::RGBA8);

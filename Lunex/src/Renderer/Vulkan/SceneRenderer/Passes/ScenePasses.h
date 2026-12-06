@@ -24,8 +24,12 @@ namespace Lunex::VulkanScene::Passes {
 		VulkanTexture2D* Aux = nullptr;     // depth, entity bits
 		glm::vec2 Size{ 0.0f };
 	};
-	// 2. Opaque HDR pass: meshes + entity IDs + surface data, sky; or the traced image
-	void Opaque(PassContext& pc, const SceneFrameData& data, const TracedImage* traced, bool pathTrace);
+	// 2. Raster views, deferred: the opaque meshes into the G-buffer (+ entity IDs, depth; none
+	// drawn when `pathTrace`), then the lighting pass shades it into the HDR image and draws the sky
+	void GBuffer(PassContext& pc, const SceneFrameData& data, bool pathTrace);
+	void Lighting(PassContext& pc);
+	// 2'. Traced views: the path tracer's color, entities and depth instead
+	void PresentTraced(PassContext& pc, const TracedImage& traced);
 	// 2a. Screen-space GI: one diffuse bounce of what the view shows (raster views)
 	void ScreenSpaceGI(PassContext& pc, const glm::mat4& viewProj, bool pathTrace);
 	// 2b. Screen-space reflections of the opaque scene, added onto the HDR image
