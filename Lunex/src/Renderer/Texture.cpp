@@ -7,6 +7,8 @@
 
 #include "stb_image.h"
 
+#include <glm/gtc/packing.hpp>
+
 namespace Lunex {
 
 	// ============================================================================
@@ -48,9 +50,9 @@ namespace Lunex {
 		m_IsLoaded = false;
 		m_Path = path;
 		
-		// Try compression if available
+		// Try compression if available (not for HDR images: the compressed formats are 8 bit)
 		auto& config = TextureCompressionConfig::Get();
-		if (config.EnableAutoCompression && TextureCompressionConfig::IsKTXAvailable()) {
+		if (config.EnableAutoCompression && TextureCompressionConfig::IsKTXAvailable() && !stbi_is_hdr(path.c_str())) {
 			TextureImportSettings settings = config.GetDefaultSettings();
 			if (settings.CompressionFormat != TextureCompressionFormat::None) {
 				auto& compressor = TextureCompressor::Get();
@@ -83,6 +85,23 @@ namespace Lunex {
 		int width = 0, height = 0, channels = 0;
 		// Thread-local flip flag: safe when several workers decode at once
 		stbi_set_flip_vertically_on_load_thread(1);
+		if (stbi_is_hdr(path.c_str())) {
+			float* hdr = stbi_loadf(path.c_str(), &width, &height, &channels, 4);
+			if (!hdr) {
+				LNX_LOG_ERROR("Failed to load texture: {0} - {1}", path, stbi_failure_reason());
+				return image;
+			}
+			image.Width = width;
+			image.Height = height;
+			image.Channels = 4;
+			image.HighDynamicRange = true;
+			const size_t values = static_cast<size_t>(width) * height * 4;
+			image.Pixels.resize(values * sizeof(uint16_t));
+			uint16_t* dst = reinterpret_cast<uint16_t*>(image.Pixels.data());
+			for (size_t i = 0; i < values; i++) dst[i] = glm::packHalf1x16(std::min(hdr[i], 65000.0f));
+			stbi_image_free(hdr);
+			return image;
+		}
 		stbi_uc* data = stbi_load(path.c_str(), &width, &height, &channels, 0);
 		if (!data) {
 			LNX_LOG_ERROR("Failed to load texture: {0} - {1}", path, stbi_failure_reason());
@@ -136,7 +155,7 @@ namespace Lunex {
 		RHI::TextureCreateInfo info;
 		info.Width = image.Width;
 		info.Height = image.Height;
-		info.Format = (image.Channels == 1) ? RHI::TextureFormat::R8 : RHI::TextureFormat::RGBA8;
+		info.Format = image.HighDynamicRange ? RHI::TextureFormat::RGBA16F : (image.Channels == 1) ? RHI::TextureFormat::R8 : RHI::TextureFormat::RGBA8;
 		info.MipLevels = m_MipLevels;
 		info.GenerateMipmaps = config.GenerateMipmaps;
 		info.InitialData = image.Pixels.data();
