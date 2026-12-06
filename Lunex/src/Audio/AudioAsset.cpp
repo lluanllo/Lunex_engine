@@ -53,10 +53,7 @@ namespace Lunex {
 	}
 
 	std::filesystem::path AudioAsset::Resolve(const std::string& stored) {
-		if (stored.empty()) return {};
-		std::filesystem::path p(stored);
-		if (p.is_relative() && Project::GetActive()) p = Project::GetActiveAssetDirectory() / p;
-		return p;
+		return Project::ResolveAssetPath(stored);
 	}
 
 	std::string AudioAsset::MakeRelative(const std::filesystem::path& path) {

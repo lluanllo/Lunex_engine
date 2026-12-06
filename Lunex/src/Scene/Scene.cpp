@@ -446,6 +446,10 @@ namespace Lunex {
 	}
 
 	template<>
+	void Scene::OnComponentAdded<TextComponent>(Entity entity, TextComponent& component) {
+	}
+
+	template<>
 	void Scene::OnComponentAdded<TagComponent>(Entity entity, TagComponent& component) {
 	}
 

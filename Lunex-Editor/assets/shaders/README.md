@@ -31,7 +31,7 @@ opengl/                      OpenGL renderer
   sky/                       skybox
   post/                      bloom, composite, SSR, SSGI, lens flare
   outline/                   selection outline: silhouette, blur, composite
-  2d/                        Renderer2D: quads, circles, lines
+  2d/                        Renderer2D: quads, circles, lines, text (signed distance glyphs)
   environment/               HDRI into a cube map, irradiance and specular prefilter (image based light)
   material/                  node previews of the material editor
 vulkan/
@@ -45,7 +45,7 @@ vulkan/
                              (motion_vectors = what TAA, motion blur and the upscaler share),
                              upscale_motion / upscale_attributes (DLSS inputs, depth + IDs at the view's size),
                              bloom, lens flare; composite to 8 bit, FXAA
-    editor/  2d/             editor overlays (grid, outline, wireframe), Renderer2D
+    editor/  2d/             editor overlays (grid, outline, wireframe), Renderer2D (quads, circles, lines, text)
   pathtracer/                Vulkan path tracer (VulkanPathTracer)
     lib/                     scene data, BSDF, lights, radiance cache, path state, split tracer records;
                              transport.glsl = everything a stage that follows paths needs

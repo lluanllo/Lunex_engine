@@ -86,6 +86,7 @@ namespace Lunex {
 			ImGui::EndMenu();
 		}
 		if (ImGui::MenuItem("Camera")) created = With<CameraComponent>(scene, ops, "Camera");
+		if (ImGui::MenuItem("3D Text")) created = With<TextComponent>(scene, ops, "Text");
 		if (ImGui::BeginMenu("2D")) {
 			if (ImGui::MenuItem("Sprite")) created = With<SpriteRendererComponent>(scene, ops, "Sprite");
 			if (ImGui::MenuItem("Circle")) created = With<CircleRendererComponent>(scene, ops, "Circle");

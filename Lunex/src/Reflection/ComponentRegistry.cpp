@@ -21,6 +21,7 @@ namespace Lunex {
         RegisterComponents<
             SpriteRendererComponent,
             CircleRendererComponent,
+            TextComponent,
             MeshComponent,
             MaterialComponent,
             LightComponent,

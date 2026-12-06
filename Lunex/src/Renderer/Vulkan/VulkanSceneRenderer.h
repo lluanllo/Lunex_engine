@@ -73,9 +73,9 @@ namespace Lunex {
 		enum class Layer { Scene, Overlay };   // Scene: HDR, before bloom; Overlay: after tone mapping
 		Layer DrawLayer = Layer::Overlay;
 		glm::mat4 ViewProjection{ 1.0f };
-		std::vector<uint8_t> Quads, Circles, Lines;   // QuadVertex / CircleVertex / LineVertex arrays
-		uint32_t QuadCount = 0, CircleCount = 0, LineVertexCount = 0;
-		std::vector<Ref<Texture2D>> Textures;          // quad TexIndex -> texture (null = white)
+		std::vector<uint8_t> Quads, Circles, Lines, Texts;   // QuadVertex / CircleVertex / LineVertex / TextVertex arrays
+		uint32_t QuadCount = 0, CircleCount = 0, LineVertexCount = 0, TextCount = 0;   // TextCount: glyph quads
+		std::vector<Ref<Texture2D>> Textures;          // quad and glyph TexIndex -> texture (null = white)
 		float LineWidth = 1.0f;
 		bool Additive = false;
 		bool DepthTest = true;

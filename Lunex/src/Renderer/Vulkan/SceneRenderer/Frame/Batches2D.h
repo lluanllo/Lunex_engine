@@ -2,7 +2,7 @@
 
 /**
  * @file Batches2D.h
- * @brief Renderer2D batches captured under Vulkan (sprites, circles, lines, editor icons and
+ * @brief Renderer2D batches captured under Vulkan (sprites, circles, lines, text, editor icons and
  * gizmos): packed into one vertex buffer per frame and drawn in their layer, the HDR scene
  * (before bloom) or the 8-bit overlay (after tone mapping).
  */

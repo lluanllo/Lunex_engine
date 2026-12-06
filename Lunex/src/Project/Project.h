@@ -68,6 +68,13 @@ namespace Lunex {
 		}
 		
 		static Ref<Project> GetActive() { return s_ActiveProject; }
+
+		// A path stored in a scene or asset (relative to the active project's assets) on disk;
+		// absolute paths, or any path without a project, as they are
+		static std::filesystem::path ResolveAssetPath(const std::filesystem::path& stored) {
+			if (stored.is_relative() && !stored.empty() && s_ActiveProject) return s_ActiveProject->GetAssetDirectory() / stored;
+			return stored;
+		}
 		
 	private:
 		ProjectConfig m_Config;

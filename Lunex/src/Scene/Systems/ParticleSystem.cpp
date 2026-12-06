@@ -35,12 +35,6 @@ namespace Lunex {
 			return { r * std::cos(a), r * std::sin(a), z };
 		}
 
-		std::filesystem::path ResolveAsset(const std::string& stored) {
-			std::filesystem::path p(stored);
-			if (p.is_relative() && Project::GetActive()) p = Project::GetActiveAssetDirectory() / p;
-			return p;
-		}
-
 		// Soft round sprite used when no texture is set
 		Ref<Texture2D> DefaultSprite() {
 			static Ref<Texture2D>& s_Sprite = *new Ref<Texture2D>([] {
@@ -64,14 +58,14 @@ namespace Lunex {
 		void ResolveResources(PSC& ps) {
 			if (ps.LoadedTexturePath != ps.TexturePath) {
 				ps.LoadedTexturePath = ps.TexturePath;
-				ps.RuntimeTexture = ps.TexturePath.empty() ? nullptr : Texture2D::Create(ResolveAsset(ps.TexturePath).string());
+				ps.RuntimeTexture = ps.TexturePath.empty() ? nullptr : Texture2D::Create(Project::ResolveAssetPath(ps.TexturePath).string());
 				if (ps.RuntimeTexture && !ps.RuntimeTexture->IsLoaded()) ps.RuntimeTexture.reset();
 			}
 			if (ps.LoadedMeshPath != ps.MeshPath) {
 				ps.LoadedMeshPath = ps.MeshPath;
 				ps.RuntimeMesh.reset();
 				if (!ps.MeshPath.empty()) {
-					if (auto asset = MeshAsset::LoadFromFile(ResolveAsset(ps.MeshPath))) ps.RuntimeMesh = asset->GetModel();
+					if (auto asset = MeshAsset::LoadFromFile(Project::ResolveAssetPath(ps.MeshPath))) ps.RuntimeMesh = asset->GetModel();
 				}
 			}
 			if (!ps.RuntimeMesh && ps.Mode == PSC::RenderMode::Mesh) {
@@ -80,11 +74,11 @@ namespace Lunex {
 			}
 			if (ps.LoadedMaterialPath != ps.MaterialPath) {
 				ps.LoadedMaterialPath = ps.MaterialPath;
-				ps.RuntimeMaterial = ps.MaterialPath.empty() ? nullptr : MaterialInstance::Create(ResolveAsset(ps.MaterialPath));
+				ps.RuntimeMaterial = ps.MaterialPath.empty() ? nullptr : MaterialInstance::Create(Project::ResolveAssetPath(ps.MaterialPath));
 			}
 			if (ps.LoadedPrefabPath != ps.PrefabPath) {
 				ps.LoadedPrefabPath = ps.PrefabPath;
-				ps.RuntimePrefab = ps.PrefabPath.empty() ? nullptr : std::static_pointer_cast<void>(Prefab::LoadFromFile(ResolveAsset(ps.PrefabPath)));
+				ps.RuntimePrefab = ps.PrefabPath.empty() ? nullptr : std::static_pointer_cast<void>(Prefab::LoadFromFile(Project::ResolveAssetPath(ps.PrefabPath)));
 			}
 		}
 

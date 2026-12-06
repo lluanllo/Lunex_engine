@@ -16,13 +16,6 @@
 
 namespace Lunex {
 
-	namespace {
-		std::filesystem::path ResolveAnimPath(const std::string& stored) {
-			std::filesystem::path p(stored);
-			if (p.is_relative() && Project::GetActive()) p = Project::GetActiveAssetDirectory() / p;
-			return p;
-		}
-	}
 
 	Entity TimelinePanel::ResolveTarget() {
 		if (!m_Scene) return {};
@@ -41,7 +34,7 @@ namespace Lunex {
 
 		const int assetIndex = animator.ClipIndex - modelClips;
 		if (assetIndex >= 0 && assetIndex < static_cast<int>(animator.AnimationAssets.size())) {
-			if (auto asset = AnimationAsset::GetOrLoad(ResolveAnimPath(animator.AnimationAssets[assetIndex]))) {
+			if (auto asset = AnimationAsset::GetOrLoad(Project::ResolveAssetPath(animator.AnimationAssets[assetIndex]))) {
 				m_FrameRate = asset->FrameRate > 0.0f ? asset->FrameRate : 30.0f;
 				if (keyTimes)
 					for (const auto& track : asset->GetTracks())

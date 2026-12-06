@@ -22,7 +22,8 @@ namespace Lunex::VulkanScene {
 	// Blended forward materials also get a back-faces pipeline: far side first, then near side
 	struct GraphPipeline { VkPipeline Pipeline = VK_NULL_HANDLE, BackFaces = VK_NULL_HANDLE; bool Failed = false; };
 
-	enum class Kind2D { Quad = 0, Circle = 1, Line = 2 };
+	enum class Kind2D { Quad = 0, Circle = 1, Line = 2, Text = 3 };
+	constexpr int kKinds2D = 4;
 
 	class ScenePipelines {
 	public:
@@ -80,8 +81,8 @@ namespace Lunex::VulkanScene {
 
 		VkShaderModule m_MeshVS = VK_NULL_HANDLE, m_MeshSkinVS = VK_NULL_HANDLE;   // kept for graph materials
 		VkShaderModule m_FullscreenVS = VK_NULL_HANDLE, m_PostVS = VK_NULL_HANDLE;
-		VkShaderModule m_Modules2D[6] = {};   // quad, circle, line: vs, fs
-		VkPipeline m_Pipes2D[48] = {};
+		VkShaderModule m_Modules2D[kKinds2D * 2] = {};   // per Kind2D: vs, fs
+		VkPipeline m_Pipes2D[kKinds2D * 16] = {};       // per kind: overlay, additive, depth test, depth write
 		std::unordered_map<uint64_t, GraphPipeline> m_GraphPipes;
 	};
 

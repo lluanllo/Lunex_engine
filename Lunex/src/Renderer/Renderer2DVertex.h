@@ -28,6 +28,15 @@ namespace Lunex {
 		int EntityID;   // editor-only
 	};
 
+	// A glyph corner of a text: the atlas holds a signed distance in alpha
+	struct TextVertex {
+		glm::vec3 Position;
+		glm::vec4 Color;
+		glm::vec2 TexCoord;
+		float TexIndex;
+		int EntityID;   // editor-only
+	};
+
 	struct LineVertex {
 		glm::vec3 Position;
 		glm::vec4 Color;
@@ -37,5 +46,6 @@ namespace Lunex {
 	static_assert(sizeof(QuadVertex) == 48, "QuadVertex layout is mirrored by the Vulkan 2D pipelines");
 	static_assert(sizeof(CircleVertex) == 52, "CircleVertex layout is mirrored by the Vulkan 2D pipelines");
 	static_assert(sizeof(LineVertex) == 32, "LineVertex layout is mirrored by the Vulkan 2D pipelines");
+	static_assert(sizeof(TextVertex) == 44, "TextVertex layout is mirrored by the Vulkan 2D pipelines");
 
 }

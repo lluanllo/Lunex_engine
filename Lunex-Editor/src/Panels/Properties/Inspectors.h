@@ -33,6 +33,7 @@ namespace Lunex {
 		void DrawParticleSystem(Entity entity, InspectorContext& context);
 		void DrawSpriteRenderer(Entity entity, InspectorContext& context);
 		void DrawCircleRenderer(Entity entity, InspectorContext& context);
+		void DrawTextRenderer(Entity entity, InspectorContext& context);
 		// Animation
 		void DrawAnimator(Entity entity, InspectorContext& context);
 		// Logic
