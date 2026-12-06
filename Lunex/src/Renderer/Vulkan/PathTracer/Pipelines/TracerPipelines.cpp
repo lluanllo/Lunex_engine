@@ -101,6 +101,8 @@ namespace Lunex::PathTrace {
 		}
 		DirectPipe = compute("denoise/direct.comp", "pt_direct.comp", Layout);
 		ResolvePipe = compute("output/resolve.comp", "pt_resolve.comp", Layout);
+		ReconstructGuidesPipe = compute("dlss/guides.comp", "pt_dlss_guides.comp", Layout);
+		ReconstructFinishPipe = compute("dlss/finish.comp", "pt_dlss_finish.comp", Layout);
 		CachePipe = compute("cache/resolve.comp", "pt_cache.comp", Layout);
 		if (!CachePipe) return false;
 		return SkinPipe && CompositePipe && DetectPipe && DetectTilesPipe && TemporalPipe && AtrousPipe && DirectPipe && ResolvePipe;

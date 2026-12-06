@@ -57,7 +57,8 @@ namespace Lunex::PathTrace::Stages {
 		f.Params = glm::vec4(clampIndirect, std::cos(glm::radians(std::max(cfg.SunAngle, 0.0f) * 0.5f)), std::max(cfg.LightRadius, 0.0f), in.EmissiveIntensity);
 		f.Size = glm::vec4(static_cast<float>(W), static_cast<float>(H), 1.0f / W, 1.0f / H);
 		f.Out = glm::vec4(static_cast<float>(in.Width), static_cast<float>(in.Height), 1.0f / in.Width, 1.0f / in.Height);
-		const uint32_t phase = static_cast<uint32_t>(v.FrameIndex % 16) + 1;
+		// (ray reconstruction learns more of the pixel from a longer sequence)
+		const uint32_t phase = static_cast<uint32_t>(v.FrameIndex % (p.Reconstruct ? 64 : 16)) + 1;
 		const bool jitter = cfg.Denoise && !p.Debug;
 		f.Jitter = glm::vec4(jitter ? Halton(phase, 2) - 0.5f : 0.0f, jitter ? Halton(phase, 3) - 0.5f : 0.0f, in.Seconds, p.TracedScale);
 		f.Background = glm::vec4(glm::vec3(in.Background), in.DrawSky ? 1.0f : 0.0f);

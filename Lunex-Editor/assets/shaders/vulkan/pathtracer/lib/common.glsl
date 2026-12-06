@@ -99,6 +99,8 @@ const int IMG_DHIST0 = 8, IMG_DHIST1 = 9, IMG_SHIST0 = 10, IMG_SHIST1 = 11, IMG_
 const int IMG_DFIL0 = 14, IMG_DFIL1 = 15, IMG_SFIL0 = 16, IMG_SFIL1 = 17, IMG_ACCUM = 18, IMG_TAA0 = 19, IMG_TAA1 = 20, IMG_OUT = 21, IMG_AUX = 22;
 const int IMG_STAT0 = 23, IMG_FASTD0 = 25, IMG_FASTS0 = 27, IMG_CHANGED = 29, IMG_CHANGES = 30, IMG_COMP = 31;
 const int IMG_SUN = 32, IMG_SUNH0 = 33, IMG_SUNH1 = 34, IMG_SUNF = 35, IMG_FG0 = 36, IMG_FG1 = 37, IMG_CHANGE = 38, IMG_BOOK0 = 39, IMG_BOOK1 = 40;   // diffuse light straight from sun, point and spot lights: almost no noise, its own short filter
+// What DLSS ray reconstruction reads (dlss/guides.comp), in images of the Lunex filter: one or the other denoises a frame
+const int IMG_RR_COLOR = IMG_COMP, IMG_RR_DALB = IMG_DFIL0, IMG_RR_SALB = IMG_SFIL0, IMG_RR_NORMAL = IMG_DFIL1, IMG_RR_DEPTH = IMG_FG0;
 
 float luma(vec3 c) { return dot(c, vec3(0.2126, 0.7152, 0.0722)); }
 float max3(vec3 c) { return max(c.r, max(c.g, c.b)); }

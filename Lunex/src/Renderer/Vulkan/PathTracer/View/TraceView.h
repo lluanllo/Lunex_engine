@@ -11,6 +11,7 @@
 #include "Renderer/Vulkan/PathTracer/Acceleration/TopLevelStructure.h"
 #include "Renderer/Vulkan/PathTracer/TraceGpuTypes.h"
 #include "RHI/Vulkan/VulkanTexture.h"
+#include "RHI/Vulkan/Ngx/RayReconstructionFeature.h"
 
 #include <unordered_map>
 #include <vector>
@@ -67,6 +68,9 @@ namespace Lunex::PathTrace {
 		bool ReservoirsValid = false;
 		uint64_t ReservoirIds = 0;
 		bool HistoryValid = false, TaaValid = false, LensResolved = false, SecondFilter = false;
+		// ---- DLSS ray reconstruction (when it denoises) ----
+		RHI::Vk::Ngx::RayReconstructionFeature Reconstruction;
+		bool ReconstructionValid = false;     // it has a history of this view
 
 		// Descriptor pool + set and timestamp queries of every frame slot
 		bool Create(VkDescriptorSetLayout set0Layout);

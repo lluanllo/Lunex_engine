@@ -6,8 +6,31 @@
 
 #include "Renderer/Pipeline/RenderPipeline.h"
 #include "Renderer/PostProcess/PostProcessRenderer.h"
+#include "Renderer/Upscaling/UpscalerSupport.h"
 
 namespace Lunex {
+
+	namespace {
+		constexpr int kDenoiserDlss = 1;
+
+		// Which denoiser, and what it needs
+		void DrawDenoiser(PathTracerConfig& pt) {
+			using namespace UI;
+			const char* denoisers[] = { "Lunex Filter", "DLSS Ray Reconstruction" };
+			PropertyDropdown("Denoiser", pt.Denoiser, denoisers, 2,
+				"Lunex Filter: temporal and wavelet filter of the light, then the progressive image while nothing moves. "
+				"DLSS Ray Reconstruction: NVIDIA's AI denoiser and upscaler (RTX GPUs): traces fewer pixels and rebuilds the image; it keeps refining while nothing moves");
+			if (pt.Denoiser == kDenoiserDlss) {
+				PropertyDropdown("Mode##RR", pt.DlssQuality, Upscaling::DlssQualityNames, Upscaling::DlssQualityCount, Upscaling::DlssQualityHelp);
+				if (!Upscaling::IsRayReconstructionAvailable())
+					TextWrapped(Upscaling::GetRayReconstructionStatus() + ". The Lunex filter is used.", TextVariant::Warning);
+				return;
+			}
+			const char* guides[] = { "Color Only", "Albedo", "Albedo + Normal" };
+			PropertyDropdown("Denoise Guides", pt.DenoiseGuides, guides, 3,
+				"What keeps the filter from blurring detail. Albedo: textures stay sharp (the light is filtered without them). Normal: edges between faces stay sharp");
+		}
+	}
 
 	void PathTracerPage::Draw(const SettingsContext&) {
 		using namespace UI;
@@ -23,15 +46,16 @@ namespace Lunex {
 				if (pt.Progressive) PropertyInt("Moving Bounces", pt.RealtimeBounces, 0.1f, 1, 32, "Limit of the bounces while something moves");
 				PropertyFloat("Adaptive Samples", pt.AdaptiveSamples, 0.01f, 0.0f, 2.0f, "More paths per pixel, on average, for the pixels with short or noisy history (experimental, while moving)");
 				PropertyInt("Samples per Frame", pt.SamplesPerPixel, 0.1f, 1, 16, "Paths per pixel and frame: less noise while moving, slower");
-				PropertySlider("Render Scale", pt.RenderScale, 0.25f, 1.0f, "%.2f", "Resolution of the traced image");
-				PropertySlider("Moving Scale", pt.MovingScale, 0.25f, 1.0f, "%.2f", "Resolution while something moves: the temporal upsampling fills the rest");
-				PropertyCheckbox("Denoise", pt.Denoise, "Filters the image while it is noisy (moving camera, animated scenes)");
-				if (pt.Denoise) {
-					const char* guides[] = { "Color Only", "Albedo", "Albedo + Normal" };
-					PropertyDropdown("Denoise Guides", pt.DenoiseGuides, guides, 3,
-						"What keeps the filter from blurring detail. Albedo: textures stay sharp (the light is filtered without them). Normal: edges between faces stay sharp");
+				// (with ray reconstruction its mode sets the resolution)
+				const bool dlss = pt.Denoise && pt.Denoiser == kDenoiserDlss && Upscaling::IsRayReconstructionAvailable();
+				if (!dlss) {
+					PropertySlider("Render Scale", pt.RenderScale, 0.25f, 1.0f, "%.2f", "Resolution of the traced image");
+					PropertySlider("Moving Scale", pt.MovingScale, 0.25f, 1.0f, "%.2f", "Resolution while something moves: the temporal upsampling fills the rest");
 				}
-				PropertyCheckbox("Progressive", pt.Progressive, "While nothing moves the samples add up until the image is exact");
+				PropertyCheckbox("Denoise", pt.Denoise, "Filters the image while it is noisy (moving camera, animated scenes)");
+				if (pt.Denoise) DrawDenoiser(pt);
+				PropertyCheckbox("Progressive", pt.Progressive, dlss ? "While nothing moves the frames go on to the denoiser, then the tracing stops"
+					: "While nothing moves the samples add up until the image is exact");
 				if (pt.Progressive) PropertyInt("Max Samples", pt.MaxSamples, 8.0f, 16, 65536, "The image is finished with this many samples per pixel");
 				Settings::EndSection();
 			}

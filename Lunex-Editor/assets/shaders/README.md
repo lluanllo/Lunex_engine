@@ -54,5 +54,6 @@ vulkan/
     wavefront/               compute passes of the split tracer that trace inline (ray queries)
     denoise/                 screen space filters of the traced light (v2: the same with fewer reads)
     cache/  geometry/        radiance cache resolve, skinning
+    dlss/                    DLSS ray reconstruction (denoiser + upscaler): its guides, the bloom alpha of its image
     output/                  composite, resolve (TAA / upsampling), present into the viewport
 ```
