@@ -199,6 +199,7 @@ namespace Lunex::VulkanScene {
 				d.Mesh = g;
 				d.Model = world;
 				d.Entity = entityID;
+				d.TrackMotion = false;
 				d.BoundsCenter = (mn + mx) * 0.5f;
 				d.BoundsRadius = glm::length(mx - mn) * 0.5f;
 				if (m_PathTrace) {

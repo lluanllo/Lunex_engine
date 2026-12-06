@@ -29,9 +29,11 @@ namespace Lunex::RasterSections {
 			}
 			
 			if (!shadowsEnabled) {
-				TextWrapped("Shadows are disabled globally.", TextVariant::Muted);				Settings::EndSection();
+				TextWrapped("Shadows are disabled globally.", TextVariant::Muted);
+				Settings::EndSection();
 				return;
-			}				Settings::EndSection();
+			}
+				Settings::EndSection();
 			}
 			if (Settings::BeginSection("Directional Light (CSM)")) {
 			
@@ -82,7 +84,8 @@ namespace Lunex::RasterSections {
 			// Directional bias
 			if (PropertyFloat("Bias", config.DirectionalBias, 0.0001f, 0.0f, 0.05f, "Depth bias for directional shadows")) {
 				configChanged = true;
-			}				Settings::EndSection();
+			}
+				Settings::EndSection();
 			}
 			if (Settings::BeginSection("Spot & Point Light Shadows")) {
 			
@@ -122,7 +125,8 @@ namespace Lunex::RasterSections {
 			// Point bias
 			if (PropertyFloat("Point Bias", config.PointBias, 0.001f, 0.0f, 0.5f, "Depth bias for point light shadows")) {
                 configChanged = true;
-            }				Settings::EndSection();
+            }
+				Settings::EndSection();
 			}
 			if (Settings::BeginSection("Filtering & Softening")) {
 			
@@ -160,7 +164,8 @@ namespace Lunex::RasterSections {
 			if (PropertyFloat("Soften Max", config.DistanceSofteningMax, 0.1f, 1.0f, 10.0f,
 				"Maximum PCF radius multiplier at far distance")) {
 				configChanged = true;
-			}				Settings::EndSection();
+			}
+				Settings::EndSection();
 			}
 			if (Settings::BeginSection("Shadow Color Tinting")) {
 			
@@ -173,7 +178,8 @@ namespace Lunex::RasterSections {
 					"How much sky color bleeds into shadowed areas")) {
 					configChanged = true;
 				}
-			}				Settings::EndSection();
+			}
+				Settings::EndSection();
 			}
 			if (Settings::BeginSection("Shadow Statistics")) {
 			
@@ -182,7 +188,8 @@ namespace Lunex::RasterSections {
 			TextColored(Colors::TextSecondary(), "  Cascades: %d", stats.CascadesRendered);
 			TextColored(Colors::TextSecondary(), "  Spot Maps: %d", stats.SpotMapsRendered);
 			TextColored(Colors::TextSecondary(), "  Point Faces: %d", stats.PointFacesRendered);
-			TextColored(Colors::TextSecondary(), "  Draw Calls: %d", stats.ShadowDrawCalls);			Settings::EndSection();
+			TextColored(Colors::TextSecondary(), "  Draw Calls: %d", stats.ShadowDrawCalls);
+				Settings::EndSection();
 			}
 
 			// Apply config changes

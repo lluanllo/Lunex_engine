@@ -40,6 +40,7 @@ namespace Lunex::VulkanScene {
 		VkDescriptorSetLayout GBufferSetLayout = VK_NULL_HANDLE;   // the G-buffer images read by the lighting pass
 		VkPipelineLayout Layout = VK_NULL_HANDLE, PostLayout = VK_NULL_HANDLE, Layout2D = VK_NULL_HANDLE, SSRLayout = VK_NULL_HANDLE;
 		VkPipelineLayout LightingLayout = VK_NULL_HANDLE;           // set 0 = frame (as Layout), set 1 = G-buffer
+		VkPipelineLayout PostMatrixLayout = VK_NULL_HANDLE;         // post set + PostMatrixPush
 
 		// ---- Meshes (G-buffer) and deferred lighting ----
 		VkPipeline MeshPipe = VK_NULL_HANDLE, SkinnedPipe = VK_NULL_HANDLE;
@@ -52,9 +53,10 @@ namespace Lunex::VulkanScene {
 		VkPipeline WirePipes[2][2] = {};   // [skinned][see-through]
 		// ---- Post ----
 		VkPipeline BloomDownPipe = VK_NULL_HANDLE, BloomUpPipe = VK_NULL_HANDLE, CompositePipe = VK_NULL_HANDLE;
-		VkPipeline SSRPipe = VK_NULL_HANDLE, SSRApplyPipe = VK_NULL_HANDLE;
+		VkPipeline SSRPipe = VK_NULL_HANDLE;
+		VkPipeline AddFilteredPipe = VK_NULL_HANDLE;   // 3x3 filtered add of a lower-resolution effect onto the HDR image
 		VkPipeline SSGIPipe = VK_NULL_HANDLE, SSGIApplyPipe = VK_NULL_HANDLE, FlarePipe = VK_NULL_HANDLE;
-		VkPipeline DofPipe = VK_NULL_HANDLE;
+		VkPipeline DofPipe = VK_NULL_HANDLE, MotionBlurPipe = VK_NULL_HANDLE, GodRaysPipe = VK_NULL_HANDLE;
 		VkPipeline PresentPipe = VK_NULL_HANDLE;   // path traced image to the attachments
 
 		bool WideLines = false;

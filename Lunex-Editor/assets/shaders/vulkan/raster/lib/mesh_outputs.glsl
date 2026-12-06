@@ -19,11 +19,15 @@ layout(location = 2) out vec4 oNormalRough;
 layout(location = 3) out vec4 oSurface;
 layout(location = 4) out vec4 oAlbedo;
 layout(location = 5) out ivec4 oLobes;
+layout(location = 6) out vec2 oVelocity;
+layout(location = 5) in vec4 vClip;
+layout(location = 6) in vec4 vPrevClip;
 void WriteGBuffer(GSurface s) {
 	oEmission = vec4(max(s.Emission, vec3(0.0)), clamp(s.Aniso, 0.0, 1.0));
 	oNormalRough = vec4(s.N, s.Roughness);
 	oSurface = vec4(clamp(s.F0, 0.0, 1.0), clamp(s.AO, 0.0, 1.0));
 	oAlbedo = vec4(clamp(s.Albedo, 0.0, 1.0), clamp(s.Metallic, 0.0, 1.0));
 	oLobes = PackLobes(s);
+	oVelocity = (vClip.xy / vClip.w - vPrevClip.xy / vPrevClip.w) * 0.5;   // screen uv moved since last frame
 }
 #endif

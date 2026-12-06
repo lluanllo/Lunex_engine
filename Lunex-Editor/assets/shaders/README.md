@@ -38,10 +38,12 @@ vulkan/
   raster/                    Vulkan scene renderer (VulkanSceneRenderer), deferred
     lib/                     frame data and lights (common), surface lighting functions (shading),
                              G-buffer layout and packing (gbuffer), material stage inputs/outputs (mesh_outputs)
-    mesh/  shadow/           meshes into the G-buffer, depth only passes (shadows, selection mask)
+    mesh/  shadow/           meshes into the G-buffer (with motion vectors), depth only passes (shadows, selection mask)
     scene/                   deferred lighting pass, sky, fullscreen triangle
     material/                material graph begin / end, node previews
-    post/  editor/  2d/      post-processing, editor overlays (grid, outline, wireframe), Renderer2D
+    post/                    on the HDR image: SSR, SSGI, god rays (+ add_filtered), depth of field, motion blur,
+                             bloom, lens flare; composite to 8 bit
+    editor/  2d/             editor overlays (grid, outline, wireframe), Renderer2D
   pathtracer/                Vulkan path tracer (VulkanPathTracer)
     lib/                     scene data, BSDF, lights, radiance cache, path state, split tracer records;
                              transport.glsl = everything a stage that follows paths needs

@@ -63,7 +63,8 @@ namespace Lunex::VulkanScene {
 		GBufferSetLayout = SamplerSetLayout(6, false);
 		LightingLayout = CreatePipelineLayout({ Set0Layout, GBufferSetLayout }, sizeof(PushData), vf);
 		SSRSetLayout = SamplerSetLayout(4, false);
-		SSRLayout = CreatePipelineLayout({ Set0Layout, SSRSetLayout }, sizeof(SSGIPush), VK_SHADER_STAGE_FRAGMENT_BIT);
+		SSRLayout = CreatePipelineLayout({ Set0Layout, SSRSetLayout }, sizeof(PostMatrixPush), VK_SHADER_STAGE_FRAGMENT_BIT);
+		PostMatrixLayout = CreatePipelineLayout({ PostSetLayout }, sizeof(PostMatrixPush), VK_SHADER_STAGE_FRAGMENT_BIT);
 	}
 
 	PipelineDesc ScenePipelines::HDRPass(VkShaderModule vs, VkShaderModule fs, VertexInput input) const {
@@ -80,8 +81,8 @@ namespace Lunex::VulkanScene {
 
 	PipelineDesc ScenePipelines::GBufferPass(VkShaderModule vs, VkShaderModule fs, VertexInput input) const {
 		PipelineDesc d = HDRPass(vs, fs, input);
-		// Emission, entity, normal + roughness, F0 + AO, albedo + metallic, extra lobes
-		d.Colors = { kHDRFormat, kEntityFormat, kHDRFormat, kLDRFormat, kLDRFormat, kLobesFormat };
+		// Emission, entity, normal + roughness, F0 + AO, albedo + metallic, extra lobes, motion vectors
+		d.Colors = { kHDRFormat, kEntityFormat, kHDRFormat, kLDRFormat, kLDRFormat, kLobesFormat, kVelocityFormat };
 		return d;
 	}
 
@@ -221,19 +222,21 @@ namespace Lunex::VulkanScene {
 	// Optional: the renderer runs without them (the effects are skipped)
 	void ScenePipelines::CreateScreenSpacePipelines() {
 		VkShaderModule ssrFS = CompileModule(RasterShaderSource("post/ssr.frag"), FS, "ssr.frag");
-		VkShaderModule applyFS = CompileModule(RasterShaderSource("post/ssr_apply.frag"), FS, "ssr_apply.frag");
-		if (ssrFS && applyFS) {
-			PipelineDesc d;
-			d.VS = m_FullscreenVS; d.FS = ssrFS;
-			d.Colors = { kHDRFormat };
-			d.Layout = SSRLayout;
-			SSRPipe = CreatePipeline(d);
+		VkShaderModule applyFS = CompileModule(RasterShaderSource("post/add_filtered.frag"), FS, "add_filtered.frag");
+		if (applyFS) {
 			PipelineDesc a;
 			a.VS = m_PostVS; a.FS = applyFS;
 			a.Colors = { kHDRFormat };
 			a.BlendMode = Blend::Additive;
 			a.Layout = PostLayout;
-			SSRApplyPipe = CreatePipeline(a);
+			AddFilteredPipe = CreatePipeline(a);
+		}
+		if (ssrFS) {
+			PipelineDesc d;
+			d.VS = m_FullscreenVS; d.FS = ssrFS;
+			d.Colors = { kHDRFormat };
+			d.Layout = SSRLayout;
+			SSRPipe = CreatePipeline(d);
 		}
 		VkShaderModule giFS = CompileModule(RasterShaderSource("post/ssgi.frag"), FS, "ssgi.frag");
 		if (giFS) {
@@ -261,6 +264,22 @@ namespace Lunex::VulkanScene {
 			d.Layout = PostLayout;
 			DofPipe = CreatePipeline(d);
 		}
+		VkShaderModule motionFS = CompileModule(RasterShaderSource("post/motion_blur.frag"), FS, "motion_blur.frag");
+		if (motionFS) {
+			PipelineDesc d;
+			d.VS = m_PostVS; d.FS = motionFS;
+			d.Colors = { kHDRFormat };
+			d.Layout = PostMatrixLayout;
+			MotionBlurPipe = CreatePipeline(d);
+		}
+		VkShaderModule raysFS = CompileModule(RasterShaderSource("post/god_rays.frag"), FS, "god_rays.frag");
+		if (raysFS) {
+			PipelineDesc d;
+			d.VS = m_PostVS; d.FS = raysFS;
+			d.Colors = { kHDRFormat };
+			d.Layout = PostLayout;
+			GodRaysPipe = CreatePipeline(d);
+		}
 		if (VulkanContext::Get().HasRayTracing()) {
 			VkShaderModule vs = CompileModule(ShaderSource::Load("vulkan/pathtracer/output/present.vert"), VS, "pt_present.vert");
 			VkShaderModule fs = CompileModule(ShaderSource::Load("vulkan/pathtracer/output/present.frag"), FS, "pt_present.frag");
@@ -278,7 +297,7 @@ namespace Lunex::VulkanScene {
 			DestroyModule(vs);
 			DestroyModule(fs);
 		}
-		for (VkShaderModule m : { ssrFS, applyFS, giFS, flareFS, dofFS }) DestroyModule(m);
+		for (VkShaderModule m : { ssrFS, applyFS, giFS, flareFS, dofFS, motionFS, raysFS }) DestroyModule(m);
 	}
 
 	VkPipeline ScenePipelines::Get2D(Kind2D kind, bool overlay, bool additive, bool depthTest, bool depthWrite) {

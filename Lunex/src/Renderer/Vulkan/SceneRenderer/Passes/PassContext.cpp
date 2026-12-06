@@ -94,7 +94,7 @@ namespace Lunex::VulkanScene {
 			if (pipeline != bound) { vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, pipeline); bound = pipeline; }
 			if (d.Textures != boundSet) { vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, pipes.Layout, 1, 1, &d.Textures, 0, nullptr); boundSet = d.Textures; }
 			if (d.Pipeline) vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, pipes.Layout, 2, 1, &pc.Frame.GraphSet, 1, &d.ParamsOffset);
-			PushDraw(pc, { d.Model, d.Material, d.Entity, d.BoneOffset, d.Skinned ? 1 : 0 });
+			PushDraw(pc, { d.Model, d.Material, d.Entity, d.BoneOffset, d.Skinned ? 1 : 0, d.PrevModel });
 			if (d.BackFaces) {
 				// Far side of the glass first, then the near side over it
 				const VkBuffer vbs[2] = { d.Mesh->Vertices.Handle, d.Mesh->Bones.Handle };

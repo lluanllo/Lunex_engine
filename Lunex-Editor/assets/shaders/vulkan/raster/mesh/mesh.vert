@@ -17,12 +17,15 @@ layout(location = 1) out vec3 vNormal;
 layout(location = 2) out vec2 vUV;
 layout(location = 3) out vec3 vTangent;
 layout(location = 4) out vec3 vBitangent;
+layout(location = 5) out vec4 vClip;       // this frame and the last one: motion vectors
+layout(location = 6) out vec4 vPrevClip;
 void main() {
 	mat4 model = P.Model;
+	mat4 prevModel = P.PrevModel >= 0 ? B[P.PrevModel] : P.Model;
 #ifdef SKINNED
 	mat4 skin = aWeights.x * B[P.BoneOffset + aBones.x] + aWeights.y * B[P.BoneOffset + aBones.y] +
 	            aWeights.z * B[P.BoneOffset + aBones.z] + aWeights.w * B[P.BoneOffset + aBones.w];
-	if (aWeights.x + aWeights.y + aWeights.z + aWeights.w > 0.0) model = model * skin;
+	if (aWeights.x + aWeights.y + aWeights.z + aWeights.w > 0.0) { model = model * skin; prevModel = prevModel * skin; }
 #endif
 	vec4 world = model * vec4(aPos, 1.0);
 	mat3 nm = transpose(inverse(mat3(model)));
@@ -31,5 +34,7 @@ void main() {
 	vTangent = normalize(nm * aTangent);
 	vBitangent = normalize(nm * aBitangent);
 	vUV = aUV;
-	gl_Position = F.ViewProj * world;
+	vClip = F.ViewProj * world;
+	vPrevClip = F.PrevViewProj * (prevModel * vec4(aPos, 1.0));
+	gl_Position = vClip;
 }

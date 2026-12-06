@@ -58,11 +58,11 @@ namespace Lunex::VulkanScene::Passes {
 		vt.Albedo->Transition(cmd, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
 		vt.Depth->Transition(cmd, VK_IMAGE_LAYOUT_DEPTH_STENCIL_READ_ONLY_OPTIMAL);
 		const uint32_t gw = W / 2, gh = H / 2;
-		SSGIPush push{};
+		PostMatrixPush push{};
 		push.P.A = glm::vec4(std::max(pp.SSGIRadius, 0.1f), pp.SSGIIntensity, static_cast<float>(pc.Resources.FrameCounter & 1023), ClipControl());
 		push.P.B = glm::vec4(1.0f / gw, 1.0f / gh, 1.0f, 0.0f);
 		push.P.Flags = glm::ivec4(0, std::clamp(pp.SSGIRays, 1, 8), vt.GIValid ? 1 : 0, 0);
-		push.PrevViewProj = vt.GIPrevViewProj;
+		push.Matrix = vt.GIPrevViewProj;
 		// mode 0 trace, 1 temporal accumulation, 2 a-trous filter step (B.z = step), 3 apply onto the HDR image
 		auto pass = [&](int mode, VulkanTexture2D* dst, VulkanTexture2D* a, VulkanTexture2D* b, bool apply) {
 			VkDescriptorSet set = ScreenSpaceSet(pc, VK_NULL_HANDLE, a, b);
@@ -95,7 +95,7 @@ namespace Lunex::VulkanScene::Passes {
 		const PostProcessConfig& pp = PostProcessRenderer::GetConfig();
 		const ScenePipelines& pipes = pc.Pipelines();
 		const uint32_t W = pc.Width(), H = pc.Height();
-		if (pathTrace || !pc.View.PostProcess || !pp.EnableSSR || !pipes.SSRPipe || !pipes.SSRApplyPipe || W < 16 || H < 16) return;
+		if (pathTrace || !pc.View.PostProcess || !pp.EnableSSR || !pipes.SSRPipe || !pipes.AddFilteredPipe || W < 16 || H < 16) return;
 		const VkCommandBuffer cmd = pc.Cmd;
 		ViewTargets& vt = pc.Targets;
 		vt.CopyHDRToSceneColor(cmd);
@@ -119,7 +119,7 @@ namespace Lunex::VulkanScene::Passes {
 			// Filtered add onto the opaque HDR image
 			vt.SSR->Transition(cmd, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
 			BeginColorPass(cmd, vt.HDR.get(), false);
-			vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, pipes.SSRApplyPipe);
+			vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, pipes.AddFilteredPipe);
 			BindPostSet(pc, PostSet(pc, vt.SSR.get(), nullptr));
 			PushPost(pc, { glm::vec4(1.0f / W, 1.0f / H, 0.0f, 0.0f), {}, {}, {} });
 			DrawFullscreen(cmd);

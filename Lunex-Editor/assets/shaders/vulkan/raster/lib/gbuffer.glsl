@@ -6,6 +6,7 @@
 //   3 Surface      RGBA8    specular color at normal incidence (F0), ambient occlusion
 //   4 Albedo       RGBA8    diffuse color, metallic
 //   5 Lobes        RGBA32I  clear coat, sheen, subsurface, anisotropy tangent (8-bit packed)
+//   6 Velocity     RG16F    screen uv moved since last frame (motion blur; 0 where nothing was drawn)
 
 struct GSurface {
 	vec3 Albedo; float Metallic;

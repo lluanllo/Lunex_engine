@@ -1,5 +1,6 @@
 #include "stpch.h"
 #include "RenderPage.h"
+#include "Render/RenderSections.h"
 
 #include "Panels/Settings/SettingsSection.h"
 #include "UI/LunexUI.h"
@@ -79,7 +80,8 @@ namespace Lunex {
 				for (int i = 0; i < 3; i++) if (msaaValues[i] == (int)config.MSAASamples) { msaaIdx = i; break; }
 				if (PropertyDropdown("Samples", msaaIdx, msaaOptions, 3, "Number of MSAA samples"))
 					config.MSAASamples = msaaValues[msaaIdx];
-			}			Settings::EndSection();
+			}
+			Settings::EndSection();
 		}
 
 		if (Settings::BeginSection("Performance", false)) {
@@ -87,8 +89,11 @@ namespace Lunex {
 				"Compute mesh world transforms on the job workers (scenes with 64+ meshes). GL submission stays on the main thread.");
 			bool culling = DeferredRenderer::IsFrustumCullingEnabled();
 			if (PropertyCheckbox("Frustum Culling", culling, "Skip submeshes outside the camera view"))
-				DeferredRenderer::SetFrustumCullingEnabled(culling);			Settings::EndSection();
+				DeferredRenderer::SetFrustumCullingEnabled(culling);
+			Settings::EndSection();
 		}
+
+		RenderSections::DrawCameraEffects();
 
 		{
 			auto& ppConfig = PostProcessRenderer::GetConfig();
@@ -107,7 +112,8 @@ namespace Lunex {
 			}
 			
 			PropertyFloat("Gamma", ppConfig.Gamma, 0.01f, 1.0f, 3.0f,
-				"Gamma correction value (2.2 = standard sRGB)");			Settings::EndSection();
+				"Gamma correction value (2.2 = standard sRGB)");
+				Settings::EndSection();
 			}
 		}
 	}

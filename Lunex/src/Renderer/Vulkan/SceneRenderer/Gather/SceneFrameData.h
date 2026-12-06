@@ -25,6 +25,8 @@ namespace Lunex::VulkanScene {
 		int Entity = -1;
 		int BoneOffset = 0;
 		bool Skinned = false;
+		int PrevModel = -1;                     // last frame's model in the bones buffer (-1 = did not move)
+		bool TrackMotion = true;                // false: no motion vectors (mesh particles: no identity across frames)
 		VkDescriptorSet Textures = VK_NULL_HANDLE;
 		VkPipeline Pipeline = VK_NULL_HANDLE;   // graph material pipeline (null = classic)
 		VkPipeline BackFaces = VK_NULL_HANDLE;  // blended graph material: far side, drawn first
@@ -61,7 +63,7 @@ namespace Lunex::VulkanScene {
 
 		// ---- Draws ----
 		std::vector<GPUMaterial> Materials;      // [0] = default material
-		std::vector<glm::mat4> Bones;
+		std::vector<glm::mat4> Bones;            // skinning matrices, then last frame's model matrices (MotionHistory)
 		std::vector<uint8_t> GraphParams;        // every graph material's params, aligned
 		std::vector<DrawItem> Draws, Transparent, Casters;
 		std::vector<PathTraceItem> Traced;
