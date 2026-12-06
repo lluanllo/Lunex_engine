@@ -2,6 +2,8 @@
 #include "BlueprintExec.h"
 
 #include "Assets/Materials/MaterialGraph.h"
+#include "Graph/MathOperations.h"
+#include "Graph/Procedural.h"
 
 #include <glm/gtc/constants.hpp>
 #include <glm/gtc/quaternion.hpp>
@@ -19,11 +21,6 @@ namespace Lunex::Blueprint::Detail {
 	namespace {
 		float Safe(float a, float b) { return b != 0.0f ? a / b : 0.0f; }
 		float FloorMod(float a, float b) { return b != 0.0f ? a - b * std::floor(a / b) : 0.0f; }
-		float SmoothMin(float a, float b, float c) {
-			if (c == 0.0f) return std::min(a, b);
-			const float h = std::max(c - std::abs(a - b), 0.0f) / c;
-			return std::min(a, b) - h * h * h * c / 6.0f;
-		}
 		float Wrap(float v, float mx, float mn) { const float r = mx - mn; return r != 0.0f ? v - r * std::floor((v - mn) / r) : mn; }
 		float PingPong(float a, float b) { return b != 0.0f ? std::abs(FloorMod(a - b, b * 2.0f) - b) : 0.0f; }
 
@@ -35,140 +32,24 @@ namespace Lunex::Blueprint::Detail {
 			return ops;
 		}
 		int MathInputs(const std::string& op) {
-			static const char* one[] = { "Square Root", "Inverse Square Root", "Absolute", "Exponent", "Sign", "Round", "Floor", "Ceil", "Truncate", "Fraction", "Sine", "Cosine", "Tangent",
-				"Arcsine", "Arccosine", "Arctangent", "Hyperbolic Sine", "Hyperbolic Cosine", "Hyperbolic Tangent", "To Radians", "To Degrees", "Negate" };
-			static const char* three[] = { "Multiply Add", "Compare", "Smooth Minimum", "Smooth Maximum", "Wrap" };
-			for (const char* s : one) if (op == s) return 1;
-			for (const char* s : three) if (op == s) return 3;
-			return 2;
+			if (op == "Negate" || MathOperations::IsUnaryMath(op)) return 1;
+			return MathOperations::MathUsesC(op) ? 3 : 2;
 		}
+		// The shared math, plus the blueprint names: Modulo (truncated) and Negate
 		float Math(const std::string& op, float a, float b, float c) {
-			if (op == "Add") return a + b;
-			if (op == "Subtract") return a - b;
-			if (op == "Multiply") return a * b;
-			if (op == "Divide") return Safe(a, b);
-			if (op == "Multiply Add") return a * b + c;
-			if (op == "Power") { const float r = std::pow(a, b); return std::isfinite(r) ? r : 0.0f; }
-			if (op == "Logarithm") return a > 0.0f && b > 0.0f && b != 1.0f ? std::log(a) / std::log(b) : 0.0f;
-			if (op == "Square Root") return a > 0.0f ? std::sqrt(a) : 0.0f;
-			if (op == "Inverse Square Root") return a > 0.0f ? 1.0f / std::sqrt(a) : 0.0f;
-			if (op == "Absolute") return std::abs(a);
-			if (op == "Exponent") return std::exp(a);
-			if (op == "Minimum") return std::min(a, b);
-			if (op == "Maximum") return std::max(a, b);
-			if (op == "Less Than") return a < b ? 1.0f : 0.0f;
-			if (op == "Greater Than") return a > b ? 1.0f : 0.0f;
-			if (op == "Sign") return a > 0.0f ? 1.0f : a < 0.0f ? -1.0f : 0.0f;
-			if (op == "Compare") return std::abs(a - b) <= std::max(c, 1e-5f) ? 1.0f : 0.0f;
-			if (op == "Smooth Minimum") return SmoothMin(a, b, c);
-			if (op == "Smooth Maximum") return -SmoothMin(-a, -b, c);
-			if (op == "Round") return std::floor(a + 0.5f);
-			if (op == "Floor") return std::floor(a);
-			if (op == "Ceil") return std::ceil(a);
-			if (op == "Truncate") return std::trunc(a);
-			if (op == "Fraction") return a - std::floor(a);
-			if (op == "Modulo") return b != 0.0f ? std::fmod(a, b) : 0.0f;
-			if (op == "Floored Modulo") return FloorMod(a, b);
-			if (op == "Wrap") return Wrap(a, b, c);
-			if (op == "Snap") return std::floor(Safe(a, b)) * b;
-			if (op == "Ping-Pong") return PingPong(a, b);
-			if (op == "Sine") return std::sin(a);
-			if (op == "Cosine") return std::cos(a);
-			if (op == "Tangent") return std::tan(a);
-			if (op == "Arcsine") return std::asin(std::clamp(a, -1.0f, 1.0f));
-			if (op == "Arccosine") return std::acos(std::clamp(a, -1.0f, 1.0f));
-			if (op == "Arctangent") return std::atan(a);
-			if (op == "Arctan2") return std::atan2(a, b);
-			if (op == "Hyperbolic Sine") return std::sinh(a);
-			if (op == "Hyperbolic Cosine") return std::cosh(a);
-			if (op == "Hyperbolic Tangent") return std::tanh(a);
-			if (op == "To Radians") return glm::radians(a);
-			if (op == "To Degrees") return glm::degrees(a);
 			if (op == "Negate") return -a;
-			return 0.0f;
+			const int index = MathOperations::MathIndex(op == "Modulo" ? "Truncated Modulo" : op);
+			return index >= 0 ? MathOperations::EvaluateMath(index, a, b, c) : 0.0f;
 		}
 
 		glm::vec3 Normalized(const glm::vec3& v) { const float l = glm::length(v); return l > 1e-8f ? v / l : glm::vec3(0.0f); }
 
-		// ---- Procedural textures ----
-		uint32_t Hash(int x, int y, int z) {
-			uint32_t h = static_cast<uint32_t>(x) * 374761393u + static_cast<uint32_t>(y) * 668265263u + static_cast<uint32_t>(z) * 2147483647u;
-			h = (h ^ (h >> 13)) * 1274126177u;
-			return h ^ (h >> 16);
-		}
-		float Hash01(int x, int y, int z) { return static_cast<float>(Hash(x, y, z) & 0xFFFFFF) / 16777215.0f; }
-		float Grad(uint32_t h, float x, float y, float z) {
-			const uint32_t k = h & 15;
-			const float u = k < 8 ? x : y, v = k < 4 ? y : (k == 12 || k == 14 ? x : z);
-			return ((k & 1) ? -u : u) + ((k & 2) ? -v : v);
-		}
-		float Perlin(const glm::vec3& p) {
-			const glm::vec3 f = glm::floor(p), t = p - f;
-			const int X = static_cast<int>(f.x), Y = static_cast<int>(f.y), Z = static_cast<int>(f.z);
-			const glm::vec3 w = t * t * t * (t * (t * 6.0f - 15.0f) + 10.0f);
-			float v[2][2][2];
-			for (int k = 0; k < 2; k++) for (int j = 0; j < 2; j++) for (int i = 0; i < 2; i++)
-				v[k][j][i] = Grad(Hash(X + i, Y + j, Z + k), t.x - i, t.y - j, t.z - k);
-			auto mix = [](float a, float b, float s) { return a + (b - a) * s; };
-			return mix(mix(mix(v[0][0][0], v[0][0][1], w.x), mix(v[0][1][0], v[0][1][1], w.x), w.y), mix(mix(v[1][0][0], v[1][0][1], w.x), mix(v[1][1][0], v[1][1][1], w.x), w.y), w.z);
-		}
-		float Fbm(glm::vec3 p, float detail, float rough, float lacunarity) {
-			float sum = 0.0f, amp = 1.0f, total = 0.0f;
-			const int octaves = std::clamp(static_cast<int>(detail) + 1, 1, 16);
-			for (int i = 0; i < octaves; i++) { sum += Perlin(p) * amp; total += amp; amp *= rough; p *= lacunarity; }
-			return 0.5f + 0.5f * sum / total;
-		}
-
-		// ---- Color ----
-		glm::vec3 ToHsv(const glm::vec3& c) {
-			const float mx = std::max(c.r, std::max(c.g, c.b)), mn = std::min(c.r, std::min(c.g, c.b)), d = mx - mn;
-			float h = 0.0f;
-			if (d > 0.0f) {
-				if (mx == c.r) h = FloorMod((c.g - c.b) / d, 6.0f);
-				else if (mx == c.g) h = (c.b - c.r) / d + 2.0f;
-				else h = (c.r - c.g) / d + 4.0f;
-			}
-			return { h / 6.0f, mx > 0.0f ? d / mx : 0.0f, mx };
-		}
-		glm::vec3 FromHsv(const glm::vec3& c) {
-			const float h = FloorMod(c.x, 1.0f) * 6.0f, f = h - std::floor(h);
-			const float p = c.z * (1 - c.y), q = c.z * (1 - c.y * f), t = c.z * (1 - c.y * (1 - f));
-			switch (static_cast<int>(h)) {
-				case 0: return { c.z, t, p }; case 1: return { q, c.z, p }; case 2: return { p, c.z, t };
-				case 3: return { p, q, c.z }; case 4: return { t, p, c.z }; default: return { c.z, p, q };
-			}
-		}
-		const std::vector<std::string>& BlendModes() {
-			static const std::vector<std::string> m = { "Mix", "Darken", "Multiply", "Color Burn", "Lighten", "Screen", "Color Dodge", "Add", "Overlay", "Soft Light", "Linear Light",
-				"Difference", "Exclusion", "Subtract", "Divide", "Hue", "Saturation", "Color", "Value" };
-			return m;
-		}
-		glm::vec3 Blend(const std::string& m, const glm::vec3& a, const glm::vec3& b) {
-			const glm::vec3 one(1.0f);
-			glm::vec3 r = b;
-			if (m == "Darken") r = glm::min(a, b);
-			else if (m == "Multiply") r = a * b;
-			else if (m == "Lighten") r = glm::max(a, b);
-			else if (m == "Screen") r = one - (one - a) * (one - b);
-			else if (m == "Add") r = a + b;
-			else if (m == "Subtract") r = a - b;
-			else if (m == "Difference") r = glm::abs(a - b);
-			else if (m == "Exclusion") r = a + b - 2.0f * a * b;
-			else if (m == "Linear Light") r = a + 2.0f * b - one;
-			else if (m == "Soft Light") r = (one - a) * b * a + a * (one - (one - b) * (one - a));
-			else if (m == "Hue" || m == "Saturation" || m == "Color" || m == "Value") {
-				glm::vec3 ha = ToHsv(a); const glm::vec3 hb = ToHsv(b);
-				if (m == "Hue") ha.x = hb.x; else if (m == "Saturation") ha.y = hb.y; else if (m == "Value") ha.z = hb.z; else { ha.x = hb.x; ha.y = hb.y; }
-				r = FromHsv(ha);
-			}
-			else for (int i = 0; i < 3; i++) {
-				if (m == "Color Burn") r[i] = b[i] > 0.0f ? 1.0f - std::min(1.0f, (1.0f - a[i]) / b[i]) : 0.0f;
-				else if (m == "Color Dodge") r[i] = b[i] < 1.0f ? std::min(1.0f, a[i] / (1.0f - b[i])) : 1.0f;
-				else if (m == "Divide") r[i] = Safe(a[i], b[i]);
-				else if (m == "Overlay") r[i] = a[i] < 0.5f ? 2.0f * a[i] * b[i] : 1.0f - 2.0f * (1.0f - a[i]) * (1.0f - b[i]);
-			}
-			return r;
-		}
+		using Procedural::Hash01;
+		using Procedural::Fbm;
+		using Procedural::RgbToHsv;
+		using Procedural::HsvToRgb;
+		using Procedural::BlendModes;
+		using Procedural::Blend;
 
 		const std::vector<std::string>& VarTypes() { static const std::vector<std::string> t = { "Float", "Int", "Bool", "Vector", "Color", "String", "Entity" }; return t; }
 		// Socket that a variable of this type uses (Get / Set Variable, lists)
@@ -409,8 +290,8 @@ namespace Lunex::Blueprint::Detail {
 		def("BP.HueSaturation", "Hue / Saturation", "Color", 170.0f, [](Node& n) { n.Inputs = { P("Color", PinType::Color, glm::vec4(1.0f)), PF("Hue", 0.5f, 0.0f, 1.0f), PF("Saturation", 1.0f), PF("Value", 1.0f) }; n.Outputs = { P("Result", PinType::Color) }; },
 			[](Exec& x, const Node& n, const std::string&) {
 				const glm::vec4 c = x.C(n, "Color");
-				glm::vec3 h = ToHsv(glm::vec3(c));
-				x.SetC(n, "Result", glm::vec4(FromHsv({ h.x + x.F(n, "Hue") - 0.5f, std::clamp(h.y * x.F(n, "Saturation"), 0.0f, 1.0f), h.z * x.F(n, "Value") }), c.a));
+				glm::vec3 h = RgbToHsv(glm::vec3(c));
+				x.SetC(n, "Result", glm::vec4(HsvToRgb({ h.x + x.F(n, "Hue") - 0.5f, std::clamp(h.y * x.F(n, "Saturation"), 0.0f, 1.0f), h.z * x.F(n, "Value") }), c.a));
 			});
 		def("BP.InvertColor", "Invert Color", "Color", 150.0f, [](Node& n) { n.Inputs = { PF("Fac", 1.0f, 0.0f, 1.0f), P("Color", PinType::Color, glm::vec4(1.0f)) }; n.Outputs = { P("Result", PinType::Color) }; },
 			[](Exec& x, const Node& n, const std::string&) { const glm::vec4 c = x.C(n, "Color"); x.SetC(n, "Result", glm::vec4(glm::mix(glm::vec3(c), 1.0f - glm::vec3(c), x.F(n, "Fac")), c.a)); });
@@ -430,8 +311,8 @@ namespace Lunex::Blueprint::Detail {
 				},
 				[combine](Exec& x, const Node& n, const std::string&) {
 					const bool hsv = Prop(n, "Mode", "RGB") == "HSV";
-					if (combine) { const glm::vec3 c(x.F(n, "Red"), x.F(n, "Green"), x.F(n, "Blue")); x.SetC(n, "Color", glm::vec4(hsv ? FromHsv(c) : c, x.F(n, "Alpha"))); }
-					else { const glm::vec4 c = x.C(n, "Color"); const glm::vec3 v = hsv ? ToHsv(glm::vec3(c)) : glm::vec3(c); x.SetF(n, "Red", v.x); x.SetF(n, "Green", v.y); x.SetF(n, "Blue", v.z); x.SetF(n, "Alpha", c.a); }
+					if (combine) { const glm::vec3 c(x.F(n, "Red"), x.F(n, "Green"), x.F(n, "Blue")); x.SetC(n, "Color", glm::vec4(hsv ? HsvToRgb(c) : c, x.F(n, "Alpha"))); }
+					else { const glm::vec4 c = x.C(n, "Color"); const glm::vec3 v = hsv ? RgbToHsv(glm::vec3(c)) : glm::vec3(c); x.SetF(n, "Red", v.x); x.SetF(n, "Green", v.y); x.SetF(n, "Blue", v.z); x.SetF(n, "Alpha", c.a); }
 				});
 			m.Enums = { { "Mode", { "RGB", "HSV" } } };
 		}
