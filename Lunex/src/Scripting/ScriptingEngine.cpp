@@ -71,6 +71,14 @@ namespace Lunex {
 		ScriptBindings::BindGameServices(services);
 		ScriptBindings::BindAudio(services);
 		ScriptBindings::BindCharacters(services);
+		ScriptBindings::BindSceneService();
+		ScriptBindings::BindLightService();
+		ScriptBindings::BindCameraService();
+		ScriptBindings::BindTextService();
+		ScriptBindings::BindSpriteService();
+		ScriptBindings::BindWorldService();
+		ScriptBindings::BindSettingsService();
+		services.GetService = &ScriptBindings::FindService;
 		m_EngineContext->services = &services;
 	}
 
@@ -242,6 +250,8 @@ namespace Lunex {
 
 		// Limpiar el mapa
 		m_ScriptInstances.clear();
+		// What scripts changed outside the scene (world, project settings) goes back
+		ScriptBindings::EndPlay();
 
 		// Remove the private DLL copies loaded this session (FreeLibrary already happened)
 		registry.view<ScriptComponent>().each([](auto, auto& sc) {

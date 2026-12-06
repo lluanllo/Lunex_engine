@@ -50,4 +50,20 @@ namespace Lunex::ScriptBindings {
 	void BindAudio(GameServices& services);
 	void BindCharacters(GameServices& services);
 
+	// ---- Services by name (LunexServices.h; GameServices::GetService finds them) ----
+	void RegisterService(const char* name, const void* table);
+	const void* FindService(const char* name);
+	void BindSceneService();
+	void BindLightService();
+	void BindCameraService();
+	void BindTextService();
+	void BindSpriteService();
+	void BindWorldService();
+	void BindSettingsService();
+
+	// The game stopped: what scripts changed outside the scene (world, project settings) goes back
+	void EndPlay();
+	void EndWorldPlay();
+	void EndSettingsPlay();
+
 }

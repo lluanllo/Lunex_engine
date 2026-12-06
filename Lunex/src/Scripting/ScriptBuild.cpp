@@ -168,7 +168,7 @@ namespace Lunex::ScriptBuild {
 	static fs::file_time_type NewestApiTime(const fs::path& engineRoot) {
 		std::error_code ec;
 		fs::file_time_type newest{};
-		for (const char* f : { "LunexScriptingAPI.h", "LunexScriptingAPI.cpp" }) {
+		for (const char* f : { "LunexScriptingAPI.h", "LunexServices.h", "LunexScriptingAPI.cpp" }) {
 			auto t = fs::last_write_time(engineRoot / "Lunex-ScriptCore" / "src" / f, ec);
 			if (!ec && t > newest) newest = t;
 		}
