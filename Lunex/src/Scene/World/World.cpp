@@ -58,9 +58,44 @@ namespace Lunex {
 		return m_Graph->FindNode(source->NodeID);
 	}
 
+	Graph::Node* World::FindVolume() {
+		Node* output = m_Graph->FindNodeByType(WorldNodes::Output);
+		const Pin* volume = output ? output->FindInput("Volume") : nullptr;
+		if (!volume) return nullptr;
+		const Node* source = m_Graph->GetSource(volume->PinID).first;
+		return source && source->TypeName == WorldNodes::Volume ? m_Graph->FindNode(source->NodeID) : nullptr;
+	}
+
+	namespace {
+		// A color input: its own value, or the RGB node plugged into it
+		glm::vec3 ColorOf(const Graph::NodeGraph& graph, const Node& node, const char* name, const glm::vec3& fallback) {
+			const Pin* pin = node.FindInput(name);
+			if (!pin) return fallback;
+			const Node* source = graph.GetSource(pin->PinID).first;
+			return source && source->TypeName == WorldNodes::RGB ? glm::vec3(source->Value) : glm::vec3(pin->DefaultValue);
+		}
+
+		float FloatOf(const Node& node, const char* name, float fallback) {
+			const Pin* pin = node.FindInput(name);
+			return pin ? pin->DefaultValue.x : fallback;
+		}
+	}
+
 	WorldDescription World::Evaluate() const {
 		WorldDescription world;
 		World& self = const_cast<World&>(*this);
+		if (const Node* volume = self.FindVolume()) {
+			WorldDescription::Medium& m = world.Volume;
+			const float density = std::max(FloatOf(*volume, "Density", 0.0f), 0.0f);
+			m.Scattering = glm::max(ColorOf(*m_Graph, *volume, "Color", glm::vec3(1.0f)), glm::vec3(0.0f)) * density;
+			m.Absorption = glm::max(ColorOf(*m_Graph, *volume, "Absorption", glm::vec3(0.0f)), glm::vec3(0.0f)) * density;
+			m.Emission = glm::max(ColorOf(*m_Graph, *volume, "Emission", glm::vec3(1.0f)), glm::vec3(0.0f)) * std::max(FloatOf(*volume, "Emission Strength", 0.0f), 0.0f);
+			m.Anisotropy = glm::clamp(FloatOf(*volume, "Anisotropy", 0.0f), -0.95f, 0.95f);
+			m.Height = FloatOf(*volume, "Height", 0.0f);
+			m.Falloff = std::max(FloatOf(*volume, "Falloff", 0.0f), 0.0f);
+			m.Distance = std::max(FloatOf(*volume, "Distance", 300.0f), 1.0f);
+			m.Enabled = density > 0.0f || glm::any(glm::greaterThan(m.Emission, glm::vec3(0.0f)));
+		}
 		const Node* background = self.FindBackground();
 		if (!background || background->TypeName != WorldNodes::Background) {
 			world.Color = glm::vec3(0.0f);   // nothing into the Surface: black, as in Blender
@@ -96,7 +131,8 @@ namespace Lunex {
 
 	void World::Apply() {
 		m_AppliedVersion = m_Graph->GetVersion();
-		const WorldDescription world = Evaluate();
+		m_Description = Evaluate();
+		const WorldDescription& world = m_Description;
 		SkyboxRenderer::SetEnabled(m_Enabled);
 		if (world.HDRIPath != m_AppliedHDRI || (!world.HDRIPath.empty() && !SkyboxRenderer::HasEnvironmentLoaded())) {
 			m_AppliedHDRI = world.HDRIPath;
@@ -141,6 +177,21 @@ namespace Lunex {
 			environment = m_Graph->FindNode(addedID);
 		}
 		environment->Properties[WorldNodes::ImageProperty] = path;
+		m_Graph->Touch();
+	}
+
+	void World::SetVolumeEnabled(bool enabled) {
+		Node* existing = FindVolume();
+		if (!enabled) {
+			if (existing) { m_Graph->RemoveNode(existing->NodeID); m_Graph->Touch(); }
+			return;
+		}
+		if (existing) return;
+		Node* output = m_Graph->FindNodeByType(WorldNodes::Output);
+		if (!output) output = m_Graph->AddNode(WorldNodes::Output, glm::vec2(300.0f, 0.0f));
+		const Graph::ID outputID = output->NodeID;
+		Node* volume = m_Graph->AddNode(WorldNodes::Volume, output->Position + glm::vec2(-300.0f, 220.0f));
+		m_Graph->Connect(volume->FindOutput("Volume")->PinID, m_Graph->FindNode(outputID)->FindInput("Volume")->PinID);
 		m_Graph->Touch();
 	}
 

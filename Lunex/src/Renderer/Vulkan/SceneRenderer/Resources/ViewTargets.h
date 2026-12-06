@@ -4,7 +4,7 @@
  * @file ViewTargets.h
  * @brief Images and per-frame buffers of one view (editor viewport, camera preview, each
  * offscreen preview slot). Images are created at the view's size and resized with it; the
- * optional ones (refraction copy, bloom chain, screen-space GI, flare, blur) on first use.
+ * optional ones (refraction copy, bloom chain, screen-space GI, world volume, flare, blur) on first use.
  *
  * Two resolutions when the view upscales (DLSS): the scene (G-buffer, lighting, transparent
  * pass) is drawn at RenderWidth x RenderHeight, then the upscale pass puts output-resolution
@@ -42,6 +42,7 @@ namespace Lunex::VulkanScene {
 		Ref<VulkanTexture2D> GITrace, GIHistory[2], GIFilter;   // screen-space GI (half resolution, on demand)
 		bool GIValid = false;
 		glm::mat4 GIPrevViewProj{ 1.0f };
+		Ref<VulkanTexture2D> Volume[2];                    // world volume: march and blur (half resolution, on demand)
 		Ref<VulkanTexture2D> Flare, Blur;                  // lens flare, depth of field (and motion blur)
 		Ref<VulkanTexture2D> GodRays;                      // light shafts (half resolution, on demand)
 		MotionHistory Motion;                              // last frame's camera and transforms
@@ -78,6 +79,7 @@ namespace Lunex::VulkanScene {
 		const Ref<VulkanTexture2D>& GetSceneColor();
 		void EnsureBloom(int levels);
 		void EnsureGI();
+		void EnsureVolume();
 		void EnsureOcclusion();
 		// Copies HDR into the scene color and builds its mips
 		void CopyHDRToSceneColor(VkCommandBuffer cmd);

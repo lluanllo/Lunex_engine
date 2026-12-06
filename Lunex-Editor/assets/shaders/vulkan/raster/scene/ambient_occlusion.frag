@@ -5,12 +5,7 @@
 // normal weights). PP.Flags.x mode: 0 estimate, 1 blur along PP.B.xy (texels)
 // PP.A: radius (world), intensity, frame, 1 = depth holds GL z
 
-#version 450
-layout(set = 0, binding = 0) uniform FrameData {
-	mat4 View; mat4 Proj; mat4 ViewProj; mat4 InvViewProj;
-	vec4 CamPos; vec4 EnvParams; ivec4 Counts; mat4 LightViewProj;
-	vec4 ShadowParams; vec4 OutlineColor; vec4 Viewport; vec4 Time;
-} F;
+#include "../lib/frame.glsl"
 layout(location = 0) in vec2 vNDC;
 layout(location = 0) out float oOcclusion;
 layout(set = 1, binding = 0) uniform sampler2D tNormalRough;

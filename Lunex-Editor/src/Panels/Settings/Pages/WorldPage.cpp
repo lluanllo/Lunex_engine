@@ -18,6 +18,7 @@ namespace Lunex {
 
 	void WorldPage::Draw(const SettingsContext& context) {
 		DrawSurface(context);
+		DrawVolume();
 		DrawSunLink();
 	}
 
@@ -130,6 +131,50 @@ namespace Lunex {
 			}
 		}
 		return true;
+	}
+
+	void WorldPage::DrawVolume() {
+		if (!Settings::BeginSection("Volume", false)) return;
+		World& world = World::Get();
+		Graph::Node* volume = world.FindVolume();
+		bool enabled = volume != nullptr;
+		if (PropertyCheckbox("Fog", enabled, "A World Volume into the Volume of the World Output: the air scatters and absorbs light")) {
+			world.SetVolumeEnabled(enabled);
+			Settings::EndSection();
+			return;
+		}
+		if (!volume) {
+			TextWrapped("Clear air. The fog lights up with the sun, the lights and the sky (raster and path tracer).", TextVariant::Muted);
+			Settings::EndSection();
+			return;
+		}
+
+		Graph::NodeGraph& graph = *world.GetGraph();
+		// Inputs of the World Volume node; the ones a node feeds are edited in World Nodes
+		auto color = [&](const char* name, const char* tooltip) {
+			Graph::Pin* pin = volume->FindInput(name);
+			if (!pin || graph.GetSource(pin->PinID).first) return;
+			glm::vec3 value(pin->DefaultValue);
+			if (PropertyColor(name, value, tooltip)) { pin->DefaultValue = glm::vec4(value, 1.0f); graph.Touch(); }
+		};
+		auto number = [&](const char* name, float speed, float min, float max, const char* tooltip) {
+			Graph::Pin* pin = volume->FindInput(name);
+			if (!pin || graph.GetSource(pin->PinID).first) return;
+			float value = pin->DefaultValue.x;
+			if (PropertyFloat(name, value, speed, min, max, tooltip)) { pin->DefaultValue = glm::vec4(value); graph.Touch(); }
+		};
+		color("Color", "Color of the light the fog scatters");
+		number("Density", 0.001f, 0.0f, 1.0f, "How thick the fog is (per unit of distance)");
+		number("Anisotropy", 0.01f, -0.95f, 0.95f, "Positive: bright halo looking toward the lights. Negative: light thrown back");
+		color("Absorption", "Light the fog swallows (darker fog, like smoke)");
+		AddSpacing(SpacingValues::XS);
+		color("Emission", "Color of the light the fog gives off by itself");
+		number("Emission Strength", 0.01f, 0.0f, 10.0f, "Glow of the fog");
+		AddSpacing(SpacingValues::XS);
+		number("Height", 0.1f, -1000.0f, 1000.0f, "Below this height the fog has its full density");
+		number("Falloff", 0.005f, 0.0f, 5.0f, "How fast it thins above the height (0: the same everywhere)");
+		number("Distance", 1.0f, 1.0f, 100000.0f, "How far the fog reaches in front of the sky");
+		Settings::EndSection();
 	}
 
 	void WorldPage::DrawSunLink() {

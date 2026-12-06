@@ -36,10 +36,12 @@ opengl/                      OpenGL renderer
   material/                  node previews of the material editor
 vulkan/
   raster/                    Vulkan scene renderer (VulkanSceneRenderer), deferred
-    lib/                     frame data and lights (common), surface lighting functions (shading),
+    lib/                     set 0 of every pass: frame data, lights, environment, shadows (frame; screen-space
+                             passes take it alone), + bones, materials and mesh push constants (common),
+                             surface lighting and shadow lookups (shading),
                              G-buffer layout and packing (gbuffer), material stage inputs/outputs (mesh_outputs)
     mesh/  shadow/           meshes into the G-buffer (with motion vectors), depth only passes (shadows, selection mask)
-    scene/                   deferred lighting pass, its ambient occlusion, sky, fullscreen triangle
+    scene/                   deferred lighting pass, its ambient occlusion, world volume (fog), sky, fullscreen triangle
     material/                material graph begin / end, node previews
     post/                    on the HDR image: SSR, SSGI, TAA, god rays (+ add_filtered), depth of field, motion blur
                              (motion_vectors = what TAA, motion blur and the upscaler share),

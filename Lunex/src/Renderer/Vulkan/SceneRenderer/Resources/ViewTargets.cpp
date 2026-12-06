@@ -89,6 +89,7 @@ namespace Lunex::VulkanScene {
 		TemporalValid = false;
 		GITrace.reset(); GIHistory[0].reset(); GIHistory[1].reset(); GIFilter.reset();
 		GIValid = false;
+		Volume[0].reset(); Volume[1].reset();
 		Occlusion[0].reset(); Occlusion[1].reset();
 		if (HDR) {
 			if (renderChanged)
@@ -132,6 +133,11 @@ namespace Lunex::VulkanScene {
 		const RHI::TextureDesc desc = RHI::TextureDesc::RenderTarget(Width / 2, Height / 2, RHI::TextureFormat::RGBA16F);
 		for (auto* t : { &GITrace, &GIHistory[0], &GIHistory[1], &GIFilter }) *t = CreateRef<VulkanTexture2D>(desc);
 		GIValid = false;
+	}
+
+	void ViewTargets::EnsureVolume() {
+		if (Volume[0]) return;
+		for (auto& t : Volume) t = Target(std::max(1u, Width / 2), std::max(1u, Height / 2), RHI::TextureFormat::RGBA16F);
 	}
 
 	void ViewTargets::EnsureOcclusion() {

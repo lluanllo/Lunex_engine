@@ -2,12 +2,7 @@
 // Screen-space global illumination (half resolution): trace -> temporal -> a-trous x2 -> apply
 // PP.Flags.x mode, PP.A: radius, intensity, frame, 1 = depth holds GL z. PP.B.xy = texel of the GI image, z = a-trous step
 
-#version 450
-layout(set = 0, binding = 0) uniform FrameData {
-	mat4 View; mat4 Proj; mat4 ViewProj; mat4 InvViewProj;
-	vec4 CamPos; vec4 EnvParams; ivec4 Counts; mat4 LightViewProj;
-	vec4 ShadowParams; vec4 OutlineColor; vec4 Viewport; vec4 Time;
-} F;
+#include "../lib/frame.glsl"
 layout(location = 0) in vec2 vNDC;
 layout(location = 0) out vec4 oColor;
 layout(set = 1, binding = 0) uniform sampler2D tNormalRough;

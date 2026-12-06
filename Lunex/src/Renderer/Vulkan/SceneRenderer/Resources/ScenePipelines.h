@@ -63,6 +63,7 @@ namespace Lunex::VulkanScene {
 		VkPipeline DofPipe = VK_NULL_HANDLE, MotionBlurPipe = VK_NULL_HANDLE, GodRaysPipe = VK_NULL_HANDLE;
 		VkPipeline PresentPipe = VK_NULL_HANDLE;   // path traced image to the attachments
 		VkPipeline OcclusionPipe = VK_NULL_HANDLE; // ambient occlusion of the G-buffer (estimate and blur)
+		VkPipeline VolumePipe = VK_NULL_HANDLE, VolumeApplyPipe = VK_NULL_HANDLE;   // world volume: march / blur, laid over the HDR image
 
 		bool WideLines = false;
 

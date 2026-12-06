@@ -3,8 +3,8 @@
 /**
  * @file WorldPage.h
  * @brief Settings page "World", like Blender's World properties: the Surface of the World
- * Output (a Background with a color or an HDRI, its strength...) edited without opening the
- * nodes, and the sun light link. Everything it changes is the World graph (Scene/World).
+ * Output (a Background with a color or an HDRI, its strength...) and its Volume (fog of the
+ * whole world) edited without opening the nodes, and the sun light link. Everything it changes is the World graph (Scene/World).
  */
 
 #include "Panels/Settings/SettingsPage.h"
@@ -16,7 +16,7 @@ namespace Lunex {
 	class WorldPage final : public SettingsPage {
 	public:
 		const char* GetName() const override { return "World"; }
-		const char* GetTooltip() const override { return "World: sky color or HDRI, strength, sun link"; }
+		const char* GetTooltip() const override { return "World: sky color or HDRI, strength, fog, sun link"; }
 		UI::Icon GetIcon() const override { return UI::Icon::EntityEnvironment; }
 		void Draw(const SettingsContext& context) override;
 
@@ -25,6 +25,7 @@ namespace Lunex {
 		// False when the graph changed shape (nodes added or removed): stop drawing this frame
 		bool DrawBackground(Graph::NodeGraph& graph, Graph::Node& background);
 		bool DrawEnvironment(Graph::NodeGraph& graph, Graph::Node& environment);
+		void DrawVolume();
 		void DrawSunLink();
 	};
 
