@@ -6,58 +6,15 @@
 #include "Assets/Materials/MaterialAsset.h"
 #include "Assets/Mesh/MeshAsset.h"
 #include "Asset/Prefab.h"
-#include "Audio/AudioAsset.h"
+
 
 namespace Lunex {
-
-	// ------------------------------------------------------------------------
-	// Icons
-	// ------------------------------------------------------------------------
-
-	void AssetIcons::Load() {
-		auto load = [](const char* name) { return Texture2D::Create(std::string("Resources/Icons/ContentBrowser/") + name); };
-		Folder = load("FolderIcon.png");
-		File = load("FileIcon.png");
-		Back = load("BackIcon.png");
-		Forward = load("ForwardIcon.png");
-		Scene = load("SceneIcon.png");
-		Texture = load("ImageIcon.png");
-		Shader = load("ShaderIcon.png");
-		Audio = load("AudioIcon.png");
-		Script = load("ScriptIcon.png");
-		Material = load("MaterialIcon.png");
-		Mesh = load("MeshIcon.png");
-		Prefab = load("PrefabIcon.png");
-		Skeleton = load("SkeletonIcon.png");
-		Animation = load("AnimationIcon.png");
-		Blueprint = load("BlueprintIcon.png");
-		Particle = load("ParticleIcon.png");
-	}
-
-	Ref<Texture2D> AssetIcons::For(const std::filesystem::path& path) const {
-		const std::string ext = AssetFileTypes::Extension(path);
-		Ref<Texture2D> icon;
-		if (ext == ".lunex") icon = Scene;
-		else if (ext == ".lumat") icon = Material;
-		else if (ext == ".lumesh") icon = Mesh;
-		else if (ext == ".luprefab") icon = Prefab;
-		else if (ext == ".luskel") icon = Skeleton;
-		else if (ext == ".luanim") icon = Animation;
-		else if (ext == ".lublueprint") icon = Blueprint;
-		else if (ext == ".luparticle") icon = Particle;
-		else if (AssetFileTypes::IsImage(ext) || AssetFileTypes::IsHDR(ext)) icon = Texture;
-		else if (ext == ".glsl" || ext == ".shader") icon = Shader;
-		else if (ext == ".luaudio" || AudioAsset::IsAudioFile(ext)) icon = Audio;
-		else if (ext == ".cpp" || ext == ".h" || ext == ".cs") icon = Script;
-		return icon ? icon : File;
-	}
 
 	// ------------------------------------------------------------------------
 	// Thumbnails
 	// ------------------------------------------------------------------------
 
 	AssetThumbnailProvider::AssetThumbnailProvider() {
-		m_Icons.Load();
 		m_Preview = CreateScope<MaterialPreviewRenderer>();
 		m_Preview->SetResolution(160, 160);
 		m_Preview->SetAutoRotate(false);
@@ -68,19 +25,18 @@ namespace Lunex {
 	Ref<Texture2D> AssetThumbnailProvider::Get(const std::filesystem::path& path) {
 		const std::string ext = AssetFileTypes::Extension(path);
 		if (AssetFileTypes::IsImage(ext) || AssetFileTypes::IsHDR(ext)) {
-			if (Ref<Texture2D> image = m_Images.Get(path.string())) return image;
-			return m_Icons.For(path);
+			return m_Images.Get(path.string());
 		}
-		if (ext == ".lumat") return GetRendered(path, m_Icons.For(path), &AssetThumbnailProvider::RenderMaterial);
-		if (ext == ".lumesh") return GetRendered(path, m_Icons.For(path), &AssetThumbnailProvider::RenderMesh);
-		if (ext == ".luprefab") return GetRendered(path, m_Icons.For(path), &AssetThumbnailProvider::RenderPrefab);
-		return m_Icons.For(path);
+		if (ext == ".lumat") return GetRendered(path, &AssetThumbnailProvider::RenderMaterial);
+		if (ext == ".lumesh") return GetRendered(path, &AssetThumbnailProvider::RenderMesh);
+		if (ext == ".luprefab") return GetRendered(path, &AssetThumbnailProvider::RenderPrefab);
+		return nullptr;
 	}
 
-	Ref<Texture2D> AssetThumbnailProvider::GetRendered(const std::filesystem::path& path, const Ref<Texture2D>& fallback, RenderFn render) {
+	Ref<Texture2D> AssetThumbnailProvider::GetRendered(const std::filesystem::path& path, RenderFn render) {
 		const std::string key = path.string();
 		if (auto it = m_Rendered.find(key); it != m_Rendered.end() && it->second) return it->second;
-		if (m_Failed.count(key) || m_RenderBudget <= 0 || !m_Preview) return fallback;
+		if (m_Failed.count(key) || m_RenderBudget <= 0 || !m_Preview) return nullptr;
 		m_RenderBudget--;
 
 		Ref<Texture2D> thumbnail;
@@ -91,7 +47,7 @@ namespace Lunex {
 
 		if (!thumbnail) {
 			m_Failed.insert(key);
-			return fallback;
+			return nullptr;
 		}
 		m_Rendered[key] = thumbnail;
 		return thumbnail;

@@ -5,6 +5,7 @@
 
 #include "stpch.h"
 #include "ComponentDrawer.h"
+#include "PropertyCard.h"
 
 #include "ImGui/ImGuiLayer.h"
 
@@ -184,76 +185,30 @@ namespace Lunex::UI {
 		ComponentDrawResult result;
 		if (IsFilteredOut(name)) return result;
 
-		ImGui::PushID(name.c_str());
-		const ImGuiID openID = ImGui::GetID("##open");
-		ImGuiStorage* storage = ImGui::GetStateStorage();
-		bool open = storage->GetBool(openID, true);
-		if (s_Filter.ForceOpen >= 0) open = s_Filter.ForceOpen == 1;
-
 		const ImVec4 tint = CategoryColor(CategoryOf(name));
-		const float h = ImGui::GetTextLineHeight() + 14.0f, width = ImGui::GetContentRegionAvail().x;
-		const ImVec2 p = ImGui::GetCursorScreenPos();
-		ImDrawList* dl = ImGui::GetWindowDrawList();
+		PropertyCardOptions options;
+		options.Tint = Color(tint.x, tint.y, tint.z, tint.w);
+		options.DrawIcon = [name](ImDrawList* dl, ImVec2 pos, float size, ImU32 color) { DrawIcon(dl, name, pos, size, color); };
+		options.ForceOpen = s_Filter.ForceOpen;
+		options.MenuButton = canRemove;
 
-		ImGui::SetNextItemAllowOverlap();
-		if (ImGui::InvisibleButton("##header", ImVec2(width, h))) open = !open;
-		const bool hovered = ImGui::IsItemHovered();
-		if (canRemove && ImGui::IsItemClicked(ImGuiMouseButton_Right)) ImGui::OpenPopup("ComponentSettings");
-		storage->SetBool(openID, open);
-
-		// Header: category strip, icon, title, arrow
-		const ImDrawFlags corners = open ? ImDrawFlags_RoundCornersTop : ImDrawFlags_RoundCornersAll;
-		dl->AddRectFilled(p, ImVec2(p.x + width, p.y + h), U32(ToImVec4(hovered ? Colors::BgHover() : Colors::BgLight())), 5.0f, corners);
-		dl->AddRectFilled(p, ImVec2(p.x + 3.0f, p.y + h), U32(tint), 5.0f, open ? ImDrawFlags_RoundCornersTopLeft : ImDrawFlags_RoundCornersLeft);
-		const float cy = p.y + h * 0.5f;
-		const ImU32 arrow = U32(ToImVec4(Colors::TextMuted()));
-		if (open) dl->AddTriangleFilled(ImVec2(p.x + 11, cy - 2.5f), ImVec2(p.x + 19, cy - 2.5f), ImVec2(p.x + 15, cy + 3.0f), arrow);
-		else dl->AddTriangleFilled(ImVec2(p.x + 12.5f, cy - 4), ImVec2(p.x + 12.5f, cy + 4), ImVec2(p.x + 18, cy), arrow);
-		DrawIcon(dl, name, ImVec2(p.x + 27.0f, cy - 8.0f), 16.0f, U32(tint));
-		ImGui::PushFont(ImGuiLayer::Fonts().SemiBold, 0.0f);
-		dl->AddText(ImVec2(p.x + 52.0f, cy - ImGui::GetTextLineHeight() * 0.5f), U32(ToImVec4(Colors::TextPrimary())), name.c_str());
-		ImGui::PopFont();
-
-		if (canRemove) {
-			const ImVec2 back = ImGui::GetCursorScreenPos();
-			ImGui::SetCursorScreenPos(ImVec2(p.x + width - h, p.y));
-			if (ImGui::InvisibleButton("##menu", ImVec2(h, h))) ImGui::OpenPopup("ComponentSettings");
-			const bool hov = ImGui::IsItemHovered();
-			const ImU32 c = U32(ToImVec4(hov ? Colors::TextPrimary() : Colors::TextMuted()));
-			for (int i = -1; i <= 1; i++) dl->AddCircleFilled(ImVec2(p.x + width - h * 0.5f, cy + i * 5.0f), 1.6f, c);
-			ImGui::SetCursorScreenPos(back);
-			if (ImGui::BeginPopup("ComponentSettings")) {
-				if (ImGui::MenuItem("Collapse all")) s_Filter.ForceOpen = 0;
-				if (ImGui::MenuItem("Expand all")) s_Filter.ForceOpen = 1;
-				ImGui::Separator();
-				if (ImGui::MenuItem("Remove component")) result.removeClicked = true;
-				ImGui::EndPopup();
-			}
+		ImGui::PushID(name.c_str());   // the menu popup lives next to the card
+		const PropertyCardState card = BeginPropertyCard(name.c_str(), options);
+		if (card.MenuClicked) ImGui::OpenPopup("ComponentSettings");
+		if (ImGui::BeginPopup("ComponentSettings")) {
+			if (ImGui::MenuItem("Collapse all")) s_Filter.ForceOpen = 0;
+			if (ImGui::MenuItem("Expand all")) s_Filter.ForceOpen = 1;
+			ImGui::Separator();
+			if (ImGui::MenuItem("Remove component")) result.removeClicked = true;
+			ImGui::EndPopup();
 		}
-
-		result.isOpen = open;
-		if (open) {
-			ImGui::SetCursorScreenPos(ImVec2(p.x, p.y + h));
-			ImGui::PushStyleColor(ImGuiCol_ChildBg, ToImVec4(Colors::BgCard()));
-			ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(12.0f, 10.0f));
-			ImGui::PushStyleVar(ImGuiStyleVar_ChildRounding, 5.0f);
-			ImGui::BeginChild("##body", ImVec2(0.0f, 0.0f), ImGuiChildFlags_AutoResizeY | ImGuiChildFlags_AlwaysUseWindowPadding,
-				ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse);
-			ImGui::PopStyleVar(2);
-			ImGui::PopStyleColor();
-			BeginPropertyGrid();
-		}
-		else {
-			ImGui::Dummy(ImVec2(0.0f, 1.0f));
-			ImGui::PopID();
-		}
+		result.isOpen = card.Open;
+		if (!card.Open) ImGui::PopID();
 		return result;
 	}
 
 	void ComponentDrawer::End() {
-		EndPropertyGrid();
-		ImGui::EndChild();
-		ImGui::Dummy(ImVec2(0.0f, 3.0f));
+		EndPropertyCard();
 		ImGui::PopID();
 	}
 

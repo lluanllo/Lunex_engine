@@ -2,7 +2,8 @@
 
 /**
  * @file EditorSettings.h
- * @brief The editor's options saved with the project: overlays, grid, gizmo pivot and axes.
+ * @brief The editor's options saved with the project: overlays, grid, gizmo pivot and axes,
+ * content browser view.
  *
  * Each one is a settings section (Project/Settings/ProjectSettings.h) next to the engine's
  * (render, post processing, physics: Project/Settings/EngineSettings.h).
@@ -11,13 +12,13 @@
 namespace Lunex {
 
 	struct OverlayPreferences;
-	class SettingsPanel;
+	struct ContentBrowserPreferences;
 	class GizmoSettingsPanel;
 
 	struct EditorSettingsTargets {
 		OverlayPreferences& Overlays;
-		SettingsPanel& Settings;         // collider overlays
 		GizmoSettingsPanel& Gizmos;      // pivot point, orientation
+		ContentBrowserPreferences& ContentBrowser;
 	};
 
 	namespace EditorSettings {

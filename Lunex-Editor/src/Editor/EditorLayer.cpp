@@ -2,6 +2,7 @@
 
 #include "Editor/Commands/EditorActions.h"
 #include "Editor/Commands/EditorConsoleCommands.h"
+#include "Editor/Undo/UndoDocuments.h"
 #include "Editor/Undo/UndoHistory.h"
 #include "Editor/Undo/UndoShortcuts.h"
 #include "Editor/Viewport/ViewportNavigation.h"
@@ -16,6 +17,7 @@
 #include "Project/Settings/EngineSettings.h"
 #include "Editor/Project/EditorSettings.h"
 #include "Scene/Systems/UISystem.h"
+#include "Scene/World/World.h"
 #include "Renderer/Outline/OutlineRenderer.h"
 #include "Renderer/Deferred/DeferredRenderer.h"
 #include "Renderer/Vulkan/VulkanSceneRenderer.h"
@@ -129,7 +131,7 @@ namespace Lunex {
 	void EditorLayer::RegisterEditorActions() {
 		EditorActions::Register(EditorActionTargets{
 			m_Scenes, m_Projects, m_Selection, m_EntityOperations, m_EditorCamera, m_GizmoOperation,
-			m_ContentBrowserPanel, m_SceneHierarchyPanel, m_ViewportPanel, m_StatsPanel, m_SettingsPanel,
+			m_ContentBrowserPanel, m_SceneHierarchyPanel, m_ViewportPanel, m_StatsPanel, m_OutlinePreferencesPanel.GetPreferences(),
 			m_ConsolePanel, m_InputSettingsPanel,
 			[this] { m_ProjectLauncher.OpenCreate(); } });
 	}
@@ -208,6 +210,7 @@ namespace Lunex {
 			m_ContentBrowserPanel.InvalidateThumbnailDiskCache(path);
 		});
 
+		m_ContentBrowserPanel.SetOnSceneOpenCallback([this](const std::filesystem::path& path) { m_Scenes.Open(path); });
 		// Animations open on the selected entity
 		m_ContentBrowserPanel.SetOnAnimationOpenCallback([this](const std::filesystem::path& path) {
 			if (Entity selected = m_Selection.GetActive()) m_AnimationEditorPanel.SetSelectedEntity(selected);
@@ -217,8 +220,12 @@ namespace Lunex {
 
 	void EditorLayer::ConnectPreferences() {
 		// Saved with the project (ProjectAutosave writes the changes)
-		EditorSettings::RegisterSections({ m_OutlinePreferencesPanel.GetPreferences(), m_SettingsPanel, m_GizmoSettingsPanel });
-		m_SettingsPanel.SetOnGraphicsAPISwitch([this](bool vulkan) { m_APISwitch.Switch(vulkan); });
+		EditorSettings::RegisterSections({ m_OutlinePreferencesPanel.GetPreferences(), m_GizmoSettingsPanel,
+			m_ContentBrowserPanel.GetPreferences() });
+		SettingsContext& settings = m_SettingsPanel.GetContext();
+		settings.Overlays = &m_OutlinePreferencesPanel.GetPreferences();
+		settings.OnGraphicsAPISwitch = [this](bool vulkan) { m_APISwitch.Switch(vulkan); };
+		settings.OnOpenWorldNodes = [this] { m_WorldNodesPanel.Open(); };
 	}
 
 	void EditorLayer::ConnectLauncher() {
@@ -256,6 +263,7 @@ namespace Lunex {
 		if (m_Scenes.IsEditing()) m_ScriptCompiler.Update(ts, m_Scenes.Active().get());
 		InputManager::Get().Update(ts);
 
+		World::Get().ApplyIfChanged();   // the World graph (Settings > World, World Nodes, undo) into the sky
 		ResizeViewport();
 		RenderViewport(ts);
 		ViewportRenderPasses::ReportCounters();
@@ -341,9 +349,9 @@ namespace Lunex {
 	void EditorLayer::RenderOverlays() {
 		ProfileScope scope("Selection / debug overlay", !IsVulkan());
 		OverlaySettings settings;
-		settings.Colliders2D = m_SettingsPanel.GetShowPhysicsColliders();
-		settings.Colliders3D = m_SettingsPanel.GetShowPhysics3DColliders();
 		const OverlayPreferences& preferences = m_OutlinePreferencesPanel.GetPreferences();
+		settings.Colliders2D = preferences.ShowColliders2D;
+		settings.Colliders3D = preferences.ShowColliders3D;
 		settings.Collider2DColor = preferences.Collider2DColor;
 		settings.Collider3DColor = preferences.Collider3DColor;
 		settings.OutlineColor = preferences.OutlineColor;
@@ -421,6 +429,8 @@ namespace Lunex {
 
 		{ ProfileScope scope("Stats"); m_StatsPanel.OnImGuiRender(); }
 		{ ProfileScope scope("Settings"); m_SettingsPanel.OnImGuiRender(); }
+		UndoDocuments::TrackGraph("World", World::Get().GetGraph(), {});
+		m_WorldNodesPanel.OnImGuiRender();
 		{ ProfileScope scope("Console"); m_ConsolePanel.OnImGuiRender(); }
 		m_InputSettingsPanel.OnImGuiRender();
 		{ ProfileScope scope("JobSystem"); m_JobSystemPanel.OnImGuiRender(); }

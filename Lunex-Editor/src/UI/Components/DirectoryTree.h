@@ -6,7 +6,6 @@
 #pragma once
 
 #include "../UICore.h"
-#include "Renderer/Texture.h"
 #include <filesystem>
 #include <functional>
 
@@ -19,13 +18,14 @@ namespace Lunex::UI {
 	struct DirectoryTreeStyle {
 		float indentSpacing = 12.0f;
 		float itemSpacing = 2.0f;
-		float iconSize = 16.0f;
+		float iconSize = 15.0f;
 		float arrowWidth = 20.0f;
 		Color headerColor = Color(0.144f, 0.144f, 0.144f, 0.0f);
 		Color hoverColor = Colors::BgHover();
 		Color selectedColor = Colors::Selected();
 		Color textColor = Colors::TextPrimary();
-		Color labelColor = Colors::TextSecondary();
+		Color labelColor = Colors::TextMuted();
+		Color folderColor = Color(0.86f, 0.66f, 0.30f, 1.0f);
 	};
 	
 	struct DirectoryTreeCallbacks {
@@ -40,7 +40,7 @@ namespace Lunex::UI {
 	 * 
 	 * Features:
 	 * - Recursive directory display
-	 * - Folder icons
+	 * - Vector folder icons (open on the current folder)
 	 * - Selection highlighting
 	 * - Drag & drop targets
 	 */
@@ -54,13 +54,11 @@ namespace Lunex::UI {
 		 * @param rootPath Root directory path
 		 * @param rootLabel Label for root node (e.g., "Assets")
 		 * @param currentDirectory Currently selected directory
-		 * @param folderIcon Icon texture for folders
 		 * @param callbacks Event callbacks
 		 */
 		void Render(const std::filesystem::path& rootPath,
 					const std::string& rootLabel,
 					const std::filesystem::path& currentDirectory,
-					Ref<Texture2D> folderIcon,
 					const DirectoryTreeCallbacks& callbacks);
 		
 		// Style configuration
@@ -73,24 +71,12 @@ namespace Lunex::UI {
 		
 		void RenderDirectoryNode(const std::filesystem::path& path,
 								 const std::filesystem::path& currentDirectory,
-								 Ref<Texture2D> folderIcon,
 								 const DirectoryTreeCallbacks& callbacks);
 		
-		void RenderFolderIcon(Ref<Texture2D> icon, ImVec2 cursorPos);
+		void RenderFolderIcon(ImVec2 cursorPos, bool open);
 		bool HasSubdirectories(const std::filesystem::path& path);
 		void HandleDragDropTarget(const std::filesystem::path& targetPath,
 								  const DirectoryTreeCallbacks& callbacks);
 	};
 	
-	// ============================================================================
-	// STATIC HELPER FUNCTION
-	// ============================================================================
-	
-	void RenderDirectoryTree(const std::filesystem::path& rootPath,
-							 const std::string& rootLabel,
-							 const std::filesystem::path& currentDirectory,
-							 Ref<Texture2D> folderIcon,
-							 const DirectoryTreeCallbacks& callbacks,
-							 const DirectoryTreeStyle& style = DirectoryTreeStyle());
-
 } // namespace Lunex::UI

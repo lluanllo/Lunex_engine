@@ -1,98 +1,66 @@
 /**
  * @file NavigationBar.h
- * @brief Navigation Bar Component for Content Browser
+ * @brief Top bar of the content browser: back, forward, up, refresh, the path as a breadcrumb,
+ * search and the grid / list switch. Every symbol is a vector icon.
  */
 
 #pragma once
 
 #include "../UICore.h"
-#include "Renderer/Texture.h"
+#include "Breadcrumb.h"
+#include "FileGrid.h"
+
 #include <filesystem>
 #include <functional>
+#include <string>
 
 namespace Lunex::UI {
 
-	// ============================================================================
-	// NAVIGATION BAR COMPONENT
-	// ============================================================================
-	
 	struct NavigationBarStyle {
-		float height = 40.0f;
-		float buttonSize = 22.0f;
-		float searchWidth = 200.0f;
-		Color backgroundColor = Colors::BgDark();
-		Color buttonColor = Color(0.134f, 0.134f, 0.134f, 1.0f);
-		Color buttonHoverColor = Color(0.05f, 0.65f, 0.77f, 0.3f);
-		Color buttonActiveColor = Color(0.05f, 0.65f, 0.77f, 0.5f);
-		Color inputBgColor = Color(0.117f, 0.117f, 0.117f, 1.0f);
-		Color searchBgColor = Color(0.117f, 0.117f, 0.117f, 1.0f);
-		Color searchHoverColor = Color(0.157f, 0.157f, 0.157f, 1.0f);
-		Color textColor = Color(0.78f, 0.80f, 0.84f, 1.0f);
-		Color searchTextColor = Color(0.83f, 0.85f, 0.89f, 1.0f);
+		float height = 36.0f;
+		float buttonSize = 24.0f;
+		float searchWidth = 220.0f;
+		Color backgroundColor = Color(0.090f, 0.090f, 0.090f, 1.0f);
+		Color pathBgColor = Color(0.125f, 0.125f, 0.125f, 1.0f);
+		Color searchBgColor = Color(0.125f, 0.125f, 0.125f, 1.0f);
+		Color searchHoverColor = Color(0.150f, 0.150f, 0.150f, 1.0f);
+		Color iconColor = Color(0.80f, 0.81f, 0.83f, 1.0f);
+		Color mutedColor = Colors::TextMuted();
 	};
-	
+
+	struct NavigationBarState {
+		std::filesystem::path root;      // shown as rootLabel
+		std::filesystem::path current;
+		std::string rootLabel = "Assets";
+		bool canGoBack = false;
+		bool canGoForward = false;
+		char* searchBuffer = nullptr;
+		size_t searchBufferSize = 0;
+		FileGridView* view = nullptr;    // the switch edits it
+	};
+
 	struct NavigationBarCallbacks {
-		std::function<void()> onBackClicked;
-		std::function<void()> onForwardClicked;
+		std::function<void()> onBack;
+		std::function<void()> onForward;
+		std::function<void()> onUp;
+		std::function<void()> onRefresh;
+		std::function<void(const std::filesystem::path&)> onNavigate;   // a breadcrumb segment
 	};
-	
-	/**
-	 * @class NavigationBar
-	 * @brief Renders the navigation bar with back/forward buttons, path display, and search
-	 */
+
 	class NavigationBar {
 	public:
-		NavigationBar() = default;
-		~NavigationBar() = default;
-		
-		/**
-		 * @brief Render the navigation bar
-		 * @param currentPath Current directory path
-		 * @param canGoBack Whether back navigation is available
-		 * @param canGoForward Whether forward navigation is available
-		 * @param backIcon Back button icon
-		 * @param forwardIcon Forward button icon
-		 * @param searchBuffer Search text buffer
-		 * @param searchBufferSize Size of search buffer
-		 * @param callbacks Event callbacks
-		 */
-		void Render(const std::filesystem::path& currentPath,
-					bool canGoBack,
-					bool canGoForward,
-					Ref<Texture2D> backIcon,
-					Ref<Texture2D> forwardIcon,
-					char* searchBuffer,
-					size_t searchBufferSize,
-					const NavigationBarCallbacks& callbacks);
-		
-		// Style configuration
-		void SetStyle(const NavigationBarStyle& style) { m_Style = style; }
+		void Render(const NavigationBarState& state, const NavigationBarCallbacks& callbacks);
+
 		NavigationBarStyle& GetStyle() { return m_Style; }
-		const NavigationBarStyle& GetStyle() const { return m_Style; }
-		
+
 	private:
+		void RenderButtons(const NavigationBarState& state, const NavigationBarCallbacks& callbacks);
+		void RenderPath(const NavigationBarState& state, const NavigationBarCallbacks& callbacks, float width);
+		void RenderSearch(const NavigationBarState& state);
+		void RenderViewSwitch(const NavigationBarState& state);
+
 		NavigationBarStyle m_Style;
-		
-		void RenderNavigationButtons(bool canGoBack, bool canGoForward,
-									 Ref<Texture2D> backIcon, Ref<Texture2D> forwardIcon,
-									 const NavigationBarCallbacks& callbacks);
-		void RenderPathDisplay(const std::filesystem::path& currentPath);
-		void RenderSearchBar(char* buffer, size_t bufferSize);
-		void RenderBottomShadow();
+		Breadcrumb m_Breadcrumb;
 	};
-	
-	// ============================================================================
-	// STATIC HELPER FUNCTION
-	// ============================================================================
-	
-	void RenderNavigationBar(const std::filesystem::path& currentPath,
-							 bool canGoBack,
-							 bool canGoForward,
-							 Ref<Texture2D> backIcon,
-							 Ref<Texture2D> forwardIcon,
-							 char* searchBuffer,
-							 size_t searchBufferSize,
-							 const NavigationBarCallbacks& callbacks,
-							 const NavigationBarStyle& style = NavigationBarStyle());
 
 } // namespace Lunex::UI

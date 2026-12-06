@@ -168,5 +168,11 @@ namespace Lunex::UI {
 	DropZoneResult ScriptDropZone(const std::string& id,
 								  const Size& size = Size(-1, 60));
 
+	/**
+	 * @brief Drop zone for environment images (.hdr, .exr); the label shows the current one
+	 */
+	DropZoneResult HDRIDropZone(const std::string& id, const std::string& label,
+								const Size& size = Size(-1, 36));
+
 } // namespace Lunex::UI
  

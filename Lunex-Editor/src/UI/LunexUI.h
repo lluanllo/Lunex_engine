@@ -54,7 +54,6 @@
  * - Drop zone widgets
  * 
  * ### Components (Components/)
- * - AssetCard: Content browser cards
  * - EntityNode: Hierarchy tree nodes
  * - MaterialPreview: Material editor preview
  * - ScriptEntry: Script component entries

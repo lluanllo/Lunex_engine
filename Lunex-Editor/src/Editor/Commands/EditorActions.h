@@ -24,7 +24,7 @@ namespace Lunex {
 	class SceneHierarchyPanel;
 	class ViewportPanel;
 	class StatsPanel;
-	class SettingsPanel;
+	struct OverlayPreferences;
 	class ConsolePanel;
 	class InputSettingsPanel;
 
@@ -40,7 +40,7 @@ namespace Lunex {
 		SceneHierarchyPanel& Hierarchy;
 		ViewportPanel& Viewport;
 		StatsPanel& Stats;
-		SettingsPanel& Settings;
+		OverlayPreferences& Overlays;
 		ConsolePanel& Console;
 		InputSettingsPanel& InputSettings;
 		std::function<void()> NewProject;   // the launcher's create page

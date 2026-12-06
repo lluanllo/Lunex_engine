@@ -3,7 +3,7 @@
 /**
  * @file OverlayPreferences.h
  * @brief How the editor draws its overlays: selection outline color, collider wireframes, gizmo
- * lines. Edited in Outline Preferences, saved per project (EditorSettings).
+ * lines. Edited in Outline Preferences and Settings > Viewport, saved per project (EditorSettings).
  *
  * The outline's shape (thickness, hardness...) is OutlineRenderer::Config.
  */
@@ -18,6 +18,8 @@ namespace Lunex {
 		glm::vec4 Collider3DColor = { 0.0f, 1.0f, 0.0f, 1.0f };
 		float ColliderLineWidth = 4.0f;
 		float GizmoLineWidth = 1.5f;   // frustums, lights
+		bool ShowColliders2D = false;  // F3 toggles both
+		bool ShowColliders3D = false;
 	};
 
 }

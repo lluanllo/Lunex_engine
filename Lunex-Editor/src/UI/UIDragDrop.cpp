@@ -182,6 +182,11 @@ namespace Lunex::UI {
 		return result;
 	}
 	
+	DropZoneResult HDRIDropZone(const std::string& id, const std::string& label, const Size& size) {
+		static const std::vector<std::string> hdriExtensions = { ".hdr", ".exr" };
+		return DropZone(id, size, label, &hdriExtensions);
+	}
+
 	DropZoneResult TextureDropZone(const std::string& id, const Size& size) {
 		static std::vector<std::string> textureExtensions = {
 			".png", ".jpg", ".jpeg", ".bmp", ".tga", ".hdr"
