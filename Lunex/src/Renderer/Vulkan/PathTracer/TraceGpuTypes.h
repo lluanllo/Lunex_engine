@@ -37,6 +37,7 @@ namespace Lunex::PathTrace {
 		glm::vec4 PixelCone;
 		glm::vec4 Ray0, RayDX, RayDY, PrevRay0, PrevRayDX, PrevRayDY;
 		glm::vec4 Filter, Cache, Out, Caustic, Caustic2, Adapt, Adapt2, Adapt3;
+		glm::vec4 VolScatter, VolAbsorb, VolEmission, VolHeight;   // air of the scene (lib/common.glsl)
 	};
 	struct GPUCausticPair { glm::vec4 Sphere; glm::ivec4 Ids; glm::vec4 Pick; };
 	struct LightRecord { glm::vec4 PosRange, DirType, Color, Cone, Axis; };   // of the lights buffer

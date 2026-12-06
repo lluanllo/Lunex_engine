@@ -49,7 +49,8 @@ vulkan/
                              bloom, lens flare; composite to 8 bit, FXAA
     editor/  2d/             editor overlays (grid, outline, wireframe), Renderer2D (quads, circles, lines, text)
   pathtracer/                Vulkan path tracer (VulkanPathTracer)
-    lib/                     scene data, BSDF, lights, radiance cache, path state, split tracer records;
+    lib/                     scene data, BSDF, lights, radiance cache, path state, split tracer records,
+                             participating media (medium: inside objects and the air of the world);
                              transport.glsl = everything a stage that follows paths needs
     material/                hit groups of the materials: classic PBR, graph begin + hit_main
     rt/                      ray tracing pipeline stages (ray generation, miss)

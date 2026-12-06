@@ -8,3 +8,4 @@
 #include "lights.glsl"
 #include "raygen.glsl"
 #include "path.glsl"
+#include "medium.glsl"

@@ -5,6 +5,7 @@
 #include "Renderer/Vulkan/SceneRenderer/Resources/ViewTargets.h"
 #include "Renderer/Vulkan/SceneRenderer/Resources/EnvironmentTexture.h"
 #include "Renderer/PostProcess/PostProcessRenderer.h"
+#include "Renderer/VolumeMedium.h"
 #include "Resources/Mesh/Model.h"
 
 #include <algorithm>
@@ -78,6 +79,7 @@ namespace Lunex::VulkanScene {
 		in.CameraPosition = view.CameraPosition;
 		in.DrawSky = view.DrawSky;
 		in.Background = view.Background;
+		if (view.PostProcess) in.Medium = WorldVolume::Get();   // previews: clear air, as in the raster
 		in.LensRadius = view.LensRadius;
 		in.FocusDistance = view.LensFocus;
 		in.Blades = view.LensBlades;
