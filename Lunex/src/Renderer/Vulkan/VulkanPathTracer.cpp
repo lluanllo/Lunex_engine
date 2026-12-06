@@ -115,7 +115,7 @@ namespace Lunex {
 		// ---- Trace, filter ----
 		Stages::TracePaths(fc, scene, plan, frame, caustics);
 		Stages::CopyFeedback(fc, plan);
-		const float blend = Stages::FilterImage(fc, plan);
+		const float blend = Stages::FilterImage(fc, plan, frame);
 		Stages::TraversalProbes(fc, plan);
 		if (!m_Capture.empty() && fc.IsMainView()) {
 			r.Captures.Capture(cmd, *v.Images[Out], in.Width, in.Height, m_Capture);

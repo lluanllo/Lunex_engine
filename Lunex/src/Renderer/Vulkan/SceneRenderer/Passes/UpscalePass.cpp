@@ -4,10 +4,6 @@
 namespace Lunex::VulkanScene::Passes {
 
 	namespace {
-		RHI::Vk::Ngx::DlssImage Image(VulkanTexture2D& t) {
-			return { t.GetImage(), t.GetView(), t.GetVkFormat(), t.GetWidth(), t.GetHeight(), t.IsDepthFormat() };
-		}
-
 		// The motion of every pixel (the sky's too) for the upscaler
 		bool MotionVectors(PassContext& pc, const glm::mat4& viewProj, const glm::mat4& prevViewProj) {
 			ViewTargets& vt = pc.Targets;
@@ -80,10 +76,11 @@ namespace Lunex::VulkanScene::Passes {
 			vt.Dlss.Ensure(cmd, vt.RenderWidth, vt.RenderHeight, vt.OutputWidth, vt.OutputHeight, res.Quality)) {
 			vt.Upscale.HDR->Transition(cmd, VK_IMAGE_LAYOUT_GENERAL);
 			RHI::Vk::Ngx::DlssInputs in;
-			in.Color = Image(*vt.HDR);
-			in.Depth = Image(*vt.Depth);
-			in.Motion = Image(*vt.Upscale.Motion);
-			in.Output = Image(*vt.Upscale.HDR);
+			using RHI::Vk::Ngx::DlssImage;
+			in.Color = DlssImage::Of(*vt.HDR);
+			in.Depth = DlssImage::Of(*vt.Depth);
+			in.Motion = DlssImage::Of(*vt.Upscale.Motion);
+			in.Output = DlssImage::Of(*vt.Upscale.HDR);
 			const glm::vec2 jitter = JitterInPixels(clipJitter, vt.RenderWidth, vt.RenderHeight);
 			in.JitterX = jitter.x;
 			in.JitterY = jitter.y;

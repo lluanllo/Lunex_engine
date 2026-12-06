@@ -13,4 +13,11 @@ namespace Lunex::Upscaling {
 		return RHI::Vk::Ngx::GetDlssStatus();
 	}
 
+	bool IsRayReconstructionAvailable() { return RHI::Vk::VulkanContext::IsActive() && RHI::Vk::Ngx::IsRayReconstructionAvailable(); }
+
+	std::string GetRayReconstructionStatus() {
+		if (!RHI::Vk::VulkanContext::IsActive()) return "DLSS needs the Vulkan renderer";
+		return RHI::Vk::Ngx::GetRayReconstructionStatus();
+	}
+
 }

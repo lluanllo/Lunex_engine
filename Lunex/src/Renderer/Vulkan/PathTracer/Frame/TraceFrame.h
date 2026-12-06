@@ -66,6 +66,7 @@ namespace Lunex::PathTrace {
 		bool LowRes = false;                      // fewer rays while something moves
 		uint32_t W = 1, H = 1;                    // traced size
 		bool Caustics = false;
+		bool Reconstruct = false;                 // DLSS ray reconstruction denoises and upscales (traced size: its quality mode)
 		// ---- Decided with the scene ----
 		bool Still = false, Lens = false, Debug = false, Buffers = false;
 		bool Accumulate = false, Done = false;    // Done: the still image is converged, nothing is traced

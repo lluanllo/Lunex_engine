@@ -49,6 +49,8 @@ namespace Lunex::PathTrace {
 	// ---- Images of a view (storage images, binding 8; sampled, binding 9) ----
 	enum Image { Diff, Spec, Emit, DAlb, SAlb, Guide0, Guide1, Motion, DHist0, DHist1, SHist0, SHist1, Mom0, Mom1, DFil0, DFil1, SFil0, SFil1, Accum, Taa0, Taa1, Out, Aux, Stat0, Stat1, FastD0, FastD1, FastS0, FastS1, ChangeD, ChangeS, Comp, Sun, SunH0, SunH1, SunF, FilterGuide0, FilterGuide1, Change, Book0, Book1, ImageCount };
 	constexpr uint32_t kImageSlots = 44;
+	// What DLSS ray reconstruction reads, in images of the Lunex filter: one or the other denoises a frame (IMG_RR_*, lib/common.glsl)
+	constexpr Image RrColor = Comp, RrDiffuseAlbedo = DFil0, RrSpecularAlbedo = SFil0, RrNormals = DFil1, RrDepth = FilterGuide0;
 
 	// ---- Sizes ----
 	constexpr uint32_t kMaxTextures = 4096;

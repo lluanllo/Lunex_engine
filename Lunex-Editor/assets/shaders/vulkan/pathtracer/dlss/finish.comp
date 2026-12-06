@@ -1,0 +1,15 @@
+// Compute:
+// After DLSS ray reconstruction (its image in IMG_OUT: linear, output resolution): the alpha the viewport's
+// bloom reads (part of the pixel that is emitted light), from the traced pixels under it
+
+#include "../lib/common.glsl"
+#include "../lib/compute.glsl"
+
+void main() {
+	ivec2 px = ivec2(gl_GlobalInvocationID.xy);
+	if (any(greaterThanEqual(px, ivec2(F.Out.xy)))) return;
+	vec2 size = vec2(imageSize(uImg[IMG_RR_COLOR]));
+	vec2 at = clamp((vec2(px) + 0.5) * F.Out.zw * F.Size.xy, vec2(0.5), F.Size.xy - 0.5);   // in traced pixels
+	vec4 c = imageLoad(uImg[IMG_OUT], px);
+	imageStore(uImg[IMG_OUT], px, vec4(max(c.rgb, vec3(0.0)), textureLod(uTexImg[IMG_RR_COLOR], at / size, 0.0).a));
+}

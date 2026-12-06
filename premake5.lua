@@ -65,7 +65,11 @@ end
 -- DLSS runtime next to an executable
 function CopyDLSSRuntime()
     if DLSS_AVAILABLE then
-        postbuildcommands { "{COPY} \"$(SolutionDir)vendor/DLSS/bin/nvngx_dlss.dll\" \"%{cfg.targetdir}\"" }
+        -- Super resolution and ray reconstruction (the driver loads them from next to the executable)
+        postbuildcommands {
+            "{COPY} \"$(SolutionDir)vendor/DLSS/bin/nvngx_dlss.dll\" \"%{cfg.targetdir}\"",
+            "{COPY} \"$(SolutionDir)vendor/DLSS/bin/nvngx_dlssd.dll\" \"%{cfg.targetdir}\"",
+        }
     end
 end
 

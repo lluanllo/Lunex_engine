@@ -1,6 +1,6 @@
 #include "stpch.h"
 #include "NgxRuntime.h"
-#include "DlssFeature.h"
+#include "NgxFeature.h"
 
 #include "RHI/Vulkan/VulkanContext.h"
 #include "RHI/Vulkan/VulkanExtensionRequests.h"
@@ -9,6 +9,7 @@
 #ifdef LNX_HAS_DLSS
 #include <nvsdk_ngx_vk.h>
 #include <nvsdk_ngx_helpers.h>
+#include <nvsdk_ngx_defs_dlssd.h>
 #endif
 
 #include <algorithm>
@@ -25,10 +26,11 @@ namespace Lunex::RHI::Vk::Ngx {
 		constexpr const char* kEngineVersion = "1.0";
 
 		struct State {
-			bool Tried = false, Initialized = false, Available = false;
+			bool Tried = false, Initialized = false, Available = false, Reconstruction = false;
 			std::string Status = "DLSS has not been checked yet";
+			std::string ReconstructionStatus = "DLSS has not been checked yet";
 			NVSDK_NGX_Parameter* Params = nullptr;
-			std::vector<DlssFeature*> Features;
+			std::vector<NgxFeature*> Features;
 			std::wstring DataPath;
 		};
 
@@ -93,11 +95,34 @@ namespace Lunex::RHI::Vk::Ngx {
 			if (!s.Initialized) return;
 			VkDevice device = VulkanContext::Get().GetDevice();
 			vkDeviceWaitIdle(device);
-			for (DlssFeature* f : std::vector<DlssFeature*>(s.Features)) f->ReleaseNow();
+			for (NgxFeature* f : std::vector<NgxFeature*>(s.Features)) f->ReleaseNow();
 			if (s.Params) NVSDK_NGX_VULKAN_DestroyParameters(s.Params);
 			s.Params = nullptr;
 			NVSDK_NGX_VULKAN_Shutdown1(device);
-			s.Initialized = s.Available = false;
+			s.Initialized = s.Available = s.Reconstruction = false;
+		}
+
+		// After super resolution (ray reconstruction builds on it)
+		void CheckRayReconstruction() {
+			State& s = S();
+			int needsDriver = 0, available = 0, init = 0;
+			unsigned int major = 0, minor = 0;
+			if (NVSDK_NGX_SUCCEED(NVSDK_NGX_Parameter_GetI(s.Params, NVSDK_NGX_Parameter_SuperSamplingDenoising_NeedsUpdatedDriver, &needsDriver)) && needsDriver) {
+				NVSDK_NGX_Parameter_GetUI(s.Params, NVSDK_NGX_Parameter_SuperSamplingDenoising_MinDriverVersionMajor, &major);
+				NVSDK_NGX_Parameter_GetUI(s.Params, NVSDK_NGX_Parameter_SuperSamplingDenoising_MinDriverVersionMinor, &minor);
+				s.ReconstructionStatus = "DLSS ray reconstruction needs NVIDIA driver " + std::to_string(major) + "." + std::to_string(minor) + " or newer";
+			}
+			else if (NVSDK_NGX_FAILED(NVSDK_NGX_Parameter_GetI(s.Params, NVSDK_NGX_Parameter_SuperSamplingDenoising_Available, &available)) || !available) {
+				NVSDK_NGX_Parameter_GetI(s.Params, NVSDK_NGX_Parameter_SuperSamplingDenoising_FeatureInitResult, &init);
+				s.ReconstructionStatus = "DLSS ray reconstruction is not available (" + ResultText(static_cast<NVSDK_NGX_Result>(init)) + "; nvngx_dlssd.dll next to the executable?)";
+			}
+			else {
+				s.Reconstruction = true;
+				s.ReconstructionStatus.clear();
+				LNX_LOG_INFO("DLSS: ray reconstruction available");
+				return;
+			}
+			LNX_LOG_WARN("DLSS: {0}", s.ReconstructionStatus);
 		}
 
 		void Initialize() {
@@ -139,6 +164,7 @@ namespace Lunex::RHI::Vk::Ngx {
 			s.Available = true;
 			s.Status.clear();
 			LNX_LOG_INFO("DLSS: super resolution available");
+			CheckRayReconstruction();
 		}
 	}
 
@@ -174,6 +200,17 @@ namespace Lunex::RHI::Vk::Ngx {
 		return S().Status;
 	}
 
+	bool IsRayReconstructionAvailable() {
+		Initialize();
+		return S().Reconstruction;
+	}
+
+	const std::string& GetRayReconstructionStatus() {
+		Initialize();
+		State& s = S();
+		return s.Available ? s.ReconstructionStatus : s.Status;
+	}
+
 	bool GetDlssRenderSize(uint32_t displayWidth, uint32_t displayHeight, DlssQuality quality, uint32_t& width, uint32_t& height) {
 		width = displayWidth;
 		height = displayHeight;
@@ -193,8 +230,8 @@ namespace Lunex::RHI::Vk::Ngx {
 	namespace Detail {
 		NVSDK_NGX_Parameter* Parameters() { return S().Params; }
 		bool IsRunning() { return S().Initialized; }
-		void Track(DlssFeature* feature) { S().Features.push_back(feature); }
-		void Untrack(DlssFeature* feature) {
+		void Track(NgxFeature* feature) { S().Features.push_back(feature); }
+		void Untrack(NgxFeature* feature) {
 			auto& f = S().Features;
 			f.erase(std::remove(f.begin(), f.end(), feature), f.end());
 		}
@@ -208,6 +245,8 @@ namespace Lunex::RHI::Vk::Ngx {
 		static const std::string s = "This build has no DLSS (run scripts/DLSS.py and regenerate the projects)";
 		return s;
 	}
+	bool IsRayReconstructionAvailable() { return false; }
+	const std::string& GetRayReconstructionStatus() { return GetDlssStatus(); }
 	bool GetDlssRenderSize(uint32_t displayWidth, uint32_t displayHeight, DlssQuality, uint32_t& width, uint32_t& height) {
 		width = displayWidth;
 		height = displayHeight;
@@ -216,8 +255,8 @@ namespace Lunex::RHI::Vk::Ngx {
 	namespace Detail {
 		NVSDK_NGX_Parameter* Parameters() { return nullptr; }
 		bool IsRunning() { return false; }
-		void Track(DlssFeature*) {}
-		void Untrack(DlssFeature*) {}
+		void Track(NgxFeature*) {}
+		void Untrack(NgxFeature*) {}
 	}
 
 #endif

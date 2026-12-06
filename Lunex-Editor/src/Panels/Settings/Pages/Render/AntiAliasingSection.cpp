@@ -14,10 +14,7 @@ namespace Lunex::RenderSections {
 
 		void DrawDlss(PostProcessConfig& pp) {
 			using namespace UI;
-			const char* qualities[] = { "DLAA (full resolution)", "Quality", "Balanced", "Performance", "Ultra Performance" };
-			PropertyDropdown("Mode##DLSS", pp.DlssQuality, qualities, 5,
-				"Resolution the scene is drawn at before DLSS rebuilds it at the viewport's: DLAA keeps the full resolution (anti-aliasing only), "
-				"Quality ~67%, Balanced ~58%, Performance 50%, Ultra Performance ~33% of each side");
+			PropertyDropdown("Mode##DLSS", pp.DlssQuality, Upscaling::DlssQualityNames, Upscaling::DlssQualityCount, Upscaling::DlssQualityHelp);
 			if (!Upscaling::IsDlssAvailable())
 				TextWrapped(Upscaling::GetDlssStatus() + ". The image is shown without anti-aliasing.", TextVariant::Warning);
 		}

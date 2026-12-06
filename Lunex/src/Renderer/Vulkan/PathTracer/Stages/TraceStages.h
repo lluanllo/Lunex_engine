@@ -19,7 +19,7 @@
  *   WriteDescriptors    set 0 of the slot, images to general layout
  *   TracePaths          photons, radiance cache, paths (split or in one pass), reservoirs, direct light, micromap
  *   CopyFeedback        counters and lists read by a later frame
- *   FilterImage         denoiser, composition, resolve to the output size
+ *   FilterImage         denoiser (the Lunex filter, or DLSS ray reconstruction), composition, resolve to the output size
  *   TraversalProbes     traversal alone (with TraversalProbe)
  *   FinishFrame         histories, purge, statistics
  */
@@ -46,7 +46,7 @@ namespace Lunex::PathTrace::Stages {
 	void TraceSplitPaths(FrameContext& fc, const PipelineVariant& variant, const FramePlan& plan, const GPUFrame& frame);
 	void CopyFeedback(FrameContext& fc, const FramePlan& plan);
 	// Returns how much of the accumulated image was shown
-	float FilterImage(FrameContext& fc, const FramePlan& plan);
+	float FilterImage(FrameContext& fc, const FramePlan& plan, const GPUFrame& frame);
 	void TraversalProbes(FrameContext& fc, const FramePlan& plan);
 	void FinishFrame(FrameContext& fc, const SceneInstances& scene, const FramePlan& plan, const GPUFrame& frame, float blend);
 

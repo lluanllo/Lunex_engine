@@ -1,6 +1,8 @@
 #include "stpch.h"
 #include "TraceStages.h"
 
+#include <glm/gtc/type_ptr.hpp>
+
 #include <algorithm>
 #include <cmath>
 
@@ -83,9 +85,63 @@ namespace Lunex::PathTrace::Stages {
 			return src;
 		}
 
+		// Composition and resolve of the image as it was traced (no denoiser)
+		void ComposeNoisy(FrameContext& fc, const FramePlan& p, FilterPass& pass, int parity) {
+			pass.Push.A = glm::ivec4(parity, -1, 0, 0);
+			pass.Push.B = glm::vec4(0.0f);
+			pass.Dispatch(fc.State.Pipelines.CompositePipe, (p.W + 7) / 8, (p.H + 7) / 8);
+			pass.Dispatch(fc.State.Pipelines.ResolvePipe, (fc.In.Width + 7) / 8, (fc.In.Height + 7) / 8);
+		}
+
+		// DLSS ray reconstruction in place of the filter, the composition and the resolve: its guides at the
+		// traced size (dlss/guides.comp), the denoised image at the output size, its bloom alpha. False: it
+		// cannot run (nothing was recorded)
+		bool Reconstruct(FrameContext& fc, const FramePlan& p, const GPUFrame& f, FilterPass& pass, int parity) {
+			namespace Ngx = RHI::Vk::Ngx;
+			const TracerPipelines& pipes = fc.State.Pipelines;
+			TraceView& v = fc.View;
+			const VkCommandBuffer cmd = fc.Cmd;
+			const auto quality = static_cast<Ngx::DlssQuality>(std::clamp(fc.Cfg.DlssQuality, 0, 4));
+			if (!pipes.HasReconstruction() || !v.Reconstruction.Ensure(cmd, p.W, p.H, fc.In.Width, fc.In.Height, quality)) return false;
+			pass.Dispatch(pipes.ReconstructGuidesPipe, (p.W + 7) / 8, (p.H + 7) / 8);
+			fc.Stamp(6);
+
+			Ref<VulkanTexture2D>* images = v.Images;
+			const Image reads[] = { RrColor, RrDiffuseAlbedo, RrSpecularAlbedo, RrNormals, RrDepth, Motion };
+			for (Image i : reads) images[i]->Transition(cmd, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
+			Ngx::RayReconstructionInputs in;
+			in.Color = Ngx::DlssImage::Of(*images[RrColor]);
+			in.DiffuseAlbedo = Ngx::DlssImage::Of(*images[RrDiffuseAlbedo]);
+			in.SpecularAlbedo = Ngx::DlssImage::Of(*images[RrSpecularAlbedo]);
+			in.Normals = Ngx::DlssImage::Of(*images[RrNormals]);
+			in.Depth = Ngx::DlssImage::Of(*images[RrDepth]);
+			in.Motion = Ngx::DlssImage::Of(*images[Motion]);
+			in.Output = Ngx::DlssImage::Of(*images[Out]);
+			in.RenderWidth = p.W;
+			in.RenderHeight = p.H;
+			// The samples were taken at the pixel center + F.Jitter: the image moved the other way
+			in.JitterX = -f.Jitter.x;
+			in.JitterY = -f.Jitter.y;
+			// Motion = last frame's uv - this frame's: times the traced size, pixels towards last frame
+			in.MotionScaleX = static_cast<float>(p.W);
+			in.MotionScaleY = static_cast<float>(p.H);
+			in.WorldToView = glm::value_ptr(f.View);
+			in.ViewToClip = glm::value_ptr(f.Proj);
+			in.Reset = !v.ReconstructionValid;
+			const bool done = v.Reconstruction.Evaluate(cmd, in);
+			for (Image i : reads) images[i]->Transition(cmd, VK_IMAGE_LAYOUT_GENERAL);
+			fc.Stamp(7);
+			if (done) pass.Dispatch(pipes.ReconstructFinishPipe, (fc.In.Width + 7) / 8, (fc.In.Height + 7) / 8);
+			else ComposeNoisy(fc, p, pass, parity);
+			v.ReconstructionValid = done;
+			v.HistoryValid = v.TaaValid = false;
+			fc.Stamp(8);
+			return true;
+		}
+
 	}
 
-	float FilterImage(FrameContext& fc, const FramePlan& p) {
+	float FilterImage(FrameContext& fc, const FramePlan& p, const GPUFrame& f) {
 		const PathTracerConfig& cfg = fc.Cfg;
 		const TracerPipelines& pipes = fc.State.Pipelines;
 		TraceView& v = fc.View;
@@ -101,6 +157,10 @@ namespace Lunex::PathTrace::Stages {
 		// While the lens is being accumulated the filtered pinhole image stays on screen
 		const bool frozen = p.LensTrace && p.Accumulate;
 		FilterBarrier(cmd);
+		if (p.Reconstruct && Reconstruct(fc, p, f, pass, parity)) return 0.0f;
+		// (the Lunex filter: ray reconstruction starts again when it is back)
+		v.ReconstructionValid = false;
+		if (!p.Reconstruct) v.Reconstruction.Release();
 		// (also under the converged image: the filter has its history ready when something moves)
 		const bool denoise = cfg.Denoise && !p.Debug && !frozen;
 		int filtered = -1;

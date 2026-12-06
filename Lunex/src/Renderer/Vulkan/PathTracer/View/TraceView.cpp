@@ -40,13 +40,13 @@ namespace Lunex::PathTrace {
 			desc.IsStorage = true;
 			Images[i] = CreateRef<VulkanTexture2D>(desc);
 		}
-		HistoryValid = TaaValid = false;
+		HistoryValid = TaaValid = ReconstructionValid = false;
 		Accumulated = StillFrames = 0;
 		StateHash = 0;
 	}
 
 	void TraceView::ResetHistory() {
-		HistoryValid = TaaValid = LensResolved = false;
+		HistoryValid = TaaValid = LensResolved = ReconstructionValid = false;
 		StateHash = 0;
 		Accumulated = 0;
 	}

@@ -2,6 +2,7 @@
 #include "TraceStages.h"
 
 #include "Renderer/Vulkan/PathTracer/Core/RayTracingFunctions.h"
+#include "RHI/Vulkan/Ngx/NgxRuntime.h"
 
 #include <algorithm>
 
@@ -82,6 +83,13 @@ namespace Lunex::PathTrace::Stages {
 
 	}
 
+	namespace {
+		// DLSS ray reconstruction denoises this frame (the debug views show the Lunex filter's buffers)
+		bool UsesRayReconstruction(const PathTracerConfig& cfg) {
+			return cfg.Denoise && cfg.Denoiser == 1 && cfg.DebugView == 0 && RHI::Vk::Ngx::IsRayReconstructionAvailable();
+		}
+	}
+
 	FramePlan StartPlan(FrameContext& fc) {
 		const PathTracerConfig& cfg = fc.Cfg;
 		TraceView& v = fc.View;
@@ -94,6 +102,16 @@ namespace Lunex::PathTrace::Stages {
 		p.TracedScale = p.LowRes ? std::clamp(cfg.MovingScale, 0.25f, 1.0f) : scale;
 		p.W = std::max(1u, static_cast<uint32_t>(fc.In.Width * p.TracedScale + 0.5f));
 		p.H = std::max(1u, static_cast<uint32_t>(fc.In.Height * p.TracedScale + 0.5f));
+		// Ray reconstruction: its quality mode sets the traced size (one size: it does not follow resolution changes)
+		p.Reconstruct = UsesRayReconstruction(cfg);
+		if (p.Reconstruct) {
+			const auto quality = static_cast<RHI::Vk::Ngx::DlssQuality>(std::clamp(cfg.DlssQuality, 0, 4));
+			RHI::Vk::Ngx::GetDlssRenderSize(fc.In.Width, fc.In.Height, quality, p.W, p.H);
+			p.W = std::clamp(p.W, 1u, fc.In.Width);
+			p.H = std::clamp(p.H, 1u, fc.In.Height);
+			p.LowRes = false;
+			p.TracedScale = static_cast<float>(p.W) / static_cast<float>(fc.In.Width);
+		}
 		if (v.TracedW != p.W || v.TracedH != p.H) {
 			v.HistoryValid = false;
 			v.Accumulated = 0;
@@ -122,10 +140,12 @@ namespace Lunex::PathTrace::Stages {
 		p.Debug = cfg.DebugView > 0 && cfg.DebugView < 9;      // of the traced surfaces: no filter
 		p.Buffers = cfg.DebugView >= 9;                         // of the filter itself
 		// With a lens: a few frames for the filter first (it needs pinhole images), then the real blur
-		p.Accumulate = !p.LowRes && cfg.Progressive && !p.Debug && !p.Buffers && v.StillFrames >= (p.Lens && cfg.Denoise ? 12u : 1u);
+		// (ray reconstruction keeps its own history: the frames go on to it; it stops after as many samples)
+		p.Accumulate = !p.LowRes && !p.Reconstruct && cfg.Progressive && !p.Debug && !p.Buffers && v.StillFrames >= (p.Lens && cfg.Denoise ? 12u : 1u);
 		if (!p.Accumulate) v.Accumulated = 0;
 		p.Spp = static_cast<uint32_t>(std::clamp(cfg.SamplesPerPixel, 1, 16));
-		p.Done = p.Accumulate && v.Accumulated >= static_cast<uint32_t>(std::max(cfg.MaxSamples, 16));
+		const uint32_t maxSamples = static_cast<uint32_t>(std::max(cfg.MaxSamples, 16));
+		p.Done = p.Accumulate ? v.Accumulated >= maxSamples : p.Reconstruct && cfg.Progressive && v.StillFrames * p.Spp >= maxSamples;
 		p.UseCache = cfg.RadianceCache && (!cfg.CacheAuto || !r.Cache.IsResting(r.Tick)) && (!p.Accumulate || cfg.CacheWhenStill) && perspective;
 		p.Through = cfg.FilterThrough && cfg.Denoise && !p.Accumulate && cfg.DebugView == 0 && perspective;
 		p.Direct = cfg.FilterDirect && cfg.Denoise && !p.Accumulate && !p.Debug && in.PunctualCount > 0 && perspective;
@@ -141,7 +161,7 @@ namespace Lunex::PathTrace::Stages {
 		// More paths where the history is short or noisy
 		const uint32_t most = static_cast<uint32_t>(std::clamp(cfg.AdaptiveMax, 1, 16));
 		p.MostMore = most > p.Spp ? std::min(most - p.Spp, 3u) : 0u;   // (two bits)
-		p.Adaptive = p.Shade && cfg.AdaptiveSamples > 0.0f && p.MostMore > 0 && !p.PerSample && cfg.Denoise && cfg.FilterTemporal && cfg.FilterVersion >= 2 && v.SecondFilter && pipes.BounceMorePipe && p.Spp <= 2 && cfg.SplitBatch == 0;
+		p.Adaptive = p.Shade && !p.Reconstruct && cfg.AdaptiveSamples > 0.0f && p.MostMore > 0 && !p.PerSample && cfg.Denoise && cfg.FilterTemporal && cfg.FilterVersion >= 2 && v.SecondFilter && pipes.BounceMorePipe && p.Spp <= 2 && cfg.SplitBatch == 0;
 		// The second paths of glass go on in the split passes too: as many records as they needed lately
 		p.Seconds = p.Shade && cfg.SplitSeconds && !p.PerSample && cfg.Denoise && !p.Accumulate;
 		slot.Adapted = p.Adaptive && !p.Done ? std::min(cfg.AdaptiveSamples, static_cast<float>(p.MostMore)) : 0.0f;
