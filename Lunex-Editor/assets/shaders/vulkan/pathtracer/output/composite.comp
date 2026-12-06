@@ -12,6 +12,6 @@ void main() {
 	if (P.A.y >= 0) { d = imageLoad(uImg[IMG_DFIL0 + P.A.y], px).rgb; s = imageLoad(uImg[IMG_SFIL0 + P.A.y], px).rgb; }
 	else { d = imageLoad(uImg[IMG_DIFF], px).rgb; s = imageLoad(uImg[IMG_SPEC], px).rgb; }
 	if ((F.Quality.z & FLAG_DIRECT) != 0) d += imageLoad(uImg[P.A.y >= 0 ? IMG_SUNF : IMG_SUN], px).rgb;
-	vec3 c = e.rgb + d * imageLoad(uImg[IMG_DALB], px).rgb + s * imageLoad(uImg[IMG_SALB], px).rgb;
+	vec3 c = e.rgb + d * guideAlbedo(imageLoad(uImg[IMG_DALB], px).rgb) + s * guideAlbedo(imageLoad(uImg[IMG_SALB], px).rgb);
 	imageStore(uImg[IMG_COMP], px, vec4(c / (1.0 + max3(c)), e.a));
 }

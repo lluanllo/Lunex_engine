@@ -26,6 +26,11 @@ namespace Lunex {
 				PropertySlider("Render Scale", pt.RenderScale, 0.25f, 1.0f, "%.2f", "Resolution of the traced image");
 				PropertySlider("Moving Scale", pt.MovingScale, 0.25f, 1.0f, "%.2f", "Resolution while something moves: the temporal upsampling fills the rest");
 				PropertyCheckbox("Denoise", pt.Denoise, "Filters the image while it is noisy (moving camera, animated scenes)");
+				if (pt.Denoise) {
+					const char* guides[] = { "Color Only", "Albedo", "Albedo + Normal" };
+					PropertyDropdown("Denoise Guides", pt.DenoiseGuides, guides, 3,
+						"What keeps the filter from blurring detail. Albedo: textures stay sharp (the light is filtered without them). Normal: edges between faces stay sharp");
+				}
 				PropertyCheckbox("Progressive", pt.Progressive, "While nothing moves the samples add up until the image is exact");
 				if (pt.Progressive) PropertyInt("Max Samples", pt.MaxSamples, 8.0f, 16, 65536, "The image is finished with this many samples per pixel");
 				Settings::EndSection();

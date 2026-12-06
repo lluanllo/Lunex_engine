@@ -21,6 +21,7 @@ namespace Lunex {
 		float RenderScale = 1.0f;         // resolution of the traced image
 		float MovingScale = 0.75f;        // ...while something moves (temporal upsampling)
 		bool  Denoise = true;             // while the image is not converged
+		int   DenoiseGuides = 2;          // what keeps the filter from blurring detail: 0 color only, 1 albedo, 2 albedo + normal
 		bool  Progressive = true;         // accumulate while nothing moves
 		float ClampIndirect = 12.0f;      // fireflies (0 = off)
 		bool  TintedShadows = true;       // light goes straight through glass that throws no caustics (windows; every glass without Caustics)
@@ -85,7 +86,7 @@ namespace Lunex {
 
 	// Every field by name (project files, experiments)
 	#define LNX_PATH_TRACER_FIELDS(X) \
-		X(MaxBounces) X(RealtimeBounces) X(SamplesPerPixel) X(AdaptiveSamples) X(AdaptiveMax) X(MaxSamples) X(RenderScale) X(MovingScale) X(Denoise) X(Progressive) X(ClampIndirect) \
+		X(MaxBounces) X(RealtimeBounces) X(SamplesPerPixel) X(AdaptiveSamples) X(AdaptiveMax) X(MaxSamples) X(RenderScale) X(MovingScale) X(Denoise) X(DenoiseGuides) X(Progressive) X(ClampIndirect) \
 		X(TintedShadows) X(SunAngle) X(LightRadius) X(InvocationReorder) X(ReorderPolicy) X(SkipStillTlas) X(OpacityMicromaps) X(RefitLimit) X(RefineSlivers) X(SplitPaths) X(SplitBatch) X(SplitShare) X(SplitSeconds) X(SplitChain) X(SplitJobs) X(SplitOne) X(SplitWaves) X(SplitInline) X(TraversalProbe) X(DebugView) \
 		X(FilterTemporal) X(FilterReproject) X(FilterReject) X(FilterSpatial) X(FilterVariance) X(FilterTaa) X(FilterThrough) X(FilterDirect) X(CountRays) X(FilterDetail) \
 		X(FilterVersion) X(FilterWide) X(FilterPasses) X(StrictHistory) X(AntiLag) X(AntiLagThreshold) X(HistoryFrames) \

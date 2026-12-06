@@ -45,7 +45,7 @@ void main() {
 				vec3 rq = ray0 + F.RayDX.xyz * float(x) + F.RayDY.xyz * float(y);
 				e += abs(dot(rq, n) * inversesqrt(dot(rq, rq)) * abs(gq.y) - plane) * zScale;
 			}
-			float w = exp2(64.0 * log2(max(dot(n, filterNormal(gq.x)), 1e-4)) - 1.442695 * e);
+			float w = exp2(64.0 * log2(max(guideNormalDot(n, filterNormal(gq.x)), 1e-4)) - 1.442695 * e);
 			sum += vec4(gSun[k], 1.0) * w;
 		}
 	imageStore(uImg[IMG_SUNF], px, vec4(sum.a > 0.0 ? sum.rgb / sum.a : c, 1.0));

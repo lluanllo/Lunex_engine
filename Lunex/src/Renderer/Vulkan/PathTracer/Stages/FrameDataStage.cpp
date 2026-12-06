@@ -15,7 +15,8 @@ namespace Lunex::PathTrace::Stages {
 			return (cfg.TintedShadows ? kFlagTintedShadows : 0) | (in.EmissiveLighting ? 0 : kFlagNoEmissiveLight) |
 				(cfg.FilterTemporal ? 256 : 0) | (cfg.FilterReproject ? 512 : 0) | (cfg.FilterReject ? 1024 : 0) | (cfg.FilterSpatial ? 2048 : 0) | (cfg.FilterVariance ? 4096 : 0) |
 				(cfg.FilterTaa ? 8192 : 0) | (cfg.AntiLag ? 16384 : 0) | (cfg.StrictHistory ? 32768 : 0) | (p.UseCache ? 65536 : 0) | (cfg.CacheSkipShading ? 131072 : 0) |
-				(p.Caustics ? 262144 : 0) | (p.Through ? 524288 : 0) | (p.Direct ? 1048576 : 0) | (p.Reuse ? 2097152 : 0) | (useTree ? 4194304 : 0);
+				(p.Caustics ? 262144 : 0) | (p.Through ? 524288 : 0) | (p.Direct ? 1048576 : 0) | (p.Reuse ? 2097152 : 0) | (useTree ? 4194304 : 0) |
+				(cfg.DenoiseGuides < 2 ? kFlagGuideNoNormal : 0) | (cfg.DenoiseGuides < 1 ? kFlagGuideNoAlbedo : 0);
 		}
 	}
 
