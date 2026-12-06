@@ -290,6 +290,26 @@ namespace Lunex::VulkanScene {
 			d.Layout = MotionLayout;
 			TemporalPipe = CreatePipeline(d);
 		}
+		VkShaderModule motionVectorsFS = CompileModule(RasterShaderSource("post/upscale_motion.frag"), FS, "upscale_motion.frag");
+		if (motionVectorsFS) {
+			PipelineDesc d;
+			d.VS = m_PostVS; d.FS = motionVectorsFS;
+			d.Colors = { kVelocityFormat };
+			d.Layout = MotionLayout;
+			UpscaleMotionPipe = CreatePipeline(d);
+		}
+		VkShaderModule attributesFS = CompileModule(RasterShaderSource("post/upscale_attributes.frag"), FS, "upscale_attributes.frag");
+		if (attributesFS) {
+			PipelineDesc d;
+			d.VS = m_PostVS; d.FS = attributesFS;
+			d.Colors = { kEntityFormat, kVelocityFormat };
+			d.WriteEntity = true;
+			d.Depth = kDepthFormat;
+			d.DepthTest = true; d.DepthWrite = true;
+			d.DepthCompare = VK_COMPARE_OP_ALWAYS;
+			d.Layout = MotionLayout;
+			UpscaleAttributesPipe = CreatePipeline(d);
+		}
 		VkShaderModule fxaaFS = CompileModule(RasterShaderSource("post/fxaa.frag"), FS, "fxaa.frag");
 		if (fxaaFS) {
 			PipelineDesc d;
@@ -324,7 +344,7 @@ namespace Lunex::VulkanScene {
 			DestroyModule(vs);
 			DestroyModule(fs);
 		}
-		for (VkShaderModule m : { ssrFS, applyFS, giFS, flareFS, dofFS, motionFS, raysFS, taaFS, fxaaFS }) DestroyModule(m);
+		for (VkShaderModule m : { ssrFS, applyFS, giFS, flareFS, dofFS, motionFS, raysFS, taaFS, fxaaFS, motionVectorsFS, attributesFS }) DestroyModule(m);
 	}
 
 	VkPipeline ScenePipelines::Get2D(Kind2D kind, bool overlay, bool additive, bool depthTest, bool depthWrite) {

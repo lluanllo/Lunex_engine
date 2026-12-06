@@ -22,8 +22,9 @@ namespace Lunex::VulkanScene {
 		const VulkanRenderView& View;
 		VulkanSceneRenderer::Statistics& Stats;
 
-		uint32_t Width() const { return View.Width; }
-		uint32_t Height() const { return View.Height; }
+		// Size of the images the pass draws into: the scene's before the upscale, the view's after it
+		uint32_t Width() const { return Targets.Width; }
+		uint32_t Height() const { return Targets.Height; }
 		ScenePipelines& Pipelines() const { return Resources.Pipelines; }
 	};
 

@@ -1,0 +1,39 @@
+#include "stpch.h"
+#include "RenderResolution.h"
+
+#include "Renderer/Vulkan/SceneRenderer/SceneGpuTypes.h"
+#include "Renderer/PostProcess/PostProcessRenderer.h"
+
+#include <algorithm>
+#include <cmath>
+
+namespace Lunex::VulkanScene {
+
+	namespace {
+		constexpr int kAntiAliasingDlss = 3;
+		constexpr uint32_t kMinDlssSize = 32;
+	}
+
+	RenderResolution ChooseRenderResolution(const VulkanRenderView& view, bool pathTrace) {
+		RenderResolution res;
+		res.Width = view.Width;
+		res.Height = view.Height;
+		const PostProcessConfig& pp = PostProcessRenderer::GetConfig();
+		// Path traced views accumulate on their own; previews stay simple
+		const bool wanted = view.PostProcess && pp.AntiAliasing == kAntiAliasingDlss && !pathTrace && view.ViewID < kPreviewFirstView &&
+			view.Width >= kMinDlssSize && view.Height >= kMinDlssSize;
+		if (!wanted || !RHI::Vk::Ngx::IsDlssAvailable()) return res;
+		res.Dlss = true;
+		res.Quality = static_cast<RHI::Vk::Ngx::DlssQuality>(std::clamp(pp.DlssQuality, 0, 4));
+		uint32_t w = view.Width, h = view.Height;
+		if (RHI::Vk::Ngx::GetDlssRenderSize(view.Width, view.Height, res.Quality, w, h)) {
+			res.Width = std::clamp(w, 1u, view.Width);
+			res.Height = std::clamp(h, 1u, view.Height);
+		}
+		// NVIDIA's advice: 8 phases per output pixel area covered by one render pixel
+		const float scale = static_cast<float>(view.Width) / static_cast<float>(res.Width);
+		res.JitterPhases = std::max(8u, static_cast<uint32_t>(std::ceil(8.0f * scale * scale)));
+		return res;
+	}
+
+}

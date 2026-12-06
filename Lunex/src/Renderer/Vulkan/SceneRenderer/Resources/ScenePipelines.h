@@ -55,6 +55,7 @@ namespace Lunex::VulkanScene {
 		// ---- Post ----
 		VkPipeline BloomDownPipe = VK_NULL_HANDLE, BloomUpPipe = VK_NULL_HANDLE, CompositePipe = VK_NULL_HANDLE;
 		VkPipeline ToneMapPipe = VK_NULL_HANDLE, FxaaPipe = VK_NULL_HANDLE, TemporalPipe = VK_NULL_HANDLE;   // anti-aliasing
+		VkPipeline UpscaleMotionPipe = VK_NULL_HANDLE, UpscaleAttributesPipe = VK_NULL_HANDLE;              // upscaler inputs / outputs
 		VkPipeline SSRPipe = VK_NULL_HANDLE;
 		VkPipeline AddFilteredPipe = VK_NULL_HANDLE;   // 3x3 filtered add of a lower-resolution effect onto the HDR image
 		VkPipeline SSGIPipe = VK_NULL_HANDLE, SSGIApplyPipe = VK_NULL_HANDLE, FlarePipe = VK_NULL_HANDLE;

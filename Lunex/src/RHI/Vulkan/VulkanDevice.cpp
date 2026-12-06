@@ -2,6 +2,7 @@
 #include "VulkanDevice.h"
 #include "VulkanContext.h"
 #include "VulkanTexture.h"
+#include "Ngx/NgxRuntime.h"
 
 #include "Log/Log.h"
 
@@ -147,6 +148,7 @@ namespace Lunex::RHI::Vk {
 
 	bool VulkanRHIContext::Initialize() {
 		if (VulkanContext::IsActive()) return true;
+		Ngx::RequestExtensions();   // DLSS (nothing without the SDK)
 		if (!VulkanContext::Get().Init(m_Window)) return false;
 		LoadOpenGLStubs();
 		return true;

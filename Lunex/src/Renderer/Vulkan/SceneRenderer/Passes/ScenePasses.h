@@ -10,6 +10,7 @@
 #include "Renderer/Vulkan/SceneRenderer/Passes/PassContext.h"
 #include "Renderer/Vulkan/SceneRenderer/Shadows/ShadowLayout.h"
 #include "Renderer/Vulkan/SceneRenderer/Frame/Batches2D.h"
+#include "Renderer/Vulkan/SceneRenderer/Frame/RenderResolution.h"
 
 namespace Lunex::VulkanScene::Passes {
 
@@ -38,6 +39,10 @@ namespace Lunex::VulkanScene::Passes {
 	void Transparent(PassContext& pc, const std::vector<DrawItem>& transparent, const Packed2D& batches);
 	// 3'. Temporal anti-aliasing (`active`: raster view with TAA chosen; else the history is dropped)
 	void TemporalAA(PassContext& pc, const glm::mat4& viewProj, const glm::mat4& prevViewProj, bool active);
+	// 3''. DLSS (when `res` asks for it): the scene's jittered HDR image to the view's resolution,
+	// with the depth, entities and velocity rebuilt at that size; from here on the targets are
+	// the view's size (ViewTargets::SwapToOutput). `clipJitter`: the meshes' offset this frame
+	void Upscale(PassContext& pc, const glm::mat4& viewProj, const glm::mat4& prevViewProj, const RenderResolution& res, const glm::vec2& clipJitter);
 	// 3a. Light shafts of the sun through the sky (half resolution), added onto the HDR image
 	void GodRays(PassContext& pc, const SceneFrameData& data, const glm::mat4& viewProj);
 	// 3b. Depth of field (skipped when the path tracer already resolved the lens); the HDR image is readable after it
