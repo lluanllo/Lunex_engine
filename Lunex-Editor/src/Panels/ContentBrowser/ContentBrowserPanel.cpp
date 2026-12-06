@@ -390,7 +390,8 @@ namespace Lunex {
 			else LNX_LOG_WARN("Material editor not connected - cannot open {0}", path.filename().string());
 		}
 		else if (ext == ".lunex") {
-			LNX_LOG_INFO("Double-clicked scene: {0}", path.filename().string());
+			if (m_OnSceneOpen) m_OnSceneOpen(path);
+			else LNX_LOG_WARN("Scene opening not connected - cannot open {0}", path.filename().string());
 		}
 		else {
 			AssetFiles::OpenWithSystem(path);   // scripts open in the code editor of the system

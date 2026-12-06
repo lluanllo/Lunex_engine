@@ -210,6 +210,7 @@ namespace Lunex {
 			m_ContentBrowserPanel.InvalidateThumbnailDiskCache(path);
 		});
 
+		m_ContentBrowserPanel.SetOnSceneOpenCallback([this](const std::filesystem::path& path) { m_Scenes.Open(path); });
 		// Animations open on the selected entity
 		m_ContentBrowserPanel.SetOnAnimationOpenCallback([this](const std::filesystem::path& path) {
 			if (Entity selected = m_Selection.GetActive()) m_AnimationEditorPanel.SetSelectedEntity(selected);

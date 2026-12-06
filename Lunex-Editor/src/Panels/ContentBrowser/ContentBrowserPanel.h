@@ -51,6 +51,7 @@ namespace Lunex {
 
 		void SetOnAnimationOpenCallback(const OpenFn& callback) { m_OnAnimationOpen = callback; }
 		void SetOnMaterialOpenCallback(const OpenFn& callback) { m_OnMaterialOpen = callback; }
+		void SetOnSceneOpenCallback(const OpenFn& callback) { m_OnSceneOpen = callback; }
 
 		// Thumbnails
 		void InvalidateMaterialThumbnail(const std::filesystem::path& materialPath) { m_Thumbnails.InvalidateMaterial(materialPath); }
@@ -99,6 +100,7 @@ namespace Lunex {
 
 		OpenFn m_OnMaterialOpen;
 		OpenFn m_OnAnimationOpen;
+		OpenFn m_OnSceneOpen;
 
 		char m_SearchBuffer[256] = "";
 		std::filesystem::path m_MenuTarget;   // item of the open item menu
