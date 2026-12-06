@@ -41,7 +41,8 @@ namespace Lunex {
 
 		AddSpacing(SpacingValues::SM);
 		if (context.OnOpenWorldNodes && Button("Open World Nodes", ButtonVariant::Default, ButtonSize::Medium, Size(-1, 0)))
-			context.OnOpenWorldNodes();		Settings::EndSection();
+			context.OnOpenWorldNodes();
+		Settings::EndSection();
 	}
 
 	bool WorldPage::DrawBackground(Graph::NodeGraph& graph, Graph::Node& background) {
@@ -145,7 +146,8 @@ namespace Lunex {
 		else {
 			TextColored(Colors::Warning(), "No sun light in the scene");
 			TextWrapped("Add a Directional Light and enable 'Is Sun Light' to turn the sky with it.", TextVariant::Muted);
-		}		Settings::EndSection();
+		}
+		Settings::EndSection();
 	}
 
 }

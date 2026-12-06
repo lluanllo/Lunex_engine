@@ -13,7 +13,8 @@ namespace Lunex {
 		using namespace UI;
 		auto& config = RenderSystem::GetConfig();
 		if (Settings::BeginSection("Ambient Occlusion", false)) {
-			PropertyCheckbox("Enable SSAO", config.EnableSSAO, "Screen-Space Ambient Occlusion");			Settings::EndSection();
+			PropertyCheckbox("Enable SSAO", config.EnableSSAO, "Screen-Space Ambient Occlusion");
+			Settings::EndSection();
 		}
 
 		RasterSections::DrawEffects();

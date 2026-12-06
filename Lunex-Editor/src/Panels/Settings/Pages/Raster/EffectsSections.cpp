@@ -54,7 +54,8 @@ namespace Lunex::RasterSections {
 					"Number of downsample passes (more = smoother bloom, slightly slower)")) {
 					ppConfig.BloomMipLevels = static_cast<int>(mipLevelsF);
 				}
-			}				Settings::EndSection();
+			}
+				Settings::EndSection();
 			}
 			if (Settings::BeginSection("Vignette")) {
 			
@@ -77,7 +78,8 @@ namespace Lunex::RasterSections {
 					"Transition smoothness from center to edges")) {
 					renderConfig.VignetteSmoothness = ppConfig.VignetteSmoothness;
 				}
-			}				Settings::EndSection();
+			}
+				Settings::EndSection();
 			}
 			if (Settings::BeginSection("Chromatic Aberration")) {
 			
@@ -91,13 +93,15 @@ namespace Lunex::RasterSections {
 					"Amount of color channel separation")) {
 					renderConfig.ChromaticAberrationIntensity = ppConfig.ChromaticAberrationIntensity;
 				}
-			}				Settings::EndSection();
+			}
+				Settings::EndSection();
 			}
 			if (Settings::BeginSection("Emissive Lighting")) {
 				PropertyCheckbox("Emissive Materials Light the Scene", ppConfig.EmissiveLighting,
 					"Meshes with an emission shader illuminate their surroundings (no Light component needed)");
 				ppConfig.EmissiveLighting && PropertySlider("Intensity##EmissiveLight", ppConfig.EmissiveLightIntensity, 0.0f, 5.0f, "%.2f",
-					"Scale of the light received from emissive meshes");				Settings::EndSection();
+					"Scale of the light received from emissive meshes");
+				Settings::EndSection();
 			}
 			if (Settings::BeginSection("Global Illumination")) {
 				PropertyCheckbox("Enable SSGI", ppConfig.EnableSSGI, "Screen-space global illumination: light bounces between the visible surfaces");
@@ -108,7 +112,8 @@ namespace Lunex::RasterSections {
 					if (PropertySlider("Rays##SSGI", rays, 1.0f, 8.0f, "%.0f", "Rays per pixel and frame (quality vs. performance)")) {
 						ppConfig.SSGIRays = static_cast<int>(rays);
 					}
-				}				Settings::EndSection();
+				}
+				Settings::EndSection();
 			}
 			if (Settings::BeginSection("Lens Flare")) {
 				PropertyCheckbox("Enable Lens Flare", ppConfig.EnableLensFlare, "Ghosts, halo and streaks of the lights in view");
@@ -121,7 +126,8 @@ namespace Lunex::RasterSections {
 					PropertySlider("Halo Radius##Flare", ppConfig.LensFlareHalo, 0.0f, 1.0f, "%.2f", "Radius of the halo ring");
 					PropertySlider("Color Fringes##Flare", ppConfig.LensFlareDistortion, 0.0f, 10.0f, "%.1f", "Chromatic separation of ghosts and halo");
 					PropertySlider("Streaks##Flare", ppConfig.LensFlareStreaks, 0.0f, 2.0f, "%.2f", "Horizontal anamorphic streaks");
-				}				Settings::EndSection();
+				}
+				Settings::EndSection();
 			}
 			if (Settings::BeginSection("Screen-Space Reflections")) {
 
@@ -141,7 +147,8 @@ namespace Lunex::RasterSections {
 				}
 				PropertySlider("Max Roughness##SSR", ppConfig.SSRMaxRoughness, 0.05f, 1.0f, "%.2f",
 					"Surfaces rougher than this receive no SSR");
-			}				Settings::EndSection();
+			}
+				Settings::EndSection();
 			}
 		}
 	}

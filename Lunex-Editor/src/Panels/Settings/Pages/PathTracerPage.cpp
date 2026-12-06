@@ -27,7 +27,8 @@ namespace Lunex {
 				PropertySlider("Moving Scale", pt.MovingScale, 0.25f, 1.0f, "%.2f", "Resolution while something moves: the temporal upsampling fills the rest");
 				PropertyCheckbox("Denoise", pt.Denoise, "Filters the image while it is noisy (moving camera, animated scenes)");
 				PropertyCheckbox("Progressive", pt.Progressive, "While nothing moves the samples add up until the image is exact");
-				if (pt.Progressive) PropertyInt("Max Samples", pt.MaxSamples, 8.0f, 16, 65536, "The image is finished with this many samples per pixel");				Settings::EndSection();
+				if (pt.Progressive) PropertyInt("Max Samples", pt.MaxSamples, 8.0f, 16, 65536, "The image is finished with this many samples per pixel");
+				Settings::EndSection();
 			}
 			if (Settings::BeginSection("Radiance Cache")) {
 				PropertyCheckbox("Enabled##cache", pt.RadianceCache, "Paths end in the light already known for a surface: a fraction of the cost and any number of bounces, with a small error");
@@ -36,7 +37,8 @@ namespace Lunex {
 					PropertySlider("Cell Size", pt.CacheVoxelPixels, 4.0f, 96.0f, "%.0f px", "Size of the cells on screen");
 					PropertyInt("Min Samples", pt.CacheMinSamples, 0.5f, 1, 512, "Samples a cell needs before paths end in it");
 					PropertyInt("History##cache", pt.CacheHistory, 2.0f, 16, 4096, "Samples a cell remembers: shorter reacts faster");
-				}				Settings::EndSection();
+				}
+				Settings::EndSection();
 			}
 			if (Settings::BeginSection("Light")) {
 				PropertyCheckbox("Reuse Light Samples", pt.ReuseDirect, "Experimental (ReSTIR): light of emissive surfaces and the sky with the good samples of other frames and pixels. Less noise with many of them, some lag");
@@ -44,7 +46,8 @@ namespace Lunex {
 				PropertySlider("Sun Size", pt.SunAngle, 0.0f, 10.0f, "%.2f deg", "Angular size of directional lights: softness of their shadows");
 				PropertySlider("Light Radius", pt.LightRadius, 0.0f, 1.0f, "%.3f", "Size of point and spot lights: softness of their shadows");
 				PropertyFloat("Clamp Indirect", pt.ClampIndirect, 0.1f, 0.0f, 1000.0f, "Limits very bright bounced samples (fireflies). 0 = no limit");
-				PropertyCheckbox("Tinted Glass Shadows", pt.TintedShadows, "Light goes straight through windows and other thin glass, colored by it (through every glass when the caustics are off)");				Settings::EndSection();
+				PropertyCheckbox("Tinted Glass Shadows", pt.TintedShadows, "Light goes straight through windows and other thin glass, colored by it (through every glass when the caustics are off)");
+				Settings::EndSection();
 			}
 			if (Settings::BeginSection("Caustics")) {
 				PropertyCheckbox("Enabled##caustics", pt.Caustics, "Light focused by glass and polished metal: photons from the lights");
@@ -52,14 +55,16 @@ namespace Lunex {
 					PropertyInt("Photons", pt.CausticPhotons, 1000.0f, 1000, 2000000, "Per frame: more, sharper and cleaner");
 					PropertySlider("Radius##caustics", pt.CausticRadius, 0.5f, 16.0f, "%.1f px", "Sharpness on screen (wider when the photons are few). A still image sharpens by itself");
 					PropertySlider("Brightness Limit", pt.CausticLimit, 0.1f, 50.0f, "%.1f", "Sky and emissive surfaces brighter than this reach through glass as photons, the rest as ordinary paths");
-				}				Settings::EndSection();
+				}
+				Settings::EndSection();
 			}
 			if (Settings::BeginSection("Acceleration")) {
 				PropertyCheckbox("Split Paths", pt.SplitPaths, "First surfaces, bounces and what is left to shade in passes of their own. The image is the same");
 				PropertyCheckbox("Light Tree", pt.LightTree, "Emissive meshes are chosen by power and distance: less noise with lamps in many rooms");
 				PropertyCheckbox("Opacity Micromaps", pt.OpacityMicromaps, "Alpha tested surfaces: the opacity goes into the structure the rays go through (restart to remove them)");
 				PropertyCheckbox("Refine Thin Triangles", pt.RefineSlivers, "Long thin triangles are cut for the rays, the surface is the same (meshes loaded from now on)");
-				PropertyCheckbox("Measure Traversal", pt.TraversalProbe, "GPU time of the rays alone, in benchmarks (costs three more rays per pixel)");				Settings::EndSection();
+				PropertyCheckbox("Measure Traversal", pt.TraversalProbe, "GPU time of the rays alone, in benchmarks (costs three more rays per pixel)");
+				Settings::EndSection();
 			}
 			if (Settings::BeginSection("Debug")) {
 				std::vector<std::string> views(std::begin(PathTracerDebugViews), std::end(PathTracerDebugViews));
@@ -78,7 +83,8 @@ namespace Lunex {
 				PropertyCheckbox("Count Rays", pt.CountRays, "Ray statistics below (costs a little)");
 				PropertyCheckbox("Invocation Reordering", pt.InvocationReorder, "Groups rays by material before shading (NVIDIA RTX 40 and newer)");
 				const std::string status = RenderPipelineRegistry::Get(RenderEngineType::PathTracer)->GetStatus();
-				if (!status.empty()) TextWrapped(status.c_str(), TextVariant::Muted);				Settings::EndSection();
+				if (!status.empty()) TextWrapped(status.c_str(), TextVariant::Muted);
+				Settings::EndSection();
 			}
 		}
 

@@ -55,7 +55,8 @@ namespace Lunex {
 			if (Button("Zero-G", ButtonVariant::Outline)) {
 				config.Gravity = glm::vec3(0.0f, 0.0f, 0.0f);
 				configChanged = true;
-			}				Settings::EndSection();
+			}
+				Settings::EndSection();
 			}
 			if (Settings::BeginSection("Simulation")) {
 			
@@ -80,7 +81,8 @@ namespace Lunex {
 			if (PropertyFloat("Solver Iterations", solverIterF, 1.0f, 1.0f, 100.0f, "Higher = more stable stacking, slower")) {
 				config.SolverIterations = static_cast<int>(solverIterF);
 				configChanged = true;
-			}				Settings::EndSection();
+			}
+				Settings::EndSection();
 			}
 			if (Settings::BeginSection("Continuous Collision Detection")) {
 			
@@ -92,7 +94,8 @@ namespace Lunex {
 			if (PropertyFloat("Swept Sphere Radius", config.DefaultCcdSweptSphereRadius, 0.01f, 0.0f, 5.0f,
 				"Radius for CCD swept sphere test")) {
 				configChanged = true;
-			}				Settings::EndSection();
+			}
+				Settings::EndSection();
 			}
 			if (Settings::BeginSection("Debug")) {
 			
@@ -100,7 +103,8 @@ namespace Lunex {
 			if (PropertyCheckbox("Debug Draw", debugDraw, "Render physics debug wireframes")) {
 				config.EnableDebugDraw = debugDraw;
 				configChanged = true;
-			}				Settings::EndSection();
+			}
+				Settings::EndSection();
 			}
 			if (Settings::BeginSection("Statistics")) {
 			
@@ -111,7 +115,8 @@ namespace Lunex {
 				TextColored(Colors::TextSecondary(), "  Sim Steps (total): %d", physicsCore.GetSimulationSteps());
 			} else {
 				TextColored(Colors::TextMuted(), "  Physics not initialized");
-			}			Settings::EndSection();
+			}
+				Settings::EndSection();
 			}
 
 			if (configChanged) {
