@@ -2,7 +2,7 @@
 
 /**
  * @file PathTracerConfig.h
- * @brief Settings of the Lunex Path Tracer (per project, see ProjectConfig::PostProcessPreferences).
+ * @brief Settings of the Lunex Path Tracer (per project: the PathTracer group of the PostProcessPreferences section, Project/Settings/EngineSettings).
  */
 
 #include <string>

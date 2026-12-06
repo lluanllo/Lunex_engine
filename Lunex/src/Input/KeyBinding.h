@@ -97,6 +97,27 @@ namespace Lunex {
 			case Key::RightControl: return "RCtrl";
 			case Key::RightAlt: return "RAlt";
 			case Key::GraveAccent: return "`";
+			case Key::Semicolon: return ";";
+			case Key::Equal: return "=";
+			case Key::LeftBracket: return "[";
+			case Key::RightBracket: return "]";
+			case Key::Backslash: return "\\";
+			case Key::KP0: return "Num 0";
+			case Key::KP1: return "Num 1";
+			case Key::KP2: return "Num 2";
+			case Key::KP3: return "Num 3";
+			case Key::KP4: return "Num 4";
+			case Key::KP5: return "Num 5";
+			case Key::KP6: return "Num 6";
+			case Key::KP7: return "Num 7";
+			case Key::KP8: return "Num 8";
+			case Key::KP9: return "Num 9";
+			case Key::KPDecimal: return "Num .";
+			case Key::KPDivide: return "Num /";
+			case Key::KPMultiply: return "Num *";
+			case Key::KPSubtract: return "Num -";
+			case Key::KPAdd: return "Num +";
+			case Key::KPEnter: return "Num Enter";
 			default: return "Unknown";
 		}
 	}

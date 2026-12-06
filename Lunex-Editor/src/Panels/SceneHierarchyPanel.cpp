@@ -18,6 +18,8 @@
 #include <algorithm>
 #include <cctype>
 #include <string>
+#include "UI/Input/Shortcuts.h"
+#include "UI/Input/ShortcutScopes.h"
 
 namespace Lunex {
 
@@ -417,10 +419,9 @@ namespace Lunex {
 	}
 
 	void SceneHierarchyPanel::HandleShortcuts() {
-		if (!ImGui::IsWindowFocused(ImGuiFocusedFlags_RootAndChildWindows) || ImGui::GetIO().WantTextInput) return;
-		const ImGuiIO& io = ImGui::GetIO();
-		if (io.KeyCtrl && ImGui::IsKeyPressed(ImGuiKey_G, false)) m_Operations.GroupSelection();
-		if (io.KeyAlt && ImGui::IsKeyPressed(ImGuiKey_G, false)) {
+		Shortcuts::ActivateIfFocused(ShortcutScope::Hierarchy);
+		if (Shortcuts::Pressed("Hierarchy.Group")) m_Operations.GroupSelection();
+		if (Shortcuts::Pressed("Hierarchy.Ungroup")) {
 			Entity active = m_Selection.GetActive();
 			if (active && active.HasComponent<GroupComponent>()) m_Operations.Ungroup(active);
 		}

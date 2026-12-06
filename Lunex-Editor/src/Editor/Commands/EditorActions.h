@@ -2,9 +2,11 @@
 
 /**
  * @file EditorActions.h
- * @brief The named actions of the editor that keys are bound to (InputManager / Input
- * Settings): project and scene files, play, entity and content browser operations, gizmo
- * modes, Blender-style viewport keys (G / R / S, Shift+D, Alt+D, X, Shift+A) and debug toggles.
+ * @brief The named actions of the editor that key events run (InputManager / Input Settings),
+ * each with its scope and default keys: project and scene files, play, entity and content
+ * browser operations, gizmo modes, Blender-style viewport keys (G / R / S, Shift+D, Alt+D, X,
+ * Shift+A), the numpad views and debug toggles. Register also adds the panels' own shortcuts
+ * (Editor/Input/PanelShortcuts).
  */
 
 #include "Viewport/TransformGizmo.h"

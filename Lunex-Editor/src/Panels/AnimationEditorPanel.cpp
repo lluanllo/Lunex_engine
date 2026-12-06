@@ -6,6 +6,7 @@
 #include "Resources/Mesh/Model.h"
 #include "Project/Project.h"
 #include "Utils/PlatformUtils.h"
+#include "Editor/Undo/UndoDocuments.h"
 
 #include <imgui.h>
 #include <imgui_internal.h>
@@ -17,6 +18,8 @@
 #include <algorithm>
 #include <cmath>
 #include <functional>
+#include "UI/Input/Shortcuts.h"
+#include "UI/Input/ShortcutScopes.h"
 
 namespace Lunex {
 
@@ -395,6 +398,11 @@ namespace Lunex {
 
 	void AnimationEditorPanel::OnImGuiRender() {
 		if (!m_IsOpen) return;
+		// Keys and clip settings are under undo; the pose follows the restored clip
+		UndoDocuments::TrackAnimation(m_Asset, [this] {
+			m_PoseEdited = false;
+			if (HasValidTarget()) SamplePoseAtTime();
+		});
 
 		ImGui::SetNextWindowSize(ImVec2(980, 380), ImGuiCond_FirstUseEver);
 		if (!ImGui::Begin("Animation Editor", &m_IsOpen)) {
@@ -422,12 +430,11 @@ namespace Lunex {
 		DrawTimeline();
 		ImGui::EndChild();
 
-		// Shortcuts while the panel is focused
-		if (ImGui::IsWindowFocused(ImGuiFocusedFlags_RootAndChildWindows) && !ImGui::GetIO().WantTextInput) {
-			if (ImGui::IsKeyPressed(ImGuiKey_I, false)) KeySelected(AnimationKeyType::Both);
-			if (ImGui::IsKeyPressed(ImGuiKey_Delete, false)) DeleteSelectedKey();
-			if (ImGui::IsKeyPressed(ImGuiKey_Space, false)) m_Playing = !m_Playing;
-		}
+		// Keys while the panel has the focus (Input Settings > Animation Editor)
+		Shortcuts::ActivateIfFocused(ShortcutScope::AnimationEditor);
+		if (Shortcuts::Pressed("AnimationEditor.InsertKey")) KeySelected(AnimationKeyType::Both);
+		if (Shortcuts::Pressed("AnimationEditor.DeleteKey")) DeleteSelectedKey();
+		if (Shortcuts::Pressed("AnimationEditor.TogglePlay")) m_Playing = !m_Playing;
 
 		ImGui::End();
 		if (!m_IsOpen) ReleaseTarget();

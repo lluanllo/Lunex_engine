@@ -5,6 +5,7 @@
 #include "Project/Project.h"
 #include "Utils/PlatformUtils.h"
 #include "Log/Log.h"
+#include "Editor/Undo/UndoDocuments.h"
 
 #include "../UI/UICore.h"
 #include "../UI/Controls/UIProperty.h"
@@ -13,6 +14,8 @@
 
 #include <imgui.h>
 #include <imgui_internal.h>
+#include "UI/Input/Shortcuts.h"
+#include "UI/Input/ShortcutScopes.h"
 
 namespace Lunex {
 
@@ -96,10 +99,13 @@ namespace Lunex {
 		if (m_Focus > 0) { ImGui::SetNextWindowFocus(); m_Focus--; }
 		const std::string title = "Audio - " + m_Asset->Name + (m_Dirty ? " *" : "") + "###AudioEditor";
 		bool open = true;
+		UndoDocuments::TrackAudio(m_Asset, [this] {
+			if (m_IsAsset) m_Asset->Save();
+			m_Dirty = false;
+		});
 		if (ImGui::Begin(title.c_str(), &open)) {
-			if (ImGui::IsWindowFocused(ImGuiFocusedFlags_RootAndChildWindows) && !ImGui::GetIO().WantTextInput) {
-				if (ImGui::GetIO().KeyCtrl && ImGui::IsKeyPressed(ImGuiKey_S, false) && m_IsAsset) { m_Asset->Save(); m_Dirty = false; }
-			}
+			Shortcuts::ActivateIfFocused(ShortcutScope::AudioEditor);
+			if (Shortcuts::Pressed("AudioEditor.Save") && m_IsAsset) { m_Asset->Save(); m_Dirty = false; }
 			const bool playing = AudioEngine::IsPlaying(m_Voice);
 			if (UI::Button(playing ? "Stop" : "Play", UI::ButtonVariant::Primary, UI::ButtonSize::Medium, UI::Size(90.0f, 0.0f))) {
 				if (playing) AudioEngine::Stop(m_Voice, 0.02f);

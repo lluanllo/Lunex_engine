@@ -15,6 +15,7 @@
 
 #include "Editor/Scene/SceneSession.h"
 #include "Editor/Project/ProjectController.h"
+#include "Editor/Project/ProjectAutosave.h"
 #include "Editor/Project/ProjectThumbnailCapture.h"
 #include "Editor/Selection/EntitySelection.h"
 #include "Editor/Entities/EntityOperations.h"
@@ -103,6 +104,7 @@ namespace Lunex {
 		// ---- Scene, project, selection ----
 		SceneSession m_Scenes;
 		ProjectController m_Projects{ m_Scenes };
+		ProjectAutosave m_ProjectAutosave;
 		EntitySelection m_Selection;
 		EntityOperations m_EntityOperations{ m_Selection };
 

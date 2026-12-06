@@ -74,6 +74,9 @@ namespace Lunex {
 		// ---- Serialization ----
 		bool SaveToFile(const std::filesystem::path& path) override;
 		static Ref<AnimationAsset> LoadFromFile(const std::filesystem::path& path);
+		// Settings and tracks as saved in the file (undo, comparisons); FromText marks it edited
+		std::string ToText() const;
+		bool FromText(const std::string& text);
 
 		// Shared cache (reloads automatically when the file changes on disk)
 		static Ref<AnimationAsset> GetOrLoad(const std::filesystem::path& path);

@@ -1,6 +1,8 @@
 #include "stpch.h"
 #include "GrabTool.h"
 
+#include "UI/Input/Shortcuts.h"
+
 #include <imgui_node_editor.h>
 
 #include <algorithm>
@@ -12,9 +14,7 @@ namespace Lunex::UI {
 	using namespace Graph;
 
 	void GrabTool::TryStart(CanvasState& state) {
-		const ImGuiIO& io = ImGui::GetIO();
-		if (state.Grabbing || io.WantTextInput || !state.Hovered) return;
-		if (io.KeyCtrl || io.KeyShift || io.KeyAlt || !ImGui::IsKeyPressed(ImGuiKey_G, false)) return;
+		if (state.Grabbing || !state.Hovered || !Shortcuts::Pressed("NodeEditor.Grab")) return;
 
 		// The selection, unless the mouse is over another node (whose body may be all socket)
 		const ed::NodeId hovered = ed::GetHoveredNode();

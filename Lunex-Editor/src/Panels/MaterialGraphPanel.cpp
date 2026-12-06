@@ -3,7 +3,7 @@
 #include "UI/Controls/ValueSlider.h"
 
 #include "Panels/ContentBrowser/ContentBrowserPayload.h"
-#include "../Editor/Undo/UndoHistory.h"
+#include "../Editor/Undo/UndoDocuments.h"
 #include "Assets/Materials/MaterialGraph.h"
 #include "Assets/Materials/MaterialGraphCompiler.h"
 #include "Assets/Materials/MaterialExpressionNodes.h"
@@ -22,6 +22,8 @@
 #include <cstdlib>
 #include <fstream>
 #include <sstream>
+#include "UI/Input/Shortcuts.h"
+#include "UI/Input/ShortcutScopes.h"
 
 namespace Lunex {
 
@@ -123,7 +125,7 @@ namespace Lunex {
 
 	void MaterialGraphPanel::OnImGuiRender() {
 		if (!IsOpen()) return;
-		UndoHistory::Get().TrackGraph(m_Material->GetName(), m_Material->GetNodeGraph(), [this, weak = std::weak_ptr<MaterialAsset>(m_Material)] {
+		UndoDocuments::TrackGraph(m_Material->GetName(), m_Material->GetNodeGraph(), [this, weak = std::weak_ptr<MaterialAsset>(m_Material)] {
 			Ref<MaterialAsset> material = weak.lock();
 			if (!material) return;
 			const auto messages = material->RebuildGraph();
@@ -143,8 +145,8 @@ namespace Lunex {
 		const bool visible = ImGui::Begin(title.c_str(), &open, ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse | ImGuiWindowFlags_NoCollapse);
 		ImGui::PopStyleVar();
 		if (visible) {
-			if (ImGui::IsWindowFocused(ImGuiFocusedFlags_RootAndChildWindows) && ImGui::GetIO().KeyCtrl && ImGui::IsKeyPressed(ImGuiKey_S, false))
-				Save();
+			Shortcuts::ActivateIfFocused(ShortcutScope::MaterialEditor);
+			if (Shortcuts::Pressed("MaterialEditor.Save")) Save();
 
 			DrawToolbar();
 

@@ -198,30 +198,17 @@ namespace Lunex {
 			}
 			MouseRotate(delta);
 			
+			// Fly keys: remappable (Input Settings > Fly Camera); their scope is active while flying,
+			// so the viewport's own actions on the same keys stay quiet
+			inputMgr.ActivateScope(InputScope::FlyCamera);
 			float moveSpeed = 5.0f * ts;
-			
-			if (Input::IsKeyPressed(Key::LeftShift) || Input::IsKeyPressed(Key::RightShift)) {
-				moveSpeed *= 3.0f;
-			}
-			
-			if (Input::IsKeyPressed(Key::W)) {
-				m_Position += GetForwardDirection() * moveSpeed;
-			}
-			if (Input::IsKeyPressed(Key::S)) {
-				m_Position -= GetForwardDirection() * moveSpeed;
-			}
-			if (Input::IsKeyPressed(Key::A)) {
-				m_Position -= GetRightDirection() * moveSpeed;
-			}
-			if (Input::IsKeyPressed(Key::D)) {
-				m_Position += GetRightDirection() * moveSpeed;
-			}
-			if (Input::IsKeyPressed(Key::E)) {
-				m_Position += GetUpDirection() * moveSpeed;
-			}
-			if (Input::IsKeyPressed(Key::Q)) {
-				m_Position -= GetUpDirection() * moveSpeed;
-			}
+			if (inputMgr.IsActionDown("Camera.Faster")) moveSpeed *= 3.0f;
+			if (inputMgr.IsActionDown("Camera.MoveForward")) m_Position += GetForwardDirection() * moveSpeed;
+			if (inputMgr.IsActionDown("Camera.MoveBackward")) m_Position -= GetForwardDirection() * moveSpeed;
+			if (inputMgr.IsActionDown("Camera.MoveLeft")) m_Position -= GetRightDirection() * moveSpeed;
+			if (inputMgr.IsActionDown("Camera.MoveRight")) m_Position += GetRightDirection() * moveSpeed;
+			if (inputMgr.IsActionDown("Camera.MoveUp")) m_Position += GetUpDirection() * moveSpeed;
+			if (inputMgr.IsActionDown("Camera.MoveDown")) m_Position -= GetUpDirection() * moveSpeed;
 		}
 		else if (Input::IsMouseButtonPressed(Mouse::ButtonMiddle) && (m_IsPanning || m_AllowFlyCamera)) {
 			// The pan must start over the viewport (middle-drag in other panels, e.g. the node

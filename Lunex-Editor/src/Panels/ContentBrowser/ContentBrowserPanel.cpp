@@ -17,6 +17,8 @@
 #include <algorithm>
 #include <cctype>
 #include <sstream>
+#include "UI/Input/Shortcuts.h"
+#include "UI/Input/ShortcutScopes.h"
 
 namespace Lunex {
 
@@ -96,6 +98,7 @@ namespace Lunex {
 
 		// Clicking another panel drops the selection
 		const bool focused = ImGui::IsWindowFocused(ImGuiFocusedFlags_RootAndChildWindows);
+		if (focused) Shortcuts::Activate(ShortcutScope::ContentBrowser);
 		if (m_WasFocused && !focused && !ImGui::IsPopupOpen(nullptr, ImGuiPopupFlags_AnyPopupId)) m_Selection.Clear();
 		m_WasFocused = focused;
 

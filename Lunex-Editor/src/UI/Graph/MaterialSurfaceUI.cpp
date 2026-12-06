@@ -4,7 +4,7 @@
 
 #include "NodeGraphEditor.h"
 #include "Panels/ContentBrowser/ContentBrowserPayload.h"
-#include "../../Editor/Undo/UndoHistory.h"
+#include "../../Editor/Undo/UndoDocuments.h"
 #include "Assets/Materials/MaterialGraph.h"
 #include "Assets/Materials/MaterialExpressionNodes.h"
 #include "Renderer/Texture.h"
@@ -312,7 +312,7 @@ namespace Lunex::UI {
 		if (!material) return false;
 		std::shared_ptr<NodeGraph> graph = material->EnsureNodeGraph();
 		if (!graph) return false;
-		UndoHistory::Get().TrackGraph(material->GetName(), graph, [weak = std::weak_ptr<MaterialAsset>(material)] {
+		UndoDocuments::TrackGraph(material->GetName(), graph, [weak = std::weak_ptr<MaterialAsset>(material)] {
 			Ref<MaterialAsset> m = weak.lock();
 			if (!m) return;
 			m->RebuildGraph();
