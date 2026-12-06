@@ -1,17 +1,13 @@
-// Fragment: the sky (HDRI) behind the scene
+// Fragment: the sky (HDRI) behind the scene (lighting pass, depth test against the far plane)
 
 #include "../lib/common.glsl"
 
 layout(location = 0) in vec2 vNDC;
+// Drawn in the lighting pass, where the depth is still clear
 layout(location = 0) out vec4 oColor;
-layout(location = 1) out int oEntity;
-layout(location = 2) out vec4 oNormalRough;
-layout(location = 3) out vec4 oSpecular;
-layout(location = 4) out vec4 oAlbedo;
+layout(location = 1) out vec4 oSpecular;
 void main() {
-	oNormalRough = vec4(0.0);
 	oSpecular = vec4(0.0);
-	oAlbedo = vec4(0.0);
 	vec4 a = F.InvViewProj * vec4(vNDC, -1.0, 1.0);
 	vec4 b = F.InvViewProj * vec4(vNDC, 1.0, 1.0);
 	vec3 d = normalize(b.xyz / b.w - a.xyz / a.w);
@@ -25,5 +21,4 @@ void main() {
 	else c = mix(vec3(0.25, 0.22, 0.2), vec3(0.45, 0.6, 0.85), clamp(d.y * 0.5 + 0.5, 0.0, 1.0));
 	// Only the bright parts of the sky (the sun) are light sources for the bloom
 	oColor = vec4(c, smoothstep(6.0, 16.0, max(c.r, max(c.g, c.b))));
-	oEntity = -1;
 }

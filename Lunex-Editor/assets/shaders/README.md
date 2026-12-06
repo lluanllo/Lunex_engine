@@ -35,9 +35,11 @@ opengl/                      OpenGL renderer
   environment/               HDRI into a cube map, irradiance and specular prefilter (image based light)
   material/                  node previews of the material editor
 vulkan/
-  raster/                    Vulkan scene renderer (VulkanSceneRenderer)
-    lib/                     frame data and lights (common), surface lighting (shading)
-    mesh/  shadow/  scene/   meshes, depth only passes (shadows, selection mask), sky and fullscreen
+  raster/                    Vulkan scene renderer (VulkanSceneRenderer), deferred
+    lib/                     frame data and lights (common), surface lighting functions (shading),
+                             G-buffer layout and packing (gbuffer), material stage inputs/outputs (mesh_outputs)
+    mesh/  shadow/           meshes into the G-buffer, depth only passes (shadows, selection mask)
+    scene/                   deferred lighting pass, sky, fullscreen triangle
     material/                material graph begin / end, node previews
     post/  editor/  2d/      post-processing, editor overlays (grid, outline, wireframe), Renderer2D
   pathtracer/                Vulkan path tracer (VulkanPathTracer)

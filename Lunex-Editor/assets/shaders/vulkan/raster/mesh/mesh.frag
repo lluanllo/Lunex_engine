@@ -1,8 +1,9 @@
 // Fragment:
-// Classic PBR material (maps + parameters from the material asset)
+// Classic PBR material (maps + parameters from the material asset) into the G-buffer
 
 #include "../lib/common.glsl"
 #include "../lib/shading.glsl"
+#include "../lib/mesh_outputs.glsl"
 
 layout(set = 1, binding = 0) uniform sampler2D tAlbedo;
 layout(set = 1, binding = 1) uniform sampler2D tNormal;
@@ -37,14 +38,12 @@ void main() {
 	else if (m.Maps2.x != 0) ao = texture(tAO, uv).r;
 	metallic = clamp(metallic, 0.0, 1.0);
 	roughness = clamp(roughness, 0.045, 1.0);
-	gSubsurface = vec4(m.Subsurface.rgb, m.Extra.x);
 
-	vec3 V = ViewDir(vPos);
 	vec3 F0 = mix(vec3(0.08 * m.Params.w), albedo.rgb, metallic);
-	vec3 color = Shade(vPos, N, V, albedo.rgb, F0, metallic, roughness, ao);
 	vec3 emission = m.Emission.rgb;
 	if (m.Maps2.y != 0) emission *= pow(texture(tEmission, uv).rgb, vec3(2.2));
-	oColor = vec4(color + emission, LightFraction(emission, color + emission));
+	GSurface s = PlainSurface(albedo.rgb, metallic, N, roughness, F0, ao, emission);
+	s.Subsurface = vec4(m.Subsurface.rgb, m.Extra.x);
+	WriteGBuffer(s);
 	oEntity = P.Entity;
-	WriteSurface(N, V, F0, roughness, albedo.rgb, metallic);
 }

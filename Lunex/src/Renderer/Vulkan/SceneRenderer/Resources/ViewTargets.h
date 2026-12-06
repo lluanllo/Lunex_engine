@@ -28,8 +28,9 @@ namespace Lunex::VulkanScene {
 
 	struct ViewTargets {
 		Ref<VulkanTexture2D> HDR, Entity, Depth, Output, Mask, SceneColor;
-		Ref<VulkanTexture2D> NormalRough, Specular, SSR;   // opaque surface data + reflections
-		Ref<VulkanTexture2D> Albedo;                       // diffuse color + metallic
+		// G-buffer (shaders: lib/gbuffer.glsl) and what the lighting pass adds for the screen-space passes
+		Ref<VulkanTexture2D> Emission, NormalRough, Surface, Albedo, Lobes;
+		Ref<VulkanTexture2D> Specular, SSR;                // reflection weight (lighting pass), reflections
 		Ref<VulkanTexture2D> GITrace, GIHistory[2], GIFilter;   // screen-space GI (half resolution, on demand)
 		bool GIValid = false;
 		glm::mat4 GIPrevViewProj{ 1.0f };

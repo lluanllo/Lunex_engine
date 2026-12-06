@@ -4,6 +4,7 @@
 
 #include "../lib/common.glsl"
 #include "../lib/shading.glsl"
+#include "../lib/mesh_outputs.glsl"
 
 #define LNX_UV vUV
 #define LNX_POS vPos
