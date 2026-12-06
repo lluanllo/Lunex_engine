@@ -11,9 +11,8 @@ namespace Lunex::ScriptBindings {
 		// ---------------- Game services ----------------
 		static auto uiOf = [](const char* name) -> UIElementComponent* { return name && CurrentScene() ? UISystem::Find(*CurrentScene(), name) : nullptr; };
 		static auto jointOf = [](void* entity) -> JointComponent* {
-			if (!CurrentScene()) return nullptr;
-			Entity ent{ static_cast<entt::entity>(reinterpret_cast<uintptr_t>(entity)), CurrentScene() };
-			return ent.HasComponent<JointComponent>() ? &ent.GetComponent<JointComponent>() : nullptr;
+			Entity ent = EntityOf(entity);
+			return ent && ent.HasComponent<JointComponent>() ? &ent.GetComponent<JointComponent>() : nullptr;
 		};
 		services.UIWasClicked = [](const char* e) { auto* u = uiOf(e); return u && u->Clicked; };
 		services.UIWasChanged = [](const char* e) { auto* u = uiOf(e); return u && u->Changed; };
@@ -45,9 +44,8 @@ namespace Lunex::ScriptBindings {
 		services.JointBrokeThisFrame = [](void* e) { auto* j = jointOf(e); return j && j->BrokeThisFrame; };
 		services.BreakJoint = [](void* e) { if (auto* j = jointOf(e)) j->BreakRequested = true; };
 		services.SetClothWind = [](void* entity, const float* w) {
-			if (!CurrentScene() || !w) return;
-			Entity ent{ static_cast<entt::entity>(reinterpret_cast<uintptr_t>(entity)), CurrentScene() };
-			if (ent.HasComponent<ClothComponent>()) ent.GetComponent<ClothComponent>().Wind = { w[0], w[1], w[2] };
+			Entity ent = EntityOf(entity);
+			if (ent && w && ent.HasComponent<ClothComponent>()) ent.GetComponent<ClothComponent>().Wind = { w[0], w[1], w[2] };
 		};
 
 	}

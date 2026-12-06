@@ -7,7 +7,8 @@
  * calls the Bind functions.
  *
  * Scripts hold entities as opaque handles (void*): EntityOf turns one back into an Entity of
- * the scene the scripts run in, HandleOf the other way.
+ * the scene the scripts run in, HandleOf the other way. A handle is the entity's id + 1, so
+ * null always means "none" (the first entity of a scene has id 0).
  */
 
 #include "../../../../Lunex-ScriptCore/src/LunexScriptingAPI.h"

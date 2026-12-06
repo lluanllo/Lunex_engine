@@ -13,12 +13,12 @@ namespace Lunex::ScriptBindings {
 	Entity EntityOf(void* handle) {
 		Scene* scene = CurrentScene();
 		if (!handle || !scene) return {};
-		Entity entity{ static_cast<entt::entity>(reinterpret_cast<uintptr_t>(handle)), scene };
+		Entity entity{ static_cast<entt::entity>(reinterpret_cast<uintptr_t>(handle) - 1), scene };
 		return scene->IsEntityValid(entity) ? entity : Entity{};
 	}
 
 	void* HandleOf(entt::entity entity) {
-		return reinterpret_cast<void*>(static_cast<uintptr_t>(entity));
+		return reinterpret_cast<void*>(static_cast<uintptr_t>(entity) + 1);
 	}
 
 	int CopyText(const std::string& text, char* out, int size) {

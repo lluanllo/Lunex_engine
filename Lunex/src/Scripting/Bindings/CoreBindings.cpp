@@ -35,9 +35,7 @@ namespace Lunex::ScriptBindings {
 		// === ENTITY MANAGEMENT ===
 		context.CreateEntity = [](const char* name) -> void* {
 			if (!CurrentScene()) return nullptr;
-			Entity newEntity = CurrentScene()->CreateEntity(name);
-			auto entityHandle = (entt::entity)newEntity;
-			return reinterpret_cast<void*>(static_cast<uintptr_t>(entityHandle));
+			return HandleOf(CurrentScene()->CreateEntity(name));
 		};
 
 		context.DestroyEntity = [](void* entity) {
@@ -53,7 +51,7 @@ namespace Lunex::ScriptBindings {
 			for (auto e : view) {
 				Entity ent{ e, CurrentScene() };
 				if (ent.GetComponent<TagComponent>().Tag == name) {
-					return reinterpret_cast<void*>(static_cast<uintptr_t>(e));
+					return HandleOf(e);
 				}
 			}
 			return nullptr;

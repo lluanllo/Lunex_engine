@@ -201,7 +201,7 @@ namespace Lunex {
 				auto plugin = std::make_unique<ScriptPlugin>();
 
 				// Establecer CurrentEntity antes de cargar el script
-				m_EngineContext->CurrentEntity = reinterpret_cast<void*>(static_cast<uintptr_t>(entityHandle));
+				m_EngineContext->CurrentEntity = ScriptBindings::HandleOf(entityHandle);
 				ScriptBindings::State().LoadingScript = i;
 
 				// Load a private copy so the original DLL can be recompiled while playing
