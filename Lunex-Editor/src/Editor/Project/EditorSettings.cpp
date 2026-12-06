@@ -4,7 +4,6 @@
 #include "Editor/Preferences/OverlayPreferences.h"
 #include "Panels/ContentBrowser/ContentBrowserPanel.h"
 #include "Panels/GizmoSettingsPanel.h"
-#include "Panels/SettingsPanel.h"
 #include "Project/Settings/ProjectSettings.h"
 #include "Renderer/GridRenderer.h"
 #include "Renderer/Outline/OutlineRenderer.h"
@@ -38,7 +37,6 @@ namespace Lunex::EditorSettings {
 
 	void RegisterSections(const EditorSettingsTargets& targets) {
 		OverlayPreferences& overlays = targets.Overlays;
-		SettingsPanel& settings = targets.Settings;
 		GizmoSettingsPanel& gizmos = targets.Gizmos;
 
 		ProjectSettings::Register(SettingsSection("OutlinePreferences",
@@ -68,15 +66,11 @@ namespace Lunex::EditorSettings {
 			}));
 
 		ProjectSettings::Register(SettingsSection("ViewportOverlays",
-			[&settings](SettingsFieldVisitor& v) {
-				bool colliders2D = settings.GetShowPhysicsColliders();
-				bool colliders3D = settings.GetShowPhysics3DColliders();
-				v.Field("Colliders2D", colliders2D);
-				v.Field("Colliders3D", colliders3D);
-				settings.SetShowPhysicsColliders(colliders2D);
-				settings.SetShowPhysics3DColliders(colliders3D);
+			[&overlays](SettingsFieldVisitor& v) {
+				v.Field("Colliders2D", overlays.ShowColliders2D);
+				v.Field("Colliders3D", overlays.ShowColliders3D);
 			},
-			[&settings] { settings.SetShowPhysicsColliders(false); settings.SetShowPhysics3DColliders(false); }));
+			[&overlays] { overlays.ShowColliders2D = false; overlays.ShowColliders3D = false; }));
 	}
 
 }

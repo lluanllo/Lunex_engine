@@ -13,12 +13,10 @@ namespace Lunex {
 
 	struct OverlayPreferences;
 	struct ContentBrowserPreferences;
-	class SettingsPanel;
 	class GizmoSettingsPanel;
 
 	struct EditorSettingsTargets {
 		OverlayPreferences& Overlays;
-		SettingsPanel& Settings;         // collider overlays
 		GizmoSettingsPanel& Gizmos;      // pivot point, orientation
 		ContentBrowserPreferences& ContentBrowser;
 	};

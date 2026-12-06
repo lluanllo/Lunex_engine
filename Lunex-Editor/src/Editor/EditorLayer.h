@@ -36,7 +36,8 @@
 #include "Panels/AudioEditorPanel.h"
 #include "Panels/AnimationEditorPanel.h"
 #include "Panels/StatsPanel.h"
-#include "Panels/SettingsPanel.h"
+#include "Panels/Settings/SettingsPanel.h"
+#include "Panels/World/WorldNodesPanel.h"
 #include "Panels/ViewportPanel.h"
 #include "Panels/ToolbarPanel.h"
 #include "Panels/ConsolePanel.h"
@@ -135,6 +136,7 @@ namespace Lunex {
 		AudioEditorPanel m_AudioEditorPanel;
 		StatsPanel m_StatsPanel;
 		SettingsPanel m_SettingsPanel;
+		WorldNodesPanel m_WorldNodesPanel;
 		ConsolePanel m_ConsolePanel;
 		InputSettingsPanel m_InputSettingsPanel;
 		JobSystemPanel m_JobSystemPanel;

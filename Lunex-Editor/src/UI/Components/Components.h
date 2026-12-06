@@ -46,6 +46,7 @@
  * | DirectoryTree   | Hierarchical folder tree              |
  * | FileGrid        | Files and folders as cards or a list  |
  * | NavigationBar   | Back/forward/up, path, search, view   |
+ * | PropertyCard    | Collapsible card of properties editors|
  * | ComponentDrawer | ECS component section drawer          |
  */
 
@@ -75,4 +76,5 @@
 #include "Dialog.h"
 
 // ECS
+#include "PropertyCard.h"
 #include "ComponentDrawer.h"

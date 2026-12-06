@@ -1,0 +1,149 @@
+#include "stpch.h"
+#include "RasterSections.h"
+
+#include "Panels/Settings/SettingsSection.h"
+#include "UI/LunexUI.h"
+
+#include "Renderer/PostProcess/PostProcessRenderer.h"
+#include "Rendering/RenderSystem.h"
+
+namespace Lunex::RasterSections {
+
+	void DrawEffects() {
+		using namespace UI;
+		
+		{
+			auto& ppConfig = PostProcessRenderer::GetConfig();
+			auto& renderConfig = RenderSystem::GetConfig();
+			
+			if (!PostProcessRenderer::IsInitialized()) {
+				TextColored(Colors::Warning(), "Post-processing not initialized (requires Deferred Rendering)");
+				return;
+			}
+			
+			// ========================================
+			// BLOOM
+			// ========================================
+			if (Settings::BeginSection("Bloom")) {
+			
+			if (PropertyCheckbox("Enable Bloom", ppConfig.EnableBloom, "Enable bloom post-processing effect")) {
+				renderConfig.EnableBloom = ppConfig.EnableBloom;
+			}
+			
+			if (ppConfig.EnableBloom) {
+				const char* bloomSources[] = { "Everything bright", "Only lights" };
+				PropertyDropdown("Source", ppConfig.BloomSource, bloomSources, 2,
+					"Only lights: emissive materials, particles and the sun. Lit white walls do not glow");
+				if (PropertyFloat("Threshold", ppConfig.BloomThreshold, 0.05f, 0.0f, 5.0f,
+					"Brightness threshold for bloom extraction (lower = more glow)")) {
+					renderConfig.BloomThreshold = ppConfig.BloomThreshold;
+				}
+				
+				if (PropertyFloat("Intensity", ppConfig.BloomIntensity, 0.01f, 0.0f, 3.0f,
+					"Bloom contribution to the final image")) {
+					renderConfig.BloomIntensity = ppConfig.BloomIntensity;
+				}
+				
+				if (PropertyFloat("Radius", ppConfig.BloomRadius, 0.1f, 0.1f, 5.0f,
+					"Blur kernel spread (higher = wider glow)")) {
+					renderConfig.BloomRadius = ppConfig.BloomRadius;
+				}
+				
+				float mipLevelsF = static_cast<float>(ppConfig.BloomMipLevels);
+				if (PropertyFloat("Quality (Mip Levels)", mipLevelsF, 1.0f, 1.0f, 8.0f,
+					"Number of downsample passes (more = smoother bloom, slightly slower)")) {
+					ppConfig.BloomMipLevels = static_cast<int>(mipLevelsF);
+				}
+			}				Settings::EndSection();
+			}
+			if (Settings::BeginSection("Vignette")) {
+			
+			if (PropertyCheckbox("Enable Vignette", ppConfig.EnableVignette, "Enable vignette effect")) {
+				renderConfig.EnableVignette = ppConfig.EnableVignette;
+			}
+			
+			if (ppConfig.EnableVignette) {
+				if (PropertySlider("Intensity##Vignette", ppConfig.VignetteIntensity, 0.0f, 1.0f, "%.2f",
+					"How much the edges darken")) {
+					renderConfig.VignetteIntensity = ppConfig.VignetteIntensity;
+				}
+				
+				if (PropertySlider("Roundness", ppConfig.VignetteRoundness, 0.0f, 2.0f, "%.2f",
+					"Shape roundness (1.0 = circular, lower = more rectangular)")) {
+					renderConfig.VignetteRoundness = ppConfig.VignetteRoundness;
+				}
+				
+				if (PropertySlider("Smoothness", ppConfig.VignetteSmoothness, 0.01f, 1.0f, "%.2f",
+					"Transition smoothness from center to edges")) {
+					renderConfig.VignetteSmoothness = ppConfig.VignetteSmoothness;
+				}
+			}				Settings::EndSection();
+			}
+			if (Settings::BeginSection("Chromatic Aberration")) {
+			
+			if (PropertyCheckbox("Enable Chromatic Aberration", ppConfig.EnableChromaticAberration,
+				"Enable chromatic aberration effect")) {
+				renderConfig.EnableChromaticAberration = ppConfig.EnableChromaticAberration;
+			}
+			
+			if (ppConfig.EnableChromaticAberration) {
+				if (PropertyFloat("Intensity##ChromAb", ppConfig.ChromaticAberrationIntensity, 0.1f, 0.0f, 20.0f,
+					"Amount of color channel separation")) {
+					renderConfig.ChromaticAberrationIntensity = ppConfig.ChromaticAberrationIntensity;
+				}
+			}				Settings::EndSection();
+			}
+			if (Settings::BeginSection("Emissive Lighting")) {
+				PropertyCheckbox("Emissive Materials Light the Scene", ppConfig.EmissiveLighting,
+					"Meshes with an emission shader illuminate their surroundings (no Light component needed)");
+				ppConfig.EmissiveLighting && PropertySlider("Intensity##EmissiveLight", ppConfig.EmissiveLightIntensity, 0.0f, 5.0f, "%.2f",
+					"Scale of the light received from emissive meshes");				Settings::EndSection();
+			}
+			if (Settings::BeginSection("Global Illumination")) {
+				PropertyCheckbox("Enable SSGI", ppConfig.EnableSSGI, "Screen-space global illumination: light bounces between the visible surfaces");
+				if (ppConfig.EnableSSGI) {
+					PropertySlider("Intensity##SSGI", ppConfig.SSGIIntensity, 0.0f, 4.0f, "%.2f", "Strength of the bounced light");
+					PropertySlider("Radius##SSGI", ppConfig.SSGIRadius, 0.5f, 30.0f, "%.1f", "How far the bounced light reaches (world units)");
+					float rays = static_cast<float>(ppConfig.SSGIRays);
+					if (PropertySlider("Rays##SSGI", rays, 1.0f, 8.0f, "%.0f", "Rays per pixel and frame (quality vs. performance)")) {
+						ppConfig.SSGIRays = static_cast<int>(rays);
+					}
+				}				Settings::EndSection();
+			}
+			if (Settings::BeginSection("Lens Flare")) {
+				PropertyCheckbox("Enable Lens Flare", ppConfig.EnableLensFlare, "Ghosts, halo and streaks of the lights in view");
+				if (ppConfig.EnableLensFlare) {
+					PropertySlider("Intensity##Flare", ppConfig.LensFlareIntensity, 0.0f, 2.0f, "%.2f", "Strength of the flare");
+					float ghosts = static_cast<float>(ppConfig.LensFlareGhosts);
+					if (PropertySlider("Ghosts##Flare", ghosts, 0.0f, 12.0f, "%.0f", "Mirrored copies of the lights across the screen center")) {
+						ppConfig.LensFlareGhosts = static_cast<int>(ghosts);
+					}
+					PropertySlider("Halo Radius##Flare", ppConfig.LensFlareHalo, 0.0f, 1.0f, "%.2f", "Radius of the halo ring");
+					PropertySlider("Color Fringes##Flare", ppConfig.LensFlareDistortion, 0.0f, 10.0f, "%.1f", "Chromatic separation of ghosts and halo");
+					PropertySlider("Streaks##Flare", ppConfig.LensFlareStreaks, 0.0f, 2.0f, "%.2f", "Horizontal anamorphic streaks");
+				}				Settings::EndSection();
+			}
+			if (Settings::BeginSection("Screen-Space Reflections")) {
+
+			PropertyCheckbox("Enable SSR", ppConfig.EnableSSR, "Enable screen-space reflections");
+
+			if (ppConfig.EnableSSR) {
+				PropertySlider("Intensity##SSR", ppConfig.SSRIntensity, 0.0f, 2.0f, "%.2f",
+					"Strength of the reflections");
+				PropertyFloat("Max Distance##SSR", ppConfig.SSRMaxDistance, 0.5f, 1.0f, 200.0f,
+					"Maximum ray length in world units");
+				PropertySlider("Thickness##SSR", ppConfig.SSRThickness, 0.01f, 5.0f, "%.2f",
+					"Depth tolerance for a ray hit (higher = fewer gaps, more false hits)");
+				float steps = static_cast<float>(ppConfig.SSRMaxSteps);
+				if (PropertySlider("Steps##SSR", steps, 8.0f, 256.0f, "%.0f",
+					"Ray march steps (quality vs. performance)")) {
+					ppConfig.SSRMaxSteps = static_cast<int>(steps);
+				}
+				PropertySlider("Max Roughness##SSR", ppConfig.SSRMaxRoughness, 0.05f, 1.0f, "%.2f",
+					"Surfaces rougher than this receive no SSR");
+			}				Settings::EndSection();
+			}
+		}
+	}
+
+}

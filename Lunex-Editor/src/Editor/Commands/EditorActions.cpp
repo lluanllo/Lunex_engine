@@ -9,7 +9,7 @@
 #include "Panels/SceneHierarchyPanel.h"
 #include "Panels/ViewportPanel.h"
 #include "Panels/StatsPanel.h"
-#include "Panels/SettingsPanel.h"
+#include "Editor/Preferences/OverlayPreferences.h"
 #include "Panels/ConsolePanel.h"
 #include "Panels/InputSettingsPanel.h"
 #include "Scene/Camera/EditorCamera.h"
@@ -143,9 +143,9 @@ namespace Lunex::EditorActions {
 		void RegisterDebugActions(const EditorActionTargets& t) {
 			Add("Debug.ToggleStats", "Toggle stats panel", { { Key::F1 } }, [t] { t.Stats.Toggle(); });
 			Add("Debug.ToggleColliders", "Toggle collider visualization", { { Key::F3 } }, [t] {
-				const bool show = !t.Settings.GetShowPhysicsColliders();
-				t.Settings.SetShowPhysicsColliders(show);
-				t.Settings.SetShowPhysics3DColliders(show);
+				const bool show = !t.Overlays.ShowColliders2D;
+				t.Overlays.ShowColliders2D = show;
+				t.Overlays.ShowColliders3D = show;
 			});
 			Add("Debug.ToggleConsole", "Toggle console panel", { { Key::GraveAccent } }, [t] { t.Console.Toggle(); });
 			Add("Preferences.InputSettings", "Open input settings", { { Key::K, Ctrl } }, [t] { t.InputSettings.Open(); });

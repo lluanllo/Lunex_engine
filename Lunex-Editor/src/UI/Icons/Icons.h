@@ -27,6 +27,8 @@ namespace Lunex::UI {
 		// Entity types
 		EntityEmpty, EntityGroup, EntityCamera, EntitySun, EntityPointLight, EntitySpotLight, EntityMesh,
 		EntitySkinnedMesh, EntitySprite, EntityParticles, EntityEnvironment,
+		// Settings pages
+		Render, RayTracing, Raster, Physics,
 	};
 
 	// Draws `icon` in the square [pos, pos + size]

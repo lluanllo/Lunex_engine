@@ -276,6 +276,31 @@ namespace Lunex::UI {
 				dl->AddBezierQuadratic(p.P(0.5f, 0.08f), p.P(0.22f, 0.5f), p.P(0.5f, 0.92f), c, p.T);
 				dl->AddBezierQuadratic(p.P(0.5f, 0.08f), p.P(0.78f, 0.5f), p.P(0.5f, 0.92f), c, p.T);
 				break;
+			// ---------------- Settings pages ----------------
+			case Icon::Render:   // camera back
+				p.Frame(0.08f, 0.26f, 0.66f, 0.76f, 0.08f);
+				p.Tri(0.66f, 0.51f, 0.92f, 0.3f, 0.92f, 0.72f);
+				p.Disc(0.37f, 0.51f, 0.1f);
+				break;
+			case Icon::RayTracing: {   // ray bouncing off a surface towards a light
+				p.Line(0.06f, 0.9f, 0.94f, 0.9f);
+				p.Line(0.12f, 0.2f, 0.45f, 0.86f);
+				p.Line(0.45f, 0.86f, 0.74f, 0.32f);
+				p.Disc(0.8f, 0.2f, 0.11f);
+				p.Head(0.45f, 0.86f, std::atan2(0.66f, 0.33f), 0.16f);
+				break;
+			}
+			case Icon::Raster:   // triangle over pixel grid
+				for (int i = 0; i < 4; i++) {
+					p.Line(0.08f, 0.2f + i * 0.22f, 0.92f, 0.2f + i * 0.22f);
+				}
+				p.DL->AddTriangleFilled(p.P(0.5f, 0.1f), p.P(0.1f, 0.9f), p.P(0.9f, 0.9f), WithAlpha(c, 0xAA));
+				break;
+			case Icon::Physics:   // orbit
+				p.Ring(0.5f, 0.5f, 0.17f);
+				dl->AddEllipse(p.P(0.5f, 0.5f), ImVec2(0.44f * p.S, 0.2f * p.S), c, -0.5f, 0, p.T);
+				p.Disc(0.86f, 0.3f, 0.09f);
+				break;
 			case Icon::EntityEmpty:
 			default:
 				p.Line(0.5f, 0.08f, 0.5f, 0.92f);
