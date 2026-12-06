@@ -301,6 +301,48 @@ namespace Lunex::UI {
 				dl->AddEllipse(p.P(0.5f, 0.5f), ImVec2(0.44f * p.S, 0.2f * p.S), c, -0.5f, 0, p.T);
 				p.Disc(0.86f, 0.3f, 0.09f);
 				break;
+
+			// ---------------- Editing ----------------
+			case Icon::Duplicate:   // two sheets
+				p.Frame(0.14f, 0.14f, 0.62f, 0.62f, 0.06f);
+				p.Rect(0.38f, 0.38f, 0.86f, 0.86f, 0.06f);
+				break;
+			case Icon::Link:   // two chain links
+				dl->AddEllipse(p.P(0.36f, 0.5f), ImVec2(0.24f * p.S, 0.14f * p.S), c, 0.0f, 0, p.T);
+				dl->AddEllipse(p.P(0.64f, 0.5f), ImVec2(0.24f * p.S, 0.14f * p.S), c, 0.0f, 0, p.T);
+				break;
+			case Icon::Trash:
+				p.Rect(0.16f, 0.2f, 0.84f, 0.28f, 0.02f);
+				p.Rect(0.4f, 0.1f, 0.6f, 0.2f, 0.02f);
+				p.DL->AddQuadFilled(p.P(0.22f, 0.32f), p.P(0.78f, 0.32f), p.P(0.72f, 0.9f), p.P(0.28f, 0.9f), c);
+				break;
+			case Icon::Pencil:
+				p.DL->AddQuadFilled(p.P(0.62f, 0.14f), p.P(0.86f, 0.38f), p.P(0.38f, 0.86f), p.P(0.14f, 0.62f), c);
+				p.Tri(0.14f, 0.62f, 0.38f, 0.86f, 0.08f, 0.92f);
+				break;
+			case Icon::Frame:   // corners around a dot
+				for (int i = 0; i < 4; i++) {
+					const float x = i % 2 ? 0.86f : 0.14f, y = i / 2 ? 0.86f : 0.14f;
+					const float dx = i % 2 ? -0.24f : 0.24f, dy = i / 2 ? -0.24f : 0.24f;
+					p.Line(x, y, x + dx, y);
+					p.Line(x, y, x, y + dy);
+				}
+				p.Disc(0.5f, 0.5f, 0.1f);
+				break;
+			case Icon::Hierarchy:   // parent over two children
+				p.Rect(0.36f, 0.1f, 0.64f, 0.34f, 0.04f);
+				p.Rect(0.08f, 0.66f, 0.36f, 0.9f, 0.04f);
+				p.Rect(0.64f, 0.66f, 0.92f, 0.9f, 0.04f);
+				p.Line(0.5f, 0.34f, 0.5f, 0.5f);
+				p.Line(0.22f, 0.5f, 0.78f, 0.5f);
+				p.Line(0.22f, 0.5f, 0.22f, 0.66f);
+				p.Line(0.78f, 0.5f, 0.78f, 0.66f);
+				break;
+			case Icon::Child:   // elbow to a new node
+				p.Line(0.24f, 0.12f, 0.24f, 0.62f);
+				p.Line(0.24f, 0.62f, 0.5f, 0.62f);
+				p.Rect(0.5f, 0.46f, 0.82f, 0.78f, 0.05f);
+				break;
 			case Icon::EntityEmpty:
 			default:
 				p.Line(0.5f, 0.08f, 0.5f, 0.92f);

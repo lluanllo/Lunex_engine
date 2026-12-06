@@ -29,6 +29,8 @@ namespace Lunex::UI {
 		EntitySkinnedMesh, EntitySprite, EntityParticles, EntityEnvironment,
 		// Settings pages
 		Render, RayTracing, Raster, Physics,
+		// Editing (context menus)
+		Duplicate, Link, Trash, Pencil, Frame, Hierarchy, Child,
 	};
 
 	// Draws `icon` in the square [pos, pos + size]
