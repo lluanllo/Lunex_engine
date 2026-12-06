@@ -81,8 +81,7 @@ namespace Lunex {
 			if (e.ImagePath.empty()) return nullptr;
 			if (e.LoadedImage != e.ImagePath) {
 				e.LoadedImage = e.ImagePath;
-				std::filesystem::path path(e.ImagePath);
-				if (path.is_relative() && Project::GetActive()) path = Project::GetActiveAssetDirectory() / path;
+				const std::filesystem::path path = Project::ResolveAssetPath(e.ImagePath);
 				e.RuntimeImage = std::filesystem::exists(path) ? Texture2D::Create(path.string()) : nullptr;
 			}
 			return e.RuntimeImage && e.RuntimeImage->IsLoaded() ? e.RuntimeImage.get() : nullptr;

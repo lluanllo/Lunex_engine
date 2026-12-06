@@ -35,11 +35,6 @@ namespace Lunex::Inspectors {
 		ComponentDrawer::Draw<BlueprintComponent>("Blueprint", entity, [entity](auto& component) mutable {
 			ComponentDrawer::BeginIndent();
 			{
-				auto resolve = [](const std::string& stored) {
-					std::filesystem::path p(stored);
-					if (p.is_relative() && Project::GetActive()) p = Project::GetActiveAssetDirectory() / p;
-					return p;
-				};
 				if (component.BlueprintPath.empty()) {
 					TextWrapped("Script this entity with nodes (events, flow, transform, physics, materials, particles...).", TextVariant::Muted);
 					if (ButtonBlock("Create Blueprint", ButtonVariant::Primary)) {
@@ -57,12 +52,12 @@ namespace Lunex::Inspectors {
 				else {
 					TextStyled(std::filesystem::path(component.BlueprintPath).filename().string(), TextVariant::Primary);
 					if (ButtonBlock("Edit Blueprint", ButtonVariant::Primary)) {
-						if (auto* editor = BlueprintEditorPanel::Get()) editor->Open(resolve(component.BlueprintPath));
+						if (auto* editor = BlueprintEditorPanel::Get()) editor->Open(Project::ResolveAssetPath(component.BlueprintPath));
 					}
 					if (Button("Remove Blueprint", ButtonVariant::Default, ButtonSize::Small)) component.BlueprintPath.clear();
 
 					// Exposed variables
-					if (auto asset = component.BlueprintPath.empty() ? nullptr : Blueprint::BlueprintAsset::GetOrLoad(resolve(component.BlueprintPath))) {
+					if (auto asset = component.BlueprintPath.empty() ? nullptr : Blueprint::BlueprintAsset::GetOrLoad(Project::ResolveAssetPath(component.BlueprintPath))) {
 						bool header = false;
 						for (const auto& v : asset->Variables) {
 							if (!v.Exposed) continue;

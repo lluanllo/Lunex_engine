@@ -56,9 +56,7 @@ namespace Lunex {
 				if (index < static_cast<int>(clips.size())) return clips[index].get();
 				int assetIndex = index - static_cast<int>(clips.size());
 				if (assetIndex >= static_cast<int>(animator.AnimationAssets.size())) return nullptr;
-				std::filesystem::path p = animator.AnimationAssets[assetIndex];
-				if (p.is_relative() && Project::GetActive()) p = Project::GetActiveAssetDirectory() / p;
-				auto asset = AnimationAsset::GetOrLoad(p);
+				auto asset = AnimationAsset::GetOrLoad(Project::ResolveAssetPath(animator.AnimationAssets[assetIndex]));
 				return asset ? asset->GetClip(skel) : nullptr;
 			};
 			const int clipCount = static_cast<int>(clips.size() + animator.AnimationAssets.size());

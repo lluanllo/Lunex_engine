@@ -20,11 +20,6 @@
 namespace Lunex::Blueprint::Detail {
 
 	namespace {
-		std::filesystem::path AssetPath(const std::string& stored) {
-			std::filesystem::path p(stored);
-			if (p.is_relative() && Project::GetActive()) p = Project::GetActiveAssetDirectory() / p;
-			return p;
-		}
 		glm::vec3 WorldPosition(Exec& x, Entity e) { return e ? glm::vec3(x.SceneRef->GetWorldTransform(e)[3]) : glm::vec3(0.0f); }
 		Instance* RunningOn(Entity e) {
 			return e && e.HasComponent<BlueprintComponent>() && e.GetComponent<BlueprintComponent>().Runtime
@@ -232,7 +227,7 @@ namespace Lunex::Blueprint::Detail {
 		action("BP.SpawnPrefab", "Spawn Prefab", "Entity", 200.0f, { Str("Prefab", "Prefabs/Enemy.luprefab"), P("Position", PinType::Vec3), P("Rotation", PinType::Vec3) }, { P("Entity", PinType::Entity) },
 			[](Exec& x, const Node& n) {
 				static std::unordered_map<std::string, Ref<Prefab>> s_Cache;
-				const std::string path = AssetPath(x.S(n, "Prefab")).string();
+				const std::string path = Project::ResolveAssetPath(x.S(n, "Prefab")).string();
 				auto& prefab = s_Cache[path];
 				if (!prefab) prefab = Prefab::LoadFromFile(path);
 				Entity e;
@@ -453,7 +448,7 @@ namespace Lunex::Blueprint::Detail {
 			if (auto* c = Get<CameraComponent>(x.E(n))) { c->DepthOfField = x.B(n, "Enabled"); c->FocusDistance = x.F(n, "Focus Distance"); c->FStop = x.F(n, "F-Stop"); }
 		});
 		action("BP.SetFOV", "Set Camera FOV", "Rendering", 170.0f, { Target(), PF("FOV", 60.0f, 1.0f, 170.0f) }, {}, [](Exec& x, const Node& n) { if (auto* c = Get<CameraComponent>(x.E(n))) c->Camera.SetPerspectiveVerticalFOV(glm::radians(x.F(n, "FOV"))); });
-		action("BP.SetMaterial", "Set Material", "Material", 190.0f, { Target(), Str("Material", "Materials/New.lumat") }, {}, [](Exec& x, const Node& n) { if (auto* m = Get<MaterialComponent>(x.E(n))) m->SetMaterialAsset(AssetPath(x.S(n, "Material"))); });
+		action("BP.SetMaterial", "Set Material", "Material", 190.0f, { Target(), Str("Material", "Materials/New.lumat") }, {}, [](Exec& x, const Node& n) { if (auto* m = Get<MaterialComponent>(x.E(n))) m->SetMaterialAsset(Project::ResolveAssetPath(x.S(n, "Material"))); });
 		action("BP.SetEmission", "Set Emission", "Material", 180.0f, { Target(), P("Color", PinType::Color, glm::vec4(1.0f)), PF("Strength", 1.0f) }, {}, [](Exec& x, const Node& n) {
 			if (auto* m = UniqueMaterial(x.E(n))) {
 				m->SetEmissionColor(glm::vec3(x.C(n, "Color")), true);

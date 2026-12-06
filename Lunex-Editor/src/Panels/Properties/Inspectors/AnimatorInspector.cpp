@@ -48,16 +48,11 @@ namespace Lunex::Inspectors {
 			ComponentDrawer::BeginIndent();
 
 			// Combined list: model clips, then authored .luanim clips
-			auto resolveAsset = [](const std::string& stored) {
-				std::filesystem::path p(stored);
-				if (p.is_relative() && Project::GetActive()) p = Project::GetActiveAssetDirectory() / p;
-				return p;
-			};
 			std::vector<std::string> names;
 			std::vector<float> durations;
 			for (const auto& clip : clips) { names.push_back(clip->Name); durations.push_back(clip->GetDurationSeconds()); }
 			for (const auto& stored : component.AnimationAssets) {
-				auto asset = AnimationAsset::GetOrLoad(resolveAsset(stored));
+				auto asset = AnimationAsset::GetOrLoad(Project::ResolveAssetPath(stored));
 				names.push_back(std::filesystem::path(stored).stem().string() + " (.luanim)");
 				durations.push_back(asset ? asset->Duration : 0.0f);
 			}

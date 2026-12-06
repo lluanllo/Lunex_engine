@@ -13,13 +13,6 @@
 
 namespace Lunex {
 
-	namespace {
-		std::filesystem::path Resolve(const std::string& stored) {
-			std::filesystem::path p(stored);
-			if (p.is_relative() && Project::GetActive()) p = Project::GetActiveAssetDirectory() / p;
-			return p;
-		}
-	}
 
 	void BlueprintSystem::OnRuntimeStart(SceneMode mode) {
 		if (!IsActiveInMode(mode) || !m_Context || !m_Context->Registry) return;
@@ -34,7 +27,7 @@ namespace Lunex {
 		for (auto e : owners) {
 			if (!m_Context->Registry->valid(e)) continue;
 			auto& sc = m_Context->Registry->get<BlueprintComponent>(e);
-			auto asset = Blueprint::BlueprintAsset::GetOrLoad(Resolve(sc.BlueprintPath));
+			auto asset = Blueprint::BlueprintAsset::GetOrLoad(Project::ResolveAssetPath(sc.BlueprintPath));
 			if (!asset) { LNX_LOG_WARN("Blueprint not found: {0}", sc.BlueprintPath); continue; }
 			auto instance = std::make_shared<Blueprint::Instance>(asset);
 			sc.Runtime = instance;
@@ -79,7 +72,7 @@ namespace Lunex {
 		for (auto e : fresh) {
 			if (!m_Context->Registry->valid(e)) continue;
 			auto& bc = m_Context->Registry->get<BlueprintComponent>(e);
-			auto asset = Blueprint::BlueprintAsset::GetOrLoad(Resolve(bc.BlueprintPath));
+			auto asset = Blueprint::BlueprintAsset::GetOrLoad(Project::ResolveAssetPath(bc.BlueprintPath));
 			if (!asset) { LNX_LOG_WARN("Blueprint not found: {0}", bc.BlueprintPath); bc.BlueprintPath.clear(); continue; }
 			auto instance = std::make_shared<Blueprint::Instance>(asset);
 			bc.Runtime = instance;

@@ -51,12 +51,6 @@ namespace Lunex {
 			}
 			return p;
 		}
-
-		std::filesystem::path ResolveAssetPath(const std::string& stored) {
-			std::filesystem::path p(stored);
-			if (p.is_relative() && Project::GetActive()) p = Project::GetActiveAssetDirectory() / p;
-			return p;
-		}
 	}
 
 	// ============================================================================
@@ -171,7 +165,7 @@ namespace Lunex {
 			const int modelClips = static_cast<int>(m_Entity.GetComponent<MeshComponent>().MeshModel->GetAnimations().size());
 			const int assetIndex = animator->ClipIndex - modelClips;
 			if (assetIndex >= 0 && assetIndex < static_cast<int>(animator->AnimationAssets.size()))
-				OpenAsset(ResolveAssetPath(animator->AnimationAssets[assetIndex]));
+				OpenAsset(Project::ResolveAssetPath(animator->AnimationAssets[assetIndex]));
 		}
 
 		if (m_Playing && m_Asset) {
@@ -245,7 +239,7 @@ namespace Lunex {
 		for (size_t i = 0; i < animator->AnimationAssets.size(); i++) {
 			std::error_code ec;
 			if (animator->AnimationAssets[i] == stored ||
-				std::filesystem::equivalent(ResolveAssetPath(animator->AnimationAssets[i]), m_AssetPath, ec)) {
+				std::filesystem::equivalent(Project::ResolveAssetPath(animator->AnimationAssets[i]), m_AssetPath, ec)) {
 				index = static_cast<int>(i);
 				break;
 			}
@@ -457,7 +451,7 @@ namespace Lunex {
 		std::string current = m_AssetPath.empty() ? "(no clip)" : m_AssetPath.stem().string();
 		if (ImGui::BeginCombo("##Clip", current.c_str())) {
 			for (const auto& stored : animator->AnimationAssets) {
-				auto path = ResolveAssetPath(stored);
+				auto path = Project::ResolveAssetPath(stored);
 				if (ImGui::Selectable(path.stem().string().c_str(), path == m_AssetPath)) OpenAsset(path);
 			}
 			ImGui::EndCombo();
