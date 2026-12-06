@@ -25,12 +25,15 @@ namespace Lunex {
 			return w ? w->GetDynamicsWorld() : nullptr;
 		}
 
+		// What the capsule meets: neither itself nor the other parts of its entity (the bones of its ragdoll)
+		bool Foreign(const btCollisionObject* o, const btCollisionObject* self) { return o != self && !BodyOwner::Same(o, self); }
+
 		struct SweepHit : btCollisionWorld::ClosestConvexResultCallback {
 			const btCollisionObject* Self;
 			SweepHit(const btVector3& from, const btVector3& to, const btCollisionObject* self) : ClosestConvexResultCallback(from, to), Self(self) {}
 			bool needsCollision(btBroadphaseProxy* proxy) const override {
 				auto* o = static_cast<btCollisionObject*>(proxy->m_clientObject);
-				return o != Self && o->hasContactResponse() && ClosestConvexResultCallback::needsCollision(proxy);
+				return Foreign(o, Self) && o->hasContactResponse() && ClosestConvexResultCallback::needsCollision(proxy);
 			}
 			btScalar addSingleResult(btCollisionWorld::LocalConvexResult& r, bool worldNormal) override {
 				// (surfaces that the capsule is already leaving do not stop it)
@@ -69,7 +72,7 @@ namespace Lunex {
 			float Deepest = 0.0f;
 			bool needsCollision(btBroadphaseProxy* proxy) const override {
 				auto* o = static_cast<btCollisionObject*>(proxy->m_clientObject);
-				return o != Self && o->hasContactResponse() && ContactResultCallback::needsCollision(proxy);
+				return Foreign(o, Self) && o->hasContactResponse() && ContactResultCallback::needsCollision(proxy);
 			}
 			btScalar addSingleResult(btManifoldPoint& p, const btCollisionObjectWrapper* a, int, int, const btCollisionObjectWrapper*, int, int) override {
 				const float depth = -p.getDistance();
@@ -95,9 +98,15 @@ namespace Lunex {
 	static bool EdgeNormal(const btCollisionObject* self, const Touch& t, float highest, glm::vec3& normal) {
 		glm::vec3 in(-t.Normal.x, 0.0f, -t.Normal.z);
 		in = glm::dot(in, in) > 1e-8f ? glm::normalize(in) * 0.04f : glm::vec3(0.0f);
-		btCollisionWorld::ClosestRayResultCallback ray(Bt(t.Point + in + glm::vec3(0.0f, 0.06f, 0.0f)), Bt(t.Point + in - glm::vec3(0.0f, 0.1f, 0.0f)));
+		struct Ray : btCollisionWorld::ClosestRayResultCallback {
+			const btCollisionObject* Self;
+			Ray(const btVector3& from, const btVector3& to, const btCollisionObject* self) : ClosestRayResultCallback(from, to), Self(self) {}
+			bool needsCollision(btBroadphaseProxy* proxy) const override {
+				return Foreign(static_cast<btCollisionObject*>(proxy->m_clientObject), Self) && ClosestRayResultCallback::needsCollision(proxy);
+			}
+		} ray(Bt(t.Point + in + glm::vec3(0.0f, 0.06f, 0.0f)), Bt(t.Point + in - glm::vec3(0.0f, 0.1f, 0.0f)), self);
 		World()->rayTest(ray.m_rayFromWorld, ray.m_rayToWorld, ray);
-		if (!ray.hasHit() || ray.m_collisionObject == self || ray.m_hitPointWorld.y() > highest) return false;
+		if (!ray.hasHit() || ray.m_hitPointWorld.y() > highest) return false;
 		normal = Glm(ray.m_hitNormalWorld);
 		return true;
 	}
@@ -141,7 +150,7 @@ namespace Lunex {
 		r->Body = std::make_unique<btRigidBody>(info);
 		r->Body->setCollisionFlags(r->Body->getCollisionFlags() | btCollisionObject::CF_KINEMATIC_OBJECT);
 		r->Body->setActivationState(DISABLE_DEACTIVATION);
-		r->Body->setUserPointer(reinterpret_cast<void*>(static_cast<intptr_t>(e)));
+		BodyOwner::Set(*r->Body, e);
 		World()->addRigidBody(r->Body.get());
 		c.RuntimeController = r;
 		c.LastSynced = t.Translation;

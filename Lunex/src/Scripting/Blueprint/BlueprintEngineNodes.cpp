@@ -5,6 +5,7 @@
 #include "Audio/AudioEngine.h"
 #include "Audio/AudioWwise.h"
 #include "Physics/PhysicsCore.h"
+#include "Physics/BodyOwner.h"
 #include "Project/Project.h"
 #include "Scene/SaveGame.h"
 #include "Scene/Systems/AudioSystem.h"
@@ -304,8 +305,7 @@ namespace Lunex::Blueprint::Detail {
 					if (hit.Hit) {
 						Entity e;
 						if (hit.HitBody) {
-							const entt::entity handle = static_cast<entt::entity>(reinterpret_cast<uintptr_t>(hit.HitBody->getUserPointer()));
-							Entity t{ handle, x.SceneRef };
+							Entity t{ BodyOwner::Of(hit.HitBody), x.SceneRef };
 							if (x.SceneRef->IsEntityValid(t)) e = t;
 						}
 						x.SetE(n, "Entity", e); x.SetV(n, "Point", hit.HitPoint); x.SetV(n, "Normal", hit.HitNormal); x.SetF(n, "Hit Distance", glm::distance(from, hit.HitPoint));
