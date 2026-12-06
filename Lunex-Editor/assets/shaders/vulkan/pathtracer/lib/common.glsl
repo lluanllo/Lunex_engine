@@ -76,6 +76,12 @@ vec3 prevPixelRay(vec2 p) { return normalize(F.PrevRay0.xyz + F.PrevRayDX.xyz * 
 const int FLAG_TINTED_SHADOWS = 1;
 const int FLAG_NO_EMISSIVE_LIGHT = 2;
 const int FLAG_TEMPORAL = 256, FLAG_REPROJECT = 512, FLAG_REJECT = 1024, FLAG_SPATIAL = 2048, FLAG_VARIANCE = 4096, FLAG_TAA = 8192, FLAG_ANTILAG = 16384, FLAG_IDS = 32768, FLAG_CACHE = 65536, FLAG_SKIP_SHADING = 131072, FLAG_CAUSTICS = 262144, FLAG_THROUGH = 524288, FLAG_DIRECT = 1048576, FLAG_REUSE = 2097152, FLAG_LIGHT_TREE = 4194304;
+// Guides of the denoiser (PathTracerConfig::DenoiseGuides): without them it filters across normals / textures
+const int FLAG_GUIDE_NO_NORMAL = 8388608, FLAG_GUIDE_NO_ALBEDO = 16777216;
+// The albedo the light is divided by before filtering (and multiplied back after): 1 without the albedo guide
+vec3 guideAlbedo(vec3 albedo) { return (F.Quality.z & FLAG_GUIDE_NO_ALBEDO) != 0 ? vec3(1.0) : albedo; }
+// Normal agreement of two pixels for the filter weights: always full without the normal guide
+float guideNormalDot(vec3 a, vec3 b) { return (F.Quality.z & FLAG_GUIDE_NO_NORMAL) != 0 ? 1.0 : dot(a, b); }
 layout(set = 0, binding = 2, std430) readonly buffer LightB { Light L[]; };
 layout(set = 0, binding = 3, std430) readonly buffer InstanceB { Instance I[]; };
 layout(set = 0, binding = 4, std430) readonly buffer MaterialB { Material M[]; };

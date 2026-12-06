@@ -64,7 +64,8 @@ namespace Lunex::VulkanScene {
 		LightingLayout = CreatePipelineLayout({ Set0Layout, GBufferSetLayout }, sizeof(PushData), vf);
 		SSRSetLayout = SamplerSetLayout(4, false);
 		SSRLayout = CreatePipelineLayout({ Set0Layout, SSRSetLayout }, sizeof(PostMatrixPush), VK_SHADER_STAGE_FRAGMENT_BIT);
-		PostMatrixLayout = CreatePipelineLayout({ PostSetLayout }, sizeof(PostMatrixPush), VK_SHADER_STAGE_FRAGMENT_BIT);
+		MotionSetLayout = SamplerSetLayout(4, false);
+		MotionLayout = CreatePipelineLayout({ MotionSetLayout }, sizeof(PostMatrixPush), VK_SHADER_STAGE_FRAGMENT_BIT);
 	}
 
 	PipelineDesc ScenePipelines::HDRPass(VkShaderModule vs, VkShaderModule fs, VertexInput input) const {
@@ -197,7 +198,9 @@ namespace Lunex::VulkanScene {
 	bool ScenePipelines::CreatePostPipelines() {
 		VkShaderModule bloomDownFS = CompileModule(RasterShaderSource("post/bloom_down.frag"), FS, "bloom_down.frag");
 		VkShaderModule bloomUpFS = CompileModule(RasterShaderSource("post/bloom_up.frag"), FS, "bloom_up.frag");
-		VkShaderModule compositeFS = CompileModule(RasterShaderSource("post/composite.frag"), FS, "composite.frag");
+		const std::string compositeSource = RasterShaderSource("post/composite.frag");
+		VkShaderModule compositeFS = CompileModule(compositeSource, FS, "composite.frag");
+		VkShaderModule toneMapFS = CompileModule(compositeSource, FS, "tonemap.frag", { "TONEMAP_ONLY" });
 		const bool ok = bloomDownFS && bloomUpFS && compositeFS;
 		if (ok) {
 			PipelineDesc d;
@@ -214,8 +217,15 @@ namespace Lunex::VulkanScene {
 			c.Depth = kDepthFormat;
 			c.Layout = PostLayout;
 			CompositePipe = CreatePipeline(c);
+			if (toneMapFS) {   // tone mapping alone, into the image FXAA reads
+				PipelineDesc t;
+				t.VS = m_PostVS; t.FS = toneMapFS;
+				t.Colors = { kLDRFormat };
+				t.Layout = PostLayout;
+				ToneMapPipe = CreatePipeline(t);
+			}
 		}
-		for (VkShaderModule m : { bloomDownFS, bloomUpFS, compositeFS }) DestroyModule(m);
+		for (VkShaderModule m : { bloomDownFS, bloomUpFS, compositeFS, toneMapFS }) DestroyModule(m);
 		return ok;
 	}
 
@@ -269,8 +279,25 @@ namespace Lunex::VulkanScene {
 			PipelineDesc d;
 			d.VS = m_PostVS; d.FS = motionFS;
 			d.Colors = { kHDRFormat };
-			d.Layout = PostMatrixLayout;
+			d.Layout = MotionLayout;
 			MotionBlurPipe = CreatePipeline(d);
+		}
+		VkShaderModule taaFS = CompileModule(RasterShaderSource("post/taa.frag"), FS, "taa.frag");
+		if (taaFS) {
+			PipelineDesc d;
+			d.VS = m_PostVS; d.FS = taaFS;
+			d.Colors = { kHDRFormat, kHDRFormat };   // this frame, history of the next one
+			d.Layout = MotionLayout;
+			TemporalPipe = CreatePipeline(d);
+		}
+		VkShaderModule fxaaFS = CompileModule(RasterShaderSource("post/fxaa.frag"), FS, "fxaa.frag");
+		if (fxaaFS) {
+			PipelineDesc d;
+			d.VS = m_PostVS; d.FS = fxaaFS;
+			d.Colors = { kLDRFormat, kEntityFormat };   // as the composite: the overlays follow in the same pass
+			d.Depth = kDepthFormat;
+			d.Layout = PostLayout;
+			FxaaPipe = CreatePipeline(d);
 		}
 		VkShaderModule raysFS = CompileModule(RasterShaderSource("post/god_rays.frag"), FS, "god_rays.frag");
 		if (raysFS) {
@@ -297,7 +324,7 @@ namespace Lunex::VulkanScene {
 			DestroyModule(vs);
 			DestroyModule(fs);
 		}
-		for (VkShaderModule m : { ssrFS, applyFS, giFS, flareFS, dofFS, motionFS, raysFS }) DestroyModule(m);
+		for (VkShaderModule m : { ssrFS, applyFS, giFS, flareFS, dofFS, motionFS, raysFS, taaFS, fxaaFS }) DestroyModule(m);
 	}
 
 	VkPipeline ScenePipelines::Get2D(Kind2D kind, bool overlay, bool additive, bool depthTest, bool depthWrite) {

@@ -46,9 +46,9 @@ void finishPixel(ivec2 px, int spp) {
 	if (F.Quality.w > 0 && F.Quality.w < 7) { sumE = sumE * float(spp); sumD = sumS = sumP = vec4(0.0); }
 	if (F.Quality.w == 7) { sumE = vec4(0.0); sumS = vec4(0.0); }
 	if (F.Quality.w == 8) sumE = sumD = sumP = vec4(0.0);
-	imageStore(uImg[IMG_DIFF], px, vec4(sumD.rgb / imageLoad(uImg[IMG_DALB], px).rgb, sumD.a));
-	imageStore(uImg[IMG_SUN], px, vec4(sumP.rgb / imageLoad(uImg[IMG_DALB], px).rgb, sumP.a));
-	imageStore(uImg[IMG_SPEC], px, vec4(sumS.rgb / imageLoad(uImg[IMG_SALB], px).rgb, sumS.a));
+	imageStore(uImg[IMG_DIFF], px, vec4(sumD.rgb / guideAlbedo(imageLoad(uImg[IMG_DALB], px).rgb), sumD.a));
+	imageStore(uImg[IMG_SUN], px, vec4(sumP.rgb / guideAlbedo(imageLoad(uImg[IMG_DALB], px).rgb), sumP.a));
+	imageStore(uImg[IMG_SPEC], px, vec4(sumS.rgb / guideAlbedo(imageLoad(uImg[IMG_SALB], px).rgb), sumS.a));
 	imageStore(uImg[IMG_EMIT], px, sumE);
 
 	// Depth and entity at the pixel center (picking, outline, 2D layers)

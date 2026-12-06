@@ -44,7 +44,7 @@ void main() {
 			vec4 gq = imageLoad(uImg[g], q);
 			if (gq.w <= 0.0) continue;
 			vec3 nq = guideNormal(gq);
-			float nn = max(dot(n, nq), 0.0);
+			float nn = max(guideNormalDot(n, nq), 0.0);
 			float dist = float(max(abs(x), abs(y)) * P.A.y);
 			float wz = planes ? exp(-abs(dot(F.CamPos.xyz + pixelRay(vec2(q) + 0.5) * gq.z - pc, n)) / (guide.z * 0.0025 + 1e-3)) : exp(-abs(gq.z - guide.z) / (guide.z * (virt ? 0.03 : 0.004) * dist + 1e-3));
 			if (virt && gq.w != guide.w) wz = 0.0;

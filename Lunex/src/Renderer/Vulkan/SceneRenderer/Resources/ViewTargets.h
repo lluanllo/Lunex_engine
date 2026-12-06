@@ -38,6 +38,9 @@ namespace Lunex::VulkanScene {
 		Ref<VulkanTexture2D> Flare, Blur;                  // lens flare, depth of field (and motion blur)
 		Ref<VulkanTexture2D> GodRays;                      // light shafts (half resolution, on demand)
 		MotionHistory Motion;                              // last frame's camera and transforms
+		Ref<VulkanTexture2D> TemporalHistory, TemporalNext; // temporal anti-aliasing (on demand)
+		bool TemporalValid = false;
+		Ref<VulkanTexture2D> ToneMapped;                   // 8-bit image FXAA reads (on demand)
 		std::vector<Ref<VulkanTexture2D>> Bloom;
 		uint32_t Width = 0, Height = 0;
 		FrameResources Frames[kFramesInFlight];

@@ -36,5 +36,5 @@ void main() {
 	vUV = aUV;
 	vClip = F.ViewProj * world;
 	vPrevClip = F.PrevViewProj * (prevModel * vec4(aPos, 1.0));
-	gl_Position = vClip;
+	gl_Position = vClip + vec4(F.Jitter.xy * vClip.w, 0.0, 0.0);   // motion vectors stay without it
 }

@@ -41,6 +41,7 @@ namespace Lunex::PathTrace {
 	struct GPUCausticPair { glm::vec4 Sphere; glm::ivec4 Ids; glm::vec4 Pick; };
 	struct LightRecord { glm::vec4 PosRange, DirType, Color, Cone, Axis; };   // of the lights buffer
 	constexpr int kFlagTintedShadows = 1, kFlagNoEmissiveLight = 2;
+	constexpr int kFlagGuideNoNormal = 1 << 23, kFlagGuideNoAlbedo = 1 << 24;   // denoiser guides (lib/common.glsl)
 
 	// Push constants of the compute passes (filter, composition, probes)
 	struct ComputePush { glm::ivec4 A; glm::vec4 B; };

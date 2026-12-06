@@ -93,6 +93,7 @@ namespace Lunex {
 			Settings::EndSection();
 		}
 
+		RenderSections::DrawAntiAliasing();
 		RenderSections::DrawCameraEffects();
 
 		{

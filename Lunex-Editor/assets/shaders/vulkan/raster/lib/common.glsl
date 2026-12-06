@@ -12,6 +12,7 @@ layout(set = 0, binding = 0) uniform FrameData {
 	vec4 Viewport;     // w, h, 1/w, 1/h
 	vec4 Time;         // x seconds
 	mat4 PrevViewProj; // last frame's camera (motion vectors; this frame's on the first one)
+	vec4 Jitter;       // xy: sub-pixel offset of the meshes this frame, clip space (temporal anti-aliasing)
 } F;
 struct Light { vec4 PosRange; vec4 DirType; vec4 Color; vec4 Cone; vec4 Axis; };   // area: DirType.xyz / Axis.xyz = box half axes X / Y, Cone.x = half Z
 layout(set = 0, binding = 1, std430) readonly buffer Lights { Light L[]; };

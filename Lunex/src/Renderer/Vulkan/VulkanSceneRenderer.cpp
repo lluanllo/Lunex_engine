@@ -9,6 +9,7 @@
 #include "Renderer/Vulkan/SceneRenderer/Frame/FrameUpload.h"
 #include "Renderer/Vulkan/SceneRenderer/Frame/Batches2D.h"
 #include "Renderer/Vulkan/SceneRenderer/Frame/GpuTimer.h"
+#include "Renderer/Vulkan/SceneRenderer/Frame/TemporalJitter.h"
 #include "Renderer/Vulkan/SceneRenderer/PathTrace/PathTraceBridge.h"
 #include "Renderer/Vulkan/SceneRenderer/Passes/ScenePasses.h"
 #include "Renderer/Vulkan/SceneRenderer/Picking/ViewPicking.h"
@@ -102,7 +103,10 @@ namespace Lunex {
 		}
 
 		// ---- Upload ----
-		const FrameUBO ubo = MakeFrameUBO(view, viewProj, r, data, sunShadow, sun, prevViewProj);
+		FrameUBO ubo = MakeFrameUBO(view, viewProj, r, data, sunShadow, sun, prevViewProj);
+		// Temporal anti-aliasing: raster views of the editor (path traced ones accumulate on their own)
+		const bool temporalAA = view.PostProcess && PostProcessRenderer::GetConfig().AntiAliasing == 2 && !pathTrace && view.ViewID < kPreviewFirstView;
+		if (temporalAA) ubo.Jitter = glm::vec4(TemporalJitter(r.FrameCounter, view.Width, view.Height), 0.0f, 0.0f);
 		LocalShadowLayout localShadows;
 		if (!data.LocalCandidates.empty() && !data.Casters.empty()) {
 			localShadows = LayoutLocalShadows(data.Lights, data.LocalCandidates);
@@ -133,6 +137,7 @@ namespace Lunex {
 		Passes::ScreenSpaceGI(pc, viewProj, pathTrace);
 		Passes::ScreenSpaceReflections(pc, pathTrace);
 		Passes::Transparent(pc, data.Transparent, batches2D);
+		Passes::TemporalAA(pc, viewProj, prevViewProj, temporalAA);
 		Passes::GodRays(pc, data, viewProj);
 		Passes::DepthOfField(pc, tracedView && tracer.LensResolved(view.ViewID));
 		Passes::MotionBlur(pc, viewProj, prevViewProj, !pathTrace);

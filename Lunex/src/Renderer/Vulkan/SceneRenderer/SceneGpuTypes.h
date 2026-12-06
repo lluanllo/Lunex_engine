@@ -45,6 +45,7 @@ namespace Lunex::VulkanScene {
 		glm::vec4 Viewport;
 		glm::vec4 Time;
 		glm::mat4 PrevViewProj;   // last frame's camera (motion vectors)
+		glm::vec4 Jitter{ 0.0f }; // xy: sub-pixel offset of the meshes, clip space (temporal anti-aliasing)
 	};
 
 	struct GPULight { glm::vec4 PosRange, DirType, Color, Cone, Axis{ 0.0f }; };   // Cone.z: first local shadow tile (-1 none)
