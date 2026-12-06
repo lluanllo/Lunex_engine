@@ -9,6 +9,7 @@
  */
 
 #include "Mesh.h"
+#include "ModelMaterialData.h"
 #include "Core/Core.h"
 #include "Resources/Animation/Animation.h"
 
@@ -37,33 +38,6 @@ namespace Lunex {
 		Plane,
 		Cylinder,
 		FromFile
-	};
-
-	/**
-	 * @struct ModelMaterialData
-	 * @brief Extracted PBR material data from an imported model (per sub-mesh)
-	 */
-	struct ModelMaterialData {
-		std::string Name = "Default";
-
-		// PBR properties
-		glm::vec4 AlbedoColor = { 1.0f, 1.0f, 1.0f, 1.0f };
-		float Metallic = 0.0f;
-		float Roughness = 0.5f;
-		glm::vec3 EmissionColor = { 0.0f, 0.0f, 0.0f };
-		float EmissionIntensity = 0.0f;
-
-		// Texture paths (absolute paths, ready to load)
-		std::string AlbedoTexturePath;
-		std::string NormalTexturePath;
-		std::string MetallicTexturePath;
-		std::string RoughnessTexturePath;
-		std::string AOTexturePath;
-		std::string EmissionTexturePath;
-
-		// GLTF metallic-roughness combined texture
-		std::string MetallicRoughnessTexturePath;
-		bool HasMetallicRoughnessMap = false;
 	};
 
 	/**
@@ -107,12 +81,15 @@ namespace Lunex {
 		std::vector<MeshTexture> LoadMaterialTextures(aiMaterial* mat, aiTextureType type, const std::string& typeName, const aiScene* scene);
 		ModelMaterialData ExtractMaterialData(aiMaterial* material, const aiScene* scene);
 		std::string ResolveTexturePath(const std::string& texPath, const aiScene* scene);
+		std::string ExtractEmbeddedTexture(int index, const aiScene* scene);
 
 	private:
 		std::vector<Ref<Mesh>> m_Meshes;
 		std::vector<ModelMaterialData> m_MaterialData;
 		std::vector<uint32_t> m_SubmeshMaterialIndices; // Maps each submesh to index in m_MaterialData
 		std::string m_Directory;
+		std::string m_FileStem;     // file name without extension: names what is extracted from it
+		bool m_IsGLTF = false;
 		std::vector<MeshTexture> m_TexturesLoaded;
 
 		// Textures decoded in parallel before mesh processing, keyed by the material's texture path

@@ -242,9 +242,10 @@ namespace Lunex {
 				sourcePath = FilePath;
 			}
 			
+			// Materials/<model>: two models of one folder never share a material by name
 			if (!sourcePath.empty()) {
-				std::filesystem::path modelDir = std::filesystem::path(sourcePath).parent_path();
-				return modelDir / "Materials";
+				const std::filesystem::path source(sourcePath);
+				return source.parent_path() / "Materials" / source.stem();
 			}
 			
 			// Fallback to assets/Materials

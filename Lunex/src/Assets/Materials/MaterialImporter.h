@@ -41,20 +41,21 @@ namespace Lunex {
 		static Ref<MaterialAsset> ImportGLTF(const std::filesystem::path& path, const std::string& materialName);
 
 		/**
-		 * @brief Create a MaterialAsset from extracted model material data
-		 * @param matData Extracted PBR material data from model import
-		 * @param outputDir Directory to save the .lumat file
-		 * @return Created MaterialAsset
+		 * @brief Create a MaterialAsset (a node graph, ImportedMaterialGraph) from a material of a model file
+		 * @param matData What the file says about the material
+		 * @param outputDir Directory to save the .lumat file (empty = not saved)
+		 * @param name Name of the material and its file (empty = the one in the file)
 		 */
 		static Ref<MaterialAsset> CreateFromModelMaterialData(
 			const ModelMaterialData& matData,
-			const std::filesystem::path& outputDir = "");
+			const std::filesystem::path& outputDir = "",
+			const std::string& name = "");
 
 		/**
 		 * @brief Create all materials from a loaded Model, saving as .lumat files
 		 * @param model The loaded model with material data
 		 * @param outputDir Directory to save .lumat files (e.g., Assets/Materials/)
-		 * @return Vector of created MaterialAssets (one per sub-mesh)
+		 * @return One MaterialAsset per material of the model (Model::GetMaterialData order)
 		 */
 		static std::vector<Ref<MaterialAsset>> CreateMaterialsFromModel(
 			const Ref<Model>& model,

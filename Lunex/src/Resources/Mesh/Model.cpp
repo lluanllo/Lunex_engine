@@ -1,10 +1,14 @@
 #include "stpch.h"
 #include "Model.h"
+#include "AssimpMaterialReader.h"
 
 #include "Log/Log.h"
 #include "Core/JobSystem/JobSystem.h"
 #include "Renderer/TextureCompression.h"
 
+#include <cctype>
+#include <filesystem>
+#include <fstream>
 #include <unordered_set>
 #include <functional>
 
@@ -17,6 +21,7 @@
 #include <glm/gtc/constants.hpp>
 
 #include "stb_image.h"
+#include "stb_image_write.h"
 
 namespace Lunex {
 
@@ -39,12 +44,10 @@ namespace Lunex {
 	{
 		Assimp::Importer importer;
 
-		// Determine if we should flip UVs based on file format
-		// GLTF/GLB already use correct UV coordinates (origin top-left)
-		// OBJ/FBX/DAE typically need UV flip
-		std::string ext = path.substr(path.find_last_of('.'));
+		std::string ext = std::filesystem::path(path).extension().string();
 		std::transform(ext.begin(), ext.end(), ext.begin(), ::tolower);
-		bool isGLTF = (ext == ".gltf" || ext == ".glb");
+		m_IsGLTF = (ext == ".gltf" || ext == ".glb");
+		m_FileStem = std::filesystem::path(path).stem().string();
 
 		unsigned int flags = 
 			aiProcess_Triangulate |
@@ -54,11 +57,8 @@ namespace Lunex {
 			aiProcess_OptimizeMeshes |
 			aiProcess_LimitBoneWeights;   // at most 4 bone influences per vertex
 
-		// Textures are loaded flipped (stbi_set_flip_vertically_on_load(1), OpenGL convention), so
-		// OBJ/FBX/DAE UVs (origin bottom-left) are already right; glTF UVs (origin top-left) must flip.
-		if (isGLTF) {
-			flags |= aiProcess_FlipUVs;
-		}
+		// Textures are loaded flipped (stbi_set_flip_vertically_on_load(1), OpenGL convention): UVs with the
+		// origin bottom-left. OBJ/FBX/DAE have it; assimp's glTF importer flips glTF's top-left UVs itself.
 
 		const aiScene* scene = importer.ReadFile(path, flags);
 
@@ -95,7 +95,8 @@ namespace Lunex {
 
 		// Clear the temporary mapping
 		m_AssimpMatToIndex.clear();
-
+
+
 		LoadAnimations(scene);
 		m_PreloadedTextures.clear();
 		if (IsSkinned()) {
@@ -269,56 +270,9 @@ namespace Lunex {
 
 	std::string Model::ResolveTexturePath(const std::string& texPath, const aiScene* scene)
 	{
-		// Handle embedded textures (GLTF stores them as "*0", "*1", etc.)
-		if (!texPath.empty() && texPath[0] == '*') {
-			int texIndex = std::atoi(texPath.c_str() + 1);
-			if (texIndex >= 0 && texIndex < (int)scene->mNumTextures) {
-				const aiTexture* embeddedTex = scene->mTextures[texIndex];
-				
-				// If the texture is compressed (jpg/png embedded), extract to a temp file
-				if (embeddedTex->mHeight == 0) {
-					// Compressed format - mWidth is the buffer size in bytes
-					// Generate a deterministic filename based on directory + index
-					std::string extension = ".png";
-					if (embeddedTex->achFormatHint[0] != '\0') {
-						std::string hint(embeddedTex->achFormatHint);
-						if (hint == "jpg" || hint == "jpeg") extension = ".jpg";
-						else if (hint == "png") extension = ".png";
-						else if (hint == "tga") extension = ".tga";
-						else if (hint == "bmp") extension = ".bmp";
-					}
-					
-					std::string extractedPath = m_Directory + "/embedded_tex_" + std::to_string(texIndex) + extension;
-					
-					// Only extract if the file doesn't already exist
-					if (!std::filesystem::exists(extractedPath)) {
-						std::ofstream outFile(extractedPath, std::ios::binary);
-						if (outFile.is_open()) {
-							outFile.write(reinterpret_cast<const char*>(embeddedTex->pcData), embeddedTex->mWidth);
-							outFile.close();
-							LNX_LOG_INFO("Extracted embedded texture [{0}] -> {1}", texIndex, extractedPath);
-						}
-						else {
-							LNX_LOG_WARN("Failed to extract embedded texture [{0}] to {1}", texIndex, extractedPath);
-							return "";
-						}
-					}
-					return extractedPath;
-				}
-				else {
-					// Raw ARGB8888 data - create texture from memory
-					// For now, save as a file
-					std::string extractedPath = m_Directory + "/embedded_tex_" + std::to_string(texIndex) + ".png";
-					if (!std::filesystem::exists(extractedPath)) {
-						// Would need stbi_write here, for now log warning
-						LNX_LOG_WARN("Raw embedded texture [{0}] - uncompressed format not yet supported for extraction", texIndex);
-						return "";
-					}
-					return extractedPath;
-				}
-			}
-			return "";
-		}
+		// Embedded textures ("*0", "*1"...): written next to the model once, read like any other file
+		if (!texPath.empty() && texPath[0] == '*')
+			return ExtractEmbeddedTexture(std::atoi(texPath.c_str() + 1), scene);
 
 		// Normal file path
 		std::string resolvedPath = m_Directory + "/" + texPath;
@@ -347,128 +301,56 @@ namespace Lunex {
 		return m_Directory + "/" + texPath;
 	}
 
+	std::string Model::ExtractEmbeddedTexture(int index, const aiScene* scene)
+	{
+		if (index < 0 || index >= static_cast<int>(scene->mNumTextures)) return "";
+		const aiTexture* texture = scene->mTextures[index];
+
+		// <model>.textures/<image name or index>: models of one folder never share these files
+		std::string name = std::filesystem::path(texture->mFilename.C_Str()).stem().string();
+		for (char& c : name)
+			if (!std::isalnum(static_cast<unsigned char>(c)) && c != '-' && c != '_') c = '_';
+		if (name.empty()) name = "texture";
+		name += "_" + std::to_string(index);
+		const std::filesystem::path folder = std::filesystem::path(m_Directory) / (m_FileStem + ".textures");
+		std::error_code ec;
+		std::filesystem::create_directories(folder, ec);
+
+		if (texture->mHeight == 0) {   // compressed (png, jpg...): mWidth bytes of the file
+			std::string extension = texture->achFormatHint[0] ? texture->achFormatHint : "png";
+			if (extension == "jpeg") extension = "jpg";
+			const std::filesystem::path path = folder / (name + "." + extension);
+			const size_t bytes = texture->mWidth;
+			if (!std::filesystem::exists(path) || std::filesystem::file_size(path, ec) != bytes) {
+				std::ofstream out(path, std::ios::binary);
+				if (!out) { LNX_LOG_WARN("Could not extract embedded texture [{0}] to {1}", index, path.string()); return ""; }
+				out.write(reinterpret_cast<const char*>(texture->pcData), static_cast<std::streamsize>(bytes));
+				LNX_LOG_INFO("Extracted embedded texture [{0}] -> {1}", index, path.string());
+			}
+			return path.generic_string();
+		}
+
+		// Raw BGRA texels: saved as PNG
+		const std::filesystem::path path = folder / (name + ".png");
+		if (!std::filesystem::exists(path)) {
+			const uint32_t w = texture->mWidth, h = texture->mHeight;
+			std::vector<uint8_t> rgba(static_cast<size_t>(w) * h * 4);
+			for (size_t i = 0; i < static_cast<size_t>(w) * h; i++) {
+				const aiTexel& t = texture->pcData[i];
+				rgba[i * 4 + 0] = t.r; rgba[i * 4 + 1] = t.g; rgba[i * 4 + 2] = t.b; rgba[i * 4 + 3] = t.a;
+			}
+			if (!stbi_write_png(path.string().c_str(), static_cast<int>(w), static_cast<int>(h), 4, rgba.data(), static_cast<int>(w * 4))) {
+				LNX_LOG_WARN("Could not write embedded texture [{0}] to {1}", index, path.string());
+				return "";
+			}
+			LNX_LOG_INFO("Extracted embedded texture [{0}] -> {1}", index, path.string());
+		}
+		return path.generic_string();
+	}
+
 	ModelMaterialData Model::ExtractMaterialData(aiMaterial* material, const aiScene* scene)
 	{
-		ModelMaterialData data;
-
-		// Get material name
-		aiString matName;
-		if (material->Get(AI_MATKEY_NAME, matName) == AI_SUCCESS) {
-			data.Name = matName.C_Str();
-		}
-
-		// ===== ALBEDO / BASE COLOR =====
-		aiColor4D baseColor(1.0f, 1.0f, 1.0f, 1.0f);
-		if (material->Get(AI_MATKEY_BASE_COLOR, baseColor) == AI_SUCCESS) {
-			data.AlbedoColor = glm::vec4(baseColor.r, baseColor.g, baseColor.b, baseColor.a);
-		}
-		else if (material->Get(AI_MATKEY_COLOR_DIFFUSE, baseColor) == AI_SUCCESS) {
-			data.AlbedoColor = glm::vec4(baseColor.r, baseColor.g, baseColor.b, baseColor.a);
-		}
-
-		// Ensure alpha is valid (some exporters set it to 0)
-		if (data.AlbedoColor.a <= 0.0f) {
-			data.AlbedoColor.a = 1.0f;
-		}
-
-		// ===== OPACITY =====
-		// Some formats store opacity separately from albedo alpha
-		float opacity = 1.0f;
-		if (material->Get(AI_MATKEY_OPACITY, opacity) == AI_SUCCESS) {
-			if (opacity > 0.0f && opacity < 1.0f) {
-				data.AlbedoColor.a = opacity;
-			}
-		}
-
-		// ===== METALLIC =====
-		float metallic = 0.0f;
-		if (material->Get(AI_MATKEY_METALLIC_FACTOR, metallic) == AI_SUCCESS) {
-			data.Metallic = metallic;
-		}
-
-		// ===== ROUGHNESS =====
-		float roughness = 0.5f;
-		if (material->Get(AI_MATKEY_ROUGHNESS_FACTOR, roughness) == AI_SUCCESS) {
-			data.Roughness = roughness;
-		}
-
-		// ===== EMISSION =====
-		aiColor3D emissiveColor(0.0f, 0.0f, 0.0f);
-		if (material->Get(AI_MATKEY_COLOR_EMISSIVE, emissiveColor) == AI_SUCCESS) {
-			data.EmissionColor = glm::vec3(emissiveColor.r, emissiveColor.g, emissiveColor.b);
-			float maxEmission = glm::max(glm::max(data.EmissionColor.r, data.EmissionColor.g), data.EmissionColor.b);
-			if (maxEmission > 1.0f) {
-				data.EmissionIntensity = maxEmission;
-				data.EmissionColor /= maxEmission;
-			}
-			else if (maxEmission > 0.0f) {
-				data.EmissionIntensity = 1.0f;
-			}
-		}
-
-		// ===== TEXTURES =====
-		aiString texPath;
-
-		// Albedo / Base Color texture
-		if (material->GetTexture(aiTextureType_BASE_COLOR, 0, &texPath) == AI_SUCCESS) {
-			data.AlbedoTexturePath = ResolveTexturePath(texPath.C_Str(), scene);
-		}
-		else if (material->GetTexture(aiTextureType_DIFFUSE, 0, &texPath) == AI_SUCCESS) {
-			data.AlbedoTexturePath = ResolveTexturePath(texPath.C_Str(), scene);
-		}
-
-		// Normal map
-		if (material->GetTexture(aiTextureType_NORMALS, 0, &texPath) == AI_SUCCESS) {
-			data.NormalTexturePath = ResolveTexturePath(texPath.C_Str(), scene);
-		}
-		else if (material->GetTexture(aiTextureType_HEIGHT, 0, &texPath) == AI_SUCCESS) {
-			data.NormalTexturePath = ResolveTexturePath(texPath.C_Str(), scene);
-		}
-
-		// Metallic-Roughness combined (GLTF PBR)
-		if (material->GetTexture(AI_MATKEY_GLTF_PBRMETALLICROUGHNESS_METALLICROUGHNESS_TEXTURE, &texPath) == AI_SUCCESS) {
-			data.MetallicRoughnessTexturePath = ResolveTexturePath(texPath.C_Str(), scene);
-			data.HasMetallicRoughnessMap = true;
-		}
-
-		// Separate metallic
-		if (!data.HasMetallicRoughnessMap) {
-			if (material->GetTexture(aiTextureType_METALNESS, 0, &texPath) == AI_SUCCESS) {
-				data.MetallicTexturePath = ResolveTexturePath(texPath.C_Str(), scene);
-			}
-		}
-
-		// Separate roughness
-		if (!data.HasMetallicRoughnessMap) {
-			if (material->GetTexture(aiTextureType_DIFFUSE_ROUGHNESS, 0, &texPath) == AI_SUCCESS) {
-				data.RoughnessTexturePath = ResolveTexturePath(texPath.C_Str(), scene);
-			}
-			else if (material->GetTexture(aiTextureType_SHININESS, 0, &texPath) == AI_SUCCESS) {
-				data.RoughnessTexturePath = ResolveTexturePath(texPath.C_Str(), scene);
-			}
-		}
-
-		// AO
-		if (material->GetTexture(aiTextureType_AMBIENT_OCCLUSION, 0, &texPath) == AI_SUCCESS) {
-			data.AOTexturePath = ResolveTexturePath(texPath.C_Str(), scene);
-		}
-		else if (material->GetTexture(aiTextureType_LIGHTMAP, 0, &texPath) == AI_SUCCESS) {
-			data.AOTexturePath = ResolveTexturePath(texPath.C_Str(), scene);
-		}
-		else if (material->GetTexture(aiTextureType_AMBIENT, 0, &texPath) == AI_SUCCESS) {
-			data.AOTexturePath = ResolveTexturePath(texPath.C_Str(), scene);
-		}
-
-		// Emissive
-		if (material->GetTexture(aiTextureType_EMISSIVE, 0, &texPath) == AI_SUCCESS) {
-			data.EmissionTexturePath = ResolveTexturePath(texPath.C_Str(), scene);
-		}
-
-		LNX_LOG_TRACE("Extracted material '{0}': albedo=({1},{2},{3}), metallic={4}, roughness={5}",
-			data.Name, data.AlbedoColor.r, data.AlbedoColor.g, data.AlbedoColor.b,
-			data.Metallic, data.Roughness);
-
-		return data;
+		return AssimpMaterialReader::Read(*material, m_IsGLTF, [&](const std::string& reference) { return ResolveTexturePath(reference, scene); });
 	}
 
 	Ref<Mesh> Model::ProcessMesh(aiMesh* mesh, const aiScene* scene, const glm::mat4& transform)
@@ -614,10 +496,15 @@ namespace Lunex {
 			}
 		}
 
-		// Process indices
+		// Process indices. A mirrored node (negative scale) turns the triangles inside out: reversed back
+		const bool mirrored = glm::determinant(glm::mat3(transform)) < 0.0f;
 		for (uint32_t i = 0; i < mesh->mNumFaces; i++)
 		{
-			aiFace face = mesh->mFaces[i];
+			const aiFace& face = mesh->mFaces[i];
+			if (mirrored && face.mNumIndices == 3) {
+				indices.insert(indices.end(), { face.mIndices[0], face.mIndices[2], face.mIndices[1] });
+				continue;
+			}
 			for (uint32_t j = 0; j < face.mNumIndices; j++)
 				indices.push_back(face.mIndices[j]);
 		}
