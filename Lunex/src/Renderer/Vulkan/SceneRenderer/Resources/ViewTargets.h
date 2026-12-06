@@ -38,6 +38,7 @@ namespace Lunex::VulkanScene {
 		// G-buffer (shaders: lib/gbuffer.glsl) and what the lighting pass adds for the screen-space passes
 		Ref<VulkanTexture2D> Emission, NormalRough, Surface, Albedo, Lobes, Velocity;
 		Ref<VulkanTexture2D> Specular, SSR;                // reflection weight (lighting pass), reflections
+		Ref<VulkanTexture2D> Occlusion[2];                 // ambient occlusion ([0] what the lighting pass reads) and its blur
 		Ref<VulkanTexture2D> GITrace, GIHistory[2], GIFilter;   // screen-space GI (half resolution, on demand)
 		bool GIValid = false;
 		glm::mat4 GIPrevViewProj{ 1.0f };
@@ -77,6 +78,7 @@ namespace Lunex::VulkanScene {
 		const Ref<VulkanTexture2D>& GetSceneColor();
 		void EnsureBloom(int levels);
 		void EnsureGI();
+		void EnsureOcclusion();
 		// Copies HDR into the scene color and builds its mips
 		void CopyHDRToSceneColor(VkCommandBuffer cmd);
 

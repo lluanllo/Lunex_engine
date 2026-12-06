@@ -71,11 +71,11 @@ namespace Lunex {
 		 */
 		void ClearLights();
 		
-		// Emissive meshes as area lights (strongest first; at most kMaxEmissiveLights).
+		// Emissive meshes as area lights (strongest first; at most kMaxEmissiveLights). The strongest
+		// PostProcessConfig::EmissiveShadows cast shadows (the Vulkan renderer chooses its own per view).
 		// Entities that also have a LightComponent are skipped: that light is the authored version.
 		static void CollectEmissive(Scene* scene, std::vector<LightEntry>& out);
 		static constexpr uint32_t kMaxEmissiveLights = 48;
-		static constexpr uint32_t kMaxEmissiveShadows = 4;
 
 		// ========== CULLING ==========
 		

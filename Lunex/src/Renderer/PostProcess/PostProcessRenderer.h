@@ -62,6 +62,12 @@ namespace Lunex {
 		// Emissive materials light the scene (area light per emissive mesh)
 		bool  EmissiveLighting = true;
 		float EmissiveLightIntensity = 1.0f;
+		int   EmissiveShadows = 8;      // of those lights, how many cast shadows (per view: the ones that light it most)
+
+		// Ambient occlusion (screen space): contact shadows of the ambient light and of emissive surfaces
+		bool  EnableAO = true;
+		float AORadius = 0.5f;          // world units
+		float AOIntensity = 1.0f;
 
 		// Screen-space global illumination (one bounce of the visible scene)
 		bool  EnableSSGI = false;
@@ -106,7 +112,7 @@ namespace Lunex {
 		X(EnableBloom) X(BloomThreshold) X(BloomIntensity) X(BloomRadius) X(BloomMipLevels) X(EnableVignette) X(VignetteIntensity) \
 		X(VignetteRoundness) X(VignetteSmoothness) X(EnableChromaticAberration) X(ChromaticAberrationIntensity) X(ToneMapOperator) \
 		X(Exposure) X(Gamma) X(EnableSSR) X(SSRIntensity) X(SSRMaxDistance) X(SSRThickness) X(SSRMaxSteps) X(SSRMaxRoughness) \
-		X(EmissiveLighting) X(EmissiveLightIntensity) X(EnableSSGI) X(SSGIIntensity) X(SSGIRadius) X(SSGIRays) X(BloomSource) \
+		X(EmissiveLighting) X(EmissiveLightIntensity) X(EmissiveShadows) X(EnableAO) X(AORadius) X(AOIntensity) X(EnableSSGI) X(SSGIIntensity) X(SSGIRadius) X(SSGIRays) X(BloomSource) \
 		X(EnableLensFlare) X(LensFlareIntensity) X(LensFlareGhosts) X(LensFlareHalo) X(LensFlareDistortion) X(LensFlareStreaks) \
 		X(EnableMotionBlur) X(MotionBlurShutter) X(MotionBlurSamples) X(EnableGodRays) X(GodRaysIntensity) X(GodRaysLength) \
 		X(GodRaysDecay) X(GodRaysSamples) X(AntiAliasing) X(TemporalBlend) X(DlssQuality)

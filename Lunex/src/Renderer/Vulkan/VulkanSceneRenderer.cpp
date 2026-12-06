@@ -81,7 +81,8 @@ namespace Lunex {
 
 		// ---- Gather ----
 		SceneFrameData data;
-		GatherLights(scene, view, pathTrace, PostProcessRenderer::GetConfig().EmissiveLightIntensity, data);
+		const PostProcessConfig& pp = PostProcessRenderer::GetConfig();
+		GatherLights(scene, view, pathTrace, { pp.EmissiveLightIntensity, pp.EmissiveShadows }, data);
 		stats.Lights = static_cast<uint32_t>(data.Lights.size());
 		const glm::mat4 viewProj = view.Projection * view.View;
 		const ViewFrustum frustum = ViewFrustum::FromViewProjection(viewProj);
@@ -136,6 +137,7 @@ namespace Lunex {
 		if (tracedView) Passes::PresentTraced(pc, traced);
 		else {
 			Passes::GBuffer(pc, data, pathTrace);
+			Passes::AmbientOcclusion(pc);
 			Passes::Lighting(pc);
 		}
 		Passes::ScreenSpaceGI(pc, viewProj, pathTrace);

@@ -63,10 +63,15 @@ namespace Lunex::VulkanScene {
 			data.PunctualCount = static_cast<uint32_t>(data.Lights.size());
 		}
 
-		// Emissive meshes light the scene too (box lights)
-		void GatherEmissiveMeshes(Scene& scene, const VulkanRenderView& view, bool pathTrace, float emissiveLightIntensity, SceneFrameData& data) {
+		// Emissive meshes light the scene too (box lights). The ones that light the view most get shadow
+		// maps: their light reaching the camera's surroundings (range squared goes with their power)
+		void GatherEmissiveMeshes(Scene& scene, const VulkanRenderView& view, bool pathTrace, const EmissiveLightSettings& settings, SceneFrameData& data) {
+			const float emissiveLightIntensity = settings.Intensity;
+			const int shadows = std::clamp(settings.Shadows, 0, 16);
 			std::vector<LightEntry> emissive;
 			LightSystem::CollectEmissive(&scene, emissive);
+			struct Ranked { float Score; LocalShadowCandidate Candidate; };
+			std::vector<Ranked> ranked;
 			for (const LightEntry& entry : emissive) {
 				const LightProperties& p = entry.Properties;
 				const int entity = static_cast<int>(entry.EntityHandle);
@@ -81,16 +86,21 @@ namespace Lunex::VulkanScene {
 				l.Color = glm::vec4(p.Color, p.Intensity);
 				l.Cone = glm::vec4(p.BoxHalfZ, 0.0f, -1.0f, 0.0f);
 				l.Axis = glm::vec4(p.BoxAxisY, 0.0f);
-				if (p.CastShadows && view.Shadows)
-					data.LocalCandidates.push_back({ static_cast<int>(data.Lights.size()), glm::length(entry.WorldPosition - view.CameraPosition), 0.0f, entity });
+				if (view.Shadows && shadows > 0) {
+					const float distance = glm::length(entry.WorldPosition - view.CameraPosition);
+					ranked.push_back({ p.Range * p.Range / std::max(distance * distance, 1.0f), { static_cast<int>(data.Lights.size()), distance, 0.0f, entity } });
+				}
 				data.Lights.push_back(l);
 			}
+			const size_t keep = std::min(ranked.size(), static_cast<size_t>(shadows));
+			std::partial_sort(ranked.begin(), ranked.begin() + keep, ranked.end(), [](const Ranked& a, const Ranked& b) { return a.Score > b.Score; });
+			for (size_t i = 0; i < keep; i++) data.LocalCandidates.push_back(ranked[i].Candidate);
 		}
 	}
 
-	void GatherLights(Scene& scene, const VulkanRenderView& view, bool pathTrace, float emissiveLightIntensity, SceneFrameData& data) {
+	void GatherLights(Scene& scene, const VulkanRenderView& view, bool pathTrace, const EmissiveLightSettings& emissive, SceneFrameData& data) {
 		GatherLightComponents(scene, view, pathTrace, data);
-		GatherEmissiveMeshes(scene, view, pathTrace, emissiveLightIntensity, data);
+		GatherEmissiveMeshes(scene, view, pathTrace, emissive, data);
 	}
 
 }

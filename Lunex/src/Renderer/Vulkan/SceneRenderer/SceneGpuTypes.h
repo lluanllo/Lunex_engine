@@ -32,6 +32,7 @@ namespace Lunex::VulkanScene {
 	constexpr VkFormat kDepthFormat = VK_FORMAT_D32_SFLOAT;
 	constexpr VkFormat kLobesFormat = VK_FORMAT_R32G32B32A32_SINT;   // G-buffer extra lobes (packed)
 	constexpr VkFormat kVelocityFormat = VK_FORMAT_R16G16_SFLOAT;    // G-buffer motion vectors (screen uv)
+	constexpr VkFormat kOcclusionFormat = VK_FORMAT_R16_SFLOAT;      // screen-space ambient occlusion (1 = open)
 
 	// ---- Shader data ----
 	struct FrameUBO {

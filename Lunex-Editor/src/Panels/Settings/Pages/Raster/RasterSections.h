@@ -7,7 +7,7 @@
 
 namespace Lunex::RasterSections {
 
-	// Bloom, vignette, chromatic aberration, emissive, GI, lens flare, SSR
+	// Bloom, vignette, chromatic aberration, emissive lighting, ambient occlusion, GI, lens flare, SSR
 	void DrawEffects();
 	// Shadow maps: global, directional cascades, spot and point lights
 	void DrawShadows();

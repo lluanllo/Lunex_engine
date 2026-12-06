@@ -245,7 +245,7 @@ namespace Lunex {
 		std::sort(emitters.begin(), emitters.end(), [](const Emitter& a, const Emitter& b) { return a.Power > b.Power; });
 		if (emitters.size() > kMaxEmissiveLights) emitters.resize(kMaxEmissiveLights);
 		for (size_t i = 0; i < emitters.size(); i++) {
-			emitters[i].Entry.Properties.CastShadows = i < kMaxEmissiveShadows;
+			emitters[i].Entry.Properties.CastShadows = i < static_cast<size_t>(std::max(config.EmissiveShadows, 0));
 			out.push_back(std::move(emitters[i].Entry));
 		}
 	}

@@ -60,7 +60,7 @@ namespace Lunex::VulkanScene {
 		PostLayout = CreatePipelineLayout({ PostSetLayout }, sizeof(PostPush), VK_SHADER_STAGE_FRAGMENT_BIT);
 		Set2DLayout = SamplerSetLayout(32, true);
 		Layout2D = CreatePipelineLayout({ Set2DLayout }, sizeof(glm::mat4), VK_SHADER_STAGE_VERTEX_BIT);
-		GBufferSetLayout = SamplerSetLayout(6, false);
+		GBufferSetLayout = SamplerSetLayout(7, false);   // (+ the ambient occlusion)
 		LightingLayout = CreatePipelineLayout({ Set0Layout, GBufferSetLayout }, sizeof(PushData), vf);
 		SSRSetLayout = SamplerSetLayout(4, false);
 		SSRLayout = CreatePipelineLayout({ Set0Layout, SSRSetLayout }, sizeof(PostMatrixPush), VK_SHADER_STAGE_FRAGMENT_BIT);
@@ -247,6 +247,14 @@ namespace Lunex::VulkanScene {
 			d.Colors = { kHDRFormat };
 			d.Layout = SSRLayout;
 			SSRPipe = CreatePipeline(d);
+		}
+		VkShaderModule occlusionFS = CompileModule(RasterShaderSource("scene/ambient_occlusion.frag"), FS, "ambient_occlusion.frag");
+		if (occlusionFS) {
+			PipelineDesc d;
+			d.VS = m_FullscreenVS; d.FS = occlusionFS;
+			d.Colors = { kOcclusionFormat };
+			d.Layout = SSRLayout;
+			OcclusionPipe = CreatePipeline(d);
 		}
 		VkShaderModule giFS = CompileModule(RasterShaderSource("post/ssgi.frag"), FS, "ssgi.frag");
 		if (giFS) {

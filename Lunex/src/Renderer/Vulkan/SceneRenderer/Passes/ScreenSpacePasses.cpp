@@ -42,6 +42,49 @@ namespace Lunex::VulkanScene::Passes {
 		float ClipControl() { return VulkanContext::Get().HasDepthClipControl() ? 1.0f : 0.0f; }
 	}
 
+	void AmbientOcclusion(PassContext& pc) {
+		const PostProcessConfig& pp = PostProcessRenderer::GetConfig();
+		const ScenePipelines& pipes = pc.Pipelines();
+		ViewTargets& vt = pc.Targets;
+		const VkCommandBuffer cmd = pc.Cmd;
+		vt.EnsureOcclusion();
+		const uint32_t W = pc.Width(), H = pc.Height();
+		if (!pc.View.PostProcess || !pp.EnableAO || pp.AOIntensity <= 0.0f || !pipes.OcclusionPipe || W < 16 || H < 16) {
+			// Nothing hidden
+			VkRenderingAttachmentInfo open = Attachment(vt.Occlusion[0].get(), VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, true);
+			open.clearValue.color = { { 1.0f, 1.0f, 1.0f, 1.0f } };
+			vt.Occlusion[0]->Transition(cmd, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL);
+			BeginPass(cmd, W, H, &open, 1, nullptr);
+			vkCmdEndRendering(cmd);
+			vt.Occlusion[0]->Transition(cmd, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
+			return;
+		}
+		vt.NormalRough->Transition(cmd, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
+		vt.Albedo->Transition(cmd, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
+		vt.Depth->Transition(cmd, VK_IMAGE_LAYOUT_DEPTH_STENCIL_READ_ONLY_OPTIMAL);
+		PostMatrixPush push{};
+		push.P.A = glm::vec4(std::max(pp.AORadius, 0.01f), pp.AOIntensity, static_cast<float>(pc.Resources.FrameCounter & 1023), ClipControl());
+		const VkSampler nearest = VulkanContext::Get().GetSampler(VK_FILTER_NEAREST, VK_SAMPLER_MIPMAP_MODE_NEAREST, VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE);
+		// mode 0 estimate (A: unused input), 1 blur along B.xy
+		auto pass = [&](int mode, VulkanTexture2D* dst, VulkanTexture2D* src, const glm::vec2& direction) {
+			if (src) src->Transition(cmd, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
+			VkDescriptorSet set = ScreenSpaceSet(pc, nearest, src ? src : vt.Albedo.get(), vt.Albedo.get());
+			if (!set) return;
+			BeginColorPass(cmd, dst, false);
+			BindScreenSpace(pc, pipes.OcclusionPipe, set);
+			push.P.Flags.x = mode;
+			push.P.B = glm::vec4(direction, 0.0f, 0.0f);
+			vkCmdPushConstants(cmd, pipes.SSRLayout, VK_SHADER_STAGE_FRAGMENT_BIT, 0, sizeof(push), &push);
+			DrawFullscreen(cmd);
+			vkCmdEndRendering(cmd);
+			dst->Transition(cmd, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
+		};
+		pass(0, vt.Occlusion[0].get(), nullptr, glm::vec2(0.0f));
+		pass(1, vt.Occlusion[1].get(), vt.Occlusion[0].get(), glm::vec2(1.0f, 0.0f));
+		pass(1, vt.Occlusion[0].get(), vt.Occlusion[1].get(), glm::vec2(0.0f, 1.0f));
+		vt.Depth->Transition(cmd, VK_IMAGE_LAYOUT_DEPTH_ATTACHMENT_OPTIMAL);
+	}
+
 	void ScreenSpaceGI(PassContext& pc, const glm::mat4& viewProj, bool pathTrace) {
 		const PostProcessConfig& pp = PostProcessRenderer::GetConfig();
 		const ScenePipelines& pipes = pc.Pipelines();

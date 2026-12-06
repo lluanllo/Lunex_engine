@@ -132,6 +132,9 @@ float gCoat = 0.0, gCoatRough = 0.03; vec3 gCoatTint = vec3(1.0);
 float gSheen = 0.0, gSheenRough = 0.5; vec3 gSheenTint = vec3(1.0);
 vec4 gSubsurface = vec4(0.0);
 float gSunShadow = 1.0;
+// Screen-space ambient occlusion (deferred lighting; 1 elsewhere): besides the ambient light, it darkens the
+// diffuse light of emissive surfaces, wide lights whose shadow maps miss the small contact shadows
+float gAreaOcclusion = 1.0;
 float gAniso = 0.0; vec3 gTangent = vec3(1.0, 0.0, 0.0);
 
 // Anisotropic GGX (Burley): highlight stretched along T. Returns D * V
@@ -181,7 +184,7 @@ vec3 Shade(vec3 P, vec3 N, vec3 V, vec3 albedo, vec3 F0, float metallic, float r
 				vec3 H = normalize(V + b.Ls);
 				float NdotLs = max(dot(N, b.Ls), 0.0);
 				vec3 Fs = F_Schlick(max(dot(V, H), 0.0), F0);
-				Lo += (1.0 - Fs) * (1.0 - metallic) * albedo / PI * b.E * Le;
+				Lo += (1.0 - Fs) * (1.0 - metallic) * albedo / PI * b.E * Le * gAreaOcclusion;
 				if (NdotLs > 0.0) {
 					// Mirror-like reflections of the emitter come from SSR when it is on
 					float keep = F.Counts.w != 0 ? 1.0 - (1.0 - roughness) * (1.0 - roughness) : 1.0;
