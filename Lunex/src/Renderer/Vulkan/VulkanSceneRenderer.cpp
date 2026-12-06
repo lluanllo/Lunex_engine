@@ -69,10 +69,12 @@ namespace Lunex {
 		const PickResults picks{ &m_PickedEntity, &m_PickedRegion, &m_PickedRegionReady };
 		CollectPicks(fr, mainView, picks);
 
-		vt.Resize(view.Width, view.Height);
-		r.Environment.Update();
 		VulkanPathTracer& tracer = VulkanPathTracer::Get();
 		const bool pathTrace = WantsPathTracing(view, r, tracer);
+		// The scene at the view's size, or lower for DLSS to upscale
+		const RenderResolution res = ChooseRenderResolution(view, pathTrace);
+		vt.Resize(view.Width, view.Height, res.Width, res.Height);
+		r.Environment.Update();
 		if (pathTrace) r.Environment.SyncPathTracer(tracer);
 		if (!pathTrace && view.ViewID < kPreviewFirstView) tracer.ResetView(view.ViewID);
 		vkResetDescriptorPool(ctx.GetDevice(), fr.Pool, 0);
@@ -104,9 +106,11 @@ namespace Lunex {
 
 		// ---- Upload ----
 		FrameUBO ubo = MakeFrameUBO(view, viewProj, r, data, sunShadow, sun, prevViewProj);
-		// Temporal anti-aliasing: raster views of the editor (path traced ones accumulate on their own)
+		ubo.Viewport = glm::vec4(static_cast<float>(res.Width), static_cast<float>(res.Height), 1.0f / res.Width, 1.0f / res.Height);
+		// Temporal anti-aliasing / DLSS: raster views of the editor (path traced ones accumulate on their own)
 		const bool temporalAA = view.PostProcess && PostProcessRenderer::GetConfig().AntiAliasing == 2 && !pathTrace && view.ViewID < kPreviewFirstView;
-		if (temporalAA) ubo.Jitter = glm::vec4(TemporalJitter(r.FrameCounter, view.Width, view.Height), 0.0f, 0.0f);
+		const glm::vec2 jitter = temporalAA || res.Dlss ? TemporalJitter(r.FrameCounter, res.Width, res.Height, res.JitterPhases) : glm::vec2(0.0f);
+		ubo.Jitter = glm::vec4(jitter, 0.0f, 0.0f);
 		LocalShadowLayout localShadows;
 		if (!data.LocalCandidates.empty() && !data.Casters.empty()) {
 			localShadows = LayoutLocalShadows(data.Lights, data.LocalCandidates);
@@ -138,6 +142,7 @@ namespace Lunex {
 		Passes::ScreenSpaceReflections(pc, pathTrace);
 		Passes::Transparent(pc, data.Transparent, batches2D);
 		Passes::TemporalAA(pc, viewProj, prevViewProj, temporalAA);
+		Passes::Upscale(pc, viewProj, prevViewProj, res, jitter);
 		Passes::GodRays(pc, data, viewProj);
 		Passes::DepthOfField(pc, tracedView && tracer.LensResolved(view.ViewID));
 		Passes::MotionBlur(pc, viewProj, prevViewProj, !pathTrace);
@@ -192,8 +197,8 @@ namespace Lunex {
 	Ref<Texture2D> VulkanSceneRenderer::SnapshotOutput(uint32_t viewID) {
 		if (!VulkanContext::Get().IsFrameActive() || viewID >= kMaxViews) return nullptr;
 		ViewTargets& vt = Resources().Views[viewID];
-		if (!vt.Output || vt.Width == 0 || vt.Height == 0) return nullptr;
-		return CopyToNewTexture(*vt.Output, vt.Width, vt.Height);
+		if (!vt.Output || vt.OutputWidth == 0 || vt.OutputHeight == 0) return nullptr;
+		return CopyToNewTexture(*vt.Output, vt.OutputWidth, vt.OutputHeight);
 	}
 
 	void VulkanSceneRenderer::ReadbackWhenReady(const Ref<Texture2D>& texture, std::function<void(std::vector<uint8_t>&&, uint32_t, uint32_t)> done) {

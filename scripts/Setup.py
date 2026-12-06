@@ -139,6 +139,10 @@ ktxInstalled = KTX.CheckKTXSDK()
 if ktxInstalled:
     KTX.CheckKTXSDKDebugLibs()
 
+print("\n[7b/8] NVIDIA DLSS SDK (opcional)...")
+import DLSS
+dlssInstalled = DLSS.CheckDLSSSDK()
+
 print("\n[8/8] Generando archivos de proyecto con Premake...")
 if os.name == 'nt':  # Windows
     premake_path = "vendor/bin/premake/premake5.exe"
@@ -165,6 +169,8 @@ print("  ✓ Assimp - Carga de modelos 3D")
 print("  ✓ GLFW - Manejo de ventanas")
 print("  ✓ ImGui - Interfaz de usuario")
 print("  ✓ Vulkan SDK - Compilación de shaders SPIR-V")
+if dlssInstalled:
+    print("  ✓ NVIDIA DLSS - Escalado con IA (GPUs RTX, Vulkan)")
 if ktxInstalled:
     print("  ✓ KTX-Software - Compresión de texturas GPU")
 else:

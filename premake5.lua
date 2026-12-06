@@ -52,6 +52,24 @@ else
 end
 
 -- ============================================================================
+-- NVIDIA DLSS SDK (optional): scripts/DLSS.py downloads it into vendor/DLSS (not committed)
+-- ============================================================================
+DLSS_SDK_PATH = "vendor/DLSS"
+DLSS_AVAILABLE = os.isfile(DLSS_SDK_PATH .. "/include/nvsdk_ngx_vk.h") and os.isfile(DLSS_SDK_PATH .. "/lib/nvsdk_ngx_d.lib")
+if DLSS_AVAILABLE then
+    print("NVIDIA DLSS SDK found: " .. DLSS_SDK_PATH)
+else
+    print("NVIDIA DLSS SDK not found - DLSS disabled (run scripts/DLSS.py to enable it)")
+end
+
+-- DLSS runtime next to an executable
+function CopyDLSSRuntime()
+    if DLSS_AVAILABLE then
+        postbuildcommands { "{COPY} \"$(SolutionDir)vendor/DLSS/bin/nvngx_dlss.dll\" \"%{cfg.targetdir}\"" }
+    end
+end
+
+-- ============================================================================
 -- Wwise SDK detection (optional): WWISESDK is set by the Audiokinetic launcher
 -- ============================================================================
 WWISE_SDK = os.getenv("WWISESDK") or ((os.getenv("WWISEROOT") or "") ~= "" and (os.getenv("WWISEROOT") .. "/SDK")) or nil
@@ -537,6 +555,11 @@ project "Lunex"
         includedirs { IncludeDir["KTX"] }
     end
 
+    if DLSS_AVAILABLE then
+        defines { "LNX_HAS_DLSS" }
+        includedirs { DLSS_SDK_PATH .. "/include" }
+    end
+
     links
     {
         "Box2D",
@@ -585,6 +608,9 @@ project "Lunex"
             libdirs { LibraryDir["KTX"] }
             links { "%{Library.KTX_Name}" }
         end
+        if DLSS_AVAILABLE then
+            links { "$(SolutionDir)vendor/DLSS/lib/nvsdk_ngx_d_dbg.lib" }
+        end
         postbuildcommands
         {
             "{COPY} $(SolutionDir)vendor/assimp/lib/Debug/assimp-vc143-mtd.dll %{cfg.targetdir}"
@@ -614,6 +640,9 @@ project "Lunex"
             libdirs { LibraryDir["KTX"] }
             links { "%{Library.KTX_Name}" }
         end
+        if DLSS_AVAILABLE then
+            links { "$(SolutionDir)vendor/DLSS/lib/nvsdk_ngx_d.lib" }
+        end
         postbuildcommands
         {
             "{COPY} $(SolutionDir)vendor/assimp/lib/Release/assimp-vc143-mt.dll %{cfg.targetdir}"
@@ -642,6 +671,9 @@ project "Lunex"
         if KTX_AVAILABLE then
             libdirs { LibraryDir["KTX"] }
             links { "%{Library.KTX_Name}" }
+        end
+        if DLSS_AVAILABLE then
+            links { "$(SolutionDir)vendor/DLSS/lib/nvsdk_ngx_d.lib" }
         end
         postbuildcommands
         {
@@ -696,6 +728,8 @@ project "Sandbox"
     {
         "Lunex"
     }
+
+    CopyDLSSRuntime()
 
     filter "system:windows"
         systemversion "latest"
@@ -781,6 +815,8 @@ project "Lunex-Editor"
     }
 
     buildoptions { "/utf-8" }
+
+    CopyDLSSRuntime()
 
     filter "system:windows"
         systemversion "latest"

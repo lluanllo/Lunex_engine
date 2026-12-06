@@ -117,6 +117,7 @@ namespace Lunex::RHI::Vk {
 		const VkPhysicalDeviceProperties& GetProperties() const { return m_Properties; }
 		const std::string& GetDeviceName() const { return m_DeviceName; }
 		bool HasDepthClipControl() const { return m_DepthClipControl; }
+		bool IsDeviceExtensionEnabled(const char* name) const;
 		// Polygons drawn as lines (wireframe view)
 		bool HasFillModeNonSolid() const { return m_FillModeNonSolid; }
 		// Acceleration structures + ray tracing pipelines + ray queries + bindless textures
@@ -149,6 +150,7 @@ namespace Lunex::RHI::Vk {
 		VkPhysicalDeviceMemoryProperties m_MemoryProperties{};
 		std::string m_DeviceName;
 		VkDevice m_Device = VK_NULL_HANDLE;
+		std::vector<std::string> m_DeviceExtensions;   // enabled on m_Device
 		VkQueue m_Queue = VK_NULL_HANDLE;
 		uint32_t m_QueueFamily = 0;
 		bool m_DepthClipControl = false;

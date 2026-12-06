@@ -42,7 +42,8 @@ vulkan/
     scene/                   deferred lighting pass, sky, fullscreen triangle
     material/                material graph begin / end, node previews
     post/                    on the HDR image: SSR, SSGI, TAA, god rays (+ add_filtered), depth of field, motion blur
-                             (motion_vectors = what TAA and motion blur share),
+                             (motion_vectors = what TAA, motion blur and the upscaler share),
+                             upscale_motion / upscale_attributes (DLSS inputs, depth + IDs at the view's size),
                              bloom, lens flare; composite to 8 bit, FXAA
     editor/  2d/             editor overlays (grid, outline, wireframe), Renderer2D
   pathtracer/                Vulkan path tracer (VulkanPathTracer)

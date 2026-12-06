@@ -1,5 +1,6 @@
 #include "stpch.h"
 #include "VulkanContext.h"
+#include "VulkanExtensionRequests.h"
 
 #include "Log/Log.h"
 
@@ -101,6 +102,22 @@ namespace Lunex::RHI::Vk {
 		uint32_t glfwCount = 0;
 		const char** glfwExt = glfwGetRequiredInstanceExtensions(&glfwCount);
 		std::vector<const char*> extensions(glfwExt, glfwExt + glfwCount);
+		// What optional modules ask for (DLSS), when the system has it
+		uint32_t availableCount = 0;
+		vkEnumerateInstanceExtensionProperties(nullptr, &availableCount, nullptr);
+		std::vector<VkExtensionProperties> available(availableCount);
+		vkEnumerateInstanceExtensionProperties(nullptr, &availableCount, available.data());
+		std::vector<std::string> requested;
+		for (const VulkanExtensionRequest& request : VulkanExtensionRequests::All()) {
+			if (!request.Instance) continue;
+			for (const std::string& name : request.Instance()) {
+				const bool has = std::any_of(available.begin(), available.end(), [&](const VkExtensionProperties& e) { return name == e.extensionName; });
+				if (!has) { LNX_LOG_WARN("Vulkan: instance extension {0} ({1}) not available", name, request.Module); continue; }
+				if (std::find(requested.begin(), requested.end(), name) == requested.end()) requested.push_back(name);
+			}
+		}
+		for (const std::string& name : requested)
+			if (std::none_of(extensions.begin(), extensions.end(), [&](const char* e) { return name == e; })) extensions.push_back(name.c_str());
 		std::vector<const char*> layers;
 		if (m_Validation) {
 			extensions.push_back(VK_EXT_DEBUG_UTILS_EXTENSION_NAME);
@@ -304,12 +321,30 @@ namespace Lunex::RHI::Vk {
 		info.pNext = &features;
 		info.queueCreateInfoCount = 1;
 		info.pQueueCreateInfos = &queue;
+		// What optional modules ask for (DLSS). VK_EXT_buffer_device_address may not come with the
+		// core feature the ray tracer enables; the core one serves the same purpose
+		std::vector<std::string> requested;
+		for (const VulkanExtensionRequest& request : VulkanExtensionRequests::All()) {
+			if (!request.Device) continue;
+			for (const std::string& name : request.Device(m_Instance, m_PhysicalDevice)) {
+				if (name == VK_EXT_BUFFER_DEVICE_ADDRESS_EXTENSION_NAME) continue;
+				if (!has(name.c_str())) { LNX_LOG_WARN("Vulkan: device extension {0} ({1}) not available", name, request.Module); continue; }
+				if (std::find(requested.begin(), requested.end(), name) == requested.end()) requested.push_back(name);
+			}
+		}
+		for (const std::string& name : requested)
+			if (std::none_of(extensions.begin(), extensions.end(), [&](const char* e) { return name == e; })) extensions.push_back(name.c_str());
 		info.enabledExtensionCount = static_cast<uint32_t>(extensions.size());
 		info.ppEnabledExtensionNames = extensions.data();
 		const VkResult r = vkCreateDevice(m_PhysicalDevice, &info, nullptr, &m_Device);
 		if (r != VK_SUCCESS) { LNX_LOG_ERROR("Vulkan: vkCreateDevice failed ({0})", ResultString(r)); return false; }
+		m_DeviceExtensions.assign(extensions.begin(), extensions.end());
 		vkGetDeviceQueue(m_Device, m_QueueFamily, 0, &m_Queue);
 		return true;
+	}
+
+	bool VulkanContext::IsDeviceExtensionEnabled(const char* name) const {
+		return std::find(m_DeviceExtensions.begin(), m_DeviceExtensions.end(), name) != m_DeviceExtensions.end();
 	}
 
 	void VulkanContext::GetVideoMemory(uint64_t& used, uint64_t& budget) const {

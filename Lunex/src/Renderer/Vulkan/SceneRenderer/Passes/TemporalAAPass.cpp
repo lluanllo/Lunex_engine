@@ -16,7 +16,7 @@ namespace Lunex::VulkanScene::Passes {
 			return;
 		}
 		const VkCommandBuffer cmd = pc.Cmd;
-		if (!vt.Blur) vt.Blur = CreateRef<VulkanTexture2D>(RHI::TextureDesc::RenderTarget(W, H, RHI::TextureFormat::RGBA16F));
+		vt.EnsureBlur();
 		if (!vt.TemporalHistory) {
 			vt.TemporalHistory = CreateRef<VulkanTexture2D>(RHI::TextureDesc::RenderTarget(W, H, RHI::TextureFormat::RGBA16F));
 			vt.TemporalValid = false;

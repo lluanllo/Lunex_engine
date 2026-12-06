@@ -16,7 +16,7 @@ namespace Lunex::VulkanScene::Passes {
 		const uint32_t W = pc.Width(), H = pc.Height();
 		const bool perspective = view.Projection[3][3] < 0.5f;
 		if (view.LensRadius > 0.0f && view.PostProcess && pc.Pipelines().DofPipe && W >= 16 && H >= 16 && perspective && !lensResolved) {
-			if (!vt.Blur) vt.Blur = CreateRef<VulkanTexture2D>(RHI::TextureDesc::RenderTarget(W, H, RHI::TextureFormat::RGBA16F));
+			vt.EnsureBlur();
 			vt.HDR->Transition(cmd, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
 			vt.Depth->Transition(cmd, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
 			BeginColorPass(cmd, vt.Blur.get(), true);

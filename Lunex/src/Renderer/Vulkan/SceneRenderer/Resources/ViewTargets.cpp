@@ -15,12 +15,71 @@ namespace Lunex::VulkanScene {
 		Ref<VulkanTexture2D> Target(uint32_t w, uint32_t h, RHI::TextureFormat format) {
 			return CreateRef<VulkanTexture2D>(RHI::TextureDesc::RenderTarget(w, h, format));
 		}
+
+		// HDR images rotate (HDR, Blur, the upscaler's output): all of them can be written by the upscaler
+		Ref<VulkanTexture2D> HDRTarget(uint32_t w, uint32_t h) {
+			RHI::TextureDesc desc = RHI::TextureDesc::RenderTarget(w, h, RHI::TextureFormat::RGBA16F);
+			desc.IsStorage = true;
+			return CreateRef<VulkanTexture2D>(desc);
+		}
+
+		bool SizeIs(const Ref<VulkanTexture2D>& t, uint32_t w, uint32_t h) { return t && t->GetWidth() == w && t->GetHeight() == h; }
 	}
 
-	void ViewTargets::Resize(uint32_t w, uint32_t h) {
-		if (HDR && Width == w && Height == h) return;
-		Width = w;
-		Height = h;
+	void ViewTargets::SwapToRender() {
+		if (m_SwappedHDR) std::swap(HDR, Upscale.HDR);
+		if (m_SwappedAttributes) {
+			std::swap(Depth, Upscale.Depth);
+			std::swap(Entity, Upscale.Entity);
+			std::swap(Velocity, Upscale.Velocity);
+		}
+		m_SwappedHDR = m_SwappedAttributes = false;
+		Width = RenderWidth;
+		Height = RenderHeight;
+	}
+
+	void ViewTargets::SwapToOutput() {
+		std::swap(HDR, Upscale.HDR);
+		m_SwappedHDR = true;
+		if (Upscales()) {
+			std::swap(Depth, Upscale.Depth);
+			std::swap(Entity, Upscale.Entity);
+			std::swap(Velocity, Upscale.Velocity);
+			m_SwappedAttributes = true;
+		}
+		Width = OutputWidth;
+		Height = OutputHeight;
+	}
+
+	void ViewTargets::EnsureUpscaleImages() {
+		if (!SizeIs(Upscale.HDR, OutputWidth, OutputHeight)) { Upscale.HDR = HDRTarget(OutputWidth, OutputHeight); UpscaleValid = false; }
+		if (!SizeIs(Upscale.Motion, RenderWidth, RenderHeight)) Upscale.Motion = Target(RenderWidth, RenderHeight, RHI::TextureFormat::RG16F);
+		if (!Upscales()) {
+			Upscale.Depth.reset(); Upscale.Entity.reset(); Upscale.Velocity.reset();
+			return;
+		}
+		if (!SizeIs(Upscale.Depth, OutputWidth, OutputHeight)) {
+			Upscale.Depth = Target(OutputWidth, OutputHeight, RHI::TextureFormat::Depth32F);
+			Upscale.Entity = Target(OutputWidth, OutputHeight, RHI::TextureFormat::R32I);
+			Upscale.Velocity = Target(OutputWidth, OutputHeight, RHI::TextureFormat::RG16F);
+		}
+	}
+
+	const Ref<VulkanTexture2D>& ViewTargets::EnsureBlur() {
+		if (!SizeIs(Blur, Width, Height)) Blur = HDRTarget(Width, Height);
+		return Blur;
+	}
+
+	void ViewTargets::Resize(uint32_t outputW, uint32_t outputH, uint32_t renderW, uint32_t renderH) {
+		SwapToRender();
+		if (HDR && OutputWidth == outputW && OutputHeight == outputH && RenderWidth == renderW && RenderHeight == renderH) return;
+		const bool renderChanged = !HDR || RenderWidth != renderW || RenderHeight != renderH;
+		OutputWidth = outputW; OutputHeight = outputH;
+		RenderWidth = renderW; RenderHeight = renderH;
+		Width = renderW; Height = renderH;
+		const uint32_t w = renderW, h = renderH;
+		Upscale = {};
+		UpscaleValid = false;
 		SceneColor.reset();
 		Bloom.clear();
 		Flare.reset();
@@ -31,7 +90,9 @@ namespace Lunex::VulkanScene {
 		GITrace.reset(); GIHistory[0].reset(); GIHistory[1].reset(); GIFilter.reset();
 		GIValid = false;
 		if (HDR) {
-			for (auto* tex : { &HDR, &Entity, &Depth, &Output, &Mask, &NormalRough, &Specular, &SSR, &Albedo, &Emission, &Surface, &Lobes, &Velocity }) (*tex)->Resize(w, h);
+			if (renderChanged)
+				for (auto* tex : { &HDR, &Entity, &Depth, &NormalRough, &Specular, &SSR, &Albedo, &Emission, &Surface, &Lobes, &Velocity }) (*tex)->Resize(w, h);
+			for (auto* tex : { &Output, &Mask }) (*tex)->Resize(outputW, outputH);
 			return;
 		}
 		Emission = Target(w, h, RHI::TextureFormat::RGBA16F);
@@ -42,11 +103,11 @@ namespace Lunex::VulkanScene {
 		NormalRough = Target(w, h, RHI::TextureFormat::RGBA16F);
 		Specular = Target(w, h, RHI::TextureFormat::RGBA8);
 		SSR = Target(w, h, RHI::TextureFormat::RGBA16F);
-		HDR = Target(w, h, RHI::TextureFormat::RGBA16F);
+		HDR = HDRTarget(w, h);
 		Entity = Target(w, h, RHI::TextureFormat::R32I);
 		Depth = Target(w, h, RHI::TextureFormat::Depth32F);
-		Output = Target(w, h, RHI::TextureFormat::RGBA8);
-		Mask = Target(w, h, RHI::TextureFormat::RGBA8);
+		Output = Target(outputW, outputH, RHI::TextureFormat::RGBA8);
+		Mask = Target(outputW, outputH, RHI::TextureFormat::RGBA8);
 	}
 
 	const Ref<VulkanTexture2D>& ViewTargets::GetSceneColor() {
