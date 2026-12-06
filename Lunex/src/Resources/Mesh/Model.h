@@ -70,6 +70,12 @@ namespace Lunex {
 
 		// Factory methods for primitives
 		static Ref<Model> CreateFromMeshes(std::vector<Ref<Mesh>> meshes) { auto m = CreateRef<Model>(); m->m_Meshes = std::move(meshes); return m; }
+		// Generated models (geometry nodes): submesh i uses material slot submeshMaterials[i]
+		static Ref<Model> CreateFromMeshes(std::vector<Ref<Mesh>> meshes, std::vector<uint32_t> submeshMaterials) {
+			auto m = CreateFromMeshes(std::move(meshes));
+			m->m_SubmeshMaterialIndices = std::move(submeshMaterials);
+			return m;
+		}
 		static Ref<Model> CreateCube();
 		static Ref<Model> CreateSphere(uint32_t segments = 32);
 		static Ref<Model> CreatePlane();
