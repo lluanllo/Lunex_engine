@@ -2,13 +2,15 @@
 
 /**
  * @file PhysicsComponents.h
- * @brief 2D and 3D rigid bodies, colliders, character controller, cloth and joints.
+ * @brief 2D and 3D rigid bodies, colliders, character controller, cloth, joints and ragdolls.
  */
 
 #include "Core/Core.h"
 #include "Core/UUID.h"
+#include "Physics/Ragdoll/RagdollLayout.h"
 #include <glm/glm.hpp>
 #include <memory>
+#include <vector>
 
 namespace Lunex {
 
@@ -307,5 +309,50 @@ namespace Lunex {
 	};
 #define LNX_JOINT_FIELDS(F) F(ConnectedEntity) F(Anchor) F(Axis) F(UseLimits) F(LowerLimit) F(UpperLimit) F(UseMotor) F(MotorSpeed) F(MotorForce) F(Stiffness) \
 	F(SpringDamping) F(RopeLength) F(CollideConnected) F(Breakable) F(BreakForce) F(Broken)
+
+	// ========================================================================
+	// RAGDOLL
+	// ========================================================================
+
+	struct RagdollRuntime;
+
+	// The skeleton of the entity's skinned mesh as jointed capsules (RagdollSystem). At rest the animation
+	// moves them, so rays and bodies hit the limbs; active, physics moves the skeleton. Needs an Animator.
+	struct RagdollComponent {
+		bool Active = false;               // physics moves the skeleton (scripts switch it while playing)
+		float Mass = 70.0f;                // kg, shared by the parts by their volume
+		float SwingLimit = 45.0f;          // degrees a joint bends from the pose it had when the ragdoll took over
+		float TwistLimit = 20.0f;          // degrees a bone turns around itself
+		float MinBoneLength = 0.04f;       // share of the height: shorter bones (fingers, toes) ride on their parent
+		float Friction = 0.8f;
+		float Restitution = 0.0f;
+		float LinearDamping = 0.05f;
+		float AngularDamping = 0.85f;
+		float BlendOut = 0.3f;             // seconds back to the animation when it turns off
+		bool HitBoxes = true;              // at rest the limbs follow the animation as bodies (rays, pushes)
+		std::vector<RagdollBone> Bones;    // the bones with a body (empty: chosen from the skeleton)
+
+		std::shared_ptr<RagdollRuntime> Runtime;   // not serialized, not copied
+
+		RagdollComponent() = default;
+		RagdollComponent(const RagdollComponent& o) { *this = o; }
+		RagdollComponent& operator=(const RagdollComponent& o) {
+			Active = o.Active; Mass = o.Mass; SwingLimit = o.SwingLimit; TwistLimit = o.TwistLimit; MinBoneLength = o.MinBoneLength;
+			Friction = o.Friction; Restitution = o.Restitution; LinearDamping = o.LinearDamping; AngularDamping = o.AngularDamping;
+			BlendOut = o.BlendOut; HitBoxes = o.HitBoxes; Bones = o.Bones;
+			Runtime.reset();
+			return *this;
+		}
+
+		RagdollFit Fit() const {
+			RagdollFit fit;
+			fit.MinBoneLength = MinBoneLength;
+			fit.SwingLimit = SwingLimit;
+			fit.TwistLimit = TwistLimit;
+			fit.Bones = Bones;
+			return fit;
+		}
+	};
+#define LNX_RAGDOLL_FIELDS(F) F(Active) F(Mass) F(SwingLimit) F(TwistLimit) F(MinBoneLength) F(Friction) F(Restitution) F(LinearDamping) F(AngularDamping) F(BlendOut) F(HitBoxes)
 
 }

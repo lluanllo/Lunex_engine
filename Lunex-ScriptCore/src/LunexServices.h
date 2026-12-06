@@ -100,6 +100,16 @@ namespace Lunex {
 	};
 
 	// The fog of the world, in the terms of the World Volume node
+	// "Lunex.Ragdolls": RagdollComponent
+	struct RagdollService {
+		uint32_t Size;
+		bool  (*Has)(void* entity);
+		bool  (*IsActive)(void* entity);
+		void  (*SetActive)(void* entity, bool active);                          // physics takes the skeleton / the animation takes it back
+		bool  (*Push)(void* entity, const float* point, const float* impulse);  // on the limb nearest to the point, while (or as) it turns active
+		bool  (*GetRootPosition)(void* entity, float* xyz);                     // its hips in the world, once it has bodies
+	};
+
 	struct FogValues {
 		int Enabled;
 		float Color[3];                // of the light it scatters
@@ -267,6 +277,27 @@ namespace Lunex {
 
 	private:
 		const SpriteService* m_T;
+		void* m_E;
+	};
+
+	// ragdoll.SetActive(true) when the character falls, RagdollOf(enemy).Push(hitPoint, direction * 40.0f)...
+	class RagdollAPI {
+	public:
+		RagdollAPI(const RagdollService* table = nullptr, void* entity = nullptr) : m_T(table), m_E(entity) {}
+
+		bool Exists() const                 { return m_T && m_T->Has(m_E); }
+		bool IsActive() const               { return m_T && m_T->IsActive(m_E); }
+		void SetActive(bool active)         { if (m_T) m_T->SetActive(m_E, active); }
+		// An impulse (N s) on the limb nearest to a point of the world. Right after SetActive(true) it waits for the bodies
+		bool Push(const Vec3& point, const Vec3& impulse) {
+			const float p[3] = { point.x, point.y, point.z }, i[3] = { impulse.x, impulse.y, impulse.z };
+			return m_T && m_T->Push(m_E, p, i);
+		}
+		// Where the hips are (move the entity there before SetActive(false), so it gets up where it fell)
+		Vec3 GetRootPosition() const        { float v[3] = { 0, 0, 0 }; if (m_T) m_T->GetRootPosition(m_E, v); return Vec3(v[0], v[1], v[2]); }
+
+	private:
+		const RagdollService* m_T;
 		void* m_E;
 	};
 

@@ -963,6 +963,7 @@ namespace Lunex {
             camera = CameraOf(m_Self);
             text = TextOf(m_Self);
             sprite = SpriteOf(m_Self);
+            ragdoll = RagdollOf(m_Self);
 
             // Start runs at load so RegisterVar() calls are visible in the inspector.
             // The m_Started guard makes sure it runs only once per play session
@@ -1013,6 +1014,7 @@ namespace Lunex {
         CameraAPI camera;
         TextAPI text;
         SpriteAPI sprite;
+        RagdollAPI ragdoll;
 
         // Seconds since last frame (valid inside Update)
         float deltaTime = 0.0f;
@@ -1039,6 +1041,7 @@ namespace Lunex {
         CameraAPI CameraOf(void* entity) { return CameraAPI(Service<CameraService>("Lunex.Cameras"), entity); }
         TextAPI TextOf(void* entity) { return TextAPI(Service<TextService>("Lunex.Text"), entity); }
         SpriteAPI SpriteOf(void* entity) { return SpriteAPI(Service<SpriteService>("Lunex.Sprites"), entity); }
+        RagdollAPI RagdollOf(void* entity) { return RagdollAPI(Service<RagdollService>("Lunex.Ragdolls"), entity); }
 
         // A table of LunexServices.h by name; null when the engine is older than this header
         template<typename Table>

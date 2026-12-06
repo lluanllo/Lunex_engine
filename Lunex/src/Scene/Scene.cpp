@@ -25,6 +25,7 @@
 #include "Scene/Systems/ParticleSystem.h"
 #include "Scene/Systems/BlueprintSystem.h"
 #include "Scene/Systems/ClothSystem.h"
+#include "Scene/Systems/RagdollSystem.h"
 #include "Scene/Systems/UISystem.h"
 #include "Scene/Systems/AudioSystem.h"
 #include "Core/FrameProfiler.h"
@@ -99,6 +100,11 @@ namespace Lunex {
 		auto clothSystem = std::make_unique<ClothSystem>();
 		clothSystem->OnAttach(m_Context);
 		m_Systems.push_back(std::move(clothSystem));
+
+		// Ragdoll System (priority: 350) - after the animation has sampled the pose of the frame
+		auto ragdollSystem = std::make_unique<RagdollSystem>();
+		ragdollSystem->OnAttach(m_Context);
+		m_Systems.push_back(std::move(ragdollSystem));
 
 		auto audioSystem = std::make_unique<AudioSystem>();
 		audioSystem->OnAttach(m_Context);
@@ -543,6 +549,12 @@ namespace Lunex {
 
 	template<>
 	void Scene::OnComponentAdded<BlueprintComponent>(Entity entity, BlueprintComponent& component) {
+	}
+
+	template<>
+	void Scene::OnComponentAdded<RagdollComponent>(Entity entity, RagdollComponent& component) {
+		// The pose it moves is the animator's
+		if (!entity.HasComponent<AnimatorComponent>()) entity.AddComponent<AnimatorComponent>();
 	}
 
 	template<>

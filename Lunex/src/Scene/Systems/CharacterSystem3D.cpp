@@ -25,8 +25,11 @@ namespace Lunex {
 			return w ? w->GetDynamicsWorld() : nullptr;
 		}
 
-		// What the capsule meets: neither itself nor the other parts of its entity (the bones of its ragdoll)
-		bool Foreign(const btCollisionObject* o, const btCollisionObject* self) { return o != self && !BodyOwner::Same(o, self); }
+		// What the capsule meets: neither itself, nor the other parts of its entity, nor what said it does not
+		// collide with it (the bones of a ragdoll on the character or below it)
+		bool Foreign(const btCollisionObject* o, const btCollisionObject* self) {
+			return o != self && !BodyOwner::Same(o, self) && o->checkCollideWith(self) && self->checkCollideWith(o);
+		}
 
 		struct SweepHit : btCollisionWorld::ClosestConvexResultCallback {
 			const btCollisionObject* Self;

@@ -58,6 +58,7 @@ namespace Lunex {
 		int   PreviousClip = -1;        // clip fading out (crossfade), -1 = none
 		float PreviousTime = 0.0f;
 		float BlendElapsed = 0.0f;
+		std::vector<NodeTRS> Pose;             // local pose of this frame (a ragdoll may replace it)
 		std::vector<glm::mat4> BoneMatrices;   // skinning palette for this frame
 		std::vector<glm::mat4> NodeTransforms; // model-space node transforms (skeleton view)
 

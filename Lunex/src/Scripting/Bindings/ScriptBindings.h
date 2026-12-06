@@ -58,6 +58,7 @@ namespace Lunex::ScriptBindings {
 	void BindCameraService();
 	void BindTextService();
 	void BindSpriteService();
+	void BindRagdollService();
 	void BindWorldService();
 	void BindSettingsService();
 

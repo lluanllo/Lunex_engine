@@ -41,6 +41,7 @@ namespace Lunex::ComponentSerializers::Entries {
 	ComponentSerializer ConeCollider3D();
 	ComponentSerializer CharacterController3D();
 	ComponentSerializer Cloth();
+	ComponentSerializer Ragdoll();
 	ComponentSerializer Joint();
 
 	// GameplayComponentSerializers.cpp
