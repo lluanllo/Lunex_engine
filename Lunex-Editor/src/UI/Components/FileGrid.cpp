@@ -6,6 +6,7 @@
 #include "stpch.h"
 #include "FileGrid.h"
 #include "../Controls/UIText.h"
+#include "../Icons/FolderIcon.h"
 #include "Panels/ContentBrowser/ContentBrowserPayload.h"
 
 #include <algorithm>
@@ -70,7 +71,7 @@ namespace Lunex::UI {
 			const bool selected = selectedItems.count(key) > 0;
 
 			if (m_Style.view == FileGridView::List) DrawRow(dl, item, rect, i);
-			else if (item.isDirectory) DrawFolderCard(dl, item, rect);
+			else if (item.isDirectory) DrawFolderCard(dl, item, rect, hovered || dropTarget);
 			else DrawCard(dl, item, rect);
 			DrawState(dl, rect, selected, hovered, dropTarget);
 
@@ -166,10 +167,23 @@ namespace Lunex::UI {
 		CenteredText(dl, rect.Min.x + pad, textWidth, nameY + kNameHeight - 2.0f, U32(Alpha(item.typeColor, 0.8f)), item.typeLabel);
 	}
 
-	void FileGrid::DrawFolderCard(ImDrawList& dl, const FileGridItem& item, const ImRect& rect) const {
-		const float side = m_Style.thumbnailSize * 0.78f;
+	namespace {
+		FolderIconStyle FolderStyle(const FileGridItem& item, bool open) {
+			FolderIconStyle style;
+			style.Color = U32(item.typeColor);
+			style.Emblem = item.icon;
+			style.HasContents = item.hasContents;
+			style.Open = open;
+			return style;
+		}
+	}
+
+	void FileGrid::DrawFolderCard(ImDrawList& dl, const FileGridItem& item, const ImRect& rect, bool open) const {
+		// A faint plate in the folder's color (stronger when it opens), then the folder
+		dl.AddRectFilled(rect.Min, rect.Max, U32(Alpha(item.typeColor, open ? 0.10f : 0.035f)), m_Style.cardRounding);
+		const float side = m_Style.thumbnailSize * 0.82f;
 		const float top = rect.Min.y + (m_Style.thumbnailSize - side) * 0.5f;
-		DrawIcon(&dl, Icon::Folder, ImVec2(rect.Min.x + (rect.GetWidth() - side) * 0.5f, top), side, U32(item.typeColor));
+		DrawFolderIcon(&dl, ImVec2(rect.Min.x + (rect.GetWidth() - side) * 0.5f, top), side, FolderStyle(item, open));
 		const float nameY = rect.Min.y + m_Style.thumbnailSize + 2.0f;
 		CenteredText(dl, rect.Min.x, rect.GetWidth(), nameY, U32(m_Style.textColor), FitText(item.name, rect.GetWidth() - 4.0f));
 		if (!item.detail.empty())
@@ -187,8 +201,10 @@ namespace Lunex::UI {
 		if (item.thumbnail && item.thumbnail->GetRendererID() && !item.isDirectory)
 			dl.AddImageRounded(TextureId(item.thumbnail), ImVec2(x, rect.Min.y + 4.0f), ImVec2(x + iconSide, rect.Min.y + 4.0f + iconSide),
 				ImVec2(0, 1), ImVec2(1, 0), IM_COL32_WHITE, 2.0f);
+		else if (item.isDirectory)
+			DrawFolderIcon(&dl, ImVec2(x, rect.Min.y + 4.0f), iconSide, FolderStyle(item, false));
 		else
-			DrawIcon(&dl, item.isDirectory ? Icon::Folder : item.icon, ImVec2(x, rect.Min.y + 4.0f), iconSide, U32(item.typeColor));
+			DrawIcon(&dl, item.icon, ImVec2(x, rect.Min.y + 4.0f), iconSide, U32(item.typeColor));
 		x += iconSide + 8.0f;
 
 		const float typeColumn = rect.Min.x + rect.GetWidth() * 0.58f;
@@ -252,7 +268,8 @@ namespace Lunex::UI {
 			payload.ItemCount = 1;
 			ImGui::SetDragDropPayload("CONTENT_BROWSER_ITEM", &payload, sizeof(payload));
 			const ImVec2 pos = ImGui::GetCursorScreenPos();
-			DrawIcon(ImGui::GetWindowDrawList(), item.isDirectory ? Icon::Folder : item.icon, pos, 16.0f, U32(item.typeColor));
+			if (item.isDirectory) DrawFolderIcon(ImGui::GetWindowDrawList(), pos, 16.0f, FolderStyle(item, false));
+			else DrawIcon(ImGui::GetWindowDrawList(), item.icon, pos, 16.0f, U32(item.typeColor));
 			ImGui::Dummy(ImVec2(20.0f, 16.0f));
 			ImGui::SameLine();
 			ImGui::Text("%s", item.name.c_str());
