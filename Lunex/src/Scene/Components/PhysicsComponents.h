@@ -328,8 +328,10 @@ namespace Lunex {
 		float Restitution = 0.0f;
 		float LinearDamping = 0.05f;
 		float AngularDamping = 0.85f;
+		float HingeRange = 70.0f;          // degrees a knee or an elbow bends past what the animation showed
 		float BlendOut = 0.3f;             // seconds back to the animation when it turns off
 		bool HitBoxes = true;              // at rest the limbs follow the animation as bodies (rays, pushes)
+		bool FollowBody = true;            // active, the entity goes to the ground under the hips (it gets up there)
 		std::vector<RagdollBone> Bones;    // the bones with a body (empty: chosen from the skeleton)
 
 		std::shared_ptr<RagdollRuntime> Runtime;   // not serialized, not copied
@@ -339,7 +341,7 @@ namespace Lunex {
 		RagdollComponent& operator=(const RagdollComponent& o) {
 			Active = o.Active; Mass = o.Mass; SwingLimit = o.SwingLimit; TwistLimit = o.TwistLimit; MinBoneLength = o.MinBoneLength;
 			Friction = o.Friction; Restitution = o.Restitution; LinearDamping = o.LinearDamping; AngularDamping = o.AngularDamping;
-			BlendOut = o.BlendOut; HitBoxes = o.HitBoxes; Bones = o.Bones;
+			HingeRange = o.HingeRange; BlendOut = o.BlendOut; HitBoxes = o.HitBoxes; FollowBody = o.FollowBody; Bones = o.Bones;
 			Runtime.reset();
 			return *this;
 		}
@@ -353,6 +355,6 @@ namespace Lunex {
 			return fit;
 		}
 	};
-#define LNX_RAGDOLL_FIELDS(F) F(Active) F(Mass) F(SwingLimit) F(TwistLimit) F(MinBoneLength) F(Friction) F(Restitution) F(LinearDamping) F(AngularDamping) F(BlendOut) F(HitBoxes)
+#define LNX_RAGDOLL_FIELDS(F) F(Active) F(Mass) F(SwingLimit) F(TwistLimit) F(MinBoneLength) F(Friction) F(Restitution) F(LinearDamping) F(AngularDamping) F(HingeRange) F(BlendOut) F(HitBoxes) F(FollowBody)
 
 }

@@ -14,6 +14,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <optional>
 
 namespace Lunex {
 
@@ -42,6 +43,12 @@ namespace Lunex {
 			const glm::vec3 a = std::abs(d.x) < 0.9f ? glm::vec3(1.0f, 0.0f, 0.0f) : glm::vec3(0.0f, 1.0f, 0.0f);
 			return glm::normalize(glm::cross(d, a));
 		}
+		// The axis of a capsule (its Y)
+		glm::vec3 Up(const glm::quat& q) { return q * glm::vec3(0.0f, 1.0f, 0.0f); }
+		// How much a part is bent on its parent around `axis` (0: in line, positive: turned around the axis)
+		float BendAngle(const glm::vec3& parentDir, const glm::vec3& childDir, const glm::vec3& axis) {
+			return std::atan2(glm::dot(glm::cross(parentDir, childDir), axis), glm::dot(parentDir, childDir));
+		}
 	}
 
 	// ========================================================================
@@ -58,11 +65,18 @@ namespace Lunex {
 			glm::mat4 BodyFromNode{ 1.0f };
 			glm::vec3 Position[2]{};          // where the animation put it this frame and the one before
 			glm::quat Rotation[2]{};
+			// What the animation showed of its joint (knees and elbows always bend around one axis, one way)
+			glm::vec3 BendSum{ 0.0f };        // bend axes in the space of the parent, weighted by how much they bend
+			float BendWeight = 0.0f;
+			int BendFrames = 0;
+			float BendMin = 1e9f, BendMax = -1e9f;   // radians around the axis learned so far
+
+			bool BendsOneWay() const { return BendFrames >= 8 && BendWeight > 0.0f && glm::length(BendSum) > 0.85f * BendWeight; }
 		};
 
 		RagdollLayout Layout;
 		std::vector<Part> Parts;
-		std::vector<std::unique_ptr<btConeTwistConstraint>> Joints;
+		std::vector<std::unique_ptr<btTypedConstraint>> Joints;
 		std::vector<const btCollisionObject*> Ignored;   // bodies of the entity and of those above it that the parts never meet
 		btDiscreteDynamicsWorld* World = nullptr;
 		bool InWorld = false;
@@ -72,6 +86,10 @@ namespace Lunex {
 		std::vector<NodeTRS> LastPose;    // the pose physics gave in its last frame
 		float BlendLeft = 0.0f;
 		std::vector<std::pair<glm::vec3, glm::vec3>> Pending;   // pushes (point, impulse) asked for before physics took over
+		// Following the body: the entity keeps its place to the side of the hips and its height over the ground
+		glm::vec3 BodyOffset{ 0.0f };
+		std::optional<float> GroundGap;   // height of the entity over the ground under the hips (none: no ground)
+		float HipsGap = 0.0f;             // height of the entity over the hips
 
 		~RagdollRuntime() {
 			RemoveJoints();
@@ -99,7 +117,6 @@ namespace Lunex {
 			for (auto& joint : Joints) {
 				if (alive) World->removeConstraint(joint.get());
 				else {
-					// (the cone twist only shows its bodies as const)
 					btTypedConstraint& c = *joint;
 					c.getRigidBodyA().removeConstraintRef(&c);
 					c.getRigidBodyB().removeConstraintRef(&c);
@@ -222,8 +239,105 @@ namespace Lunex {
 			rt.Followed++;
 		}
 
+		// Learns from the pose followed how every joint bends
+		void LearnBends(RagdollRuntime& rt) {
+			const float least = std::sin(glm::radians(8.0f));
+			for (size_t i = 0; i < rt.Parts.size(); i++) {
+				const int parent = rt.Layout.Parts[i].Parent;
+				if (parent < 0) continue;
+				auto& part = rt.Parts[i];
+				const glm::quat& qp = rt.Parts[parent].Rotation[0];
+				const glm::vec3 dp = Up(qp), dc = Up(part.Rotation[0]), bend = glm::cross(dp, dc);
+				const float amount = glm::length(bend);
+				if (amount > least) {
+					part.BendSum += glm::inverse(qp) * bend;
+					part.BendWeight += amount;
+					part.BendFrames++;
+				}
+				if (glm::dot(part.BendSum, part.BendSum) > 1e-12f) {
+					const float angle = BendAngle(dp, dc, qp * glm::normalize(part.BendSum));
+					part.BendMin = std::min(part.BendMin, angle);
+					part.BendMax = std::max(part.BendMax, angle);
+				}
+			}
+		}
+
+		// The height of the ground under a point (what is not the entity or above it)
+		std::optional<float> GroundBelow(const RagdollRuntime& rt, const std::vector<entt::entity>& family, const glm::vec3& from) {
+			struct Ray : btCollisionWorld::ClosestRayResultCallback {
+				const std::vector<entt::entity>* Family = nullptr;
+				Ray(const btVector3& a, const btVector3& b) : ClosestRayResultCallback(a, b) {}
+				bool needsCollision(btBroadphaseProxy* proxy) const override {
+					auto* o = static_cast<btCollisionObject*>(proxy->m_clientObject);
+					return o->hasContactResponse() && std::find(Family->begin(), Family->end(), BodyOwner::Of(o)) == Family->end() &&
+						ClosestRayResultCallback::needsCollision(proxy);
+				}
+			} ray(Bt(from), Bt(from - glm::vec3(0.0f, 100.0f, 0.0f)));
+			ray.Family = &family;
+			rt.World->rayTest(ray.m_rayFromWorld, ray.m_rayToWorld, ray);
+			if (!ray.hasHit()) return std::nullopt;
+			return ray.m_hitPointWorld.y();
+		}
+
+		glm::vec3 Hips(const RagdollRuntime& rt) { return Glm(rt.Parts[0].Body->getWorldTransform().getOrigin()); }
+
+		// Where the entity goes while the body lies: beside the hips as it was, its height over the ground
+		glm::vec3 EntityPlace(const RagdollRuntime& rt, const std::vector<entt::entity>& family) {
+			const glm::vec3 hips = Hips(rt);
+			const std::optional<float> ground = rt.GroundGap ? GroundBelow(rt, family, hips) : std::nullopt;
+			const float y = ground ? *ground + *rt.GroundGap : hips.y + rt.HipsGap;
+			return glm::vec3(hips.x + rt.BodyOffset.x, y, hips.z + rt.BodyOffset.z);
+		}
+
+		// The joint of a part with its parent, made around the pose they have now. A part that the animation
+		// always bent one way (knee, elbow) gets a hinge from straight to a little past the most it bent;
+		// the rest a cone with twist
+		std::unique_ptr<btTypedConstraint> MakeJoint(RagdollRuntime& rt, size_t i, const RagdollComponent& ragdoll) {
+			const RagdollPart& p = rt.Layout.Parts[i];
+			auto& part = rt.Parts[i];
+			btRigidBody& a = *rt.Parts[p.Parent].Body;
+			btRigidBody& b = *part.Body;
+			const glm::mat4 body = rt.BodyMatrix(i);
+			const glm::vec3 joint = glm::vec3((body * part.NodeFromBody)[3]);
+			const btQuaternion ra = a.getWorldTransform().getRotation();
+			const glm::quat qp(ra.w(), ra.x(), ra.y(), ra.z());
+			const glm::vec3 dp = Up(qp), dc = glm::normalize(glm::vec3(body[1]));
+
+			const bool hinge = p.Joint == RagdollJoint::Hinge || (p.Joint == RagdollJoint::Auto && part.BendsOneWay());
+			if (!hinge) {
+				const glm::vec3 side = glm::normalize(glm::vec3(body[0]));
+				const btTransform frame = Bt(joint, glm::normalize(glm::quat_cast(glm::mat3(dc, side, glm::cross(dc, side)))));
+				auto c = std::make_unique<btConeTwistConstraint>(a, b, a.getWorldTransform().inverse() * frame, b.getWorldTransform().inverse() * frame);
+				c->setLimit(p.Swing, p.Swing, p.Twist, 0.9f, 0.3f, 1.0f);
+				return c;
+			}
+
+			// The axis it bent around (or, never seen bending, the one it bends around now, or its parent's side)
+			glm::vec3 axis;
+			if (glm::dot(part.BendSum, part.BendSum) > 1e-12f) axis = qp * glm::normalize(part.BendSum);
+			else {
+				const glm::vec3 bend = glm::cross(dp, dc);
+				axis = glm::length(bend) > std::sin(glm::radians(5.0f)) ? glm::normalize(bend) : qp * glm::vec3(1.0f, 0.0f, 0.0f);
+			}
+			axis -= dc * glm::dot(axis, dc);
+			axis = glm::dot(axis, axis) > 1e-10f ? glm::normalize(axis) : Square(dc);
+
+			const float now = BendAngle(dp, dc, axis);
+			const float seenMin = std::min(part.BendMin, now), seenMax = std::max(part.BendMax, now);
+			// A limb that straightens does not go past straight; the other side opens as far as the range
+			const float low = seenMin < glm::radians(20.0f) ? std::min(glm::radians(-5.0f), seenMin) : seenMin - glm::radians(20.0f);
+			const float high = std::max(std::min(seenMax + glm::radians(std::clamp(ragdoll.HingeRange, 0.0f, 170.0f)), glm::radians(160.0f)), seenMax);
+
+			// Bullet's hinge angle grows as the second body turns around -Z: with Z against the axis, bending more is a larger angle
+			const glm::vec3 z = -axis, x = glm::normalize(dc - z * glm::dot(dc, z)), y = glm::cross(z, x);
+			const btTransform frame = Bt(joint, glm::normalize(glm::quat_cast(glm::mat3(x, y, z))));
+			auto h = std::make_unique<btHingeConstraint>(a, b, a.getWorldTransform().inverse() * frame, b.getWorldTransform().inverse() * frame);
+			h->setLimit(low - now, high - now, 0.9f, 0.3f, 1.0f);
+			return h;
+		}
+
 		// Physics takes over: dynamic bodies with the speed the animation gave them, joined around this pose
-		void Start(RagdollRuntime& rt, const std::vector<entt::entity>& family) {
+		void Start(RagdollRuntime& rt, const RagdollComponent& ragdoll, const std::vector<entt::entity>& family, const glm::vec3& entityPosition) {
 			rt.SetInWorld(true);
 			btDiscreteDynamicsWorld* world = rt.World;
 			const bool moving = rt.Followed >= 2 && rt.FollowStep > 1e-5f;
@@ -253,22 +367,20 @@ namespace Lunex {
 			// (bodies of the family made since the ragdoll was built)
 			IgnoreFamily(rt, family);
 
-			// Joints at the head of every part, twisting around its axis
+			// Joints at the head of every part
 			for (size_t i = 0; i < rt.Parts.size(); i++) {
-				const int parent = rt.Layout.Parts[i].Parent;
-				if (parent < 0) continue;
-				const glm::mat4 body = rt.BodyMatrix(i);
-				const glm::vec3 joint = glm::vec3((body * rt.Parts[i].NodeFromBody)[3]);
-				const glm::vec3 twist = glm::normalize(glm::vec3(body[1])), side = glm::normalize(glm::vec3(body[0]));
-				const btTransform frame = Bt(joint, glm::normalize(glm::quat_cast(glm::mat3(twist, side, glm::cross(twist, side)))));
-				btRigidBody& a = *rt.Parts[parent].Body;
-				btRigidBody& b = *rt.Parts[i].Body;
-				auto c = std::make_unique<btConeTwistConstraint>(a, b, a.getWorldTransform().inverse() * frame, b.getWorldTransform().inverse() * frame);
-				const RagdollPart& p = rt.Layout.Parts[i];
-				c->setLimit(p.Swing, p.Swing, p.Twist, 0.9f, 0.3f, 1.0f);
+				if (rt.Layout.Parts[i].Parent < 0) continue;
+				auto c = MakeJoint(rt, i, ragdoll);
 				world->addConstraint(c.get(), true);
 				rt.Joints.push_back(std::move(c));
 			}
+
+			// Where the entity stands to the body, to keep it there while the body lies
+			const glm::vec3 hips = Hips(rt);
+			rt.BodyOffset = glm::vec3(entityPosition.x - hips.x, 0.0f, entityPosition.z - hips.z);
+			rt.HipsGap = entityPosition.y - hips.y;
+			const std::optional<float> ground = GroundBelow(rt, family, hips);
+			rt.GroundGap = ground ? std::optional<float>(entityPosition.y - *ground) : std::nullopt;
 			rt.Simulating = true;
 			rt.BlendLeft = 0.0f;
 			for (const auto& [point, impulse] : rt.Pending) ApplyPush(rt, point, impulse);
@@ -334,7 +446,7 @@ namespace Lunex {
 			if (animator.Pose.size() != skeleton.Nodes.size()) continue;
 
 			// The animated pose in the world
-			const glm::mat4 world = scene->GetWorldTransform(Entity{ e, scene });
+			glm::mat4 world = scene->GetWorldTransform(Entity{ e, scene });
 			AnimationSampler::NodeModelSpace(skeleton, animator.Pose, animated);
 			for (auto& m : animated) m = world * m;
 
@@ -344,12 +456,13 @@ namespace Lunex {
 			RagdollRuntime& rt = *ragdoll.Runtime;
 			if (rt.Parts.empty()) continue;
 
-			if (ragdoll.Active && !rt.Simulating) Start(rt, family);
+			if (ragdoll.Active && !rt.Simulating) Start(rt, ragdoll, family, glm::vec3(world[3]));
 			else if (!ragdoll.Active && rt.Simulating) Stop(rt, ragdoll);
 
 			if (!rt.Simulating) {
 				rt.Pending.clear();
 				Follow(rt, animated, dt, ragdoll.HitBoxes);
+				LearnBends(rt);
 				if (rt.BlendLeft <= 0.0f || rt.LastPose.size() != animator.Pose.size()) continue;
 				rt.BlendLeft -= dt;
 				float w = 1.0f - std::clamp(rt.BlendLeft / std::max(ragdoll.BlendOut, 1e-4f), 0.0f, 1.0f);
@@ -357,6 +470,15 @@ namespace Lunex {
 				AnimationSampler::BlendPoses(rt.LastPose, animator.Pose, w, animator.Pose);
 			}
 			else {
+				// The entity (through the top of its hierarchy: children only take their parent's position) goes with the body
+				if (ragdoll.FollowBody) {
+					const glm::vec3 move = EntityPlace(rt, family) - glm::vec3(world[3]);
+					Entity top{ family.back(), scene };
+					if (glm::dot(move, move) > 1e-10f && top.HasComponent<TransformComponent>()) {
+						top.GetComponent<TransformComponent>().Translation += move;
+						world = scene->GetWorldTransform(Entity{ e, scene });
+					}
+				}
 				PoseFromBodies(rt, skeleton, world, animator.Pose);
 				rt.LastPose = animator.Pose;
 			}
@@ -377,7 +499,7 @@ namespace Lunex {
 
 	bool RagdollSystem::RootPosition(const RagdollComponent& ragdoll, glm::vec3& out) {
 		if (!ragdoll.Runtime || ragdoll.Runtime->Parts.empty()) return false;
-		out = Glm(ragdoll.Runtime->Parts[0].Body->getWorldTransform().getOrigin());
+		out = Hips(*ragdoll.Runtime);
 		return true;
 	}
 

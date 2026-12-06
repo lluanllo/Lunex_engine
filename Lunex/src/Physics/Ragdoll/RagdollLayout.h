@@ -21,12 +21,20 @@ namespace Lunex {
 
 	class Model;
 
+	// How a part turns on the one it hangs from
+	enum class RagdollJoint {
+		Auto = 0,   // a hinge if the animation always bent it the same way (knees, elbows), a ball otherwise
+		Ball,       // swings in a cone and twists
+		Hinge       // bends one way only
+	};
+
 	// A bone chosen to have a body of its own, with what it changes of the ragdoll's defaults
 	struct RagdollBone {
 		std::string Name;
 		float Radius = 0.0f;        // 0: fitted to the skin
 		float SwingLimit = -1.0f;   // degrees, < 0: the ragdoll's
 		float TwistLimit = -1.0f;
+		RagdollJoint Joint = RagdollJoint::Auto;
 	};
 
 	struct RagdollFit {
@@ -42,6 +50,7 @@ namespace Lunex {
 		glm::vec3 A{ 0.0f }, B{ 0.0f };     // ends of its axis in the world; the capsule reaches them
 		float Radius = 0.05f;
 		float Swing = 0.0f, Twist = 0.0f;   // radians
+		RagdollJoint Joint = RagdollJoint::Auto;
 
 		float Length() const;
 		float Volume() const;

@@ -177,6 +177,7 @@ namespace Lunex {
 			part.Radius = own && own->Radius > 0.0f ? own->Radius : 0.0f;
 			part.Swing = limit(own ? own->SwingLimit : -1.0f, fit.SwingLimit);
 			part.Twist = limit(own ? own->TwistLimit : -1.0f, fit.TwistLimit);
+			part.Joint = own ? own->Joint : RagdollJoint::Auto;
 			carrier[i] = static_cast<int>(layout.Parts.size());
 			layout.PartOfNode[i] = carrier[i];
 			layout.Parts.push_back(part);

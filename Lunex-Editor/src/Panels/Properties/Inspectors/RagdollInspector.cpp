@@ -50,10 +50,13 @@ namespace Lunex::Inspectors {
 
 			PropertyCheckbox("Active", c.Active, "Physics moves the skeleton (scripts switch it while playing)");
 			PropertyCheckbox("Hit Boxes", c.HitBoxes, "At rest the limbs follow the animation as bodies: rays and pushes reach them");
+			PropertyCheckbox("Follow Body", c.FollowBody, "Active, the entity goes to the ground under the hips, so it gets up where it fell");
 			Separator();
 			PropertyFloat("Mass", c.Mass, 0.5f, 0.1f, 10000.0f, "Whole body, kg (shared by the parts by their volume)");
 			PropertySlider("Swing Limit", c.SwingLimit, 0.0f, 150.0f, "%.0f deg", "How far a joint bends from the pose it had when the ragdoll took over");
 			PropertySlider("Twist Limit", c.TwistLimit, 0.0f, 150.0f, "%.0f deg", "How far a bone turns around itself");
+			PropertySlider("Hinge Range", c.HingeRange, 0.0f, 150.0f, "%.0f deg",
+				"Knees and elbows (joints the animation always bends the same way) bend one way only: this far past what the animation showed");
 			PropertySlider("Friction", c.Friction, 0.0f, 2.0f);
 			PropertySlider("Bounce", c.Restitution, 0.0f, 1.0f);
 			PropertySlider("Linear Damping", c.LinearDamping, 0.0f, 1.0f);
@@ -80,6 +83,7 @@ namespace Lunex::Inspectors {
 				PropertyFloat("Radius", bone.Radius, 0.002f, 0.0f, 10.0f, "0: fitted to the skin");
 				PropertyFloat("Swing", bone.SwingLimit, 0.5f, -1.0f, 150.0f, "Degrees; below 0: the ragdoll's");
 				PropertyFloat("Twist", bone.TwistLimit, 0.5f, -1.0f, 150.0f, "Degrees; below 0: the ragdoll's");
+				PropertyEnum("Joint", bone.Joint, { "Auto", "Ball", "Hinge" });
 				if (Button("Remove Bone", ButtonVariant::Default, ButtonSize::Small)) remove = static_cast<int>(i);
 				ImGui::PopID();
 			}
