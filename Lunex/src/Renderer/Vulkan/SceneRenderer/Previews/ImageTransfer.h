@@ -26,5 +26,8 @@ namespace Lunex::VulkanScene {
 	Ref<Texture2D> CopyToNewTexture(VulkanTexture2D& src, uint32_t width, uint32_t height);
 	// RGBA8 pixels of `texture` (rows bottom-up), delivered once the GPU finished this frame
 	void ReadbackWhenReady(const Ref<Texture2D>& texture, PixelsReady done);
+	// Mip 0 of `image`, `bytesPerPixel` each (rows as the image stores them), delivered once the GPU finished
+	// this frame. Nothing when no frame is being recorded.
+	void ReadbackWhenReady(const Ref<VulkanTexture2D>& image, uint32_t bytesPerPixel, PixelsReady done);
 
 }

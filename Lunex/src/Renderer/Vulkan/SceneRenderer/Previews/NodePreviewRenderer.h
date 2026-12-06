@@ -7,7 +7,7 @@
  * triangle per tile, with that frame's parameters.
  */
 
-#include "Renderer/Vulkan/SceneRenderer/Resources/GpuBuffer.h"
+#include "Renderer/Vulkan/SceneRenderer/Resources/GraphParamsBinding.h"
 #include "RHI/Vulkan/VulkanTexture.h"
 
 #include <string>
@@ -36,16 +36,12 @@ namespace Lunex::VulkanScene {
 	private:
 		struct Atlas {
 			Ref<VulkanTexture2D> Image;
-			Buffer Params[kFramesInFlight];
-			VkDescriptorSet ParamSet[kFramesInFlight] = {};
+			GraphParamsBinding Params;
 		};
 
 		VkPipeline GetPipeline(SceneResources& resources, const std::string& code, uint64_t hash);
-		// This frame slot's params buffer of the atlas (created on first use); false when it cannot be
-		bool UploadParams(SceneResources& resources, Atlas& atlas, const std::vector<glm::vec4>& params);
 
 		VkShaderModule m_VS = VK_NULL_HANDLE;
-		VkDescriptorPool m_Pool = VK_NULL_HANDLE;
 		std::unordered_map<uint64_t, VkPipeline> m_Pipelines;   // code hash -> pipeline (null = failed)
 		std::unordered_map<const void*, Atlas> m_Atlases;
 	};

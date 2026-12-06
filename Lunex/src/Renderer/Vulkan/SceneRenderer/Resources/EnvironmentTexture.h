@@ -2,13 +2,19 @@
 
 /**
  * @file EnvironmentTexture.h
- * @brief The scene's HDRI as a mipmapped RGBA16F equirect (max 2048 wide: sky + image based
- * lighting), and its luminance, which the path tracer samples the environment with.
+ * @brief The light around the scene as a mipmapped RGBA16F equirect (max 2048 wide: sky + image
+ * based lighting), and its luminance, which the path tracer samples the environment with.
+ *
+ * It comes from the HDRI file the sky renderer holds or, when the World is a node graph (WorldSky),
+ * from that graph baked by SkyBaker. Both go through Upload.
  */
 
 #include "Renderer/Vulkan/SceneRenderer/SceneGpuTypes.h"
+#include "Renderer/Vulkan/SceneRenderer/Resources/SkyBaker.h"
 #include "RHI/Vulkan/VulkanTexture.h"
 
+#include <chrono>
+#include <memory>
 #include <string>
 #include <vector>
 
@@ -18,23 +24,48 @@ namespace Lunex {
 
 namespace Lunex::VulkanScene {
 
+	struct SceneResources;
+
 	class EnvironmentTexture {
 	public:
-		// Reloads when the global environment changed (none: no texture)
-		void Update();
+		// Follows the world: loads the HDRI file when it changed, or bakes the World graph when it changed
+		// (records into the current frame; the result arrives some frames later)
+		void Update(SceneResources& resources);
 		// Hands the luminance to the path tracer when it changed since the last call
 		void SyncPathTracer(VulkanPathTracer& tracer);
 
 		VulkanTexture2D* GetTexture() const { return m_Texture.get(); }
 		float GetMipCount() const { return m_Mips; }
+		// The texture is the baked World graph: its light is final (no intensity or rotation of an HDRI on top)
+		bool IsBaked() const { return m_Baked; }
 
 	private:
+		// A bake the GPU is finishing; filled by the readback
+		struct PendingBake {
+			std::vector<uint16_t> Pixels;
+			uint32_t Width = 0, Height = 0;
+			bool Ready = false;
+		};
+
+		void LoadFile(const std::string& path);
+		void UpdateBake(SceneResources& resources);
+		// RGBA half floats, row 0 = straight up, at most 2048 wide
+		void Upload(const std::vector<uint16_t>& half, uint32_t width, uint32_t height);
+		void Clear();
+
 		Ref<VulkanTexture2D> m_Texture;
 		std::string m_Path;
 		float m_Mips = 1.0f;
+		bool m_Baked = false;
 		std::vector<float> m_Luminance;
 		uint32_t m_LumWidth = 0, m_LumHeight = 0;
 		bool m_LuminanceDirty = true;
+
+		SkyBaker m_Baker;
+		std::shared_ptr<PendingBake> m_Pending;      // null: no bake in flight
+		uint64_t m_BakedVersion = 0, m_RequestedVersion = 0;
+		uint64_t m_FailedHash = 0;                   // its shader did not compile: not tried again
+		std::chrono::steady_clock::time_point m_LastBake{};
 	};
 
 }

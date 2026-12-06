@@ -1,16 +1,22 @@
 #pragma once
 
 /**
- * @file WorldNodes.h
+ * @file WorldNodeTypes.h
  * @brief Node types of the World graph (Blender world nodes): what the sky looks like and what
  * light it gives.
+ *
+ * A World graph is a material graph with a World Output: every texture, color, vector, converter and
+ * input node of the shading editor works in it, plus Emission, Mix Shader and Add Shader. The nodes of
+ * its own:
  *
  *   World Output        Surface (shader), Volume (shader)
  *   Background          Color, Strength -> Background (shader)
  *   World Volume        Color, Density, Anisotropy, Absorption, Emission, Emission Strength,
  *                       Height, Falloff, Distance -> Volume (shader): fog / haze filling the world
- *   Environment Texture Image (HDRI file), Rotation, Blur, Tint -> Color
- *   RGB                 -> Color
+ *   Environment Texture Vector, Tint, Image (HDRI file), Rotation, Blur -> Color
+ *   RGB                 -> Color (first version; the menus show the material RGB)
+ *
+ * Codegen/Nodes/WorldNodes.cpp writes their GLSL: the renderer bakes the sky from the Surface.
  */
 
 #include "Graph/NodeGraph.h"

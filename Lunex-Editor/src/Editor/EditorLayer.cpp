@@ -225,7 +225,10 @@ namespace Lunex {
 		SettingsContext& settings = m_SettingsPanel.GetContext();
 		settings.Overlays = &m_OutlinePreferencesPanel.GetPreferences();
 		settings.OnGraphicsAPISwitch = [this](bool vulkan) { m_APISwitch.Switch(vulkan); };
-		settings.OnOpenWorldNodes = [this] { m_WorldNodesPanel.Open(); };
+		settings.OnOpenWorldNodes = [this] {
+			if (auto project = ProjectManager::GetActiveProject()) m_WorldNodesPanel.SetProjectAssets(project->GetAssetDirectory());
+			m_WorldNodesPanel.Open();
+		};
 	}
 
 	void EditorLayer::ConnectLauncher() {
@@ -370,6 +373,7 @@ namespace Lunex {
 	void EditorLayer::RenderPreviews(Timestep ts) {
 		ProfileScope scope("Previews (materials, camera)", true);
 		m_MaterialGraphPanel.OnUpdate(ts.GetSeconds());
+		m_WorldNodesPanel.OnUpdate();
 
 		Entity selected = m_Selection.GetActive();
 		if (m_Scenes.IsEditing() && selected && selected.HasComponent<CameraComponent>())

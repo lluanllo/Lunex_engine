@@ -13,9 +13,7 @@
 
 #include "Core/Core.h"
 #include "Assets/Materials/MaterialAsset.h"
-#include "Assets/Materials/MaterialGraphPreview.h"
-#include "../UI/Graph/NodeGroupLibrary.h"
-#include "../UI/Graph/NodeGraphEditor.h"
+#include "../UI/Graph/ShadingGraphEditor.h"
 
 #include <filesystem>
 #include <functional>
@@ -42,34 +40,18 @@ namespace Lunex {
 		using SavedCallback = std::function<void(const std::filesystem::path&)>;
 		void SetOnSavedCallback(SavedCallback cb) { m_OnSaved = std::move(cb); }
 		// Project folder for the group library (<assets>/NodeGroups)
-		void SetProjectAssets(const std::filesystem::path& assets) { m_Library->SetProjectAssets(assets); }
+		void SetProjectAssets(const std::filesystem::path& assets) { m_Graph->SetProjectAssets(assets); }
 
 	private:
 		void DrawToolbar();
-		void DrawSidebar();
-		void DrawDetails(Graph::NodeGraph& graph);
+		void DrawMessages();
 		void OnGraphChanged();
 		void Save();
 
-		// Node bodies
-		bool DrawNodeBody(Graph::Node& node);
-		bool DrawImageBody(Graph::Node& node);
-		bool DrawNormalBody(Graph::Node& node);
-
-		// Node Wrangler hooks
-		bool PreviewNode(Graph::NodeGraph& graph, Graph::ID node, int outputIndex);
-		bool TextureSetup(Graph::NodeGraph& graph, Graph::ID node);
-		bool PrincipledTextureSetup(Graph::NodeGraph& graph, Graph::ID node);
-		Ref<Texture2D> GetThumbnail(const std::string& path);
-
 		Ref<MaterialAsset> m_Material;
-		std::unique_ptr<UI::NodeGraphEditor> m_Editor;
-		std::unique_ptr<MaterialGraph::NodePreviewRenderer> m_NodePreviews;
-		bool m_ShowNodePreviews = false;   // the viewport shows the material; per-node previews on demand
-		std::unordered_map<std::string, Ref<Texture2D>> m_Thumbnails;
+		std::unique_ptr<UI::ShadingGraphEditor> m_Graph;   // canvas, node bodies, previews, details, groups
 		std::vector<std::string> m_Messages;
 		SavedCallback m_OnSaved;
-		std::unique_ptr<UI::NodeGroupLibrary> m_Library;   // saved groups, append
 
 		bool m_IsOpen = false;
 		bool m_Dirty = false;

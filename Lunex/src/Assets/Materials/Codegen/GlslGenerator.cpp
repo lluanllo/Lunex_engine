@@ -17,8 +17,10 @@ namespace Lunex::MaterialGraph::Codegen {
 		: m_Graph(graph), m_Out(out), m_Body(body), m_GroupInputs(inputs) {}
 
 	std::string GlslGenerator::Surface() {
-		if (const Node* out = m_Graph.FindNodeByType(MaterialOutput)) {
+		if (const Node* out = FindOutput(m_Graph)) {
 			std::string surface = In(*out, "Surface", T::BSDF);
+			// The Volume of a World Output is the medium of the world (WorldVolume), not part of the sky
+			if (out->TypeName != MaterialOutput) return surface;
 			const Pin* volume = out->FindInput("Volume");
 			if (volume && m_Graph.GetLinkInto(volume->PinID)) {
 				// Without a surface the boundary is invisible (Blender)
@@ -39,7 +41,7 @@ namespace Lunex::MaterialGraph::Codegen {
 		}
 		if (const Node* legacy = m_Graph.FindNodeByType(OutputNode))
 			return LegacyOutput(*legacy);
-		m_Out.Errors.push_back("The graph has no Material Output node");
+		m_Out.Errors.push_back("The graph has no output node");
 		return "lnx_bsdf_default()";
 	}
 

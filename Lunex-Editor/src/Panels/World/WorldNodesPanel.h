@@ -2,13 +2,14 @@
 
 /**
  * @file WorldNodesPanel.h
- * @brief Node editor of the World (Blender's world nodes): World Output, Background,
- * Environment Texture, RGB. Opened from Settings > World. Changes reach the sky through
- * World::ApplyIfChanged (EditorLayer, every frame).
+ * @brief Node editor of the World (Blender's world nodes), opened from Settings > World. The same
+ * editor as the materials (ShadingGraphEditor): every shading node, node bodies, previews, the
+ * Viewer, groups, details. Changes reach the sky through World::ApplyIfChanged (EditorLayer, every frame).
  */
 
-#include "UI/Graph/NodeGraphEditor.h"
+#include "UI/Graph/ShadingGraphEditor.h"
 
+#include <filesystem>
 #include <memory>
 
 namespace Lunex {
@@ -19,15 +20,18 @@ namespace Lunex {
 		~WorldNodesPanel();
 
 		void Open();
+		// Node previews (outside ImGui)
+		void OnUpdate();
 		void OnImGuiRender();
+		void SetProjectAssets(const std::filesystem::path& assets) { m_Graph->SetProjectAssets(assets); }
 
 	private:
-		bool DrawNodeBody(Graph::Node& node);
-		bool DrawEnvironmentBody(Graph::Node& node);
+		void DrawToolbar();
 
-		std::unique_ptr<UI::NodeGraphEditor> m_Editor;
+		std::unique_ptr<UI::ShadingGraphEditor> m_Graph;
 		bool m_Open = false;
 		int m_Focus = 0;
+		float m_SidebarRatio = 0.22f;
 	};
 
 }
