@@ -48,11 +48,12 @@ namespace Lunex::UI {
 		std::filesystem::path path;
 		std::string name;
 		std::string typeLabel;
-		Icon icon = Icon::File;
+		Icon icon = Icon::File;     // folders: the emblem of what they hold (Icon::Folder = none)
 		Color typeColor = Color(0.5f, 0.5f, 0.55f, 1.0f);
 		Ref<Texture2D> thumbnail;   // null: the icon
 		std::string detail;         // list: size, item count...
 		bool isDirectory = false;
+		bool hasContents = false;   // folders: not empty
 		bool isWide = false;        // panoramas (HDRI): two cells
 	};
 
@@ -84,7 +85,7 @@ namespace Lunex::UI {
 		std::vector<ImRect> Layout(const std::vector<FileGridItem>& items) const;
 
 		void DrawCard(ImDrawList& dl, const FileGridItem& item, const ImRect& rect) const;
-		void DrawFolderCard(ImDrawList& dl, const FileGridItem& item, const ImRect& rect) const;
+		void DrawFolderCard(ImDrawList& dl, const FileGridItem& item, const ImRect& rect, bool open) const;
 		void DrawRow(ImDrawList& dl, const FileGridItem& item, const ImRect& rect, size_t index) const;
 		void DrawPicture(ImDrawList& dl, const FileGridItem& item, ImVec2 min, ImVec2 max) const;
 		void DrawState(ImDrawList& dl, const ImRect& rect, bool selected, bool hovered, bool dropTarget) const;

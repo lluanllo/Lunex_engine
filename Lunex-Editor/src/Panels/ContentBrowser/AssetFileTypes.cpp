@@ -37,6 +37,27 @@ namespace Lunex::AssetFileTypes {
 		};
 		const AssetType kFolder = { "FOLDER", Icon::Folder, Color(0.86f, 0.66f, 0.30f) };
 		const AssetType kFile = { "FILE", Icon::File, Color(0.50f, 0.50f, 0.55f) };
+
+		// Words in a folder name -> the file type whose emblem and color it takes
+		struct FolderWords {
+			std::initializer_list<const char*> Words;
+			const char* Extension;
+		};
+		const FolderWords kFolderKinds[] = {
+			{ { "texture", "image", "sprite", "icon", "picture" }, ".png" },
+			{ { "material" }, ".lumat" },
+			{ { "scene", "level" }, ".lunex" },
+			{ { "script", "code", "source" }, ".cpp" },
+			{ { "audio", "sound", "music", "sfx" }, ".luaudio" },
+			{ { "model", "mesh", "geometry" }, ".lumesh" },
+			{ { "prefab" }, ".luprefab" },
+			{ { "shader" }, ".glsl" },
+			{ { "font" }, ".ttf" },
+			{ { "anim" }, ".luanim" },
+			{ { "blueprint" }, ".lublueprint" },
+			{ { "particle", "vfx", "effect" }, ".luparticle" },
+			{ { "hdri", "skybox", "environment", "sky" }, ".hdr" },
+		};
 	}
 
 	std::string Extension(const std::filesystem::path& path) {
@@ -46,6 +67,18 @@ namespace Lunex::AssetFileTypes {
 	}
 
 	const AssetType& FolderType() { return kFolder; }
+
+	const AssetType& FolderTypeOf(const std::filesystem::path& folder) {
+		std::string name = folder.filename().string();
+		std::transform(name.begin(), name.end(), name.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+		for (const FolderWords& kind : kFolderKinds)
+			for (const char* word : kind.Words)
+				if (name.find(word) != std::string::npos)
+					for (const Row& row : kTypes)
+						for (const char* e : row.Extensions)
+							if (std::string(e) == kind.Extension) return row.Type;
+		return kFolder;
+	}
 
 	const AssetType& TypeOf(const std::filesystem::path& path) {
 		std::error_code error;

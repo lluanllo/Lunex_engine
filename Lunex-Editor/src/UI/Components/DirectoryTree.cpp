@@ -7,6 +7,7 @@
 #include "DirectoryTree.h"
 #include "../UILayout.h"
 #include "../Icons/Icons.h"
+#include "../Icons/FolderIcon.h"
 
 namespace Lunex::UI {
 
@@ -128,8 +129,10 @@ namespace Lunex::UI {
 	
 	void DirectoryTree::RenderFolderIcon(ImVec2 cursorPos, bool open) {
 		const float y = cursorPos.y + (ImGui::GetFrameHeight() - m_Style.iconSize) * 0.5f;
-		DrawIcon(ImGui::GetWindowDrawList(), open ? Icon::FolderOpen : Icon::Folder, ImVec2(cursorPos.x + m_Style.arrowWidth, y),
-			m_Style.iconSize, m_Style.folderColor.ToImU32());
+		FolderIconStyle style;
+		style.Color = m_Style.folderColor.ToImU32();
+		style.Open = open;
+		DrawFolderIcon(ImGui::GetWindowDrawList(), ImVec2(cursorPos.x + m_Style.arrowWidth, y), m_Style.iconSize, style);
 	}
 	
 	bool DirectoryTree::HasSubdirectories(const std::filesystem::path& path) {
