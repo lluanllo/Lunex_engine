@@ -16,7 +16,7 @@ namespace Lunex::ProjectSettings {
 
 		State& Get() { static State state; return state; }
 
-		YAML::Node Find(const std::string& key) {
+		YAML::Node LoadedNode(const std::string& key) {
 			auto& loaded = Get().Loaded;
 			auto it = loaded.find(key);
 			return it != loaded.end() ? it->second : YAML::Node();
@@ -25,10 +25,16 @@ namespace Lunex::ProjectSettings {
 
 	void Register(SettingsSection section) {
 		auto& sections = Get().Sections;
-		section.Load(Find(section.GetKey()));
+		section.Load(LoadedNode(section.GetKey()));
 		for (SettingsSection& existing : sections)
 			if (existing.GetKey() == section.GetKey()) { existing = std::move(section); return; }
 		sections.push_back(std::move(section));
+	}
+
+	const SettingsSection* Find(const std::string& key) {
+		for (const SettingsSection& section : Get().Sections)
+			if (section.GetKey() == key) return &section;
+		return nullptr;
 	}
 
 	void Save(YAML::Emitter& out) {
@@ -52,7 +58,7 @@ namespace Lunex::ProjectSettings {
 				const std::string key = entry.first.as<std::string>();
 				if (!reserved.count(key)) state.Loaded[key] = YAML::Clone(entry.second);
 			}
-		for (const SettingsSection& section : state.Sections) section.Load(Find(section.GetKey()));
+		for (const SettingsSection& section : state.Sections) section.Load(LoadedNode(section.GetKey()));
 	}
 
 	void LoadDefaults() {

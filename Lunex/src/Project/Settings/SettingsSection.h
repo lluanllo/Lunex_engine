@@ -31,6 +31,9 @@ namespace Lunex {
 		void Save(YAML::Emitter& out) const;
 		// Null node: the defaults
 		void Load(const YAML::Node& node) const;
+		// The live values through any visitor (SettingsAccess), then what applying them takes
+		void VisitFields(SettingsFieldVisitor& visitor) const { m_Visit(visitor); }
+		void Apply() const { if (m_Applied) m_Applied(); }
 
 		// A struct reached by reference (e.g. PostProcessRenderer::GetConfig()): reset = Config{}
 		template<typename Config>
