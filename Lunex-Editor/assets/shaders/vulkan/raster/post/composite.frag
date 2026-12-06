@@ -1,10 +1,13 @@
 // Fragment:
 // HDR -> 8 bit. A: bloom intensity, exposure, gamma, CA intensity. B: vignette intensity, roundness, smoothness.
 // Flags: bloom, vignette, chromatic aberration, tone map operator
+// Compiled with: TONEMAP_ONLY (no entity output)
 
 #include "common.glsl"
 
+#ifndef TONEMAP_ONLY   // the FXAA path tone maps into an image of its own
 layout(location = 1) out int oEntity;
+#endif
 vec3 ACESFilm(vec3 x) { return clamp((x * (2.51 * x + 0.03)) / (x * (2.43 * x + 0.59) + 0.14), 0.0, 1.0); }
 vec3 U2(vec3 x) { const float A = 0.15, B = 0.50, C = 0.10, D = 0.20, E = 0.02, F = 0.30; return ((x * (A * x + C * B) + D * E) / (x * (A * x + B) + D * F)) - E / F; }
 vec3 SampleCA(vec2 uv, float intensity) {
@@ -32,5 +35,7 @@ void main() {
 		color *= 1.0 - smoothstep(1.0 - PP.B.z, 1.0, length(c) * 2.0 * PP.B.x);
 	}
 	oColor = vec4(color, 1.0);
+#ifndef TONEMAP_ONLY
 	oEntity = 0;
+#endif
 }

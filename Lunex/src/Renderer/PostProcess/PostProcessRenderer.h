@@ -92,6 +92,10 @@ namespace Lunex {
 		float GodRaysDecay = 0.97f;        // fading per sample
 		int   GodRaysSamples = 48;
 
+		// Anti-aliasing of the raster image: 0 none, 1 FXAA (edges of the final image), 2 TAA (temporal)
+		int   AntiAliasing = 1;
+		float TemporalBlend = 0.1f;        // weight of each new frame in TAA (lower: smoother, more ghosting)
+
 		PathTracerConfig PathTracer;
 	};
 
@@ -103,7 +107,7 @@ namespace Lunex {
 		X(EmissiveLighting) X(EmissiveLightIntensity) X(EnableSSGI) X(SSGIIntensity) X(SSGIRadius) X(SSGIRays) X(BloomSource) \
 		X(EnableLensFlare) X(LensFlareIntensity) X(LensFlareGhosts) X(LensFlareHalo) X(LensFlareDistortion) X(LensFlareStreaks) \
 		X(EnableMotionBlur) X(MotionBlurShutter) X(MotionBlurSamples) X(EnableGodRays) X(GodRaysIntensity) X(GodRaysLength) \
-		X(GodRaysDecay) X(GodRaysSamples)
+		X(GodRaysDecay) X(GodRaysSamples) X(AntiAliasing) X(TemporalBlend)
 
 	/**
 	 * @struct PostProcessFrameInputs

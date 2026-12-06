@@ -60,6 +60,46 @@ namespace Lunex::VulkanScene {
 		return set;
 	}
 
+	VkDescriptorSet MotionSet(const PassContext& pc, VulkanTexture2D* color, VulkanTexture2D* extra) {
+		auto& ctx = VulkanContext::Get();
+		VkDescriptorSetAllocateInfo alloc{ VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO };
+		alloc.descriptorPool = pc.Frame.Pool;
+		alloc.descriptorSetCount = 1;
+		alloc.pSetLayouts = &pc.Pipelines().MotionSetLayout;
+		VkDescriptorSet set = VK_NULL_HANDLE;
+		if (vkAllocateDescriptorSets(ctx.GetDevice(), &alloc, &set) != VK_SUCCESS) return VK_NULL_HANDLE;
+		const VkSampler linear = ctx.GetSampler(VK_FILTER_LINEAR, VK_SAMPLER_MIPMAP_MODE_NEAREST, VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE);
+		const VkSampler nearest = ctx.GetSampler(VK_FILTER_NEAREST, VK_SAMPLER_MIPMAP_MODE_NEAREST, VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE);
+		const ViewTargets& vt = pc.Targets;
+		constexpr VkImageLayout read = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
+		const VkDescriptorImageInfo images[4] = {
+			{ linear, color->GetView(), read },
+			{ nearest, vt.Velocity->GetView(), read },
+			{ nearest, vt.Depth->GetView(), read },
+			{ linear, (extra ? extra : color)->GetView(), read },
+		};
+		VkWriteDescriptorSet writes[4];
+		for (uint32_t i = 0; i < 4; i++)
+			writes[i] = { VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, nullptr, set, i, 0, 1, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, &images[i], nullptr, nullptr };
+		vkUpdateDescriptorSets(ctx.GetDevice(), 4, writes, 0, nullptr);
+		return set;
+	}
+
+	PostMatrixPush MotionPush(const glm::mat4& viewProj, const glm::mat4& prevViewProj, bool meshMotion) {
+		PostMatrixPush push{};
+		push.P.B = glm::vec4(VulkanContext::Get().HasDepthClipControl() ? 1.0f : 0.0f, 0.0f, 0.0f, 0.0f);
+		push.P.Flags.y = meshMotion ? 1 : 0;
+		push.Matrix = prevViewProj * glm::inverse(viewProj);
+		return push;
+	}
+
+	void BindMotion(const PassContext& pc, VkPipeline pipeline, VkDescriptorSet set, const PostMatrixPush& push) {
+		const ScenePipelines& pipes = pc.Pipelines();
+		vkCmdBindPipeline(pc.Cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, pipeline);
+		vkCmdBindDescriptorSets(pc.Cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, pipes.MotionLayout, 0, 1, &set, 0, nullptr);
+		vkCmdPushConstants(pc.Cmd, pipes.MotionLayout, VK_SHADER_STAGE_FRAGMENT_BIT, 0, sizeof(push), &push);
+	}
+
 	void BindPostSet(const PassContext& pc, VkDescriptorSet set) {
 		vkCmdBindDescriptorSets(pc.Cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, pc.Pipelines().PostLayout, 0, 1, &set, 0, nullptr);
 	}

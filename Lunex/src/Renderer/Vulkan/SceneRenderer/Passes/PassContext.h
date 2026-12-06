@@ -42,6 +42,13 @@ namespace Lunex::VulkanScene {
 	void BindPostSet(const PassContext& pc, VkDescriptorSet set);
 	void PushPost(const PassContext& pc, const PostPush& push);
 
+	// ---- Passes that look back in time (MotionLayout: color, velocity, depth, `extra`) ----
+	// Images in shader-read layout (depth included); null when the pool is full
+	VkDescriptorSet MotionSet(const PassContext& pc, VulkanTexture2D* color, VulkanTexture2D* extra);
+	void BindMotion(const PassContext& pc, VkPipeline pipeline, VkDescriptorSet set, const PostMatrixPush& push);
+	// The motion part of the push (B, Flags.y, Reproject); `meshMotion`: the velocity image is valid
+	PostMatrixPush MotionPush(const glm::mat4& viewProj, const glm::mat4& prevViewProj, bool meshMotion);
+
 	// ---- Meshes (mesh layout, set 0 = frame) ----
 	void BindFrameSet(const PassContext& pc, VkPipelineLayout layout);
 	void PushDraw(const PassContext& pc, const PushData& push);

@@ -18,11 +18,11 @@ namespace Lunex::VulkanScene::Passes {
 				for (const DrawItem& d : *list) fn(d);
 		}
 
-		void ToneMap(PassContext& pc, const BloomResult& bloom) {
+		void ToneMap(PassContext& pc, const BloomResult& bloom, VkPipeline pipeline) {
 			const PostProcessConfig& pp = PostProcessRenderer::GetConfig();
 			const ViewTargets& vt = pc.Targets;
 			const bool post = pc.View.PostProcess;
-			vkCmdBindPipeline(pc.Cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, pc.Pipelines().CompositePipe);
+			vkCmdBindPipeline(pc.Cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, pipeline);
 			BindPostSet(pc, PostSet(pc, vt.HDR.get(), bloom.Chain ? vt.Bloom[0].get() : nullptr, bloom.Flare ? vt.Flare.get() : nullptr));
 			PushPost(pc, {
 				glm::vec4(pp.BloomIntensity, post ? pp.Exposure : 1.0f, post ? pp.Gamma : 2.2f, pp.ChromaticAberrationIntensity),
@@ -91,6 +91,16 @@ namespace Lunex::VulkanScene::Passes {
 
 	void Composite(PassContext& pc, const BloomResult& bloom, const SceneFrameData& data, bool outline, const Packed2D& batches) {
 		ViewTargets& vt = pc.Targets;
+		const ScenePipelines& pipes = pc.Pipelines();
+		// FXAA: tone mapped into its own image first, smoothed into the output under the overlays
+		const bool fxaa = pc.View.PostProcess && PostProcessRenderer::GetConfig().AntiAliasing == 1 && pipes.FxaaPipe && pipes.ToneMapPipe;
+		if (fxaa) {
+			if (!vt.ToneMapped) vt.ToneMapped = CreateRef<VulkanTexture2D>(RHI::TextureDesc::RenderTarget(pc.Width(), pc.Height(), RHI::TextureFormat::RGBA8));
+			BeginColorPass(pc.Cmd, vt.ToneMapped.get(), false);
+			ToneMap(pc, bloom, pipes.ToneMapPipe);
+			vkCmdEndRendering(pc.Cmd);
+			vt.ToneMapped->Transition(pc.Cmd, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
+		}
 		vt.Output->Transition(pc.Cmd, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL);
 		VkRenderingAttachmentInfo colors[2] = {
 			Attachment(vt.Output.get(), VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, false),
@@ -99,7 +109,13 @@ namespace Lunex::VulkanScene::Passes {
 		colors[0].loadOp = VK_ATTACHMENT_LOAD_OP_DONT_CARE;   // fully covered by the tone mapping
 		const VkRenderingAttachmentInfo depth = Attachment(vt.Depth.get(), VK_IMAGE_LAYOUT_DEPTH_ATTACHMENT_OPTIMAL, false);
 		BeginPass(pc.Cmd, pc.Width(), pc.Height(), colors, 2, &depth);
-		ToneMap(pc, bloom);
+		if (fxaa) {
+			vkCmdBindPipeline(pc.Cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, pipes.FxaaPipe);
+			BindPostSet(pc, PostSet(pc, vt.ToneMapped.get(), nullptr));
+			PushPost(pc, { glm::vec4(1.0f / pc.Width(), 1.0f / pc.Height(), 0.0f, 0.0f), {}, {}, {} });
+			DrawFullscreen(pc.Cmd);
+		}
+		else ToneMap(pc, bloom, pipes.CompositePipe);
 		BindFrameSet(pc, pc.Pipelines().Layout);
 		Wireframe(pc, data);
 		if (pc.View.DrawGrid) { vkCmdBindPipeline(pc.Cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, pc.Pipelines().GridPipe); DrawFullscreen(pc.Cmd); }

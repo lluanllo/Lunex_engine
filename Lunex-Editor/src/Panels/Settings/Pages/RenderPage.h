@@ -2,7 +2,7 @@
 
 /**
  * @file RenderPage.h
- * @brief Settings page "Render": the render engine and graphics API, quality, performance, camera effects
+ * @brief Settings page "Render": the render engine and graphics API, quality, performance, anti-aliasing, camera effects
  * (motion blur, god rays) and color management (both renderers).
  */
 

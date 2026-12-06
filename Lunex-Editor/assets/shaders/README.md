@@ -41,8 +41,9 @@ vulkan/
     mesh/  shadow/           meshes into the G-buffer (with motion vectors), depth only passes (shadows, selection mask)
     scene/                   deferred lighting pass, sky, fullscreen triangle
     material/                material graph begin / end, node previews
-    post/                    on the HDR image: SSR, SSGI, god rays (+ add_filtered), depth of field, motion blur,
-                             bloom, lens flare; composite to 8 bit
+    post/                    on the HDR image: SSR, SSGI, TAA, god rays (+ add_filtered), depth of field, motion blur
+                             (motion_vectors = what TAA and motion blur share),
+                             bloom, lens flare; composite to 8 bit, FXAA
     editor/  2d/             editor overlays (grid, outline, wireframe), Renderer2D
   pathtracer/                Vulkan path tracer (VulkanPathTracer)
     lib/                     scene data, BSDF, lights, radiance cache, path state, split tracer records;
