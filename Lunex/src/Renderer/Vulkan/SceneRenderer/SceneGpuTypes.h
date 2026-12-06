@@ -31,6 +31,7 @@ namespace Lunex::VulkanScene {
 	constexpr VkFormat kEntityFormat = VK_FORMAT_R32_SINT;
 	constexpr VkFormat kDepthFormat = VK_FORMAT_D32_SFLOAT;
 	constexpr VkFormat kLobesFormat = VK_FORMAT_R32G32B32A32_SINT;   // G-buffer extra lobes (packed)
+	constexpr VkFormat kVelocityFormat = VK_FORMAT_R16G16_SFLOAT;    // G-buffer motion vectors (screen uv)
 
 	// ---- Shader data ----
 	struct FrameUBO {
@@ -43,6 +44,7 @@ namespace Lunex::VulkanScene {
 		glm::vec4 OutlineColor;
 		glm::vec4 Viewport;
 		glm::vec4 Time;
+		glm::mat4 PrevViewProj;   // last frame's camera (motion vectors)
 	};
 
 	struct GPULight { glm::vec4 PosRange, DirType, Color, Cone, Axis{ 0.0f }; };   // Cone.z: first local shadow tile (-1 none)
@@ -59,8 +61,10 @@ namespace Lunex::VulkanScene {
 		glm::vec4 Extra;       // x = subsurface amount
 	};
 
-	struct PushData { glm::mat4 Model; int Material; int Entity; int BoneOffset; int Skinned; };
+	// PrevModel: last frame's model matrix in the bones buffer (-1 = did not move)
+	struct PushData { glm::mat4 Model; int Material = 0; int Entity = -1; int BoneOffset = 0; int Skinned = 0; int PrevModel = -1; int Pad[3] = {}; };
 	struct PostPush { glm::vec4 A, B, C; glm::ivec4 Flags; };
-	struct SSGIPush { PostPush P; glm::mat4 PrevViewProj; };
+	// Screen-space GI: last frame's view-projection. Motion blur: this frame's clip space to last frame's
+	struct PostMatrixPush { PostPush P; glm::mat4 Matrix; };
 
 }

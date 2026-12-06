@@ -35,9 +35,9 @@ namespace Lunex::VulkanScene::Passes {
 	void GBuffer(PassContext& pc, const SceneFrameData& data, bool pathTrace) {
 		const VkCommandBuffer cmd = pc.Cmd;
 		ViewTargets& vt = pc.Targets;
-		VulkanTexture2D* targets[6] = { vt.Emission.get(), vt.Entity.get(), vt.NormalRough.get(), vt.Surface.get(), vt.Albedo.get(), vt.Lobes.get() };
-		VkRenderingAttachmentInfo colors[6];
-		for (int i = 0; i < 6; i++) {
+		VulkanTexture2D* targets[7] = { vt.Emission.get(), vt.Entity.get(), vt.NormalRough.get(), vt.Surface.get(), vt.Albedo.get(), vt.Lobes.get(), vt.Velocity.get() };
+		VkRenderingAttachmentInfo colors[7];
+		for (int i = 0; i < 7; i++) {
 			targets[i]->Transition(cmd, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL);
 			colors[i] = Attachment(targets[i], VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, true);
 		}
@@ -46,7 +46,7 @@ namespace Lunex::VulkanScene::Passes {
 		VkRenderingAttachmentInfo depth = Attachment(vt.Depth.get(), VK_IMAGE_LAYOUT_DEPTH_ATTACHMENT_OPTIMAL, true);
 		depth.clearValue.depthStencil = { 1.0f, 0 };
 
-		BeginPass(cmd, pc.Width(), pc.Height(), colors, 6, &depth);
+		BeginPass(cmd, pc.Width(), pc.Height(), colors, 7, &depth);
 		BindFrameSet(pc, pc.Pipelines().Layout);
 		if (!pathTrace) DrawMaterialMeshes(pc, data.Draws);
 		pc.Stats.Meshes = static_cast<uint32_t>(data.Draws.size() + data.Transparent.size());

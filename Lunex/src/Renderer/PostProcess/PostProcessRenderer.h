@@ -80,11 +80,30 @@ namespace Lunex {
 		float LensFlareDistortion = 2.0f;  // color fringes
 		float LensFlareStreaks = 0.5f;     // anamorphic streak strength
 
+		// Motion blur: the camera and moving meshes smeared while the shutter is open
+		bool  EnableMotionBlur = false;
+		float MotionBlurShutter = 0.5f;    // fraction of the frame (0.5 = 180 degree shutter)
+		int   MotionBlurSamples = 12;
+
+		// Light shafts of the sun through the sky between the objects
+		bool  EnableGodRays = false;
+		float GodRaysIntensity = 0.5f;
+		float GodRaysLength = 0.8f;        // fraction of the way to the sun the rays reach
+		float GodRaysDecay = 0.97f;        // fading per sample
+		int   GodRaysSamples = 48;
+
 		PathTracerConfig PathTracer;
 	};
 
 	// Every field but PathTracer by name (project files)
-	#define LNX_POST_PROCESS_FIELDS(X) 		X(EnableBloom) X(BloomThreshold) X(BloomIntensity) X(BloomRadius) X(BloomMipLevels) 		X(EnableVignette) X(VignetteIntensity) X(VignetteRoundness) X(VignetteSmoothness) 		X(EnableChromaticAberration) X(ChromaticAberrationIntensity) X(ToneMapOperator) X(Exposure) X(Gamma) 		X(EnableSSR) X(SSRIntensity) X(SSRMaxDistance) X(SSRThickness) X(SSRMaxSteps) X(SSRMaxRoughness) 		X(EmissiveLighting) X(EmissiveLightIntensity) X(EnableSSGI) X(SSGIIntensity) X(SSGIRadius) X(SSGIRays) X(BloomSource) 		X(EnableLensFlare) X(LensFlareIntensity) X(LensFlareGhosts) X(LensFlareHalo) X(LensFlareDistortion) X(LensFlareStreaks)
+	#define LNX_POST_PROCESS_FIELDS(X) \
+		X(EnableBloom) X(BloomThreshold) X(BloomIntensity) X(BloomRadius) X(BloomMipLevels) X(EnableVignette) X(VignetteIntensity) \
+		X(VignetteRoundness) X(VignetteSmoothness) X(EnableChromaticAberration) X(ChromaticAberrationIntensity) X(ToneMapOperator) \
+		X(Exposure) X(Gamma) X(EnableSSR) X(SSRIntensity) X(SSRMaxDistance) X(SSRThickness) X(SSRMaxSteps) X(SSRMaxRoughness) \
+		X(EmissiveLighting) X(EmissiveLightIntensity) X(EnableSSGI) X(SSGIIntensity) X(SSGIRadius) X(SSGIRays) X(BloomSource) \
+		X(EnableLensFlare) X(LensFlareIntensity) X(LensFlareGhosts) X(LensFlareHalo) X(LensFlareDistortion) X(LensFlareStreaks) \
+		X(EnableMotionBlur) X(MotionBlurShutter) X(MotionBlurSamples) X(EnableGodRays) X(GodRaysIntensity) X(GodRaysLength) \
+		X(GodRaysDecay) X(GodRaysSamples)
 
 	/**
 	 * @struct PostProcessFrameInputs

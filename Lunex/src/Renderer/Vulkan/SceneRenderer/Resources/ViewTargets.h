@@ -8,6 +8,7 @@
  */
 
 #include "Renderer/Vulkan/SceneRenderer/Resources/GpuBuffer.h"
+#include "Renderer/Vulkan/SceneRenderer/Frame/MotionHistory.h"
 #include "RHI/Vulkan/VulkanTexture.h"
 
 #include <vector>
@@ -29,12 +30,14 @@ namespace Lunex::VulkanScene {
 	struct ViewTargets {
 		Ref<VulkanTexture2D> HDR, Entity, Depth, Output, Mask, SceneColor;
 		// G-buffer (shaders: lib/gbuffer.glsl) and what the lighting pass adds for the screen-space passes
-		Ref<VulkanTexture2D> Emission, NormalRough, Surface, Albedo, Lobes;
+		Ref<VulkanTexture2D> Emission, NormalRough, Surface, Albedo, Lobes, Velocity;
 		Ref<VulkanTexture2D> Specular, SSR;                // reflection weight (lighting pass), reflections
 		Ref<VulkanTexture2D> GITrace, GIHistory[2], GIFilter;   // screen-space GI (half resolution, on demand)
 		bool GIValid = false;
 		glm::mat4 GIPrevViewProj{ 1.0f };
-		Ref<VulkanTexture2D> Flare, Blur;                  // lens flare, depth of field
+		Ref<VulkanTexture2D> Flare, Blur;                  // lens flare, depth of field (and motion blur)
+		Ref<VulkanTexture2D> GodRays;                      // light shafts (half resolution, on demand)
+		MotionHistory Motion;                              // last frame's camera and transforms
 		std::vector<Ref<VulkanTexture2D>> Bloom;
 		uint32_t Width = 0, Height = 0;
 		FrameResources Frames[kFramesInFlight];

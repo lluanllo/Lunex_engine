@@ -36,8 +36,13 @@ namespace Lunex::VulkanScene::Passes {
 	void ScreenSpaceReflections(PassContext& pc, bool pathTrace);
 	// 3. Transparent HDR pass: sorted glass / blended graph materials over the refraction copy, 2D scene batches
 	void Transparent(PassContext& pc, const std::vector<DrawItem>& transparent, const Packed2D& batches);
+	// 3a. Light shafts of the sun through the sky (half resolution), added onto the HDR image
+	void GodRays(PassContext& pc, const SceneFrameData& data, const glm::mat4& viewProj);
 	// 3b. Depth of field (skipped when the path tracer already resolved the lens); the HDR image is readable after it
 	void DepthOfField(PassContext& pc, bool lensResolved);
+	// 3c. Motion blur along the motion vectors (`meshMotion`: the G-buffer has them; else only the
+	// camera's, reprojected from the depth); the HDR image is readable after it
+	void MotionBlur(PassContext& pc, const glm::mat4& viewProj, const glm::mat4& prevViewProj, bool meshMotion);
 
 	struct BloomResult {
 		bool Chain = false;     // the bloom chain was built (Bloom[0] holds it)

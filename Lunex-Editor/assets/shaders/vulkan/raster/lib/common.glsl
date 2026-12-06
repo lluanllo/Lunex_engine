@@ -11,9 +11,11 @@ layout(set = 0, binding = 0) uniform FrameData {
 	vec4 OutlineColor;
 	vec4 Viewport;     // w, h, 1/w, 1/h
 	vec4 Time;         // x seconds
+	mat4 PrevViewProj; // last frame's camera (motion vectors; this frame's on the first one)
 } F;
 struct Light { vec4 PosRange; vec4 DirType; vec4 Color; vec4 Cone; vec4 Axis; };   // area: DirType.xyz / Axis.xyz = box half axes X / Y, Cone.x = half Z
 layout(set = 0, binding = 1, std430) readonly buffer Lights { Light L[]; };
+// Skinning matrices, then last frame's model matrices (P.PrevModel indexes them)
 layout(set = 0, binding = 2, std430) readonly buffer Bones { mat4 B[]; };
 struct Material { vec4 Albedo; vec4 Emission; vec4 Params; ivec4 Maps; ivec4 Maps2; vec4 UV; vec4 Subsurface; vec4 Extra; };
 layout(set = 0, binding = 3, std430) readonly buffer Materials { Material M[]; };
@@ -26,5 +28,5 @@ layout(set = 0, binding = 8) uniform sampler2DShadow uLocalShadow;
 // Surface to viewer (orthographic cameras: the same direction everywhere)
 vec3 ViewDir(vec3 p) { return F.Proj[3][3] > 0.5 ? normalize(vec3(F.View[0][2], F.View[1][2], F.View[2][2])) : normalize(F.CamPos.xyz - p); }
 layout(set = 0, binding = 6) uniform sampler2D uSceneColor;   // opaque scene (mipmapped) for refraction
-layout(push_constant) uniform Push { mat4 Model; int Material; int Entity; int BoneOffset; int Skinned; } P;
+layout(push_constant) uniform Push { mat4 Model; int Material; int Entity; int BoneOffset; int Skinned; int PrevModel; } P;   // PrevModel: -1 = did not move
 const float PI = 3.14159265359;

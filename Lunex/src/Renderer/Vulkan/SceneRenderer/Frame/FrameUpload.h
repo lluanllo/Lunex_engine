@@ -21,7 +21,7 @@ namespace Lunex::VulkanScene {
 	struct FrameResources;
 
 	FrameUBO MakeFrameUBO(const VulkanRenderView& view, const glm::mat4& viewProj, const SceneResources& resources,
-		const SceneFrameData& data, bool sunShadow, const SunShadowFit& sun);
+		const SceneFrameData& data, bool sunShadow, const SunShadowFit& sun, const glm::mat4& prevViewProj);
 
 	// `sceneColor`: the refraction source (null: black)
 	void UploadFrame(SceneResources& resources, FrameResources& frame, const FrameUBO& ubo, SceneFrameData& data,

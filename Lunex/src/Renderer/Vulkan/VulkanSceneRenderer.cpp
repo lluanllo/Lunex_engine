@@ -85,6 +85,8 @@ namespace Lunex {
 		DrawGatherer draws(r, view, pathTrace, data, stats);
 		draws.GatherMeshes(scene, frustum);
 		draws.GatherMeshParticles(scene, frustum);
+		const glm::mat4 prevViewProj = vt.Motion.BeginFrame(viewProj, view.ViewID < kPreviewFirstView);
+		vt.Motion.AssignPreviousModels(data.Draws, data.Bones);   // before sorting: matched by order
 		draws.Sort();
 		stats.TransparentDraws = static_cast<uint32_t>(data.Transparent.size());
 
@@ -100,7 +102,7 @@ namespace Lunex {
 		}
 
 		// ---- Upload ----
-		const FrameUBO ubo = MakeFrameUBO(view, viewProj, r, data, sunShadow, sun);
+		const FrameUBO ubo = MakeFrameUBO(view, viewProj, r, data, sunShadow, sun, prevViewProj);
 		LocalShadowLayout localShadows;
 		if (!data.LocalCandidates.empty() && !data.Casters.empty()) {
 			localShadows = LayoutLocalShadows(data.Lights, data.LocalCandidates);
@@ -131,7 +133,9 @@ namespace Lunex {
 		Passes::ScreenSpaceGI(pc, viewProj, pathTrace);
 		Passes::ScreenSpaceReflections(pc, pathTrace);
 		Passes::Transparent(pc, data.Transparent, batches2D);
+		Passes::GodRays(pc, data, viewProj);
 		Passes::DepthOfField(pc, tracedView && tracer.LensResolved(view.ViewID));
+		Passes::MotionBlur(pc, viewProj, prevViewProj, !pathTrace);
 		const Passes::BloomResult bloom = Passes::Bloom(pc);
 		const bool outline = Passes::SelectionMask(pc, data);
 		Passes::Composite(pc, bloom, data, outline, batches2D);
