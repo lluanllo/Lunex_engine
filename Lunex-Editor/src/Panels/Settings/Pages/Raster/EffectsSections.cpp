@@ -99,8 +99,20 @@ namespace Lunex::RasterSections {
 			if (Settings::BeginSection("Emissive Lighting")) {
 				PropertyCheckbox("Emissive Materials Light the Scene", ppConfig.EmissiveLighting,
 					"Meshes with an emission shader illuminate their surroundings (no Light component needed)");
-				ppConfig.EmissiveLighting && PropertySlider("Intensity##EmissiveLight", ppConfig.EmissiveLightIntensity, 0.0f, 5.0f, "%.2f",
-					"Scale of the light received from emissive meshes");
+				if (ppConfig.EmissiveLighting) {
+					PropertySlider("Intensity##EmissiveLight", ppConfig.EmissiveLightIntensity, 0.0f, 5.0f, "%.2f",
+						"Scale of the light received from emissive meshes");
+					PropertyInt("Shadows##EmissiveLight", ppConfig.EmissiveShadows, 0.1f, 0, 16,
+						"How many of them cast shadows: the ones that light the view most (Vulkan; long emitters count once per piece)");
+				}
+				Settings::EndSection();
+			}
+			if (Settings::BeginSection("Ambient Occlusion")) {
+				PropertyCheckbox("Enable AO", ppConfig.EnableAO, "Contact shadows: corners, creases and objects close to each other hide part of the ambient light and of the light of emissive surfaces (Vulkan)");
+				if (ppConfig.EnableAO) {
+					PropertySlider("Radius##AO", ppConfig.AORadius, 0.05f, 4.0f, "%.2f", "How far around each point surfaces hide its light (world units)");
+					PropertySlider("Intensity##AO", ppConfig.AOIntensity, 0.0f, 4.0f, "%.2f", "How dark the occluded parts get");
+				}
 				Settings::EndSection();
 			}
 			if (Settings::BeginSection("Global Illumination")) {

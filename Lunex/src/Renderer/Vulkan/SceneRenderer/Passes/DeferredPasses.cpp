@@ -16,18 +16,19 @@ namespace Lunex::VulkanScene::Passes {
 			const VkSampler nearest = ctx.GetSampler(VK_FILTER_NEAREST, VK_SAMPLER_MIPMAP_MODE_NEAREST, VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE);
 			const ViewTargets& vt = pc.Targets;
 			constexpr VkImageLayout read = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
-			const VkDescriptorImageInfo images[6] = {
+			const VkDescriptorImageInfo images[7] = {
 				{ nearest, vt.Emission->GetView(), read },
 				{ nearest, vt.NormalRough->GetView(), read },
 				{ nearest, vt.Surface->GetView(), read },
 				{ nearest, vt.Albedo->GetView(), read },
 				{ nearest, vt.Lobes->GetView(), read },
 				{ nearest, vt.Depth->GetView(), VK_IMAGE_LAYOUT_DEPTH_STENCIL_READ_ONLY_OPTIMAL },
+				{ nearest, vt.Occlusion[0]->GetView(), read },
 			};
-			VkWriteDescriptorSet writes[6];
-			for (uint32_t i = 0; i < 6; i++)
+			VkWriteDescriptorSet writes[7];
+			for (uint32_t i = 0; i < 7; i++)
 				writes[i] = { VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, nullptr, set, i, 0, 1, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, &images[i], nullptr, nullptr };
-			vkUpdateDescriptorSets(ctx.GetDevice(), 6, writes, 0, nullptr);
+			vkUpdateDescriptorSets(ctx.GetDevice(), 7, writes, 0, nullptr);
 			return set;
 		}
 	}
@@ -58,7 +59,7 @@ namespace Lunex::VulkanScene::Passes {
 		ViewTargets& vt = pc.Targets;
 		const VulkanRenderView& view = pc.View;
 		const ScenePipelines& pipes = pc.Pipelines();
-		for (VulkanTexture2D* t : { vt.Emission.get(), vt.NormalRough.get(), vt.Surface.get(), vt.Albedo.get(), vt.Lobes.get() })
+		for (VulkanTexture2D* t : { vt.Emission.get(), vt.NormalRough.get(), vt.Surface.get(), vt.Albedo.get(), vt.Lobes.get(), vt.Occlusion[0].get() })
 			t->Transition(cmd, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
 		vt.Depth->Transition(cmd, VK_IMAGE_LAYOUT_DEPTH_STENCIL_READ_ONLY_OPTIMAL);
 		vt.HDR->Transition(cmd, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL);

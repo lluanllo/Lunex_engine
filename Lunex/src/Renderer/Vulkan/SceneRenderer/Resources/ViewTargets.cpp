@@ -89,6 +89,7 @@ namespace Lunex::VulkanScene {
 		TemporalValid = false;
 		GITrace.reset(); GIHistory[0].reset(); GIHistory[1].reset(); GIFilter.reset();
 		GIValid = false;
+		Occlusion[0].reset(); Occlusion[1].reset();
 		if (HDR) {
 			if (renderChanged)
 				for (auto* tex : { &HDR, &Entity, &Depth, &NormalRough, &Specular, &SSR, &Albedo, &Emission, &Surface, &Lobes, &Velocity }) (*tex)->Resize(w, h);
@@ -131,6 +132,11 @@ namespace Lunex::VulkanScene {
 		const RHI::TextureDesc desc = RHI::TextureDesc::RenderTarget(Width / 2, Height / 2, RHI::TextureFormat::RGBA16F);
 		for (auto* t : { &GITrace, &GIHistory[0], &GIHistory[1], &GIFilter }) *t = CreateRef<VulkanTexture2D>(desc);
 		GIValid = false;
+	}
+
+	void ViewTargets::EnsureOcclusion() {
+		if (Occlusion[0]) return;
+		for (auto& t : Occlusion) t = Target(Width, Height, RHI::TextureFormat::R16F);
 	}
 
 	void ViewTargets::CopyHDRToSceneColor(VkCommandBuffer cmd) {

@@ -39,7 +39,7 @@ vulkan/
     lib/                     frame data and lights (common), surface lighting functions (shading),
                              G-buffer layout and packing (gbuffer), material stage inputs/outputs (mesh_outputs)
     mesh/  shadow/           meshes into the G-buffer (with motion vectors), depth only passes (shadows, selection mask)
-    scene/                   deferred lighting pass, sky, fullscreen triangle
+    scene/                   deferred lighting pass, its ambient occlusion, sky, fullscreen triangle
     material/                material graph begin / end, node previews
     post/                    on the HDR image: SSR, SSGI, TAA, god rays (+ add_filtered), depth of field, motion blur
                              (motion_vectors = what TAA, motion blur and the upscaler share),

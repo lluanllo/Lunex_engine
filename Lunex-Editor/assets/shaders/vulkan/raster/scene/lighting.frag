@@ -17,6 +17,7 @@ layout(set = 1, binding = 2) uniform sampler2D gSurface;
 layout(set = 1, binding = 3) uniform sampler2D gAlbedo;
 layout(set = 1, binding = 4) uniform isampler2D gLobes;
 layout(set = 1, binding = 5) uniform sampler2D gDepth;
+layout(set = 1, binding = 6) uniform sampler2D gOcclusion;   // screen-space ambient occlusion (scene/ambient_occlusion.frag)
 
 void main() {
 	ivec2 px = ivec2(gl_FragCoord.xy);
@@ -40,6 +41,8 @@ void main() {
 	gCoat = s.Coat; gCoatRough = s.CoatRough; gCoatTint = s.CoatTint;
 	gSheen = s.Sheen; gSheenRough = s.SheenRough; gSheenTint = s.SheenTint;
 	gAniso = s.Aniso; gTangent = s.Tangent;
+	gAreaOcclusion = texelFetch(gOcclusion, px, 0).r;
+	s.AO *= gAreaOcclusion;
 	vec3 color = Shade(P, s.N, V, s.Albedo, s.F0, s.Metallic, max(s.Roughness, 0.045), s.AO) + s.Emission;
 	oColor = vec4(color, LightFraction(s.Emission, color));
 

@@ -61,6 +61,7 @@ namespace Lunex::VulkanScene {
 		VkPipeline SSGIPipe = VK_NULL_HANDLE, SSGIApplyPipe = VK_NULL_HANDLE, FlarePipe = VK_NULL_HANDLE;
 		VkPipeline DofPipe = VK_NULL_HANDLE, MotionBlurPipe = VK_NULL_HANDLE, GodRaysPipe = VK_NULL_HANDLE;
 		VkPipeline PresentPipe = VK_NULL_HANDLE;   // path traced image to the attachments
+		VkPipeline OcclusionPipe = VK_NULL_HANDLE; // ambient occlusion of the G-buffer (estimate and blur)
 
 		bool WideLines = false;
 
