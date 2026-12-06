@@ -1,0 +1,52 @@
+#pragma once
+
+/**
+ * @file ScriptBindings.h
+ * @brief What the engine gives to scripts: the functions of EngineContext and GameServices
+ * (LunexScriptingAPI.h), one file per part of the engine. ScriptingEngine::Initialize only
+ * calls the Bind functions.
+ *
+ * Scripts hold entities as opaque handles (void*): EntityOf turns one back into an Entity of
+ * the scene the scripts run in, HandleOf the other way.
+ */
+
+#include "../../../../Lunex-ScriptCore/src/LunexScriptingAPI.h"
+#include "Scene/Entity.h"
+#include "Scene/Scene.h"
+#include "Scene/Components.h"
+
+#include <string>
+
+namespace Lunex::ScriptBindings {
+
+	// What the functions given to scripts read (they are plain function pointers: no captures)
+	struct Runtime {
+		Scene* CurrentScene = nullptr;   // the scene the scripts run in
+		float DeltaTime = 0.016f;        // of the frame being updated
+		size_t LoadingScript = 0;        // script of the entity being loaded (its inspector overrides)
+	};
+	Runtime& State();
+	inline Scene* CurrentScene() { return State().CurrentScene; }
+
+	// The entity behind a handle; empty when there is no scene, no handle or it was destroyed
+	Entity EntityOf(void* handle);
+	void* HandleOf(entt::entity entity);
+	// Copies `text` into out[size] (cut to fit); returns its full length
+	int CopyText(const std::string& text, char* out, int size);
+
+	// ---- EngineContext ----
+	void BindCore(EngineContext& context);
+	void BindTransform(EngineContext& context);
+	void BindInput(EngineContext& context);
+	void BindPhysics2D(EngineContext& context);
+	void BindPhysics3D(EngineContext& context);
+	void BindAnimation(EngineContext& context);
+	void BindMaterials(EngineContext& context);
+	void BindParticles(EngineContext& context);
+
+	// ---- GameServices ----
+	void BindGameServices(GameServices& services);
+	void BindAudio(GameServices& services);
+	void BindCharacters(GameServices& services);
+
+}
