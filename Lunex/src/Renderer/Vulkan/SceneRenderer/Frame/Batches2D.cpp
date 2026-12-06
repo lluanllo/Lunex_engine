@@ -10,7 +10,7 @@ namespace Lunex::VulkanScene {
 	namespace {
 		constexpr uint32_t kTextureSlots = 32;
 
-		// Textures of a quad batch (slot 0 and missing ones: white); null when the pool is full
+		// Textures of the quads and glyphs of a batch (slot 0 and missing ones: white); null when the pool is full
 		VkDescriptorSet TextureSet(SceneResources& r, FrameResources& fr, const Vulkan2DBatch& b) {
 			const VkDevice dev = VulkanContext::Get().GetDevice();
 			VkDescriptorSetAllocateInfo alloc{ VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO };
@@ -39,6 +39,7 @@ namespace Lunex::VulkanScene {
 			p.Vertices.insert(p.Vertices.end(), b.Quads.begin(), b.Quads.end());
 			p.Vertices.insert(p.Vertices.end(), b.Circles.begin(), b.Circles.end());
 			p.Vertices.insert(p.Vertices.end(), b.Lines.begin(), b.Lines.end());
+			p.Vertices.insert(p.Vertices.end(), b.Texts.begin(), b.Texts.end());
 			(b.DrawLayer == Vulkan2DBatch::Layer::Overlay ? p.HasOverlay : p.HasScene) = true;
 		}
 		return p;
@@ -58,15 +59,19 @@ namespace Lunex::VulkanScene {
 			if ((b.DrawLayer == Vulkan2DBatch::Layer::Overlay) != overlay) continue;
 			VkDeviceSize offset = packed.Offsets[bi];
 			vkCmdPushConstants(cmd, pipes.Layout2D, VK_SHADER_STAGE_VERTEX_BIT, 0, sizeof(glm::mat4), &b.ViewProjection);
+			const VkDescriptorSet textures = (b.QuadCount || b.TextCount) ? TextureSet(r, fr, b) : VK_NULL_HANDLE;
+			// Quads and glyphs: textured, indexed as quads
+			auto drawTextured = [&](Kind2D kind, uint32_t count) {
+				if (!textures) return;
+				vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, pipes.Get2D(kind, overlay, b.Additive, b.DepthTest, b.DepthWrite));
+				vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, pipes.Layout2D, 0, 1, &textures, 0, nullptr);
+				bindIndices();
+				vkCmdBindVertexBuffers(cmd, 0, 1, &fr.Vertices2D.Buf.Handle, &offset);
+				vkCmdDrawIndexed(cmd, std::min(count, kMaxQuads2D) * 6, 1, 0, 0, 0);
+				stats.DrawCalls++;
+			};
 			if (b.QuadCount) {
-				if (VkDescriptorSet set = TextureSet(r, fr, b)) {
-					vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, pipes.Get2D(Kind2D::Quad, overlay, b.Additive, b.DepthTest, b.DepthWrite));
-					vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, pipes.Layout2D, 0, 1, &set, 0, nullptr);
-					bindIndices();
-					vkCmdBindVertexBuffers(cmd, 0, 1, &fr.Vertices2D.Buf.Handle, &offset);
-					vkCmdDrawIndexed(cmd, std::min(b.QuadCount, kMaxQuads2D) * 6, 1, 0, 0, 0);
-					stats.DrawCalls++;
-				}
+				drawTextured(Kind2D::Quad, b.QuadCount);
 				offset += b.Quads.size();
 			}
 			if (b.CircleCount) {
@@ -83,7 +88,9 @@ namespace Lunex::VulkanScene {
 				vkCmdBindVertexBuffers(cmd, 0, 1, &fr.Vertices2D.Buf.Handle, &offset);
 				vkCmdDraw(cmd, b.LineVertexCount, 1, 0, 0);
 				stats.DrawCalls++;
+				offset += b.Lines.size();
 			}
+			if (b.TextCount) drawTextured(Kind2D::Text, b.TextCount);
 		}
 	}
 

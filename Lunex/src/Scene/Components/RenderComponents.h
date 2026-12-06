@@ -2,7 +2,7 @@
 
 /**
  * @file RenderComponents.h
- * @brief What is drawn and how it is seen: sprites, cameras, lights, environment.
+ * @brief What is drawn and how it is seen: sprites, text, cameras, lights, environment.
  */
 
 #include "Scene/Camera/SceneCamera.h"
@@ -11,6 +11,7 @@
 #include "Scene/Lighting/LightTypes.h"
 #include "Renderer/Texture.h"
 #include "Renderer/EnvironmentMap.h"
+#include "Renderer/Text/TextLayout.h"
 #include "Log/Log.h"
 #include <glm/glm.hpp>
 
@@ -35,6 +36,19 @@ namespace Lunex {
 
 		CircleRendererComponent() = default;
 		CircleRendererComponent(const CircleRendererComponent&) = default;
+	};
+
+	// Text in the world: in the entity's XY plane, centered on it
+	struct TextComponent {
+		std::string Text = "Text";
+		std::string FontPath;                       // .ttf / .otf (project assets); empty = engine font
+		glm::vec4 Color{ 1.0f, 1.0f, 1.0f, 1.0f };
+		float Size = 1.0f;                          // em height, world units
+		float LineSpacing = 1.0f;
+		float MaxWidth = 0.0f;                      // wrap width, world units (0 = no wrap)
+		TextAlign Align = TextAlign::Center;
+
+		TextLayoutSettings Layout() const { return { Size, LineSpacing, MaxWidth, Align }; }
 	};
 
 	struct CameraComponent {

@@ -85,6 +85,30 @@ namespace Lunex::ComponentSerializers::Entries {
 			});
 	}
 
+	ComponentSerializer Text() {
+		return ComponentSerializer::For<TextComponent>("TextComponent",
+			[](YAML::Emitter& out, TextComponent& c) {
+				out << YAML::Key << "Text" << YAML::Value << c.Text;
+				out << YAML::Key << "FontPath" << YAML::Value << c.FontPath;
+				out << YAML::Key << "Color" << YAML::Value << c.Color;
+				out << YAML::Key << "Size" << YAML::Value << c.Size;
+				out << YAML::Key << "LineSpacing" << YAML::Value << c.LineSpacing;
+				out << YAML::Key << "MaxWidth" << YAML::Value << c.MaxWidth;
+				YamlFields::WriteEnum(out, "Align", c.Align);
+			},
+			[](const YAML::Node& node, Entity entity) {
+				constexpr const char* kName = "TextComponent";
+				auto& c = entity.AddComponent<TextComponent>();
+				Read(node, "Text", c.Text, kName);
+				Read(node, "FontPath", c.FontPath, kName);
+				Read(node, "Color", c.Color, kName);
+				Read(node, "Size", c.Size, kName);
+				Read(node, "LineSpacing", c.LineSpacing, kName);
+				Read(node, "MaxWidth", c.MaxWidth, kName);
+				YamlFields::ReadEnum(node, "Align", c.Align);
+			});
+	}
+
 	namespace {
 		// Materials the model import produced (avoids importing them again); missing ones are
 		// imported again from the model

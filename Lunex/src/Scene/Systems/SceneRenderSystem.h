@@ -103,8 +103,11 @@ namespace Lunex {
 		void RenderSkybox(const Camera& camera, const glm::mat4& cameraTransform);
 		void RenderGrid(EditorCamera& camera);
 		
-		void RenderSprites(const Camera& camera, const glm::mat4& cameraTransform);
-		void RenderCircles(const Camera& camera, const glm::mat4& cameraTransform);
+		// Sprites, circles and text (between Renderer2D::BeginScene / EndScene)
+		void Render2DComponents();
+		void RenderSprites();
+		void RenderCircles();
+		void RenderTexts();
 		
 		void RenderMeshes(const Camera& camera, const glm::mat4& cameraTransform);
 		

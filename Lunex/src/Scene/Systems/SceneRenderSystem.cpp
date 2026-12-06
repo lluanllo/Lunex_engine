@@ -9,6 +9,8 @@
 #include "Scene/Entity.h"
 #include "Scene/Scene.h"
 #include "Renderer/Renderer2D.h"
+#include "Renderer/Text/FontLibrary.h"
+#include "Project/Project.h"
 #include "Renderer/Renderer3D.h"
 #include "Renderer/Deferred/DeferredRenderer.h"
 #include "Renderer/GridRenderer.h"
@@ -86,8 +88,7 @@ namespace Lunex {
 			if (m_Settings.RenderGrid) {
 				GridRenderer::DrawGrid(camera);
 			}
-			RenderSprites(camera, camera.GetViewMatrix());
-			RenderCircles(camera, camera.GetViewMatrix());
+			Render2DComponents();
 			Renderer2D::EndScene();
 			
 			Renderer3D::BeginScene(camera);
@@ -132,8 +133,7 @@ namespace Lunex {
 		if (vulkan) {
 			VulkanSceneRenderer::Get().Set2DLayer(Vulkan2DBatch::Layer::Scene);
 			Renderer2D::BeginScene(camera);
-			RenderSprites(camera, camera.GetViewMatrix());
-			RenderCircles(camera, camera.GetViewMatrix());
+			Render2DComponents();
 			ParticleSystem::DrawBillboards(m_Context->OwningScene, *m_Context->Registry, camera.GetPosition());
 			Renderer2D::EndScene();
 			VulkanSceneRenderer::Get().Set2DLayer(Vulkan2DBatch::Layer::Overlay);
@@ -158,8 +158,7 @@ namespace Lunex {
 		
 		// Sprites that are part of the scene should also be affected by bloom
 		Renderer2D::BeginScene(camera);
-		RenderSprites(camera, camera.GetViewMatrix());
-		RenderCircles(camera, camera.GetViewMatrix());
+		Render2DComponents();
 		// Particles before post-processing so bright/additive ones bloom
 		ParticleSystem::DrawBillboards(m_Context->OwningScene, *m_Context->Registry, camera.GetPosition());
 		Renderer2D::EndScene();
@@ -215,8 +214,7 @@ namespace Lunex {
 		if (RHI::GetCurrentAPI() == RHI::GraphicsAPI::Vulkan) {
 			VulkanSceneRenderer::Get().Set2DLayer(Vulkan2DBatch::Layer::Scene);
 			Renderer2D::BeginScene(camera, cameraTransform);
-			RenderSprites(camera, cameraTransform);
-			RenderCircles(camera, cameraTransform);
+			Render2DComponents();
 			ParticleSystem::DrawBillboards(m_Context->OwningScene, *m_Context->Registry, glm::vec3(cameraTransform[3]));
 			Renderer2D::EndScene();
 			VulkanSceneRenderer::Get().Set2DLayer(Vulkan2DBatch::Layer::Overlay);
@@ -234,8 +232,7 @@ namespace Lunex {
 		
 		// 2D sprites (affected by bloom)
 		Renderer2D::BeginScene(camera, cameraTransform);
-		RenderSprites(camera, cameraTransform);
-		RenderCircles(camera, cameraTransform);
+		Render2DComponents();
 		ParticleSystem::DrawBillboards(m_Context->OwningScene, *m_Context->Registry, glm::vec3(cameraTransform[3]));
 		Renderer2D::EndScene();
 	}
@@ -266,8 +263,7 @@ namespace Lunex {
 			}
 			
 			Renderer2D::BeginScene(camera, cameraTransform);
-			RenderSprites(camera, cameraTransform);
-			RenderCircles(camera, cameraTransform);
+			Render2DComponents();
 			Renderer2D::EndScene();
 			
 			Renderer3D::BeginScene(camera, cameraTransform);
@@ -292,7 +288,13 @@ namespace Lunex {
 		GridRenderer::DrawGrid(camera);
 	}
 
-	void SceneRenderSystem::RenderSprites(const Camera& camera, const glm::mat4& cameraTransform) {
+	void SceneRenderSystem::Render2DComponents() {
+		RenderSprites();
+		RenderCircles();
+		RenderTexts();
+	}
+
+	void SceneRenderSystem::RenderSprites() {
 		auto group = m_Context->Registry->group<TransformComponent>(entt::get<SpriteRendererComponent>);
 		for (auto entity : group) {
 			auto& sprite = group.get<SpriteRendererComponent>(entity);
@@ -301,12 +303,23 @@ namespace Lunex {
 		}
 	}
 
-	void SceneRenderSystem::RenderCircles(const Camera& camera, const glm::mat4& cameraTransform) {
+	void SceneRenderSystem::RenderCircles() {
 		auto view = m_Context->Registry->view<TransformComponent, CircleRendererComponent>();
 		for (auto entity : view) {
 			auto& circle = view.get<CircleRendererComponent>(entity);
 			glm::mat4 worldTransform = GetWorldTransform(entity);
 			Renderer2D::DrawCircle(worldTransform, circle.Color, circle.Thickness, circle.Fade, static_cast<int>(entity));
+		}
+	}
+
+	void SceneRenderSystem::RenderTexts() {
+		auto view = m_Context->Registry->view<TransformComponent, TextComponent>();
+		for (auto entity : view) {
+			const auto& text = view.get<TextComponent>(entity);
+			if (text.Text.empty()) continue;
+			const Ref<Font> font = FontLibrary::Get(Project::ResolveAssetPath(text.FontPath));
+			if (!font) continue;
+			Renderer2D::DrawString(GetWorldTransform(entity), text.Text, *font, text.Layout(), text.Color, static_cast<int>(entity));
 		}
 	}
 

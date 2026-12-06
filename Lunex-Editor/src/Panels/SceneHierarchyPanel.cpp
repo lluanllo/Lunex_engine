@@ -41,6 +41,7 @@ namespace Lunex {
 			if (entity.HasComponent<MeshComponent>()) return Icon::EntityMesh;
 			if (entity.HasComponent<ParticleSystemComponent>()) return Icon::EntityParticles;
 			if (entity.HasComponent<SpriteRendererComponent>() || entity.HasComponent<CircleRendererComponent>()) return Icon::EntitySprite;
+			if (entity.HasComponent<TextComponent>()) return Icon::AssetFont;
 			if (entity.HasComponent<EnvironmentComponent>()) return Icon::EntityEnvironment;
 			return Icon::EntityEmpty;
 		}

@@ -51,6 +51,14 @@ namespace Lunex::VulkanScene {
 					attrs.push_back({ 1, 0, VK_FORMAT_R32G32B32A32_SFLOAT, offsetof(LineVertex, Color) });
 					attrs.push_back({ 2, 0, VK_FORMAT_R32_SINT, offsetof(LineVertex, EntityID) });
 					break;
+				case VertexInput::Text:
+					bindings.push_back({ 0, sizeof(TextVertex), VK_VERTEX_INPUT_RATE_VERTEX });
+					attrs.push_back({ 0, 0, VK_FORMAT_R32G32B32_SFLOAT, offsetof(TextVertex, Position) });
+					attrs.push_back({ 1, 0, VK_FORMAT_R32G32B32A32_SFLOAT, offsetof(TextVertex, Color) });
+					attrs.push_back({ 2, 0, VK_FORMAT_R32G32_SFLOAT, offsetof(TextVertex, TexCoord) });
+					attrs.push_back({ 3, 0, VK_FORMAT_R32_SFLOAT, offsetof(TextVertex, TexIndex) });
+					attrs.push_back({ 4, 0, VK_FORMAT_R32_SINT, offsetof(TextVertex, EntityID) });
+					break;
 				case VertexInput::None: break;
 			}
 			if (input == VertexInput::MeshSkinned || input == VertexInput::PositionSkinned) {

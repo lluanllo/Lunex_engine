@@ -123,13 +123,16 @@ namespace Lunex::VulkanScene {
 		VkShaderModule wireFS = wires ? CompileModule(RasterShaderSource("editor/wire.frag"), FS, "wire.frag") : VK_NULL_HANDLE;
 		VkShaderModule localVS = CompileModule(depthVS, VS, "shadow_local.vert", { "LOCAL" });
 		VkShaderModule localSkinVS = CompileModule(depthVS, VS, "shadow_local_skinned.vert", { "SKINNED", "LOCAL" });
-		const char* files2D[6] = { "2d/quad.vert", "2d/quad.frag", "2d/circle.vert", "2d/circle.frag", "2d/line.vert", "2d/line.frag" };
-		const char* names2D[6] = { "quad2d.vert", "quad2d.frag", "circle2d.vert", "circle2d.frag", "line2d.vert", "line2d.frag" };
-		for (int i = 0; i < 6; i++) m_Modules2D[i] = CompileModule(RasterShaderSource(files2D[i]), i % 2 ? FS : VS, names2D[i]);
+		const char* kinds2D[kKinds2D] = { "quad", "circle", "line", "text" };
+		for (int i = 0; i < kKinds2D * 2; i++) {
+			const std::string file = std::string("2d/") + kinds2D[i / 2] + (i % 2 ? ".frag" : ".vert");
+			const std::string name = std::string(kinds2D[i / 2]) + (i % 2 ? "2d.frag" : "2d.vert");
+			m_Modules2D[i] = CompileModule(RasterShaderSource(file.c_str()), i % 2 ? FS : VS, name.c_str());
+		}
 
-		const VkShaderModule required[] = { m_MeshVS, m_MeshSkinVS, meshFS, skyFS, lightingFS, gridFS, shadowVS, shadowSkinVS, outlineFS, maskVS, maskSkinVS, maskFS,
-			m_Modules2D[0], m_Modules2D[1], m_Modules2D[2], m_Modules2D[3], m_Modules2D[4], m_Modules2D[5] };
+		const VkShaderModule required[] = { m_MeshVS, m_MeshSkinVS, meshFS, skyFS, lightingFS, gridFS, shadowVS, shadowSkinVS, outlineFS, maskVS, maskSkinVS, maskFS };
 		for (VkShaderModule m : required) if (!m) return false;
+		for (VkShaderModule m : m_Modules2D) if (!m) return false;
 
 		MeshPipe = CreatePipeline(GBufferPass(m_MeshVS, meshFS, VertexInput::Mesh));
 		SkinnedPipe = CreatePipeline(GBufferPass(m_MeshSkinVS, meshFS, VertexInput::MeshSkinned));
@@ -362,7 +365,8 @@ namespace Lunex::VulkanScene {
 		PipelineDesc d;
 		d.VS = m_Modules2D[k * 2];
 		d.FS = m_Modules2D[k * 2 + 1];
-		d.Input = kind == Kind2D::Quad ? VertexInput::Quad : kind == Kind2D::Circle ? VertexInput::Circle : VertexInput::Line;
+		constexpr VertexInput inputs[kKinds2D] = { VertexInput::Quad, VertexInput::Circle, VertexInput::Line, VertexInput::Text };
+		d.Input = inputs[k];
 		d.Topology = kind == Kind2D::Line ? VK_PRIMITIVE_TOPOLOGY_LINE_LIST : VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST;
 		d.Colors = { overlay ? kLDRFormat : kHDRFormat, kEntityFormat };
 		d.WriteEntity = true;

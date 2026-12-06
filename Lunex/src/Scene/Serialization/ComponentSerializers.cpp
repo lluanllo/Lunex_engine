@@ -12,7 +12,7 @@ namespace Lunex::ComponentSerializers {
 			Rigidbody2D(), BoxCollider2D(), CircleCollider2D(),
 			Rigidbody3D(), BoxCollider3D(), SphereCollider3D(), CapsuleCollider3D(), MeshCollider3D(),
 			CylinderCollider3D(), ConeCollider3D(), CharacterController3D(),
-			Mesh(), Material(), Light(), Texture(), Script(), Relationship(), Environment(),
+			Mesh(), Material(), Light(), Texture(), Script(), Relationship(), Environment(), Text(),
 		};
 		return all;
 	}

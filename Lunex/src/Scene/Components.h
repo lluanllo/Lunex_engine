@@ -33,5 +33,5 @@ namespace Lunex {
 		MeshComponent, MaterialComponent, LightComponent, TextureComponent, ScriptComponent,
 		RelationshipComponent, EnvironmentComponent, AnimatorComponent, GroupComponent,
 		ParticleSystemComponent, BlueprintComponent, ClothComponent, JointComponent, UIElementComponent,
-		AudioSourceComponent, AudioListenerComponent, AudioReverbZoneComponent>;
+		AudioSourceComponent, AudioListenerComponent, AudioReverbZoneComponent, TextComponent>;
 }
