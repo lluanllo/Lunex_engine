@@ -111,6 +111,12 @@ namespace Lunex {
 		void ComputePalette(const Skeleton& skeleton, const std::vector<NodeTRS>& local,
 			std::vector<glm::mat4>& outBoneMatrices, std::vector<glm::mat4>* outNodeModelSpace = nullptr);
 
+		// Model-space transform of every node (GlobalInverse applied)
+		void NodeModelSpace(const Skeleton& skeleton, const std::vector<NodeTRS>& local, std::vector<glm::mat4>& outModelSpace);
+
+		// The local pose that puts every node at its model-space transform (the inverse of NodeModelSpace)
+		void LocalFromModelSpace(const Skeleton& skeleton, const std::vector<glm::mat4>& modelSpace, std::vector<NodeTRS>& outLocal);
+
 		/**
 		 * @brief Compute the skinning palette for a clip at a given time.
 		 * @param clip  may be null -> bind pose

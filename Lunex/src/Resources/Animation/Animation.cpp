@@ -125,6 +125,39 @@ namespace Lunex {
 			}
 		}
 
+		static glm::mat4 ToMatrix(const NodeTRS& n) {
+			return glm::translate(glm::mat4(1.0f), n.Translation) * glm::toMat4(n.Rotation) * glm::scale(glm::mat4(1.0f), n.Scale);
+		}
+
+		void NodeModelSpace(const Skeleton& skeleton, const std::vector<NodeTRS>& local, std::vector<glm::mat4>& outModelSpace) {
+			const size_t nodeCount = std::min(skeleton.Nodes.size(), local.size());
+			outModelSpace.resize(nodeCount);
+			for (size_t i = 0; i < nodeCount; i++) {
+				const int parent = skeleton.Nodes[i].Parent;
+				outModelSpace[i] = (parent >= 0 ? outModelSpace[parent] : skeleton.GlobalInverse) * ToMatrix(local[i]);
+			}
+		}
+
+		void LocalFromModelSpace(const Skeleton& skeleton, const std::vector<glm::mat4>& modelSpace, std::vector<NodeTRS>& outLocal) {
+			const size_t nodeCount = std::min(skeleton.Nodes.size(), modelSpace.size());
+			outLocal.resize(nodeCount);
+			const glm::mat4 rootSpace = glm::inverse(skeleton.GlobalInverse);
+			for (size_t i = 0; i < nodeCount; i++) {
+				const int parent = skeleton.Nodes[i].Parent;
+				const glm::mat4 m = (parent >= 0 ? glm::inverse(modelSpace[parent]) : rootSpace) * modelSpace[i];
+				NodeTRS& n = outLocal[i];
+				n.Translation = glm::vec3(m[3]);
+				glm::vec3 axes[3] = { glm::vec3(m[0]), glm::vec3(m[1]), glm::vec3(m[2]) };
+				for (int a = 0; a < 3; a++) {
+					n.Scale[a] = glm::length(axes[a]);
+					if (n.Scale[a] > 1e-8f) axes[a] /= n.Scale[a];
+				}
+				// (a mirrored node keeps its mirror in the scale)
+				if (glm::dot(glm::cross(axes[0], axes[1]), axes[2]) < 0.0f) { n.Scale.x = -n.Scale.x; axes[0] = -axes[0]; }
+				n.Rotation = glm::normalize(glm::quat_cast(glm::mat3(axes[0], axes[1], axes[2])));
+			}
+		}
+
 		void SamplePose(const Skeleton& skeleton, const AnimationClip* clip, float timeSeconds, bool loop,
 			std::vector<glm::mat4>& outBoneMatrices)
 		{

@@ -5,9 +5,11 @@
 #include "Audio/AudioEngine.h"
 #include "Audio/AudioWwise.h"
 #include "Physics/PhysicsCore.h"
+#include "Physics/BodyOwner.h"
 #include "Project/Project.h"
 #include "Scene/SaveGame.h"
 #include "Scene/Systems/AudioSystem.h"
+#include "Scene/Systems/RagdollSystem.h"
 #include "Scene/Systems/UISystem.h"
 #include "Scripting/ScriptingEngine.h"
 
@@ -304,8 +306,7 @@ namespace Lunex::Blueprint::Detail {
 					if (hit.Hit) {
 						Entity e;
 						if (hit.HitBody) {
-							const entt::entity handle = static_cast<entt::entity>(reinterpret_cast<uintptr_t>(hit.HitBody->getUserPointer()));
-							Entity t{ handle, x.SceneRef };
+							Entity t{ BodyOwner::Of(hit.HitBody), x.SceneRef };
 							if (x.SceneRef->IsEntityValid(t)) e = t;
 						}
 						x.SetE(n, "Entity", e); x.SetV(n, "Point", hit.HitPoint); x.SetV(n, "Normal", hit.HitNormal); x.SetF(n, "Hit Distance", glm::distance(from, hit.HitPoint));
@@ -352,6 +353,12 @@ namespace Lunex::Blueprint::Detail {
 		action("BP.BreakJoint", "Break Joint", "Physics", 150.0f, { Target() }, {}, [](Exec& x, const Node& n) { if (auto* j = Get<JointComponent>(x.E(n))) j->BreakRequested = true; });
 		action("BP.SetJointMotor", "Set Joint Motor", "Physics", 170.0f, { Target(), P("On", PinType::Bool, glm::vec4(1.0f)), PF("Speed", 90.0f), PF("Force", 10.0f) }, {}, [](Exec& x, const Node& n) {
 			if (auto* j = Get<JointComponent>(x.E(n))) { j->UseMotor = x.B(n, "On"); j->MotorSpeed = x.F(n, "Speed"); j->MotorForce = x.F(n, "Force"); }
+		});
+		action("BP.SetRagdoll", "Set Ragdoll", "Physics", 150.0f, { Target(), P("Active", PinType::Bool, glm::vec4(1.0f)) }, {}, [](Exec& x, const Node& n) {
+			if (auto* r = Get<RagdollComponent>(x.E(n))) r->Active = x.B(n, "Active");
+		});
+		action("BP.PushRagdoll", "Push Ragdoll", "Physics", 170.0f, { Target(), P("Point", PinType::Vec3), P("Impulse", PinType::Vec3) }, {}, [](Exec& x, const Node& n) {
+			if (auto* r = Get<RagdollComponent>(x.E(n))) RagdollSystem::Push(*r, x.V3(n, "Point"), x.V3(n, "Impulse"));
 		});
 		action("BP.SetWind", "Set Cloth Wind", "Physics", 170.0f, { Target(), P("Wind", PinType::Vec3) }, {}, [](Exec& x, const Node& n) { if (auto* c = Get<ClothComponent>(x.E(n))) c->Wind = x.V3(n, "Wind"); });
 

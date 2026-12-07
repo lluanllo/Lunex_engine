@@ -8,6 +8,7 @@
 #include "Scripting/Blueprint/BlueprintExec.h"
 #include "Physics/PhysicsCore.h"
 #include "Physics/BulletPhysics.h"
+#include "Physics/BodyOwner.h"
 #include "Project/Project.h"
 #include "Log/Log.h"
 
@@ -114,8 +115,8 @@ namespace Lunex {
 			for (int c = 0; c < m->getNumContacts(); c++) {
 				const btManifoldPoint& p = m->getContactPoint(c);
 				if (p.getDistance() > 0.02f) continue;
-				const uint32_t a = static_cast<uint32_t>(reinterpret_cast<uintptr_t>(m->getBody0()->getUserPointer()));
-				const uint32_t b = static_cast<uint32_t>(reinterpret_cast<uintptr_t>(m->getBody1()->getUserPointer()));
+				const uint32_t a = entt::to_integral(BodyOwner::Of(m->getBody0()));
+				const uint32_t b = entt::to_integral(BodyOwner::Of(m->getBody1()));
 				const btVector3& w = p.getPositionWorldOnB();
 				const btVector3& n = p.m_normalWorldOnB;
 				now[{ a, b }] = { glm::vec3(w.x(), w.y(), w.z()), glm::vec3(n.x(), n.y(), n.z()) };

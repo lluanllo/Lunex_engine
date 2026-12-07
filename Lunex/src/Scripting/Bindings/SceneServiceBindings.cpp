@@ -2,6 +2,7 @@
 #include "ScriptBindings.h"
 #include "Physics/PhysicsCore.h"
 #include "Physics/PhysicsWorld.h"
+#include "Physics/BodyOwner.h"
 
 // "Lunex.Scene": names, ids, hierarchy, world positions, raycasts
 
@@ -73,9 +74,8 @@ namespace Lunex::ScriptBindings {
 			if (!hit.Hit) return false;
 			if (hitEntity) {
 				*hitEntity = nullptr;
-				// Bodies keep the entity id in their user pointer (as the blueprint raycast reads it)
 				if (hit.HitBody && CurrentScene()) {
-					Entity ent{ static_cast<entt::entity>(reinterpret_cast<uintptr_t>(hit.HitBody->getUserPointer())), CurrentScene() };
+					Entity ent{ BodyOwner::Of(hit.HitBody), CurrentScene() };
 					if (CurrentScene()->IsEntityValid(ent)) *hitEntity = HandleOf(ent);
 				}
 			}

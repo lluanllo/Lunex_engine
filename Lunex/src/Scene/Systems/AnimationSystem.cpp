@@ -44,6 +44,7 @@ namespace Lunex {
 
 			if (!mesh.MeshModel || !mesh.MeshModel->IsSkinned()) {
 				animator.BoneMatrices.clear();
+				animator.Pose.clear();
 				continue;
 			}
 
@@ -115,6 +116,7 @@ namespace Lunex {
 
 			AnimationSampler::ComputePalette(skeleton, pose, animator.BoneMatrices,
 				animator.ShowSkeleton ? &animator.NodeTransforms : nullptr);
+			animator.Pose = std::move(pose);
 		}
 	}
 

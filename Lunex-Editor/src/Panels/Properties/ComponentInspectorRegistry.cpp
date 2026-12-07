@@ -54,6 +54,7 @@ namespace Lunex {
 				Entry<CharacterController3DComponent>("Character Controller 3D", DrawCharacterController3D),
 				Entry<JointComponent>("Joint", DrawJoint),
 				Entry<ClothComponent>("Cloth", DrawCloth),
+				Entry<RagdollComponent>("Ragdoll", DrawRagdoll),
 				Entry<Rigidbody2DComponent>("Rigidbody 2D", DrawRigidbody2D),
 				Entry<BoxCollider2DComponent>("Box Collider 2D", DrawBoxCollider2D),
 				Entry<CircleCollider2DComponent>("Circle Collider 2D", DrawCircleCollider2D),

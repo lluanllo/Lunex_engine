@@ -298,7 +298,7 @@ namespace Lunex {
 			body->SetAngularFactor(rb3d.AngularFactor);
 			
 			// Store user pointer for collision callbacks
-			body->GetRigidBody()->setUserPointer(reinterpret_cast<void*>(static_cast<intptr_t>(e)));
+			BodyOwner::Set(*body->GetRigidBody(), e);
 			
 			rb3d.RuntimeBody = body;
 			rb3d.LastSyncedTranslation = transform.Translation;

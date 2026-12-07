@@ -262,6 +262,41 @@ namespace Lunex::ComponentSerializers::Entries {
 			});
 	}
 
+	ComponentSerializer Ragdoll() {
+		return ComponentSerializer::For<RagdollComponent>("RagdollComponent",
+			[](YAML::Emitter& out, const RagdollComponent& c) {
+				LNX_RAGDOLL_FIELDS(LNX_YAML_WRITE_FIELD)
+				if (!c.Bones.empty()) {
+					out << YAML::Key << "Bones" << YAML::Value << YAML::BeginSeq;
+					for (const auto& bone : c.Bones) {
+						out << YAML::BeginMap;
+						out << YAML::Key << "Name" << YAML::Value << bone.Name;
+						out << YAML::Key << "Radius" << YAML::Value << bone.Radius;
+						out << YAML::Key << "SwingLimit" << YAML::Value << bone.SwingLimit;
+						out << YAML::Key << "TwistLimit" << YAML::Value << bone.TwistLimit;
+						out << YAML::Key << "Joint" << YAML::Value << static_cast<int>(bone.Joint);
+						out << YAML::EndMap;
+					}
+					out << YAML::EndSeq;
+				}
+			},
+			[](const YAML::Node& node, Entity entity) {
+				constexpr const char* kName = "RagdollComponent";
+				auto& c = entity.AddOrReplaceComponent<RagdollComponent>();
+				LNX_RAGDOLL_FIELDS(LNX_YAML_READ_FIELD)
+				if (auto bones = node["Bones"]; bones && bones.IsSequence())
+					for (auto item : bones) {
+						RagdollBone bone;
+						bone.Name = item["Name"].as<std::string>("");
+						bone.Radius = item["Radius"].as<float>(0.0f);
+						bone.SwingLimit = item["SwingLimit"].as<float>(-1.0f);
+						bone.TwistLimit = item["TwistLimit"].as<float>(-1.0f);
+						bone.Joint = static_cast<RagdollJoint>(std::clamp(item["Joint"].as<int>(0), 0, 2));
+						if (!bone.Name.empty()) c.Bones.push_back(bone);
+					}
+			});
+	}
+
 	ComponentSerializer Joint() {
 		return ComponentSerializer::For<JointComponent>("JointComponent",
 			[](YAML::Emitter& out, const JointComponent& c) {

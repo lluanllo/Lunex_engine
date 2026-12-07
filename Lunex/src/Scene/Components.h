@@ -32,6 +32,6 @@ namespace Lunex {
 		MeshCollider3DComponent, CharacterController3DComponent,
 		MeshComponent, MaterialComponent, LightComponent, TextureComponent, ScriptComponent,
 		RelationshipComponent, EnvironmentComponent, AnimatorComponent, GroupComponent,
-		ParticleSystemComponent, BlueprintComponent, ClothComponent, JointComponent, UIElementComponent,
+		ParticleSystemComponent, BlueprintComponent, ClothComponent, JointComponent, RagdollComponent, UIElementComponent,
 		AudioSourceComponent, AudioListenerComponent, AudioReverbZoneComponent, TextComponent>;
 }

@@ -16,7 +16,7 @@ using namespace Lunex;
 
 // Attach this script to an entity with a ScriptComponent.
 // This entity: transform, rigidbody (2D), rigidbody3d, character, material, particles, light, camera,
-//   text, sprite, audio (any other entity: TransformOf(e), LightOf(e), CameraOf(e)...; FindEntity("Name"))
+//   text, sprite, ragdoll, audio (any other entity: TransformOf(e), LightOf(e), CameraOf(e)...; FindEntity("Name"))
 // The game: input, time, debug, ui, save, scene (names, hierarchy, raycasts), world (sky, fog),
 //   settings (any project option by path, e.g. "PostProcessPreferences.Exposure"), deltaTime
 class )" + className + R"( : public Script

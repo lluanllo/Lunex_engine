@@ -309,8 +309,7 @@ namespace Lunex {
 			for (const auto& p : particles) { mn = glm::min(mn, p.Position); mx = glm::max(mx, p.Position); }
 			const glm::vec3 margin(cloth.Thickness + 0.25f);
 			world->getBroadphase()->aabbTest(ToBt(mn - margin), ToBt(mx + margin), overlap);
-			const void* own = reinterpret_cast<void*>(static_cast<intptr_t>(e));
-			std::erase_if(overlap.Objects, [own](btCollisionObject* o) { return o->getUserPointer() == own && static_cast<intptr_t>(reinterpret_cast<intptr_t>(own)) != 0; });
+			std::erase_if(overlap.Objects, [e](btCollisionObject* o) { return BodyOwner::Of(o) == e; });
 		}
 
 	}

@@ -56,6 +56,7 @@ namespace Lunex {
 		void DrawCharacterController3D(Entity entity, InspectorContext& context);
 		void DrawJoint(Entity entity, InspectorContext& context);
 		void DrawCloth(Entity entity, InspectorContext& context);
+		void DrawRagdoll(Entity entity, InspectorContext& context);
 		void DrawRigidbody2D(Entity entity, InspectorContext& context);
 		void DrawBoxCollider2D(Entity entity, InspectorContext& context);
 		void DrawCircleCollider2D(Entity entity, InspectorContext& context);
