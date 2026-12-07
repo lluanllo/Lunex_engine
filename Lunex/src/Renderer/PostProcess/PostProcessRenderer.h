@@ -4,13 +4,11 @@
  * @file PostProcessRenderer.h
  * @brief Post-Processing Pipeline for Deferred Rendering
  * 
- * Effects:
- *   1. Bloom (multi-pass downsample/upsample with threshold)
- *   2. Vignette
- *   3. Chromatic Aberration
- *   4. Final composite with tone mapping + gamma correction
- * 
- * The pipeline reads from the lighting pass output and writes to the scene framebuffer.
+ * In order, on a copy of the scene image: screen-space GI, light shafts (GodRaysPass), screen-space
+ * reflections, motion blur (MotionBlurPass), bloom + lens flare; then the composite (tone mapping,
+ * gamma, vignette, chromatic aberration) writes the scene framebuffer.
+ *
+ * The configuration (PostProcessConfig) is shared with the Vulkan renderer.
  */
 
 #include "Core/Core.h"
@@ -18,6 +16,7 @@
 #include "Renderer/Shader.h"
 #include "Renderer/VertexArray.h"
 #include "Renderer/FrameBuffer.h"
+#include "Renderer/Motion/MeshMotionTracker.h"
 
 #include <glm/glm.hpp>
 
@@ -140,8 +139,19 @@ namespace Lunex {
 		uint32_t AlbedoMetallicTex = 0;
 		uint32_t PositionSpecularTex = 0;
 		uint32_t DepthTex = 0;
+		uint32_t EntityTex = 0;          // entity IDs (R32I)
 		glm::mat4 View = glm::mat4(1.0f);
 		glm::mat4 Projection = glm::mat4(1.0f);
+
+		// Motion blur: how the camera and the meshes moved since the view's last frame
+		ViewMotion Motion;
+
+		// Light shafts: the sun (a directional light) of the scene
+		struct SunLight {
+			bool Present = false;
+			glm::vec3 Direction{ 0.0f, -1.0f, 0.0f };   // where its light goes
+			glm::vec3 Radiance{ 0.0f };                 // color x intensity
+		} Sun;
 	};
 
 	/**

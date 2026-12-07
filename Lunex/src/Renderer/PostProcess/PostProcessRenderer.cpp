@@ -1,5 +1,8 @@
 #include "stpch.h"
 #include "PostProcessRenderer.h"
+#include "PostPassContext.h"
+#include "MotionBlurPass.h"
+#include "GodRaysPass.h"
 
 #include "RHI/RHI.h"
 #include "Renderer/UniformBuffer.h"
@@ -107,6 +110,10 @@ namespace Lunex {
 		Ref<UniformBuffer> SSGIUBO;
 		Ref<UniformBuffer> FlareUBO;
 
+		// ========== PASSES WITH THEIR OWN FILES ==========
+		GodRaysPass GodRays;
+		MotionBlurPass MotionBlur;
+
 		// ========== FRAME RESOURCES ==========
 		// Copy of the scene color: effects read from here while writing the real target
 		// (reading and writing the same texture in one pass is undefined behavior).
@@ -209,6 +216,9 @@ namespace Lunex {
 		// Create bloom FBO (we attach different textures per pass)
 		glCreateFramebuffers(1, &s_Data.BloomFBO);
 
+		s_Data.GodRays.Init();
+		s_Data.MotionBlur.Init();
+
 		s_Data.Initialized = true;
 		LNX_LOG_INFO("PostProcessRenderer initialized");
 	}
@@ -234,6 +244,8 @@ namespace Lunex {
 		if (s_Data.SSRTex)       { glDeleteTextures(1, &s_Data.SSRTex);       s_Data.SSRTex = 0; }
 		for (auto& tex : s_Data.GITex) if (tex) { glDeleteTextures(1, &tex); tex = 0; }
 		if (s_Data.FlareTex)     { glDeleteTextures(1, &s_Data.FlareTex);     s_Data.FlareTex = 0; }
+		s_Data.GodRays.Shutdown();
+		s_Data.MotionBlur.Shutdown();
 
 		s_Data.Initialized = false;
 		LNX_LOG_INFO("PostProcessRenderer shutdown");
@@ -548,17 +560,30 @@ namespace Lunex {
 		glCopyImageSubData(sceneColorTexID, GL_TEXTURE_2D, 0, 0, 0, 0,
 						   s_Data.SceneCopyTex, GL_TEXTURE_2D, 0, 0, 0, 0,
 						   width, height, 1);
-		const uint32_t sourceTex = s_Data.SceneCopyTex;
+		PostPassContext context;
+		context.Framebuffer = s_Data.BloomFBO;
+		context.Width = width;
+		context.Height = height;
+		context.ColorFormat = s_Data.SceneCopyFormat;
+		context.Config = &s_Data.Config;
+		context.Inputs = &s_Data.Inputs;
+		context.DrawFullscreen = DrawFullScreenQuad;
 
 		// ===== GLOBAL ILLUMINATION =====
 		if (s_Data.Config.EnableSSGI) ExecuteSSGI(width, height);
 		else s_Data.GIHistoryValid = false;
+
+		// ===== LIGHT SHAFTS =====
+		s_Data.GodRays.Apply(context, s_Data.SceneCopyTex);
 
 		// ===== SSR =====
 		const bool hasSSR = s_Data.Config.EnableSSR;
 		if (hasSSR) {
 			ExecuteSSR(width, height);
 		}
+
+		// ===== MOTION BLUR ===== (bloom and the composite read its image)
+		const uint32_t sourceTex = s_Data.MotionBlur.Apply(context, s_Data.SceneCopyTex);
 
 		// Ensure bloom resources match viewport size
 		const bool hasFlare = s_Data.Config.EnableLensFlare && s_Data.Config.LensFlareIntensity > 0.0f;
