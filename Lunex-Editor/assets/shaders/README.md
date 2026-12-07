@@ -31,6 +31,7 @@ opengl/                      OpenGL renderer
   sky/                       skybox
   post/                      bloom, composite, SSR, SSGI, lens flare
   outline/                   selection outline: silhouette, blur, composite
+  editor/                    editor views: wireframe shading (wire)
   2d/                        Renderer2D: quads, circles, lines, text (signed distance glyphs)
   environment/               HDRI into a cube map, irradiance and specular prefilter (image based light)
   material/                  node previews of the material editor

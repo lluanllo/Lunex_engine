@@ -314,7 +314,8 @@ namespace Lunex {
 			ProfileScope scope("Scene (systems + geometry)");
 			m_Scenes.Update(ts, m_EditorCamera);
 		}
-		ViewportRenderPasses::AfterSceneUpdate(*m_Scenes.Active(), m_Scenes.Mode(), m_EditorCamera, m_Framebuffer);
+		ViewportRenderPasses::AfterSceneUpdate(*m_Scenes.Active(), m_Scenes.Mode(), m_EditorCamera, m_Framebuffer,
+			m_ViewportPanel.GetSettings().Shading, m_Selection);
 
 		// Scene changes the game asked for, once its frame is simulated (may replace the active scene)
 		m_Scenes.ProcessRuntimeRequests();
