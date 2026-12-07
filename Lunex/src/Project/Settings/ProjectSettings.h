@@ -24,6 +24,8 @@ namespace Lunex {
 
 		// Adds or replaces the section of that key and applies the loaded project's values to it
 		void Register(SettingsSection section);
+		// The registered section of that key, or null
+		const SettingsSection* Find(const std::string& key);
 
 		// Inside the Project map: one key per section
 		void Save(YAML::Emitter& out);

@@ -16,6 +16,7 @@
 #include <glm/glm.hpp>
 
 #include <memory>
+#include <optional>
 #include <string>
 
 namespace YAML { class Emitter; class Node; }
@@ -46,6 +47,8 @@ namespace Lunex {
 		void Reset();
 		// What the graph says now (defaults when it is incomplete)
 		WorldDescription Evaluate() const;
+		// The inputs of the World Volume feeding the output (none: clear air)
+		std::optional<FogParams> EvaluateFog() const;
 		// Sends the description to the sky renderer when the graph changed since the last time
 		void ApplyIfChanged();
 		void Apply();

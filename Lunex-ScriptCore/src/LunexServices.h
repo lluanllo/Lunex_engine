@@ -1,0 +1,343 @@
+#pragma once
+
+/**
+ * @file LunexServices.h
+ * @brief The parts of the engine a script reaches by name (GameServices::GetService), one table
+ * per part: the scene and its hierarchy, lights, cameras, text, sprites, the world (sky and fog)
+ * and every option of the project settings.
+ *
+ * Included by LunexScriptingAPI.h (after its vector types). Scripts use the wrappers through
+ * the members of Script: scene, world, settings, light, camera, text, sprite.
+ *
+ * Each table starts with its size: a script built against a newer header than the engine gets
+ * null (and the wrappers do nothing) instead of a table shorter than it expects. Tables only grow
+ * at their end.
+ */
+
+#include <cstdint>
+#include <string>
+
+namespace Lunex {
+
+	// ========================================================================
+	// TABLES (what crosses the DLL boundary: plain C types only)
+	// ========================================================================
+
+	// "Lunex.Scene": entities, their names and hierarchy, physics queries
+	struct SceneService {
+		uint32_t Size;
+		bool  (*Exists)(void* entity);
+		int   (*GetName)(void* entity, char* out, int outSize);                 // full length
+		void  (*SetName)(void* entity, const char* name);
+		uint64_t (*GetID)(void* entity);                                        // saved with the scene
+		void* (*FindByID)(uint64_t id);
+		void* (*GetParent)(void* entity);
+		void  (*SetParent)(void* entity, void* parent);                         // null parent: the root
+		int   (*GetChildCount)(void* entity);
+		void* (*GetChild)(void* entity, int index);
+		void* (*Duplicate)(void* entity);                                       // with its children
+		void  (*GetWorldPosition)(void* entity, float* xyz);
+		// 3D physics bodies along a segment. Fills what is not null; false when nothing is hit
+		bool  (*Raycast)(const float* from, const float* direction, float distance,
+			void** hitEntity, float* hitPoint, float* hitNormal, float* hitDistance);
+	};
+
+	// "Lunex.Lights": LightComponent
+	struct LightService {
+		uint32_t Size;
+		bool  (*Has)(void* entity);
+		int   (*GetType)(void* entity);                                         // 0 directional, 1 point, 2 spot
+		void  (*GetColor)(void* entity, float* rgb);
+		void  (*SetColor)(void* entity, const float* rgb);
+		float (*GetIntensity)(void* entity);
+		void  (*SetIntensity)(void* entity, float intensity);
+		float (*GetRange)(void* entity);
+		void  (*SetRange)(void* entity, float range);
+		void  (*GetCone)(void* entity, float* innerOuter);                      // degrees
+		void  (*SetCone)(void* entity, float inner, float outer);
+		bool  (*GetCastShadows)(void* entity);
+		void  (*SetCastShadows)(void* entity, bool cast);
+	};
+
+	// "Lunex.Cameras": CameraComponent
+	struct CameraService {
+		uint32_t Size;
+		bool  (*Has)(void* entity);
+		float (*GetFieldOfView)(void* entity);                                  // vertical, degrees
+		void  (*SetFieldOfView)(void* entity, float degrees);
+		void  (*GetClip)(void* entity, float* nearFar);
+		void  (*SetClip)(void* entity, float nearClip, float farClip);
+		bool  (*IsOrthographic)(void* entity);
+		void  (*SetOrthographic)(void* entity, bool orthographic);
+		float (*GetOrthographicSize)(void* entity);
+		void  (*SetOrthographicSize)(void* entity, float size);
+		bool  (*IsPrimary)(void* entity);
+		void  (*MakePrimary)(void* entity);                                     // the one the game is seen through
+		void  (*SetDepthOfField)(void* entity, bool enabled, float focusDistance, float fStop);
+		void* (*GetPrimary)();
+	};
+
+	// "Lunex.Text": TextComponent
+	struct TextService {
+		uint32_t Size;
+		bool (*Has)(void* entity);
+		int  (*GetText)(void* entity, char* out, int outSize);                  // full length
+		void (*SetText)(void* entity, const char* utf8);
+		void (*GetColor)(void* entity, float* rgba);
+		void (*SetColor)(void* entity, const float* rgba);
+		float (*GetSize)(void* entity);
+		void (*SetSize)(void* entity, float size);
+	};
+
+	// "Lunex.Sprites": SpriteRendererComponent
+	struct SpriteService {
+		uint32_t Size;
+		bool (*Has)(void* entity);
+		void (*GetColor)(void* entity, float* rgba);
+		void (*SetColor)(void* entity, const float* rgba);
+		float (*GetTiling)(void* entity);
+		void (*SetTiling)(void* entity, float tiling);
+	};
+
+	// The fog of the world, in the terms of the World Volume node
+	struct FogValues {
+		int Enabled;
+		float Color[3];                // of the light it scatters
+		float Density;                 // per unit of distance
+		float Anisotropy;              // > 0: bright toward the lights
+		float Absorption[3];
+		float Emission[3];
+		float EmissionStrength;
+		float Height, Falloff;         // full density below Height, thinning above it
+		float Distance;                // how far it reaches in front of the sky
+	};
+
+	// "Lunex.World": the sky and the fog while the game runs (the scene's World is back when it stops)
+	struct WorldService {
+		uint32_t Size;
+		void  (*GetFog)(FogValues* out);
+		void  (*SetFog)(const FogValues* fog);
+		float (*GetSkyStrength)();
+		void  (*SetSkyStrength)(float strength);
+		float (*GetSkyRotation)();
+		void  (*SetSkyRotation)(float degrees);
+		void  (*GetSkyColor)(float* rgb);
+		void  (*SetSkyColor)(const float* rgb);                                 // the sky without an HDRI
+	};
+
+	// "Lunex.Settings": any option of the project settings by its path ("Section.Field",
+	// "Section.Group.Field"): "PostProcessPreferences.Exposure", "Physics.Gravity",
+	// "PostProcessPreferences.PathTracer.SamplesPerPixel"... Changes last until the game stops
+	struct SettingsService {
+		uint32_t Size;
+		int  (*Get)(const char* path, float* out4);                             // numbers it has (0: text, -1: no option)
+		bool (*Set)(const char* path, const float* numbers, int count);
+		int  (*GetText)(const char* path, char* out, int outSize);              // full length, -1: no option
+		bool (*SetText)(const char* path, const char* text);
+	};
+
+	// ========================================================================
+	// WRAPPERS (what scripts use)
+	// ========================================================================
+
+	namespace ServiceText {
+		// A text function of the engine (it returns the full length) into a string
+		template<typename Fn>
+		std::string Read(Fn fn) {
+			char buffer[256];
+			const int length = fn(buffer, static_cast<int>(sizeof(buffer)));
+			if (length < 0) return {};
+			if (length < static_cast<int>(sizeof(buffer))) return std::string(buffer);
+			std::string big(static_cast<size_t>(length) + 1, '\0');
+			fn(big.data(), length + 1);
+			big.resize(static_cast<size_t>(length));
+			return big;
+		}
+	}
+
+	// scene.FindByID(id), scene.SetParent(child, parent), scene.Raycast(from, dir, 50.0f, hit)...
+	class SceneAPI {
+	public:
+		struct Hit { void* Entity = nullptr; Vec3 Point, Normal; float Distance = 0.0f; };
+
+		SceneAPI(const SceneService* table = nullptr) : m_T(table) {}
+
+		bool Exists(void* entity) const                 { return m_T && m_T->Exists(entity); }
+		std::string GetName(void* entity) const         { return m_T ? ServiceText::Read([&](char* b, int n) { return m_T->GetName(entity, b, n); }) : std::string(); }
+		void SetName(void* entity, const std::string& name) { if (m_T) m_T->SetName(entity, name.c_str()); }
+		uint64_t GetID(void* entity) const              { return m_T ? m_T->GetID(entity) : 0; }
+		void* FindByID(uint64_t id) const               { return m_T ? m_T->FindByID(id) : nullptr; }
+		void* GetParent(void* entity) const             { return m_T ? m_T->GetParent(entity) : nullptr; }
+		void SetParent(void* entity, void* parent)      { if (m_T) m_T->SetParent(entity, parent); }
+		int GetChildCount(void* entity) const           { return m_T ? m_T->GetChildCount(entity) : 0; }
+		void* GetChild(void* entity, int index) const   { return m_T ? m_T->GetChild(entity, index) : nullptr; }
+		void* Duplicate(void* entity)                   { return m_T ? m_T->Duplicate(entity) : nullptr; }
+		Vec3 GetWorldPosition(void* entity) const       { float p[3] = { 0, 0, 0 }; if (m_T) m_T->GetWorldPosition(entity, p); return Vec3(p[0], p[1], p[2]); }
+		bool Raycast(const Vec3& from, const Vec3& direction, float distance, Hit& hit) const {
+			if (!m_T) return false;
+			const float f[3] = { from.x, from.y, from.z }, d[3] = { direction.x, direction.y, direction.z };
+			float p[3], n[3];
+			if (!m_T->Raycast(f, d, distance, &hit.Entity, p, n, &hit.Distance)) return false;
+			hit.Point = Vec3(p[0], p[1], p[2]);
+			hit.Normal = Vec3(n[0], n[1], n[2]);
+			return true;
+		}
+		bool Raycast(const Vec3& from, const Vec3& direction, float distance = 1000.0f) const { Hit hit; return Raycast(from, direction, distance, hit); }
+
+	private:
+		const SceneService* m_T;
+	};
+
+	// light.SetIntensity(2.0f), LightOf(lamp).SetColor(Vec3(1, 0.5f, 0.2f))...
+	class LightAPI {
+	public:
+		enum class Type { Directional = 0, Point = 1, Spot = 2 };
+
+		LightAPI(const LightService* table = nullptr, void* entity = nullptr) : m_T(table), m_E(entity) {}
+
+		bool Exists() const                 { return m_T && m_T->Has(m_E); }
+		Type GetType() const                { return static_cast<Type>(m_T ? m_T->GetType(m_E) : 1); }
+		Vec3 GetColor() const               { float c[3] = { 1, 1, 1 }; if (m_T) m_T->GetColor(m_E, c); return Vec3(c[0], c[1], c[2]); }
+		void SetColor(const Vec3& c)        { const float v[3] = { c.x, c.y, c.z }; if (m_T) m_T->SetColor(m_E, v); }
+		float GetIntensity() const          { return m_T ? m_T->GetIntensity(m_E) : 0.0f; }
+		void SetIntensity(float v)          { if (m_T) m_T->SetIntensity(m_E, v); }
+		float GetRange() const              { return m_T ? m_T->GetRange(m_E) : 0.0f; }
+		void SetRange(float v)              { if (m_T) m_T->SetRange(m_E, v); }
+		Vec2 GetCone() const                { float c[2] = { 0, 0 }; if (m_T) m_T->GetCone(m_E, c); return Vec2(c[0], c[1]); }   // inner, outer (degrees)
+		void SetCone(float inner, float outer) { if (m_T) m_T->SetCone(m_E, inner, outer); }
+		bool GetCastShadows() const         { return m_T && m_T->GetCastShadows(m_E); }
+		void SetCastShadows(bool cast)      { if (m_T) m_T->SetCastShadows(m_E, cast); }
+
+	private:
+		const LightService* m_T;
+		void* m_E;
+	};
+
+	// camera.SetFieldOfView(50.0f), CameraOf(other).MakePrimary()...
+	class CameraAPI {
+	public:
+		CameraAPI(const CameraService* table = nullptr, void* entity = nullptr) : m_T(table), m_E(entity) {}
+
+		bool Exists() const                 { return m_T && m_T->Has(m_E); }
+		float GetFieldOfView() const        { return m_T ? m_T->GetFieldOfView(m_E) : 0.0f; }
+		void SetFieldOfView(float degrees)  { if (m_T) m_T->SetFieldOfView(m_E, degrees); }
+		Vec2 GetClip() const                { float c[2] = { 0, 0 }; if (m_T) m_T->GetClip(m_E, c); return Vec2(c[0], c[1]); }   // near, far
+		void SetClip(float nearClip, float farClip) { if (m_T) m_T->SetClip(m_E, nearClip, farClip); }
+		bool IsOrthographic() const         { return m_T && m_T->IsOrthographic(m_E); }
+		void SetOrthographic(bool ortho)    { if (m_T) m_T->SetOrthographic(m_E, ortho); }
+		float GetOrthographicSize() const   { return m_T ? m_T->GetOrthographicSize(m_E) : 0.0f; }
+		void SetOrthographicSize(float s)   { if (m_T) m_T->SetOrthographicSize(m_E, s); }
+		bool IsPrimary() const              { return m_T && m_T->IsPrimary(m_E); }
+		void MakePrimary()                  { if (m_T) m_T->MakePrimary(m_E); }
+		void SetDepthOfField(bool enabled, float focusDistance = 10.0f, float fStop = 2.8f) { if (m_T) m_T->SetDepthOfField(m_E, enabled, focusDistance, fStop); }
+
+	private:
+		const CameraService* m_T;
+		void* m_E;
+	};
+
+	// text.Set("Score: " + std::to_string(score)), TextOf(label).SetColor(...)
+	class TextAPI {
+	public:
+		TextAPI(const TextService* table = nullptr, void* entity = nullptr) : m_T(table), m_E(entity) {}
+
+		bool Exists() const                 { return m_T && m_T->Has(m_E); }
+		std::string Get() const             { return m_T ? ServiceText::Read([&](char* b, int n) { return m_T->GetText(m_E, b, n); }) : std::string(); }
+		void Set(const std::string& utf8)   { if (m_T) m_T->SetText(m_E, utf8.c_str()); }
+		void SetColor(const Vec3& rgb, float alpha = 1.0f) { const float c[4] = { rgb.x, rgb.y, rgb.z, alpha }; if (m_T) m_T->SetColor(m_E, c); }
+		Vec3 GetColor() const               { float c[4] = { 1, 1, 1, 1 }; if (m_T) m_T->GetColor(m_E, c); return Vec3(c[0], c[1], c[2]); }
+		float GetSize() const               { return m_T ? m_T->GetSize(m_E) : 0.0f; }
+		void SetSize(float size)            { if (m_T) m_T->SetSize(m_E, size); }
+
+	private:
+		const TextService* m_T;
+		void* m_E;
+	};
+
+	class SpriteAPI {
+	public:
+		SpriteAPI(const SpriteService* table = nullptr, void* entity = nullptr) : m_T(table), m_E(entity) {}
+
+		bool Exists() const                 { return m_T && m_T->Has(m_E); }
+		void SetColor(const Vec3& rgb, float alpha = 1.0f) { const float c[4] = { rgb.x, rgb.y, rgb.z, alpha }; if (m_T) m_T->SetColor(m_E, c); }
+		Vec3 GetColor() const               { float c[4] = { 1, 1, 1, 1 }; if (m_T) m_T->GetColor(m_E, c); return Vec3(c[0], c[1], c[2]); }
+		float GetAlpha() const              { float c[4] = { 1, 1, 1, 1 }; if (m_T) m_T->GetColor(m_E, c); return c[3]; }
+		float GetTiling() const             { return m_T ? m_T->GetTiling(m_E) : 1.0f; }
+		void SetTiling(float tiling)        { if (m_T) m_T->SetTiling(m_E, tiling); }
+
+	private:
+		const SpriteService* m_T;
+		void* m_E;
+	};
+
+	// world.SetFogDensity(0.05f), world.SetSkyStrength(0.2f)...
+	class WorldAPI {
+	public:
+		struct Fog {
+			bool Enabled = false;
+			Vec3 Color = Vec3(0.85f, 0.88f, 0.92f);
+			float Density = 0.02f, Anisotropy = 0.4f;
+			Vec3 Absorption = Vec3(0, 0, 0), Emission = Vec3(1, 1, 1);
+			float EmissionStrength = 0.0f, Height = 0.0f, Falloff = 0.15f, Distance = 300.0f;
+		};
+
+		WorldAPI(const WorldService* table = nullptr) : m_T(table) {}
+
+		Fog GetFog() const {
+			Fog f;
+			if (!m_T) return f;
+			FogValues v{};
+			m_T->GetFog(&v);
+			f.Enabled = v.Enabled != 0;
+			f.Color = Vec3(v.Color[0], v.Color[1], v.Color[2]);
+			f.Density = v.Density; f.Anisotropy = v.Anisotropy;
+			f.Absorption = Vec3(v.Absorption[0], v.Absorption[1], v.Absorption[2]);
+			f.Emission = Vec3(v.Emission[0], v.Emission[1], v.Emission[2]);
+			f.EmissionStrength = v.EmissionStrength; f.Height = v.Height; f.Falloff = v.Falloff; f.Distance = v.Distance;
+			return f;
+		}
+		void SetFog(const Fog& f) {
+			if (!m_T) return;
+			const FogValues v = { f.Enabled ? 1 : 0, { f.Color.x, f.Color.y, f.Color.z }, f.Density, f.Anisotropy,
+				{ f.Absorption.x, f.Absorption.y, f.Absorption.z }, { f.Emission.x, f.Emission.y, f.Emission.z },
+				f.EmissionStrength, f.Height, f.Falloff, f.Distance };
+			m_T->SetFog(&v);
+		}
+		void SetFogEnabled(bool enabled)    { Fog f = GetFog(); f.Enabled = enabled; SetFog(f); }
+		void SetFogDensity(float density)   { Fog f = GetFog(); f.Density = density; f.Enabled = true; SetFog(f); }
+		void SetFogColor(const Vec3& color) { Fog f = GetFog(); f.Color = color; SetFog(f); }
+
+		float GetSkyStrength() const        { return m_T ? m_T->GetSkyStrength() : 1.0f; }
+		void SetSkyStrength(float s)        { if (m_T) m_T->SetSkyStrength(s); }
+		float GetSkyRotation() const        { return m_T ? m_T->GetSkyRotation() : 0.0f; }
+		void SetSkyRotation(float degrees)  { if (m_T) m_T->SetSkyRotation(degrees); }
+		Vec3 GetSkyColor() const            { float c[3] = { 0, 0, 0 }; if (m_T) m_T->GetSkyColor(c); return Vec3(c[0], c[1], c[2]); }
+		void SetSkyColor(const Vec3& c)     { const float v[3] = { c.x, c.y, c.z }; if (m_T) m_T->SetSkyColor(v); }
+
+	private:
+		const WorldService* m_T;
+	};
+
+	// settings.SetFloat("PostProcessPreferences.Exposure", 1.5f), settings.GetBool("PostProcessPreferences.EnableBloom")...
+	class SettingsAPI {
+	public:
+		SettingsAPI(const SettingsService* table = nullptr) : m_T(table) {}
+
+		bool Has(const std::string& path) const { float v[4]; return m_T && m_T->Get(path.c_str(), v) >= 0; }
+		float GetFloat(const std::string& path, float fallback = 0.0f) const { float v[4]; return m_T && m_T->Get(path.c_str(), v) >= 1 ? v[0] : fallback; }
+		int GetInt(const std::string& path, int fallback = 0) const          { return static_cast<int>(GetFloat(path, static_cast<float>(fallback))); }
+		bool GetBool(const std::string& path, bool fallback = false) const   { return GetFloat(path, fallback ? 1.0f : 0.0f) != 0.0f; }
+		Vec3 GetVec3(const std::string& path) const { float v[4] = { 0, 0, 0, 0 }; if (m_T) m_T->Get(path.c_str(), v); return Vec3(v[0], v[1], v[2]); }
+		std::string GetText(const std::string& path) const { return m_T ? ServiceText::Read([&](char* b, int n) { return m_T->GetText(path.c_str(), b, n); }) : std::string(); }
+
+		bool SetFloat(const std::string& path, float value) { return m_T && m_T->Set(path.c_str(), &value, 1); }
+		bool SetInt(const std::string& path, int value)     { return SetFloat(path, static_cast<float>(value)); }
+		bool SetBool(const std::string& path, bool value)   { return SetFloat(path, value ? 1.0f : 0.0f); }
+		bool SetVec3(const std::string& path, const Vec3& v) { const float n[3] = { v.x, v.y, v.z }; return m_T && m_T->Set(path.c_str(), n, 3); }
+		bool SetText(const std::string& path, const std::string& text) { return m_T && m_T->SetText(path.c_str(), text.c_str()); }
+
+	private:
+		const SettingsService* m_T;
+	};
+
+}

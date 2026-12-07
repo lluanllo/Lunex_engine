@@ -319,6 +319,10 @@ namespace Lunex {
         inline float Max(float a, float b) { return glm::max(a, b); }
     }
 
+}   // namespace Lunex (the services header opens its own: it needs the vector types above)
+#include "LunexServices.h"
+namespace Lunex {
+
     // ========================================================================
     // REFLECTION SYSTEM - Public Variable Exposure
     // ========================================================================
@@ -437,6 +441,9 @@ namespace Lunex {
         void (*LockMouse)(bool locked);
         bool (*IsMouseLocked)();
         void (*GetMouseDelta)(float* x, float* y);
+
+        // The other parts of the engine, by name (LunexServices.h): null when this build has none
+        const void* (*GetService)(const char* name);
     };
 
     // Materials of an entity: changes are local to that entity (the asset is untouched).
@@ -949,6 +956,13 @@ namespace Lunex {
             save = SaveAPI(ctx);
             audio = AudioAPI(ctx, ctx ? ctx->CurrentEntity : nullptr);
             character = CharacterAPI(ctx, ctx ? ctx->CurrentEntity : nullptr);
+            scene = SceneAPI(Service<SceneService>("Lunex.Scene"));
+            world = WorldAPI(Service<WorldService>("Lunex.World"));
+            settings = SettingsAPI(Service<SettingsService>("Lunex.Settings"));
+            light = LightOf(m_Self);
+            camera = CameraOf(m_Self);
+            text = TextOf(m_Self);
+            sprite = SpriteOf(m_Self);
 
             // Start runs at load so RegisterVar() calls are visible in the inspector.
             // The m_Started guard makes sure it runs only once per play session
@@ -992,6 +1006,13 @@ namespace Lunex {
         SaveAPI save;
         AudioAPI audio;
         CharacterAPI character;
+        SceneAPI scene;          // names, hierarchy, raycasts
+        WorldAPI world;          // sky and fog
+        SettingsAPI settings;    // any option of the project settings
+        LightAPI light;          // the components of this entity (do nothing when it has none)
+        CameraAPI camera;
+        TextAPI text;
+        SpriteAPI sprite;
 
         // Seconds since last frame (valid inside Update)
         float deltaTime = 0.0f;
@@ -1014,6 +1035,19 @@ namespace Lunex {
         Rigidbody3DAPI Rigidbody3DOf(void* entity) { return Rigidbody3DAPI(m_Context, entity); }
         MaterialAPI MaterialOf(void* entity) { return MaterialAPI(m_Context, entity); }
         ParticlesAPI ParticlesOf(void* entity) { return ParticlesAPI(m_Context, entity); }
+        LightAPI LightOf(void* entity) { return LightAPI(Service<LightService>("Lunex.Lights"), entity); }
+        CameraAPI CameraOf(void* entity) { return CameraAPI(Service<CameraService>("Lunex.Cameras"), entity); }
+        TextAPI TextOf(void* entity) { return TextAPI(Service<TextService>("Lunex.Text"), entity); }
+        SpriteAPI SpriteOf(void* entity) { return SpriteAPI(Service<SpriteService>("Lunex.Sprites"), entity); }
+
+        // A table of LunexServices.h by name; null when the engine is older than this header
+        template<typename Table>
+        const Table* Service(const char* name) const {
+            const GameServices* s = m_Context ? m_Context->services : nullptr;
+            if (!s || s->Size < sizeof(GameServices) || !s->GetService) return nullptr;
+            const Table* table = static_cast<const Table*>(s->GetService(name));
+            return table && table->Size >= sizeof(Table) ? table : nullptr;
+        }
 
         // The entity this script is attached to
         void* Self() const { return m_Self; }

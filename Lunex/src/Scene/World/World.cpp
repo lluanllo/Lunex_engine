@@ -81,21 +81,26 @@ namespace Lunex {
 		}
 	}
 
+	std::optional<FogParams> World::EvaluateFog() const {
+		const Node* volume = const_cast<World&>(*this).FindVolume();
+		if (!volume) return std::nullopt;
+		FogParams fog;
+		fog.Color = ColorOf(*m_Graph, *volume, "Color", glm::vec3(1.0f));
+		fog.Density = FloatOf(*volume, "Density", 0.0f);
+		fog.Anisotropy = FloatOf(*volume, "Anisotropy", 0.0f);
+		fog.Absorption = ColorOf(*m_Graph, *volume, "Absorption", glm::vec3(0.0f));
+		fog.Emission = ColorOf(*m_Graph, *volume, "Emission", glm::vec3(1.0f));
+		fog.EmissionStrength = FloatOf(*volume, "Emission Strength", 0.0f);
+		fog.Height = FloatOf(*volume, "Height", 0.0f);
+		fog.Falloff = FloatOf(*volume, "Falloff", 0.0f);
+		fog.Distance = FloatOf(*volume, "Distance", 300.0f);
+		return fog;
+	}
+
 	WorldDescription World::Evaluate() const {
 		WorldDescription world;
 		World& self = const_cast<World&>(*this);
-		if (const Node* volume = self.FindVolume()) {
-			VolumeMedium& m = world.Volume;
-			const float density = std::max(FloatOf(*volume, "Density", 0.0f), 0.0f);
-			m.Scattering = glm::max(ColorOf(*m_Graph, *volume, "Color", glm::vec3(1.0f)), glm::vec3(0.0f)) * density;
-			m.Absorption = glm::max(ColorOf(*m_Graph, *volume, "Absorption", glm::vec3(0.0f)), glm::vec3(0.0f)) * density;
-			m.Emission = glm::max(ColorOf(*m_Graph, *volume, "Emission", glm::vec3(1.0f)), glm::vec3(0.0f)) * std::max(FloatOf(*volume, "Emission Strength", 0.0f), 0.0f);
-			m.Anisotropy = glm::clamp(FloatOf(*volume, "Anisotropy", 0.0f), -0.95f, 0.95f);
-			m.Height = FloatOf(*volume, "Height", 0.0f);
-			m.Falloff = std::max(FloatOf(*volume, "Falloff", 0.0f), 0.0f);
-			m.Distance = std::max(FloatOf(*volume, "Distance", 300.0f), 1.0f);
-			m.Enabled = density > 0.0f || glm::any(glm::greaterThan(m.Emission, glm::vec3(0.0f)));
-		}
+		if (const std::optional<FogParams> fog = EvaluateFog()) world.Volume = VolumeMedium::FromFog(*fog);
 		const Node* background = self.FindBackground();
 		if (!background || background->TypeName != WorldNodes::Background) {
 			world.Color = glm::vec3(0.0f);   // nothing into the Surface: black, as in Blender
