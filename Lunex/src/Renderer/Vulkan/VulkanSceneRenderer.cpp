@@ -5,6 +5,7 @@
 #include "Renderer/Vulkan/SceneRenderer/Resources/SceneResources.h"
 #include "Renderer/Vulkan/SceneRenderer/Gather/LightGatherer.h"
 #include "Renderer/Vulkan/SceneRenderer/Gather/DrawGatherer.h"
+#include "Renderer/Vulkan/SceneRenderer/Gather/LightClusters.h"
 #include "Renderer/Vulkan/SceneRenderer/Shadows/ShadowLayout.h"
 #include "Renderer/Vulkan/SceneRenderer/Frame/FrameUpload.h"
 #include "Renderer/Vulkan/SceneRenderer/Frame/Batches2D.h"
@@ -113,6 +114,9 @@ namespace Lunex {
 		const bool temporalAA = view.PostProcess && PostProcessRenderer::GetConfig().AntiAliasing == 2 && !pathTrace && view.ViewID < kPreviewFirstView;
 		const glm::vec2 jitter = temporalAA || res.Dlss ? TemporalJitter(r.FrameCounter, res.Width, res.Height, res.JitterPhases) : glm::vec2(0.0f);
 		ubo.Jitter = glm::vec4(jitter, 0.0f, 0.0f);
+		LightClusters clusters = BuildLightClusters(data.Lights, view.View, view.Projection);
+		ubo.Clusters = clusters.Grid;
+		ubo.ClusterDepth = clusters.Depth;
 		LocalShadowLayout localShadows;
 		LocalShadowWork localWork;
 		if (!data.LocalCandidates.empty() && !data.Casters.empty()) {
@@ -123,7 +127,7 @@ namespace Lunex {
 			}
 		}
 		VulkanTexture2D* sceneColor = data.Transparent.empty() ? nullptr : vt.GetSceneColor().get();
-		UploadFrame(r, fr, ubo, data, localShadows, batches2D.Vertices, sceneColor);
+		UploadFrame(r, fr, ubo, data, localShadows, clusters, batches2D.Vertices, sceneColor);
 
 		// ---- Record ----
 		VkCommandBuffer cmd = ctx.GetCommandBuffer();
