@@ -25,6 +25,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <limits>
 
 namespace Lunex {
 
@@ -294,6 +295,25 @@ namespace Lunex {
 		}
 	}
 
+	// Whether any of the model can be seen: checked before a mesh sets up anything (transform, material,
+	// program, textures), so the meshes out of view cost only this. Skinned models are never culled
+	static bool IsModelVisible(const Model& model, const glm::mat4& transform) {
+		if (!s_Data.FrustumCullingEnabled || model.IsSkinned()) return true;
+		const auto& meshes = model.GetMeshes();
+		if (meshes.empty()) return false;
+		glm::vec3 lo(std::numeric_limits<float>::max()), hi(-std::numeric_limits<float>::max());
+		for (const auto& mesh : meshes) {
+			if (mesh->IsSkinned()) return true;
+			lo = glm::min(lo, mesh->GetAABBMin());
+			hi = glm::max(hi, mesh->GetAABBMax());
+		}
+		glm::vec3 wMin, wMax;
+		Mesh::TransformAABB(transform, lo, hi, wMin, wMax);
+		if (s_Data.CameraFrustum.IntersectsAABB(wMin, wMax)) return true;
+		s_Data.Stats.CulledMeshes += static_cast<uint32_t>(meshes.size());
+		return false;
+	}
+
 	void DeferredRenderer::SetFrustumCullingEnabled(bool enabled) { s_Data.FrustumCullingEnabled = enabled; }
 	bool DeferredRenderer::IsFrustumCullingEnabled() { return s_Data.FrustumCullingEnabled; }
 
@@ -478,6 +498,8 @@ namespace Lunex {
 
 		if (!s_Data.GeometryShader || !s_Data.GeometryShader->IsValid() || !s_Data.GBuffer.IsInitialized())
 			return;
+		if (!IsModelVisible(*meshComponent.MeshModel, transform))
+			return;
 
 		UploadTransform(transform, *meshComponent.MeshModel, entityID, bones);
 
@@ -509,6 +531,8 @@ namespace Lunex {
 			return;
 
 		if (!s_Data.GeometryShader || !s_Data.GeometryShader->IsValid() || !s_Data.GBuffer.IsInitialized())
+			return;
+		if (!IsModelVisible(*meshComponent.MeshModel, transform))
 			return;
 
 		UploadTransform(transform, *meshComponent.MeshModel, entityID, bones);
