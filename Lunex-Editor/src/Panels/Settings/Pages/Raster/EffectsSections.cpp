@@ -117,7 +117,7 @@ namespace Lunex::RasterSections {
 			}
 			if (Settings::BeginSection("Contact Shadows")) {
 				PropertyCheckbox("Enable Contact Shadows", ppConfig.EnableContactShadows,
-					"Small sun shadows the shadow map is too coarse for: objects resting on the floor, creases, small details (Vulkan)");
+					"Small sun shadows the shadow map is too coarse for: objects resting on the floor, creases, small details");
 				if (ppConfig.EnableContactShadows) {
 					PropertySlider("Length##ContactShadows", ppConfig.ContactShadowLength, 0.02f, 2.0f, "%.2f", "How far towards the sun each point looks for something in front of it (world units)");
 					PropertySlider("Thickness##ContactShadows", ppConfig.ContactShadowThickness, 0.01f, 2.0f, "%.2f", "How thick the surfaces the depth buffer shows are taken to be (world units)");

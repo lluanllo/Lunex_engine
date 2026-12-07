@@ -131,9 +131,9 @@ namespace Lunex::RasterSections {
 			if (Settings::BeginSection("Filtering & Softening")) {
 			
 			// Filter mode (hard shadows for e.g. space games)
-			const char* filterOptions[] = { "Hard", "Soft" };
-			if (PropertyDropdown("Filter", config.FilterMode, filterOptions, 2,
-				"Hard: crisp edges (single filtered tap). Soft: penumbra of constant world size")) {
+			const char* filterOptions[] = { "Hard", "Soft", "Physical" };
+			if (PropertyDropdown("Filter", config.FilterMode, filterOptions, 3,
+				"Hard: crisp edges (single filtered tap). Soft: penumbra of constant world size. Physical: penumbrae as wide as the sun's disc makes them (sharp at contact, softer far from what casts them)")) {
 				configChanged = true;
 			}
 			if (config.FilterMode == 1) {

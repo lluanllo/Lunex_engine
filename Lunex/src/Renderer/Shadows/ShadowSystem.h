@@ -121,6 +121,7 @@ namespace Lunex {
 		Ref<RHI::RHITexture2DArray> m_AtlasDepthTexture;   // Depth texture array
 		Ref<RHI::RHIFramebuffer>    m_AtlasFBO;             // Depth-only FBO
 		Ref<RHI::RHISampler> m_ShadowSampler;
+		Ref<RHI::RHISampler> m_DepthReadSampler;   // the atlas as depths (unit 19: the physical filter's blocker search)
 		uint32_t m_AtlasMaxLayers = 0;
 		uint32_t m_AtlasCapacityLimit = 0;   // hard upper bound (all cascades + 16 cube maps)
 		void EnsureAtlasCapacity(uint32_t layers);

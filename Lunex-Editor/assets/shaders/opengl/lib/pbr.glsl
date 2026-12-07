@@ -69,3 +69,20 @@ vec3 AnisoReflect(vec3 N, vec3 V, float roughness, float aniso, vec3 T) {
 	float k = aniso * clamp(5.0 * roughness, 0.0, 1.0) * 0.85;
 	return reflect(-V, dot(bent, bent) > 1e-6 ? normalize(mix(N, normalize(bent), k)) : N);
 }
+
+// Split sum scale and bias of GGX (Karis' analytic fit): reflectance = F0 * x + F90 * y
+vec2 EnvBRDFApprox(float roughness, float NdotV) {
+	vec4 r = roughness * vec4(-1.0, -0.0275, -0.572, 0.022) + vec4(1.0, 0.0425, 1.04, -0.04);
+	float a004 = min(r.x * r.x, exp2(-9.28 * NdotV)) * r.x + r.y;
+	return max(vec2(-1.04, 1.04) * a004 + r.zw, vec2(0.0));
+}
+// Multiple scattering (Fdez-Aguera): light a rough surface bounces between its microfacets, which single
+// scattering GGX loses (rough metals turn dark). Factor on the specular of the lights
+vec3 SpecularEnergy(vec3 F0, float roughness, float NdotV) {
+	vec2 ab = EnvBRDFApprox(roughness, NdotV);
+	return 1.0 + F0 * (1.0 / max(ab.x + ab.y, 1e-3) - 1.0);
+}
+// Specular occlusion from the ambient occlusion (Lagarde): creases hide the environment's reflection too
+float SpecularOcclusion(float NdotV, float ao, float roughness) {
+	return clamp(pow(NdotV + ao, exp2(-16.0 * roughness - 1.0)) - 1.0 + ao, 0.0, 1.0);
+}

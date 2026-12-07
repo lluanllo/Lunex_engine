@@ -15,7 +15,7 @@ struct ShadowCascadeData {
 	mat4 ViewProjection;
 	float SplitDepth;
 	float TexelWorldSize;
-	float _pad2;
+	float DepthRange;     // world depth of the box (shadow map 0..1)
 	float _pad3;
 };
 
@@ -41,6 +41,7 @@ layout(std140, binding = 7) uniform ShadowData {
 
 // ============ SHADOW ATLAS SAMPLER ============
 layout (binding = 11) uniform sampler2DArrayShadow u_ShadowAtlas;
+layout (binding = 19) uniform sampler2DArray u_ShadowAtlasDepth;   // the same atlas, its depths (physical filter)
 
 // ============ SHADOW SAMPLING ============
 
@@ -123,6 +124,47 @@ int FindShadowForLight(int lightIndex) {
 
 // One cascade lookup. Bias and filter size are expressed in world units through the
 // cascade's texel size, so the shadow looks the same on both sides of a cascade split.
+// Point i of n spread evenly over the unit disc, turned by phi
+vec2 ShadowVogelDisk(int i, int n, float phi) {
+	float r = sqrt((float(i) + 0.5) / float(n));
+	float th = float(i) * 2.39996323 + phi;
+	return r * vec2(cos(th), sin(th));
+}
+
+// Physical filter (PCSS): what blocks the light on average, then a filter as wide as the sun's disc
+// (u_ShadowSoftness = tan of its angular radius) seen over the gap to the blocker. Sharp at contact,
+// softer the farther the blocker
+float SampleCascadePhysical(ShadowLightData sd, int cascade, vec2 uv, float receiver01, vec3 normal) {
+	const int kBlockerTaps = 12, kFilterTaps = 16;
+	const float kMaxPenumbraTexels = 24.0, kMaxBlockerDistance = 12.0;
+	float layer = sd.ShadowParams.z + float(cascade);
+	float texel = 1.0 / sd.ShadowParams2.w;
+	float texelWorld = max(u_Cascades[cascade].TexelWorldSize, 1e-4);
+	float depthWorld = max(u_Cascades[cascade].DepthRange, 1e-3);
+	mat4 vp = sd.ViewProjection[cascade];
+	vec3 toLight = -normalize(vec3(vp[0][2], vp[1][2], vp[2][2]));   // depth grows away from the light
+	float NdotL = clamp(dot(normal, toLight), 0.0, 1.0);
+	float slope = min(sqrt(max(1.0 - NdotL * NdotL, 0.0)) / max(NdotL, 0.05), 3.0);
+	float phi = ShadowNoise(gl_FragCoord.xy) * 6.2831853;
+	float receiver = receiver01 * depthWorld;
+	float searchTexels = clamp(u_ShadowSoftness * kMaxBlockerDistance / texelWorld, 2.0, kMaxPenumbraTexels);
+	float blockers = 0.0, blockerSum = 0.0;
+	for (int i = 0; i < kBlockerTaps; i++) {
+		vec2 o = ShadowVogelDisk(i, kBlockerTaps, phi) * searchTexels;
+		float d = textureLod(u_ShadowAtlasDepth, vec3(clamp(uv + o * texel, 0.0, 1.0), layer), 0.0).r * depthWorld;
+		if (d < receiver - texelWorld * (1.0 + length(o) * slope)) { blockers += 1.0; blockerSum += d; }
+	}
+	if (blockers == 0.0) return 1.0;
+	float radiusTexels = clamp((receiver - blockerSum / blockers) * u_ShadowSoftness / texelWorld, 1.0, kMaxPenumbraTexels);
+	float lit = 0.0;
+	for (int i = 0; i < kFilterTaps; i++) {
+		vec2 o = ShadowVogelDisk(i, kFilterTaps, phi) * radiusTexels;
+		float bias = texelWorld * length(o) * slope / depthWorld;
+		lit += texture(u_ShadowAtlas, vec4(clamp(uv + o * texel, 0.0, 1.0), layer, receiver01 - bias));
+	}
+	return lit / float(kFilterTaps);
+}
+
 float SampleCascade(ShadowLightData sd, int cascade, vec3 fragPos, vec3 normal) {
 	float texelWorld = max(u_Cascades[cascade].TexelWorldSize, 1e-4);
 	vec3 biasedPos = fragPos + normal * max(sd.ShadowParams.y, texelWorld * 1.5);
@@ -132,6 +174,7 @@ float SampleCascade(ShadowLightData sd, int cascade, vec3 fragPos, vec3 normal) 
 		return 1.0;
 
 	float compareDepth = clamp(projCoords.z - sd.ShadowParams.x * 0.25, 0.0, 1.0);
+	if (u_ShadowFilterMode == 2) return SampleCascadePhysical(sd, cascade, projCoords.xy, compareDepth, normal);
 	float radiusTexels = clamp(u_ShadowSoftness / texelWorld, 1.0, 12.0);
 	return SampleShadowPCF(sd.ShadowParams.z + float(cascade), projCoords.xy, compareDepth, radiusTexels, sd.ShadowParams2.w);
 }

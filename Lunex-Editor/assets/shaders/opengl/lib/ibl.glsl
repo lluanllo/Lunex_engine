@@ -19,26 +19,28 @@ layout(std140, binding = 5) uniform IBLData {
 
 vec3 CalculateIBLAmbient(vec3 N, vec3 V, vec3 F0, vec3 albedo, float metallic, float roughness, float ao) {
 	float NdotV = max(dot(N, V), EPSILON);
-	vec3 F = F_SchlickRoughness(NdotV, F0, roughness);
-	vec3 kS = F;
-	vec3 kD = (1.0 - kS) * (1.0 - metallic);
-	
 	float cosR = cos(u_IBLRotation);
 	float sinR = sin(u_IBLRotation);
 	vec3 rotatedN = vec3(cosR * N.x - sinR * N.z, N.y, sinR * N.x + cosR * N.z);
 	
 	vec3 irradiance = texture(u_IrradianceMap, rotatedN).rgb;
-	vec3 diffuseIBL = irradiance * albedo * kD;
 	
 	vec3 R = g_Aniso > 0.0 ? AnisoReflect(N, V, roughness, g_Aniso, g_AnisoTangent) : reflect(-V, N);
 	vec3 rotatedR = vec3(cosR * R.x - sinR * R.z, R.y, sinR * R.x + cosR * R.z);
 
 	float lod= roughness * MAX_REFLECTION_LOD;
 	vec3 prefilteredColor = textureLod(u_PrefilteredMap, rotatedR, lod).rgb;
+	// Split sum with the multiple scattering (Fdez-Aguera): what single scattering loses comes back as
+	// irradiance, the diffuse gets what the specular left; the reflection dims in creases
 	vec2 brdf = texture(u_BRDFLUT, vec2(NdotV, roughness)).rg;
-	vec3 specularIBL = prefilteredColor * (F0 * brdf.x + F90Of(F0) * brdf.y);
-	
-	return (diffuseIBL + specularIBL) * u_IBLIntensity * ao;
+	vec3 FssEss = F0 * brdf.x + F90Of(F0) * brdf.y;
+	float Ems = 1.0 - (brdf.x + brdf.y);
+	vec3 Favg = F0 + (F90Of(F0) - F0) / 21.0;
+	vec3 FmsEms = Ems * FssEss * Favg / (1.0 - Ems * Favg);
+	vec3 diffuseIBL = irradiance * albedo * max(1.0 - FssEss - FmsEms, vec3(0.0)) * (1.0 - metallic);
+	vec3 specularIBL = prefilteredColor * FssEss + FmsEms * irradiance;
+
+	return (diffuseIBL * ao + specularIBL * SpecularOcclusion(NdotV, ao, roughness)) * u_IBLIntensity;
 }
 
 vec3 CalculateFallbackAmbient(vec3 N, vec3 V, vec3 F0, vec3 albedo, float metallic, float roughness, float ao) {

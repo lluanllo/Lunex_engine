@@ -59,13 +59,14 @@ vec3 ViewDirection(vec3 p) {
 // ============ POST-PROCESSING ============
 layout(std140, binding = 6) uniform PostProcessControl {
 	int u_SkipToneMapGamma;  // 1 = output linear HDR (post-process will handle it)
-	float _ppPad1;
-	float _ppPad2;
-	float _ppPad3;
+	float u_ContactLength;    // contact shadows (lib/contact_shadow.glsl): ray length in world units, 0 = off
+	float u_ContactThickness; // thickness given to what the depth buffer shows (world)
+	float u_ContactStrength;
 };
 
 
 // ============ LIGHTING LIBRARY ============
+#include "../lib/contact_shadow.glsl"
 #include "../lib/direct_lighting.glsl"
 #include "../lib/ibl.glsl"
 #include "../lib/tonemap.glsl"

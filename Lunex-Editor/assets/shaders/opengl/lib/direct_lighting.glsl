@@ -38,6 +38,7 @@ vec3 CalculateDirectLighting(vec3 N, vec3 V, vec3 F0, vec3 albedo, float metalli
 	
 	int lightCount = min(u_NumLights, MAX_LIGHTS);
 	g_DirectionalShadowFactor = 1.0;
+	vec3 energy = SpecularEnergy(F0, roughness, NdotV);   // multiple scattering of the specular
 	
 	
 	for (int i = 0; i < lightCount; i++) {
@@ -57,6 +58,10 @@ vec3 CalculateDirectLighting(vec3 N, vec3 V, vec3 F0, vec3 albedo, float metalli
 			lightRadius = 0.0;
 			if (castsShadows) {
 				shadowFactor = CalculateDirectionalShadowAtDepth(FindShadowForLight(i), fragPos, N, viewDepth);
+#ifdef LNX_CONTACT_SHADOWS
+				// Small shadows the shadow map is too coarse for (the stage defines SunContactShadow)
+				if (dot(N, L) > 0.0) shadowFactor *= SunContactShadow(fragPos, N, L);
+#endif
 				radiance *= DirectionalShadowTint(FindShadowForLight(i), fragPos, N, viewDepth);
 				g_DirectionalShadowFactor = min(g_DirectionalShadowFactor, shadowFactor);
 			}
@@ -125,7 +130,7 @@ vec3 CalculateDirectLighting(vec3 N, vec3 V, vec3 F0, vec3 albedo, float metalli
 		float D = D_GGX(NdotH, roughness);
 		float V_term = V_SmithGGXCorrelated(NdotV, NdotL, roughness);
 		vec3 F = F_Schlick(VdotH, F0);
-		vec3 spec = (g_Aniso > 0.0 ? AnisoDV(N, V, L, H, NdotV, NdotL, NdotH, roughness, g_Aniso, g_AnisoTangent) : D * V_term) * F;
+		vec3 spec = (g_Aniso > 0.0 ? AnisoDV(N, V, L, H, NdotV, NdotL, NdotH, roughness, g_Aniso, g_AnisoTangent) : D * V_term) * F * energy;
 		
 		vec3 kS = F;
 		vec3 kD = (1.0 - kS) * (1.0 - metallic);
