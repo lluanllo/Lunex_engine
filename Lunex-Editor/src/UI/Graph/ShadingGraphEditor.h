@@ -2,13 +2,13 @@
 
 /**
  * @file ShadingGraphEditor.h
- * @brief The editing every shading graph shares (materials and the World): one handling, whatever
- * the document.
+ * @brief The editing every shading graph shares (materials and the World), on top of the
+ * GraphWorkspace every node editor shares:
  *
  *  - node bodies: image thumbnails, color ramps, curves, Normal direction, Value / RGB, the World's HDRI
  *  - per-node previews (toggle), the Viewer (Ctrl+Shift+Click), Node Wrangler texture setups (Ctrl+T,
- *    Ctrl+Shift+T), groups and the saved group library, images and groups dropped on the canvas
- *  - the details sidebar: the selected node's options, values and sockets, the group interface
+ *    Ctrl+Shift+T), images dropped on the canvas
+ *  - details of the shading constants (Value, RGB) and the Custom Code node
  *
  * The panels around it only add their document: saving a material and its compile status, the sky
  * of the World.
@@ -16,8 +16,7 @@
 
 #include "Core/Core.h"
 #include "Assets/Materials/MaterialGraphPreview.h"
-#include "UI/Graph/NodeGraphEditor.h"
-#include "UI/Graph/NodeGroupLibrary.h"
+#include "UI/Graph/GraphWorkspace.h"
 
 #include <filesystem>
 #include <functional>
@@ -48,26 +47,27 @@ namespace Lunex::UI {
 
 		// Details on the left (then `sidebarExtra`), the canvas on the right, the shortcut hints below;
 		// true when the graph changed in the canvas
-		bool DrawWorkspace(Graph::NodeGraph& graph, const char* emptyHint, float& sidebarRatio, const std::function<void()>& sidebarExtra = {});
-		// The selected node (or the group interface) of the graph shown in the canvas
-		void DrawDetails();
+		bool DrawWorkspace(Graph::NodeGraph& graph, const char* emptyHint, float& sidebarRatio, const std::function<void()>& sidebarExtra = {}) {
+			return m_Workspace->Draw(graph, emptyHint, sidebarRatio, sidebarExtra);
+		}
 		// Re-renders the node previews when they are on and the graph changed (outside ImGui)
 		void UpdatePreviews();
 		void InvalidatePreviews() { m_Previews->Invalidate(); }
 		// Toolbar toggle; true when it changed
 		bool DrawPreviewToggle();
 
-		NodeGraphEditor& Editor() { return *m_Editor; }
-		NodeGroupLibrary& Library() { return *m_Library; }
-		void SetProjectAssets(const std::filesystem::path& assets) { m_Library->SetProjectAssets(assets); }
+		NodeGraphEditor& Editor() { return m_Workspace->Editor(); }
+		NodeGroupLibrary& Library() { return m_Workspace->Library(); }
+		void SetProjectAssets(const std::filesystem::path& assets) { m_Workspace->SetProjectAssets(assets); }
 
 	private:
-		void Changed() { if (m_Config.OnChanged) m_Config.OnChanged(); }
+		void Changed() { m_Workspace->Changed(); }
 		bool CanvasDrop(Graph::NodeGraph& graph, const ImGuiPayload& payload, const glm::vec2& at);
 		bool NodePreview(Graph::Node& node, ImTextureID& texture, ImVec2& uv0, ImVec2& uv1);
 
-		// Node bodies
+		// Node bodies and details
 		bool DrawNodeBody(Graph::Node& node);
+		bool DrawNodeDetails(Graph::Node& node, float width);
 		bool DrawImageBody(Graph::Node& node);
 		bool DrawNormalBody(Graph::Node& node);
 		bool DrawEnvironmentBody(Graph::Node& node);
@@ -79,8 +79,7 @@ namespace Lunex::UI {
 		bool PrincipledTextureSetup(Graph::NodeGraph& graph, Graph::ID node);
 
 		Config m_Config;
-		std::unique_ptr<NodeGraphEditor> m_Editor;
-		std::unique_ptr<NodeGroupLibrary> m_Library;
+		std::unique_ptr<GraphWorkspace> m_Workspace;
 		std::unique_ptr<MaterialGraph::NodePreviewRenderer> m_Previews;
 		bool m_ShowPreviews = false;   // the viewport shows the result; per-node previews on demand
 		std::unordered_map<std::string, Ref<Texture2D>> m_Thumbnails;

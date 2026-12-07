@@ -418,6 +418,8 @@ namespace Lunex {
 		{ ProfileScope scope("MaterialGraph"); m_MaterialGraphPanel.OnImGuiRender(); }
 		m_BlueprintEditorPanel.SetContext(m_Scenes.Active());
 		m_BlueprintEditorPanel.OnImGuiRender();
+		m_GeometryNodesPanel.SetContext(m_Scenes.Active());
+		m_GeometryNodesPanel.OnImGuiRender();
 		m_AudioMixerPanel.OnImGuiRender();
 		m_AudioEditorPanel.OnImGuiRender();
 

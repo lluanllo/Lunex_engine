@@ -38,56 +38,37 @@ namespace Lunex::UI {
 	}
 
 	ShadingGraphEditor::ShadingGraphEditor(Config config) : m_Config(std::move(config)) {
-		m_Editor = std::make_unique<NodeGraphEditor>(m_Config.EditorID.c_str());
-		m_Editor->Config.RootName = m_Config.RootName;
-		m_Editor->Config.EnableGroups = true;
-		m_Editor->Config.DrawNodeBody = [this](Node& node) { return DrawNodeBody(node); };
-		m_Editor->Config.GetNodePreview = [this](Node& node, ImTextureID& texture, ImVec2& uv0, ImVec2& uv1) { return NodePreview(node, texture, uv0, uv1); };
-		m_Editor->Config.OnCanvasDrop = [this](NodeGraph& g, const ImGuiPayload& payload, const glm::vec2& at) { return CanvasDrop(g, payload, at); };
-		m_Editor->Config.OnPreviewNode = [this](NodeGraph& g, ID node, int output) { return PreviewNode(g, node, output); };
-		m_Editor->Config.OnTextureSetup = [this](NodeGraph& g, ID node) { return TextureSetup(g, node); };
-		m_Editor->Config.OnPrincipledTextureSetup = [this](NodeGraph& g, ID node) { return PrincipledTextureSetup(g, node); };
-		m_Library = std::make_unique<NodeGroupLibrary>(*m_Editor,
-			NodeGroupLibrary::Config{ "NodeGroups", m_Config.DocumentName, m_Config.OutputType, "Materials and node groups (*.lumat;*.lunodegroup)\0*.lumat;*.lunodegroup\0" },
-			[this] { return m_Config.Root ? m_Config.Root() : nullptr; }, [this] { Changed(); });
+		GraphWorkspace::Config workspace;
+		workspace.EditorID = m_Config.EditorID;
+		workspace.RootName = m_Config.RootName;
+		workspace.DocumentName = m_Config.DocumentName;
+		workspace.OutputType = m_Config.OutputType;
+		workspace.LibraryFilter = "Materials and node groups (*.lumat;*.lunodegroup)\0*.lumat;*.lunodegroup\0";
+		workspace.Tip = m_Config.Tip;
+		workspace.Hints = "Shift+A Add | G Move | Ctrl+C / Ctrl+V Copy, paste (between graphs) | Ctrl+G Group, Tab or double-click enter, Tab exit | Ctrl+RMB drag Cut links | "
+			"Shift+RMB drag Reroute | Drop node on link: insert | Drop image: Image Texture | Ctrl+Shift+Click Preview | Ctrl+T / Ctrl+Shift+T Textures | F Link | "
+			"Ctrl+X Dissolve | Alt+RMB Lazy connect | Ctrl+H Hide sockets";
+		workspace.InterfaceTypes = { { "Float", PinType::Float }, { "Vec3", PinType::Vec3 }, { "Color", PinType::Color }, { "Shader", PinType::Shader } };
+		workspace.Root = m_Config.Root;
+		workspace.OnChanged = m_Config.OnChanged;
+		workspace.DrawNodeDetails = [this](Node& node, float width) { return DrawNodeDetails(node, width); };
+		m_Workspace = std::make_unique<GraphWorkspace>(std::move(workspace));
+
+		NodeGraphConfig& canvas = Editor().Config;
+		canvas.DrawNodeBody = [this](Node& node) { return DrawNodeBody(node); };
+		canvas.GetNodePreview = [this](Node& node, ImTextureID& texture, ImVec2& uv0, ImVec2& uv1) { return NodePreview(node, texture, uv0, uv1); };
+		canvas.OnCanvasDrop = [this](NodeGraph& g, const ImGuiPayload& payload, const glm::vec2& at) { return CanvasDrop(g, payload, at); };
+		canvas.OnPreviewNode = [this](NodeGraph& g, ID node, int output) { return PreviewNode(g, node, output); };
+		canvas.OnTextureSetup = [this](NodeGraph& g, ID node) { return TextureSetup(g, node); };
+		canvas.OnPrincipledTextureSetup = [this](NodeGraph& g, ID node) { return PrincipledTextureSetup(g, node); };
 		m_Previews = std::make_unique<MaterialGraph::NodePreviewRenderer>(128);
 	}
 
 	ShadingGraphEditor::~ShadingGraphEditor() = default;
 
-	bool ShadingGraphEditor::DrawWorkspace(NodeGraph& graph, const char* emptyHint, float& sidebarRatio, const std::function<void()>& sidebarExtra) {
-		bool changed = false;
-		const float footer = ImGui::GetTextLineHeightWithSpacing() + 6.0f;
-		ImGui::BeginChild("##body", ImVec2(0, -footer), ImGuiChildFlags_None, ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse);
-		const std::string splitID = m_Config.EditorID + "Split";
-		Layouts::SplitProps split;
-		split.ID = splitID.c_str();
-		split.Ratio = &sidebarRatio;
-		split.MinLeft = 200.0f;
-		split.MinRight = 300.0f;
-		Slots slots;
-		slots.Named["Left"] = [&] {
-			ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(8, 8));
-			ImGui::BeginChild("##sidebar", ImVec2(0, 0), ImGuiChildFlags_AlwaysUseWindowPadding);
-			DrawDetails();
-			if (sidebarExtra) sidebarExtra();
-			ImGui::EndChild();
-			ImGui::PopStyleVar();
-		};
-		slots.Named["Right"] = [&] { changed |= m_Editor->Draw(graph, emptyHint); };
-		Layouts::Split(split, slots);
-		ImGui::EndChild();
-		m_Library->DrawPopups();
-
-		// Shortcut hints (Blender status bar)
-		ImGui::SetCursorPos(ImVec2(10.0f, ImGui::GetCursorPosY() + 3.0f));
-		ImGui::TextDisabled("Shift+A Add | G Move | Ctrl+C / Ctrl+V Copy, paste (between graphs) | Ctrl+G Group, Tab or double-click enter, Tab exit | Ctrl+RMB drag Cut links | Shift+RMB drag Reroute | Drop node on link: insert | Drop image: Image Texture | Ctrl+Shift+Click Preview | Ctrl+T / Ctrl+Shift+T Textures | F Link | Ctrl+X Dissolve | Alt+RMB Lazy connect | Ctrl+H Hide sockets");
-		return changed;
-	}
-
 	void ShadingGraphEditor::UpdatePreviews() {
 		if (!m_ShowPreviews) return;
-		if (auto root = m_Config.Root ? m_Config.Root() : nullptr) m_Previews->Update(m_Editor->ResolveCurrentGraph(*root));
+		if (auto root = m_Workspace->Root()) m_Previews->Update(Editor().ResolveCurrentGraph(*root));
 	}
 
 	bool ShadingGraphEditor::DrawPreviewToggle() {
@@ -103,7 +84,7 @@ namespace Lunex::UI {
 		if (t == MaterialGraph::ValueNode || t == MaterialGraph::RGBNode || t == MaterialGraph::TimeNode || t == WorldNodes::RGB ||
 			t == MaterialGraph::FloatNode || t == MaterialGraph::ColorNode || node.IsGroup() || node.IsReroute() ||
 			t == GroupInputType || t == GroupOutputType) return false;
-		auto root = m_Config.Root ? m_Config.Root() : nullptr;
+		auto root = m_Workspace->Root();
 		if (const NodeTypeInfo* info = root ? root->GetTypeInfo(t) : nullptr; info && (info->Category == "Shader" || info->Category == "Output")) return false;
 		uint32_t tex = 0;
 		glm::vec2 a, b;
@@ -118,7 +99,7 @@ namespace Lunex::UI {
 	bool ShadingGraphEditor::CanvasDrop(NodeGraph& g, const ImGuiPayload& payload, const glm::vec2& at) {
 		const auto* data = static_cast<const ContentBrowserPayload*>(payload.Data);
 		const std::string ext = LowerExtension(data->Extension);
-		if (!data->IsDirectory && ext == ".lunodegroup") return m_Library->AppendFile(g, data->FilePath, at);
+		if (!data->IsDirectory && ext == ".lunodegroup") return Library().AppendFile(g, data->FilePath, at);
 		if (data->IsDirectory || !IsImage(ext)) return false;
 		if (IsHDRI(ext) && g.GetTypeInfo(WorldNodes::EnvironmentTexture)) {
 			Node* env = g.AddNode(WorldNodes::EnvironmentTexture, at);
@@ -136,92 +117,17 @@ namespace Lunex::UI {
 	// DETAILS
 	// ============================================================================
 
-	void ShadingGraphEditor::DrawDetails() {
-		auto root = m_Config.Root ? m_Config.Root() : nullptr;
-		if (!root) return;
-		NodeGraph& graph = m_Editor->GetCurrentGraph() ? *m_Editor->GetCurrentGraph() : *root;
-		auto commit = [&] {
-			graph.Touch();
-			if (root && root.get() != &graph) { root->SyncGroupsDeep(); root->Touch(); }
-			Changed();
-		};
-
-		// ---- Group interface (while editing a group): sockets of the group node ----
-		if (m_Editor->IsInsideGroup()) {
-			ImGui::SeparatorText("Group Interface");
-			static const std::vector<std::pair<const char*, PinType>> types = { { "Float", PinType::Float }, { "Vec3", PinType::Vec3 }, { "Color", PinType::Color }, { "Shader", PinType::Shader } };
-			if (GroupInterface(graph, types)) { graph.SyncInterfaceNodes(); commit(); }
-			ImGui::Spacing();
-		}
-
-		ImGui::SeparatorText("Node");
-		Node* node = graph.FindNode(m_Editor->GetSelectedNode());
-		if (!node) {
-			ImGui::TextDisabled("Select a node to edit it here.");
-			ImGui::Spacing();
-			ImGui::SeparatorText(m_Config.RootName.c_str());
-			ImGui::TextDisabled("Nodes: %d   Links: %d", static_cast<int>(graph.GetNodes().size()), static_cast<int>(graph.GetLinks().size()));
-			if (!m_Config.Tip.empty()) ImGui::TextWrapped("%s", m_Config.Tip.c_str());
-			return;
-		}
-
-		const NodeTypeInfo* info = graph.GetTypeInfo(node->TypeName);
-		if (node->IsGroup()) {
-			char buf[64];
-			strncpy_s(buf, node->Title.c_str(), sizeof(buf) - 1);
-			ImGui::SetNextItemWidth(ImGui::GetContentRegionAvail().x);
-			if (ImGui::InputText("##groupname", buf, sizeof(buf)) && buf[0]) { node->Title = buf; commit(); }
-			ImGui::TextDisabled("Tab: edit the group   Ctrl+Alt+G: ungroup");
-			if (ImGui::Button("Open group")) m_Editor->EnterGroup(node->NodeID);
-			ImGui::SameLine();
-			if (ImGui::Button("Save group...")) m_Library->RequestSave(graph, node->NodeID);
-		}
-		else ImGui::TextUnformatted(node->Title.c_str());
-		if (info && !info->Description.empty()) ImGui::TextDisabled("%s", info->Description.c_str());
-		ImGui::Spacing();
-
+	// The shading constants and the Custom Code node (the workspace draws options and sockets)
+	bool ShadingGraphEditor::DrawNodeDetails(Node& node, float width) {
 		bool changed = false;
-		const float width = ImGui::GetContentRegionAvail().x;
-		ImGui::PushID(static_cast<int>(node->NodeID));
-		if (info) {
-			for (const auto& e : info->Enums) {
-				auto found = node->Properties.find(e.Key);
-				const std::string value = (found != node->Properties.end() && !found->second.empty()) ? found->second : (e.Options.empty() ? "" : e.Options[0]);
-				ImGui::TextDisabled("%s", e.Key.c_str());
-				ImGui::SetNextItemWidth(width);
-				if (ImGui::BeginCombo(("##" + e.Key).c_str(), value.c_str())) {
-					for (const auto& o : e.Options)
-						if (ImGui::Selectable(o.c_str(), o == value)) { node->Properties[e.Key] = o; changed = true; }
-					ImGui::EndCombo();
-				}
-			}
-			for (const auto& key : info->Toggles) {
-				bool v = node->Properties[key] == "1";
-				if (ImGui::Checkbox(key.c_str(), &v)) { node->Properties[key] = v ? "1" : "0"; changed = true; }
-			}
-			for (const auto& num : info->Numbers) {
-				auto it = node->Properties.find(num.Key);
-				float v = it != node->Properties.end() ? static_cast<float>(std::atof(it->second.c_str())) : num.Min;
-				ImGui::PushID(num.Key.c_str());
-				if (ValueSlider("##num", num.Key.c_str(), &v, num.Min, num.Max, width, num.IsInt)) {
-					char buf[32];
-					if (num.IsInt) snprintf(buf, sizeof(buf), "%d", static_cast<int>(std::round(v)));
-					else snprintf(buf, sizeof(buf), "%g", v);
-					node->Properties[num.Key] = buf;
-					changed = true;
-				}
-				ImGui::PopID();
-			}
-		}
-		if (node->TypeName == MaterialGraph::ValueNode || node->TypeName == MaterialGraph::FloatNode)
-			changed |= ValueSlider("##value", "Value", &node->Value.x, 0.0f, 0.0f, width);
-		if (node->TypeName == MaterialGraph::RGBNode || node->TypeName == MaterialGraph::ColorNode || node->TypeName == WorldNodes::RGB) {
+		if (node.TypeName == MaterialGraph::ValueNode || node.TypeName == MaterialGraph::FloatNode)
+			changed |= ValueSlider("##value", "Value", &node.Value.x, 0.0f, 0.0f, width);
+		if (node.TypeName == MaterialGraph::RGBNode || node.TypeName == MaterialGraph::ColorNode || node.TypeName == WorldNodes::RGB) {
 			ImGui::SetNextItemWidth(width);
-			changed |= ImGui::ColorPicker4("##rgb", glm::value_ptr(node->Value), ImGuiColorEditFlags_PickerHueWheel | ImGuiColorEditFlags_NoSidePreview);
+			changed |= ImGui::ColorPicker4("##rgb", glm::value_ptr(node.Value), ImGuiColorEditFlags_PickerHueWheel | ImGuiColorEditFlags_NoSidePreview);
 		}
-
-		if (node->TypeName == MaterialGraph::CustomCodeNode) {
-			std::string& code = node->Properties["Code"];
+		if (node.TypeName == MaterialGraph::CustomCodeNode) {
+			std::string& code = node.Properties["Code"];
 			static std::vector<char> s_Buffer;
 			s_Buffer.assign(code.begin(), code.end());
 			s_Buffer.resize(code.size() + 4096, '\0');
@@ -230,34 +136,8 @@ namespace Lunex::UI {
 			// Compiled when the editing ends (half-written code would only spam errors)
 			if (ImGui::IsItemDeactivatedAfterEdit()) changed = true;
 		}
-
-		for (auto& pin : node->Inputs) {
-			if (graph.GetLinkInto(pin.PinID) || pin.HideValue) continue;
-			if (info && info->PinVisible && !info->PinVisible(*node, pin)) continue;
-			ImGui::PushID(static_cast<int>(pin.PinID));
-			switch (pin.Type) {
-				case PinType::Float:
-					changed |= ValueSlider("##f", pin.DisplayName().c_str(), &pin.DefaultValue.x, pin.Range.x, pin.Range.y, width);
-					break;
-				case PinType::Color:
-				case PinType::Texture:
-					ImGui::SetNextItemWidth(width);
-					changed |= ImGui::ColorEdit4(pin.DisplayName().c_str(), glm::value_ptr(pin.DefaultValue), ImGuiColorEditFlags_PickerHueWheel | ImGuiColorEditFlags_Float);
-					break;
-				case PinType::Vec3:
-				case PinType::Vec2:
-					ImGui::SetNextItemWidth(width);
-					changed |= ImGui::DragFloat3(pin.DisplayName().c_str(), glm::value_ptr(pin.DefaultValue), 0.01f);
-					break;
-				default:
-					break;
-			}
-			ImGui::PopID();
-		}
-		ImGui::PopID();
-		if (changed) commit();
+		return changed;
 	}
-
 
 	// ============================================================================
 	// NODE WRANGLER
@@ -439,7 +319,7 @@ namespace Lunex::UI {
 		const std::string& t = node.TypeName;
 		const float width = ImGui::CalcItemWidth();
 		if (t == MaterialGraph::ImageTexture || t == MaterialGraph::TextureNode || t == MaterialGraph::EnvironmentTexture || t == MaterialGraph::ParallaxNode) return DrawImageBody(node);
-		if (t == MaterialGraph::ColorRampNode) return RampWidget(node, *m_Editor);
+		if (t == MaterialGraph::ColorRampNode) return RampWidget(node, Editor());
 		if (t == MaterialGraph::RGBCurvesNode) return CurveWidget(node, { "C", "R", "G", "B" }, 0.0f, 1.0f);
 		if (t == MaterialGraph::VectorCurvesNode) return CurveWidget(node, { "X", "Y", "Z" }, -1.0f, 1.0f);
 		if (t == MaterialGraph::FloatCurveNode) return CurveWidget(node, { "V" }, 0.0f, 1.0f);
@@ -448,7 +328,7 @@ namespace Lunex::UI {
 			return ValueSlider("##value", "", &node.Value.x, 0.0f, 0.0f, width);
 		if (t == WorldNodes::EnvironmentTexture) return DrawEnvironmentBody(node);
 		if (t == MaterialGraph::RGBNode || t == MaterialGraph::ColorNode || t == WorldNodes::RGB) {
-			return m_Editor->ColorField(node.NodeID, 0, node.Value, width, 46.0f);
+			return Editor().ColorField(node.NodeID, 0, node.Value, width, 46.0f);
 		}
 		return false;
 	}

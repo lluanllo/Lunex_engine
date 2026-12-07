@@ -32,6 +32,7 @@ namespace Lunex {
 				Entry<SpriteRendererComponent>("Sprite Renderer", DrawSpriteRenderer),
 				Entry<CircleRendererComponent>("Circle Renderer", DrawCircleRenderer),
 				Entry<TextComponent>("Text", DrawTextRenderer),
+				Entry<GeometryNodesComponent>("Geometry Nodes", DrawGeometryNodes),
 				// Animation
 				Entry<AnimatorComponent>("Animator", DrawAnimator),
 				// Logic
