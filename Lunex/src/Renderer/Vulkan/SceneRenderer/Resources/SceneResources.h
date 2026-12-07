@@ -12,6 +12,7 @@
 #include "Renderer/Vulkan/SceneRenderer/Resources/ViewTargets.h"
 #include "Renderer/Vulkan/SceneRenderer/Resources/EnvironmentTexture.h"
 #include "Renderer/Vulkan/SceneRenderer/Resources/GpuMeshCache.h"
+#include "Renderer/Vulkan/SceneRenderer/Shadows/LocalShadowCache.h"
 
 namespace Lunex::VulkanScene {
 
@@ -27,6 +28,8 @@ namespace Lunex::VulkanScene {
 		ViewTargets Views[kMaxViews];
 		Ref<VulkanTexture2D> Shadow;                // sun
 		Ref<VulkanTexture2D> LocalShadow;           // point / spot tiles (created with the first such light)
+		Ref<VulkanTexture2D> LocalShadowStatic;     // the same tiles with only the casters that keep still
+		LocalShadowCache LocalShadowTiles;          // what each tile of both holds
 		Buffer QuadIndices;                         // shared by every 2D batch (quads and circles)
 		Ref<VulkanTexture2D> White, FlatNormal, Black;
 

@@ -1,6 +1,8 @@
 #include "stpch.h"
 #include "PassContext.h"
 
+#include "Renderer/Shadows/ShadowLod.h"
+
 namespace Lunex::VulkanScene {
 
 	VkRenderingAttachmentInfo Attachment(VulkanTexture2D* tex, VkImageLayout layout, bool clear) {
@@ -122,6 +124,16 @@ namespace Lunex::VulkanScene {
 		vkCmdBindVertexBuffers(cmd, 0, d.Skinned ? 2 : 1, vbs, offsets);
 		vkCmdBindIndexBuffer(cmd, d.Mesh->Indices.Handle, 0, VK_INDEX_TYPE_UINT32);
 		vkCmdDrawIndexed(cmd, d.Mesh->IndexCount, 1, 0, 0, 0);
+	}
+
+	void DrawShadowGeometry(VkCommandBuffer cmd, const DrawItem& d, float texel) {
+		const GPUMesh& m = *d.Mesh;
+		const bool coarse = UseShadowLod(m.CoarseCell, ModelScale(d.Model), texel);
+		const VkBuffer vbs[2] = { m.Vertices.Handle, m.Bones.Handle };
+		const VkDeviceSize offsets[2] = { 0, 0 };
+		vkCmdBindVertexBuffers(cmd, 0, d.Skinned ? 2 : 1, vbs, offsets);
+		vkCmdBindIndexBuffer(cmd, coarse ? m.CoarseIndices.Handle : m.Indices.Handle, 0, VK_INDEX_TYPE_UINT32);
+		vkCmdDrawIndexed(cmd, coarse ? m.CoarseIndexCount : m.IndexCount, 1, 0, 0, 0);
 	}
 
 	void DrawMaterialMeshes(const PassContext& pc, const std::vector<DrawItem>& items) {

@@ -9,6 +9,7 @@
 
 #include "Renderer/Vulkan/SceneRenderer/Passes/PassContext.h"
 #include "Renderer/Vulkan/SceneRenderer/Shadows/ShadowLayout.h"
+#include "Renderer/Vulkan/SceneRenderer/Shadows/LocalShadowCache.h"
 #include "Renderer/Vulkan/SceneRenderer/Frame/Batches2D.h"
 #include "Renderer/Vulkan/SceneRenderer/Frame/RenderResolution.h"
 
@@ -17,7 +18,8 @@ namespace Lunex::VulkanScene::Passes {
 	// 1. Sun shadow map, depth only (when `enabled`); left readable either way
 	void SunShadow(PassContext& pc, const std::vector<DrawItem>& casters, const SunShadowFit& sun, bool enabled);
 	// 1b. Point / spot shadow tiles: casters inside each light's range
-	void LocalShadows(PassContext& pc, const std::vector<DrawItem>& casters, const LocalShadowLayout& layout);
+	// Point / spot tiles as `work` plans them (LocalShadowCache): the others keep their depths
+	void LocalShadows(PassContext& pc, const std::vector<DrawItem>& casters, const LocalShadowLayout& layout, const LocalShadowWork& work);
 
 	// The path tracer's result for this view (replaces the opaque meshes and the sky)
 	struct TracedImage {

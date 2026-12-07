@@ -2,6 +2,7 @@
 #include "ShadowLayout.h"
 
 #include "Renderer/Vulkan/VulkanSceneRenderer.h"
+#include "Scene/Camera/CameraData.h"
 
 #include <glm/gtc/matrix_transform.hpp>
 
@@ -39,6 +40,24 @@ namespace Lunex::VulkanScene {
 			fit.Radius[i] = radius;
 			fit.Texel[i] = 2.0f * radius / static_cast<float>(kSunCascadeSize);
 			fit.Depth[i] = depth;
+		}
+
+		// Whether the pyramid of a light's tile (apex at the light, base at its range) reaches into `view`
+		bool TileTouches(const ViewFrustum& view, const glm::mat4& tileViewProj, const glm::vec3& apex) {
+			const glm::mat4 inv = glm::inverse(tileViewProj);
+			glm::vec3 points[5] = { apex };
+			int n = 1;
+			for (int y = -1; y <= 1; y += 2)
+				for (int x = -1; x <= 1; x += 2) {
+					const glm::vec4 p = inv * glm::vec4(static_cast<float>(x), static_cast<float>(y), 1.0f, 1.0f);
+					points[n++] = glm::vec3(p) / p.w;
+				}
+			for (const FrustumPlane& plane : view.Planes) {
+				bool outside = true;
+				for (const glm::vec3& p : points) outside &= plane.DistanceToPoint(p) < 0.0f;
+				if (outside) return false;
+			}
+			return true;
 		}
 	}
 
@@ -99,9 +118,14 @@ namespace Lunex::VulkanScene {
 		return fit;
 	}
 
-	LocalShadowLayout LayoutLocalShadows(std::vector<GPULight>& lights, std::vector<LocalShadowCandidate>& candidates) {
+	LocalShadowLayout LayoutLocalShadows(std::vector<GPULight>& lights, std::vector<LocalShadowCandidate>& candidates, const ViewFrustum& view) {
 		constexpr int kSpot = 2;
 		LocalShadowLayout layout;
+		// A light whose reach is out of view lights nothing that is seen
+		candidates.erase(std::remove_if(candidates.begin(), candidates.end(), [&](const LocalShadowCandidate& c) {
+			const GPULight& l = lights[c.Light];
+			return !view.IntersectsSphere(glm::vec3(l.PosRange), std::max(l.PosRange.w, 0.1f));
+		}), candidates.end());
 		std::sort(candidates.begin(), candidates.end(), [](const LocalShadowCandidate& a, const LocalShadowCandidate& b) { return a.Distance < b.Distance; });
 		// Smaller tiles when many are wanted
 		uint32_t wanted = 0;
@@ -112,10 +136,10 @@ namespace Lunex::VulkanScene {
 		const float tileUV = static_cast<float>(layout.TileSize) / static_cast<float>(kLocalShadowSize);
 		// Cube faces overlap a few texels: filters never need a neighbour face
 		const float faceFov = 2.0f * std::atan(1.0f + 40.0f / static_cast<float>(layout.TileSize));
-		auto addTile = [&](const glm::mat4& vp, const glm::vec3& pos, float range, int owner) {
+		auto addTile = [&](const glm::mat4& vp, const glm::vec3& pos, float range, int owner, float fov) {
 			const uint32_t t = static_cast<uint32_t>(layout.Tiles.size());
 			layout.Tiles.push_back({ vp, glm::vec4((t % perRow) * tileUV, (t / perRow) * tileUV, tileUV, tileUV) });
-			layout.Owners.push_back({ pos, range, owner });
+			layout.Owners.push_back({ pos, range, owner, TileTouches(view, vp, pos), 2.0f * std::tan(fov * 0.5f) / static_cast<float>(layout.TileSize) });
 		};
 		for (const LocalShadowCandidate& c : candidates) {
 			GPULight& l = lights[c.Light];
@@ -129,13 +153,13 @@ namespace Lunex::VulkanScene {
 				const glm::vec3 dir = glm::normalize(glm::vec3(l.DirType));
 				const glm::vec3 up = std::abs(dir.y) > 0.999f ? glm::vec3(0, 0, 1) : glm::vec3(0, 1, 0);
 				const float fov = glm::clamp(glm::radians(c.OuterCone) * 2.0f + 0.05f, glm::radians(5.0f), glm::radians(170.0f));
-				addTile(glm::perspective(fov, 1.0f, 0.05f, range) * glm::lookAt(pos, pos + dir, up), pos, range, c.Entity);
+				addTile(glm::perspective(fov, 1.0f, 0.05f, range) * glm::lookAt(pos, pos + dir, up), pos, range, c.Entity, fov);
 			}
 			else {
 				static const glm::vec3 targets[6] = { { 1, 0, 0 }, { -1, 0, 0 }, { 0, 1, 0 }, { 0, -1, 0 }, { 0, 0, 1 }, { 0, 0, -1 } };
 				static const glm::vec3 ups[6] = { { 0, -1, 0 }, { 0, -1, 0 }, { 0, 0, 1 }, { 0, 0, -1 }, { 0, -1, 0 }, { 0, -1, 0 } };
 				const glm::mat4 proj = glm::perspective(faceFov, 1.0f, 0.05f, range);
-				for (int f = 0; f < 6; f++) addTile(proj * glm::lookAt(pos, pos + targets[f], ups[f]), pos, range, c.Entity);
+				for (int f = 0; f < 6; f++) addTile(proj * glm::lookAt(pos, pos + targets[f], ups[f]), pos, range, c.Entity, faceFov);
 			}
 		}
 		return layout;

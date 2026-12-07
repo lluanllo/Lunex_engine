@@ -55,6 +55,8 @@ namespace Lunex::VulkanScene {
 	void PushDraw(const PassContext& pc, const PushData& push);
 	// Vertices (+ bones when skinned), indices, then the indexed draw
 	void DrawGeometry(VkCommandBuffer cmd, const DrawItem& d);
+	// Into a shadow map whose texels are `texel` wide (world) at the item: its coarse triangles when they fit (ShadowLod)
+	void DrawShadowGeometry(VkCommandBuffer cmd, const DrawItem& d, float texel);
 	// With their materials: classic or graph pipeline, texture set, graph params; counted in the stats
 	void DrawMaterialMeshes(const PassContext& pc, const std::vector<DrawItem>& items);
 

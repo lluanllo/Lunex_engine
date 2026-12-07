@@ -101,7 +101,12 @@ namespace Lunex {
 		m_Settle = 45;          // nothing moves: new materials compile, BVH is built and compacted
 		m_Origin.clear();
 		m_OriginRotation.clear();
-		if (t.Raster) { m_Csv = "frame,frozen,total_ms,cpu_ms,draws,shadow_draws,graph_draws,transparent_draws,triangles,culled,meshes,lights\n"; return; }
+		if (t.Raster) {
+			m_Csv = "frame,frozen,total_ms,cpu_ms,draws,shadow_draws,graph_draws,transparent_draws,triangles,culled,meshes,lights";
+			for (uint32_t i = 0; i < VulkanSceneRenderer::Statistics::kPassGroups; i++) m_Csv += std::string(",") + VulkanSceneRenderer::PassName(i) + "_ms";
+			m_Csv += "\n";
+			return;
+		}
 		m_Csv = "frame,frozen,skin_blas_ms,tlas_ms,trace_ms,cache_ms,caustics_ms,temporal_ms,atrous_ms,resolve_ms,total_ms,samples,radiance_rays,shadow_rays,sss_rays,callables,paths,bounces,saved_rays,probe_camera,probe_diffuse,probe_shadow,arm,switches,tlas_skipped,visible_ms,chain_ms,first_ms,shade_ms,rest_ms,bounce_ms,wave_ms,next_ms,sum_ms,batches,path_mb,video_mb,budget_mb,f_detect,f_sums,f_temporal,f_direct,f_a0,f_a1,f_a2,f_a3,f_a4,f_a5,f_comp,f_resolve,more";
 		if (std::getenv("LUNEX_PT_CLOCK")) for (int i = 0; i < 96; i++) m_Csv += ",t" + std::to_string(i);
 		m_Csv += "\n";
@@ -198,9 +203,11 @@ namespace Lunex {
 		const auto& s = VulkanSceneRenderer::Get().GetStats();
 		char line[768];
 		if (t.Raster) {
-			snprintf(line, sizeof(line), "%d,0,%.4f,%.4f,%u,%u,%u,%u,%u,%u,%u,%u\n", measured, s.GpuMs, s.CpuMs, s.DrawCalls, s.ShadowDrawCalls, s.GraphDraws,
+			snprintf(line, sizeof(line), "%d,0,%.4f,%.4f,%u,%u,%u,%u,%u,%u,%u,%u", measured, s.GpuMs, s.CpuMs, s.DrawCalls, s.ShadowDrawCalls, s.GraphDraws,
 				s.TransparentDraws, s.Triangles, s.Culled, s.Meshes, s.Lights);
 			m_Csv += line;
+			for (const float ms : s.PassMs) { snprintf(line, sizeof(line), ",%.4f", ms); m_Csv += line; }
+			m_Csv += "\n";
 			return;
 		}
 		const VulkanSceneRenderer::PathTimes& p = s.Path;

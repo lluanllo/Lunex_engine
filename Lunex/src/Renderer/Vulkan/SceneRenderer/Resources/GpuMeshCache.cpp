@@ -2,6 +2,7 @@
 #include "GpuMeshCache.h"
 
 #include "Resources/Mesh/Model.h"
+#include "Renderer/Shadows/ShadowLod.h"
 
 #include <algorithm>
 #include <cstddef>
@@ -41,9 +42,10 @@ namespace Lunex::VulkanScene {
 				DestroyBuffer(it->second.Vertices);
 				DestroyBuffer(it->second.Indices);
 				DestroyBuffer(it->second.Bones);
+				DestroyBuffer(it->second.CoarseIndices);
 				m_Shared.erase(it);
 			}
-			g.Vertices = {}; g.Indices = {}; g.Bones = {};
+			g.Vertices = {}; g.Indices = {}; g.Bones = {}; g.CoarseIndices = {};
 			g.Share = 0;
 			return;
 		}
@@ -108,6 +110,7 @@ namespace Lunex::VulkanScene {
 		SharedMesh& shared = m_Shared[g.Share];
 		if (shared.Users++ > 0) {
 			g.Vertices = shared.Vertices; g.Indices = shared.Indices; g.Bones = shared.Bones;
+			g.CoarseIndices = shared.CoarseIndices; g.CoarseIndexCount = shared.CoarseIndexCount; g.CoarseCell = shared.CoarseCell;
 			g.Key = shared.Key;
 			return &(m_Meshes[&mesh] = g);
 		}
@@ -119,7 +122,14 @@ namespace Lunex::VulkanScene {
 			for (size_t i = 0; i < bones.size(); i++) bones[i] = { mesh.GetBoneIDs()[i], mesh.GetBoneWeights()[i] };
 			g.Bones = UploadStatic(bones.data(), bones.size() * sizeof(BoneVertex), VK_BUFFER_USAGE_VERTEX_BUFFER_BIT | RayTracingUsage());
 		}
+		const ShadowLod lod = BuildShadowLod(mesh.GetVertices(), mesh.GetIndices());
+		if (!lod.Indices.empty()) {
+			g.CoarseIndices = UploadStatic(lod.Indices.data(), lod.Indices.size() * sizeof(uint32_t), VK_BUFFER_USAGE_INDEX_BUFFER_BIT);
+			g.CoarseIndexCount = static_cast<uint32_t>(lod.Indices.size());
+			g.CoarseCell = lod.Cell;
+		}
 		shared.Vertices = g.Vertices; shared.Indices = g.Indices; shared.Bones = g.Bones;
+		shared.CoarseIndices = g.CoarseIndices; shared.CoarseIndexCount = g.CoarseIndexCount; shared.CoarseCell = g.CoarseCell;
 		shared.Key = g.Key;
 		return &(m_Meshes[&mesh] = g);
 	}

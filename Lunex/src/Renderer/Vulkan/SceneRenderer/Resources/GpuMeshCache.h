@@ -31,6 +31,10 @@ namespace Lunex::VulkanScene {
 		uint64_t DynamicVersion[kFramesInFlight] = {};
 		uint64_t IndexVersion = 0;            // != 0: a dynamic mesh
 		uint64_t Share = 0;                   // the buffers belong to every mesh with the same contents
+		// Coarse triangles for shadow maps (ShadowLod; static meshes): CoarseCell 0 = none
+		Buffer CoarseIndices;
+		uint32_t CoarseIndexCount = 0;
+		float CoarseCell = 0.0f;
 	};
 
 	class GpuMeshCache {
@@ -41,7 +45,7 @@ namespace Lunex::VulkanScene {
 		void EvictUnused(uint64_t frame, uint64_t maxAge);
 
 	private:
-		struct SharedMesh { Buffer Vertices, Indices, Bones; uint64_t Key = 0; uint32_t Users = 0; };
+		struct SharedMesh { Buffer Vertices, Indices, Bones, CoarseIndices; uint32_t CoarseIndexCount = 0; float CoarseCell = 0.0f; uint64_t Key = 0; uint32_t Users = 0; };
 
 		GPUMesh* GetDynamic(const Mesh& mesh, uint64_t frame);
 		void Destroy(GPUMesh& g);
