@@ -23,7 +23,7 @@ namespace Lunex::VulkanScene {
 		void Invalidate() { m_Tiles.Invalidate(); }
 
 	private:
-		ShadowTileCache m_Tiles{ true };
+		ShadowTileCache m_Tiles;
 	};
 
 }

@@ -111,6 +111,7 @@ namespace Lunex {
 
 		m_AtlasFBO.reset();
 		m_AtlasDepthTexture.reset();
+		m_PointStatic.reset();
 		m_ShadowSampler.reset();
 		m_DepthReadSampler.reset();
 
@@ -766,6 +767,7 @@ namespace Lunex {
 			m_Stats.ShadowMapsRendered++;
 		}
 		if (tiles.empty()) return;
+		EnsurePointStatic();
 		// Opaque casters only (transmissive ones tint the light instead)
 		std::vector<ShadowCasterKey> keys;
 		std::vector<uint32_t> opaque;
@@ -783,30 +785,48 @@ namespace Lunex {
 		auto* cmd = RHI::GetImmediateCommandList();
 		const uint64_t fboHandle = m_AtlasFBO->GetNativeHandle();
 		const uint64_t texHandle = m_AtlasDepthTexture->GetNativeHandle();
+		const uint64_t staticHandle = m_PointStatic->GetNativeHandle();
 		const GLboolean scissorWas = glIsEnabled(GL_SCISSOR_TEST);
 		glEnable(GL_SCISSOR_TEST);
 		m_DepthPointShader->Bind();
 		cmd->SetCullMode(RHI::CullMode::None);
 		const float res = static_cast<float>(m_AtlasResolution);
 		const GLsizei size = static_cast<GLsizei>(m_PointTileSize);
+		// Texels of a tile: x, y, layer
+		auto placeOf = [&](uint32_t index) {
+			const Face& face = faces[index];
+			const glm::vec4& rect = face.Light->FaceRect[face.Index];
+			return glm::ivec3(static_cast<int>(std::round(rect.x * res)), static_cast<int>(std::round(rect.y * res)), static_cast<int>(rect.w));
+		};
+		// clear: the static atlas (its still casters, drawn again), else the moving ones over the atlas
 		auto drawTile = [&](const ShadowTilePlan::Tile& tile, bool clear) {
 			const Face& face = faces[tile.Index];
-			const glm::vec4& rect = face.Light->FaceRect[face.Index];
-			cmd->AttachDepthTextureLayer(fboHandle, texHandle, static_cast<int>(rect.w));
-			const float x = std::round(rect.x * res), y = std::round(rect.y * res);
-			cmd->SetViewport(x, y, static_cast<float>(size), static_cast<float>(size));
-			glScissor(static_cast<GLint>(x), static_cast<GLint>(y), size, size);
+			const glm::ivec3 p = placeOf(tile.Index);
+			cmd->AttachDepthTextureLayer(fboHandle, clear ? staticHandle : texHandle, static_cast<uint32_t>(p.z));
+			cmd->SetViewport(static_cast<float>(p.x), static_cast<float>(p.y), static_cast<float>(size), static_cast<float>(size));
+			glScissor(p.x, p.y, size, size);
 			if (clear) { cmd->ClearDepthOnly(); m_Stats.PointFacesRendered++; }
 			cmd->SetPolygonOffset(true, face.Light->Bias * 4.0f, face.Light->Bias * 4.0f);
 			m_DepthUBOData.LightVP = face.Light->ViewProjections[face.Index];
 			m_DepthUBOData.LightPosAndRange = glm::vec4(face.Light->Position, face.Light->Range);
 			for (uint32_t k : tile.Casters) DrawCaster(m_Casters[opaque[k]]);
 		};
-		// Still casters into the tiles that changed, then what moves over them
+		// Still casters into the static tiles that changed, those tiles into the atlas, then what moves over them
 		for (const ShadowTilePlan::Tile& tile : plan.Static) drawTile(tile, true);
+		for (const uint32_t index : plan.Copies) {
+			const glm::ivec3 p = placeOf(index);
+			glCopyImageSubData(static_cast<GLuint>(staticHandle), GL_TEXTURE_2D_ARRAY, 0, p.x, p.y, p.z,
+				static_cast<GLuint>(texHandle), GL_TEXTURE_2D_ARRAY, 0, p.x, p.y, p.z, size, size, 1);
+		}
 		for (const ShadowTilePlan::Tile& tile : plan.Moving) drawTile(tile, false);
 		cmd->SetPolygonOffset(false);
 		if (!scissorWas) glDisable(GL_SCISSOR_TEST);
+	}
+
+	void ShadowSystem::EnsurePointStatic() {
+		if (m_PointStatic && m_PointStatic->GetArrayLayers() == m_AtlasMaxLayers) return;
+		m_PointStatic = RHI::RHITexture2DArray::Create(m_AtlasResolution, m_AtlasResolution, m_AtlasMaxLayers, RHI::TextureFormat::Depth32F, 1);
+		m_PointTiles.Invalidate();
 	}
 
 	// ========================================================================

@@ -6,11 +6,9 @@
  * casters (OpenGL and Vulkan). Each tile draws only the casters inside its own frustum (a cube face
  * sees a sixth of the light's reach); tiles that reach nothing in view are left alone.
  * Casters that keep still (the same signature for a few frames) are told apart from the moving
- * ones (skinned, rewritten every frame, just moved). A tile whose light, place and still casters
- * did not change keeps its depths:
- *  - two layers (a static atlas and the live one): the static tile is drawn again only when its
- *    still casters change, copied into the live atlas, and the moving casters drawn over it;
- *  - one layer: a tile is drawn again (everything in it) when anything in it changed or moves.
+ * ones (skinned, rewritten every frame, just moved). Two atlases: the static one holds the still
+ * casters of each tile and is drawn again only when they (or the light, or the tile's place)
+ * change; its tiles are copied into the live atlas, and the moving casters drawn over them.
  */
 
 #include <glm/glm.hpp>
@@ -50,14 +48,12 @@ namespace Lunex {
 			std::vector<uint32_t> Casters;   // into the casters
 		};
 		std::vector<Tile> Static;            // tiles to draw again (cleared first), with their still casters
-		std::vector<uint32_t> Copies;        // two layers: tiles copied from the static atlas to the live one
+		std::vector<uint32_t> Copies;        // tiles copied from the static atlas to the live one
 		std::vector<Tile> Moving;            // the moving casters of a tile, drawn over it (after the above)
 	};
 
 	class ShadowTileCache {
 	public:
-		explicit ShadowTileCache(bool twoLayers) : m_TwoLayers(twoLayers) {}
-
 		// Plans the frame and assumes the plan is drawn (the atlas holds its result next frame)
 		ShadowTilePlan Plan(const std::vector<ShadowTileKey>& tiles, const std::vector<ShadowCasterKey>& casters);
 		// The atlas lost its contents (created again, not drawn): every tile is drawn
@@ -73,9 +69,8 @@ namespace Lunex {
 		// Signature of each caster if it keeps still, else 0
 		std::vector<uint64_t> Classify(const std::vector<ShadowCasterKey>& casters);
 
-		bool m_TwoLayers;
-		std::vector<uint64_t> m_Static;   // per tile: what it holds (two layers: the static atlas) (0 = nothing valid)
-		std::vector<uint64_t> m_Live;     // two layers: the static tile copied alone (0 = something else)
+		std::vector<uint64_t> m_Static;   // per tile: what the static atlas holds (0 = nothing valid)
+		std::vector<uint64_t> m_Live;     // per tile: the live atlas holds the static tile alone (0 = something else)
 		std::unordered_map<uint64_t, History> m_History;
 		uint64_t m_Plans = 0;
 	};

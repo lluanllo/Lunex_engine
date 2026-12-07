@@ -89,7 +89,8 @@ namespace Lunex {
 	namespace {
 		bool IsVulkan() { return RHI::GetCurrentAPI() == RHI::GraphicsAPI::Vulkan; }
 
-		// OpenGL: the GPU sections of the frame (FrameProfiler) and their columns
+		// OpenGL: the render sections of the frame (FrameProfiler) and their columns (GPU _ms, CPU _cpu); the
+		// editor's panels are not part of it
 		struct GLSection { const char* Name; const char* Column; };
 		constexpr GLSection kGLSections[] = {
 			{ "Shadow maps", "shadows" }, { "Geometry (G-Buffer)", "geometry" }, { "Lighting", "lighting" },
@@ -126,6 +127,7 @@ namespace Lunex {
 		if (t.Raster && !IsVulkan()) {
 			m_Csv = "frame,frozen,total_ms,cpu_ms,draws,shadow_draws,triangles";
 			for (const GLSection& s : kGLSections) m_Csv += std::string(",") + s.Column + "_ms";
+			for (const GLSection& s : kGLSections) m_Csv += std::string(",") + s.Column + "_cpu";
 			m_Csv += "\n";
 			return;
 		}
@@ -272,12 +274,11 @@ namespace Lunex {
 	void RenderBenchmark::RecordOpenGLFrame(int measured) {
 		// Smoothed by the profiler, a few frames late: the medians of a test are what counts
 		float gpu = 0.0f, cpu = 0.0f;
-		float section[std::size(kGLSections)] = {};
+		float section[std::size(kGLSections)] = {}, sectionCpu[std::size(kGLSections)] = {};
 		for (const FrameProfiler::Section& s : FrameProfiler::GetSections()) {
-			if (s.Depth == 0) cpu += s.CpuMs;
-			if (s.GpuMs < 0.0f) continue;
-			gpu += s.GpuMs;
-			for (size_t i = 0; i < std::size(kGLSections); i++) if (s.Name == kGLSections[i].Name) section[i] += s.GpuMs;
+			for (size_t i = 0; i < std::size(kGLSections); i++)
+				if (s.Name == kGLSections[i].Name) { sectionCpu[i] += s.CpuMs; cpu += s.CpuMs; if (s.GpuMs >= 0.0f) section[i] += s.GpuMs; }
+			if (s.GpuMs >= 0.0f) gpu += s.GpuMs;
 		}
 		const FrameProfiler::RenderCounters& c = FrameProfiler::GetRenderCounters();
 		char line[256];
@@ -285,6 +286,7 @@ namespace Lunex {
 			static_cast<unsigned long long>(c.Triangles));
 		m_Csv += line;
 		for (const float ms : section) { snprintf(line, sizeof(line), ",%.4f", ms); m_Csv += line; }
+		for (const float ms : sectionCpu) { snprintf(line, sizeof(line), ",%.4f", ms); m_Csv += line; }
 		m_Csv += "\n";
 	}
 

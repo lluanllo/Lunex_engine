@@ -94,14 +94,6 @@ namespace Lunex {
 				else moving.push_back(i);
 			}
 			signature |= 1;
-			if (!m_TwoLayers) {
-				if (!moving.empty() || m_Static[t] != signature) {
-					plan.Static.push_back({ t, quiet });
-					if (!moving.empty()) plan.Moving.push_back({ t, moving });
-				}
-				m_Static[t] = moving.empty() ? signature : 0;
-				continue;
-			}
 			if (m_Static[t] != signature) {
 				plan.Static.push_back({ t, quiet });
 				m_Static[t] = signature;

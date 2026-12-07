@@ -159,7 +159,11 @@ namespace Lunex {
 		uint32_t m_AtlasResolution = 0;      // Uniform resolution for all layers
 		std::vector<bool> m_LayerOccupancy;
 		uint32_t m_PointTileSize = 0;        // point light faces: tiles of this size (PointResolution) in the layers
-		ShadowTileCache m_PointTiles{ false };
+		// Two layers: the still casters of each face are kept in m_PointStatic, copied into the atlas, and
+		// what moves is drawn over them (a moving caster does not redraw the whole face)
+		ShadowTileCache m_PointTiles;
+		Ref<RHI::RHITexture2DArray> m_PointStatic;   // as large as the atlas, made once point lights cast shadows
+		void EnsurePointStatic();
 		ViewFrustum m_ViewFrustum;           // of the camera: lights and faces out of it are not drawn
 
 		// Shadow casters for current frame
