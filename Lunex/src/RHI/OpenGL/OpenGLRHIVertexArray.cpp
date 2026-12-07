@@ -72,6 +72,7 @@ namespace Lunex {
 
 			const auto& layout = vertexBuffer->GetLayout();
 			for (const auto& element : layout) {
+				if (element.Location >= 0) m_VertexBufferIndex = static_cast<uint32_t>(element.Location);
 				switch (element.Type) {
 				case ShaderDataType::Float:
 				case ShaderDataType::Float2:

@@ -15,6 +15,8 @@ layout(location = 0) in vec2 v_UV;
 layout(location = 0) out vec4 o_Color;
 
 #define LNX_UV v_UV
+#define LNX_UV1 v_UV
+#define LNX_COLOR vec4(1.0)
 #define LNX_POS vec3(v_UV, 0.0)
 #define LNX_NORMAL vec3(0.0, 0.0, 1.0)
 #define LNX_TBN mat3(1.0)

@@ -6,7 +6,7 @@
 #extension GL_EXT_scalar_block_layout : require
 #extension GL_EXT_shader_explicit_arithmetic_types_int64 : require
 layout(local_size_x = 64) in;
-struct Vertex { vec3 P; vec3 N; vec2 UV; vec3 T; vec3 B; int E; };
+struct Vertex { vec3 P; vec3 N; vec2 UV; vec3 T; vec3 B; int E; vec2 UV1; vec4 C; };   // = Vertex of Mesh.h
 struct BoneVertex { ivec4 ID; vec4 W; };
 layout(buffer_reference, scalar, buffer_reference_align = 4) readonly buffer Src { Vertex v[]; };
 layout(buffer_reference, scalar, buffer_reference_align = 4) writeonly buffer Dst { Vertex v[]; };

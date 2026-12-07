@@ -16,6 +16,8 @@ vec3 lnx_sky_dir() {
 
 // A world is seen from its centre: the position and the normal are the direction, the viewer sits at the origin
 #define LNX_UV lnx_sky_uv()
+#define LNX_UV1 lnx_sky_uv()
+#define LNX_COLOR vec4(1.0)
 #define LNX_POS lnx_sky_dir()
 #define LNX_NORMAL lnx_sky_dir()
 #define LNX_TBN mat3(1.0)

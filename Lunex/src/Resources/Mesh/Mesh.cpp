@@ -43,7 +43,10 @@ namespace Lunex {
 			{ ShaderDataType::Float2, "a_TexCoords" },
 			{ ShaderDataType::Float3, "a_Tangent" },
 			{ ShaderDataType::Float3, "a_Bitangent" },
-			{ ShaderDataType::Int,    "a_EntityID" }
+			{ ShaderDataType::Int,    "a_EntityID" },
+			// Locations 6 and 7 are the bones (SetBoneData)
+			BufferElement(ShaderDataType::Float2, "a_TexCoords1").At(8),
+			{ ShaderDataType::Float4, "a_Color" }
 		};
 
 		m_VertexBuffer->SetLayout(layout);
@@ -71,7 +74,7 @@ namespace Lunex {
 		m_BoneBuffer = VertexBuffer::Create(reinterpret_cast<float*>(data.data()),
 			static_cast<uint32_t>(data.size() * sizeof(BoneVertex)));
 		m_BoneBuffer->SetLayout({
-			{ ShaderDataType::Int4,   "a_BoneIDs" },
+			BufferElement(ShaderDataType::Int4, "a_BoneIDs").At(6),
 			{ ShaderDataType::Float4, "a_BoneWeights" }
 		});
 		m_VertexArray->AddVertexBuffer(m_BoneBuffer);

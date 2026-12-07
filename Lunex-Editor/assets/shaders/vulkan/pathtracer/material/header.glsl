@@ -13,10 +13,10 @@ layout(location = 0) callableDataInEXT EmissionQuery query;
 #endif
 
 int gInst; Instance gI;
-vec3 gP[3], gN[3], gT[3], gB[3]; vec2 gUV3[3];
+vec3 gP[3], gN[3], gT[3], gB[3]; vec2 gUV3[3], gUV13[3]; vec4 gColor3[3];
 vec3 gE1, gE2, gNg;                  // triangle edges, geometric normal (outwards)
 bool gFront;
-vec3 gPos, gNormal; vec2 gUV; mat3 gTBN;
+vec3 gPos, gNormal; vec2 gUV, gUV1; vec4 gColor; mat3 gTBN;
 vec3 gRayO, gRayD; float gRayT, gCone; uint gRayKind, gSeed; vec4 gFragCoord;
 float gLod;
 int gPass = 2, gSlot = 0;            // derivatives: 0 = shifted in x, 1 = shifted in y, 2 = the point itself
@@ -26,6 +26,8 @@ void lnxInterpolate(vec2 b) {
 	vec3 w = vec3(1.0 - b.x - b.y, b.x, b.y);
 	gPos = gP[0] * w.x + gP[1] * w.y + gP[2] * w.z;
 	gUV = gUV3[0] * w.x + gUV3[1] * w.y + gUV3[2] * w.z;
+	gUV1 = gUV13[0] * w.x + gUV13[1] * w.y + gUV13[2] * w.z;
+	gColor = gColor3[0] * w.x + gColor3[1] * w.y + gColor3[2] * w.z;
 	vec3 n = gN[0] * w.x + gN[1] * w.y + gN[2] * w.z;
 	n = dot(n, n) > 1e-12 ? normalize(n) : normalize(gNg);
 	gNormal = gFront ? n : -n;
@@ -47,6 +49,8 @@ void lnxSetup(int inst, int prim) {
 		gT[k] = t * (length(v.T) / max(length(t), 1e-12));
 		gB[k] = b * (length(v.B) / max(length(b), 1e-12));
 		gUV3[k] = v.UV;
+		gUV13[k] = v.UV1;
+		gColor3[k] = v.C;
 	}
 	gE1 = gP[1] - gP[0];
 	gE2 = gP[2] - gP[0];

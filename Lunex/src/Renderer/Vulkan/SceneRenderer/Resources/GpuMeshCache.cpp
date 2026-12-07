@@ -23,7 +23,10 @@ namespace Lunex::VulkanScene {
 					b = (b + v) * 0xC2B2AE3D27D4EB4Full; b ^= b >> 31;
 				}
 			};
-			for (const Vertex& v : mesh.GetVertices()) mix(&v, offsetof(Vertex, EntityID));
+			for (const Vertex& v : mesh.GetVertices()) {
+				mix(&v, offsetof(Vertex, EntityID));
+				mix(&v.TexCoords1, sizeof(Vertex) - offsetof(Vertex, TexCoords1));
+			}
 			mix(mesh.GetIndices().data(), mesh.GetIndices().size() * sizeof(uint32_t));
 			const bool skinned = mesh.IsSkinned() && mesh.GetBoneIDs().size() == mesh.GetVertices().size();
 			if (skinned) {

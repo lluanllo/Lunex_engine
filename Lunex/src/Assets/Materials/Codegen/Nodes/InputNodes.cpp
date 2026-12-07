@@ -15,6 +15,16 @@ namespace Lunex::MaterialGraph::Codegen {
 
 	namespace {
 
+		std::string Lower(std::string s) {
+			for (char& c : s) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+			return s;
+		}
+
+		// A UV set by name: the second one (glTF TEXCOORD_1, Blender "UVMap.001"), else the first
+		bool IsSecondUV(const std::string& lower) {
+			return lower == "uv1" || lower == "1" || lower == "uvmap.001" || lower == "uvmap1" || lower == "texcoord_1" || lower == "texcoord1";
+		}
+
 		void EmitValue(GlslGenerator& g, const Node& n) {
 			const int slot = g.AddParam({ n.NodeID, 0 });
 			g.RegisterName(n, slot);
@@ -74,10 +84,17 @@ namespace Lunex::MaterialGraph::Codegen {
 		}
 
 		void EmitAttribute(GlslGenerator& g, const Node& n) {
-			std::string name = g.Prop(n, "Name");
-			for (char& c : name) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+			const std::string name = Lower(g.Prop(n, "Name"));
+			if (name == "col" || name == "color" || name == "color_0" || name == "colour") {   // vertex color
+				g.Decl(n, "Color", T::Vec4, "LNX_COLOR");
+				g.Decl(n, "Vector", T::Vec3, "LNX_COLOR.rgb");
+				g.Decl(n, "Fac", T::Float, "lnx_avg(LNX_COLOR.rgb)");
+				g.Decl(n, "Alpha", T::Float, "LNX_COLOR.a");
+				return;
+			}
 			std::string v = "vec3(0.0)";
-			if (name == "uvmap" || name == "uv" || name == "uv0" || name == "texcoord") v = "vec3(LNX_UV, 0.0)";
+			if (IsSecondUV(name)) v = "vec3(LNX_UV1, 0.0)";
+			else if (name == "uvmap" || name == "uv" || name == "uv0" || name == "texcoord" || name == "texcoord_0") v = "vec3(LNX_UV, 0.0)";
 			else if (name == "position" || name == "p") v = "LNX_POS";
 			else if (name == "normal" || name == "n") v = "LNX_NORMAL";
 			g.Decl(n, "Vector", T::Vec3, v);
@@ -111,9 +128,10 @@ namespace Lunex::MaterialGraph::Codegen {
 			g.Decl(n, "Depth", T::Float, "-(LNX_VIEW * vec4(LNX_POS, 1.0)).z");
 		}
 
+		// The mesh has one vertex color layer (white where it has none)
 		void EmitColorAttribute(GlslGenerator& g, const Node& n) {
-			g.Decl(n, "Color", T::Vec4, "vec4(1.0)");
-			g.Decl(n, "Alpha", T::Float, "1.0");
+			g.Decl(n, "Color", T::Vec4, "LNX_COLOR");
+			g.Decl(n, "Alpha", T::Float, "LNX_COLOR.a");
 		}
 
 		void EmitLightPath(GlslGenerator& g, const Node& n) {
@@ -147,7 +165,7 @@ namespace Lunex::MaterialGraph::Codegen {
 		}
 
 		void EmitUVMap(GlslGenerator& g, const Node& n) {
-			g.Decl(n, "UV", T::Vec3, "vec3(LNX_UV, 0.0)"); return;
+			g.Decl(n, "UV", T::Vec3, IsSecondUV(Lower(g.Prop(n, "UV Map"))) ? "vec3(LNX_UV1, 0.0)" : "vec3(LNX_UV, 0.0)");
 		}
 
 		void EmitWireframe(GlslGenerator& g, const Node& n) {

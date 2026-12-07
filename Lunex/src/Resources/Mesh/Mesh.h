@@ -31,6 +31,10 @@ namespace Lunex {
 		glm::vec3 Tangent;
 		glm::vec3 Bitangent;
 		int EntityID = -1;
+		// Second UV set and vertex color (glTF TEXCOORD_1 / COLOR_0). After EntityID: the offsets
+		// above are what older shaders and the depth-only passes read
+		glm::vec2 TexCoords1{ 0.0f };
+		glm::vec4 Color{ 1.0f };
 	};
 
 	/**
