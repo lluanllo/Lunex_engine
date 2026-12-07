@@ -48,6 +48,41 @@ vec3 Env(vec3 d, float lod) {
 	return textureLod(uEnv, EnvUV(d), lod).rgb * F.EnvParams.x;
 }
 
+// Specular light of the environment along the GGX lobe of (N, V, roughness), filtered importance sampling
+// (Krivanek & Colbert): a few directions of the lobe, each read from the mip as wide as the part of the lobe
+// it stands for. The lobe stretches at grazing angles like the real one; it turns per pixel (temporal
+// anti-aliasing smooths it). Mirror-like surfaces read their reflection straight
+vec3 EnvSpecularLight(vec3 N, vec3 V, float roughness) {
+	vec3 R = reflect(-V, N);
+	if (F.EnvParams.z < 0.5 || roughness < 0.06) return Env(R, roughness * F.EnvParams.w);
+	const int kSamples = 8;
+	float a = roughness * roughness, a2 = a * a;
+	vec3 T = normalize(cross(abs(N.y) < 0.999 ? vec3(0.0, 1.0, 0.0) : vec3(1.0, 0.0, 0.0), N));
+	vec3 B = cross(N, T);
+	vec2 size = vec2(textureSize(uEnv, 0));
+	float texelAngle = (2.0 * PI / size.x) * (PI / size.y);   // solid angle of a texel at the horizon
+	float turn = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));
+	vec3 sum = vec3(0.0);
+	float weight = 0.0;
+	for (int i = 0; i < kSamples; i++) {
+		float u = (float(i) + 0.5) / float(kSamples);
+		float phi = 2.0 * PI * fract(float(i) * 0.6180340 + turn);
+		float cosT = sqrt((1.0 - u) / (1.0 + (a2 - 1.0) * u));
+		float sinT = sqrt(max(1.0 - cosT * cosT, 0.0));
+		vec3 H = T * (sinT * cos(phi)) + B * (sinT * sin(phi)) + N * cosT;
+		float VdotH = dot(V, H);
+		vec3 L = 2.0 * VdotH * H - V;
+		float NdotL = dot(N, L);
+		if (NdotL <= 0.0) continue;
+		float pdf = D_GGX(cosT, roughness) * cosT / (4.0 * max(VdotH, 1e-4));
+		float texel = texelAngle * max(sqrt(max(1.0 - L.y * L.y, 0.0)), 1e-3);   // texels shrink towards the poles
+		float lod = clamp(0.5 * log2(1.0 / (float(kSamples) * pdf * texel)) + 1.0, 0.0, F.EnvParams.w - 1.0);
+		sum += Env(L, lod) * NdotL;
+		weight += NdotL;
+	}
+	return weight > 0.0 ? sum / weight : Env(R, roughness * F.EnvParams.w);
+}
+
 // Diffuse light of the environment around n (radiance a white matte surface reflects): spherical
 // harmonics of the environment (Renderer/Lighting/IrradianceSH, same basis)
 vec3 EnvIrradiance(vec3 n) {
@@ -267,7 +302,7 @@ vec3 Shade(vec3 P, vec3 N, vec3 V, vec3 albedo, vec3 F0, float metallic, float r
 		}
 		Lo += base * radiance * NdotL;
 	}
-	// Image based lighting from the HDRI: specular from its mips by roughness, with the multiple scattering
+	// Image based lighting from the HDRI: specular along the GGX lobe (EnvSpecularLight), with the multiple scattering
 	// (Fdez-Aguera) and the specular occlusion; diffuse from its spherical harmonics, what the specular left.
 	// Darker inside the sun shadow
 	vec2 ab = EnvBRDF(roughness, NdotV);
@@ -277,12 +312,13 @@ vec3 Shade(vec3 P, vec3 N, vec3 V, vec3 albedo, vec3 F0, float metallic, float r
 	vec3 FmsEms = Ems * FssEss * Favg / (1.0 - Ems * Favg);
 	vec3 irradiance = EnvIrradiance(N);
 	vec3 diffuseIBL = irradiance * albedo * max(1.0 - FssEss - FmsEms, vec3(0.0)) * (1.0 - metallic);
-	vec3 specIBL = Env(gAniso > 0.0 ? AnisoReflect(N, V, roughness, gAniso, gTangent) : reflect(-V, N), roughness * F.EnvParams.w) * FssEss + FmsEms * irradiance;
+	vec3 envSpecular = gAniso > 0.0 ? Env(AnisoReflect(N, V, roughness, gAniso, gTangent), roughness * F.EnvParams.w) : EnvSpecularLight(N, V, roughness);
+	vec3 specIBL = envSpecular * FssEss + FmsEms * irradiance;
 	vec3 ambient = diffuseIBL * ao + specIBL * SpecularOcclusion(NdotV, ao, roughness);
 	if (gSheen > 0.0) ambient += gSheen * gSheenTint * irradiance * 0.15 * ao;
 	if (gCoat > 0.0) {
 		float Fc = F_Schlick(NdotV, vec3(0.04)).x * gCoat;
-		ambient = ambient * gCoatTint * (1.0 - Fc) + Env(reflect(-V, N), max(gCoatRough, 0.03) * F.EnvParams.w) * Fc * ao;
+		ambient = ambient * gCoatTint * (1.0 - Fc) + EnvSpecularLight(N, V, max(gCoatRough, 0.03)) * Fc * ao;
 	}
 	if (F.Counts.z >= 0) ambient *= mix(0.35, 1.0, gSunShadow);
 	return Lo + ambient;
