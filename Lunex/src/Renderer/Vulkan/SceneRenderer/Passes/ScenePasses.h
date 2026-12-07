@@ -15,7 +15,7 @@
 namespace Lunex::VulkanScene::Passes {
 
 	// 1. Sun shadow map, depth only (when `enabled`); left readable either way
-	void SunShadow(PassContext& pc, const std::vector<DrawItem>& casters, bool enabled);
+	void SunShadow(PassContext& pc, const std::vector<DrawItem>& casters, const SunShadowFit& sun, bool enabled);
 	// 1b. Point / spot shadow tiles: casters inside each light's range
 	void LocalShadows(PassContext& pc, const std::vector<DrawItem>& casters, const LocalShadowLayout& layout);
 

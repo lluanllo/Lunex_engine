@@ -125,7 +125,7 @@ namespace Lunex {
 		VkCommandBuffer cmd = ctx.GetCommandBuffer();
 		timer.Begin(cmd);
 		PassContext pc{ cmd, r, vt, fr, view, stats };
-		Passes::SunShadow(pc, data.Casters, sunShadow);
+		Passes::SunShadow(pc, data.Casters, sun, sunShadow);
 		Passes::LocalShadows(pc, data.Casters, localShadows);
 
 		// Lighting by rays: fills the HDR image, the entities and the depth

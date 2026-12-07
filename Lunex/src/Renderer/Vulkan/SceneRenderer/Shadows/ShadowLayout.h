@@ -2,8 +2,9 @@
 
 /**
  * @file ShadowLayout.h
- * @brief Where the shadow maps look. The sun: an orthographic box around the first meters of
- * the view, snapped to whole texels. Point / spot lights: tiles of the local shadow atlas,
+ * @brief Where the shadow maps look. The sun: cascades, orthographic boxes around slices of the
+ * view (near ones small and sharp, far ones large), each a tile of the sun's atlas, snapped to
+ * whole texels. Point / spot lights: tiles of the local shadow atlas,
  * nearest lights first (a spot light takes one tile, a point light six cube faces).
  */
 
@@ -18,8 +19,16 @@ namespace Lunex {
 namespace Lunex::VulkanScene {
 
 	struct SunShadowFit {
-		glm::mat4 LightViewProj{ 1.0f };
-		float WorldTexel = 0.0f;   // size of a shadow texel in world units
+		int Count = 0;                               // cascades in use (orthographic views: one)
+		glm::mat4 ViewProj[kSunCascades]{};          // light clip space of each cascade (its whole tile)
+		glm::mat4 View[kSunCascades]{};              // light view of each (caster culling)
+		float Radius[kSunCascades]{};                // half size of each box (world)
+		glm::vec4 Far{ 0.0f };                       // view depth where each cascade ends
+		glm::vec4 Texel{ 0.0f };                     // world size of a texel of each
+		glm::vec4 Depth{ 0.0f };                     // world depth of each box (shadow map 0..1)
+
+		// Whether a bounding sphere can throw a shadow into cascade i
+		bool Touches(int i, const glm::vec3& center, float radius) const;
 	};
 
 	SunShadowFit FitSunShadow(const VulkanRenderView& view, const glm::mat4& viewProj, const glm::vec3& sunDirection);

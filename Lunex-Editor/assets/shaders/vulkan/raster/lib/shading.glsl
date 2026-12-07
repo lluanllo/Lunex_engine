@@ -62,37 +62,7 @@ vec3 EnvIrradiance(vec3 n) {
 	return max(e, vec3(0.0)) * F.EnvParams.x;
 }
 
-// Where p falls in the sun's shadow map; false outside it (lit)
-bool SunShadowCoord(vec3 p, out vec2 uv, out float depth) {
-	vec4 lp = F.LightViewProj * vec4(p, 1.0);
-	vec3 s = lp.xyz / lp.w;
-	uv = s.xy * 0.5 + 0.5;
-	depth = s.z * 0.5 + 0.5;
-	return !(any(lessThan(uv, vec2(0.0))) || any(greaterThan(uv, vec2(1.0))) || depth >= 1.0);
-}
-
-// Sun shadow: 5x5 PCF with hardware comparison (bilinear taps), normal offset against acne
-float SunShadow(vec3 P, vec3 N, vec3 Ld) {
-	float texel = F.ShadowParams.y;
-	vec3 p = P + N * F.ShadowParams.w * (1.5 - dot(N, Ld));
-	vec2 uv; float depth;
-	if (!SunShadowCoord(p, uv, depth)) return 1.0;
-	float sum = 0.0;
-	for (int y = -2; y <= 2; y++)
-		for (int x = -2; x <= 2; x++)
-			sum += texture(uShadow, vec3(uv + vec2(x, y) * texel, depth));
-	float lit = sum / 25.0;
-	vec2 edge = min(uv, 1.0 - uv);
-	lit = mix(1.0, lit, clamp(min(edge.x, edge.y) * 20.0, 0.0, 1.0));
-	return mix(1.0, lit, F.ShadowParams.z);
-}
-
-// Sun shadow of a point in the air (volumes): one comparison, the many samples per pixel filter it
-float SunShadowTap(vec3 p) {
-	vec2 uv; float depth;
-	if (!SunShadowCoord(p, uv, depth)) return 1.0;
-	return mix(1.0, texture(uShadow, vec3(uv, depth)), F.ShadowParams.z);
-}
+#include "sun_shadow.glsl"
 
 // Tile of a local light's shadow that holds p (point and area lights: the cube face p falls on)
 // and where p falls in it; false when p is outside what the light's shadow covers (lit)

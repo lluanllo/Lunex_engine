@@ -17,7 +17,9 @@ namespace Lunex::VulkanScene {
 	using namespace RHI::Vk;
 
 	// ---- Sizes ----
-	constexpr uint32_t kShadowSize = 4096;
+	constexpr uint32_t kShadowSize = 4096;                       // sun atlas: 2 x 2 cascades
+	constexpr int kSunCascades = 4;
+	constexpr uint32_t kSunCascadeSize = kShadowSize / 2;
 	constexpr uint32_t kLocalShadowSize = 4096;   // split in 1024, 512 or 256 tiles depending on the number of lights
 	constexpr uint32_t kPreviewFirstView = 2;     // 0 = viewport, 1 = camera preview
 	constexpr uint32_t kPreviewSlots = 12;        // offscreen previews per frame
@@ -40,8 +42,11 @@ namespace Lunex::VulkanScene {
 		glm::vec4 CamPos;
 		glm::vec4 EnvParams;
 		glm::ivec4 Counts;
-		glm::mat4 LightViewProj;
-		glm::vec4 ShadowParams;
+		glm::mat4 SunCascades[kSunCascades];   // light clip space of each cascade of the sun (raster/lib/shadows.glsl)
+		glm::vec4 CascadeFar;                  // view depth where each ends
+		glm::vec4 CascadeTexel;                // world size of a texel of each
+		glm::vec4 CascadeDepth;                // world depth of each (shadow map 0..1)
+		glm::vec4 ShadowParams;                // x cascades (0 = no sun shadow), y atlas texel (uv), z strength, w tan of the sun's angular radius
 		glm::vec4 OutlineColor;
 		glm::vec4 Viewport;
 		glm::vec4 Time;

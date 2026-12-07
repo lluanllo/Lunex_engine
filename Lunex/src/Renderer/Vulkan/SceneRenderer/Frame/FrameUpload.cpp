@@ -44,6 +44,8 @@ namespace Lunex::VulkanScene {
 			VulkanTexture2D* envTex = r.Environment.GetTexture() ? r.Environment.GetTexture() : r.Black.get();
 			VkDescriptorImageInfo envInfo{ ctx.GetSampler(VK_FILTER_LINEAR, VK_SAMPLER_MIPMAP_MODE_LINEAR, VK_SAMPLER_ADDRESS_MODE_REPEAT), envTex->GetView(), VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL };
 			VkDescriptorImageInfo shadowInfo{ shadowSampler, r.Shadow->GetView(), VK_IMAGE_LAYOUT_DEPTH_STENCIL_READ_ONLY_OPTIMAL };
+			VkDescriptorImageInfo shadowDepthInfo{ ctx.GetSampler(VK_FILTER_NEAREST, VK_SAMPLER_MIPMAP_MODE_NEAREST, VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE),
+				r.Shadow->GetView(), VK_IMAGE_LAYOUT_DEPTH_STENCIL_READ_ONLY_OPTIMAL };
 			VulkanTexture2D* sceneTex = sceneColor ? sceneColor : r.Black.get();
 			VkDescriptorImageInfo sceneInfo{ ctx.GetSampler(VK_FILTER_LINEAR, VK_SAMPLER_MIPMAP_MODE_LINEAR, VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE),
 				sceneTex->GetView(), VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL };
@@ -56,7 +58,7 @@ namespace Lunex::VulkanScene {
 			auto image = [](VkDescriptorSet set, uint32_t binding, const VkDescriptorImageInfo* info) {
 				return VkWriteDescriptorSet{ VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, nullptr, set, binding, 0, 1, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, info, nullptr, nullptr };
 			};
-			const VkWriteDescriptorSet writes[10] = {
+			const VkWriteDescriptorSet writes[11] = {
 				buffer(fr.Set0, 0, VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, &bufs[0]),
 				buffer(fr.Set0, 1, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, &bufs[1]),
 				buffer(fr.Set0, 2, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, &bufs[2]),
@@ -67,8 +69,9 @@ namespace Lunex::VulkanScene {
 				buffer(fr.GraphSet, 0, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER_DYNAMIC, &bufs[4]),
 				buffer(fr.Set0, 7, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, &localBuf),
 				image(fr.Set0, 8, &localInfo),
+				image(fr.Set0, 9, &shadowDepthInfo),
 			};
-			vkUpdateDescriptorSets(dev, 10, writes, 0, nullptr);
+			vkUpdateDescriptorSets(dev, 11, writes, 0, nullptr);
 		}
 	}
 
@@ -86,8 +89,13 @@ namespace Lunex::VulkanScene {
 			r.Environment.GetTexture() ? 1.0f : 0.0f, r.Environment.GetMipCount());
 		frame.Counts = glm::ivec4(static_cast<int>(data.Lights.size()), view.DrawSky ? 0 : 1, sunShadow ? data.SunIndex : -1,
 			view.PostProcess && PostProcessRenderer::GetConfig().EnableSSR ? 1 : 0);
-		frame.LightViewProj = sun.LightViewProj;
-		frame.ShadowParams = glm::vec4(sunShadow ? 1.0f : 0.0f, 1.0f / static_cast<float>(kShadowSize), 1.0f, sun.WorldTexel);
+		for (int i = 0; i < kSunCascades; i++) frame.SunCascades[i] = sun.ViewProj[i];
+		frame.CascadeFar = sun.Far;
+		frame.CascadeTexel = sun.Texel;
+		frame.CascadeDepth = sun.Depth;
+		// The sun's size softens its shadows: the same angle the path tracer uses
+		const float sunRadius = std::tan(glm::radians(PostProcessRenderer::GetConfig().PathTracer.SunAngle) * 0.5f);
+		frame.ShadowParams = glm::vec4(sunShadow ? static_cast<float>(sun.Count) : 0.0f, 1.0f / static_cast<float>(kShadowSize), 1.0f, sunRadius);
 		frame.OutlineColor = glm::vec4(1.0f, 0.55f, 0.1f, 1.0f);
 		frame.Viewport = glm::vec4(static_cast<float>(view.Width), static_cast<float>(view.Height), 1.0f / view.Width, 1.0f / view.Height);
 		frame.PrevViewProj = prevViewProj;
