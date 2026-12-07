@@ -36,7 +36,7 @@ layout(set = 0, binding = 9) uniform sampler2D uShadowDepth;   // the same atlas
 struct LocalShadow { mat4 VP; vec4 Rect; };   // Rect: atlas uv offset (xy) and size (zw)
 layout(set = 0, binding = 7, std430) readonly buffer LocalShadows { LocalShadow LS[]; };
 layout(set = 0, binding = 8) uniform sampler2DShadow uLocalShadow;
-// Lights that can reach each cluster of the view (Gather/LightClusters): per cluster (first, count), then light indices
+// Lights that can reach each cluster of the view (Renderer/Lighting/LightClusters): per cluster (first, count), then light indices
 layout(set = 0, binding = 10, std430) readonly buffer LightClusterData { uint LC[]; };
 const uint kAllLights = 0xffffffffu;
 // The lights that can reach P (a point on screen): ClusterLight(first, k) for k < the count returned

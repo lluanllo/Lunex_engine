@@ -4,17 +4,16 @@
 #include <algorithm>
 #include <cmath>
 
-namespace Lunex::VulkanScene {
+namespace Lunex {
 
 	namespace {
-		constexpr int kDirectional = 0;
 		constexpr float kMaxFar = 2000.0f;   // farther than this, the last slice
 
 		// Clusters a light covers: [lo, hi] on each axis (cols, rows, slices)
 		struct Box { glm::ivec3 Lo, Hi; };
 	}
 
-	LightClusters BuildLightClusters(const std::vector<GPULight>& lights, const glm::mat4& view, const glm::mat4& P) {
+	LightClusters BuildLightClusters(const std::vector<LightReach>& lights, const glm::mat4& view, const glm::mat4& P) {
 		LightClusters out;
 		const bool ortho = std::abs(P[3][3] - 1.0f) < 1e-4f;
 		// Depth range of the view (OpenGL clip convention, as the projections are built)
@@ -36,10 +35,11 @@ namespace Lunex::VulkanScene {
 		std::vector<Box> boxes(lights.size());
 		std::vector<bool> used(lights.size(), false);
 		for (size_t i = 0; i < lights.size(); i++) {
-			const GPULight& l = lights[i];
-			if (static_cast<int>(l.DirType.w) == kDirectional) { boxes[i] = { all[0], all[1] }; used[i] = true; continue; }
-			const float r = std::max(l.PosRange.w, 1e-3f);
-			const glm::vec3 c = glm::vec3(view * glm::vec4(glm::vec3(l.PosRange), 1.0f));
+			const LightReach& l = lights[i];
+			if (l.Type == LightReach::Kind::Nothing) continue;
+			if (l.Type == LightReach::Kind::Everywhere) { boxes[i] = { all[0], all[1] }; used[i] = true; continue; }
+			const float r = std::max(l.Radius, 1e-3f);
+			const glm::vec3 c = glm::vec3(view * glm::vec4(l.Center, 1.0f));
 			const float depth = -c.z;
 			if (!ortho && depth + r < zNear) continue;   // behind the camera
 			Box b{ all[0], all[1] };

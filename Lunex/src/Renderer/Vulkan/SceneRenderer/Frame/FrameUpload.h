@@ -8,7 +8,7 @@
 
 #include "Renderer/Vulkan/SceneRenderer/Gather/SceneFrameData.h"
 #include "Renderer/Vulkan/SceneRenderer/Shadows/ShadowLayout.h"
-#include "Renderer/Vulkan/SceneRenderer/Gather/LightClusters.h"
+#include "Renderer/Lighting/LightClusters.h"
 
 #include <vector>
 

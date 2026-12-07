@@ -103,4 +103,13 @@ namespace Lunex::VulkanScene {
 		GatherEmissiveMeshes(scene, view, pathTrace, emissive, data);
 	}
 
+	std::vector<LightReach> LightReaches(const std::vector<GPULight>& lights) {
+		std::vector<LightReach> reach;
+		reach.reserve(lights.size());
+		for (const GPULight& l : lights)
+			reach.push_back(static_cast<int>(l.DirType.w) == kDirectional ? LightReach::All()
+				: LightReach::Sphere(glm::vec3(l.PosRange), std::max(l.PosRange.w, 1e-3f)));
+		return reach;
+	}
+
 }

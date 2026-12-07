@@ -58,7 +58,7 @@ namespace Lunex::VulkanScene {
 		// Diffuse light of the environment: IrradianceSH coefficients (rgb), raster/lib/shading.glsl EnvIrradiance
 		glm::vec4 EnvSH[9]{};
 		glm::vec4 ContactShadow{ 0.0f };   // x length (world, 0 = off), y thickness, z strength
-		// Lights per cluster of the view (Gather/LightClusters): cols, rows, slices, 1 = in use; near, slices / log(far / near)
+		// Lights per cluster of the view (Renderer/Lighting/LightClusters): cols, rows, slices, 1 = in use; near, slices / log(far / near)
 		glm::vec4 Clusters{ 0.0f }, ClusterDepth{ 0.0f };
 	};
 
