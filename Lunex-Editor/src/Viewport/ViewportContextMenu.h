@@ -31,6 +31,8 @@ namespace Lunex {
 		bool IsOpen() const { return m_Open; }
 
 	private:
+		ViewportCommand DrawEntityMenu(EntitySelection& selection, EntityOperations& operations);
+
 		bool m_OnEntity = false;
 		bool m_Open = false;
 		glm::vec3 m_PlaceAt{ 0.0f };

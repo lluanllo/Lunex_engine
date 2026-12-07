@@ -24,6 +24,9 @@ namespace Lunex::AssetFileTypes {
 	// The type of a file or folder (FILE when the extension is unknown)
 	const AssetType& TypeOf(const std::filesystem::path& path);
 	const AssetType& FolderType();
+	// A folder by what its name says it holds ("Textures", "Materials", "Audio"...): the icon is
+	// the emblem on the folder and the color its own; FolderType() when the name says nothing
+	const AssetType& FolderTypeOf(const std::filesystem::path& folder);
 
 	// Lowercase extension with the dot (".png")
 	std::string Extension(const std::filesystem::path& path);

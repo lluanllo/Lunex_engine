@@ -284,12 +284,13 @@ namespace Lunex {
 		std::vector<UI::FileGridItem> items;
 		items.reserve(entries.size());
 		for (const DirectoryEntry& entry : entries) {
-			const AssetFileTypes::AssetType& type = entry.IsDirectory ? AssetFileTypes::FolderType() : AssetFileTypes::TypeOf(entry.Path);
+			const AssetFileTypes::AssetType& type = entry.IsDirectory ? AssetFileTypes::FolderTypeOf(entry.Path) : AssetFileTypes::TypeOf(entry.Path);
 			UI::FileGridItem item;
 			item.path = entry.Path;
 			item.name = entry.IsDirectory ? entry.Path.filename().string() : AssetFileTypes::DisplayName(entry.Path);
 			item.isDirectory = entry.IsDirectory;
-			item.typeLabel = type.Label;
+			item.typeLabel = entry.IsDirectory ? AssetFileTypes::FolderType().Label : type.Label;
+			item.hasContents = entry.IsDirectory && entry.ChildCount > 0;
 			item.icon = type.Icon;
 			item.typeColor = type.Color;
 			item.detail = entry.IsDirectory ? std::to_string(entry.ChildCount) + (entry.ChildCount == 1 ? " item" : " items")

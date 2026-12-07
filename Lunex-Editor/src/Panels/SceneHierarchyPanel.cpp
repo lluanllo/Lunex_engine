@@ -5,6 +5,8 @@
 #include "Editor/Selection/EntitySelection.h"
 #include "Editor/Entities/EntityOperations.h"
 #include "Editor/Entities/EntityCreateMenu.h"
+#include "Editor/Entities/EntityIcons.h"
+#include "UI/Controls/ContextMenu.h"
 
 #include "Scene/Components.h"
 
@@ -25,43 +27,6 @@ namespace Lunex {
 
 	namespace {
 		constexpr const char* kEntityPayload = "ENTITY_NODE";
-
-		UI::Icon IconOf(Entity entity) {
-			using UI::Icon;
-			if (entity.HasComponent<GroupComponent>()) return Icon::EntityGroup;
-			if (entity.HasComponent<CameraComponent>()) return Icon::EntityCamera;
-			if (entity.HasComponent<LightComponent>()) {
-				switch (entity.GetComponent<LightComponent>().GetType()) {
-					case LightType::Directional: return Icon::EntitySun;
-					case LightType::Spot: return Icon::EntitySpotLight;
-					default: return Icon::EntityPointLight;
-				}
-			}
-			if (entity.HasComponent<AnimatorComponent>()) return Icon::EntitySkinnedMesh;
-			if (entity.HasComponent<MeshComponent>()) return Icon::EntityMesh;
-			if (entity.HasComponent<ParticleSystemComponent>()) return Icon::EntityParticles;
-			if (entity.HasComponent<SpriteRendererComponent>() || entity.HasComponent<CircleRendererComponent>()) return Icon::EntitySprite;
-			if (entity.HasComponent<TextComponent>()) return Icon::AssetFont;
-			if (entity.HasComponent<EnvironmentComponent>()) return Icon::EntityEnvironment;
-			return Icon::EntityEmpty;
-		}
-
-		ImU32 IconColor(UI::Icon icon) {
-			using UI::Icon;
-			switch (icon) {
-				case Icon::EntityGroup:       return IM_COL32(232, 178, 72, 255);
-				case Icon::EntityCamera:      return IM_COL32(150, 190, 255, 255);
-				case Icon::EntitySun:
-				case Icon::EntityPointLight:
-				case Icon::EntitySpotLight:   return IM_COL32(255, 214, 90, 255);
-				case Icon::EntityMesh:        return IM_COL32(255, 150, 60, 255);
-				case Icon::EntitySkinnedMesh: return IM_COL32(190, 130, 255, 255);
-				case Icon::EntitySprite:      return IM_COL32(110, 210, 150, 255);
-				case Icon::EntityParticles:   return IM_COL32(240, 120, 220, 255);
-				case Icon::EntityEnvironment: return IM_COL32(120, 200, 230, 255);
-				default:                      return IM_COL32(170, 170, 170, 255);
-			}
-		}
 
 		std::string Lower(std::string s) {
 			std::transform(s.begin(), s.end(), s.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
@@ -255,8 +220,8 @@ namespace Lunex {
 		const float indent = depth * m_Style.IndentSpacing + bar + 4.0f;
 		ImGui::SetCursorPosX(ImGui::GetCursorPosX() + indent);
 
-		const Icon icon = IconOf(entity);
-		DrawIcon(dl, icon, ImVec2(rowMin.x + indent, rowMin.y + (rowHeight - m_Style.IconSize) * 0.5f), m_Style.IconSize, IconColor(icon));
+		const Icon icon = EntityIcons::IconOf(entity);
+		DrawIcon(dl, icon, ImVec2(rowMin.x + indent, rowMin.y + (rowHeight - m_Style.IconSize) * 0.5f), m_Style.IconSize, EntityIcons::ColorOf(icon));
 		ImGui::SetCursorPosX(ImGui::GetCursorPosX() + m_Style.IconSize + 4.0f);
 
 		bool opened = false;
@@ -373,36 +338,33 @@ namespace Lunex {
 	}
 
 	void SceneHierarchyPanel::RenderEntityContextMenu(Entity entity) {
-		using namespace UI;
-		if (!ImGui::BeginPopupContextItem()) return;
+		using UI::Icon;
+		namespace Menu = UI::ContextMenu;
+		if (!Menu::BeginForLastItem()) return;
 		// The menu works on the selection: right-clicking outside of it selects the entity
 		if (!m_Selection.Contains(entity)) m_Selection.Select(entity);
-		{ ScopedColor c(ImGuiCol_Text, m_Style.TextMuted); Text("%s", entity.GetName().c_str()); }
-		Separator();
-		if (MenuItem("Rename", "F2")) BeginRename(entity);
-		if (MenuItem("Duplicate", "Shift+D")) m_Operations.DuplicateSelection();
-		if (MenuItem("Instance", "Alt+D")) m_Operations.InstanceSelection();
-		Separator();
-		if (MenuItem("Create Prefab")) m_Operations.CreatePrefab(entity);
-		if (MenuItem("Create Child")) m_Operations.CreateChild(entity);
-		if (m_Context->GetParent(entity) && MenuItem("Unparent")) m_Operations.ParentSelectionTo({});
-		if (MenuItem("Select Children")) m_Operations.SelectChildren();
-		Separator();
-		if (MenuItem("Group Selection", "Ctrl+G")) m_Operations.GroupSelection();
-		if (entity.HasComponent<GroupComponent>() && MenuItem("Ungroup", "Alt+G")) m_Operations.Ungroup(entity);
-		Separator();
-		{
-			ScopedColor deleteColor(ImGuiCol_Text, Color(1.0f, 0.3f, 0.3f, 1.0f));
-			if (MenuItem("Delete", "Del")) m_Operations.DeleteSelection();
-			if (MenuItem("Delete Hierarchy")) m_Operations.DeleteSelectionWithChildren();
-		}
-		Separator();
-		if (m_Context->IsEntityValid(entity)) {
-			ScopedColor c(ImGuiCol_Text, m_Style.TextMuted);
-			Text("UUID: %llu", static_cast<unsigned long long>(static_cast<uint64_t>(entity.GetUUID())));
-			if (Entity parent = m_Context->GetParent(entity)) Text("Parent: %s", parent.GetName().c_str());
-		}
-		EndPopup();
+		const Icon kind = EntityIcons::IconOf(entity);
+		std::string subtitle = EntityIcons::KindOf(entity);
+		if (Entity parent = m_Context->GetParent(entity)) subtitle += ", in " + parent.GetName();
+		Menu::Header(kind, EntityIcons::ColorOf(kind), entity.GetName(), subtitle);
+
+		Menu::Section("EDIT");
+		if (Menu::Item("Rename", Icon::Pencil, "F2")) BeginRename(entity);
+		if (Menu::Item("Duplicate", Icon::Duplicate, "Shift+D")) m_Operations.DuplicateSelection();
+		if (Menu::Item("Instance", Icon::Link, "Alt+D")) m_Operations.InstanceSelection();
+		if (Menu::Item("Create Prefab", Icon::AssetPrefab)) m_Operations.CreatePrefab(entity);
+
+		Menu::Section("ORGANIZE");
+		if (Menu::Item("Create Child", Icon::Child)) m_Operations.CreateChild(entity);
+		if (m_Context->GetParent(entity) && Menu::Item("Unparent", Icon::Close)) m_Operations.ParentSelectionTo({});
+		if (Menu::Item("Select Children", Icon::Hierarchy)) m_Operations.SelectChildren();
+		if (Menu::Item("Group Selection", Icon::EntityGroup, "Ctrl+G")) m_Operations.GroupSelection();
+		if (entity.HasComponent<GroupComponent>() && Menu::Item("Ungroup", Icon::EntityGroup, "Alt+G")) m_Operations.Ungroup(entity);
+
+		UI::Separator();
+		if (Menu::DangerItem("Delete", Icon::Trash, "Del")) m_Operations.DeleteSelection();
+		if (Menu::DangerItem("Delete Hierarchy", Icon::Trash)) m_Operations.DeleteSelectionWithChildren();
+		Menu::End();
 	}
 
 	// ============================================================================
