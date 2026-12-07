@@ -141,6 +141,7 @@ namespace Lunex {
 			cascades[i].ViewProjection = lightVP;
 			cascades[i].SplitDepth = farSplit;
 			cascades[i].TexelWorldSize = (2.0f * radius) / static_cast<float>(std::max(shadowResolution, 1u));
+			cascades[i].DepthRange = casterDistance + 2.0f * radius;
 		}
 
 		return cascades;

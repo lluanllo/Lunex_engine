@@ -71,9 +71,9 @@ namespace Lunex {
 		// Post-process control UBO (binding 6) - matches shader layout
 		struct PostProcessControlData {
 			int SkipToneMapGamma;
-			float _pad1;
-			float _pad2;
-			float _pad3;
+			float ContactLength;      // contact shadows of the sun: ray length (world, 0 = off)
+			float ContactThickness;
+			float ContactStrength;
 		};
 
 		// Material UBO uses same layout as forward renderer (binding 2)
@@ -592,9 +592,11 @@ namespace Lunex {
 		// When inactive, the lighting shader applies tone mapping + gamma itself
 		bool postProcessActive = IsPostProcessingActive();
 		s_Data.PostProcessControlBuffer.SkipToneMapGamma = postProcessActive ? 1 : 0;
-		s_Data.PostProcessControlBuffer._pad1 = 0.0f;
-		s_Data.PostProcessControlBuffer._pad2 = 0.0f;
-		s_Data.PostProcessControlBuffer._pad3 = 0.0f;
+		const PostProcessConfig& pp = PostProcessRenderer::GetConfig();
+		const bool contact = postProcessActive && pp.EnableContactShadows;
+		s_Data.PostProcessControlBuffer.ContactLength = contact ? pp.ContactShadowLength : 0.0f;
+		s_Data.PostProcessControlBuffer.ContactThickness = pp.ContactShadowThickness;
+		s_Data.PostProcessControlBuffer.ContactStrength = 1.0f;
 		s_Data.PostProcessControlUniformBuffer->SetData(&s_Data.PostProcessControlBuffer, sizeof(DeferredRendererData::PostProcessControlData));
 
 		// Bind G-Buffer textures for sampling

@@ -156,6 +156,9 @@ namespace Lunex {
 		// Experiments (see RenderBenchmark)
 		void ResetPathTracer();
 		void CapturePathTracer(const std::string& path);
+		// HDR image of the next frame of the editor view (before bloom and tone mapping) to `path`: "PTIM",
+		// width, height, RGBA half floats, like the path tracer's captures
+		void CaptureView(const std::string& path) { m_CaptureView = path; }
 
 	private:
 		VulkanSceneRenderer() = default;
@@ -163,6 +166,7 @@ namespace Lunex {
 		std::vector<int> m_PickedRegion;
 		bool m_PickedRegionReady = false;
 		Statistics m_Stats;
+		std::string m_CaptureView;
 		Vulkan2DBatch::Layer m_2DLayer = Vulkan2DBatch::Layer::Overlay;
 		std::vector<Vulkan2DBatch> m_2DBatches;
 	};

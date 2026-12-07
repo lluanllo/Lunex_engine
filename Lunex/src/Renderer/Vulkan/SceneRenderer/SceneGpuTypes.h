@@ -17,7 +17,9 @@ namespace Lunex::VulkanScene {
 	using namespace RHI::Vk;
 
 	// ---- Sizes ----
-	constexpr uint32_t kShadowSize = 4096;
+	constexpr uint32_t kShadowSize = 4096;                       // sun atlas: 2 x 2 cascades
+	constexpr int kSunCascades = 4;
+	constexpr uint32_t kSunCascadeSize = kShadowSize / 2;
 	constexpr uint32_t kLocalShadowSize = 4096;   // split in 1024, 512 or 256 tiles depending on the number of lights
 	constexpr uint32_t kPreviewFirstView = 2;     // 0 = viewport, 1 = camera preview
 	constexpr uint32_t kPreviewSlots = 12;        // offscreen previews per frame
@@ -40,8 +42,11 @@ namespace Lunex::VulkanScene {
 		glm::vec4 CamPos;
 		glm::vec4 EnvParams;
 		glm::ivec4 Counts;
-		glm::mat4 LightViewProj;
-		glm::vec4 ShadowParams;
+		glm::mat4 SunCascades[kSunCascades];   // light clip space of each cascade of the sun (raster/lib/shadows.glsl)
+		glm::vec4 CascadeFar;                  // view depth where each ends
+		glm::vec4 CascadeTexel;                // world size of a texel of each
+		glm::vec4 CascadeDepth;                // world depth of each (shadow map 0..1)
+		glm::vec4 ShadowParams;                // x cascades (0 = no sun shadow), y atlas texel (uv), z strength, w tan of the sun's angular radius
 		glm::vec4 OutlineColor;
 		glm::vec4 Viewport;
 		glm::vec4 Time;
@@ -50,6 +55,9 @@ namespace Lunex::VulkanScene {
 		// World volume (raster/scene/volume.frag): scattering rgb + anisotropy, absorption rgb + enabled,
 		// emission rgb + distance, height / falloff
 		glm::vec4 VolScatter{ 0.0f }, VolAbsorb{ 0.0f }, VolEmission{ 0.0f }, VolHeight{ 0.0f };
+		// Diffuse light of the environment: IrradianceSH coefficients (rgb), raster/lib/shading.glsl EnvIrradiance
+		glm::vec4 EnvSH[9]{};
+		glm::vec4 ContactShadow{ 0.0f };   // x length (world, 0 = off), y thickness, z strength
 	};
 
 	struct GPULight { glm::vec4 PosRange, DirType, Color, Cone, Axis{ 0.0f }; };   // Cone.z: first local shadow tile (-1 none)

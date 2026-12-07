@@ -23,6 +23,7 @@
 
 #include <algorithm>
 #include <chrono>
+#include <fstream>
 
 namespace Lunex {
 
@@ -124,7 +125,7 @@ namespace Lunex {
 		VkCommandBuffer cmd = ctx.GetCommandBuffer();
 		timer.Begin(cmd);
 		PassContext pc{ cmd, r, vt, fr, view, stats };
-		Passes::SunShadow(pc, data.Casters, sunShadow);
+		Passes::SunShadow(pc, data.Casters, sun, sunShadow);
 		Passes::LocalShadows(pc, data.Casters, localShadows);
 
 		// Lighting by rays: fills the HDR image, the entities and the depth
@@ -153,6 +154,16 @@ namespace Lunex {
 		const bool outline = Passes::SelectionMask(pc, data);
 		Passes::Composite(pc, bloom, data, outline, batches2D);
 
+		if (mainView && !m_CaptureView.empty()) {
+			VulkanScene::ReadbackWhenReady(vt.HDR, 8, [path = m_CaptureView](std::vector<uint8_t>&& pixels, uint32_t w, uint32_t h) {
+				std::ofstream out(path, std::ios::binary);
+				out.write("PTIM", 4);
+				out.write(reinterpret_cast<const char*>(&w), 4);
+				out.write(reinterpret_cast<const char*>(&h), 4);
+				out.write(reinterpret_cast<const char*>(pixels.data()), static_cast<std::streamsize>(pixels.size()));
+			});
+			m_CaptureView.clear();
+		}
 		// Entity under the mouse and inside a box selection (read when this slot comes back)
 		if (mainView) RequestPicks(cmd, vt, fr, view, picks);
 		vt.Output->Transition(cmd, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);

@@ -7,8 +7,11 @@ layout(set = 0, binding = 0) uniform FrameData {
 	vec4 CamPos;
 	vec4 EnvParams;    // x intensity, y rotation, z has env, w max mip
 	ivec4 Counts;      // x lights, y 1 = refraction sees the environment (previews), z sun light index (-1 = none), w 1 = SSR draws mirror reflections
-	mat4 LightViewProj;
-	vec4 ShadowParams; // x enabled, y texel size (uv), z strength, w texel size (world)
+	mat4 SunCascades[4]; // light clip space of each cascade of the sun (lib/sun_shadow.glsl)
+	vec4 CascadeFar;     // view depth where each ends
+	vec4 CascadeTexel;   // world size of a texel of each
+	vec4 CascadeDepth;   // world depth of each (shadow map 0..1)
+	vec4 ShadowParams;   // x cascades (0 = no sun shadow), y atlas texel (uv), z strength, w tan of the sun's angular radius
 	vec4 OutlineColor;
 	vec4 Viewport;     // w, h, 1/w, 1/h
 	vec4 Time;         // x seconds
@@ -19,11 +22,14 @@ layout(set = 0, binding = 0) uniform FrameData {
 	vec4 VolAbsorb;    // rgb absorption per unit, w 1 = enabled
 	vec4 VolEmission;  // rgb emission per unit, w distance it reaches
 	vec4 VolHeight;    // x full density below it, y falloff above it (per unit)
+	vec4 EnvSH[9];      // diffuse light of the environment (Renderer/Lighting/IrradianceSH), lib/shading.glsl EnvIrradiance
+	vec4 ContactShadow; // x length (world, 0 = off), y thickness, z strength (lib/contact_shadow.glsl)
 } F;
 struct Light { vec4 PosRange; vec4 DirType; vec4 Color; vec4 Cone; vec4 Axis; };   // area: DirType.xyz / Axis.xyz = box half axes X / Y, Cone.x = half Z
 layout(set = 0, binding = 1, std430) readonly buffer Lights { Light L[]; };
 layout(set = 0, binding = 4) uniform sampler2D uEnv;
 layout(set = 0, binding = 5) uniform sampler2DShadow uShadow;
+layout(set = 0, binding = 9) uniform sampler2D uShadowDepth;   // the same atlas, its depths (penumbra search)
 // Point / spot light shadows: tiles of one atlas (point lights: 6 tiles, +X -X +Y -Y +Z -Z)
 struct LocalShadow { mat4 VP; vec4 Rect; };   // Rect: atlas uv offset (xy) and size (zw)
 layout(set = 0, binding = 7, std430) readonly buffer LocalShadows { LocalShadow LS[]; };

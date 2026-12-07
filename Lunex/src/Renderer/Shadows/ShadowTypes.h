@@ -31,8 +31,10 @@ namespace Lunex {
 		float PCFRadius = 1.5f;
 
 		// Directional filter: Hard = single hardware-filtered tap (crisp, e.g. space games),
-		// Soft = rotated Poisson PCF with a penumbra of constant world size across cascades
-		int FilterMode = 1;                 // 0 = Hard, 1 = Soft
+		// Soft = rotated Poisson PCF with a penumbra of constant world size across cascades,
+		// Physical = penumbrae as wide as the sun's disc makes them (PCSS: sharp at contact, softer with
+		// the distance to the blocker; the sun's angle of the path tracer)
+		int FilterMode = 2;                 // 0 = Hard, 1 = Soft, 2 = Physical
 		float Softness = 0.05f;             // penumbra radius in world units (soft mode)
 
 		// Performance: cascades beyond the first two are re-rendered every N frames
@@ -78,7 +80,8 @@ namespace Lunex {
 		glm::mat4 ViewProjection;      // 64 bytes
 		float SplitDepth;              // 4 bytes
 		float TexelWorldSize;          // world units covered by one shadow-map texel
-		float _pad[2];                 // 8 bytes  -> total 80 bytes
+		float DepthRange;              // world depth of the cascade's box (penumbra search)
+		float _pad;                    // 4 bytes  -> total 80 bytes
 	};
 
 	/**
@@ -138,6 +141,7 @@ namespace Lunex {
 		// CSM cascade split depths (stored from actual computation)
 		float CascadeSplitDepths[MAX_SHADOW_CASCADES] = { 0.0f };
 		float CascadeTexelSizes[MAX_SHADOW_CASCADES] = { 0.0f };
+		float CascadeDepthRanges[MAX_SHADOW_CASCADES] = { 0.0f };
 
 		// Light properties needed for rendering
 		glm::vec3 Position;

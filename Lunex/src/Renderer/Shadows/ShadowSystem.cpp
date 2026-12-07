@@ -9,6 +9,7 @@
 #include "Resources/Mesh/Model.h"
 #include "Scene/Camera/CameraData.h"
 #include "Renderer/SkinningBuffer.h"
+#include "Renderer/PostProcess/PostProcessRenderer.h"
 #include "Assets/Materials/MaterialAsset.h"
 #include "Assets/Materials/MaterialGraphCompiler.h"
 #include "Log/Log.h"
@@ -53,6 +54,10 @@ namespace Lunex {
 		);
 
 		m_ShadowSampler = RHI::RHISampler::CreateShadow();
+		// The same atlas read as depths (the physical filter looks for what blocks the light)
+		RHI::SamplerState depthRead = RHI::SamplerState::Point();
+		depthRead.WrapU = depthRead.WrapV = depthRead.WrapW = RHI::WrapMode::ClampToEdge;
+		m_DepthReadSampler = RHI::RHISampler::Create(depthRead);
 
 		// ---- Create depth-only FBO via RHI ----
 		RHI::FramebufferDesc fboDesc;
@@ -102,6 +107,7 @@ namespace Lunex {
 		m_AtlasFBO.reset();
 		m_AtlasDepthTexture.reset();
 		m_ShadowSampler.reset();
+		m_DepthReadSampler.reset();
 
 		m_DepthShader.reset();
 		m_DepthPointShader.reset();
@@ -189,6 +195,8 @@ namespace Lunex {
 
 		m_AtlasDepthTexture->Bind(11);
 		m_ShadowSampler->Bind(11);
+		m_AtlasDepthTexture->Bind(19);
+		m_DepthReadSampler->Bind(19);
 		if (m_TintDepthTex) {
 			glBindTextureUnit(17, m_TintDepthTex);
 			glBindTextureUnit(18, m_TintColorTex);
@@ -409,6 +417,7 @@ namespace Lunex {
 					caster.ViewProjections[c] = cascades[c].ViewProjection;
 					caster.CascadeSplitDepths[c] = cascades[c].SplitDepth;
 					caster.CascadeTexelSizes[c] = cascades[c].TexelWorldSize;
+					caster.CascadeDepthRanges[c] = cascades[c].DepthRange;
 				}
 				break;
 			}
@@ -783,7 +792,8 @@ namespace Lunex {
 		m_GPUData.DistanceSofteningMax = m_Config.DistanceSofteningMax;
 		m_GPUData.SkyTintStrength = m_Config.EnableSkyColorTint ? m_Config.SkyTintStrength : 0.0f;
 		m_GPUData.FilterMode = m_Config.FilterMode;
-		m_GPUData.Softness = m_Config.Softness;
+		// Physical: the tangent of the sun's angular radius instead of a fixed penumbra
+		m_GPUData.Softness = m_Config.FilterMode == 2 ? std::tan(glm::radians(PostProcessRenderer::GetConfig().PathTracer.SunAngle) * 0.5f) : m_Config.Softness;
 
 		// Fill cascade data from first directional light
 		for (const auto& caster : m_ShadowCasters) {
@@ -792,6 +802,7 @@ namespace Lunex {
 					m_GPUData.Cascades[c].ViewProjection = caster.ViewProjections[c];
 					m_GPUData.Cascades[c].SplitDepth = caster.CascadeSplitDepths[c];
 					m_GPUData.Cascades[c].TexelWorldSize = caster.CascadeTexelSizes[c];
+					m_GPUData.Cascades[c].DepthRange = caster.CascadeDepthRanges[c];
 				}
 				break; // Only first directional gets CSM cascade data
 			}

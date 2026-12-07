@@ -6,6 +6,7 @@
 #include "../lib/common.glsl"
 #include "../lib/shading.glsl"
 #include "../lib/gbuffer.glsl"
+#include "../lib/contact_shadow.glsl"
 
 layout(location = 0) in vec2 vNDC;
 layout(location = 0) out vec4 oColor;      // HDR, alpha = emitted fraction (bloom mask)
@@ -42,6 +43,11 @@ void main() {
 	gSheen = s.Sheen; gSheenRough = s.SheenRough; gSheenTint = s.SheenTint;
 	gAniso = s.Aniso; gTangent = s.Tangent;
 	gAreaOcclusion = texelFetch(gOcclusion, px, 0).r;
+	gSunContact = 1.0;
+	if (F.Counts.z >= 0 && F.ShadowParams.x > 0.5) {
+		vec3 sun = normalize(-L[F.Counts.z].DirType.xyz);
+		if (dot(s.N, sun) > 0.0) gSunContact = ContactShadow(gDepth, P + s.N * 0.01, s.N, sun);
+	}
 	s.AO *= gAreaOcclusion;
 	vec3 color = Shade(P, s.N, V, s.Albedo, s.F0, s.Metallic, max(s.Roughness, 0.045), s.AO) + s.Emission;
 	oColor = vec4(color, LightFraction(s.Emission, color));

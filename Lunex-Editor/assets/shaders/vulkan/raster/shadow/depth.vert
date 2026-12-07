@@ -21,6 +21,6 @@ void main() {
 #elif defined(LOCAL)
 	gl_Position = LS[P.Material].VP * (model * vec4(aPos, 1.0));   // Material = local shadow tile
 #else
-	gl_Position = F.LightViewProj * (model * vec4(aPos, 1.0));
+	gl_Position = F.SunCascades[P.Material] * (model * vec4(aPos, 1.0));   // Material = cascade
 #endif
 }

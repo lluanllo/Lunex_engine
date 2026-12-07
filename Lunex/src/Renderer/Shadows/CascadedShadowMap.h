@@ -18,6 +18,7 @@ namespace Lunex {
 			glm::mat4 ViewProjection;
 			float SplitDepth;   // View-space depth of cascade far plane
 			float TexelWorldSize = 0.0f; // world units per shadow-map texel
+			float DepthRange = 0.0f;     // world depth of the box (shadow map 0..1)
 		};
 
 		/**

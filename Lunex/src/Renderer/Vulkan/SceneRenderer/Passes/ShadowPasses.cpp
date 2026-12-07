@@ -13,17 +13,22 @@ namespace Lunex::VulkanScene::Passes {
 		}
 	}
 
-	void SunShadow(PassContext& pc, const std::vector<DrawItem>& casters, bool enabled) {
+	void SunShadow(PassContext& pc, const std::vector<DrawItem>& casters, const SunShadowFit& sun, bool enabled) {
 		SceneResources& r = pc.Resources;
 		if (enabled) {
 			BeginDepthPass(pc, r.Shadow.get(), kShadowSize);
 			VkPipeline bound = VK_NULL_HANDLE;
-			for (const DrawItem& d : casters) {
-				const VkPipeline pipeline = d.Skinned ? r.Pipelines.ShadowSkinnedPipe : r.Pipelines.ShadowPipe;
-				if (pipeline != bound) { vkCmdBindPipeline(pc.Cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, pipeline); bound = pipeline; }
-				PushDraw(pc, { d.Model, 0, d.Entity, d.BoneOffset, d.Skinned ? 1 : 0 });
-				DrawGeometry(pc.Cmd, d);
-				pc.Stats.ShadowDrawCalls++;
+			for (int c = 0; c < sun.Count; c++) {
+				// Cascade c: tile (c % 2, c / 2) of the atlas
+				SetViewport(pc.Cmd, static_cast<float>((c % 2) * kSunCascadeSize), static_cast<float>((c / 2) * kSunCascadeSize), kSunCascadeSize, kSunCascadeSize);
+				for (const DrawItem& d : casters) {
+					if (!sun.Touches(c, d.BoundsCenter, d.BoundsRadius)) continue;
+					const VkPipeline pipeline = d.Skinned ? r.Pipelines.ShadowSkinnedPipe : r.Pipelines.ShadowPipe;
+					if (pipeline != bound) { vkCmdBindPipeline(pc.Cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, pipeline); bound = pipeline; }
+					PushDraw(pc, { d.Model, c, d.Entity, d.BoneOffset, d.Skinned ? 1 : 0 });   // Material = cascade
+					DrawGeometry(pc.Cmd, d);
+					pc.Stats.ShadowDrawCalls++;
+				}
 			}
 			vkCmdEndRendering(pc.Cmd);
 		}

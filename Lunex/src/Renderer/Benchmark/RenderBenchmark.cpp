@@ -54,11 +54,15 @@ namespace Lunex {
 					if (m["Frequency"]) motion.Frequency = m["Frequency"].as<float>();
 					t.Motions.push_back(motion);
 				}
-				if (YAML::Node c = n["Config"])
+				if (n["Engine"]) t.Raster = n["Engine"].as<std::string>() == "Raster";
+				const auto readFields = [](const YAML::Node& c, std::unordered_map<std::string, float>& fields) {
 					for (auto it = c.begin(); it != c.end(); ++it) {
 						const std::string v = it->second.as<std::string>();
-						t.Config[it->first.as<std::string>()] = v == "true" ? 1.0f : v == "false" ? 0.0f : std::stof(v);
+						fields[it->first.as<std::string>()] = v == "true" ? 1.0f : v == "false" ? 0.0f : std::stof(v);
 					}
+				};
+				if (YAML::Node c = n["Config"]) readFields(c, t.Config);
+				if (YAML::Node c = n["Post"]) readFields(c, t.Post);
 				if (n["Frames"]) t.Frames = n["Frames"].as<int>();
 				if (n["Warmup"]) t.Warmup = n["Warmup"].as<int>();
 				if (n["Capture"]) t.Capture = n["Capture"].as<std::vector<int>>();
@@ -80,8 +84,12 @@ namespace Lunex {
 	void RenderBenchmark::StartTest() {
 		const Test& t = m_Tests[m_Current];
 		if (OnStop) OnStop();
-		RenderPipelineRegistry::SetRequested(RenderEngineType::PathTracer);   // (opening the project chose its own)
+		// (opening the project chose its own)
+		RenderPipelineRegistry::SetRequested(t.Raster ? RenderEngineType::Rasterizer : RenderEngineType::PathTracer);
 		PostProcessConfig& pp = PostProcessRenderer::GetConfig();
+		if (!m_ProjectPost) m_ProjectPost = std::make_unique<PostProcessConfig>(pp);
+		pp = *m_ProjectPost;
+		for (const auto& [name, value] : t.Post) if (!SetPostProcessField(pp, name, value)) LNX_LOG_ERROR("Benchmark: unknown post setting {0}", name);
 		PathTracerConfig config;   // defaults, then what the test sets
 		for (const auto& [name, value] : t.Config) if (!SetPathTracerField(config, name, value)) LNX_LOG_ERROR("Benchmark: unknown setting {0}", name);
 		pp.PathTracer = config;
@@ -93,6 +101,7 @@ namespace Lunex {
 		m_Settle = 45;          // nothing moves: new materials compile, BVH is built and compacted
 		m_Origin.clear();
 		m_OriginRotation.clear();
+		if (t.Raster) { m_Csv = "frame,frozen,total_ms,cpu_ms,draws,shadow_draws,graph_draws,transparent_draws,triangles,culled,meshes,lights\n"; return; }
 		m_Csv = "frame,frozen,skin_blas_ms,tlas_ms,trace_ms,cache_ms,caustics_ms,temporal_ms,atrous_ms,resolve_ms,total_ms,samples,radiance_rays,shadow_rays,sss_rays,callables,paths,bounces,saved_rays,probe_camera,probe_diffuse,probe_shadow,arm,switches,tlas_skipped,visible_ms,chain_ms,first_ms,shade_ms,rest_ms,bounce_ms,wave_ms,next_ms,sum_ms,batches,path_mb,video_mb,budget_mb,f_detect,f_sums,f_temporal,f_direct,f_a0,f_a1,f_a2,f_a3,f_a4,f_a5,f_comp,f_resolve,more";
 		if (std::getenv("LUNEX_PT_CLOCK")) for (int i = 0; i < 96; i++) m_Csv += ",t" + std::to_string(i);
 		m_Csv += "\n";
@@ -107,15 +116,19 @@ namespace Lunex {
 		const auto& stats = VulkanSceneRenderer::Get().GetStats();
 		if (m_Settle > 0) {
 			// Until everything is compiled
-			if (stats.PathTraced && stats.PathCompiling == 0) m_Settle--;
+			const Test& t = m_Tests[m_Current];
+			if (t.Raster ? !stats.PathTraced : stats.PathTraced && stats.PathCompiling == 0) m_Settle--;
 			if (m_Settle == 0) { VulkanSceneRenderer::Get().ResetPathTracer(); m_Started = true; }
 			return 0.0f;
 		}
 		if (m_Frozen) return 0.0f;
 		const Test& t = m_Tests[m_Current];
 		const int measured = m_Frame - t.Warmup;
-		if (m_Linger == 0 && std::find(t.Capture.begin(), t.Capture.end(), measured) != t.Capture.end())
-			VulkanSceneRenderer::Get().CapturePathTracer((m_Output / (t.Name + "_" + std::to_string(measured) + ".hdr16")).string());
+		if (m_Linger == 0 && std::find(t.Capture.begin(), t.Capture.end(), measured) != t.Capture.end()) {
+			const std::string path = (m_Output / (t.Name + "_" + std::to_string(measured) + ".hdr16")).string();
+			if (t.Raster) VulkanSceneRenderer::Get().CaptureView(path);
+			else VulkanSceneRenderer::Get().CapturePathTracer(path);
+		}
 		return m_Dt;
 	}
 
@@ -174,23 +187,32 @@ namespace Lunex {
 			}
 		}
 		else {
-			if (measured >= 0) {
-				const VulkanSceneRenderer::PathTimes& p = s.Path;
-				char line[768];
-				snprintf(line, sizeof(line), "%d,0,%.4f,%.4f,%.4f,%.4f,%.4f,%.4f,%.4f,%.4f,%.4f,%u,%llu,%llu,%llu,%llu,%llu,%llu,%llu,%.4f,%.4f,%.4f,%d,%u,%u,%.4f,%.4f,%.4f,%.4f,%.4f,%.4f,%.4f,%.4f,%.4f,%u,%.1f,%.1f,%.1f", measured, p.Blas, p.Tlas, p.Trace, p.Cache, p.Caustics, p.Temporal, p.Atrous, p.Resolve,
-					p.Blas + p.Tlas + p.Trace + p.Cache + p.Caustics + p.Temporal + p.Atrous + p.Resolve, s.PathSamples,
-					(unsigned long long)p.RadianceRays, (unsigned long long)p.ShadowRays, (unsigned long long)p.SubsurfaceRays, (unsigned long long)p.Callables,
-					(unsigned long long)p.Paths, (unsigned long long)p.Bounces, (unsigned long long)p.SavedRays, p.Probe[0], p.Probe[1], p.Probe[2], p.Arm, p.Switches, p.TlasSkipped, p.Stage[0], p.Stage[1], p.Stage[2], p.Stage[3], p.Stage[4], p.Stage[5], p.Stage[6], p.Stage[7], p.Stage[8], p.Batches, p.PathMB, p.VideoMB, p.BudgetMB);
-				m_Csv += line;
-				for (const float ms : p.Filter) { snprintf(line, sizeof(line), ",%.4f", ms); m_Csv += line; }
-				m_Csv += "," + std::to_string(p.MoreSamples);
-				if (std::getenv("LUNEX_PT_CLOCK")) for (const uint32_t ticks : p.Ticks) m_Csv += "," + std::to_string(ticks);
-				m_Csv += "\n";
-			}
+			if (measured >= 0) RecordFrame(t, measured);
 			if (std::find(t.Reference.begin(), t.Reference.end(), measured) != t.Reference.end()) { m_Frozen = true; return; }
 		}
 		m_Frame++;
 		if (measured + 1 >= t.Frames) m_Linger = 8;
+	}
+
+	void RenderBenchmark::RecordFrame(const Test& t, int measured) {
+		const auto& s = VulkanSceneRenderer::Get().GetStats();
+		char line[768];
+		if (t.Raster) {
+			snprintf(line, sizeof(line), "%d,0,%.4f,%.4f,%u,%u,%u,%u,%u,%u,%u,%u\n", measured, s.GpuMs, s.CpuMs, s.DrawCalls, s.ShadowDrawCalls, s.GraphDraws,
+				s.TransparentDraws, s.Triangles, s.Culled, s.Meshes, s.Lights);
+			m_Csv += line;
+			return;
+		}
+		const VulkanSceneRenderer::PathTimes& p = s.Path;
+		snprintf(line, sizeof(line), "%d,0,%.4f,%.4f,%.4f,%.4f,%.4f,%.4f,%.4f,%.4f,%.4f,%u,%llu,%llu,%llu,%llu,%llu,%llu,%llu,%.4f,%.4f,%.4f,%d,%u,%u,%.4f,%.4f,%.4f,%.4f,%.4f,%.4f,%.4f,%.4f,%.4f,%u,%.1f,%.1f,%.1f", measured, p.Blas, p.Tlas, p.Trace, p.Cache, p.Caustics, p.Temporal, p.Atrous, p.Resolve,
+			p.Blas + p.Tlas + p.Trace + p.Cache + p.Caustics + p.Temporal + p.Atrous + p.Resolve, s.PathSamples,
+			(unsigned long long)p.RadianceRays, (unsigned long long)p.ShadowRays, (unsigned long long)p.SubsurfaceRays, (unsigned long long)p.Callables,
+			(unsigned long long)p.Paths, (unsigned long long)p.Bounces, (unsigned long long)p.SavedRays, p.Probe[0], p.Probe[1], p.Probe[2], p.Arm, p.Switches, p.TlasSkipped, p.Stage[0], p.Stage[1], p.Stage[2], p.Stage[3], p.Stage[4], p.Stage[5], p.Stage[6], p.Stage[7], p.Stage[8], p.Batches, p.PathMB, p.VideoMB, p.BudgetMB);
+		m_Csv += line;
+		for (const float ms : p.Filter) { snprintf(line, sizeof(line), ",%.4f", ms); m_Csv += line; }
+		m_Csv += "," + std::to_string(p.MoreSamples);
+		if (std::getenv("LUNEX_PT_CLOCK")) for (const uint32_t ticks : p.Ticks) m_Csv += "," + std::to_string(ticks);
+		m_Csv += "\n";
 	}
 
 	void RenderBenchmark::FinishTest() {
