@@ -80,7 +80,8 @@ namespace Lunex::VulkanScene {
 		frame.ViewProj = viewProj;
 		frame.InvViewProj = glm::inverse(viewProj);
 		frame.CamPos = glm::vec4(view.CameraPosition, 1.0f);
-		Ref<EnvironmentMap> envMap = SkyboxRenderer::GetGlobalEnvironment();
+		// A baked World graph already holds its final light; an HDRI file gets the sky renderer's strength and turn
+		Ref<EnvironmentMap> envMap = r.Environment.IsBaked() ? nullptr : SkyboxRenderer::GetGlobalEnvironment();
 		frame.EnvParams = glm::vec4(envMap ? envMap->GetIntensity() : 1.0f, envMap ? glm::radians(envMap->GetRotation()) : 0.0f,
 			r.Environment.GetTexture() ? 1.0f : 0.0f, r.Environment.GetMipCount());
 		frame.Counts = glm::ivec4(static_cast<int>(data.Lights.size()), view.DrawSky ? 0 : 1, sunShadow ? data.SunIndex : -1,

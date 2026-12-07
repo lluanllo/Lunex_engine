@@ -6,6 +6,7 @@
 
 #include "MaterialGraph.h"
 #include "MaterialExpressionNodes.h"
+#include "NodeTypes/WorldNodeTypes.h"
 #include "Codegen/GlslGenerator.h"
 #include "Renderer/Shader.h"
 #include "Renderer/Texture.h"
@@ -88,6 +89,22 @@ namespace Lunex::MaterialGraph {
 		if (it != s_Cache.end()) return it->second;
 		glm::vec3 average(0.0f);
 		int w = 0, h = 0, c = 0;
+		if (stbi_is_hdr(path.c_str())) {
+			// Linear light, above 1 too
+			if (float* data = stbi_loadf(path.c_str(), &w, &h, &c, 4)) {
+				const int sx = std::max(1, w / 64), sy = std::max(1, h / 64);
+				int count = 0;
+				for (int y = 0; y < h; y += sy)
+					for (int x = 0; x < w; x += sx) {
+						const float* p = data + (static_cast<size_t>(y) * w + x) * 4;
+						average += glm::vec3(p[0], p[1], p[2]);
+						count++;
+					}
+				if (count > 0) average /= static_cast<float>(count);
+				stbi_image_free(data);
+			}
+			return s_Cache[key] = average;
+		}
 		if (stbi_uc* data = stbi_load(path.c_str(), &w, &h, &c, 4)) {
 			// Up to ~64x64 samples are enough for an average
 			const int sx = std::max(1, w / 64), sy = std::max(1, h / 64);
@@ -122,13 +139,21 @@ namespace Lunex::MaterialGraph {
 			if (!n) return fallback;
 			if (n->IsReroute()) return n->Inputs.empty() ? fallback : ConstantOf(graph, n->Inputs[0], overrides, fallback, depth + 1);
 			const std::string& t = n->TypeName;
-			if (t == ValueNode || t == RGBNode || t == ColorNode || t == FloatNode) {
+			if (t == ValueNode || t == RGBNode || t == ColorNode || t == FloatNode || t == WorldNodes::RGB) {
 				auto name = n->Properties.find("Name");
 				if (overrides && name != n->Properties.end() && !name->second.empty()) {
 					auto o = overrides->find(name->second);
 					if (o != overrides->end()) return o->second;
 				}
 				return n->Value;
+			}
+			if (t == WorldNodes::EnvironmentTexture) {
+				auto path = n->Properties.find(WorldNodes::ImageProperty);
+				if (path == n->Properties.end() || path->second.empty()) return glm::vec4(0.0f);
+				t_Varies = true;
+				const Pin* tint = n->FindInput("Tint");
+				const glm::vec4 tintValue = tint ? ConstantOf(graph, *tint, overrides, glm::vec4(1.0f), depth + 1) : glm::vec4(1.0f);
+				return glm::vec4(AverageImageColor(path->second, !stbi_is_hdr(path->second.c_str())) * glm::vec3(tintValue), 1.0f);
 			}
 			if (t == ImageTexture || t == TextureNode) {
 				auto path = n->Properties.find("Path");
@@ -188,7 +213,7 @@ namespace Lunex::MaterialGraph {
 				t_Varies = before || (!zero && (colorVaries || strengthVaries));
 				return zero ? glm::vec3(0.0f) : c * s;
 			};
-			if (t == EmissionShader) return product("Color", "Strength");
+			if (t == EmissionShader || t == WorldNodes::Background) return product("Color", "Strength");
 			if (t == PrincipledBSDF) return product("Emission Color", "Emission Strength");
 			if (t == MixShader) {
 				const float f = std::clamp(constant("Fac", glm::vec4(0.5f)).x, 0.0f, 1.0f);
@@ -228,7 +253,7 @@ namespace Lunex::MaterialGraph {
 	glm::vec3 EvaluateEmission(const NodeGraph& graph, const std::unordered_map<std::string, glm::vec4>* overrides, bool& exact) {
 		t_Varies = false;
 		exact = true;
-		if (const Node* o = graph.FindNodeByType(MaterialOutput))
+		if (const Node* o = FindOutput(graph))
 			if (const Pin* surface = o->FindInput("Surface")) {
 				const glm::vec3 emission = glm::max(EmissionOf(graph, surface->PinID, overrides), glm::vec3(0.0f));
 				exact = !t_Varies;
@@ -287,14 +312,14 @@ namespace Lunex::MaterialGraph {
 
 		// Render path: sorted transparent pass for transmission / blended alpha, forward for Shader to RGB
 		std::string method = "Auto";
-		if (const Node* o = graph.FindNodeByType(MaterialOutput)) {
+		if (const Node* o = FindOutput(graph)) {
 			auto it = o->Properties.find("Render Method");
 			if (it != o->Properties.end() && !it->second.empty()) method = it->second;
 		}
 		out.Blended = gen.Transmission || method == "Blended" || (method == "Auto" && gen.PartialAlpha);
 		out.Forward = out.Blended || gen.ShaderToRGB;
 		if (gen.Transmission) {
-			if (const Node* o = graph.FindNodeByType(MaterialOutput))
+			if (const Node* o = FindOutput(graph))
 				if (const Pin* surfacePin = o->FindInput("Surface")) {
 					// Only a volume: the boundary itself casts nothing
 					const bool invisible = !graph.GetLinkInto(surfacePin->PinID);
@@ -463,6 +488,10 @@ namespace Lunex::MaterialGraph {
 		return s_Start;
 	}
 
+	float GraphTime() {
+		return std::chrono::duration<float>(std::chrono::steady_clock::now() - GraphClockStart()).count();
+	}
+
 	void GraphRuntime::RefreshParams(const NodeGraph& graph) {
 		// Refresh only when the graph changed
 		if (m_ParamsVersion != graph.GetVersion() || m_Params.empty()) {
@@ -503,8 +532,7 @@ namespace Lunex::MaterialGraph {
 				if (it != m_Compiled.NamedParams.end() && it->second < static_cast<int>(used)) outParams[it->second] = value;
 			}
 		}
-		const float time = std::chrono::duration<float>(std::chrono::steady_clock::now() - GraphClockStart()).count();
-		outParams[0] = glm::vec4(time, 0.0f, 0.0f, 0.0f);
+		outParams[0] = glm::vec4(GraphTime(), 0.0f, 0.0f, 0.0f);
 		outTextures = m_Textures;
 	}
 

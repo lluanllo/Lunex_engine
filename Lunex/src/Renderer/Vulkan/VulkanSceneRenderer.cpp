@@ -74,7 +74,7 @@ namespace Lunex {
 		// The scene at the view's size, or lower for DLSS to upscale
 		const RenderResolution res = ChooseRenderResolution(view, pathTrace);
 		vt.Resize(view.Width, view.Height, res.Width, res.Height);
-		r.Environment.Update();
+		r.Environment.Update(r);
 		if (pathTrace) r.Environment.SyncPathTracer(tracer);
 		if (!pathTrace && view.ViewID < kPreviewFirstView) tracer.ResetView(view.ViewID);
 		vkResetDescriptorPool(ctx.GetDevice(), fr.Pool, 0);

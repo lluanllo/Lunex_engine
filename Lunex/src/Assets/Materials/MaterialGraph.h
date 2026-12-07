@@ -152,6 +152,8 @@ namespace Lunex {
 		inline constexpr const char* MultiplyNode = "Material.Multiply";
 
 		const Graph::NodeRegistry& GetRegistry();
+		// The node the graph ends in: Material Output, or the World Output of a world graph (both take a Surface)
+		const Graph::Node* FindOutput(const Graph::NodeGraph& graph);
 
 		// Curve points (RGB / Vector / Float Curves), stored as "x,y;x,y" in Properties["Curve <channel>"]
 		struct CurvePoint { float X = 0.0f, Y = 0.0f; };

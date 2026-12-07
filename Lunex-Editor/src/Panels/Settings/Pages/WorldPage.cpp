@@ -8,7 +8,7 @@
 #include "Renderer/SkyboxRenderer.h"
 #include "Scene/Lighting/LightSystem.h"
 #include "Scene/World/World.h"
-#include "Scene/World/WorldNodes.h"
+#include "Assets/Materials/NodeTypes/WorldNodeTypes.h"
 
 #include <filesystem>
 

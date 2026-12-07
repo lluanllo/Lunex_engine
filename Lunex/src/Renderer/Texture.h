@@ -87,6 +87,7 @@ namespace Lunex {
 			int Width = 0;
 			int Height = 0;
 			int Channels = 0;               // channels of Pixels (1 or 4)
+			bool HighDynamicRange = false;  // .hdr / float files: Pixels hold RGBA half floats (light above 1 is kept)
 			std::vector<uint8_t> Pixels;
 			bool IsValid() const { return Width > 0 && Height > 0 && !Pixels.empty(); }
 		};

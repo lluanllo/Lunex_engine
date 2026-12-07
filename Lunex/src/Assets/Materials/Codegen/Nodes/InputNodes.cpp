@@ -3,6 +3,7 @@
 #include "Assets/Materials/Codegen/GlslGenerator.h"
 #include "Assets/Materials/MaterialGraph.h"
 #include "Assets/Materials/MaterialExpressionNodes.h"
+#include "Assets/Materials/NodeTypes/WorldNodeTypes.h"
 
 #include <cmath>
 
@@ -162,7 +163,7 @@ namespace Lunex::MaterialGraph::Codegen {
 
 	void RegisterInputNodes(NodeEmitterRegistry& registry) {
 		registry.Add({ ValueNode, FloatNode }, EmitValue);
-		registry.Add({ RGBNode, ColorNode }, EmitRGB);
+		registry.Add({ RGBNode, ColorNode, WorldNodes::RGB }, EmitRGB);
 		registry.Add({ FresnelNode }, EmitFresnel);
 		registry.Add({ LayerWeight }, EmitLayerWeight);
 		registry.Add({ TimeNode }, EmitTime);

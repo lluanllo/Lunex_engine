@@ -5,9 +5,12 @@
  * @brief The world of the open scene: a node graph (WorldNodes) that says what the sky shows
  * and the light it gives, like Blender's World.
  *
- * The graph is evaluated into a WorldDescription (sky color or HDRI, strength, rotation...,
- * the medium of its Volume) and handed to the sky renderer and to WorldVolume. Saved with the
- * scene; scenes saved before the graph existed get one built from their old sky settings.
+ * The graph is a material graph with a World Output (WorldNodeTypes): every shading node works in
+ * it. An HDRI file straight into the Background goes to the sky renderer as a file (it turns and
+ * scales it); anything else is compiled and handed to WorldSky, which the renderer bakes into its
+ * environment, with its average light as the plain background color where nothing bakes (OpenGL).
+ * The medium of its Volume goes to WorldVolume. Saved with the scene; scenes saved before the
+ * graph existed get one built from their old sky settings.
  */
 
 #include "Graph/NodeGraph.h"
@@ -23,8 +26,10 @@ namespace YAML { class Emitter; class Node; }
 
 namespace Lunex {
 
+	namespace MaterialGraph { class GraphRuntime; }
+
 	struct WorldDescription {
-		std::string HDRIPath;                 // empty: the color is the sky
+		std::string HDRIPath;                 // an HDRI file straight into the Background; empty: the graph is baked (Color = its average light)
 		glm::vec3 Color{ 0.05f };
 		float Strength = 1.0f;
 		float Rotation = 0.0f;                // degrees
@@ -72,14 +77,19 @@ namespace Lunex {
 		void FromSkyboxSettings(bool enabled, const std::string& hdri, const glm::vec3& color, float intensity,
 			float rotation, const glm::vec3& tint, float blur);
 
+		~World();
+
 	private:
 		World();
 		Graph::Node* EnsureBackground();
+		// The graph compiled for the renderer to bake (WorldSky)
+		void PublishSky();
 
 		std::shared_ptr<Graph::NodeGraph> m_Graph;
 		bool m_Enabled = true;
 		uint64_t m_AppliedVersion = 0;
 		std::string m_AppliedHDRI;
+		std::unique_ptr<MaterialGraph::GraphRuntime> m_SkyRuntime;
 	};
 
 }

@@ -5,6 +5,7 @@
 #include "MaterialExpressionNodes.h"
 #include "NodeTypes/NodeTypes.h"
 #include "NodeTypes/NodeTypeHelpers.h"
+#include "NodeTypes/WorldNodeTypes.h"
 #include "Renderer/Texture.h"
 
 #include <filesystem>
@@ -19,6 +20,10 @@ namespace Lunex::MaterialGraph {
 	using NodeTypes::Prop;
 
 	std::string GuessColorSpace(const std::string& path) {
+		// HDR files store linear light
+		std::string ext = std::filesystem::path(path).extension().string();
+		for (char& c : ext) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+		if (ext == ".hdr" || ext == ".exr") return "Linear Rec.709";
 		std::string stem = std::filesystem::path(path).stem().string();
 		for (char& c : stem) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
 		for (char& c : stem) if (c == '-' || c == '.' || c == ' ') c = '_';
@@ -36,6 +41,11 @@ namespace Lunex::MaterialGraph {
 	// ============================================================================
 	// REGISTRY
 	// ============================================================================
+
+	const Node* FindOutput(const NodeGraph& graph) {
+		if (const Node* material = graph.FindNodeByType(MaterialOutput)) return material;
+		return graph.FindNodeByType(WorldNodes::Output);
+	}
 
 	const NodeRegistry& GetRegistry() {
 		static NodeRegistry registry = [] {

@@ -39,5 +39,6 @@ namespace Lunex::MaterialGraph::Codegen {
 	void RegisterVectorNodes(NodeEmitterRegistry& registry);
 	void RegisterConverterNodes(NodeEmitterRegistry& registry);
 	void RegisterCustomNodes(NodeEmitterRegistry& registry);
+	void RegisterWorldNodes(NodeEmitterRegistry& registry);
 
 }

@@ -80,6 +80,8 @@ namespace Lunex {
 		// Every node of `graph` in one function: `vec4 lnx_preview(int target)`, target = index in `order`
 		CompiledGraph CompilePreviews(const Graph::NodeGraph& graph, std::vector<Graph::ID>& order);
 		uint32_t SlotForTexture(int index);
+		// Seconds on the clock of the graphs (u_GraphParams[0].x, what the Time node reads)
+		float GraphTime();
 		// Current value of a parameter (socket default, Value/RGB node, ramp stop, curve point)
 		glm::vec4 EvaluateParam(const Graph::NodeGraph& graph, const ParamRef& ref);
 

@@ -1,8 +1,11 @@
 #include "stpch.h"
 #include "World.h"
-#include "WorldNodes.h"
 
+#include "Assets/Materials/MaterialGraph.h"
+#include "Assets/Materials/MaterialGraphCompiler.h"
+#include "Assets/Materials/NodeTypes/WorldNodeTypes.h"
 #include "Renderer/SkyboxRenderer.h"
+#include "Renderer/WorldSky.h"
 #include "Serialization/YamlMath.h"
 #include "Log/Log.h"
 
@@ -19,9 +22,11 @@ namespace Lunex {
 		return world;
 	}
 
-	World::World() : m_Graph(std::make_shared<Graph::NodeGraph>(&WorldNodes::Registry())) {
+	World::World() : m_Graph(std::make_shared<Graph::NodeGraph>(&WorldNodes::Registry())), m_SkyRuntime(std::make_unique<MaterialGraph::GraphRuntime>()) {
 		Reset();
 	}
+
+	World::~World() = default;
 
 	void World::SetEnabled(bool enabled) {
 		m_Enabled = enabled;
@@ -67,12 +72,21 @@ namespace Lunex {
 	}
 
 	namespace {
+		bool IsRGB(const Node* node) {
+			return node && (node->TypeName == WorldNodes::RGB || node->TypeName == MaterialGraph::RGBNode);
+		}
+
 		// A color input: its own value, or the RGB node plugged into it
 		glm::vec3 ColorOf(const Graph::NodeGraph& graph, const Node& node, const char* name, const glm::vec3& fallback) {
 			const Pin* pin = node.FindInput(name);
 			if (!pin) return fallback;
 			const Node* source = graph.GetSource(pin->PinID).first;
-			return source && source->TypeName == WorldNodes::RGB ? glm::vec3(source->Value) : glm::vec3(pin->DefaultValue);
+			return IsRGB(source) ? glm::vec3(source->Value) : glm::vec3(pin->DefaultValue);
+		}
+
+		bool Linked(const Graph::NodeGraph& graph, const Node& node, const char* name) {
+			const Pin* pin = node.FindInput(name);
+			return pin && graph.GetSource(pin->PinID).first;
 		}
 
 		float FloatOf(const Node& node, const char* name, float fallback) {
@@ -101,32 +115,29 @@ namespace Lunex {
 		WorldDescription world;
 		World& self = const_cast<World&>(*this);
 		if (const std::optional<FogParams> fog = EvaluateFog()) world.Volume = VolumeMedium::FromFog(*fog);
-		const Node* background = self.FindBackground();
-		if (!background || background->TypeName != WorldNodes::Background) {
-			world.Color = glm::vec3(0.0f);   // nothing into the Surface: black, as in Blender
-			return world;
-		}
-		const Pin* color = background->FindInput("Color");
-		const Pin* strength = background->FindInput("Strength");
-		world.Strength = strength ? strength->DefaultValue.x : 1.0f;
-		world.Color = glm::vec3(color->DefaultValue);
 
-		const auto [source, sourcePin] = m_Graph->GetSource(color->PinID);
-		if (!source) return world;
-		if (source->TypeName == WorldNodes::RGB) {
-			world.Color = glm::vec3(source->Value);
-		}
-		else if (source->TypeName == WorldNodes::EnvironmentTexture) {
-			auto image = source->Properties.find(WorldNodes::ImageProperty);
-			world.HDRIPath = image != source->Properties.end() ? image->second : std::string();
-			world.Rotation = WorldNodes::GetFloat(*source, WorldNodes::RotationProperty);
-			world.Blur = WorldNodes::GetFloat(*source, WorldNodes::BlurProperty);
-			if (const Pin* tint = source->FindInput("Tint")) {
-				world.Tint = glm::vec3(tint->DefaultValue);
-				const Node* tintSource = m_Graph->GetSource(tint->PinID).first;
-				if (tintSource && tintSource->TypeName == WorldNodes::RGB) world.Tint = glm::vec3(tintSource->Value);
+		// An HDRI file straight into the Background (nothing driving its direction, tint or strength):
+		// the sky renderer loads the file at its full size and turns and scales it itself
+		const Node* background = self.FindBackground();
+		const Node* environment = self.FindEnvironmentTexture();
+		if (background && environment && !Linked(*m_Graph, *background, "Strength") && !Linked(*m_Graph, *environment, "Vector")) {
+			const Pin* tint = environment->FindInput("Tint");
+			const Node* tintSource = tint ? m_Graph->GetSource(tint->PinID).first : nullptr;
+			auto image = environment->Properties.find(WorldNodes::ImageProperty);
+			if ((!tintSource || IsRGB(tintSource)) && image != environment->Properties.end() && !image->second.empty()) {
+				world.HDRIPath = image->second;
+				world.Strength = FloatOf(*background, "Strength", 1.0f);
+				world.Rotation = WorldNodes::GetFloat(*environment, WorldNodes::RotationProperty);
+				world.Blur = WorldNodes::GetFloat(*environment, WorldNodes::BlurProperty);
+				world.Tint = ColorOf(*m_Graph, *environment, "Tint", glm::vec3(1.0f));
+				return world;
 			}
 		}
+		// Anything else is baked from the graph; where nothing bakes, its average light is the color
+		// (nothing into the Surface: black, as in Blender)
+		bool exact = true;
+		world.Color = MaterialGraph::EvaluateEmission(*m_Graph, nullptr, exact);
+		world.Strength = 1.0f;
 		return world;
 	}
 
@@ -134,11 +145,32 @@ namespace Lunex {
 		if (m_Graph->GetVersion() != m_AppliedVersion) Apply();
 	}
 
+	void World::PublishSky() {
+		m_SkyRuntime->Update(*m_Graph);
+		const MaterialGraph::CompiledGraph& compiled = m_SkyRuntime->GetCompiled();
+		if (!compiled.IsValid()) {
+			for (const auto& error : compiled.Errors) LNX_LOG_WARN("World: {0}", error);
+			WorldSky::Clear();
+			return;
+		}
+		SkyGraph sky;
+		sky.Code = compiled.Code;
+		sky.CodeHash = compiled.CodeHash;
+		sky.Animated = compiled.UsesTime;
+		m_SkyRuntime->GatherData(*m_Graph, nullptr, sky.Params, sky.Textures);
+		WorldSky::Set(std::move(sky));
+	}
+
 	void World::Apply() {
 		m_AppliedVersion = m_Graph->GetVersion();
 		const WorldDescription world = Evaluate();
 		SkyboxRenderer::SetEnabled(m_Enabled);
 		WorldVolume::Set(world.Volume);
+		// The compiled graph goes along whenever the file alone does not say the whole sky (tint, blur):
+		// renderers that bake prefer it, the others draw the file with its tint and blur
+		const bool fileSaysAll = !world.HDRIPath.empty() && world.Tint == glm::vec3(1.0f) && world.Blur <= 0.0f;
+		if (fileSaysAll) WorldSky::Clear();
+		else PublishSky();
 		if (world.HDRIPath != m_AppliedHDRI || (!world.HDRIPath.empty() && !SkyboxRenderer::HasEnvironmentLoaded())) {
 			m_AppliedHDRI = world.HDRIPath;
 			if (world.HDRIPath.empty()) SkyboxRenderer::LoadHDRI("");
