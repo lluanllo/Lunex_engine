@@ -6,6 +6,11 @@
 #include "Renderer/PostProcess/PostProcessRenderer.h"
 #include "Renderer/Vulkan/VulkanPathTracer.h"
 #include "Renderer/Vulkan/VulkanSceneRenderer.h"
+#include "Renderer/Shadows/ShadowSystem.h"
+#include "RHI/RHI.h"
+#include "RHI/RHITexture.h"
+#include "Core/FrameProfiler.h"
+#include "Scene/Camera/EditorCamera.h"
 #include "Scene/Components.h"
 #include "Scene/Entity.h"
 #include "Scene/Scene.h"
@@ -81,6 +86,21 @@ namespace Lunex {
 		return m_Active;
 	}
 
+	namespace {
+		bool IsVulkan() { return RHI::GetCurrentAPI() == RHI::GraphicsAPI::Vulkan; }
+
+		// OpenGL: the GPU sections of the frame (FrameProfiler) and their columns
+		struct GLSection { const char* Name; const char* Column; };
+		constexpr GLSection kGLSections[] = {
+			{ "Shadow maps", "shadows" }, { "Geometry (G-Buffer)", "geometry" }, { "Lighting", "lighting" },
+			{ "Sky, sprites, particles", "sky" }, { "Transparent / forward", "forward" }, { "Post-processing", "post" },
+		};
+	}
+
+	bool RenderBenchmark::Applies() const {
+		return m_Active && m_Delay == 0 && m_Current < m_Tests.size();
+	}
+
 	void RenderBenchmark::StartTest() {
 		const Test& t = m_Tests[m_Current];
 		if (OnStop) OnStop();
@@ -94,13 +114,21 @@ namespace Lunex {
 		for (const auto& [name, value] : t.Config) if (!SetPathTracerField(config, name, value)) LNX_LOG_ERROR("Benchmark: unknown setting {0}", name);
 		pp.PathTracer = config;
 		if (OnOpenScene) OnOpenScene(t.Scene);
-		if (t.Play && OnPlay) OnPlay();
+		// OpenGL draws Play through the game's camera: simulated instead, through the editor camera
+		if (t.Play && t.Raster && !IsVulkan() && OnSimulate) OnSimulate();
+		else if (t.Play && OnPlay) OnPlay();
 		m_Frame = 0;
 		m_Frozen = m_Taking = false;
 		m_Started = false;
 		m_Settle = 45;          // nothing moves: new materials compile, BVH is built and compacted
 		m_Origin.clear();
 		m_OriginRotation.clear();
+		if (t.Raster && !IsVulkan()) {
+			m_Csv = "frame,frozen,total_ms,cpu_ms,draws,shadow_draws,triangles";
+			for (const GLSection& s : kGLSections) m_Csv += std::string(",") + s.Column + "_ms";
+			m_Csv += "\n";
+			return;
+		}
 		if (t.Raster) {
 			m_Csv = "frame,frozen,total_ms,cpu_ms,draws,shadow_draws,graph_draws,transparent_draws,triangles,culled,meshes,lights";
 			for (uint32_t i = 0; i < VulkanSceneRenderer::Statistics::kPassGroups; i++) m_Csv += std::string(",") + VulkanSceneRenderer::PassName(i) + "_ms";
@@ -131,7 +159,8 @@ namespace Lunex {
 		const int measured = m_Frame - t.Warmup;
 		if (m_Linger == 0 && std::find(t.Capture.begin(), t.Capture.end(), measured) != t.Capture.end()) {
 			const std::string path = (m_Output / (t.Name + "_" + std::to_string(measured) + ".hdr16")).string();
-			if (t.Raster) VulkanSceneRenderer::Get().CaptureView(path);
+			if (t.Raster && !IsVulkan()) m_PendingCapture = path;
+			else if (t.Raster) VulkanSceneRenderer::Get().CaptureView(path);
 			else VulkanSceneRenderer::Get().CapturePathTracer(path);
 		}
 		return m_Dt;
@@ -171,7 +200,24 @@ namespace Lunex {
 		view.Selected.clear();
 	}
 
+	void RenderBenchmark::OverrideCamera(EditorCamera& camera) const {
+		if (!Applies()) return;
+		const Test& t = m_Tests[m_Current];
+		const glm::vec3 offset = t.Velocity * (static_cast<float>(m_Frame) * m_Dt);
+		camera.SetFieldOfView(t.Fov);
+		camera.SetViewportSize(static_cast<float>(m_Width), static_cast<float>(m_Height));
+		camera.SetFromTransform(t.Eye + offset, t.Target - t.Eye);
+	}
+
+	void RenderBenchmark::OverrideViewportSize(glm::vec2& size) const {
+		if (Applies()) size = glm::vec2(static_cast<float>(m_Width), static_cast<float>(m_Height));
+	}
+
 	void RenderBenchmark::EndFrame() {
+		if (!m_PendingCapture.empty()) {
+			if (OnCaptureView) OnCaptureView(m_PendingCapture);
+			m_PendingCapture.clear();
+		}
 		if (!m_Active || m_Delay > 0 || m_Settle > 0 || !m_Started || m_Current >= m_Tests.size()) return;
 		const Test& t = m_Tests[m_Current];
 		// The last images are written a few frames later
@@ -200,6 +246,7 @@ namespace Lunex {
 	}
 
 	void RenderBenchmark::RecordFrame(const Test& t, int measured) {
+		if (t.Raster && !IsVulkan()) { RecordOpenGLFrame(measured); return; }
 		const auto& s = VulkanSceneRenderer::Get().GetStats();
 		char line[768];
 		if (t.Raster) {
@@ -220,6 +267,38 @@ namespace Lunex {
 		m_Csv += "," + std::to_string(p.MoreSamples);
 		if (std::getenv("LUNEX_PT_CLOCK")) for (const uint32_t ticks : p.Ticks) m_Csv += "," + std::to_string(ticks);
 		m_Csv += "\n";
+	}
+
+	void RenderBenchmark::RecordOpenGLFrame(int measured) {
+		// Smoothed by the profiler, a few frames late: the medians of a test are what counts
+		float gpu = 0.0f, cpu = 0.0f;
+		float section[std::size(kGLSections)] = {};
+		for (const FrameProfiler::Section& s : FrameProfiler::GetSections()) {
+			if (s.Depth == 0) cpu += s.CpuMs;
+			if (s.GpuMs < 0.0f) continue;
+			gpu += s.GpuMs;
+			for (size_t i = 0; i < std::size(kGLSections); i++) if (s.Name == kGLSections[i].Name) section[i] += s.GpuMs;
+		}
+		const FrameProfiler::RenderCounters& c = FrameProfiler::GetRenderCounters();
+		char line[256];
+		snprintf(line, sizeof(line), "%d,0,%.4f,%.4f,%u,%u,%llu", measured, gpu, cpu, c.GeometryDrawCalls, ShadowSystem::Get().GetStatistics().ShadowDrawCalls,
+			static_cast<unsigned long long>(c.Triangles));
+		m_Csv += line;
+		for (const float ms : section) { snprintf(line, sizeof(line), ",%.4f", ms); m_Csv += line; }
+		m_Csv += "\n";
+	}
+
+	bool RenderBenchmark::WriteImage(const std::filesystem::path& path, const RHI::RHITexture2D& image) {
+		if (image.GetFormat() != RHI::TextureFormat::RGBA16F) return false;
+		const uint32_t w = image.GetWidth(), h = image.GetHeight();
+		std::vector<uint8_t> pixels(static_cast<size_t>(w) * h * 8);
+		image.GetData(pixels.data(), pixels.size());
+		std::ofstream out(path, std::ios::binary);
+		out.write("PTIM", 4);
+		out.write(reinterpret_cast<const char*>(&w), 4);
+		out.write(reinterpret_cast<const char*>(&h), 4);
+		out.write(reinterpret_cast<const char*>(pixels.data()), static_cast<std::streamsize>(pixels.size()));
+		return static_cast<bool>(out);
 	}
 
 	void RenderBenchmark::FinishTest() {
