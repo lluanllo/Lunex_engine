@@ -23,6 +23,7 @@ struct ShadowLightData {
 	mat4 ViewProjection[6];
 	vec4 ShadowParams;
 	vec4 ShadowParams2;
+	vec4 FaceRect[6];     // point lights: the tile of each face (uv offset xy, uv scale z, atlas layer w)
 };
 
 layout(std140, binding = 7) uniform ShadowData {
@@ -63,9 +64,10 @@ float ShadowNoise(vec2 p) {
 // Hard: one hardware-filtered tap (2x2 bilinear compare).
 // Soft: 16-tap Poisson disk rotated per pixel - the random rotation turns the
 // stepped "layers" of a fixed kernel into fine noise that reads as a smooth penumbra.
-float SampleShadowPCF(float layer, vec2 uv, float compareDepth, float radius, float resolution) {
+// The taps stay inside `bounds` (min xy, max xy): a tile does not read its neighbours
+float SampleShadowPCFIn(float layer, vec2 uv, float compareDepth, float radius, float resolution, vec4 bounds) {
 	if (u_ShadowFilterMode == 0 || radius <= 0.0) {
-		return texture(u_ShadowAtlas, vec4(uv, layer, compareDepth));
+		return texture(u_ShadowAtlas, vec4(clamp(uv, bounds.xy, bounds.zw), layer, compareDepth));
 	}
 	float texelSize = 1.0 / resolution;
 	float angle = ShadowNoise(gl_FragCoord.xy) * 6.2831853;
@@ -74,9 +76,13 @@ float SampleShadowPCF(float layer, vec2 uv, float compareDepth, float radius, fl
 	float shadow = 0.0;
 	for (int i = 0; i < 16; i++) {
 		vec2 offset = rot * poissonDisk[i] * radius * texelSize;
-		shadow += texture(u_ShadowAtlas, vec4(uv + offset, layer, compareDepth));
+		shadow += texture(u_ShadowAtlas, vec4(clamp(uv + offset, bounds.xy, bounds.zw), layer, compareDepth));
 	}
 	return shadow / 16.0;
+}
+
+float SampleShadowPCF(float layer, vec2 uv, float compareDepth, float radius, float resolution) {
+	return SampleShadowPCFIn(layer, uv, compareDepth, radius, resolution, vec4(0.0, 0.0, 1.0, 1.0));
 }
 
 // Find the shadow entry owned by the light at 'lightIndex' (ShadowParams2.z = light index)
@@ -240,7 +246,6 @@ float CalculatePointShadow(int shadowIndex, vec3 fragPos, vec3 normal, vec3 ligh
 	if (shadowIndex < 0 || shadowIndex >= u_NumShadowLights) return 1.0;
 	
 	ShadowLightData sd = u_Shadows[shadowIndex];
-	float firstLayer = sd.ShadowParams.z;
 	float bias = sd.ShadowParams.x;
 	float normalBias = sd.ShadowParams.y;
 	float lightRange = sd.ShadowParams2.x;
@@ -278,7 +283,11 @@ float CalculatePointShadow(int shadowIndex, vec3 fragPos, vec3 normal, vec3 ligh
 	float adaptiveBias = bias * mix(0.2, 1.5, currentDist / lightRange);
 	float compareDepth = clamp(normalizedDist - adaptiveBias, 0.0, 1.0);
 	
-	float layer = firstLayer + float(face);
+	// The face's tile of the atlas (half a texel in from its edges: the bilinear compare reads 2x2)
+	vec4 rect = sd.FaceRect[face];
+	vec2 uv = rect.xy + projCoords.xy * rect.z;
+	float inset = 0.5 / resolution;
+	vec4 bounds = vec4(rect.xy + inset, rect.xy + rect.z - inset);
 	float pointPCFRadius = max(0.5, 1.0 * (1.0 - currentDist / lightRange));
-	return SampleShadowPCF(layer, projCoords.xy, compareDepth, pointPCFRadius, resolution);
+	return SampleShadowPCFIn(rect.w, uv, compareDepth, pointPCFRadius, resolution, bounds);
 }

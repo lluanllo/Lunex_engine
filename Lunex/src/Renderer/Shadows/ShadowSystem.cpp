@@ -46,6 +46,10 @@ namespace Lunex {
 		m_AtlasResolution = std::max({ m_Config.DirectionalResolution,
 								  m_Config.SpotResolution,
 								  m_Config.PointResolution });
+		// Point light faces: tiles of PointResolution (a power of two that divides the layers)
+		m_PointTileSize = m_AtlasResolution;
+		while (m_PointTileSize / 2 >= std::max(m_Config.PointResolution, 64u)) m_PointTileSize /= 2;
+		m_PointTiles.Invalidate();
 
 		// ---- Create depth texture array (atlas) via RHI ----
 		m_AtlasDepthTexture = RHI::RHITexture2DArray::Create(
@@ -98,6 +102,7 @@ namespace Lunex {
 		m_AtlasMaxLayers = newCapacity;
 		m_LayerOccupancy.assign(m_AtlasMaxLayers, false);
 		for (auto& valid : m_CascadeCacheValid) valid = false;   // contents are gone
+		m_PointTiles.Invalidate();
 		LNX_LOG_INFO("ShadowSystem: atlas grown to {0} layers", m_AtlasMaxLayers);
 	}
 
@@ -246,6 +251,7 @@ namespace Lunex {
 		LNX_PROFILE_FUNCTION();
 
 		m_Stats = {};
+		m_ViewFrustum = ViewFrustum::FromViewProjection(cameraProj * cameraView);
 
 		// 1. Collect lights that cast shadows
 		CollectShadowCasters(cameraPos);
@@ -324,6 +330,9 @@ namespace Lunex {
 			default:
 				continue;
 			}
+			// A light whose reach is out of view lights nothing that is seen (range 0: it reaches everywhere)
+			if (info.Type != ShadowType::Directional_CSM && info.Range > 0.0f && !m_ViewFrustum.IntersectsSphere(info.Position, info.Range))
+				continue;
 
 			m_ShadowCasters.push_back(info);
 		}
@@ -343,21 +352,25 @@ namespace Lunex {
 	// ========================================================================
 
 	void ShadowSystem::AllocateAtlasLayers() {
-		// Grow the atlas first if this frame needs more layers than allocated
-		uint32_t needed = 0;
+		// Sun cascades and spot lights take whole layers; point light faces are tiles packed in the layers after them
+		const uint32_t perRow = std::max(1u, m_AtlasResolution / m_PointTileSize);
+		const uint32_t tilesPerLayer = perRow * perRow;
+		uint32_t wholeLayers = 0, pointFaces = 0;
 		for (const auto& caster : m_ShadowCasters) {
 			switch (caster.Type) {
-				case ShadowType::Directional_CSM: needed += m_Config.CSMCascadeCount; break;
-				case ShadowType::Spot: needed += 1; break;
-				case ShadowType::Point_Cubemap: needed += 6; break;
+				case ShadowType::Directional_CSM: wholeLayers += m_Config.CSMCascadeCount; break;
+				case ShadowType::Spot: wholeLayers += 1; break;
+				case ShadowType::Point_Cubemap: pointFaces += 6; break;
 				default: break;
 			}
 		}
-		EnsureAtlasCapacity(needed);
+		// Grow the atlas first if this frame needs more layers than allocated
+		EnsureAtlasCapacity(wholeLayers + (pointFaces + tilesPerLayer - 1) / tilesPerLayer);
 
 		int nextLayer = 0;
 
 		for (auto& caster : m_ShadowCasters) {
+			if (caster.Type == ShadowType::Point_Cubemap) continue;
 			switch (caster.Type) {
 			case ShadowType::Directional_CSM:
 				caster.LayerCount = m_Config.CSMCascadeCount;
@@ -366,10 +379,6 @@ namespace Lunex {
 			case ShadowType::Spot:
 				caster.LayerCount = 1;
 				caster.NumMatrices = 1;
-				break;
-			case ShadowType::Point_Cubemap:
-				caster.LayerCount = 6;
-				caster.NumMatrices = 6;
 				break;
 			default:
 				caster.LayerCount = 0;
@@ -386,6 +395,24 @@ namespace Lunex {
 				m_LayerOccupancy[nextLayer + j] = true;
 			}
 			nextLayer += caster.LayerCount;
+		}
+
+		const float scale = static_cast<float>(m_PointTileSize) / static_cast<float>(m_AtlasResolution);
+		uint32_t tile = 0;
+		for (auto& caster : m_ShadowCasters) {
+			if (caster.Type != ShadowType::Point_Cubemap) continue;
+			caster.LayerCount = 0;
+			caster.NumMatrices = 6;
+			if (nextLayer + (tile + 5) / tilesPerLayer >= m_AtlasMaxLayers) {
+				caster.AtlasFirstLayer = -1;
+				continue;
+			}
+			for (int f = 0; f < 6; ++f, ++tile) {
+				const uint32_t layer = nextLayer + tile / tilesPerLayer, cell = tile % tilesPerLayer;
+				caster.FaceRect[f] = glm::vec4((cell % perRow) * scale, (cell / perRow) * scale, scale, static_cast<float>(layer));
+				m_LayerOccupancy[layer] = true;
+			}
+			caster.AtlasFirstLayer = static_cast<int>(caster.FaceRect[0].w);
 		}
 	}
 
@@ -441,7 +468,7 @@ namespace Lunex {
 			case ShadowType::Point_Cubemap: {
 				float nearPlane = 0.05f;
 				// Slightly wider than 90 degrees: no seams between the faces
-				glm::mat4 proj = glm::perspective(2.0f * std::atan(1.0f + 16.0f / static_cast<float>(std::max(m_AtlasResolution, 64u))), 1.0f, nearPlane, caster.Range);
+				glm::mat4 proj = glm::perspective(2.0f * std::atan(1.0f + 16.0f / static_cast<float>(std::max(m_PointTileSize, 64u))), 1.0f, nearPlane, caster.Range);
 
 				struct FaceDir { glm::vec3 target; glm::vec3 up; };
 				FaceDir faces[6] = {
@@ -460,6 +487,7 @@ namespace Lunex {
 						faces[f].up
 					);
 					caster.ViewProjections[f] = proj * view;
+					caster.FaceVisible[f] = ShadowTileReachesView(m_ViewFrustum, caster.ViewProjections[f], caster.Position);
 				}
 				break;
 			}
@@ -533,38 +561,13 @@ namespace Lunex {
 		}
 		struct TintLayer { glm::mat4 VP; int Layer; };
 		std::vector<TintLayer> tintLayers;
+		GatherCasters(scene);
 
 		for (auto& caster : m_ShadowCasters) {
 			if (caster.AtlasFirstLayer < 0) continue;
 
-			if (caster.Type == ShadowType::Point_Cubemap) {
-				// Point light: render 6 faces with linear depth shader
-				m_DepthPointShader->Bind();
-
-				for (int face = 0; face < 6; ++face) {
-					int layer = caster.AtlasFirstLayer + face;
-
-					cmd->AttachDepthTextureLayer(fboHandle, texHandle, layer);
-					cmd->SetViewport(0.0f, 0.0f, static_cast<float>(res), static_cast<float>(res));
-					cmd->ClearDepthOnly();
-
-					// Disable face culling for point shadows
-					cmd->SetCullMode(RHI::CullMode::None);
-
-					// Polygon offset for bias
-					cmd->SetPolygonOffset(true, caster.Bias * 4.0f, caster.Bias * 4.0f);
-
-					// Set UBO data for this face
-					m_DepthUBOData.LightVP = caster.ViewProjections[face];
-					m_DepthUBOData.LightPosAndRange = glm::vec4(caster.Position, caster.Range);
-					RenderShadowCasters(scene, caster.ViewProjections[face], true, false, caster.Owner);
-
-					cmd->SetPolygonOffset(false);
-					m_Stats.PointFacesRendered++;
-				}
-				m_Stats.ShadowMapsRendered++;
-			}
-			else {
+			if (caster.Type == ShadowType::Point_Cubemap) continue;   // RenderPointTiles
+			{
 				// Directional / Spot: standard depth shader
 				m_DepthShader->Bind();
 
@@ -604,7 +607,7 @@ namespace Lunex {
 					cmd->SetPolygonOffset(true, caster.Bias * 2.0f, caster.Bias * 2.0f);
 
 					m_DepthUBOData.LightVP = caster.ViewProjections[m];
-					RenderShadowCasters(scene, caster.ViewProjections[m], false, false, caster.Type == ShadowType::Spot ? caster.Owner : 0xFFFFFFFFu);
+					RenderShadowCasters(caster.ViewProjections[m], false, false, caster.Type == ShadowType::Spot ? caster.Owner : 0xFFFFFFFFu);
 
 					cmd->SetPolygonOffset(false);
 					if (m_TintCastersPresent) tintLayers.push_back({ caster.ViewProjections[m], layer });
@@ -620,8 +623,10 @@ namespace Lunex {
 			}
 		}
 
+		RenderPointTiles();
+
 		// Tinted shadows of transmissive casters (raw GL: OpenGL renderer only)
-		for (const auto& t : tintLayers) RenderTintLayer(scene, t.VP, t.Layer);
+		for (const auto& t : tintLayers) RenderTintLayer(t.VP, t.Layer);
 		if (!tintLayers.empty()) {
 			cmd->BindFramebufferByHandle(fboHandle);
 			glColorMask(GL_FALSE, GL_FALSE, GL_FALSE, GL_FALSE);   // what the command list expects
@@ -665,63 +670,143 @@ namespace Lunex {
 		return runtime->GetCompiled().ShadowTint;
 	}
 
-	void ShadowSystem::RenderShadowCasters(Scene* scene, const glm::mat4& lightVP, bool cullNearPlane, bool tinted, uint32_t ignoredEntity) {
-		auto* cmd = RHI::GetImmediateCommandList();
-		ViewFrustum frustum = ViewFrustum::FromViewProjection(lightVP);
-
+	void ShadowSystem::GatherCasters(Scene* scene) {
+		using H = ShadowTileCache;
+		m_Casters.clear();
 		auto view = scene->GetAllEntitiesWith<TransformComponent, MeshComponent>();
 		for (auto entityID : view) {
-			if (static_cast<uint32_t>(entityID) == ignoredEntity) continue;
 			Entity entity{ entityID, scene };
 			auto& mesh = entity.GetComponent<MeshComponent>();
 			if (!mesh.MeshModel) continue;
+			const glm::mat4 world = scene->GetWorldTransform(entity);
 			// Transmissive (glass) casters: tinted layers on OpenGL, no opaque shadow anywhere
 			const glm::vec3 tint = m_TintShader ? ShadowTintOf(entity) : glm::vec3(0.0f);
-			const bool transmissive = tint.x + tint.y + tint.z > 0.003f;
-			if (transmissive != tinted) continue;
-			m_DepthUBOData.Tint = glm::vec4(tint, 1.0f);
-
-			glm::mat4 worldTransform = scene->GetWorldTransform(entity);
-			bool uploaded = false;
-
 			// Animated meshes cast shadows with their current pose
 			const std::vector<glm::mat4>* bones = nullptr;
 			if (mesh.MeshModel->IsSkinned() && entity.HasComponent<AnimatorComponent>()) {
 				auto& animator = entity.GetComponent<AnimatorComponent>();
 				if (!animator.BoneMatrices.empty()) bones = &animator.BoneMatrices;
 			}
-
 			for (const auto& submesh : mesh.MeshModel->GetMeshes()) {
-				auto va = submesh->GetVertexArray();
+				VertexArray* va = submesh->GetVertexArray().get();
 				if (!va) continue;
-
-				glm::vec3 wMin, wMax;
-				Mesh::TransformAABB(worldTransform, submesh->GetAABBMin(), submesh->GetAABBMax(), wMin, wMax);
-				bool visible = true;
-				for (int p = 0; p < 6 && visible && !submesh->IsSkinned(); ++p) {
-					if (!cullNearPlane && p == ViewFrustum::Near) continue;
-					const auto& plane = frustum.Planes[p];
-					glm::vec3 positive(
-						plane.Normal.x >= 0.0f ? wMax.x : wMin.x,
-						plane.Normal.y >= 0.0f ? wMax.y : wMin.y,
-						plane.Normal.z >= 0.0f ? wMax.z : wMin.z);
-					if (plane.DistanceToPoint(positive) < 0.0f) visible = false;
+				Caster c;
+				c.Geometry = va;
+				c.IndexCount = static_cast<uint32_t>(submesh->GetIndices().size());
+				c.Model = world;
+				Mesh::TransformAABB(world, submesh->GetAABBMin(), submesh->GetAABBMax(), c.Min, c.Max);
+				c.Skinned = submesh->IsSkinned();
+				if (c.Skinned) {
+					// The bounds are of the rest pose: a moving pose reaches a little further
+					const glm::vec3 grow = (c.Max - c.Min) * 0.25f + glm::vec3(0.25f);
+					c.Min -= grow;
+					c.Max += grow;
 				}
-				if (!visible) { m_Stats.ShadowCulled++; continue; }
-
-				// Upload per-object UBO lazily (only if at least one submesh is visible)
-				if (!uploaded) {
-					m_DepthUBOData.Model = worldTransform;
-					m_DepthUBOData.Skinned = SkinningBuffer::Upload(bones);
-					m_DepthShaderUBO->SetData(&m_DepthUBOData, sizeof(DepthShaderUBOData));
-					uploaded = true;
+				c.Center = (c.Min + c.Max) * 0.5f;
+				c.Radius = glm::length(c.Max - c.Min) * 0.5f;
+				c.Entity = static_cast<uint32_t>(entityID);
+				c.Bones = bones;
+				c.Tint = tint;
+				c.Identity = H::Mix(H::Mix(H::kSeed, c.Entity), reinterpret_cast<uint64_t>(submesh.get()));
+				if (!(c.Skinned && bones)) {
+					uint64_t h = H::Mix(H::Mix(H::kSeed, reinterpret_cast<uint64_t>(va)), c.IndexCount);
+					h = H::Mix(H::Mix(h, submesh->GetVertexVersion()), submesh->GetIndexVersion());
+					c.Signature = H::MixBytes(h, &world, sizeof(glm::mat4)) | 1;
 				}
-
-				va->Bind();
-				cmd->DrawIndexed(static_cast<uint32_t>(submesh->GetIndices().size()));
-				m_Stats.ShadowDrawCalls++;
+				m_Casters.push_back(c);
 			}
 		}
+	}
+
+	void ShadowSystem::DrawCaster(const Caster& c) {
+		m_DepthUBOData.Model = c.Model;
+		m_DepthUBOData.Tint = glm::vec4(c.Tint, 1.0f);
+		m_DepthUBOData.Skinned = SkinningBuffer::Upload(c.Bones);
+		m_DepthShaderUBO->SetData(&m_DepthUBOData, sizeof(DepthShaderUBOData));
+		c.Geometry->Bind();
+		RHI::GetImmediateCommandList()->DrawIndexed(c.IndexCount);
+		m_Stats.ShadowDrawCalls++;
+	}
+
+	void ShadowSystem::RenderShadowCasters(const glm::mat4& lightVP, bool cullNearPlane, bool tinted, uint32_t ignoredEntity) {
+		ViewFrustum frustum = ViewFrustum::FromViewProjection(lightVP);
+		for (const Caster& c : m_Casters) {
+			if (c.Entity == ignoredEntity) continue;
+			const bool transmissive = c.Tint.x + c.Tint.y + c.Tint.z > 0.003f;
+			if (transmissive != tinted) continue;
+			bool visible = true;
+			for (int p = 0; p < 6 && visible; ++p) {
+				if (!cullNearPlane && p == ViewFrustum::Near) continue;
+				const auto& plane = frustum.Planes[p];
+				glm::vec3 positive(
+					plane.Normal.x >= 0.0f ? c.Max.x : c.Min.x,
+					plane.Normal.y >= 0.0f ? c.Max.y : c.Min.y,
+					plane.Normal.z >= 0.0f ? c.Max.z : c.Min.z);
+				if (plane.DistanceToPoint(positive) < 0.0f) visible = false;
+			}
+			if (!visible) { m_Stats.ShadowCulled++; continue; }
+			DrawCaster(c);
+		}
+	}
+
+	void ShadowSystem::RenderPointTiles() {
+		using H = ShadowTileCache;
+		// The faces of the point lights, as tiles
+		struct Face { const ShadowCasterInfo* Light; int Index; };
+		std::vector<ShadowTileKey> tiles;
+		std::vector<Face> faces;
+		for (const auto& caster : m_ShadowCasters) {
+			if (caster.Type != ShadowType::Point_Cubemap || caster.AtlasFirstLayer < 0) continue;
+			for (int f = 0; f < 6; ++f) {
+				uint64_t place = H::MixBytes(H::Mix(H::kSeed, m_PointTileSize), &caster.FaceRect[f], sizeof(glm::vec4));
+				place = H::MixBytes(place, &caster.Bias, sizeof(float));
+				tiles.push_back({ caster.ViewProjections[f], caster.Position, caster.Range, static_cast<int>(caster.Owner), caster.FaceVisible[f], place });
+				faces.push_back({ &caster, f });
+			}
+			m_Stats.ShadowMapsRendered++;
+		}
+		if (tiles.empty()) return;
+		// Opaque casters only (transmissive ones tint the light instead)
+		std::vector<ShadowCasterKey> keys;
+		std::vector<uint32_t> opaque;
+		keys.reserve(m_Casters.size());
+		opaque.reserve(m_Casters.size());
+		for (uint32_t i = 0; i < m_Casters.size(); ++i) {
+			const Caster& c = m_Casters[i];
+			if (c.Tint.x + c.Tint.y + c.Tint.z > 0.003f) continue;
+			keys.push_back({ c.Center, c.Radius, static_cast<int>(c.Entity), c.Identity, c.Signature });
+			opaque.push_back(i);
+		}
+		const ShadowTilePlan plan = m_PointTiles.Plan(tiles, keys);
+		if (plan.Static.empty() && plan.Moving.empty()) return;
+
+		auto* cmd = RHI::GetImmediateCommandList();
+		const uint64_t fboHandle = m_AtlasFBO->GetNativeHandle();
+		const uint64_t texHandle = m_AtlasDepthTexture->GetNativeHandle();
+		const GLboolean scissorWas = glIsEnabled(GL_SCISSOR_TEST);
+		glEnable(GL_SCISSOR_TEST);
+		m_DepthPointShader->Bind();
+		cmd->SetCullMode(RHI::CullMode::None);
+		const float res = static_cast<float>(m_AtlasResolution);
+		const GLsizei size = static_cast<GLsizei>(m_PointTileSize);
+		auto drawTile = [&](const ShadowTilePlan::Tile& tile, bool clear) {
+			const Face& face = faces[tile.Index];
+			const glm::vec4& rect = face.Light->FaceRect[face.Index];
+			cmd->AttachDepthTextureLayer(fboHandle, texHandle, static_cast<int>(rect.w));
+			const float x = std::round(rect.x * res), y = std::round(rect.y * res);
+			cmd->SetViewport(x, y, static_cast<float>(size), static_cast<float>(size));
+			glScissor(static_cast<GLint>(x), static_cast<GLint>(y), size, size);
+			if (clear) { cmd->ClearDepthOnly(); m_Stats.PointFacesRendered++; }
+			cmd->SetPolygonOffset(true, face.Light->Bias * 4.0f, face.Light->Bias * 4.0f);
+			m_DepthUBOData.LightVP = face.Light->ViewProjections[face.Index];
+			m_DepthUBOData.LightPosAndRange = glm::vec4(face.Light->Position, face.Light->Range);
+			for (uint32_t k : tile.Casters) DrawCaster(m_Casters[opaque[k]]);
+		};
+		// Still casters into the tiles that changed, then what moves over them
+		for (const ShadowTilePlan::Tile& tile : plan.Static) drawTile(tile, true);
+		for (const ShadowTilePlan::Tile& tile : plan.Moving) drawTile(tile, false);
+		cmd->SetPolygonOffset(false);
+		if (!scissorWas) glDisable(GL_SCISSOR_TEST);
 	}
 
 	// ========================================================================
@@ -760,7 +845,7 @@ namespace Lunex {
 		m_TintResolution = m_TintLayers = 0;
 	}
 
-	void ShadowSystem::RenderTintLayer(Scene* scene, const glm::mat4& lightVP, int layer) {
+	void ShadowSystem::RenderTintLayer(const glm::mat4& lightVP, int layer) {
 		if (!m_TintFBO || !m_TintShader || layer < 0 || static_cast<uint32_t>(layer) >= m_TintLayers) return;
 		glNamedFramebufferTextureLayer(m_TintFBO, GL_DEPTH_ATTACHMENT, m_TintDepthTex, 0, layer);
 		glNamedFramebufferTextureLayer(m_TintFBO, GL_COLOR_ATTACHMENT0, m_TintColorTex, 0, layer);
@@ -775,7 +860,7 @@ namespace Lunex {
 		glClearNamedFramebufferfv(m_TintFBO, GL_DEPTH, 0, &one);
 		m_TintShader->Bind();
 		m_DepthUBOData.LightVP = lightVP;
-		RenderShadowCasters(scene, lightVP, false, true);
+		RenderShadowCasters(lightVP, false, true);
 	}
 
 	// ========================================================================
@@ -818,6 +903,7 @@ namespace Lunex {
 
 			for (int m = 0; m < caster.NumMatrices && m < 6; ++m) {
 				sd.ViewProjection[m] = caster.ViewProjections[m];
+				if (caster.Type == ShadowType::Point_Cubemap) sd.FaceRect[m] = caster.FaceRect[m];
 			}
 
 			sd.ShadowParams = glm::vec4(

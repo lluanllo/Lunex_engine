@@ -3,6 +3,7 @@
 
 #include "Renderer/Vulkan/VulkanSceneRenderer.h"
 #include "Scene/Camera/CameraData.h"
+#include "Renderer/Shadows/ShadowTileCache.h"
 
 #include <glm/gtc/matrix_transform.hpp>
 
@@ -42,23 +43,6 @@ namespace Lunex::VulkanScene {
 			fit.Depth[i] = depth;
 		}
 
-		// Whether the pyramid of a light's tile (apex at the light, base at its range) reaches into `view`
-		bool TileTouches(const ViewFrustum& view, const glm::mat4& tileViewProj, const glm::vec3& apex) {
-			const glm::mat4 inv = glm::inverse(tileViewProj);
-			glm::vec3 points[5] = { apex };
-			int n = 1;
-			for (int y = -1; y <= 1; y += 2)
-				for (int x = -1; x <= 1; x += 2) {
-					const glm::vec4 p = inv * glm::vec4(static_cast<float>(x), static_cast<float>(y), 1.0f, 1.0f);
-					points[n++] = glm::vec3(p) / p.w;
-				}
-			for (const FrustumPlane& plane : view.Planes) {
-				bool outside = true;
-				for (const glm::vec3& p : points) outside &= plane.DistanceToPoint(p) < 0.0f;
-				if (outside) return false;
-			}
-			return true;
-		}
 	}
 
 	bool SunShadowFit::Touches(int i, const glm::vec3& center, float radius) const {
@@ -139,7 +123,7 @@ namespace Lunex::VulkanScene {
 		auto addTile = [&](const glm::mat4& vp, const glm::vec3& pos, float range, int owner, float fov) {
 			const uint32_t t = static_cast<uint32_t>(layout.Tiles.size());
 			layout.Tiles.push_back({ vp, glm::vec4((t % perRow) * tileUV, (t / perRow) * tileUV, tileUV, tileUV) });
-			layout.Owners.push_back({ pos, range, owner, TileTouches(view, vp, pos), 2.0f * std::tan(fov * 0.5f) / static_cast<float>(layout.TileSize) });
+			layout.Owners.push_back({ pos, range, owner, ShadowTileReachesView(view, vp, pos), 2.0f * std::tan(fov * 0.5f) / static_cast<float>(layout.TileSize) });
 		};
 		for (const LocalShadowCandidate& c : candidates) {
 			GPULight& l = lights[c.Light];
