@@ -287,7 +287,8 @@ namespace Lunex {
 			dl->AddRectFilled(p, ImVec2(p.x + 2.0f, p.y + kHeight), Color(0.30f, 0.60f, 0.35f, 0.6f).ToImU32());
 
 			std::string label = "Submesh " + std::to_string(i);
-			if (i < matIndices.size() && matIndices[i] < materialData.size()) label += " [" + materialData[matIndices[i]].Name + "]";
+			if (i < matIndices.size() && matIndices[i] < materialData.size() && !materialData[matIndices[i]].Name.empty())
+				label += " [" + materialData[matIndices[i]].Name + "]";
 			const std::string stats = std::to_string(meshes[i]->GetVertices().size()) + "v / " + std::to_string(meshes[i]->GetIndices().size() / 3) + "t";
 
 			ImGui::SetCursorPosX(ImGui::GetCursorPosX() + (depth + 1) * m_Style.IndentSpacing + m_Style.TypeIndicatorWidth + 4.0f);
