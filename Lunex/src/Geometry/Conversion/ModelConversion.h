@@ -1,0 +1,36 @@
+#pragma once
+
+/**
+ * @file ModelConversion.h
+ * @brief Geometry to the engine's models and back. The renderers (OpenGL, Vulkan, path tracer)
+ * and the physics read Models, so geometry nodes hand them one: a submesh per material slot,
+ * normals from the "smooth" face attribute (smooth faces average their normals, flat ones keep
+ * the face normal: sharp edges between them), UVs from "uv_map", tangents from the UVs.
+ */
+
+#include "Core/Core.h"
+#include "Geometry/Data/GeometrySet.h"
+
+#include <string>
+#include <vector>
+
+namespace Lunex {
+	class Model;
+}
+
+namespace Lunex::Geo::ModelConversion {
+
+	struct ModelResult {
+		Ref<Lunex::Model> Model;                // null when the geometry has no faces
+		std::vector<std::string> Materials;     // material asset of each submesh ("" = the entity's)
+		size_t Triangles = 0;
+	};
+
+	// The faces of the geometry (instances realized); points and curves are not drawn
+	ModelResult ToModel(const GeometrySet& geometry);
+
+	// The triangles of a model as a mesh: points welded by position, "uv_map", "smooth" where the
+	// vertex normals were not the face's, one material slot per submesh (`materials`, may be empty)
+	GeoMesh FromModel(const Model& model, const std::vector<std::string>& materials = {});
+
+}

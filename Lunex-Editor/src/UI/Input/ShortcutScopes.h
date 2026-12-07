@@ -21,6 +21,7 @@ namespace Lunex::ShortcutScope {
 	inline const std::string NodeEditor = "Node Editor";
 	inline const std::string MaterialEditor = "Material Editor";
 	inline const std::string BlueprintEditor = "Blueprint Editor";
+	inline const std::string GeometryNodesEditor = "Geometry Nodes Editor";
 	inline const std::string AudioEditor = "Audio Editor";
 	inline const std::string AnimationEditor = "Animation Editor";
 	inline const std::string Timeline = "Timeline";

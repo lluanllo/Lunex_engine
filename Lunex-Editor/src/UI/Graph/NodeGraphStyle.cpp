@@ -24,6 +24,8 @@ namespace Lunex::UI {
 			case PinType::Int:     return ImVec4(0.35f, 0.55f, 0.36f, 1.0f);
 			case PinType::String:  return ImVec4(0.44f, 0.70f, 1.00f, 1.0f);
 			case PinType::Entity:  return ImVec4(0.00f, 0.84f, 0.64f, 1.0f);
+			case PinType::Geometry: return ImVec4(0.00f, 0.84f, 0.64f, 1.0f);
+			case PinType::Material: return ImVec4(0.92f, 0.46f, 0.51f, 1.0f);
 			default:               return ImVec4(0.55f, 0.55f, 0.55f, 1.0f);
 		}
 	}

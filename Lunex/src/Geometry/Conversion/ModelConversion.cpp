@@ -1,0 +1,174 @@
+#include "stpch.h"
+#include "ModelConversion.h"
+
+#include "Geometry/Data/GeoMath.h"
+#include "Resources/Mesh/Model.h"
+
+#include <map>
+#include <tuple>
+
+namespace Lunex::Geo::ModelConversion {
+
+	namespace {
+		// Vertices and triangles of one material slot
+		struct Submesh {
+			std::vector<Vertex> Vertices;
+			std::vector<uint32_t> Indices;
+			std::map<std::tuple<int, float, float>, uint32_t> Shared;   // smooth vertices: point + UV
+		};
+
+		void ComputeTangents(Submesh& s) {
+			std::vector<glm::vec3> tan(s.Vertices.size(), glm::vec3(0.0f)), bit(s.Vertices.size(), glm::vec3(0.0f));
+			for (size_t i = 0; i + 2 < s.Indices.size(); i += 3) {
+				const uint32_t a = s.Indices[i], b = s.Indices[i + 1], c = s.Indices[i + 2];
+				const Vertex &va = s.Vertices[a], &vb = s.Vertices[b], &vc = s.Vertices[c];
+				const glm::vec3 e1 = vb.Position - va.Position, e2 = vc.Position - va.Position;
+				const glm::vec2 d1 = vb.TexCoords - va.TexCoords, d2 = vc.TexCoords - va.TexCoords;
+				const float det = d1.x * d2.y - d2.x * d1.y;
+				if (std::abs(det) < 1e-12f) continue;
+				const float r = 1.0f / det;
+				const glm::vec3 t = (e1 * d2.y - e2 * d1.y) * r, bt = (e2 * d1.x - e1 * d2.x) * r;
+				for (uint32_t k : { a, b, c }) { tan[k] += t; bit[k] += bt; }
+			}
+			for (size_t i = 0; i < s.Vertices.size(); i++) {
+				Vertex& v = s.Vertices[i];
+				glm::vec3 t = tan[i] - v.Normal * glm::dot(v.Normal, tan[i]);
+				if (glm::dot(t, t) < 1e-16f) {   // no UVs here: any direction across the normal
+					t = glm::cross(v.Normal, std::abs(v.Normal.y) < 0.99f ? glm::vec3(0, 1, 0) : glm::vec3(1, 0, 0));
+				}
+				t = glm::normalize(t);
+				const float handedness = glm::dot(glm::cross(v.Normal, t), bit[i]) < 0.0f ? -1.0f : 1.0f;
+				v.Tangent = t;
+				v.Bitangent = glm::cross(v.Normal, t) * handedness;
+			}
+		}
+	}
+
+	ModelResult ToModel(const GeometrySet& geometry) {
+		ModelResult result;
+		const GeometrySet realized = Realize(geometry);
+		const GeoMesh* mesh = realized.Mesh();
+		if (!mesh || mesh->FaceCount() == 0) return result;
+
+		const std::vector<glm::vec3> faceNormals = mesh->FaceNormals();
+		const size_t faces = mesh->FaceCount();
+		auto faceValues = [&](const char* name, DataType type) {
+			const Array* a = mesh->FaceAttributes.Find(name);
+			return a ? Convert(*a, type) : MakeArray(type, faces);
+		};
+		const Array smoothArray = faceValues("smooth", DataType::Bool);
+		const Array materialArray = faceValues("material_index", DataType::Int);
+		const auto& smooth = Values<DataType::Bool>(smoothArray);
+		const auto& material = Values<DataType::Int>(materialArray);
+		const Array* uvStored = mesh->CornerAttributes.Find("uv_map");
+		const Array uvArray = uvStored ? Convert(*uvStored, DataType::Vector) : MakeArray(DataType::Vector, mesh->CornerCount());
+		const auto& uvs = Values<DataType::Vector>(uvArray);
+
+		// Smooth normals: only the smooth faces around a point count (sharp edges at flat ones)
+		std::vector<glm::vec3> smoothNormals(mesh->PointCount(), glm::vec3(0.0f));
+		for (size_t f = 0; f < faces; f++) {
+			if (!smooth[f]) continue;
+			const int start = mesh->FaceStart(f), size = mesh->FaceSize(f);
+			std::vector<glm::vec3> polygon;
+			for (int i = 0; i < size; i++) polygon.push_back(mesh->Positions[mesh->CornerPoints[start + i]]);
+			const glm::vec3 weighted = GeoMath::PolygonNormal(polygon.data(), polygon.size());   // area weighted
+			for (int i = 0; i < size; i++) smoothNormals[mesh->CornerPoints[start + i]] += weighted;
+		}
+		for (glm::vec3& n : smoothNormals) { const float l = glm::length(n); n = l > 1e-20f ? n / l : glm::vec3(0.0f, 1.0f, 0.0f); }
+
+		const int slots = std::max<int>(1, static_cast<int>(mesh->Materials.size()));
+		std::vector<Submesh> submeshes(slots);
+		for (size_t f = 0; f < faces; f++) {
+			const int start = mesh->FaceStart(f), size = mesh->FaceSize(f);
+			if (size < 3) continue;
+			Submesh& s = submeshes[std::clamp(material[f], 0, slots - 1)];
+			std::vector<uint32_t> corner(size);
+			for (int i = 0; i < size; i++) {
+				const int c = start + i, p = mesh->CornerPoints[c];
+				const glm::vec2 uv(uvs[c]);
+				if (smooth[f]) {
+					auto [it, added] = s.Shared.try_emplace({ p, uv.x, uv.y }, static_cast<uint32_t>(s.Vertices.size()));
+					if (!added) { corner[i] = it->second; continue; }
+				}
+				Vertex v{};
+				v.Position = mesh->Positions[p];
+				v.Normal = smooth[f] ? smoothNormals[p] : faceNormals[f];
+				v.TexCoords = uv;
+				corner[i] = static_cast<uint32_t>(s.Vertices.size());
+				s.Vertices.push_back(v);
+			}
+			auto triangle = [&](int a, int b, int c) { s.Indices.insert(s.Indices.end(), { corner[a], corner[b], corner[c] }); };
+			if (size == 3) triangle(0, 1, 2);
+			else if (size == 4) {
+				auto pos = [&](int i) { return mesh->Positions[mesh->CornerPoints[start + i]]; };
+				if (glm::distance(pos(0), pos(2)) <= glm::distance(pos(1), pos(3))) { triangle(0, 1, 2); triangle(0, 2, 3); }
+				else { triangle(1, 2, 3); triangle(1, 3, 0); }
+			}
+			else {
+				std::vector<glm::vec3> polygon;
+				for (int i = 0; i < size; i++) polygon.push_back(mesh->Positions[mesh->CornerPoints[start + i]]);
+				for (const auto& t : GeoMath::TriangulatePolygon(polygon)) triangle(t[0], t[1], t[2]);
+			}
+		}
+
+		std::vector<Ref<Mesh>> meshes;
+		std::vector<uint32_t> slotOfMesh;
+		for (int slot = 0; slot < slots; slot++) {
+			Submesh& s = submeshes[slot];
+			if (s.Indices.empty()) continue;
+			ComputeTangents(s);
+			result.Triangles += s.Indices.size() / 3;
+			slotOfMesh.push_back(static_cast<uint32_t>(result.Materials.size()));
+			result.Materials.push_back(slot < static_cast<int>(mesh->Materials.size()) ? mesh->Materials[slot] : std::string());
+			meshes.push_back(CreateRef<Mesh>(s.Vertices, s.Indices));
+		}
+		if (meshes.empty()) return result;
+		result.Model = Model::CreateFromMeshes(std::move(meshes), std::move(slotOfMesh));
+		return result;
+	}
+
+	GeoMesh FromModel(const Model& model, const std::vector<std::string>& materials) {
+		GeoMesh mesh;
+		std::map<std::tuple<float, float, float>, int> welded;
+		std::vector<glm::vec3> uvs;
+		std::vector<uint8_t> smooth;
+		std::vector<int32_t> materialIndex;
+		const auto& submeshMaterials = model.GetSubmeshMaterialIndices();
+		for (size_t m = 0; m < model.GetMeshes().size(); m++) {
+			const Mesh& source = *model.GetMeshes()[m];
+			const auto& vertices = source.GetVertices();
+			const auto& indices = source.GetIndices();
+			const uint32_t materialSlot = m < submeshMaterials.size() ? submeshMaterials[m] : 0;
+			std::vector<int> point(vertices.size());
+			for (size_t v = 0; v < vertices.size(); v++) {
+				const glm::vec3& p = vertices[v].Position;
+				auto [it, added] = welded.try_emplace({ p.x, p.y, p.z }, 0);
+				if (added) it->second = mesh.AddPoint(p);
+				point[v] = it->second;
+			}
+			for (size_t i = 0; i + 2 < indices.size(); i += 3) {
+				const uint32_t a = indices[i], b = indices[i + 1], c = indices[i + 2];
+				if (point[a] == point[b] || point[b] == point[c] || point[a] == point[c]) continue;
+				mesh.AddFace({ point[a], point[b], point[c] });
+				const glm::vec3 n = glm::cross(vertices[b].Position - vertices[a].Position, vertices[c].Position - vertices[a].Position);
+				const float l = glm::length(n);
+				bool isSmooth = false;
+				for (uint32_t k : { a, b, c }) {
+					uvs.emplace_back(vertices[k].TexCoords, 0.0f);
+					if (l > 1e-20f && glm::dot(vertices[k].Normal, n / l) < 0.9998f) isSmooth = true;
+				}
+				smooth.push_back(isSmooth ? 1 : 0);
+				materialIndex.push_back(static_cast<int32_t>(materialSlot));
+			}
+		}
+		mesh.Materials = materials;
+		if (mesh.Materials.empty()) mesh.Materials.push_back("");
+		for (int32_t& index : materialIndex) index = std::min<int32_t>(index, static_cast<int32_t>(mesh.Materials.size()) - 1);
+		mesh.CornerAttributes.Set("uv_map", std::move(uvs));
+		mesh.FaceAttributes.Set("smooth", std::move(smooth));
+		mesh.FaceAttributes.Set("material_index", std::move(materialIndex));
+		mesh.SyncAttributeSizes();
+		return mesh;
+	}
+
+}

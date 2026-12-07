@@ -1,6 +1,7 @@
 #include "stpch.h"
 #include "NodeTypes.h"
 #include "NodeTypeHelpers.h"
+#include "Graph/MathOperations.h"
 
 // Converter nodes: Math, Map Range, Clamp, Color Ramp, separate / combine, Shader to RGB...
 
@@ -15,19 +16,9 @@ namespace Lunex::MaterialGraph::NodeTypes {
 			n.Properties["Operation"] = "Add";
 			n.Properties["Clamp"] = "0";
 		});
-		math.Enums = { { "Operation", { "Add", "Subtract", "Multiply", "Divide", "Multiply Add", "Power", "Logarithm",
-			"Square Root", "Inverse Square Root", "Absolute", "Exponent", "Minimum", "Maximum", "Less Than", "Greater Than",
-			"Sign", "Compare", "Smooth Minimum", "Smooth Maximum", "Round", "Floor", "Ceil", "Truncate", "Fraction",
-			"Truncated Modulo", "Floored Modulo", "Wrap", "Snap", "Ping-Pong", "Sine", "Cosine", "Tangent", "Arcsine",
-			"Arccosine", "Arctangent", "Arctan2", "Hyperbolic Sine", "Hyperbolic Cosine", "Hyperbolic Tangent",
-			"To Radians", "To Degrees" } } };
+		math.Enums = { { "Operation", MathOperations::MathList() } };
 		math.Toggles = { "Clamp" };
-		math.PinVisible = [](const Node& n, const Pin& p) {
-			const std::string op = Prop(n, "Operation", "Add");
-			if (p.Name == "B") return !IsUnaryMath(op);
-			if (p.Name == "C") return MathUsesC(op);
-			return true;
-		};
+		math.PinVisible = MathOperations::MathPinVisible;
 		auto& mapRange = reg(MapRangeNode, "Map Range", "Converter", kConverter, 160.0f, [](Node& n) {
 			n.Outputs = { Out("Result", PinType::Float) };
 			n.Inputs = { F("Value", 1.0f), F("From Min", 0.0f), F("From Max", 1.0f), F("To Min", 0.0f), F("To Max", 1.0f), F("Steps", 4.0f) };

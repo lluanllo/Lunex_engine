@@ -32,6 +32,7 @@
 #include "Panels/MaterialGraphPanel.h"
 #include "Panels/TimelinePanel.h"
 #include "Panels/BlueprintEditorPanel.h"
+#include "Panels/Geometry/GeometryNodesPanel.h"
 #include "Panels/AudioMixerPanel.h"
 #include "Panels/AudioEditorPanel.h"
 #include "Panels/AnimationEditorPanel.h"
@@ -130,6 +131,7 @@ namespace Lunex {
 		ContentBrowserPanel m_ContentBrowserPanel;
 		MaterialGraphPanel m_MaterialGraphPanel;
 		BlueprintEditorPanel m_BlueprintEditorPanel;
+		GeometryNodesPanel m_GeometryNodesPanel;
 		AnimationEditorPanel m_AnimationEditorPanel;
 		TimelinePanel m_TimelinePanel;
 		AudioMixerPanel m_AudioMixerPanel;

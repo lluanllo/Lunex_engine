@@ -480,6 +480,7 @@ namespace Lunex::UI {
 
 	bool NodeRenderer::DrawInputValue(Node& node, Pin& pin, float width) {
 		bool changed = false;
+		if (m_Config.DrawInputValue && m_Config.DrawInputValue(node, pin, width, changed)) return changed;
 		const char* label = pin.DisplayName().c_str();
 		switch (pin.Type) {
 			case PinType::Float:

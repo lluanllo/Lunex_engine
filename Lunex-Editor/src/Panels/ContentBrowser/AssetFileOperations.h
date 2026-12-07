@@ -27,6 +27,7 @@ namespace Lunex::AssetFiles {
 	std::filesystem::path CreateScript(const std::filesystem::path& folder);
 	std::filesystem::path CreateMaterial(const std::filesystem::path& folder);
 	std::filesystem::path CreateBlueprint(const std::filesystem::path& folder);
+	std::filesystem::path CreateGeometryNodes(const std::filesystem::path& folder);
 	std::filesystem::path CreateAudioAsset(const std::filesystem::path& folder);
 	std::filesystem::path CreatePrefabFromMesh(const std::filesystem::path& meshAsset, const std::filesystem::path& prefabFolder);
 

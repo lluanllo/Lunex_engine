@@ -9,6 +9,7 @@
 #include "Audio/AudioAsset.h"
 #include "Audio/AudioEngine.h"
 #include "Scripting/Blueprint/Blueprint.h"
+#include "Geometry/Asset/GeometryNodesAsset.h"
 #include "Project/ProjectManager.h"
 #include "Core/UUID.h"
 
@@ -97,6 +98,12 @@ namespace Lunex::AssetFiles {
 	fs::path CreateBlueprint(const fs::path& folder) {
 		const fs::path path = UniquePath(folder, "NewBlueprint", ".lublueprint");
 		Blueprint::BlueprintAsset::CreateNew(path);
+		return path;
+	}
+
+	fs::path CreateGeometryNodes(const fs::path& folder) {
+		const fs::path path = UniquePath(folder, "NewGeometryNodes", GeometryNodes::kAssetExtension);
+		GeometryNodes::GeometryNodesAsset::CreateNew(path);
 		return path;
 	}
 

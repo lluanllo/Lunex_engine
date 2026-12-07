@@ -29,6 +29,7 @@ namespace Lunex {
 	 */
 	enum class SceneSystemPriority : uint32_t {
 		Input       = 0,      // Input processing first
+		Geometry    = 50,     // Procedural meshes, before anything reads them
 		Script      = 100,    // Scripts run early
 		Physics     = 200,    // Physics simulation
 		Animation   = 300,    // Animation updates

@@ -1,6 +1,7 @@
 #include "stpch.h"
 #include "NodeTypes.h"
 #include "NodeTypeHelpers.h"
+#include "Graph/MathOperations.h"
 
 // Vector nodes: Mapping, Normal Map, Bump, Vector Math, rotations, displacement...
 
@@ -30,21 +31,8 @@ namespace Lunex::MaterialGraph::NodeTypes {
 			n.Inputs = { V("A"), V("B"), V("C"), F("Scale", 1.0f) };
 			n.Properties["Operation"] = "Add";
 		});
-		vmath.Enums = { { "Operation", { "Add", "Subtract", "Multiply", "Divide", "Multiply Add", "Cross Product", "Project", "Reflect",
-			"Dot Product", "Distance", "Length", "Scale", "Normalize", "Absolute", "Minimum", "Maximum", "Floor", "Ceil",
-			"Fraction", "Modulo", "Snap", "Sine", "Cosine", "Tangent" } } };
-		vmath.PinVisible = [](const Node& n, const Pin& p) {
-			const std::string op = Prop(n, "Operation", "Add");
-			const bool unary = op == "Length" || op == "Normalize" || op == "Absolute" || op == "Floor" || op == "Ceil" ||
-				op == "Fraction" || op == "Sine" || op == "Cosine" || op == "Tangent" || op == "Scale";
-			if (p.Name == "A") return true;
-			if (p.Name == "B") return !unary;
-			if (p.Name == "C") return op == "Multiply Add";
-			if (p.Name == "Scale") return op == "Scale";
-			if (p.Name == "Value") return op == "Dot Product" || op == "Distance" || op == "Length";
-			if (p.Name == "Vector") return !(op == "Dot Product" || op == "Distance" || op == "Length");
-			return true;
-		};
+		vmath.Enums = { { "Operation", MathOperations::VectorMathList() } };
+		vmath.PinVisible = MathOperations::VectorMathPinVisible;
 
 		auto& disp = reg(DisplacementNode, "Displacement", "Vector", kVector, 160.0f, [](Node& n) {
 			n.Outputs = { Out("Displacement", PinType::Vec3) };

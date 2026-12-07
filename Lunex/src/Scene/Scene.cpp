@@ -25,6 +25,7 @@
 #include "Scene/Systems/ParticleSystem.h"
 #include "Scene/Systems/BlueprintSystem.h"
 #include "Scene/Systems/ClothSystem.h"
+#include "Scene/Systems/GeometryNodesSystem.h"
 #include "Scene/Systems/RagdollSystem.h"
 #include "Scene/Systems/UISystem.h"
 #include "Scene/Systems/AudioSystem.h"
@@ -61,6 +62,11 @@ namespace Lunex {
 		
 		// AAA Architecture: All systems are now fully integrated
 		
+		// Geometry Nodes (priority: 50) - procedural meshes, before physics and rendering read them
+		auto geometryNodes = std::make_unique<GeometryNodesSystem>();
+		geometryNodes->OnAttach(m_Context);
+		m_Systems.push_back(std::move(geometryNodes));
+
 		// Script System (priority: 100)
 		auto scriptSystem = std::make_unique<ScriptSystem>();
 		scriptSystem->OnAttach(m_Context);
@@ -549,6 +555,12 @@ namespace Lunex {
 
 	template<>
 	void Scene::OnComponentAdded<BlueprintComponent>(Entity entity, BlueprintComponent& component) {
+	}
+
+	template<>
+	void Scene::OnComponentAdded<GeometryNodesComponent>(Entity entity, GeometryNodesComponent& component) {
+		// The graph's result is shown through the mesh component
+		if (!entity.HasComponent<MeshComponent>()) entity.AddComponent<MeshComponent>();
 	}
 
 	template<>

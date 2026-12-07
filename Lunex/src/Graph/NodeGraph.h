@@ -42,7 +42,9 @@ namespace Lunex::Graph {
 		Bool,       // blueprints
 		Int,
 		String,
-		Entity
+		Entity,
+		Geometry,   // meshes, points, curves, instances (geometry nodes)
+		Material    // a material asset: path in Pin::StringValue (geometry nodes)
 	};
 
 	enum class PinKind : uint8_t { Input = 0, Output };
@@ -59,6 +61,7 @@ namespace Lunex::Graph {
 		glm::vec4 DefaultValue{ 0.0f };   // used by unconnected inputs
 		glm::vec2 Range{ 0.0f };          // slider range for unconnected Float inputs (0,0 = free drag)
 		bool HideValue = false;           // no inline editor (e.g. Normal: implicit geometry normal)
+		bool MultiInput = false;          // takes several links, in link order (Join Geometry)
 		std::string StringValue;          // String inputs (blueprints)
 		std::string Label;                // display name when it differs from Name (unique key)
 		std::string Panel;                // collapsible group in the node UI (Blender panels: "Coat", "Sheen"...)
@@ -198,6 +201,8 @@ namespace Lunex::Graph {
 
 		// Follow the link into an input: returns the source node/pin (or nulls). Reroutes are walked through.
 		std::pair<const Node*, const Pin*> GetSource(ID inputPin) const;
+		// Every source of an input (several for a MultiInput pin), in link order, reroutes walked through
+		std::vector<std::pair<const Node*, const Pin*>> GetSources(ID inputPin) const;
 		// Every input fed by an output (reroutes walked through)
 		std::vector<std::pair<const Node*, const Pin*>> GetTargets(ID outputPin) const;
 

@@ -26,6 +26,8 @@ namespace Lunex::Graph {
 			case PinType::Int:     return "Int";
 			case PinType::String:  return "String";
 			case PinType::Entity:  return "Entity";
+			case PinType::Geometry: return "Geometry";
+			case PinType::Material: return "Material";
 			default:               return "Any";
 		}
 	}
@@ -42,6 +44,8 @@ namespace Lunex::Graph {
 		if (s == "Int") return PinType::Int;
 		if (s == "String") return PinType::String;
 		if (s == "Entity") return PinType::Entity;
+		if (s == "Geometry") return PinType::Geometry;
+		if (s == "Material") return PinType::Material;
 		return PinType::Any;
 	}
 
@@ -52,6 +56,7 @@ namespace Lunex::Graph {
 		// Closures only connect to closures; strings/entities only to themselves
 		if (from == PinType::Shader || to == PinType::Shader) return false;
 		if (from == PinType::String || to == PinType::String || from == PinType::Entity || to == PinType::Entity) return false;
+		if (from == PinType::Geometry || to == PinType::Geometry || from == PinType::Material || to == PinType::Material) return false;
 		// A sampled texture can feed color/vector inputs
 		if (from == PinType::Texture) return to == PinType::Color || to == PinType::Vec3 || to == PinType::Float;
 		if (to == PinType::Texture) return from == PinType::Color || from == PinType::Vec3;
@@ -455,9 +460,9 @@ namespace Lunex::Graph {
 			}
 		}
 
-		// One link per input (execution inputs take as many as needed: several branches can end in the same node)
+		// One link per input (execution inputs and multi-inputs take as many as needed: several branches can end in the same node)
 		const Pin* into = FindPin(to);
-		const bool flow = into && into->Type == PinType::Flow && !(FindPinOwner(to) && FindPinOwner(to)->IsReroute());
+		const bool flow = into && (into->Type == PinType::Flow || into->MultiInput) && !(FindPinOwner(to) && FindPinOwner(to)->IsReroute());
 		m_Links.erase(std::remove_if(m_Links.begin(), m_Links.end(), [&](const Link& l) { return l.ToPin == to && (!flow || l.FromPin == from); }), m_Links.end());
 		m_Links.push_back({ NextID(), from, to });
 
@@ -484,6 +489,21 @@ namespace Lunex::Graph {
 	const Link* NodeGraph::GetLinkInto(ID inputPin) const {
 		for (const auto& l : m_Links) if (l.ToPin == inputPin) return &l;
 		return nullptr;
+	}
+
+	std::vector<std::pair<const Node*, const Pin*>> NodeGraph::GetSources(ID inputPin) const {
+		std::vector<std::pair<const Node*, const Pin*>> sources;
+		for (const auto& l : m_Links) {
+			if (l.ToPin != inputPin) continue;
+			const Link* link = &l;
+			for (int guard = 0; link && guard < 256; guard++) {
+				const Node* src = FindPinOwner(link->FromPin);
+				if (!src) break;
+				if (!src->IsReroute()) { sources.emplace_back(src, FindPin(link->FromPin)); break; }
+				link = GetLinkInto(src->Inputs[0].PinID);
+			}
+		}
+		return sources;
 	}
 
 	std::pair<const Node*, const Pin*> NodeGraph::GetSource(ID inputPin) const {

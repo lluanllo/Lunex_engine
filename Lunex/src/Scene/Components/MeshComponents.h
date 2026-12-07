@@ -46,6 +46,11 @@ namespace Lunex {
 		// Material output directory for auto-generated .lumat files
 		std::string MaterialOutputDir;
 
+		// Runtime: MeshModel was generated (geometry nodes) and its submeshes use these materials
+		// instead of ImportedMaterials (null = the entity's). Not saved: the generator rebuilds it.
+		bool Generated = false;
+		std::vector<Ref<MaterialAsset>> GeneratedMaterials;
+
 		MeshComponent() {
 			CreatePrimitive(ModelType::Cube);
 		}
@@ -60,6 +65,8 @@ namespace Lunex {
 			, Color(other.Color)
 			, ImportedMaterials(other.ImportedMaterials)
 			, MaterialOutputDir(other.MaterialOutputDir)
+			, Generated(other.Generated)
+			, GeneratedMaterials(other.GeneratedMaterials)
 		{
 		}
 		
@@ -269,28 +276,21 @@ namespace Lunex {
 			}
 		}
 		
-		// Get the MaterialAsset for a specific submesh index
+		// Materials the submeshes of MeshModel index (generated or imported)
+		const std::vector<Ref<MaterialAsset>>& SubmeshMaterials() const { return Generated ? GeneratedMaterials : ImportedMaterials; }
+
+		// The MaterialAsset of a submesh
 		Ref<MaterialAsset> GetSubmeshMaterial(uint32_t submeshIndex) const {
-			if (ImportedMaterials.empty() || !MeshModel) {
-				return nullptr;
-			}
-			
+			const auto& materials = SubmeshMaterials();
+			if (materials.empty() || !MeshModel) return nullptr;
 			const auto& indices = MeshModel->GetSubmeshMaterialIndices();
-			if (submeshIndex < indices.size()) {
-				uint32_t matIdx = indices[submeshIndex];
-				if (matIdx < ImportedMaterials.size()) {
-					return ImportedMaterials[matIdx];
-				}
-			}
-			
-			// Fallback: return first material if available
-			return ImportedMaterials.empty() ? nullptr : ImportedMaterials[0];
+			if (submeshIndex < indices.size() && indices[submeshIndex] < materials.size()) return materials[indices[submeshIndex]];
+			return materials[0];   // fallback: first material
 		}
-		
+
 		// Check if model has per-submesh materials
 		bool HasPerSubmeshMaterials() const {
-			return !ImportedMaterials.empty() && MeshModel && 
-				   !MeshModel->GetSubmeshMaterialIndices().empty();
+			return !SubmeshMaterials().empty() && MeshModel && !MeshModel->GetSubmeshMaterialIndices().empty();
 		}
 	};
 

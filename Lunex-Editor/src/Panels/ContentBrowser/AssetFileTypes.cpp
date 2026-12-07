@@ -27,6 +27,7 @@ namespace Lunex::AssetFileTypes {
 			{ { "ANIMATION", Icon::AssetAnimation,    Color(0.16f, 0.72f, 0.64f) }, { ".luanim" } },
 			{ { "SKELETON",  Icon::EntitySkinnedMesh, Color(0.58f, 0.36f, 0.88f) }, { ".luskel" } },
 			{ { "BLUEPRINT", Icon::AssetBlueprint,    Color(0.22f, 0.40f, 0.76f) }, { ".lublueprint" } },
+			{ { "GEOMETRY",  Icon::EntityMesh,        Color(0.00f, 0.62f, 0.50f) }, { ".lugeo" } },
 			{ { "PARTICLES", Icon::EntityParticles,   Color(0.76f, 0.34f, 0.80f) }, { ".luparticle" } },
 			{ { "HDRI",      Icon::EntityEnvironment, Color(0.30f, 0.36f, 0.80f) }, { ".hdr", ".hdri", ".exr" } },
 			{ { "TEXTURE",   Icon::AssetImage,        Color(0.92f, 0.42f, 0.36f) }, { ".png", ".jpg", ".jpeg", ".bmp", ".tga", ".ktx", ".ktx2" } },
@@ -55,6 +56,7 @@ namespace Lunex::AssetFileTypes {
 			{ { "font" }, ".ttf" },
 			{ { "anim" }, ".luanim" },
 			{ { "blueprint" }, ".lublueprint" },
+			{ { "geometrynodes", "procedural" }, ".lugeo" },
 			{ { "particle", "vfx", "effect" }, ".luparticle" },
 			{ { "hdri", "skybox", "environment", "sky" }, ".hdr" },
 		};

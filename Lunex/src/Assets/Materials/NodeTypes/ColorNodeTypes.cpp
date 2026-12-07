@@ -1,6 +1,7 @@
 #include "stpch.h"
 #include "NodeTypes.h"
 #include "NodeTypeHelpers.h"
+#include "Graph/Procedural.h"
 
 // Color nodes: Mix, Invert, Hue / Saturation, curves...
 
@@ -23,8 +24,7 @@ namespace Lunex::MaterialGraph::NodeTypes {
 		});
 		mix.Enums = {
 			{ "Data Type", { "Color", "Float", "Vector" } },
-			{ "Blending", { "Mix", "Darken", "Multiply", "Color Burn", "Lighten", "Screen", "Color Dodge", "Add", "Overlay",
-			                "Soft Light", "Linear Light", "Difference", "Exclusion", "Subtract", "Divide", "Hue", "Saturation", "Color", "Value" } },
+			{ "Blending", Graph::Procedural::BlendModes() },
 		};
 		mix.Toggles = { "Clamp Result" };
 		mix.PinVisible = [](const Node& n, const Pin& p) {

@@ -29,6 +29,9 @@ namespace Lunex::UI {
 		// ---- Node drawing ----
 		// Custom node body, drawn between the drop-downs and the inputs. Return true if changed.
 		std::function<bool(Graph::Node&)> DrawNodeBody;
+		// Value of an unlinked input drawn by the document (asset fields...): false = the standard widget.
+		// `changed` is set when the value changed
+		std::function<bool(Graph::Node&, Graph::Pin&, float width, bool& changed)> DrawInputValue;
 		// Optional preview image drawn above a node (Blender node previews): return false for none
 		std::function<bool(Graph::Node&, ImTextureID& texture, ImVec2& uv0, ImVec2& uv1)> GetNodePreview;
 		// Live state (running blueprints): 0..1 glow of a node / link, text floating above a node
