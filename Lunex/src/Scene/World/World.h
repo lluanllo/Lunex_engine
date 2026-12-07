@@ -5,12 +5,13 @@
  * @brief The world of the open scene: a node graph (WorldNodes) that says what the sky shows
  * and the light it gives, like Blender's World.
  *
- * The graph is evaluated into a WorldDescription (sky color or HDRI, strength, rotation...)
- * and handed to the sky renderer. Saved with the scene; scenes saved before the graph existed
- * get one built from their old sky settings.
+ * The graph is evaluated into a WorldDescription (sky color or HDRI, strength, rotation...,
+ * the medium of its Volume) and handed to the sky renderer and to WorldVolume. Saved with the
+ * scene; scenes saved before the graph existed get one built from their old sky settings.
  */
 
 #include "Graph/NodeGraph.h"
+#include "Renderer/VolumeMedium.h"
 
 #include <glm/glm.hpp>
 
@@ -28,6 +29,8 @@ namespace Lunex {
 		float Rotation = 0.0f;                // degrees
 		float Blur = 0.0f;
 		glm::vec3 Tint{ 1.0f };
+
+		VolumeMedium Volume;                  // what fills the space between the camera and the surfaces
 	};
 
 	class World {
@@ -49,6 +52,10 @@ namespace Lunex {
 
 		// The node of the graph that feeds the Surface of the output (normally a Background)
 		Graph::Node* FindBackground();
+		// The World Volume feeding the Volume of the output, or null
+		Graph::Node* FindVolume();
+		// Puts a World Volume into the Volume of the output (when there is none); false removes it
+		void SetVolumeEnabled(bool enabled);
 		// Environment Texture feeding the Background color, or null
 		Graph::Node* FindEnvironmentTexture();
 		// Puts an Environment Texture with `path` into the Background color (adds the nodes it needs)

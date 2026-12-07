@@ -70,6 +70,11 @@ layout(set = 0, binding = 1, std430) readonly buffer FrameData {
 	vec4 Adapt;        // more paths of a pixel: per unit of error, at most (0 = off), first index of their sequence, history valid
 	vec4 Adapt2;       // records of those paths and of the second paths of glass, 1 / exposure (limits are of the picture, not of the units of the scene), second paths go on in the split passes, records of the ways through glass
 	vec4 Adapt3;       // light that needs materials: how much may be kept, threads of the general path when each is a sample, bounces shaded in compute: how many, waves
+	// Air of the scene (World Volume; the raster's frame.glsl has the same four)
+	vec4 VolScatter;   // rgb scattering per unit, w anisotropy
+	vec4 VolAbsorb;    // rgb absorption per unit, w 1 = enabled
+	vec4 VolEmission;  // rgb emission per unit, w distance it reaches
+	vec4 VolHeight;    // x full density below it, y falloff above it (per unit)
 } F;
 vec3 pixelRay(vec2 p) { return normalize(F.Ray0.xyz + F.RayDX.xyz * p.x + F.RayDY.xyz * p.y); }
 vec3 prevPixelRay(vec2 p) { return normalize(F.PrevRay0.xyz + F.PrevRayDX.xyz * p.x + F.PrevRayDY.xyz * p.y); }

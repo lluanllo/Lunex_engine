@@ -142,6 +142,7 @@ namespace Lunex {
 		}
 		Passes::ScreenSpaceGI(pc, viewProj, pathTrace);
 		Passes::ScreenSpaceReflections(pc, pathTrace);
+		Passes::Volume(pc, pathTrace);
 		Passes::Transparent(pc, data.Transparent, batches2D);
 		Passes::TemporalAA(pc, viewProj, prevViewProj, temporalAA);
 		Passes::Upscale(pc, viewProj, prevViewProj, res, jitter);

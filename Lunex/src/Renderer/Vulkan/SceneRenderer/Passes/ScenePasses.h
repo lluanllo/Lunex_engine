@@ -37,6 +37,8 @@ namespace Lunex::VulkanScene::Passes {
 	void ScreenSpaceGI(PassContext& pc, const glm::mat4& viewProj, bool pathTrace);
 	// 2b. Screen-space reflections of the opaque scene, added onto the HDR image
 	void ScreenSpaceReflections(PassContext& pc, bool pathTrace);
+	// 2c. World volume (fog of the World Output's Volume input) laid over the opaque HDR image
+	void Volume(PassContext& pc, bool pathTrace);
 	// 3. Transparent HDR pass: sorted glass / blended graph materials over the refraction copy, 2D scene batches
 	void Transparent(PassContext& pc, const std::vector<DrawItem>& transparent, const Packed2D& batches);
 	// 3'. Temporal anti-aliasing (`active`: raster view with TAA chosen; else the history is dropped)

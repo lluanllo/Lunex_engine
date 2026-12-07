@@ -25,6 +25,7 @@
 #include "Core/Core.h"
 #include "RHI/Vulkan/VulkanTexture.h"
 #include "Renderer/Pipeline/PathTracerConfig.h"
+#include "Renderer/VolumeMedium.h"
 
 #include <glm/glm.hpp>
 
@@ -69,6 +70,7 @@ namespace Lunex {
 		glm::vec3 CameraPosition{ 0.0f };
 		bool DrawSky = true;
 		glm::vec4 Background{ 0.0f };
+		VolumeMedium Medium;                  // the air between the surfaces (not enabled: clear)
 		float Seconds = 0.0f;
 		// Lens (radius 0 = pinhole)
 		float LensRadius = 0.0f, FocusDistance = 10.0f;

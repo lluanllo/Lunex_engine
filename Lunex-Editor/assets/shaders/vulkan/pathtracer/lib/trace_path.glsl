@@ -115,7 +115,8 @@ void body() {
 #endif
 			uint depth = (bits >> 8) & 255u;
 			bool primary = (flags & PRIMARY) != 0u;
-			bool mayEnd = (F.Quality.z & FLAG_CACHE) != 0 && depth >= 1u && (flags & (SCATTERED | IN_VOLUME | SUPPRESS)) == SCATTERED;
+			// (the cache keeps the light of surfaces: not what a medium adds and takes on the way there)
+			bool mayEnd = (F.Quality.z & FLAG_CACHE) != 0 && depth >= 1u && (flags & (SCATTERED | IN_VOLUME | SUPPRESS)) == SCATTERED && !airOn();
 			{
 				vec2 c = unpackHalf2x16(cones);
 				trace(o, d, bits, c.x, c.y * 0.001, seg == 0, mayEnd);
@@ -140,78 +141,99 @@ void body() {
 				break;
 			}
 
-			// ---- Volume between surfaces ----
+			// ---- Medium between surfaces: inside a volumetric object, else the air of the world ----
 			bool counted = primary && (flags & EXTRA) != 0u;   // already in the other path
-			if ((flags & IN_VOLUME) != 0u) {
-				vec2 m0 = unpackHalf2x16(medium[0]), m1 = unpackHalf2x16(medium[1]), m2 = unpackHalf2x16(medium[2]), m3 = unpackHalf2x16(medium[3]), m4 = unpackHalf2x16(medium[4]);
-				vec3 volA = vec3(m0, m1.x), volS = vec3(m1.y, m2), volE = vec3(m3, m4.x);
-				float volG = m4.y;
-				vec3 sigmaT = volA + volS;
-				if (max3(volS) > 0.0) {
-					vec4 uv = rnd4();
-					int ch = min(int(uv.x * 3.0), 2);
-					float dist = sigmaT[ch] > 1e-6 ? -log(max(1.0 - uv.y, 1e-7)) / sigmaT[ch] : 1e9;
-					vec3 tr = exp(-sigmaT * min(dist, tHit));
-					if (max3(volE) > 0.0) {
-						vec3 gl = T * volE * (1.0 - tr) / max(sigmaT, vec3(1e-4));
-						if (counted) gl = vec3(0.0);
-						if (primary) addImage(IMG_EMIT, px, vec4(gl, 0.0)); else Lo += gl;
-					}
-					if (dist < tHit) {
-						if (counted) break;
-						T *= volS * tr / max((sigmaT.r * tr.r + sigmaT.g * tr.g + sigmaT.b * tr.b) / 3.0, 1e-8);
-						vec3 p = o + d * dist;
-						if (primary) {
-							vec4 pc = F.PrevViewProj * vec4(p, 1.0), cc = F.ViewProj * vec4(p, 1.0);
-							if (smp == 0) {
-								imageStore(uImg[guideImg], px, makeGuide(-d, 1.0, distance(p, F.CamPos.xyz), 0.5));
-								imageStore(uImg[IMG_DALB], px, vec4(1.0, 1.0, 1.0, 0.0));
-								imageStore(uImg[IMG_SALB], px, vec4(1.0));
-								imageStore(uImg[IMG_MOTION], px, vec4(pc.xy / pc.w * 0.5 - cc.xy / cc.w * 0.5, distance(p, F.PrevCamPos.xyz), identityHash(0.5)));
-							}
-							flags = (flags & ~PRIMARY) | CH_DIFFUSE;
+			bool inObject = (flags & IN_VOLUME) != 0u;
+			if (inObject || airOn()) {
+				float dist = 1e30;       // where the path scatters (>= tHit: it goes on to the surface or the sky)
+				float g;
+				vec3 glow;               // light the medium gives off along the segment, toward its origin
+				if (inObject) {
+					vec2 m0 = unpackHalf2x16(medium[0]), m1 = unpackHalf2x16(medium[1]), m2 = unpackHalf2x16(medium[2]), m3 = unpackHalf2x16(medium[3]), m4 = unpackHalf2x16(medium[4]);
+					vec3 volA = vec3(m0, m1.x), volS = vec3(m1.y, m2), volE = vec3(m3, m4.x);
+					g = m4.y;
+					vec3 sigmaT = volA + volS;
+					glow = T * mediumGlow(volE, sigmaT, min(tHit, 100.0));
+					vec3 tr = exp(-sigmaT * tHit);
+					if (max3(volS) > 0.0) {
+						vec4 u = rnd4();
+						int ch = min(int(u.x * 3.0), 2);
+						dist = sigmaT[ch] > 1e-6 ? -log(max(1.0 - u.y, 1e-7)) / sigmaT[ch] : 1e30;
+						if (dist < tHit) {
+							vec3 trd = exp(-sigmaT * dist);
+							T *= volS * trd / max((sigmaT.r * trd.r + sigmaT.g * trd.g + sigmaT.b * trd.b) / 3.0, 1e-8);
 						}
-						// In-scattering: one punctual light, the sky by chance (HG phase)
-						if (F.Counts.x > 0) {
-							vec4 ul = rnd4();
-							int li = min(int(ul.x * float(F.Counts.x)), F.Counts.x - 1);
-							vec3 ld; float ldist;
-							vec3 Li = punctualLight(L[li], p, ld, ldist);
-							if (max3(Li) > 0.0) {
-								softenLight(L[li], p, ul.yz, ld, ldist);
-								float c = dot(d, ld), g = volG;
-								float phase = (1.0 - g * g) / (4.0 * PI * pow(max(1.0 + g * g - 2.0 * g * c, 1e-4), 1.5));
-								Lo += clampLuma(safe(T * Li * visibility(p, ld, ld, ldist) * (phase * float(F.Counts.x))), F.Params.x);
-							}
-						}
-						float g = volG, c;
-						if (abs(g) < 1e-3) c = 1.0 - 2.0 * uv.z;
-						else { float q = (1.0 - g * g) / (1.0 - g + 2.0 * g * uv.z); c = (1.0 + g * g - q * q) / (2.0 * g); }
-						vec3 tt, bb;
-						basis(d, tt, bb);
-						float st = sqrt(max(1.0 - c * c, 0.0)), a = 2.0 * PI * uv.w;
-						d = normalize(tt * (st * cos(a)) + bb * (st * sin(a)) + d * c);
-						o = p;
-						lastPdf = -1.0;
-						straight = 0.0;
-						flags = (flags | SCATTERED) & ~(SUPPRESS | FOCUSED);
-						bits = (bits & 0xFFFFFF00u) | RAY_DIFFUSE | RAY_REFLECTION;
-						bits += 1u << 8;
-						if (int(depth) + 1 > F.Quality.x) break;
-						float q = clamp(max3(T), 0.05, 0.95);
-						if (depth > 2u) { if (rnd4().x > q) break; T /= q; }
-						continue;
+						else T *= tr / max((tr.r + tr.g + tr.b) / 3.0, 1e-8);
 					}
-					T *= tr / max((tr.r + tr.g + tr.b) / 3.0, 1e-8);
+					else T *= tr;
 				}
 				else {
-					vec3 tr = exp(-volA * tHit);
-					if (max3(volE) > 0.0) {
-						vec3 gl = T * volE * mix((1.0 - tr) / max(volA, vec3(1e-4)), vec3(min(tHit, 100.0)), lessThan(volA, vec3(1e-4)));
-						if (counted) gl = vec3(0.0);
-						if (primary) addImage(IMG_EMIT, px, vec4(gl, 0.0)); else Lo += gl;
+					// Air, up to its reach (the sky is that far): densities integrated along the ray
+					g = F.VolScatter.w;
+					vec3 sigmaS = F.VolScatter.rgb, sigmaT = sigmaS + F.VolAbsorb.rgb;
+					float seg = min(tHit, airReach());
+					float depthSeg = airDepth(o, d, seg);
+					vec3 trSeg = exp(-sigmaT * depthSeg);
+					glow = T * mediumGlow(F.VolEmission.rgb, sigmaT, depthSeg);
+					vec4 u = rnd4();
+					int ch = min(int(u.x * 3.0), 2);
+					if (primary) {
+						// The first segment keeps its surface (the guides of the filter): what the air scatters
+						// toward the camera is estimated at one point of it, the path goes on
+						if (!counted && depthSeg > 0.0 && max3(sigmaS) > 0.0) {
+							float depth = airSampleDepth(sigmaT[ch], depthSeg, u.y);
+							vec3 p = o + d * min(airDistance(o, d, depth), seg);   // (rounding near the end of the air: the end)
+							vec3 tr = exp(-sigmaT * depth);
+							vec3 pdf = airDepthPdf(sigmaT, tr, trSeg, depthSeg);
+							vec3 w = sigmaS * tr / max((pdf.r + pdf.g + pdf.b) / 3.0, 1e-8);   // (the density cancels)
+							vec3 sky = vec3(0.0);
+							{
+								vec3 sd = hgSample(d, g, u.zw);
+								sky = envSky(sd, 0.0) * F.EnvDist.w * visibility(p, sd, sd, 1e6);   // (phase over its own pdf: 1)
+							}
+							glow += clampLuma(safe(T * w * (mediumLight(p, d, g) + sky)), F.Params.x);
+						}
+						T *= trSeg;
 					}
-					T *= tr;
+					else {
+						float depth = sigmaT[ch] > 1e-8 ? -log(max(1.0 - u.y, 1e-7)) / sigmaT[ch] : 1e30;
+						if (depth < depthSeg) {
+							dist = min(airDistance(o, d, depth), seg * 0.9999);   // inside the segment (rounding near the end of the air)
+							vec3 tr = exp(-sigmaT * depth);
+							T *= sigmaS * tr / max((sigmaT.r * tr.r + sigmaT.g * tr.g + sigmaT.b * tr.b) / 3.0, 1e-8);
+						}
+						else T *= trSeg / max((trSeg.r + trSeg.g + trSeg.b) / 3.0, 1e-8);
+					}
+				}
+				if (!counted && max3(glow) > 0.0) {
+					if (primary) addImage(IMG_EMIT, px, vec4(glow, 0.0)); else Lo += glow;
+				}
+				// Scattered: the path turns at p (in-scattering of one light, then a direction by the phase)
+				if (dist < tHit) {
+					if (counted) break;
+					vec3 p = o + d * dist;
+					if (primary) {
+						vec4 pc = F.PrevViewProj * vec4(p, 1.0), cc = F.ViewProj * vec4(p, 1.0);
+						if (smp == 0) {
+							imageStore(uImg[guideImg], px, makeGuide(-d, 1.0, distance(p, F.CamPos.xyz), 0.5));
+							imageStore(uImg[IMG_DALB], px, vec4(1.0, 1.0, 1.0, 0.0));
+							imageStore(uImg[IMG_SALB], px, vec4(1.0));
+							imageStore(uImg[IMG_MOTION], px, vec4(pc.xy / pc.w * 0.5 - cc.xy / cc.w * 0.5, distance(p, F.PrevCamPos.xyz), identityHash(0.5)));
+						}
+						flags = (flags & ~PRIMARY) | CH_DIFFUSE;
+					}
+					Lo += clampLuma(safe(T * mediumLight(p, d, g)), F.Params.x);
+					d = hgSample(d, g, rnd4().xy);
+					o = p;
+					lastPdf = -1.0;
+					straight = 0.0;
+					flags = (flags | SCATTERED) & ~(SUPPRESS | FOCUSED);
+					bits = (bits & 0xFFFFFF00u) | RAY_DIFFUSE | RAY_REFLECTION;
+					bits += 1u << 8;
+					if (int(depth) + 1 > F.Quality.x) break;
+					float q = clamp(max3(T), 0.05, 0.95);
+					if (depth > 2u) { if (rnd4().x > q) break; T /= q; }
+					continue;
 				}
 			}
 

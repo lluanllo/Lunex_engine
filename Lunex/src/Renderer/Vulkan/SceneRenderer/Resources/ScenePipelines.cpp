@@ -269,6 +269,16 @@ namespace Lunex::VulkanScene {
 			d.BlendMode = Blend::Premultiplied;   // alpha 0: plain addition
 			SSGIApplyPipe = CreatePipeline(d);
 		}
+		VkShaderModule volumeFS = CompileModule(RasterShaderSource("scene/volume.frag"), FS, "volume.frag");
+		if (volumeFS) {
+			PipelineDesc d;
+			d.VS = m_FullscreenVS; d.FS = volumeFS;
+			d.Colors = { kHDRFormat };
+			d.Layout = SSRLayout;
+			VolumePipe = CreatePipeline(d);
+			d.BlendMode = Blend::Premultiplied;   // alpha: what the fog hides of the scene behind
+			VolumeApplyPipe = CreatePipeline(d);
+		}
 		VkShaderModule flareFS = CompileModule(RasterShaderSource("post/lens_flare.frag"), FS, "lens_flare.frag");
 		if (flareFS) {
 			PipelineDesc d;

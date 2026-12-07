@@ -1,13 +1,7 @@
 // Fragment:
 // Screen-space reflections: view-space march against the depth buffer (same algorithm as the GL pass)
 
-#version 450
-// Own copy of the frame block (kCommon also declares the mesh push constants)
-layout(set = 0, binding = 0) uniform FrameData {
-	mat4 View; mat4 Proj; mat4 ViewProj; mat4 InvViewProj;
-	vec4 CamPos; vec4 EnvParams; ivec4 Counts; mat4 LightViewProj;
-	vec4 ShadowParams; vec4 OutlineColor; vec4 Viewport; vec4 Time;
-} F;
+#include "../lib/frame.glsl"
 layout(location = 0) in vec2 vNDC;
 layout(location = 0) out vec4 oColor;
 layout(set = 1, binding = 0) uniform sampler2D tNormalRough;

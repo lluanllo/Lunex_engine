@@ -35,7 +35,10 @@ namespace Lunex::WorldNodes {
 			output.Category = "Output";
 			output.Unique = true;
 			output.Description = "What the world shows behind everything and the light it gives";
-			output.Build = [](Node& node) { node.Inputs.push_back(Input("Surface", PinType::Shader, glm::vec4(0.0f))); };
+			output.Build = [](Node& node) {
+				node.Inputs.push_back(Input("Surface", PinType::Shader, glm::vec4(0.0f)));
+				node.Inputs.push_back(Input("Volume", PinType::Shader, glm::vec4(0.0f)));
+			};
 			registry.Register(output);
 
 			NodeTypeInfo background;
@@ -64,6 +67,26 @@ namespace Lunex::WorldNodes {
 				node.Properties[ImageProperty] = "";
 			};
 			registry.Register(environment);
+
+			NodeTypeInfo volume;
+			volume.TypeName = WorldNodes::Volume;
+			volume.Title = "World Volume";
+			volume.Category = "Shader";
+			volume.Description = "A medium filling the world (fog, haze, dust): light scatters in it and shafts form behind objects. "
+				"Full density below Height, thinning above it by Falloff";
+			volume.Build = [](Node& node) {
+				node.Inputs.push_back(Input("Color", PinType::Color, glm::vec4(0.85f, 0.88f, 0.92f, 1.0f)));
+				node.Inputs.push_back(Input("Density", PinType::Float, glm::vec4(0.02f), glm::vec2(0.0f, 1.0f)));
+				node.Inputs.push_back(Input("Anisotropy", PinType::Float, glm::vec4(0.4f), glm::vec2(-0.95f, 0.95f)));
+				node.Inputs.push_back(Input("Absorption", PinType::Color, glm::vec4(0.0f, 0.0f, 0.0f, 1.0f)));
+				node.Inputs.push_back(Input("Emission", PinType::Color, glm::vec4(1.0f)));
+				node.Inputs.push_back(Input("Emission Strength", PinType::Float, glm::vec4(0.0f), glm::vec2(0.0f, 10.0f)));
+				node.Inputs.push_back(Input("Height", PinType::Float, glm::vec4(0.0f), glm::vec2(-1000.0f, 1000.0f)));
+				node.Inputs.push_back(Input("Falloff", PinType::Float, glm::vec4(0.15f), glm::vec2(0.0f, 5.0f)));
+				node.Inputs.push_back(Input("Distance", PinType::Float, glm::vec4(300.0f), glm::vec2(1.0f, 100000.0f)));
+				node.Outputs.push_back(Output("Volume", PinType::Shader));
+			};
+			registry.Register(volume);
 
 			NodeTypeInfo rgb;
 			rgb.TypeName = WorldNodes::RGB;

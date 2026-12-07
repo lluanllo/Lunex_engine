@@ -1,6 +1,6 @@
 // Surface lighting
 // Shared surface lighting: GGX + Lambert, sun shadow, HDRI IBL, clear coat, sheen, subsurface
-// Needs: common.glsl (included before by the stage). Functions only: the stage declares its
+// Needs: frame.glsl (common.glsl includes it; included before by the stage). Functions only: the stage declares its
 // inputs and outputs (mesh_outputs.glsl for materials, the lighting pass for the G-buffer)
 
 // Part of a pixel that is emitted light: HDR alpha, bloom source mask
@@ -33,15 +33,21 @@ vec3 Env(vec3 d, float lod) {
 	return textureLod(uEnv, EnvUV(d), lod).rgb * F.EnvParams.x;
 }
 
+// Where p falls in the sun's shadow map; false outside it (lit)
+bool SunShadowCoord(vec3 p, out vec2 uv, out float depth) {
+	vec4 lp = F.LightViewProj * vec4(p, 1.0);
+	vec3 s = lp.xyz / lp.w;
+	uv = s.xy * 0.5 + 0.5;
+	depth = s.z * 0.5 + 0.5;
+	return !(any(lessThan(uv, vec2(0.0))) || any(greaterThan(uv, vec2(1.0))) || depth >= 1.0);
+}
+
 // Sun shadow: 5x5 PCF with hardware comparison (bilinear taps), normal offset against acne
 float SunShadow(vec3 P, vec3 N, vec3 Ld) {
 	float texel = F.ShadowParams.y;
 	vec3 p = P + N * F.ShadowParams.w * (1.5 - dot(N, Ld));
-	vec4 lp = F.LightViewProj * vec4(p, 1.0);
-	vec3 s = lp.xyz / lp.w;
-	vec2 uv = s.xy * 0.5 + 0.5;
-	float depth = s.z * 0.5 + 0.5;
-	if (any(lessThan(uv, vec2(0.0))) || any(greaterThan(uv, vec2(1.0))) || depth >= 1.0) return 1.0;
+	vec2 uv; float depth;
+	if (!SunShadowCoord(p, uv, depth)) return 1.0;
 	float sum = 0.0;
 	for (int y = -2; y <= 2; y++)
 		for (int x = -2; x <= 2; x++)
@@ -52,13 +58,18 @@ float SunShadow(vec3 P, vec3 N, vec3 Ld) {
 	return mix(1.0, lit, F.ShadowParams.z);
 }
 
-// Point / spot / area shadow: PCF kept inside the light's tile. spread: filter step in texels
-float LocalShadowAt(int first, int type, vec3 P, vec3 N, vec3 lightPos, float spread) {
-	int idx = first;
-	vec3 p = P + N * (0.01 + length(P - lightPos) * 0.006);   // normal offset grows with the texel footprint
+// Sun shadow of a point in the air (volumes): one comparison, the many samples per pixel filter it
+float SunShadowTap(vec3 p) {
+	vec2 uv; float depth;
+	if (!SunShadowCoord(p, uv, depth)) return 1.0;
+	return mix(1.0, texture(uShadow, vec3(uv, depth)), F.ShadowParams.z);
+}
+
+// Tile of a local light's shadow that holds p (point and area lights: the cube face p falls on)
+// and where p falls in it; false when p is outside what the light's shadow covers (lit)
+bool LocalShadowCoord(int first, int type, vec3 p, vec3 lightPos, out int idx, out vec2 uv, out float depth) {
+	idx = first;
 	if (type != 2) {
-		// Cube face of the point that is looked up (with the offset): choosing it from P made the
-		// lookup fall outside its tile along the face borders and left lit lines on the floor
 		vec3 d = p - lightPos;
 		vec3 a = abs(d);
 		if (a.x >= a.y && a.x >= a.z) idx += d.x > 0.0 ? 0 : 1;
@@ -67,10 +78,27 @@ float LocalShadowAt(int first, int type, vec3 P, vec3 N, vec3 lightPos, float sp
 	}
 	vec4 lp = LS[idx].VP * vec4(p, 1.0);
 	vec3 s = lp.xyz / lp.w;
-	vec2 uv = s.xy * 0.5 + 0.5;
-	float depth = s.z * 0.5 + 0.5;
-	if (depth >= 1.0 || lp.w <= 0.0) return 1.0;
-	if (type == 2 && (any(lessThan(uv, vec2(0.0))) || any(greaterThan(uv, vec2(1.0))))) return 1.0;
+	uv = s.xy * 0.5 + 0.5;
+	depth = s.z * 0.5 + 0.5;
+	if (depth >= 1.0 || lp.w <= 0.0) return false;
+	return !(type == 2 && (any(lessThan(uv, vec2(0.0))) || any(greaterThan(uv, vec2(1.0)))));
+}
+
+// Local shadow of a point in the air (volumes): one comparison inside the tile
+float LocalShadowTap(int first, int type, vec3 p, vec3 lightPos) {
+	int idx; vec2 uv; float depth;
+	if (!LocalShadowCoord(first, type, p, lightPos, idx, uv, depth)) return 1.0;
+	vec4 rect = LS[idx].Rect;
+	return texture(uLocalShadow, vec3(rect.xy + clamp(uv, 0.0, 1.0) * rect.zw, depth));
+}
+
+// Point / spot / area shadow: PCF kept inside the light's tile. spread: filter step in texels
+float LocalShadowAt(int first, int type, vec3 P, vec3 N, vec3 lightPos, float spread) {
+	// The cube face is chosen from the offset point: choosing it from P made the lookup fall
+	// outside its tile along the face borders and left lit lines on the floor
+	vec3 p = P + N * (0.01 + length(P - lightPos) * 0.006);   // normal offset grows with the texel footprint
+	int idx; vec2 uv; float depth;
+	if (!LocalShadowCoord(first, type, p, lightPos, idx, uv, depth)) return 1.0;
 	vec4 rect = LS[idx].Rect;
 	vec2 t = 1.0 / vec2(textureSize(uLocalShadow, 0));
 	vec2 lo = rect.xy + t, hi = rect.xy + rect.zw - t;

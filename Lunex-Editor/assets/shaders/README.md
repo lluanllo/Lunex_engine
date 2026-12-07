@@ -36,10 +36,12 @@ opengl/                      OpenGL renderer
   material/                  node previews of the material editor
 vulkan/
   raster/                    Vulkan scene renderer (VulkanSceneRenderer), deferred
-    lib/                     frame data and lights (common), surface lighting functions (shading),
+    lib/                     set 0 of every pass: frame data, lights, environment, shadows (frame; screen-space
+                             passes take it alone), + bones, materials and mesh push constants (common),
+                             surface lighting and shadow lookups (shading),
                              G-buffer layout and packing (gbuffer), material stage inputs/outputs (mesh_outputs)
     mesh/  shadow/           meshes into the G-buffer (with motion vectors), depth only passes (shadows, selection mask)
-    scene/                   deferred lighting pass, its ambient occlusion, sky, fullscreen triangle
+    scene/                   deferred lighting pass, its ambient occlusion, world volume (fog), sky, fullscreen triangle
     material/                material graph begin / end, node previews
     post/                    on the HDR image: SSR, SSGI, TAA, god rays (+ add_filtered), depth of field, motion blur
                              (motion_vectors = what TAA, motion blur and the upscaler share),
@@ -47,7 +49,8 @@ vulkan/
                              bloom, lens flare; composite to 8 bit, FXAA
     editor/  2d/             editor overlays (grid, outline, wireframe), Renderer2D (quads, circles, lines, text)
   pathtracer/                Vulkan path tracer (VulkanPathTracer)
-    lib/                     scene data, BSDF, lights, radiance cache, path state, split tracer records;
+    lib/                     scene data, BSDF, lights, radiance cache, path state, split tracer records,
+                             participating media (medium: inside objects and the air of the world);
                              transport.glsl = everything a stage that follows paths needs
     material/                hit groups of the materials: classic PBR, graph begin + hit_main
     rt/                      ray tracing pipeline stages (ray generation, miss)

@@ -62,6 +62,13 @@ namespace Lunex::PathTrace::Stages {
 		const bool jitter = cfg.Denoise && !p.Debug;
 		f.Jitter = glm::vec4(jitter ? Halton(phase, 2) - 0.5f : 0.0f, jitter ? Halton(phase, 3) - 0.5f : 0.0f, in.Seconds, p.TracedScale);
 		f.Background = glm::vec4(glm::vec3(in.Background), in.DrawSky ? 1.0f : 0.0f);
+		if (in.Medium.Enabled) {
+			const VolumeMedium& m = in.Medium;
+			f.VolScatter = glm::vec4(m.Scattering, m.Anisotropy);
+			f.VolAbsorb = glm::vec4(m.Absorption, 1.0f);
+			f.VolEmission = glm::vec4(m.Emission, m.Distance);
+			f.VolHeight = glm::vec4(m.Height, m.Falloff, 0.0f, 0.0f);
+		}
 		const uint32_t sampleIndex = p.Accumulate ? v.Accumulated : static_cast<uint32_t>(v.FrameIndex * p.Spp);
 		f.Accum = glm::ivec4(static_cast<int>(sampleIndex & 0xFFFF), static_cast<int>(v.Accumulated), p.Accumulate ? 1 : 0, p.LensTrace ? 1 : 0);
 		f.Adapt = glm::vec4(v.AdaptScale, p.Adaptive ? static_cast<float>(p.MostMore) : 0.0f, static_cast<float>((v.FrameIndex * 3) % 65520), v.HistoryValid ? 1.0f : 0.0f);

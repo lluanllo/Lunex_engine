@@ -155,7 +155,8 @@ namespace Lunex::PathTrace::Stages {
 
 		// First surfaces, bounces and what is left to shade in passes of their own
 		const TracerPipelines& pipes = r.Pipelines;
-		p.Split = cfg.SplitPaths && !p.Debug && pipes.BouncePipe && pipes.FinishPipe && Ext.CmdTraceIndirect && VulkanContext::Get().HasTraceIndirect();
+		// (the air of the world is traced by the general path only: the split passes shade the first surfaces without it)
+		p.Split = cfg.SplitPaths && !p.Debug && !in.Medium.Enabled && pipes.BouncePipe && pipes.FinishPipe && Ext.CmdTraceIndirect && VulkanContext::Get().HasTraceIndirect();
 		p.Shade = p.Split && cfg.SplitShare && pipes.ShadePipe;       // visible surfaces apart, their samples shaded in compute
 		p.PerSample = p.Accumulate || (p.Lens && !cfg.Denoise);
 		// More paths where the history is short or noisy
