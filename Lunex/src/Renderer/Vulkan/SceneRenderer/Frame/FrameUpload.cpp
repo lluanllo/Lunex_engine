@@ -91,6 +91,11 @@ namespace Lunex::VulkanScene {
 		frame.OutlineColor = glm::vec4(1.0f, 0.55f, 0.1f, 1.0f);
 		frame.Viewport = glm::vec4(static_cast<float>(view.Width), static_cast<float>(view.Height), 1.0f / view.Width, 1.0f / view.Height);
 		frame.PrevViewProj = prevViewProj;
+		const IrradianceSH& sh = r.Environment.GetIrradiance();
+		for (int i = 0; i < 9; i++) frame.EnvSH[i] = glm::vec4(sh.Coefficients[i], 0.0f);
+		const PostProcessConfig& pp = PostProcessRenderer::GetConfig();
+		if (view.PostProcess && pp.EnableContactShadows)
+			frame.ContactShadow = glm::vec4(pp.ContactShadowLength, pp.ContactShadowThickness, 1.0f, 0.0f);
 		const VolumeMedium& volume = WorldVolume::Get();
 		if (volume.Enabled && view.PostProcess) {
 			frame.VolScatter = glm::vec4(volume.Scattering, volume.Anisotropy);

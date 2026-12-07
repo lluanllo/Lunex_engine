@@ -12,6 +12,7 @@
 #include "Renderer/Vulkan/SceneRenderer/SceneGpuTypes.h"
 #include "Renderer/Vulkan/SceneRenderer/Resources/SkyBaker.h"
 #include "RHI/Vulkan/VulkanTexture.h"
+#include "Renderer/Lighting/IrradianceSH.h"
 
 #include <chrono>
 #include <memory>
@@ -36,6 +37,8 @@ namespace Lunex::VulkanScene {
 
 		VulkanTexture2D* GetTexture() const { return m_Texture.get(); }
 		float GetMipCount() const { return m_Mips; }
+		// Diffuse light of the environment (raster image based lighting)
+		const IrradianceSH& GetIrradiance() const { return m_Irradiance; }
 		// The texture is the baked World graph: its light is final (no intensity or rotation of an HDRI on top)
 		bool IsBaked() const { return m_Baked; }
 
@@ -57,6 +60,7 @@ namespace Lunex::VulkanScene {
 		std::string m_Path;
 		float m_Mips = 1.0f;
 		bool m_Baked = false;
+		IrradianceSH m_Irradiance;
 		std::vector<float> m_Luminance;
 		uint32_t m_LumWidth = 0, m_LumHeight = 0;
 		bool m_LuminanceDirty = true;

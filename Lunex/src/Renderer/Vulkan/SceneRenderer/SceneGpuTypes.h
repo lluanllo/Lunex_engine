@@ -50,6 +50,9 @@ namespace Lunex::VulkanScene {
 		// World volume (raster/scene/volume.frag): scattering rgb + anisotropy, absorption rgb + enabled,
 		// emission rgb + distance, height / falloff
 		glm::vec4 VolScatter{ 0.0f }, VolAbsorb{ 0.0f }, VolEmission{ 0.0f }, VolHeight{ 0.0f };
+		// Diffuse light of the environment: IrradianceSH coefficients (rgb), raster/lib/shading.glsl EnvIrradiance
+		glm::vec4 EnvSH[9]{};
+		glm::vec4 ContactShadow{ 0.0f };   // x length (world, 0 = off), y thickness, z strength
 	};
 
 	struct GPULight { glm::vec4 PosRange, DirType, Color, Cone, Axis{ 0.0f }; };   // Cone.z: first local shadow tile (-1 none)

@@ -1,5 +1,6 @@
 // Surface lighting
-// Shared surface lighting: GGX + Lambert, sun shadow, HDRI IBL, clear coat, sheen, subsurface
+// Shared surface lighting: GGX (with its multiple scattering) + Lambert, sun shadow, HDRI IBL (diffuse from
+// spherical harmonics, specular occlusion), clear coat, sheen, subsurface
 // Needs: frame.glsl (common.glsl includes it; included before by the stage). Functions only: the stage declares its
 // inputs and outputs (mesh_outputs.glsl for materials, the lighting pass for the G-buffer)
 
@@ -12,12 +13,26 @@ float V_Smith(float NdotV, float NdotL, float r) { float a = r * r; float gv = N
 // lobe (Diffuse, Emission...), which would otherwise get a bright rim
 float F90Of(vec3 f0) { return clamp(dot(f0, vec3(16.5)), 0.0, 1.0); }
 vec3 F_Schlick(float c, vec3 f0) { return f0 + (F90Of(f0) - f0) * pow(1.0 - c, 5.0); }
-// Reflected share of the environment (analytic split sum)
-vec3 EnvSpecular(vec3 F0, float roughness, float NdotV) {
+// Split sum scale and bias of GGX (Karis' analytic fit): reflectance = F0 * x + F90 * y
+vec2 EnvBRDF(float roughness, float NdotV) {
 	vec4 r = roughness * vec4(-1.0, -0.0275, -0.572, 0.022) + vec4(1.0, 0.0425, 1.04, -0.04);
 	float a004 = min(r.x * r.x, exp2(-9.28 * NdotV)) * r.x + r.y;
-	vec2 ab = vec2(-1.04, 1.04) * a004 + r.zw;
+	return max(vec2(-1.04, 1.04) * a004 + r.zw, vec2(0.0));
+}
+// Reflected share of the environment (analytic split sum)
+vec3 EnvSpecular(vec3 F0, float roughness, float NdotV) {
+	vec2 ab = EnvBRDF(roughness, NdotV);
 	return max(F0 * ab.x + F90Of(F0) * ab.y, vec3(0.0));
+}
+// Multiple scattering (Fdez-Aguera): light a rough surface bounces between its microfacets, which the
+// single scattering GGX loses (rough metals turn dark). Factor on the specular of the lights
+vec3 SpecularEnergy(vec3 F0, float roughness, float NdotV) {
+	vec2 ab = EnvBRDF(roughness, NdotV);
+	return 1.0 + F0 * (1.0 / max(ab.x + ab.y, 1e-3) - 1.0);
+}
+// Ambient occlusion seen by a reflection (Lagarde): open surfaces keep their reflections, rough ones in creases lose them
+float SpecularOcclusion(float NdotV, float ao, float roughness) {
+	return clamp(pow(NdotV + ao, exp2(-16.0 * roughness - 1.0)) - 1.0 + ao, 0.0, 1.0);
 }
 float D_Charlie(float r, float NdotH) { float inv = 1.0 / max(r, 0.05); float s2 = 1.0 - NdotH * NdotH; return (2.0 + inv) * pow(max(s2, 0.0), inv * 0.5) / (2.0 * PI); }
 float V_Neubelt(float NdotV, float NdotL) { return 1.0 / (4.0 * (NdotL + NdotV - NdotL * NdotV) + 1e-4); }
@@ -31,6 +46,20 @@ vec2 EnvUV(vec3 d) {
 vec3 Env(vec3 d, float lod) {
 	if (F.EnvParams.z < 0.5) return mix(vec3(0.25, 0.22, 0.2), vec3(0.45, 0.6, 0.85), clamp(d.y * 0.5 + 0.5, 0.0, 1.0)) * 0.6;
 	return textureLod(uEnv, EnvUV(d), lod).rgb * F.EnvParams.x;
+}
+
+// Diffuse light of the environment around n (radiance a white matte surface reflects): spherical
+// harmonics of the environment (Renderer/Lighting/IrradianceSH, same basis)
+vec3 EnvIrradiance(vec3 n) {
+	if (F.EnvParams.z < 0.5) return Env(n, 0.0);   // the default gradient is smooth already
+	float c = cos(F.EnvParams.y), s = sin(F.EnvParams.y);
+	n = vec3(c * n.x - s * n.z, n.y, s * n.x + c * n.z);
+	vec3 e = F.EnvSH[0].rgb * 0.282095
+		+ (F.EnvSH[1].rgb * n.y + F.EnvSH[2].rgb * n.z + F.EnvSH[3].rgb * n.x) * 0.488603
+		+ (F.EnvSH[4].rgb * n.x * n.y + F.EnvSH[5].rgb * n.y * n.z + F.EnvSH[7].rgb * n.x * n.z) * 1.092548
+		+ F.EnvSH[6].rgb * (0.315392 * (3.0 * n.z * n.z - 1.0))
+		+ F.EnvSH[8].rgb * (0.546274 * (n.x * n.x - n.y * n.y));
+	return max(e, vec3(0.0)) * F.EnvParams.x;
 }
 
 // Where p falls in the sun's shadow map; false outside it (lit)
@@ -160,6 +189,8 @@ float gCoat = 0.0, gCoatRough = 0.03; vec3 gCoatTint = vec3(1.0);
 float gSheen = 0.0, gSheenRough = 0.5; vec3 gSheenTint = vec3(1.0);
 vec4 gSubsurface = vec4(0.0);
 float gSunShadow = 1.0;
+// Contact shadow towards the sun (deferred lighting: lib/contact_shadow.glsl; 1 elsewhere)
+float gSunContact = 1.0;
 // Screen-space ambient occlusion (deferred lighting; 1 elsewhere): besides the ambient light, it darkens the
 // diffuse light of emissive surfaces, wide lights whose shadow maps miss the small contact shadows
 float gAreaOcclusion = 1.0;
@@ -190,6 +221,7 @@ vec3 Shade(vec3 P, vec3 N, vec3 V, vec3 albedo, vec3 F0, float metallic, float r
 	float NdotV = max(dot(N, V), 1e-4);
 	vec3 Lo = vec3(0.0);
 	gSunShadow = 1.0;
+	vec3 energy = SpecularEnergy(F0, roughness, NdotV);
 	for (int i = 0; i < F.Counts.x; i++) {
 		Light l = L[i];
 		int type = int(l.DirType.w);
@@ -218,7 +250,7 @@ vec3 Shade(vec3 P, vec3 N, vec3 V, vec3 albedo, vec3 F0, float metallic, float r
 					float keep = F.Counts.w != 0 ? 1.0 - (1.0 - roughness) * (1.0 - roughness) : 1.0;
 					float dv = gAniso > 0.0 ? AnisoDV(N, V, b.Ls, H, NdotV, NdotLs, max(dot(N, H), 0.0), b.SpecRough, gAniso, gTangent)
 						: D_GGX(max(dot(N, H), 0.0), b.SpecRough) * V_Smith(NdotV, NdotLs, b.SpecRough);
-					Lo += dv * Fs * b.Spec * NdotLs * Le * keep;
+					Lo += dv * Fs * energy * b.Spec * NdotLs * Le * keep;
 					if (gCoat > 0.0) {
 						float cr = max(gCoatRough, 0.03);
 						float ca = cr * cr, caw = clamp(ca + b.Size / (2.0 * b.Distance), 1e-3, 1.0);
@@ -240,7 +272,7 @@ vec3 Shade(vec3 P, vec3 N, vec3 V, vec3 albedo, vec3 F0, float metallic, float r
 		if (att <= 0.0) continue;
 		float NdotLraw = dot(N, Ld);
 		float shadow = 1.0;
-		if (i == F.Counts.z && F.ShadowParams.x > 0.5) { shadow = SunShadow(P, N, Ld); gSunShadow = shadow; }
+		if (i == F.Counts.z && F.ShadowParams.x > 0.5) { shadow = SunShadow(P, N, Ld) * gSunContact; gSunShadow = shadow; }
 		else if (type != 0 && l.Cone.z >= 0.0) shadow = LocalShadowAt(int(l.Cone.z), type, P, N, l.PosRange.xyz, 1.0);
 		vec3 radiance = l.Color.rgb * l.Color.w * att * shadow;
 		// Subsurface: wrapped diffuse through the surface
@@ -254,7 +286,7 @@ vec3 Shade(vec3 P, vec3 N, vec3 V, vec3 albedo, vec3 F0, float metallic, float r
 		float NdotH = max(dot(N, H), 0.0), VdotH = max(dot(V, H), 0.0);
 		vec3 Fs = F_Schlick(VdotH, F0);
 		float dv = gAniso > 0.0 ? AnisoDV(N, V, Ld, H, NdotV, NdotL, NdotH, roughness, gAniso, gTangent) : D_GGX(NdotH, roughness) * V_Smith(NdotV, NdotL, roughness);
-		vec3 spec = dv * Fs;
+		vec3 spec = dv * Fs * energy;
 		vec3 kd = (1.0 - Fs) * (1.0 - metallic);
 		vec3 base = kd * albedo / PI + spec;
 		if (gSheen > 0.0) base += gSheen * gSheenTint * D_Charlie(gSheenRough, NdotH) * V_Neubelt(NdotV, NdotL);
@@ -265,12 +297,19 @@ vec3 Shade(vec3 P, vec3 N, vec3 V, vec3 albedo, vec3 F0, float metallic, float r
 		}
 		Lo += base * radiance * NdotL;
 	}
-	// Image based lighting from the HDRI (mip by roughness); darker inside the sun shadow
-	vec3 Fa = EnvSpecular(F0, roughness, NdotV);
-	vec3 diffuseIBL = Env(N, F.EnvParams.w - 1.0) * albedo * (1.0 - Fa) * (1.0 - metallic);
-	vec3 specIBL = Env(gAniso > 0.0 ? AnisoReflect(N, V, roughness, gAniso, gTangent) : reflect(-V, N), roughness * F.EnvParams.w) * Fa;
-	vec3 ambient = (diffuseIBL + specIBL) * ao;
-	if (gSheen > 0.0) ambient += gSheen * gSheenTint * Env(N, F.EnvParams.w - 1.0) * 0.15 * ao;
+	// Image based lighting from the HDRI: specular from its mips by roughness, with the multiple scattering
+	// (Fdez-Aguera) and the specular occlusion; diffuse from its spherical harmonics, what the specular left.
+	// Darker inside the sun shadow
+	vec2 ab = EnvBRDF(roughness, NdotV);
+	vec3 FssEss = F0 * ab.x + F90Of(F0) * ab.y;
+	float Ems = 1.0 - (ab.x + ab.y);
+	vec3 Favg = F0 + (F90Of(F0) - F0) / 21.0;
+	vec3 FmsEms = Ems * FssEss * Favg / (1.0 - Ems * Favg);
+	vec3 irradiance = EnvIrradiance(N);
+	vec3 diffuseIBL = irradiance * albedo * max(1.0 - FssEss - FmsEms, vec3(0.0)) * (1.0 - metallic);
+	vec3 specIBL = Env(gAniso > 0.0 ? AnisoReflect(N, V, roughness, gAniso, gTangent) : reflect(-V, N), roughness * F.EnvParams.w) * FssEss + FmsEms * irradiance;
+	vec3 ambient = diffuseIBL * ao + specIBL * SpecularOcclusion(NdotV, ao, roughness);
+	if (gSheen > 0.0) ambient += gSheen * gSheenTint * irradiance * 0.15 * ao;
 	if (gCoat > 0.0) {
 		float Fc = F_Schlick(NdotV, vec3(0.04)).x * gCoat;
 		ambient = ambient * gCoatTint * (1.0 - Fc) + Env(reflect(-V, N), max(gCoatRough, 0.03) * F.EnvParams.w) * Fc * ao;

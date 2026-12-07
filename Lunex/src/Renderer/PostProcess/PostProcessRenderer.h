@@ -69,6 +69,12 @@ namespace Lunex {
 		float AORadius = 0.5f;          // world units
 		float AOIntensity = 1.0f;
 
+		// Contact shadows: a short ray towards the sun through the depth buffer adds the small shadows
+		// its shadow map is too coarse for
+		bool  EnableContactShadows = true;
+		float ContactShadowLength = 0.3f;      // world units
+		float ContactShadowThickness = 0.2f;   // world units: what is thinner lets the light through behind it
+
 		// Screen-space global illumination (one bounce of the visible scene)
 		bool  EnableSSGI = false;
 		float SSGIIntensity = 1.0f;
@@ -112,10 +118,18 @@ namespace Lunex {
 		X(EnableBloom) X(BloomThreshold) X(BloomIntensity) X(BloomRadius) X(BloomMipLevels) X(EnableVignette) X(VignetteIntensity) \
 		X(VignetteRoundness) X(VignetteSmoothness) X(EnableChromaticAberration) X(ChromaticAberrationIntensity) X(ToneMapOperator) \
 		X(Exposure) X(Gamma) X(EnableSSR) X(SSRIntensity) X(SSRMaxDistance) X(SSRThickness) X(SSRMaxSteps) X(SSRMaxRoughness) \
-		X(EmissiveLighting) X(EmissiveLightIntensity) X(EmissiveShadows) X(EnableAO) X(AORadius) X(AOIntensity) X(EnableSSGI) X(SSGIIntensity) X(SSGIRadius) X(SSGIRays) X(BloomSource) \
+		X(EmissiveLighting) X(EmissiveLightIntensity) X(EmissiveShadows) X(EnableAO) X(AORadius) X(AOIntensity) X(EnableContactShadows) X(ContactShadowLength) X(ContactShadowThickness) X(EnableSSGI) X(SSGIIntensity) X(SSGIRadius) X(SSGIRays) X(BloomSource) \
 		X(EnableLensFlare) X(LensFlareIntensity) X(LensFlareGhosts) X(LensFlareHalo) X(LensFlareDistortion) X(LensFlareStreaks) \
 		X(EnableMotionBlur) X(MotionBlurShutter) X(MotionBlurSamples) X(EnableGodRays) X(GodRaysIntensity) X(GodRaysLength) \
 		X(GodRaysDecay) X(GodRaysSamples) X(AntiAliasing) X(TemporalBlend) X(DlssQuality)
+
+	// A field by name (benchmark scripts); false when there is none
+	inline bool SetPostProcessField(PostProcessConfig& c, const std::string& name, float value) {
+		#define LNX_X(f) if (name == #f) { c.f = static_cast<decltype(c.f)>(value); return true; }
+		LNX_POST_PROCESS_FIELDS(LNX_X)
+		#undef LNX_X
+		return false;
+	}
 
 	/**
 	 * @struct PostProcessFrameInputs

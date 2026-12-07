@@ -43,6 +43,7 @@ namespace Lunex::VulkanScene {
 		m_LuminanceDirty = true;
 		m_Baked = false;
 		m_Mips = 1.0f;
+		m_Irradiance = {};
 	}
 
 	void EnvironmentTexture::UpdateBake(SceneResources& resources) {
@@ -124,6 +125,10 @@ namespace Lunex::VulkanScene {
 				m_Luminance[static_cast<size_t>(y) * m_LumWidth + x] = sum / static_cast<float>(lumStep * lumStep);
 			}
 		m_LuminanceDirty = true;
+		m_Irradiance = IrradianceSH::FromEquirect(width, height, [&](uint32_t x, uint32_t y) {
+			const uint16_t* p = &half[(static_cast<size_t>(y) * width + x) * 4];
+			return glm::vec3(glm::unpackHalf1x16(p[0]), glm::unpackHalf1x16(p[1]), glm::unpackHalf1x16(p[2]));
+		});
 
 		RHI::TextureDesc desc(width, height, RHI::TextureFormat::RGBA16F);
 		desc.GenerateMipmaps = true;

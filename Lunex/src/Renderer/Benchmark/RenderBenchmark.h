@@ -16,7 +16,9 @@
  *       Play: true
  *       Camera: { Eye: [x,y,z], Target: [x,y,z], Fov: 50, Velocity: [x,y,z], Lens: 0, Focus: 10 }
  *       Move: [ { Entity: Tag, Amplitude: [x,y,z], Frequency: 0.5, Spin: [x,y,z] } ]
+ *       Engine: PathTracer                   or Raster (GPU and CPU time of the frame, image before bloom)
  *       Config: { MaxBounces: 12, ... }      (fields of PathTracerConfig)
+ *       Post: { EnableSSR: false, ... }      (fields of PostProcessConfig, over the project's)
  *       Frames: 120                          measured frames
  *       Warmup: 30                           frames before measuring (the scene already moves)
  *       Capture: [60, 119]                   image of these frames
@@ -24,10 +26,13 @@
  *       ReferenceSamples: 2048
  */
 
+#include "Renderer/PostProcess/PostProcessRenderer.h"
+
 #include <glm/glm.hpp>
 
 #include <filesystem>
 #include <functional>
+#include <memory>
 #include <string>
 #include <unordered_map>
 #include <vector>
@@ -61,11 +66,13 @@ namespace Lunex {
 			glm::vec3 Eye{ 0.0f }, Target{ 0.0f }, Velocity{ 0.0f };
 			float Fov = 50.0f, Lens = 0.0f, Focus = 10.0f;
 			std::vector<Motion> Motions;
-			std::unordered_map<std::string, float> Config;
+			bool Raster = false;
+			std::unordered_map<std::string, float> Config, Post;
 			int Frames = 120, Warmup = 30, ReferenceSamples = 2048;
 			std::vector<int> Capture, Reference;
 		};
 		void StartTest();
+		void RecordFrame(const Test& t, int measured);
 		void FinishTest();
 
 		bool m_Active = false;
@@ -82,6 +89,7 @@ namespace Lunex {
 		bool m_Started = false;
 		std::unordered_map<std::string, glm::vec3> m_Origin, m_OriginRotation;
 		std::string m_Csv;
+		std::unique_ptr<PostProcessConfig> m_ProjectPost;   // the project's settings, under each test's Post
 	};
 
 }
