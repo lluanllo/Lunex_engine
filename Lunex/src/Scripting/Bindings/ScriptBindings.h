@@ -62,9 +62,4 @@ namespace Lunex::ScriptBindings {
 	void BindWorldService();
 	void BindSettingsService();
 
-	// The game stopped: what scripts changed outside the scene (world, project settings) goes back
-	void EndPlay();
-	void EndWorldPlay();
-	void EndSettingsPlay();
-
 }

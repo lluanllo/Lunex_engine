@@ -30,7 +30,7 @@ namespace Lunex::ScriptBindings {
 			innerOuter[1] = l ? l->GetOuterConeAngle() : 0.0f;
 		};
 		t.SetCone = [](void* e, float inner, float outer) {
-			if (Light* l = LightOf(e)) { l->SetOuterConeAngle(outer); l->SetInnerConeAngle(std::min(inner, outer)); }
+			if (Light* l = LightOf(e)) l->SetCone(inner, outer);
 		};
 		t.GetCastShadows = [](void* e) { Light* l = LightOf(e); return l && l->GetCastShadows(); };
 		t.SetCastShadows = [](void* e, bool cast) { if (Light* l = LightOf(e)) l->SetCastShadows(cast); };

@@ -38,11 +38,6 @@ namespace Lunex::ScriptBindings {
 		return it != Services().end() ? it->second : nullptr;
 	}
 
-	void EndPlay() {
-		EndWorldPlay();
-		EndSettingsPlay();
-	}
-
 	int CopyText(const std::string& text, char* out, int size) {
 		if (out && size > 0) strncpy_s(out, static_cast<size_t>(size), text.c_str(), _TRUNCATE);
 		return static_cast<int>(text.size());

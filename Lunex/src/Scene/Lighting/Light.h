@@ -47,6 +47,8 @@ namespace Lunex {
 		// Cone angles (Spot only)
 		void SetInnerConeAngle(float angle) { m_Properties.InnerConeAngle = glm::clamp(angle, 0.0f, 90.0f); }
 		void SetOuterConeAngle(float angle) { m_Properties.OuterConeAngle = glm::clamp(angle, 0.0f, 90.0f); }
+		// Both at once, the inner one never wider than the outer one
+		void SetCone(float inner, float outer) { SetOuterConeAngle(outer); SetInnerConeAngle(glm::min(inner, m_Properties.OuterConeAngle)); }
 		
 		float GetInnerConeAngle() const { return m_Properties.InnerConeAngle; }
 		float GetOuterConeAngle() const { return m_Properties.OuterConeAngle; }

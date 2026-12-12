@@ -1,6 +1,7 @@
 #include "stpch.h"
 #include "ScriptingEngine.h"
 #include "Bindings/ScriptBindings.h"
+#include "Runtime/PlayChanges.h"
 #include "Scene/Systems/UISystem.h"
 #include "Scene/Systems/AudioSystem.h"
 #include "Audio/AudioEngine.h"
@@ -251,8 +252,8 @@ namespace Lunex {
 
 		// Limpiar el mapa
 		m_ScriptInstances.clear();
-		// What scripts changed outside the scene (world, project settings) goes back
-		ScriptBindings::EndPlay();
+		// What the game changed outside the scene (world, project settings) goes back
+		PlayChanges::Undo();
 
 		// Remove the private DLL copies loaded this session (FreeLibrary already happened)
 		registry.view<ScriptComponent>().each([](auto, auto& sc) {

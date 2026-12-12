@@ -1,0 +1,25 @@
+#pragma once
+
+/**
+ * @file GameSettings.h
+ * @brief Project settings as a running game changes them, by path (SettingsAccess): C++ scripts
+ * ("Lunex.Settings") and blueprints both go through here.
+ *
+ * What a game changes goes back when it stops (PlayChanges::Undo): the project autosave must not
+ * keep a game's changes.
+ */
+
+#include "Project/Settings/SettingsAccess.h"
+
+#include <string>
+
+namespace Lunex::GameSettings {
+
+	// False when no option has that path
+	bool Get(const std::string& path, SettingValue& out);
+	bool Set(const std::string& path, const SettingValue& value);
+
+	// The game stopped: every option it changed takes back the value it had before
+	void Undo();
+
+}
