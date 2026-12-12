@@ -28,6 +28,28 @@ enum aiTextureType : int;
 
 namespace Lunex {
 
+	/// How a model file becomes meshes (the import settings of its mesh asset)
+	struct ModelImportOptions {
+		glm::mat4 Transform{ 1.0f };   // applied to every vertex; skinned meshes get it through the skeleton
+		bool FlipUVs = false;
+		bool GenerateNormals = true;    // smooth normals for meshes that have none
+		bool GenerateTangents = true;   // needed by normal maps
+		bool Optimize = true;           // merges meshes and reorders triangles for the vertex cache
+	};
+
+	/// A light of the model file (glTF KHR_lights_punctual, FBX, Collada...), in model space
+	struct ModelLight {
+		enum class Kind { Directional, Point, Spot };
+		std::string Name;
+		Kind Type = Kind::Point;
+		glm::vec3 Color{ 1.0f };
+		float Intensity = 1.0f;       // candela (point, spot) or lux (directional), as glTF
+		float InnerConeDegrees = 0.0f; // half angles from the axis (spot)
+		float OuterConeDegrees = 45.0f;
+		glm::vec3 Position{ 0.0f };
+		glm::vec3 Direction{ 0.0f, 0.0f, -1.0f };
+	};
+
 	/**
 	 * @enum ModelType
 	 * @brief Type of model source
@@ -47,10 +69,10 @@ namespace Lunex {
 	class Model {
 	public:
 		Model() = default;
-		Model(const std::string& path);
+		Model(const std::string& path, const ModelImportOptions& options = {});
 		~Model() = default;
 
-		void LoadModel(const std::string& path);
+		void LoadModel(const std::string& path, const ModelImportOptions& options = {});
 		void Draw(const Ref<Shader>& shader);
 		void SetEntityID(int entityID);
 
@@ -61,6 +83,7 @@ namespace Lunex {
 		bool IsSkinned() const { return m_Skeleton != nullptr && m_Skeleton->GetBoneCount() > 0; }
 		Ref<Skeleton> GetSkeleton() const { return m_Skeleton; }
 		const std::vector<Ref<AnimationClip>>& GetAnimations() const { return m_Animations; }
+		const std::vector<ModelLight>& GetLights() const { return m_Lights; }
 		// Per-mesh material data extracted during import
 		const std::vector<ModelMaterialData>& GetMaterialData() const { return m_MaterialData; }
 		bool HasMaterialData() const { return !m_MaterialData.empty(); }
@@ -83,6 +106,7 @@ namespace Lunex {
 
 	private:
 		void ProcessNode(aiNode* node, const aiScene* scene, const glm::mat4& parentTransform);
+		void BuildSkeleton(const aiScene* scene, const glm::mat4& importTransform);
 		Ref<Mesh> ProcessMesh(aiMesh* mesh, const aiScene* scene, const glm::mat4& transform);
 		std::vector<MeshTexture> LoadMaterialTextures(aiMaterial* mat, aiTextureType type, const std::string& typeName, const aiScene* scene);
 		ModelMaterialData ExtractMaterialData(aiMaterial* material, const aiScene* scene);
@@ -102,11 +126,12 @@ namespace Lunex {
 		std::unordered_map<std::string, Ref<Texture2D>> m_PreloadedTextures;
 		void PreloadTexturesParallel(const aiScene* scene);
 
-		void BuildSkeleton(const aiScene* scene);
 		void LoadAnimations(const aiScene* scene);
 
 		Ref<Skeleton> m_Skeleton;
 		std::vector<Ref<AnimationClip>> m_Animations;
+		std::vector<ModelLight> m_Lights;
+		void LoadLights(const aiScene* scene, const glm::mat4& importTransform);
 		
 		// Temporary: used during LoadModel to map Assimp material indices to m_MaterialData indices
 		std::unordered_map<unsigned int, uint32_t> m_AssimpMatToIndex;

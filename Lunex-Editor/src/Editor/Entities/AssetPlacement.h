@@ -19,6 +19,7 @@ namespace Lunex {
 	class EntityOperations;
 	class MeshImportModal;
 	class MeshAsset;
+	struct MeshImportResult;
 
 	class AssetPlacement {
 	public:
@@ -28,10 +29,14 @@ namespace Lunex {
 		// For the console (category, text, error)
 		std::function<void(const std::string& category, const std::string& message, bool error)> OnMessage;
 
-		void DropModel(const std::filesystem::path& path);       // .fbx / .gltf / .obj ...: import dialog
+		void DropModel(const std::filesystem::path& path);       // .fbx / .gltf / .obj ...: import dialog, then placed
+		void ImportModel(const std::filesystem::path& path);     // import dialog, not placed (content browser)
+		void ReimportMesh(const std::filesystem::path& path);    // .lumesh: import dialog with its settings
 		void DropMeshAsset(const std::filesystem::path& path);   // .lumesh
 		void DropPrefab(const std::filesystem::path& path);      // .luprefab, at the origin
-		void PlaceMesh(const Ref<MeshAsset>& mesh);               // what the import dialog produced
+		void PlaceMesh(const Ref<MeshAsset>& mesh);
+		// What the import dialog produced: entities using a replaced asset take it; placed if asked
+		void OnImported(const MeshImportResult& result, bool place);
 
 	private:
 		bool CanPlace() const;

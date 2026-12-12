@@ -159,7 +159,7 @@ namespace Lunex {
 		m_ViewportPanel.SetOnMeshAssetDropCallback([this](const Path& path) { m_AssetPlacement.DropMeshAsset(path); });
 		m_ViewportPanel.SetOnPrefabDropCallback([this](const Path& path) { m_AssetPlacement.DropPrefab(path); });
 		m_ViewportPanel.SetOnFocusCallback([this] { FocusSelectedEntity(); });
-		m_MeshImportModal.SetOnImportCallback([this](Ref<MeshAsset> mesh) { m_AssetPlacement.PlaceMesh(mesh); });
+		m_MeshImportModal.SetOnImportCallback([this](const MeshImportResult& result, bool place) { m_AssetPlacement.OnImported(result, place); });
 		m_AssetPlacement.OnMessage = [this](const std::string& category, const std::string& message, bool error) {
 			m_ConsolePanel.AddLog(message, error ? LogLevel::Error : LogLevel::Info, category);
 		};
@@ -211,6 +211,9 @@ namespace Lunex {
 		});
 
 		m_ContentBrowserPanel.SetOnSceneOpenCallback([this](const std::filesystem::path& path) { m_Scenes.Open(path); });
+		// Model files: the import dialog (the asset is not placed); mesh assets: imported again
+		m_ContentBrowserPanel.SetOnModelImportCallback([this](const std::filesystem::path& path) { m_AssetPlacement.ImportModel(path); });
+		m_ContentBrowserPanel.SetOnMeshReimportCallback([this](const std::filesystem::path& path) { m_AssetPlacement.ReimportMesh(path); });
 		// Animations open on the selected entity
 		m_ContentBrowserPanel.SetOnAnimationOpenCallback([this](const std::filesystem::path& path) {
 			if (Entity selected = m_Selection.GetActive()) m_AnimationEditorPanel.SetSelectedEntity(selected);

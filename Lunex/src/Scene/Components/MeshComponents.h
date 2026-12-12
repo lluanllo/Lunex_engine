@@ -261,7 +261,12 @@ namespace Lunex {
 		
 		// Auto-import materials from model data and generate .lumat files
 		void AutoImportMaterials() {
+			ImportedMaterials.clear();
 			if (!MeshModel || !MeshModel->HasMaterialData()) {
+				return;
+			}
+			// The asset was imported without its materials: the entity's material is used
+			if (Asset && !Asset->GetImportSettings().ImportMaterials) {
 				return;
 			}
 			

@@ -60,8 +60,11 @@ namespace Lunex {
 		void ResetTransforms(bool translation, bool rotation, bool scale);
 
 		// ---- Assets ----
-		// New entity named after the mesh, with its material slots (selected)
+		// New entity named after the mesh, with its material slots and the physics its import
+		// settings ask for (selected)
 		Entity CreateMeshEntity(const Ref<MeshAsset>& mesh);
+		// The entities that use `mesh` (same asset ID) take it, after a reimport. Returns how many
+		uint32_t ReplaceMeshAsset(const Ref<MeshAsset>& mesh);
 
 		// ---- Prefabs ----
 		// Saves the entity (and its children) as a .luprefab; returns its path (empty = failed)
@@ -73,6 +76,7 @@ namespace Lunex {
 
 	private:
 		std::vector<Entity> CopySelection(bool shareMaterials);
+		void AddModelLights(Entity entity, const Ref<MeshAsset>& mesh);   // children with the file's lights
 		void DestroyRecursive(Entity entity);
 
 		EntitySelection& m_Selection;

@@ -14,6 +14,7 @@
 #include "Events/Event.h"
 #include "Events/FileDropEvent.h"
 #include "Audio/AudioAsset.h"
+#include "Assets/Mesh/MeshImporter.h"
 
 #include <algorithm>
 #include <cctype>
@@ -357,6 +358,11 @@ namespace Lunex {
 		const std::string ext = AssetFileTypes::Extension(path);
 		if (single && ext == ".lumesh") {
 			if (MenuItem("Create Prefab")) AssetFiles::CreatePrefabFromMesh(path, m_Navigator.Root() / "Prefabs");
+			if (MenuItem("Reimport...") && m_OnMeshReimport) m_OnMeshReimport(path);
+			Separator();
+		}
+		if (single && MeshImporter::IsSupported(path)) {
+			if (MenuItem("Import as Mesh Asset...") && m_OnModelImport) m_OnModelImport(path);
 			Separator();
 		}
 		if (single && ext == ".lumat") {
@@ -404,6 +410,9 @@ namespace Lunex {
 		else if (ext == ".lunex") {
 			if (m_OnSceneOpen) m_OnSceneOpen(path);
 			else LNX_LOG_WARN("Scene opening not connected - cannot open {0}", path.filename().string());
+		}
+		else if (MeshImporter::IsSupported(path) && m_OnModelImport) {
+			m_OnModelImport(path);
 		}
 		else {
 			AssetFiles::OpenWithSystem(path);   // scripts open in the code editor of the system
