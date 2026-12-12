@@ -6,10 +6,14 @@
  * and the physics read Models, so geometry nodes hand them one: a submesh per material slot,
  * normals from the "smooth" face attribute (smooth faces average their normals, flat ones keep
  * the face normal: sharp edges between them), UVs from "uv_map", tangents from the UVs.
+ *
+ * Turning geometry into a model has two steps: the vertices and triangles (BuildModelData, plain
+ * CPU work, any thread) and the GPU buffers (CreateModel, the thread that owns the graphics API).
  */
 
 #include "Core/Core.h"
 #include "Geometry/Data/GeometrySet.h"
+#include "Resources/Mesh/Mesh.h"
 
 #include <string>
 #include <vector>
@@ -26,7 +30,23 @@ namespace Lunex::Geo::ModelConversion {
 		size_t Triangles = 0;
 	};
 
-	// The faces of the geometry (instances realized); points and curves are not drawn
+	// Vertices and triangles of the model, one mesh per material slot that has faces
+	struct ModelData {
+		struct MeshData {
+			std::vector<Vertex> Vertices;
+			std::vector<uint32_t> Indices;
+			uint32_t Slot = 0;                  // index in Materials
+		};
+		std::vector<MeshData> Meshes;
+		std::vector<std::string> Materials;     // material asset of each slot ("" = the entity's)
+		size_t Triangles = 0;
+	};
+
+	// The faces of the geometry (instances realized); points and curves are not drawn. Any thread
+	ModelData BuildModelData(const GeometrySet& geometry);
+	// The model with its GPU buffers: on the graphics thread
+	ModelResult CreateModel(ModelData&& data);
+	// Both steps at once
 	ModelResult ToModel(const GeometrySet& geometry);
 
 	// The triangles of a model as a mesh: points welded by position, "uv_map", "smooth" where the
