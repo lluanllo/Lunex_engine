@@ -161,6 +161,9 @@ namespace Lunex {
 			m_Listing.Invalidate();
 		};
 		callbacks.onFilesDropped = [this](const std::filesystem::path& target, const std::string& data) { MoveDroppedItems(target, data); };
+		callbacks.listFolders = [this, now = ImGui::GetTime()](const std::filesystem::path& folder, const std::function<void(const std::filesystem::path&, bool)>& add) {
+			for (const FolderEntry& entry : m_Listing.Folders(folder, now)) add(entry.Path, entry.HasFolders);
+		};
 		m_DirectoryTree.Render(m_Navigator.Root(), "Assets", m_Navigator.Current(), callbacks);
 	}
 

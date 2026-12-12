@@ -6,6 +6,7 @@
 
 #include <filesystem>
 #include <fstream>
+#include <optional>
 
 namespace Lunex {
 namespace RHI {
@@ -141,14 +142,22 @@ namespace RHI {
 		}
 	}
 
+	// The file is read once: only SetPreferredAPI changes it while the editor runs (the Settings
+	// panel asks every frame)
+	static std::optional<GraphicsAPI> s_PreferredAPI;
+
 	GraphicsAPI GetPreferredAPI() {
-		std::ifstream in(PreferenceFile());
-		std::string value;
-		in >> value;
-		return value == "Vulkan" ? GraphicsAPI::Vulkan : GraphicsAPI::OpenGL;
+		if (!s_PreferredAPI) {
+			std::ifstream in(PreferenceFile());
+			std::string value;
+			in >> value;
+			s_PreferredAPI = value == "Vulkan" ? GraphicsAPI::Vulkan : GraphicsAPI::OpenGL;
+		}
+		return *s_PreferredAPI;
 	}
 
 	void SetPreferredAPI(GraphicsAPI api) {
+		s_PreferredAPI = api;
 		const auto file = PreferenceFile();
 		std::error_code ec;
 		std::filesystem::create_directories(file.parent_path(), ec);

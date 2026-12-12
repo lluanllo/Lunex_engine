@@ -67,19 +67,24 @@ namespace Lunex::UI {
 		}
 		
 		if (rootOpened) {
-			// Render subdirectories
-			for (auto& entry : std::filesystem::directory_iterator(rootPath)) {
-				if (entry.is_directory()) {
-					RenderDirectoryNode(entry.path(), currentDirectory, callbacks);
-				}
-			}
+			RenderChildren(rootPath, currentDirectory, callbacks);
 			ImGui::TreePop();
 		}
 		
 		ImGui::PopStyleVar(2);
 	}
 	
+	void DirectoryTree::RenderChildren(const std::filesystem::path& path,
+									   const std::filesystem::path& currentDirectory,
+									   const DirectoryTreeCallbacks& callbacks) {
+		if (!callbacks.listFolders) return;
+		callbacks.listFolders(path, [&](const std::filesystem::path& child, bool hasSubdirs) {
+			RenderDirectoryNode(child, hasSubdirs, currentDirectory, callbacks);
+		});
+	}
+
 	void DirectoryTree::RenderDirectoryNode(const std::filesystem::path& path,
+											bool hasSubdirs,
 											const std::filesystem::path& currentDirectory,
 											const DirectoryTreeCallbacks& callbacks) {
 		std::string dirName = path.filename().string();
@@ -92,7 +97,6 @@ namespace Lunex::UI {
 			flags |= ImGuiTreeNodeFlags_Selected;
 		}
 		
-		bool hasSubdirs = HasSubdirectories(path);
 		if (!hasSubdirs) {
 			flags |= ImGuiTreeNodeFlags_Leaf | ImGuiTreeNodeFlags_NoTreePushOnOpen;
 		}
@@ -118,11 +122,7 @@ namespace Lunex::UI {
 		}
 		
 		if (opened && hasSubdirs) {
-			for (auto& entry : std::filesystem::directory_iterator(path)) {
-				if (entry.is_directory()) {
-					RenderDirectoryNode(entry.path(), currentDirectory, callbacks);
-				}
-			}
+			RenderChildren(path, currentDirectory, callbacks);
 			ImGui::TreePop();
 		}
 	}
@@ -133,15 +133,6 @@ namespace Lunex::UI {
 		style.Color = m_Style.folderColor.ToImU32();
 		style.Open = open;
 		DrawFolderIcon(ImGui::GetWindowDrawList(), ImVec2(cursorPos.x + m_Style.arrowWidth, y), m_Style.iconSize, style);
-	}
-	
-	bool DirectoryTree::HasSubdirectories(const std::filesystem::path& path) {
-		for (auto& entry : std::filesystem::directory_iterator(path)) {
-			if (entry.is_directory()) {
-				return true;
-			}
-		}
-		return false;
 	}
 	
 	void DirectoryTree::HandleDragDropTarget(const std::filesystem::path& targetPath,

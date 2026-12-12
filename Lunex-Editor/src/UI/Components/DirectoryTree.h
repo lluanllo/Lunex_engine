@@ -32,6 +32,8 @@ namespace Lunex::UI {
 		std::function<void(const std::filesystem::path&)> onDirectorySelected;
 		std::function<void(const std::filesystem::path&, const std::string&)> onFilesDropped;  // target, payload
 		std::function<void(const std::filesystem::path&, const void*, size_t)> onSingleItemDropped;
+		// The folders inside a folder: calls `add` for each (its path, whether it has folders inside)
+		std::function<void(const std::filesystem::path&, const std::function<void(const std::filesystem::path&, bool)>&)> listFolders;
 	};
 	
 	/**
@@ -39,7 +41,7 @@ namespace Lunex::UI {
 	 * @brief Renders a hierarchical directory tree with drag-drop support
 	 * 
 	 * Features:
-	 * - Recursive directory display
+	 * - Recursive directory display (folders given by the caller: it never reads the disk)
 	 * - Vector folder icons (open on the current folder)
 	 * - Selection highlighting
 	 * - Drag & drop targets
@@ -70,11 +72,14 @@ namespace Lunex::UI {
 		DirectoryTreeStyle m_Style;
 		
 		void RenderDirectoryNode(const std::filesystem::path& path,
+								 bool hasSubdirs,
 								 const std::filesystem::path& currentDirectory,
 								 const DirectoryTreeCallbacks& callbacks);
+		void RenderChildren(const std::filesystem::path& path,
+							const std::filesystem::path& currentDirectory,
+							const DirectoryTreeCallbacks& callbacks);
 		
 		void RenderFolderIcon(ImVec2 cursorPos, bool open);
-		bool HasSubdirectories(const std::filesystem::path& path);
 		void HandleDragDropTarget(const std::filesystem::path& targetPath,
 								  const DirectoryTreeCallbacks& callbacks);
 	};

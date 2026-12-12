@@ -66,7 +66,7 @@ namespace Lunex {
 	private:
 		void Build(entt::entity e, ClothComponent& cloth);
 		struct Work;
-		void Prepare(Work& work);                       // what it needs from the scene and the physics world
+		void Prepare(Work& work, float dt);             // what it needs from the scene and the physics world
 		static void Step(Work& work, float dt);        // any thread
 		void UpdateMesh(entt::entity e, ClothComponent& cloth);
 
