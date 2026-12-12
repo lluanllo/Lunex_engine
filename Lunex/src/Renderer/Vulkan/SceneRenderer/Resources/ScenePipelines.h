@@ -46,7 +46,7 @@ namespace Lunex::VulkanScene {
 
 		// ---- Meshes (G-buffer) and deferred lighting ----
 		VkPipeline MeshPipe = VK_NULL_HANDLE, SkinnedPipe = VK_NULL_HANDLE;
-		VkPipeline LightingPipe = VK_NULL_HANDLE, SkyPipe = VK_NULL_HANDLE;   // lighting pass: HDR + reflection weight
+		VkPipeline LightingPipe = VK_NULL_HANDLE, SkyPipe = VK_NULL_HANDLE;   // lighting pass: HDR + reflection weight + ambient reflection
 		VkPipeline ShadowPipe = VK_NULL_HANDLE, ShadowSkinnedPipe = VK_NULL_HANDLE;
 		VkPipeline ShadowLocalPipe = VK_NULL_HANDLE, ShadowLocalSkinnedPipe = VK_NULL_HANDLE;
 		// ---- Editor ----
@@ -57,8 +57,8 @@ namespace Lunex::VulkanScene {
 		VkPipeline BloomDownPipe = VK_NULL_HANDLE, BloomUpPipe = VK_NULL_HANDLE, CompositePipe = VK_NULL_HANDLE;
 		VkPipeline ToneMapPipe = VK_NULL_HANDLE, FxaaPipe = VK_NULL_HANDLE, TemporalPipe = VK_NULL_HANDLE;   // anti-aliasing
 		VkPipeline UpscaleMotionPipe = VK_NULL_HANDLE, UpscaleAttributesPipe = VK_NULL_HANDLE;              // upscaler inputs / outputs
-		VkPipeline SSRPipe = VK_NULL_HANDLE;
-		VkPipeline AddFilteredPipe = VK_NULL_HANDLE;   // 3x3 filtered add of a lower-resolution effect onto the HDR image
+		VkPipeline SSRPipe = VK_NULL_HANDLE, SSRResolvePipe = VK_NULL_HANDLE;   // march, then in place of the ambient reflection
+		VkPipeline AddFilteredPipe = VK_NULL_HANDLE;   // 3x3 filtered add of a lower-resolution effect (light shafts) onto the HDR image
 		VkPipeline SSGIPipe = VK_NULL_HANDLE, SSGIApplyPipe = VK_NULL_HANDLE, FlarePipe = VK_NULL_HANDLE;
 		VkPipeline DofPipe = VK_NULL_HANDLE, MotionBlurPipe = VK_NULL_HANDLE, GodRaysPipe = VK_NULL_HANDLE;
 		VkPipeline PresentPipe = VK_NULL_HANDLE;   // path traced image to the attachments
@@ -74,7 +74,7 @@ namespace Lunex::VulkanScene {
 		void CreateScreenSpacePipelines();
 
 		// Attachments of the forward pass (HDR + entity), the G-buffer pass (lib/gbuffer.glsl),
-		// the lighting pass (HDR + reflection weight, depth read only) and the 8-bit composite / overlay pass
+		// the lighting pass (HDR + reflection weight + ambient reflection, depth read only) and the 8-bit composite / overlay pass
 		PipelineDesc HDRPass(VkShaderModule vs, VkShaderModule fs, VertexInput input) const;
 		PipelineDesc GBufferPass(VkShaderModule vs, VkShaderModule fs, VertexInput input) const;
 		PipelineDesc LightingPass(VkShaderModule fs) const;

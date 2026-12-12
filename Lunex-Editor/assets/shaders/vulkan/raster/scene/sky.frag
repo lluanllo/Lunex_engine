@@ -6,8 +6,10 @@ layout(location = 0) in vec2 vNDC;
 // Drawn in the lighting pass, where the depth is still clear
 layout(location = 0) out vec4 oColor;
 layout(location = 1) out vec4 oSpecular;
+layout(location = 2) out vec4 oReflection;
 void main() {
 	oSpecular = vec4(0.0);
+	oReflection = vec4(0.0);
 	vec4 a = F.InvViewProj * vec4(vNDC, -1.0, 1.0);
 	vec4 b = F.InvViewProj * vec4(vNDC, 1.0, 1.0);
 	vec3 d = normalize(b.xyz / b.w - a.xyz / a.w);

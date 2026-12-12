@@ -178,7 +178,7 @@ namespace Lunex::VulkanScene::Passes {
 		const PostProcessConfig& pp = PostProcessRenderer::GetConfig();
 		const ScenePipelines& pipes = pc.Pipelines();
 		const uint32_t W = pc.Width(), H = pc.Height();
-		if (pathTrace || !pc.View.PostProcess || !pp.EnableSSR || !pipes.SSRPipe || !pipes.AddFilteredPipe || W < 16 || H < 16) return;
+		if (pathTrace || !pc.View.PostProcess || !pp.EnableSSR || !pipes.SSRPipe || !pipes.SSRResolvePipe || W < 16 || H < 16) return;
 		const VkCommandBuffer cmd = pc.Cmd;
 		ViewTargets& vt = pc.Targets;
 		vt.CopyHDRToSceneColor(cmd);
@@ -199,11 +199,12 @@ namespace Lunex::VulkanScene::Passes {
 			DrawFullscreen(cmd);
 			vkCmdEndRendering(cmd);
 
-			// Filtered add onto the opaque HDR image
+			// Filtered, in place of the ambient reflection in the opaque HDR image
 			vt.SSR->Transition(cmd, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
+			vt.Reflection->Transition(cmd, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
 			BeginColorPass(cmd, vt.HDR.get(), false);
-			vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, pipes.AddFilteredPipe);
-			BindPostSet(pc, PostSet(pc, vt.SSR.get(), nullptr));
+			vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, pipes.SSRResolvePipe);
+			BindPostSet(pc, PostSet(pc, vt.SSR.get(), vt.Specular.get(), vt.Reflection.get()));
 			PushPost(pc, { glm::vec4(1.0f / W, 1.0f / H, 0.0f, 0.0f), {}, {}, {} });
 			DrawFullscreen(cmd);
 			vkCmdEndRendering(cmd);

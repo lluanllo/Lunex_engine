@@ -1,5 +1,7 @@
 // Fragment:
-// Screen-space reflections: view-space march against the depth buffer (same algorithm as the GL pass)
+// Screen-space reflections: view-space march against the depth buffer (same algorithm as the GL pass).
+// Out: the hit colour times its blend (rgb) and the blend (a): post/ssr_resolve.frag puts it in place of the
+// ambient reflection the lighting pass added
 
 #include "../lib/frame.glsl"
 layout(location = 0) in vec2 vNDC;
@@ -22,7 +24,8 @@ void main() {
 	vec2 uv0 = vNDC * 0.5 + 0.5;
 	float depth = textureLod(tDepth, uv0, 0.0).r;
 	vec4 nr = textureLod(tNormalRough, uv0, 0.0);
-	vec3 weight = textureLod(tSpecular, uv0, 0.0).rgb;
+	vec4 specular = textureLod(tSpecular, uv0, 0.0);   // rgb: ambient reflection weight, a: glossiness
+	vec3 weight = specular.rgb;
 	float roughness = nr.a;
 	if (depth >= 1.0 || dot(nr.xyz, nr.xyz) < 0.01 || roughness > PP.A.z || max(weight.r, max(weight.g, weight.b)) < 0.002) { oColor = vec4(0.0); return; }
 	vec3 viewPos = ViewPosAt(uv0, depth);
@@ -64,5 +67,6 @@ void main() {
 	vec2 edge = smoothstep(vec2(0.0), vec2(PP.B.x), hitUV) * smoothstep(vec2(0.0), vec2(PP.B.x), 1.0 - hitUV);
 	float confidence = edge.x * edge.y * (1.0 - smoothstep(0.6, 1.0, traveled / PP.A.x)) *
 		(1.0 - smoothstep(PP.A.z * 0.5, PP.A.z, roughness)) * facingFade * hitFade;
-	oColor = vec4(textureLod(tColor, hitUV, 0.0).rgb * weight * confidence * PP.A.w, confidence);
+	float blend = clamp(confidence * specular.a * PP.A.w, 0.0, 1.0);
+	oColor = vec4(textureLod(tColor, hitUV, 0.0).rgb * blend, blend);
 }

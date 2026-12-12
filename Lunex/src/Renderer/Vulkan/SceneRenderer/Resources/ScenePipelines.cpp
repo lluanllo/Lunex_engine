@@ -97,7 +97,7 @@ namespace Lunex::VulkanScene {
 	PipelineDesc ScenePipelines::LightingPass(VkShaderModule fs) const {
 		PipelineDesc d;
 		d.VS = m_FullscreenVS; d.FS = fs;
-		d.Colors = { kHDRFormat, kLDRFormat };
+		d.Colors = { kHDRFormat, kLDRFormat, kHDRFormat };   // image, reflection weight, ambient reflection
 		d.Depth = kDepthFormat;   // read only: the sky is drawn where it is still clear
 		d.Layout = LightingLayout;
 		return d;
@@ -251,6 +251,15 @@ namespace Lunex::VulkanScene {
 			a.Layout = PostLayout;
 			AddFilteredPipe = CreatePipeline(a);
 		}
+		VkShaderModule resolveFS = CompileModule(RasterShaderSource("post/ssr_resolve.frag"), FS, "ssr_resolve.frag");
+		if (resolveFS) {
+			PipelineDesc r;
+			r.VS = m_PostVS; r.FS = resolveFS;
+			r.Colors = { kHDRFormat };
+			r.BlendMode = Blend::Additive;
+			r.Layout = PostLayout;
+			SSRResolvePipe = CreatePipeline(r);
+		}
 		if (ssrFS) {
 			PipelineDesc d;
 			d.VS = m_FullscreenVS; d.FS = ssrFS;
@@ -372,7 +381,7 @@ namespace Lunex::VulkanScene {
 			DestroyModule(vs);
 			DestroyModule(fs);
 		}
-		for (VkShaderModule m : { ssrFS, applyFS, giFS, flareFS, dofFS, motionFS, raysFS, taaFS, fxaaFS, motionVectorsFS, attributesFS }) DestroyModule(m);
+		for (VkShaderModule m : { ssrFS, resolveFS, applyFS, giFS, flareFS, dofFS, motionFS, raysFS, taaFS, fxaaFS, motionVectorsFS, attributesFS }) DestroyModule(m);
 	}
 
 	VkPipeline ScenePipelines::Get2D(Kind2D kind, bool overlay, bool additive, bool depthTest, bool depthWrite) {
