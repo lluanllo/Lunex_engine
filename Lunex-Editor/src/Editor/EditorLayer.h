@@ -23,6 +23,7 @@
 #include "Editor/Session/GraphicsAPISwitch.h"
 #include "Editor/Scripting/ScriptAutoCompiler.h"
 #include "Editor/Viewport/CameraPreviewRenderer.h"
+#include "Editor/Viewport/CameraViewLock.h"
 #include "Editor/Viewport/Overlays/SceneOverlayRenderer.h"
 #include "Editor/Layout/EditorDockspace.h"
 
@@ -83,6 +84,8 @@ namespace Lunex {
 		void RenderViewport(Timestep ts);
 		void RenderVulkanScene(Scene& scene, const std::optional<glm::ivec2>& mouse, const std::optional<glm::ivec4>& boxRequest);
 		void RenderOverlays();          // selection outlines, colliders, skeletons
+		void UpdateCameraLock();
+		void ShowOverlays(Scene& scene, bool show);
 		void RenderPreviews(Timestep ts);
 		// Box selection: what the renderer found inside the dragged rectangle
 		void ResolveBoxSelection(const std::optional<glm::ivec4>& glRequest);
@@ -119,6 +122,7 @@ namespace Lunex {
 		bool m_MouseReleased = false;   // the game wants the mouse, Escape gave it back
 		SceneOverlayRenderer m_OverlayRenderer;
 		CameraPreviewRenderer m_CameraPreview;
+		CameraViewLock m_CameraLock;
 
 		// ---- Panels ----
 		EditorDockspace m_Dockspace;

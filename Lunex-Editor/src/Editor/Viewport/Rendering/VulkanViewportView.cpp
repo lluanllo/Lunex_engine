@@ -63,7 +63,8 @@ namespace Lunex {
 			if (camera.IsOrthographic()) view.FocusDistance = glm::length(camera.GetFocalPoint() - camera.GetPosition());
 			view.Wireframe = WireframeMode(request.Shading);
 			if (request.PickRect) view.PickRect = *request.PickRect;
-			CollectOutlined(view, scene, selection);
+			if (request.Overlays) CollectOutlined(view, scene, selection);
+			else view.DrawGrid = false;
 		}
 
 		if (request.Mouse) {

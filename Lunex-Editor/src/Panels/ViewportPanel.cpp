@@ -76,8 +76,8 @@ namespace Lunex {
 			m_GameUI.Draw(m_Scene.get(), m_Selection, rect, sceneState, m_ViewportHovered);
 			DrawTransformTools(gizmoOperation, sceneState);
 
-			if (editing) m_NavigationGizmo.Draw(editorCamera, rect, m_ViewportHovered);
-			m_OverlayBar.Draw(m_Settings, rect, editing);
+			if (editing && m_Settings.ShowGizmos) m_NavigationGizmo.Draw(editorCamera, rect, m_ViewportHovered);
+			if (m_OverlayBar.Draw(m_Settings, rect, editing) == ViewportBarAction::CameraToView && m_OnCameraToView) m_OnCameraToView();
 
 			// Box selection: a left press on the image that no tool took
 			const bool canBox = editing && m_ViewportHovered && !modalThisFrame && !m_Modal.IsActive() && !IsOverUI();
@@ -123,7 +123,7 @@ namespace Lunex {
 
 	bool ViewportPanel::IsOverUI() const {
 		const auto* bones = AnimationEditorPanel::GetActive();
-		return m_Gizmo.IsOver() || m_NavigationGizmo.IsOver() || m_OverlayBar.IsOver() || m_GameUI.IsEditing() ||
+		return m_Gizmo.IsOver() || (m_Settings.ShowGizmos && m_NavigationGizmo.IsOver()) || m_OverlayBar.IsOver() || m_GameUI.IsEditing() ||
 			m_ContextMenu.IsOpen() || (bones && bones->IsHoveringJoint());
 	}
 
@@ -161,7 +161,7 @@ namespace Lunex {
 		// UI elements are moved by the game UI overlay, not by the 3D gizmo
 		Entity active = m_Selection.GetActive();
 		const bool uiElement = active && active.HasComponent<UIElementComponent>();
-		const GizmoOperation shown = uiElement || state == SceneState::Play ? GizmoOperation::None : operation;
+		const GizmoOperation shown = uiElement || state == SceneState::Play || !m_Settings.ShowGizmos ? GizmoOperation::None : operation;
 		m_Gizmo.Draw(m_Selection, m_Projection, shown, m_Pivot, m_Orientation, m_Settings.Snap);
 	}
 

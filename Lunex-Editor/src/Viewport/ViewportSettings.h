@@ -2,7 +2,8 @@
 
 /**
  * @file ViewportSettings.h
- * @brief Options of the editor viewport chosen from its floating bar (snapping, shading)
+ * @brief Options of the editor viewport chosen from its floating bar (snapping, shading, what is
+ * drawn over the scene, the camera that follows the view)
  */
 
 namespace Lunex {
@@ -24,6 +25,12 @@ namespace Lunex {
 	struct ViewportSettings {
 		SnapSettings Snap;
 		ViewportShading Shading = ViewportShading::Rendered;
+		// Blender's overlays: grid, outlines, light / camera / audio icons, frustums, colliders, skeletons
+		bool ShowOverlays = true;
+		// Transform and navigation gizmos
+		bool ShowGizmos = true;
+		// The camera looked through follows the view (Blender: Lock Camera to View)
+		bool LockCameraToView = false;
 	};
 
 }

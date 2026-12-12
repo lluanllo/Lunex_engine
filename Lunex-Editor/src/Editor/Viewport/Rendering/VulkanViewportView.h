@@ -25,6 +25,7 @@ namespace Lunex {
 		SceneMode Mode = SceneMode::Edit;
 		glm::vec2 Size{ 0.0f };
 		ViewportShading Shading = ViewportShading::Rendered;
+		bool Overlays = true;                 // grid and selection outlines
 		std::optional<glm::ivec2> Mouse;      // pixel under the mouse (bottom-left origin)
 		std::optional<glm::ivec4> PickRect;   // box selection to read back (editing only)
 	};

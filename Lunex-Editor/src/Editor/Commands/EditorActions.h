@@ -5,7 +5,7 @@
  * @brief The named actions of the editor that key events run (InputManager / Input Settings),
  * each with its scope and default keys: project and scene files, play, entity and content
  * browser operations, gizmo modes, Blender-style viewport keys (G / R / S, Shift+D, Alt+D, X,
- * Shift+A), the numpad views and debug toggles. Register also adds the panels' own shortcuts
+ * Shift+A), the numpad views, overlays, camera to view and debug toggles. Register also adds the panels' own shortcuts
  * (Editor/Input/PanelShortcuts).
  */
 

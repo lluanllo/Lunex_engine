@@ -87,6 +87,8 @@ namespace Lunex {
 		void SetOnPrefabDropCallback(PathCallback callback) { m_OnPrefabDrop = std::move(callback); }
 		// "Frame Selected" from the context menu
 		void SetOnFocusCallback(std::function<void()> callback) { m_OnFocus = std::move(callback); }
+		// "Camera to View" from the floating bar
+		void SetOnCameraToViewCallback(std::function<void()> callback) { m_OnCameraToView = std::move(callback); }
 
 	private:
 		void UpdateBounds();
@@ -124,7 +126,7 @@ namespace Lunex {
 		glm::vec2 m_ViewportBounds[2] = { glm::vec2(0.0f), glm::vec2(0.0f) };
 
 		PathCallback m_OnSceneDrop, m_OnModelDrop, m_OnMeshAssetDrop, m_OnPrefabDrop;
-		std::function<void()> m_OnFocus;
+		std::function<void()> m_OnFocus, m_OnCameraToView;
 	};
 
 } // namespace Lunex
