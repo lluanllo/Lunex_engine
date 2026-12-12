@@ -10,6 +10,8 @@
 #include "Scene/Scene.h"
 #include "Log/Log.h"
 
+#include <glm/gtc/quaternion.hpp>
+
 #include <unordered_set>
 
 namespace Lunex {
@@ -243,8 +245,30 @@ namespace Lunex {
 			entity.AddComponent<Rigidbody3DComponent>().Type = dynamic ? Rigidbody3DComponent::BodyType::Dynamic : Rigidbody3DComponent::BodyType::Static;
 			entity.AddComponent<MeshCollider3DComponent>().Type = dynamic ? MeshCollider3DComponent::CollisionType::Convex : MeshCollider3DComponent::CollisionType::Concave;
 		}
+		if (mesh->GetImportSettings().ImportLights) AddModelLights(entity, mesh);
 		m_Selection.Select(entity);
 		return entity;
+	}
+
+	void EntityOperations::AddModelLights(Entity entity, const Ref<MeshAsset>& mesh) {
+		Ref<Model> model = mesh->GetModel();
+		if (!model) return;
+		uint32_t skipped = 0;
+		for (const ModelLight& light : model->GetLights()) {
+			if (light.Intensity <= 0.0f) { skipped++; continue; }   // exporters write 0 when they lose the value
+			Entity child = m_Scene->CreateEntity(UniqueName(light.Name.empty() ? "Light" : light.Name));
+			auto& transform = child.GetComponent<TransformComponent>();
+			transform.Translation = light.Position;
+			// Lights shine along -Z, like glTF
+			transform.Rotation = glm::eulerAngles(glm::quatLookAt(light.Direction, std::abs(light.Direction.y) > 0.99f ? glm::vec3(0, 0, 1) : glm::vec3(0, 1, 0)));
+			auto& component = child.AddComponent<LightComponent>();
+			component.SetType(light.Type == ModelLight::Kind::Directional ? LightType::Directional : light.Type == ModelLight::Kind::Spot ? LightType::Spot : LightType::Point);
+			component.SetColor(light.Color);
+			component.SetIntensity(light.Intensity);
+			if (light.Type == ModelLight::Kind::Spot) component.LightInstance->SetCone(light.InnerConeDegrees, light.OuterConeDegrees);
+			m_Scene->SetParent(child, entity);
+		}
+		if (skipped) LNX_LOG_WARN("{0}: {1} light(s) of the file have no intensity and were not added", mesh->GetName(), skipped);
 	}
 
 	uint32_t EntityOperations::ReplaceMeshAsset(const Ref<MeshAsset>& mesh) {

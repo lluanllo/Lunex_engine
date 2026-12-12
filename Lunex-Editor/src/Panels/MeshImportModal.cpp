@@ -163,8 +163,8 @@ namespace Lunex {
 
 		if (m_Summary.Bones > 0) StatItem("Skeleton", (Count(m_Summary.Bones) + " bones").c_str());
 		if (!m_Summary.Animations.empty()) StatItem("Animations", static_cast<uint32_t>(m_Summary.Animations.size()));
-		if (m_Summary.Lights > 0 || m_Summary.Cameras > 0)
-			TextStyled("Lights and cameras of the file are not imported", TextVariant::Muted);
+		if (m_Summary.Lights > 0) StatItem("Lights", m_Summary.Lights);
+		if (m_Summary.Cameras > 0) TextStyled("Cameras of the file are not imported", TextVariant::Muted);
 
 		if (ImGui::TreeNode("##materials", "Materials (%d)", static_cast<int>(m_Summary.Materials.size()))) {
 			for (const auto& material : m_Summary.Materials)
@@ -238,6 +238,8 @@ namespace Lunex {
 		if (!BeginSection("Materials and Physics", true)) return;
 		PropertyCheckbox("Import Materials", m_Settings.ImportMaterials,
 			"Node materials (.lumat) made from the file's materials and maps, in Materials/<model> next to it");
+		if (m_Summary.Lights > 0)
+			PropertyCheckbox("Import Lights", m_Settings.ImportLights, "The file's lights become children of the placed entity (lights without intensity are left out)");
 		int collision = static_cast<int>(m_Settings.Collision);
 		static const std::vector<std::string> kCollisions = { "None", "Static (triangle mesh)", "Dynamic (convex hull)" };
 		if (PropertyDropdown("Collision", collision, kCollisions, "Physics of the entities placed with this mesh"))

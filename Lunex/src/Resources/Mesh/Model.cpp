@@ -6,6 +6,7 @@
 #include "TextureReference.h"
 #include "Renderer/Textures/TextureLibrary.h"
 
+#include <algorithm>
 #include <cctype>
 #include <filesystem>
 #include <fstream>
@@ -101,6 +102,7 @@ namespace Lunex {
 
 
 		LoadAnimations(scene);
+		LoadLights(scene, options.Transform);
 		m_PreloadedTextures.clear();
 		if (IsSkinned()) {
 			LNX_LOG_INFO("Model is skinned: {0} bones, {1} animation(s)", m_Skeleton->GetBoneCount(), m_Animations.size());
@@ -226,6 +228,37 @@ namespace Lunex {
 			}
 
 			m_Animations.push_back(clip);
+		}
+	}
+
+	void Model::LoadLights(const aiScene* scene, const glm::mat4& importTransform)
+	{
+		for (uint32_t i = 0; i < scene->mNumLights; i++) {
+			const aiLight* source = scene->mLights[i];
+			ModelLight light;
+			switch (source->mType) {
+				case aiLightSource_DIRECTIONAL: light.Type = ModelLight::Kind::Directional; break;
+				case aiLightSource_POINT: light.Type = ModelLight::Kind::Point; break;
+				case aiLightSource_SPOT: light.Type = ModelLight::Kind::Spot; break;
+				default: continue;   // ambient and area lights have no match
+			}
+			light.Name = source->mName.C_Str();
+			// The importers give color * intensity
+			const glm::vec3 radiance(source->mColorDiffuse.r, source->mColorDiffuse.g, source->mColorDiffuse.b);
+			light.Intensity = std::max({ radiance.r, radiance.g, radiance.b });
+			light.Color = light.Intensity > 0.0f ? radiance / light.Intensity : glm::vec3(1.0f);
+			light.InnerConeDegrees = glm::degrees(source->mAngleInnerCone);
+			light.OuterConeDegrees = glm::degrees(source->mAngleOuterCone);
+
+			// The light's node places it; its position and direction are in that node's space
+			glm::mat4 transform(1.0f);
+			for (const aiNode* node = scene->mRootNode->FindNode(source->mName); node; node = node->mParent)
+				transform = AiMatrix4x4ToGlm(node->mTransformation) * transform;
+			transform = importTransform * transform;
+			light.Position = glm::vec3(transform * glm::vec4(source->mPosition.x, source->mPosition.y, source->mPosition.z, 1.0f));
+			const glm::vec3 direction = glm::mat3(transform) * glm::vec3(source->mDirection.x, source->mDirection.y, source->mDirection.z);
+			if (glm::length(direction) > 1e-6f) light.Direction = glm::normalize(direction);
+			m_Lights.push_back(std::move(light));
 		}
 	}
 

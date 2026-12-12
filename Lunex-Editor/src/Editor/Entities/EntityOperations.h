@@ -76,6 +76,7 @@ namespace Lunex {
 
 	private:
 		std::vector<Entity> CopySelection(bool shareMaterials);
+		void AddModelLights(Entity entity, const Ref<MeshAsset>& mesh);   // children with the file's lights
 		void DestroyRecursive(Entity entity);
 
 		EntitySelection& m_Selection;

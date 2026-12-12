@@ -217,6 +217,7 @@ namespace Lunex {
 		out << YAML::Key << "GenerateTangents" << YAML::Value << m_ImportSettings.GenerateTangents;
 		out << YAML::Key << "OptimizeMesh" << YAML::Value << m_ImportSettings.OptimizeMesh;
 		out << YAML::Key << "ImportMaterials" << YAML::Value << m_ImportSettings.ImportMaterials;
+		out << YAML::Key << "ImportLights" << YAML::Value << m_ImportSettings.ImportLights;
 		out << YAML::Key << "Collision" << YAML::Value << static_cast<int>(m_ImportSettings.Collision);
 		out << YAML::EndMap;
 	}
@@ -257,6 +258,7 @@ namespace Lunex {
 		m_ImportSettings.GenerateTangents = node["GenerateTangents"].as<bool>(true);
 		m_ImportSettings.OptimizeMesh = node["OptimizeMesh"].as<bool>(true);
 		m_ImportSettings.ImportMaterials = node["ImportMaterials"].as<bool>(true);
+		m_ImportSettings.ImportLights = node["ImportLights"].as<bool>(true);
 		m_ImportSettings.Collision = static_cast<MeshCollision>(std::clamp(node["Collision"].as<int>(0), 0, 2));
 	}
 

@@ -46,6 +46,8 @@ namespace Lunex {
 
 		// Node materials (.lumat) made from the file's materials, in Materials/<model> next to it
 		bool ImportMaterials = true;
+		// Lights of the file become child entities of the entities placed with this mesh
+		bool ImportLights = true;
 
 		MeshCollision Collision = MeshCollision::None;
 

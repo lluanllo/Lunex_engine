@@ -37,6 +37,19 @@ namespace Lunex {
 		bool Optimize = true;           // merges meshes and reorders triangles for the vertex cache
 	};
 
+	/// A light of the model file (glTF KHR_lights_punctual, FBX, Collada...), in model space
+	struct ModelLight {
+		enum class Kind { Directional, Point, Spot };
+		std::string Name;
+		Kind Type = Kind::Point;
+		glm::vec3 Color{ 1.0f };
+		float Intensity = 1.0f;       // candela (point, spot) or lux (directional), as glTF
+		float InnerConeDegrees = 0.0f; // half angles from the axis (spot)
+		float OuterConeDegrees = 45.0f;
+		glm::vec3 Position{ 0.0f };
+		glm::vec3 Direction{ 0.0f, 0.0f, -1.0f };
+	};
+
 	/**
 	 * @enum ModelType
 	 * @brief Type of model source
@@ -70,6 +83,7 @@ namespace Lunex {
 		bool IsSkinned() const { return m_Skeleton != nullptr && m_Skeleton->GetBoneCount() > 0; }
 		Ref<Skeleton> GetSkeleton() const { return m_Skeleton; }
 		const std::vector<Ref<AnimationClip>>& GetAnimations() const { return m_Animations; }
+		const std::vector<ModelLight>& GetLights() const { return m_Lights; }
 		// Per-mesh material data extracted during import
 		const std::vector<ModelMaterialData>& GetMaterialData() const { return m_MaterialData; }
 		bool HasMaterialData() const { return !m_MaterialData.empty(); }
@@ -116,6 +130,8 @@ namespace Lunex {
 
 		Ref<Skeleton> m_Skeleton;
 		std::vector<Ref<AnimationClip>> m_Animations;
+		std::vector<ModelLight> m_Lights;
+		void LoadLights(const aiScene* scene, const glm::mat4& importTransform);
 		
 		// Temporary: used during LoadModel to map Assimp material indices to m_MaterialData indices
 		std::unordered_map<unsigned int, uint32_t> m_AssimpMatToIndex;
