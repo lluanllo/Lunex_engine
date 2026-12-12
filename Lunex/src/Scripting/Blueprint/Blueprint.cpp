@@ -71,6 +71,23 @@ namespace Lunex::Blueprint {
 			Impls()[type] = std::move(run);
 			return const_cast<NodeTypeInfo&>(*r.Get(type));
 		}
+
+		NodeTypeInfo& DefineAction(NodeRegistry& r, const char* type, const char* title, const char* category, float width, Pins inputs, Pins outputs, ActFn run) {
+			return Define(r, type, title, category, width,
+				[inputs = std::move(inputs), outputs = std::move(outputs)](Node& n) {
+					n.Inputs = { FlowIn() };
+					n.Inputs.insert(n.Inputs.end(), inputs.begin(), inputs.end());
+					n.Outputs = { FlowOut() };
+					n.Outputs.insert(n.Outputs.end(), outputs.begin(), outputs.end());
+				},
+				[run = std::move(run)](Exec& x, const Node& n, const std::string&) { run(x, n); x.Then(n); });
+		}
+
+		NodeTypeInfo& DefinePure(NodeRegistry& r, const char* type, const char* title, const char* category, float width, Pins inputs, Pins outputs, ActFn run) {
+			return Define(r, type, title, category, width,
+				[inputs = std::move(inputs), outputs = std::move(outputs)](Node& n) { n.Inputs = inputs; n.Outputs = outputs; },
+				[run = std::move(run)](Exec& x, const Node& n, const std::string&) { run(x, n); });
+		}
 	}
 
 	// ============================================================================
@@ -328,6 +345,8 @@ namespace Lunex::Blueprint {
 				});
 			RegisterMathNodes(r);
 			RegisterEngineNodes(r);
+			RegisterRenderingNodes(r);
+			RegisterWorldNodes(r);
 			return r;
 		}();
 		return registry;

@@ -58,6 +58,8 @@ namespace Lunex::UI {
 			{ "Interface", ImVec4(0.10f, 0.40f, 0.45f, 1.0f) },
 			{ "Game",      ImVec4(0.36f, 0.24f, 0.52f, 1.0f) },
 			{ "Rendering", ImVec4(0.18f, 0.42f, 0.24f, 1.0f) },
+			{ "World",     ImVec4(0.20f, 0.36f, 0.50f, 1.0f) },
+			{ "Settings",  ImVec4(0.34f, 0.34f, 0.40f, 1.0f) },
 			{ "Animation", ImVec4(0.45f, 0.22f, 0.52f, 1.0f) },
 			{ "Text",      ImVec4(0.18f, 0.34f, 0.56f, 1.0f) },
 			{ "Variables", ImVec4(0.20f, 0.44f, 0.18f, 1.0f) },

@@ -1,0 +1,106 @@
+#include "stpch.h"
+#include "BlueprintExec.h"
+
+#include "Scripting/Runtime/GameSettings.h"
+#include "Scripting/Runtime/GameWorld.h"
+
+// Blueprint nodes for what is around the scene: fog and sky (GameWorld) and any option of the
+// project settings by its path (GameSettings). Both go back when the game stops.
+
+namespace Lunex::Blueprint::Detail {
+
+	namespace {
+		// A number option takes Value; a vector option takes Vector (a fourth number stays as it was)
+		bool SetNumbers(const std::string& path, float value, const glm::vec3& vector) {
+			SettingValue v;
+			if (!GameSettings::Get(path, v) || v.Count == 0) return false;
+			if (v.Count == 1) v.Numbers[0] = value;
+			else for (int i = 0; i < std::min(v.Count, 3); i++) v.Numbers[i] = vector[i];
+			return GameSettings::Set(path, v);
+		}
+	}
+
+	void RegisterWorldNodes(NodeRegistry& r) {
+		auto action = [&](const char* type, const char* title, const char* category, float width, Pins inputs, Pins outputs, ActFn run) -> NodeTypeInfo& {
+			return DefineAction(r, type, title, category, width, std::move(inputs), std::move(outputs), std::move(run));
+		};
+		auto pure = [&](const char* type, const char* title, const char* category, float width, Pins inputs, Pins outputs, ActFn run) -> NodeTypeInfo& {
+			return DefinePure(r, type, title, category, width, std::move(inputs), std::move(outputs), std::move(run));
+		};
+
+		// ================ FOG ================
+		{
+			const FogParams d;
+			Pins inputs = {
+				P("Enabled", PinType::Bool, glm::vec4(1.0f)), P("Color", PinType::Color, glm::vec4(d.Color, 1.0f)),
+				PF("Density", d.Density, 0.0f, 1.0f), PF("Anisotropy", d.Anisotropy, -0.95f, 0.95f),
+				PF("Height", d.Height), PF("Falloff", d.Falloff, 0.0f, 10.0f), PF("Distance", d.Distance, 0.0f, 100000.0f)
+			};
+			action("BP.SetFog", "Set Fog", "World", 180.0f, inputs, {}, [](Exec& x, const Node& n) {
+				GameWorld::Fog fog = GameWorld::GetFog();   // absorption and glow stay as they are
+				fog.Enabled = x.B(n, "Enabled");
+				fog.Params.Color = glm::vec3(x.C(n, "Color"));
+				fog.Params.Density = std::max(x.F(n, "Density"), 0.0f);
+				fog.Params.Anisotropy = std::clamp(x.F(n, "Anisotropy"), -0.95f, 0.95f);
+				fog.Params.Height = x.F(n, "Height");
+				fog.Params.Falloff = std::max(x.F(n, "Falloff"), 0.0f);
+				fog.Params.Distance = std::max(x.F(n, "Distance"), 0.0f);
+				GameWorld::SetFog(fog);
+			}).Description = "The fog of the World Volume; Height: full density below it, Falloff: how fast it thins above";
+		}
+		action("BP.SetFogGlow", "Set Fog Glow", "World", 180.0f, { P("Emission", PinType::Color, glm::vec4(1.0f)), PF("Strength", 0.0f, 0.0f, 100.0f), P("Absorption", PinType::Color, glm::vec4(0.0f)) }, {}, [](Exec& x, const Node& n) {
+			GameWorld::Fog fog = GameWorld::GetFog();
+			fog.Params.Emission = glm::vec3(x.C(n, "Emission"));
+			fog.Params.EmissionStrength = std::max(x.F(n, "Strength"), 0.0f);
+			fog.Params.Absorption = glm::vec3(x.C(n, "Absorption"));
+			GameWorld::SetFog(fog);
+		}).Description = "Light the fog gives off and light it swallows";
+		{
+			Pins outputs = { P("Enabled", PinType::Bool), P("Color", PinType::Color), P("Density", PinType::Float), P("Anisotropy", PinType::Float), P("Height", PinType::Float), P("Falloff", PinType::Float), P("Distance", PinType::Float) };
+			pure("BP.GetFog", "Get Fog", "World", 160.0f, {}, outputs, [](Exec& x, const Node& n) {
+				const GameWorld::Fog fog = GameWorld::GetFog();
+				x.SetB(n, "Enabled", fog.Enabled);
+				x.SetC(n, "Color", glm::vec4(fog.Params.Color, 1.0f));
+				x.SetF(n, "Density", fog.Params.Density);
+				x.SetF(n, "Anisotropy", fog.Params.Anisotropy);
+				x.SetF(n, "Height", fog.Params.Height);
+				x.SetF(n, "Falloff", fog.Params.Falloff);
+				x.SetF(n, "Distance", fog.Params.Distance);
+			});
+		}
+
+		// ================ SKY ================
+		action("BP.SetSky", "Set Sky", "World", 160.0f, { PF("Strength", 1.0f, 0.0f, 100.0f), PF("Rotation", 0.0f, -360.0f, 360.0f) }, {}, [](Exec& x, const Node& n) {
+			GameWorld::SetSkyStrength(x.F(n, "Strength"));
+			GameWorld::SetSkyRotation(x.F(n, "Rotation"));
+		}).Description = "Rotation in degrees";
+		action("BP.SetSkyColor", "Set Sky Color", "World", 170.0f, { P("Color", PinType::Color, glm::vec4(0.1f, 0.1f, 0.12f, 1.0f)) }, {}, [](Exec& x, const Node& n) {
+			GameWorld::SetSkyColor(glm::vec3(x.C(n, "Color")));
+		}).Description = "The sky when there is no sky image";
+		pure("BP.GetSky", "Get Sky", "World", 150.0f, {}, { P("Strength", PinType::Float), P("Rotation", PinType::Float), P("Color", PinType::Color) }, [](Exec& x, const Node& n) {
+			x.SetF(n, "Strength", GameWorld::GetSkyStrength());
+			x.SetF(n, "Rotation", GameWorld::GetSkyRotation());
+			x.SetC(n, "Color", glm::vec4(GameWorld::GetSkyColor(), 1.0f));
+		});
+
+		// ================ PROJECT SETTINGS ================
+		const char* pathHelp = "Path of the option as the project file names it, e.g. PostProcessPreferences.Exposure or Physics.Gravity";
+		action("BP.SetSetting", "Set Setting", "Settings", 210.0f, { Str("Path", "PostProcessPreferences.Exposure"), PF("Value", 1.0f), P("Vector", PinType::Vec3) }, { P("Done", PinType::Bool) }, [](Exec& x, const Node& n) {
+			x.SetB(n, "Done", SetNumbers(x.S(n, "Path"), x.F(n, "Value"), x.V3(n, "Vector")));
+		}).Description = pathHelp;
+		action("BP.SetSettingText", "Set Setting Text", "Settings", 210.0f, { Str("Path"), Str("Text") }, { P("Done", PinType::Bool) }, [](Exec& x, const Node& n) {
+			SettingValue v;
+			v.Text = x.S(n, "Text");
+			x.SetB(n, "Done", GameSettings::Set(x.S(n, "Path"), v));
+		}).Description = pathHelp;
+		pure("BP.GetSetting", "Get Setting", "Settings", 210.0f, { Str("Path", "PostProcessPreferences.Exposure") }, { P("Value", PinType::Float), P("Vector", PinType::Vec3), P("Text", PinType::String), P("Found", PinType::Bool) }, [](Exec& x, const Node& n) {
+			SettingValue v;
+			const bool found = GameSettings::Get(x.S(n, "Path"), v);
+			x.SetF(n, "Value", found ? v.Numbers[0] : 0.0f);
+			x.SetV(n, "Vector", found ? glm::vec3(v.Numbers[0], v.Numbers[1], v.Numbers[2]) : glm::vec3(0.0f));
+			x.SetS(n, "Text", found ? v.Text : std::string());
+			x.SetB(n, "Found", found);
+		}).Description = pathHelp;
+	}
+
+}
