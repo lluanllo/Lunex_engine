@@ -41,17 +41,18 @@ namespace Lunex {
 				RenderPipelineRegistry::GetActive()->GetType() == RenderEngineType::PathTracer && view.Wireframe != 2 && tracer.Prepare();
 		}
 
-		// Raster editor view lit by traced light probes (Lighting/ProbeVolume), once the path tracer can trace them
-		bool WantsProbeLight(const VulkanRenderView& view) {
+		// Raster editor view lit by the path tracer (Lighting/TracedLight: probes, caustics), once it can trace
+		bool WantsTracedLight(const VulkanRenderView& view) {
 			return view.ViewID == 0 && view.PostProcess && view.Wireframe != 2 && PostProcessRenderer::GetConfig().ProbeGI && VulkanPathTracer::IsSupported();
 		}
 
-		ProbeSettings ProbeSettingsOf(const PostProcessConfig& pp) {
-			ProbeSettings s;
-			s.Spacing = pp.ProbeSpacing;
-			s.Rays = static_cast<uint32_t>(std::max(pp.ProbeRays, 1));
-			s.Budget = static_cast<uint32_t>(std::max(pp.ProbeBudget, 1));
-			s.Bounces = static_cast<uint32_t>(std::clamp(pp.PathTracer.MaxBounces, 1, 4));
+		TracedLightSettings TracedLightSettingsOf(const PostProcessConfig& pp) {
+			TracedLightSettings s;
+			s.Probes.Spacing = pp.ProbeSpacing;
+			s.Probes.Rays = static_cast<uint32_t>(std::max(pp.ProbeRays, 1));
+			s.Probes.Budget = static_cast<uint32_t>(std::max(pp.ProbeBudget, 1));
+			s.Probes.Bounces = static_cast<uint32_t>(std::clamp(pp.PathTracer.MaxBounces, 1, 4));
+			s.Caustics = pp.TracedCaustics;
 			return s;
 		}
 	}
@@ -87,25 +88,25 @@ namespace Lunex {
 
 		VulkanPathTracer& tracer = VulkanPathTracer::Get();
 		const bool pathTrace = WantsPathTracing(view, r, tracer);
-		const bool probesWanted = !pathTrace && WantsProbeLight(view);
-		const bool probeLight = probesWanted && tracer.Prepare();
-		stats.ProbesStarting = probesWanted && !probeLight && tracer.IsStarting();
+		const bool tracedWanted = !pathTrace && WantsTracedLight(view);
+		const bool tracedLight = tracedWanted && tracer.Prepare();
+		stats.ProbesStarting = tracedWanted && !tracedLight && tracer.IsStarting();
 		// The scene at the view's size, or lower for DLSS to upscale
 		const RenderResolution res = ChooseRenderResolution(view, pathTrace);
 		vt.Resize(view.Width, view.Height, res.Width, res.Height);
 		r.Environment.Update(r);
-		if (pathTrace || probeLight) r.Environment.SyncPathTracer(tracer);
+		if (pathTrace || tracedLight) r.Environment.SyncPathTracer(tracer);
 		if (!pathTrace && view.ViewID < kPreviewFirstView) tracer.ResetView(view.ViewID);
 		vkResetDescriptorPool(ctx.GetDevice(), fr.Pool, 0);
 
 		// ---- Gather ----
 		SceneFrameData data;
 		const PostProcessConfig& pp = PostProcessRenderer::GetConfig();
-		GatherLights(scene, view, pathTrace || probeLight, { pp.EmissiveLightIntensity, pp.EmissiveShadows }, data);
+		GatherLights(scene, view, pathTrace || tracedLight, { pp.EmissiveLightIntensity, pp.EmissiveShadows }, data);
 		stats.Lights = static_cast<uint32_t>(data.Lights.size());
 		const glm::mat4 viewProj = view.Projection * view.View;
 		const ViewFrustum frustum = ViewFrustum::FromViewProjection(viewProj);
-		DrawGatherer draws(r, view, { !pathTrace, pathTrace || probeLight }, data, stats);
+		DrawGatherer draws(r, view, { !pathTrace, pathTrace || tracedLight }, data, stats);
 		draws.GatherMeshes(scene, frustum);
 		draws.GatherMeshParticles(scene, frustum);
 		const glm::mat4 prevViewProj = vt.Motion.BeginFrame(viewProj, view.ViewID < kPreviewFirstView);
@@ -134,7 +135,7 @@ namespace Lunex {
 		LightClusters clusters = BuildLightClusters(LightReaches(data.Lights), view.View, view.Projection);
 		ubo.Clusters = clusters.Grid;
 		ubo.ClusterDepth = clusters.Depth;
-		if (probeLight) r.Probes.Place(view.CameraPosition, ProbeSettingsOf(pp), ubo);
+		if (tracedLight) r.Traced.Place(view.CameraPosition, TracedLightSettingsOf(pp), tracer, ubo);
 		LocalShadowLayout localShadows;
 		LocalShadowWork localWork;
 		if (!data.LocalCandidates.empty() && !data.Casters.empty()) {
@@ -155,9 +156,9 @@ namespace Lunex {
 		timer.Mark(cmd, RasterPass::SunShadow);
 		Passes::LocalShadows(pc, data.Casters, localShadows, localWork);
 		timer.Mark(cmd, RasterPass::LocalShadows);
-		// Traced light of the probes, read by the lighting below
-		if (probeLight) r.Probes.Update(cmd, tracer, MakeTraceInput(view, data, stats.Lights, fr, ubo, r.Environment));
-		timer.Mark(cmd, RasterPass::Probes);
+		// Traced light (probes, caustic photons), read by the lighting below
+		if (tracedLight) r.Traced.Update(cmd, tracer, MakeTraceInput(view, data, stats.Lights, fr, ubo, r.Environment));
+		timer.Mark(cmd, RasterPass::TracedLight);
 
 		// Lighting by rays: fills the HDR image, the entities and the depth
 		const bool tracedView = pathTrace && TraceView(cmd, tracer, view, data, stats.Lights, fr, ubo, r.Environment);

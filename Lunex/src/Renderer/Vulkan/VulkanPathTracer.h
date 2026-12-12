@@ -104,6 +104,21 @@ namespace Lunex {
 		uint32_t PointCount = 0, RaysPerPoint = 0;
 	};
 
+	// Light of the raster engine traced in one go (one scene build): light probes, caustic photons
+	struct RasterLightRequest {
+		ProbeTraceRequest Probes;
+		// Photons for the objects the probes' paths found able to focus light (CausticMap)
+		bool Caustics = false;
+	};
+
+	// Caustic photons of the last TraceRasterLight, for raster/lib/caustics.glsl (the lookup of pathtracer/lib/caustics.glsl)
+	struct CausticMap {
+		VkBuffer Heads = VK_NULL_HANDLE;     // per hashed cell: first photon + 1, count; then the total, then a bit per block of 8^3 cells
+		VkBuffer Photons = VK_NULL_HANDLE;   // 32 bytes each: position, power (half rgb), direction to the light, normal, next + 1
+		VkBuffer Params = VK_NULL_HANDLE;    // vec4: radius, cells per unit, photons (radius 0: no photons this frame)
+		bool IsValid() const { return Heads && Photons && Params; }
+	};
+
 	class VulkanPathTracer {
 	public:
 		static VulkanPathTracer& Get();
@@ -119,9 +134,12 @@ namespace Lunex {
 
 		// Traces the view. Afterwards: GetColor (HDR, alpha = emitted fraction) and GetAux (depth, entity bits)
 		bool Render(VkCommandBuffer cmd, const PathTraceInput& input);
-		// Traces light probes of the raster with the scene of `input` (its camera only places the
-		// radiance cache); false while it cannot (materials compiling). The rays are ready for compute shaders after it
-		bool TraceProbes(VkCommandBuffer cmd, const PathTraceInput& input, const ProbeTraceRequest& request);
+		// The light of a raster view with the scene of `input`: probes (rays ready for compute shaders after
+		// it) and caustics (photon map ready for fragment shaders); false while it cannot (materials compiling)
+		bool TraceRasterLight(VkCommandBuffer cmd, const PathTraceInput& input, const RasterLightRequest& request);
+		// Where the next TraceRasterLight leaves its photons (descriptor sets are written before it; the
+		// buffers stay until the photon count changes). Invalid until the tracer started
+		CausticMap ReserveRasterCaustics();
 		RHI::Vk::VulkanTexture2D* GetColor(uint32_t view);
 		RHI::Vk::VulkanTexture2D* GetAux(uint32_t view);
 		// Part of GetAux in use (the traced size)

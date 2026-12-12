@@ -55,7 +55,7 @@ namespace Lunex::VulkanScene {
 			VkDescriptorImageInfo localInfo{ shadowSampler, localTex->GetView(), VK_IMAGE_LAYOUT_DEPTH_STENCIL_READ_ONLY_OPTIMAL };
 			VkDescriptorBufferInfo clusterBuf{ fr.LightClusters.Buf.Handle, 0, VK_WHOLE_SIZE };
 			// Light probes (placeholders until they were updated once: the frame constants leave them off then)
-			const ProbeVolume& probes = r.Probes;
+			const ProbeVolume& probes = r.Traced.GetProbes();
 			const bool probesReady = probes.IsReady();
 			const VkSampler probeSampler = ctx.GetSampler(VK_FILTER_LINEAR, VK_SAMPLER_MIPMAP_MODE_NEAREST, VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE);
 			auto probeImage = [&](VulkanTexture2D* t) {
@@ -63,13 +63,21 @@ namespace Lunex::VulkanScene {
 			};
 			const VkDescriptorImageInfo probeImages[3] = { probeImage(probes.GetIrradiance()), probeImage(probes.GetDistance()), probeImage(probes.GetRadiance()) };
 			VkDescriptorBufferInfo probeStates{ probesReady ? probes.GetStates() : fr.LightClusters.Buf.Handle, 0, VK_WHOLE_SIZE };
+			// Caustic photons (placeholders when off: the frame constants leave them off then)
+			const CausticMap& caustics = r.Traced.GetCaustics();
+			const bool causticsOn = caustics.IsValid();
+			const VkDescriptorBufferInfo causticBufs[3] = {
+				{ causticsOn ? caustics.Heads : fr.LightClusters.Buf.Handle, 0, VK_WHOLE_SIZE },
+				{ causticsOn ? caustics.Photons : fr.LightClusters.Buf.Handle, 0, VK_WHOLE_SIZE },
+				{ causticsOn ? caustics.Params : fr.LightClusters.Buf.Handle, 0, VK_WHOLE_SIZE },
+			};
 			auto buffer = [](VkDescriptorSet set, uint32_t binding, VkDescriptorType type, const VkDescriptorBufferInfo* info) {
 				return VkWriteDescriptorSet{ VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, nullptr, set, binding, 0, 1, type, nullptr, info, nullptr };
 			};
 			auto image = [](VkDescriptorSet set, uint32_t binding, const VkDescriptorImageInfo* info) {
 				return VkWriteDescriptorSet{ VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, nullptr, set, binding, 0, 1, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, info, nullptr, nullptr };
 			};
-			const VkWriteDescriptorSet writes[16] = {
+			const VkWriteDescriptorSet writes[19] = {
 				buffer(fr.Set0, 0, VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, &bufs[0]),
 				buffer(fr.Set0, 1, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, &bufs[1]),
 				buffer(fr.Set0, 2, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, &bufs[2]),
@@ -86,8 +94,11 @@ namespace Lunex::VulkanScene {
 				image(fr.Set0, 12, &probeImages[1]),
 				image(fr.Set0, 13, &probeImages[2]),
 				buffer(fr.Set0, 14, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, &probeStates),
+				buffer(fr.Set0, 15, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, &causticBufs[0]),
+				buffer(fr.Set0, 16, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, &causticBufs[1]),
+				buffer(fr.Set0, 17, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, &causticBufs[2]),
 			};
-			vkUpdateDescriptorSets(dev, 16, writes, 0, nullptr);
+			vkUpdateDescriptorSets(dev, 19, writes, 0, nullptr);
 		}
 	}
 

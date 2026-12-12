@@ -30,6 +30,7 @@ layout(set = 0, binding = 0) uniform FrameData {
 	vec4 ProbeGrid;     // xyz probes per axis, w 1 = in use
 	vec4 ProbeOrigin;   // xyz first cell of the grid (cell of p: floor(p / spacing)), w spacing
 	vec4 ProbeParams;   // x tiles per atlas row, y normal bias, z view bias (in spacings)
+	vec4 Caustics;      // x 1 = the photon map is bound (lib/caustics.glsl)
 } F;
 struct Light { vec4 PosRange; vec4 DirType; vec4 Color; vec4 Cone; vec4 Axis; };   // area: DirType.xyz / Axis.xyz = box half axes X / Y, Cone.x = half Z
 layout(set = 0, binding = 1, std430) readonly buffer Lights { Light L[]; };

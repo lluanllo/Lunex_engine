@@ -10,6 +10,11 @@ namespace Lunex::PathTrace {
 	void CausticPhotons::Create() {
 		m_Heads = MakeBuffer(kPhotonCells * 8 + 16 + kPhotonCells / 8, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT, VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT);
 		EnsureGpu(m_Photons, 4096);
+		m_Params = MakeBuffer(sizeof(glm::vec4), VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT, VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT);
+	}
+
+	void CausticPhotons::WriteParams(VkCommandBuffer cmd, const glm::vec4& params) {
+		vkCmdUpdateBuffer(cmd, m_Params.Handle, 0, sizeof(params), &params);
 	}
 
 	void CausticPhotons::Reserve(uint32_t photons) {

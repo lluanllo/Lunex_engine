@@ -63,6 +63,8 @@ namespace Lunex::VulkanScene {
 		// Light probes around the camera (Lighting/ProbeVolume, raster/lib/probes.glsl): probes per axis + 1 = in use;
 		// first cell of the grid + spacing; tiles per atlas row, normal bias, view bias (in spacings)
 		glm::vec4 ProbeGrid{ 0.0f }, ProbeOrigin{ 0.0f }, ProbeParams{ 0.0f };
+		// Caustics (Lighting/TracedLight, raster/lib/caustics.glsl): x 1 = the photon map is bound
+		glm::vec4 Caustics{ 0.0f };
 	};
 
 	struct GPULight { glm::vec4 PosRange, DirType, Color, Cone, Axis{ 0.0f }; };   // Cone.z: first local shadow tile (-1 none)

@@ -26,18 +26,6 @@ namespace Lunex::VulkanScene {
 
 		struct UpdatePush { glm::vec4 A; glm::ivec4 Grid; };
 
-		void Barrier(VkCommandBuffer cmd, VkPipelineStageFlags2 from, VkAccessFlags2 fromAccess, VkPipelineStageFlags2 to, VkAccessFlags2 toAccess) {
-			VkMemoryBarrier2 b{ VK_STRUCTURE_TYPE_MEMORY_BARRIER_2 };
-			b.srcStageMask = from;
-			b.srcAccessMask = fromAccess;
-			b.dstStageMask = to;
-			b.dstAccessMask = toAccess;
-			VkDependencyInfo dep{ VK_STRUCTURE_TYPE_DEPENDENCY_INFO };
-			dep.memoryBarrierCount = 1;
-			dep.pMemoryBarriers = &b;
-			vkCmdPipelineBarrier2(cmd, &dep);
-		}
-
 		glm::ivec3 FloorDiv(const glm::vec3& p, float spacing) { return glm::ivec3(glm::floor(p / spacing)); }
 		glm::ivec3 Mod(const glm::ivec3& a, const glm::ivec3& m) { return ((a % m) + m) % m; }
 
@@ -185,8 +173,9 @@ namespace Lunex::VulkanScene {
 		return set;
 	}
 
-	bool ProbeVolume::Update(VkCommandBuffer cmd, VulkanPathTracer& tracer, const PathTraceInput& in) {
-		if (m_Batch.empty() || !EnsureResources()) return false;
+	ProbeTraceRequest ProbeVolume::BeginTrace(VkCommandBuffer cmd) {
+		m_TraceSet = VK_NULL_HANDLE;
+		if (m_Batch.empty() || !EnsureResources()) return {};
 		const uint32_t frame = VulkanContext::Get().GetFrameIndex();
 		const uint32_t count = static_cast<uint32_t>(m_Batch.size());
 		const uint32_t rays = m_Settings.Rays;
@@ -207,12 +196,12 @@ namespace Lunex::VulkanScene {
 			points[i] = glm::vec4((glm::vec3(CellOfSlot(m_Batch[i])) + 0.5f) * m_Settings.Spacing, static_cast<float>(m_Batch[i]));
 
 		// The last update read the rays and wrote the states
-		Barrier(cmd, VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT, VK_ACCESS_2_SHADER_READ_BIT | VK_ACCESS_2_SHADER_WRITE_BIT,
+		GpuBarrier(cmd, VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT, VK_ACCESS_2_SHADER_READ_BIT | VK_ACCESS_2_SHADER_WRITE_BIT,
 			VK_PIPELINE_STAGE_2_RAY_TRACING_SHADER_BIT_KHR | VK_PIPELINE_STAGE_2_TRANSFER_BIT | VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT,
 			VK_ACCESS_2_SHADER_WRITE_BIT | VK_ACCESS_2_TRANSFER_WRITE_BIT | VK_ACCESS_2_SHADER_READ_BIT);
 		if (!m_StatesCleared) {
 			vkCmdFillBuffer(cmd, m_States.Handle, 0, VK_WHOLE_SIZE, 0);
-			Barrier(cmd, VK_PIPELINE_STAGE_2_TRANSFER_BIT, VK_ACCESS_2_TRANSFER_WRITE_BIT,
+			GpuBarrier(cmd, VK_PIPELINE_STAGE_2_TRANSFER_BIT, VK_ACCESS_2_TRANSFER_WRITE_BIT,
 				VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT | VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT, VK_ACCESS_2_SHADER_READ_BIT | VK_ACCESS_2_SHADER_WRITE_BIT);
 			m_StatesCleared = true;
 		}
@@ -224,22 +213,27 @@ namespace Lunex::VulkanScene {
 		UpdatePush push{ glm::vec4(m_Settings.Spacing, m_Settings.Hysteresis, m_Settings.Spacing * 2.0f, 1.0f), glm::ivec4(kGrid, kAtlasColumns) };
 		vkCmdPushConstants(cmd, m_Layout, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(push), &push);
 		vkCmdDispatch(cmd, (count + 255) / 256, 1, 1);
-		Barrier(cmd, VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT, VK_ACCESS_2_SHADER_WRITE_BIT, VK_PIPELINE_STAGE_2_RAY_TRACING_SHADER_BIT_KHR, VK_ACCESS_2_SHADER_READ_BIT);
-		auto readable = [&] { for (VulkanTexture2D* t : { m_Irradiance.get(), m_Distance.get(), m_Radiance.get() }) t->Transition(cmd, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL); };
-		if (!tracer.TraceProbes(cmd, in, { m_Points[frame].Handle, m_Rays.Handle, count, rays })) { readable(); return false; }
-		for (int slot : m_Batch) m_SlotCell[slot] = CellOfSlot(slot);
+		GpuBarrier(cmd, VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT, VK_ACCESS_2_SHADER_WRITE_BIT, VK_PIPELINE_STAGE_2_RAY_TRACING_SHADER_BIT_KHR, VK_ACCESS_2_SHADER_READ_BIT);
+		m_TraceSet = set;
+		return { m_Points[frame].Handle, m_Rays.Handle, count, rays };
+	}
 
-		// Rays into the tiles (the tracer left its own pipeline bound)
-		vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, m_Pipeline);
-		vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, m_Layout, 0, 1, &set, 0, nullptr);
-		push.A.w = 0.0f;
-		vkCmdPushConstants(cmd, m_Layout, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(push), &push);
-		vkCmdDispatch(cmd, count, 1, 1);
-		Barrier(cmd, VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT, VK_ACCESS_2_SHADER_WRITE_BIT, VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT, VK_ACCESS_2_SHADER_READ_BIT);
-		readable();
-		m_Frame++;
-		m_Updated = true;
-		return true;
+	void ProbeVolume::EndTrace(VkCommandBuffer cmd, bool traced) {
+		if (!m_TraceSet) return;
+		if (traced) {
+			for (int slot : m_Batch) m_SlotCell[slot] = CellOfSlot(slot);
+			// Rays into the tiles (the tracer left its own pipeline bound)
+			vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, m_Pipeline);
+			vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, m_Layout, 0, 1, &m_TraceSet, 0, nullptr);
+			const UpdatePush push{ glm::vec4(m_Settings.Spacing, m_Settings.Hysteresis, m_Settings.Spacing * 2.0f, 0.0f), glm::ivec4(kGrid, kAtlasColumns) };
+			vkCmdPushConstants(cmd, m_Layout, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(push), &push);
+			vkCmdDispatch(cmd, static_cast<uint32_t>(m_Batch.size()), 1, 1);
+			GpuBarrier(cmd, VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT, VK_ACCESS_2_SHADER_WRITE_BIT, VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT, VK_ACCESS_2_SHADER_READ_BIT);
+			m_Frame++;
+			m_Updated = true;
+		}
+		for (VulkanTexture2D* t : { m_Irradiance.get(), m_Distance.get(), m_Radiance.get() }) t->Transition(cmd, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
+		m_TraceSet = VK_NULL_HANDLE;
 	}
 
 }

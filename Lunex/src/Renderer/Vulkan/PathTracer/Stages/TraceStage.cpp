@@ -48,6 +48,15 @@ namespace Lunex::PathTrace::Stages {
 			}
 		}
 
+		// What the paths found on every instance (casters), read by a later frame of this slot
+		void CopySeen(FrameContext& fc, const SceneInstances& scene) {
+			const VkCommandBuffer cmd = fc.Cmd;
+			MemoryBarrier(cmd, VK_PIPELINE_STAGE_2_RAY_TRACING_SHADER_BIT_KHR, VK_ACCESS_2_SHADER_WRITE_BIT, VK_PIPELINE_STAGE_2_TRANSFER_BIT, VK_ACCESS_2_TRANSFER_READ_BIT);
+			VkBufferCopy c{ 0, 0, std::max<VkDeviceSize>(scene.Ids.size() * 8, 8) };
+			vkCmdCopyBuffer(cmd, fc.Slot.Seen.Handle, fc.Slot.SeenRead.Handle, 1, &c);
+			fc.Slot.SeenIds = scene.Ids;
+		}
+
 		// Radiance cache: rays from one pixel in 25, then the voxels resolved
 		void UpdateRadianceCache(FrameContext& fc, const PipelineVariant& a, const FramePlan& p) {
 			const VkCommandBuffer cmd = fc.Cmd;
@@ -99,13 +108,29 @@ namespace Lunex::PathTrace::Stages {
 		}
 		if (p.Accumulate) fc.View.Accumulated += p.Spp;
 		if (BakeMicromap(cmd, a, r.Pipelines.Layout, fc.Sets, scene.Bake, r.Structures)) fc.Stats.Micromaps++;
+		if (p.Caustics) CopySeen(fc, scene);
+	}
+
+	void TraceRasterLight(FrameContext& fc, const SceneInstances& scene, const FramePlan& p, const GPUFrame& f, const CausticPlan& caustics,
+		uint32_t raysPerPoint, uint32_t points) {
+		TracerState& r = fc.State;
+		const VkCommandBuffer cmd = fc.Cmd;
+		const VkPipelineStageFlags2 rt = VK_PIPELINE_STAGE_2_RAY_TRACING_SHADER_BIT_KHR, fragment = VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT;
+		const PipelineVariant& a = r.Materials.GetVariant(r.Materials.GetVariant(1).Pipeline ? 1 : 0);
+		vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_RAY_TRACING_KHR, a.Pipeline);
+		vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_RAY_TRACING_KHR, r.Pipelines.Layout, 0, 2, fc.Sets, 0, nullptr);
 		if (p.Caustics) {
-			// What the paths found on every instance, read by a later frame of this slot
-			MemoryBarrier(cmd, rt, VK_ACCESS_2_SHADER_WRITE_BIT, VK_PIPELINE_STAGE_2_TRANSFER_BIT, VK_ACCESS_2_TRANSFER_READ_BIT);
-			VkBufferCopy c{ 0, 0, std::max<VkDeviceSize>(scene.Ids.size() * 8, 8) };
-			vkCmdCopyBuffer(cmd, fc.Slot.Seen.Handle, fc.Slot.SeenRead.Handle, 1, &c);
-			fc.Slot.SeenIds = scene.Ids;
+			// The raster of the last frame read the map
+			MemoryBarrier(cmd, fragment, VK_ACCESS_2_NONE, VK_PIPELINE_STAGE_2_TRANSFER_BIT | rt, VK_ACCESS_2_NONE);
+			r.Caustics.WriteParams(cmd, caustics.Photons > 0 ? glm::vec4(glm::vec3(f.Caustic), 0.0f) : glm::vec4(0.0f));
+			TracePhotons(fc, a, p, caustics.Photons);
+			MemoryBarrier(cmd, rt | VK_PIPELINE_STAGE_2_TRANSFER_BIT, VK_ACCESS_2_SHADER_WRITE_BIT | VK_ACCESS_2_TRANSFER_WRITE_BIT, fragment, VK_ACCESS_2_SHADER_READ_BIT);
 		}
+		if (points > 0) {
+			a.Trace(cmd, a.RaygenProbe, raysPerPoint, points, 1);
+			ShaderBarrier(cmd, rt, VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT);
+		}
+		if (p.Caustics) CopySeen(fc, scene);
 	}
 
 	void CopyFeedback(FrameContext& fc, const FramePlan& p) {

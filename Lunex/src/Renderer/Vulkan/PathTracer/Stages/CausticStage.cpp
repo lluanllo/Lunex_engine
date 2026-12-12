@@ -8,6 +8,10 @@
 
 namespace Lunex::PathTrace::Stages {
 
+	uint32_t CausticPhotonBudget(const PathTracerConfig& cfg) {
+		return static_cast<uint32_t>(std::clamp(cfg.CausticPhotons, 1000, 2000000));
+	}
+
 	CausticPlan PlanCaustics(FrameContext& fc, const SceneInstances& scene, const FramePlan& p, GPUFrame& f) {
 		const PathTraceInput& in = fc.In;
 		const PathTracerConfig& cfg = fc.Cfg;
@@ -73,7 +77,7 @@ namespace Lunex::PathTrace::Stages {
 			float sum = 0.0f;
 			for (float w : weights) sum += w;
 			if (sum > 0.0f) {
-				plan.Photons = static_cast<uint32_t>(std::clamp(cfg.CausticPhotons, 1000, 2000000));
+				plan.Photons = CausticPhotonBudget(cfg);
 				float acc = 0.0f;
 				for (size_t i = 0; i < pairs.size(); i++) {
 					acc += weights[i];

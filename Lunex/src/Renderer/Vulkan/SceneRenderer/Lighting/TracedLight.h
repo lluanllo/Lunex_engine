@@ -1,0 +1,39 @@
+#pragma once
+
+/**
+ * @file TracedLight.h
+ * @brief Light of the raster editor view that the path tracer traces: the light probes
+ * (ProbeVolume: bounced light, the sky through openings) and the caustics (the tracer's photon
+ * map, read by raster/lib/caustics.glsl). Both come from one trace a frame, so the tracer builds
+ * the scene once. The probes' paths also tell the tracer which objects focus light (glass,
+ * polished metal): the photons go to those.
+ */
+
+#include "Renderer/Vulkan/SceneRenderer/Lighting/ProbeVolume.h"
+#include "Renderer/Vulkan/VulkanPathTracer.h"
+
+namespace Lunex::VulkanScene {
+
+	struct TracedLightSettings {
+		ProbeSettings Probes;
+		bool Caustics = true;
+	};
+
+	class TracedLight {
+	public:
+		// Before the upload: the probes' grid and batch, the photon map's buffers (set 0); the frame constants
+		void Place(const glm::vec3& camera, const TracedLightSettings& settings, VulkanPathTracer& tracer, FrameUBO& ubo);
+		// Outside rendering, before the lighting: probes and photons traced. False when the tracer
+		// cannot trace yet (the probes keep their light, the caustics are left out)
+		bool Update(VkCommandBuffer cmd, VulkanPathTracer& tracer, const PathTraceInput& in);
+
+		const ProbeVolume& GetProbes() const { return m_Probes; }
+		// Invalid when the caustics are off (the frame constants leave them off then)
+		const CausticMap& GetCaustics() const { return m_Caustics; }
+
+	private:
+		ProbeVolume m_Probes;
+		CausticMap m_Caustics;
+	};
+
+}

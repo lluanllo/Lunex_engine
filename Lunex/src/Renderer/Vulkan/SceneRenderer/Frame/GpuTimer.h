@@ -18,13 +18,13 @@ namespace Lunex::VulkanScene {
 
 	// Groups of passes of a frame, in the order they run
 	enum class RasterPass : uint8_t {
-		SunShadow, LocalShadows, Probes, Scene, Occlusion, Lighting, ScreenSpace, Volume, Transparent, AntiAliasing, Effects, Bloom, Composite,
+		SunShadow, LocalShadows, TracedLight, Scene, Occlusion, Lighting, ScreenSpace, Volume, Transparent, AntiAliasing, Effects, Bloom, Composite,
 		Count
 	};
 	constexpr uint32_t kRasterPassCount = static_cast<uint32_t>(RasterPass::Count);
 	constexpr uint32_t kTimerStamps = kRasterPassCount + 1;
 	inline const char* RasterPassName(RasterPass p) {
-		constexpr const char* kNames[kRasterPassCount] = { "sun_shadow", "local_shadows", "probes", "scene", "occlusion", "lighting", "screen_space", "volume",
+		constexpr const char* kNames[kRasterPassCount] = { "sun_shadow", "local_shadows", "traced_light", "scene", "occlusion", "lighting", "screen_space", "volume",
 			"transparent", "anti_aliasing", "effects", "bloom", "composite" };
 		return kNames[static_cast<uint32_t>(p)];
 	}

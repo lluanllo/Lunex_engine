@@ -115,6 +115,8 @@ namespace Lunex::RasterSections {
 					float budget = static_cast<float>(ppConfig.ProbeBudget);
 					if (PropertySlider("Probes per Frame", budget, 64.0f, 4096.0f, "%.0f", "Probes updated each frame: how fast the light follows changes"))
 						ppConfig.ProbeBudget = static_cast<int>(budget);
+					PropertyCheckbox("Traced Caustics", ppConfig.TracedCaustics,
+						"Light focused by glass and polished metal, from the path tracer's photons (photons, radius and limit: Path Tracer > Caustics)");
 				}
 				PropertyCheckbox("Enable SSGI", ppConfig.EnableSSGI, "Screen-space global illumination: light bounces between the visible surfaces");
 				if (ppConfig.EnableSSGI) {

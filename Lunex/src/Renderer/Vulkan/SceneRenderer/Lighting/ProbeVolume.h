@@ -3,7 +3,7 @@
 /**
  * @file ProbeVolume.h
  * @brief Global illumination of raster views: a grid of light probes around the camera that the
- * path tracer lights (VulkanPathTracer::TraceProbes, full paths: bounces, the sky through
+ * path tracer lights (VulkanPathTracer::TraceRasterLight, full paths: bounces, the sky through
  * openings, emitters seen through other surfaces) and the lighting reads (raster/lib/probes.glsl).
  *
  * The grid moves with the camera a cell at a time; its slots are toroidal (a cell keeps the slot
@@ -23,8 +23,7 @@
 #include <vector>
 
 namespace Lunex {
-	class VulkanPathTracer;
-	struct PathTraceInput;
+	struct ProbeTraceRequest;
 }
 
 namespace Lunex::VulkanScene {
@@ -47,9 +46,11 @@ namespace Lunex::VulkanScene {
 		// Centres the grid on the camera and picks this frame's batch; fills the frame constants
 		// (left off until the probes were updated once)
 		void Place(const glm::vec3& camera, const ProbeSettings& settings, FrameUBO& ubo);
-		// Traces the batch and blends it into the atlases (outside rendering). False when the path
-		// tracer cannot trace yet: the probes keep their light
-		bool Update(VkCommandBuffer cmd, VulkanPathTracer& tracer, const PathTraceInput& in);
+		// Outside rendering, around the trace of the batch (Lighting/TracedLight): the points the
+		// slots' probes moved to (empty: nothing to trace); then the rays blended into the atlases
+		// (when traced: else the probes keep their light) and the atlases left readable
+		ProbeTraceRequest BeginTrace(VkCommandBuffer cmd);
+		void EndTrace(VkCommandBuffer cmd, bool traced);
 
 		// For set 0 of the scene passes (null until created)
 		VulkanTexture2D* GetIrradiance() const { return m_Irradiance.get(); }
@@ -83,6 +84,7 @@ namespace Lunex::VulkanScene {
 		VkPipeline m_Pipeline = VK_NULL_HANDLE;
 		VkDescriptorPool m_Pool = VK_NULL_HANDLE;
 		VkDescriptorSet m_Sets[kFramesInFlight] = {};
+		VkDescriptorSet m_TraceSet = VK_NULL_HANDLE;   // between BeginTrace and EndTrace
 	};
 
 }

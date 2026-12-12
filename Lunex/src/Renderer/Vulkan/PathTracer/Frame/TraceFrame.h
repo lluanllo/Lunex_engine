@@ -28,7 +28,7 @@ namespace Lunex::PathTrace {
 		TracerStatistics& Stats;
 		// Set 0 of the frame slot, set 1 (bindless textures)
 		VkDescriptorSet Sets[2] = {};
-		// Light probes of the raster (TraceProbes): their points and the rays written back
+		// Light probes of the raster (TraceRasterLight): their points and the rays written back
 		VkBuffer ProbePoints = VK_NULL_HANDLE, ProbeRays = VK_NULL_HANDLE;
 
 		bool IsMainView() const { return In.View == 0; }
