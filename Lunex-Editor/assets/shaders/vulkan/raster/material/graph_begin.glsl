@@ -7,6 +7,8 @@
 #include "../lib/mesh_outputs.glsl"
 
 #define LNX_UV vUV
+#define LNX_UV1 vUV1
+#define LNX_COLOR vColor
 #define LNX_POS vPos
 #define LNX_NORMAL ((gl_FrontFacing ? 1.0 : -1.0) * normalize(vNormal))
 #define LNX_TBN mat3(normalize(vTangent), normalize(vBitangent), LNX_NORMAL)

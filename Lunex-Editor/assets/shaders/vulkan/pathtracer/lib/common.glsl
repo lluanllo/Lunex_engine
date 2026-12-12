@@ -21,7 +21,7 @@
 #endif
 const float PI = 3.14159265359;
 
-struct Vertex { vec3 P; vec3 N; vec2 UV; vec3 T; vec3 B; int E; };
+struct Vertex { vec3 P; vec3 N; vec2 UV; vec3 T; vec3 B; int E; vec2 UV1; vec4 C; };   // = Vertex of Mesh.h
 layout(buffer_reference, scalar, buffer_reference_align = 4) readonly buffer VertexRef { Vertex v[]; };
 layout(buffer_reference, scalar, buffer_reference_align = 4) readonly buffer IndexRef { uvec3 i[]; };
 // Aligned: a vec4 is one load, not four

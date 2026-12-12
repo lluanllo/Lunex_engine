@@ -21,6 +21,8 @@ namespace Lunex::VulkanScene {
 					attrs.push_back({ 2, 0, VK_FORMAT_R32G32_SFLOAT, offsetof(Vertex, TexCoords) });
 					attrs.push_back({ 3, 0, VK_FORMAT_R32G32B32_SFLOAT, offsetof(Vertex, Tangent) });
 					attrs.push_back({ 4, 0, VK_FORMAT_R32G32B32_SFLOAT, offsetof(Vertex, Bitangent) });
+					attrs.push_back({ 8, 0, VK_FORMAT_R32G32_SFLOAT, offsetof(Vertex, TexCoords1) });   // 6, 7: bones
+					attrs.push_back({ 9, 0, VK_FORMAT_R32G32B32A32_SFLOAT, offsetof(Vertex, Color) });
 					break;
 				case VertexInput::Position:
 				case VertexInput::PositionSkinned:

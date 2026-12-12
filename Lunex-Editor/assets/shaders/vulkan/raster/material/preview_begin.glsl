@@ -6,6 +6,8 @@ layout(location = 0) in vec2 vUV;
 layout(location = 0) out vec4 oColor;
 layout(push_constant) uniform Push { mat4 Model; int Material; int Entity; int BoneOffset; int Skinned; } P;
 #define LNX_UV vUV
+#define LNX_UV1 vUV
+#define LNX_COLOR vec4(1.0)
 #define LNX_POS vec3(vUV, 0.0)
 #define LNX_NORMAL vec3(0.0, 0.0, 1.0)
 #define LNX_TBN mat3(1.0)

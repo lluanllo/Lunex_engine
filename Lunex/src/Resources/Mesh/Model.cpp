@@ -83,6 +83,8 @@ namespace Lunex {
 		std::unordered_map<unsigned int, uint32_t> assimpMatToIndex; // Assimp material index -> m_MaterialData index
 		for (unsigned int i = 0; i < scene->mNumMaterials; i++) {
 			ModelMaterialData matData = ExtractMaterialData(scene->mMaterials[i], scene);
+			for (unsigned int k = 0; k < scene->mNumMeshes && !matData.VertexColors; k++)
+				matData.VertexColors = scene->mMeshes[k]->mMaterialIndex == i && scene->mMeshes[k]->HasVertexColors(0);
 			uint32_t idx = static_cast<uint32_t>(m_MaterialData.size());
 			m_MaterialData.push_back(matData);
 			assimpMatToIndex[i] = idx;
@@ -398,6 +400,15 @@ namespace Lunex {
 			else
 			{
 				vertex.TexCoords = glm::vec2(0.0f, 0.0f);
+			}
+
+			// Second UV set (glTF TEXCOORD_1: light maps, occlusion) and vertex colors (COLOR_0, linear)
+			if (mesh->HasTextureCoords(1))
+				vertex.TexCoords1 = glm::vec2(mesh->mTextureCoords[1][i].x, mesh->mTextureCoords[1][i].y);
+			if (mesh->HasVertexColors(0))
+			{
+				const aiColor4D& c = mesh->mColors[0][i];
+				vertex.Color = glm::vec4(c.r, c.g, c.b, c.a);
 			}
 
 			// Tangent and Bitangent - apply normal matrix

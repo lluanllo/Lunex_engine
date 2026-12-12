@@ -53,7 +53,7 @@ namespace Lunex::MaterialGraph::NodeTypes {
 			n.Properties["Type"] = "Geometry";
 		});
 		attr.Enums = { { "Type", { "Geometry", "Object", "Instancer", "View Layer" } } };
-		attr.Description = "Supported names: UVMap / uv (texture coordinates), position, normal";
+		attr.Description = "Supported names: UVMap / uv (first UV set), UVMap.001 / uv1 (second), color / col (vertex color), position, normal";
 		reg(BevelNode, "Bevel", "Input", kInput, 150.0f, [](Node& n) {
 			n.Outputs = { Out("Normal", PinType::Vec3) };
 			n.Inputs = { F("Radius", 0.05f), Implicit("Normal", PinType::Vec3) };
@@ -66,7 +66,7 @@ namespace Lunex::MaterialGraph::NodeTypes {
 		reg(ColorAttributeNode, "Color Attribute", "Input", kInput, 160.0f, [](Node& n) {
 			n.Outputs = { Out("Color", PinType::Color), Out("Alpha", PinType::Float) };
 			n.Properties["Layer"] = "";
-		}).Description = "Vertex colors are not imported yet: white";
+		}).Description = "The mesh's vertex colors (white where it has none)";
 		reg(CurvesInfoNode, "Curves Info", "Input", kInput, 150.0f, [](Node& n) {
 			n.Outputs = { Out("Is Strand", PinType::Float), Out("Intercept", PinType::Float), Out("Length", PinType::Float), Out("Thickness", PinType::Float),
 				Out("Tangent Normal", PinType::Vec3), Out("Random", PinType::Float) };
@@ -95,11 +95,13 @@ namespace Lunex::MaterialGraph::NodeTypes {
 			n.Properties["Axis"] = "Z";
 		});
 		tangent.Enums = { { "Direction Type", { "Radial", "UV Map" } }, { "Axis", { "X", "Y", "Z" } } };
-		reg(UVMapNode, "UV Map", "Input", kInput, 150.0f, [](Node& n) {
+		auto& uvMap = reg(UVMapNode, "UV Map", "Input", kInput, 150.0f, [](Node& n) {
 			n.Outputs = { Out("UV", PinType::Vec3) };
 			n.Properties["UV Map"] = "";
 			n.Properties["From Instancer"] = "0";
-		}).Toggles = { "From Instancer" };
+		});
+		uvMap.Toggles = { "From Instancer" };
+		uvMap.Description = "UV Map: empty or UVMap = the first UV set, UVMap.001 or uv1 = the second (glTF TEXCOORD_1)";
 		reg(VolumeInfoNode, "Volume Info", "Input", kInput, 150.0f, [](Node& n) {
 			n.Outputs = { Out("Color", PinType::Color), Out("Density", PinType::Float), Out("Flame", PinType::Float), Out("Temperature", PinType::Float) };
 		});

@@ -58,7 +58,7 @@ namespace Lunex::MaterialGraph {
 			// One Image Texture per file + sampling + transform (an ORM file used for occlusion,
 			// roughness and metallic is one node)
 			ID Image(const ModelTexture& t, bool color) {
-				const auto key = std::make_tuple(t.Path, color, t.Closest, Extension(t), t.Offset.x, t.Offset.y, t.Scale.x, t.Scale.y, t.Rotation);
+				const auto key = std::make_tuple(t.Path, color, t.Closest, Extension(t), t.Offset.x, t.Offset.y, t.Scale.x, t.Scale.y, t.Rotation, UVSet(t));
 				if (auto it = m_Images.find(key); it != m_Images.end()) return it->second;
 
 				const float y = m_ImageY;
@@ -70,6 +70,7 @@ namespace Lunex::MaterialGraph {
 				n.Properties["Interpolation"] = t.Closest ? "Closest" : "Linear";
 				n.Properties["Extension"] = Extension(t);
 				if (t.HasTransform()) Link(Mapping(t, y), "Vector", image, "Vector");
+				else if (UVSet(t) == 1) { const auto [coords, output] = Coordinates(1, y); Link(coords, output, image, "Vector"); }
 				m_Images[key] = image;
 				return image;
 			}
@@ -108,6 +109,24 @@ namespace Lunex::MaterialGraph {
 				Link(image, "Color", mix, "A");
 				SetInput(mix, "B", glm::vec4(factor, 1.0f));
 				return { mix, "Result" };
+			}
+
+			// a x b, colors (Mix set to Multiply)
+			Value MultiplyColors(const Value& a, const Value& b) {
+				const Value& from = a.Linked() ? a : b;
+				const glm::vec2 at = from.Linked() ? Get(from.Node).Position : glm::vec2(kMathX, m_ImageY);
+				const ID mix = Add(MixNode, std::max(kMathX, at.x + 200.0f), at.y);
+				Get(mix).Properties["Blending"] = "Multiply";
+				SetInput(mix, "Factor", glm::vec4(1.0f));
+				Feed(mix, "A", a);
+				Feed(mix, "B", b);
+				return { mix, "Result" };
+			}
+
+			// The mesh's vertex colors (one Color Attribute node)
+			Value VertexColor(const char* output) {
+				if (!m_VertexColor) m_VertexColor = Add(ColorAttributeNode, kImageX, m_ImageY + 300.0f);
+				return { m_VertexColor, output };
 			}
 
 			// Placed right of what feeds it (Arrange moves the inputs left if a chain reaches the shader)
@@ -159,16 +178,29 @@ namespace Lunex::MaterialGraph {
 				return "Repeat";
 			}
 
+			// The UV set a texture reads: the first two are kept (more: the first, see AssimpMaterialReader)
+			static int UVSet(const ModelTexture& t) { return t.UVSet == 1 ? 1 : 0; }
+
+			// Node and output of a UV set: Texture Coordinate for the first, UV Map "UVMap.001" for the second
+			std::pair<ID, const char*> Coordinates(int set, float y) {
+				ID& node = m_Coords[set];
+				if (!node) {
+					node = Add(set == 0 ? TexCoordNode : UVMapNode, kCoordX, y);
+					if (set == 1) Get(node).Properties["UV Map"] = "UVMap.001";
+				}
+				return { node, "UV" };
+			}
+
 			// uv' = Offset + Rotate(Rotation) * (Scale * uv): a Mapping of type Point fed by the UVs
 			ID Mapping(const ModelTexture& t, float y) {
-				const auto key = std::make_tuple(t.Offset.x, t.Offset.y, t.Scale.x, t.Scale.y, t.Rotation);
+				const auto key = std::make_tuple(t.Offset.x, t.Offset.y, t.Scale.x, t.Scale.y, t.Rotation, UVSet(t));
 				if (auto it = m_Mappings.find(key); it != m_Mappings.end()) return it->second;
-				if (!m_Coord) m_Coord = Add(TexCoordNode, kCoordX, y);
+				const auto [coords, output] = Coordinates(UVSet(t), y);
 				const ID mapping = Add(MappingNode, kMappingX, y);
 				SetInput(mapping, "Location", glm::vec4(t.Offset, 0.0f, 0.0f));
 				SetInput(mapping, "Rotation", glm::vec4(0.0f, 0.0f, t.Rotation, 0.0f));
 				SetInput(mapping, "Scale", glm::vec4(t.Scale, 1.0f, 0.0f));
-				Link(m_Coord, "UV", mapping, "Vector");
+				Link(coords, output, mapping, "Vector");
 				m_Mappings[key] = mapping;
 				return mapping;
 			}
@@ -183,6 +215,7 @@ namespace Lunex::MaterialGraph {
 				if (t == ImageTexture) return 270.0f;
 				if (t == MappingNode) return 250.0f;
 				if (t == TexCoordNode) return 200.0f;
+				if (t == UVMapNode || t == ColorAttributeNode) return 110.0f;
 				if (t == MixNode) return 170.0f;
 				if (t == SeparateColor) return 140.0f;
 				if (t == PrincipledBSDF) return 720.0f;
@@ -191,9 +224,10 @@ namespace Lunex::MaterialGraph {
 
 			std::shared_ptr<NodeGraph> m_Graph;
 			float m_ImageY = 0.0f;
-			ID m_Coord = 0;
-			std::map<std::tuple<std::string, bool, bool, std::string, float, float, float, float, float>, ID> m_Images;
-			std::map<std::tuple<float, float, float, float, float>, ID> m_Mappings;
+			ID m_Coords[2] = {};
+			ID m_VertexColor = 0;
+			std::map<std::tuple<std::string, bool, bool, std::string, float, float, float, float, float, int>, ID> m_Images;
+			std::map<std::tuple<float, float, float, float, float, int>, ID> m_Mappings;
 			std::unordered_map<ID, ID> m_Separate;
 		};
 
@@ -300,8 +334,13 @@ namespace Lunex::MaterialGraph {
 		b.Get(output).Properties["Render Method"] = method;
 
 		// Base color x texture (glTF: the texture is sRGB, the factor linear)
-		const Value base = b.Color(m.BaseColorTexture, glm::vec3(m.BaseColor));
-		const Value alpha = Alpha(b, m);
+		Value base = b.Color(m.BaseColorTexture, glm::vec3(m.BaseColor));
+		Value alpha = Alpha(b, m);
+		// Vertex colors multiply the base color and its alpha (glTF COLOR_0; white on meshes without them)
+		if (m.VertexColors) {
+			base = b.MultiplyColors(base, b.VertexColor("Color"));
+			if (m.AlphaMode == ModelAlphaMode::Blend) alpha = b.Math("Multiply", alpha, b.VertexColor("Alpha"));
+		}
 
 		const ID surface = m.Unlit ? Unlit(b, base, alpha) : Principled(b, m, base, alpha);
 		const char* surfaceOut = b.Get(surface).TypeName == PrincipledBSDF ? "BSDF" : b.Get(surface).TypeName == EmissionShader ? "Emission" : "Shader";

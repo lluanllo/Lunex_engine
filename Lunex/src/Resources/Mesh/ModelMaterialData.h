@@ -63,6 +63,7 @@ namespace Lunex {
 		float AlphaCutoff = 0.5f;
 		bool DoubleSided = false;
 		bool Unlit = false;                      // KHR_materials_unlit: the base color as is
+		bool VertexColors = false;               // a mesh of the material has colors (glTF COLOR_0): they multiply the base color
 
 		float IOR = 1.5f;                        // KHR_materials_ior
 

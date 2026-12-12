@@ -201,8 +201,8 @@ namespace Lunex::AssimpMaterialReader {
 			&d.SpecularTexture, &d.SpecularColorTexture, &d.TransmissionTexture, &d.ClearcoatTexture, &d.ClearcoatRoughnessTexture,
 			&d.ClearcoatNormalTexture, &d.SheenColorTexture, &d.SheenRoughnessTexture, &d.AnisotropyTexture };
 		for (const ModelTexture* t : textures)
-			if (t->IsSet() && t->UVSet > 0)
-				LNX_LOG_WARN("Material '{0}': {1} reads UV set {2}; meshes keep only the first, so it uses that one", d.Name, t->Path, t->UVSet);
+			if (t->IsSet() && t->UVSet > 1)
+				LNX_LOG_WARN("Material '{0}': {1} reads UV set {2}; meshes keep the first two, so it uses the first", d.Name, t->Path, t->UVSet);
 		return d;
 	}
 

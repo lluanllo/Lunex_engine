@@ -14,7 +14,7 @@ namespace Lunex::Geo::ModelConversion {
 		struct Submesh {
 			std::vector<Vertex> Vertices;
 			std::vector<uint32_t> Indices;
-			std::map<std::tuple<int, float, float>, uint32_t> Shared;   // smooth vertices: point + UV
+			std::map<std::tuple<int, float, float, float, float, float, float, float, float>, uint32_t> Shared;   // smooth vertices: point + UVs + color
 		};
 
 		void ComputeTangents(Submesh& s) {
@@ -63,6 +63,13 @@ namespace Lunex::Geo::ModelConversion {
 		const Array* uvStored = mesh->CornerAttributes.Find("uv_map");
 		const Array uvArray = uvStored ? Convert(*uvStored, DataType::Vector) : MakeArray(DataType::Vector, mesh->CornerCount());
 		const auto& uvs = Values<DataType::Vector>(uvArray);
+		// Second UV set and vertex colors, when the geometry has them (FromModel keeps them)
+		const Array* uv1Stored = mesh->CornerAttributes.Find("uv_map_1");
+		const Array uv1Array = uv1Stored ? Convert(*uv1Stored, DataType::Vector) : MakeArray(DataType::Vector, mesh->CornerCount());
+		const auto& uvs1 = Values<DataType::Vector>(uv1Array);
+		const Array* colorStored = mesh->CornerAttributes.Find("color");
+		const Array colorArray = colorStored ? Convert(*colorStored, DataType::Color) : Array(std::vector<glm::vec4>(mesh->CornerCount(), glm::vec4(1.0f)));
+		const auto& colors = Values<DataType::Color>(colorArray);
 
 		// Smooth normals: only the smooth faces around a point count (sharp edges at flat ones)
 		std::vector<glm::vec3> smoothNormals(mesh->PointCount(), glm::vec3(0.0f));
@@ -85,15 +92,18 @@ namespace Lunex::Geo::ModelConversion {
 			std::vector<uint32_t> corner(size);
 			for (int i = 0; i < size; i++) {
 				const int c = start + i, p = mesh->CornerPoints[c];
-				const glm::vec2 uv(uvs[c]);
+				const glm::vec2 uv(uvs[c]), uv1(uvs1[c]);
+				const glm::vec4& color = colors[c];
 				if (smooth[f]) {
-					auto [it, added] = s.Shared.try_emplace({ p, uv.x, uv.y }, static_cast<uint32_t>(s.Vertices.size()));
+					auto [it, added] = s.Shared.try_emplace({ p, uv.x, uv.y, uv1.x, uv1.y, color.r, color.g, color.b, color.a }, static_cast<uint32_t>(s.Vertices.size()));
 					if (!added) { corner[i] = it->second; continue; }
 				}
 				Vertex v{};
 				v.Position = mesh->Positions[p];
 				v.Normal = smooth[f] ? smoothNormals[p] : faceNormals[f];
 				v.TexCoords = uv;
+				v.TexCoords1 = uv1;
+				v.Color = color;
 				corner[i] = static_cast<uint32_t>(s.Vertices.size());
 				s.Vertices.push_back(v);
 			}
@@ -130,7 +140,9 @@ namespace Lunex::Geo::ModelConversion {
 	GeoMesh FromModel(const Model& model, const std::vector<std::string>& materials) {
 		GeoMesh mesh;
 		std::map<std::tuple<float, float, float>, int> welded;
-		std::vector<glm::vec3> uvs;
+		std::vector<glm::vec3> uvs, uvs1;
+		std::vector<glm::vec4> colors;
+		bool hasUV1 = false, hasColor = false;
 		std::vector<uint8_t> smooth;
 		std::vector<int32_t> materialIndex;
 		const auto& submeshMaterials = model.GetSubmeshMaterialIndices();
@@ -155,6 +167,10 @@ namespace Lunex::Geo::ModelConversion {
 				bool isSmooth = false;
 				for (uint32_t k : { a, b, c }) {
 					uvs.emplace_back(vertices[k].TexCoords, 0.0f);
+					uvs1.emplace_back(vertices[k].TexCoords1, 0.0f);
+					colors.push_back(vertices[k].Color);
+					hasUV1 = hasUV1 || vertices[k].TexCoords1 != glm::vec2(0.0f);
+					hasColor = hasColor || vertices[k].Color != glm::vec4(1.0f);
 					if (l > 1e-20f && glm::dot(vertices[k].Normal, n / l) < 0.9998f) isSmooth = true;
 				}
 				smooth.push_back(isSmooth ? 1 : 0);
@@ -165,6 +181,8 @@ namespace Lunex::Geo::ModelConversion {
 		if (mesh.Materials.empty()) mesh.Materials.push_back("");
 		for (int32_t& index : materialIndex) index = std::min<int32_t>(index, static_cast<int32_t>(mesh.Materials.size()) - 1);
 		mesh.CornerAttributes.Set("uv_map", std::move(uvs));
+		if (hasUV1) mesh.CornerAttributes.Set("uv_map_1", std::move(uvs1));
+		if (hasColor) mesh.CornerAttributes.Set("color", std::move(colors));
 		mesh.FaceAttributes.Set("smooth", std::move(smooth));
 		mesh.FaceAttributes.Set("material_index", std::move(materialIndex));
 		mesh.SyncAttributeSizes();

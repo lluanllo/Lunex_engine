@@ -4,6 +4,8 @@
 
 #define LNX_RAYTRACING
 #define LNX_UV gUV
+#define LNX_UV1 gUV1
+#define LNX_COLOR gColor
 #define LNX_POS gPos
 #define LNX_NORMAL gNormal
 #define LNX_TBN gTBN
