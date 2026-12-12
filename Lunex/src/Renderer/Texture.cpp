@@ -162,6 +162,8 @@ namespace Lunex {
 		info.InitialDataSize = image.Pixels.size();
 
 		m_RHITexture = RHI::RHIDevice::Get()->CreateTexture2D(info);
+		// Loaded only when the GPU had memory for it: the renderers use their default texture otherwise
+		m_IsLoaded = m_RHITexture && m_RHITexture->IsValid();
 	}
 
 	Ref<Texture2D> Texture2D::CreateFromDecoded(const DecodedImage& image) {
@@ -169,6 +171,48 @@ namespace Lunex {
 		if (image.IsValid()) {
 			texture->UploadDecoded(image);
 		}
+		return texture;
+	}
+
+	bool Texture2D::UploadEncoded(const BlockCompression::Image& image) {
+		RHI::TextureCreateInfo info;
+		info.Width = image.Width;
+		info.Height = image.Height;
+		info.Format = image.Format;
+		info.MipLevels = static_cast<uint32_t>(image.Levels.size());
+		m_RHITexture = RHI::RHIDevice::Get()->CreateTexture2D(info);
+		if (!m_RHITexture || !m_RHITexture->IsValid()) { m_RHITexture.reset(); return false; }
+		for (uint32_t i = 0; i < image.Levels.size(); i++) {
+			const BlockCompression::Level& level = image.Levels[i];
+			RHI::TextureRegion region;
+			region.MipLevel = i;
+			region.Width = level.Width;
+			region.Height = level.Height;
+			m_RHITexture->SetData(image.Data.data() + level.Offset, level.Size, region);
+		}
+		m_Width = image.Width;
+		m_Height = image.Height;
+		m_MipLevels = info.MipLevels;
+		m_IsCompressed = true;
+		return true;
+	}
+
+	Ref<Texture2D> Texture2D::CreateFromEncoded(const BlockCompression::Image& image, const std::string& path) {
+		auto texture = CreateRef<Texture2D>();
+		texture->m_Path = path;
+		if (!image.IsValid()) return texture;
+		// Not enough video memory for the whole image: half the size, then a quarter...
+		for (uint32_t dropped = 0; dropped < image.Levels.size(); dropped++) {
+			if (image.Levels[dropped].Width < 64 && image.Levels[dropped].Height < 64 && dropped > 0) break;
+			if (texture->UploadEncoded(dropped == 0 ? image : BlockCompression::DropLevels(image, dropped))) {
+				texture->m_IsLoaded = true;
+				if (dropped > 0)
+					LNX_LOG_WARN("Not enough video memory: {0} loaded at {1}x{2} instead of {3}x{4}",
+						std::filesystem::path(path).filename().string(), texture->m_Width, texture->m_Height, image.Width, image.Height);
+				return texture;
+			}
+		}
+		LNX_LOG_ERROR("Not enough video memory for {0}", std::filesystem::path(path).filename().string());
 		return texture;
 	}
 	
@@ -246,6 +290,7 @@ namespace Lunex {
 			info.InitialDataSize = finalSize;
 			
 			m_RHITexture = RHI::RHIDevice::Get()->CreateTexture2D(info);
+			m_IsLoaded = m_RHITexture && m_RHITexture->IsValid();
 			
 			if (needsConversion) {
 				delete[] finalData;

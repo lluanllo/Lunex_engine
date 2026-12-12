@@ -4,6 +4,7 @@
 
 #include "Renderer/Shader.h"
 #include "Renderer/Texture.h"
+#include "Renderer/Textures/TextureLibrary.h"
 #include "Renderer/UniformBuffer.h"
 #include "Renderer/VertexArray.h"
 #include "Renderer/FrameBuffer.h"
@@ -122,17 +123,18 @@ namespace Lunex::MaterialGraph {
 		return m_Atlas ? m_Atlas->GetColorAttachmentRendererID(0) : 0;
 	}
 
+	void NodePreviewRenderer::LoadTextures() {
+		// The same textures as the materials: the library keeps one copy per file
+		if (m_Textures.size() == m_Compiled.TexturePaths.size()) return;
+		m_Textures = TextureLibrary::Load(m_Compiled.TexturePaths);
+		for (auto& texture : m_Textures)
+			if (!texture->IsLoaded()) texture = nullptr;
+	}
+
 	void NodePreviewRenderer::Render() {
 		const uint32_t count = static_cast<uint32_t>(m_Index.size());
 		if (IsVulkan()) {
-			// Textures (same cache as the GL path below)
-			if (m_Textures.size() != m_Compiled.TexturePaths.size()) {
-				m_Textures.clear();
-				for (const auto& path : m_Compiled.TexturePaths) {
-					Ref<Texture2D> t = Texture2D::Create(path);
-					m_Textures.push_back(t && t->IsLoaded() ? t : nullptr);
-				}
-			}
+			LoadTextures();
 			m_Rows = (count + m_Cols - 1) / m_Cols;
 			m_VulkanAtlas = VulkanSceneRenderer::Get().RenderNodePreviews(this, m_Compiled.Code, m_CodeHash, m_Params, m_Textures, count, m_Cols, m_TileSize);
 			if (!m_VulkanAtlas) m_Version = 0;   // no frame being recorded / not ready: try again next update
@@ -164,16 +166,7 @@ namespace Lunex::MaterialGraph {
 		}
 		if (!m_ParamsUBO) m_ParamsUBO = UniformBuffer::Create(sizeof(glm::vec4) * kMaxGraphParams, kGraphParamsBinding);
 
-		// Textures (shared cache with the material runtime would need its API; keep a local one)
-		if (m_Textures.size() != m_Compiled.TexturePaths.size()) {
-			static auto& s_Cache = *new std::unordered_map<std::string, Ref<Texture2D>>();   // leaked on purpose (GL)
-			m_Textures.clear();
-			for (const auto& path : m_Compiled.TexturePaths) {
-				auto& cached = s_Cache[path];
-				if (!cached || !cached->IsLoaded()) cached = Texture2D::Create(path);
-				m_Textures.push_back(cached && cached->IsLoaded() ? cached : nullptr);
-			}
-		}
+		LoadTextures();
 
 		// Save the GL state we touch
 		GLint prevFB = 0, prevViewport[4];

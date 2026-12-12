@@ -3,6 +3,7 @@
 #include "Log/Log.h"
 #include "MaterialGraph.h"
 #include "MaterialGraphCompiler.h"
+#include "Renderer/Textures/TextureLibrary.h"
 
 #include <yaml-cpp/yaml.h>
 #include <fstream>
@@ -378,7 +379,7 @@ out << YAML::EndMap;
 				detail.OffsetY = entry["OffsetY"].as<float>(0.0f);
 
 				if (!detail.Path.empty() && std::filesystem::exists(detail.Path)) {
-					detail.Texture = Texture2D::Create(detail.Path);
+					detail.Texture = TextureLibrary::Load(detail.Path);
 				}
 
 				material->m_DetailNormalMaps.push_back(detail);
@@ -398,7 +399,7 @@ out << YAML::EndMap;
 			material->m_LayeredConfig.UseForAO = layeredNode["UseForAO"].as<bool>(true);
 
 			if (!material->m_LayeredConfig.Path.empty() && std::filesystem::exists(material->m_LayeredConfig.Path)) {
-				material->m_LayeredConfig.Texture = Texture2D::Create(material->m_LayeredConfig.Path);
+				material->m_LayeredConfig.Texture = TextureLibrary::Load(material->m_LayeredConfig.Path);
 			}
 		}
 
@@ -542,7 +543,7 @@ out << YAML::EndMap;
 		if (node[key]) {
 			path = node[key].as<std::string>();
 			if (!path.empty() && std::filesystem::exists(path)) {
-				texture = Texture2D::Create(path);
+				texture = TextureLibrary::Load(path);
 				if (!texture || !texture->IsLoaded()) {
 					LNX_LOG_WARN("Failed to load texture: {0}", path);
 					texture = nullptr;

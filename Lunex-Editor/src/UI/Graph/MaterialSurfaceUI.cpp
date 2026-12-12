@@ -8,6 +8,7 @@
 #include "Assets/Materials/MaterialGraph.h"
 #include "Assets/Materials/MaterialExpressionNodes.h"
 #include "Renderer/Texture.h"
+#include "Renderer/Textures/TextureLibrary.h"
 #include "Utils/PlatformUtils.h"
 
 #include <imgui.h>
@@ -141,16 +142,14 @@ namespace Lunex::UI {
 
 		bool ImageRow(Node& node, float labelWidth) {
 			bool changed = false;
-			static std::unordered_map<std::string, Ref<Texture2D>> s_Thumbs;
 			std::string& path = node.Properties["Path"];
 			RowLabel("Image", labelWidth + ImGui::GetFrameHeight() * 0.8f + 2.0f);
 			const float size = 48.0f;
 			const ImVec2 p = ImGui::GetCursorScreenPos();
 			Ref<Texture2D> thumb;
 			if (!path.empty()) {
-				auto& slot = s_Thumbs[path];
-				if (!slot) slot = Texture2D::Create(path);
-				if (slot && slot->IsLoaded()) thumb = slot;
+				Ref<Texture2D> texture = TextureLibrary::Load(path);
+				if (texture->IsLoaded()) thumb = texture;
 			}
 			ImGui::BeginGroup();
 			if (thumb) ImGui::Image((ImTextureID)(intptr_t)thumb->GetRendererID(), ImVec2(size, size), ImVec2(0, 1), ImVec2(1, 0));

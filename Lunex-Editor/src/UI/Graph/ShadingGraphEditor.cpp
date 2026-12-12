@@ -7,6 +7,7 @@
 #include "Assets/Materials/NodeTypes/WorldNodeTypes.h"
 #include "Panels/ContentBrowser/ContentBrowserPayload.h"
 #include "Renderer/Texture.h"
+#include "Renderer/Textures/TextureLibrary.h"
 #include "Utils/PlatformUtils.h"
 #include "Log/Log.h"
 
@@ -311,7 +312,7 @@ namespace Lunex::UI {
 	Ref<Texture2D> ShadingGraphEditor::GetThumbnail(const std::string& path) {
 		if (path.empty()) return nullptr;
 		auto& slot = m_Thumbnails[path];
-		if (!slot) slot = Texture2D::Create(path);
+		if (!slot) slot = TextureLibrary::Load(path);
 		return (slot && slot->IsLoaded()) ? slot : nullptr;
 	}
 
