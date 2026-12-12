@@ -4,7 +4,6 @@
  * @file SceneRenderSystem.h
  * @brief Scene rendering system
  * 
- * AAA Architecture: SceneRenderSystem lives in Scene/Systems/
  * Handles rendering of scene entities (2D, 3D, billboards, gizmos).
  */
 

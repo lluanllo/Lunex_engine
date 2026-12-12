@@ -4,7 +4,7 @@
  * @file LightTypes.h
  * @brief Light data structures for the lighting system
  * 
- * AAA Architecture: Light types live in Scene/Lighting/
+ * Light types live in Scene/Lighting/
  * Defines data structures for all light types.
  */
 
@@ -44,7 +44,7 @@ namespace Lunex {
 	 * @struct SunSkySettings
 	 * @brief Settings for Directional Lights that control the environment/skybox
 	 * 
-	 * AAA Architecture: Similar to Unreal's "Atmosphere Sun Light" or Unity's
+	 * Similar to Unreal's "Atmosphere Sun Light" or Unity's
 	 * directional light affecting the skybox. When a directional light is marked
 	 * as the "Sun", it can control skybox rotation and atmospheric properties.
 	 */

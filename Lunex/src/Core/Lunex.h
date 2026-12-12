@@ -42,22 +42,18 @@
 #include "Scene/Camera/OrthographicCameraController.h"
 //--------------------------
 
-//===== AAA ARCHITECTURE =====
-// These are the new, properly layered systems.
-// Legacy includes above still work via compatibility wrappers.
-
-//---AAA Scene System---
+//---Lunex Scene Core---
 #include "Scene/Core/SceneMode.h"
 #include "Scene/Core/SceneContext.h"
 #include "Scene/Core/SceneEvents.h"
 #include "Scene/Core/ISceneSystem.h"
 //-----------------------
 
-//---AAA Camera System---
+//---Lunex Camera-------
 #include "Scene/Camera/CameraData.h"
 //-----------------------
 
-//---AAA Lighting System---
+//---Lunex Lighting-------
 #include "Scene/Lighting/LightTypes.h"
 #include "Scene/Lighting/LightSystem.h"
 //--------------------------

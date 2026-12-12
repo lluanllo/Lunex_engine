@@ -4,7 +4,7 @@
  * @file ISceneSystem.h
  * @brief Base interface for all scene systems
  * 
- * AAA Architecture: All scene systems (Physics, Rendering, Scripting, etc.)
+ * All scene systems (Physics, Rendering, Scripting, etc.)
  * implement this interface for unified lifecycle management.
  * 
  * Systems are updated in order of priority and can be enabled/disabled

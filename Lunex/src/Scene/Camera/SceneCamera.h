@@ -4,7 +4,6 @@
  * @file SceneCamera.h
  * @brief Runtime scene camera (perspective/orthographic)
  * 
- * AAA Architecture: SceneCamera lives in Scene/Camera/
  * Used by CameraComponent for in-game cameras.
  */
 
@@ -56,7 +55,7 @@ namespace Lunex {
 		
 		float GetAspectRatio() const { return m_AspectRatio; }
 		
-		// ========== VIEW DATA (AAA Architecture) ==========
+		// ========== VIEW DATA ==========
 		/**
 		 * @brief Generate ViewData for the rendering system
 		 * Requires transform to be passed in since SceneCamera doesn't store position.

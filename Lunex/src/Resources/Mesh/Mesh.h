@@ -4,7 +4,6 @@
  * @file Mesh.h
  * @brief GPU mesh resource
  *
- * AAA Architecture: Mesh lives in Resources/Mesh/
  * This is the GPU-ready mesh with vertex/index buffers.
  */
 

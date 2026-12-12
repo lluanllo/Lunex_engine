@@ -4,7 +4,6 @@
  * @file Material.h
  * @brief GPU-facing material for rendering
  * 
- * AAA Architecture: Material lives in Resources/Render/
  * This is the runtime GPU resource, not the asset.
  */
 

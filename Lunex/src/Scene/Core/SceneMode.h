@@ -2,9 +2,9 @@
 
 /**
  * @file SceneMode.h
- * @brief Scene mode enumeration for AAA architecture
+ * @brief Scene mode enumeration
  * 
- * AAA Architecture: SceneMode defines the current state of a scene
+ * SceneMode defines the current state of a scene
  * and determines which systems are active and how they behave.
  */
 

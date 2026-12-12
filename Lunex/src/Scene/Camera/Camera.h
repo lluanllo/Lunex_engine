@@ -4,7 +4,7 @@
  * @file Camera.h
  * @brief Base camera class
  * 
- * AAA Architecture: Base camera lives in Scene/Camera/
+ * Base camera lives in Scene/Camera/
  * Contains only projection data.
  */
 

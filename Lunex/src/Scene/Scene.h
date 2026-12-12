@@ -4,7 +4,7 @@
  * @file Scene.h
  * @brief Main scene class with system orchestration
  * 
- * AAA Architecture: Scene is the container for entities and systems.
+ * Scene is the container for entities and systems.
  * Systems (Physics, Rendering, Scripting) are modular and pluggable.
  */
 
@@ -87,7 +87,7 @@ namespace Lunex {
 			// The camera the game is seen through (the others stop being primary)
 			void SetPrimaryCamera(Entity camera);
 			
-			// ========== SYSTEM ACCESS (AAA Architecture) ==========
+			// ========== SYSTEM ACCESS ==========
 			
 			/**
 			 * @brief Get a system by type

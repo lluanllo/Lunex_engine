@@ -4,7 +4,6 @@
  * @file OrthographicCameraController.h
  * @brief Controller for 2D orthographic camera
  * 
- * AAA Architecture: OrthographicCameraController lives in Scene/Camera/
  * Handles input for 2D camera movement.
  */
 
@@ -38,7 +37,7 @@ namespace Lunex {
 		float GetZoomLevel() const { return m_ZoomLevel; }
 		void SetZoomLevel(float level) { m_ZoomLevel = level; }
 		
-		// ========== VIEW DATA (AAA Architecture) ==========
+		// ========== VIEW DATA ==========
 		ViewData GetViewData() const { return m_Camera.GetViewData(); }
 		
 	private:

@@ -4,7 +4,6 @@
  * @file PhysicsSystem2D.h
  * @brief 2D Physics system using Box2D v3.x
  * 
- * AAA Architecture: PhysicsSystem2D lives in Scene/Systems/
  * Handles all 2D physics simulation for the scene.
  */
 

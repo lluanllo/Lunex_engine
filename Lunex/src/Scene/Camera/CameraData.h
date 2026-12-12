@@ -4,7 +4,7 @@
  * @file CameraData.h
  * @brief Data structures for camera view information
  * 
- * AAA Architecture: These structs contain only data that the renderer needs.
+ * These structs contain only data that the renderer needs.
  * The renderer NEVER knows about cameras directly - only receives ViewData.
  */
 

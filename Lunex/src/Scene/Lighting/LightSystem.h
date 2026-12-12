@@ -4,7 +4,6 @@
  * @file LightSystem.h
  * @brief Lighting system for managing scene lights
  * 
- * AAA Architecture: LightSystem lives in Scene/Lighting/
  * Aggregates lights, performs culling, generates GPU buffers.
  * Synchronizes "Sun" directional lights with the SkyboxRenderer.
  */

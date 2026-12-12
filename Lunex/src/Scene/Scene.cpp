@@ -15,7 +15,7 @@
 #include "Scripting/ScriptingEngine.h"
 #include "Physics/Physics.h"
 
-// AAA Architecture: Include Systems
+// Scene systems
 #include "Scene/Systems/PhysicsSystem2D.h"
 #include "Scene/Systems/PhysicsSystem3D.h"
 #include "Scene/Systems/CharacterSystem3D.h"
@@ -53,14 +53,12 @@ namespace Lunex {
 	}
 	
 	// ========================================================================
-	// SYSTEM MANAGEMENT (AAA Architecture)
+	// SYSTEM MANAGEMENT
 	// ========================================================================
 	
 	void Scene::InitializeSystems() {
 		// Create and attach systems in priority order
 		// Note: Systems are stored sorted by priority
-		
-		// AAA Architecture: All systems are now fully integrated
 		
 		// Geometry Nodes (priority: 50) - procedural meshes, before physics and rendering read them
 		auto geometryNodes = std::make_unique<GeometryNodesSystem>();
@@ -247,7 +245,7 @@ namespace Lunex {
 		s_TimeScale = 1.0f;
 		s_QuitRequested = false;
 		
-		// Start all AAA systems (Script, Physics2D, Physics3D, Render)
+		// Start all systems (Script, Physics2D, Physics3D, Render)
 		for (auto& system : m_Systems) {
 			if (system->IsEnabled()) {
 				system->OnRuntimeStart(SceneMode::Play);
@@ -257,7 +255,7 @@ namespace Lunex {
 
 	void Scene::OnRuntimeStop() {
 		Input::SetCursorLocked(false);
-		// Stop all AAA systems
+		// Stop all systems
 		for (auto& system : m_Systems) {
 			system->OnRuntimeStop();
 		}
@@ -268,7 +266,7 @@ namespace Lunex {
 	void Scene::OnSimulationStart() {
 		m_Context.Mode = SceneMode::Simulate;
 		
-		// Start all AAA systems
+		// Start all systems
 		for (auto& system : m_Systems) {
 			if (system->IsEnabled()) {
 				system->OnRuntimeStart(SceneMode::Simulate);
@@ -277,7 +275,7 @@ namespace Lunex {
 	}
 
 	void Scene::OnSimulationStop() {
-		// Stop all AAA systems
+		// Stop all systems
 		for (auto& system : m_Systems) {
 			system->OnRuntimeStop();
 		}
@@ -287,7 +285,7 @@ namespace Lunex {
 
 	void Scene::OnUpdateRuntime(Timestep ts) {
 		Input::BeginFrame();
-		// Update all AAA systems (Script, Physics2D, Physics3D)
+		// Update all systems (Script, Physics2D, Physics3D)
 		UpdateSystems(Timestep(static_cast<float>(ts) * s_TimeScale), SceneMode::Play);
 
 		// Get render system and render with runtime camera
@@ -315,7 +313,7 @@ namespace Lunex {
 	}
 
 	void Scene::OnUpdateSimulation(Timestep ts, EditorCamera& camera) {
-		// Update all AAA systems (Physics2D, Physics3D - Scripts not active in Simulate)
+		// Update all systems (Physics2D, Physics3D - Scripts not active in Simulate)
 		UpdateSystems(ts, SceneMode::Simulate);
 		
 		// Use SceneRenderSystem for editor rendering
@@ -325,7 +323,7 @@ namespace Lunex {
 	}
 
 	void Scene::OnUpdateEditor(Timestep ts, EditorCamera& camera) {
-		// Update AAA systems (only those active in Edit mode)
+		// Update systems (only those active in Edit mode)
 		UpdateSystems(ts, SceneMode::Edit);
 		
 		// Use SceneRenderSystem for editor rendering
