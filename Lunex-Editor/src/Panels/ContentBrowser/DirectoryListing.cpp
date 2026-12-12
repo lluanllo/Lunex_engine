@@ -8,11 +8,19 @@
 namespace Lunex {
 
 	namespace {
-		constexpr double kInterval = 0.5;   // seconds
+		constexpr double kInterval = 0.5;         // seconds
+		constexpr double kFolderInterval = 1.0;
 
 		std::string Lower(std::string text) {
 			std::transform(text.begin(), text.end(), text.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
 			return text;
+		}
+
+		bool HasFolders(const std::filesystem::path& directory) {
+			std::error_code error;
+			for (auto it = std::filesystem::directory_iterator(directory, error); !error && it != std::filesystem::directory_iterator(); it.increment(error))
+				if (it->is_directory(error)) return true;
+			return false;
 		}
 	}
 
@@ -23,6 +31,21 @@ namespace Lunex {
 			m_ReadTime = now;
 		}
 		return m_Entries;
+	}
+
+	const std::vector<FolderEntry>& DirectoryListing::Folders(const std::filesystem::path& directory, double now) {
+		FolderList& list = m_Folders[directory];
+		if (list.Generation == m_Generation && now - list.ReadTime <= kFolderInterval) return list.Folders;
+		list.Folders.clear();
+		list.ReadTime = now;
+		list.Generation = m_Generation;
+		std::error_code error;
+		for (auto it = std::filesystem::directory_iterator(directory, error); !error && it != std::filesystem::directory_iterator(); it.increment(error))
+			if (it->is_directory(error)) list.Folders.push_back({ it->path(), HasFolders(it->path()) });
+		std::sort(list.Folders.begin(), list.Folders.end(), [](const FolderEntry& a, const FolderEntry& b) {
+			return Lower(a.Path.filename().string()) < Lower(b.Path.filename().string());
+		});
+		return list.Folders;
 	}
 
 	void DirectoryListing::Read(const std::filesystem::path& directory) {
