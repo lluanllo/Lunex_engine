@@ -11,6 +11,7 @@
 #include "Renderer/Renderer3D.h"
 #include "Renderer/Framebuffer.h"
 #include "Renderer/Outline/OutlineRenderer.h"
+#include "RHI/RHI.h"
 
 namespace Lunex {
 
@@ -43,7 +44,8 @@ namespace Lunex {
 			Renderer2D::ResetStats();
 			return;
 		}
-		// Playing: the lights of the game camera
+		// Playing: the lights of the game camera (OpenGL; the Vulkan renderer gathers its own camera and lights)
+		if (RHI::GetCurrentAPI() == RHI::GraphicsAPI::Vulkan) return;
 		Entity gameCamera = scene.GetPrimaryCameraEntity();
 		if (!gameCamera) return;
 		Renderer3D::BeginScene(gameCamera.GetComponent<CameraComponent>().Camera, gameCamera.GetComponent<TransformComponent>().GetTransform());
