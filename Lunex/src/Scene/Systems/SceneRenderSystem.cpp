@@ -1,7 +1,7 @@
 #include "stpch.h"
 #include "SceneRenderSystem.h"
 #include "ParticleSystem.h"
-#include "Rendering/RenderSystem.h"
+#include "Renderer/RenderOptions.h"
 #include "Core/JobSystem/JobSystem.h"
 #include "Core/FrameProfiler.h"
 
@@ -330,7 +330,7 @@ namespace Lunex {
 		// (read-only registry access); submission stays on the GL thread.
 		std::vector<entt::entity> entities(view.begin(), view.end());
 		std::vector<glm::mat4> worldTransforms(entities.size());
-		const bool parallel = RenderSystem::GetConfig().EnableParallelDrawCollection &&
+		const bool parallel = RenderOptions::Get().ParallelDrawCollection &&
 			JobSystem::IsInitialized() && entities.size() >= 64;
 		if (parallel) {
 			auto counter = JobSystem::Get().ParallelFor(0, static_cast<uint32_t>(entities.size()),

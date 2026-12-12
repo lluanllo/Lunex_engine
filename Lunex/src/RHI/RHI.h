@@ -24,7 +24,6 @@
 #include "RHIShader.h"
 #include "RHIPipeline.h"
 #include "RHIFramebuffer.h"
-#include "RHIInputLayout.h"  // NEW: API-agnostic vertex input layout
 
 // Command system
 #include "RHICommandList.h"

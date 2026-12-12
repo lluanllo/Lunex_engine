@@ -4,7 +4,6 @@
  * @file Model.h
  * @brief GPU model resource (collection of meshes)
  * 
- * AAA Architecture: Model lives in Resources/Mesh/
  * This is the GPU-ready model with multiple meshes.
  */
 

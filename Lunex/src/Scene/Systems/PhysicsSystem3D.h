@@ -4,7 +4,6 @@
  * @file PhysicsSystem3D.h
  * @brief 3D Physics system using Bullet3
  * 
- * AAA Architecture: PhysicsSystem3D lives in Scene/Systems/
  * Handles all 3D physics simulation for the scene.
  */
 

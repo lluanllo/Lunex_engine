@@ -3,15 +3,10 @@
 #include <string>
 
 #include "Core/Core.h"
-#include "TextureCompression.h"
 #include "Textures/BlockCompression.h"
 #include "RHI/RHITexture.h"
 
 namespace Lunex {
-	
-	// Forward declaration
-	struct CompressedTextureData;
-	struct TextureImportSettings;
 	
 	class Texture {
 		public:
@@ -29,10 +24,6 @@ namespace Lunex {
 			
 			virtual bool IsLoaded() const = 0;
 			
-			// ========== COMPRESSION SUPPORT =
-			
-			virtual bool IsCompressed() const = 0;
-			virtual TextureCompressionFormat GetCompressionFormat() const = 0;
 			virtual uint32_t GetMipLevelCount() const = 0;
 			
 			// ========== RHI ACCESS ==========
@@ -50,8 +41,6 @@ namespace Lunex {
 		Texture2D() = default;
 		Texture2D(uint32_t width, uint32_t height);
 		Texture2D(const std::string& path);
-		Texture2D(const std::string& path, const TextureImportSettings& settings);
-		Texture2D(const CompressedTextureData& compressedData);
 		virtual ~Texture2D() = default;
 		
 		uint32_t GetWidth() const override { return m_Width; }
@@ -68,8 +57,6 @@ namespace Lunex {
 		
 		bool IsLoaded() const override { return m_IsLoaded; }
 		
-		bool IsCompressed() const override { return m_IsCompressed; }
-		TextureCompressionFormat GetCompressionFormat() const override { return m_CompressionFormat; }
 		uint32_t GetMipLevelCount() const override { return m_MipLevels; }
 		
 		RHI::RHITexture2D* GetRHITexture() const override { return m_RHITexture.get(); }
@@ -79,8 +66,6 @@ namespace Lunex {
 		// Factory methods
 		static Ref<Texture2D> Create(uint32_t width, uint32_t height);
 		static Ref<Texture2D> Create(const std::string& path);
-		static Ref<Texture2D> Create(const std::string& path, const TextureImportSettings& settings);
-		static Ref<Texture2D> CreateCompressed(const CompressedTextureData& compressedData);
 
 		/// CPU-decoded image (no GL calls involved). Produced on any thread.
 		struct DecodedImage {
@@ -105,8 +90,6 @@ namespace Lunex {
 		
 	private:
 		void LoadFromFile(const std::string& path);
-		void LoadFromFileWithSettings(const std::string& path, const TextureImportSettings& settings);
-		void LoadFromCompressedData(const CompressedTextureData& data);
 		void UploadDecoded(const DecodedImage& image);
 		bool UploadEncoded(const BlockCompression::Image& image);
 		
@@ -117,7 +100,6 @@ namespace Lunex {
 		uint32_t m_Height = 0;
 		uint32_t m_MipLevels = 1;
 		bool m_IsLoaded = false;
-		bool m_IsCompressed = false;
-		TextureCompressionFormat m_CompressionFormat = TextureCompressionFormat::None;
+		bool m_IsCompressed = false;   // block compressed: SetData cannot write raw pixels into it
 	};
 }

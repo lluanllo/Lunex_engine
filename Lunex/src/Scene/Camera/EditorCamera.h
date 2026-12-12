@@ -4,7 +4,6 @@
  * @file EditorCamera.h
  * @brief Editor camera with fly/orbit controls
  * 
- * AAA Architecture: EditorCamera lives in Scene/Camera/
  * Produces ViewData for the renderer.
  */
 
@@ -92,7 +91,7 @@ namespace Lunex {
 		// Copy a world transform (e.g. a scene camera): position + look direction
 		void SetFromTransform(const glm::vec3& position, const glm::vec3& forward);
 		
-		// ========== VIEW DATA (AAA Architecture) ==========
+		// ========== VIEW DATA ==========
 		/**
 		 * @brief Generate ViewData for the rendering system
 		 * This is what the renderer receives - no direct camera access.

@@ -4,7 +4,7 @@
  * @file SceneSerializer.h
  * @brief Scene serialization (YAML format)
  * 
- * AAA Architecture: SceneSerializer handles scene persistence.
+ * SceneSerializer handles scene persistence.
  * Supports versioning for future migrations.
  */
 

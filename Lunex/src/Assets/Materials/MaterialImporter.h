@@ -4,7 +4,7 @@
  * @file MaterialImporter.h
  * @brief Material importing from various formats
  * 
- * AAA Architecture: MaterialImporter handles loading external material formats.
+ * MaterialImporter handles loading external material formats.
  */
 
 #include "MaterialAsset.h"

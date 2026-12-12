@@ -8,8 +8,7 @@
  * - Theme management
  * - Declarative-style UI building
  * 
- * Architecture inspired by modern web frameworks (React, Vue)
- * with AAA game engine UI patterns.
+ * Architecture inspired by modern web frameworks (React, Vue).
  */
 
 #pragma once

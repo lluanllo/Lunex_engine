@@ -39,7 +39,6 @@
  * | SearchBar       | Search input with icon                |
  * | Toolbar         | Floating toolbar with buttons         |
  * | StatusBar       | Bottom status bar                     |
- * | Toast           | Toast notifications                   |
  * | Breadcrumb      | Path navigation                       |
  * | Dialog          | Input and confirmation dialogs        |
  * | Splitter        | Resizable panel splitter              |
@@ -72,7 +71,6 @@
 #include "StatusBar.h"
 
 // Feedback
-#include "Toast.h"
 #include "Dialog.h"
 
 // ECS

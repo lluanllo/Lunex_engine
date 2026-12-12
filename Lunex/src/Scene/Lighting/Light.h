@@ -4,7 +4,6 @@
  * @file Light.h
  * @brief Light class for scene entities
  * 
- * AAA Architecture: Light lives in Scene/Lighting/
  * This is the high-level light used by LightComponent.
  */
 

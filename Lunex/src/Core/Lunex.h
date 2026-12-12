@@ -22,7 +22,6 @@
 #include "Scene/Entity.h"
 #include "Scene/ScriptableEntity.h"
 #include "Scene/Components.h"
-#include "Scene/SceneManager.h"
 //-----------------------
 
 //---Lunex Physics-------
@@ -43,30 +42,22 @@
 #include "Scene/Camera/OrthographicCameraController.h"
 //--------------------------
 
-//===== AAA ARCHITECTURE =====
-// These are the new, properly layered systems.
-// Legacy includes above still work via compatibility wrappers.
-
-//---AAA Scene System---
+//---Lunex Scene Core---
 #include "Scene/Core/SceneMode.h"
 #include "Scene/Core/SceneContext.h"
 #include "Scene/Core/SceneEvents.h"
 #include "Scene/Core/ISceneSystem.h"
 //-----------------------
 
-//---AAA Camera System---
+//---Lunex Camera-------
 #include "Scene/Camera/CameraData.h"
-#include "Scene/Camera/CameraSystem.h"
 //-----------------------
 
-//---AAA Lighting System---
+//---Lunex Lighting-------
 #include "Scene/Lighting/LightTypes.h"
 #include "Scene/Lighting/LightSystem.h"
 //--------------------------
 
-//---AAA Render System---
-#include "Rendering/RenderSystem.h"
-//------------------------
 
 //===== UNIFIED ASSET SYSTEM =====
 // New unified asset architecture with JobSystem integration

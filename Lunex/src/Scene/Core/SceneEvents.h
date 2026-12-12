@@ -4,7 +4,7 @@
  * @file SceneEvents.h
  * @brief Scene system events for inter-system communication
  * 
- * AAA Architecture: Scene events allow systems to react to
+ * Scene events allow systems to react to
  * scene changes without tight coupling.
  */
 

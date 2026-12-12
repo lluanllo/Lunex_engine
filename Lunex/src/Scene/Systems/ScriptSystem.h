@@ -4,7 +4,6 @@
  * @file ScriptSystem.h
  * @brief Script system for native and C++ scripts
  * 
- * AAA Architecture: ScriptSystem lives in Scene/Systems/
  * Handles script lifecycle and execution.
  */
 

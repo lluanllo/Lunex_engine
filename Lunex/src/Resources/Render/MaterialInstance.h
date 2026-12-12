@@ -7,7 +7,6 @@
  * @file MaterialInstance.h
  * @brief Runtime material instance with override support
  * 
- * AAA Architecture: MaterialInstance lives in Resources/Render/
  * This is the runtime GPU representation that can have local overrides.
  */
 

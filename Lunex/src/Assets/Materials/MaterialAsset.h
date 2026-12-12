@@ -4,7 +4,6 @@
  * @file MaterialAsset.h
  * @brief Material asset for PBR rendering
  * 
- * AAA Architecture: MaterialAsset lives in Assets/Materials/
  * This is the serializable, CPU-side material definition.
  * 
  * Features:

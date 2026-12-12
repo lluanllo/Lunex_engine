@@ -4,7 +4,7 @@
 #include "ProjectSettings.h"
 #include "Renderer/PostProcess/PostProcessRenderer.h"
 #include "Renderer/Deferred/DeferredRenderer.h"
-#include "Rendering/RenderSystem.h"
+#include "Renderer/RenderOptions.h"
 #include "Physics/PhysicsCore.h"
 
 namespace Lunex::EngineSettings {
@@ -42,12 +42,8 @@ namespace Lunex::EngineSettings {
 		}
 
 		// Only the options the settings panel edits (the rest of the struct is runtime state)
-		void RenderingFields(RenderSystemConfig& c, SettingsFieldVisitor& v) {
-			v.Field("EnableHDR", c.EnableHDR);
-			v.Field("EnableMSAA", c.EnableMSAA);
-			v.Field("MSAASamples", c.MSAASamples);
-			v.Field("EnableSSAO", c.EnableSSAO);
-			v.Field("ParallelDrawCollection", c.EnableParallelDrawCollection);
+		void RenderingFields(RenderOptions& c, SettingsFieldVisitor& v) {
+			v.Field("ParallelDrawCollection", c.ParallelDrawCollection);
 			bool culling = DeferredRenderer::IsFrustumCullingEnabled();
 			if (v.Field("FrustumCulling", culling) && v.IsReading()) DeferredRenderer::SetFrustumCullingEnabled(culling);
 		}
@@ -71,12 +67,9 @@ namespace Lunex::EngineSettings {
 			[]() -> PostProcessConfig& { return PostProcessRenderer::GetConfig(); }, PostProcessFields));
 
 		ProjectSettings::Register(SettingsSection("Rendering",
-			[](SettingsFieldVisitor& v) { RenderingFields(RenderSystem::GetConfig(), v); },
+			[](SettingsFieldVisitor& v) { RenderingFields(RenderOptions::Get(), v); },
 			[] {
-				const RenderSystemConfig d;
-				RenderSystemConfig& c = RenderSystem::GetConfig();
-				c.EnableHDR = d.EnableHDR; c.EnableMSAA = d.EnableMSAA; c.MSAASamples = d.MSAASamples;
-				c.EnableSSAO = d.EnableSSAO; c.EnableParallelDrawCollection = d.EnableParallelDrawCollection;
+				RenderOptions::Get() = RenderOptions{};
 				DeferredRenderer::SetFrustumCullingEnabled(true);
 			}));
 

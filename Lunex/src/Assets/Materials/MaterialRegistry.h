@@ -4,7 +4,6 @@
  * @file MaterialRegistry.h
  * @brief Material caching and management system
  * 
- * AAA Architecture: MaterialRegistry lives in Assets/Materials/
  * Manages material loading, caching, and hot-reload.
  */
 
