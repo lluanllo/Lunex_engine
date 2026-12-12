@@ -54,52 +54,6 @@ namespace Lunex {
 	};
 
 	// ============================================================================
-	// CAMERA RENDER DATA - For RenderSystem integration
-	// ============================================================================
-	
-	/**
-	 * @struct CameraRenderData
-	 * @brief GPU-ready camera data for rendering
-	 * 
-	 * What CameraSystem gives the renderers for the active camera.
-	 */
-	struct CameraRenderData {
-		glm::mat4 ViewMatrix = glm::mat4(1.0f);
-		glm::mat4 ProjectionMatrix = glm::mat4(1.0f);
-		glm::mat4 ViewProjectionMatrix = glm::mat4(1.0f);
-		glm::mat4 InverseViewMatrix = glm::mat4(1.0f);
-		glm::mat4 InverseProjectionMatrix = glm::mat4(1.0f);
-		
-		glm::vec3 Position = glm::vec3(0.0f);
-		glm::vec3 Direction = glm::vec3(0.0f, 0.0f, -1.0f);
-		
-		float NearPlane = 0.1f;
-		float FarPlane = 1000.0f;
-		float FieldOfView = 45.0f;
-		float AspectRatio = 16.0f / 9.0f;
-		
-		bool IsPerspective = true;
-		
-		// Construct from ViewData
-		static CameraRenderData FromViewData(const ViewData& view) {
-			CameraRenderData data;
-			data.ViewMatrix = view.ViewMatrix;
-			data.ProjectionMatrix = view.ProjectionMatrix;
-			data.ViewProjectionMatrix = view.ViewProjectionMatrix;
-			data.InverseViewMatrix = view.InverseViewMatrix;
-			data.InverseProjectionMatrix = view.InverseProjectionMatrix;
-			data.Position = view.CameraPosition;
-			data.Direction = view.CameraDirection;
-			data.NearPlane = view.NearPlane;
-			data.FarPlane = view.FarPlane;
-			data.FieldOfView = view.FieldOfView;
-			data.AspectRatio = view.AspectRatio;
-			data.IsPerspective = true;
-			return data;
-		}
-	};
-
-	// ============================================================================
 	// FRUSTUM DATA - For culling
 	// ============================================================================
 	
