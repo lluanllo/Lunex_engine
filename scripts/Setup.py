@@ -13,7 +13,6 @@ print("Verificando paquetes de Python...")
 CheckPython.ValidatePackages()
 
 import Vulkan
-import KTX
 
 print("\n[2/8] Clonando/actualizando submodulos...")
 result = subprocess.call(["git", "submodule", "update", "--init", "--recursive"])
@@ -134,12 +133,7 @@ if vulkanInstalled:
     # Solo verificar, no intentar descargar
     Vulkan.CheckVulkanSDKDebugLibs()
 
-print("\n[7/8] Verificando KTX-Software SDK...")
-ktxInstalled = KTX.CheckKTXSDK()
-if ktxInstalled:
-    KTX.CheckKTXSDKDebugLibs()
-
-print("\n[7b/8] NVIDIA DLSS SDK (opcional)...")
+print("\n[7/8] NVIDIA DLSS SDK (opcional)...")
 import DLSS
 dlssInstalled = DLSS.CheckDLSSSDK()
 
@@ -171,10 +165,6 @@ print("  ✓ ImGui - Interfaz de usuario")
 print("  ✓ Vulkan SDK - Compilación de shaders SPIR-V")
 if dlssInstalled:
     print("  ✓ NVIDIA DLSS - Escalado con IA (GPUs RTX, Vulkan)")
-if ktxInstalled:
-    print("  ✓ KTX-Software - Compresión de texturas GPU")
-else:
-    print("  ⚠ KTX-Software - No instalado (modo compatibilidad)")
 print("\nSiguientes pasos:")
 print("  1. Abre 'Lunex-Engine.sln' en Visual Studio")
 print("  2. Selecciona la configuración 'Debug' o 'Release'")

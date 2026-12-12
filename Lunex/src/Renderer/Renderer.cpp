@@ -4,7 +4,6 @@
 #include "Renderer2D.h"
 #include "Renderer3D.h"
 #include "SkyboxRenderer.h"
-#include "TextureCompression.h"
 #include "Deferred/DeferredRenderer.h"
 #include "Wireframe/WireframeRenderer.h"
 #include "RHI/RHI.h"
@@ -31,16 +30,6 @@ namespace Lunex {
 		Renderer3D::Init();
 		SkyboxRenderer::Init();
 		DeferredRenderer::Init();
-		
-		// Initialize texture compression system
-		TextureCompressor::Get().Initialize();
-		
-		if (TextureCompressionConfig::IsKTXAvailable()) {
-			LNX_LOG_INFO("Texture Compression: KTX enabled - textures will be compressed automatically");
-		}
-		else {
-			LNX_LOG_WARN("Texture Compression: KTX not available - using uncompressed textures");
-		}
 	}
 	
 	void Renderer::Shutdown() {
@@ -49,7 +38,6 @@ namespace Lunex {
 		SkyboxRenderer::Shutdown();
 		DeferredRenderer::Shutdown();
 		WireframeRenderer::Shutdown();
-		TextureCompressor::Get().Shutdown();
 		
 		// ========================================
 		// Shutdown RHI (must be last)
