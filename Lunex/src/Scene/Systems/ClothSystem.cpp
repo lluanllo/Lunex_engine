@@ -7,6 +7,7 @@
 #include "Physics/Physics.h"
 #include "Resources/Mesh/Model.h"
 #include "Core/JobSystem/JobSystem.h"
+#include "Cloth/ClothColliders.h"
 
 #include <algorithm>
 #include <cmath>
@@ -15,6 +16,9 @@
 namespace Lunex {
 
 	namespace {
+		// Particles never move faster (m/s)
+		constexpr float kMaxSpeed = 60.0f;
+
 		glm::vec3 FromBt(const btVector3& v) { return { v.x(), v.y(), v.z() }; }
 		btVector3 ToBt(const glm::vec3& v) { return btVector3(v.x, v.y, v.z); }
 
@@ -32,68 +36,6 @@ namespace Lunex {
 				return true;
 			}
 		};
-
-		// Signed distance of a point to a convex primitive in its local space. False = shape not handled analytically
-		bool PrimitiveDistance(const btCollisionShape* shape, const btVector3& p, float& distance, btVector3& normal) {
-			switch (shape->getShapeType()) {
-				case SPHERE_SHAPE_PROXYTYPE: {
-					const float r = static_cast<const btSphereShape*>(shape)->getRadius();
-					const float len = p.length();
-					normal = len > 1e-6f ? p / len : btVector3(0, 1, 0);
-					distance = len - r;
-					return true;
-				}
-				case BOX_SHAPE_PROXYTYPE: {
-					const btVector3 h = static_cast<const btBoxShape*>(shape)->getHalfExtentsWithMargin();
-					const btVector3 q(btFabs(p.x()) - h.x(), btFabs(p.y()) - h.y(), btFabs(p.z()) - h.z());
-					const btVector3 sign(p.x() < 0 ? -1.0f : 1.0f, p.y() < 0 ? -1.0f : 1.0f, p.z() < 0 ? -1.0f : 1.0f);
-					if (q.x() <= 0 && q.y() <= 0 && q.z() <= 0) {
-						if (q.x() > q.y() && q.x() > q.z()) { normal = btVector3(sign.x(), 0, 0); distance = q.x(); }
-						else if (q.y() > q.z()) { normal = btVector3(0, sign.y(), 0); distance = q.y(); }
-						else { normal = btVector3(0, 0, sign.z()); distance = q.z(); }
-					}
-					else {
-						const btVector3 o(btMax(q.x(), btScalar(0)) * sign.x(), btMax(q.y(), btScalar(0)) * sign.y(), btMax(q.z(), btScalar(0)) * sign.z());
-						distance = o.length();
-						normal = distance > 1e-6f ? o / distance : btVector3(0, 1, 0);
-					}
-					return true;
-				}
-				case CAPSULE_SHAPE_PROXYTYPE: {
-					const auto* c = static_cast<const btCapsuleShape*>(shape);
-					const int up = c->getUpAxis();
-					btVector3 q = p;
-					q[up] -= btClamped(p[up], -c->getHalfHeight(), c->getHalfHeight());
-					const float len = q.length();
-					btVector3 side(0, 0, 0);
-					side[(up + 1) % 3] = 1;
-					normal = len > 1e-6f ? q / len : side;
-					distance = len - c->getRadius();
-					return true;
-				}
-				case CYLINDER_SHAPE_PROXYTYPE: {
-					const auto* c = static_cast<const btCylinderShape*>(shape);
-					const int up = c->getUpAxis();
-					const btVector3 h = c->getHalfExtentsWithMargin();
-					btVector3 radial = p;
-					radial[up] = 0;
-					const float len = radial.length();
-					const float dr = len - h[(up + 1) % 3], dy = btFabs(p[up]) - h[up];
-					btVector3 rn(0, 0, 0);
-					if (len > 1e-6f) rn = radial / len; else rn[(up + 1) % 3] = 1;
-					btVector3 yn(0, 0, 0);
-					yn[up] = p[up] < 0 ? -1.0f : 1.0f;
-					if (dr <= 0 && dy <= 0) { if (dr > dy) { distance = dr; normal = rn; } else { distance = dy; normal = yn; } }
-					else {
-						const btVector3 o = rn * btMax(dr, 0.0f) + yn * btMax(dy, 0.0f);
-						distance = o.length();
-						normal = distance > 1e-6f ? o / distance : yn;
-					}
-					return true;
-				}
-				default: return false;
-			}
-		}
 	}
 
 	void ClothSystem::OnAttach(SceneContext& context) { m_Context = &context; }
@@ -244,7 +186,7 @@ namespace Lunex {
 		ClothComponent* Cloth = nullptr;
 		glm::mat4 PinWorld{ 1.0f };
 		glm::vec3 Gravity{ 0.0f, -9.81f, 0.0f };
-		OverlapCallback Overlap;
+		std::vector<Cloth::Collider> Colliders;
 		struct Push { btRigidBody* Body; btVector3 Impulse, At; };
 		std::vector<Push> Pushes;
 	};
@@ -273,7 +215,7 @@ namespace Lunex {
 			Work w;
 			w.Entity = e;
 			w.Cloth = &cloth;
-			Prepare(w);
+			Prepare(w, dt);
 			work.push_back(std::move(w));
 		}
 		// Every cloth on its own; what they do to the bodies is applied afterwards, in order
@@ -288,7 +230,7 @@ namespace Lunex {
 		}
 	}
 
-	void ClothSystem::Prepare(Work& work) {
+	void ClothSystem::Prepare(Work& work, float dt) {
 		ClothComponent& cloth = *work.Cloth;
 		auto& particles = cloth.Runtime->Particles;
 		const entt::entity e = work.Entity;
@@ -302,14 +244,17 @@ namespace Lunex {
 		// Colliders near the cloth
 		btDiscreteDynamicsWorld* world = nullptr;
 		if (PhysicsWorld* pw = PhysicsCore::Get().GetWorld()) world = pw->GetDynamicsWorld();
-		OverlapCallback& overlap = work.Overlap;
 		if (world) {
 			work.Gravity = FromBt(world->getGravity());
 			glm::vec3 mn(1e30f), mx(-1e30f);
 			for (const auto& p : particles) { mn = glm::min(mn, p.Position); mx = glm::max(mx, p.Position); }
 			const glm::vec3 margin(cloth.Thickness + 0.25f);
+			OverlapCallback overlap;
 			world->getBroadphase()->aabbTest(ToBt(mn - margin), ToBt(mx + margin), overlap);
 			std::erase_if(overlap.Objects, [e](btCollisionObject* o) { return BodyOwner::Of(o) == e; });
+			// Where the particles can get during this step
+			const glm::vec3 reach(cloth.Thickness + kMaxSpeed * dt);
+			work.Colliders = Cloth::Gather(overlap.Objects, mn - reach, mx + reach, cloth.Thickness);
 		}
 
 	}
@@ -320,7 +265,6 @@ namespace Lunex {
 		auto& particles = rt.Particles;
 		const glm::mat4& pinWorld = work.PinWorld;
 		const glm::vec3 gravity = work.Gravity;
-		const OverlapCallback& overlap = work.Overlap;
 		const int substeps = std::clamp(cloth.Substeps, 1, 32);
 		const float h = dt / substeps;
 		rt.Time += dt;
@@ -331,18 +275,30 @@ namespace Lunex {
 		const float bendAlpha = cloth.BendCompliance / (h * h);
 		const float drag = std::exp(-cloth.Damping * h);
 
+		// Gusts change slowly: once per step for each triangle, not every substep
+		const bool windy = glm::length(windBase) > 1e-4f;
+		const bool aero = windy || cloth.AirDrag > 0.0f;
+		std::vector<float> gusts;
+		if (windy) {
+			gusts.assign(rt.TriangleAlive.size(), 1.0f);
+			if (turbulence != 0.0f)
+				for (size_t t = 0; t < gusts.size(); t++) {
+					const glm::vec3 center = (particles[rt.Triangles[t * 3]].Position + particles[rt.Triangles[t * 3 + 1]].Position + particles[rt.Triangles[t * 3 + 2]].Position) / 3.0f;
+					gusts[t] = 1.0f + turbulence * (std::sin(center.x * 1.7f + rt.Time * 3.1f) + std::sin(center.z * 2.3f + center.y * 1.1f + rt.Time * 4.7f)) * 0.5f;
+				}
+		}
+
 		for (int s = 0; s < substeps; s++) {
 			// Aerodynamics: each triangle catches the wind relative to its own motion
-			if (glm::length(windBase) > 1e-4f || cloth.AirDrag > 0.0f) {
+			if (aero) {
 				for (size_t t = 0; t < rt.TriangleAlive.size(); t++) {
 					if (!rt.TriangleAlive[t]) continue;
 					auto& a = particles[rt.Triangles[t * 3]]; auto& b = particles[rt.Triangles[t * 3 + 1]]; auto& c = particles[rt.Triangles[t * 3 + 2]];
 					const glm::vec3 n = glm::cross(b.Position - a.Position, c.Position - a.Position);
 					const float area2 = glm::length(n);
 					if (area2 < 1e-8f) continue;
-					const glm::vec3 center = (a.Position + b.Position + c.Position) / 3.0f;
-					const float gust = 1.0f + turbulence * (std::sin(center.x * 1.7f + rt.Time * 3.1f) + std::sin(center.z * 2.3f + center.y * 1.1f + rt.Time * 4.7f)) * 0.5f;
-					const glm::vec3 rel = windBase * gust - (a.Velocity + b.Velocity + c.Velocity) / 3.0f;
+					const glm::vec3 wind = windy ? windBase * gusts[t] : glm::vec3(0.0f);
+					const glm::vec3 rel = wind - (a.Velocity + b.Velocity + c.Velocity) / 3.0f;
 					const glm::vec3 unit = n / area2;
 					const glm::vec3 force = unit * glm::dot(unit, rel) * (area2 * 0.5f) * cloth.AirDrag;
 					for (auto* p : { &a, &b, &c }) p->Velocity += force * (p->InvMass * h / 3.0f);
@@ -360,7 +316,7 @@ namespace Lunex {
 				}
 				p.Velocity = (p.Velocity + gravity * cloth.GravityScale * h) * drag;
 				const float speed = glm::length(p.Velocity);
-				if (speed > 60.0f) p.Velocity *= 60.0f / speed;
+				if (speed > kMaxSpeed) p.Velocity *= kMaxSpeed / speed;
 				p.Position += p.Velocity * h;
 			}
 			// Distance constraints (XPBD)
@@ -392,58 +348,46 @@ namespace Lunex {
 			solve(rt.Bend, bendAlpha, false);
 
 			// Colliders
-			for (btCollisionObject* obj : overlap.Objects) {
-				const btTransform& objXf = obj->getWorldTransform();
-				btRigidBody* body = btRigidBody::upcast(obj);
-				auto collide = [&](const btCollisionShape* shape, const btTransform& xf) {
-					const btTransform inv = xf.inverse();
-					float d;
-					btVector3 n;
-					if (!PrimitiveDistance(shape, btVector3(0, 0, 0), d, n)) {
-						// Meshes / hulls: sweep every particle along its motion
-						for (auto& p : particles) {
-							if (p.InvMass == 0.0f) continue;
-							glm::vec3 move = p.Position - p.Previous;
-							const float len = glm::length(move);
-							const glm::vec3 dir = len > 1e-6f ? move / len : glm::vec3(0.0f, -1.0f, 0.0f);
-							const glm::vec3 from = p.Previous - dir * cloth.Thickness, to = p.Position + dir * cloth.Thickness;
-							btCollisionWorld::ClosestRayResultCallback hit(ToBt(from), ToBt(to));
-							btCollisionWorld::rayTestSingle(btTransform(btQuaternion::getIdentity(), ToBt(from)), btTransform(btQuaternion::getIdentity(), ToBt(to)), obj, shape, xf, hit);
-							if (!hit.hasHit()) continue;
-							glm::vec3 normal = FromBt(hit.m_hitNormalWorld);
-							if (glm::dot(normal, dir) > 0.0f) normal = -normal;
-							p.Position = FromBt(hit.m_hitPointWorld) + normal * cloth.Thickness;
-							const glm::vec3 slide = (p.Position - p.Previous) - normal * glm::dot(p.Position - p.Previous, normal);
-							p.Position -= slide * cloth.Friction;
-						}
-						return;
-					}
+			for (const Cloth::Collider& collider : work.Colliders) {
+				if (collider.Type != Cloth::Collider::Kind::Primitive) {
+					// Meshes / hulls: sweep every particle along its motion
 					for (auto& p : particles) {
 						if (p.InvMass == 0.0f) continue;
-						const btVector3 local = inv * ToBt(p.Position);
-						if (!PrimitiveDistance(shape, local, d, n) || d >= cloth.Thickness) continue;
-						const glm::vec3 normal = FromBt(xf.getBasis() * n);
-						const float depth = cloth.Thickness - d;
-						p.Position += normal * depth;
-						// Friction relative to the moving surface
-						glm::vec3 surface(0.0f);
-						if (body) surface = FromBt(body->getVelocityInLocalPoint(ToBt(p.Position) - objXf.getOrigin())) * h;
-						const glm::vec3 motion = (p.Position - p.Previous) - surface;
-						const glm::vec3 slide = motion - normal * glm::dot(motion, normal);
-						p.Position -= slide * std::min(cloth.Friction, 1.0f);
-						// Dynamic bodies feel the cloth
-						if (body && cloth.PushBodies && !body->isStaticOrKinematicObject()) {
-							const float impulse = std::min(depth / h, 4.0f) / p.InvMass;
-							work.Pushes.push_back({ body, ToBt(-normal * impulse), ToBt(p.Position) - objXf.getOrigin() });
-						}
+						const glm::vec3 move = p.Position - p.Previous;
+						const float len = glm::length(move);
+						const glm::vec3 dir = len > 1e-6f ? move / len : glm::vec3(0.0f, -1.0f, 0.0f);
+						glm::vec3 point, normal;
+						if (!Cloth::Sweep(collider, p.Previous - dir * cloth.Thickness, p.Position + dir * cloth.Thickness, point, normal)) continue;
+						if (glm::dot(normal, dir) > 0.0f) normal = -normal;
+						p.Position = point + normal * cloth.Thickness;
+						const glm::vec3 slide = (p.Position - p.Previous) - normal * glm::dot(p.Position - p.Previous, normal);
+						p.Position -= slide * cloth.Friction;
 					}
-				};
-				const btCollisionShape* shape = obj->getCollisionShape();
-				if (shape->isCompound()) {
-					const auto* compound = static_cast<const btCompoundShape*>(shape);
-					for (int i = 0; i < compound->getNumChildShapes(); i++) collide(compound->getChildShape(i), objXf * compound->getChildTransform(i));
+					continue;
 				}
-				else collide(shape, objXf);
+				const btTransform& objXf = collider.Object->getWorldTransform();
+				btRigidBody* body = const_cast<btRigidBody*>(collider.Body);
+				for (auto& p : particles) {
+					if (p.InvMass == 0.0f) continue;
+					float d;
+					btVector3 n;
+					const btVector3 local = collider.Inverse * ToBt(p.Position);
+					if (!Cloth::PrimitiveDistance(collider.Shape, local, d, n) || d >= cloth.Thickness) continue;
+					const glm::vec3 normal = FromBt(collider.Transform.getBasis() * n);
+					const float depth = cloth.Thickness - d;
+					p.Position += normal * depth;
+					// Friction relative to the moving surface
+					glm::vec3 surface(0.0f);
+					if (body) surface = FromBt(body->getVelocityInLocalPoint(ToBt(p.Position) - objXf.getOrigin())) * h;
+					const glm::vec3 motion = (p.Position - p.Previous) - surface;
+					const glm::vec3 slide = motion - normal * glm::dot(motion, normal);
+					p.Position -= slide * std::min(cloth.Friction, 1.0f);
+					// Dynamic bodies feel the cloth
+					if (body && cloth.PushBodies && !body->isStaticOrKinematicObject()) {
+						const float impulse = std::min(depth / h, 4.0f) / p.InvMass;
+						work.Pushes.push_back({ body, ToBt(-normal * impulse), ToBt(p.Position) - objXf.getOrigin() });
+					}
+				}
 			}
 
 			// Self collision: particles closer than the thickness push each other apart
