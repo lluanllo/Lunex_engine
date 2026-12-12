@@ -95,7 +95,6 @@ namespace Lunex::Blueprint::Detail {
 		auto def = [&](const char* type, const char* title, const char* category, float width, std::function<void(Node&)> build, RunFn run) -> NodeTypeInfo& {
 			return Define(r, type, title, category, width, std::move(build), std::move(run));
 		};
-		using Pins = std::vector<Pin>;
 
 		// ---------------- Math ----------------
 		{

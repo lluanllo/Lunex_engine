@@ -84,6 +84,8 @@ namespace Lunex {
 			bool IsEntityValid(Entity entity) const;
 			
 			Entity GetPrimaryCameraEntity();
+			// The camera the game is seen through (the others stop being primary)
+			void SetPrimaryCamera(Entity camera);
 			
 			// ========== SYSTEM ACCESS (AAA Architecture) ==========
 			

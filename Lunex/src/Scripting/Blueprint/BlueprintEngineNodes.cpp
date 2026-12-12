@@ -27,7 +27,6 @@ namespace Lunex::Blueprint::Detail {
 			return e && e.HasComponent<BlueprintComponent>() && e.GetComponent<BlueprintComponent>().Runtime
 				? static_cast<Instance*>(e.GetComponent<BlueprintComponent>().Runtime.get()) : nullptr;
 		}
-		template<typename T> T* Get(Entity e) { return e && e.HasComponent<T>() ? &e.GetComponent<T>() : nullptr; }
 		glm::vec3 LookAngles(const glm::vec3& d) {
 			const float l = glm::length(d);
 			if (l < 1e-6f) return glm::vec3(0.0f);
@@ -51,20 +50,11 @@ namespace Lunex::Blueprint::Detail {
 		auto def = [&](const char* type, const char* title, const char* category, float width, std::function<void(Node&)> build, RunFn run) -> NodeTypeInfo& {
 			return Define(r, type, title, category, width, std::move(build), std::move(run));
 		};
-		using Pins = std::vector<Pin>;
-		// Flow in, inputs -> does something -> flow out, outputs
-		auto action = [&](const char* type, const char* title, const char* category, float width, Pins inputs, Pins outputs, std::function<void(Exec&, const Node&)> run) -> NodeTypeInfo& {
-			return def(type, title, category, width,
-				[inputs, outputs](Node& n) {
-					n.Inputs = { FlowIn() };
-					n.Inputs.insert(n.Inputs.end(), inputs.begin(), inputs.end());
-					n.Outputs = { FlowOut() };
-					n.Outputs.insert(n.Outputs.end(), outputs.begin(), outputs.end());
-				},
-				[run](Exec& x, const Node& n, const std::string&) { run(x, n); x.Then(n); });
+		auto action = [&](const char* type, const char* title, const char* category, float width, Pins inputs, Pins outputs, ActFn run) -> NodeTypeInfo& {
+			return DefineAction(r, type, title, category, width, std::move(inputs), std::move(outputs), std::move(run));
 		};
-		auto pure = [&](const char* type, const char* title, const char* category, float width, Pins inputs, Pins outputs, std::function<void(Exec&, const Node&)> run) -> NodeTypeInfo& {
-			return def(type, title, category, width, [inputs, outputs](Node& n) { n.Inputs = inputs; n.Outputs = outputs; }, [run](Exec& x, const Node& n, const std::string&) { run(x, n); });
+		auto pure = [&](const char* type, const char* title, const char* category, float width, Pins inputs, Pins outputs, ActFn run) -> NodeTypeInfo& {
+			return DefinePure(r, type, title, category, width, std::move(inputs), std::move(outputs), std::move(run));
 		};
 
 		// ================ EVENTS ================
@@ -257,6 +247,19 @@ namespace Lunex::Blueprint::Detail {
 			x.SetF(n, "Count", static_cast<float>(children.size()));
 		});
 		pure("BP.EntityEquals", "Same Entity", "Entity", 150.0f, { P("A", PinType::Entity), P("B", PinType::Entity) }, { P("Equal", PinType::Bool) }, [](Exec& x, const Node& n) { x.SetB(n, "Equal", x.E(n, "A") == x.E(n, "B")); });
+		action("BP.SetName", "Set Name", "Entity", 160.0f, { Target(), Str("Name", "Entity") }, {}, [](Exec& x, const Node& n) {
+			if (auto* tag = Get<TagComponent>(x.E(n))) tag->Tag = x.S(n, "Name");
+		});
+		pure("BP.GetParent", "Get Parent", "Entity", 150.0f, { Target() }, { P("Parent", PinType::Entity), P("Has Parent", PinType::Bool) }, [](Exec& x, const Node& n) {
+			Entity e = x.E(n);
+			Entity parent = e ? x.SceneRef->GetParent(e) : Entity{};
+			x.SetE(n, "Parent", parent);
+			x.SetB(n, "Has Parent", static_cast<bool>(parent));
+		});
+		action("BP.DuplicateEntity", "Duplicate Entity", "Entity", 170.0f, { Target() }, { P("Copy", PinType::Entity) }, [](Exec& x, const Node& n) {
+			Entity e = x.E(n);
+			x.SetE(n, "Copy", e ? x.SceneRef->DuplicateEntity(e) : Entity{});
+		}).Description = "With its children";
 
 		// ================ TRANSFORM ================
 		pure("BP.GetWorldPosition", "Get World Position", "Transform", 180.0f, { Target() }, { P("Position", PinType::Vec3) }, [](Exec& x, const Node& n) { x.SetV(n, "Position", WorldPosition(x, x.E(n))); });
@@ -360,6 +363,13 @@ namespace Lunex::Blueprint::Detail {
 		action("BP.PushRagdoll", "Push Ragdoll", "Physics", 170.0f, { Target(), P("Point", PinType::Vec3), P("Impulse", PinType::Vec3) }, {}, [](Exec& x, const Node& n) {
 			if (auto* r = Get<RagdollComponent>(x.E(n))) RagdollSystem::Push(*r, x.V3(n, "Point"), x.V3(n, "Impulse"));
 		});
+		pure("BP.GetRagdoll", "Get Ragdoll", "Physics", 160.0f, { Target() }, { P("Active", PinType::Bool), P("Hips", PinType::Vec3) }, [](Exec& x, const Node& n) {
+			auto* r = Get<RagdollComponent>(x.E(n));
+			glm::vec3 hips(0.0f);
+			if (r && !RagdollSystem::RootPosition(*r, hips)) hips = WorldPosition(x, x.E(n));
+			x.SetB(n, "Active", r && r->Active);
+			x.SetV(n, "Hips", hips);
+		}).Description = "Hips: where its hips are in the world (the entity when it has no bodies yet)";
 		action("BP.SetWind", "Set Cloth Wind", "Physics", 170.0f, { Target(), P("Wind", PinType::Vec3) }, {}, [](Exec& x, const Node& n) { if (auto* c = Get<ClothComponent>(x.E(n))) c->Wind = x.V3(n, "Wind"); });
 
 		// ================ AUDIO ================
@@ -433,42 +443,6 @@ namespace Lunex::Blueprint::Detail {
 		pure("BP.GetSaveValue", "Get Saved Number", "Game", 180.0f, { Str("Key", "coins"), PF("Fallback") }, { P("Value", PinType::Float) }, [](Exec& x, const Node& n) { x.SetF(n, "Value", static_cast<float>(SaveGame::GetNumber(x.S(n, "Key"), x.F(n, "Fallback")))); });
 		action("BP.SetSaveText", "Set Saved Text", "Game", 180.0f, { Str("Key", "name"), Str("Text") }, {}, [](Exec& x, const Node& n) { SaveGame::SetString(x.S(n, "Key"), x.S(n, "Text")); });
 		pure("BP.GetSaveText", "Get Saved Text", "Game", 180.0f, { Str("Key", "name"), Str("Fallback") }, { P("Text", PinType::String) }, [](Exec& x, const Node& n) { x.SetS(n, "Text", SaveGame::GetString(x.S(n, "Key"), x.S(n, "Fallback"))); });
-
-		// ================ RENDERING ================
-		action("BP.SetLight", "Set Light", "Rendering", 170.0f, { Target(), P("Color", PinType::Color, glm::vec4(1.0f)), PF("Intensity", 1.0f), PF("Range", 10.0f) }, {}, [](Exec& x, const Node& n) {
-			if (auto* l = Get<LightComponent>(x.E(n)); l && l->LightInstance) { l->SetColor(glm::vec3(x.C(n, "Color"))); l->SetIntensity(x.F(n, "Intensity")); l->SetRange(x.F(n, "Range")); }
-		});
-		action("BP.SetLightIntensity", "Set Light Intensity", "Rendering", 180.0f, { Target(), PF("Intensity", 1.0f) }, {}, [](Exec& x, const Node& n) { if (auto* l = Get<LightComponent>(x.E(n)); l && l->LightInstance) l->SetIntensity(x.F(n, "Intensity")); });
-		pure("BP.GetLight", "Get Light", "Rendering", 160.0f, { Target() }, { P("Color", PinType::Color), P("Intensity", PinType::Float) }, [](Exec& x, const Node& n) {
-			auto* l = Get<LightComponent>(x.E(n));
-			const bool ok = l && l->LightInstance;
-			x.SetC(n, "Color", ok ? glm::vec4(l->LightInstance->GetColor(), 1.0f) : glm::vec4(0.0f));
-			x.SetF(n, "Intensity", ok ? l->LightInstance->GetIntensity() : 0.0f);
-		});
-		action("BP.SetCamera", "Set Primary Camera", "Rendering", 180.0f, { Target() }, {}, [](Exec& x, const Node& n) {
-			Entity e = x.E(n);
-			if (!Get<CameraComponent>(e)) return;
-			for (auto h : x.SceneRef->GetAllEntitiesWith<CameraComponent>()) Entity{ h, x.SceneRef }.GetComponent<CameraComponent>().Primary = false;
-			e.GetComponent<CameraComponent>().Primary = true;
-		});
-		action("BP.SetDepthOfField", "Set Depth Of Field", "Rendering", 190.0f, { Target(), P("Enabled", PinType::Bool, glm::vec4(1.0f)), PF("Focus Distance", 10.0f, 0.0f, 10000.0f), PF("F-Stop", 2.8f, 0.05f, 64.0f) }, {}, [](Exec& x, const Node& n) {
-			if (auto* c = Get<CameraComponent>(x.E(n))) { c->DepthOfField = x.B(n, "Enabled"); c->FocusDistance = x.F(n, "Focus Distance"); c->FStop = x.F(n, "F-Stop"); }
-		});
-		action("BP.SetFOV", "Set Camera FOV", "Rendering", 170.0f, { Target(), PF("FOV", 60.0f, 1.0f, 170.0f) }, {}, [](Exec& x, const Node& n) { if (auto* c = Get<CameraComponent>(x.E(n))) c->Camera.SetPerspectiveVerticalFOV(glm::radians(x.F(n, "FOV"))); });
-		action("BP.SetMaterial", "Set Material", "Material", 190.0f, { Target(), Str("Material", "Materials/New.lumat") }, {}, [](Exec& x, const Node& n) { if (auto* m = Get<MaterialComponent>(x.E(n))) m->SetMaterialAsset(Project::ResolveAssetPath(x.S(n, "Material"))); });
-		action("BP.SetEmission", "Set Emission", "Material", 180.0f, { Target(), P("Color", PinType::Color, glm::vec4(1.0f)), PF("Strength", 1.0f) }, {}, [](Exec& x, const Node& n) {
-			if (auto* m = UniqueMaterial(x.E(n))) {
-				m->SetEmissionColor(glm::vec3(x.C(n, "Color")), true);
-				m->SetEmissionIntensity(x.F(n, "Strength"), true);
-				m->SetGraphParameter("Emission Color", x.C(n, "Color"));
-				m->SetGraphParameter("Emission Strength", glm::vec4(x.F(n, "Strength")));
-			}
-		});
-		action("BP.SetAnimationSpeed", "Set Animation Speed", "Animation", 190.0f, { Target(), PF("Speed", 1.0f) }, {}, [](Exec& x, const Node& n) { if (auto* a = Get<AnimatorComponent>(x.E(n))) a->Speed = x.F(n, "Speed"); });
-		pure("BP.GetAnimation", "Get Animation", "Animation", 160.0f, { Target() }, { P("Playing", PinType::Bool), P("Clip", PinType::Int), P("Time", PinType::Float) }, [](Exec& x, const Node& n) {
-			auto* a = Get<AnimatorComponent>(x.E(n));
-			x.SetB(n, "Playing", a && a->Playing); x.SetF(n, "Clip", a ? static_cast<float>(a->ClipIndex) : -1.0f); x.SetF(n, "Time", a ? a->Time : 0.0f);
-		});
 	}
 
 }

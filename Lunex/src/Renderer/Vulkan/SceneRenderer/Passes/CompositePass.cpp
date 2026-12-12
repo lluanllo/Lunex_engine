@@ -119,7 +119,7 @@ namespace Lunex::VulkanScene::Passes {
 		BindFrameSet(pc, pc.Pipelines().Layout);
 		Wireframe(pc, data);
 		if (pc.View.DrawGrid) { vkCmdBindPipeline(pc.Cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, pc.Pipelines().GridPipe); DrawFullscreen(pc.Cmd); }
-		if (batches.HasOverlay) Draw2D(pc.Cmd, pc.Resources, pc.Frame, batches, true, pc.Stats);
+		if (batches.HasOverlay) Draw2D(pc.Cmd, pc.Resources, pc.Frame, batches, true, nullptr, pc.Stats);
 		if (outline) Outline(pc);
 		vkCmdEndRendering(pc.Cmd);
 	}

@@ -180,10 +180,21 @@ namespace Lunex::Blueprint::Detail {
 	std::vector<std::string> KeyNames();
 	int KeyCodeOf(const Node& n);
 
+	template<typename T> T* Get(Entity e) { return e && e.HasComponent<T>() ? &e.GetComponent<T>() : nullptr; }
+
 	// Adds a node type and its implementation
 	NodeTypeInfo& Define(NodeRegistry& r, const char* type, const char* title, const char* category, float width, std::function<void(Node&)> build, RunFn run);
+	using Pins = std::vector<Pin>;
+	using ActFn = std::function<void(Exec&, const Node&)>;
+	// Flow in + inputs -> does something -> flow out + outputs
+	NodeTypeInfo& DefineAction(NodeRegistry& r, const char* type, const char* title, const char* category, float width, Pins inputs, Pins outputs, ActFn run);
+	// No flow pins: the outputs are worked out when something reads them
+	NodeTypeInfo& DefinePure(NodeRegistry& r, const char* type, const char* title, const char* category, float width, Pins inputs, Pins outputs, ActFn run);
+
 	void RegisterEngineNodes(NodeRegistry& r);     // BlueprintEngineNodes.cpp
 	void RegisterMathNodes(NodeRegistry& r);       // BlueprintMathNodes.cpp
+	void RegisterRenderingNodes(NodeRegistry& r);  // BlueprintRenderingNodes.cpp: lights, cameras, text, sprites, materials, animation
+	void RegisterWorldNodes(NodeRegistry& r);      // BlueprintWorldNodes.cpp: fog, sky, project settings
 
 	std::vector<uint64_t>& PendingDestroy();
 

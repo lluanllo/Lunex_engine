@@ -38,12 +38,7 @@ namespace Lunex::ScriptBindings {
 		t.GetOrthographicSize = [](void* e) { auto* c = CameraOf(e); return c ? c->Camera.GetOrthographicSize() : 0.0f; };
 		t.SetOrthographicSize = [](void* e, float size) { if (auto* c = CameraOf(e); c && size > 0.0f) c->Camera.SetOrthographicSize(size); };
 		t.IsPrimary = [](void* e) { auto* c = CameraOf(e); return c && c->Primary; };
-		t.MakePrimary = [](void* e) {
-			if (!CameraOf(e)) return;
-			for (auto other : CurrentScene()->GetAllEntitiesWith<CameraComponent>())
-				Entity{ other, CurrentScene() }.GetComponent<CameraComponent>().Primary = false;
-			CameraOf(e)->Primary = true;
-		};
+		t.MakePrimary = [](void* e) { if (Entity camera = EntityOf(e)) CurrentScene()->SetPrimaryCamera(camera); };
 		t.SetDepthOfField = [](void* e, bool enabled, float focusDistance, float fStop) {
 			if (auto* c = CameraOf(e)) {
 				c->DepthOfField = enabled;

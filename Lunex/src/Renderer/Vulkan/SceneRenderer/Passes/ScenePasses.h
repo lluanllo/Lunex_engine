@@ -42,7 +42,8 @@ namespace Lunex::VulkanScene::Passes {
 	// 2c. World volume (fog of the World Output's Volume input) laid over the opaque HDR image
 	void Volume(PassContext& pc, bool pathTrace);
 	// 3. Transparent HDR pass: sorted glass / blended graph materials over the refraction copy, 2D scene batches
-	void Transparent(PassContext& pc, const std::vector<DrawItem>& transparent, const Packed2D& batches);
+	// Glass, then the scene's 2D batches through `viewProjection`
+	void Transparent(PassContext& pc, const std::vector<DrawItem>& transparent, const Packed2D& batches, const glm::mat4& viewProjection);
 	// 3'. Temporal anti-aliasing (`active`: raster view with TAA chosen; else the history is dropped)
 	void TemporalAA(PassContext& pc, const glm::mat4& viewProj, const glm::mat4& prevViewProj, bool active);
 	// 3''. DLSS (when `res` asks for it): the scene's jittered HDR image to the view's resolution,

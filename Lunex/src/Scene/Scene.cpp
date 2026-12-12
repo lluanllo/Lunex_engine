@@ -361,6 +361,12 @@ namespace Lunex {
 		return {};
 	}
 
+	void Scene::SetPrimaryCamera(Entity camera) {
+		if (!camera || !camera.HasComponent<CameraComponent>()) return;
+		for (auto entity : m_Registry.view<CameraComponent>()) m_Registry.get<CameraComponent>(entity).Primary = false;
+		camera.GetComponent<CameraComponent>().Primary = true;
+	}
+
 	// ========================================
 	// LEGACY PHYSICS FUNCTIONS (DEPRECATED - Now handled by PhysicsSystem2D/3D)
 	// These are kept for backwards compatibility but are no longer called

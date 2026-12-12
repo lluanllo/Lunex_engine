@@ -6,6 +6,7 @@
 #include "Scene/Components.h"
 #include "Scripting/Blueprint/Blueprint.h"
 #include "Scripting/Blueprint/BlueprintExec.h"
+#include "Scripting/Runtime/PlayChanges.h"
 #include "Physics/PhysicsCore.h"
 #include "Physics/BulletPhysics.h"
 #include "Physics/BodyOwner.h"
@@ -45,6 +46,9 @@ namespace Lunex {
 			for (auto& [e, instance] : running) if (m_Context->Registry->valid(e)) instance->Stop(m_Context->OwningScene, Entity{ e, m_Context->OwningScene });
 			for (auto e : m_Context->Registry->view<BlueprintComponent>()) m_Context->Registry->get<BlueprintComponent>(e).Runtime.reset();
 		}
+		// What the blueprints changed outside the scene (fog, sky, project settings) goes back,
+		// On End included
+		if (m_Running) PlayChanges::Undo();
 		m_Running = false;
 	}
 
