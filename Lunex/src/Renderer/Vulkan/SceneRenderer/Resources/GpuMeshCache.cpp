@@ -62,6 +62,7 @@ namespace Lunex::VulkanScene {
 	// Cloth and other meshes rewritten on the CPU: current vertices in this frame's buffer
 	GPUMesh* GpuMeshCache::GetDynamic(const Mesh& mesh, uint64_t frame) {
 		GPUMesh& g = m_Meshes[&mesh];
+		g.MeshID = mesh.GetUniqueID();
 		const uint32_t slot = VulkanContext::Get().GetFrameIndex();
 		const VkDeviceSize size = mesh.GetVertices().size() * sizeof(Vertex);
 		Buffer& b = g.Dynamic[slot];
@@ -89,22 +90,17 @@ namespace Lunex::VulkanScene {
 
 	GPUMesh* GpuMeshCache::Get(const Mesh& mesh, uint64_t frame) {
 		auto it = m_Meshes.find(&mesh);
-		// An address reused by the other kind of mesh: start over
-		if (it != m_Meshes.end() && mesh.IsDynamic() != (it->second.IndexVersion != 0)) {
+		// The address of a freed mesh, taken by another one, or a mesh turned dynamic: start over
+		if (it != m_Meshes.end() && (it->second.MeshID != mesh.GetUniqueID() || mesh.IsDynamic() != (it->second.IndexVersion != 0))) {
 			Destroy(it->second);
 			m_Meshes.erase(it);
 			it = m_Meshes.end();
 		}
 		if (mesh.IsDynamic()) return mesh.GetVertices().empty() || mesh.GetIndices().empty() ? nullptr : GetDynamic(mesh, frame);
-		// Same address reused by another mesh: rebuild
-		if (it != m_Meshes.end() && (it->second.VertexCount != mesh.GetVertices().size() || it->second.IndexCount != mesh.GetIndices().size())) {
-			Destroy(it->second);
-			m_Meshes.erase(it);
-			it = m_Meshes.end();
-		}
 		if (it != m_Meshes.end()) { it->second.LastUsed = frame; return &it->second; }
 		if (mesh.GetVertices().empty() || mesh.GetIndices().empty()) return nullptr;
 		GPUMesh g;
+		g.MeshID = mesh.GetUniqueID();
 		// The same mesh in many entities: one copy (and one BVH)
 		g.Share = ContentHash(mesh);
 		g.IndexCount = static_cast<uint32_t>(mesh.GetIndices().size());
