@@ -60,7 +60,6 @@
  * - SearchBar: Search input
  * - Toolbar: Floating toolbars
  * - StatusBar: Bottom status bars
- * - Toast: Notifications
  * - Breadcrumb: Path navigation
  * - Dialog: Modal dialogs
  * 
@@ -103,39 +102,3 @@
 #include "Lunexi/Theme.h"
 #include "Lunexi/Component.h"
 
-namespace Lunex::UI {
-
-	/**
-	 * @brief Initialize the UI framework
-	 * Call this once at application startup after ImGui is initialized.
-	 */
-	inline void Initialize() {
-		// Future: Load custom fonts, themes, etc.
-	}
-	
-	/**
-	 * @brief Shutdown the UI framework
-	 * Call this before ImGui shutdown.
-	 */
-	inline void Shutdown() {
-		// Future: Cleanup resources
-	}
-	
-	/**
-	 * @brief Begin a new frame
-	 * Call this at the start of each frame before rendering UI.
-	 */
-	inline void BeginFrame() {
-		// Future: Per-frame initialization
-	}
-	
-	/**
-	 * @brief End the current frame
-	 * Call this at the end of each frame after rendering UI.
-	 */
-	inline void EndFrame() {
-		// Render toast notifications
-		RenderToasts();
-	}
-
-} // namespace Lunex::UI
