@@ -25,6 +25,7 @@ namespace Lunex {
 		glm::vec4 OutlineColor{ 1.0f, 0.5f, 0.0f, 1.0f };   // single selection
 		float ColliderLineWidth = 2.0f;
 		float GizmoLineWidth = 2.0f;                        // light / camera billboards
+		bool Visible = true;                                // the viewport's Overlays toggle
 	};
 
 	class SceneOverlayRenderer {

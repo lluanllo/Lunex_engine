@@ -14,12 +14,35 @@ namespace Lunex::ViewportNavigation {
 		const float kOrbitStep = glm::radians(15.0f);
 	}
 
-	void LookThroughCamera(EditorCamera& camera, Scene& scene, Entity selected) {
+	Entity ViewedCamera(Scene& scene, Entity selected) {
 		// Like Blender: the selected camera, else the scene's primary one
 		Entity through = (selected && selected.HasComponent<CameraComponent>()) ? selected : scene.GetPrimaryCameraEntity();
-		if (!through || !through.HasComponent<CameraComponent>()) return;
+		return through && through.HasComponent<CameraComponent>() ? through : Entity();
+	}
+
+	void LookThroughCamera(EditorCamera& camera, Scene& scene, Entity selected) {
+		Entity through = ViewedCamera(scene, selected);
+		if (!through) return;
 		const glm::mat4 world = scene.GetWorldTransform(through);
 		camera.SetFromTransform(glm::vec3(world[3]), -glm::normalize(glm::vec3(world[2])));
+	}
+
+	void PlaceCamera(const EditorCamera& camera, Scene& scene, Entity cameraEntity) {
+		const glm::mat4 old = scene.GetWorldTransform(cameraEntity);
+		const glm::vec3 scale(glm::length(glm::vec3(old[0])), glm::length(glm::vec3(old[1])), glm::length(glm::vec3(old[2])));
+		// The editor camera's view matrix is the inverse of its world transform (no roll, no scale)
+		glm::mat4 world = glm::inverse(camera.GetViewMatrix());
+		world[0] *= scale.x;
+		world[1] *= scale.y;
+		world[2] *= scale.z;
+		scene.SetWorldTransform(cameraEntity, world);
+	}
+
+	bool CameraToView(const EditorCamera& camera, Scene& scene, Entity selected) {
+		Entity target = ViewedCamera(scene, selected);
+		if (!target) return false;
+		PlaceCamera(camera, scene, target);
+		return true;
 	}
 
 	void OrbitStep(EditorCamera& camera, int right, int down) {

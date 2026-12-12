@@ -21,6 +21,7 @@ namespace Lunex {
 			renderSystem->GetSettings().BillboardLineWidth = settings.GizmoLineWidth;
 
 		BeginCamera(scene, state, camera);
+		if (!settings.Visible) { Renderer2D::EndScene(); return; }
 
 		auto& outlines = OutlineRenderer::Get();
 		if (outlines.IsInitialized()) DrawSelectionOutlines(scene, camera, selection, target, settings.OutlineColor);

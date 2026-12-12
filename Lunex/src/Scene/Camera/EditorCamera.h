@@ -35,6 +35,7 @@ namespace Lunex {
 		
 		// ========== LENS ==========
 		void SetFieldOfView(float degrees) { m_FOV = degrees; UpdateProjection(); }
+		float GetFieldOfView() const { return m_FOV; }   // degrees, vertical
 
 		// ========== CLIP PLANES ==========
 		float GetNearClip() const { return m_NearClip; }

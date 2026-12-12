@@ -138,6 +138,14 @@ namespace Lunex::EditorActions {
 				[t](Scene& scene) { ViewportNavigation::Frame(t.Camera, scene, t.Selection.GetActive()); });
 			view("View.Camera", "Look through the selected camera (else the scene's primary camera)", { { Key::KP0 } },
 				[t](Scene& scene) { ViewportNavigation::LookThroughCamera(t.Camera, scene, t.Selection.GetActive()); });
+			view("View.CameraToView", "Move the selected camera (else the primary one) to the view", { { Key::KP0, Ctrl | Alt } },
+				[t](Scene& scene) { if (t.Scenes.IsEditing()) ViewportNavigation::CameraToView(t.Camera, scene, t.Selection.GetActive()); });
+			view("View.LockCameraToView", "Look through the camera and move it by navigating the view", {},
+				[t](Scene&) { t.Viewport.GetSettings().LockCameraToView = !t.Viewport.GetSettings().LockCameraToView; });
+			view("View.ToggleOverlays", "Show / hide the overlays (grid, outlines, icons, frustums)", { { Key::Z, Shift | Alt } },
+				[t](Scene&) { t.Viewport.GetSettings().ShowOverlays = !t.Viewport.GetSettings().ShowOverlays; });
+			view("View.ToggleGizmos", "Show / hide the transform and navigation gizmos", {},
+				[t](Scene&) { t.Viewport.GetSettings().ShowGizmos = !t.Viewport.GetSettings().ShowGizmos; });
 		}
 
 		void RegisterDebugActions(const EditorActionTargets& t) {

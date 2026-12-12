@@ -17,6 +17,7 @@
 #include "Project/Settings/EngineSettings.h"
 #include "Editor/Project/EditorSettings.h"
 #include "Scene/Systems/UISystem.h"
+#include "Scene/Systems/SceneRenderSystem.h"
 #include "Scene/World/World.h"
 #include "Renderer/Outline/OutlineRenderer.h"
 #include "Renderer/Deferred/DeferredRenderer.h"
@@ -159,6 +160,9 @@ namespace Lunex {
 		m_ViewportPanel.SetOnMeshAssetDropCallback([this](const Path& path) { m_AssetPlacement.DropMeshAsset(path); });
 		m_ViewportPanel.SetOnPrefabDropCallback([this](const Path& path) { m_AssetPlacement.DropPrefab(path); });
 		m_ViewportPanel.SetOnFocusCallback([this] { FocusSelectedEntity(); });
+		m_ViewportPanel.SetOnCameraToViewCallback([this] {
+			if (m_Scenes.IsEditing()) ViewportNavigation::CameraToView(m_EditorCamera, *m_Scenes.Active(), m_Selection.GetActive());
+		});
 		m_MeshImportModal.SetOnImportCallback([this](const MeshImportResult& result, bool place) { m_AssetPlacement.OnImported(result, place); });
 		m_AssetPlacement.OnMessage = [this](const std::string& category, const std::string& message, bool error) {
 			m_ConsolePanel.AddLog(message, error ? LogLevel::Error : LogLevel::Info, category);
@@ -309,6 +313,8 @@ namespace Lunex {
 			m_EditorCamera.SetAllowFlyCamera(m_ViewportPanel.IsViewportHovered() && !m_ViewportPanel.IsTransforming());
 			m_EditorCamera.OnUpdate(ts);
 		}
+		UpdateCameraLock();
+		ShowOverlays(*m_Scenes.Active(), m_ViewportPanel.GetSettings().ShowOverlays && !m_Scenes.IsPlaying());
 		if (!IsVulkan()) {   // OpenGL draws through the editor camera
 			m_Benchmark.Animate(*m_Scenes.Active());
 			m_Benchmark.OverrideCamera(m_EditorCamera);
@@ -350,6 +356,7 @@ namespace Lunex {
 		request.Mode = m_Scenes.Mode();
 		request.Size = m_ViewportSize;
 		request.Shading = m_ViewportPanel.GetSettings().Shading;
+		request.Overlays = m_ViewportPanel.GetSettings().ShowOverlays;
 		request.Mouse = mouse;
 		request.PickRect = boxRequest;
 		VulkanRenderView view = BuildVulkanViewportView(scene, m_EditorCamera, m_Selection, request);
@@ -366,6 +373,26 @@ namespace Lunex {
 		m_Benchmark.EndFrame();
 	}
 
+	// The camera locked to the view follows the editor camera (Blender: Lock Camera to View)
+	void EditorLayer::UpdateCameraLock() {
+		bool& wanted = m_ViewportPanel.GetSettings().LockCameraToView;
+		if (!m_Scenes.IsEditing()) wanted = false;
+		if (!m_CameraLock.Update(wanted, m_EditorCamera, *m_Scenes.Active(), m_Selection.GetActive())) {
+			if (wanted) LNX_LOG_WARN("Lock Camera to View: select a camera or give the scene a primary one");
+			wanted = false;
+		}
+	}
+
+	// Grid, icons, frustums and light gizmos of the scene renderer (the outlines and colliders: RenderOverlays)
+	void EditorLayer::ShowOverlays(Scene& scene, bool show) {
+		if (auto* renderSystem = scene.GetSystem<SceneRenderSystem>()) {
+			SceneRenderSettings& settings = renderSystem->GetSettings();
+			settings.RenderGrid = show;
+			settings.RenderBillboards = show;
+			settings.RenderGizmos = show;
+		}
+	}
+
 	void EditorLayer::RenderOverlays() {
 		ProfileScope scope("Selection / debug overlay", !IsVulkan());
 		OverlaySettings settings;
@@ -377,6 +404,7 @@ namespace Lunex {
 		settings.OutlineColor = preferences.OutlineColor;
 		settings.ColliderLineWidth = preferences.ColliderLineWidth;
 		settings.GizmoLineWidth = preferences.GizmoLineWidth;
+		settings.Visible = m_ViewportPanel.GetSettings().ShowOverlays;
 		m_OverlayRenderer.Render(*m_Scenes.Active(), m_Scenes.Mode(), m_EditorCamera, m_Selection, *m_Framebuffer, settings);
 	}
 
