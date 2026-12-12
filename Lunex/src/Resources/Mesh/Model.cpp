@@ -3,6 +3,7 @@
 #include "AssimpMaterialReader.h"
 
 #include "Log/Log.h"
+#include "TextureReference.h"
 #include "Renderer/Textures/TextureLibrary.h"
 
 #include <cctype>
@@ -34,12 +35,12 @@ namespace Lunex {
 		return to;
 	}
 
-	Model::Model(const std::string& path)
+	Model::Model(const std::string& path, const ModelImportOptions& options)
 	{
-		LoadModel(path);
+		LoadModel(path, options);
 	}
 
-	void Model::LoadModel(const std::string& path)
+	void Model::LoadModel(const std::string& path, const ModelImportOptions& options)
 	{
 		Assimp::Importer importer;
 
@@ -48,13 +49,14 @@ namespace Lunex {
 		m_IsGLTF = (ext == ".gltf" || ext == ".glb");
 		m_FileStem = std::filesystem::path(path).stem().string();
 
-		unsigned int flags = 
+		unsigned int flags =
 			aiProcess_Triangulate |
-			aiProcess_GenSmoothNormals |
-			aiProcess_CalcTangentSpace |
 			aiProcess_JoinIdenticalVertices |
-			aiProcess_OptimizeMeshes |
 			aiProcess_LimitBoneWeights;   // at most 4 bone influences per vertex
+		if (options.GenerateNormals) flags |= aiProcess_GenSmoothNormals;
+		if (options.GenerateTangents) flags |= aiProcess_CalcTangentSpace;
+		if (options.Optimize) flags |= aiProcess_OptimizeMeshes | aiProcess_ImproveCacheLocality;
+		if (options.FlipUVs) flags |= aiProcess_FlipUVs;
 
 		// Textures are loaded flipped (stbi_set_flip_vertically_on_load(1), OpenGL convention): UVs with the
 		// origin bottom-left. OBJ/FBX/DAE have it; assimp's glTF importer flips glTF's top-left UVs itself.
@@ -75,7 +77,7 @@ namespace Lunex {
 		}
 
 		PreloadTexturesParallel(scene);
-		BuildSkeleton(scene);              // before meshes: they map bone names -> indices
+		BuildSkeleton(scene, options.Transform);   // before meshes: they map bone names -> indices
 
 		// Pre-extract unique materials from the scene (deduplicated by Assimp material index)
 		// This avoids duplicating material data when multiple meshes share the same material
@@ -92,7 +94,7 @@ namespace Lunex {
 		// Store the mapping for use during ProcessMesh
 		m_AssimpMatToIndex = assimpMatToIndex;
 
-		ProcessNode(scene->mRootNode, scene, glm::mat4(1.0f));
+		ProcessNode(scene->mRootNode, scene, options.Transform);
 
 		// Clear the temporary mapping
 		m_AssimpMatToIndex.clear();
@@ -145,7 +147,7 @@ namespace Lunex {
 			m.a4, m.b4, m.c4, m.d4);
 	}
 
-	void Model::BuildSkeleton(const aiScene* scene)
+	void Model::BuildSkeleton(const aiScene* scene, const glm::mat4& importTransform)
 	{
 		bool hasBones = false;
 		for (uint32_t i = 0; i < scene->mNumMeshes && !hasBones; i++)
@@ -181,7 +183,8 @@ namespace Lunex {
 		};
 		addNode(scene->mRootNode, -1);
 
-		m_Skeleton->GlobalInverse = glm::inverse(ToGlm(scene->mRootNode->mTransformation));
+		// Skinned vertices stay in bind space: the import transform goes after the skinning
+		m_Skeleton->GlobalInverse = importTransform * glm::inverse(ToGlm(scene->mRootNode->mTransformation));
 
 		if (m_Skeleton->GetBoneCount() > MAX_BONES) {
 			LNX_LOG_WARN("Model has {0} bones (max {1}); extra bones will be ignored",
@@ -254,28 +257,8 @@ namespace Lunex {
 		if (!texPath.empty() && texPath[0] == '*')
 			return ExtractEmbeddedTexture(std::atoi(texPath.c_str() + 1), scene);
 
-		// Normal file path
-		std::string resolvedPath = m_Directory + "/" + texPath;
-		
-		// Try forward slash path
-		if (std::filesystem::exists(resolvedPath)) {
-			return resolvedPath;
-		}
-		
-		// Try backslash replacement
-		std::string altPath = texPath;
-		std::replace(altPath.begin(), altPath.end(), '\\', '/');
-		resolvedPath = m_Directory + "/" + altPath;
-		if (std::filesystem::exists(resolvedPath)) {
-			return resolvedPath;
-		}
-		
-		// Try just the filename (some models reference textures by name only)
-		std::filesystem::path fsPath(texPath);
-		resolvedPath = m_Directory + "/" + fsPath.filename().string();
-		if (std::filesystem::exists(resolvedPath)) {
-			return resolvedPath;
-		}
+		const std::string found = TextureReference::Find(m_Directory, texPath);
+		if (!found.empty()) return found;
 
 		// Return the original constructed path even if it doesn't exist
 		return m_Directory + "/" + texPath;

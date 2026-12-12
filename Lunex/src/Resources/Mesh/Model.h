@@ -28,6 +28,15 @@ enum aiTextureType : int;
 
 namespace Lunex {
 
+	/// How a model file becomes meshes (the import settings of its mesh asset)
+	struct ModelImportOptions {
+		glm::mat4 Transform{ 1.0f };   // applied to every vertex; skinned meshes get it through the skeleton
+		bool FlipUVs = false;
+		bool GenerateNormals = true;    // smooth normals for meshes that have none
+		bool GenerateTangents = true;   // needed by normal maps
+		bool Optimize = true;           // merges meshes and reorders triangles for the vertex cache
+	};
+
 	/**
 	 * @enum ModelType
 	 * @brief Type of model source
@@ -47,10 +56,10 @@ namespace Lunex {
 	class Model {
 	public:
 		Model() = default;
-		Model(const std::string& path);
+		Model(const std::string& path, const ModelImportOptions& options = {});
 		~Model() = default;
 
-		void LoadModel(const std::string& path);
+		void LoadModel(const std::string& path, const ModelImportOptions& options = {});
 		void Draw(const Ref<Shader>& shader);
 		void SetEntityID(int entityID);
 
@@ -83,6 +92,7 @@ namespace Lunex {
 
 	private:
 		void ProcessNode(aiNode* node, const aiScene* scene, const glm::mat4& parentTransform);
+		void BuildSkeleton(const aiScene* scene, const glm::mat4& importTransform);
 		Ref<Mesh> ProcessMesh(aiMesh* mesh, const aiScene* scene, const glm::mat4& transform);
 		std::vector<MeshTexture> LoadMaterialTextures(aiMaterial* mat, aiTextureType type, const std::string& typeName, const aiScene* scene);
 		ModelMaterialData ExtractMaterialData(aiMaterial* material, const aiScene* scene);
@@ -102,7 +112,6 @@ namespace Lunex {
 		std::unordered_map<std::string, Ref<Texture2D>> m_PreloadedTextures;
 		void PreloadTexturesParallel(const aiScene* scene);
 
-		void BuildSkeleton(const aiScene* scene);
 		void LoadAnimations(const aiScene* scene);
 
 		Ref<Skeleton> m_Skeleton;

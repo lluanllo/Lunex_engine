@@ -237,8 +237,28 @@ namespace Lunex {
 		Entity entity = m_Scene->CreateEntity(UniqueName(mesh->GetName().empty() ? "Mesh" : mesh->GetName()));
 		entity.AddComponent<MeshComponent>().SetMeshAsset(mesh);
 		if (!entity.HasComponent<MaterialComponent>()) entity.AddComponent<MaterialComponent>();
+		const MeshCollision collision = mesh->GetImportSettings().Collision;
+		if (collision != MeshCollision::None) {
+			const bool dynamic = collision == MeshCollision::Dynamic;
+			entity.AddComponent<Rigidbody3DComponent>().Type = dynamic ? Rigidbody3DComponent::BodyType::Dynamic : Rigidbody3DComponent::BodyType::Static;
+			entity.AddComponent<MeshCollider3DComponent>().Type = dynamic ? MeshCollider3DComponent::CollisionType::Convex : MeshCollider3DComponent::CollisionType::Concave;
+		}
 		m_Selection.Select(entity);
 		return entity;
+	}
+
+	uint32_t EntityOperations::ReplaceMeshAsset(const Ref<MeshAsset>& mesh) {
+		if (!m_Scene || !mesh) return 0;
+		uint32_t replaced = 0;
+		for (auto id : m_Scene->GetAllEntitiesWith<MeshComponent>()) {
+			Entity entity{ id, m_Scene.get() };
+			auto& component = entity.GetComponent<MeshComponent>();
+			const bool uses = component.Asset ? component.Asset->GetID() == mesh->GetID() : component.MeshAssetID == mesh->GetID();
+			if (!uses) continue;
+			component.SetMeshAsset(mesh);
+			replaced++;
+		}
+		return replaced;
 	}
 
 	Entity EntityOperations::InstantiatePrefab(const std::filesystem::path& path, const glm::vec3& position) {

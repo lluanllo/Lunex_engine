@@ -31,7 +31,26 @@ namespace Lunex {
 			return;
 		}
 		auto project = ProjectManager::GetActiveProject();
-		m_Importer.Open(path, project ? project->GetAssetDirectory() : g_AssetPath);
+		m_Importer.Open(path, project ? project->GetAssetDirectory() : g_AssetPath, true);
+	}
+
+	void AssetPlacement::ImportModel(const std::filesystem::path& path) {
+		auto project = ProjectManager::GetActiveProject();
+		m_Importer.Open(path, project ? project->GetAssetDirectory() : g_AssetPath, false);
+	}
+
+	void AssetPlacement::ReimportMesh(const std::filesystem::path& path) {
+		m_Importer.OpenReimport(path);
+	}
+
+	void AssetPlacement::OnImported(const MeshImportResult& result, bool place) {
+		if (!result.Asset) return;
+		Report("Import", (result.Replaced ? "Reimported " : "Imported ") + result.OutputPath.filename().string());
+		if (result.Replaced) {
+			if (const uint32_t count = m_Entities.ReplaceMeshAsset(result.Asset))
+				Report("Scene", std::to_string(count) + " entit" + (count == 1 ? "y uses" : "ies use") + " the new import");
+		}
+		if (place) PlaceMesh(result.Asset);
 	}
 
 	void AssetPlacement::DropMeshAsset(const std::filesystem::path& path) {

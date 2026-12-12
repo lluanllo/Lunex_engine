@@ -3,9 +3,29 @@
 #include "Log/Log.h"
 
 #include <yaml-cpp/yaml.h>
+#include <glm/gtc/matrix_transform.hpp>
+#include <algorithm>
 #include <fstream>
 
 namespace Lunex {
+
+	glm::mat4 MeshImportSettings::GetTransform() const {
+		glm::mat4 transform = glm::translate(glm::mat4(1.0f), Translation);
+		transform = glm::rotate(transform, glm::radians(Rotation.y), glm::vec3(0.0f, 1.0f, 0.0f));
+		transform = glm::rotate(transform, glm::radians(Rotation.x), glm::vec3(1.0f, 0.0f, 0.0f));
+		transform = glm::rotate(transform, glm::radians(Rotation.z), glm::vec3(0.0f, 0.0f, 1.0f));
+		return glm::scale(transform, glm::vec3(Scale));
+	}
+
+	ModelImportOptions MeshImportSettings::ToModelOptions() const {
+		ModelImportOptions options;
+		options.Transform = GetTransform();
+		options.FlipUVs = FlipUVs;
+		options.GenerateNormals = GenerateNormals;
+		options.GenerateTangents = GenerateTangents;
+		options.Optimize = OptimizeMesh;
+		return options;
+	}
 
 	MeshAsset::MeshAsset()
 		: Asset() {
@@ -39,7 +59,7 @@ namespace Lunex {
 			return;
 		}
 		
-		m_Model = CreateRef<Model>(m_SourcePath.string());
+		m_Model = CreateRef<Model>(m_SourcePath.string(), m_ImportSettings.ToModelOptions());
 		
 		if (m_Model) {
 			CalculateMetadata();
@@ -161,7 +181,7 @@ namespace Lunex {
 		// Load the model
 		asset->ReloadModel();
 		
-		if (!asset->m_Model) {
+		if (!asset->m_Model || asset->m_Model->GetMeshes().empty()) {
 			LNX_LOG_ERROR("Failed to load model: {0}", sourcePath.string());
 			return nullptr;
 		}
@@ -196,6 +216,8 @@ namespace Lunex {
 		out << YAML::Key << "GenerateNormals" << YAML::Value << m_ImportSettings.GenerateNormals;
 		out << YAML::Key << "GenerateTangents" << YAML::Value << m_ImportSettings.GenerateTangents;
 		out << YAML::Key << "OptimizeMesh" << YAML::Value << m_ImportSettings.OptimizeMesh;
+		out << YAML::Key << "ImportMaterials" << YAML::Value << m_ImportSettings.ImportMaterials;
+		out << YAML::Key << "Collision" << YAML::Value << static_cast<int>(m_ImportSettings.Collision);
 		out << YAML::EndMap;
 	}
 
@@ -234,6 +256,8 @@ namespace Lunex {
 		m_ImportSettings.GenerateNormals = node["GenerateNormals"].as<bool>(true);
 		m_ImportSettings.GenerateTangents = node["GenerateTangents"].as<bool>(true);
 		m_ImportSettings.OptimizeMesh = node["OptimizeMesh"].as<bool>(true);
+		m_ImportSettings.ImportMaterials = node["ImportMaterials"].as<bool>(true);
+		m_ImportSettings.Collision = static_cast<MeshCollision>(std::clamp(node["Collision"].as<int>(0), 0, 2));
 	}
 
 	void MeshAsset::DeserializeMetadata(const YAML::Node& node) {
