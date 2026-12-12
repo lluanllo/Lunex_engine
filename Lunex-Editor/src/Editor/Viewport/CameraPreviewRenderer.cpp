@@ -53,7 +53,7 @@ namespace Lunex {
 		view.LensFocus = lens.FocusDistance;
 		view.LensBlades = lens.ApertureBlades;
 		view.DrawGrid = false;
-		view.Draw2D = false;
+		view.DrawOverlays2D = false;   // the game's sprites and text are seen, the editor's icons are not
 		VulkanSceneRenderer::Get().Render(scene, view);
 	}
 

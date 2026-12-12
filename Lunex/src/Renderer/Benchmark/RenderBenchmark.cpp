@@ -197,7 +197,7 @@ namespace Lunex {
 		view.LensRadius = t.Lens;
 		view.LensFocus = t.Focus;
 		view.DrawGrid = false;
-		view.Draw2D = false;
+		view.DrawOverlays2D = false;   // the editor's icons and gizmos (the scene's sprites and text are drawn)
 		view.PickX = view.PickY = -1;
 		view.Selected.clear();
 	}

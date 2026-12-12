@@ -57,8 +57,11 @@ namespace Lunex {
 		glm::vec4 Background{ 0.1f, 0.1f, 0.1f, 1.0f };
 		bool Shadows = true;
 		bool PostProcess = true;
-		// Draw the Renderer2D batches submitted since the last Render (sprites, overlays)
+		// The scene's Renderer2D batches submitted since the last Render (sprites, text, particles),
+		// drawn through this view's camera
 		bool Draw2D = true;
+		// The editor's (icons, gizmos): drawn through the camera they were recorded with
+		bool DrawOverlays2D = true;
 		// Entity IDs drawn with the selection outline
 		std::vector<int> Selected;
 		// Mouse position in pixels (GL convention: origin bottom-left), -1 = none

@@ -31,11 +31,12 @@ namespace Lunex::VulkanScene {
 		}
 	}
 
-	Packed2D Pack2D(const std::vector<Vulkan2DBatch>& batches) {
+	Packed2D Pack2D(const std::vector<Vulkan2DBatch>& batches, bool scene, bool overlay) {
 		Packed2D p;
 		p.Batches = &batches;
 		for (const Vulkan2DBatch& b : batches) {
 			p.Offsets.push_back(p.Vertices.size());
+			if (!(b.DrawLayer == Vulkan2DBatch::Layer::Overlay ? overlay : scene)) continue;
 			p.Vertices.insert(p.Vertices.end(), b.Quads.begin(), b.Quads.end());
 			p.Vertices.insert(p.Vertices.end(), b.Circles.begin(), b.Circles.end());
 			p.Vertices.insert(p.Vertices.end(), b.Lines.begin(), b.Lines.end());
@@ -46,7 +47,7 @@ namespace Lunex::VulkanScene {
 	}
 
 	void Draw2D(VkCommandBuffer cmd, SceneResources& r, FrameResources& fr, const Packed2D& packed, bool overlay,
-		VulkanSceneRenderer::Statistics& stats) {
+		const glm::mat4* viewProjection, VulkanSceneRenderer::Statistics& stats) {
 		if (!packed.Batches) return;
 		ScenePipelines& pipes = r.Pipelines;
 		const std::vector<Vulkan2DBatch>& batches = *packed.Batches;
@@ -58,7 +59,7 @@ namespace Lunex::VulkanScene {
 			const Vulkan2DBatch& b = batches[bi];
 			if ((b.DrawLayer == Vulkan2DBatch::Layer::Overlay) != overlay) continue;
 			VkDeviceSize offset = packed.Offsets[bi];
-			vkCmdPushConstants(cmd, pipes.Layout2D, VK_SHADER_STAGE_VERTEX_BIT, 0, sizeof(glm::mat4), &b.ViewProjection);
+			vkCmdPushConstants(cmd, pipes.Layout2D, VK_SHADER_STAGE_VERTEX_BIT, 0, sizeof(glm::mat4), viewProjection ? viewProjection : &b.ViewProjection);
 			const VkDescriptorSet textures = (b.QuadCount || b.TextCount) ? TextureSet(r, fr, b) : VK_NULL_HANDLE;
 			// Quads and glyphs: textured, indexed as quads
 			auto drawTextured = [&](Kind2D kind, uint32_t count) {

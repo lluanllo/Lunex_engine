@@ -102,8 +102,8 @@ namespace Lunex {
 		if (sunShadow) sun = FitSunShadow(view, viewProj, glm::normalize(glm::vec3(data.Lights[data.SunIndex].DirType)));
 
 		Packed2D batches2D;
-		if (view.Draw2D) {
-			batches2D = Pack2D(m_2DBatches);
+		if (view.Draw2D || view.DrawOverlays2D) {
+			batches2D = Pack2D(m_2DBatches, view.Draw2D, view.DrawOverlays2D);
 			stats.Batches2D = static_cast<uint32_t>(m_2DBatches.size());
 		}
 
@@ -157,7 +157,7 @@ namespace Lunex {
 		timer.Mark(cmd, RasterPass::ScreenSpace);
 		Passes::Volume(pc, pathTrace);
 		timer.Mark(cmd, RasterPass::Volume);
-		Passes::Transparent(pc, data.Transparent, batches2D);
+		Passes::Transparent(pc, data.Transparent, batches2D, viewProj);
 		timer.Mark(cmd, RasterPass::Transparent);
 		Passes::TemporalAA(pc, viewProj, prevViewProj, temporalAA);
 		Passes::Upscale(pc, viewProj, prevViewProj, res, jitter);
@@ -213,6 +213,7 @@ namespace Lunex {
 		v.ViewID = kPreviewFirstView + s_Used++;
 		v.DrawGrid = false;
 		v.Draw2D = false;
+		v.DrawOverlays2D = false;
 		v.PickX = v.PickY = -1;
 		v.Selected.clear();
 		Render(scene, v);
@@ -264,7 +265,7 @@ namespace Lunex {
 	// ============================================================================
 
 	void VulkanSceneRenderer::Submit2D(Vulkan2DBatch&& batch) {
-		if (batch.QuadCount || batch.CircleCount || batch.LineVertexCount) m_2DBatches.push_back(std::move(batch));
+		if (batch.QuadCount || batch.CircleCount || batch.LineVertexCount || batch.TextCount) m_2DBatches.push_back(std::move(batch));
 	}
 
 	void VulkanSceneRenderer::Clear2D() { m_2DBatches.clear(); }
