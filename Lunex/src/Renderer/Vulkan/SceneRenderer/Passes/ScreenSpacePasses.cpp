@@ -43,7 +43,7 @@ namespace Lunex::VulkanScene::Passes {
 		float ClipControl() { return VulkanContext::Get().HasDepthClipControl() ? 1.0f : 0.0f; }
 	}
 
-	void AmbientOcclusion(PassContext& pc) {
+	void AmbientOcclusion(PassContext& pc, bool tracedLight) {
 		const PostProcessConfig& pp = PostProcessRenderer::GetConfig();
 		const ScenePipelines& pipes = pc.Pipelines();
 		ViewTargets& vt = pc.Targets;
@@ -64,7 +64,9 @@ namespace Lunex::VulkanScene::Passes {
 		vt.Albedo->Transition(cmd, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
 		vt.Depth->Transition(cmd, VK_IMAGE_LAYOUT_DEPTH_STENCIL_READ_ONLY_OPTIMAL);
 		PostMatrixPush push{};
-		push.P.A = glm::vec4(std::max(pp.AORadius, 0.01f), pp.AOIntensity, static_cast<float>(pc.Resources.FrameCounter & 1023), ClipControl());
+		// (light probes hold the occlusion of everything a cell or more away: only the small creases are left)
+		const float intensity = pp.AOIntensity * (tracedLight ? 0.5f : 1.0f);
+		push.P.A = glm::vec4(std::max(pp.AORadius, 0.01f), intensity, static_cast<float>(pc.Resources.FrameCounter & 1023), ClipControl());
 		const VkSampler nearest = VulkanContext::Get().GetSampler(VK_FILTER_NEAREST, VK_SAMPLER_MIPMAP_MODE_NEAREST, VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE);
 		// mode 0 estimate (A: unused input), 1 blur along B.xy
 		auto pass = [&](int mode, VulkanTexture2D* dst, VulkanTexture2D* src, const glm::vec2& direction) {
@@ -86,12 +88,12 @@ namespace Lunex::VulkanScene::Passes {
 		vt.Depth->Transition(cmd, VK_IMAGE_LAYOUT_DEPTH_ATTACHMENT_OPTIMAL);
 	}
 
-	void ScreenSpaceGI(PassContext& pc, const glm::mat4& viewProj, bool pathTrace) {
+	void ScreenSpaceGI(PassContext& pc, const glm::mat4& viewProj, bool tracedLight) {
 		const PostProcessConfig& pp = PostProcessRenderer::GetConfig();
 		const ScenePipelines& pipes = pc.Pipelines();
 		ViewTargets& vt = pc.Targets;
 		const uint32_t W = pc.Width(), H = pc.Height();
-		if (pathTrace || !pc.View.PostProcess || !pp.EnableSSGI || !pipes.SSGIPipe || !pipes.SSGIApplyPipe || W < 32 || H < 32) {
+		if (tracedLight || !pc.View.PostProcess || !pp.EnableSSGI || !pipes.SSGIPipe || !pipes.SSGIApplyPipe || W < 32 || H < 32) {
 			vt.GIValid = false;
 			return;
 		}

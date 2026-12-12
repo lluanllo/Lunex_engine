@@ -3,7 +3,8 @@
 /**
  * @file SceneResources.h
  * @brief Everything the scene renderer keeps between frames: pipelines, material sets, the
- * images of each view, the shadow maps, default textures, the environment and the GPU meshes.
+ * images of each view, the shadow maps, default textures, the environment, the light probes
+ * and the GPU meshes.
  * Created on first use; leaked on purpose (it outlives static destruction).
  */
 
@@ -13,6 +14,7 @@
 #include "Renderer/Vulkan/SceneRenderer/Resources/EnvironmentTexture.h"
 #include "Renderer/Vulkan/SceneRenderer/Resources/GpuMeshCache.h"
 #include "Renderer/Vulkan/SceneRenderer/Shadows/LocalShadowCache.h"
+#include "Renderer/Vulkan/SceneRenderer/Lighting/ProbeVolume.h"
 
 namespace Lunex::VulkanScene {
 
@@ -34,6 +36,7 @@ namespace Lunex::VulkanScene {
 		Ref<VulkanTexture2D> White, FlatNormal, Black;
 
 		EnvironmentTexture Environment;
+		ProbeVolume Probes;                         // traced light of the editor view (raster)
 		GpuMeshCache Meshes;
 		uint64_t FrameCounter = 0;
 

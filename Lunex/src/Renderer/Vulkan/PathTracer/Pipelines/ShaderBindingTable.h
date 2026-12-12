@@ -3,7 +3,7 @@
 /**
  * @file ShaderBindingTable.h
  * @brief A linked ray tracing pipeline with its shader binding table (in video memory: every hit
- * reads its record) and the region of every ray generation shader, the misses, the hit groups
+ * reads its record) and the region of every ray generation shader (the last one: light probes of the raster), the misses, the hit groups
  * (two per material: radiance, shadow) and the callables (one per material).
  */
 
@@ -15,7 +15,7 @@ namespace Lunex::PathTrace {
 		VkPipeline Pipeline = VK_NULL_HANDLE;
 		Buf SBT;
 		VkStridedDeviceAddressRegionKHR Raygen{}, RaygenCache{}, RaygenCaustics{}, RaygenDirect{}, RaygenReuse{}, RaygenFirst{}, RaygenNext{}, RaygenOpacity{},
-			RaygenVisible{}, RaygenRest{}, RaygenChain{}, RaygenJobs{}, RaygenOne{}, RaygenHit{}, RaygenWaveJobs{}, Miss{}, Hit{}, Callable{};
+			RaygenVisible{}, RaygenRest{}, RaygenChain{}, RaygenJobs{}, RaygenOne{}, RaygenHit{}, RaygenWaveJobs{}, RaygenProbe{}, Miss{}, Hit{}, Callable{};
 
 		// New table for `pipeline` (base library + `materials` material libraries); false when its handles cannot be read
 		bool MakeTable(VkPipeline pipeline, uint32_t materials);

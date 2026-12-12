@@ -25,6 +25,10 @@ namespace Lunex::VulkanScene {
 	PathTraceItem MakeTraceItem(const Mesh& mesh, const GPUMesh& g, const DrawItem& d, uint32_t subKey, uint32_t boneCount,
 		const GraphBinding& gb, int material, const SceneFrameData& data, const std::vector<VulkanTexture2D*>* classicTextures);
 
+	// The view's scene as the path tracer takes it (data.Traced filled: GatherTargets::Traced)
+	PathTraceInput MakeTraceInput(const VulkanRenderView& view, const SceneFrameData& data, uint32_t lightCount, const FrameResources& frame,
+		const FrameUBO& ubo, const EnvironmentTexture& environment);
+
 	// Traces the view into the path tracer's images; false while it cannot (still compiling...)
 	bool TraceView(VkCommandBuffer cmd, VulkanPathTracer& tracer, const VulkanRenderView& view, const SceneFrameData& data,
 		uint32_t lightCount, const FrameResources& frame, const FrameUBO& ubo, const EnvironmentTexture& environment);

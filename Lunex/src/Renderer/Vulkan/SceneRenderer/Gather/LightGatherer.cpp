@@ -31,7 +31,7 @@ namespace Lunex::VulkanScene {
 			return radius;
 		}
 
-		void GatherLightComponents(Scene& scene, const VulkanRenderView& view, bool pathTrace, SceneFrameData& data) {
+		void GatherLightComponents(Scene& scene, const VulkanRenderView& view, bool traced, SceneFrameData& data) {
 			bool sunIsFlagged = false;
 			auto lightView = scene.GetAllEntitiesWith<TransformComponent, LightComponent>();
 			for (auto e : lightView) {
@@ -45,7 +45,7 @@ namespace Lunex::VulkanScene {
 				l.DirType = glm::vec4(-glm::normalize(glm::vec3(world[2])), static_cast<float>(type));
 				l.Color = glm::vec4(lc.GetColor(), lc.GetIntensity());
 				l.Cone = glm::vec4(std::cos(glm::radians(lc.GetInnerConeAngle())), std::cos(glm::radians(lc.GetOuterConeAngle())), -1.0f, 0.0f);
-				if (pathTrace) {
+				if (traced) {
 					l.Cone.w = lc.GetCastShadows() ? 0.0f : 1.0f;
 					if (type != kDirectional) l.Axis.w = BulbRadius(entity, world);
 				}
@@ -65,7 +65,7 @@ namespace Lunex::VulkanScene {
 
 		// Emissive meshes light the scene too (box lights). The ones that light the view most get shadow
 		// maps: their light reaching the camera's surroundings (range squared goes with their power)
-		void GatherEmissiveMeshes(Scene& scene, const VulkanRenderView& view, bool pathTrace, const EmissiveLightSettings& settings, SceneFrameData& data) {
+		void GatherEmissiveMeshes(Scene& scene, const VulkanRenderView& view, bool traced, const EmissiveLightSettings& settings, SceneFrameData& data) {
 			const float emissiveLightIntensity = settings.Intensity;
 			const int shadows = std::clamp(settings.Shadows, 0, 16);
 			std::vector<LightEntry> emissive;
@@ -75,7 +75,7 @@ namespace Lunex::VulkanScene {
 			for (const LightEntry& entry : emissive) {
 				const LightProperties& p = entry.Properties;
 				const int entity = static_cast<int>(entry.EntityHandle);
-				if (pathTrace) {
+				if (traced) {
 					float& radiance = data.RadianceOf[entity];
 					if (entry.UniformEmission && emissiveLightIntensity > 0.0f) data.UniformEmissionOf[entity] = p.Color * p.Intensity / emissiveLightIntensity;
 					radiance = std::max(radiance, glm::dot(p.Color, glm::vec3(0.2126f, 0.7152f, 0.0722f)) * p.Intensity);
@@ -98,9 +98,9 @@ namespace Lunex::VulkanScene {
 		}
 	}
 
-	void GatherLights(Scene& scene, const VulkanRenderView& view, bool pathTrace, const EmissiveLightSettings& emissive, SceneFrameData& data) {
-		GatherLightComponents(scene, view, pathTrace, data);
-		GatherEmissiveMeshes(scene, view, pathTrace, emissive, data);
+	void GatherLights(Scene& scene, const VulkanRenderView& view, bool traced, const EmissiveLightSettings& emissive, SceneFrameData& data) {
+		GatherLightComponents(scene, view, traced, data);
+		GatherEmissiveMeshes(scene, view, traced, emissive, data);
 	}
 
 	std::vector<LightReach> LightReaches(const std::vector<GPULight>& lights) {

@@ -189,6 +189,19 @@ namespace Lunex::VulkanScene {
 		return pipeline;
 	}
 
+	VkPipeline CreateComputePipeline(VkShaderModule cs, VkPipelineLayout layout) {
+		if (!cs || !layout) return VK_NULL_HANDLE;
+		VkComputePipelineCreateInfo info{ VK_STRUCTURE_TYPE_COMPUTE_PIPELINE_CREATE_INFO };
+		info.stage = { VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO, nullptr, 0, VK_SHADER_STAGE_COMPUTE_BIT, cs, "main" };
+		info.layout = layout;
+		VkPipeline p = VK_NULL_HANDLE;
+		if (vkCreateComputePipelines(VulkanContext::Get().GetDevice(), VK_NULL_HANDLE, 1, &info, nullptr, &p) != VK_SUCCESS) {
+			LNX_LOG_ERROR("Vulkan scene renderer: compute pipeline creation failed");
+			return VK_NULL_HANDLE;
+		}
+		return p;
+	}
+
 	VkDescriptorSetLayout CreateSetLayout(const VkDescriptorSetLayoutBinding* bindings, uint32_t count) {
 		VkDescriptorSetLayoutCreateInfo info{ VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO };
 		info.bindingCount = count;

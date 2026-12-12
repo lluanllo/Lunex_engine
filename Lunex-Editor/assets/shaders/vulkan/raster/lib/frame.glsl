@@ -26,6 +26,10 @@ layout(set = 0, binding = 0) uniform FrameData {
 	vec4 ContactShadow; // x length (world, 0 = off), y thickness, z strength (lib/contact_shadow.glsl)
 	vec4 Clusters;      // lights per cluster of the view: cols, rows, slices, w 1 = in use (ClusterLights)
 	vec4 ClusterDepth;  // x near, y slices / log(far / near)
+	// Light probes around the camera (lib/probes.glsl)
+	vec4 ProbeGrid;     // xyz probes per axis, w 1 = in use
+	vec4 ProbeOrigin;   // xyz first cell of the grid (cell of p: floor(p / spacing)), w spacing
+	vec4 ProbeParams;   // x tiles per atlas row, y normal bias, z view bias (in spacings)
 } F;
 struct Light { vec4 PosRange; vec4 DirType; vec4 Color; vec4 Cone; vec4 Axis; };   // area: DirType.xyz / Axis.xyz = box half axes X / Y, Cone.x = half Z
 layout(set = 0, binding = 1, std430) readonly buffer Lights { Light L[]; };
@@ -38,6 +42,13 @@ layout(set = 0, binding = 7, std430) readonly buffer LocalShadows { LocalShadow 
 layout(set = 0, binding = 8) uniform sampler2DShadow uLocalShadow;
 // Lights that can reach each cluster of the view (Renderer/Lighting/LightClusters): per cluster (first, count), then light indices
 layout(set = 0, binding = 10, std430) readonly buffer LightClusterData { uint LC[]; };
+// Light probe atlases (lib/probes.glsl) and what each slot holds: xyz cell, w updates | 0x10000 inside an object;
+// where its probe moved from the cell's centre
+layout(set = 0, binding = 11) uniform sampler2D uProbeIrradiance;
+layout(set = 0, binding = 12) uniform sampler2D uProbeDistance;
+layout(set = 0, binding = 13) uniform sampler2D uProbeRadiance;
+struct ProbeSlot { ivec4 Cell; vec4 Offset; };
+layout(set = 0, binding = 14, std430) readonly buffer ProbeStates { ProbeSlot PS[]; };
 const uint kAllLights = 0xffffffffu;
 // The lights that can reach P (a point on screen): ClusterLight(first, k) for k < the count returned
 int ClusterLights(vec3 P, out uint first) {

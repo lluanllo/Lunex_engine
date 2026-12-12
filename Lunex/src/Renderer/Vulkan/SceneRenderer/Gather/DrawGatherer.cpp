@@ -17,15 +17,15 @@
 
 namespace Lunex::VulkanScene {
 
-	DrawGatherer::DrawGatherer(SceneResources& resources, const VulkanRenderView& view, bool pathTrace, SceneFrameData& data,
+	DrawGatherer::DrawGatherer(SceneResources& resources, const VulkanRenderView& view, GatherTargets targets, SceneFrameData& data,
 		VulkanSceneRenderer::Statistics& stats)
-		: m_Resources(resources), m_View(view), m_PathTrace(pathTrace), m_Data(data), m_Stats(stats) {
+		: m_Resources(resources), m_View(view), m_Targets(targets), m_Data(data), m_Stats(stats) {
 		m_Data.Materials.push_back({ glm::vec4(0.8f, 0.8f, 0.8f, 1.0f), glm::vec4(0, 0, 0, 1), glm::vec4(0.0f, 0.5f, 1.0f, 0.5f), {}, {}, glm::vec4(1, 1, 0, 0), glm::vec4(0, 0, 0, 1), glm::vec4(0.0f) });
 		m_DefaultSet = m_Resources.MaterialSets.Get(nullptr, 0, true);
 	}
 
 	bool DrawGatherer::WantsCasters() const {
-		return (m_Data.SunIndex >= 0 || !m_Data.LocalCandidates.empty()) && m_View.Shadows;
+		return m_Targets.Raster && (m_Data.SunIndex >= 0 || !m_Data.LocalCandidates.empty()) && m_View.Shadows;
 	}
 
 	GraphBinding DrawGatherer::BindGraph(const Ref<MaterialAsset>& asset, const MaterialInstance* instance, bool skinned) {
@@ -33,13 +33,14 @@ namespace Lunex::VulkanScene {
 		MaterialGraph::GraphRuntime* runtime = asset ? asset->GetGraphRuntime() : nullptr;
 		if (!runtime || !runtime->GetCompiled().IsValid() || !asset->GetNodeGraph()) return gb;
 		gb.Forward = runtime->IsForward();
-		if (m_PathTrace) gb.Compiled = &runtime->GetCompiled();
-		else {
+		if (m_Targets.Raster) {
+			// (both lists see the same material: none until its raster pipeline is built)
 			const GraphPipeline& gp = m_Resources.Pipelines.GetGraph(runtime->GetCompiled(), gb.Forward, skinned);
 			gb.Pipeline = gp.Pipeline;
 			gb.BackFaces = gp.BackFaces;
 			if (!gb.Pipeline) return gb;
 		}
+		if (m_Targets.Traced) gb.Compiled = &runtime->GetCompiled();
 		runtime->GatherData(*asset->GetNodeGraph(), instance ? &instance->GetGraphParameters() : nullptr, m_ParamScratch, m_TexScratch);
 		std::vector<uint8_t>& params = m_Data.GraphParams;
 		const VkDeviceSize align = m_Resources.StorageAlign;
@@ -50,11 +51,9 @@ namespace Lunex::VulkanScene {
 		gb.ParamsSize = static_cast<uint32_t>(m_ParamScratch.size() * sizeof(glm::vec4));
 		VulkanTexture2D* tex[MaterialGraph::kMaxGraphTextures] = {};
 		for (size_t i = 0; i < m_TexScratch.size() && i < MaterialGraph::kMaxGraphTextures; i++) tex[i] = ToVulkan(m_TexScratch[i]);
-		if (m_PathTrace) {
+		if (m_Targets.Traced)
 			for (int i = 0; i < MaterialGraph::kMaxGraphTextures; i++) gb.Tex[i] = tex[i];
-			return gb;
-		}
-		gb.Textures = m_Resources.MaterialSets.Get(tex, MaterialGraph::kMaxGraphTextures, false);
+		if (m_Targets.Raster) gb.Textures = m_Resources.MaterialSets.Get(tex, MaterialGraph::kMaxGraphTextures, false);
 		return gb;
 	}
 
@@ -62,7 +61,7 @@ namespace Lunex::VulkanScene {
 		GPUMaterial gm{};
 		set = PackClassicMaterial(gm, u, asset, m_Resources.MaterialSets, m_ClassicScratch);
 		const int index = static_cast<int>(m_Data.Materials.size());
-		if (m_PathTrace) m_ClassicTextures[index].assign(m_ClassicScratch, m_ClassicScratch + 7);
+		if (m_Targets.Traced) m_ClassicTextures[index].assign(m_ClassicScratch, m_ClassicScratch + 7);
 		m_Data.Materials.push_back(gm);
 		return index;
 	}
@@ -136,9 +135,9 @@ namespace Lunex::VulkanScene {
 				d.BoundsCenter = (mn + mx) * 0.5f;
 				d.BoundsRadius = glm::length(mx - mn) * 0.5f;
 				// Off-screen meshes still cast shadows into the view
-				if (!m_PathTrace && WantsCasters() && !transmissiveCaster) m_Data.Casters.push_back(d);
+				if (WantsCasters() && !transmissiveCaster) m_Data.Casters.push_back(d);
 				const bool visible = mesh->IsSkinned() || frustum.IntersectsAABB(mn, mx);
-				if (!m_PathTrace && !visible) { m_Stats.Culled++; continue; }
+				if (!m_Targets.Traced && !visible) { m_Stats.Culled++; continue; }
 				d.Material = entityMaterial;
 				d.Textures = entitySet;
 				GraphBinding gb;
@@ -153,14 +152,11 @@ namespace Lunex::VulkanScene {
 					if (!cached.Pipeline && !cached.Compiled) cached = BindGraph(entityAsset, matComp->Instance.get(), d.Skinned);
 					gb = cached;
 				}
-				if (m_PathTrace) {
-					// (rays also find what the camera does not see)
-					AddTraced(*mesh, *g, d, static_cast<uint32_t>(i), boneCount, gb, d.Material);
-					if (visible) m_Data.Draws.push_back(d);
-					else m_Stats.Culled++;
-					continue;
-				}
-				AddRasterDraw(d, gb, true);
+				// (rays also find what the camera does not see)
+				if (m_Targets.Traced) AddTraced(*mesh, *g, d, static_cast<uint32_t>(i), boneCount, gb, d.Material);
+				if (!visible) { m_Stats.Culled++; continue; }
+				if (m_Targets.Raster) AddRasterDraw(d, gb, true);
+				else m_Data.Draws.push_back(d);   // path traced: for the overlays
 			}
 		}
 	}
@@ -202,14 +198,10 @@ namespace Lunex::VulkanScene {
 				d.TrackMotion = false;
 				d.BoundsCenter = (mn + mx) * 0.5f;
 				d.BoundsRadius = glm::length(mx - mn) * 0.5f;
-				if (m_PathTrace) {
-					AddTraced(*mesh, *g, d, 0x10000u + static_cast<uint32_t>(&mesh - model->GetMeshes().data()), 0, gb, material);
-					if (frustum.IntersectsAABB(mn, mx)) m_Data.Draws.push_back(d);
-					else m_Stats.Culled++;
-					continue;
-				}
+				if (m_Targets.Traced) AddTraced(*mesh, *g, d, 0x10000u + static_cast<uint32_t>(&mesh - model->GetMeshes().data()), 0, gb, material);
 				if (WantsCasters()) m_Data.Casters.push_back(d);
 				if (!frustum.IntersectsAABB(mn, mx)) { m_Stats.Culled++; continue; }
+				if (!m_Targets.Raster) { m_Data.Draws.push_back(d); continue; }   // path traced: for the overlays
 				d.Material = material;
 				d.Textures = set;
 				AddRasterDraw(d, gb, false);

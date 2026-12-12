@@ -57,7 +57,7 @@ namespace Lunex::PathTrace {
 	constexpr uint32_t kMaxTextures = 4096;
 	constexpr uint32_t kMaxViews = 2;
 	constexpr uint32_t kPayloadSize = 128;
-	constexpr uint32_t kBaseGroups = 17;                    // raygens and misses of the base library (see RayTracingLibraries)
+	constexpr uint32_t kBaseGroups = 18;                    // raygens and misses of the base library (see RayTracingLibraries)
 
 	// ---- Timestamps ----
 	constexpr uint32_t kStageTimes = 13;                    // split paths: their start, then nine per batch

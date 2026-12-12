@@ -95,6 +95,15 @@ namespace Lunex {
 		float EmissiveIntensity = 1.0f;
 	};
 
+	// Light probes of the raster engine: rays from every point, each followed as a full path
+	struct ProbeTraceRequest {
+		// ProbePointB of rt/probe.rgen: turn of the directions (mat4), ivec4(points, rays per point, frame, bounces), then a vec4 per point
+		VkBuffer Points = VK_NULL_HANDLE;
+		// A vec4 per ray (rgb light, w distance of the first surface: negative = back face, 1e5 = sky), point after point
+		VkBuffer Rays = VK_NULL_HANDLE;
+		uint32_t PointCount = 0, RaysPerPoint = 0;
+	};
+
 	class VulkanPathTracer {
 	public:
 		static VulkanPathTracer& Get();
@@ -103,11 +112,16 @@ namespace Lunex {
 
 		// Starts compiling on first use. False until the pipeline can draw
 		bool Prepare();
+		// Started and still compiling its first pipeline (Prepare will succeed later)
+		bool IsStarting() const;
 		// Luminance of the environment (w x h, equirectangular) for importance sampling
 		void SetEnvironment(uint32_t w, uint32_t h, const std::vector<float>& luminance);
 
 		// Traces the view. Afterwards: GetColor (HDR, alpha = emitted fraction) and GetAux (depth, entity bits)
 		bool Render(VkCommandBuffer cmd, const PathTraceInput& input);
+		// Traces light probes of the raster with the scene of `input` (its camera only places the
+		// radiance cache); false while it cannot (materials compiling). The rays are ready for compute shaders after it
+		bool TraceProbes(VkCommandBuffer cmd, const PathTraceInput& input, const ProbeTraceRequest& request);
 		RHI::Vk::VulkanTexture2D* GetColor(uint32_t view);
 		RHI::Vk::VulkanTexture2D* GetAux(uint32_t view);
 		// Part of GetAux in use (the traced size)

@@ -19,16 +19,7 @@ struct GSurface {
 	vec4 Subsurface;   // color, amount
 };
 
-vec2 OctEncode(vec3 n) {
-	n /= abs(n.x) + abs(n.y) + abs(n.z);
-	vec2 e = n.z >= 0.0 ? n.xy : (1.0 - abs(n.yx)) * vec2(n.x >= 0.0 ? 1.0 : -1.0, n.y >= 0.0 ? 1.0 : -1.0);
-	return e;
-}
-vec3 OctDecode(vec2 e) {
-	vec3 n = vec3(e, 1.0 - abs(e.x) - abs(e.y));
-	if (n.z < 0.0) n.xy = (1.0 - abs(n.yx)) * vec2(n.x >= 0.0 ? 1.0 : -1.0, n.y >= 0.0 ? 1.0 : -1.0);
-	return normalize(n);
-}
+#include "octahedral.glsl"
 
 ivec4 PackLobes(GSurface s) {
 	vec2 t = OctEncode(s.Tangent) * 0.5 + 0.5;

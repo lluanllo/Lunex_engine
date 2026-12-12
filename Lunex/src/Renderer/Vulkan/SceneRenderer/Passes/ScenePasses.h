@@ -30,13 +30,15 @@ namespace Lunex::VulkanScene::Passes {
 	// 2. Raster views, deferred: the opaque meshes into the G-buffer (+ entity IDs, depth; none
 	// drawn when `pathTrace`), then the lighting pass shades it into the HDR image and draws the sky
 	void GBuffer(PassContext& pc, const SceneFrameData& data, bool pathTrace);
-	// 2'a. Ambient occlusion of the G-buffer (Occlusion[0]; all open when it is off), read by the lighting pass
-	void AmbientOcclusion(PassContext& pc);
+	// 2'a. Ambient occlusion of the G-buffer (Occlusion[0]; all open when it is off), read by the lighting pass;
+	// weaker under `tracedLight` (the light probes)
+	void AmbientOcclusion(PassContext& pc, bool tracedLight);
 	void Lighting(PassContext& pc);
 	// 2'. Traced views: the path tracer's color, entities and depth instead
 	void PresentTraced(PassContext& pc, const TracedImage& traced);
-	// 2a. Screen-space GI: one diffuse bounce of what the view shows (raster views)
-	void ScreenSpaceGI(PassContext& pc, const glm::mat4& viewProj, bool pathTrace);
+	// 2a. Screen-space GI: one diffuse bounce of what the view shows (raster views whose light is not traced:
+	// `tracedLight` = path traced, or lit by the light probes)
+	void ScreenSpaceGI(PassContext& pc, const glm::mat4& viewProj, bool tracedLight);
 	// 2b. Screen-space reflections of the opaque scene, added onto the HDR image
 	void ScreenSpaceReflections(PassContext& pc, bool pathTrace);
 	// 2c. World volume (fog of the World Output's Volume input) laid over the opaque HDR image

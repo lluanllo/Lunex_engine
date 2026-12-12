@@ -149,11 +149,13 @@ namespace Lunex {
 			uint32_t GraphDraws = 0, TransparentDraws = 0, Batches2D = 0;
 			float CpuMs = 0.0f;
 			float GpuMs = -1.0f;
-			static constexpr uint32_t kPassGroups = 12;
+			static constexpr uint32_t kPassGroups = 13;
 			std::array<float, kPassGroups> PassMs{};   // GPU time of each group of passes (PassName)
 			// Path traced view: samples accumulated, materials still compiling
 			bool PathTraced = false;
 			uint32_t PathSamples = 0, PathCompiling = 0;
+			// Raster view that wants traced light probes while the path tracer still compiles
+			bool ProbesStarting = false;
 			PathTimes Path;
 		};
 		// Name of a group of passes of Statistics::PassMs
