@@ -37,6 +37,7 @@ namespace Lunex::VulkanScene {
 
 	// Null (and logged) when the driver refuses it
 	VkPipeline CreatePipeline(const PipelineDesc& d);
+	VkPipeline CreateComputePipeline(VkShaderModule cs, VkPipelineLayout layout);
 
 	// `count` fragment samplers: one binding each, or one array binding
 	VkDescriptorSetLayout SamplerSetLayout(uint32_t count, bool arrayBinding);

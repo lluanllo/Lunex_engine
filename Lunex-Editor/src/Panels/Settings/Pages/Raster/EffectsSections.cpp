@@ -103,6 +103,19 @@ namespace Lunex::RasterSections {
 				Settings::EndSection();
 			}
 			if (Settings::BeginSection("Global Illumination")) {
+				PropertyCheckbox("Traced Light Probes", ppConfig.ProbeGI,
+					"Light bounced between every surface, and sky light only where the sky is seen, from probes around the camera that the "
+					"path tracer lights (ray tracing GPUs). Replaces SSGI");
+				if (ppConfig.ProbeGI) {
+					PropertySlider("Probe Spacing", ppConfig.ProbeSpacing, 0.25f, 4.0f, "%.2f",
+						"World units between probes: closer probes follow small rooms and thin walls better, the grid (32 x 16 x 32) covers less");
+					float rays = static_cast<float>(ppConfig.ProbeRays);
+					if (PropertySlider("Rays per Probe", rays, 32.0f, 256.0f, "%.0f", "Rays traced from a probe each time it is updated (quality vs. performance)"))
+						ppConfig.ProbeRays = static_cast<int>(rays);
+					float budget = static_cast<float>(ppConfig.ProbeBudget);
+					if (PropertySlider("Probes per Frame", budget, 64.0f, 4096.0f, "%.0f", "Probes updated each frame: how fast the light follows changes"))
+						ppConfig.ProbeBudget = static_cast<int>(budget);
+				}
 				PropertyCheckbox("Enable SSGI", ppConfig.EnableSSGI, "Screen-space global illumination: light bounces between the visible surfaces");
 				if (ppConfig.EnableSSGI) {
 					PropertySlider("Intensity##SSGI", ppConfig.SSGIIntensity, 0.0f, 4.0f, "%.2f", "Strength of the bounced light");

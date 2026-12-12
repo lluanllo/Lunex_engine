@@ -39,10 +39,12 @@ vulkan/
   raster/                    Vulkan scene renderer (VulkanSceneRenderer), deferred
     lib/                     set 0 of every pass: frame data, lights, environment, shadows (frame; screen-space
                              passes take it alone), + bones, materials and mesh push constants (common),
-                             surface lighting and shadow lookups (shading),
+                             surface lighting and shadow lookups (shading), light probe sampling (probes) and the
+                             octahedral map it and the G-buffer share (octahedral),
                              G-buffer layout and packing (gbuffer), material stage inputs/outputs (mesh_outputs)
     mesh/  shadow/           meshes into the G-buffer (with motion vectors), depth only passes (shadows, selection mask)
     scene/                   deferred lighting pass, its ambient occlusion, world volume (fog), sky, fullscreen triangle
+    gi/                      light probes: the path tracer's rays (pathtracer/rt/probe.rgen) into the probe atlases
     material/                material graph begin / end, node previews
     post/                    on the HDR image: SSR, SSGI, TAA, god rays (+ add_filtered), depth of field, motion blur
                              (motion_vectors = what TAA, motion blur and the upscaler share),
@@ -54,7 +56,7 @@ vulkan/
                              participating media (medium: inside objects and the air of the world);
                              transport.glsl = everything a stage that follows paths needs
     material/                hit groups of the materials: classic PBR, graph begin + hit_main
-    rt/                      ray tracing pipeline stages (ray generation, miss)
+    rt/                      ray tracing pipeline stages (ray generation, miss; probe.rgen: the raster's light probes)
     wavefront/               compute passes of the split tracer that trace inline (ray queries)
     denoise/                 screen space filters of the traced light (v2: the same with fewer reads)
     cache/  geometry/        radiance cache resolve, skinning

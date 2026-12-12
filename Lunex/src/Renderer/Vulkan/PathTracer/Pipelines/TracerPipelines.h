@@ -6,7 +6,8 @@
  * the split paths (they trace inline), the radiance cache, the two versions of the denoiser,
  * the guides of DLSS ray reconstruction, composition and resolve.
  *
- * Set 0: the frame (scene, buffers, images of the view); set 1: every texture (bindless).
+ * Set 0: the frame (scene, buffers, images of the view; 25 / 26: points and rays of the raster's light
+ * probes); set 1: every texture (bindless).
  * Push constants: 32 bytes for compute, 16 more for ray generation (offset 32).
  */
 

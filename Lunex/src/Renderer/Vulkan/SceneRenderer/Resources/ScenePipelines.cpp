@@ -37,9 +37,9 @@ namespace Lunex::VulkanScene {
 
 	void ScenePipelines::CreateLayouts() {
 		// Set 0: frame UBO, lights, bones, materials, environment, sun shadow, scene color, local shadows, sun shadow depths,
-		// lights per cluster
+		// lights per cluster, light probes (irradiance, distance, radiance atlases and the slots' states)
 		const VkShaderStageFlags vf = VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT;
-		const VkDescriptorSetLayoutBinding b0[11] = {
+		const VkDescriptorSetLayoutBinding b0[15] = {
 			{ 0, VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, 1, vf, nullptr },
 			{ 1, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 1, VK_SHADER_STAGE_FRAGMENT_BIT, nullptr },
 			{ 2, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 1, VK_SHADER_STAGE_VERTEX_BIT, nullptr },   // bones
@@ -51,8 +51,12 @@ namespace Lunex::VulkanScene {
 			{ 8, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 1, VK_SHADER_STAGE_FRAGMENT_BIT, nullptr },
 			{ 9, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 1, VK_SHADER_STAGE_FRAGMENT_BIT, nullptr },
 			{ 10, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 1, VK_SHADER_STAGE_FRAGMENT_BIT, nullptr },
+			{ 11, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 1, VK_SHADER_STAGE_FRAGMENT_BIT, nullptr },
+			{ 12, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 1, VK_SHADER_STAGE_FRAGMENT_BIT, nullptr },
+			{ 13, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 1, VK_SHADER_STAGE_FRAGMENT_BIT, nullptr },
+			{ 14, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 1, VK_SHADER_STAGE_FRAGMENT_BIT, nullptr },
 		};
-		Set0Layout = CreateSetLayout(b0, 11);
+		Set0Layout = CreateSetLayout(b0, 15);
 		// Set 1: material textures (classic maps 0-6, graph images 0-11)
 		Set1Layout = SamplerSetLayout(kMaterialTextures, false);
 		// Set 2: graph parameters (dynamic offset per draw)
@@ -93,7 +97,7 @@ namespace Lunex::VulkanScene {
 	PipelineDesc ScenePipelines::LightingPass(VkShaderModule fs) const {
 		PipelineDesc d;
 		d.VS = m_FullscreenVS; d.FS = fs;
-		d.Colors = { kHDRFormat, kLDRFormat };
+		d.Colors = { kHDRFormat, kLDRFormat, kHDRFormat };   // image, reflection weight, ambient reflection
 		d.Depth = kDepthFormat;   // read only: the sky is drawn where it is still clear
 		d.Layout = LightingLayout;
 		return d;
@@ -247,6 +251,15 @@ namespace Lunex::VulkanScene {
 			a.Layout = PostLayout;
 			AddFilteredPipe = CreatePipeline(a);
 		}
+		VkShaderModule resolveFS = CompileModule(RasterShaderSource("post/ssr_resolve.frag"), FS, "ssr_resolve.frag");
+		if (resolveFS) {
+			PipelineDesc r;
+			r.VS = m_PostVS; r.FS = resolveFS;
+			r.Colors = { kHDRFormat };
+			r.BlendMode = Blend::Additive;
+			r.Layout = PostLayout;
+			SSRResolvePipe = CreatePipeline(r);
+		}
 		if (ssrFS) {
 			PipelineDesc d;
 			d.VS = m_FullscreenVS; d.FS = ssrFS;
@@ -368,7 +381,7 @@ namespace Lunex::VulkanScene {
 			DestroyModule(vs);
 			DestroyModule(fs);
 		}
-		for (VkShaderModule m : { ssrFS, applyFS, giFS, flareFS, dofFS, motionFS, raysFS, taaFS, fxaaFS, motionVectorsFS, attributesFS }) DestroyModule(m);
+		for (VkShaderModule m : { ssrFS, resolveFS, applyFS, giFS, flareFS, dofFS, motionFS, raysFS, taaFS, fxaaFS, motionVectorsFS, attributesFS }) DestroyModule(m);
 	}
 
 	VkPipeline ScenePipelines::Get2D(Kind2D kind, bool overlay, bool additive, bool depthTest, bool depthWrite) {

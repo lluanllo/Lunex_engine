@@ -41,6 +41,10 @@ namespace Lunex {
 		return m->Materials.CanDraw();
 	}
 
+	bool VulkanPathTracer::IsStarting() const {
+		return m && !m->Failed && !m->Materials.HasFailed() && !m->Materials.CanDraw();
+	}
+
 	void VulkanPathTracer::FinishCaptures(bool wait) {
 		if (m) m->Captures.Finish(wait);
 	}
@@ -122,6 +126,43 @@ namespace Lunex {
 			m_Capture.clear();
 		}
 		Stages::FinishFrame(fc, scene, plan, frame, blend);
+		return true;
+	}
+
+	bool VulkanPathTracer::TraceProbes(VkCommandBuffer cmd, const PathTraceInput& in, const ProbeTraceRequest& request) {
+		if (!m || m->Failed || !m->Materials.CanDraw() || !in.Items || !request.Points || !request.Rays || request.PointCount == 0) return false;
+		TracerState& r = *m;
+		TraceView& v = r.ProbeView;
+		// Its own view: a pixel, no lens, nothing of the main view's statistics
+		PathTraceInput probe = in;
+		probe.View = kMaxViews;
+		probe.Width = probe.Height = 1;
+		probe.LensRadius = 0.0f;
+		Statistics stats;
+		FrameContext fc{ cmd, r, v, v.Slots[VulkanContext::Get().GetFrameIndex()], probe, PostProcessRenderer::GetConfig().PathTracer, stats };
+		fc.Sets[0] = fc.Slot.Set;
+		fc.Sets[1] = r.Textures.GetSet();
+		fc.ProbePoints = request.Points;
+		fc.ProbeRays = request.Rays;
+		r.Tick++;
+		r.Structures.BeginFrame(r.Tick);
+
+		FramePlan plan = Stages::StartPlan(fc);
+		plan.Caustics = false;
+		SceneInstances scene = Stages::GatherInstances(fc, Stages::SkinMeshes(fc), plan);
+		Stages::BuildLights(fc, scene);
+		Stages::BuildStructures(fc, scene);
+		GPUFrame frame = Stages::MakeFrameData(fc, scene, plan);
+		CausticPlan caustics;
+		Stages::UploadFrame(fc, scene, frame, caustics);
+		Stages::WriteDescriptors(fc, scene.Bake);
+
+		const PipelineVariant& a = r.Materials.GetVariant(r.Materials.GetVariant(1).Pipeline ? 1 : 0);
+		vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_RAY_TRACING_KHR, a.Pipeline);
+		vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_RAY_TRACING_KHR, r.Pipelines.Layout, 0, 2, fc.Sets, 0, nullptr);
+		a.Trace(cmd, a.RaygenProbe, request.RaysPerPoint, request.PointCount, 1);
+		Stages::ShaderBarrier(cmd, VK_PIPELINE_STAGE_2_RAY_TRACING_SHADER_BIT_KHR, VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT);
+		r.Purge();
 		return true;
 	}
 

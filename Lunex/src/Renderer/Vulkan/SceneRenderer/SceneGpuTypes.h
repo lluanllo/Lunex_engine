@@ -60,6 +60,9 @@ namespace Lunex::VulkanScene {
 		glm::vec4 ContactShadow{ 0.0f };   // x length (world, 0 = off), y thickness, z strength
 		// Lights per cluster of the view (Renderer/Lighting/LightClusters): cols, rows, slices, 1 = in use; near, slices / log(far / near)
 		glm::vec4 Clusters{ 0.0f }, ClusterDepth{ 0.0f };
+		// Light probes around the camera (Lighting/ProbeVolume, raster/lib/probes.glsl): probes per axis + 1 = in use;
+		// first cell of the grid + spacing; tiles per atlas row, normal bias, view bias (in spacings)
+		glm::vec4 ProbeGrid{ 0.0f }, ProbeOrigin{ 0.0f }, ProbeParams{ 0.0f };
 	};
 
 	struct GPULight { glm::vec4 PosRange, DirType, Color, Cone, Axis{ 0.0f }; };   // Cone.z: first local shadow tile (-1 none)

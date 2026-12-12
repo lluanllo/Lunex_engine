@@ -1,0 +1,175 @@
+// Compute:
+// Light probes of the raster engine (Renderer/Vulkan/SceneRenderer/Lighting/ProbeVolume): the rays the path tracer
+// just followed from each probe of the batch (pathtracer/rt/probe.rgen) blended into the probe's tiles
+// (lib/octahedral.glsl). One workgroup per probe:
+//  irradiance  8 x 8   cosine-weighted mean of the light around each direction (what a white matte surface reflects)
+//  radiance    8 x 8   rgb: light of the surfaces the rays hit in a narrow lobe around each direction; a: the share
+//                      of the lobe that sees the sky (the sampling reads the sharp sky there)
+//  distance   16 x 16  mean distance of the first surfaces and its square (visibility test of the sampling)
+// The first update of a probe (or of a slot that moved to another cell) replaces its tiles, later ones blend in
+// (hysteresis). A probe whose rays hit back faces sits inside an object: marked inactive, never sampled.
+// Probes move inside their cell (relocation, as DDGI) during their first updates, then stay: out of the objects
+// they are in, away from surfaces too close to them (a probe on a wall sees both sides of it)
+// Two modes (A.w): 1 = place the batch's points before they are traced (cell centre + the slot's offset, one thread
+// per probe); 0 = update, one workgroup per probe of the batch
+
+#version 450
+layout(local_size_x = 256) in;
+
+#include "../lib/octahedral.glsl"
+
+const uint kMaxRays = 256u;
+const float kSky = 1e5;            // distance of rays that left the scene (rt/probe.rgen)
+const float kRadianceLobe = 12.0;  // cosine power of the radiance tiles
+const float kDistanceLobe = 24.0;  // and of the distance tiles
+const int kRelocations = 3;        // updates that may still move a probe
+
+layout(set = 0, binding = 0, std430) buffer ProbePointB { mat4 ProbeTurn; ivec4 Info; vec4 ProbePoint[]; } PB;   // xyz, w slot
+layout(set = 0, binding = 1, std430) readonly buffer ProbeRayB { vec4 ProbeRay[]; };   // rgb light, w distance (< 0 back face)
+layout(set = 0, binding = 2, rgba16f) uniform image2D uIrradiance;
+layout(set = 0, binding = 3, rg16f) uniform image2D uDistance;
+layout(set = 0, binding = 4, rgba16f) uniform image2D uRadiance;
+// Per slot: xyz world cell it holds, w updates (16 bits) | 0x10000 inside an object; offset from the cell's centre
+struct ProbeState { ivec4 Cell; vec4 Offset; };
+layout(set = 0, binding = 5, std430) buffer ProbeStateB { ProbeState State[]; };
+// A: x spacing, y hysteresis, z farthest distance kept, w mode. Grid: xyz probes per axis, w tiles per atlas row
+layout(push_constant) uniform ProbeParams { vec4 A; ivec4 Grid; } PP;
+
+shared vec4 sLight[kMaxRays];
+shared vec3 sDir[kMaxRays];
+shared uint sBack;
+
+vec3 FibonacciDir(uint i, uint n) {
+	const float golden = 2.39996323;
+	float z = 1.0 - (2.0 * float(i) + 1.0) / float(n);
+	float r = sqrt(max(1.0 - z * z, 0.0));
+	float phi = float(i) * golden;
+	return vec3(cos(phi) * r, z, sin(phi) * r);
+}
+
+// New value of a texel: replaced on a fresh probe, blended in otherwise
+vec4 Blend(vec4 old, vec4 value, bool fresh, float alpha) { return fresh ? value : mix(old, value, alpha); }
+
+bool Holds(ProbeState s, ivec3 cell) { return all(equal(s.Cell.xyz, cell)) && (s.Cell.w & 0xFFFF) != 0; }
+
+// Where the slot's probe is traced from: its cell's centre, moved by what the slot learned
+void Place() {
+	uint i = gl_GlobalInvocationID.x;
+	if (i >= uint(PB.Info.x)) return;
+	vec4 point = PB.ProbePoint[i];
+	ProbeState s = State[int(point.w)];
+	if (Holds(s, ivec3(floor(point.xyz / PP.A.x)))) PB.ProbePoint[i].xyz = point.xyz + s.Offset.xyz;
+}
+
+// Offset for the next update, from what this one's rays found (RTXGI's relocation)
+vec3 Relocate(vec3 offset, uint rays, float spacing) {
+	const float kMinFront = 0.3;   // of a spacing: nearest surface a probe may have
+	float closestBack = 1e9, closestFront = 1e9, farthestFront = 0.0;
+	vec3 backDir = vec3(0.0), frontDir = vec3(0.0), farDir = vec3(0.0);
+	uint back = 0u;
+	for (uint r = 0u; r < rays; r++) {
+		float d = sLight[r].w;
+		if (d < 0.0) {
+			back++;
+			if (-d < closestBack) { closestBack = -d; backDir = sDir[r]; }
+		}
+		else if (d < kSky * 0.5) {
+			if (d < closestFront) { closestFront = d; frontDir = sDir[r]; }
+			if (d > farthestFront) { farthestFront = d; farDir = sDir[r]; }
+		}
+	}
+	float minFront = kMinFront * spacing;
+	if (float(back) > 0.25 * float(rays)) offset += backDir * (closestBack + minFront * 0.5);   // out through the nearest back face
+	else if (closestFront < minFront && dot(frontDir, farDir) <= 0.0) offset += farDir * min(farthestFront, minFront);
+	// Inside the cell, never past its walls
+	return clamp(offset, vec3(-0.45 * spacing), vec3(0.45 * spacing));
+}
+
+void main() {
+	if (PP.A.w > 0.5) { Place(); return; }
+	uint probe = gl_WorkGroupID.x;
+	uint t = gl_LocalInvocationIndex;
+	uint stride = uint(PB.Info.y);
+	uint rays = min(stride, kMaxRays);
+	if (t == 0u) sBack = 0u;
+	barrier();
+	for (uint r = t; r < rays; r += 256u) {
+		vec4 v = ProbeRay[probe * stride + r];
+		sLight[r] = v;
+		sDir[r] = normalize(mat3(PB.ProbeTurn) * FibonacciDir(r, stride));
+		if (v.w < 0.0) atomicAdd(sBack, 1u);
+	}
+	barrier();
+
+	vec4 point = PB.ProbePoint[probe];
+	int slot = int(point.w);
+	ivec3 cell = ivec3(floor(point.xyz / PP.A.x));
+	ProbeState previous = State[slot];
+	bool fresh = !Holds(previous, cell);
+	int updates = fresh ? 0 : (previous.Cell.w & 0xFFFF);
+	float alpha = max(1.0 / float(updates + 1), 1.0 - PP.A.y);
+	ivec2 tile = ivec2(slot % PP.Grid.w, slot / PP.Grid.w);
+
+	if (t < 64u) {
+		// Irradiance (rays inside objects bring nothing)
+		ivec2 tc = ivec2(t % 8u, t / 8u);
+		vec3 d = TileTexelDirection(tc, 8);
+		vec3 sum = vec3(0.0);
+		float total = 0.0;
+		for (uint r = 0u; r < rays; r++) {
+			vec4 v = sLight[r];
+			float w = max(dot(d, sDir[r]), 0.0);
+			if (v.w < 0.0 || w <= 0.0) continue;
+			sum += v.rgb * w;
+			total += w;
+		}
+		ivec2 px = tile * 8 + tc;
+		if (total > 1e-4 || fresh)
+			imageStore(uIrradiance, px, Blend(imageLoad(uIrradiance, px), vec4(sum / max(total, 1e-4), 1.0), fresh, alpha));
+	}
+	else if (t < 128u) {
+		// Reflected light: what the surfaces send back, and how much of the lobe is sky
+		ivec2 tc = ivec2((t - 64u) % 8u, (t - 64u) / 8u);
+		vec3 d = TileTexelDirection(tc, 8);
+		vec3 hit = vec3(0.0);
+		float sky = 0.0, total = 0.0;
+		for (uint r = 0u; r < rays; r++) {
+			float w = pow(max(dot(d, sDir[r]), 0.0), kRadianceLobe);
+			if (w < 1e-4) continue;
+			vec4 v = sLight[r];
+			total += w;
+			if (v.w >= kSky * 0.5) sky += w;
+			else if (v.w > 0.0) hit += v.rgb * w;
+		}
+		ivec2 px = tile * 8 + tc;
+		if (total > 1e-4 || fresh)
+			imageStore(uRadiance, px, Blend(imageLoad(uRadiance, px), vec4(hit, sky) / max(total, 1e-4), fresh, alpha));
+	}
+	{
+		// Distances (every thread: 16 x 16)
+		ivec2 tc = ivec2(t % 16u, t / 16u);
+		vec3 d = TileTexelDirection(tc, 16);
+		vec2 sum = vec2(0.0);
+		float total = 0.0;
+		for (uint r = 0u; r < rays; r++) {
+			float w = pow(max(dot(d, sDir[r]), 0.0), kDistanceLobe);
+			if (w < 1e-4) continue;
+			float dist = min(abs(sLight[r].w), PP.A.z);
+			sum += vec2(dist, dist * dist) * w;
+			total += w;
+		}
+		ivec2 px = tile * 16 + tc;
+		if (total > 1e-4 || fresh) {
+			vec2 value = total > 1e-4 ? sum / total : vec2(PP.A.z, PP.A.z * PP.A.z);
+			imageStore(uDistance, px, vec4(Blend(imageLoad(uDistance, px), vec4(value, 0.0, 0.0), fresh, alpha).rg, 0.0, 0.0));
+		}
+	}
+
+	barrier();   // every thread read `previous`
+	if (t == 0u) {
+		bool inside = float(sBack) > 0.25 * float(rays);
+		vec3 offset = fresh ? vec3(0.0) : previous.Offset.xyz;
+		if (updates < kRelocations) offset = Relocate(offset, rays, PP.A.x);
+		State[slot] = ProbeState(ivec4(cell, min(updates + 1, 0xFFFF) | (inside ? 0x10000 : 0)), vec4(offset, 0.0));
+	}
+}

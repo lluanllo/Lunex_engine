@@ -93,7 +93,7 @@ namespace Lunex::VulkanScene {
 		Occlusion[0].reset(); Occlusion[1].reset();
 		if (HDR) {
 			if (renderChanged)
-				for (auto* tex : { &HDR, &Entity, &Depth, &NormalRough, &Specular, &SSR, &Albedo, &Emission, &Surface, &Lobes, &Velocity }) (*tex)->Resize(w, h);
+				for (auto* tex : { &HDR, &Entity, &Depth, &NormalRough, &Specular, &SSR, &Reflection, &Albedo, &Emission, &Surface, &Lobes, &Velocity }) (*tex)->Resize(w, h);
 			for (auto* tex : { &Output, &Mask }) (*tex)->Resize(outputW, outputH);
 			return;
 		}
@@ -105,6 +105,7 @@ namespace Lunex::VulkanScene {
 		NormalRough = Target(w, h, RHI::TextureFormat::RGBA16F);
 		Specular = Target(w, h, RHI::TextureFormat::RGBA8);
 		SSR = Target(w, h, RHI::TextureFormat::RGBA16F);
+		Reflection = Target(w, h, RHI::TextureFormat::RGBA16F);
 		HDR = HDRTarget(w, h);
 		Entity = Target(w, h, RHI::TextureFormat::R32I);
 		Depth = Target(w, h, RHI::TextureFormat::Depth32F);

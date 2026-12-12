@@ -18,6 +18,7 @@ namespace Lunex::PathTrace {
 		Structures.Create();
 		for (TraceView& v : Views)
 			if (!v.Create(Pipelines.Set0Layout)) return false;
+		if (!ProbeView.Create(Pipelines.Set0Layout)) return false;
 		Environment.Create();
 		// Ray generation and classic materials first, then whatever the scene uses
 		Materials.Start(Pipelines.Layout);

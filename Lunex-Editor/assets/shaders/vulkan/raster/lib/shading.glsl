@@ -1,6 +1,7 @@
 // Surface lighting
-// Shared surface lighting: GGX (with its multiple scattering) + Lambert, sun shadow, HDRI IBL (diffuse from
-// spherical harmonics, specular occlusion), clear coat, sheen, subsurface
+// Shared surface lighting: GGX (with its multiple scattering) + Lambert, sun shadow, ambient light (traced light
+// probes where they are ready, else the HDRI: diffuse from spherical harmonics), specular occlusion, clear coat,
+// sheen, subsurface
 // Needs: frame.glsl (common.glsl includes it; included before by the stage). Functions only: the stage declares its
 // inputs and outputs (mesh_outputs.glsl for materials, the lighting pass for the G-buffer)
 
@@ -18,11 +19,6 @@ vec2 EnvBRDF(float roughness, float NdotV) {
 	vec4 r = roughness * vec4(-1.0, -0.0275, -0.572, 0.022) + vec4(1.0, 0.0425, 1.04, -0.04);
 	float a004 = min(r.x * r.x, exp2(-9.28 * NdotV)) * r.x + r.y;
 	return max(vec2(-1.04, 1.04) * a004 + r.zw, vec2(0.0));
-}
-// Reflected share of the environment (analytic split sum)
-vec3 EnvSpecular(vec3 F0, float roughness, float NdotV) {
-	vec2 ab = EnvBRDF(roughness, NdotV);
-	return max(F0 * ab.x + F90Of(F0) * ab.y, vec3(0.0));
 }
 // Multiple scattering (Fdez-Aguera): light a rough surface bounces between its microfacets, which the
 // single scattering GGX loses (rough metals turn dark). Factor on the specular of the lights
@@ -98,6 +94,8 @@ vec3 EnvIrradiance(vec3 n) {
 }
 
 #include "sun_shadow.glsl"
+#include "octahedral.glsl"
+#include "probes.glsl"
 
 // Tile of a local light's shadow that holds p (point and area lights: the cube face p falls on)
 // and where p falls in it; false when p is outside what the light's shadow covers (lit)
@@ -200,6 +198,9 @@ float gSunContact = 1.0;
 // diffuse light of emissive surfaces, wide lights whose shadow maps miss the small contact shadows
 float gAreaOcclusion = 1.0;
 float gAniso = 0.0; vec3 gTangent = vec3(1.0, 0.0, 0.0);
+// Out of Shade: the ambient reflection it added and that reflection's weight (the screen-space reflections
+// replace it where they hit)
+vec3 gReflection = vec3(0.0), gReflectionWeight = vec3(0.0);
 
 // Anisotropic GGX (Burley): highlight stretched along T. Returns D * V
 float AnisoDV(vec3 N, vec3 V, vec3 L, vec3 H, float NdotV, float NdotL, float NdotH, float roughness, float aniso, vec3 T) {
@@ -305,24 +306,49 @@ vec3 Shade(vec3 P, vec3 N, vec3 V, vec3 albedo, vec3 F0, float metallic, float r
 		}
 		Lo += base * radiance * NdotL;
 	}
-	// Image based lighting from the HDRI: specular along the GGX lobe (EnvSpecularLight), with the multiple scattering
-	// (Fdez-Aguera) and the specular occlusion; diffuse from its spherical harmonics, what the specular left.
-	// Darker inside the sun shadow
+	// Ambient light: specular along the GGX lobe, with the multiple scattering (Fdez-Aguera) and the specular
+	// occlusion; diffuse what the specular left. From the light probes where they are ready (bounced light, the sky
+	// only through openings: sharp from the HDRI where the probe saw it); else from the HDRI alone (its spherical
+	// harmonics), darker inside the sun shadow
 	vec2 ab = EnvBRDF(roughness, NdotV);
 	vec3 FssEss = F0 * ab.x + F90Of(F0) * ab.y;
 	float Ems = 1.0 - (ab.x + ab.y);
 	vec3 Favg = F0 + (F90Of(F0) - F0) / 21.0;
 	vec3 FmsEms = Ems * FssEss * Favg / (1.0 - Ems * Favg);
 	vec3 irradiance = EnvIrradiance(N);
+	vec3 R = gAniso > 0.0 ? AnisoReflect(N, V, roughness, gAniso, gTangent) : reflect(-V, N);
+	vec3 envSpecular = gAniso > 0.0 ? Env(R, roughness * F.EnvParams.w) : EnvSpecularLight(N, V, roughness);
+	vec3 probeIrradiance;
+	vec4 probeReflected;
+	float probes = ProbeLight(P, N, V, R, probeIrradiance, probeReflected);
+	if (probes > 0.0) {
+		irradiance = mix(irradiance, probeIrradiance, probes);
+		// Wide lobes gather the light around them
+		vec3 traced = mix(probeReflected.rgb + probeReflected.a * envSpecular, probeIrradiance, smoothstep(0.5, 1.0, roughness));
+		envSpecular = mix(envSpecular, traced, probes);
+	}
 	vec3 diffuseIBL = irradiance * albedo * max(1.0 - FssEss - FmsEms, vec3(0.0)) * (1.0 - metallic);
-	vec3 envSpecular = gAniso > 0.0 ? Env(AnisoReflect(N, V, roughness, gAniso, gTangent), roughness * F.EnvParams.w) : EnvSpecularLight(N, V, roughness);
 	vec3 specIBL = envSpecular * FssEss + FmsEms * irradiance;
-	vec3 ambient = diffuseIBL * ao + specIBL * SpecularOcclusion(NdotV, ao, roughness);
+	float specOcclusion = SpecularOcclusion(NdotV, ao, roughness);
+	vec3 ambient = diffuseIBL * ao + specIBL * specOcclusion;
+	gReflectionWeight = FssEss * specOcclusion;
+	gReflection = envSpecular * gReflectionWeight;
 	if (gSheen > 0.0) ambient += gSheen * gSheenTint * irradiance * 0.15 * ao;
 	if (gCoat > 0.0) {
 		float Fc = F_Schlick(NdotV, vec3(0.04)).x * gCoat;
-		ambient = ambient * gCoatTint * (1.0 - Fc) + EnvSpecularLight(N, V, max(gCoatRough, 0.03)) * Fc * ao;
+		vec3 coat = EnvSpecularLight(N, V, max(gCoatRough, 0.03));
+		coat = mix(coat, probeReflected.rgb + probeReflected.a * coat, probes);
+		vec3 under = gCoatTint * (1.0 - Fc);
+		ambient = ambient * under + coat * Fc * ao;
+		gReflectionWeight = gReflectionWeight * under + Fc * ao;
+		gReflection = gReflection * under + coat * Fc * ao;
 	}
-	if (F.Counts.z >= 0) ambient *= mix(0.35, 1.0, gSunShadow);
+	// (the probes saw the sun's shadow themselves)
+	if (F.Counts.z >= 0) {
+		float sunSide = mix(mix(0.35, 1.0, gSunShadow), 1.0, probes);
+		ambient *= sunSide;
+		gReflectionWeight *= sunSide;
+		gReflection *= sunSide;
+	}
 	return Lo + ambient;
 }

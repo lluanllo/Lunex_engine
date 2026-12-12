@@ -22,8 +22,8 @@ namespace Lunex::VulkanScene {
 		int Shadows = 8;          // how many get shadow maps
 	};
 
-	// `pathTrace`: also fills what the path tracer needs (shadow flags, bulb radius, emission per entity)
-	void GatherLights(Scene& scene, const VulkanRenderView& view, bool pathTrace, const EmissiveLightSettings& emissive, SceneFrameData& data);
+	// `traced`: also fills what the path tracer needs (shadow flags, bulb radius, emission per entity)
+	void GatherLights(Scene& scene, const VulkanRenderView& view, bool traced, const EmissiveLightSettings& emissive, SceneFrameData& data);
 
 	// How far each light reaches (for BuildLightClusters): directional ones everywhere, the rest their range
 	std::vector<LightReach> LightReaches(const std::vector<GPULight>& lights);

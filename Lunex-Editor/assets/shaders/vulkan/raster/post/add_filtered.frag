@@ -1,5 +1,5 @@
 // Fragment:
-// 3x3 filter of a noisy lower-resolution effect (screen-space reflections, light shafts), added
+// 3x3 filter of a noisy lower-resolution effect (light shafts), added
 // onto the HDR image. A.xy = texel of the source
 
 #include "common.glsl"

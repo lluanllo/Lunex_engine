@@ -4,8 +4,9 @@
  * @file DrawGatherer.h
  * @brief The draws of a view: every mesh entity and mesh particle with its material (classic
  * or node graph), frustum culled, split into opaque / transparent lists and shadow casters.
- * Path traced views hand every mesh to the path tracer instead (rays also find what the camera
- * does not see) and keep the visible ones for the editor overlays.
+ * What it fills (GatherTargets): the raster lists, the path tracer's items (every mesh, seen or
+ * not: rays also find what the camera does not see), or both (raster views lit by traced probes).
+ * Path traced views keep the visible meshes, without materials, for the editor overlays.
  */
 
 #include "Renderer/Vulkan/SceneRenderer/Gather/SceneFrameData.h"
@@ -26,9 +27,14 @@ namespace Lunex::VulkanScene {
 
 	struct SceneResources;
 
+	struct GatherTargets {
+		bool Raster = true;    // draws with their materials, shadow casters
+		bool Traced = false;   // SceneFrameData::Traced, materials as the path tracer reads them
+	};
+
 	class DrawGatherer {
 	public:
-		DrawGatherer(SceneResources& resources, const VulkanRenderView& view, bool pathTrace, SceneFrameData& data,
+		DrawGatherer(SceneResources& resources, const VulkanRenderView& view, GatherTargets targets, SceneFrameData& data,
 			VulkanSceneRenderer::Statistics& stats);
 
 		void GatherMeshes(Scene& scene, const ViewFrustum& frustum);
@@ -48,7 +54,7 @@ namespace Lunex::VulkanScene {
 
 		SceneResources& m_Resources;
 		const VulkanRenderView& m_View;
-		const bool m_PathTrace;
+		const GatherTargets m_Targets;
 		SceneFrameData& m_Data;
 		VulkanSceneRenderer::Statistics& m_Stats;
 		VkDescriptorSet m_DefaultSet = VK_NULL_HANDLE;

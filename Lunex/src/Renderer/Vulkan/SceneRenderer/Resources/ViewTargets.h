@@ -38,6 +38,7 @@ namespace Lunex::VulkanScene {
 		// G-buffer (shaders: lib/gbuffer.glsl) and what the lighting pass adds for the screen-space passes
 		Ref<VulkanTexture2D> Emission, NormalRough, Surface, Albedo, Lobes, Velocity;
 		Ref<VulkanTexture2D> Specular, SSR;                // reflection weight (lighting pass), reflections
+		Ref<VulkanTexture2D> Reflection;                   // ambient reflection the lighting pass added (SSR replaces it)
 		Ref<VulkanTexture2D> Occlusion[2];                 // ambient occlusion ([0] what the lighting pass reads) and its blur
 		Ref<VulkanTexture2D> GITrace, GIHistory[2], GIFilter;   // screen-space GI (half resolution, on demand)
 		bool GIValid = false;

@@ -80,6 +80,13 @@ namespace Lunex {
 		float SSGIRadius = 4.0f;        // world units
 		int   SSGIRays = 2;             // per pixel and frame
 
+		// Traced light probes (raster views of the editor, ray tracing GPUs): light bounced between every surface, and
+		// sky light only where the sky is seen, from probes around the camera that the path tracer lights. Replaces SSGI
+		bool  ProbeGI = true;
+		float ProbeSpacing = 1.0f;      // world units between probes
+		int   ProbeRays = 128;          // per probe and update
+		int   ProbeBudget = 512;        // probes updated per frame
+
 		// Bloom source: 0 = everything bright, 1 = only lights (emission, bright sky, particles)
 		int   BloomSource = 1;
 
@@ -117,7 +124,7 @@ namespace Lunex {
 		X(EnableBloom) X(BloomThreshold) X(BloomIntensity) X(BloomRadius) X(BloomMipLevels) X(EnableVignette) X(VignetteIntensity) \
 		X(VignetteRoundness) X(VignetteSmoothness) X(EnableChromaticAberration) X(ChromaticAberrationIntensity) X(ToneMapOperator) \
 		X(Exposure) X(Gamma) X(EnableSSR) X(SSRIntensity) X(SSRMaxDistance) X(SSRThickness) X(SSRMaxSteps) X(SSRMaxRoughness) \
-		X(EmissiveLighting) X(EmissiveLightIntensity) X(EmissiveShadows) X(EnableAO) X(AORadius) X(AOIntensity) X(EnableContactShadows) X(ContactShadowLength) X(ContactShadowThickness) X(EnableSSGI) X(SSGIIntensity) X(SSGIRadius) X(SSGIRays) X(BloomSource) \
+		X(EmissiveLighting) X(EmissiveLightIntensity) X(EmissiveShadows) X(EnableAO) X(AORadius) X(AOIntensity) X(EnableContactShadows) X(ContactShadowLength) X(ContactShadowThickness) X(EnableSSGI) X(SSGIIntensity) X(SSGIRadius) X(SSGIRays) X(ProbeGI) X(ProbeSpacing) X(ProbeRays) X(ProbeBudget) X(BloomSource) \
 		X(EnableLensFlare) X(LensFlareIntensity) X(LensFlareGhosts) X(LensFlareHalo) X(LensFlareDistortion) X(LensFlareStreaks) \
 		X(EnableMotionBlur) X(MotionBlurShutter) X(MotionBlurSamples) X(EnableGodRays) X(GodRaysIntensity) X(GodRaysLength) \
 		X(GodRaysDecay) X(GodRaysSamples) X(AntiAliasing) X(TemporalBlend) X(DlssQuality)

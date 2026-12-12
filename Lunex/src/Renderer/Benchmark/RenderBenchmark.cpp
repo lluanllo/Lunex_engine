@@ -150,9 +150,9 @@ namespace Lunex {
 		}
 		const auto& stats = VulkanSceneRenderer::Get().GetStats();
 		if (m_Settle > 0) {
-			// Until everything is compiled
+			// Until everything is compiled (raster views: the path tracer of their light probes too)
 			const Test& t = m_Tests[m_Current];
-			if (t.Raster ? !stats.PathTraced : stats.PathTraced && stats.PathCompiling == 0) m_Settle--;
+			if (t.Raster ? !stats.PathTraced && !stats.ProbesStarting : stats.PathTraced && stats.PathCompiling == 0) m_Settle--;
 			if (m_Settle == 0) { VulkanSceneRenderer::Get().ResetPathTracer(); m_Started = true; }
 			return 0.0f;
 		}

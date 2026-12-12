@@ -64,17 +64,19 @@ namespace Lunex::VulkanScene::Passes {
 		vt.Depth->Transition(cmd, VK_IMAGE_LAYOUT_DEPTH_STENCIL_READ_ONLY_OPTIMAL);
 		vt.HDR->Transition(cmd, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL);
 		vt.Specular->Transition(cmd, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL);
+		vt.Reflection->Transition(cmd, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL);
 
-		VkRenderingAttachmentInfo colors[2] = {
+		VkRenderingAttachmentInfo colors[3] = {
 			Attachment(vt.HDR.get(), VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, true),
 			Attachment(vt.Specular.get(), VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, true),
+			Attachment(vt.Reflection.get(), VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, true),
 		};
 		// HDR alpha = bloom mask: nothing drawn, no bloom
 		colors[0].clearValue.color = { { view.Background.r, view.Background.g, view.Background.b, view.PostProcess ? 0.0f : view.Background.a } };
 		VkRenderingAttachmentInfo depth = Attachment(vt.Depth.get(), VK_IMAGE_LAYOUT_DEPTH_STENCIL_READ_ONLY_OPTIMAL, false);
 		depth.storeOp = VK_ATTACHMENT_STORE_OP_NONE;
 
-		BeginPass(cmd, pc.Width(), pc.Height(), colors, 2, &depth);
+		BeginPass(cmd, pc.Width(), pc.Height(), colors, 3, &depth);
 		if (const VkDescriptorSet set = GBufferSet(pc)) {
 			vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, pipes.LightingPipe);
 			BindFrameSet(pc, pipes.LightingLayout);

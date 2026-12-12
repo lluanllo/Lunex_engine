@@ -67,8 +67,8 @@ namespace Lunex::VulkanScene {
 		return t;
 	}
 
-	bool TraceView(VkCommandBuffer cmd, VulkanPathTracer& tracer, const VulkanRenderView& view, const SceneFrameData& data,
-		uint32_t lightCount, const FrameResources& frame, const FrameUBO& ubo, const EnvironmentTexture& environment) {
+	PathTraceInput MakeTraceInput(const VulkanRenderView& view, const SceneFrameData& data, uint32_t lightCount, const FrameResources& frame,
+		const FrameUBO& ubo, const EnvironmentTexture& environment) {
 		const PostProcessConfig& settings = PostProcessRenderer::GetConfig();
 		PathTraceInput in;
 		in.View = view.ViewID;
@@ -104,7 +104,12 @@ namespace Lunex::VulkanScene {
 		in.EnvMips = environment.GetMipCount();
 		in.EmissiveLighting = settings.EmissiveLighting;
 		in.EmissiveIntensity = settings.EmissiveLightIntensity;
-		return tracer.Render(cmd, in);
+		return in;
+	}
+
+	bool TraceView(VkCommandBuffer cmd, VulkanPathTracer& tracer, const VulkanRenderView& view, const SceneFrameData& data,
+		uint32_t lightCount, const FrameResources& frame, const FrameUBO& ubo, const EnvironmentTexture& environment) {
+		return tracer.Render(cmd, MakeTraceInput(view, data, lightCount, frame, ubo, environment));
 	}
 
 	void CopyPathTracerStatistics(const VulkanPathTracer::Statistics& ts, VulkanSceneRenderer::Statistics& stats) {

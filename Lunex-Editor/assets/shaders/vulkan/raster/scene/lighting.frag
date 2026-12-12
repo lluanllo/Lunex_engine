@@ -10,7 +10,8 @@
 
 layout(location = 0) in vec2 vNDC;
 layout(location = 0) out vec4 oColor;      // HDR, alpha = emitted fraction (bloom mask)
-layout(location = 1) out vec4 oSpecular;   // reflection weight of the screen-space reflections
+layout(location = 1) out vec4 oSpecular;   // ambient reflection weight (rgb) and glossiness (a), for the screen-space reflections
+layout(location = 2) out vec4 oReflection; // ambient reflection added to oColor (the screen-space reflections replace it)
 
 layout(set = 1, binding = 0) uniform sampler2D gEmission;
 layout(set = 1, binding = 1) uniform sampler2D gNormalRough;
@@ -53,5 +54,6 @@ void main() {
 	oColor = vec4(color, LightFraction(s.Emission, color));
 
 	float glossy = (1.0 - s.Roughness) * (1.0 - s.Roughness);
-	oSpecular = vec4(clamp(EnvSpecular(s.F0, s.Roughness, max(dot(s.N, V), 0.0)) * glossy, 0.0, 1.0), 1.0);
+	oSpecular = vec4(clamp(gReflectionWeight, 0.0, 1.0), glossy);
+	oReflection = vec4(gReflection, 0.0);
 }

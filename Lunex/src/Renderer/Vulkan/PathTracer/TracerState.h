@@ -39,6 +39,7 @@ namespace Lunex::PathTrace {
 		SplitPathBuffers Paths;
 
 		TraceView Views[kMaxViews];
+		TraceView ProbeView;                  // light probes of the raster engine (VulkanPathTracer::TraceProbes)
 		CaptureWriter Captures;
 
 		// Every resource; false when one that is needed could not be made
@@ -46,7 +47,7 @@ namespace Lunex::PathTrace {
 		// What has not been used for a while (every 128 ticks)
 		void Purge();
 		// Every view traces its next image from scratch
-		void InvalidateViews() { for (TraceView& v : Views) v.StateHash = 0; }
+		void InvalidateViews() { for (TraceView& v : Views) v.StateHash = 0; ProbeView.StateHash = 0; }
 	};
 
 }

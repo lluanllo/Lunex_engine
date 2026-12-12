@@ -16,7 +16,7 @@ namespace Lunex::VulkanScene {
 			options.SetTargetEnvironment(shaderc_target_env_vulkan, shaderc_env_version_vulkan_1_3);
 			options.SetOptimizationLevel(shaderc_optimization_level_performance);
 			for (const char* d : defines) options.AddMacroDefinition(d);
-			const shaderc_shader_kind kind = stage == ShaderStage::Vertex ? shaderc_vertex_shader : shaderc_fragment_shader;
+			const shaderc_shader_kind kind = stage == ShaderStage::Vertex ? shaderc_vertex_shader : stage == ShaderStage::Compute ? shaderc_compute_shader : shaderc_fragment_shader;
 			auto result = compiler.CompileGlslToSpv(source, kind, name, options);
 			if (result.GetCompilationStatus() != shaderc_compilation_status_success) {
 				if (!quiet) LNX_LOG_ERROR("Vulkan scene shader {0}: {1}", name, result.GetErrorMessage());

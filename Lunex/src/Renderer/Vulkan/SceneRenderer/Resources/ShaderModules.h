@@ -13,7 +13,7 @@
 
 namespace Lunex::VulkanScene {
 
-	enum class ShaderStage { Vertex, Fragment };
+	enum class ShaderStage { Vertex, Fragment, Compute };
 
 	// Source of a file under assets/shaders/vulkan/raster
 	std::string RasterShaderSource(const char* file);
