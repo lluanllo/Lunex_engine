@@ -6,6 +6,10 @@
  * the entity's MeshComponent (model + one material per Set Material slot). It evaluates again only
  * when something the result depends on changes: the graph, the entity's values, its own mesh, the
  * entities read by Object Info, or the time when the graph uses it (play mode).
+ *
+ * The graph runs on a worker (GeometryEvaluationJob) with a copy of its inputs, at most one at a
+ * time per entity: the frame never waits for it, the mesh shows the last result until the next
+ * one is ready. Only the first result of an entity is waited for, so it never shows its bare mesh.
  */
 
 #include "Scene/Core/ISceneSystem.h"
@@ -13,6 +17,7 @@
 
 #include <entt.hpp>
 
+#include <memory>
 #include <string>
 #include <unordered_map>
 
@@ -20,6 +25,7 @@ namespace Lunex {
 
 	struct GeometryNodesComponent;
 	struct MeshComponent;
+	class GeometryEvaluationJob;
 	namespace GeometryNodes { class GeometryNodesAsset; }
 
 	class GeometryNodesSystem : public ISceneSystem {
@@ -34,9 +40,8 @@ namespace Lunex {
 
 	private:
 		void Update(entt::entity e, GeometryNodesComponent& component, MeshComponent& mesh, SceneMode mode);
-		void Evaluate(entt::entity e, GeometryNodesComponent& component, MeshComponent& mesh, const GeometryNodes::GeometryNodesAsset& asset);
-		uint64_t KeyOf(entt::entity e, const GeometryNodesComponent& component, const GeometryNodes::GeometryNodesAsset& asset);
-		entt::entity FindByName(const std::string& name) const;
+		// Shows a finished evaluation through the mesh
+		void Install(GeometryNodesComponent& component, MeshComponent& mesh, GeometryEvaluationJob& job);
 		Ref<GeometryNodes::GeometryNodesAsset> AssetOf(const std::string& path);
 		// The component went away: the mesh shows its own model again
 		void OnRemoved(entt::registry& registry, entt::entity e);
@@ -46,6 +51,7 @@ namespace Lunex {
 			float Age = 0.0f;   // seconds since the file was checked
 		};
 		std::unordered_map<std::string, CachedAsset> m_Assets;
+		std::unordered_map<entt::entity, std::shared_ptr<GeometryEvaluationJob>> m_Running;   // per entity
 		SceneContext* m_Context = nullptr;
 		static inline std::string s_Name = "GeometryNodesSystem";
 	};
