@@ -45,6 +45,7 @@ namespace Lunex::PathTrace::Stages {
 			if (photons > 0) {
 				a.Trace(cmd, a.RaygenCaustics, photons, 1, 1);
 				ShaderBarrier(cmd, rt, rt);
+				fc.State.Caustics.Filled(0);
 			}
 		}
 
@@ -112,18 +113,24 @@ namespace Lunex::PathTrace::Stages {
 	}
 
 	void TraceRasterLight(FrameContext& fc, const SceneInstances& scene, const FramePlan& p, const GPUFrame& f, const CausticPlan& caustics,
-		uint32_t raysPerPoint, uint32_t points) {
+		uint64_t photonKey, uint32_t raysPerPoint, uint32_t points) {
 		TracerState& r = fc.State;
 		const VkCommandBuffer cmd = fc.Cmd;
 		const VkPipelineStageFlags2 rt = VK_PIPELINE_STAGE_2_RAY_TRACING_SHADER_BIT_KHR, fragment = VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT;
 		const PipelineVariant& a = r.Materials.GetVariant(r.Materials.GetVariant(1).Pipeline ? 1 : 0);
 		vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_RAY_TRACING_KHR, a.Pipeline);
 		vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_RAY_TRACING_KHR, r.Pipelines.Layout, 0, 2, fc.Sets, 0, nullptr);
-		if (p.Caustics) {
+		if (p.Caustics && caustics.Photons > 0 && r.Caustics.Holds(photonKey)) {
+			// Nothing changed since the map was traced (the photons are the same every frame): only the counts of what focuses light
+			vkCmdFillBuffer(cmd, fc.Slot.Seen.Handle, 0, VK_WHOLE_SIZE, 0);
+			ShaderBarrier(cmd, VK_PIPELINE_STAGE_2_TRANSFER_BIT, rt);
+		}
+		else if (p.Caustics) {
 			// The raster of the last frame read the map
 			MemoryBarrier(cmd, fragment, VK_ACCESS_2_NONE, VK_PIPELINE_STAGE_2_TRANSFER_BIT | rt, VK_ACCESS_2_NONE);
 			r.Caustics.WriteParams(cmd, caustics.Photons > 0 ? glm::vec4(glm::vec3(f.Caustic), 0.0f) : glm::vec4(0.0f));
 			TracePhotons(fc, a, p, caustics.Photons);
+			if (caustics.Photons > 0) r.Caustics.Filled(photonKey);
 			MemoryBarrier(cmd, rt | VK_PIPELINE_STAGE_2_TRANSFER_BIT, VK_ACCESS_2_SHADER_WRITE_BIT | VK_ACCESS_2_TRANSFER_WRITE_BIT, fragment, VK_ACCESS_2_SHADER_READ_BIT);
 		}
 		if (points > 0) {

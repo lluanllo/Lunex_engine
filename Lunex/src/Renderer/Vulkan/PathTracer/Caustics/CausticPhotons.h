@@ -30,6 +30,9 @@ namespace Lunex::PathTrace {
 		void Reserve(uint32_t photons);
 		// Radius, cells per unit, photons of this frame's map (radius 0: none). Outside rendering
 		void WriteParams(VkCommandBuffer cmd, const glm::vec4& params);
+		// What the map was traced for: a frame with the same key (not 0) can keep it
+		void Filled(uint64_t key) { m_Key = key; }
+		bool Holds(uint64_t key) const { return key != 0 && key == m_Key; }
 
 		// What the paths of a past frame found on every instance: two counters each (hits, hits that let light through)
 		void Learn(const std::vector<uint64_t>& ids, const uint32_t* seen);
@@ -43,6 +46,7 @@ namespace Lunex::PathTrace {
 	private:
 		Buf m_Heads, m_Photons, m_Params;
 		std::unordered_map<uint64_t, Caster> m_Known;   // instance id -> what is known
+		uint64_t m_Key = 0;
 	};
 
 }

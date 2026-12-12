@@ -175,7 +175,11 @@ namespace Lunex {
 		frame.Counts.w = 0;
 		Stages::UploadFrame(fc, scene, frame, caustics);
 		Stages::WriteDescriptors(fc, scene.Bake);
-		Stages::TraceRasterLight(fc, scene, plan, frame, caustics, probing ? probes.RaysPerPoint : 0, probing ? probes.PointCount : 0);
+		// The photon map holds while the light, the casters and the radius (a twentieth either way) stay
+		uint64_t photonKey = Hash(Stages::LightingState(fc, scene), caustics.Photons);
+		for (const GPUCausticPair& pair : caustics.Pairs) photonKey = Hash(Hash(photonKey, pair.Sphere), pair.Ids);
+		photonKey = Hash(photonKey, static_cast<int>(std::floor(std::log(std::max(frame.Caustic.x, 1e-6f)) * 20.0f)));
+		Stages::TraceRasterLight(fc, scene, plan, frame, caustics, photonKey, probing ? probes.RaysPerPoint : 0, probing ? probes.PointCount : 0);
 		r.Purge();
 		return true;
 	}

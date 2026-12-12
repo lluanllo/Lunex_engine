@@ -37,6 +37,8 @@ namespace Lunex::PathTrace::Stages {
 	void BuildLights(FrameContext& fc, SceneInstances& scene);
 	void BuildStructures(FrameContext& fc, SceneInstances& scene);
 	void PlanFrame(FrameContext& fc, const SceneInstances& scene, FramePlan& plan);
+	// Of everything in the scene and settings that changes the light (not the camera)
+	uint64_t LightingState(const FrameContext& fc, const SceneInstances& scene);
 	GPUFrame MakeFrameData(FrameContext& fc, const SceneInstances& scene, const FramePlan& plan);
 	CausticPlan PlanCaustics(FrameContext& fc, const SceneInstances& scene, const FramePlan& plan, GPUFrame& frame);
 	// Photons of a frame (the photon buffer is reserved for this many)
@@ -44,9 +46,10 @@ namespace Lunex::PathTrace::Stages {
 	void UploadFrame(FrameContext& fc, const SceneInstances& scene, const GPUFrame& frame, CausticPlan& caustics);
 	void WriteDescriptors(FrameContext& fc, const MicromapBake& bake);
 	void TracePaths(FrameContext& fc, SceneInstances& scene, const FramePlan& plan, const GPUFrame& frame, const CausticPlan& caustics);
-	// Light of the raster engine: the photons (their map left for the fragment shaders), then the probes' rays (left for compute)
+	// Light of the raster engine: the photons (their map left for the fragment shaders; kept when it was traced for
+	// the same photonKey), then the probes' rays (left for compute)
 	void TraceRasterLight(FrameContext& fc, const SceneInstances& scene, const FramePlan& plan, const GPUFrame& frame, const CausticPlan& caustics,
-		uint32_t raysPerPoint, uint32_t points);
+		uint64_t photonKey, uint32_t raysPerPoint, uint32_t points);
 	// The split paths (wavefront), every round of samples
 	void TraceSplitPaths(FrameContext& fc, const PipelineVariant& variant, const FramePlan& plan, const GPUFrame& frame);
 	void CopyFeedback(FrameContext& fc, const FramePlan& plan);

@@ -191,7 +191,7 @@ namespace Lunex::VulkanScene::Passes {
 			vt.SSR->Transition(cmd, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL);
 			VkRenderingAttachmentInfo target = Attachment(vt.SSR.get(), VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, true);
 			target.clearValue.color = { { 0.0f, 0.0f, 0.0f, 0.0f } };
-			BeginPass(cmd, W, H, &target, 1, nullptr);
+			BeginPass(cmd, vt.SSRWidth(), vt.SSRHeight(), &target, 1, nullptr);
 			BindScreenSpace(pc, pipes.SSRPipe, set);
 			const PostPush push{ glm::vec4(std::max(pp.SSRMaxDistance, 0.1f), std::max(pp.SSRThickness, 0.001f), pp.SSRMaxRoughness, pp.SSRIntensity),
 				glm::vec4(0.1f, ClipControl(), 0.0f, 0.0f), {}, glm::ivec4(std::clamp(pp.SSRMaxSteps, 8, 256), 0, 0, 0) };
@@ -205,7 +205,7 @@ namespace Lunex::VulkanScene::Passes {
 			BeginColorPass(cmd, vt.HDR.get(), false);
 			vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, pipes.SSRResolvePipe);
 			BindPostSet(pc, PostSet(pc, vt.SSR.get(), vt.Specular.get(), vt.Reflection.get()));
-			PushPost(pc, { glm::vec4(1.0f / W, 1.0f / H, 0.0f, 0.0f), {}, {}, {} });
+			PushPost(pc, { glm::vec4(1.0f / vt.SSRWidth(), 1.0f / vt.SSRHeight(), 0.0f, 0.0f), {}, {}, {} });
 			DrawFullscreen(cmd);
 			vkCmdEndRendering(cmd);
 		}

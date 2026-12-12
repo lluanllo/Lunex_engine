@@ -280,10 +280,16 @@ vec3 Shade(vec3 P, vec3 N, vec3 V, vec3 albedo, vec3 F0, float metallic, float r
 		}
 		if (att <= 0.0) continue;
 		float NdotLraw = dot(N, Ld);
+		bool sun = i == F.Counts.z;
+		// Facing away (and no light through the surface): nothing to light, no shadow to look up. The sun's shadow
+		// still darkens the ambient light where there are no light probes
+		if (NdotLraw <= 0.0 && gSubsurface.a <= 0.0 && !(sun && F.ProbeGrid.w < 0.5)) continue;
+		vec3 radiance = l.Color.rgb * l.Color.w * att;
 		float shadow = 1.0;
-		if (i == F.Counts.z && F.ShadowParams.x > 0.5) { shadow = SunShadow(P, N, Ld) * gSunContact; gSunShadow = shadow; }
-		else if (type != 0 && l.Cone.z >= 0.0) shadow = LocalShadowAt(int(l.Cone.z), type, P, N, l.PosRange.xyz, 1.0);
-		vec3 radiance = l.Color.rgb * l.Color.w * att * shadow;
+		if (sun && F.ShadowParams.x > 0.5) { shadow = SunShadow(P, N, Ld) * gSunContact; gSunShadow = shadow; }
+		// (a light too faint here to matter needs no shadow)
+		else if (type != 0 && l.Cone.z >= 0.0 && max(radiance.r, max(radiance.g, radiance.b)) > 1e-4) shadow = LocalShadowAt(int(l.Cone.z), type, P, N, l.PosRange.xyz, 1.0);
+		radiance *= shadow;
 		// Subsurface: wrapped diffuse through the surface
 		if (gSubsurface.a > 0.0) {
 			float wrap = max((NdotLraw + 0.5) / 1.5, 0.0) - max(NdotLraw, 0.0);
@@ -317,10 +323,13 @@ vec3 Shade(vec3 P, vec3 N, vec3 V, vec3 albedo, vec3 F0, float metallic, float r
 	vec3 FmsEms = Ems * FssEss * Favg / (1.0 - Ems * Favg);
 	vec3 irradiance = EnvIrradiance(N);
 	vec3 R = gAniso > 0.0 ? AnisoReflect(N, V, roughness, gAniso, gTangent) : reflect(-V, N);
-	vec3 envSpecular = gAniso > 0.0 ? Env(R, roughness * F.EnvParams.w) : EnvSpecularLight(N, V, roughness);
 	vec3 probeIrradiance;
 	vec4 probeReflected;
 	float probes = ProbeLight(P, N, V, R, probeIrradiance, probeReflected);
+	// The HDRI's reflection: where the probes are not, or saw the sky
+	vec3 envSpecular = vec3(0.0);
+	if (probes < 1.0 || probeReflected.a > 1e-3)
+		envSpecular = gAniso > 0.0 ? Env(R, roughness * F.EnvParams.w) : EnvSpecularLight(N, V, roughness);
 	if (probes > 0.0) {
 		irradiance = mix(irradiance, probeIrradiance, probes);
 		// Wide lobes gather the light around them
