@@ -77,7 +77,9 @@ namespace Lunex {
 		float m_OrthographicNear = -1.0f;
 		float m_OrthographicFar = 1.0f;
 		
-		float m_AspectRatio = 0.0f;
+		// Until a viewport gives it one (a camera made before the scene knows its viewport): 0 made the
+		// projection infinite and the camera saw nothing
+		float m_AspectRatio = 16.0f / 9.0f;
 	};
 	
 } // namespace Lunex
