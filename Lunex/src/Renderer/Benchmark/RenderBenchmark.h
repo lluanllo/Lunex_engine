@@ -17,6 +17,9 @@
  *       Camera: { Eye: [x,y,z], Target: [x,y,z], Fov: 50, Velocity: [x,y,z], Lens: 0, Focus: 10 }
  *       Move: [ { Entity: Tag, Amplitude: [x,y,z], Frequency: 0.5, Spin: [x,y,z] } ]
  *       Engine: PathTracer                   or Raster (GPU and CPU time of the frame, image before bloom)
+ *                                            OpenGL: Raster only, through the editor camera (Play simulates:
+ *                                            the game's camera would draw), GPU time of the profiler's sections,
+ *                                            the finished image
  *       Config: { MaxBounces: 12, ... }      (fields of PathTracerConfig)
  *       Post: { EnableSSR: false, ... }      (fields of PostProcessConfig, over the project's)
  *       Frames: 120                          measured frames
@@ -40,7 +43,9 @@
 namespace Lunex {
 
 	class Scene;
+	class EditorCamera;
 	struct VulkanRenderView;
+	namespace RHI { class RHITexture2D; }
 
 	class RenderBenchmark {
 	public:
@@ -52,10 +57,18 @@ namespace Lunex {
 		float BeginFrame(float ts);
 		void Animate(Scene& scene);
 		void Override(VulkanRenderView& view) const;
+		// OpenGL draws through the editor camera: the test's camera and size on it
+		void OverrideCamera(EditorCamera& camera) const;
+		void OverrideViewportSize(glm::vec2& size) const;
+		// After the frame is drawn
 		void EndFrame();
 
 		std::function<void(const std::filesystem::path&)> OnOpenScene;
-		std::function<void()> OnPlay, OnStop, OnFinished;
+		std::function<void()> OnPlay, OnSimulate, OnStop, OnFinished;
+		std::function<void(const std::filesystem::path&)> OnCaptureView;   // OpenGL: the finished image of this frame (WriteImage)
+
+		// An RGBA16F image in the benchmark's format (PTIM, width, height, half floats; rows bottom-up)
+		static bool WriteImage(const std::filesystem::path& path, const RHI::RHITexture2D& image);
 
 	private:
 		struct Motion { std::string Entity; glm::vec3 Amplitude{ 0.0f }, Spin{ 0.0f }; float Frequency = 0.0f; };
@@ -73,6 +86,8 @@ namespace Lunex {
 		};
 		void StartTest();
 		void RecordFrame(const Test& t, int measured);
+		void RecordOpenGLFrame(int measured);
+		bool Applies() const;   // a test is running (not waiting, not done)
 		void FinishTest();
 
 		bool m_Active = false;
@@ -89,6 +104,7 @@ namespace Lunex {
 		bool m_Started = false;
 		std::unordered_map<std::string, glm::vec3> m_Origin, m_OriginRotation;
 		std::string m_Csv;
+		std::filesystem::path m_PendingCapture;   // OpenGL: taken once the frame is drawn
 		std::unique_ptr<PostProcessConfig> m_ProjectPost;   // the project's settings, under each test's Post
 	};
 

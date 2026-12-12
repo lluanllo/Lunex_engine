@@ -36,12 +36,13 @@ vec3 CalculateDirectLighting(vec3 N, vec3 V, vec3 F0, vec3 albedo, float metalli
 	vec3 Lo = vec3(0.0);
 	float NdotV = max(dot(N, V), EPSILON);
 	
-	int lightCount = min(u_NumLights, MAX_LIGHTS);
+	uint firstLight;
+	int lightCount = ClusterLights(fragPos, firstLight);   // only the lights that reach this cluster of the view
 	g_DirectionalShadowFactor = 1.0;
 	vec3 energy = SpecularEnergy(F0, roughness, NdotV);   // multiple scattering of the specular
-	
-	
-	for (int i = 0; i < lightCount; i++) {
+
+	for (int k = 0; k < lightCount; k++) {
+		int i = ClusterLight(firstLight, k);
 		LightData light = u_Lights[i];
 		int lightType = int(light.Position.w);
 		
@@ -51,18 +52,19 @@ vec3 CalculateDirectLighting(vec3 N, vec3 V, vec3 F0, vec3 albedo, float metalli
 		float lightRadius = 0.1;
 		float shadowFactor = 1.0;
 		bool castsShadows = light.Params.z > 0.5;
+		int shadow = castsShadows ? FindShadowForLight(i) : -1;
 		
 		if (lightType == 0) {
 			L = normalize(-light.Direction.xyz);
 			radiance = light.Color.rgb * light.Color.a;
 			lightRadius = 0.0;
 			if (castsShadows) {
-				shadowFactor = CalculateDirectionalShadowAtDepth(FindShadowForLight(i), fragPos, N, viewDepth);
+				shadowFactor = CalculateDirectionalShadowAtDepth(shadow, fragPos, N, viewDepth);
 #ifdef LNX_CONTACT_SHADOWS
 				// Small shadows the shadow map is too coarse for (the stage defines SunContactShadow)
 				if (dot(N, L) > 0.0) shadowFactor *= SunContactShadow(fragPos, N, L);
 #endif
-				radiance *= DirectionalShadowTint(FindShadowForLight(i), fragPos, N, viewDepth);
+				radiance *= DirectionalShadowTint(shadow, fragPos, N, viewDepth);
 				g_DirectionalShadowFactor = min(g_DirectionalShadowFactor, shadowFactor);
 			}
 		} else if (lightType == 1) {
@@ -75,7 +77,7 @@ vec3 CalculateDirectLighting(vec3 N, vec3 V, vec3 F0, vec3 albedo, float metalli
 			radiance = GetLightIntensity(light.Color.rgb, light.Color.a, distance, max(range * 0.1, 0.1));
 			lightRadius = max(range * 0.05, 0.05);
 			if (castsShadows) {
-				shadowFactor = CalculatePointShadow(FindShadowForLight(i), fragPos, N, light.Position.xyz);
+				shadowFactor = CalculatePointShadow(shadow, fragPos, N, light.Position.xyz);
 			}
 		} else if (lightType == 2) {
 			vec3 lightVec = light.Position.xyz - fragPos;
@@ -91,15 +93,15 @@ vec3 CalculateDirectLighting(vec3 N, vec3 V, vec3 F0, vec3 albedo, float metalli
 			radiance = GetLightIntensity(light.Color.rgb, light.Color.a, distance, max(range * 0.1, 0.1));
 			lightRadius = max(range * 0.08, 0.08);
 			if (castsShadows) {
-				shadowFactor = CalculateSpotShadow(FindShadowForLight(i), fragPos, N);
-				radiance *= SpotShadowTint(FindShadowForLight(i), fragPos, N);
+				shadowFactor = CalculateSpotShadow(shadow, fragPos, N);
+				radiance *= SpotShadowTint(shadow, fragPos, N);
 			}
 		} else if (lightType == 3) {
 			// Emissive mesh (box area light)
 			float range = light.Direction.w;
 			if (distance(light.Position.xyz, fragPos) >= range) continue;
 			BoxLight b = EvalBoxLight(fragPos, N, V, roughness, light.Position.xyz, light.Direction.xyz, light.Attenuation.xyz, light.Params.x, range);
-			if (castsShadows) shadowFactor = CalculatePointShadow(FindShadowForLight(i), fragPos, N, light.Position.xyz);
+			if (castsShadows) shadowFactor = CalculatePointShadow(shadow, fragPos, N, light.Position.xyz);
 			vec3 Le = light.Color.rgb * light.Color.a * shadowFactor;
 			vec3 Hb = normalize(V + b.Ls);
 			float NdotLs = max(dot(N, b.Ls), 0.0);

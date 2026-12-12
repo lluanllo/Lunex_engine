@@ -8,6 +8,7 @@
 
 #include "Renderer/Vulkan/SceneRenderer/Gather/SceneFrameData.h"
 #include "Renderer/Vulkan/SceneRenderer/Shadows/ShadowLayout.h"
+#include "Renderer/Lighting/LightClusters.h"
 
 #include <vector>
 
@@ -25,6 +26,6 @@ namespace Lunex::VulkanScene {
 
 	// `sceneColor`: the refraction source (null: black)
 	void UploadFrame(SceneResources& resources, FrameResources& frame, const FrameUBO& ubo, SceneFrameData& data,
-		LocalShadowLayout& localShadows, std::vector<uint8_t>& vertices2D, VulkanTexture2D* sceneColor);
+		LocalShadowLayout& localShadows, LightClusters& clusters, std::vector<uint8_t>& vertices2D, VulkanTexture2D* sceneColor);
 
 }

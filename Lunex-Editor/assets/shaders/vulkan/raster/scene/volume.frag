@@ -36,7 +36,10 @@ float Density(vec3 p) { return min(exp(-F.VolHeight.y * (p.y - F.VolHeight.x)), 
 // Light arriving at p from the lights (with the phase toward the viewer along rd)
 vec3 LightAt(vec3 p, vec3 rd, float g) {
 	vec3 sum = vec3(0.0);
-	for (int i = 0; i < F.Counts.x; i++) {
+	uint firstLight;
+	int lightCount = ClusterLights(p, firstLight);   // p is on the pixel's view ray: on screen
+	for (int k = 0; k < lightCount; k++) {
+		int i = ClusterLight(firstLight, k);
 		Light l = L[i];
 		int type = int(l.DirType.w);
 		vec3 Ld;

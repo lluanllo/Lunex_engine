@@ -1,5 +1,6 @@
 #include "stpch.h"
 #include "SceneResources.h"
+#include "Renderer/Vulkan/SceneRenderer/Frame/GpuTimer.h"
 
 #include "Log/Log.h"
 
@@ -57,7 +58,7 @@ namespace Lunex::VulkanScene {
 			if (ctx.GetProperties().limits.timestampComputeAndGraphics) {
 				VkQueryPoolCreateInfo query{ VK_STRUCTURE_TYPE_QUERY_POOL_CREATE_INFO };
 				query.queryType = VK_QUERY_TYPE_TIMESTAMP;
-				query.queryCount = 2 * kFramesInFlight * kMaxViews;
+				query.queryCount = kTimerStamps * kFramesInFlight * kMaxViews;   // Frame/GpuTimer
 				vkCreateQueryPool(ctx.GetDevice(), &query, nullptr, &r.Timestamps);
 			}
 			r.QuadIndices = CreateQuadIndices();
@@ -72,8 +73,10 @@ namespace Lunex::VulkanScene {
 	}
 
 	void SceneResources::EnsureLocalShadowAtlas() {
-		if (!LocalShadow)
-			LocalShadow = CreateRef<VulkanTexture2D>(RHI::TextureDesc::RenderTarget(kLocalShadowSize, kLocalShadowSize, RHI::TextureFormat::Depth32F));
+		if (LocalShadow) return;
+		LocalShadow = CreateRef<VulkanTexture2D>(RHI::TextureDesc::RenderTarget(kLocalShadowSize, kLocalShadowSize, RHI::TextureFormat::Depth32F));
+		LocalShadowStatic = CreateRef<VulkanTexture2D>(RHI::TextureDesc::RenderTarget(kLocalShadowSize, kLocalShadowSize, RHI::TextureFormat::Depth32F));
+		LocalShadowTiles.Invalidate();
 	}
 
 	SceneResources& Resources() {

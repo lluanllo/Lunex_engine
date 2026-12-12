@@ -23,6 +23,7 @@ struct ShadowLightData {
 	mat4 ViewProjection[6];
 	vec4 ShadowParams;
 	vec4 ShadowParams2;
+	vec4 FaceRect[6];     // point lights: the tile of each face (uv offset xy, uv scale z, atlas layer w)
 };
 
 layout(std140, binding = 7) uniform ShadowData {
@@ -36,6 +37,8 @@ layout(std140, binding = 7) uniform ShadowData {
 	int u_ShadowFilterMode;
 	float u_ShadowSoftness;
 	ShadowCascadeData u_Cascades[MAX_SHADOW_CASCADES];
+	// Read in place (u_Shadows[i].Field): a local copy of an entry indexed by face or cascade at run time goes
+	// to local memory, per light and pixel (it cost most of the lighting pass)
 	ShadowLightData u_Shadows[MAX_SHADOW_LIGHTS];
 };
 
@@ -63,9 +66,10 @@ float ShadowNoise(vec2 p) {
 // Hard: one hardware-filtered tap (2x2 bilinear compare).
 // Soft: 16-tap Poisson disk rotated per pixel - the random rotation turns the
 // stepped "layers" of a fixed kernel into fine noise that reads as a smooth penumbra.
-float SampleShadowPCF(float layer, vec2 uv, float compareDepth, float radius, float resolution) {
+// The taps stay inside `bounds` (min xy, max xy): a tile does not read its neighbours
+float SampleShadowPCFIn(float layer, vec2 uv, float compareDepth, float radius, float resolution, vec4 bounds) {
 	if (u_ShadowFilterMode == 0 || radius <= 0.0) {
-		return texture(u_ShadowAtlas, vec4(uv, layer, compareDepth));
+		return texture(u_ShadowAtlas, vec4(clamp(uv, bounds.xy, bounds.zw), layer, compareDepth));
 	}
 	float texelSize = 1.0 / resolution;
 	float angle = ShadowNoise(gl_FragCoord.xy) * 6.2831853;
@@ -74,9 +78,13 @@ float SampleShadowPCF(float layer, vec2 uv, float compareDepth, float radius, fl
 	float shadow = 0.0;
 	for (int i = 0; i < 16; i++) {
 		vec2 offset = rot * poissonDisk[i] * radius * texelSize;
-		shadow += texture(u_ShadowAtlas, vec4(uv + offset, layer, compareDepth));
+		shadow += texture(u_ShadowAtlas, vec4(clamp(uv + offset, bounds.xy, bounds.zw), layer, compareDepth));
 	}
 	return shadow / 16.0;
+}
+
+float SampleShadowPCF(float layer, vec2 uv, float compareDepth, float radius, float resolution) {
+	return SampleShadowPCFIn(layer, uv, compareDepth, radius, resolution, vec4(0.0, 0.0, 1.0, 1.0));
 }
 
 // Find the shadow entry owned by the light at 'lightIndex' (ShadowParams2.z = light index)
@@ -99,20 +107,18 @@ vec3 SampleShadowTint(float layer, vec3 projCoords) {
 
 vec3 DirectionalShadowTint(int shadowIndex, vec3 fragPos, vec3 normal, float viewDepth) {
 	if (shadowIndex < 0 || shadowIndex >= u_NumShadowLights || viewDepth > u_MaxShadowDistance) return vec3(1.0);
-	ShadowLightData sd = u_Shadows[shadowIndex];
 	int count = clamp(u_CSMCascadeCount, 1, MAX_SHADOW_CASCADES);
 	int cascade = count - 1;
 	for (int c = 0; c < count; c++) { if (viewDepth < u_Cascades[c].SplitDepth) { cascade = c; break; } }
 	float texelWorld = max(u_Cascades[cascade].TexelWorldSize, 1e-4);
-	vec4 lp = sd.ViewProjection[cascade] * vec4(fragPos + normal * texelWorld * 3.0, 1.0);
-	return SampleShadowTint(sd.ShadowParams.z + float(cascade), lp.xyz / lp.w * 0.5 + 0.5);
+	vec4 lp = u_Shadows[shadowIndex].ViewProjection[cascade] * vec4(fragPos + normal * texelWorld * 3.0, 1.0);
+	return SampleShadowTint(u_Shadows[shadowIndex].ShadowParams.z + float(cascade), lp.xyz / lp.w * 0.5 + 0.5);
 }
 
 vec3 SpotShadowTint(int shadowIndex, vec3 fragPos, vec3 normal) {
 	if (shadowIndex < 0 || shadowIndex >= u_NumShadowLights) return vec3(1.0);
-	ShadowLightData sd = u_Shadows[shadowIndex];
-	vec4 lp = sd.ViewProjection[0] * vec4(fragPos + normal * sd.ShadowParams.y, 1.0);
-	return SampleShadowTint(sd.ShadowParams.z, lp.xyz / lp.w * 0.5 + 0.5);
+	vec4 lp = u_Shadows[shadowIndex].ViewProjection[0] * vec4(fragPos + normal * u_Shadows[shadowIndex].ShadowParams.y, 1.0);
+	return SampleShadowTint(u_Shadows[shadowIndex].ShadowParams.z, lp.xyz / lp.w * 0.5 + 0.5);
 }
 
 int FindShadowForLight(int lightIndex) {
@@ -134,14 +140,14 @@ vec2 ShadowVogelDisk(int i, int n, float phi) {
 // Physical filter (PCSS): what blocks the light on average, then a filter as wide as the sun's disc
 // (u_ShadowSoftness = tan of its angular radius) seen over the gap to the blocker. Sharp at contact,
 // softer the farther the blocker
-float SampleCascadePhysical(ShadowLightData sd, int cascade, vec2 uv, float receiver01, vec3 normal) {
+float SampleCascadePhysical(int s, int cascade, vec2 uv, float receiver01, vec3 normal) {
 	const int kBlockerTaps = 12, kFilterTaps = 16;
 	const float kMaxPenumbraTexels = 24.0, kMaxBlockerDistance = 12.0;
-	float layer = sd.ShadowParams.z + float(cascade);
-	float texel = 1.0 / sd.ShadowParams2.w;
+	float layer = u_Shadows[s].ShadowParams.z + float(cascade);
+	float texel = 1.0 / u_Shadows[s].ShadowParams2.w;
 	float texelWorld = max(u_Cascades[cascade].TexelWorldSize, 1e-4);
 	float depthWorld = max(u_Cascades[cascade].DepthRange, 1e-3);
-	mat4 vp = sd.ViewProjection[cascade];
+	mat4 vp = u_Shadows[s].ViewProjection[cascade];
 	vec3 toLight = -normalize(vec3(vp[0][2], vp[1][2], vp[2][2]));   // depth grows away from the light
 	float NdotL = clamp(dot(normal, toLight), 0.0, 1.0);
 	float slope = min(sqrt(max(1.0 - NdotL * NdotL, 0.0)) / max(NdotL, 0.05), 3.0);
@@ -165,25 +171,24 @@ float SampleCascadePhysical(ShadowLightData sd, int cascade, vec2 uv, float rece
 	return lit / float(kFilterTaps);
 }
 
-float SampleCascade(ShadowLightData sd, int cascade, vec3 fragPos, vec3 normal) {
+float SampleCascade(int s, int cascade, vec3 fragPos, vec3 normal) {
 	float texelWorld = max(u_Cascades[cascade].TexelWorldSize, 1e-4);
-	vec3 biasedPos = fragPos + normal * max(sd.ShadowParams.y, texelWorld * 1.5);
-	vec4 lightSpacePos = sd.ViewProjection[cascade] * vec4(biasedPos, 1.0);
+	vec3 biasedPos = fragPos + normal * max(u_Shadows[s].ShadowParams.y, texelWorld * 1.5);
+	vec4 lightSpacePos = u_Shadows[s].ViewProjection[cascade] * vec4(biasedPos, 1.0);
 	vec3 projCoords = lightSpacePos.xyz / lightSpacePos.w * 0.5 + 0.5;
 	if (projCoords.x < 0.0 || projCoords.x > 1.0 || projCoords.y < 0.0 || projCoords.y > 1.0 || projCoords.z > 1.0)
 		return 1.0;
 
-	float compareDepth = clamp(projCoords.z - sd.ShadowParams.x * 0.25, 0.0, 1.0);
-	if (u_ShadowFilterMode == 2) return SampleCascadePhysical(sd, cascade, projCoords.xy, compareDepth, normal);
+	float compareDepth = clamp(projCoords.z - u_Shadows[s].ShadowParams.x * 0.25, 0.0, 1.0);
+	if (u_ShadowFilterMode == 2) return SampleCascadePhysical(s, cascade, projCoords.xy, compareDepth, normal);
 	float radiusTexels = clamp(u_ShadowSoftness / texelWorld, 1.0, 12.0);
-	return SampleShadowPCF(sd.ShadowParams.z + float(cascade), projCoords.xy, compareDepth, radiusTexels, sd.ShadowParams2.w);
+	return SampleShadowPCF(u_Shadows[s].ShadowParams.z + float(cascade), projCoords.xy, compareDepth, radiusTexels, u_Shadows[s].ShadowParams2.w);
 }
 
 float CalculateDirectionalShadowAtDepth(int shadowIndex, vec3 fragPos, vec3 normal, float viewDepth) {
 	if (shadowIndex < 0 || shadowIndex >= u_NumShadowLights) return 1.0;
 	if (viewDepth > u_MaxShadowDistance) return 1.0;
 
-	ShadowLightData sd = u_Shadows[shadowIndex];
 	int count = clamp(u_CSMCascadeCount, 1, MAX_SHADOW_CASCADES);
 
 	int cascade = count - 1;
@@ -191,7 +196,7 @@ float CalculateDirectionalShadowAtDepth(int shadowIndex, vec3 fragPos, vec3 norm
 		if (viewDepth < u_Cascades[c].SplitDepth) { cascade = c; break; }
 	}
 
-	float shadow = SampleCascade(sd, cascade, fragPos, normal);
+	float shadow = SampleCascade(shadowIndex, cascade, fragPos, normal);
 
 	// Blend into the next cascade over the last 15% of this one (no visible seam)
 	if (cascade < count - 1) {
@@ -199,7 +204,7 @@ float CalculateDirectionalShadowAtDepth(int shadowIndex, vec3 fragPos, vec3 norm
 		float end = u_Cascades[cascade].SplitDepth;
 		float blendStart = mix(start, end, 0.85);
 		float t = clamp((viewDepth - blendStart) / max(end - blendStart, 1e-4), 0.0, 1.0);
-		if (t > 0.0) shadow = mix(shadow, SampleCascade(sd, cascade + 1, fragPos, normal), t);
+		if (t > 0.0) shadow = mix(shadow, SampleCascade(shadowIndex, cascade + 1, fragPos, normal), t);
 	}
 
 	// Fade out towards the max shadow distance instead of cutting off
@@ -214,15 +219,14 @@ float CalculateDirectionalShadowAtDepth(int shadowIndex, vec3 fragPos, vec3 norm
 float CalculateSpotShadow(int shadowIndex, vec3 fragPos, vec3 normal) {
 	if (shadowIndex < 0 || shadowIndex >= u_NumShadowLights) return 1.0;
 	
-	ShadowLightData sd = u_Shadows[shadowIndex];
-	float layer = sd.ShadowParams.z;
-	float bias = sd.ShadowParams.x;
-	float normalBias = sd.ShadowParams.y;
-	float pcfRadius = sd.ShadowParams2.y;
-	float resolution = sd.ShadowParams2.w;
+	float layer = u_Shadows[shadowIndex].ShadowParams.z;
+	float bias = u_Shadows[shadowIndex].ShadowParams.x;
+	float normalBias = u_Shadows[shadowIndex].ShadowParams.y;
+	float pcfRadius = u_Shadows[shadowIndex].ShadowParams2.y;
+	float resolution = u_Shadows[shadowIndex].ShadowParams2.w;
 	
 	vec3 biasedPos = fragPos + normal * normalBias;
-	vec4 lightSpacePos = sd.ViewProjection[0] * vec4(biasedPos, 1.0);
+	vec4 lightSpacePos = u_Shadows[shadowIndex].ViewProjection[0] * vec4(biasedPos, 1.0);
 	vec3 projCoords = lightSpacePos.xyz / lightSpacePos.w;
 	projCoords = projCoords * 0.5 + 0.5;
 	
@@ -239,12 +243,10 @@ float CalculateSpotShadow(int shadowIndex, vec3 fragPos, vec3 normal) {
 float CalculatePointShadow(int shadowIndex, vec3 fragPos, vec3 normal, vec3 lightPos) {
 	if (shadowIndex < 0 || shadowIndex >= u_NumShadowLights) return 1.0;
 	
-	ShadowLightData sd = u_Shadows[shadowIndex];
-	float firstLayer = sd.ShadowParams.z;
-	float bias = sd.ShadowParams.x;
-	float normalBias = sd.ShadowParams.y;
-	float lightRange = sd.ShadowParams2.x;
-	float resolution = sd.ShadowParams2.w;
+	float bias = u_Shadows[shadowIndex].ShadowParams.x;
+	float normalBias = u_Shadows[shadowIndex].ShadowParams.y;
+	float lightRange = u_Shadows[shadowIndex].ShadowParams2.x;
+	float resolution = u_Shadows[shadowIndex].ShadowParams2.w;
 	
 	vec3 fragToLight = fragPos - lightPos;
 	float currentDist = length(fragToLight);
@@ -267,7 +269,7 @@ float CalculatePointShadow(int shadowIndex, vec3 fragPos, vec3 normal, vec3 ligh
 	}
 	
 	// Project onto the selected face
-	vec4 lightSpacePos = sd.ViewProjection[face] * vec4(biasedFrag, 1.0);
+	vec4 lightSpacePos = u_Shadows[shadowIndex].ViewProjection[face] * vec4(biasedFrag, 1.0);
 	vec3 projCoords = lightSpacePos.xyz / lightSpacePos.w;
 	projCoords = projCoords * 0.5 + 0.5;
 	
@@ -278,7 +280,11 @@ float CalculatePointShadow(int shadowIndex, vec3 fragPos, vec3 normal, vec3 ligh
 	float adaptiveBias = bias * mix(0.2, 1.5, currentDist / lightRange);
 	float compareDepth = clamp(normalizedDist - adaptiveBias, 0.0, 1.0);
 	
-	float layer = firstLayer + float(face);
+	// The face's tile of the atlas (half a texel in from its edges: the bilinear compare reads 2x2)
+	vec4 rect = u_Shadows[shadowIndex].FaceRect[face];
+	vec2 uv = rect.xy + projCoords.xy * rect.z;
+	float inset = 0.5 / resolution;
+	vec4 bounds = vec4(rect.xy + inset, rect.xy + rect.z - inset);
 	float pointPCFRadius = max(0.5, 1.0 * (1.0 - currentDist / lightRange));
-	return SampleShadowPCF(layer, projCoords.xy, compareDepth, pointPCFRadius, resolution);
+	return SampleShadowPCFIn(rect.w, uv, compareDepth, pointPCFRadius, resolution, bounds);
 }

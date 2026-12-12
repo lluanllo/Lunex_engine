@@ -227,7 +227,10 @@ vec3 Shade(vec3 P, vec3 N, vec3 V, vec3 albedo, vec3 F0, float metallic, float r
 	vec3 Lo = vec3(0.0);
 	gSunShadow = 1.0;
 	vec3 energy = SpecularEnergy(F0, roughness, NdotV);
-	for (int i = 0; i < F.Counts.x; i++) {
+	uint firstLight;
+	int lightCount = ClusterLights(P, firstLight);
+	for (int k = 0; k < lightCount; k++) {
+		int i = ClusterLight(firstLight, k);
 		Light l = L[i];
 		int type = int(l.DirType.w);
 		vec3 Ld;

@@ -21,6 +21,37 @@ layout(std430, binding = 3) buffer Lights {
 	LightData u_Lights[];
 };
 
+// Lights that can reach each cluster of the view (Renderer/Lighting/LightClusters, LightClusterBuffer):
+// the camera they were built with, then per cluster (first, count), then light indices
+layout(std430, binding = 5) readonly buffer LightClusterData {
+	mat4 u_ClusterViewProj;
+	mat4 u_ClusterView;
+	vec4 u_ClusterGrid;    // cols, rows, slices, w 1 = in use
+	vec4 u_ClusterDepth;   // x near, y slices / log(far / near)
+	uint u_ClusterLights[];
+};
+const uint kAllLights = 0xffffffffu;
+
+// The lights that can reach P: ClusterLight(first, k) for k < the count returned
+int ClusterLights(vec3 P, out uint first) {
+	first = kAllLights;
+	int all = min(u_NumLights, MAX_LIGHTS);
+	if (u_ClusterGrid.w < 0.5) return all;
+	vec4 clip = u_ClusterViewProj * vec4(P, 1.0);
+	if (clip.w <= 1e-6) return all;
+	ivec2 grid = ivec2(u_ClusterGrid.xy);
+	ivec2 tile = clamp(ivec2(floor((clip.xy / clip.w * 0.5 + 0.5) * u_ClusterGrid.xy)), ivec2(0), grid - 1);
+	int slice = 0;
+	if (u_ClusterGrid.z > 1.5) {
+		float z = -(u_ClusterView * vec4(P, 1.0)).z;
+		slice = clamp(int(floor(log(max(z, u_ClusterDepth.x) / u_ClusterDepth.x) * u_ClusterDepth.y)), 0, int(u_ClusterGrid.z) - 1);
+	}
+	uint cluster = uint((slice * grid.y + tile.y) * grid.x + tile.x);
+	first = u_ClusterLights[2u * cluster];
+	return int(u_ClusterLights[2u * cluster + 1u]);
+}
+int ClusterLight(uint first, int k) { return first == kAllLights ? k : int(u_ClusterLights[first + uint(k)]); }
+
 // Box area light (emissive meshes). E: irradiance per unit radiance at P (horizon aware); specular through
 // the representative point on the box nearest to the reflection ray (GGX widened to the light's size)
 struct BoxLight { vec3 L; vec3 Ls; float E; float Spec; float SpecRough; float Size; float Distance; };

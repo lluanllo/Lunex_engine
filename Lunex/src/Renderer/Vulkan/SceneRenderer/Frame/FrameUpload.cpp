@@ -13,8 +13,9 @@
 namespace Lunex::VulkanScene {
 
 	namespace {
-		void PadLists(SceneFrameData& data, LocalShadowLayout& localShadows, std::vector<uint8_t>& vertices2D) {
+		void PadLists(SceneFrameData& data, LocalShadowLayout& localShadows, LightClusters& clusters, std::vector<uint8_t>& vertices2D) {
 			if (localShadows.Tiles.empty()) localShadows.Tiles.push_back({ glm::mat4(1.0f), glm::vec4(0.0f) });
+			if (clusters.Data.empty()) clusters.Data.resize(2, 0);
 			if (data.Bones.empty()) data.Bones.push_back(glm::mat4(1.0f));
 			if (data.Lights.empty()) data.Lights.push_back({});
 			data.GraphParams.resize(data.GraphParams.size() + MaterialGraph::kMaxGraphParams * sizeof(glm::vec4));   // tail: whole binding range valid
@@ -52,13 +53,14 @@ namespace Lunex::VulkanScene {
 			VkDescriptorBufferInfo localBuf{ fr.LocalShadows.Buf.Handle, 0, VK_WHOLE_SIZE };
 			VulkanTexture2D* localTex = r.LocalShadow ? r.LocalShadow.get() : r.Shadow.get();   // placeholder until a light needs it
 			VkDescriptorImageInfo localInfo{ shadowSampler, localTex->GetView(), VK_IMAGE_LAYOUT_DEPTH_STENCIL_READ_ONLY_OPTIMAL };
+			VkDescriptorBufferInfo clusterBuf{ fr.LightClusters.Buf.Handle, 0, VK_WHOLE_SIZE };
 			auto buffer = [](VkDescriptorSet set, uint32_t binding, VkDescriptorType type, const VkDescriptorBufferInfo* info) {
 				return VkWriteDescriptorSet{ VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, nullptr, set, binding, 0, 1, type, nullptr, info, nullptr };
 			};
 			auto image = [](VkDescriptorSet set, uint32_t binding, const VkDescriptorImageInfo* info) {
 				return VkWriteDescriptorSet{ VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, nullptr, set, binding, 0, 1, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, info, nullptr, nullptr };
 			};
-			const VkWriteDescriptorSet writes[11] = {
+			const VkWriteDescriptorSet writes[12] = {
 				buffer(fr.Set0, 0, VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, &bufs[0]),
 				buffer(fr.Set0, 1, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, &bufs[1]),
 				buffer(fr.Set0, 2, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, &bufs[2]),
@@ -70,8 +72,9 @@ namespace Lunex::VulkanScene {
 				buffer(fr.Set0, 7, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, &localBuf),
 				image(fr.Set0, 8, &localInfo),
 				image(fr.Set0, 9, &shadowDepthInfo),
+				buffer(fr.Set0, 10, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, &clusterBuf),
 			};
-			vkUpdateDescriptorSets(dev, 11, writes, 0, nullptr);
+			vkUpdateDescriptorSets(dev, 12, writes, 0, nullptr);
 		}
 	}
 
@@ -115,8 +118,8 @@ namespace Lunex::VulkanScene {
 	}
 
 	void UploadFrame(SceneResources& r, FrameResources& fr, const FrameUBO& ubo, SceneFrameData& data,
-		LocalShadowLayout& localShadows, std::vector<uint8_t>& vertices2D, VulkanTexture2D* sceneColor) {
-		PadLists(data, localShadows, vertices2D);
+		LocalShadowLayout& localShadows, LightClusters& clusters, std::vector<uint8_t>& vertices2D, VulkanTexture2D* sceneColor) {
+		PadLists(data, localShadows, clusters, vertices2D);
 		const VkBufferUsageFlags addressable = VulkanContext::Get().HasRayTracing()
 			? VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT | VK_BUFFER_USAGE_TRANSFER_SRC_BIT : VK_BUFFER_USAGE_STORAGE_BUFFER_BIT;
 		fr.Frame.Ensure(sizeof(FrameUBO), VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT);
@@ -127,6 +130,8 @@ namespace Lunex::VulkanScene {
 		fr.Vertices2D.Ensure(vertices2D.size(), VK_BUFFER_USAGE_VERTEX_BUFFER_BIT);
 		fr.LocalShadows.Ensure(localShadows.Tiles.size() * sizeof(GPULocalShadow), VK_BUFFER_USAGE_STORAGE_BUFFER_BIT);
 		std::memcpy(fr.LocalShadows.Buf.Memory.Mapped, localShadows.Tiles.data(), localShadows.Tiles.size() * sizeof(GPULocalShadow));
+		fr.LightClusters.Ensure(clusters.Data.size() * sizeof(uint32_t), VK_BUFFER_USAGE_STORAGE_BUFFER_BIT);
+		std::memcpy(fr.LightClusters.Buf.Memory.Mapped, clusters.Data.data(), clusters.Data.size() * sizeof(uint32_t));
 		std::memcpy(fr.Frame.Buf.Memory.Mapped, &ubo, sizeof(ubo));
 		std::memcpy(fr.Lights.Buf.Memory.Mapped, data.Lights.data(), data.Lights.size() * sizeof(GPULight));
 		std::memcpy(fr.Bones.Buf.Memory.Mapped, data.Bones.data(), data.Bones.size() * sizeof(glm::mat4));

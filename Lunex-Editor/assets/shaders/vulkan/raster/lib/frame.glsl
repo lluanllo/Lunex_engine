@@ -24,6 +24,8 @@ layout(set = 0, binding = 0) uniform FrameData {
 	vec4 VolHeight;    // x full density below it, y falloff above it (per unit)
 	vec4 EnvSH[9];      // diffuse light of the environment (Renderer/Lighting/IrradianceSH), lib/shading.glsl EnvIrradiance
 	vec4 ContactShadow; // x length (world, 0 = off), y thickness, z strength (lib/contact_shadow.glsl)
+	vec4 Clusters;      // lights per cluster of the view: cols, rows, slices, w 1 = in use (ClusterLights)
+	vec4 ClusterDepth;  // x near, y slices / log(far / near)
 } F;
 struct Light { vec4 PosRange; vec4 DirType; vec4 Color; vec4 Cone; vec4 Axis; };   // area: DirType.xyz / Axis.xyz = box half axes X / Y, Cone.x = half Z
 layout(set = 0, binding = 1, std430) readonly buffer Lights { Light L[]; };
@@ -34,6 +36,27 @@ layout(set = 0, binding = 9) uniform sampler2D uShadowDepth;   // the same atlas
 struct LocalShadow { mat4 VP; vec4 Rect; };   // Rect: atlas uv offset (xy) and size (zw)
 layout(set = 0, binding = 7, std430) readonly buffer LocalShadows { LocalShadow LS[]; };
 layout(set = 0, binding = 8) uniform sampler2DShadow uLocalShadow;
+// Lights that can reach each cluster of the view (Renderer/Lighting/LightClusters): per cluster (first, count), then light indices
+layout(set = 0, binding = 10, std430) readonly buffer LightClusterData { uint LC[]; };
+const uint kAllLights = 0xffffffffu;
+// The lights that can reach P (a point on screen): ClusterLight(first, k) for k < the count returned
+int ClusterLights(vec3 P, out uint first) {
+	first = kAllLights;
+	if (F.Clusters.w < 0.5) return F.Counts.x;
+	vec4 clip = F.ViewProj * vec4(P, 1.0);
+	if (clip.w <= 1e-6) return F.Counts.x;
+	ivec2 grid = ivec2(F.Clusters.xy);
+	ivec2 tile = clamp(ivec2(floor((clip.xy / clip.w * 0.5 + 0.5) * F.Clusters.xy)), ivec2(0), grid - 1);
+	int slice = 0;
+	if (F.Clusters.z > 1.5) {
+		float z = -(F.View * vec4(P, 1.0)).z;
+		slice = clamp(int(floor(log(max(z, F.ClusterDepth.x) / F.ClusterDepth.x) * F.ClusterDepth.y)), 0, int(F.Clusters.z) - 1);
+	}
+	uint cluster = uint((slice * grid.y + tile.y) * grid.x + tile.x);
+	first = LC[2u * cluster];
+	return int(LC[2u * cluster + 1u]);
+}
+int ClusterLight(uint first, int k) { return first == kAllLights ? k : int(LC[first + uint(k)]); }
 // Surface to viewer (orthographic cameras: the same direction everywhere)
 vec3 ViewDir(vec3 p) { return F.Proj[3][3] > 0.5 ? normalize(vec3(F.View[0][2], F.View[1][2], F.View[2][2])) : normalize(F.CamPos.xyz - p); }
 const float PI = 3.14159265359;

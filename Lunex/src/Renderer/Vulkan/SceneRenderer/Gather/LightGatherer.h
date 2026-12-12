@@ -8,6 +8,7 @@
  */
 
 #include "Renderer/Vulkan/SceneRenderer/Gather/SceneFrameData.h"
+#include "Renderer/Lighting/LightClusters.h"
 
 namespace Lunex {
 	class Scene;
@@ -23,5 +24,8 @@ namespace Lunex::VulkanScene {
 
 	// `pathTrace`: also fills what the path tracer needs (shadow flags, bulb radius, emission per entity)
 	void GatherLights(Scene& scene, const VulkanRenderView& view, bool pathTrace, const EmissiveLightSettings& emissive, SceneFrameData& data);
+
+	// How far each light reaches (for BuildLightClusters): directional ones everywhere, the rest their range
+	std::vector<LightReach> LightReaches(const std::vector<GPULight>& lights);
 
 }

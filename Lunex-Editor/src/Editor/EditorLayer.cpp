@@ -249,6 +249,12 @@ namespace Lunex {
 		};
 		connect(m_Benchmark);
 		connect(m_Soak);
+		// OpenGL: the benchmark draws through the editor camera, so Play is simulated, and it takes the finished image
+		m_Benchmark.OnSimulate = [this] { m_Scenes.Simulate(); };
+		m_Benchmark.OnCaptureView = [this](const std::filesystem::path& path) {
+			if (auto* fb = m_Framebuffer->GetRHIFramebuffer())
+				if (Ref<RHI::RHITexture2D> color = fb->GetColorAttachment(0)) RenderBenchmark::WriteImage(path, *color);
+		};
 	}
 
 	// ============================================================================
@@ -278,6 +284,7 @@ namespace Lunex {
 
 	void EditorLayer::ResizeViewport() {
 		m_ViewportSize = m_ViewportPanel.GetViewportSize();
+		if (!IsVulkan()) m_Benchmark.OverrideViewportSize(m_ViewportSize);   // (Vulkan: its view is overridden)
 		const uint32_t width = static_cast<uint32_t>(m_ViewportSize.x);
 		const uint32_t height = static_cast<uint32_t>(m_ViewportSize.y);
 		m_Scenes.SetViewportSize(width, height);
@@ -297,6 +304,10 @@ namespace Lunex {
 		if (!m_Scenes.IsPlaying()) {
 			m_EditorCamera.SetAllowFlyCamera(m_ViewportPanel.IsViewportHovered() && !m_ViewportPanel.IsTransforming());
 			m_EditorCamera.OnUpdate(ts);
+		}
+		if (!IsVulkan()) {   // OpenGL draws through the editor camera
+			m_Benchmark.Animate(*m_Scenes.Active());
+			m_Benchmark.OverrideCamera(m_EditorCamera);
 		}
 		if (m_Scenes.IsEditing()) m_AnimationEditorPanel.OnUpdate(ts.GetSeconds());   // the edited pose, before skinning
 		{
@@ -324,6 +335,7 @@ namespace Lunex {
 		// OpenGL: drawn over the finished image (after reading the entity IDs under the mouse)
 		if (!IsVulkan()) RenderOverlays();
 		m_Framebuffer->Unbind();
+		if (!IsVulkan()) m_Benchmark.EndFrame();
 	}
 
 	void EditorLayer::RenderVulkanScene(Scene& scene, const std::optional<glm::ivec2>& mouse, const std::optional<glm::ivec4>& boxRequest) {

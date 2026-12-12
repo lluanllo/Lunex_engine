@@ -94,6 +94,7 @@ namespace Lunex {
 		glm::mat4 ViewProjection[6];   // 384 bytes (6 × 64)
 		glm::vec4 ShadowParams;        // x=bias, y=normalBias, z=firstAtlasLayer, w=shadowType
 		glm::vec4 ShadowParams2;       // x=lightRange, y=pcfRadius, z=numFaces, w=resolution
+		glm::vec4 FaceRect[6];         // point lights: the tile of each face (uv offset xy, uv scale z, atlas layer w)
 	};
 
 	/**
@@ -142,6 +143,11 @@ namespace Lunex {
 		float CascadeSplitDepths[MAX_SHADOW_CASCADES] = { 0.0f };
 		float CascadeTexelSizes[MAX_SHADOW_CASCADES] = { 0.0f };
 		float CascadeDepthRanges[MAX_SHADOW_CASCADES] = { 0.0f };
+
+		// Point lights: each face is a tile of an atlas layer (uv offset xy, uv scale z, layer w), drawn
+		// only while it reaches into the view
+		glm::vec4 FaceRect[6];
+		bool FaceVisible[6] = { true, true, true, true, true, true };
 
 		// Light properties needed for rendering
 		glm::vec3 Position;

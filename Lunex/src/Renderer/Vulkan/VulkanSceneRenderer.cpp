@@ -5,6 +5,7 @@
 #include "Renderer/Vulkan/SceneRenderer/Resources/SceneResources.h"
 #include "Renderer/Vulkan/SceneRenderer/Gather/LightGatherer.h"
 #include "Renderer/Vulkan/SceneRenderer/Gather/DrawGatherer.h"
+#include "Renderer/Lighting/LightClusters.h"
 #include "Renderer/Vulkan/SceneRenderer/Shadows/ShadowLayout.h"
 #include "Renderer/Vulkan/SceneRenderer/Frame/FrameUpload.h"
 #include "Renderer/Vulkan/SceneRenderer/Frame/Batches2D.h"
@@ -66,7 +67,7 @@ namespace Lunex {
 
 		// ---- Results of the previous use of this slot ----
 		GpuTimer timer(r, fr, view.ViewID);
-		stats.GpuMs = timer.ReadPrevious();
+		stats.GpuMs = timer.ReadPrevious(stats.PassMs);
 		const PickResults picks{ &m_PickedEntity, &m_PickedRegion, &m_PickedRegionReady };
 		CollectPicks(fr, mainView, picks);
 
@@ -113,20 +114,29 @@ namespace Lunex {
 		const bool temporalAA = view.PostProcess && PostProcessRenderer::GetConfig().AntiAliasing == 2 && !pathTrace && view.ViewID < kPreviewFirstView;
 		const glm::vec2 jitter = temporalAA || res.Dlss ? TemporalJitter(r.FrameCounter, res.Width, res.Height, res.JitterPhases) : glm::vec2(0.0f);
 		ubo.Jitter = glm::vec4(jitter, 0.0f, 0.0f);
+		LightClusters clusters = BuildLightClusters(LightReaches(data.Lights), view.View, view.Projection);
+		ubo.Clusters = clusters.Grid;
+		ubo.ClusterDepth = clusters.Depth;
 		LocalShadowLayout localShadows;
+		LocalShadowWork localWork;
 		if (!data.LocalCandidates.empty() && !data.Casters.empty()) {
-			localShadows = LayoutLocalShadows(data.Lights, data.LocalCandidates);
-			if (!localShadows.Tiles.empty()) r.EnsureLocalShadowAtlas();
+			localShadows = LayoutLocalShadows(data.Lights, data.LocalCandidates, frustum);
+			if (!localShadows.Tiles.empty()) {
+				r.EnsureLocalShadowAtlas();
+				localWork = r.LocalShadowTiles.Plan(localShadows, data.Casters);
+			}
 		}
 		VulkanTexture2D* sceneColor = data.Transparent.empty() ? nullptr : vt.GetSceneColor().get();
-		UploadFrame(r, fr, ubo, data, localShadows, batches2D.Vertices, sceneColor);
+		UploadFrame(r, fr, ubo, data, localShadows, clusters, batches2D.Vertices, sceneColor);
 
 		// ---- Record ----
 		VkCommandBuffer cmd = ctx.GetCommandBuffer();
 		timer.Begin(cmd);
 		PassContext pc{ cmd, r, vt, fr, view, stats };
 		Passes::SunShadow(pc, data.Casters, sun, sunShadow);
-		Passes::LocalShadows(pc, data.Casters, localShadows);
+		timer.Mark(cmd, RasterPass::SunShadow);
+		Passes::LocalShadows(pc, data.Casters, localShadows, localWork);
+		timer.Mark(cmd, RasterPass::LocalShadows);
 
 		// Lighting by rays: fills the HDR image, the entities and the depth
 		const bool tracedView = pathTrace && TraceView(cmd, tracer, view, data, stats.Lights, fr, ubo, r.Environment);
@@ -136,21 +146,28 @@ namespace Lunex {
 			traced = { tracer.GetColor(view.ViewID), tracer.GetAux(view.ViewID), tracer.GetTracedSize(view.ViewID) };
 		}
 		if (tracedView) Passes::PresentTraced(pc, traced);
-		else {
-			Passes::GBuffer(pc, data, pathTrace);
-			Passes::AmbientOcclusion(pc);
-			Passes::Lighting(pc);
-		}
+		else Passes::GBuffer(pc, data, pathTrace);
+		timer.Mark(cmd, RasterPass::Scene);
+		if (!tracedView) Passes::AmbientOcclusion(pc);
+		timer.Mark(cmd, RasterPass::Occlusion);
+		if (!tracedView) Passes::Lighting(pc);
+		timer.Mark(cmd, RasterPass::Lighting);
 		Passes::ScreenSpaceGI(pc, viewProj, pathTrace);
 		Passes::ScreenSpaceReflections(pc, pathTrace);
+		timer.Mark(cmd, RasterPass::ScreenSpace);
 		Passes::Volume(pc, pathTrace);
+		timer.Mark(cmd, RasterPass::Volume);
 		Passes::Transparent(pc, data.Transparent, batches2D);
+		timer.Mark(cmd, RasterPass::Transparent);
 		Passes::TemporalAA(pc, viewProj, prevViewProj, temporalAA);
 		Passes::Upscale(pc, viewProj, prevViewProj, res, jitter);
+		timer.Mark(cmd, RasterPass::AntiAliasing);
 		Passes::GodRays(pc, data, viewProj);
 		Passes::DepthOfField(pc, tracedView && tracer.LensResolved(view.ViewID));
 		Passes::MotionBlur(pc, viewProj, prevViewProj, !pathTrace);
+		timer.Mark(cmd, RasterPass::Effects);
 		const Passes::BloomResult bloom = Passes::Bloom(pc);
+		timer.Mark(cmd, RasterPass::Bloom);
 		const bool outline = Passes::SelectionMask(pc, data);
 		Passes::Composite(pc, bloom, data, outline, batches2D);
 
@@ -169,7 +186,8 @@ namespace Lunex {
 		vt.Output->Transition(cmd, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
 		vt.Entity->Transition(cmd, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
 		vt.Depth->Transition(cmd, VK_IMAGE_LAYOUT_DEPTH_STENCIL_READ_ONLY_OPTIMAL);
-		timer.End(cmd);
+		timer.Mark(cmd, RasterPass::Composite);
+		timer.End();
 		if (view.Draw2D) m_2DBatches.clear();
 
 		// Free geometry nobody drew for a while
@@ -252,6 +270,9 @@ namespace Lunex {
 	void VulkanSceneRenderer::Clear2D() { m_2DBatches.clear(); }
 
 	void VulkanSceneRenderer::ResetPathTracer() { VulkanPathTracer::Get().ResetAll(); }
+	static_assert(VulkanSceneRenderer::Statistics::kPassGroups == kRasterPassCount, "Statistics::PassMs has one entry per RasterPass");
+	const char* VulkanSceneRenderer::PassName(uint32_t group) { return group < kRasterPassCount ? RasterPassName(static_cast<RasterPass>(group)) : ""; }
+
 	void VulkanSceneRenderer::CapturePathTracer(const std::string& path) { VulkanPathTracer::Get().CaptureNext(path); }
 
 }

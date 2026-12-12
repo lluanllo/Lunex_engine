@@ -34,6 +34,9 @@ namespace Lunex {
 		float GetDistance() const { return m_Distance; }
 		void SetDistance(float distance) { m_Distance = distance; }
 		
+		// ========== LENS ==========
+		void SetFieldOfView(float degrees) { m_FOV = degrees; UpdateProjection(); }
+
 		// ========== CLIP PLANES ==========
 		float GetNearClip() const { return m_NearClip; }
 		float GetFarClip() const { return m_FarClip; }

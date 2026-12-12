@@ -36,9 +36,10 @@ namespace Lunex::VulkanScene {
 	}
 
 	void ScenePipelines::CreateLayouts() {
-		// Set 0: frame UBO, lights, bones, materials, environment, sun shadow, scene color, local shadows, sun shadow depths
+		// Set 0: frame UBO, lights, bones, materials, environment, sun shadow, scene color, local shadows, sun shadow depths,
+		// lights per cluster
 		const VkShaderStageFlags vf = VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT;
-		const VkDescriptorSetLayoutBinding b0[10] = {
+		const VkDescriptorSetLayoutBinding b0[11] = {
 			{ 0, VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, 1, vf, nullptr },
 			{ 1, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 1, VK_SHADER_STAGE_FRAGMENT_BIT, nullptr },
 			{ 2, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 1, VK_SHADER_STAGE_VERTEX_BIT, nullptr },   // bones
@@ -49,8 +50,9 @@ namespace Lunex::VulkanScene {
 			{ 7, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 1, vf, nullptr },   // local shadow tiles
 			{ 8, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 1, VK_SHADER_STAGE_FRAGMENT_BIT, nullptr },
 			{ 9, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 1, VK_SHADER_STAGE_FRAGMENT_BIT, nullptr },
+			{ 10, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 1, VK_SHADER_STAGE_FRAGMENT_BIT, nullptr },
 		};
-		Set0Layout = CreateSetLayout(b0, 10);
+		Set0Layout = CreateSetLayout(b0, 11);
 		// Set 1: material textures (classic maps 0-6, graph images 0-11)
 		Set1Layout = SamplerSetLayout(kMaterialTextures, false);
 		// Set 2: graph parameters (dynamic offset per draw)

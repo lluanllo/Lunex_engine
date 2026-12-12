@@ -9,6 +9,7 @@
 #include "Renderer/GridRenderer.h"
 #include "Renderer/SkyboxRenderer.h"
 #include "Renderer/Shadows/ShadowSystem.h"
+#include "Renderer/Lighting/LightClusterBuffer.h"
 #include "Scene/Components.h"
 #include "Scene/Entity.h"
 #include "Scene/Lighting/LightTypes.h"
@@ -21,6 +22,17 @@
 #include <glm/gtx/quaternion.hpp>
 
 namespace Lunex {
+	namespace {
+		// How far a light of the lights storage buffer shines (an inactive one: nowhere)
+		LightReach ReachOf(const LightData& light) {
+			if (light.Color.a <= 0.0f) return LightReach::None();
+			const auto type = static_cast<LightType>(static_cast<int>(light.Position.w + 0.5f));
+			const float range = light.Direction.w;
+			if (type == LightType::Directional || range <= 0.0f) return LightReach::All();
+			return LightReach::Sphere(glm::vec3(light.Position), range);
+		}
+	}
+
 	struct Renderer3DData {
 		struct CameraData {
 			glm::mat4 ViewProjection;
@@ -115,6 +127,9 @@ namespace Lunex {
 		Ref<UniformBuffer> MaterialUniformBuffer;
 		Ref<UniformBuffer> IBLUniformBuffer;
 		Ref<StorageBuffer> LightsStorageBuffer;
+		// Lights of each cluster of the view: built in BeginScene, from the reach of the uploaded lights
+		std::vector<LightReach> LightReaches;
+		LightClusterBuffer LightClusters;
 
 		Ref<Shader> MeshShader;
 
@@ -149,6 +164,7 @@ namespace Lunex {
 			reinterpret_cast<Renderer3DData::LightsStorageData*>(s_Data.LightsBufferData.data());
 		header->NumLights = 0;
 		s_Data.LightsStorageBuffer->SetData(s_Data.LightsBufferData.data(), lightsBufferSize);
+		s_Data.LightClusters.Disable();
 
 		s_Data.IBLBuffer.UseIBL = 0;
 		s_Data.IBLBuffer.Intensity = 1.0f;
@@ -175,6 +191,7 @@ namespace Lunex {
 		s_Data.CameraBuffer.ViewPos = glm::vec3(0.0f);
 		s_Data.CameraPosition = glm::vec3(0.0f);
 		s_Data.CameraUniformBuffer->SetData(&s_Data.CameraBuffer, sizeof(Renderer3DData::CameraData));
+		s_Data.LightClusters.Disable();
 
 		auto globalEnv = SkyboxRenderer::GetGlobalEnvironment();
 		if (globalEnv && globalEnv->IsLoaded()) {
@@ -194,6 +211,7 @@ namespace Lunex {
 		s_Data.CameraBuffer.ViewPos = glm::vec3(transform[3]);
 		s_Data.CameraPosition = glm::vec3(transform[3]);
 		s_Data.CameraUniformBuffer->SetData(&s_Data.CameraBuffer, sizeof(Renderer3DData::CameraData));
+		s_Data.LightClusters.Upload(s_Data.LightReaches, viewMatrix, camera.GetProjection());
 
 		auto globalEnv = SkyboxRenderer::GetGlobalEnvironment();
 		if (globalEnv && globalEnv->IsLoaded()) {
@@ -215,6 +233,7 @@ namespace Lunex {
 		s_Data.CameraBuffer.ViewPos = camera.GetPosition();
 		s_Data.CameraPosition = camera.GetPosition();
 		s_Data.CameraUniformBuffer->SetData(&s_Data.CameraBuffer, sizeof(Renderer3DData::CameraData));
+		s_Data.LightClusters.Upload(s_Data.LightReaches, camera.GetViewMatrix(), camera.GetProjection());
 
 		auto globalEnv = SkyboxRenderer::GetGlobalEnvironment();
 		if (globalEnv && globalEnv->IsLoaded()) {
@@ -289,13 +308,17 @@ namespace Lunex {
 			s_Data.LightsBufferData.data() + sizeof(Renderer3DData::LightsStorageData)
 			);
 
+		s_Data.LightReaches.resize(lightCount);
 		for (int i = 0; i < lightCount; i++) {
 			const auto& light = lights[i];
 			lightsArray[i] = light.Properties.ToGPUData(light.WorldPosition, light.WorldDirection);
 			if (!light.IsActive) {
 				lightsArray[i].Color.a = 0.0f; // keep slot (index stability), contribute nothing
 			}
+			s_Data.LightReaches[i] = ReachOf(lightsArray[i]);
 		}
+		// The clusters held the previous lights: BeginScene builds them again for this camera
+		s_Data.LightClusters.Disable();
 
 		s_Data.CurrentLightCount = lightCount;
 
