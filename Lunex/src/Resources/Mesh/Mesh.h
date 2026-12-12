@@ -75,6 +75,9 @@ namespace Lunex {
 		// Meshes rewritten every frame (cloth). Vertex / index counts stay the same
 		void SetDynamic() { m_Dynamic = true; }
 		bool IsDynamic() const { return m_Dynamic; }
+		// Never the same for two meshes, even when one takes the memory of another that was freed:
+		// what caches of GPU copies are keyed by
+		uint64_t GetUniqueID() const { return m_UniqueID; }
 		void UpdateVertices(std::vector<Vertex>&& vertices);
 		void UpdateIndices(std::vector<uint32_t>&& indices);
 		uint64_t GetVertexVersion() const { return m_VertexVersion; }
@@ -95,6 +98,9 @@ namespace Lunex {
 		void SetupMesh();
 
 	private:
+		static uint64_t NextUniqueID();
+
+		uint64_t m_UniqueID = NextUniqueID();
 		std::vector<Vertex> m_Vertices;
 		std::vector<uint32_t> m_Indices;
 		std::vector<MeshTexture> m_Textures;

@@ -44,8 +44,25 @@ namespace Lunex::Geo::ModelConversion {
 		}
 	}
 
-	ModelResult ToModel(const GeometrySet& geometry) {
+	ModelResult ToModel(const GeometrySet& geometry) { return CreateModel(BuildModelData(geometry)); }
+
+	ModelResult CreateModel(ModelData&& data) {
 		ModelResult result;
+		result.Triangles = data.Triangles;
+		result.Materials = std::move(data.Materials);
+		if (data.Meshes.empty()) return result;
+		std::vector<Ref<Mesh>> meshes;
+		std::vector<uint32_t> slotOfMesh;
+		for (ModelData::MeshData& m : data.Meshes) {
+			meshes.push_back(CreateRef<Mesh>(m.Vertices, m.Indices));
+			slotOfMesh.push_back(m.Slot);
+		}
+		result.Model = Model::CreateFromMeshes(std::move(meshes), std::move(slotOfMesh));
+		return result;
+	}
+
+	ModelData BuildModelData(const GeometrySet& geometry) {
+		ModelData result;
 		const GeometrySet realized = Realize(geometry);
 		const GeoMesh* mesh = realized.Mesh();
 		if (!mesh || mesh->FaceCount() == 0) return result;
@@ -121,19 +138,18 @@ namespace Lunex::Geo::ModelConversion {
 			}
 		}
 
-		std::vector<Ref<Mesh>> meshes;
-		std::vector<uint32_t> slotOfMesh;
 		for (int slot = 0; slot < slots; slot++) {
 			Submesh& s = submeshes[slot];
 			if (s.Indices.empty()) continue;
 			ComputeTangents(s);
 			result.Triangles += s.Indices.size() / 3;
-			slotOfMesh.push_back(static_cast<uint32_t>(result.Materials.size()));
+			ModelData::MeshData m;
+			m.Slot = static_cast<uint32_t>(result.Materials.size());
+			m.Vertices = std::move(s.Vertices);
+			m.Indices = std::move(s.Indices);
+			result.Meshes.push_back(std::move(m));
 			result.Materials.push_back(slot < static_cast<int>(mesh->Materials.size()) ? mesh->Materials[slot] : std::string());
-			meshes.push_back(CreateRef<Mesh>(s.Vertices, s.Indices));
 		}
-		if (meshes.empty()) return result;
-		result.Model = Model::CreateFromMeshes(std::move(meshes), std::move(slotOfMesh));
 		return result;
 	}
 

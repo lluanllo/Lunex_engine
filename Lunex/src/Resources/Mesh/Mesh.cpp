@@ -3,7 +3,14 @@
 
 #include "RHI/RHI.h"
 
+#include <atomic>
+
 namespace Lunex {
+
+	uint64_t Mesh::NextUniqueID() {
+		static std::atomic<uint64_t> next{ 1 };
+		return next.fetch_add(1, std::memory_order_relaxed);
+	}
 
 	Mesh::Mesh(const std::vector<Vertex>& vertices, const std::vector<uint32_t>& indices, const std::vector<MeshTexture>& textures)
 		: m_Vertices(vertices), m_Indices(indices), m_Textures(textures)
