@@ -279,7 +279,8 @@ namespace Lunex {
 		RenderPreviews(ts);
 
 		if (m_ThumbnailCapture.Tick()) CaptureProjectThumbnail();
-		m_ProjectAutosave.Update(ts);
+		// A running game or a benchmark run (its test settings) is never written into the project
+		m_ProjectAutosave.Update(ts, !m_Scenes.IsEditing() || m_Benchmark.IsActive());
 	}
 
 	void EditorLayer::ResizeViewport() {

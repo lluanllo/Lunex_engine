@@ -24,7 +24,8 @@ namespace Lunex {
 		m_Elapsed = 0.0f;
 	}
 
-	void ProjectAutosave::Update(Timestep ts) {
+	void ProjectAutosave::Update(Timestep ts, bool paused) {
+		if (paused) { m_Elapsed = 0.0f; return; }
 		m_Elapsed += ts;
 		// A slider being dragged is saved when it is let go
 		if (m_Elapsed < kInterval || ImGui::IsAnyItemActive()) return;

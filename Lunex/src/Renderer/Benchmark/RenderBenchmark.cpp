@@ -310,6 +310,9 @@ namespace Lunex {
 		if (m_Current < m_Tests.size()) { StartTest(); return; }
 		VulkanPathTracer::Get().FinishCaptures(true);
 		std::ofstream(m_Output / "done.txt") << "done";
+		// The editor is left as the project had it: no game running, the project's own settings
+		if (OnStop) OnStop();
+		if (m_ProjectPost) PostProcessRenderer::GetConfig() = *m_ProjectPost;
 		m_Active = false;
 		if (OnFinished) OnFinished();
 	}
