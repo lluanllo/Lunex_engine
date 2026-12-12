@@ -5,7 +5,6 @@
 #include "UI/LunexUI.h"
 
 #include "Renderer/PostProcess/PostProcessRenderer.h"
-#include "Rendering/RenderSystem.h"
 
 namespace Lunex::RasterSections {
 
@@ -14,7 +13,6 @@ namespace Lunex::RasterSections {
 		
 		{
 			auto& ppConfig = PostProcessRenderer::GetConfig();
-			auto& renderConfig = RenderSystem::GetConfig();
 			
 			if (!PostProcessRenderer::IsInitialized()) {
 				TextColored(Colors::Warning(), "Post-processing not initialized (requires Deferred Rendering)");
@@ -26,28 +24,20 @@ namespace Lunex::RasterSections {
 			// ========================================
 			if (Settings::BeginSection("Bloom")) {
 			
-			if (PropertyCheckbox("Enable Bloom", ppConfig.EnableBloom, "Enable bloom post-processing effect")) {
-				renderConfig.EnableBloom = ppConfig.EnableBloom;
-			}
+			PropertyCheckbox("Enable Bloom", ppConfig.EnableBloom, "Enable bloom post-processing effect");
 			
 			if (ppConfig.EnableBloom) {
 				const char* bloomSources[] = { "Everything bright", "Only lights" };
 				PropertyDropdown("Source", ppConfig.BloomSource, bloomSources, 2,
 					"Only lights: emissive materials, particles and the sun. Lit white walls do not glow");
-				if (PropertyFloat("Threshold", ppConfig.BloomThreshold, 0.05f, 0.0f, 5.0f,
-					"Brightness threshold for bloom extraction (lower = more glow)")) {
-					renderConfig.BloomThreshold = ppConfig.BloomThreshold;
-				}
+				PropertyFloat("Threshold", ppConfig.BloomThreshold, 0.05f, 0.0f, 5.0f,
+					"Brightness threshold for bloom extraction (lower = more glow)");
 				
-				if (PropertyFloat("Intensity", ppConfig.BloomIntensity, 0.01f, 0.0f, 3.0f,
-					"Bloom contribution to the final image")) {
-					renderConfig.BloomIntensity = ppConfig.BloomIntensity;
-				}
+				PropertyFloat("Intensity", ppConfig.BloomIntensity, 0.01f, 0.0f, 3.0f,
+					"Bloom contribution to the final image");
 				
-				if (PropertyFloat("Radius", ppConfig.BloomRadius, 0.1f, 0.1f, 5.0f,
-					"Blur kernel spread (higher = wider glow)")) {
-					renderConfig.BloomRadius = ppConfig.BloomRadius;
-				}
+				PropertyFloat("Radius", ppConfig.BloomRadius, 0.1f, 0.1f, 5.0f,
+					"Blur kernel spread (higher = wider glow)");
 				
 				float mipLevelsF = static_cast<float>(ppConfig.BloomMipLevels);
 				if (PropertyFloat("Quality (Mip Levels)", mipLevelsF, 1.0f, 1.0f, 8.0f,
@@ -59,40 +49,28 @@ namespace Lunex::RasterSections {
 			}
 			if (Settings::BeginSection("Vignette")) {
 			
-			if (PropertyCheckbox("Enable Vignette", ppConfig.EnableVignette, "Enable vignette effect")) {
-				renderConfig.EnableVignette = ppConfig.EnableVignette;
-			}
+			PropertyCheckbox("Enable Vignette", ppConfig.EnableVignette, "Enable vignette effect");
 			
 			if (ppConfig.EnableVignette) {
-				if (PropertySlider("Intensity##Vignette", ppConfig.VignetteIntensity, 0.0f, 1.0f, "%.2f",
-					"How much the edges darken")) {
-					renderConfig.VignetteIntensity = ppConfig.VignetteIntensity;
-				}
+				PropertySlider("Intensity##Vignette", ppConfig.VignetteIntensity, 0.0f, 1.0f, "%.2f",
+					"How much the edges darken");
 				
-				if (PropertySlider("Roundness", ppConfig.VignetteRoundness, 0.0f, 2.0f, "%.2f",
-					"Shape roundness (1.0 = circular, lower = more rectangular)")) {
-					renderConfig.VignetteRoundness = ppConfig.VignetteRoundness;
-				}
+				PropertySlider("Roundness", ppConfig.VignetteRoundness, 0.0f, 2.0f, "%.2f",
+					"Shape roundness (1.0 = circular, lower = more rectangular)");
 				
-				if (PropertySlider("Smoothness", ppConfig.VignetteSmoothness, 0.01f, 1.0f, "%.2f",
-					"Transition smoothness from center to edges")) {
-					renderConfig.VignetteSmoothness = ppConfig.VignetteSmoothness;
-				}
+				PropertySlider("Smoothness", ppConfig.VignetteSmoothness, 0.01f, 1.0f, "%.2f",
+					"Transition smoothness from center to edges");
 			}
 				Settings::EndSection();
 			}
 			if (Settings::BeginSection("Chromatic Aberration")) {
 			
-			if (PropertyCheckbox("Enable Chromatic Aberration", ppConfig.EnableChromaticAberration,
-				"Enable chromatic aberration effect")) {
-				renderConfig.EnableChromaticAberration = ppConfig.EnableChromaticAberration;
-			}
+			PropertyCheckbox("Enable Chromatic Aberration", ppConfig.EnableChromaticAberration,
+				"Enable chromatic aberration effect");
 			
 			if (ppConfig.EnableChromaticAberration) {
-				if (PropertyFloat("Intensity##ChromAb", ppConfig.ChromaticAberrationIntensity, 0.1f, 0.0f, 20.0f,
-					"Amount of color channel separation")) {
-					renderConfig.ChromaticAberrationIntensity = ppConfig.ChromaticAberrationIntensity;
-				}
+				PropertyFloat("Intensity##ChromAb", ppConfig.ChromaticAberrationIntensity, 0.1f, 0.0f, 20.0f,
+					"Amount of color channel separation");
 			}
 				Settings::EndSection();
 			}

@@ -64,9 +64,6 @@
 #include "Scene/Lighting/LightSystem.h"
 //--------------------------
 
-//---AAA Render System---
-#include "Rendering/RenderSystem.h"
-//------------------------
 
 //===== UNIFIED ASSET SYSTEM =====
 // New unified asset architecture with JobSystem integration

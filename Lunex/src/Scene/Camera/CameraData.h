@@ -61,7 +61,7 @@ namespace Lunex {
 	 * @struct CameraRenderData
 	 * @brief GPU-ready camera data for rendering
 	 * 
-	 * This is what RenderSystem::GetActiveCameraData() returns.
+	 * What CameraSystem gives the renderers for the active camera.
 	 */
 	struct CameraRenderData {
 		glm::mat4 ViewMatrix = glm::mat4(1.0f);

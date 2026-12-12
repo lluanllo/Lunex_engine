@@ -10,7 +10,7 @@
 #include "Renderer/Deferred/DeferredRenderer.h"
 #include "Renderer/Pipeline/RenderPipeline.h"
 #include "Renderer/PostProcess/PostProcessRenderer.h"
-#include "Rendering/RenderSystem.h"
+#include "Renderer/RenderOptions.h"
 #include "RHI/RHI.h"
 #include "Utils/PlatformUtils.h"
 
@@ -18,8 +18,6 @@ namespace Lunex {
 
 	void RenderPage::Draw(const SettingsContext& context) {
 		using namespace UI;
-
-		auto& config = RenderSystem::GetConfig();
 
 		// Render engine sits above the panels, like Blender
 		{
@@ -69,23 +67,14 @@ namespace Lunex {
 		}
 
 		if (Settings::BeginSection("Quality")) {
-			if (PropertyCheckbox("VSync", config.EnableVSync, "Enable vertical synchronization"))
-				Application::Get().GetWindow().SetVSync(config.EnableVSync);
-			PropertyCheckbox("HDR Rendering", config.EnableHDR, "Enable High Dynamic Range rendering");
-			PropertyCheckbox("MSAA", config.EnableMSAA, "Enable Multi-Sample Anti-Aliasing");
-			if (config.EnableMSAA) {
-				int msaaIdx = 0;
-				const char* msaaOptions[] = { "2x", "4x", "8x" };
-				int msaaValues[] = { 2, 4, 8 };
-				for (int i = 0; i < 3; i++) if (msaaValues[i] == (int)config.MSAASamples) { msaaIdx = i; break; }
-				if (PropertyDropdown("Samples", msaaIdx, msaaOptions, 3, "Number of MSAA samples"))
-					config.MSAASamples = msaaValues[msaaIdx];
-			}
+			bool vsync = Application::Get().GetWindow().IsVSync();
+			if (PropertyCheckbox("VSync", vsync, "Enable vertical synchronization"))
+				Application::Get().GetWindow().SetVSync(vsync);
 			Settings::EndSection();
 		}
 
 		if (Settings::BeginSection("Performance", false)) {
-			PropertyCheckbox("Parallel Draw Collection", config.EnableParallelDrawCollection,
+			PropertyCheckbox("Parallel Draw Collection", RenderOptions::Get().ParallelDrawCollection,
 				"Compute mesh world transforms on the job workers (scenes with 64+ meshes). GL submission stays on the main thread.");
 			bool culling = DeferredRenderer::IsFrustumCullingEnabled();
 			if (PropertyCheckbox("Frustum Culling", culling, "Skip submeshes outside the camera view"))
@@ -98,22 +87,11 @@ namespace Lunex {
 
 		{
 			auto& ppConfig = PostProcessRenderer::GetConfig();
-			auto& renderConfig = RenderSystem::GetConfig();
 			if (Settings::BeginSection("Color Management")) {
-			
-			const char* toneMapOptions[] = { "ACES Film", "Reinhard", "Uncharted 2", "None (Linear)" };
-			if (PropertyDropdown("Operator", ppConfig.ToneMapOperator, toneMapOptions, 4,
-				"Tone mapping algorithm")) {
-				renderConfig.ToneMapOperator = ppConfig.ToneMapOperator;
-			}
-			
-			if (PropertyFloat("Exposure##PP", ppConfig.Exposure, 0.01f, 0.01f, 10.0f,
-				"Exposure multiplier before tone mapping")) {
-				renderConfig.Exposure = ppConfig.Exposure;
-			}
-			
-			PropertyFloat("Gamma", ppConfig.Gamma, 0.01f, 1.0f, 3.0f,
-				"Gamma correction value (2.2 = standard sRGB)");
+				const char* toneMapOptions[] = { "ACES Film", "Reinhard", "Uncharted 2", "None (Linear)" };
+				PropertyDropdown("Operator", ppConfig.ToneMapOperator, toneMapOptions, 4, "Tone mapping algorithm");
+				PropertyFloat("Exposure##PP", ppConfig.Exposure, 0.01f, 0.01f, 10.0f, "Exposure multiplier before tone mapping");
+				PropertyFloat("Gamma", ppConfig.Gamma, 0.01f, 1.0f, 3.0f, "Gamma correction value (2.2 = standard sRGB)");
 				Settings::EndSection();
 			}
 		}
