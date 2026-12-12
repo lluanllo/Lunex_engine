@@ -14,7 +14,7 @@
 #include "Renderer/Vulkan/SceneRenderer/Resources/EnvironmentTexture.h"
 #include "Renderer/Vulkan/SceneRenderer/Resources/GpuMeshCache.h"
 #include "Renderer/Vulkan/SceneRenderer/Shadows/LocalShadowCache.h"
-#include "Renderer/Vulkan/SceneRenderer/Lighting/ProbeVolume.h"
+#include "Renderer/Vulkan/SceneRenderer/Lighting/TracedLight.h"
 
 namespace Lunex::VulkanScene {
 
@@ -36,7 +36,7 @@ namespace Lunex::VulkanScene {
 		Ref<VulkanTexture2D> White, FlatNormal, Black;
 
 		EnvironmentTexture Environment;
-		ProbeVolume Probes;                         // traced light of the editor view (raster)
+		TracedLight Traced;                         // traced light of the editor view (raster): probes, caustics
 		GpuMeshCache Meshes;
 		uint64_t FrameCounter = 0;
 

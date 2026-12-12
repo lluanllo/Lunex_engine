@@ -23,6 +23,9 @@ namespace Lunex::VulkanScene {
 	// Device-local copy of `data` (copied by the upload queue)
 	Buffer UploadStatic(const void* data, VkDeviceSize size, VkBufferUsageFlags usage);
 
+	// Memory dependency between commands of the frame (buffers, storage images)
+	void GpuBarrier(VkCommandBuffer cmd, VkPipelineStageFlags2 from, VkAccessFlags2 fromAccess, VkPipelineStageFlags2 to, VkAccessFlags2 toAccess);
+
 	// Geometry buffers are also inputs of the BVH and read by the ray tracing shaders
 	VkBufferUsageFlags RayTracingUsage();
 

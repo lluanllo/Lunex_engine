@@ -129,11 +129,21 @@ namespace Lunex {
 		return true;
 	}
 
-	bool VulkanPathTracer::TraceProbes(VkCommandBuffer cmd, const PathTraceInput& in, const ProbeTraceRequest& request) {
-		if (!m || m->Failed || !m->Materials.CanDraw() || !in.Items || !request.Points || !request.Rays || request.PointCount == 0) return false;
+	CausticMap VulkanPathTracer::ReserveRasterCaustics() {
+		if (!m || m->Failed) return {};
+		CausticPhotons& c = m->Caustics;
+		c.Reserve(Stages::CausticPhotonBudget(PostProcessRenderer::GetConfig().PathTracer));
+		return { c.GetHeads().Handle, c.GetPhotons().Handle, c.GetParams().Handle };
+	}
+
+	bool VulkanPathTracer::TraceRasterLight(VkCommandBuffer cmd, const PathTraceInput& in, const RasterLightRequest& request) {
+		const ProbeTraceRequest& probes = request.Probes;
+		const bool probing = probes.Points && probes.Rays && probes.PointCount > 0;
+		if (!m || m->Failed || !m->Materials.CanDraw() || !in.Items || (!probing && !request.Caustics)) return false;
 		TracerState& r = *m;
 		TraceView& v = r.ProbeView;
 		// Its own view: a pixel, no lens, nothing of the main view's statistics
+		const float pixel = 2.0f / (std::abs(in.Projection[1][1]) * static_cast<float>(std::max(in.Height, 1u)));
 		PathTraceInput probe = in;
 		probe.View = kMaxViews;
 		probe.Width = probe.Height = 1;
@@ -142,26 +152,30 @@ namespace Lunex {
 		FrameContext fc{ cmd, r, v, v.Slots[VulkanContext::Get().GetFrameIndex()], probe, PostProcessRenderer::GetConfig().PathTracer, stats };
 		fc.Sets[0] = fc.Slot.Set;
 		fc.Sets[1] = r.Textures.GetSet();
-		fc.ProbePoints = request.Points;
-		fc.ProbeRays = request.Rays;
+		fc.ProbePoints = probes.Points;
+		fc.ProbeRays = probes.Rays;
 		r.Tick++;
 		r.Structures.BeginFrame(r.Tick);
+		Stages::ReadPreviousFrame(fc);   // the casters the probes' paths found
 
 		FramePlan plan = Stages::StartPlan(fc);
-		plan.Caustics = false;
+		plan.Caustics = request.Caustics && fc.IsPerspective();
 		SceneInstances scene = Stages::GatherInstances(fc, Stages::SkinMeshes(fc), plan);
 		Stages::BuildLights(fc, scene);
 		Stages::BuildStructures(fc, scene);
 		GPUFrame frame = Stages::MakeFrameData(fc, scene, plan);
-		CausticPlan caustics;
+		frame.PixelCone = glm::vec4(0.0f, pixel, 0.0f, 0.0f);   // the raster's pixels: the photon radius
+		CausticPlan caustics = Stages::PlanCaustics(fc, scene, plan, frame);
+		// The raster sees one frame of photons (the tracer accumulates them): wider gathers, about 9 times the photons each
+		constexpr float kRasterCausticSpread = 3.0f;
+		frame.Caustic.x *= kRasterCausticSpread;
+		frame.Caustic.y /= kRasterCausticSpread;
+		// The same photons every frame (their sequence follows the frame): still caustics, that change only with the scene
+		frame.Accum.x = 0;
+		frame.Counts.w = 0;
 		Stages::UploadFrame(fc, scene, frame, caustics);
 		Stages::WriteDescriptors(fc, scene.Bake);
-
-		const PipelineVariant& a = r.Materials.GetVariant(r.Materials.GetVariant(1).Pipeline ? 1 : 0);
-		vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_RAY_TRACING_KHR, a.Pipeline);
-		vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_RAY_TRACING_KHR, r.Pipelines.Layout, 0, 2, fc.Sets, 0, nullptr);
-		a.Trace(cmd, a.RaygenProbe, request.RaysPerPoint, request.PointCount, 1);
-		Stages::ShaderBarrier(cmd, VK_PIPELINE_STAGE_2_RAY_TRACING_SHADER_BIT_KHR, VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT);
+		Stages::TraceRasterLight(fc, scene, plan, frame, caustics, probing ? probes.RaysPerPoint : 0, probing ? probes.PointCount : 0);
 		r.Purge();
 		return true;
 	}

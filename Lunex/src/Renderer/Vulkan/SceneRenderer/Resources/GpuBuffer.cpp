@@ -52,6 +52,18 @@ namespace Lunex::VulkanScene {
 			VK_BUFFER_USAGE_ACCELERATION_STRUCTURE_BUILD_INPUT_READ_ONLY_BIT_KHR : 0;
 	}
 
+	void GpuBarrier(VkCommandBuffer cmd, VkPipelineStageFlags2 from, VkAccessFlags2 fromAccess, VkPipelineStageFlags2 to, VkAccessFlags2 toAccess) {
+		VkMemoryBarrier2 b{ VK_STRUCTURE_TYPE_MEMORY_BARRIER_2 };
+		b.srcStageMask = from;
+		b.srcAccessMask = fromAccess;
+		b.dstStageMask = to;
+		b.dstAccessMask = toAccess;
+		VkDependencyInfo dep{ VK_STRUCTURE_TYPE_DEPENDENCY_INFO };
+		dep.memoryBarrierCount = 1;
+		dep.pMemoryBarriers = &b;
+		vkCmdPipelineBarrier2(cmd, &dep);
+	}
+
 	void DynamicBuffer::Ensure(VkDeviceSize size, VkBufferUsageFlags usage) {
 		if (Buf.Size >= size && Buf.Handle) return;
 		DestroyBuffer(Buf);

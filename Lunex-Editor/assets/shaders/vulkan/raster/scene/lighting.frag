@@ -1,12 +1,13 @@
 // Fragment:
 // Deferred lighting: every pixel the G-buffer covers is shaded once, with every light, shadow and
-// the environment (lib/shading.glsl, the same code forward materials use). Sky pixels are left to
-// sky.frag, drawn next in the same pass.
+// the environment (lib/shading.glsl, the same code forward materials use), and the caustics (lib/caustics.glsl).
+// Sky pixels are left to sky.frag, drawn next in the same pass.
 
 #include "../lib/common.glsl"
 #include "../lib/shading.glsl"
 #include "../lib/gbuffer.glsl"
 #include "../lib/contact_shadow.glsl"
+#include "../lib/caustics.glsl"
 
 layout(location = 0) in vec2 vNDC;
 layout(location = 0) out vec4 oColor;      // HDR, alpha = emitted fraction (bloom mask)
@@ -51,6 +52,7 @@ void main() {
 	}
 	s.AO *= gAreaOcclusion;
 	vec3 color = Shade(P, s.N, V, s.Albedo, s.F0, s.Metallic, max(s.Roughness, 0.045), s.AO) + s.Emission;
+	color += CausticIrradiance(P, s.N) * s.Albedo * ((1.0 - s.Metallic) / PI);
 	oColor = vec4(color, LightFraction(s.Emission, color));
 
 	float glossy = (1.0 - s.Roughness) * (1.0 - s.Roughness);

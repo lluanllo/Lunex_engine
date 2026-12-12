@@ -3,7 +3,8 @@
 // of the batch, rays over the whole sphere (spherical Fibonacci, turned every frame), each followed as a full path
 // (materials, lights, emissive meshes, sky). Writes the light that comes back along each ray and how far its first
 // surface is (negative: its back face, inside an object). The light of what the ray hits first is left out: the
-// raster lights emissive meshes and area lights itself
+// raster lights emissive meshes and area lights itself. With caustics, the paths also count which objects focus light
+// (lib/caustics.glsl causticSeen): the photons go to those
 // Launch: rays per probe x probes. Batch.Info: x probes, y rays per probe, z frame, w bounces
 // Compiled with: PT_TRACE, REORDER (with reordering), PT_COUNT (ray counters)
 
@@ -50,6 +51,7 @@ void main() {
 			break;
 		}
 		Surf s = unpackSurface(payload, o, d);
+		if (causticsOn()) causticSeen(s);
 		if (seg == 0) {
 			first = s.front ? payload.t : -payload.t;
 			if (!s.front) break;   // inside an object: nothing to gather

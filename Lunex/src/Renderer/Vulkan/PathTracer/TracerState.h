@@ -39,7 +39,7 @@ namespace Lunex::PathTrace {
 		SplitPathBuffers Paths;
 
 		TraceView Views[kMaxViews];
-		TraceView ProbeView;                  // light probes of the raster engine (VulkanPathTracer::TraceProbes)
+		TraceView ProbeView;                  // light of the raster engine: probes, caustics (VulkanPathTracer::TraceRasterLight)
 		CaptureWriter Captures;
 
 		// Every resource; false when one that is needed could not be made
