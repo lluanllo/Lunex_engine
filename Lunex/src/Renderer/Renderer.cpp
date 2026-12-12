@@ -6,6 +6,7 @@
 #include "SkyboxRenderer.h"
 #include "TextureCompression.h"
 #include "Deferred/DeferredRenderer.h"
+#include "Wireframe/WireframeRenderer.h"
 #include "RHI/RHI.h"
 
 namespace Lunex {
@@ -47,6 +48,7 @@ namespace Lunex {
 		Renderer3D::Shutdown();
 		SkyboxRenderer::Shutdown();
 		DeferredRenderer::Shutdown();
+		WireframeRenderer::Shutdown();
 		TextureCompressor::Get().Shutdown();
 		
 		// ========================================

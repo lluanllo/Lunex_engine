@@ -1,5 +1,6 @@
 #include "stpch.h"
 #include "ViewportRenderPasses.h"
+#include "OpenGLWireframe.h"
 
 #include "Scene/Scene.h"
 #include "Scene/Entity.h"
@@ -49,10 +50,15 @@ namespace Lunex::ViewportRenderPasses {
 		if (IsVulkan()) VulkanSceneRenderer::Get().Clear2D();
 	}
 
-	void AfterSceneUpdate(Scene& scene, SceneMode mode, EditorCamera& camera, const Ref<Framebuffer>& target) {
+	void AfterSceneUpdate(Scene& scene, SceneMode mode, EditorCamera& camera, const Ref<Framebuffer>& target,
+		ViewportShading shading, const EntitySelection& selection) {
 		const bool vulkan = IsVulkan();
 		const bool deferred = !vulkan && DeferredRenderer::IsEnabled();
-		if (!vulkan && !deferred) return;   // forward OpenGL drew everything in the scene update
+		const bool wires = !vulkan && mode != SceneMode::Play && shading != ViewportShading::Rendered;
+		if (!vulkan && !deferred) {   // forward OpenGL drew everything in the scene update
+			if (wires) OpenGLWireframe::Draw(scene, camera, selection, shading);
+			return;
+		}
 
 		// GPU timings are OpenGL queries; the Vulkan renderer reports its own
 		const bool gpu = !vulkan;
@@ -61,6 +67,11 @@ namespace Lunex::ViewportRenderPasses {
 		if (deferred) { ProfileScope scope("Lighting", gpu); DeferredRenderer::ExecuteLightingPass(target); }
 		if (renderSystem) { ProfileScope scope("Sky, sprites, particles", gpu); DrawPostLighting(*renderSystem, scene, mode, camera); }
 		if (deferred) { ProfileScope scope("Post-processing", gpu); DeferredRenderer::ExecutePostProcessing(target); }
+		if (wires) {
+			ProfileScope scope("Wireframe", gpu);
+			target->Bind();
+			OpenGLWireframe::Draw(scene, camera, selection, shading);
+		}
 		// Billboards, gizmos and frustums: after post-processing (no bloom), never in the game
 		if (renderSystem && mode != SceneMode::Play) {
 			ProfileScope scope("Editor overlays", gpu);

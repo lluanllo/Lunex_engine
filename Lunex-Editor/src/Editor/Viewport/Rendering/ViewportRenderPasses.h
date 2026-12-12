@@ -13,6 +13,7 @@
 
 #include "Core/Core.h"
 #include "Scene/Core/SceneMode.h"
+#include "Viewport/ViewportSettings.h"
 
 #include <glm/glm.hpp>
 
@@ -21,6 +22,7 @@ namespace Lunex {
 	class Scene;
 	class Framebuffer;
 	class EditorCamera;
+	class EntitySelection;
 
 	namespace ViewportRenderPasses {
 
@@ -29,8 +31,10 @@ namespace Lunex {
 		void BeginFrame(Framebuffer& target, const glm::vec2& size);
 
 		// What follows the geometry, seen from the editor camera (Edit / Simulate) or the game
-		// camera (Play, without editor icons)
-		void AfterSceneUpdate(Scene& scene, SceneMode mode, EditorCamera& camera, const Ref<Framebuffer>& target);
+		// camera (Play, without editor icons nor wireframe). OpenGL draws the wireframe shading
+		// modes here (Vulkan: VulkanRenderView::Wireframe)
+		void AfterSceneUpdate(Scene& scene, SceneMode mode, EditorCamera& camera, const Ref<Framebuffer>& target,
+			ViewportShading shading, const EntitySelection& selection);
 
 		// Draw calls, meshes and triangles of the main view: call before any preview renders,
 		// they reset the same stats

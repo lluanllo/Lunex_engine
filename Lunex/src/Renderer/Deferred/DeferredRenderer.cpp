@@ -19,6 +19,7 @@
 #include "Scene/Components.h"
 #include "Scene/Lighting/LightTypes.h"
 #include "Scene/Camera/CameraData.h"
+#include "Scene/Lighting/LightSystem.h"
 #include "Log/Log.h"
 
 #include <glm/gtc/type_ptr.hpp>
@@ -139,6 +140,9 @@ namespace Lunex {
 		ViewFrustum CameraFrustum;
 		bool FrustumCullingEnabled = true;
 
+		// Meshes of the view as drawn, for the motion blur of the next frame
+		MeshMotionTracker Motion;
+
 		// ========== STATISTICS ==========
 		DeferredRenderer::Statistics Stats;
 
@@ -245,6 +249,7 @@ namespace Lunex {
 		s_Data.CameraBuffer.ViewPos = s_Data.CameraPosition;
 		s_Data.CameraUniformBuffer->SetData(&s_Data.CameraBuffer, sizeof(DeferredRendererData::CameraData));
 		s_Data.CameraFrustum = ViewFrustum::FromViewProjection(s_Data.CameraBuffer.ViewProjection);
+		s_Data.Motion.BeginView();
 
 		// Bind shadow atlas for reading
 		ShadowSystem::Get().BindForSceneRendering();
@@ -263,6 +268,7 @@ namespace Lunex {
 		s_Data.CameraBuffer.ViewPos = s_Data.CameraPosition;
 		s_Data.CameraUniformBuffer->SetData(&s_Data.CameraBuffer, sizeof(DeferredRendererData::CameraData));
 		s_Data.CameraFrustum = ViewFrustum::FromViewProjection(s_Data.CameraBuffer.ViewProjection);
+		s_Data.Motion.BeginView();
 
 		ShadowSystem::Get().BindForSceneRendering();
 	}
@@ -274,6 +280,29 @@ namespace Lunex {
 	// ============================================================================
 	// GEOMETRY PASS
 	// ============================================================================
+
+	// Meshes are recorded for the motion blur only while it is on
+	static bool TracksMotion() { return PostProcessRenderer::GetConfig().EnableMotionBlur; }
+
+	// The light the shafts come from: the directional light marked as sun, else the first active one
+	static PostProcessFrameInputs::SunLight FindSun() {
+		PostProcessFrameInputs::SunLight sun;
+		const LightSystem& lights = LightSystem::Get();
+		if (lights.HasSunLight()) {
+			sun.Present = true;
+			sun.Direction = lights.GetSunLightDirection();
+			sun.Radiance = lights.GetSunLightColor() * lights.GetSunLightIntensity();
+			return sun;
+		}
+		for (const LightEntry& light : lights.GetAllLights()) {
+			if (!light.IsActive || light.Properties.Type != LightType::Directional) continue;
+			sun.Present = true;
+			sun.Direction = light.WorldDirection;
+			sun.Radiance = light.Properties.Color * light.Properties.Intensity;
+			break;
+		}
+		return sun;
+	}
 
 	// Draws every submesh of a model whose world AABB intersects the camera frustum.
 	static void DrawModelCulled(Model& model, const glm::mat4& transform, const Ref<Shader>& shader, bool bindMeshTextures = true) {
@@ -498,6 +527,7 @@ namespace Lunex {
 
 		if (!s_Data.GeometryShader || !s_Data.GeometryShader->IsValid() || !s_Data.GBuffer.IsInitialized())
 			return;
+		if (TracksMotion()) s_Data.Motion.Record(entityID, transform);
 		if (!IsModelVisible(*meshComponent.MeshModel, transform))
 			return;
 
@@ -532,6 +562,7 @@ namespace Lunex {
 
 		if (!s_Data.GeometryShader || !s_Data.GeometryShader->IsValid() || !s_Data.GBuffer.IsInitialized())
 			return;
+		if (TracksMotion()) s_Data.Motion.Record(entityID, transform);
 		if (!IsModelVisible(*meshComponent.MeshModel, transform))
 			return;
 
@@ -863,8 +894,12 @@ namespace Lunex {
 		inputs.NormalRoughnessTex  = s_Data.GBuffer.GetAttachmentRendererID(GBufferAttachment::NormalRoughness);
 		inputs.PositionSpecularTex = s_Data.GBuffer.GetAttachmentRendererID(GBufferAttachment::PositionSpecular);
 		inputs.DepthTex            = s_Data.GBuffer.GetDepthAttachmentRendererID();
+		inputs.EntityTex           = s_Data.GBuffer.GetAttachmentRendererID(GBufferAttachment::EntityID);
 		inputs.View                = s_Data.ViewMatrix;
 		inputs.Projection          = s_Data.ProjectionMatrix;
+		if (TracksMotion())
+			inputs.Motion = s_Data.Motion.EndView(targetFramebuffer->GetRendererID(), s_Data.CameraBuffer.ViewProjection);
+		inputs.Sun = FindSun();
 		PostProcessRenderer::SetFrameInputs(inputs);
 
 		PostProcessRenderer::Execute(sceneColorTexID, targetFramebuffer, width, height);

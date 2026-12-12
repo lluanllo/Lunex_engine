@@ -6,6 +6,7 @@
 #include "Scene/Components.h"
 #include "Scene/Camera/EditorCamera.h"
 #include "Editor/Selection/EntitySelection.h"
+#include "Editor/Selection/SelectionHierarchy.h"
 
 namespace Lunex {
 
@@ -40,16 +41,9 @@ namespace Lunex {
 			}
 		}
 
-		// Selected entities and their children: a selected parent outlines its whole hierarchy
 		void CollectOutlined(VulkanRenderView& view, Scene& scene, const EntitySelection& selection) {
-			std::vector<Entity> pending(selection.GetAll().begin(), selection.GetAll().end());
-			while (!pending.empty() && view.Selected.size() < kMaxOutlined) {
-				Entity entity = pending.back();
-				pending.pop_back();
-				if (!entity) continue;
+			for (Entity entity : SelectedWithDescendants(scene, selection, kMaxOutlined))
 				view.Selected.push_back(static_cast<int>(static_cast<uint32_t>(entity)));
-				for (Entity child : scene.GetChildren(entity)) pending.push_back(child);
-			}
 		}
 	}
 
