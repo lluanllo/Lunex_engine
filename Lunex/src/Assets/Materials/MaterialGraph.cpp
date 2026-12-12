@@ -7,6 +7,7 @@
 #include "NodeTypes/NodeTypeHelpers.h"
 #include "NodeTypes/WorldNodeTypes.h"
 #include "Renderer/Texture.h"
+#include "Renderer/Textures/TextureLibrary.h"
 
 #include <filesystem>
 #include <algorithm>
@@ -363,10 +364,8 @@ namespace Lunex::MaterialGraph {
 		Ref<Texture2D> LoadTexture(const std::string& path, const Ref<Texture2D>& current, const std::string& currentPath) {
 			if (path.empty()) return nullptr;
 			if (current && currentPath == path) return current;
-			static auto& cache = *new std::unordered_map<std::string, Ref<Texture2D>>();   // leaked on purpose (GL objects outlive the context otherwise)
-			auto& slot = cache[path];
-			if (!slot || !slot->IsLoaded()) slot = Texture2D::Create(path);
-			return (slot && slot->IsLoaded()) ? slot : nullptr;
+			Ref<Texture2D> texture = TextureLibrary::Load(path);
+			return texture->IsLoaded() ? texture : nullptr;
 		}
 	}
 

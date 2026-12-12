@@ -157,7 +157,7 @@ namespace Lunex::RHI::Vk {
 		view.format = m_Format;
 		view.subresourceRange = { AspectOf(m_Desc.Format), 0, m_Desc.MipLevels, 0, 1 };
 		// Single channel textures read as grey in ImGui / samplers expecting .rgb (GL swizzle behaviour)
-		if (m_Desc.Format == TextureFormat::R8) view.components = { VK_COMPONENT_SWIZZLE_R, VK_COMPONENT_SWIZZLE_R, VK_COMPONENT_SWIZZLE_R, VK_COMPONENT_SWIZZLE_ONE };
+		if (m_Desc.Format == TextureFormat::R8 || m_Desc.Format == TextureFormat::BC4) view.components = { VK_COMPONENT_SWIZZLE_R, VK_COMPONENT_SWIZZLE_R, VK_COMPONENT_SWIZZLE_R, VK_COMPONENT_SWIZZLE_ONE };
 		vkCreateImageView(ctx.GetDevice(), &view, nullptr, &m_View);
 
 		// Everything starts readable (sampling an untouched render target = zeros, like GL)
@@ -227,6 +227,11 @@ namespace Lunex::RHI::Vk {
 		VkMemoryRequirements req;
 		vkGetBufferMemoryRequirements(ctx.GetDevice(), staging, &req);
 		Allocation mem = ctx.Allocate(req, VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT);
+		if (!mem.IsValid() || !mem.Mapped) {
+			LNX_LOG_ERROR("Vulkan: no staging memory to upload {0} bytes", size);
+			vkDestroyBuffer(ctx.GetDevice(), staging, nullptr);
+			return;
+		}
 		vkBindBufferMemory(ctx.GetDevice(), staging, mem.Memory, mem.Offset);
 		std::memcpy(mem.Mapped, data, size);
 

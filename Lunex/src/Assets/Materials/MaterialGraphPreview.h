@@ -44,6 +44,7 @@ namespace Lunex {
 
 		private:
 			void Render();
+			void LoadTextures();
 			void PrepareShader();
 
 			uint32_t m_TileSize;

@@ -7,7 +7,9 @@ namespace Lunex::VulkanScene {
 
 	VulkanTexture2D* ToVulkan(const Ref<Texture2D>& t) {
 		if (!t || !t->IsLoaded()) return nullptr;
-		return dynamic_cast<VulkanTexture2D*>(t->GetRHITexture());
+		// An image without memory in a descriptor loses the device: such slots take the default
+		auto* texture = dynamic_cast<VulkanTexture2D*>(t->GetRHITexture());
+		return texture && texture->IsValid() ? texture : nullptr;
 	}
 
 	void MaterialDescriptorCache::Create(VkDescriptorSetLayout layout, VulkanTexture2D* white, VulkanTexture2D* flatNormal) {

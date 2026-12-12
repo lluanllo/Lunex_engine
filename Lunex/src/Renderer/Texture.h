@@ -4,6 +4,7 @@
 
 #include "Core/Core.h"
 #include "TextureCompression.h"
+#include "Textures/BlockCompression.h"
 #include "RHI/RHITexture.h"
 
 namespace Lunex {
@@ -97,12 +98,17 @@ namespace Lunex {
 
 		/// Create the GPU texture from a decoded image. Must run on the render (main) thread.
 		static Ref<Texture2D> CreateFromDecoded(const DecodedImage& image);
+
+		/// Create the GPU texture from a block compressed image and its mips (main thread). When the
+		/// video memory is short, the largest levels are left out
+		static Ref<Texture2D> CreateFromEncoded(const BlockCompression::Image& image, const std::string& path);
 		
 	private:
 		void LoadFromFile(const std::string& path);
 		void LoadFromFileWithSettings(const std::string& path, const TextureImportSettings& settings);
 		void LoadFromCompressedData(const CompressedTextureData& data);
 		void UploadDecoded(const DecodedImage& image);
+		bool UploadEncoded(const BlockCompression::Image& image);
 		
 		Ref<RHI::RHITexture2D> m_RHITexture;
 		

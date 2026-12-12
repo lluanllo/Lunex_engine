@@ -3,8 +3,7 @@
 #include "AssimpMaterialReader.h"
 
 #include "Log/Log.h"
-#include "Core/JobSystem/JobSystem.h"
-#include "Renderer/TextureCompression.h"
+#include "Renderer/Textures/TextureLibrary.h"
 
 #include <cctype>
 #include <filesystem>
@@ -110,18 +109,10 @@ namespace Lunex {
 
 	void Model::PreloadTexturesParallel(const aiScene* scene)
 	{
-		// Decoding (PNG/JPG/TGA -> pixels) is the slow part of loading big models like Sponza.
-		// Decode every unique texture on the job workers, then upload to the GPU here on
-		// the main thread (GL is not thread-safe).
-		if (!JobSystem::IsInitialized())
-			return;
-
-		// The KTX compression path has its own caching and is not known to be thread-safe
-		auto& compressionConfig = TextureCompressionConfig::Get();
-		if (compressionConfig.EnableAutoCompression && TextureCompressionConfig::IsKTXAvailable())
-			return;
-
+		// Every map of the model in one go: the library prepares the files in parallel and shares
+		// them with the materials made from this model
 		std::vector<std::string> keys;
+		std::vector<std::string> paths;
 		std::unordered_set<std::string> seen;
 		for (uint32_t m = 0; m < scene->mNumMaterials; m++) {
 			aiMaterial* mat = scene->mMaterials[m];
@@ -131,31 +122,18 @@ namespace Lunex {
 					aiString str;
 					mat->GetTexture(type, i, &str);
 					std::string key = str.C_Str();
-					if (key.empty() || key[0] == '*') continue; // embedded textures not supported here
-					if (seen.insert(key).second) keys.push_back(key);
+					if (key.empty() || !seen.insert(key).second) continue;
+					std::string path = ResolveTexturePath(key, scene);
+					if (path.empty()) continue;
+					keys.push_back(std::move(key));
+					paths.push_back(std::move(path));
 				}
 			}
 		}
 
-		if (keys.size() < 2)
-			return;
-
-		std::vector<Texture2D::DecodedImage> decoded(keys.size());
-		const std::string directory = m_Directory;
-
-		auto counter = JobSystem::Get().ParallelFor(0, static_cast<uint32_t>(keys.size()),
-			[&](uint32_t index) {
-				decoded[index] = Texture2D::DecodeFromFile(directory + "/" + keys[index]);
-			}, 1);
-		JobSystem::Get().Wait(counter);
-
-		for (size_t i = 0; i < keys.size(); i++) {
-			if (decoded[i].IsValid()) {
-				m_PreloadedTextures[keys[i]] = Texture2D::CreateFromDecoded(decoded[i]);
-			}
-		}
-
-		LNX_LOG_INFO("Model: decoded {0} textures in parallel", m_PreloadedTextures.size());
+		std::vector<Ref<Texture2D>> textures = TextureLibrary::Load(paths);
+		for (size_t i = 0; i < keys.size(); i++)
+			m_PreloadedTextures[keys[i]] = textures[i];
 	}
 
 	static glm::mat4 ToGlm(const aiMatrix4x4& m) {
@@ -657,7 +635,7 @@ namespace Lunex {
 				auto preloaded = m_PreloadedTextures.find(str.C_Str());
 				texture.Texture = (preloaded != m_PreloadedTextures.end())
 					? preloaded->second
-					: Texture2D::Create(texturePath);
+					: TextureLibrary::Load(texturePath);
 				texture.Type = typeName;
 				texture.Path = str.C_Str();
 

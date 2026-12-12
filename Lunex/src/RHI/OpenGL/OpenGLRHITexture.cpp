@@ -84,6 +84,12 @@ namespace RHI {
 			glTextureSubImage2D(m_TextureID, 0, 0, 0, m_Desc.Width, m_Desc.Height, format, type, data);
 		}
 		
+		// Single channel textures read as grey (same view swizzle as Vulkan)
+		if (m_Desc.Format == TextureFormat::R8 || m_Desc.Format == TextureFormat::BC4) {
+			const GLint swizzle[4] = { GL_RED, GL_RED, GL_RED, GL_ONE };
+			glTextureParameteriv(m_TextureID, GL_TEXTURE_SWIZZLE_RGBA, swizzle);
+		}
+
 		// Set default sampling parameters
 		glTextureParameteri(m_TextureID, GL_TEXTURE_MIN_FILTER, 
 			m_Desc.MipLevels > 1 ? GL_LINEAR_MIPMAP_LINEAR : GL_LINEAR);
@@ -109,13 +115,16 @@ namespace RHI {
 		GLenum format = OpenGLTextureUtils::GetFormat(m_Desc.Format);
 		GLenum type = OpenGLTextureUtils::GetType(m_Desc.Format);
 		
-		uint32_t x = region.X;
-		uint32_t y = region.Y;
-		uint32_t w = region.Width > 0 ? region.Width : m_Desc.Width;
-		uint32_t h = region.Height > 0 ? region.Height : m_Desc.Height;
-		uint32_t mip = region.MipLevel;
+		const uint32_t mip = region.MipLevel;
+		const uint32_t x = region.X;
+		const uint32_t y = region.Y;
+		const uint32_t w = region.Width > 0 ? region.Width : std::max(1u, m_Desc.Width >> mip);
+		const uint32_t h = region.Height > 0 ? region.Height : std::max(1u, m_Desc.Height >> mip);
 		
-		glTextureSubImage2D(m_TextureID, mip, x, y, w, h, format, type, data);
+		if (IsCompressed())
+			glCompressedTextureSubImage2D(m_TextureID, mip, x, y, w, h, m_InternalFormat, static_cast<GLsizei>(size), data);
+		else
+			glTextureSubImage2D(m_TextureID, mip, x, y, w, h, format, type, data);
 	}
 	
 	void OpenGLRHITexture2D::GetData(void* data, uint64_t size, const TextureRegion& region) const {
@@ -590,13 +599,22 @@ namespace RHI {
 			default: bpp = 4; break;
 		}
 		
+		// Block compressed formats store 4x4 pixels in 8 or 16 bytes
+		uint32_t blockBytes = 0;
+		switch (m_Desc.Format) {
+			case TextureFormat::BC1: case TextureFormat::BC1_SRGB: case TextureFormat::BC4: blockBytes = 8; break;
+			default: if (IsCompressed()) blockBytes = 16; break;
+		}
+		
 		// Calculate size for all mip levels
 		uint32_t w = m_Desc.Width;
 		uint32_t h = m_Desc.Height;
 		uint32_t d = m_Desc.Depth;
 		
 		for (uint32_t mip = 0; mip < m_Desc.MipLevels; mip++) {
-			totalSize += (uint64_t)w * h * d * bpp;
+			totalSize += blockBytes
+				? (uint64_t)((w + 3) / 4) * ((h + 3) / 4) * d * blockBytes
+				: (uint64_t)w * h * d * bpp;
 			w = std::max(1u, w / 2);
 			h = std::max(1u, h / 2);
 			d = std::max(1u, d / 2);
