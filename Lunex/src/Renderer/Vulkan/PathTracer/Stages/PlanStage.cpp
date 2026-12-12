@@ -13,15 +13,9 @@ namespace Lunex::PathTrace::Stages {
 		// Of everything that changes the image: the same as last frame means the image is still
 		uint64_t FrameState(const FrameContext& fc, const SceneInstances& scene, bool caustics) {
 			const PathTraceInput& in = fc.In;
-			const PathTracerConfig& c = fc.Cfg;
-			uint64_t state = scene.State;
+			uint64_t state = LightingState(fc, scene);
 			state = Hash(state, in.Projection * in.ViewMatrix);
-			state = Hash(state, in.LightsData, in.LightsSize);
-			state = Hash(state, in.MaterialsData, in.MaterialsSize);
-			state = Hash(state, in.Environment ? in.Environment->GetSerial() : 0ull);
-			for (float f : { in.EnvIntensity, in.EnvRotation, in.LensRadius, in.FocusDistance, static_cast<float>(in.Blades), in.EmissiveIntensity, in.EmissiveLighting ? 1.0f : 0.0f, in.DrawSky ? 1.0f : 0.0f }) state = Hash(state, f);
-			for (float p : scene.Emissive.Power) state = Hash(state, p);
-			for (float f : { static_cast<float>(c.MaxBounces), static_cast<float>(c.RealtimeBounces), static_cast<float>(c.SamplesPerPixel), c.ClampIndirect, c.TintedShadows ? 1.0f : 0.0f, c.SunAngle, c.LightRadius, static_cast<float>(c.DebugView), c.Denoise ? 1.0f : 0.0f, caustics ? 1.0f : 0.0f, static_cast<float>(c.CausticPhotons), c.CausticRadius, c.CausticLimit }) state = Hash(state, f);
+			for (float f : { in.LensRadius, in.FocusDistance, static_cast<float>(in.Blades), caustics ? 1.0f : 0.0f }) state = Hash(state, f);
 			return state;
 		}
 
@@ -121,6 +115,19 @@ namespace Lunex::PathTrace::Stages {
 		if (v.LastTick + 4 * kMaxViews < fc.State.Tick) v.HistoryValid = v.TaaValid = false;
 		v.LastTick = fc.State.Tick;
 		return p;
+	}
+
+	uint64_t LightingState(const FrameContext& fc, const SceneInstances& scene) {
+		const PathTraceInput& in = fc.In;
+		const PathTracerConfig& c = fc.Cfg;
+		uint64_t state = scene.State;
+		state = Hash(state, in.LightsData, in.LightsSize);
+		state = Hash(state, in.MaterialsData, in.MaterialsSize);
+		state = Hash(state, in.Environment ? in.Environment->GetSerial() : 0ull);
+		for (float f : { in.EnvIntensity, in.EnvRotation, in.EmissiveIntensity, in.EmissiveLighting ? 1.0f : 0.0f, in.DrawSky ? 1.0f : 0.0f }) state = Hash(state, f);
+		for (float p : scene.Emissive.Power) state = Hash(state, p);
+		for (float f : { static_cast<float>(c.MaxBounces), static_cast<float>(c.RealtimeBounces), static_cast<float>(c.SamplesPerPixel), c.ClampIndirect, c.TintedShadows ? 1.0f : 0.0f, c.SunAngle, c.LightRadius, static_cast<float>(c.DebugView), c.Denoise ? 1.0f : 0.0f, static_cast<float>(c.CausticPhotons), c.CausticRadius, c.CausticLimit }) state = Hash(state, f);
+		return state;
 	}
 
 	void PlanFrame(FrameContext& fc, const SceneInstances& scene, FramePlan& p) {

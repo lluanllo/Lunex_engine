@@ -37,7 +37,7 @@ namespace Lunex::VulkanScene {
 		Ref<VulkanTexture2D> HDR, Entity, Depth, Output, Mask, SceneColor;
 		// G-buffer (shaders: lib/gbuffer.glsl) and what the lighting pass adds for the screen-space passes
 		Ref<VulkanTexture2D> Emission, NormalRough, Surface, Albedo, Lobes, Velocity;
-		Ref<VulkanTexture2D> Specular, SSR;                // reflection weight (lighting pass), reflections
+		Ref<VulkanTexture2D> Specular, SSR;                // reflection weight (lighting pass), reflections (half size: the resolve filters them)
 		Ref<VulkanTexture2D> Reflection;                   // ambient reflection the lighting pass added (SSR replaces it)
 		Ref<VulkanTexture2D> Occlusion[2];                 // ambient occlusion ([0] what the lighting pass reads) and its blur
 		Ref<VulkanTexture2D> GITrace, GIHistory[2], GIFilter;   // screen-space GI (half resolution, on demand)
@@ -68,6 +68,8 @@ namespace Lunex::VulkanScene {
 		// render-resolution images back first
 		void Resize(uint32_t outputW, uint32_t outputH, uint32_t renderW, uint32_t renderH);
 		bool Upscales() const { return RenderWidth != OutputWidth || RenderHeight != OutputHeight; }
+		uint32_t SSRWidth() const { return std::max(1u, (RenderWidth + 1) / 2); }
+		uint32_t SSRHeight() const { return std::max(1u, (RenderHeight + 1) / 2); }
 		// The upscaled image (and, when the sizes differ, the rebuilt depth / entities / velocity)
 		// take the place of the scene's until the next Resize
 		void SwapToOutput();
