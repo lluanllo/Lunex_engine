@@ -60,6 +60,19 @@ namespace Lunex::PathTrace {
 	void MaterialPipelineCompiler::Link() {
 		const int mode = m_WantReorder;
 		const bool count = m_WantCount;
+		// The base library with invocation reordering takes the driver many seconds (16 s on an RTX 4070, and its
+		// own cache does not keep it): the path tracer draws without reordering until it is built
+		const auto built = [&] { size_t n = 0; for (const auto& [kind, b] : m_BaseLibraries) n += b != VK_NULL_HANDLE; return n; };
+		const size_t before = built();
+		if (mode > 0 && !m_BaseLibraries[mode + (count ? 8 : 0)]) {
+			LinkMode(0, count);
+			if (m_BaseFailed) return;
+		}
+		LinkMode(mode, count);
+		if (built() != before) SavePipelineCache();   // a new base library: the slow part of the next start
+	}
+
+	void MaterialPipelineCompiler::LinkMode(int mode, bool count) {
 		auto linked = std::make_unique<Linked>();
 		linked->Mode = mode;
 		linked->Count = count;
@@ -145,6 +158,15 @@ namespace Lunex::PathTrace {
 		m_ActiveCount = ready->Count;
 		m_Groups.clear();
 		for (uint32_t i = 0; i < materials; i++) m_Groups[ready->Keys[i]] = static_cast<int>(i);
+		const float seconds = std::chrono::duration<float>(std::chrono::steady_clock::now() - m_Created).count();
+		if (!m_FirstAdopted) {
+			m_FirstAdopted = true;
+			LNX_LOG_INFO("Path tracer ready in {0:.1f} s ({1} materials)", seconds, materials);
+		}
+		if (ready->Mode > 0 && !m_FirstReorder) {
+			m_FirstReorder = true;
+			LNX_LOG_INFO("Path tracer: invocation reordering ready in {0:.1f} s", seconds);
+		}
 		return true;
 	}
 
