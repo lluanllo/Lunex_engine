@@ -1,7 +1,19 @@
 #include "stpch.h"
 #include "Project.h"
 
+#include <algorithm>
+#include <cctype>
+#include <system_error>
+
 namespace Lunex {
+
+	namespace {
+		std::string Lower(std::string s) {
+			std::transform(s.begin(), s.end(), s.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+			return s;
+		}
+	}
+
 	std::filesystem::path Project::GetAssetFileSystemPath(const std::filesystem::path& path) const {
 		return m_AssetDirectory / path;
 	}
@@ -9,4 +21,41 @@ namespace Lunex {
 	std::filesystem::path Project::GetAssetRelativePath(const std::filesystem::path& path) const {
 		return std::filesystem::relative(path, m_AssetDirectory);
 	}
+
+	std::filesystem::path Project::AnchorToAssets(const std::filesystem::path& stored) {
+		if (!s_ActiveProject || stored.empty()) return {};
+		const std::filesystem::path& assets = s_ActiveProject->GetAssetDirectory();
+		std::filesystem::path folder = assets.filename().empty() ? assets.parent_path().filename() : assets.filename();
+		const std::string name = Lower(folder.string());
+		if (name.empty()) return {};
+
+		// Both separators split on Windows, so "assets\../x/Assets\a.png" has its parts
+		const std::vector<std::filesystem::path> parts(stored.begin(), stored.end());
+		for (size_t i = parts.size(); i-- > 0;) {
+			if (Lower(parts[i].string()) != name) continue;
+			if (i + 1 >= parts.size()) return {};
+			std::filesystem::path tail;
+			for (size_t j = i + 1; j < parts.size(); ++j) tail /= parts[j];
+			return (assets / tail).lexically_normal();
+		}
+		return {};
+	}
+
+	std::filesystem::path Project::ResolveAssetPath(const std::filesystem::path& stored) {
+		if (stored.empty() || !s_ActiveProject) return stored;
+		std::error_code ec;
+		if (stored.is_absolute()) {
+			if (std::filesystem::exists(stored, ec)) return stored;
+			const std::filesystem::path anchored = AnchorToAssets(stored);
+			return !anchored.empty() && std::filesystem::exists(anchored, ec) ? anchored : stored;
+		}
+		const std::filesystem::path inAssets = s_ActiveProject->GetAssetDirectory() / stored;
+		if (std::filesystem::exists(inAssets, ec)) return inAssets;
+		const std::filesystem::path anchored = AnchorToAssets(stored);
+		if (!anchored.empty() && std::filesystem::exists(anchored, ec)) return anchored;
+		// Relative to the working folder (the editor's, when it was started from its project folder)
+		if (std::filesystem::exists(stored, ec)) return std::filesystem::absolute(stored, ec).lexically_normal();
+		return inAssets;
+	}
+
 }

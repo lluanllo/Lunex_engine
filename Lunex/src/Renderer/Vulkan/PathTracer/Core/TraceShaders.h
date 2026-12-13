@@ -21,6 +21,11 @@ namespace Lunex::PathTrace {
 	std::vector<uint32_t> CompileStage(const std::string& source, shaderc_shader_kind kind, const std::string& name, const std::vector<const char*>& defines);
 	// Null for empty code
 	VkShaderModule MakeModule(const std::vector<uint32_t>& spirv);
+	// Pipeline cache of the driver kept on disk (assets/cache/pipelines, one file per GPU and driver): ray tracing
+	// libraries the driver does not keep itself (the reordering one takes it 16 s) come back in milliseconds
+	VkPipelineCache PipelineCache();
+	void SavePipelineCache();
+	void DestroyPipelineCache();   // saves it first
 	// Compute pipeline of a file under vulkan/pathtracer/ (null on errors)
 	VkPipeline CreateComputePipeline(const std::string& source, const char* name, VkPipelineLayout layout, const std::vector<const char*>& defines = {});
 

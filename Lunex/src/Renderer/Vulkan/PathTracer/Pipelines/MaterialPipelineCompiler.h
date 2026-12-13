@@ -67,6 +67,7 @@ namespace Lunex::PathTrace {
 		void WorkerLoop();
 		// Links every library built so far (worker thread)
 		void Link();
+		void LinkMode(int mode, bool count);   // one linked pipeline: the arms of that reordering mode
 		VkPipeline BaseLibrary(int reorder, bool count);
 		void Retire(VkPipeline pipeline);   // with the mutex held
 
@@ -79,6 +80,8 @@ namespace Lunex::PathTrace {
 		std::atomic<uint32_t> m_Pending{ 0 };
 		std::atomic<bool> m_BaseFailed{ false };
 		std::unique_ptr<Linked> m_Ready;
+		const std::chrono::steady_clock::time_point m_Created = std::chrono::steady_clock::now();
+		bool m_FirstAdopted = false, m_FirstReorder = false;   // the first pipeline is logged with the time it took (shader cache check)
 		std::deque<std::pair<VkPipeline, std::chrono::steady_clock::time_point>> m_Retired;   // linked by the worker, not in use any more
 		std::unordered_set<uint64_t> m_Requested;                  // main thread
 		// Worker only

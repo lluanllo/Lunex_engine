@@ -2,6 +2,7 @@
 #include "VulkanPathTracer.h"
 
 #include "Renderer/Vulkan/PathTracer/Stages/TraceStages.h"
+#include "Renderer/Vulkan/PathTracer/Core/TraceShaders.h"
 #include "Renderer/PostProcess/PostProcessRenderer.h"
 #include "Log/Log.h"
 
@@ -52,6 +53,7 @@ namespace Lunex {
 	void VulkanPathTracer::Shutdown() {
 		FinishCaptures(true);
 		if (m) m->Materials.Stop();
+		PathTrace::DestroyPipelineCache();
 	}
 
 	void VulkanPathTracer::SetEnvironment(uint32_t w, uint32_t h, const std::vector<float>& lum) {
