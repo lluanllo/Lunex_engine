@@ -11,6 +11,7 @@
 #include "Resources/Mesh/Model.h"
 #include "Resources/Render/MaterialInstance.h"
 #include "Graph/NodeGraph.h"
+#include "Assets/Materials/MaterialEmission.h"
 
 #include <algorithm>
 #include <cstring>
@@ -52,8 +53,15 @@ namespace Lunex::VulkanScene {
 			gb.BackFaces = gp.BackFaces;
 			if (!gb.Pipeline) return gb;
 		}
-		if (m_Targets.Traced) gb.Compiled = &runtime->GetCompiled();
-		runtime->GatherData(*asset->GetNodeGraph(), instance ? &instance->GetGraphParameters() : nullptr, m_ParamScratch, m_TexScratch);
+		const auto* overrides = instance ? &instance->GetGraphParameters() : nullptr;
+		if (m_Targets.Traced) {
+			gb.Compiled = &runtime->GetCompiled();
+			// Emission that follows masks or images: its bake chooses the triangles that are sampled as lights
+			bool exact = true;
+			if (gb.Compiled->Emissive) MaterialGraph::EvaluateEmission(*asset->GetNodeGraph(), overrides, exact);
+			if (!exact) gb.Emission = MaterialEmission::Get(asset, overrides);
+		}
+		runtime->GatherData(*asset->GetNodeGraph(), overrides, m_ParamScratch, m_TexScratch);
 		std::vector<uint8_t>& params = m_Data.GraphParams;
 		const VkDeviceSize align = m_Resources.StorageAlign;
 		const size_t aligned = (params.size() + align - 1) / align * align;
@@ -76,6 +84,11 @@ namespace Lunex::VulkanScene {
 		if (m_Targets.Traced) m_ClassicTextures[index].assign(m_ClassicScratch, m_ClassicScratch + 7);
 		m_Data.Materials.push_back(gm);
 		return index;
+	}
+
+	std::shared_ptr<const EmissionMap> DrawGatherer::ClassicEmission(const Ref<MaterialAsset>& asset, const MaterialAsset::MaterialUniformData& u) const {
+		if (!m_Targets.Traced || !asset || !asset->HasEmissionMap() || u.EmissionIntensity <= 0.0f) return nullptr;
+		return MaterialEmission::ImageMap(asset->GetEmissionPath(), u.EmissionColor * u.EmissionIntensity, u.UVTilingOffset);
 	}
 
 	void DrawGatherer::AddTraced(const Mesh& mesh, const GPUMesh& g, const DrawItem& d, uint32_t subKey, uint32_t boneCount, const GraphBinding& gb, int material) {
@@ -122,9 +135,12 @@ namespace Lunex::VulkanScene {
 			int entityMaterial = 0;
 			VkDescriptorSet entitySet = m_DefaultSet;
 			Ref<MaterialAsset> entityAsset;
+			std::shared_ptr<const EmissionMap> entityEmission;   // classic material that glows by an image
 			if (matComp && matComp->Instance && !perSubmesh) {
 				entityAsset = matComp->Instance->GetBaseAsset();
-				entityMaterial = AddClassicMaterial(matComp->Instance->GetUniformData(), entityAsset, entitySet);
+				const MaterialAsset::MaterialUniformData u = matComp->Instance->GetUniformData();
+				entityMaterial = AddClassicMaterial(u, entityAsset, entitySet);
+				if (!entityAsset || !entityAsset->UsesNodeGraph()) entityEmission = ClassicEmission(entityAsset, u);
 			}
 			GraphBinding entityGraph[2];   // static / skinned
 			const bool entityCasts = CastsOpaqueShadow(entityAsset);
@@ -154,7 +170,11 @@ namespace Lunex::VulkanScene {
 				if (perSubmesh) {
 					if (Ref<MaterialAsset> sub = mc.GetSubmeshMaterial(static_cast<uint32_t>(i))) {
 						gb = BindGraph(sub, nullptr, d.Skinned);
-						if (!gb.Pipeline && !gb.Compiled) d.Material = AddClassicMaterial(sub->GetUniformData(), sub, d.Textures);
+						if (!gb.Pipeline && !gb.Compiled) {
+							const MaterialAsset::MaterialUniformData u = sub->GetUniformData();
+							d.Material = AddClassicMaterial(u, sub, d.Textures);
+							gb.Emission = ClassicEmission(sub, u);
+						}
 					}
 				}
 				else if (entityAsset && entityAsset->UsesNodeGraph()) {
@@ -162,6 +182,7 @@ namespace Lunex::VulkanScene {
 					if (!cached.Pipeline && !cached.Compiled) cached = BindGraph(entityAsset, matComp->Instance.get(), d.Skinned);
 					gb = cached;
 				}
+				else gb.Emission = entityEmission;
 				// (rays also find what the camera does not see)
 				if (m_Targets.Traced) AddTraced(*mesh, *g, d, static_cast<uint32_t>(i), boneCount, gb, d.Material);
 				if (!visible) { m_Stats.Culled++; continue; }

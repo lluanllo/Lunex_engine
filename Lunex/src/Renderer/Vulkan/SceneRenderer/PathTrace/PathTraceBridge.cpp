@@ -65,6 +65,7 @@ namespace Lunex::VulkanScene {
 		t.Glows = glows;
 		if (glows) if (auto it = data.UniformEmissionOf.find(d.Entity); it != data.UniformEmissionOf.end()) { t.EmissionColor = it->second; t.UniformEmission = true; }
 		if (glows) if (auto it = data.RadianceOf.find(d.Entity); it != data.RadianceOf.end()) t.Radiance = it->second;
+		if (glows && !t.UniformEmission) t.Emission = gb.Emission;
 		return t;
 	}
 

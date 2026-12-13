@@ -29,6 +29,7 @@ namespace Lunex {
 		std::vector<glm::vec3> Pixels;
 		uint64_t ID = 0;             // unique per bake
 		bool Black = true;
+		glm::vec4 UV{ 1.0f, 1.0f, 0.0f, 0.0f };   // tiling (xy) and offset (zw) applied to the mesh UVs before the lookup
 
 		glm::vec3 Sample(glm::vec2 uv) const;
 	};
@@ -48,6 +49,9 @@ namespace Lunex {
 		static Ref<const EmissionMap> Get(const Ref<MaterialAsset>& asset, const Overrides* overrides);
 		// Runs queued bakes. Called by the renderers while a frame is being recorded
 		static void Process();
+
+		// Classic materials: the emission image times its color, as a map (cached; null when the file cannot be read)
+		static Ref<const EmissionMap> ImageMap(const std::string& path, const glm::vec3& scale, const glm::vec4& uvTilingOffset);
 
 		static EmissiveRegion RegionOf(const std::vector<Ref<Mesh>>& meshes, const Ref<const EmissionMap>& map);
 	};

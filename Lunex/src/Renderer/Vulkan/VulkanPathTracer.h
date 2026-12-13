@@ -35,6 +35,8 @@
 
 namespace Lunex {
 
+	struct EmissionMap;
+
 	class Mesh;
 	namespace MaterialGraph { struct CompiledGraph; }
 
@@ -61,6 +63,7 @@ namespace Lunex {
 		bool Glows = false;                   // the material may emit
 		glm::vec3 EmissionColor{ 0.0f };      // when it is the same everywhere
 		bool UniformEmission = false;
+		std::shared_ptr<const EmissionMap> Emission;   // otherwise, the bake of what it emits (null: not known, triangles by area)
 		float Radiance = 0.0f;                // average emitted light (0 = not sampled as a light)
 	};
 
