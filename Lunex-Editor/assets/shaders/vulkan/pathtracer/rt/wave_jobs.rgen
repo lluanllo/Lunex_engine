@@ -1,0 +1,33 @@
+// Ray generation, split tracer:
+// Light of a wave that needs materials
+// Compiled with: PT_TRACE, SPLIT
+
+#include "../lib/transport.glsl"
+#include "../lib/split.glsl"
+
+void main() {
+	uint a = jobList() + (QI[waveJobs() + gl_LaunchIDEXT.x] - 1u) * 13u, res = waveResult(QI[a]), kind = QI[a + 1u];
+	gPixelSeed = hashU(gl_LaunchIDEXT.x + uint(F.Accum.x) * 65537u);
+	gIndex = uint(F.Accum.x + Batch.x);
+	vec3 from = vec3(uintBitsToFloat(QI[a + 2u]), uintBitsToFloat(QI[a + 3u]), uintBitsToFloat(QI[a + 4u])), vis = vec3(1.0);
+	if ((kind & 1u) != 0u) {
+		shadow.T = vec3(1.0);
+		shadow.hit = 1;
+		shadow.seed = hashCombine(gPixelSeed, gIndex * 64u);
+		traceRayEXT(uScene, gl_RayFlagsTerminateOnFirstHitEXT | gl_RayFlagsSkipClosestHitShaderEXT, MASK_SHADOW, 1, 2, 1, from, 0.0, unpackDir(QI[a + 5u]), uintBitsToFloat(QI[a + 6u]), 1);
+		if (shadow.hit != 0) return;
+		vis = shadow.T;
+	}
+	int inst = int(QI[a + 10u]);
+	if (inst >= 0) {
+		EmissiveLight el = EL[I[inst].Light];
+		if (el.Uniform > 0.5) vis *= el.Color;
+		else {
+			query.inst = inst; query.prim = int(QI[a + 11u]); query.bary = unpackUnorm2x16(QI[a + 12u]); query.cone = 0.01; query.from = from; query.value = vec3(0.0);
+			executeCallableEXT(I[inst].Group, 2);
+			vis *= query.value;
+		}
+	}
+	vec3 k = clampLuma(safe(vec3(unpackHalf2x16(QI[a + 7u]), unpackHalf2x16(QI[a + 8u]).x) * vis), F.Params.x);
+	for (int i = 0; i < 3; i++) QI[res + uint(i)] = floatBitsToUint(uintBitsToFloat(QI[res + uint(i)]) + k[i]);
+}

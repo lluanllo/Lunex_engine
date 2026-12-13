@@ -1,6 +1,14 @@
 #include "stpch.h"
 #include "MaterialImporter.h"
+#include "MaterialRegistry.h"
 #include "Log/Log.h"
+#include "Resources/Mesh/Model.h"
+#include "ImportedMaterialGraph.h"
+
+#include <algorithm>
+#include <cctype>
+#include <filesystem>
+#include <unordered_set>
 
 namespace Lunex {
 
@@ -29,36 +37,98 @@ namespace Lunex {
 	}
 	
 	Ref<MaterialAsset> MaterialImporter::ImportMTL(const std::filesystem::path& path) {
-		// Basic MTL parsing - can be extended
 		LNX_LOG_WARN("MaterialImporter: MTL import not yet fully implemented");
 		
 		Ref<MaterialAsset> material = CreateRef<MaterialAsset>();
 		material->SetName(path.stem().string());
 		
-		// TODO: Parse MTL file format
-		// Kd = diffuse color
-		// Ks = specular color
-		// Ns = specular exponent
-		// map_Kd = diffuse texture
-		// etc.
-		
 		return material;
 	}
 	
 	Ref<MaterialAsset> MaterialImporter::ImportGLTF(const std::filesystem::path& path, const std::string& materialName) {
-		// GLTF material import
-		LNX_LOG_WARN("MaterialImporter: GLTF import not yet fully implemented");
+		LNX_LOG_WARN("MaterialImporter: GLTF import not yet fully implemented for single material");
 		
 		Ref<MaterialAsset> material = CreateRef<MaterialAsset>();
 		material->SetName(materialName);
 		
-		// TODO: Parse GLTF/GLB and extract material data
-		// pbrMetallicRoughness.baseColorFactor
-		// pbrMetallicRoughness.metallicFactor
-		// pbrMetallicRoughness.roughnessFactor
-		// etc.
-		
 		return material;
+	}
+
+	namespace {
+		std::string FileName(const std::string& name) {
+			std::string safe = name;
+			for (char& c : safe)
+				if (c == '/' || c == '\\' || c == ':' || c == '*' || c == '?' || c == '"' || c == '<' || c == '>' || c == '|' || c == ' ') c = '_';
+			return safe;
+		}
+
+		std::string Lower(std::string text) {
+			std::transform(text.begin(), text.end(), text.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+			return text;
+		}
+	}
+
+	Ref<MaterialAsset> MaterialImporter::CreateFromModelMaterialData(
+		const ModelMaterialData& matData,
+		const std::filesystem::path& outputDir,
+		const std::string& name)
+	{
+		Ref<MaterialAsset> material = CreateRef<MaterialAsset>(name.empty() ? matData.Name : name);
+		// The graph is the material; RebuildGraph bakes the fixed-shader parameters from it
+		material->SetNodeGraph(MaterialGraph::CreateFromImport(matData));
+		material->SetUseNodeGraph(true);
+		for (const std::string& error : material->RebuildGraph())
+			LNX_LOG_WARN("Imported material '{0}': {1}", material->GetName(), error);
+
+		if (!outputDir.empty()) {
+			std::filesystem::create_directories(outputDir);
+			const std::filesystem::path lumatPath = outputDir / (FileName(material->GetName()) + ".lumat");
+			material->SaveToFile(lumatPath);
+			material->SetPath(lumatPath);
+			MaterialRegistry::Get().RegisterMaterial(material);
+			LNX_LOG_INFO("Created .lumat material: {0}", lumatPath.string());
+		}
+		return material;
+	}
+
+	std::vector<Ref<MaterialAsset>> MaterialImporter::CreateMaterialsFromModel(
+		const Ref<Model>& model,
+		const std::filesystem::path& outputDir)
+	{
+		std::vector<Ref<MaterialAsset>> materials;
+
+		if (!model || !model->HasMaterialData()) {
+			LNX_LOG_WARN("MaterialImporter::CreateMaterialsFromModel - No material data in model");
+			return materials;
+		}
+
+		// One material per material of the file, also when names repeat or are missing
+		std::unordered_set<std::string> usedFiles;
+		const auto& materialDataList = model->GetMaterialData();
+		for (size_t i = 0; i < materialDataList.size(); i++) {
+			const ModelMaterialData& matData = materialDataList[i];
+			std::string name = matData.Name.empty() ? "Material_" + std::to_string(i) : matData.Name;
+			if (!usedFiles.insert(Lower(FileName(name))).second) {
+				name += "_" + std::to_string(i);
+				usedFiles.insert(Lower(FileName(name)));
+			}
+
+			// A .lumat already there is kept: it may have been edited since the first import
+			const std::filesystem::path existingLumat = outputDir / (FileName(name) + ".lumat");
+			if (std::filesystem::exists(existingLumat)) {
+				if (auto existing = MaterialAsset::LoadFromFile(existingLumat)) {
+					MaterialRegistry::Get().RegisterMaterial(existing);
+					materials.push_back(existing);
+					LNX_LOG_INFO("Loaded existing material: {0}", existingLumat.string());
+					continue;
+				}
+			}
+
+			materials.push_back(CreateFromModelMaterialData(matData, outputDir, name));
+		}
+
+		LNX_LOG_INFO("MaterialImporter: Created {0} materials from model", materials.size());
+		return materials;
 	}
 	
 	std::vector<std::string> MaterialImporter::GetSupportedExtensions() {

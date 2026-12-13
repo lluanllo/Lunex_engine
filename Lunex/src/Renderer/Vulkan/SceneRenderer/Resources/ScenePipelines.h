@@ -1,0 +1,90 @@
+#pragma once
+
+/**
+ * @file ScenePipelines.h
+ * @brief Every pipeline and layout the scene renderer draws with. The fixed ones are created
+ * by Create(); 2D batch pipelines and node-graph material pipelines on first use.
+ *
+ * Descriptor sets of the mesh layout: 0 = frame (UBO, lights, bones, materials, environment,
+ * shadows, scene color), 1 = material textures, 2 = graph parameters (dynamic offset).
+ */
+
+#include "Renderer/Vulkan/SceneRenderer/Resources/PipelineBuilder.h"
+
+#include <unordered_map>
+
+namespace Lunex {
+	namespace MaterialGraph { struct CompiledGraph; }
+}
+
+namespace Lunex::VulkanScene {
+
+	// Blended forward materials also get a back-faces pipeline: far side first, then near side
+	struct GraphPipeline { VkPipeline Pipeline = VK_NULL_HANDLE, BackFaces = VK_NULL_HANDLE; bool Failed = false; };
+
+	enum class Kind2D { Quad = 0, Circle = 1, Line = 2, Text = 3 };
+	constexpr int kKinds2D = 4;
+
+	class ScenePipelines {
+	public:
+		// False when a required shader or pipeline could not be built
+		bool Create();
+
+		// kind x layer (HDR scene / 8-bit overlay) x blend x depth test x depth write
+		VkPipeline Get2D(Kind2D kind, bool overlay, bool additive, bool depthTest, bool depthWrite);
+		// Node graph material for (code, forward, skinned)
+		const GraphPipeline& GetGraph(const MaterialGraph::CompiledGraph& compiled, bool forward, bool skinned);
+
+		// ---- Layouts ----
+		VkDescriptorSetLayout Set0Layout = VK_NULL_HANDLE, Set1Layout = VK_NULL_HANDLE, GraphSetLayout = VK_NULL_HANDLE;
+		VkDescriptorSetLayout PostSetLayout = VK_NULL_HANDLE, Set2DLayout = VK_NULL_HANDLE, SSRSetLayout = VK_NULL_HANDLE;
+		VkDescriptorSetLayout GBufferSetLayout = VK_NULL_HANDLE;   // the G-buffer images read by the lighting pass
+		VkPipelineLayout Layout = VK_NULL_HANDLE, PostLayout = VK_NULL_HANDLE, Layout2D = VK_NULL_HANDLE, SSRLayout = VK_NULL_HANDLE;
+		VkPipelineLayout LightingLayout = VK_NULL_HANDLE;           // set 0 = frame (as Layout), set 1 = G-buffer
+		VkDescriptorSetLayout MotionSetLayout = VK_NULL_HANDLE;     // color, velocity, depth, one more (post/motion_vectors.glsl)
+		VkPipelineLayout MotionLayout = VK_NULL_HANDLE;             // motion set + PostMatrixPush
+
+		// ---- Meshes (G-buffer) and deferred lighting ----
+		VkPipeline MeshPipe = VK_NULL_HANDLE, SkinnedPipe = VK_NULL_HANDLE;
+		VkPipeline LightingPipe = VK_NULL_HANDLE, SkyPipe = VK_NULL_HANDLE;   // lighting pass: HDR + reflection weight + ambient reflection
+		VkPipeline ShadowPipe = VK_NULL_HANDLE, ShadowSkinnedPipe = VK_NULL_HANDLE;
+		VkPipeline ShadowLocalPipe = VK_NULL_HANDLE, ShadowLocalSkinnedPipe = VK_NULL_HANDLE;
+		// ---- Editor ----
+		VkPipeline GridPipe = VK_NULL_HANDLE, OutlinePipe = VK_NULL_HANDLE;
+		VkPipeline MaskPipe = VK_NULL_HANDLE, MaskSkinnedPipe = VK_NULL_HANDLE;
+		VkPipeline WirePipes[2][2] = {};   // [skinned][see-through]
+		// ---- Post ----
+		VkPipeline BloomDownPipe = VK_NULL_HANDLE, BloomUpPipe = VK_NULL_HANDLE, CompositePipe = VK_NULL_HANDLE;
+		VkPipeline ToneMapPipe = VK_NULL_HANDLE, FxaaPipe = VK_NULL_HANDLE, TemporalPipe = VK_NULL_HANDLE;   // anti-aliasing
+		VkPipeline UpscaleMotionPipe = VK_NULL_HANDLE, UpscaleAttributesPipe = VK_NULL_HANDLE;              // upscaler inputs / outputs
+		VkPipeline SSRPipe = VK_NULL_HANDLE, SSRResolvePipe = VK_NULL_HANDLE;   // march, then in place of the ambient reflection
+		VkPipeline AddFilteredPipe = VK_NULL_HANDLE;   // 3x3 filtered add of a lower-resolution effect (light shafts) onto the HDR image
+		VkPipeline SSGIPipe = VK_NULL_HANDLE, SSGIApplyPipe = VK_NULL_HANDLE, FlarePipe = VK_NULL_HANDLE;
+		VkPipeline DofPipe = VK_NULL_HANDLE, MotionBlurPipe = VK_NULL_HANDLE, GodRaysPipe = VK_NULL_HANDLE;
+		VkPipeline PresentPipe = VK_NULL_HANDLE;   // path traced image to the attachments
+		VkPipeline OcclusionPipe = VK_NULL_HANDLE; // ambient occlusion of the G-buffer (estimate and blur)
+		VkPipeline VolumePipe = VK_NULL_HANDLE, VolumeApplyPipe = VK_NULL_HANDLE;   // world volume: march / blur, laid over the HDR image
+
+		bool WideLines = false;
+
+	private:
+		void CreateLayouts();
+		bool CreateMeshAndEditorPipelines();
+		bool CreatePostPipelines();
+		void CreateScreenSpacePipelines();
+
+		// Attachments of the forward pass (HDR + entity), the G-buffer pass (lib/gbuffer.glsl),
+		// the lighting pass (HDR + reflection weight + ambient reflection, depth read only) and the 8-bit composite / overlay pass
+		PipelineDesc HDRPass(VkShaderModule vs, VkShaderModule fs, VertexInput input) const;
+		PipelineDesc GBufferPass(VkShaderModule vs, VkShaderModule fs, VertexInput input) const;
+		PipelineDesc LightingPass(VkShaderModule fs) const;
+		PipelineDesc LDRPass(VkShaderModule vs, VkShaderModule fs) const;
+
+		VkShaderModule m_MeshVS = VK_NULL_HANDLE, m_MeshSkinVS = VK_NULL_HANDLE;   // kept for graph materials
+		VkShaderModule m_FullscreenVS = VK_NULL_HANDLE, m_PostVS = VK_NULL_HANDLE;
+		VkShaderModule m_Modules2D[kKinds2D * 2] = {};   // per Kind2D: vs, fs
+		VkPipeline m_Pipes2D[kKinds2D * 16] = {};       // per kind: overlay, additive, depth test, depth write
+		std::unordered_map<uint64_t, GraphPipeline> m_GraphPipes;
+	};
+
+}

@@ -125,9 +125,9 @@ namespace Lunex {
 
 	void OutlineRenderer::CreateResources() {
 		// ---- Shaders ----
-		m_SilhouetteShader = Shader::Create("assets/shaders/OutlineSilhouette.glsl");
-		m_BlurShader = Shader::Create("assets/shaders/OutlineBlur.glsl");
-		m_CompositeShader = Shader::Create("assets/shaders/OutlineComposite.glsl");
+		m_SilhouetteShader = Shader::Create("assets/shaders/opengl/outline/silhouette.glsl");
+		m_BlurShader = Shader::Create("assets/shaders/opengl/outline/blur.glsl");
+		m_CompositeShader = Shader::Create("assets/shaders/opengl/outline/composite.glsl");
 
 		// ---- UBOs ----
 		m_SilhouetteUBO = UniformBuffer::Create(sizeof(SilhouetteUBOData), 8);

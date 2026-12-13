@@ -30,6 +30,17 @@ namespace Lunex {
 		bool EnablePCF = true;
 		float PCFRadius = 1.5f;
 
+		// Directional filter: Hard = single hardware-filtered tap (crisp, e.g. space games),
+		// Soft = rotated Poisson PCF with a penumbra of constant world size across cascades,
+		// Physical = penumbrae as wide as the sun's disc makes them (PCSS: sharp at contact, softer with
+		// the distance to the blocker; the sun's angle of the path tracer)
+		int FilterMode = 2;                 // 0 = Hard, 1 = Soft, 2 = Physical
+		float Softness = 0.05f;             // penumbra radius in world units (soft mode)
+
+		// Performance: cascades beyond the first two are re-rendered every N frames
+		// (their texels are large, so a frame of latency is invisible). 1 = every frame.
+		uint32_t FarCascadeUpdateInterval = 2;
+
 		// Distance-based shadow softening
 		float DistanceSofteningStart = 50.0f;   // Start softening shadows beyond this distance
 		float DistanceSofteningMax = 4.0f;       // Max PCF radius multiplier at max distance
@@ -40,10 +51,10 @@ namespace Lunex {
 
 		// Bias
 		float DefaultDepthBias = 0.005f;
-		float DefaultNormalBias = 0.02f;
+		float DefaultNormalBias = 0.03f;
 		float DirectionalBias = 0.002f;
-		float SpotBias = 0.005f;
-		float PointBias = 0.05f;
+		float SpotBias = 0.004f;
+		float PointBias = 0.015f;
 	};
 
 	// ============================================================================
@@ -68,7 +79,9 @@ namespace Lunex {
 	struct alignas(16) ShadowCascadeGPU {
 		glm::mat4 ViewProjection;      // 64 bytes
 		float SplitDepth;              // 4 bytes
-		float _pad[3];                 // 12 bytes  ? total 80 bytes
+		float TexelWorldSize;          // world units covered by one shadow-map texel
+		float DepthRange;              // world depth of the cascade's box (penumbra search)
+		float _pad;                    // 4 bytes  -> total 80 bytes
 	};
 
 	/**
@@ -81,6 +94,7 @@ namespace Lunex {
 		glm::mat4 ViewProjection[6];   // 384 bytes (6 × 64)
 		glm::vec4 ShadowParams;        // x=bias, y=normalBias, z=firstAtlasLayer, w=shadowType
 		glm::vec4 ShadowParams2;       // x=lightRange, y=pcfRadius, z=numFaces, w=resolution
+		glm::vec4 FaceRect[6];         // point lights: the tile of each face (uv offset xy, uv scale z, atlas layer w)
 	};
 
 	/**
@@ -88,7 +102,7 @@ namespace Lunex {
 	 * Must be ? 16KB for UBO on most GPUs; if large, use SSBO.
 	 * With 16 lights: 16 + (80*4) + (400*16) = 6736 bytes ? fits UBO.
 	 */
-	static constexpr uint32_t MAX_SHADOW_CASCADES = 4;
+	static constexpr uint32_t MAX_SHADOW_CASCADES = 6;   // matches ShadowLightGPU::ViewProjection[6]
 	static constexpr uint32_t MAX_SHADOW_LIGHTS = 16;
 
 	struct alignas(16) ShadowUniformData {
@@ -99,8 +113,8 @@ namespace Lunex {
 
 		float DistanceSofteningMax;       // 4
 		float SkyTintStrength;            // 4
-		float _pad1;                      // 4
-		float _pad2;                      // 4  ? 32 bytes
+		int FilterMode;                   // 4  (0 hard, 1 soft)
+		float Softness;                   // 4  -> 32 bytes
 
 		ShadowCascadeGPU Cascades[MAX_SHADOW_CASCADES]; // 80 × 4 = 320 bytes
 		ShadowLightGPU Shadows[MAX_SHADOW_LIGHTS];      // 400 × 16 = 6400 bytes
@@ -113,6 +127,7 @@ namespace Lunex {
 
 	struct ShadowCasterInfo {
 		int LightIndex = -1;             // Index into LightSystem's light array
+		uint32_t Owner = 0xFFFFFFFFu;    // Entity that carries the light: its own mesh does not block it
 		ShadowType Type = ShadowType::None;
 		float Priority = 0.0f;           // Higher = more important
 
@@ -126,6 +141,13 @@ namespace Lunex {
 
 		// CSM cascade split depths (stored from actual computation)
 		float CascadeSplitDepths[MAX_SHADOW_CASCADES] = { 0.0f };
+		float CascadeTexelSizes[MAX_SHADOW_CASCADES] = { 0.0f };
+		float CascadeDepthRanges[MAX_SHADOW_CASCADES] = { 0.0f };
+
+		// Point lights: each face is a tile of an atlas layer (uv offset xy, uv scale z, layer w), drawn
+		// only while it reaches into the view
+		glm::vec4 FaceRect[6];
+		bool FaceVisible[6] = { true, true, true, true, true, true };
 
 		// Light properties needed for rendering
 		glm::vec3 Position;

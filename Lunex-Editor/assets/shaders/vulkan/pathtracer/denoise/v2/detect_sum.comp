@@ -1,0 +1,73 @@
+// Compute, denoiser (second version: the same mathematics with far fewer reads):
+// The evidence of every 2 x 2 pixels and its neighbours, judged once. Out: how much the slow and the fast
+// history are no longer valid, diffuse and specular
+
+#include "../../lib/common.glsl"
+#include "../../lib/compute.glsl"
+#include "../../lib/filter.glsl"
+
+shared float gI[100], gTI[9];
+shared vec4 gD[100], gS[100], gTD[9], gTS[9];
+vec2 changeTest(vec4 sum, float least, float lenSlow, vec2 visible) {
+	float n = sum.w;
+	if (n < least) return vec2(0.0);
+	float dNow = abs(sum.x) / n, dFast = abs(sum.y) / n, dLate = abs(sum.x - sum.y) / n, var = sum.z / n + 1e-5;
+	float one = sqrt(var / n);
+	float zNow = dNow / (one * sqrt(1.0 + 1.0 / lenSlow));
+	float zFast = lenSlow > 8.0 ? dFast / (one * sqrt(1.0 / 9.0 + 1.0 / lenSlow)) : 0.0;
+	float zLate = dLate / (one * sqrt(1.0 + 1.0 / 9.0));
+	vec2 z = smoothstep(vec2(F.Filter.x), vec2(F.Filter.x + F.Filter.y), vec2(max(zNow, zFast), zLate));
+	return z * smoothstep(vec2(visible.x), vec2(visible.y), vec2(max(dNow, dFast), dLate));
+}
+void main() {
+	ivec2 hs = ivec2(F.Size.xy) >> 1, origin = ivec2(gl_WorkGroupID.xy) * 8 - 1;
+	for (uint i = gl_LocalInvocationIndex; i < 100u; i += 64u) {
+		ivec2 q = origin + ivec2(i % 10u, i / 10u);
+		bool in_ = all(greaterThanEqual(q, ivec2(0))) && all(lessThan(q, hs));
+		gI[i] = in_ ? imageLoad(uImg[IMG_MOTION], q * 2).w : 0.0;
+		gD[i] = in_ ? imageLoad(uImg[IMG_CHANGED], q) : vec4(0.0);
+		gS[i] = in_ ? imageLoad(uImg[IMG_CHANGES], q) : vec4(0.0);
+	}
+	// The tiles of 16 x 16 pixels around: the group is one of them
+	ivec2 tile = ivec2(gl_WorkGroupID.xy), ts = (hs + 7) / 8;
+	if (gl_LocalInvocationIndex < 9u) {
+		ivec2 q = tile + ivec2(gl_LocalInvocationIndex % 3u, gl_LocalInvocationIndex / 3u) - 1;
+		bool in_ = all(greaterThanEqual(q, ivec2(0))) && all(lessThan(q, ts));
+		gTI[gl_LocalInvocationIndex] = in_ ? imageLoad(uImg[IMG_MOTION], min(q * 16 + 8, ivec2(F.Size.xy) - 1)).w : 0.0;
+		gTD[gl_LocalInvocationIndex] = in_ ? imageLoad(uImg[IMG_CHANGED], q + ivec2(0, hs.y)) : vec4(0.0);
+		gTS[gl_LocalInvocationIndex] = in_ ? imageLoad(uImg[IMG_CHANGES], q + ivec2(0, hs.y)) : vec4(0.0);
+	}
+	barrier();
+	ivec2 id = ivec2(gl_GlobalInvocationID.xy), base = id * 2;
+	if (any(greaterThanEqual(id, hs))) return;
+	int c = (int(gl_LocalInvocationID.y) + 1) * 10 + int(gl_LocalInvocationID.x) + 1;
+	float identity = gI[c];
+	if (identity <= 0.0) { imageStore(uImg[IMG_CHANGE], id, vec4(0.0)); return; }
+	vec4 D = vec4(0.0), S = vec4(0.0);
+	for (int y = -1; y <= 1; y++)
+		for (int x = -1; x <= 1; x++) {
+			int k = c + y * 10 + x;
+			if (gI[k] != identity) continue;
+			D += gD[k]; S += gS[k];
+		}
+	vec2 uv = (vec2(base) + 0.5) * F.Size.zw + imageLoad(uImg[IMG_MOTION], base).xy;
+	ivec2 o = clampPx(ivec2(floor(uv * F.Size.xy)));
+	vec2 lens = max(bookLengths(imageLoad(uImg[IMG_BOOK0 + 1 - P.A.x], o).xy), vec2(1.0));
+	float lenD = lens.x, lenS = lens.y;
+	vec2 cD = changeTest(D, 6.0, lenD, vec2(0.008, 0.03)), cS = changeTest(S, 6.0, lenS, vec2(0.008, 0.03));
+	vec2 tp = (vec2(base) + 1.0) / 16.0 - 0.5;
+	ivec2 tb = ivec2(floor(tp));
+	vec2 f = tp - vec2(tb);
+	D = S = vec4(0.0);
+	for (int i = 0; i < 4; i++) {
+		ivec2 q = tb + ivec2(i & 1, i >> 1) - tile + 1;
+		int k = q.y * 3 + q.x;
+		if (any(lessThan(q, ivec2(0))) || any(greaterThan(q, ivec2(2))) || gTI[k] != identity) continue;
+		float w = ((i & 1) == 0 ? 1.0 - f.x : f.x) * ((i >> 1) == 0 ? 1.0 - f.y : f.y);
+		D += gTD[k] * w;
+		S += gTS[k] * w;
+	}
+	cD = max(cD, changeTest(D, 48.0, lenD, vec2(0.004, 0.012)));
+	cS = max(cS, changeTest(S, 48.0, lenS, vec2(0.004, 0.012)));
+	imageStore(uImg[IMG_CHANGE], id, vec4(cD, cS));
+}

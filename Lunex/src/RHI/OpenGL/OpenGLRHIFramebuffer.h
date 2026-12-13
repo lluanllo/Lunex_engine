@@ -39,6 +39,7 @@ namespace RHI {
 		
 		// Pixel reading
 		int ReadPixel(uint32_t attachmentIndex, int x, int y) override;
+		void ReadIntegers(uint32_t attachmentIndex, int x, int y, uint32_t width, uint32_t height, int* out) override;
 		void ReadPixels(uint32_t attachmentIndex, int x, int y, 
 					   uint32_t width, uint32_t height, void* buffer) override;
 		

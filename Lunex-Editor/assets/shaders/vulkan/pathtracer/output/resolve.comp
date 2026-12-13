@@ -1,0 +1,81 @@
+// Compute:
+// Final image at the output resolution: temporal anti-aliasing (and upsampling: the jittered samples of
+// several frames fill the pixels). A.x parity, A.y filtered image, A.z history valid,
+// B.x weight of the accumulated image, B.y 1 = debug view
+
+#include "../lib/common.glsl"
+#include "../lib/compute.glsl"
+
+vec3 untonemap(vec3 c) { return c / max(1.0 - max3(c), 1e-3); }
+vec3 heat(float x) { x = clamp(x, 0.0, 1.0); return clamp(vec3(x * 3.0 - 1.5, 1.5 - abs(x * 3.0 - 1.5), 1.5 - x * 3.0), 0.0, 1.0); }
+vec3 bufferView(ivec2 px, int cur) {
+	vec4 guide = imageLoad(uImg[IMG_GUIDE0 + cur], px), motion = imageLoad(uImg[IMG_MOTION], px);
+	vec4 dh = imageLoad(uImg[IMG_DHIST0 + cur], px);
+	switch (F.Quality.w) {
+		case 9: return vec3(0.5 + motion.xy * F.Size.xy * 0.05, 0.5);
+		case 10: return vec3(1.0 - exp(-guide.z * 0.05));
+		case 11: return guide.w > 0.0 ? guideNormal(guide) * 0.5 + 0.5 : vec3(0.0);
+		case 12: return heat(dh.a / 32.0);
+		case 13: return vec3(sqrt(imageLoad(uImg[IMG_DFIL0 + max(P.A.y, 0)], px).a), sqrt(imageLoad(uImg[IMG_SFIL0 + max(P.A.y, 0)], px).a), 0.0);
+		case 14: return guide.w > 0.0 && dh.a <= 1.0 ? vec3(1.0, 0.1, 0.1) : vec3(0.05);
+		case 15: return imageLoad(uImg[IMG_EMIT], px).rgb + (imageLoad(uImg[IMG_DIFF], px).rgb + imageLoad(uImg[IMG_SUN], px).rgb) * imageLoad(uImg[IMG_DALB], px).rgb + imageLoad(uImg[IMG_SPEC], px).rgb * imageLoad(uImg[IMG_SALB], px).rgb;
+		case 16: return imageLoad(uImg[IMG_DFIL0 + max(P.A.y, 0)], px).rgb;
+		case 17: return imageLoad(uImg[IMG_SFIL0 + max(P.A.y, 0)], px).rgb;
+	}
+	return vec3(0.0);
+}
+void main() {
+	ivec2 px = ivec2(gl_GlobalInvocationID.xy);
+	if (any(greaterThanEqual(px, ivec2(F.Out.xy)))) return;
+	int cur = P.A.x, prev = 1 - cur;
+	vec2 at = (vec2(px) + 0.5) * F.Out.zw * F.Size.xy;   // in traced pixels
+	ivec2 c0 = clampPx(ivec2(floor(at)));
+	if (F.Quality.w >= 9) { imageStore(uImg[IMG_OUT], px, vec4(bufferView(c0, cur), 0.0)); return; }
+	if (P.B.y > 0.5) { imageStore(uImg[IMG_OUT], px, vec4(untonemap(imageLoad(uImg[IMG_COMP], c0).rgb), 0.0)); return; }
+	float wa = P.B.x;
+	vec4 result = vec4(0.0);
+	{
+		vec3 m1 = vec3(0.0), m2 = vec3(0.0);
+		vec4 sum = vec4(0.0);
+		float total = 0.0, best = 0.0, nearest = 1e9;
+		vec2 motion = vec2(0.0);
+		// Upsampling: narrower than the traced pixels
+		float sharp = 2.3 * max(F.Out.x * F.Size.z, 1.0);
+		bool jittered = F.Accum.z == 0;
+		for (int y = -1; y <= 1; y++)
+			for (int x = -1; x <= 1; x++) {
+				ivec2 q = clampPx(c0 + ivec2(x, y));
+				vec4 c = imageLoad(uImg[IMG_COMP], q);
+				m1 += c.rgb; m2 += c.rgb * c.rgb;
+				vec2 off = vec2(c0 + ivec2(x, y)) + 0.5 + (jittered ? F.Jitter.xy : vec2(0.0)) - at;
+				float w = exp(-dot(off, off) * sharp);
+				sum += c * w;
+				total += w;
+				best = max(best, w);
+				float z = imageLoad(uImg[IMG_GUIDE0 + cur], q).z;
+				if (z < nearest) { nearest = z; motion = imageLoad(uImg[IMG_MOTION], q).xy; }
+			}
+		vec4 t = sum / max(total, 1e-5);
+		m1 /= 9.0;
+		vec3 sd = sqrt(max(m2 / 9.0 - m1 * m1, vec3(0.0)));
+		vec2 uv = (vec2(px) + 0.5) * F.Out.zw + motion;
+		if (P.A.z != 0 && (F.Quality.z & FLAG_TAA) != 0 && all(greaterThan(uv, vec2(0.0))) && all(lessThan(uv, vec2(1.0)))) {
+			vec4 h = textureLod(uTexImg[IMG_TAA0 + prev], uv, 0.0);
+			vec3 ht = clamp(h.rgb, m1 - sd * 1.25, m1 + sd * 1.25);
+			float speed = length(motion * F.Out.xy);
+			float a = mix(0.08, 0.2, clamp(speed * 0.1, 0.0, 1.0));
+			// A pixel without a sample near its center this frame trusts its history
+			a *= clamp(best * 1.6, 0.25, 1.0);
+			t.rgb = mix(ht, t.rgb, a);
+			t.a = mix(h.a, t.a, 0.1);
+		}
+		imageStore(uImg[IMG_TAA0 + cur], px, t);
+		result = vec4(untonemap(t.rgb), t.a);
+	}
+	if (wa > 0.0) {
+		vec4 a = F.Out.x > F.Size.x + 0.5 ? textureLod(uTexImg[IMG_ACCUM], (vec2(px) + 0.5) * F.Out.zw * F.Size.xy / vec2(imageSize(uImg[IMG_ACCUM])), 0.0) : imageLoad(uImg[IMG_ACCUM], px);
+		result = wa >= 1.0 ? a : mix(result, a, wa);
+	}
+	// Alpha: part of the pixel that is emitted light (bloom source)
+	imageStore(uImg[IMG_OUT], px, vec4(result.rgb, clamp(result.a / max(max3(result.rgb), 1e-4), 0.0, 1.0)));
+}

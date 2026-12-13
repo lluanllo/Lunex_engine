@@ -1,45 +1,19 @@
 ﻿#include "stpch.h"
 #include "Renderer2D.h"
+#include <glad/glad.h>
 
 #include "VertexArray.h"
 #include "Shader.h"
 #include "UniformBuffer.h"
 #include "RHI/RHI.h"
+#include "Renderer2DVertex.h"
+#include "Vulkan/VulkanSceneRenderer.h"
+#include "Text/FontLibrary.h"
 
 #include <glm/gtc/matrix_transform.hpp>
 #include <glm/gtc/type_ptr.hpp>
 
 namespace Lunex {
-	struct QuadVertex {
-		glm::vec3 Position;
-		glm::vec4 Color;
-		glm::vec2 TexCoord;
-		
-		float TexIndex;
-		float TilingFactor;
-		
-		int EntityID;
-	};
-	
-	struct CircleVertex {
-		glm::vec3 WorldPosition;
-		glm::vec3 LocalPosition;
-		glm::vec4 Color;
-		float Thickness;
-		float Fade;
-		
-		// Editor-only
-		int EntityID;
-	};
-	
-	struct LineVertex {
-		glm::vec3 Position;
-		glm::vec4 Color;
-		
-		// Editor-only
-		int EntityID;
-	};
-	
 	struct Renderer2DData {
 		static const uint32_t MaxQuads = 20000;
 		static const uint32_t MaxVertices = MaxQuads * 4;
@@ -58,6 +32,10 @@ namespace Lunex {
 		Ref<VertexArray> LineVertexArray;
 		Ref<VertexBuffer> LineVertexBuffer;
 		Ref<Shader> LineShader;
+
+		Ref<VertexArray> TextVertexArray;
+		Ref<VertexBuffer> TextVertexBuffer;
+		Ref<Shader> TextShader;
 		
 		uint32_t QuadIndexCount = 0;
 		QuadVertex* QuadVertexBufferBase = nullptr;
@@ -70,6 +48,10 @@ namespace Lunex {
 		uint32_t LineVertexCount = 0;
 		LineVertex* LineVertexBufferBase = nullptr;
 		LineVertex* LineVertexBufferPtr = nullptr;
+
+		uint32_t TextIndexCount = 0;
+		TextVertex* TextVertexBufferBase = nullptr;
+		TextVertex* TextVertexBufferPtr = nullptr;
 		
 		float LineWidth = 2.0f;
 		
@@ -153,6 +135,20 @@ namespace Lunex {
 		s_Data.CircleVertexArray->AddVertexBuffer(s_Data.CircleVertexBuffer);
 		s_Data.CircleVertexArray->SetIndexBuffer(quadIB); // Use quad IB
 		s_Data.CircleVertexBufferBase = new CircleVertex[s_Data.MaxVertices];
+
+		// Text glyphs (quads too)
+		s_Data.TextVertexArray = VertexArray::Create();
+		s_Data.TextVertexBuffer = VertexBuffer::Create(s_Data.MaxVertices * sizeof(TextVertex));
+		s_Data.TextVertexBuffer->SetLayout({
+			{ ShaderDataType::Float3, "a_Position" },
+			{ ShaderDataType::Float4, "a_Color"    },
+			{ ShaderDataType::Float2, "a_TexCoord" },
+			{ ShaderDataType::Float,  "a_TexIndex" },
+			{ ShaderDataType::Int,    "a_EntityID" }
+		});
+		s_Data.TextVertexArray->AddVertexBuffer(s_Data.TextVertexBuffer);
+		s_Data.TextVertexArray->SetIndexBuffer(quadIB);
+		s_Data.TextVertexBufferBase = new TextVertex[s_Data.MaxVertices];
 		
 		s_Data.WhiteTexture = Texture2D::Create(1, 1);
 		uint32_t whiteTextureData = 0xffffffff;
@@ -162,9 +158,10 @@ namespace Lunex {
 		for (uint32_t i = 0; i < s_Data.MaxTextureSlots; i++)
 			samplers[i] = i;
 		
-		s_Data.QuadShader = Shader::Create("assets/shaders/Renderer2D_Quad.glsl");
-		s_Data.CircleShader = Shader::Create("assets/shaders/Renderer2D_Circle.glsl");
-		s_Data.LineShader = Shader::Create("assets/shaders/Renderer2D_Line.glsl");
+		s_Data.QuadShader = Shader::Create("assets/shaders/opengl/2d/quad.glsl");
+		s_Data.CircleShader = Shader::Create("assets/shaders/opengl/2d/circle.glsl");
+		s_Data.LineShader = Shader::Create("assets/shaders/opengl/2d/line.glsl");
+		s_Data.TextShader = Shader::Create("assets/shaders/opengl/2d/text.glsl");
 		
 		// Set all texture slots to 0
 		s_Data.TextureSlots[0] = s_Data.WhiteTexture;
@@ -179,7 +176,11 @@ namespace Lunex {
 	
 	void Renderer2D::Shutdown() {
 		LNX_PROFILE_FUNCTION();
+		FontLibrary::Clear();
 		delete[] s_Data.QuadVertexBufferBase;
+		delete[] s_Data.CircleVertexBufferBase;
+		delete[] s_Data.LineVertexBufferBase;
+		delete[] s_Data.TextVertexBufferBase;
 	}
 	
 	void Renderer2D::BeginScene(const OrthographicCamera& camera) {
@@ -223,21 +224,93 @@ namespace Lunex {
 		
 		s_Data.LineVertexCount = 0;
 		s_Data.LineVertexBufferPtr = s_Data.LineVertexBufferBase;
+
+		s_Data.TextIndexCount = 0;
+		s_Data.TextVertexBufferPtr = s_Data.TextVertexBufferBase;
 		
 		s_Data.TextureSlotIndex = 1; // keep white texture at slot 0, do NOT clear other slots here (Hazel style)
 		// (Previously cleared texture slots each batch causing unnecessary rebinding and potential ordering artifacts)
 	}
 	
+	// Particle-style batches: additive blending and/or no depth writes (set between flushes)
+	static bool s_AdditiveBlend = false;
+	static bool s_DepthWrite = true;
+	void Renderer2D::SetParticleBlending(bool additive, bool depthWrite) {
+		if (additive == s_AdditiveBlend && depthWrite == s_DepthWrite) return;
+		Flush();
+		StartBatch();
+		s_AdditiveBlend = additive;
+		s_DepthWrite = depthWrite;
+	}
+
+	static bool s_DepthTest = true;
+	void Renderer2D::SetDepthTest(bool enabled) {
+		if (enabled == s_DepthTest) return;
+		Flush();
+		StartBatch();
+		s_DepthTest = enabled;
+	}
+
 	void Renderer2D::Flush() {
+		// Vulkan: hand the batch to the Vulkan scene renderer (drawn in its next Render)
+		if (RHI::GetCurrentAPI() == RHI::GraphicsAPI::Vulkan) {
+			Vulkan2DBatch batch;
+			batch.DrawLayer = VulkanSceneRenderer::Get().Get2DLayer();
+			batch.ViewProjection = s_Data.CameraBuffer.ViewProjection;
+			auto copy = [](std::vector<uint8_t>& dst, const void* begin, const void* end) {
+				dst.assign(static_cast<const uint8_t*>(begin), static_cast<const uint8_t*>(end));
+			};
+			copy(batch.Quads, s_Data.QuadVertexBufferBase, s_Data.QuadVertexBufferPtr);
+			copy(batch.Circles, s_Data.CircleVertexBufferBase, s_Data.CircleVertexBufferPtr);
+			copy(batch.Lines, s_Data.LineVertexBufferBase, s_Data.LineVertexBufferPtr);
+			copy(batch.Texts, s_Data.TextVertexBufferBase, s_Data.TextVertexBufferPtr);
+			batch.QuadCount = s_Data.QuadIndexCount / 6;
+			batch.CircleCount = s_Data.CircleIndexCount / 6;
+			batch.LineVertexCount = s_Data.LineVertexCount;
+			batch.TextCount = s_Data.TextIndexCount / 6;
+			if (batch.QuadCount || batch.TextCount) batch.Textures.assign(s_Data.TextureSlots.begin(), s_Data.TextureSlots.begin() + s_Data.TextureSlotIndex);
+			batch.LineWidth = s_Data.LineWidth;
+			batch.Additive = s_AdditiveBlend;
+			batch.DepthWrite = s_DepthWrite;
+			batch.DepthTest = s_DepthTest;
+			const uint32_t calls = (batch.QuadCount ? 1 : 0) + (batch.CircleCount ? 1 : 0) + (batch.LineVertexCount ? 1 : 0) + (batch.TextCount ? 1 : 0);
+			s_Data.Stats.DrawCalls += calls;
+			VulkanSceneRenderer::Get().Submit2D(std::move(batch));
+			return;
+		}
+
 		auto* cmdList = RHI::GetImmediateCommandList();
 		if (!cmdList) return;
-		
+
+		// 2D/overlay geometry (sprites, billboards, gizmos) always needs alpha blending.
+		// Earlier passes (deferred lighting, post-processing) disable it; restore the
+		// previous state at the end so blending doesn't leak into e.g. the G-Buffer pass.
+		const GLboolean blendWasEnabled = glIsEnabled(GL_BLEND);
+		GLint prevSrc = GL_ONE, prevDst = GL_ZERO;
+		glGetIntegerv(GL_BLEND_SRC_RGB, &prevSrc);
+		glGetIntegerv(GL_BLEND_DST_RGB, &prevDst);
+		glEnable(GL_BLEND);
+		glBlendFunc(GL_SRC_ALPHA, s_AdditiveBlend ? GL_ONE : GL_ONE_MINUS_SRC_ALPHA);
+		GLboolean prevDepthMask = GL_TRUE;
+		glGetBooleanv(GL_DEPTH_WRITEMASK, &prevDepthMask);
+		if (!s_DepthWrite) glDepthMask(GL_FALSE);
+		struct BlendRestore {
+			GLboolean Enabled; GLint Src, Dst; GLboolean DepthMask;
+			~BlendRestore() {
+				glBlendFunc(static_cast<GLenum>(Src), static_cast<GLenum>(Dst));
+				if (!Enabled) glDisable(GL_BLEND);
+				glDepthMask(DepthMask);
+			}
+		} blendRestore{ blendWasEnabled, prevSrc, prevDst, prevDepthMask };
+
+		// Textures of the quads and the text glyphs
+		if (s_Data.QuadIndexCount || s_Data.TextIndexCount)
+			for (uint32_t i = 0; i < s_Data.TextureSlotIndex; i++)
+				s_Data.TextureSlots[i]->Bind(i);
+
 		if (s_Data.QuadIndexCount) {
 			uint32_t dataSize = (uint32_t)((uint8_t*)s_Data.QuadVertexBufferPtr - (uint8_t*)s_Data.QuadVertexBufferBase);
 			s_Data.QuadVertexBuffer->SetData(s_Data.QuadVertexBufferBase, dataSize);
-			// Bind textures
-			for (uint32_t i = 0; i < s_Data.TextureSlotIndex; i++)
-				s_Data.TextureSlots[i]->Bind(i);
 			
 			s_Data.QuadShader->Bind();
 			s_Data.QuadVertexArray->Bind();
@@ -265,11 +338,31 @@ namespace Lunex {
 			cmdList->DrawLines(s_Data.LineVertexCount);
 			s_Data.Stats.DrawCalls++;
 		}
+
+		if (s_Data.TextIndexCount) {
+			uint32_t dataSize = (uint32_t)((uint8_t*)s_Data.TextVertexBufferPtr - (uint8_t*)s_Data.TextVertexBufferBase);
+			s_Data.TextVertexBuffer->SetData(s_Data.TextVertexBufferBase, dataSize);
+
+			s_Data.TextShader->Bind();
+			s_Data.TextVertexArray->Bind();
+			cmdList->DrawIndexed(s_Data.TextIndexCount);
+			s_Data.Stats.DrawCalls++;
+		}
 	}
 	
 	void Renderer2D::NextBatch() {
 		Flush();
 		StartBatch();
+	}
+
+	float Renderer2D::TextureSlot(const Ref<Texture2D>& texture) {
+		for (uint32_t i = 1; i < s_Data.TextureSlotIndex; i++)
+			if (s_Data.TextureSlots[i] && s_Data.TextureSlots[i]->GetRendererID() == texture->GetRendererID())
+				return (float)i;
+		if (s_Data.TextureSlotIndex >= Renderer2DData::MaxTextureSlots)
+			NextBatch();
+		s_Data.TextureSlots[s_Data.TextureSlotIndex] = texture;
+		return (float)s_Data.TextureSlotIndex++;
 	}
 	
 	void Renderer2D::DrawLine(const glm::vec3& p0, glm::vec3& p1, const glm::vec4& color, int entityID) {
@@ -377,25 +470,7 @@ namespace Lunex {
 			return;
 		}
 		
-		float textureIndex = 0.0f;
-		
-		// Search for texture in already bound slots
-		for (uint32_t i = 1; i < s_Data.TextureSlotIndex; i++) {
-			if (s_Data.TextureSlots[i] && s_Data.TextureSlots[i]->GetRendererID() == texture->GetRendererID()) {
-				textureIndex = (float)i;
-				break;
-			}
-		}
-		
-		// If texture not found, add it to a new slot
-		if (textureIndex == 0.0f) {
-			if (s_Data.TextureSlotIndex >= Renderer2DData::MaxTextureSlots)
-				NextBatch();
-			
-			textureIndex = (float)s_Data.TextureSlotIndex;
-			s_Data.TextureSlots[s_Data.TextureSlotIndex] = texture;
-			s_Data.TextureSlotIndex++;
-		}
+		const float textureIndex = TextureSlot(texture);
 		
 		for (size_t i = 0; i < quadVertexCount; i++) {
 			s_Data.QuadVertexBufferPtr->Position = transform * s_Data.QuadVertexPositions[i];
@@ -467,6 +542,34 @@ namespace Lunex {
 			DrawQuad(transform, src.Texture, src.TilingFactor, src.Color, entityID);
 		else
 			DrawQuad(transform, src.Color, entityID);
+	}
+
+	void Renderer2D::DrawString(const glm::mat4& transform, std::string_view text, const Font& font,
+		const TextLayoutSettings& layout, const glm::vec4& color, int entityID) {
+		LNX_PROFILE_FUNCTION();
+		const Ref<Texture2D>& atlas = font.GetAtlas();
+		if (!atlas) return;
+		const std::vector<TextQuad> quads = LayoutText(font, text, layout);
+		if (quads.empty()) return;
+		float textureIndex = TextureSlot(atlas);
+		for (const TextQuad& q : quads) {
+			if (s_Data.TextIndexCount >= Renderer2DData::MaxIndices) {
+				NextBatch();
+				textureIndex = TextureSlot(atlas);
+			}
+			const glm::vec2 corners[4] = { q.Min, { q.Max.x, q.Min.y }, q.Max, { q.Min.x, q.Max.y } };
+			const glm::vec2 uvs[4] = { q.UVMin, { q.UVMax.x, q.UVMin.y }, q.UVMax, { q.UVMin.x, q.UVMax.y } };
+			for (int i = 0; i < 4; i++) {
+				s_Data.TextVertexBufferPtr->Position = transform * glm::vec4(corners[i], 0.0f, 1.0f);
+				s_Data.TextVertexBufferPtr->Color = color;
+				s_Data.TextVertexBufferPtr->TexCoord = uvs[i];
+				s_Data.TextVertexBufferPtr->TexIndex = textureIndex;
+				s_Data.TextVertexBufferPtr->EntityID = entityID;
+				s_Data.TextVertexBufferPtr++;
+			}
+			s_Data.TextIndexCount += 6;
+			s_Data.Stats.QuadCount++;
+		}
 	}
 
 	void Renderer2D::DrawBillboard(const glm::vec3& position, const Ref<Texture2D>& texture, 
@@ -929,6 +1032,12 @@ namespace Lunex {
 	}
 	
 	void Renderer2D::SetLineWidth(float width) {
+		// Line width is applied when the line batch is flushed, so lines already queued
+		// with the previous width must be drawn first (otherwise the last width set
+		// before EndScene would apply to every line in the batch).
+		if (width != s_Data.LineWidth && s_Data.LineVertexCount > 0) {
+			NextBatch();
+		}
 		s_Data.LineWidth = width;
 	}
 	

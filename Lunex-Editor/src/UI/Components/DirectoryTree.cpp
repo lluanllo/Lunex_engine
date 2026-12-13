@@ -6,13 +6,14 @@
 #include "stpch.h"
 #include "DirectoryTree.h"
 #include "../UILayout.h"
+#include "../Icons/Icons.h"
+#include "../Icons/FolderIcon.h"
 
 namespace Lunex::UI {
 
 	void DirectoryTree::Render(const std::filesystem::path& rootPath,
 							   const std::string& rootLabel,
 							   const std::filesystem::path& currentDirectory,
-							   Ref<Texture2D> folderIcon,
 							   const DirectoryTreeCallbacks& callbacks) {
 		ImGui::PushStyleVar(ImGuiStyleVar_IndentSpacing, m_Style.indentSpacing);
 		ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(0, m_Style.itemSpacing));
@@ -23,7 +24,7 @@ namespace Lunex::UI {
 		{
 			ScopedColor labelColor(ImGuiCol_Text, m_Style.labelColor);
 			Indent(8);
-			ImGui::Text("FOLDERS");
+			ImGui::TextUnformatted("FOLDERS");
 			Unindent(8);
 		}
 		
@@ -53,8 +54,7 @@ namespace Lunex::UI {
 		std::string displayRootLabel = "   " + rootLabel;
 		bool rootOpened = ImGui::TreeNodeEx(displayRootLabel.c_str(), rootFlags);
 		
-		// Draw folder icon
-		RenderFolderIcon(folderIcon, rootCursorPos);
+		RenderFolderIcon(rootCursorPos, currentDirectory == rootPath);
 		
 		// Handle drag-drop on root
 		HandleDragDropTarget(rootPath, callbacks);
@@ -67,21 +67,25 @@ namespace Lunex::UI {
 		}
 		
 		if (rootOpened) {
-			// Render subdirectories
-			for (auto& entry : std::filesystem::directory_iterator(rootPath)) {
-				if (entry.is_directory()) {
-					RenderDirectoryNode(entry.path(), currentDirectory, folderIcon, callbacks);
-				}
-			}
+			RenderChildren(rootPath, currentDirectory, callbacks);
 			ImGui::TreePop();
 		}
 		
 		ImGui::PopStyleVar(2);
 	}
 	
+	void DirectoryTree::RenderChildren(const std::filesystem::path& path,
+									   const std::filesystem::path& currentDirectory,
+									   const DirectoryTreeCallbacks& callbacks) {
+		if (!callbacks.listFolders) return;
+		callbacks.listFolders(path, [&](const std::filesystem::path& child, bool hasSubdirs) {
+			RenderDirectoryNode(child, hasSubdirs, currentDirectory, callbacks);
+		});
+	}
+
 	void DirectoryTree::RenderDirectoryNode(const std::filesystem::path& path,
+											bool hasSubdirs,
 											const std::filesystem::path& currentDirectory,
-											Ref<Texture2D> folderIcon,
 											const DirectoryTreeCallbacks& callbacks) {
 		std::string dirName = path.filename().string();
 		
@@ -93,7 +97,6 @@ namespace Lunex::UI {
 			flags |= ImGuiTreeNodeFlags_Selected;
 		}
 		
-		bool hasSubdirs = HasSubdirectories(path);
 		if (!hasSubdirs) {
 			flags |= ImGuiTreeNodeFlags_Leaf | ImGuiTreeNodeFlags_NoTreePushOnOpen;
 		}
@@ -106,8 +109,7 @@ namespace Lunex::UI {
 		
 		bool opened = ImGui::TreeNodeEx(displayName.c_str(), flags);
 		
-		// Draw folder icon
-		RenderFolderIcon(folderIcon, cursorPos);
+		RenderFolderIcon(cursorPos, path == currentDirectory);
 		
 		// Handle drag-drop
 		HandleDragDropTarget(path, callbacks);
@@ -120,37 +122,17 @@ namespace Lunex::UI {
 		}
 		
 		if (opened && hasSubdirs) {
-			for (auto& entry : std::filesystem::directory_iterator(path)) {
-				if (entry.is_directory()) {
-					RenderDirectoryNode(entry.path(), currentDirectory, folderIcon, callbacks);
-				}
-			}
+			RenderChildren(path, currentDirectory, callbacks);
 			ImGui::TreePop();
 		}
 	}
 	
-	void DirectoryTree::RenderFolderIcon(Ref<Texture2D> icon, ImVec2 cursorPos) {
-		if (!icon) return;
-		
-		ImDrawList* drawList = ImGui::GetWindowDrawList();
-		ImVec2 iconPos = ImVec2(cursorPos.x + m_Style.arrowWidth, cursorPos.y + 2.0f);
-		
-		drawList->AddImage(
-			(ImTextureID)(intptr_t)icon->GetRendererID(),
-			iconPos,
-			ImVec2(iconPos.x + m_Style.iconSize, iconPos.y + m_Style.iconSize),
-			ImVec2(0, 0),
-			ImVec2(1, 1)
-		);
-	}
-	
-	bool DirectoryTree::HasSubdirectories(const std::filesystem::path& path) {
-		for (auto& entry : std::filesystem::directory_iterator(path)) {
-			if (entry.is_directory()) {
-				return true;
-			}
-		}
-		return false;
+	void DirectoryTree::RenderFolderIcon(ImVec2 cursorPos, bool open) {
+		const float y = cursorPos.y + (ImGui::GetFrameHeight() - m_Style.iconSize) * 0.5f;
+		FolderIconStyle style;
+		style.Color = m_Style.folderColor.ToImU32();
+		style.Open = open;
+		DrawFolderIcon(ImGui::GetWindowDrawList(), ImVec2(cursorPos.x + m_Style.arrowWidth, y), m_Style.iconSize, style);
 	}
 	
 	void DirectoryTree::HandleDragDropTarget(const std::filesystem::path& targetPath,
@@ -162,10 +144,10 @@ namespace Lunex::UI {
 		ImVec2 itemMin = ImGui::GetItemRectMin();
 		ImVec2 itemMax = ImGui::GetItemRectMax();
 		
-		ImU32 highlightColor = IM_COL32(14, 165, 196, 60);
+		ImU32 highlightColor = IM_COL32(217, 130, 43, 60);
 		drawList->AddRectFilled(itemMin, itemMax, highlightColor);
 		
-		ImU32 borderColor = IM_COL32(14, 165, 196, 200);
+		ImU32 borderColor = IM_COL32(217, 130, 43, 200);
 		drawList->AddRect(itemMin, itemMax, borderColor, 0.0f, 0, 2.0f);
 		
 		// Accept single item
@@ -192,19 +174,4 @@ namespace Lunex::UI {
 		ImGui::EndDragDropTarget();
 	}
 	
-	// ============================================================================
-	// STATIC HELPER FUNCTION
-	// ============================================================================
-	
-	void RenderDirectoryTree(const std::filesystem::path& rootPath,
-							 const std::string& rootLabel,
-							 const std::filesystem::path& currentDirectory,
-							 Ref<Texture2D> folderIcon,
-							 const DirectoryTreeCallbacks& callbacks,
-							 const DirectoryTreeStyle& style) {
-		DirectoryTree tree;
-		tree.SetStyle(style);
-		tree.Render(rootPath, rootLabel, currentDirectory, folderIcon, callbacks);
-	}
-
 } // namespace Lunex::UI

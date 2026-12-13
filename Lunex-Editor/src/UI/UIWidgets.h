@@ -19,8 +19,6 @@
 namespace Lunex::UI {
 	
 	// Re-export from Components for legacy code
-	using AssetCardStyle = ::Lunex::UI::AssetCardStyle;
-	using AssetCardResult = ::Lunex::UI::AssetCardResult;
 	using EntityNodeStyle = ::Lunex::UI::EntityNodeStyle;
 	using EntityNodeResult = ::Lunex::UI::EntityNodeResult;
 	using MaterialPreviewStyle = ::Lunex::UI::MaterialPreviewStyle;
@@ -32,14 +30,6 @@ namespace Lunex::UI {
 	using ConfirmDialogResult = ::Lunex::UI::ConfirmDialogResult;
 	
 	// Legacy function aliases
-	inline AssetCardResult AssetCard(const std::string& id, const std::string& name,
-									 const std::string& typeLabel, Ref<Texture2D> thumbnail,
-									 bool isSelected = false, bool isDirectory = false,
-									 bool isWideAspect = false,
-									 const AssetCardStyle& style = AssetCardStyle()) {
-		return RenderAssetCard(id, name, typeLabel, thumbnail, isSelected, isDirectory, isWideAspect, style);
-	}
-	
 	inline EntityNodeResult EntityNode(const std::string& label, uint64_t entityID, int depth,
 									   bool isSelected, bool hasChildren, bool isExpanded,
 									   Ref<Texture2D> icon = nullptr,

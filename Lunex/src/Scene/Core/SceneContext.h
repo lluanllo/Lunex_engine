@@ -4,7 +4,7 @@
  * @file SceneContext.h
  * @brief Shared context passed to all scene systems
  * 
- * AAA Architecture: SceneContext provides systems with access to
+ * SceneContext provides systems with access to
  * shared resources without coupling them to the Scene class directly.
  */
 

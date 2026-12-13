@@ -4,7 +4,6 @@
  * @file Material.h
  * @brief GPU-facing material for rendering
  * 
- * AAA Architecture: Material lives in Resources/Render/
  * This is the runtime GPU resource, not the asset.
  */
 
@@ -52,7 +51,7 @@ namespace Lunex {
 			float Specular;
 			float EmissionIntensity;
 			glm::vec3 EmissionColor;
-			float _padding;
+			float NormalIntensity;
 			glm::vec3 ViewPos;
 			
 			int UseAlbedoMap;
@@ -82,7 +81,7 @@ namespace Lunex {
 				m_Specular,
 				m_EmissionIntensity,
 				m_EmissionColor,
-				0.0f,
+				1.0f,
 				viewPos,
 				hasAlbedo ? 1 : 0,
 				hasNormal ? 1 : 0,

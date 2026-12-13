@@ -6,7 +6,17 @@
 #include "Events/MouseEvent.h"
 #include "Events/KeyEvent.h"
 
+struct ImFont;
+
 namespace Lunex {
+	// Editor typefaces: Inter for the interface, JetBrains Mono for code and logs
+	struct InterfaceFonts {
+		ImFont* Regular = nullptr;
+		ImFont* Medium = nullptr;
+		ImFont* SemiBold = nullptr;
+		ImFont* Mono = nullptr;
+	};
+
 	class ImGuiLayer : public Layer {
 		public:
 			ImGuiLayer();
@@ -22,6 +32,8 @@ namespace Lunex {
 			void BlockEvents(bool block) { m_BlockEvents = block; }
 			
 			void SetDarkThemeColor();
+
+			static const InterfaceFonts& Fonts();
 			
 		private:		
 			bool m_BlockEvents = true;

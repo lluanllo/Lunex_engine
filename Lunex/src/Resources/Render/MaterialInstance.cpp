@@ -1,5 +1,6 @@
 #include "stpch.h"
 #include "MaterialInstance.h"
+#include "Renderer/Texture.h"
 #include "Log/Log.h"
 
 namespace Lunex {
@@ -42,6 +43,7 @@ namespace Lunex {
 		clone->m_RoughnessMultiplierOverride = m_RoughnessMultiplierOverride;
 		clone->m_SpecularMultiplierOverride = m_SpecularMultiplierOverride;
 		clone->m_AOMultiplierOverride = m_AOMultiplierOverride;
+		clone->m_GraphParams = m_GraphParams;
 		
 		return clone;
 	}
@@ -54,6 +56,7 @@ namespace Lunex {
 
 	void MaterialInstance::ResetOverrides() {
 		m_HasLocalOverrides = false;
+		m_GraphParams.clear();
 		m_AlbedoOverride.reset();
 		m_MetallicOverride.reset();
 		m_RoughnessOverride.reset();
@@ -74,6 +77,7 @@ namespace Lunex {
 	void MaterialInstance::SetAlbedo(const glm::vec4& color, bool asOverride) {
 		if (asOverride) {
 			m_AlbedoOverride = color;
+			m_GraphParams["Base Color"] = color;   // node materials: Principled socket override
 			MarkAsOverridden();
 		} else {
 			m_BaseAsset->SetAlbedo(color);
@@ -87,6 +91,7 @@ namespace Lunex {
 	void MaterialInstance::SetMetallic(float metallic, bool asOverride) {
 		if (asOverride) {
 			m_MetallicOverride = metallic;
+			m_GraphParams["Metallic"] = glm::vec4(metallic);
 			MarkAsOverridden();
 		} else {
 			m_BaseAsset->SetMetallic(metallic);
@@ -100,6 +105,7 @@ namespace Lunex {
 	void MaterialInstance::SetRoughness(float roughness, bool asOverride) {
 		if (asOverride) {
 			m_RoughnessOverride = roughness;
+			m_GraphParams["Roughness"] = glm::vec4(roughness);
 			MarkAsOverridden();
 		} else {
 			m_BaseAsset->SetRoughness(roughness);
@@ -113,6 +119,7 @@ namespace Lunex {
 	void MaterialInstance::SetSpecular(float specular, bool asOverride) {
 		if (asOverride) {
 			m_SpecularOverride = specular;
+			m_GraphParams["Specular"] = glm::vec4(specular);
 			MarkAsOverridden();
 		} else {
 			m_BaseAsset->SetSpecular(specular);
@@ -126,6 +133,7 @@ namespace Lunex {
 	void MaterialInstance::SetEmissionColor(const glm::vec3& color, bool asOverride) {
 		if (asOverride) {
 			m_EmissionColorOverride = color;
+			m_GraphParams["Emission Color"] = glm::vec4(color, 1.0f);
 			MarkAsOverridden();
 		} else {
 			m_BaseAsset->SetEmissionColor(color);
@@ -139,6 +147,7 @@ namespace Lunex {
 	void MaterialInstance::SetEmissionIntensity(float intensity, bool asOverride) {
 		if (asOverride) {
 			m_EmissionIntensityOverride = intensity;
+			m_GraphParams["Emission Strength"] = glm::vec4(intensity);
 			MarkAsOverridden();
 		} else {
 			m_BaseAsset->SetEmissionIntensity(intensity);
@@ -212,6 +221,7 @@ namespace Lunex {
 
 	MaterialAsset::MaterialUniformData MaterialInstance::GetUniformData() const {
 		MaterialAsset::MaterialUniformData data;
+		memset(&data, 0, sizeof(data));
 
 		data.Albedo = GetAlbedo();
 		data.Metallic = GetMetallic();
@@ -230,22 +240,81 @@ namespace Lunex {
 		data.UseAOMap = HasAOMap() ? 1 : 0;
 		data._padding = 0.0f;
 
+		data.SubsurfaceColorAmount = glm::vec4(m_BaseAsset->GetSubsurfaceColor(), m_BaseAsset->GetSubsurfaceAmount());
+		data.UVTilingOffset = glm::vec4(m_BaseAsset->GetUVTiling(), m_BaseAsset->GetUVOffset());
+
 		data.MetallicMultiplier = GetMetallicMultiplier();
 		data.RoughnessMultiplier = GetRoughnessMultiplier();
 		data.SpecularMultiplier = GetSpecularMultiplier();
 		data.AOMultiplier = GetAOMultiplier();
 
+		// Detail normals (from base asset)
+		const auto& details = GetDetailNormalMaps();
+		data.DetailNormalCount = static_cast<int>(std::min(details.size(), (size_t)MaterialAsset::MAX_DETAIL_NORMALS));
+		for (int i = 0; i < data.DetailNormalCount; ++i) {
+			data.DetailNormalIntensities[i] = details[i].Intensity;
+			data.DetailNormalTilingX[i] = details[i].TilingX;
+			data.DetailNormalTilingY[i] = details[i].TilingY;
+		}
+
+		// Layered texture (from base asset)
+		if (HasLayeredTexture()) {
+			const auto& config = GetLayeredTextureConfig();
+			data.UseLayeredTexture = 1;
+			data.LayeredMetallicChannel = static_cast<int>(config.MetallicChannel);
+			data.LayeredRoughnessChannel = static_cast<int>(config.RoughnessChannel);
+			data.LayeredAOChannel = static_cast<int>(config.AOChannel);
+			data.LayeredUseMetallic = config.UseForMetallic ? 1 : 0;
+			data.LayeredUseRoughness = config.UseForRoughness ? 1 : 0;
+			data.LayeredUseAO = config.UseForAO ? 1 : 0;
+		} else {
+			data.UseLayeredTexture = 0;
+		}
+
 		return data;
 	}
 
 	void MaterialInstance::BindTextures() const {
+		// Bind or unbind each texture slot to prevent texture bleeding between draws
 		if (auto albedoMap = GetAlbedoMap()) albedoMap->Bind(0);
+		else Texture2D::UnbindSlot(0);
+		
 		if (auto normalMap = GetNormalMap()) normalMap->Bind(1);
+		else Texture2D::UnbindSlot(1);
+		
 		if (auto metallicMap = GetMetallicMap()) metallicMap->Bind(2);
+		else Texture2D::UnbindSlot(2);
+		
 		if (auto roughnessMap = GetRoughnessMap()) roughnessMap->Bind(3);
+		else Texture2D::UnbindSlot(3);
+		
 		if (auto specularMap = GetSpecularMap()) specularMap->Bind(4);
+		else Texture2D::UnbindSlot(4);
+		
 		if (auto emissionMap = GetEmissionMap()) emissionMap->Bind(5);
+		else Texture2D::UnbindSlot(5);
+		
 		if (auto aoMap = GetAOMap()) aoMap->Bind(6);
+		else Texture2D::UnbindSlot(6);
+
+		// Layered texture at slot 7
+		if (HasLayeredTexture()) {
+			auto layeredTex = GetLayeredTextureConfig().Texture;
+			if (layeredTex) layeredTex->Bind(7);
+			else Texture2D::UnbindSlot(7);
+		} else {
+			Texture2D::UnbindSlot(7);
+		}
+
+		// Detail normals at slots 12-15
+		const auto& details = GetDetailNormalMaps();
+		for (uint32_t i = 0; i < MaterialAsset::MAX_DETAIL_NORMALS; ++i) {
+			if (i < details.size() && details[i].Texture) {
+				details[i].Texture->Bind(12 + i);
+			} else {
+				Texture2D::UnbindSlot(12 + i);
+			}
+		}
 	}
 
 } // namespace Lunex

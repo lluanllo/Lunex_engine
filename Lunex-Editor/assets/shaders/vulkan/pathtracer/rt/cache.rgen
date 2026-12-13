@@ -1,0 +1,100 @@
+// Ray generation:
+// Feeds the radiance cache: one path for every 5 x 5 pixels
+// Compiled with: PT_TRACE, REORDER (with reordering), PT_COUNT (ray counters)
+
+#include "../lib/transport.glsl"
+#include "../lib/cache_write.glsl"
+
+void main() {
+	uint frame = uint(F.Accum.x);
+	uint r = hashCombine(hashU(gl_LaunchIDEXT.x + gl_LaunchIDEXT.y * 65537u), frame);
+	r = hashU(r);
+	ivec2 px = ivec2(gl_LaunchIDEXT.xy) * 5 + ivec2(r % 5u, (r / 5u) % 5u);
+	gPixelSeed = hashU(uint(px.x) + uint(px.y) * 65537u + 0xA511E9B3u);
+	gIndex = frame;
+	gDim = 0u;
+	vec3 o, d;
+	cameraRay(vec2(px) + 0.5, vec4(0.5), o, d);
+	const int MAXV = 4;
+	uint entry[MAXV];
+	vec3 weight[MAXV], light[MAXV];
+	int n = 0;
+	float lastPdf = -1.0, lastCategory = 1.0;
+	vec3 lastP = o;
+	float cone = F.PixelCone.x, spread = F.PixelCone.y;
+	uint kind = RAY_CAMERA;
+	bool scattered = false, suppress = false, focused = false;
+	for (int seg = 0; seg < 8 && n < MAXV + 1; seg++) {
+		trace(o, d, kind | (uint(seg) << 8), cone, spread, seg == 0, false);
+		if (payload.t < 0.0) {
+			if (!suppress) {
+				vec3 c = envSky(d, 0.0) * F.EnvDist.w;
+				float w = focused && F.EnvDist.z > 0.0 ? causticLimit(c) : 1.0;
+				if (lastPdf > 0.0 && F.EnvDist.z > 0.0) w *= powerHeuristic(lastPdf, envPdf(d) * lastCategory);
+				for (int i = 0; i < n; i++) light[i] += clampLuma(safe(weight[i] * c * w), 32.0 * F.Adapt2.y);
+			}
+			break;
+		}
+		Surf s = unpackSurface(payload, o, d);
+		cone += spread * payload.t;
+		if (max3(s.emission) > 0.0 && !suppress && (F.Quality.z & FLAG_NO_EMISSIVE_LIGHT) == 0) {
+			float w = F.Params.w;
+			if (focused) w *= causticLimit(s.emission * F.Params.w);
+			if (lastPdf > 0.0) { float lp = emissivePdf(s.inst, s.prim, lastP, s.P) * lastCategory; if (lp > 0.0) w *= powerHeuristic(lastPdf, lp); }
+			for (int i = 0; i < n; i++) light[i] += clampLuma(safe(weight[i] * s.emission * w), 32.0 * F.Adapt2.y);
+		}
+		bool store = cacheable(s);
+		// The rest of the path is what the cache already knows (more bounces for free)
+		if (n >= 2 && store && n >= MAXV - 1) {
+			vec3 L;
+			if (cacheGet(s.P, s.Ng, L)) { for (int i = 0; i < n; i++) light[i] += safe(weight[i] * L); break; }
+		}
+		if (n >= MAXV) break;
+		if (store) {
+			entry[n] = cacheInsert(s.P, s.Ng);
+			weight[n] = vec3(1.0);
+			light[n] = vec3(0.0);
+			n++;
+		}
+		lobeProbabilities(s);
+		vec4 u = rnd4();
+		float category = 1.0;
+		Jobs J;
+		bool caster = causticsOn() && isCaster(s.inst), focus = caster && scattered && focuses(s);
+		gFocusing = focus;
+		directLight(s, false, J, category);
+		pickJob(J);
+		if (n > 0) {
+			vec3 cD, cS;
+			gatherCaustics(s, cD, cS);
+			if (max3(cD + cS) > 0.0) for (int i = 0; i < n; i++) light[i] += clampLuma(safe(weight[i] * (cD + cS)), 32.0 * F.Adapt2.y);
+		}
+		Sample sm = sampleBsdf(s, u);
+		vec3 P = s.P, Ng = s.Ng, nD, nS;
+		bool through = sm.lobe == LOBE_TRANSMIT || sm.lobe == LOBE_STRAIGHT;
+		bool refr = s.refr;
+		float rough = s.rough;
+		if (J.n > 0) {
+			traceJobs(J, P, Ng, nD, nS);
+			for (int i = 0; i < n; i++) light[i] += clampLuma(safe(weight[i] * (nD + nS)), 32.0 * F.Adapt2.y);
+		}
+		if (!sm.ok || sm.lobe == LOBE_SUBSURFACE) break;
+		for (int i = 0; i < n; i++) weight[i] *= sm.weight;
+		if (n > 0) {
+			float q = clamp(max3(weight[0]), 0.1, 1.0);
+			if (rnd4().x > q) break;
+			for (int i = 0; i < n; i++) weight[i] /= q;
+		}
+		o = offsetRay(P, through || sm.lobe == LOBE_TRANSLUCENT ? -Ng : Ng);
+		d = sm.L;
+		if (sm.lobe != LOBE_STRAIGHT) { lastP = P; lastCategory = category; }
+		if (through) { if (sm.lobe == LOBE_TRANSMIT) { lastPdf = -1.0; if (refr && scattered) { if (caster) { focused = true; suppress = false; } else if ((F.Quality.z & FLAG_TINTED_SHADOWS) != 0 && !focused) suppress = true; } } }
+		else {
+			lastPdf = sm.delta ? -1.0 : sm.pdf;
+			focused = sm.lobe == LOBE_SPECULAR && focus;
+			if (!sm.delta) { suppress = false; scattered = scattered || rough > 0.25 || sm.lobe == LOBE_DIFFUSE; spread = max(spread, sm.lobe == LOBE_DIFFUSE ? 0.25 : rough * rough * 0.5); }
+		}
+		kind = through ? RAY_TRANSMISSION : sm.lobe == LOBE_SPECULAR ? RAY_REFLECTION | RAY_GLOSSY : RAY_REFLECTION | RAY_DIFFUSE;
+	}
+	for (int i = 0; i < n; i++) if (entry[i] != CACHE_NONE) cacheAdd(entry[i], light[i], rnd4());
+}

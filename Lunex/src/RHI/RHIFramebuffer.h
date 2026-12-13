@@ -311,6 +311,15 @@ namespace RHI {
 		 * @return Pixel value as integer
 		 */
 		virtual int ReadPixel(uint32_t attachmentIndex, int x, int y) = 0;
+
+		/**
+		 * @brief Read the integer values of a rectangle of an attachment (entity IDs), rows bottom-up
+		 */
+		virtual void ReadIntegers(uint32_t attachmentIndex, int x, int y, uint32_t width, uint32_t height, int* out) {
+			for (uint32_t j = 0; j < height; j++)
+				for (uint32_t i = 0; i < width; i++)
+					out[j * width + i] = ReadPixel(attachmentIndex, x + static_cast<int>(i), y + static_cast<int>(j));
+		}
 		
 		/**
 		 * @brief Read pixels to a buffer

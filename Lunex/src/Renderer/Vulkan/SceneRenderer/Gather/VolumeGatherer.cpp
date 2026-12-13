@@ -1,0 +1,132 @@
+#include "stpch.h"
+#include "VolumeGatherer.h"
+
+#include "Renderer/Vulkan/VulkanSceneRenderer.h"
+#include "Scene/Scene.h"
+#include "Scene/Entity.h"
+#include "Scene/Components.h"
+
+#include <glm/gtc/matrix_transform.hpp>
+
+#include <algorithm>
+#include <cstring>
+
+namespace Lunex::VulkanScene {
+
+	namespace {
+		struct Candidate {
+			GPUVolume Volume;
+			float Distance = 0.0f;
+		};
+
+		// The world box around the [-1, 1] cube of a volume
+		void BoundsOf(const glm::mat4& localToWorld, glm::vec3& mn, glm::vec3& mx) {
+			mn = glm::vec3(1e30f);
+			mx = glm::vec3(-1e30f);
+			for (int c = 0; c < 8; c++) {
+				const glm::vec3 corner((c & 1) ? 1.0f : -1.0f, (c & 2) ? 1.0f : -1.0f, (c & 4) ? 1.0f : -1.0f);
+				const glm::vec3 w = glm::vec3(localToWorld * glm::vec4(corner, 1.0f));
+				mn = glm::min(mn, w);
+				mx = glm::max(mx, w);
+			}
+		}
+
+		float DistanceTo(const glm::vec3& camera, const glm::vec3& mn, const glm::vec3& mx) {
+			return glm::length(glm::clamp(camera, mn, mx) - camera);
+		}
+
+		void AddComponentVolumes(Scene& scene, const glm::vec3& camera, std::vector<Candidate>& out) {
+			for (auto e : scene.GetAllEntitiesWith<TransformComponent, VolumeComponent>()) {
+				Entity entity{ e, &scene };
+				const VolumeComponent& vc = entity.GetComponent<VolumeComponent>();
+				if (vc.Density <= 0.0f && vc.EmissionStrength <= 0.0f) continue;
+				// A unit shape (side 1, like the unit cube mesh) stretched by the transform
+				const glm::mat4 localToWorld = scene.GetWorldTransform(entity) * glm::scale(glm::mat4(1.0f), glm::vec3(0.5f));
+				if (std::abs(glm::determinant(localToWorld)) < 1e-12f) continue;
+				Candidate c;
+				GPUVolume& v = c.Volume;
+				v.LocalToWorld = localToWorld;
+				v.WorldToLocal = glm::inverse(localToWorld);
+				glm::vec3 mn, mx;
+				BoundsOf(localToWorld, mn, mx);
+				v.BoundsMin = glm::vec4(mn, vc.Shape == VolumeComponent::VolumeShape::Sphere ? 1.0f : 0.0f);
+				v.BoundsMax = glm::vec4(mx, glm::clamp(vc.EdgeSoftness, 0.0f, 1.0f));
+				v.Scatter = glm::vec4(glm::clamp(vc.Color, glm::vec3(0.0f), glm::vec3(1.0f)), std::max(vc.Density, 0.0f));
+				v.Emission = glm::vec4(glm::max(vc.EmissionColor, glm::vec3(0.0f)) * std::max(vc.EmissionStrength, 0.0f), 0.0f);
+				v.Noise = glm::vec4(vc.NoiseOffset, std::max(vc.NoiseScale, 0.0f));
+				v.Params = glm::vec4(glm::clamp(vc.NoiseStrength, 0.0f, 1.0f), glm::clamp(vc.Anisotropy, -0.95f, 0.95f), static_cast<float>(std::abs(vc.Seed) % 65536), 0.0f);
+				c.Distance = DistanceTo(camera, mn, mx);
+				out.push_back(c);
+			}
+		}
+
+		void AddParticleVolumes(Scene& scene, const glm::vec3& camera, std::vector<Candidate>& out, std::vector<glm::vec4>& particles) {
+			using PSC = ParticleSystemComponent;
+			for (auto e : scene.GetAllEntitiesWith<PSC>()) {
+				Entity entity{ e, &scene };
+				const PSC& ps = entity.GetComponent<PSC>();
+				if (ps.Mode != PSC::RenderMode::Volume || ps.Particles.empty() || ps.VolumeDensity <= 0.0f) continue;
+				const glm::mat4 emitter = ps.WorldSpace ? glm::mat4(1.0f) : scene.GetWorldTransform(entity);
+				const float scale = ps.WorldSpace ? 1.0f : glm::length(glm::vec3(emitter[0]));
+				const size_t first = particles.size() / 2;
+				glm::vec3 mn(1e30f), mx(-1e30f);
+				float radii = 0.0f;
+				for (const auto& p : ps.Particles) {
+					if (particles.size() / 2 >= kMaxVolumeParticles) break;
+					const float t = std::clamp(p.Age / std::max(p.Life, 1e-4f), 0.0f, 1.0f);
+					const float radius = p.Size * glm::mix(1.0f, ps.EndSizeScale, t) * scale;
+					const float density = ps.VolumeDensity * std::max(p.Color.a, 0.0f);
+					if (radius <= 1e-4f || density <= 0.0f) continue;
+					const glm::vec3 pos = ps.WorldSpace ? p.Position : glm::vec3(emitter * glm::vec4(p.Position, 1.0f));
+					particles.emplace_back(pos, radius);
+					particles.emplace_back(glm::clamp(glm::vec3(p.Color), glm::vec3(0.0f), glm::vec3(1.0f)), density);
+					mn = glm::min(mn, pos - radius);
+					mx = glm::max(mx, pos + radius);
+					radii += radius;
+				}
+				const size_t count = particles.size() / 2 - first;
+				if (count == 0) continue;
+				// The brick covers the box around the puffs (a little more: the edge voxels stay empty)
+				const glm::vec3 center = (mn + mx) * 0.5f, half = glm::max((mx - mn) * 0.52f, glm::vec3(1e-3f));
+				Candidate c;
+				GPUVolume& v = c.Volume;
+				v.LocalToWorld = glm::translate(glm::mat4(1.0f), center) * glm::scale(glm::mat4(1.0f), half);
+				v.WorldToLocal = glm::inverse(v.LocalToWorld);
+				v.BoundsMin = glm::vec4(center - half, 2.0f);
+				v.BoundsMax = glm::vec4(center + half, 0.0f);
+				v.Scatter = glm::vec4(1.0f, 1.0f, 1.0f, ps.VolumeDensity);
+				v.Emission = glm::vec4(glm::vec3(std::max(ps.VolumeGlow, 0.0f)), 1.0f);
+				// Noise features about half a puff wide
+				v.Noise = glm::vec4(0.0f, 0.0f, 0.0f, 2.0f / std::max(radii / static_cast<float>(count), 1e-3f));
+				v.Params = glm::vec4(glm::clamp(ps.VolumeNoise, 0.0f, 1.0f), glm::clamp(ps.VolumeAnisotropy, -0.95f, 0.95f), static_cast<float>(static_cast<uint32_t>(e) % 65536), 0.0f);
+				v.Particles = glm::ivec4(static_cast<int>(first), static_cast<int>(count), 0, 0);
+				c.Distance = DistanceTo(camera, center - half, center + half);
+				out.push_back(c);
+			}
+		}
+	}
+
+	void GatherVolumes(Scene& scene, const VulkanRenderView& view, SceneFrameData& data) {
+		if (!view.PostProcess) return;   // previews: clear air, as with the World Volume
+		std::vector<Candidate> found;
+		AddComponentVolumes(scene, view.CameraPosition, found);
+		AddParticleVolumes(scene, view.CameraPosition, found, data.VolumeParticles);
+		if (found.size() > static_cast<size_t>(kMaxVolumes)) {
+			std::partial_sort(found.begin(), found.begin() + kMaxVolumes, found.end(), [](const Candidate& a, const Candidate& b) { return a.Distance < b.Distance; });
+			found.resize(kMaxVolumes);
+		}
+		for (const Candidate& c : found) data.Volumes.push_back(c.Volume);
+	}
+
+	void PackVolumes(const SceneFrameData& data, std::vector<uint8_t>& bytes) {
+		GPUVolumeHeader header;
+		header.Count.x = static_cast<int>(data.Volumes.size());
+		const size_t particles = std::max<size_t>(data.VolumeParticles.size(), 2) * sizeof(glm::vec4);
+		bytes.assign(sizeof(header) + kMaxVolumes * sizeof(GPUVolume) + particles, 0);
+		std::memcpy(bytes.data(), &header, sizeof(header));
+		if (!data.Volumes.empty()) std::memcpy(bytes.data() + sizeof(header), data.Volumes.data(), data.Volumes.size() * sizeof(GPUVolume));
+		if (!data.VolumeParticles.empty())
+			std::memcpy(bytes.data() + sizeof(header) + kMaxVolumes * sizeof(GPUVolume), data.VolumeParticles.data(), data.VolumeParticles.size() * sizeof(glm::vec4));
+	}
+
+}

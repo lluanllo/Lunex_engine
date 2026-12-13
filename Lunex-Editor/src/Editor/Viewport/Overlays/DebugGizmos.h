@@ -1,0 +1,26 @@
+#pragma once
+
+/**
+ * @file DebugGizmos.h
+ * @brief Wireframes the viewport draws over the scene with Renderer2D lines: the physics
+ * colliders (2D and 3D) and the skeletons of animated meshes. The caller opens the
+ * Renderer2D scene and sets the line width.
+ */
+
+#include <glm/glm.hpp>
+
+namespace Lunex {
+
+	class Scene;
+
+	namespace DebugGizmos {
+
+		void DrawColliders2D(Scene& scene, const glm::vec4& color);
+		void DrawColliders3D(Scene& scene, const glm::vec4& color);
+
+		// Animator > Show Skeleton: bone segments, the selected / debugged bone highlighted
+		void DrawSkeletons(Scene& scene);
+
+	}
+
+}

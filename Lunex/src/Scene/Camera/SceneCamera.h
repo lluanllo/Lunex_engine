@@ -4,7 +4,6 @@
  * @file SceneCamera.h
  * @brief Runtime scene camera (perspective/orthographic)
  * 
- * AAA Architecture: SceneCamera lives in Scene/Camera/
  * Used by CameraComponent for in-game cameras.
  */
 
@@ -56,7 +55,7 @@ namespace Lunex {
 		
 		float GetAspectRatio() const { return m_AspectRatio; }
 		
-		// ========== VIEW DATA (AAA Architecture) ==========
+		// ========== VIEW DATA ==========
 		/**
 		 * @brief Generate ViewData for the rendering system
 		 * Requires transform to be passed in since SceneCamera doesn't store position.
@@ -77,7 +76,9 @@ namespace Lunex {
 		float m_OrthographicNear = -1.0f;
 		float m_OrthographicFar = 1.0f;
 		
-		float m_AspectRatio = 0.0f;
+		// Until a viewport gives it one (a camera made before the scene knows its viewport): 0 made the
+		// projection infinite and the camera saw nothing
+		float m_AspectRatio = 16.0f / 9.0f;
 	};
 	
 } // namespace Lunex

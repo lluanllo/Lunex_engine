@@ -9,7 +9,7 @@
  * - Command list pooling and reuse
  * - Deferred command submission
  * 
- * For AAA-level multithreaded rendering:
+ * For multithreaded rendering:
  * - Each worker thread gets its own pool
  * - Command lists are recorded in parallel
  * - All submitted together to GPU queue

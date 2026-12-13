@@ -1,0 +1,134 @@
+#include "stpch.h"
+#include "TextureLibrary.h"
+
+#include "BlockCompression.h"
+#include "TextureDiskCache.h"
+#include "Core/JobSystem/JobSystem.h"
+#include "Project/Project.h"
+#include "Log/Log.h"
+
+#include <algorithm>
+#include <cctype>
+#include <chrono>
+#include <filesystem>
+#include <thread>
+#include <unordered_map>
+
+namespace Lunex::TextureLibrary {
+
+	namespace {
+
+		// A file ready to go to the GPU: compressed, or decoded when it is HDR
+		struct Prepared {
+			BlockCompression::Image Encoded;
+			Texture2D::DecodedImage Decoded;
+			bool FromCache = false;
+		};
+
+		std::unordered_map<std::string, std::weak_ptr<Texture2D>>& Loaded() {
+			static std::unordered_map<std::string, std::weak_ptr<Texture2D>> s_Loaded;
+			return s_Loaded;
+		}
+
+		// One key per file, however the path is written
+		std::string KeyOf(const std::string& path) {
+			std::error_code error;
+			std::filesystem::path absolute = std::filesystem::weakly_canonical(path, error);
+			if (error) absolute = std::filesystem::absolute(path, error);
+			std::string key = absolute.lexically_normal().generic_string();
+			std::transform(key.begin(), key.end(), key.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+			return key;
+		}
+
+		std::filesystem::path CacheDirectory() {
+			if (!Project::GetActive()) return {};
+			return Project::GetActiveProjectDirectory() / "Cache" / "Textures";
+		}
+
+		Prepared Prepare(const std::string& path, const std::filesystem::path& cacheDirectory) {
+			Prepared result;
+			if (!cacheDirectory.empty() && TextureDiskCache::Read(cacheDirectory, path, result.Encoded)) {
+				result.FromCache = true;
+				return result;
+			}
+			Texture2D::DecodedImage image = Texture2D::DecodeFromFile(path);
+			if (!image.IsValid()) return result;
+			if (image.HighDynamicRange) {
+				result.Decoded = std::move(image);
+				return result;
+			}
+			result.Encoded = BlockCompression::Encode(image.Pixels.data(), image.Width, image.Height, image.Channels);
+			if (!cacheDirectory.empty() && result.Encoded.IsValid())
+				TextureDiskCache::Write(cacheDirectory, path, result.Encoded);
+			return result;
+		}
+
+		Ref<Texture2D> Upload(const std::string& path, const Prepared& prepared) {
+			if (prepared.Encoded.IsValid()) return Texture2D::CreateFromEncoded(prepared.Encoded, path);
+			if (prepared.Decoded.IsValid()) return Texture2D::CreateFromDecoded(prepared.Decoded);
+			LNX_LOG_ERROR("Texture not loaded: {0}", path);
+			return CreateRef<Texture2D>();
+		}
+
+	}
+
+	Ref<Texture2D> Load(const std::string& path) {
+		return Load(std::vector<std::string>{ path }).front();
+	}
+
+	std::vector<Ref<Texture2D>> Load(const std::vector<std::string>& paths) {
+		std::vector<Ref<Texture2D>> result(paths.size());
+		auto& loaded = Loaded();
+
+		// Files without a live texture, each once
+		std::vector<std::string> missing;
+		std::unordered_map<std::string, std::vector<size_t>> waiting;
+		for (size_t i = 0; i < paths.size(); i++) {
+			if (paths[i].empty()) { result[i] = CreateRef<Texture2D>(); continue; }
+			const std::string key = KeyOf(paths[i]);
+			if (auto it = loaded.find(key); it != loaded.end())
+				if (Ref<Texture2D> texture = it->second.lock()) { result[i] = texture; continue; }
+			auto& indices = waiting[key];
+			if (indices.empty()) missing.push_back(paths[i]);
+			indices.push_back(i);
+		}
+		if (missing.empty()) return result;
+
+		const auto start = std::chrono::steady_clock::now();
+		const std::filesystem::path cacheDirectory = CacheDirectory();
+		const bool parallel = JobSystem::IsInitialized() && missing.size() > 1;
+		// Batches keep a few decoded images in memory at a time, not the whole model
+		const size_t batchSize = parallel ? std::max<size_t>(4, std::thread::hardware_concurrency()) : 1;
+		size_t fromCache = 0, uploaded = 0;
+		for (size_t first = 0; first < missing.size(); first += batchSize) {
+			const size_t count = std::min(batchSize, missing.size() - first);
+			std::vector<Prepared> prepared(count);
+			if (parallel) {
+				auto counter = JobSystem::Get().ParallelFor(0, static_cast<uint32_t>(count),
+					[&](uint32_t i) { prepared[i] = Prepare(missing[first + i], cacheDirectory); }, 1);
+				JobSystem::Get().Wait(counter);
+			}
+			else {
+				for (size_t i = 0; i < count; i++) prepared[i] = Prepare(missing[first + i], cacheDirectory);
+			}
+			for (size_t i = 0; i < count; i++) {
+				const std::string& path = missing[first + i];
+				Ref<Texture2D> texture = Upload(path, prepared[i]);
+				fromCache += prepared[i].FromCache ? 1 : 0;
+				const std::string key = KeyOf(path);
+				if (texture->IsLoaded()) { loaded[key] = texture; uploaded++; }
+				for (size_t index : waiting[key]) result[index] = texture;
+			}
+		}
+
+		// Entries of textures nobody holds any more
+		std::erase_if(loaded, [](const auto& entry) { return entry.second.expired(); });
+
+		if (missing.size() > 1) {
+			const double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count();
+			LNX_LOG_INFO("Textures: {0} of {1} loaded ({2} from the cache) in {3:.0f} ms", uploaded, missing.size(), fromCache, ms);
+		}
+		return result;
+	}
+
+}

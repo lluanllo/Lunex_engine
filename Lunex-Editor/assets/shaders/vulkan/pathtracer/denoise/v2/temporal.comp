@@ -1,0 +1,222 @@
+// Compute, denoiser (second version: the same mathematics with far fewer reads):
+
+#include "../../lib/common.glsl"
+#include "../../lib/compute.glsl"
+#include "../../lib/filter.glsl"
+
+const int B = 2, T = 12;
+shared float gI[T * T];
+shared vec3 gSun[T * T], gSpec[T * T];
+shared vec2 gLum[T * T];
+// History of the same surface (see the first version). all4: the sampler may be used
+bool taps(vec2 uv, vec4 guide, float hash, vec3 expected, int gPrev, out vec4 w, out ivec2 base, out bool all4) {
+	vec2 p = uv * F.Size.xy - 0.5;
+	base = ivec2(floor(p));
+	vec2 f = p - vec2(base);
+	w = vec4((1.0 - f.x) * (1.0 - f.y), f.x * (1.0 - f.y), (1.0 - f.x) * f.y, f.x * f.y);
+	all4 = true;
+	vec3 n = guideNormal(guide);
+	float dist = distance(expected, F.PrevCamPos.xyz);
+	float tolerance = max(0.004 * dist, 0.004);
+	for (int i = 0; i < 4; i++) {
+		ivec2 q = base + ivec2(i & 1, i >> 1);
+		if (any(lessThan(q, ivec2(0))) || any(greaterThanEqual(q, ivec2(F.Size.xy)))) { w[i] = 0.0; all4 = false; continue; }
+		if ((F.Quality.z & FLAG_REJECT) == 0) continue;
+		vec2 g = imageLoad(uImg[gPrev], q).xy;
+		float gz = abs(g.y);
+		vec3 nq = filterNormal(g.x);
+		bool ok;
+		if ((F.Quality.z & FLAG_IDS) != 0) {
+			if (filterHash(g.y) != hash || (g.y < 0.0) != (fract(guide.w) > 0.1 && guide.w > 0.6)) ok = false;
+			else if (guide.w < 0.6) ok = true;
+			else if (g.y < 0.0) ok = abs(gz - dist) < 0.1 * dist + 0.02 && dot(nq, n) > 0.5;
+			else {
+				vec3 pq = F.CamPos.w > 0.5 ? expected : F.PrevCamPos.xyz + prevPixelRay(vec2(q) + 0.5) * gz;
+				ok = abs(dot(pq - expected, nq)) < tolerance * 2.0 && dot(nq, n) > 0.5;
+			}
+		}
+		else ok = abs(gz - dist) <= 0.05 * dist + 0.02 && dot(nq, n) >= 0.7 && g.y != 0.0;
+		if (!ok) { w[i] = 0.0; all4 = false; }
+	}
+	float sum = w.x + w.y + w.z + w.w;
+	if (sum < 0.01) return false;
+	w /= sum;
+	return true;
+}
+vec4 fetch(int img, vec2 uv, ivec2 base, vec4 w, bool all4) {
+	if (all4) return textureLod(uTexImg[img], uv * F.Size.xy / vec2(imageSize(uImg[img])), 0.0);
+	return imageLoad(uImg[img], clampPx(base)) * w.x + imageLoad(uImg[img], clampPx(base + ivec2(1, 0))) * w.y +
+		imageLoad(uImg[img], clampPx(base + ivec2(0, 1))) * w.z + imageLoad(uImg[img], clampPx(base + ivec2(1, 1))) * w.w;
+}
+vec3 squash(vec3 c) { return c / (1.0 + max3(c)); }
+vec3 unsquash(vec3 c) { return c / max(1.0 - max3(c), 1e-3); }
+
+void main() {
+	bool direct = (F.Quality.z & FLAG_DIRECT) != 0;
+	int cur = P.A.x, prev = 1 - cur;
+	ivec2 origin = ivec2(gl_WorkGroupID.xy) * 8 - B;
+	for (uint i = gl_LocalInvocationIndex; i < uint(T * T); i += 64u) {
+		ivec2 q = clampPx(origin + ivec2(i % uint(T), i / uint(T)));
+		vec3 dq = imageLoad(uImg[IMG_DIFF], q).rgb, sq = imageLoad(uImg[IMG_SPEC], q).rgb;
+		if (direct) gI[i] = imageLoad(uImg[IMG_MOTION], q).w;
+		gLum[i] = vec2(luma(dq), luma(sq));
+		gSpec[i] = squash(sq);
+		if (direct) gSun[i] = squash(imageLoad(uImg[IMG_SUN], q).rgb);
+	}
+	barrier();
+	ivec2 px = ivec2(gl_GlobalInvocationID.xy);
+	if (any(greaterThanEqual(px, ivec2(F.Size.xy)))) return;
+	int center = (int(gl_LocalInvocationID.y) + B) * T + int(gl_LocalInvocationID.x) + B;
+	vec4 d = imageLoad(uImg[IMG_DIFF], px), s = imageLoad(uImg[IMG_SPEC], px);
+	vec4 guide = imageLoad(uImg[IMG_GUIDE0 + cur], px);
+	vec4 motion = imageLoad(uImg[IMG_MOTION], px);
+	vec2 fgNow = packFilterGuide(guide, motion.w);
+	imageStore(uImg[IMG_FG0 + cur], px, vec4(fgNow, 0.0, 0.0));
+	if (guide.w <= 0.0) {
+		// Sky: nothing to filter
+		imageStore(uImg[IMG_DFIL0], px, vec4(d.rgb, 0.0));
+		imageStore(uImg[IMG_SFIL0], px, vec4(s.rgb, 0.0));
+		imageStore(uImg[IMG_BOOK0 + cur], px, vec4(0.0));
+		if (direct) imageStore(uImg[IMG_SUNH0 + cur], px, vec4(imageLoad(uImg[IMG_SUN], px).rgb, 1.0));
+		return;
+	}
+	float rough = guide.y;
+	vec4 dh = vec4(d.rgb, 1.0), sh = vec4(s.rgb, 1.0);
+	vec2 ld = vec2(luma(d.rgb), luma(d.rgb) * luma(d.rgb)), ls = vec2(luma(s.rgb), luma(s.rgb) * luma(s.rgb));
+	vec4 mom = vec4(ld, ls);
+	float cd = comp(d.rgb), cs = comp(s.rgb);
+	vec4 stat = vec4(cd, cd * cd, cs, cs * cs);
+	vec4 fastD = vec4(d.rgb, cd), fastS = vec4(s.rgb, cs);
+	vec4 sun = direct ? vec4(imageLoad(uImg[IMG_SUN], px).rgb, 1.0) : vec4(0.0);
+	if (P.A.y != 0 && (F.Quality.z & FLAG_TEMPORAL) != 0) {
+		bool follow = (F.Quality.z & FLAG_REPROJECT) != 0, virt = fract(guide.w) > 0.1;
+		if (!follow) motion.xy = vec2(0.0);
+		vec2 uv = (vec2(px) + 0.5) * F.Size.zw + motion.xy;
+		vec3 here = F.CamPos.xyz + pixelRay(vec2(px) + 0.5) * guide.z;
+		vec3 was = F.PrevCamPos.xyz + prevPixelRay(uv * F.Size.xy) * motion.z;
+		vec4 w; ivec2 base; bool all4;
+		if (taps(uv, guide, motion.w, was, IMG_FG0 + prev, w, base, all4)) {
+			vec4 hd = fetch(IMG_DHIST0 + prev, uv, base, w, all4);
+			vec4 hm = fetch(IMG_MOM0 + prev, uv, base, w, all4);
+			vec4 hst = fetch(IMG_STAT0 + prev, uv, base, w, all4);
+			vec4 hf = fetch(IMG_FASTD0 + prev, uv, base, w, all4);
+			vec4 sm = hm, sst = hst;
+			float len = min(hd.a + 1.0, float(P.A.z));
+			if (virt) {
+				vec3 m1 = vec3(0.0), m2 = vec3(0.0);
+				for (int y = -2; y <= 2; y++)
+					for (int x = -2; x <= 2; x++) { vec3 c = squash(imageLoad(uImg[IMG_DIFF], clampPx(px + ivec2(x, y))).rgb); m1 += c; m2 += c * c; }
+				m1 /= 25.0;
+				vec3 sd = sqrt(max(m2 / 25.0 - m1 * m1, vec3(0.0))) * 0.6;
+				hd.rgb = unsquash(clamp(squash(hd.rgb), m1 - sd, m1 + sd));
+			}
+			// Evidence of the 2 x 2 pixels this one is in (or of the next ones, when they belong to another object)
+			vec4 change = vec4(0.0);
+			if ((F.Quality.z & FLAG_ANTILAG) != 0) {
+				ivec2 q = px >> 1, hs = (ivec2(F.Size.xy) >> 1) - 1;
+				q = min(q, hs);
+				bool mine = imageLoad(uImg[IMG_MOTION], q * 2).w == motion.w;
+				for (int i = 0; i < 4 && !mine; i++) {
+					ivec2 n = clamp((px >> 1) + (i == 0 ? ivec2(1, 0) : i == 1 ? ivec2(-1, 0) : i == 2 ? ivec2(0, 1) : ivec2(0, -1)), ivec2(0), hs);
+					if (imageLoad(uImg[IMG_MOTION], n * 2).w == motion.w) { q = n; mine = true; }
+				}
+				if (mine) change = imageLoad(uImg[IMG_CHANGE], q);
+				hd.rgb = mix(hd.rgb, hf.rgb, change.x);
+				len = mix(mix(len, min(len, 3.0), change.x), min(len, 2.0), change.y);
+				hst.xy = mix(hst.xy, vec2(hf.a, hf.a * hf.a + max(hst.y - hst.x * hst.x, 0.0)), change.x);
+				hm.xy = mix(hm.xy, vec2(luma(hf.rgb), luma(hf.rgb) * luma(hf.rgb) + max(hm.y - hm.x * hm.x, 0.0)), change.x);
+			}
+			if (direct) {
+				// Shadows: what is not around now is a ghost
+				vec4 h = fetch(IMG_SUNH0 + prev, uv, base, w, all4);
+				vec3 m1 = vec3(0.0), m2 = vec3(0.0);
+				float n = 0.0;
+				for (int y = -2; y <= 2; y++)
+					for (int x = -2; x <= 2; x++) {
+						int k = center + y * T + x;
+						if (gI[k] != motion.w) continue;
+						vec3 c = gSun[k];
+						m1 += c; m2 += c * c; n += 1.0;
+					}
+				m1 /= n;
+				vec3 sd = sqrt(max(m2 / n - m1 * m1, vec3(0.0)));
+				vec3 k = unsquash(clamp(squash(h.rgb), m1 - sd, m1 + sd));
+				sun.a = min(h.a + 1.0, 12.0);
+				sun.rgb = mix(k, sun.rgb, 1.0 / sun.a);
+			}
+			float a = 1.0 / len;
+			dh = vec4(mix(hd.rgb, d.rgb, a), len);
+			mom.xy = mix(hm.xy, ld, max(a, 0.1));
+			stat.xy = mix(hst.xy, stat.xy, a);
+			fastD = mix(hf, fastD, max(a, mix(0.2, 0.5, change.y)));
+			// Reflections move with what they reflect, not with the surface
+			vec4 ws = w; ivec2 bs = base;
+			vec2 suv = uv;
+			bool ok = true, alls = all4, own = false;
+			float cap = float(P.A.w);
+			if (rough < 0.4 && follow && F.CamPos.w < 0.5 && !virt) {
+				vec3 virt_ = F.CamPos.xyz + pixelRay(vec2(px) + 0.5) * (guide.z + min(s.a, 50.0) * (1.0 - rough / 0.4));
+				virt_ += was - here;
+				vec4 pc = F.PrevViewProj * vec4(virt_, 1.0);
+				if (pc.w > 0.0) {
+					suv = pc.xy / pc.w * 0.5 + 0.5;
+					own = true;
+					vec3 at = F.PrevCamPos.xyz + prevPixelRay(suv * F.Size.xy) * motion.z;
+					float gv = imageLoad(uImg[IMG_FG0 + prev], clampPx(ivec2(suv * F.Size.xy))).y;
+					if (filterHash(gv) == motion.w) at = F.PrevCamPos.xyz + prevPixelRay(suv * F.Size.xy) * abs(gv);
+					ok = taps(suv, guide, motion.w, at, IMG_FG0 + prev, ws, bs, alls);
+				}
+				cap = min(cap, mix(10.0, cap, rough / 0.4));
+			}
+			if (ok) {
+				vec4 hs = fetch(IMG_SHIST0 + prev, suv, bs, ws, alls);
+				vec4 hfs = fetch(IMG_FASTS0 + prev, suv, bs, ws, alls);
+				if (own) {
+					sst = fetch(IMG_STAT0 + prev, suv, bs, ws, alls);
+					sm = fetch(IMG_MOM0 + prev, suv, bs, ws, alls);
+				}
+				if (rough < 0.35) {
+					vec3 m1 = vec3(0.0), m2 = vec3(0.0);
+					for (int y = -2; y <= 2; y++)
+						for (int x = -2; x <= 2; x++) { vec3 c = gSpec[center + y * T + x]; m1 += c; m2 += c * c; }
+					m1 /= 25.0;
+					vec3 sd = sqrt(max(m2 / 25.0 - m1 * m1, vec3(0.0))) * mix(1.0, 2.5, rough / 0.35);
+					hs.rgb = unsquash(clamp(squash(hs.rgb), m1 - sd, m1 + sd));
+				}
+				float lenS = min(hs.a + 1.0, cap), lateS = 0.0;
+				if ((F.Quality.z & FLAG_ANTILAG) != 0) {
+					vec2 changeS = rough < 0.15 ? change.xy * 0.5 : max(change.xy * 0.5, change.zw);
+					hs.rgb = mix(hs.rgb, hfs.rgb, changeS.x);
+					lenS = mix(mix(lenS, min(lenS, 3.0), changeS.x), min(lenS, 2.0), changeS.y);
+					lateS = changeS.y;
+					sst.zw = mix(sst.zw, vec2(hfs.a, hfs.a * hfs.a + max(sst.w - sst.z * sst.z, 0.0)), changeS.x);
+				}
+				float as = 1.0 / lenS;
+				sh = vec4(mix(hs.rgb, s.rgb, as), lenS);
+				mom.zw = mix(sm.zw, ls, max(as, 0.1));
+				stat.zw = mix(sst.zw, stat.zw, as);
+				fastS = mix(hfs, fastS, max(as, mix(0.2, 0.5, lateS)));
+			}
+		}
+	}
+	if (direct) imageStore(uImg[IMG_SUNH0 + cur], px, sun);
+	imageStore(uImg[IMG_STAT0 + cur], px, stat);
+	imageStore(uImg[IMG_FASTD0 + cur], px, fastD);
+	imageStore(uImg[IMG_FASTS0 + cur], px, fastS);
+	vec2 var = max(vec2(mom.y - mom.x * mom.x, mom.w - mom.z * mom.z), vec2(0.0));
+	if (min(dh.a, sh.a) < 4.0) {
+		vec4 m = vec4(0.0);
+		for (int y = -2; y <= 2; y++)
+			for (int x = -2; x <= 2; x++) { vec2 l = gLum[center + y * T + x]; m += vec4(l.x, l.x * l.x, l.y, l.y * l.y); }
+		m /= 25.0;
+		vec2 sv = max(vec2(m.y - m.x * m.x, m.w - m.z * m.z), vec2(0.0));
+		if (dh.a < 4.0) var.x = max(var.x, sv.x) * 4.0 / dh.a;
+		if (sh.a < 4.0) var.y = max(var.y, sv.y) * 4.0 / sh.a;
+	}
+	if (dh.a >= 4.0) var.x *= pow(dh.a * 0.25, -F.Filter.w);
+	if (sh.a >= 4.0) var.y *= pow(sh.a * 0.25, -F.Filter.w);
+	imageStore(uImg[IMG_MOM0 + cur], px, mom);
+	imageStore(uImg[IMG_BOOK0 + cur], px, vec4(packBook(dh.a, sh.a, motion.w), fastD.a, fastS.a));
+	imageStore(uImg[IMG_DFIL0], px, vec4(dh.rgb, var.x));
+	imageStore(uImg[IMG_SFIL0], px, vec4(sh.rgb, var.y));
+}

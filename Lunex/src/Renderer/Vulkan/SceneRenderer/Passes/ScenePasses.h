@@ -1,0 +1,77 @@
+#pragma once
+
+/**
+ * @file ScenePasses.h
+ * @brief The passes of one view, in the order VulkanSceneRenderer::Render records them. Each
+ * lives in its own file; they share PassContext and leave their images in the layout the next
+ * pass expects (documented per pass).
+ */
+
+#include "Renderer/Vulkan/SceneRenderer/Passes/PassContext.h"
+#include "Renderer/Vulkan/SceneRenderer/Shadows/ShadowLayout.h"
+#include "Renderer/Vulkan/SceneRenderer/Shadows/LocalShadowCache.h"
+#include "Renderer/Vulkan/SceneRenderer/Frame/Batches2D.h"
+#include "Renderer/Vulkan/SceneRenderer/Frame/RenderResolution.h"
+
+namespace Lunex::VulkanScene::Passes {
+
+	// 1. Sun shadow map, depth only (when `enabled`); left readable either way
+	void SunShadow(PassContext& pc, const std::vector<DrawItem>& casters, const SunShadowFit& sun, bool enabled);
+	// 1b. Point / spot shadow tiles: casters inside each light's range
+	// Point / spot tiles as `work` plans them (LocalShadowCache): the others keep their depths
+	void LocalShadows(PassContext& pc, const std::vector<DrawItem>& casters, const LocalShadowLayout& layout, const LocalShadowWork& work);
+
+	// The path tracer's result for this view (replaces the opaque meshes and the sky)
+	struct TracedImage {
+		VulkanTexture2D* Color = nullptr;   // HDR, alpha = emitted fraction
+		VulkanTexture2D* Aux = nullptr;     // depth, entity bits
+		glm::vec2 Size{ 0.0f };
+	};
+	// 2. Raster views, deferred: the opaque meshes into the G-buffer (+ entity IDs, depth; none
+	// drawn when `pathTrace`), then the lighting pass shades it into the HDR image and draws the sky
+	void GBuffer(PassContext& pc, const SceneFrameData& data, bool pathTrace);
+	// 2'a. Ambient occlusion of the G-buffer (Occlusion[0]; all open when it is off), read by the lighting pass;
+	// weaker under `tracedLight` (the light probes)
+	void AmbientOcclusion(PassContext& pc, bool tracedLight);
+	void Lighting(PassContext& pc);
+	// 2'. Traced views: the path tracer's color, entities and depth instead
+	void PresentTraced(PassContext& pc, const TracedImage& traced);
+	// 2a. Screen-space GI: one diffuse bounce of what the view shows (raster views whose light is not traced:
+	// `tracedLight` = path traced, or lit by the light probes)
+	void ScreenSpaceGI(PassContext& pc, const glm::mat4& viewProj, bool tracedLight);
+	// 2b. Screen-space reflections of the opaque scene, added onto the HDR image
+	void ScreenSpaceReflections(PassContext& pc, bool pathTrace);
+	// 2c. World volume (fog of the World Output's Volume input) laid over the opaque HDR image
+	void Volume(PassContext& pc, bool pathTrace, bool localVolumes);
+	// 3. Transparent HDR pass: sorted glass / blended graph materials over the refraction copy, 2D scene batches
+	// Glass, then the scene's 2D batches through `viewProjection`
+	void Transparent(PassContext& pc, const std::vector<DrawItem>& transparent, const Packed2D& batches, const glm::mat4& viewProjection);
+	// 3'. Temporal anti-aliasing (`active`: raster view with TAA chosen; else the history is dropped)
+	void TemporalAA(PassContext& pc, const glm::mat4& viewProj, const glm::mat4& prevViewProj, bool active);
+	// 3''. DLSS (when `res` asks for it): the scene's jittered HDR image to the view's resolution,
+	// with the depth, entities and velocity rebuilt at that size; from here on the targets are
+	// the view's size (ViewTargets::SwapToOutput). `clipJitter`: the meshes' offset this frame
+	void Upscale(PassContext& pc, const glm::mat4& viewProj, const glm::mat4& prevViewProj, const RenderResolution& res, const glm::vec2& clipJitter);
+	// 3a. Light shafts of the sun through the sky (half resolution), added onto the HDR image
+	void GodRays(PassContext& pc, const SceneFrameData& data, const glm::mat4& viewProj);
+	// 3b. Depth of field (skipped when the path tracer already resolved the lens); the HDR image is readable after it
+	void DepthOfField(PassContext& pc, bool lensResolved);
+	// 3c. Motion blur along the motion vectors (`meshMotion`: the G-buffer has them; else only the
+	// camera's, reprojected from the depth); the HDR image is readable after it
+	void MotionBlur(PassContext& pc, const glm::mat4& viewProj, const glm::mat4& prevViewProj, bool meshMotion);
+
+	struct BloomResult {
+		bool Chain = false;     // the bloom chain was built (Bloom[0] holds it)
+		bool Visible = false;   // bloom shown in the composite
+		bool Flare = false;     // lens flare built (Flare)
+	};
+	// 4. Bloom (13-tap downsample chain + tent upsample) and the lens flare it feeds
+	BloomResult Bloom(PassContext& pc);
+
+	// Selected meshes into the mask image (no depth test); false when none is visible
+	bool SelectionMask(PassContext& pc, const SceneFrameData& data);
+	// 5. Composite to 8 bit (exposure, tone mapping, gamma, vignette, chromatic aberration; FXAA
+	// when chosen), then wireframe, grid, 2D overlays and the selection outline
+	void Composite(PassContext& pc, const BloomResult& bloom, const SceneFrameData& data, bool outline, const Packed2D& batches);
+
+}

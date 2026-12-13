@@ -1,0 +1,6 @@
+// Ray generation: the general path inside the split tracer (first bounces, next bounces, one pass)
+// Compiled with: PT_TRACE, SPLIT, SPLIT_NEXT | SPLIT_ONE
+
+#include "../lib/transport.glsl"
+#include "../lib/split.glsl"
+#include "../lib/trace_path.glsl"

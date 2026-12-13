@@ -1,0 +1,63 @@
+// Ray generation, split tracer:
+// Shadow rays of the pass above that cross glass or alpha, or that see textured emission: they need the materials
+// Compiled with: PT_TRACE, REORDER (with reordering), PT_COUNT (ray counters)
+
+#include "../lib/transport.glsl"
+#include "../lib/split.glsl"
+
+void body() {
+	uint slot = restList() + 2u * gl_LaunchIDEXT.x, at = QI[slot], rest = QI[slot + 1u];
+	ivec2 px = ivec2(at % uint(F.Size.x), at / uint(F.Size.x));
+	gPx = uvec2(px);
+	pathSeed(px, Batch.x, false);
+	gDim = 0u;
+	vec3 o, d;
+	{
+		vec4 u0 = rnd4();
+		cameraRay(vec2(px) + 0.5 + (F.Accum.z != 0 ? u0.xy - 0.5 : F.Jitter.xy), u0, o, d);
+	}
+	uint behind = VB[at].behind;
+	bool apart = behind == 0u && (F.Quality.z & FLAG_DIRECT) != 0;
+	vec3 tint = vec3(1.0);
+	if (behind != 0u) { PathRec way = PR[chainRecords() + behind - 1u]; d = way.O; tint = vec3(uintBitsToFloat(way.D), uintBitsToFloat(way.TP.x), uintBitsToFloat(way.TP.y)); }
+	vec3 sumD = vec3(0.0), sumS = vec3(0.0), sumP = vec3(0.0);
+	for (int k = 0; rest >> (3 * k) != 0u; k++) {
+		uint which = (rest >> (3 * k)) & 7u;
+		if (which == 0u) continue;
+		Surf s = unpackSurface(visiblePayload(VB[at]), o, d);
+		s.P = VB[at].P;
+		lobeProbabilities(s);
+		vec3 P = s.P, Ng = s.Ng, nD, nS;
+		pathSeed(px, Batch.x + k, false);
+		gDim = 1u;
+		rnd4();
+		Jobs J;
+		J.n = 0;
+		float category;
+		gFocusing = false;
+		gApart = apart;
+		gUnshadowed = vec3(0.0);
+		gReuse = behind == 0u && s.translucent < 0.01 && max3(s.diffuse) > 0.003 && (F.Quality.z & FLAG_REUSE) != 0;
+		directLight(s, true, J, category);
+		pickJob(J);
+		gApart = gReuse = false;
+		int m = 0;
+		for (int i = 0; i < J.n; i++) if ((which & (1u << i)) != 0u) { J.j[m] = J.j[i]; m++; }
+		J.n = m;
+		gSeparate = apart;
+		traceJobs(J, P, Ng, nD, nS);
+		gSeparate = false;
+		sumP += safe(gSunLight); sumD += safe(tint * nD); sumS += safe(tint * nS);
+	}
+	if (max3(sumP) > 0.0) addImage(IMG_SUN, px, vec4(sumP, 0.0));
+	if (max3(sumD) > 0.0) addImage(IMG_DIFF, px, vec4(sumD, 0.0));
+	if (max3(sumS) > 0.0) addImage(IMG_SPEC, px, vec4(sumS, 0.0));
+}
+void main() {
+	uint t0 = TNOW();
+	body();
+#ifdef PT_CLOCK
+	TADD(0, t0);
+	tickFlush(80, gl_LaunchIDEXT.x);
+#endif
+}

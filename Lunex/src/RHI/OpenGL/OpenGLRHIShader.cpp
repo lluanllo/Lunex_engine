@@ -1,6 +1,7 @@
 #include "stpch.h"
 #include "OpenGLRHIShader.h"
 #include "Log/Log.h"
+#include "Renderer/Shaders/ShaderSource.h"
 
 #include <fstream>
 #include <sstream>
@@ -192,15 +193,7 @@ namespace RHI {
 			return "";
 		}
 		
-		std::ifstream file(filePath, std::ios::binary);
-		if (!file) {
-			LNX_LOG_ERROR("RHIShader: Cannot open file: {0}", filePath);
-			return "";
-		}
-		
-		std::stringstream ss;
-		ss << file.rdbuf();
-		return ss.str();
+		return ShaderSource::LoadFile(filePath);   // with its #include lines expanded
 	}
 	
 	std::string OpenGLRHIShader::InsertDefineAfterVersion(const std::string& source, const std::string& defineLine) {
@@ -240,7 +233,13 @@ namespace RHI {
 		
 		for (auto&& [stage, source] : shaderSources) {
 			std::filesystem::path shaderPath = m_FilePath.empty() ? m_Name : m_FilePath;
-			std::filesystem::path cachePath = cacheDir / (shaderPath.filename().string() + GetVulkanCacheExtension(stage));
+			// Key the cache on a hash of the stage source so edited shaders are recompiled
+			// (previously the cache was keyed on filename only and served stale SPIR-V forever).
+			uint64_t sourceHash = 14695981039346656037ull; // FNV-1a 64
+			for (unsigned char c : source) { sourceHash ^= c; sourceHash *= 1099511628211ull; }
+			char hashStr[17];
+			snprintf(hashStr, sizeof(hashStr), "%016llx", static_cast<unsigned long long>(sourceHash));
+			std::filesystem::path cachePath = cacheDir / (shaderPath.filename().string() + "." + hashStr + GetVulkanCacheExtension(stage));
 			
 			// Try loading from cache
 			bool cacheLoaded = false;
@@ -309,7 +308,25 @@ namespace RHI {
 				glslOptions.es = false;
 				glslOptions.vulkan_semantics = false;
 				glslCompiler.set_common_options(glslOptions);
-				
+
+				// Optimized SPIR-V has no debug names: spirv-cross then names blocks after their
+				// SPIR-V ids (_274_276), which can collide between stages with different blocks and
+				// break linking. Name every block after its stage + binding: distinct names per stage are
+				// legal in GL and still read the buffer bound to that binding.
+				{
+					spirv_cross::ShaderResources res = glslCompiler.get_shader_resources();
+					auto rename = [&](const spirv_cross::SmallVector<spirv_cross::Resource>& list, const char* prefix) {
+						for (const auto& r : list) {
+							const uint32_t binding = glslCompiler.get_decoration(r.id, spv::DecorationBinding);
+							const std::string stageTag = StageToString(stage);
+							glslCompiler.set_name(r.base_type_id, std::string(prefix) + "Block_" + stageTag + "_" + std::to_string(binding));
+							glslCompiler.set_name(r.id, std::string(prefix) + "_" + stageTag + "_" + std::to_string(binding));
+						}
+					};
+					rename(res.uniform_buffers, "lnx_ubo");
+					rename(res.storage_buffers, "lnx_ssbo");
+				}
+
 				m_OpenGLSourceCode[stage] = glslCompiler.compile();
 			}
 			catch (const std::exception& e) {

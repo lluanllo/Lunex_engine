@@ -32,15 +32,7 @@ namespace Lunex {
 		 * @return true if registered/overridden successfully
 		 */
 		bool Register(const std::string& name, Ref<Action> action) {
-			auto it = m_Actions.find(name);
-			if (it != m_Actions.end()) {
-				LNX_LOG_INFO("Overriding action: {0}", name);
-				it->second = action;  // Replace existing action
-				return true;
-			}
-
-			m_Actions[name] = action;
-			LNX_LOG_INFO("Registered action: {0}", name);
+			m_Actions[name] = action;   // replaces an action of the same name
 			return true;
 		}
 
@@ -49,10 +41,7 @@ namespace Lunex {
 		 */
 		void Unregister(const std::string& name) {
 			auto it = m_Actions.find(name);
-			if (it != m_Actions.end()) {
-				m_Actions.erase(it);
-				LNX_LOG_INFO("Unregistered action: {0}", name);
-			}
+			if (it != m_Actions.end()) m_Actions.erase(it);
 		}
 
 		/**
@@ -95,7 +84,6 @@ namespace Lunex {
 		 */
 		void Clear() {
 			m_Actions.clear();
-			LNX_LOG_INFO("Cleared all actions");
 		}
 
 		/**

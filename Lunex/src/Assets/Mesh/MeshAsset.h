@@ -25,22 +25,34 @@ namespace Lunex {
 	// ============================================================================
 	// MESH IMPORT SETTINGS
 	// ============================================================================
+	// Physics given to the entities placed with a mesh asset
+	enum class MeshCollision : int {
+		None = 0,
+		Static,    // static body, triangle mesh collider: scenery
+		Dynamic,   // dynamic body, convex hull collider: props
+	};
+
+	// Kept in the .lumesh: a reimport and every load of the asset use them
 	struct MeshImportSettings {
+		// Baked into the vertices
 		float Scale = 1.0f;
-		glm::vec3 Rotation = { 0.0f, 0.0f, 0.0f };
+		glm::vec3 Rotation = { 0.0f, 0.0f, 0.0f };      // degrees
 		glm::vec3 Translation = { 0.0f, 0.0f, 0.0f };
 		
 		bool FlipUVs = false;
 		bool GenerateNormals = true;
 		bool GenerateTangents = true;
 		bool OptimizeMesh = true;
-		
-		bool GenerateLODs = false;
-		int LODLevels = 3;
-		float LODReductionFactor = 0.5f;
-		
-		bool GenerateCollision = false;
-		bool UseConvexCollision = true;
+
+		// Node materials (.lumat) made from the file's materials, in Materials/<model> next to it
+		bool ImportMaterials = true;
+		// Lights of the file become child entities of the entities placed with this mesh
+		bool ImportLights = true;
+
+		MeshCollision Collision = MeshCollision::None;
+
+		glm::mat4 GetTransform() const;
+		ModelImportOptions ToModelOptions() const;
 	};
 
 	// ============================================================================

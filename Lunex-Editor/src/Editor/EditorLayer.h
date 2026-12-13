@@ -1,145 +1,167 @@
 #pragma once
 
-#include <Lunex.h>
-#include "../Panels/SceneHierarchyPanel.h"
-#include "../Panels/PropertiesPanel.h"
-#include "../Panels/ContentBrowserPanel.h"
-#include "../Panels/MaterialEditorPanel.h"
-#include "../Panels/StatsPanel.h"
-#include "../Panels/SettingsPanel.h"
-#include "../Panels/ViewportPanel.h"
-#include "../Panels/ToolbarPanel.h"  // This includes SceneMode.h and defines SceneState alias
-#include "../Panels/ConsolePanel.h"
-#include "../Panels/MenuBarPanel.h"
-#include "../Panels/ProjectCreationDialog.h"
-#include "../Panels/InputSettingsPanel.h"
-#include "../Panels/GizmoSettingsPanel.h"
-#include "../Panels/JobSystemPanel.h"
-#include "../Panels/MeshImportModal.h"
-#include "../Panels/OutlinePreferencesPanel.h"
+/**
+ * @file EditorLayer.h
+ * @brief The editor's application layer: it owns the editor's tools and panels and connects
+ * them. The work itself is done by the collaborating classes (SceneSession, ProjectController,
+ * EntityOperations, the viewport renderers, the panels...); the layer wires their callbacks
+ * together in OnAttach and runs each frame in order.
+ */
 
+#include <Lunex.h>
+#include "Renderer/Benchmark/RenderBenchmark.h"
+#include "Renderer/Benchmark/SoakTest.h"
 #include "Scene/Camera/EditorCamera.h"
-#include "Scene/Systems/SceneRenderSystem.h"
-// Note: SceneMode.h is included via ToolbarPanel.h
+
+#include "Editor/Scene/SceneSession.h"
+#include "Editor/Project/ProjectController.h"
+#include "Editor/Project/ProjectAutosave.h"
+#include "Editor/Project/ProjectThumbnailCapture.h"
+#include "Editor/Selection/EntitySelection.h"
+#include "Editor/Entities/EntityOperations.h"
+#include "Editor/Entities/AssetPlacement.h"
+#include "Editor/Session/GraphicsAPISwitch.h"
+#include "Editor/Scripting/ScriptAutoCompiler.h"
+#include "Editor/Viewport/CameraPreviewRenderer.h"
+#include "Editor/Viewport/CameraViewLock.h"
+#include "Editor/Viewport/Overlays/SceneOverlayRenderer.h"
+#include "Editor/Layout/EditorDockspace.h"
+
+#include "Panels/SceneHierarchyPanel.h"
+#include "Panels/Properties/PropertiesPanel.h"
+#include "Panels/ContentBrowser/ContentBrowserPanel.h"
+#include "Panels/MaterialGraphPanel.h"
+#include "Panels/TimelinePanel.h"
+#include "Panels/BlueprintEditorPanel.h"
+#include "Panels/Geometry/GeometryNodesPanel.h"
+#include "Panels/AudioMixerPanel.h"
+#include "Panels/CompileProjectPanel.h"
+#include "Panels/AudioEditorPanel.h"
+#include "Panels/AnimationEditorPanel.h"
+#include "Panels/StatsPanel.h"
+#include "Panels/Settings/SettingsPanel.h"
+#include "Panels/World/WorldNodesPanel.h"
+#include "Panels/ViewportPanel.h"
+#include "Panels/ToolbarPanel.h"
+#include "Panels/ConsolePanel.h"
+#include "Panels/MenuBarPanel.h"
+#include "Panels/ProjectLauncherPanel.h"
+#include "Panels/InputSettingsPanel.h"
+#include "Panels/GizmoSettingsPanel.h"
+#include "Panels/JobSystemPanel.h"
+#include "Panels/MeshImportModal.h"
+#include "Panels/OutlinePreferencesPanel.h"
+#include "Viewport/SculptToolbar.h"
+
+#include <optional>
 
 namespace Lunex {
-	// Note: SceneState alias is defined in ToolbarPanel.h
-	
+
 	class EditorLayer : public Layer {
-		public:
-			EditorLayer();
-			virtual ~EditorLayer() = default;
-			
-			virtual void OnAttach() override;
-			virtual void OnDetach() override;
-			
-			void OnUpdate(Timestep ts) override;
-			virtual void OnImGuiRender() override;
-			void OnEvent(Event& e) override;
-			
-		private:
-			bool OnKeyPressed(KeyPressedEvent& e);
-			bool OnKeyReleased(KeyReleasedEvent& e);
-			bool OnMouseButtonPressed(MouseButtonPressedEvent& e);
-			
-			void OnOverlayRender();
-			
-			// ========================================
-			// Input Actions Registration
-			// ========================================
-			void RegisterEditorActions();
-			
-			// Project management
-			void NewProject();
-			void CreateProjectWithDialog(const std::string& name, const std::filesystem::path& location);
-			void OpenProject();
-			void OpenProject(const std::filesystem::path& path);
-			void SaveProject();
-			void SaveProjectAs();
-			
-			// Scene management
-			void NewScene();
-			void OpenScene();
-			void OpenScene(const std::filesystem::path& path);
-			void SaveScene();
-			void SaveSceneAs();
-			
-			void SerializeScene(Ref<Scene> scene, const std::filesystem::path& path);
-			
-			void OnScenePlay();
-			void OnSceneSimulate();  
-			void OnSceneStop();
-			
-			void OnDuplicateEntity();
-			
-			// UI Refresh
-			void UI_UpdateWindowTitle();
-			
-			// Camera Preview
-			void RenderCameraPreview(Entity cameraEntity);
-			
-			// Mesh Import
-			void OnModelDropped(const std::filesystem::path& modelPath);
-			void OnMeshAssetDropped(const std::filesystem::path& meshAssetPath);
-			void OnMeshImported(Ref<MeshAsset> meshAsset);
-			
-			// Prefab
-			void OnPrefabDropped(const std::filesystem::path& prefabPath);
-			
-		private:
-			OrthographicCameraController m_CameraController;
-			
-			// Temp
-			Ref<VertexArray> m_SquareVA;
-			Ref<Shader> m_FlatColorShader;
-			Ref<Framebuffer> m_Framebuffer;
-			Ref<Framebuffer> m_CameraPreviewFramebuffer;
-			
-			Ref<Scene> m_ActiveScene;
-			Ref<Scene> m_EditorScene;
-			std::filesystem::path m_EditorScenePath;
-			Entity m_SquareEntity;
-			Entity m_CameraEntity;
-			Entity m_SecondCamera;
-			Entity m_HoveredEntity;
-			
-			bool m_PrimaryCamera = true;
-			
-			EditorCamera m_EditorCamera;
-			
-			Ref<Texture2D> m_CheckerboardTexture;
-			
-			glm::vec2 m_ViewportSize = { 0.0f, 0.0f };
-			glm::vec2 m_ViewportBounds[2];
-			
-			glm::vec4 m_SquareColor = { 0.2f, 0.3f, 0.8f, 1.0f };
-			
-			int m_GizmoType = -1;
-			
-			SceneState m_SceneState = SceneState::Edit;
-			
-			// Panels
-			SceneHierarchyPanel m_SceneHierarchyPanel;
-			PropertiesPanel m_PropertiesPanel;
-			ContentBrowserPanel m_ContentBrowserPanel;
-			MaterialEditorPanel m_MaterialEditorPanel;
-			StatsPanel m_StatsPanel;
-			SettingsPanel m_SettingsPanel;
-			ViewportPanel m_ViewportPanel;
-			ToolbarPanel m_ToolbarPanel;
-			ConsolePanel m_ConsolePanel;
-			MenuBarPanel m_MenuBarPanel;
-			ProjectCreationDialog m_ProjectCreationDialog;
-			InputSettingsPanel m_InputSettingsPanel;
-			GizmoSettingsPanel m_GizmoSettingsPanel;
-			JobSystemPanel m_JobSystemPanel;
-			MeshImportModal m_MeshImportModal;
-			OutlinePreferencesPanel m_OutlinePreferencesPanel;
-			
-			// Editor resources
-			Ref<Texture2D> m_IconPlay, m_IconSimulate, m_IconStop;
-			
-		private:
-			std::string m_InitialScenePath;
+	public:
+		EditorLayer();
+		~EditorLayer() override = default;
+
+		void OnAttach() override;
+		void OnDetach() override;
+		void OnUpdate(Timestep ts) override;
+		void OnImGuiRender() override;
+		void OnEvent(Event& e) override;
+
+	private:
+		// ---- Setup (OnAttach) ----
+		void InitEngineServices();      // job system, input
+		void RegisterEditorActions();
+		void ConnectSessions();         // scene session, project controller -> panels, console
+		void ConnectToolbar();
+		void ConnectViewport();         // asset drops, focus
+		void ConnectMenuBar();
+		void ConnectAssetEditors();     // material and animation editors
+		void ConnectPreferences();      // autosave into the project, graphics API switch
+		void ConnectLauncher();
+		void ConnectAutomation();       // render benchmark and soak test (environment scripts)
+
+		// ---- Frame (OnUpdate) ----
+		void ResizeViewport();
+		void RenderViewport(Timestep ts);
+		void RenderVulkanScene(Scene& scene, const std::optional<glm::ivec2>& mouse, const std::optional<glm::ivec4>& boxRequest);
+		void RenderOverlays();          // selection outlines, colliders, skeletons
+		void UpdateCameraLock();
+		void ShowOverlays(Scene& scene, bool show);
+		void RenderPreviews(Timestep ts);
+		// Box selection: what the renderer found inside the dragged rectangle
+		void ResolveBoxSelection(const std::optional<glm::ivec4>& glRequest);
+		void RenderPanels();
+
+		// ---- Input ----
+		bool OnKeyPressed(KeyPressedEvent& e);
+		bool OnKeyReleased(KeyReleasedEvent& e);
+		bool OnMouseButtonPressed(MouseButtonPressedEvent& e);
+
+		// ---- Reactions ----
+		// The scene the panels, the selection and the entity operations work on (clears the selection)
+		void SetSceneContext(const Ref<Scene>& scene);
+		// A project was created or opened: panels, preferences, start scene
+		void OnProjectLoaded(const Ref<Project>& project);
+		void OpenMaterialNodes(const Ref<MaterialAsset>& material);
+		void FocusSelectedEntity();
+		void CaptureProjectThumbnail();
+		void ShowProjectName();
+
+		// ---- Scene, project, selection ----
+		SceneSession m_Scenes;
+		ProjectController m_Projects{ m_Scenes };
+		ProjectAutosave m_ProjectAutosave;
+		EntitySelection m_Selection;
+		EntityOperations m_EntityOperations{ m_Selection };
+
+		// ---- Viewport ----
+		Ref<Framebuffer> m_Framebuffer;
+		glm::vec2 m_ViewportSize{ 0.0f };
+		EditorCamera m_EditorCamera;
+		GizmoOperation m_GizmoOperation = GizmoOperation::None;
+		Entity m_HoveredEntity;
+		bool m_MouseReleased = false;   // the game wants the mouse, Escape gave it back
+		SceneOverlayRenderer m_OverlayRenderer;
+		CameraPreviewRenderer m_CameraPreview;
+		CameraViewLock m_CameraLock;
+
+		// ---- Panels ----
+		EditorDockspace m_Dockspace;
+		MenuBarPanel m_MenuBarPanel;
+		ToolbarPanel m_ToolbarPanel;
+		ViewportPanel m_ViewportPanel;
+		GizmoSettingsPanel m_GizmoSettingsPanel;
+		SceneHierarchyPanel m_SceneHierarchyPanel;
+		PropertiesPanel m_PropertiesPanel;
+		ContentBrowserPanel m_ContentBrowserPanel;
+		MaterialGraphPanel m_MaterialGraphPanel;
+		BlueprintEditorPanel m_BlueprintEditorPanel;
+		GeometryNodesPanel m_GeometryNodesPanel;
+		SculptToolbar m_SculptToolbar;   // Sculpt mode: the brushes where the gizmo settings are
+		AnimationEditorPanel m_AnimationEditorPanel;
+		TimelinePanel m_TimelinePanel;
+		AudioMixerPanel m_AudioMixerPanel;
+		CompileProjectPanel m_CompileProject;
+		AudioEditorPanel m_AudioEditorPanel;
+		StatsPanel m_StatsPanel;
+		SettingsPanel m_SettingsPanel;
+		WorldNodesPanel m_WorldNodesPanel;
+		ConsolePanel m_ConsolePanel;
+		InputSettingsPanel m_InputSettingsPanel;
+		JobSystemPanel m_JobSystemPanel;
+		MeshImportModal m_MeshImportModal;
+		OutlinePreferencesPanel m_OutlinePreferencesPanel;
+		ProjectLauncherPanel m_ProjectLauncher;
+		bool m_ShowHistory = false;
+
+		// ---- Tools ----
+		AssetPlacement m_AssetPlacement{ m_Scenes, m_EntityOperations, m_MeshImportModal };
+		GraphicsAPISwitch m_APISwitch{ m_Scenes, m_EditorCamera, m_Selection };
+		ScriptAutoCompiler m_ScriptCompiler;           // compile-on-save of the scene's scripts
+		ProjectThumbnailCapture m_ThumbnailCapture;    // launcher thumbnail, from the primary camera
+		RenderBenchmark m_Benchmark;
+		SoakTest m_Soak;
 	};
+
 }

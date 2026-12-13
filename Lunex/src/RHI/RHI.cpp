@@ -4,6 +4,10 @@
 
 #include <glad/glad.h>
 
+#include <filesystem>
+#include <fstream>
+#include <optional>
+
 namespace Lunex {
 namespace RHI {
 
@@ -113,6 +117,64 @@ namespace RHI {
 	GraphicsAPI GetCurrentAPI() {
 		return s_CurrentAPI;
 	}
+
+	// ============================================================================
+	// GRAPHICS API SELECTION
+	// ============================================================================
+
+	static GraphicsAPI s_RequestedAPI = GraphicsAPI::OpenGL;
+
+	static std::filesystem::path PreferenceFile() {
+		char* appData = nullptr;
+		size_t len = 0;
+		std::filesystem::path base = std::filesystem::current_path();
+		if (_dupenv_s(&appData, &len, "APPDATA") == 0 && appData) { base = std::filesystem::path(appData) / "Lunex"; free(appData); }
+		return base / "GraphicsAPI.txt";
+	}
+
+	const char* GraphicsAPIName(GraphicsAPI api) {
+		switch (api) {
+			case GraphicsAPI::OpenGL: return "OpenGL";
+			case GraphicsAPI::Vulkan: return "Vulkan";
+			case GraphicsAPI::DirectX12: return "DirectX12";
+			case GraphicsAPI::Metal: return "Metal";
+			default: return "None";
+		}
+	}
+
+	// The file is read once: only SetPreferredAPI changes it while the editor runs (the Settings
+	// panel asks every frame)
+	static std::optional<GraphicsAPI> s_PreferredAPI;
+
+	GraphicsAPI GetPreferredAPI() {
+		if (!s_PreferredAPI) {
+			std::ifstream in(PreferenceFile());
+			std::string value;
+			in >> value;
+			s_PreferredAPI = value == "Vulkan" ? GraphicsAPI::Vulkan : GraphicsAPI::OpenGL;
+		}
+		return *s_PreferredAPI;
+	}
+
+	void SetPreferredAPI(GraphicsAPI api) {
+		s_PreferredAPI = api;
+		const auto file = PreferenceFile();
+		std::error_code ec;
+		std::filesystem::create_directories(file.parent_path(), ec);
+		std::ofstream(file, std::ios::trunc) << GraphicsAPIName(api);
+	}
+
+	GraphicsAPI ResolveStartupAPI(int argc, char** argv) {
+		for (int i = 1; i < argc; i++) {
+			const std::string a = argv[i] ? argv[i] : "";
+			if (a == "--vulkan") return GraphicsAPI::Vulkan;
+			if (a == "--opengl") return GraphicsAPI::OpenGL;
+		}
+		return GetPreferredAPI();
+	}
+
+	GraphicsAPI GetRequestedAPI() { return s_RequestedAPI; }
+	void SetRequestedAPI(GraphicsAPI api) { s_RequestedAPI = api; }
 	
 	RHICommandList* GetImmediateCommandList() {
 		return s_ImmediateCommandList.get();

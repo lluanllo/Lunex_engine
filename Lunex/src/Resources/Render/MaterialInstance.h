@@ -1,10 +1,12 @@
 #pragma once
 
+#include <unordered_map>
+#include <string>
+
 /**
  * @file MaterialInstance.h
  * @brief Runtime material instance with override support
  * 
- * AAA Architecture: MaterialInstance lives in Resources/Render/
  * This is the runtime GPU representation that can have local overrides.
  */
 
@@ -80,6 +82,12 @@ namespace Lunex {
 		bool HasEmissionMap() const { return m_BaseAsset->HasEmissionMap(); }
 		bool HasAOMap() const { return m_BaseAsset->HasAOMap(); }
 
+		// Detail normals & layered (from base asset)
+		const std::vector<DetailNormalMap>& GetDetailNormalMaps() const { return m_BaseAsset->GetDetailNormalMaps(); }
+		bool HasDetailNormalMaps() const { return m_BaseAsset->HasDetailNormalMaps(); }
+		bool HasLayeredTexture() const { return m_BaseAsset->HasLayeredTexture(); }
+		const LayeredTextureConfig& GetLayeredTextureConfig() const { return m_BaseAsset->GetLayeredTextureConfig(); }
+
 		// Multipliers
 		float GetMetallicMultiplier() const;
 		void SetMetallicMultiplier(float multiplier, bool asOverride = false);
@@ -98,6 +106,19 @@ namespace Lunex {
 		MaterialAsset::MaterialUniformData GetUniformData() const;
 		void BindTextures() const;
 
+		// ========== NODE GRAPH PARAMETERS ==========
+		// Per-instance values for named Value/RGB nodes of a graph material (scripts use this
+		// for procedural effects, e.g. a "Wetness" value raised when a character enters water)
+		void SetGraphParameter(const std::string& name, const glm::vec4& value) { m_GraphParams[name] = value; m_HasLocalOverrides = true; }
+		bool GetGraphParameter(const std::string& name, glm::vec4& out) const {
+			auto it = m_GraphParams.find(name);
+			if (it == m_GraphParams.end()) return false;
+			out = it->second;
+			return true;
+		}
+		void ClearGraphParameter(const std::string& name) { m_GraphParams.erase(name); }
+		const std::unordered_map<std::string, glm::vec4>& GetGraphParameters() const { return m_GraphParams; }
+
 		// ========== INFO ==========
 		
 		const std::string& GetName() const { return m_BaseAsset->GetName(); }
@@ -108,6 +129,7 @@ namespace Lunex {
 		Ref<MaterialAsset> m_BaseAsset;
 		bool m_HasLocalOverrides = false;
 
+		std::unordered_map<std::string, glm::vec4> m_GraphParams;
 		std::optional<glm::vec4> m_AlbedoOverride;
 		std::optional<float> m_MetallicOverride;
 		std::optional<float> m_RoughnessOverride;

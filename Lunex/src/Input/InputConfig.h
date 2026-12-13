@@ -2,42 +2,31 @@
 
 #include "Core/Core.h"
 #include "KeyMap.h"
+
 #include <filesystem>
+#include <set>
+#include <string>
 
 namespace Lunex {
 
 	/**
-	 * InputConfig - Serialization for input bindings
-	 * 
-	 * Saves/loads key bindings to/from YAML files.
-	 * Supports versioning and validation.
+	 * InputConfig - The user's key bindings on disk (YAML)
+	 *
+	 * Besides the bindings it keeps the actions the user left without keys on purpose, so their
+	 * default keys do not come back on the next start.
 	 */
+	struct InputBindingsFile {
+		KeyMap Bindings;
+		std::set<std::string> Unbound;
+	};
+
 	class InputConfig {
 	public:
-		/**
-		 * Save key bindings to file
-		 */
-		static bool Save(const KeyMap& keyMap, const std::filesystem::path& filepath);
+		static bool Save(const KeyMap& keyMap, const std::set<std::string>& unbound, const std::filesystem::path& filepath);
+		static bool Load(InputBindingsFile& file, const std::filesystem::path& filepath);
 
-		/**
-		 * Load key bindings from file
-		 */
-		static bool Load(KeyMap& keyMap, const std::filesystem::path& filepath);
-
-		/**
-		 * Get default config path (relative to project) - DEPRECATED
-		 */
-		static std::filesystem::path GetDefaultConfigPath();
-
-		/**
-		 * Get global editor config path (in editor assets/InputConfigs)
-		 */
+		// Editor-wide bindings (assets/InputConfigs, next to the editor)
 		static std::filesystem::path GetEditorConfigPath();
-
-		/**
-		 * Check if config file is compatible
-		 */
-		static bool IsCompatible(const std::filesystem::path& filepath);
 	};
 
 } // namespace Lunex

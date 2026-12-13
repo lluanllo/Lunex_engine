@@ -22,6 +22,9 @@ namespace Lunex::UI {
 	 * @brief Display text (variadic)
 	 */
 	void Text(const char* fmt, ...);
+
+	// `text` cut with "..." to fit `maxWidth` pixels of the current font
+	std::string FitText(const std::string& text, float maxWidth);
 	
 	/**
 	 * @brief Text with specific color

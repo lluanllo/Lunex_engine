@@ -3,25 +3,25 @@
 #include "Core/Core.h"
 #include "KeyBinding.h"
 #include "Log/Log.h"
+
+#include <algorithm>
 #include <unordered_map>
-#include <optional>
 #include <vector>
 
 namespace Lunex {
 
 	/**
-	 * KeyMap - Manages key-to-action bindings
-	 * 
-	 * Allows binding/unbinding keys to actions at runtime.
-	 * Supports modifier keys (Ctrl, Shift, Alt, Super).
-	 * 
+	 * KeyMap - Which actions each key + modifiers triggers
+	 *
+	 * A key may trigger several actions: each action decides whether it applies in the current
+	 * situation (e.g. S moves the fly camera back while the right button is held, and scales the
+	 * selection in the viewport otherwise).
+	 *
 	 * Usage:
 	 *   KeyMap keyMap;
 	 *   keyMap.Bind(Key::W, KeyModifiers::None, "MoveForward");
 	 *   keyMap.Bind(Key::S, KeyModifiers::Ctrl, "SaveScene");
-	 *   
-	 *   auto action = keyMap.GetActionFor(Key::W, KeyModifiers::None);
-	 *   if (action) { ... }
+	 *   for (const std::string& action : keyMap.GetActionsFor(Key::W, KeyModifiers::None)) { ... }
 	 */
 	class KeyMap {
 	public:
@@ -29,144 +29,84 @@ namespace Lunex {
 
 		/**
 		 * Bind a key+modifiers to an action
-		 * @param key Key code
-		 * @param modifiers Modifier mask
-		 * @param actionName Action identifier
-		 * @return true if bound, false if already bound to another action
+		 * @return false if that action was already bound to that key
 		 */
 		bool Bind(KeyCode key, uint8_t modifiers, const std::string& actionName) {
-			KeyBinding binding(key, modifiers, actionName);
-
-			// Check if already bound
-			if (m_Bindings.find(binding) != m_Bindings.end()) {
-				LNX_LOG_WARN("Key {0} already bound to {1}", 
-					binding.ToString(), m_Bindings[binding]);
-				return false;
-			}
-
-			m_Bindings[binding] = actionName;
-			LNX_LOG_INFO("Bound {0} to action '{1}'", binding.ToString(), actionName);
+			auto& actions = m_Bindings[KeyBinding(key, modifiers, "")];
+			if (std::find(actions.begin(), actions.end(), actionName) != actions.end()) return false;
+			actions.push_back(actionName);
 			return true;
 		}
 
-		/**
-		 * Unbind a key+modifiers
-		 */
+		/** Unbind every action of a key+modifiers */
 		void Unbind(KeyCode key, uint8_t modifiers) {
-			KeyBinding binding(key, modifiers, "");
-			auto it = m_Bindings.find(binding);
-			
-			if (it != m_Bindings.end()) {
-				LNX_LOG_INFO("Unbound {0} from action '{1}'", 
-					binding.ToString(), it->second);
-				m_Bindings.erase(it);
-			}
+			m_Bindings.erase(KeyBinding(key, modifiers, ""));
 		}
 
-		/**
-		 * Unbind all keys for a specific action
-		 */
+		/** Unbind one action from a key+modifiers */
+		void Unbind(KeyCode key, uint8_t modifiers, const std::string& actionName) {
+			auto it = m_Bindings.find(KeyBinding(key, modifiers, ""));
+			if (it == m_Bindings.end()) return;
+			auto& actions = it->second;
+			actions.erase(std::remove(actions.begin(), actions.end(), actionName), actions.end());
+			if (actions.empty()) m_Bindings.erase(it);
+		}
+
+		/** Unbind all keys of an action */
 		void UnbindAction(const std::string& actionName) {
-			std::vector<KeyBinding> toRemove;
-
-			for (const auto& [binding, action] : m_Bindings) {
-				if (action == actionName) {
-					toRemove.push_back(binding);
-				}
-			}
-
-			for (const auto& binding : toRemove) {
-				m_Bindings.erase(binding);
-			}
-
-			if (!toRemove.empty()) {
-				LNX_LOG_INFO("Unbound {0} keys from action '{1}'", 
-					toRemove.size(), actionName);
+			for (auto it = m_Bindings.begin(); it != m_Bindings.end();) {
+				auto& actions = it->second;
+				actions.erase(std::remove(actions.begin(), actions.end(), actionName), actions.end());
+				it = actions.empty() ? m_Bindings.erase(it) : std::next(it);
 			}
 		}
 
-		/**
-		 * Get action name for a key+modifiers
-		 * @return Action name if bound, nullopt otherwise
-		 */
-		std::optional<std::string> GetActionFor(KeyCode key, uint8_t modifiers) const {
-			KeyBinding binding(key, modifiers, "");
-			auto it = m_Bindings.find(binding);
-			
-			if (it != m_Bindings.end()) {
-				return it->second;
-			}
-			
-			return std::nullopt;
+		/** Actions triggered by a key+modifiers (in binding order) */
+		const std::vector<std::string>& GetActionsFor(KeyCode key, uint8_t modifiers) const {
+			static const std::vector<std::string> kNone;
+			auto it = m_Bindings.find(KeyBinding(key, modifiers, ""));
+			return it != m_Bindings.end() ? it->second : kNone;
 		}
 
-		/**
-		 * Get all bindings for an action
-		 */
+		/** Keys of an action */
 		std::vector<KeyBinding> GetBindingsFor(const std::string& actionName) const {
 			std::vector<KeyBinding> result;
-
-			for (const auto& [binding, action] : m_Bindings) {
-				if (action == actionName) {
-					result.push_back(binding);
-				}
-			}
-
+			for (const auto& [binding, actions] : m_Bindings)
+				if (std::find(actions.begin(), actions.end(), actionName) != actions.end())
+					result.emplace_back(binding.Key, binding.Modifiers, actionName);
 			return result;
 		}
 
-		/**
-		 * Check if a key+modifiers is bound
-		 */
 		bool IsBound(KeyCode key, uint8_t modifiers) const {
-			KeyBinding binding(key, modifiers, "");
-			return m_Bindings.find(binding) != m_Bindings.end();
+			return m_Bindings.find(KeyBinding(key, modifiers, "")) != m_Bindings.end();
 		}
 
-		/**
-		 * Get all bindings
-		 */
-		const std::unordered_map<KeyBinding, std::string, KeyBindingHash>& GetAllBindings() const {
-			return m_Bindings;
+		/** Every (key, action) pair, sorted by key so saved files are stable */
+		std::vector<KeyBinding> GetAllBindings() const {
+			std::vector<KeyBinding> result;
+			for (const auto& [binding, actions] : m_Bindings)
+				for (const std::string& action : actions)
+					result.emplace_back(binding.Key, binding.Modifiers, action);
+			std::sort(result.begin(), result.end(), [](const KeyBinding& a, const KeyBinding& b) {
+				if (a.Key != b.Key) return a.Key < b.Key;
+				if (a.Modifiers != b.Modifiers) return a.Modifiers < b.Modifiers;
+				return a.ActionName < b.ActionName;
+			});
+			return result;
 		}
 
-		/**
-		 * Clear all bindings
-		 */
-		void Clear() {
-			m_Bindings.clear();
-			LNX_LOG_INFO("Cleared all key bindings");
-		}
+		void Clear() { m_Bindings.clear(); }
 
-		/**
-		 * Get binding count
-		 */
+		/** Number of (key, action) pairs */
 		size_t GetBindingCount() const {
-			return m_Bindings.size();
-		}
-
-		/**
-		 * Rebind an action from old key to new key
-		 * @return true if successful
-		 */
-		bool Rebind(KeyCode oldKey, uint8_t oldModifiers, 
-		            KeyCode newKey, uint8_t newModifiers) {
-			KeyBinding oldBinding(oldKey, oldModifiers, "");
-			auto it = m_Bindings.find(oldBinding);
-
-			if (it == m_Bindings.end()) {
-				LNX_LOG_WARN("Cannot rebind: {0} not bound", oldBinding.ToString());
-				return false;
-			}
-
-			std::string actionName = it->second;
-			m_Bindings.erase(it);
-
-			return Bind(newKey, newModifiers, actionName);
+			size_t count = 0;
+			for (const auto& [binding, actions] : m_Bindings) count += actions.size();
+			return count;
 		}
 
 	private:
-		std::unordered_map<KeyBinding, std::string, KeyBindingHash> m_Bindings;
+		// Key + modifiers (the binding's action name is unused here) -> actions
+		std::unordered_map<KeyBinding, std::vector<std::string>, KeyBindingHash> m_Bindings;
 	};
 
 } // namespace Lunex

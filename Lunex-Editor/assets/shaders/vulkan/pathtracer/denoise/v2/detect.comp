@@ -1,0 +1,43 @@
+// Compute, denoiser (second version: the same mathematics with far fewer reads):
+// Evidence that the light changed, every 2 x 2 pixels, and over the tile of 16 x 16 that the group is (the middle of it speaks)
+
+#include "../../lib/common.glsl"
+#include "../../lib/compute.glsl"
+#include "../../lib/filter.glsl"
+
+shared vec4 gD[64], gS[64];
+shared float gI[64];
+void main() {
+	ivec2 id = ivec2(gl_GlobalInvocationID.xy), base = id * 2;
+	uint li = gl_LocalInvocationIndex;
+	int prev = 1 - P.A.x;
+	vec4 D = vec4(0.0), S = vec4(0.0);
+	float mine = 0.0;
+	if (all(lessThan(base + 1, ivec2(F.Size.xy)))) {
+		mine = imageLoad(uImg[IMG_MOTION], base).w;
+		if (mine > 0.0) for (int i = 0; i < 4; i++) {
+			ivec2 q = base + ivec2(i & 1, i >> 1);
+			vec4 m = imageLoad(uImg[IMG_MOTION], q);
+			if (m.w != mine) continue;
+			ivec2 o = ivec2(floor((vec2(q) + 0.5) * F.Size.zw * F.Size.xy + m.xy * F.Size.xy));
+			if (any(lessThan(o, ivec2(0))) || any(greaterThanEqual(o, ivec2(F.Size.xy)))) continue;
+			vec4 book = imageLoad(uImg[IMG_BOOK0 + prev], o);
+			if (bookHash(book.xy) != mine) continue;
+			vec4 st = imageLoad(uImg[IMG_STAT0 + prev], o);
+			D += vec4(comp(imageLoad(uImg[IMG_DIFF], q).rgb) - st.x, book.z - st.x, max(st.y - st.x * st.x, 0.0), 1.0);
+			S += vec4(comp(imageLoad(uImg[IMG_SPEC], q).rgb) - st.z, book.w - st.z, max(st.w - st.z * st.z, 0.0), 1.0);
+		}
+		imageStore(uImg[IMG_CHANGED], id, D);
+		imageStore(uImg[IMG_CHANGES], id, S);
+	}
+	gD[li] = D; gS[li] = S; gI[li] = mine;
+	barrier();
+	if (li != 0u) return;
+	ivec2 hs = ivec2(F.Size.xy) >> 1;
+	vec2 mid = vec2(min(id * 2 + 8, ivec2(F.Size.xy) - 1)) * 0.5 - vec2(id);
+	float identity = gI[int(mid.y) * 8 + int(mid.x)];
+	D = S = vec4(0.0);
+	if (identity > 0.0) for (int i = 0; i < 64; i++) if (gI[i] == identity) { D += gD[i]; S += gS[i]; }
+	imageStore(uImg[IMG_CHANGED], id / 8 + ivec2(0, hs.y), D);
+	imageStore(uImg[IMG_CHANGES], id / 8 + ivec2(0, hs.y), S);
+}

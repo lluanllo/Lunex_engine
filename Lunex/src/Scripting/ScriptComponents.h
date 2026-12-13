@@ -2,7 +2,7 @@
 
 /**
  * @file ScriptComponents.h
- * @brief AAA Architecture: Data-oriented script components
+ * @brief Data-oriented script components
  *
  * ScriptMetadata is a POD component that stores minimal metadata.
  * Actual script instances are stored separately in ScriptSystem.

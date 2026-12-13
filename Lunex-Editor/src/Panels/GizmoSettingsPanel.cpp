@@ -1,4 +1,4 @@
-﻿/**
+/**
  * @file GizmoSettingsPanel.cpp
  * @brief Gizmo Settings Panel - Pivot point and orientation controls
  * 
@@ -11,6 +11,7 @@
 
 #include "GizmoSettingsPanel.h"
 #include "Log/Log.h"
+#include "../UI/Icons/ImageIcon.h"
 
 // Lunex UI Framework
 #include "../UI/UICore.h"
@@ -26,7 +27,7 @@ namespace Lunex {
 	// ============================================================================
 	
 	namespace {
-		constexpr float kButtonSize = 28.0f;
+		constexpr float kButtonSize = 32.0f;
 		constexpr float kSpacing = 6.0f;
 		constexpr float kPadding = 12.0f;
 		constexpr int kPivotButtonCount = 4;
@@ -37,6 +38,15 @@ namespace Lunex {
 	// ============================================================================
 	// MAIN RENDER
 	// ============================================================================
+
+	void GizmoSettingsPanel::LoadIcons() {
+		m_IconMedianPoint = UI::LoadImageIcon("GizmoSettings/MedianPointIcon.png");
+		m_IconActiveElement = UI::LoadImageIcon("GizmoSettings/ActiveElementIcon.png");
+		m_IconIndividualOrigins = UI::LoadImageIcon("GizmoSettings/IndividualOriginsIcon.png");
+		m_IconBoundingBox = UI::LoadImageIcon("GizmoSettings/BoundingBoxIcon.png");
+		m_IconGlobal = UI::LoadImageIcon("GizmoSettings/GlobalOrientationIcon.png");
+		m_IconLocal = UI::LoadImageIcon("GizmoSettings/LocalOrientationIcon.png");
+	}
 
 	void GizmoSettingsPanel::OnImGuiRender(const glm::vec2& viewportBounds,
 										   const glm::vec2& viewportSize,
@@ -60,13 +70,15 @@ namespace Lunex {
 		ImGui::SetNextWindowSize(ImVec2(totalWidth, totalHeight), ImGuiCond_Always);
 		
 		// Transparent container style
-		ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(kPadding, kPadding));
-		ImGui::PushStyleVar(ImGuiStyleVar_WindowRounding, 8.0f);
-		ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(0, kSpacing));
-		ImGui::PushStyleVar(ImGuiStyleVar_WindowBorderSize, 0.0f);
+		ScopedStyle windowStyles(ImGuiStyleVar_WindowPadding, ImVec2(kPadding, kPadding));
+		ScopedStyle windowStyles2(ImGuiStyleVar_WindowRounding, 8.0f);
+		ScopedStyle windowStyles3(ImGuiStyleVar_ItemSpacing, ImVec2(0, kSpacing));
+		ScopedStyle windowStyles4(ImGuiStyleVar_WindowBorderSize, 0.0f);
 		
-		ImGui::PushStyleColor(ImGuiCol_WindowBg, ImVec4(0, 0, 0, 0));
-		ImGui::PushStyleColor(ImGuiCol_Border, ImVec4(0, 0, 0, 0));
+		ScopedColor windowColors({
+			{ImGuiCol_WindowBg, Color(0, 0, 0, 0)},
+			{ImGuiCol_Border, Color(0, 0, 0, 0)}
+		});
 		
 		ImGuiWindowFlags windowFlags = 
 			ImGuiWindowFlags_NoDecoration |
@@ -83,15 +95,12 @@ namespace Lunex {
 		RenderPivotPointButtons(kButtonSize, toolbarEnabled);
 		
 		// Section gap
-		ImGui::Dummy(ImVec2(0, kSectionGap));
+		Dummy(Size(0, kSectionGap));
 		
 		// Orientation Buttons
 		RenderOrientationButtons(kButtonSize, toolbarEnabled);
 		
 		ImGui::End();
-		
-		ImGui::PopStyleColor(2);
-		ImGui::PopStyleVar(4);
 	}
 
 	// ============================================================================

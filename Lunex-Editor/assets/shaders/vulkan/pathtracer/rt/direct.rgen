@@ -1,0 +1,56 @@
+// Ray generation:
+// Shadows of sun, point and spot lights at the visible surfaces (a pass of its own: almost nothing is alive
+// across its rays, the paths would pay for every light). The diffuse light is there already, without them
+// Compiled with: PT_TRACE, REORDER (with reordering), PT_COUNT (ray counters)
+
+#include "../lib/transport.glsl"
+
+void main() {
+	ivec2 px = ivec2(gl_LaunchIDEXT.xy);
+	vec4 sun = imageLoad(uImg[IMG_SUN], px);
+	if (sun.a < 0.5 || max3(sun.rgb) <= 0.0) return;
+	vec4 guide = imageLoad(uImg[IMG_GUIDE0 + (F.Counts.w & 1)], px);
+	vec3 N = guideNormal(guide), P = F.CamPos.xyz + pixelRay(vec2(px) + 0.5 + F.Jitter.xy) * guide.z;
+	float lift = max(guide.z * 3e-4, 2e-4);
+	gPixelSeed = hashU(uint(px.x) + uint(px.y) * 65537u + 0x7F4A7C15u);
+	gIndex = uint(F.Accum.x);
+	gDim = 0u;
+	int count = F.Counts.x, m = min(count, 16), n = 0;
+	float w[16], sum = 0.0;
+	int id[16];
+	uint h = hashCombine(gPixelSeed, gIndex * 977u);
+	for (int k = 0; k < m; k++) {
+		int i = k;
+		if (count > 16) { h = hashU(h + uint(k)); i = int(h % uint(count)); }
+		vec3 d;
+		float dist;
+		float v = luma(punctualLight(L[i], P, d, dist)) * (max(dot(N, d), 0.0) + 0.01);
+		if (v <= 1e-6) continue;
+		w[n] = v; id[n] = i; sum += v; n++;
+	}
+	const int RAYS = 4;
+	bool every = n <= RAYS;
+	vec3 num = vec3(0.0), den = vec3(0.0);
+	float start = rnd4().x;
+	for (int r = 0; r < (every ? n : RAYS); r++) {
+		int k = r;
+		if (!every) {
+			float x = (float(r) + start) / float(RAYS) * sum;
+			for (k = 0; k < n - 1; k++) { if (x < w[k]) break; x -= w[k]; }
+		}
+		Light l = L[id[k]];
+		vec3 d;
+		float dist;
+		vec3 Li = punctualLight(l, P, d, dist) * (max(dot(N, d), 0.0) + 0.01);
+		if (!every) Li *= sum / max(w[k], 1e-6);
+		vec3 vis = vec3(1.0);
+		if (l.Cone.w < 0.5) {
+			softenLight(l, P, rnd4().xy, d, dist);
+			vec3 side = dot(N, d) >= 0.0 ? N : -N;
+			vis = visibility(P + side * lift, side, d, dist);
+		}
+		num += Li * vis;
+		den += Li;
+	}
+	imageStore(uImg[IMG_SUN], px, vec4(sun.rgb * num / max(den, vec3(1e-6)), 1.0));
+}

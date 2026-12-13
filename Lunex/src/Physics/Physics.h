@@ -32,6 +32,7 @@
 
 // Systems
 #include "CollisionCallback.h"
+#include "BodyOwner.h"
 #include "CustomMotionState.h"
 #include "PhysicsResourceManager.h"
 

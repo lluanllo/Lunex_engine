@@ -1,0 +1,31 @@
+#pragma once
+
+/**
+ * @file FrameUpload.h
+ * @brief The frame's data into this view slot's buffers and its descriptor sets 0 (frame) and
+ * 2 (graph parameters). The lists are padded first so every binding has something valid.
+ */
+
+#include "Renderer/Vulkan/SceneRenderer/Gather/SceneFrameData.h"
+#include "Renderer/Vulkan/SceneRenderer/Shadows/ShadowLayout.h"
+#include "Renderer/Lighting/LightClusters.h"
+
+#include <vector>
+
+namespace Lunex {
+	struct VulkanRenderView;
+}
+
+namespace Lunex::VulkanScene {
+
+	struct SceneResources;
+	struct FrameResources;
+
+	FrameUBO MakeFrameUBO(const VulkanRenderView& view, const glm::mat4& viewProj, const SceneResources& resources,
+		const SceneFrameData& data, bool sunShadow, const SunShadowFit& sun, const glm::mat4& prevViewProj);
+
+	// `sceneColor`: the refraction source (null: black)
+	void UploadFrame(SceneResources& resources, FrameResources& frame, const FrameUBO& ubo, SceneFrameData& data,
+		LocalShadowLayout& localShadows, LightClusters& clusters, std::vector<uint8_t>& vertices2D, VulkanTexture2D* sceneColor);
+
+}

@@ -1,0 +1,29 @@
+// Compute, denoiser:
+// Evidence that the light changed, every 2 x 2 pixels: sums of (sample - slow history) and
+// (fast - slow history), variance and number of pixels of the same object
+
+#include "../lib/common.glsl"
+#include "../lib/compute.glsl"
+
+float comp(vec3 c) { float l = luma(c); return l / (1.0 + l); }
+void main() {
+	ivec2 id = ivec2(gl_GlobalInvocationID.xy), base = id * 2;
+	if (any(greaterThanEqual(base + 1, ivec2(F.Size.xy)))) return;
+	int cur = P.A.x, prev = 1 - cur;
+	float identity = imageLoad(uImg[IMG_GUIDE0 + cur], base).w;
+	vec4 D = vec4(0.0), S = vec4(0.0);
+	if (identity > 0.0) for (int i = 0; i < 4; i++) {
+		ivec2 q = base + ivec2(i & 1, i >> 1);
+		if (i > 0 && imageLoad(uImg[IMG_GUIDE0 + cur], q).w != identity) continue;
+		vec2 uv = (vec2(q) + 0.5) * F.Size.zw + imageLoad(uImg[IMG_MOTION], q).xy;
+		ivec2 o = ivec2(floor(uv * F.Size.xy));
+		if (any(lessThan(o, ivec2(0))) || any(greaterThanEqual(o, ivec2(F.Size.xy)))) continue;
+		if (imageLoad(uImg[IMG_GUIDE0 + prev], o).w != identity) continue;
+		vec4 st = imageLoad(uImg[IMG_STAT0 + prev], o);
+		float fd = imageLoad(uImg[IMG_FASTD0 + prev], o).a, fs = imageLoad(uImg[IMG_FASTS0 + prev], o).a;
+		D += vec4(comp(imageLoad(uImg[IMG_DIFF], q).rgb) - st.x, fd - st.x, max(st.y - st.x * st.x, 0.0), 1.0);
+		S += vec4(comp(imageLoad(uImg[IMG_SPEC], q).rgb) - st.z, fs - st.z, max(st.w - st.z * st.z, 0.0), 1.0);
+	}
+	imageStore(uImg[IMG_CHANGED], id, D);
+	imageStore(uImg[IMG_CHANGES], id, S);
+}

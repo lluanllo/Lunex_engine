@@ -37,6 +37,8 @@ namespace Lunex::UI {
 	// COMPONENT DRAWER RESULT
 	// ============================================================================
 	
+	enum class ComponentCategory { All, Object, Rendering, Animation, Physics, Logic, Audio, Interface };
+
 	struct ComponentDrawResult {
 		bool isOpen = false;
 		bool removeClicked = false;
@@ -92,6 +94,15 @@ namespace Lunex::UI {
 		 * @brief End indented section
 		 */
 		static void EndIndent();
+
+		// ---- Cards ----
+		// Search box, expand / collapse all and one chip per category in use
+		static void DrawFilterBar(const std::vector<ComponentCategory>& present);
+		static bool IsFilteredOut(const std::string& name);
+		static ComponentCategory CategoryOf(const std::string& componentName);
+		static const char* CategoryName(ComponentCategory category);
+		static ImVec4 CategoryColor(ComponentCategory category);
+		static void DrawIcon(ImDrawList* drawList, const std::string& componentName, ImVec2 position, float size, ImU32 color);
 		
 		/**
 		 * @brief Draw an info card with child window
@@ -110,6 +121,7 @@ namespace Lunex::UI {
 		static bool AcceptDropPayload(const char* payloadType, void** outData);
 		
 	private:
+		static ComponentDrawResult BeginCard(const std::string& name, bool canRemove);
 		static void BeginPropertyGrid();
 		static void EndPropertyGrid();
 	};
@@ -126,72 +138,9 @@ namespace Lunex::UI {
 			return result;
 		}
 		
-		const ImGuiTreeNodeFlags treeNodeFlags = 
-			ImGuiTreeNodeFlags_DefaultOpen | 
-			ImGuiTreeNodeFlags_Framed | 
-			ImGuiTreeNodeFlags_SpanAvailWidth | 
-			ImGuiTreeNodeFlags_AllowOverlap | 
-			ImGuiTreeNodeFlags_FramePadding;
-		
-		ImVec2 contentRegionAvailable = ImGui::GetContentRegionAvail();
-		
-		ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(6, 6));
-		float lineHeight = ImGui::GetTextLineHeight() + ImGui::GetStyle().FramePadding.y * 2.0f;
-		
-		ImGui::PushStyleColor(ImGuiCol_Header, ToImVec4(Colors::BgDark()));
-		ImGui::PushStyleColor(ImGuiCol_HeaderHovered, ToImVec4(Colors::BgHover()));
-		ImGui::PushStyleColor(ImGuiCol_HeaderActive, ToImVec4(Colors::BgLight()));
-		
-		result.isOpen = ImGui::TreeNodeEx((void*)typeid(T).hash_code(), treeNodeFlags, "%s", name.c_str());
-		
-		ImGui::PopStyleColor(3);
-		ImGui::PopStyleVar();
-		
-		// Settings button
-		ImGui::SameLine(contentRegionAvailable.x - lineHeight * 0.5f);
-		
-		ImGui::PushID((int)(intptr_t)(void*)typeid(T).hash_code());
-		
-		if (!canRemove) {
-			ImGui::PushStyleVar(ImGuiStyleVar_Alpha, 0.5f);
-		}
-		
-		ImGui::PushStyleColor(ImGuiCol_Button, ToImVec4(Colors::BgLight()));
-		ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ToImVec4(Colors::BgHover()));
-		ImGui::PushStyleColor(ImGuiCol_ButtonActive, ToImVec4(Colors::BgDark()));
-		
-		if (ImGui::Button("+", ImVec2(lineHeight, lineHeight))) {
-			if (canRemove) {
-				ImGui::OpenPopup("ComponentSettings");
-			}
-		}
-		
-		ImGui::PopStyleColor(3);
-		
-		if (!canRemove) {
-			ImGui::PopStyleVar();
-			if (ImGui::IsItemHovered()) {
-				ImGui::SetTooltip("This component cannot be removed independently");
-			}
-		}
-		
-		if (canRemove && ImGui::BeginPopup("ComponentSettings")) {
-			if (ImGui::MenuItem("Remove component")) {
-				result.removeClicked = true;
-			}
-			ImGui::EndPopup();
-		}
-		
-		ImGui::PopID();
-		
-		if (result.isOpen) {
-			ImGui::Indent(ComponentStyle::INDENT_SIZE);
-			BeginPropertyGrid();
-		}
-		
-		return result;
+		return BeginCard(name, canRemove);
 	}
-	
+
 	template<typename T, typename UIFunction>
 	void ComponentDrawer::Draw(const std::string& name, Entity entity, UIFunction uiFunction, bool canRemove) {
 		if (!entity.HasComponent<T>()) {

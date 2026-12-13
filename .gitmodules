@@ -40,8 +40,14 @@
 	branch = master
 	ignore = dirty
 
-[submodule "vendor/bullet3"]
-	path = vendor/bullet3
+[submodule "vendor/Bullet3"]
+	path = vendor/Bullet3
 	url = https://github.com/bulletphysics/bullet3.git
 	branch = master
+	ignore = dirty
+
+[submodule "vendor/imgui-node-editor"]
+	path = vendor/imgui-node-editor
+	url = https://github.com/thedmd/imgui-node-editor.git
+	branch = develop
 	ignore = dirty

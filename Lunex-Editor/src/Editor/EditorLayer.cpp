@@ -1,969 +1,523 @@
 ﻿#include "EditorLayer.h"
-#include "imgui.h"
 
-#include <glm/gtc/matrix_transform.hpp>
-#include <glm/gtc/type_ptr.hpp>
+#include "Editor/Commands/EditorActions.h"
+#include "Editor/Commands/EditorConsoleCommands.h"
+#include "Editor/Undo/UndoDocuments.h"
+#include "Editor/Undo/UndoHistory.h"
+#include "Editor/Sculpt/SculptSession.h"
+#include "Editor/Undo/UndoShortcuts.h"
+#include "Editor/Viewport/ViewportNavigation.h"
+#include "Editor/Viewport/Rendering/ViewportRenderPasses.h"
+#include "Editor/Viewport/Rendering/ViewportPicker.h"
+#include "Editor/Viewport/Rendering/VulkanViewportView.h"
 
-#include "Scene/SceneSerializer.h"
+#include "Core/FrameProfiler.h"
+#include "Input/InputManager.h"
 #include "Project/Project.h"
 #include "Project/ProjectManager.h"
-#include "Project/ProjectSerializer.h"
-
-#include "Utils/PlatformUtils.h"
-
-#include "ImGuizmo.h"
-
-#include "Math/Math.h"
-
-// ✅ Input System
-#include "Input/InputManager.h"
-
-// ✅ MeshAsset System (Unified Assets)
-#include "Assets/Mesh/MeshAsset.h"
-#include "Assets/Mesh/MeshImporter.h"
-#include "Asset/Prefab.h"
-
-// ✅ AssetDatabase (Unified Assets)
-#include "Assets/Core/AssetDatabase.h"
-
-// ✅ Skybox Renderer for camera preview
-#include "Renderer/SkyboxRenderer.h"
-
-// ✅ Outline Renderer for selection outlines and collider visualization
+#include "Project/Settings/EngineSettings.h"
+#include "Editor/Project/EditorSettings.h"
+#include "Scene/Systems/UISystem.h"
+#include "Scene/Systems/SceneRenderSystem.h"
+#include "Scene/World/World.h"
 #include "Renderer/Outline/OutlineRenderer.h"
-
+#include "Renderer/Deferred/DeferredRenderer.h"
+#include "Renderer/Vulkan/VulkanSceneRenderer.h"
 #include "RHI/RHI.h"
 
+#include <imgui.h>
+
 namespace Lunex {
-	extern const std::filesystem::path g_AssetPath;
+
+	namespace {
+		constexpr uint32_t kInitialViewportWidth = 1280;
+		constexpr uint32_t kInitialViewportHeight = 720;
+
+		bool IsVulkan() { return RHI::GetCurrentAPI() == RHI::GraphicsAPI::Vulkan; }
+
+		uint8_t HeldModifiers() {
+			uint8_t modifiers = KeyModifiers::None;
+			if (Input::IsKeyPressed(Key::LeftControl) || Input::IsKeyPressed(Key::RightControl)) modifiers |= KeyModifiers::Ctrl;
+			if (Input::IsKeyPressed(Key::LeftShift) || Input::IsKeyPressed(Key::RightShift)) modifiers |= KeyModifiers::Shift;
+			if (Input::IsKeyPressed(Key::LeftAlt) || Input::IsKeyPressed(Key::RightAlt)) modifiers |= KeyModifiers::Alt;
+			return modifiers;
+		}
+
+		// Keys a text field uses with Ctrl (select all, clipboard, undo, word moves)
+		bool IsTextEditingKey(KeyCode key) {
+			switch (key) {
+				case Key::A: case Key::C: case Key::V: case Key::X: case Key::Z: case Key::Y:
+				case Key::Left: case Key::Right: case Key::Backspace: case Key::Delete: case Key::Home: case Key::End:
+					return true;
+				default: return false;
+			}
+		}
+	}
 
 	EditorLayer::EditorLayer()
-		: Layer("EditorLayer"), m_CameraController(1280.0f / 720.0f), m_SquareColor({ 0.2f, 0.3f, 0.8f, 1.0f })
+		: Layer("EditorLayer"),
+		m_ViewportPanel(m_Selection, m_EntityOperations),
+		m_SceneHierarchyPanel(m_Selection, m_EntityOperations)
 	{
-		// Inicializar m_ViewportBounds para evitar C26495
-		m_ViewportBounds[0] = { 0.0f, 0.0f };
-		m_ViewportBounds[1] = { 0.0f, 0.0f };
 	}
+
+	// ============================================================================
+	// SETUP
+	// ============================================================================
 
 	void EditorLayer::OnAttach() {
 		LNX_PROFILE_FUNCTION();
-		
-		// ========================================
-		// INITIALIZE JOB SYSTEM
-		// ========================================
-		JobSystemConfig jobConfig;
-		jobConfig.NumWorkers = std::thread::hardware_concurrency() - 1; // Reserve 1 for main thread
-		jobConfig.NumIOWorkers = 2;
-		jobConfig.EnableWorkStealing = true;
-		jobConfig.EnableProfiling = true;
-		JobSystem::Init(jobConfig);
-		LNX_LOG_INFO("JobSystem initialized with {0} workers", jobConfig.NumWorkers);
-		
-		// ✅ NEW: Initialize Input System
-		InputManager::Get().Initialize();
+		InitEngineServices();
 		RegisterEditorActions();
-		
-		// Cargar iconos de toolbar con logs de depuración
-		LNX_LOG_INFO("Loading toolbar icons...");
 
-		m_IconPlay = Texture2D::Create("Resources/Icons/PlayStopButtons/PlayButtonIcon.png");
-		if (!m_IconPlay) {
-			LNX_LOG_WARN("Failed to load PlayButtonIcon.png - using fallback");
-		}
-		else {
-			LNX_LOG_INFO("✓ PlayButtonIcon loaded successfully");
-		}
+		m_ToolbarPanel.LoadIcons();
+		m_GizmoSettingsPanel.LoadIcons();
+		m_SculptToolbar.LoadIcons();
+		ConnectToolbar();
+		ConnectViewport();
+		ConnectMenuBar();
+		ConnectAssetEditors();
+		ConnectPreferences();
 
-		m_IconSimulate = Texture2D::Create("Resources/Icons/PlayStopButtons/SimulateButtonIcon.png");
-		if (!m_IconSimulate) {
-			LNX_LOG_WARN("Failed to load SimulateButtonIcon.png - using fallback");
-		}
-		else {
-			LNX_LOG_INFO("✓ SimulateButtonIcon loaded successfully");
-		}
-
-		m_IconStop = Texture2D::Create("Resources/Icons/PlayStopButtons/StopButtonIcon.png");
-		if (!m_IconStop) {
-			LNX_LOG_WARN("Failed to load StopButtonIcon.png - using fallback");
-		}
-		else {
-			LNX_LOG_INFO("✓ StopButtonIcon loaded successfully");
-		}
-
-		// Configure toolbar panel
-		m_ToolbarPanel.SetPlayIcon(m_IconPlay);
-		m_ToolbarPanel.SetSimulateIcon(m_IconSimulate);
-		m_ToolbarPanel.SetStopIcon(m_IconStop);
-		m_ToolbarPanel.SetOnPlayCallback([this]() { OnScenePlay(); });
-		m_ToolbarPanel.SetOnSimulateCallback([this]() { OnSceneSimulate(); });
-		m_ToolbarPanel.SetOnStopCallback([this]() { OnSceneStop(); });
-
-		LNX_LOG_INFO("Toolbar configured with icons: Play={0}, Simulate={1}, Stop={2}",
-			m_IconPlay ? "OK" : "NULL",
-			m_IconSimulate ? "OK" : "NULL",
-			m_IconStop ? "OK" : "NULL");
-		
-		// ========================================
-		// LOAD GIZMO SETTINGS ICONS
-		// ========================================
-		LNX_LOG_INFO("Loading gizmo settings icons...");
-		
-		// Pivot Point Icons
-		Ref<Texture2D> iconMedianPoint = Texture2D::Create("Resources/Icons/GizmoSettings/MedianPointIcon.png");
-		if (iconMedianPoint) {
-			m_GizmoSettingsPanel.SetMedianPointIcon(iconMedianPoint);
-			LNX_LOG_INFO("✓ MedianPointIcon loaded successfully");
-		} else {
-			LNX_LOG_WARN("Failed to load MedianPointIcon.png - using fallback emoji");
-		}
-		
-		Ref<Texture2D> iconActiveElement = Texture2D::Create("Resources/Icons/GizmoSettings/ActiveElementIcon.png");
-		if (iconActiveElement) {
-			m_GizmoSettingsPanel.SetActiveElementIcon(iconActiveElement);
-			LNX_LOG_INFO("✓ ActiveElementIcon loaded successfully");
-		} else {
-			LNX_LOG_WARN("Failed to load ActiveElementIcon.png - using fallback emoji");
-		}
-		
-		Ref<Texture2D> iconIndividualOrigins = Texture2D::Create("Resources/Icons/GizmoSettings/IndividualOriginsIcon.png");
-		if (iconIndividualOrigins) {
-			m_GizmoSettingsPanel.SetIndividualOriginsIcon(iconIndividualOrigins);
-			LNX_LOG_INFO("✓ IndividualOriginsIcon loaded successfully");
-		} else {
-			LNX_LOG_WARN("Failed to load IndividualOriginsIcon.png - using fallback emoji");
-		}
-		
-		Ref<Texture2D> iconBoundingBox = Texture2D::Create("Resources/Icons/GizmoSettings/BoundingBoxIcon.png");
-		if (iconBoundingBox) {
-			m_GizmoSettingsPanel.SetBoundingBoxIcon(iconBoundingBox);
-			LNX_LOG_INFO("✓ BoundingBoxIcon loaded successfully");
-		} else {
-			LNX_LOG_WARN("Failed to load BoundingBoxIcon.png - using fallback emoji");
-		}
-		
-		// Orientation Icons
-		Ref<Texture2D> iconGlobal = Texture2D::Create("Resources/Icons/GizmoSettings/GlobalOrientationIcon.png");
-		if (iconGlobal) {
-			m_GizmoSettingsPanel.SetGlobalIcon(iconGlobal);
-			LNX_LOG_INFO("✓ GlobalOrientationIcon loaded successfully");
-		} else {
-			LNX_LOG_WARN("Failed to load GlobalOrientationIcon.png - using fallback emoji");
-		}
-		
-		Ref<Texture2D> iconLocal = Texture2D::Create("Resources/Icons/GizmoSettings/LocalOrientationIcon.png");
-		if (iconLocal) {
-			m_GizmoSettingsPanel.SetLocalIcon(iconLocal);
-			LNX_LOG_INFO("✓ LocalOrientationIcon loaded successfully");
-		} else {
-			LNX_LOG_WARN("Failed to load LocalOrientationIcon.png - using fallback emoji");
-		}
-		
-		// Configure viewport panel
-		m_ViewportPanel.SetOnSceneDropCallback([this](const std::filesystem::path& path) {
-			OpenScene(path);
-			});
-		
-		// ========================================
-		// MESH IMPORT CALLBACKS
-		// ========================================
-		m_ViewportPanel.SetOnModelDropCallback([this](const std::filesystem::path& path) {
-			OnModelDropped(path);
-		});
-		
-		m_ViewportPanel.SetOnMeshAssetDropCallback([this](const std::filesystem::path& path) {
-			OnMeshAssetDropped(path);
-		});
-		
-		m_ViewportPanel.SetOnPrefabDropCallback([this](const std::filesystem::path& path) {
-			OnPrefabDropped(path);
-		});
-		
-		m_MeshImportModal.SetOnImportCallback([this](Ref<MeshAsset> asset) {
-			OnMeshImported(asset);
-		});
-		
-		LNX_LOG_INFO("✅ MeshAsset and Prefab import system configured");
-
-		// Configure menu bar panel
-		m_MenuBarPanel.SetOnNewProjectCallback([this]() { NewProject(); });
-		m_MenuBarPanel.SetOnOpenProjectCallback([this]() { OpenProject(); });
-		m_MenuBarPanel.SetOnSaveProjectCallback([this]() { SaveProject(); });
-		m_MenuBarPanel.SetOnSaveProjectAsCallback([this]() { SaveProjectAs(); });
-		
-		m_MenuBarPanel.SetOnNewSceneCallback([this]() { NewScene(); });
-		m_MenuBarPanel.SetOnOpenSceneCallback([this]() { OpenScene(); });
-		m_MenuBarPanel.SetOnSaveSceneCallback([this]() { SaveScene(); });
-		m_MenuBarPanel.SetOnSaveSceneAsCallback([this]() { SaveSceneAs(); });
-		
-		m_MenuBarPanel.SetOnExitCallback([this]() { Application::Get().Close(); });
-		
-		m_MenuBarPanel.SetOnOpenInputSettingsCallback([this]() { m_InputSettingsPanel.Open(); });
-		m_MenuBarPanel.SetOnOpenJobSystemPanelCallback([this]() { m_JobSystemPanel.Toggle(); });
-		m_MenuBarPanel.SetOnOpenOutlinePreferencesCallback([this]() { m_OutlinePreferencesPanel.Toggle(); });
-
-		// ✅ Outline Preferences autosave: save to project on every change
-		m_OutlinePreferencesPanel.SetOnChangedCallback([this]() {
-			auto project = ProjectManager::GetActiveProject();
-			if (!project) return;
-			auto projectPath = project->GetProjectPath();
-			if (projectPath.empty()) return;
-			
-			m_OutlinePreferencesPanel.SaveToConfig(project->GetConfig().OutlinePreferences);
-			ProjectManager::SaveActive(projectPath);
-		});
-		
-		// ========================================
-		// MATERIAL EDITOR PANEL CALLBACKS
-		// ========================================
-		
-		// 1. Content Browser -> Material Editor (double-click .umat files)
-		m_ContentBrowserPanel.SetOnMaterialOpenCallback([this](const std::filesystem::path& path) {
-			m_MaterialEditorPanel.OpenMaterial(path);
-		});
-		
-		// 2. Properties Panel -> Material Editor (Edit Material button)
-		m_PropertiesPanel.SetOnMaterialEditCallback([this](Ref<MaterialAsset> asset) {
-			m_MaterialEditorPanel.OpenMaterial(asset);
-		});
-		
-		// 3. Material Editor -> Content Browser & Properties Panel (hot reload when saved)
-		m_MaterialEditorPanel.SetOnMaterialSavedCallback([this](const std::filesystem::path& path) {
-			// Invalidate Content Browser thumbnail (memory cache)
-			m_ContentBrowserPanel.InvalidateMaterialThumbnail(path);
-			
-			// ✅ Invalidate disk cache so thumbnail is regenerated
-			m_ContentBrowserPanel.InvalidateThumbnailDiskCache(path);
-			
-			// Also invalidate PropertiesPanel thumbnail cache for the material
-			// (we need to get the material's UUID to invalidate it)
-			auto material = MaterialRegistry::Get().LoadMaterial(path);
-			if (material) {
-				m_PropertiesPanel.InvalidateMaterialThumbnail(material->GetID());
-			}
-			
-			LNX_LOG_INFO("Hot reload: Material thumbnails invalidated for {0}", path.filename().string());
-		});
-		
-		LNX_LOG_INFO("✅ Material Editor Panel callbacks configured");
-
-		// Configure project creation dialog
-		m_ProjectCreationDialog.SetOnCreateCallback([this](const std::string& name, const std::filesystem::path& location) {
-			CreateProjectWithDialog(name, location);
-		});
-
-		Lunex::FramebufferSpecification fbSpec;
-		fbSpec.Attachments = { FramebufferTextureFormat::RGBA8, FramebufferTextureFormat::RED_INTEGER, FramebufferTextureFormat::Depth };
-		fbSpec.Width = 1280;
-		fbSpec.Height = 720;
-		m_Framebuffer = Framebuffer::Create(fbSpec);
-
-		// Camera Preview Framebuffer (smaller size for performance)
-		Lunex::FramebufferSpecification previewFbSpec;
-		previewFbSpec.Attachments = { FramebufferTextureFormat::RGBA8, FramebufferTextureFormat::Depth };
-		previewFbSpec.Width = 400;
-		previewFbSpec.Height = 225; // 16:9 aspect ratio
-		m_CameraPreviewFramebuffer = Framebuffer::Create(previewFbSpec);
-
-		// Create initial project
-		ProjectManager::New();
-
-		m_EditorScene = CreateRef<Scene>();
-		m_ActiveScene = m_EditorScene;
-
-		// Cargar escena inicial si se proporcionó en los argumentos
-		if (!m_InitialScenePath.empty()) {
-			SceneSerializer serializer(m_ActiveScene);
-			serializer.Deserialize(m_InitialScenePath);
-		}
-
+		FramebufferSpecification spec;
+		spec.Attachments = { FramebufferTextureFormat::RGBA16F, FramebufferTextureFormat::RED_INTEGER, FramebufferTextureFormat::Depth };
+		spec.Width = kInitialViewportWidth;
+		spec.Height = kInitialViewportHeight;
+		m_Framebuffer = Framebuffer::Create(spec);
+		m_CameraPreview.Init();
+		OutlineRenderer::Get().Initialize(kInitialViewportWidth, kInitialViewportHeight);
 		Renderer2D::SetLineWidth(4.0f);
 
-		// ========================================
-		// INITIALIZE OUTLINE RENDERER
-		// ========================================
-		OutlineRenderer::Get().Initialize(1280, 720);
-		LNX_LOG_INFO("✅ OutlineRenderer initialized");
+		// An empty in-memory project always exists until the launcher opens one
+		ProjectManager::New();
+		ConnectSessions();
+		m_Scenes.New();
 
-		// Register custom console commands
-		m_ConsolePanel.RegisterCommand("load_scene", "Load a scene file", "load_scene <path>",
-			[this](const std::vector<std::string>& args) {
-				if (args.empty()) {
-					m_ConsolePanel.AddLog("Usage: load_scene <path>", LogLevel::Warning, "Scene");
-					return;
-				}
-				OpenScene(args[0]);
-				m_ConsolePanel.AddLog("Scene loaded: " + args[0], LogLevel::Info, "Scene");
-			});
+		// Above the ground looking at the origin (not inside whatever sits there, grid not edge-on)
+		m_EditorCamera.SetPosition(glm::vec3(4.0f, 3.0f, 6.0f));
+		m_EditorCamera.LookAt(glm::vec3(0.0f, 0.75f, 0.0f));
 
-		m_ConsolePanel.RegisterCommand("save_scene", "Save the current scene", "save_scene [path]",
-			[this](const std::vector<std::string>& args) {
-				if (args.empty()) {
-					SaveScene();
-				}
-				else {
-					SerializeScene(m_ActiveScene, args[0]);
-				}
-				m_ConsolePanel.AddLog("Scene saved successfully", LogLevel::Info, "Scene");
-			});
-
-		m_ConsolePanel.RegisterCommand("new_scene", "Create a new empty scene", "new_scene",
-			[this](const std::vector<std::string>& args) {
-				NewScene();
-				m_ConsolePanel.AddLog("New scene created", LogLevel::Info, "Scene");
-			});
-
-		// Project commands
-		m_ConsolePanel.RegisterCommand("new_project", "Create a new project", "new_project",
-			[this](const std::vector<std::string>& args) {
-				NewProject();
-				m_ConsolePanel.AddLog("New project created", LogLevel::Info, "Project");
-			});
-
-		m_ConsolePanel.RegisterCommand("save_project", "Save the current project", "save_project",
-			[this](const std::vector<std::string>& args) {
-				SaveProject();
-			});
-
-		m_ConsolePanel.RegisterCommand("play", "Start playing the scene", "play",
-			[this](const std::vector<std::string>& args) {
-				OnScenePlay();
-				m_ConsolePanel.AddLog("Playing scene...", LogLevel::Info, "Runtime");
-			});
-
-		m_ConsolePanel.RegisterCommand("stop", "Stop playing the scene", "stop",
-			[this](const std::vector<std::string>& args) {
-				OnSceneStop();
-				m_ConsolePanel.AddLog("Scene stopped", LogLevel::Info, "Runtime");
-			});
-
-		m_ConsolePanel.RegisterCommand("list_entities", "List all entities in the scene", "list_entities",
-			[this](const std::vector<std::string>& args) {
-				m_ConsolePanel.AddLog("Entities in scene:", LogLevel::Info, "Scene");
-				auto view = m_ActiveScene->GetAllEntitiesWith<TagComponent>();
-				int count = 0;
-				for (auto entity : view) {
-					Entity e = { entity, m_ActiveScene.get() };
-					auto& tag = e.GetComponent<TagComponent>().Tag;
-					m_ConsolePanel.AddLog("  - " + tag, LogLevel::Info, "Scene");
-					count++;
-				}
-				m_ConsolePanel.AddLog("Total: " + std::to_string(count) + " entities", LogLevel::Info, "Scene");
-			});
-
-		m_ConsolePanel.RegisterCommand("fps", "Show current FPS", "fps",
-			[this](const std::vector<std::string>& args) {
-				auto stats = Renderer2D::GetStats();
-				m_ConsolePanel.AddLog("FPS: " + std::to_string(1.0f / ImGui::GetIO().DeltaTime), LogLevel::Info, "Performance");
-				m_ConsolePanel.AddLog("Draw Calls: " + std::to_string(stats.DrawCalls), LogLevel::Info, "Performance");
-			});
-		
-		// ✅ NEW: AssetDatabase commands
-		m_ConsolePanel.RegisterCommand("refresh_assets", "Refresh the asset database", "refresh_assets",
-			[this](const std::vector<std::string>& args) {
-				auto project = ProjectManager::GetActiveProject();
-				if (!project) {
-					m_ConsolePanel.AddLog("No active project", LogLevel::Warning, "Assets");
-					return;
-				}
-				
-				m_ConsolePanel.AddLog("Refreshing AssetDatabase...", LogLevel::Info, "Assets");
-				ProjectManager::RefreshAssetDatabase();
-				
-				auto& db = ProjectManager::GetAssetDatabase();
-				m_ConsolePanel.AddLog("AssetDatabase refreshed: " + std::to_string(db.GetAssetCount()) + " assets", LogLevel::Info, "Assets");
-			});
-		
-		m_ConsolePanel.RegisterCommand("list_assets", "List all assets in the database", "list_assets [type]",
-			[this](const std::vector<std::string>& args) {
-				auto project = ProjectManager::GetActiveProject();
-				if (!project) {
-					m_ConsolePanel.AddLog("No active project", LogLevel::Warning, "Assets");
-					return;
-				}
-				
-				auto& db = ProjectManager::GetAssetDatabase();
-				const auto& assets = db.GetAllAssets();
-				
-				if (assets.empty()) {
-					m_ConsolePanel.AddLog("No assets found in database", LogLevel::Info, "Assets");
-					return;
-				}
-				
-				m_ConsolePanel.AddLog("Assets in database:", LogLevel::Info, "Assets");
-				
-				// Filter by type if specified
-				std::string typeFilter = "";
-				if (!args.empty()) {
-					typeFilter = args[0];
-					std::transform(typeFilter.begin(), typeFilter.end(), typeFilter.begin(), ::tolower);
-				}
-				
-				int count = 0;
-				for (const auto& [id, entry] : assets) {
-					// Apply filter if specified
-					if (!typeFilter.empty()) {
-						std::string typeName = AssetTypeToString(entry.Type);
-						std::string lowerTypeName = typeName;
-						std::transform(lowerTypeName.begin(), lowerTypeName.end(), lowerTypeName.begin(), ::tolower);
-						
-						if (lowerTypeName.find(typeFilter) == std::string::npos) {
-							continue;
-						}
-					}
-					
-					std::string msg = "  [" + std::string(AssetTypeToString(entry.Type)) + "] " + entry.Name;
-					m_ConsolePanel.AddLog(msg, LogLevel::Info, "Assets");
-					count++;
-				}
-				
-				m_ConsolePanel.AddLog("Total: " + std::to_string(count) + " assets", LogLevel::Info, "Assets");
-			});
-
+		EditorConsoleCommands::Register(m_ConsolePanel, m_Scenes, m_Projects, [this] { m_ProjectLauncher.OpenCreate(); });
 		m_ConsolePanel.AddLog("Lunex Editor initialized", LogLevel::Info, "System");
 		m_ConsolePanel.AddLog("Welcome! Type 'help' to see available commands", LogLevel::Info, "System");
 
-		UI_UpdateWindowTitle();
+		ConnectAutomation();
+		ConnectLauncher();
+		m_ProjectLauncher.Open();
+		ShowProjectName();
 	}
 
 	void EditorLayer::OnDetach() {
 		LNX_PROFILE_FUNCTION();
-		
-		// ========================================
-		// SHUTDOWN OUTLINE RENDERER
-		// ========================================
 		OutlineRenderer::Get().Shutdown();
-		
-		// ========================================
-		// SHUTDOWN JOB SYSTEM
-		// ========================================
+
 		JobSystem::Get().WaitForAllJobs();
 		JobSystem::Shutdown();
 		LNX_LOG_INFO("JobSystem shut down");
-		
-		// ✅ NEW: Shutdown Input System
+
 		InputManager::Get().Shutdown();
 	}
-	
-	// ========================================
-	// REGISTER EDITOR ACTIONS
-	// ========================================
-	
-	void EditorLayer::RegisterEditorActions() {
-		LNX_LOG_INFO("Registering editor actions...");
-		
-		auto& registry = ActionRegistry::Get();
-		
-		// ========================================
-		// PROJECT OPERATIONS (Ctrl+Shift+N/O/S)
-		// ========================================
-		registry.Register("Editor.NewProject", CreateRef<FunctionAction>(
-			"Editor.NewProject", ActionContext::Pressed,
-			[this](const ActionState&) { NewProject(); },
-			"Create new project", true
-		));
-		
-		registry.Register("Editor.OpenProject", CreateRef<FunctionAction>(
-			"Editor.OpenProject", ActionContext::Pressed,
-			[this](const ActionState&) { OpenProject(); },
-			"Open project", true
-		));
-		
-		registry.Register("Editor.SaveProject", CreateRef<FunctionAction>(
-			"Editor.SaveProject", ActionContext::Pressed,
-			[this](const ActionState&) { SaveProject(); },
-			"Save project", true
-		));
-		
-		// ========================================
-		// SCENE OPERATIONS (Ctrl+S/O/N/P)
-		// ========================================
-		registry.Register("Editor.SaveScene", CreateRef<FunctionAction>(
-			"Editor.SaveScene", ActionContext::Pressed,
-			[this](const ActionState&) { SaveScene(); },
-			"Save current scene", true
-		));
-		
-		registry.Register("Editor.OpenScene", CreateRef<FunctionAction>(
-			"Editor.OpenScene", ActionContext::Pressed,
-			[this](const ActionState&) { OpenScene(); },
-			"Open scene", true
-		));
-		
-		registry.Register("Editor.NewScene", CreateRef<FunctionAction>(
-			"Editor.NewScene", ActionContext::Pressed,
-			[this](const ActionState&) { NewScene(); },
-			"Create new scene", true
-		));
-		
-		registry.Register("Editor.PlayScene", CreateRef<FunctionAction>(
-			"Editor.PlayScene", ActionContext::Pressed,
-			[this](const ActionState&) { 
-				if (m_SceneState == SceneState::Edit || m_SceneState == SceneState::Simulate) {
-					OnScenePlay();
-				} else if (m_SceneState == SceneState::Play) {
-					OnSceneStop();
-				}
-			},
-			"Play/Stop scene", true
-		));
-		
-		// ========================================
-		// ENTITY OPERATIONS (Global - SceneHierarchy)
-		// ========================================
-		registry.Register("Editor.DuplicateEntity", CreateRef<FunctionAction>(
-			"Editor.DuplicateEntity", ActionContext::Pressed,
-			[this](const ActionState&) { 
-				if (m_SceneState != SceneState::Edit) return;
-				m_SceneHierarchyPanel.DuplicateSelectedEntities();
-			},
-			"Duplicate selected entity/item", true
-		));
-		
-		registry.Register("Editor.SelectAll", CreateRef<FunctionAction>(
-			"Editor.SelectAll", ActionContext::Pressed,
-			[this](const ActionState&) {
-				// Detectar qué panel está enfocado (Hierarchy tiene prioridad)
-				if (ImGui::IsWindowFocused(ImGuiFocusedFlags_RootAndChildWindows)) {
-					// TODO: Mejorar detección de panel enfocado
-					m_SceneHierarchyPanel.SelectAll();
-				}
-			},
-			"Select all items in focused panel", true
-		));
-		
-		registry.Register("Editor.DeleteSelected", CreateRef<FunctionAction>(
-			"Editor.DeleteSelected", ActionContext::Pressed,
-			[this](const ActionState&) {
-				if (m_SceneState != SceneState::Edit) return;
-				
-				// ========================================
-				// CONTEXT-AWARE DELETE (Smart detection)
-				// ========================================
-				// Check which panel is focused and delete accordingly
-				
-				// Get focused window name
-				ImGuiWindow* window = ImGui::GetCurrentContext()->NavWindow;
-				const char* focusedWindow = window ? window->Name : nullptr;
-				
-				// Priority 1: Content Browser (if has selection and is focused)
-				if (focusedWindow && 
-					strcmp(focusedWindow, "Content Browser") == 0) {
-					// Content Browser is focused - delete files/folders
-					m_ContentBrowserPanel.DeleteSelectedItems();
-					LNX_LOG_INFO("Context-aware delete: Content Browser items");
-					return;
-				}
-				
-				// Priority 2: Scene Hierarchy (if has selection and is focused)
-				if (focusedWindow && 
-					(strcmp(focusedWindow, "Scene Hierarchy") == 0)) {
-					// Scene Hierarchy is focused - delete entities
-					m_SceneHierarchyPanel.DeleteSelectedEntities();
-					LNX_LOG_INFO("Context-aware delete: Scene entities");
-					return;
-				}
-				
-				// Priority 3: If Content Browser has selections (fallback)
-				if (m_ContentBrowserPanel.HasSelection()) {
-					m_ContentBrowserPanel.DeleteSelectedItems();
-					LNX_LOG_INFO("Context-aware delete: Content Browser items (fallback)");
-					return;
-				}
-				
-				// Priority 4: If Scene Hierarchy has selections (fallback)
-				if (!m_SceneHierarchyPanel.GetSelectedEntities().empty()) {
-					m_SceneHierarchyPanel.DeleteSelectedEntities();
-					LNX_LOG_INFO("Context-aware delete: Scene entities (fallback)");
-					return;
-				}
-				
-				// No selections in either panel
-				LNX_LOG_WARN("Delete pressed but no items selected in any panel");
-			},
-			"Delete selected items (context-aware)", true
-		));
-		
-		registry.Register("Editor.RenameSelected", CreateRef<FunctionAction>(
-			"Editor.RenameSelected", ActionContext::Pressed,
-			[this](const ActionState&) {
-				m_SceneHierarchyPanel.RenameSelectedEntity();
-			},
-			"Rename selected item", true
-		));
-		
-		registry.Register("Editor.ClearSelection", CreateRef<FunctionAction>(
-			"Editor.ClearSelection", ActionContext::Pressed,
-			[this](const ActionState&) {
-				m_SceneHierarchyPanel.ClearSelection();
-				m_ContentBrowserPanel.ClearSelection();
-			},
-			"Clear selection in all panels", true
-		));
-		
-		// ========================================
-		// CLIPBOARD OPERATIONS (Global - ContentBrowser)
-		// ========================================
-		registry.Register("Editor.Copy", CreateRef<FunctionAction>(
-			"Editor.Copy", ActionContext::Pressed,
-			[this](const ActionState&) {
-				m_ContentBrowserPanel.CopySelectedItems();
-			},
-			"Copy selected items", true
-		));
-		
-		registry.Register("Editor.Cut", CreateRef<FunctionAction>(
-			"Editor.Cut", ActionContext::Pressed,
-			[this](const ActionState&) {
-				m_ContentBrowserPanel.CutSelectedItems();
-			},
-			"Cut selected items", true
-		));
-		
-		registry.Register("Editor.Paste", CreateRef<FunctionAction>(
-			"Editor.Paste", ActionContext::Pressed,
-			[this](const ActionState&) {
-				m_ContentBrowserPanel.PasteItems();
-			},
-			"Paste items", true
-		));
-		
-		// ========================================
-		// NAVIGATION (Content Browser)
-		// ========================================
-		registry.Register("Editor.NavigateBack", CreateRef<FunctionAction>(
-			"Editor.NavigateBack", ActionContext::Pressed,
-			[this](const ActionState&) {
-				m_ContentBrowserPanel.NavigateBack();
-			},
-			"Navigate back in Content Browser", true
-		));
-		
-		registry.Register("Editor.NavigateForward", CreateRef<FunctionAction>(
-			"Editor.NavigateForward", ActionContext::Pressed,
-			[this](const ActionState&) {
-				m_ContentBrowserPanel.NavigateForward();
-			},
-			"Navigate forward in Content Browser", true
-		));
-		
-		registry.Register("Editor.NavigateUp", CreateRef<FunctionAction>(
-			"Editor.NavigateUp", ActionContext::Pressed,
-			[this](const ActionState&) {
-				m_ContentBrowserPanel.NavigateUp();
-			},
-			"Navigate to parent directory", true
-		));
-		
-		// ========================================
-		// GIZMO OPERATIONS
-		// ========================================
-		registry.Register("Gizmo.None", CreateRef<FunctionAction>(
-			"Gizmo.None", ActionContext::Pressed,
-			[this](const ActionState&) { if (!ImGuizmo::IsUsing()) m_GizmoType = -1; },
-			"Deselect gizmo", false
-		));
-		
-		registry.Register("Gizmo.Translate", CreateRef<FunctionAction>(
-			"Gizmo.Translate", ActionContext::Pressed,
-			[this](const ActionState&) { if (!ImGuizmo::IsUsing()) m_GizmoType = ImGuizmo::OPERATION::TRANSLATE; },
-			"Translate gizmo", false
-		));
-		
-		registry.Register("Gizmo.Rotate", CreateRef<FunctionAction>(
-			"Gizmo.Rotate", ActionContext::Pressed,
-			[this](const ActionState&) { if (!ImGuizmo::IsUsing()) m_GizmoType = ImGuizmo::OPERATION::ROTATE; },
-			"Rotate gizmo", false
-		));
-		
-		registry.Register("Gizmo.Scale", CreateRef<FunctionAction>(
-			"Gizmo.Scale", ActionContext::Pressed,
-			[this](const ActionState&) { if (!ImGuizmo::IsUsing()) m_GizmoType = ImGuizmo::OPERATION::SCALE; },
-			"Scale gizmo", false
-		));
-		
-		// ========================================
-		// DEBUG COMMANDS
-		// ========================================
-		registry.Register("Debug.ToggleStats", CreateRef<FunctionAction>(
-			"Debug.ToggleStats", ActionContext::Pressed,
-			[this](const ActionState&) { m_StatsPanel.Toggle(); },
-			"Toggle stats panel"
-		));
-		
-		registry.Register("Debug.ToggleColliders", CreateRef<FunctionAction>(
-			"Debug.ToggleColliders", ActionContext::Pressed,
-			[this](const ActionState&) { 
-				// Toggle both 2D and 3D colliders
-				bool current = m_SettingsPanel.GetShowPhysicsColliders();
-				m_SettingsPanel.SetShowPhysicsColliders(!current);
-				m_SettingsPanel.SetShowPhysics3DColliders(!current);
-			},
-			"Toggle collider visualization"
-		));
-		
-		registry.Register("Debug.ToggleConsole", CreateRef<FunctionAction>(
-			"Debug.ToggleConsole", ActionContext::Pressed,
-			[this](const ActionState&) { m_ConsolePanel.Toggle(); },
-			"Toggle console panel"
-		));
-		
-		// ========================================
-		// PREFERENCES
-		// ========================================
-		registry.Register("Preferences.InputSettings", CreateRef<FunctionAction>(
-			"Preferences.InputSettings", ActionContext::Pressed,
-			[this](const ActionState&) { m_InputSettingsPanel.Open(); },
-			"Open input settings", true
-		));
-		
-		LNX_LOG_INFO("✅ Registered {0} editor actions (100% complete!)", registry.GetActionCount());
+
+	void EditorLayer::InitEngineServices() {
+		JobSystemConfig jobs;
+		jobs.NumWorkers = std::thread::hardware_concurrency() - 1;   // one core for the main thread
+		jobs.NumIOWorkers = 2;
+		jobs.EnableWorkStealing = true;
+		jobs.EnableProfiling = true;
+		JobSystem::Init(jobs);
+		LNX_LOG_INFO("JobSystem initialized with {0} workers", jobs.NumWorkers);
+
+		InputManager::Get().Initialize();
+		EngineSettings::RegisterSections();   // render, post processing, physics: saved per project
 	}
 
-	void EditorLayer::OnUpdate(Lunex::Timestep ts) {
+	void EditorLayer::RegisterEditorActions() {
+		EditorActions::Register(EditorActionTargets{
+			m_Scenes, m_Projects, m_Selection, m_EntityOperations, m_EditorCamera, m_GizmoOperation,
+			m_ContentBrowserPanel, m_SceneHierarchyPanel, m_ViewportPanel, m_StatsPanel, m_OutlinePreferencesPanel.GetPreferences(),
+			m_ConsolePanel, m_InputSettingsPanel,
+			[this] { m_ProjectLauncher.OpenCreate(); }, [this] { m_CompileProject.Open(); } });
+	}
+
+	void EditorLayer::ConnectSessions() {
+		m_Scenes.OnContextChanged = [this](const Ref<Scene>& scene) { SetSceneContext(scene); };
+		m_Scenes.OnModeChanged = [this](SceneMode mode) { if (mode == SceneMode::Edit) m_MouseReleased = false; };
+		m_Scenes.OnSaved = [this] { m_ThumbnailCapture.RequestIn(2); };   // refresh the launcher thumbnail
+		m_Projects.OnLoaded = [this](const Ref<Project>& project) { OnProjectLoaded(project); };
+		m_Projects.OnMessage = [this](const std::string& message, bool error) {
+			m_ConsolePanel.AddLog(message, error ? LogLevel::Error : LogLevel::Info, "Project");
+		};
+	}
+
+	void EditorLayer::ConnectToolbar() {
+		m_ToolbarPanel.SetOnPlayCallback([this] { m_Scenes.Play(); });
+		m_ToolbarPanel.SetOnSimulateCallback([this] { m_Scenes.Simulate(); });
+		m_ToolbarPanel.SetOnStopCallback([this] { m_Scenes.Stop(); });
+		m_ToolbarPanel.SetOnPauseCallback([this] { m_Scenes.TogglePause(); });
+		m_ToolbarPanel.SetOnStepCallback([this] { m_Scenes.StepFrame(); });
+		m_ToolbarPanel.SetIsPausedQuery([this] { return m_Scenes.IsPaused(); });
+	}
+
+	void EditorLayer::ConnectViewport() {
+		using Path = std::filesystem::path;
+		m_ViewportPanel.SetOnSceneDropCallback([this](const Path& path) { m_Scenes.Open(path); });
+		m_ViewportPanel.SetOnModelDropCallback([this](const Path& path) { m_AssetPlacement.DropModel(path); });
+		m_ViewportPanel.SetOnMeshAssetDropCallback([this](const Path& path) { m_AssetPlacement.DropMeshAsset(path); });
+		m_ViewportPanel.SetOnPrefabDropCallback([this](const Path& path) { m_AssetPlacement.DropPrefab(path); });
+		m_ViewportPanel.SetOnFocusCallback([this] { FocusSelectedEntity(); });
+		m_ViewportPanel.SetOnEditMaterialCallback([this](const Path& path) {
+			if (auto material = MaterialRegistry::Get().LoadMaterial(path)) OpenMaterialNodes(material);
+		});
+		m_ViewportPanel.SetOnCameraToViewCallback([this] {
+			if (m_Scenes.IsEditing()) ViewportNavigation::CameraToView(m_EditorCamera, *m_Scenes.Active(), m_Selection.GetActive());
+		});
+		m_MeshImportModal.SetOnImportCallback([this](const MeshImportResult& result, bool place) { m_AssetPlacement.OnImported(result, place); });
+		m_AssetPlacement.OnMessage = [this](const std::string& category, const std::string& message, bool error) {
+			m_ConsolePanel.AddLog(message, error ? LogLevel::Error : LogLevel::Info, category);
+		};
+	}
+
+	void EditorLayer::ConnectMenuBar() {
+		// File
+		m_MenuBarPanel.SetOnNewProjectCallback([this] { m_ProjectLauncher.OpenCreate(); });
+		m_MenuBarPanel.SetOnOpenProjectCallback([this] { m_Projects.OpenWithDialog(); });
+		m_MenuBarPanel.SetOnSaveProjectCallback([this] { m_Projects.Save(); });
+		m_MenuBarPanel.SetOnSaveProjectAsCallback([this] { m_Projects.SaveAs(); ShowProjectName(); });
+		m_MenuBarPanel.SetOnNewSceneCallback([this] { m_Scenes.New(); });
+		m_MenuBarPanel.SetOnOpenSceneCallback([this] { m_Scenes.OpenWithDialog(); });
+		m_MenuBarPanel.SetOnSaveSceneCallback([this] { m_Scenes.Save(); });
+		m_MenuBarPanel.SetOnSaveSceneAsCallback([this] { m_Scenes.SaveAs(); });
+		m_MenuBarPanel.SetOnExitCallback([] { Application::Get().Close(); });
+
+		// Edit
+		m_MenuBarPanel.OnUndo = [] { UndoHistory::Get().Undo(); };
+		m_MenuBarPanel.OnRedo = [] { UndoHistory::Get().Redo(); };
+		m_MenuBarPanel.CanUndo = [this] { return m_Scenes.IsEditing() && UndoHistory::Get().CanUndo(); };
+		m_MenuBarPanel.CanRedo = [this] { return m_Scenes.IsEditing() && UndoHistory::Get().CanRedo(); };
+		m_MenuBarPanel.OnOpenHistory = [this] { m_ShowHistory = true; };
+
+		// Windows
+		m_MenuBarPanel.SetOnOpenInputSettingsCallback([this] { m_InputSettingsPanel.Open(); });
+		m_MenuBarPanel.SetOnOpenJobSystemPanelCallback([this] { m_JobSystemPanel.Toggle(); });
+		m_MenuBarPanel.SetOnOpenAnimationEditorCallback([this] { m_AnimationEditorPanel.Toggle(); });
+		m_MenuBarPanel.SetOnOpenOutlinePreferencesCallback([this] { m_OutlinePreferencesPanel.Toggle(); });
+		m_MenuBarPanel.OnOpenAudio = [this] { m_AudioMixerPanel.Toggle(); };
+
+		// Build: the project into a game (what is open is saved first: the export reads the files)
+		m_MenuBarPanel.OnCompileProject = [this] { m_CompileProject.Open(); };
+		m_CompileProject.OnSaveBeforeCompile = [this] { if (m_Scenes.IsEditing()) m_Projects.Save(); };
+		m_CompileProject.OnMessage = [this](const std::string& message, bool error) {
+			m_ConsolePanel.AddLog(message, error ? LogLevel::Error : LogLevel::Info, "Build");
+		};
+		m_MenuBarPanel.OnOpenVersionControl = [this] {
+			auto project = ProjectManager::GetActiveProject();
+			if (!project) { m_ConsolePanel.AddLog("Open a project first", LogLevel::Warning, "Project"); return; }
+			CaptureProjectThumbnail();   // the cover of the next commit
+			m_ProjectLauncher.OpenVersionControl(project->GetProjectPath(), "Commits take what is saved: Ctrl+S first");
+		};
+	}
+
+	void EditorLayer::ConnectAssetEditors() {
+		// Materials: double-click in the content browser, Edit in the inspector
+		m_ContentBrowserPanel.SetOnMaterialOpenCallback([this](const std::filesystem::path& path) {
+			if (auto material = MaterialRegistry::Get().LoadMaterial(path)) OpenMaterialNodes(material);
+		});
+		m_PropertiesPanel.SetOnMaterialEditCallback([this](Ref<MaterialAsset> material) { OpenMaterialNodes(material); });
+		// A saved material gets a new thumbnail (memory and disk cache)
+		m_MaterialGraphPanel.SetOnSavedCallback([this](const std::filesystem::path& path) {
+			m_ContentBrowserPanel.InvalidateMaterialThumbnail(path);
+			m_ContentBrowserPanel.InvalidateThumbnailDiskCache(path);
+		});
+
+		m_ContentBrowserPanel.SetOnSceneOpenCallback([this](const std::filesystem::path& path) { m_Scenes.Open(path); });
+		// Model files: the import dialog (the asset is not placed); mesh assets: imported again
+		m_ContentBrowserPanel.SetOnModelImportCallback([this](const std::filesystem::path& path) { m_AssetPlacement.ImportModel(path); });
+		m_ContentBrowserPanel.SetOnMeshReimportCallback([this](const std::filesystem::path& path) { m_AssetPlacement.ReimportMesh(path); });
+		// Animations open on the selected entity
+		m_ContentBrowserPanel.SetOnAnimationOpenCallback([this](const std::filesystem::path& path) {
+			if (Entity selected = m_Selection.GetActive()) m_AnimationEditorPanel.SetSelectedEntity(selected);
+			m_AnimationEditorPanel.OpenAsset(path);
+		});
+	}
+
+	void EditorLayer::ConnectPreferences() {
+		// Saved with the project (ProjectAutosave writes the changes)
+		EditorSettings::RegisterSections({ m_OutlinePreferencesPanel.GetPreferences(), m_GizmoSettingsPanel,
+			m_ContentBrowserPanel.GetPreferences() });
+		SettingsContext& settings = m_SettingsPanel.GetContext();
+		settings.Overlays = &m_OutlinePreferencesPanel.GetPreferences();
+		settings.OnGraphicsAPISwitch = [this](bool vulkan) { m_APISwitch.Switch(vulkan); };
+		settings.OnOpenWorldNodes = [this] {
+			if (auto project = ProjectManager::GetActiveProject()) m_WorldNodesPanel.SetProjectAssets(project->GetAssetDirectory());
+			m_WorldNodesPanel.Open();
+		};
+	}
+
+	void EditorLayer::ConnectLauncher() {
+		m_ProjectLauncher.SetOnOpenProject([this](const std::filesystem::path& path) { m_Projects.Open(path); });
+		m_ProjectLauncher.SetOnBrowseProject([this] { m_Projects.OpenWithDialog(); });
+		m_ProjectLauncher.SetOnCreateProject([this](const std::string& name, const std::filesystem::path& location) {
+			m_Projects.Create(name, location);
+		});
+	}
+
+	void EditorLayer::ConnectAutomation() {
+		auto connect = [this](auto& automation) {
+			if (!automation.Load()) return;
+			automation.OnOpenScene = [this](const std::filesystem::path& path) { m_Scenes.Open(path); };
+			automation.OnPlay = [this] { m_Scenes.Play(); };
+			automation.OnStop = [this] { m_Scenes.Stop(); };
+			automation.OnFinished = [] { Application::Get().Close(); };
+		};
+		connect(m_Benchmark);
+		connect(m_Soak);
+		// OpenGL: the benchmark draws through the editor camera, so Play is simulated, and it takes the finished image
+		m_Benchmark.OnSimulate = [this] { m_Scenes.Simulate(); };
+		m_Benchmark.OnCaptureView = [this](const std::filesystem::path& path) {
+			if (auto* fb = m_Framebuffer->GetRHIFramebuffer())
+				if (Ref<RHI::RHITexture2D> color = fb->GetColorAttachment(0)) RenderBenchmark::WriteImage(path, *color);
+		};
+	}
+
+	// ============================================================================
+	// FRAME
+	// ============================================================================
+
+	void EditorLayer::OnUpdate(Timestep ts) {
 		LNX_PROFILE_FUNCTION();
-		
-		// ========================================
-		// FLUSH MAIN-THREAD COMMANDS (Job System)
-		// ========================================
-		JobSystem::Get().FlushMainThreadCommands(0);
-		
-		// ✅ NEW: Update Input System
+		if (m_Soak.IsActive()) m_Soak.Update(ts, m_Scenes.Active().get());
+		ts = m_Benchmark.BeginFrame(ts);
+
+		FrameProfiler::BeginFrame(ts.GetMilliseconds());
+		JobSystem::Get().FlushMainThreadCommands(0);   // results of worker jobs for the main thread
+
+		if (m_Scenes.IsEditing()) m_ScriptCompiler.Update(ts, m_Scenes.Active().get());
 		InputManager::Get().Update(ts);
 
-		// Get viewport size from ViewportPanel
+		World::Get().ApplyIfChanged();   // the World graph (Settings > World, World Nodes, undo) into the sky
+		ResizeViewport();
+		RenderViewport(ts);
+		ViewportRenderPasses::ReportCounters();
+		RenderPreviews(ts);
+
+		if (m_ThumbnailCapture.Tick()) CaptureProjectThumbnail();
+		// A running game or a benchmark run (its test settings) is never written into the project
+		m_ProjectAutosave.Update(ts, !m_Scenes.IsEditing() || m_Benchmark.IsActive());
+	}
+
+	void EditorLayer::ResizeViewport() {
 		m_ViewportSize = m_ViewportPanel.GetViewportSize();
-		const glm::vec2* viewportBounds = m_ViewportPanel.GetViewportBounds();
-		m_ViewportBounds[0] = viewportBounds[0];
-		m_ViewportBounds[1] = viewportBounds[1];
+		if (!IsVulkan()) m_Benchmark.OverrideViewportSize(m_ViewportSize);   // (Vulkan: its view is overridden)
+		const uint32_t width = static_cast<uint32_t>(m_ViewportSize.x);
+		const uint32_t height = static_cast<uint32_t>(m_ViewportSize.y);
+		m_Scenes.SetViewportSize(width, height);
 
-		// Resize
-		if (FramebufferSpecification spec = m_Framebuffer->GetSpecification();
-			m_ViewportSize.x > 0.0f && m_ViewportSize.y > 0.0f &&
-			(spec.Width != m_ViewportSize.x || spec.Height != m_ViewportSize.y))
+		const FramebufferSpecification& spec = m_Framebuffer->GetSpecification();
+		if (width == 0 || height == 0 || (spec.Width == width && spec.Height == height)) return;
+		m_Framebuffer->Resize(width, height);
+		m_EditorCamera.SetViewportSize(m_ViewportSize.x, m_ViewportSize.y);
+		m_Scenes.Active()->OnViewportResize(width, height);
+		OutlineRenderer::Get().OnViewportResize(width, height);
+		if (DeferredRenderer::IsEnabled()) DeferredRenderer::OnViewportResize(width, height);
+	}
+
+	void EditorLayer::RenderViewport(Timestep ts) {
+		ViewportRenderPasses::BeginFrame(*m_Framebuffer, m_ViewportSize);
+
+		if (!m_Scenes.IsPlaying()) {
+			m_EditorCamera.SetAllowFlyCamera(m_ViewportPanel.IsViewportHovered() && !m_ViewportPanel.IsTransforming());
+			m_EditorCamera.OnUpdate(ts);
+		}
+		UpdateCameraLock();
+		ShowOverlays(*m_Scenes.Active(), m_ViewportPanel.GetSettings().ShowOverlays && !m_Scenes.IsPlaying());
+		if (!IsVulkan()) {   // OpenGL draws through the editor camera
+			m_Benchmark.Animate(*m_Scenes.Active());
+			m_Benchmark.OverrideCamera(m_EditorCamera);
+		}
+		if (m_Scenes.IsEditing()) m_AnimationEditorPanel.OnUpdate(ts.GetSeconds());   // the edited pose, before skinning
 		{
-			m_Framebuffer->Resize((uint32_t)m_ViewportSize.x, (uint32_t)m_ViewportSize.y);
-			m_CameraController.OnResize(m_ViewportSize.x, m_ViewportSize.y);
-
-			m_EditorCamera.SetViewportSize(m_ViewportSize.x, m_ViewportSize.y);
-			m_ActiveScene->OnViewportResize((uint32_t)m_ViewportSize.x, (uint32_t)m_ViewportSize.y);
-			OutlineRenderer::Get().OnViewportResize((uint32_t)m_ViewportSize.x, (uint32_t)m_ViewportSize.y);
+			ProfileScope scope("Scene (systems + geometry)");
+			m_Scenes.Update(ts, m_EditorCamera);
 		}
+		ViewportRenderPasses::AfterSceneUpdate(*m_Scenes.Active(), m_Scenes.Mode(), m_EditorCamera, m_Framebuffer,
+			m_ViewportPanel.GetSettings().Shading, m_Selection);
 
-		// ========================================
-		// MAIN VIEWPORT RENDERING
-		// ========================================
-		Renderer2D::ResetStats();
-		Renderer3D::ResetStats();
+		// Scene changes the game asked for, once its frame is simulated (may replace the active scene)
+		m_Scenes.ProcessRuntimeRequests();
+		Scene& scene = *m_Scenes.Active();
 
-		// ========================================
-		// SHADOW PASS (before main framebuffer bind)
-		// Renders shadow maps into the shadow atlas
-		// ========================================
-		if (m_SceneState == SceneState::Edit || m_SceneState == SceneState::Simulate) {
-			Renderer3D::UpdateShadows(m_ActiveScene.get(), m_EditorCamera);
-		} else if (m_SceneState == SceneState::Play) {
-			Entity camera = m_ActiveScene->GetPrimaryCameraEntity();
-			if (camera) {
-				auto& cameraComp = camera.GetComponent<CameraComponent>();
-				auto& transformComp = camera.GetComponent<TransformComponent>();
-				Renderer3D::UpdateShadows(m_ActiveScene.get(), cameraComp.Camera, transformComp.GetTransform());
-			}
-		}
+		const glm::vec2* bounds = m_ViewportPanel.GetViewportBounds();
+		const std::optional<glm::ivec2> mouse = ViewportPicker::MousePixel(bounds[0], bounds[1]);
+		const std::optional<glm::ivec4> boxRequest = m_ViewportPanel.GetBoxSelection().TakeRequest();
 
-		// ✅ CRITICAL FIX: Bind framebuffer BEFORE rendering
-		m_Framebuffer->Bind();
+		if (IsVulkan()) RenderVulkanScene(scene, mouse, boxRequest);
 
-		auto* cmdList = RHI::GetImmediateCommandList();
-		if (cmdList) {
-			cmdList->SetViewport(0.0f, 0.0f, m_ViewportSize.x, m_ViewportSize.y);
-			
-			// ✅ FIX: Use SkyboxRenderer's background color when no HDRI is loaded
-			if (!SkyboxRenderer::HasEnvironmentLoaded()) {
-				glm::vec3 bgColor = SkyboxRenderer::GetBackgroundColor();
-				cmdList->SetClearColor(glm::vec4(bgColor, 1.0f));
-			} else {
-				cmdList->SetClearColor({ 0.1f, 0.1f, 0.1f, 1 });
-			}
-			cmdList->Clear();
-		}
-
-		// Clear our entity ID attachment to -1
-		m_Framebuffer->ClearAttachment(1, -1);
-
-		switch (m_SceneState) {
-		case SceneState::Edit: {
-			if (m_ViewportPanel.IsViewportFocused())
-				m_CameraController.OnUpdate(ts);
-
-			m_EditorCamera.SetAllowFlyCamera(m_ViewportPanel.IsViewportHovered());
-			m_EditorCamera.OnUpdate(ts);
-
-			m_ActiveScene->OnUpdateEditor(ts, m_EditorCamera);
-			break;
-		}
-		case SceneState::Simulate: {
-			m_EditorCamera.SetAllowFlyCamera(m_ViewportPanel.IsViewportHovered());
-			m_EditorCamera.OnUpdate(ts);
-
-			m_ActiveScene->OnUpdateSimulation(ts, m_EditorCamera);
-			break;
-		}
-		case SceneState::Play: {
-			m_ActiveScene->OnUpdateRuntime(ts);
-			break;
-		}
-		}
-
-		// ✅ ENTITY PICKING
-		auto [mx, my] = ImGui::GetMousePos();
-		mx -= m_ViewportBounds[0].x;
-		my -= m_ViewportBounds[0].y;
-		glm::vec2 viewportSize = m_ViewportBounds[1] - m_ViewportBounds[0];
-		my = viewportSize.y - my;
-		int mouseX = (int)mx;
-		int mouseY = (int)my;
-
-		if (mouseX >= 0 && mouseY >= 0 && mouseX < (int)viewportSize.x && mouseY < (int)viewportSize.y) {
-			int pixelData = m_Framebuffer->ReadPixel(1, mouseX, mouseY);
-			m_HoveredEntity = pixelData == -1 ? Entity() : Entity((entt::entity)pixelData, m_ActiveScene.get());
-		}
-
+		m_HoveredEntity = ViewportPicker::HoveredEntity(scene, *m_Framebuffer, mouse);
+		ResolveBoxSelection(boxRequest);
+		m_ViewportPanel.SetHoveredEntity(m_HoveredEntity);
 		m_StatsPanel.SetHoveredEntity(m_HoveredEntity);
-		//m_MaterialEditorPanel.OnUpdate(ts.GetSeconds());
+		m_StatsPanel.SetContext(m_Scenes.Active());
 
-		OnOverlayRender();
-
+		// OpenGL: drawn over the finished image (after reading the entity IDs under the mouse)
+		if (!IsVulkan()) RenderOverlays();
 		m_Framebuffer->Unbind();
+		if (!IsVulkan()) m_Benchmark.EndFrame();
+	}
 
-		// ========================================
-		// CAMERA PREVIEW RENDERING (after main scene, separate pass)
-		// ========================================
+	void EditorLayer::RenderVulkanScene(Scene& scene, const std::optional<glm::ivec2>& mouse, const std::optional<glm::ivec4>& boxRequest) {
+		if (m_ViewportSize.x <= 0.0f || m_ViewportSize.y <= 0.0f) return;
 
-		// Material Editor Preview (has own UBOs but shares bindings)
-		m_MaterialEditorPanel.OnUpdate(ts.GetSeconds());
-		
-		Entity selectedEntity = m_SceneHierarchyPanel.GetSelectedEntity();
-		if (selectedEntity && selectedEntity.HasComponent<CameraComponent>() && m_SceneState == SceneState::Edit) {
-			RenderCameraPreview(selectedEntity);
+		ViewportViewRequest request;
+		request.Mode = m_Scenes.Mode();
+		request.Size = m_ViewportSize;
+		request.Shading = m_ViewportPanel.GetSettings().Shading;
+		request.Overlays = m_ViewportPanel.GetSettings().ShowOverlays;
+		request.Mouse = mouse;
+		request.PickRect = boxRequest;
+		VulkanRenderView view = BuildVulkanViewportView(scene, m_EditorCamera, m_Selection, request);
+
+		// Debug and collider overlays go through Renderer2D: recorded before the scene is drawn
+		RenderOverlays();
+		m_Benchmark.Animate(scene);
+		m_Benchmark.Override(view);
+		if (m_Soak.IsActive()) m_Soak.Override(view.Width, view.Height);
+		{
+			ProfileScope scope("Vulkan scene");
+			VulkanSceneRenderer::Get().Render(scene, view);
 		}
+		m_Benchmark.EndFrame();
+	}
 
-		if (m_SceneState == SceneState::Edit || m_SceneState == SceneState::Simulate) {
-			Renderer3D::BeginScene(m_EditorCamera);
-			Renderer3D::UpdateLights(m_ActiveScene.get());
-			Renderer3D::EndScene();
-		}
-		else if (m_SceneState == SceneState::Play) {
-			Entity camera = m_ActiveScene->GetPrimaryCameraEntity();
-			if (camera) {
-				auto& cameraComp = camera.GetComponent<CameraComponent>();
-				auto& transformComp = camera.GetComponent<TransformComponent>();
-				glm::mat4 cameraTransform = transformComp.GetTransform();
-				Renderer3D::BeginScene(cameraComp.Camera, cameraTransform);
-				Renderer3D::UpdateLights(m_ActiveScene.get());
-				Renderer3D::EndScene();
-			}
+	// The camera locked to the view follows the editor camera (Blender: Lock Camera to View)
+	void EditorLayer::UpdateCameraLock() {
+		bool& wanted = m_ViewportPanel.GetSettings().LockCameraToView;
+		if (!m_Scenes.IsEditing()) wanted = false;
+		if (!m_CameraLock.Update(wanted, m_EditorCamera, *m_Scenes.Active(), m_Selection.GetActive())) {
+			if (wanted) LNX_LOG_WARN("Lock Camera to View: select a camera or give the scene a primary one");
+			wanted = false;
 		}
 	}
+
+	// Grid, icons, frustums and light gizmos of the scene renderer (the outlines and colliders: RenderOverlays)
+	void EditorLayer::ShowOverlays(Scene& scene, bool show) {
+		if (auto* renderSystem = scene.GetSystem<SceneRenderSystem>()) {
+			SceneRenderSettings& settings = renderSystem->GetSettings();
+			settings.RenderGrid = show;
+			settings.RenderBillboards = show;
+			settings.RenderGizmos = show;
+		}
+	}
+
+	void EditorLayer::RenderOverlays() {
+		ProfileScope scope("Selection / debug overlay", !IsVulkan());
+		OverlaySettings settings;
+		const OverlayPreferences& preferences = m_OutlinePreferencesPanel.GetPreferences();
+		settings.Colliders2D = preferences.ShowColliders2D;
+		settings.Colliders3D = preferences.ShowColliders3D;
+		settings.Collider2DColor = preferences.Collider2DColor;
+		settings.Collider3DColor = preferences.Collider3DColor;
+		settings.OutlineColor = preferences.OutlineColor;
+		settings.ColliderLineWidth = preferences.ColliderLineWidth;
+		settings.GizmoLineWidth = preferences.GizmoLineWidth;
+		settings.Visible = m_ViewportPanel.GetSettings().ShowOverlays;
+		m_OverlayRenderer.Render(*m_Scenes.Active(), m_Scenes.Mode(), m_EditorCamera, m_Selection, *m_Framebuffer, settings);
+	}
+
+	void EditorLayer::ResolveBoxSelection(const std::optional<glm::ivec4>& glRequest) {
+		std::vector<int> ids;
+		if (ViewportPicker::BoxEntities(*m_Framebuffer, glRequest, ids))
+			m_ViewportPanel.GetBoxSelection().Resolve(m_Selection, *m_Scenes.Active(), ids);
+	}
+
+	// Material editor preview and the selected camera's view (after the main view: they reset its stats)
+	void EditorLayer::RenderPreviews(Timestep ts) {
+		ProfileScope scope("Previews (materials, camera)", true);
+		m_MaterialGraphPanel.OnUpdate(ts.GetSeconds());
+		m_WorldNodesPanel.OnUpdate();
+
+		Entity selected = m_Selection.GetActive();
+		if (m_Scenes.IsEditing() && selected && selected.HasComponent<CameraComponent>())
+			m_CameraPreview.Render(*m_Scenes.Active(), selected, m_EditorCamera);
+	}
+
+	// ============================================================================
+	// USER INTERFACE
+	// ============================================================================
 
 	void EditorLayer::OnImGuiRender() {
 		LNX_PROFILE_FUNCTION();
+		ProfileScope uiScope("Editor UI (ImGui build)");
 
-		static bool dockspaceOpen = true;
-		static bool opt_fullscreen_persistant = true;
-		bool opt_fullscreen = opt_fullscreen_persistant;
-		static ImGuiDockNodeFlags dockspace_flags = ImGuiDockNodeFlags_None;
+		m_Dockspace.Begin();
+		{ ProfileScope scope("MenuBar"); m_MenuBarPanel.OnImGuiRender(); }
+		RenderPanels();
 
-		ImGuiWindowFlags window_flags = ImGuiWindowFlags_MenuBar | ImGuiWindowFlags_NoDocking;
-		if (opt_fullscreen) {
-			ImGuiViewport* viewport = ImGui::GetMainViewport();
-			ImGui::SetNextWindowPos(viewport->Pos);
-			ImGui::SetNextWindowSize(viewport->Size);
-			ImGui::SetNextWindowViewport(viewport->ID);
-			ImGui::PushStyleVar(ImGuiStyleVar_WindowRounding, 0.0f);
-			ImGui::PushStyleVar(ImGuiStyleVar_WindowBorderSize, 0.0f);
-			window_flags |= ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoMove;
-			window_flags |= ImGuiWindowFlags_NoBringToFrontOnFocus | ImGuiWindowFlags_NoNavFocus;
+		Entity selected = m_Selection.GetActive();
+		m_PropertiesPanel.SetSelectedEntity(selected);
+		const bool cameraSelected = selected && selected.HasComponent<CameraComponent>() && m_Scenes.IsEditing();
+		{
+			ProfileScope scope("Viewport panel");
+			m_ViewportPanel.OnImGuiRender(m_Framebuffer, cameraSelected ? m_CameraPreview.GetFramebuffer() : nullptr,
+				m_EditorCamera, m_GizmoOperation, m_ToolbarPanel, m_Scenes.Mode(), (bool)m_Scenes.Active(), m_GizmoSettingsPanel);
+			// Floating over the viewport: the pivot / orientation buttons, or the brushes in Sculpt mode
+			if (SculptSession::Get().IsSculpting())
+				m_SculptToolbar.OnImGuiRender(SculptSession::Get(), m_ViewportPanel.GetViewportBounds()[0], m_ViewportSize, m_Scenes.IsEditing());
+			else m_GizmoSettingsPanel.OnImGuiRender(m_ViewportPanel.GetViewportBounds()[0], m_ViewportSize,
+				m_Scenes.IsEditing() && m_Scenes.Active());
 		}
 
-		if (dockspace_flags & ImGuiDockNodeFlags_PassthruCentralNode)
-			window_flags |= ImGuiWindowFlags_NoBackground;
+		UndoShortcuts::Update(m_Scenes, m_ViewportPanel.IsTransforming(), &m_ShowHistory);
+		m_Dockspace.End();
 
-		ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(0.0f,0.0f));
-		ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(8.0f, 22.0f)); // Increase menu bar height for the owning window
-		ImGui::Begin("DockSpace Demo", &dockspaceOpen, window_flags);
-		ImGui::PopStyleVar(); // FramePadding for menu bar height
-		ImGui::PopStyleVar();
-
-		if (opt_fullscreen)
-			ImGui::PopStyleVar(2);
-
-		// DockSpace
-		ImGuiIO& io = ImGui::GetIO();
-		ImGuiStyle& style = ImGui::GetStyle();
-		float minWinSizeX = style.WindowMinSize.x;
-		style.WindowMinSize.x = 370.0f;
-		if (io.ConfigFlags & ImGuiConfigFlags_DockingEnable) {
-			ImGuiID dockspace_id = ImGui::GetID("MyDockSpace");
-			ImGui::DockSpace(dockspace_id, ImVec2(0.0f, 0.0f), dockspace_flags);
-		}
-
-		style.WindowMinSize.x = minWinSizeX;
-
-		// Render MenuBar using MenuBarPanel
-		m_MenuBarPanel.OnImGuiRender();
-
-		// Render all panels
-		m_SceneHierarchyPanel.OnImGuiRender();
-		m_PropertiesPanel.OnImGuiRender();
-		m_ContentBrowserPanel.OnImGuiRender();
-		m_MaterialEditorPanel.OnImGuiRender();
-		m_StatsPanel.OnImGuiRender();
-		m_SettingsPanel.OnImGuiRender();
-		m_ConsolePanel.OnImGuiRender();
-		m_InputSettingsPanel.OnImGuiRender();
-		m_JobSystemPanel.OnImGuiRender();
-		m_MeshImportModal.OnImGuiRender();  // NEW: Mesh import modal
-		m_OutlinePreferencesPanel.OnImGuiRender();
-
-		// Render dialogs (on top)
-		m_ProjectCreationDialog.OnImGuiRender();
-
-		Entity selectedEntity = m_SceneHierarchyPanel.GetSelectedEntity();
-		
-		// Sincronizar la entidad seleccionada con PropertiesPanel
-		m_PropertiesPanel.SetSelectedEntity(selectedEntity);
-		
-		// Pass camera preview framebuffer only if a camera is selected
-		Ref<Framebuffer> cameraPreview = nullptr;
-		if (selectedEntity && selectedEntity.HasComponent<CameraComponent>() && m_SceneState == SceneState::Edit) {
-			cameraPreview = m_CameraPreviewFramebuffer;
-		}
-		
-		m_ViewportPanel.OnImGuiRender(m_Framebuffer, cameraPreview, m_SceneHierarchyPanel, m_EditorCamera,
-			selectedEntity, m_GizmoType, m_ToolbarPanel,
-			m_SceneState, (bool)m_ActiveScene, m_GizmoSettingsPanel);
-		
-		// ========================================
-		// RENDER GIZMO SETTINGS PANEL (overlay on viewport)
-		// ========================================
-		bool toolbarEnabled = m_SceneState == SceneState::Edit && m_ActiveScene;
-		m_GizmoSettingsPanel.OnImGuiRender(
-			glm::vec2(m_ViewportBounds[0].x, m_ViewportBounds[0].y),
-			glm::vec2(m_ViewportSize.x, m_ViewportSize.y),
-			toolbarEnabled
-		);
-
-		ImGui::End();
+		// Startup project browser: last, so it covers the editor (floating toolbars included)
+		m_ProjectLauncher.OnImGuiRender();
 	}
 
-	void EditorLayer::OnEvent(Lunex::Event& e) {
-		m_CameraController.OnEvent(e);
-		if (m_SceneState == SceneState::Edit) {
-			m_EditorCamera.OnEvent(e);
-		}
-		
-		// Forward events to Content Browser for file drop
-		m_ContentBrowserPanel.OnEvent(e);
+	void EditorLayer::RenderPanels() {
+		{ ProfileScope scope("SceneHierarchy"); m_SceneHierarchyPanel.OnImGuiRender(); }
+		{ ProfileScope scope("Properties"); m_PropertiesPanel.OnImGuiRender(); }
+		{ ProfileScope scope("ContentBrowser"); m_ContentBrowserPanel.OnImGuiRender(); }
+		{ ProfileScope scope("MaterialGraph"); m_MaterialGraphPanel.OnImGuiRender(); }
+		m_BlueprintEditorPanel.SetContext(m_Scenes.Active());
+		m_BlueprintEditorPanel.OnImGuiRender();
+		m_GeometryNodesPanel.SetContext(m_Scenes.Active());
+		m_GeometryNodesPanel.OnImGuiRender();
+		m_AudioMixerPanel.OnImGuiRender();
+		m_CompileProject.OnImGuiRender();
+		m_AudioEditorPanel.OnImGuiRender();
+
+		// The animation editor follows the selection (only rigged entities retarget it)
+		Entity selected = m_Selection.GetActive();
+		m_AnimationEditorPanel.SetContext(m_Scenes.IsEditing() ? m_Scenes.Active() : nullptr);
+		if (selected && selected.HasComponent<AnimatorComponent>()) m_AnimationEditorPanel.SetSelectedEntity(selected);
+		m_AnimationEditorPanel.OnImGuiRender();
+		// Playback timeline, docked above the content browser
+		m_TimelinePanel.SetContext(m_Scenes.Active(), !m_Scenes.IsEditing());
+		m_TimelinePanel.SetSelectedEntity(selected);
+		m_TimelinePanel.OnImGuiRender();
+
+		{ ProfileScope scope("Stats"); m_StatsPanel.OnImGuiRender(); }
+		{ ProfileScope scope("Settings"); m_SettingsPanel.OnImGuiRender(); }
+		UndoDocuments::TrackGraph("World", World::Get().GetGraph(), {});
+		m_WorldNodesPanel.OnImGuiRender();
+		{ ProfileScope scope("Console"); m_ConsolePanel.OnImGuiRender(); }
+		m_InputSettingsPanel.OnImGuiRender();
+		{ ProfileScope scope("JobSystem"); m_JobSystemPanel.OnImGuiRender(); }
+		m_MeshImportModal.OnImGuiRender();
+		m_OutlinePreferencesPanel.OnImGuiRender();
+	}
+
+	// ============================================================================
+	// INPUT
+	// ============================================================================
+
+	void EditorLayer::OnEvent(Event& e) {
+		// The wheel only zooms the viewport camera while the mouse is over the viewport
+		// (scrolling the node editor, inspector or content browser must not zoom the scene)
+		const bool scrollElsewhere = e.GetEventType() == EventType::MouseScrolled && !m_ViewportPanel.IsViewportHovered();
+		if (!scrollElsewhere && m_Scenes.IsEditing()) m_EditorCamera.OnEvent(e);
+
+		m_ContentBrowserPanel.OnEvent(e);   // files dropped on the window
 
 		EventDispatcher dispatcher(e);
 		dispatcher.Dispatch<KeyPressedEvent>(LNX_BIND_EVENT_FN(EditorLayer::OnKeyPressed));
@@ -972,848 +526,110 @@ namespace Lunex {
 	}
 
 	bool EditorLayer::OnKeyPressed(KeyPressedEvent& e) {
-		if (e.GetRepeatCount() > 0)
-			return false;
+		if (e.GetRepeatCount() > 0) return false;
+		// G / R / S running: the keyboard belongs to it (axis locks, typed amounts, Enter / Escape)
+		if (m_ViewportPanel.IsModalTransformActive()) return false;
 
-		// Convert to KeyModifiers format
-		uint8_t modifiers = KeyModifiers::None;
-		if (Input::IsKeyPressed(Key::LeftControl) || Input::IsKeyPressed(Key::RightControl))
-			modifiers |= KeyModifiers::Ctrl;
-		if (Input::IsKeyPressed(Key::LeftShift) || Input::IsKeyPressed(Key::RightShift))
-			modifiers |= KeyModifiers::Shift;
-		if (Input::IsKeyPressed(Key::LeftAlt) || Input::IsKeyPressed(Key::RightAlt))
-			modifiers |= KeyModifiers::Alt;
+		const KeyCode key = e.GetKeyCode();
+		const uint8_t modifiers = HeldModifiers();
 
-		// Process through InputManager
-		InputManager::Get().OnKeyPressed(static_cast<KeyCode>(e.GetKeyCode()), modifiers);
+		// The game has the mouse: Escape gives it back to the editor, a click on the viewport takes it again
+		if (key == Key::Escape && m_Scenes.IsPlaying() && Input::IsCursorLocked()) {
+			Input::SetCursorLocked(false);
+			m_MouseReleased = true;
+		}
 
+		// A text field has the keyboard: only Ctrl chords it does not use itself reach the actions
+		// (Ctrl+S still saves; Ctrl+C copies the text, not the selected files)
+		if (ImGui::GetIO().WantTextInput && (!(modifiers & KeyModifiers::Ctrl) || IsTextEditingKey(key))) return false;
+		InputManager::Get().OnKeyPressed(key, modifiers);
 		return false;
 	}
 
 	bool EditorLayer::OnKeyReleased(KeyReleasedEvent& e) {
-		// Convert to KeyModifiers format
-		uint8_t modifiers = KeyModifiers::None;
-		if (Input::IsKeyPressed(Key::LeftControl) || Input::IsKeyPressed(Key::RightControl))
-			modifiers |= KeyModifiers::Ctrl;
-		if (Input::IsKeyPressed(Key::LeftShift) || Input::IsKeyPressed(Key::RightShift))
-			modifiers |= KeyModifiers::Shift;
-		if (Input::IsKeyPressed(Key::LeftAlt) || Input::IsKeyPressed(Key::RightAlt))
-			modifiers |= KeyModifiers::Alt;
-
-		// Process through InputManager
-		InputManager::Get().OnKeyReleased(static_cast<KeyCode>(e.GetKeyCode()), modifiers);
-
+		InputManager::Get().OnKeyReleased(e.GetKeyCode(), HeldModifiers());
 		return false;
 	}
 
 	bool EditorLayer::OnMouseButtonPressed(MouseButtonPressedEvent& e) {
-		// ✅ PREVENT SELECTION when fly camera is active (right click held)
-		if (m_EditorCamera.IsFlyCameraActive()) {
-			return false; // Don't process clicks while flying
+		// Right button held: flying the camera, not selecting
+		if (m_EditorCamera.IsFlyCameraActive()) return false;
+
+		if (m_Scenes.IsPlaying()) {
+			if (Input::IsCursorLocked()) return false;
+			// Escape gave the mouse back: a click on the viewport returns it to the game
+			if (m_MouseReleased && m_ViewportPanel.IsViewportHovered() && !UISystem::IsPointerOverUI()) {
+				m_MouseReleased = false;
+				Input::SetCursorLocked(true);
+				return false;
+			}
 		}
 
-		// ✅ MULTI-SELECTION RAY PICKING (Blender-style)
-		if (e.GetMouseButton() == Mouse::ButtonLeft) {
-			if (m_ViewportPanel.IsViewportHovered() && !ImGuizmo::IsOver()) {
-				// ✅ Use Input system for modifier detection
-				bool shiftPressed = Input::IsKeyPressed(Key::LeftShift) || Input::IsKeyPressed(Key::RightShift);
-				bool ctrlPressed = Input::IsKeyPressed(Key::LeftControl) || Input::IsKeyPressed(Key::RightControl);
-
-				if (m_HoveredEntity) {
-					if (shiftPressed) {
-						// Shift+Click: Add to selection (Blender-style)
-						const auto& selectedEntities = m_SceneHierarchyPanel.GetSelectedEntities();
-
-						if (selectedEntities.empty()) {
-							// No selection yet, just select this entity
-							m_SceneHierarchyPanel.SetSelectedEntity(m_HoveredEntity);
-							LNX_LOG_INFO("Selected first entity");
-						}
-						else if (m_SceneHierarchyPanel.IsEntitySelected(m_HoveredEntity)) {
-							// Already selected, do nothing (keep selection)
-							LNX_LOG_INFO("Entity already in selection");
-						}
-						else {
-							// Add clicked entity to selection
-							m_SceneHierarchyPanel.AddEntityToSelection(m_HoveredEntity);
-							LNX_LOG_INFO("Added entity to multi-selection ({0} selected)", selectedEntities.size() + 1);
-						}
-					}
-					else if (ctrlPressed) {
-						// Ctrl+Click: Toggle selection (Blender-style)
-						m_SceneHierarchyPanel.ToggleEntitySelection(m_HoveredEntity);
-						LNX_LOG_INFO("Toggled entity selection");
-					}
-					else {
-						// Normal click (no modifiers)
-						if (m_SceneHierarchyPanel.IsEntitySelected(m_HoveredEntity) && 
-							m_SceneHierarchyPanel.GetSelectedEntities().size() > 1) {
-							// Clicked on an already-selected entity in a multi-selection:
-							// Make it the active entity without clearing others (Blender-style)
-							m_SceneHierarchyPanel.SetActiveEntityInSelection(m_HoveredEntity);
-						}
-						else {
-							// Select only this entity (clear previous)
-							m_SceneHierarchyPanel.SetSelectedEntity(m_HoveredEntity);
-						}
-					}
-				}
-				else {
-					// Clicked on empty space
-					if (!shiftPressed && !ctrlPressed) {
-						// Clear selection if no modifiers
-						m_SceneHierarchyPanel.ClearSelection();
-						LNX_LOG_INFO("Cleared selection");
-					}
-				}
-			}
+		// Click selection, unless a viewport tool, an overlay or the game interface takes the click
+		// (in Sculpt mode the left button sculpts)
+		if (e.GetMouseButton() == Mouse::ButtonLeft && m_ViewportPanel.IsViewportHovered() && !SculptSession::Get().IsSculpting() &&
+			!m_ViewportPanel.IsTransforming() && !m_ViewportPanel.IsOverUI() &&
+			!(m_Scenes.IsPlaying() && UISystem::IsPointerOverUI()))
+		{
+			const uint8_t modifiers = HeldModifiers();
+			m_Selection.Click(m_HoveredEntity, (modifiers & KeyModifiers::Shift) != 0, (modifiers & KeyModifiers::Ctrl) != 0);
 		}
 		return false;
 	}
 
-	void EditorLayer::OnOverlayRender() {
-		// Sync gizmo line width from preferences to SceneRenderSystem
-		if (auto* renderSystem = m_ActiveScene->GetSystem<SceneRenderSystem>()) {
-			renderSystem->GetSettings().BillboardLineWidth = m_OutlinePreferencesPanel.GetGizmoLineWidth();
-		}
-
-		if (m_SceneState == SceneState::Play) {
-			Entity camera = m_ActiveScene->GetPrimaryCameraEntity();
-			if (camera) {
-				auto& cameraComp = camera.GetComponent<CameraComponent>();
-				auto& transformComp = camera.GetComponent<TransformComponent>();
-				glm::mat4 cameraTransform = transformComp.GetTransform();
-				Renderer3D::BeginScene(cameraComp.Camera, cameraTransform);
-				Renderer3D::UpdateLights(m_ActiveScene.get());
-				Renderer3D::EndScene();
-			}
-		}
-		else {
-			Renderer2D::BeginScene(m_EditorCamera);
-			Renderer2D::ResetStats();
-		}
-		
-		auto& outlineRenderer = OutlineRenderer::Get();
-
-		// ========================================
-		// SELECTION OUTLINE (OutlineRenderer - blurred post-process)
-		// ========================================
-		if (outlineRenderer.IsInitialized()) {
-			uint64_t sceneFBOHandle = static_cast<uint64_t>(m_Framebuffer->GetRendererID());
-			glm::mat4 viewProjection = m_EditorCamera.GetViewProjection();
-
-			const auto& selectedEntities = m_SceneHierarchyPanel.GetSelectedEntities();
-			Entity activeEntity = m_SceneHierarchyPanel.GetActiveEntity();
-			
-			if (!selectedEntities.empty()) {
-				// Multi-selection: different outline colors for active vs non-active
-				if (selectedEntities.size() > 1) {
-					std::set<Entity> nonActiveEntities;
-					for (const auto& e : selectedEntities) {
-						if (e != activeEntity) {
-							nonActiveEntities.insert(e);
-						}
-					}
-					
-					if (!nonActiveEntities.empty()) {
-						// Dark orange for non-active selected
-						glm::vec4 darkOrangeOutline(0.80f, 0.45f, 0.10f, 1.0f);
-						outlineRenderer.RenderSelectionOutline(
-							m_ActiveScene.get(),
-							nonActiveEntities,
-							viewProjection,
-							sceneFBOHandle,
-							darkOrangeOutline
-						);
-					}
-					
-					// Render active entity with light orange outline
-					if (activeEntity) {
-						std::set<Entity> activeSet;
-						activeSet.insert(activeEntity);
-						glm::vec4 lightOrangeOutline(1.0f, 0.70f, 0.25f, 1.0f);
-						outlineRenderer.RenderSelectionOutline(
-							m_ActiveScene.get(),
-							activeSet,
-							viewProjection,
-							sceneFBOHandle,
-							lightOrangeOutline
-						);
-					}
-				}
-				else {
-					// Single selection: use the configured outline color
-					outlineRenderer.RenderSelectionOutline(
-						m_ActiveScene.get(),
-						selectedEntities,
-						viewProjection,
-						sceneFBOHandle,
-						m_OutlinePreferencesPanel.GetOutlineColor()
-					);
-				}
-			}
-
-			// Re-bind the main scene FBO after outline passes
-			m_Framebuffer->Bind();
-		}
-
-		// ========================================
-		// COLLIDER VISUALIZATION (Renderer2D wireframe lines)
-		// ========================================
-
-		// Apply collider line width from settings
-		float previousLineWidth = Renderer2D::GetLineWidth();
-		Renderer2D::SetLineWidth(m_OutlinePreferencesPanel.GetColliderLineWidth());
-
-		// Draw 2D Physics Colliders
-		if (m_SettingsPanel.GetShowPhysicsColliders()) {
-			glm::vec4 collider2DColor = m_OutlinePreferencesPanel.GetCollider2DColor();
-			{
-				auto view = m_ActiveScene->GetAllEntitiesWith<TransformComponent, BoxCollider2DComponent>();
-				for (auto entityID : view) {
-					auto [tc, bc2d] = view.get<TransformComponent, BoxCollider2DComponent>(entityID);
-
-					glm::vec3 translation = tc.Translation + glm::vec3(bc2d.Offset, 0.001f);
-					glm::vec3 scale = tc.Scale * glm::vec3(bc2d.Size * 2.0f, 1.0f);
-
-					glm::mat4 transform = glm::translate(glm::mat4(1.0f), translation)
-						* glm::rotate(glm::mat4(1.0f), tc.Rotation.z, glm::vec3(0.0f, 0.0f, 1.0f))
-						* glm::scale(glm::mat4(1.0f), scale);
-
-					Renderer2D::DrawRect(transform, collider2DColor);
-				}
-			}
-			{
-				auto view = m_ActiveScene->GetAllEntitiesWith<TransformComponent, CircleCollider2DComponent>();
-				for (auto entityID : view) {
-					auto [tc, cc2d] = view.get<TransformComponent, CircleCollider2DComponent>(entityID);
-
-					glm::vec3 translation = tc.Translation + glm::vec3(cc2d.Offset, 0.001f);
-					glm::vec3 scale = tc.Scale * glm::vec3(cc2d.Radius * 2.0f);
-
-					glm::mat4 transform = glm::translate(glm::mat4(1.0f), translation)
-						* glm::scale(glm::mat4(1.0f), scale);
-
-					Renderer2D::DrawCircle(transform, collider2DColor, 0.01f);
-				}
-			}
-		}
-
-		// Draw 3D Physics Colliders
-		if (m_SettingsPanel.GetShowPhysics3DColliders()) {
-			float previousLineWidth = Renderer2D::GetLineWidth();
-			Renderer2D::SetLineWidth(m_OutlinePreferencesPanel.GetColliderLineWidth());
-
-			glm::vec4 collider3DColor = m_OutlinePreferencesPanel.GetCollider3DColor();
-			{
-				auto view = m_ActiveScene->GetAllEntitiesWith<TransformComponent, BoxCollider3DComponent>();
-				for (auto entityID : view) {
-					auto [tc, bc3d] = view.get<TransformComponent, BoxCollider3DComponent>(entityID);
-
-					glm::vec3 translation = tc.Translation + bc3d.Offset;
-					glm::vec3 scale = tc.Scale * (bc3d.HalfExtents * 2.0f);
-
-					glm::mat4 transform = glm::translate(glm::mat4(1.0f), translation)
-						* glm::toMat4(glm::quat(tc.Rotation))
-						* glm::scale(glm::mat4(1.0f), scale);
-
-					Renderer2D::DrawWireBox(transform, collider3DColor);
-				}
-			}
-			{
-				auto view = m_ActiveScene->GetAllEntitiesWith<TransformComponent, SphereCollider3DComponent>();
-				for (auto entityID : view) {
-					auto [tc, sc3d] = view.get<TransformComponent, SphereCollider3DComponent>(entityID);
-
-					glm::vec3 translation = tc.Translation + sc3d.Offset;
-					glm::vec3 scale = tc.Scale * glm::vec3(sc3d.Radius * 2.0f);
-
-					glm::mat4 transform = glm::translate(glm::mat4(1.0f), translation)
-						* glm::scale(glm::mat4(1.0f), scale);
-
-					Renderer2D::DrawWireSphere(transform, collider3DColor);
-				}
-			}
-			{
-				auto view = m_ActiveScene->GetAllEntitiesWith<TransformComponent, CapsuleCollider3DComponent>();
-				for (auto entityID : view) {
-					auto [tc, cc3d] = view.get<TransformComponent, CapsuleCollider3DComponent>(entityID);
-
-					glm::vec3 translation = tc.Translation + cc3d.Offset;
-
-					glm::mat4 transform = glm::translate(glm::mat4(1.0f), translation)
-						* glm::toMat4(glm::quat(tc.Rotation))
-						* glm::scale(glm::mat4(1.0f), tc.Scale);
-
-					Renderer2D::DrawWireCapsule(transform, cc3d.Radius, cc3d.Height, collider3DColor);
-				}
-			}
-			{
-				auto view = m_ActiveScene->GetAllEntitiesWith<TransformComponent, CylinderCollider3DComponent>();
-				for (auto entityID : view) {
-					auto [tc, cy3d] = view.get<TransformComponent, CylinderCollider3DComponent>(entityID);
-
-					glm::vec3 translation = tc.Translation + cy3d.Offset;
-					glm::vec3 scale = tc.Scale * (cy3d.HalfExtents * 2.0f);
-
-					glm::mat4 transform = glm::translate(glm::mat4(1.0f), translation)
-						* glm::toMat4(glm::quat(tc.Rotation))
-						* glm::scale(glm::mat4(1.0f), scale);
-
-					Renderer2D::DrawWireCylinder(transform, collider3DColor);
-				}
-			}
-			{
-				auto view = m_ActiveScene->GetAllEntitiesWith<TransformComponent, ConeCollider3DComponent>();
-				for (auto entityID : view) {
-					auto [tc, cn3d] = view.get<TransformComponent, ConeCollider3DComponent>(entityID);
-
-					glm::vec3 translation = tc.Translation + cn3d.Offset;
-					float scaledRadius = cn3d.Radius * std::max(tc.Scale.x, tc.Scale.z);
-					float scaledHeight = cn3d.Height * tc.Scale.y;
-
-					glm::mat4 transform = glm::translate(glm::mat4(1.0f), translation)
-						* glm::toMat4(glm::quat(tc.Rotation));
-
-					Renderer2D::DrawWireCone(transform, scaledRadius, scaledHeight, collider3DColor);
-				}
-			}
-			{
-				auto view = m_ActiveScene->GetAllEntitiesWith<TransformComponent, CharacterController3DComponent>();
-				for (auto entityID : view) {
-					auto [tc, cc3d] = view.get<TransformComponent, CharacterController3DComponent>(entityID);
-
-					glm::mat4 transform = glm::translate(glm::mat4(1.0f), tc.Translation)
-						* glm::toMat4(glm::quat(tc.Rotation))
-						* glm::scale(glm::mat4(1.0f), tc.Scale);
-
-					Renderer2D::DrawWireCapsule(transform, cc3d.Radius, cc3d.Height, collider3DColor);
-				}
-			}
-
-			Renderer2D::SetLineWidth(previousLineWidth);
-		}
-
-		// Draw selected entity outline (thin wireframe fallback if OutlineRenderer not available)
-		if (!outlineRenderer.IsInitialized()) {
-			if (Entity selectedEntity = m_SceneHierarchyPanel.GetSelectedEntity()) {
-				const TransformComponent& transform = selectedEntity.GetComponent<TransformComponent>();
-				Renderer2D::DrawRect(transform.GetTransform(), glm::vec4(1.0f, 0.5f, 0.0f, 1.0f));
-			}
-		}
-
-		Renderer2D::EndScene();
-	}
-
-	void EditorLayer::NewScene() {
-		m_EditorScene = CreateRef<Scene>();
-		m_ActiveScene = m_EditorScene;
-		m_ActiveScene->OnViewportResize((uint32_t)m_ViewportSize.x, (uint32_t)m_ViewportSize.y);
-		m_SceneHierarchyPanel.SetContext(m_ActiveScene);
-		m_PropertiesPanel.SetContext(m_ActiveScene);
-		m_EditorScenePath = std::filesystem::path();
-	}
-
-	void EditorLayer::OpenScene() {
-		std::string filepath = FileDialogs::OpenFile("Lunex Scene (*.lunex)\0*.lunex\0");
-		if (!filepath.empty())
-			OpenScene(filepath);
-	}
-
-	void EditorLayer::OpenScene(const std::filesystem::path& path) {
-		if (m_SceneState != SceneState::Edit)
-			OnSceneStop();
-
-		if (path.extension().string() != ".lunex") {
-			LNX_LOG_WARN("Could not load {0} - not a scene file", path.filename().string());
-			return;
-		}
-
-		Ref<Scene> newScene = CreateRef<Scene>();
-		SceneSerializer serializer(newScene);
-		if (serializer.Deserialize(path.string())) {
-			m_EditorScene = newScene;
-			m_EditorScene->OnViewportResize((uint32_t)m_ViewportSize.x, (uint32_t)m_ViewportSize.y);
-			m_SceneHierarchyPanel.SetContext(m_EditorScene);
-			m_PropertiesPanel.SetContext(m_EditorScene);
-			m_ActiveScene = m_EditorScene;
-			m_EditorScenePath = path;
-		}
-	}
-
-	void EditorLayer::SaveScene() {
-		if (!m_EditorScenePath.empty())
-			SerializeScene(m_ActiveScene, m_EditorScenePath);
-		else
-			SaveSceneAs();
-	}
-
-	void EditorLayer::SaveSceneAs() {
-		std::string filepath = FileDialogs::SaveFile("Lunex Scene (*.lunex)\0*.lunex\0");
-		if (!filepath.empty()) {
-			SerializeScene(m_ActiveScene, filepath);
-			m_EditorScenePath = filepath;
-		}
-	}
-
-	void EditorLayer::SerializeScene(Ref<Scene> scene, const std::filesystem::path& path) {
-		SceneSerializer serializer(scene);
-		serializer.Serialize(path.string());
-	}
-
-	void EditorLayer::OnScenePlay() {
-		if (m_SceneState == SceneState::Simulate)
-			OnSceneStop();
-
-		m_SceneState = SceneState::Play;
-		m_ActiveScene = Scene::Copy(m_EditorScene);
-		m_ActiveScene->OnRuntimeStart();
-		m_SceneHierarchyPanel.SetContext(m_ActiveScene);
-		m_PropertiesPanel.SetContext(m_ActiveScene);
-	}
-
-	void EditorLayer::OnSceneSimulate() {
-		if (m_SceneState == SceneState::Play)
-			OnSceneStop();
-
-		m_SceneState = SceneState::Simulate;
-		m_ActiveScene = Scene::Copy(m_EditorScene);
-		m_ActiveScene->OnSimulationStart();
-		m_SceneHierarchyPanel.SetContext(m_ActiveScene);
-		m_PropertiesPanel.SetContext(m_ActiveScene);
-	}
-
-	void EditorLayer::OnSceneStop() {
-		LNX_CORE_ASSERT(m_SceneState == SceneState::Play || m_SceneState == SceneState::Simulate);
-
-		if (m_SceneState == SceneState::Play)
-			m_ActiveScene->OnRuntimeStop();
-		else if (m_SceneState == SceneState::Simulate)
-			m_ActiveScene->OnSimulationStop();
-
-		m_SceneState = SceneState::Edit;
-		m_ActiveScene = m_EditorScene;
-		m_SceneHierarchyPanel.SetContext(m_ActiveScene);
-		m_PropertiesPanel.SetContext(m_ActiveScene);
-	}
-
-	void EditorLayer::OnDuplicateEntity() {
-		if (m_SceneState != SceneState::Edit)
-			return;
-
-		Entity selectedEntity = m_SceneHierarchyPanel.GetSelectedEntity();
-		if (selectedEntity)
-			m_EditorScene->DuplicateEntity(selectedEntity);
-	}
-
 	// ============================================================================
-	// PROJECT MANAGEMENT
-	// ===========================================================================
+	// REACTIONS
+	// ============================================================================
 
-	void EditorLayer::NewProject() {
-		// Open project creation dialog
-		m_ProjectCreationDialog.Open();
+	void EditorLayer::SetSceneContext(const Ref<Scene>& scene) {
+		m_Selection.Clear();
+		m_EntityOperations.SetContext(scene);
+		m_SceneHierarchyPanel.SetContext(scene);
+		m_PropertiesPanel.SetContext(scene);
+		m_ViewportPanel.SetScene(scene);
 	}
 
-	void EditorLayer::CreateProjectWithDialog(const std::string& name, const std::filesystem::path& location) {
-		// Create project directory
-		std::filesystem::path projectPath = location / name;
-		std::filesystem::path projectFile = projectPath / "project.lunex";
+	void EditorLayer::OnProjectLoaded(const Ref<Project>& project) {
+		m_ProjectLauncher.AddRecentProject(project->GetProjectPath());
+		m_ProjectLauncher.Close();
+		m_ThumbnailCapture.RequestIn(120);   // once the start scene has rendered
 
-		// Create new project
-		Ref<Project> project = ProjectManager::New();
-		project->SetName(name);
-		project->GetConfig().AssetDirectory = "Assets";
-		project->GetConfig().Width = 1920;
-		project->GetConfig().Height = 1080;
-		project->GetConfig().VSync = true;
-		project->GetConfig().StartScene = "Scenes/SampleScene.lunex";
-
-		// Save project (this will create directories and default scene)
-		if (!ProjectManager::SaveActive(projectFile)) {
-			LNX_LOG_ERROR("Failed to create project");
-			m_ConsolePanel.AddLog("Failed to create project: " + name, LogLevel::Error, "Project");
-			return;
-		}
-
-		// Update Content Browser to show project assets
 		m_ContentBrowserPanel.SetRootDirectory(project->GetAssetDirectory());
-		
-		// Update hierarchy panel prefabs directory
-		m_SceneHierarchyPanel.SetPrefabsDirectory(project->GetAssetDirectory() / "Prefabs");
-		
-		// Update Console Panel with project directory for terminal
+		m_EntityOperations.SetPrefabsDirectory(project->GetAssetDirectory() / "Prefabs");
 		m_ConsolePanel.SetProjectDirectory(project->GetProjectDirectory());
+		m_ProjectAutosave.Reset();   // its options were applied while it loaded
 
-		// Load the default scene
-		auto startScenePath = project->GetAssetFileSystemPath(project->GetConfig().StartScene);
-		if (std::filesystem::exists(startScenePath)) {
-			OpenScene(startScenePath);
+		const std::filesystem::path startScene = project->GetConfig().StartScene;
+		const std::filesystem::path startScenePath = startScene.empty() ? std::filesystem::path() : project->GetAssetFileSystemPath(startScene);
+		if (startScenePath.empty() || !m_Scenes.Open(startScenePath)) {
+			if (!startScenePath.empty()) LNX_LOG_WARN("Start scene not found: {0}", startScenePath.string());
+			m_Scenes.New();
 		}
-		else {
-			// If default scene doesn't exist, create new empty scene
-			NewScene();
-		}
+		ShowProjectName();
 
-		UI_UpdateWindowTitle();
-		m_ConsolePanel.AddLog("Project created: " + name, LogLevel::Info, "Project");
-		LNX_LOG_INFO("Project created successfully at: {0}", projectPath.string());
+		// Relaunched by a graphics API switch: scene, camera, selection and window come back
+		m_APISwitch.RestoreOnce();
 	}
 
-	void EditorLayer::OpenProject() {
-		std::string filepath = FileDialogs::OpenFile("Lunex Project (*.lunex)\0*.lunex\0");
-		if (!filepath.empty())
-			OpenProject(filepath);
+	void EditorLayer::OpenMaterialNodes(const Ref<MaterialAsset>& material) {
+		if (!material) return;
+		if (auto project = ProjectManager::GetActiveProject()) m_MaterialGraphPanel.SetProjectAssets(project->GetAssetDirectory());
+		m_MaterialGraphPanel.Open(material);
 	}
 
-	void EditorLayer::OpenProject(const std::filesystem::path& path) {
-		if (m_SceneState != SceneState::Edit)
-			OnSceneStop();
-
-		if (path.extension().string() != ".lunex") {
-			LNX_LOG_WARN("Could not load {0} - not a project file", path.filename().string());
-			m_ConsolePanel.AddLog("Failed to open project: Not a .lunex file", LogLevel::Error, "Project");
-			return;
-		}
-
-		Ref<Project> project = ProjectManager::Load(path);
-		if (!project) {
-			m_ConsolePanel.AddLog("Failed to load project: " + path.string(), LogLevel::Error, "Project");
-			return;
-		}
-
-		// Update Content Browser to show project assets
-		m_ContentBrowserPanel.SetRootDirectory(project->GetAssetDirectory());
-		
-		// Update hierarchy panel prefabs directory
-		m_SceneHierarchyPanel.SetPrefabsDirectory(project->GetAssetDirectory() / "Prefabs");
-		
-		// Update Console Panel with project directory for terminal
-		m_ConsolePanel.SetProjectDirectory(project->GetProjectDirectory());
-
-		// ✅ Load outline preferences from project
-		m_OutlinePreferencesPanel.LoadFromConfig(project->GetConfig().OutlinePreferences);
-
-		// Load start scene if specified
-		auto& config = project->GetConfig();
-		if (!config.StartScene.empty()) {
-			auto startScenePath = project->GetAssetFileSystemPath(config.StartScene);
-			if (std::filesystem::exists(startScenePath)) {
-				OpenScene(startScenePath);
-			}
-			else {
-				LNX_LOG_WARN("Start scene not found: {0}", startScenePath.string());
-				NewScene();
-			}
-		}
-		else {
-			NewScene();
-		}
-
-		UI_UpdateWindowTitle();
-		m_ConsolePanel.AddLog("Project opened: " + project->GetName(), LogLevel::Info, "Project");
+	void EditorLayer::FocusSelectedEntity() {
+		if (m_Scenes.Active()) ViewportNavigation::Frame(m_EditorCamera, *m_Scenes.Active(), m_Selection.GetActive());
 	}
 
-	void EditorLayer::SaveProject() {
+	void EditorLayer::CaptureProjectThumbnail() {
 		auto project = ProjectManager::GetActiveProject();
-		if (!project) {
-			LNX_LOG_ERROR("No active project!");
-			m_ConsolePanel.AddLog("No active project to save", LogLevel::Error, "Project");
-			return;
-		}
-
-		auto projectPath = project->GetProjectPath();
-		if (projectPath.empty()) {
-			SaveProjectAs();
-			return;
-		}
-
-		// Save current scene first
-		if (!m_EditorScenePath.empty()) {
-			SerializeScene(m_ActiveScene, m_EditorScenePath);
-		}
-
-		if (ProjectManager::SaveActive(projectPath)) {
-			m_ConsolePanel.AddLog("Project saved: " + project->GetName(), LogLevel::Info, "Project");
-		}
-		else {
-			m_ConsolePanel.AddLog("Failed to save project", LogLevel::Error, "Project");
-		}
+		if (!project || !m_Scenes.Active() || !m_Scenes.IsEditing()) return;
+		ProjectThumbnailCapture::Capture(project->GetProjectDirectory(), *m_Scenes.Active(), m_CameraPreview, *m_Framebuffer, m_EditorCamera);
 	}
 
-	void EditorLayer::SaveProjectAs() {
+	void EditorLayer::ShowProjectName() {
 		auto project = ProjectManager::GetActiveProject();
-		if (!project) {
-			LNX_LOG_ERROR("No active project!");
-			return;
-		}
-
-		std::string filepath = FileDialogs::SaveFile("Lunex Project (*.lunex)\0*.lunex\0");
-		if (!filepath.empty()) {
-			// Ensure .lunex extension
-			std::filesystem::path path(filepath);
-			if (path.extension() != ".lunex") {
-				path += ".lunex";
-			}
-
-			// Update project name from filename
-			project->SetName(path.stem().string());
-
-			// Set asset directory relative to project file
-			project->GetConfig().AssetDirectory = "Assets";
-
-			if (ProjectManager::SaveActive(path)) {
-				m_ConsolePanel.AddLog("Project saved as: " + path.string(), LogLevel::Info, "Project");
-				UI_UpdateWindowTitle();
-			}
-			else {
-				m_ConsolePanel.AddLog("Failed to save project", LogLevel::Error, "Project");
-			}
-		}
-	}
-
-	void EditorLayer::UI_UpdateWindowTitle() {
-		auto project = ProjectManager::GetActiveProject();
-		std::string title = "Lunex Editor";
-
-		if (project) {
-			title += " - " + project->GetName();
-			m_MenuBarPanel.SetProjectName(project->GetName());
-		}
-		else {
-			m_MenuBarPanel.SetProjectName("No Project");
-		}
-	}
-
-	void EditorLayer::RenderCameraPreview(Entity cameraEntity) {
-		if (!cameraEntity || !cameraEntity.HasComponent<CameraComponent>())
-			return;
-
-		auto& cameraComp = cameraEntity.GetComponent<CameraComponent>();
-		glm::mat4 cameraWorldTransform = m_ActiveScene->GetWorldTransform(cameraEntity);
-
-		// ========================================
-		// CALCULATE PREVIEW SIZE WITH CORRECT ASPECT RATIO
-		// ========================================
-		// Use the camera's aspect ratio to avoid distortion
-		float cameraAspect = cameraComp.Camera.GetAspectRatio();
-		if (cameraAspect <= 0.0f) {
-			cameraAspect = 16.0f / 9.0f; // Default fallback
-		}
-		
-		// Base preview width, calculate height from camera aspect ratio
-		uint32_t previewWidth = 320;
-		uint32_t previewHeight = static_cast<uint32_t>(previewWidth / cameraAspect);
-		
-		// Clamp height to reasonable bounds
-		previewHeight = std::clamp(previewHeight, 100u, 400u);
-
-		auto previewSpec = m_CameraPreviewFramebuffer->GetSpecification();
-		if (previewSpec.Width != previewWidth || previewSpec.Height != previewHeight) {
-			m_CameraPreviewFramebuffer->Resize(previewWidth, previewHeight);
-		}
-
-		// ========================================
-		// SAVE CURRENT VIEWPORT STATE
-		// ========================================
-		int currentViewport[4];
-		auto* cmdList = RHI::GetImmediateCommandList();
-		if (cmdList) {
-			cmdList->GetViewport(currentViewport);
-		}
-
-		// ========================================
-		// RENDER CAMERA PREVIEW (Isolated)
-		// ========================================
-		m_CameraPreviewFramebuffer->Bind();
-		if (cmdList) {
-			cmdList->SetViewport(0.0f, 0.0f, static_cast<float>(previewWidth), static_cast<float>(previewHeight));
-			cmdList->SetClearColor({ 0.15f, 0.15f, 0.18f, 1.0f });
-			cmdList->Clear();
-		}
-
-		// ========================================
-		// RENDER SKYBOX FIRST (before geometry)
-		// ========================================
-		SkyboxRenderer::RenderGlobalSkybox(cameraComp.Camera, cameraWorldTransform);
-
-		// ========================================
-		// RENDER 3D MESHES (NO GRID, NO BILLBOARDS)
-		// ========================================
-		Renderer3D::BeginScene(cameraComp.Camera, cameraWorldTransform);
-		Renderer3D::UpdateLights(m_ActiveScene.get());
-
-		{
-			auto view = m_ActiveScene->GetAllEntitiesWith<TransformComponent, MeshComponent>();
-			for (auto entityID : view) {
-				Entity e = { entityID, m_ActiveScene.get() };
-				auto& mesh = e.GetComponent<MeshComponent>();
-				glm::mat4 worldTransform = m_ActiveScene->GetWorldTransform(e);
-
-				if (e.HasComponent<MaterialComponent>()) {
-					auto& material = e.GetComponent<MaterialComponent>();
-					Renderer3D::DrawMesh(worldTransform, mesh, material, -1);
-				}
-				else {
-					Renderer3D::DrawModel(worldTransform, mesh.MeshModel, mesh.Color, -1);
-				}
-			}
-		}
-
-		Renderer3D::EndScene();
-
-		// ========================================
-		// RENDER 2D SPRITES (NO GRID, NO BILLBOARDS)
-		// ========================================
-		Renderer2D::BeginScene(cameraComp.Camera, cameraWorldTransform);
-
-		{
-			auto view = m_ActiveScene->GetAllEntitiesWith<TransformComponent, SpriteRendererComponent>();
-			for (auto entityID : view) {
-				Entity e = { entityID, m_ActiveScene.get() };
-				auto& sprite = e.GetComponent<SpriteRendererComponent>();
-				glm::mat4 worldTransform = m_ActiveScene->GetWorldTransform(e);
-				Renderer2D::DrawSprite(worldTransform, sprite, -1);
-			}
-		}
-
-		Renderer2D::EndScene();
-
-		// ========================================
-		// RESTORE MAIN VIEWPORT STATE
-		// ========================================
-		m_CameraPreviewFramebuffer->Unbind();
-		if (cmdList) {
-			cmdList->SetViewport(
-				static_cast<float>(currentViewport[0]), 
-				static_cast<float>(currentViewport[1]),
-				static_cast<float>(currentViewport[2]), 
-				static_cast<float>(currentViewport[3])
-			);
-		}
-
-		// ========================================
-		// CRITICAL: RESTORE MAIN CAMERA (Editor or Runtime)
-		// ========================================
-		if (m_SceneState == SceneState::Edit) {
-			Renderer2D::BeginScene(m_EditorCamera);
-			Renderer2D::EndScene();
-
-			Renderer3D::BeginScene(m_EditorCamera);
-			Renderer3D::EndScene();
-		}
-		else if (m_SceneState == SceneState::Play) {
-			Entity camera = m_ActiveScene->GetPrimaryCameraEntity();
-			if (camera) {
-				auto& cameraComponent = camera.GetComponent<CameraComponent>();
-				glm::mat4 cameraTransform = camera.GetComponent<TransformComponent>().GetTransform();
-
-				Renderer2D::BeginScene(cameraComponent.Camera, cameraTransform);
-				Renderer2D::EndScene();
-
-				Renderer3D::BeginScene(cameraComponent.Camera, cameraTransform);
-				Renderer3D::EndScene();
-			}
-		}
-	}
-
-	// ============================================================================
-	// MESH IMPORT HANDLERS
-	// ============================================================================
-
-	void EditorLayer::OnModelDropped(const std::filesystem::path& modelPath) {
-		if (!MeshImporter::IsSupported(modelPath)) {
-			LNX_LOG_WARN("Unsupported model format: {0}", modelPath.extension().string());
-			m_ConsolePanel.AddLog("Unsupported model format: " + modelPath.extension().string(), LogLevel::Warning, "Import");
-			return;
-		}
-		
-		// Get the assets directory for output
-		auto project = ProjectManager::GetActiveProject();
-		std::filesystem::path outputDir = project ? project->GetAssetDirectory() : g_AssetPath;
-		
-		// Open the import modal
-		m_MeshImportModal.Open(modelPath, outputDir);
-		
-		LNX_LOG_INFO("Opening mesh import modal for: {0}", modelPath.filename().string());
-	}
-
-	void EditorLayer::OnMeshAssetDropped(const std::filesystem::path& meshAssetPath) {
-		if (m_SceneState != SceneState::Edit) {
-			LNX_LOG_WARN("Cannot create entities while playing");
-			return;
-		}
-		
-		// Load the MeshAsset
-		Ref<MeshAsset> meshAsset = MeshAsset::LoadFromFile(meshAssetPath);
-		if (!meshAsset) {
-			LNX_LOG_ERROR("Failed to load MeshAsset: {0}", meshAssetPath.string());
-			m_ConsolePanel.AddLog("Failed to load mesh: " + meshAssetPath.filename().string(), LogLevel::Error, "Asset");
-			return;
-		}
-		
-		// Create entity with the mesh
-		OnMeshImported(meshAsset);
-	}
-
-	void EditorLayer::OnMeshImported(Ref<MeshAsset> meshAsset) {
-		if (!meshAsset || m_SceneState != SceneState::Edit) {
-			return;
-		}
-		
-		// Create a new entity with the mesh
-		std::string entityName = meshAsset->GetName();
-		if (entityName.empty()) {
-			entityName = "Mesh";
-		}
-		
-		Entity newEntity = m_ActiveScene->CreateEntity(entityName);
-		
-		// Add MeshComponent and set the MeshAsset
-		auto& meshComp = newEntity.AddComponent<MeshComponent>();
-		meshComp.SetMeshAsset(meshAsset);
-		
-		// MaterialComponent is added automatically by MeshComponent
-		// but we ensure it exists
-		if (!newEntity.HasComponent<MaterialComponent>()) {
-			newEntity.AddComponent<MaterialComponent>();
-		}
-		
-		// Select the new entity
-		m_SceneHierarchyPanel.SetSelectedEntity(newEntity);
-		
-		LNX_LOG_INFO("Created entity '{0}' with MeshAsset", entityName);
-		m_ConsolePanel.AddLog("Created mesh entity: " + entityName, LogLevel::Info, "Scene");
-	}
-	
-	void EditorLayer::OnPrefabDropped(const std::filesystem::path& prefabPath) {
-		if (m_SceneState != SceneState::Edit) {
-			LNX_LOG_WARN("Cannot instantiate prefabs while playing");
-			return;
-		}
-		
-		// Load the prefab
-		Ref<Prefab> prefab = Prefab::LoadFromFile(prefabPath);
-		if (!prefab) {
-			LNX_LOG_ERROR("Failed to load prefab: {0}", prefabPath.string());
-			m_ConsolePanel.AddLog("Failed to load prefab: " + prefabPath.filename().string(), LogLevel::Error, "Prefab");
-			return;
-		}
-		
-		// Instantiate the prefab at origin
-		Entity rootEntity = prefab->Instantiate(m_ActiveScene, glm::vec3(0.0f));
-		if (!rootEntity) {
-			LNX_LOG_ERROR("Failed to instantiate prefab: {0}", prefabPath.string());
-			m_ConsolePanel.AddLog("Failed to instantiate prefab: " + prefabPath.filename().string(), LogLevel::Error, "Prefab");
-			return;
-		}
-		
-		// Select the new entity
-		m_SceneHierarchyPanel.SetSelectedEntity(rootEntity);
-		
-		std::string prefabName = prefab->GetName();
-		LNX_LOG_INFO("Instantiated prefab '{0}' with {1} entities", prefabName, prefab->GetEntityCount());
-		m_ConsolePanel.AddLog("Instantiated prefab: " + prefabName, LogLevel::Info, "Scene");
+		m_MenuBarPanel.SetProjectName(project ? project->GetName() : "No Project");
 	}
 
 }

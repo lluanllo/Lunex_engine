@@ -10,6 +10,8 @@
 
 #include "ShadowTypes.h"
 #include "CascadedShadowMap.h"
+#include "ShadowTileCache.h"
+#include "Scene/Camera/CameraData.h"
 #include "Core/Core.h"
 #include "Renderer/Shader.h"
 #include "Renderer/UniformBuffer.h"
@@ -24,6 +26,7 @@ namespace Lunex {
 	class Scene;
 	class EditorCamera;
 	class Camera;
+	class VertexArray;
 	struct LightEntry;
 
 	class ShadowSystem {
@@ -56,6 +59,7 @@ namespace Lunex {
 		struct Statistics {
 			uint32_t ShadowMapsRendered = 0;
 			uint32_t ShadowDrawCalls = 0;
+			uint32_t ShadowCulled = 0;
 			uint32_t CascadesRendered = 0;
 			uint32_t PointFacesRendered = 0;
 			uint32_t SpotMapsRendered = 0;
@@ -87,25 +91,80 @@ namespace Lunex {
 			float cameraNear, float cameraFar
 		);
 		void RenderShadowMaps(Scene* scene);
+		// Point light faces: tiles planned by m_PointTiles (only what changed or moves is drawn)
+		void RenderPointTiles();
 		void UploadGPUData();
 
+		// The meshes that can cast shadows this frame, gathered once (submeshes, world bounds, pose, tint)
+		struct Caster {
+			VertexArray* Geometry = nullptr;
+			uint32_t IndexCount = 0;
+			glm::mat4 Model{ 1.0f };
+			glm::vec3 Min{ 0.0f }, Max{ 0.0f };   // world AABB
+			glm::vec3 Center{ 0.0f };             // world bounding sphere
+			float Radius = 0.0f;
+			uint32_t Entity = 0xFFFFFFFFu;
+			const std::vector<glm::mat4>* Bones = nullptr;   // animated pose (skinned meshes)
+			bool Skinned = false;
+			glm::vec3 Tint{ 0.0f };               // color a transmissive caster lets through (zero = opaque)
+			uint64_t Identity = 0, Signature = 0; // ShadowTileCache
+		};
+		void GatherCasters(Scene* scene);
+		std::vector<Caster> m_Casters;
+
 		// Render helpers
-		void RenderSceneDepthOnly(Scene* scene, const glm::mat4& lightVP);
-		void RenderSceneDepthPoint(Scene* scene, const glm::vec3& lightPos, float lightRange,
-			const glm::mat4 faceVPs[6]);
+		// Draws every gathered caster whose world AABB intersects the light frustum.
+		// cullNearPlane=false keeps casters that sit between the light and the shadow volume (CSM/spot).
+		// tinted = false: opaque casters only (transmissive ones cast tinted shadows instead);
+		// tinted = true: transmissive casters only, with their tint in the UBO
+		void RenderShadowCasters(const glm::mat4& lightVP, bool cullNearPlane, bool tinted = false, uint32_t ignoredEntity = 0xFFFFFFFFu);
+		// One caster with the light matrix already in m_DepthUBOData
+		void DrawCaster(const Caster& caster);
+
+		// ----- Tinted shadows (glass / transmission), OpenGL only -----
+		// Depth + color texture arrays with the same layers as the atlas (half resolution):
+		// light reaching a point behind a transmissive surface is multiplied by its color
+		void EnsureTintTargets(uint32_t resolution, uint32_t layers);
+		void DestroyTintTargets();
+		void RenderTintLayer(const glm::mat4& lightVP, int layer);
+		uint32_t m_TintDepthTex = 0, m_TintColorTex = 0, m_TintFBO = 0;
+		uint32_t m_TintResolution = 0, m_TintLayers = 0;
+		bool m_TintCastersPresent = false;
+		Ref<Shader> m_TintShader;
 
 	private:
 		ShadowConfig m_Config;
 		bool m_Enabled = true;
+		// Orthographic views: the eye sits far behind the scene, so the shadowed depth range is
+		// the slab around the focal point instead of [near, MaxShadowDistance]
+		bool m_OrthoView = false;
+		float m_ShadowFar = 0.0f;
 		bool m_Initialized = false;
 
 		// Shadow atlas (RHI resources)
 		Ref<RHI::RHITexture2DArray> m_AtlasDepthTexture;   // Depth texture array
 		Ref<RHI::RHIFramebuffer>    m_AtlasFBO;             // Depth-only FBO
 		Ref<RHI::RHISampler> m_ShadowSampler;
+		Ref<RHI::RHISampler> m_DepthReadSampler;   // the atlas as depths (unit 19: the physical filter's blocker search)
 		uint32_t m_AtlasMaxLayers = 0;
+		uint32_t m_AtlasCapacityLimit = 0;   // hard upper bound (all cascades + 16 cube maps)
+		void EnsureAtlasCapacity(uint32_t layers);
+
+		// Far-cascade caching (FarCascadeUpdateInterval)
+		uint64_t m_FrameIndex = 0;
+		glm::mat4 m_CachedCascadeVP[MAX_SHADOW_CASCADES];
+		float m_CachedCascadeTexel[MAX_SHADOW_CASCADES] = {};
+		bool m_CascadeCacheValid[MAX_SHADOW_CASCADES] = {};
+		glm::vec3 m_CachedSunDirection{ 0.0f };
 		uint32_t m_AtlasResolution = 0;      // Uniform resolution for all layers
 		std::vector<bool> m_LayerOccupancy;
+		uint32_t m_PointTileSize = 0;        // point light faces: tiles of this size (PointResolution) in the layers
+		// Two layers: the still casters of each face are kept in m_PointStatic, copied into the atlas, and
+		// what moves is drawn over them (a moving caster does not redraw the whole face)
+		ShadowTileCache m_PointTiles;
+		Ref<RHI::RHITexture2DArray> m_PointStatic;   // as large as the atlas, made once point lights cast shadows
+		void EnsurePointStatic();
+		ViewFrustum m_ViewFrustum;           // of the camera: lights and faces out of it are not drawn
 
 		// Shadow casters for current frame
 		std::vector<ShadowCasterInfo> m_ShadowCasters;
@@ -115,6 +174,9 @@ namespace Lunex {
 			glm::mat4 LightVP;                    // 64 bytes
 			glm::mat4 Model;                       // 64 bytes
 			glm::vec4 LightPosAndRange;            // 16 bytes (xyz = pos, w = range)
+			int Skinned = 0;                       // 1 = apply bone palette (SSBO binding 4)
+			int _pad[3] = { 0, 0, 0 };
+			glm::vec4 Tint{ 1.0f };                // opengl/shadow/tint.glsl: color let through by the caster
 		};
 
 		// GPU data

@@ -1,0 +1,32 @@
+#pragma once
+
+/**
+ * @file EntityCreateMenu.h
+ * @brief "Add" menu items (empty, group, meshes, lights, camera, UI, audio...) shared by the
+ *        hierarchy and the viewport (Shift+A)
+ *
+ * Draws menu items inside an already open popup/menu. The created entity is selected; with a
+ * placement point it is put there (the viewport puts it where the mouse points).
+ */
+
+#include "Core/Core.h"
+#include "Scene/Entity.h"
+
+#include <glm/glm.hpp>
+
+#include <optional>
+
+namespace Lunex {
+
+	class Scene;
+	class EntitySelection;
+	class EntityOperations;
+
+	class EntityCreateMenu {
+	public:
+		// Returns the entity created this frame (null when nothing was picked)
+		static Entity Draw(Scene& scene, EntitySelection& selection, EntityOperations& operations,
+			std::optional<glm::vec3> placeAt = std::nullopt);
+	};
+
+}

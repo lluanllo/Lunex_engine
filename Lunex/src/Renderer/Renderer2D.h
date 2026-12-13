@@ -8,6 +8,9 @@
 #include "Scene/Components.h"
 
 #include "Texture.h"
+#include "Text/TextLayout.h"
+
+#include <string_view>
 
 namespace Lunex  {
 	class Renderer2D {
@@ -43,7 +46,16 @@ namespace Lunex  {
 			static void DrawRect(const glm::mat4& transform, const glm::vec4& color, int entityID = -1);
 			
 			static void DrawSprite(const glm::mat4& transform, SpriteRendererComponent& src, int entityID);
+
+			// Text in the XY plane of `transform` (signed distance glyphs: sharp at any size)
+			static void DrawString(const glm::mat4& transform, std::string_view text, const Font& font,
+				const TextLayoutSettings& layout, const glm::vec4& color, int entityID = -1);
 			
+			// Particle batches: additive blending / no depth writes until reset (flushes on change)
+			static void SetParticleBlending(bool additive, bool depthWrite);
+			// Depth test of the following 2D geometry (billboards draw on top of the scene)
+			static void SetDepthTest(bool enabled);
+
 			// Billboard rendering (always faces camera)
 			static void DrawBillboard(const glm::vec3& position, const Ref<Texture2D>& texture, 
 									  const glm::vec3& cameraPosition, float size = 0.5f, int entityID = -1);
@@ -81,5 +93,7 @@ namespace Lunex  {
 		private:
 			static void StartBatch();
 			static void NextBatch();
+			// Slot of a texture in the current batch (added when missing; a full batch is drawn first)
+			static float TextureSlot(const Ref<Texture2D>& texture);
 	};
 }

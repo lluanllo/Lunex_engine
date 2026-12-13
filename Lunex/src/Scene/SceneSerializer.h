@@ -4,7 +4,7 @@
  * @file SceneSerializer.h
  * @brief Scene serialization (YAML format)
  * 
- * AAA Architecture: SceneSerializer handles scene persistence.
+ * SceneSerializer handles scene persistence.
  * Supports versioning for future migrations.
  */
 
@@ -26,6 +26,13 @@ namespace Lunex {
 		void Serialize(const std::string& filepath);
 		bool Deserialize(const std::string& filepath);
 		
+		// ========== PARTS (undo history, save games) ==========
+		static std::string EntityToText(Entity entity);
+		// One entity written by EntityToText, added to the scene (its ID is the one in the text)
+		static Entity DeserializeEntity(const Ref<Scene>& scene, const std::string& text);
+		// `yaml`: a document with an "Entities" list. Global settings are not touched
+		static bool DeserializeEntities(const Ref<Scene>& scene, const std::string& yaml);
+
 		// ========== BINARY FORMAT (Future) ==========
 		void SerializeRuntime(const std::string& filepath);
 		bool DeserializeRuntime(const std::string& filepath);

@@ -1,0 +1,307 @@
+#include "stpch.h"
+#include "VulkanSceneRenderer.h"
+#include "VulkanPathTracer.h"
+
+#include "Renderer/Vulkan/SceneRenderer/Resources/SceneResources.h"
+#include "Renderer/Vulkan/SceneRenderer/Gather/LightGatherer.h"
+#include "Renderer/Vulkan/SceneRenderer/Gather/DrawGatherer.h"
+#include "Renderer/Vulkan/SceneRenderer/Gather/VolumeGatherer.h"
+#include "Renderer/Lighting/LightClusters.h"
+#include "Renderer/Vulkan/SceneRenderer/Shadows/ShadowLayout.h"
+#include "Renderer/Vulkan/SceneRenderer/Frame/FrameUpload.h"
+#include "Renderer/Vulkan/SceneRenderer/Frame/Batches2D.h"
+#include "Renderer/Vulkan/SceneRenderer/Frame/GpuTimer.h"
+#include "Renderer/Vulkan/SceneRenderer/Frame/TemporalJitter.h"
+#include "Renderer/Vulkan/SceneRenderer/PathTrace/PathTraceBridge.h"
+#include "Renderer/Vulkan/SceneRenderer/Passes/ScenePasses.h"
+#include "Renderer/Vulkan/SceneRenderer/Picking/ViewPicking.h"
+#include "Renderer/Vulkan/SceneRenderer/Previews/ImageTransfer.h"
+#include "Renderer/Vulkan/SceneRenderer/Previews/NodePreviewRenderer.h"
+
+#include "Renderer/Pipeline/RenderPipeline.h"
+#include "Renderer/PostProcess/PostProcessRenderer.h"
+#include "Renderer/Texture.h"
+#include "Scene/Camera/CameraData.h"
+
+#include <algorithm>
+#include <chrono>
+#include <fstream>
+
+namespace Lunex {
+
+	using namespace VulkanScene;
+
+	namespace {
+		constexpr uint64_t kMeshEvictionPeriod = 256;   // frames between sweeps (power of two)
+		constexpr uint64_t kMeshMaxAge = 600;           // frames without a draw before a mesh is freed
+
+		// Path traced views (viewport and camera preview): the raster engine draws until the
+		// path tracer's pipeline is compiled
+		bool WantsPathTracing(const VulkanRenderView& view, const SceneResources& r, VulkanPathTracer& tracer) {
+			return view.ViewID < kPreviewFirstView && view.PostProcess && r.Pipelines.PresentPipe &&
+				RenderPipelineRegistry::GetActive()->GetType() == RenderEngineType::PathTracer && view.Wireframe != 2 && tracer.Prepare();
+		}
+
+		// Raster editor view lit by the path tracer (Lighting/TracedLight: probes, caustics), once it can trace
+		bool WantsTracedLight(const VulkanRenderView& view) {
+			return view.ViewID == 0 && view.PostProcess && view.Wireframe != 2 && PostProcessRenderer::GetConfig().ProbeGI && VulkanPathTracer::IsSupported();
+		}
+
+		TracedLightSettings TracedLightSettingsOf(const PostProcessConfig& pp) {
+			TracedLightSettings s;
+			s.Probes.Spacing = pp.ProbeSpacing;
+			s.Probes.Rays = static_cast<uint32_t>(std::max(pp.ProbeRays, 1));
+			s.Probes.Budget = static_cast<uint32_t>(std::max(pp.ProbeBudget, 1));
+			s.Probes.Bounces = static_cast<uint32_t>(std::clamp(pp.PathTracer.MaxBounces, 1, 4));
+			s.Caustics = pp.TracedCaustics;
+			return s;
+		}
+	}
+
+	VulkanSceneRenderer& VulkanSceneRenderer::Get() {
+		static VulkanSceneRenderer& s = *new VulkanSceneRenderer();
+		return s;
+	}
+
+	uint32_t VulkanSceneRenderer::GetOutputTextureID(uint32_t viewID) const {
+		if (viewID >= kMaxViews) return 0;
+		const auto& t = Resources().Views[viewID];
+		return t.Output ? t.Output->GetRendererID() : 0;
+	}
+
+	void VulkanSceneRenderer::Render(Scene& scene, const VulkanRenderView& view) {
+		auto& ctx = VulkanContext::Get();
+		if (!ctx.IsFrameActive() || Resources().Failed || view.Width == 0 || view.Height == 0 || view.ViewID >= kMaxViews) return;
+		if (!EnsureResources()) return;
+		SceneResources& r = Resources();
+		const auto t0 = std::chrono::high_resolution_clock::now();
+		const bool mainView = view.ViewID == 0;
+		Statistics stats;
+		r.FrameCounter++;
+		ViewTargets& vt = r.Views[view.ViewID];
+		FrameResources& fr = vt.Frames[ctx.GetFrameIndex()];
+
+		// ---- Results of the previous use of this slot ----
+		GpuTimer timer(r, fr, view.ViewID);
+		stats.GpuMs = timer.ReadPrevious(stats.PassMs);
+		const PickResults picks{ &m_PickedEntity, &m_PickedRegion, &m_PickedRegionReady };
+		CollectPicks(fr, mainView, picks);
+
+		VulkanPathTracer& tracer = VulkanPathTracer::Get();
+		const bool pathTrace = WantsPathTracing(view, r, tracer);
+		const bool tracedWanted = !pathTrace && WantsTracedLight(view);
+		const bool tracedLight = tracedWanted && tracer.Prepare();
+		stats.ProbesStarting = tracedWanted && !tracedLight && tracer.IsStarting();
+		// The scene at the view's size, or lower for DLSS to upscale
+		const RenderResolution res = ChooseRenderResolution(view, pathTrace);
+		vt.Resize(view.Width, view.Height, res.Width, res.Height);
+		r.Environment.Update(r);
+		if (pathTrace || tracedLight) r.Environment.SyncPathTracer(tracer);
+		if (!pathTrace && view.ViewID < kPreviewFirstView) tracer.ResetView(view.ViewID);
+		vkResetDescriptorPool(ctx.GetDevice(), fr.Pool, 0);
+
+		// ---- Gather ----
+		SceneFrameData data;
+		const PostProcessConfig& pp = PostProcessRenderer::GetConfig();
+		GatherLights(scene, view, pathTrace || tracedLight, { pp.EmissiveLightIntensity, pp.EmissiveShadows }, data);
+		stats.Lights = static_cast<uint32_t>(data.Lights.size());
+		const glm::mat4 viewProj = view.Projection * view.View;
+		const ViewFrustum frustum = ViewFrustum::FromViewProjection(viewProj);
+		DrawGatherer draws(r, view, { !pathTrace, pathTrace || tracedLight }, data, stats);
+		draws.GatherMeshes(scene, frustum);
+		draws.GatherMeshParticles(scene, frustum);
+		GatherVolumes(scene, view, data);
+		r.Volumes.Prepare(static_cast<uint32_t>(data.Volumes.size()));
+		const glm::mat4 prevViewProj = vt.Motion.BeginFrame(viewProj, view.ViewID < kPreviewFirstView);
+		vt.Motion.AssignPreviousModels(data.Draws, data.Bones);   // before sorting: matched by order
+		draws.Sort();
+		stats.TransparentDraws = static_cast<uint32_t>(data.Transparent.size());
+
+		// ---- Shadows ----
+		const bool sunShadow = data.SunIndex >= 0 && view.Shadows && !data.Casters.empty();
+		SunShadowFit sun;
+		if (sunShadow) sun = FitSunShadow(view, viewProj, glm::normalize(glm::vec3(data.Lights[data.SunIndex].DirType)));
+
+		Packed2D batches2D;
+		if (view.Draw2D || view.DrawOverlays2D) {
+			batches2D = Pack2D(m_2DBatches, view.Draw2D, view.DrawOverlays2D);
+			stats.Batches2D = static_cast<uint32_t>(m_2DBatches.size());
+		}
+
+		// ---- Upload ----
+		FrameUBO ubo = MakeFrameUBO(view, viewProj, r, data, sunShadow, sun, prevViewProj);
+		ubo.Viewport = glm::vec4(static_cast<float>(res.Width), static_cast<float>(res.Height), 1.0f / res.Width, 1.0f / res.Height);
+		// Temporal anti-aliasing / DLSS: raster views of the editor (path traced ones accumulate on their own)
+		const bool temporalAA = view.PostProcess && PostProcessRenderer::GetConfig().AntiAliasing == 2 && !pathTrace && view.ViewID < kPreviewFirstView;
+		const glm::vec2 jitter = temporalAA || res.Dlss ? TemporalJitter(r.FrameCounter, res.Width, res.Height, res.JitterPhases) : glm::vec2(0.0f);
+		ubo.Jitter = glm::vec4(jitter, 0.0f, 0.0f);
+		LightClusters clusters = BuildLightClusters(LightReaches(data.Lights), view.View, view.Projection);
+		ubo.Clusters = clusters.Grid;
+		ubo.ClusterDepth = clusters.Depth;
+		if (tracedLight) r.Traced.Place(view.CameraPosition, TracedLightSettingsOf(pp), tracer, ubo);
+		LocalShadowLayout localShadows;
+		LocalShadowWork localWork;
+		if (!data.LocalCandidates.empty() && !data.Casters.empty()) {
+			localShadows = LayoutLocalShadows(data.Lights, data.LocalCandidates, frustum);
+			if (!localShadows.Tiles.empty()) {
+				r.EnsureLocalShadowAtlas();
+				localWork = r.LocalShadowTiles.Plan(localShadows, data.Casters);
+			}
+		}
+		VulkanTexture2D* sceneColor = data.Transparent.empty() ? nullptr : vt.GetSceneColor().get();
+		UploadFrame(r, fr, ubo, data, localShadows, clusters, batches2D.Vertices, sceneColor);
+
+		// ---- Record ----
+		VkCommandBuffer cmd = ctx.GetCommandBuffer();
+		timer.Begin(cmd);
+		// The media of the local volumes, read by the volume pass and the path tracer
+		r.Volumes.Bake(cmd, fr.Pool, fr.Volumes.Buf.Handle, static_cast<uint32_t>(data.Volumes.size()));
+		PassContext pc{ cmd, r, vt, fr, view, stats };
+		Passes::SunShadow(pc, data.Casters, sun, sunShadow);
+		timer.Mark(cmd, RasterPass::SunShadow);
+		Passes::LocalShadows(pc, data.Casters, localShadows, localWork);
+		timer.Mark(cmd, RasterPass::LocalShadows);
+		// Traced light (probes, caustic photons), read by the lighting below
+		if (tracedLight) r.Traced.Update(cmd, tracer, MakeTraceInput(view, data, stats.Lights, fr, ubo, r.Environment));
+		timer.Mark(cmd, RasterPass::TracedLight);
+
+		// Lighting by rays: fills the HDR image, the entities and the depth
+		const bool tracedView = pathTrace && TraceView(cmd, tracer, view, data, stats.Lights, fr, ubo, r.Environment);
+		Passes::TracedImage traced;
+		if (tracedView) {
+			if (mainView) CopyPathTracerStatistics(tracer.GetStatistics(), stats);
+			traced = { tracer.GetColor(view.ViewID), tracer.GetAux(view.ViewID), tracer.GetTracedSize(view.ViewID) };
+		}
+		if (tracedView) Passes::PresentTraced(pc, traced);
+		else Passes::GBuffer(pc, data, pathTrace);
+		timer.Mark(cmd, RasterPass::Scene);
+		const bool probesLit = ubo.ProbeGrid.w > 0.0f;
+		if (!tracedView) Passes::AmbientOcclusion(pc, probesLit);
+		timer.Mark(cmd, RasterPass::Occlusion);
+		if (!tracedView) Passes::Lighting(pc);
+		timer.Mark(cmd, RasterPass::Lighting);
+		Passes::ScreenSpaceGI(pc, viewProj, pathTrace || probesLit);
+		Passes::ScreenSpaceReflections(pc, pathTrace);
+		timer.Mark(cmd, RasterPass::ScreenSpace);
+		Passes::Volume(pc, pathTrace, !data.Volumes.empty());
+		timer.Mark(cmd, RasterPass::Volume);
+		Passes::Transparent(pc, data.Transparent, batches2D, viewProj);
+		timer.Mark(cmd, RasterPass::Transparent);
+		Passes::TemporalAA(pc, viewProj, prevViewProj, temporalAA);
+		Passes::Upscale(pc, viewProj, prevViewProj, res, jitter);
+		timer.Mark(cmd, RasterPass::AntiAliasing);
+		Passes::GodRays(pc, data, viewProj);
+		Passes::DepthOfField(pc, tracedView && tracer.LensResolved(view.ViewID));
+		Passes::MotionBlur(pc, viewProj, prevViewProj, !pathTrace);
+		timer.Mark(cmd, RasterPass::Effects);
+		const Passes::BloomResult bloom = Passes::Bloom(pc);
+		timer.Mark(cmd, RasterPass::Bloom);
+		const bool outline = Passes::SelectionMask(pc, data);
+		Passes::Composite(pc, bloom, data, outline, batches2D);
+
+		if (mainView && !m_CaptureView.empty()) {
+			VulkanScene::ReadbackWhenReady(vt.HDR, 8, [path = m_CaptureView](std::vector<uint8_t>&& pixels, uint32_t w, uint32_t h) {
+				std::ofstream out(path, std::ios::binary);
+				out.write("PTIM", 4);
+				out.write(reinterpret_cast<const char*>(&w), 4);
+				out.write(reinterpret_cast<const char*>(&h), 4);
+				out.write(reinterpret_cast<const char*>(pixels.data()), static_cast<std::streamsize>(pixels.size()));
+			});
+			m_CaptureView.clear();
+		}
+		// Entity under the mouse and inside a box selection (read when this slot comes back)
+		if (mainView) RequestPicks(cmd, vt, fr, view, picks);
+		vt.Output->Transition(cmd, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
+		vt.Entity->Transition(cmd, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
+		vt.Depth->Transition(cmd, VK_IMAGE_LAYOUT_DEPTH_STENCIL_READ_ONLY_OPTIMAL);
+		timer.Mark(cmd, RasterPass::Composite);
+		timer.End();
+		if (view.Draw2D) m_2DBatches.clear();
+
+		// Free geometry nobody drew for a while
+		if ((r.FrameCounter & (kMeshEvictionPeriod - 1)) == 0) r.Meshes.EvictUnused(r.FrameCounter, kMeshMaxAge);
+		stats.CpuMs = std::chrono::duration<float, std::milli>(std::chrono::high_resolution_clock::now() - t0).count();
+		if (mainView) m_Stats = stats;
+	}
+
+	// ============================================================================
+	// OFFSCREEN PREVIEWS
+	// ============================================================================
+
+	bool VulkanSceneRenderer::RenderPreview(Scene& scene, const VulkanRenderView& view, Texture2D& target) {
+		auto& ctx = VulkanContext::Get();
+		if (!ctx.IsFrameActive() || view.Width == 0 || view.Height == 0) return false;
+		// Free preview slots of this frame
+		static uint64_t s_Frame = ~0ull;
+		static uint32_t s_Used = 0;
+		if (s_Frame != ctx.GetFrameNumber()) { s_Frame = ctx.GetFrameNumber(); s_Used = 0; }
+		if (s_Used >= kPreviewSlots) return false;
+
+		VulkanRenderView v = view;
+		v.ViewID = kPreviewFirstView + s_Used++;
+		v.DrawGrid = false;
+		v.Draw2D = false;
+		v.DrawOverlays2D = false;
+		v.PickX = v.PickY = -1;
+		v.Selected.clear();
+		Render(scene, v);
+
+		SceneResources& r = Resources();
+		if (r.Failed) return false;
+		ViewTargets& vt = r.Views[v.ViewID];
+		VulkanTexture2D* dst = dynamic_cast<VulkanTexture2D*>(target.GetRHITexture());
+		if (!vt.Output || !dst || !dst->GetImage()) return false;
+		CopyImage(ctx.GetCommandBuffer(), *vt.Output, *dst, std::min(v.Width, target.GetWidth()), std::min(v.Height, target.GetHeight()));
+		return true;
+	}
+
+	Ref<Texture2D> VulkanSceneRenderer::SnapshotOutput(uint32_t viewID) {
+		if (!VulkanContext::Get().IsFrameActive() || viewID >= kMaxViews) return nullptr;
+		ViewTargets& vt = Resources().Views[viewID];
+		if (!vt.Output || vt.OutputWidth == 0 || vt.OutputHeight == 0) return nullptr;
+		return CopyToNewTexture(*vt.Output, vt.OutputWidth, vt.OutputHeight);
+	}
+
+	void VulkanSceneRenderer::ReadbackWhenReady(const Ref<Texture2D>& texture, std::function<void(std::vector<uint8_t>&&, uint32_t, uint32_t)> done) {
+		VulkanScene::ReadbackWhenReady(texture, std::move(done));
+	}
+
+	// ============================================================================
+	// MATERIAL NODE PREVIEWS
+	// ============================================================================
+
+	uint32_t VulkanSceneRenderer::RenderNodePreviews(const void* owner, const std::string& code, uint64_t codeHash, const std::vector<glm::vec4>& params,
+		const std::vector<Ref<Texture2D>>& textures, uint32_t count, uint32_t cols, uint32_t tile) {
+		if (!VulkanContext::Get().IsFrameActive() || count == 0 || cols == 0 || tile == 0) return 0;
+		if (!EnsureResources()) return 0;
+		return NodePreviewRenderer::Get().Render(Resources(), owner, code, codeHash, params, textures, count, cols, tile);
+	}
+
+	void VulkanSceneRenderer::ReleaseNodePreviews(const void* owner) { NodePreviewRenderer::Get().Release(owner); }
+
+	bool VulkanSceneRenderer::ReadNodePreviews(const void* owner, std::function<void(std::vector<uint8_t>&&, uint32_t, uint32_t)> done) {
+		VulkanTexture2D* atlas = NodePreviewRenderer::Get().GetAtlas(owner);
+		if (!atlas || !VulkanContext::Get().IsFrameActive()) return false;
+		Ref<Texture2D> copy = CopyToNewTexture(*atlas, atlas->GetWidth(), atlas->GetHeight());
+		if (!copy) return false;
+		VulkanScene::ReadbackWhenReady(copy, std::move(done));
+		return true;
+	}
+
+	// ============================================================================
+	// RENDERER2D CAPTURE, EXPERIMENTS
+	// ============================================================================
+
+	void VulkanSceneRenderer::Submit2D(Vulkan2DBatch&& batch) {
+		if (batch.QuadCount || batch.CircleCount || batch.LineVertexCount || batch.TextCount) m_2DBatches.push_back(std::move(batch));
+	}
+
+	void VulkanSceneRenderer::Clear2D() { m_2DBatches.clear(); }
+
+	void VulkanSceneRenderer::ResetPathTracer() { VulkanPathTracer::Get().ResetAll(); }
+	static_assert(VulkanSceneRenderer::Statistics::kPassGroups == kRasterPassCount, "Statistics::PassMs has one entry per RasterPass");
+	const char* VulkanSceneRenderer::PassName(uint32_t group) { return group < kRasterPassCount ? RasterPassName(static_cast<RasterPass>(group)) : ""; }
+
+	void VulkanSceneRenderer::CapturePathTracer(const std::string& path) { VulkanPathTracer::Get().CaptureNext(path); }
+
+}

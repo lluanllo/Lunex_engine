@@ -1,0 +1,112 @@
+#pragma once
+
+/**
+ * @file SceneGpuTypes.h
+ * @brief What the scene renderer's shaders read (the layouts match the GLSL under
+ * assets/shaders/vulkan/raster) and the fixed sizes and formats of its images.
+ */
+
+#include "RHI/Vulkan/VulkanContext.h"
+
+#include <glm/glm.hpp>
+
+#include <cstdint>
+
+namespace Lunex::VulkanScene {
+
+	using namespace RHI::Vk;
+
+	// ---- Sizes ----
+	constexpr uint32_t kShadowSize = 4096;                       // sun atlas: 2 x 2 cascades
+	constexpr int kSunCascades = 4;
+	constexpr int kProbeCascades = 3;   // nested light probe grids (Lighting/ProbeVolume)
+	constexpr uint32_t kSunCascadeSize = kShadowSize / 2;
+	constexpr uint32_t kLocalShadowSize = 4096;   // split in 1024, 512 or 256 tiles depending on the number of lights
+	constexpr uint32_t kPreviewFirstView = 2;     // 0 = viewport, 1 = camera preview
+	constexpr uint32_t kPreviewSlots = 12;        // offscreen previews per frame
+	constexpr uint32_t kMaxViews = kPreviewFirstView + kPreviewSlots;
+	constexpr uint32_t kMaterialTextures = 16;
+	constexpr uint32_t kMaxQuads2D = 20000;
+
+	// ---- Formats ----
+	constexpr VkFormat kHDRFormat = VK_FORMAT_R16G16B16A16_SFLOAT;
+	constexpr VkFormat kLDRFormat = VK_FORMAT_R8G8B8A8_UNORM;
+	constexpr VkFormat kEntityFormat = VK_FORMAT_R32_SINT;
+	constexpr VkFormat kDepthFormat = VK_FORMAT_D32_SFLOAT;
+	constexpr VkFormat kLobesFormat = VK_FORMAT_R32G32B32A32_SINT;   // G-buffer extra lobes (packed)
+	constexpr VkFormat kVelocityFormat = VK_FORMAT_R16G16_SFLOAT;    // G-buffer motion vectors (screen uv)
+	constexpr VkFormat kOcclusionFormat = VK_FORMAT_R16_SFLOAT;      // screen-space ambient occlusion (1 = open)
+
+	// ---- Shader data ----
+	struct FrameUBO {
+		glm::mat4 View, Proj, ViewProj, InvViewProj;
+		glm::vec4 CamPos;
+		glm::vec4 EnvParams;
+		glm::ivec4 Counts;
+		glm::mat4 SunCascades[kSunCascades];   // light clip space of each cascade of the sun (raster/lib/shadows.glsl)
+		glm::vec4 CascadeFar;                  // view depth where each ends
+		glm::vec4 CascadeTexel;                // world size of a texel of each
+		glm::vec4 CascadeDepth;                // world depth of each (shadow map 0..1)
+		glm::vec4 ShadowParams;                // x cascades (0 = no sun shadow), y atlas texel (uv), z strength, w tan of the sun's angular radius
+		glm::vec4 OutlineColor;
+		glm::vec4 Viewport;
+		glm::vec4 Time;
+		glm::mat4 PrevViewProj;   // last frame's camera (motion vectors)
+		glm::vec4 Jitter{ 0.0f }; // xy: sub-pixel offset of the meshes, clip space (temporal anti-aliasing)
+		// World volume (raster/scene/volume.frag): scattering rgb + anisotropy, absorption rgb + enabled,
+		// emission rgb + distance, height / falloff
+		glm::vec4 VolScatter{ 0.0f }, VolAbsorb{ 0.0f }, VolEmission{ 0.0f }, VolHeight{ 0.0f };
+		// Diffuse light of the environment: IrradianceSH coefficients (rgb), raster/lib/shading.glsl EnvIrradiance
+		glm::vec4 EnvSH[9]{};
+		glm::vec4 ContactShadow{ 0.0f };   // x length (world, 0 = off), y thickness, z strength
+		// Lights per cluster of the view (Renderer/Lighting/LightClusters): cols, rows, slices, 1 = in use; near, slices / log(far / near)
+		glm::vec4 Clusters{ 0.0f }, ClusterDepth{ 0.0f };
+		// Light probes around the camera (Lighting/ProbeVolume, raster/lib/probes.glsl): probes per axis + 1 = in use;
+		// first cell of each cascade's grid + its spacing; tiles per atlas row, normal bias, view bias (in spacings)
+		glm::vec4 ProbeGrid{ 0.0f };
+		glm::vec4 ProbeOrigin[kProbeCascades]{};
+		glm::vec4 ProbeParams{ 0.0f };
+		// Caustics (Lighting/TracedLight, raster/lib/caustics.glsl): x 1 = the photon map is bound
+		glm::vec4 Caustics{ 0.0f };
+	};
+
+	struct GPULight { glm::vec4 PosRange, DirType, Color, Cone, Axis{ 0.0f }; };   // Cone.z: first local shadow tile (-1 none)
+	struct GPULocalShadow { glm::mat4 VP; glm::vec4 Rect; };
+
+	// Local volumes (shared/local_volumes.glsl): the buffer holds a header, the majorants (the bake writes its own
+	// copy), kMaxVolumes volumes, then two vec4 per particle of the particle volumes
+	constexpr int kMaxVolumes = 8;
+	constexpr uint32_t kVolumeBrick = 64;   // voxels per side of each volume's brick of the atlas
+	constexpr uint32_t kMaxVolumeParticles = 8192;
+	struct GPUVolume {
+		glm::mat4 WorldToLocal{ 1.0f };   // into the brick's [-1, 1] cube
+		glm::mat4 LocalToWorld{ 1.0f };
+		glm::vec4 BoundsMin{ 0.0f };      // world box; w shape: 0 box, 1 sphere, 2 particles
+		glm::vec4 BoundsMax{ 0.0f };      // w edge softness
+		glm::vec4 Scatter{ 0.0f };        // rgb color of the scattered light, w density
+		glm::vec4 Emission{ 0.0f };       // rgb light per unit of density, w 1 = in the particles' color
+		glm::vec4 Noise{ 0.0f };          // xyz drift, w features per unit (0 = none)
+		glm::vec4 Params{ 0.0f };         // x noise strength, y anisotropy, z seed
+		glm::ivec4 Particles{ 0 };        // x first, y count
+	};
+	struct GPUVolumeHeader { glm::ivec4 Count{ 0 }; uint32_t Majorant[kMaxVolumes] = {}; };
+	static_assert(sizeof(GPUVolumeHeader) == 48 && sizeof(GPUVolume) == 240, "std430 layout of shared/local_volumes.glsl");
+
+	struct GPUMaterial {
+		glm::vec4 Albedo;
+		glm::vec4 Emission;    // rgb emission, w roughness multiplier
+		glm::vec4 Params;      // metallic, roughness, normal strength, specular
+		glm::ivec4 Maps;       // albedo, normal, metallic, roughness
+		glm::ivec4 Maps2;      // ao, emission, layered, layered flags | channels
+		glm::vec4 UV;          // tiling xy, offset zw
+		glm::vec4 Subsurface;  // rgb scatter color, w = metallic multiplier
+		glm::vec4 Extra;       // x = subsurface amount
+	};
+
+	// PrevModel: last frame's model matrix in the bones buffer (-1 = did not move)
+	struct PushData { glm::mat4 Model; int Material = 0; int Entity = -1; int BoneOffset = 0; int Skinned = 0; int PrevModel = -1; int Pad[3] = {}; };
+	struct PostPush { glm::vec4 A, B, C; glm::ivec4 Flags; };
+	// Screen-space GI: last frame's view-projection. Motion blur: this frame's clip space to last frame's
+	struct PostMatrixPush { PostPush P; glm::mat4 Matrix; };
+
+}

@@ -1,5 +1,6 @@
 ﻿#include "stpch.h"
 #include "ImGuiLayer.h"
+#include <filesystem>
 
 #include "imgui.h"
 #include "backends/imgui_impl_glfw.h"
@@ -7,6 +8,10 @@
 #include "backends/imgui_impl_opengl3_loader.h"
 
 #include "Core/Application.h"
+#include "RHI/RHI.h"
+#include "RHI/Vulkan/VulkanContext.h"
+#include "RHI/Vulkan/VulkanTexture.h"
+#include "backends/imgui_impl_vulkan.h"
 
 // TEMPORARY
 #include <GLFW/glfw3.h>
@@ -14,10 +19,35 @@
 #include "ImGuizmo.h"
 
 namespace Lunex {	
+	// ---- Vulkan: engine texture IDs -> descriptor sets ----
+	static bool IsVulkan() { return RHI::GetCurrentAPI() == RHI::GraphicsAPI::Vulkan; }
+	// Leaked on purpose (static destruction runs after the Vulkan context is gone)
+	static Ref<RHI::Vk::VulkanTexture2D>& s_FallbackTexture = *new Ref<RHI::Vk::VulkanTexture2D>();
+	static uint64_t s_FallbackSet = 0;
+
+	// ImGui::Image() gets engine texture IDs (like GL names). Vulkan needs descriptor sets: translate
+	// every user texture of the frame; IDs of systems not ported yet show a neutral texture.
+	static void TranslateTextures(ImDrawData* drawData) {
+		if (!drawData) return;
+		auto& vk = RHI::Vk::VulkanContext::Get();
+		for (ImDrawList* list : drawData->CmdLists) {
+			for (ImDrawCmd& cmd : list->CmdBuffer) {
+				if (cmd.UserCallback || cmd.TexRef._TexData) continue;
+				const uint64_t id = cmd.TexRef._TexID;
+				uint64_t set = vk.ResolveImGuiTexture(id);
+				if (set == id || set == 0) set = s_FallbackSet;
+				cmd.TexRef._TexID = set;
+			}
+		}
+	}
+
 	ImGuiLayer::ImGuiLayer() : Layer("ImGuiLayer") {
 		
 	}
 	
+	static InterfaceFonts s_Fonts;
+	const InterfaceFonts& ImGuiLayer::Fonts() { return s_Fonts; }
+
 	ImGuiLayer::~ImGuiLayer() {
 		
 	}
@@ -32,11 +62,22 @@ namespace Lunex {
 		io.ConfigFlags |= ImGuiConfigFlags_DockingEnable;
 		io.ConfigFlags |= ImGuiConfigFlags_ViewportsEnable;
 		
-		float m_FontSize = 15.0f;  // ✅ Ligeramente más pequeño para look profesional
-		
-		io.Fonts->AddFontFromFileTTF("assets/Fonts/JetBrainsMono/JetBrainsMono-Bold.ttf", m_FontSize);
-		io.FontDefault = io.Fonts->AddFontFromFileTTF("assets/Fonts/JetBrainsMono/JetBrainsMono-Regular.ttf", m_FontSize);
-		
+		const float fontSize = 15.5f;
+		ImFontConfig config;
+		config.RasterizerMultiply = 1.08f;   // Inter is drawn light at small sizes
+		auto load = [&](const char* file, float size) -> ImFont* {
+			return std::filesystem::exists(file) ? io.Fonts->AddFontFromFileTTF(file, size, &config) : nullptr;
+		};
+		s_Fonts.Regular = load("assets/Fonts/Inter/Inter-Regular.ttf", fontSize);
+		s_Fonts.Medium = load("assets/Fonts/Inter/Inter-Medium.ttf", fontSize);
+		s_Fonts.SemiBold = load("assets/Fonts/Inter/Inter-SemiBold.ttf", fontSize);
+		s_Fonts.Mono = load("assets/Fonts/JetBrainsMono/JetBrainsMono-Regular.ttf", 14.0f);
+		if (!s_Fonts.Regular) s_Fonts.Regular = s_Fonts.Mono ? s_Fonts.Mono : io.Fonts->AddFontDefault();
+		if (!s_Fonts.Medium) s_Fonts.Medium = s_Fonts.Regular;
+		if (!s_Fonts.SemiBold) s_Fonts.SemiBold = s_Fonts.Medium;
+		if (!s_Fonts.Mono) s_Fonts.Mono = s_Fonts.Regular;
+		io.FontDefault = s_Fonts.Regular;
+
 		// Setup Dear ImGui style
 		ImGui::StyleColorsDark();
 		
@@ -53,13 +94,48 @@ namespace Lunex {
 		GLFWwindow* window = static_cast<GLFWwindow*>(app.GetWindow().GetNativeWindow());
 		
 		// Setup Platform/Renderer bindings
-		ImGui_ImplGlfw_InitForOpenGL(window, true);
-		ImGui_ImplOpenGL3_Init("#version 410");
+		if (IsVulkan()) {
+			auto& vk = RHI::Vk::VulkanContext::Get();
+			ImGui_ImplGlfw_InitForVulkan(window, true);
+			static VkFormat s_SwapchainFormat = vk.GetSwapchainFormat();
+			ImGui_ImplVulkan_InitInfo info{};
+			info.ApiVersion = VK_API_VERSION_1_3;
+			info.Instance = vk.GetInstance();
+			info.PhysicalDevice = vk.GetPhysicalDevice();
+			info.Device = vk.GetDevice();
+			info.QueueFamily = vk.GetQueueFamily();
+			info.Queue = vk.GetQueue();
+			info.DescriptorPoolSize = 4096;   // icons, thumbnails, viewport images
+			info.MinImageCount = 2;
+			info.ImageCount = std::max(2u, vk.GetSwapchainImageCount());
+			info.UseDynamicRendering = true;
+			info.PipelineInfoMain.PipelineRenderingCreateInfo = { VK_STRUCTURE_TYPE_PIPELINE_RENDERING_CREATE_INFO };
+			info.PipelineInfoMain.PipelineRenderingCreateInfo.colorAttachmentCount = 1;
+			info.PipelineInfoMain.PipelineRenderingCreateInfo.pColorAttachmentFormats = &s_SwapchainFormat;
+			ImGui_ImplVulkan_Init(&info);
+			vk.SetImGuiReady(true);
+
+			RHI::TextureDesc desc(1, 1, RHI::TextureFormat::RGBA8);
+			const uint32_t grey = 0xFF1E1E1E;
+			s_FallbackTexture = CreateRef<RHI::Vk::VulkanTexture2D>(desc, &grey, sizeof(grey));
+			s_FallbackSet = vk.ResolveImGuiTexture(s_FallbackTexture->GetRendererID());
+		}
+		else {
+			ImGui_ImplGlfw_InitForOpenGL(window, true);
+			ImGui_ImplOpenGL3_Init("#version 410");
+		}
 	}
 	
 	void ImGuiLayer::OnDetach() {
 		LNX_PROFILE_FUNCTION();
-		ImGui_ImplOpenGL3_Shutdown();
+		if (IsVulkan()) {
+			RHI::Vk::VulkanContext::Get().WaitIdle();
+			RHI::Vk::VulkanContext::Get().SetImGuiReady(false);
+			ImGui_ImplVulkan_Shutdown();
+		}
+		else {
+			ImGui_ImplOpenGL3_Shutdown();
+		}
 		ImGui_ImplGlfw_Shutdown();
 		ImGui::DestroyContext();
 	}
@@ -74,8 +150,20 @@ namespace Lunex {
 	
 	void ImGuiLayer::Begin() {
 		LNX_PROFILE_FUNCTION();
-		ImGui_ImplOpenGL3_NewFrame();
+		if (IsVulkan()) ImGui_ImplVulkan_NewFrame();
+		else ImGui_ImplOpenGL3_NewFrame();
 		ImGui_ImplGlfw_NewFrame();
+		// Every display gone (monitor asleep / unplugged, remote session): GLFW reports no monitor and
+		// ImGui's multi-viewport code asserts. Keep a monitor covering the main window until one returns.
+		ImGuiPlatformIO& platformIO = ImGui::GetPlatformIO();
+		if (platformIO.Monitors.Size == 0) {
+			const ImGuiViewport* main = ImGui::GetMainViewport();
+			ImGuiPlatformMonitor monitor;
+			monitor.MainPos = monitor.WorkPos = main->Pos;
+			monitor.MainSize = monitor.WorkSize = ImVec2(std::max(main->Size.x, 1.0f), std::max(main->Size.y, 1.0f));
+			monitor.DpiScale = 1.0f;
+			platformIO.Monitors.push_back(monitor);
+		}
 		ImGui::NewFrame();
 		ImGuizmo::BeginFrame();
 	}
@@ -88,6 +176,19 @@ namespace Lunex {
 		
 		// Rendering
 		ImGui::Render();
+		if (IsVulkan()) {
+			TranslateTextures(ImGui::GetDrawData());
+			if (io.ConfigFlags & ImGuiConfigFlags_ViewportsEnable) {
+				ImGui::UpdatePlatformWindows();
+				for (ImGuiViewport* viewport : ImGui::GetPlatformIO().Viewports)
+					if (viewport != ImGui::GetMainViewport()) TranslateTextures(viewport->DrawData);
+			}
+			RHI::Vk::VulkanContext::Get().EndFrame([](VkCommandBuffer cmd) {
+				ImGui_ImplVulkan_RenderDrawData(ImGui::GetDrawData(), cmd);
+			});
+			if (io.ConfigFlags & ImGuiConfigFlags_ViewportsEnable) ImGui::RenderPlatformWindowsDefault();
+			return;
+		}
 		ImGui_ImplOpenGL3_RenderDrawData(ImGui::GetDrawData());
 		
 		if (io.ConfigFlags & ImGuiConfigFlags_ViewportsEnable) {
@@ -138,39 +239,40 @@ namespace Lunex {
 		style.ButtonTextAlign = ImVec2(0.5f, 0.5f);
 		style.SelectableTextAlign = ImVec2(0.0f, 0.5f);
 		
-		// ===== COLOR PALETTE (BLUE-TINTED DARK + TEAL ACCENT) =====
-		
-		// Dark backgrounds with blue undertone
-		const ImVec4 bgVeryDark    = ImVec4(0.082f, 0.102f, 0.129f, 1.0f);   // #151A21
-		const ImVec4 bgDark        = ImVec4(0.102f, 0.125f, 0.157f, 1.0f);   // #1A2028
-		const ImVec4 bgMedium      = ImVec4(0.129f, 0.157f, 0.188f, 1.0f);   // #212830
-		const ImVec4 bgLight       = ImVec4(0.145f, 0.176f, 0.220f, 1.0f);   // #252D38
-		const ImVec4 bgHeader      = ImVec4(0.094f, 0.114f, 0.145f, 1.0f);   // #181D25
-		
-		// Teal/Cyan accent
-		const ImVec4 accent        = ImVec4(0.055f, 0.647f, 0.769f, 1.0f);   // #0EA5C4
-		const ImVec4 accentHover   = ImVec4(0.133f, 0.741f, 0.847f, 1.0f);   // #22BDD8
-		const ImVec4 accentActive  = ImVec4(0.035f, 0.565f, 0.678f, 1.0f);   // #0990AD
-		const ImVec4 accentDim     = ImVec4(0.055f, 0.647f, 0.769f, 0.50f);
-		const ImVec4 accentSubtle  = ImVec4(0.055f, 0.647f, 0.769f, 0.12f);
-		
-		// Text with proper contrast
-		const ImVec4 text          = ImVec4(0.88f, 0.90f, 0.92f, 1.0f);      // Primary text
+		// ===== COLOR PALETTE (UNREAL-STYLE NEUTRAL GRAYS + WARM ACCENT) =====
+		// Change the accent here; every other color is a neutral gray.
+
+		// Neutral dark backgrounds (no hue)
+		const ImVec4 bgVeryDark    = ImVec4(0.082f, 0.082f, 0.082f, 1.0f);   // #151515
+		const ImVec4 bgDark        = ImVec4(0.102f, 0.102f, 0.102f, 1.0f);   // #1A1A1A
+		const ImVec4 bgMedium      = ImVec4(0.141f, 0.141f, 0.141f, 1.0f);   // #242424
+		const ImVec4 bgLight       = ImVec4(0.184f, 0.184f, 0.184f, 1.0f);   // #2F2F2F
+		const ImVec4 bgHeader      = ImVec4(0.122f, 0.122f, 0.122f, 1.0f);   // #1F1F1F
+
+		// Warm accent (selection / active elements)
+		const ImVec4 accent        = ImVec4(0.851f, 0.510f, 0.169f, 1.0f);   // #D9822B
+		const ImVec4 accentHover   = ImVec4(0.922f, 0.588f, 0.271f, 1.0f);   // #EB9645
+		const ImVec4 accentActive  = ImVec4(0.722f, 0.416f, 0.122f, 1.0f);   // #B86A1F
+		const ImVec4 accentDim     = ImVec4(accent.x, accent.y, accent.z, 0.50f);
+		const ImVec4 accentSubtle  = ImVec4(accent.x, accent.y, accent.z, 0.12f);
+
+		// Text
+		const ImVec4 text          = ImVec4(0.86f, 0.86f, 0.86f, 1.0f);      // Primary text
 		const ImVec4 textBright    = ImVec4(1.0f, 1.0f, 1.0f, 1.0f);         // Highlighted
-		const ImVec4 textDisabled  = ImVec4(0.36f, 0.40f, 0.44f, 1.0f);      // Disabled
-		const ImVec4 textDim       = ImVec4(0.50f, 0.54f, 0.58f, 1.0f);      // Secondary
-		
-		// Subtle borders (blue-tinted)
-		const ImVec4 border        = ImVec4(0.10f, 0.13f, 0.16f, 1.0f);      // #1A2128
-		const ImVec4 borderLight   = ImVec4(0.16f, 0.20f, 0.25f, 1.0f);      // #293340
-		const ImVec4 separator     = ImVec4(0.16f, 0.20f, 0.25f, 0.50f);
-		
+		const ImVec4 textDisabled  = ImVec4(0.40f, 0.40f, 0.40f, 1.0f);      // Disabled
+		const ImVec4 textDim       = ImVec4(0.56f, 0.56f, 0.56f, 1.0f);      // Secondary
+
+		// Borders
+		const ImVec4 border        = ImVec4(0.055f, 0.055f, 0.055f, 1.0f);   // #0E0E0E
+		const ImVec4 borderLight   = ImVec4(0.220f, 0.220f, 0.220f, 1.0f);   // #383838
+		const ImVec4 separator     = ImVec4(0.220f, 0.220f, 0.220f, 0.60f);
+
 		// ===== APPLY COLORS =====
 		
 		// Backgrounds
 		colors[ImGuiCol_WindowBg]               = bgDark;
 		colors[ImGuiCol_ChildBg]                = bgVeryDark;
-		colors[ImGuiCol_PopupBg]                = ImVec4(0.08f, 0.10f, 0.13f, 0.98f);
+		colors[ImGuiCol_PopupBg]                = ImVec4(0.107f, 0.107f, 0.107f, 0.98f);
 		colors[ImGuiCol_MenuBarBg]              = bgHeader;
 		
 		// Borders
@@ -183,37 +285,37 @@ namespace Lunex {
 		colors[ImGuiCol_TextSelectedBg]         = ImVec4(accent.x, accent.y, accent.z, 0.30f);
 		
 		// Headers
-		colors[ImGuiCol_Header]                 = ImVec4(0.11f, 0.14f, 0.17f, 1.0f);
-		colors[ImGuiCol_HeaderHovered]          = ImVec4(0.15f, 0.19f, 0.23f, 1.0f);
+		colors[ImGuiCol_Header]                 = ImVec4(0.144f, 0.144f, 0.144f, 1.0f);
+		colors[ImGuiCol_HeaderHovered]          = ImVec4(0.194f, 0.194f, 0.194f, 1.0f);
 		colors[ImGuiCol_HeaderActive]           = ImVec4(accent.x, accent.y, accent.z, 0.25f);
 		
 		// Buttons (blue-tinted dark)
-		colors[ImGuiCol_Button]                 = ImVec4(0.13f, 0.16f, 0.20f, 1.0f);
-		colors[ImGuiCol_ButtonHovered]          = ImVec4(0.18f, 0.22f, 0.27f, 1.0f);
-		colors[ImGuiCol_ButtonActive]           = ImVec4(0.10f, 0.13f, 0.16f, 1.0f);
+		colors[ImGuiCol_Button]                 = ImVec4(0.167f, 0.167f, 0.167f, 1.0f);
+		colors[ImGuiCol_ButtonHovered]          = ImVec4(0.227f, 0.227f, 0.227f, 1.0f);
+		colors[ImGuiCol_ButtonActive]           = ImVec4(0.134f, 0.134f, 0.134f, 1.0f);
 		
 		// Frame backgrounds (inputs, sliders, etc.)
-		colors[ImGuiCol_FrameBg]                = ImVec4(0.09f, 0.11f, 0.14f, 1.0f);
-		colors[ImGuiCol_FrameBgHovered]         = ImVec4(0.12f, 0.15f, 0.19f, 1.0f);
-		colors[ImGuiCol_FrameBgActive]          = ImVec4(0.14f, 0.18f, 0.22f, 1.0f);
+		colors[ImGuiCol_FrameBg]                = ImVec4(0.117f, 0.117f, 0.117f, 1.0f);
+		colors[ImGuiCol_FrameBgHovered]         = ImVec4(0.157f, 0.157f, 0.157f, 1.0f);
+		colors[ImGuiCol_FrameBgActive]          = ImVec4(0.184f, 0.184f, 0.184f, 1.0f);
 		
 		// Tabs (active tab with teal underline feel)
-		colors[ImGuiCol_Tab]                    = ImVec4(0.08f, 0.10f, 0.13f, 1.0f);
+		colors[ImGuiCol_Tab]                    = ImVec4(0.107f, 0.107f, 0.107f, 1.0f);
 		colors[ImGuiCol_TabHovered]             = ImVec4(accent.x, accent.y, accent.z, 0.30f);
 		colors[ImGuiCol_TabActive]              = ImVec4(accent.x * 0.3f, accent.y * 0.3f, accent.z * 0.3f, 1.0f);
-		colors[ImGuiCol_TabUnfocused]           = ImVec4(0.07f, 0.09f, 0.11f, 1.0f);
-		colors[ImGuiCol_TabUnfocusedActive]     = ImVec4(0.10f, 0.13f, 0.16f, 1.0f);
+		colors[ImGuiCol_TabUnfocused]           = ImVec4(0.094f, 0.094f, 0.094f, 1.0f);
+		colors[ImGuiCol_TabUnfocusedActive]     = ImVec4(0.134f, 0.134f, 0.134f, 1.0f);
 		
 		// Title bar
-		colors[ImGuiCol_TitleBg]                = ImVec4(0.06f, 0.08f, 0.10f, 1.0f);
-		colors[ImGuiCol_TitleBgActive]          = ImVec4(0.08f, 0.10f, 0.13f, 1.0f);
-		colors[ImGuiCol_TitleBgCollapsed]       = ImVec4(0.06f, 0.08f, 0.10f, 1.0f);
+		colors[ImGuiCol_TitleBg]                = ImVec4(0.084f, 0.084f, 0.084f, 1.0f);
+		colors[ImGuiCol_TitleBgActive]          = ImVec4(0.107f, 0.107f, 0.107f, 1.0f);
+		colors[ImGuiCol_TitleBgCollapsed]       = ImVec4(0.084f, 0.084f, 0.084f, 1.0f);
 		
 		// Scrollbar
-		colors[ImGuiCol_ScrollbarBg]            = ImVec4(0.06f, 0.08f, 0.10f, 0.50f);
-		colors[ImGuiCol_ScrollbarGrab]          = ImVec4(0.20f, 0.24f, 0.30f, 1.0f);
-		colors[ImGuiCol_ScrollbarGrabHovered]   = ImVec4(0.28f, 0.33f, 0.40f, 1.0f);
-		colors[ImGuiCol_ScrollbarGrabActive]    = ImVec4(0.36f, 0.42f, 0.50f, 1.0f);
+		colors[ImGuiCol_ScrollbarBg]            = ImVec4(0.084f, 0.084f, 0.084f, 0.5f);
+		colors[ImGuiCol_ScrollbarGrab]          = ImVec4(0.251f, 0.251f, 0.251f, 1.0f);
+		colors[ImGuiCol_ScrollbarGrabHovered]   = ImVec4(0.341f, 0.341f, 0.341f, 1.0f);
+		colors[ImGuiCol_ScrollbarGrabActive]    = ImVec4(0.431f, 0.431f, 0.431f, 1.0f);
 		
 		// Checkmarks and sliders use teal accent
 		colors[ImGuiCol_CheckMark]              = accent;
@@ -237,14 +339,14 @@ namespace Lunex {
 		// Tables
 		colors[ImGuiCol_TableHeaderBg]          = bgHeader;
 		colors[ImGuiCol_TableBorderStrong]      = border;
-		colors[ImGuiCol_TableBorderLight]       = ImVec4(0.13f, 0.16f, 0.20f, 1.0f);
+		colors[ImGuiCol_TableBorderLight]       = ImVec4(0.167f, 0.167f, 0.167f, 1.0f);
 		colors[ImGuiCol_TableRowBg]             = ImVec4(0.0f, 0.0f, 0.0f, 0.0f);
 		colors[ImGuiCol_TableRowBgAlt]          = ImVec4(1.0f, 1.0f, 1.0f, 0.02f);
 		
 		// Plots
 		colors[ImGuiCol_PlotLines]              = accent;
 		colors[ImGuiCol_PlotLinesHovered]       = accentHover;
-		colors[ImGuiCol_PlotHistogram]          = ImVec4(0.28f, 0.33f, 0.40f, 1.0f);
+		colors[ImGuiCol_PlotHistogram]          = ImVec4(0.341f, 0.341f, 0.341f, 1.0f);
 		colors[ImGuiCol_PlotHistogramHovered]   = accent;
 		
 		// Drag and drop

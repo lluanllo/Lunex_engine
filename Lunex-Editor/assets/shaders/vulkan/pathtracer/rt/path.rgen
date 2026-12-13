@@ -1,0 +1,5 @@
+// Ray generation: the general path tracer, every sample of every pixel in one stage
+// Compiled with: PT_TRACE, REORDER (with reordering), PT_COUNT (ray counters)
+
+#include "../lib/transport.glsl"
+#include "../lib/trace_path.glsl"

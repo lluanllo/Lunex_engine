@@ -1,6 +1,7 @@
 #include "stpch.h"
 #include "MaterialPreviewRenderer.h"
 #include "Renderer/Renderer3D.h"
+#include "Renderer/Deferred/DeferredRenderer.h"
 #include "Renderer/Shadows/ShadowSystem.h"
 #include "RHI/RHI.h"
 #include "Resources/Render/MaterialInstance.h"
@@ -8,6 +9,8 @@
 #include "Scene/Scene.h"
 #include "Scene/Entity.h"
 #include "Scene/Components.h"
+#include "Renderer/Vulkan/VulkanSceneRenderer.h"
+#include "Math/Math.h"
 
 #include <glm/gtc/matrix_transform.hpp>
 #include <glad/glad.h>
@@ -84,6 +87,33 @@ namespace Lunex {
 		return glm::vec3(center.x + cameraOffset.x, cameraOffset.y, center.z + cameraOffset.z);
 	}
 
+	void MaterialPreviewRenderer::FrameBounds(const glm::vec3& boundsMin, const glm::vec3& boundsMax) {
+		glm::vec3 center = (boundsMin + boundsMax) * 0.5f;
+		float radius = glm::length(boundsMax - boundsMin) * 0.5f;
+		if (radius < 0.0001f) radius = 1.0f;
+
+		const float fov = 45.0f;
+		float distance = (radius / std::sin(glm::radians(fov) * 0.5f)) * 1.05f;
+
+		// The camera stays on +Z looking down -Z; the model is moved/rotated instead
+		m_ModelTransform =
+			glm::rotate(glm::mat4(1.0f), glm::radians(20.0f), glm::vec3(1.0f, 0.0f, 0.0f)) *
+			glm::rotate(glm::mat4(1.0f), glm::radians(-30.0f), glm::vec3(0.0f, 1.0f, 0.0f)) *
+			glm::translate(glm::mat4(1.0f), -center);
+
+		float nearClip = std::max(distance - radius * 1.5f, distance * 0.01f);
+		m_Camera = EditorCamera(fov, 1.0f, nearClip, distance + radius * 2.0f);
+		m_Camera.SetViewportSize(m_Width, m_Height);
+		m_Camera.SetPosition(glm::vec3(0.0f, 0.0f, distance));
+	}
+
+	void MaterialPreviewRenderer::ResetFraming() {
+		m_ModelTransform = glm::mat4(1.0f);
+		m_Camera = EditorCamera(45.0f, 1.0f, 0.1f, 1000.0f);
+		m_Camera.SetViewportSize(m_Width, m_Height);
+		m_Camera.SetPosition(glm::vec3(0.0f, 0.0f, 2.5f));
+	}
+
 	void MaterialPreviewRenderer::ComputeModelBounds(const Ref<Model>& model, glm::vec3& outMin, glm::vec3& outMax) {
 		outMin = glm::vec3(std::numeric_limits<float>::max());
 		outMax = glm::vec3(std::numeric_limits<float>::lowest());
@@ -126,6 +156,7 @@ namespace Lunex {
 	}
 
 	uint32_t MaterialPreviewRenderer::GetPreviewTextureID() const {
+		if (RHI::GetCurrentAPI() == RHI::GraphicsAPI::Vulkan) return m_VulkanPreview ? m_VulkanPreview->GetRendererID() : 0;
 		if (m_Framebuffer) {
 			return m_Framebuffer->GetColorAttachmentRendererID();
 		}
@@ -140,9 +171,14 @@ namespace Lunex {
 			return nullptr;
 		}
 
+		if (RHI::GetCurrentAPI() == RHI::GraphicsAPI::Vulkan) {
+			Ref<Texture2D> texture = Texture2D::Create(m_Width, m_Height);
+			return (texture && RenderVulkan(material, *texture)) ? texture : nullptr;
+		}
+
 		// Render the material
 		RenderInternal(material);
-		
+
 		// Copy framebuffer to standalone texture
 		return CopyFramebufferToTexture();
 	}
@@ -166,6 +202,7 @@ namespace Lunex {
 		m_Framebuffer->Bind();
 		glReadPixels(0, 0, m_Width, m_Height, GL_RGBA, GL_UNSIGNED_BYTE, pixels.data());
 		m_Framebuffer->Unbind();
+
 
 		// Upload to texture
 		texture->SetData(pixels.data(), dataSize);
@@ -255,7 +292,55 @@ namespace Lunex {
 		m_MainLight = lightComp.LightInstance;
 	}
 
+	bool MaterialPreviewRenderer::RenderVulkan(const Ref<MaterialAsset>& material, Texture2D& target) {
+		if (!m_PreviewScene || !m_PreviewModel || !material) return false;
+
+		// Mesh entity of the preview scene (lights are already there)
+		Entity entity{ static_cast<entt::entity>(m_PreviewEntity), m_PreviewScene.get() };
+		if (m_PreviewEntity == 0xFFFFFFFFu || !entity) {
+			entity = m_PreviewScene->CreateEntity("Preview Mesh");
+			entity.AddComponent<MeshComponent>();
+			entity.AddComponent<MaterialComponent>();
+			m_PreviewEntity = static_cast<uint32_t>(static_cast<entt::entity>(entity));
+		}
+		auto& mesh = entity.GetComponent<MeshComponent>();
+		mesh.MeshModel = m_PreviewModel;
+		mesh.Color = glm::vec4(1.0f);
+		auto& matComp = entity.GetComponent<MaterialComponent>();
+		if (!matComp.Instance || matComp.Instance->GetBaseAsset() != material) {
+			matComp.Instance = MaterialInstance::Create(material);
+			matComp.MaterialAssetID = material->GetID();
+		}
+
+		// Same transform as the GL path: auto-rotation around Y, then the framing transform
+		glm::mat4 transform = glm::mat4(1.0f);
+		if (m_AutoRotate) transform = glm::rotate(transform, glm::radians(m_CurrentRotation), glm::vec3(0.0f, 1.0f, 0.0f));
+		transform = transform * m_ModelTransform;
+		auto& tc = entity.GetComponent<TransformComponent>();
+		Math::DecomposeTransform(transform, tc.Translation, tc.Rotation, tc.Scale);
+
+		m_Camera.SetViewportSize(static_cast<float>(m_Width), static_cast<float>(m_Height));
+		VulkanRenderView view;
+		view.Width = m_Width;
+		view.Height = m_Height;
+		view.View = m_Camera.GetViewMatrix();
+		view.Projection = m_Camera.GetProjection();
+		view.CameraPosition = m_Camera.GetPosition();
+		view.DrawSky = false;
+		view.Shadows = false;
+		view.PostProcess = false;
+		// Background is tone mapped + gamma corrected like the rest: approximate the display color
+		view.Background = glm::vec4(glm::pow(glm::vec3(m_BackgroundColor), glm::vec3(2.2f)), 1.0f);
+		return VulkanSceneRenderer::Get().RenderPreview(*m_PreviewScene, view, target);
+	}
+
 	void MaterialPreviewRenderer::RenderInternal(Ref<MaterialAsset> material) {
+		if (RHI::GetCurrentAPI() == RHI::GraphicsAPI::Vulkan) {
+			if (!m_VulkanPreview || m_VulkanPreview->GetWidth() != m_Width || m_VulkanPreview->GetHeight() != m_Height)
+				m_VulkanPreview = Texture2D::Create(m_Width, m_Height);
+			if (m_VulkanPreview) RenderVulkan(material, *m_VulkanPreview);
+			return;
+		}
 		if (!m_PreviewScene || !m_PreviewModel) {
 			LNX_LOG_ERROR("MaterialPreviewRenderer::RenderInternal - Preview scene or model not initialized");
 			return;
@@ -290,11 +375,16 @@ namespace Lunex {
 		uint64_t previousFramebuffer = cmdList->GetBoundFramebuffer();
 
 		// ============================================================
-		// TEMPORARILY DISABLE SHADOW SYSTEM
+		// TEMPORARILY DISABLE SHADOW SYSTEM AND DEFERRED RENDERER
+		// The preview must always use forward rendering to avoid
+		// corrupting the deferred pipeline's UBO state.
 		// ============================================================
 		auto& shadowSystem = ShadowSystem::Get();
 		bool previousShadowEnabled = shadowSystem.IsEnabled();
 		shadowSystem.SetEnabled(false);
+
+		bool previousDeferredEnabled = DeferredRenderer::IsEnabled();
+		DeferredRenderer::SetEnabled(false);
 
 		// ============================================================
 		// RENDER PREVIEW TO ISOLATED FRAMEBUFFER
@@ -327,6 +417,7 @@ namespace Lunex {
 		if (m_AutoRotate) {
 			transform = glm::rotate(transform, glm::radians(m_CurrentRotation), glm::vec3(0.0f, 1.0f, 0.0f));
 		}
+		transform = transform * m_ModelTransform;
 
 		// Create temporary MaterialInstance for rendering
 		Ref<MaterialInstance> tempInstance = MaterialInstance::Create(material);
@@ -337,6 +428,8 @@ namespace Lunex {
 			
 			// Restore state even on error
 			m_Framebuffer->Unbind();
+			DeferredRenderer::SetEnabled(previousDeferredEnabled);
+			shadowSystem.SetEnabled(previousShadowEnabled);
 			cmdList->BindFramebufferByHandle(previousFramebuffer);
 			cmdList->SetViewport(static_cast<float>(previousViewport[0]), static_cast<float>(previousViewport[1]),
 								 static_cast<float>(previousViewport[2]), static_cast<float>(previousViewport[3]));
@@ -369,6 +462,9 @@ namespace Lunex {
 		// RESTORE PREVIOUS STATE
 		// ============================================================
 		
+		// Restore deferred renderer state BEFORE restoring framebuffer
+		DeferredRenderer::SetEnabled(previousDeferredEnabled);
+
 		// Restore previous framebuffer
 		cmdList->BindFramebufferByHandle(previousFramebuffer);
 		
@@ -446,7 +542,8 @@ namespace Lunex {
 
 	std::filesystem::path MaterialPreviewRenderer::GetThumbnailCachePath() const {
 		// Cache thumbnails in "Cache/Thumbnails" folder relative to assets
-		std::filesystem::path cacheDir = "Cache/Thumbnails";
+		// (v2: the preview sphere was inside out before)
+		std::filesystem::path cacheDir = "Cache/Thumbnails/v2";
 		
 		// Create directory if it doesn't exist
 		if (!std::filesystem::exists(cacheDir)) {
@@ -487,6 +584,18 @@ namespace Lunex {
 	bool MaterialPreviewRenderer::SaveThumbnailToDisk(const std::filesystem::path& thumbnailPath, Ref<Texture2D> thumbnail) {
 		if (!thumbnail) {
 			return false;
+		}
+
+		// Vulkan: the image is written by this frame's command buffer: save it once the GPU is done
+		if (RHI::GetCurrentAPI() == RHI::GraphicsAPI::Vulkan) {
+			const std::string file = thumbnailPath.string();
+			VulkanSceneRenderer::ReadbackWhenReady(thumbnail, [file](std::vector<uint8_t>&& pixels, uint32_t w, uint32_t h) {
+				const uint32_t row = w * 4;
+				std::vector<uint8_t> flipped(pixels.size());
+				for (uint32_t y = 0; y < h; y++) memcpy(flipped.data() + y * row, pixels.data() + (h - 1 - y) * row, row);
+				if (!stbi_write_png(file.c_str(), w, h, 4, flipped.data(), w * 4)) LNX_LOG_ERROR("Failed to save thumbnail to disk: {0}", file);
+			});
+			return true;
 		}
 
 		// Get pixel data from texture

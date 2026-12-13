@@ -19,50 +19,39 @@
  * 
  * ### Using Component Class (Recommended for repeated use):
  * ```cpp
- * UI::AssetCard card;
- * card.SetWidth(120.0f);
- * 
- * for (const auto& asset : assets) {
- *     auto result = card.Render(asset.id, asset.name, asset.type, asset.thumbnail);
- *     if (result.doubleClicked) {
- *         OpenAsset(asset);
- *     }
- * }
+ * UI::FileGrid grid;
+ * grid.GetStyle().view = UI::FileGridView::List;
+ * grid.Render(items, selection, callbacks);
  * ```
  * 
  * ### Using Static Helper (Quick one-off use):
  * ```cpp
- * auto result = UI::RenderAssetCard("myAsset", "MyTexture", "Texture", thumbnail);
- * if (result.clicked) {
- *     SelectAsset();
- * }
+ * if (UI::RenderSearchBar("##Find", buffer, sizeof(buffer))) Filter();
  * ```
  * 
  * ## Available Components
  * 
  * | Component       | Description                           |
  * |-----------------|---------------------------------------|
- * | AssetCard       | Content browser asset cards           |
  * | EntityNode      | Scene hierarchy entity nodes          |
  * | MaterialPreview | Material preview with actions         |
  * | ScriptEntry     | Script component entries              |
  * | SearchBar       | Search input with icon                |
  * | Toolbar         | Floating toolbar with buttons         |
  * | StatusBar       | Bottom status bar                     |
- * | Toast           | Toast notifications                   |
  * | Breadcrumb      | Path navigation                       |
  * | Dialog          | Input and confirmation dialogs        |
  * | Splitter        | Resizable panel splitter              |
  * | DirectoryTree   | Hierarchical folder tree              |
- * | FileGrid        | Grid of file/folder cards             |
- * | NavigationBar   | Navigation with back/forward/search   |
+ * | FileGrid        | Files and folders as cards or a list  |
+ * | NavigationBar   | Back/forward/up, path, search, view   |
+ * | PropertyCard    | Collapsible card of properties editors|
  * | ComponentDrawer | ECS component section drawer          |
  */
 
 #pragma once
 
 // Base components
-#include "AssetCard.h"
 #include "EntityNode.h"
 #include "MaterialPreview.h"
 #include "ScriptEntry.h"
@@ -82,8 +71,8 @@
 #include "StatusBar.h"
 
 // Feedback
-#include "Toast.h"
 #include "Dialog.h"
 
 // ECS
+#include "PropertyCard.h"
 #include "ComponentDrawer.h"

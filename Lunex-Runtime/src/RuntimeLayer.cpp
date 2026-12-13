@@ -1,0 +1,329 @@
+#include "stpch.h"
+#include "RuntimeLayer.h"
+
+#include "Core/Application.h"
+#include "Core/Input.h"
+#include "Core/JobSystem/JobSystem.h"
+#include "Events/KeyEvent.h"
+#include "Input/InputManager.h"
+#include "Project/Project.h"
+#include "Project/ProjectManager.h"
+#include "Project/Settings/EngineSettings.h"
+#include "Renderer/Deferred/DeferredRenderer.h"
+#include "Renderer/Pipeline/RenderPipeline.h"
+#include "Renderer/Renderer2D.h"
+#include "Renderer/Renderer3D.h"
+#include "Renderer/SkyboxRenderer.h"
+#include "Renderer/Vulkan/VulkanSceneRenderer.h"
+#include "RHI/RHI.h"
+#include "Scene/Scene.h"
+#include "Scene/Entity.h"
+#include "Scene/Components.h"
+#include "Scene/Systems/SceneRenderSystem.h"
+#include "Scene/Systems/UISystem.h"
+#include "Scene/World/World.h"
+#include "Scripting/ScriptBuild.h"
+
+#include <GLFW/glfw3.h>
+#define GLFW_EXPOSE_NATIVE_WIN32
+#include <GLFW/glfw3native.h>
+#include <imgui.h>
+#include <stb_image_write.h>
+
+#include <glm/gtc/matrix_transform.hpp>
+
+namespace Lunex {
+
+	namespace {
+		bool IsVulkan() { return RHI::GetCurrentAPI() == RHI::GraphicsAPI::Vulkan; }
+
+		GLFWwindow* NativeWindow() {
+			return static_cast<GLFWwindow*>(Application::Get().GetWindow().GetNativeWindow());
+		}
+	}
+
+	RuntimeLayer::RuntimeLayer(GameBoot boot)
+		: Layer("Runtime"), m_Boot(std::move(boot)) {
+	}
+
+	void RuntimeLayer::OnAttach() {
+		InitEngineServices();
+		// The game's input goes to the game, the UI reads the mouse through ImGui
+		Application::Get().GetImGuiLayer()->BlockEvents(false);
+		ImGui::GetIO().IniFilename = nullptr;
+		ImGui::GetIO().ConfigFlags &= ~ImGuiConfigFlags_NavEnableKeyboard;
+
+		FramebufferSpecification spec;
+		spec.Attachments = { FramebufferTextureFormat::RGBA16F, FramebufferTextureFormat::RED_INTEGER, FramebufferTextureFormat::Depth };
+		spec.Width = 1280;
+		spec.Height = 720;
+		m_Framebuffer = Framebuffer::Create(spec);
+
+		if (!LoadGame()) {
+			Application::Get().Close();
+			return;
+		}
+		m_Running = true;
+	}
+
+	void RuntimeLayer::OnDetach() {
+		m_Session.Stop();
+	}
+
+	void RuntimeLayer::InitEngineServices() {
+		JobSystemConfig jobs;
+		jobs.NumWorkers = std::max(1u, std::thread::hardware_concurrency() - 1);
+		jobs.NumIOWorkers = 2;
+		jobs.EnableWorkStealing = true;
+		JobSystem::Init(jobs);
+		InputManager::Get().Initialize();
+		EngineSettings::RegisterSections();
+		// The script DLLs came compiled with the game: there is no compiler on a player's machine
+		ScriptBuild::SetPrebuiltOnly(true);
+	}
+
+	bool RuntimeLayer::LoadGame() {
+		Ref<Project> project = ProjectManager::Load(m_Boot.ProjectFile);
+		if (!project) {
+			GameBoot::ShowError("Could not load the game project: " + m_Boot.ProjectFile.string());
+			return false;
+		}
+		const ProjectConfig& config = project->GetConfig();
+		const std::string engine = m_Boot.RenderEngine.empty() ? config.RenderEngine : m_Boot.RenderEngine;
+		RenderPipelineRegistry::SetRequested(RenderEngineFromString(engine));
+		Application::Get().GetWindow().SetVSync(config.VSync);
+		glfwSetWindowTitle(NativeWindow(), m_Boot.Title.c_str());
+		FitWindow();
+		if (m_Boot.Fullscreen) ToggleFullscreen();
+		Resize();
+
+		const std::string scene = m_Boot.StartScene.empty() ? config.StartScene.generic_string() : m_Boot.StartScene;
+		if (!m_Session.Start(scene)) {
+			GameBoot::ShowError("Could not load the start scene: " + scene);
+			return false;
+		}
+		if (!m_Session.Active()->GetPrimaryCameraEntity())
+			LNX_LOG_WARN("The scene {0} has no primary camera: drawn from a default view", scene);
+		LNX_LOG_INFO("Game started: {0} ({1}, {2})", m_Boot.Title, scene, RenderEngineToString(RenderPipelineRegistry::GetRequested()));
+		return true;
+	}
+
+	// The project's resolution, as much of it as fits on the screen, centered
+	void RuntimeLayer::FitWindow() {
+		const ProjectConfig& config = Project::GetActive()->GetConfig();
+		int width = static_cast<int>(config.Width ? config.Width : 1280);
+		int height = static_cast<int>(config.Height ? config.Height : 720);
+		int x = 0, y = 0, areaWidth = 0, areaHeight = 0;
+		if (GLFWmonitor* monitor = glfwGetPrimaryMonitor()) glfwGetMonitorWorkarea(monitor, &x, &y, &areaWidth, &areaHeight);
+		if (areaWidth > 0 && areaHeight > 0) {
+			const float fit = std::min({ 1.0f, 0.9f * areaWidth / width, 0.9f * areaHeight / height });
+			width = static_cast<int>(width * fit);
+			height = static_cast<int>(height * fit);
+			glfwSetWindowPos(NativeWindow(), x + (areaWidth - width) / 2, y + (areaHeight - height) / 2);
+		}
+		glfwSetWindowSize(NativeWindow(), width, height);
+	}
+
+	void RuntimeLayer::Resize() {
+		int width = 0, height = 0;
+		glfwGetFramebufferSize(NativeWindow(), &width, &height);
+		if (width <= 0 || height <= 0) return;
+		const uint32_t w = static_cast<uint32_t>(width), h = static_cast<uint32_t>(height);
+		if (w == m_Width && h == m_Height) return;
+		m_Width = w;
+		m_Height = h;
+		m_Framebuffer->Resize(w, h);
+		m_Session.SetViewportSize(w, h);
+		if (DeferredRenderer::IsEnabled()) DeferredRenderer::OnViewportResize(w, h);
+	}
+
+	// ------------------------------------------------------------------------
+	// Frame
+	// ------------------------------------------------------------------------
+
+	void RuntimeLayer::OnUpdate(Timestep ts) {
+		if (!m_Running) return;
+		JobSystem::Get().FlushMainThreadCommands(0);
+		InputManager::Get().Update(ts);
+		World::Get().ApplyIfChanged();
+		Resize();
+		if (m_Width == 0 || m_Height == 0) return;
+
+		BeginFrame();
+		m_Session.Update(ts);
+		Ref<Scene> scene = m_Session.Active();
+		if (!IsVulkan()) FinishOpenGLFrame(*scene);
+
+		// Scene changes, saves and loads the game asked for, once its frame is simulated
+		if (!m_Session.ProcessRequests()) {
+			m_Running = false;
+			m_Framebuffer->Unbind();
+			Application::Get().Close();
+			return;
+		}
+		if (IsVulkan()) RenderVulkan(*m_Session.Active());
+		m_Framebuffer->Unbind();
+		++m_Frames;
+	}
+
+	void RuntimeLayer::BeginFrame() {
+		Renderer2D::ResetStats();
+		Renderer3D::ResetStats();
+		DeferredRenderer::ResetStats();
+		m_Framebuffer->Bind();
+		if (auto* commands = RHI::GetImmediateCommandList()) {
+			commands->SetViewport(0.0f, 0.0f, static_cast<float>(m_Width), static_cast<float>(m_Height));
+			const glm::vec4 clear = SkyboxRenderer::HasEnvironmentLoaded()
+				? glm::vec4(0.1f, 0.1f, 0.1f, 1.0f) : glm::vec4(SkyboxRenderer::GetBackgroundColor(), 1.0f);
+			commands->SetClearColor(clear);
+			commands->Clear();
+		}
+		m_Framebuffer->ClearAttachment(1, -1);
+		if (IsVulkan()) VulkanSceneRenderer::Get().Clear2D();
+	}
+
+	// OpenGL deferred: lighting, the sky, sprites and particles, then post-processing
+	void RuntimeLayer::FinishOpenGLFrame(Scene& scene) {
+		if (!DeferredRenderer::IsEnabled()) return;   // forward drew everything in the update
+		DeferredRenderer::ExecuteLightingPass(m_Framebuffer);
+		if (auto* renderSystem = scene.GetSystem<SceneRenderSystem>()) {
+			if (Entity camera = scene.GetPrimaryCameraEntity())
+				renderSystem->RenderPostLightingRuntime(camera.GetComponent<CameraComponent>().Camera, scene.GetWorldTransform(camera));
+		}
+		DeferredRenderer::ExecutePostProcessing(m_Framebuffer);
+	}
+
+	void RuntimeLayer::RenderVulkan(Scene& scene) {
+		VulkanRenderView view;
+		view.Width = m_Width;
+		view.Height = m_Height;
+		view.DrawGrid = false;
+		view.DrawOverlays2D = false;
+		if (Entity camera = scene.GetPrimaryCameraEntity()) {
+			const glm::mat4 world = scene.GetWorldTransform(camera);
+			const auto& lens = camera.GetComponent<CameraComponent>();
+			view.Projection = lens.Camera.GetProjection();
+			view.View = glm::inverse(world);
+			view.CameraPosition = glm::vec3(world[3]);
+			view.LensRadius = lens.GetLensRadius();
+			view.LensFocus = lens.FocusDistance;
+			view.LensBlades = lens.ApertureBlades;
+		}
+		else {
+			view.CameraPosition = glm::vec3(4.0f, 3.0f, 6.0f);
+			view.View = glm::lookAt(view.CameraPosition, glm::vec3(0.0f, 0.75f, 0.0f), glm::vec3(0.0f, 1.0f, 0.0f));
+			view.Projection = glm::perspective(glm::radians(45.0f), static_cast<float>(m_Width) / static_cast<float>(m_Height), 0.1f, 1000.0f);
+		}
+		VulkanSceneRenderer::Get().Render(scene, view);
+	}
+
+	// ------------------------------------------------------------------------
+	// Image and game UI
+	// ------------------------------------------------------------------------
+
+	void RuntimeLayer::OnImGuiRender() {
+		if (!m_Running || m_Width == 0 || m_Height == 0) return;
+		const uint64_t texture = IsVulkan() ? VulkanSceneRenderer::Get().GetOutputTextureID() : m_Framebuffer->GetColorAttachmentRendererID();
+
+		const ImGuiViewport* viewport = ImGui::GetMainViewport();
+		ImGui::SetNextWindowPos(viewport->Pos);
+		ImGui::SetNextWindowSize(viewport->Size);
+		ImGui::SetNextWindowViewport(viewport->ID);
+		ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(0.0f, 0.0f));
+		ImGui::PushStyleVar(ImGuiStyleVar_WindowBorderSize, 0.0f);
+		ImGui::PushStyleVar(ImGuiStyleVar_WindowRounding, 0.0f);
+		ImGui::PushStyleColor(ImGuiCol_WindowBg, ImVec4(0.0f, 0.0f, 0.0f, 1.0f));
+		const ImGuiWindowFlags flags = ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoSavedSettings |
+			ImGuiWindowFlags_NoBringToFrontOnFocus | ImGuiWindowFlags_NoNavFocus | ImGuiWindowFlags_NoDocking | ImGuiWindowFlags_NoScrollWithMouse;
+		ImGui::Begin("##Game", nullptr, flags);
+		const ImVec2 min = viewport->Pos;
+		const ImVec2 max(min.x + viewport->Size.x, min.y + viewport->Size.y);
+		// The renderer's image is bottom-up, like the editor viewport shows it
+		if (texture) ImGui::GetWindowDrawList()->AddImage((ImTextureID)(intptr_t)texture, min, max, ImVec2(0.0f, 1.0f), ImVec2(1.0f, 0.0f));
+		if (Ref<Scene> scene = m_Session.Active())
+			UISystem::Render(*scene, ImGui::GetWindowDrawList(), { min.x, min.y }, { viewport->Size.x, viewport->Size.y }, ImGui::IsWindowHovered());
+		ImGui::End();
+		ImGui::PopStyleColor();
+		ImGui::PopStyleVar(3);
+
+		if (m_Boot.QuitAfterFrames && m_Frames >= m_Boot.QuitAfterFrames) {
+			if (!m_Boot.Screenshot.empty()) TakeScreenshot();
+			LNX_LOG_INFO("Runtime: {0} frames drawn, quitting (--frames)", m_Frames);
+			m_Running = false;
+			Application::Get().Close();
+		}
+	}
+
+	// ------------------------------------------------------------------------
+	// Window
+	// ------------------------------------------------------------------------
+
+	void RuntimeLayer::OnEvent(Event& e) {
+		EventDispatcher dispatcher(e);
+		dispatcher.Dispatch<KeyPressedEvent>([this](KeyPressedEvent& event) { return OnKeyPressed(event); });
+	}
+
+	bool RuntimeLayer::OnKeyPressed(KeyPressedEvent& e) {
+		const bool alt = Input::IsKeyPressed(Key::LeftAlt) || Input::IsKeyPressed(Key::RightAlt);
+		if (e.GetRepeatCount() == 0 && (e.GetKeyCode() == Key::F11 || (alt && e.GetKeyCode() == Key::Enter))) {
+			ToggleFullscreen();
+			return true;
+		}
+		return false;
+	}
+
+	void RuntimeLayer::ToggleFullscreen() {
+		GLFWwindow* window = NativeWindow();
+		GLFWmonitor* monitor = glfwGetPrimaryMonitor();
+		if (!monitor) return;
+		if (!m_Fullscreen) {
+			glfwGetWindowPos(window, &m_WindowedRect[0], &m_WindowedRect[1]);
+			glfwGetWindowSize(window, &m_WindowedRect[2], &m_WindowedRect[3]);
+			const GLFWvidmode* mode = glfwGetVideoMode(monitor);
+			glfwSetWindowMonitor(window, monitor, 0, 0, mode->width, mode->height, mode->refreshRate);
+		}
+		else glfwSetWindowMonitor(window, nullptr, m_WindowedRect[0], m_WindowedRect[1], m_WindowedRect[2], m_WindowedRect[3], 0);
+		m_Fullscreen = !m_Fullscreen;
+	}
+
+	// What the window shows (automated runs, --screenshot): the last presented frame
+	void RuntimeLayer::TakeScreenshot() {
+		HWND window = glfwGetWin32Window(NativeWindow());
+		RECT rect{};
+		GetClientRect(window, &rect);
+		const int width = rect.right - rect.left, height = rect.bottom - rect.top;
+		if (width <= 0 || height <= 0) return;
+
+		HDC screen = GetDC(window);
+		HDC memory = CreateCompatibleDC(screen);
+		HBITMAP bitmap = CreateCompatibleBitmap(screen, width, height);
+		HGDIOBJ previous = SelectObject(memory, bitmap);
+		// PW_CLIENTONLY | PW_RENDERFULLCONTENT: the swapchain image, even under other windows
+		PrintWindow(window, memory, 0x1 | 0x2);
+
+		BITMAPINFO info{};
+		info.bmiHeader.biSize = sizeof(BITMAPINFOHEADER);
+		info.bmiHeader.biWidth = width;
+		info.bmiHeader.biHeight = -height;   // top-down
+		info.bmiHeader.biPlanes = 1;
+		info.bmiHeader.biBitCount = 32;
+		info.bmiHeader.biCompression = BI_RGB;
+		std::vector<uint8_t> pixels(static_cast<size_t>(width) * height * 4);
+		GetDIBits(memory, bitmap, 0, height, pixels.data(), &info, DIB_RGB_COLORS);
+		for (size_t i = 0; i < pixels.size(); i += 4) {
+			std::swap(pixels[i], pixels[i + 2]);   // BGRA -> RGBA
+			pixels[i + 3] = 255;
+		}
+		SelectObject(memory, previous);
+		DeleteObject(bitmap);
+		DeleteDC(memory);
+		ReleaseDC(window, screen);
+
+		std::error_code ec;
+		std::filesystem::create_directories(m_Boot.Screenshot.parent_path(), ec);
+		if (stbi_write_png(m_Boot.Screenshot.string().c_str(), width, height, 4, pixels.data(), width * 4))
+			LNX_LOG_INFO("Runtime: screenshot {0}", m_Boot.Screenshot.string());
+		else LNX_LOG_ERROR("Runtime: could not write {0}", m_Boot.Screenshot.string());
+	}
+
+}

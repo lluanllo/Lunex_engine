@@ -1,0 +1,46 @@
+// Ray generation, split tracer:
+// A bounce of a path: where it lands and its material, nothing else (the threads that run the same material, together)
+// Compiled with: PT_TRACE, REORDER (with reordering), PT_COUNT (ray counters)
+
+#include "../lib/transport.glsl"
+#include "../lib/split.glsl"
+
+void main() {
+	uint slot = gl_LaunchIDEXT.x;
+	if (slot >= waveCap()) return;
+	if (slot == 0u && waveIndex() == 0) QCmd[14].w = gl_LaunchSizeEXT.x;
+	uint at = QI[waveList(waveIndex()) + slot], to = perLayer() + slot;
+	PathRec r = PR[at];
+	ivec2 px;
+	int smp;
+	bool second;
+	recordOwner(at, px, smp, second);
+	gPx = uvec2(px);
+	pathSeed(px, smp, second);
+	gDim = r.Info & 0x3FFu;
+	vec3 o = r.O, d = unpackDir(r.D);
+	vec2 c = unpackHalf2x16(r.Cones);
+	gTMax = r.Hit;
+	trace(o, d, recBits(r.Path, r.Info), c.x, c.y * 0.001, false, false);
+	bool plain = payload.t >= 0.0;
+	if (plain) {
+		float sss = unpackHalf2x16(payload.d[8]).y, trans = unpackHalf2x16(payload.d[11]).y;
+		bool volume = ((payload.d[20] | payload.d[21] | payload.d[22] | payload.d[23]) & 0x7FFF7FFFu) != 0u || (payload.d[24] & 0x7FFFu) != 0u;
+		plain = !(sss > 0.0 || volume || (trans > 0.0 && unpackHalf2x16(payload.d[12]).x < 0.5));   // (glass yes, what lets light straight through no)
+	}
+	if (!plain) {
+		// For the loop that knows everything
+		VB[to].t = -1.0;
+		QI[atomicAdd(QCmd[0].x, 1u)] = at;
+		return;
+	}
+	Visible v;
+	v.P = o + d * payload.t;
+	v.t = payload.t; v.inst = payload.inst; v.prim = payload.prim; v.bary = payload.bary;
+	for (int i = 0; i < 7; i++) v.d[i] = payload.d[i];
+	for (int i = 0; i < 4; i++) v.d[7 + i] = payload.d[13 + i];
+	for (int i = 0; i < 3; i++) v.d[11 + i] = payload.d[17 + i];
+	v.d[14] = packHalf2x16(vec2(unpackHalf2x16(payload.d[12]).y, unpackHalf2x16(payload.d[10]).y));
+	v.behind = payload.d[11];   // (index of refraction and transmission, of glass)
+	VB[to] = v;
+}

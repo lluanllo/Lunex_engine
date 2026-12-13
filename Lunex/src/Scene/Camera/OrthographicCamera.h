@@ -4,7 +4,6 @@
  * @file OrthographicCamera.h
  * @brief 2D orthographic camera
  * 
- * AAA Architecture: OrthographicCamera lives in Scene/Camera/
  * Used for 2D rendering.
  */
 
@@ -36,7 +35,7 @@ namespace Lunex {
 		const glm::mat4& GetViewMatrix() const { return m_ViewMatrix; }
 		const glm::mat4& GetViewProjectionMatrix() const { return m_ViewProjectionMatrix; }
 		
-		// ========== VIEW DATA (AAA Architecture) ==========
+		// ========== VIEW DATA ==========
 		/**
 		 * @brief Generate ViewData for the rendering system
 		 */

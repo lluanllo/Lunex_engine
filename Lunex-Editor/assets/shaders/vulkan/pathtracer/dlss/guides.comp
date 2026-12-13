@@ -1,0 +1,28 @@
+// Compute:
+// What DLSS ray reconstruction reads, at the traced resolution: the noisy image (linear: emitted light,
+// diffuse and specular light by their albedos; alpha: part of it that is emitted, for the bloom), the
+// albedos, the world normal with the roughness and the depth along the view axis. Sky: the albedos the
+// integration guide asks for, the normal towards the camera, the farthest depth
+
+#include "../lib/common.glsl"
+#include "../lib/compute.glsl"
+
+void main() {
+	ivec2 px = ivec2(gl_GlobalInvocationID.xy);
+	if (any(greaterThanEqual(px, ivec2(F.Size.xy)))) return;
+	vec4 e = imageLoad(uImg[IMG_EMIT], px);
+	vec3 dAlb = imageLoad(uImg[IMG_DALB], px).rgb, sAlb = imageLoad(uImg[IMG_SALB], px).rgb;
+	vec3 d = imageLoad(uImg[IMG_DIFF], px).rgb;
+	if ((F.Quality.z & FLAG_DIRECT) != 0) d += imageLoad(uImg[IMG_SUN], px).rgb;
+	vec3 c = e.rgb + d * guideAlbedo(dAlb) + imageLoad(uImg[IMG_SPEC], px).rgb * guideAlbedo(sAlb);
+	imageStore(uImg[IMG_RR_COLOR], px, vec4(c, clamp(e.a / max(max3(c), 1e-4), 0.0, 1.0)));
+
+	vec4 g = imageLoad(uImg[IMG_GUIDE0 + (F.Counts.w & 1)], px);
+	vec3 dir = pixelRay(vec2(px) + 0.5 + F.Jitter.xy);
+	bool surface = g.w > 0.0;
+	float depth = F.CamPos.w > 0.5 ? g.z : g.z * dot(dir, F.CamForward.xyz);   // (orthographic: parallel rays)
+	imageStore(uImg[IMG_RR_DALB], px, vec4(surface ? dAlb : vec3(0.5), 1.0));
+	imageStore(uImg[IMG_RR_SALB], px, vec4(surface ? sAlb : vec3(0.0), 1.0));
+	imageStore(uImg[IMG_RR_NORMAL], px, surface ? vec4(guideNormal(g), g.y) : vec4(-dir, 1.0));
+	imageStore(uImg[IMG_RR_DEPTH], px, vec4(surface ? depth : 65504.0, 0.0, 0.0, 0.0));
+}

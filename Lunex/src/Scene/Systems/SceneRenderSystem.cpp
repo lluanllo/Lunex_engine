@@ -1,16 +1,26 @@
 #include "stpch.h"
 #include "SceneRenderSystem.h"
+#include "ParticleSystem.h"
+#include "Renderer/RenderOptions.h"
+#include "Core/JobSystem/JobSystem.h"
+#include "Core/FrameProfiler.h"
 
 #include "Scene/Components.h"
 #include "Scene/Entity.h"
 #include "Scene/Scene.h"
 #include "Renderer/Renderer2D.h"
+#include "Renderer/Text/FontLibrary.h"
+#include "Project/Project.h"
 #include "Renderer/Renderer3D.h"
+#include "Renderer/Deferred/DeferredRenderer.h"
 #include "Renderer/GridRenderer.h"
 #include "Renderer/SkyboxRenderer.h"
+#include "Renderer/SkinningBuffer.h"
 #include "RHI/RHI.h"
+#include "Renderer/Vulkan/VulkanSceneRenderer.h"
 
 #include <algorithm>
+#include <glm/gtc/constants.hpp>
 
 namespace Lunex {
 
@@ -46,25 +56,134 @@ namespace Lunex {
 
 	void SceneRenderSystem::RenderScene(EditorCamera& camera) {
 		if (!m_Context || !m_Context->Registry) return;
+		if (RHI::GetCurrentAPI() == RHI::GraphicsAPI::Vulkan) return;   // VulkanSceneRenderer draws the scene
 		
-		// ========== SKYBOX ==========
+		// ========== 3D RENDERING ==========
+		// Update lights first (syncs LightSystem, uploads SSBO)
+		Renderer3D::UpdateLights(m_Context->OwningScene);
+		
+		// Update shadow maps BEFORE BeginScene (BeginScene binds atlas for reading)
+		{ ProfileScope scope("Shadow maps", true); Renderer3D::UpdateShadows(m_Context->OwningScene, camera); }
+
+		if (DeferredRenderer::IsEnabled()) {
+			// ========================================
+			// DEFERRED PATH: Only geometry pass here.
+			// Skybox, grid, sprites, billboards, gizmos render AFTER
+			// the lighting pass via RenderPostLighting().
+			// ========================================
+			ProfileScope scope("Geometry (G-Buffer)", true);
+			DeferredRenderer::BeginScene(camera);
+			DeferredRenderer::BeginGeometryPass();
+			RenderMeshes(camera, camera.GetViewMatrix());
+			DeferredRenderer::EndGeometryPass();
+			DeferredRenderer::EndScene();
+			// Lighting pass + post-lighting overlays are done by caller (EditorLayer)
+		} else {
+			// Forward path: Skybox first, then grid, then meshes, then overlays
+			if (m_Settings.RenderSkybox) {
+				SkyboxRenderer::RenderGlobalSkybox(camera);
+			}
+			
+			Renderer2D::BeginScene(camera);
+			if (m_Settings.RenderGrid) {
+				GridRenderer::DrawGrid(camera);
+			}
+			Render2DComponents();
+			Renderer2D::EndScene();
+			
+			Renderer3D::BeginScene(camera);
+			RenderMeshes(camera, camera.GetViewMatrix());
+			Renderer3D::EndScene();
+
+			Renderer2D::BeginScene(camera);
+			ParticleSystem::DrawBillboards(m_Context->OwningScene, *m_Context->Registry, camera.GetPosition());
+			Renderer2D::EndScene();
+			
+			// Billboards & Gizmos (forward path renders them here)
+			if (m_Settings.RenderBillboards || m_Settings.RenderGizmos) {
+				Renderer2D::BeginScene(camera);
+				
+				if (m_Settings.RenderBillboards) {
+					RenderBillboards(camera, camera.GetPosition());
+				}
+				
+				if (m_Settings.RenderGizmos) {
+					float previousLineWidth = Renderer2D::GetLineWidth();
+					Renderer2D::SetLineWidth(m_Settings.BillboardLineWidth);
+					
+					if (m_Settings.RenderFrustums) {
+						RenderCameraFrustums(camera);
+					}
+					
+					RenderLightGizmos(camera);
+					RenderAudioGizmos();
+					
+					Renderer2D::SetLineWidth(previousLineWidth);
+				}
+				
+				Renderer2D::EndScene();
+			}
+		}
+	}
+
+	void SceneRenderSystem::RenderPostLighting(EditorCamera& camera) {
+		if (!m_Context || !m_Context->Registry) return;
+		// Vulkan: VulkanSceneRenderer draws sky and glass; the 2D geometry goes to its HDR pass
+		const bool vulkan = RHI::GetCurrentAPI() == RHI::GraphicsAPI::Vulkan;
+		if (vulkan) {
+			VulkanSceneRenderer::Get().Set2DLayer(Vulkan2DBatch::Layer::Scene);
+			Renderer2D::BeginScene(camera);
+			Render2DComponents();
+			ParticleSystem::DrawBillboards(m_Context->OwningScene, *m_Context->Registry, camera.GetPosition());
+			Renderer2D::EndScene();
+			VulkanSceneRenderer::Get().Set2DLayer(Vulkan2DBatch::Layer::Overlay);
+			return;
+		}
+		if (!DeferredRenderer::IsEnabled()) return; // Only needed for deferred path
+		
+		// ========================================
+		// POST-LIGHTING SCENE ELEMENTS (Deferred path only)
+		// Called AFTER DeferredRenderer::ExecuteLightingPass() + depth blit.
+		// These elements are rendered BEFORE post-processing so bloom can sample them.
+		// ========================================
+		
+		// Skybox renders with depth func LEQUAL, writes at far plane
+		// Skybox IS affected by bloom (correct: bright sky areas should glow)
 		if (m_Settings.RenderSkybox) {
 			SkyboxRenderer::RenderGlobalSkybox(camera);
 		}
+
+		// Glass / transmission / blended materials (they refract the lit scene + sky)
+		{ ProfileScope scope("Transparent / forward", true); DeferredRenderer::RenderForwardPass(); }
 		
-		// ========== 2D RENDERING ==========
+		// Sprites that are part of the scene should also be affected by bloom
 		Renderer2D::BeginScene(camera);
+		Render2DComponents();
+		// Particles before post-processing so bright/additive ones bloom
+		ParticleSystem::DrawBillboards(m_Context->OwningScene, *m_Context->Registry, camera.GetPosition());
+		Renderer2D::EndScene();
+	}
+
+	void SceneRenderSystem::RenderPostLightingOverlays(EditorCamera& camera) {
+		if (!m_Context || !m_Context->Registry) return;
+		const bool vulkan = RHI::GetCurrentAPI() == RHI::GraphicsAPI::Vulkan;   // draws its own grid
+		if (!DeferredRenderer::IsEnabled() && !vulkan) return;
 		
-		if (m_Settings.RenderGrid) {
-			GridRenderer::DrawGrid(camera);
+		// ========================================
+		// EDITOR OVERLAYS (Deferred path only)
+		// Called AFTER post-processing (bloom + tone mapping).
+		// These elements are NOT affected by bloom.
+		// ========================================
+		
+		// Grid renders here so it's not affected by bloom/tone mapping
+		if (!vulkan) {
+			Renderer2D::BeginScene(camera);
+			if (m_Settings.RenderGrid) {
+				GridRenderer::DrawGrid(camera);
+			}
+			Renderer2D::EndScene();
 		}
 		
-		RenderSprites(camera, camera.GetViewMatrix());
-		RenderCircles(camera, camera.GetViewMatrix());
-		
-		Renderer2D::EndScene();
-		
-		// ========== BILLBOARDS & GIZMOS ==========
 		if (m_Settings.RenderBillboards || m_Settings.RenderGizmos) {
 			Renderer2D::BeginScene(camera);
 			
@@ -81,55 +200,80 @@ namespace Lunex {
 				}
 				
 				RenderLightGizmos(camera);
+				RenderAudioGizmos();
 				
 				Renderer2D::SetLineWidth(previousLineWidth);
 			}
 			
 			Renderer2D::EndScene();
 		}
+	}
+
+	void SceneRenderSystem::RenderPostLightingRuntime(Camera& camera, const glm::mat4& cameraTransform) {
+		if (!m_Context || !m_Context->Registry) return;
+		if (RHI::GetCurrentAPI() == RHI::GraphicsAPI::Vulkan) {
+			VulkanSceneRenderer::Get().Set2DLayer(Vulkan2DBatch::Layer::Scene);
+			Renderer2D::BeginScene(camera, cameraTransform);
+			Render2DComponents();
+			ParticleSystem::DrawBillboards(m_Context->OwningScene, *m_Context->Registry, glm::vec3(cameraTransform[3]));
+			Renderer2D::EndScene();
+			VulkanSceneRenderer::Get().Set2DLayer(Vulkan2DBatch::Layer::Overlay);
+			return;
+		}
+		if (!DeferredRenderer::IsEnabled()) return;
 		
-		// ========== 3D RENDERING ==========
-		// Update lights first (syncs LightSystem, uploads SSBO)
-		Renderer3D::UpdateLights(m_Context->OwningScene);
+		// Skybox (affected by bloom)
+		if (m_Settings.RenderSkybox) {
+			SkyboxRenderer::RenderGlobalSkybox(camera, cameraTransform);
+		}
+
+		// Glass / transmission / blended materials
+		DeferredRenderer::RenderForwardPass();
 		
-		// Update shadow maps BEFORE BeginScene (BeginScene binds atlas for reading)
-		Renderer3D::UpdateShadows(m_Context->OwningScene, camera);
-		
-		Renderer3D::BeginScene(camera);
-		
-		RenderMeshes(camera, camera.GetViewMatrix());
-		
-		Renderer3D::EndScene();
+		// 2D sprites (affected by bloom)
+		Renderer2D::BeginScene(camera, cameraTransform);
+		Render2DComponents();
+		ParticleSystem::DrawBillboards(m_Context->OwningScene, *m_Context->Registry, glm::vec3(cameraTransform[3]));
+		Renderer2D::EndScene();
 	}
 
 	void SceneRenderSystem::RenderSceneRuntime(Camera& camera, const glm::mat4& cameraTransform) {
 		if (!m_Context || !m_Context->Registry) return;
-		
-		// ========== SKYBOX ==========
-		if (m_Settings.RenderSkybox) {
-			SkyboxRenderer::RenderGlobalSkybox(camera, cameraTransform);
-		}
-		
-		// ========== 2D RENDERING ==========
-		Renderer2D::BeginScene(camera, cameraTransform);
-		
-		RenderSprites(camera, cameraTransform);
-		RenderCircles(camera, cameraTransform);
-		
-		Renderer2D::EndScene();
+		if (RHI::GetCurrentAPI() == RHI::GraphicsAPI::Vulkan) return;   // VulkanSceneRenderer draws the scene
 		
 		// ========== 3D RENDERING ==========
-		// Update lights first (syncs LightSystem, uploads SSBO)
 		Renderer3D::UpdateLights(m_Context->OwningScene);
 		
 		// Update shadow maps BEFORE BeginScene (BeginScene binds atlas for reading)
-		Renderer3D::UpdateShadows(m_Context->OwningScene, camera, cameraTransform);
-		
-		Renderer3D::BeginScene(camera, cameraTransform);
-		
-		RenderMeshes(camera, cameraTransform);
-		
-		Renderer3D::EndScene();
+		{ ProfileScope scope("Shadow maps", true); Renderer3D::UpdateShadows(m_Context->OwningScene, camera, cameraTransform); }
+
+		if (DeferredRenderer::IsEnabled()) {
+			// Deferred path: only geometry pass here
+			ProfileScope scope("Geometry (G-Buffer)", true);
+			DeferredRenderer::BeginScene(camera, cameraTransform);
+			DeferredRenderer::BeginGeometryPass();
+			RenderMeshes(camera, cameraTransform);
+			DeferredRenderer::EndGeometryPass();
+			DeferredRenderer::EndScene();
+			// Lighting pass + post-lighting overlays done by caller
+		} else {
+			// Forward path
+			if (m_Settings.RenderSkybox) {
+				SkyboxRenderer::RenderGlobalSkybox(camera, cameraTransform);
+			}
+			
+			Renderer2D::BeginScene(camera, cameraTransform);
+			Render2DComponents();
+			Renderer2D::EndScene();
+			
+			Renderer3D::BeginScene(camera, cameraTransform);
+			RenderMeshes(camera, cameraTransform);
+			Renderer3D::EndScene();
+
+			Renderer2D::BeginScene(camera, cameraTransform);
+			ParticleSystem::DrawBillboards(m_Context->OwningScene, *m_Context->Registry, glm::vec3(cameraTransform[3]));
+			Renderer2D::EndScene();
+		}
 	}
 
 	// ========================================================================
@@ -144,7 +288,13 @@ namespace Lunex {
 		GridRenderer::DrawGrid(camera);
 	}
 
-	void SceneRenderSystem::RenderSprites(const Camera& camera, const glm::mat4& cameraTransform) {
+	void SceneRenderSystem::Render2DComponents() {
+		RenderSprites();
+		RenderCircles();
+		RenderTexts();
+	}
+
+	void SceneRenderSystem::RenderSprites() {
 		auto group = m_Context->Registry->group<TransformComponent>(entt::get<SpriteRendererComponent>);
 		for (auto entity : group) {
 			auto& sprite = group.get<SpriteRendererComponent>(entity);
@@ -153,7 +303,7 @@ namespace Lunex {
 		}
 	}
 
-	void SceneRenderSystem::RenderCircles(const Camera& camera, const glm::mat4& cameraTransform) {
+	void SceneRenderSystem::RenderCircles() {
 		auto view = m_Context->Registry->view<TransformComponent, CircleRendererComponent>();
 		for (auto entity : view) {
 			auto& circle = view.get<CircleRendererComponent>(entity);
@@ -162,21 +312,72 @@ namespace Lunex {
 		}
 	}
 
+	void SceneRenderSystem::RenderTexts() {
+		auto view = m_Context->Registry->view<TransformComponent, TextComponent>();
+		for (auto entity : view) {
+			const auto& text = view.get<TextComponent>(entity);
+			if (text.Text.empty()) continue;
+			const Ref<Font> font = FontLibrary::Get(Project::ResolveAssetPath(text.FontPath));
+			if (!font) continue;
+			Renderer2D::DrawString(GetWorldTransform(entity), text.Text, *font, text.Layout(), text.Color, static_cast<int>(entity));
+		}
+	}
+
 	void SceneRenderSystem::RenderMeshes(const Camera& camera, const glm::mat4& cameraTransform) {
 		auto view = m_Context->Registry->view<TransformComponent, MeshComponent>();
-		for (auto entity : view) {
+
+		// Draw collection: world transforms are computed on the job workers when enabled
+		// (read-only registry access); submission stays on the GL thread.
+		std::vector<entt::entity> entities(view.begin(), view.end());
+		std::vector<glm::mat4> worldTransforms(entities.size());
+		const bool parallel = RenderOptions::Get().ParallelDrawCollection &&
+			JobSystem::IsInitialized() && entities.size() >= 64;
+		if (parallel) {
+			auto counter = JobSystem::Get().ParallelFor(0, static_cast<uint32_t>(entities.size()),
+				[&](uint32_t i) { worldTransforms[i] = GetWorldTransform(entities[i]); }, 32);
+			JobSystem::Get().Wait(counter);
+		}
+		else {
+			for (size_t i = 0; i < entities.size(); i++) worldTransforms[i] = GetWorldTransform(entities[i]);
+		}
+
+		for (size_t index = 0; index < entities.size(); index++) {
+			const entt::entity entity = entities[index];
 			Entity e = { entity, m_Context->OwningScene };
 			auto& mesh = view.get<MeshComponent>(entity);
-			glm::mat4 worldTransform = GetWorldTransform(entity);
-			
-			if (e.HasComponent<MaterialComponent>()) {
-				auto& material = e.GetComponent<MaterialComponent>();
-				Renderer3D::DrawMesh(worldTransform, mesh, material, static_cast<int>(entity));
+			const glm::mat4& worldTransform = worldTransforms[index];
+
+			// Skinning palette from the AnimatorComponent (if any)
+			const std::vector<glm::mat4>* bones = nullptr;
+			int debugBone = -1;
+			if (auto* animator = m_Context->Registry->try_get<AnimatorComponent>(entity)) {
+				if (!animator->BoneMatrices.empty()) bones = &animator->BoneMatrices;
+				debugBone = animator->DebugWeightsBone;
 			}
-			else {
-				Renderer3D::DrawModel(worldTransform, mesh.MeshModel, mesh.Color, static_cast<int>(entity));
+			SkinningBuffer::SetDebugBone(debugBone);
+
+			if (DeferredRenderer::IsEnabled()) {
+				// Deferred path: submit to DeferredRenderer
+				if (e.HasComponent<MaterialComponent>()) {
+					auto& material = e.GetComponent<MaterialComponent>();
+					DeferredRenderer::SubmitMesh(worldTransform, mesh, material, static_cast<int>(entity), bones);
+				} else {
+					DeferredRenderer::SubmitMesh(worldTransform, mesh, static_cast<int>(entity), bones);
+				}
+			} else {
+				// Forward path: submit to Renderer3D
+				if (e.HasComponent<MaterialComponent>()) {
+					auto& material = e.GetComponent<MaterialComponent>();
+					Renderer3D::DrawMesh(worldTransform, mesh, material, static_cast<int>(entity), bones);
+				} else {
+					// No MaterialComponent: use per-submesh imported materials if available
+					Renderer3D::DrawMesh(worldTransform, mesh, static_cast<int>(entity), bones);
+				}
 			}
 		}
+
+		// Mesh particles (Simple simulation; physics/prefab particles are entities)
+		ParticleSystem::SubmitMeshParticles(m_Context->OwningScene, *m_Context->Registry, DeferredRenderer::IsEnabled());
 	}
 
 	void SceneRenderSystem::RenderBillboards(const Camera& camera, const glm::vec3& cameraPosition) {
@@ -223,6 +424,14 @@ namespace Lunex {
 			}
 		}
 		
+		// Audio sources
+		for (auto entity : m_Context->Registry->view<TransformComponent, AudioSourceComponent>()) {
+			static Ref<Texture2D>& s_Icon = *new Ref<Texture2D>(Texture2D::Create("Resources/Icons/ContentBrowser/AudioIcon.png"));   // leaked: owns a GPU texture
+			if (!s_Icon || !s_Icon->IsLoaded()) break;
+			const glm::vec3 position = glm::vec3(GetWorldTransform(entity)[3]);
+			billboards.push_back({ position, s_Icon, static_cast<int>(entity), glm::length(cameraPosition - position), 0.5f, 0 });
+		}
+
 		// Sort by distance (back to front)
 		std::sort(billboards.begin(), billboards.end(),
 			[](const BillboardData& a, const BillboardData& b) {
@@ -235,6 +444,7 @@ namespace Lunex {
 		// Render billboards - disable both depth test and depth write
 		// Billboards should always render on top of scene geometry
 		// Back-to-front sorting handles billboard-to-billboard ordering
+		Renderer2D::SetDepthTest(false);   // flushes what came before with the old state
 		auto* cmdList = RHI::GetImmediateCommandList();
 		if (cmdList) {
 			cmdList->SetDepthTestEnabled(false);
@@ -246,6 +456,7 @@ namespace Lunex {
 				cameraPosition, billboard.Size, billboard.EntityID);
 		}
 		
+		Renderer2D::SetDepthTest(true);
 		if (cmdList) {
 			cmdList->SetDepthTestEnabled(true);
 			cmdList->SetDepthMask(true);
@@ -261,7 +472,7 @@ namespace Lunex {
 			glm::mat4 cameraProjection = cameraComp.Camera.GetProjection();
 			glm::mat4 cameraView = glm::inverse(worldTransform);
 			
-			glm::vec4 frustumColor = glm::vec4(0.0f, 0.0f, 0.0f, 1.0f);
+			glm::vec4 frustumColor = glm::vec4(0.75f, 0.75f, 0.75f, 0.9f);
 			Renderer2D::DrawCameraFrustum(cameraProjection, cameraView, frustumColor, static_cast<int>(entity));
 		}
 	}
@@ -273,7 +484,9 @@ namespace Lunex {
 			glm::mat4 worldTransform = GetWorldTransform(entity);
 			glm::vec3 worldPos = glm::vec3(worldTransform[3]);
 			
-			glm::vec4 gizmoColor = glm::vec4(0.0f, 0.0f, 0.0f, 1.0f);
+			// Tint the gizmo with the light color (dimmed so it doesn't glare)
+			glm::vec3 lightColor = light.LightInstance ? light.LightInstance->GetColor() : glm::vec3(1.0f);
+			glm::vec4 gizmoColor = glm::vec4(glm::mix(glm::vec3(0.15f), lightColor, 0.75f), 0.9f);
 			glm::vec3 forward = -glm::normalize(glm::vec3(worldTransform[2]));
 			
 			switch (light.GetType()) {
@@ -287,6 +500,34 @@ namespace Lunex {
 					Renderer2D::DrawSpotLightGizmo(worldPos, forward, light.GetRange(), light.GetOuterConeAngle(), gizmoColor, static_cast<int>(entity));
 					break;
 			}
+		}
+	}
+
+	void SceneRenderSystem::RenderAudioGizmos() {
+		auto circle = [](const glm::vec3& c, float r, int axis, const glm::vec4& color, int id) {
+			const int segments = 48;
+			glm::vec3 last(0.0f);
+			for (int i = 0; i <= segments; i++) {
+				const float a = glm::two_pi<float>() * static_cast<float>(i) / segments;
+				glm::vec3 p = c;
+				p[(axis + 1) % 3] += std::cos(a) * r;
+				p[(axis + 2) % 3] += std::sin(a) * r;
+				if (i) Renderer2D::DrawLine(last, p, color, id);
+				last = p;
+			}
+		};
+		for (auto entity : m_Context->Registry->view<TransformComponent, AudioSourceComponent>()) {
+			const auto& c = m_Context->Registry->get<AudioSourceComponent>(entity);
+			if (!c.Override || !c.Spatial) continue;
+			const glm::vec3 p = glm::vec3(GetWorldTransform(entity)[3]);
+			for (int axis = 0; axis < 3; axis++) circle(p, c.MinDistance, axis, { 0.96f, 0.50f, 0.56f, 0.8f }, static_cast<int>(entity));
+			circle(p, c.MaxDistance, 1, { 0.96f, 0.50f, 0.56f, 0.35f }, static_cast<int>(entity));
+		}
+		for (auto entity : m_Context->Registry->view<TransformComponent, AudioReverbZoneComponent>()) {
+			const auto& z = m_Context->Registry->get<AudioReverbZoneComponent>(entity);
+			const glm::vec3 p = glm::vec3(GetWorldTransform(entity)[3]);
+			for (int axis = 0; axis < 3; axis++) circle(p, z.Radius, axis, { 0.55f, 0.75f, 0.96f, 0.7f }, static_cast<int>(entity));
+			circle(p, z.Radius + z.Falloff, 1, { 0.55f, 0.75f, 0.96f, 0.3f }, static_cast<int>(entity));
 		}
 	}
 

@@ -43,6 +43,7 @@ namespace Lunex::UI {
 	// ============================================================================
 	
 	struct LogMessage {
+		float Height = 0.0f;   // it took on screen the last time (0: not drawn yet)
 		std::string Message;
 		std::string Category;
 		LogLevel Level;
@@ -60,7 +61,7 @@ namespace Lunex::UI {
 	struct LogOutputStyle {
 		// Background colors
 		Color Background = Colors::BgDark();
-		Color FilterBarBg = Color::FromHex(0x151A21);
+		Color FilterBarBg = Color::FromHex(0x1C1C1C);
 		
 		// Text colors by level
 		Color TraceColor = Color(0.45f, 0.45f, 0.45f, 1.0f);
@@ -81,7 +82,7 @@ namespace Lunex::UI {
 		Color CompileWarningColor = Color(1.0f, 0.65f, 0.0f, 1.0f);
 		
 		// UI colors
-		Color TimestampColor = Color(0.30f, 0.34f, 0.38f, 1.0f);
+		Color TimestampColor = Color(0.344f, 0.344f, 0.344f, 1.0f);
 		Color CategoryColor = Color(0.35f, 0.60f, 0.80f, 1.0f);
 		
 		// Sizing
@@ -160,6 +161,7 @@ namespace Lunex::UI {
 		mutable std::mutex m_Mutex;
 		
 		static constexpr size_t MAX_MESSAGES = 10000;
+		float m_DrawnWidth = 0.0f;
 	};
 	
 	// ============================================================================

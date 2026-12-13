@@ -5,3 +5,6 @@ bin-int/
 
 # Files
 *.user
+
+# NVIDIA DLSS SDK (downloaded by scripts/DLSS.py, under its own license)
+vendor/DLSS/

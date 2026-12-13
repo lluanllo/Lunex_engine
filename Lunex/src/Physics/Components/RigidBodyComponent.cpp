@@ -39,9 +39,13 @@ namespace Lunex {
             shape->calculateLocalInertia(material.Mass, localInertia);
         }
 
+        // Static / kinematic bodies must have no mass: with one, the solver moved them
+        // (things fell through floors and joints anchored to them gave way)
+        const float mass = (material.IsStatic || material.IsKinematic) ? 0.0f : material.Mass;
+
         // Create rigid body
         btRigidBody::btRigidBodyConstructionInfo rbInfo(
-            material.Mass,
+            mass,
             m_MotionState.get(),
             shape,
             localInertia

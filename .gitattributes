@@ -1,0 +1,3 @@
+# Batch files need CRLF; setup patches are applied byte for byte
+*.bat text eol=crlf
+scripts/setup/patches/** -text

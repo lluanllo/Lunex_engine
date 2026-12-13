@@ -1,0 +1,96 @@
+// Ray generation:
+// Light probes of the raster engine (Renderer/Vulkan/SceneRenderer/Lighting/ProbeVolume): from every probe point
+// of the batch, rays over the whole sphere (spherical Fibonacci, turned every frame), each followed as a full path
+// (materials, lights, emissive meshes, sky). Writes the light that comes back along each ray and how far its first
+// surface is (negative: its back face, inside an object). The light of what the ray hits first is left out: the
+// raster lights emissive meshes and area lights itself. With caustics, the paths also count which objects focus light
+// (lib/caustics.glsl causticSeen): the photons go to those
+// Launch: rays per probe x probes. Batch.Info: x probes, y rays per probe, z frame, w bounces
+// Compiled with: PT_TRACE, REORDER (with reordering), PT_COUNT (ray counters)
+
+#include "../lib/transport.glsl"
+
+layout(set = 0, binding = 25, std430) readonly buffer ProbePointB { mat4 ProbeTurn; ivec4 Info; vec4 ProbePoint[]; } Batch;   // xyz (w: the raster's slot)
+layout(set = 0, binding = 26, std430) writeonly buffer ProbeRayB { vec4 ProbeRay[]; };                       // rgb light, w distance of the first surface (1e5: sky)
+
+const float PROBE_SKY = 1e5;
+
+vec3 fibonacciDir(uint i, uint n) {
+	const float golden = 2.39996323;
+	float z = 1.0 - (2.0 * float(i) + 1.0) / float(n);
+	float r = sqrt(max(1.0 - z * z, 0.0));
+	float phi = float(i) * golden;
+	return vec3(cos(phi) * r, z, sin(phi) * r);
+}
+
+void main() {
+	uint ray = gl_LaunchIDEXT.x, probe = gl_LaunchIDEXT.y;
+	uint rays = uint(Batch.Info.y);
+	if (probe >= uint(Batch.Info.x) || ray >= rays) return;
+	uint frame = uint(Batch.Info.z);
+	gPx = uvec2(ray, probe);
+	gPixelSeed = hashU(ray * 9781u + probe * 6271u + 0x51ED270Bu);
+	gIndex = frame;
+	gDim = 0u;
+	vec3 o = Batch.ProbePoint[probe].xyz;
+	vec3 d = normalize(mat3(Batch.ProbeTurn) * fibonacciDir(ray, rays));
+	vec3 light = vec3(0.0), weight = vec3(1.0);
+	float first = PROBE_SKY;
+	float lastPdf = -1.0, lastCategory = 1.0;
+	vec3 lastP = o;
+	float cone = 0.0, spread = 0.02;
+	uint kind = RAY_REFLECTION | RAY_DIFFUSE;
+	int bounces = max(Batch.Info.w, 1);
+	for (int seg = 0; seg <= bounces; seg++) {
+		trace(o, d, kind | (uint(seg) << 8), cone, spread, false, false);
+		if (payload.t < 0.0) {
+			vec3 c = envSky(d, 0.0) * F.EnvDist.w;
+			float w = 1.0;
+			if (lastPdf > 0.0 && F.EnvDist.z > 0.0) w = powerHeuristic(lastPdf, envPdf(d) * lastCategory);
+			light += clampLuma(safe(weight * c * w), 64.0 * F.Adapt2.y);
+			break;
+		}
+		Surf s = unpackSurface(payload, o, d);
+		if (causticsOn()) causticSeen(s);
+		if (seg == 0) {
+			first = s.front ? payload.t : -payload.t;
+			if (!s.front) break;   // inside an object: nothing to gather
+		}
+		cone += spread * payload.t;
+		// Emitters seen from the probe are lit directly by the raster: only light they send through other surfaces
+		if (seg > 0 && max3(s.emission) > 0.0 && (F.Quality.z & FLAG_NO_EMISSIVE_LIGHT) == 0) {
+			float w = F.Params.w;
+			if (lastPdf > 0.0) { float lp = emissivePdf(s.inst, s.prim, lastP, s.P) * lastCategory; if (lp > 0.0) w *= powerHeuristic(lastPdf, lp); }
+			light += clampLuma(safe(weight * s.emission * w), 64.0 * F.Adapt2.y);
+		}
+		if (seg == bounces) break;
+		lobeProbabilities(s);
+		vec4 u = rnd4();
+		float category = 1.0;
+		Jobs J;
+		gFocusing = false;
+		directLight(s, false, J, category);
+		pickJob(J);
+		Sample sm = sampleBsdf(s, u);
+		vec3 P = s.P, Ng = s.Ng, nD, nS;
+		bool through = sm.lobe == LOBE_TRANSMIT || sm.lobe == LOBE_STRAIGHT;
+		if (J.n > 0) {
+			traceJobs(J, P, Ng, nD, nS);
+			light += clampLuma(safe(weight * (nD + nS)), 64.0 * F.Adapt2.y);
+		}
+		if (!sm.ok || sm.lobe == LOBE_SUBSURFACE) break;
+		weight *= sm.weight;
+		if (seg > 0) {
+			float q = clamp(max3(weight), 0.1, 1.0);
+			if (rnd4().x > q) break;
+			weight /= q;
+		}
+		o = offsetRay(P, through || sm.lobe == LOBE_TRANSLUCENT ? -Ng : Ng);
+		d = sm.L;
+		if (sm.lobe != LOBE_STRAIGHT) { lastP = P; lastCategory = category; }
+		lastPdf = through || sm.delta ? -1.0 : sm.pdf;
+		spread = max(spread, sm.lobe == LOBE_DIFFUSE ? 0.25 : s.rough * s.rough * 0.5);
+		kind = through ? RAY_TRANSMISSION : sm.lobe == LOBE_SPECULAR ? RAY_REFLECTION | RAY_GLOSSY : RAY_REFLECTION | RAY_DIFFUSE;
+	}
+	ProbeRay[probe * rays + ray] = vec4(light, first);
+}

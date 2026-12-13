@@ -319,6 +319,10 @@ namespace Lunex {
         inline float Max(float a, float b) { return glm::max(a, b); }
     }
 
+}   // namespace Lunex (the services header opens its own: it needs the vector types above)
+#include "LunexServices.h"
+namespace Lunex {
+
     // ========================================================================
     // REFLECTION SYSTEM - Public Variable Exposure
     // ========================================================================
@@ -356,6 +360,134 @@ namespace Lunex {
 
     // Forward declaration
     struct EngineContext;
+
+    // Game level services (EngineContext::services). Append only: Size tells how many a build has.
+    struct GameServices
+    {
+        uint32_t Size;
+
+        // === GAME UI (UIElementComponent, by entity name) ===
+        bool (*UIWasClicked)(const char* element);
+        bool (*UIWasChanged)(const char* element);
+        bool (*UIIsHovered)(const char* element);
+        void (*UISetText)(const char* element, const char* text);
+        int  (*UIGetText)(const char* element, char* out, int outSize);
+        void (*UISetValue)(const char* element, float value);
+        float (*UIGetValue)(const char* element);
+        void (*UISetChecked)(const char* element, bool checked);
+        bool (*UIGetChecked)(const char* element);
+        void (*UISetVisible)(const char* element, bool visible);
+        bool (*UIIsVisible)(const char* element);
+        void (*UISetInteractable)(const char* element, bool interactable);
+        void (*UISetColor)(const char* element, const float* rgba, bool textColor);
+        bool (*UIPointerOver)();
+
+        // === SAVE GAMES ===
+        bool (*SaveGame)(const char* slot);
+        bool (*LoadGame)(const char* slot);          // at the end of the frame
+        bool (*SaveExists)(const char* slot);
+        bool (*DeleteSave)(const char* slot);
+        void (*SetNumber)(const char* key, double value);
+        double (*GetNumber)(const char* key, double fallback);
+        void (*SetString)(const char* key, const char* value);
+        int  (*GetString)(const char* key, char* out, int outSize, const char* fallback);
+        bool (*HasKey)(const char* key);
+
+        // === TIME / APPLICATION ===
+        void (*SetTimeScale)(float scale);           // 0 = paused
+        float (*GetTimeScale)();
+        void (*QuitGame)();
+
+        // === PHYSICS JOINTS / CLOTH ===
+        bool (*JointIsBroken)(void* entity);
+        bool (*JointBrokeThisFrame)(void* entity);
+        void (*BreakJoint)(void* entity);
+        void (*SetClothWind)(void* entity, const float* xyz);
+
+        // === AUDIO (voice 0 = none) ===
+        uint64_t (*AudioPlay)(const char* source, const float* position, float volume, float pitch, int loop, const char* bus);
+        uint64_t (*AudioPostEvent)(const char* name, void* entity);
+        void (*AudioStop)(uint64_t voice, float fade);
+        void (*AudioStopAll)();
+        void (*AudioSetPaused)(uint64_t voice, bool paused);
+        void (*AudioSetVolume)(uint64_t voice, float volume);
+        void (*AudioSetPitch)(uint64_t voice, float pitch);
+        void (*AudioSeek)(uint64_t voice, float seconds);
+        bool (*AudioIsPlaying)(uint64_t voice);
+        float (*AudioGetTime)(uint64_t voice);
+        float (*AudioGetDuration)(uint64_t voice);
+        uint64_t (*AudioSourcePlay)(void* entity, const char* source);   // source null: the one of the component
+        void (*AudioSourceStop)(void* entity, float fade);
+        bool (*AudioSourceIsPlaying)(void* entity);
+        void (*AudioSourceSetVolume)(void* entity, float volume);
+        void (*AudioSourceSetPitch)(void* entity, float pitch);
+        void (*AudioSetParameter)(const char* name, float value, void* entity);
+        float (*AudioGetParameter)(const char* name);
+        void (*AudioSetSwitch)(const char* group, const char* value, void* entity);
+        void (*AudioSetState)(const char* group, const char* value);
+        void (*AudioTrigger)(const char* name, void* entity);
+        void (*AudioSetBusVolume)(const char* bus, float db);
+        float (*AudioGetBusVolume)(const char* bus);
+        void (*AudioSetBusMute)(const char* bus, bool mute);
+        void (*AudioSetSnapshot)(const char* name, float seconds);
+        bool (*AudioLoadBank)(const char* name);
+        void (*AudioUnloadBank)(const char* name);
+
+        // Characters (CharacterController3DComponent), mouse. (Scripts built before these were here do not see them)
+        void (*CharacterMove)(void* entity, const float* xyz, float speed);
+        void (*CharacterJump)(void* entity, float speed);
+        bool (*CharacterIsGrounded)(void* entity);
+        void (*CharacterGetVelocity)(void* entity, float* xyz);
+        void (*LockMouse)(bool locked);
+        bool (*IsMouseLocked)();
+        void (*GetMouseDelta)(float* x, float* y);
+
+        // The other parts of the engine, by name (LunexServices.h): null when this build has none
+        const void* (*GetService)(const char* name);
+    };
+
+    // Materials of an entity: changes are local to that entity (the asset is untouched).
+    // Example (wet look when a character enters water):
+    //     material.SetRoughness(0.08f); material.SetColor(Vec3(0.35f, 0.3f, 0.28f));
+    //     material.SetParameter("Wetness", 1.0f);   // node-graph material with a "Wetness" Value node
+    class MaterialAPI {
+    public:
+        MaterialAPI() : m_Context(nullptr), m_Entity(nullptr) {}
+        MaterialAPI(EngineContext* ctx, void* entity) : m_Context(ctx), m_Entity(entity) {}
+
+        void SetColor(const Vec3& rgb, float alpha = 1.0f);
+        Vec3 GetColor();
+        void SetMetallic(float v)   { SetFloat("Metallic", v); }
+        void SetRoughness(float v)  { SetFloat("Roughness", v); }
+        void SetSpecular(float v)   { SetFloat("Specular", v); }
+        float GetMetallic()         { return GetFloat("Metallic"); }
+        float GetRoughness()        { return GetFloat("Roughness"); }
+        void SetEmission(const Vec3& rgb, float intensity);
+        void SetFloat(const char* property, float value);
+        float GetFloat(const char* property);
+        void SetParameter(const char* name, float value);
+        void SetParameter(const char* name, const Vec3& rgb);
+        void Reset();
+
+    private:
+        EngineContext* m_Context;
+        void* m_Entity;
+    };
+
+    class ParticlesAPI {
+    public:
+        ParticlesAPI() : m_Context(nullptr), m_Entity(nullptr) {}
+        ParticlesAPI(EngineContext* ctx, void* entity) : m_Context(ctx), m_Entity(entity) {}
+
+        void Emit(int count);
+        void Play();
+        void Stop();
+        void SetRate(float particlesPerSecond);
+
+    private:
+        EngineContext* m_Context;
+        void* m_Entity;
+    };
 
     class TransformAPI {
     public:
@@ -490,6 +622,136 @@ namespace Lunex {
         EngineContext* m_Context;
     };
 
+    // In-game interface: elements are found by the name of their entity.
+    //     if (ui.Clicked("PlayButton")) LoadScene("Scenes/Level1.lunex");
+    //     ui.SetText("Score", "Score: " + std::to_string(score));
+    class UIAPI {
+    public:
+        UIAPI() : m_Context(nullptr) {}
+        UIAPI(EngineContext* ctx) : m_Context(ctx) {}
+
+        bool Clicked(const std::string& e)      { return S() && S()->UIWasClicked(e.c_str()); }
+        bool Changed(const std::string& e)      { return S() && S()->UIWasChanged(e.c_str()); }
+        bool Hovered(const std::string& e)      { return S() && S()->UIIsHovered(e.c_str()); }
+        void SetText(const std::string& e, const std::string& text) { if (S()) S()->UISetText(e.c_str(), text.c_str()); }
+        std::string GetText(const std::string& e) { char buf[1024] = { 0 }; if (S()) S()->UIGetText(e.c_str(), buf, sizeof(buf)); return buf; }
+        void SetValue(const std::string& e, float v) { if (S()) S()->UISetValue(e.c_str(), v); }
+        float GetValue(const std::string& e)    { return S() ? S()->UIGetValue(e.c_str()) : 0.0f; }
+        void SetChecked(const std::string& e, bool v) { if (S()) S()->UISetChecked(e.c_str(), v); }
+        bool IsChecked(const std::string& e)    { return S() && S()->UIGetChecked(e.c_str()); }
+        void Show(const std::string& e)         { if (S()) S()->UISetVisible(e.c_str(), true); }
+        void Hide(const std::string& e)         { if (S()) S()->UISetVisible(e.c_str(), false); }
+        void SetVisible(const std::string& e, bool v) { if (S()) S()->UISetVisible(e.c_str(), v); }
+        bool IsVisible(const std::string& e)    { return S() && S()->UIIsVisible(e.c_str()); }
+        void SetInteractable(const std::string& e, bool v) { if (S()) S()->UISetInteractable(e.c_str(), v); }
+        void SetColor(const std::string& e, float r, float g, float b, float a = 1.0f) { const float c[4] = { r, g, b, a }; if (S()) S()->UISetColor(e.c_str(), c, false); }
+        void SetTextColor(const std::string& e, float r, float g, float b, float a = 1.0f) { const float c[4] = { r, g, b, a }; if (S()) S()->UISetColor(e.c_str(), c, true); }
+        // The pointer is over a widget: ignore the click for the game
+        bool PointerOver()                      { return S() && S()->UIPointerOver(); }
+
+    private:
+        const GameServices* S() const;   // (EngineContext is defined below)
+        EngineContext* m_Context;
+    };
+
+    // Save slots. Values are saved with every slot and kept between scenes while playing.
+    //     save.SetNumber("coins", coins);  save.Save("slot1");  ...  save.Load("slot1");
+    class SaveAPI {
+    public:
+        SaveAPI() : m_Context(nullptr) {}
+        SaveAPI(EngineContext* ctx) : m_Context(ctx) {}
+
+        bool Save(const std::string& slot)      { return S() && S()->SaveGame(slot.c_str()); }
+        bool Load(const std::string& slot)      { return S() && S()->LoadGame(slot.c_str()); }
+        bool Exists(const std::string& slot)    { return S() && S()->SaveExists(slot.c_str()); }
+        bool Delete(const std::string& slot)    { return S() && S()->DeleteSave(slot.c_str()); }
+        void SetNumber(const std::string& key, double v) { if (S()) S()->SetNumber(key.c_str(), v); }
+        double GetNumber(const std::string& key, double fallback = 0.0) { return S() ? S()->GetNumber(key.c_str(), fallback) : fallback; }
+        void SetString(const std::string& key, const std::string& v) { if (S()) S()->SetString(key.c_str(), v.c_str()); }
+        std::string GetString(const std::string& key, const std::string& fallback = "") { char buf[2048] = { 0 }; if (!S()) return fallback; S()->GetString(key.c_str(), buf, sizeof(buf), fallback.c_str()); return buf; }
+        bool Has(const std::string& key)        { return S() && S()->HasKey(key.c_str()); }
+
+    private:
+        const GameServices* S() const;   // (EngineContext is defined below)
+        EngineContext* m_Context;
+    };
+
+    // Sound. `source` is a .luaudio asset, an audio file (relative to the project assets) or an event name.
+    //     audio.PlayAt("Audio/Hit.luaudio", transform.GetPosition());
+    //     audio.PostEvent("Play_Footstep");            // .luaudio asset or Wwise event, on this entity
+    //     audio.SetParameter("Health", health);        // game parameter (RTPC)
+    //     audio.Play();  audio.Stop(0.5f);             // the Audio Source of this entity
+    class AudioAPI {
+    public:
+        AudioAPI() : m_Context(nullptr), m_Entity(nullptr) {}
+        AudioAPI(EngineContext* ctx, void* entity) : m_Context(ctx), m_Entity(entity) {}
+
+        // ---- Audio Source component ----
+        uint64_t Play()                         { return S() ? S()->AudioSourcePlay(m_Entity, nullptr) : 0; }
+        uint64_t PlayOnSource(const std::string& source) { return S() ? S()->AudioSourcePlay(m_Entity, source.c_str()) : 0; }
+        void Stop(float fade = -1.0f)           { if (S()) S()->AudioSourceStop(m_Entity, fade); }
+        bool IsPlaying()                        { return S() && S()->AudioSourceIsPlaying(m_Entity); }
+        void SetVolume(float v)                 { if (S()) S()->AudioSourceSetVolume(m_Entity, v); }
+        void SetPitch(float v)                  { if (S()) S()->AudioSourceSetPitch(m_Entity, v); }
+
+        // ---- Any sound ----
+        uint64_t Play2D(const std::string& source, float volume = 1.0f, float pitch = 1.0f, const std::string& bus = "") { return S() ? S()->AudioPlay(source.c_str(), nullptr, volume, pitch, -1, bus.c_str()) : 0; }
+        uint64_t PlayLoop(const std::string& source, float volume = 1.0f, const std::string& bus = "") { return S() ? S()->AudioPlay(source.c_str(), nullptr, volume, 1.0f, 1, bus.c_str()) : 0; }
+        uint64_t PlayAt(const std::string& source, const Vec3& p, float volume = 1.0f, float pitch = 1.0f, const std::string& bus = "") { const float xyz[3] = { p.x, p.y, p.z }; return S() ? S()->AudioPlay(source.c_str(), xyz, volume, pitch, -1, bus.c_str()) : 0; }
+        uint64_t PostEvent(const std::string& name) { return S() ? S()->AudioPostEvent(name.c_str(), m_Entity) : 0; }
+        void StopVoice(uint64_t voice, float fade = -1.0f) { if (S()) S()->AudioStop(voice, fade); }
+        void StopAll()                          { if (S()) S()->AudioStopAll(); }
+        void SetPaused(uint64_t voice, bool v)  { if (S()) S()->AudioSetPaused(voice, v); }
+        void SetVoiceVolume(uint64_t voice, float v) { if (S()) S()->AudioSetVolume(voice, v); }
+        void SetVoicePitch(uint64_t voice, float v) { if (S()) S()->AudioSetPitch(voice, v); }
+        void Seek(uint64_t voice, float seconds) { if (S()) S()->AudioSeek(voice, seconds); }
+        bool IsVoicePlaying(uint64_t voice)     { return S() && S()->AudioIsPlaying(voice); }
+        float GetTime(uint64_t voice)           { return S() ? S()->AudioGetTime(voice) : 0.0f; }
+        float GetDuration(uint64_t voice)       { return S() ? S()->AudioGetDuration(voice) : 0.0f; }
+
+        // ---- Game parameters, switches, states (Wwise and mixer) ----
+        void SetParameter(const std::string& name, float v) { if (S()) S()->AudioSetParameter(name.c_str(), v, nullptr); }
+        void SetEntityParameter(const std::string& name, float v) { if (S()) S()->AudioSetParameter(name.c_str(), v, m_Entity); }
+        float GetParameter(const std::string& name) { return S() ? S()->AudioGetParameter(name.c_str()) : 0.0f; }
+        void SetSwitch(const std::string& group, const std::string& v) { if (S()) S()->AudioSetSwitch(group.c_str(), v.c_str(), m_Entity); }
+        void SetState(const std::string& group, const std::string& v) { if (S()) S()->AudioSetState(group.c_str(), v.c_str()); }
+        void Trigger(const std::string& name)   { if (S()) S()->AudioTrigger(name.c_str(), m_Entity); }
+
+        // ---- Mixer ----
+        void SetBusVolume(const std::string& bus, float db) { if (S()) S()->AudioSetBusVolume(bus.c_str(), db); }
+        float GetBusVolume(const std::string& bus) { return S() ? S()->AudioGetBusVolume(bus.c_str()) : 0.0f; }
+        void SetBusMute(const std::string& bus, bool mute) { if (S()) S()->AudioSetBusMute(bus.c_str(), mute); }
+        void SetSnapshot(const std::string& name, float seconds = 0.5f) { if (S()) S()->AudioSetSnapshot(name.c_str(), seconds); }
+        bool LoadBank(const std::string& name)  { return S() && S()->AudioLoadBank(name.c_str()); }
+        void UnloadBank(const std::string& name) { if (S()) S()->AudioUnloadBank(name.c_str()); }
+
+    private:
+        const GameServices* S() const;   // (EngineContext is defined below)
+        EngineContext* m_Context;
+        void* m_Entity;
+    };
+
+    // ========================================================================
+    // CHARACTER API - character.Move(direction) every frame, character.Jump()...
+    // ========================================================================
+
+    class CharacterAPI {
+    public:
+        CharacterAPI() : m_Context(nullptr), m_Entity(nullptr) {}
+        CharacterAPI(EngineContext* ctx, void* entity) : m_Context(ctx), m_Entity(entity) {}
+
+        // Horizontal direction in the world, every frame (speed 0: the one of the component)
+        void Move(const Vec3& direction, float speed = 0.0f) { const float d[3] = { direction.x, direction.y, direction.z }; if (S()) S()->CharacterMove(m_Entity, d, speed); }
+        void Jump(float speed = 0.0f)           { if (S()) S()->CharacterJump(m_Entity, speed); }
+        bool IsGrounded()                       { return S() && S()->CharacterIsGrounded(m_Entity); }
+        Vec3 GetVelocity()                      { float v[3] = { 0, 0, 0 }; if (S()) S()->CharacterGetVelocity(m_Entity, v); return Vec3(v[0], v[1], v[2]); }
+
+    private:
+        const GameServices* S() const;   // (EngineContext is defined below)
+        EngineContext* m_Context;
+        void* m_Entity;
+    };
+
     class DebugAPI {
     public:
         DebugAPI() : m_Context(nullptr) {}
@@ -597,9 +859,55 @@ namespace Lunex {
         // === ENTITY HANDLE ===
         void* CurrentEntity;
 
-        // Reservado para expansion futura sin romper ABI
-        void* reserved[16];
+        // === SCENE ACCESS ===
+        // (These took two of the reserved slots, so the struct layout is unchanged.)
+        // Returns the first entity whose Tag matches 'name', or nullptr.
+        void* (*FindEntityByName)(const char* name);
+        // Requests a scene change. Applied at the end of the frame. Path is relative
+        // to the project's asset directory (e.g. "Scenes/Level2.lunex").
+        void (*RequestLoadScene)(const char* scenePath);
+
+        // === INSPECTOR OVERRIDES ===
+        // Fills outNumbers[4] (and outString) with the value set in the editor for 'name'.
+        // Returns false if the inspector has no override (keep the script's default).
+        bool (*GetFieldOverride)(void* entity, const char* name, int type, float* outNumbers,
+                                 char* outString, int outStringSize);
+
+        // === ANIMATION (AnimatorComponent) ===
+        void (*PlayAnimation)(void* entity, int clipIndex);   // clipIndex < 0 = keep current clip
+        void (*StopAnimation)(void* entity);
+
+        // === MATERIALS (per-entity overrides on the MaterialComponent instance) ===
+        // Float properties: "Metallic", "Roughness", "Specular", "EmissionIntensity", "NormalIntensity"
+        void (*SetMaterialColor)(void* entity, const float* rgba);
+        void (*GetMaterialColor)(void* entity, float* outRgba);
+        void (*SetMaterialFloat)(void* entity, const char* property, float value);
+        float (*GetMaterialFloat)(void* entity, const char* property);
+        void (*SetMaterialEmission)(void* entity, const float* rgb, float intensity);
+        // Node-graph materials: named Value / RGB nodes (rgba; a Value node reads [0])
+        void (*SetMaterialParameter)(void* entity, const char* name, const float* rgba);
+        void (*ResetMaterial)(void* entity);
+
+        // === PARTICLES (ParticleSystemComponent) ===
+        void (*EmitParticles)(void* entity, int count);
+        void (*SetParticlesPlaying)(void* entity, bool playing);
+        void (*SetParticleRate)(void* entity, float particlesPerSecond);
+
+        // === GAME SERVICES (UI, saves, time...) ===
+        // (Took the last reserved slot: the layout is unchanged.)
+        const GameServices* services;
     };
+
+    inline const GameServices* UIAPI::S() const { return m_Context ? m_Context->services : nullptr; }
+    inline const GameServices* AudioAPI::S() const {
+        const GameServices* s = m_Context ? m_Context->services : nullptr;
+        return s && s->Size >= sizeof(GameServices) ? s : nullptr;   // older engine: no audio
+    }
+    inline const GameServices* CharacterAPI::S() const {
+        const GameServices* s = m_Context ? m_Context->services : nullptr;
+        return s && s->Size >= sizeof(GameServices) ? s : nullptr;
+    }
+    inline const GameServices* SaveAPI::S() const { return m_Context ? m_Context->services : nullptr; }
 
     // ========================================================================
     // BASE SCRIPT CLASS - Simplified Interface
@@ -633,33 +941,52 @@ namespace Lunex {
         // Internal engine callbacks (don't override these)
         void OnLoad(EngineContext* ctx) final {
             m_Context = ctx;
+            m_Self = ctx->CurrentEntity;
 
             // Initialize helper objects
             transform = TransformAPI(ctx, ctx->CurrentEntity);
             rigidbody = Rigidbody2DAPI(ctx, ctx->CurrentEntity);
             rigidbody3d = Rigidbody3DAPI(ctx, ctx->CurrentEntity);
+            material = MaterialAPI(ctx, ctx->CurrentEntity);
+            particles = ParticlesAPI(ctx, ctx->CurrentEntity);
             input = InputAPI(ctx);
             time = TimeAPI(ctx);
             debug = DebugAPI(ctx);
+            ui = UIAPI(ctx);
+            save = SaveAPI(ctx);
+            audio = AudioAPI(ctx, ctx ? ctx->CurrentEntity : nullptr);
+            character = CharacterAPI(ctx, ctx ? ctx->CurrentEntity : nullptr);
+            scene = SceneAPI(Service<SceneService>("Lunex.Scene"));
+            world = WorldAPI(Service<WorldService>("Lunex.World"));
+            settings = SettingsAPI(Service<SettingsService>("Lunex.Settings"));
+            light = LightOf(m_Self);
+            camera = CameraOf(m_Self);
+            text = TextOf(m_Self);
+            sprite = SpriteOf(m_Self);
+            ragdoll = RagdollOf(m_Self);
 
-            // Call user Start
-            Start();
+            // Start runs at load so RegisterVar() calls are visible in the inspector.
+            // The m_Started guard makes sure it runs only once per play session
+            // (the engine calls OnLoad and OnPlayModeEnter back to back).
+            CallStart();
         }
 
         void OnUnload() final {
-            OnDestroy();
+            CallDestroy();
         }
 
-        void OnUpdate(float deltaTime) final {
+        void OnUpdate(float dt) final {
+            deltaTime = dt;
+            CallStart(); // no-op unless the script was stopped and resumed
             Update();
         }
 
         void OnPlayModeEnter() final {
-            Start();
+            CallStart();
         }
 
         void OnPlayModeExit() final {
-            OnDestroy();
+            CallDestroy();
         }
 
         std::vector<VarMetadata> GetPublicVariables() final {
@@ -671,38 +998,121 @@ namespace Lunex {
         TransformAPI transform;
         Rigidbody2DAPI rigidbody;
         Rigidbody3DAPI rigidbody3d;
+        MaterialAPI material;
+        ParticlesAPI particles;
         InputAPI input;
         TimeAPI time;
         DebugAPI debug;
+        UIAPI ui;
+        SaveAPI save;
+        AudioAPI audio;
+        CharacterAPI character;
+        SceneAPI scene;          // names, hierarchy, raycasts
+        WorldAPI world;          // sky and fog
+        SettingsAPI settings;    // any option of the project settings
+        LightAPI light;          // the components of this entity (do nothing when it has none)
+        CameraAPI camera;
+        TextAPI text;
+        SpriteAPI sprite;
+        RagdollAPI ragdoll;
+
+        // Seconds since last frame (valid inside Update)
+        float deltaTime = 0.0f;
 
         // Override these in your script
         virtual void Start() {}
         virtual void Update() {}
         virtual void OnDestroy() {}
 
+        // ---------------- Scene helpers ----------------
+
+        // Find another entity by its name (Tag). Returns nullptr if not found.
+        void* FindEntity(const std::string& name) {
+            return (m_Context && m_Context->FindEntityByName) ? m_Context->FindEntityByName(name.c_str()) : nullptr;
+        }
+
+        // Access components of any entity (e.g. one returned by FindEntity)
+        TransformAPI TransformOf(void* entity) { return TransformAPI(m_Context, entity); }
+        Rigidbody2DAPI RigidbodyOf(void* entity) { return Rigidbody2DAPI(m_Context, entity); }
+        Rigidbody3DAPI Rigidbody3DOf(void* entity) { return Rigidbody3DAPI(m_Context, entity); }
+        MaterialAPI MaterialOf(void* entity) { return MaterialAPI(m_Context, entity); }
+        ParticlesAPI ParticlesOf(void* entity) { return ParticlesAPI(m_Context, entity); }
+        LightAPI LightOf(void* entity) { return LightAPI(Service<LightService>("Lunex.Lights"), entity); }
+        CameraAPI CameraOf(void* entity) { return CameraAPI(Service<CameraService>("Lunex.Cameras"), entity); }
+        TextAPI TextOf(void* entity) { return TextAPI(Service<TextService>("Lunex.Text"), entity); }
+        SpriteAPI SpriteOf(void* entity) { return SpriteAPI(Service<SpriteService>("Lunex.Sprites"), entity); }
+        RagdollAPI RagdollOf(void* entity) { return RagdollAPI(Service<RagdollService>("Lunex.Ragdolls"), entity); }
+
+        // A table of LunexServices.h by name; null when the engine is older than this header
+        template<typename Table>
+        const Table* Service(const char* name) const {
+            const GameServices* s = m_Context ? m_Context->services : nullptr;
+            if (!s || s->Size < sizeof(GameServices) || !s->GetService) return nullptr;
+            const Table* table = static_cast<const Table*>(s->GetService(name));
+            return table && table->Size >= sizeof(Table) ? table : nullptr;
+        }
+
+        // The entity this script is attached to
+        void* Self() const { return m_Self; }
+
+        // Skeletal animation on this entity (needs an Animator + rigged Mesh Renderer)
+        void PlayAnimation(int clipIndex = -1) {
+            if (m_Context && m_Context->PlayAnimation) m_Context->PlayAnimation(m_Self, clipIndex);
+        }
+        void StopAnimation() {
+            if (m_Context && m_Context->StopAnimation) m_Context->StopAnimation(m_Self);
+        }
+
+        // Switch to another scene at the end of this frame (path relative to the asset folder)
+        void LoadScene(const std::string& scenePath) {
+            if (m_Context && m_Context->RequestLoadScene) m_Context->RequestLoadScene(scenePath.c_str());
+        }
+
+        // ---------------- Game flow ----------------
+        void SetTimeScale(float scale) { if (m_Context && m_Context->services) m_Context->services->SetTimeScale(scale); }
+        float GetTimeScale() { return m_Context && m_Context->services ? m_Context->services->GetTimeScale() : 1.0f; }
+        void Pause()    { SetTimeScale(0.0f); }
+        void Resume()   { SetTimeScale(1.0f); }
+        void QuitGame() { if (m_Context && m_Context->services) m_Context->services->QuitGame(); }
+
+        // ---------------- Mouse (first person cameras) ----------------
+        void LockMouse(bool locked = true) { if (auto* s = Services()) s->LockMouse(locked); }
+        bool IsMouseLocked()               { auto* s = Services(); return s && s->IsMouseLocked(); }
+        Vec2 GetMouseDelta()               { Vec2 d(0, 0); if (auto* s = Services()) s->GetMouseDelta(&d.x, &d.y); return d; }
+        const GameServices* Services() const {
+            const GameServices* s = m_Context ? m_Context->services : nullptr;
+            return s && s->Size >= sizeof(GameServices) ? s : nullptr;
+        }
+
+        // ---------------- Joints / cloth of an entity ----------------
+        bool IsJointBroken(void* entity = nullptr) { return m_Context && m_Context->services && m_Context->services->JointIsBroken(entity ? entity : m_Self); }
+        bool JointBroke(void* entity = nullptr)    { return m_Context && m_Context->services && m_Context->services->JointBrokeThisFrame(entity ? entity : m_Self); }
+        void BreakJoint(void* entity = nullptr)    { if (m_Context && m_Context->services) m_Context->services->BreakJoint(entity ? entity : m_Self); }
+        void SetClothWind(const Vec3& wind, void* entity = nullptr) { const float w[3] = { wind.x, wind.y, wind.z }; if (m_Context && m_Context->services) m_Context->services->SetClothWind(entity ? entity : m_Self, w); }
+
         // Variable registration helpers
         void RegisterVar(const std::string& name, float* var) {
-            m_PublicVariables.push_back(VarMetadata(name, VarType::Float, var));
+            AddVar(VarMetadata(name, VarType::Float, var));
         }
 
         void RegisterVar(const std::string& name, int* var) {
-            m_PublicVariables.push_back(VarMetadata(name, VarType::Int, var));
+            AddVar(VarMetadata(name, VarType::Int, var));
         }
 
         void RegisterVar(const std::string& name, bool* var) {
-            m_PublicVariables.push_back(VarMetadata(name, VarType::Bool, var));
+            AddVar(VarMetadata(name, VarType::Bool, var));
         }
 
         void RegisterVar(const std::string& name, Vec2* var) {
-            m_PublicVariables.push_back(VarMetadata(name, VarType::Vec2, var));
+            AddVar(VarMetadata(name, VarType::Vec2, var));
         }
 
         void RegisterVar(const std::string& name, Vec3* var) {
-            m_PublicVariables.push_back(VarMetadata(name, VarType::Vec3, var));
+            AddVar(VarMetadata(name, VarType::Vec3, var));
         }
 
         void RegisterVar(const std::string& name, std::string* var) {
-            m_PublicVariables.push_back(VarMetadata(name, VarType::String, var));
+            AddVar(VarMetadata(name, VarType::String, var));
         }
 
         // Range-constrained registration
@@ -711,19 +1121,61 @@ namespace Lunex {
             meta.HasRange = true;
             meta.MinValue = min;
             meta.MaxValue = max;
-            m_PublicVariables.push_back(meta);
+            AddVar(meta);
         }
 
         // With tooltip
         void RegisterVarTooltip(const std::string& name, float* var, const std::string& tooltip) {
             VarMetadata meta(name, VarType::Float, var);
             meta.Tooltip = tooltip;
-            m_PublicVariables.push_back(meta);
+            AddVar(meta);
         }
 
     private:
+        void CallStart() {
+            if (m_Started) return;
+            m_Started = true;
+            Start();
+        }
+
+        void CallDestroy() {
+            if (!m_Started) return;
+            m_Started = false;
+            OnDestroy();
+        }
+
+        // Re-registering a name (Start runs again on every Play) replaces the entry
+        void AddVar(const VarMetadata& meta) {
+            ApplyInspectorOverride(meta);
+            for (auto& existing : m_PublicVariables) {
+                if (existing.Name == meta.Name) { existing = meta; return; }
+            }
+            m_PublicVariables.push_back(meta);
+        }
+
+        // Value edited in the inspector wins over the default in code (applied at registration,
+        // so the rest of Start() already sees it)
+        void ApplyInspectorOverride(const VarMetadata& meta) {
+            if (!m_Context || !m_Context->GetFieldOverride || !meta.DataPtr || !m_Self) return;
+            float n[4] = { 0, 0, 0, 0 };
+            char text[512] = { 0 };
+            if (!m_Context->GetFieldOverride(m_Self, meta.Name.c_str(), static_cast<int>(meta.Type), n, text, sizeof(text)))
+                return;
+            switch (meta.Type) {
+                case VarType::Float:  *static_cast<float*>(meta.DataPtr) = n[0]; break;
+                case VarType::Int:    *static_cast<int*>(meta.DataPtr) = static_cast<int>(n[0]); break;
+                case VarType::Bool:   *static_cast<bool*>(meta.DataPtr) = n[0] != 0.0f; break;
+                case VarType::Vec2:   *static_cast<Vec2*>(meta.DataPtr) = Vec2(n[0], n[1]); break;
+                case VarType::Vec3:   *static_cast<Vec3*>(meta.DataPtr) = Vec3(n[0], n[1], n[2]); break;
+                case VarType::String: *static_cast<std::string*>(meta.DataPtr) = text; break;
+            }
+        }
+
+        void* m_Self = nullptr;
+
         EngineContext* m_Context = nullptr;
         std::vector<VarMetadata> m_PublicVariables;
+        bool m_Started = false;
     };
 
 } // namespace Lunex
@@ -735,3 +1187,25 @@ extern "C"
     LUNEX_API Lunex::IScriptModule* Lunex_CreateModule();
     LUNEX_API void Lunex_DestroyModule(Lunex::IScriptModule* module);
 }
+
+// ============================================================================
+// SCRIPT REGISTRATION
+// ============================================================================
+// Put this once at the end of a script file instead of writing the three
+// exported functions by hand:
+//
+//     class PlayerController : public Lunex::Script { ... };
+//     LUNEX_REGISTER_SCRIPT(PlayerController)
+//
+#define LUNEX_REGISTER_SCRIPT(ClassName)                                              \
+    extern "C" {                                                                      \
+        LUNEX_API uint32_t Lunex_GetScriptingAPIVersion() {                           \
+            return Lunex::SCRIPTING_API_VERSION;                                      \
+        }                                                                             \
+        LUNEX_API Lunex::IScriptModule* Lunex_CreateModule() {                        \
+            return new ClassName();                                                   \
+        }                                                                             \
+        LUNEX_API void Lunex_DestroyModule(Lunex::IScriptModule* module) {            \
+            delete module;                                                            \
+        }                                                                             \
+    }

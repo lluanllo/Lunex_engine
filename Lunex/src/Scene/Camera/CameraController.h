@@ -4,7 +4,6 @@
  * @file CameraController.h
  * @brief Base class for camera controllers
  * 
- * AAA Architecture:
  * - Controllers handle INPUT and update camera state
  * - Decoupled from camera data itself
  * - Multiple controller types: Orbit, Fly, Follow, Rail, etc.

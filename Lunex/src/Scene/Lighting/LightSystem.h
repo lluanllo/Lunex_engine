@@ -4,7 +4,6 @@
  * @file LightSystem.h
  * @brief Lighting system for managing scene lights
  * 
- * AAA Architecture: LightSystem lives in Scene/Lighting/
  * Aggregates lights, performs culling, generates GPU buffers.
  * Synchronizes "Sun" directional lights with the SkyboxRenderer.
  */
@@ -29,9 +28,11 @@ namespace Lunex {
 	 */
 	struct LightEntry {
 		UUID EntityID;
+		uint32_t EntityHandle = 0xFFFFFFFFu;   // registry handle of the owner (its own mesh does not shadow the light)
 		LightProperties Properties;
 		glm::vec3 WorldPosition;
 		glm::vec3 WorldDirection;
+		bool UniformEmission = false;   // emissive mesh that gives the same light everywhere
 		bool IsActive = true;
 		bool IsVisible = true;  // After culling
 	};
@@ -69,6 +70,12 @@ namespace Lunex {
 		 */
 		void ClearLights();
 		
+		// Emissive meshes as area lights (strongest first; at most kMaxEmissiveLights). The strongest
+		// PostProcessConfig::EmissiveShadows cast shadows (the Vulkan renderer chooses its own per view).
+		// Entities that also have a LightComponent are skipped: that light is the authored version.
+		static void CollectEmissive(Scene* scene, std::vector<LightEntry>& out);
+		static constexpr uint32_t kMaxEmissiveLights = 48;
+
 		// ========== CULLING ==========
 		
 		/**

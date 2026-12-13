@@ -1,0 +1,187 @@
+#include "stpch.h"
+#include "VulkanPathTracer.h"
+
+#include "Renderer/Vulkan/PathTracer/Stages/TraceStages.h"
+#include "Renderer/PostProcess/PostProcessRenderer.h"
+#include "Log/Log.h"
+
+// The path tracer lives in Renderer/Vulkan/PathTracer: its state (TracerState, one collaborator per
+// concern) and the stages of a frame (Stages/TraceStages.h, in frame order). This facade starts it
+// and orders the frame.
+
+namespace Lunex {
+
+	using namespace PathTrace;
+
+	struct VulkanPathTracer::Impl : TracerState {};
+
+	VulkanPathTracer& VulkanPathTracer::Get() { static VulkanPathTracer& p = *new VulkanPathTracer(); return p; }
+
+	bool VulkanPathTracer::IsSupported() { return VulkanContext::IsActive() && VulkanContext::Get().HasRayTracing(); }
+
+	// ============================================================================
+	// SETUP
+	// ============================================================================
+
+	bool VulkanPathTracer::Prepare() {
+		if (!IsSupported()) return false;
+		if (!m) {
+			m = new Impl();
+			if (!m->Init()) { m->Failed = true; LNX_LOG_ERROR("The path tracer could not start"); }
+			else VulkanContext::Get().AddShutdownCallback([this] { Shutdown(); });
+		}
+		if (m->Failed || m->Materials.HasFailed()) return false;
+		const PathTracerConfig& c = PostProcessRenderer::GetConfig().PathTracer;
+		m->Materials.Want(!c.InvocationReorder || !VulkanContext::Get().HasInvocationReorder() ? 0 : 1, c.CountRays);
+		// New pipeline: new shader binding tables, the arms are measured again and every view starts again
+		if (m->Materials.Adopt()) {
+			for (ReorderGovernor& g : m->Governors) g.Restart(0);
+			m->InvalidateViews();
+		}
+		return m->Materials.CanDraw();
+	}
+
+	bool VulkanPathTracer::IsStarting() const {
+		return m && !m->Failed && !m->Materials.HasFailed() && !m->Materials.CanDraw();
+	}
+
+	void VulkanPathTracer::FinishCaptures(bool wait) {
+		if (m) m->Captures.Finish(wait);
+	}
+
+	void VulkanPathTracer::Shutdown() {
+		FinishCaptures(true);
+		if (m) m->Materials.Stop();
+	}
+
+	void VulkanPathTracer::SetEnvironment(uint32_t w, uint32_t h, const std::vector<float>& lum) {
+		if (!m || m->Failed) return;
+		m->InvalidateViews();
+		m->Environment.Set(w, h, lum);
+		m->InvalidateViews();
+	}
+
+	// ============================================================================
+	// VIEWS
+	// ============================================================================
+
+	VulkanTexture2D* VulkanPathTracer::GetColor(uint32_t view) { return m && view < kMaxViews ? m->Views[view].Images[Out].get() : nullptr; }
+	VulkanTexture2D* VulkanPathTracer::GetAux(uint32_t view) { return m && view < kMaxViews ? m->Views[view].Images[Aux].get() : nullptr; }
+	glm::vec2 VulkanPathTracer::GetTracedSize(uint32_t view) const { return m && view < kMaxViews ? glm::vec2(m->Views[view].TracedW, m->Views[view].TracedH) : glm::vec2(1.0f); }
+	bool VulkanPathTracer::LensResolved(uint32_t view) const { return m && view < kMaxViews && m->Views[view].LensResolved; }
+
+	void VulkanPathTracer::ResetAll() {
+		if (!m) return;
+		for (TraceView& v : m->Views) {
+			v.ResetHistory();
+			v.StillFrames = 0;
+			v.FrameIndex = 0;
+		}
+		m->Cache.Reset();
+	}
+
+	void VulkanPathTracer::ResetView(uint32_t view) {
+		if (m && view < kMaxViews) m->Views[view].ResetHistory();
+	}
+
+	// ============================================================================
+	// FRAME
+	// ============================================================================
+
+	bool VulkanPathTracer::Render(VkCommandBuffer cmd, const PathTraceInput& in) {
+		if (!m || m->Failed || !m->Materials.CanDraw() || in.View >= kMaxViews || !in.Items) return false;
+		TracerState& r = *m;
+		TraceView& v = r.Views[in.View];
+		FrameContext fc{ cmd, r, v, v.Slots[VulkanContext::Get().GetFrameIndex()], in, PostProcessRenderer::GetConfig().PathTracer, m_Stats };
+		fc.Sets[0] = fc.Slot.Set;
+		fc.Sets[1] = r.Textures.GetSet();
+		r.Tick++;
+		FinishCaptures(false);
+		r.Structures.BeginFrame(r.Tick);
+
+		Stages::ReadPreviousFrame(fc);
+		Stages::BeginTimestamps(fc);
+		FramePlan plan = Stages::StartPlan(fc);
+
+		// ---- The scene as the rays see it ----
+		SceneInstances scene = Stages::GatherInstances(fc, Stages::SkinMeshes(fc), plan);
+		Stages::BuildLights(fc, scene);
+		Stages::BuildStructures(fc, scene);
+
+		// ---- What this frame does ----
+		Stages::PlanFrame(fc, scene, plan);
+		GPUFrame frame = Stages::MakeFrameData(fc, scene, plan);
+		CausticPlan caustics = Stages::PlanCaustics(fc, scene, plan, frame);
+		Stages::UploadFrame(fc, scene, frame, caustics);
+		PrepareMicromapBake(scene.Bake, !plan.Done);
+		Stages::WriteDescriptors(fc, scene.Bake);
+
+		// ---- Trace, filter ----
+		Stages::TracePaths(fc, scene, plan, frame, caustics);
+		Stages::CopyFeedback(fc, plan);
+		const float blend = Stages::FilterImage(fc, plan, frame);
+		Stages::TraversalProbes(fc, plan);
+		if (!m_Capture.empty() && fc.IsMainView()) {
+			r.Captures.Capture(cmd, *v.Images[Out], in.Width, in.Height, m_Capture);
+			m_Capture.clear();
+		}
+		Stages::FinishFrame(fc, scene, plan, frame, blend);
+		return true;
+	}
+
+	CausticMap VulkanPathTracer::ReserveRasterCaustics() {
+		if (!m || m->Failed) return {};
+		CausticPhotons& c = m->Caustics;
+		c.Reserve(Stages::CausticPhotonBudget(PostProcessRenderer::GetConfig().PathTracer));
+		return { c.GetHeads().Handle, c.GetPhotons().Handle, c.GetParams().Handle };
+	}
+
+	bool VulkanPathTracer::TraceRasterLight(VkCommandBuffer cmd, const PathTraceInput& in, const RasterLightRequest& request) {
+		const ProbeTraceRequest& probes = request.Probes;
+		const bool probing = probes.Points && probes.Rays && probes.PointCount > 0;
+		if (!m || m->Failed || !m->Materials.CanDraw() || !in.Items || (!probing && !request.Caustics)) return false;
+		TracerState& r = *m;
+		TraceView& v = r.ProbeView;
+		// Its own view: a pixel, no lens, nothing of the main view's statistics
+		const float pixel = 2.0f / (std::abs(in.Projection[1][1]) * static_cast<float>(std::max(in.Height, 1u)));
+		PathTraceInput probe = in;
+		probe.View = kMaxViews;
+		probe.Width = probe.Height = 1;
+		probe.LensRadius = 0.0f;
+		Statistics stats;
+		FrameContext fc{ cmd, r, v, v.Slots[VulkanContext::Get().GetFrameIndex()], probe, PostProcessRenderer::GetConfig().PathTracer, stats };
+		fc.Sets[0] = fc.Slot.Set;
+		fc.Sets[1] = r.Textures.GetSet();
+		fc.ProbePoints = probes.Points;
+		fc.ProbeRays = probes.Rays;
+		r.Tick++;
+		r.Structures.BeginFrame(r.Tick);
+		Stages::ReadPreviousFrame(fc);   // the casters the probes' paths found
+
+		FramePlan plan = Stages::StartPlan(fc);
+		plan.Caustics = request.Caustics && fc.IsPerspective();
+		SceneInstances scene = Stages::GatherInstances(fc, Stages::SkinMeshes(fc), plan);
+		Stages::BuildLights(fc, scene);
+		Stages::BuildStructures(fc, scene);
+		GPUFrame frame = Stages::MakeFrameData(fc, scene, plan);
+		frame.PixelCone = glm::vec4(0.0f, pixel, 0.0f, 0.0f);   // the raster's pixels: the photon radius
+		CausticPlan caustics = Stages::PlanCaustics(fc, scene, plan, frame);
+		// The raster sees one frame of photons (the tracer accumulates them): wider gathers, about 9 times the photons each
+		constexpr float kRasterCausticSpread = 3.0f;
+		frame.Caustic.x *= kRasterCausticSpread;
+		frame.Caustic.y /= kRasterCausticSpread;
+		// The same photons every frame (their sequence follows the frame): still caustics, that change only with the scene
+		frame.Accum.x = 0;
+		frame.Counts.w = 0;
+		Stages::UploadFrame(fc, scene, frame, caustics);
+		Stages::WriteDescriptors(fc, scene.Bake);
+		// The photon map holds while the light, the casters and the radius (a twentieth either way) stay
+		uint64_t photonKey = Hash(Stages::LightingState(fc, scene), caustics.Photons);
+		for (const GPUCausticPair& pair : caustics.Pairs) photonKey = Hash(Hash(photonKey, pair.Sphere), pair.Ids);
+		photonKey = Hash(photonKey, static_cast<int>(std::floor(std::log(std::max(frame.Caustic.x, 1e-6f)) * 20.0f)));
+		Stages::TraceRasterLight(fc, scene, plan, frame, caustics, photonKey, probing ? probes.RaysPerPoint : 0, probing ? probes.PointCount : 0);
+		r.Purge();
+		return true;
+	}
+
+}

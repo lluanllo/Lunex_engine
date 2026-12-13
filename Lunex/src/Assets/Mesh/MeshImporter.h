@@ -2,93 +2,38 @@
 
 /**
  * @file MeshImporter.h
- * @brief Mesh import utilities
- * 
- * Part of the Unified Assets System
+ * @brief Model files (.fbx, .gltf, .obj...) become mesh assets (.lumesh): a reference to the file
+ * and the settings it is loaded with.
  */
 
 #include "MeshAsset.h"
 
 #include <filesystem>
-#include <functional>
+#include <string>
+#include <vector>
 
 namespace Lunex {
 
-	// ============================================================================
-	// MESH IMPORT RESULT
-	// ============================================================================
 	struct MeshImportResult {
 		bool Success = false;
 		std::string ErrorMessage;
 		Ref<MeshAsset> Asset;
 		std::filesystem::path OutputPath;
+		bool Replaced = false;   // an asset was there already: it keeps its ID
 	};
 
-	// ============================================================================
-	// MESH IMPORTER
-	// ============================================================================
 	class MeshImporter {
 	public:
-		// Supported source file formats
 		static bool IsSupported(const std::filesystem::path& path);
 		static std::vector<std::string> GetSupportedExtensions();
-		
-		// Import
-		static MeshImportResult Import(
-			const std::filesystem::path& sourcePath,
-			const std::filesystem::path& outputDir = "",
-			const MeshImportSettings& settings = MeshImportSettings()
-		);
-		
-		static MeshImportResult ImportAs(
-			const std::filesystem::path& sourcePath,
-			const std::string& assetName,
-			const std::filesystem::path& outputDir,
-			const MeshImportSettings& settings = MeshImportSettings()
-		);
-		
-		// Batch import
-		using ProgressCallback = std::function<void(const std::string& currentFile, int current, int total)>;
-		
-		static std::vector<MeshImportResult> ImportBatch(
-			const std::vector<std::filesystem::path>& sourcePaths,
-			const std::filesystem::path& outputDir,
-			const MeshImportSettings& settings = MeshImportSettings(),
-			ProgressCallback progressCallback = nullptr
-		);
-		
-		static std::vector<MeshImportResult> ImportDirectory(
-			const std::filesystem::path& sourceDir,
-			const std::filesystem::path& outputDir,
-			bool recursive = false,
-			const MeshImportSettings& settings = MeshImportSettings(),
-			ProgressCallback progressCallback = nullptr
-		);
-		
-		// Reimport
-		static bool Reimport(Ref<MeshAsset> asset);
-		static bool Reimport(Ref<MeshAsset> asset, const MeshImportSettings& settings);
-		
-		// Validation
-		static bool Validate(const std::filesystem::path& sourcePath, std::string& outError);
-		
-		struct ModelInfo {
-			uint32_t MeshCount = 0;
-			uint32_t TotalVertices = 0;
-			uint32_t TotalTriangles = 0;
-			std::vector<std::string> MaterialNames;
-			bool HasAnimations = false;
-			bool HasBones = false;
-		};
-		
-		static ModelInfo GetModelInfo(const std::filesystem::path& sourcePath);
-		
-	private:
-		static std::filesystem::path GenerateOutputPath(
-			const std::filesystem::path& sourcePath,
-			const std::filesystem::path& outputDir,
-			const std::string& customName = ""
-		);
+
+		// `sourcePath` as the mesh asset `outputPath` (.lumesh). An asset already there is replaced and
+		// keeps its ID, so the scenes that use it get the new import
+		static MeshImportResult Import(const std::filesystem::path& sourcePath, const std::filesystem::path& outputPath,
+			const MeshImportSettings& settings = MeshImportSettings());
+
+		// Next to the model when it is inside the assets folder, in <assets>/Meshes otherwise
+		static std::filesystem::path DefaultOutputPath(const std::filesystem::path& sourcePath, const std::filesystem::path& assetDirectory);
 	};
 
 }

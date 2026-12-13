@@ -1,0 +1,165 @@
+// Ray generation:
+// Diffuse light of emissive meshes and the sky at the visible surfaces: ReSTIR (Bitterli et al. 2020).
+// Few candidates per pixel; the good ones pass from frame to frame and from pixel to pixel
+// Compiled with: PT_TRACE, REORDER (with reordering), PT_COUNT (ray counters)
+
+#include "../lib/transport.glsl"
+
+struct Res { uint Sel; uint Prim; uint UV; float W; };   // sky (bit 31) | confidence << 24 | instance; point of the triangle or direction
+layout(set = 0, binding = 18, scalar) buffer ReservoirB { Res RS[]; };
+const uint RES_SKY = 0x80000000u;
+const float MAX_M = 20.0;
+uint gH;
+float rnd() { gH = hashU(gH + 0x9e3779b9u); return float(gH >> 8) / 16777216.0; }
+uint resAt(ivec2 p, int half_) { return (uint(half_) * uint(F.Size.y) + uint(p.y)) * uint(F.Size.x) + uint(p.x); }
+float resM(Res r) { return float((r.Sel >> 24) & 127u); }
+uint resSel(Res r, float M) { return (r.Sel & 0x80FFFFFFu) | (uint(M + 0.5) << 24); }
+// Light a sample sends here without shadows (geometry and cosine in), its luminance is the target
+vec3 target(Res r, vec3 P, vec3 N, out vec3 d, out float dist) {
+	dist = 1e7;
+	if ((r.Sel & RES_SKY) != 0u) {
+		d = unpackDir(r.UV);
+		return envSky(d, 0.0) * max(dot(N, d), 0.0);
+	}
+	Instance o = I[r.Sel & 0xFFFFFFu];
+	d = N;
+	if (o.Light < 0) return vec3(0.0);
+	EmissiveLight el = EL[o.Light];
+	if (r.Prim >= el.Triangles) return vec3(0.0);
+	vec3 p0, p1, p2;
+	emissiveTriangle(o, int(r.Prim), p0, p1, p2);
+	vec2 b = unpackUnorm2x16(r.UV);
+	vec3 n = normalize(cross(p1 - p0, p2 - p0)), v = p0 * (1.0 - b.x - b.y) + p1 * b.x + p2 * b.y - P;
+	float d2 = max(dot(v, v), 1e-8);
+	dist = sqrt(d2);
+	d = v / dist;
+	return (el.Uniform > 0.5 ? el.Color : vec3(el.Radiance)) * (F.Params.w * max(dot(N, d), 0.0) * abs(dot(n, d)) / d2);
+}
+struct Pool { Res r; float p; float sum; float M; };
+void add(inout Pool o, Res r, float p, float w, float M) {
+	o.M += M;
+	if (w <= 0.0 || isnan(w) || isinf(w)) return;
+	o.sum += w;
+	if (rnd() * o.sum < w) { o.r = r; o.p = p; }
+}
+float weightOf(Pool o) { return o.p > 0.0 && o.M > 0.0 ? o.sum / (o.M * o.p) : 0.0; }
+bool similar(ivec2 q, vec4 guide, vec3 N, vec3 was) {
+	if (any(lessThan(q, ivec2(0))) || any(greaterThanEqual(q, ivec2(F.Size.xy)))) return false;
+	vec4 g = imageLoad(uImg[IMG_GUIDE0 + 1 - (F.Counts.w & 1)], q);
+	if (g.w != guide.w || dot(guideNormal(g), N) < 0.9) return false;
+	vec3 p = F.PrevCamPos.xyz + prevPixelRay(vec2(q) + 0.5) * g.z;
+	return abs(dot(p - was, guideNormal(g))) < max(0.01 * g.z, 0.01);
+}
+// (O is a little above P: the ray to the same point of the light is another one)
+vec3 visibleLight(vec3 O, vec3 P, vec3 N, vec3 d, float dist) {
+	if (dist > 1e6) return visibility(O, N, d, dist);
+	vec3 v = P + d * dist - O;
+	float l = length(v);
+	return visibility(O, N, v / max(l, 1e-6), max(l * 0.9995 - 1e-4, 0.0));
+}
+void main() {
+	ivec2 px = ivec2(gl_LaunchIDEXT.xy);
+	int cur = F.Counts.w & 1;
+	uint at = resAt(px, cur);
+	float kd = imageLoad(uImg[IMG_DALB], px).a;
+	if (kd <= 0.0) { RS[at] = Res(0u, 0u, 0u, 0.0); return; }
+	vec4 guide = imageLoad(uImg[IMG_GUIDE0 + cur], px);
+	vec3 N = guideNormal(guide), P = F.CamPos.xyz + pixelRay(vec2(px) + 0.5 + F.Jitter.xy) * guide.z;
+	vec3 O = P + N * max(guide.z * 3e-4, 2e-4);
+	gPixelSeed = hashU(uint(px.x) + uint(px.y) * 65537u + 0x2545F491u);
+	gIndex = uint(F.Accum.x);
+	gDim = 0u;
+	gH = hashCombine(gPixelSeed, uint(F.Accum.x));
+
+	// ---- New candidates ----
+	bool hasE = F.Counts.y > 0 && (F.Quality.z & FLAG_NO_EMISSIVE_LIGHT) == 0, hasS = F.EnvDist.z > 0.0;
+	Pool now = Pool(Res(0u, 0u, 0u, 0.0), 0.0, 0.0, 0.0);
+	const int CANDIDATES = 4;
+	float offset = rnd();
+	vec3 d, dNow = N;
+	float dist, distNow = 0.0;
+	if (hasE) for (int i = 0; i < CANDIDATES; i++) {
+		float x = fract((float(i) + offset) / float(CANDIDATES)), y = rnd(), z = rnd(), w = rnd();
+		int lo = 0, hi = F.Counts.y - 1;
+		while (lo < hi) { int mid = (lo + hi) >> 1; if (EL[mid].Cdf < x) lo = mid + 1; else hi = mid; }
+		EmissiveLight el = EL[lo];
+		Instance o = I[el.Instance];
+		int tl = 0, th = int(el.Triangles) - 1;
+		while (tl < th) { int mid = (tl + th) >> 1; if (o.Cdf.c[mid] < y) tl = mid + 1; else th = mid; }
+		float tri = o.Cdf.c[tl] - (tl > 0 ? o.Cdf.c[tl - 1] : 0.0);
+		vec3 p0, p1, p2;
+		emissiveTriangle(o, tl, p0, p1, p2);
+		float area = 0.5 * length(cross(p1 - p0, p2 - p0)), r = sqrt(z);
+		Res c = Res(uint(el.Instance), uint(tl), packUnorm2x16(vec2(r * (1.0 - w), r * w)), 0.0);
+		float p = luma(target(c, P, N, d, dist));
+		add(now, c, p, p * area / max(el.Prob * tri * float(CANDIDATES), 1e-12), 0.0);
+	}
+	if (hasS) for (int i = 0; i < CANDIDATES; i++) {
+		float x = fract((float(i) + offset) / float(CANDIDATES)), y = rnd(), z = rnd(), w = rnd(), pdf;
+		vec3 e = envSample(vec2(x, y), vec2(z, w), pdf);
+		Res c = Res(RES_SKY, 0u, packDir(e), 0.0);
+		float p = luma(target(c, P, N, d, dist));
+		if (pdf > 0.0) add(now, c, p, p / (pdf * float(CANDIDATES)), 0.0);
+	}
+	now.M = 1.0;
+	vec3 visNow = vec3(0.0);
+	float W = weightOf(now);
+	if (W > 0.0) {
+		target(now.r, P, N, dNow, distNow);
+		visNow = visibleLight(O, P, N, dNow, distNow);
+		if (max3(visNow) <= 0.0) W = 0.0;
+	}
+	Pool o = Pool(now.r, now.p, W * now.p, 1.0);
+	bool fresh = true;
+
+	// ---- The last frame: here, and around ----
+	vec4 motion = imageLoad(uImg[IMG_MOTION], px);
+	vec2 uv = (vec2(px) + 0.5) * F.Size.zw + motion.xy;
+	ivec2 back = ivec2(floor(uv * F.Size.xy));
+	vec3 was = F.PrevCamPos.xyz + prevPixelRay(uv * F.Size.xy) * motion.z;
+	bool known = F.Caustic2.y > 0.5;
+	if (known && similar(back, guide, N, was)) {
+		Res r = RS[resAt(back, 1 - cur)];
+		float M = min(resM(r), MAX_M), p = r.W > 0.0 ? luma(target(r, P, N, d, dist)) : 0.0;
+		uint before = o.r.Sel ^ o.r.UV;
+		float s = o.sum;
+		add(o, r, p, p * r.W * M, M);
+		if (o.sum > s && (o.r.Sel ^ o.r.UV) != before) fresh = false;
+	}
+	Res keep = o.r;
+	float keepW = weightOf(o), keepM = o.M;
+	bool kept = true;
+	// (only where there is little history: neighbours see other things)
+	if (known && o.M < 8.0) for (int i = 0; i < 3; i++) {
+		float a = rnd() * 6.2831853, rad = sqrt(rnd()) * 24.0 * F.Size.y / 1080.0 + 1.0;
+		ivec2 q = back + ivec2(round(vec2(cos(a), sin(a)) * rad));
+		if (!similar(q, guide, N, was)) continue;
+		Res r = RS[resAt(q, 1 - cur)];
+		float M = min(resM(r), MAX_M), p = r.W > 0.0 ? luma(target(r, P, N, d, dist)) : 0.0;
+		uint before = o.r.Sel ^ o.r.UV ^ o.r.Prim;
+		add(o, r, p, p * r.W * M, M);
+		if ((o.r.Sel ^ o.r.UV ^ o.r.Prim) != before) { fresh = false; kept = false; }
+	}
+
+	// ---- Light of the chosen one ----
+	W = weightOf(o);
+	vec3 E = vec3(0.0);
+	if (W > 0.0) {
+		vec3 Le = target(o.r, P, N, d, dist);
+		vec3 vis = fresh ? visNow : visibleLight(O, P, N, d, dist);
+		if (max3(vis) > 0.0) {
+			if ((o.r.Sel & RES_SKY) == 0u) {
+				EmissiveLight el = EL[I[o.r.Sel & 0xFFFFFFu].Light];
+				if (el.Uniform < 0.5) {
+					query.inst = int(o.r.Sel & 0xFFFFFFu); query.prim = int(o.r.Prim); query.bary = unpackUnorm2x16(o.r.UV); query.cone = 0.01; query.from = P; query.value = vec3(0.0);
+					executeCallableEXT(I[query.inst].Group, 2);
+					Le *= query.value / max(el.Radiance, 1e-6);
+				}
+			}
+			E = Le * vis * (W * kd / PI);
+		}
+		else if (kept && !fresh) { keepW = 0.0; keepM = 1.0; }   // something is in the way now
+	}
+	RS[at] = Res(resSel(keep, min(keepM, MAX_M)), keep.Prim, keep.UV, keepW);
+	imageStore(uImg[IMG_DIFF], px, imageLoad(uImg[IMG_DIFF], px) + vec4(safe(E), 0.0));
+}

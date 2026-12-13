@@ -1,0 +1,97 @@
+#include "stpch.h"
+#include "ProjectController.h"
+
+#include "Editor/Scene/SceneSession.h"
+#include "Project/Project.h"
+#include "Project/ProjectManager.h"
+#include "Renderer/Pipeline/RenderPipeline.h"
+#include "Utils/PlatformUtils.h"
+
+namespace Lunex {
+
+	namespace {
+		constexpr const char* kProjectFilter = "Lunex Project (*.lunex)\0*.lunex\0";
+	}
+
+	bool ProjectController::Create(const std::string& name, const std::filesystem::path& location) {
+		const std::filesystem::path projectFile = location / name / "project.lunex";
+
+		Ref<Project> project = ProjectManager::New();
+		project->SetName(name);
+		auto& config = project->GetConfig();
+		config.AssetDirectory = "Assets";
+		config.Width = 1920;
+		config.Height = 1080;
+		config.VSync = true;
+		config.StartScene = "Scenes/SampleScene.lunex";
+
+		// Saving creates the folders and the default scene
+		if (!ProjectManager::SaveActive(projectFile)) {
+			LNX_LOG_ERROR("Failed to create project");
+			Report("Failed to create project: " + name, true);
+			return false;
+		}
+		if (OnLoaded) OnLoaded(project);
+		Report("Project created: " + name);
+		LNX_LOG_INFO("Project created successfully at: {0}", projectFile.parent_path().string());
+		return true;
+	}
+
+	bool ProjectController::Open(const std::filesystem::path& projectFile) {
+		m_Scenes.Stop();
+		if (projectFile.extension().string() != ".lunex") {
+			LNX_LOG_WARN("Could not load {0} - not a project file", projectFile.filename().string());
+			Report("Failed to open project: Not a .lunex file", true);
+			return false;
+		}
+		Ref<Project> project = ProjectManager::Load(projectFile);
+		if (!project) {
+			Report("Failed to load project: " + projectFile.string(), true);
+			return false;
+		}
+		RenderPipelineRegistry::SetRequested(RenderEngineFromString(project->GetConfig().RenderEngine));
+		if (OnLoaded) OnLoaded(project);
+		Report("Project opened: " + project->GetName());
+		return true;
+	}
+
+	void ProjectController::OpenWithDialog() {
+		const std::string path = FileDialogs::OpenFile(kProjectFilter);
+		if (!path.empty()) Open(path);
+	}
+
+	void ProjectController::Save() {
+		auto project = ProjectManager::GetActiveProject();
+		if (!project) {
+			LNX_LOG_ERROR("No active project!");
+			Report("No active project to save", true);
+			return;
+		}
+		if (project->GetProjectPath().empty()) {
+			SaveAs();
+			return;
+		}
+		if (!m_Scenes.Path().empty()) m_Scenes.Save();
+		if (ProjectManager::SaveActive(project->GetProjectPath())) Report("Project saved: " + project->GetName());
+		else Report("Failed to save project", true);
+	}
+
+	void ProjectController::SaveAs() {
+		auto project = ProjectManager::GetActiveProject();
+		if (!project) {
+			LNX_LOG_ERROR("No active project!");
+			return;
+		}
+		const std::string chosen = FileDialogs::SaveFile(kProjectFilter);
+		if (chosen.empty()) return;
+
+		std::filesystem::path path(chosen);
+		if (path.extension() != ".lunex") path += ".lunex";
+		project->SetName(path.stem().string());
+		project->GetConfig().AssetDirectory = "Assets";   // next to the project file
+
+		if (ProjectManager::SaveActive(path)) Report("Project saved as: " + path.string());
+		else Report("Failed to save project", true);
+	}
+
+}

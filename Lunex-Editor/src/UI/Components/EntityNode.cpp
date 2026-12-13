@@ -53,7 +53,7 @@ namespace Lunex::UI {
 		// Drag source
 		if (ImGui::BeginDragDropSource(ImGuiDragDropFlags_SourceAllowNullID)) {
 			SetEntityPayload(entityID);
-			ImGui::Text("?? %s", label.c_str());
+			ImGui::Text("%s", label.c_str());
 			result.dragStarted = true;
 			ImGui::EndDragDropSource();
 		}

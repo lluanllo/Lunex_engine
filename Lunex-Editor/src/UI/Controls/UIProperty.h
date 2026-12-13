@@ -34,6 +34,8 @@ namespace Lunex::UI {
 	 * @brief Property row with label and control
 	 */
 	void BeginPropertyRow(const std::string& label, const char* tooltip = nullptr);
+	// Blender-style rows: labels right-aligned in the left 40% (used by the Settings panel)
+	void SetPropertySplitLayout(bool enabled);
 	void EndPropertyRow();
 	
 	/**
@@ -42,6 +44,10 @@ namespace Lunex::UI {
 	bool PropertyFloat(const std::string& label, float& value,
 					   float speed = 0.1f, float min = 0.0f, float max = 0.0f,
 					   const char* tooltip = nullptr);
+	
+	bool PropertyInt(const std::string& label, int& value,
+					 float speed = 0.1f, int min = 0, int max = 0,
+					 const char* tooltip = nullptr);
 	
 	bool PropertySlider(const std::string& label, float& value,
 						float min, float max, const char* format = "%.2f",

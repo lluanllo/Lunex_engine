@@ -17,26 +17,6 @@ namespace Lunex {
 		std::string ActionName;
 	};
 	
-	/**
-	 * OutlinePreferencesConfig - Stores outline & collider visual settings
-	 */
-	struct OutlinePreferencesConfig {
-		// Selection Outline
-		glm::vec4 OutlineColor       = glm::vec4(1.0f, 0.5f, 0.0f, 1.0f);
-		int       OutlineKernelSize  = 3;
-		float     OutlineHardness    = 0.75f;
-		float     OutlineInsideAlpha = 0.0f;
-		bool      ShowBehindObjects  = true;
-		
-		// Collider Appearance
-		glm::vec4 Collider2DColor    = glm::vec4(1.0f, 0.0f, 0.0f, 1.0f);
-		glm::vec4 Collider3DColor    = glm::vec4(0.0f, 1.0f, 0.0f, 1.0f);
-		float     ColliderLineWidth  = 4.0f;
-		
-		// Gizmo Appearance (frustums, light gizmos, etc.)
-		float     GizmoLineWidth     = 1.5f;
-	};
-	
 	struct ProjectConfig {
 		std::string Name = "Untitled";
 		
@@ -48,12 +28,12 @@ namespace Lunex {
 		uint32_t Width = 1280;
 		uint32_t Height = 720;
 		bool VSync = true;
+		std::string RenderEngine = "Rasterizer";   // see Renderer/Pipeline/RenderPipeline.h
 		
 		// ? Input Bindings
 		std::vector<InputBindingEntry> InputBindings;
 		
-		// ? Outline & Collider Preferences
-		OutlinePreferencesConfig OutlinePreferences;
+		// Render, physics and editor options: sections of Settings/ProjectSettings.h
 		
 		// Serialization version
 		uint32_t Version = 1;
@@ -88,6 +68,13 @@ namespace Lunex {
 		}
 		
 		static Ref<Project> GetActive() { return s_ActiveProject; }
+
+		// A path stored in a scene or asset (relative to the active project's assets) on disk;
+		// absolute paths, or any path without a project, as they are
+		static std::filesystem::path ResolveAssetPath(const std::filesystem::path& stored) {
+			if (stored.is_relative() && !stored.empty() && s_ActiveProject) return s_ActiveProject->GetAssetDirectory() / stored;
+			return stored;
+		}
 		
 	private:
 		ProjectConfig m_Config;

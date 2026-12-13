@@ -36,6 +36,7 @@ namespace Lunex {
 		uint32_t Size;
 		uint32_t Offset;
 		bool Normalized;
+		int Location = -1;   // fixed attribute location; -1 = the one after the previous element
 		
 		BufferElement();
 		
@@ -44,6 +45,8 @@ namespace Lunex {
 		{
 		}
 		
+		BufferElement& At(int location) { Location = location; return *this; }
+
 		uint32_t GetComponentCount() const {
 			switch (Type) {
 				case ShaderDataType::Float:   return 1;

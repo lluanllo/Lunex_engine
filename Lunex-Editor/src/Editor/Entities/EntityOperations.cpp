@@ -1,0 +1,297 @@
+#include "stpch.h"
+#include "EntityOperations.h"
+
+#include "Editor/Selection/EntitySelection.h"
+
+#include "Asset/Prefab.h"
+#include "Assets/Mesh/MeshAsset.h"
+#include "Scene/Components.h"
+#include "Project/Project.h"
+#include "Scene/Scene.h"
+#include "Log/Log.h"
+
+#include <glm/gtc/quaternion.hpp>
+
+#include <unordered_set>
+
+namespace Lunex {
+
+	// ============================================================================
+	// NAMES
+	// ============================================================================
+
+	namespace {
+		// "Cube (3)" -> "Cube"
+		std::string BaseName(const std::string& name) {
+			const size_t open = name.rfind(" (");
+			if (open == std::string::npos || name.back() != ')') return name;
+			const std::string number = name.substr(open + 2, name.size() - open - 3);
+			if (number.empty() || !std::all_of(number.begin(), number.end(), ::isdigit)) return name;
+			return name.substr(0, open);
+		}
+	}
+
+	std::string EntityOperations::UniqueName(const std::string& name) const {
+		if (!m_Scene) return name;
+		std::unordered_set<std::string> used;
+		for (auto e : m_Scene->GetAllEntitiesWith<TagComponent>()) used.insert(Entity{ e, m_Scene.get() }.GetName());
+		if (!used.count(name)) return name;
+		const std::string base = BaseName(name);
+		for (int i = 1;; i++) {
+			std::string candidate = base + " (" + std::to_string(i) + ")";
+			if (!used.count(candidate)) return candidate;
+		}
+	}
+
+	// ============================================================================
+	// COPIES
+	// ============================================================================
+
+	std::vector<Entity> EntityOperations::CopySelection(bool shareMaterials) {
+		std::vector<Entity> copies;
+		if (!m_Scene || m_Selection.IsEmpty()) return copies;
+		const Entity active = m_Selection.GetActive();
+		Entity activeCopy;
+		for (Entity original : m_Selection.GetTopLevel()) {
+			Entity copy = m_Scene->DuplicateEntity(original);
+			if (!copy) continue;
+			copy.GetComponent<TagComponent>().Tag = UniqueName(original.GetName());
+			if (shareMaterials && original.HasComponent<MaterialComponent>() && copy.HasComponent<MaterialComponent>())
+				copy.GetComponent<MaterialComponent>().Instance = original.GetComponent<MaterialComponent>().Instance;
+			copies.push_back(copy);
+			if (original == active) activeCopy = copy;
+		}
+		// The copies are what the user works on next (move them right away)
+		m_Selection.Set(copies);
+		if (activeCopy) m_Selection.SetActive(activeCopy);
+		return copies;
+	}
+
+	std::vector<Entity> EntityOperations::DuplicateSelection() { return CopySelection(false); }
+	std::vector<Entity> EntityOperations::InstanceSelection() { return CopySelection(true); }
+
+	// ============================================================================
+	// REMOVAL
+	// ============================================================================
+
+	void EntityOperations::DeleteSelection() {
+		if (!m_Scene) return;
+		const std::vector<Entity> doomed(m_Selection.GetAll().begin(), m_Selection.GetAll().end());
+		m_Selection.Clear();
+		for (Entity e : doomed) {
+			if (!m_Scene->IsEntityValid(e)) continue;
+			// Children go to the parent of the deleted entity
+			Entity parent = m_Scene->GetParent(e);
+			for (Entity child : m_Scene->GetChildren(e)) {
+				if (parent) m_Scene->SetParent(child, parent);
+				else m_Scene->RemoveParent(child);
+			}
+			m_Scene->RemoveParent(e);
+			m_Scene->DestroyEntity(e);
+		}
+	}
+
+	void EntityOperations::DestroyRecursive(Entity entity) {
+		for (Entity child : m_Scene->GetChildren(entity)) DestroyRecursive(child);
+		m_Scene->DestroyEntity(entity);
+	}
+
+	void EntityOperations::DeleteSelectionWithChildren() {
+		if (!m_Scene) return;
+		const std::vector<Entity> roots = m_Selection.GetTopLevel();
+		m_Selection.Clear();
+		for (Entity e : roots) {
+			if (!m_Scene->IsEntityValid(e)) continue;
+			m_Scene->RemoveParent(e);
+			DestroyRecursive(e);
+		}
+	}
+
+	// ============================================================================
+	// HIERARCHY
+	// ============================================================================
+
+	Entity EntityOperations::GroupSelection(const std::string& name) {
+		if (!m_Scene || m_Selection.IsEmpty()) return {};
+		const std::vector<Entity> roots = m_Selection.GetTopLevel();
+		if (roots.empty()) return {};
+
+		// The group stays where its members live if they share a parent
+		Entity commonParent = m_Scene->GetParent(roots.front());
+		for (Entity e : roots)
+			if (m_Scene->GetParent(e) != commonParent) { commonParent = {}; break; }
+
+		Entity group = m_Scene->CreateEntity(UniqueName(name));
+		group.AddComponent<GroupComponent>();
+		if (commonParent) {
+			m_Scene->SetParent(group, commonParent);
+			group.GetComponent<TransformComponent>().Translation = glm::vec3(0.0f);
+		}
+		for (Entity e : roots) m_Scene->SetParent(e, group);   // keeps world transforms
+		m_Selection.Select(group);
+		return group;
+	}
+
+	void EntityOperations::Ungroup(Entity group) {
+		if (!m_Scene || !group || !group.HasComponent<GroupComponent>()) return;
+		Entity parent = m_Scene->GetParent(group);
+		const std::vector<Entity> children = m_Scene->GetChildren(group);
+		m_Selection.Clear();
+		for (Entity child : children) {
+			if (parent) m_Scene->SetParent(child, parent);
+			else m_Scene->RemoveParent(child);
+			m_Selection.Add(child);
+		}
+		m_Scene->RemoveParent(group);
+		m_Scene->DestroyEntity(group);
+	}
+
+	void EntityOperations::Parent(const std::vector<Entity>& entities, Entity parent) {
+		if (!m_Scene) return;
+		for (Entity e : entities) {
+			if (!e || e == parent) continue;
+			if (!parent) { m_Scene->RemoveParent(e); continue; }
+			// Dropping a parent onto its own descendant would make a cycle
+			if (m_Scene->IsAncestorOf(e, parent)) continue;
+			if (m_Scene->GetParent(e) == parent) continue;
+			m_Scene->SetParent(e, parent);
+		}
+	}
+
+	void EntityOperations::ParentSelectionTo(Entity parent) {
+		Parent(m_Selection.GetTopLevel(), parent);
+	}
+
+	Entity EntityOperations::CreateChild(Entity parent, const std::string& name) {
+		if (!m_Scene) return {};
+		Entity child = m_Scene->CreateEntity(UniqueName(name));
+		if (parent) {
+			m_Scene->SetParent(child, parent);
+			child.GetComponent<TransformComponent>().Translation = glm::vec3(0.0f);
+		}
+		m_Selection.Select(child);
+		return child;
+	}
+
+	void EntityOperations::SelectChildren() {
+		if (!m_Scene) return;
+		std::vector<Entity> pending(m_Selection.GetAll().begin(), m_Selection.GetAll().end());
+		const Entity active = m_Selection.GetActive();
+		while (!pending.empty()) {
+			Entity e = pending.back();
+			pending.pop_back();
+			for (Entity child : m_Scene->GetChildren(e)) {
+				if (!m_Selection.Contains(child)) m_Selection.Add(child);
+				pending.push_back(child);
+			}
+		}
+		m_Selection.SetActive(active);
+	}
+
+	void EntityOperations::SelectAll() {
+		if (!m_Scene) return;
+		const Entity active = m_Selection.GetActive();
+		std::vector<Entity> all;
+		for (auto handle : m_Scene->GetAllEntitiesWith<TagComponent>()) all.emplace_back(handle, m_Scene.get());
+		m_Selection.Set(all);
+		if (active) m_Selection.SetActive(active);
+	}
+
+	// ============================================================================
+	// TRANSFORM
+	// ============================================================================
+
+	void EntityOperations::ResetTransforms(bool translation, bool rotation, bool scale) {
+		for (Entity e : m_Selection.GetAll()) {
+			if (!e.HasComponent<TransformComponent>()) continue;
+			auto& tc = e.GetComponent<TransformComponent>();
+			if (translation) tc.Translation = glm::vec3(0.0f);
+			if (rotation) tc.Rotation = glm::vec3(0.0f);
+			if (scale) tc.Scale = glm::vec3(1.0f);
+		}
+	}
+
+	// ============================================================================
+	// PREFABS
+	// ============================================================================
+
+	std::filesystem::path EntityOperations::CreatePrefab(Entity entity) {
+		if (!entity) return {};
+		Ref<Prefab> prefab = Prefab::CreateFromEntity(entity, true);
+		if (!prefab) { LNX_LOG_ERROR("Could not make a prefab of {0}", entity.GetName()); return {}; }
+
+		std::filesystem::path directory = m_PrefabsDirectory;
+		if (directory.empty() && Project::GetActive()) directory = Project::GetActiveAssetDirectory() / "Prefabs";
+		if (directory.empty()) return {};
+		std::error_code ec;
+		std::filesystem::create_directories(directory, ec);
+
+		std::filesystem::path path = directory / (entity.GetName() + ".luprefab");
+		for (int i = 2; std::filesystem::exists(path); i++)
+			path = directory / (entity.GetName() + " (" + std::to_string(i) + ").luprefab");
+		if (!prefab->SaveToFile(path)) { LNX_LOG_ERROR("Could not save the prefab {0}", path.string()); return {}; }
+		LNX_LOG_INFO("Prefab created: {0}", path.filename().string());
+		return path;
+	}
+
+	Entity EntityOperations::CreateMeshEntity(const Ref<MeshAsset>& mesh) {
+		if (!m_Scene || !mesh) return {};
+		Entity entity = m_Scene->CreateEntity(UniqueName(mesh->GetName().empty() ? "Mesh" : mesh->GetName()));
+		entity.AddComponent<MeshComponent>().SetMeshAsset(mesh);
+		if (!entity.HasComponent<MaterialComponent>()) entity.AddComponent<MaterialComponent>();
+		const MeshCollision collision = mesh->GetImportSettings().Collision;
+		if (collision != MeshCollision::None) {
+			const bool dynamic = collision == MeshCollision::Dynamic;
+			entity.AddComponent<Rigidbody3DComponent>().Type = dynamic ? Rigidbody3DComponent::BodyType::Dynamic : Rigidbody3DComponent::BodyType::Static;
+			entity.AddComponent<MeshCollider3DComponent>().Type = dynamic ? MeshCollider3DComponent::CollisionType::Convex : MeshCollider3DComponent::CollisionType::Concave;
+		}
+		if (mesh->GetImportSettings().ImportLights) AddModelLights(entity, mesh);
+		m_Selection.Select(entity);
+		return entity;
+	}
+
+	void EntityOperations::AddModelLights(Entity entity, const Ref<MeshAsset>& mesh) {
+		Ref<Model> model = mesh->GetModel();
+		if (!model) return;
+		uint32_t skipped = 0;
+		for (const ModelLight& light : model->GetLights()) {
+			if (light.Intensity <= 0.0f) { skipped++; continue; }   // exporters write 0 when they lose the value
+			Entity child = m_Scene->CreateEntity(UniqueName(light.Name.empty() ? "Light" : light.Name));
+			auto& transform = child.GetComponent<TransformComponent>();
+			transform.Translation = light.Position;
+			// Lights shine along -Z, like glTF
+			transform.Rotation = glm::eulerAngles(glm::quatLookAt(light.Direction, std::abs(light.Direction.y) > 0.99f ? glm::vec3(0, 0, 1) : glm::vec3(0, 1, 0)));
+			auto& component = child.AddComponent<LightComponent>();
+			component.SetType(light.Type == ModelLight::Kind::Directional ? LightType::Directional : light.Type == ModelLight::Kind::Spot ? LightType::Spot : LightType::Point);
+			component.SetColor(light.Color);
+			component.SetIntensity(light.Intensity);
+			if (light.Type == ModelLight::Kind::Spot) component.LightInstance->SetCone(light.InnerConeDegrees, light.OuterConeDegrees);
+			m_Scene->SetParent(child, entity);
+		}
+		if (skipped) LNX_LOG_WARN("{0}: {1} light(s) of the file have no intensity and were not added", mesh->GetName(), skipped);
+	}
+
+	uint32_t EntityOperations::ReplaceMeshAsset(const Ref<MeshAsset>& mesh) {
+		if (!m_Scene || !mesh) return 0;
+		uint32_t replaced = 0;
+		for (auto id : m_Scene->GetAllEntitiesWith<MeshComponent>()) {
+			Entity entity{ id, m_Scene.get() };
+			auto& component = entity.GetComponent<MeshComponent>();
+			const bool uses = component.Asset ? component.Asset->GetID() == mesh->GetID() : component.MeshAssetID == mesh->GetID();
+			if (!uses) continue;
+			component.SetMeshAsset(mesh);
+			replaced++;
+		}
+		return replaced;
+	}
+
+	Entity EntityOperations::InstantiatePrefab(const std::filesystem::path& path, const glm::vec3& position) {
+		if (!m_Scene || !std::filesystem::exists(path)) return {};
+		Ref<Prefab> prefab = Prefab::LoadFromFile(path);
+		if (!prefab) { LNX_LOG_ERROR("Could not load the prefab {0}", path.string()); return {}; }
+		Entity root = prefab->Instantiate(m_Scene, position);
+		if (root) m_Selection.Select(root);
+		return root;
+	}
+
+}

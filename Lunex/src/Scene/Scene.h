@@ -4,7 +4,7 @@
  * @file Scene.h
  * @brief Main scene class with system orchestration
  * 
- * AAA Architecture: Scene is the container for entities and systems.
+ * Scene is the container for entities and systems.
  * Systems (Physics, Rendering, Scripting) are modular and pluggable.
  */
 
@@ -45,7 +45,8 @@ namespace Lunex {
 			Entity CreateEntity(const std::string& name = std::string());
 			Entity CreateEntityWithUUID(UUID uuid, const std::string& name = std::string());
 			void DestroyEntity(Entity entity);
-			void DuplicateEntity(Entity entity);
+			// Copy of the entity and its children, next to it (same parent). Returns the copy
+			Entity DuplicateEntity(Entity entity);
 			
 			// ========== RUNTIME LIFECYCLE ==========
 			void OnRuntimeStart();
@@ -59,6 +60,12 @@ namespace Lunex {
 			void OnUpdateSimulation(Timestep ts, EditorCamera& camera);
 			void OnUpdateEditor(Timestep ts, EditorCamera& camera);
 			void OnViewportResize(uint32_t width, uint32_t height);
+
+			// Editor pause of Play / Simulate: the scene keeps its state and is still drawn,
+			// nothing advances. StepFrame advances one frame (1/60 s) while paused
+			void SetPaused(bool paused) { m_Paused = paused; }
+			bool IsPaused() const { return m_Paused; }
+			void StepFrame() { ++m_PendingSteps; }
 			
 			// ========== ENTITY HIERARCHY ==========
 			void SetParent(Entity child, Entity parent);
@@ -67,11 +74,26 @@ namespace Lunex {
 			std::vector<Entity> GetChildren(Entity entity);
 			bool IsAncestorOf(Entity potentialAncestor, Entity entity);
 			Entity GetEntityByUUID(UUID uuid);
+
+			// Game time: 0 = paused. Back to 1 whenever a game starts
+			static void SetTimeScale(float scale) { s_TimeScale = scale < 0.0f ? 0.0f : scale; }
+			static float GetTimeScale() { return s_TimeScale; }
+			// The running game asked to end (menu "Quit")
+			static void RequestQuit() { s_QuitRequested = true; }
+			static bool ConsumeQuitRequest() { const bool q = s_QuitRequested; s_QuitRequested = false; return q; }
+			static inline float s_TimeScale = 1.0f;
+			static inline bool s_QuitRequested = false;
+
 			glm::mat4 GetWorldTransform(Entity entity);
+			// Sets the local transform so that the entity ends at this world transform
+			void SetWorldTransform(Entity entity, const glm::mat4& world);
+			bool IsEntityValid(Entity entity) const;
 			
 			Entity GetPrimaryCameraEntity();
+			// The camera the game is seen through (the others stop being primary)
+			void SetPrimaryCamera(Entity camera);
 			
-			// ========== SYSTEM ACCESS (AAA Architecture) ==========
+			// ========== SYSTEM ACCESS ==========
 			
 			/**
 			 * @brief Get a system by type
@@ -121,16 +143,20 @@ namespace Lunex {
 			
 			void RenderScene(EditorCamera& camera);
 			
-			void DuplicateEntityWithParent(Entity entity, Entity newParent);
+			Entity DuplicateEntityWithParent(Entity entity, Entity newParent);
 			
 			// ========== SYSTEM MANAGEMENT ==========
 			void InitializeSystems();
 			void ShutdownSystems();
 			void UpdateSystems(Timestep ts, SceneMode mode);
+			// Runs the systems of this mode, or only the paused ones while the editor holds the scene
+			void UpdateSystemsUnlessPaused(Timestep ts, SceneMode mode);
 			
 		private:
 			entt::registry m_Registry;
 			SceneContext m_Context;
+			bool m_Paused = false;
+			uint32_t m_PendingSteps = 0;
 			
 			// Scene systems (ordered by priority)
 			std::vector<std::unique_ptr<ISceneSystem>> m_Systems;
@@ -139,7 +165,6 @@ namespace Lunex {
 			friend class SceneSerializer;
 			friend class SceneHierarchyPanel;
 			friend class ScriptingEngine;
-			friend class PhysicsSystem;
 			friend class PhysicsSystem2D;
 			friend class PhysicsSystem3D;
 			friend class ScriptSystem;

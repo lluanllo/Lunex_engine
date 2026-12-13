@@ -1,0 +1,30 @@
+#pragma once
+
+/**
+ * @file UndoDocuments.h
+ * @brief The documents editors put under undo while they show them (call every frame): node
+ * graphs (materials, blueprints), audio assets, animation clips. Each one is watched through the
+ * text it saves (UndoHistory::TrackDocument).
+ */
+
+#include "Core/Core.h"
+
+#include <functional>
+#include <memory>
+#include <string>
+
+namespace Lunex {
+
+	namespace Graph { class NodeGraph; }
+	class AudioAsset;
+	class AnimationAsset;
+
+	namespace UndoDocuments {
+
+		void TrackGraph(const std::string& name, const std::shared_ptr<Graph::NodeGraph>& graph, std::function<void()> onRestored);
+		void TrackAudio(const Ref<AudioAsset>& asset, std::function<void()> onRestored);
+		void TrackAnimation(const Ref<AnimationAsset>& asset, std::function<void()> onRestored);
+
+	}
+
+}

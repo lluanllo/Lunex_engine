@@ -1,0 +1,36 @@
+#pragma once
+
+/**
+ * @file ViewportSettings.h
+ * @brief Options of the editor viewport chosen from its floating bar (snapping, shading, what is
+ * drawn over the scene, the camera that follows the view)
+ */
+
+namespace Lunex {
+
+	// How the viewport draws the scene
+	enum class ViewportShading {
+		Rendered = 0,          // the active render engine
+		RenderedWireframe,     // the render with the wires of the meshes on top
+		Wireframe,             // only wires, see-through (Blender wireframe)
+	};
+
+	struct SnapSettings {
+		bool Enabled = false;          // Ctrl while transforming inverts it
+		float Translate = 0.5f;        // world units
+		float Rotate = 15.0f;          // degrees
+		float Scale = 0.1f;            // factor steps
+	};
+
+	struct ViewportSettings {
+		SnapSettings Snap;
+		ViewportShading Shading = ViewportShading::Rendered;
+		// Blender's overlays: grid, outlines, light / camera / audio icons, frustums, colliders, skeletons
+		bool ShowOverlays = true;
+		// Transform and navigation gizmos
+		bool ShowGizmos = true;
+		// The camera looked through follows the view (Blender: Lock Camera to View)
+		bool LockCameraToView = false;
+	};
+
+}

@@ -19,6 +19,7 @@
 #include "../UI/UICore.h"
 #include "../UI/UIComponents.h"
 #include "../UI/UILayout.h"
+#include "../UI/Lunexi/Theme.h"
 
 #include <imgui.h>
 
@@ -46,9 +47,9 @@ namespace Lunex {
 		using namespace UI;
 		
 		ScopedColor popupColors({
-			{ImGuiCol_PopupBg, Color(0.16f, 0.16f, 0.18f, 1.0f)},
+			{ImGuiCol_PopupBg, Color(0.171f, 0.171f, 0.171f, 1.0f)},
 			{ImGuiCol_Border, Color(0.08f, 0.08f, 0.09f, 1.0f)},
-			{ImGuiCol_Header, Color(0.20f, 0.22f, 0.26f, 1.0f)},
+			{ImGuiCol_Header, Color(0.231f, 0.231f, 0.231f, 1.0f)},
 			{ImGuiCol_HeaderHovered, Color(0.26f, 0.50f, 0.85f, 0.55f)},
 			{ImGuiCol_HeaderActive, Color(0.26f, 0.50f, 0.85f, 0.75f)},
 			{ImGuiCol_Text, Color(0.92f, 0.92f, 0.94f, 1.0f)},
@@ -60,7 +61,7 @@ namespace Lunex {
 		ScopedStyle popupFramePadding(ImGuiStyleVar_FramePadding, ImVec2(6.0f, 4.0f));
 		
 		// Increase menu bar height
-		ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(MenuBarStyle::FramePaddingX, MenuBarStyle::FramePaddingY));
+		ScopedStyle menuBarFramePadding(ImGuiStyleVar_FramePadding, ImVec2(MenuBarStyle::FramePaddingX, MenuBarStyle::FramePaddingY));
 
 		if (BeginMenuBar()) {
 			// Logo
@@ -75,6 +76,9 @@ namespace Lunex {
 			// View Menu
 			RenderViewMenu();
 			
+			// Build Menu (Compile Project)
+			RenderBuildMenu();
+
 			// Preferences Menu
 			RenderPreferencesMenu();
 			
@@ -86,8 +90,6 @@ namespace Lunex {
 
 			EndMenuBar();
 		}
-
-		ImGui::PopStyleVar();
 	}
 
 	// ============================================================================
@@ -100,27 +102,33 @@ namespace Lunex {
 		}
 
 		if (m_LogoTexture && m_LogoTexture->IsLoaded()) {
+			using namespace UI;
+			
 			float menuBarHeight = ImGui::GetFrameHeight();
 			float logoSize = menuBarHeight - MenuBarStyle::LogoPadding;
 
 			// Center vertically
 			ImGui::SetCursorPosY(ImGui::GetCursorPosY() + 2.0f);
 
-			ImGui::Image(
-				(void*)(intptr_t)m_LogoTexture->GetRendererID(),
-				ImVec2(logoSize, logoSize),
-				ImVec2(0, 1), ImVec2(1, 0)
-			);
+			Image(m_LogoTexture, Size(logoSize, logoSize), true);
 			
-			UI::SameLine();
-			ImGui::Dummy(ImVec2(MenuBarStyle::LogoSpacing, 0.0f));
-			UI::SameLine();
+			SameLine();
+			Dummy(Size(MenuBarStyle::LogoSpacing, 0.0f));
+			SameLine();
 		}
 	}
 
 	// ============================================================================
 	// FILE MENU
 	// ============================================================================
+
+	void MenuBarPanel::RenderBuildMenu() {
+		using namespace UI;
+		if (BeginMenu("Build")) {
+			if (MenuItem("Compile Project...", "Ctrl+Shift+B") && OnCompileProject) OnCompileProject();
+			EndMenu();
+		}
+	}
 
 	void MenuBarPanel::RenderFileMenu() {
 		using namespace UI;
@@ -144,6 +152,8 @@ namespace Lunex {
 			if (MenuItem("Save Project As...")) {
 				if (m_OnSaveProjectAs) m_OnSaveProjectAs();
 			}
+
+			if (MenuItem("Version Control...") && OnOpenVersionControl) OnOpenVersionControl();
 
 			Separator();
 
@@ -184,8 +194,9 @@ namespace Lunex {
 		using namespace UI;
 		
 		if (BeginMenu("Edit")) {
-			MenuItem("Undo", "Ctrl+Z", false, false);
-			MenuItem("Redo", "Ctrl+Y", false, false);
+			if (MenuItem("Undo", "Ctrl+Z", false, CanUndo && CanUndo()) && OnUndo) OnUndo();
+			if (MenuItem("Redo", "Ctrl+Y", false, CanRedo && CanRedo()) && OnRedo) OnRedo();
+			if (MenuItem("History") && OnOpenHistory) OnOpenHistory();
 			Separator();
 			MenuItem("Cut", "Ctrl+X", false, false);
 			MenuItem("Copy", "Ctrl+C", false, false);
@@ -207,6 +218,8 @@ namespace Lunex {
 			MenuItem("Content Browser", nullptr, false, false);
 			MenuItem("Console", nullptr, false, false);
 			MenuItem("Stats", nullptr, false, false);
+			Separator();
+			if (MenuItem("Audio (mixer, events, Wwise)") && OnOpenAudio) OnOpenAudio();
 			EndMenu();
 		}
 	}
@@ -230,11 +243,21 @@ namespace Lunex {
 			if (MenuItem("JobSystem Monitor")) {
 				if (m_OnOpenJobSystemPanel) m_OnOpenJobSystemPanel();
 			}
-			
+
+			if (MenuItem("Animation Editor")) {
+				if (m_OnOpenAnimationEditor) m_OnOpenAnimationEditor();
+			}
+
 			Separator();
 			MenuItem("Editor Settings", nullptr, false, false);
-			MenuItem("Theme", nullptr, false, false);
-			EndMenu();
+			if (BeginMenu("Theme")) {
+				for (const auto& theme : UI::Theme::GetPresets()) {
+					if (MenuItem(theme.Name.c_str(), nullptr, theme.Name == UI::Theme::GetCurrent().Name))
+						UI::Theme::SetCurrent(theme.Name);
+				}
+				EndMenu();
+			}
+EndMenu();
 		}
 	}
 
@@ -261,21 +284,18 @@ namespace Lunex {
 		
 		float availWidth = ImGui::GetContentRegionAvail().x;
 
-		// Calculate text widths
 		float sceneTextWidth = ImGui::CalcTextSize(m_SceneName.c_str()).x;
 		float versionTextWidth = ImGui::CalcTextSize(m_ProjectName.c_str()).x;
 
-		// Center position for scene name
 		float centerPos = (availWidth - sceneTextWidth) * 0.5f;
 
-		// Check if there's enough space
 		if (centerPos > 10.0f && centerPos + sceneTextWidth < availWidth - versionTextWidth - 20.0f) {
 			// Scene name (centered)
 			ImGui::SetCursorPosX(ImGui::GetCursorPosX() + centerPos);
 			
 			{
 				ScopedColor sceneColor(ImGuiCol_Text, MenuBarStyle::SceneNameColor());
-				ImGui::Text("%s", m_SceneName.c_str());
+				Text("%s", m_SceneName.c_str());
 			}
 
 			// Project name (right-aligned)
@@ -285,7 +305,7 @@ namespace Lunex {
 				ImGui::SetCursorPosX(ImGui::GetCursorPosX() + rightPos - ImGui::GetCursorPosX());
 				
 				ScopedColor projectColor(ImGuiCol_Text, MenuBarStyle::ProjectNameColor());
-				ImGui::Text("%s", m_ProjectName.c_str());
+				Text("%s", m_ProjectName.c_str());
 			}
 		}
 	}

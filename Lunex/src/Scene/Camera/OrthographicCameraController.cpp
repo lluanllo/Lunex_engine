@@ -19,28 +19,28 @@ namespace Lunex {
 		
 		auto& inputMgr = InputManager::Get();
 		
-		if (inputMgr.IsActionPressed("Camera.MoveLeft")) {
+		if (inputMgr.IsActionDown("Camera.MoveLeft")) {
 			m_CameraPosition.x -= cos(glm::radians(m_CameraRotation)) * m_CameraTranslationSpeed * ts;
 			m_CameraPosition.y -= sin(glm::radians(m_CameraRotation)) * m_CameraTranslationSpeed * ts;
 		}
-		else if (inputMgr.IsActionPressed("Camera.MoveRight")) {
+		else if (inputMgr.IsActionDown("Camera.MoveRight")) {
 			m_CameraPosition.x += cos(glm::radians(m_CameraRotation)) * m_CameraTranslationSpeed * ts;
 			m_CameraPosition.y += sin(glm::radians(m_CameraRotation)) * m_CameraTranslationSpeed * ts;
 		}
 		
-		if (inputMgr.IsActionPressed("Camera.MoveForward")) {
+		if (inputMgr.IsActionDown("Camera.MoveForward")) {
 			m_CameraPosition.x += -sin(glm::radians(m_CameraRotation)) * m_CameraTranslationSpeed * ts;
 			m_CameraPosition.y += cos(glm::radians(m_CameraRotation)) * m_CameraTranslationSpeed * ts;
 		}
-		else if (inputMgr.IsActionPressed("Camera.MoveBackward")) {
+		else if (inputMgr.IsActionDown("Camera.MoveBackward")) {
 			m_CameraPosition.x -= -sin(glm::radians(m_CameraRotation)) * m_CameraTranslationSpeed * ts;
 			m_CameraPosition.y -= cos(glm::radians(m_CameraRotation)) * m_CameraTranslationSpeed * ts;
 		}
 		
 		if (m_Rotation) {
-			if (inputMgr.IsActionPressed("Camera.MoveDown"))
+			if (inputMgr.IsActionDown("Camera.MoveDown"))
 				m_CameraRotation += m_CameraRotationSpeed * ts;
-			if (inputMgr.IsActionPressed("Camera.MoveUp"))
+			if (inputMgr.IsActionDown("Camera.MoveUp"))
 				m_CameraRotation -= m_CameraRotationSpeed * ts;
 			
 			if (m_CameraRotation > 180.0f)

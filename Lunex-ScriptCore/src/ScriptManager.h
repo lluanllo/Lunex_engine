@@ -272,11 +272,7 @@ namespace Lunex {
             // Entity handle
             m_EngineContext.CurrentEntity = nullptr;
 
-            // Reserved fields
-            for (int i = 0; i < 16; ++i)
-            {
-                m_EngineContext.reserved[i] = nullptr;
-            }
+            m_EngineContext.services = nullptr;
         }
 
         void LogInfo(const std::string& message)

@@ -11,6 +11,9 @@ namespace Lunex {
 		
 		// Color
 		RGBA8,
+		RGBA16F,
+		RGBA32F,
+		RG16F,
 		RED_INTEGER,
 		
 		// Depth/stencil
@@ -60,6 +63,8 @@ namespace Lunex {
 		
 		void Resize(uint32_t width, uint32_t height);
 		int ReadPixel(uint32_t attachmentIndex, int x, int y);
+		// Integer values (entity IDs) of a rectangle, clamped to the framebuffer; rows bottom-up
+		std::vector<int> ReadIntegers(uint32_t attachmentIndex, int x, int y, int width, int height);
 		
 		void ClearAttachment(uint32_t attachmentIndex, int value);
 		

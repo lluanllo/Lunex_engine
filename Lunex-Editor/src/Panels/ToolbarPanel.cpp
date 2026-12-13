@@ -1,16 +1,17 @@
-﻿/**
+/**
  * @file ToolbarPanel.cpp
- * @brief Toolbar Panel - Floating Play/Stop/Simulate toolbar
+ * @brief Toolbar Panel - Floating Play/Stop/Simulate/Pause/Step toolbar
  * 
  * Features:
  * - Floating toolbar positioned above viewport
- * - Play, Stop, Simulate buttons with icons
+ * - Play, Stop, Simulate, Pause and Step buttons with icons
  * - Translucent style matching editor theme
  * - State-aware button display
  */
 
 #include "ToolbarPanel.h"
 #include "Log/Log.h"
+#include "../UI/Icons/ImageIcon.h"
 
 // Lunex UI Framework
 #include "../UI/UICore.h"
@@ -29,12 +30,20 @@ namespace Lunex {
 		constexpr float kButtonSize = 32.0f;
 		constexpr float kSpacing = 8.0f;
 		constexpr float kPadding = 32.0f;
-		constexpr int kButtonCount = 2;  // Play/Stop + Simulate
+		constexpr int kButtonCount = 4;  // Play/Stop + Simulate + Pause + Step
 	}
 
 	// ============================================================================
 	// MAIN RENDER
 	// ============================================================================
+
+	void ToolbarPanel::LoadIcons() {
+		m_IconPlay = UI::LoadImageIcon("PlayStopButtons/PlayButtonIcon.png");
+		m_IconSimulate = UI::LoadImageIcon("PlayStopButtons/SimulateButtonIcon.png");
+		m_IconStop = UI::LoadImageIcon("PlayStopButtons/StopButtonIcon.png");
+		m_IconPause = UI::LoadImageIcon("PlayStopButtons/PauseButtonIcon.png");
+		m_IconStep = UI::LoadImageIcon("PlayStopButtons/StepButtonIcon.png");
+	}
 
 	void ToolbarPanel::OnImGuiRender(SceneMode sceneState, bool toolbarEnabled,
 									 const glm::vec2& viewportBounds, const glm::vec2& viewportSize) {
@@ -55,13 +64,15 @@ namespace Lunex {
 		ImGui::SetNextWindowSize(ImVec2(totalWidth, totalHeight), ImGuiCond_Always);
 		
 		// Transparent container style
-		ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(kPadding, kPadding));
-		ImGui::PushStyleVar(ImGuiStyleVar_WindowRounding, 0.0f);
-		ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(kSpacing, 0));
-		ImGui::PushStyleVar(ImGuiStyleVar_WindowBorderSize, 0.0f);
+		ScopedStyle windowPadding(ImGuiStyleVar_WindowPadding, ImVec2(kPadding, kPadding));
+		ScopedStyle windowRounding(ImGuiStyleVar_WindowRounding, 0.0f);
+		ScopedStyle windowItemSpacing(ImGuiStyleVar_ItemSpacing, ImVec2(kSpacing, 0));
+		ScopedStyle windowBorder(ImGuiStyleVar_WindowBorderSize, 0.0f);
 		
-		ImGui::PushStyleColor(ImGuiCol_WindowBg, ImVec4(0, 0, 0, 0));
-		ImGui::PushStyleColor(ImGuiCol_Border, ImVec4(0, 0, 0, 0));
+		ScopedColor windowColors({
+			{ImGuiCol_WindowBg, Color(0, 0, 0, 0)},
+			{ImGuiCol_Border, Color(0, 0, 0, 0)}
+		});
 		
 		ImGuiWindowFlags windowFlags = 
 			ImGuiWindowFlags_NoDecoration | 
@@ -81,11 +92,13 @@ namespace Lunex {
 		
 		// Simulate Button
 		RenderSimulateButton(sceneState, toolbarEnabled);
+
+		SameLine();
+
+		// Pause / Step: only while Play or Simulate runs
+		RenderPauseButtons(sceneState, toolbarEnabled);
 		
 		ImGui::End();
-		
-		ImGui::PopStyleColor(2);
-		ImGui::PopStyleVar(4);
 	}
 
 	// ============================================================================
@@ -152,6 +165,42 @@ namespace Lunex {
 				if (m_OnStopCallback) m_OnStopCallback();
 			}
 		}
+	}
+
+	// ============================================================================
+	// PAUSE / STEP BUTTONS
+	// ============================================================================
+
+	void ToolbarPanel::RenderPauseButtons(SceneMode sceneState, bool enabled) {
+		using namespace UI;
+
+		const bool running = enabled && sceneState != SceneState::Edit;
+		const bool paused = running && m_IsPaused && m_IsPaused();
+
+		ToolbarButtonProps pause;
+		pause.Id = "PauseButton";
+		pause.Icon = paused ? m_IconPlay : m_IconPause;
+		pause.FallbackText = paused ? "▶" : "||";
+		pause.Size = kButtonSize;
+		pause.IsEnabled = running;
+		pause.IsSelected = paused;
+		pause.TooltipTitle = paused ? "Resume (Ctrl+Shift+P)" : "Pause (Ctrl+Shift+P)";
+		pause.TooltipDescription = running ? nullptr : "Available while playing or simulating";
+		pause.Tint = running ? Colors::TextPrimary() : Colors::TextMuted();
+		if (ToolbarButton(pause) && m_OnPauseCallback) m_OnPauseCallback();
+
+		SameLine();
+
+		ToolbarButtonProps step;
+		step.Id = "StepButton";
+		step.Icon = m_IconStep;
+		step.FallbackText = ">|";
+		step.Size = kButtonSize;
+		step.IsEnabled = paused;
+		step.TooltipTitle = "Next frame (F10)";
+		step.TooltipDescription = paused ? nullptr : "Pause first to advance frame by frame";
+		step.Tint = paused ? Colors::TextPrimary() : Colors::TextMuted();
+		if (ToolbarButton(step) && m_OnStepCallback) m_OnStepCallback();
 	}
 
 } // namespace Lunex

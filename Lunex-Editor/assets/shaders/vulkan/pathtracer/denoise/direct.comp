@@ -1,0 +1,31 @@
+// Compute, denoiser:
+// Short filter of the direct light: the grain of the penumbras, not their edges. A.x parity
+
+#include "../lib/common.glsl"
+#include "../lib/compute.glsl"
+
+void main() {
+	ivec2 px = ivec2(gl_GlobalInvocationID.xy);
+	if (any(greaterThanEqual(px, ivec2(F.Size.xy)))) return;
+	int img = IMG_SUNH0 + P.A.x, g = IMG_GUIDE0 + P.A.x;
+	vec4 c = imageLoad(uImg[img], px), guide = imageLoad(uImg[g], px);
+	if (guide.w <= 0.0) { imageStore(uImg[IMG_SUNF], px, c); return; }
+	vec3 n = guideNormal(guide), pc = F.CamPos.xyz + pixelRay(vec2(px) + 0.5) * guide.z;
+	bool planes = F.CamPos.w < 0.5 && guide.w > 0.6 && fract(guide.w) < 0.1;
+	float m1 = 0.0, m2 = 0.0;
+	for (int y = -1; y <= 1; y++) for (int x = -1; x <= 1; x++) { float l = luma(imageLoad(uImg[img], clampPx(px + ivec2(x, y))).rgb); m1 += l; m2 += l * l; }
+	float lc = luma(c.rgb), phi = sqrt(max(m2 / 9.0 - m1 * m1 / 81.0, 0.0)) * 1.2 + 0.01 * lc + 1e-4;
+	vec4 sum = vec4(0.0);
+	for (int y = -2; y <= 2; y++)
+		for (int x = -2; x <= 2; x++) {
+			ivec2 q = px + ivec2(x, y);
+			if (any(lessThan(q, ivec2(0))) || any(greaterThanEqual(q, ivec2(F.Size.xy)))) continue;
+			vec4 gq = imageLoad(uImg[g], q);
+			if (gq.w != guide.w) continue;
+			vec3 v = imageLoad(uImg[img], q).rgb;
+			float w = exp(-float(x * x + y * y) * 0.3) * pow(max(dot(n, guideNormal(gq)), 0.0), 64.0) * exp(-abs(luma(v) - lc) / phi);
+			if (planes) w *= exp(-abs(dot(F.CamPos.xyz + pixelRay(vec2(q) + 0.5) * gq.z - pc, n)) / (guide.z * 0.0025 + 1e-3));
+			sum += vec4(v, 1.0) * w;
+		}
+	imageStore(uImg[IMG_SUNF], px, sum.a > 0.0 ? vec4(sum.rgb / sum.a, c.a) : c);
+}

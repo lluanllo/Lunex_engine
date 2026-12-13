@@ -2,7 +2,7 @@
 
 /**
  * @file ScriptableEntity.h
- * @brief AAA Architecture: Base class for native C++ scripts
+ * @brief Base class for native C++ scripts
  *
  * ScriptableEntity provides the interface for native scripts
  * attached via NativeScriptComponent. This is for scripts compiled

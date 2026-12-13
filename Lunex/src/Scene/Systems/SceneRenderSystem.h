@@ -4,7 +4,6 @@
  * @file SceneRenderSystem.h
  * @brief Scene rendering system
  * 
- * AAA Architecture: SceneRenderSystem lives in Scene/Systems/
  * Handles rendering of scene entities (2D, 3D, billboards, gizmos).
  */
 
@@ -68,6 +67,30 @@ namespace Lunex {
 		void RenderSceneRuntime(Camera& camera, const glm::mat4& cameraTransform);
 		
 		/**
+		 * @brief Render overlays after deferred lighting pass (skybox, grid, sprites)
+		 * These are rendered BEFORE post-processing so bloom can sample them.
+		 * Call this AFTER DeferredRenderer::ExecuteLightingPass() when deferred is enabled.
+		 */
+		void RenderPostLighting(EditorCamera& camera);
+		
+		/**
+		 * @brief Render overlays after deferred lighting pass (runtime camera version)
+		 * These are rendered BEFORE post-processing so bloom can sample them.
+		 */
+		void RenderPostLightingRuntime(Camera& camera, const glm::mat4& cameraTransform);
+
+		/**
+		 * @brief Render editor overlays (billboards, gizmos, frustums) AFTER post-processing.
+		 * These should not be affected by bloom/tone mapping.
+		 */
+		void RenderPostLightingOverlays(EditorCamera& camera);
+		
+		/**
+		 * @brief Render editor overlays (billboards, gizmos, frustums) AFTER post-processing (runtime camera version)
+		 */
+		void RenderPostLightingOverlaysRuntime(Camera& camera, const glm::mat4& cameraTransform);
+		
+		/**
 		 * @brief Get render settings
 		 */
 		SceneRenderSettings& GetSettings() { return m_Settings; }
@@ -79,14 +102,18 @@ namespace Lunex {
 		void RenderSkybox(const Camera& camera, const glm::mat4& cameraTransform);
 		void RenderGrid(EditorCamera& camera);
 		
-		void RenderSprites(const Camera& camera, const glm::mat4& cameraTransform);
-		void RenderCircles(const Camera& camera, const glm::mat4& cameraTransform);
+		// Sprites, circles and text (between Renderer2D::BeginScene / EndScene)
+		void Render2DComponents();
+		void RenderSprites();
+		void RenderCircles();
+		void RenderTexts();
 		
 		void RenderMeshes(const Camera& camera, const glm::mat4& cameraTransform);
 		
 		void RenderBillboards(const Camera& camera, const glm::vec3& cameraPosition);
 		void RenderCameraFrustums(const Camera& camera);
 		void RenderLightGizmos(const Camera& camera);
+		void RenderAudioGizmos();
 		
 		// Helpers
 		glm::mat4 GetWorldTransform(entt::entity entity);
