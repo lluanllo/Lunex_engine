@@ -77,14 +77,15 @@ namespace Lunex::MaterialGraph::Codegen {
 		}
 	}
 
-	int GlslGenerator::AddTexture(const std::string& path) {
+	int GlslGenerator::AddTexture(const std::string& path, bool color) {
 		for (size_t i = 0; i < m_Out.TexturePaths.size(); i++)
-			if (m_Out.TexturePaths[i] == path) return static_cast<int>(i);
+			if (m_Out.TexturePaths[i] == path && (m_Out.TextureColors[i] != 0) == color) return static_cast<int>(i);
 		if (static_cast<int>(m_Out.TexturePaths.size()) >= kMaxGraphTextures) {
 			m_Out.Errors.push_back("Too many image textures (max " + std::to_string(kMaxGraphTextures) + ")");
 			return -1;
 		}
 		m_Out.TexturePaths.push_back(path);
+		m_Out.TextureColors.push_back(color ? 1 : 0);
 		return static_cast<int>(m_Out.TexturePaths.size()) - 1;
 	}
 

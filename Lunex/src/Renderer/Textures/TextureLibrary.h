@@ -9,6 +9,10 @@
  * BC3 or BC4, with their mips) and the compressed result is kept in the project cache, so a file
  * is compressed once. HDR images stay uncompressed half floats.
  *
+ * Color images (albedo, emission, image nodes in sRGB) are loaded with `color`: sRGB texture
+ * formats, so shaders sample linear light already filtered right, and mips made in linear light.
+ * Without it the bytes are data (normals, roughness, masks). A file used both ways has two textures.
+ *
  * Editor icons, sprites and UI images keep using Texture2D::Create: they are small and not shared.
  * Everything here runs on the main thread; the files are prepared on the job workers.
  */
@@ -22,9 +26,12 @@
 namespace Lunex::TextureLibrary {
 
 	// The texture of a file; a texture that is not loaded when the file is missing or unreadable
-	Ref<Texture2D> Load(const std::string& path);
+	Ref<Texture2D> Load(const std::string& path, bool color = false);
 
 	// Same as Load for each path, with the files prepared in parallel. Results follow `paths`
-	std::vector<Ref<Texture2D>> Load(const std::vector<std::string>& paths);
+	std::vector<Ref<Texture2D>> Load(const std::vector<std::string>& paths, bool color = false);
+
+	// One `color` flag per path (missing flags: data)
+	std::vector<Ref<Texture2D>> Load(const std::vector<std::string>& paths, const std::vector<uint8_t>& color);
 
 }

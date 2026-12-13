@@ -28,11 +28,12 @@ namespace Lunex::TextureDiskCache {
 
 		struct StoredLevel { uint32_t Width, Height; uint64_t Offset, Size; };
 
-		std::filesystem::path EntryOf(const std::filesystem::path& directory, const std::filesystem::path& source) {
-			// FNV-1a of the normalized absolute path
+		std::filesystem::path EntryOf(const std::filesystem::path& directory, const std::filesystem::path& source, bool color) {
+			// FNV-1a of the normalized absolute path (and of the sRGB mark: its own entry)
 			std::error_code ec;
 			std::string key = std::filesystem::absolute(source, ec).lexically_normal().generic_string();
 			std::transform(key.begin(), key.end(), key.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+			if (color) key += "|srgb";
 			uint64_t hash = 1469598103934665603ull;
 			for (unsigned char c : key) { hash ^= c; hash *= 1099511628211ull; }
 			char name[32];
@@ -49,12 +50,12 @@ namespace Lunex::TextureDiskCache {
 		}
 	}
 
-	bool Read(const std::filesystem::path& directory, const std::filesystem::path& source, BlockCompression::Image& out) {
+	bool Read(const std::filesystem::path& directory, const std::filesystem::path& source, bool color, BlockCompression::Image& out) {
 		if (directory.empty()) return false;
 		uint64_t size = 0;
 		int64_t time = 0;
 		if (!Stamp(source, size, time)) return false;
-		std::ifstream file(EntryOf(directory, source), std::ios::binary);
+		std::ifstream file(EntryOf(directory, source, color), std::ios::binary);
 		if (!file) return false;
 		Header h;
 		if (!file.read(reinterpret_cast<char*>(&h), sizeof(h))) return false;
@@ -75,7 +76,7 @@ namespace Lunex::TextureDiskCache {
 		return true;
 	}
 
-	void Write(const std::filesystem::path& directory, const std::filesystem::path& source, const BlockCompression::Image& image) {
+	void Write(const std::filesystem::path& directory, const std::filesystem::path& source, bool color, const BlockCompression::Image& image) {
 		if (directory.empty() || !image.IsValid()) return;
 		Header h;
 		if (!Stamp(source, h.SourceSize, h.SourceTime)) return;
@@ -88,7 +89,7 @@ namespace Lunex::TextureDiskCache {
 		std::error_code ec;
 		std::filesystem::create_directories(directory, ec);
 		// Written aside and renamed: a reader never sees half a file
-		const std::filesystem::path entry = EntryOf(directory, source);
+		const std::filesystem::path entry = EntryOf(directory, source, color);
 		std::filesystem::path temp = entry;
 		temp += ".tmp" + std::to_string(std::hash<std::thread::id>{}(std::this_thread::get_id()));
 		{

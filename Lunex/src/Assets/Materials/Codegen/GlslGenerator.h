@@ -69,7 +69,8 @@ namespace Lunex::MaterialGraph::Codegen {
 		static std::string ParamExpr(int slot, T t);
 		// The Name property of a Value / RGB node: instances and scripts set the parameter by it
 		void RegisterName(const Graph::Node& n, int slot);
-		int AddTexture(const std::string& path);
+		// `color`: sampled as an sRGB texture (the GPU gives linear light, filtered right)
+		int AddTexture(const std::string& path, bool color = false);
 
 		// Code of a node and of everything it depends on (once)
 		void Emit(const Graph::Node& root);

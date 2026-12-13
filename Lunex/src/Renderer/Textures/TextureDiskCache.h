@@ -14,7 +14,8 @@
 namespace Lunex::TextureDiskCache {
 
 	// False when there is no valid entry for `source` in `directory`
-	bool Read(const std::filesystem::path& directory, const std::filesystem::path& source, BlockCompression::Image& out);
-	void Write(const std::filesystem::path& directory, const std::filesystem::path& source, const BlockCompression::Image& image);
+	// `color`: the sRGB encoding of the file (a separate entry from its data encoding)
+	bool Read(const std::filesystem::path& directory, const std::filesystem::path& source, bool color, BlockCompression::Image& out);
+	void Write(const std::filesystem::path& directory, const std::filesystem::path& source, bool color, const BlockCompression::Image& image);
 
 }
