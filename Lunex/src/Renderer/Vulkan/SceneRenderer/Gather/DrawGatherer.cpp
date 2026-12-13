@@ -11,6 +11,7 @@
 #include "Resources/Mesh/Model.h"
 #include "Resources/Render/MaterialInstance.h"
 #include "Graph/NodeGraph.h"
+#include "Assets/Materials/MaterialEmission.h"
 
 #include <algorithm>
 #include <cstring>
@@ -52,8 +53,15 @@ namespace Lunex::VulkanScene {
 			gb.BackFaces = gp.BackFaces;
 			if (!gb.Pipeline) return gb;
 		}
-		if (m_Targets.Traced) gb.Compiled = &runtime->GetCompiled();
-		runtime->GatherData(*asset->GetNodeGraph(), instance ? &instance->GetGraphParameters() : nullptr, m_ParamScratch, m_TexScratch);
+		const auto* overrides = instance ? &instance->GetGraphParameters() : nullptr;
+		if (m_Targets.Traced) {
+			gb.Compiled = &runtime->GetCompiled();
+			// Emission that follows masks or images: its bake chooses the triangles that are sampled as lights
+			bool exact = true;
+			if (gb.Compiled->Emissive) MaterialGraph::EvaluateEmission(*asset->GetNodeGraph(), overrides, exact);
+			if (!exact) gb.Emission = MaterialEmission::Get(asset, overrides);
+		}
+		runtime->GatherData(*asset->GetNodeGraph(), overrides, m_ParamScratch, m_TexScratch);
 		std::vector<uint8_t>& params = m_Data.GraphParams;
 		const VkDeviceSize align = m_Resources.StorageAlign;
 		const size_t aligned = (params.size() + align - 1) / align * align;
