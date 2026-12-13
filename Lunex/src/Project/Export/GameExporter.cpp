@@ -180,7 +180,49 @@ namespace Lunex::GameExporter {
 			}
 		};
 
-		void AddFolder(Collection& files, size_t mount, const fs::path& folder, const fs::path& relativeTo, bool filter) {
+		bool IsModelFile(const fs::path& path) {
+			static const std::set<std::string> formats = {
+				".fbx", ".obj", ".gltf", ".glb", ".dae", ".3ds", ".blend", ".max", ".ma", ".mb", ".c4d", ".usd", ".usda",
+				".usdc", ".usdz", ".ply", ".stl", ".x", ".lwo", ".ms3d", ".md5mesh", ".ase", ".ifc", ".3mf", ".x3d"
+			};
+			return formats.count(Lower(path.extension().string())) != 0;
+		}
+
+		// Model files of the asset folder that no text of the project names (scenes, mesh assets, prefabs,
+		// materials, scripts...): copies in other formats or axes and the files of the modelling tools. They are
+		// usually the biggest files of a project and the game never opens them. Keys as in Key()
+		std::set<std::string> UnusedModels(const fs::path& assetDir, const fs::path& projectFile, uint64_t& bytes) {
+			std::set<std::string> unused;
+			bytes = 0;
+			std::error_code ec;
+			std::vector<fs::path> models;
+			std::string texts;
+			auto scan = [&](const fs::path& file) {
+				std::string text;
+				if (!AssetPack::IsTextFile(file, text) || !ReadText(file, text)) return;   // images and sounds: not read
+				texts += Lower(text);
+				texts += '\n';
+			};
+			scan(projectFile);
+			for (fs::recursive_directory_iterator it(assetDir, fs::directory_options::skip_permission_denied, ec), end; it != end && !ec; it.increment(ec)) {
+				if (it->is_directory(ec)) {
+					if (SkipAsset(fs::relative(it->path(), assetDir, ec), true)) it.disable_recursion_pending();   // build objects
+					continue;
+				}
+				if (!it->is_regular_file(ec)) continue;
+				if (IsModelFile(it->path())) models.push_back(it->path());
+				else scan(it->path());
+			}
+			for (const fs::path& model : models) {
+				if (texts.find(Lower(model.filename().string())) != std::string::npos) continue;
+				unused.insert(Key(model));
+				bytes += fs::file_size(model, ec);
+			}
+			return unused;
+		}
+
+		void AddFolder(Collection& files, size_t mount, const fs::path& folder, const fs::path& relativeTo, bool filter,
+			const std::set<std::string>* leaveOut = nullptr) {
 			std::error_code ec;
 			if (!fs::is_directory(folder, ec)) return;
 			for (fs::recursive_directory_iterator it(folder, fs::directory_options::skip_permission_denied, ec), end; it != end && !ec; it.increment(ec)) {
@@ -190,7 +232,9 @@ namespace Lunex::GameExporter {
 					if (directory) it.disable_recursion_pending();
 					continue;
 				}
-				if (!directory && it->is_regular_file(ec)) files.Add(mount, it->path());
+				if (directory || !it->is_regular_file(ec)) continue;
+				if (leaveOut && leaveOut->count(Key(it->path()))) continue;
+				files.Add(mount, it->path());
 			}
 		}
 
@@ -224,9 +268,20 @@ namespace Lunex::GameExporter {
 
 	fs::path FindEngineDirectory() {
 		std::error_code ec;
-		const fs::path candidates[] = { fs::current_path(ec), ExecutableDir(), fs::current_path(ec) / "Lunex-Editor" };
-		for (const fs::path& dir : candidates)
-			if (fs::exists(dir / "assets" / "shaders", ec)) return fs::absolute(dir, ec).lexically_normal();
+		// The working folder, then the program's folder and the ones above it: the editor started from
+		// bin/<config>/Lunex-Editor finds the Lunex-Editor folder of the repository
+		std::vector<fs::path> candidates = { fs::current_path(ec), fs::current_path(ec) / "Lunex-Editor" };
+		for (fs::path dir = ExecutableDir(); !dir.empty(); dir = dir.parent_path()) {
+			candidates.push_back(dir);
+			candidates.push_back(dir / "Lunex-Editor");
+			if (dir == dir.parent_path()) break;
+		}
+		// A whole one first (its shaders and the editor's icons): an old copy of assets next to the program has
+		// no Resources and would load shaders out of date
+		for (const bool whole : { true, false })
+			for (const fs::path& dir : candidates)
+				if (fs::exists(dir / "assets" / "shaders", ec) && (!whole || fs::exists(dir / "Resources", ec)))
+					return fs::absolute(dir, ec).lexically_normal();
 		return {};
 	}
 
@@ -339,7 +394,12 @@ namespace Lunex::GameExporter {
 			const std::string ext = Lower(entry.path().extension().string());
 			if (entry.is_regular_file(ec) && (ext == ".yaml" || ext == ".yml")) files.Add(projectMount, entry.path());   // AudioMixer.yaml
 		}
-		AddFolder(files, projectMount, assetDir, assetDir, true);
+		uint64_t unusedBytes = 0;
+		const std::set<std::string> unusedModels = UnusedModels(assetDir, projectFile, unusedBytes);
+		if (!unusedModels.empty())
+			result.Warnings.push_back("Left out " + std::to_string(unusedModels.size()) + " model files no asset uses (" +
+				std::to_string(unusedBytes >> 20) + " MB)");
+		AddFolder(files, projectMount, assetDir, assetDir, true, &unusedModels);
 		// Script DLLs outside the asset folder
 		size_t externals = 0;
 		for (const fs::path& script : scriptFiles) {
@@ -350,7 +410,7 @@ namespace Lunex::GameExporter {
 		}
 
 		// What the engine reads from its working folder
-		for (const char* folder : { "assets/shaders", "assets/Fonts", "assets/InputConfigs", "assets/cache/shader", "assets/Materials" })
+		for (const char* folder : { "assets/shaders", "assets/Fonts", "assets/InputConfigs", "assets/cache/shader", "assets/cache/spirv", "assets/Materials" })
 			AddFolder(files, engineMount, engineDir / folder, engineDir, false);
 		for (const char* file : { "Resources/Icons/LunexLogo/LunexLogo.png", "Resources/Icons/HierarchyPanel/CameraIcon.png",
 			"Resources/Icons/EntityIcons/LightIcon.png", "Resources/Icons/ContentBrowser/AudioIcon.png" })

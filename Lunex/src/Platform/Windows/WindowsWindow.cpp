@@ -1,5 +1,7 @@
 #include "stpch.h"
 #include "WindowsWindow.h"
+
+#include <filesystem>
 #include "RHI/RHI.h"
 #include "RHI/Vulkan/VulkanContext.h"
 #include "Renderer/GraphicsContext.h"
@@ -57,7 +59,9 @@ namespace Lunex {
 		}
 		
 		// Set window icon
-		LoadWindowIcon("Lunex-Editor/Resources/Icons/LunexLogo/LunexLogo.png");
+		// From the repository root, or from the editor's (or an exported game's engine) folder
+		LoadWindowIcon(std::filesystem::exists("Resources/Icons/LunexLogo/LunexLogo.png") ? "Resources/Icons/LunexLogo/LunexLogo.png"
+			: "Lunex-Editor/Resources/Icons/LunexLogo/LunexLogo.png");
 		
 		m_Context = GraphicsContext::Create(m_Window);
 		m_Context->Init();
