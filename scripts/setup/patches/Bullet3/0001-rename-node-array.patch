@@ -1,0 +1,46 @@
+diff --git a/src/BulletCollision/BroadphaseCollision/btQuantizedBvh.h b/src/BulletCollision/BroadphaseCollision/btQuantizedBvh.h
+index 659a6ea..0b6705f 100644
+--- a/src/BulletCollision/BroadphaseCollision/btQuantizedBvh.h
++++ b/src/BulletCollision/BroadphaseCollision/btQuantizedBvh.h
+@@ -158,7 +158,7 @@ public:
+ #include "LinearMath/btAlignedObjectArray.h"
+ 
+ ///for code readability:
+-typedef btAlignedObjectArray<btOptimizedBvhNode> NodeArray;
++typedef btAlignedObjectArray<btOptimizedBvhNode> BulletNodeArray;
+ typedef btAlignedObjectArray<btQuantizedBvhNode> QuantizedNodeArray;
+ typedef btAlignedObjectArray<btBvhSubtreeInfo> BvhSubtreeInfoArray;
+ 
+@@ -187,8 +187,8 @@ protected:
+ 	//quantization data
+ 	bool m_useQuantization;
+ 
+-	NodeArray m_leafNodes;
+-	NodeArray m_contiguousNodes;
++	BulletNodeArray m_leafNodes;
++	BulletNodeArray m_contiguousNodes;
+ 	QuantizedNodeArray m_quantizedLeafNodes;
+ 	QuantizedNodeArray m_quantizedContiguousNodes;
+ 
+diff --git a/src/BulletCollision/CollisionShapes/btOptimizedBvh.cpp b/src/BulletCollision/CollisionShapes/btOptimizedBvh.cpp
+index 863ea6d..e8896ec 100644
+--- a/src/BulletCollision/CollisionShapes/btOptimizedBvh.cpp
++++ b/src/BulletCollision/CollisionShapes/btOptimizedBvh.cpp
+@@ -34,7 +34,7 @@ void btOptimizedBvh::build(btStridingMeshInterface* triangles, bool useQuantized
+ 
+ 	struct NodeTriangleCallback : public btInternalTriangleIndexCallback
+ 	{
+-		NodeArray& m_triangleNodes;
++		BulletNodeArray& m_triangleNodes;
+ 
+ 		NodeTriangleCallback& operator=(NodeTriangleCallback& other)
+ 		{
+@@ -42,7 +42,7 @@ void btOptimizedBvh::build(btStridingMeshInterface* triangles, bool useQuantized
+ 			return *this;
+ 		}
+ 
+-		NodeTriangleCallback(NodeArray& triangleNodes)
++		NodeTriangleCallback(BulletNodeArray& triangleNodes)
+ 			: m_triangleNodes(triangleNodes)
+ 		{
+ 		}

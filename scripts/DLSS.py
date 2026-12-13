@@ -7,7 +7,7 @@ release of https://github.com/NVIDIA/DLSS into vendor/DLSS. The folder is not co
 the SDK is under the NVIDIA RTX SDKs license (vendor/DLSS/LICENSE.txt), which each
 developer accepts by downloading it. premake5.lua defines LNX_HAS_DLSS when it finds it.
 
-Run on its own (python scripts/DLSS.py) or from Setup.py.
+Run on its own (python scripts/DLSS.py) or from Setup.bat (scripts/setup/setup.py).
 """
 import os
 import sys

@@ -388,6 +388,24 @@ project "Bullet3"
         runtime "Release"
         optimize "speed"
 
+-- Assimp: built with CMake into vendor/assimp/lib by scripts/setup/assimp.py (Setup.bat runs it too).
+-- Building this project makes the libraries when they are missing; Rebuild makes them again
+project "Assimp"
+    kind "Makefile"
+
+    targetdir ("bin/" .. outputdir .. "/%{prj.name}")
+    objdir ("bin-int/" .. outputdir .. "/%{prj.name}")
+
+    files
+    {
+        "vendor/assimp/include/assimp/*.h",
+        "vendor/assimp/include/assimp/*.hpp",
+    }
+
+    buildcommands { "(py -3 \"%{wks.location}scripts/setup/assimp.py\" 2>nul || python \"%{wks.location}scripts/setup/assimp.py\")" }
+    rebuildcommands { "(py -3 \"%{wks.location}scripts/setup/assimp.py\" --force 2>nul || python \"%{wks.location}scripts/setup/assimp.py\" --force)" }
+    cleancommands { }
+
 group ""
 
 -- ============================================================================
@@ -445,6 +463,7 @@ project "Lunex"
     language "C++"
     cppdialect "C++20"
     staticruntime "off"
+    dependson { "Assimp" }
 
     targetdir ("bin/" .. outputdir .. "/%{prj.name}")
     objdir ("bin-int/" .. outputdir .. "/%{prj.name}")
