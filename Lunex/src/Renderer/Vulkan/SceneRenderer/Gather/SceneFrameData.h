@@ -67,6 +67,11 @@ namespace Lunex::VulkanScene {
 		std::vector<uint8_t> GraphParams;        // every graph material's params, aligned
 		std::vector<DrawItem> Draws, Transparent, Casters;
 		std::vector<PathTraceItem> Traced;
+
+		// ---- Local volumes (Gather/VolumeGatherer) ----
+		std::vector<GPUVolume> Volumes;          // smoke, clouds, particle media (at most kMaxVolumes)
+		std::vector<glm::vec4> VolumeParticles;  // two per puff of the particle volumes: position + radius, color + density
+		std::vector<uint8_t> VolumeBytes;        // the buffer of shared/local_volumes.glsl (packed at upload)
 	};
 
 }

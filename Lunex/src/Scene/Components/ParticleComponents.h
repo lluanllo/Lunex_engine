@@ -33,7 +33,7 @@ namespace Lunex {
 	 */
 	struct ParticleSystemComponent {
 		enum class EmitterShape { Point = 0, Sphere, Box, Cone };
-		enum class RenderMode { Billboard = 0, Mesh, Prefab };
+		enum class RenderMode { Billboard = 0, Mesh, Prefab, Volume };
 		enum class SimulationMode { Simple = 0, Physics };
 
 		// ---- Emission ----
@@ -77,6 +77,12 @@ namespace Lunex {
 		std::string PrefabPath;          // .luprefab for Prefab mode
 		bool AdditiveBlend = false;
 		float ParticleMass = 0.2f;       // Physics mode
+		// Volume mode: every particle is a puff of medium (smoke, steam, fire) of its size;
+		// its color is the color of the light it scatters, its alpha scales the density
+		float VolumeDensity = 4.0f;      // extinction per unit at the centre of a puff
+		float VolumeAnisotropy = 0.3f;
+		float VolumeGlow = 0.0f;         // light given off, in the particle's color (fire)
+		float VolumeNoise = 0.5f;        // how much noise breaks the puffs up
 
 		// ---- Runtime (not serialized) ----
 		struct Particle {
@@ -123,11 +129,12 @@ namespace Lunex {
 			Mode = other.Mode; Simulation = other.Simulation; TexturePath = other.TexturePath; MeshPath = other.MeshPath;
 			MaterialPath = other.MaterialPath; PrefabPath = other.PrefabPath; AdditiveBlend = other.AdditiveBlend;
 			ParticleMass = other.ParticleMass;
+			VolumeDensity = other.VolumeDensity; VolumeAnisotropy = other.VolumeAnisotropy; VolumeGlow = other.VolumeGlow; VolumeNoise = other.VolumeNoise;
 			return *this;
 		}
 	};
 
 	// Serialized fields of ParticleSystemComponent (enums are handled separately)
-#define LNX_PARTICLE_FIELDS(F) 	F(PlayOnStart) F(PreviewInEditor) F(Looping) F(Duration) F(Rate) F(Burst) F(MaxParticles) F(WorldSpace) 	F(ShapeRadius) F(BoxSize) F(ConeAngle) F(Lifetime) F(Speed) F(StartSize) F(EndSizeScale) F(AngularSpeed) 	F(StartColor) F(EndColor) F(GravityScale) F(Drag) F(CollideWithGround) F(GroundHeight) F(Bounce) 	F(TexturePath) F(MeshPath) F(MaterialPath) F(PrefabPath) F(AdditiveBlend) F(ParticleMass)
+#define LNX_PARTICLE_FIELDS(F) 	F(PlayOnStart) F(PreviewInEditor) F(Looping) F(Duration) F(Rate) F(Burst) F(MaxParticles) F(WorldSpace) 	F(ShapeRadius) F(BoxSize) F(ConeAngle) F(Lifetime) F(Speed) F(StartSize) F(EndSizeScale) F(AngularSpeed) 	F(StartColor) F(EndColor) F(GravityScale) F(Drag) F(CollideWithGround) F(GroundHeight) F(Bounce) 	F(TexturePath) F(MeshPath) F(MaterialPath) F(PrefabPath) F(AdditiveBlend) F(ParticleMass) F(VolumeDensity) F(VolumeAnisotropy) F(VolumeGlow) F(VolumeNoise)
 
 }

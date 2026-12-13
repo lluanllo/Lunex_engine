@@ -10,6 +10,9 @@
 namespace Lunex::PathTrace::Stages {
 
 	namespace {
+		// The buffer of shared/local_volumes.glsl: header (16 bytes), majorants (8 uints), then the volumes and particles
+		constexpr VkDeviceSize kVolumeMajorantOffset = 16, kVolumeListOffset = 48;
+
 		// Flags of GPUFrame::Quality.z (with kFlagTintedShadows and kFlagNoEmissiveLight)
 		int QualityFlags(const PathTracerConfig& cfg, const PathTraceInput& in, const FramePlan& p, bool useTree) {
 			return (cfg.TintedShadows ? kFlagTintedShadows : 0) | (in.EmissiveLighting ? 0 : kFlagNoEmissiveLight) |
@@ -69,6 +72,7 @@ namespace Lunex::PathTrace::Stages {
 			f.VolEmission = glm::vec4(m.Emission, m.Distance);
 			f.VolHeight = glm::vec4(m.Height, m.Falloff, 0.0f, 0.0f);
 		}
+		f.VolHeight.z = in.Volumes && in.VolumeAtlas ? static_cast<float>(in.VolumeCount) : 0.0f;   // local volumes
 		const uint32_t sampleIndex = p.Accumulate ? v.Accumulated : static_cast<uint32_t>(v.FrameIndex * p.Spp);
 		f.Accum = glm::ivec4(static_cast<int>(sampleIndex & 0xFFFF), static_cast<int>(v.Accumulated), p.Accumulate ? 1 : 0, p.LensTrace ? 1 : 0);
 		f.Adapt = glm::vec4(v.AdaptScale, p.Adaptive ? static_cast<float>(p.MostMore) : 0.0f, static_cast<float>((v.FrameIndex * 3) % 65520), v.HistoryValid ? 1.0f : 0.0f);
@@ -139,6 +143,16 @@ namespace Lunex::PathTrace::Stages {
 		copy(in.Lights, slot.GpuLights, in.LightsSize);
 		copy(in.Materials, slot.GpuMaterials, in.MaterialsSize);
 		copy(in.GraphParams, slot.GpuParams, in.GraphParamsSize);
+		// Local volumes: their list, then the majorants of this frame's bake into its header
+		if (in.Volumes && in.VolumesSize >= kVolumeListOffset) {
+			EnsureGpu(slot.GpuVolumes, in.VolumesSize);
+			const VkBufferCopy pieces[2] = { { 0, 0, kVolumeMajorantOffset }, { kVolumeListOffset, kVolumeListOffset, in.VolumesSize - kVolumeListOffset } };
+			vkCmdCopyBuffer(cmd, in.Volumes, slot.GpuVolumes.Handle, 2, pieces);
+			if (in.VolumeMajorants) {
+				const VkBufferCopy majorants{ 0, kVolumeMajorantOffset, kVolumeListOffset - kVolumeMajorantOffset };
+				vkCmdCopyBuffer(cmd, in.VolumeMajorants, slot.GpuVolumes.Handle, 1, &majorants);
+			}
+		}
 		MemoryBarrier(cmd, VK_PIPELINE_STAGE_2_TRANSFER_BIT, VK_ACCESS_2_TRANSFER_WRITE_BIT,
 			VK_PIPELINE_STAGE_2_RAY_TRACING_SHADER_BIT_KHR | VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT, VK_ACCESS_2_SHADER_READ_BIT);
 	}
@@ -158,7 +172,7 @@ namespace Lunex::PathTrace::Stages {
 		// Unused bindings point at the photons (never read then)
 		const VkBuffer photons = r.Caustics.GetPhotons().Handle;
 		const VkBuffer probePoints = fc.ProbePoints ? fc.ProbePoints : photons, probeRays = fc.ProbeRays ? fc.ProbeRays : photons;
-		VkDescriptorBufferInfo bufs[23] = {
+		VkDescriptorBufferInfo bufs[24] = {
 			{ slot.GpuFrame.Handle, 0, VK_WHOLE_SIZE }, { slot.GpuLights.Handle, 0, VK_WHOLE_SIZE }, { slot.GpuInstances.Handle, 0, VK_WHOLE_SIZE },
 			{ slot.GpuMaterials.Handle, 0, VK_WHOLE_SIZE }, { slot.GpuEmissive.Handle, 0, VK_WHOLE_SIZE }, { r.Environment.GetBuffer().Handle, 0, VK_WHOLE_SIZE }, { slot.Counters.Handle, 0, VK_WHOLE_SIZE },
 			{ r.Cache.GetKeys().Handle, 0, VK_WHOLE_SIZE }, { r.Cache.GetAccumulated().Handle, 0, VK_WHOLE_SIZE }, { r.Cache.GetData().Handle, 0, VK_WHOLE_SIZE },
@@ -166,8 +180,8 @@ namespace Lunex::PathTrace::Stages {
 			{ v.Reservoirs.Handle ? v.Reservoirs.Handle : photons, 0, VK_WHOLE_SIZE },
 			{ r.Paths.GetRecords().Handle, 0, VK_WHOLE_SIZE }, { r.Paths.GetQueue().Handle, 0, VK_WHOLE_SIZE }, { r.Paths.GetVisible().Handle, 0, VK_WHOLE_SIZE }, { slot.GpuLightTree.Handle, 0, VK_WHOLE_SIZE },
 			{ baking.Data.Handle ? baking.Data.Handle : photons, 0, VK_WHOLE_SIZE }, { baking.Params.Handle ? baking.Params.Handle : photons, 0, VK_WHOLE_SIZE },
-			{ probePoints, 0, VK_WHOLE_SIZE }, { probeRays, 0, VK_WHOLE_SIZE } };
-		const uint32_t bindings[23] = { 1, 2, 3, 4, 5, 7, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 23, 24, 21, 22, 25, 26 };
+			{ probePoints, 0, VK_WHOLE_SIZE }, { probeRays, 0, VK_WHOLE_SIZE }, { slot.GpuVolumes.Handle, 0, VK_WHOLE_SIZE } };
+		const uint32_t bindings[24] = { 1, 2, 3, 4, 5, 7, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 23, 24, 21, 22, 25, 26, 27 };
 		// Buffers of passes this tracer never ran (probes of a raster view: no split paths, cache or photons yet)
 		for (VkDescriptorBufferInfo& b : bufs) if (!b.buffer) b.buffer = slot.GpuFrame.Handle;
 		VulkanTexture2D* envTex = fc.In.Environment ? fc.In.Environment : r.Textures.GetBlack();
@@ -179,13 +193,16 @@ namespace Lunex::PathTrace::Stages {
 			storage[i] = { VK_NULL_HANDLE, t->GetView(), VK_IMAGE_LAYOUT_GENERAL };
 			sampled[i] = { linear, t->GetView(), VK_IMAGE_LAYOUT_GENERAL };
 		}
-		VkWriteDescriptorSet writes[30];
+		// Local volumes: the atlas (the shaders only read it when the frame says there are volumes)
+		const VkDescriptorImageInfo volumeInfo{ fc.In.VolumeSampler ? fc.In.VolumeSampler : linear, fc.In.VolumeAtlas, VK_IMAGE_LAYOUT_GENERAL };
+		VkWriteDescriptorSet writes[32];
 		uint32_t n = 0;
 		writes[n++] = { VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, &as, slot.Set, 0, 0, 1, VK_DESCRIPTOR_TYPE_ACCELERATION_STRUCTURE_KHR, nullptr, nullptr, nullptr };
-		for (int i = 0; i < 23; i++) writes[n++] = { VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, nullptr, slot.Set, bindings[i], 0, 1, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, nullptr, &bufs[i], nullptr };
+		for (int i = 0; i < 24; i++) writes[n++] = { VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, nullptr, slot.Set, bindings[i], 0, 1, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, nullptr, &bufs[i], nullptr };
 		writes[n++] = { VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, nullptr, slot.Set, 6, 0, 1, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, &envInfo, nullptr, nullptr };
 		writes[n++] = { VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, nullptr, slot.Set, 8, 0, kImageSlots, VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, storage, nullptr, nullptr };
 		writes[n++] = { VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, nullptr, slot.Set, 9, 0, kImageSlots, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, sampled, nullptr, nullptr };
+		if (fc.In.VolumeAtlas) writes[n++] = { VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, nullptr, slot.Set, 28, 0, 1, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, &volumeInfo, nullptr, nullptr };
 		vkUpdateDescriptorSets(ctx.GetDevice(), n, writes, 0, nullptr);
 		for (auto& image : v.Images) image->Transition(fc.Cmd, VK_IMAGE_LAYOUT_GENERAL);
 	}

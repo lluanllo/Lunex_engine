@@ -223,6 +223,20 @@ namespace Lunex::ComponentSerializers::Entries {
 			});
 	}
 
+	ComponentSerializer Volume() {
+		return ComponentSerializer::For<VolumeComponent>("VolumeComponent",
+			[](YAML::Emitter& out, VolumeComponent& c) {
+				LNX_VOLUME_FIELDS(LNX_YAML_WRITE_FIELD)
+				YamlFields::WriteEnum(out, "Shape", c.Shape);
+			},
+			[](const YAML::Node& node, Entity entity) {
+				constexpr const char* kName = "VolumeComponent";
+				auto& c = entity.AddOrReplaceComponent<VolumeComponent>();
+				LNX_VOLUME_FIELDS(LNX_YAML_READ_FIELD)
+				YamlFields::ReadEnum(node, "Shape", c.Shape);
+			});
+	}
+
 	ComponentSerializer Material() {
 		return ComponentSerializer::For<MaterialComponent>("MaterialComponent",
 			[](YAML::Emitter& out, MaterialComponent& c) {

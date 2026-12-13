@@ -34,6 +34,7 @@ namespace Lunex {
 				Entry<TextComponent>("Text", DrawTextRenderer),
 				Entry<GeometryNodesComponent>("Geometry Nodes", DrawGeometryNodes),
 				Entry<TerrainComponent>("Terrain", DrawTerrain),
+				Entry<VolumeComponent>("Volume", DrawVolume),
 				// Animation
 				Entry<AnimatorComponent>("Animator", DrawAnimator),
 				// Logic

@@ -97,6 +97,33 @@ vec3 EnvIrradiance(vec3 n) {
 #include "octahedral.glsl"
 #include "probes.glsl"
 
+// Local volumes (smoke, clouds, particle media): they shade what is behind them from the lights
+#define VOLUME_BUFFER_BINDING 18
+#define VOLUME_ATLAS_BINDING 19
+int volumeCount() { return int(F.VolHeight.z + 0.5); }
+#include "../../shared/local_volumes.glsl"
+
+// How much light the local volumes let through from p toward a light dist away (a few steps through each).
+// Light media scatter much of it on toward p instead of stopping it (what the path tracer's bounces find):
+// part of the light goes as through a thinner medium, the more the lighter the medium
+float VolumeShadow(vec3 p, vec3 dir, float dist) {
+	if (volumeCount() == 0) return 1.0;
+	float a[MAX_VOLUMES], b[MAX_VOLUMES];
+	uint mask = volumeSpans(p, dir, dist, a, b);
+	float depth = 0.0, scattered = 0.0;
+	for (int i = 0; i < MAX_VOLUMES; i++) {
+		if ((mask & (1u << uint(i))) == 0u) continue;
+		float dt = (b[i] - a[i]) / 5.0;
+		for (int k = 0; k < 5; k++) {
+			vec4 s = volumeSample(i, p + dir * (a[i] + (float(k) + 0.5) * dt));
+			depth += s.a * dt;
+			scattered += (s.r + s.g + s.b) * (dt / 3.0);
+		}
+	}
+	float albedo = depth > 1e-6 ? clamp(scattered / depth, 0.0, 1.0) : 0.0;
+	return mix(exp(-depth), exp(-0.25 * depth), 0.7 * albedo * albedo);
+}
+
 // Tile of a local light's shadow that holds p (point and area lights: the cube face p falls on)
 // and where p falls in it; false when p is outside what the light's shadow covers (lit)
 bool LocalShadowCoord(int first, int type, vec3 p, vec3 lightPos, out int idx, out vec2 uv, out float depth) {
@@ -289,6 +316,7 @@ vec3 Shade(vec3 P, vec3 N, vec3 V, vec3 albedo, vec3 F0, float metallic, float r
 		if (sun && F.ShadowParams.x > 0.5) { shadow = SunShadow(P, N, Ld) * gSunContact; gSunShadow = shadow; }
 		// (a light too faint here to matter needs no shadow)
 		else if (type != 0 && l.Cone.z >= 0.0 && max(radiance.r, max(radiance.g, radiance.b)) > 1e-4) shadow = LocalShadowAt(int(l.Cone.z), type, P, N, l.PosRange.xyz, 1.0);
+		if (volumeCount() > 0) shadow *= VolumeShadow(P, Ld, type == 0 ? 1e4 : length(l.PosRange.xyz - P));
 		radiance *= shadow;
 		// Subsurface: wrapped diffuse through the surface
 		if (gSubsurface.a > 0.0) {

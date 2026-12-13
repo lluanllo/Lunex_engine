@@ -24,7 +24,7 @@ namespace Lunex::PathTrace {
 		// Written by the CPU...
 		Buf Frame, Instances, Emissive, LightTree, Pairs;
 		// ...and copied to video memory: reading it over PCIe for every hit is very slow
-		Buf GpuFrame, GpuInstances, GpuEmissive, GpuLightTree, GpuLights, GpuMaterials, GpuParams, GpuPairs;
+		Buf GpuFrame, GpuInstances, GpuEmissive, GpuLightTree, GpuLights, GpuMaterials, GpuParams, GpuPairs, GpuVolumes;
 		TopLevelStructure Top;
 		// ---- Timestamps of the frame ----
 		VkQueryPool Times = VK_NULL_HANDLE;

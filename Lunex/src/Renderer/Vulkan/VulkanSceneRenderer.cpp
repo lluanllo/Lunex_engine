@@ -5,6 +5,7 @@
 #include "Renderer/Vulkan/SceneRenderer/Resources/SceneResources.h"
 #include "Renderer/Vulkan/SceneRenderer/Gather/LightGatherer.h"
 #include "Renderer/Vulkan/SceneRenderer/Gather/DrawGatherer.h"
+#include "Renderer/Vulkan/SceneRenderer/Gather/VolumeGatherer.h"
 #include "Renderer/Lighting/LightClusters.h"
 #include "Renderer/Vulkan/SceneRenderer/Shadows/ShadowLayout.h"
 #include "Renderer/Vulkan/SceneRenderer/Frame/FrameUpload.h"
@@ -109,6 +110,8 @@ namespace Lunex {
 		DrawGatherer draws(r, view, { !pathTrace, pathTrace || tracedLight }, data, stats);
 		draws.GatherMeshes(scene, frustum);
 		draws.GatherMeshParticles(scene, frustum);
+		GatherVolumes(scene, view, data);
+		r.Volumes.Prepare(static_cast<uint32_t>(data.Volumes.size()));
 		const glm::mat4 prevViewProj = vt.Motion.BeginFrame(viewProj, view.ViewID < kPreviewFirstView);
 		vt.Motion.AssignPreviousModels(data.Draws, data.Bones);   // before sorting: matched by order
 		draws.Sort();
@@ -151,6 +154,8 @@ namespace Lunex {
 		// ---- Record ----
 		VkCommandBuffer cmd = ctx.GetCommandBuffer();
 		timer.Begin(cmd);
+		// The media of the local volumes, read by the volume pass and the path tracer
+		r.Volumes.Bake(cmd, fr.Pool, fr.Volumes.Buf.Handle, static_cast<uint32_t>(data.Volumes.size()));
 		PassContext pc{ cmd, r, vt, fr, view, stats };
 		Passes::SunShadow(pc, data.Casters, sun, sunShadow);
 		timer.Mark(cmd, RasterPass::SunShadow);
@@ -178,7 +183,7 @@ namespace Lunex {
 		Passes::ScreenSpaceGI(pc, viewProj, pathTrace || probesLit);
 		Passes::ScreenSpaceReflections(pc, pathTrace);
 		timer.Mark(cmd, RasterPass::ScreenSpace);
-		Passes::Volume(pc, pathTrace);
+		Passes::Volume(pc, pathTrace, !data.Volumes.empty());
 		timer.Mark(cmd, RasterPass::Volume);
 		Passes::Transparent(pc, data.Transparent, batches2D, viewProj);
 		timer.Mark(cmd, RasterPass::Transparent);

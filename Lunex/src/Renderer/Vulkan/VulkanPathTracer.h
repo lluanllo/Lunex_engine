@@ -71,6 +71,13 @@ namespace Lunex {
 		bool DrawSky = true;
 		glm::vec4 Background{ 0.0f };
 		VolumeMedium Medium;                  // the air between the surfaces (not enabled: clear)
+		// Local volumes (shared/local_volumes.glsl): their list (host buffer), the majorants the raster's bake
+		// wrote and the atlas of their media (always valid: a single voxel while there are none)
+		uint32_t VolumeCount = 0;
+		VkBuffer Volumes = VK_NULL_HANDLE, VolumeMajorants = VK_NULL_HANDLE;
+		size_t VolumesSize = 0;
+		VkImageView VolumeAtlas = VK_NULL_HANDLE;
+		VkSampler VolumeSampler = VK_NULL_HANDLE;
 		float Seconds = 0.0f;
 		// Lens (radius 0 = pinhole)
 		float LensRadius = 0.0f, FocusDistance = 10.0f;

@@ -42,7 +42,7 @@ namespace Lunex::VulkanScene::Passes {
 	// 2b. Screen-space reflections of the opaque scene, added onto the HDR image
 	void ScreenSpaceReflections(PassContext& pc, bool pathTrace);
 	// 2c. World volume (fog of the World Output's Volume input) laid over the opaque HDR image
-	void Volume(PassContext& pc, bool pathTrace);
+	void Volume(PassContext& pc, bool pathTrace, bool localVolumes);
 	// 3. Transparent HDR pass: sorted glass / blended graph materials over the refraction copy, 2D scene batches
 	// Glass, then the scene's 2D batches through `viewProjection`
 	void Transparent(PassContext& pc, const std::vector<DrawItem>& transparent, const Packed2D& batches, const glm::mat4& viewProjection);
