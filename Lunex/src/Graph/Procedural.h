@@ -34,6 +34,14 @@ namespace Lunex::Graph::Procedural {
 	// `p` already scaled; Position in the same space
 	VoronoiSample Voronoi(const glm::vec3& p, float randomness, VoronoiFeature feature, VoronoiMetric metric, float smoothness = 1.0f);
 
+	// Gradient Texture: Linear, Quadratic, Easing, Diagonal, Spherical, Quadratic Sphere, Radial (not clamped)
+	float Gradient(const std::string& type, const glm::vec3& p);
+	// Wave Texture in [0, 1]: `p` already scaled; direction X / Y / Z / Diagonal, profile Sine / Saw / Triangle
+	float Wave(const glm::vec3& p, bool rings, const std::string& direction, const std::string& profile,
+		float distortion, float detail, float detailScale, float detailRoughness, float phase);
+	// Checker Texture: 1 on the cells of Color1, 0 on the others (`p` already scaled)
+	float Checker(const glm::vec3& p);
+
 	// One random value and color per point of space (cells of 1/1000)
 	float WhiteNoise(const glm::vec3& p);
 	glm::vec3 WhiteNoiseColor(const glm::vec3& p);

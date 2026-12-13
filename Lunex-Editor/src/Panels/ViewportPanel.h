@@ -28,6 +28,7 @@
 #include "../Viewport/ViewportContextMenu.h"
 #include "../Viewport/ViewportModeSelector.h"
 #include "../Viewport/TerrainSculptTool.h"
+#include "../Viewport/SculptTextureBar.h"
 
 #include <glm/glm.hpp>
 #include <functional>
@@ -91,6 +92,8 @@ namespace Lunex {
 		void SetOnFocusCallback(std::function<void()> callback) { m_OnFocus = std::move(callback); }
 		// "Camera to View" from the floating bar
 		void SetOnCameraToViewCallback(std::function<void()> callback) { m_OnCameraToView = std::move(callback); }
+		// "Edit Nodes" / "New" of the brush texture: open a material in the shading nodes
+		void SetOnEditMaterialCallback(PathCallback callback) { m_SculptTexture.OnEditMaterial = std::move(callback); }
 
 	private:
 		void UpdateBounds();
@@ -115,6 +118,7 @@ namespace Lunex {
 		ViewportOverlayBar m_OverlayBar;
 		ViewportContextMenu m_ContextMenu;
 		ViewportModeSelector m_ModeSelector;   // Object / Sculpt mode
+		SculptTextureBar m_SculptTexture;      // Sculpt mode: the brush texture, at the bottom
 		TerrainSculptTool m_Sculpt;
 
 		// This frame

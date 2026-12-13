@@ -22,36 +22,6 @@ namespace Lunex::GeometryNodes {
 			return f;
 		}
 
-		float Gradient(const std::string& type, const glm::vec3& p) {
-			if (type == "Quadratic") { const float r = std::max(p.x, 0.0f); return r * r; }
-			if (type == "Easing") { const float r = std::clamp(p.x, 0.0f, 1.0f), t = r * r; return 3.0f * t - 2.0f * t * r; }
-			if (type == "Diagonal") return (p.x + p.y) * 0.5f;
-			if (type == "Radial") return std::atan2(p.y, p.x) / glm::two_pi<float>() + 0.5f;
-			if (type == "Quadratic Sphere") { const float r = std::max(0.999999f - glm::length(p), 0.0f); return r * r; }
-			if (type == "Spherical") return std::max(0.999999f - glm::length(p), 0.0f);
-			return p.x;
-		}
-
-		float Wave(const glm::vec3& p, bool rings, const std::string& direction, const std::string& profile,
-			float distortion, float detail, float detailScale, float detailRoughness, float phase) {
-			float n;
-			if (rings) {
-				glm::vec3 r = p;
-				if (direction == "X") r.x = 0.0f;
-				else if (direction == "Y") r.y = 0.0f;
-				else if (direction == "Z") r.z = 0.0f;
-				n = glm::length(r) * 20.0f;
-			}
-			else if (direction == "Y") n = p.y * 20.0f;
-			else if (direction == "Z") n = p.z * 20.0f;
-			else if (direction == "Diagonal") n = (p.x + p.y + p.z) * 10.0f;
-			else n = p.x * 20.0f;
-			n += phase;
-			if (distortion != 0.0f) n += distortion * (Procedural::Fbm(p * detailScale, detail, detailRoughness, 2.0f) * 2.0f - 1.0f);
-			if (profile == "Saw") { n /= glm::two_pi<float>(); return n - std::floor(n); }
-			if (profile == "Triangle") { n /= glm::two_pi<float>(); return std::abs(n - std::floor(n + 0.5f)) * 2.0f; }
-			return 0.5f + 0.5f * std::sin(n - glm::half_pi<float>());
-		}
 	}
 
 	void RegisterTextureNodes(NodeDefinitions& defs) {
@@ -131,7 +101,7 @@ namespace Lunex::GeometryNodes {
 			n.Properties["Gradient Type"] = "Linear";
 		}, [](ExecContext& c) {
 			const std::string type = c.Prop("Gradient Type", "Linear");
-			const FieldPtr fac = Map1<DT::Float, DT::Vector>(c.FieldOr("Vector", PositionField()), [type](const glm::vec3& p) { return std::clamp(Gradient(type, p), 0.0f, 1.0f); });
+			const FieldPtr fac = Map1<DT::Float, DT::Vector>(c.FieldOr("Vector", PositionField()), [type](const glm::vec3& p) { return std::clamp(Procedural::Gradient(type, p), 0.0f, 1.0f); });
 			c.Output("Fac", fac);
 			c.Output("Color", Map1<DT::Color, DT::Float>(fac, [](float f) { return glm::vec4(f, f, f, 1.0f); }));
 		});
@@ -152,7 +122,7 @@ namespace Lunex::GeometryNodes {
 				[rings, direction, profile](const std::vector<Array>& in, Array& out, size_t n) {
 					auto f = [&](int k, size_t i) { return Values<DT::Float>(in[k])[i]; };
 					for (size_t i = 0; i < n; i++)
-						Values<DT::Float>(out)[i] = Wave(Values<DT::Vector>(in[0])[i] * f(1, i), rings, direction, profile, f(2, i), f(3, i), f(4, i), f(5, i), f(6, i));
+						Values<DT::Float>(out)[i] = Procedural::Wave(Values<DT::Vector>(in[0])[i] * f(1, i), rings, direction, profile, f(2, i), f(3, i), f(4, i), f(5, i), f(6, i));
 				});
 			c.Output("Fac", fac);
 			c.Output("Color", Map1<DT::Color, DT::Float>(fac, [](float v) { return glm::vec4(v, v, v, 1.0f); }));
@@ -164,9 +134,7 @@ namespace Lunex::GeometryNodes {
 			n.Outputs = { Out("Color", PinType::Color), Out("Fac", PinType::Float) };
 		}, [](ExecContext& c) {
 			const FieldPtr fac = Map2<DT::Float, DT::Vector, DT::Float>(c.FieldOr("Vector", PositionField()), c.Field("Scale"), [](const glm::vec3& v, float scale) {
-				const glm::vec3 p = (v * scale + 0.000001f) * 0.999999f;
-				const int x = std::abs(static_cast<int>(std::floor(p.x))) % 2, y = std::abs(static_cast<int>(std::floor(p.y))) % 2, z = std::abs(static_cast<int>(std::floor(p.z))) % 2;
-				return ((x == y) == (z == 1)) ? 0.0f : 1.0f;
+				return Procedural::Checker(v * scale);
 			});
 			c.Output("Fac", fac);
 			c.Output("Color", Map3<DT::Color, DT::Float, DT::Color, DT::Color>(fac, c.Field("Color1"), c.Field("Color2"),

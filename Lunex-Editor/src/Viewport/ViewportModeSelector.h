@@ -3,7 +3,9 @@
 /**
  * @file ViewportModeSelector.h
  * @brief Top-left corner of the viewport, like Blender's 3D view header: the interaction mode
- * (Object / Sculpt) and, in Sculpt mode, the brush in use with its radius and strength.
+ * (Object / Sculpt) and, in Sculpt mode, a row below with the settings of the brush in use
+ * (radius, strength, falloff, spacing and its own). The brushes are on the left (SculptToolbar),
+ * their texture at the bottom (SculptTextureBar).
  */
 
 #include "ViewportProjection.h"
@@ -21,7 +23,7 @@ namespace Lunex {
 		bool IsOver() const { return m_Over; }
 
 	private:
-		void DrawBrushHeader(SculptSession& session);
+		void DrawBrushSettings(SculptSession& session);
 
 		bool m_Over = false;
 	};

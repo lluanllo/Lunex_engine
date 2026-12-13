@@ -4,8 +4,8 @@
  * @file SculptSession.h
  * @brief The interaction mode of the viewport (Blender's Object / Sculpt Mode) and the sculpt
  * brushes: the one in use and the settings of each (every brush keeps its own radius, strength,
- * falloff...). Shared by the viewport (mode selector, brush cursor), the Sculpt panel and the
- * terrain inspector.
+ * falloff, texture...). Shared by the viewport (mode selector and brush settings, brush toolbar,
+ * texture bar, brush cursor) and the terrain inspector.
  */
 
 #include "Scene/Entity.h"

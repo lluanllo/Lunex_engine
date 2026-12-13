@@ -5,11 +5,22 @@
 
 #include <imgui.h>
 
+#include <algorithm>
+
 namespace Lunex {
 
 	namespace {
 		constexpr float kPadding = 4.0f;
 		const char* kModeNames[] = { "Object Mode", "Sculpt Mode" };
+
+		void Box(ImDrawList* draw, const ImVec2& min, const ImVec2& max) {
+			draw->AddRectFilled(min, max, IM_COL32(30, 30, 30, 200), 6.0f);
+			draw->AddRect(min, max, IM_COL32(70, 70, 70, 160), 6.0f);
+		}
+
+		void Tip(const char* text) {
+			if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", text);
+		}
 	}
 
 	void ViewportModeSelector::Draw(SculptSession& session, Entity active, const ViewportRect& viewport, bool enabled) {
@@ -24,13 +35,26 @@ namespace Lunex {
 		ImGui::PushID("##ViewportMode");
 		ImGui::BeginDisabled(!enabled);
 
+		// Row 1: the mode (and the brush in use)
 		const int mode = static_cast<int>(session.GetMode());
 		if (ImGui::Button((std::string(kModeNames[mode]) + "  v").c_str())) ImGui::OpenPopup("Mode");
-		if (ImGui::IsItemHovered()) ImGui::SetTooltip("Interaction mode (Sculpt: select a terrain)");
+		Tip("Interaction mode (Sculpt: select a terrain)");
 		ImVec2 end = ImGui::GetItemRectMax();
+
+		// Row 2 (Sculpt): the settings of the brush, like Blender's tool header
+		ImVec2 settingsMin(0.0f, 0.0f), settingsMax(0.0f, 0.0f);
 		if (session.IsSculpting()) {
-			DrawBrushHeader(session);
-			end.x = ImGui::GetItemRectMax().x;
+			ImGui::SameLine(0.0f, 10.0f);
+			ImGui::AlignTextToFramePadding();
+			ImGui::TextUnformatted(Terrain::Brushes::Info(session.GetBrushType()).Name);
+			end.x = std::max(end.x, ImGui::GetItemRectMax().x);
+
+			settingsMin = ImVec2(origin.x, end.y + kPadding + 6.0f);
+			ImGui::SetCursorScreenPos(ImVec2(settingsMin.x + kPadding, settingsMin.y + kPadding));
+			ImGui::BeginGroup();
+			DrawBrushSettings(session);
+			ImGui::EndGroup();
+			settingsMax = ImVec2(ImGui::GetItemRectMax().x + kPadding, ImGui::GetItemRectMax().y + kPadding);
 		}
 		ImGui::EndDisabled();
 
@@ -50,31 +74,64 @@ namespace Lunex {
 
 		draw->ChannelsSetCurrent(0);
 		const ImVec2 max(end.x + kPadding, end.y + kPadding);
-		draw->AddRectFilled(origin, max, IM_COL32(30, 30, 30, 200), 6.0f);
-		draw->AddRect(origin, max, IM_COL32(70, 70, 70, 160), 6.0f);
+		Box(draw, origin, max);
+		const bool settings = settingsMax.x > settingsMin.x;
+		if (settings) Box(draw, settingsMin, settingsMax);
 		draw->ChannelsMerge();
-		m_Over = popup || ImGui::IsMouseHoveringRect(origin, max);
+		m_Over = popup || ImGui::IsMouseHoveringRect(origin, max) || (settings && ImGui::IsMouseHoveringRect(settingsMin, settingsMax));
 	}
 
-	void ViewportModeSelector::DrawBrushHeader(SculptSession& session) {
-		ImGui::SameLine(0.0f, 10.0f);
-		ImGui::SetNextItemWidth(150.0f);
-		if (ImGui::BeginCombo("##Brush", Terrain::Brushes::Info(session.GetBrushType()).Name)) {
-			for (const Terrain::BrushInfo& info : Terrain::Brushes::All()) {
-				if (ImGui::Selectable(info.Name, info.Type == session.GetBrushType())) session.SelectBrush(info.Type);
-				if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", info.Description);
+	void ViewportModeSelector::DrawBrushSettings(SculptSession& session) {
+		using namespace Terrain;
+		BrushSettings& brush = session.GetBrush();
+		auto next = [](float width) { ImGui::SameLine(0.0f, 8.0f); ImGui::SetNextItemWidth(width); };
+
+		ImGui::SetNextItemWidth(100.0f);
+		ImGui::DragFloat("##Radius", &brush.Radius, 0.05f, 0.05f, 10000.0f, "Radius %.2f");
+		Tip("Radius in terrain units ([ and ])");
+		next(120.0f);
+		ImGui::SliderFloat("##Strength", &brush.Strength, 0.0f, 1.0f, "Strength %.2f");
+		Tip("Strength (Shift+[ and ])");
+		next(110.0f);
+		if (ImGui::BeginCombo("##Falloff", Brushes::FalloffName(brush.Falloff))) {
+			for (int i = 0; i < static_cast<int>(BrushFalloff::Count); i++) {
+				const BrushFalloff falloff = static_cast<BrushFalloff>(i);
+				if (ImGui::Selectable(Brushes::FalloffName(falloff), falloff == brush.Falloff)) brush.Falloff = falloff;
 			}
 			ImGui::EndCombo();
 		}
-		ImGui::SameLine(0.0f, 8.0f);
-		ImGui::SetNextItemWidth(90.0f);
-		Terrain::BrushSettings& current = session.GetBrush();
-		ImGui::DragFloat("##Radius", &current.Radius, 0.05f, 0.05f, 10000.0f, "Radius %.2f");
-		if (ImGui::IsItemHovered()) ImGui::SetTooltip("Radius in terrain units ([ and ])");
-		ImGui::SameLine(0.0f, 6.0f);
-		ImGui::SetNextItemWidth(110.0f);
-		ImGui::SliderFloat("##Strength", &current.Strength, 0.0f, 1.0f, "Strength %.2f");
-		if (ImGui::IsItemHovered()) ImGui::SetTooltip("Strength (Shift+[ and ])");
+		Tip("How the effect fades towards the edge of the brush");
+		next(110.0f);
+		ImGui::SliderFloat("##Spacing", &brush.Spacing, 0.02f, 1.0f, "Spacing %.2f");
+		Tip("Distance between dabs, as a fraction of the radius");
+
+		switch (brush.Type) {
+			case BrushType::Noise:
+				next(120.0f);
+				ImGui::DragFloat("##NoiseScale", &brush.NoiseScale, 0.001f, 0.001f, 10.0f, "Noise Scale %.3f");
+				Tip("Bumps per unit: small values, big bumps");
+				break;
+			case BrushType::Terrace:
+				next(110.0f);
+				ImGui::DragFloat("##Step", &brush.TerraceStep, 0.05f, 0.01f, 1000.0f, "Step %.2f");
+				Tip("Height of a step");
+				next(120.0f);
+				ImGui::SliderFloat("##Sharpness", &brush.TerraceSharpness, 0.0f, 1.0f, "Sharpness %.2f");
+				Tip("Flat steps with steep risers at 1");
+				break;
+			case BrushType::ThermalErosion:
+				next(120.0f);
+				ImGui::SliderFloat("##Talus", &brush.TalusAngle, 5.0f, 80.0f, "Talus %.0f deg");
+				Tip("Steepest slope that holds: steeper ones slide down");
+				break;
+			case BrushType::HydraulicErosion:
+				next(100.0f);
+				ImGui::SliderInt("##Drops", &brush.ErosionDrops, 1, 1000, "Drops %d");
+				Tip("Rain drops per dab");
+				break;
+			default:
+				break;
+		}
 	}
 
 }
