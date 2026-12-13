@@ -17,6 +17,18 @@
 
 namespace Lunex::VulkanScene {
 
+	namespace {
+		// Whether the surface goes into the shadow maps as an opaque shape. Glass lets the light through
+		// (tinted shadow), and blended surfaces (decals, fading layers) are laid over others: a solid
+		// shadow of either darkens what they cover. Classic materials are opaque.
+		bool CastsOpaqueShadow(const Ref<MaterialAsset>& asset) {
+			const MaterialGraph::GraphRuntime* runtime = asset ? asset->GetGraphRuntime() : nullptr;
+			if (!runtime || !runtime->GetCompiled().IsValid()) return true;
+			const MaterialGraph::CompiledGraph& compiled = runtime->GetCompiled();
+			return !compiled.CastsTintedShadow() && !(compiled.Blended && !compiled.Transmissive);
+		}
+	}
+
 	DrawGatherer::DrawGatherer(SceneResources& resources, const VulkanRenderView& view, GatherTargets targets, SceneFrameData& data,
 		VulkanSceneRenderer::Statistics& stats)
 		: m_Resources(resources), m_View(view), m_Targets(targets), m_Data(data), m_Stats(stats) {
@@ -115,9 +127,7 @@ namespace Lunex::VulkanScene {
 				entityMaterial = AddClassicMaterial(matComp->Instance->GetUniformData(), entityAsset, entitySet);
 			}
 			GraphBinding entityGraph[2];   // static / skinned
-			// Glass / transmissive materials let the light through: no opaque shadow
-			MaterialGraph::GraphRuntime* entityRuntime = (entityAsset && entityAsset->UsesNodeGraph()) ? entityAsset->GetGraphRuntime() : nullptr;
-			const bool transmissiveCaster = entityRuntime && entityRuntime->GetCompiled().IsValid() && entityRuntime->GetCompiled().CastsTintedShadow();
+			const bool entityCasts = CastsOpaqueShadow(entityAsset);
 
 			const auto& meshes = mc.MeshModel->GetMeshes();
 			for (size_t i = 0; i < meshes.size(); i++) {
@@ -134,8 +144,8 @@ namespace Lunex::VulkanScene {
 				Mesh::TransformAABB(world, mesh->GetAABBMin(), mesh->GetAABBMax(), mn, mx);
 				d.BoundsCenter = (mn + mx) * 0.5f;
 				d.BoundsRadius = glm::length(mx - mn) * 0.5f;
-				// Off-screen meshes still cast shadows into the view
-				if (WantsCasters() && !transmissiveCaster) m_Data.Casters.push_back(d);
+				// Off-screen meshes still cast shadows into the view (each submesh by its own material)
+				if (WantsCasters() && (perSubmesh ? CastsOpaqueShadow(mc.GetSubmeshMaterial(static_cast<uint32_t>(i))) : entityCasts)) m_Data.Casters.push_back(d);
 				const bool visible = mesh->IsSkinned() || frustum.IntersectsAABB(mn, mx);
 				if (!m_Targets.Traced && !visible) { m_Stats.Culled++; continue; }
 				d.Material = entityMaterial;
@@ -199,7 +209,7 @@ namespace Lunex::VulkanScene {
 				d.BoundsCenter = (mn + mx) * 0.5f;
 				d.BoundsRadius = glm::length(mx - mn) * 0.5f;
 				if (m_Targets.Traced) AddTraced(*mesh, *g, d, 0x10000u + static_cast<uint32_t>(&mesh - model->GetMeshes().data()), 0, gb, material);
-				if (WantsCasters()) m_Data.Casters.push_back(d);
+				if (WantsCasters() && CastsOpaqueShadow(asset)) m_Data.Casters.push_back(d);
 				if (!frustum.IntersectsAABB(mn, mx)) { m_Stats.Culled++; continue; }
 				if (!m_Targets.Raster) { m_Data.Draws.push_back(d); continue; }   // path traced: for the overlays
 				d.Material = material;
