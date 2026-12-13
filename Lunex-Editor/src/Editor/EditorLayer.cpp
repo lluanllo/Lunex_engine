@@ -72,6 +72,7 @@ namespace Lunex {
 
 		m_ToolbarPanel.LoadIcons();
 		m_GizmoSettingsPanel.LoadIcons();
+		m_SculptToolbar.LoadIcons();
 		ConnectToolbar();
 		ConnectViewport();
 		ConnectMenuBar();
@@ -164,6 +165,9 @@ namespace Lunex {
 		m_ViewportPanel.SetOnMeshAssetDropCallback([this](const Path& path) { m_AssetPlacement.DropMeshAsset(path); });
 		m_ViewportPanel.SetOnPrefabDropCallback([this](const Path& path) { m_AssetPlacement.DropPrefab(path); });
 		m_ViewportPanel.SetOnFocusCallback([this] { FocusSelectedEntity(); });
+		m_ViewportPanel.SetOnEditMaterialCallback([this](const Path& path) {
+			if (auto material = MaterialRegistry::Get().LoadMaterial(path)) OpenMaterialNodes(material);
+		});
 		m_ViewportPanel.SetOnCameraToViewCallback([this] {
 			if (m_Scenes.IsEditing()) ViewportNavigation::CameraToView(m_EditorCamera, *m_Scenes.Active(), m_Selection.GetActive());
 		});
@@ -448,8 +452,10 @@ namespace Lunex {
 			ProfileScope scope("Viewport panel");
 			m_ViewportPanel.OnImGuiRender(m_Framebuffer, cameraSelected ? m_CameraPreview.GetFramebuffer() : nullptr,
 				m_EditorCamera, m_GizmoOperation, m_ToolbarPanel, m_Scenes.Mode(), (bool)m_Scenes.Active(), m_GizmoSettingsPanel);
-			// Floating over the viewport
-			m_GizmoSettingsPanel.OnImGuiRender(m_ViewportPanel.GetViewportBounds()[0], m_ViewportSize,
+			// Floating over the viewport: the pivot / orientation buttons, or the brushes in Sculpt mode
+			if (SculptSession::Get().IsSculpting())
+				m_SculptToolbar.OnImGuiRender(SculptSession::Get(), m_ViewportPanel.GetViewportBounds()[0], m_ViewportSize, m_Scenes.IsEditing());
+			else m_GizmoSettingsPanel.OnImGuiRender(m_ViewportPanel.GetViewportBounds()[0], m_ViewportSize,
 				m_Scenes.IsEditing() && m_Scenes.Active());
 		}
 
@@ -469,7 +475,6 @@ namespace Lunex {
 		m_BlueprintEditorPanel.OnImGuiRender();
 		m_GeometryNodesPanel.SetContext(m_Scenes.Active());
 		m_GeometryNodesPanel.OnImGuiRender();
-		m_SculptPanel.OnImGuiRender(SculptSession::Get(), m_Selection.GetActive());
 		m_AudioMixerPanel.OnImGuiRender();
 		m_AudioEditorPanel.OnImGuiRender();
 

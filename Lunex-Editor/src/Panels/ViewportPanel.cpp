@@ -81,6 +81,7 @@ namespace Lunex {
 			SculptSession& sculpt = SculptSession::Get();
 			sculpt.Validate(editing, m_Selection.GetActive());
 			m_ModeSelector.Draw(sculpt, m_Selection.GetActive(), rect, editing);
+			if (sculpt.IsSculpting()) m_SculptTexture.Draw(sculpt, rect, editing);
 			if (sculpt.IsSculpting() && m_Scene)
 				m_Sculpt.Update(*m_Scene, m_Selection.GetActive(), sculpt, m_Projection, m_ViewportHovered && !modalThisFrame && !IsOverUI());
 			else m_Sculpt.Cancel();
@@ -132,7 +133,7 @@ namespace Lunex {
 
 	bool ViewportPanel::IsOverUI() const {
 		const auto* bones = AnimationEditorPanel::GetActive();
-		return m_Gizmo.IsOver() || (m_Settings.ShowGizmos && m_NavigationGizmo.IsOver()) || m_OverlayBar.IsOver() || m_ModeSelector.IsOver() || m_GameUI.IsEditing() ||
+		return m_Gizmo.IsOver() || (m_Settings.ShowGizmos && m_NavigationGizmo.IsOver()) || m_OverlayBar.IsOver() || m_ModeSelector.IsOver() || (SculptSession::Get().IsSculpting() && m_SculptTexture.IsOver()) || m_GameUI.IsEditing() ||
 			m_ContextMenu.IsOpen() || (bones && bones->IsHoveringJoint());
 	}
 

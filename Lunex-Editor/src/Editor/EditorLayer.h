@@ -50,7 +50,7 @@
 #include "Panels/JobSystemPanel.h"
 #include "Panels/MeshImportModal.h"
 #include "Panels/OutlinePreferencesPanel.h"
-#include "Panels/Terrain/SculptPanel.h"
+#include "Viewport/SculptToolbar.h"
 
 #include <optional>
 
@@ -137,7 +137,7 @@ namespace Lunex {
 		MaterialGraphPanel m_MaterialGraphPanel;
 		BlueprintEditorPanel m_BlueprintEditorPanel;
 		GeometryNodesPanel m_GeometryNodesPanel;
-		SculptPanel m_SculptPanel;
+		SculptToolbar m_SculptToolbar;   // Sculpt mode: the brushes where the gizmo settings are
 		AnimationEditorPanel m_AnimationEditorPanel;
 		TimelinePanel m_TimelinePanel;
 		AudioMixerPanel m_AudioMixerPanel;

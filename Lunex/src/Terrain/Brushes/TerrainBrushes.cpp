@@ -95,12 +95,16 @@ namespace Lunex::Terrain {
 			f.Rect.Min = glm::max(glm::ivec2(glm::floor(center - r)), glm::ivec2(0));
 			f.Rect.Max = glm::min(glm::ivec2(glm::ceil(center + r)), glm::ivec2(last));
 			if (f.Rect.IsEmpty()) return f;
+			const std::shared_ptr<const BrushTextures::Sampler> texture = BrushTextures::Prepare(settings.Texture);
 			f.Width = f.Rect.Max.x - f.Rect.Min.x + 1;
 			f.Weights.assign(static_cast<size_t>(f.Width) * (f.Rect.Max.y - f.Rect.Min.y + 1), 0.0f);
 			for (int z = f.Rect.Min.y; z <= f.Rect.Max.y; z++)
 				for (int x = f.Rect.Min.x; x <= f.Rect.Max.x; x++) {
 					const float d = glm::length(glm::vec2(x, z) - center) / r;
-					if (d < 1.0f) f.Weights[static_cast<size_t>(z - f.Rect.Min.y) * f.Width + (x - f.Rect.Min.x)] = Brushes::FalloffAt(settings.Falloff, d) * dab.Pressure;
+					if (d >= 1.0f) continue;
+					float w = Brushes::FalloffAt(settings.Falloff, d) * dab.Pressure;
+					if (texture) w *= texture->At(heights.SampleToLocal(static_cast<float>(x), static_cast<float>(z)), dab.Center, radius);
+					f.Weights[static_cast<size_t>(z - f.Rect.Min.y) * f.Width + (x - f.Rect.Min.x)] = w;
 				}
 			return f;
 		}

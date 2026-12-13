@@ -4,12 +4,13 @@
  * @file TerrainBrush.h
  * @brief The sculpt brushes of the terrain. A stroke is a series of dabs (one every Spacing x
  * Radius along the mouse path); each dab changes the heights inside its radius, weighted by the
- * falloff curve, the strength and the pen pressure.
+ * falloff curve, the strength, the pen pressure and the brush texture (BrushTexture.h).
  *
  * Brushes are listed in a table (Brushes()): adding one is adding its entry and its function.
  */
 
 #include "Terrain/Heightfield.h"
+#include "Terrain/Brushes/BrushTexture.h"
 
 #include <glm/glm.hpp>
 
@@ -47,6 +48,8 @@ namespace Lunex::Terrain {
 		float TerraceSharpness = 0.8f;
 		float TalusAngle = 35.0f;     // Thermal erosion: steepest slope that holds (degrees)
 		int ErosionDrops = 48;        // Hydraulic erosion: drops per dab
+
+		BrushTexture Texture;         // mask of the dabs (none by default)
 	};
 
 	// One application of a brush (local space of the terrain)
