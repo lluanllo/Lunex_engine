@@ -30,12 +30,18 @@ REQUIRED = {
 def update_submodules(git):
     if not os.path.isdir(".git"):
         console.fail("esta carpeta no es un clon de git (descargada como zip?): clona el repositorio con 'git clone --recursive' y ejecuta Setup.bat dentro")
-    shell.run([git, "submodule", "sync", "--recursive"], quiet=True)
-    if shell.run([git, "submodule", "update", "--init", "--recursive", "--jobs", "8"], check=False) != 0:
+    # Assimp has paths past the 260 characters of Windows (contrib/draco): without long paths git
+    # cannot check it out. Set in this clone and passed down to every submodule git starts
+    shell.run([git, "config", "core.longpaths", "true"], quiet=True)
+    long_paths = [git, "-c", "core.longpaths=true"]
+    shell.run([*long_paths, "submodule", "sync", "--recursive"], quiet=True)
+    if shell.run([*long_paths, "submodule", "update", "--init", "--recursive", "--jobs", "8"], check=False) != 0:
         # A submodule left in a half state (an interrupted clone): start it again clean
         console.warn("algun submodulo no se pudo actualizar: se limpian y se vuelve a intentar")
-        shell.run([git, "submodule", "foreach", "--recursive", "git reset --hard && git clean -fd"], check=False)
-        shell.run([git, "submodule", "update", "--init", "--recursive", "--force"])
+        shell.run([*long_paths, "submodule", "foreach", "--recursive", "git reset --hard && git clean -fd"], check=False)
+        shell.run([*long_paths, "submodule", "update", "--init", "--recursive", "--force"])
+    # And in each submodule, so git status / pull keep working there
+    shell.run([git, "submodule", "foreach", "--recursive", "git config core.longpaths true"], check=False, quiet=True)
     console.ok("submodulos actualizados")
 
 
