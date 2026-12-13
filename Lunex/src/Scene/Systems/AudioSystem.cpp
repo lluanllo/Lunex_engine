@@ -98,6 +98,7 @@ namespace Lunex {
 
 	void AudioSystem::OnUpdate(Timestep ts, SceneMode mode) {
 		if (!m_Running || !IsActiveInMode(mode) || !m_Context || !m_Context->Registry) return;
+		if (mode == SceneMode::Paused) { AudioEngine::SetGamePaused(true); return; }   // editor pause: voices hold
 		Scene* scene = m_Context->OwningScene;
 		auto& registry = *m_Context->Registry;
 		const float dt = std::max(static_cast<float>(ts), 1e-4f);

@@ -121,6 +121,20 @@ namespace Lunex {
 		else Play();
 	}
 
+	void SceneSession::TogglePause() {
+		if (IsEditing() || !m_Active) return;
+		m_Active->SetPaused(!m_Active->IsPaused());
+		LNX_LOG_INFO("{0} {1}", SceneModeToString(m_Mode), m_Active->IsPaused() ? "paused" : "resumed");
+	}
+
+	bool SceneSession::IsPaused() const {
+		return !IsEditing() && m_Active && m_Active->IsPaused();
+	}
+
+	void SceneSession::StepFrame() {
+		if (IsPaused()) m_Active->StepFrame();
+	}
+
 	void SceneSession::Update(Timestep ts, EditorCamera& camera) {
 		switch (m_Mode) {
 			case SceneMode::Edit:     m_Active->OnUpdateEditor(ts, camera); break;

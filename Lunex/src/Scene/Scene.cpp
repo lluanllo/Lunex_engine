@@ -157,6 +157,16 @@ namespace Lunex {
 		}
 	}
 	
+	void Scene::UpdateSystemsUnlessPaused(Timestep ts, SceneMode mode) {
+		if (!m_Paused) { UpdateSystems(ts, mode); return; }
+		if (m_PendingSteps > 0) {
+			--m_PendingSteps;
+			UpdateSystems(Timestep(mode == SceneMode::Play ? s_TimeScale / 60.0f : 1.0f / 60.0f), mode);
+			return;
+		}
+		UpdateSystems(Timestep(0.0f), SceneMode::Paused);
+	}
+
 	void Scene::DispatchEvent(const SceneSystemEvent& event) {
 		// Dispatch to context listeners
 		m_Context.DispatchEvent(event);
@@ -298,7 +308,7 @@ namespace Lunex {
 	void Scene::OnUpdateRuntime(Timestep ts) {
 		Input::BeginFrame();
 		// Update all systems (Script, Physics2D, Physics3D)
-		UpdateSystems(Timestep(static_cast<float>(ts) * s_TimeScale), SceneMode::Play);
+		UpdateSystemsUnlessPaused(Timestep(static_cast<float>(ts) * s_TimeScale), SceneMode::Play);
 
 		// Get render system and render with runtime camera
 		Camera* mainCamera = nullptr;
@@ -326,7 +336,7 @@ namespace Lunex {
 
 	void Scene::OnUpdateSimulation(Timestep ts, EditorCamera& camera) {
 		// Update all systems (Physics2D, Physics3D - Scripts not active in Simulate)
-		UpdateSystems(ts, SceneMode::Simulate);
+		UpdateSystemsUnlessPaused(ts, SceneMode::Simulate);
 		
 		// Use SceneRenderSystem for editor rendering
 		if (auto* renderSystem = GetSystem<SceneRenderSystem>()) {

@@ -61,6 +61,8 @@ namespace Lunex::EditorActions {
 			Add("Editor.OpenScene", "Open scene", { { Key::O, Ctrl } }, [t] { t.Scenes.OpenWithDialog(); });
 			Add("Editor.NewScene", "Create new scene", { { Key::N, Ctrl } }, [t] { t.Scenes.New(); });
 			Add("Editor.PlayScene", "Play/Stop scene", { { Key::P, Ctrl } }, [t] { t.Scenes.TogglePlay(); });
+			Add("Editor.PauseScene", "Pause/Resume Play or Simulate", { { Key::P, Ctrl | Shift } }, [t] { t.Scenes.TogglePause(); });
+			Add("Editor.StepFrame", "Advance the paused scene one frame", { { Key::F10 } }, [t] { t.Scenes.StepFrame(); });
 		}
 
 		void RegisterSelectionActions(const EditorActionTargets& t) {

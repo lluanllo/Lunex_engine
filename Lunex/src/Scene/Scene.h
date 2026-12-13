@@ -60,6 +60,12 @@ namespace Lunex {
 			void OnUpdateSimulation(Timestep ts, EditorCamera& camera);
 			void OnUpdateEditor(Timestep ts, EditorCamera& camera);
 			void OnViewportResize(uint32_t width, uint32_t height);
+
+			// Editor pause of Play / Simulate: the scene keeps its state and is still drawn,
+			// nothing advances. StepFrame advances one frame (1/60 s) while paused
+			void SetPaused(bool paused) { m_Paused = paused; }
+			bool IsPaused() const { return m_Paused; }
+			void StepFrame() { ++m_PendingSteps; }
 			
 			// ========== ENTITY HIERARCHY ==========
 			void SetParent(Entity child, Entity parent);
@@ -143,10 +149,14 @@ namespace Lunex {
 			void InitializeSystems();
 			void ShutdownSystems();
 			void UpdateSystems(Timestep ts, SceneMode mode);
+			// Runs the systems of this mode, or only the paused ones while the editor holds the scene
+			void UpdateSystemsUnlessPaused(Timestep ts, SceneMode mode);
 			
 		private:
 			entt::registry m_Registry;
 			SceneContext m_Context;
+			bool m_Paused = false;
+			uint32_t m_PendingSteps = 0;
 			
 			// Scene systems (ordered by priority)
 			std::vector<std::unique_ptr<ISceneSystem>> m_Systems;
