@@ -70,12 +70,9 @@ namespace Lunex {
 			return;
 		}
 
-		m_Directory = path.substr(0, path.find_last_of('/'));
-
-		// Also check for backslash (Windows paths)
-		if (m_Directory == path) {
-			m_Directory = path.substr(0, path.find_last_of('\\'));
-		}
+		// Either separator: an extracted game's paths mix them (its folder with '/', the rest as stored)
+		const size_t slash = path.find_last_of("/\\");
+		m_Directory = slash == std::string::npos ? std::string(".") : path.substr(0, slash);
 
 		PreloadTexturesParallel(scene);
 		BuildSkeleton(scene, options.Transform);   // before meshes: they map bone names -> indices

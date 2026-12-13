@@ -79,12 +79,21 @@ namespace Lunex::ScriptBuild {
 	fs::path ResolveScriptPath(const std::string& scriptPath) {
 		fs::path p(scriptPath);
 		std::error_code ec;
-		if (p.is_absolute()) return p.lexically_normal();
+		if (p.is_absolute()) {
+			if (fs::exists(p, ec) || fs::exists(GetDllPath(p), ec)) return p.lexically_normal();
+			// Absolute on another disk: found by its part under the project's Assets
+			const fs::path anchored = Project::AnchorToAssets(p);
+			if (!anchored.empty() && (fs::exists(anchored, ec) || fs::exists(GetDllPath(anchored), ec))) return anchored;
+			return p.lexically_normal();
+		}
 
 		if (auto project = Project::GetActive()) {
 			fs::path candidate = project->GetAssetDirectory() / p;
 			// An exported game has the DLL without its source
 			if (fs::exists(candidate, ec) || fs::exists(GetDllPath(candidate), ec)) return fs::absolute(candidate, ec).lexically_normal();
+			// Older scenes stored it relative to the editor's working folder: found by its part under Assets
+			const fs::path anchored = Project::AnchorToAssets(p);
+			if (!anchored.empty() && (fs::exists(anchored, ec) || fs::exists(GetDllPath(anchored), ec))) return anchored;
 		}
 		// Legacy: paths stored relative to the editor's "assets" folder
 		fs::path legacy = fs::path("assets") / p;
