@@ -47,6 +47,8 @@ namespace Lunex::VulkanScene {
 		GraphBinding BindGraph(const Ref<MaterialAsset>& asset, const MaterialInstance* instance, bool skinned);
 		// Classic material: index in the materials buffer, its texture set into `set`
 		int AddClassicMaterial(const MaterialAsset::MaterialUniformData& u, const Ref<MaterialAsset>& asset, VkDescriptorSet& set);
+		// Path tracer: what a classic material with an emission image gives, to choose the triangles sampled as lights
+		std::shared_ptr<const EmissionMap> ClassicEmission(const Ref<MaterialAsset>& asset, const MaterialAsset::MaterialUniformData& u) const;
 		void AddTraced(const Mesh& mesh, const GPUMesh& g, const DrawItem& d, uint32_t subKey, uint32_t boneCount, const GraphBinding& gb, int material);
 		// Opaque or transparent list (with the graph pipeline when there is one)
 		void AddRasterDraw(DrawItem d, const GraphBinding& gb, bool countGraphDraw);
