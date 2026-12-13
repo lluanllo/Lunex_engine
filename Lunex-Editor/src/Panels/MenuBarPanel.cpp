@@ -76,6 +76,9 @@ namespace Lunex {
 			// View Menu
 			RenderViewMenu();
 			
+			// Build Menu (Compile Project)
+			RenderBuildMenu();
+
 			// Preferences Menu
 			RenderPreferencesMenu();
 			
@@ -118,6 +121,14 @@ namespace Lunex {
 	// ============================================================================
 	// FILE MENU
 	// ============================================================================
+
+	void MenuBarPanel::RenderBuildMenu() {
+		using namespace UI;
+		if (BeginMenu("Build")) {
+			if (MenuItem("Compile Project...", "Ctrl+Shift+B") && OnCompileProject) OnCompileProject();
+			EndMenu();
+		}
+	}
 
 	void MenuBarPanel::RenderFileMenu() {
 		using namespace UI;

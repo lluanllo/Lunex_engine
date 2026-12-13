@@ -691,12 +691,97 @@ project "Sandbox"
             "{COPY} \"$(SolutionDir)vendor/assimp/lib/Release/assimp-vc143-mt.dll\" \"%{cfg.targetdir}\""
         }
 
+-- The program of a compiled game: Compile Project (editor) copies it as <Game>.exe next to <Game>.lnxpak
+project "Lunex-Runtime"
+    location "Lunex-Runtime"
+    kind "WindowedApp"
+    entrypoint "mainCRTStartup"
+    language "C++"
+    cppdialect "C++20"
+    staticruntime "off"
+
+    targetdir ("bin/" .. outputdir .. "/%{prj.name}")
+    objdir ("bin-int/" .. outputdir .. "/%{prj.name}")
+    debugdir ("$(SolutionDir)/Lunex-Editor")
+    -- Without a pack: Lunex-Runtime --project <project.lunex> from the engine assets folder
+    debugargs { "--project", "path/to/project.lunex" }
+
+    files
+    {
+        "%{prj.name}/src/**.h",
+        "%{prj.name}/src/**.cpp"
+    }
+
+    includedirs
+    {
+        "vendor/spdlog/include",
+        "Lunex-Runtime/src",
+        "Lunex/src",
+        "Lunex/src/Core",
+        "%{IncludeDir.ImGui}",
+        "%{IncludeDir.GLFW}",
+        "%{IncludeDir.glm}",
+        "%{IncludeDir.entt}",
+        "%{IncludeDir.yaml_cpp}",
+        "%{IncludeDir.stb_image}",
+        "%{IncludeDir.Bullet3}"
+    }
+
+    defines
+    {
+        "YAML_CPP_STATIC_DEFINE",
+        "GLFW_INCLUDE_NONE"
+    }
+
+    links
+    {
+        "Lunex"
+    }
+
+    buildoptions { "/utf-8" }
+
+    CopyDLSSRuntime()
+
+    filter "system:windows"
+        systemversion "latest"
+
+    filter "configurations:Debug"
+        kind "ConsoleApp"   -- the log in a console while developing
+        defines { "LN_DEBUG" }
+        runtime "Debug"
+        symbols "on"
+        postbuildcommands
+        {
+            "{COPY} \"$(SolutionDir)vendor/assimp/lib/Debug/assimp-vc143-mtd.dll\" \"%{cfg.targetdir}\""
+        }
+
+    filter "configurations:Release"
+        defines { "LN_RELEASE" }
+        runtime "Release"
+        optimize "on"
+        postbuildcommands
+        {
+            "{COPY} \"$(SolutionDir)vendor/assimp/lib/Release/assimp-vc143-mt.dll\" \"%{cfg.targetdir}\""
+        }
+
+    filter "configurations:Dist"
+        defines { "LN_DIST" }
+        runtime "Release"
+        optimize "on"
+        postbuildcommands
+        {
+            "{COPY} \"$(SolutionDir)vendor/assimp/lib/Release/assimp-vc143-mt.dll\" \"%{cfg.targetdir}\""
+        }
+
+    filter {}
+
 project "Lunex-Editor"
     location "Lunex-Editor"
     kind "ConsoleApp"
     language "C++"
     cppdialect "C++20"
     staticruntime "off"
+    dependson { "Lunex-Runtime" }   -- Compile Project copies it into the game
         
     targetdir ("bin/" .. outputdir .. "/%{prj.name}")
     objdir ("bin-int/" .. outputdir .. "/%{prj.name}")

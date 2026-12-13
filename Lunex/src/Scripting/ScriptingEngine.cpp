@@ -122,7 +122,7 @@ namespace Lunex {
 					continue;
 				}
 
-				if (scriptComp.AutoCompile) {
+				if (scriptComp.AutoCompile || ScriptBuild::IsPrebuiltOnly()) {   // an exported game always uses its DLLs
 					compileTasks.push_back({ 
 						static_cast<uint32_t>(entityHandle), 
 						i, 

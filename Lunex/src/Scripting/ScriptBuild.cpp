@@ -6,6 +6,7 @@
 #include "Log/Log.h"
 
 #include <array>
+#include <atomic>
 #include <chrono>
 #include <cstdio>
 #include <fstream>
@@ -23,6 +24,11 @@
 namespace Lunex::ScriptBuild {
 
 	namespace fs = std::filesystem;
+
+	static std::atomic<bool> s_PrebuiltOnly{ false };
+
+	void SetPrebuiltOnly(bool prebuilt) { s_PrebuiltOnly = prebuilt; }
+	bool IsPrebuiltOnly() { return s_PrebuiltOnly; }
 
 	// ------------------------------------------------------------------ configuration
 	static const char* Configuration() {
@@ -77,7 +83,8 @@ namespace Lunex::ScriptBuild {
 
 		if (auto project = Project::GetActive()) {
 			fs::path candidate = project->GetAssetDirectory() / p;
-			if (fs::exists(candidate, ec)) return fs::absolute(candidate, ec).lexically_normal();
+			// An exported game has the DLL without its source
+			if (fs::exists(candidate, ec) || fs::exists(GetDllPath(candidate), ec)) return fs::absolute(candidate, ec).lexically_normal();
 		}
 		// Legacy: paths stored relative to the editor's "assets" folder
 		fs::path legacy = fs::path("assets") / p;
@@ -177,6 +184,7 @@ namespace Lunex::ScriptBuild {
 
 	bool NeedsCompile(const fs::path& scriptFile) {
 		std::error_code ec;
+		if (s_PrebuiltOnly) return false;
 		fs::path dll = GetDllPath(scriptFile);
 		if (!fs::exists(dll, ec)) return true;
 		auto dllTime = fs::last_write_time(dll, ec);
@@ -200,6 +208,22 @@ namespace Lunex::ScriptBuild {
 
 		const fs::path dll = GetDllPath(scriptFile);
 		std::error_code ec;
+
+		// Exported game: the DLLs were compiled with it, there is no compiler here
+		if (s_PrebuiltOnly) {
+			ScriptBuildStatus st;
+			if (fs::exists(dll, ec)) {
+				st.State = ScriptBuildState::Succeeded;
+				st.DllPath = outDllPath = dll.string();
+				SetStatus(entry, st);
+				return true;
+			}
+			st.State = ScriptBuildState::Failed;
+			st.Errors.push_back("Script was not compiled into the game: " + dll.string());
+			SetStatus(entry, st);
+			LNX_LOG_ERROR("[ScriptBuild] {0}", st.Errors.back());
+			return false;
+		}
 
 		if (!fs::exists(scriptFile, ec)) {
 			ScriptBuildStatus st; st.State = ScriptBuildState::Failed;
