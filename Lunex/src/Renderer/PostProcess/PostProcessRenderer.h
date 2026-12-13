@@ -117,6 +117,7 @@ namespace Lunex {
 		int   AntiAliasing = 1;
 		float TemporalBlend = 0.1f;        // weight of each new frame in TAA (lower: smoother, more ghosting)
 		int   DlssQuality = 1;             // 0 DLAA (full resolution), 1 Quality, 2 Balanced, 3 Performance, 4 Ultra Performance
+		int   DlssModel = 0;               // 0 transformer (DLSS 4, sharper), 1 CNN (DLSS 3, about half the cost)
 
 		PathTracerConfig PathTracer;
 	};
@@ -129,7 +130,7 @@ namespace Lunex {
 		X(EmissiveLighting) X(EmissiveLightIntensity) X(EmissiveShadows) X(EnableAO) X(AORadius) X(AOIntensity) X(EnableContactShadows) X(ContactShadowLength) X(ContactShadowThickness) X(EnableSSGI) X(SSGIIntensity) X(SSGIRadius) X(SSGIRays) X(ProbeGI) X(ProbeSpacing) X(ProbeRays) X(ProbeBudget) X(TracedCaustics) X(BloomSource) \
 		X(EnableLensFlare) X(LensFlareIntensity) X(LensFlareGhosts) X(LensFlareHalo) X(LensFlareDistortion) X(LensFlareStreaks) \
 		X(EnableMotionBlur) X(MotionBlurShutter) X(MotionBlurSamples) X(EnableGodRays) X(GodRaysIntensity) X(GodRaysLength) \
-		X(GodRaysDecay) X(GodRaysSamples) X(AntiAliasing) X(TemporalBlend) X(DlssQuality)
+		X(GodRaysDecay) X(GodRaysSamples) X(AntiAliasing) X(TemporalBlend) X(DlssQuality) X(DlssModel)
 
 	// A field by name (benchmark scripts); false when there is none
 	inline bool SetPostProcessField(PostProcessConfig& c, const std::string& name, float value) {

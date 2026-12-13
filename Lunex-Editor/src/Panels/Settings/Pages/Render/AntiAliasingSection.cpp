@@ -15,6 +15,10 @@ namespace Lunex::RenderSections {
 		void DrawDlss(PostProcessConfig& pp) {
 			using namespace UI;
 			PropertyDropdown("Mode##DLSS", pp.DlssQuality, Upscaling::DlssQualityNames, Upscaling::DlssQualityCount, Upscaling::DlssQualityHelp);
+			const char* models[] = { "Transformer (sharper)", "CNN (faster)" };
+			PropertyDropdown("Model##DLSS", pp.DlssModel, models, 2,
+				"The network that rebuilds the image. Transformer (DLSS 4): sharper and steadier detail. CNN (DLSS 3): about half "
+				"the cost of the transformer (1.6 ms instead of 2.9 at 3440x1440 on an RTX 4070 laptop), a little softer");
 			if (!Upscaling::IsDlssAvailable())
 				TextWrapped(Upscaling::GetDlssStatus() + ". The image is shown without anti-aliasing.", TextVariant::Warning);
 		}

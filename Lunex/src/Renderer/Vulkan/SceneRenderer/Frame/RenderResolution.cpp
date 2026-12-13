@@ -25,6 +25,7 @@ namespace Lunex::VulkanScene {
 		if (!wanted || !RHI::Vk::Ngx::IsDlssAvailable()) return res;
 		res.Dlss = true;
 		res.Quality = static_cast<RHI::Vk::Ngx::DlssQuality>(std::clamp(pp.DlssQuality, 0, 4));
+		res.Model = std::clamp(pp.DlssModel, 0, 1);
 		uint32_t w = view.Width, h = view.Height;
 		if (RHI::Vk::Ngx::GetDlssRenderSize(view.Width, view.Height, res.Quality, w, h)) {
 			res.Width = std::clamp(w, 1u, view.Width);

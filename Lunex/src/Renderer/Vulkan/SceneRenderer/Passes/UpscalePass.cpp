@@ -73,7 +73,7 @@ namespace Lunex::VulkanScene::Passes {
 		vt.EnsureUpscaleImages();
 		bool upscaled = false;
 		if (MotionVectors(pc, viewProj, prevViewProj) &&
-			vt.Dlss.Ensure(cmd, vt.RenderWidth, vt.RenderHeight, vt.OutputWidth, vt.OutputHeight, res.Quality)) {
+			vt.Dlss.Ensure(cmd, vt.RenderWidth, vt.RenderHeight, vt.OutputWidth, vt.OutputHeight, res.Quality, res.Model)) {
 			vt.Upscale.HDR->Transition(cmd, VK_IMAGE_LAYOUT_GENERAL);
 			RHI::Vk::Ngx::DlssInputs in;
 			using RHI::Vk::Ngx::DlssImage;
