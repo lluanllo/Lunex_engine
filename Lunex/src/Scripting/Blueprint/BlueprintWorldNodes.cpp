@@ -101,6 +101,17 @@ namespace Lunex::Blueprint::Detail {
 			x.SetS(n, "Text", found ? v.Text : std::string());
 			x.SetB(n, "Found", found);
 		}).Description = pathHelp;
+
+		// ================ RENDER ENGINE ================
+		action("BP.SetRenderEngine", "Set Render Engine", "Settings", 190.0f, { P("Path Tracer", PinType::Bool, glm::vec4(1.0f)) }, {}, [](Exec& x, const Node& n) {
+			SettingValue v;
+			v.Text = x.B(n, "Path Tracer") ? "PathTracer" : "Rasterizer";
+			GameSettings::Set("Render.Engine", v);
+		}).Description = "Draw the game with the path tracer (on) or the rasterizer (off)";
+		pure("BP.IsPathTracing", "Is Path Tracing", "Settings", 150.0f, {}, { P("Path Tracer", PinType::Bool) }, [](Exec& x, const Node& n) {
+			SettingValue v;
+			x.SetB(n, "Path Tracer", GameSettings::Get("Render.Engine", v) && v.Text == "PathTracer");
+		});
 	}
 
 }

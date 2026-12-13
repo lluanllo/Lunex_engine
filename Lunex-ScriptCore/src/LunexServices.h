@@ -367,6 +367,13 @@ namespace Lunex {
 		bool SetVec3(const std::string& path, const Vec3& v) { const float n[3] = { v.x, v.y, v.z }; return m_T && m_T->Set(path.c_str(), n, 3); }
 		bool SetText(const std::string& path, const std::string& text) { return m_T && m_T->SetText(path.c_str(), text.c_str()); }
 
+		// The engine that draws the game: settings.UsePathTracer() / settings.UseRasterizer()
+		bool SetRenderEngine(const std::string& engine) { return SetText("Render.Engine", engine); }   // "Rasterizer", "PathTracer"
+		std::string GetRenderEngine() const { return GetText("Render.Engine"); }
+		bool UsePathTracer()  { return SetRenderEngine("PathTracer"); }
+		bool UseRasterizer()  { return SetRenderEngine("Rasterizer"); }
+		bool IsPathTracing() const { return GetRenderEngine() == "PathTracer"; }
+
 	private:
 		const SettingsService* m_T;
 	};

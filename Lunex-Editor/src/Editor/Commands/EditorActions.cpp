@@ -63,6 +63,7 @@ namespace Lunex::EditorActions {
 			Add("Editor.PlayScene", "Play/Stop scene", { { Key::P, Ctrl } }, [t] { t.Scenes.TogglePlay(); });
 			Add("Editor.PauseScene", "Pause/Resume Play or Simulate", { { Key::P, Ctrl | Shift } }, [t] { t.Scenes.TogglePause(); });
 			Add("Editor.StepFrame", "Advance the paused scene one frame", { { Key::F10 } }, [t] { t.Scenes.StepFrame(); });
+			Add("Editor.CompileProject", "Compile the project into a game", { { Key::B, Ctrl | Shift } }, [t] { if (t.CompileProject) t.CompileProject(); });
 		}
 
 		void RegisterSelectionActions(const EditorActionTargets& t) {

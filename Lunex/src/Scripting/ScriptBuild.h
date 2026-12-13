@@ -34,6 +34,10 @@ namespace Lunex {
 
 	namespace ScriptBuild {
 
+		// Exported games: use the DLLs that exist, never start the compiler
+		void SetPrebuiltOnly(bool prebuilt);
+		bool IsPrebuiltOnly();
+
 		// Turn a ScriptComponent path into an absolute file path
 		std::filesystem::path ResolveScriptPath(const std::string& scriptPath);
 

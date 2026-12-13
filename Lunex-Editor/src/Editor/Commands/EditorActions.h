@@ -44,6 +44,7 @@ namespace Lunex {
 		ConsolePanel& Console;
 		InputSettingsPanel& InputSettings;
 		std::function<void()> NewProject;   // the launcher's create page
+		std::function<void()> CompileProject;   // Build > Compile Project
 	};
 
 	namespace EditorActions {

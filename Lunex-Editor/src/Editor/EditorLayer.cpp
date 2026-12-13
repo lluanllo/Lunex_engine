@@ -136,7 +136,7 @@ namespace Lunex {
 			m_Scenes, m_Projects, m_Selection, m_EntityOperations, m_EditorCamera, m_GizmoOperation,
 			m_ContentBrowserPanel, m_SceneHierarchyPanel, m_ViewportPanel, m_StatsPanel, m_OutlinePreferencesPanel.GetPreferences(),
 			m_ConsolePanel, m_InputSettingsPanel,
-			[this] { m_ProjectLauncher.OpenCreate(); } });
+			[this] { m_ProjectLauncher.OpenCreate(); }, [this] { m_CompileProject.Open(); } });
 	}
 
 	void EditorLayer::ConnectSessions() {
@@ -202,6 +202,13 @@ namespace Lunex {
 		m_MenuBarPanel.SetOnOpenAnimationEditorCallback([this] { m_AnimationEditorPanel.Toggle(); });
 		m_MenuBarPanel.SetOnOpenOutlinePreferencesCallback([this] { m_OutlinePreferencesPanel.Toggle(); });
 		m_MenuBarPanel.OnOpenAudio = [this] { m_AudioMixerPanel.Toggle(); };
+
+		// Build: the project into a game (what is open is saved first: the export reads the files)
+		m_MenuBarPanel.OnCompileProject = [this] { m_CompileProject.Open(); };
+		m_CompileProject.OnSaveBeforeCompile = [this] { if (m_Scenes.IsEditing()) m_Projects.Save(); };
+		m_CompileProject.OnMessage = [this](const std::string& message, bool error) {
+			m_ConsolePanel.AddLog(message, error ? LogLevel::Error : LogLevel::Info, "Build");
+		};
 		m_MenuBarPanel.OnOpenVersionControl = [this] {
 			auto project = ProjectManager::GetActiveProject();
 			if (!project) { m_ConsolePanel.AddLog("Open a project first", LogLevel::Warning, "Project"); return; }
@@ -476,6 +483,7 @@ namespace Lunex {
 		m_GeometryNodesPanel.SetContext(m_Scenes.Active());
 		m_GeometryNodesPanel.OnImGuiRender();
 		m_AudioMixerPanel.OnImGuiRender();
+		m_CompileProject.OnImGuiRender();
 		m_AudioEditorPanel.OnImGuiRender();
 
 		// The animation editor follows the selection (only rigged entities retarget it)

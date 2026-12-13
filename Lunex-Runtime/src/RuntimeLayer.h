@@ -1,0 +1,51 @@
+#pragma once
+
+/**
+ * @file RuntimeLayer.h
+ * @brief The game window: the scene drawn from its primary camera over the whole window,
+ * with the game UI on top. No editor: no panels, gizmos, grid or icons.
+ */
+
+#include "GameBoot.h"
+#include "GameSession.h"
+
+#include "Core/Layer.h"
+#include "Renderer/Framebuffer.h"
+
+namespace Lunex {
+
+	class KeyPressedEvent;
+
+	class RuntimeLayer : public Layer {
+	public:
+		explicit RuntimeLayer(GameBoot boot);
+
+		void OnAttach() override;
+		void OnDetach() override;
+		void OnUpdate(Timestep ts) override;
+		void OnImGuiRender() override;
+		void OnEvent(Event& e) override;
+
+	private:
+		void InitEngineServices();
+		bool LoadGame();
+		void FitWindow();
+		void Resize();
+		void BeginFrame();
+		void FinishOpenGLFrame(Scene& scene);
+		void RenderVulkan(Scene& scene);
+		void ToggleFullscreen();
+		bool OnKeyPressed(KeyPressedEvent& e);
+		void TakeScreenshot();
+
+		GameBoot m_Boot;
+		GameSession m_Session;
+		Ref<Framebuffer> m_Framebuffer;
+		uint32_t m_Width = 0, m_Height = 0;
+		uint64_t m_Frames = 0;
+		bool m_Running = false;
+		bool m_Fullscreen = false;
+		int m_WindowedRect[4] = { 100, 100, 1280, 720 };
+	};
+
+}

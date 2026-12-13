@@ -43,6 +43,7 @@ namespace Lunex {
 		// Other callbacks
 		void SetOnExitCallback(const std::function<void()>& callback) { m_OnExit = callback; }
 		std::function<void()> OnUndo, OnRedo, OnOpenHistory, OnOpenAudio, OnOpenVersionControl;
+		std::function<void()> OnCompileProject;   // Build > Compile Project
 		std::function<bool()> CanUndo, CanRedo;
 		void SetOnOpenInputSettingsCallback(const std::function<void()>& callback) { m_OnOpenInputSettings = callback; }
 		void SetOnOpenJobSystemPanelCallback(const std::function<void()>& callback) { m_OnOpenJobSystemPanel = callback; }
@@ -61,6 +62,7 @@ void SetOnOpenOutlinePreferencesCallback(const std::function<void()>& callback) 
 		void RenderViewMenu();
 		void RenderPreferencesMenu();
 		void RenderHelpMenu();
+		void RenderBuildMenu();
 		void RenderStatusInfo();
 
 	private:
