@@ -19,7 +19,8 @@ namespace Lunex::VulkanScene {
 		constexpr uint32_t kMaxRays = 256;                         // gi/probe_update.comp
 		constexpr uint32_t kMaxBudget = 4096;
 		constexpr VkDeviceSize kPointsHeader = sizeof(glm::mat4) + sizeof(glm::ivec4);
-		constexpr int kSlots = ProbeVolume::kGridX * ProbeVolume::kGridY * ProbeVolume::kGridZ;
+		constexpr int kCascadeSlots = ProbeVolume::kGridX * ProbeVolume::kGridY * ProbeVolume::kGridZ;
+		constexpr int kSlots = kCascadeSlots * ProbeVolume::kCascades;   // cascade c: slots [c, c + 1) * kCascadeSlots
 		const glm::ivec3 kGrid{ ProbeVolume::kGridX, ProbeVolume::kGridY, ProbeVolume::kGridZ };
 		const glm::ivec3 kNoCell{ INT_MIN };
 		const glm::ivec3 kNear{ 12, 6, 12 };   // probes around the camera updated more often
@@ -41,8 +42,13 @@ namespace Lunex::VulkanScene {
 	}
 
 	glm::ivec3 ProbeVolume::CellOfSlot(int slot) const {
-		const glm::ivec3 s(slot % kGrid.x, (slot / kGrid.x) % kGrid.y, slot / (kGrid.x * kGrid.y));
-		return m_First + Mod(s - m_First, kGrid);
+		const int cascade = slot / kCascadeSlots, local = slot % kCascadeSlots;
+		const glm::ivec3 s(local % kGrid.x, (local / kGrid.x) % kGrid.y, local / (kGrid.x * kGrid.y));
+		return m_First[cascade] + Mod(s - m_First[cascade], kGrid);
+	}
+
+	float ProbeVolume::SpacingOf(int slot) const {
+		return m_Settings.Spacing * static_cast<float>(1 << (slot / kCascadeSlots));
 	}
 
 	void ProbeVolume::Place(const glm::vec3& camera, const ProbeSettings& settings, FrameUBO& ubo) {
@@ -59,11 +65,11 @@ namespace Lunex::VulkanScene {
 			m_Updated = false;
 		}
 		m_Settings = s;
-		m_First = FloorDiv(camera, s.Spacing) - kGrid / 2;
+		for (int c = 0; c < kCascades; c++) m_First[c] = FloorDiv(camera, s.Spacing * static_cast<float>(1 << c)) - kGrid / 2;
 		PickBatch(camera);
 		if (!m_Updated) return;
 		ubo.ProbeGrid = glm::vec4(glm::vec3(kGrid), 1.0f);
-		ubo.ProbeOrigin = glm::vec4(glm::vec3(m_First), s.Spacing);
+		for (int c = 0; c < kCascades; c++) ubo.ProbeOrigin[c] = glm::vec4(glm::vec3(m_First[c]), s.Spacing * static_cast<float>(1 << c));
 		ubo.ProbeParams = glm::vec4(static_cast<float>(kAtlasColumns), 0.2f, 0.3f, 0.0f);
 	}
 
@@ -71,12 +77,14 @@ namespace Lunex::VulkanScene {
 		m_Batch.clear();
 		const size_t budget = std::min<size_t>(m_Settings.Budget, kSlots);
 		std::vector<bool> picked(kSlots, false);
-		// Slots that hold another cell than the grid wants there: nearest the camera first
+		// Slots that hold another cell than the grid wants there: nearest the camera first (in cells of their
+		// cascade: a coarse cascade's probes count as near as fine ones at the same place in their grid)
 		std::vector<std::pair<float, int>> stale;
 		for (int slot = 0; slot < kSlots; slot++) {
 			const glm::ivec3 cell = CellOfSlot(slot);
 			if (m_SlotCell[slot] == cell) continue;
-			const glm::vec3 d = (glm::vec3(cell) + 0.5f) * m_Settings.Spacing - camera;
+			const float spacing = SpacingOf(slot);
+			const glm::vec3 d = ((glm::vec3(cell) + 0.5f) * spacing - camera) / spacing;
 			stale.push_back({ glm::dot(d, d), slot });
 		}
 		if (stale.size() > budget) {
@@ -84,7 +92,8 @@ namespace Lunex::VulkanScene {
 			stale.resize(budget);
 		}
 		for (const auto& s : stale) { m_Batch.push_back(s.second); picked[s.second] = true; }
-		// Then the light changes: half of the rest for the box around the camera, half for every slot in turn
+		// Then the light changes: half of the rest for the box around the camera (finest cascade), half for every
+		// slot in turn
 		const int nearCount = kNear.x * kNear.y * kNear.z;
 		const glm::ivec3 nearFirst = FloorDiv(camera, m_Settings.Spacing) - kNear / 2;
 		const size_t nearBudget = m_Batch.size() + (budget - m_Batch.size()) / 2;
@@ -193,7 +202,7 @@ namespace Lunex::VulkanScene {
 		std::memcpy(mapped + sizeof(turn), &info, sizeof(info));
 		glm::vec4* points = reinterpret_cast<glm::vec4*>(mapped + kPointsHeader);
 		for (uint32_t i = 0; i < count; i++)
-			points[i] = glm::vec4((glm::vec3(CellOfSlot(m_Batch[i])) + 0.5f) * m_Settings.Spacing, static_cast<float>(m_Batch[i]));
+			points[i] = glm::vec4((glm::vec3(CellOfSlot(m_Batch[i])) + 0.5f) * SpacingOf(m_Batch[i]), static_cast<float>(m_Batch[i]));
 
 		// The last update read the rays and wrote the states
 		GpuBarrier(cmd, VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT, VK_ACCESS_2_SHADER_READ_BIT | VK_ACCESS_2_SHADER_WRITE_BIT,

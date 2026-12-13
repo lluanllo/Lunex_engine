@@ -32,7 +32,8 @@ layout(set = 0, binding = 4, rgba16f) uniform image2D uRadiance;
 // Per slot: xyz world cell it holds, w updates (16 bits) | 0x10000 inside an object; offset from the cell's centre
 struct ProbeState { ivec4 Cell; vec4 Offset; };
 layout(set = 0, binding = 5, std430) buffer ProbeStateB { ProbeState State[]; };
-// A: x spacing, y hysteresis, z farthest distance kept, w mode. Grid: xyz probes per axis, w tiles per atlas row
+// A: x spacing, y hysteresis, z farthest distance kept (of the finest cascade: each next one doubles them), w mode.
+// Grid: xyz probes per axis of a cascade, w tiles per atlas row
 layout(push_constant) uniform ProbeParams { vec4 A; ivec4 Grid; } PP;
 
 shared vec4 sLight[kMaxRays];
@@ -52,13 +53,16 @@ vec4 Blend(vec4 old, vec4 value, bool fresh, float alpha) { return fresh ? value
 
 bool Holds(ProbeState s, ivec3 cell) { return all(equal(s.Cell.xyz, cell)) && (s.Cell.w & 0xFFFF) != 0; }
 
+// Cascade c of the slot: c = slot / (probes of a cascade), spacing x 2^c
+float CascadeScale(int slot) { return exp2(float(slot / (PP.Grid.x * PP.Grid.y * PP.Grid.z))); }
+
 // Where the slot's probe is traced from: its cell's centre, moved by what the slot learned
 void Place() {
 	uint i = gl_GlobalInvocationID.x;
 	if (i >= uint(PB.Info.x)) return;
 	vec4 point = PB.ProbePoint[i];
 	ProbeState s = State[int(point.w)];
-	if (Holds(s, ivec3(floor(point.xyz / PP.A.x)))) PB.ProbePoint[i].xyz = point.xyz + s.Offset.xyz;
+	if (Holds(s, ivec3(floor(point.xyz / (PP.A.x * CascadeScale(int(point.w))))))) PB.ProbePoint[i].xyz = point.xyz + s.Offset.xyz;
 }
 
 // Offset for the next update, from what this one's rays found (RTXGI's relocation)
@@ -103,7 +107,8 @@ void main() {
 
 	vec4 point = PB.ProbePoint[probe];
 	int slot = int(point.w);
-	ivec3 cell = ivec3(floor(point.xyz / PP.A.x));
+	float spacing = PP.A.x * CascadeScale(slot), farthest = PP.A.z * CascadeScale(slot);
+	ivec3 cell = ivec3(floor(point.xyz / spacing));
 	ProbeState previous = State[slot];
 	bool fresh = !Holds(previous, cell);
 	int updates = fresh ? 0 : (previous.Cell.w & 0xFFFF);
@@ -154,13 +159,13 @@ void main() {
 		for (uint r = 0u; r < rays; r++) {
 			float w = pow(max(dot(d, sDir[r]), 0.0), kDistanceLobe);
 			if (w < 1e-4) continue;
-			float dist = min(abs(sLight[r].w), PP.A.z);
+			float dist = min(abs(sLight[r].w), farthest);
 			sum += vec2(dist, dist * dist) * w;
 			total += w;
 		}
 		ivec2 px = tile * 16 + tc;
 		if (total > 1e-4 || fresh) {
-			vec2 value = total > 1e-4 ? sum / total : vec2(PP.A.z, PP.A.z * PP.A.z);
+			vec2 value = total > 1e-4 ? sum / total : vec2(farthest, farthest * farthest);
 			imageStore(uDistance, px, vec4(Blend(imageLoad(uDistance, px), vec4(value, 0.0, 0.0), fresh, alpha).rg, 0.0, 0.0));
 		}
 	}
@@ -169,7 +174,7 @@ void main() {
 	if (t == 0u) {
 		bool inside = float(sBack) > 0.25 * float(rays);
 		vec3 offset = fresh ? vec3(0.0) : previous.Offset.xyz;
-		if (updates < kRelocations) offset = Relocate(offset, rays, PP.A.x);
+		if (updates < kRelocations) offset = Relocate(offset, rays, spacing);
 		State[slot] = ProbeState(ivec4(cell, min(updates + 1, 0xFFFF) | (inside ? 0x10000 : 0)), vec4(offset, 0.0));
 	}
 }

@@ -28,7 +28,7 @@ layout(set = 0, binding = 0) uniform FrameData {
 	vec4 ClusterDepth;  // x near, y slices / log(far / near)
 	// Light probes around the camera (lib/probes.glsl)
 	vec4 ProbeGrid;     // xyz probes per axis, w 1 = in use
-	vec4 ProbeOrigin;   // xyz first cell of the grid (cell of p: floor(p / spacing)), w spacing
+	vec4 ProbeOrigin[3];   // per cascade: xyz first cell of its grid (cell of p: floor(p / spacing)), w spacing
 	vec4 ProbeParams;   // x tiles per atlas row, y normal bias, z view bias (in spacings)
 	vec4 Caustics;      // x 1 = the photon map is bound (lib/caustics.glsl)
 } F;

@@ -11,23 +11,22 @@ int ProbeSlotOf(ivec3 cell, ivec3 dims) {
 	return s.x + dims.x * (s.y + dims.y * s.z);
 }
 
-// Light at P from the probes: `irradiance` around N (as EnvIrradiance), `reflected` along R (rgb what the surfaces
-// send, a the share of sky). Returns how much to trust them: 0 outside the grid or where no probe is ready yet,
-// fading to it across the last cell of the grid
-float ProbeLight(vec3 P, vec3 N, vec3 V, vec3 R, out vec3 irradiance, out vec4 reflected) {
+// Light at P from one cascade's probes. Returns false where none of them can say (outside the grid, none ready);
+// edge: how many cells inside its grid P is (< 0 outside)
+bool ProbeCascade(int cascade, vec3 P, vec3 N, vec3 V, vec3 R, out vec3 irradiance, out vec4 reflected, out float edge) {
 	irradiance = vec3(0.0);
 	reflected = vec4(0.0);
-	if (F.ProbeGrid.w < 0.5) return 0.0;
-	float spacing = F.ProbeOrigin.w;
+	float spacing = F.ProbeOrigin[cascade].w;
 	ivec3 dims = ivec3(F.ProbeGrid.xyz);
-	ivec3 first = ivec3(F.ProbeOrigin.xyz);
+	ivec3 first = ivec3(F.ProbeOrigin[cascade].xyz);
+	int slotBase = cascade * dims.x * dims.y * dims.z;
 	int cols = int(F.ProbeParams.x);
 	// Off the surface and towards the viewer: the probes' distances are not tested at the surface itself
 	vec3 biased = P + (N * F.ProbeParams.y + V * F.ProbeParams.z) * spacing;
 	vec3 g = biased / spacing - 0.5;   // probe of cell c at c
 	vec3 inGrid = g - vec3(first);
-	float edge = min(min(min(inGrid.x, inGrid.y), inGrid.z), min(min(float(dims.x) - 1.0 - inGrid.x, float(dims.y) - 1.0 - inGrid.y), float(dims.z) - 1.0 - inGrid.z));
-	if (edge <= -1.0) return 0.0;
+	edge = min(min(min(inGrid.x, inGrid.y), inGrid.z), min(min(float(dims.x) - 1.0 - inGrid.x, float(dims.y) - 1.0 - inGrid.y), float(dims.z) - 1.0 - inGrid.z));
+	if (edge <= -1.0) return false;
 	ivec3 base = ivec3(floor(g));
 	vec3 a = clamp(g - vec3(base), 0.0, 1.0);
 	vec2 tileTexel = 1.0 / vec2(textureSize(uProbeIrradiance, 0));
@@ -38,7 +37,7 @@ float ProbeLight(vec3 P, vec3 N, vec3 V, vec3 R, out vec3 irradiance, out vec4 r
 		ivec3 cell = base + offset;
 		ivec3 rel = cell - first;
 		if (any(lessThan(rel, ivec3(0))) || any(greaterThanEqual(rel, dims))) continue;
-		int slot = ProbeSlotOf(cell, dims);
+		int slot = slotBase + ProbeSlotOf(cell, dims);
 		ProbeSlot state = PS[slot];
 		if (any(notEqual(state.Cell.xyz, cell)) || (state.Cell.w & 0xFFFF) == 0 || (state.Cell.w & 0x10000) != 0) continue;
 		vec3 probe = (vec3(cell) + 0.5) * spacing + state.Offset.xyz;
@@ -64,8 +63,32 @@ float ProbeLight(vec3 P, vec3 N, vec3 V, vec3 R, out vec3 irradiance, out vec4 r
 		reflected += w * textureLod(uProbeRadiance, TileUV(slot, cols, kProbeIrradianceTile, R, tileTexel), 0.0);
 		total += w;
 	}
-	if (total < 1e-5) return 0.0;
+	if (total < 1e-5) return false;
 	irradiance /= total;
 	reflected /= total;
-	return clamp(edge + 1.0, 0.0, 1.0);
+	return true;
+}
+
+// Light at P from the probes: `irradiance` around N (as EnvIrradiance), `reflected` along R (rgb what the surfaces
+// send, a the share of sky). The finest cascade that holds P, blended into the next one across its last two cells
+// (and the coarsest into nothing across its last cell). Returns how much to trust them: 0 outside every grid or
+// where no probe is ready yet
+float ProbeLight(vec3 P, vec3 N, vec3 V, vec3 R, out vec3 irradiance, out vec4 reflected) {
+	irradiance = vec3(0.0);
+	reflected = vec4(0.0);
+	if (F.ProbeGrid.w < 0.5) return 0.0;
+	float left = 1.0;   // share still to fill
+	for (int c = 0; c < 3 && left > 0.01; c++) {
+		vec3 ci; vec4 cr; float edge;
+		if (!ProbeCascade(c, P, N, V, R, ci, cr, edge)) continue;
+		float share = c < 2 ? clamp(edge * 0.5, 0.0, 1.0) : clamp(edge + 1.0, 0.0, 1.0);
+		irradiance += left * share * ci;
+		reflected += left * share * cr;
+		left *= 1.0 - share;
+	}
+	float trust = 1.0 - left;
+	if (trust < 1e-4) return 0.0;
+	irradiance /= trust;
+	reflected /= trust;
+	return trust;
 }
