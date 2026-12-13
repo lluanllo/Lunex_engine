@@ -6,7 +6,9 @@
  * path tracer lights (VulkanPathTracer::TraceRasterLight, full paths: bounces, the sky through
  * openings, emitters seen through other surfaces) and the lighting reads (raster/lib/probes.glsl).
  *
- * The grid moves with the camera a cell at a time; its slots are toroidal (a cell keeps the slot
+ * Three nested grids (cascades), each with twice the spacing of the one inside it: the finest lights what is
+ * near the camera, the coarser ones what is farther (a courtyard below, the other end of a hall) instead of
+ * the open sky. Every grid moves with the camera a cell at a time; its slots are toroidal (a cell keeps the slot
  * mod(cell, grid)), so moving only refreshes the probes that came in. Each frame a batch of
  * probes is traced: the slots that hold the wrong cell first (nearest the camera first), then
  * half of what is left for the probes around the camera (they light what is seen most), half for
@@ -16,6 +18,7 @@
  */
 
 #include "Renderer/Vulkan/SceneRenderer/Resources/GpuBuffer.h"
+#include "Renderer/Vulkan/SceneRenderer/SceneGpuTypes.h"
 #include "RHI/Vulkan/VulkanTexture.h"
 
 #include <glm/glm.hpp>
@@ -40,7 +43,8 @@ namespace Lunex::VulkanScene {
 
 	class ProbeVolume {
 	public:
-		static constexpr int kGridX = 32, kGridY = 16, kGridZ = 32;   // probes per axis
+		static constexpr int kGridX = 32, kGridY = 16, kGridZ = 32;   // probes per axis of each cascade
+		static constexpr int kCascades = kProbeCascades;              // spacing x1, x2, x4
 		static constexpr int kAtlasColumns = 128;                     // tiles per atlas row
 
 		// Centres the grid on the camera and picks this frame's batch; fills the frame constants
@@ -62,11 +66,12 @@ namespace Lunex::VulkanScene {
 	private:
 		bool EnsureResources();
 		void PickBatch(const glm::vec3& camera);
-		glm::ivec3 CellOfSlot(int slot) const;
+		glm::ivec3 CellOfSlot(int slot) const;   // in the slot's cascade
+		float SpacingOf(int slot) const;
 		VkDescriptorSet WriteSet(uint32_t frame);
 
 		ProbeSettings m_Settings;
-		glm::ivec3 m_First{ 0 };                 // first cell of the grid
+		glm::ivec3 m_First[kCascades]{};         // first cell of each cascade's grid
 		std::vector<glm::ivec3> m_SlotCell;      // cell each slot was last traced for
 		std::vector<int> m_Batch;                // slots traced this frame
 		uint32_t m_Cursor = 0;                   // round-robin position over every slot

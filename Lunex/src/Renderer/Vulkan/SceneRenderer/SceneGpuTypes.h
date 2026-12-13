@@ -19,6 +19,7 @@ namespace Lunex::VulkanScene {
 	// ---- Sizes ----
 	constexpr uint32_t kShadowSize = 4096;                       // sun atlas: 2 x 2 cascades
 	constexpr int kSunCascades = 4;
+	constexpr int kProbeCascades = 3;   // nested light probe grids (Lighting/ProbeVolume)
 	constexpr uint32_t kSunCascadeSize = kShadowSize / 2;
 	constexpr uint32_t kLocalShadowSize = 4096;   // split in 1024, 512 or 256 tiles depending on the number of lights
 	constexpr uint32_t kPreviewFirstView = 2;     // 0 = viewport, 1 = camera preview
@@ -61,8 +62,10 @@ namespace Lunex::VulkanScene {
 		// Lights per cluster of the view (Renderer/Lighting/LightClusters): cols, rows, slices, 1 = in use; near, slices / log(far / near)
 		glm::vec4 Clusters{ 0.0f }, ClusterDepth{ 0.0f };
 		// Light probes around the camera (Lighting/ProbeVolume, raster/lib/probes.glsl): probes per axis + 1 = in use;
-		// first cell of the grid + spacing; tiles per atlas row, normal bias, view bias (in spacings)
-		glm::vec4 ProbeGrid{ 0.0f }, ProbeOrigin{ 0.0f }, ProbeParams{ 0.0f };
+		// first cell of each cascade's grid + its spacing; tiles per atlas row, normal bias, view bias (in spacings)
+		glm::vec4 ProbeGrid{ 0.0f };
+		glm::vec4 ProbeOrigin[kProbeCascades]{};
+		glm::vec4 ProbeParams{ 0.0f };
 		// Caustics (Lighting/TracedLight, raster/lib/caustics.glsl): x 1 = the photon map is bound
 		glm::vec4 Caustics{ 0.0f };
 	};
