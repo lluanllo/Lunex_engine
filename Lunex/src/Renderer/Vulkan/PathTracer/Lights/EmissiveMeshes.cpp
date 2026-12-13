@@ -62,12 +62,14 @@ namespace Lunex::PathTrace {
 
 	const EmissiveMesh& EmissiveMeshes::Get(uint64_t meshKey, const Mesh& mesh, const EmissionMap* map, uint64_t tick) {
 		if (map && map->Black) map = nullptr;
-		// One CDF by area and one by light per mesh. A new bake replaces the old one, a few times a second at
-		// most (animated materials are baked again and again; the instances of this frame keep their address)
+		// One CDF by area and one by light per mesh. A new bake replaces the old one now and then: animated
+		// materials are baked again and again, and any CDF gives the right light (only the noise changes), so
+		// big meshes wait longer. The instances of this frame keep their address
 		EmissiveMesh& e = m_Meshes[map ? meshKey ^ 0x9E3779B97F4A7C15ull : meshKey];
 		e.LastUsed = tick;
 		const uint64_t mapID = map ? map->ID : 0;
-		if (e.Cdf.Handle && (e.MapID == mapID || tick - e.BuiltAt < 20)) return e;
+		const uint64_t wait = std::max<uint64_t>(20, mesh.GetIndices().size() / 6000);
+		if (e.Cdf.Handle && (e.MapID == mapID || tick - e.BuiltAt < wait)) return e;
 
 		const std::vector<double> weight = TriangleWeights(mesh, map);
 		std::vector<float> cdf(weight.size());
