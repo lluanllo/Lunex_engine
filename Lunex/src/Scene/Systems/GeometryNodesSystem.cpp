@@ -82,18 +82,19 @@ namespace Lunex {
 	void GeometryNodesSystem::Update(entt::entity e, GeometryNodesComponent& component, MeshComponent& mesh, SceneMode mode) {
 		GeometryNodesState& state = component.State;
 
-		// The mesh shows something we did not make: the user changed it (edit mode), or nothing ran yet.
-		// In play mode another system may own it now (cloth): left alone
+		// The mesh shows something we did not make: a new input (the user changed the mesh, a terrain was
+		// sculpted), or nothing ran yet. In play mode another system may own it now (cloth): left alone
 		const bool ours = state.Result && mesh.MeshModel == state.Result;
 		if (!ours) {
 			if (state.Result && mode != SceneMode::Edit) return;
-			if (mesh.MeshModel != state.Source || !state.SourceGeometry) {
+			if (mesh.MeshModel != state.Source) {
 				state.Source = mesh.MeshModel;
-				state.SourceGeometry = GeometryEvaluation::GeometryOf(state.Source, mesh.ImportedMaterials);
+				state.SourceGeometry.reset();   // made when the next evaluation starts
 			}
-			mesh.Generated = false;
-			mesh.GeneratedMaterials.clear();
-			state.Result.reset();
+			// The last result stays on screen until the one of the new input is ready
+			if (state.Result) mesh.MeshModel = state.Result;
+			mesh.Generated = static_cast<bool>(state.Result);
+			if (!state.Result) mesh.GeneratedMaterials.clear();
 			state.Key = 0;
 		}
 
@@ -106,12 +107,13 @@ namespace Lunex {
 			return;
 		}
 
-		// A finished evaluation is shown, if it was made from the mesh the entity still has
+		// A finished evaluation is shown: it is newer than what is on screen, even when the input changed
+		// meanwhile (its key then differs and the next one starts)
 		if (auto running = m_Running.find(e); running != m_Running.end()) {
 			if (!running->second->IsDone()) return;   // one at a time: the newest inputs go next
 			std::shared_ptr<GeometryEvaluationJob> job = std::move(running->second);
 			m_Running.erase(running);
-			if (job->Inputs().SourceGeometry == state.SourceGeometry) Install(component, mesh, *job);
+			Install(component, mesh, *job);
 		}
 
 		Scene& scene = *m_Context->OwningScene;
@@ -120,6 +122,8 @@ namespace Lunex {
 			state.UsesTime, state.Dependencies);
 		if (state.Result && key == state.Key) return;
 
+		// The input as geometry: once per input, when it is first evaluated
+		if (!state.SourceGeometry) state.SourceGeometry = GeometryEvaluation::GeometryOf(state.Source, mesh.ImportedMaterials);
 		// The first result is waited for: the entity never shows its bare mesh
 		const bool wait = !state.Result;
 		std::shared_ptr<GeometryEvaluationJob> job = GeometryEvaluationJob::Start(

@@ -61,6 +61,14 @@ namespace Lunex::GeometryNodes {
 			ModifyMeshes(c, [&](GeometrySet& g) { g.SetMesh(Ops::Triangulate(*g.Mesh(), ToMask(NodeHelpers::Mask(c, g, Component::Mesh, Domain::Face)))); });
 		});
 
+		defs.Add("Geo.Decimate", "Decimate", category, kGeometryColor, 150.0f, [](Node& n) {
+			n.Inputs = { Implicit("Mesh", PinType::Geometry), F("Ratio", 0.5f, 0.0f, 1.0f) };
+			n.Outputs = { Out("Mesh", PinType::Geometry) };
+		}, [](ExecContext& c) {
+			const float ratio = c.Float("Ratio");
+			ModifyMeshes(c, [&](GeometrySet& g) { g.SetMesh(Ops::Decimate(*g.Mesh(), ratio)); });
+		}).Description = "Fewer triangles where they matter least (Ratio: the fraction kept): lighter terrains and scans";
+
 		defs.Add("Geo.FlipFaces", "Flip Faces", category, kGeometryColor, 140.0f, [](Node& n) {
 			n.Inputs = { Implicit("Mesh", PinType::Geometry), SelectionPin() };
 			n.Outputs = { Out("Mesh", PinType::Geometry) };

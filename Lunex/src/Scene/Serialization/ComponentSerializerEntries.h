@@ -23,6 +23,7 @@ namespace Lunex::ComponentSerializers::Entries {
 	ComponentSerializer Text();
 	ComponentSerializer Mesh();
 	ComponentSerializer GeometryNodes();
+	ComponentSerializer Terrain();
 	ComponentSerializer Material();
 	ComponentSerializer Light();
 	ComponentSerializer Texture();

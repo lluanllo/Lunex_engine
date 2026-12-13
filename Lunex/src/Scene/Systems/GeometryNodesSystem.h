@@ -9,7 +9,8 @@
  *
  * The graph runs on a worker (GeometryEvaluationJob) with a copy of its inputs, at most one at a
  * time per entity: the frame never waits for it, the mesh shows the last result until the next
- * one is ready. Only the first result of an entity is waited for, so it never shows its bare mesh.
+ * one is ready, also when its input mesh changes (a sculpted terrain). Only the first result of
+ * an entity is waited for, so it never shows its bare mesh.
  */
 
 #include "Scene/Core/ISceneSystem.h"

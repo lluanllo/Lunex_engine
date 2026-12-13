@@ -31,6 +31,9 @@ namespace Lunex::Geo::MeshOperations {
 	// Splits the selected faces with more than three corners (quads by the shorter diagonal)
 	GeoMesh Triangulate(const GeoMesh& mesh, const Mask& faces);
 	void FlipFaces(GeoMesh& mesh, const Mask& faces);
+	// Triangles, about `ratio` of them, removed where they matter least (quadric edge collapse;
+	// the outline of open meshes is kept). Implemented in MeshDecimate.cpp
+	GeoMesh Decimate(const GeoMesh& mesh, float ratio);
 
 	// Every face into quads, `levels` times; smooth moves the points (Catmull-Clark)
 	GeoMesh Subdivide(const GeoMesh& mesh, int levels, bool smooth);

@@ -3,6 +3,7 @@
 #include "YamlFields.h"
 
 #include "Scene/Components.h"
+#include "Terrain/HeightfieldCodec.h"
 
 #include <filesystem>
 
@@ -197,6 +198,28 @@ namespace Lunex::ComponentSerializers::Entries {
 				Read(node, "Graph", c.GraphPath, "GeometryNodesComponent");
 				for (const auto& value : node["Values"]) c.Values[value.first.as<std::string>()] = value.second.as<glm::vec4>(glm::vec4(0.0f));
 				for (const auto& text : node["Texts"]) c.Texts[text.first.as<std::string>()] = text.second.as<std::string>("");
+			});
+	}
+
+	ComponentSerializer Terrain() {
+		namespace Codec = ::Lunex::Terrain::HeightfieldCodec;
+		return ComponentSerializer::For<TerrainComponent>("TerrainComponent",
+			[](YAML::Emitter& out, TerrainComponent& c) {
+				out << YAML::Key << "Resolution" << YAML::Value << c.Heights.GetResolution();
+				out << YAML::Key << "Size" << YAML::Value << c.Heights.GetSize();
+				out << YAML::Key << "Heights" << YAML::Value << Codec::Encode(c.Heights.GetHeights());
+			},
+			[](const YAML::Node& node, Entity entity) {
+				auto& c = entity.AddOrReplaceComponent<TerrainComponent>();
+				const uint32_t resolution = ::Lunex::Terrain::Heightfield::ClampResolution(node["Resolution"].as<uint32_t>(257));
+				const float size = node["Size"].as<float>(100.0f);
+				std::vector<float> heights;
+				const std::string text = node["Heights"].as<std::string>("");
+				if (!text.empty() && !Codec::Decode(text, static_cast<size_t>(resolution) * resolution, heights)) {
+					LNX_LOG_WARN("TerrainComponent: the heights could not be read, the terrain starts flat");
+					heights.clear();
+				}
+				c.Heights.Assign(resolution, size, std::move(heights));
 			});
 	}
 
