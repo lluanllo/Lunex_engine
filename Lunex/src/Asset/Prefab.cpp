@@ -5,15 +5,13 @@
 #include "Scene/Components.h"
 #include "Scene/SceneSerializer.h"
 #include "Log/Log.h"
+#include "Project/Project.h"
 
 #include <fstream>
 #include <sstream>
 #include "Serialization/YamlMath.h"
 
 namespace Lunex {
-
-	// Reference to the global asset path defined in ContentBrowserPanel
-	extern const std::filesystem::path g_AssetPath;
 
 	// Record with all the components of an entity (YAML of the scene serializer)
 	static const char* const kEntityData = "EntityData";
@@ -568,10 +566,9 @@ namespace Lunex {
 					std::filesystem::path resolvedPath;
 					bool found = false;
 					
-					// Strategy 1: Use g_AssetPath (the actual asset directory)
-					{
-						std::filesystem::path fullPath = g_AssetPath / meshAssetPath;
-						if (std::filesystem::exists(fullPath)) {
+					// Strategy 1: the assets of the project, then the built-in assets next to the executable
+					for (const std::filesystem::path& fullPath : { Project::ResolveAssetPath(meshAssetPath), std::filesystem::path("assets") / meshAssetPath }) {
+						if (!found && std::filesystem::exists(fullPath)) {
 							resolvedPath = fullPath;
 							found = true;
 						}
