@@ -304,7 +304,7 @@ void main() {
 	float alpha = u_Color.a;
 	if (u_UseAlbedoMap != 0) {
 		vec4 texColor = texture(u_AlbedoMap, MaterialUV());
-		albedo = pow(texColor.rgb, vec3(2.2));
+		albedo = texColor.rgb;   // sRGB texture: already linear
 		alpha *= texColor.a;
 	} else {
 		albedo = pow(u_Color.rgb, vec3(2.2));
@@ -447,7 +447,6 @@ void main() {
 		emission = u_EmissionColor * u_EmissionIntensity;
 		if (u_UseEmissionMap != 0) {
 			vec3 emissionTex = texture(u_EmissionMap, MaterialUV()).rgb;
-			emissionTex = pow(emissionTex, vec3(2.2));
 			emission = emissionTex * u_EmissionColor * u_EmissionIntensity;
 		}
 		

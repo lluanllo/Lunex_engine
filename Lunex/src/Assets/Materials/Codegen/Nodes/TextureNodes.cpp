@@ -22,16 +22,19 @@ namespace Lunex::MaterialGraph::Codegen {
 			const std::string path = g.Prop(n, "Path");
 			std::string sample = "vec4(1.0, 0.0, 1.0, 1.0)";   // missing texture: magenta (like Blender)
 			if (!path.empty()) {
-				const int tex = g.AddTexture(path);
+				std::string space = legacy ? std::string("Non-Color") : g.Prop(n, "Color Space");
+				if (space.empty()) space = GuessColorSpace(path);
+				// sRGB images are sRGB textures: the GPU decodes before filtering (and the mips are
+				// averaged in linear light), so the shader takes them as linear
+				const bool color = space == "sRGB";
+				const int tex = g.AddTexture(path, color);
 				if (tex >= 0) {
 					const std::string s = "u_GraphTex" + std::to_string(tex);
 					if (legacy) {
 						sample = "texture(" + s + ", (" + uv + ").xy)";
 					}
 					else {
-						std::string space = g.Prop(n, "Color Space");
-						if (space.empty()) space = GuessColorSpace(path);
-						const int cs = space == "sRGB" ? 0 : space == "Linear Rec.709" ? 1 : 2;
+						const int cs = color ? 1 : space == "Linear Rec.709" ? 1 : 2;
 						sample = "lnx_image_post(lnx_image(" + s + ", " + uv + ", " + std::to_string(g.Op(n, "Projection")) + ", " + Lit(n.Value.x) + ", " +
 							std::to_string(g.Op(n, "Extension")) + ", " + std::to_string(g.Op(n, "Interpolation")) + "), " +
 							std::to_string(cs) + ", " + std::to_string(g.Op(n, "Alpha")) + ")";
@@ -127,11 +130,11 @@ namespace Lunex::MaterialGraph::Codegen {
 			const std::string dir = g.In(n, "Vector", T::Vec3, "-lnx_view_dir()");
 			std::string sample = "vec4(1.0, 0.0, 1.0, 1.0)";
 			if (!path.empty()) {
-				const int tex = g.AddTexture(path);
+				std::string space = g.Prop(n, "Color Space");
+				if (space.empty()) space = "sRGB";
+				const int tex = g.AddTexture(path, space == "sRGB");
 				if (tex >= 0) {
-					std::string space = g.Prop(n, "Color Space");
-					if (space.empty()) space = "sRGB";
-					const int cs = space == "sRGB" ? 0 : space == "Linear Rec.709" ? 1 : 2;
+					const int cs = space == "Non-Color" ? 2 : 1;   // sRGB: an sRGB texture, already linear
 					sample = "lnx_image_post(lnx_image_sample(u_GraphTex" + std::to_string(tex) + ", lnx_env_uv(" + dir + ", " + std::to_string(g.Op(n, "Projection")) + "), 0, " +
 						std::to_string(g.Op(n, "Interpolation")) + "), " + std::to_string(cs) + ", 0)";
 				}

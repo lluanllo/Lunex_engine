@@ -387,8 +387,8 @@ glm::vec2 m_UVOffset = { 0.0f, 0.0f };
 
 		// Serialization helpers
 		void SerializeTexture(YAML::Emitter& out, const std::string& key, const std::string& path) const;
-		void DeserializeTexture(const YAML::Node& node, const std::string& key, 
-								Ref<Texture2D>& texture, std::string& path);
+		void DeserializeTexture(const YAML::Node& node, const std::string& key,
+								Ref<Texture2D>& texture, std::string& path, bool color = false);
 	};
 
 } // namespace Lunex

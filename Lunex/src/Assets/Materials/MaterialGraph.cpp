@@ -361,11 +361,16 @@ namespace Lunex::MaterialGraph {
 			std::vector<std::string>& m_Warnings;
 		};
 
-		Ref<Texture2D> LoadTexture(const std::string& path, const Ref<Texture2D>& current, const std::string& currentPath) {
+		// `color`: albedo and emission maps, color images (sRGB textures). The rest are data
+		Ref<Texture2D> LoadTexture(const std::string& path, const Ref<Texture2D>& current, const std::string& currentPath, bool color = false) {
 			if (path.empty()) return nullptr;
 			if (current && currentPath == path) return current;
-			Ref<Texture2D> texture = TextureLibrary::Load(path);
+			Ref<Texture2D> texture = TextureLibrary::Load(path, color);
 			return texture->IsLoaded() ? texture : nullptr;
+		}
+
+		Ref<Texture2D> LoadColorTexture(const std::string& path, const Ref<Texture2D>& current, const std::string& currentPath) {
+			return LoadTexture(path, current, currentPath, true);
 		}
 	}
 
@@ -393,7 +398,7 @@ namespace Lunex::MaterialGraph {
 		// ---- Base color ----
 		Source base = get("Base Color", "Base Color");
 		if (base.IsTexture) {
-			m.SetAlbedoMap(LoadTexture(base.Path, m.GetAlbedoMap(), m.GetAlbedoPath()));
+			m.SetAlbedoMap(LoadColorTexture(base.Path, m.GetAlbedoMap(), m.GetAlbedoPath()));
 			m.SetAlbedo(glm::vec4(glm::vec3(base.Value), 1.0f));
 		}
 		else {
@@ -450,7 +455,7 @@ namespace Lunex::MaterialGraph {
 
 		// ---- Emission ----
 		Source emission = get("Emission", "Emission Color");
-		m.SetEmissionMap(emission.IsTexture ? LoadTexture(emission.Path, m.GetEmissionMap(), m.GetEmissionPath()) : nullptr);
+		m.SetEmissionMap(emission.IsTexture ? LoadColorTexture(emission.Path, m.GetEmissionMap(), m.GetEmissionPath()) : nullptr);
 		m.SetEmissionColor(glm::vec3(emission.Value));
 		m.SetEmissionIntensity(get("Emission Strength", "Emission Strength").Value.x);
 

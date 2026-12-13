@@ -33,7 +33,8 @@ namespace Lunex::MaterialGraph::Codegen {
 			const std::string id = "n" + std::to_string(n.NodeID);
 			const std::string path = g.Prop(n, WorldNodes::ImageProperty);
 			const std::string tint = g.In(n, "Tint", T::Vec3);
-			const int tex = path.empty() ? -1 : g.AddTexture(path);
+			// HDR files are linear light; other images are sRGB textures (decoded by the GPU)
+			const int tex = path.empty() ? -1 : g.AddTexture(path, !stbi_is_hdr(path.c_str()));
 			if (tex < 0) {
 				g.Decl(n, "Color", T::Vec4, "vec4(" + tint + " * 0.0, 1.0)");
 				return;
@@ -41,13 +42,12 @@ namespace Lunex::MaterialGraph::Codegen {
 			const float angle = WorldNodes::GetFloat(n, WorldNodes::RotationProperty) * 0.01745329252f;
 			const float blur = std::clamp(WorldNodes::GetFloat(n, WorldNodes::BlurProperty), 0.0f, 1.0f);
 			const std::string sampler = "u_GraphTex" + std::to_string(tex);
-			const int space = stbi_is_hdr(path.c_str()) ? 1 : 0;   // HDR files are linear light
 			g.Line("vec3 " + id + "_d = " + g.In(n, "Vector", T::Vec3, "-lnx_view_dir()") + ";");
 			g.Line(id + "_d = vec3(" + Number(std::cos(angle)) + " * " + id + "_d.x - " + Number(std::sin(angle)) + " * " + id + "_d.z, " + id + "_d.y, " +
 				Number(std::sin(angle)) + " * " + id + "_d.x + " + Number(std::cos(angle)) + " * " + id + "_d.z);");
 			// Explicit level: no derivatives across the seam of the equirect, and Blur walks down the mips
 			g.Line("vec4 " + id + "_c = textureLod(" + sampler + ", lnx_env_uv(" + id + "_d, 0), " + Number(blur) + " * float(textureQueryLevels(" + sampler + ") - 1));");
-			g.Decl(n, "Color", T::Vec4, "vec4(lnx_image_post(" + id + "_c, " + std::to_string(space) + ", 0).rgb * " + tint + ", 1.0)");
+			g.Decl(n, "Color", T::Vec4, "vec4(" + id + "_c.rgb * " + tint + ", 1.0)");
 		}
 
 		void EmitWorldVolume(GlslGenerator& g, const Node& n) {

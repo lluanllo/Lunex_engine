@@ -445,7 +445,7 @@ namespace Lunex::MaterialGraph {
 			for (const auto& e : compiled.Errors) LNX_LOG_WARN("Material graph: {0}", e);
 		}
 		const bool codeChanged = compiled.CodeHash != m_Compiled.CodeHash;
-		const bool texturesChanged = compiled.TexturePaths != m_Compiled.TexturePaths;
+		const bool texturesChanged = compiled.TexturePaths != m_Compiled.TexturePaths || compiled.TextureColors != m_Compiled.TextureColors;
 		m_Compiled = std::move(compiled);
 		if (codeChanged) {
 			for (int i = 0; i < 3; i++) { m_Shaders[i].reset(); m_Tried[i] = false; }
@@ -503,7 +503,7 @@ namespace Lunex::MaterialGraph {
 
 	void GraphRuntime::RefreshTextures() {
 		if (m_Textures.size() == m_Compiled.TexturePaths.size()) return;
-		m_Textures = TextureLibrary::Load(m_Compiled.TexturePaths);
+		m_Textures = TextureLibrary::Load(m_Compiled.TexturePaths, m_Compiled.TextureColors);
 		for (auto& texture : m_Textures)
 			if (!texture->IsLoaded()) texture = nullptr;
 	}

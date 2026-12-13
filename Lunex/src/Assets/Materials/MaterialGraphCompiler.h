@@ -53,6 +53,7 @@ namespace Lunex {
 			std::vector<ParamRef> Params;                       // index i -> u_GraphParams[i + 1]
 			std::unordered_map<std::string, int> NamedParams;   // Value/RGB node Name -> param index
 			std::vector<std::string> TexturePaths;              // texture i -> sampler slot SlotForTexture(i)
+			std::vector<uint8_t> TextureColors;                 // texture i is an sRGB color image (TextureLibrary color)
 			std::vector<std::string> Errors;
 			bool Forward = false;    // rendered after lighting (transparent pass / Shader to RGB), not in the G-Buffer
 			bool Blended = false;    // sorted, alpha blended, with screen-space refraction
