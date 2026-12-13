@@ -24,7 +24,9 @@ namespace Lunex::RHI::Vk::Ngx {
 	class DlssFeature : public NgxFeature {
 	public:
 		// Creates it for these sizes and quality unless it already is; records into `cmd`
-		bool Ensure(VkCommandBuffer cmd, uint32_t renderWidth, uint32_t renderHeight, uint32_t outputWidth, uint32_t outputHeight, DlssQuality quality);
+		// model: 0 the transformer of DLSS 4 (NVIDIA's default, sharper), 1 the convolutional network of DLSS 3
+		// (about half the cost: 1.6 ms instead of 2.9 at 3440x1440 on an RTX 4070 laptop)
+		bool Ensure(VkCommandBuffer cmd, uint32_t renderWidth, uint32_t renderHeight, uint32_t outputWidth, uint32_t outputHeight, DlssQuality quality, int model = 0);
 		bool Evaluate(VkCommandBuffer cmd, const DlssInputs& inputs);
 	};
 

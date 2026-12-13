@@ -33,8 +33,9 @@ namespace Lunex::RHI::Vk::Ngx {
 	struct NgxFeatureKey {
 		uint32_t RenderWidth = 0, RenderHeight = 0, OutputWidth = 0, OutputHeight = 0;
 		DlssQuality Quality = DlssQuality::Quality;
+		int Model = 0;   // DlssModel
 		bool operator==(const NgxFeatureKey& o) const {
-			return RenderWidth == o.RenderWidth && RenderHeight == o.RenderHeight && OutputWidth == o.OutputWidth && OutputHeight == o.OutputHeight && Quality == o.Quality;
+			return RenderWidth == o.RenderWidth && RenderHeight == o.RenderHeight && OutputWidth == o.OutputWidth && OutputHeight == o.OutputHeight && Quality == o.Quality && Model == o.Model;
 		}
 	};
 
