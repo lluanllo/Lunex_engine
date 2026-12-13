@@ -26,6 +26,7 @@
 #include "Scene/Systems/BlueprintSystem.h"
 #include "Scene/Systems/ClothSystem.h"
 #include "Scene/Systems/GeometryNodesSystem.h"
+#include "Scene/Systems/TerrainSystem.h"
 #include "Scene/Systems/RagdollSystem.h"
 #include "Scene/Systems/UISystem.h"
 #include "Scene/Systems/AudioSystem.h"
@@ -60,6 +61,11 @@ namespace Lunex {
 		// Create and attach systems in priority order
 		// Note: Systems are stored sorted by priority
 		
+		// Terrain (priority: 45) - sculpted heightfields into meshes, before the geometry nodes read them
+		auto terrain = std::make_unique<TerrainSystem>();
+		terrain->OnAttach(m_Context);
+		m_Systems.push_back(std::move(terrain));
+
 		// Geometry Nodes (priority: 50) - procedural meshes, before physics and rendering read them
 		auto geometryNodes = std::make_unique<GeometryNodesSystem>();
 		geometryNodes->OnAttach(m_Context);
@@ -565,6 +571,13 @@ namespace Lunex {
 	void Scene::OnComponentAdded<GeometryNodesComponent>(Entity entity, GeometryNodesComponent& component) {
 		// The graph's result is shown through the mesh component
 		if (!entity.HasComponent<MeshComponent>()) entity.AddComponent<MeshComponent>();
+	}
+
+	template<>
+	void Scene::OnComponentAdded<TerrainComponent>(Entity entity, TerrainComponent& component) {
+		// The terrain is drawn through the Mesh / Material components
+		if (!entity.HasComponent<MeshComponent>()) entity.AddComponent<MeshComponent>();
+		if (!entity.HasComponent<MaterialComponent>()) entity.AddComponent<MaterialComponent>();
 	}
 
 	template<>

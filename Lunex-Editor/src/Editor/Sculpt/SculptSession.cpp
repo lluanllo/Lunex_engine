@@ -1,0 +1,40 @@
+#include "stpch.h"
+#include "SculptSession.h"
+
+#include "Scene/Components.h"
+
+namespace Lunex {
+
+	SculptSession& SculptSession::Get() {
+		static SculptSession session;
+		return session;
+	}
+
+	SculptSession::SculptSession() {
+		using Terrain::BrushType;
+		for (size_t i = 0; i < m_Brushes.size(); i++) m_Brushes[i].Type = static_cast<BrushType>(i);
+		// Starting values that suit each brush
+		Settings(BrushType::Smooth).Strength = 0.6f;
+		Settings(BrushType::Level).Strength = 0.4f;
+		Settings(BrushType::Noise).Strength = 0.3f;
+		Settings(BrushType::Terrace).Strength = 0.4f;
+		Settings(BrushType::Grab).Radius = 12.0f;
+		Settings(BrushType::Grab).Falloff = Terrain::BrushFalloff::Smooth;
+		Settings(BrushType::ThermalErosion).Strength = 0.7f;
+		Settings(BrushType::HydraulicErosion).Strength = 0.8f;
+		Settings(BrushType::HydraulicErosion).Radius = 12.0f;
+	}
+
+	bool SculptSession::CanSculpt(Entity entity) {
+		return entity && entity.HasComponent<TerrainComponent>();
+	}
+
+	void SculptSession::SetMode(InteractionMode mode, Entity active) {
+		m_Mode = mode == InteractionMode::Sculpt && !CanSculpt(active) ? InteractionMode::Object : mode;
+	}
+
+	void SculptSession::Validate(bool editing, Entity active) {
+		if (m_Mode == InteractionMode::Sculpt && (!editing || !CanSculpt(active))) m_Mode = InteractionMode::Object;
+	}
+
+}

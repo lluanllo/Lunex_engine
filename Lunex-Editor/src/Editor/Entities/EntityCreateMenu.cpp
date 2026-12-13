@@ -6,6 +6,8 @@
 
 #include "Scene/Scene.h"
 #include "Scene/Components.h"
+#include "Editor/Sculpt/TerrainActions.h"
+#include "Terrain/TerrainPresets.h"
 
 #include <imgui.h>
 
@@ -77,6 +79,17 @@ namespace Lunex {
 			if (ImGui::MenuItem("Sphere")) created = MeshEntity(scene, ops, "Sphere", ModelType::Sphere);
 			if (ImGui::MenuItem("Plane")) created = MeshEntity(scene, ops, "Plane", ModelType::Plane);
 			if (ImGui::MenuItem("Cylinder")) created = MeshEntity(scene, ops, "Cylinder", ModelType::Cylinder);
+			ImGui::Separator();
+			if (ImGui::MenuItem("Terrain")) created = TerrainActions::Create(scene, ops.UniqueName("Terrain"));
+			// Blender's A.N.T. Landscape: a terrain shaped by a preset's geometry nodes
+			if (ImGui::BeginMenu("Landscape")) {
+				for (const Terrain::TerrainPreset& preset : Terrain::Presets::All()) {
+					if (!ImGui::MenuItem(preset.Name)) continue;
+					created = TerrainActions::Create(scene, ops.UniqueName(preset.Name));
+					TerrainActions::ApplyPreset(created, preset.Name);
+				}
+				ImGui::EndMenu();
+			}
 			ImGui::EndMenu();
 		}
 		if (ImGui::BeginMenu("Light")) {

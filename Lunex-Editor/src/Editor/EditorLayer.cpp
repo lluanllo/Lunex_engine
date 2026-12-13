@@ -4,6 +4,7 @@
 #include "Editor/Commands/EditorConsoleCommands.h"
 #include "Editor/Undo/UndoDocuments.h"
 #include "Editor/Undo/UndoHistory.h"
+#include "Editor/Sculpt/SculptSession.h"
 #include "Editor/Undo/UndoShortcuts.h"
 #include "Editor/Viewport/ViewportNavigation.h"
 #include "Editor/Viewport/Rendering/ViewportRenderPasses.h"
@@ -465,6 +466,7 @@ namespace Lunex {
 		m_BlueprintEditorPanel.OnImGuiRender();
 		m_GeometryNodesPanel.SetContext(m_Scenes.Active());
 		m_GeometryNodesPanel.OnImGuiRender();
+		m_SculptPanel.OnImGuiRender(SculptSession::Get(), m_Selection.GetActive());
 		m_AudioMixerPanel.OnImGuiRender();
 		m_AudioEditorPanel.OnImGuiRender();
 
@@ -548,7 +550,8 @@ namespace Lunex {
 		}
 
 		// Click selection, unless a viewport tool, an overlay or the game interface takes the click
-		if (e.GetMouseButton() == Mouse::ButtonLeft && m_ViewportPanel.IsViewportHovered() &&
+		// (in Sculpt mode the left button sculpts)
+		if (e.GetMouseButton() == Mouse::ButtonLeft && m_ViewportPanel.IsViewportHovered() && !SculptSession::Get().IsSculpting() &&
 			!m_ViewportPanel.IsTransforming() && !m_ViewportPanel.IsOverUI() &&
 			!(m_Scenes.IsPlaying() && UISystem::IsPointerOverUI()))
 		{

@@ -50,6 +50,7 @@
 #include "Panels/JobSystemPanel.h"
 #include "Panels/MeshImportModal.h"
 #include "Panels/OutlinePreferencesPanel.h"
+#include "Panels/Terrain/SculptPanel.h"
 
 #include <optional>
 
@@ -136,6 +137,7 @@ namespace Lunex {
 		MaterialGraphPanel m_MaterialGraphPanel;
 		BlueprintEditorPanel m_BlueprintEditorPanel;
 		GeometryNodesPanel m_GeometryNodesPanel;
+		SculptPanel m_SculptPanel;
 		AnimationEditorPanel m_AnimationEditorPanel;
 		TimelinePanel m_TimelinePanel;
 		AudioMixerPanel m_AudioMixerPanel;

@@ -4,7 +4,7 @@
  *
  * The panel only lays the tools out and routes input between them; each tool lives in its own
  * class under Viewport/ (transform gizmo, G / R / S, box selection, context menu, navigation
- * gizmo, floating bar, game UI, camera preview).
+ * gizmo, floating bar, game UI, camera preview, mode selector and sculpt brush).
  */
 
 #pragma once
@@ -26,6 +26,8 @@
 #include "../Viewport/GameUIOverlay.h"
 #include "../Viewport/ViewportOverlayBar.h"
 #include "../Viewport/ViewportContextMenu.h"
+#include "../Viewport/ViewportModeSelector.h"
+#include "../Viewport/TerrainSculptTool.h"
 
 #include <glm/glm.hpp>
 #include <functional>
@@ -112,6 +114,8 @@ namespace Lunex {
 		GameUIOverlay m_GameUI;
 		ViewportOverlayBar m_OverlayBar;
 		ViewportContextMenu m_ContextMenu;
+		ViewportModeSelector m_ModeSelector;   // Object / Sculpt mode
+		TerrainSculptTool m_Sculpt;
 
 		// This frame
 		ViewportProjection m_Projection;
