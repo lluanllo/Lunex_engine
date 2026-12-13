@@ -13,7 +13,7 @@ namespace Lunex {
 		static constexpr int kVersion = 2;   // of the settings in a project file
 
 		int   MaxBounces = 6;             // light bounces (1 = direct light only)
-		int   RealtimeBounces = 6;        // at most, while something moves (the radiance cache ends most paths at the second)
+		int   RealtimeBounces = 6;        // at most, for every image that is not accumulated (moving, or Progressive off)
 		int   SamplesPerPixel = 1;        // paths per pixel and frame
 		float AdaptiveSamples = 0.0f;     // paths per pixel and frame more, on average, given to the pixels that need them (while the filter works)
 		int   AdaptiveMax = 4;            // paths of one pixel, at most
