@@ -152,6 +152,9 @@ namespace Lunex {
 		m_ToolbarPanel.SetOnPlayCallback([this] { m_Scenes.Play(); });
 		m_ToolbarPanel.SetOnSimulateCallback([this] { m_Scenes.Simulate(); });
 		m_ToolbarPanel.SetOnStopCallback([this] { m_Scenes.Stop(); });
+		m_ToolbarPanel.SetOnPauseCallback([this] { m_Scenes.TogglePause(); });
+		m_ToolbarPanel.SetOnStepCallback([this] { m_Scenes.StepFrame(); });
+		m_ToolbarPanel.SetIsPausedQuery([this] { return m_Scenes.IsPaused(); });
 	}
 
 	void EditorLayer::ConnectViewport() {

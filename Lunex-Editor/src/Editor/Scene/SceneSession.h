@@ -57,6 +57,10 @@ namespace Lunex {
 		void Simulate();
 		void Stop();
 		void TogglePlay();        // Play from Edit / Simulate, Stop while playing
+		// Play / Simulate held: the scene is drawn but nothing advances (Edit: nothing to pause)
+		void TogglePause();
+		bool IsPaused() const;
+		void StepFrame();         // while paused: one frame (1/60 s) and paused again
 		// One frame of the active scene: edit (camera only), simulation or game
 		void Update(Timestep ts, EditorCamera& camera);
 		// While playing: apply the scene changes the game asked for this frame

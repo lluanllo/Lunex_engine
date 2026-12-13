@@ -35,7 +35,7 @@ namespace Lunex {
 	void AnimationSystem::OnUpdate(Timestep ts, SceneMode mode) {
 		if (!m_Context || !m_Context->Registry) return;
 
-		const bool runtime = (mode == SceneMode::Play || mode == SceneMode::Simulate);
+		const bool runtime = (mode == SceneMode::Play || mode == SceneMode::Simulate || mode == SceneMode::Paused);   // paused: ts is 0
 		auto view = m_Context->Registry->view<MeshComponent, AnimatorComponent>();
 
 		for (auto e : view) {

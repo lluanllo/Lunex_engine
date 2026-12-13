@@ -28,7 +28,7 @@ namespace Lunex {
 
 		const std::string& GetName() const override { return s_Name; }
 		SceneSystemPriority GetPriority() const override { return SceneSystemPriority::Audio; }
-		bool IsActiveInMode(SceneMode mode) const override { return mode == SceneMode::Play || mode == SceneMode::Simulate; }
+		bool IsActiveInMode(SceneMode mode) const override { return mode == SceneMode::Play || mode == SceneMode::Simulate || mode == SceneMode::Paused; }
 
 		// Starts the component's sound (stops the one it was playing). Returns its voice
 		static uint64_t Play(Entity entity);

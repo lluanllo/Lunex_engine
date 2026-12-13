@@ -1,6 +1,6 @@
 /**
  * @file ToolbarPanel.h
- * @brief Toolbar Panel - Floating Play/Stop/Simulate toolbar
+ * @brief Toolbar Panel - Floating Play/Stop/Simulate/Pause/Step toolbar
  * 
  * Features:
  * - Floating toolbar positioned above viewport
@@ -38,11 +38,15 @@ namespace Lunex {
 		void SetOnSimulateCallback(std::function<void()> callback) { m_OnSimulateCallback = callback; }
 		void SetOnStopCallback(std::function<void()> callback) { m_OnStopCallback = callback; }
 		void SetOnPauseCallback(std::function<void()> callback) { m_OnPauseCallback = callback; }
+		void SetOnStepCallback(std::function<void()> callback) { m_OnStepCallback = callback; }
+		// Whether Play / Simulate is held (shown on the pause button)
+		void SetIsPausedQuery(std::function<bool()> query) { m_IsPaused = query; }
 
 	private:
 		// Render helpers
 		void RenderPlayStopButton(SceneMode sceneState, bool enabled);
 		void RenderSimulateButton(SceneMode sceneState, bool enabled);
+		void RenderPauseButtons(SceneMode sceneState, bool enabled);
 
 	private:
 		// Icons
@@ -50,12 +54,15 @@ namespace Lunex {
 		Ref<Texture2D> m_IconSimulate;
 		Ref<Texture2D> m_IconStop;
 		Ref<Texture2D> m_IconPause;
+		Ref<Texture2D> m_IconStep;
 
 		// Callbacks
 		std::function<void()> m_OnPlayCallback;
 		std::function<void()> m_OnSimulateCallback;
 		std::function<void()> m_OnStopCallback;
 		std::function<void()> m_OnPauseCallback;
+		std::function<void()> m_OnStepCallback;
+		std::function<bool()> m_IsPaused;
 	};
 
 } // namespace Lunex
