@@ -10,6 +10,12 @@ vec3 finite(vec3 v) { return vec3(finite(v.x), finite(v.y), finite(v.z)); }
 void lnxBegin(int inst, int prim, vec2 bary, vec3 o, vec3 d, float t, uint kind, float cone) {
 	gRayO = o; gRayD = d; gRayT = t; gRayKind = kind; gCone = cone;
 	lnxSetup(inst, prim);
+	// Emitters that light sampling picks: bounce rays read their textures at the footprint of the
+	// light queries (lights.glsl, cone 0.01), not at the path's own cone. The two estimates are
+	// weighed together by MIS, so they must see the same emission: with the wide cone of a diffuse
+	// bounce, the blurred mips lit the dark parts of an emission image that light sampling saw
+	// dark, and that light was counted twice (+13% on an image checker panel).
+	if (gI.Light >= 0 && (kind & (RAY_CAMERA | RAY_SHADOW)) == 0u) gCone = 0.01;
 	gFront = dot(gNg, d) < 0.0;
 #if !defined(STAGE_CHIT) && !defined(STAGE_AHIT)
 	gFragCoord = vec4((vec2(gl_LaunchIDEXT.xy) + 0.5) / F.Jitter.w, 0.5, 1.0);
