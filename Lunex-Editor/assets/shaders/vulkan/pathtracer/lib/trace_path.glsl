@@ -116,7 +116,7 @@ void body() {
 			uint depth = (bits >> 8) & 255u;
 			bool primary = (flags & PRIMARY) != 0u;
 			// (the cache keeps the light of surfaces: not what a medium adds and takes on the way there)
-			bool mayEnd = (F.Quality.z & FLAG_CACHE) != 0 && depth >= 1u && (flags & (SCATTERED | IN_VOLUME | SUPPRESS)) == SCATTERED && !airOn();
+			bool mayEnd = (F.Quality.z & FLAG_CACHE) != 0 && depth >= 1u && (flags & (SCATTERED | IN_VOLUME | SUPPRESS)) == SCATTERED && !airOn() && !volumesOn();
 			{
 				vec2 c = unpackHalf2x16(cones);
 				trace(o, d, bits, c.x, c.y * 0.001, seg == 0, mayEnd);
@@ -141,19 +141,36 @@ void body() {
 				break;
 			}
 
-			// ---- Medium between surfaces: inside a volumetric object, else the air of the world ----
+			// ---- Medium between surfaces: inside a volumetric object, else the local volumes and the air of the world ----
 			bool counted = primary && (flags & EXTRA) != 0u;   // already in the other path
 			bool inObject = (flags & IN_VOLUME) != 0u;
-			if (inObject || airOn()) {
+			bool local = volumesOn() && !inObject;
+			if (inObject || airOn() || local) {
 				float dist = 1e30;       // where the path scatters (>= tHit: it goes on to the surface or the sky)
-				float g;
-				vec3 glow;               // light the medium gives off along the segment, toward its origin
+				float g = 0.0;
+				vec3 glow = vec3(0.0);   // light the medium gives off along the segment, toward its origin
+				// Local volumes (smoke, clouds, particle media) first: where they would take the path; the air
+				// then runs up to there, and whichever scatters first takes it
+				float tEnd = tHit;
+				bool localHit = false;
+				vec3 localAlbedo = vec3(1.0);
+				float localG = 0.0;
+				if (local) {
+					// (unlike the thin air, smoke is dense enough to be the first thing a pixel sees: a path that
+					// scatters in it gives the filter its guides there, as inside a volumetric object)
+					float tc;
+					MediumPoint mp;
+					vec3 emitted = vec3(0.0);
+					localHit = volumeCollide(o, d, tHit, tc, mp, emitted);
+					glow += T * emitted;
+					if (localHit) { tEnd = tc; localAlbedo = mp.scatter / max(mp.density, 1e-8); localG = mp.g; }
+				}
 				if (inObject) {
 					vec2 m0 = unpackHalf2x16(medium[0]), m1 = unpackHalf2x16(medium[1]), m2 = unpackHalf2x16(medium[2]), m3 = unpackHalf2x16(medium[3]), m4 = unpackHalf2x16(medium[4]);
 					vec3 volA = vec3(m0, m1.x), volS = vec3(m1.y, m2), volE = vec3(m3, m4.x);
 					g = m4.y;
 					vec3 sigmaT = volA + volS;
-					glow = T * mediumGlow(volE, sigmaT, min(tHit, 100.0));
+					glow += T * mediumGlow(volE, sigmaT, min(tHit, 100.0));
 					vec3 tr = exp(-sigmaT * tHit);
 					if (max3(volS) > 0.0) {
 						vec4 u = rnd4();
@@ -167,14 +184,14 @@ void body() {
 					}
 					else T *= tr;
 				}
-				else {
-					// Air, up to its reach (the sky is that far): densities integrated along the ray
+				else if (airOn()) {
+					// Air, up to its reach (the sky is that far) or a local volume: densities integrated along the ray
 					g = F.VolScatter.w;
 					vec3 sigmaS = F.VolScatter.rgb, sigmaT = sigmaS + F.VolAbsorb.rgb;
-					float seg = min(tHit, airReach());
+					float seg = min(tEnd, airReach());
 					float depthSeg = airDepth(o, d, seg);
 					vec3 trSeg = exp(-sigmaT * depthSeg);
-					glow = T * mediumGlow(F.VolEmission.rgb, sigmaT, depthSeg);
+					glow += T * mediumGlow(F.VolEmission.rgb, sigmaT, depthSeg);
 					vec4 u = rnd4();
 					int ch = min(int(u.x * 3.0), 2);
 					if (primary) {
@@ -205,6 +222,8 @@ void body() {
 						else T *= trSeg / max((trSeg.r + trSeg.g + trSeg.b) / 3.0, 1e-8);
 					}
 				}
+				// The local volume took the path before the air did
+				if (localHit && dist >= tEnd) { dist = tEnd; T *= localAlbedo; g = localG; }
 				if (!counted && max3(glow) > 0.0) {
 					if (primary) addImage(IMG_EMIT, px, vec4(glow, 0.0)); else Lo += glow;
 				}

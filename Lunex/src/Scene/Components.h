@@ -11,6 +11,7 @@
 #include "Scene/Components/MeshComponents.h"
 #include "Scene/Components/GeometryComponents.h"
 #include "Scene/Components/TerrainComponents.h"
+#include "Scene/Components/VolumeComponents.h"
 #include "Scene/Components/PhysicsComponents.h"
 #include "Scene/Components/ScriptComponents.h"
 #include "Scene/Components/AnimationComponents.h"
@@ -35,5 +36,5 @@ namespace Lunex {
 		MeshComponent, MaterialComponent, LightComponent, TextureComponent, ScriptComponent,
 		RelationshipComponent, EnvironmentComponent, AnimatorComponent, GroupComponent,
 		ParticleSystemComponent, BlueprintComponent, ClothComponent, JointComponent, RagdollComponent, UIElementComponent,
-		AudioSourceComponent, AudioListenerComponent, AudioReverbZoneComponent, TextComponent, GeometryNodesComponent, TerrainComponent>;
+		AudioSourceComponent, AudioListenerComponent, AudioReverbZoneComponent, TextComponent, GeometryNodesComponent, TerrainComponent, VolumeComponent>;
 }

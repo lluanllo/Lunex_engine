@@ -7,6 +7,7 @@
 #include "Renderer/SkyboxRenderer.h"
 #include "Renderer/PostProcess/PostProcessRenderer.h"
 #include "Renderer/VolumeMedium.h"
+#include "Renderer/Vulkan/SceneRenderer/Gather/VolumeGatherer.h"
 
 #include <cstring>
 
@@ -71,13 +72,16 @@ namespace Lunex::VulkanScene {
 				{ causticsOn ? caustics.Photons : fr.LightClusters.Buf.Handle, 0, VK_WHOLE_SIZE },
 				{ causticsOn ? caustics.Params : fr.LightClusters.Buf.Handle, 0, VK_WHOLE_SIZE },
 			};
+			// Local volumes (the atlas is a single empty voxel until one exists)
+			const VkDescriptorBufferInfo volumeBuf{ fr.Volumes.Buf.Handle, 0, VK_WHOLE_SIZE };
+			const VkDescriptorImageInfo volumeAtlas{ r.Volumes.GetSampler(), r.Volumes.GetAtlasView(), VK_IMAGE_LAYOUT_GENERAL };
 			auto buffer = [](VkDescriptorSet set, uint32_t binding, VkDescriptorType type, const VkDescriptorBufferInfo* info) {
 				return VkWriteDescriptorSet{ VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, nullptr, set, binding, 0, 1, type, nullptr, info, nullptr };
 			};
 			auto image = [](VkDescriptorSet set, uint32_t binding, const VkDescriptorImageInfo* info) {
 				return VkWriteDescriptorSet{ VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, nullptr, set, binding, 0, 1, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, info, nullptr, nullptr };
 			};
-			const VkWriteDescriptorSet writes[19] = {
+			const VkWriteDescriptorSet writes[21] = {
 				buffer(fr.Set0, 0, VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, &bufs[0]),
 				buffer(fr.Set0, 1, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, &bufs[1]),
 				buffer(fr.Set0, 2, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, &bufs[2]),
@@ -97,8 +101,10 @@ namespace Lunex::VulkanScene {
 				buffer(fr.Set0, 15, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, &causticBufs[0]),
 				buffer(fr.Set0, 16, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, &causticBufs[1]),
 				buffer(fr.Set0, 17, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, &causticBufs[2]),
+				buffer(fr.Set0, 18, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, &volumeBuf),
+				image(fr.Set0, 19, &volumeAtlas),
 			};
-			vkUpdateDescriptorSets(dev, 19, writes, 0, nullptr);
+			vkUpdateDescriptorSets(dev, 21, writes, 0, nullptr);
 		}
 	}
 
@@ -138,6 +144,7 @@ namespace Lunex::VulkanScene {
 			frame.VolEmission = glm::vec4(volume.Emission, volume.Distance);
 			frame.VolHeight = glm::vec4(volume.Height, volume.Falloff, 0.0f, 0.0f);
 		}
+		frame.VolHeight.z = static_cast<float>(data.Volumes.size());   // local volumes
 		return frame;
 	}
 
@@ -156,6 +163,9 @@ namespace Lunex::VulkanScene {
 		std::memcpy(fr.LocalShadows.Buf.Memory.Mapped, localShadows.Tiles.data(), localShadows.Tiles.size() * sizeof(GPULocalShadow));
 		fr.LightClusters.Ensure(clusters.Data.size() * sizeof(uint32_t), VK_BUFFER_USAGE_STORAGE_BUFFER_BIT);
 		std::memcpy(fr.LightClusters.Buf.Memory.Mapped, clusters.Data.data(), clusters.Data.size() * sizeof(uint32_t));
+		PackVolumes(data, data.VolumeBytes);
+		fr.Volumes.Ensure(data.VolumeBytes.size(), VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_SRC_BIT);
+		std::memcpy(fr.Volumes.Buf.Memory.Mapped, data.VolumeBytes.data(), data.VolumeBytes.size());
 		std::memcpy(fr.Frame.Buf.Memory.Mapped, &ubo, sizeof(ubo));
 		std::memcpy(fr.Lights.Buf.Memory.Mapped, data.Lights.data(), data.Lights.size() * sizeof(GPULight));
 		std::memcpy(fr.Bones.Buf.Memory.Mapped, data.Bones.data(), data.Bones.size() * sizeof(glm::mat4));

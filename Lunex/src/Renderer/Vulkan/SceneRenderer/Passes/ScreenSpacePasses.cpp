@@ -137,11 +137,11 @@ namespace Lunex::VulkanScene::Passes {
 		vt.Depth->Transition(cmd, VK_IMAGE_LAYOUT_DEPTH_ATTACHMENT_OPTIMAL);
 	}
 
-	void Volume(PassContext& pc, bool pathTrace) {
+	void Volume(PassContext& pc, bool pathTrace, bool localVolumes) {
 		const ScenePipelines& pipes = pc.Pipelines();
 		const uint32_t W = pc.Width(), H = pc.Height();
 		const VolumeMedium& medium = WorldVolume::Get();
-		if (pathTrace || !pc.View.PostProcess || !medium.Enabled || !pipes.VolumePipe || !pipes.VolumeApplyPipe || W < 16 || H < 16) return;
+		if (pathTrace || !pc.View.PostProcess || (!medium.Enabled && !localVolumes) || !pipes.VolumePipe || !pipes.VolumeApplyPipe || W < 16 || H < 16) return;
 		const VkCommandBuffer cmd = pc.Cmd;
 		ViewTargets& vt = pc.Targets;
 		vt.EnsureVolume();

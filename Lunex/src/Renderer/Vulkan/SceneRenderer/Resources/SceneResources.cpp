@@ -22,17 +22,17 @@ namespace Lunex::VulkanScene {
 			const VkDevice dev = VulkanContext::Get().GetDevice();
 			const VkDescriptorPoolSize sizes[] = {
 				{ VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, 8 }, { VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 32 }, { VK_DESCRIPTOR_TYPE_STORAGE_BUFFER_DYNAMIC, 4 },
-				{ VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 512 * 32 } };
+				{ VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 512 * 32 }, { VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, 4 } };
 			// Preview slots draw one object without 2D batches: small pools
 			const VkDescriptorPoolSize previewSizes[] = {
 				{ VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, 8 }, { VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 32 }, { VK_DESCRIPTOR_TYPE_STORAGE_BUFFER_DYNAMIC, 4 },
-				{ VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 64 * 32 } };
+				{ VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 64 * 32 }, { VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, 4 } };
 			for (uint32_t v = 0; v < kMaxViews; v++)
 				for (auto& f : r.Views[v].Frames) {
 					const bool preview = v >= kPreviewFirstView;
 					VkDescriptorPoolCreateInfo pool{ VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO };
 					pool.maxSets = preview ? 64 : 600;
-					pool.poolSizeCount = 4;
+					pool.poolSizeCount = 5;
 					pool.pPoolSizes = preview ? previewSizes : sizes;
 					vkCreateDescriptorPool(dev, &pool, nullptr, &f.Pool);
 					f.Readback = CreateHostBuffer(16, VK_BUFFER_USAGE_TRANSFER_DST_BIT);
@@ -66,6 +66,7 @@ namespace Lunex::VulkanScene {
 			r.FlatNormal = SolidTexture(0xFFFF8080);
 			r.Black = SolidTexture(0xFF000000);
 			r.MaterialSets.Create(r.Pipelines.Set1Layout, r.White.get(), r.FlatNormal.get());
+			r.Volumes.EnsureResources();   // (its atlas is in every frame's set 0)
 			LNX_LOG_INFO("Vulkan scene renderer ready");
 			return true;
 		}

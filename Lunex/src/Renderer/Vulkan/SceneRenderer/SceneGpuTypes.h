@@ -73,6 +73,25 @@ namespace Lunex::VulkanScene {
 	struct GPULight { glm::vec4 PosRange, DirType, Color, Cone, Axis{ 0.0f }; };   // Cone.z: first local shadow tile (-1 none)
 	struct GPULocalShadow { glm::mat4 VP; glm::vec4 Rect; };
 
+	// Local volumes (shared/local_volumes.glsl): the buffer holds a header, the majorants (the bake writes its own
+	// copy), kMaxVolumes volumes, then two vec4 per particle of the particle volumes
+	constexpr int kMaxVolumes = 8;
+	constexpr uint32_t kVolumeBrick = 64;   // voxels per side of each volume's brick of the atlas
+	constexpr uint32_t kMaxVolumeParticles = 8192;
+	struct GPUVolume {
+		glm::mat4 WorldToLocal{ 1.0f };   // into the brick's [-1, 1] cube
+		glm::mat4 LocalToWorld{ 1.0f };
+		glm::vec4 BoundsMin{ 0.0f };      // world box; w shape: 0 box, 1 sphere, 2 particles
+		glm::vec4 BoundsMax{ 0.0f };      // w edge softness
+		glm::vec4 Scatter{ 0.0f };        // rgb color of the scattered light, w density
+		glm::vec4 Emission{ 0.0f };       // rgb light per unit of density, w 1 = in the particles' color
+		glm::vec4 Noise{ 0.0f };          // xyz drift, w features per unit (0 = none)
+		glm::vec4 Params{ 0.0f };         // x noise strength, y anisotropy, z seed
+		glm::ivec4 Particles{ 0 };        // x first, y count
+	};
+	struct GPUVolumeHeader { glm::ivec4 Count{ 0 }; uint32_t Majorant[kMaxVolumes] = {}; };
+	static_assert(sizeof(GPUVolumeHeader) == 48 && sizeof(GPUVolume) == 240, "std430 layout of shared/local_volumes.glsl");
+
 	struct GPUMaterial {
 		glm::vec4 Albedo;
 		glm::vec4 Emission;    // rgb emission, w roughness multiplier

@@ -4,6 +4,7 @@
 #include "Renderer/Vulkan/SceneRenderer/Resources/GpuMeshCache.h"
 #include "Renderer/Vulkan/SceneRenderer/Resources/ViewTargets.h"
 #include "Renderer/Vulkan/SceneRenderer/Resources/EnvironmentTexture.h"
+#include "Renderer/Vulkan/SceneRenderer/Resources/SceneResources.h"
 #include "Renderer/PostProcess/PostProcessRenderer.h"
 #include "Renderer/VolumeMedium.h"
 #include "Resources/Mesh/Model.h"
@@ -80,6 +81,13 @@ namespace Lunex::VulkanScene {
 		in.DrawSky = view.DrawSky;
 		in.Background = view.Background;
 		if (view.PostProcess) in.Medium = WorldVolume::Get();   // previews: clear air, as in the raster
+		const LocalVolumes& volumes = Resources().Volumes;
+		in.VolumeCount = static_cast<uint32_t>(data.Volumes.size());
+		in.Volumes = frame.Volumes.Buf.Handle;
+		in.VolumesSize = data.VolumeBytes.size();
+		in.VolumeMajorants = volumes.GetMajorants();
+		in.VolumeAtlas = volumes.GetAtlasView();
+		in.VolumeSampler = volumes.GetSampler();
 		in.LensRadius = view.LensRadius;
 		in.FocusDistance = view.LensFocus;
 		in.Blades = view.LensBlades;

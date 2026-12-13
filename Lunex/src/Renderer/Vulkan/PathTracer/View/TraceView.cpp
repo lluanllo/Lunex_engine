@@ -7,7 +7,7 @@ namespace Lunex::PathTrace {
 		const VkDevice dev = VulkanContext::Get().GetDevice();
 		for (FrameSlot& s : Slots) {
 			const VkDescriptorPoolSize sizes[] = { { VK_DESCRIPTOR_TYPE_ACCELERATION_STRUCTURE_KHR, 1 }, { VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 28 },
-				{ VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, kImageSlots + 1 }, { VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, kImageSlots } };
+				{ VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, kImageSlots + 2 }, { VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, kImageSlots } };
 			VkDescriptorPoolCreateInfo pool{ VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO };
 			pool.maxSets = 1;
 			pool.poolSizeCount = 4;

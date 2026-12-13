@@ -27,6 +27,7 @@
 #include "Scene/Systems/ClothSystem.h"
 #include "Scene/Systems/GeometryNodesSystem.h"
 #include "Scene/Systems/TerrainSystem.h"
+#include "Scene/Systems/VolumeSystem.h"
 #include "Scene/Systems/RagdollSystem.h"
 #include "Scene/Systems/UISystem.h"
 #include "Scene/Systems/AudioSystem.h"
@@ -91,6 +92,11 @@ namespace Lunex {
 		physics3D->OnAttach(m_Context);
 		m_Systems.push_back(std::move(physics3D));
 		
+		// Volumes (priority: 300) - the noise of smoke and clouds drifts while playing
+		auto volumes = std::make_unique<VolumeSystem>();
+		volumes->OnAttach(m_Context);
+		m_Systems.push_back(std::move(volumes));
+
 		// Animation System (priority: 300) - after scripts/physics, before rendering
 		auto animationSystem = std::make_unique<AnimationSystem>();
 		animationSystem->OnAttach(m_Context);
@@ -578,6 +584,10 @@ namespace Lunex {
 		// The terrain is drawn through the Mesh / Material components
 		if (!entity.HasComponent<MeshComponent>()) entity.AddComponent<MeshComponent>();
 		if (!entity.HasComponent<MaterialComponent>()) entity.AddComponent<MaterialComponent>();
+	}
+
+	template<>
+	void Scene::OnComponentAdded<VolumeComponent>(Entity entity, VolumeComponent& component) {
 	}
 
 	template<>

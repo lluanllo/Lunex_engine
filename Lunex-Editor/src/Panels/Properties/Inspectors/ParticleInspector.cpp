@@ -94,9 +94,9 @@ namespace Lunex::Inspectors {
 
 			ComponentDrawer::DrawSectionHeader("", "Render");
 			ComponentDrawer::BeginIndent();
-			static const char* modes[] = { "Billboard", "Mesh (.lumesh)", "Prefab (.luprefab)" };
+			static const char* modes[] = { "Billboard", "Mesh (.lumesh)", "Prefab (.luprefab)", "Volume (smoke, fire)" };
 			int mode = static_cast<int>(ps.Mode);
-			if (PropertyDropdown("Particle", mode, modes, 3, "What every particle is")) ps.Mode = static_cast<PSC::RenderMode>(mode);
+			if (PropertyDropdown("Particle", mode, modes, 4, "What every particle is")) ps.Mode = static_cast<PSC::RenderMode>(mode);
 			static const char* sims[] = { "Simple (CPU)", "Physics (Rigidbody)" };
 			int sim = static_cast<int>(ps.Simulation);
 			if (PropertyDropdown("Simulation", sim, sims, 2, "Physics spawns real Rigidbody entities (Play mode)")) ps.Simulation = static_cast<PSC::SimulationMode>(sim);
@@ -107,6 +107,13 @@ namespace Lunex::Inspectors {
 			else if (ps.Mode == PSC::RenderMode::Mesh) {
 				PropertyAssetPath("Mesh", ps.MeshPath, { ".lumesh" });
 				PropertyAssetPath("Material", ps.MaterialPath, { ".lumat" });
+			}
+			else if (ps.Mode == PSC::RenderMode::Volume) {
+				PropertyFloat("Density", ps.VolumeDensity, 0.05f, 0.0f, 1000.0f, "Extinction per unit at the centre of a puff (scaled by the particle alpha)");
+				PropertySlider("Anisotropy", ps.VolumeAnisotropy, -0.95f, 0.95f, "%.2f", "Above 0 it glows toward the light behind it");
+				PropertyFloat("Glow", ps.VolumeGlow, 0.05f, 0.0f, 1000.0f, "Light given off in the particle color (fire)");
+				PropertySlider("Noise", ps.VolumeNoise, 0.0f, 1.0f, "%.2f", "How much noise breaks the puffs up");
+				TextWrapped("Each particle is a puff of medium of its size; its color is the color of the light it scatters. Mix it with Volume components and the World Volume.", TextVariant::Muted);
 			}
 			else {
 				PropertyAssetPath("Prefab", ps.PrefabPath, { ".luprefab" });

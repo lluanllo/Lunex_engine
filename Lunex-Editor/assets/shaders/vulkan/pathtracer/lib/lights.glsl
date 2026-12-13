@@ -1,6 +1,8 @@
 // Lights: shadow rays, light selection and sampling, sky
 // Needs: common.glsl, bsdf.glsl (included before by the stage)
 
+#include "volumes.glsl"
+
 // ---- Shadow ray: how much light arrives (colored by glass) ----
 #ifndef NO_TRACE
 vec3 visibility(vec3 p, vec3 ng, vec3 d, float tmax) {
@@ -21,14 +23,16 @@ vec3 visibility(vec3 p, vec3 ng, vec3 d, float tmax) {
 		bool colored = false;
 		while (rayQueryProceedEXT(q)) colored = true;
 		if (rayQueryGetIntersectionTypeEXT(q, true) != gl_RayQueryCommittedIntersectionNoneEXT) return vec3(0.0);
-		if (!colored) return vec3(1.0);
+		if (!colored) return volumesOn() ? vec3(volumeTransmit(o, d, tmax)) : vec3(1.0);
 	}
 #endif
 	traceRayEXT(uScene, gl_RayFlagsTerminateOnFirstHitEXT | gl_RayFlagsSkipClosestHitShaderEXT, MASK_SHADOW, 1, 2, 1, o, 0.0, d, tmax, 1);
 #ifdef PT_CLOCK
 	gTk[4] += shadow.ticks;
 #endif
-	return shadow.hit != 0 ? vec3(0.0) : shadow.T;
+	if (shadow.hit != 0) return vec3(0.0);
+	// Smoke and clouds in the way dim it too
+	return volumesOn() ? shadow.T * volumeTransmit(o, d, tmax) : shadow.T;
 }
 #endif
 
