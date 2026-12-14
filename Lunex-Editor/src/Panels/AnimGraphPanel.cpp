@@ -480,6 +480,15 @@ namespace Lunex {
 			line = samples.empty() ? "No clips" : std::to_string(samples.size()) + " clips";
 		}
 		else if (t == N::Slot) line = Prop(node, "Slot", "DefaultSlot");
+		else if (t == N::RandomPlayer) {
+			const auto clips = Anim::ParseSamples(Prop(node, "Clips"));
+			line = clips.empty() ? "No clips" : std::to_string(clips.size()) + " clips, random";
+		}
+		else if (t == N::AimOffset) {
+			const auto samples = Anim::ParseSamples(Prop(node, "Samples"));
+			line = samples.empty() ? "No aim poses" : std::to_string(samples.size()) + " aim poses";
+		}
+		else if (t == N::Mirror) line = "Across " + Prop(node, "Axis", "X");
 		else if (t == N::TwoBoneIK || t == N::LookAt || t == N::TransformBone || t == N::Fabrik || t == N::SpringBone)
 			line = Prop(node, "Bone").empty() ? "No bone" : Prop(node, "Bone");
 		else if (t == N::CopyBone)
@@ -503,7 +512,9 @@ namespace Lunex {
 				std::string first;
 				for (const auto& n : node.Subgraph->GetNodes()) {
 					if (n.TypeName == N::Clip) { players++; if (first.empty()) first = ShortClip(Prop(n, "Clip")); }
-					else if (n.TypeName == N::BlendSpace1D || n.TypeName == N::BlendSpace2D) { players++; if (first.empty()) first = n.Title; }
+					else if (n.TypeName == N::BlendSpace1D || n.TypeName == N::BlendSpace2D || n.TypeName == N::AimOffset) { players++; if (first.empty()) first = n.Title; }
+					else if (n.TypeName == N::RandomPlayer) { players++; if (first.empty()) first = "Random clips"; }
+					else if (n.TypeName == N::StateMachine || n.TypeName == N::EvaluateClip) { players++; if (first.empty()) first = n.TypeName == N::EvaluateClip ? ShortClip(Prop(n, "Clip")) : n.Title; }
 					else if (n.TypeName == N::State) players++;
 				}
 				if (t == N::StateMachine) line = std::to_string(players) + " states";
@@ -612,11 +623,13 @@ namespace Lunex {
 		return changed;
 	}
 
-	bool AnimGraphPanel::SamplesField(Node& node, bool twoD, float width) {
-		auto samples = Anim::ParseSamples(Prop(node, "Samples"));
+	bool AnimGraphPanel::SamplesField(Node& node, bool twoD, float width, const char* key, const char* xLabel, const char* yLabel) {
+		auto samples = Anim::ParseSamples(Prop(node, key));
 		bool changed = false;
 		int remove = -1;
-		ImGui::TextDisabled(twoD ? "Clips (position X, Y and play rate)" : "Clips (position X and play rate)");
+		const bool aim = std::string(key) == "Samples" && node.TypeName == N::AimOffset;
+		if (aim) ImGui::TextDisabled("Aim poses (Yaw, Pitch)");
+		else ImGui::TextDisabled(twoD ? "Clips (position X, Y and play rate)" : "Clips (position X and play rate)");
 		for (size_t i = 0; i < samples.size(); i++) {
 			auto& s = samples[i];
 			ImGui::PushID(static_cast<int>(i));
@@ -624,12 +637,15 @@ namespace Lunex {
 			ImGui::SameLine();
 			if (ImGui::SmallButton("x")) remove = static_cast<int>(i);
 			const float w = (width - 8.0f) / (twoD ? 3.0f : 2.0f);
+			const std::string fx = std::string(xLabel) + " %.2f", fy = std::string(yLabel) + " %.2f";
 			ImGui::SetNextItemWidth(w);
-			changed |= ImGui::DragFloat("##x", &s.Position.x, 0.01f, 0.0f, 0.0f, "X %.2f");
-			if (twoD) { ImGui::SameLine(); ImGui::SetNextItemWidth(w); changed |= ImGui::DragFloat("##y", &s.Position.y, 0.01f, 0.0f, 0.0f, "Y %.2f"); }
-			ImGui::SameLine();
-			ImGui::SetNextItemWidth(w);
-			changed |= ImGui::DragFloat("##s", &s.Speed, 0.01f, 0.0f, 10.0f, "Rate %.2f");
+			changed |= ImGui::DragFloat("##x", &s.Position.x, 0.01f, 0.0f, 0.0f, fx.c_str());
+			if (twoD) { ImGui::SameLine(); ImGui::SetNextItemWidth(w); changed |= ImGui::DragFloat("##y", &s.Position.y, 0.01f, 0.0f, 0.0f, fy.c_str()); }
+			if (!aim) {
+				ImGui::SameLine();
+				ImGui::SetNextItemWidth(w);
+				changed |= ImGui::DragFloat("##s", &s.Speed, 0.01f, 0.0f, 10.0f, "Rate %.2f");
+			}
 			ImGui::PopID();
 			ImGui::Spacing();
 		}
@@ -640,7 +656,39 @@ namespace Lunex {
 			samples.push_back(s);
 			changed = true;
 		}
-		if (changed) node.Properties["Samples"] = Anim::FormatSamples(samples);
+		if (changed) node.Properties[key] = Anim::FormatSamples(samples);
+		return changed;
+	}
+
+	// Random Sequence Player: clip, weight (how often) and play rate of each
+	bool AnimGraphPanel::RandomClipsField(Node& node, float width) {
+		auto clips = Anim::ParseSamples(Prop(node, "Clips"));
+		bool changed = false;
+		int remove = -1;
+		ImGui::TextDisabled("Clips (weight: how often, play rate)");
+		for (size_t i = 0; i < clips.size(); i++) {
+			auto& s = clips[i];
+			ImGui::PushID(static_cast<int>(i));
+			changed |= ClipField("clip", s.Clip, width - 30.0f);
+			ImGui::SameLine();
+			if (ImGui::SmallButton("x")) remove = static_cast<int>(i);
+			const float w = (width - 8.0f) / 2.0f;
+			ImGui::SetNextItemWidth(w);
+			changed |= ImGui::DragFloat("##w", &s.Position.x, 0.01f, 0.0f, 100.0f, "Weight %.2f");
+			ImGui::SameLine();
+			ImGui::SetNextItemWidth(w);
+			changed |= ImGui::DragFloat("##s", &s.Speed, 0.01f, 0.0f, 10.0f, "Rate %.2f");
+			ImGui::PopID();
+			ImGui::Spacing();
+		}
+		if (remove >= 0) { clips.erase(clips.begin() + remove); changed = true; }
+		if (ImGui::SmallButton("+ Clip")) {
+			Anim::MotionSample s;
+			s.Position.x = 1.0f;
+			clips.push_back(s);
+			changed = true;
+		}
+		if (changed) node.Properties["Clips"] = Anim::FormatSamples(clips);
 		return changed;
 	}
 
@@ -687,6 +735,23 @@ namespace Lunex {
 			changed |= NotifiesField(node, width);
 		}
 		else if (t == N::Slot) changed |= TextProp(node, "Slot", "DefaultSlot", width);
+		else if (t == N::RandomPlayer) {
+			changed |= RandomClipsField(node, width);
+			changed |= TextProp(node, "Event", "Event when the next clip starts", width);
+			changed |= NotifiesField(node, width);
+		}
+		else if (t == N::AimOffset) {
+			changed |= SamplesField(node, true, width, "Samples", "Yaw", "Pitch");
+			ImGui::TextDisabled("Reference (empty: the pose at 0, 0)");
+			std::string ref = Prop(node, "Reference");
+			if (ClipField("reference", ref, width)) { node.Properties["Reference"] = ref; changed = true; }
+		}
+		else if (t == N::Mirror) {
+			changed |= TextProp(node, "Pairs", "e.g. Hand_Lft=Hand_Rgt (names that do not tell)", width);
+			if (ImGui::IsItemHovered())
+				ImGui::SetTooltip("Left/Right, .L/.R, _L/_R, L_/R_ (and lower case) are found by name.\n"
+					"Add here the partners named otherwise, separated by commas.");
+		}
 		else if (t == N::SavePose) changed |= TextProp(node, "Name", "Cached", width);
 		else if (t == N::UsePose) {
 			std::vector<std::string> names;
@@ -743,6 +808,17 @@ namespace Lunex {
 				ImGui::SetTooltip("Python-like: parameters by name, state_time, normalized_time, remaining.\n"
 					"And-ed with the Condition pin. Triggers used here are consumed when the transition is taken.");
 			if (Prop(node, "Curve") == "Custom") changed |= TextProp(node, "Custom Curve", "x,y;x,y (0,0 ... 1,1)", width);
+			changed |= TextProp(node, "Blend Profile", "e.g. mixamorig:Spine=0.5, mixamorig:LeftUpLeg=2", width);
+			if (ImGui::IsItemHovered())
+				ImGui::SetTooltip("Bones (with what is under them) that blend over a multiple of Duration:\n"
+					"0.5 = twice as fast, 2 = twice as slow. The others blend over Duration.");
+			std::string add;
+			if (BoneField("profilebone", add, width) && !add.empty()) {
+				const std::string profile = Prop(node, "Blend Profile");
+				node.Properties["Blend Profile"] = profile.empty() ? add + "=1" : profile + ", " + add + "=1";
+				changed = true;
+			}
+			if (ImGui::IsItemHovered()) ImGui::SetTooltip("Add a bone to the blend profile");
 		}
 		else if (t == N::Parameter) changed |= ParameterField(node, width);
 		else if (t == N::Expression) {

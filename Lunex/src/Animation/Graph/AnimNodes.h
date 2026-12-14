@@ -37,6 +37,7 @@ namespace Lunex::Anim {
 		inline constexpr const char* SavePose = "Anim.SavePose";
 		inline constexpr const char* UsePose = "Anim.UsePose";
 		inline constexpr const char* Slot = "Anim.Slot";
+		inline constexpr const char* RandomPlayer = "Anim.RandomPlayer";
 		// Blends
 		inline constexpr const char* Blend = "Anim.Blend";
 		inline constexpr const char* BlendBool = "Anim.BlendBool";
@@ -44,6 +45,8 @@ namespace Lunex::Anim {
 		inline constexpr const char* LayeredBlend = "Anim.LayeredBlend";
 		inline constexpr const char* ApplyAdditive = "Anim.ApplyAdditive";
 		inline constexpr const char* Inertialize = "Anim.Inertialize";
+		inline constexpr const char* Mirror = "Anim.Mirror";
+		inline constexpr const char* AimOffset = "Anim.AimOffset";
 		// Bones
 		inline constexpr const char* TwoBoneIK = "Anim.TwoBoneIK";
 		inline constexpr const char* LookAt = "Anim.LookAt";

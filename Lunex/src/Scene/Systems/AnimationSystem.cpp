@@ -265,8 +265,7 @@ namespace Lunex {
 				if (rig.Enabled) EvaluateRig(owner, rig, skeleton, pose, animator.Time);
 			}
 
-			AnimationSampler::ComputePalette(skeleton, pose, animator.BoneMatrices,
-				(animator.ShowSkeleton || animator.EditorPoseMode) ? &animator.NodeTransforms : nullptr);
+			AnimationSampler::ComputePalette(skeleton, pose, animator.BoneMatrices, &animator.NodeTransforms);
 			animator.Pose = std::move(pose);
 		}
 	}

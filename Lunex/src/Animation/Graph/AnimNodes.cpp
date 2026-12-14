@@ -132,6 +132,21 @@ namespace Lunex::Anim {
 			}
 			{
 				NodeTypeInfo i;
+				i.TypeName = Nodes::RandomPlayer; i.Title = "Random Sequence Player"; i.Category = "Pose"; i.Width = 220.0f;
+				i.Description = "Plays its clips one after another in random order (each by its weight), crossfading over Blend Time: "
+					"idle breaks, fidgets, crowds. Event fires when the next clip starts";
+				i.Toggles = { "Avoid Repeat", "Shuffle" };
+				i.Numbers = { { "Blend Time", 0.0f, 2.0f }, { "Seed", 0.0f, 100000.0f, true } };
+				i.Build = [](Node& n) {
+					n.Inputs = { In("Play Rate", PinType::Float, 1.0f) };
+					n.Outputs = { PoseOut() };
+					if (!n.Properties.count("Blend Time")) n.Properties["Blend Time"] = "0.25";
+					if (!n.Properties.count("Avoid Repeat")) n.Properties["Avoid Repeat"] = "1";
+				};
+				add(i);
+			}
+			{
+				NodeTypeInfo i;
 				i.TypeName = Nodes::SavePose; i.Title = "Save Pose"; i.Category = "Pose"; i.Width = 160.0f;
 				i.Description = "Computes a pose once per frame for every Use Pose with the same name";
 				i.Build = [](Node& n) { n.Inputs = { PoseIn("Pose") }; if (!n.Properties.count("Name")) n.Properties["Name"] = "Cached"; };
@@ -207,6 +222,35 @@ namespace Lunex::Anim {
 					"Bones limits it to branches";
 				i.Build = [](Node& n) {
 					n.Inputs = { PoseIn("Base"), PoseIn("Additive"), PoseIn("Reference"), In("Alpha", PinType::Float, 1.0f, { 0.0f, 1.0f }) };
+					n.Outputs = { PoseOut() };
+				};
+				add(i);
+			}
+
+			{
+				NodeTypeInfo i;
+				i.TypeName = Nodes::Mirror; i.Title = "Mirror Pose"; i.Category = "Blends"; i.Width = 170.0f;
+				i.Description = "The pose of the other side: each bone takes its partner's (Left/Right, .L/.R, _l/_r...), "
+					"reflected across a plane normal to Axis. Plane Character: through the hips of the pose (the character "
+					"stays where it is); Model: through the middle of the rest pose (sideways motion mirrors too). "
+					"Pairs adds partners the names do not tell";
+				i.Enums = { { "Axis", { "X", "Y", "Z" } }, { "Plane", { "Character", "Model" } } };
+				i.Build = [](Node& n) {
+					n.Inputs = { PoseIn("Pose"), In("Alpha", PinType::Float, 1.0f, { 0.0f, 1.0f }) };
+					n.Outputs = { PoseOut() };
+					if (!n.Properties.count("Axis")) n.Properties["Axis"] = "X";
+					if (!n.Properties.count("Plane")) n.Properties["Plane"] = "Character";
+				};
+				add(i);
+			}
+			{
+				NodeTypeInfo i;
+				i.TypeName = Nodes::AimOffset; i.Title = "Aim Offset"; i.Category = "Blends"; i.Width = 200.0f;
+				i.Description = "Poses placed by Yaw and Pitch (aim up, down, left, right...) added on top of Pose, relative "
+					"to Reference (the pose at 0, 0 when empty): aiming, looking around while the body animates";
+				i.Numbers = { { "Frame", 0.0f, 10.0f } };
+				i.Build = [](Node& n) {
+					n.Inputs = { PoseIn("Pose"), In("Yaw", PinType::Float), In("Pitch", PinType::Float), In("Alpha", PinType::Float, 1.0f, { 0.0f, 1.0f }) };
 					n.Outputs = { PoseOut() };
 				};
 				add(i);

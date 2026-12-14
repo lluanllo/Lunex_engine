@@ -39,6 +39,11 @@ namespace Lunex::Anim {
 		float BlendOut = 0.2f;
 		float Start = 0.0f;      // seconds
 		bool Loop = false;
+		// Sections (Unreal's montage sections): "Start@0; Loop@0.8>Loop; End@2.1>" (name@seconds). After
+		// a section comes the next one in time; ">Name" jumps to another (itself: it loops), ">" ends
+		// the montage there. Scripts jump between them and relink them while it plays
+		std::string Sections;
+		std::string StartSection;   // plays from this section ("" = from Start)
 	};
 
 	enum class RootMotionMode : uint8_t { Off = 0, InPlace, Apply };
@@ -73,6 +78,10 @@ namespace Lunex::Anim {
 		void StopMontage(const std::string& slot = "", float blendOut = -1.0f);   // "" = every slot; < 0: its own blend out
 		bool IsMontagePlaying(const std::string& slot = "") const;
 		float MontagePosition(const std::string& slot = "") const;                // seconds, -1 if none
+		bool JumpToSection(const std::string& section, const std::string& slot = "");
+		// What follows `section` ("" = the montage ends after it)
+		bool SetNextSection(const std::string& section, const std::string& next, const std::string& slot = "");
+		std::string CurrentSection(const std::string& slot = "") const;
 
 		// ---- root motion (the motion of a root bone moves the character instead of the bone)
 		void SetRootMotion(RootMotionMode mode, const std::string& bone, bool rotation);
