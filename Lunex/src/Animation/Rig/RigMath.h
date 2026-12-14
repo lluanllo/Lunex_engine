@@ -34,6 +34,8 @@ namespace Lunex::Anim {
 		glm::vec3 Mat3ToEuler(const glm::mat3& m, RotationMode order);
 		// Euler for `m` closest to `previous` (avoids flips when keying)
 		glm::vec3 Mat3ToCompatibleEuler(const glm::mat3& m, const glm::vec3& previous, RotationMode order);
+		// Blender's compatible_eul: moves `eul` by whole turns to be closest to `previous`
+		void MakeEulerCompatible(glm::vec3& eul, const glm::vec3& previous);
 
 		glm::mat3 AxisAngleToMat3(const glm::vec3& axis, float angle);
 		glm::mat3 AxisAngleNormalizedToMat3(const glm::vec3& axis, float angle);

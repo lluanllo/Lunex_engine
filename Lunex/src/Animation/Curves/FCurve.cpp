@@ -964,7 +964,23 @@ namespace Lunex::Anim {
 		return Ease::Evaluate(prev.Interp, prev.Ease, time, begin, change, duration, prev.Back, prev.Amplitude, prev.Period);
 	}
 
-	float FCurve::Evaluate(float frame) const {
+	float FCurve::Evaluate(float frame) const { return EvaluateImpl(frame, 0.0f); }
+
+	float FCurve::EvaluateDriven(float driverValue) const {
+		// Without keys the driver value passes through, unless a modifier restricted to a
+		// frame range is outside it (Blender's evaluate_fcurve_driver)
+		float base = 0.0f;
+		if (Keys.empty()) {
+			bool linear = true;
+			if (!ModifiersOff)
+				for (const FModifier& m : Modifiers)
+					if (m.UseRange && !(m.FrameStart <= driverValue && m.FrameEnd >= driverValue)) linear = false;
+			if (linear) base = driverValue;
+		}
+		return EvaluateImpl(driverValue, base);
+	}
+
+	float FCurve::EvaluateImpl(float frame, float noKeysValue) const {
 		float t = frame;
 		const bool useMods = !Modifiers.empty() && !ModifiersOff;
 		float cyclesOffset = 0.0f;
@@ -995,7 +1011,7 @@ namespace Lunex::Anim {
 			}
 		}
 
-		float v = EvaluateKeys(t);
+		float v = Keys.empty() ? noKeysValue : EvaluateKeys(t);
 
 		if (useMods) {
 			for (size_t i = 0; i < Modifiers.size(); i++) {

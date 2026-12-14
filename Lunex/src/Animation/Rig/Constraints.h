@@ -166,15 +166,20 @@ namespace Lunex::Anim {
 	public:
 		// Resolves target bone names and the order bones must be evaluated in (parents and
 		// constraint targets first). Call after the armature or constraints change.
-		void Prepare(const Armature& armature, std::vector<BoneConstraints>& constraints);
+		// `extraDeps[i]` lists more bones bone i waits for (drivers reading them).
+		void Prepare(const Armature& armature, std::vector<BoneConstraints>& constraints,
+			const std::vector<std::vector<int>>& extraDeps = {});
 
-		// Evaluates the pose: channels, parent inheritance, constraints and IK
-		void Evaluate(const Armature& armature, Pose& pose, std::vector<BoneConstraints>& constraints, const RigContext& context);
+		// Evaluates the pose: channels, parent inheritance, constraints and IK.
+		// `beforeBone` runs right before each bone is evaluated (its drivers).
+		void Evaluate(const Armature& armature, Pose& pose, std::vector<BoneConstraints>& constraints, const RigContext& context,
+			const std::function<void(int)>& beforeBone = {});
 
 		const std::vector<int>& Order() const { return m_Order; }
 
 	private:
 		std::vector<int> m_Order;
+		std::vector<std::vector<int>> m_ExtraDeps;
 	};
 
 	namespace ConstraintMath {

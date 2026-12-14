@@ -46,21 +46,7 @@ namespace Lunex::Anim {
 			beul = RigMath::Mat3ToEuler(m2 * m1, order);
 		}
 
-		void CompatibleEuler(glm::vec3& eul, const glm::vec3& old) {
-			// Same as RigMath's compatible step, applied to an existing euler
-			const glm::mat3 m = RigMath::EulerToMat3(eul, RotationMode::XYZ);
-			(void)m;
-			const float piThresh = 5.1f, pi2 = 2.0f * kPi;
-			glm::vec3 deul;
-			for (int i = 0; i < 3; i++) {
-				deul[i] = eul[i] - old[i];
-				if (deul[i] > piThresh) { eul[i] -= std::floor((deul[i] / pi2) + 0.5f) * pi2; deul[i] = eul[i] - old[i]; }
-				else if (deul[i] < -piThresh) { eul[i] += std::floor((-deul[i] / pi2) + 0.5f) * pi2; deul[i] = eul[i] - old[i]; }
-			}
-			if (std::fabs(deul[0]) > 3.2f && std::fabs(deul[1]) < 1.6f && std::fabs(deul[2]) < 1.6f) eul[0] += deul[0] > 0.0f ? -pi2 : pi2;
-			if (std::fabs(deul[1]) > 3.2f && std::fabs(deul[2]) < 1.6f && std::fabs(deul[0]) < 1.6f) eul[1] += deul[1] > 0.0f ? -pi2 : pi2;
-			if (std::fabs(deul[2]) > 3.2f && std::fabs(deul[0]) < 1.6f && std::fabs(deul[1]) < 1.6f) eul[2] += deul[2] > 0.0f ? -pi2 : pi2;
-		}
+		void CompatibleEuler(glm::vec3& eul, const glm::vec3& old) { RigMath::MakeEulerCompatible(eul, old); }
 
 		float WrapAngle(float a) {
 			const float b = a + kPi;
@@ -659,12 +645,15 @@ namespace Lunex::Anim {
 
 	// ------------------------------------------------------------------------ evaluator
 
-	void RigEvaluator::Prepare(const Armature& arm, std::vector<BoneConstraints>& cons) {
+	void RigEvaluator::Prepare(const Armature& arm, std::vector<BoneConstraints>& cons, const std::vector<std::vector<int>>& extraDeps) {
 		const int n = int(arm.Bones.size());
 		cons.resize(n);
+		m_ExtraDeps = extraDeps;
 		std::vector<std::vector<int>> deps(n);
 		for (int i = 0; i < n; i++) {
 			if (arm.Bones[i].Parent >= 0) deps[i].push_back(arm.Bones[i].Parent);
+			if (i < int(extraDeps.size()))
+				for (int d : extraDeps[i]) if (d >= 0 && d < n && d != i) deps[i].push_back(d);
 			for (Constraint& c : cons[i].List) {
 				for (ConstraintTarget* tgt : { &c.Target, &c.PoleTarget }) {
 					tgt->Bone = (!tgt->External && !tgt->BoneName.empty()) ? arm.Find(tgt->BoneName) : -1;
@@ -692,10 +681,15 @@ namespace Lunex::Anim {
 		for (int i = 0; i < n; i++) visit(i);
 	}
 
-	void RigEvaluator::Evaluate(const Armature& arm, Pose& pose, std::vector<BoneConstraints>& cons, const RigContext& ctx) {
+	void RigEvaluator::Evaluate(const Armature& arm, Pose& pose, std::vector<BoneConstraints>& cons, const RigContext& ctx,
+		const std::function<void(int)>& beforeBone) {
 		const int n = int(arm.Bones.size());
 		if (int(pose.Channels.size()) != n) pose.Resize(arm);
-		if (int(cons.size()) != n || int(m_Order.size()) != n) Prepare(arm, cons);
+		if (int(cons.size()) != n || int(m_Order.size()) != n) { const auto extra = m_ExtraDeps; Prepare(arm, cons, extra); }
+		auto evalBone = [&](int b, const Pose::ConstraintSolver& solver) {
+			if (beforeBone) beforeBone(b);
+			pose.EvaluateBone(arm, b, solver);
+		};
 
 		auto targetWorld = [&](const ConstraintTarget& tgt, glm::mat4& out) -> bool {
 			if (tgt.External) return ctx.ResolveExternal && ctx.ResolveExternal(tgt, out);
@@ -753,8 +747,8 @@ namespace Lunex::Anim {
 			if (done[i]) continue;
 			if (!chainsAtRoot[i].empty()) {
 				for (Chain& ch : chainsAtRoot[i]) {
-					for (int b : ch.Bones) if (!done[b]) { pose.EvaluateBone(arm, b, solver); done[b] = 1; }
-					if (!done[ch.Owner]) { pose.EvaluateBone(arm, ch.Owner, solver); done[ch.Owner] = 1; }
+					for (int b : ch.Bones) if (!done[b]) { evalBone(b, solver); done[b] = 1; }
+					if (!done[ch.Owner]) { evalBone(ch.Owner, solver); done[ch.Owner] = 1; }
 					glm::mat4 goal, pole;
 					const bool hasGoal = targetWorld(ch.C->Target, goal);
 					const bool hasPole = targetWorld(ch.C->PoleTarget, pole);
@@ -769,7 +763,7 @@ namespace Lunex::Anim {
 				}
 				continue;
 			}
-			pose.EvaluateBone(arm, i, solver);
+			evalBone(i, solver);
 			done[i] = 1;
 		}
 	}

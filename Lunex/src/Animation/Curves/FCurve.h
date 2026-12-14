@@ -140,6 +140,8 @@ namespace Lunex::Anim {
 
 		// Value at a frame, keys and modifiers included
 		float Evaluate(float frame) const;
+		// Evaluates a driver's curve: x is the driver value; without keys it passes through
+		float EvaluateDriven(float driverValue) const;
 
 		// Value of the keys alone (no modifiers)
 		float EvaluateKeys(float frame) const;
@@ -163,6 +165,9 @@ namespace Lunex::Anim {
 
 		// Index of the first key at or after the frame; `exact` when a key is within 1e-4
 		static int FindKey(const std::vector<Keyframe>& keys, float frame, bool& exact);
+
+	private:
+		float EvaluateImpl(float frame, float noKeysValue) const;
 	};
 
 	// Easing functions exactly as Blender's BLI_easing (time in [0, duration])

@@ -169,23 +169,19 @@ namespace Lunex::Anim::RigMath {
 			if (R.Parity) { e1 = -e1; e2 = -e2; }
 		}
 
+		// Blender's compatible_eul (3.6+): wrap by whole turns past 180 degrees
 		void CompatibleEuler(glm::vec3& eul, const glm::vec3& old) {
-			const float piThresh = 5.1f, pi2 = 6.28318530717958647692f;
+			const float pi = 3.14159265358979323846f, pi2 = 6.28318530717958647692f, halfPi = 1.57079632679489661923f;
 			glm::vec3 deul;
 			for (int i = 0; i < 3; i++) {
 				deul[i] = eul[i] - old[i];
-				if (deul[i] > piThresh) { eul[i] -= std::floor((deul[i] / pi2) + 0.5f) * pi2; deul[i] = eul[i] - old[i]; }
-				else if (deul[i] < -piThresh) { eul[i] += std::floor((-deul[i] / pi2) + 0.5f) * pi2; deul[i] = eul[i] - old[i]; }
+				if (deul[i] > pi) { eul[i] -= std::floor((deul[i] / pi2) + 0.5f) * pi2; deul[i] = eul[i] - old[i]; }
+				else if (deul[i] < -pi) { eul[i] += std::floor((-deul[i] / pi2) + 0.5f) * pi2; deul[i] = eul[i] - old[i]; }
 			}
-			// x-axis near 180 with z
-			if (std::fabs(deul[0]) > 3.2f && std::fabs(deul[1]) < 1.6f && std::fabs(deul[2]) < 1.6f) {
-				eul[0] += deul[0] > 0.0f ? -pi2 : pi2;
-			}
-			if (std::fabs(deul[1]) > 3.2f && std::fabs(deul[2]) < 1.6f && std::fabs(deul[0]) < 1.6f) {
-				eul[1] += deul[1] > 0.0f ? -pi2 : pi2;
-			}
-			if (std::fabs(deul[2]) > 3.2f && std::fabs(deul[0]) < 1.6f && std::fabs(deul[1]) < 1.6f) {
-				eul[2] += deul[2] > 0.0f ? -pi2 : pi2;
+			// One axis past 180 while the others stay under 90
+			for (int i = 0, j = 1, k = 2; i < 3; j = k, k = i++) {
+				if (std::fabs(deul[i]) > pi && std::fabs(deul[j]) < halfPi && std::fabs(deul[k]) < halfPi)
+					eul[i] += deul[i] > 0.0f ? -pi2 : pi2;
 			}
 		}
 
@@ -203,6 +199,8 @@ namespace Lunex::Anim::RigMath {
 		const float d2 = std::fabs(e2[0]) + std::fabs(e2[1]) + std::fabs(e2[2]);
 		return d1 > d2 ? e2 : e1;
 	}
+
+	void MakeEulerCompatible(glm::vec3& eul, const glm::vec3& previous) { CompatibleEuler(eul, previous); }
 
 	glm::vec3 Mat3ToCompatibleEuler(const glm::mat3& m, const glm::vec3& old, RotationMode order) {
 		glm::vec3 e1, e2;
@@ -230,7 +228,7 @@ namespace Lunex::Anim::RigMath {
 	Quat QuatNormalized(const Quat& q) {
 		const float len = std::sqrt(glm::dot(q, q));
 		if (len != 0.0f) return q * (1.0f / len);
-		return Quat(1.0f, 0.0f, 0.0f, 0.0f);
+		return Quat(0.0f, 1.0f, 0.0f, 0.0f);   // Blender's normalize_qt for a zero quaternion
 	}
 
 	Quat Mat3NormalizedToQuat(const glm::mat3& in) {
