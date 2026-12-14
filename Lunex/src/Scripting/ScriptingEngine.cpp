@@ -78,6 +78,7 @@ namespace Lunex {
 		ScriptBindings::BindTextService();
 		ScriptBindings::BindSpriteService();
 		ScriptBindings::BindRagdollService();
+		ScriptBindings::BindRigService();
 		ScriptBindings::BindWorldService();
 		ScriptBindings::BindSettingsService();
 		services.GetService = &ScriptBindings::FindService;

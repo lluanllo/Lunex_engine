@@ -39,6 +39,7 @@ namespace Lunex {
 		void DrawVolume(Entity entity, InspectorContext& context);
 		// Animation
 		void DrawAnimator(Entity entity, InspectorContext& context);
+		void DrawRig(Entity entity, InspectorContext& context);
 		// Logic
 		void DrawScript(Entity entity, InspectorContext& context);
 		void DrawBlueprint(Entity entity, InspectorContext& context);

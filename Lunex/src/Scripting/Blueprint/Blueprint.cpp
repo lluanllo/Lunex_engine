@@ -280,6 +280,32 @@ namespace Lunex::Blueprint {
 					x.Then(n);
 				});
 
+			// Rig: custom properties feed its drivers (an IK/FK switch, a facial slider...)
+			auto rigOf = [](Entity e) -> RigComponent* { return e && e.HasComponent<RigComponent>() ? &e.GetComponent<RigComponent>() : nullptr; };
+			def("BP.SetRigProperty", "Set Rig Property", "Animation", 180.0f,
+				[](Node& n) { n.Inputs = { FlowIn(), Target(), Str("Name", "prop"), Str("Bone"), P("Value", PinType::Float) }; n.Outputs = { FlowOut() }; },
+				[rigOf](Exec& x, const Node& n, const std::string&) {
+					if (RigComponent* r = rigOf(x.E(n))) r->SetProperty(x.S(n, "Name"), x.F(n, "Value"), x.S(n, "Bone"));
+					x.Then(n);
+				}).Description = "Bone empty: a property of the object";
+			def("BP.GetRigProperty", "Get Rig Property", "Animation", 170.0f,
+				[](Node& n) { n.Inputs = { Target(), Str("Name", "prop"), Str("Bone") }; n.Outputs = { P("Value", PinType::Float) }; },
+				[rigOf](Exec& x, const Node& n, const std::string&) {
+					RigComponent* r = rigOf(x.E(n));
+					x.SetF(n, "Value", r ? r->GetProperty(x.S(n, "Name"), x.S(n, "Bone")) : 0.0f);
+				});
+			def("BP.GetBonePosition", "Get Bone Position", "Animation", 170.0f,
+				[](Node& n) { n.Inputs = { Target(), Str("Bone") }; n.Outputs = { P("Position", PinType::Vec3) }; },
+				[rigOf](Exec& x, const Node& n, const std::string&) {
+					glm::vec3 p(0.0f);
+					if (RigComponent* r = rigOf(x.E(n)); r && r->Instance && r->Instance->Arm) {
+						const int i = r->Instance->Arm->Find(x.S(n, "Bone"));
+						if (i >= 0 && i < (int)r->Instance->PoseData.Channels.size())
+							p = glm::vec3(r->Instance->WorldMatrix() * r->Instance->PoseData.Channels[i].PoseMatrix[3]);
+					}
+					x.SetV(n, "Position", p);
+				}).Description = "World position of a bone of the Rig, with the pose of the last frame";
+
 			// ---------------- Input ----------------
 			def("BP.IsKeyDown", "Is Key Down", "Input Devices", 150.0f,
 				[](Node& n) { n.Outputs = { P("Down", PinType::Bool) }; n.Properties["Key"] = "Space"; },

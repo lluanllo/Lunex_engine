@@ -37,6 +37,7 @@ namespace Lunex {
 				Entry<VolumeComponent>("Volume", DrawVolume),
 				// Animation
 				Entry<AnimatorComponent>("Animator", DrawAnimator),
+				Entry<RigComponent>("Rig", DrawRig),
 				// Logic
 				Entry<ScriptComponent>("C++ Script", DrawScript),
 				Entry<BlueprintComponent>("Blueprint", DrawBlueprint),
