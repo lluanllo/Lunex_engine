@@ -56,6 +56,43 @@ namespace Lunex::ScriptBindings {
 			if (yaw) *yaw = a->RootMotionYaw;
 			return a->RootMotion != Anim::RootMotionMode::Off;
 		};
+		t.GetBoneMatrix = [](void* e, const char* bone, float* out16) {
+			AnimatorComponent* a = AnimatorOf(e);
+			if (!a || !bone || !out16) return false;
+			Entity entity = EntityOf(e);
+			if (!entity.HasComponent<MeshComponent>()) return false;
+			const auto& mesh = entity.GetComponent<MeshComponent>();
+			if (!mesh.MeshModel || !mesh.MeshModel->GetSkeleton()) return false;
+			const Skeleton& skel = *mesh.MeshModel->GetSkeleton();
+			const auto it = skel.NodeIndexByName.find(bone);
+			if (it == skel.NodeIndexByName.end() || it->second >= int(a->NodeTransforms.size())) return false;
+			const glm::mat4 m = entity.GetScene()->GetWorldTransform(entity) * a->NodeTransforms[it->second];
+			const float* p = &m[0][0];
+			for (int k = 0; k < 16; k++) out16[k] = p[k];
+			return true;
+		};
+		t.PlayMontageSections = [](void* e, const char* clip, const char* sections, const char* start, const char* slot, float rate, float in, float out) {
+			AnimatorComponent* a = AnimatorOf(e);
+			if (!a || !clip) return false;
+			Anim::MontageSettings m;
+			if (slot && *slot) m.Slot = slot;
+			m.Rate = rate; m.BlendIn = in; m.BlendOut = out;
+			m.Sections = sections ? sections : "";
+			m.StartSection = start ? start : "";
+			return a->PlayMontage(clip, m);
+		};
+		t.JumpToSection = [](void* e, const char* section, const char* slot) {
+			AnimatorComponent* a = AnimatorOf(e);
+			return a && section && a->JumpToSection(section, slot ? slot : "");
+		};
+		t.SetNextSection = [](void* e, const char* section, const char* next, const char* slot) {
+			AnimatorComponent* a = AnimatorOf(e);
+			return a && section && a->SetNextSection(section, next ? next : "", slot ? slot : "");
+		};
+		t.GetSection = [](void* e, const char* slot, char* out, int size) {
+			AnimatorComponent* a = AnimatorOf(e);
+			return a ? CopyText(a->CurrentSection(slot ? slot : ""), out, size) : -1;
+		};
 		RegisterService("Lunex.Animators", &t);
 	}
 

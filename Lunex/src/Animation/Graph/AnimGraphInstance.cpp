@@ -8,6 +8,8 @@
 #include <cctype>
 #include <cmath>
 #include <functional>
+#include <random>
+#include <sstream>
 #include <set>
 
 namespace Lunex::Anim {
@@ -56,6 +58,20 @@ namespace Lunex::Anim {
 			float StopFrom = 1.0f, StopElapsed = 0.0f, StopDuration = 0.2f;
 			uint64_t Serial = 0;      // a new montage on the slot
 			bool ToRemove = false;
+			bool Ending = false;      // blending out because it reached its end (not stopped from code)
+			struct Section { std::string Name; float Start = 0.0f; int Next = -1; };   // Next -1: ends there
+			std::vector<Section> Sections;   // by start time
+			int Current = -1;
+			int Find(const std::string& name) const {
+				for (size_t i = 0; i < Sections.size(); i++) if (Sections[i].Name == name) return int(i);
+				return -1;
+			}
+			float SectionEnd(int s, float duration) const { return s + 1 < int(Sections.size()) ? Sections[s + 1].Start : duration; }
+			int SectionAt(float t) const {
+				int s = 0;
+				for (size_t i = 0; i < Sections.size(); i++) if (t >= Sections[i].Start - 1e-5f) s = int(i);
+				return s;
+			}
 		};
 
 		// Blends that do not evaluate the pose they leave: it is extrapolated from the last frames
@@ -663,8 +679,11 @@ namespace Lunex::Anim {
 			}
 		}
 		glm::quat FromTo(glm::vec3 a, glm::vec3 b) {
-			a = glm::normalize(a);
-			b = glm::normalize(b);
+			// A zero-length bone (FBX helper nodes) has no direction to turn
+			const float la = glm::length(a), lb = glm::length(b);
+			if (!(la > 1e-8f) || !(lb > 1e-8f)) return glm::quat(1, 0, 0, 0);
+			a /= la;
+			b /= lb;
 			const float d = glm::dot(a, b);
 			if (d > 1.0f - 1e-6f) return glm::quat(1, 0, 0, 0);
 			if (d < -1.0f + 1e-6f) {
@@ -829,7 +848,14 @@ namespace Lunex::Anim {
 			void Apply(Context& c, Pose& out) override {
 				const Skeleton& s = *c.Skel;
 				Chain.clear();
-				for (int n = Node; n >= 0 && int(Chain.size()) <= Length; n = s.Nodes[n].Parent) Chain.push_back(n);
+				// Length counts joints that are apart: helper nodes on top of a joint (FBX imports add
+				// them, e.g. "_$AssimpFbx$_Rotation") ride along without counting
+				int counted = 0;
+				for (int n = Node; n >= 0 && counted <= Length; n = s.Nodes[n].Parent) {
+					if (!Chain.empty() && glm::length(glm::vec3(M[n][3]) - glm::vec3(M[Chain.back()][3])) < 1e-6f * (1.0f + glm::length(glm::vec3(M[n][3])))) continue;
+					Chain.push_back(n);
+					counted++;
+				}
 				if (Chain.size() < 2) return;
 				std::reverse(Chain.begin(), Chain.end());
 				const size_t k = Chain.size();
@@ -917,6 +943,286 @@ namespace Lunex::Anim {
 			}
 		};
 
+		// ---------------------------------------------------------------- mirror, aim offset, random player
+
+		// The bone of the other side by its name: Left/Right, .L/.R, _L/_R, L_/R_ (and lower case)
+		std::string MirrorName(const std::string& name) {
+			static const std::pair<const char*, const char*> kWords[] = { { "Left", "Right" }, { "left", "right" }, { "LEFT", "RIGHT" } };
+			for (const auto& [a, b] : kWords) {
+				for (int side = 0; side < 2; side++) {
+					const std::string from = side ? b : a, to = side ? a : b;
+					const size_t at = name.find(from);
+					if (at != std::string::npos) return name.substr(0, at) + to + name.substr(at + from.size());
+				}
+			}
+			static const std::pair<const char*, const char*> kSuffixes[] = { { ".L", ".R" }, { ".l", ".r" }, { "_L", "_R" }, { "_l", "_r" }, { "-L", "-R" } };
+			for (const auto& [a, b] : kSuffixes) {
+				const std::string sa = a, sb = b;
+				// At the end, or before a number suffix (".L.001")
+				for (int side = 0; side < 2; side++) {
+					const std::string& from = side ? sb : sa;
+					const std::string& to = side ? sa : sb;
+					const size_t at = name.rfind(from);
+					if (at == std::string::npos || at == 0) continue;
+					const size_t after = at + from.size();
+					if (after == name.size() || name[after] == '.' || name[after] == '_') return name.substr(0, at) + to + name.substr(after);
+				}
+			}
+			static const std::pair<const char*, const char*> kPrefixes[] = { { "L_", "R_" }, { "l_", "r_" }, { "L.", "R." } };
+			for (const auto& [a, b] : kPrefixes) {
+				if (name.rfind(a, 0) == 0) return b + name.substr(2);
+				if (name.rfind(b, 0) == 0) return a + name.substr(2);
+			}
+			return name;
+		}
+
+		// Mirror Pose: each bone takes the pose of its partner on the other side, reflected across a
+		// plane of the model. Works on the turn of each bone away from the rest pose (model space),
+		// so the bones' own axes do not have to be mirrored
+		class MirrorNode : public PoseNode {
+		public:
+			PoseNode* Input = nullptr;
+			FloatFn Alpha;
+			int Axis = 0;
+			std::vector<std::pair<std::string, std::string>> Pairs;   // besides the names
+			const Skeleton* For = nullptr;
+			std::vector<int> Partner;
+			std::vector<glm::mat4> M, R, Out;
+			Pose Original;
+			float Center = 0.0f;          // where the plane is
+			bool HasCenter = false;
+			bool AtCharacter = true;      // through the pivot of the pose (it stays where it is), or the rest pose's middle
+			int Pivot = -1;               // the bone the two sides hang from (hips)
+
+			void Initialize(Context& c) override { Input->Initialize(c); }
+			void DoUpdate(Context& c, const UpdateArgs& a) override { Input->Update(c, a); }
+			void Resolve(const Skeleton& s) {
+				For = &s;
+				Partner.resize(s.Nodes.size());
+				for (size_t n = 0; n < s.Nodes.size(); n++) {
+					const std::string& name = s.Nodes[n].Name;
+					std::string other = MirrorName(name);
+					for (const auto& [a, b] : Pairs) { if (name == a) other = b; else if (name == b) other = a; }
+					const auto it = s.NodeIndexByName.find(other);
+					Partner[n] = it != s.NodeIndexByName.end() ? it->second : int(n);
+				}
+				HasCenter = false;
+				// Pivot: the shallowest parent of a paired bone that is not paired itself
+				Pivot = -1;
+				int best = 1 << 30;
+				for (size_t n = 0; n < s.Nodes.size(); n++) {
+					const int p = s.Nodes[n].Parent;
+					if (Partner[n] == int(n) || p < 0 || Partner[p] != p) continue;
+					int depth = 0;
+					for (int a = p; a >= 0; a = s.Nodes[a].Parent) depth++;
+					if (depth < best) { best = depth; Pivot = p; }
+				}
+			}
+			// Across the plane through Center (models are not always centered on their origin)
+			glm::vec3 Reflect(glm::vec3 v) const { v[Axis] = 2.0f * Center - v[Axis]; return v; }
+			// S R S for the reflection S across the plane: the axis keeps its normal part
+			glm::quat Reflect(glm::quat q) const {
+				if (Axis == 0) { q.y = -q.y; q.z = -q.z; }
+				else if (Axis == 1) { q.x = -q.x; q.z = -q.z; }
+				else { q.x = -q.x; q.y = -q.y; }
+				return q;
+			}
+			void Evaluate(Context& c, Pose& out) override {
+				Input->Evaluate(c, out);
+				const float alpha = std::clamp(Alpha ? Alpha(c) : 1.0f, 0.0f, 1.0f);
+				if (alpha <= kEps || !c.Skel || out.size() != c.Skel->Nodes.size() || c.Bind.size() != out.size()) return;
+				const Skeleton& s = *c.Skel;
+				if (For != &s) Resolve(s);
+				Original = out;
+				ModelMatrices(s, out, M);
+				ModelMatrices(s, c.Bind, R);
+				if (AtCharacter && Pivot >= 0) Center = M[Pivot][3][Axis];
+				else if (!HasCenter) {
+					HasCenter = true;
+					double sum = 0.0;
+					int count = 0;
+					for (size_t n = 0; n < R.size(); n++)
+						if (Partner[n] != int(n)) { sum += 0.5 * (R[n][3][Axis] + R[Partner[n]][3][Axis]); count++; }
+					Center = count ? float(sum / count) : 0.0f;
+				}
+				Out.resize(out.size());
+				for (size_t n = 0; n < out.size(); n++) {
+					const int m = Partner[n];
+					const glm::quat turn = RotationOf(M[m]) * glm::inverse(RotationOf(R[m]));
+					const glm::quat rot = glm::normalize(Reflect(turn) * RotationOf(R[n]));
+					const glm::vec3 scale(glm::length(glm::vec3(M[m][0])), glm::length(glm::vec3(M[m][1])), glm::length(glm::vec3(M[m][2])));
+					Out[n] = glm::translate(glm::mat4(1.0f), Reflect(glm::vec3(M[m][3]))) * glm::mat4_cast(rot) * glm::scale(glm::mat4(1.0f), scale);
+					const int parent = s.Nodes[n].Parent;
+					const glm::mat4 local = glm::inverse(parent >= 0 ? Out[parent] : s.GlobalInverse) * Out[n];
+					out[n].Translation = glm::vec3(local[3]);
+					out[n].Rotation = RotationOf(local);
+					out[n].Scale = Original[m].Scale;
+				}
+				if (alpha < 1.0f)
+					for (size_t n = 0; n < out.size(); n++) {
+						out[n].Translation = glm::mix(Original[n].Translation, out[n].Translation, alpha);
+						out[n].Rotation = glm::slerp(Original[n].Rotation, out[n].Rotation, alpha);
+						out[n].Scale = glm::mix(Original[n].Scale, out[n].Scale, alpha);
+					}
+			}
+		};
+
+		// Aim Offset: poses placed on a 2D space (yaw, pitch) added on top of the input, relative to
+		// a reference pose (the one at the center): aiming, looking around, leaning
+		class AimOffsetNode : public PoseNode {
+		public:
+			PoseNode* Input = nullptr;
+			FloatFn X, Y, Alpha;
+			std::vector<MotionSample> Samples;
+			std::vector<int> Slots;
+			int RefSlot = -1;          // a clip of its own, or -1: the sample nearest to (0, 0)
+			float Frame = 0.0f;        // seconds into the clips
+			std::vector<float> W;
+			Pose Blend, Tmp, Ref;
+
+			void Initialize(Context& c) override { Input->Initialize(c); }
+			void DoUpdate(Context& c, const UpdateArgs& a) override { Input->Update(c, a); }
+			bool SampleAt(Context& c, int slot, Pose& out) {
+				const float d = slot >= 0 ? c.Source->Duration(slot) : 0.0f;
+				if (slot < 0 || d <= 0.0f) return false;
+				c.Source->Sample(slot, std::clamp(Frame, 0.0f, d), false, out);
+				return true;
+			}
+			void Evaluate(Context& c, Pose& out) override {
+				Input->Evaluate(c, out);
+				const float alpha = std::clamp(Alpha ? Alpha(c) : 1.0f, 0.0f, 1.0f);
+				if (alpha <= kEps || Samples.empty()) return;
+				BlendSpaceWeights(Samples, true, glm::vec2(X ? X(c) : 0.0f, Y ? Y(c) : 0.0f), W);
+				float total = 0.0f;
+				for (size_t i = 0; i < W.size(); i++) {
+					if (W[i] <= 1e-6f || !SampleAt(c, Slots[i], total == 0.0f ? Blend : Tmp)) continue;
+					total += W[i];
+					if (total != W[i] && Tmp.size() == Blend.size()) AnimationSampler::BlendPoses(Blend, Tmp, W[i] / total, Blend);
+				}
+				if (total == 0.0f) return;
+				int ref = RefSlot;
+				if (ref < 0) {
+					float best = 1e30f;
+					for (size_t i = 0; i < Samples.size(); i++) {
+						const float d = glm::dot(Samples[i].Position, Samples[i].Position);
+						if (d < best) { best = d; ref = Slots[i]; }
+					}
+				}
+				if (!SampleAt(c, ref, Ref) || Ref.size() != out.size() || Blend.size() != out.size()) return;
+				for (size_t n = 0; n < out.size(); n++) {
+					const NodeTRS& p = Blend[n];
+					const NodeTRS& b = Ref[n];
+					NodeTRS& o = out[n];
+					o.Translation += (p.Translation - b.Translation) * alpha;
+					o.Rotation = glm::normalize(o.Rotation * glm::slerp(glm::quat(1, 0, 0, 0), glm::inverse(b.Rotation) * p.Rotation, alpha));
+					o.Scale *= glm::mix(glm::vec3(1.0f), p.Scale / glm::max(b.Scale, glm::vec3(1e-6f)), alpha);
+				}
+			}
+		};
+
+		// Random Sequence Player: plays its clips one after another in random order (by weight),
+		// crossfading between them: idle breaks, fidgets, ambient crowds
+		class RandomPlayerNode : public PlayerBase {
+		public:
+			struct Entry { int Slot = -1; float Weight = 1.0f; float Rate = 1.0f; };
+			std::vector<Entry> Entries;
+			float BlendTime = 0.25f;
+			bool AvoidRepeat = true, Shuffle = false;
+			uint32_t Seed = 0;
+			std::string Event;         // fired when the next clip starts
+			int Cur = -1, Prev = -1;
+			float PrevPhase = 0.0f, BlendElapsed = 0.0f;
+			std::mt19937 Rng;
+			std::vector<int> Bag;      // shuffle: what is left of this round
+			Pose Tmp;
+
+			RandomPlayerNode() { Loop = true; }
+			float Dur(Context& c, int i) const { return i >= 0 && Entries[i].Slot >= 0 ? c.Source->Duration(Entries[i].Slot) : 0.0f; }
+			float LengthOf(Context& c, int i) const { return Dur(c, i) / std::max(std::abs(Entries[i].Rate), 1e-3f); }
+			float Length(Context& c) override { return Cur >= 0 ? LengthOf(c, Cur) : 0.0f; }
+			int Pick() {
+				const int n = int(Entries.size());
+				if (n == 0) return -1;
+				if (n == 1) return 0;
+				if (Shuffle) {
+					if (Bag.empty()) {
+						for (int i = 0; i < n; i++) Bag.push_back(i);
+						std::shuffle(Bag.begin(), Bag.end(), Rng);
+						// A new round does not start with the clip that ended the last one
+						if (AvoidRepeat && Bag.back() == Cur) std::swap(Bag.front(), Bag.back());
+					}
+					const int k = Bag.back();
+					Bag.pop_back();
+					return k;
+				}
+				float total = 0.0f;
+				for (int i = 0; i < n; i++) if (!(AvoidRepeat && i == Cur)) total += std::max(Entries[i].Weight, 0.0f);
+				if (total <= 0.0f) return (Cur + 1) % n;
+				float x = std::uniform_real_distribution<float>(0.0f, total)(Rng);
+				for (int i = 0; i < n; i++) {
+					if (AvoidRepeat && i == Cur) continue;
+					x -= std::max(Entries[i].Weight, 0.0f);
+					if (x <= 0.0f) return i;
+				}
+				for (int i = n - 1; i >= 0; i--) if (!(AvoidRepeat && i == Cur) && Entries[i].Weight > 0.0f) return i;
+				return 0;
+			}
+			void Initialize(Context& c) override {
+				Rng.seed(Seed ? Seed : std::random_device{}());
+				Bag.clear();
+				Prev = -1;
+				Cur = -1;
+				Cur = Pick();
+				Phase = 0.0f;
+				Fresh = true;
+				NeedStart = false;
+			}
+			void DoUpdate(Context& c, const UpdateArgs& a) override {
+				const float rate = RateNow(c);
+				if (Cur < 0) { Report(c, a.Weight, 0.0f, rate); return; }
+				const float len = Length(c);
+				const float before = Phase;
+				if (len > 0.0f) Phase = std::min(1.0f, Phase + a.Dt * rate / len);
+				if (Prev >= 0) {
+					const float pl = LengthOf(c, Prev);
+					if (pl > 0.0f) PrevPhase = std::min(1.0f, PrevPhase + a.Dt * rate / pl);
+					BlendElapsed += a.Dt;
+					if (BlendElapsed >= BlendTime) Prev = -1;
+				}
+				Advanced(c, a.Weight, a.Active, before);
+				Report(c, a.Weight, len, rate);
+				// The next clip starts while this one plays its last Blend Time
+				const float left = (1.0f - Phase) * len / std::max(std::abs(rate), 1e-6f);
+				if (len > 0.0f && (Phase >= 1.0f || (Prev < 0 && left <= BlendTime + 1e-5f))) {
+					Prev = BlendTime > 0.0f ? Cur : -1;
+					PrevPhase = Phase;
+					BlendElapsed = 0.0f;
+					Cur = Pick();
+					Phase = 0.0f;
+					if (!Event.empty() && a.Active) c.Events->push_back(Event);
+				}
+			}
+			void Evaluate(Context& c, Pose& out) override {
+				if (Cur < 0 || Entries[Cur].Slot < 0) { out = c.Bind; return; }
+				c.Source->Sample(Entries[Cur].Slot, Phase * Dur(c, Cur), false, out);
+				if (Prev >= 0 && Entries[Prev].Slot >= 0 && BlendTime > 0.0f) {
+					c.Source->Sample(Entries[Prev].Slot, PrevPhase * Dur(c, Prev), false, Tmp);
+					if (Tmp.size() == out.size()) AnimationSampler::BlendPoses(Tmp, out, Smooth(BlendElapsed / BlendTime), out);
+				}
+			}
+			void RootDelta(Context& c, float from, float to, glm::vec3& dt, glm::quat& dq) override {
+				if (Cur >= 0 && to >= from) ClipDelta(c, Entries[Cur].Slot, Dur(c, Cur), false, from, to, dt, dq);
+			}
+			void Curves(Context& c, float weight) override {
+				if (Cur < 0 || Entries[Cur].Slot < 0) return;
+				c.Source->SampleCurves(Entries[Cur].Slot, Phase * Dur(c, Cur), false, [&](const std::string& name, float v) {
+					glm::vec2& acc = c.CurveAccum[name];
+					acc.x += v * weight;
+					acc.y += weight;
+				});
+			}
+		};
+
 		// ---------------------------------------------------------------- state machines
 
 		class StateMachineNode : public PoseNode {
@@ -946,6 +1252,23 @@ namespace Lunex::Anim {
 				FCurve Custom;
 				bool Inertial = false, Interruptible = true, ToSelf = false;
 				int Priority = 0;
+				// Blend profile: bones (with what is under them) that blend over a multiple of Duration
+				std::vector<std::pair<std::string, float>> Profile;
+				float Longest = 1.0f;                // the largest multiple: when the blend ends
+				const Skeleton* ProfileFor = nullptr;
+				std::vector<float> Scale;            // per node
+				float Span() const { return Duration * Longest; }
+				void BuildProfile(const Skeleton& s) {
+					if (ProfileFor == &s) return;
+					ProfileFor = &s;
+					Scale.assign(s.Nodes.size(), 1.0f);
+					std::vector<bool> set(s.Nodes.size(), false);
+					for (size_t n = 0; n < s.Nodes.size(); n++) {
+						for (const auto& [bone, k] : Profile) if (s.Nodes[n].Name == bone) { Scale[n] = k; set[n] = true; }
+						const int p = s.Nodes[n].Parent;
+						if (!set[n] && p >= 0 && set[p]) { Scale[n] = Scale[p]; set[n] = true; }
+					}
+				}
 			};
 
 			std::string Name;
@@ -1033,7 +1356,7 @@ namespace Lunex::Anim {
 					(*c.Weights)[Transitions[Running].Node] = 1.0f;
 					Elapsed += a.Dt;
 					Inert.Advance(a.Dt);
-					if (Elapsed >= Transitions[Running].Duration) { Running = -1; Previous = -1; Frozen.clear(); }
+					if (Elapsed >= Transitions[Running].Span()) { Running = -1; Previous = -1; Frozen.clear(); }
 				}
 				FillScope(Current, a.Weight * BlendWeight());
 
@@ -1097,10 +1420,23 @@ namespace Lunex::Anim {
 					const Trans& t = Transitions[Running];
 					if (t.Inertial) Inert.Apply(out, t.Curve, &t.Custom);
 					else {
-						const float w = BlendWeight();
 						if (Previous >= 0) EvalState(c, Previous, Tmp);
 						else Tmp = Frozen;
-						if (Tmp.size() == out.size()) AnimationSampler::BlendPoses(Tmp, out, w, out);
+						if (Tmp.size() == out.size()) {
+							if (t.Profile.empty() || !c.Skel || c.Skel->Nodes.size() != out.size())
+								AnimationSampler::BlendPoses(Tmp, out, BlendWeight(), out);
+							else {
+								// Each bone at its own pace
+								Transitions[Running].BuildProfile(*c.Skel);
+								const std::vector<float>& k = Transitions[Running].Scale;
+								for (size_t n = 0; n < out.size(); n++) {
+									const float w = ApplyBlendCurve(t.Curve, &t.Custom, Elapsed / std::max(t.Duration * k[n], kEps));
+									out[n].Translation = glm::mix(Tmp[n].Translation, out[n].Translation, w);
+									out[n].Rotation = glm::slerp(Tmp[n].Rotation, out[n].Rotation, w);
+									out[n].Scale = glm::mix(Tmp[n].Scale, out[n].Scale, w);
+								}
+							}
+						}
 					}
 				}
 				Last = out;
@@ -1539,6 +1875,55 @@ namespace Lunex::Anim {
 					p->Gravity = PropF(n, "Gravity", 0.0f);
 					return p;
 				}
+				if (type == Nodes::Mirror) {
+					auto* p = Make<MirrorNode>(id);
+					p->Input = PoseIn(g, n, "Pose", st);
+					p->Alpha = Float(g, n, "Alpha", st, 1.0f);
+					const std::string axis = Prop(n, "Axis", "X");
+					p->Axis = axis == "Y" ? 1 : axis == "Z" ? 2 : 0;
+					p->AtCharacter = Prop(n, "Plane", "Character") != "Model";
+					for (const std::string& pair : ParseNames(Prop(n, "Pairs"))) {
+						const size_t eq = pair.find('=');
+						if (eq == std::string::npos) { Error(id, "Pairs: '" + pair + "' needs left=right"); continue; }
+						std::string a = pair.substr(0, eq), b = pair.substr(eq + 1);
+						while (!a.empty() && std::isspace(static_cast<unsigned char>(a.back()))) a.pop_back();
+						while (!b.empty() && std::isspace(static_cast<unsigned char>(b.front()))) b.erase(b.begin());
+						p->Pairs.push_back({ a, b });
+					}
+					return p;
+				}
+				if (type == Nodes::AimOffset) {
+					auto* p = Make<AimOffsetNode>(id);
+					p->Input = PoseIn(g, n, "Pose", st);
+					p->X = Float(g, n, "Yaw", st);
+					p->Y = Float(g, n, "Pitch", st);
+					p->Alpha = Float(g, n, "Alpha", st, 1.0f);
+					p->Samples = ParseSamples(Prop(n, "Samples"));
+					if (p->Samples.empty()) Error(id, "Add the aim poses (clips placed by yaw and pitch)");
+					for (const auto& sm : p->Samples) p->Slots.push_back(Slot(sm.Clip));
+					p->RefSlot = Slot(Prop(n, "Reference"));
+					p->Frame = std::max(PropF(n, "Frame", 0.0f), 0.0f);
+					return p;
+				}
+				if (type == Nodes::RandomPlayer) {
+					auto* p = Make<RandomPlayerNode>(id);
+					p->Rate = Float(g, n, "Play Rate", st, 1.0f);
+					p->Notifies = ParseNotifies(Prop(n, "Notifies"));
+					for (const auto& sm : ParseSamples(Prop(n, "Clips"))) {
+						RandomPlayerNode::Entry e;
+						e.Slot = Slot(sm.Clip);
+						e.Weight = sm.Position.x;
+						e.Rate = sm.Speed;
+						p->Entries.push_back(e);
+					}
+					if (p->Entries.empty()) Error(id, "Add clips to pick from");
+					p->BlendTime = std::max(PropF(n, "Blend Time", 0.25f), 0.0f);
+					p->AvoidRepeat = Prop(n, "Avoid Repeat", "1") == "1";
+					p->Shuffle = PropB(n, "Shuffle");
+					p->Seed = static_cast<uint32_t>(std::max(PropF(n, "Seed", 0.0f), 0.0f));
+					p->Event = Prop(n, "Event");
+					return p;
+				}
 				if (type == Nodes::StateMachine) return StateMachine(n);
 				Error(id, "Not a pose");
 				return nullptr;
@@ -1647,6 +2032,15 @@ namespace Lunex::Anim {
 					t.Interruptible = Prop(n, "Interruptible", "1") == "1";
 					t.ToSelf = PropB(n, "Can Enter Self");
 					t.Priority = int(PropF(n, "Priority", 0.0f));
+					for (const std::string& entry : ParseNames(Prop(n, "Blend Profile"))) {
+						const size_t eq = entry.rfind('=');
+						if (eq == std::string::npos) { Error(n.NodeID, "Blend Profile: '" + entry + "' needs bone=multiple"); continue; }
+						std::string bone = entry.substr(0, eq);
+						while (!bone.empty() && std::isspace(static_cast<unsigned char>(bone.back()))) bone.pop_back();
+						const float k = std::max(static_cast<float>(std::atof(entry.c_str() + eq + 1)), 0.01f);
+						t.Profile.push_back({ bone, k });
+						t.Longest = std::max(t.Longest, k);
+					}
 					sm->Transitions.push_back(std::move(t));
 				}
 				// Order: priority (higher first), then as they were added
@@ -1800,6 +2194,41 @@ namespace Lunex::Anim {
 		m.Time = std::max(settings.Start, 0.0f);
 		m.Weight = settings.BlendIn > 0.0f ? 0.0f : 1.0f;
 		m.Serial = ++c.MontageSerial;
+		// Sections: "Name@seconds", then ">Next" / ">" (ends) / nothing (the next in time)
+		if (!settings.Sections.empty()) {
+			std::vector<std::string> links;
+			std::string part;
+			std::stringstream in(settings.Sections);
+			while (std::getline(in, part, ';')) {
+				const size_t at = part.find('@');
+				if (at == std::string::npos) continue;
+				auto trim = [](std::string s) {
+					while (!s.empty() && std::isspace(static_cast<unsigned char>(s.front()))) s.erase(s.begin());
+					while (!s.empty() && std::isspace(static_cast<unsigned char>(s.back()))) s.pop_back();
+					return s;
+				};
+				Montage::Section s;
+				s.Name = trim(part.substr(0, at));
+				const size_t gt = part.find('>', at);
+				s.Start = std::max(static_cast<float>(std::atof(part.substr(at + 1, gt == std::string::npos ? std::string::npos : gt - at - 1).c_str())), 0.0f);
+				m.Sections.push_back(s);
+				links.push_back(gt == std::string::npos ? std::string("\x01") : trim(part.substr(gt + 1)));
+			}
+			std::vector<size_t> order(m.Sections.size());
+			for (size_t i = 0; i < order.size(); i++) order[i] = i;
+			std::stable_sort(order.begin(), order.end(), [&](size_t a, size_t b) { return m.Sections[a].Start < m.Sections[b].Start; });
+			std::vector<Montage::Section> sorted;
+			std::vector<std::string> sortedLinks;
+			for (size_t i : order) { sorted.push_back(m.Sections[i]); sortedLinks.push_back(links[i]); }
+			m.Sections = std::move(sorted);
+			for (size_t i = 0; i < m.Sections.size(); i++) {
+				const std::string& l = sortedLinks[i];
+				m.Sections[i].Next = l == "\x01" ? (i + 1 < m.Sections.size() ? int(i) + 1 : -1) : m.Find(l);
+			}
+			const int first = settings.StartSection.empty() ? -1 : m.Find(settings.StartSection);
+			if (first >= 0) m.Time = m.Sections[first].Start;
+			m.Current = first >= 0 ? first : m.SectionAt(m.Time);
+		}
 		// One montage per slot: the new one takes over (the slot blends from what showed)
 		for (auto& old : c.Montages) if (old.S.Slot == settings.Slot) old.ToRemove = true;
 		c.Montages.erase(std::remove_if(c.Montages.begin(), c.Montages.end(), [](const Montage& o) { return o.ToRemove; }), c.Montages.end());
@@ -1825,24 +2254,76 @@ namespace Lunex::Anim {
 		for (const auto& m : m_Ctx->Montages) if ((slot.empty() || m.S.Slot == slot) && !m.ToRemove) return m.Time;
 		return -1.0f;
 	}
+	bool AnimGraphInstance::JumpToSection(const std::string& section, const std::string& slot) {
+		bool any = false;
+		for (auto& m : m_Ctx->Montages) {
+			if ((!slot.empty() && m.S.Slot != slot) || m.ToRemove) continue;
+			const int s = m.Find(section);
+			if (s < 0) continue;
+			m.Current = s;
+			m.Time = m.Sections[s].Start;
+			// Out of the blend out it started because its last section was ending (it blends back in)
+			if (m.Stopping && m.Ending) { m.Stopping = false; m.Ending = false; }
+			m_Events.push_back("Section:" + section);
+			any = true;
+		}
+		return any;
+	}
+	bool AnimGraphInstance::SetNextSection(const std::string& section, const std::string& next, const std::string& slot) {
+		bool any = false;
+		for (auto& m : m_Ctx->Montages) {
+			if ((!slot.empty() && m.S.Slot != slot) || m.ToRemove) continue;
+			const int s = m.Find(section);
+			if (s < 0) continue;
+			const int n = next.empty() ? -1 : m.Find(next);
+			if (!next.empty() && n < 0) continue;
+			m.Sections[s].Next = n;
+			any = true;
+		}
+		return any;
+	}
+	std::string AnimGraphInstance::CurrentSection(const std::string& slot) const {
+		for (const auto& m : m_Ctx->Montages)
+			if ((slot.empty() || m.S.Slot == slot) && !m.ToRemove && m.Current >= 0) return m.Sections[m.Current].Name;
+		return {};
+	}
 
 	void AnimGraphInstance::UpdateMontages(float dt) {
 		Context& c = *m_Ctx;
 		for (auto& m : c.Montages) {
 			const float d = m.SlotIndex >= 0 ? c.Source->Duration(m.SlotIndex) : 0.0f;
 			if (d <= 0.0f) continue;    // the clip is not there yet (resolved next frame)
-			const float before = m.Time;
+			float before = m.Time;
 			m.Time += dt * m.S.Rate;
-			if (m.S.Loop) m.Time = std::fmod(std::max(m.Time, 0.0f), d);
-			else m.Time = std::clamp(m.Time, 0.0f, d);
+			float end = d;
+			bool loop = m.S.Loop;
+			if (m.Current >= 0) {
+				// Sections: on to the linked one at the end of each (a few at most per frame)
+				loop = false;
+				for (int hops = 0; hops < 8 && m.S.Rate > 0.0f; hops++) {
+					const float e = m.SectionEnd(m.Current, d);
+					const int next = m.Sections[m.Current].Next;
+					if (m.Time < e || next < 0) break;
+					const float over = m.Time - e;
+					m.Current = next;
+					m.Time = m.Sections[next].Start + over;
+					before = m.Sections[next].Start;
+					m_Events.push_back("Section:" + m.Sections[next].Name);
+				}
+				if (m.Sections[m.Current].Next < 0) end = m.SectionEnd(m.Current, d);
+				else end = d + 1e9f;   // linked on: it never reaches an end by itself
+			}
+			if (loop) m.Time = std::fmod(std::max(m.Time, 0.0f), d);
+			else m.Time = std::clamp(m.Time, 0.0f, std::min(end, d));
 			if (!m.Stopping) {
 				m.Weight = m.S.BlendIn > 0.0f ? std::min(1.0f, m.Weight + dt / m.S.BlendIn) : 1.0f;
-				// One-shots blend out at their end
-				if (!m.S.Loop && m.Time >= d - std::max(m.S.BlendOut, 0.0f) - 1e-5f) {
+				// One-shots blend out at their end (of the last section)
+				if (!loop && end <= d && m.Time >= end - std::max(m.S.BlendOut, 0.0f) - 1e-5f) {
 					m.Stopping = true;
 					m.StopFrom = m.Weight;
 					m.StopElapsed = 0.0f;
-					m.StopDuration = std::max(0.0f, std::min(m.S.BlendOut, d - before));
+					m.StopDuration = std::max(0.0f, std::min(m.S.BlendOut, end - before));
+					m.Ending = true;
 					m_Events.push_back("MontageBlendingOut");
 				}
 			}

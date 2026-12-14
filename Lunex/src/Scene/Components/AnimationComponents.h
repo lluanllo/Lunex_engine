@@ -79,7 +79,7 @@ namespace Lunex {
 		float BlendElapsed = 0.0f;
 		std::vector<NodeTRS> Pose;             // local pose of this frame (a ragdoll may replace it)
 		std::vector<glm::mat4> BoneMatrices;   // skinning palette for this frame
-		std::vector<glm::mat4> NodeTransforms; // model-space node transforms (skeleton view)
+		std::vector<glm::mat4> NodeTransforms; // model-space node transforms (skeleton view, bone sockets)
 
 		// Graph runtime (not serialized; a copied component starts its own)
 		struct GraphRuntime {
@@ -138,6 +138,18 @@ namespace Lunex {
 			if (GraphRun.Instance) return GraphRun.Instance->IsMontagePlaying(slot);
 			for (const auto& m : PendingMontages) if (slot.empty() || m.Settings.Slot == slot) return true;
 			return false;
+		}
+		// Montage sections (MontageSettings::Sections)
+		bool JumpToSection(const std::string& section, const std::string& slot = "") {
+			if (GraphRun.Instance) return GraphRun.Instance->JumpToSection(section, slot);
+			for (auto& m : PendingMontages) if (slot.empty() || m.Settings.Slot == slot) { m.Settings.StartSection = section; return true; }
+			return false;
+		}
+		bool SetNextSection(const std::string& section, const std::string& next, const std::string& slot = "") {
+			return GraphRun.Instance && GraphRun.Instance->SetNextSection(section, next, slot);
+		}
+		std::string CurrentSection(const std::string& slot = "") const {
+			return GraphRun.Instance ? GraphRun.Instance->CurrentSection(slot) : std::string();
 		}
 
 		// Start a clip from the beginning (crossfades from the current one if it was playing)

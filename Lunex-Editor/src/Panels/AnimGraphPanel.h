@@ -62,7 +62,8 @@ namespace Lunex {
 		bool ClipField(const char* label, std::string& clip, float width);
 		bool BoneField(const char* label, std::string& bone, float width);
 		bool NotifiesField(Graph::Node& node, float width);
-		bool SamplesField(Graph::Node& node, bool twoD, float width);
+		bool SamplesField(Graph::Node& node, bool twoD, float width, const char* key = "Samples", const char* xLabel = "X", const char* yLabel = "Y");
+		bool RandomClipsField(Graph::Node& node, float width);
 		bool ParameterField(Graph::Node& node, float width);
 
 		// The character shown and what it plays

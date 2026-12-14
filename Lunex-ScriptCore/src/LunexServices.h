@@ -128,6 +128,13 @@ namespace Lunex {
 		bool  (*IsMontagePlaying)(void* entity, const char* slot);
 		float (*GetCurve)(void* entity, const char* name);
 		bool  (*GetRootMotion)(void* entity, float* xyz, float* yaw);          // this frame, world space
+		bool  (*GetBoneMatrix)(void* entity, const char* bone, float* out16);  // world, column major, of the last pose
+		// Montages with sections ("Start@0; Loop@0.8>Loop; End@2.1>")
+		bool  (*PlayMontageSections)(void* entity, const char* clip, const char* sections, const char* startSection, const char* slot,
+			float rate, float blendIn, float blendOut);
+		bool  (*JumpToSection)(void* entity, const char* section, const char* slot);
+		bool  (*SetNextSection)(void* entity, const char* section, const char* next, const char* slot);
+		int   (*GetSection)(void* entity, const char* slot, char* out, int outSize);
 	};
 
 	// "Lunex.Rigs": the Rig component (custom properties drive its drivers and constraints)
@@ -376,6 +383,30 @@ namespace Lunex {
 			if (!Has(&AnimatorService::GetRootMotion) || !m_T->GetRootMotion(m_E, v, &yaw)) return false;
 			x = v[0]; y = v[1]; z = v[2];
 			return true;
+		}
+		// Where a bone (or any node of the model) is in the world, with the last pose: attach
+		// props, aim from the hand, place effects ("mixamorig:RightHand")
+		Vec3 GetBonePosition(const char* bone) const {
+			float m[16];
+			if (!GetBoneMatrix(bone, m)) return Vec3(0, 0, 0);
+			return Vec3(m[12], m[13], m[14]);
+		}
+		bool GetBoneMatrix(const char* bone, float* out16) const {
+			return Has(&AnimatorService::GetBoneMatrix) && out16 && m_T->GetBoneMatrix(m_E, bone ? bone : "", out16);
+		}
+		// A montage cut in sections: "Start@0; Loop@0.8>Loop; End@2.1>" (name@seconds; after a
+		// section comes the next in time, ">Name" jumps, ">" ends the montage). Then JumpToSection("End")
+		// when the loop should stop, or SetNextSection("Loop", "End") to leave it at the end of a loop
+		bool PlayMontageSections(const char* clip, const char* sections, const char* startSection = "", const char* slot = "DefaultSlot",
+			float rate = 1.0f, float blendIn = 0.2f, float blendOut = 0.2f) {
+			return Has(&AnimatorService::PlayMontageSections) && m_T->PlayMontageSections(m_E, clip, sections, startSection, slot, rate, blendIn, blendOut);
+		}
+		bool JumpToSection(const char* section, const char* slot = "") { return Has(&AnimatorService::JumpToSection) && m_T->JumpToSection(m_E, section, slot); }
+		bool SetNextSection(const char* section, const char* next, const char* slot = "") {
+			return Has(&AnimatorService::SetNextSection) && m_T->SetNextSection(m_E, section, next, slot);
+		}
+		std::string GetSection(const char* slot = "") const {
+			return Has(&AnimatorService::GetSection) ? ServiceText::Read([&](char* b, int n) { return m_T->GetSection(m_E, slot, b, n); }) : std::string();
 		}
 
 	private:

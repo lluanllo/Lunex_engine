@@ -338,7 +338,8 @@ namespace Lunex::Blueprint {
 					Pin rate = P("Rate", PinType::Float); rate.DefaultValue = glm::vec4(1.0f);
 					Pin in = P("Blend In", PinType::Float); in.DefaultValue = glm::vec4(0.2f);
 					Pin out = P("Blend Out", PinType::Float); out.DefaultValue = glm::vec4(0.2f);
-					n.Inputs = { FlowIn(), Target(), Str("Clip", "Attack"), Str("Slot", "DefaultSlot"), rate, in, out, P("Loop", PinType::Bool) };
+					n.Inputs = { FlowIn(), Target(), Str("Clip", "Attack"), Str("Slot", "DefaultSlot"), rate, in, out, P("Loop", PinType::Bool),
+						Str("Sections"), Str("Start Section") };
 					n.Outputs = { FlowOut() };
 				},
 				[animatorOf](Exec& x, const Node& n, const std::string&) {
@@ -346,10 +347,31 @@ namespace Lunex::Blueprint {
 						Anim::MontageSettings m;
 						m.Slot = x.S(n, "Slot");
 						m.Rate = x.F(n, "Rate"); m.BlendIn = x.F(n, "Blend In"); m.BlendOut = x.F(n, "Blend Out"); m.Loop = x.B(n, "Loop");
+						m.Sections = x.S(n, "Sections");
+						m.StartSection = x.S(n, "Start Section");
 						a->PlayMontage(x.S(n, "Clip"), m);
 					}
 					x.Then(n);
-				}).Description = "Plays a clip over the graph's Slot node; it blends out at its end (event MontageEnded)";
+				}).Description = "Plays a clip over the graph's Slot node; it blends out at its end (event MontageEnded). "
+					"Sections: \"Start@0; Loop@0.8>Loop; End@2.1>\" (name@seconds, >Next jumps, > ends there)";
+			def("BP.MontageJumpToSection", "Montage Jump To Section", "Animation", 210.0f,
+				[](Node& n) { n.Inputs = { FlowIn(), Target(), Str("Section", "End"), Str("Slot") }; n.Outputs = { FlowOut() }; },
+				[animatorOf](Exec& x, const Node& n, const std::string&) {
+					if (AnimatorComponent* a = animatorOf(x.E(n))) a->JumpToSection(x.S(n, "Section"), x.S(n, "Slot"));
+					x.Then(n);
+				}).Description = "The playing montage goes to the start of a section (event Section:Name)";
+			def("BP.MontageSetNextSection", "Montage Set Next Section", "Animation", 210.0f,
+				[](Node& n) { n.Inputs = { FlowIn(), Target(), Str("Section", "Loop"), Str("Next", "End"), Str("Slot") }; n.Outputs = { FlowOut() }; },
+				[animatorOf](Exec& x, const Node& n, const std::string&) {
+					if (AnimatorComponent* a = animatorOf(x.E(n))) a->SetNextSection(x.S(n, "Section"), x.S(n, "Next"), x.S(n, "Slot"));
+					x.Then(n);
+				}).Description = "What plays after a section (Next empty: the montage ends there)";
+			def("BP.MontageSection", "Montage Section", "Animation", 180.0f,
+				[](Node& n) { n.Inputs = { Target(), Str("Slot") }; n.Outputs = { P("Section", PinType::String) }; },
+				[animatorOf](Exec& x, const Node& n, const std::string&) {
+					AnimatorComponent* a = animatorOf(x.E(n));
+					x.SetS(n, "Section", a ? a->CurrentSection(x.S(n, "Slot")) : std::string());
+				});
 			def("BP.StopMontage", "Stop Montage", "Animation", 180.0f,
 				[](Node& n) { Pin out = P("Blend Out", PinType::Float); out.DefaultValue = glm::vec4(0.2f); n.Inputs = { FlowIn(), Target(), Str("Slot"), out }; n.Outputs = { FlowOut() }; },
 				[animatorOf](Exec& x, const Node& n, const std::string&) {

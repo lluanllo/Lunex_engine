@@ -482,8 +482,7 @@ namespace Lunex {
 				PoseFromBodies(rt, skeleton, world, animator.Pose);
 				rt.LastPose = animator.Pose;
 			}
-			AnimationSampler::ComputePalette(skeleton, animator.Pose, animator.BoneMatrices,
-				animator.ShowSkeleton ? &animator.NodeTransforms : nullptr);
+			AnimationSampler::ComputePalette(skeleton, animator.Pose, animator.BoneMatrices, &animator.NodeTransforms);
 		}
 	}
 
