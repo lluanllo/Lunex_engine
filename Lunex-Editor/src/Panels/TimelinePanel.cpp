@@ -1,4 +1,6 @@
 #include "stpch.h"
+#include "Assets/Animation/ActionAsset.h"
+#include "Scene/Systems/AnimatorClips.h"
 #include "TimelinePanel.h"
 
 #include "Scene/Components.h"
@@ -33,6 +35,13 @@ namespace Lunex {
 			return model->GetAnimations()[animator.ClipIndex]->GetDurationSeconds();
 
 		const int assetIndex = animator.ClipIndex - modelClips;
+		if (assetIndex >= 0 && assetIndex < static_cast<int>(animator.AnimationAssets.size()) && AnimatorClips::IsAction(animator.AnimationAssets[assetIndex])) {
+			if (auto action = ActionAsset::GetOrLoad(Project::ResolveAssetPath(animator.AnimationAssets[assetIndex]))) {
+				m_FrameRate = action->FrameRate > 0.0f ? action->FrameRate : 30.0f;
+				return action->GetDurationSeconds();
+			}
+			return 0.0f;
+		}
 		if (assetIndex >= 0 && assetIndex < static_cast<int>(animator.AnimationAssets.size())) {
 			if (auto asset = AnimationAsset::GetOrLoad(Project::ResolveAssetPath(animator.AnimationAssets[assetIndex]))) {
 				m_FrameRate = asset->FrameRate > 0.0f ? asset->FrameRate : 30.0f;

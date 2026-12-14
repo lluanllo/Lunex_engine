@@ -147,56 +147,16 @@ namespace Lunex::ComponentSerializers::Entries {
 			[](YAML::Emitter& out, const RigComponent& c) {
 				out << YAML::Key << "Enabled" << YAML::Value << c.Enabled;
 				out << YAML::Key << "FrameRate" << YAML::Value << c.FrameRate;
-				if (!c.Bones.empty()) {
-					out << YAML::Key << "Bones" << YAML::Value << YAML::BeginSeq;
-					for (const auto& b : c.Bones) {
-						out << YAML::BeginMap;
-						out << YAML::Key << "Bone" << YAML::Value << b.Bone;
-						out << YAML::Key << "RotationMode" << YAML::Value << static_cast<int>(b.Mode);
-						out << YAML::Key << "IK" << YAML::Value; Anim::Yaml::Write(out, b.IK);
-						if (!b.Constraints.empty()) {
-							out << YAML::Key << "Constraints" << YAML::Value << YAML::BeginSeq;
-							for (const auto& con : b.Constraints) Anim::Yaml::Write(out, con);
-							out << YAML::EndSeq;
-						}
-						out << YAML::EndMap;
-					}
-					out << YAML::EndSeq;
-				}
-				if (!c.Drivers.empty()) {
-					out << YAML::Key << "Drivers" << YAML::Value << YAML::BeginSeq;
-					for (const auto& d : c.Drivers) Anim::Yaml::Write(out, d);
-					out << YAML::EndSeq;
-				}
-				if (!c.Properties.empty()) {
-					out << YAML::Key << "Properties" << YAML::Value << YAML::BeginSeq;
-					for (const auto& p : c.Properties)
-						out << YAML::Flow << YAML::BeginMap << YAML::Key << "Bone" << YAML::Value << p.Bone << YAML::Key << "Name" << YAML::Value << p.Name
-							<< YAML::Key << "Value" << YAML::Value << p.Value << YAML::Key << "Min" << YAML::Value << p.Min << YAML::Key << "Max" << YAML::Value << p.Max << YAML::EndMap;
-					out << YAML::EndSeq;
-				}
+				if (!c.RigAsset.empty()) out << YAML::Key << "RigAsset" << YAML::Value << c.RigAsset;
+				Anim::Yaml::WriteFields(out, c);
 			},
 			[](const YAML::Node& node, Entity entity) {
 				constexpr const char* kName = "RigComponent";
 				auto& c = entity.AddOrReplaceComponent<RigComponent>();
 				Read(node, "Enabled", c.Enabled, kName);
 				Read(node, "FrameRate", c.FrameRate, kName);
-				if (auto bones = node["Bones"]; bones && bones.IsSequence()) {
-					for (auto bn : bones) {
-						RigComponent::BoneSetup b;
-						b.Bone = bn["Bone"].as<std::string>("");
-						b.Mode = static_cast<Anim::RotationMode>(bn["RotationMode"].as<int>(0));
-						if (auto ik = bn["IK"]) Anim::Yaml::Read(ik, b.IK);
-						if (auto cons = bn["Constraints"]; cons && cons.IsSequence())
-							for (auto cn : cons) { Anim::Constraint con; Anim::Yaml::Read(cn, con); b.Constraints.push_back(std::move(con)); }
-						c.Bones.push_back(std::move(b));
-					}
-				}
-				if (auto drivers = node["Drivers"]; drivers && drivers.IsSequence())
-					for (auto dn : drivers) { Anim::DrivenProperty d; Anim::Yaml::Read(dn, d); c.Drivers.push_back(std::move(d)); }
-				if (auto props = node["Properties"]; props && props.IsSequence())
-					for (auto pn : props)
-						c.Properties.push_back({ pn["Bone"].as<std::string>(""), pn["Name"].as<std::string>(""), pn["Value"].as<float>(0.0f), pn["Min"].as<float>(0.0f), pn["Max"].as<float>(1.0f) });
+				Read(node, "RigAsset", c.RigAsset, kName);
+				Anim::Yaml::Read(node, static_cast<Anim::RigSetup&>(c));
 				c.Revision++;
 			});
 	}

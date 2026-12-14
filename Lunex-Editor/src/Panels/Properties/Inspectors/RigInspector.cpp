@@ -5,11 +5,15 @@
 #include "UI/Components/ComponentDrawer.h"
 #include "UI/Controls/PropertyFields.h"
 #include "Scene/Components.h"
+#include "Assets/Animation/RigAsset.h"
+#include "Panels/ContentBrowser/ContentBrowserPayload.h"
+#include "Project/Project.h"
 
 #include <glm/gtc/constants.hpp>
 #include <imgui.h>
 
 #include <algorithm>
+#include <filesystem>
 
 // Rig: Blender-style bone constraints, IK settings, drivers and custom properties
 
@@ -246,6 +250,70 @@ namespace Lunex::Inspectors {
 			ImGui::PopID();
 			return ch;
 		}
+
+		// Relative to the project's assets when inside them
+		std::string StoredAssetPath(const std::filesystem::path& p) {
+			std::error_code ec;
+			const auto& assets = Project::GetActiveAssetDirectory();
+			if (!assets.empty()) {
+				auto rel = std::filesystem::relative(p, assets, ec);
+				if (!ec && !rel.empty() && rel.string().rfind("..", 0) != 0) return rel.generic_string();
+			}
+			return p.generic_string();
+		}
+
+		// The .lurig this rig shares: link one (drop it), save the setup to it, or save a new one
+		void DrawRigAsset(Entity entity, RigComponent& rig) {
+			using namespace UI;
+			ComponentDrawer::DrawSectionHeader("", "Rig Asset");
+			ComponentDrawer::BeginIndent();
+			if (rig.RigAsset.empty()) {
+				TextWrapped("Only on this entity. Save it as a .lurig to share it, or drop one here.", TextVariant::Muted);
+				if (ImGui::Button("Save as .lurig")) {
+					std::string stem = entity.HasComponent<MeshComponent>() && !entity.GetComponent<MeshComponent>().FilePath.empty()
+						? std::filesystem::path(entity.GetComponent<MeshComponent>().FilePath).stem().string() : std::string("Character");
+					const auto dir = Project::GetActiveAssetDirectory().empty() ? std::filesystem::path("Rigs") : Project::GetActiveAssetDirectory() / "Rigs";
+					auto file = dir / (stem + ".lurig");
+					for (int n = 2; std::filesystem::exists(file); n++) file = dir / (stem + "_" + std::to_string(n) + ".lurig");
+					RigAsset asset(file.stem().string());
+					asset.Setup.CopySetup(rig);
+					asset.FrameRate = rig.FrameRate;
+					if (asset.SaveToFile(file)) {
+						rig.RigAsset = StoredAssetPath(file);
+						rig.LinkedVersion = 0;   // picks the file up next frame (same setup)
+						LNX_LOG_INFO("Rig saved to {0}", rig.RigAsset);
+					}
+				}
+			}
+			else {
+				Text("Linked: %s", rig.RigAsset.c_str());
+				const auto path = Project::ResolveAssetPath(rig.RigAsset);
+				auto asset = RigAsset::GetOrLoad(path);
+				if (!asset) TextWrapped("The file can't be read; the setup below is the last one copied.", TextVariant::Muted);
+				else {
+					TextWrapped("Edits here stay on this entity until saved to the file; then every entity linked to it gets them.", TextVariant::Muted);
+					if (ImGui::Button("Save to .lurig")) {
+						asset->Setup.CopySetup(rig);
+						asset->FrameRate = rig.FrameRate;
+						asset->MarkEdited();
+						if (asset->SaveToFile(path)) rig.LinkedVersion = asset->GetVersion();
+					}
+					ImGui::SameLine();
+					if (ImGui::Button("Revert")) rig.LinkedVersion = 0;
+				}
+				ImGui::SameLine();
+				if (ImGui::Button("Unlink")) { rig.RigAsset.clear(); rig.LinkedVersion = 0; }
+			}
+			ImGui::Button("Drop a .lurig here", ImVec2(-1.0f, 0.0f));
+			if (ImGui::BeginDragDropTarget()) {
+				if (const ImGuiPayload* payload = ImGui::AcceptDragDropPayload("CONTENT_BROWSER_ITEM")) {
+					const auto* data = static_cast<const ContentBrowserPayload*>(payload->Data);
+					if (std::string(data->Extension) == ".lurig") { rig.RigAsset = StoredAssetPath(data->FilePath); rig.LinkedVersion = 0; }
+				}
+				ImGui::EndDragDropTarget();
+			}
+			ComponentDrawer::EndIndent();
+		}
 	}
 
 	void DrawRig(Entity entity, InspectorContext&) {
@@ -256,6 +324,8 @@ namespace Lunex::Inspectors {
 			bool changed = false;
 			PropertyCheckbox("Enabled", rig.Enabled);
 			PropertyFloat("Frame Rate", rig.FrameRate, 0.1f, 1.0f, 240.0f, "Frames per second that drivers see as 'frame'");
+
+			DrawRigAsset(entity, rig);
 
 			if (!rig.Bridge) {
 				TextWrapped("The rig is built from the Mesh Renderer's skeleton. Use a rigged model (FBX/glTF with bones).", TextVariant::Muted);

@@ -25,6 +25,8 @@ namespace Lunex::AssetFileTypes {
 			{ { "MESH",      Icon::EntityMesh,        Color(0.30f, 0.78f, 0.40f) }, { ".lumesh", ".obj", ".fbx", ".gltf", ".glb", ".dae" } },
 			{ { "PREFAB",    Icon::AssetPrefab,       Color(0.25f, 0.74f, 0.92f) }, { ".luprefab" } },
 			{ { "ANIMATION", Icon::AssetAnimation,    Color(0.16f, 0.72f, 0.64f) }, { ".luanim" } },
+			{ { "ACTION",    Icon::AssetAnimation,    Color(0.20f, 0.60f, 0.86f) }, { ".luaction" } },
+			{ { "RIG",       Icon::EntitySkinnedMesh, Color(0.86f, 0.52f, 0.22f) }, { ".lurig" } },
 			{ { "SKELETON",  Icon::EntitySkinnedMesh, Color(0.58f, 0.36f, 0.88f) }, { ".luskel" } },
 			{ { "BLUEPRINT", Icon::AssetBlueprint,    Color(0.22f, 0.40f, 0.76f) }, { ".lublueprint" } },
 			{ { "GEOMETRY",  Icon::EntityMesh,        Color(0.00f, 0.62f, 0.50f) }, { ".lugeo" } },
