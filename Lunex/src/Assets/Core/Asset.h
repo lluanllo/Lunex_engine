@@ -37,7 +37,8 @@ namespace Lunex {
 		Animation,
 		Font,
 		Action,     // Blender-style action (.luaction)
-		Rig         // rig setup (.lurig)
+		Rig,        // rig setup (.lurig)
+		AnimGraph   // state machines and blends (.luanimgraph)
 	};
 
 	// Convert AssetType to string
@@ -56,6 +57,7 @@ namespace Lunex {
 			case AssetType::Font:      return "Font";
 			case AssetType::Action:    return "Action";
 			case AssetType::Rig:       return "Rig";
+			case AssetType::AnimGraph: return "AnimGraph";
 		}
 		return "Unknown";
 	}
@@ -74,6 +76,7 @@ namespace Lunex {
 		if (str == "Font")      return AssetType::Font;
 		if (str == "Action")    return AssetType::Action;
 		if (str == "Rig")       return AssetType::Rig;
+		if (str == "AnimGraph") return AssetType::AnimGraph;
 		return AssetType::None;
 	}
 
@@ -92,6 +95,7 @@ namespace Lunex {
 			case AssetType::Font:      return ".lufont";
 			case AssetType::Action:    return ".luaction";
 			case AssetType::Rig:       return ".lurig";
+			case AssetType::AnimGraph: return ".luanimgraph";
 			default:                   return "";
 		}
 	}
@@ -110,6 +114,7 @@ namespace Lunex {
 		if (ext == ".lufont")   return AssetType::Font;
 		if (ext == ".luaction") return AssetType::Action;
 		if (ext == ".lurig")    return AssetType::Rig;
+		if (ext == ".luanimgraph") return AssetType::AnimGraph;
 		return AssetType::None;
 	}
 

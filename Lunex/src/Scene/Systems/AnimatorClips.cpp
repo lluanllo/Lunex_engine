@@ -58,5 +58,25 @@ namespace Lunex {
 			}
 			return out;
 		}
+	
+		AnimatorClip ResolveName(const Model& model, const AnimatorComponent& animator, const std::string& name) {
+			const auto& clips = model.GetAnimations();
+			for (size_t i = 0; i < clips.size(); i++) if (clips[i]->Name == name) return Resolve(model, animator, int(i));
+			for (size_t i = 0; i < animator.AnimationAssets.size(); i++) {
+				const std::string& stored = animator.AnimationAssets[i];
+				if (stored == name || std::filesystem::path(stored).stem().string() == name) return Resolve(model, animator, int(clips.size() + i));
+			}
+			// A path that isn't in the list
+			AnimatorClip out;
+			out.Name = std::filesystem::path(name).stem().string();
+			const auto path = Project::ResolveAssetPath(name);
+			if (IsAction(name)) {
+				if ((out.Action = ActionAsset::GetOrLoad(path))) out.Duration = out.Action->GetDurationSeconds();
+			}
+			else if (std::filesystem::path(name).extension() == ".luanim" && model.GetSkeleton()) {
+				if ((out.Authored = AnimationAsset::GetOrLoad(path))) { out.Clip = out.Authored->GetClip(*model.GetSkeleton()); out.Duration = out.Authored->Duration; }
+			}
+			return out;
+		}
 	}
 }

@@ -12,6 +12,7 @@
 #include "Animation/Rig/SkeletonRig.h"
 #include "Assets/Animation/RigAsset.h"
 #include "AnimatorClips.h"
+#include "Assets/Animation/AnimGraphAsset.h"
 
 namespace Lunex {
 
@@ -56,6 +57,57 @@ namespace Lunex {
 			rig.BuiltRevision = rig.Revision;
 		}
 
+		// The graph's named clips, resolved on the entity's model
+		class ClipSource : public Anim::MotionSource {
+		public:
+			const Skeleton* Skel = nullptr;
+			std::vector<AnimatorClip> Clips;
+			float Duration(int slot) const override { return slot >= 0 && slot < int(Clips.size()) ? Clips[slot].Duration : 0.0f; }
+			void Sample(int slot, float seconds, bool loop, std::vector<NodeTRS>& out) const override {
+				if (slot >= 0 && slot < int(Clips.size()) && Clips[slot]) Clips[slot].Sample(*Skel, seconds, loop, out);
+				else BindPose(out);
+			}
+			void BindPose(std::vector<NodeTRS>& out) const override {
+				if (m_Bind.size() != Skel->Nodes.size()) AnimationSampler::SampleLocalPose(*Skel, nullptr, 0.0f, false, m_Bind);
+				out = m_Bind;
+			}
+		private:
+			mutable std::vector<NodeTRS> m_Bind;
+		};
+
+		// Loads / reloads the graph and resolves its clips. Returns false when there is none to run.
+		bool SyncGraph(AnimatorComponent& animator, const Model& model, bool recheck) {
+			auto& run = animator.GraphRun;
+			if (recheck || !run.Instance || run.ModelPtr != &model) {
+				const auto asset = AnimGraphAsset::GetOrLoad(Project::ResolveAssetPath(animator.Graph));
+				if (!asset) return run.Instance != nullptr;
+				const bool rebind = !run.Instance || asset->GetVersion() != run.Version;
+				if (rebind) {
+					if (!run.Instance) run.Instance = std::make_shared<Anim::AnimGraphInstance>();
+					// Values the game set survive a reload of the file
+					std::unordered_map<std::string, float> keep = animator.PendingValues;
+					if (const auto& old = run.Instance->Graph())
+						for (size_t i = 0; i < old->Parameters.size(); i++) keep[old->Parameters[i].Name] = run.Instance->Values()[i];
+					run.Instance->Bind(asset->Get());
+					for (const auto& [name, value] : keep) run.Instance->SetFloat(name, value);
+					animator.PendingValues.clear();
+					for (const auto& e : run.Instance->Errors()) LNX_LOG_WARN("Anim graph {0}: {1}", animator.Graph, e);
+					run.Version = asset->GetVersion();
+				}
+				if (rebind || recheck || run.ModelPtr != &model) {
+					auto source = std::make_shared<ClipSource>();
+					source->Skel = model.GetSkeleton().get();
+					for (const auto& name : run.Instance->ClipNames()) {
+						source->Clips.push_back(AnimatorClips::ResolveName(model, animator, name));
+						if (rebind && !source->Clips.back()) LNX_LOG_WARN("Anim graph {0}: no clip '{1}'", animator.Graph, name);
+					}
+					run.Source = source;
+					run.ModelPtr = &model;
+				}
+			}
+			return run.Instance && run.Source;
+		}
+
 		UUID ParseUUID(const std::string& s) {
 			try { return UUID(std::stoull(s)); }
 			catch (...) { return UUID(0); }
@@ -69,6 +121,7 @@ namespace Lunex {
 			auto& animator = view.get<AnimatorComponent>(e);
 			animator.Time = 0.0f;
 			animator.Playing = animator.PlayOnStart;
+			if (animator.GraphRun.Instance) animator.GraphRun.Instance->Reset();
 		}
 	}
 
@@ -119,11 +172,23 @@ namespace Lunex {
 			const Skeleton& skeleton = skel;
 			std::vector<NodeTRS> pose;
 			const bool editing = animator.UseEditPose && animator.EditPose.size() == skeleton.Nodes.size();
+			animator.Events.clear();
+			// A graph picks and blends the clips itself
+			const bool graph = !editing && !animator.Graph.empty() && SyncGraph(animator, *mesh.MeshModel, (m_Frame % 32) == 0);
 			if (editing) pose = animator.EditPose;
+			else if (graph) {
+				auto& run = animator.GraphRun;
+				const bool advanceGraph = runtime ? animator.Playing : animator.PreviewInEditor;
+				if (advanceGraph) {
+					run.Instance->Update(static_cast<float>(ts) * animator.Speed, *run.Source);
+					animator.Events = run.Instance->Events();
+				}
+				run.Instance->Evaluate(skeleton, *run.Source, pose);
+			}
 			else clip.Sample(skeleton, animator.Time, animator.Loop, pose);
 
 			// Crossfade from the previous clip
-			const AnimatorClip previousClip = (!editing && animator.PreviousClip >= 0)
+			const AnimatorClip previousClip = (!editing && !graph && animator.PreviousClip >= 0)
 				? AnimatorClips::Resolve(*mesh.MeshModel, animator, animator.PreviousClip) : AnimatorClip{};
 			if (previousClip && animator.BlendDuration > 0.0f && animator.BlendElapsed < animator.BlendDuration)
 			{

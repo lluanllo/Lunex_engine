@@ -35,5 +35,7 @@ namespace Lunex {
 		int Count(const Model& model, const AnimatorComponent& animator);
 		AnimatorClip Resolve(const Model& model, const AnimatorComponent& animator, int index);
 		bool IsAction(const std::string& storedPath);
+		// A clip by name: a model clip, one of AnimationAssets (by file name or as stored), or an asset path
+		AnimatorClip ResolveName(const Model& model, const AnimatorComponent& animator, const std::string& name);
 	}
 }

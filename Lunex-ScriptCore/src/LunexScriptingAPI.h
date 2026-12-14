@@ -965,6 +965,7 @@ namespace Lunex {
             sprite = SpriteOf(m_Self);
             ragdoll = RagdollOf(m_Self);
             rig = RigOf(m_Self);
+            animator = AnimatorOf(m_Self);
 
             // Start runs at load so RegisterVar() calls are visible in the inspector.
             // The m_Started guard makes sure it runs only once per play session
@@ -1017,6 +1018,7 @@ namespace Lunex {
         SpriteAPI sprite;
         RagdollAPI ragdoll;
         RigAPI rig;              // drivers, constraints and custom properties of its skeleton
+        AnimatorAPI animator;    // parameters and states of its animation graph
 
         // Seconds since last frame (valid inside Update)
         float deltaTime = 0.0f;
@@ -1045,6 +1047,7 @@ namespace Lunex {
         SpriteAPI SpriteOf(void* entity) { return SpriteAPI(Service<SpriteService>("Lunex.Sprites"), entity); }
         RagdollAPI RagdollOf(void* entity) { return RagdollAPI(Service<RagdollService>("Lunex.Ragdolls"), entity); }
         RigAPI RigOf(void* entity) { return RigAPI(Service<RigService>("Lunex.Rigs"), entity); }
+        AnimatorAPI AnimatorOf(void* entity) { return AnimatorAPI(Service<AnimatorService>("Lunex.Animators"), entity); }
 
         // A table of LunexServices.h by name; null when the engine is older than this header
         template<typename Table>

@@ -280,6 +280,48 @@ namespace Lunex::Blueprint {
 					x.Then(n);
 				});
 
+			// Animation graph: parameters its transitions test, its states and notifies
+			auto animatorOf = [](Entity e) -> AnimatorComponent* { return e && e.HasComponent<AnimatorComponent>() ? &e.GetComponent<AnimatorComponent>() : nullptr; };
+			def("BP.SetAnimFloat", "Set Anim Parameter", "Animation", 190.0f,
+				[](Node& n) { n.Inputs = { FlowIn(), Target(), Str("Name", "speed"), P("Value", PinType::Float) }; n.Outputs = { FlowOut() }; },
+				[animatorOf](Exec& x, const Node& n, const std::string&) {
+					if (AnimatorComponent* a = animatorOf(x.E(n))) a->SetParameter(x.S(n, "Name"), x.F(n, "Value"));
+					x.Then(n);
+				}).Description = "A Float, Int or Bool parameter of the Animator's graph (bools: 0 / 1)";
+			def("BP.SetAnimBool", "Set Anim Bool", "Animation", 180.0f,
+				[](Node& n) { n.Inputs = { FlowIn(), Target(), Str("Name", "grounded"), P("Value", PinType::Bool) }; n.Outputs = { FlowOut() }; },
+				[animatorOf](Exec& x, const Node& n, const std::string&) {
+					if (AnimatorComponent* a = animatorOf(x.E(n))) a->SetParameter(x.S(n, "Name"), x.B(n, "Value") ? 1.0f : 0.0f);
+					x.Then(n);
+				});
+			def("BP.FireAnimTrigger", "Fire Anim Trigger", "Animation", 180.0f,
+				[](Node& n) { n.Inputs = { FlowIn(), Target(), Str("Name", "jump") }; n.Outputs = { FlowOut() }; },
+				[animatorOf](Exec& x, const Node& n, const std::string&) {
+					if (AnimatorComponent* a = animatorOf(x.E(n))) a->SetParameter(x.S(n, "Name"), 1.0f);
+					x.Then(n);
+				}).Description = "Stays set until a transition uses it";
+			def("BP.GetAnimParameter", "Get Anim Parameter", "Animation", 180.0f,
+				[](Node& n) { n.Inputs = { Target(), Str("Name", "speed") }; n.Outputs = { P("Value", PinType::Float) }; },
+				[animatorOf](Exec& x, const Node& n, const std::string&) {
+					AnimatorComponent* a = animatorOf(x.E(n));
+					x.SetF(n, "Value", a ? a->GetParameter(x.S(n, "Name")) : 0.0f);
+				});
+			def("BP.GetAnimState", "Get Anim State", "Animation", 170.0f,
+				[](Node& n) { n.Inputs = { Target(), P("Layer", PinType::Int) }; n.Outputs = { P("State", PinType::String), P("Blending", PinType::Bool) }; },
+				[animatorOf](Exec& x, const Node& n, const std::string&) {
+					AnimatorComponent* a = animatorOf(x.E(n));
+					const int layer = x.I(n, "Layer");
+					const bool has = a && a->GraphRun.Instance;
+					x.SetS(n, "State", has ? a->GraphRun.Instance->CurrentStateName(layer) : std::string());
+					x.SetB(n, "Blending", has && a->GraphRun.Instance->InTransition(layer));
+				});
+			def("BP.AnimEvent", "Anim Event", "Animation", 160.0f,
+				[](Node& n) { n.Inputs = { Target(), Str("Name", "footstep") }; n.Outputs = { P("Fired", PinType::Bool) }; },
+				[animatorOf](Exec& x, const Node& n, const std::string&) {
+					AnimatorComponent* a = animatorOf(x.E(n));
+					x.SetB(n, "Fired", a && a->HasEvent(x.S(n, "Name")));
+				}).Description = "True on the frame a notify of the playing state fires";
+
 			// Rig: custom properties feed its drivers (an IK/FK switch, a facial slider...)
 			auto rigOf = [](Entity e) -> RigComponent* { return e && e.HasComponent<RigComponent>() ? &e.GetComponent<RigComponent>() : nullptr; };
 			def("BP.SetRigProperty", "Set Rig Property", "Animation", 180.0f,
