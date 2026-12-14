@@ -156,6 +156,7 @@ namespace Lunex::VulkanScene {
 				d.Entity = static_cast<int>(e);
 				d.Skinned = hasBones && mesh->IsSkinned() && g->Bones.Handle;
 				d.BoneOffset = boneOffset;
+				d.BoneCount = d.Skinned ? boneCount : 0;
 				glm::vec3 mn, mx;
 				Mesh::TransformAABB(world, mesh->GetAABBMin(), mesh->GetAABBMax(), mn, mx);
 				d.BoundsCenter = (mn + mx) * 0.5f;

@@ -29,7 +29,14 @@ void main() {
 #ifdef SKINNED
 	mat4 skin = aWeights.x * B[P.BoneOffset + aBones.x] + aWeights.y * B[P.BoneOffset + aBones.y] +
 	            aWeights.z * B[P.BoneOffset + aBones.z] + aWeights.w * B[P.BoneOffset + aBones.w];
-	if (aWeights.x + aWeights.y + aWeights.z + aWeights.w > 0.0) { model = model * skin; prevModel = prevModel * skin; }
+	if (aWeights.x + aWeights.y + aWeights.z + aWeights.w > 0.0) {
+		mat4 prevSkin = skin;   // last frame's pose: the motion of the animation itself
+		if (P.PrevBones >= 0)
+			prevSkin = aWeights.x * B[P.PrevBones + aBones.x] + aWeights.y * B[P.PrevBones + aBones.y] +
+			           aWeights.z * B[P.PrevBones + aBones.z] + aWeights.w * B[P.PrevBones + aBones.w];
+		model = model * skin;
+		prevModel = prevModel * prevSkin;
+	}
 #endif
 	vec4 world = model * vec4(aPos, 1.0);
 	mat3 nm = transpose(inverse(mat3(model)));

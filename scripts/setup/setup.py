@@ -3,7 +3,7 @@
  1. Tools: Git, Visual Studio 2022 with C++, CMake, Vulkan SDK (installed when missing)
  2. Libraries: the submodules of vendor/ at their pinned commits, and the engine's patches on them
  3. Assimp built with CMake
- 4. NVIDIA DLSS SDK (optional: the engine builds without it)
+ 4. NVIDIA DLSS SDK and NVIDIA Streamline / DLSS Frame Generation (optional: the engine builds without them)
  5. The Visual Studio solution (premake)
  6. A first build of the editor"""
 import argparse
@@ -54,6 +54,13 @@ def main():
         else:
             import DLSS
             DLSS.CheckDLSSSDK()
+
+        console.step("NVIDIA Streamline: DLSS Frame Generation (opcional)")
+        if args.no_dlss:
+            console.info("omitido (--no-dlss): el motor compila sin Frame Generation")
+        else:
+            import Streamline
+            Streamline.CheckStreamlineSDK()
 
         console.step("Solucion de Visual Studio")
         project.generate()

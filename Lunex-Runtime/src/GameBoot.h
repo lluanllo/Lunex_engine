@@ -16,6 +16,7 @@
  *   --pathtracer / --rasterizer the engine that draws, instead of the project's
  *   --fullscreen                start in full screen (F11 switches)
  *   --opengl                    OpenGL instead of Vulkan
+ *   --frame-generation / --no-frame-generation   DLSS Frame Generation, instead of the project's
  *   --frames <n> --screenshot <file.png>   automated runs: a picture of the window
  *                               after n frames, then quit
  */
@@ -36,6 +37,7 @@ namespace Lunex {
 		bool Fullscreen = false;
 		uint32_t QuitAfterFrames = 0;     // 0: runs until the game quits
 		std::filesystem::path Screenshot;
+		int FrameGeneration = 0;          // the project's PostProcessPreferences.FrameGeneration (0 off, 1 on, 2 the game turns it on)
 
 		// Finds and unpacks the game; changes the working folder to the engine assets
 		static bool Prepare(const ApplicationCommandLineArgs& args, GameBoot& boot, std::string& error);
@@ -44,6 +46,9 @@ namespace Lunex {
 		static ApplicationCommandLineArgs GraphicsArgs(const ApplicationCommandLineArgs& args);
 
 		static void ShowError(const std::string& message);
+
+	private:
+		static bool PrepareGame(const ApplicationCommandLineArgs& args, GameBoot& boot, std::string& error);
 	};
 
 }

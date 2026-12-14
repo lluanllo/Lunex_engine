@@ -112,6 +112,22 @@ namespace Lunex::Blueprint::Detail {
 			SettingValue v;
 			x.SetB(n, "Path Tracer", GameSettings::Get("Render.Engine", v) && v.Text == "PathTracer");
 		});
+
+		// ================ DLSS FRAME GENERATION ================
+		action("BP.SetFrameGeneration", "Set Frame Generation", "Settings", 190.0f, { P("On", PinType::Bool, glm::vec4(1.0f)) }, {}, [](Exec& x, const Node& n) {
+			SettingValue v;
+			v.Count = 1;
+			v.Numbers[0] = x.B(n, "On") ? 1.0f : 2.0f;
+			GameSettings::Set("PostProcessPreferences.FrameGeneration", v);
+		}).Description = "DLSS Frame Generation on or off while playing (compiled games on NVIDIA RTX 40 or newer, when the project allows it)";
+		pure("BP.FrameGeneration", "Frame Generation", "Settings", 170.0f, {}, { P("Available", PinType::Bool), P("On", PinType::Bool), P("Presented FPS", PinType::Float) },
+			[](Exec& x, const Node& n) {
+			SettingValue available, mode, fps;
+			const bool can = GameSettings::Get("Render.FrameGenerationAvailable", available) && available.Numbers[0] > 0.5f;
+			x.SetB(n, "Available", can);
+			x.SetB(n, "On", can && GameSettings::Get("PostProcessPreferences.FrameGeneration", mode) && static_cast<int>(mode.Numbers[0]) == 1);
+			x.SetF(n, "Presented FPS", GameSettings::Get("Render.PresentedFps", fps) ? fps.Numbers[0] : 0.0f);
+		});
 	}
 
 }

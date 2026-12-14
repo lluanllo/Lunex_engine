@@ -24,8 +24,10 @@ namespace Lunex::VulkanScene {
 		int Material = 0;
 		int Entity = -1;
 		int BoneOffset = 0;
+		uint32_t BoneCount = 0;
 		bool Skinned = false;
 		int PrevModel = -1;                     // last frame's model in the bones buffer (-1 = did not move)
+		int PrevBones = -1;                     // last frame's skinning matrices in it (-1 = same pose)
 		bool TrackMotion = true;                // false: no motion vectors (mesh particles: no identity across frames)
 		VkDescriptorSet Textures = VK_NULL_HANDLE;
 		VkPipeline Pipeline = VK_NULL_HANDLE;   // graph material pipeline (null = classic)

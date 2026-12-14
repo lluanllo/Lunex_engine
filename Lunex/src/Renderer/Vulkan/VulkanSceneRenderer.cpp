@@ -172,6 +172,7 @@ namespace Lunex {
 			if (mainView) CopyPathTracerStatistics(tracer.GetStatistics(), stats);
 			traced = { tracer.GetColor(view.ViewID), tracer.GetAux(view.ViewID), tracer.GetTracedSize(view.ViewID) };
 		}
+		vt.PathTraced = tracedView;
 		if (tracedView) Passes::PresentTraced(pc, traced);
 		else Passes::GBuffer(pc, data, pathTrace);
 		timer.Mark(cmd, RasterPass::Scene);
@@ -253,6 +254,18 @@ namespace Lunex {
 		if (!vt.Output || !dst || !dst->GetImage()) return false;
 		CopyImage(ctx.GetCommandBuffer(), *vt.Output, *dst, std::min(v.Width, target.GetWidth()), std::min(v.Height, target.GetHeight()));
 		return true;
+	}
+
+	VulkanSceneRenderer::FrameImages VulkanSceneRenderer::GetFrameImages(uint32_t viewID) const {
+		FrameImages images;
+		if (viewID >= kMaxViews) return images;
+		const ViewTargets& vt = Resources().Views[viewID];
+		if (!vt.Output || !vt.Depth || !vt.Velocity) return images;
+		images.Color = vt.Output.get();
+		images.Depth = vt.Depth.get();
+		images.Motion = vt.Velocity.get();
+		images.PathTraced = vt.PathTraced;
+		return images;
 	}
 
 	Ref<Texture2D> VulkanSceneRenderer::SnapshotOutput(uint32_t viewID) {

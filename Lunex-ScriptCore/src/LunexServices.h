@@ -485,6 +485,14 @@ namespace Lunex {
 		bool UseRasterizer()  { return SetRenderEngine("Rasterizer"); }
 		bool IsPathTracing() const { return GetRenderEngine() == "PathTracer"; }
 
+		// DLSS Frame Generation (compiled games, NVIDIA RTX 40 or newer): an AI frame between every two
+		// rendered ones. The project has to allow it (Project Settings > Anti-Aliasing > Frame Generation)
+		bool SetFrameGeneration(bool on) { return SetInt("PostProcessPreferences.FrameGeneration", on ? 1 : 2); }
+		bool IsFrameGenerationAvailable() const { return GetBool("Render.FrameGenerationAvailable"); }
+		bool IsFrameGenerationOn() const { return IsFrameGenerationAvailable() && GetInt("PostProcessPreferences.FrameGeneration") == 1; }
+		// Frames on screen per second (rendered + generated)
+		float GetPresentedFps() const { return GetFloat("Render.PresentedFps"); }
+
 	private:
 		const SettingsService* m_T;
 	};

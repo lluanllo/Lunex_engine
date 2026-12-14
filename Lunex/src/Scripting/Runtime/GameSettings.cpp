@@ -1,6 +1,7 @@
 #include "stpch.h"
 #include "GameSettings.h"
 #include "Renderer/Pipeline/RenderPipeline.h"
+#include "RHI/Vulkan/Streamline/FrameGeneration.h"
 
 #include <map>
 
@@ -39,6 +40,14 @@ namespace Lunex::GameSettings {
 
 	bool Get(const std::string& path, SettingValue& out) {
 		if (path == kRenderEngine) { out = RenderEngineValue(); return true; }
+		// DLSS Frame Generation: can this game use it here, and the frames it shows per second
+		if (path == "Render.FrameGenerationAvailable" || path == "Render.PresentedFps") {
+			out = {};
+			out.Count = 1;
+			out.Numbers[0] = path == "Render.PresentedFps" ? RHI::Vk::FrameGeneration::GetPresentedFps()
+				: (RHI::Vk::FrameGeneration::IsAvailable() ? 1.0f : 0.0f);
+			return true;
+		}
 		return SettingsAccess::Get(path, out);
 	}
 
