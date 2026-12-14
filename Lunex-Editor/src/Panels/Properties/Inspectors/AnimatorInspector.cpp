@@ -16,6 +16,7 @@
 #include "Assets/Materials/MaterialRegistry.h"
 #include "Assets/Animation/AnimationAsset.h"
 #include "Assets/Animation/ActionAsset.h"
+#include "Assets/Animation/AnimGraphAsset.h"
 #include "Scene/Systems/AnimatorClips.h"
 #include "Assets/Mesh/MeshAsset.h"
 #include "Project/ProjectManager.h"
@@ -139,6 +140,65 @@ namespace Lunex::Inspectors {
 			}
 			if (ButtonBlock("Edit Animation", ButtonVariant::Primary)) {
 				AnimationEditorPanel::OpenFor(entity);
+			}
+			ComponentDrawer::EndIndent();
+
+			// ---- Animation graph ----
+			ComponentDrawer::DrawSectionHeader("", "Graph");
+			ComponentDrawer::BeginIndent();
+			if (component.Graph.empty()) {
+				TextWrapped("No graph: the clip above plays. A graph (.luanimgraph) picks and blends clips with state machines driven by parameters.", TextVariant::Muted);
+				if (Button("Create Graph From Clips", ButtonVariant::Default, ButtonSize::Small)) {
+					std::vector<std::string> clipNames;
+					for (int i = 0; i < AnimatorClips::Count(*model, component); i++) clipNames.push_back(AnimatorClips::Resolve(*model, component, i).Name);
+					const std::string stem = entity.GetComponent<MeshComponent>().FilePath.empty() ? std::string("Character")
+						: std::filesystem::path(entity.GetComponent<MeshComponent>().FilePath).stem().string();
+					const auto dir = Project::GetActiveAssetDirectory().empty() ? std::filesystem::path("Animations") : Project::GetActiveAssetDirectory() / "Animations";
+					auto file = dir / (stem + ".luanimgraph");
+					for (int n = 2; std::filesystem::exists(file); n++) file = dir / (stem + "_" + std::to_string(n) + ".luanimgraph");
+					AnimGraphAsset asset(file.stem().string());
+					asset.Set(AnimGraphAsset::FromClips(clipNames));
+					if (asset.SaveToFile(file)) component.Graph = StoredAssetPath(file);
+				}
+			}
+			else {
+				Text("Graph: %s", component.Graph.c_str());
+				ImGui::SameLine();
+				if (ImGui::SmallButton("Unlink")) { component.Graph.clear(); component.GraphRun = {}; }
+				const auto& run = component.GraphRun;
+				if (run.Instance && run.Instance->Graph()) {
+					const auto& g = *run.Instance->Graph();
+					for (const auto& e : run.Instance->Errors()) TextWrapped(e.c_str(), TextVariant::Muted);
+					for (size_t l = 0; l < g.Layers.size(); l++) {
+						const auto& rt = run.Instance->Layers()[l];
+						Text("%s: %s%s  (%.2f s)", g.Layers[l].Name.c_str(), run.Instance->CurrentStateName(int(l)).c_str(),
+							rt.Transition >= 0 ? "  (blending)" : "", rt.Seconds);
+					}
+					// Parameters: what scripts and blueprints set, here to try the graph by hand
+					for (const auto& p : g.Parameters) {
+						ImGui::PushID(p.Name.c_str());
+						float v = run.Instance->Get(p.Name);
+						switch (p.Type) {
+							case Anim::ParamType::Float: if (PropertyFloat(p.Name.c_str(), v, 0.01f)) component.SetParameter(p.Name, v); break;
+							case Anim::ParamType::Int: { int i = int(v); if (PropertyInt(p.Name.c_str(), i)) component.SetParameter(p.Name, float(i)); break; }
+							case Anim::ParamType::Bool: { bool b = v != 0.0f; if (PropertyCheckbox(p.Name.c_str(), b)) component.SetParameter(p.Name, b ? 1.0f : 0.0f); break; }
+							case Anim::ParamType::Trigger:
+								if (Button((std::string("Fire ") + p.Name).c_str(), ButtonVariant::Default, ButtonSize::Small)) component.SetParameter(p.Name, 1.0f);
+								if (v != 0.0f) { ImGui::SameLine(); ImGui::TextDisabled("(set)"); }
+								break;
+						}
+						ImGui::PopID();
+					}
+				}
+				else TextWrapped("The graph runs when the Animator plays (Play, or Preview In Editor).", TextVariant::Muted);
+			}
+			ImGui::Button("Drop a .luanimgraph here", ImVec2(-1.0f, 0.0f));
+			if (ImGui::BeginDragDropTarget()) {
+				if (const ImGuiPayload* payload = ImGui::AcceptDragDropPayload("CONTENT_BROWSER_ITEM")) {
+					const auto* data = static_cast<const ContentBrowserPayload*>(payload->Data);
+					if (std::string(data->Extension) == ".luanimgraph") { component.Graph = StoredAssetPath(data->FilePath); component.GraphRun = {}; }
+				}
+				ImGui::EndDragDropTarget();
 			}
 			ComponentDrawer::EndIndent();
 

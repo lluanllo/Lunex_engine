@@ -98,6 +98,7 @@ namespace Lunex::ComponentSerializers::Entries {
 				out << YAML::Key << "PlayOnStart" << YAML::Value << c.PlayOnStart;
 				out << YAML::Key << "PreviewInEditor" << YAML::Value << c.PreviewInEditor;
 				out << YAML::Key << "BlendDuration" << YAML::Value << c.BlendDuration;
+				if (!c.Graph.empty()) out << YAML::Key << "Graph" << YAML::Value << c.Graph;
 				if (!c.AnimationAssets.empty()) {
 					out << YAML::Key << "AnimationAssets" << YAML::Value << YAML::BeginSeq;
 					for (const auto& asset : c.AnimationAssets) out << asset;
@@ -126,6 +127,7 @@ namespace Lunex::ComponentSerializers::Entries {
 				Read(node, "PlayOnStart", c.PlayOnStart, kName);
 				Read(node, "PreviewInEditor", c.PreviewInEditor, kName);
 				Read(node, "BlendDuration", c.BlendDuration, kName);
+				Read(node, "Graph", c.Graph, kName);
 				if (auto assets = node["AnimationAssets"]; assets && assets.IsSequence())
 					for (auto asset : assets) c.AnimationAssets.push_back(asset.as<std::string>());
 				if (auto chains = node["IKChains"]; chains && chains.IsSequence()) {

@@ -110,6 +110,18 @@ namespace Lunex {
 		bool  (*GetRootPosition)(void* entity, float* xyz);                     // its hips in the world, once it has bodies
 	};
 
+	// "Lunex.Animators": the Animator and its animation graph
+	struct AnimatorService {
+		uint32_t Size;
+		bool  (*Has)(void* entity);
+		void  (*SetParameter)(void* entity, const char* name, float value);   // floats, ints, bools (0/1), triggers (1 sets)
+		float (*GetParameter)(void* entity, const char* name);
+		int   (*GetState)(void* entity, int layer, char* out, int outSize);   // full length, -1: no graph
+		bool  (*InTransition)(void* entity, int layer);
+		bool  (*HasEvent)(void* entity, const char* name);                    // a notify fired this frame
+		float (*GetStateTime)(void* entity, int layer);                        // seconds in the current state
+	};
+
 	// "Lunex.Rigs": the Rig component (custom properties drive its drivers and constraints)
 	struct RigService {
 		uint32_t Size;
@@ -309,6 +321,35 @@ namespace Lunex {
 
 	private:
 		const RagdollService* m_T;
+		void* m_E;
+	};
+
+	// animator.SetFloat("speed", v), animator.SetTrigger("jump"), animator.GetState() == "Run"...
+	class AnimatorAPI {
+	public:
+		AnimatorAPI(const AnimatorService* table = nullptr, void* entity = nullptr) : m_T(table), m_E(entity) {}
+
+		bool Exists() const { return m_T && m_T->Has(m_E); }
+		// Parameters of the animation graph (the transitions test them)
+		void SetFloat(const char* name, float value) { if (m_T) m_T->SetParameter(m_E, name, value); }
+		void SetInt(const char* name, int value)     { if (m_T) m_T->SetParameter(m_E, name, float(value)); }
+		void SetBool(const char* name, bool value)   { if (m_T) m_T->SetParameter(m_E, name, value ? 1.0f : 0.0f); }
+		void SetTrigger(const char* name)            { if (m_T) m_T->SetParameter(m_E, name, 1.0f); }   // stays set until a transition uses it
+		void ResetTrigger(const char* name)          { if (m_T) m_T->SetParameter(m_E, name, 0.0f); }
+		float GetFloat(const char* name) const       { return m_T ? m_T->GetParameter(m_E, name) : 0.0f; }
+		int GetInt(const char* name) const           { return int(GetFloat(name)); }
+		bool GetBool(const char* name) const         { return GetFloat(name) != 0.0f; }
+		// The current state of a layer, and whether it is blending into it
+		std::string GetState(int layer = 0) const {
+			return m_T ? ServiceText::Read([&](char* b, int n) { return m_T->GetState(m_E, layer, b, n); }) : std::string();
+		}
+		bool InTransition(int layer = 0) const       { return m_T && m_T->InTransition(m_E, layer); }
+		float GetStateTime(int layer = 0) const      { return m_T ? m_T->GetStateTime(m_E, layer) : 0.0f; }
+		// A notify of the playing state fired this frame (footsteps, hit frames...)
+		bool HasEvent(const char* name) const        { return m_T && m_T->HasEvent(m_E, name); }
+
+	private:
+		const AnimatorService* m_T;
 		void* m_E;
 	};
 

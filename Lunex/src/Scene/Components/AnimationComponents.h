@@ -10,6 +10,8 @@
 #include "Animation/Rig/RigInstance.h"
 #include "Animation/Rig/SkeletonRig.h"
 #include "Animation/Rig/RigSetup.h"
+#include "Animation/Graph/AnimGraph.h"
+#include <unordered_map>
 #include <memory>
 #include <glm/glm.hpp>
 #include <string>
@@ -41,6 +43,10 @@ namespace Lunex {
 		// listed after the model's own clips: ClipIndex >= modelClipCount selects one.
 		std::vector<std::string> AnimationAssets;
 
+		// Animation graph (.luanimgraph): when set, its state machines choose and blend the clips
+		// (by clip name, or by asset path) instead of ClipIndex
+		std::string Graph;
+
 		// Runtime IK: after sampling, each chain bends so EndBone reaches the target entity
 		struct IKChain {
 			std::string EndBone;        // e.g. "mixamorig:LeftHand"
@@ -65,6 +71,35 @@ namespace Lunex {
 		std::vector<NodeTRS> Pose;             // local pose of this frame (a ragdoll may replace it)
 		std::vector<glm::mat4> BoneMatrices;   // skinning palette for this frame
 		std::vector<glm::mat4> NodeTransforms; // model-space node transforms (skeleton view)
+
+		// Graph runtime (not serialized; a copied component starts its own)
+		struct GraphRuntime {
+			std::shared_ptr<Anim::AnimGraphInstance> Instance;
+			std::shared_ptr<Anim::MotionSource> Source;
+			uint64_t Version = 0;
+			const void* ModelPtr = nullptr;
+			GraphRuntime() = default;
+			GraphRuntime(const GraphRuntime&) {}
+			GraphRuntime& operator=(const GraphRuntime&) { Instance.reset(); Source.reset(); Version = 0; ModelPtr = nullptr; return *this; }
+		} GraphRun;
+		std::unordered_map<std::string, float> PendingValues;   // set before the graph was running
+		std::vector<std::string> Events;                         // notifies of this frame
+
+		// Graph parameters (scripts and blueprints drive the graph through these)
+		void SetParameter(const std::string& name, float value) {
+			if (GraphRun.Instance && GraphRun.Instance->SetFloat(name, value)) return;
+			PendingValues[name] = value;
+		}
+		float GetParameter(const std::string& name) const {
+			const auto& inst = GraphRun.Instance;
+			if (inst && inst->Graph() && inst->Graph()->FindParameter(name) >= 0) return inst->Get(name);
+			auto it = PendingValues.find(name);
+			return it != PendingValues.end() ? it->second : 0.0f;
+		}
+		bool HasEvent(const std::string& name) const {
+			for (const auto& e : Events) if (e == name) return true;
+			return false;
+		}
 
 		// Start a clip from the beginning (crossfades from the current one if it was playing)
 		void Play(int clip = -1) {
