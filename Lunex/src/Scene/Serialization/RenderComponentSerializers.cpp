@@ -4,6 +4,7 @@
 
 #include "Scene/Components.h"
 #include "Terrain/HeightfieldCodec.h"
+#include "Project/Project.h"
 
 #include <filesystem>
 
@@ -159,7 +160,7 @@ namespace Lunex::ComponentSerializers::Entries {
 					const uint64_t id = node["MeshAssetID"].as<uint64_t>();
 					const std::string path = node["MeshAssetPath"].as<std::string>();
 					if (!path.empty()) {
-						if (Ref<MeshAsset> mesh = MeshAsset::LoadFromFile(path)) c.SetMeshAsset(mesh);
+						if (Ref<MeshAsset> mesh = MeshAsset::LoadFromFile(Project::ResolveAssetPath(path))) c.SetMeshAsset(mesh);
 						else {
 							// Kept so it can be loaded later
 							LNX_LOG_WARN("MeshAsset with UUID {0} at path '{1}' not found", id, path);

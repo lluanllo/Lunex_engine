@@ -70,12 +70,9 @@ namespace Lunex {
 			return;
 		}
 
-		m_Directory = path.substr(0, path.find_last_of('/'));
-
-		// Also check for backslash (Windows paths)
-		if (m_Directory == path) {
-			m_Directory = path.substr(0, path.find_last_of('\\'));
-		}
+		// Either separator: an extracted game's paths mix them (its folder with '/', the rest as stored)
+		const size_t slash = path.find_last_of("/\\");
+		m_Directory = slash == std::string::npos ? std::string(".") : path.substr(0, slash);
 
 		PreloadTexturesParallel(scene);
 		BuildSkeleton(scene, options.Transform);   // before meshes: they map bone names -> indices
@@ -111,31 +108,44 @@ namespace Lunex {
 		LNX_LOG_INFO("Model loaded successfully: {0}, Meshes: {1}, Unique Materials: {2}", path, m_Meshes.size(), m_MaterialData.size());
 	}
 
+	// Base color and emission maps hold sRGB colors; the other maps are data
+	static bool IsColorTexture(aiTextureType type) {
+		return type == aiTextureType_BASE_COLOR || type == aiTextureType_DIFFUSE || type == aiTextureType_EMISSIVE;
+	}
+
+	static std::string PreloadKey(const char* name, bool color) {
+		return color ? std::string(name) + "|srgb" : std::string(name);
+	}
+
 	void Model::PreloadTexturesParallel(const aiScene* scene)
 	{
 		// Every map of the model in one go: the library prepares the files in parallel and shares
 		// them with the materials made from this model
 		std::vector<std::string> keys;
 		std::vector<std::string> paths;
+		std::vector<uint8_t> colors;
 		std::unordered_set<std::string> seen;
 		for (uint32_t m = 0; m < scene->mNumMaterials; m++) {
 			aiMaterial* mat = scene->mMaterials[m];
 			for (int t = aiTextureType_NONE + 1; t <= aiTextureType_UNKNOWN; t++) {
 				aiTextureType type = static_cast<aiTextureType>(t);
+				const bool color = IsColorTexture(type);
 				for (uint32_t i = 0; i < mat->GetTextureCount(type); i++) {
 					aiString str;
 					mat->GetTexture(type, i, &str);
-					std::string key = str.C_Str();
-					if (key.empty() || !seen.insert(key).second) continue;
-					std::string path = ResolveTexturePath(key, scene);
+					if (str.length == 0) continue;
+					std::string key = PreloadKey(str.C_Str(), color);
+					if (!seen.insert(key).second) continue;
+					std::string path = ResolveTexturePath(str.C_Str(), scene);
 					if (path.empty()) continue;
 					keys.push_back(std::move(key));
 					paths.push_back(std::move(path));
+					colors.push_back(color ? 1 : 0);
 				}
 			}
 		}
 
-		std::vector<Ref<Texture2D>> textures = TextureLibrary::Load(paths);
+		std::vector<Ref<Texture2D>> textures = TextureLibrary::Load(paths, colors);
 		for (size_t i = 0; i < keys.size(); i++)
 			m_PreloadedTextures[keys[i]] = textures[i];
 	}
@@ -648,10 +658,11 @@ namespace Lunex {
 				}
 
 				MeshTexture texture;
-				auto preloaded = m_PreloadedTextures.find(str.C_Str());
+				const bool color = IsColorTexture(type);
+				auto preloaded = m_PreloadedTextures.find(PreloadKey(str.C_Str(), color));
 				texture.Texture = (preloaded != m_PreloadedTextures.end())
 					? preloaded->second
-					: TextureLibrary::Load(texturePath);
+					: TextureLibrary::Load(texturePath, color);
 				texture.Type = typeName;
 				texture.Path = str.C_Str();
 

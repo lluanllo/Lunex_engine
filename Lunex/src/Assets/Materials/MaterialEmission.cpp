@@ -9,6 +9,8 @@
 #include "Renderer/Vulkan/VulkanSceneRenderer.h"
 #include "Renderer/Texture.h"
 
+#include <glm/gtc/packing.hpp>
+
 #include <glad/glad.h>
 
 #include <algorithm>
@@ -49,11 +51,12 @@ namespace Lunex {
 			return h;
 		}
 
+		uint64_t NextMapID() { static uint64_t s_NextID = 1; return s_NextID++; }
+
 		// The preview template stores pow(c, 1 / 2.2) in 8 bits; the graph writes c = e / (1 + e)
 		Ref<const EmissionMap> Decode(const std::vector<uint8_t>& pixels, uint32_t w, uint32_t h) {
-			static uint64_t s_NextID = 1;
 			auto map = CreateRef<EmissionMap>();
-			map->ID = s_NextID++;
+			map->ID = NextMapID();
 			map->Pixels.resize(static_cast<size_t>(EmissionMap::kSize) * EmissionMap::kSize);
 			for (int y = 0; y < EmissionMap::kSize; y++)
 				for (int x = 0; x < EmissionMap::kSize; x++) {
@@ -71,6 +74,7 @@ namespace Lunex {
 	}
 
 	glm::vec3 EmissionMap::Sample(glm::vec2 uv) const {
+		uv = uv * glm::vec2(UV.x, UV.y) + glm::vec2(UV.z, UV.w);
 		uv -= glm::floor(uv);
 		const int x = std::clamp(static_cast<int>(uv.x * kSize), 0, kSize - 1), y = std::clamp(static_cast<int>(uv.y * kSize), 0, kSize - 1);
 		return Pixels[static_cast<size_t>(y) * kSize + x];
@@ -141,6 +145,73 @@ namespace Lunex {
 				entry->Map = Decode(pixels, EmissionMap::kSize, EmissionMap::kSize);
 			}
 		}
+	}
+
+	Ref<const EmissionMap> MaterialEmission::ImageMap(const std::string& path, const glm::vec3& scale, const glm::vec4& uvTilingOffset) {
+		struct Key {
+			std::string Path; glm::vec3 Scale; glm::vec4 UV;
+			bool operator==(const Key&) const = default;
+		};
+		struct Hash {
+			size_t operator()(const Key& k) const {
+				size_t h = std::hash<std::string>()(k.Path);
+				for (int i = 0; i < 3; i++) h = h * 31 + std::hash<float>()(k.Scale[i]);
+				for (int i = 0; i < 4; i++) h = h * 31 + std::hash<float>()(k.UV[i]);
+				return h;
+			}
+		};
+		// The image of a file once (its maps differ only in color and tiling)
+		static std::unordered_map<std::string, std::shared_ptr<std::vector<glm::vec3>>> s_Images;
+		static std::unordered_map<Key, Ref<const EmissionMap>, Hash> s_Maps;
+		const glm::vec4 uv = (uvTilingOffset.x == 0.0f && uvTilingOffset.y == 0.0f) ? glm::vec4(1.0f, 1.0f, 0.0f, 0.0f) : uvTilingOffset;
+		const Key key{ path, scale, uv };
+		if (auto it = s_Maps.find(key); it != s_Maps.end()) return it->second;
+		if (s_Maps.size() > 256) s_Maps.clear();
+		if (s_Images.size() > 64) s_Images.clear();
+
+		auto& image = s_Images[path];
+		if (!image) {
+			image = std::make_shared<std::vector<glm::vec3>>();
+			// Same rows as the GPU texture (flipped on load: row 0 = v 0); 8 bit colors as the shader reads them
+			const Texture2D::DecodedImage d = Texture2D::DecodeFromFile(path);
+			if (d.IsValid()) {
+				constexpr int n = EmissionMap::kSize;
+				image->assign(static_cast<size_t>(n) * n, glm::vec3(0.0f));
+				std::vector<int> count(static_cast<size_t>(n) * n, 0);
+				const int step = std::max(1, std::min(d.Width, d.Height) / (n * 4));
+				for (int y = 0; y < d.Height; y += step)
+					for (int x = 0; x < d.Width; x += step) {
+						const size_t at = static_cast<size_t>(y) * d.Width + x;
+						glm::vec3 c;
+						if (d.HighDynamicRange) {
+							const uint16_t* p = reinterpret_cast<const uint16_t*>(d.Pixels.data()) + at * 4;
+							c = glm::vec3(glm::unpackHalf1x16(p[0]), glm::unpackHalf1x16(p[1]), glm::unpackHalf1x16(p[2]));
+						}
+						else {
+							const uint8_t* p = d.Pixels.data() + at * d.Channels;
+							c = d.Channels >= 3 ? glm::vec3(p[0], p[1], p[2]) / 255.0f : glm::vec3(p[0] / 255.0f);
+							c = glm::pow(c, glm::vec3(2.2f));
+						}
+						const size_t cell = static_cast<size_t>(y * n / d.Height) * n + static_cast<size_t>(x * n / d.Width);
+						(*image)[cell] += c;
+						count[cell]++;
+					}
+				for (size_t i = 0; i < image->size(); i++) if (count[i]) (*image)[i] /= static_cast<float>(count[i]);
+			}
+		}
+		Ref<const EmissionMap> result;
+		if (!image->empty()) {
+			auto map = CreateRef<EmissionMap>();
+			map->ID = NextMapID();
+			map->UV = uv;
+			map->Pixels.resize(image->size());
+			for (size_t i = 0; i < image->size(); i++) {
+				map->Pixels[i] = (*image)[i] * scale;
+				if (map->Pixels[i].x + map->Pixels[i].y + map->Pixels[i].z > 0.01f) map->Black = false;
+			}
+			result = map;
+		}
+		return s_Maps[key] = result;
 	}
 
 	// ============================================================================

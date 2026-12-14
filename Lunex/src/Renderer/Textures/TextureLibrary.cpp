@@ -45,9 +45,9 @@ namespace Lunex::TextureLibrary {
 			return Project::GetActiveProjectDirectory() / "Cache" / "Textures";
 		}
 
-		Prepared Prepare(const std::string& path, const std::filesystem::path& cacheDirectory) {
+		Prepared Prepare(const std::string& path, bool color, const std::filesystem::path& cacheDirectory) {
 			Prepared result;
-			if (!cacheDirectory.empty() && TextureDiskCache::Read(cacheDirectory, path, result.Encoded)) {
+			if (!cacheDirectory.empty() && TextureDiskCache::Read(cacheDirectory, path, color, result.Encoded)) {
 				result.FromCache = true;
 				return result;
 			}
@@ -57,9 +57,9 @@ namespace Lunex::TextureLibrary {
 				result.Decoded = std::move(image);
 				return result;
 			}
-			result.Encoded = BlockCompression::Encode(image.Pixels.data(), image.Width, image.Height, image.Channels);
+			result.Encoded = BlockCompression::Encode(image.Pixels.data(), image.Width, image.Height, image.Channels, color);
 			if (!cacheDirectory.empty() && result.Encoded.IsValid())
-				TextureDiskCache::Write(cacheDirectory, path, result.Encoded);
+				TextureDiskCache::Write(cacheDirectory, path, color, result.Encoded);
 			return result;
 		}
 
@@ -72,24 +72,30 @@ namespace Lunex::TextureLibrary {
 
 	}
 
-	Ref<Texture2D> Load(const std::string& path) {
-		return Load(std::vector<std::string>{ path }).front();
+	Ref<Texture2D> Load(const std::string& path, bool color) {
+		return Load(std::vector<std::string>{ path }, color).front();
 	}
 
-	std::vector<Ref<Texture2D>> Load(const std::vector<std::string>& paths) {
+	std::vector<Ref<Texture2D>> Load(const std::vector<std::string>& paths, bool color) {
+		return Load(paths, std::vector<uint8_t>(paths.size(), color ? 1 : 0));
+	}
+
+	std::vector<Ref<Texture2D>> Load(const std::vector<std::string>& paths, const std::vector<uint8_t>& colors) {
 		std::vector<Ref<Texture2D>> result(paths.size());
 		auto& loaded = Loaded();
+		auto isColor = [&](size_t i) { return i < colors.size() && colors[i] != 0; };
 
-		// Files without a live texture, each once
-		std::vector<std::string> missing;
+		// Files without a live texture, each once (per encoding)
+		struct Missing { std::string Path, Key; bool Color; };
+		std::vector<Missing> missing;
 		std::unordered_map<std::string, std::vector<size_t>> waiting;
 		for (size_t i = 0; i < paths.size(); i++) {
 			if (paths[i].empty()) { result[i] = CreateRef<Texture2D>(); continue; }
-			const std::string key = KeyOf(paths[i]);
+			const std::string key = KeyOf(paths[i]) + (isColor(i) ? "|srgb" : "");
 			if (auto it = loaded.find(key); it != loaded.end())
 				if (Ref<Texture2D> texture = it->second.lock()) { result[i] = texture; continue; }
 			auto& indices = waiting[key];
-			if (indices.empty()) missing.push_back(paths[i]);
+			if (indices.empty()) missing.push_back({ paths[i], key, isColor(i) });
 			indices.push_back(i);
 		}
 		if (missing.empty()) return result;
@@ -105,17 +111,17 @@ namespace Lunex::TextureLibrary {
 			std::vector<Prepared> prepared(count);
 			if (parallel) {
 				auto counter = JobSystem::Get().ParallelFor(0, static_cast<uint32_t>(count),
-					[&](uint32_t i) { prepared[i] = Prepare(missing[first + i], cacheDirectory); }, 1);
+					[&](uint32_t i) { prepared[i] = Prepare(missing[first + i].Path, missing[first + i].Color, cacheDirectory); }, 1);
 				JobSystem::Get().Wait(counter);
 			}
 			else {
-				for (size_t i = 0; i < count; i++) prepared[i] = Prepare(missing[first + i], cacheDirectory);
+				for (size_t i = 0; i < count; i++) prepared[i] = Prepare(missing[first + i].Path, missing[first + i].Color, cacheDirectory);
 			}
 			for (size_t i = 0; i < count; i++) {
-				const std::string& path = missing[first + i];
+				const std::string& path = missing[first + i].Path;
 				Ref<Texture2D> texture = Upload(path, prepared[i]);
 				fromCache += prepared[i].FromCache ? 1 : 0;
-				const std::string key = KeyOf(path);
+				const std::string& key = missing[first + i].Key;
 				if (texture->IsLoaded()) { loaded[key] = texture; uploaded++; }
 				for (size_t index : waiting[key]) result[index] = texture;
 			}

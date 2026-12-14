@@ -74,7 +74,7 @@ namespace Lunex::PathTrace {
 			info.maxPipelineRayRecursionDepth = 1;
 			info.pLibraryInterface = &interface_;
 			info.layout = layout;
-			if (Ext.CreatePipelines(dev, VK_NULL_HANDLE, VK_NULL_HANDLE, 1, &info, nullptr, &base) != VK_SUCCESS) base = VK_NULL_HANDLE;
+			if (Ext.CreatePipelines(dev, VK_NULL_HANDLE, PipelineCache(), 1, &info, nullptr, &base) != VK_SUCCESS) base = VK_NULL_HANDLE;
 		}
 		for (VkShaderModule mod : mods) if (mod) vkDestroyShaderModule(dev, mod, nullptr);
 		return base;
@@ -119,7 +119,7 @@ namespace Lunex::PathTrace {
 			info.maxPipelineRayRecursionDepth = 1;
 			info.pLibraryInterface = &interface_;
 			info.layout = layout;
-			if (Ext.CreatePipelines(dev, VK_NULL_HANDLE, VK_NULL_HANDLE, 1, &info, nullptr, &pipeline) != VK_SUCCESS) pipeline = VK_NULL_HANDLE;
+			if (Ext.CreatePipelines(dev, VK_NULL_HANDLE, PipelineCache(), 1, &info, nullptr, &pipeline) != VK_SUCCESS) pipeline = VK_NULL_HANDLE;
 		}
 		for (auto& s : stages) vkDestroyShaderModule(dev, s.module, nullptr);
 		return pipeline;
@@ -137,7 +137,7 @@ namespace Lunex::PathTrace {
 		info.pLibraryInterface = &interface_;
 		info.layout = layout;
 		VkPipeline pipeline = VK_NULL_HANDLE;
-		if (Ext.CreatePipelines(VulkanContext::Get().GetDevice(), VK_NULL_HANDLE, VK_NULL_HANDLE, 1, &info, nullptr, &pipeline) != VK_SUCCESS) return VK_NULL_HANDLE;
+		if (Ext.CreatePipelines(VulkanContext::Get().GetDevice(), VK_NULL_HANDLE, PipelineCache(), 1, &info, nullptr, &pipeline) != VK_SUCCESS) return VK_NULL_HANDLE;
 		return pipeline;
 	}
 

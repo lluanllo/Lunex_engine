@@ -330,12 +330,12 @@ out << YAML::EndMap;
 		// Textures
 		auto texturesNode = data["Textures"];
 		if (texturesNode) {
-			material->DeserializeTexture(texturesNode, "Albedo", material->m_AlbedoMap, material->m_AlbedoPath);
+			material->DeserializeTexture(texturesNode, "Albedo", material->m_AlbedoMap, material->m_AlbedoPath, true);
 			material->DeserializeTexture(texturesNode, "Normal", material->m_NormalMap, material->m_NormalPath);
 			material->DeserializeTexture(texturesNode, "Metallic", material->m_MetallicMap, material->m_MetallicPath);
 			material->DeserializeTexture(texturesNode, "Roughness", material->m_RoughnessMap, material->m_RoughnessPath);
 			material->DeserializeTexture(texturesNode, "Specular", material->m_SpecularMap, material->m_SpecularPath);
-			material->DeserializeTexture(texturesNode, "Emission", material->m_EmissionMap, material->m_EmissionPath);
+			material->DeserializeTexture(texturesNode, "Emission", material->m_EmissionMap, material->m_EmissionPath, true);
 			material->DeserializeTexture(texturesNode, "AO", material->m_AOMap, material->m_AOPath);
 		}
 
@@ -539,11 +539,11 @@ out << YAML::EndMap;
 	}
 
 	void MaterialAsset::DeserializeTexture(const YAML::Node& node, const std::string& key,
-										   Ref<Texture2D>& texture, std::string& path) {
+										   Ref<Texture2D>& texture, std::string& path, bool color) {
 		if (node[key]) {
 			path = node[key].as<std::string>();
 			if (!path.empty() && std::filesystem::exists(path)) {
-				texture = TextureLibrary::Load(path);
+				texture = TextureLibrary::Load(path, color);
 				if (!texture || !texture->IsLoaded()) {
 					LNX_LOG_WARN("Failed to load texture: {0}", path);
 					texture = nullptr;

@@ -17,6 +17,7 @@ namespace Lunex::VulkanScene {
 		uint32_t Width = 0, Height = 0;   // of the scene
 		bool Dlss = false;
 		RHI::Vk::Ngx::DlssQuality Quality = RHI::Vk::Ngx::DlssQuality::Quality;
+		int Model = 0;                    // PostProcessConfig::DlssModel
 		uint32_t JitterPhases = 8;        // frames of the sub-pixel pattern (more when upscaling)
 	};
 

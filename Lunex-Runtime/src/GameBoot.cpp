@@ -7,6 +7,8 @@
 #include <yaml-cpp/yaml.h>
 
 #include <cstdlib>
+#include <cwchar>
+#include <memory>
 #include <vector>
 
 #ifndef NOMINMAX
@@ -17,6 +19,56 @@
 namespace Lunex {
 
 	namespace fs = std::filesystem;
+
+	namespace {
+		std::wstring Wide(const std::string& utf8) {
+			if (utf8.empty()) return {};
+			const int n = MultiByteToWideChar(CP_UTF8, 0, utf8.data(), static_cast<int>(utf8.size()), nullptr, 0);
+			std::wstring wide(static_cast<size_t>(std::max(n, 0)), L'\0');
+			if (n > 0) MultiByteToWideChar(CP_UTF8, 0, utf8.data(), static_cast<int>(utf8.size()), wide.data(), n);
+			return wide;
+		}
+
+		// Small window while the first start (or a new build) unpacks the game, before the game's own window
+		// exists: without it a big game looks like it never opened
+		class UnpackWindow {
+		public:
+			explicit UnpackWindow(const std::string& game) : m_Game(Wide(game)) {}
+			~UnpackWindow() { if (m_Window) DestroyWindow(m_Window); }
+
+			void Update(float fraction) {
+				if (!m_Window) Open();
+				if (!m_Text) return;
+				wchar_t text[256];
+				std::swprintf(text, 256, L"Preparing %ls...  %d%%", m_Game.c_str(), static_cast<int>(fraction * 100.0f + 0.5f));
+				SetWindowTextW(m_Text, text);
+				MSG msg;
+				while (PeekMessageW(&msg, nullptr, 0, 0, PM_REMOVE)) { TranslateMessage(&msg); DispatchMessageW(&msg); }
+			}
+
+		private:
+			void Open() {
+				WNDCLASSW wc{};
+				wc.lpfnWndProc = DefWindowProcW;
+				wc.hInstance = GetModuleHandleW(nullptr);
+				wc.hCursor = LoadCursorW(nullptr, MAKEINTRESOURCEW(32514));   // IDC_WAIT
+				wc.hbrBackground = reinterpret_cast<HBRUSH>(COLOR_WINDOW + 1);
+				wc.lpszClassName = L"LunexUnpackWindow";
+				RegisterClassW(&wc);
+				constexpr int w = 460, h = 110;
+				const int x = (GetSystemMetrics(SM_CXSCREEN) - w) / 2, y = (GetSystemMetrics(SM_CYSCREEN) - h) / 2;
+				m_Window = CreateWindowExW(WS_EX_TOPMOST, wc.lpszClassName, m_Game.c_str(), WS_POPUP | WS_BORDER | WS_VISIBLE,
+					x, y, w, h, nullptr, nullptr, wc.hInstance, nullptr);
+				if (!m_Window) return;
+				m_Text = CreateWindowExW(0, L"STATIC", L"", WS_CHILD | WS_VISIBLE | SS_CENTER, 10, 42, w - 20, 24, m_Window, nullptr, wc.hInstance, nullptr);
+				if (m_Text) SendMessageW(m_Text, WM_SETFONT, reinterpret_cast<WPARAM>(GetStockObject(DEFAULT_GUI_FONT)), TRUE);
+			}
+
+			std::wstring m_Game;
+			HWND m_Window = nullptr;
+			HWND m_Text = nullptr;
+		};
+	}
 
 	namespace {
 		fs::path ExecutablePath() {
@@ -137,7 +189,12 @@ namespace Lunex {
 		if (folder.empty()) folder = "Game";
 		const fs::path destination = GamesFolder() / folder;
 		const auto started = std::chrono::steady_clock::now();
-		if (!AssetPack::Extract(pack, destination, error)) return false;
+		bool unpacked;
+		{
+			UnpackWindow window(game);
+			unpacked = AssetPack::Extract(pack, destination, error, [&](float fraction, const std::string&) { window.Update(fraction); });
+		}
+		if (!unpacked) return false;
 		LNX_LOG_INFO("Game '{0}' ready in {1} ({2:.2f} s)", game, destination.string(),
 			std::chrono::duration<float>(std::chrono::steady_clock::now() - started).count());
 

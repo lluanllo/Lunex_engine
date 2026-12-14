@@ -17,7 +17,7 @@ void main() {
 	Material m = M[P.Material];
 	vec2 uv = vUV * m.UV.xy + m.UV.zw;
 	vec4 albedo = m.Albedo;
-	if (m.Maps.x != 0) { vec4 t = texture(tAlbedo, uv); albedo.rgb *= pow(max(t.rgb, vec3(0.0)), vec3(2.2)); albedo.a *= t.a; }
+	if (m.Maps.x != 0) { vec4 t = texture(tAlbedo, uv); albedo.rgb *= t.rgb; albedo.a *= t.a; }   // sRGB texture: linear already
 	if (albedo.a < 0.5) discard;
 
 	vec3 N = normalize(vNormal);
@@ -41,7 +41,7 @@ void main() {
 
 	vec3 F0 = mix(vec3(0.08 * m.Params.w), albedo.rgb, metallic);
 	vec3 emission = m.Emission.rgb;
-	if (m.Maps2.y != 0) emission *= pow(texture(tEmission, uv).rgb, vec3(2.2));
+	if (m.Maps2.y != 0) emission *= texture(tEmission, uv).rgb;
 	GSurface s = PlainSurface(albedo.rgb, metallic, N, roughness, F0, ao, emission);
 	s.Subsurface = vec4(m.Subsurface.rgb, m.Extra.x);
 	WriteGBuffer(s);

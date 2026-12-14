@@ -79,7 +79,7 @@ namespace Lunex::PathTrace::Stages {
 
 		// Emissive: triangles chosen by area
 		void AddEmissive(FrameContext& fc, SceneInstances& scene, const PathTraceItem& item, GPUInstance& g) {
-			const EmissiveMesh& e = fc.State.Emitters.Get(item.MeshKey, *item.Source, fc.State.Tick);
+			const EmissiveMesh& e = fc.State.Emitters.Get(item.MeshKey, *item.Source, item.Emission.get(), fc.State.Tick);
 			const float s = std::pow(std::abs(glm::determinant(glm::mat3(item.Model))), 2.0f / 3.0f);
 			const float power = e.Area * std::max(s, 1e-8f) * item.Radiance;
 			EmissiveLights& lights = scene.Emissive;

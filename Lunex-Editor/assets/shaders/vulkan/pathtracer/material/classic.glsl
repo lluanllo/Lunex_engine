@@ -26,7 +26,7 @@ LnxBSDF lnx_evaluate_graph() {
 	gLod += 0.5 * log2(max(abs(m.UV.x * m.UV.y), 1e-6));
 	LnxBSDF b;
 	vec4 albedo = m.Albedo;
-	if (m.Maps.x != 0) { vec4 t = classicTex(0, uv); albedo.rgb *= pow(max(t.rgb, vec3(0.0)), vec3(2.2)); albedo.a *= t.a; }
+	if (m.Maps.x != 0) { vec4 t = classicTex(0, uv); albedo.rgb *= t.rgb; albedo.a *= t.a; }   // sRGB texture: linear already
 	vec3 N = gNormal;
 	if (m.Maps.y != 0) {
 		vec3 n = classicTex(1, uv).rgb * 2.0 - 1.0;
@@ -43,7 +43,7 @@ LnxBSDF lnx_evaluate_graph() {
 	if (m.Maps2.z != 0 && (m.Maps2.w & 4) != 0) ao = channelOf(layered, (m.Maps2.w >> 8) & 3);
 	else if (m.Maps2.x != 0) ao = classicTex(4, uv).r;
 	vec3 emission = m.Emission.rgb;
-	if (m.Maps2.y != 0) emission *= pow(max(classicTex(5, uv).rgb, vec3(0.0)), vec3(2.2));
+	if (m.Maps2.y != 0) emission *= classicTex(5, uv).rgb;
 	b.BaseColor = albedo.rgb; b.Alpha = albedo.a; b.Metallic = clamp(metallic, 0.0, 1.0); b.Roughness = clamp(roughness, 0.0, 1.0);
 	b.Specular = m.Params.w; b.Emission = emission; b.Normal = N; b.AO = ao; b.Subsurface = vec4(m.Subsurface.rgb, m.Extra.x);
 	b.IOR = 1.5; b.Transmission = 0.0; b.Refract = 1.0; b.SpecularTint = vec3(1.0);

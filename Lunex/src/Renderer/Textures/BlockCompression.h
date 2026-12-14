@@ -9,6 +9,10 @@
  *  - every pixel opaque    -> BC1 (4 bits per pixel)
  *  - with transparency     -> BC3 (8 bits per pixel)
  *
+ * Color images (albedo, emission, sRGB image nodes) take the sRGB forms of BC1 / BC3: the GPU
+ * turns their texels into linear light before it filters them, and their mips are averaged in
+ * linear light too. Data images (normals, roughness, masks) keep the plain forms.
+ *
  * A 4096x4096 RGBA8 texture with mips takes 85 MB of video memory; as BC1, 11 MB.
  * Pure CPU work: runs on any thread.
  */
@@ -34,8 +38,8 @@ namespace Lunex::BlockCompression {
 		bool IsValid() const { return Width > 0 && Height > 0 && !Levels.empty() && !Data.empty(); }
 	};
 
-	// `pixels`: rows of `width` pixels with 1 or 4 channels
-	Image Encode(const uint8_t* pixels, uint32_t width, uint32_t height, uint32_t channels);
+	// `pixels`: rows of `width` pixels with 1 or 4 channels. `color`: the bytes are sRGB colors
+	Image Encode(const uint8_t* pixels, uint32_t width, uint32_t height, uint32_t channels, bool color = false);
 
 	// The same image without its `count` largest levels (when the full size does not fit in memory)
 	Image DropLevels(const Image& image, uint32_t count);

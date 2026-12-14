@@ -52,7 +52,7 @@ namespace Lunex::PathTrace::Stages {
 		if (!p.Done) v.FrameIndex++;
 		const int parity = static_cast<int>(v.FrameIndex & 1);
 		f.Counts = glm::ivec4(static_cast<int>(in.PunctualCount), static_cast<int>(scene.EmissiveCount), static_cast<int>(in.LightCount), parity);
-		f.Quality = glm::ivec4(std::clamp(p.Accumulate || !cfg.Progressive ? cfg.MaxBounces : std::min(cfg.MaxBounces, cfg.RealtimeBounces), 1, 32), static_cast<int>(p.Spp), QualityFlags(cfg, in, p, scene.UseTree), cfg.DebugView);
+		f.Quality = glm::ivec4(std::clamp(p.Accumulate ? cfg.MaxBounces : std::min(cfg.MaxBounces, cfg.RealtimeBounces), 1, 32), static_cast<int>(p.Spp), QualityFlags(cfg, in, p, scene.UseTree), cfg.DebugView);
 		// The limit is of the picture: the same scene ten times brighter with a tenth of the exposure is the same picture.
 		// It grows with the samples of a still image: what it takes away tends to nothing
 		const float unit = 1.0f / exposure;

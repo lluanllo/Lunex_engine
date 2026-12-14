@@ -43,7 +43,7 @@ namespace Lunex {
 			auto& pt = PostProcessRenderer::GetConfig().PathTracer;
 			if (Settings::BeginSection("Light Paths")) {
 				PropertyInt("Max Bounces", pt.MaxBounces, 0.1f, 1, 32, "How many times light bounces (1 = direct light only)");
-				if (pt.Progressive) PropertyInt("Moving Bounces", pt.RealtimeBounces, 0.1f, 1, 32, "Limit of the bounces while something moves");
+				PropertyInt("Real-time Bounces", pt.RealtimeBounces, 0.1f, 1, 32, "Limit of the bounces of every image that is not accumulated (while something moves, or always with Progressive off)");
 				PropertyFloat("Adaptive Samples", pt.AdaptiveSamples, 0.01f, 0.0f, 2.0f, "More paths per pixel, on average, for the pixels with short or noisy history (experimental, while moving)");
 				PropertyInt("Samples per Frame", pt.SamplesPerPixel, 0.1f, 1, 16, "Paths per pixel and frame: less noise while moving, slower");
 				// (with ray reconstruction its mode sets the resolution)

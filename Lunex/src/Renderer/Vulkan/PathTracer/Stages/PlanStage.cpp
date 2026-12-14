@@ -171,7 +171,7 @@ namespace Lunex::PathTrace::Stages {
 		p.MostMore = most > p.Spp ? std::min(most - p.Spp, 3u) : 0u;   // (two bits)
 		p.Adaptive = p.Shade && !p.Reconstruct && cfg.AdaptiveSamples > 0.0f && p.MostMore > 0 && !p.PerSample && cfg.Denoise && cfg.FilterTemporal && cfg.FilterVersion >= 2 && v.SecondFilter && pipes.BounceMorePipe && p.Spp <= 2 && cfg.SplitBatch == 0;
 		// The second paths of glass go on in the split passes too: as many records as they needed lately
-		p.Seconds = p.Shade && cfg.SplitSeconds && !p.PerSample && cfg.Denoise && !p.Accumulate;
+		p.Seconds = p.Shade && cfg.SplitSeconds && !p.PerSample && !p.Accumulate;
 		slot.Adapted = p.Adaptive && !p.Done ? std::min(cfg.AdaptiveSamples, static_cast<float>(p.MostMore)) : 0.0f;
 		p.Chain = p.Seconds && cfg.SplitChain && cfg.FilterThrough && cfg.DebugView == 0 && v.Ways >= 1.0f;
 		p.One = p.Seconds && cfg.SplitOne && !p.Adaptive && pipes.SplitArgsPipe;

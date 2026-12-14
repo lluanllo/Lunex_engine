@@ -69,7 +69,7 @@ namespace Lunex::MaterialGraph {
 			LNX_LOG_WARN("Node previews: {0}", m_LastError);
 		}
 
-		if (compiled.TexturePaths != m_Compiled.TexturePaths) m_Textures.clear();
+		if (compiled.TexturePaths != m_Compiled.TexturePaths || compiled.TextureColors != m_Compiled.TextureColors) m_Textures.clear();
 		m_Compiled = std::move(compiled);
 		PrepareShader();
 		if (m_ShaderFailed) { m_Index.clear(); return; }
@@ -126,7 +126,7 @@ namespace Lunex::MaterialGraph {
 	void NodePreviewRenderer::LoadTextures() {
 		// The same textures as the materials: the library keeps one copy per file
 		if (m_Textures.size() == m_Compiled.TexturePaths.size()) return;
-		m_Textures = TextureLibrary::Load(m_Compiled.TexturePaths);
+		m_Textures = TextureLibrary::Load(m_Compiled.TexturePaths, m_Compiled.TextureColors);
 		for (auto& texture : m_Textures)
 			if (!texture->IsLoaded()) texture = nullptr;
 	}

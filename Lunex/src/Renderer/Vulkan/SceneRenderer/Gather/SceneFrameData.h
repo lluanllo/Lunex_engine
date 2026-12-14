@@ -46,6 +46,7 @@ namespace Lunex::VulkanScene {
 		const MaterialGraph::CompiledGraph* Compiled = nullptr;
 		uint32_t ParamsSize = 0;
 		VulkanTexture2D* Tex[MaterialGraph::kMaxGraphTextures] = {};
+		std::shared_ptr<const EmissionMap> Emission;   // bake of the light it gives, when it is not the same everywhere
 	};
 
 	// A point / spot light (or emissive box) that wants shadow tiles

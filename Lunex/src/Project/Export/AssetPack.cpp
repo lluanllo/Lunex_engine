@@ -6,6 +6,7 @@
 #include <algorithm>
 #include <atomic>
 #include <cctype>
+#include <cstdio>
 #include <cstring>
 #include <fstream>
 #include <thread>
@@ -394,8 +395,28 @@ namespace Lunex::AssetPack {
 			if (complete) return true;
 		}
 
-		// Another build: its folders go, the new ones come (saved games live elsewhere)
+		// Room on the disk, counting what the old build frees: a full disk otherwise fails half way
 		std::error_code ec;
+		uint64_t needed = 0, freed = 0;
+		for (const Entry& entry : contents.Entries) needed += entry.Size;
+		for (const std::string& mount : contents.Mounts) {
+			const fs::path folder = destination / mount;
+			if (!fs::exists(folder, ec)) continue;
+			for (fs::recursive_directory_iterator it(folder, fs::directory_options::skip_permission_denied, ec), end; it != end && !ec; it.increment(ec))
+				if (it->is_regular_file(ec)) freed += it->file_size(ec);
+		}
+		fs::path existing = destination;
+		while (!existing.empty() && !fs::exists(existing, ec) && existing.has_relative_path()) existing = existing.parent_path();
+		const fs::space_info space = fs::space(existing, ec);
+		constexpr uint64_t kMargin = 256ull << 20;
+		if (!ec && space.available + freed < needed + kMargin) {
+			auto gb = [](uint64_t bytes) { char text[32]; std::snprintf(text, sizeof(text), "%.1f GB", static_cast<double>(bytes) / (1024.0 * 1024.0 * 1024.0)); return std::string(text); };
+			error = "Not enough free disk space to unpack the game in " + destination.string() + ": it needs " + gb(needed) +
+				" and the disk has " + gb(space.available + freed) + " free";
+			return false;
+		}
+
+		// Another build: its folders go, the new ones come (saved games live elsewhere)
 		fs::remove(stamp, ec);
 		for (const std::string& mount : contents.Mounts) fs::remove_all(destination / mount, ec);
 
@@ -440,8 +461,11 @@ namespace Lunex::AssetPack {
 			}
 		}
 		for (auto& t : threads) t.join();
-		if (failed) return false;
-		if (!WriteFile(stamp, ToHex(contents.BuildId))) { error = "Could not write " + stamp.string(); return false; }
+		// Half a game is no use and only fills the disk: the next start unpacks it again
+		auto discard = [&] { for (const std::string& mount : contents.Mounts) fs::remove_all(destination / mount, ec); };
+		if (failed) { discard(); return false; }
+		if (!WriteFile(stamp, ToHex(contents.BuildId))) { discard(); error = "Could not write " + stamp.string(); return false; }
+		if (progress) progress(1.0f, "Unpacking");
 		return true;
 	}
 

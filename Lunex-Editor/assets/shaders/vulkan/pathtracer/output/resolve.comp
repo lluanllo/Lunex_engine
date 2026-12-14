@@ -2,6 +2,8 @@
 // Final image at the output resolution: temporal anti-aliasing (and upsampling: the jittered samples of
 // several frames fill the pixels). A.x parity, A.y filtered image, A.z history valid,
 // B.x weight of the accumulated image, B.y 1 = debug view
+// The noisy image (not filtered) is reconstructed in linear light: averaging tone mapped noise darkens it
+// (by a sixth at one sample per pixel). The filtered one keeps the tone mapped average, as the TAA
 
 #include "../lib/common.glsl"
 #include "../lib/compute.glsl"
@@ -37,6 +39,8 @@ void main() {
 	{
 		vec3 m1 = vec3(0.0), m2 = vec3(0.0);
 		vec4 sum = vec4(0.0);
+		vec3 linear = vec3(0.0);
+		bool noisy = P.A.y < 0;
 		float total = 0.0, best = 0.0, nearest = 1e9;
 		vec2 motion = vec2(0.0);
 		// Upsampling: narrower than the traced pixels
@@ -50,12 +54,14 @@ void main() {
 				vec2 off = vec2(c0 + ivec2(x, y)) + 0.5 + (jittered ? F.Jitter.xy : vec2(0.0)) - at;
 				float w = exp(-dot(off, off) * sharp);
 				sum += c * w;
+				if (noisy) linear += untonemap(c.rgb) * w;
 				total += w;
 				best = max(best, w);
 				float z = imageLoad(uImg[IMG_GUIDE0 + cur], q).z;
 				if (z < nearest) { nearest = z; motion = imageLoad(uImg[IMG_MOTION], q).xy; }
 			}
 		vec4 t = sum / max(total, 1e-5);
+		if (noisy) { linear /= max(total, 1e-5); t.rgb = linear / (1.0 + max3(linear)); }
 		m1 /= 9.0;
 		vec3 sd = sqrt(max(m2 / 9.0 - m1 * m1, vec3(0.0)));
 		vec2 uv = (vec2(px) + 0.5) * F.Out.zw + motion;
