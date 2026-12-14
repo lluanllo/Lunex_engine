@@ -3,6 +3,7 @@
 
 #include "Serialization/YamlMath.h"
 
+#include <cmath>
 #include <type_traits>
 
 namespace Lunex::Anim::Yaml {
@@ -142,6 +143,29 @@ namespace Lunex::Anim::Yaml {
 		}
 	}
 
+	namespace {
+		// Every key has the same settings and handles that RecalculateHandles gives back
+		bool Compactable(const FCurve& c) {
+			if (c.Keys.size() < 2) return false;
+			const Keyframe& a = c.Keys.front();
+			const Keyframe def;
+			for (const Keyframe& k : c.Keys) {
+				if (k.Interp != a.Interp || k.Ease != a.Ease || k.LeftType != a.LeftType || k.RightType != a.RightType) return false;
+				if (k.Back != def.Back || k.Amplitude != def.Amplitude || k.Period != def.Period) return false;
+				if (k.LeftType == HandleType::Free || k.LeftType == HandleType::Aligned) return false;
+				if (k.RightType == HandleType::Free || k.RightType == HandleType::Aligned) return false;
+			}
+			FCurve copy = c;
+			copy.RecalculateHandles();
+			for (size_t i = 0; i < c.Keys.size(); i++) {
+				const glm::vec2 dl = copy.Keys[i].HandleLeft - c.Keys[i].HandleLeft, dr = copy.Keys[i].HandleRight - c.Keys[i].HandleRight;
+				const float scale = 1e-5f * (1.0f + std::abs(c.Keys[i].Co.x) + std::abs(c.Keys[i].Co.y));
+				if (std::abs(dl.x) > scale || std::abs(dl.y) > scale || std::abs(dr.x) > scale || std::abs(dr.y) > scale) return false;
+			}
+			return true;
+		}
+	}
+
 	void Write(YAML::Emitter& out, const FCurve& c) {
 		out << YAML::BeginMap;
 		Writer w{ out };
@@ -149,9 +173,19 @@ namespace Lunex::Anim::Yaml {
 		if (!c.Group.empty()) w("Group", c.Group);
 		w("Extrap", c.Extrap); w("Smoothing", c.Smoothing);
 		w("Muted", c.Muted); w("ModifiersOff", c.ModifiersOff); w("Discrete", c.DiscreteValues); w("Integer", c.IntegerValues);
-		out << YAML::Key << "Keys" << YAML::Value << YAML::BeginSeq;
-		for (const Keyframe& k : c.Keys) { out << YAML::Flow << YAML::BeginMap; KeyFields(w, k); out << YAML::EndMap; }
-		out << YAML::EndSeq;
+		if (Compactable(c)) {
+			// Keys that differ only in frame and value (baked clips): one flat list, handles rebuilt on load
+			const Keyframe& k0 = c.Keys.front();
+			w("KeyInterp", k0.Interp); w("KeyEase", k0.Ease); w("KeyLeft", k0.LeftType); w("KeyRight", k0.RightType);
+			out << YAML::Key << "Points" << YAML::Value << YAML::Flow << YAML::BeginSeq;
+			for (const Keyframe& k : c.Keys) out << k.Co.x << k.Co.y;
+			out << YAML::EndSeq;
+		}
+		else {
+			out << YAML::Key << "Keys" << YAML::Value << YAML::BeginSeq;
+			for (const Keyframe& k : c.Keys) { out << YAML::Flow << YAML::BeginMap; KeyFields(w, k); out << YAML::EndMap; }
+			out << YAML::EndSeq;
+		}
 		if (!c.Modifiers.empty()) {
 			out << YAML::Key << "Modifiers" << YAML::Value << YAML::BeginSeq;
 			for (const FModifier& m : c.Modifiers) {
@@ -177,6 +211,18 @@ namespace Lunex::Anim::Yaml {
 		c.Keys.clear();
 		if (const YAML::Node keys = node["Keys"]; keys && keys.IsSequence())
 			for (const YAML::Node& kn : keys) { Keyframe k; Reader kr{ kn }; KeyFields(kr, k); c.Keys.push_back(k); }
+		bool rebuildHandles = false;
+		if (const YAML::Node pts = node["Points"]; pts && pts.IsSequence()) {
+			Keyframe k;
+			r("KeyInterp", k.Interp); r("KeyEase", k.Ease); r("KeyLeft", k.LeftType); r("KeyRight", k.RightType);
+			c.Keys.reserve(pts.size() / 2);
+			for (size_t i = 0; i + 1 < pts.size(); i += 2) {
+				try { k.Co = { pts[i].as<float>(), pts[i + 1].as<float>() }; }
+				catch (const YAML::Exception&) { continue; }
+				c.Keys.push_back(k);
+			}
+			rebuildHandles = true;
+		}
 		c.Modifiers.clear();
 		if (const YAML::Node mods = node["Modifiers"]; mods && mods.IsSequence()) {
 			for (const YAML::Node& mn : mods) {
@@ -190,6 +236,7 @@ namespace Lunex::Anim::Yaml {
 			}
 		}
 		c.SortKeys();
+		if (rebuildHandles) c.RecalculateHandles();
 	}
 
 	void Write(YAML::Emitter& out, const Constraint& c) {
@@ -278,5 +325,61 @@ namespace Lunex::Anim::Yaml {
 		if (const YAML::Node cs = node["Curves"]; cs && cs.IsSequence())
 			for (const YAML::Node& cn : cs) { FCurve c; Read(cn, c); a.Curves.push_back(std::move(c)); }
 		a.InvalidateBindings();
+	}
+
+	void WriteFields(YAML::Emitter& out, const RigSetup& c) {
+		if (!c.Bones.empty()) {
+			out << YAML::Key << "Bones" << YAML::Value << YAML::BeginSeq;
+			for (const auto& b : c.Bones) {
+				out << YAML::BeginMap;
+				out << YAML::Key << "Bone" << YAML::Value << b.Bone;
+				out << YAML::Key << "RotationMode" << YAML::Value << static_cast<int>(b.Mode);
+				out << YAML::Key << "IK" << YAML::Value; Write(out, b.IK);
+				if (!b.Constraints.empty()) {
+					out << YAML::Key << "Constraints" << YAML::Value << YAML::BeginSeq;
+					for (const auto& con : b.Constraints) Write(out, con);
+					out << YAML::EndSeq;
+				}
+				out << YAML::EndMap;
+			}
+			out << YAML::EndSeq;
+		}
+		if (!c.Drivers.empty()) {
+			out << YAML::Key << "Drivers" << YAML::Value << YAML::BeginSeq;
+			for (const auto& d : c.Drivers) Write(out, d);
+			out << YAML::EndSeq;
+		}
+		if (!c.Properties.empty()) {
+			out << YAML::Key << "Properties" << YAML::Value << YAML::BeginSeq;
+			for (const auto& p : c.Properties)
+				out << YAML::Flow << YAML::BeginMap << YAML::Key << "Bone" << YAML::Value << p.Bone << YAML::Key << "Name" << YAML::Value << p.Name
+					<< YAML::Key << "Value" << YAML::Value << p.Value << YAML::Key << "Min" << YAML::Value << p.Min << YAML::Key << "Max" << YAML::Value << p.Max << YAML::EndMap;
+			out << YAML::EndSeq;
+		}
+	}
+
+	void Read(const YAML::Node& node, RigSetup& c) {
+		c.Bones.clear(); c.Drivers.clear(); c.Properties.clear();
+		if (auto bones = node["Bones"]; bones && bones.IsSequence()) {
+			for (auto bn : bones) {
+				RigSetup::BoneSetup b;
+				try {
+					b.Bone = bn["Bone"].as<std::string>("");
+					b.Mode = static_cast<RotationMode>(bn["RotationMode"].as<int>(0));
+				}
+				catch (const YAML::Exception&) {}
+				if (auto ik = bn["IK"]) Read(ik, b.IK);
+				if (auto cons = bn["Constraints"]; cons && cons.IsSequence())
+					for (auto cn : cons) { Constraint con; Read(cn, con); b.Constraints.push_back(std::move(con)); }
+				c.Bones.push_back(std::move(b));
+			}
+		}
+		if (auto drivers = node["Drivers"]; drivers && drivers.IsSequence())
+			for (auto dn : drivers) { DrivenProperty d; Read(dn, d); c.Drivers.push_back(std::move(d)); }
+		if (auto props = node["Properties"]; props && props.IsSequence())
+			for (auto pn : props) {
+				try { c.Properties.push_back({ pn["Bone"].as<std::string>(""), pn["Name"].as<std::string>(""), pn["Value"].as<float>(0.0f), pn["Min"].as<float>(0.0f), pn["Max"].as<float>(1.0f) }); }
+				catch (const YAML::Exception&) {}
+			}
 	}
 }

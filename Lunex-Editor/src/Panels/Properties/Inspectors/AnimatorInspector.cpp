@@ -15,6 +15,8 @@
 #include "Scripting/ScriptReflection.h"
 #include "Assets/Materials/MaterialRegistry.h"
 #include "Assets/Animation/AnimationAsset.h"
+#include "Assets/Animation/ActionAsset.h"
+#include "Scene/Systems/AnimatorClips.h"
 #include "Assets/Mesh/MeshAsset.h"
 #include "Project/ProjectManager.h"
 #include "Project/Project.h"
@@ -24,11 +26,25 @@
 #include <imgui.h>
 
 #include <algorithm>
+#include <cctype>
 #include <filesystem>
 
 // Animator
 
 namespace Lunex::Inspectors {
+
+	namespace {
+		// Relative to the project's assets when inside them (scenes stay portable)
+		std::string StoredAssetPath(const std::filesystem::path& p) {
+			std::error_code ec;
+			const auto& assets = Project::GetActiveAssetDirectory();
+			if (!assets.empty()) {
+				auto rel = std::filesystem::relative(p, assets, ec);
+				if (!ec && !rel.empty() && rel.string().rfind("..", 0) != 0) return rel.generic_string();
+			}
+			return p.generic_string();
+		}
+	}
 
 	void DrawAnimator(Entity entity, InspectorContext&) {
 		using namespace UI;
@@ -47,18 +63,21 @@ namespace Lunex::Inspectors {
 			ComponentDrawer::DrawSectionHeader("", "Clip");
 			ComponentDrawer::BeginIndent();
 
-			// Combined list: model clips, then authored .luanim clips
+			// Combined list: model clips, then .luanim clips and .luaction actions
+			const int clipCount = AnimatorClips::Count(*model, component);
 			std::vector<std::string> names;
 			std::vector<float> durations;
-			for (const auto& clip : clips) { names.push_back(clip->Name); durations.push_back(clip->GetDurationSeconds()); }
-			for (const auto& stored : component.AnimationAssets) {
-				auto asset = AnimationAsset::GetOrLoad(Project::ResolveAssetPath(stored));
-				names.push_back(std::filesystem::path(stored).stem().string() + " (.luanim)");
-				durations.push_back(asset ? asset->Duration : 0.0f);
+			for (int i = 0; i < clipCount; i++) {
+				const AnimatorClip clip = AnimatorClips::Resolve(*model, component, i);
+				const int assetIndex = i - static_cast<int>(clips.size());
+				std::string label = clip.Name;
+				if (assetIndex >= 0) label += AnimatorClips::IsAction(component.AnimationAssets[assetIndex]) ? " (.luaction)" : " (.luanim)";
+				names.push_back(label);
+				durations.push_back(clip.Duration);
 			}
 
 			if (names.empty()) {
-				TextWrapped("No clips yet. Open the Animation Editor to author a .luanim clip.", TextVariant::Muted);
+				TextWrapped("No clips yet. Open the Animation Editor to author a .luanim clip, or drop a .luaction here.", TextVariant::Muted);
 			}
 			else {
 				int index = glm::clamp(component.ClipIndex, 0, static_cast<int>(names.size()) - 1);
@@ -74,12 +93,49 @@ namespace Lunex::Inspectors {
 				}
 				Text("Bones: %d   Duration: %.2f s", model->GetSkeleton()->GetBoneCount(), duration);
 
-				// Remove an authored clip from the list (the file stays on disk)
 				int assetIndex = index - static_cast<int>(clips.size());
+				// An imported clip becomes a Blender-style action: F-curves per bone channel, editable and shareable
+				if (assetIndex < 0 && Button("Convert to Action (.luaction)", ButtonVariant::Default, ButtonSize::Small)) {
+					const AnimationClip& clip = *clips[index];
+					auto action = ActionAsset::FromClip(*model->GetSkeleton(), clip, 30.0f);
+					std::string stem = entity.GetComponent<MeshComponent>().FilePath.empty() ? std::string("Model")
+						: std::filesystem::path(entity.GetComponent<MeshComponent>().FilePath).stem().string();
+					std::string clipName = clip.Name.empty() ? "Clip" : clip.Name;
+					for (char& c : clipName) if (!std::isalnum(static_cast<unsigned char>(c)) && c != '_' && c != '-') c = '_';
+					const auto dir = Project::GetActiveAssetDirectory().empty() ? std::filesystem::path("Animations") : Project::GetActiveAssetDirectory() / "Animations";
+					auto file = dir / (stem + "_" + clipName + ".luaction");
+					for (int n = 2; std::filesystem::exists(file); n++) file = dir / (stem + "_" + clipName + "_" + std::to_string(n) + ".luaction");
+					action->Data.Name = file.stem().string();
+					if (action->SaveToFile(file)) {
+						const std::string stored = StoredAssetPath(file);
+						component.AnimationAssets.push_back(stored);
+						component.ClipIndex = static_cast<int>(clips.size() + component.AnimationAssets.size()) - 1;
+						component.Time = 0.0f;
+						LNX_LOG_INFO("Clip '{0}' converted to {1} ({2} curves)", clip.Name, stored, action->Data.Curves.size());
+					}
+				}
+				// Remove an authored clip from the list (the file stays on disk)
 				if (assetIndex >= 0 && Button("Remove Clip From Animator", ButtonVariant::Default, ButtonSize::Small)) {
 					component.AnimationAssets.erase(component.AnimationAssets.begin() + assetIndex);
 					component.ClipIndex = 0;
 				}
+			}
+			// Drop a .luanim or .luaction from the Content Browser to add it
+			ImGui::Button("Drop a .luanim / .luaction here", ImVec2(-1.0f, 0.0f));
+			if (ImGui::BeginDragDropTarget()) {
+				if (const ImGuiPayload* payload = ImGui::AcceptDragDropPayload("CONTENT_BROWSER_ITEM")) {
+					const auto* data = static_cast<const ContentBrowserPayload*>(payload->Data);
+					const std::string ext = data->Extension;
+					if (ext == ".luanim" || ext == ".luaction") {
+						const std::string stored = StoredAssetPath(data->FilePath);
+						if (std::find(component.AnimationAssets.begin(), component.AnimationAssets.end(), stored) == component.AnimationAssets.end())
+							component.AnimationAssets.push_back(stored);
+						auto it = std::find(component.AnimationAssets.begin(), component.AnimationAssets.end(), stored);
+						component.ClipIndex = static_cast<int>(clips.size() + (it - component.AnimationAssets.begin()));
+						component.Time = 0.0f;
+					}
+				}
+				ImGui::EndDragDropTarget();
 			}
 			if (ButtonBlock("Edit Animation", ButtonVariant::Primary)) {
 				AnimationEditorPanel::OpenFor(entity);

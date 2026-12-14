@@ -35,7 +35,9 @@ namespace Lunex {
 		Script,
 		Prefab,
 		Animation,
-		Font
+		Font,
+		Action,     // Blender-style action (.luaction)
+		Rig         // rig setup (.lurig)
 	};
 
 	// Convert AssetType to string
@@ -52,6 +54,8 @@ namespace Lunex {
 			case AssetType::Prefab:    return "Prefab";
 			case AssetType::Animation: return "Animation";
 			case AssetType::Font:      return "Font";
+			case AssetType::Action:    return "Action";
+			case AssetType::Rig:       return "Rig";
 		}
 		return "Unknown";
 	}
@@ -68,6 +72,8 @@ namespace Lunex {
 		if (str == "Prefab")    return AssetType::Prefab;
 		if (str == "Animation") return AssetType::Animation;
 		if (str == "Font")      return AssetType::Font;
+		if (str == "Action")    return AssetType::Action;
+		if (str == "Rig")       return AssetType::Rig;
 		return AssetType::None;
 	}
 
@@ -84,6 +90,8 @@ namespace Lunex {
 			case AssetType::Prefab:    return ".luprefab";
 			case AssetType::Animation: return ".luanim";
 			case AssetType::Font:      return ".lufont";
+			case AssetType::Action:    return ".luaction";
+			case AssetType::Rig:       return ".lurig";
 			default:                   return "";
 		}
 	}
@@ -100,6 +108,8 @@ namespace Lunex {
 		if (ext == ".luprefab") return AssetType::Prefab;
 		if (ext == ".luanim")   return AssetType::Animation;
 		if (ext == ".lufont")   return AssetType::Font;
+		if (ext == ".luaction") return AssetType::Action;
+		if (ext == ".lurig")    return AssetType::Rig;
 		return AssetType::None;
 	}
 

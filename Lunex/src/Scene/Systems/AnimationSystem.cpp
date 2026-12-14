@@ -10,10 +10,22 @@
 #include "Scene/Scene.h"
 #include "Scene/Entity.h"
 #include "Animation/Rig/SkeletonRig.h"
+#include "Assets/Animation/RigAsset.h"
+#include "AnimatorClips.h"
 
 namespace Lunex {
 
 	namespace {
+		// A linked .lurig: its setup replaces the component's whenever the file changes
+		void SyncRigAsset(RigComponent& rig) {
+			if (rig.RigAsset.empty()) return;
+			const auto asset = RigAsset::GetOrLoad(Project::ResolveAssetPath(rig.RigAsset));
+			if (!asset || asset->GetVersion() == rig.LinkedVersion) return;
+			rig.CopySetup(asset->Setup);
+			rig.LinkedVersion = asset->GetVersion();
+			rig.Revision++;
+		}
+
 		// Rebuilds the runtime rig when the skeleton or the rig settings changed
 		void SyncRig(RigComponent& rig, const Skeleton& skeleton) {
 			if (!rig.Bridge || rig.BuiltFor != &skeleton) {
@@ -72,6 +84,7 @@ namespace Lunex {
 
 	void AnimationSystem::OnUpdate(Timestep ts, SceneMode mode) {
 		if (!m_Context || !m_Context->Registry) return;
+		m_Frame++;
 
 		const bool runtime = (mode == SceneMode::Play || mode == SceneMode::Simulate || mode == SceneMode::Paused);   // paused: ts is 0
 		auto view = m_Context->Registry->view<MeshComponent, AnimatorComponent>();
@@ -86,26 +99,17 @@ namespace Lunex {
 				continue;
 			}
 
-			const auto& clips = mesh.MeshModel->GetAnimations();
 			const Skeleton& skel = *mesh.MeshModel->GetSkeleton();
 
-			// Combined clip list: model clips first, then authored .luanim assets
-			auto resolveClip = [&](int index) -> const AnimationClip* {
-				if (index < 0) return nullptr;
-				if (index < static_cast<int>(clips.size())) return clips[index].get();
-				int assetIndex = index - static_cast<int>(clips.size());
-				if (assetIndex >= static_cast<int>(animator.AnimationAssets.size())) return nullptr;
-				auto asset = AnimationAsset::GetOrLoad(Project::ResolveAssetPath(animator.AnimationAssets[assetIndex]));
-				return asset ? asset->GetClip(skel) : nullptr;
-			};
-			const int clipCount = static_cast<int>(clips.size() + animator.AnimationAssets.size());
+			// Model clips first, then the .luanim / .luaction assets
+			const int clipCount = AnimatorClips::Count(*mesh.MeshModel, animator);
 			if (clipCount > 0) animator.ClipIndex = glm::clamp(animator.ClipIndex, 0, clipCount - 1);
-			const AnimationClip* clip = resolveClip(animator.ClipIndex);
+			const AnimatorClip clip = AnimatorClips::Resolve(*mesh.MeshModel, animator, animator.ClipIndex);
 
 			const bool advance = runtime ? animator.Playing : animator.PreviewInEditor;
 			if (advance && clip) {
 				animator.Time += static_cast<float>(ts) * animator.Speed;
-				float duration = clip->GetDurationSeconds();
+				const float duration = clip.Duration;
 				if (!animator.Loop && duration > 0.0f && animator.Time >= duration) {
 					animator.Time = duration;
 					if (runtime) animator.Playing = false;
@@ -116,18 +120,19 @@ namespace Lunex {
 			std::vector<NodeTRS> pose;
 			const bool editing = animator.UseEditPose && animator.EditPose.size() == skeleton.Nodes.size();
 			if (editing) pose = animator.EditPose;
-			else AnimationSampler::SampleLocalPose(skeleton, clip, animator.Time, animator.Loop, pose);
+			else clip.Sample(skeleton, animator.Time, animator.Loop, pose);
 
 			// Crossfade from the previous clip
-			if (!editing && animator.PreviousClip >= 0 && resolveClip(animator.PreviousClip) &&
-				animator.BlendDuration > 0.0f && animator.BlendElapsed < animator.BlendDuration)
+			const AnimatorClip previousClip = (!editing && animator.PreviousClip >= 0)
+				? AnimatorClips::Resolve(*mesh.MeshModel, animator, animator.PreviousClip) : AnimatorClip{};
+			if (previousClip && animator.BlendDuration > 0.0f && animator.BlendElapsed < animator.BlendDuration)
 			{
 				if (advance) {
 					animator.BlendElapsed += static_cast<float>(ts);
 					animator.PreviousTime += static_cast<float>(ts) * animator.Speed;
 				}
 				std::vector<NodeTRS> previous;
-				AnimationSampler::SampleLocalPose(skeleton, resolveClip(animator.PreviousClip), animator.PreviousTime, true, previous);
+				previousClip.Sample(skeleton, animator.PreviousTime, true, previous);
 				float w = animator.BlendElapsed / animator.BlendDuration;
 				w = w * w * (3.0f - 2.0f * w); // smoothstep
 				AnimationSampler::BlendPoses(previous, pose, w, pose);
@@ -166,6 +171,8 @@ namespace Lunex {
 
 	void AnimationSystem::EvaluateRig(Entity owner, RigComponent& rig, const Skeleton& skeleton, std::vector<NodeTRS>& pose, float time) {
 		Scene* scene = m_Context->OwningScene;
+		// The file is looked at on the first frame and then a few times a second
+		if (rig.LinkedVersion == 0 || (m_Frame % 16) == 0) SyncRigAsset(rig);
 		SyncRig(rig, skeleton);
 		Anim::RigInstance& inst = *rig.Instance;
 

@@ -100,6 +100,11 @@ namespace Lunex {
 				YAML::Node data = YAML::LoadFile(filePath.string());
 				if (data["Animation"] && data["Animation"]["ID"]) return UUID(data["Animation"]["ID"].as<uint64_t>());
 			}
+			if (extension == ".luaction" || extension == ".lurig") {
+				YAML::Node data = YAML::LoadFile(filePath.string());
+				const char* header = extension == ".luaction" ? "Action" : "Rig";
+				if (data[header] && data[header]["ID"]) return UUID(data[header]["ID"].as<uint64_t>());
+			}
 			if (extension == ".lumat" || extension == ".lumesh" || extension == ".luprefab") {
 				YAML::Node data = YAML::LoadFile(filePath.string());
 				
@@ -452,6 +457,8 @@ namespace Lunex {
 		if (ext == ".luprefab") return AssetType::Prefab;
 		if (ext == ".lunex") return AssetType::Scene;
 		if (ext == ".luanim") return AssetType::Animation;
+		if (ext == ".luaction") return AssetType::Action;
+		if (ext == ".lurig") return AssetType::Rig;
 		if (ext == ".png"|| ext == ".jpg" || ext == ".jpeg" || ext == ".bmp" || ext == ".tga" || ext == ".hdr") 
 			return AssetType::Texture;
 		if (ext == ".glsl" || ext == ".shader") return AssetType::Shader;
@@ -468,6 +475,8 @@ namespace Lunex {
 			case AssetType::Prefab: return ".luprefab";
 			case AssetType::Scene: return ".lunex";
 			case AssetType::Animation: return ".luanim";
+			case AssetType::Action: return ".luaction";
+			case AssetType::Rig: return ".lurig";
 			case AssetType::Texture: return ".png";
 			case AssetType::Shader: return ".glsl";
 			case AssetType::Audio: return ".wav";

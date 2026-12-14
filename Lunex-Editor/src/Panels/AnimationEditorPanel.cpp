@@ -1,4 +1,5 @@
 #include "stpch.h"
+#include "Scene/Systems/AnimatorClips.h"
 #include "AnimationEditorPanel.h"
 
 #include "../UI/LunexUI.h"
@@ -164,7 +165,7 @@ namespace Lunex {
 			auto* animator = GetAnimator();
 			const int modelClips = static_cast<int>(m_Entity.GetComponent<MeshComponent>().MeshModel->GetAnimations().size());
 			const int assetIndex = animator->ClipIndex - modelClips;
-			if (assetIndex >= 0 && assetIndex < static_cast<int>(animator->AnimationAssets.size()))
+			if (assetIndex >= 0 && assetIndex < static_cast<int>(animator->AnimationAssets.size()) && !AnimatorClips::IsAction(animator->AnimationAssets[assetIndex]))
 				OpenAsset(Project::ResolveAssetPath(animator->AnimationAssets[assetIndex]));
 		}
 
@@ -451,6 +452,7 @@ namespace Lunex {
 		std::string current = m_AssetPath.empty() ? "(no clip)" : m_AssetPath.stem().string();
 		if (ImGui::BeginCombo("##Clip", current.c_str())) {
 			for (const auto& stored : animator->AnimationAssets) {
+				if (AnimatorClips::IsAction(stored)) continue;   // actions are F-curves: not edited here
 				auto path = Project::ResolveAssetPath(stored);
 				if (ImGui::Selectable(path.stem().string().c_str(), path == m_AssetPath)) OpenAsset(path);
 			}

@@ -9,6 +9,7 @@
 #include "Resources/Animation/Animation.h"
 #include "Animation/Rig/RigInstance.h"
 #include "Animation/Rig/SkeletonRig.h"
+#include "Animation/Rig/RigSetup.h"
 #include <memory>
 #include <glm/glm.hpp>
 #include <string>
@@ -90,26 +91,13 @@ namespace Lunex {
 	 * The armature comes from the model's skeleton (one bone per node). Constraint and driver
 	 * targets outside this rig name other entities by UUID.
 	 */
-	struct RigComponent {
+	struct RigComponent : Anim::RigSetup {
 		bool Enabled = true;
 		float FrameRate = 24.0f;    // what drivers see as `frame` per second of animation time
 
-		struct BoneSetup {
-			std::string Bone;
-			Anim::RotationMode Mode = Anim::RotationMode::Quaternion;
-			std::vector<Anim::Constraint> Constraints;
-			Anim::IKLimits IK;
-		};
-		std::vector<BoneSetup> Bones;              // only bones with something set
-		std::vector<Anim::DrivenProperty> Drivers;
-
-		struct Property {
-			std::string Bone;                      // empty: on the object
-			std::string Name;
-			float Value = 0.0f;
-			float Min = 0.0f, Max = 1.0f;
-		};
-		std::vector<Property> Properties;
+		// A .lurig shared by several entities (path as stored, empty: the setup is only here).
+		// When the file changes, its setup replaces this one; Save in the inspector writes it back.
+		std::string RigAsset;
 
 		// Bump after changing Bones, Drivers or Properties so the runtime rig is rebuilt
 		uint32_t Revision = 0;
@@ -121,16 +109,7 @@ namespace Lunex {
 		uint32_t BuiltRevision = ~0u;
 		std::vector<std::string> Errors;
 		std::string EditorBone;                    // bone shown in the inspector
-
-		BoneSetup* FindBone(const std::string& bone) {
-			for (auto& b : Bones) if (b.Bone == bone) return &b;
-			return nullptr;
-		}
-		BoneSetup& GetOrAddBone(const std::string& bone) {
-			if (BoneSetup* b = FindBone(bone)) return *b;
-			Bones.push_back({ bone });
-			return Bones.back();
-		}
+		uint64_t LinkedVersion = 0;                // version of RigAsset copied in (0: none yet)
 
 		// Live value of a custom property (scripts drive rigs through these)
 		void SetProperty(const std::string& name, float value, const std::string& bone = {}) {
@@ -150,10 +129,11 @@ namespace Lunex {
 		RigComponent(const RigComponent& o) { *this = o; }
 		RigComponent& operator=(const RigComponent& o) {
 			if (this == &o) return *this;
-			Enabled = o.Enabled; FrameRate = o.FrameRate;
-			Bones = o.Bones; Drivers = o.Drivers; Properties = o.Properties;
+			Enabled = o.Enabled; FrameRate = o.FrameRate; RigAsset = o.RigAsset;
+			CopySetup(o);
 			Revision = o.Revision;
 			Bridge.reset(); Instance.reset(); BuiltFor = nullptr; BuiltRevision = ~0u; Errors.clear(); EditorBone.clear();
+			LinkedVersion = o.LinkedVersion;
 			return *this;
 		}
 	};
