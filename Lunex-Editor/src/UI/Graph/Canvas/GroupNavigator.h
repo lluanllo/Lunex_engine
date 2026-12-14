@@ -26,6 +26,7 @@ namespace Lunex::UI {
 		void ExitAll() { m_Path.clear(); }
 
 		bool IsInside() const { return !m_Path.empty(); }
+		Graph::ID Current() const { return m_Path.empty() ? 0 : m_Path.back(); }   // node whose graph is shown
 		// Applies the requests. True when the canvas moved to another level
 		bool ApplyRequests(Graph::NodeGraph& root);
 		// The graph being edited: the root, or the subgraph of the entered group

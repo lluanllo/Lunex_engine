@@ -55,6 +55,7 @@ namespace Lunex::PanelShortcuts {
 			Add("MaterialEditor.Save", "Save the material", ShortcutScope::MaterialEditor, { { Key::S, Ctrl } });
 			Add("BlueprintEditor.Save", "Save the blueprint", ShortcutScope::BlueprintEditor, { { Key::S, Ctrl } });
 			Add("GeometryNodes.Save", "Save the geometry nodes", ShortcutScope::GeometryNodesEditor, { { Key::S, Ctrl } });
+			Add("AnimGraph.Save", "Save the animation graph", ShortcutScope::AnimGraphEditor, { { Key::S, Ctrl } });
 			Add("AudioEditor.Save", "Save the audio asset", ShortcutScope::AudioEditor, { { Key::S, Ctrl } });
 		}
 

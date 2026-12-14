@@ -44,7 +44,9 @@ namespace Lunex::Graph {
 		String,
 		Entity,
 		Geometry,   // meshes, points, curves, instances (geometry nodes)
-		Material    // a material asset: path in Pin::StringValue (geometry nodes)
+		Material,   // a material asset: path in Pin::StringValue (geometry nodes)
+		Pose,       // a skeleton pose (animation graphs)
+		Transition  // state machine wiring: state -> transition -> state (animation graphs)
 	};
 
 	enum class PinKind : uint8_t { Input = 0, Output };
@@ -98,7 +100,7 @@ namespace Lunex::Graph {
 		glm::vec4 Value{ 0.0f };
 		std::map<std::string, std::string> Properties;
 
-		// Graph.Group only: the nodes inside the group
+		// The nodes inside: groups, and node types with NodeTypeInfo::BuildSubgraph (state machines, states)
 		std::shared_ptr<NodeGraph> Subgraph;
 
 		bool IsReroute() const { return TypeName == RerouteType; }
@@ -147,6 +149,11 @@ namespace Lunex::Graph {
 		std::string Description;
 		// Optional: hide sockets that the current operation does not use (Blender-style)
 		std::function<bool(const Node&, const Pin&)> PinVisible;
+		// Optional: the node owns a graph of its own that the editor opens like a group (Tab /
+		// double-click), e.g. a state machine and its states. Fills the new, empty subgraph.
+		std::function<void(NodeGraph&)> BuildSubgraph;
+		bool Renameable = false;                     // Title is the user's (saved with the node)
+		bool PropertiesInDetails = false;            // Enums / Toggles / Numbers only in the details, not on the canvas
 	};
 
 	class NodeRegistry {
@@ -223,6 +230,8 @@ namespace Lunex::Graph {
 		void SyncGroupsDeep();
 		// Empty subgraph sharing this graph's ID space, with Group Input / Output nodes
 		std::shared_ptr<NodeGraph> CreateSubgraph();
+		// Empty subgraph sharing this graph's ID space (nothing in it)
+		std::shared_ptr<NodeGraph> CreateEmptySubgraph();
 		// Ctrl+G: moves `nodes` into a new group node (links crossing the selection become sockets). Returns the group node ID.
 		ID MakeGroup(const std::vector<ID>& nodes);
 		// Ctrl+Alt+G: puts the group's nodes back into this graph

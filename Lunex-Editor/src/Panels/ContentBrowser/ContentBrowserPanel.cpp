@@ -10,6 +10,7 @@
 
 #include "Panels/BlueprintEditorPanel.h"
 #include "Panels/Geometry/GeometryNodesPanel.h"
+#include "Panels/AnimGraphPanel.h"
 #include "Panels/AudioEditorPanel.h"
 #include "Events/Event.h"
 #include "Events/FileDropEvent.h"
@@ -339,6 +340,10 @@ namespace Lunex {
 			const auto path = AssetFiles::CreateGeometryNodes(folder);
 			if (auto* editor = GeometryNodesPanel::Get()) editor->Open(path);
 		});
+		entry("Animation Graph", Icon::AssetBlueprint, AssetFileTypes::TypeOf("a.luanimgraph").Color, [folder] {
+			const auto path = AnimGraphPanel::CreateIn(folder);
+			if (!path.empty()) AnimGraphPanel::Open(path);
+		});
 		entry("Audio Asset", Icon::AssetAudio, AssetFileTypes::TypeOf("a.luaudio").Color, [folder] {
 			const auto path = AssetFiles::CreateAudioAsset(folder);
 			if (auto* editor = AudioEditorPanel::Get()) editor->Open(path);
@@ -399,6 +404,9 @@ namespace Lunex {
 		}
 		else if (ext == ".lugeo") {
 			if (auto* editor = GeometryNodesPanel::Get()) editor->Open(path);
+		}
+		else if (ext == ".luanimgraph") {
+			AnimGraphPanel::Open(path);
 		}
 		else if (ext == ".luaudio" || AudioAsset::IsAudioFile(ext)) {
 			if (auto* editor = AudioEditorPanel::Get()) editor->Open(path);

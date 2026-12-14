@@ -320,7 +320,61 @@ namespace Lunex::Blueprint {
 				[animatorOf](Exec& x, const Node& n, const std::string&) {
 					AnimatorComponent* a = animatorOf(x.E(n));
 					x.SetB(n, "Fired", a && a->HasEvent(x.S(n, "Name")));
-				}).Description = "True on the frame a notify of the playing state fires";
+				}).Description = "True on the frame a notify, a state event or a montage event (MontageEnded) fires";
+			def("BP.GetAnimMachineState", "Get State Machine State", "Animation", 200.0f,
+				[](Node& n) { n.Inputs = { Target(), Str("Machine", "Locomotion") }; n.Outputs = { P("State", PinType::String) }; },
+				[animatorOf](Exec& x, const Node& n, const std::string&) {
+					AnimatorComponent* a = animatorOf(x.E(n));
+					x.SetS(n, "State", a && a->GraphRun.Instance ? a->GraphRun.Instance->CurrentStateName(x.S(n, "Machine")) : std::string());
+				}).Description = "The current state of a State Machine node, by its name";
+			def("BP.SetAnimVector", "Set Anim Vector", "Animation", 190.0f,
+				[](Node& n) { n.Inputs = { FlowIn(), Target(), Str("Name", "look_target"), P("Value", PinType::Vec3) }; n.Outputs = { FlowOut() }; },
+				[animatorOf](Exec& x, const Node& n, const std::string&) {
+					if (AnimatorComponent* a = animatorOf(x.E(n))) a->SetVectorParameter(x.S(n, "Name"), x.V3(n, "Value"));
+					x.Then(n);
+				}).Description = "A Vector parameter (IK and Look At targets)";
+			def("BP.PlayMontage", "Play Montage", "Animation", 200.0f,
+				[](Node& n) {
+					Pin rate = P("Rate", PinType::Float); rate.DefaultValue = glm::vec4(1.0f);
+					Pin in = P("Blend In", PinType::Float); in.DefaultValue = glm::vec4(0.2f);
+					Pin out = P("Blend Out", PinType::Float); out.DefaultValue = glm::vec4(0.2f);
+					n.Inputs = { FlowIn(), Target(), Str("Clip", "Attack"), Str("Slot", "DefaultSlot"), rate, in, out, P("Loop", PinType::Bool) };
+					n.Outputs = { FlowOut() };
+				},
+				[animatorOf](Exec& x, const Node& n, const std::string&) {
+					if (AnimatorComponent* a = animatorOf(x.E(n))) {
+						Anim::MontageSettings m;
+						m.Slot = x.S(n, "Slot");
+						m.Rate = x.F(n, "Rate"); m.BlendIn = x.F(n, "Blend In"); m.BlendOut = x.F(n, "Blend Out"); m.Loop = x.B(n, "Loop");
+						a->PlayMontage(x.S(n, "Clip"), m);
+					}
+					x.Then(n);
+				}).Description = "Plays a clip over the graph's Slot node; it blends out at its end (event MontageEnded)";
+			def("BP.StopMontage", "Stop Montage", "Animation", 180.0f,
+				[](Node& n) { Pin out = P("Blend Out", PinType::Float); out.DefaultValue = glm::vec4(0.2f); n.Inputs = { FlowIn(), Target(), Str("Slot"), out }; n.Outputs = { FlowOut() }; },
+				[animatorOf](Exec& x, const Node& n, const std::string&) {
+					if (AnimatorComponent* a = animatorOf(x.E(n))) a->StopMontage(x.S(n, "Slot"), x.F(n, "Blend Out"));
+					x.Then(n);
+				}).Description = "Slot empty: every montage";
+			def("BP.IsMontagePlaying", "Is Montage Playing", "Animation", 180.0f,
+				[](Node& n) { n.Inputs = { Target(), Str("Slot") }; n.Outputs = { P("Playing", PinType::Bool) }; },
+				[animatorOf](Exec& x, const Node& n, const std::string&) {
+					AnimatorComponent* a = animatorOf(x.E(n));
+					x.SetB(n, "Playing", a && a->IsMontagePlaying(x.S(n, "Slot")));
+				});
+			def("BP.GetAnimCurve", "Get Anim Curve", "Animation", 170.0f,
+				[](Node& n) { n.Inputs = { Target(), Str("Name", "curve") }; n.Outputs = { P("Value", PinType::Float) }; },
+				[animatorOf](Exec& x, const Node& n, const std::string&) {
+					AnimatorComponent* a = animatorOf(x.E(n));
+					x.SetF(n, "Value", a && a->GraphRun.Instance ? a->GraphRun.Instance->GetCurve(x.S(n, "Name")) : 0.0f);
+				}).Description = "A curve of the playing clips (an action's custom property)";
+			def("BP.GetRootMotion", "Get Root Motion", "Animation", 170.0f,
+				[](Node& n) { n.Inputs = { Target() }; n.Outputs = { P("Delta", PinType::Vec3), P("Yaw", PinType::Float) }; },
+				[animatorOf](Exec& x, const Node& n, const std::string&) {
+					AnimatorComponent* a = animatorOf(x.E(n));
+					x.SetV(n, "Delta", a ? a->RootMotionDelta : glm::vec3(0.0f));
+					x.SetF(n, "Yaw", a ? a->RootMotionYaw : 0.0f);
+				}).Description = "This frame's motion of the root bone (world), when the Animator extracts root motion";
 
 			// Rig: custom properties feed its drivers (an IK/FK switch, a facial slider...)
 			auto rigOf = [](Entity e) -> RigComponent* { return e && e.HasComponent<RigComponent>() ? &e.GetComponent<RigComponent>() : nullptr; };

@@ -17,6 +17,7 @@
 #include "Assets/Animation/AnimationAsset.h"
 #include "Assets/Animation/ActionAsset.h"
 #include "Assets/Animation/AnimGraphAsset.h"
+#include "Panels/AnimGraphPanel.h"
 #include "Scene/Systems/AnimatorClips.h"
 #include "Assets/Mesh/MeshAsset.h"
 #include "Project/ProjectManager.h"
@@ -140,50 +141,78 @@ namespace Lunex::Inspectors {
 			ComponentDrawer::DrawSectionHeader("", "Graph");
 			ComponentDrawer::BeginIndent();
 			if (component.Graph.empty()) {
-				TextWrapped("No graph: the clip above plays. A graph (.luanimgraph) picks and blends clips with state machines driven by parameters.", TextVariant::Muted);
-				if (Button("Create Graph From Clips", ButtonVariant::Default, ButtonSize::Small)) {
-					std::vector<std::string> clipNames;
-					for (int i = 0; i < AnimatorClips::Count(*model, component); i++) clipNames.push_back(AnimatorClips::Resolve(*model, component, i).Name);
+				TextWrapped("No graph: the clip above plays. A graph (.luanimgraph) is a node graph of state machines, blends and bone "
+					"controllers that picks and mixes the clips, driven by parameters that scripts and blueprints set.", TextVariant::Muted);
+				auto create = [&](Anim::AnimGraphDocument document) {
 					const std::string stem = entity.GetComponent<MeshComponent>().FilePath.empty() ? std::string("Character")
 						: std::filesystem::path(entity.GetComponent<MeshComponent>().FilePath).stem().string();
 					const auto dir = Project::GetActiveAssetDirectory().empty() ? std::filesystem::path("Animations") : Project::GetActiveAssetDirectory() / "Animations";
 					auto file = dir / (stem + ".luanimgraph");
 					for (int n = 2; std::filesystem::exists(file); n++) file = dir / (stem + "_" + std::to_string(n) + ".luanimgraph");
 					AnimGraphAsset asset(file.stem().string());
-					asset.Set(AnimGraphAsset::FromClips(clipNames));
-					if (asset.SaveToFile(file)) component.Graph = StoredAssetPath(file);
+					asset.Set(std::move(document));
+					if (asset.SaveToFile(file)) {
+						component.Graph = StoredAssetPath(file);
+						AnimGraphPanel::Open(file, entity);
+					}
+				};
+				if (Button("New Graph", ButtonVariant::Primary, ButtonSize::Small)) create(Anim::NewDocument());
+				if (ImGui::IsItemHovered()) ImGui::SetTooltip("Output Pose <- a Locomotion state machine with an Idle state");
+				ImGui::SameLine();
+				if (Button("Graph From Clips", ButtonVariant::Default, ButtonSize::Small)) {
+					std::vector<std::string> clipNames;
+					for (int i = 0; i < AnimatorClips::Count(*model, component); i++) clipNames.push_back(AnimatorClips::Resolve(*model, component, i).Name);
+					create(Anim::FromClips(clipNames));
 				}
+				if (ImGui::IsItemHovered()) ImGui::SetTooltip("A state per clip and an Int parameter \"clip\" that picks it");
 			}
 			else {
 				Text("Graph: %s", component.Graph.c_str());
 				ImGui::SameLine();
 				if (ImGui::SmallButton("Unlink")) { component.Graph.clear(); component.GraphRun = {}; }
+				if (ButtonBlock("Open Graph Editor", ButtonVariant::Primary))
+					AnimGraphPanel::Open(Project::ResolveAssetPath(component.Graph), entity);
 				const auto& run = component.GraphRun;
-				if (run.Instance && run.Instance->Graph()) {
-					const auto& g = *run.Instance->Graph();
-					for (const auto& e : run.Instance->Errors()) TextWrapped(e.c_str(), TextVariant::Muted);
-					for (size_t l = 0; l < g.Layers.size(); l++) {
-						const auto& rt = run.Instance->Layers()[l];
-						Text("%s: %s%s  (%.2f s)", g.Layers[l].Name.c_str(), run.Instance->CurrentStateName(int(l)).c_str(),
-							rt.Transition >= 0 ? "  (blending)" : "", rt.Seconds);
-					}
+				if (run.Instance && run.Instance->Document()) {
+					const auto& doc = *run.Instance->Document();
+					for (const auto& m : run.Instance->Messages()) TextWrapped(("! " + m.Text).c_str(), TextVariant::Muted);
+					// What each state machine is doing
+					for (const auto& m : run.Instance->Machines())
+						Text("%s: %s%s  (%.2f s)", m.Name.c_str(), m.State.c_str(), m.InTransition ? "  (blending)" : "", m.StateTime);
 					// Parameters: what scripts and blueprints set, here to try the graph by hand
-					for (const auto& p : g.Parameters) {
+					for (size_t i = 0; i < doc.Parameters.size(); i++) {
+						const auto& p = doc.Parameters[i];
 						ImGui::PushID(p.Name.c_str());
 						float v = run.Instance->Get(p.Name);
 						switch (p.Type) {
 							case Anim::ParamType::Float: if (PropertyFloat(p.Name.c_str(), v, 0.01f)) component.SetParameter(p.Name, v); break;
-							case Anim::ParamType::Int: { int i = int(v); if (PropertyInt(p.Name.c_str(), i)) component.SetParameter(p.Name, float(i)); break; }
+							case Anim::ParamType::Int: { int k = int(v); if (PropertyInt(p.Name.c_str(), k)) component.SetParameter(p.Name, float(k)); break; }
 							case Anim::ParamType::Bool: { bool b = v != 0.0f; if (PropertyCheckbox(p.Name.c_str(), b)) component.SetParameter(p.Name, b ? 1.0f : 0.0f); break; }
 							case Anim::ParamType::Trigger:
 								if (Button((std::string("Fire ") + p.Name).c_str(), ButtonVariant::Default, ButtonSize::Small)) component.SetParameter(p.Name, 1.0f);
 								if (v != 0.0f) { ImGui::SameLine(); ImGui::TextDisabled("(set)"); }
 								break;
+							case Anim::ParamType::Vector: {
+								glm::vec3 vec = run.Instance->GetVector(p.Name);
+								if (PropertyVec3(p.Name.c_str(), vec, 0.05f)) component.SetVectorParameter(p.Name, vec);
+								break;
+							}
 						}
 						ImGui::PopID();
 					}
 				}
 				else TextWrapped("The graph runs when the Animator plays (Play, or Preview In Editor).", TextVariant::Muted);
+
+				// Root motion
+				int mode = int(component.RootMotion);
+				static const char* modes[] = { "Off", "In Place", "Apply" };
+				if (PropertyDropdown("Root Motion", mode, modes, 3, "Off: the clips move the hips. In Place: their horizontal motion is taken off "
+					"the root bone. Apply: it moves the entity instead (scripts read it either way)")) component.RootMotion = Anim::RootMotionMode(mode);
+				if (component.RootMotion != Anim::RootMotionMode::Off) {
+					PropertyText("Root Bone", component.RootMotionBone);
+					if (ImGui::IsItemHovered()) ImGui::SetTooltip("Empty: the first bone (the hips of most rigs)");
+					PropertyCheckbox("Root Rotation", component.RootMotionRotation, "Turning about the up axis turns the entity too");
+				}
 			}
 			ImGui::Button("Drop a .luanimgraph here", ImVec2(-1.0f, 0.0f));
 			if (ImGui::BeginDragDropTarget()) {

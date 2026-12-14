@@ -26,6 +26,8 @@ namespace Lunex::UI {
 			case PinType::Entity:  return ImVec4(0.00f, 0.84f, 0.64f, 1.0f);
 			case PinType::Geometry: return ImVec4(0.00f, 0.84f, 0.64f, 1.0f);
 			case PinType::Material: return ImVec4(0.92f, 0.46f, 0.51f, 1.0f);
+			case PinType::Pose:    return ImVec4(0.30f, 0.78f, 0.95f, 1.0f);
+			case PinType::Transition: return ImVec4(0.98f, 0.72f, 0.28f, 1.0f);
 			default:               return ImVec4(0.55f, 0.55f, 0.55f, 1.0f);
 		}
 	}
@@ -61,6 +63,12 @@ namespace Lunex::UI {
 			{ "World",     ImVec4(0.20f, 0.36f, 0.50f, 1.0f) },
 			{ "Settings",  ImVec4(0.34f, 0.34f, 0.40f, 1.0f) },
 			{ "Animation", ImVec4(0.45f, 0.22f, 0.52f, 1.0f) },
+			// Animation graphs
+			{ "Pose",      ImVec4(0.12f, 0.40f, 0.52f, 1.0f) },
+			{ "Blends",    ImVec4(0.16f, 0.34f, 0.58f, 1.0f) },
+			{ "Bones",     ImVec4(0.42f, 0.30f, 0.14f, 1.0f) },
+			{ "State Machine", ImVec4(0.52f, 0.34f, 0.10f, 1.0f) },
+			{ "Values",    ImVec4(0.141f, 0.384f, 0.514f, 1.0f) },
 			{ "Text",      ImVec4(0.18f, 0.34f, 0.56f, 1.0f) },
 			{ "Variables", ImVec4(0.20f, 0.44f, 0.18f, 1.0f) },
 			{ "Lists",     ImVec4(0.26f, 0.42f, 0.14f, 1.0f) },

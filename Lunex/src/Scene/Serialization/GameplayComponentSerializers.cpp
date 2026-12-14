@@ -99,6 +99,11 @@ namespace Lunex::ComponentSerializers::Entries {
 				out << YAML::Key << "PreviewInEditor" << YAML::Value << c.PreviewInEditor;
 				out << YAML::Key << "BlendDuration" << YAML::Value << c.BlendDuration;
 				if (!c.Graph.empty()) out << YAML::Key << "Graph" << YAML::Value << c.Graph;
+				if (c.RootMotion != Anim::RootMotionMode::Off) {
+					out << YAML::Key << "RootMotion" << YAML::Value << int(c.RootMotion);
+					if (!c.RootMotionBone.empty()) out << YAML::Key << "RootMotionBone" << YAML::Value << c.RootMotionBone;
+					out << YAML::Key << "RootMotionRotation" << YAML::Value << c.RootMotionRotation;
+				}
 				if (!c.AnimationAssets.empty()) {
 					out << YAML::Key << "AnimationAssets" << YAML::Value << YAML::BeginSeq;
 					for (const auto& asset : c.AnimationAssets) out << asset;
@@ -128,6 +133,11 @@ namespace Lunex::ComponentSerializers::Entries {
 				Read(node, "PreviewInEditor", c.PreviewInEditor, kName);
 				Read(node, "BlendDuration", c.BlendDuration, kName);
 				Read(node, "Graph", c.Graph, kName);
+				int rootMotion = 0;
+				Read(node, "RootMotion", rootMotion, kName);
+				c.RootMotion = static_cast<Anim::RootMotionMode>(std::clamp(rootMotion, 0, 2));
+				Read(node, "RootMotionBone", c.RootMotionBone, kName);
+				Read(node, "RootMotionRotation", c.RootMotionRotation, kName);
 				if (auto assets = node["AnimationAssets"]; assets && assets.IsSequence())
 					for (auto asset : assets) c.AnimationAssets.push_back(asset.as<std::string>());
 				if (auto chains = node["IKChains"]; chains && chains.IsSequence()) {
