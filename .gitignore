@@ -8,3 +8,4 @@ bin-int/
 
 # NVIDIA DLSS SDK (downloaded by scripts/DLSS.py, under its own license)
 vendor/DLSS/
+vendor/Streamline/

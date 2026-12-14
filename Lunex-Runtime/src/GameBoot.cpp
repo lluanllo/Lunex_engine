@@ -150,7 +150,26 @@ namespace Lunex {
 		MessageBoxW(nullptr, text.c_str(), L"Lunex", MB_OK | MB_ICONERROR);
 	}
 
+	// DLSS Frame Generation has to be known before the window opens: the project's setting, or
+	// --frame-generation / --no-frame-generation
+	static void ReadFrameGeneration(const ApplicationCommandLineArgs& args, GameBoot& boot) {
+		try {
+			const YAML::Node project = YAML::LoadFile(boot.ProjectFile.string());
+			const YAML::Node value = project["Project"]["PostProcessPreferences"]["FrameGeneration"];
+			if (value) boot.FrameGeneration = value.as<int>();
+		}
+		catch (const std::exception& e) { LNX_LOG_WARN("Runtime: could not read the project's frame generation setting ({0})", e.what()); }
+		if (Flag(args, "--frame-generation")) boot.FrameGeneration = 1;
+		if (Flag(args, "--no-frame-generation")) boot.FrameGeneration = 0;
+	}
+
 	bool GameBoot::Prepare(const ApplicationCommandLineArgs& args, GameBoot& boot, std::string& error) {
+		if (!PrepareGame(args, boot, error)) return false;
+		ReadFrameGeneration(args, boot);
+		return true;
+	}
+
+	bool GameBoot::PrepareGame(const ApplicationCommandLineArgs& args, GameBoot& boot, std::string& error) {
 		std::error_code ec;
 		boot.StartScene = Argument(args, "--scene");
 		if (Flag(args, "--pathtracer")) boot.RenderEngine = "PathTracer";

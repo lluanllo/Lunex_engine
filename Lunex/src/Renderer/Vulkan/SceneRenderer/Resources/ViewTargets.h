@@ -57,6 +57,7 @@ namespace Lunex::VulkanScene {
 		struct UpscaleImages { Ref<VulkanTexture2D> HDR, Depth, Entity, Velocity, Motion; } Upscale;
 		RHI::Vk::Ngx::DlssFeature Dlss;
 		bool UpscaleValid = false;                         // the upscaler's history can be used
+		bool PathTraced = false;                           // the last Render traced the view (no mesh motion in Velocity)
 
 		uint32_t Width = 0, Height = 0;                    // of HDR / Depth / Entity / Velocity now
 		uint32_t OutputWidth = 0, OutputHeight = 0;        // the view's

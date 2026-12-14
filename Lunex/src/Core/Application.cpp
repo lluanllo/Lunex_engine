@@ -83,6 +83,9 @@ namespace Lunex{
 		LNX_PROFILE_FUNCTION();
 
 		AudioEngine::Shutdown();
+		// Streamline (DLSS Frame Generation) has threads and its own swapchain: it goes while the
+		// device is still whole (the Vulkan context itself is released with the process)
+		if (RHI::Vk::VulkanContext::IsActive()) RHI::Vk::VulkanContext::Get().ShutdownFrameGeneration();
 		
 		// ========================================
 		// Shutdown Material System

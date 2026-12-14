@@ -16,6 +16,8 @@
 #include "Renderer/SkyboxRenderer.h"
 #include "Renderer/Vulkan/VulkanSceneRenderer.h"
 #include "RHI/RHI.h"
+#include "RHI/Vulkan/Streamline/FrameGeneration.h"
+#include "Renderer/PostProcess/PostProcessRenderer.h"
 #include "Scene/Scene.h"
 #include "Scene/Entity.h"
 #include "Scene/Components.h"
@@ -214,7 +216,37 @@ namespace Lunex {
 			view.View = glm::lookAt(view.CameraPosition, glm::vec3(0.0f, 0.75f, 0.0f), glm::vec3(0.0f, 1.0f, 0.0f));
 			view.Projection = glm::perspective(glm::radians(45.0f), static_cast<float>(m_Width) / static_cast<float>(m_Height), 0.1f, 1000.0f);
 		}
+		using RHI::Vk::FrameGeneration;
+		// The game's setting, as scripts may change it while playing
+		PostProcessConfig& pp = PostProcessRenderer::GetConfig();
+		if (!m_FrameGenApplied) {
+			// --frame-generation on a project that has it off: on from the start
+			if (m_Boot.FrameGeneration != 0 && pp.FrameGeneration == 0) pp.FrameGeneration = m_Boot.FrameGeneration;
+			m_FrameGenApplied = true;
+		}
+		FrameGeneration::SetEnabled(pp.FrameGeneration == 1);
+		FrameGeneration::Mark(FrameGeneration::Marker::SimulationEnd);
 		VulkanSceneRenderer::Get().Render(scene, view);
+		if (FrameGeneration::IsAvailable()) {
+			const VulkanSceneRenderer::FrameImages images = VulkanSceneRenderer::Get().GetFrameImages(0);
+			FrameGeneration::FrameInputs in;
+			in.Color = images.Color;
+			in.Depth = images.Depth;
+			in.Motion = images.Motion;
+			in.CameraMotionOnly = images.PathTraced;
+			in.View = view.View;
+			in.Projection = view.Projection;
+			in.CameraPosition = view.CameraPosition;
+			if (Entity camera = scene.GetPrimaryCameraEntity()) {
+				const SceneCamera& lens = camera.GetComponent<CameraComponent>().Camera;
+				in.Near = lens.GetPerspectiveNearClip();
+				in.Far = lens.GetPerspectiveFarClip();
+			}
+			// A new scene: nothing to blend with the last frame
+			in.Reset = &scene != m_FrameGenScene;
+			m_FrameGenScene = &scene;
+			FrameGeneration::TagFrame(in);
+		}
 	}
 
 	// ------------------------------------------------------------------------

@@ -31,6 +31,20 @@ else
     print("NVIDIA DLSS SDK not found - DLSS disabled (run scripts/DLSS.py to enable it)")
 end
 
+-- ============================================================================
+-- NVIDIA Streamline (optional): DLSS Frame Generation + Reflex. scripts/Streamline.py downloads
+-- it into vendor/Streamline (not committed). The engine loads sl.interposer.dll at run time
+-- only when a game asks for frame generation, so nothing links against it.
+-- ============================================================================
+STREAMLINE_SDK_PATH = "vendor/Streamline"
+STREAMLINE_DLLS = { "sl.interposer.dll", "sl.common.dll", "sl.dlss_g.dll", "sl.reflex.dll", "sl.pcl.dll", "nvngx_dlssg.dll", "NvLowLatencyVk.dll" }
+STREAMLINE_AVAILABLE = os.isfile(STREAMLINE_SDK_PATH .. "/include/sl.h") and os.isfile(STREAMLINE_SDK_PATH .. "/bin/sl.interposer.dll")
+if STREAMLINE_AVAILABLE then
+    print("NVIDIA Streamline found: " .. STREAMLINE_SDK_PATH)
+else
+    print("NVIDIA Streamline not found - DLSS Frame Generation disabled (run scripts/Streamline.py to enable it)")
+end
+
 -- DLSS runtime next to an executable
 function CopyDLSSRuntime()
     if DLSS_AVAILABLE then
@@ -39,6 +53,12 @@ function CopyDLSSRuntime()
             "{COPY} \"$(SolutionDir)vendor/DLSS/bin/nvngx_dlss.dll\" \"%{cfg.targetdir}\"",
             "{COPY} \"$(SolutionDir)vendor/DLSS/bin/nvngx_dlssd.dll\" \"%{cfg.targetdir}\"",
         }
+    end
+    if STREAMLINE_AVAILABLE then
+        -- Frame generation: the interposer and its plugins (Compile Project copies every DLL of the runtime)
+        for _, dll in ipairs(STREAMLINE_DLLS) do
+            postbuildcommands { "{COPY} \"$(SolutionDir)vendor/Streamline/bin/" .. dll .. "\" \"%{cfg.targetdir}\"" }
+        end
     end
 end
 
@@ -527,6 +547,11 @@ project "Lunex"
     if DLSS_AVAILABLE then
         defines { "LNX_HAS_DLSS" }
         includedirs { DLSS_SDK_PATH .. "/include" }
+    end
+
+    if STREAMLINE_AVAILABLE then
+        defines { "LNX_HAS_STREAMLINE" }
+        includedirs { STREAMLINE_SDK_PATH .. "/include" }
     end
 
     links

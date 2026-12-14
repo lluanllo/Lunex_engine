@@ -24,6 +24,8 @@
 
 #include "Core/Core.h"
 
+namespace Lunex::RHI::Vk { class VulkanTexture2D; }
+
 #include <glm/glm.hpp>
 
 #include <array>
@@ -111,6 +113,16 @@ namespace Lunex {
 		bool RenderPreview(Scene& scene, const VulkanRenderView& view, Texture2D& target);
 		// Copy of the last image of a view (recorded in this frame's commands), e.g. to save it
 		Ref<Texture2D> SnapshotOutput(uint32_t viewID);
+		// What DLSS Frame Generation reads from a view's last Render (same frame): the image without
+		// the UI, its depth and motion (null when the view has none yet). PathTraced: the motion
+		// holds nothing (the camera's is rebuilt from the depth)
+		struct FrameImages {
+			const RHI::Vk::VulkanTexture2D* Color = nullptr;
+			const RHI::Vk::VulkanTexture2D* Depth = nullptr;
+			const RHI::Vk::VulkanTexture2D* Motion = nullptr;
+			bool PathTraced = false;
+		};
+		FrameImages GetFrameImages(uint32_t viewID = 0) const;
 		// RGBA8 pixels of `texture` (rows bottom-up), delivered once the GPU finished this frame
 		static void ReadbackWhenReady(const Ref<Texture2D>& texture, std::function<void(std::vector<uint8_t>&&, uint32_t, uint32_t)> done);
 

@@ -46,6 +46,8 @@ namespace Lunex {
 		bool m_Running = false;
 		bool m_Fullscreen = false;
 		int m_WindowedRect[4] = { 100, 100, 1280, 720 };
+		const Scene* m_FrameGenScene = nullptr;
+		bool m_FrameGenApplied = false;   // DLSS Frame Generation resets on a new scene
 	};
 
 }
