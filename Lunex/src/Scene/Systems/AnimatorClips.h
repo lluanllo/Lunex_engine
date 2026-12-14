@@ -9,6 +9,7 @@
 #include "Core/Core.h"
 #include "Resources/Animation/Animation.h"
 
+#include <filesystem>
 #include <string>
 #include <vector>
 
@@ -37,5 +38,16 @@ namespace Lunex {
 		bool IsAction(const std::string& storedPath);
 		// A clip by name: a model clip, one of AnimationAssets (by file name or as stored), or an asset path
 		AnimatorClip ResolveName(const Model& model, const AnimatorComponent& animator, const std::string& name);
+
+		// A path as the Animator stores it: relative to the project's assets when it is inside them
+		std::string StoredPath(const std::filesystem::path& path);
+
+		// The clip at `index` as an action that can be edited (posed and keyed):
+		//  - an action is returned as it is;
+		//  - an imported clip (or .luanim) is converted and written to Assets/Animations/<stem>_<clip>.luaction;
+		//  - with no clip at all, a new empty action <stem>_Action.luaction is made.
+		// The new file is added to the Animator and becomes its clip. Returns the clip index (-1 on failure).
+		int EditableAction(const Model& model, AnimatorComponent& animator, int index, const std::string& stem,
+			Ref<ActionAsset>& outAction, std::filesystem::path& outFile);
 	}
 }

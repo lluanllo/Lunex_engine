@@ -12,6 +12,10 @@
         "MultiProcessorCompile"
     }
 
+    -- ImGui item hooks (label and rectangle of every widget) for the editor's UI tests (LUNEX_UITEST);
+    -- they cost nothing unless a test turns them on
+    defines { "IMGUI_ENABLE_TEST_ENGINE" }
+
 outputdir = "%{cfg.buildcfg}-%{cfg.system}-%{cfg.architecture}"
 
 VULKAN_SDK = os.getenv("VULKAN_SDK")

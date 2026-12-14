@@ -229,7 +229,7 @@ namespace Lunex {
 			}
 
 			AnimationSampler::ComputePalette(skeleton, pose, animator.BoneMatrices,
-				animator.ShowSkeleton ? &animator.NodeTransforms : nullptr);
+				(animator.ShowSkeleton || animator.EditorPoseMode) ? &animator.NodeTransforms : nullptr);
 			animator.Pose = std::move(pose);
 		}
 	}

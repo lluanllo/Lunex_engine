@@ -1,6 +1,7 @@
 #include "stpch.h"
 #include "SculptSession.h"
 
+#include "Editor/Pose/PoseSession.h"
 #include "Scene/Components.h"
 
 namespace Lunex {
@@ -29,12 +30,27 @@ namespace Lunex {
 		return entity && entity.HasComponent<TerrainComponent>();
 	}
 
+	bool SculptSession::CanEnter(InteractionMode mode, Entity entity) {
+		switch (mode) {
+			case InteractionMode::Sculpt: return CanSculpt(entity);
+			case InteractionMode::Pose: return PoseSession::CanPose(entity);
+			default: return true;
+		}
+	}
+
 	void SculptSession::SetMode(InteractionMode mode, Entity active) {
-		m_Mode = mode == InteractionMode::Sculpt && !CanSculpt(active) ? InteractionMode::Object : mode;
+		if (!CanEnter(mode, active)) mode = InteractionMode::Object;
+		PoseSession& pose = PoseSession::Get();
+		if (mode == InteractionMode::Pose) { if (pose.GetEntity() != active) pose.Begin(active); }
+		else if (pose.IsActive()) pose.End();
+		m_Mode = mode;
 	}
 
 	void SculptSession::Validate(bool editing, Entity active) {
-		if (m_Mode == InteractionMode::Sculpt && (!editing || !CanSculpt(active))) m_Mode = InteractionMode::Object;
+		if (m_Mode == InteractionMode::Object) return;
+		if (!editing || !CanEnter(m_Mode, active)) { SetMode(InteractionMode::Object, active); return; }
+		// Pose mode follows the active entity (another rigged model picked in the hierarchy)
+		if (m_Mode == InteractionMode::Pose && PoseSession::Get().GetEntity() != active) PoseSession::Get().Begin(active);
 	}
 
 }

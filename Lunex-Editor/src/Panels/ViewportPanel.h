@@ -27,6 +27,8 @@
 #include "../Viewport/ViewportOverlayBar.h"
 #include "../Viewport/ViewportContextMenu.h"
 #include "../Viewport/ViewportModeSelector.h"
+#include "../Viewport/PoseTool.h"
+#include "../Viewport/PoseTimelineBar.h"
 #include "../Viewport/TerrainSculptTool.h"
 #include "../Viewport/SculptTextureBar.h"
 
@@ -117,7 +119,9 @@ namespace Lunex {
 		GameUIOverlay m_GameUI;
 		ViewportOverlayBar m_OverlayBar;
 		ViewportContextMenu m_ContextMenu;
-		ViewportModeSelector m_ModeSelector;   // Object / Sculpt mode
+		ViewportModeSelector m_ModeSelector;   // Object / Sculpt / Pose mode
+		PoseTool m_PoseTool;                   // Pose mode: bones, selection, gizmo, G / R / S, keys
+		PoseTimelineBar m_PoseBar;             // Pose mode: the timeline at the bottom
 		SculptTextureBar m_SculptTexture;      // Sculpt mode: the brush texture, at the bottom
 		TerrainSculptTool m_Sculpt;
 

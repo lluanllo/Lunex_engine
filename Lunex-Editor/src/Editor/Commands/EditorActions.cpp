@@ -1,4 +1,5 @@
 #include "stpch.h"
+#include "Editor/Sculpt/SculptSession.h"
 #include "EditorActions.h"
 
 #include "Editor/Scene/SceneSession.h"
@@ -100,7 +101,10 @@ namespace Lunex::EditorActions {
 
 		void RegisterViewportActions(const EditorActionTargets& t) {
 			auto viewport = [t](const char* name, const char* description, Keys keys, Run run) {
-				Add(name, description, ShortcutScope::Viewport, std::move(keys), [t, run] { if (CanUseViewportShortcut(t)) run(); });
+				// Entity tools: Object mode only (Sculpt and Pose mode give these keys to their own tools)
+				Add(name, description, ShortcutScope::Viewport, std::move(keys), [t, run] {
+					if (CanUseViewportShortcut(t) && SculptSession::Get().GetMode() == InteractionMode::Object) run();
+				});
 			};
 			using Mode = ModalTransform::Mode;
 			viewport("Viewport.Move", "Move the selection with the mouse (X / Y / Z lock an axis, type an amount)", { { Key::G } },
