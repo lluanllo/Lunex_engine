@@ -572,6 +572,12 @@ namespace Lunex {
 	}
 
 	template<>
+	void Scene::OnComponentAdded<RigComponent>(Entity entity, RigComponent& component) {
+		// The rig works on the animator's pose
+		if (!entity.HasComponent<AnimatorComponent>()) entity.AddComponent<AnimatorComponent>();
+	}
+
+	template<>
 	void Scene::OnComponentAdded<GroupComponent>(Entity entity, GroupComponent& component) {
 	}
 

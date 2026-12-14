@@ -9,8 +9,46 @@
 #include "Project/Project.h"
 #include "Scene/Scene.h"
 #include "Scene/Entity.h"
+#include "Animation/Rig/SkeletonRig.h"
 
 namespace Lunex {
+
+	namespace {
+		// Rebuilds the runtime rig when the skeleton or the rig settings changed
+		void SyncRig(RigComponent& rig, const Skeleton& skeleton) {
+			if (!rig.Bridge || rig.BuiltFor != &skeleton) {
+				rig.Bridge = Anim::SkeletonRig::Build(skeleton);
+				rig.Instance = std::make_shared<Anim::RigInstance>();
+				rig.Instance->SetArmature(rig.Bridge->GetArmature());
+				rig.BuiltFor = &skeleton;
+				rig.BuiltRevision = ~0u;
+			}
+			if (rig.BuiltRevision == rig.Revision) return;
+			Anim::RigInstance& inst = *rig.Instance;
+			const Anim::Armature& arm = *rig.Bridge->GetArmature();
+			rig.Errors.clear();
+			inst.Constraints.assign(arm.Bones.size(), {});
+			for (auto& ch : inst.PoseData.Channels) ch.Mode = Anim::RotationMode::Quaternion;
+			for (const auto& setup : rig.Bones) {
+				const int b = arm.Find(setup.Bone);
+				if (b < 0) { rig.Errors.push_back("No bone named " + setup.Bone); continue; }
+				inst.Constraints[b].List = setup.Constraints;
+				inst.Constraints[b].IK = setup.IK;
+				inst.PoseData.Channels[b].Mode = setup.Mode;
+			}
+			inst.Drivers = rig.Drivers;
+			inst.Properties.clear();
+			for (const auto& p : rig.Properties) inst.SetProperty(p.Bone, p.Name, p.Value);
+			inst.Prepare();
+			for (const auto& e : inst.DriverErrors()) rig.Errors.push_back(e);
+			rig.BuiltRevision = rig.Revision;
+		}
+
+		UUID ParseUUID(const std::string& s) {
+			try { return UUID(std::stoull(s)); }
+			catch (...) { return UUID(0); }
+		}
+	}
 
 	void AnimationSystem::OnRuntimeStart(SceneMode mode) {
 		if (!m_Context || !m_Context->Registry) return;
@@ -114,10 +152,102 @@ namespace Lunex {
 				}
 			}
 
+			// Blender-style rig: constraints, IK and drivers on top of the clip
+			if (Entity owner{ e, m_Context->OwningScene }; m_Context->OwningScene && owner.HasComponent<RigComponent>()) {
+				auto& rig = owner.GetComponent<RigComponent>();
+				if (rig.Enabled) EvaluateRig(owner, rig, skeleton, pose, animator.Time);
+			}
+
 			AnimationSampler::ComputePalette(skeleton, pose, animator.BoneMatrices,
 				animator.ShowSkeleton ? &animator.NodeTransforms : nullptr);
 			animator.Pose = std::move(pose);
 		}
+	}
+
+	void AnimationSystem::EvaluateRig(Entity owner, RigComponent& rig, const Skeleton& skeleton, std::vector<NodeTRS>& pose, float time) {
+		Scene* scene = m_Context->OwningScene;
+		SyncRig(rig, skeleton);
+		Anim::RigInstance& inst = *rig.Instance;
+
+		// The object: its world matrix comes from the scene; the local transform feeds drivers
+		const glm::mat4 world = scene->GetWorldTransform(owner);
+		const auto& tc = owner.GetComponent<TransformComponent>();
+		inst.Object.Location = tc.Translation;
+		inst.Object.Euler = tc.Rotation;
+		inst.Object.Scale = tc.Scale;
+		inst.Object.Mode = Anim::RotationMode::XYZ;
+		inst.ParentMatrix = world * glm::inverse(inst.Object.Matrix());
+		inst.HasParent = owner.HasComponent<RelationshipComponent>() && owner.GetComponent<RelationshipComponent>().HasParent();
+
+		// Other entities by UUID: their world matrix, or one of their rig's bones
+		auto findEntity = [scene](const std::string& id) -> Entity {
+			const UUID uuid = ParseUUID(id);
+			return uint64_t(uuid) ? scene->GetEntityByUUID(uuid) : Entity{};
+		};
+		inst.ExternalTransform = [scene, findEntity](const std::string& object, const std::string& bone, Anim::DriverTargetInfo& info) -> bool {
+			Entity target = findEntity(object);
+			if (!target) return false;
+			const glm::mat4 targetWorld = scene->GetWorldTransform(target);
+			if (!bone.empty() && target.HasComponent<RigComponent>()) {
+				auto& other = target.GetComponent<RigComponent>();
+				if (!other.Instance || !other.Instance->Arm) return false;
+				const int b = other.Instance->Arm->Find(bone);
+				if (b < 0) return false;
+				info = Anim::DriverInfoForBone(*other.Instance->Arm, other.Instance->PoseData, targetWorld, b);
+				return true;
+			}
+			const auto& t = target.GetComponent<TransformComponent>();
+			Anim::ObjectTransform ot;
+			ot.Location = t.Translation; ot.Euler = t.Rotation; ot.Scale = t.Scale; ot.Mode = Anim::RotationMode::XYZ;
+			const bool hasParent = target.HasComponent<RelationshipComponent>() && target.GetComponent<RelationshipComponent>().HasParent();
+			const glm::mat4 parent = targetWorld * glm::inverse(ot.Matrix());
+			info = Anim::DriverInfoForObject(ot, targetWorld, Anim::ObjectLocalSpace(ot, targetWorld, hasParent ? &parent : nullptr));
+			return true;
+		};
+		inst.ExternalProperty = [findEntity](const std::string& object, const std::string& path, float& value) -> bool {
+			Entity target = findEntity(object);
+			if (!target) return false;
+			const Anim::PropertyPath p = Anim::PropertyPath::Parse(path);
+			if (!p.Valid()) return false;
+			if (target.HasComponent<RigComponent>()) {
+				auto& other = target.GetComponent<RigComponent>();
+				if (other.Instance) {
+					const float* v = other.Instance->State().Resolve(p, p.Index >= 0 ? p.Index : 0);
+					if (v) { value = *v; return true; }
+				}
+			}
+			auto& t = target.GetComponent<TransformComponent>();
+			Anim::ObjectTransform ot;
+			ot.Location = t.Translation; ot.Euler = t.Rotation; ot.Scale = t.Scale;
+			Anim::AnimState state{ nullptr, nullptr, &ot, nullptr };
+			const float* v = state.Resolve(p, p.Index >= 0 ? p.Index : 0);
+			if (!v) return false;
+			value = *v;
+			return true;
+		};
+		inst.ExternalConstraintTarget = [scene, findEntity](const Anim::ConstraintTarget& t, glm::mat4& out) -> bool {
+			Entity target = scene->GetEntityByUUID(UUID(t.Entity));
+			if (!target) return false;
+			out = scene->GetWorldTransform(target);
+			if (!t.BoneName.empty() && target.HasComponent<RigComponent>()) {
+				auto& other = target.GetComponent<RigComponent>();
+				if (!other.Instance || !other.Instance->Arm) return false;
+				const int b = other.Instance->Arm->Find(t.BoneName);
+				if (b < 0) return false;
+				const Anim::PoseChannel& ch = other.Instance->PoseData.Channels[b];
+				glm::mat4 m = ch.PoseMatrix;
+				if (t.HeadTail > 0.0f) m[3] = glm::vec4(glm::mix(ch.PoseHead, ch.PoseTail, t.HeadTail), 1.0f);
+				out = out * m;
+			}
+			return true;
+		};
+
+		rig.Bridge->PoseFromNodes(skeleton, pose, inst.PoseData);
+		inst.Evaluate(time * rig.FrameRate);
+
+		std::vector<glm::mat4> model;
+		rig.Bridge->NodesFromPose(inst.PoseData, model);
+		AnimationSampler::LocalFromModelSpace(skeleton, model, pose);
 	}
 
 } // namespace Lunex

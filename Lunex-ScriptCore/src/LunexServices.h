@@ -110,6 +110,17 @@ namespace Lunex {
 		bool  (*GetRootPosition)(void* entity, float* xyz);                     // its hips in the world, once it has bodies
 	};
 
+	// "Lunex.Rigs": the Rig component (custom properties drive its drivers and constraints)
+	struct RigService {
+		uint32_t Size;
+		bool  (*Has)(void* entity);
+		void  (*SetProperty)(void* entity, const char* name, const char* bone, float value);   // bone "" = of the object
+		float (*GetProperty)(void* entity, const char* name, const char* bone);
+		bool  (*GetBoneMatrix)(void* entity, const char* bone, float* out16);                   // world, column major, after the rig ran
+		void  (*SetFrameRate)(void* entity, float fps);
+		void  (*SetEnabled)(void* entity, bool enabled);
+	};
+
 	struct FogValues {
 		int Enabled;
 		float Color[3];                // of the light it scatters
@@ -298,6 +309,31 @@ namespace Lunex {
 
 	private:
 		const RagdollService* m_T;
+		void* m_E;
+	};
+
+	// rig.SetProperty("ik_fk", 1.0f), rig.GetBonePosition("hand.L")...
+	class RigAPI {
+	public:
+		RigAPI(const RigService* table = nullptr, void* entity = nullptr) : m_T(table), m_E(entity) {}
+
+		bool Exists() const { return m_T && m_T->Has(m_E); }
+		// Custom properties of the rig (of a bone when bone is given), read by its drivers
+		void SetProperty(const char* name, float value, const char* bone = "") { if (m_T) m_T->SetProperty(m_E, name, bone ? bone : "", value); }
+		float GetProperty(const char* name, const char* bone = "") const   { return m_T ? m_T->GetProperty(m_E, name, bone ? bone : "") : 0.0f; }
+		void SetFrameRate(float fps)    { if (m_T) m_T->SetFrameRate(m_E, fps); }
+		void SetEnabled(bool enabled)   { if (m_T) m_T->SetEnabled(m_E, enabled); }
+		// Where a bone is in the world (its head), with the pose of the last frame
+		Vec3 GetBonePosition(const char* bone) const {
+			float m[16];
+			if (!GetBoneMatrix(bone, m)) return Vec3(0, 0, 0);
+			return Vec3(m[12], m[13], m[14]);
+		}
+		// Its world matrix (column major, the Y axis points to the tail)
+		bool GetBoneMatrix(const char* bone, float* out16) const { return m_T && out16 && m_T->GetBoneMatrix(m_E, bone ? bone : "", out16); }
+
+	private:
+		const RigService* m_T;
 		void* m_E;
 	};
 
