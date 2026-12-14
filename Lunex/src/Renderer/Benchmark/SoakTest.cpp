@@ -87,11 +87,12 @@ namespace Lunex {
 	}
 
 	void SoakTest::Update(float seconds, Scene* scene) {
-		if (!m_Active || !Project::GetActive()) return;
+		// Before the project of the command line is open there may be an empty one
+		if (!m_Active || !Project::GetActive() || Project::GetActiveAssetDirectory().empty()) return;
 		const auto& stats = VulkanSceneRenderer::Get().GetStats();
 		if (!m_Started) {
 			// The project is open: its scene, and then everything compiled
-			m_Wait += seconds;
+			m_Wait += std::min(seconds, 0.1f);   // the first frame comes after the whole start
 			if (m_Wait < 2.0f) return;
 			if (!m_Scene.empty()) {
 				const auto path = Project::GetActiveAssetDirectory() / m_Scene;
