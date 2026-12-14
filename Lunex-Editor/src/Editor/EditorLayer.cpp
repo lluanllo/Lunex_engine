@@ -273,6 +273,29 @@ namespace Lunex {
 		connect(m_Soak);
 		// OpenGL: the benchmark draws through the editor camera, so Play is simulated, and it takes the finished image
 		m_Benchmark.OnSimulate = [this] { m_Scenes.Simulate(); };
+
+		// UI tests: clicks, keys and pictures of the editor (LUNEX_UITEST)
+		if (m_UiTest.Load()) {
+			m_UiTest.IsReady = [] { return Project::GetActive() && !Project::GetActiveAssetDirectory().empty(); };
+			m_UiTest.OnOpenScene = [this](const std::filesystem::path& path) { m_Scenes.Open(Project::GetActiveAssetDirectory() / path); };
+			m_UiTest.OnPlay = [this] { m_Scenes.Play(); };
+			m_UiTest.OnSimulate = [this] { m_Scenes.Simulate(); };
+			m_UiTest.OnStop = [this] { m_Scenes.Stop(); };
+			m_UiTest.OnPause = [this] { m_Scenes.TogglePause(); };
+			m_UiTest.OnFinished = [] { Application::Get().Close(); };
+			m_UiTest.OnSelect = [this](const std::string& name) {
+				Ref<Scene> scene = m_Scenes.Active();
+				if (!scene) return false;
+				for (auto handle : scene->GetAllEntitiesWith<TagComponent>()) {
+					Entity entity{ handle, scene.get() };
+					if (entity.GetComponent<TagComponent>().Tag != name) continue;
+					m_Selection.Clear();
+					m_Selection.Select(entity);
+					return true;
+				}
+				return false;
+			};
+		}
 		m_Benchmark.OnCaptureView = [this](const std::filesystem::path& path) {
 			if (auto* fb = m_Framebuffer->GetRHIFramebuffer())
 				if (Ref<RHI::RHITexture2D> color = fb->GetColorAttachment(0)) RenderBenchmark::WriteImage(path, *color);
@@ -463,7 +486,7 @@ namespace Lunex {
 			if (SculptSession::Get().IsSculpting())
 				m_SculptToolbar.OnImGuiRender(SculptSession::Get(), m_ViewportPanel.GetViewportBounds()[0], m_ViewportSize, m_Scenes.IsEditing());
 			else m_GizmoSettingsPanel.OnImGuiRender(m_ViewportPanel.GetViewportBounds()[0], m_ViewportSize,
-				m_Scenes.IsEditing() && m_Scenes.Active());
+				m_Scenes.IsEditing() && m_Scenes.Active(), SculptSession::Get().IsPosing() ? 96.0f : 60.0f);
 		}
 
 		UndoShortcuts::Update(m_Scenes, m_ViewportPanel.IsTransforming(), &m_ShowHistory);
@@ -567,7 +590,7 @@ namespace Lunex {
 
 		// Click selection, unless a viewport tool, an overlay or the game interface takes the click
 		// (in Sculpt mode the left button sculpts)
-		if (e.GetMouseButton() == Mouse::ButtonLeft && m_ViewportPanel.IsViewportHovered() && !SculptSession::Get().IsSculpting() &&
+		if (e.GetMouseButton() == Mouse::ButtonLeft && m_ViewportPanel.IsViewportHovered() && SculptSession::Get().GetMode() == InteractionMode::Object &&
 			!m_ViewportPanel.IsTransforming() && !m_ViewportPanel.IsOverUI() &&
 			!(m_Scenes.IsPlaying() && UISystem::IsPointerOverUI()))
 		{

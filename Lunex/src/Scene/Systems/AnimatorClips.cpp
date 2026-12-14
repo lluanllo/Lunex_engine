@@ -78,5 +78,61 @@ namespace Lunex {
 			}
 			return out;
 		}
+
+		std::string StoredPath(const std::filesystem::path& p) {
+			std::error_code ec;
+			const auto& assets = Project::GetActiveAssetDirectory();
+			if (!assets.empty()) {
+				auto rel = std::filesystem::relative(p, assets, ec);
+				if (!ec && !rel.empty() && rel.string().rfind("..", 0) != 0) return rel.generic_string();
+			}
+			return p.generic_string();
+		}
+
+		int EditableAction(const Model& model, AnimatorComponent& animator, int index, const std::string& stem,
+			Ref<ActionAsset>& outAction, std::filesystem::path& outFile)
+		{
+			outAction = nullptr;
+			const Skeleton* skeleton = model.GetSkeleton().get();
+			if (!skeleton) return -1;
+			const int modelClips = int(model.GetAnimations().size());
+			const AnimatorClip clip = Resolve(model, animator, index);
+			if (clip.Action) {
+				outAction = clip.Action;
+				outFile = Project::ResolveAssetPath(animator.AnimationAssets[index - modelClips]);
+				return index;
+			}
+
+			auto safe = [](std::string text) {
+				for (char& c : text) if (!std::isalnum(static_cast<unsigned char>(c)) && c != '_' && c != '-') c = '_';
+				return text;
+			};
+			Ref<ActionAsset> action;
+			std::string name;
+			if (clip.Clip) {
+				action = ActionAsset::FromClip(*skeleton, *clip.Clip, 30.0f);
+				name = stem + "_" + safe(clip.Name.empty() ? "Clip" : clip.Name);
+			}
+			else {
+				action = CreateRef<ActionAsset>();
+				action->Data.ManualFrameRange = true;
+				action->Data.FrameRange = { 0.0f, 60.0f };
+				name = stem + "_Action";
+			}
+			const auto dir = Project::GetActiveAssetDirectory().empty() ? std::filesystem::path("Animations") : Project::GetActiveAssetDirectory() / "Animations";
+			std::error_code ec;
+			std::filesystem::create_directories(dir, ec);
+			auto file = dir / (name + ".luaction");
+			for (int n = 2; std::filesystem::exists(file); n++) file = dir / (name + "_" + std::to_string(n) + ".luaction");
+			action->Data.Name = file.stem().string();
+			if (!action->SaveToFile(file)) return -1;
+
+			animator.AnimationAssets.push_back(StoredPath(file));
+			const int newIndex = modelClips + int(animator.AnimationAssets.size()) - 1;
+			const AnimatorClip loaded = Resolve(model, animator, newIndex);   // the shared copy the Animator plays
+			outAction = loaded.Action ? loaded.Action : action;
+			outFile = file;
+			return newIndex;
+		}
 	}
 }

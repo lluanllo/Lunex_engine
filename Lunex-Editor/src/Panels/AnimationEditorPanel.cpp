@@ -1,4 +1,5 @@
 #include "stpch.h"
+#include "Editor/Pose/PoseSession.h"
 #include "Scene/Systems/AnimatorClips.h"
 #include "AnimationEditorPanel.h"
 
@@ -117,6 +118,8 @@ namespace Lunex {
 	}
 
 	void AnimationEditorPanel::ReleaseTarget() {
+		// Pose mode owns the shown pose of the model it poses
+		if (PoseSession::Get().IsActive() && PoseSession::Get().GetEntity() == m_Entity) { m_HoveredJoint = -1; return; }
 		if (auto* animator = GetAnimator()) {
 			animator->UseEditPose = false;
 			animator->EditPose.clear();
@@ -153,7 +156,7 @@ namespace Lunex {
 	// ============================================================================
 
 	void AnimationEditorPanel::OnUpdate(float dt) {
-		if (!m_IsOpen || !HasValidTarget()) {
+		if (!m_IsOpen || !HasValidTarget() || (PoseSession::Get().IsActive() && PoseSession::Get().GetEntity() == m_Entity)) {
 			ReleaseTarget();
 			return;
 		}

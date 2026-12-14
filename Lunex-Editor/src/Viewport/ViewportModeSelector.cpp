@@ -1,7 +1,9 @@
 #include "stpch.h"
 #include "ViewportModeSelector.h"
 
+#include "Editor/Pose/PoseSession.h"
 #include "Editor/Sculpt/SculptSession.h"
+#include "Scene/Components.h"
 
 #include <imgui.h>
 
@@ -11,15 +13,118 @@ namespace Lunex {
 
 	namespace {
 		constexpr float kPadding = 4.0f;
-		const char* kModeNames[] = { "Object Mode", "Sculpt Mode" };
+		constexpr float kRounding = 7.0f;
+
+		struct ModeInfo {
+			const char* Name;
+			const char* Shortcut;
+			const char* Unavailable;   // why it can't be entered with the active entity
+			ImU32 Accent;
+		};
+		const ModeInfo kModes[] = {
+			{ "Object Mode", "", "", IM_COL32(240, 150, 60, 255) },
+			{ "Sculpt Mode", "", "Select a terrain to sculpt it", IM_COL32(235, 110, 170, 255) },
+			{ "Pose Mode", "Ctrl+Tab", "Select a rigged model with an Animator to pose it", IM_COL32(80, 160, 255, 255) },
+		};
+		static_assert(sizeof(kModes) / sizeof(kModes[0]) == static_cast<size_t>(InteractionMode::Count));
 
 		void Box(ImDrawList* draw, const ImVec2& min, const ImVec2& max) {
-			draw->AddRectFilled(min, max, IM_COL32(30, 30, 30, 200), 6.0f);
-			draw->AddRect(min, max, IM_COL32(70, 70, 70, 160), 6.0f);
+			draw->AddRectFilled(min, max, IM_COL32(28, 28, 30, 215), kRounding);
+			draw->AddRect(min, max, IM_COL32(72, 72, 78, 170), kRounding);
 		}
 
 		void Tip(const char* text) {
-			if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", text);
+			if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) ImGui::SetTooltip("%s", text);
+		}
+
+		// Little pictures of the modes, drawn so they stay sharp at any size
+		void DrawModeIcon(ImDrawList* dl, InteractionMode mode, ImVec2 c, float s, ImU32 color, bool dim) {
+			const ImU32 line = dim ? IM_COL32(120, 120, 120, 255) : color;
+			const ImU32 fill = dim ? IM_COL32(70, 70, 70, 255) : (color & 0x00FFFFFF) | 0x55000000;
+			switch (mode) {
+				case InteractionMode::Object: {   // a cube seen from a corner
+					const float r = s * 0.48f;
+					ImVec2 top(c.x, c.y - r), ul(c.x - r * 0.87f, c.y - r * 0.5f), ur(c.x + r * 0.87f, c.y - r * 0.5f);
+					ImVec2 dl_(c.x - r * 0.87f, c.y + r * 0.5f), dr(c.x + r * 0.87f, c.y + r * 0.5f), bottom(c.x, c.y + r);
+					const ImVec2 hex[6] = { top, ur, dr, bottom, dl_, ul };
+					dl->AddConvexPolyFilled(hex, 6, fill);
+					const ImVec2 topFace[4] = { top, ur, c, ul };
+					dl->AddConvexPolyFilled(topFace, 4, (line & 0x00FFFFFF) | 0x99000000);
+					dl->AddPolyline(hex, 6, line, ImDrawFlags_Closed, 1.4f);
+					dl->AddLine(c, ul, line, 1.2f); dl->AddLine(c, ur, line, 1.2f); dl->AddLine(c, bottom, line, 1.2f);
+					break;
+				}
+				case InteractionMode::Sculpt: {   // a ball with a stroke pressed into it
+					const float r = s * 0.42f;
+					dl->AddCircleFilled(c, r, fill, 20);
+					dl->AddCircle(c, r, line, 20, 1.4f);
+					dl->PathArcTo(ImVec2(c.x - r * 0.15f, c.y - r * 0.95f), r * 1.1f, 0.55f * 3.14159265f, 0.95f * 3.14159265f, 10);
+					dl->PathStroke(line, 0, 1.6f);
+					dl->AddCircleFilled(ImVec2(c.x + r * 0.35f, c.y - r * 0.35f), r * 0.18f, line, 8);
+					break;
+				}
+				case InteractionMode::Pose: {     // a bone, diagonal
+					const float r = s * 0.5f;
+					const ImVec2 a(c.x - r * 0.55f, c.y + r * 0.55f), b(c.x + r * 0.55f, c.y - r * 0.55f);
+					dl->AddLine(a, b, line, s * 0.2f);
+					const float k = s * 0.14f;
+					for (int end = 0; end < 2; end++) {
+						const ImVec2 p = end ? b : a;
+						const float sx = end ? 1.0f : -1.0f;
+						dl->AddCircleFilled(ImVec2(p.x + sx * k * 0.9f, p.y + sx * k * 0.35f), k, line, 10);
+						dl->AddCircleFilled(ImVec2(p.x - sx * k * 0.35f, p.y - sx * k * 0.9f), k, line, 10);
+					}
+					break;
+				}
+				default: break;
+			}
+		}
+
+		// The mode button: picture, name and an arrow; true when clicked
+		bool ModeButton(InteractionMode mode, bool enabled) {
+			const ModeInfo& info = kModes[static_cast<int>(mode)];
+			const float height = ImGui::GetFrameHeight() + 4.0f;
+			const float width = height + ImGui::CalcTextSize(info.Name).x + 30.0f;
+			const ImVec2 pos = ImGui::GetCursorScreenPos();
+			const bool clicked = ImGui::InvisibleButton("Mode##ModeButton", ImVec2(width, height));
+			const bool hovered = ImGui::IsItemHovered() && enabled;
+			ImDrawList* dl = ImGui::GetWindowDrawList();
+			const ImVec2 end(pos.x + width, pos.y + height);
+			dl->AddRectFilled(pos, end, hovered ? IM_COL32(62, 62, 68, 255) : IM_COL32(44, 44, 48, 255), kRounding - 2.0f);
+			dl->AddRectFilled(ImVec2(pos.x, pos.y + 3.0f), ImVec2(pos.x + 3.0f, end.y - 3.0f), info.Accent, 2.0f);
+			DrawModeIcon(dl, mode, ImVec2(pos.x + height * 0.5f + 3.0f, pos.y + height * 0.5f), height * 0.62f, info.Accent, !enabled);
+			const float textY = pos.y + (height - ImGui::GetTextLineHeight()) * 0.5f;
+			dl->AddText(ImVec2(pos.x + height + 4.0f, textY), enabled ? IM_COL32(235, 235, 235, 255) : IM_COL32(130, 130, 130, 255), info.Name);
+			// Down arrow
+			const ImVec2 arrow(end.x - 13.0f, pos.y + height * 0.5f);
+			dl->AddTriangleFilled(ImVec2(arrow.x - 4.0f, arrow.y - 2.0f), ImVec2(arrow.x + 4.0f, arrow.y - 2.0f), ImVec2(arrow.x, arrow.y + 3.0f),
+				IM_COL32(180, 180, 180, 255));
+			return clicked && enabled;
+		}
+
+		// A row of the mode menu: picture, name, shortcut; when it can't be entered, why
+		bool ModeEntry(InteractionMode mode, bool current, bool allowed) {
+			const ModeInfo& info = kModes[static_cast<int>(mode)];
+			ImGui::PushID(static_cast<int>(mode));
+			const float height = allowed ? 30.0f : 44.0f;
+			const float width = 300.0f;
+			const ImVec2 pos = ImGui::GetCursorScreenPos();
+			const bool clicked = ImGui::InvisibleButton((std::string(info.Name) + "##Entry").c_str(), ImVec2(width, height)) && allowed;
+			const bool hovered = ImGui::IsItemHovered();
+			ImDrawList* dl = ImGui::GetWindowDrawList();
+			const ImVec2 end(pos.x + width, pos.y + height);
+			if (current) dl->AddRectFilled(pos, end, IM_COL32(55, 75, 110, 255), 5.0f);
+			else if (hovered && allowed) dl->AddRectFilled(pos, end, IM_COL32(60, 60, 66, 255), 5.0f);
+			DrawModeIcon(dl, mode, ImVec2(pos.x + 18.0f, pos.y + 15.0f), 20.0f, info.Accent, !allowed);
+			dl->AddText(ImVec2(pos.x + 36.0f, pos.y + 15.0f - ImGui::GetTextLineHeight() * 0.5f),
+				allowed ? IM_COL32(235, 235, 235, 255) : IM_COL32(125, 125, 125, 255), info.Name);
+			if (*info.Shortcut) {
+				const float w = ImGui::CalcTextSize(info.Shortcut).x;
+				dl->AddText(ImVec2(end.x - w - 10.0f, pos.y + 15.0f - ImGui::GetTextLineHeight() * 0.5f), IM_COL32(140, 140, 140, 255), info.Shortcut);
+			}
+			if (!allowed) dl->AddText(ImVec2(pos.x + 36.0f, pos.y + 25.0f), IM_COL32(150, 120, 90, 255), info.Unavailable);
+			ImGui::PopID();
+			return clicked;
 		}
 	}
 
@@ -33,43 +138,53 @@ namespace Lunex {
 		const ImVec2 origin(viewport.Min.x + 10.0f, viewport.Min.y + 10.0f);
 		ImGui::SetCursorScreenPos(ImVec2(origin.x + kPadding, origin.y + kPadding));
 		ImGui::PushID("##ViewportMode");
-		ImGui::BeginDisabled(!enabled);
 
-		// Row 1: the mode (and the brush in use)
-		const int mode = static_cast<int>(session.GetMode());
-		if (ImGui::Button((std::string(kModeNames[mode]) + "  v").c_str())) ImGui::OpenPopup("Mode");
-		Tip("Interaction mode (Sculpt: select a terrain)");
+		// Row 1: the mode, and what it works on
+		const InteractionMode mode = session.GetMode();
+		if (ModeButton(mode, enabled)) ImGui::OpenPopup("Mode");
+		Tip("Interaction mode: Object, Sculpt (terrains) or Pose (rigged models)");
 		ImVec2 end = ImGui::GetItemRectMax();
 
-		// Row 2 (Sculpt): the settings of the brush, like Blender's tool header
-		ImVec2 settingsMin(0.0f, 0.0f), settingsMax(0.0f, 0.0f);
+		ImGui::BeginDisabled(!enabled);
 		if (session.IsSculpting()) {
 			ImGui::SameLine(0.0f, 10.0f);
+			ImGui::SetCursorPosY(ImGui::GetCursorPosY() + 2.0f);
 			ImGui::AlignTextToFramePadding();
 			ImGui::TextUnformatted(Terrain::Brushes::Info(session.GetBrushType()).Name);
 			end.x = std::max(end.x, ImGui::GetItemRectMax().x);
+		}
 
+		// Row 2: the settings of the brush (Sculpt, like Blender's tool header) or what is posed (Pose)
+		ImVec2 settingsMin(0.0f, 0.0f), settingsMax(0.0f, 0.0f);
+		if (session.IsSculpting() || session.IsPosing()) {
 			settingsMin = ImVec2(origin.x, end.y + kPadding + 6.0f);
 			ImGui::SetCursorScreenPos(ImVec2(settingsMin.x + kPadding, settingsMin.y + kPadding));
 			ImGui::BeginGroup();
-			DrawBrushSettings(session);
+			if (session.IsSculpting()) DrawBrushSettings(session);
+			else DrawPoseInfo(active);
 			ImGui::EndGroup();
 			settingsMax = ImVec2(ImGui::GetItemRectMax().x + kPadding, ImGui::GetItemRectMax().y + kPadding);
 		}
 		ImGui::EndDisabled();
 
 		bool popup = false;
+		ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(6.0f, 6.0f));
+		ImGui::PushStyleVar(ImGuiStyleVar_PopupRounding, 8.0f);
+		ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(4.0f, 2.0f));
 		if (ImGui::BeginPopup("Mode")) {
 			popup = true;
-			for (int i = 0; i < 2; i++) {
-				const bool sculpt = i == static_cast<int>(InteractionMode::Sculpt);
-				const bool allowed = !sculpt || SculptSession::CanSculpt(active);
-				if (ImGui::Selectable(kModeNames[i], mode == i, allowed ? 0 : ImGuiSelectableFlags_Disabled))
-					session.SetMode(static_cast<InteractionMode>(i), active);
-				if (!allowed && ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) ImGui::SetTooltip("Select a terrain to sculpt it");
+			ImGui::TextDisabled("  Interaction Mode");
+			ImGui::Separator();
+			for (int i = 0; i < static_cast<int>(InteractionMode::Count); i++) {
+				const InteractionMode entry = static_cast<InteractionMode>(i);
+				if (ModeEntry(entry, entry == mode, SculptSession::CanEnter(entry, active))) {
+					session.SetMode(entry, active);
+					ImGui::CloseCurrentPopup();
+				}
 			}
 			ImGui::EndPopup();
 		}
+		ImGui::PopStyleVar(3);
 		ImGui::PopID();
 
 		draw->ChannelsSetCurrent(0);
@@ -79,6 +194,21 @@ namespace Lunex {
 		if (settings) Box(draw, settingsMin, settingsMax);
 		draw->ChannelsMerge();
 		m_Over = popup || ImGui::IsMouseHoveringRect(origin, max) || (settings && ImGui::IsMouseHoveringRect(settingsMin, settingsMax));
+		m_Bottom = settings ? settingsMax.y : max.y;
+	}
+
+	void ViewportModeSelector::DrawPoseInfo(Entity active) {
+		PoseSession& pose = PoseSession::Get();
+		ImGui::AlignTextToFramePadding();
+		ImGui::TextUnformatted(active && active.HasComponent<TagComponent>() ? active.GetComponent<TagComponent>().Tag.c_str() : "");
+		ImGui::SameLine(0.0f, 8.0f);
+		ImGui::TextDisabled(">");
+		ImGui::SameLine(0.0f, 8.0f);
+		if (pose.GetActiveBone() >= 0) ImGui::TextColored(ImVec4(0.6f, 0.8f, 1.0f, 1.0f), "%s", pose.BoneName(pose.GetActiveBone()).c_str());
+		else ImGui::TextDisabled("click a bone");
+		ImGui::SameLine(0.0f, 12.0f);
+		ImGui::TextDisabled("%d / %d selected", static_cast<int>(pose.GetSelected().size()), static_cast<int>(pose.GetBones().size()));
+		if (ImGui::IsItemHovered()) ImGui::SetTooltip("A: all, Alt+A: none, Shift+click: add\nG / R / S pose, Alt+G / R / S clear, I key, Alt+I delete key\n[ / ]: parent / child bone, Ctrl+Tab: Object mode");
 	}
 
 	void ViewportModeSelector::DrawBrushSettings(SculptSession& session) {

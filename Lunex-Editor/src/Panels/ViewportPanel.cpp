@@ -20,6 +20,7 @@
 #include "../Editor/Selection/EntitySelection.h"
 #include "../Editor/Entities/EntityOperations.h"
 #include "../Editor/Sculpt/SculptSession.h"
+#include "../Editor/Pose/PoseSession.h"
 #include "../Viewport/CameraPreviewOverlay.h"
 #include "../UI/UICore.h"
 #include "../UI/UIComponents.h"
@@ -77,20 +78,35 @@ namespace Lunex {
 			m_GameUI.Draw(m_Scene.get(), m_Selection, rect, sceneState, m_ViewportHovered);
 			DrawTransformTools(gizmoOperation, sceneState);
 
-			// Object / Sculpt mode; in Sculpt mode the left button sculpts the active terrain
+			// Object / Sculpt / Pose mode; in Sculpt mode the left button sculpts the active terrain,
+			// in Pose mode it picks and poses bones
 			SculptSession& sculpt = SculptSession::Get();
 			sculpt.Validate(editing, m_Selection.GetActive());
+			// Ctrl+Tab: in and out of Pose mode (Blender)
+			if (editing && m_ViewportHovered && !ImGui::GetIO().WantTextInput && ImGui::GetIO().KeyCtrl && ImGui::IsKeyPressed(ImGuiKey_Tab, false) &&
+				!m_PoseTool.IsBusy() && SculptSession::CanEnter(InteractionMode::Pose, m_Selection.GetActive()))
+				sculpt.SetMode(sculpt.IsPosing() ? InteractionMode::Object : InteractionMode::Pose, m_Selection.GetActive());
 			m_ModeSelector.Draw(sculpt, m_Selection.GetActive(), rect, editing);
+			if (sculpt.IsPosing()) {
+				PoseSession& pose = PoseSession::Get();
+				pose.Update();
+				m_PoseBar.Draw(pose, rect, editing);
+				const bool input = m_ViewportHovered && !modalThisFrame && !m_ModeSelector.IsOver() && !m_PoseBar.IsOver() &&
+					!m_OverlayBar.IsOver() && !(m_Settings.ShowGizmos && m_NavigationGizmo.IsOver()) && !m_ContextMenu.IsOpen();
+				m_PoseTool.Draw(pose, m_Projection, m_Settings.ShowGizmos ? gizmoOperation : GizmoOperation::None, input);
+			}
+			else m_PoseTool.Cancel(PoseSession::Get());
 			if (sculpt.IsSculpting()) m_SculptTexture.Draw(sculpt, rect, editing);
 			if (sculpt.IsSculpting() && m_Scene)
 				m_Sculpt.Update(*m_Scene, m_Selection.GetActive(), sculpt, m_Projection, m_ViewportHovered && !modalThisFrame && !IsOverUI());
 			else m_Sculpt.Cancel();
 
+			m_NavigationGizmo.SetLabelTop(m_ModeSelector.GetBottom());
 			if (editing && m_Settings.ShowGizmos) m_NavigationGizmo.Draw(editorCamera, rect, m_ViewportHovered);
 			if (m_OverlayBar.Draw(m_Settings, rect, editing) == ViewportBarAction::CameraToView && m_OnCameraToView) m_OnCameraToView();
 
 			// Box selection: a left press on the image that no tool took
-			const bool canBox = editing && m_ViewportHovered && !modalThisFrame && !m_Modal.IsActive() && !IsOverUI() && !sculpt.IsSculpting();
+			const bool canBox = editing && m_ViewportHovered && !modalThisFrame && !m_Modal.IsActive() && !IsOverUI() && sculpt.GetMode() == InteractionMode::Object;
 			m_BoxSelection.Update(rect, canBox);
 
 			Entity active = m_Selection.GetActive();
@@ -128,17 +144,18 @@ namespace Lunex {
 	// ============================================================================
 
 	bool ViewportPanel::IsTransforming() const {
-		return m_Modal.IsActive() || m_Gizmo.IsDragging() || m_BoxSelection.IsDragging() || m_Sculpt.IsStroking();
+		return m_Modal.IsActive() || m_Gizmo.IsDragging() || m_BoxSelection.IsDragging() || m_Sculpt.IsStroking() || m_PoseTool.IsBusy();
 	}
 
 	bool ViewportPanel::IsOverUI() const {
 		const auto* bones = AnimationEditorPanel::GetActive();
 		return m_Gizmo.IsOver() || (m_Settings.ShowGizmos && m_NavigationGizmo.IsOver()) || m_OverlayBar.IsOver() || m_ModeSelector.IsOver() || (SculptSession::Get().IsSculpting() && m_SculptTexture.IsOver()) || m_GameUI.IsEditing() ||
+			(SculptSession::Get().IsPosing() && (m_PoseBar.IsOver() || m_PoseTool.IsOver())) ||
 			m_ContextMenu.IsOpen() || (bones && bones->IsHoveringJoint());
 	}
 
 	void ViewportPanel::BeginModalTransform(ModalTransform::Mode mode) {
-		if (m_Modal.IsActive() || m_Gizmo.IsDragging() || !m_Projection.GetRect().IsValid() || SculptSession::Get().IsSculpting()) return;
+		if (m_Modal.IsActive() || m_Gizmo.IsDragging() || !m_Projection.GetRect().IsValid() || SculptSession::Get().GetMode() != InteractionMode::Object) return;
 		if (AnimationEditorPanel* bones = AnimationEditorPanel::GetActive(); bones && bones->WantsBoneGizmo()) return;
 		m_Selection.Validate();
 		m_Modal.Begin(mode, m_Selection, m_Projection, m_Pivot, m_Orientation);
@@ -171,8 +188,8 @@ namespace Lunex {
 		// UI elements are moved by the game UI overlay, not by the 3D gizmo
 		Entity active = m_Selection.GetActive();
 		const bool uiElement = active && active.HasComponent<UIElementComponent>();
-		const bool sculpting = SculptSession::Get().IsSculpting();
-		const GizmoOperation shown = uiElement || state == SceneState::Play || !m_Settings.ShowGizmos || sculpting ? GizmoOperation::None : operation;
+		const bool otherMode = SculptSession::Get().GetMode() != InteractionMode::Object;   // Sculpt / Pose have their own tools
+		const GizmoOperation shown = uiElement || state == SceneState::Play || !m_Settings.ShowGizmos || otherMode ? GizmoOperation::None : operation;
 		m_Gizmo.Draw(m_Selection, m_Projection, shown, m_Pivot, m_Orientation, m_Settings.Snap);
 	}
 

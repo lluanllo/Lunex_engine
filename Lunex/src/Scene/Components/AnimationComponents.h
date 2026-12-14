@@ -61,6 +61,7 @@ namespace Lunex {
 		bool UseEditPose = false;
 		std::vector<NodeTRS> EditPose;
 		int EditorSelectedNode = -1;    // bone highlighted in the skeleton overlay (not serialized)
+		bool EditorPoseMode = false;    // the viewport is in Pose mode on it: NodeTransforms are kept (not serialized)
 
 		// Runtime (not serialized)
 		float Time = 0.0f;

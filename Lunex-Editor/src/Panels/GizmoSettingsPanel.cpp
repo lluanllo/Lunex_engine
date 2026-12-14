@@ -50,7 +50,7 @@ namespace Lunex {
 
 	void GizmoSettingsPanel::OnImGuiRender(const glm::vec2& viewportBounds,
 										   const glm::vec2& viewportSize,
-										   bool toolbarEnabled) {
+										   bool toolbarEnabled, float top) {
 		using namespace UI;
 		
 		// Skip if viewport too small
@@ -64,7 +64,7 @@ namespace Lunex {
 		
 		// Position: left side of viewport, below toolbar
 		float panelX = viewportBounds.x + 10.0f;
-		float panelY = viewportBounds.y + 60.0f;
+		float panelY = viewportBounds.y + top;
 		
 		ImGui::SetNextWindowPos(ImVec2(panelX, panelY), ImGuiCond_Always);
 		ImGui::SetNextWindowSize(ImVec2(totalWidth, totalHeight), ImGuiCond_Always);

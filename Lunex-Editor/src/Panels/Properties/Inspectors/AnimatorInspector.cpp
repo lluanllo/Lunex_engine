@@ -97,22 +97,15 @@ namespace Lunex::Inspectors {
 				int assetIndex = index - static_cast<int>(clips.size());
 				// An imported clip becomes a Blender-style action: F-curves per bone channel, editable and shareable
 				if (assetIndex < 0 && Button("Convert to Action (.luaction)", ButtonVariant::Default, ButtonSize::Small)) {
-					const AnimationClip& clip = *clips[index];
-					auto action = ActionAsset::FromClip(*model->GetSkeleton(), clip, 30.0f);
 					std::string stem = entity.GetComponent<MeshComponent>().FilePath.empty() ? std::string("Model")
 						: std::filesystem::path(entity.GetComponent<MeshComponent>().FilePath).stem().string();
-					std::string clipName = clip.Name.empty() ? "Clip" : clip.Name;
-					for (char& c : clipName) if (!std::isalnum(static_cast<unsigned char>(c)) && c != '_' && c != '-') c = '_';
-					const auto dir = Project::GetActiveAssetDirectory().empty() ? std::filesystem::path("Animations") : Project::GetActiveAssetDirectory() / "Animations";
-					auto file = dir / (stem + "_" + clipName + ".luaction");
-					for (int n = 2; std::filesystem::exists(file); n++) file = dir / (stem + "_" + clipName + "_" + std::to_string(n) + ".luaction");
-					action->Data.Name = file.stem().string();
-					if (action->SaveToFile(file)) {
-						const std::string stored = StoredAssetPath(file);
-						component.AnimationAssets.push_back(stored);
-						component.ClipIndex = static_cast<int>(clips.size() + component.AnimationAssets.size()) - 1;
+					Ref<ActionAsset> action;
+					std::filesystem::path file;
+					const int converted = AnimatorClips::EditableAction(*model, component, index, stem, action, file);
+					if (converted >= 0) {
+						component.ClipIndex = converted;
 						component.Time = 0.0f;
-						LNX_LOG_INFO("Clip '{0}' converted to {1} ({2} curves)", clip.Name, stored, action->Data.Curves.size());
+						LNX_LOG_INFO("Clip '{0}' converted to {1} ({2} curves)", clips[index]->Name, AnimatorClips::StoredPath(file), action->Data.Curves.size());
 					}
 				}
 				// Remove an authored clip from the list (the file stays on disk)

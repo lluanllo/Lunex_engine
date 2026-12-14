@@ -1,4 +1,5 @@
 ﻿#include "stpch.h"
+#include "UiTestHooks.h"
 #include "ImGuiLayer.h"
 #include <filesystem>
 
@@ -153,6 +154,7 @@ namespace Lunex {
 		if (IsVulkan()) ImGui_ImplVulkan_NewFrame();
 		else ImGui_ImplOpenGL3_NewFrame();
 		ImGui_ImplGlfw_NewFrame();
+		UiTest::BeforeNewFrame();   // an automated UI test queues its input after the real one
 		// Every display gone (monitor asleep / unplugged, remote session): GLFW reports no monitor and
 		// ImGui's multi-viewport code asserts. Keep a monitor covering the main window until one returns.
 		ImGuiPlatformIO& platformIO = ImGui::GetPlatformIO();

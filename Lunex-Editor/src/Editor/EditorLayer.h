@@ -11,6 +11,7 @@
 #include <Lunex.h>
 #include "Renderer/Benchmark/RenderBenchmark.h"
 #include "Renderer/Benchmark/SoakTest.h"
+#include "Editor/UiTest/UiDriver.h"
 #include "Scene/Camera/EditorCamera.h"
 
 #include "Editor/Scene/SceneSession.h"
@@ -162,6 +163,7 @@ namespace Lunex {
 		ProjectThumbnailCapture m_ThumbnailCapture;    // launcher thumbnail, from the primary camera
 		RenderBenchmark m_Benchmark;
 		SoakTest m_Soak;
+		UiDriver m_UiTest;
 	};
 
 }

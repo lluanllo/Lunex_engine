@@ -20,5 +20,12 @@ namespace Lunex {
 			// Movement of the mouse in pixels since the last frame of the game, y down. BeginFrame: once per frame, before anything reads it
 			static std::pair<float, float> GetMouseDelta();
 			static void BeginFrame();
+
+			// Simulated input of an automated UI test, added to the real one (keys and buttons held,
+			// the cursor in window pixels while it is set)
+			static void SimulateKey(KeyCode key, bool down);
+			static void SimulateMouseButton(MouseCode button, bool down);
+			static void SimulateMousePosition(float x, float y);
+			static void ClearSimulation();
 	};
 }
