@@ -35,6 +35,7 @@
 #include "Panels/TimelinePanel.h"
 #include "Panels/BlueprintEditorPanel.h"
 #include "Panels/Geometry/GeometryNodesPanel.h"
+#include "Panels/AnimGraphPanel.h"
 #include "Panels/AudioMixerPanel.h"
 #include "Panels/CompileProjectPanel.h"
 #include "Panels/AudioEditorPanel.h"
@@ -139,6 +140,7 @@ namespace Lunex {
 		MaterialGraphPanel m_MaterialGraphPanel;
 		BlueprintEditorPanel m_BlueprintEditorPanel;
 		GeometryNodesPanel m_GeometryNodesPanel;
+		AnimGraphPanel m_AnimGraphPanel;
 		SculptToolbar m_SculptToolbar;   // Sculpt mode: the brushes where the gizmo settings are
 		AnimationEditorPanel m_AnimationEditorPanel;
 		TimelinePanel m_TimelinePanel;

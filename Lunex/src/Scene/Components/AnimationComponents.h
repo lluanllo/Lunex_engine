@@ -10,7 +10,7 @@
 #include "Animation/Rig/RigInstance.h"
 #include "Animation/Rig/SkeletonRig.h"
 #include "Animation/Rig/RigSetup.h"
-#include "Animation/Graph/AnimGraph.h"
+#include "Animation/Graph/AnimGraphInstance.h"
 #include <unordered_map>
 #include <memory>
 #include <glm/glm.hpp>
@@ -43,9 +43,17 @@ namespace Lunex {
 		// listed after the model's own clips: ClipIndex >= modelClipCount selects one.
 		std::vector<std::string> AnimationAssets;
 
-		// Animation graph (.luanimgraph): when set, its state machines choose and blend the clips
-		// (by clip name, or by asset path) instead of ClipIndex
+		// Animation graph (.luanimgraph): when set, its node graph (state machines, blends, bone
+		// controllers) chooses and blends the clips (by clip name, or by asset path) instead of ClipIndex
 		std::string Graph;
+
+		// Root motion of graphs: the root bone's horizontal motion (and turning) moves the entity
+		// (Apply) or is only taken off the bone (In Place) - RootMotionDelta has it either way
+		Anim::RootMotionMode RootMotion = Anim::RootMotionMode::Off;
+		std::string RootMotionBone;     // empty: the first bone (the hips of most rigs)
+		bool RootMotionRotation = false;
+		glm::vec3 RootMotionDelta{ 0.0f };   // this frame, world space (runtime)
+		float RootMotionYaw = 0.0f;          // this frame, radians (runtime)
 
 		// Runtime IK: after sampling, each chain bends so EndBone reaches the target entity
 		struct IKChain {
@@ -77,13 +85,18 @@ namespace Lunex {
 		struct GraphRuntime {
 			std::shared_ptr<Anim::AnimGraphInstance> Instance;
 			std::shared_ptr<Anim::MotionSource> Source;
+			std::shared_ptr<void> Asset;          // the AnimGraphAsset it runs (version checked every frame)
 			uint64_t Version = 0;
+			size_t ClipCount = 0;                 // clips resolved into Source (montages add more)
 			const void* ModelPtr = nullptr;
 			GraphRuntime() = default;
 			GraphRuntime(const GraphRuntime&) {}
-			GraphRuntime& operator=(const GraphRuntime&) { Instance.reset(); Source.reset(); Version = 0; ModelPtr = nullptr; return *this; }
+			GraphRuntime& operator=(const GraphRuntime&) { Instance.reset(); Source.reset(); Asset.reset(); Version = 0; ClipCount = 0; ModelPtr = nullptr; return *this; }
 		} GraphRun;
 		std::unordered_map<std::string, float> PendingValues;   // set before the graph was running
+		std::unordered_map<std::string, glm::vec3> PendingVectors;
+		struct PendingMontage { std::string Clip; Anim::MontageSettings Settings; };
+		std::vector<PendingMontage> PendingMontages;
 		std::vector<std::string> Events;                         // notifies of this frame
 
 		// Graph parameters (scripts and blueprints drive the graph through these)
@@ -93,12 +106,37 @@ namespace Lunex {
 		}
 		float GetParameter(const std::string& name) const {
 			const auto& inst = GraphRun.Instance;
-			if (inst && inst->Graph() && inst->Graph()->FindParameter(name) >= 0) return inst->Get(name);
+			if (inst && inst->HasParameter(name)) return inst->Get(name);
 			auto it = PendingValues.find(name);
 			return it != PendingValues.end() ? it->second : 0.0f;
 		}
+		void SetVectorParameter(const std::string& name, const glm::vec3& value) {
+			if (GraphRun.Instance && GraphRun.Instance->SetVector(name, value)) return;
+			PendingVectors[name] = value;
+		}
+		glm::vec3 GetVectorParameter(const std::string& name) const {
+			const auto& inst = GraphRun.Instance;
+			if (inst && inst->HasParameter(name)) return inst->GetVector(name);
+			auto it = PendingVectors.find(name);
+			return it != PendingVectors.end() ? it->second : glm::vec3(0.0f);
+		}
 		bool HasEvent(const std::string& name) const {
 			for (const auto& e : Events) if (e == name) return true;
+			return false;
+		}
+		// Montages: a clip over a Slot of the graph (attacks, emotes, reactions)
+		bool PlayMontage(const std::string& clip, const Anim::MontageSettings& settings = {}) {
+			if (GraphRun.Instance) return GraphRun.Instance->PlayMontage(clip, settings);
+			PendingMontages.push_back({ clip, settings });
+			return true;
+		}
+		void StopMontage(const std::string& slot = "", float blendOut = -1.0f) {
+			if (GraphRun.Instance) GraphRun.Instance->StopMontage(slot, blendOut);
+			else PendingMontages.clear();
+		}
+		bool IsMontagePlaying(const std::string& slot = "") const {
+			if (GraphRun.Instance) return GraphRun.Instance->IsMontagePlaying(slot);
+			for (const auto& m : PendingMontages) if (slot.empty() || m.Settings.Slot == slot) return true;
 			return false;
 		}
 

@@ -23,6 +23,8 @@ namespace Lunex::UI {
 		// Node groups (Ctrl+G make, Tab or double-click enter / Tab exit, Ctrl+Alt+G ungroup)
 		bool EnableGroups = false;
 		std::string RootName = "Material";             // first step of the group breadcrumb
+		// Which node types the Add menu offers in a graph (e.g. states only inside a state machine); null = all
+		std::function<bool(const Graph::NodeGraph&, const Graph::NodeTypeInfo&)> FilterNodeType;
 		// Payloads OnCanvasDrop accepts
 		std::vector<std::string> CanvasDropPayloads = { "CONTENT_BROWSER_ITEM" };
 

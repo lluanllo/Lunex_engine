@@ -28,6 +28,8 @@ namespace Lunex::Graph {
 			case PinType::Entity:  return "Entity";
 			case PinType::Geometry: return "Geometry";
 			case PinType::Material: return "Material";
+			case PinType::Pose:    return "Pose";
+			case PinType::Transition: return "Transition";
 			default:               return "Any";
 		}
 	}
@@ -46,11 +48,15 @@ namespace Lunex::Graph {
 		if (s == "Entity") return PinType::Entity;
 		if (s == "Geometry") return PinType::Geometry;
 		if (s == "Material") return PinType::Material;
+		if (s == "Pose") return PinType::Pose;
+		if (s == "Transition") return PinType::Transition;
 		return PinType::Any;
 	}
 
 	bool ArePinTypesCompatible(PinType from, PinType to) {
 		if (from == PinType::Flow || to == PinType::Flow) return from == to;
+		if (from == PinType::Pose || to == PinType::Pose || from == PinType::Transition || to == PinType::Transition)
+			return from == to || ((from == PinType::Any || to == PinType::Any) && from != PinType::Transition && to != PinType::Transition);
 		if (from == PinType::Any || to == PinType::Any) return true;
 		if (from == to) return true;
 		// Closures only connect to closures; strings/entities only to themselves
@@ -214,6 +220,10 @@ namespace Lunex::Graph {
 		if (typeName == GroupType) {
 			node.Subgraph = CreateSubgraph();
 			SyncGroupNode(node);
+		}
+		else if (info->BuildSubgraph) {
+			node.Subgraph = CreateEmptySubgraph();
+			info->BuildSubgraph(*node.Subgraph);
 		}
 		AssignPinIDs(node);
 		m_Nodes.push_back(std::move(node));
@@ -614,8 +624,14 @@ namespace Lunex::Graph {
 		for (auto& n : m_Nodes) {
 			if (!n.Subgraph) continue;
 			n.Subgraph->SyncGroupsDeep();
-			SyncGroupNode(n);
+			if (n.IsGroup()) SyncGroupNode(n);
 		}
+	}
+
+	std::shared_ptr<NodeGraph> NodeGraph::CreateEmptySubgraph() {
+		auto sub = std::make_shared<NodeGraph>(m_Registry);
+		sub->m_Counter = m_Counter;
+		return sub;
 	}
 
 	std::shared_ptr<NodeGraph> NodeGraph::CreateSubgraph() {
@@ -815,7 +831,10 @@ namespace Lunex::Graph {
 			out << YAML::BeginMap;
 			out << YAML::Key << "ID" << YAML::Value << n.NodeID;
 			out << YAML::Key << "Type" << YAML::Value << n.TypeName;
-			if (n.IsGroup() && !n.Title.empty()) out << YAML::Key << "Title" << YAML::Value << n.Title;
+			if (!n.Title.empty()) {
+				const NodeTypeInfo* info = GetTypeInfo(n.TypeName);
+				if (n.IsGroup() || (info && info->Renameable)) out << YAML::Key << "Title" << YAML::Value << n.Title;
+			}
 			out << YAML::Key << "Position" << YAML::Value << YAML::Flow << YAML::BeginSeq << n.Position.x << n.Position.y << YAML::EndSeq;
 			out << YAML::Key << "Value" << YAML::Value; EmitVec4(out, n.Value);
 			if (!n.Properties.empty()) {
@@ -911,7 +930,7 @@ namespace Lunex::Graph {
 				const NodeTypeInfo* info = GetTypeInfo(node.TypeName);
 				if (!info) continue;   // unknown node type: dropped (its links are dropped too)
 				node.Title = info->Title;
-				if (node.TypeName == GroupType && nd["Title"]) node.Title = nd["Title"].as<std::string>(info->Title);
+				if ((node.TypeName == GroupType || info->Renameable) && nd["Title"]) node.Title = nd["Title"].as<std::string>(info->Title);
 				if (info->Build) info->Build(node);
 				BuildBuiltinPins(node);
 				node.Value = ReadVec4(nd["Value"], node.Value);
@@ -924,6 +943,11 @@ namespace Lunex::Graph {
 					node.Subgraph->m_Counter = m_Counter;
 					if (auto subData = nd["Subgraph"]) node.Subgraph->DeserializeInto(subData);
 					SyncGroupNode(node);
+				}
+				else if (info->BuildSubgraph) {
+					node.Subgraph = CreateEmptySubgraph();
+					if (auto subData = nd["Subgraph"]) node.Subgraph->DeserializeInto(subData);
+					else info->BuildSubgraph(*node.Subgraph);
 				}
 
 				// Restore pin IDs/defaults by name

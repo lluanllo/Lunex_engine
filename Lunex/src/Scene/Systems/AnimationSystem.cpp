@@ -13,6 +13,7 @@
 #include "Assets/Animation/RigAsset.h"
 #include "AnimatorClips.h"
 #include "Assets/Animation/AnimGraphAsset.h"
+#include "Assets/Animation/ActionAsset.h"
 
 namespace Lunex {
 
@@ -71,6 +72,17 @@ namespace Lunex {
 				if (m_Bind.size() != Skel->Nodes.size()) AnimationSampler::SampleLocalPose(*Skel, nullptr, 0.0f, false, m_Bind);
 				out = m_Bind;
 			}
+			// Curves of actions: their custom properties (["name"])
+			void SampleCurves(int slot, float seconds, bool loop, const std::function<void(const std::string&, float)>& sink) const override {
+				if (slot < 0 || slot >= int(Clips.size()) || !Clips[slot].Action) return;
+				const ActionAsset& action = *Clips[slot].Action;
+				const float frame = action.FrameAt(seconds, loop);
+				for (const auto& curve : action.Data.Curves) {
+					const std::string& path = curve.DataPath;
+					if (path.size() < 5 || path.compare(0, 2, "[\"") != 0 || path.compare(path.size() - 2, 2, "\"]") != 0) continue;
+					sink(path.substr(2, path.size() - 4), curve.Evaluate(frame));
+				}
+			}
 		private:
 			mutable std::vector<NodeTRS> m_Bind;
 		};
@@ -78,33 +90,41 @@ namespace Lunex {
 		// Loads / reloads the graph and resolves its clips. Returns false when there is none to run.
 		bool SyncGraph(AnimatorComponent& animator, const Model& model, bool recheck) {
 			auto& run = animator.GraphRun;
-			if (recheck || !run.Instance || run.ModelPtr != &model) {
+			// The file is looked up a few times a second; edits of the loaded graph are seen every frame
+			if (recheck || !run.Asset || run.ModelPtr != &model) {
 				const auto asset = AnimGraphAsset::GetOrLoad(Project::ResolveAssetPath(animator.Graph));
 				if (!asset) return run.Instance != nullptr;
-				const bool rebind = !run.Instance || asset->GetVersion() != run.Version;
-				if (rebind) {
-					if (!run.Instance) run.Instance = std::make_shared<Anim::AnimGraphInstance>();
-					// Values the game set survive a reload of the file
-					std::unordered_map<std::string, float> keep = animator.PendingValues;
-					if (const auto& old = run.Instance->Graph())
-						for (size_t i = 0; i < old->Parameters.size(); i++) keep[old->Parameters[i].Name] = run.Instance->Values()[i];
-					run.Instance->Bind(asset->Get());
-					for (const auto& [name, value] : keep) run.Instance->SetFloat(name, value);
-					animator.PendingValues.clear();
-					for (const auto& e : run.Instance->Errors()) LNX_LOG_WARN("Anim graph {0}: {1}", animator.Graph, e);
-					run.Version = asset->GetVersion();
-				}
-				if (rebind || recheck || run.ModelPtr != &model) {
-					auto source = std::make_shared<ClipSource>();
-					source->Skel = model.GetSkeleton().get();
-					for (const auto& name : run.Instance->ClipNames()) {
-						source->Clips.push_back(AnimatorClips::ResolveName(model, animator, name));
-						if (rebind && !source->Clips.back()) LNX_LOG_WARN("Anim graph {0}: no clip '{1}'", animator.Graph, name);
-					}
-					run.Source = source;
-					run.ModelPtr = &model;
-				}
+				run.Asset = asset;
 			}
+			const auto asset = std::static_pointer_cast<AnimGraphAsset>(run.Asset);
+			const bool rebind = !run.Instance || asset->GetVersion() != run.Version;
+			if (rebind) {
+				if (!run.Instance) run.Instance = std::make_shared<Anim::AnimGraphInstance>();
+				run.Instance->Bind(asset->Get());   // keeps the values the game set and the states
+				for (const auto& [name, value] : animator.PendingValues) run.Instance->SetFloat(name, value);
+				for (const auto& [name, value] : animator.PendingVectors) run.Instance->SetVector(name, value);
+				animator.PendingValues.clear();
+				animator.PendingVectors.clear();
+				for (const auto& m : run.Instance->Messages()) LNX_LOG_WARN("Anim graph {0}: {1}", animator.Graph, m.Text);
+				run.Version = asset->GetVersion();
+			}
+			for (const auto& m : animator.PendingMontages) run.Instance->PlayMontage(m.Clip, m.Settings);
+			animator.PendingMontages.clear();
+			// Clips: all again when the graph or the model changed, the new ones (montages) otherwise
+			auto source = std::static_pointer_cast<ClipSource>(run.Source);
+			const auto& names = run.Instance->ClipNames();
+			if (rebind || recheck || run.ModelPtr != &model || !source) {
+				source = std::make_shared<ClipSource>();
+				source->Skel = model.GetSkeleton().get();
+				run.Source = source;
+				run.ClipCount = 0;
+				run.ModelPtr = &model;
+			}
+			for (size_t i = run.ClipCount; i < names.size(); i++) {
+				source->Clips.push_back(AnimatorClips::ResolveName(model, animator, names[i]));
+				if (!source->Clips.back() && (rebind || i >= run.ClipCount)) LNX_LOG_WARN("Anim graph {0}: no clip '{1}'", animator.Graph, names[i]);
+			}
+			run.ClipCount = names.size();
 			return run.Instance && run.Source;
 		}
 
@@ -178,12 +198,29 @@ namespace Lunex {
 			if (editing) pose = animator.EditPose;
 			else if (graph) {
 				auto& run = animator.GraphRun;
+				Entity owner{ e, m_Context->OwningScene };
+				const glm::mat4 world = m_Context->OwningScene ? m_Context->OwningScene->GetWorldTransform(owner) : glm::mat4(1.0f);
+				run.Instance->SetRootMotion(animator.RootMotion, animator.RootMotionBone, animator.RootMotionRotation);
+				run.Instance->SetModelToWorld(world);
 				const bool advanceGraph = runtime ? animator.Playing : animator.PreviewInEditor;
 				if (advanceGraph) {
 					run.Instance->Update(static_cast<float>(ts) * animator.Speed, *run.Source);
 					animator.Events = run.Instance->Events();
 				}
 				run.Instance->Evaluate(skeleton, *run.Source, pose);
+				// Root motion: into world space, and onto the entity when it applies it
+				animator.RootMotionDelta = advanceGraph ? glm::vec3(world * glm::vec4(run.Instance->RootMotionTranslation(), 0.0f)) : glm::vec3(0.0f);
+				animator.RootMotionYaw = advanceGraph ? run.Instance->RootMotionYaw() : 0.0f;
+				if (runtime && advanceGraph && animator.RootMotion == Anim::RootMotionMode::Apply && m_Context->OwningScene) {
+					auto& tc = owner.GetComponent<TransformComponent>();
+					glm::vec3 delta = animator.RootMotionDelta;
+					if (owner.HasComponent<RelationshipComponent>() && owner.GetComponent<RelationshipComponent>().HasParent()) {
+						const glm::mat4 parentWorld = world * glm::inverse(tc.GetTransform());
+						delta = glm::vec3(glm::inverse(parentWorld) * glm::vec4(delta, 0.0f));
+					}
+					tc.Translation += delta;
+					tc.Rotation.y += animator.RootMotionYaw;
+				}
 			}
 			else clip.Sample(skeleton, animator.Time, animator.Loop, pose);
 

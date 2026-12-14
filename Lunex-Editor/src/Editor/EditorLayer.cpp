@@ -505,6 +505,8 @@ namespace Lunex {
 		m_BlueprintEditorPanel.OnImGuiRender();
 		m_GeometryNodesPanel.SetContext(m_Scenes.Active());
 		m_GeometryNodesPanel.OnImGuiRender();
+		m_AnimGraphPanel.SetContext(m_Scenes.Active());
+		m_AnimGraphPanel.OnImGuiRender();
 		m_AudioMixerPanel.OnImGuiRender();
 		m_CompileProject.OnImGuiRender();
 		m_AudioEditorPanel.OnImGuiRender();

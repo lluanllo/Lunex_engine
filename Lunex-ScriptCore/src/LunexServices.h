@@ -120,6 +120,14 @@ namespace Lunex {
 		bool  (*InTransition)(void* entity, int layer);
 		bool  (*HasEvent)(void* entity, const char* name);                    // a notify fired this frame
 		float (*GetStateTime)(void* entity, int layer);                        // seconds in the current state
+		// Node graphs: machines by name, vectors, montages, curves, root motion
+		int   (*GetMachineState)(void* entity, const char* machine, char* out, int outSize);
+		void  (*SetVector)(void* entity, const char* name, const float* xyz);
+		bool  (*PlayMontage)(void* entity, const char* clip, const char* slot, float rate, float blendIn, float blendOut, float start, bool loop);
+		void  (*StopMontage)(void* entity, const char* slot, float blendOut);   // slot "" = all; blendOut < 0: its own
+		bool  (*IsMontagePlaying)(void* entity, const char* slot);
+		float (*GetCurve)(void* entity, const char* name);
+		bool  (*GetRootMotion)(void* entity, float* xyz, float* yaw);          // this frame, world space
 	};
 
 	// "Lunex.Rigs": the Rig component (custom properties drive its drivers and constraints)
@@ -345,10 +353,36 @@ namespace Lunex {
 		}
 		bool InTransition(int layer = 0) const       { return m_T && m_T->InTransition(m_E, layer); }
 		float GetStateTime(int layer = 0) const      { return m_T ? m_T->GetStateTime(m_E, layer) : 0.0f; }
-		// A notify of the playing state fired this frame (footsteps, hit frames...)
+		// A notify of the playing state fired this frame (footsteps, hit frames...), a state's enter /
+		// exit event, or "MontageBlendingOut" / "MontageEnded"
 		bool HasEvent(const char* name) const        { return m_T && m_T->HasEvent(m_E, name); }
+		// The current state of a state machine by its name ("Locomotion")
+		std::string GetState(const char* machine) const {
+			return Has(&AnimatorService::GetMachineState) ? ServiceText::Read([&](char* b, int n) { return m_T->GetMachineState(m_E, machine, b, n); }) : std::string();
+		}
+		void SetVector(const char* name, float x, float y, float z) { const float v[3] = { x, y, z }; if (Has(&AnimatorService::SetVector)) m_T->SetVector(m_E, name, v); }
+		// A clip over the graph's Slot node (e.g. an attack on "UpperBody"); it blends out at its end
+		bool PlayMontage(const char* clip, const char* slot = "DefaultSlot", float rate = 1.0f, float blendIn = 0.2f, float blendOut = 0.2f,
+			float start = 0.0f, bool loop = false) {
+			return Has(&AnimatorService::PlayMontage) && m_T->PlayMontage(m_E, clip, slot, rate, blendIn, blendOut, start, loop);
+		}
+		void StopMontage(const char* slot = "", float blendOut = -1.0f) { if (Has(&AnimatorService::StopMontage)) m_T->StopMontage(m_E, slot, blendOut); }
+		bool IsMontagePlaying(const char* slot = "") const { return Has(&AnimatorService::IsMontagePlaying) && m_T->IsMontagePlaying(m_E, slot); }
+		// A curve of the playing clips (an action's custom property)
+		float GetCurve(const char* name) const { return Has(&AnimatorService::GetCurve) ? m_T->GetCurve(m_E, name) : 0.0f; }
+		// The root motion of this frame (world), when the Animator extracts it
+		bool GetRootMotion(float& x, float& y, float& z, float& yaw) const {
+			float v[3] = { 0, 0, 0 };
+			if (!Has(&AnimatorService::GetRootMotion) || !m_T->GetRootMotion(m_E, v, &yaw)) return false;
+			x = v[0]; y = v[1]; z = v[2];
+			return true;
+		}
 
 	private:
+		// Fields added after the first version: older engines have a smaller table
+		template<typename F> bool Has(F AnimatorService::* field) const {
+			return m_T && reinterpret_cast<const char*>(&(m_T->*field)) + sizeof(F) <= reinterpret_cast<const char*>(m_T) + m_T->Size && m_T->*field;
+		}
 		const AnimatorService* m_T;
 		void* m_E;
 	};
