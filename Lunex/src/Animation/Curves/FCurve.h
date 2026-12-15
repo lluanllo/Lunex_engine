@@ -40,6 +40,12 @@ namespace Lunex::Anim {
 	// solves the whole run of auto keys for a curve with no jumps in acceleration (Blender's default)
 	enum class AutoSmoothing : uint8_t { None, ContinuousAcceleration };
 
+	// What a key is for (Blender's keyframe types): only changes how editors draw it
+	enum class KeyType : uint8_t { Keyframe, Breakdown, MovingHold, Extreme, Jitter, Generated };
+
+	// Editor selection of a key and its handles (not saved)
+	namespace KeySelect { enum : uint8_t { Key = 1, Left = 2, Right = 4, All = 7 }; }
+
 	struct Keyframe {
 		glm::vec2 HandleLeft{ 0.0f };
 		glm::vec2 Co{ 0.0f };       // x = frame, y = value
@@ -57,6 +63,9 @@ namespace Lunex::Anim {
 		// Set by handle calculation: auto handles held flat (extremes of auto clamped keys and
 		// the ends of a curve with constant extrapolation), which smoothing leaves alone
 		bool AutoLocked = false;
+
+		KeyType Type = KeyType::Keyframe;
+		uint8_t Select = 0;        // KeySelect flags, editor only
 
 		bool IsAuto() const {
 			return (LeftType == HandleType::Auto || LeftType == HandleType::AutoClamped) &&

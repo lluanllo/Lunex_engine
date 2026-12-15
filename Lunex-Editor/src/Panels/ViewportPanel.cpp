@@ -8,7 +8,6 @@
 
 #include "Panels/ContentBrowser/ContentBrowserPayload.h"
 #include "UI/LunexUI.h"
-#include "AnimationEditorPanel.h"
 #include "Core/Application.h"
 #include "RHI/RHI.h"
 #include "Renderer/Vulkan/VulkanSceneRenderer.h"
@@ -148,15 +147,13 @@ namespace Lunex {
 	}
 
 	bool ViewportPanel::IsOverUI() const {
-		const auto* bones = AnimationEditorPanel::GetActive();
 		return m_Gizmo.IsOver() || (m_Settings.ShowGizmos && m_NavigationGizmo.IsOver()) || m_OverlayBar.IsOver() || m_ModeSelector.IsOver() || (SculptSession::Get().IsSculpting() && m_SculptTexture.IsOver()) || m_GameUI.IsEditing() ||
 			(SculptSession::Get().IsPosing() && (m_PoseBar.IsOver() || m_PoseTool.IsOver())) ||
-			m_ContextMenu.IsOpen() || (bones && bones->IsHoveringJoint());
+			m_ContextMenu.IsOpen();
 	}
 
 	void ViewportPanel::BeginModalTransform(ModalTransform::Mode mode) {
 		if (m_Modal.IsActive() || m_Gizmo.IsDragging() || !m_Projection.GetRect().IsValid() || SculptSession::Get().GetMode() != InteractionMode::Object) return;
-		if (AnimationEditorPanel* bones = AnimationEditorPanel::GetActive(); bones && bones->WantsBoneGizmo()) return;
 		m_Selection.Validate();
 		m_Modal.Begin(mode, m_Selection, m_Projection, m_Pivot, m_Orientation);
 	}
@@ -166,22 +163,10 @@ namespace Lunex {
 	}
 
 	void ViewportPanel::DrawTransformTools(GizmoOperation operation, SceneState state) {
-		AnimationEditorPanel* bones = AnimationEditorPanel::GetActive();
-		const glm::mat4& view = m_Projection.GetView();
-		const glm::mat4& projection = m_Projection.GetProjection();
-		if (bones) bones->DrawJointOverlay(view, projection, m_ViewportBounds[0], m_ViewportBounds[1]);
-
 		// G / R / S owns the mouse while it runs
 		if (m_Modal.IsActive()) {
 			m_Gizmo.Draw(m_Selection, m_Projection, GizmoOperation::None, m_Pivot, m_Orientation, m_Settings.Snap);
 			m_Modal.Update(m_Projection, m_Settings.Snap);
-			return;
-		}
-
-		// Animation editor: the gizmo poses the selected bone instead of the entity
-		if (bones && bones->WantsBoneGizmo()) {
-			m_Gizmo.Draw(m_Selection, m_Projection, GizmoOperation::None, m_Pivot, m_Orientation, m_Settings.Snap);
-			bones->DrawBoneGizmo(view, projection, TransformGizmo::ToImGuizmo(operation), m_ViewportBounds[0], m_ViewportBounds[1]);
 			return;
 		}
 

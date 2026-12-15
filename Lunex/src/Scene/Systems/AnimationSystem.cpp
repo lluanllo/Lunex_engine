@@ -179,14 +179,20 @@ namespace Lunex {
 			if (clipCount > 0) animator.ClipIndex = glm::clamp(animator.ClipIndex, 0, clipCount - 1);
 			const AnimatorClip clip = AnimatorClips::Resolve(*mesh.MeshModel, animator, animator.ClipIndex);
 
-			const bool advance = runtime ? animator.Playing : animator.PreviewInEditor;
-			if (advance && clip) {
+			const bool advance = runtime ? animator.Playing : (animator.PreviewInEditor || animator.EditorPlaying);
+			const bool nla = !animator.NlaTracks.empty();
+			if (advance && (clip || nla)) {
 				animator.Time += static_cast<float>(ts) * animator.Speed;
-				const float duration = clip.Duration;
+				// With NLA tracks the length is the end of the last strip (or the clip on top, if longer)
+				float duration = (!nla || animator.NlaPlayActive) ? clip.Duration : 0.0f;
+				for (const auto& track : animator.NlaTracks)
+					for (const auto& strip : track.Strips) duration = std::max(duration, strip.End());
 				if (!animator.Loop && duration > 0.0f && animator.Time >= duration) {
 					animator.Time = duration;
 					if (runtime) animator.Playing = false;
 				}
+				else if (nla && animator.Loop && duration > 0.0f && animator.Time > duration)
+					animator.Time = std::fmod(animator.Time, duration);
 			}
 
 			const Skeleton& skeleton = skel;
@@ -202,7 +208,7 @@ namespace Lunex {
 				const glm::mat4 world = m_Context->OwningScene ? m_Context->OwningScene->GetWorldTransform(owner) : glm::mat4(1.0f);
 				run.Instance->SetRootMotion(animator.RootMotion, animator.RootMotionBone, animator.RootMotionRotation);
 				run.Instance->SetModelToWorld(world);
-				const bool advanceGraph = runtime ? animator.Playing : animator.PreviewInEditor;
+				const bool advanceGraph = runtime ? animator.Playing : (animator.PreviewInEditor || animator.EditorPlaying);
 				if (advanceGraph) {
 					run.Instance->Update(static_cast<float>(ts) * animator.Speed, *run.Source);
 					animator.Events = run.Instance->Events();
@@ -220,6 +226,22 @@ namespace Lunex {
 					}
 					tc.Translation += delta;
 					tc.Rotation.y += animator.RootMotionYaw;
+				}
+			}
+			else if (nla) {
+				// Tracks bottom to top over the bind pose, then the active clip on top
+				std::vector<NodeTRS> bind;
+				AnimatorClip{}.Sample(skeleton, 0.0f, false, bind);
+				pose = bind;
+				const Model& model = *mesh.MeshModel;
+				Anim::EvaluateNla(animator.NlaTracks, animator.Time, bind,
+					[&](const std::string& name, float seconds, std::vector<NodeTRS>& out) {
+						if (AnimatorClip strip = AnimatorClips::ResolveName(model, animator, name)) strip.Sample(skeleton, seconds, false, out);
+					}, pose);
+				if (animator.NlaPlayActive && clip) {
+					std::vector<NodeTRS> top;
+					clip.Sample(skeleton, animator.Time, animator.Loop, top);
+					Anim::BlendNla(animator.ActiveBlend, animator.ActiveInfluence, bind, top, pose);
 				}
 			}
 			else clip.Sample(skeleton, animator.Time, animator.Loop, pose);

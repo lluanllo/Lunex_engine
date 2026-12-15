@@ -129,6 +129,18 @@ namespace Lunex {
 				// Removed first when it owns runtime objects (bodies, joints): their destroy callbacks must run
 				if constexpr (std::is_same_v<C, Rigidbody3DComponent> || std::is_same_v<C, JointComponent>)
 					if (dst.HasComponent<C>()) dst.RemoveComponent<C>();
+				// The Animator's current frame and editor playback are not saved: undo keeps them
+				if constexpr (std::is_same_v<C, AnimatorComponent>) {
+					if (dst.HasComponent<C>()) {
+						const auto& was = dst.GetComponent<C>();
+						const float time = was.Time;
+						const bool playing = was.EditorPlaying;
+						auto& now = dst.AddOrReplaceComponent<C>(src.GetComponent<C>());
+						now.Time = time;
+						now.EditorPlaying = playing;
+						return;
+					}
+				}
 				dst.AddOrReplaceComponent<C>(src.GetComponent<C>());
 			}(), ...);
 		}
