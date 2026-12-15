@@ -68,9 +68,29 @@ namespace Lunex::PanelShortcuts {
 			Add("Timeline.Last", "Go to the end", t, { { Key::Right, Shift } });
 
 			const std::string& a = ShortcutScope::AnimationEditor;
-			Add("AnimationEditor.InsertKey", "Key the selected bone (position and rotation)", a, { { Key::I, None } });
-			Add("AnimationEditor.DeleteKey", "Delete the selected key", a, { { Key::Delete, None } });
+			Add("AnimationEditor.InsertKey", "Insert keys on the shown channels at the current frame", a, { { Key::I, None } });
+			Add("AnimationEditor.DeleteKey", "Delete the selected keys (NLA: strips)", a, { { Key::X, None }, { Key::Delete, None } });
 			Add("AnimationEditor.TogglePlay", "Play / pause", a, { { Key::Space, None } });
+			Add("AnimationEditor.PreviousFrame", "One frame back", a, { { Key::Left, None } });
+			Add("AnimationEditor.NextFrame", "One frame forward", a, { { Key::Right, None } });
+			Add("AnimationEditor.SelectAll", "Select every key (NLA: strip)", a, { { Key::A, None } });
+			Add("AnimationEditor.DeselectAll", "Deselect everything", a, { { Key::A, Alt } });
+			Add("AnimationEditor.InvertSelection", "Invert the selection", a, { { Key::I, Ctrl } });
+			Add("AnimationEditor.Grab", "Move the selected keys with the mouse", a, { { Key::G, None } });
+			Add("AnimationEditor.Scale", "Scale the selected keys with the mouse", a, { { Key::S, None } });
+			Add("AnimationEditor.Duplicate", "Duplicate the selected keys (NLA: strips)", a, { { Key::D, Shift } });
+			Add("AnimationEditor.Copy", "Copy the selected keys", a, { { Key::C, Ctrl } });
+			Add("AnimationEditor.Paste", "Paste keys at the current frame", a, { { Key::V, Ctrl } });
+			Add("AnimationEditor.Interpolation", "Interpolation of the selected keys", a, { { Key::T, None } });
+			Add("AnimationEditor.Easing", "Easing of the selected keys", a, { { Key::E, Ctrl } });
+			Add("AnimationEditor.HandleType", "Handle type of the selected keys", a, { { Key::V, None } });
+			Add("AnimationEditor.KeyType", "Keyframe type of the selected keys", a, { { Key::R, None } });
+			Add("AnimationEditor.Extrapolation", "Extrapolation of the curves", a, { { Key::E, Shift } });
+			Add("AnimationEditor.FrameAll", "Frame everything", a, { { Key::Home, None } });
+			Add("AnimationEditor.Sidebar", "Show / hide the sidebar", a, { { Key::N, None } });
+			Add("AnimationEditor.AddStrip", "NLA: add a strip of a clip at the current frame", a, { { Key::A, Shift } });
+			Add("AnimationEditor.Mute", "NLA: mute / unmute the selected strips", a, { { Key::H, None } });
+			Add("AnimationEditor.Tweak", "NLA: edit the clip of the selected strip", a, { { Key::Tab, None } });
 		}
 	}
 

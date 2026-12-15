@@ -65,6 +65,7 @@ namespace Lunex::Anim::Yaml {
 			v("Co", k.Co); v("HandleLeft", k.HandleLeft); v("HandleRight", k.HandleRight);
 			v("Interp", k.Interp); v("Ease", k.Ease); v("LeftType", k.LeftType); v("RightType", k.RightType);
 			v("Back", k.Back); v("Amplitude", k.Amplitude); v("Period", k.Period);
+			v("Type", k.Type);
 		}
 
 		template<typename V, typename M>
@@ -152,6 +153,7 @@ namespace Lunex::Anim::Yaml {
 			for (const Keyframe& k : c.Keys) {
 				if (k.Interp != a.Interp || k.Ease != a.Ease || k.LeftType != a.LeftType || k.RightType != a.RightType) return false;
 				if (k.Back != def.Back || k.Amplitude != def.Amplitude || k.Period != def.Period) return false;
+				if (k.Type != KeyType::Keyframe) return false;
 				if (k.LeftType == HandleType::Free || k.LeftType == HandleType::Aligned) return false;
 				if (k.RightType == HandleType::Free || k.RightType == HandleType::Aligned) return false;
 			}

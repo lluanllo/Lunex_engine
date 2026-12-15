@@ -11,6 +11,7 @@
 #include "Animation/Rig/SkeletonRig.h"
 #include "Animation/Rig/RigSetup.h"
 #include "Animation/Graph/AnimGraphInstance.h"
+#include "Animation/Nla/Nla.h"
 #include <unordered_map>
 #include <memory>
 #include <glm/glm.hpp>
@@ -33,6 +34,7 @@ namespace Lunex {
 		bool  Loop = true;
 		bool  PlayOnStart = true;
 		bool  PreviewInEditor = false;  // advance time in Edit mode too
+		bool  EditorPlaying = false;    // the Animation Editor's play button (not saved, not an undo step)
 		float BlendDuration = 0.25f;    // crossfade time when switching clips (seconds)
 
 		// Editor debug views
@@ -46,6 +48,13 @@ namespace Lunex {
 		// Animation graph (.luanimgraph): when set, its node graph (state machines, blends, bone
 		// controllers) chooses and blends the clips (by clip name, or by asset path) instead of ClipIndex
 		std::string Graph;
+
+		// Nonlinear animation (Blender's NLA): tracks of clip strips, evaluated bottom to top. The clip
+		// above (ClipIndex) is the active action and plays over them when NlaPlayActive is set.
+		std::vector<Anim::NlaTrack> NlaTracks;
+		bool NlaPlayActive = true;
+		Anim::NlaBlend ActiveBlend = Anim::NlaBlend::Replace;
+		float ActiveInfluence = 1.0f;
 
 		// Root motion of graphs: the root bone's horizontal motion (and turning) moves the entity
 		// (Apply) or is only taken off the bone (In Place) - RootMotionDelta has it either way

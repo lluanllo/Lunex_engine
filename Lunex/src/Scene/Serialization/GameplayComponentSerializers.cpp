@@ -4,6 +4,8 @@
 
 #include "Scene/Components.h"
 #include "Animation/Serialization/AnimYaml.h"
+#include "Assets/Animation/RigAsset.h"
+#include "Project/Project.h"
 
 namespace Lunex::ComponentSerializers::Entries {
 
@@ -109,6 +111,43 @@ namespace Lunex::ComponentSerializers::Entries {
 					for (const auto& asset : c.AnimationAssets) out << asset;
 					out << YAML::EndSeq;
 				}
+				if (!c.NlaTracks.empty() || !c.NlaPlayActive || c.ActiveBlend != Anim::NlaBlend::Replace || c.ActiveInfluence != 1.0f) {
+					out << YAML::Key << "Nla" << YAML::Value << YAML::BeginMap;
+					out << YAML::Key << "PlayActive" << YAML::Value << c.NlaPlayActive;
+					out << YAML::Key << "ActiveBlend" << YAML::Value << int(c.ActiveBlend);
+					out << YAML::Key << "ActiveInfluence" << YAML::Value << c.ActiveInfluence;
+					out << YAML::Key << "Tracks" << YAML::Value << YAML::BeginSeq;
+					for (const auto& track : c.NlaTracks) {
+						out << YAML::BeginMap;
+						out << YAML::Key << "Name" << YAML::Value << track.Name;
+						if (track.Muted) out << YAML::Key << "Muted" << YAML::Value << true;
+						if (track.Solo) out << YAML::Key << "Solo" << YAML::Value << true;
+						if (track.Locked) out << YAML::Key << "Locked" << YAML::Value << true;
+						out << YAML::Key << "Strips" << YAML::Value << YAML::BeginSeq;
+						for (const auto& strip : track.Strips) {
+							out << YAML::BeginMap;
+							out << YAML::Key << "Name" << YAML::Value << strip.Name;
+							out << YAML::Key << "Clip" << YAML::Value << strip.Clip;
+							out << YAML::Key << "Start" << YAML::Value << strip.Start;
+							out << YAML::Key << "ClipStart" << YAML::Value << strip.ClipStart;
+							out << YAML::Key << "ClipEnd" << YAML::Value << strip.ClipEnd;
+							out << YAML::Key << "Scale" << YAML::Value << strip.Scale;
+							out << YAML::Key << "Repeat" << YAML::Value << strip.Repeat;
+							out << YAML::Key << "BlendIn" << YAML::Value << strip.BlendIn;
+							out << YAML::Key << "BlendOut" << YAML::Value << strip.BlendOut;
+							out << YAML::Key << "Blend" << YAML::Value << int(strip.Blend);
+							out << YAML::Key << "Extend" << YAML::Value << int(strip.Extend);
+							if (strip.UseInfluence) out << YAML::Key << "Influence" << YAML::Value << strip.Influence;
+							if (strip.Reversed) out << YAML::Key << "Reversed" << YAML::Value << true;
+							if (strip.Muted) out << YAML::Key << "Muted" << YAML::Value << true;
+							out << YAML::EndMap;
+						}
+						out << YAML::EndSeq;
+						out << YAML::EndMap;
+					}
+					out << YAML::EndSeq;
+					out << YAML::EndMap;
+				}
 				if (!c.IKChains.empty()) {
 					out << YAML::Key << "IKChains" << YAML::Value << YAML::BeginSeq;
 					for (const auto& chain : c.IKChains) {
@@ -140,6 +179,42 @@ namespace Lunex::ComponentSerializers::Entries {
 				Read(node, "RootMotionRotation", c.RootMotionRotation, kName);
 				if (auto assets = node["AnimationAssets"]; assets && assets.IsSequence())
 					for (auto asset : assets) c.AnimationAssets.push_back(asset.as<std::string>());
+				if (auto nla = node["Nla"]; nla && nla.IsMap()) {
+					c.NlaPlayActive = nla["PlayActive"].as<bool>(true);
+					c.ActiveBlend = static_cast<Anim::NlaBlend>(std::clamp(nla["ActiveBlend"].as<int>(0), 0, 4));
+					c.ActiveInfluence = nla["ActiveInfluence"].as<float>(1.0f);
+					if (auto tracks = nla["Tracks"]; tracks && tracks.IsSequence()) {
+						for (auto t : tracks) {
+							Anim::NlaTrack track;
+							track.Name = t["Name"].as<std::string>("NlaTrack");
+							track.Muted = t["Muted"].as<bool>(false);
+							track.Solo = t["Solo"].as<bool>(false);
+							track.Locked = t["Locked"].as<bool>(false);
+							if (auto strips = t["Strips"]; strips && strips.IsSequence()) {
+								for (auto st : strips) {
+									Anim::NlaStrip strip;
+									strip.Name = st["Name"].as<std::string>("");
+									strip.Clip = st["Clip"].as<std::string>("");
+									strip.Start = st["Start"].as<float>(0.0f);
+									strip.ClipStart = st["ClipStart"].as<float>(0.0f);
+									strip.ClipEnd = st["ClipEnd"].as<float>(1.0f);
+									strip.Scale = st["Scale"].as<float>(1.0f);
+									strip.Repeat = st["Repeat"].as<float>(1.0f);
+									strip.BlendIn = st["BlendIn"].as<float>(0.0f);
+									strip.BlendOut = st["BlendOut"].as<float>(0.0f);
+									strip.Blend = static_cast<Anim::NlaBlend>(std::clamp(st["Blend"].as<int>(0), 0, 4));
+									strip.Extend = static_cast<Anim::NlaExtend>(std::clamp(st["Extend"].as<int>(2), 0, 2));
+									if (st["Influence"]) { strip.UseInfluence = true; strip.Influence = st["Influence"].as<float>(1.0f); }
+									strip.Reversed = st["Reversed"].as<bool>(false);
+									strip.Muted = st["Muted"].as<bool>(false);
+									track.Strips.push_back(strip);
+								}
+							}
+							track.SortStrips();
+							c.NlaTracks.push_back(std::move(track));
+						}
+					}
+				}
 				if (auto chains = node["IKChains"]; chains && chains.IsSequence()) {
 					for (auto item : chains) {
 						AnimatorComponent::IKChain chain;
@@ -169,6 +244,13 @@ namespace Lunex::ComponentSerializers::Entries {
 				Read(node, "FrameRate", c.FrameRate, kName);
 				Read(node, "RigAsset", c.RigAsset, kName);
 				Anim::Yaml::Read(node, static_cast<Anim::RigSetup&>(c));
+				// A linked .lurig replaces the inline copy (as the AnimationSystem would on its first
+				// update); done here, the loaded scene already is what the editor shows (no undo step)
+				if (!c.RigAsset.empty())
+					if (const auto asset = RigAsset::GetOrLoad(Project::ResolveAssetPath(c.RigAsset))) {
+						c.CopySetup(asset->Setup);
+						c.LinkedVersion = asset->GetVersion();
+					}
 				c.Revision++;
 			});
 	}

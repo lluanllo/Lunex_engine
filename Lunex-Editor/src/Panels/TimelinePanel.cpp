@@ -92,10 +92,10 @@ namespace Lunex {
 		const float duration = std::max(GetClipDuration(target, animator, &keyTimes), 0.001f);
 		const float fps = m_FrameRate;
 		const int lastFrame = std::max(1, static_cast<int>(std::round(duration * fps)));
-		bool& playing = m_Runtime ? animator.Playing : animator.PreviewInEditor;
+		bool& playing = m_Runtime ? animator.Playing : animator.EditorPlaying;   // Edit mode: not saved, not an undo step
 		auto setTime = [&](float t) {
 			animator.Time = std::clamp(t, 0.0f, duration);
-			if (!m_Runtime) animator.PreviewInEditor = false;   // scrubbing pauses
+			if (!m_Runtime) animator.EditorPlaying = animator.PreviewInEditor = false;   // scrubbing pauses
 			else animator.Playing = false;
 		};
 
@@ -117,7 +117,7 @@ namespace Lunex {
 				if (ImGui::BeginCombo("##clip", names[index].c_str())) {
 					for (int i = 0; i < static_cast<int>(names.size()); i++)
 						if (ImGui::Selectable(names[i].c_str(), i == index)) {
-							if (animator.Playing || animator.PreviewInEditor) animator.Play(i);
+							if (animator.Playing || animator.PreviewInEditor || animator.EditorPlaying) animator.Play(i);
 							else { animator.ClipIndex = i; animator.Time = 0.0f; }
 						}
 					ImGui::EndCombo();

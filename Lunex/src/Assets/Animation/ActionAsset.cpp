@@ -75,6 +75,8 @@ namespace Lunex {
 		return true;
 	}
 
+	namespace { FileCache<ActionAsset> s_Cache; }
+
 	bool ActionAsset::SaveToFile(const std::filesystem::path& path) {
 		std::error_code ec;
 		std::filesystem::create_directories(path.parent_path(), ec);
@@ -85,6 +87,7 @@ namespace Lunex {
 		}
 		m_FilePath = path;
 		ClearDirty();
+		s_Cache.SavedInPlace(path, this);
 		return true;
 	}
 
@@ -101,7 +104,6 @@ namespace Lunex {
 		return asset;
 	}
 
-	namespace { FileCache<ActionAsset> s_Cache; }
 
 	Ref<ActionAsset> ActionAsset::GetOrLoad(const std::filesystem::path& path) {
 		return s_Cache.Get(path, [](const std::filesystem::path& p) { return LoadFromFile(p); },
