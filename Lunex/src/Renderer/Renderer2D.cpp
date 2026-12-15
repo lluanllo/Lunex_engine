@@ -366,15 +366,19 @@ namespace Lunex {
 	}
 	
 	void Renderer2D::DrawLine(const glm::vec3& p0, glm::vec3& p1, const glm::vec4& color, int entityID) {
+		// Full: draw what we have and start again (collider wireframes alone can pass the 40000 lines)
+		if (s_Data.LineVertexCount + 2 > Renderer2DData::MaxVertices)
+			NextBatch();
+
 		s_Data.LineVertexBufferPtr->Position = p0;
 		s_Data.LineVertexBufferPtr->Color = color;
 		s_Data.LineVertexBufferPtr->EntityID = entityID;
 		s_Data.LineVertexBufferPtr++;
 		
 		s_Data.LineVertexBufferPtr->Position = p1;
-	 s_Data.LineVertexBufferPtr->Color = color;
-	 s_Data.LineVertexBufferPtr->EntityID = entityID;
-	 s_Data.LineVertexBufferPtr++;
+		s_Data.LineVertexBufferPtr->Color = color;
+		s_Data.LineVertexBufferPtr->EntityID = entityID;
+		s_Data.LineVertexBufferPtr++;
 		
 		s_Data.LineVertexCount += 2;
 	}
