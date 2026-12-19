@@ -50,6 +50,7 @@ namespace Lunex::VulkanScene {
 		struct SharedMesh { Buffer Vertices, Indices, Bones, CoarseIndices; uint32_t CoarseIndexCount = 0; float CoarseCell = 0.0f; uint64_t Key = 0; uint32_t Users = 0; };
 
 		GPUMesh* GetDynamic(const Mesh& mesh, uint64_t frame);
+		Buffer UploadBones(const Mesh& mesh);
 		void Destroy(GPUMesh& g);
 
 		std::unordered_map<const Mesh*, GPUMesh> m_Meshes;

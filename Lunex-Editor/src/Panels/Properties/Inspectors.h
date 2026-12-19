@@ -10,11 +10,14 @@
 #include "Scene/Entity.h"
 
 #include <functional>
+#include <string>
+#include <vector>
 
 namespace Lunex {
 
 	class MaterialAsset;
 	class Scene;
+	namespace Anim { struct DrivenProperty; }
 
 	// What an inspector may need from the panel that shows it
 	struct InspectorContext {
@@ -41,6 +44,9 @@ namespace Lunex {
 		void DrawAnimator(Entity entity, InspectorContext& context);
 		void DrawRig(Entity entity, InspectorContext& context);
 		void DrawSkinWeights(Entity entity, InspectorContext& context);
+		void DrawShapeKeys(Entity entity, InspectorContext& context);
+		// A driver's settings and variables (Rig drivers, shape key drivers); `value` shown when given
+		bool DrawDriverFields(Anim::DrivenProperty& driver, Scene* scene, const std::vector<std::string>& bones, const float* value, bool valid);
 		// Logic
 		void DrawScript(Entity entity, InspectorContext& context);
 		void DrawBlueprint(Entity entity, InspectorContext& context);

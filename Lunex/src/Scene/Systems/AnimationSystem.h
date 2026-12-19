@@ -34,6 +34,7 @@ namespace Lunex {
 		SceneSystemPriority GetPriority() const override { return SceneSystemPriority::Animation; }
 
 	private:
+		void UpdateShapeKeys();
 		void EvaluateRig(Entity owner, RigComponent& rig, const Skeleton& skeleton, std::vector<NodeTRS>& pose, float time);
 
 		uint32_t m_Frame = 0;

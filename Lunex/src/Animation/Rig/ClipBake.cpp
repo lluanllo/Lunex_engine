@@ -84,6 +84,18 @@ namespace Lunex::Anim {
 		action.ManualFrameRange = true;
 		action.FrameRange = { 0.0f, clip.DurationTicks / tps * o.FrameRate };
 		action.InvalidateBindings();
+		// Shape keys the clip animates: key_blocks["Name"].value, keyed where the clip keys them
+		for (const MorphChannel& morph : clip.Morphs) {
+			FCurve& fc = action.FindOrAdd("key_blocks[" + PropertyPath::Quote(morph.Key) + "].value", 0, "Shape Keys");
+			fc.Keys.clear();
+			for (const auto& v : morph.Values) {
+				Keyframe k;
+				k.Co = { v.Time / tps * o.FrameRate, v.Value };
+				k.Interp = Interpolation::Linear;
+				fc.Keys.push_back(k);
+			}
+			fc.RecalculateHandles();
+		}
 		return action;
 	}
 

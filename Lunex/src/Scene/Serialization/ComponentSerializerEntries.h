@@ -53,6 +53,7 @@ namespace Lunex::ComponentSerializers::Entries {
 	ComponentSerializer Animator();
 	ComponentSerializer Rig();
 	ComponentSerializer SkinWeights();
+	ComponentSerializer ShapeKeys();
 	ComponentSerializer UIElement();
 	ComponentSerializer AudioSource();
 	ComponentSerializer AudioListener();

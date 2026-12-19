@@ -965,6 +965,7 @@ namespace Lunex {
             sprite = SpriteOf(m_Self);
             ragdoll = RagdollOf(m_Self);
             rig = RigOf(m_Self);
+            shapes = ShapeKeysOf(m_Self);
             animator = AnimatorOf(m_Self);
 
             // Start runs at load so RegisterVar() calls are visible in the inspector.
@@ -1018,6 +1019,7 @@ namespace Lunex {
         SpriteAPI sprite;
         RagdollAPI ragdoll;
         RigAPI rig;              // drivers, constraints and custom properties of its skeleton
+        ShapeKeysAPI shapes;     // shape keys of its model
         AnimatorAPI animator;    // parameters and states of its animation graph
 
         // Seconds since last frame (valid inside Update)
@@ -1047,6 +1049,7 @@ namespace Lunex {
         SpriteAPI SpriteOf(void* entity) { return SpriteAPI(Service<SpriteService>("Lunex.Sprites"), entity); }
         RagdollAPI RagdollOf(void* entity) { return RagdollAPI(Service<RagdollService>("Lunex.Ragdolls"), entity); }
         RigAPI RigOf(void* entity) { return RigAPI(Service<RigService>("Lunex.Rigs"), entity); }
+        ShapeKeysAPI ShapeKeysOf(void* entity) { return ShapeKeysAPI(Service<ShapeKeyService>("Lunex.ShapeKeys"), entity); }
         AnimatorAPI AnimatorOf(void* entity) { return AnimatorAPI(Service<AnimatorService>("Lunex.Animators"), entity); }
 
         // A table of LunexServices.h by name; null when the engine is older than this header

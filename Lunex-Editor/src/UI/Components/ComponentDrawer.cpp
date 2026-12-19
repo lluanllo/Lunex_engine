@@ -40,7 +40,7 @@ namespace Lunex::UI {
 	ComponentCategory ComponentDrawer::CategoryOf(const std::string& name) {
 		if (Has(name, "Collider") || Has(name, "Rigidbody") || Has(name, "Character") || name == "Joint" || name == "Cloth" || name == "Ragdoll") return ComponentCategory::Physics;
 		if (Has(name, "Script") || name == "Blueprint") return ComponentCategory::Logic;
-		if (name == "Animator" || name == "Rig" || name == "Skin Weights") return ComponentCategory::Animation;
+		if (name == "Animator" || name == "Rig" || name == "Skin Weights" || name == "Shape Keys") return ComponentCategory::Animation;
 		if (Has(name, "Audio")) return ComponentCategory::Audio;
 		if (Has(name, "UI")) return ComponentCategory::Interface;
 		if (name == "Transform") return ComponentCategory::Object;
