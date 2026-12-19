@@ -346,6 +346,22 @@ namespace Lunex {
 			return true;
 		}
 
+		// Mouse wheel over a pixel of the editor window: scroll-px <x> <y> <notches> (negative: down)
+		if (c.Name == "scroll-px") {
+			if (m_Phase == 0) {
+				const ImVec2 origin = ImGui::GetMainViewport()->Pos;
+				m_X = origin.x + Number(a, 0, 0.0f);
+				m_Y = origin.y + Number(a, 1, 0.0f);
+				SendMouse(m_X, m_Y);
+				m_Phase = 1;
+				m_Frames = 2;
+				return false;
+			}
+			ImGui::GetIO().AddMouseWheelEvent(0.0f, Number(a, 2, -1.0f));
+			m_Frames = 3;
+			return true;
+		}
+
 		if (c.Name == "drag-at" || c.Name == "drag-px") {
 			const bool pixels = c.Name == "drag-px";
 			const size_t first = pixels ? 0 : 1;   // drag-px has no window name
