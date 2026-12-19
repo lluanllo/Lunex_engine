@@ -32,6 +32,8 @@ namespace Lunex::VulkanScene {
 			if (skinned) {
 				mix(mesh.GetBoneIDs().data(), mesh.GetBoneIDs().size() * sizeof(glm::ivec4));
 				mix(mesh.GetBoneWeights().data(), mesh.GetBoneWeights().size() * sizeof(glm::vec4));
+				mix(mesh.GetBoneIDs2().data(), mesh.GetBoneIDs2().size() * sizeof(glm::ivec4));
+				mix(mesh.GetBoneWeights2().data(), mesh.GetBoneWeights2().size() * sizeof(glm::vec4));
 			}
 			return (a ^ (b * 31)) | 1;
 		}
@@ -91,7 +93,9 @@ namespace Lunex::VulkanScene {
 	GPUMesh* GpuMeshCache::Get(const Mesh& mesh, uint64_t frame) {
 		auto it = m_Meshes.find(&mesh);
 		// The address of a freed mesh, taken by another one, or a mesh turned dynamic: start over
-		if (it != m_Meshes.end() && (it->second.MeshID != mesh.GetUniqueID() || mesh.IsDynamic() != (it->second.IndexVersion != 0))) {
+		// (or new skinning weights: weight paint)
+		if (it != m_Meshes.end() && (it->second.MeshID != mesh.GetUniqueID() || mesh.IsDynamic() != (it->second.IndexVersion != 0)
+			|| it->second.SkinVersion != mesh.GetSkinVersion())) {
 			Destroy(it->second);
 			m_Meshes.erase(it);
 			it = m_Meshes.end();
@@ -101,6 +105,7 @@ namespace Lunex::VulkanScene {
 		if (mesh.GetVertices().empty() || mesh.GetIndices().empty()) return nullptr;
 		GPUMesh g;
 		g.MeshID = mesh.GetUniqueID();
+		g.SkinVersion = mesh.GetSkinVersion();
 		// The same mesh in many entities: one copy (and one BVH)
 		g.Share = ContentHash(mesh);
 		g.IndexCount = static_cast<uint32_t>(mesh.GetIndices().size());
@@ -116,9 +121,13 @@ namespace Lunex::VulkanScene {
 		g.Vertices = UploadStatic(mesh.GetVertices().data(), mesh.GetVertices().size() * sizeof(Vertex), VK_BUFFER_USAGE_VERTEX_BUFFER_BIT | RayTracingUsage());
 		g.Indices = UploadStatic(mesh.GetIndices().data(), mesh.GetIndices().size() * sizeof(uint32_t), VK_BUFFER_USAGE_INDEX_BUFFER_BIT | RayTracingUsage());
 		if (mesh.IsSkinned() && mesh.GetBoneIDs().size() == mesh.GetVertices().size()) {
-			struct BoneVertex { glm::ivec4 IDs; glm::vec4 Weights; };
+			// = BoneVertex of skin.comp and the skinned vertex input (8 influences)
+			struct BoneVertex { glm::ivec4 IDs; glm::vec4 Weights; glm::ivec4 IDs2; glm::vec4 Weights2; };
 			std::vector<BoneVertex> bones(mesh.GetVertices().size());
-			for (size_t i = 0; i < bones.size(); i++) bones[i] = { mesh.GetBoneIDs()[i], mesh.GetBoneWeights()[i] };
+			const bool second = mesh.GetBoneIDs2().size() == bones.size();
+			for (size_t i = 0; i < bones.size(); i++)
+				bones[i] = { mesh.GetBoneIDs()[i], mesh.GetBoneWeights()[i],
+					second ? mesh.GetBoneIDs2()[i] : glm::ivec4(0), second ? mesh.GetBoneWeights2()[i] : glm::vec4(0.0f) };
 			g.Bones = UploadStatic(bones.data(), bones.size() * sizeof(BoneVertex), VK_BUFFER_USAGE_VERTEX_BUFFER_BIT | RayTracingUsage());
 		}
 		const ShadowLod lod = BuildShadowLod(mesh.GetVertices(), mesh.GetIndices());

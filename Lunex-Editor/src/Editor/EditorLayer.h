@@ -54,6 +54,7 @@
 #include "Panels/MeshImportModal.h"
 #include "Panels/OutlinePreferencesPanel.h"
 #include "Viewport/SculptToolbar.h"
+#include "Viewport/WeightPaintToolbar.h"
 
 #include <optional>
 
@@ -142,6 +143,7 @@ namespace Lunex {
 		GeometryNodesPanel m_GeometryNodesPanel;
 		AnimGraphPanel m_AnimGraphPanel;
 		SculptToolbar m_SculptToolbar;   // Sculpt mode: the brushes where the gizmo settings are
+		WeightPaintToolbar m_WeightPaintToolbar;   // Weight Paint mode: its tools there
 		AnimationEditorPanel m_AnimationEditorPanel;
 		TimelinePanel m_TimelinePanel;
 		AudioMixerPanel m_AudioMixerPanel;

@@ -10,10 +10,7 @@ layout(location = 3) in vec3 aTangent;
 layout(location = 4) in vec3 aBitangent;
 layout(location = 8) in vec2 aUV1;         // second UV set
 layout(location = 9) in vec4 aColor;       // vertex color
-#ifdef SKINNED
-layout(location = 6) in ivec4 aBones;
-layout(location = 7) in vec4 aWeights;
-#endif
+#include "../lib/skin.glsl"
 layout(location = 0) out vec3 vPos;
 layout(location = 1) out vec3 vNormal;
 layout(location = 2) out vec2 vUV;
@@ -27,13 +24,9 @@ void main() {
 	mat4 model = P.Model;
 	mat4 prevModel = P.PrevModel >= 0 ? B[P.PrevModel] : P.Model;
 #ifdef SKINNED
-	mat4 skin = aWeights.x * B[P.BoneOffset + aBones.x] + aWeights.y * B[P.BoneOffset + aBones.y] +
-	            aWeights.z * B[P.BoneOffset + aBones.z] + aWeights.w * B[P.BoneOffset + aBones.w];
-	if (aWeights.x + aWeights.y + aWeights.z + aWeights.w > 0.0) {
-		mat4 prevSkin = skin;   // last frame's pose: the motion of the animation itself
-		if (P.PrevBones >= 0)
-			prevSkin = aWeights.x * B[P.PrevBones + aBones.x] + aWeights.y * B[P.PrevBones + aBones.y] +
-			           aWeights.z * B[P.PrevBones + aBones.z] + aWeights.w * B[P.PrevBones + aBones.w];
+	mat4 skin = SkinMatrix(P.BoneOffset);
+	if (SkinWeightTotal() > 0.0) {
+		mat4 prevSkin = P.PrevBones >= 0 ? SkinMatrix(P.PrevBones) : skin;   // last frame's pose: the motion of the animation itself
 		model = model * skin;
 		prevModel = prevModel * prevSkin;
 	}

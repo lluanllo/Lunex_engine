@@ -53,6 +53,7 @@ namespace Lunex::VulkanScene {
 		VkPipeline GridPipe = VK_NULL_HANDLE, OutlinePipe = VK_NULL_HANDLE;
 		VkPipeline MaskPipe = VK_NULL_HANDLE, MaskSkinnedPipe = VK_NULL_HANDLE;
 		VkPipeline WirePipes[2][2] = {};   // [skinned][see-through]
+		VkPipeline WeightPipe = VK_NULL_HANDLE;   // weight paint view (skinned meshes)
 		// ---- Post ----
 		VkPipeline BloomDownPipe = VK_NULL_HANDLE, BloomUpPipe = VK_NULL_HANDLE, CompositePipe = VK_NULL_HANDLE;
 		VkPipeline ToneMapPipe = VK_NULL_HANDLE, FxaaPipe = VK_NULL_HANDLE, TemporalPipe = VK_NULL_HANDLE;   // anti-aliasing

@@ -24,6 +24,7 @@ namespace Lunex::VulkanScene {
 		Buffer Vertices, Indices, Bones;
 		uint64_t Key = NextMeshKey();
 		uint64_t MeshID = 0;                  // Mesh::GetUniqueID of the mesh it was made from
+		uint64_t SkinVersion = 0;             // Mesh::GetSkinVersion it was made with (weight paint)
 		uint32_t IndexCount = 0;
 		size_t VertexCount = 0;
 		uint64_t LastUsed = 0;

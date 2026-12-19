@@ -7,7 +7,7 @@
 #extension GL_EXT_shader_explicit_arithmetic_types_int64 : require
 layout(local_size_x = 64) in;
 struct Vertex { vec3 P; vec3 N; vec2 UV; vec3 T; vec3 B; int E; vec2 UV1; vec4 C; };   // = Vertex of Mesh.h
-struct BoneVertex { ivec4 ID; vec4 W; };
+struct BoneVertex { ivec4 ID; vec4 W; ivec4 ID2; vec4 W2; };   // 8 influences (= GpuMeshCache)
 layout(buffer_reference, scalar, buffer_reference_align = 4) readonly buffer Src { Vertex v[]; };
 layout(buffer_reference, scalar, buffer_reference_align = 4) writeonly buffer Dst { Vertex v[]; };
 layout(buffer_reference, scalar, buffer_reference_align = 4) readonly buffer BoneV { BoneVertex v[]; };
@@ -18,8 +18,9 @@ void main() {
 	if (i >= P.count) return;
 	Vertex v = P.src.v[i];
 	BoneVertex b = P.bv.v[i];
-	if (b.W.x + b.W.y + b.W.z + b.W.w > 0.0) {
-		mat4 m = b.W.x * P.bones.m[b.ID.x] + b.W.y * P.bones.m[b.ID.y] + b.W.z * P.bones.m[b.ID.z] + b.W.w * P.bones.m[b.ID.w];
+	if (dot(b.W, vec4(1.0)) + dot(b.W2, vec4(1.0)) > 0.0) {
+		mat4 m = b.W.x * P.bones.m[b.ID.x] + b.W.y * P.bones.m[b.ID.y] + b.W.z * P.bones.m[b.ID.z] + b.W.w * P.bones.m[b.ID.w]
+		       + b.W2.x * P.bones.m[b.ID2.x] + b.W2.y * P.bones.m[b.ID2.y] + b.W2.z * P.bones.m[b.ID2.z] + b.W2.w * P.bones.m[b.ID2.w];
 		mat3 nm = transpose(inverse(mat3(m)));
 		v.P = (m * vec4(v.P, 1.0)).xyz;
 		v.N = nm * v.N; v.T = nm * v.T; v.B = nm * v.B;

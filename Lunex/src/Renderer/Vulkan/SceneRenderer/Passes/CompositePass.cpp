@@ -53,6 +53,21 @@ namespace Lunex::VulkanScene::Passes {
 			});
 		}
 
+		// Weight paint: the painted mesh with the weights of the active bone (Blender's ramp)
+		void WeightPaint(PassContext& pc, const SceneFrameData& data) {
+			const VulkanRenderView& view = pc.View;
+			const ScenePipelines& pipes = pc.Pipelines();
+			if (view.WeightEntity < 0 || !pipes.WeightPipe) return;
+			bool bound = false;
+			ForEachVisible(data, [&](const DrawItem& d) {
+				if (d.Entity != view.WeightEntity || !d.Skinned) return;
+				if (!bound) { vkCmdBindPipeline(pc.Cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, pipes.WeightPipe); bound = true; }
+				const int bone = (view.WeightBone & 0xFFFF) | (view.WeightZeroBlack ? 0x10000 : 0);
+				PushDraw(pc, { d.Model, view.WeightBone < 0 ? 0xFFFF : bone, d.Entity, d.BoneOffset, 1 });
+				DrawGeometry(pc.Cmd, d);
+			});
+		}
+
 		void Outline(PassContext& pc) {
 			const ScenePipelines& pipes = pc.Pipelines();
 			VulkanTexture2D* maskTex[1] = { pc.Targets.Mask.get() };
@@ -118,6 +133,7 @@ namespace Lunex::VulkanScene::Passes {
 		else ToneMap(pc, bloom, pipes.CompositePipe);
 		BindFrameSet(pc, pc.Pipelines().Layout);
 		Wireframe(pc, data);
+		WeightPaint(pc, data);
 		if (pc.View.DrawGrid) { vkCmdBindPipeline(pc.Cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, pc.Pipelines().GridPipe); DrawFullscreen(pc.Cmd); }
 		if (batches.HasOverlay) Draw2D(pc.Cmd, pc.Resources, pc.Frame, batches, true, nullptr, pc.Stats);
 		if (outline) Outline(pc);

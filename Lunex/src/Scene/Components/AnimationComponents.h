@@ -12,6 +12,8 @@
 #include "Animation/Rig/RigSetup.h"
 #include "Animation/Graph/AnimGraphInstance.h"
 #include "Animation/Nla/Nla.h"
+#include "Animation/Skin/SkinWeights.h"
+#include <atomic>
 #include <unordered_map>
 #include <memory>
 #include <glm/glm.hpp>
@@ -229,6 +231,54 @@ namespace Lunex {
 			Revision = o.Revision;
 			Bridge.reset(); Instance.reset(); BuiltFor = nullptr; BuiltRevision = ~0u; Errors.clear(); EditorBone.clear();
 			LinkedVersion = o.LinkedVersion;
+			return *this;
+		}
+	};
+
+
+	/**
+	 * @struct SkinWeightsComponent
+	 * @brief Blender-style vertex groups of a skinned model: any number of bones per vertex, painted
+	 * in Weight Paint mode or made automatically. The meshes take the 8 largest of each vertex.
+	 *
+	 * Starts as a copy of the imported weights. Saved in the scene, compressed.
+	 */
+	struct SkinWeightsComponent {
+		Anim::SkinWeights Weights;
+		std::vector<uint8_t> Locked;      // per group: painting and normalizing leave it alone
+		int ActiveGroup = 0;              // the one painted (editor state: not saved, so picking a group is no undo step)
+
+		// A new value after every change of Weights: the meshes are updated when it differs
+		uint64_t Revision = NewRevision();
+
+		// Runtime (not serialized, not copied)
+		const void* AppliedModel = nullptr;
+		uint64_t AppliedRevision = 0;
+		std::vector<std::string> Errors;
+		mutable std::string EncodedCache;            // the weights as saved, for this revision
+		mutable uint64_t EncodedRevision = 0;
+
+		static uint64_t NewRevision() { static std::atomic<uint64_t> next{ 1 }; return next.fetch_add(1); }
+		void Changed() { Revision = NewRevision(); }
+		bool IsLocked(int group) const { return group >= 0 && group < static_cast<int>(Locked.size()) && Locked[group]; }
+		std::vector<bool> LockMask() const {
+			std::vector<bool> mask(Weights.Groups.size(), false);
+			for (size_t g = 0; g < mask.size() && g < Locked.size(); g++) mask[g] = Locked[g] != 0;
+			return mask;
+		}
+		const std::string& Encoded() const {
+			if (EncodedRevision != Revision) { EncodedCache = Weights.EncodeWeights(); EncodedRevision = Revision; }
+			return EncodedCache;
+		}
+
+		SkinWeightsComponent() = default;
+		SkinWeightsComponent(const SkinWeightsComponent& o) { *this = o; }
+		SkinWeightsComponent& operator=(const SkinWeightsComponent& o) {
+			if (this == &o) return *this;
+			Weights = o.Weights; Locked = o.Locked; ActiveGroup = o.ActiveGroup;
+			Revision = NewRevision();
+			AppliedModel = nullptr; AppliedRevision = 0; Errors.clear();
+			EncodedCache.clear(); EncodedRevision = 0;
 			return *this;
 		}
 	};

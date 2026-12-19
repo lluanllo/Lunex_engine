@@ -578,6 +578,11 @@ namespace Lunex {
 	}
 
 	template<>
+	void Scene::OnComponentAdded<SkinWeightsComponent>(Entity entity, SkinWeightsComponent& component) {
+		// Empty: the AnimationSystem fills it from the model's own weights on its next update
+	}
+
+	template<>
 	void Scene::OnComponentAdded<GroupComponent>(Entity entity, GroupComponent& component) {
 	}
 
