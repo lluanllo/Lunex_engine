@@ -347,6 +347,46 @@ namespace Lunex::ComponentSerializers::Entries {
 			});
 	}
 
+	ComponentSerializer Armature() {
+		return ComponentSerializer::For<ArmatureComponent>("ArmatureComponent",
+			[](YAML::Emitter& out, const ArmatureComponent& c) {
+				if (!c.Source.empty()) out << YAML::Key << "Source" << YAML::Value << c.Source;
+				out << YAML::Key << "Bones" << YAML::Value << YAML::BeginSeq;
+				for (const auto& b : c.Bones) {
+					out << YAML::Flow << YAML::BeginMap;
+					out << YAML::Key << "Name" << YAML::Value << b.Name;
+					if (!b.Parent.empty()) out << YAML::Key << "Parent" << YAML::Value << b.Parent;
+					out << YAML::Key << "Head" << YAML::Value << YAML::Flow << std::vector<float>{ b.Head.x, b.Head.y, b.Head.z };
+					out << YAML::Key << "Tail" << YAML::Value << YAML::Flow << std::vector<float>{ b.Tail.x, b.Tail.y, b.Tail.z };
+					if (b.Roll != 0.0f) out << YAML::Key << "Roll" << YAML::Value << b.Roll;
+					if (!b.Deform) out << YAML::Key << "Deform" << YAML::Value << false;
+					out << YAML::EndMap;
+				}
+				out << YAML::EndSeq;
+			},
+			[](const YAML::Node& node, Entity entity) {
+				auto& c = entity.AddOrReplaceComponent<ArmatureComponent>();
+				c.Source = node["Source"].as<std::string>("");
+				c.Bones.clear();
+				auto vec = [](const YAML::Node& n, glm::vec3 fallback) {
+					if (!n || !n.IsSequence() || n.size() != 3) return fallback;
+					return glm::vec3(n[0].as<float>(), n[1].as<float>(), n[2].as<float>());
+				};
+				if (node["Bones"] && node["Bones"].IsSequence())
+					for (const auto& item : node["Bones"]) {
+						Anim::ArmatureBone b;
+						b.Name = item["Name"].as<std::string>("");
+						b.Parent = item["Parent"].as<std::string>("");
+						b.Head = vec(item["Head"], glm::vec3(0.0f));
+						b.Tail = vec(item["Tail"], b.Head + glm::vec3(0.0f, 0.1f, 0.0f));
+						b.Roll = item["Roll"].as<float>(0.0f);
+						b.Deform = item["Deform"].as<bool>(true);
+						c.Bones.push_back(std::move(b));
+					}
+				c.Changed();
+			});
+	}
+
 	ComponentSerializer UIElement() {
 		return ComponentSerializer::For<UIElementComponent>("UIElementComponent",
 			[](YAML::Emitter& out, const UIElementComponent& c) {

@@ -36,6 +36,7 @@ namespace Lunex {
 			case InteractionMode::Sculpt: return CanSculpt(entity);
 			case InteractionMode::Pose: return PoseSession::CanPose(entity);
 			case InteractionMode::WeightPaint: return WeightPaintSession::CanPaint(entity);
+			case InteractionMode::EditArmature: return entity && entity.HasComponent<ArmatureComponent>() && !entity.GetComponent<ArmatureComponent>().Bones.empty();
 			default: return true;
 		}
 	}

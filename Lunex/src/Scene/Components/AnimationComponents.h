@@ -14,6 +14,7 @@
 #include "Animation/Nla/Nla.h"
 #include "Animation/Skin/SkinWeights.h"
 #include "Animation/Shape/ShapeKeys.h"
+#include "Animation/Rig/Metarig.h"
 #include <atomic>
 #include <unordered_map>
 #include <memory>
@@ -330,6 +331,39 @@ namespace Lunex {
 			Keys = o.Keys; ActiveKey = o.ActiveKey; Filled = o.Filled;
 			Revision = NewRevision();
 			MixedModel = nullptr; MixedHash = 0; Errors.clear();   // (the unmixed vertices stay in the meshes)
+			return *this;
+		}
+	};
+
+
+	/**
+	 * @struct ArmatureComponent
+	 * @brief A skeleton made in the engine for a model imported without one: Rigify's human
+	 * metarig fitted to it, or the bones of another model, edited in Edit Armature mode. Bound to
+	 * the mesh by automatic weights (Skin Weights component), then animated like any rigged model.
+	 */
+	struct ArmatureComponent {
+		std::vector<Anim::ArmatureBone> Bones;
+		std::string Source;               // what the bones came from ("Human Metarig", a model path)
+		int ActiveBone = 0;               // editor state (not saved)
+
+		uint64_t Revision = NewRevision();
+
+		// Runtime
+		const void* AppliedModel = nullptr;
+		uint64_t AppliedRevision = 0;
+		std::string Error;
+
+		static uint64_t NewRevision() { static std::atomic<uint64_t> next{ 1 }; return next.fetch_add(1); }
+		void Changed() { Revision = NewRevision(); }
+
+		ArmatureComponent() = default;
+		ArmatureComponent(const ArmatureComponent& o) { *this = o; }
+		ArmatureComponent& operator=(const ArmatureComponent& o) {
+			if (this == &o) return *this;
+			Bones = o.Bones; Source = o.Source; ActiveBone = o.ActiveBone;
+			Revision = NewRevision();
+			AppliedModel = nullptr; AppliedRevision = 0; Error.clear();
 			return *this;
 		}
 	};

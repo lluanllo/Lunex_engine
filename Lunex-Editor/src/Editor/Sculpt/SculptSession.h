@@ -15,7 +15,7 @@
 
 namespace Lunex {
 
-	enum class InteractionMode { Object = 0, Sculpt, Pose, WeightPaint, Count };
+	enum class InteractionMode { Object = 0, Sculpt, Pose, WeightPaint, EditArmature, Count };
 
 	class SculptSession {
 	public:

@@ -81,6 +81,10 @@ namespace Lunex {
 		// Skeletal animation (null / empty for static models)
 		bool IsSkinned() const { return m_Skeleton != nullptr && m_Skeleton->GetBoneCount() > 0; }
 		Ref<Skeleton> GetSkeleton() const { return m_Skeleton; }
+		// A skeleton made in the engine (Armature component) for a model imported without one
+		void SetSkeleton(Ref<Skeleton> skeleton) { m_Skeleton = std::move(skeleton); m_OwnSkeleton = false; }
+		// True when the skeleton came with the file
+		bool HasImportedSkeleton() const { return m_Skeleton && m_OwnSkeleton; }
 		const std::vector<Ref<AnimationClip>>& GetAnimations() const { return m_Animations; }
 		const std::vector<ModelLight>& GetLights() const { return m_Lights; }
 		// Per-mesh material data extracted during import
@@ -128,6 +132,7 @@ namespace Lunex {
 		void LoadAnimations(const aiScene* scene);
 
 		Ref<Skeleton> m_Skeleton;
+		bool m_OwnSkeleton = true;   // false: set by SetSkeleton
 		std::vector<Ref<AnimationClip>> m_Animations;
 		std::vector<ModelLight> m_Lights;
 		void LoadLights(const aiScene* scene, const glm::mat4& importTransform);
