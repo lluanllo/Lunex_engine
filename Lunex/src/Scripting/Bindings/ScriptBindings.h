@@ -60,6 +60,7 @@ namespace Lunex::ScriptBindings {
 	void BindSpriteService();
 	void BindRagdollService();
 	void BindRigService();
+	void BindShapeKeyService();
 	void BindAnimatorService();
 	void BindWorldService();
 	void BindSettingsService();

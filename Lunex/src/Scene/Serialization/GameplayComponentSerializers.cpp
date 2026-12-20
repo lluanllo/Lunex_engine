@@ -292,6 +292,61 @@ namespace Lunex::ComponentSerializers::Entries {
 			});
 	}
 
+	ComponentSerializer ShapeKeys() {
+		return ComponentSerializer::For<ShapeKeysComponent>("ShapeKeysComponent",
+			[](YAML::Emitter& out, const ShapeKeysComponent& c) {
+				out << YAML::Key << "Keys" << YAML::Value << YAML::BeginSeq;
+				for (const auto& k : c.Keys) {
+					out << YAML::BeginMap;
+					out << YAML::Key << "Name" << YAML::Value << k.Name;
+					out << YAML::Key << "Value" << YAML::Value << k.Value;
+					if (k.SliderMin != 0.0f) out << YAML::Key << "SliderMin" << YAML::Value << k.SliderMin;
+					if (k.SliderMax != 1.0f) out << YAML::Key << "SliderMax" << YAML::Value << k.SliderMax;
+					if (k.Mute) out << YAML::Key << "Mute" << YAML::Value << true;
+					if (!k.VertexGroup.empty()) out << YAML::Key << "VertexGroup" << YAML::Value << k.VertexGroup;
+					if (!k.RelativeTo.empty()) out << YAML::Key << "RelativeTo" << YAML::Value << k.RelativeTo;
+					out << YAML::Key << "Imported" << YAML::Value << k.Imported;
+					if (!k.Imported) {
+						out << YAML::Key << "Shapes" << YAML::Value << YAML::BeginSeq;
+						for (const auto& g : k.Geometry) out << Anim::EncodeShape(g);
+						out << YAML::EndSeq;
+					}
+					if (k.UseDriver) {
+						out << YAML::Key << "Driver" << YAML::Value;
+						Anim::Yaml::Write(out, k.Driver);
+					}
+					out << YAML::EndMap;
+				}
+				out << YAML::EndSeq;
+			},
+			[](const YAML::Node& node, Entity entity) {
+				auto& c = entity.AddOrReplaceComponent<ShapeKeysComponent>();
+				c.Keys.clear();
+				c.Filled = true;   // the list is the saved one (keys removed in the editor stay removed)
+				if (node["Keys"] && node["Keys"].IsSequence())
+					for (const auto& item : node["Keys"]) {
+						Anim::ShapeKey k;
+						k.Name = item["Name"].as<std::string>("");
+						k.Value = item["Value"].as<float>(0.0f);
+						k.SliderMin = item["SliderMin"].as<float>(0.0f);
+						k.SliderMax = item["SliderMax"].as<float>(1.0f);
+						k.Mute = item["Mute"].as<bool>(false);
+						k.VertexGroup = item["VertexGroup"].as<std::string>("");
+						k.RelativeTo = item["RelativeTo"].as<std::string>("");
+						k.Imported = item["Imported"].as<bool>(true);
+						if (item["Shapes"] && item["Shapes"].IsSequence())
+							for (const auto& shape : item["Shapes"]) {
+								Anim::ShapeGeometry g;
+								if (!Anim::DecodeShape(shape.as<std::string>(""), g)) LNX_LOG_WARN("Shape key '{0}': a shape could not be read", k.Name);
+								k.Geometry.push_back(std::move(g));
+							}
+						if (item["Driver"]) { Anim::Yaml::Read(item["Driver"], k.Driver); k.UseDriver = true; }
+						c.Keys.push_back(std::move(k));
+					}
+				c.Changed();
+			});
+	}
+
 	ComponentSerializer UIElement() {
 		return ComponentSerializer::For<UIElementComponent>("UIElementComponent",
 			[](YAML::Emitter& out, const UIElementComponent& c) {

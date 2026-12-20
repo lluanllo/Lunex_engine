@@ -583,6 +583,11 @@ namespace Lunex {
 	}
 
 	template<>
+	void Scene::OnComponentAdded<ShapeKeysComponent>(Entity entity, ShapeKeysComponent& component) {
+		// Empty: the AnimationSystem lists the model's shapes on its next update
+	}
+
+	template<>
 	void Scene::OnComponentAdded<GroupComponent>(Entity entity, GroupComponent& component) {
 	}
 

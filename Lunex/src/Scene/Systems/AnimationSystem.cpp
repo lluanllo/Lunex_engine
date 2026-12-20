@@ -15,6 +15,9 @@
 #include "Assets/Animation/AnimGraphAsset.h"
 #include "Assets/Animation/ActionAsset.h"
 #include "Animation/Skin/SkinBinding.h"
+#include "Animation/Shape/ShapeKeys.h"
+
+#include <cstring>
 
 namespace Lunex {
 
@@ -314,6 +317,158 @@ namespace Lunex {
 
 			AnimationSampler::ComputePalette(skeleton, pose, animator.BoneMatrices, &animator.NodeTransforms);
 			animator.Pose = std::move(pose);
+		}
+
+		UpdateShapeKeys();
+	}
+
+	// Shape keys: the model's shapes listed once, values from the Animator's action and from
+	// drivers (after the pose, so drivers read this frame's bones), then the mix into the
+	// meshes when something changed
+	void AnimationSystem::UpdateShapeKeys() {
+		Scene* scene = m_Context->OwningScene;
+		auto view = m_Context->Registry->view<MeshComponent, ShapeKeysComponent>();
+		for (auto e : view) {
+			auto& mc = view.get<MeshComponent>(e);
+			auto& shapes = view.get<ShapeKeysComponent>(e);
+			if (!mc.MeshModel) continue;
+			Model& model = *mc.MeshModel;
+			Entity entity{ e, scene };
+
+			if (!shapes.Filled) {
+				for (const auto& mesh : model.GetMeshes())
+					for (const MorphTarget& t : mesh->GetMorphTargets())
+						if (shapes.Find(t.Name) < 0) {
+							Anim::ShapeKey key;
+							key.Name = t.Name;
+							key.Value = t.DefaultWeight;
+							key.Driver.DataPath = Anim::ShapeKeyPath(t.Name);
+							shapes.Keys.push_back(std::move(key));
+						}
+				shapes.Filled = true;
+				shapes.Changed();
+			}
+
+			// Animated and driven values are this frame's (Current), the authored ones stay in Value
+			for (Anim::ShapeKey& key : shapes.Keys) key.Current = std::numeric_limits<float>::quiet_NaN();
+			auto animate = [&](const std::string& name, float value) {
+				const int i = shapes.Find(name);
+				if (i >= 0) shapes.Keys[static_cast<size_t>(i)].Current = value;
+			};
+			AnimatorComponent* animator = entity.HasComponent<AnimatorComponent>() ? &entity.GetComponent<AnimatorComponent>() : nullptr;
+			float frame = 0.0f;
+			if (animator) {
+				const AnimatorClip clip = AnimatorClips::Resolve(model, *animator, animator->ClipIndex);
+				if (clip.Action) {
+					frame = clip.Action->FrameAt(animator->Time, animator->Loop);
+					clip.Action->Data.Evaluate(frame, [&](const Anim::FCurve& curve, float value) {
+						std::string name;
+						if (Anim::ParseShapeKeyPath(curve.DataPath, name)) animate(name, value);
+					});
+				}
+				else {
+					frame = animator->Time * 24.0f;
+					// An imported clip that animates shape keys (glTF morph weights)
+					if (clip.Clip && !clip.Clip->Morphs.empty()) {
+						const float tps = clip.Clip->TicksPerSecond > 0.0f ? clip.Clip->TicksPerSecond : 25.0f;
+						float ticks = animator->Time * tps;
+						if (animator->Loop && clip.Clip->DurationTicks > 0.0f) ticks = std::fmod(ticks, clip.Clip->DurationTicks);
+						for (const MorphChannel& morph : clip.Clip->Morphs) animate(morph.Key, morph.Sample(ticks));
+					}
+				}
+			}
+
+			// Drivers
+			const auto skeleton = model.GetSkeleton();
+			Anim::DriverContext ctx;
+			ctx.Frame = frame;
+			ctx.Property = [&](const Anim::DriverTarget& target, float& out) {
+				std::string name;
+				if (Anim::ParseShapeKeyPath(target.Path, name)) {
+					const int i = shapes.Find(name);
+					if (i < 0) return false;
+					out = shapes.Keys[static_cast<size_t>(i)].Shown();
+					return true;
+				}
+				const Anim::PropertyPath path = Anim::PropertyPath::Parse(target.Path);
+				if (path.Prop == Anim::AnimProperty::Custom && entity.HasComponent<RigComponent>()) {
+					out = entity.GetComponent<RigComponent>().GetProperty(path.CustomName, path.BoneName);
+					return true;
+				}
+				return false;
+			};
+			ctx.Transform = [&](const Anim::DriverTarget& target, Anim::DriverTargetInfo& info) {
+				if (!target.Object.empty()) return false;   // other objects: through a Rig's drivers
+				const glm::mat4 world = scene->GetWorldTransform(entity);
+				if (target.Bone.empty()) {
+					info.World = info.RotationMatrix = world;
+					info.LocalSpace = info.TransformSpace = entity.GetComponent<TransformComponent>().GetTransform();
+					info.WorldLocation = glm::vec3(world[3]);
+					info.TransformLocation = glm::vec3(info.LocalSpace[3]);
+					return true;
+				}
+				if (!skeleton || !animator) return false;
+				auto it = skeleton->NodeIndexByName.find(target.Bone);
+				if (it == skeleton->NodeIndexByName.end()) return false;
+				const size_t node = static_cast<size_t>(it->second);
+				if (node >= animator->NodeTransforms.size() || node >= animator->Pose.size()) return false;
+				const NodeTRS& p = animator->Pose[node];
+				const glm::mat4 local = glm::translate(glm::mat4(1.0f), p.Translation) * glm::toMat4(p.Rotation) * glm::scale(glm::mat4(1.0f), p.Scale);
+				// Bones' local space: the pose relative to the rest pose (Blender's pose channel)
+				info.LocalSpace = info.TransformSpace = glm::inverse(skeleton->Nodes[node].LocalBindTransform) * local;
+				info.RotationMatrix = animator->NodeTransforms[node];
+				info.World = world * animator->NodeTransforms[node];
+				info.WorldLocation = glm::vec3(info.World[3]);
+				info.TransformLocation = glm::vec3(info.LocalSpace[3]);
+				return true;
+			};
+			for (Anim::ShapeKey& key : shapes.Keys) {
+				if (!key.UseDriver || key.Driver.Muted) continue;
+				bool valid = true;
+				const float raw = key.Driver.D.Evaluate(ctx, &valid);
+				if (valid) key.Current = key.Driver.Map(raw);
+			}
+
+			// The mix, when it changed
+			uint64_t hash = shapes.Revision * 1469598103934665603ull;
+			for (const Anim::ShapeKey& key : shapes.Keys) {
+				const float v = key.Effective();
+				uint32_t bits;
+				std::memcpy(&bits, &v, 4);
+				hash = (hash ^ bits) * 1099511628211ull;
+			}
+			if (hash == shapes.MixedHash && shapes.MixedModel == &model) continue;
+			shapes.MixedHash = hash;
+			shapes.MixedModel = &model;
+
+			// Vertex groups mask keys: the painted weights, or the model's own
+			const SkinWeightsComponent* painted = entity.HasComponent<SkinWeightsComponent>() ? &entity.GetComponent<SkinWeightsComponent>() : nullptr;
+			const auto& meshes = model.GetMeshes();
+			for (size_t m = 0; m < meshes.size(); m++) {
+				Mesh& mesh = *meshes[m];
+				bool any = mesh.GetBasisVertices().data() != mesh.GetVertices().data();   // shows a mix already
+				Anim::ShapeGeometry scratch;
+				for (const auto& key : shapes.Keys) any |= key.Effective() != 0.0f && Anim::KeyGeometry(key, m, mesh, scratch);
+				if (!any) continue;
+				auto groupWeight = [&](const std::string& group, uint32_t v) -> float {
+					if (painted) {
+						const int g = painted->Weights.FindGroup(group);
+						return g >= 0 ? painted->Weights.Get(m, v, g) : 0.0f;
+					}
+					if (!skeleton) return 0.0f;
+					auto bone = skeleton->BoneIndexByName.find(group);
+					if (bone == skeleton->BoneIndexByName.end()) return 0.0f;
+					float total = 0.0f;
+					for (int slot = 0; slot < MAX_BONE_INFLUENCES; slot++) {
+						float w = 0.0f;
+						if (mesh.GetInfluence(v, slot, w) == bone->second) total += w;
+					}
+					return total;
+				};
+				std::vector<Vertex> mixed;
+				Anim::MixShapes(mesh.GetBasisVertices(), m, mesh, shapes.Keys, groupWeight, mixed);
+				mesh.SetMixedVertices(std::move(mixed));
+			}
 		}
 	}
 

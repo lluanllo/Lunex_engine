@@ -148,6 +148,17 @@ namespace Lunex {
 		void  (*SetEnabled)(void* entity, bool enabled);
 	};
 
+	// "Lunex.ShapeKeys": shape keys of the entity's model (Blender's key_blocks)
+	struct ShapeKeyService {
+		uint32_t Size;
+		bool  (*Has)(void* entity);
+		bool  (*Set)(void* entity, const char* key, float value);   // false: no key with that name
+		float (*Get)(void* entity, const char* key);
+		int   (*Count)(void* entity);
+		int   (*GetName)(void* entity, int index, char* out, int outSize);
+		void  (*SetMute)(void* entity, const char* key, bool mute);
+	};
+
 	struct FogValues {
 		int Enabled;
 		float Color[3];                // of the light it scatters
@@ -440,6 +451,26 @@ namespace Lunex {
 
 	private:
 		const RigService* m_T;
+		void* m_E;
+	};
+
+	// shapes.Set("Smile", 1.0f), shapes.Get("Blink")...
+	class ShapeKeysAPI {
+	public:
+		ShapeKeysAPI(const ShapeKeyService* table = nullptr, void* entity = nullptr) : m_T(table), m_E(entity) {}
+
+		bool Exists() const { return m_T && m_T->Has(m_E); }
+		// The value of a key (kept in its slider range when mixed). A driver or an animated key
+		// overwrites it every frame, as in Blender
+		bool Set(const char* key, float value) { return m_T && key && m_T->Set(m_E, key, value); }
+		float Get(const char* key) const        { return m_T && key ? m_T->Get(m_E, key) : 0.0f; }
+		void SetMute(const char* key, bool mute) { if (m_T && key) m_T->SetMute(m_E, key, mute); }
+		int Count() const                       { return m_T ? m_T->Count(m_E) : 0; }
+		// Name of key `index` (0 .. Count()-1) into out; its length
+		int GetName(int index, char* out, int outSize) const { return m_T ? m_T->GetName(m_E, index, out, outSize) : 0; }
+
+	private:
+		const ShapeKeyService* m_T;
 		void* m_E;
 	};
 

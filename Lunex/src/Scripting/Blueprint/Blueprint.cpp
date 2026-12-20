@@ -412,6 +412,20 @@ namespace Lunex::Blueprint {
 					RigComponent* r = rigOf(x.E(n));
 					x.SetF(n, "Value", r ? r->GetProperty(x.S(n, "Name"), x.S(n, "Bone")) : 0.0f);
 				});
+			// Shape keys: a value by name (a driver or an animated key overwrites it every frame)
+			auto shapesOf = [](Entity e) -> ShapeKeysComponent* { return e && e.HasComponent<ShapeKeysComponent>() ? &e.GetComponent<ShapeKeysComponent>() : nullptr; };
+			def("BP.SetShapeKey", "Set Shape Key", "Animation", 170.0f,
+				[](Node& n) { n.Inputs = { FlowIn(), Target(), Str("Key", "Smile"), P("Value", PinType::Float) }; n.Outputs = { FlowOut() }; },
+				[shapesOf](Exec& x, const Node& n, const std::string&) {
+					if (ShapeKeysComponent* s = shapesOf(x.E(n))) s->SetValue(x.S(n, "Key"), x.F(n, "Value"));
+					x.Then(n);
+				}).Description = "Value of a shape key of the model (its slider range still applies)";
+			def("BP.GetShapeKey", "Get Shape Key", "Animation", 160.0f,
+				[](Node& n) { n.Inputs = { Target(), Str("Key", "Smile") }; n.Outputs = { P("Value", PinType::Float) }; },
+				[shapesOf](Exec& x, const Node& n, const std::string&) {
+					ShapeKeysComponent* s = shapesOf(x.E(n));
+					x.SetF(n, "Value", s ? s->GetValue(x.S(n, "Key")) : 0.0f);
+				});
 			def("BP.GetBonePosition", "Get Bone Position", "Animation", 170.0f,
 				[](Node& n) { n.Inputs = { Target(), Str("Bone") }; n.Outputs = { P("Position", PinType::Vec3) }; },
 				[rigOf](Exec& x, const Node& n, const std::string&) {

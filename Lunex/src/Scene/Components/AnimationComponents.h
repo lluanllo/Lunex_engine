@@ -13,6 +13,7 @@
 #include "Animation/Graph/AnimGraphInstance.h"
 #include "Animation/Nla/Nla.h"
 #include "Animation/Skin/SkinWeights.h"
+#include "Animation/Shape/ShapeKeys.h"
 #include <atomic>
 #include <unordered_map>
 #include <memory>
@@ -279,6 +280,56 @@ namespace Lunex {
 			Revision = NewRevision();
 			AppliedModel = nullptr; AppliedRevision = 0; Errors.clear();
 			EncodedCache.clear(); EncodedRevision = 0;
+			return *this;
+		}
+	};
+
+
+	/**
+	 * @struct ShapeKeysComponent
+	 * @brief Blender's shape keys on the entity's model: the imported shapes (glTF morph targets,
+	 * FBX blend shapes) and shapes made in the editor, mixed by value. Values can be animated by
+	 * the Animator's action (key_blocks["Name"].value), set by drivers (bone rotations, other
+	 * keys) and by scripts / blueprints.
+	 */
+	struct ShapeKeysComponent {
+		std::vector<Anim::ShapeKey> Keys;
+		int ActiveKey = 0;                 // editor state (not saved)
+
+		// A new value after changing a key's shape, relative key, group or the key list
+		uint64_t Revision = NewRevision();
+
+		// Runtime (not serialized, not copied)
+		const void* MixedModel = nullptr;                  // the model the meshes of which show the mix
+		uint64_t MixedHash = 0;                            // what they show (values, revision)
+		bool Filled = false;                               // the model's shapes were listed
+		std::vector<std::string> Errors;
+
+		static uint64_t NewRevision() { static std::atomic<uint64_t> next{ 1 }; return next.fetch_add(1); }
+		void Changed() { Revision = NewRevision(); }
+		int Find(const std::string& name) const {
+			for (size_t i = 0; i < Keys.size(); i++) if (Keys[i].Name == name) return static_cast<int>(i);
+			return -1;
+		}
+		bool SetValue(const std::string& name, float value) {
+			const int i = Find(name);
+			if (i < 0) return false;
+			Keys[static_cast<size_t>(i)].Value = value;
+			return true;
+		}
+		// What it shows this frame (animated, driven or set)
+		float GetValue(const std::string& name) const {
+			const int i = Find(name);
+			return i >= 0 ? Keys[static_cast<size_t>(i)].Shown() : 0.0f;
+		}
+
+		ShapeKeysComponent() = default;
+		ShapeKeysComponent(const ShapeKeysComponent& o) { *this = o; }
+		ShapeKeysComponent& operator=(const ShapeKeysComponent& o) {
+			if (this == &o) return *this;
+			Keys = o.Keys; ActiveKey = o.ActiveKey; Filled = o.Filled;
+			Revision = NewRevision();
+			MixedModel = nullptr; MixedHash = 0; Errors.clear();   // (the unmixed vertices stay in the meshes)
 			return *this;
 		}
 	};

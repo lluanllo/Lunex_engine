@@ -75,11 +75,33 @@ namespace Lunex {
 	/**
 	 * @struct AnimationClip
 	 */
+	/**
+	 * @struct MorphChannel
+	 * @brief A shape key animated by the clip (glTF morph target weights, FBX blend shape channels)
+	 */
+	struct MorphChannel {
+		std::string Key;                       // the shape key's name
+		std::vector<Keyframe<float>> Values;   // linear between keys
+
+		float Sample(float ticks) const {
+			if (Values.empty()) return 0.0f;
+			if (ticks <= Values.front().Time) return Values.front().Value;
+			if (ticks >= Values.back().Time) return Values.back().Value;
+			size_t i = 1;
+			while (i < Values.size() && Values[i].Time < ticks) i++;
+			const auto& a = Values[i - 1];
+			const auto& b = Values[i];
+			const float span = b.Time - a.Time;
+			return span > 0.0f ? a.Value + (b.Value - a.Value) * ((ticks - a.Time) / span) : b.Value;
+		}
+	};
+
 	struct AnimationClip {
 		std::string Name;
 		float DurationTicks = 0.0f;
 		float TicksPerSecond = 25.0f;
 		std::vector<AnimationChannel> Channels;
+		std::vector<MorphChannel> Morphs;
 
 		float GetDurationSeconds() const {
 			return TicksPerSecond > 0.0f ? DurationTicks / TicksPerSecond : 0.0f;

@@ -316,6 +316,41 @@ namespace Lunex::Inspectors {
 		}
 	}
 
+	// The body of a driver (shape keys use it too): muted, type, expression, the value, variables
+	bool DrawDriverFields(Anim::DrivenProperty& d, Scene* scene, const std::vector<std::string>& bones, const float* value, bool valid) {
+		using namespace UI;
+		using namespace Anim;
+		bool changed = false;
+		changed |= PropertyCheckbox("Muted", d.Muted);
+		changed |= PropertyDropdown("Type", reinterpret_cast<int&>(d.D.Type), kDriverTypes);
+		if (d.D.Type == DriverType::Scripted) changed |= PropertyText("Expression", d.D.Expression);
+		if (value) Text(valid ? "Driver value: %.4f" : "Driver value: %.4f (invalid)", *value);
+
+		int removeVar = -1;
+		for (size_t v = 0; v < d.D.Variables.size(); v++) {
+			DriverVariable& var = d.D.Variables[v];
+			ImGui::PushID(int(v));
+			ImGui::Separator();
+			changed |= PropertyText("Variable", var.Name);
+			changed |= PropertyDropdown("Variable Type", reinterpret_cast<int&>(var.Type), kVarTypes);
+			changed |= DriverTargetFields(var, 0, scene, bones);
+			if (var.Type == DriverVarType::RotationalDifference || var.Type == DriverVarType::LocationDifference)
+				changed |= DriverTargetFields(var, 1, scene, bones);
+			if (Button("Remove Variable", ButtonVariant::Default, ButtonSize::Small)) removeVar = int(v);
+			ImGui::PopID();
+		}
+		if (removeVar >= 0) { d.D.Variables.erase(d.D.Variables.begin() + removeVar); changed = true; }
+		if (Button("+ Add Variable", ButtonVariant::Default, ButtonSize::Small)) {
+			DriverVariable var;
+			var.Name = d.D.Variables.empty() ? "var" : "var_" + std::to_string(d.D.Variables.size());
+			var.Type = DriverVarType::TransformChannel;
+			d.D.Variables.push_back(var);
+			changed = true;
+		}
+		return changed;
+	}
+
+
 	void DrawRig(Entity entity, InspectorContext&) {
 		using namespace UI;
 
@@ -451,36 +486,9 @@ namespace Lunex::Inspectors {
 					}
 					changed |= PropertyInt("Index", d.Index, 0.1f, 0, 3);
 					changed |= PropertyText("Data Path", d.DataPath);
-					changed |= PropertyCheckbox("Muted", d.Muted);
-					changed |= PropertyDropdown("Type", reinterpret_cast<int&>(d.D.Type), kDriverTypes);
-					if (d.D.Type == DriverType::Scripted) changed |= PropertyText("Expression", d.D.Expression);
-					if (rig.Instance && i < rig.Instance->Drivers.size()) {
-						bool valid = true;
-						const float value = rig.Instance->DriverValue(i, &valid);
-						Text(valid ? "Driver value: %.4f" : "Driver value: %.4f (invalid)", value);
-					}
-
-					int removeVar = -1;
-					for (size_t v = 0; v < d.D.Variables.size(); v++) {
-						DriverVariable& var = d.D.Variables[v];
-						ImGui::PushID(int(v));
-						ImGui::Separator();
-						changed |= PropertyText("Variable", var.Name);
-						changed |= PropertyDropdown("Variable Type", reinterpret_cast<int&>(var.Type), kVarTypes);
-						changed |= DriverTargetFields(var, 0, scene, bones);
-						if (var.Type == DriverVarType::RotationalDifference || var.Type == DriverVarType::LocationDifference)
-							changed |= DriverTargetFields(var, 1, scene, bones);
-						if (Button("Remove Variable", ButtonVariant::Default, ButtonSize::Small)) removeVar = int(v);
-						ImGui::PopID();
-					}
-					if (removeVar >= 0) { d.D.Variables.erase(d.D.Variables.begin() + removeVar); changed = true; }
-					if (Button("+ Add Variable", ButtonVariant::Default, ButtonSize::Small)) {
-						DriverVariable var;
-						var.Name = d.D.Variables.empty() ? "var" : "var_" + std::to_string(d.D.Variables.size());
-						var.Type = DriverVarType::TransformChannel;
-						d.D.Variables.push_back(var);
-						changed = true;
-					}
+					bool valid = true;
+					const float value = rig.Instance && i < rig.Instance->Drivers.size() ? rig.Instance->DriverValue(i, &valid) : 0.0f;
+					changed |= DrawDriverFields(d, scene, bones, rig.Instance && i < rig.Instance->Drivers.size() ? &value : nullptr, valid);
 					ImGui::SameLine();
 					if (Button("Remove Driver", ButtonVariant::Default, ButtonSize::Small)) removeDriver = int(i);
 				}

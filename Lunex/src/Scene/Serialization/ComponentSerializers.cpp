@@ -13,7 +13,7 @@ namespace Lunex::ComponentSerializers {
 			Rigidbody3D(), BoxCollider3D(), SphereCollider3D(), CapsuleCollider3D(), MeshCollider3D(),
 			CylinderCollider3D(), ConeCollider3D(), CharacterController3D(),
 			Mesh(), Material(), Light(), Texture(), Script(), Relationship(), Environment(), Text(),
-			GeometryNodes(), Terrain(), Volume(), Rig(), SkinWeights(),
+			GeometryNodes(), Terrain(), Volume(), Rig(), SkinWeights(), ShapeKeys(),
 		};
 		return all;
 	}

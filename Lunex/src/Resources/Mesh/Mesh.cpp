@@ -114,7 +114,7 @@ namespace Lunex {
 			m_AABBMax = glm::max(m_AABBMax, v.Position);
 		}
 		m_VertexVersion++;
-		m_VertexBuffer->SetData(m_Vertices.data(), static_cast<uint32_t>(m_Vertices.size() * sizeof(Vertex)));
+		if (m_VertexBuffer) m_VertexBuffer->SetData(m_Vertices.data(), static_cast<uint32_t>(m_Vertices.size() * sizeof(Vertex)));
 	}
 
 	void Mesh::UpdateIndices(std::vector<uint32_t>&& indices) {
