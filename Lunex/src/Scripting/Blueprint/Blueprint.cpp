@@ -490,6 +490,7 @@ namespace Lunex::Blueprint {
 			RegisterMathNodes(r);
 			RegisterEngineNodes(r);
 			RegisterGameplayNodes(r);
+			RegisterAINodes(r);
 			RegisterRenderingNodes(r);
 			RegisterWorldNodes(r);
 			return r;
@@ -717,9 +718,12 @@ namespace Lunex::Blueprint {
 			else if (n->TypeName == "BP.OnTrigger" && trigger) entered = begins ? "Enter" : "Exit";
 			else if (n->TypeName == "BP.OnInteract" && event.What == Kind::Interact) entered = "Then";
 			else if (n->TypeName == "BP.OnInteractFocus" && (event.What == Kind::InteractFocus || event.What == Kind::InteractUnfocus)) entered = event.What == Kind::InteractFocus ? "Focused" : "Unfocused";
+			else if (n->TypeName == "BP.OnBehaviorTask" && (event.What == Kind::TaskStart || event.What == Kind::TaskStop) && (Prop(*n, "Name").empty() || Prop(*n, "Name") == event.Name))
+				entered = event.What == Kind::TaskStart ? "Started" : "Stopped";
 			if (!entered) continue;
 			Exec x(scene, self, *this, 0.0f);
 			x.SetE(*n, touch ? "Other" : "Who", other);
+			x.SetS(*n, "Task", event.Name);
 			if (touch) {
 				x.SetV(*n, "Point", event.Point);
 				x.SetV(*n, "Normal", event.Normal);
@@ -753,7 +757,7 @@ namespace Lunex::Blueprint {
 				if (t >= interval) { t -= interval; Fire(scene, self, n, dt); }
 			}
 			else if (n.TypeName != "BP.OnStart" && n.TypeName != "BP.OnEnd" && n.TypeName != "BP.OnCustomEvent" && n.TypeName != "BP.OnCollision" && n.TypeName != "BP.OnTrigger" &&
-				n.TypeName != "BP.OnInteract" && n.TypeName != "BP.OnInteractFocus") {
+				n.TypeName != "BP.OnInteract" && n.TypeName != "BP.OnInteractFocus" && n.TypeName != "BP.OnBehaviorTask") {
 				// The rest check their own condition every frame
 				Fire(scene, self, n, dt, "__poll");
 			}

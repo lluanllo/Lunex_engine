@@ -192,6 +192,7 @@ namespace Lunex::Blueprint::Detail {
 
 	void RegisterEngineNodes(NodeRegistry& r);     // BlueprintEngineNodes.cpp
 	void RegisterGameplayNodes(NodeRegistry& r);   // BlueprintGameplayNodes.cpp: physics queries, gameplay tags, interaction, debug drawing
+	void RegisterAINodes(NodeRegistry& r);         // BlueprintAINodes.cpp: behavior trees and their blackboard
 	void RegisterMathNodes(NodeRegistry& r);       // BlueprintMathNodes.cpp
 	void RegisterRenderingNodes(NodeRegistry& r);  // BlueprintRenderingNodes.cpp: lights, cameras, text, sprites, materials, animation
 	void RegisterWorldNodes(NodeRegistry& r);      // BlueprintWorldNodes.cpp: fog, sky, project settings

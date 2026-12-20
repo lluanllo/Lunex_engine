@@ -1043,6 +1043,7 @@ namespace Lunex {
             tags = TagsAPI(m_Gameplay, m_Self);
             interaction = InteractionAPI(m_Gameplay, m_Self);
             draw = DrawAPI(m_Gameplay);
+            behavior = BehaviorAPI(Service<BehaviorService>("Lunex.Behavior"), m_Self);
             light = LightOf(m_Self);
             camera = CameraOf(m_Self);
             text = TextOf(m_Self);
@@ -1102,6 +1103,7 @@ namespace Lunex {
         TagsAPI tags;            // gameplay tags ("Enemy.Flying")
         InteractionAPI interaction;   // what the player uses
         DrawAPI draw;            // debug lines, shapes and texts in the world
+        BehaviorAPI behavior;    // the behavior tree of the entity and its blackboard
         WorldAPI world;          // sky and fog
         SettingsAPI settings;    // any option of the project settings
         LightAPI light;          // the components of this entity (do nothing when it has none)
@@ -1131,6 +1133,8 @@ namespace Lunex {
         virtual void OnInteract(void* /*who*/) {}                      // used by an Interactor (this one has an Interactable)
         virtual void OnInteractFocus(void* /*who*/, bool /*focused*/) {}
         virtual void OnEvent(const Message& /*message*/) {}            // SendEvent, Broadcast, or Call Event of a blueprint
+        virtual void OnBehaviorTask(const std::string& /*task*/) {}    // a Script Task of its behavior tree starts: end it with behavior.Finish(success)
+        virtual void OnBehaviorTaskStopped(const std::string& /*task*/) {}   // the tree does something else now
 
         // ---------------- Messages ----------------
         // To the scripts (OnEvent) and the blueprint (Custom Event) of an entity
@@ -1273,6 +1277,8 @@ namespace Lunex {
                     case 5: OnInteract(e.Other); break;
                     case 6: OnInteractFocus(e.Other, true); break;
                     case 7: OnInteractFocus(e.Other, false); break;
+                    case 8: OnBehaviorTask(e.Name); break;
+                    case 9: OnBehaviorTaskStopped(e.Name); break;
                 }
             }
         }

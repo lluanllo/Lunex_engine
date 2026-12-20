@@ -25,6 +25,7 @@
 #include "Scene/Systems/ParticleSystem.h"
 #include "Scene/Systems/BlueprintSystem.h"
 #include "Scene/Systems/GameplaySystem.h"
+#include "Scene/Systems/BehaviorSystem.h"
 #include "Scene/Systems/ClothSystem.h"
 #include "Scene/Systems/GeometryNodesSystem.h"
 #include "Scene/Systems/TerrainSystem.h"
@@ -77,6 +78,11 @@ namespace Lunex {
 		auto gameplay = std::make_unique<GameplaySystem>();
 		gameplay->OnAttach(m_Context);
 		m_Systems.push_back(std::move(gameplay));
+
+		// Behavior trees (priority: 97) - before the scripts that do their tasks
+		auto behavior = std::make_unique<BehaviorSystem>();
+		behavior->OnAttach(m_Context);
+		m_Systems.push_back(std::move(behavior));
 
 		// Script System (priority: 100)
 		auto scriptSystem = std::make_unique<ScriptSystem>();
@@ -661,6 +667,10 @@ namespace Lunex {
 
 	template<>
 	void Scene::OnComponentAdded<InteractorComponent>(Entity entity, InteractorComponent& component) {
+	}
+
+	template<>
+	void Scene::OnComponentAdded<BehaviorTreeComponent>(Entity entity, BehaviorTreeComponent& component) {
 	}
 
 	template<>

@@ -14,7 +14,7 @@ namespace Lunex::ComponentSerializers {
 			CylinderCollider3D(), ConeCollider3D(), CharacterController3D(),
 			Mesh(), Material(), Light(), Texture(), Script(), Relationship(), Environment(), Text(),
 			GeometryNodes(), Terrain(), Volume(), Rig(), Armature(), SkinWeights(), ShapeKeys(),
-			GameplayTags(), Interactable(), Interactor(),
+			GameplayTags(), Interactable(), Interactor(), BehaviorTree(),
 		};
 		return all;
 	}

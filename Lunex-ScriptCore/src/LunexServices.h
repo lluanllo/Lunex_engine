@@ -87,6 +87,26 @@ namespace Lunex {
 		void  (*Label)(const float* at, const char* text, const float* color, float seconds);
 	};
 
+	// "Lunex.Behavior": BehaviorTreeComponent and its blackboard
+	struct BehaviorService {
+		uint32_t Size;
+		bool  (*Has)(void* entity);
+		// Types: 0 number, 1 vector, 2 text, 3 entity; -1: there is no such key
+		int   (*GetType)(void* entity, const char* key);
+		bool  (*IsSet)(void* entity, const char* key);
+		void  (*GetValue)(void* entity, const char* key, float* xyz);
+		int   (*GetText)(void* entity, const char* key, char* out, int outSize);
+		void* (*GetEntity)(void* entity, const char* key);
+		bool  (*SetValue)(void* entity, const char* key, int type, const float* xyz, const char* text, void* value);
+		void  (*Clear)(void* entity, const char* key);
+		bool  (*Finish)(void* entity, bool success, const char* task);
+		void  (*Restart)(void* entity);
+		void  (*SetEnabled)(void* entity, bool enabled);
+		bool  (*IsEnabled)(void* entity);
+		bool  (*SetTree)(void* entity, const char* path);
+		int   (*GetCurrent)(void* entity, char* out, int outSize);
+	};
+
 	// "Lunex.Lights": LightComponent
 	struct LightService {
 		uint32_t Size;
@@ -435,6 +455,49 @@ namespace Lunex {
 
 	private:
 		const GameplayService* m_T;
+		void* m_Self;
+	};
+
+	// The behavior tree of an entity and what it knows (null entity: the one of the script)
+	//     behavior.SetEntity("Target", player);  behavior.SetBool("Alert", true);
+	//     void OnBehaviorTask(const std::string& task) override { if (task == "Attack") { Swing(); behavior.Finish(); } }
+	class BehaviorAPI {
+	public:
+		BehaviorAPI(const BehaviorService* table = nullptr, void* self = nullptr) : m_T(table), m_Self(self) {}
+
+		bool Exists(void* entity = nullptr) const                                       { return m_T && m_T->Has(Who(entity)); }
+
+		// ---- Blackboard (Set returns false when the key is of another kind)
+		bool IsSet(const std::string& key, void* entity = nullptr) const                { return m_T && m_T->IsSet(Who(entity), key.c_str()); }
+		float GetFloat(const std::string& key, void* entity = nullptr) const            { return GetVector(key, entity).x; }
+		int GetInt(const std::string& key, void* entity = nullptr) const                { return static_cast<int>(GetFloat(key, entity)); }
+		bool GetBool(const std::string& key, void* entity = nullptr) const              { return GetFloat(key, entity) != 0.0f; }
+		Vec3 GetVector(const std::string& key, void* entity = nullptr) const            { float v[3] = { 0, 0, 0 }; if (m_T) m_T->GetValue(Who(entity), key.c_str(), v); return Vec3(v[0], v[1], v[2]); }
+		std::string GetString(const std::string& key, void* entity = nullptr) const     { return m_T ? ServiceText::Read([&](char* b, int n) { return m_T->GetText(Who(entity), key.c_str(), b, n); }) : std::string(); }
+		void* GetEntity(const std::string& key, void* entity = nullptr) const           { return m_T ? m_T->GetEntity(Who(entity), key.c_str()) : nullptr; }
+		bool SetFloat(const std::string& key, float value, void* entity = nullptr)      { const float v[3] = { value, 0, 0 }; return Set(key, 0, v, "", nullptr, entity); }
+		bool SetInt(const std::string& key, int value, void* entity = nullptr)          { return SetFloat(key, static_cast<float>(value), entity); }
+		bool SetBool(const std::string& key, bool value, void* entity = nullptr)        { return SetFloat(key, value ? 1.0f : 0.0f, entity); }
+		bool SetVector(const std::string& key, const Vec3& value, void* entity = nullptr) { const float v[3] = { value.x, value.y, value.z }; return Set(key, 1, v, "", nullptr, entity); }
+		bool SetString(const std::string& key, const std::string& value, void* entity = nullptr) { const float v[3] = { 0, 0, 0 }; return Set(key, 2, v, value.c_str(), nullptr, entity); }
+		bool SetEntity(const std::string& key, void* value, void* entity = nullptr)     { const float v[3] = { 0, 0, 0 }; return Set(key, 3, v, "", value, entity); }
+		void Clear(const std::string& key, void* entity = nullptr)                      { if (m_T) m_T->Clear(Who(entity), key.c_str()); }
+
+		// ---- The tree
+		// Ends a Script Task (empty: the ones that are running)
+		bool Finish(bool success = true, const std::string& task = "")                  { return m_T && m_T->Finish(m_Self, success, task.c_str()); }
+		void Restart(void* entity = nullptr)                                            { if (m_T) m_T->Restart(Who(entity)); }
+		void SetEnabled(bool enabled, void* entity = nullptr)                           { if (m_T) m_T->SetEnabled(Who(entity), enabled); }
+		bool IsEnabled(void* entity = nullptr) const                                    { return m_T && m_T->IsEnabled(Who(entity)); }
+		// Another .lubehavior; it starts with the next frame
+		bool SetTree(const std::string& path, void* entity = nullptr)                   { return m_T && m_T->SetTree(Who(entity), path.c_str()); }
+		// The tasks that are running ("Move To")
+		std::string GetCurrent(void* entity = nullptr) const                            { return m_T ? ServiceText::Read([&](char* b, int n) { return m_T->GetCurrent(Who(entity), b, n); }) : std::string(); }
+
+	private:
+		void* Who(void* entity) const { return entity ? entity : m_Self; }
+		bool Set(const std::string& key, int type, const float* v, const char* text, void* value, void* entity) { return m_T && m_T->SetValue(Who(entity), key.c_str(), type, v, text, value); }
+		const BehaviorService* m_T;
 		void* m_Self;
 	};
 

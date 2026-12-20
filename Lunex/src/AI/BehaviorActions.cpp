@@ -1,0 +1,344 @@
+#include "stpch.h"
+#include "BehaviorActions.h"
+
+#include "AI/Steering.h"
+#include "Gameplay/GameEvents.h"
+#include "Gameplay/GameplayTags.h"
+#include "Log/Log.h"
+#include "Physics/PhysicsQuery.h"
+#include "Resources/Mesh/Model.h"
+#include "Scene/Components.h"
+#include "Scene/Scene.h"
+#include "Scene/Systems/AnimatorClips.h"
+
+#include <glm/gtc/constants.hpp>
+
+#include <algorithm>
+#include <random>
+
+namespace Lunex::AI::Actions {
+
+	namespace {
+		int RandomIndex(int count) { return std::min(static_cast<int>(Random(0.0f, static_cast<float>(count))), count - 1); }
+		Status Done(bool ok) { return ok ? Status::Success : Status::Failure; }
+	}
+
+	float Random(float a, float b) {
+		static std::mt19937 engine{ std::random_device{}() };
+		return std::uniform_real_distribution<float>(std::min(a, b), std::max(a, b))(engine);
+	}
+
+	// ============================================================================
+	// COMPOSITES
+	// ============================================================================
+
+	Status InOrder(Step& s, bool untilSuccess) {
+		const int count = s.Children();
+		// A condition above the one that runs has become true
+		if (untilSuccess && !s.M.Fresh)
+			for (int i = 0; i < s.M.Child; i++)
+				if (s.WantsTurn(i)) { s.AbortChild(s.M.Child); s.M.Child = i; break; }
+		for (; s.M.Child < count; s.M.Child++) {
+			const Status r = s.TickChild(s.M.Child);
+			if (r == Status::Running || r == (untilSuccess ? Status::Success : Status::Failure)) return r;
+		}
+		return Done(!untilSuccess);
+	}
+
+	Status AtOnce(Step& s) {
+		const int count = s.Children();
+		s.M.Results.resize(static_cast<size_t>(count), Status::Idle);
+		const std::string ends = s.Text("Ends");
+		int running = 0, failed = 0;
+		for (int i = 0; i < count; i++) {
+			Status& r = s.M.Results[static_cast<size_t>(i)];
+			if (r == Status::Idle || r == Status::Running) r = s.TickChild(i);
+			if (r == Status::Running) { running++; continue; }
+			if (r == Status::Failure) failed++;
+			const bool end = ends == "With the first child" ? i == 0 : ends == "When one succeeds" ? r == Status::Success : ends == "When one fails" && r == Status::Failure;
+			if (!end) continue;
+			for (int k = 0; k < count; k++) s.AbortChild(k);
+			return r;
+		}
+		if (running) return Status::Running;
+		return Done(ends != "When one succeeds" && !failed);
+	}
+
+	Status AnyOf(Step& s) {
+		const int count = s.Children();
+		if (s.M.Fresh) {
+			for (int i = 0; i < count; i++) s.M.Order.push_back(i);
+			for (int i = count - 1; i > 0; i--) std::swap(s.M.Order[static_cast<size_t>(i)], s.M.Order[static_cast<size_t>(RandomIndex(i + 1))]);
+		}
+		const bool others = s.Text("If It Fails") == "Try another";
+		for (; s.M.Child < count; s.M.Child++) {
+			const Status r = s.TickChild(s.M.Order[static_cast<size_t>(s.M.Child)]);
+			if (r != Status::Failure || !others) return r;
+		}
+		return Status::Failure;
+	}
+
+	// ============================================================================
+	// BLACKBOARD
+	// ============================================================================
+
+	bool Compare(Step& s) {
+		const std::string key = s.Text("Key"), test = s.Text("Test"), text = s.Text("Value");
+		if (test == "Is set") return s.Board.IsSet(s.World, key);
+		if (test == "Is not set") return !s.Board.IsSet(s.World, key);
+		const Blackboard::Entry* entry = s.Board.Find(key);
+		if (!entry) return false;
+		if (entry->Type == "String" || entry->Type == "Entity" || entry->Type == "Vector") {
+			bool same = false;
+			if (entry->Type == "String") same = entry->Data.S == text;
+			else if (entry->Type == "Vector") same = entry->Filled && glm::length(glm::vec3(entry->Data.V) - s.Vector("Value")) < 0.01f;
+			else if (Entity e = s.Board.EntityOf(s.World, key)) {
+				// Another key, or a name
+				const Blackboard::Entry* other = s.Board.Find(text);
+				same = other && other->Type == "Entity" ? other->Data.Entity == entry->Data.Entity : e.GetName() == text;
+			}
+			return test == "=" ? same : test == "!=" && !same;
+		}
+		const float a = entry->Data.V.x, b = text == "true" ? 1.0f : s.Number("Value");
+		if (test == "=") return std::abs(a - b) < 1e-5f;
+		if (test == "!=") return std::abs(a - b) >= 1e-5f;
+		return test == ">" ? a > b : test == ">=" ? a >= b : test == "<" ? a < b : a <= b;
+	}
+
+	Status SetKey(Step& s) {
+		const std::string key = s.Text("Key"), what = s.Text("Do");
+		const Blackboard::Entry* entry = s.Board.Find(key);
+		if (!entry) return Status::Failure;
+		const std::string type = entry->Type;
+		const float now = entry->Data.V.x;
+		if (what == "Clear") { s.Board.Clear(key); return Status::Success; }
+		if (what == "Toggle") return Done(s.Board.SetNumber(key, now != 0.0f ? 0.0f : 1.0f));
+		if (what == "Add") return Done(s.Board.SetNumber(key, now + s.Number("Value")));
+		if (what == "Copy") {
+			const Blackboard::Entry* from = s.Board.Find(s.Text("From"));
+			if (!from) return Status::Failure;
+			glm::vec3 place;
+			if (type == "Vector" && from->Type == "Entity") return Done(s.Place("From", place) && s.Board.SetVector(key, place));
+			if (!from->Filled) { s.Board.Clear(key); return Status::Success; }
+			const Blackboard::Entry copy = *from;
+			return Done(s.Board.Set(key, copy.Type, copy.Data));
+		}
+		return Done(s.Board.Set(key, type, Blueprint::ParseValue(type, s.Text("Value"))));
+	}
+
+	Status FindEntity(Step& s) {
+		Entity found;
+		if (s.Text("By") == "Name") {
+			const std::string name = s.Text("Called");
+			for (const auto h : s.World.GetAllEntitiesWith<TagComponent>())
+				if (Entity e{ h, &s.World }; e.GetComponent<TagComponent>().Tag == name) { found = e; break; }
+		}
+		else found = GameplayTags::Nearest(s.World, s.Text("Tag"), Steering::PositionOf(s.World, s.Self), s.Number("Range"), s.Self);
+		return Done(found && s.Board.SetEntity(s.Text("Save In"), found));
+	}
+
+	// ============================================================================
+	// SENSES
+	// ============================================================================
+
+	static Steering::Sight SightOf(Step& s) {
+		Steering::Sight sight;
+		sight.Eyes = s.Vector("Eyes");
+		sight.Range = s.Number("Range");
+		sight.Angle = s.Number("View Angle");
+		return sight;
+	}
+
+	bool IsNear(Step& s) {
+		glm::vec3 to;
+		if (!s.Place("Target", to)) return false;
+		const bool was = s.M.Seen != s.Flag("Not");
+		return Steering::DistanceTo(s.World, s.Self, to, false) <= s.Number("Distance") + (was ? s.Number("Margin") : 0.0f);
+	}
+
+	bool CanSee(Step& s) {
+		const Entity target = s.Board.EntityOf(s.World, s.Text("Target"));
+		if (!target) { s.M.LastSeen = -1000.0f; return false; }
+		if (Steering::Sees(s.World, s.Self, target, SightOf(s))) { s.M.LastSeen = s.Now(); return true; }
+		return s.Now() - s.M.LastSeen < s.Number("Remember");
+	}
+
+	void LookForTarget(Step& s) {
+		const std::string key = s.Text("Save In"), last = s.Text("Last Seen In");
+		const Steering::Sight sight = SightOf(s);
+		const bool needsSight = s.Flag("Needs Sight");
+		const glm::vec3 at = Steering::PositionOf(s.World, s.Self);
+		Entity best;
+		float nearest = sight.Range > 0.0f ? sight.Range : 1e30f;
+		for (const Entity e : GameplayTags::Find(s.World, s.Text("Tag"))) {
+			if (e == s.Self) continue;
+			const float d = glm::length(Steering::PositionOf(s.World, e) - at);
+			if (d > nearest || (needsSight && !Steering::Sees(s.World, s.Self, e, sight))) continue;
+			best = e;
+			nearest = d;
+		}
+		if (best) {
+			s.M.LastSeen = s.Now();
+			s.Board.SetEntity(key, best);
+			if (!last.empty()) s.Board.SetVector(last, Steering::PositionOf(s.World, best));
+		}
+		else if (s.Now() - s.M.LastSeen > s.Number("Forget After")) s.Board.Clear(key);
+	}
+
+	// ============================================================================
+	// MOVEMENT
+	// ============================================================================
+
+	Status MoveTo(Step& s) {
+		glm::vec3 to;
+		if (!s.Place("Target", to)) return Status::Failure;
+		const bool flat = !s.Flag("Fly");
+		if (Steering::DistanceTo(s.World, s.Self, to, flat) <= std::max(s.Number("Stop Distance"), 0.01f)) return Status::Success;
+		// Blocked: it wants to move and stays where it was
+		const glm::vec3 at = Steering::PositionOf(s.World, s.Self);
+		if (s.M.Fresh || glm::length(at - s.M.Point) > 0.25f) { s.M.Point = at; s.M.Timer = 0.0f; }
+		else s.M.Timer += s.Dt;
+		const float patience = s.Number("Give Up After"), turn = s.Number("Turn Speed");
+		if (patience > 0.0f && s.M.Timer > patience) return Status::Failure;
+		if (turn > 0.0f) Steering::TurnTo(s.World, s.Self, to, turn, s.Dt);
+		Steering::Move(s.World, s.Self, to, s.Number("Speed"), flat, s.Dt);
+		return Status::Running;
+	}
+
+	void AnimateMove(Step& s, bool moving) {
+		const std::string parameter = s.Text("Animator Speed");
+		if (parameter.empty() || !s.Self.HasComponent<AnimatorComponent>()) return;
+		float speed = s.Number("Speed");
+		if (speed <= 0.0f) speed = Steering::OwnSpeed(s.Self);
+		s.Self.GetComponent<AnimatorComponent>().SetParameter(parameter, moving ? speed : 0.0f);
+	}
+
+	Status RandomPoint(Step& s) {
+		const std::string around = s.Text("Around");
+		const glm::vec3 from = Steering::PositionOf(s.World, s.Self);
+		glm::vec3 center = around == "This entity" ? from : s.Shared.Home;
+		if (around == "A key" && !s.Place("Center", center)) return Status::Failure;
+		const float radius = std::max(s.Number("Radius"), 0.0f), nearest = std::clamp(s.Number("At Least"), 0.0f, radius);
+		PhysicsQuery::Filter filter;
+		filter.Ignore = s.Self;
+		const bool walks = Steering::Walks(s.Self);
+		for (int attempt = 0; attempt < 12; attempt++) {
+			const float angle = Random(0.0f, glm::two_pi<float>()), away = std::sqrt(Random(nearest * nearest, radius * radius));
+			glm::vec3 to = center + glm::vec3(std::cos(angle), 0.0f, std::sin(angle)) * away;
+			to.y = from.y;
+			// Nothing on the way and, for what walks, ground to stand on
+			const glm::vec3 d = to - from;
+			const float length = glm::length(d);
+			if (length > 0.05f && !PhysicsQuery::Cast(s.World, PhysicsQuery::Shape::Sphere(0.3f), from, d, length + 0.3f, filter).empty()) continue;
+			if (walks && PhysicsQuery::Cast(s.World, {}, to, { 0.0f, -1.0f, 0.0f }, 4.0f, filter).empty()) continue;
+			return Done(s.Board.SetVector(s.Text("Save In"), to));
+		}
+		return Status::Failure;
+	}
+
+	Status NextPatrolPoint(Step& s) {
+		const Entity route = s.Board.EntityOf(s.World, s.Text("Route"));
+		const std::vector<Entity> points = route ? s.World.GetChildren(route) : std::vector<Entity>{};
+		const int count = static_cast<int>(points.size());
+		if (!count) return Status::Failure;
+		const std::string order = s.Text("Order");
+		int& i = s.M.Index;
+		if (i < 0 || i >= count) {
+			// From the closest one
+			const glm::vec3 at = Steering::PositionOf(s.World, s.Self);
+			float best = 1e30f;
+			for (int k = 0; k < count; k++)
+				if (const float d = glm::length(Steering::PositionOf(s.World, points[static_cast<size_t>(k)]) - at); d < best) { best = d; i = k; }
+		}
+		else if (order == "Random") { if (count > 1) i = (i + 1 + RandomIndex(count - 1)) % count; }
+		else if (order == "Back and forth") {
+			if (i + s.M.Direction < 0 || i + s.M.Direction >= count) s.M.Direction = -s.M.Direction;
+			i = std::clamp(i + s.M.Direction, 0, count - 1);
+		}
+		else i = (i + 1) % count;
+		return Done(s.Board.SetVector(s.Text("Save In"), Steering::PositionOf(s.World, points[static_cast<size_t>(i)])));
+	}
+
+	// ============================================================================
+	// ANIMATION, EVENTS, SCRIPTS
+	// ============================================================================
+
+	Status PlayAnimation(Step& s) {
+		if (!s.Self.HasComponent<AnimatorComponent>()) return Status::Failure;
+		auto& animator = s.Self.GetComponent<AnimatorComponent>();
+		const bool graph = !animator.Graph.empty();
+		const std::string slot = s.Text("Slot");
+		if (!s.M.Fresh) return (graph ? animator.IsMontagePlaying(slot) : s.M.Time < s.M.Timer) ? Status::Running : Status::Success;
+
+		const std::string clip = s.Text("Clip");
+		if (graph) {
+			Anim::MontageSettings settings;
+			settings.Slot = slot;
+			settings.Rate = std::max(s.Number("Rate"), 0.01f);
+			if (!animator.PlayMontage(clip, settings)) return Status::Failure;
+		}
+		else {
+			const Ref<Model> model = s.Self.HasComponent<MeshComponent>() ? s.Self.GetComponent<MeshComponent>().MeshModel : nullptr;
+			if (!model) return Status::Failure;
+			int index = -1;
+			for (int i = 0; i < AnimatorClips::Count(*model, animator) && index < 0; i++) {
+				const AnimatorClip c = AnimatorClips::Resolve(*model, animator, i);
+				if (c && c.Name == clip) { index = i; s.M.Timer = c.Duration / std::max(animator.Speed, 0.01f); }
+			}
+			if (index < 0) return Status::Failure;
+			animator.Play(index);
+		}
+		return s.Flag("Wait") ? Status::Running : Status::Success;
+	}
+
+	Status SendEvent(Step& s) {
+		GameEvent event;
+		event.Name = s.Text("Event");
+		event.Value = glm::vec4(s.Number("Value"));
+		event.Text = s.Board.Format(s.World, s.Text("Text"));
+		event.Other = s.Self;
+		const std::string whom = s.Text("To");
+		if (whom == "Everyone") { GameEvents::Broadcast(s.World, event); return Status::Success; }
+		const Entity to = whom == "An entity" ? s.Board.EntityOf(s.World, s.Text("Target")) : s.Self;
+		if (!to) return Status::Failure;
+		GameEvents::Send(s.World, to, event);
+		return Status::Success;
+	}
+
+	void TellScript(Step& s, bool start) {
+		GameEvent event;
+		event.What = start ? GameEvent::Kind::TaskStart : GameEvent::Kind::TaskStop;
+		event.Name = s.Text("Task");
+		event.Other = s.Self;
+		GameEvents::Send(s.World, s.Self, event);
+	}
+
+	void AskScript(Step& s) {
+		const std::string task = s.Text("Task");
+		s.Shared.Answers.erase(task);
+		s.Shared.Asked.insert(task);
+		TellScript(s, true);   // (a blueprint may finish it right now)
+	}
+
+	Status WaitScript(Step& s) {
+		const std::string task = s.Text("Task");
+		if (const auto it = s.Shared.Answers.find(task); it != s.Shared.Answers.end()) return Done(it->second);
+		if (!s.Self.HasComponent<ScriptComponent>() && !s.Self.HasComponent<BlueprintComponent>()) {
+			if (!s.M.Seen) LNX_LOG_WARN("Behavior tree {0}: the task '{1}' needs a script or a blueprint on {2}", s.Run.Tree()->Name, task, s.Self.GetName());
+			s.M.Seen = true;
+			return Status::Failure;
+		}
+		const float limit = s.Number("Time Limit");
+		if (limit <= 0.0f || s.M.Time <= limit) return Status::Running;
+		s.M.Passed = true;   // it has to be told
+		return Status::Failure;
+	}
+
+	void EndScript(Step& s, bool aborted) {
+		const std::string task = s.Text("Task");
+		s.Shared.Asked.erase(task);
+		s.Shared.Answers.erase(task);
+		if (aborted || s.M.Passed) TellScript(s, false);
+	}
+
+}

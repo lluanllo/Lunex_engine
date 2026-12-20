@@ -82,6 +82,7 @@ namespace Lunex {
 		ScriptBindings::BindShapeKeyService();
 		ScriptBindings::BindInterfaceService();
 		ScriptBindings::BindGameplayService();
+		ScriptBindings::BindBehaviorService();
 		ScriptBindings::BindAnimatorService();
 		ScriptBindings::BindWorldService();
 		ScriptBindings::BindSettingsService();

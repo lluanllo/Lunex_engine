@@ -28,6 +28,7 @@ namespace Lunex::UI {
 			case PinType::Material: return ImVec4(0.92f, 0.46f, 0.51f, 1.0f);
 			case PinType::Pose:    return ImVec4(0.30f, 0.78f, 0.95f, 1.0f);
 			case PinType::Transition: return ImVec4(0.98f, 0.72f, 0.28f, 1.0f);
+			case PinType::Behavior: return ImVec4(0.72f, 0.76f, 0.82f, 1.0f);
 			default:               return ImVec4(0.55f, 0.55f, 0.55f, 1.0f);
 		}
 	}

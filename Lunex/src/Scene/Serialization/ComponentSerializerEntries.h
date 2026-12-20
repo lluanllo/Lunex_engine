@@ -60,6 +60,7 @@ namespace Lunex::ComponentSerializers::Entries {
 	ComponentSerializer GameplayTags();
 	ComponentSerializer Interactable();
 	ComponentSerializer Interactor();
+	ComponentSerializer BehaviorTree();
 	ComponentSerializer AudioSource();
 	ComponentSerializer AudioListener();
 	ComponentSerializer AudioReverbZone();

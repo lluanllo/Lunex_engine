@@ -112,7 +112,11 @@ namespace Lunex::UI {
 			if (node->Subgraph && ImGui::Button("Open")) m_Editor->EnterGroup(node->NodeID);
 		}
 		else ImGui::TextUnformatted(node->Title.c_str());
-		if (info && !info->Description.empty()) ImGui::TextDisabled("%s", info->Description.c_str());
+		if (info && !info->Description.empty()) {
+			ImGui::PushStyleColor(ImGuiCol_Text, ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled));
+			ImGui::TextWrapped("%s", info->Description.c_str());
+			ImGui::PopStyleColor();
+		}
 		ImGui::Spacing();
 
 		bool changed = false;
