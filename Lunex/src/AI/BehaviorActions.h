@@ -25,9 +25,12 @@ namespace Lunex::AI::Actions {
 	bool IsNear(Step& s);
 	bool CanSee(Step& s);
 	void LookForTarget(Step& s);
+	void UsePerception(Step& s);
+	bool CanReach(Step& s);
 
 	// ---- Movement ----
 	Status MoveTo(Step& s);
+	void StopMove(Step& s);
 	void AnimateMove(Step& s, bool moving);
 	Status RandomPoint(Step& s);
 	Status NextPatrolPoint(Step& s);

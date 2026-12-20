@@ -461,6 +461,66 @@ namespace Lunex::ComponentSerializers::Entries {
 			});
 	}
 
+	ComponentSerializer NavMeshVolume() {
+		return ComponentSerializer::For<NavMeshVolumeComponent>("NavMeshVolumeComponent",
+			[](YAML::Emitter& out, const NavMeshVolumeComponent& c) { LNX_NAV_VOLUME_FIELDS(LNX_YAML_WRITE_FIELD) },
+			[](const YAML::Node& node, Entity entity) {
+				constexpr const char* kName = "NavMeshVolumeComponent";
+				auto& c = entity.AddOrReplaceComponent<NavMeshVolumeComponent>();
+				LNX_NAV_VOLUME_FIELDS(LNX_YAML_READ_FIELD)
+			});
+	}
+
+	ComponentSerializer NavModifier() {
+		return ComponentSerializer::For<NavModifierComponent>("NavModifierComponent",
+			[](YAML::Emitter& out, const NavModifierComponent& c) { LNX_NAV_MODIFIER_FIELDS(LNX_YAML_WRITE_FIELD) },
+			[](const YAML::Node& node, Entity entity) {
+				constexpr const char* kName = "NavModifierComponent";
+				auto& c = entity.AddOrReplaceComponent<NavModifierComponent>();
+				LNX_NAV_MODIFIER_FIELDS(LNX_YAML_READ_FIELD)
+			});
+	}
+
+	ComponentSerializer NavLink() {
+		return ComponentSerializer::For<NavLinkComponent>("NavLinkComponent",
+			[](YAML::Emitter& out, const NavLinkComponent& c) { LNX_NAV_LINK_FIELDS(LNX_YAML_WRITE_FIELD) },
+			[](const YAML::Node& node, Entity entity) {
+				constexpr const char* kName = "NavLinkComponent";
+				auto& c = entity.AddOrReplaceComponent<NavLinkComponent>();
+				LNX_NAV_LINK_FIELDS(LNX_YAML_READ_FIELD)
+			});
+	}
+
+	ComponentSerializer NavObstacle() {
+		return ComponentSerializer::For<NavObstacleComponent>("NavObstacleComponent",
+			[](YAML::Emitter& out, const NavObstacleComponent& c) { LNX_NAV_OBSTACLE_FIELDS(LNX_YAML_WRITE_FIELD) },
+			[](const YAML::Node& node, Entity entity) {
+				constexpr const char* kName = "NavObstacleComponent";
+				auto& c = entity.AddOrReplaceComponent<NavObstacleComponent>();
+				LNX_NAV_OBSTACLE_FIELDS(LNX_YAML_READ_FIELD)
+			});
+	}
+
+	ComponentSerializer NavAgent() {
+		return ComponentSerializer::For<NavAgentComponent>("NavAgentComponent",
+			[](YAML::Emitter& out, const NavAgentComponent& c) { LNX_NAV_AGENT_FIELDS(LNX_YAML_WRITE_FIELD) },
+			[](const YAML::Node& node, Entity entity) {
+				constexpr const char* kName = "NavAgentComponent";
+				auto& c = entity.AddOrReplaceComponent<NavAgentComponent>();
+				LNX_NAV_AGENT_FIELDS(LNX_YAML_READ_FIELD)
+			});
+	}
+
+	ComponentSerializer Perception() {
+		return ComponentSerializer::For<PerceptionComponent>("PerceptionComponent",
+			[](YAML::Emitter& out, const PerceptionComponent& c) { LNX_PERCEPTION_FIELDS(LNX_YAML_WRITE_FIELD) },
+			[](const YAML::Node& node, Entity entity) {
+				constexpr const char* kName = "PerceptionComponent";
+				auto& c = entity.AddOrReplaceComponent<PerceptionComponent>();
+				LNX_PERCEPTION_FIELDS(LNX_YAML_READ_FIELD)
+			});
+	}
+
 	ComponentSerializer GameplayTags() {
 		return ComponentSerializer::For<GameplayTagsComponent>("GameplayTagsComponent",
 			[](YAML::Emitter& out, const GameplayTagsComponent& c) { LNX_YAML_WRITE_FIELD(Tags) },

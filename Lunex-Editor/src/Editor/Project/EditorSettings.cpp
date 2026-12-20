@@ -69,8 +69,9 @@ namespace Lunex::EditorSettings {
 			[&overlays](SettingsFieldVisitor& v) {
 				v.Field("Colliders2D", overlays.ShowColliders2D);
 				v.Field("Colliders3D", overlays.ShowColliders3D);
+				v.Field("Navigation", overlays.ShowNavigation);
 			},
-			[&overlays] { overlays.ShowColliders2D = false; overlays.ShowColliders3D = false; }));
+			[&overlays] { overlays.ShowColliders2D = false; overlays.ShowColliders3D = false; overlays.ShowNavigation = false; }));
 	}
 
 }

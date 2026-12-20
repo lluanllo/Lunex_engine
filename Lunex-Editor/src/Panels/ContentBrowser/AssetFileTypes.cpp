@@ -32,6 +32,7 @@ namespace Lunex::AssetFileTypes {
 			{ { "BLUEPRINT", Icon::AssetBlueprint,    Color(0.22f, 0.40f, 0.76f) }, { ".lublueprint" } },
 			{ { "BEHAVIOR",  Icon::AssetBlueprint,    Color(0.72f, 0.44f, 0.86f) }, { ".lubehavior" } },
 			{ { "SEQUENCE",  Icon::AssetAnimation,    Color(0.95f, 0.62f, 0.26f) }, { ".lusequence" } },
+			{ { "NAV MESH",  Icon::EntityMesh,        Color(0.20f, 0.80f, 0.45f) }, { ".lunav" } },
 			{ { "GEOMETRY",  Icon::EntityMesh,        Color(0.00f, 0.62f, 0.50f) }, { ".lugeo" } },
 			{ { "PARTICLES", Icon::EntityParticles,   Color(0.76f, 0.34f, 0.80f) }, { ".luparticle" } },
 			{ { "HDRI",      Icon::EntityEnvironment, Color(0.30f, 0.36f, 0.80f) }, { ".hdr", ".hdri", ".exr" } },

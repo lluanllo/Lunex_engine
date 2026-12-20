@@ -163,6 +163,7 @@ namespace Lunex::EditorActions {
 				t.Overlays.ShowColliders2D = show;
 				t.Overlays.ShowColliders3D = show;
 			});
+			Add("Debug.ToggleNavigation", "Toggle navigation mesh visualization", { { Key::F4 } }, [t] { t.Overlays.ShowNavigation = !t.Overlays.ShowNavigation; });
 			Add("Debug.ToggleConsole", "Toggle console panel", { { Key::GraveAccent } }, [t] { t.Console.Toggle(); });
 			Add("Preferences.InputSettings", "Open input settings", { { Key::K, Ctrl } }, [t] { t.InputSettings.Open(); });
 		}

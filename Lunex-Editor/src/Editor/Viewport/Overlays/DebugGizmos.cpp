@@ -6,6 +6,7 @@
 #include "Scene/Components.h"
 #include "Renderer/Renderer2D.h"
 #include "Physics/Debug/ColliderWireframe.h"
+#include "Scene/Systems/NavigationSystem.h"
 
 #include <glm/gtc/matrix_transform.hpp>
 
@@ -98,6 +99,75 @@ namespace Lunex::DebugGizmos {
 			const auto& tc = e.GetComponent<TransformComponent>();
 			const auto& controller = e.GetComponent<CharacterController3DComponent>();
 			Renderer2D::DrawWireCapsule(TRS(tc.Translation, tc.Rotation, tc.Scale), controller.Radius, controller.Height, color);
+		}
+	}
+
+	void DrawNavigation(Scene& scene) {
+		auto box = [](const glm::mat4& world, const glm::vec3& size, const glm::vec4& color) { Renderer2D::DrawWireBox(world * glm::scale(glm::mat4(1.0f), size), color); };
+		for (auto id : scene.GetAllEntitiesWith<NavMeshVolumeComponent>()) {
+			Entity e{ id, &scene };
+			box(scene.GetWorldTransform(e), e.GetComponent<NavMeshVolumeComponent>().Size, { 0.35f, 0.65f, 1.0f, 0.8f });
+		}
+		for (auto id : scene.GetAllEntitiesWith<NavModifierComponent>()) {
+			Entity e{ id, &scene };
+			const auto& m = e.GetComponent<NavModifierComponent>();
+			box(scene.GetWorldTransform(e), m.Size, m.Walkable ? glm::vec4(1.0f, 0.6f, 0.15f, 1.0f) : glm::vec4(1.0f, 0.25f, 0.2f, 1.0f));
+		}
+		for (auto id : scene.GetAllEntitiesWith<NavObstacleComponent>()) {
+			Entity e{ id, &scene };
+			const auto& o = e.GetComponent<NavObstacleComponent>();
+			box(scene.GetWorldTransform(e), o.Size, o.Enabled ? glm::vec4(1.0f, 0.3f, 0.3f, 1.0f) : glm::vec4(0.6f, 0.6f, 0.6f, 1.0f));
+		}
+		for (auto id : scene.GetAllEntitiesWith<NavLinkComponent>()) {
+			Entity e{ id, &scene };
+			const auto& l = e.GetComponent<NavLinkComponent>();
+			const glm::mat4 world = scene.GetWorldTransform(e);
+			const glm::vec3 a = glm::vec3(world * glm::vec4(l.Start, 1.0f)), b = glm::vec3(world * glm::vec4(l.End, 1.0f));
+			const glm::vec4 color(0.75f, 0.45f, 1.0f, 1.0f);
+			const float lift = std::max(l.JumpHeight, 0.25f + glm::length(b - a) * 0.15f);
+			glm::vec3 last = a;
+			for (int i = 1; i <= 12; i++) {
+				const float t = i / 12.0f;
+				glm::vec3 p = glm::mix(a, b, t) + glm::vec3(0.0f, 4.0f * lift * t * (1.0f - t), 0.0f);
+				Renderer2D::DrawLine(last, p, color);
+				last = p;
+			}
+			for (const glm::vec3& end : { a, b })
+				Renderer2D::DrawWireCylinder(glm::translate(glm::mat4(1.0f), end) * glm::scale(glm::mat4(1.0f), glm::vec3(l.Radius * 2.0f, 0.05f, l.Radius * 2.0f)), color);
+		}
+
+		NavigationSystem* nav = NavigationSystem::Of(scene);
+		Navigation::NavMesh* mesh = nav ? nav->GetNavMesh() : nullptr;
+		if (!mesh) return;
+		// The geometry changes only when a tile changes
+		struct Cache { const void* Mesh = nullptr; uint64_t Revision = 0; std::vector<Navigation::NavMesh::DebugTriangle> Triangles; std::vector<glm::vec3> Edges, Links; };
+		static Cache s_Cache;
+		if (s_Cache.Mesh != mesh || s_Cache.Revision != mesh->GetRevision()) {
+			s_Cache.Mesh = mesh;
+			s_Cache.Revision = mesh->GetRevision();
+			mesh->GetDebugGeometry(s_Cache.Triangles, s_Cache.Edges, s_Cache.Links);
+		}
+		const glm::vec3 up(0.0f, 0.04f, 0.0f);
+		for (const auto& t : s_Cache.Triangles) {
+			const glm::vec4 color = t.Area == Navigation::Areas::kWalkable ? glm::vec4(0.2f, 0.85f, 0.45f, 0.35f) : glm::vec4(1.0f, 0.6f, 0.15f, 0.4f);
+			Renderer2D::DrawTriangle(t.A + up, t.B + up, t.C + up, color);
+		}
+		for (size_t i = 0; i + 1 < s_Cache.Edges.size(); i += 2) {
+			glm::vec3 b = s_Cache.Edges[i + 1] + up;
+			Renderer2D::DrawLine(s_Cache.Edges[i] + up, b, { 0.1f, 0.45f, 0.2f, 1.0f });
+		}
+
+		// The agents and their ways
+		std::vector<NavigationSystem::DebugAgent> agents;
+		nav->GetDebugAgents(agents);
+		for (const auto& a : agents) {
+			Renderer2D::DrawWireCylinder(glm::translate(glm::mat4(1.0f), a.Position + up) * glm::scale(glm::mat4(1.0f), glm::vec3(a.Radius * 2.0f, 0.05f, a.Radius * 2.0f)), { 0.3f, 0.75f, 1.0f, 1.0f });
+			glm::vec3 last = a.Position + up;
+			for (const glm::vec3& corner : a.Corners) {
+				glm::vec3 p = corner + up;
+				Renderer2D::DrawLine(last, p, { 1.0f, 0.9f, 0.25f, 1.0f });
+				last = p;
+			}
 		}
 	}
 
