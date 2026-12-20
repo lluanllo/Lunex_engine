@@ -2,6 +2,7 @@
 #include "AudioSystem.h"
 
 #include "Audio/AudioEngine.h"
+#include "Audio/AudioMusic.h"
 #include "Audio/AudioWwise.h"
 #include "Physics/PhysicsCore.h"
 #include "Scene/Components.h"
@@ -70,6 +71,8 @@ namespace Lunex {
 		m_Running = true;
 		m_Tracked.clear();
 		m_ListenerHasLast = false;
+		m_MusicOwner = entt::null;
+		for (auto e : m_Context->Registry->view<MusicComponent>()) m_Context->Registry->get<MusicComponent>(e).Started = false;
 		auto view = m_Context->Registry->view<AudioSourceComponent>();
 		if (view.begin() == view.end()) return;   // silent scenes do not need the device yet
 		AudioEngine::StopPreviews();
@@ -89,7 +92,9 @@ namespace Lunex {
 		AudioEngine::SetSnapshot("", 0.0f);
 		for (const std::string& bus : AudioEngine::GetBusNames()) AudioEngine::SetZoneReverb(bus, 0.0f, 0.6f, 0.5f);
 		AudioEngine::StopAll();
+		AudioEngine::ResetGameState();
 		m_Tracked.clear();
+		m_MusicOwner = entt::null;
 		if (m_Context && m_Context->Registry) {
 			auto view = m_Context->Registry->view<AudioSourceComponent>();
 			for (auto e : view) { view.get<AudioSourceComponent>(e).Voice.ID = 0; view.get<AudioSourceComponent>(e).Started = false; }
@@ -154,6 +159,24 @@ namespace Lunex {
 			if (registry.valid(it->first) && registry.all_of<AudioSourceComponent>(it->first)) { ++it; continue; }
 			AudioEngine::Stop(it->second.Voice, 0.05f);
 			it = m_Tracked.erase(it);
+		}
+
+		// ---- Music ----
+		for (auto e : registry.view<MusicComponent>()) {
+			auto& m = registry.get<MusicComponent>(e);
+			if (m.Started) continue;
+			m.Started = true;
+			if (m.PlayOnStart && !m.Music.empty() && AudioMusic::Play(AudioAsset::Resolve(m.Music), m.FadeIn, m.Section)) m_MusicOwner = e;
+		}
+		if (m_MusicOwner != entt::null && !(registry.valid(m_MusicOwner) && registry.all_of<MusicComponent>(m_MusicOwner))) {
+			// Destroyed: its music stops only when it asked to (the component is gone, so is the setting: kept here)
+			if (m_MusicStopOnDestroy) AudioMusic::Stop(m_MusicFadeOut);
+			m_MusicOwner = entt::null;
+		}
+		else if (m_MusicOwner != entt::null) {
+			const auto& m = registry.get<MusicComponent>(m_MusicOwner);
+			m_MusicStopOnDestroy = m.StopOnDestroy;
+			m_MusicFadeOut = m.FadeOut;
 		}
 
 		// ---- Reverb zones: the strongest one per bus ----

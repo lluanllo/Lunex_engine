@@ -529,6 +529,7 @@ namespace Lunex {
 		m_UIEditorPanel.OnImGuiRender();
 		m_CompileProject.OnImGuiRender();
 		m_AudioEditorPanel.OnImGuiRender();
+		m_MusicEditorPanel.OnImGuiRender();
 
 		// The animation editor follows the selection (only rigged entities retarget it)
 		Entity selected = m_Selection.GetActive();

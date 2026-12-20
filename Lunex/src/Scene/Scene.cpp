@@ -746,6 +746,10 @@ namespace Lunex {
 	void Scene::OnComponentAdded<AudioReverbZoneComponent>(Entity entity, AudioReverbZoneComponent& component) {
 	}
 
+	template<>
+	void Scene::OnComponentAdded<MusicComponent>(Entity entity, MusicComponent& component) {
+	}
+
 	// ========================================
 	// ENTITY HIERARCHY (Parent-Child)
 	// ========================================

@@ -2,7 +2,7 @@
 
 /**
  * @file AudioSystem.h
- * @brief Plays the AudioSource components of a running scene, moves the listener, reverb zones
+ * @brief Plays the AudioSource components of a running scene, moves the listener, reverb zones, music
  */
 
 #include "Scene/Core/ISceneSystem.h"
@@ -10,6 +10,7 @@
 #include <entt.hpp>
 #include <glm/glm.hpp>
 
+#include <string>
 #include <unordered_map>
 
 namespace Lunex {
@@ -40,6 +41,9 @@ namespace Lunex {
 		glm::vec3 m_ListenerLast{ 0.0f };
 		bool m_ListenerHasLast = false;
 		bool m_Running = false;
+		entt::entity m_MusicOwner = entt::null;   // Music component that started the music
+		bool m_MusicStopOnDestroy = false;
+		float m_MusicFadeOut = 1.0f;
 		static inline std::string s_Name = "AudioSystem";
 	};
 

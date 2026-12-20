@@ -67,6 +67,7 @@ namespace Lunex {
 		void DrawAudioSource(Entity entity, InspectorContext& context);
 		void DrawAudioListener(Entity entity, InspectorContext& context);
 		void DrawAudioReverbZone(Entity entity, InspectorContext& context);
+		void DrawMusic(Entity entity, InspectorContext& context);
 		// Interface
 		void DrawUIElement(Entity entity, InspectorContext& context);
 		void DrawUICanvas(Entity entity, InspectorContext& context);

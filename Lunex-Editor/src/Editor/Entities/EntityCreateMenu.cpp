@@ -95,6 +95,7 @@ namespace Lunex {
 			if (ImGui::MenuItem("Audio Source")) created = With<AudioSourceComponent>(scene, ops, "Audio Source");
 			if (ImGui::MenuItem("Audio Listener")) created = With<AudioListenerComponent>(scene, ops, "Audio Listener");
 			if (ImGui::MenuItem("Reverb Zone")) created = With<AudioReverbZoneComponent>(scene, ops, "Reverb Zone");
+			if (ImGui::MenuItem("Music")) created = With<MusicComponent>(scene, ops, "Music");
 			ImGui::EndMenu();
 		}
 		if (ImGui::BeginMenu("UI")) {

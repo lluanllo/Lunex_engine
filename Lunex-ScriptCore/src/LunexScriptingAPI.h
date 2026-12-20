@@ -781,7 +781,7 @@ namespace Lunex {
         float GetTime(uint64_t voice)           { return S() ? S()->AudioGetTime(voice) : 0.0f; }
         float GetDuration(uint64_t voice)       { return S() ? S()->AudioGetDuration(voice) : 0.0f; }
 
-        // ---- Game parameters, switches, states (Wwise and mixer) ----
+        // ---- Game parameters, switches, states (mixer, music, .luaudio switches and Wwise; read them with audioInfo) ----
         void SetParameter(const std::string& name, float v) { if (S()) S()->AudioSetParameter(name.c_str(), v, nullptr); }
         void SetEntityParameter(const std::string& name, float v) { if (S()) S()->AudioSetParameter(name.c_str(), v, m_Entity); }
         float GetParameter(const std::string& name) { return S() ? S()->AudioGetParameter(name.c_str()) : 0.0f; }
@@ -1047,6 +1047,8 @@ namespace Lunex {
             sequence = SequenceAPI(Service<SequenceService>("Lunex.Sequence"), m_Self);
             nav = NavigationAPI(Service<NavigationService>("Lunex.Navigation"), m_Self);
             perception = PerceptionAPI(Service<PerceptionService>("Lunex.Perception"), m_Self);
+            music = MusicAPI(Service<MusicService>("Lunex.Music"));
+            audioInfo = AudioInfoAPI(Service<AudioService>("Lunex.Audio"), m_Self);
             light = LightOf(m_Self);
             camera = CameraOf(m_Self);
             text = TextOf(m_Self);
@@ -1110,6 +1112,8 @@ namespace Lunex {
         SequenceAPI sequence;    // cinematics
         NavigationAPI nav;       // paths on the navigation mesh, and the Nav Agent
         PerceptionAPI perception;   // what the Perception component sees and hears
+        MusicAPI music;          // the game's dynamic music
+        AudioInfoAPI audioInfo;  // audio states, switches, entity parameters and voices
         WorldAPI world;          // sky and fog
         SettingsAPI settings;    // any option of the project settings
         LightAPI light;          // the components of this entity (do nothing when it has none)

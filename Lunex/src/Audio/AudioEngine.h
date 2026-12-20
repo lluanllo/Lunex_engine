@@ -2,7 +2,8 @@
 
 /**
  * @file AudioEngine.h
- * @brief Sound playback: voices, mixer buses with effects, game parameters, snapshots, ducking
+ * @brief Sound playback: voices, mixer buses with effects, game parameters, states and switches,
+ *        snapshots, ducking, sample exact scheduling (the music of AudioMusic.h)
  *
  * Device and mixing: miniaudio. Wwise (AudioWwise.h) runs next to it when the engine is built with
  * its SDK: PostEvent asks Wwise first and then looks for a .luaudio asset with that name.
@@ -33,6 +34,7 @@ namespace Lunex {
 		std::optional<AudioSpatial> Spatial;      // instead of the asset's
 		std::string Bus;                          // instead of the asset's
 		float FadeIn = -1.0f;                     // < 0: the asset's
+		uint64_t StartAt = 0;                     // engine clock (GetClock) of its first sample, 0 = now
 		bool Preview = false;                     // editor audition: not part of the game
 	};
 
@@ -100,8 +102,8 @@ namespace Lunex {
 
 	struct AudioVoiceInfo {
 		AudioVoice ID = 0;
-		std::string Name, Bus;
-		float Time = 0.0f, Duration = 0.0f, Volume = 1.0f, Distance = 0.0f;
+		std::string Name, Bus, Clip;            // Clip: file name of the clip that was picked
+		float Time = 0.0f, Duration = 0.0f, Volume = 1.0f, Pitch = 1.0f, Distance = 0.0f;
 		bool Spatial = false, Loop = false, Paused = false, Streaming = false, Preview = false, Virtual = false;
 	};
 
@@ -121,6 +123,8 @@ namespace Lunex {
 		// Wwise event when available, else the .luaudio asset with that name
 		static AudioVoice PostEvent(const std::string& name, const AudioPlayParams& params = {});
 		static void Stop(AudioVoice voice, float fade = -1.0f);
+		// Ends at that engine clock, fading out over the `fade` seconds before it
+		static void StopAt(AudioVoice voice, uint64_t clock, float fade = 0.0f);
 		static void StopEntity(uint64_t entity, float fade = -1.0f);
 		static void StopAll(bool includePreviews = false);
 		static void StopPreviews();
@@ -130,8 +134,18 @@ namespace Lunex {
 		static void SetTransform(AudioVoice voice, const glm::vec3& position, const glm::vec3& direction, const glm::vec3& velocity);
 		static void Seek(AudioVoice voice, float seconds);
 		static bool IsPlaying(AudioVoice voice);
+		// Exists but does not advance: paused, held by the game pause or still loading
+		static bool IsHeld(AudioVoice voice);
 		static float GetTime(AudioVoice voice);
 		static float GetDuration(AudioVoice voice);
+		// Exact cursor and length in seconds
+		static double GetPosition(AudioVoice voice);
+		static double GetLength(AudioVoice voice);
+
+		// Frames the device has played: the clock of StartAt / StopAt
+		static uint64_t GetClock();
+		// Decodes a file in the background. True once Play can start it without waiting
+		static bool Preload(const std::filesystem::path& file);
 		static std::vector<AudioVoiceInfo> GetVoices();
 
 		static void SetListener(const glm::vec3& position, const glm::vec3& forward, const glm::vec3& up, const glm::vec3& velocity);
@@ -153,9 +167,20 @@ namespace Lunex {
 		static void SetBusMute(const std::string& bus, bool mute);
 		// Peak level of the last moments, left / right, linear
 		static glm::vec2 GetBusLevel(const std::string& bus);
+		// Game parameters: global, or of one entity (its sounds use it before the global one)
 		static void SetParameter(const std::string& name, float value, uint64_t entity = 0);
-		static float GetParameter(const std::string& name);
+		static float GetParameter(const std::string& name, uint64_t entity = 0);
 		static const std::unordered_map<std::string, float>& GetParameters();
+		// States (global) and switches (per entity, else the state of that group). Wwise gets them too.
+		// A state changes the section of the music that follows that group.
+		static void SetState(const std::string& group, const std::string& value);
+		static std::string GetState(const std::string& group);
+		static const std::unordered_map<std::string, std::string>& GetStates();
+		static void SetSwitch(const std::string& group, const std::string& value, uint64_t entity);
+		static std::string GetSwitch(const std::string& group, uint64_t entity);
+		// Parameters, states and switches back to none (the scene stopped)
+		static void ResetGameState();
+
 		static void SetSnapshot(const std::string& name, float seconds);   // "" = back to the mixer
 		static const std::string& GetSnapshot();
 		// Extra reverb from the zones the listener is in (wet, room, damp)

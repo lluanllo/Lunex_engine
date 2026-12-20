@@ -153,6 +153,27 @@ namespace Lunex {
 		void  (*Forget)(void* entity, void* target);                        // null target: all
 	};
 
+	// "Lunex.Music": the dynamic music (.lumusic)
+	struct MusicService {
+		uint32_t Size;
+		bool  (*Play)(const char* music, float fadeIn, const char* section);
+		void  (*Stop)(float fade);
+		bool  (*GoTo)(const char* section, int sync);                       // sync -1: the transitions table
+		bool  (*Stinger)(const char* name);
+		void  (*SetVolume)(float volume);
+		bool  (*GetStatus)(char* section, char* next, int size, float* position, int* bar, int* beat, int* loops);   // false: no music
+	};
+
+	// "Lunex.Audio": what the GameServices audio functions do not tell
+	struct AudioVoiceDesc { uint64_t Voice; char Name[64]; char Clip[64]; char Bus[32]; float Time, Duration, Volume, Pitch, Distance; };
+	struct AudioService {
+		uint32_t Size;
+		int   (*GetState)(const char* group, char* out, int size);          // length of the value
+		int   (*GetSwitch)(const char* group, void* entity, char* out, int size);
+		float (*GetParameter)(const char* name, void* entity);              // the entity's, else the global one
+		int   (*GetVoices)(AudioVoiceDesc* out, int max);                   // how many are playing
+	};
+
 	// "Lunex.Lights": LightComponent
 	struct LightService {
 		uint32_t Size;
@@ -620,6 +641,67 @@ namespace Lunex {
 		template<typename F> bool Call3(Vec3& out, F&& f) const { float o[3] = {}; if (!m_T || !f(o)) return false; out = Vec3(o[0], o[1], o[2]); return true; }
 		void* Who(void* entity) const { return entity ? entity : m_Self; }
 		const NavigationService* m_T;
+		void* m_Self;
+	};
+
+	// The game's music: sections, layers that follow game parameters, stingers
+	//     music.Play("Music/Level.lumusic");   music.GoTo("Combat");   music.PlayStinger("Hit");
+	//     audio.SetParameter("Intensity", 0.8f);   // its layers follow it
+	//     audio.SetState("Mood", "Calm");          // music that follows "Mood" goes to "Calm"
+	class MusicAPI {
+	public:
+		enum class Sync { Default = -1, Immediate = 0, Beat, Bar, End };
+		MusicAPI(const MusicService* table = nullptr) : m_T(table) {}
+
+		bool Play(const std::string& music, float fadeIn = 1.0f, const std::string& section = "") { return m_T && m_T->Play(music.c_str(), fadeIn, section.c_str()); }
+		void Stop(float fade = 1.0f)                                 { if (m_T) m_T->Stop(fade); }
+		bool GoTo(const std::string& section, Sync sync = Sync::Default) { return m_T && m_T->GoTo(section.c_str(), static_cast<int>(sync)); }
+		bool PlayStinger(const std::string& name)                    { return m_T && m_T->Stinger(name.c_str()); }
+		void SetVolume(float volume)                                 { if (m_T) m_T->SetVolume(volume); }
+
+		bool IsPlaying() const                                       { return Status().Playing; }
+		std::string GetSection() const                               { return Status().Section; }
+		std::string GetNext() const                                  { return Status().Next; }   // the one it is going to
+		int GetBar() const                                           { return Status().Bar; }
+		int GetBeat() const                                          { return Status().Beat; }
+		float GetPosition() const                                    { return Status().Position; }
+		int GetLoops() const                                         { return Status().Loops; }
+
+	private:
+		struct Info { bool Playing = false; std::string Section, Next; float Position = 0.0f; int Bar = 0, Beat = 0, Loops = 0; };
+		Info Status() const {
+			Info i;
+			if (!m_T) return i;
+			char section[128] = {}, next[128] = {};
+			i.Playing = m_T->GetStatus(section, next, sizeof(section), &i.Position, &i.Bar, &i.Beat, &i.Loops);
+			i.Section = section;
+			i.Next = next;
+			return i;
+		}
+		const MusicService* m_T;
+	};
+
+	// States, switches, entity parameters and the voices that play (the audio of LunexScriptingAPI.h sets them)
+	//     if (audioInfo.GetState("Mood") == "Combat") ...
+	class AudioInfoAPI {
+	public:
+		struct Voice { uint64_t ID = 0; std::string Name, Clip, Bus; float Time = 0.0f, Duration = 0.0f, Volume = 1.0f, Pitch = 1.0f, Distance = 0.0f; };
+		AudioInfoAPI(const AudioService* table = nullptr, void* self = nullptr) : m_T(table), m_Self(self) {}
+
+		std::string GetState(const std::string& group) const        { char v[128] = {}; if (m_T) m_T->GetState(group.c_str(), v, sizeof(v)); return v; }
+		std::string GetSwitch(const std::string& group, void* entity = nullptr) const { char v[128] = {}; if (m_T) m_T->GetSwitch(group.c_str(), entity ? entity : m_Self, v, sizeof(v)); return v; }
+		float GetParameter(const std::string& name, void* entity = nullptr) const { return m_T ? m_T->GetParameter(name.c_str(), entity) : 0.0f; }
+		std::vector<Voice> GetVoices() const {
+			std::vector<Voice> out;
+			if (!m_T) return out;
+			AudioVoiceDesc list[256];
+			const int n = std::min(m_T->GetVoices(list, 256), 256);
+			for (int i = 0; i < n; i++) out.push_back({ list[i].Voice, list[i].Name, list[i].Clip, list[i].Bus, list[i].Time, list[i].Duration, list[i].Volume, list[i].Pitch, list[i].Distance });
+			return out;
+		}
+
+	private:
+		const AudioService* m_T;
 		void* m_Self;
 	};
 

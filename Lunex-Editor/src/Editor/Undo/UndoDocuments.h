@@ -17,6 +17,7 @@ namespace Lunex {
 
 	namespace Graph { class NodeGraph; }
 	class AudioAsset;
+	class MusicAsset;
 	class AnimationAsset;
 	namespace AI { class BehaviorTree; }
 	namespace Cinematics { class Sequence; }
@@ -27,6 +28,7 @@ namespace Lunex {
 		void TrackBehavior(const Ref<AI::BehaviorTree>& tree, std::function<void()> onRestored);
 		void TrackSequence(const Ref<Cinematics::Sequence>& sequence, std::function<void()> onRestored);
 		void TrackAudio(const Ref<AudioAsset>& asset, std::function<void()> onRestored);
+		void TrackMusic(const Ref<MusicAsset>& asset, std::function<void()> onRestored);
 		void TrackAnimation(const Ref<AnimationAsset>& asset, std::function<void()> onRestored);
 
 	}

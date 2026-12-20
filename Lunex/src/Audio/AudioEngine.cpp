@@ -1,6 +1,7 @@
 #include "stpch.h"
 #include "AudioEngine.h"
 #include "AudioWwise.h"
+#include "AudioMusic.h"
 
 #include "Project/Project.h"
 #include "Log/Log.h"
@@ -232,6 +233,8 @@ namespace Lunex {
 			bool Loop = false, Preview = false, Streaming = false, Started = false, Paused = false, AutoPaused = false, Stopping = false;
 			float BaseVolume = 1.0f, Volume = 1.0f, BasePitch = 1.0f, Pitch = 1.0f, FadeIn = 0.0f, Delay = 0.0f, Age = 0.0f, SeekTo = -1.0f;
 			float Occlusion = 0.0f, OcclusionTarget = 0.0f, OcclusionTimer = 0.0f;
+			float ModVolume = 1.0f, ModPitch = 1.0f;   // modulations of the asset
+			uint64_t StartAt = 0, StopAt = 0;          // engine clock, 0 = none
 			AudioSpatial Spatial;
 			glm::vec3 Position{ 0.0f }, Direction{ 0.0f, 0.0f, -1.0f }, Velocity{ 0.0f };
 			std::filesystem::path File;
@@ -258,6 +261,10 @@ namespace Lunex {
 			std::vector<std::unique_ptr<Voice>> Voices;
 			AudioVoice NextID = 1;
 			std::unordered_map<std::string, float> Parameters;
+			std::unordered_map<uint64_t, std::unordered_map<std::string, float>> EntityParameters;
+			std::unordered_map<std::string, std::string> States;
+			std::unordered_map<uint64_t, std::unordered_map<std::string, std::string>> Switches;
+			std::unordered_map<std::string, std::shared_future<std::shared_ptr<AudioPcm>>> Preloading;
 			std::string Snapshot, SnapshotFrom;
 			float SnapshotTime = 0.0f, SnapshotLength = 0.0f;
 			std::filesystem::path Project;
@@ -347,9 +354,20 @@ namespace Lunex {
 			ma_sound_set_velocity(&v.Sound, v.Velocity.x, v.Velocity.y, v.Velocity.z);
 		}
 
+		// Game parameters of the asset's modulations
+		void Modulate(Voice& v) {
+			v.ModVolume = v.ModPitch = 1.0f;
+			if (!v.Asset) return;
+			for (const AudioAsset::Modulation& m : v.Asset->Modulations) {
+				const float value = m.Map(AudioEngine::GetParameter(m.Parameter, v.Entity));
+				if (m.What == AudioAsset::Modulation::Target::Pitch) v.ModPitch *= std::max(value, 0.01f);
+				else v.ModVolume *= std::max(value, 0.0f);
+			}
+		}
+
 		void ApplyVoice(Voice& v) {
 			if (!v.SoundReady) return;
-			float volume = v.BaseVolume * v.Volume;
+			float volume = v.BaseVolume * v.Volume * v.ModVolume;
 			if (v.Spatial.Enabled && v.Spatial.Rolloff != AudioRolloff::None && v.Spatial.Rolloff != AudioRolloff::Linear) {
 				// The physical curves never reach zero: the last stretch before the maximum distance does
 				const float d = glm::length(v.Position - S().ListenerPos);
@@ -357,7 +375,7 @@ namespace Lunex {
 			}
 			volume *= 1.0f - 0.55f * v.Occlusion;
 			ma_sound_set_volume(&v.Sound, volume);
-			ma_sound_set_pitch(&v.Sound, std::clamp(v.BasePitch * v.Pitch, 0.01f, 16.0f));
+			ma_sound_set_pitch(&v.Sound, std::clamp(v.BasePitch * v.Pitch * v.ModPitch, 0.01f, 16.0f));
 			if (v.Occluder) v.Occluder->LowPass.store(20000.0f * std::pow(0.035f, v.Occlusion), std::memory_order_relaxed);
 		}
 
@@ -388,8 +406,15 @@ namespace Lunex {
 			}
 			ma_sound_set_looping(&v.Sound, v.Loop ? MA_TRUE : MA_FALSE);
 			ApplySpatial(v);
+			Modulate(v);
 			ApplyVoice(v);
-			if (v.FadeIn > 0.0f) ma_sound_set_fade_in_milliseconds(&v.Sound, 0.0f, 1.0f, static_cast<ma_uint64>(v.FadeIn * 1000.0f));
+			const uint64_t now = ma_engine_get_time_in_pcm_frames(&s.Engine);
+			if (v.StartAt > now) ma_sound_set_start_time_in_pcm_frames(&v.Sound, v.StartAt);
+			if (v.FadeIn > 0.0f) {
+				const auto frames = static_cast<ma_uint64>(v.FadeIn * ma_engine_get_sample_rate(&s.Engine));
+				if (v.StartAt > now) ma_sound_set_fade_start_in_pcm_frames(&v.Sound, 0.0f, 1.0f, frames, v.StartAt);
+				else ma_sound_set_fade_in_pcm_frames(&v.Sound, 0.0f, 1.0f, frames);
+			}
 			if (v.SeekTo >= 0.0f) ma_sound_seek_to_second(&v.Sound, v.SeekTo);
 			v.AutoPaused = s.GamePaused && !v.Preview && !IgnoresPause(v.BusName);
 			if (!v.Paused && !v.AutoPaused) ma_sound_start(&v.Sound);
@@ -610,6 +635,8 @@ namespace Lunex {
 		CheckProject();
 		Wwise::Update();
 		if (!s.Ready) return;
+		AudioMusic::Update(dt);
+		const uint64_t clock = ma_engine_get_time_in_pcm_frames(&s.Engine);
 
 		const bool stalled = s.GameRunning && std::chrono::steady_clock::now() - s.LastTick > std::chrono::milliseconds(350);
 		s.GamePaused = s.GameRunning && (s.PauseAsked || stalled);
@@ -644,9 +671,11 @@ namespace Lunex {
 					}
 					v.Occlusion += (v.OcclusionTarget - v.Occlusion) * (1.0f - std::exp(-dt * 8.0f));
 				}
+				if (v.Asset && !v.Asset->Modulations.empty()) Modulate(v);
 				ApplyVoice(v);
 				if (ma_sound_at_end(&v.Sound) && !v.Loop) done = true;
-				if (v.Stopping && !ma_sound_is_playing(&v.Sound)) done = true;
+				if (v.Stopping && !ma_sound_is_playing(&v.Sound) && clock >= v.StartAt) done = true;
+				if (v.StopAt && clock >= v.StopAt && !ma_sound_is_playing(&v.Sound)) done = true;
 			}
 			if (done) s.Voices.erase(s.Voices.begin() + static_cast<ptrdiff_t>(i));
 			else i++;
@@ -660,7 +689,7 @@ namespace Lunex {
 	AudioVoice AudioEngine::Play(const Ref<AudioAsset>& asset, const AudioPlayParams& params) {
 		if (!asset || !Init()) return 0;
 		State& s = S();
-		const int index = asset->PickClip();
+		const int index = asset->PickClip(asset->SwitchGroup.empty() ? std::string() : GetSwitch(asset->SwitchGroup, params.Entity));
 		if (index < 0) return 0;
 
 		// Limits: oldest instance of the asset, then the least important voice
@@ -702,6 +731,7 @@ namespace Lunex {
 		v.Delay = params.Preview ? 0.0f : asset->Delay;
 		v.Position = params.Position;
 		v.Direction = params.Direction;
+		v.StartAt = params.StartAt;
 		v.File = AudioAsset::Resolve(clip.Path);
 
 		std::error_code ec;
@@ -747,9 +777,51 @@ namespace Lunex {
 		if (!v || v->Stopping) return;
 		if (fade < 0.0f) fade = v->Asset ? v->Asset->FadeOut : 0.05f;
 		v->Stopping = true;
+		v->StartAt = 0;   // scheduled and not started yet: it never will
 		if (!v->Started) return;
 		if (fade > 0.0f && !v->Paused && !v->AutoPaused) ma_sound_stop_with_fade_in_milliseconds(&v->Sound, static_cast<ma_uint64>(fade * 1000.0f));
 		else ma_sound_stop(&v->Sound);
+	}
+
+	void AudioEngine::StopAt(AudioVoice id, uint64_t clock, float fade) {
+		Voice* v = Find(id);
+		if (!v || v->Stopping) return;
+		if (!v->Started) { Stop(id, 0.0f); return; }
+		const uint64_t frames = static_cast<uint64_t>(std::max(fade, 0.0f) * ma_engine_get_sample_rate(&S().Engine));
+		v->StopAt = std::max<uint64_t>(clock, 1);
+		ma_sound_set_stop_time_with_fade_in_pcm_frames(&v->Sound, v->StopAt, std::min(frames, v->StopAt));
+	}
+
+	uint64_t AudioEngine::GetClock() { return S().Ready ? ma_engine_get_time_in_pcm_frames(&S().Engine) : 0; }
+
+	bool AudioEngine::Preload(const std::filesystem::path& file) {
+		if (AudioDecoder::IsCached(file)) return true;
+		auto& loading = S().Preloading[file.generic_string()];
+		if (!loading.valid()) loading = std::async(std::launch::async, [file] { return AudioDecoder::Get(file); }).share();
+		if (loading.wait_for(std::chrono::seconds(0)) != std::future_status::ready) return false;
+		S().Preloading.erase(file.generic_string());
+		return true;   // decoded, or it cannot be: Play reports it
+	}
+
+	double AudioEngine::GetPosition(AudioVoice id) {
+		Voice* v = Find(id);
+		if (!v || !v->SoundReady) return 0.0;
+		ma_uint64 cursor = 0;
+		ma_uint32 rate = 0;
+		ma_sound_get_cursor_in_pcm_frames(&v->Sound, &cursor);
+		ma_sound_get_data_format(&v->Sound, nullptr, nullptr, &rate, nullptr, 0);
+		return rate ? static_cast<double>(cursor) / rate : 0.0;
+	}
+
+	double AudioEngine::GetLength(AudioVoice id) {
+		Voice* v = Find(id);
+		if (!v) return 0.0;
+		if (!v->SoundReady) return v->Pcm ? static_cast<double>(v->Pcm->Frames) / std::max(v->Pcm->SampleRate, 1u) : 0.0;
+		ma_uint64 length = 0;
+		ma_uint32 rate = 0;
+		ma_sound_get_length_in_pcm_frames(&v->Sound, &length);
+		ma_sound_get_data_format(&v->Sound, nullptr, nullptr, &rate, nullptr, 0);
+		return rate ? static_cast<double>(length) / rate : 0.0;
 	}
 
 	void AudioEngine::StopEntity(uint64_t entity, float fade) {
@@ -760,12 +832,16 @@ namespace Lunex {
 	}
 
 	void AudioEngine::StopAll(bool includePreviews) {
+		AudioMusic::Forget(includePreviews);
 		std::erase_if(S().Voices, [&](const auto& v) { return includePreviews || !v->Preview; });
 		Wwise::StopAll();
 		S().GamePaused = false;
 	}
 
-	void AudioEngine::StopPreviews() { std::erase_if(S().Voices, [](const auto& v) { return v->Preview; }); }
+	void AudioEngine::StopPreviews() {
+		AudioMusic::Forget(true, true);
+		std::erase_if(S().Voices, [](const auto& v) { return v->Preview; });
+	}
 
 	void AudioEngine::SetPaused(AudioVoice id, bool paused) {
 		Voice* v = Find(id);
@@ -804,6 +880,11 @@ namespace Lunex {
 		return v && !v->Stopping;
 	}
 
+	bool AudioEngine::IsHeld(AudioVoice id) {
+		const Voice* v = Find(id);
+		return v && (!v->Started || v->Paused || v->AutoPaused);
+	}
+
 	float AudioEngine::GetTime(AudioVoice id) {
 		Voice* v = Find(id);
 		float t = 0.0f;
@@ -825,7 +906,9 @@ namespace Lunex {
 			i.ID = v->ID; i.Name = v->Name; i.Bus = v->BusName;
 			i.Time = GetTime(v->ID);
 			i.Duration = GetDuration(v->ID);
-			i.Volume = v->BaseVolume * v->Volume;
+			i.Volume = v->BaseVolume * v->Volume * v->ModVolume;
+			i.Pitch = v->BasePitch * v->Pitch * v->ModPitch;
+			i.Clip = v->File.filename().string();
 			i.Distance = v->Spatial.Enabled ? glm::length(v->Position - S().ListenerPos) : 0.0f;
 			i.Spatial = v->Spatial.Enabled; i.Loop = v->Loop; i.Paused = v->Paused || v->AutoPaused; i.Streaming = v->Streaming; i.Preview = v->Preview;
 			i.Virtual = v->Spatial.Enabled && i.Distance > v->Spatial.MaxDistance;
@@ -957,10 +1040,53 @@ namespace Lunex {
 	}
 
 	void AudioEngine::SetParameter(const std::string& name, float value, uint64_t entity) {
-		S().Parameters[name] = value;
+		if (entity) S().EntityParameters[entity][name] = value;
+		else S().Parameters[name] = value;
 		if (Wwise::IsRunning()) Wwise::SetParameter(name, value, entity);
 	}
-	float AudioEngine::GetParameter(const std::string& name) { auto it = S().Parameters.find(name); return it == S().Parameters.end() ? 0.0f : it->second; }
+	float AudioEngine::GetParameter(const std::string& name, uint64_t entity) {
+		State& s = S();
+		if (entity) {
+			if (auto e = s.EntityParameters.find(entity); e != s.EntityParameters.end())
+				if (auto it = e->second.find(name); it != e->second.end()) return it->second;
+		}
+		auto it = s.Parameters.find(name);
+		return it == s.Parameters.end() ? 0.0f : it->second;
+	}
+
+	void AudioEngine::SetState(const std::string& group, const std::string& value) {
+		if (group.empty()) return;
+		std::string& state = S().States[group];
+		const bool changed = state != value;
+		state = value;
+		if (Wwise::IsRunning()) Wwise::SetState(group, value);
+		if (changed) AudioMusic::OnState(group, value);
+	}
+	std::string AudioEngine::GetState(const std::string& group) { auto it = S().States.find(group); return it == S().States.end() ? std::string() : it->second; }
+	const std::unordered_map<std::string, std::string>& AudioEngine::GetStates() { return S().States; }
+
+	void AudioEngine::SetSwitch(const std::string& group, const std::string& value, uint64_t entity) {
+		if (group.empty()) return;
+		if (entity) S().Switches[entity][group] = value;
+		else SetState(group, value);
+		if (Wwise::IsRunning()) Wwise::SetSwitch(group, value, entity);
+	}
+	std::string AudioEngine::GetSwitch(const std::string& group, uint64_t entity) {
+		State& s = S();
+		if (entity) {
+			if (auto e = s.Switches.find(entity); e != s.Switches.end())
+				if (auto it = e->second.find(group); it != e->second.end()) return it->second;
+		}
+		return GetState(group);
+	}
+
+	void AudioEngine::ResetGameState() {
+		State& s = S();
+		s.Parameters.clear();
+		s.EntityParameters.clear();
+		s.States.clear();
+		s.Switches.clear();
+	}
 	const std::unordered_map<std::string, float>& AudioEngine::GetParameters() { return S().Parameters; }
 
 	void AudioEngine::SetSnapshot(const std::string& name, float seconds) {

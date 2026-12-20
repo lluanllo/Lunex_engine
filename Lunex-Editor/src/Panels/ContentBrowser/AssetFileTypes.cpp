@@ -39,6 +39,7 @@ namespace Lunex::AssetFileTypes {
 			{ { "TEXTURE",   Icon::AssetImage,        Color(0.92f, 0.42f, 0.36f) }, { ".png", ".jpg", ".jpeg", ".bmp", ".tga", ".ktx", ".ktx2" } },
 			{ { "SHADER",    Icon::AssetShader,       Color(0.60f, 0.56f, 0.92f) }, { ".glsl", ".shader", ".vert", ".frag", ".comp", ".rgen", ".rchit", ".rmiss" } },
 			{ { "AUDIO",     Icon::AssetAudio,        Color(0.88f, 0.36f, 0.62f) }, { ".luaudio" } },
+			{ { "MUSIC",     Icon::AssetAudio,        Color(0.98f, 0.58f, 0.36f) }, { ".lumusic" } },
 			{ { "SCRIPT",    Icon::AssetScript,       Color(0.26f, 0.52f, 0.90f) }, { ".cpp", ".h", ".hpp", ".c", ".cs" } },
 			{ { "FONT",      Icon::AssetFont,         Color(0.85f, 0.85f, 0.88f) }, { ".ttf", ".otf" } },
 		};
@@ -117,7 +118,7 @@ namespace Lunex::AssetFileTypes {
 
 	std::string DisplayName(const std::filesystem::path& path) {
 		const std::string ext = Extension(path);
-		if (ext == ".lumat" || ext == ".lumesh" || ext == ".luprefab" || ext == ".luaudio")
+		if (ext == ".lumat" || ext == ".lumesh" || ext == ".luprefab" || ext == ".luaudio" || ext == ".lumusic")
 			return path.stem().string();
 		return path.filename().string();
 	}

@@ -5,8 +5,9 @@
  * @brief Sound asset (.luaudio) and audio file decoding
  *
  * A .luaudio asset is also an event: it is played by name ("PostEvent"), picks one of its clips
- * (random, shuffle or sequence), varies volume and pitch, and knows its bus, spatialization and
- * instance limits. Plain audio files can be used everywhere an asset is expected.
+ * (random, shuffle or sequence, only among the clips of the current switch when it has a switch
+ * group), varies volume and pitch, follows game parameters (modulations) and knows its bus,
+ * spatialization and instance limits. Plain audio files can be used everywhere an asset is expected.
  *
  * Formats: WAV, MP3, FLAC, OGG Vorbis (built in, can be streamed), AIFF / AIFC, AU (built in) and
  * everything Windows Media Foundation opens: AAC, M4A, MP4, WMA, OPUS, AC3, 3GP, WEBM...
@@ -50,9 +51,23 @@ namespace Lunex {
 	class AudioAsset {
 	public:
 		enum class PlayMode { Random = 0, Shuffle, Sequence };
-		struct Clip { std::string Path; float Weight = 1.0f; float Volume = 1.0f; };
-
+		struct Clip { std::string Path; float Weight = 1.0f; float Volume = 1.0f; std::string Switch; };
 		std::vector<Clip> Clips;          // relative to the project assets, or absolute
+		// Clips are picked among those whose Switch is the value of this group for the entity that
+		// plays it (else the state of that name). Clips without a switch are the fallback.
+		std::string SwitchGroup;
+
+		// A game parameter (global, or of the entity that plays it) scales volume or pitch
+		struct Modulation {
+			enum class Target { Volume = 0, Pitch };
+			std::string Parameter;
+			Target What = Target::Volume;
+			float InMin = 0.0f, InMax = 1.0f;
+			float OutMin = 1.0f, OutMax = 1.0f;
+			float Map(float value) const;
+		};
+		std::vector<Modulation> Modulations;
+
 		PlayMode Mode = PlayMode::Random;
 		float Volume = 1.0f, VolumeRandom = 0.0f;
 		float Pitch = 1.0f, PitchRandom = 0.0f;
@@ -69,7 +84,7 @@ namespace Lunex {
 		std::filesystem::path Path;
 
 		// Index of the next clip (-1 = none)
-		int PickClip();
+		int PickClip(const std::string& switchValue = {});
 		bool Save() const;
 		// The settings as saved in the file (undo, comparisons); FromText keeps Path and Name
 		std::string ToText() const;

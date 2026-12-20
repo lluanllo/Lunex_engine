@@ -14,6 +14,7 @@
 #include "Panels/BehaviorTreePanel.h"
 #include "Panels/Sequencer/SequencerPanel.h"
 #include "Panels/AudioEditorPanel.h"
+#include "Panels/MusicEditorPanel.h"
 #include "Events/Event.h"
 #include "Events/FileDropEvent.h"
 #include "Audio/AudioAsset.h"
@@ -358,6 +359,10 @@ namespace Lunex {
 			const auto path = AssetFiles::CreateAudioAsset(folder);
 			if (auto* editor = AudioEditorPanel::Get()) editor->Open(path);
 		});
+		entry("Music", Icon::AssetAudio, AssetFileTypes::TypeOf("a.lumusic").Color, [folder] {
+			const auto path = MusicEditorPanel::CreateIn(folder);
+			if (!path.empty()) if (auto* editor = MusicEditorPanel::Get()) editor->Open(path);
+		});
 		Separator();
 		if (MenuItem("Open in Explorer")) AssetFiles::ShowInExplorer(folder, false);
 		if (MenuItem("Refresh")) RefreshAllThumbnails();
@@ -426,6 +431,9 @@ namespace Lunex {
 		}
 		else if (ext == ".luaudio" || AudioAsset::IsAudioFile(ext)) {
 			if (auto* editor = AudioEditorPanel::Get()) editor->Open(path);
+		}
+		else if (ext == ".lumusic") {
+			if (auto* editor = MusicEditorPanel::Get()) editor->Open(path);
 		}
 		else if (ext == ".lumat") {
 			if (m_OnMaterialOpen) m_OnMaterialOpen(path);

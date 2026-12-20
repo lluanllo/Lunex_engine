@@ -3,6 +3,9 @@
 #include "Scene/Systems/AudioSystem.h"
 #include "Audio/AudioEngine.h"
 #include "Audio/AudioWwise.h"
+#include "Audio/AudioMusic.h"
+
+#include <cstring>
 
 // Sounds, audio sources, game parameters and the mixer
 
@@ -68,8 +71,8 @@ namespace Lunex::ScriptBindings {
 		services.AudioSourceSetPitch = [](void* handle, float v) { if (auto* c = sourceOf(handle)) c->Pitch = std::max(v, 0.01f); };
 		services.AudioSetParameter = [](const char* name, float v, void* handle) { if (name) AudioEngine::SetParameter(name, v, idOf(handle)); };
 		services.AudioGetParameter = [](const char* name) { return name ? AudioEngine::GetParameter(name) : 0.0f; };
-		services.AudioSetSwitch = [](const char* group, const char* v, void* handle) { if (group && v) Wwise::SetSwitch(group, v, idOf(handle)); };
-		services.AudioSetState = [](const char* group, const char* v) { if (group && v) Wwise::SetState(group, v); };
+		services.AudioSetSwitch = [](const char* group, const char* v, void* handle) { if (group && v) AudioEngine::SetSwitch(group, v, idOf(handle)); };
+		services.AudioSetState = [](const char* group, const char* v) { if (group && v) AudioEngine::SetState(group, v); };
 		services.AudioTrigger = [](const char* name, void* handle) { if (name) Wwise::PostTrigger(name, idOf(handle)); };
 		services.AudioSetBusVolume = [](const char* bus, float db) { if (bus) AudioEngine::SetBusVolume(bus, db); };
 		services.AudioGetBusVolume = [](const char* bus) { return bus ? AudioEngine::GetBusVolume(bus) : 0.0f; };
@@ -77,6 +80,59 @@ namespace Lunex::ScriptBindings {
 		services.AudioSetSnapshot = [](const char* name, float seconds) { AudioEngine::SetSnapshot(name ? name : "", seconds); };
 		services.AudioLoadBank = [](const char* name) { return name && Wwise::LoadBank(name); };
 		services.AudioUnloadBank = [](const char* name) { if (name) Wwise::UnloadBank(name); };
+	}
+
+	// "Lunex.Music" and "Lunex.Audio"
+	void BindMusicService() {
+		static auto copy = [](const std::string& text, char* out, int size) {
+			if (!out || size <= 0) return static_cast<int>(text.size());
+			strncpy_s(out, static_cast<size_t>(size), text.c_str(), _TRUNCATE);
+			return static_cast<int>(text.size());
+		};
+		static MusicService m{};
+		m.Size = sizeof(MusicService);
+		m.Play = [](const char* music, float fadeIn, const char* section) { return music && AudioMusic::Play(AudioAsset::Resolve(music), fadeIn, section ? section : ""); };
+		m.Stop = [](float fade) { AudioMusic::Stop(fade); };
+		m.GoTo = [](const char* section, int sync) { return section && AudioMusic::GoTo(section, sync); };
+		m.Stinger = [](const char* name) { return name && AudioMusic::PlayStinger(name); };
+		m.SetVolume = [](float volume) { AudioMusic::SetVolume(volume); };
+		m.GetStatus = [](char* section, char* next, int size, float* position, int* bar, int* beat, int* loops) {
+			const MusicStatus s = AudioMusic::GetStatus();
+			copy(s.Section, section, size);
+			copy(s.Next, next, size);
+			if (position) *position = static_cast<float>(s.Position);
+			if (bar) *bar = s.Bar;
+			if (beat) *beat = s.Beat;
+			if (loops) *loops = s.Loops;
+			return s.Playing;
+		};
+		RegisterService("Lunex.Music", &m);
+
+		static auto idOf = [](void* handle) -> uint64_t { Entity e = handle ? EntityOf(handle) : Entity{}; return e ? static_cast<uint64_t>(e.GetUUID()) : 0; };
+		static AudioService a{};
+		a.Size = sizeof(AudioService);
+		a.GetState = [](const char* group, char* out, int size) { return copy(group ? AudioEngine::GetState(group) : std::string(), out, size); };
+		a.GetSwitch = [](const char* group, void* entity, char* out, int size) { return copy(group ? AudioEngine::GetSwitch(group, idOf(entity)) : std::string(), out, size); };
+		a.GetParameter = [](const char* name, void* entity) { return name ? AudioEngine::GetParameter(name, idOf(entity)) : 0.0f; };
+		a.GetVoices = [](AudioVoiceDesc* out, int max) {
+			const auto voices = AudioEngine::GetVoices();
+			int n = 0;
+			for (const AudioVoiceInfo& v : voices) {
+				if (v.Preview) continue;
+				if (out && n < max) {
+					AudioVoiceDesc& d = out[n];
+					d = {};
+					d.Voice = v.ID;
+					copy(v.Name, d.Name, sizeof(d.Name));
+					copy(v.Clip, d.Clip, sizeof(d.Clip));
+					copy(v.Bus, d.Bus, sizeof(d.Bus));
+					d.Time = v.Time; d.Duration = v.Duration; d.Volume = v.Volume; d.Pitch = v.Pitch; d.Distance = v.Distance;
+				}
+				n++;
+			}
+			return n;
+		};
+		RegisterService("Lunex.Audio", &a);
 	}
 
 }
