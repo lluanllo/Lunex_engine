@@ -64,28 +64,45 @@ namespace Lunex {
 	}
 
 	void Mesh::SetBoneData(const std::vector<glm::ivec4>& boneIDs, const std::vector<glm::vec4>& boneWeights) {
-		if (boneIDs.size() != m_Vertices.size() || boneWeights.size() != m_Vertices.size()) return;
+		SetBoneData(boneIDs, boneWeights, std::vector<glm::ivec4>(boneIDs.size(), glm::ivec4(0)), std::vector<glm::vec4>(boneWeights.size(), glm::vec4(0.0f)));
+	}
+
+	void Mesh::SetBoneData(const std::vector<glm::ivec4>& boneIDs, const std::vector<glm::vec4>& boneWeights,
+		const std::vector<glm::ivec4>& boneIDs2, const std::vector<glm::vec4>& boneWeights2) {
+		const size_t n = m_Vertices.size();
+		if (boneIDs.size() != n || boneWeights.size() != n || boneIDs2.size() != n || boneWeights2.size() != n) return;
 		m_BoneIDs = boneIDs;
 		m_BoneWeights = boneWeights;
+		m_BoneIDs2 = boneIDs2;
+		m_BoneWeights2 = boneWeights2;
+		m_SkinVersion++;
 
-		struct BoneVertex {
-			glm::ivec4 IDs;
-			glm::vec4 Weights;
-		};
-		std::vector<BoneVertex> data(m_Vertices.size());
-		for (size_t i = 0; i < data.size(); i++) {
-			data[i].IDs = boneIDs[i];
-			data[i].Weights = boneWeights[i];
+		// OpenGL: one bone buffer, influences 0-3 at locations 6 / 7 and 4-7 at 10 / 11
+		struct BoneVertex { glm::ivec4 IDs; glm::vec4 Weights; glm::ivec4 IDs2; glm::vec4 Weights2; };
+		std::vector<BoneVertex> data(n);
+		for (size_t i = 0; i < n; i++) data[i] = { boneIDs[i], boneWeights[i], boneIDs2[i], boneWeights2[i] };
+		if (!m_VertexArray) { m_Skinned = true; return; }
+		if (m_BoneBuffer) {   // new weights (weight paint): same layout, new contents
+			m_BoneBuffer->SetData(data.data(), static_cast<uint32_t>(data.size() * sizeof(BoneVertex)));
+			m_Skinned = true;
+			return;
 		}
-
 		m_BoneBuffer = VertexBuffer::Create(reinterpret_cast<float*>(data.data()),
 			static_cast<uint32_t>(data.size() * sizeof(BoneVertex)));
 		m_BoneBuffer->SetLayout({
 			BufferElement(ShaderDataType::Int4, "a_BoneIDs").At(6),
-			{ ShaderDataType::Float4, "a_BoneWeights" }
+			{ ShaderDataType::Float4, "a_BoneWeights" },
+			BufferElement(ShaderDataType::Int4, "a_BoneIDs2").At(10),
+			{ ShaderDataType::Float4, "a_BoneWeights2" }
 		});
 		m_VertexArray->AddVertexBuffer(m_BoneBuffer);
 		m_Skinned = true;
+	}
+
+	int Mesh::GetInfluence(size_t vertex, int slot, float& weight) const {
+		if (slot < 4) { weight = m_BoneWeights[vertex][slot]; return m_BoneIDs[vertex][slot]; }
+		weight = m_BoneWeights2[vertex][slot - 4];
+		return m_BoneIDs2[vertex][slot - 4];
 	}
 
 	void Mesh::UpdateVertices(std::vector<Vertex>&& vertices) {

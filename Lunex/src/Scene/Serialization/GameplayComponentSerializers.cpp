@@ -255,6 +255,43 @@ namespace Lunex::ComponentSerializers::Entries {
 			});
 	}
 
+	ComponentSerializer SkinWeights() {
+		return ComponentSerializer::For<SkinWeightsComponent>("SkinWeightsComponent",
+			[](YAML::Emitter& out, const SkinWeightsComponent& c) {
+				out << YAML::Key << "Groups" << YAML::Value << YAML::Flow << c.Weights.Groups;
+				std::vector<int> locked;
+				for (size_t g = 0; g < c.Locked.size() && g < c.Weights.Groups.size(); g++) if (c.Locked[g]) locked.push_back(static_cast<int>(g));
+				if (!locked.empty()) out << YAML::Key << "Locked" << YAML::Value << YAML::Flow << locked;
+				// Vertex count of each submesh: the weights fit only a model with the same ones
+				std::vector<size_t> vertices;
+				for (const auto& mesh : c.Weights.Meshes) vertices.push_back(mesh.size());
+				out << YAML::Key << "Vertices" << YAML::Value << YAML::Flow << vertices;
+				out << YAML::Key << "Weights" << YAML::Value << c.Encoded();
+			},
+			[](const YAML::Node& node, Entity entity) {
+				constexpr const char* kName = "SkinWeightsComponent";
+				auto& c = entity.AddOrReplaceComponent<SkinWeightsComponent>();
+				c.Weights = {};
+				c.Locked.clear();
+				if (node["Groups"] && node["Groups"].IsSequence())
+					for (const auto& g : node["Groups"]) c.Weights.Groups.push_back(g.as<std::string>(""));
+				c.Locked.assign(c.Weights.Groups.size(), 0);
+				if (node["Locked"] && node["Locked"].IsSequence())
+					for (const auto& g : node["Locked"]) {
+						const int index = g.as<int>(-1);
+						if (index >= 0 && index < static_cast<int>(c.Locked.size())) c.Locked[static_cast<size_t>(index)] = 1;
+					}
+				std::string text;
+				Read(node, "Weights", text, kName);
+				if (!text.empty() && !c.Weights.DecodeWeights(text)) {
+					LNX_LOG_WARN("SkinWeightsComponent of '{0}': the weights could not be read; the model's own are used", entity.GetName());
+					c.Weights = {};
+					c.Locked.clear();
+				}
+				c.Changed();
+			});
+	}
+
 	ComponentSerializer UIElement() {
 		return ComponentSerializer::For<UIElementComponent>("UIElementComponent",
 			[](YAML::Emitter& out, const UIElementComponent& c) {

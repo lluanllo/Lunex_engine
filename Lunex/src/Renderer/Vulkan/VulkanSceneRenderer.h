@@ -72,6 +72,11 @@ namespace Lunex {
 		glm::ivec4 PickRect{ 0 };
 		// Wires of the meshes: 0 none, 1 over the image, 2 only the wires (see-through, nothing rendered)
 		uint32_t Wireframe = 0;
+		// Weight paint: this entity is drawn with the weights of one bone (its palette index),
+		// Blender's weight ramp; -1 = none. WeightZeroBlack: vertices without it in black
+		int WeightEntity = -1;
+		int WeightBone = -1;
+		bool WeightZeroBlack = false;
 	};
 
 	// Renderer2D batch captured under Vulkan (vertices in world space, drawn by the next Render)

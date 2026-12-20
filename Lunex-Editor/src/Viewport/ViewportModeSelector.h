@@ -3,7 +3,7 @@
 /**
  * @file ViewportModeSelector.h
  * @brief Top-left corner of the viewport, like Blender's 3D view header: the interaction mode
- * (Object / Sculpt / Pose) and, in Sculpt mode, a row below with the settings of the brush in use
+ * (Object / Sculpt / Pose / Weight Paint) and, in Sculpt mode, a row below with the settings of the brush in use
  * (radius, strength, falloff, spacing and its own). The brushes are on the left (SculptToolbar),
  * their texture at the bottom (SculptTextureBar).
  */
@@ -27,9 +27,12 @@ namespace Lunex {
 	private:
 		void DrawBrushSettings(SculptSession& session);
 		void DrawPoseInfo(Entity active);
+		void DrawWeightHeader();
+		void DrawWeightSettings();
 
 		bool m_Over = false;
 		float m_Bottom = 0.0f;
+		float m_WrapX = 1e9f;   // where the settings rows wrap
 	};
 
 }

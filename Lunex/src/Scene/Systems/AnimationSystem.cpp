@@ -14,6 +14,7 @@
 #include "AnimatorClips.h"
 #include "Assets/Animation/AnimGraphAsset.h"
 #include "Assets/Animation/ActionAsset.h"
+#include "Animation/Skin/SkinBinding.h"
 
 namespace Lunex {
 
@@ -160,6 +161,30 @@ namespace Lunex {
 		m_Frame++;
 
 		const bool runtime = (mode == SceneMode::Play || mode == SceneMode::Simulate || mode == SceneMode::Paused);   // paused: ts is 0
+
+		// Vertex groups into the meshes: after painting, undo, loading, or a model that was reloaded
+		auto skins = m_Context->Registry->view<MeshComponent, SkinWeightsComponent>();
+		for (auto e : skins) {
+			auto& mesh = skins.get<MeshComponent>(e);
+			auto& skin = skins.get<SkinWeightsComponent>(e);
+			if (!mesh.MeshModel || !mesh.MeshModel->IsSkinned()) continue;
+			if (skin.Weights.Groups.empty() && skin.Weights.Meshes.empty()) {
+				// New: starts as the model's own weights (already in the meshes)
+				skin.Weights = Anim::ReadSkinWeights(*mesh.MeshModel);
+				skin.Locked.assign(skin.Weights.Groups.size(), 0);
+				skin.Changed();
+				skin.AppliedModel = mesh.MeshModel.get();
+				skin.AppliedRevision = skin.Revision;
+				continue;
+			}
+			if (skin.AppliedModel == mesh.MeshModel.get() && skin.AppliedRevision == skin.Revision) continue;
+			skin.Errors.clear();
+			if (!Anim::ApplySkinWeights(*mesh.MeshModel, skin.Weights, &skin.Errors))
+				for (const auto& error : skin.Errors) LNX_LOG_WARN("Skin weights of '{0}': {1}", Entity{ e, m_Context->OwningScene }.GetName(), error);
+			skin.AppliedModel = mesh.MeshModel.get();
+			skin.AppliedRevision = skin.Revision;
+		}
+
 		auto view = m_Context->Registry->view<MeshComponent, AnimatorComponent>();
 
 		for (auto e : view) {

@@ -82,12 +82,21 @@ namespace Lunex {
 		uint64_t GetVertexVersion() const { return m_VertexVersion; }
 		uint64_t GetIndexVersion() const { return m_IndexVersion; }
 
-		// Skinning data (second vertex buffer, attribute locations 6 = bone ids, 7 = weights)
+		// Skinning data: up to 8 influences per vertex (second vertex buffer; influences 0-3 at
+		// attribute locations 6 = bone ids / 7 = weights, influences 4-7 at 10 / 11)
 		void SetBoneData(const std::vector<glm::ivec4>& boneIDs, const std::vector<glm::vec4>& boneWeights);
+		void SetBoneData(const std::vector<glm::ivec4>& boneIDs, const std::vector<glm::vec4>& boneWeights,
+			const std::vector<glm::ivec4>& boneIDs2, const std::vector<glm::vec4>& boneWeights2);
 		bool IsSkinned() const { return m_Skinned; }
 		// CPU copy of the skinning data (backends that upload their own buffers, e.g. Vulkan)
 		const std::vector<glm::ivec4>& GetBoneIDs() const { return m_BoneIDs; }
 		const std::vector<glm::vec4>& GetBoneWeights() const { return m_BoneWeights; }
+		const std::vector<glm::ivec4>& GetBoneIDs2() const { return m_BoneIDs2; }
+		const std::vector<glm::vec4>& GetBoneWeights2() const { return m_BoneWeights2; }
+		// Influence `slot` (0-7) of a vertex: its bone index, and its weight in `weight`
+		int GetInfluence(size_t vertex, int slot, float& weight) const;
+		// Bumped whenever the skinning data changes (weight paint): GPU copies upload it again
+		uint64_t GetSkinVersion() const { return m_SkinVersion; }
 
 		// Transforms a local AABB by a matrix, returning the enclosing world AABB (Arvo's method)
 		static void TransformAABB(const glm::mat4& m, const glm::vec3& localMin, const glm::vec3& localMax,
@@ -111,6 +120,9 @@ namespace Lunex {
 		Ref<VertexBuffer> m_BoneBuffer;
 		std::vector<glm::ivec4> m_BoneIDs;
 		std::vector<glm::vec4> m_BoneWeights;
+		std::vector<glm::ivec4> m_BoneIDs2;
+		std::vector<glm::vec4> m_BoneWeights2;
+		uint64_t m_SkinVersion = 0;
 		bool m_Skinned = false;
 		bool m_Dynamic = false;
 		uint64_t m_VertexVersion = 1, m_IndexVersion = 1;

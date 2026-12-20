@@ -20,6 +20,7 @@
 #include "../Editor/Entities/EntityOperations.h"
 #include "../Editor/Sculpt/SculptSession.h"
 #include "../Editor/Pose/PoseSession.h"
+#include "../Editor/WeightPaint/WeightPaintSession.h"
 #include "../Viewport/CameraPreviewOverlay.h"
 #include "../UI/UICore.h"
 #include "../UI/UIComponents.h"
@@ -77,8 +78,8 @@ namespace Lunex {
 			m_GameUI.Draw(m_Scene.get(), m_Selection, rect, sceneState, m_ViewportHovered);
 			DrawTransformTools(gizmoOperation, sceneState);
 
-			// Object / Sculpt / Pose mode; in Sculpt mode the left button sculpts the active terrain,
-			// in Pose mode it picks and poses bones
+			// Object / Sculpt / Pose / Weight Paint mode; in Sculpt mode the left button sculpts the active terrain,
+			// in Pose mode it picks and poses bones, in Weight Paint it paints the active vertex group
 			SculptSession& sculpt = SculptSession::Get();
 			sculpt.Validate(editing, m_Selection.GetActive());
 			// Ctrl+Tab: in and out of Pose mode (Blender)
@@ -99,6 +100,12 @@ namespace Lunex {
 			if (sculpt.IsSculpting() && m_Scene)
 				m_Sculpt.Update(*m_Scene, m_Selection.GetActive(), sculpt, m_Projection, m_ViewportHovered && !modalThisFrame && !IsOverUI());
 			else m_Sculpt.Cancel();
+			if (sculpt.IsWeightPainting()) {
+				WeightPaintSession& weights = WeightPaintSession::Get();
+				weights.Update();
+				m_WeightPaint.Update(weights, m_Projection, m_ViewportHovered && !modalThisFrame && !IsOverUI());
+			}
+			else m_WeightPaint.Cancel(WeightPaintSession::Get());
 
 			m_NavigationGizmo.SetLabelTop(m_ModeSelector.GetBottom());
 			if (editing && m_Settings.ShowGizmos) m_NavigationGizmo.Draw(editorCamera, rect, m_ViewportHovered);
@@ -143,7 +150,7 @@ namespace Lunex {
 	// ============================================================================
 
 	bool ViewportPanel::IsTransforming() const {
-		return m_Modal.IsActive() || m_Gizmo.IsDragging() || m_BoxSelection.IsDragging() || m_Sculpt.IsStroking() || m_PoseTool.IsBusy();
+		return m_Modal.IsActive() || m_Gizmo.IsDragging() || m_BoxSelection.IsDragging() || m_Sculpt.IsStroking() || m_PoseTool.IsBusy() || m_WeightPaint.IsStroking();
 	}
 
 	bool ViewportPanel::IsOverUI() const {

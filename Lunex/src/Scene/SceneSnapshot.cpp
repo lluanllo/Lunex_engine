@@ -141,6 +141,15 @@ namespace Lunex {
 						return;
 					}
 				}
+				// The painted vertex group is editor state too
+				if constexpr (std::is_same_v<C, SkinWeightsComponent>) {
+					if (dst.HasComponent<C>()) {
+						const int active = dst.GetComponent<C>().ActiveGroup;
+						auto& now = dst.AddOrReplaceComponent<C>(src.GetComponent<C>());
+						now.ActiveGroup = std::clamp(active, 0, std::max(0, static_cast<int>(now.Weights.Groups.size()) - 1));
+						return;
+					}
+				}
 				dst.AddOrReplaceComponent<C>(src.GetComponent<C>());
 			}(), ...);
 		}

@@ -3,11 +3,14 @@
 
 #include "Editor/Pose/PoseSession.h"
 #include "Editor/Sculpt/SculptSession.h"
+#include "Editor/WeightPaint/WeightPaintSession.h"
 #include "Scene/Components.h"
 
 #include <imgui.h>
 
 #include <algorithm>
+#include <cctype>
+#include <string>
 
 namespace Lunex {
 
@@ -25,6 +28,7 @@ namespace Lunex {
 			{ "Object Mode", "", "", IM_COL32(240, 150, 60, 255) },
 			{ "Sculpt Mode", "", "Select a terrain to sculpt it", IM_COL32(235, 110, 170, 255) },
 			{ "Pose Mode", "Ctrl+Tab", "Select a rigged model with an Animator to pose it", IM_COL32(80, 160, 255, 255) },
+			{ "Weight Paint", "", "Select a skinned model to paint its weights", IM_COL32(120, 210, 90, 255) },
 		};
 		static_assert(sizeof(kModes) / sizeof(kModes[0]) == static_cast<size_t>(InteractionMode::Count));
 
@@ -74,6 +78,22 @@ namespace Lunex {
 						dl->AddCircleFilled(ImVec2(p.x + sx * k * 0.9f, p.y + sx * k * 0.35f), k, line, 10);
 						dl->AddCircleFilled(ImVec2(p.x - sx * k * 0.35f, p.y - sx * k * 0.9f), k, line, 10);
 					}
+					break;
+				}
+				case InteractionMode::WeightPaint: {   // a drop with the weight colors, blue to red
+					const float r = s * 0.36f;
+					const ImVec2 b(c.x, c.y + s * 0.12f);
+					const ImU32 ramp[4] = { IM_COL32(40, 70, 230, 255), IM_COL32(40, 200, 90, 255), IM_COL32(240, 220, 40, 255), IM_COL32(235, 60, 40, 255) };
+					if (dim) dl->AddCircleFilled(b, r, fill, 20);
+					else for (int k = 0; k < 4; k++) {
+						const float y0 = b.y + r - (k + 1) * r * 0.5f, y1 = b.y + r - k * r * 0.5f;
+						dl->PushClipRect(ImVec2(b.x - r - 1.0f, y0), ImVec2(b.x + r + 1.0f, y1), true);
+						dl->AddCircleFilled(b, r, ramp[k], 20);
+						dl->PopClipRect();
+					}
+					dl->AddTriangleFilled(ImVec2(b.x - r * 0.72f, b.y - r * 0.7f), ImVec2(b.x + r * 0.72f, b.y - r * 0.7f), ImVec2(b.x, b.y - r * 1.75f),
+						dim ? fill : ramp[3]);
+					dl->AddCircle(b, r, line, 20, 1.3f);
 					break;
 				}
 				default: break;
@@ -131,6 +151,7 @@ namespace Lunex {
 	void ViewportModeSelector::Draw(SculptSession& session, Entity active, const ViewportRect& viewport, bool enabled) {
 		m_Over = false;
 		if (viewport.Size().x < 300.0f || viewport.Size().y < 120.0f) return;
+		m_WrapX = viewport.Max.x - 150.0f;   // the navigation gizmo is on the right
 
 		ImDrawList* draw = ImGui::GetWindowDrawList();
 		draw->ChannelsSplit(2);
@@ -142,7 +163,7 @@ namespace Lunex {
 		// Row 1: the mode, and what it works on
 		const InteractionMode mode = session.GetMode();
 		if (ModeButton(mode, enabled)) ImGui::OpenPopup("Mode");
-		Tip("Interaction mode: Object, Sculpt (terrains) or Pose (rigged models)");
+		Tip("Interaction mode: Object, Sculpt (terrains), Pose (rigged models) or Weight Paint (skinned models)");
 		ImVec2 end = ImGui::GetItemRectMax();
 
 		ImGui::BeginDisabled(!enabled);
@@ -153,14 +174,21 @@ namespace Lunex {
 			ImGui::TextUnformatted(Terrain::Brushes::Info(session.GetBrushType()).Name);
 			end.x = std::max(end.x, ImGui::GetItemRectMax().x);
 		}
+		else if (session.IsWeightPainting()) {
+			ImGui::SameLine(0.0f, 10.0f);
+			ImGui::SetCursorPosY(ImGui::GetCursorPosY() + 2.0f);
+			DrawWeightHeader();
+			end.x = std::max(end.x, ImGui::GetItemRectMax().x);
+		}
 
 		// Row 2: the settings of the brush (Sculpt, like Blender's tool header) or what is posed (Pose)
 		ImVec2 settingsMin(0.0f, 0.0f), settingsMax(0.0f, 0.0f);
-		if (session.IsSculpting() || session.IsPosing()) {
+		if (session.IsSculpting() || session.IsPosing() || session.IsWeightPainting()) {
 			settingsMin = ImVec2(origin.x, end.y + kPadding + 6.0f);
 			ImGui::SetCursorScreenPos(ImVec2(settingsMin.x + kPadding, settingsMin.y + kPadding));
 			ImGui::BeginGroup();
 			if (session.IsSculpting()) DrawBrushSettings(session);
+			else if (session.IsWeightPainting()) DrawWeightSettings();
 			else DrawPoseInfo(active);
 			ImGui::EndGroup();
 			settingsMax = ImVec2(ImGui::GetItemRectMax().x + kPadding, ImGui::GetItemRectMax().y + kPadding);
@@ -261,6 +289,97 @@ namespace Lunex {
 				break;
 			default:
 				break;
+		}
+	}
+
+
+	// Row 1 in Weight Paint: the tool in use
+	void ViewportModeSelector::DrawWeightHeader() {
+		static const char* kTools[] = { "Draw", "Blur", "Average", "Smear", "Gradient", "Sample" };
+		ImGui::AlignTextToFramePadding();
+		ImGui::TextUnformatted(kTools[static_cast<int>(WeightPaintSession::Get().GetTool())]);
+	}
+
+	// Row 2 in Weight Paint: Blender's tool header (weight, radius, strength, blend, falloff, options)
+	void ViewportModeSelector::DrawWeightSettings() {
+		WeightPaintSession& wp = WeightPaintSession::Get();
+		WeightBrush& brush = wp.Brush();
+		// On the same line while it fits left of the navigation gizmo, else on the next one
+		const float wrapX = m_WrapX;
+		auto place = [wrapX](float width) {
+			ImGui::SameLine(0.0f, 8.0f);
+			if (ImGui::GetCursorScreenPos().x + width > wrapX) ImGui::NewLine();
+		};
+		auto next = [&](float width) { place(width); ImGui::SetNextItemWidth(width); };
+		const WeightTool tool = wp.GetTool();
+
+		// The group painted (the bone it follows)
+		ImGui::SetNextItemWidth(200.0f);
+		const int active = wp.GetActiveGroup();
+		const std::string current = active >= 0 ? wp.GroupName(active) : std::string("(no groups)");
+		if (ImGui::BeginCombo("##WeightGroup", current.c_str(), ImGuiComboFlags_HeightLarge)) {
+			static char filter[64] = "";
+			ImGui::SetNextItemWidth(-1.0f);
+			if (ImGui::IsWindowAppearing()) { filter[0] = 0; ImGui::SetKeyboardFocusHere(); }
+			ImGui::InputTextWithHint("##GroupFilter", "Search groups", filter, sizeof(filter));
+			std::string lower(filter);
+			std::transform(lower.begin(), lower.end(), lower.begin(), [](unsigned char ch) { return static_cast<char>(std::tolower(ch)); });
+			for (int g = 0; g < wp.GroupCount(); g++) {
+				std::string name = wp.GroupName(g), key = name;
+				std::transform(key.begin(), key.end(), key.begin(), [](unsigned char ch) { return static_cast<char>(std::tolower(ch)); });
+				if (!lower.empty() && key.find(lower) == std::string::npos) continue;
+				if (ImGui::Selectable((name + "##" + std::to_string(g)).c_str(), g == active)) wp.SetActiveGroup(g);
+			}
+			ImGui::EndCombo();
+		}
+		Tip("Vertex group painted (Ctrl+click a bone in the viewport to pick its group)");
+		next(110.0f);
+		ImGui::SliderFloat("##Weight", &brush.Weight, 0.0f, 1.0f, "Weight %.3f");
+		Tip("Weight the brush paints (Draw, Gradient). Sample tool: click to take it from the mesh");
+		next(100.0f);
+		ImGui::DragFloat("##WRadius", &brush.Radius, 0.5f, 2.0f, 1000.0f, "Radius %.0f px");
+		Tip("Radius in pixels ([ and ])");
+		next(120.0f);
+		ImGui::SliderFloat("##WStrength", &brush.Strength, 0.0f, 1.0f, "Strength %.2f");
+		Tip("Strength (Shift+[ and ])");
+		if (tool == WeightTool::Draw || tool == WeightTool::Gradient) {
+			static const char* kBlends[] = { "Mix", "Add", "Subtract", "Lighten", "Darken", "Multiply" };
+			next(95.0f);
+			int blend = static_cast<int>(brush.Blend);
+			if (ImGui::Combo("##WBlend", &blend, kBlends, IM_ARRAYSIZE(kBlends))) brush.Blend = static_cast<WeightBlend>(blend);
+			Tip("How the weight is put on: Ctrl while painting subtracts");
+		}
+		if (tool != WeightTool::Gradient && tool != WeightTool::Sample) {
+			static const char* kFalloffs[] = { "Smooth", "Sphere", "Linear", "Sharp", "Constant" };
+			next(95.0f);
+			int falloff = static_cast<int>(brush.Falloff);
+			if (ImGui::Combo("##WFalloff", &falloff, kFalloffs, IM_ARRAYSIZE(kFalloffs))) brush.Falloff = static_cast<WeightFalloff>(falloff);
+			Tip("How the effect fades towards the edge of the brush");
+		}
+		if (tool == WeightTool::Gradient) {
+			place(70.0f);
+			ImGui::Checkbox("Radial", &brush.RadialGradient);
+			Tip("From the start point outwards (else along the line)");
+		}
+		place(125.0f);
+		ImGui::Checkbox("Auto Normalize", &wp.AutoNormalize);
+		Tip("Every vertex keeps its weights adding up to 1 (locked groups stay as they are)");
+		place(85.0f);
+		ImGui::Checkbox("X Mirror", &wp.MirrorX);
+		Tip("Paints the other side too: the mirrored vertex, in the group of the other side (Left/Right, .L/.R...)");
+		place(50.0f);
+		if (ImGui::Button("More")) ImGui::OpenPopup("WeightMore");
+		if (ImGui::BeginPopup("WeightMore")) {
+			ImGui::Checkbox("Front Faces Only", &brush.FrontFacesOnly);
+			ImGui::Checkbox("Projected Falloff", &brush.Projected);
+			Tip("Falloff by distance on the screen (else a sphere around the point under the mouse)");
+			ImGui::Checkbox("Accumulate", &brush.Accumulate);
+			Tip("Dabs of one stroke build up (else a stroke stops at what one dab gives)");
+			ImGui::Checkbox("Zero Weights Black", &wp.ShowZeroBlack);
+			Tip("Vertices out of the group in black");
+			ImGui::SetNextItemWidth(140.0f);
+			ImGui::SliderFloat("Spacing", &brush.Spacing, 0.02f, 1.0f, "%.2f");
+			ImGui::EndPopup();
 		}
 	}
 

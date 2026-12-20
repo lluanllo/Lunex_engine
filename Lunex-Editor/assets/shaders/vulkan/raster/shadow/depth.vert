@@ -5,16 +5,12 @@
 #include "../lib/common.glsl"
 
 layout(location = 0) in vec3 aPos;
-#ifdef SKINNED
-layout(location = 6) in ivec4 aBones;
-layout(location = 7) in vec4 aWeights;
-#endif
+#include "../lib/skin.glsl"
 void main() {
 	mat4 model = P.Model;
 #ifdef SKINNED
-	mat4 skin = aWeights.x * B[P.BoneOffset + aBones.x] + aWeights.y * B[P.BoneOffset + aBones.y] +
-	            aWeights.z * B[P.BoneOffset + aBones.z] + aWeights.w * B[P.BoneOffset + aBones.w];
-	if (aWeights.x + aWeights.y + aWeights.z + aWeights.w > 0.0) model = model * skin;
+	mat4 skin = SkinMatrix(P.BoneOffset);
+	if (SkinWeightTotal() > 0.0) model = model * skin;
 #endif
 #ifdef MASK
 	gl_Position = F.ViewProj * (model * vec4(aPos, 1.0));

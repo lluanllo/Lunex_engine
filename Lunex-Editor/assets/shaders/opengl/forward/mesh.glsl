@@ -10,6 +10,8 @@ layout(location = 4) in vec3 a_Bitangent;
 layout(location = 5) in int a_EntityID;
 layout(location = 6) in ivec4 a_BoneIDs;
 layout(location = 7) in vec4  a_BoneWeights;
+layout(location = 10) in ivec4 a_BoneIDs2;   // influences 4-7
+layout(location = 11) in vec4  a_BoneWeights2;
 layout(location = 8) in vec2 a_TexCoords1;   // second UV set
 layout(location = 9) in vec4 a_Color;        // vertex color
 
@@ -36,10 +38,11 @@ layout(std140, binding = 1) uniform Transform {
 
 mat4 GetSkinMatrix() {
 	if (u_Skinned == 0) return mat4(1.0);
-	return a_BoneWeights.x * u_Bones[a_BoneIDs.x] +
-	       a_BoneWeights.y * u_Bones[a_BoneIDs.y] +
-	       a_BoneWeights.z * u_Bones[a_BoneIDs.z] +
-	       a_BoneWeights.w * u_Bones[a_BoneIDs.w];
+	if (dot(a_BoneWeights, vec4(1.0)) + dot(a_BoneWeights2, vec4(1.0)) <= 0.0) return mat4(1.0);   // unweighted: rigid
+	return a_BoneWeights.x * u_Bones[a_BoneIDs.x] + a_BoneWeights.y * u_Bones[a_BoneIDs.y] +
+	       a_BoneWeights.z * u_Bones[a_BoneIDs.z] + a_BoneWeights.w * u_Bones[a_BoneIDs.w] +
+	       a_BoneWeights2.x * u_Bones[a_BoneIDs2.x] + a_BoneWeights2.y * u_Bones[a_BoneIDs2.y] +
+	       a_BoneWeights2.z * u_Bones[a_BoneIDs2.z] + a_BoneWeights2.w * u_Bones[a_BoneIDs2.w];
 }
 
 struct VertexOutput {
@@ -78,8 +81,10 @@ void main() {
 	v_DebugWeight = -1.0;
 	if (u_DebugBone >= 0) {
 		v_DebugWeight = 0.0;
-		for (int k = 0; k < 4; k++)
+		for (int k = 0; k < 4; k++) {
 			if (a_BoneIDs[k] == u_DebugBone) v_DebugWeight += a_BoneWeights[k];
+			if (a_BoneIDs2[k] == u_DebugBone) v_DebugWeight += a_BoneWeights2[k];
+		}
 	}
 	
 	vec4 clipPos = u_ViewProjection * worldPos;

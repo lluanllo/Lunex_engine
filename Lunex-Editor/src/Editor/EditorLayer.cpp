@@ -1,5 +1,6 @@
 ﻿#include "EditorLayer.h"
 
+#include "Editor/WeightPaint/WeightPaintSession.h"
 #include "Editor/Commands/EditorActions.h"
 #include "Editor/Commands/EditorConsoleCommands.h"
 #include "Editor/Undo/UndoDocuments.h"
@@ -485,6 +486,9 @@ namespace Lunex {
 			// Floating over the viewport: the pivot / orientation buttons, or the brushes in Sculpt mode
 			if (SculptSession::Get().IsSculpting())
 				m_SculptToolbar.OnImGuiRender(SculptSession::Get(), m_ViewportPanel.GetViewportBounds()[0], m_ViewportSize, m_Scenes.IsEditing());
+			else if (SculptSession::Get().IsWeightPainting())
+				m_WeightPaintToolbar.OnImGuiRender(WeightPaintSession::Get(), m_ViewportPanel.GetViewportBounds()[0], m_ViewportSize,
+					m_ViewportPanel.GetModeHeaderBottom(), m_Scenes.IsEditing());
 			else m_GizmoSettingsPanel.OnImGuiRender(m_ViewportPanel.GetViewportBounds()[0], m_ViewportSize,
 				m_Scenes.IsEditing() && m_Scenes.Active(), SculptSession::Get().IsPosing() ? 96.0f : 60.0f);
 		}

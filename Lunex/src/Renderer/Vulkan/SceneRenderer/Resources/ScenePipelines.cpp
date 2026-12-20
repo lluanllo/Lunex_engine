@@ -136,6 +136,8 @@ namespace Lunex::VulkanScene {
 		VkShaderModule wireFS = wires ? CompileModule(RasterShaderSource("editor/wire.frag"), FS, "wire.frag") : VK_NULL_HANDLE;
 		VkShaderModule localVS = CompileModule(depthVS, VS, "shadow_local.vert", { "LOCAL" });
 		VkShaderModule localSkinVS = CompileModule(depthVS, VS, "shadow_local_skinned.vert", { "SKINNED", "LOCAL" });
+		VkShaderModule weightVS = CompileModule(RasterShaderSource("editor/weights.vert"), VS, "weights_skinned.vert", { "SKINNED" });
+		VkShaderModule weightFS = CompileModule(RasterShaderSource("editor/weights.frag"), FS, "weights.frag");
 		const char* kinds2D[kKinds2D] = { "quad", "circle", "line", "text" };
 		for (int i = 0; i < kKinds2D * 2; i++) {
 			const std::string file = std::string("2d/") + kinds2D[i / 2] + (i % 2 ? ".frag" : ".vert");
@@ -206,7 +208,20 @@ namespace Lunex::VulkanScene {
 			local.VS = s ? localSkinVS : localVS;
 			(s ? ShadowLocalSkinnedPipe : ShadowLocalPipe) = CreatePipeline(local);
 		}
-		for (VkShaderModule m : { meshFS, skyFS, lightingFS, gridFS, shadowVS, shadowSkinVS, outlineFS, maskVS, maskSkinVS, maskFS, wireFS, localVS, localSkinVS })
+		// Weight paint view: over the image, depth tested against the scene and pulled forward
+		if (weightVS && weightFS) {
+			PipelineDesc w = LDRPass(weightVS, weightFS);
+			w.Input = VertexInput::MeshSkinned;
+			w.DepthTest = true;
+			w.DepthWrite = true;
+			w.DepthCompare = VK_COMPARE_OP_LESS_OR_EQUAL;
+			w.DepthBias = true;
+			w.DepthBiasSign = -1.0f;
+			w.ClipControl = true;
+			w.WriteEntity = true;
+			WeightPipe = CreatePipeline(w);
+		}
+		for (VkShaderModule m : { meshFS, skyFS, lightingFS, gridFS, shadowVS, shadowSkinVS, outlineFS, maskVS, maskSkinVS, maskFS, wireFS, localVS, localSkinVS, weightVS, weightFS })
 			DestroyModule(m);
 		return true;
 	}

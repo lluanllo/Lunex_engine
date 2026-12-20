@@ -2,7 +2,7 @@
 
 /**
  * @file SculptSession.h
- * @brief The interaction mode of the viewport (Blender's Object / Sculpt / Pose Mode) and the sculpt
+ * @brief The interaction mode of the viewport (Blender's Object / Sculpt / Pose / Weight Paint Mode) and the sculpt
  * brushes: the one in use and the settings of each (every brush keeps its own radius, strength,
  * falloff, texture...). Shared by the viewport (mode selector and brush settings, brush toolbar,
  * texture bar, brush cursor) and the terrain inspector.
@@ -15,7 +15,7 @@
 
 namespace Lunex {
 
-	enum class InteractionMode { Object = 0, Sculpt, Pose, Count };
+	enum class InteractionMode { Object = 0, Sculpt, Pose, WeightPaint, Count };
 
 	class SculptSession {
 	public:
@@ -24,7 +24,9 @@ namespace Lunex {
 		InteractionMode GetMode() const { return m_Mode; }
 		bool IsSculpting() const { return m_Mode == InteractionMode::Sculpt; }
 		bool IsPosing() const { return m_Mode == InteractionMode::Pose; }
-		// Sculpt only on a terrain, Pose only on a skinned model with an Animator (else it stays in Object mode)
+		bool IsWeightPainting() const { return m_Mode == InteractionMode::WeightPaint; }
+		// Sculpt only on a terrain, Pose only on a skinned model with an Animator, Weight Paint on a skinned
+		// model (else it stays in Object mode)
 		void SetMode(InteractionMode mode, Entity active);
 		// The mode holds while the scene is edited and the active entity can still be sculpted / posed
 		void Validate(bool editing, Entity active);

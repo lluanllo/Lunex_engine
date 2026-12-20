@@ -22,7 +22,7 @@
 namespace Lunex {
 
 	// Maximum bones influencing a single vertex (matches ivec4/vec4 vertex attributes)
-	constexpr int MAX_BONE_INFLUENCES = 4;
+	constexpr int MAX_BONE_INFLUENCES = 8;   // per vertex (two ivec4 / vec4 sets on the GPU)
 	// Upper bound on bones per skeleton (SSBO is sized per draw, this is a sanity limit)
 	constexpr int MAX_BONES = 512;
 

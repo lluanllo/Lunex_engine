@@ -44,6 +44,7 @@ namespace Lunex {
 	void Model::LoadModel(const std::string& path, const ModelImportOptions& options)
 	{
 		Assimp::Importer importer;
+		importer.SetPropertyInteger("PP_LBW_MAX_WEIGHTS", MAX_BONE_INFLUENCES);
 
 		std::string ext = std::filesystem::path(path).extension().string();
 		std::transform(ext.begin(), ext.end(), ext.begin(), ::tolower);
@@ -53,7 +54,7 @@ namespace Lunex {
 		unsigned int flags =
 			aiProcess_Triangulate |
 			aiProcess_JoinIdenticalVertices |
-			aiProcess_LimitBoneWeights;   // at most 4 bone influences per vertex
+			aiProcess_LimitBoneWeights;   // at most 8 bone influences per vertex (AI_CONFIG_PP_LBW_MAX_WEIGHTS below)
 		if (options.GenerateNormals) flags |= aiProcess_GenSmoothNormals;
 		if (options.GenerateTangents) flags |= aiProcess_CalcTangentSpace;
 		if (options.Optimize) flags |= aiProcess_OptimizeMeshes | aiProcess_ImproveCacheLocality;
@@ -590,39 +591,44 @@ namespace Lunex {
 
 		Ref<Mesh> result = CreateRef<Mesh>(vertices, indices, textures);
 
-		// Skinning weights: keep the 4 strongest influences per vertex, normalized
+		// Skinning weights: the 8 strongest influences per vertex, normalized
 		if (mesh->HasBones() && m_Skeleton) {
-			std::vector<glm::ivec4> boneIDs(vertices.size(), glm::ivec4(0));
-			std::vector<glm::vec4> boneWeights(vertices.size(), glm::vec4(0.0f));
+			struct Slots { int IDs[MAX_BONE_INFLUENCES] = {}; float W[MAX_BONE_INFLUENCES] = {}; };
+			std::vector<Slots> slots(vertices.size());
 
 			for (uint32_t b = 0; b < mesh->mNumBones; b++) {
 				const aiBone* bone = mesh->mBones[b];
 				auto it = m_Skeleton->BoneIndexByName.find(bone->mName.C_Str());
 				if (it == m_Skeleton->BoneIndexByName.end() || it->second >= MAX_BONES) continue;
-				int boneIndex = it->second;
+				const int boneIndex = it->second;
 
 				for (uint32_t w = 0; w < bone->mNumWeights; w++) {
-					uint32_t v = bone->mWeights[w].mVertexId;
-					float weight = bone->mWeights[w].mWeight;
+					const uint32_t v = bone->mWeights[w].mVertexId;
+					const float weight = bone->mWeights[w].mWeight;
 					if (v >= vertices.size() || weight <= 0.0f) continue;
-
 					// replace the weakest slot if this influence is stronger
+					Slots& sv = slots[v];
 					int slot = 0;
 					for (int s = 1; s < MAX_BONE_INFLUENCES; s++)
-						if (boneWeights[v][s] < boneWeights[v][slot]) slot = s;
-					if (weight > boneWeights[v][slot]) {
-						boneWeights[v][slot] = weight;
-						boneIDs[v][slot] = boneIndex;
-					}
+						if (sv.W[s] < sv.W[slot]) slot = s;
+					if (weight > sv.W[slot]) { sv.W[slot] = weight; sv.IDs[slot] = boneIndex; }
 				}
 			}
 
-			for (auto& w : boneWeights) {
-				float sum = w.x + w.y + w.z + w.w;
-				w = (sum > 0.0f) ? w / sum : glm::vec4(1.0f, 0.0f, 0.0f, 0.0f);
+			std::vector<glm::ivec4> boneIDs(vertices.size()), boneIDs2(vertices.size());
+			std::vector<glm::vec4> boneWeights(vertices.size()), boneWeights2(vertices.size());
+			for (size_t v = 0; v < vertices.size(); v++) {
+				Slots& sv = slots[v];
+				float sum = 0.0f;
+				for (float w : sv.W) sum += w;
+				if (sum > 0.0f) for (float& w : sv.W) w /= sum;
+				else sv.W[0] = 1.0f;
+				boneIDs[v] = { sv.IDs[0], sv.IDs[1], sv.IDs[2], sv.IDs[3] };
+				boneWeights[v] = { sv.W[0], sv.W[1], sv.W[2], sv.W[3] };
+				boneIDs2[v] = { sv.IDs[4], sv.IDs[5], sv.IDs[6], sv.IDs[7] };
+				boneWeights2[v] = { sv.W[4], sv.W[5], sv.W[6], sv.W[7] };
 			}
-
-			result->SetBoneData(boneIDs, boneWeights);
+			result->SetBoneData(boneIDs, boneWeights, boneIDs2, boneWeights2);
 		}
 
 		return result;
