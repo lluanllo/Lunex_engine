@@ -41,6 +41,8 @@ namespace Lunex {
 		// 3D physics bodies along a segment. Fills what is not null; false when nothing is hit
 		bool  (*Raycast)(const float* from, const float* direction, float distance,
 			void** hitEntity, float* hitPoint, float* hitNormal, float* hitDistance);
+		void  (*SetVisible)(void* entity, bool visible);                        // and its children
+		bool  (*IsVisible)(void* entity);
 	};
 
 	// "Lunex.Gameplay": physics queries, collision layers, gameplay tags, events, interaction, debug drawing
@@ -105,6 +107,24 @@ namespace Lunex {
 		bool  (*IsEnabled)(void* entity);
 		bool  (*SetTree)(void* entity, const char* path);
 		int   (*GetCurrent)(void* entity, char* out, int outSize);
+	};
+
+	// "Lunex.Sequence": SequenceComponent (cinematics)
+	struct SequenceService {
+		uint32_t Size;
+		bool  (*Has)(void* entity);
+		bool  (*Play)(void* entity, bool fromStart);
+		bool  (*Pause)(void* entity);
+		bool  (*Stop)(void* entity);
+		bool  (*Skip)(void* entity);
+		bool  (*IsPlaying)(void* entity);
+		float (*GetTime)(void* entity);                                         // seconds
+		void  (*SetTime)(void* entity, float seconds);
+		float (*GetLength)(void* entity);
+		float (*GetSpeed)(void* entity);
+		void  (*SetSpeed)(void* entity, float speed);
+		bool  (*Bind)(void* entity, const char* name, void* other);             // null: the one of the sequence
+		void* (*PlayFile)(const char* path);                                    // the entity that plays it
 	};
 
 	// "Lunex.Lights": LightComponent
@@ -332,6 +352,9 @@ namespace Lunex {
 		int GetChildCount(void* entity) const           { return m_T ? m_T->GetChildCount(entity) : 0; }
 		void* GetChild(void* entity, int index) const   { return m_T ? m_T->GetChild(entity, index) : nullptr; }
 		void* Duplicate(void* entity)                   { return m_T ? m_T->Duplicate(entity) : nullptr; }
+		// Not drawn, with its children; its physics and scripts go on
+		void SetVisible(void* entity, bool visible)     { if (m_T) m_T->SetVisible(entity, visible); }
+		bool IsVisible(void* entity) const              { return m_T && m_T->IsVisible(entity); }
 		Vec3 GetWorldPosition(void* entity) const       { float p[3] = { 0, 0, 0 }; if (m_T) m_T->GetWorldPosition(entity, p); return Vec3(p[0], p[1], p[2]); }
 		bool Raycast(const Vec3& from, const Vec3& direction, float distance, Hit& hit) const {
 			if (!m_T) return false;
@@ -498,6 +521,36 @@ namespace Lunex {
 		void* Who(void* entity) const { return entity ? entity : m_Self; }
 		bool Set(const std::string& key, int type, const float* v, const char* text, void* value, void* entity) { return m_T && m_T->SetValue(Who(entity), key.c_str(), type, v, text, value); }
 		const BehaviorService* m_T;
+		void* m_Self;
+	};
+
+	// Cinematics (null entity: the one of the script)
+	//     sequence.Play(director);  sequence.Bind("Hero", player, director);
+	//     void OnSequenceFinished(const std::string& name, void* who) override { if (name == "Intro") StartGame(); }
+	class SequenceAPI {
+	public:
+		SequenceAPI(const SequenceService* table = nullptr, void* self = nullptr) : m_T(table), m_Self(self) {}
+
+		bool Exists(void* entity = nullptr) const                   { return m_T && m_T->Has(Who(entity)); }
+		bool Play(void* entity = nullptr, bool fromStart = true)    { return m_T && m_T->Play(Who(entity), fromStart); }
+		bool Resume(void* entity = nullptr)                         { return Play(entity, false); }
+		bool Pause(void* entity = nullptr)                          { return m_T && m_T->Pause(Who(entity)); }
+		bool Stop(void* entity = nullptr)                           { return m_T && m_T->Stop(Who(entity)); }       // without OnSequenceFinished
+		bool Skip(void* entity = nullptr)                           { return m_T && m_T->Skip(Who(entity)); }       // to its end
+		bool IsPlaying(void* entity = nullptr) const                { return m_T && m_T->IsPlaying(Who(entity)); }
+		float GetTime(void* entity = nullptr) const                 { return m_T ? m_T->GetTime(Who(entity)) : 0.0f; }
+		void SetTime(float seconds, void* entity = nullptr)         { if (m_T) m_T->SetTime(Who(entity), seconds); }
+		float GetLength(void* entity = nullptr) const               { return m_T ? m_T->GetLength(Who(entity)) : 0.0f; }
+		float GetSpeed(void* entity = nullptr) const                { return m_T ? m_T->GetSpeed(Who(entity)) : 1.0f; }
+		void SetSpeed(float speed, void* entity = nullptr)          { if (m_T) m_T->SetSpeed(Who(entity), speed); }
+		// Another entity takes the part of `name` (null: the one of the sequence again)
+		bool Bind(const std::string& name, void* other, void* entity = nullptr) { return m_T && m_T->Bind(Who(entity), name.c_str(), other); }
+		// A file, once ("Cinematics/Intro.lusequence"). Returns the entity that plays it
+		void* PlayFile(const std::string& path)                     { return m_T ? m_T->PlayFile(path.c_str()) : nullptr; }
+
+	private:
+		void* Who(void* entity) const { return entity ? entity : m_Self; }
+		const SequenceService* m_T;
 		void* m_Self;
 	};
 

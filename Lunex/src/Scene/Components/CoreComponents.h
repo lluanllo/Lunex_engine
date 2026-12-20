@@ -63,6 +63,12 @@ namespace Lunex {
 		}
 	};
 
+	// It and its children are not drawn and give no light, in the editor as well. The rest of them goes on
+	// (physics, scripts, sounds)
+	struct HiddenComponent {
+		bool Hidden = true;
+	};
+
 	// ========================================================================
 	// GROUP (Blender-style collection / folder in the hierarchy)
 	// ========================================================================

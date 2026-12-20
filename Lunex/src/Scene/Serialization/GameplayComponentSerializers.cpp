@@ -444,6 +444,23 @@ namespace Lunex::ComponentSerializers::Entries {
 			});
 	}
 
+	ComponentSerializer Sequence() {
+		return ComponentSerializer::For<SequenceComponent>("SequenceComponent",
+			[](YAML::Emitter& out, const SequenceComponent& c) {
+				LNX_SEQUENCE_FIELDS(LNX_YAML_WRITE_FIELD)
+				if (c.Bindings.empty()) return;
+				out << YAML::Key << "Bindings" << YAML::BeginMap;
+				for (const auto& [name, entity] : c.Bindings) out << YAML::Key << name << YAML::Value << entity;
+				out << YAML::EndMap;
+			},
+			[](const YAML::Node& node, Entity entity) {
+				constexpr const char* kName = "SequenceComponent";
+				auto& c = entity.AddOrReplaceComponent<SequenceComponent>();
+				LNX_SEQUENCE_FIELDS(LNX_YAML_READ_FIELD)
+				for (const auto& bound : node["Bindings"]) c.Bindings[bound.first.as<std::string>()] = bound.second.as<uint64_t>(0);
+			});
+	}
+
 	ComponentSerializer GameplayTags() {
 		return ComponentSerializer::For<GameplayTagsComponent>("GameplayTagsComponent",
 			[](YAML::Emitter& out, const GameplayTagsComponent& c) { LNX_YAML_WRITE_FIELD(Tags) },

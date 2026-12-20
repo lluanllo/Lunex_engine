@@ -6,6 +6,7 @@
 #include "Scene/Scene.h"
 #include "Scene/Components.h"
 #include "Scene/Systems/UISystem.h"
+#include "Cinematics/SequenceScreen.h"
 
 #include <imgui.h>
 
@@ -13,7 +14,13 @@ namespace Lunex {
 
 	void GameUIOverlay::Draw(Scene* scene, EntitySelection& selection, const ViewportProjection& projection, SceneMode mode, bool hovered, bool focused) {
 		m_Editing = false;
-		if (!scene || (mode == SceneMode::Edit && !ShowWhileEditing)) return;
+		if (!scene) return;
+		if (mode == SceneMode::Edit && !ShowWhileEditing) {
+			// The fades and subtitles of the Sequencer still show
+			const auto& rect = projection.GetRect();
+			Cinematics::DrawScreen(ImGui::GetWindowDrawList(), rect.Min, rect.Size());
+			return;
+		}
 		const bool play = mode == SceneMode::Play;
 		Entity selected = selection.GetActive();
 		const bool editing = !play && selected && selected.HasComponent<UIElementComponent>();

@@ -21,6 +21,9 @@ namespace Lunex {
 
 		BehaviorTreeComponent() = default;
 		BehaviorTreeComponent(const BehaviorTreeComponent& o) { *this = o; }
+		// (entt moves components when another one is removed: what is running stays with it)
+		BehaviorTreeComponent(BehaviorTreeComponent&&) = default;
+		BehaviorTreeComponent& operator=(BehaviorTreeComponent&&) = default;
 		BehaviorTreeComponent& operator=(const BehaviorTreeComponent& o) {
 			Tree = o.Tree; Enabled = o.Enabled; ShowState = o.ShowState; Values = o.Values;
 			Runtime.reset();

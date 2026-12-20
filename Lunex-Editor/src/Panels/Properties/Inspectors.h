@@ -53,6 +53,7 @@ namespace Lunex {
 		void DrawBlueprint(Entity entity, InspectorContext& context);
 		// Gameplay
 		void DrawBehaviorTree(Entity entity, InspectorContext& context);
+		void DrawSequence(Entity entity, InspectorContext& context);
 		void DrawGameplayTags(Entity entity, InspectorContext& context);
 		void DrawInteractable(Entity entity, InspectorContext& context);
 		void DrawInteractor(Entity entity, InspectorContext& context);

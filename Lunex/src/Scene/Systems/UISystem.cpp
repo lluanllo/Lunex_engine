@@ -1,6 +1,7 @@
 #include "stpch.h"
 #include "UISystem.h"
 
+#include "Cinematics/SequenceScreen.h"
 #include "Interface/UIItems.h"
 #include "Interface/UIText.h"
 #include "Project/Project.h"
@@ -126,7 +127,19 @@ namespace Lunex {
 			s_Typing = input.Typing;
 		}
 		Transitions(items, view.Running, dt);
+		// What cinematics show goes under the interface, that they may also take away
+		const bool game = !view.Design && view.Only == 0xFFFFFFFFu;
+		if (game) Cinematics::DrawScreen(dl, view.Min, view.Size);
+		const float opacity = game ? Cinematics::Screen().Interface : 1.0f;
+		if (opacity <= 0.001f) return;
+		const int drawn = dl->VtxBuffer.Size;
 		GameUI::Draw(dl, items, view);
+		if (opacity < 1.0f)
+			for (int i = drawn; i < dl->VtxBuffer.Size; i++) {
+				ImU32& color = dl->VtxBuffer[i].col;
+				const ImU32 alpha = static_cast<ImU32>(static_cast<float>((color >> IM_COL32_A_SHIFT) & 0xFF) * opacity);
+				color = (color & ~IM_COL32_A_MASK) | (alpha << IM_COL32_A_SHIFT);
+			}
 	}
 
 	bool UISystem::GameViewProjection(Scene& scene, glm::mat4& out) {
@@ -185,6 +198,8 @@ namespace Lunex {
 		static const std::vector<std::string> names = { "X", "Y", "Width", "Height", "Opacity", "Scale", "Rotation", "Offset X", "Offset Y", "Value", "Font Size", "Scroll" };
 		return names;
 	}
+
+	float* UISystem::Property(UIElementComponent& element, const std::string& name) { return PropertyOf(element, name); }
 
 	bool UISystem::Animate(Scene& scene, const std::string& element, const std::string& property, float to, float seconds, UIEase ease, float delay, int loops, bool pingPong) {
 		Entity entity = FindEntity(scene, element);

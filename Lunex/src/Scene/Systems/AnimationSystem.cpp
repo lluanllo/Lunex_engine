@@ -325,6 +325,17 @@ namespace Lunex {
 				animator.PreviousClip = -1;
 			}
 
+			// Clips of a sequence
+			if (!editing)
+				for (const auto& layer : animator.Cinematic) {
+					const AnimatorClip shown = AnimatorClips::ResolveName(*mesh.MeshModel, animator, layer.Clip);
+					if (!shown) continue;
+					std::vector<NodeTRS> over;
+					shown.Sample(skeleton, layer.Time, layer.Loop, over);
+					if (layer.Weight >= 1.0f) pose = std::move(over);
+					else AnimationSampler::BlendPoses(pose, over, layer.Weight, pose);
+				}
+
 			// Runtime IK (applied on top of the animation; skipped while editing a pose)
 			if (!editing && !animator.IKChains.empty() && m_Context->OwningScene) {
 				Scene* scene = m_Context->OwningScene;

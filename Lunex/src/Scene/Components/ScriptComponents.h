@@ -128,6 +128,9 @@ namespace Lunex {
 		BlueprintComponent() = default;
 		BlueprintComponent(const BlueprintComponent& other) : BlueprintPath(other.BlueprintPath), Values(other.Values) {}
 		BlueprintComponent& operator=(const BlueprintComponent& other) { BlueprintPath = other.BlueprintPath; Values = other.Values; Runtime.reset(); return *this; }
+		// (entt moves components when another one is removed: what is running stays with it)
+		BlueprintComponent(BlueprintComponent&&) = default;
+		BlueprintComponent& operator=(BlueprintComponent&&) = default;
 	};
 
 }

@@ -200,6 +200,9 @@ namespace Lunex {
 		CharacterController3DComponent() = default;
 		// (copies have their own capsule)
 		CharacterController3DComponent(const CharacterController3DComponent& o) { *this = o; }
+		// (entt moves components when another one is removed: what is running stays with it)
+		CharacterController3DComponent(CharacterController3DComponent&&) = default;
+		CharacterController3DComponent& operator=(CharacterController3DComponent&&) = default;
 		CharacterController3DComponent& operator=(const CharacterController3DComponent& o) {
 			Radius = o.Radius; Height = o.Height; StepHeight = o.StepHeight; MaxSlopeAngle = o.MaxSlopeAngle; MoveSpeed = o.MoveSpeed; JumpForce = o.JumpForce;
 			GravityScale = o.GravityScale; SkinWidth = o.SkinWidth; GroundAcceleration = o.GroundAcceleration; AirAcceleration = o.AirAcceleration;
@@ -253,6 +256,9 @@ namespace Lunex {
 
 		ClothComponent() = default;
 		ClothComponent(const ClothComponent& o) { *this = o; }
+		// (entt moves components when another one is removed: what is running stays with it)
+		ClothComponent(ClothComponent&&) = default;
+		ClothComponent& operator=(ClothComponent&&) = default;
 		ClothComponent& operator=(const ClothComponent& o) {
 			GenerateGrid = o.GenerateGrid; Size = o.Size; SegmentsX = o.SegmentsX; SegmentsY = o.SegmentsY; Pins = o.Pins; PinTarget = o.PinTarget;
 			Mass = o.Mass; StretchCompliance = o.StretchCompliance; BendCompliance = o.BendCompliance; Damping = o.Damping; Thickness = o.Thickness;
@@ -299,6 +305,9 @@ namespace Lunex {
 
 		JointComponent() = default;
 		JointComponent(const JointComponent& o) { *this = o; }
+		// (entt moves components when another one is removed: what is running stays with it)
+		JointComponent(JointComponent&&) = default;
+		JointComponent& operator=(JointComponent&&) = default;
 		JointComponent& operator=(const JointComponent& o) {
 			Type = o.Type; ConnectedEntity = o.ConnectedEntity; Anchor = o.Anchor; Axis = o.Axis; UseLimits = o.UseLimits; LowerLimit = o.LowerLimit;
 			UpperLimit = o.UpperLimit; UseMotor = o.UseMotor; MotorSpeed = o.MotorSpeed; MotorForce = o.MotorForce; Stiffness = o.Stiffness;
@@ -338,6 +347,9 @@ namespace Lunex {
 
 		RagdollComponent() = default;
 		RagdollComponent(const RagdollComponent& o) { *this = o; }
+		// (entt moves components when another one is removed: what is running stays with it)
+		RagdollComponent(RagdollComponent&&) = default;
+		RagdollComponent& operator=(RagdollComponent&&) = default;
 		RagdollComponent& operator=(const RagdollComponent& o) {
 			Active = o.Active; Mass = o.Mass; SwingLimit = o.SwingLimit; TwistLimit = o.TwistLimit; MinBoneLength = o.MinBoneLength;
 			Friction = o.Friction; Restitution = o.Restitution; LinearDamping = o.LinearDamping; AngularDamping = o.AngularDamping;

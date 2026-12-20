@@ -678,7 +678,7 @@ namespace Lunex {
 		for (auto entityID : view) {
 			Entity entity{ entityID, scene };
 			auto& mesh = entity.GetComponent<MeshComponent>();
-			if (!mesh.MeshModel) continue;
+			if (!mesh.MeshModel || scene->IsHidden(entityID)) continue;
 			const glm::mat4 world = scene->GetWorldTransform(entity);
 			// Transmissive (glass) casters: tinted layers on OpenGL, no opaque shadow anywhere
 			const glm::vec3 tint = m_TintShader ? ShadowTintOf(entity) : glm::vec3(0.0f);

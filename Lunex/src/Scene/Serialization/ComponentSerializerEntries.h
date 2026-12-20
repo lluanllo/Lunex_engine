@@ -14,6 +14,7 @@ namespace Lunex::ComponentSerializers::Entries {
 	ComponentSerializer Tag();
 	ComponentSerializer Transform();
 	ComponentSerializer Group();
+	ComponentSerializer Hidden();
 	ComponentSerializer Relationship();
 
 	// RenderComponentSerializers.cpp
@@ -61,6 +62,7 @@ namespace Lunex::ComponentSerializers::Entries {
 	ComponentSerializer Interactable();
 	ComponentSerializer Interactor();
 	ComponentSerializer BehaviorTree();
+	ComponentSerializer Sequence();
 	ComponentSerializer AudioSource();
 	ComponentSerializer AudioListener();
 	ComponentSerializer AudioReverbZone();

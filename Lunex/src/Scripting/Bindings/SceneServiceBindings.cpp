@@ -86,6 +86,13 @@ namespace Lunex::ScriptBindings {
 			if (hitDistance) *hitDistance = glm::distance(o, hit.HitPoint);
 			return true;
 		};
+		t.SetVisible = [](void* e, bool visible) {
+			Entity ent = EntityOf(e);
+			if (!ent) return;
+			if (visible) { if (ent.HasComponent<HiddenComponent>()) ent.RemoveComponent<HiddenComponent>(); }
+			else if (!ent.HasComponent<HiddenComponent>()) ent.AddComponent<HiddenComponent>();
+		};
+		t.IsVisible = [](void* e) { const Entity ent = EntityOf(e); return ent && !CurrentScene()->IsHidden(ent); };
 		RegisterService("Lunex.Scene", &t);
 	}
 

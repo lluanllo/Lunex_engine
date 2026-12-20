@@ -23,9 +23,9 @@ namespace Lunex {
 
 	struct GameEvent {
 		// (the numbers are the ones of GameplayEvent::Kind of the scripts)
-		enum class Kind { Message = 0, CollisionEnter, CollisionExit, TriggerEnter, TriggerExit, Interact, InteractFocus, InteractUnfocus, TaskStart, TaskStop };
+		enum class Kind { Message = 0, CollisionEnter, CollisionExit, TriggerEnter, TriggerExit, Interact, InteractFocus, InteractUnfocus, TaskStart, TaskStop, SequenceEnd };
 		Kind What = Kind::Message;
-		std::string Name, Text;       // Message; Name: of a Script Task of a behavior tree
+		std::string Name, Text;       // Message; Name: of a Script Task of a behavior tree, of a sequence
 		glm::vec4 Value{ 0.0f };
 		Entity Other;                 // what it touched, who used it, who sent it
 		glm::vec3 Point{ 0.0f }, Normal{ 0.0f };

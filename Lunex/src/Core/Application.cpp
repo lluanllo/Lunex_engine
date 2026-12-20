@@ -139,6 +139,8 @@ namespace Lunex{
 	
 	void Application::Run() {
 		LNX_PROFILE_FUNCTION();
+		// From here: the first frame does not count the loading of OnAttach as game time
+		m_LastFrameTime = (float)glfwGetTime();
 		while (m_Running) {	
 			
 			LNX_PROFILE_SCOPE("RunLoop");

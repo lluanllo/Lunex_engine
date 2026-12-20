@@ -45,6 +45,7 @@ namespace Lunex {
 				Entry<ScriptComponent>("C++ Script", DrawScript),
 				Entry<BlueprintComponent>("Blueprint", DrawBlueprint),
 				Entry<BehaviorTreeComponent>("Behavior Tree", DrawBehaviorTree),
+				Entry<SequenceComponent>("Sequence", DrawSequence),
 				Entry<GameplayTagsComponent>("Gameplay Tags", DrawGameplayTags),
 				Entry<InteractableComponent>("Interactable", DrawInteractable),
 				Entry<InteractorComponent>("Interactor", DrawInteractor),

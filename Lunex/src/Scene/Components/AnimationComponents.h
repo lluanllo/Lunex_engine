@@ -86,6 +86,11 @@ namespace Lunex {
 		int EditorSelectedNode = -1;    // bone highlighted in the skeleton overlay (not serialized)
 		bool EditorPoseMode = false;    // the viewport is in Pose mode on it: NodeTransforms are kept (not serialized)
 
+		// Clips a sequence plays over everything else (runtime, by order)
+		struct CinematicClip { const void* Owner = nullptr; std::string Clip; float Time = 0.0f; bool Loop = false; float Weight = 1.0f; };
+		std::vector<CinematicClip> Cinematic;
+		void ClearCinematic(const void* owner) { std::erase_if(Cinematic, [owner](const CinematicClip& c) { return c.Owner == owner; }); }
+
 		// Runtime (not serialized)
 		float Time = 0.0f;
 		bool  Playing = false;
@@ -114,6 +119,8 @@ namespace Lunex {
 			const void* RaycastFor = nullptr;     // the Instance that has its ground raycast
 			GraphRuntime() = default;
 			GraphRuntime(const GraphRuntime&) {}
+			GraphRuntime(GraphRuntime&&) = default;
+			GraphRuntime& operator=(GraphRuntime&&) = default;
 			GraphRuntime& operator=(const GraphRuntime&) { Instance.reset(); Source.reset(); Asset.reset(); Version = 0; ClipCount = 0; ModelPtr = nullptr; RaycastFor = nullptr; return *this; }
 		} GraphRun;
 		std::unordered_map<std::string, float> PendingValues;   // set before the graph was running
@@ -236,6 +243,9 @@ namespace Lunex {
 
 		RigComponent() = default;
 		RigComponent(const RigComponent& o) { *this = o; }
+		// (entt moves components when another one is removed: what is running stays with it)
+		RigComponent(RigComponent&&) = default;
+		RigComponent& operator=(RigComponent&&) = default;
 		RigComponent& operator=(const RigComponent& o) {
 			if (this == &o) return *this;
 			Enabled = o.Enabled; FrameRate = o.FrameRate; RigAsset = o.RigAsset;
@@ -285,6 +295,9 @@ namespace Lunex {
 
 		SkinWeightsComponent() = default;
 		SkinWeightsComponent(const SkinWeightsComponent& o) { *this = o; }
+		// (entt moves components when another one is removed: what is running stays with it)
+		SkinWeightsComponent(SkinWeightsComponent&&) = default;
+		SkinWeightsComponent& operator=(SkinWeightsComponent&&) = default;
 		SkinWeightsComponent& operator=(const SkinWeightsComponent& o) {
 			if (this == &o) return *this;
 			Weights = o.Weights; Locked = o.Locked; ActiveGroup = o.ActiveGroup;
@@ -336,6 +349,9 @@ namespace Lunex {
 
 		ShapeKeysComponent() = default;
 		ShapeKeysComponent(const ShapeKeysComponent& o) { *this = o; }
+		// (entt moves components when another one is removed: what is running stays with it)
+		ShapeKeysComponent(ShapeKeysComponent&&) = default;
+		ShapeKeysComponent& operator=(ShapeKeysComponent&&) = default;
 		ShapeKeysComponent& operator=(const ShapeKeysComponent& o) {
 			if (this == &o) return *this;
 			Keys = o.Keys; ActiveKey = o.ActiveKey; Filled = o.Filled;
@@ -369,6 +385,9 @@ namespace Lunex {
 
 		ArmatureComponent() = default;
 		ArmatureComponent(const ArmatureComponent& o) { *this = o; }
+		// (entt moves components when another one is removed: what is running stays with it)
+		ArmatureComponent(ArmatureComponent&&) = default;
+		ArmatureComponent& operator=(ArmatureComponent&&) = default;
 		ArmatureComponent& operator=(const ArmatureComponent& o) {
 			if (this == &o) return *this;
 			Bones = o.Bones; Source = o.Source; ActiveBone = o.ActiveBone;
