@@ -4,6 +4,7 @@
 #include "Asset/Prefab.h"
 #include "Audio/AudioEngine.h"
 #include "Audio/AudioWwise.h"
+#include "Gameplay/GameEvents.h"
 #include "Physics/PhysicsCore.h"
 #include "Physics/BodyOwner.h"
 #include "Project/Project.h"
@@ -25,10 +26,6 @@ namespace Lunex::Blueprint::Detail {
 
 	namespace {
 		glm::vec3 WorldPosition(Exec& x, Entity e) { return e ? glm::vec3(x.SceneRef->GetWorldTransform(e)[3]) : glm::vec3(0.0f); }
-		Instance* RunningOn(Entity e) {
-			return e && e.HasComponent<BlueprintComponent>() && e.GetComponent<BlueprintComponent>().Runtime
-				? static_cast<Instance*>(e.GetComponent<BlueprintComponent>().Runtime.get()) : nullptr;
-		}
 		glm::vec3 LookAngles(const glm::vec3& d) {
 			const float l = glm::length(d);
 			if (l < 1e-6f) return glm::vec3(0.0f);
@@ -174,17 +171,18 @@ namespace Lunex::Blueprint::Detail {
 				x.Then(n, now ? "Enter" : "Exit");
 			}).Description = "An entity comes closer than Distance or goes away (no collider needed)";
 		{
-			auto payload = [](Exec& x, const Node& n) { Value v = x.In(n, "Vector"); if (!x.Linked(n, "Vector")) v.V = glm::vec4(x.F(n, "Value")); v.S = x.S(n, "Text"); return v; };
+			auto payload = [](Exec& x, const Node& n) {
+				GameEvent e;
+				e.Name = x.S(n, "Event");
+				e.Value = x.Linked(n, "Vector") ? x.In(n, "Vector").V : glm::vec4(x.F(n, "Value"));
+				e.Text = x.S(n, "Text");
+				e.Other = x.Self;
+				return e;
+			};
 			action("BP.CallEvent", "Call Event", "Events", 180.0f, { Target(), Str("Event", "Event"), PF("Value"), P("Vector", PinType::Vec3), Str("Text") }, {},
-				[payload](Exec& x, const Node& n) { Entity e = x.E(n); if (Instance* i = RunningOn(e)) i->FireCustom(x.SceneRef, e, x.S(n, "Event"), payload(x, n), x.Self); }).Description = "Runs a Custom Event of this blueprint or another entity's";
+				[payload](Exec& x, const Node& n) { Entity e = x.E(n); if (e) GameEvents::Send(*x.SceneRef, e, payload(x, n)); }).Description = "Runs a Custom Event of this blueprint or another entity's (and OnEvent of its C++ script)";
 			action("BP.BroadcastEvent", "Broadcast Event", "Events", 190.0f, { Str("Event", "Event"), PF("Value"), P("Vector", PinType::Vec3), Str("Text") }, {},
-				[payload](Exec& x, const Node& n) {
-					std::vector<entt::entity> all;
-					for (auto e : x.SceneRef->GetAllEntitiesWith<BlueprintComponent>()) all.push_back(e);
-					const Value v = payload(x, n);
-					const std::string name = x.S(n, "Event");
-					for (auto e : all) { Entity t{ e, x.SceneRef }; if (x.SceneRef->IsEntityValid(t)) if (Instance* i = RunningOn(t)) i->FireCustom(x.SceneRef, t, name, v, x.Self); }
-				}).Description = "Runs the Custom Events with this name in every blueprint";
+				[payload](Exec& x, const Node& n) { GameEvents::Broadcast(*x.SceneRef, payload(x, n)); }).Description = "Runs the Custom Events with this name in every blueprint (and OnEvent of every C++ script)";
 		}
 
 		// ================ FLOW ================

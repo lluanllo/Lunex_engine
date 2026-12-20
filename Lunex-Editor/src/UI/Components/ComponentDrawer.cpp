@@ -39,7 +39,7 @@ namespace Lunex::UI {
 
 	ComponentCategory ComponentDrawer::CategoryOf(const std::string& name) {
 		if (Has(name, "Collider") || Has(name, "Rigidbody") || Has(name, "Character") || name == "Joint" || name == "Cloth" || name == "Ragdoll") return ComponentCategory::Physics;
-		if (Has(name, "Script") || name == "Blueprint") return ComponentCategory::Logic;
+		if (Has(name, "Script") || name == "Blueprint" || name == "Gameplay Tags" || Has(name, "Interact")) return ComponentCategory::Logic;
 		if (name == "Animator" || name == "Rig" || name == "Skin Weights" || name == "Shape Keys" || name == "Armature") return ComponentCategory::Animation;
 		if (Has(name, "Audio")) return ComponentCategory::Audio;
 		if (Has(name, "UI")) return ComponentCategory::Interface;
@@ -101,6 +101,9 @@ namespace Lunex::UI {
 		else if (name == "Animator") { dl->AddCircle(at(8, 3.2f), 1.9f * u, col, 12, w); line(8, 5, 8, 10); line(8, 6.5f, 3.5f, 8.5f); line(8, 6.5f, 12.5f, 5); line(8, 10, 5, 14.5f); line(8, 10, 11.5f, 14); }
 		else if (name == "Particle System") { const float d[][3] = { { 8, 12, 2 }, { 5, 8, 1.5f }, { 11, 8, 1.5f }, { 8, 5, 1.2f }, { 3, 3.5f, 1 }, { 13, 4, 1 } }; for (auto& c : d) dl->AddCircleFilled(at(c[0], c[1]), c[2] * u, col); }
 		else if (Has(name, "UI")) { dl->AddRect(at(1.5f, 3), at(14.5f, 13), col, 1.5f, 0, w); dl->AddRectFilled(at(4, 8.5f), at(12, 11), col, 1.0f); line(4, 5.8f, 9, 5.8f); }
+		else if (name == "Gameplay Tags") { dl->PathLineTo(at(2, 3)); dl->PathLineTo(at(9, 3)); dl->PathLineTo(at(14.5f, 8.5f)); dl->PathLineTo(at(8.5f, 14)); dl->PathLineTo(at(2, 8.5f)); dl->PathStroke(col, ImDrawFlags_Closed, w); dl->AddCircleFilled(at(5.3f, 6), 1.3f * u, col); }
+		else if (name == "Interactable") { dl->AddCircle(at(8, 8), 6.2f * u, col, 24, w); dl->AddCircleFilled(at(8, 8), 2.6f * u, col); }
+		else if (name == "Interactor") { dl->AddCircle(at(4, 8), 2.2f * u, col, 12, w); line(7.5f, 8, 14, 8); line(11, 5, 14, 8); line(11, 11, 14, 8); }
 		else if (name == "Cloth") { for (int i = 0; i < 3; i++) { const float y = 3.5f + i * 4.5f; dl->AddBezierCubic(at(2, y), at(6, y - 2.5f), at(10, y + 2.5f), at(14, y), col, w); } line(2, 3.5f, 2, 12.5f); line(14, 3.5f, 14, 12.5f); line(8, 3.5f, 8, 12.5f); }
 		else if (name == "Ragdoll") { dl->AddCircle(at(8, 3.2f), 1.9f * u, col, 12, w); line(8, 5.2f, 8, 10); line(3.5f, 9, 8, 6.5f); line(8, 6.5f, 12.5f, 5); line(8, 10, 5, 14); line(8, 10, 12, 13); }
 		else if (name == "Joint") { dl->AddCircle(at(4, 12), 2.6f * u, col, 14, w); dl->AddCircle(at(12, 4), 2.6f * u, col, 14, w); line(6, 10, 10, 6); }

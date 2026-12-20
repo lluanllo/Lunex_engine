@@ -22,6 +22,7 @@
 #include "Scene/Entity.h"
 #include "Scene/Components.h"
 #include "Scene/Systems/SceneRenderSystem.h"
+#include "Gameplay/DebugDraw.h"
 #include "Scene/Systems/UISystem.h"
 #include "Scene/World/World.h"
 #include "Scripting/ScriptBuild.h"
@@ -279,7 +280,11 @@ namespace Lunex {
 			view.Running = view.Keys = true;
 			view.Pointer = ImGui::IsWindowHovered();
 			glm::mat4 viewProjection;
-			if (UISystem::GameViewProjection(*scene, viewProjection)) view.ViewProjection = &viewProjection;
+			if (UISystem::GameViewProjection(*scene, viewProjection)) {
+				view.ViewProjection = &viewProjection;
+				DebugDraw::SetEnabled(m_Boot.DebugDraw);
+				DebugDraw::Render(ImGui::GetWindowDrawList(), viewProjection, view.Min, view.Size, scene->IsPaused() ? 0.0f : ImGui::GetIO().DeltaTime);
+			}
 			UISystem::Render(*scene, ImGui::GetWindowDrawList(), view);
 		}
 		ImGui::End();

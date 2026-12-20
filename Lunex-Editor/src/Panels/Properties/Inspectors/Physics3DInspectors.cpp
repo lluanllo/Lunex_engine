@@ -19,6 +19,7 @@
 #include "Project/ProjectManager.h"
 #include "Project/Project.h"
 #include "Scene/Components.h"
+#include "Physics/PhysicsLayers.h"
 
 #include <glm/gtc/type_ptr.hpp>
 #include <imgui.h>
@@ -29,6 +30,22 @@
 // 3D physics: rigidbody, colliders and character controller
 
 namespace Lunex::Inspectors {
+
+	namespace {
+		// The collision layers of the project
+		void PropertyLayer(int& layer) {
+			std::vector<std::string> names;
+			std::vector<int> layers;
+			int index = 0;
+			for (int i = 0; i < PhysicsLayers::kCount; i++) {
+				if (PhysicsLayers::Get().Names[i].empty() && i != layer) continue;
+				if (i == layer) index = static_cast<int>(layers.size());
+				names.push_back(PhysicsLayers::Name(i));
+				layers.push_back(i);
+			}
+			if (UI::PropertyDropdown("Layer", index, names, "Collision layer: which ones it collides with is in Project Settings > Physics")) layer = layers[static_cast<size_t>(index)];
+		}
+	}
 
 	void DrawRigidbody3D(Entity entity, InspectorContext&) {
 		using namespace UI;
@@ -43,6 +60,7 @@ namespace Lunex::Inspectors {
 			if (PropertyDropdown("Type", currentType, bodyTypes, 3, "Defines how the body responds to physics")) {
 				component.Type = (Rigidbody3DComponent::BodyType)currentType;
 			}
+			PropertyLayer(component.Layer);
 
 			ComponentDrawer::EndIndent();
 
@@ -197,6 +215,7 @@ namespace Lunex::Inspectors {
 
 			PropertyFloat("Radius", component.Radius, 0.01f, 0.01f, 10.0f, "Character capsule radius");
 			PropertyFloat("Height", component.Height, 0.01f, 0.1f, 10.0f, "Character total height");
+			PropertyLayer(component.Layer);
 
 			ComponentDrawer::EndIndent();
 

@@ -44,6 +44,9 @@ namespace Lunex {
 				// Logic
 				Entry<ScriptComponent>("C++ Script", DrawScript),
 				Entry<BlueprintComponent>("Blueprint", DrawBlueprint),
+				Entry<GameplayTagsComponent>("Gameplay Tags", DrawGameplayTags),
+				Entry<InteractableComponent>("Interactable", DrawInteractable),
+				Entry<InteractorComponent>("Interactor", DrawInteractor),
 				// Audio
 				Entry<AudioSourceComponent>("Audio Source", DrawAudioSource),
 				Entry<AudioListenerComponent>("Audio Listener", DrawAudioListener),

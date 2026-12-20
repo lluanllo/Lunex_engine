@@ -16,6 +16,7 @@
 
 #include <cstdint>
 #include <string>
+#include <vector>
 
 namespace Lunex {
 
@@ -40,6 +41,50 @@ namespace Lunex {
 		// 3D physics bodies along a segment. Fills what is not null; false when nothing is hit
 		bool  (*Raycast)(const float* from, const float* direction, float distance,
 			void** hitEntity, float* hitPoint, float* hitNormal, float* hitDistance);
+	};
+
+	// "Lunex.Gameplay": physics queries, collision layers, gameplay tags, events, interaction, debug drawing
+	struct GameplayQuery {
+		int Mode;                   // 0 the first thing on the way, 1 everything on the way, 2 what is inside
+		int Shape;                  // 0 ray, 1 sphere (radius in Size[0]), 2 box (half sides), 3 capsule (radius, height)
+		float Size[3], Rotation[3]; // degrees
+		float From[3], Direction[3];
+		float Distance;
+		const char* Layers;         // "Enemy, Player"; empty: all
+		const char* Tag;
+		void* Ignore;               // with its children
+		int Triggers;
+		float Draw;                 // seconds on screen
+	};
+	struct GameplayHit { void* Entity; float Point[3], Normal[3]; float Distance; int Trigger; };
+	struct GameplayEvent {
+		int Kind;                   // 0 message, 1/2 collision enter/exit, 3/4 trigger enter/exit, 5 interact, 6/7 focus on/off
+		const char* Name;
+		const char* Text;
+		float Value[4];
+		void* Other;
+		float Point[3], Normal[3];
+	};
+	struct GameplayService {
+		uint32_t Size;
+		int   (*Query)(const GameplayQuery* query, GameplayHit* out, int max);  // how many there are
+		int   (*GetLayer)(void* entity, char* out, int outSize);
+		bool  (*SetLayer)(void* entity, const char* layer);
+		bool  (*HasTag)(void* entity, const char* tag);
+		bool  (*AddTag)(void* entity, const char* tag);
+		bool  (*RemoveTag)(void* entity, const char* tag);
+		int   (*FindTagged)(const char* tag, void** out, int max);
+		void* (*NearestTagged)(const char* tag, const float* to, float radius, void* except);
+		bool  (*NextEvent)(void* entity, uint64_t* cursor, GameplayEvent* out);
+		void  (*SendEvent)(void* target, const char* name, float value, const char* text, void* sender);
+		void  (*Broadcast)(const char* name, float value, const char* text, void* sender);
+		void* (*GetFocused)(void* interactor);
+		bool  (*Interact)(void* who, void* target);
+		void  (*SetInteractable)(void* entity, bool enabled);
+		void  (*SetPrompt)(void* entity, const char* prompt);
+		// 0 line a-b, 1 arrow a-b, 2 sphere (a, radius b[0]), 3 box (a, half b), 4 capsule (a, radius b[0], height b[1]), 5 point (a, pixels b[0])
+		void  (*Draw)(int shape, const float* a, const float* b, const float* rotation, const float* color, float seconds);
+		void  (*Label)(const float* at, const char* text, const float* color, float seconds);
 	};
 
 	// "Lunex.Lights": LightComponent
@@ -281,6 +326,142 @@ namespace Lunex {
 
 	private:
 		const SceneService* m_T;
+	};
+
+	// What is around, in the 3D physics world:
+	//     PhysicsAPI::Hit hit;
+	//     if (physics.Raycast(eyes, forward, 50.0f, hit)) ...                              // never this entity itself
+	//     PhysicsAPI::Filter enemies; enemies.Layers = "Enemy"; enemies.Draw = 1.0f;       // (seen for a second)
+	//     for (auto& hit : physics.OverlapSphere(transform.GetPosition(), 5.0f, enemies)) SendEvent(hit.Entity, "Damage", 10.0f);
+	class PhysicsAPI {
+	public:
+		struct Hit { void* Entity = nullptr; Vec3 Point, Normal; float Distance = 0.0f; bool Trigger = false; };
+		struct Filter {
+			std::string Layers;          // collision layers, separated by commas; empty: all
+			std::string Tag;             // gameplay tags, separated by commas; empty: any entity
+			void* Ignore = nullptr;      // with its children; null: the entity of the script
+			bool IgnoreNone = false;
+			bool Triggers = false;
+			float Draw = 0.0f;           // seconds that the query stays on screen
+		};
+
+		PhysicsAPI(const GameplayService* table = nullptr, void* self = nullptr) : m_T(table), m_Self(self) {}
+
+		bool Raycast(const Vec3& from, const Vec3& direction, float distance, Hit& hit) const { return Raycast(from, direction, distance, hit, Filter()); }
+		bool Raycast(const Vec3& from, const Vec3& direction, float distance, Hit& hit, const Filter& filter) const { return First(0, Vec3(0, 0, 0), from, direction, distance, Vec3(0, 0, 0), hit, filter); }
+		bool SphereCast(const Vec3& from, float radius, const Vec3& direction, float distance, Hit& hit) const { return SphereCast(from, radius, direction, distance, hit, Filter()); }
+		bool SphereCast(const Vec3& from, float radius, const Vec3& direction, float distance, Hit& hit, const Filter& filter) const { return First(1, Vec3(radius, 0, 0), from, direction, distance, Vec3(0, 0, 0), hit, filter); }
+		// (half: half of each side; rotation in degrees)
+		bool BoxCast(const Vec3& from, const Vec3& half, const Vec3& rotation, const Vec3& direction, float distance, Hit& hit) const { return BoxCast(from, half, rotation, direction, distance, hit, Filter()); }
+		bool BoxCast(const Vec3& from, const Vec3& half, const Vec3& rotation, const Vec3& direction, float distance, Hit& hit, const Filter& filter) const { return First(2, half, from, direction, distance, rotation, hit, filter); }
+		bool CapsuleCast(const Vec3& from, float radius, float height, const Vec3& direction, float distance, Hit& hit) const { return CapsuleCast(from, radius, height, direction, distance, hit, Filter()); }
+		bool CapsuleCast(const Vec3& from, float radius, float height, const Vec3& direction, float distance, Hit& hit, const Filter& filter) const { return First(3, Vec3(radius, height, 0), from, direction, distance, Vec3(0, 0, 0), hit, filter); }
+
+		// Everything on the way, the closest first (each entity once)
+		std::vector<Hit> RaycastAll(const Vec3& from, const Vec3& direction, float distance) const { return RaycastAll(from, direction, distance, Filter()); }
+		std::vector<Hit> RaycastAll(const Vec3& from, const Vec3& direction, float distance, const Filter& filter) const { return Ask(1, 0, Vec3(0, 0, 0), from, direction, distance, Vec3(0, 0, 0), filter); }
+		std::vector<Hit> SphereCastAll(const Vec3& from, float radius, const Vec3& direction, float distance) const { return SphereCastAll(from, radius, direction, distance, Filter()); }
+		std::vector<Hit> SphereCastAll(const Vec3& from, float radius, const Vec3& direction, float distance, const Filter& filter) const { return Ask(1, 1, Vec3(radius, 0, 0), from, direction, distance, Vec3(0, 0, 0), filter); }
+		// What is inside
+		std::vector<Hit> OverlapSphere(const Vec3& center, float radius) const { return OverlapSphere(center, radius, Filter()); }
+		std::vector<Hit> OverlapSphere(const Vec3& center, float radius, const Filter& filter) const { return Ask(2, 1, Vec3(radius, 0, 0), center, Vec3(0, 1, 0), 0.0f, Vec3(0, 0, 0), filter); }
+		std::vector<Hit> OverlapBox(const Vec3& center, const Vec3& half, const Vec3& rotation = Vec3(0, 0, 0)) const { return OverlapBox(center, half, rotation, Filter()); }
+		std::vector<Hit> OverlapBox(const Vec3& center, const Vec3& half, const Vec3& rotation, const Filter& filter) const { return Ask(2, 2, half, center, Vec3(0, 1, 0), 0.0f, rotation, filter); }
+		std::vector<Hit> OverlapCapsule(const Vec3& center, float radius, float height) const { return OverlapCapsule(center, radius, height, Filter()); }
+		std::vector<Hit> OverlapCapsule(const Vec3& center, float radius, float height, const Filter& filter) const { return Ask(2, 3, Vec3(radius, height, 0), center, Vec3(0, 1, 0), 0.0f, Vec3(0, 0, 0), filter); }
+
+		// The collision layer of a body or a character (null: this entity). Names: Project Settings > Physics
+		std::string GetLayer(void* entity = nullptr) const { return m_T ? ServiceText::Read([&](char* b, int n) { return m_T->GetLayer(entity ? entity : m_Self, b, n); }) : std::string(); }
+		bool SetLayer(const std::string& layer, void* entity = nullptr) { return m_T && m_T->SetLayer(entity ? entity : m_Self, layer.c_str()); }
+
+	private:
+		std::vector<Hit> Ask(int mode, int shape, const Vec3& size, const Vec3& from, const Vec3& d, float distance, const Vec3& r, const Filter& f) const {
+			if (!m_T) return {};
+			const GameplayQuery q = { mode, shape, { size.x, size.y, size.z }, { r.x, r.y, r.z }, { from.x, from.y, from.z }, { d.x, d.y, d.z }, distance,
+				f.Layers.c_str(), f.Tag.c_str(), f.IgnoreNone ? nullptr : f.Ignore ? f.Ignore : m_Self, f.Triggers ? 1 : 0, f.Draw };
+			std::vector<GameplayHit> raw(mode == 0 ? 1 : 64);
+			int count = m_T->Query(&q, raw.data(), static_cast<int>(raw.size()));
+			if (count > static_cast<int>(raw.size())) { raw.resize(static_cast<size_t>(count)); count = m_T->Query(&q, raw.data(), count); }
+			std::vector<Hit> hits;
+			for (int i = 0; i < count && i < static_cast<int>(raw.size()); i++) {
+				const GameplayHit& h = raw[static_cast<size_t>(i)];
+				hits.push_back({ h.Entity, Vec3(h.Point[0], h.Point[1], h.Point[2]), Vec3(h.Normal[0], h.Normal[1], h.Normal[2]), h.Distance, h.Trigger != 0 });
+			}
+			return hits;
+		}
+		bool First(int shape, const Vec3& size, const Vec3& from, const Vec3& d, float distance, const Vec3& r, Hit& hit, const Filter& f) const {
+			const auto hits = Ask(0, shape, size, from, d, distance, r, f);
+			if (hits.empty()) return false;
+			hit = hits[0];
+			return true;
+		}
+		const GameplayService* m_T;
+		void* m_Self;
+	};
+
+	// Labels with levels: an entity with "Enemy.Flying" has "Enemy" too. Null entity: the one of the script
+	//     if (tags.Has("Enemy", other)) ...      for (void* e : tags.FindAll("Pickup")) ...
+	class TagsAPI {
+	public:
+		TagsAPI(const GameplayService* table = nullptr, void* self = nullptr) : m_T(table), m_Self(self) {}
+
+		bool Has(const std::string& tag, void* entity = nullptr) const { return m_T && m_T->HasTag(entity ? entity : m_Self, tag.c_str()); }
+		bool Add(const std::string& tag, void* entity = nullptr)       { return m_T && m_T->AddTag(entity ? entity : m_Self, tag.c_str()); }
+		bool Remove(const std::string& tag, void* entity = nullptr)    { return m_T && m_T->RemoveTag(entity ? entity : m_Self, tag.c_str()); }
+		int Count(const std::string& tag) const                        { return m_T ? m_T->FindTagged(tag.c_str(), nullptr, 0) : 0; }
+		std::vector<void*> FindAll(const std::string& tag) const {
+			std::vector<void*> found(static_cast<size_t>(Count(tag)));
+			if (!found.empty()) m_T->FindTagged(tag.c_str(), found.data(), static_cast<int>(found.size()));
+			return found;
+		}
+		// The closest to a point (never this entity); radius 0: however far. Null when there is none
+		void* Nearest(const std::string& tag, const Vec3& to, float radius = 0.0f) const { const float p[3] = { to.x, to.y, to.z }; return m_T ? m_T->NearestTagged(tag.c_str(), p, radius, m_Self) : nullptr; }
+
+	private:
+		const GameplayService* m_T;
+		void* m_Self;
+	};
+
+	// The Interactor and the Interactable components (null entity: the one of the script)
+	class InteractionAPI {
+	public:
+		InteractionAPI(const GameplayService* table = nullptr, void* self = nullptr) : m_T(table), m_Self(self) {}
+
+		void* GetFocused(void* interactor = nullptr) const      { return m_T ? m_T->GetFocused(interactor ? interactor : m_Self) : nullptr; }
+		// Uses it now, whatever the distance
+		bool Use(void* target, void* who = nullptr)             { return m_T && m_T->Interact(who ? who : m_Self, target); }
+		void SetEnabled(bool enabled, void* entity = nullptr)   { if (m_T) m_T->SetInteractable(entity ? entity : m_Self, enabled); }
+		void SetPrompt(const std::string& prompt, void* entity = nullptr) { if (m_T) m_T->SetPrompt(entity ? entity : m_Self, prompt.c_str()); }
+
+	private:
+		const GameplayService* m_T;
+		void* m_Self;
+	};
+
+	// Shapes over the game to see what it is doing (not in a compiled game, unless it starts with --debug-draw)
+	//     draw.Line(a, b);  draw.Sphere(center, 2.0f, Vec3(1, 0, 0), 3.0f);  draw.Text(head, "Alert");
+	class DrawAPI {
+	public:
+		DrawAPI(const GameplayService* table = nullptr) : m_T(table) {}
+
+		void Line(const Vec3& a, const Vec3& b, const Vec3& color = Vec3(1, 0.85f, 0.2f), float seconds = 0.0f)             { Shape(0, a, b, nullptr, color, seconds); }
+		void Arrow(const Vec3& a, const Vec3& b, const Vec3& color = Vec3(1, 0.85f, 0.2f), float seconds = 0.0f)            { Shape(1, a, b, nullptr, color, seconds); }
+		void Sphere(const Vec3& center, float radius, const Vec3& color = Vec3(1, 0.85f, 0.2f), float seconds = 0.0f)       { Shape(2, center, Vec3(radius, 0, 0), nullptr, color, seconds); }
+		void Box(const Vec3& center, const Vec3& half, const Vec3& rotation = Vec3(0, 0, 0), const Vec3& color = Vec3(1, 0.85f, 0.2f), float seconds = 0.0f) { Shape(3, center, half, &rotation, color, seconds); }
+		void Capsule(const Vec3& center, float radius, float height, const Vec3& color = Vec3(1, 0.85f, 0.2f), float seconds = 0.0f) { Shape(4, center, Vec3(radius, height, 0), nullptr, color, seconds); }
+		void Point(const Vec3& at, const Vec3& color = Vec3(1, 0.85f, 0.2f), float seconds = 0.0f, float pixels = 7.0f)     { Shape(5, at, Vec3(pixels, 0, 0), nullptr, color, seconds); }
+		void Text(const Vec3& at, const std::string& text, const Vec3& color = Vec3(1, 1, 1), float seconds = 0.0f) {
+			const float p[3] = { at.x, at.y, at.z }, c[3] = { color.x, color.y, color.z };
+			if (m_T) m_T->Label(p, text.c_str(), c, seconds);
+		}
+
+	private:
+		void Shape(int shape, const Vec3& a, const Vec3& b, const Vec3* rotation, const Vec3& color, float seconds) {
+			const float pa[3] = { a.x, a.y, a.z }, pb[3] = { b.x, b.y, b.z }, c[3] = { color.x, color.y, color.z };
+			const float r[3] = { rotation ? rotation->x : 0.0f, rotation ? rotation->y : 0.0f, rotation ? rotation->z : 0.0f };
+			if (m_T) m_T->Draw(shape, pa, pb, r, c, seconds);
+		}
+		const GameplayService* m_T;
 	};
 
 	// light.SetIntensity(2.0f), LightOf(lamp).SetColor(Vec3(1, 0.5f, 0.2f))...

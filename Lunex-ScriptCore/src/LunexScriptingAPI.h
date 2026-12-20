@@ -1038,6 +1038,11 @@ namespace Lunex {
             world = WorldAPI(Service<WorldService>("Lunex.World"));
             settings = SettingsAPI(Service<SettingsService>("Lunex.Settings"));
             gamepad = GamepadAPI(Service<GamepadService>("Lunex.Gamepad"));
+            m_Gameplay = Service<GameplayService>("Lunex.Gameplay");
+            physics = PhysicsAPI(m_Gameplay, m_Self);
+            tags = TagsAPI(m_Gameplay, m_Self);
+            interaction = InteractionAPI(m_Gameplay, m_Self);
+            draw = DrawAPI(m_Gameplay);
             light = LightOf(m_Self);
             camera = CameraOf(m_Self);
             text = TextOf(m_Self);
@@ -1061,6 +1066,7 @@ namespace Lunex {
             deltaTime = dt;
             CallStart(); // no-op unless the script was stopped and resumed
             ui.RunEvents();
+            RunGameplayEvents();
             Update();
         }
 
@@ -1092,6 +1098,10 @@ namespace Lunex {
         AudioAPI audio;
         CharacterAPI character;
         SceneAPI scene;          // names, hierarchy, raycasts
+        PhysicsAPI physics;      // raycasts, shape casts and overlaps with filters, collision layers
+        TagsAPI tags;            // gameplay tags ("Enemy.Flying")
+        InteractionAPI interaction;   // what the player uses
+        DrawAPI draw;            // debug lines, shapes and texts in the world
         WorldAPI world;          // sky and fog
         SettingsAPI settings;    // any option of the project settings
         LightAPI light;          // the components of this entity (do nothing when it has none)
@@ -1110,6 +1120,27 @@ namespace Lunex {
         virtual void Start() {}
         virtual void Update() {}
         virtual void OnDestroy() {}
+
+        // What happened to this entity since the last Update (called just before it)
+        struct Contact { void* Other = nullptr; Vec3 Point, Normal; };
+        struct Message { std::string Name, Text; float Value = 0.0f; void* Sender = nullptr; };
+        virtual void OnCollisionEnter(const Contact& /*contact*/) {}   // needs a Rigidbody 3D or a Character Controller
+        virtual void OnCollisionExit(void* /*other*/) {}
+        virtual void OnTriggerEnter(void* /*other*/) {}                // one of the two has Is Trigger
+        virtual void OnTriggerExit(void* /*other*/) {}
+        virtual void OnInteract(void* /*who*/) {}                      // used by an Interactor (this one has an Interactable)
+        virtual void OnInteractFocus(void* /*who*/, bool /*focused*/) {}
+        virtual void OnEvent(const Message& /*message*/) {}            // SendEvent, Broadcast, or Call Event of a blueprint
+
+        // ---------------- Messages ----------------
+        // To the scripts (OnEvent) and the blueprint (Custom Event) of an entity
+        void SendEvent(void* entity, const std::string& name, float value = 0.0f, const std::string& text = "") {
+            if (m_Gameplay) m_Gameplay->SendEvent(entity, name.c_str(), value, text.c_str(), m_Self);
+        }
+        // To all of them
+        void Broadcast(const std::string& name, float value = 0.0f, const std::string& text = "") {
+            if (m_Gameplay) m_Gameplay->Broadcast(name.c_str(), value, text.c_str(), m_Self);
+        }
 
         // ---------------- Scene helpers ----------------
 
@@ -1229,6 +1260,23 @@ namespace Lunex {
             Start();
         }
 
+        void RunGameplayEvents() {
+            GameplayEvent e;
+            for (int i = 0; i < 4096 && m_Gameplay && m_Gameplay->NextEvent(m_Self, &m_LastEvent, &e); i++) {
+                const Contact contact = { e.Other, Vec3(e.Point[0], e.Point[1], e.Point[2]), Vec3(e.Normal[0], e.Normal[1], e.Normal[2]) };
+                switch (e.Kind) {
+                    case 0: OnEvent({ e.Name, e.Text, e.Value[0], e.Other }); break;
+                    case 1: OnCollisionEnter(contact); break;
+                    case 2: OnCollisionExit(e.Other); break;
+                    case 3: OnTriggerEnter(e.Other); break;
+                    case 4: OnTriggerExit(e.Other); break;
+                    case 5: OnInteract(e.Other); break;
+                    case 6: OnInteractFocus(e.Other, true); break;
+                    case 7: OnInteractFocus(e.Other, false); break;
+                }
+            }
+        }
+
         void CallDestroy() {
             if (!m_Started) return;
             m_Started = false;
@@ -1263,6 +1311,8 @@ namespace Lunex {
         }
 
         void* m_Self = nullptr;
+        const GameplayService* m_Gameplay = nullptr;
+        uint64_t m_LastEvent = 0;
 
         EngineContext* m_Context = nullptr;
         std::vector<VarMetadata> m_PublicVariables;

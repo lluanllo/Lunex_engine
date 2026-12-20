@@ -17,6 +17,7 @@
  *   --fullscreen                start in full screen (F11 switches)
  *   --opengl                    OpenGL instead of Vulkan
  *   --frame-generation / --no-frame-generation   DLSS Frame Generation, instead of the project's
+ *   --debug-draw                           shows what scripts and blueprints draw to debug
  *   --frames <n> --screenshot <file.png>   automated runs: a picture of the window
  *                               after n frames, then quit
  */
@@ -35,6 +36,7 @@ namespace Lunex {
 		std::string StartScene;           // empty: the project's
 		std::string RenderEngine;         // empty: the project's
 		bool Fullscreen = false;
+		bool DebugDraw = false;           // the lines and texts of scripts (draw) and blueprints
 		uint32_t QuitAfterFrames = 0;     // 0: runs until the game quits
 		std::filesystem::path Screenshot;
 		int FrameGeneration = 0;          // the project's PostProcessPreferences.FrameGeneration (0 off, 1 on, 2 the game turns it on)

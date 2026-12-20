@@ -4,6 +4,7 @@
 #include "Scene/Components.h"
 #include "Scene/Entity.h"
 #include "Physics/Physics.h"
+#include "Physics/PhysicsLayers.h"
 #include "Core/JobSystem/JobSystem.h"
 
 namespace Lunex {
@@ -32,7 +33,8 @@ namespace Lunex {
 	}
 
 	void PhysicsSystem3D::OnRuntimeStart(SceneMode mode) {
-		if (!IsActiveInMode(mode)) return;
+		// (already: a script asked the physics world something in its Start)
+		if (!IsActiveInMode(mode) || m_Initialized) return;
 		
 		InitializePhysics();
 		CreateRigidBodies();
@@ -285,6 +287,9 @@ namespace Lunex {
 			
 			// Create rigid body
 			RigidBodyComponent* body = new RigidBodyComponent();
+			const int layer = std::clamp(rb3d.Layer, 0, PhysicsLayers::kCount - 1);
+			body->SetCollisionGroup(PhysicsLayers::Group(layer));
+			body->SetCollisionMask(PhysicsLayers::Mask(layer));
 			body->Create(
 				PhysicsCore::Get().GetWorld(),
 				collider,

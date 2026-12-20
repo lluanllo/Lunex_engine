@@ -2,6 +2,9 @@
 #include "Blueprint.h"
 #include "BlueprintExec.h"
 
+#include "Gameplay/GameEvents.h"
+#include "Input/KeyNames.h"
+
 #include <yaml-cpp/yaml.h>
 
 #include <algorithm>
@@ -40,26 +43,9 @@ namespace Lunex::Blueprint {
 			return {};
 		}
 
-		// Keys offered in the drop-downs (Lunex key codes = GLFW)
-		static const std::vector<std::pair<std::string, int>>& Keys() {
-			static const std::vector<std::pair<std::string, int>> keys = [] {
-				std::vector<std::pair<std::string, int>> k = {
-					{ "Space", 32 }, { "Enter", 257 }, { "Escape", 256 }, { "Tab", 258 }, { "Backspace", 259 }, { "Delete", 261 },
-					{ "Left Shift", 340 }, { "Left Ctrl", 341 }, { "Left Alt", 342 }, { "Right Shift", 344 }, { "Right Ctrl", 345 },
-					{ "Up", 265 }, { "Down", 264 }, { "Left", 263 }, { "Right", 262 }, { "Home", 268 }, { "End", 269 }, { "Page Up", 266 }, { "Page Down", 267 },
-				};
-				for (char c = 'A'; c <= 'Z'; c++) k.push_back({ std::string(1, c), static_cast<int>(c) });
-				for (char c = '0'; c <= '9'; c++) k.push_back({ std::string(1, c), static_cast<int>(c) });
-				for (int i = 1; i <= 12; i++) k.push_back({ "F" + std::to_string(i), 289 + i });
-				return k;
-			}();
-			return keys;
-		}
-		std::vector<std::string> KeyNames() { std::vector<std::string> n; for (auto& k : Keys()) n.push_back(k.first); return n; }
 		int KeyCodeOf(const Node& n) {
-			const std::string name = Prop(n, "Key", "Space");
-			for (auto& k : Keys()) if (k.first == name) return k.second;
-			return 32;
+			const int code = KeyNames::Find(Prop(n, "Key", "Space"));
+			return code >= 0 ? code : 32;
 		}
 		bool KeyDown(int code) { return Input::IsKeyPressed(static_cast<KeyCode>(code)); }
 
@@ -99,7 +85,7 @@ namespace Lunex::Blueprint {
 			NodeRegistry r;
 			auto def = [&](const char* type, const char* title, const char* category, float width,
 				std::function<void(Node&)> build, RunFn run) -> NodeTypeInfo& { return Define(r, type, title, category, width, std::move(build), std::move(run)); };
-			const std::vector<std::string> keyNames = KeyNames();
+			const std::vector<std::string>& keyNames = KeyNames::All();
 
 			// ---------------- Events ----------------
 			def("BP.OnStart", "On Start", "Events", 150.0f,
@@ -503,6 +489,7 @@ namespace Lunex::Blueprint {
 				});
 			RegisterMathNodes(r);
 			RegisterEngineNodes(r);
+			RegisterGameplayNodes(r);
 			RegisterRenderingNodes(r);
 			RegisterWorldNodes(r);
 			return r;
@@ -663,7 +650,7 @@ namespace Lunex::Blueprint {
 			for (const Node& n : g.GetNodes()) {
 				m_Owners[n.NodeID] = { &g, group };
 				if (n.TypeName.rfind("BP.On", 0) == 0) m_Events.push_back(&n);
-				if (n.TypeName == "BP.OnCollision") m_UsesCollisions = true;
+				if (n.TypeName == "BP.OnCollision" || n.TypeName == "BP.OnTrigger") m_UsesCollisions = true;
 				if (n.IsGroup() && n.Subgraph) visit(*n.Subgraph, &n);
 			}
 		};
@@ -715,17 +702,30 @@ namespace Lunex::Blueprint {
 		s_Depth--;
 	}
 
-	void Instance::FireCollision(Scene* scene, Entity self, Entity other, bool begin, const glm::vec3& point, const glm::vec3& normal) {
+	void Instance::FireEvent(Scene* scene, Entity self, const GameEvent& event) {
+		using Kind = GameEvent::Kind;
+		if (!m_Asset || !m_Asset->Graph || event.What == Kind::Message) return;
 		Index();
+		const bool trigger = event.What == Kind::TriggerEnter || event.What == Kind::TriggerExit;
+		const bool touch = trigger || event.What == Kind::CollisionEnter || event.What == Kind::CollisionExit;
+		const bool begins = event.What == Kind::CollisionEnter || event.What == Kind::TriggerEnter;
+		Entity other = event.Other;
 		const auto events = m_Events;
 		for (const Node* n : events) {
-			if (n->TypeName != "BP.OnCollision") continue;
+			const char* entered = nullptr;
+			if (n->TypeName == "BP.OnCollision" && touch) entered = begins ? "Begin" : "End";
+			else if (n->TypeName == "BP.OnTrigger" && trigger) entered = begins ? "Enter" : "Exit";
+			else if (n->TypeName == "BP.OnInteract" && event.What == Kind::Interact) entered = "Then";
+			else if (n->TypeName == "BP.OnInteractFocus" && (event.What == Kind::InteractFocus || event.What == Kind::InteractUnfocus)) entered = event.What == Kind::InteractFocus ? "Focused" : "Unfocused";
+			if (!entered) continue;
 			Exec x(scene, self, *this, 0.0f);
-			x.SetE(*n, "Other", other);
-			x.SetV(*n, "Point", point);
-			x.SetV(*n, "Normal", normal);
-			x.SetS(*n, "Other Name", other && other.HasComponent<TagComponent>() ? other.GetComponent<TagComponent>().Tag : std::string());
-			x.Run(*n, begin ? "Begin" : "End");
+			x.SetE(*n, touch ? "Other" : "Who", other);
+			if (touch) {
+				x.SetV(*n, "Point", event.Point);
+				x.SetV(*n, "Normal", event.Normal);
+				x.SetS(*n, "Other Name", other && other.HasComponent<TagComponent>() ? other.GetComponent<TagComponent>().Tag : std::string());
+			}
+			x.Run(*n, entered);
 		}
 	}
 
@@ -752,7 +752,8 @@ namespace Lunex::Blueprint {
 				t += dt;
 				if (t >= interval) { t -= interval; Fire(scene, self, n, dt); }
 			}
-			else if (n.TypeName != "BP.OnStart" && n.TypeName != "BP.OnEnd" && n.TypeName != "BP.OnCustomEvent" && n.TypeName != "BP.OnCollision") {
+			else if (n.TypeName != "BP.OnStart" && n.TypeName != "BP.OnEnd" && n.TypeName != "BP.OnCustomEvent" && n.TypeName != "BP.OnCollision" && n.TypeName != "BP.OnTrigger" &&
+				n.TypeName != "BP.OnInteract" && n.TypeName != "BP.OnInteractFocus") {
 				// The rest check their own condition every frame
 				Fire(scene, self, n, dt, "__poll");
 			}

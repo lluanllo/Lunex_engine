@@ -6,8 +6,56 @@
 
 #include "Physics/PhysicsConfig.h"
 #include "Physics/PhysicsCore.h"
+#include "Physics/PhysicsLayers.h"
+
+#include <imgui.h>
 
 namespace Lunex {
+
+	namespace {
+		// A name for each layer and, on its row, which of the others it collides with
+		void DrawLayers() {
+			PhysicsLayers::Config& config = PhysicsLayers::Get();
+			static bool s_ShowAll = false;
+			std::vector<int> rows;
+			for (int i = 0; i < PhysicsLayers::kCount; i++) if (s_ShowAll || !config.Names[i].empty()) rows.push_back(i);
+
+			const float box = ImGui::GetFrameHeight(), name = 130.0f;
+			const ImVec2 start = ImGui::GetCursorScreenPos();
+			for (size_t c = 0; c < rows.size(); c++) {
+				const std::string number = std::to_string(rows[rows.size() - 1 - c]);
+				const ImVec2 size = ImGui::CalcTextSize(number.c_str());
+				ImGui::GetWindowDrawList()->AddText(ImVec2(start.x + 26.0f + name + static_cast<float>(c) * (box + 2.0f) + (box - size.x) * 0.5f, start.y), ImGui::GetColorU32(ImGuiCol_TextDisabled), number.c_str());
+			}
+			ImGui::Dummy(ImVec2(0.0f, ImGui::GetTextLineHeight()));
+			for (const int i : rows) {
+				ImGui::PushID(i);
+				ImGui::AlignTextToFramePadding();
+				ImGui::TextDisabled("%d", i);
+				ImGui::SameLine(22.0f + ImGui::GetCursorStartPos().x);
+				char text[64];
+				strncpy_s(text, config.Names[i].c_str(), _TRUNCATE);
+				ImGui::SetNextItemWidth(name - 8.0f);
+				if (ImGui::InputTextWithHint("##name", "Not used", text, sizeof(text))) config.Names[i] = text;
+				if (i == 0 && config.Names[0].empty() && !ImGui::IsItemActive()) config.Names[0] = "Default";
+				// (each pair once: a triangle)
+				for (size_t c = 0; c < rows.size(); c++) {
+					const int j = rows[rows.size() - 1 - c];
+					if (j < i) break;
+					ImGui::SameLine(0.0f, 0.0f);
+					ImGui::SetCursorScreenPos(ImVec2(start.x + 26.0f + name + static_cast<float>(c) * (box + 2.0f), ImGui::GetCursorScreenPos().y));
+					ImGui::PushID(j);
+					bool collide = PhysicsLayers::Collide(i, j);
+					if (ImGui::Checkbox("##c", &collide)) PhysicsLayers::SetCollide(i, j, collide);
+					if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s %s %s", PhysicsLayers::Name(i).c_str(), collide ? "collides with" : "goes through", PhysicsLayers::Name(j).c_str());
+					ImGui::PopID();
+				}
+				ImGui::PopID();
+			}
+			if (ImGui::SmallButton(s_ShowAll ? "Only the ones in use" : "Show the 16 layers")) s_ShowAll = !s_ShowAll;
+			UI::TextColored(UI::Colors::TextMuted(), "Bodies and characters take these when the game starts");
+		}
+	}
 
 	void PhysicsPage::Draw(const SettingsContext&) {
 		using namespace UI;
@@ -56,6 +104,10 @@ namespace Lunex {
 				config.Gravity = glm::vec3(0.0f, 0.0f, 0.0f);
 				configChanged = true;
 			}
+				Settings::EndSection();
+			}
+			if (Settings::BeginSection("Collision Layers")) {
+				DrawLayers();
 				Settings::EndSection();
 			}
 			if (Settings::BeginSection("Simulation")) {
