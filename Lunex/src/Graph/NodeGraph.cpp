@@ -88,6 +88,12 @@ namespace Lunex::Graph {
 	const Pin* Node::FindInput(const std::string& name) const { return FindPinByName(Inputs, name); }
 	const Pin* Node::FindOutput(const std::string& name) const { return FindPinByName(Outputs, name); }
 
+	void NodeRegistry::Register(const NodeTypeInfo& info) {
+		// (a second node with the same name would take the place of the first in every saved graph)
+		if (!m_Types.emplace(info.TypeName, info).second) { LNX_LOG_ERROR("Node type registered twice: {0} ({1})", info.TypeName, info.Title); return; }
+		m_Order.push_back(info.TypeName);
+	}
+
 	const NodeTypeInfo* NodeRegistry::Get(const std::string& typeName) const {
 		auto it = m_Types.find(typeName);
 		return it != m_Types.end() ? &it->second : nullptr;

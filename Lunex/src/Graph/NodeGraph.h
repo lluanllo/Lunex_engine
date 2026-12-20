@@ -158,7 +158,7 @@ namespace Lunex::Graph {
 
 	class NodeRegistry {
 	public:
-		void Register(const NodeTypeInfo& info) { m_Types[info.TypeName] = info; m_Order.push_back(info.TypeName); }
+		void Register(const NodeTypeInfo& info);
 		const NodeTypeInfo* Get(const std::string& typeName) const;
 		const std::vector<std::string>& GetOrder() const { return m_Order; }
 

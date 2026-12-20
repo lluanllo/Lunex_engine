@@ -484,7 +484,7 @@ namespace Lunex::Blueprint::Detail {
 				.Description = "The element the keyboard or the gamepad works on";
 			action("BP.UISetImage", "Set UI Image", "Interface", 170.0f, { Str("Element", "Image"), Str("Path") }, {}, [ui](Exec& x, const Node& n) { if (auto* e = ui(x, n)) e->ImagePath = x.S(n, "Path"); });
 			action("BP.SetLanguage", "Set Language", "Interface", 160.0f, { Str("Language", "en") }, {}, [](Exec& x, const Node& n) { Localization::SetLanguage(x.S(n, "Language")); });
-			pure("BP.Translate", "Translate", "Interface", 160.0f, { Str("Key", "menu.play") }, { P("Text", PinType::String) }, [](Exec& x, const Node& n) { x.SetS(n, "Text", UIData::Format(Localization::Get(x.S(n, "Key")))); });
+			pure("BP.LocalizedText", "Localized Text", "Interface", 170.0f, { Str("Key", "menu.play") }, { P("Text", PinType::String) }, [](Exec& x, const Node& n) { x.SetS(n, "Text", UIData::Format(Localization::Get(x.S(n, "Key")))); });
 			pure("BP.PointerOverUI", "Pointer Over UI", "Interface", 160.0f, {}, { P("Over", PinType::Bool) }, [](Exec& x, const Node& n) { x.SetB(n, "Over", UISystem::IsPointerOverUI()); });
 		}
 
