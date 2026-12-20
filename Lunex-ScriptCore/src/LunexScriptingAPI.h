@@ -648,8 +648,80 @@ namespace Lunex {
         void SetTextColor(const std::string& e, float r, float g, float b, float a = 1.0f) { const float c[4] = { r, g, b, a }; if (S()) S()->UISetColor(e.c_str(), c, true); }
         // The pointer is over a widget: ignore the click for the game
         bool PointerOver()                      { return S() && S()->UIPointerOver(); }
+        // A text is being typed or a list is open: ignore the keys for the game
+        bool IsTyping()                         { return I() && I()->IsTyping(); }
+
+        // ---- Events: what to do when something happens (set them in Start)
+        //     ui.OnClick("Play", [this] { LoadScene("Scenes/Level1.lunex"); });
+        void OnClick(const std::string& e, std::function<void()> fn)   { m_Events.push_back({ e, 0, std::move(fn) }); }
+        void OnChange(const std::string& e, std::function<void()> fn)  { m_Events.push_back({ e, 1, std::move(fn) }); }
+        void OnSubmit(const std::string& e, std::function<void()> fn)  { m_Events.push_back({ e, 2, std::move(fn) }); }   // Enter in an input field
+        void OnDrop(const std::string& e, std::function<void(const std::string&)> fn) { m_Drops.push_back({ e, std::move(fn) }); }
+
+        bool Pressed(const std::string& e)      { return I() && I()->IsPressed(e.c_str()); }
+        bool Submitted(const std::string& e)    { return I() && I()->WasSubmitted(e.c_str()); }
+        // Name of the element dropped on this one in this frame ("" = none)
+        std::string Dropped(const std::string& e) { return I() ? ServiceText::Read([&](char* b, int n) { return I()->GetDropped(e.c_str(), b, n); }) : std::string(); }
+
+        // ---- Variables: texts show them as {score}, bindings read them
+        //     ui.Set("score", score);  ui.Set("player.name", "Ana");
+        void Set(const std::string& name, double v)             { if (I()) I()->SetNumber(name.c_str(), v); }
+        void Set(const std::string& name, const std::string& v) { if (I()) I()->SetText(name.c_str(), v.c_str()); }
+        void Set(const std::string& name, const char* v)        { if (I()) I()->SetText(name.c_str(), v); }
+        double GetNumber(const std::string& name, double fallback = 0.0) { return I() ? I()->GetNumber(name.c_str(), fallback) : fallback; }
+        std::string GetVariable(const std::string& name) { return I() ? ServiceText::Read([&](char* b, int n) { return I()->GetText(name.c_str(), b, n); }) : std::string(); }
+
+        // ---- Animation of X, Y, Width, Height, Opacity, Scale, Rotation, Offset X, Offset Y, Value, Font Size
+        // or Scroll. Ease: Linear, In, Out, In Out, Back Out, Elastic Out, Bounce Out. Loops 0: forever
+        //     ui.Animate("Title", "Scale", 1.2f, 0.5f, "Back Out");
+        bool Animate(const std::string& e, const std::string& property, float to, float seconds, const std::string& ease = "Out", float delay = 0.0f, int loops = 1, bool pingPong = false) {
+            return I() && I()->Animate(e.c_str(), property.c_str(), to, seconds, ease.c_str(), delay, loops, pingPong);
+        }
+        void StopAnimations(const std::string& e, const std::string& property = "") { if (I()) I()->StopAnimations(e.c_str(), property.c_str()); }
+        bool IsAnimating(const std::string& e)  { return I() && I()->IsAnimating(e.c_str()); }
+
+        // ---- Keyboard / gamepad focus
+        void Focus(const std::string& e)        { if (I()) I()->Focus(e.c_str()); }
+        std::string Focused()                   { return I() ? ServiceText::Read([&](char* b, int n) { return I()->GetFocused(b, n); }) : std::string(); }
+
+        // ---- Dropdowns and images
+        int GetSelected(const std::string& e)   { return I() ? I()->GetSelected(e.c_str()) : 0; }
+        void SetSelected(const std::string& e, int option) { if (I()) I()->SetSelected(e.c_str(), option); }
+        void SetOptions(const std::string& e, const std::vector<std::string>& options) {
+            std::string text;
+            for (const std::string& o : options) text += (text.empty() ? "" : "\n") + o;
+            if (I()) I()->SetOptions(e.c_str(), text.c_str());
+        }
+        void SetImage(const std::string& e, const std::string& path) { if (I()) I()->SetImage(e.c_str(), path.c_str()); }
+
+        // ---- Languages (Assets/Localization/*.csv)
+        bool SetLanguage(const std::string& code) { return I() && I()->SetLanguage(code.c_str()); }
+        std::string GetLanguage()               { return I() ? ServiceText::Read([&](char* b, int n) { return I()->GetLanguage(b, n); }) : std::string(); }
+        std::vector<std::string> GetLanguages() {
+            std::vector<std::string> list;
+            for (int i = 0; I() && i < I()->LanguageCount(); i++) list.push_back(ServiceText::Read([&](char* b, int n) { return I()->GetLanguageName(i, b, n); }));
+            return list;
+        }
+        std::string Translate(const std::string& key) { return I() ? ServiceText::Read([&](char* b, int n) { return I()->Translate(key.c_str(), b, n); }) : key; }
+
+        // (called by Script before every Update)
+        void ClearEvents() { m_Events.clear(); m_Drops.clear(); }
+        void RunEvents() {
+            for (size_t i = 0; i < m_Events.size(); i++) {
+                const Event e = m_Events[i];   // (it may add others)
+                if (e.What == 0 ? Clicked(e.Element) : e.What == 1 ? Changed(e.Element) : Submitted(e.Element)) e.Run();
+            }
+            for (size_t i = 0; i < m_Drops.size(); i++) {
+                const auto drop = m_Drops[i];
+                if (const std::string what = Dropped(drop.first); !what.empty()) drop.second(what);
+            }
+        }
 
     private:
+        struct Event { std::string Element; int What; std::function<void()> Run; };
+        std::vector<Event> m_Events;
+        std::vector<std::pair<std::string, std::function<void(const std::string&)>>> m_Drops;
+        const InterfaceService* I() const;
         const GameServices* S() const;   // (EngineContext is defined below)
         EngineContext* m_Context;
     };
@@ -899,6 +971,12 @@ namespace Lunex {
     };
 
     inline const GameServices* UIAPI::S() const { return m_Context ? m_Context->services : nullptr; }
+    inline const InterfaceService* UIAPI::I() const {
+        const GameServices* s = S();
+        if (!s || s->Size < sizeof(GameServices) || !s->GetService) return nullptr;
+        const InterfaceService* table = static_cast<const InterfaceService*>(s->GetService("Lunex.Interface"));
+        return table && table->Size >= sizeof(InterfaceService) ? table : nullptr;
+    }
     inline const GameServices* AudioAPI::S() const {
         const GameServices* s = m_Context ? m_Context->services : nullptr;
         return s && s->Size >= sizeof(GameServices) ? s : nullptr;   // older engine: no audio
@@ -959,6 +1037,7 @@ namespace Lunex {
             scene = SceneAPI(Service<SceneService>("Lunex.Scene"));
             world = WorldAPI(Service<WorldService>("Lunex.World"));
             settings = SettingsAPI(Service<SettingsService>("Lunex.Settings"));
+            gamepad = GamepadAPI(Service<GamepadService>("Lunex.Gamepad"));
             light = LightOf(m_Self);
             camera = CameraOf(m_Self);
             text = TextOf(m_Self);
@@ -981,6 +1060,7 @@ namespace Lunex {
         void OnUpdate(float dt) final {
             deltaTime = dt;
             CallStart(); // no-op unless the script was stopped and resumed
+            ui.RunEvents();
             Update();
         }
 
@@ -1004,6 +1084,7 @@ namespace Lunex {
         MaterialAPI material;
         ParticlesAPI particles;
         InputAPI input;
+        GamepadAPI gamepad;
         TimeAPI time;
         DebugAPI debug;
         UIAPI ui;
@@ -1144,6 +1225,7 @@ namespace Lunex {
         void CallStart() {
             if (m_Started) return;
             m_Started = true;
+            ui.ClearEvents();   // Start sets them again
             Start();
         }
 

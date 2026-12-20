@@ -642,6 +642,10 @@ namespace Lunex {
 	}
 
 	template<>
+	void Scene::OnComponentAdded<UICanvasComponent>(Entity entity, UICanvasComponent& component) {
+	}
+
+	template<>
 	void Scene::OnComponentAdded<AudioSourceComponent>(Entity entity, AudioSourceComponent& component) {
 	}
 

@@ -219,6 +219,7 @@ namespace Lunex {
 			MenuItem("Console", nullptr, false, false);
 			MenuItem("Stats", nullptr, false, false);
 			Separator();
+			if (MenuItem("UI Editor") && OnOpenUIEditor) OnOpenUIEditor();
 			if (MenuItem("Audio (mixer, events, Wwise)") && OnOpenAudio) OnOpenAudio();
 			EndMenu();
 		}

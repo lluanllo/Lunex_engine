@@ -203,6 +203,10 @@ namespace Lunex {
 		m_MenuBarPanel.SetOnOpenAnimationEditorCallback([this] { m_AnimationEditorPanel.Toggle(); });
 		m_MenuBarPanel.SetOnOpenOutlinePreferencesCallback([this] { m_OutlinePreferencesPanel.Toggle(); });
 		m_MenuBarPanel.OnOpenAudio = [this] { m_AudioMixerPanel.Toggle(); };
+		m_MenuBarPanel.OnOpenUIEditor = [this] { m_UIEditorPanel.Toggle(); };
+		m_UIEditorPanel.GameImage = [this]() -> uint64_t {
+			return RHI::GetCurrentAPI() == RHI::GraphicsAPI::Vulkan ? VulkanSceneRenderer::Get().GetOutputTextureID() : m_Framebuffer->GetColorAttachmentRendererID();
+		};
 
 		// Build: the project into a game (what is open is saved first: the export reads the files)
 		m_MenuBarPanel.OnCompileProject = [this] { m_CompileProject.Open(); };
@@ -512,6 +516,8 @@ namespace Lunex {
 		m_AnimGraphPanel.SetContext(m_Scenes.Active());
 		m_AnimGraphPanel.OnImGuiRender();
 		m_AudioMixerPanel.OnImGuiRender();
+		m_UIEditorPanel.SetContext(m_Scenes.Active(), m_Scenes.IsEditing());
+		m_UIEditorPanel.OnImGuiRender();
 		m_CompileProject.OnImGuiRender();
 		m_AudioEditorPanel.OnImGuiRender();
 

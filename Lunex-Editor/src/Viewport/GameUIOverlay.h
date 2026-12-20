@@ -3,9 +3,10 @@
 /**
  * @file GameUIOverlay.h
  * @brief The in-game interface drawn over the viewport, and its editing while a UI element is
- *        selected (click selects elements, drag moves them, the corner resizes them)
+ *        selected (InterfaceGizmo)
  */
 
+#include "InterfaceGizmo.h"
 #include "ViewportProjection.h"
 #include "Scene/Entity.h"
 #include "Scene/Core/SceneMode.h"
@@ -19,13 +20,13 @@ namespace Lunex {
 	public:
 		bool ShowWhileEditing = true;
 
-		void Draw(Scene* scene, EntitySelection& selection, const ViewportRect& viewport, SceneMode mode, bool viewportHovered);
+		void Draw(Scene* scene, EntitySelection& selection, const ViewportProjection& projection, SceneMode mode, bool hovered, bool focused);
 		// The mouse is working on a UI element (clicks must not pick entities)
 		bool IsEditing() const { return m_Editing; }
 
 	private:
+		InterfaceGizmo m_Gizmo;
 		bool m_Editing = false;
-		int m_Drag = 0;   // 1 move, 2 resize
 	};
 
 }

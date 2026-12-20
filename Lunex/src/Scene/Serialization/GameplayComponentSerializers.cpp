@@ -392,10 +392,15 @@ namespace Lunex::ComponentSerializers::Entries {
 	ComponentSerializer UIElement() {
 		return ComponentSerializer::For<UIElementComponent>("UIElementComponent",
 			[](YAML::Emitter& out, const UIElementComponent& c) {
-				LNX_UI_FIELDS(LNX_YAML_WRITE_FIELD)
+				// Only what is not the default: an element has many options and uses a few
+				static const UIElementComponent kDefault;
+#define LNX_UI_WRITE(name) if (c.name != kDefault.name) out << YAML::Key << #name << YAML::Value << c.name;
+				LNX_UI_FIELDS(LNX_UI_WRITE)
+#undef LNX_UI_WRITE
 				YamlFields::WriteEnum(out, "Type", c.Type);
 				YamlFields::WriteEnum(out, "Anchor", c.Anchor);
 				YamlFields::WriteEnum(out, "Action", c.Action);
+				if (c.Effect != UIElementComponent::ShowEffect::None) YamlFields::WriteEnum(out, "Effect", c.Effect);
 			},
 			[](const YAML::Node& node, Entity entity) {
 				constexpr const char* kName = "UIElementComponent";
@@ -404,6 +409,21 @@ namespace Lunex::ComponentSerializers::Entries {
 				YamlFields::ReadEnum(node, "Type", c.Type);
 				YamlFields::ReadEnum(node, "Anchor", c.Anchor);
 				YamlFields::ReadEnum(node, "Action", c.Action);
+				YamlFields::ReadEnum(node, "Effect", c.Effect);
+			});
+	}
+
+	ComponentSerializer UICanvas() {
+		return ComponentSerializer::For<UICanvasComponent>("UICanvasComponent",
+			[](YAML::Emitter& out, const UICanvasComponent& c) {
+				LNX_UI_CANVAS_FIELDS(LNX_YAML_WRITE_FIELD)
+				YamlFields::WriteEnum(out, "Space", c.Space);
+			},
+			[](const YAML::Node& node, Entity entity) {
+				constexpr const char* kName = "UICanvasComponent";
+				auto& c = entity.AddOrReplaceComponent<UICanvasComponent>();
+				LNX_UI_CANVAS_FIELDS(LNX_YAML_READ_FIELD)
+				YamlFields::ReadEnum(node, "Space", c.Space);
 			});
 	}
 

@@ -6,6 +6,7 @@
 #include "Events/KeyEvent.h"
 #include "Events/MouseEvent.h"
 #include "ImGui/UiTestHooks.h"
+#include "Input/Gamepad.h"
 
 #include <imgui.h>
 #include <imgui_internal.h>
@@ -303,6 +304,15 @@ namespace Lunex {
 			for (auto it = m_Keys.rbegin(); it != m_Keys.rend(); ++it) if (FindKey(*it, key)) SendKey(key, false);
 			m_Frames = 3;
 			return true;
+		}
+
+		if (c.Name == "pad") {
+			const auto& names = Gamepad::ButtonNames();
+			const auto it = std::find(names.begin(), names.end(), arg(0));
+			if (it == names.end()) { Result(false, where + ": unknown button " + arg(0)); return true; }
+			Gamepad::Simulate(static_cast<GamepadButton>(it - names.begin()), m_Phase == 0);
+			m_Frames = 3;
+			return m_Phase++ != 0;
 		}
 
 		// ---- Mouse on a widget or on a point of a window ----

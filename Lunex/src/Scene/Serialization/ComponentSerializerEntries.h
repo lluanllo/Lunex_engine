@@ -56,6 +56,7 @@ namespace Lunex::ComponentSerializers::Entries {
 	ComponentSerializer ShapeKeys();
 	ComponentSerializer Armature();
 	ComponentSerializer UIElement();
+	ComponentSerializer UICanvas();
 	ComponentSerializer AudioSource();
 	ComponentSerializer AudioListener();
 	ComponentSerializer AudioReverbZone();

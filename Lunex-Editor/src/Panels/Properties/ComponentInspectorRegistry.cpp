@@ -50,6 +50,7 @@ namespace Lunex {
 				Entry<AudioReverbZoneComponent>("Audio Reverb Zone", DrawAudioReverbZone),
 				// Interface
 				Entry<UIElementComponent>("UI Element", DrawUIElement),
+				Entry<UICanvasComponent>("UI Canvas", DrawUICanvas),
 				// Physics
 				Entry<Rigidbody3DComponent>("Rigidbody 3D", DrawRigidbody3D),
 				Entry<BoxCollider3DComponent>("Box Collider 3D", DrawBoxCollider3D),

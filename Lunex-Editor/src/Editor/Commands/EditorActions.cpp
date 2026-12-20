@@ -50,6 +50,7 @@ namespace Lunex::EditorActions {
 			if (!t.Scenes.IsEditing()) return;
 			if (IsActive(ShortcutScope::ContentBrowser)) { t.ContentBrowser.DeleteSelectedItems(); return; }
 			if (IsActive(ShortcutScope::Hierarchy)) { t.Entities.DeleteSelection(); return; }
+			if (IsActive(ShortcutScope::InterfaceEditor)) { t.Entities.DeleteSelectionWithChildren(); return; }
 			if (t.ContentBrowser.HasSelection()) { t.ContentBrowser.DeleteSelectedItems(); return; }
 			if (!t.Selection.IsEmpty()) t.Entities.DeleteSelection();
 		}
