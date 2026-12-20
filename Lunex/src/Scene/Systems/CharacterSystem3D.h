@@ -17,6 +17,8 @@
 
 #include <glm/glm.hpp>
 
+class btRigidBody;
+
 namespace Lunex {
 
 	struct CharacterController3DComponent;
@@ -33,6 +35,9 @@ namespace Lunex {
 		const std::string& GetName() const override { return s_Name; }
 		// After scripts and blueprints, before the physics step
 		SceneSystemPriority GetPriority() const override { return static_cast<SceneSystemPriority>(static_cast<uint32_t>(SceneSystemPriority::Physics) - 10); }
+
+		// Its capsule in the physics world; null while it does not run
+		static btRigidBody* BodyOf(CharacterController3DComponent& c);
 
 	private:
 		void Create(entt::entity e);

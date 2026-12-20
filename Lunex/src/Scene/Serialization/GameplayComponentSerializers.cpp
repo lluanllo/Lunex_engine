@@ -427,6 +427,36 @@ namespace Lunex::ComponentSerializers::Entries {
 			});
 	}
 
+	ComponentSerializer GameplayTags() {
+		return ComponentSerializer::For<GameplayTagsComponent>("GameplayTagsComponent",
+			[](YAML::Emitter& out, const GameplayTagsComponent& c) { LNX_YAML_WRITE_FIELD(Tags) },
+			[](const YAML::Node& node, Entity entity) {
+				constexpr const char* kName = "GameplayTagsComponent";
+				auto& c = entity.AddOrReplaceComponent<GameplayTagsComponent>();
+				LNX_YAML_READ_FIELD(Tags)
+			});
+	}
+
+	ComponentSerializer Interactable() {
+		return ComponentSerializer::For<InteractableComponent>("InteractableComponent",
+			[](YAML::Emitter& out, const InteractableComponent& c) { LNX_INTERACTABLE_FIELDS(LNX_YAML_WRITE_FIELD) },
+			[](const YAML::Node& node, Entity entity) {
+				constexpr const char* kName = "InteractableComponent";
+				auto& c = entity.AddOrReplaceComponent<InteractableComponent>();
+				LNX_INTERACTABLE_FIELDS(LNX_YAML_READ_FIELD)
+			});
+	}
+
+	ComponentSerializer Interactor() {
+		return ComponentSerializer::For<InteractorComponent>("InteractorComponent",
+			[](YAML::Emitter& out, const InteractorComponent& c) { LNX_INTERACTOR_FIELDS(LNX_YAML_WRITE_FIELD) },
+			[](const YAML::Node& node, Entity entity) {
+				constexpr const char* kName = "InteractorComponent";
+				auto& c = entity.AddOrReplaceComponent<InteractorComponent>();
+				LNX_INTERACTOR_FIELDS(LNX_YAML_READ_FIELD)
+			});
+	}
+
 	ComponentSerializer AudioSource() {
 		return ComponentSerializer::For<AudioSourceComponent>("AudioSourceComponent",
 			[](YAML::Emitter& out, const AudioSourceComponent& c) { LNX_AUDIO_SOURCE_FIELDS(LNX_YAML_WRITE_FIELD) },

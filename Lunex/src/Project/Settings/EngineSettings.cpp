@@ -6,6 +6,7 @@
 #include "Renderer/Deferred/DeferredRenderer.h"
 #include "Renderer/RenderOptions.h"
 #include "Physics/PhysicsCore.h"
+#include "Physics/PhysicsLayers.h"
 
 namespace Lunex::EngineSettings {
 
@@ -81,6 +82,9 @@ namespace Lunex::EngineSettings {
 				if (v.IsReading()) PhysicsCore::Get().SetConfig(c);
 			},
 			[] { PhysicsCore::Get().SetConfig(PhysicsConfig{}); }));
+
+		ProjectSettings::Register(SettingsSection::ForConfig<PhysicsLayers::Config>("CollisionLayers",
+			[]() -> PhysicsLayers::Config& { return PhysicsLayers::Get(); }, PhysicsLayers::Fields));
 	}
 
 }

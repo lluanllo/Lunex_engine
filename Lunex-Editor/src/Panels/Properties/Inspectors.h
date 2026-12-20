@@ -51,6 +51,10 @@ namespace Lunex {
 		// Logic
 		void DrawScript(Entity entity, InspectorContext& context);
 		void DrawBlueprint(Entity entity, InspectorContext& context);
+		// Gameplay
+		void DrawGameplayTags(Entity entity, InspectorContext& context);
+		void DrawInteractable(Entity entity, InspectorContext& context);
+		void DrawInteractor(Entity entity, InspectorContext& context);
 		// Audio
 		void DrawAudioSource(Entity entity, InspectorContext& context);
 		void DrawAudioListener(Entity entity, InspectorContext& context);

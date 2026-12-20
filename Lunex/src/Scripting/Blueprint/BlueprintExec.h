@@ -177,7 +177,6 @@ namespace Lunex::Blueprint::Detail {
 	RigidBodyComponent* Body(Entity e);
 	Entity FindByName(Scene& scene, const std::string& name);
 	bool KeyDown(int code);
-	std::vector<std::string> KeyNames();
 	int KeyCodeOf(const Node& n);
 
 	template<typename T> T* Get(Entity e) { return e && e.HasComponent<T>() ? &e.GetComponent<T>() : nullptr; }
@@ -192,6 +191,7 @@ namespace Lunex::Blueprint::Detail {
 	NodeTypeInfo& DefinePure(NodeRegistry& r, const char* type, const char* title, const char* category, float width, Pins inputs, Pins outputs, ActFn run);
 
 	void RegisterEngineNodes(NodeRegistry& r);     // BlueprintEngineNodes.cpp
+	void RegisterGameplayNodes(NodeRegistry& r);   // BlueprintGameplayNodes.cpp: physics queries, gameplay tags, interaction, debug drawing
 	void RegisterMathNodes(NodeRegistry& r);       // BlueprintMathNodes.cpp
 	void RegisterRenderingNodes(NodeRegistry& r);  // BlueprintRenderingNodes.cpp: lights, cameras, text, sprites, materials, animation
 	void RegisterWorldNodes(NodeRegistry& r);      // BlueprintWorldNodes.cpp: fog, sky, project settings

@@ -2,6 +2,7 @@
 #include "CharacterSystem3D.h"
 
 #include "Physics/Physics.h"
+#include "Physics/PhysicsLayers.h"
 #include "Scene/Components.h"
 #include "Scene/Entity.h"
 
@@ -31,9 +32,18 @@ namespace Lunex {
 			return o != self && !BodyOwner::Same(o, self) && o->checkCollideWith(self) && self->checkCollideWith(o);
 		}
 
+		// The layers the capsule collides with
+		template<typename Callback>
+		void TakeFilter(Callback& callback, const btCollisionObject* self) {
+			if (const btBroadphaseProxy* proxy = self->getBroadphaseHandle()) {
+				callback.m_collisionFilterGroup = proxy->m_collisionFilterGroup;
+				callback.m_collisionFilterMask = proxy->m_collisionFilterMask;
+			}
+		}
+
 		struct SweepHit : btCollisionWorld::ClosestConvexResultCallback {
 			const btCollisionObject* Self;
-			SweepHit(const btVector3& from, const btVector3& to, const btCollisionObject* self) : ClosestConvexResultCallback(from, to), Self(self) {}
+			SweepHit(const btVector3& from, const btVector3& to, const btCollisionObject* self) : ClosestConvexResultCallback(from, to), Self(self) { TakeFilter(*this, self); }
 			bool needsCollision(btBroadphaseProxy* proxy) const override {
 				auto* o = static_cast<btCollisionObject*>(proxy->m_clientObject);
 				return Foreign(o, Self) && o->hasContactResponse() && ClosestConvexResultCallback::needsCollision(proxy);
@@ -103,7 +113,7 @@ namespace Lunex {
 		in = glm::dot(in, in) > 1e-8f ? glm::normalize(in) * 0.04f : glm::vec3(0.0f);
 		struct Ray : btCollisionWorld::ClosestRayResultCallback {
 			const btCollisionObject* Self;
-			Ray(const btVector3& from, const btVector3& to, const btCollisionObject* self) : ClosestRayResultCallback(from, to), Self(self) {}
+			Ray(const btVector3& from, const btVector3& to, const btCollisionObject* self) : ClosestRayResultCallback(from, to), Self(self) { TakeFilter(*this, self); }
 			bool needsCollision(btBroadphaseProxy* proxy) const override {
 				return Foreign(static_cast<btCollisionObject*>(proxy->m_clientObject), Self) && ClosestRayResultCallback::needsCollision(proxy);
 			}
@@ -138,6 +148,8 @@ namespace Lunex {
 		c.RuntimeController = nullptr;
 	}
 
+	btRigidBody* CharacterSystem3D::BodyOf(CharacterController3DComponent& c) { return Of(c) ? Of(c)->Body.get() : nullptr; }
+
 	void CharacterSystem3D::Create(entt::entity e) {
 		auto& c = m_Context->Registry->get<CharacterController3DComponent>(e);
 		const auto& t = m_Context->Registry->get<TransformComponent>(e);
@@ -154,7 +166,7 @@ namespace Lunex {
 		r->Body->setCollisionFlags(r->Body->getCollisionFlags() | btCollisionObject::CF_KINEMATIC_OBJECT);
 		r->Body->setActivationState(DISABLE_DEACTIVATION);
 		BodyOwner::Set(*r->Body, e);
-		World()->addRigidBody(r->Body.get());
+		PhysicsLayers::Add(*World(), *r->Body, std::clamp(c.Layer, 0, PhysicsLayers::kCount - 1));
 		c.RuntimeController = r;
 		c.LastSynced = t.Translation;
 	}
@@ -175,6 +187,7 @@ namespace Lunex {
 			place(position);
 			Overlap o;
 			o.Self = r.Body.get();
+			TakeFilter(o, o.Self);
 			world->contactTest(r.Body.get(), o);
 			if (o.Deepest <= skin * 0.25f) break;
 			position += o.Push * 1.02f;

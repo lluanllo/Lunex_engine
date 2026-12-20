@@ -106,6 +106,7 @@ namespace Lunex::ComponentSerializers::Entries {
 				out << YAML::Key << "CcdMotionThreshold" << YAML::Value << c.CcdMotionThreshold;
 				out << YAML::Key << "CcdSweptSphereRadius" << YAML::Value << c.CcdSweptSphereRadius;
 				out << YAML::Key << "IsTrigger" << YAML::Value << c.IsTrigger;
+				out << YAML::Key << "Layer" << YAML::Value << c.Layer;
 			},
 			[](const YAML::Node& node, Entity entity) {
 				constexpr const char* kName = "Rigidbody3DComponent";
@@ -122,6 +123,7 @@ namespace Lunex::ComponentSerializers::Entries {
 				Read(node, "CcdMotionThreshold", c.CcdMotionThreshold, kName);
 				Read(node, "CcdSweptSphereRadius", c.CcdSweptSphereRadius, kName);
 				Read(node, "IsTrigger", c.IsTrigger, kName);
+				Read(node, "Layer", c.Layer, kName);
 			});
 	}
 
@@ -227,6 +229,7 @@ namespace Lunex::ComponentSerializers::Entries {
 				out << YAML::Key << "AirAcceleration" << YAML::Value << c.AirAcceleration;
 				out << YAML::Key << "PushMass" << YAML::Value << c.PushMass;
 				out << YAML::Key << "CoyoteTime" << YAML::Value << c.CoyoteTime;
+				out << YAML::Key << "Layer" << YAML::Value << c.Layer;
 			},
 			[](const YAML::Node& node, Entity entity) {
 				constexpr const char* kName = "CharacterController3DComponent";
@@ -243,6 +246,7 @@ namespace Lunex::ComponentSerializers::Entries {
 				Read(node, "AirAcceleration", c.AirAcceleration, kName);
 				Read(node, "PushMass", c.PushMass, kName);
 				Read(node, "CoyoteTime", c.CoyoteTime, kName);
+				Read(node, "Layer", c.Layer, kName);
 			});
 	}
 

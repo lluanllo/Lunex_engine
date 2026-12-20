@@ -175,6 +175,7 @@ namespace Lunex {
 		if (Flag(args, "--pathtracer")) boot.RenderEngine = "PathTracer";
 		if (Flag(args, "--rasterizer")) boot.RenderEngine = "Rasterizer";
 		boot.Fullscreen = Flag(args, "--fullscreen");
+		boot.DebugDraw = Flag(args, "--debug-draw");
 		const std::string frames = Argument(args, "--frames");
 		if (!frames.empty()) boot.QuitAfterFrames = static_cast<uint32_t>(std::max(1, std::atoi(frames.c_str())));
 		const std::string screenshot = Argument(args, "--screenshot");

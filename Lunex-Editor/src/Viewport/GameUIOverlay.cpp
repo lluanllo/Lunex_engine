@@ -2,6 +2,7 @@
 #include "GameUIOverlay.h"
 
 #include "Editor/Selection/EntitySelection.h"
+#include "Gameplay/DebugDraw.h"
 #include "Scene/Scene.h"
 #include "Scene/Components.h"
 #include "Scene/Systems/UISystem.h"
@@ -27,6 +28,7 @@ namespace Lunex {
 		view.Keys = play && (hovered || focused) && (!ImGui::GetIO().WantTextInput || UISystem::IsTyping());
 		view.ViewProjection = &viewProjection;
 		if (editing) view.Highlight = static_cast<uint32_t>(selected);
+		if (mode != SceneMode::Edit) DebugDraw::Render(ImGui::GetWindowDrawList(), viewProjection, view.Min, view.Size, scene->IsPaused() ? 0.0f : ImGui::GetIO().DeltaTime);
 		UISystem::Render(*scene, ImGui::GetWindowDrawList(), view);
 		if (!editing) return;
 

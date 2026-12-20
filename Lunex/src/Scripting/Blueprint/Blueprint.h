@@ -27,6 +27,8 @@
 
 namespace Lunex {
 
+	struct GameEvent;
+
 	class Scene;
 	class Entity;
 
@@ -83,7 +85,8 @@ namespace Lunex {
 			void Update(Scene* scene, Entity self, float deltaTime);
 			void Stop(Scene* scene, Entity self);
 			void FireCustom(Scene* scene, Entity self, const std::string& name, const Value& value, Entity sender);
-			void FireCollision(Scene* scene, Entity self, Entity other, bool begin, const glm::vec3& point, const glm::vec3& normal);
+			// Collisions, triggers and interaction (messages go through FireCustom)
+			void FireEvent(Scene* scene, Entity self, const GameEvent& event);
 			bool UsesCollisions();
 
 			const Ref<BlueprintAsset>& GetAsset() const { return m_Asset; }

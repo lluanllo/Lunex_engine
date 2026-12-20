@@ -91,8 +91,7 @@ namespace Lunex {
 		
 		// Collision filtering
 		bool IsTrigger = false;
-		int CollisionGroup = 1;
-		int CollisionMask = -1; // All groups by default
+		int Layer = 0;                  // PhysicsLayers: which ones it collides with is in the project settings
 		
 		// Runtime data (not serialized)
 		void* RuntimeBody = nullptr;
@@ -184,6 +183,7 @@ namespace Lunex {
 		float AirAcceleration = 2.5f;
 		float PushMass = 70.0f;         // weight with which it pushes bodies and stands on them (kg)
 		float CoyoteTime = 0.12f;       // seconds after leaving the ground when it may still jump
+		int Layer = 0;                  // PhysicsLayers
 
 		// Runtime (CharacterSystem3D). MoveInput: horizontal velocity wanted this frame (m/s), JumpRequest: speed of a jump
 		glm::vec3 MoveInput{ 0.0f };
@@ -203,7 +203,7 @@ namespace Lunex {
 		CharacterController3DComponent& operator=(const CharacterController3DComponent& o) {
 			Radius = o.Radius; Height = o.Height; StepHeight = o.StepHeight; MaxSlopeAngle = o.MaxSlopeAngle; MoveSpeed = o.MoveSpeed; JumpForce = o.JumpForce;
 			GravityScale = o.GravityScale; SkinWidth = o.SkinWidth; GroundAcceleration = o.GroundAcceleration; AirAcceleration = o.AirAcceleration;
-			PushMass = o.PushMass; CoyoteTime = o.CoyoteTime;
+			PushMass = o.PushMass; CoyoteTime = o.CoyoteTime; Layer = o.Layer;
 			IsGrounded = false;
 			return *this;
 		}

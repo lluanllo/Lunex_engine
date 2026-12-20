@@ -24,6 +24,7 @@
 #include "Scene/Systems/AnimationSystem.h"
 #include "Scene/Systems/ParticleSystem.h"
 #include "Scene/Systems/BlueprintSystem.h"
+#include "Scene/Systems/GameplaySystem.h"
 #include "Scene/Systems/ClothSystem.h"
 #include "Scene/Systems/GeometryNodesSystem.h"
 #include "Scene/Systems/TerrainSystem.h"
@@ -71,6 +72,11 @@ namespace Lunex {
 		auto geometryNodes = std::make_unique<GeometryNodesSystem>();
 		geometryNodes->OnAttach(m_Context);
 		m_Systems.push_back(std::move(geometryNodes));
+
+		// Contacts and interaction (priority: 95) - before the scripts and blueprints that hear about them
+		auto gameplay = std::make_unique<GameplaySystem>();
+		gameplay->OnAttach(m_Context);
+		m_Systems.push_back(std::move(gameplay));
 
 		// Script System (priority: 100)
 		auto scriptSystem = std::make_unique<ScriptSystem>();
@@ -643,6 +649,18 @@ namespace Lunex {
 
 	template<>
 	void Scene::OnComponentAdded<UICanvasComponent>(Entity entity, UICanvasComponent& component) {
+	}
+
+	template<>
+	void Scene::OnComponentAdded<GameplayTagsComponent>(Entity entity, GameplayTagsComponent& component) {
+	}
+
+	template<>
+	void Scene::OnComponentAdded<InteractableComponent>(Entity entity, InteractableComponent& component) {
+	}
+
+	template<>
+	void Scene::OnComponentAdded<InteractorComponent>(Entity entity, InteractorComponent& component) {
 	}
 
 	template<>
