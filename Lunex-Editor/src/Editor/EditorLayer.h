@@ -36,6 +36,7 @@
 #include "Panels/BlueprintEditorPanel.h"
 #include "Panels/Geometry/GeometryNodesPanel.h"
 #include "Panels/AnimGraphPanel.h"
+#include "Panels/BehaviorTreePanel.h"
 #include "Panels/AudioMixerPanel.h"
 #include "Panels/CompileProjectPanel.h"
 #include "Panels/AudioEditorPanel.h"
@@ -143,6 +144,7 @@ namespace Lunex {
 		BlueprintEditorPanel m_BlueprintEditorPanel;
 		GeometryNodesPanel m_GeometryNodesPanel;
 		AnimGraphPanel m_AnimGraphPanel;
+		BehaviorTreePanel m_BehaviorTreePanel;
 		SculptToolbar m_SculptToolbar;   // Sculpt mode: the brushes where the gizmo settings are
 		WeightPaintToolbar m_WeightPaintToolbar;   // Weight Paint mode: its tools there
 		AnimationEditorPanel m_AnimationEditorPanel;

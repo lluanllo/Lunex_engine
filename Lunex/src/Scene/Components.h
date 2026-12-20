@@ -18,6 +18,7 @@
 #include "Scene/Components/ParticleComponents.h"
 #include "Scene/Components/InterfaceComponents.h"
 #include "Scene/Components/GameplayComponents.h"
+#include "Scene/Components/AIComponents.h"
 #include "Scene/Components/AudioComponents.h"
 
 namespace Lunex {
@@ -37,6 +38,6 @@ namespace Lunex {
 		MeshComponent, MaterialComponent, LightComponent, TextureComponent, ScriptComponent,
 		RelationshipComponent, EnvironmentComponent, AnimatorComponent, RigComponent, SkinWeightsComponent, ShapeKeysComponent, ArmatureComponent, GroupComponent,
 		ParticleSystemComponent, BlueprintComponent, ClothComponent, JointComponent, RagdollComponent, UIElementComponent, UICanvasComponent,
-		GameplayTagsComponent, InteractableComponent, InteractorComponent,
+		GameplayTagsComponent, InteractableComponent, InteractorComponent, BehaviorTreeComponent,
 		AudioSourceComponent, AudioListenerComponent, AudioReverbZoneComponent, TextComponent, GeometryNodesComponent, TerrainComponent, VolumeComponent>;
 }

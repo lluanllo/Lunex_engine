@@ -30,6 +30,7 @@ namespace Lunex::Graph {
 			case PinType::Material: return "Material";
 			case PinType::Pose:    return "Pose";
 			case PinType::Transition: return "Transition";
+			case PinType::Behavior: return "Behavior";
 			default:               return "Any";
 		}
 	}
@@ -50,11 +51,12 @@ namespace Lunex::Graph {
 		if (s == "Material") return PinType::Material;
 		if (s == "Pose") return PinType::Pose;
 		if (s == "Transition") return PinType::Transition;
+		if (s == "Behavior") return PinType::Behavior;
 		return PinType::Any;
 	}
 
 	bool ArePinTypesCompatible(PinType from, PinType to) {
-		if (from == PinType::Flow || to == PinType::Flow) return from == to;
+		if (from == PinType::Flow || to == PinType::Flow || from == PinType::Behavior || to == PinType::Behavior) return from == to;
 		if (from == PinType::Pose || to == PinType::Pose || from == PinType::Transition || to == PinType::Transition)
 			return from == to || ((from == PinType::Any || to == PinType::Any) && from != PinType::Transition && to != PinType::Transition);
 		if (from == PinType::Any || to == PinType::Any) return true;

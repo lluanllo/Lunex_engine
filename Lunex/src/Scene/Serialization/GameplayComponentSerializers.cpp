@@ -427,6 +427,23 @@ namespace Lunex::ComponentSerializers::Entries {
 			});
 	}
 
+	ComponentSerializer BehaviorTree() {
+		return ComponentSerializer::For<BehaviorTreeComponent>("BehaviorTreeComponent",
+			[](YAML::Emitter& out, const BehaviorTreeComponent& c) {
+				LNX_YAML_WRITE_FIELD(Tree) LNX_YAML_WRITE_FIELD(Enabled) LNX_YAML_WRITE_FIELD(ShowState)
+				if (c.Values.empty()) return;
+				out << YAML::Key << "Values" << YAML::BeginMap;
+				for (const auto& [name, value] : c.Values) out << YAML::Key << name << YAML::Value << value;
+				out << YAML::EndMap;
+			},
+			[](const YAML::Node& node, Entity entity) {
+				constexpr const char* kName = "BehaviorTreeComponent";
+				auto& c = entity.AddOrReplaceComponent<BehaviorTreeComponent>();
+				LNX_YAML_READ_FIELD(Tree) LNX_YAML_READ_FIELD(Enabled) LNX_YAML_READ_FIELD(ShowState)
+				for (const auto& value : node["Values"]) c.Values[value.first.as<std::string>()] = value.second.as<std::string>("");
+			});
+	}
+
 	ComponentSerializer GameplayTags() {
 		return ComponentSerializer::For<GameplayTagsComponent>("GameplayTagsComponent",
 			[](YAML::Emitter& out, const GameplayTagsComponent& c) { LNX_YAML_WRITE_FIELD(Tags) },

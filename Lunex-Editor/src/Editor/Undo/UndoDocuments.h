@@ -18,10 +18,12 @@ namespace Lunex {
 	namespace Graph { class NodeGraph; }
 	class AudioAsset;
 	class AnimationAsset;
+	namespace AI { class BehaviorTree; }
 
 	namespace UndoDocuments {
 
 		void TrackGraph(const std::string& name, const std::shared_ptr<Graph::NodeGraph>& graph, std::function<void()> onRestored);
+		void TrackBehavior(const Ref<AI::BehaviorTree>& tree, std::function<void()> onRestored);
 		void TrackAudio(const Ref<AudioAsset>& asset, std::function<void()> onRestored);
 		void TrackAnimation(const Ref<AnimationAsset>& asset, std::function<void()> onRestored);
 

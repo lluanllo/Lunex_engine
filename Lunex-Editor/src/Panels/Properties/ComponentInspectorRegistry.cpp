@@ -44,6 +44,7 @@ namespace Lunex {
 				// Logic
 				Entry<ScriptComponent>("C++ Script", DrawScript),
 				Entry<BlueprintComponent>("Blueprint", DrawBlueprint),
+				Entry<BehaviorTreeComponent>("Behavior Tree", DrawBehaviorTree),
 				Entry<GameplayTagsComponent>("Gameplay Tags", DrawGameplayTags),
 				Entry<InteractableComponent>("Interactable", DrawInteractable),
 				Entry<InteractorComponent>("Interactor", DrawInteractor),
