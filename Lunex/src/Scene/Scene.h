@@ -78,6 +78,8 @@ namespace Lunex {
 			// Game time: 0 = paused. Back to 1 whenever a game starts
 			static void SetTimeScale(float scale) { s_TimeScale = scale < 0.0f ? 0.0f : scale; }
 			static float GetTimeScale() { return s_TimeScale; }
+			// The most game time one frame can take: a long frame (compiling scripts, loading) does not make the game jump
+			static constexpr float kMaxFrameTime = 1.0f / 3.0f;
 			// The running game asked to end (menu "Quit")
 			static void RequestQuit() { s_QuitRequested = true; }
 			static bool ConsumeQuitRequest() { const bool q = s_QuitRequested; s_QuitRequested = false; return q; }

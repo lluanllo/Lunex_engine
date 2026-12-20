@@ -329,7 +329,7 @@ namespace Lunex {
 	void Scene::OnUpdateRuntime(Timestep ts) {
 		Input::BeginFrame();
 		// Update all systems (Script, Physics2D, Physics3D)
-		UpdateSystemsUnlessPaused(Timestep(static_cast<float>(ts) * s_TimeScale), SceneMode::Play);
+		UpdateSystemsUnlessPaused(Timestep(std::min(static_cast<float>(ts), kMaxFrameTime) * s_TimeScale), SceneMode::Play);
 
 		// Get render system and render with runtime camera
 		Camera* mainCamera = nullptr;
@@ -357,7 +357,7 @@ namespace Lunex {
 
 	void Scene::OnUpdateSimulation(Timestep ts, EditorCamera& camera) {
 		// Update all systems (Physics2D, Physics3D - Scripts not active in Simulate)
-		UpdateSystemsUnlessPaused(ts, SceneMode::Simulate);
+		UpdateSystemsUnlessPaused(Timestep(std::min(static_cast<float>(ts), kMaxFrameTime)), SceneMode::Simulate);
 		
 		// Use SceneRenderSystem for editor rendering
 		if (auto* renderSystem = GetSystem<SceneRenderSystem>()) {

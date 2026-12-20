@@ -40,6 +40,9 @@ namespace Lunex {
 
 		InteractableComponent() = default;
 		InteractableComponent(const InteractableComponent& o) { *this = o; }
+		// (entt moves components when another one is removed: what is running stays with it)
+		InteractableComponent(InteractableComponent&&) = default;
+		InteractableComponent& operator=(InteractableComponent&&) = default;
 		InteractableComponent& operator=(const InteractableComponent& o) {
 			Enabled = o.Enabled; Prompt = o.Prompt; Distance = o.Distance; HoldTime = o.HoldTime; Priority = o.Priority; RequiredTag = o.RequiredTag;
 			Once = o.Once; Cooldown = o.Cooldown; Offset = o.Offset; Event = o.Event; EventTarget = o.EventTarget;

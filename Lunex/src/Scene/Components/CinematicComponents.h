@@ -27,6 +27,9 @@ namespace Lunex {
 
 		SequenceComponent() = default;
 		SequenceComponent(const SequenceComponent& o) { *this = o; }
+		// (entt moves components when another one is removed: what is running stays with it)
+		SequenceComponent(SequenceComponent&&) = default;
+		SequenceComponent& operator=(SequenceComponent&&) = default;
 		SequenceComponent& operator=(const SequenceComponent& o) {
 			Sequence = o.Sequence; PlayOnStart = o.PlayOnStart; Loop = o.Loop; Speed = o.Speed;
 			RestoreAtEnd = o.RestoreAtEnd; DestroyAtEnd = o.DestroyAtEnd;

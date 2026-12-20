@@ -246,10 +246,21 @@ namespace Lunex::Cinematics {
 			if (used.insert(id).second) animator.ClearCinematic(this);
 			m_Animated.insert(id);
 			if (track.Muted) continue;
-			for (const Section& s : track.Sections) {
+			for (size_t i = 0; i < track.Sections.size(); i++) {
+				const Section& s = track.Sections[i];
 				// (its last frame belongs to it, unless another one starts there)
 				if (m_Frame < s.Start || m_Frame > s.End || (m_Frame == s.End && track.At(m_Frame))) continue;
 				float weight = s.WeightAt(m_Frame);
+				// Two that overlap cross over the overlap: the first stays whole and the next one comes in over it,
+				// so nothing of the pose under them shows through
+				for (size_t j = i + 1; j < track.Sections.size(); j++) {
+					const Section& next = track.Sections[j];
+					if (next.Start < s.End && m_Frame >= next.Start) { weight = s.BlendIn > 0.0f ? std::min((m_Frame - s.Start) / s.BlendIn, 1.0f) : 1.0f; break; }
+				}
+				for (size_t j = 0; j < i; j++) {
+					const Section& before = track.Sections[j];
+					if (before.End > s.Start && m_Frame <= before.End) { weight = (m_Frame - s.Start) / std::max(before.End - s.Start, 1e-3f); break; }
+				}
 				if (m_Frame >= m_Sequence->Length && s.End >= m_Sequence->Length && s.BlendOut <= 0.0f) weight = 1.0f;
 				if (weight <= 0.0f) continue;
 				const float seconds = s.Offset + (m_Frame - s.Start) / m_Sequence->FrameRate * s.Rate;
@@ -300,6 +311,8 @@ namespace Lunex::Cinematics {
 					if (entity) params.Entity = static_cast<uint64_t>(entity.GetUUID());
 					const AudioVoice voice = AudioEngine::Play(s.Asset, params);
 					m_Sounds[s.ID] = voice;   // (0 too: it is not tried again)
+					if (voice) LNX_LOG_TRACE("Sequence {0}: sound {1} (voice {2})", m_Sequence->Name, s.Asset, voice);
+					else LNX_LOG_WARN("Sequence {0}: cannot play the sound {1}", m_Sequence->Name, s.Asset);
 					const float at = s.Offset + (m_Frame - s.Start) / m_Sequence->FrameRate * s.Rate;
 					if (voice && at > 0.04f) AudioEngine::Seek(voice, at);
 				}
