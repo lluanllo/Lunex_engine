@@ -31,10 +31,19 @@ namespace Lunex::Anim {
 	// y = 0, facing +Z with its left side on +X (Blender's -Y facing, imported Y-up)
 	std::vector<ArmatureBone> HumanMetarig();
 
+	// Every template by name: Human, Human (No Fingers), Quadruped, Bird, Fish, Spider, Chain.
+	// Same axes as the human: up +Y, facing +Z, left on +X
+	const std::vector<std::string>& MetarigNames();
+	std::vector<ArmatureBone> MakeMetarig(const std::string& name);
+
+	// The roll that turns the bone's Z axis as near to `direction` (model space) as it can be
+	float RollToward(const ArmatureBone& bone, const glm::vec3& direction);
+
 	// The bones of an existing skeleton (an imported model's), with tails at their children
 	std::vector<ArmatureBone> BonesFromSkeleton(const Skeleton& skeleton);
 
-	// Scaled and moved so the bones' height spans the box and they stand in its middle
+	// Scaled (evenly) so the bones span the box along their longest side (the height of a human, the
+	// length of a quadruped), standing on its floor in its middle
 	void FitToBounds(std::vector<ArmatureBone>& bones, const glm::vec3& lo, const glm::vec3& hi);
 
 	// The rest matrix of a bone: Y along head -> tail, turned by the roll (model space)

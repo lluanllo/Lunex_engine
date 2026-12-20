@@ -198,7 +198,7 @@ namespace Lunex {
 			}
 			ImGui::SameLine(0.0f, 12.0f);
 			ImGui::Checkbox("X-Axis Mirror", &ArmatureEditTool::MirrorX());
-			Tip("Drag a joint (a bone's head or tail) to move it. With X-Axis Mirror, a .L / Left bone's partner .R / Right moves the same way, mirrored");
+			Tip("Drag a joint (a bone's head or tail) to move it, the blue dot (or Ctrl+R) to roll the bone, Shift+N to recalculate rolls. With X-Axis Mirror, a .L / Left bone's partner .R / Right moves the same way, mirrored");
 			ImGui::EndGroup();
 			end.x = std::max(end.x, ImGui::GetItemRectMax().x);
 		}

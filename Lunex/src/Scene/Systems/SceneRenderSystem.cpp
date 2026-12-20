@@ -351,7 +351,7 @@ namespace Lunex {
 			const std::vector<glm::mat4>* bones = nullptr;
 			int debugBone = -1;
 			if (auto* animator = m_Context->Registry->try_get<AnimatorComponent>(entity)) {
-				if (!animator->BoneMatrices.empty()) bones = &animator->BoneMatrices;
+				if (!animator->BoneMatrices.empty()) bones = &animator->SkinPalette();
 				debugBone = animator->DebugWeightsBone;
 			}
 			SkinningBuffer::SetDebugBone(debugBone);

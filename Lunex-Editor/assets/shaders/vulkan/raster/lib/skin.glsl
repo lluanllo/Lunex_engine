@@ -7,8 +7,17 @@ layout(location = 7) in vec4 aWeights;
 layout(location = 10) in ivec4 aBones2;
 layout(location = 11) in vec4 aWeights2;
 
-// Linear blend of the bone matrices (offset: first bone of this draw)
+#include "dualquat.glsl"
+
+// The blend of the bones (offset: first bone of this draw): linear, or dual quaternions
+// when the character preserves volume
 mat4 SkinMatrix(int offset) {
+	if (IsDualQuat(B[offset + aBones.x])) {
+		DualBlend o = DualStart();
+		for (int k = 0; k < 4; k++) DualAdd(o, B[offset + aBones[k]], aWeights[k]);
+		for (int k = 0; k < 4; k++) DualAdd(o, B[offset + aBones2[k]], aWeights2[k]);
+		return DualMatrix(o);
+	}
 	return aWeights.x * B[offset + aBones.x] + aWeights.y * B[offset + aBones.y] +
 	       aWeights.z * B[offset + aBones.z] + aWeights.w * B[offset + aBones.w] +
 	       aWeights2.x * B[offset + aBones2.x] + aWeights2.y * B[offset + aBones2.y] +

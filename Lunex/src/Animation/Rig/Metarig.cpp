@@ -66,6 +66,164 @@ namespace Lunex::Anim {
 		return b;
 	}
 
+	namespace {
+		// Templates are written as Blender has them (x left, y back, z up), turned to Y-up at the end
+		struct RigWriter {
+			std::vector<ArmatureBone> Bones;
+			void Add(const std::string& name, const std::string& parent, const glm::vec3& head, const glm::vec3& tail) {
+				Bones.push_back({ name, parent, head, tail, 0.0f, true });
+			}
+			// prefix, prefix.001... through the points; the parent of what comes after it is returned
+			std::string Chain(const std::string& prefix, const std::string& parent, const std::vector<glm::vec3>& points, const std::string& suffix = {}, int first = 0) {
+				std::string last = parent;
+				for (size_t i = 0; i + 1 < points.size(); i++) {
+					char number[8] = "";
+					const int n = first + static_cast<int>(i);
+					if (n > 0) std::snprintf(number, sizeof(number), ".%03d", n);
+					const std::string name = prefix + number + suffix;
+					Add(name, last, points[i], points[i + 1]);
+					last = name;
+				}
+				return last;
+			}
+			std::vector<ArmatureBone> Finish() {
+				for (auto& b : Bones) {
+					b.Head = glm::vec3(b.Head.x, b.Head.z, -b.Head.y);
+					b.Tail = glm::vec3(b.Tail.x, b.Tail.z, -b.Tail.y);
+				}
+				return std::move(Bones);
+			}
+		};
+
+		std::vector<ArmatureBone> Quadruped() {
+			RigWriter w;
+			w.Chain("spine", "", { { 0, 0.42f, 0.80f }, { 0, 0.20f, 0.82f }, { 0, -0.04f, 0.81f }, { 0, -0.28f, 0.80f },
+				{ 0, -0.42f, 0.88f }, { 0, -0.56f, 1.02f }, { 0, -0.66f, 1.12f } });                    // hips to neck
+			w.Add("head", "spine.005", { 0, -0.66f, 1.12f }, { 0, -0.90f, 1.06f });
+			w.Add("jaw", "head", { 0, -0.70f, 1.07f }, { 0, -0.88f, 1.01f });
+			w.Chain("tail", "spine", { { 0, 0.42f, 0.80f }, { 0, 0.56f, 0.78f }, { 0, 0.70f, 0.72f }, { 0, 0.83f, 0.64f }, { 0, 0.94f, 0.54f } });
+			for (const float s : { 1.0f, -1.0f }) {
+				const std::string side = s > 0.0f ? ".L" : ".R";
+				w.Add("ear" + side, "head", { 0.05f * s, -0.68f, 1.16f }, { 0.08f * s, -0.66f, 1.27f });
+				w.Add("thigh" + side, "spine", { 0.11f * s, 0.36f, 0.76f }, { 0.12f * s, 0.26f, 0.48f });
+				w.Add("shin" + side, "thigh" + side, { 0.12f * s, 0.26f, 0.48f }, { 0.12f * s, 0.45f, 0.24f });
+				w.Add("foot" + side, "shin" + side, { 0.12f * s, 0.45f, 0.24f }, { 0.12f * s, 0.40f, 0.05f });
+				w.Add("toe" + side, "foot" + side, { 0.12f * s, 0.40f, 0.05f }, { 0.12f * s, 0.30f, 0.01f });
+				w.Add("front_shoulder" + side, "spine.002", { 0.06f * s, -0.20f, 0.84f }, { 0.12f * s, -0.32f, 0.66f });
+				w.Add("front_thigh" + side, "front_shoulder" + side, { 0.12f * s, -0.32f, 0.66f }, { 0.12f * s, -0.22f, 0.46f });
+				w.Add("front_shin" + side, "front_thigh" + side, { 0.12f * s, -0.22f, 0.46f }, { 0.12f * s, -0.26f, 0.20f });
+				w.Add("front_foot" + side, "front_shin" + side, { 0.12f * s, -0.26f, 0.20f }, { 0.12f * s, -0.29f, 0.05f });
+				w.Add("front_toe" + side, "front_foot" + side, { 0.12f * s, -0.29f, 0.05f }, { 0.12f * s, -0.38f, 0.01f });
+			}
+			return w.Finish();
+		}
+
+		std::vector<ArmatureBone> Bird() {
+			RigWriter w;
+			w.Chain("spine", "", { { 0, 0.10f, 0.30f }, { 0, 0.02f, 0.32f }, { 0, -0.07f, 0.35f }, { 0, -0.11f, 0.41f }, { 0, -0.13f, 0.47f } });
+			w.Add("head", "spine.003", { 0, -0.13f, 0.47f }, { 0, -0.15f, 0.54f });
+			w.Add("beak", "head", { 0, -0.19f, 0.50f }, { 0, -0.27f, 0.49f });
+			w.Chain("tail", "spine", { { 0, 0.10f, 0.30f }, { 0, 0.20f, 0.28f }, { 0, 0.32f, 0.26f } });
+			for (const float s : { 1.0f, -1.0f }) {
+				const std::string side = s > 0.0f ? ".L" : ".R";
+				// Wings spread, as a T-pose
+				w.Add("wing_shoulder" + side, "spine.001", { 0.02f * s, -0.04f, 0.37f }, { 0.07f * s, -0.04f, 0.38f });
+				w.Add("wing_upper" + side, "wing_shoulder" + side, { 0.07f * s, -0.04f, 0.38f }, { 0.22f * s, 0.00f, 0.39f });
+				w.Add("wing_lower" + side, "wing_upper" + side, { 0.22f * s, 0.00f, 0.39f }, { 0.42f * s, -0.04f, 0.39f });
+				w.Add("wing_hand" + side, "wing_lower" + side, { 0.42f * s, -0.04f, 0.39f }, { 0.60f * s, 0.00f, 0.39f });
+				w.Add("feathers_upper" + side, "wing_upper" + side, { 0.15f * s, 0.00f, 0.385f }, { 0.15f * s, 0.18f, 0.38f });
+				w.Add("feathers_lower" + side, "wing_lower" + side, { 0.32f * s, 0.00f, 0.39f }, { 0.34f * s, 0.20f, 0.38f });
+				w.Add("feathers_hand" + side, "wing_hand" + side, { 0.52f * s, 0.00f, 0.39f }, { 0.60f * s, 0.18f, 0.38f });
+				w.Add("thigh" + side, "spine", { 0.05f * s, 0.05f, 0.28f }, { 0.06f * s, -0.02f, 0.19f });
+				w.Add("shin" + side, "thigh" + side, { 0.06f * s, -0.02f, 0.19f }, { 0.06f * s, 0.05f, 0.10f });
+				w.Add("foot" + side, "shin" + side, { 0.06f * s, 0.05f, 0.10f }, { 0.06f * s, 0.01f, 0.01f });
+				const glm::vec3 ankle(0.06f * s, 0.01f, 0.01f);
+				w.Add("toe_inner" + side, "foot" + side, ankle, ankle + glm::vec3(-0.03f * s, -0.06f, -0.01f));
+				w.Add("toe_middle" + side, "foot" + side, ankle, ankle + glm::vec3(0.0f, -0.08f, -0.01f));
+				w.Add("toe_outer" + side, "foot" + side, ankle, ankle + glm::vec3(0.03f * s, -0.06f, -0.01f));
+				w.Add("toe_back" + side, "foot" + side, ankle, ankle + glm::vec3(0.0f, 0.04f, -0.01f));
+			}
+			return w.Finish();
+		}
+
+		std::vector<ArmatureBone> Fish() {
+			RigWriter w;
+			w.Chain("spine", "", { { 0, -0.15f, 0.2f }, { 0, 0.02f, 0.2f }, { 0, 0.18f, 0.2f }, { 0, 0.33f, 0.2f }, { 0, 0.46f, 0.2f }, { 0, 0.56f, 0.2f } });
+			w.Add("head", "spine", { 0, -0.15f, 0.2f }, { 0, -0.42f, 0.2f });
+			w.Add("jaw", "head", { 0, -0.24f, 0.15f }, { 0, -0.40f, 0.15f });
+			w.Add("tail_fin_top", "spine.004", { 0, 0.56f, 0.2f }, { 0, 0.70f, 0.36f });
+			w.Add("tail_fin_bottom", "spine.004", { 0, 0.56f, 0.2f }, { 0, 0.70f, 0.04f });
+			w.Add("dorsal_fin", "spine.001", { 0, 0.06f, 0.32f }, { 0, 0.16f, 0.46f });
+			for (const float s : { 1.0f, -1.0f }) {
+				const std::string side = s > 0.0f ? ".L" : ".R";
+				w.Chain("fin", "spine", { { 0.08f * s, -0.12f, 0.14f }, { 0.20f * s, -0.06f, 0.10f }, { 0.31f * s, 0.02f, 0.07f } }, side);
+			}
+			return w.Finish();
+		}
+
+		std::vector<ArmatureBone> Spider() {
+			RigWriter w;
+			w.Add("body", "", { 0, 0.12f, 0.35f }, { 0, -0.14f, 0.35f });
+			w.Add("head", "body", { 0, -0.14f, 0.35f }, { 0, -0.26f, 0.34f });
+			w.Add("abdomen", "body", { 0, 0.12f, 0.35f }, { 0, 0.50f, 0.42f });
+			const float angles[] = { -55.0f, -20.0f, 18.0f, 55.0f };
+			for (const float s : { 1.0f, -1.0f }) {
+				const std::string side = s > 0.0f ? ".L" : ".R";
+				for (int i = 0; i < 4; i++) {
+					const float a = glm::radians(angles[i]);
+					const glm::vec3 d(std::cos(a) * s, std::sin(a), 0.0f);
+					const glm::vec3 hip(0.10f * s, -0.12f + 0.08f * static_cast<float>(i), 0.35f);
+					const glm::vec3 knee = hip + d * 0.30f + glm::vec3(0, 0, 0.22f), foot(hip.x + d.x * 0.62f, hip.y + d.y * 0.62f, 0.03f);
+					const std::string n = std::to_string(i + 1);
+					w.Add("thigh" + n + side, "body", hip, knee);
+					w.Add("shin" + n + side, "thigh" + n + side, knee, foot);
+					w.Add("foot" + n + side, "shin" + n + side, foot, foot - glm::vec3(0, 0, 0.03f));
+				}
+			}
+			return w.Finish();
+		}
+
+		std::vector<ArmatureBone> ChainRig() {
+			RigWriter w;
+			std::vector<glm::vec3> points;
+			for (int i = 0; i <= 8; i++) points.push_back({ 0.0f, 0.0f, 0.125f * static_cast<float>(i) });
+			w.Chain("bone", "", points);
+			return w.Finish();
+		}
+
+		std::vector<ArmatureBone> HumanNoFingers() {
+			auto bones = HumanMetarig();
+			bones.erase(std::remove_if(bones.begin(), bones.end(), [](const ArmatureBone& b) {
+				return b.Name.rfind("f_", 0) == 0 || b.Name.rfind("thumb", 0) == 0; }), bones.end());
+			return bones;
+		}
+	}
+
+	const std::vector<std::string>& MetarigNames() {
+		static const std::vector<std::string> names = { "Human", "Human (No Fingers)", "Quadruped", "Bird", "Fish", "Spider", "Chain" };
+		return names;
+	}
+
+	std::vector<ArmatureBone> MakeMetarig(const std::string& name) {
+		if (name == "Human (No Fingers)") return HumanNoFingers();
+		if (name == "Quadruped") return Quadruped();
+		if (name == "Bird") return Bird();
+		if (name == "Fish") return Fish();
+		if (name == "Spider") return Spider();
+		if (name == "Chain") return ChainRig();
+		return HumanMetarig();
+	}
+
+	float RollToward(const ArmatureBone& bone, const glm::vec3& direction) {
+		ArmatureBone flat = bone;
+		flat.Roll = 0.0f;
+		const glm::mat4 rest = BoneRest(flat);
+		const glm::vec3 x(rest[0]), y(rest[1]), z(rest[2]);
+		const glm::vec3 d = direction - y * glm::dot(direction, y);
+		if (glm::length(d) < 1e-6f) return bone.Roll;   // along the bone: no roll turns Z there
+		return std::atan2(glm::dot(d, x), glm::dot(d, z));
+	}
+
 	std::vector<ArmatureBone> BonesFromSkeleton(const Skeleton& skeleton) {
 		std::vector<glm::mat4> rest(skeleton.Nodes.size());
 		for (size_t i = 0; i < skeleton.Nodes.size(); i++) {
@@ -103,9 +261,11 @@ namespace Lunex::Anim {
 		if (bones.empty()) return;
 		glm::vec3 blo(1e30f), bhi(-1e30f);
 		for (const auto& b : bones) { blo = glm::min(blo, glm::min(b.Head, b.Tail)); bhi = glm::max(bhi, glm::max(b.Head, b.Tail)); }
-		const float height = bhi.y - blo.y;
-		if (height <= 1e-6f) return;
-		const float scale = (hi.y - lo.y) / height;
+		const glm::vec3 size = bhi - blo;
+		const int axis = size.y >= size.x && size.y >= size.z ? 1 : (size.z >= size.x ? 2 : 0);
+		if (size[axis] <= 1e-6f) return;
+		const float scale = (hi[axis] - lo[axis]) / size[axis];
+		if (scale <= 1e-9f) return;
 		const glm::vec3 from((blo.x + bhi.x) * 0.5f, blo.y, (blo.z + bhi.z) * 0.5f);
 		const glm::vec3 to((lo.x + hi.x) * 0.5f, lo.y, (lo.z + hi.z) * 0.5f);
 		for (auto& b : bones) {

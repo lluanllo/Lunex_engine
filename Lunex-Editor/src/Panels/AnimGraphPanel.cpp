@@ -489,8 +489,15 @@ namespace Lunex {
 			line = samples.empty() ? "No aim poses" : std::to_string(samples.size()) + " aim poses";
 		}
 		else if (t == N::Mirror) line = "Across " + Prop(node, "Axis", "X");
-		else if (t == N::TwoBoneIK || t == N::LookAt || t == N::TransformBone || t == N::Fabrik || t == N::SpringBone)
+		else if (t == N::TwoBoneIK || t == N::LookAt || t == N::TransformBone || t == N::Fabrik || t == N::SpringBone ||
+			t == N::WiggleBone || t == N::OscillateBone || t == N::JiggleChain || t == N::Lean)
 			line = Prop(node, "Bone").empty() ? "No bone" : Prop(node, "Bone");
+		else if (t == N::FootPlacement)
+			line = Prop(node, "Left Foot").empty() || Prop(node, "Right Foot").empty() ? "Pick the feet" : Prop(node, "Left Foot") + " + " + Prop(node, "Right Foot");
+		else if (t == N::ProceduralLegs) {
+			const auto feet = Anim::ParseNames(Prop(node, "Feet"));
+			line = feet.empty() ? "Add the feet" : std::to_string(feet.size()) + " legs";
+		}
 		else if (t == N::CopyBone)
 			line = (Prop(node, "Source").empty() ? std::string("?") : Prop(node, "Source")) + " -> " + (Prop(node, "Bone").empty() ? std::string("?") : Prop(node, "Bone"));
 		else if (t == N::LayeredBlend || t == N::ApplyAdditive) { const std::string b = Prop(node, "Bones"); line = b.empty() ? "Whole body" : b; }
@@ -776,8 +783,27 @@ namespace Lunex {
 			}
 			if (ImGui::IsItemHovered()) ImGui::SetTooltip("Add a bone (with everything under it)");
 		}
-		else if (t == N::TwoBoneIK || t == N::LookAt || t == N::TransformBone || t == N::Fabrik || t == N::SpringBone || t == N::CopyBone) {
-			ImGui::TextDisabled(t == N::TwoBoneIK ? "Bone (the end: hand, foot)" : t == N::Fabrik ? "Bone (the end of the chain)" : "Bone");
+		else if (t == N::FootPlacement) {
+			for (const char* field : { "Left Foot", "Right Foot", "Pelvis" }) {
+				ImGui::TextDisabled("%s", field);
+				std::string bone = Prop(node, field);
+				if (BoneField(field, bone, width)) { node.Properties[field] = bone; changed = true; }
+			}
+		}
+		else if (t == N::ProceduralLegs) {
+			changed |= TextProp(node, "Feet", "The end bone of each leg, e.g. foot.L, foot.R", width);
+			std::string add;
+			if (BoneField("addfoot", add, width) && !add.empty()) {
+				std::string feet = Prop(node, "Feet");
+				node.Properties["Feet"] = feet.empty() ? add : feet + ", " + add;
+				changed = true;
+			}
+			if (ImGui::IsItemHovered()) ImGui::SetTooltip("Add a foot (the two bones above it bend to reach the ground)");
+		}
+		else if (t == N::TwoBoneIK || t == N::LookAt || t == N::TransformBone || t == N::Fabrik || t == N::SpringBone || t == N::CopyBone ||
+			t == N::WiggleBone || t == N::OscillateBone || t == N::JiggleChain || t == N::Lean) {
+			ImGui::TextDisabled(t == N::TwoBoneIK ? "Bone (the end: hand, foot)" : t == N::Fabrik ? "Bone (the end of the chain)" :
+				t == N::JiggleChain ? "Bone (the first of the chain)" : "Bone");
 			std::string bone = Prop(node, "Bone");
 			if (BoneField("bone", bone, width)) { node.Properties["Bone"] = bone; changed = true; }
 			if (t == N::CopyBone) {

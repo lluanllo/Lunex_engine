@@ -28,7 +28,7 @@ namespace Lunex::OpenGLWireframe {
 				draw.Mesh = mesh.MeshModel.get();
 				draw.Transform = scene.GetWorldTransform(entity);
 				if (entity.HasComponent<AnimatorComponent>()) {
-					const auto& bones = entity.GetComponent<AnimatorComponent>().BoneMatrices;
+					const auto& bones = entity.GetComponent<AnimatorComponent>().SkinPalette();
 					if (!bones.empty()) draw.Bones = &bones;
 				}
 				draw.Selected = highlighted.count(id) != 0;

@@ -67,6 +67,7 @@ namespace Lunex::UI {
 			{ "Pose",      ImVec4(0.12f, 0.40f, 0.52f, 1.0f) },
 			{ "Blends",    ImVec4(0.16f, 0.34f, 0.58f, 1.0f) },
 			{ "Bones",     ImVec4(0.42f, 0.30f, 0.14f, 1.0f) },
+			{ "Procedural", ImVec4(0.16f, 0.40f, 0.30f, 1.0f) },
 			{ "State Machine", ImVec4(0.52f, 0.34f, 0.10f, 1.0f) },
 			{ "Values",    ImVec4(0.141f, 0.384f, 0.514f, 1.0f) },
 			{ "Text",      ImVec4(0.18f, 0.34f, 0.56f, 1.0f) },

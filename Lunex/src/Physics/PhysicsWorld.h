@@ -53,6 +53,9 @@ namespace Lunex {
             float HitFraction = 0.0f;
         };
         RaycastResult Raycast(const glm::vec3& from, const glm::vec3& to);
+        // The first solid hit that does not belong to `ignore` (its own bodies, capsule, ragdoll);
+        // triggers are passed through
+        RaycastResult RaycastIgnoring(const glm::vec3& from, const glm::vec3& to, uint32_t ignore);
 
         // Getters
         btDiscreteDynamicsWorld* GetDynamicsWorld() { return m_DynamicsWorld.get(); }

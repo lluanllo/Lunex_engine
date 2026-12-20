@@ -686,7 +686,7 @@ namespace Lunex {
 			const std::vector<glm::mat4>* bones = nullptr;
 			if (mesh.MeshModel->IsSkinned() && entity.HasComponent<AnimatorComponent>()) {
 				auto& animator = entity.GetComponent<AnimatorComponent>();
-				if (!animator.BoneMatrices.empty()) bones = &animator.BoneMatrices;
+				if (!animator.BoneMatrices.empty()) bones = &animator.SkinPalette();
 			}
 			for (const auto& submesh : mesh.MeshModel->GetMeshes()) {
 				VertexArray* va = submesh->GetVertexArray().get();

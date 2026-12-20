@@ -302,6 +302,7 @@ namespace Lunex::Inspectors {
 			// ---- Rig debugging ----
 			ComponentDrawer::DrawSectionHeader("", "Rig");
 			ComponentDrawer::BeginIndent();
+			PropertyCheckbox("Preserve Volume", component.PreserveVolume, "Dual quaternion skinning (Blender's Preserve Volume): twisted wrists, shoulders and necks keep their thickness");
 			PropertyCheckbox("Show Skeleton", component.ShowSkeleton, "Draw the bones in the viewport");
 
 			auto skeleton = model->GetSkeleton();
