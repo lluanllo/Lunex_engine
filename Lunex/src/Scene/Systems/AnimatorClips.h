@@ -32,6 +32,8 @@ namespace Lunex {
 		void Sample(const Skeleton& skeleton, float seconds, bool loop, std::vector<NodeTRS>& outLocal) const;
 	};
 
+	namespace Anim { struct RetargetOptions; }
+
 	namespace AnimatorClips {
 		int Count(const Model& model, const AnimatorComponent& animator);
 		AnimatorClip Resolve(const Model& model, const AnimatorComponent& animator, int index);
@@ -49,5 +51,12 @@ namespace Lunex {
 		// The new file is added to the Animator and becomes its clip. Returns the clip index (-1 on failure).
 		int EditableAction(const Model& model, AnimatorComponent& animator, int index, const std::string& stem,
 			Ref<ActionAsset>& outAction, std::filesystem::path& outFile);
+
+		// A clip of another humanoid (any model, any naming: Mixamo, Rigify, Unreal...) retargeted
+		// onto this one and written as Assets/Animations/<stem>_<clip>.luaction, added to the
+		// Animator and made its clip. Returns the clip index (-1: see `message`)
+		int Retarget(const Model& source, const AnimatorComponent* sourceAnimator, int sourceClip,
+			const Model& target, AnimatorComponent& animator, const std::string& stem, const Anim::RetargetOptions& options,
+			std::filesystem::path& outFile, std::string& message);
 	}
 }

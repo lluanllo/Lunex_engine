@@ -21,6 +21,7 @@
  *   click-px | rclick-px | hover-px <x> <y>                    pixels of the editor window
  *   drag-at "<window>" <fx0> <fy0> <fx1> <fy1> [left|right|middle] [<steps>]
  *   drag-px <x0> <y0> <x1> <y1> [left|right|middle] [<steps>]
+ *   scroll-px <x> <y> <notches>      mouse wheel there (negative: down)
  *   key <keys>                       Ctrl+Shift+A, Tab, Escape, F5... (pressed and released)
  *   hold <key> | release <key>
  *   type "<text>"

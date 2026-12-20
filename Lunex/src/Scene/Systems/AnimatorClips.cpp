@@ -1,5 +1,6 @@
 #include "stpch.h"
 #include "AnimatorClips.h"
+#include "Animation/Retarget/Retarget.h"
 
 #include "Assets/Animation/ActionAsset.h"
 #include "Assets/Animation/AnimationAsset.h"
@@ -133,6 +134,49 @@ namespace Lunex {
 			outAction = loaded.Action ? loaded.Action : action;
 			outFile = file;
 			return newIndex;
+		}
+		int Retarget(const Model& source, const AnimatorComponent* sourceAnimator, int sourceClip,
+			const Model& target, AnimatorComponent& animator, const std::string& stem, const Anim::RetargetOptions& options,
+			std::filesystem::path& outFile, std::string& message)
+		{
+			const Skeleton* from = source.GetSkeleton().get();
+			const Skeleton* to = target.GetSkeleton().get();
+			if (!from || !to) { message = "Both models need a skeleton"; return -1; }
+			const AnimatorComponent none;
+			const AnimatorClip clip = Resolve(source, sourceAnimator ? *sourceAnimator : none, sourceClip);
+			if (!clip || clip.Duration <= 0.0f) { message = "The source has no such clip"; return -1; }
+
+			const Anim::HumanoidMap fromMap = Anim::DetectHumanoid(*from), toMap = Anim::DetectHumanoid(*to);
+			Anim::Retargeter retargeter;
+			if (!retargeter.Init(*from, fromMap, *to, toMap, options)) { message = retargeter.Error(); return -1; }
+			const float fps = 30.0f;
+			const AnimationClip baked = Anim::RetargetClip(retargeter, *to, clip.Duration, fps,
+				[&](float seconds, std::vector<NodeTRS>& local) { clip.Sample(*from, seconds, false, local); }, clip.Name);
+			Ref<ActionAsset> action = ActionAsset::FromClip(*to, baked, fps);
+			if (!action) { message = "Could not bake the action"; return -1; }
+
+			auto safe = [](std::string text) {
+				for (char& c : text) if (!std::isalnum(static_cast<unsigned char>(c)) && c != '_' && c != '-') c = '_';
+				return text;
+			};
+			const auto dir = Project::GetActiveAssetDirectory().empty() ? std::filesystem::path("Animations") : Project::GetActiveAssetDirectory() / "Animations";
+			std::error_code ec;
+			std::filesystem::create_directories(dir, ec);
+			const std::string name = stem + "_" + safe(clip.Name.empty() ? "Clip" : clip.Name);
+			auto file = dir / (name + ".luaction");
+			for (int n = 2; std::filesystem::exists(file); n++) file = dir / (name + "_" + std::to_string(n) + ".luaction");
+			action->Data.Name = file.stem().string();
+			action->Loop = true;
+			if (!action->SaveToFile(file)) { message = "Could not write " + file.string(); return -1; }
+
+			animator.AnimationAssets.push_back(StoredPath(file));
+			const int index = int(target.GetAnimations().size() + animator.AnimationAssets.size()) - 1;
+			animator.ClipIndex = index;
+			animator.Time = 0.0f;
+			outFile = file;
+			message = "Retargeted \"" + clip.Name + "\": " + std::to_string(retargeter.MappedBones()) + " bones, " +
+				std::to_string(static_cast<int>(std::lround(clip.Duration * fps))) + " frames, hips x" + std::to_string(retargeter.HipsScale()).substr(0, 5);
+			return index;
 		}
 	}
 }

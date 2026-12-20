@@ -19,6 +19,8 @@
 #include "Assets/Animation/AnimGraphAsset.h"
 #include "Panels/AnimGraphPanel.h"
 #include "Scene/Systems/AnimatorClips.h"
+#include "Animation/Retarget/Retarget.h"
+#include "Scene/Scene.h"
 #include "Assets/Mesh/MeshAsset.h"
 #include "Project/ProjectManager.h"
 #include "Project/Project.h"
@@ -45,6 +47,65 @@ namespace Lunex::Inspectors {
 				if (!ec && !rel.empty() && rel.string().rfind("..", 0) != 0) return rel.generic_string();
 			}
 			return p.generic_string();
+		}
+
+		// Retarget: another humanoid's clip onto this one
+		struct RetargetUI {
+			uint64_t Source = 0;
+			int Clip = 0;
+			Anim::RetargetOptions Options;
+			std::string Message;
+		};
+		RetargetUI s_Retarget;
+
+		void DrawRetarget(Entity entity, AnimatorComponent& component, const Model& model) {
+			using namespace UI;
+			Scene* scene = entity.GetScene();
+			PropertyEntity("Source", scene, s_Retarget.Source, "Pick a character", false);
+			Entity source = s_Retarget.Source ? scene->GetEntityByUUID(UUID(s_Retarget.Source)) : Entity{};
+			const Model* from = source && source.HasComponent<MeshComponent>() && source.GetComponent<MeshComponent>().MeshModel ? source.GetComponent<MeshComponent>().MeshModel.get() : nullptr;
+			if (!from || !from->IsSkinned()) {
+				TextWrapped("Retarget: a clip of another rigged character (Mixamo, Rigify, Unreal or other names, any proportions and rest pose) baked into an action for this one.", TextVariant::Muted);
+				return;
+			}
+			const AnimatorComponent* sourceAnimator = source.HasComponent<AnimatorComponent>() ? &source.GetComponent<AnimatorComponent>() : nullptr;
+			const AnimatorComponent none;
+			std::vector<std::string> clips;
+			for (int i = 0; i < AnimatorClips::Count(*from, sourceAnimator ? *sourceAnimator : none); i++)
+				clips.push_back(AnimatorClips::Resolve(*from, sourceAnimator ? *sourceAnimator : none, i).Name);
+			if (clips.empty()) { TextWrapped("The source has no clips.", TextVariant::Muted); return; }
+			s_Retarget.Clip = std::clamp(s_Retarget.Clip, 0, static_cast<int>(clips.size()) - 1);
+			PropertyDropdown("Clip", s_Retarget.Clip, clips);
+
+			// What each side was recognised as
+			const Anim::HumanoidMap sm = Anim::DetectHumanoid(*from->GetSkeleton()), tm = Anim::DetectHumanoid(*model.GetSkeleton());
+			std::string missing;
+			for (size_t b = 0; b < Anim::kHumanBoneCount; b++)
+				if (sm.Node[b] >= 0 && tm.Node[b] < 0) missing += std::string(missing.empty() ? "" : ", ") + Anim::HumanBoneName(static_cast<Anim::HumanBone>(b));
+			Text("Bones found: source %d, this %d of %d", sm.Count(), tm.Count(), static_cast<int>(Anim::kHumanBoneCount));
+			if (!missing.empty()) TextWrapped(("Not on this skeleton (they stay at rest): " + missing).c_str(), TextVariant::Muted);
+			if (ImGui::TreeNode("Bone Map")) {
+				for (size_t b = 0; b < Anim::kHumanBoneCount; b++) {
+					if (sm.Node[b] < 0 && tm.Node[b] < 0) continue;
+					ImGui::Text("%-16s %s  ->  %s", Anim::HumanBoneName(static_cast<Anim::HumanBone>(b)),
+						sm.Node[b] >= 0 ? from->GetSkeleton()->Nodes[static_cast<size_t>(sm.Node[b])].Name.c_str() : "-",
+						tm.Node[b] >= 0 ? model.GetSkeleton()->Nodes[static_cast<size_t>(tm.Node[b])].Name.c_str() : "-");
+				}
+				ImGui::TreePop();
+			}
+			PropertyCheckbox("Match Rest Pose", s_Retarget.Options.MatchRestPose, "Bones point where the source's point (a T-pose source on an A-pose character)");
+			PropertyCheckbox("Move Hips", s_Retarget.Options.MoveHips, "The hips follow the source's motion, scaled by the hip heights");
+			PropertyCheckbox("Fingers", s_Retarget.Options.Fingers);
+			if (ButtonBlock("Retarget to Action", ButtonVariant::Primary)) {
+				const auto& mesh = entity.GetComponent<MeshComponent>();
+				const std::string stem = mesh.FilePath.empty() ? entity.GetName() : std::filesystem::path(mesh.FilePath).stem().string();
+				std::filesystem::path file;
+				std::string message;
+				const int index = AnimatorClips::Retarget(*from, sourceAnimator, s_Retarget.Clip, model, component, stem, s_Retarget.Options, file, message);
+				s_Retarget.Message = index >= 0 ? message + " -> " + AnimatorClips::StoredPath(file) : message;
+				LNX_LOG_INFO("Retarget: {0}", s_Retarget.Message);
+			}
+			if (!s_Retarget.Message.empty()) TextWrapped(s_Retarget.Message.c_str(), TextVariant::Muted);
 		}
 	}
 
@@ -231,6 +292,11 @@ namespace Lunex::Inspectors {
 			PropertyCheckbox("Play On Start", component.PlayOnStart, "Start playing when entering Play mode");
 			PropertyCheckbox("Preview In Editor", component.PreviewInEditor, "Animate in Edit mode");
 			PropertyFloat("Blend Time", component.BlendDuration, 0.01f, 0.0f, 2.0f, "Crossfade duration when switching clips (seconds)");
+			ComponentDrawer::EndIndent();
+
+			ComponentDrawer::DrawSectionHeader("", "Retarget");
+			ComponentDrawer::BeginIndent();
+			DrawRetarget(entity, component, *model);
 			ComponentDrawer::EndIndent();
 
 			// ---- Rig debugging ----
