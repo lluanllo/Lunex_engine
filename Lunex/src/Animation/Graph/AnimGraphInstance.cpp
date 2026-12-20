@@ -25,6 +25,42 @@ namespace Lunex::Anim {
 
 		constexpr float kEps = 1e-5f;
 
+		// ---------------------------------------------------------------- procedural helpers
+
+		uint32_t HashU(uint32_t x) {
+			x ^= x >> 16; x *= 0x7feb352dU; x ^= x >> 15; x *= 0x846ca68bU; x ^= x >> 16;
+			return x;
+		}
+		// -1..1 for an integer lattice point
+		float HashF(int32_t i, uint32_t seed) { return float(HashU(uint32_t(i) * 0x9E3779B1U ^ HashU(seed))) / 2147483648.0f - 1.0f; }
+		// Smooth 1D gradient noise, about -1..1
+		float Noise1(float x, uint32_t seed) {
+			const float fl = std::floor(x);
+			const int32_t i = int32_t(fl);
+			const float f = x - fl;
+			const float g0 = HashF(i, seed), g1 = HashF(i + 1, seed);
+			const float u = f * f * f * (f * (f * 6.0f - 15.0f) + 10.0f);
+			return (g0 * f + (g1 * (f - 1.0f) - g0 * f) * u) * 2.0f;
+		}
+		float Fbm(float x, uint32_t seed, int octaves) {
+			float sum = 0.0f, amp = 1.0f, norm = 0.0f;
+			for (int o = 0; o < octaves; o++) {
+				sum += Noise1(x, seed + uint32_t(o) * 101u) * amp;
+				norm += amp;
+				amp *= 0.5f;
+				x *= 2.03f;
+			}
+			return norm > 0.0f ? sum / norm : 0.0f;
+		}
+		float Wave(const std::string& kind, float t) {
+			const float f = t - std::floor(t);
+			if (kind == "Triangle") return 1.0f - 4.0f * std::abs(f - 0.5f);
+			if (kind == "Square") return f < 0.5f ? 1.0f : -1.0f;
+			if (kind == "Saw") return 2.0f * f - 1.0f;
+			if (kind == "Pulse") { const float p = std::sin(3.14159265f * f); return p * p * p * p * 2.0f - 1.0f; }
+			return std::sin(6.2831853f * t);
+		}
+
 		// What value nodes see of "the state": the one a transition leaves, or the one being updated
 		struct StateScope {
 			float Seconds = 0.0f, Normalized = 0.0f, Remaining = 0.0f, RemainingRatio = 0.0f, Weight = 1.0f;
@@ -161,6 +197,48 @@ namespace Lunex::Anim {
 			glm::vec3 RootDelta{ 0.0f };
 			glm::quat RootRot{ 1.0f, 0.0f, 0.0f, 0.0f };
 			std::unordered_map<std::string, glm::vec2> CurveAccum;   // x: weighted sum, y: weight
+			// Procedural nodes: the graph's clock, this character's seed, the ground (physics), its motion
+			float Time = 0.0f;
+			uint32_t Seed = 1;
+			const AnimGraphInstance::RaycastFn* Raycast = nullptr;
+			struct MotionInfo {
+				uint64_t Frame = ~0ull;
+				bool Started = false;
+				glm::vec3 LastPos{ 0.0f };
+				float LastYaw = 0.0f;
+				glm::vec3 Velocity{ 0.0f }, Accel{ 0.0f };
+				float Speed = 0.0f, Forward = 0.0f, Side = 0.0f, Turn = 0.0f, Vertical = 0.0f;
+			} Motion;
+			// How the character moves this frame (from the model's world matrix), worked out once
+			const MotionInfo& MotionNow() {
+				MotionInfo& m = Motion;
+				if (m.Frame == Frame) return m;
+				m.Frame = Frame;
+				const glm::vec3 pos(ModelToWorld[3]);
+				glm::vec3 fwd(ModelToWorld[2]);
+				fwd.y = 0.0f;
+				const float yaw = glm::length(fwd) > 1e-6f ? std::atan2(fwd.x, fwd.z) : m.LastYaw;
+				if (!m.Started || Dt <= 0.0f) { m.Started = true; m.LastPos = pos; m.LastYaw = yaw; return m; }
+				const glm::vec3 vel = (pos - m.LastPos) / Dt;
+				float dyaw = yaw - m.LastYaw;
+				while (dyaw > 3.14159265f) dyaw -= 6.2831853f;
+				while (dyaw < -3.14159265f) dyaw += 6.2831853f;
+				// A little smoothing: frame times jitter
+				const float k = 1.0f - std::exp(-Dt * 15.0f);
+				const glm::vec3 before = m.Velocity;
+				m.Velocity += (vel - m.Velocity) * k;
+				m.Accel += ((m.Velocity - before) / Dt - m.Accel) * k;
+				m.Turn += (glm::degrees(dyaw / Dt) - m.Turn) * k;
+				const glm::vec3 f = glm::length(fwd) > 1e-6f ? glm::normalize(fwd) : glm::vec3(0, 0, 1);
+				const glm::vec3 side(f.z, 0.0f, -f.x);   // the model's +X on the ground
+				m.Speed = glm::length(glm::vec3(m.Velocity.x, 0.0f, m.Velocity.z));
+				m.Forward = glm::dot(m.Velocity, f);
+				m.Side = glm::dot(m.Velocity, side);
+				m.Vertical = m.Velocity.y;
+				m.LastPos = pos;
+				m.LastYaw = yaw;
+				return m;
+			}
 
 			void FillExpressionValues() {
 				const size_t n = Values->size();
@@ -736,37 +814,43 @@ namespace Lunex::Anim {
 			virtual void Apply(Context& c, Pose& out) = 0;
 		};
 
+		// The two bones above `e` bend so `e` reaches t (model space); the bend plane goes toward
+		// `pole` when given, else the way the limb bends now. M is kept up to date below the root
+		void SolveTwoBone(const Skeleton& s, Pose& out, std::vector<glm::mat4>& M, int e, const glm::vec3& t, const glm::vec3* pole) {
+			const int mid = s.Nodes[e].Parent, root = mid >= 0 ? s.Nodes[mid].Parent : -1;
+			if (mid < 0 || root < 0) return;
+			const glm::vec3 pr(M[root][3]), pm(M[mid][3]), pe(M[e][3]);
+			const float a = glm::length(pm - pr), b = glm::length(pe - pm);
+			if (a < 1e-6f || b < 1e-6f) return;
+			glm::vec3 toT = t - pr;
+			float d = glm::length(toT);
+			if (d < 1e-6f) return;
+			const glm::vec3 dir = toT / d;
+			d = std::clamp(d, std::abs(a - b) + 1e-4f, a + b - 1e-4f);
+			glm::vec3 bend = pole ? *pole - pr : pm - pr;
+			bend -= dir * glm::dot(bend, dir);
+			if (glm::length(bend) < 1e-6f) {
+				bend = glm::cross(dir, glm::vec3(0, 1, 0));
+				if (glm::length(bend) < 1e-6f) bend = glm::cross(dir, glm::vec3(1, 0, 0));
+			}
+			bend = glm::normalize(bend);
+			const float cosA = std::clamp((a * a + d * d - b * b) / (2.0f * a * d), -1.0f, 1.0f);
+			const glm::vec3 midWanted = pr + dir * (a * cosA) + bend * (a * std::sqrt(std::max(0.0f, 1.0f - cosA * cosA)));
+			RotateInModel(s, out, M, root, FromTo(pm - pr, midWanted - pr));
+			UpdateSubtree(s, out, M, root);
+			const glm::vec3 pm2(M[mid][3]), pe2(M[e][3]);
+			RotateInModel(s, out, M, mid, FromTo(pe2 - pm2, pr + dir * d - pm2));
+			UpdateSubtree(s, out, M, mid);
+		}
+
 		class TwoBoneIKNode : public BoneControllerNode {
 		public:
 			VecFn Target, Pole;
 			bool UsePole = false;
 			void Apply(Context& c, Pose& out) override {
-				const Skeleton& s = *c.Skel;
-				const int e = Node, mid = s.Nodes[e].Parent, root = mid >= 0 ? s.Nodes[mid].Parent : -1;
-				if (mid < 0 || root < 0) return;
 				const glm::vec3 t = ToModel(c, Target(c));
-				const glm::vec3 pr(M[root][3]), pm(M[mid][3]), pe(M[e][3]);
-				const float a = glm::length(pm - pr), b = glm::length(pe - pm);
-				if (a < 1e-6f || b < 1e-6f) return;
-				glm::vec3 toT = t - pr;
-				float d = glm::length(toT);
-				if (d < 1e-6f) return;
-				const glm::vec3 dir = toT / d;
-				d = std::clamp(d, std::abs(a - b) + 1e-4f, a + b - 1e-4f);
-				// The bend plane: toward the pole, or the way the limb bends now
-				glm::vec3 bend = UsePole && Pole ? ToModel(c, Pole(c)) - pr : pm - pr;
-				bend -= dir * glm::dot(bend, dir);
-				if (glm::length(bend) < 1e-6f) {
-					bend = glm::cross(dir, glm::vec3(0, 1, 0));
-					if (glm::length(bend) < 1e-6f) bend = glm::cross(dir, glm::vec3(1, 0, 0));
-				}
-				bend = glm::normalize(bend);
-				const float cosA = std::clamp((a * a + d * d - b * b) / (2.0f * a * d), -1.0f, 1.0f);
-				const glm::vec3 midWanted = pr + dir * (a * cosA) + bend * (a * std::sqrt(std::max(0.0f, 1.0f - cosA * cosA)));
-				RotateInModel(s, out, M, root, FromTo(pm - pr, midWanted - pr));
-				UpdateSubtree(s, out, M, root);
-				const glm::vec3 pm2(M[mid][3]), pe2(M[e][3]);
-				RotateInModel(s, out, M, mid, FromTo(pe2 - pm2, pr + dir * d - pm2));
+				const glm::vec3 pole = UsePole && Pole ? ToModel(c, Pole(c)) : glm::vec3(0.0f);
+				SolveTwoBone(*c.Skel, out, M, Node, t, UsePole && Pole ? &pole : nullptr);
 			}
 		};
 
@@ -941,6 +1025,291 @@ namespace Lunex::Anim {
 				const glm::mat4 toModel = glm::inverse(W);
 				const glm::vec3 tipModel(toModel * glm::vec4(Tip, 1.0f));
 				RotateInModel(s, out, M, Node, FromTo(animTip - head, tipModel - head));
+			}
+		};
+
+		// ---------------------------------------------------------------- procedural bones
+
+		class WiggleBoneNode : public BoneControllerNode {
+		public:
+			VecFn Amount;
+			FloatFn Frequency;
+			uint32_t Seed = 0;
+			void Apply(Context& c, Pose& out) override {
+				const glm::vec3 amount = Amount(c);
+				const float t = c.Time * Frequency(c);
+				const uint32_t seed = HashU(c.Seed ^ (Seed * 7919u) ^ uint32_t(Node) * 131u);
+				const glm::vec3 euler(Fbm(t, seed, 2) * amount.x, Fbm(t + 17.3f, seed + 1u, 2) * amount.y, Fbm(t + 41.7f, seed + 2u, 2) * amount.z);
+				out[Node].Rotation = glm::normalize(out[Node].Rotation * glm::quat(glm::radians(euler)));
+			}
+		};
+
+		class OscillateBoneNode : public BoneControllerNode {
+		public:
+			VecFn Rotation, Translation, Scale;
+			FloatFn Frequency, Phase;
+			void Apply(Context& c, Pose& out) override {
+				const float w = std::sin(6.2831853f * (c.Time * Frequency(c) + Phase(c)));
+				NodeTRS& b = out[Node];
+				b.Rotation = glm::normalize(b.Rotation * glm::quat(glm::radians(Rotation(c) * w)));
+				b.Translation += Translation(c) * w;
+				b.Scale *= glm::vec3(1.0f) + Scale(c) * w;
+			}
+		};
+
+		// A rope through the chain's joints (verlet), pinned at the first bone's head
+		class JiggleChainNode : public BoneControllerNode {
+		public:
+			int Length = 4;
+			float Stiffness = 6.0f, Damping = 0.15f, Gravity = 4.0f;
+			const Skeleton* ChainFor = nullptr;
+			std::vector<int> Chain;              // bones, from Bone down
+			std::vector<glm::vec3> P, Prev;      // simulated joints (world), Chain.size() + 1
+			bool Started = false;
+			uint64_t Stepped = ~0ull;
+			void Initialize(Context& c) override { BoneControllerNode::Initialize(c); Started = false; }
+			void Apply(Context& c, Pose& out) override {
+				const Skeleton& s = *c.Skel;
+				if (ChainFor != c.Skel) {
+					ChainFor = c.Skel;
+					Chain.clear();
+					int n = Node;
+					while (n >= 0 && int(Chain.size()) < Length) {
+						Chain.push_back(n);
+						int child = -1;
+						for (size_t k = 0; k < s.Nodes.size(); k++) if (s.Nodes[k].Parent == n) { child = int(k); break; }
+						n = child;
+					}
+					Started = false;
+				}
+				if (Chain.empty()) return;
+				const glm::mat4& W = c.ModelToWorld;
+				// The joints as animated (world): each bone's head, then the last one's tip
+				std::vector<glm::vec3> anim(Chain.size() + 1);
+				for (size_t i = 0; i < Chain.size(); i++) anim[i] = glm::vec3(W * M[Chain[i]][3]);
+				{
+					const int last = Chain.back();
+					int child = -1;
+					for (size_t k = 0; k < s.Nodes.size(); k++) if (s.Nodes[k].Parent == last) { child = int(k); break; }
+					const glm::vec3 tipModel = child >= 0 ? glm::vec3(M[child][3]) :
+						glm::vec3(M[last][3]) + glm::mat3(M[last]) * glm::vec3(0.0f, 1.0f, 0.0f) * (Chain.size() > 1 ? glm::length(glm::vec3(M[last][3] - M[Chain[Chain.size() - 2]][3])) : 0.1f);
+					anim.back() = glm::vec3(W * glm::vec4(tipModel, 1.0f));
+				}
+				std::vector<float> len(Chain.size());
+				for (size_t i = 0; i < Chain.size(); i++) len[i] = glm::length(anim[i + 1] - anim[i]);
+				if (!Started) { P = anim; Prev = anim; Started = true; }
+				if (Stepped != c.Frame && c.Dt > 0.0f) {
+					Stepped = c.Frame;
+					const int steps = std::clamp(int(std::ceil(c.Dt / (1.0f / 120.0f))), 1, 8);
+					const float h = c.Dt / float(steps);
+					const float keep = std::pow(std::max(1.0f - Damping, 0.0f), h * 10.0f);
+					const float pull = 1.0f - std::exp(-Stiffness * h);
+					for (int it = 0; it < steps; it++) {
+						P[0] = anim[0];
+						for (size_t i = 1; i < P.size(); i++) {
+							const glm::vec3 v = (P[i] - Prev[i]) * keep;
+							Prev[i] = P[i];
+							P[i] += v + glm::vec3(0.0f, -Gravity, 0.0f) * h * h;
+							P[i] += (anim[i] - P[i]) * pull;   // back toward the animation
+						}
+						// Each link keeps its length, from the root down
+						for (size_t i = 1; i < P.size(); i++) {
+							const glm::vec3 d = P[i] - P[i - 1];
+							const float l = glm::length(d);
+							if (l > 1e-8f) P[i] = P[i - 1] + d * (len[i - 1] / l);
+						}
+					}
+				}
+				// Bones turn to point where the rope goes
+				const glm::mat4 toModel = glm::inverse(W);
+				for (size_t i = 0; i < Chain.size(); i++) {
+					const int b = Chain[i];
+					const glm::vec3 head(M[b][3]);
+					glm::vec3 animTip;
+					if (i + 1 < Chain.size()) animTip = glm::vec3(M[Chain[i + 1]][3]);
+					else animTip = glm::vec3(toModel * glm::vec4(anim.back(), 1.0f));
+					const glm::vec3 simTip(toModel * glm::vec4(P[i + 1], 1.0f));
+					RotateInModel(s, out, M, b, FromTo(animTip - head, simTip - head));
+					UpdateSubtree(s, out, M, b);
+				}
+			}
+		};
+
+		class LeanNode : public BoneControllerNode {
+		public:
+			float Amount = 4.0f, MaxDeg = 20.0f, Smoothing = 6.0f;
+			glm::vec2 Current{ 0.0f };   // roll, pitch (degrees)
+			uint64_t Stepped = ~0ull;
+			void Apply(Context& c, Pose& out) override {
+				const auto& m = c.MotionNow();
+				if (Stepped != c.Frame) {
+					Stepped = c.Frame;
+					// Into the turn (centripetal: speed x turn rate) and back against forward acceleration
+					glm::vec3 f(c.ModelToWorld[2]); f.y = 0.0f;
+					f = glm::length(f) > 1e-6f ? glm::normalize(f) : glm::vec3(0, 0, 1);
+					const float forwardAccel = glm::dot(m.Accel, f);
+					const glm::vec2 wanted(
+						std::clamp(-m.Speed * glm::radians(m.Turn) * Amount, -MaxDeg, MaxDeg),
+						std::clamp(forwardAccel * Amount * 0.5f, -MaxDeg, MaxDeg));
+					const float k = Smoothing > 0.0f ? 1.0f - std::exp(-c.Dt * Smoothing) : 1.0f;
+					Current += (wanted - Current) * k;
+				}
+				// Around the model's forward (roll) and side (pitch) axes
+				const glm::quat q = glm::angleAxis(glm::radians(Current.x), glm::vec3(0, 0, 1)) * glm::angleAxis(glm::radians(Current.y), glm::vec3(1, 0, 0));
+				RotateInModel(*c.Skel, out, M, Node, q);
+			}
+		};
+
+		// Where the ground is under a world point (physics, else the model's floor), as height
+		bool GroundUnder(Context& c, const glm::vec3& at, float above, float below, glm::vec3& hit, glm::vec3& normal) {
+			if (c.Raycast && *c.Raycast) return (*c.Raycast)(at + glm::vec3(0, above, 0), at - glm::vec3(0, below, 0), hit, normal);
+			return false;
+		}
+
+		class FootPlacementNode : public BoneControllerNode {
+		public:
+			std::string Feet[2], Pelvis;
+			int FootNode[2] = { -1, -1 }, PelvisNode = -1;
+			float MaxStep = 0.5f, Smoothing = 12.0f;
+			bool Align = true;
+			float PelvisOffset = 0.0f;
+			float FootOffset[2] = { 0.0f, 0.0f };
+			glm::quat FootTilt[2] = { glm::quat(1, 0, 0, 0), glm::quat(1, 0, 0, 0) };
+			uint64_t Stepped = ~0ull;
+			const Skeleton* NamesFor = nullptr;
+			void Apply(Context& c, Pose& out) override {
+				const Skeleton& s = *c.Skel;
+				if (NamesFor != c.Skel) {
+					NamesFor = c.Skel;
+					for (int f = 0; f < 2; f++) {
+						auto it = s.NodeIndexByName.find(Feet[f]);
+						FootNode[f] = it != s.NodeIndexByName.end() ? it->second : -1;
+						if (FootNode[f] < 0) c.Messages->push_back({ Id, Feet[f].empty() ? "Pick both feet" : "No bone named '" + Feet[f] + "'" });
+					}
+					PelvisNode = Node;
+				}
+				if (FootNode[0] < 0 || FootNode[1] < 0) return;
+				const glm::mat4& W = c.ModelToWorld;
+				const glm::vec3 base(W[3]);
+				const float scale = glm::length(glm::vec3(W[1]));   // world units per model unit (up)
+				float wantedFoot[2];
+				glm::vec3 normal[2] = { glm::vec3(0, 1, 0), glm::vec3(0, 1, 0) };
+				for (int f = 0; f < 2; f++) {
+					const glm::vec3 foot(W * M[FootNode[f]][3]);
+					glm::vec3 hit, n;
+					// How high the animation lifts the foot over its floor, kept on the new ground
+					const float lift = foot.y - base.y;
+					if (GroundUnder(c, glm::vec3(foot.x, base.y, foot.z), MaxStep + std::max(lift, 0.0f), MaxStep, hit, n)) {
+						wantedFoot[f] = hit.y - base.y;   // ground offset from the model's floor
+						normal[f] = n;
+					}
+					else wantedFoot[f] = 0.0f;
+				}
+				if (Stepped != c.Frame) {
+					Stepped = c.Frame;
+					const float k = Smoothing > 0.0f && c.Dt > 0.0f ? 1.0f - std::exp(-c.Dt * Smoothing) : 1.0f;
+					// The pelvis comes down by the lower foot's drop (never up: legs would stretch)
+					const float drop = std::min(std::min(wantedFoot[0], wantedFoot[1]), 0.0f);
+					PelvisOffset += (drop - PelvisOffset) * k;
+					for (int f = 0; f < 2; f++) {
+						FootOffset[f] += (wantedFoot[f] - FootOffset[f]) * k;
+						const glm::quat tilt = Align ? FromTo(glm::vec3(0, 1, 0), normal[f]) : glm::quat(1, 0, 0, 0);
+						FootTilt[f] = glm::slerp(FootTilt[f], tilt, k);
+					}
+				}
+				const glm::mat4 toModel = glm::inverse(W);
+				// Pelvis down (world Y), then each leg reaches its foot's new height
+				if (std::abs(PelvisOffset) > 1e-6f) {
+					const glm::vec3 pelvisWorld = glm::vec3(W * M[PelvisNode][3]) + glm::vec3(0, PelvisOffset, 0);
+					const glm::vec3 inParent = glm::vec3(glm::inverse(ParentModel(s, M, PelvisNode)) * toModel * glm::vec4(pelvisWorld, 1.0f));
+					out[PelvisNode].Translation = inParent;
+					UpdateSubtree(s, out, M, PelvisNode);
+				}
+				for (int f = 0; f < 2; f++) {
+					const int e = FootNode[f];
+					const glm::vec3 footWorld(W * M[e][3]);
+					glm::vec3 animWorld = footWorld - glm::vec3(0, PelvisOffset, 0);   // where the animation had it
+					const glm::vec3 target = animWorld + glm::vec3(0, FootOffset[f], 0);
+					SolveTwoBone(s, out, M, e, glm::vec3(toModel * glm::vec4(target, 1.0f)), nullptr);
+					if (Align) {
+						// The tilt is in world space: into model space, about the foot's head
+						const glm::quat toModelRot = glm::inverse(RotationOf(W));
+						RotateInModel(s, out, M, e, toModelRot * FootTilt[f] * RotationOf(W));
+						UpdateSubtree(s, out, M, e);
+					}
+				}
+				(void)scale;
+			}
+		};
+
+		// Feet planted in the world that step when the body leaves them behind (creatures, robots)
+		class ProceduralLegsNode : public BoneControllerNode {
+		public:
+			std::vector<std::string> FeetNames;
+			std::vector<int> Feet;
+			float StepDistance = 0.35f, StepTime = 0.22f, StepHeight = 0.12f, Lead = 0.6f;
+			struct Leg { glm::vec3 Planted{ 0.0f }, From{ 0.0f }, To{ 0.0f }; float T = -1.0f; bool Started = false; };
+			std::vector<Leg> Legs;
+			uint64_t Stepped = ~0ull;
+			const Skeleton* NamesFor = nullptr;
+			void Initialize(Context& c) override { BoneControllerNode::Initialize(c); Legs.clear(); }
+			void Apply(Context& c, Pose& out) override {
+				const Skeleton& s = *c.Skel;
+				if (NamesFor != c.Skel) {
+					NamesFor = c.Skel;
+					Feet.clear();
+					for (const auto& name : FeetNames) {
+						auto it = s.NodeIndexByName.find(name);
+						if (it != s.NodeIndexByName.end()) Feet.push_back(it->second);
+						else c.Messages->push_back({ Id, "No bone named '" + name + "'" });
+					}
+					Legs.assign(Feet.size(), Leg{});
+				}
+				if (Feet.empty()) return;
+				const glm::mat4& W = c.ModelToWorld;
+				const float scale = glm::length(glm::vec3(W[1]));
+				const auto& motion = c.MotionNow();
+				// Home: where the animation puts each foot, on the ground, a bit ahead of the motion
+				std::vector<glm::vec3> home(Feet.size());
+				for (size_t i = 0; i < Feet.size(); i++) {
+					glm::vec3 p(W * M[Feet[i]][3]);
+					p += glm::vec3(motion.Velocity.x, 0.0f, motion.Velocity.z) * (StepTime * Lead);
+					glm::vec3 hit, n;
+					if (GroundUnder(c, p, 1.0f * scale + 0.5f, 2.0f * scale + 0.5f, hit, n)) p.y = hit.y + (glm::vec3(W * M[Feet[i]][3]).y - glm::vec3(W[3]).y);
+					home[i] = p;
+				}
+				if (Stepped != c.Frame) {
+					Stepped = c.Frame;
+					// Two groups (even / odd legs): a group lifts only while the other stands
+					bool groupMoving[2] = { false, false };
+					for (size_t i = 0; i < Legs.size(); i++) if (Legs[i].T >= 0.0f) groupMoving[i % 2] = true;
+					for (size_t i = 0; i < Legs.size(); i++) {
+						Leg& l = Legs[i];
+						if (!l.Started) { l.Planted = home[i]; l.Started = true; }
+						if (l.T >= 0.0f) {
+							l.T += c.Dt / std::max(StepTime, 1e-3f);
+							l.To = home[i];   // the target follows the body during the step
+							if (l.T >= 1.0f) { l.T = -1.0f; l.Planted = l.To; }
+						}
+						else if (glm::length(glm::vec3(home[i].x - l.Planted.x, 0.0f, home[i].z - l.Planted.z)) > StepDistance * scale && !groupMoving[1 - i % 2]) {
+							l.T = 0.0f;
+							l.From = l.Planted;
+							l.To = home[i];
+							groupMoving[i % 2] = true;
+						}
+					}
+				}
+				const glm::mat4 toModel = glm::inverse(W);
+				for (size_t i = 0; i < Feet.size(); i++) {
+					const Leg& l = Legs[i];
+					glm::vec3 p = l.Planted;
+					if (l.T >= 0.0f) {
+						const float t = std::clamp(l.T, 0.0f, 1.0f);
+						const float e = t * t * (3.0f - 2.0f * t);
+						p = glm::mix(l.From, l.To, e) + glm::vec3(0.0f, std::sin(3.14159265f * t) * StepHeight * scale, 0.0f);
+					}
+					SolveTwoBone(s, out, M, Feet[i], glm::vec3(toModel * glm::vec4(p, 1.0f)), nullptr);
+				}
 			}
 		};
 
@@ -1653,6 +2022,79 @@ namespace Lunex::Anim {
 					if (name.empty()) Error(n.NodeID, "Name the curve");
 					result = [name](Context& c) { return c.Inst->GetCurve(name); };
 				}
+				else if (type == Nodes::Time) {
+					FloatFn speed = Float(g, n, "Speed", st, 1.0f);
+					result = [speed](Context& c) { return c.Time * speed(c); };
+				}
+				else if (type == Nodes::Oscillator) {
+					FloatFn f = Float(g, n, "Frequency", st, 1.0f), a = Float(g, n, "Amplitude", st, 1.0f), ph = Float(g, n, "Phase", st), off = Float(g, n, "Offset", st);
+					const std::string wave = Prop(n, "Wave", "Sine");
+					result = [=](Context& c) { return off(c) + a(c) * Wave(wave, c.Time * f(c) + ph(c)); };
+				}
+				else if (type == Nodes::Noise) {
+					FloatFn f = Float(g, n, "Frequency", st, 1.0f), a = Float(g, n, "Amplitude", st, 1.0f), seed = Float(g, n, "Seed", st);
+					const int octaves = std::clamp(int(PropF(n, "Octaves", 2.0f)), 1, 6);
+					const bool perCharacter = Prop(n, "Per Character", "1") == "1";
+					const uint32_t node = uint32_t(n.NodeID);
+					result = [=](Context& c) {
+						const uint32_t sd = HashU(uint32_t(int(seed(c))) * 2654435761u ^ node ^ (perCharacter ? c.Seed : 0u));
+						return a(c) * Fbm(c.Time * f(c), sd, octaves);
+					};
+				}
+				else if (type == Nodes::Smooth) {
+					FloatFn v = Float(g, n, "Value", st), speed = Float(g, n, "Speed", st, 5.0f);
+					struct State { uint64_t Frame = ~0ull; bool Started = false; float Value = 0.0f; };
+					auto state = std::make_shared<State>();
+					result = [v, speed, state](Context& c) {
+						if (state->Frame != c.Frame) {
+							state->Frame = c.Frame;
+							const float target = v(c);
+							if (!state->Started) { state->Value = target; state->Started = true; }
+							else state->Value += (target - state->Value) * (1.0f - std::exp(-std::max(speed(c), 0.0f) * c.Dt));
+						}
+						return state->Value;
+					};
+				}
+				else if (type == Nodes::SpringValue) {
+					FloatFn target = Float(g, n, "Target", st), freq = Float(g, n, "Frequency", st, 2.0f), damp = Float(g, n, "Damping", st, 0.4f);
+					struct State { uint64_t Frame = ~0ull; bool Started = false; float Value = 0.0f, Velocity = 0.0f; };
+					auto state = std::make_shared<State>();
+					result = [target, freq, damp, state](Context& c) {
+						if (state->Frame != c.Frame) {
+							state->Frame = c.Frame;
+							const float x = target(c);
+							if (!state->Started) { state->Value = x; state->Started = true; }
+							else {
+								const float w = 6.2831853f * std::max(freq(c), 0.0f), z = std::max(damp(c), 0.0f);
+								const int steps = std::clamp(int(std::ceil(c.Dt / (1.0f / 240.0f))), 1, 16);
+								const float h = c.Dt / float(steps);
+								for (int i = 0; i < steps; i++) {
+									state->Velocity += (w * w * (x - state->Value) - 2.0f * z * w * state->Velocity) * h;
+									state->Value += state->Velocity * h;
+								}
+							}
+						}
+						return state->Value;
+					};
+				}
+				else if (type == Nodes::Random) {
+					FloatFn lo = Float(g, n, "Min", st), hi = Float(g, n, "Max", st, 1.0f), interval = Float(g, n, "Interval", st), seed = Float(g, n, "Seed", st);
+					const uint32_t node = uint32_t(n.NodeID);
+					result = [=](Context& c) {
+						const float every = interval(c);
+						const uint32_t tick = every > 0.0f ? uint32_t(std::floor(c.Time / every)) : 0u;
+						const uint32_t h = HashU(c.Seed ^ node * 2246822519u ^ uint32_t(int(seed(c))) * 3266489917u ^ tick * 668265263u);
+						return lo(c) + (hi(c) - lo(c)) * (float(h) / 4294967295.0f);
+					};
+				}
+				else if (type == Nodes::Motion) {
+					const std::string out = s.P->Name;
+					if (out == "Forward") result = [](Context& c) { return c.MotionNow().Forward; };
+					else if (out == "Side") result = [](Context& c) { return c.MotionNow().Side; };
+					else if (out == "Turn Rate") result = [](Context& c) { return c.MotionNow().Turn; };
+					else if (out == "Vertical") result = [](Context& c) { return c.MotionNow().Vertical; };
+					else result = [](Context& c) { return c.MotionNow().Speed; };
+				}
 				Leave(&n);
 				return result;
 			}
@@ -1834,6 +2276,72 @@ namespace Lunex::Anim {
 					p->Target = Vec(g, n, "Target", st);
 					p->Length = std::clamp(int(PropF(n, "Chain Length", 3.0f)), 1, 64);
 					p->Iterations = std::clamp(int(PropF(n, "Iterations", 12.0f)), 1, 100);
+					return p;
+				}
+				if (type == Nodes::WiggleBone) {
+					auto* p = Make<WiggleBoneNode>(id);
+					Controller(p, g, n, st);
+					p->World = false;
+					p->Amount = Vec(g, n, "Amount", st);
+					p->Frequency = Float(g, n, "Frequency", st, 1.5f);
+					p->Seed = uint32_t(std::max(PropF(n, "Seed", 0.0f), 0.0f));
+					return p;
+				}
+				if (type == Nodes::OscillateBone) {
+					auto* p = Make<OscillateBoneNode>(id);
+					Controller(p, g, n, st);
+					p->World = false;
+					p->Rotation = Vec(g, n, "Rotation", st);
+					p->Translation = Vec(g, n, "Translation", st);
+					p->Scale = Vec(g, n, "Scale", st);
+					p->Frequency = Float(g, n, "Frequency", st, 0.25f);
+					p->Phase = Float(g, n, "Phase", st);
+					return p;
+				}
+				if (type == Nodes::JiggleChain) {
+					auto* p = Make<JiggleChainNode>(id);
+					Controller(p, g, n, st);
+					p->World = false;
+					p->Length = std::clamp(int(PropF(n, "Chain Length", 4.0f)), 1, 64);
+					p->Stiffness = std::max(PropF(n, "Stiffness", 6.0f), 0.0f);
+					p->Damping = std::clamp(PropF(n, "Damping", 0.15f), 0.0f, 1.0f);
+					p->Gravity = PropF(n, "Gravity", 4.0f);
+					return p;
+				}
+				if (type == Nodes::Lean) {
+					auto* p = Make<LeanNode>(id);
+					Controller(p, g, n, st);
+					p->World = false;
+					p->Amount = PropF(n, "Amount", 4.0f);
+					p->MaxDeg = std::max(PropF(n, "Max", 20.0f), 0.0f);
+					p->Smoothing = std::max(PropF(n, "Smoothing", 6.0f), 0.0f);
+					return p;
+				}
+				if (type == Nodes::FootPlacement) {
+					auto* p = Make<FootPlacementNode>(id);
+					p->Input = PoseIn(g, n, "Pose", st);
+					p->Alpha = Float(g, n, "Alpha", st, 1.0f);
+					p->Bone = Prop(n, "Pelvis");
+					p->Feet[0] = Prop(n, "Left Foot");
+					p->Feet[1] = Prop(n, "Right Foot");
+					if (p->Bone.empty()) Error(id, "Pick the pelvis (hips) bone");
+					if (p->Feet[0].empty() || p->Feet[1].empty()) Error(id, "Pick both feet");
+					p->MaxStep = std::max(PropF(n, "Max Step", 0.5f), 0.0f);
+					p->Smoothing = std::max(PropF(n, "Smoothing", 12.0f), 0.0f);
+					p->Align = Prop(n, "Align to Slope", "1") == "1";
+					return p;
+				}
+				if (type == Nodes::ProceduralLegs) {
+					auto* p = Make<ProceduralLegsNode>(id);
+					p->Input = PoseIn(g, n, "Pose", st);
+					p->Alpha = Float(g, n, "Alpha", st, 1.0f);
+					p->FeetNames = ParseNames(Prop(n, "Feet"));
+					if (p->FeetNames.empty()) Error(id, "Add the feet (the end bone of each leg)");
+					p->Bone = p->FeetNames.empty() ? std::string() : p->FeetNames.front();
+					p->StepDistance = std::max(PropF(n, "Step Distance", 0.35f), 0.01f);
+					p->StepTime = std::max(PropF(n, "Step Time", 0.22f), 0.02f);
+					p->StepHeight = std::max(PropF(n, "Step Height", 0.12f), 0.0f);
+					p->Lead = std::max(PropF(n, "Lead", 0.6f), 0.0f);
 					return p;
 				}
 				if (type == Nodes::SpringBone) {
@@ -2352,6 +2860,10 @@ namespace Lunex::Anim {
 		if (!c.Root) return;
 		c.Source = &source;
 		c.Dt = dt;
+		c.Time += dt;
+		c.ModelToWorld = m_ModelToWorld;
+		c.Raycast = &m_Raycast;
+		c.Seed = uint32_t(reinterpret_cast<uintptr_t>(this) >> 4) * 2654435761u + 1u;
 		c.Frame++;
 		m_NodeWeights.clear();
 		c.CurveAccum.clear();
@@ -2369,6 +2881,7 @@ namespace Lunex::Anim {
 		c.Skel = &skeleton;
 		c.Source = &source;
 		c.ModelToWorld = m_ModelToWorld;
+		c.Raycast = &m_Raycast;
 		source.BindPose(c.Bind);
 		c.EvalFrame++;
 		if (!c.Root) { out = c.Bind; return; }

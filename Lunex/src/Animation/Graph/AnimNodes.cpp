@@ -339,6 +339,169 @@ namespace Lunex::Anim {
 				add(i);
 			}
 
+			// ================================================================ Procedural (values)
+			{
+				NodeTypeInfo i;
+				i.TypeName = Nodes::Time; i.Title = "Time"; i.Category = "Procedural"; i.Width = 150.0f;
+				i.Description = "Seconds since the graph started, times Speed: the clock of procedural motion";
+				i.Build = [](Node& n) { n.Inputs = { In("Speed", PinType::Float, 1.0f) }; n.Outputs = { Out("Seconds", PinType::Float) }; };
+				add(i);
+			}
+			{
+				NodeTypeInfo i;
+				i.TypeName = Nodes::Oscillator; i.Title = "Oscillator"; i.Category = "Procedural"; i.Width = 180.0f;
+				i.Description = "A wave over time: Offset + Amplitude x wave(Frequency (Hz) x time + Phase (turns)). Breathing, bobbing, idle sway";
+				i.Enums = { { "Wave", { "Sine", "Triangle", "Square", "Saw", "Pulse" } } };
+				i.Build = [](Node& n) {
+					n.Inputs = { In("Frequency", PinType::Float, 1.0f), In("Amplitude", PinType::Float, 1.0f), In("Phase", PinType::Float, 0.0f), In("Offset", PinType::Float, 0.0f) };
+					n.Outputs = { Out("Value", PinType::Float) };
+				};
+				add(i);
+			}
+			{
+				NodeTypeInfo i;
+				i.TypeName = Nodes::Noise; i.Title = "Noise"; i.Category = "Procedural"; i.Width = 180.0f;
+				i.Description = "Smooth random motion over time (-Amplitude..Amplitude): Frequency (changes per second), Octaves adds detail. "
+					"Per Character: each character with this graph moves differently";
+				i.Numbers = { { "Octaves", 1.0f, 6.0f, true } };
+				i.Toggles = { "Per Character" };
+				i.Build = [](Node& n) {
+					n.Inputs = { In("Frequency", PinType::Float, 1.0f), In("Amplitude", PinType::Float, 1.0f), In("Seed", PinType::Float, 0.0f) };
+					n.Outputs = { Out("Value", PinType::Float) };
+					if (!n.Properties.count("Octaves")) n.Properties["Octaves"] = "2";
+					if (!n.Properties.count("Per Character")) n.Properties["Per Character"] = "1";
+				};
+				add(i);
+			}
+			{
+				NodeTypeInfo i;
+				i.TypeName = Nodes::Smooth; i.Title = "Smooth"; i.Category = "Procedural"; i.Width = 160.0f;
+				i.Description = "Follows Value without jumps: Speed is how fast it catches up (per second)";
+				i.Build = [](Node& n) { n.Inputs = { In("Value", PinType::Float, 0.0f), In("Speed", PinType::Float, 5.0f) }; n.Outputs = { Out("Value", PinType::Float) }; };
+				add(i);
+			}
+			{
+				NodeTypeInfo i;
+				i.TypeName = Nodes::SpringValue; i.Title = "Spring Value"; i.Category = "Procedural"; i.Width = 170.0f;
+				i.Description = "Follows Target like a spring: it overshoots and settles. Frequency (Hz) is how quick, Damping 1 stops "
+					"without overshoot, lower bounces";
+				i.Build = [](Node& n) {
+					n.Inputs = { In("Target", PinType::Float, 0.0f), In("Frequency", PinType::Float, 2.0f), In("Damping", PinType::Float, 0.4f, { 0.0f, 2.0f }) };
+					n.Outputs = { Out("Value", PinType::Float) };
+				};
+				add(i);
+			}
+			{
+				NodeTypeInfo i;
+				i.TypeName = Nodes::Random; i.Title = "Random"; i.Category = "Procedural"; i.Width = 160.0f;
+				i.Description = "A random number between Min and Max, its own for each character; a new one every Interval seconds (0: once)";
+				i.Build = [](Node& n) {
+					n.Inputs = { In("Min", PinType::Float, 0.0f), In("Max", PinType::Float, 1.0f), In("Interval", PinType::Float, 0.0f), In("Seed", PinType::Float, 0.0f) };
+					n.Outputs = { Out("Value", PinType::Float) };
+				};
+				add(i);
+			}
+			{
+				NodeTypeInfo i;
+				i.TypeName = Nodes::Motion; i.Title = "Character Motion"; i.Category = "Procedural"; i.Width = 170.0f;
+				i.Description = "How the character moves in the world: Speed (m/s), Forward and Side speed (its own axes), "
+					"Turn Rate (degrees/s, left +) and Vertical speed. Drives leaning, blend spaces and procedural steps";
+				i.Build = [](Node& n) {
+					n.Inputs = {};
+					n.Outputs = { Out("Speed", PinType::Float), Out("Forward", PinType::Float), Out("Side", PinType::Float),
+						Out("Turn Rate", PinType::Float), Out("Vertical", PinType::Float) };
+				};
+				add(i);
+			}
+
+			// ================================================================ Procedural (bones)
+			{
+				NodeTypeInfo i;
+				i.TypeName = Nodes::WiggleBone; i.Title = "Wiggle Bone"; i.Category = "Procedural"; i.Width = 190.0f;
+				i.Description = "Turns a bone by smooth noise (degrees around X, Y, Z): antennas, ears, a nervous tail, idle life";
+				i.Numbers = { { "Seed", 0.0f, 100.0f, true } };
+				i.Build = [](Node& n) {
+					n.Inputs = { PoseIn("Pose"), InVec("Amount", glm::vec3(10.0f)), In("Frequency", PinType::Float, 1.5f), In("Alpha", PinType::Float, 1.0f, { 0.0f, 1.0f }) };
+					n.Outputs = { PoseOut() };
+				};
+				add(i);
+			}
+			{
+				NodeTypeInfo i;
+				i.TypeName = Nodes::OscillateBone; i.Title = "Oscillate Bone"; i.Category = "Procedural"; i.Width = 200.0f;
+				i.Description = "Moves a bone back and forth on a sine wave: Rotation (degrees), Translation and Scale (+ of 1) at "
+					"Frequency (Hz). Breathing, a beating heart, swimming fins";
+				i.Build = [](Node& n) {
+					n.Inputs = { PoseIn("Pose"), InVec("Rotation", glm::vec3(0.0f)), InVec("Translation", glm::vec3(0.0f)), InVec("Scale", glm::vec3(0.03f, 0.03f, 0.03f)),
+						In("Frequency", PinType::Float, 0.25f), In("Phase", PinType::Float, 0.0f), In("Alpha", PinType::Float, 1.0f, { 0.0f, 1.0f }) };
+					n.Outputs = { PoseOut() };
+				};
+				add(i);
+			}
+			{
+				NodeTypeInfo i;
+				i.TypeName = Nodes::JiggleChain; i.Title = "Jiggle Chain"; i.Category = "Procedural"; i.Width = 200.0f;
+				i.Description = "A chain of bones (Bone and Chain Length below it) hangs and swings like a rope: tails, ponytails, "
+					"tentacles, cables, cloth strips. Stiffness pulls it back to the animation, Damping calms it, Gravity pulls it down";
+				i.Numbers = { { "Chain Length", 1.0f, 30.0f, true }, { "Stiffness", 0.0f, 50.0f }, { "Damping", 0.0f, 1.0f }, { "Gravity", 0.0f, 20.0f } };
+				i.Build = [](Node& n) {
+					n.Inputs = { PoseIn("Pose"), In("Alpha", PinType::Float, 1.0f, { 0.0f, 1.0f }) };
+					n.Outputs = { PoseOut() };
+					if (!n.Properties.count("Chain Length")) n.Properties["Chain Length"] = "4";
+					if (!n.Properties.count("Stiffness")) n.Properties["Stiffness"] = "6";
+					if (!n.Properties.count("Damping")) n.Properties["Damping"] = "0.15";
+					if (!n.Properties.count("Gravity")) n.Properties["Gravity"] = "4";
+				};
+				add(i);
+			}
+			{
+				NodeTypeInfo i;
+				i.TypeName = Nodes::Lean; i.Title = "Lean"; i.Category = "Procedural"; i.Width = 180.0f;
+				i.Description = "Leans a bone (hips, spine) into turns and against acceleration, from how the character moves. "
+					"Amount: degrees per unit of turning, Max: the limit";
+				i.Numbers = { { "Amount", 0.0f, 20.0f }, { "Max", 0.0f, 60.0f }, { "Smoothing", 0.0f, 20.0f } };
+				i.Build = [](Node& n) {
+					n.Inputs = { PoseIn("Pose"), In("Alpha", PinType::Float, 1.0f, { 0.0f, 1.0f }) };
+					n.Outputs = { PoseOut() };
+					if (!n.Properties.count("Amount")) n.Properties["Amount"] = "4";
+					if (!n.Properties.count("Max")) n.Properties["Max"] = "20";
+					if (!n.Properties.count("Smoothing")) n.Properties["Smoothing"] = "6";
+				};
+				add(i);
+			}
+			{
+				NodeTypeInfo i;
+				i.TypeName = Nodes::FootPlacement; i.Title = "Foot Placement"; i.Category = "Procedural"; i.Width = 210.0f;
+				i.Description = "Feet on uneven ground: each foot is put where the ground is under it (physics colliders), the "
+					"pelvis comes down so the lower foot reaches, the legs bend with two-bone IK and the feet tilt with slopes";
+				i.Numbers = { { "Max Step", 0.05f, 2.0f }, { "Smoothing", 0.0f, 30.0f } };
+				i.Toggles = { "Align to Slope" };
+				i.Build = [](Node& n) {
+					n.Inputs = { PoseIn("Pose"), In("Alpha", PinType::Float, 1.0f, { 0.0f, 1.0f }) };
+					n.Outputs = { PoseOut() };
+					if (!n.Properties.count("Max Step")) n.Properties["Max Step"] = "0.5";
+					if (!n.Properties.count("Smoothing")) n.Properties["Smoothing"] = "12";
+					if (!n.Properties.count("Align to Slope")) n.Properties["Align to Slope"] = "1";
+				};
+				add(i);
+			}
+			{
+				NodeTypeInfo i;
+				i.TypeName = Nodes::ProceduralLegs; i.Title = "Procedural Legs"; i.Category = "Procedural"; i.Width = 220.0f;
+				i.Description = "Legs that walk on their own (spiders, robots, creatures): each foot stays planted on the ground "
+					"until the body moves too far from it, then steps ahead on an arc. Legs step in two alternating groups";
+				i.Numbers = { { "Step Distance", 0.02f, 3.0f }, { "Step Time", 0.05f, 2.0f }, { "Step Height", 0.0f, 2.0f }, { "Lead", 0.0f, 2.0f } };
+				i.Build = [](Node& n) {
+					n.Inputs = { PoseIn("Pose"), In("Alpha", PinType::Float, 1.0f, { 0.0f, 1.0f }) };
+					n.Outputs = { PoseOut() };
+					if (!n.Properties.count("Step Distance")) n.Properties["Step Distance"] = "0.35";
+					if (!n.Properties.count("Step Time")) n.Properties["Step Time"] = "0.22";
+					if (!n.Properties.count("Step Height")) n.Properties["Step Height"] = "0.12";
+					if (!n.Properties.count("Lead")) n.Properties["Lead"] = "0.6";
+				};
+				add(i);
+			}
+
 			// ================================================================ State machines
 			{
 				NodeTypeInfo i;
@@ -501,7 +664,8 @@ namespace Lunex::Anim {
 
 		const std::vector<std::string> kStateMachineTypes = { Nodes::Entry, Nodes::State, Nodes::Conduit, Nodes::AnyState, Nodes::Transition };
 		const std::vector<std::string> kValueTypes = { Nodes::Parameter, Nodes::Float, Nodes::Bool, Nodes::Vector, Nodes::Math, Nodes::Compare,
-			Nodes::Logic, Nodes::Clamp, Nodes::MapRange, Nodes::Select, Nodes::Expression, Nodes::StateInfo, Nodes::Curve };
+			Nodes::Logic, Nodes::Clamp, Nodes::MapRange, Nodes::Select, Nodes::Expression, Nodes::StateInfo, Nodes::Curve,
+			Nodes::Time, Nodes::Oscillator, Nodes::Noise, Nodes::Smooth, Nodes::SpringValue, Nodes::Random, Nodes::Motion };
 	}
 
 	bool IsStateMachineNode(const std::string& type) { return std::find(kStateMachineTypes.begin(), kStateMachineTypes.end(), type) != kStateMachineTypes.end(); }

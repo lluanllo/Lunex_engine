@@ -17,6 +17,7 @@
 
 #include <glm/gtc/quaternion.hpp>
 
+#include <functional>
 #include <memory>
 #include <string>
 #include <unordered_map>
@@ -94,6 +95,10 @@ namespace Lunex::Anim {
 		void Evaluate(const Skeleton& skeleton, const MotionSource& source, std::vector<NodeTRS>& out);
 		// World <- model matrix of the character (World space targets of IK / Look At)
 		void SetModelToWorld(const glm::mat4& m) { m_ModelToWorld = m; }
+		// The ground for Foot Placement and Procedural Legs: a ray from -> to (world), true with the
+		// point and normal hit. Without it the feet stay as animated
+		using RaycastFn = std::function<bool(const glm::vec3& from, const glm::vec3& to, glm::vec3& hit, glm::vec3& normal)>;
+		void SetRaycast(RaycastFn fn) { m_Raycast = std::move(fn); }
 		void Reset();
 
 		// ---- what is going on (scripts, inspector, the graph editor)
@@ -136,6 +141,7 @@ namespace Lunex::Anim {
 		std::unordered_map<std::string, float> m_Curves;
 		std::unordered_map<Graph::ID, float> m_NodeWeights;
 		glm::mat4 m_ModelToWorld{ 1.0f };
+		RaycastFn m_Raycast;
 
 		RootMotionMode m_RootMode = RootMotionMode::Off;
 		std::string m_RootBone;

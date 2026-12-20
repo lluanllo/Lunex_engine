@@ -13,6 +13,7 @@
 #include "Animation/Graph/AnimGraphInstance.h"
 #include "Animation/Nla/Nla.h"
 #include "Animation/Skin/SkinWeights.h"
+#include "Animation/Skin/DualQuat.h"
 #include "Animation/Shape/ShapeKeys.h"
 #include "Animation/Rig/Metarig.h"
 #include <atomic>
@@ -40,6 +41,7 @@ namespace Lunex {
 		bool  PreviewInEditor = false;  // advance time in Edit mode too
 		bool  EditorPlaying = false;    // the Animation Editor's play button (not saved, not an undo step)
 		float BlendDuration = 0.25f;    // crossfade time when switching clips (seconds)
+		bool  PreserveVolume = false;   // dual quaternion skinning: twisted joints keep their thickness
 
 		// Editor debug views
 		bool  ShowSkeleton = false;     // draw bones in the viewport
@@ -92,6 +94,13 @@ namespace Lunex {
 		float BlendElapsed = 0.0f;
 		std::vector<NodeTRS> Pose;             // local pose of this frame (a ragdoll may replace it)
 		std::vector<glm::mat4> BoneMatrices;   // skinning palette for this frame
+		// What the renderers upload: the palette, or packed dual quaternions with Preserve Volume
+		const std::vector<glm::mat4>& SkinPalette() const {
+			if (!PreserveVolume) return BoneMatrices;
+			PackedBones = Anim::PackDualQuats(BoneMatrices);
+			return PackedBones;
+		}
+		mutable std::vector<glm::mat4> PackedBones;
 		std::vector<glm::mat4> NodeTransforms; // model-space node transforms (skeleton view, bone sockets)
 
 		// Graph runtime (not serialized; a copied component starts its own)
@@ -102,9 +111,10 @@ namespace Lunex {
 			uint64_t Version = 0;
 			size_t ClipCount = 0;                 // clips resolved into Source (montages add more)
 			const void* ModelPtr = nullptr;
+			const void* RaycastFor = nullptr;     // the Instance that has its ground raycast
 			GraphRuntime() = default;
 			GraphRuntime(const GraphRuntime&) {}
-			GraphRuntime& operator=(const GraphRuntime&) { Instance.reset(); Source.reset(); Asset.reset(); Version = 0; ClipCount = 0; ModelPtr = nullptr; return *this; }
+			GraphRuntime& operator=(const GraphRuntime&) { Instance.reset(); Source.reset(); Asset.reset(); Version = 0; ClipCount = 0; ModelPtr = nullptr; RaycastFor = nullptr; return *this; }
 		} GraphRun;
 		std::unordered_map<std::string, float> PendingValues;   // set before the graph was running
 		std::unordered_map<std::string, glm::vec3> PendingVectors;

@@ -157,7 +157,7 @@ namespace Lunex {
 		// The mesh as shown: the Animator's palette (or the rest pose) and the entity's transform
 		const std::vector<glm::mat4>* bones = nullptr;
 		if (e.HasComponent<AnimatorComponent>() && !e.GetComponent<AnimatorComponent>().BoneMatrices.empty())
-			bones = &e.GetComponent<AnimatorComponent>().BoneMatrices;
+			bones = &e.GetComponent<AnimatorComponent>().SkinPalette();
 		const glm::mat4 world = e.GetScene()->GetWorldTransform(e);
 		uint64_t skinVersion = 0;
 		for (const auto& mesh : model->GetMeshes()) skinVersion = skinVersion * 31 + mesh->GetSkinVersion();
@@ -168,6 +168,7 @@ namespace Lunex {
 			m_LastSkin = skinVersion;
 			if (bones) m_LastBones = *bones; else m_LastBones.clear();
 			const auto& meshes = model->GetMeshes();
+			const bool dual = bones && Anim::IsDualQuat(bones->front());   // Preserve Volume
 			m_World.assign(meshes.size(), {});
 			m_Normals.assign(meshes.size(), {});
 			for (size_t m = 0; m < meshes.size(); m++) {
@@ -178,15 +179,18 @@ namespace Lunex {
 				const bool skinned = bones && mesh.IsSkinned() && mesh.GetBoneIDs().size() == vertices.size();
 				for (size_t v = 0; v < vertices.size(); v++) {
 					glm::mat4 skin(0.0f);
+					Anim::DualQuatBlend blend;
 					float total = 0.0f;
 					if (skinned)
 						for (int slot = 0; slot < MAX_BONE_INFLUENCES; slot++) {
 							float w = 0.0f;
 							const int bone = mesh.GetInfluence(v, slot, w);
 							if (w <= 0.0f || bone < 0 || bone >= static_cast<int>(bones->size())) continue;
-							skin += (*bones)[static_cast<size_t>(bone)] * w;
+							if (dual) blend.Add((*bones)[static_cast<size_t>(bone)], w);
+							else skin += (*bones)[static_cast<size_t>(bone)] * w;
 							total += w;
 						}
+					if (dual && total > 0.0f) skin = blend.Matrix();
 					const glm::mat4 m4 = total > 0.0f ? world * skin : world;
 					m_World[m][v] = glm::vec3(m4 * glm::vec4(vertices[v].Position, 1.0f));
 					const glm::vec3 n = glm::mat3(m4) * vertices[v].Normal;
@@ -302,8 +306,9 @@ namespace Lunex {
 		const Skeleton& skeleton = *m_Model->GetSkeleton();
 		for (const Anim::BoneSegment& b : Anim::DeformBones(skeleton)) {
 			auto it = skeleton.BoneIndexByName.find(b.Name);
-			const glm::mat4 pose = it != skeleton.BoneIndexByName.end() && it->second < static_cast<int>(m_LastBones.size())
+			glm::mat4 pose = it != skeleton.BoneIndexByName.end() && it->second < static_cast<int>(m_LastBones.size())
 				? m_LastBones[static_cast<size_t>(it->second)] : glm::mat4(1.0f);
+			if (Anim::IsDualQuat(pose)) { Anim::DualQuatBlend one; one.Add(pose, 1.0f); pose = one.Matrix(); }
 			const glm::mat4 m = m_LastWorld * pose;
 			lines.push_back({ b.Name, glm::vec3(m * glm::vec4(b.Head, 1.0f)), glm::vec3(m * glm::vec4(b.Tail, 1.0f)) });
 		}

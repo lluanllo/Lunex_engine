@@ -49,9 +49,16 @@ layout(std140, binding = 1) uniform Transform {
 	int  u_DebugBone;      // >= 0: visualize this bone's weights
 };
 
+#include "../lib/dualquat.glsl"
 mat4 GetSkinMatrix() {
 	if (u_Skinned == 0) return mat4(1.0);
 	if (dot(a_BoneWeights, vec4(1.0)) + dot(a_BoneWeights2, vec4(1.0)) <= 0.0) return mat4(1.0);   // unweighted: rigid
+	if (IsDualQuat(u_Bones[a_BoneIDs.x])) {   // Preserve Volume
+		DualBlend o = DualStart();
+		for (int k = 0; k < 4; k++) DualAdd(o, u_Bones[a_BoneIDs[k]], a_BoneWeights[k]);
+		for (int k = 0; k < 4; k++) DualAdd(o, u_Bones[a_BoneIDs2[k]], a_BoneWeights2[k]);
+		return DualMatrix(o);
+	}
 	return a_BoneWeights.x * u_Bones[a_BoneIDs.x] + a_BoneWeights.y * u_Bones[a_BoneIDs.y] +
 	       a_BoneWeights.z * u_Bones[a_BoneIDs.z] + a_BoneWeights.w * u_Bones[a_BoneIDs.w] +
 	       a_BoneWeights2.x * u_Bones[a_BoneIDs2.x] + a_BoneWeights2.y * u_Bones[a_BoneIDs2.y] +

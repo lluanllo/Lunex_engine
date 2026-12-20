@@ -100,6 +100,7 @@ namespace Lunex::ComponentSerializers::Entries {
 				out << YAML::Key << "PlayOnStart" << YAML::Value << c.PlayOnStart;
 				out << YAML::Key << "PreviewInEditor" << YAML::Value << c.PreviewInEditor;
 				out << YAML::Key << "BlendDuration" << YAML::Value << c.BlendDuration;
+				if (c.PreserveVolume) out << YAML::Key << "PreserveVolume" << YAML::Value << true;
 				if (!c.Graph.empty()) out << YAML::Key << "Graph" << YAML::Value << c.Graph;
 				if (c.RootMotion != Anim::RootMotionMode::Off) {
 					out << YAML::Key << "RootMotion" << YAML::Value << int(c.RootMotion);
@@ -171,6 +172,7 @@ namespace Lunex::ComponentSerializers::Entries {
 				Read(node, "PlayOnStart", c.PlayOnStart, kName);
 				Read(node, "PreviewInEditor", c.PreviewInEditor, kName);
 				Read(node, "BlendDuration", c.BlendDuration, kName);
+				Read(node, "PreserveVolume", c.PreserveVolume, kName);
 				Read(node, "Graph", c.Graph, kName);
 				int rootMotion = 0;
 				Read(node, "RootMotion", rootMotion, kName);

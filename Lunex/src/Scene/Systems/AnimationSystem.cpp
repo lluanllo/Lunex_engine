@@ -15,6 +15,8 @@
 #include "Assets/Animation/AnimGraphAsset.h"
 #include "Assets/Animation/ActionAsset.h"
 #include "Animation/Skin/SkinBinding.h"
+#include "Physics/PhysicsCore.h"
+#include "Physics/PhysicsWorld.h"
 #include "Animation/Shape/ShapeKeys.h"
 
 #include <cstring>
@@ -252,6 +254,20 @@ namespace Lunex {
 				const glm::mat4 world = m_Context->OwningScene ? m_Context->OwningScene->GetWorldTransform(owner) : glm::mat4(1.0f);
 				run.Instance->SetRootMotion(animator.RootMotion, animator.RootMotionBone, animator.RootMotionRotation);
 				run.Instance->SetModelToWorld(world);
+				// The ground for Foot Placement / Procedural Legs: physics, not the character's own bodies
+				if (run.RaycastFor != run.Instance.get()) {
+					run.RaycastFor = run.Instance.get();
+					const uint32_t self = static_cast<uint32_t>(e);
+					run.Instance->SetRaycast([self](const glm::vec3& from, const glm::vec3& to, glm::vec3& hit, glm::vec3& normal) {
+						PhysicsWorld* physics = PhysicsCore::Get().GetWorld();
+						if (!physics) return false;
+						const auto r = physics->RaycastIgnoring(from, to, self);
+						if (!r.Hit) return false;
+						hit = r.HitPoint;
+						normal = r.HitNormal;
+						return true;
+					});
+				}
 				const bool advanceGraph = runtime ? animator.Playing : (animator.PreviewInEditor || animator.EditorPlaying);
 				if (advanceGraph) {
 					run.Instance->Update(static_cast<float>(ts) * animator.Speed, *run.Source);

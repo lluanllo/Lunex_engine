@@ -72,14 +72,18 @@ namespace Lunex::Inspectors {
 			const bool bounds = Bounds(*model, lo, hi);
 
 			// ---- Make the bones ----
-			if (arm.Bones.empty()) TextWrapped("No bones yet: start from Rigify's human metarig (fitted to the model) or from another model's skeleton.", TextVariant::Muted);
-			if (Button(arm.Bones.empty() ? "Add Human Metarig" : "Replace with Human Metarig", ButtonVariant::Primary, ButtonSize::Small)) {
-				arm.Bones = Anim::HumanMetarig();
+			if (arm.Bones.empty()) TextWrapped("No bones yet: start from a metarig (human, quadruped, bird...; fitted to the model) or from another model's skeleton.", TextVariant::Muted);
+			static int s_Template = 0;
+			const auto& templates = Anim::MetarigNames();
+			PropertyDropdown("Metarig", s_Template, templates, "Ready-made skeletons, fitted to the model");
+			const std::string& chosen = templates[static_cast<size_t>(std::clamp(s_Template, 0, static_cast<int>(templates.size()) - 1))];
+			if (Button(arm.Bones.empty() ? "Add Metarig" : "Replace with Metarig", ButtonVariant::Primary, ButtonSize::Small)) {
+				arm.Bones = Anim::MakeMetarig(chosen);
 				if (bounds) Anim::FitToBounds(arm.Bones, lo, hi);
-				arm.Source = "Human Metarig";
+				arm.Source = chosen + " Metarig";
 				arm.ActiveBone = 0;
 				arm.Changed();
-				s_Message = "Rigify's human metarig, fitted to the model's height. Adjust the joints in Edit Armature mode, then bind.";
+				s_Message = chosen + " metarig, fitted to the model's size. Adjust the joints in Edit Armature mode, then bind.";
 			}
 			PropertyAssetPath("Copy From", s_CopyPath, { ".fbx", ".glb", ".gltf", ".dae" });
 			if (!s_CopyPath.empty() && Button("Copy Skeleton", ButtonVariant::Default, ButtonSize::Small)) {

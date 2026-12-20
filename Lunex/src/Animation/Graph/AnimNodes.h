@@ -54,6 +54,13 @@ namespace Lunex::Anim {
 		inline constexpr const char* CopyBone = "Anim.CopyBone";
 		inline constexpr const char* Fabrik = "Anim.FABRIK";
 		inline constexpr const char* SpringBone = "Anim.SpringBone";
+		// Procedural
+		inline constexpr const char* WiggleBone = "Anim.WiggleBone";
+		inline constexpr const char* OscillateBone = "Anim.OscillateBone";
+		inline constexpr const char* JiggleChain = "Anim.JiggleChain";
+		inline constexpr const char* Lean = "Anim.Lean";
+		inline constexpr const char* FootPlacement = "Anim.FootPlacement";
+		inline constexpr const char* ProceduralLegs = "Anim.ProceduralLegs";
 		// State machine graphs
 		inline constexpr const char* Entry = "Anim.SM.Entry";
 		inline constexpr const char* State = "Anim.SM.State";
@@ -74,6 +81,13 @@ namespace Lunex::Anim {
 		inline constexpr const char* Expression = "Anim.Expression";
 		inline constexpr const char* StateInfo = "Anim.StateInfo";
 		inline constexpr const char* Curve = "Anim.Curve";
+		inline constexpr const char* Time = "Anim.Time";
+		inline constexpr const char* Oscillator = "Anim.Oscillator";
+		inline constexpr const char* Noise = "Anim.Noise";
+		inline constexpr const char* Smooth = "Anim.Smooth";
+		inline constexpr const char* SpringValue = "Anim.SpringValue";
+		inline constexpr const char* Random = "Anim.Random";
+		inline constexpr const char* Motion = "Anim.Motion";
 	}
 
 	// Where a node type may be added
