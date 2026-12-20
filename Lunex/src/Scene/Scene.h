@@ -88,6 +88,8 @@ namespace Lunex {
 			// Sets the local transform so that the entity ends at this world transform
 			void SetWorldTransform(Entity entity, const glm::mat4& world);
 			bool IsEntityValid(Entity entity) const;
+			// Not drawn: it or one of its parents has a HiddenComponent
+			bool IsHidden(entt::entity entity);
 			
 			Entity GetPrimaryCameraEntity();
 			// The camera the game is seen through (the others stop being primary)

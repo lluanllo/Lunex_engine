@@ -300,7 +300,7 @@ namespace Lunex {
 		auto view = scene->GetAllEntitiesWith<PSC>();
 		for (auto handle : view) {
 			auto& ps = view.get<PSC>(handle);
-			if (ps.Mode != PSC::RenderMode::Mesh || ps.Particles.empty() || !ps.RuntimeMesh) continue;
+			if (ps.Mode != PSC::RenderMode::Mesh || ps.Particles.empty() || !ps.RuntimeMesh || scene->IsHidden(handle)) continue;
 			const glm::mat4 emitter = scene->GetWorldTransform(Entity{ handle, scene });
 			for (const auto& p : ps.Particles) {
 				if (p.Entity) continue;   // drawn by its own entity
@@ -348,7 +348,7 @@ namespace Lunex {
 			// Prefab particles are visible by themselves; in the editor preview they show as sprites
 			const bool sprites = ps.Mode == PSC::RenderMode::Billboard ||
 				(ps.Mode == PSC::RenderMode::Prefab && !ps.Particles.empty() && ps.Particles.front().Entity == 0);
-			if (!sprites || ps.Particles.empty()) continue;
+			if (!sprites || ps.Particles.empty() || scene->IsHidden(handle)) continue;
 
 			Ref<Texture2D> texture = ps.RuntimeTexture ? ps.RuntimeTexture : DefaultSprite();
 			Renderer2D::SetParticleBlending(ps.AdditiveBlend, false);

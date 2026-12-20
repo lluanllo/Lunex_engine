@@ -3,6 +3,7 @@
 
 #include "UndoHistory.h"
 #include "AI/BehaviorTree.h"
+#include "Cinematics/Sequence.h"
 #include "Graph/NodeGraph.h"
 #include "Audio/AudioAsset.h"
 #include "Assets/Animation/AnimationAsset.h"
@@ -21,6 +22,14 @@ namespace Lunex::UndoDocuments {
 		UndoHistory::Get().TrackDocument<AI::BehaviorTree>(tree, "Behavior: " + tree->Name,
 			[](const AI::BehaviorTree& t) { return t.ToText(); },
 			[](AI::BehaviorTree& t, const std::string& state) { t.FromText(state); },
+			std::move(onRestored));
+	}
+
+	void TrackSequence(const Ref<Cinematics::Sequence>& sequence, std::function<void()> onRestored) {
+		if (!sequence) return;
+		UndoHistory::Get().TrackDocument<Cinematics::Sequence>(sequence, "Sequence: " + sequence->Path.stem().string(),
+			[](const Cinematics::Sequence& s) { return s.ToText(); },
+			[](Cinematics::Sequence& s, const std::string& state) { s.FromText(state); },
 			std::move(onRestored));
 	}
 

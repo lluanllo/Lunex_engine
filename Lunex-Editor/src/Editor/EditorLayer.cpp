@@ -143,6 +143,7 @@ namespace Lunex {
 	void EditorLayer::ConnectSessions() {
 		m_Scenes.OnContextChanged = [this](const Ref<Scene>& scene) { SetSceneContext(scene); };
 		m_Scenes.OnModeChanged = [this](SceneMode mode) { if (mode == SceneMode::Edit) m_MouseReleased = false; };
+		m_Scenes.BeforeUse = [this] { m_SequencerPanel.EndFrame(); };
 		m_Scenes.OnSaved = [this] { m_ThumbnailCapture.RequestIn(2); };   // refresh the launcher thumbnail
 		m_Projects.OnLoaded = [this](const Ref<Project>& project) { OnProjectLoaded(project); };
 		m_Projects.OnMessage = [this](const std::string& message, bool error) {
@@ -191,8 +192,8 @@ namespace Lunex {
 		m_MenuBarPanel.SetOnExitCallback([] { Application::Get().Close(); });
 
 		// Edit
-		m_MenuBarPanel.OnUndo = [] { UndoHistory::Get().Undo(); };
-		m_MenuBarPanel.OnRedo = [] { UndoHistory::Get().Redo(); };
+		m_MenuBarPanel.OnUndo = [this] { m_SequencerPanel.EndFrame(); UndoHistory::Get().Undo(); };
+		m_MenuBarPanel.OnRedo = [this] { m_SequencerPanel.EndFrame(); UndoHistory::Get().Redo(); };
 		m_MenuBarPanel.CanUndo = [this] { return m_Scenes.IsEditing() && UndoHistory::Get().CanUndo(); };
 		m_MenuBarPanel.CanRedo = [this] { return m_Scenes.IsEditing() && UndoHistory::Get().CanRedo(); };
 		m_MenuBarPanel.OnOpenHistory = [this] { m_ShowHistory = true; };
@@ -204,6 +205,7 @@ namespace Lunex {
 		m_MenuBarPanel.SetOnOpenOutlinePreferencesCallback([this] { m_OutlinePreferencesPanel.Toggle(); });
 		m_MenuBarPanel.OnOpenAudio = [this] { m_AudioMixerPanel.Toggle(); };
 		m_MenuBarPanel.OnOpenUIEditor = [this] { m_UIEditorPanel.Toggle(); };
+		m_MenuBarPanel.OnOpenSequencer = [this] { m_SequencerPanel.Toggle(); };
 		m_UIEditorPanel.GameImage = [this]() -> uint64_t {
 			return RHI::GetCurrentAPI() == RHI::GraphicsAPI::Vulkan ? VulkanSceneRenderer::Get().GetOutputTextureID() : m_Framebuffer->GetColorAttachmentRendererID();
 		};
@@ -356,6 +358,8 @@ namespace Lunex {
 			m_EditorCamera.SetAllowFlyCamera(m_ViewportPanel.IsViewportHovered() && !m_ViewportPanel.IsTransforming());
 			m_EditorCamera.OnUpdate(ts);
 		}
+		// The sequence at the playhead, and the view through its cameras (taken out again in EndFrame)
+		m_SequencerPanel.OnUpdate(m_Scenes.Active(), m_Scenes.IsEditing(), ts.GetSeconds(), m_EditorCamera);
 		UpdateCameraLock();
 		ShowOverlays(*m_Scenes.Active(), m_ViewportPanel.GetSettings().ShowOverlays && !m_Scenes.IsPlaying());
 		if (!IsVulkan()) {   // OpenGL draws through the editor camera
@@ -497,6 +501,7 @@ namespace Lunex {
 				m_Scenes.IsEditing() && m_Scenes.Active(), SculptSession::Get().IsPosing() ? 96.0f : 60.0f);
 		}
 
+		m_SequencerPanel.EndFrame();
 		UndoShortcuts::Update(m_Scenes, m_ViewportPanel.IsTransforming(), &m_ShowHistory);
 		m_Dockspace.End();
 
@@ -517,6 +522,7 @@ namespace Lunex {
 		m_AnimGraphPanel.OnImGuiRender();
 		m_BehaviorTreePanel.SetContext(m_Scenes.Active());
 		m_BehaviorTreePanel.OnImGuiRender();
+		m_SequencerPanel.OnImGuiRender();
 		m_AudioMixerPanel.OnImGuiRender();
 		m_UIEditorPanel.SetContext(m_Scenes.Active(), m_Scenes.IsEditing());
 		m_UIEditorPanel.OnImGuiRender();

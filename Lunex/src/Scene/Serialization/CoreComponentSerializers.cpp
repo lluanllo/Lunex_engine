@@ -38,6 +38,12 @@ namespace Lunex::ComponentSerializers::Entries {
 			});
 	}
 
+	ComponentSerializer Hidden() {
+		return ComponentSerializer::For<HiddenComponent>("HiddenComponent",
+			[](YAML::Emitter& out, const HiddenComponent& c) { out << YAML::Key << "Hidden" << YAML::Value << true; },
+			[](const YAML::Node& node, Entity entity) { entity.AddOrReplaceComponent<HiddenComponent>(); });
+	}
+
 	// Parent and children by UUID; written only for entities in a hierarchy
 	ComponentSerializer Relationship() {
 		ComponentSerializer serializer = ComponentSerializer::For<RelationshipComponent>("RelationshipComponent",

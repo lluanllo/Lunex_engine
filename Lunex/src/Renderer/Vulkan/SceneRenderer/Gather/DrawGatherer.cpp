@@ -117,7 +117,7 @@ namespace Lunex::VulkanScene {
 		for (auto e : meshView) {
 			Entity entity{ e, &scene };
 			auto& mc = entity.GetComponent<MeshComponent>();
-			if (!mc.MeshModel) continue;
+			if (!mc.MeshModel || scene.IsHidden(e)) continue;
 			const glm::mat4 world = scene.GetWorldTransform(entity);
 			int boneOffset = 0;
 			uint32_t boneCount = 0;

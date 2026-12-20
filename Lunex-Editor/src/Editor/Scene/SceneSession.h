@@ -28,6 +28,8 @@ namespace Lunex {
 		std::function<void(const Ref<Scene>&)> OnContextChanged;
 		std::function<void(SceneMode)> OnModeChanged;
 		std::function<void()> OnSaved;
+		// Before the scene is read or replaced (save, Play, open): the Sequencer takes its preview out of it
+		std::function<void()> BeforeUse;
 
 		// The scene shown: the edited one, or its running copy
 		const Ref<Scene>& Active() const { return m_Active; }

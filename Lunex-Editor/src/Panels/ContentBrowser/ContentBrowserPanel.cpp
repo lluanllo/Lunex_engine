@@ -12,6 +12,7 @@
 #include "Panels/Geometry/GeometryNodesPanel.h"
 #include "Panels/AnimGraphPanel.h"
 #include "Panels/BehaviorTreePanel.h"
+#include "Panels/Sequencer/SequencerPanel.h"
 #include "Panels/AudioEditorPanel.h"
 #include "Events/Event.h"
 #include "Events/FileDropEvent.h"
@@ -349,6 +350,10 @@ namespace Lunex {
 			const auto path = BehaviorTreePanel::CreateIn(folder);
 			if (!path.empty()) BehaviorTreePanel::Open(path);
 		});
+		entry("Sequence", Icon::AssetAnimation, AssetFileTypes::TypeOf("a.lusequence").Color, [folder] {
+			const auto path = SequencerPanel::CreateIn(folder);
+			if (!path.empty()) SequencerPanel::Open(path);
+		});
 		entry("Audio Asset", Icon::AssetAudio, AssetFileTypes::TypeOf("a.luaudio").Color, [folder] {
 			const auto path = AssetFiles::CreateAudioAsset(folder);
 			if (auto* editor = AudioEditorPanel::Get()) editor->Open(path);
@@ -415,6 +420,9 @@ namespace Lunex {
 		}
 		else if (ext == ".lubehavior") {
 			BehaviorTreePanel::Open(path);
+		}
+		else if (ext == ".lusequence") {
+			SequencerPanel::Open(path);
 		}
 		else if (ext == ".luaudio" || AudioAsset::IsAudioFile(ext)) {
 			if (auto* editor = AudioEditorPanel::Get()) editor->Open(path);

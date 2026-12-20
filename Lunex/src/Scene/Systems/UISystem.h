@@ -71,6 +71,7 @@ namespace Lunex {
 		static void StopAnimations(Scene& scene, const std::string& element, const std::string& property = {});
 		static bool IsAnimating(Scene& scene, const std::string& element);
 		static const std::vector<std::string>& AnimatedProperties();
+		static float* Property(UIElementComponent& element, const std::string& name);   // null: it has none with that name
 
 		static void Focus(Scene& scene, const std::string& element);   // "" = none
 		static std::string Focused(Scene& scene);

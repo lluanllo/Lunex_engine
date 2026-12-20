@@ -64,7 +64,7 @@ namespace Lunex {
 			auto& lightComp = entity.GetComponent<LightComponent>();
 			auto& transform = entity.GetComponent<TransformComponent>();
 			
-			if (!lightComp.LightInstance) continue;
+			if (!lightComp.LightInstance || scene->IsHidden(entityID)) continue;
 			
 			LightEntry entry;
 			entry.EntityID = entity.GetUUID();
@@ -163,7 +163,7 @@ namespace Lunex {
 		for (auto handle : view) {
 			Entity entity{ handle, scene };
 			auto& mc = entity.GetComponent<MeshComponent>();
-			if (!mc.MeshModel || entity.HasComponent<LightComponent>()) continue;
+			if (!mc.MeshModel || entity.HasComponent<LightComponent>() || scene->IsHidden(handle)) continue;
 			MaterialComponent* material = entity.HasComponent<MaterialComponent>() ? &entity.GetComponent<MaterialComponent>() : nullptr;
 			const bool perSubmesh = mc.HasPerSubmeshMaterials() && (!material || material->IsDefaultMaterial());
 			Ref<const EmissionMap> map;

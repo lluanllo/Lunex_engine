@@ -86,6 +86,11 @@ namespace Lunex {
 		int EditorSelectedNode = -1;    // bone highlighted in the skeleton overlay (not serialized)
 		bool EditorPoseMode = false;    // the viewport is in Pose mode on it: NodeTransforms are kept (not serialized)
 
+		// Clips a sequence plays over everything else (runtime, by order)
+		struct CinematicClip { const void* Owner = nullptr; std::string Clip; float Time = 0.0f; bool Loop = false; float Weight = 1.0f; };
+		std::vector<CinematicClip> Cinematic;
+		void ClearCinematic(const void* owner) { std::erase_if(Cinematic, [owner](const CinematicClip& c) { return c.Owner == owner; }); }
+
 		// Runtime (not serialized)
 		float Time = 0.0f;
 		bool  Playing = false;

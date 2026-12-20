@@ -23,6 +23,7 @@ namespace Lunex {
 	// ------------------------------------------------------------------------
 
 	void SceneSession::New() {
+		if (BeforeUse) BeforeUse();
 		if (!IsEditing()) Stop();
 		m_Edited = CreateRef<Scene>();
 		m_Edited->OnViewportResize(m_ViewportWidth, m_ViewportHeight);
@@ -31,6 +32,7 @@ namespace Lunex {
 	}
 
 	bool SceneSession::Open(const std::filesystem::path& path) {
+		if (BeforeUse) BeforeUse();
 		if (!IsEditing()) Stop();
 		if (path.extension().string() != ".lunex") {
 			LNX_LOG_WARN("Could not load {0} - not a scene file", path.filename().string());
@@ -67,6 +69,7 @@ namespace Lunex {
 	}
 
 	void SceneSession::Write(const Ref<Scene>& scene, const std::filesystem::path& path) const {
+		if (BeforeUse) BeforeUse();
 		SceneSerializer(scene).Serialize(path.string());
 		if (OnSaved) OnSaved();
 	}
@@ -76,6 +79,7 @@ namespace Lunex {
 	// ------------------------------------------------------------------------
 
 	void SceneSession::Play() {
+		if (BeforeUse) BeforeUse();
 		if (m_Mode == SceneMode::Simulate) Stop();
 
 		// What a save slot of this game remembers as its scene
@@ -101,6 +105,7 @@ namespace Lunex {
 	}
 
 	void SceneSession::Simulate() {
+		if (BeforeUse) BeforeUse();
 		if (m_Mode == SceneMode::Play) Stop();
 		Ref<Scene> running = Scene::Copy(m_Edited);
 		running->OnSimulationStart();

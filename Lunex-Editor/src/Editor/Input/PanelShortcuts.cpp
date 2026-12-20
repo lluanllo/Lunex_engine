@@ -60,6 +60,28 @@ namespace Lunex::PanelShortcuts {
 			Add("AudioEditor.Save", "Save the audio asset", ShortcutScope::AudioEditor, { { Key::S, Ctrl } });
 		}
 
+		void RegisterSequencer() {
+			const std::string& s = ShortcutScope::Sequencer;
+			Add("Sequencer.Save", "Save the sequence", s, { { Key::S, Ctrl } });
+			Add("Sequencer.TogglePlay", "Play / pause the sequence", s, { { Key::Space, None } });
+			Add("Sequencer.PreviousFrame", "One frame back", s, { { Key::Left, None } });
+			Add("Sequencer.NextFrame", "One frame forward", s, { { Key::Right, None } });
+			Add("Sequencer.PreviousKey", "To the key before", s, { { Key::Down, None } });
+			Add("Sequencer.NextKey", "To the next key", s, { { Key::Up, None } });
+			Add("Sequencer.First", "To the start", s, { { Key::Left, Shift } });
+			Add("Sequencer.Last", "To the end", s, { { Key::Right, Shift } });
+			Add("Sequencer.InsertKey", "Key the active track (or the transform of the selected entity) here", s, { { Key::I, None } });
+			Add("Sequencer.Delete", "Delete the selected keys and sections", s, { { Key::X, None }, { Key::Delete, None } });
+			Add("Sequencer.Duplicate", "Duplicate the selected keys and sections", s, { { Key::D, Shift } });
+			Add("Sequencer.Copy", "Copy the selected keys and sections", s, { { Key::C, Ctrl } });
+			Add("Sequencer.Paste", "Paste at the playhead", s, { { Key::V, Ctrl } });
+			Add("Sequencer.Split", "Split the selected sections at the playhead", s, { { Key::K, None } });
+			Add("Sequencer.SelectAll", "Select everything", s, { { Key::A, None } });
+			Add("Sequencer.DeselectAll", "Deselect everything", s, { { Key::A, Alt } });
+			Add("Sequencer.Curves", "Keys / curves of the active track", s, { { Key::Tab, None } });
+			Add("Sequencer.FrameAll", "Frame everything", s, { { Key::Home, None } });
+		}
+
 		void RegisterAnimation() {
 			const std::string& t = ShortcutScope::Timeline;
 			Add("Timeline.TogglePlay", "Play / pause", t, { { Key::Space, None } });
@@ -101,6 +123,7 @@ namespace Lunex::PanelShortcuts {
 		RegisterNodeEditor();
 		RegisterAssetEditors();
 		RegisterAnimation();
+		RegisterSequencer();
 	}
 
 }

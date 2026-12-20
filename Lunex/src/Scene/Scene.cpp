@@ -26,6 +26,7 @@
 #include "Scene/Systems/BlueprintSystem.h"
 #include "Scene/Systems/GameplaySystem.h"
 #include "Scene/Systems/BehaviorSystem.h"
+#include "Scene/Systems/SequenceSystem.h"
 #include "Scene/Systems/ClothSystem.h"
 #include "Scene/Systems/GeometryNodesSystem.h"
 #include "Scene/Systems/TerrainSystem.h"
@@ -83,6 +84,14 @@ namespace Lunex {
 		auto behavior = std::make_unique<BehaviorSystem>();
 		behavior->OnAttach(m_Context);
 		m_Systems.push_back(std::move(behavior));
+
+		// Cinematics (priority: 150) - after the scripts, before what moves with physics. Their cameras (450) once all has moved
+		auto sequences = std::make_unique<SequenceSystem>();
+		sequences->OnAttach(m_Context);
+		m_Systems.push_back(std::move(sequences));
+		auto sequenceCameras = std::make_unique<SequenceCameraSystem>();
+		sequenceCameras->OnAttach(m_Context);
+		m_Systems.push_back(std::move(sequenceCameras));
 
 		// Script System (priority: 100)
 		auto scriptSystem = std::make_unique<ScriptSystem>();
@@ -393,6 +402,14 @@ namespace Lunex {
 		return {};
 	}
 
+	bool Scene::IsHidden(entt::entity entity) {
+		if (m_Registry.view<HiddenComponent>().empty()) return false;
+		Entity e{ entity, this };
+		for (int depth = 0; e && depth < 64; depth++, e = GetParent(e))
+			if (e.HasComponent<HiddenComponent>()) return true;
+		return false;
+	}
+
 	void Scene::SetPrimaryCamera(Entity camera) {
 		if (!camera || !camera.HasComponent<CameraComponent>()) return;
 		for (auto entity : m_Registry.view<CameraComponent>()) m_Registry.get<CameraComponent>(entity).Primary = false;
@@ -671,6 +688,14 @@ namespace Lunex {
 
 	template<>
 	void Scene::OnComponentAdded<BehaviorTreeComponent>(Entity entity, BehaviorTreeComponent& component) {
+	}
+
+	template<>
+	void Scene::OnComponentAdded<SequenceComponent>(Entity entity, SequenceComponent& component) {
+	}
+
+	template<>
+	void Scene::OnComponentAdded<HiddenComponent>(Entity entity, HiddenComponent& component) {
 	}
 
 	template<>

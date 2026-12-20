@@ -28,5 +28,6 @@ namespace Lunex::ShortcutScope {
 	inline const std::string AnimationEditor = "Animation Editor";
 	inline const std::string Timeline = "Timeline";
 	inline const std::string InterfaceEditor = "UI Editor";
+	inline const std::string Sequencer = "Sequencer";
 
 }
