@@ -588,6 +588,10 @@ namespace Lunex {
 	}
 
 	template<>
+	void Scene::OnComponentAdded<ArmatureComponent>(Entity entity, ArmatureComponent& component) {
+	}
+
+	template<>
 	void Scene::OnComponentAdded<GroupComponent>(Entity entity, GroupComponent& component) {
 	}
 

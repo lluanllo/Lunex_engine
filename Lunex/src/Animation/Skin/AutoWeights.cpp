@@ -4,6 +4,7 @@
 #include <algorithm>
 #include <atomic>
 #include <chrono>
+#include <functional>
 #include <cmath>
 #include <numeric>
 #include <thread>
@@ -311,13 +312,41 @@ namespace Lunex::Anim {
 		const size_t boneCount = bones.size();
 
 		// Distance from every point to every bone, and which bones it sees
+		// Normals of the welded surface (area weighted)
+		std::vector<glm::vec3> normal(n, glm::vec3(0.0f));
+		for (const glm::uvec3& t : s.Triangles) {
+			const glm::vec3 fn = glm::cross(s.Points[t.y] - s.Points[t.x], s.Points[t.z] - s.Points[t.x]);
+			normal[t.x] += fn; normal[t.y] += fn; normal[t.z] += fn;
+		}
+		for (auto& nv : normal) { const float l = glm::length(nv); nv = l > 1e-20f ? nv / l : glm::vec3(0.0f); }
+
+		// Pieces of mesh (connected by triangles); a closed piece wound inside out gets its normals
+		// turned outwards (its signed volume is negative)
+		std::vector<uint32_t> piece(n);
+		std::iota(piece.begin(), piece.end(), 0u);
+		auto root = [&](uint32_t x) { while (piece[x] != x) { piece[x] = piece[piece[x]]; x = piece[x]; } return x; };
+		for (const glm::uvec3& t : s.Triangles) { piece[root(t.x)] = root(t.y); piece[root(t.y)] = root(t.z); }
+		{
+			std::vector<double> volume(n, 0.0);
+			for (const glm::uvec3& t : s.Triangles)
+				volume[root(t.x)] += glm::dot(glm::dvec3(s.Points[t.x]), glm::cross(glm::dvec3(s.Points[t.y]), glm::dvec3(s.Points[t.z])));
+			for (size_t i = 0; i < n; i++) if (volume[root(static_cast<uint32_t>(i))] < 0.0) normal[i] = -normal[i];
+		}
+
+		// Blender's distance to a bone: shorter for a bone behind the surface (the point's normal
+		// points away from it, a bone inside the body), longer for one in front
 		std::vector<float> distance(n * boneCount);
 		for (size_t i = 0; i < n; i++)
-			for (size_t b = 0; b < boneCount; b++)
-				distance[i * boneCount + b] = glm::length(s.Points[i] - ClosestOnSegment(s.Points[i], bones[b].Head, bones[b].Tail));
+			for (size_t b = 0; b < boneCount; b++) {
+				const glm::vec3 away = s.Points[i] - ClosestOnSegment(s.Points[i], bones[b].Head, bones[b].Tail);
+				const float d = glm::length(away);
+				const float cosine = d > 1e-12f ? glm::dot(away / d, normal[i]) : 1.0f;
+				distance[i * boneCount + b] = options.Mode == AutoWeightMode::Heat ? d / (0.5f * (cosine + 1.001f)) : d;
+			}
 
 		// Per point: the nearest visible bones (ties within 0.01%) share its heat source
 		std::vector<std::vector<int>> nearest(n);
+		std::vector<char> blind(n, 0);   // sees no bone
 		std::vector<double> minDistance(n, 0.0);
 		size_t unreached = 0;
 		{
@@ -333,23 +362,29 @@ namespace Lunex::Anim {
 					const float* d = &distance[i * boneCount];
 					std::iota(order.begin(), order.end(), 0);
 					std::sort(order.begin(), order.end(), [&](int a, int b) { return d[a] < d[b]; });
-					float best = -1.0f;
+					// Only the nearest bones (ties within 0.01%), and only those it sees, are its heat
+					// source; a farther bone is never one (Blender's heat_set_H)
+					float best = d[order[0]];
 					for (int b : order) {
-						if (best >= 0.0f && d[b] > best * (1.0f + 1e-4f)) break;
+						if (d[b] > best * (1.0f + 1e-4f)) break;
 						if (visibility) {
 							const glm::vec3 from = ClosestOnSegment(s.Points[i], bones[b].Head, bones[b].Tail);
 							if (bvh.Blocked(from, s.Points[i], static_cast<uint32_t>(i))) continue;
 						}
-						if (best < 0.0f) best = d[b];
 						nearest[i].push_back(b);
 					}
 					if (nearest[i].empty()) {
-						// Sees no bone (inside a closed part, a loose bit): the nearest one anyway
+						// Sees no bone (behind another part of the surface): heat reaches it over the
+						// surface; the nearest bone is only a last resort
 						nearest[i].push_back(order[0]);
 						best = d[order[0]];
+						blind[i] = 1;
 						missed++;
 					}
-					minDistance[i] = std::max(static_cast<double>(best), 1e-4);
+					// The heat's strength from the plain distance (the weighting above only picks the bone)
+					const int source = nearest[i][0];
+					minDistance[i] = std::max(static_cast<double>(glm::length(s.Points[i] - ClosestOnSegment(s.Points[i], bones[static_cast<size_t>(source)].Head, bones[static_cast<size_t>(source)].Tail))), 1e-4);
+					(void)best;
 				}
 			};
 			std::vector<std::thread> pool;
@@ -385,16 +420,22 @@ namespace Lunex::Anim {
 			Sparse A;
 			std::vector<double> area;
 			Laplacian(s, A, area);
+			// Points that see no bone take no heat of their own: it reaches them over the surface
+			// (as Blender does), unless their whole piece of mesh sees no bone at all
+			std::vector<char> pieceSees(n, 0);
+			for (size_t i = 0; i < n; i++) if (!blind[i]) pieceSees[root(static_cast<uint32_t>(i))] = 1;
+			std::vector<char> cold(n, 0);
+			for (size_t i = 0; i < n; i++) cold[i] = blind[i] && pieceSees[root(static_cast<uint32_t>(i))] && A.Diagonal[i] > 0.0;
 			std::vector<double> mh(n);
 			for (size_t i = 0; i < n; i++) {
-				const double h = static_cast<double>(nearest[i].size()) / (minDistance[i] * minDistance[i]);
+				const double h = cold[i] ? 0.0 : static_cast<double>(nearest[i].size()) / (minDistance[i] * minDistance[i]);
 				mh[i] = area[i] * h;
 				A.Diagonal[i] += mh[i];
 				if (A.Diagonal[i] <= 0.0) A.Diagonal[i] = 1e-12;
 			}
 			// Which bones reach which points: only bones that are someone's nearest have heat
 			std::vector<std::vector<uint32_t>> sources(boneCount);
-			for (size_t i = 0; i < n; i++) for (int b : nearest[i]) sources[static_cast<size_t>(b)].push_back(static_cast<uint32_t>(i));
+			for (size_t i = 0; i < n; i++) if (!cold[i]) for (int b : nearest[i]) sources[static_cast<size_t>(b)].push_back(static_cast<uint32_t>(i));
 
 			std::vector<std::vector<float>> solution(boneCount);
 			std::atomic<size_t> next{ 0 };

@@ -4,6 +4,7 @@
 #include "Editor/Pose/PoseSession.h"
 #include "Editor/Sculpt/SculptSession.h"
 #include "Editor/WeightPaint/WeightPaintSession.h"
+#include "Viewport/ArmatureEditTool.h"
 #include "Scene/Components.h"
 
 #include <imgui.h>
@@ -29,6 +30,7 @@ namespace Lunex {
 			{ "Sculpt Mode", "", "Select a terrain to sculpt it", IM_COL32(235, 110, 170, 255) },
 			{ "Pose Mode", "Ctrl+Tab", "Select a rigged model with an Animator to pose it", IM_COL32(80, 160, 255, 255) },
 			{ "Weight Paint", "", "Select a skinned model to paint its weights", IM_COL32(120, 210, 90, 255) },
+			{ "Edit Armature", "", "Select a model with an Armature (add one in the inspector)", IM_COL32(255, 170, 60, 255) },
 		};
 		static_assert(sizeof(kModes) / sizeof(kModes[0]) == static_cast<size_t>(InteractionMode::Count));
 
@@ -94,6 +96,17 @@ namespace Lunex {
 					dl->AddTriangleFilled(ImVec2(b.x - r * 0.72f, b.y - r * 0.7f), ImVec2(b.x + r * 0.72f, b.y - r * 0.7f), ImVec2(b.x, b.y - r * 1.75f),
 						dim ? fill : ramp[3]);
 					dl->AddCircle(b, r, line, 20, 1.3f);
+					break;
+				}
+				case InteractionMode::EditArmature: {   // a bone as Blender draws it in edit mode: a diamond with joints
+					const float r = s * 0.5f;
+					const ImVec2 a(c.x - r * 0.6f, c.y + r * 0.6f), b(c.x + r * 0.6f, c.y - r * 0.6f);
+					const ImVec2 m1(c.x - r * 0.2f, c.y - r * 0.05f), m2(c.x + r * 0.05f, c.y + r * 0.2f);
+					const ImVec2 quad[4] = { a, m1, b, m2 };
+					dl->AddConvexPolyFilled(quad, 4, fill);
+					dl->AddPolyline(quad, 4, line, ImDrawFlags_Closed, 1.3f);
+					dl->AddCircleFilled(a, s * 0.1f, line, 8);
+					dl->AddCircleFilled(b, s * 0.1f, line, 8);
 					break;
 				}
 				default: break;
@@ -163,7 +176,7 @@ namespace Lunex {
 		// Row 1: the mode, and what it works on
 		const InteractionMode mode = session.GetMode();
 		if (ModeButton(mode, enabled)) ImGui::OpenPopup("Mode");
-		Tip("Interaction mode: Object, Sculpt (terrains), Pose (rigged models) or Weight Paint (skinned models)");
+		Tip("Interaction mode: Object, Sculpt (terrains), Pose (rigged models), Weight Paint (skinned models) or Edit Armature");
 		ImVec2 end = ImGui::GetItemRectMax();
 
 		ImGui::BeginDisabled(!enabled);
@@ -172,6 +185,21 @@ namespace Lunex {
 			ImGui::SetCursorPosY(ImGui::GetCursorPosY() + 2.0f);
 			ImGui::AlignTextToFramePadding();
 			ImGui::TextUnformatted(Terrain::Brushes::Info(session.GetBrushType()).Name);
+			end.x = std::max(end.x, ImGui::GetItemRectMax().x);
+		}
+		else if (mode == InteractionMode::EditArmature) {
+			ImGui::SameLine(0.0f, 10.0f);
+			ImGui::SetCursorPosY(ImGui::GetCursorPosY() + 2.0f);
+			ImGui::BeginGroup();
+			ImGui::AlignTextToFramePadding();
+			if (active && active.HasComponent<ArmatureComponent>()) {
+				const auto& arm = active.GetComponent<ArmatureComponent>();
+				if (arm.ActiveBone >= 0 && arm.ActiveBone < static_cast<int>(arm.Bones.size())) ImGui::TextColored(ImVec4(1.0f, 0.75f, 0.4f, 1.0f), "%s", arm.Bones[static_cast<size_t>(arm.ActiveBone)].Name.c_str());
+			}
+			ImGui::SameLine(0.0f, 12.0f);
+			ImGui::Checkbox("X-Axis Mirror", &ArmatureEditTool::MirrorX());
+			Tip("Drag a joint (a bone's head or tail) to move it. With X-Axis Mirror, a .L / Left bone's partner .R / Right moves the same way, mirrored");
+			ImGui::EndGroup();
 			end.x = std::max(end.x, ImGui::GetItemRectMax().x);
 		}
 		else if (session.IsWeightPainting()) {

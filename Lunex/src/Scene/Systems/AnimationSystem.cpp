@@ -165,6 +165,22 @@ namespace Lunex {
 
 		const bool runtime = (mode == SceneMode::Play || mode == SceneMode::Simulate || mode == SceneMode::Paused);   // paused: ts is 0
 
+		// Armatures made in the engine: the model takes the skeleton (before its weights below)
+		auto armatures = m_Context->Registry->view<MeshComponent, ArmatureComponent>();
+		for (auto e : armatures) {
+			auto& mesh = armatures.get<MeshComponent>(e);
+			auto& arm = armatures.get<ArmatureComponent>(e);
+			if (!mesh.MeshModel || (arm.AppliedModel == mesh.MeshModel.get() && arm.AppliedRevision == arm.Revision)) continue;
+			arm.AppliedModel = mesh.MeshModel.get();
+			arm.AppliedRevision = arm.Revision;
+			arm.Error.clear();
+			if (mesh.MeshModel->HasImportedSkeleton()) { arm.Error = "The model has its own skeleton (the Armature is not used)"; continue; }
+			if (arm.Bones.empty()) continue;
+			mesh.MeshModel->SetSkeleton(Anim::BuildSkeleton(arm.Bones));
+			// The weights go on again, onto the new bones
+			if (auto* skin = m_Context->Registry->try_get<SkinWeightsComponent>(e)) skin->AppliedRevision = 0;
+		}
+
 		// Vertex groups into the meshes: after painting, undo, loading, or a model that was reloaded
 		auto skins = m_Context->Registry->view<MeshComponent, SkinWeightsComponent>();
 		for (auto e : skins) {

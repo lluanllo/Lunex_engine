@@ -106,6 +106,9 @@ namespace Lunex {
 				m_WeightPaint.Update(weights, m_Projection, m_ViewportHovered && !modalThisFrame && !IsOverUI());
 			}
 			else m_WeightPaint.Cancel(WeightPaintSession::Get());
+			if (sculpt.GetMode() == InteractionMode::EditArmature)
+				m_ArmatureEdit.Update(m_Selection.GetActive(), m_Projection, editing && m_ViewportHovered && !modalThisFrame && !IsOverUI());
+			else m_ArmatureEdit.Cancel();
 
 			m_NavigationGizmo.SetLabelTop(m_ModeSelector.GetBottom());
 			if (editing && m_Settings.ShowGizmos) m_NavigationGizmo.Draw(editorCamera, rect, m_ViewportHovered);
@@ -150,7 +153,7 @@ namespace Lunex {
 	// ============================================================================
 
 	bool ViewportPanel::IsTransforming() const {
-		return m_Modal.IsActive() || m_Gizmo.IsDragging() || m_BoxSelection.IsDragging() || m_Sculpt.IsStroking() || m_PoseTool.IsBusy() || m_WeightPaint.IsStroking();
+		return m_Modal.IsActive() || m_Gizmo.IsDragging() || m_BoxSelection.IsDragging() || m_Sculpt.IsStroking() || m_PoseTool.IsBusy() || m_WeightPaint.IsStroking() || m_ArmatureEdit.IsDragging();
 	}
 
 	bool ViewportPanel::IsOverUI() const {

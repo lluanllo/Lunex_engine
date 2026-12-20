@@ -45,6 +45,7 @@ namespace Lunex {
 		void DrawRig(Entity entity, InspectorContext& context);
 		void DrawSkinWeights(Entity entity, InspectorContext& context);
 		void DrawShapeKeys(Entity entity, InspectorContext& context);
+		void DrawArmature(Entity entity, InspectorContext& context);
 		// A driver's settings and variables (Rig drivers, shape key drivers); `value` shown when given
 		bool DrawDriverFields(Anim::DrivenProperty& driver, Scene* scene, const std::vector<std::string>& bones, const float* value, bool valid);
 		// Logic
