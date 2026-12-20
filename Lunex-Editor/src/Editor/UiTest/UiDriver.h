@@ -24,6 +24,7 @@
  *   scroll-px <x> <y> <notches>      mouse wheel there (negative: down)
  *   key <keys>                       Ctrl+Shift+A, Tab, Escape, F5... (pressed and released)
  *   hold <key> | release <key>
+ *   pad <button>                     gamepad button (A, B, Up, Start...), pressed and released
  *   type "<text>"
  *   expect | expect-not "<label>" [in "<window>"]
  *   shot <name>                      picture of the editor window (<name>.bmp)

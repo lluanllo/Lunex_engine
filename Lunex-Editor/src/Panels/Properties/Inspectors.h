@@ -57,6 +57,7 @@ namespace Lunex {
 		void DrawAudioReverbZone(Entity entity, InspectorContext& context);
 		// Interface
 		void DrawUIElement(Entity entity, InspectorContext& context);
+		void DrawUICanvas(Entity entity, InspectorContext& context);
 		// Physics
 		void DrawRigidbody3D(Entity entity, InspectorContext& context);
 		void DrawBoxCollider3D(Entity entity, InspectorContext& context);

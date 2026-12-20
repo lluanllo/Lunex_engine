@@ -11,6 +11,8 @@
 #include "Scene/Systems/AudioSystem.h"
 #include "Scene/Systems/RagdollSystem.h"
 #include "Scene/Systems/UISystem.h"
+#include "Interface/UIText.h"
+#include "Input/Gamepad.h"
 #include "Scripting/ScriptingEngine.h"
 
 #include <glm/gtc/quaternion.hpp>
@@ -114,6 +116,42 @@ namespace Lunex::Blueprint::Detail {
 				x.SetF(n, "Value", e->Value); x.SetB(n, "Checked", e->Checked); x.SetS(n, "Text", e->Text);
 				x.Then(n);
 			});
+		def("BP.OnUISubmitted", "On UI Submitted", "Events", 180.0f, [](Node& n) { n.Inputs = { Str("Element", "Input") }; n.Outputs = { FlowOut(), P("Text", PinType::String) }; },
+			[](Exec& x, const Node& n, const std::string&) {
+				const auto* e = UISystem::Find(*x.SceneRef, x.S(n, "Element"));
+				if (!e || !e->Submitted) return;
+				x.SetS(n, "Text", e->Text);
+				x.Then(n);
+			}).Description = "Enter in an Input Field";
+		def("BP.OnUIDropped", "On UI Dropped", "Events", 180.0f, [](Node& n) { n.Inputs = { Str("Element", "Slot") }; n.Outputs = { FlowOut(), P("What", PinType::String) }; },
+			[](Exec& x, const Node& n, const std::string&) {
+				const auto* e = UISystem::Find(*x.SceneRef, x.S(n, "Element"));
+				if (!e || e->Dropped.empty()) return;
+				x.SetS(n, "What", e->Dropped);
+				x.Then(n);
+			}).Description = "A Draggable element was dropped on this Drop Target";
+		{
+			auto pad = [](const Node& n) {
+				const auto& names = Gamepad::ButtonNames();
+				const auto at = std::find(names.begin(), names.end(), Prop(n, "Button", "A"));
+				return static_cast<GamepadButton>(at == names.end() ? 0 : at - names.begin());
+			};
+			def("BP.OnGamepadButton", "On Gamepad Button", "Events", 180.0f, [](Node& n) { n.Outputs = { FlowOut("Pressed"), FlowOut("Released") }; n.Properties["Button"] = "A"; },
+				[pad](Exec& x, const Node& n, const std::string&) {
+					const bool now = Gamepad::IsDown(pad(n));
+					bool& was = x.Inst.Flags[n.NodeID];
+					const bool change = now != was;
+					was = now;
+					if (change) x.Then(n, now ? "Pressed" : "Released");
+				}).Enums = { { "Button", Gamepad::ButtonNames() } };
+			def("BP.IsGamepadDown", "Is Gamepad Button Down", "Input Devices", 200.0f, [](Node& n) { n.Outputs = { P("Down", PinType::Bool) }; n.Properties["Button"] = "A"; },
+				[pad](Exec& x, const Node& n, const std::string&) { x.SetB(n, "Down", Gamepad::IsDown(pad(n))); }).Enums = { { "Button", Gamepad::ButtonNames() } };
+			pure("BP.GamepadSticks", "Gamepad Sticks", "Input Devices", 170.0f, {}, { P("Connected", PinType::Bool), P("Left X", PinType::Float), P("Left Y", PinType::Float), P("Right X", PinType::Float), P("Right Y", PinType::Float), P("Left Trigger", PinType::Float), P("Right Trigger", PinType::Float) },
+				[](Exec& x, const Node& n) {
+					x.SetB(n, "Connected", Gamepad::IsConnected());
+					for (size_t i = 0; i < Gamepad::AxisNames().size(); i++) x.SetF(n, Gamepad::AxisNames()[i].c_str(), Gamepad::Axis(static_cast<GamepadAxis>(i)));
+				}).Description = "Sticks from -1 to 1 (right and up are positive), triggers from 0 to 1";
+		}
 		def("BP.OnJointBroken", "On Joint Broken", "Events", 170.0f, [](Node& n) { n.Inputs = { Target() }; n.Outputs = { FlowOut() }; },
 			[](Exec& x, const Node& n, const std::string&) { const auto* j = Get<JointComponent>(x.E(n)); if (Rising(x, n, j && j->Broken)) x.Then(n); });
 		def("BP.OnCondition", "On Condition", "Events", 170.0f, [](Node& n) { n.Inputs = { P("Condition", PinType::Bool) }; n.Outputs = { FlowOut("Became True"), FlowOut("Became False") }; },
@@ -426,6 +464,27 @@ namespace Lunex::Blueprint::Detail {
 			action("BP.UIToggle", "Toggle UI", "Interface", 160.0f, { Str("Element", "Menu") }, { P("Visible", PinType::Bool) }, [ui](Exec& x, const Node& n) { if (auto* e = ui(x, n)) { e->Visible = !e->Visible; x.SetB(n, "Visible", e->Visible); } });
 			action("BP.UISetColor", "Set UI Color", "Interface", 170.0f, { Str("Element", "Panel"), P("Color", PinType::Color, glm::vec4(1.0f)), P("Text Color", PinType::Bool) }, {}, [ui](Exec& x, const Node& n) { if (auto* e = ui(x, n)) (x.B(n, "Text Color") ? e->TextColor : e->Color) = x.C(n, "Color"); });
 			action("BP.UISetEnabled", "Set UI Enabled", "Interface", 170.0f, { Str("Element", "Button"), P("Enabled", PinType::Bool, glm::vec4(1.0f)) }, {}, [ui](Exec& x, const Node& n) { if (auto* e = ui(x, n)) e->Interactable = x.B(n, "Enabled"); });
+			action("BP.UISetVariable", "Set UI Variable", "Interface", 180.0f, { Str("Name", "score"), PF("Value") }, {}, [](Exec& x, const Node& n) { UIData::Set(x.S(n, "Name"), static_cast<double>(x.F(n, "Value"))); })
+				.Description = "Texts show it as {score}, bindings read it";
+			action("BP.UISetTextVariable", "Set UI Text Variable", "Interface", 190.0f, { Str("Name", "player.name"), Str("Text") }, {}, [](Exec& x, const Node& n) { UIData::Set(x.S(n, "Name"), x.S(n, "Text")); });
+			pure("BP.UIGetVariable", "Get UI Variable", "Interface", 180.0f, { Str("Name", "score") }, { P("Value", PinType::Float), P("Text", PinType::String) },
+				[](Exec& x, const Node& n) { x.SetF(n, "Value", static_cast<float>(UIData::Number(x.S(n, "Name")))); x.SetS(n, "Text", UIData::Text(x.S(n, "Name"))); });
+			{
+				NodeTypeInfo& animate = action("BP.UIAnimate", "Animate UI", "Interface", 190.0f,
+					{ Str("Element", "Panel"), PF("To", 1.0f), PF("Seconds", 0.3f), PF("Delay", 0.0f), PF("Loops", 1.0f), P("Ping Pong", PinType::Bool) }, {}, [](Exec& x, const Node& n) {
+						UISystem::Animate(*x.SceneRef, x.S(n, "Element"), Prop(n, "Property", "Opacity"), x.F(n, "To"), x.F(n, "Seconds"), UIEaseByName(Prop(n, "Ease", "Out")),
+							x.F(n, "Delay"), static_cast<int>(x.F(n, "Loops")), x.B(n, "Ping Pong"));
+					});
+				animate.Enums = { { "Property", UISystem::AnimatedProperties() }, { "Ease", UIEaseNames() } };
+				animate.Description = "Takes a property of an element to a value. Loops 0: forever";
+				auto build = animate.Build;
+				animate.Build = [build](Node& n) { if (build) build(n); n.Properties["Property"] = "Opacity"; n.Properties["Ease"] = "Out"; };
+			}
+			action("BP.UIFocus", "Focus UI", "Interface", 160.0f, { Str("Element", "Button") }, {}, [](Exec& x, const Node& n) { UISystem::Focus(*x.SceneRef, x.S(n, "Element")); })
+				.Description = "The element the keyboard or the gamepad works on";
+			action("BP.UISetImage", "Set UI Image", "Interface", 170.0f, { Str("Element", "Image"), Str("Path") }, {}, [ui](Exec& x, const Node& n) { if (auto* e = ui(x, n)) e->ImagePath = x.S(n, "Path"); });
+			action("BP.SetLanguage", "Set Language", "Interface", 160.0f, { Str("Language", "en") }, {}, [](Exec& x, const Node& n) { Localization::SetLanguage(x.S(n, "Language")); });
+			pure("BP.Translate", "Translate", "Interface", 160.0f, { Str("Key", "menu.play") }, { P("Text", PinType::String) }, [](Exec& x, const Node& n) { x.SetS(n, "Text", UIData::Format(Localization::Get(x.S(n, "Key")))); });
 			pure("BP.PointerOverUI", "Pointer Over UI", "Interface", 160.0f, {}, { P("Over", PinType::Bool) }, [](Exec& x, const Node& n) { x.SetB(n, "Over", UISystem::IsPointerOverUI()); });
 		}
 

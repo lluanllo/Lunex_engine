@@ -272,8 +272,16 @@ namespace Lunex {
 		const ImVec2 max(min.x + viewport->Size.x, min.y + viewport->Size.y);
 		// The renderer's image is bottom-up, like the editor viewport shows it
 		if (texture) ImGui::GetWindowDrawList()->AddImage((ImTextureID)(intptr_t)texture, min, max, ImVec2(0.0f, 1.0f), ImVec2(1.0f, 0.0f));
-		if (Ref<Scene> scene = m_Session.Active())
-			UISystem::Render(*scene, ImGui::GetWindowDrawList(), { min.x, min.y }, { viewport->Size.x, viewport->Size.y }, ImGui::IsWindowHovered());
+		if (Ref<Scene> scene = m_Session.Active()) {
+			UISystem::View view;
+			view.Min = { min.x, min.y };
+			view.Size = { viewport->Size.x, viewport->Size.y };
+			view.Running = view.Keys = true;
+			view.Pointer = ImGui::IsWindowHovered();
+			glm::mat4 viewProjection;
+			if (UISystem::GameViewProjection(*scene, viewProjection)) view.ViewProjection = &viewProjection;
+			UISystem::Render(*scene, ImGui::GetWindowDrawList(), view);
+		}
 		ImGui::End();
 		ImGui::PopStyleColor();
 		ImGui::PopStyleVar(3);

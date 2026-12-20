@@ -87,7 +87,7 @@ namespace Lunex {
 		}
 		SaveGame::SetCurrentScene(current);
 		SaveGame::ClearValues();
-		UISystem::ConsumeActions();
+		UISystem::Reset();
 
 		const auto started = std::chrono::steady_clock::now();
 		Ref<Scene> running = Scene::Copy(m_Edited);
@@ -112,6 +112,7 @@ namespace Lunex {
 		if (m_Mode == SceneMode::Play) m_Active->OnRuntimeStop();
 		else if (m_Mode == SceneMode::Simulate) m_Active->OnSimulationStop();
 		else return;
+		UISystem::Reset();
 		SetMode(SceneMode::Edit);
 		SetActive(m_Edited);
 	}

@@ -159,6 +159,42 @@ namespace Lunex {
 		void  (*SetMute)(void* entity, const char* key, bool mute);
 	};
 
+	// "Lunex.Interface": variables, animation, focus and translations of the in-game interface (the
+	// basic functions are in GameServices). Elements are found by the name of their entity
+	struct InterfaceService {
+		uint32_t Size;
+		void   (*SetNumber)(const char* name, double value);
+		void   (*SetText)(const char* name, const char* text);
+		double (*GetNumber)(const char* name, double fallback);
+		int    (*GetText)(const char* name, char* out, int outSize);
+		bool   (*Animate)(const char* element, const char* property, float to, float seconds, const char* ease, float delay, int loops, bool pingPong);
+		void   (*StopAnimations)(const char* element, const char* property);
+		bool   (*IsAnimating)(const char* element);
+		void   (*Focus)(const char* element);
+		int    (*GetFocused)(char* out, int outSize);
+		bool   (*IsTyping)();
+		bool   (*WasSubmitted)(const char* element);
+		bool   (*IsPressed)(const char* element);
+		int    (*GetDropped)(const char* element, char* out, int outSize);
+		int    (*GetSelected)(const char* element);
+		void   (*SetSelected)(const char* element, int option);
+		void   (*SetOptions)(const char* element, const char* options);   // one per line
+		void   (*SetImage)(const char* element, const char* path);
+		bool   (*SetLanguage)(const char* code);
+		int    (*GetLanguage)(char* out, int outSize);
+		int    (*LanguageCount)();
+		int    (*GetLanguageName)(int index, char* out, int outSize);
+		int    (*Translate)(const char* key, char* out, int outSize);
+	};
+
+	// "Lunex.Gamepad": pads with the layout of an Xbox one. Pad -1: the first one connected
+	struct GamepadService {
+		uint32_t Size;
+		bool  (*IsConnected)(int pad);
+		bool  (*IsDown)(int button, int pad);
+		float (*GetAxis)(int axis, int pad);
+	};
+
 	struct FogValues {
 		int Enabled;
 		float Color[3];                // of the light it scatters
@@ -452,6 +488,28 @@ namespace Lunex {
 	private:
 		const RigService* m_T;
 		void* m_E;
+	};
+
+	// gamepad.IsDown(Gamepad::A), gamepad.LeftX()... in Update
+	class GamepadAPI {
+	public:
+		enum Button { A = 0, B, X, Y, LeftBumper, RightBumper, Back, Start, Guide, LeftStick, RightStick, Up, Right, Down, Left };
+
+		GamepadAPI(const GamepadService* table = nullptr) : m_T(table) {}
+
+		bool IsConnected(int pad = -1) const         { return m_T && m_T->IsConnected(pad); }
+		bool IsDown(Button button, int pad = -1) const { return m_T && m_T->IsDown(button, pad); }
+		// Sticks: -1..1, right and up are positive. Triggers: 0..1
+		float LeftX(int pad = -1) const         { return Axis(0, pad); }
+		float LeftY(int pad = -1) const         { return Axis(1, pad); }
+		float RightX(int pad = -1) const        { return Axis(2, pad); }
+		float RightY(int pad = -1) const        { return Axis(3, pad); }
+		float LeftTrigger(int pad = -1) const   { return Axis(4, pad); }
+		float RightTrigger(int pad = -1) const  { return Axis(5, pad); }
+
+	private:
+		float Axis(int axis, int pad) const { return m_T ? m_T->GetAxis(axis, pad) : 0.0f; }
+		const GamepadService* m_T;
 	};
 
 	// shapes.Set("Smile", 1.0f), shapes.Get("Blink")...
