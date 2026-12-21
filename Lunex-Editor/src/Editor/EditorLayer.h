@@ -38,6 +38,7 @@
 #include "Panels/AnimGraphPanel.h"
 #include "Panels/BehaviorTreePanel.h"
 #include "Panels/Sequencer/SequencerPanel.h"
+#include "Panels/PluginManagerPanel.h"
 #include "Panels/AudioMixerPanel.h"
 #include "Panels/CompileProjectPanel.h"
 #include "Panels/AudioEditorPanel.h"
@@ -148,6 +149,7 @@ namespace Lunex {
 		AnimGraphPanel m_AnimGraphPanel;
 		BehaviorTreePanel m_BehaviorTreePanel;
 		SequencerPanel m_SequencerPanel{ m_Selection };
+		PluginManagerPanel m_PluginManagerPanel;
 		SculptToolbar m_SculptToolbar;   // Sculpt mode: the brushes where the gizmo settings are
 		WeightPaintToolbar m_WeightPaintToolbar;   // Weight Paint mode: its tools there
 		AnimationEditorPanel m_AnimationEditorPanel;

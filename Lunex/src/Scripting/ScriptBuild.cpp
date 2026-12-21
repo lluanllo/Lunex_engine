@@ -184,14 +184,14 @@ namespace Lunex::ScriptBuild {
 	static fs::file_time_type NewestApiTime(const fs::path& engineRoot) {
 		std::error_code ec;
 		fs::file_time_type newest{};
-		for (const char* f : { "LunexScriptingAPI.h", "LunexServices.h", "LunexScriptingAPI.cpp" }) {
+		for (const char* f : { "LunexScriptingAPI.h", "LunexServices.h", "LunexScriptingAPI.cpp", "LunexPlugin.h" }) {
 			auto t = fs::last_write_time(engineRoot / "Lunex-ScriptCore" / "src" / f, ec);
 			if (!ec && t > newest) newest = t;
 		}
 		return newest;
 	}
 
-	bool NeedsCompile(const fs::path& scriptFile) {
+	bool NeedsCompile(const fs::path& scriptFile, const std::vector<fs::path>& extraSources) {
 		std::error_code ec;
 		if (s_PrebuiltOnly) return false;
 		fs::path dll = GetDllPath(scriptFile);
@@ -200,6 +200,10 @@ namespace Lunex::ScriptBuild {
 		if (ec) return true;
 		auto scriptTime = fs::last_write_time(scriptFile, ec);
 		if (!ec && scriptTime > dllTime) return true;
+		for (const fs::path& extra : extraSources) {
+			auto t = fs::last_write_time(extra, ec);
+			if (!ec && t > dllTime) return true;
+		}
 		fs::path root = FindEngineRoot(scriptFile.parent_path());
 		return !root.empty() && NewestApiTime(root) > dllTime;
 	}
@@ -211,7 +215,7 @@ namespace Lunex::ScriptBuild {
 			line.rfind("ERROR:", 0) == 0;
 	}
 
-	bool Compile(const fs::path& scriptFile, std::string& outDllPath) {
+	bool Compile(const fs::path& scriptFile, std::string& outDllPath, const std::vector<fs::path>& extraSources) {
 		auto entry = GetEntry(scriptFile);
 		std::scoped_lock buildLock(entry->BuildMutex);   // one compile per script at a time
 
@@ -242,7 +246,7 @@ namespace Lunex::ScriptBuild {
 			return false;
 		}
 
-		if (!NeedsCompile(scriptFile)) {
+		if (!NeedsCompile(scriptFile, extraSources)) {
 			outDllPath = dll.string();
 			ScriptBuildStatus st = GetStatus(scriptFile);
 			if (st.State != ScriptBuildState::Succeeded) { st = {}; st.State = ScriptBuildState::Succeeded; st.DllPath = outDllPath; SetStatus(entry, st); }
@@ -301,6 +305,7 @@ namespace Lunex::ScriptBuild {
 				<< " /I\"" << (root / "vendor" / "spdlog" / "include").string() << "\""
 				<< " /I\"" << (root / "vendor" / "glm").string() << "\""
 				<< " \"" << scriptFile.string() << "\"";
+			for (const fs::path& extra : extraSources) out << " \"" << extra.string() << "\"";
 			if (fs::exists(apiCpp, ec)) out << " \"" << apiCpp.string() << "\"";
 			out << " /Fe:\"" << dll.string() << "\" /Fo:\"" << intDir.string() << "\\\\\""
 				<< " /Fd:\"" << (intDir / (name + ".pdb")).string() << "\"\n";

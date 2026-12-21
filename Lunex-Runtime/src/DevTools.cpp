@@ -1,6 +1,7 @@
 #include "stpch.h"
 #include "DevTools.h"
 #include "Network/NetSession.h"
+#include "Plugins/PluginManager.h"
 
 #include "GameSession.h"
 
@@ -133,6 +134,7 @@ namespace Lunex {
 				"stats                    frame rate and build (F3)",
 				"clear / quit" })
 				Print(help);
+			for (const Plugins::Command& c : Plugins::GetCommands()) Print(c.Name + "    " + c.Help + " (" + c.Plugin + ")");
 		}
 		else if (command == "get") {
 			SettingValue value;
@@ -178,7 +180,12 @@ namespace Lunex {
 		else if (command == "stats") { m_Stats = !m_Stats; }
 		else if (command == "clear") { std::scoped_lock lock(m_Lock); m_Lines.clear(); }
 		else if (command == "quit" || command == "exit") { if (m_Context.Quit) m_Context.Quit(); }
-		else fail("Unknown command '" + command + "' (help)");
+		else {
+			// A plugin's command (Plugins/PluginManager.h)
+			std::string answer;
+			if (Plugins::RunCommand(line, answer)) say(answer);
+			else fail("Unknown command '" + command + "' (help)");
+		}
 	}
 
 	void DevTools::Draw() {

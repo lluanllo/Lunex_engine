@@ -1,6 +1,7 @@
 ﻿#include "stpch.h"
 #include "Application.h"
 #include "Network/NetSession.h"
+#include "Plugins/PluginManager.h"
 
 #include "Renderer/Renderer.h"
 #include "Core/JobSystem/JobSystem.h"
@@ -85,6 +86,8 @@ namespace Lunex{
 
 		// A multiplayer session says goodbye: the other players learn it now, not after a timeout
 		NetSession::Shutdown();
+		// Plugins go while the engine they use is still there
+		Plugins::UnloadAll();
 
 		AudioEngine::Shutdown();
 		// Streamline (DLSS Frame Generation) has threads and its own swapchain: it goes while the

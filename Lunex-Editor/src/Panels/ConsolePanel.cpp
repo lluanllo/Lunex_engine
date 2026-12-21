@@ -2,6 +2,7 @@
 #include "ImGui/ImGuiLayer.h"
 #include "Project/Project.h"
 #include "Log/Log.h"
+#include "Plugins/PluginManager.h"
 
 #include "../UI/UIComponents.h"
 #include "../UI/UILayout.h"
@@ -919,8 +920,12 @@ namespace Lunex {
 		args.erase(args.begin());
 
 		auto it = m_Commands.find(cmdName);
+		std::string answer;
 		if (it != m_Commands.end()) {
 			it->second.Callback(args);
+		}
+		else if (Plugins::RunCommand(commandLine, answer)) {
+			AddLog(answer, LogLevel::Info, "Command");   // a plugin's command
 		}
 		else {
 			AddLog("Unknown command: " + cmdName + ". Type 'help' for available commands.", LogLevel::Error, "Command");
@@ -953,6 +958,8 @@ namespace Lunex {
 			for (const auto& [name, cmd] : m_Commands) {
 				AddLog("  " + name + " - " + cmd.Description, LogLevel::Info, "Help");
 			}
+			for (const Plugins::Command& c : Plugins::GetCommands())
+				AddLog("  " + c.Name + " - " + c.Help + " (" + c.Plugin + ")", LogLevel::Info, "Help");
 		}
 		else {
 			auto it = m_Commands.find(args[0]);
