@@ -1096,6 +1096,14 @@ namespace Lunex {
 		// Frames on screen per second (rendered + generated)
 		float GetPresentedFps() const { return GetFloat("Render.PresentedFps"); }
 
+		// The build that runs: "Editor" (Play in the editor), "Development" or "Shipping" (a compiled
+		// game), and its build profile and platform. Cheats and debug keys: if (!settings.IsShipping())
+		std::string GetBuildConfiguration() const { return GetText("Build.Configuration"); }
+		std::string GetBuildProfile() const { return GetText("Build.Profile"); }
+		std::string GetPlatform() const { return GetText("Build.Platform"); }
+		bool IsShipping() const { return GetBool("Build.IsShipping"); }
+		bool IsEditor() const { return Has("Build.IsGame") && !GetBool("Build.IsGame"); }
+
 	private:
 		const SettingsService* m_T;
 	};

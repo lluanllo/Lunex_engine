@@ -9,20 +9,27 @@
  * engine reads its shaders and fonts relative to the working folder).
  *
  * Command line:
+ * The build profile comes in the pack (BuildProfile.h). Shipping games ignore the options marked
+ * (dev): they are for testing the game, not for players.
+ *
  *   --pack <file.lnxpak>        another pack than the one named like the exe
  *   --project <project.lunex>   run a project from its folder, without a pack (the
  *                               working folder must hold the engine assets)
- *   --scene <scene>             start in another scene (relative to the assets)
- *   --pathtracer / --rasterizer the engine that draws, instead of the project's
- *   --fullscreen                start in full screen (F11 switches)
- *   --opengl                    OpenGL instead of Vulkan
+ *   --profile <name>            with --project: one of its build profiles (BuildProfiles.yaml)
+ *   --scene <scene>             (dev) start in another scene (relative to the assets)
+ *   --pathtracer / --rasterizer (dev) the engine that draws, instead of the project's
+ *   --fullscreen / --windowed   start in full screen or in a window (F11 switches)
+ *   --opengl / --vulkan         the graphics API, instead of the profile's
  *   --frame-generation / --no-frame-generation   DLSS Frame Generation, instead of the project's
- *   --debug-draw                           shows what scripts and blueprints draw to debug
+ *   --debug-draw                (dev) shows what scripts and blueprints draw to debug
+ *   --exec "<command>; <command>"  (dev) console commands once the game started
+ *   --console / --stats         (dev) the console (F1 or `) or the stats (F3) open at start
  *   --frames <n> --screenshot <file.png>   automated runs: a picture of the window
  *                               after n frames, then quit
  */
 
 #include "Core/Application.h"
+#include "Project/Export/BuildProfile.h"
 
 #include <cstdint>
 #include <filesystem>
@@ -40,12 +47,18 @@ namespace Lunex {
 		uint32_t QuitAfterFrames = 0;     // 0: runs until the game quits
 		std::filesystem::path Screenshot;
 		int FrameGeneration = 0;          // the project's PostProcessPreferences.FrameGeneration (0 off, 1 on, 2 the game turns it on)
+		BuildProfile Profile;             // of the pack; with --project, --profile or a Development one
+		std::string Exec;                 // console commands at start (Development)
+		bool ShowConsole = false, ShowStats = false;   // (Development)
+		bool ForceOpenGL = false, ForceVulkan = false;
+
+		bool DevTools() const { return !Profile.IsShipping(); }
 
 		// Finds and unpacks the game; changes the working folder to the engine assets
 		static bool Prepare(const ApplicationCommandLineArgs& args, GameBoot& boot, std::string& error);
 
-		// The arguments for Application: Vulkan unless --opengl was asked for
-		static ApplicationCommandLineArgs GraphicsArgs(const ApplicationCommandLineArgs& args);
+		// The arguments for Application: the profile's graphics API unless --opengl or --vulkan was asked for
+		static ApplicationCommandLineArgs GraphicsArgs(const ApplicationCommandLineArgs& args, const GameBoot& boot);
 
 		static void ShowError(const std::string& message);
 

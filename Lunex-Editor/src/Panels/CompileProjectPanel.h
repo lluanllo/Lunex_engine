@@ -2,9 +2,13 @@
 
 /**
  * @file CompileProjectPanel.h
- * @brief Build > Compile Project: the open project into a game that runs on its own
- * (GameExporter). Name, folder, start scene and renderer; the export runs in the
- * background with its progress here, then the folder or the game can be opened.
+ * @brief Build > Build Profiles: the project's build profiles (BuildProfiles.yaml) and compiling
+ * the open project into a game with one of them (GameExporter).
+ *
+ * Left, the profiles (add, duplicate, delete); right, the selected one: configuration
+ * (Development / Shipping), platform, graphics API, renderer, start scene, window, the settings
+ * it overrides and the asset folders it leaves out. Edits are saved as they are made. Build runs
+ * in the background with its progress here, then the folder or the game can be opened.
  */
 
 #include "Project/Export/GameExporter.h"
@@ -31,28 +35,36 @@ namespace Lunex {
 		std::function<void()> OnSaveBeforeCompile;
 		std::function<void(const std::string&, bool error)> OnMessage;
 
-		// Lunex-Editor --compile-project <project.lunex> [--out <folder>] [--name <game>]
-		// [--scene <scene>] [--pathtracer]: exports and returns the process exit code
+		// Lunex-Editor --compile-project <project.lunex> [--profile <name>] [--out <folder>] [--name <game>]
+		// [--scene <scene>] [--pathtracer|--rasterizer] [--configuration Development|Shipping]:
+		// exports and returns the process exit code
 		static int RunFromCommandLine(int argc, char** argv);
 		static bool IsCommandLineRequest(int argc, char** argv);
 
 	private:
-		void FillFromProject();
-		static int RenderEngineFromName(const std::string& name);
+		void Refresh();
+		void Save();
 		void Start();
 		void Join();
-		void DrawForm();
+		void DrawList();
+		void DrawProfile(BuildProfile& profile);
+		void DrawOverrides(BuildProfile& profile);
+		void DrawExcluded(BuildProfile& profile);
+		void DrawBuildBar(const BuildProfile& profile);
 		void DrawProgress();
 		void DrawResult();
+		std::string UniqueName(const std::string& base) const;
+		BuildProfile* Selected();
 
 		bool m_Open = false;
 		bool m_JustOpened = false;
 		std::filesystem::path m_ProjectFile;
-		char m_GameName[128] = {};
-		char m_Output[512] = {};
+		std::string m_ProjectName;
+		BuildProfiles::List m_Profiles;
+		bool m_Dirty = false;
 		std::vector<std::string> m_Scenes;
-		int m_Scene = 0;
-		int m_Renderer = 0;            // 0 rasterizer, 1 path tracer
+		std::vector<std::string> m_Folders;
+		char m_Rename[128] = {};
 		bool m_SaveFirst = true;
 		bool m_RunWhenDone = false;
 
@@ -62,6 +74,7 @@ namespace Lunex {
 		std::mutex m_Lock;
 		float m_Progress = 0.0f;
 		std::string m_Step;
+		std::string m_BuildingProfile;
 		GameExportResult m_Result;
 		bool m_HasResult = false;
 	};

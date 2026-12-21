@@ -221,14 +221,21 @@ namespace Lunex::GameExporter {
 			return unused;
 		}
 
+		// Folders of the build profile left out of the game (keys as in Key())
+		bool IsExcluded(const fs::path& path, const std::vector<fs::path>& excluded) {
+			for (const fs::path& folder : excluded)
+				if (Key(path) == Key(folder) || IsUnder(path, folder)) return true;
+			return false;
+		}
+
 		void AddFolder(Collection& files, size_t mount, const fs::path& folder, const fs::path& relativeTo, bool filter,
-			const std::set<std::string>* leaveOut = nullptr) {
+			const std::set<std::string>* leaveOut = nullptr, const std::vector<fs::path>* excluded = nullptr) {
 			std::error_code ec;
 			if (!fs::is_directory(folder, ec)) return;
 			for (fs::recursive_directory_iterator it(folder, fs::directory_options::skip_permission_denied, ec), end; it != end && !ec; it.increment(ec)) {
 				const fs::path relative = fs::relative(it->path(), relativeTo, ec);
 				const bool directory = it->is_directory(ec);
-				if (filter && SkipAsset(relative, directory)) {
+				if ((filter && SkipAsset(relative, directory)) || (directory && excluded && IsExcluded(it->path(), *excluded))) {
 					if (directory) it.disable_recursion_pending();
 					continue;
 				}
@@ -328,13 +335,25 @@ namespace Lunex::GameExporter {
 		catch (const std::exception& e) {
 			return fail("Could not read " + projectFile.string() + ": " + e.what());
 		}
+		const BuildProfile& profile = settings.Profile;
 		if (!settings.StartScene.empty()) startScene = settings.StartScene;
+		else if (!profile.StartScene.empty()) startScene = profile.StartScene;
 		if (!settings.RenderEngine.empty()) renderEngine = settings.RenderEngine;
+		else if (!profile.RenderEngine.empty()) renderEngine = profile.RenderEngine;
 		if (startScene.empty()) return fail("The project has no start scene (Project Settings > Start Scene)");
 		const fs::path startScenePath = fs::path(startScene).is_absolute() ? fs::path(startScene) : assetDir / startScene;
 		if (!fs::exists(startScenePath, ec)) return fail("Start scene not found: " + startScenePath.string());
 
-		std::string gameName = SafeFileName(settings.GameName.empty() ? projectName : settings.GameName);
+		std::vector<fs::path> excluded;
+		for (const std::string& folder : profile.ExcludeFolders) {
+			if (folder.empty()) continue;
+			const fs::path path = (assetDir / fs::u8path(folder)).lexically_normal();
+			if (Key(path) == Key(assetDir) || !IsUnder(path, assetDir)) return fail("Excluded folder outside the assets: " + folder);
+			excluded.push_back(path);
+		}
+		if (IsExcluded(startScenePath, excluded)) return fail("The start scene is in a folder the profile leaves out: " + startScene);
+
+		std::string gameName = SafeFileName(!settings.GameName.empty() ? settings.GameName : !profile.GameName.empty() ? profile.GameName : projectName);
 		if (gameName.empty()) gameName = "Game";
 
 		const fs::path engineDir = settings.EngineDirectory.empty() ? FindEngineDirectory() : fs::absolute(settings.EngineDirectory, ec);
@@ -348,13 +367,15 @@ namespace Lunex::GameExporter {
 		if (IsUnder(outputDir, projectDir) || Key(outputDir) == Key(projectDir))
 			return fail("The game folder can't be inside the project (it would pack itself)");
 
-		LNX_LOG_INFO("Compile Project: {0} -> {1}", projectName, outputDir.string());
+		LNX_LOG_INFO("Compile Project: {0} -> {1} (profile {2}, {3}, {4})", projectName, outputDir.string(), profile.Name,
+			BuildConfigurationName(profile.Configuration), profile.GraphicsApi);
 
 		// ---- Scripts: compiled now, the game only loads the DLLs
 		report(0.02f, "Compiling scripts");
 		std::set<std::string> scripts;
 		std::vector<fs::path> scriptFiles;
 		for (fs::recursive_directory_iterator it(assetDir, fs::directory_options::skip_permission_denied, ec), end; it != end && !ec; it.increment(ec)) {
+			if (it->is_directory(ec) && IsExcluded(it->path(), excluded)) { it.disable_recursion_pending(); continue; }
 			const std::string ext = Lower(it->path().extension().string());
 			if (ext != ".lunex" && ext != ".luprefab") continue;
 			std::string text;
@@ -392,14 +413,16 @@ namespace Lunex::GameExporter {
 		files.Add(projectMount, projectFile);
 		for (const auto& entry : fs::directory_iterator(projectDir, fs::directory_options::skip_permission_denied, ec)) {
 			const std::string ext = Lower(entry.path().extension().string());
-			if (entry.is_regular_file(ec) && (ext == ".yaml" || ext == ".yml")) files.Add(projectMount, entry.path());   // AudioMixer.yaml
+			// AudioMixer.yaml; not the build profiles (paths of this machine, the game gets its own profile)
+			if (entry.is_regular_file(ec) && (ext == ".yaml" || ext == ".yml") && Key(entry.path()) != Key(BuildProfiles::FileFor(projectFile)))
+				files.Add(projectMount, entry.path());
 		}
 		uint64_t unusedBytes = 0;
 		const std::set<std::string> unusedModels = UnusedModels(assetDir, projectFile, unusedBytes);
 		if (!unusedModels.empty())
 			result.Warnings.push_back("Left out " + std::to_string(unusedModels.size()) + " model files no asset uses (" +
 				std::to_string(unusedBytes >> 20) + " MB)");
-		AddFolder(files, projectMount, assetDir, assetDir, true, &unusedModels);
+		AddFolder(files, projectMount, assetDir, assetDir, true, &unusedModels, &excluded);
 		// Script DLLs outside the asset folder
 		size_t externals = 0;
 		for (const fs::path& script : scriptFiles) {
@@ -454,7 +477,15 @@ namespace Lunex::GameExporter {
 		manifest << YAML::Key << "StartScene" << YAML::Value << startScene;
 		manifest << YAML::Key << "RenderEngine" << YAML::Value << renderEngine;
 		manifest << YAML::Key << "Engine" << YAML::Value << "Engine";
-		manifest << YAML::Key << "Configuration" << YAML::Value << Configuration();
+		manifest << YAML::Key << "Configuration" << YAML::Value << Configuration();   // of the engine that built it
+		manifest << YAML::Key << "BuildConfiguration" << YAML::Value << BuildConfigurationName(profile.Configuration);
+		BuildProfile packed = profile;
+		packed.OutputDirectory.clear();   // a folder of this machine
+		packed.GameName = gameName;
+		packed.StartScene = startScene;
+		packed.RenderEngine = renderEngine;
+		manifest << YAML::Key << "Profile" << YAML::Value;
+		packed.Save(manifest);
 		manifest << YAML::EndMap;
 
 		AssetPack::Writer writer;

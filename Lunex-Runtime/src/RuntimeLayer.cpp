@@ -67,10 +67,22 @@ namespace Lunex {
 			return;
 		}
 		m_Running = true;
+
+		if (m_Boot.DevTools()) {
+			DevTools::Context context;
+			context.Session = &m_Session;
+			context.DebugDraw = &m_Boot.DebugDraw;
+			context.Quit = [] { Scene::RequestQuit(); };
+			m_Dev.Init(context, m_Boot.ShowConsole, m_Boot.ShowStats);
+			if (!m_Boot.Exec.empty()) m_Dev.Execute(m_Boot.Exec);
+		}
 	}
 
 	void RuntimeLayer::OnDetach() {
+		m_Dev.Shutdown();
 		m_Session.Stop();
+		if (m_FrameTimer) CloseHandle(m_FrameTimer);
+		m_FrameTimer = nullptr;
 	}
 
 	void RuntimeLayer::InitEngineServices() {
@@ -92,9 +104,15 @@ namespace Lunex {
 			return false;
 		}
 		const ProjectConfig& config = project->GetConfig();
+		const BuildProfile& profile = m_Boot.Profile;
 		const std::string engine = m_Boot.RenderEngine.empty() ? config.RenderEngine : m_Boot.RenderEngine;
 		RenderPipelineRegistry::SetRequested(RenderEngineFromString(engine));
-		Application::Get().GetWindow().SetVSync(config.VSync);
+		// The settings this build changes (a Low profile without the expensive effects...)
+		std::vector<std::string> failed;
+		const int applied = BuildProfiles::ApplyOverrides(profile.Overrides, &failed);
+		for (const std::string& path : failed) LNX_LOG_WARN("Build profile {0}: no setting {1} (or the value does not fit it)", profile.Name, path);
+		if (applied) LNX_LOG_INFO("Build profile {0}: {1} settings changed", profile.Name, applied);
+		Application::Get().GetWindow().SetVSync(profile.VSync >= 0 ? profile.VSync == 1 : config.VSync);
 		glfwSetWindowTitle(NativeWindow(), m_Boot.Title.c_str());
 		FitWindow();
 		if (m_Boot.Fullscreen) ToggleFullscreen();
@@ -114,8 +132,9 @@ namespace Lunex {
 	// The project's resolution, as much of it as fits on the screen, centered
 	void RuntimeLayer::FitWindow() {
 		const ProjectConfig& config = Project::GetActive()->GetConfig();
-		int width = static_cast<int>(config.Width ? config.Width : 1280);
-		int height = static_cast<int>(config.Height ? config.Height : 720);
+		const BuildProfile& profile = m_Boot.Profile;
+		int width = static_cast<int>(profile.Width ? profile.Width : config.Width ? config.Width : 1280);
+		int height = static_cast<int>(profile.Height ? profile.Height : config.Height ? config.Height : 720);
 		int x = 0, y = 0, areaWidth = 0, areaHeight = 0;
 		if (GLFWmonitor* monitor = glfwGetPrimaryMonitor()) glfwGetMonitorWorkarea(monitor, &x, &y, &areaWidth, &areaHeight);
 		if (areaWidth > 0 && areaHeight > 0) {
@@ -146,6 +165,7 @@ namespace Lunex {
 
 	void RuntimeLayer::OnUpdate(Timestep ts) {
 		if (!m_Running) return;
+		LimitFrameRate();
 		JobSystem::Get().FlushMainThreadCommands(0);
 		InputManager::Get().Update(ts);
 		World::Get().ApplyIfChanged();
@@ -290,6 +310,7 @@ namespace Lunex {
 		ImGui::End();
 		ImGui::PopStyleColor();
 		ImGui::PopStyleVar(3);
+		m_Dev.Draw();
 
 		if (m_Boot.QuitAfterFrames && m_Frames >= m_Boot.QuitAfterFrames) {
 			if (!m_Boot.Screenshot.empty()) TakeScreenshot();
@@ -309,6 +330,7 @@ namespace Lunex {
 	}
 
 	bool RuntimeLayer::OnKeyPressed(KeyPressedEvent& e) {
+		if (e.GetRepeatCount() == 0 && m_Boot.DevTools() && m_Dev.OnKey(e.GetKeyCode())) return true;
 		const bool alt = Input::IsKeyPressed(Key::LeftAlt) || Input::IsKeyPressed(Key::RightAlt);
 		if (e.GetRepeatCount() == 0 && (e.GetKeyCode() == Key::F11 || (alt && e.GetKeyCode() == Key::Enter))) {
 			ToggleFullscreen();
@@ -329,6 +351,29 @@ namespace Lunex {
 		}
 		else glfwSetWindowMonitor(window, nullptr, m_WindowedRect[0], m_WindowedRect[1], m_WindowedRect[2], m_WindowedRect[3], 0);
 		m_Fullscreen = !m_Fullscreen;
+	}
+
+	// The profile's frame rate limit: the frame waits until its time has passed (a high resolution
+	// timer for most of it, then a short spin for the last half millisecond)
+	void RuntimeLayer::LimitFrameRate() {
+		const int limit = m_Boot.Profile.FrameRateLimit;
+		const auto now = std::chrono::steady_clock::now();
+		if (limit <= 0 || m_FrameStart.time_since_epoch().count() == 0) { m_FrameStart = now; return; }
+		const auto period = std::chrono::duration_cast<std::chrono::steady_clock::duration>(std::chrono::duration<double>(1.0 / limit));
+		const auto target = m_FrameStart + period;
+		if (now < target) {
+			const auto wait = std::chrono::duration_cast<std::chrono::microseconds>(target - now) - std::chrono::microseconds(500);
+			if (wait.count() > 0) {
+				if (!m_FrameTimer) m_FrameTimer = CreateWaitableTimerExW(nullptr, nullptr, 0x2 /* HIGH_RESOLUTION */, TIMER_ALL_ACCESS);
+				LARGE_INTEGER due;
+				due.QuadPart = -static_cast<LONGLONG>(wait.count() * 10);   // 100 ns units, relative
+				if (m_FrameTimer && SetWaitableTimer(m_FrameTimer, &due, 0, nullptr, nullptr, FALSE)) WaitForSingleObject(m_FrameTimer, INFINITE);
+				else std::this_thread::sleep_for(wait);
+			}
+			while (std::chrono::steady_clock::now() < target) std::this_thread::yield();
+		}
+		// Late frames don't pile up: the next one counts from now
+		m_FrameStart = std::max(target, std::chrono::steady_clock::now() - period);
 	}
 
 	// What the window shows (automated runs, --screenshot): the last presented frame

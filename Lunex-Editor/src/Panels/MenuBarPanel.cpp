@@ -76,7 +76,7 @@ namespace Lunex {
 			// View Menu
 			RenderViewMenu();
 			
-			// Build Menu (Compile Project)
+			// Build Menu (Build Profiles: compile the project into a game)
 			RenderBuildMenu();
 
 			// Preferences Menu
@@ -125,7 +125,7 @@ namespace Lunex {
 	void MenuBarPanel::RenderBuildMenu() {
 		using namespace UI;
 		if (BeginMenu("Build")) {
-			if (MenuItem("Compile Project...", "Ctrl+Shift+B") && OnCompileProject) OnCompileProject();
+			if (MenuItem("Build Profiles...", "Ctrl+Shift+B") && OnCompileProject) OnCompileProject();
 			EndMenu();
 		}
 	}

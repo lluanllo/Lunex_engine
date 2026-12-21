@@ -31,7 +31,7 @@ namespace Lunex {
 		}
 		// Streamline has to be in place before the Vulkan context starts
 		RHI::Vk::FrameGeneration::Request(boot.FrameGeneration != 0);
-		return CreateScope<LunexRuntime>(boot, GameBoot::GraphicsArgs(args));
+		return CreateScope<LunexRuntime>(boot, GameBoot::GraphicsArgs(args, boot));
 	}
 
 }

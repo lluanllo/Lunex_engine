@@ -2,6 +2,7 @@
 #include "GameSettings.h"
 #include "Renderer/Pipeline/RenderPipeline.h"
 #include "RHI/Vulkan/Streamline/FrameGeneration.h"
+#include "Project/Export/BuildProfile.h"
 
 #include <map>
 
@@ -46,6 +47,20 @@ namespace Lunex::GameSettings {
 			out.Count = 1;
 			out.Numbers[0] = path == "Render.PresentedFps" ? RHI::Vk::FrameGeneration::GetPresentedFps()
 				: (RHI::Vk::FrameGeneration::IsAvailable() ? 1.0f : 0.0f);
+			return true;
+		}
+		// The build that runs: read only
+		if (path == "Build.Configuration" || path == "Build.Profile" || path == "Build.Platform") {
+			out = {};
+			out.Text = path == "Build.Configuration" ? GameBuild::ConfigurationName()
+				: !GameBuild::IsGame() ? std::string("Editor")
+				: path == "Build.Profile" ? GameBuild::Profile().Name : GameBuild::Profile().Platform;
+			return true;
+		}
+		if (path == "Build.IsShipping" || path == "Build.IsGame") {
+			out = {};
+			out.Count = 1;
+			out.Numbers[0] = (path == "Build.IsShipping" ? GameBuild::IsShipping() : GameBuild::IsGame()) ? 1.0f : 0.0f;
 			return true;
 		}
 		return SettingsAccess::Get(path, out);
