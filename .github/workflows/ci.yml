@@ -33,7 +33,13 @@ jobs:
           tar -xzf premake.tar.gz ./premake5 || tar -xzf premake.tar.gz premake5
           ./premake5 gmake
       - name: Build
-        run: make -j"$(nproc)" config=release Lunex-Tests
+        run: |
+          set +e
+          make -k -j"$(nproc)" config=release Lunex-Tests > build.log 2>&1
+          status=$?
+          tail -n 5 build.log
+          grep -E "error:|Error [0-9]" build.log | sort -u | head -150
+          exit $status
       - name: Run
         run: bin/Release-linux-x86_64/Lunex-Tests/Lunex-Tests
 
