@@ -809,6 +809,64 @@ project "Sandbox"
         }
 
 -- The program of a compiled game: Compile Project (editor) copies it as <Game>.exe next to <Game>.lnxpak
+-- Tests of the engine that need no window and no GPU: the sources they test are compiled in, with
+-- a small stpch.h (Lunex-Tests/stub). Lunex-Tests [filter...] runs them; CI runs it on every push.
+project "Lunex-Tests"
+    location "Lunex-Tests"
+    kind "ConsoleApp"
+    language "C++"
+    cppdialect "C++20"
+    staticruntime "off"
+
+    targetdir ("bin/" .. outputdir .. "/%{prj.name}")
+    objdir ("bin-int/" .. outputdir .. "/%{prj.name}")
+
+    files
+    {
+        "%{prj.name}/src/**.h",
+        "%{prj.name}/src/**.cpp",
+        -- What the suites test
+        "Lunex/src/Interface/UILayout.cpp", "Lunex/src/Interface/UIText.cpp", "Lunex/src/Interface/UITween.cpp",
+        "Lunex/src/Animation/Curves/Expression.cpp", "Lunex/src/Animation/Curves/FCurve.cpp",
+        "Lunex/src/Animation/Skin/DualQuat.cpp", "Lunex/src/Animation/Skin/SkinWeights.cpp", "Lunex/src/Animation/Skin/AutoWeights.cpp",
+        "Lunex/src/Animation/Rig/BoneNames.cpp", "Lunex/src/Animation/Rig/Metarig.cpp", "Lunex/src/Animation/Retarget/Humanoid.cpp",
+        "Lunex/src/Animation/Nla/Nla.cpp",
+        "Lunex/src/Animation/Graph/AnimGraph.cpp", "Lunex/src/Animation/Graph/AnimNodes.cpp", "Lunex/src/Animation/Graph/AnimGraphInstance.cpp",
+        "Lunex/src/Graph/NodeGraph.cpp",
+        "Lunex/src/Resources/Animation/Animation.cpp",
+        "Lunex/src/Network/NetTransport.cpp"
+    }
+
+    -- The stub first: its stpch.h, Core/Core.h and Log/Log.h stand in for the engine's
+    includedirs { "%{prj.name}/stub", "Lunex/src", "%{IncludeDir.glm}", "%{IncludeDir.yaml_cpp}", "%{IncludeDir.ENet}" }
+
+    defines { "GLM_ENABLE_EXPERIMENTAL", "YAML_CPP_STATIC_DEFINE" }
+
+    links { "yaml-cpp", "ENet" }
+
+    filter "toolset:msc*"
+        buildoptions { "/utf-8", "/fp:precise" }
+
+    filter "system:windows"
+        systemversion "latest"
+        defines { "NOMINMAX", "_CRT_SECURE_NO_WARNINGS" }
+        links { "ws2_32", "winmm" }
+
+    filter "system:linux"
+        links { "pthread" }
+
+    filter "configurations:Debug"
+        runtime "Debug"
+        symbols "on"
+
+    filter "configurations:Release"
+        runtime "Release"
+        optimize "on"
+
+    filter "configurations:Dist"
+        runtime "Release"
+        optimize "on"
+
 -- The master server of multiplayer: the list of public games and the go-between to join one
 -- behind a router (Lunex/src/Network/NetRawProtocol.h). A small console program, no engine.
 project "Lunex-MasterServer"
