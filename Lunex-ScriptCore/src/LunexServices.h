@@ -14,6 +14,7 @@
  * at their end.
  */
 
+#include <algorithm>
 #include <cstdint>
 #include <string>
 #include <vector>
@@ -172,6 +173,7 @@ namespace Lunex {
 		int   (*GetSwitch)(const char* group, void* entity, char* out, int size);
 		float (*GetParameter)(const char* name, void* entity);              // the entity's, else the global one
 		int   (*GetVoices)(AudioVoiceDesc* out, int max);                   // how many are playing
+		void  (*GetBusLevel)(const char* bus, float* leftRight);           // peak of the last moments, linear
 	};
 
 	// "Lunex.Lights": LightComponent
@@ -691,6 +693,8 @@ namespace Lunex {
 		std::string GetState(const std::string& group) const        { char v[128] = {}; if (m_T) m_T->GetState(group.c_str(), v, sizeof(v)); return v; }
 		std::string GetSwitch(const std::string& group, void* entity = nullptr) const { char v[128] = {}; if (m_T) m_T->GetSwitch(group.c_str(), entity ? entity : m_Self, v, sizeof(v)); return v; }
 		float GetParameter(const std::string& name, void* entity = nullptr) const { return m_T ? m_T->GetParameter(name.c_str(), entity) : 0.0f; }
+		// What a bus of the mixer is sounding now: peak of both channels, 0..1
+		float GetBusLevel(const std::string& bus) const { float lr[2] = { 0.0f, 0.0f }; if (m_T) m_T->GetBusLevel(bus.c_str(), lr); return std::max(lr[0], lr[1]); }
 		std::vector<Voice> GetVoices() const {
 			std::vector<Voice> out;
 			if (!m_T) return out;

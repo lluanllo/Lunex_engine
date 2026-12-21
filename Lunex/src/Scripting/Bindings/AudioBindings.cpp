@@ -132,6 +132,10 @@ namespace Lunex::ScriptBindings {
 			}
 			return n;
 		};
+		a.GetBusLevel = [](const char* bus, float* lr) {
+			const glm::vec2 level = bus ? AudioEngine::GetBusLevel(bus) : glm::vec2(0.0f);
+			if (lr) { lr[0] = level.x; lr[1] = level.y; }
+		};
 		RegisterService("Lunex.Audio", &a);
 	}
 
