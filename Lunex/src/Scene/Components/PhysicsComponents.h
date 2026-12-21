@@ -190,6 +190,7 @@ namespace Lunex {
 		float JumpRequest = 0.0f;
 		glm::vec3 Velocity{ 0.0f }, GroundNormal{ 0.0f, 1.0f, 0.0f }, GroundVelocity{ 0.0f }, LastSynced{ 0.0f };
 		float SinceGround = 1000.0f, StandHeight = 0.0f;
+		bool NetworkDriven = false;     // another player's: moved by the network, not stepped here
 		const void* GroundObject = nullptr;   // btCollisionObject it stands on
 		glm::vec3 GroundLocal{ 0.0f }, GroundPoint{ 0.0f };
 		

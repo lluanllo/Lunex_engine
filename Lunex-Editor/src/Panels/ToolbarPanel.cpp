@@ -18,7 +18,13 @@
 #include "../UI/UIComponents.h"
 #include "../UI/UILayout.h"
 
+#include "Editor/Scene/PlayNetwork.h"
+#include "Network/NetSession.h"
+
 #include <imgui.h>
+
+#include <algorithm>
+#include <string>
 
 namespace Lunex {
 
@@ -31,6 +37,7 @@ namespace Lunex {
 		constexpr float kSpacing = 8.0f;
 		constexpr float kPadding = 32.0f;
 		constexpr int kButtonCount = 4;  // Play/Stop + Simulate + Pause + Step
+		constexpr float kOptionsWidth = 14.0f;   // the arrow next to Play: players, network
 	}
 
 	// ============================================================================
@@ -53,7 +60,7 @@ namespace Lunex {
 		if (viewportSize.x < 100 || viewportSize.y < 100) return;
 		
 		// Calculate dimensions
-		float totalWidth = (kButtonSize * kButtonCount) + (kSpacing * (kButtonCount - 1)) + (kPadding * 2);
+		float totalWidth = (kButtonSize * kButtonCount) + (kSpacing * kButtonCount) + kOptionsWidth + (kPadding * 2);
 		float totalHeight = kButtonSize + (kPadding * 2);
 		
 		// Position: centered horizontally, top of viewport
@@ -87,6 +94,8 @@ namespace Lunex {
 		
 		// Play/Stop Button
 		RenderPlayStopButton(sceneState, toolbarEnabled);
+		ImGui::SameLine(0.0f, 2.0f);
+		RenderPlayOptions(sceneState);
 		
 		SameLine();
 		
@@ -132,6 +141,59 @@ namespace Lunex {
 				if (m_OnStopCallback) m_OnStopCallback();
 			}
 		}
+	}
+
+	// ============================================================================
+	// PLAY OPTIONS: players (multiplayer Play), simulated network
+	// ============================================================================
+
+	void ToolbarPanel::RenderPlayOptions(SceneMode sceneState) {
+		PlayNetwork::Options& o = PlayNetwork::Get();
+		const ImVec2 at = ImGui::GetCursorScreenPos();
+		ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0, 0, 0, 0));
+		if (ImGui::Button("##playoptions", ImVec2(kOptionsWidth, kButtonSize))) ImGui::OpenPopup("PlayOptions");
+		ImGui::PopStyleColor();
+		ImDrawList* dl = ImGui::GetWindowDrawList();
+		const ImU32 col = ImGui::GetColorU32(o.Players > 1 ? ImVec4(0.45f, 0.75f, 1.0f, 1.0f) : ImVec4(0.75f, 0.75f, 0.75f, 1.0f));
+		const float cx = at.x + kOptionsWidth * 0.5f, cy = at.y + kButtonSize * 0.5f;
+		dl->AddTriangleFilled(ImVec2(cx - 4.0f, cy - 2.0f), ImVec2(cx + 4.0f, cy - 2.0f), ImVec2(cx, cy + 3.0f), col);
+		if (o.Players > 1) dl->AddText(ImVec2(at.x + 1.0f, at.y - 2.0f), col, std::to_string(o.Players).c_str());
+		if (ImGui::IsItemHovered()) ImGui::SetTooltip(o.Players > 1 ? "Play options: %d players (this editor hosts)" : "Play options: players, network", o.Players);
+
+		ImGui::SetNextWindowSizeConstraints(ImVec2(300.0f, 0.0f), ImVec2(380.0f, 600.0f));
+		if (!ImGui::BeginPopup("PlayOptions")) return;
+		const bool editing = sceneState != SceneState::Play;
+		ImGui::TextDisabled("Multiplayer");
+		ImGui::BeginDisabled(!editing);
+		ImGui::SetNextItemWidth(140.0f);
+		ImGui::SliderInt("Players", &o.Players, 1, 4, o.Players == 1 ? "1 (offline)" : "%d");
+		if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
+			ImGui::SetTooltip("More than 1: Play hosts the game in this editor and opens a game window for each other player, which joins it");
+		int port = o.Port;
+		ImGui::SetNextItemWidth(140.0f);
+		if (ImGui::InputInt("Port", &port, 0)) o.Port = static_cast<uint16_t>(std::clamp(port, 1024, 65535));
+		ImGui::Spacing();
+		ImGui::TextDisabled("Simulated network (every player)");
+		ImGui::SetNextItemWidth(140.0f);
+		ImGui::DragFloat("Lag (ms)", &o.LagMs, 1.0f, 0.0f, 1000.0f, "%.0f");
+		ImGui::SetNextItemWidth(140.0f);
+		ImGui::DragFloat("Jitter (ms)", &o.JitterMs, 1.0f, 0.0f, 500.0f, "%.0f");
+		ImGui::SetNextItemWidth(140.0f);
+		ImGui::DragFloat("Loss (%)", &o.LossPercent, 0.5f, 0.0f, 50.0f, "%.1f");
+		ImGui::EndDisabled();
+		if (!editing) ImGui::TextDisabled("(applies to the next Play)");
+
+		// The session while it runs
+		if (NetSession::GetRole() != NetSession::Role::Offline) {
+			ImGui::Separator();
+			const NetSession::Stats stats = NetSession::GetStats();
+			ImGui::Text("Hosting on port %u: %zu players, %u objects", NetSession::GetPort(), NetSession::GetPlayers().size(), stats.Objects);
+			ImGui::Text("up %.1f KB/s  down %.1f KB/s", stats.SentKBs, stats.ReceivedKBs);
+			for (const NetSession::Player& p : NetSession::GetPlayers())
+				ImGui::BulletText("%u  %s%s  %.0f ms", p.Id, p.Name.c_str(), p.InScene ? "" : " (loading)", p.PingMs);
+		}
+		if (!PlayNetwork::LastError().empty()) ImGui::TextColored(ImVec4(0.95f, 0.45f, 0.35f, 1.0f), "%s", PlayNetwork::LastError().c_str());
+		ImGui::EndPopup();
 	}
 
 	// ============================================================================

@@ -32,6 +32,7 @@ namespace Lunex {
 	private:
 		void InitEngineServices();
 		bool LoadGame();
+		void StartNetwork();
 		void FitWindow();
 		void Resize();
 		void BeginFrame();
@@ -53,6 +54,7 @@ namespace Lunex {
 		const Scene* m_FrameGenScene = nullptr;
 		bool m_FrameGenApplied = false;   // DLSS Frame Generation resets on a new scene
 		DevTools m_Dev;                   // Development builds only
+		bool m_WasOnline = false;         // --quit-on-disconnect
 		std::chrono::steady_clock::time_point m_FrameStart{};
 		void* m_FrameTimer = nullptr;     // waitable timer for the frame rate limit
 	};

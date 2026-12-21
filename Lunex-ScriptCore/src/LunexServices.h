@@ -1108,4 +1108,124 @@ namespace Lunex {
 		const SettingsService* m_T;
 	};
 
+	// ========================================================================
+	// "Lunex.Network": multiplayer (Network/NetSession.h of the engine)
+	// ========================================================================
+
+	struct NetworkService {
+		uint32_t Size;
+		bool  (*Host)(int port);
+		bool  (*Join)(const char* address, int port);
+		void  (*Leave)();
+		int   (*GetRole)();                                   // 0 offline, 1 server, 2 client
+		int   (*GetState)();                                  // 0 offline, 1 connecting, 2 connected
+		uint32_t (*LocalPlayer)();
+		int   (*GetPlayers)(uint32_t* ids, int max);          // how many there are
+		int   (*GetPlayerName)(uint32_t player, char* out, int outSize);
+		float (*GetPing)(uint32_t player);
+		void* (*Spawn)(const char* prefab, const float* position, const float* rotationDegrees, uint32_t owner);
+		bool  (*Despawn)(void* entity);
+		uint32_t (*GetOwner)(void* entity);
+		bool  (*SetOwner)(void* entity, uint32_t owner);
+		bool  (*HasAuthority)(void* entity);
+		bool  (*IsOwner)(void* entity);
+		void* (*FindPlayerObject)(uint32_t player);
+		bool  (*SetVar)(void* entity, const char* name, const float* numbers, int count, const char* text);
+		int   (*GetVar)(void* entity, const char* name, float* out4, char* text, int textSize);   // numbers it has (0: text, -1: none)
+		void  (*SendEvent)(void* entity, const char* name, float value, const char* text, int target);
+		bool  (*LoadScene)(const char* scene);
+		int   (*GetError)(char* out, int outSize);
+		void  (*GetStats)(float* out6);                       // sent KB/s, received KB/s, ping ms, objects, dropped packets, players
+	};
+
+	// net.Host(7777), net.Join("192.168.1.20"), net.Spawn("Prefabs/Player.luprefab", where, player)...
+	// The server decides: scripts run on every machine, so what changes the game goes behind
+	// if (net.HasAuthority(Self())) or net.IsServer(). Offline every machine has authority.
+	class NetworkAPI {
+	public:
+		enum Target : int { All = -1, Server = -2, Others = -3 };   // or a player number
+
+		NetworkAPI(const NetworkService* table = nullptr, void* self = nullptr) : m_T(table), m_Self(self) {}
+
+		bool Host(int port = 7777)                                  { return m_T && m_T->Host(port); }
+		bool Join(const std::string& address, int port = 7777)    { return m_T && m_T->Join(address.c_str(), port); }
+		void Leave()                                                { if (m_T) m_T->Leave(); }
+		bool IsServer() const      { return m_T && m_T->GetRole() == 1; }
+		bool IsClient() const      { return m_T && m_T->GetRole() == 2; }
+		bool IsOnline() const      { return m_T && m_T->GetRole() != 0; }
+		bool IsConnected() const   { return m_T && m_T->GetState() == 2; }
+		uint32_t LocalPlayer() const { return m_T ? m_T->LocalPlayer() : 0; }
+		std::vector<uint32_t> GetPlayers() const {
+			if (!m_T) return {};
+			std::vector<uint32_t> ids(64);
+			const int n = m_T->GetPlayers(ids.data(), static_cast<int>(ids.size()));
+			ids.resize(static_cast<size_t>(std::min(n, 64)));
+			return ids;
+		}
+		std::string GetPlayerName(uint32_t player) const { return m_T ? ServiceText::Read([&](char* b, int n) { return m_T->GetPlayerName(player, b, n); }) : std::string(); }
+		float GetPing(uint32_t player = 1) const { return m_T ? m_T->GetPing(player) : 0.0f; }
+		std::string GetError() const { return m_T ? ServiceText::Read([&](char* b, int n) { return m_T->GetError(b, n); }) : std::string(); }
+
+		// Server: for everyone (owner: a player, 0 the server); client: asks the server (returns null)
+		void* Spawn(const std::string& prefab, const Vec3& position, const Vec3& rotationDegrees = Vec3(0.0f), uint32_t owner = 0) {
+			const float p[3] = { position.x, position.y, position.z }, r[3] = { rotationDegrees.x, rotationDegrees.y, rotationDegrees.z };
+			return m_T ? m_T->Spawn(prefab.c_str(), p, r, owner) : nullptr;
+		}
+		bool Despawn(void* entity)                  { return m_T && m_T->Despawn(entity); }
+		uint32_t GetOwner(void* entity = nullptr) const { return m_T ? m_T->GetOwner(entity ? entity : m_Self) : 0; }
+		bool SetOwner(void* entity, uint32_t owner) { return m_T && m_T->SetOwner(entity, owner); }
+		// This machine decides about it: the server, or its owner with Client Authority
+		bool HasAuthority(void* entity = nullptr) const { return !m_T || m_T->HasAuthority(entity ? entity : m_Self); }
+		bool IsOwner(void* entity = nullptr) const      { return !m_T || m_T->IsOwner(entity ? entity : m_Self); }
+		// Their character: what they own and move (Client Authority) before the rest, the first spawned
+		void* FindPlayerObject(uint32_t player) const   { return m_T ? m_T->FindPlayerObject(player) : nullptr; }
+
+		// Network variables (Network Object): set with authority, everyone reads them
+		bool SetFloat(const std::string& name, float value, void* entity = nullptr) { return m_T && m_T->SetVar(entity ? entity : m_Self, name.c_str(), &value, 1, ""); }
+		bool SetVec3(const std::string& name, const Vec3& v, void* entity = nullptr) { const float n[3] = { v.x, v.y, v.z }; return m_T && m_T->SetVar(entity ? entity : m_Self, name.c_str(), n, 3, ""); }
+		bool SetText(const std::string& name, const std::string& text, void* entity = nullptr) { return m_T && m_T->SetVar(entity ? entity : m_Self, name.c_str(), nullptr, 0, text.c_str()); }
+		float GetFloat(const std::string& name, float fallback = 0.0f, void* entity = nullptr) const {
+			float v[4] = {}; char t[4];
+			return m_T && m_T->GetVar(entity ? entity : m_Self, name.c_str(), v, t, sizeof(t)) >= 1 ? v[0] : fallback;
+		}
+		Vec3 GetVec3(const std::string& name, void* entity = nullptr) const {
+			float v[4] = {}; char t[4];
+			if (m_T) m_T->GetVar(entity ? entity : m_Self, name.c_str(), v, t, sizeof(t));
+			return Vec3(v[0], v[1], v[2]);
+		}
+		std::string GetText(const std::string& name, void* entity = nullptr) const {
+			if (!m_T) return {};
+			float v[4];
+			char t[512] = {};
+			return m_T->GetVar(entity ? entity : m_Self, name.c_str(), v, t, sizeof(t)) == 0 ? std::string(t) : std::string();
+		}
+		bool HasVar(const std::string& name, void* entity = nullptr) const {
+			float v[4]; char t[4];
+			return m_T && m_T->GetVar(entity ? entity : m_Self, name.c_str(), v, t, sizeof(t)) >= 0;
+		}
+
+		// To scripts (OnNetworkEvent) and blueprints (On Network Event) of other machines:
+		// target All, Server, Others or a player; entity: to that one, null: to every entity
+		void SendEvent(const std::string& name, float value = 0.0f, const std::string& text = "", int target = All, void* entity = nullptr) {
+			if (m_T) m_T->SendEvent(entity, name.c_str(), value, text.c_str(), target);
+		}
+		// Server: every player goes to this scene
+		bool LoadScene(const std::string& scene) { return m_T && m_T->LoadScene(scene.c_str()); }
+
+		struct Stats { float SentKBs = 0, ReceivedKBs = 0, PingMs = 0; int Objects = 0, Dropped = 0, Players = 0; };
+		Stats GetStats() const {
+			Stats s;
+			if (!m_T) return s;
+			float v[6] = {};
+			m_T->GetStats(v);
+			s.SentKBs = v[0]; s.ReceivedKBs = v[1]; s.PingMs = v[2];
+			s.Objects = static_cast<int>(v[3]); s.Dropped = static_cast<int>(v[4]); s.Players = static_cast<int>(v[5]);
+			return s;
+		}
+
+	private:
+		const NetworkService* m_T;
+		void* m_Self;
+	};
+
 }

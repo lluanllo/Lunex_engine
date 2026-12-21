@@ -493,6 +493,7 @@ namespace Lunex::Blueprint {
 			RegisterAINodes(r);
 			RegisterSequenceNodes(r);
 			RegisterNavigationNodes(r);
+			RegisterNetworkNodes(r);
 			RegisterRenderingNodes(r);
 			RegisterWorldNodes(r);
 			return r;
@@ -725,6 +726,21 @@ namespace Lunex::Blueprint {
 			else if (n->TypeName == "BP.OnSequenceFinished" && event.What == Kind::SequenceEnd && (Prop(*n, "Name").empty() || Prop(*n, "Name") == event.Name)) entered = "Then";
 			else if (n->TypeName == "BP.OnPerceived" && event.What == Kind::Perceived && (Prop(*n, "Sense").empty() || Prop(*n, "Sense") == "Any" || Prop(*n, "Sense") == event.Name)) entered = "Then";
 			else if (n->TypeName == "BP.OnForgotten" && event.What == Kind::Forgotten) entered = "Then";
+			else if (event.What >= Kind::NetworkMessage) {
+				if (n->TypeName == "BP.OnNetworkEvent" && event.What == Kind::NetworkMessage && (Prop(*n, "Name").empty() || Prop(*n, "Name") == event.Name)) entered = "Then";
+				else if (n->TypeName == "BP.OnPlayerJoined" && event.What == Kind::PlayerJoined) entered = "Then";
+				else if (n->TypeName == "BP.OnPlayerLeft" && event.What == Kind::PlayerLeft) entered = "Then";
+				else if (n->TypeName == "BP.OnNetworkStatus" && event.What == Kind::NetworkStatus && (Prop(*n, "Status").empty() || Prop(*n, "Status") == "Any" || Prop(*n, "Status") == event.Name)) entered = "Then";
+				if (!entered) continue;
+				Exec x(scene, self, *this, 0.0f);
+				const bool message = event.What == Kind::NetworkMessage, status = event.What == Kind::NetworkStatus;
+				x.SetS(*n, status ? "Status" : "Name", event.Name);
+				x.SetS(*n, status ? "Reason" : "Text", event.Text);
+				x.SetF(*n, message ? "Value" : "Player", event.Value.x);
+				x.SetF(*n, "Sender", event.Value.y);
+				x.Run(*n, entered);
+				continue;
+			}
 			if (!entered) continue;
 			Exec x(scene, self, *this, 0.0f);
 			x.SetE(*n, touch ? "Other" : "Who", other);
@@ -736,6 +752,17 @@ namespace Lunex::Blueprint {
 				x.SetS(*n, "Other Name", other && other.HasComponent<TagComponent>() ? other.GetComponent<TagComponent>().Tag : std::string());
 			}
 			x.Run(*n, entered);
+		}
+	}
+
+	namespace {
+		// Event nodes that something fires (FireEvent, Fire): the rest check their own condition every frame
+		bool FiredByEvents(const std::string& type) {
+			static const std::unordered_set<std::string> fired = {
+				"BP.OnStart", "BP.OnEnd", "BP.OnCustomEvent", "BP.OnCollision", "BP.OnTrigger", "BP.OnInteract", "BP.OnInteractFocus",
+				"BP.OnBehaviorTask", "BP.OnSequenceFinished", "BP.OnPerceived", "BP.OnForgotten",
+				"BP.OnNetworkEvent", "BP.OnPlayerJoined", "BP.OnPlayerLeft", "BP.OnNetworkStatus" };
+			return fired.count(type) > 0;
 		}
 	}
 
@@ -762,8 +789,7 @@ namespace Lunex::Blueprint {
 				t += dt;
 				if (t >= interval) { t -= interval; Fire(scene, self, n, dt); }
 			}
-			else if (n.TypeName != "BP.OnStart" && n.TypeName != "BP.OnEnd" && n.TypeName != "BP.OnCustomEvent" && n.TypeName != "BP.OnCollision" && n.TypeName != "BP.OnTrigger" &&
-				n.TypeName != "BP.OnInteract" && n.TypeName != "BP.OnInteractFocus" && n.TypeName != "BP.OnBehaviorTask" && n.TypeName != "BP.OnSequenceFinished") {
+			else if (!FiredByEvents(n.TypeName)) {
 				// The rest check their own condition every frame
 				Fire(scene, self, n, dt, "__poll");
 			}

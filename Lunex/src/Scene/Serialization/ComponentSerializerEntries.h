@@ -73,5 +73,6 @@ namespace Lunex::ComponentSerializers::Entries {
 	ComponentSerializer AudioListener();
 	ComponentSerializer AudioReverbZone();
 	ComponentSerializer Music();
+	ComponentSerializer NetworkObject();
 
 }

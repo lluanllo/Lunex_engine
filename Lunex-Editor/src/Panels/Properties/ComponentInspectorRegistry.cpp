@@ -61,6 +61,8 @@ namespace Lunex {
 				Entry<AudioListenerComponent>("Audio Listener", DrawAudioListener),
 				Entry<AudioReverbZoneComponent>("Audio Reverb Zone", DrawAudioReverbZone),
 				Entry<MusicComponent>("Music", DrawMusic),
+				// Network
+				Entry<NetworkObjectComponent>("Network Object", DrawNetworkObject),
 				// Interface
 				Entry<UIElementComponent>("UI Element", DrawUIElement),
 				Entry<UICanvasComponent>("UI Canvas", DrawUICanvas),

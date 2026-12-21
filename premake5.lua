@@ -100,6 +100,7 @@ IncludeDir["Bullet3"]   = "vendor/Bullet3/src"
 IncludeDir["NodeEditor"] = "vendor/imgui-node-editor"
 IncludeDir["miniaudio"] = "vendor/miniaudio"
 IncludeDir["Recast"]    = "vendor/recastnavigation/Recast/Include"
+IncludeDir["ENet"]      = "vendor/enet/include"
 IncludeDir["Detour"]    = "vendor/recastnavigation/Detour/Include"
 IncludeDir["DetourCrowd"] = "vendor/recastnavigation/DetourCrowd/Include"
 IncludeDir["DetourTileCache"] = "vendor/recastnavigation/DetourTileCache/Include"
@@ -317,6 +318,39 @@ project "yaml-cpp"
     filter "system:linux"
         pic "On"
         systemversion "latest"
+
+    filter "configurations:Debug"
+        runtime "Debug"
+        symbols "on"
+
+    filter "configurations:Release"
+        runtime "Release"
+        optimize "on"
+
+    filter "configurations:Dist"
+        runtime "Release"
+        optimize "on"
+
+-- ENet (reliable and unreliable UDP: multiplayer)
+project "ENet"
+    kind "StaticLib"
+    language "C"
+    staticruntime "off"
+
+    targetdir ("bin/" .. outputdir .. "/%{prj.name}")
+    objdir ("bin-int/" .. outputdir .. "/%{prj.name}")
+
+    files
+    {
+        "vendor/enet/callbacks.c", "vendor/enet/compress.c", "vendor/enet/host.c", "vendor/enet/list.c",
+        "vendor/enet/packet.c", "vendor/enet/peer.c", "vendor/enet/protocol.c", "vendor/enet/win32.c", "vendor/enet/unix.c"
+    }
+
+    includedirs { "%{IncludeDir.ENet}" }
+
+    filter "system:windows"
+        systemversion "latest"
+        defines { "_WINSOCK_DEPRECATED_NO_WARNINGS", "_CRT_SECURE_NO_WARNINGS" }
 
     filter "configurations:Debug"
         runtime "Debug"
@@ -584,6 +618,7 @@ project "Lunex"
         "%{IncludeDir.Detour}",
         "%{IncludeDir.DetourCrowd}",
         "%{IncludeDir.DetourTileCache}",
+        "%{IncludeDir.ENet}",
         "Lunex-ScriptCore/src"
     }
 
@@ -607,6 +642,9 @@ project "Lunex"
     {
         "Box2D",
         "Recast",
+        "ENet",
+        "ws2_32.lib",
+        "winmm.lib",
         "Bullet3",
         "GLFW",
         "Glad",

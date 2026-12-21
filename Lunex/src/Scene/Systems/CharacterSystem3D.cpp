@@ -334,6 +334,14 @@ namespace Lunex {
 			auto& c = registry.get<CharacterController3DComponent>(e);
 			auto& t = registry.get<TransformComponent>(e);
 			if (!c.RuntimeController) Create(e);
+			// Another player's character: where the network puts it
+			if (c.NetworkDriven) {
+				c.Velocity = c.GroundVelocity = glm::vec3(0.0f);
+				c.MoveInput = glm::vec3(0.0f);
+				c.JumpRequest = 0.0f;
+				c.LastSynced = t.Translation;
+				continue;
+			}
 			// Moved by a script (a teleport): nothing is pushed on the way
 			if (glm::length(t.Translation - c.LastSynced) > 1e-4f) {
 				c.Velocity = c.GroundVelocity = glm::vec3(0.0f);
