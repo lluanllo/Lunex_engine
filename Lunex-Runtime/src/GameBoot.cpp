@@ -3,6 +3,7 @@
 
 #include "Project/Export/AssetPack.h"
 #include "Project/Export/GameExporter.h"
+#include "Core/Platform.h"
 
 #include <yaml-cpp/yaml.h>
 
@@ -11,15 +12,18 @@
 #include <memory>
 #include <vector>
 
+#ifdef _WIN32
 #ifndef NOMINMAX
 #define NOMINMAX
 #endif
 #include <Windows.h>
+#endif
 
 namespace Lunex {
 
 	namespace fs = std::filesystem;
 
+#ifdef _WIN32
 	namespace {
 		std::wstring Wide(const std::string& utf8) {
 			if (utf8.empty()) return {};
@@ -69,20 +73,33 @@ namespace Lunex {
 			HWND m_Text = nullptr;
 		};
 	}
+#else
+	namespace {
+		// No native window here: the progress goes to the log
+		class UnpackWindow {
+		public:
+			explicit UnpackWindow(const std::string& game) : m_Game(game) {}
+			void Update(float fraction) {
+				const int percent = static_cast<int>(fraction * 100.0f + 0.5f);
+				if (percent / 10 == m_Last / 10) return;
+				m_Last = percent;
+				LNX_LOG_INFO("Preparing {0}... {1}%", m_Game, percent);
+			}
+		private:
+			std::string m_Game;
+			int m_Last = -100;
+		};
+	}
+#endif
 
 	namespace {
 		fs::path ExecutablePath() {
-			wchar_t buffer[MAX_PATH];
-			const DWORD n = GetModuleFileNameW(nullptr, buffer, MAX_PATH);
-			return n > 0 ? fs::path(std::wstring(buffer, n)) : fs::path("Game.exe");
+			const fs::path path = Platform::ExecutablePath();
+			return path.empty() ? fs::path("Game.exe") : path;
 		}
 
 		fs::path GamesFolder() {
-			char* local = nullptr;
-			size_t length = 0;
-			fs::path base;
-			if (_dupenv_s(&local, &length, "LOCALAPPDATA") == 0 && local) base = local;
-			free(local);
+			const fs::path base = Platform::LocalDataDir();
 			if (base.empty()) return ExecutablePath().parent_path() / "GameData";
 			return base / "Lunex" / "Games";
 		}
@@ -147,8 +164,11 @@ namespace Lunex {
 
 	void GameBoot::ShowError(const std::string& message) {
 		LNX_LOG_ERROR("{0}", message);
-		const std::wstring text(message.begin(), message.end());
-		MessageBoxW(nullptr, text.c_str(), L"Lunex", MB_OK | MB_ICONERROR);
+#ifdef _WIN32
+		MessageBoxW(nullptr, Wide(message).c_str(), L"Lunex", MB_OK | MB_ICONERROR);
+#else
+		std::fprintf(stderr, "Lunex: %s\n", message.c_str());
+#endif
 	}
 
 	// DLSS Frame Generation has to be known before the window opens: the project's setting, or

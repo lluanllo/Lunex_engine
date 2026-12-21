@@ -13,14 +13,7 @@
 #include <memory>
 #include <unordered_map>
 
-#ifdef _WIN32
-#ifndef NOMINMAX
-#define NOMINMAX
-#endif
-#include <Windows.h>
-#else
-#include <dlfcn.h>
-#endif
+#include "Core/Platform.h"
 
 namespace Lunex::Plugins {
 
@@ -116,33 +109,13 @@ namespace Lunex::Plugins {
 
 		// ---- Modules
 		void* OpenModule(const std::string& path, std::string& error) {
-#ifdef _WIN32
-			HMODULE module = LoadLibraryW(fs::path(path).wstring().c_str());
-			if (!module) error = "could not load " + path + " (error " + std::to_string(GetLastError()) + ")";
+			void* module = Platform::LoadSharedLibrary(path);
+			if (!module) error = "could not load " + path + " (" + Platform::LastLibraryError() + ")";
 			return module;
-#else
-			void* module = dlopen(path.c_str(), RTLD_NOW | RTLD_LOCAL);
-			if (!module) { const char* why = dlerror(); error = why ? why : "could not load " + path; }
-			return module;
-#endif
 		}
 
-		void* Symbol(void* module, const char* name) {
-#ifdef _WIN32
-			return reinterpret_cast<void*>(GetProcAddress(static_cast<HMODULE>(module), name));
-#else
-			return dlsym(module, name);
-#endif
-		}
-
-		void CloseModule(void* module) {
-			if (!module) return;
-#ifdef _WIN32
-			FreeLibrary(static_cast<HMODULE>(module));
-#else
-			dlclose(module);
-#endif
-		}
+		void* Symbol(void* module, const char* name) { return Platform::GetSymbol(module, name); }
+		void CloseModule(void* module) { Platform::FreeSharedLibrary(module); }
 
 		// ---- Descriptors
 		bool ReadDescriptor(const fs::path& file, PluginInfo& out) {

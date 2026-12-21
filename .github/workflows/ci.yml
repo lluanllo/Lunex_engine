@@ -1,5 +1,5 @@
-# Lunex-Tests on Windows and Linux on every push and pull request. Only the libraries the tests
-# use are checked out, not the whole vendor folder.
+# Lunex-Tests on Windows and Linux on every push and pull request, and the engine with the game
+# runtime built on Linux. Only the libraries each job uses are checked out, not the whole vendor folder.
 name: CI
 
 on:
@@ -18,6 +18,8 @@ concurrency:
 env:
   PREMAKE_VERSION: 5.0.0-beta6
   TEST_SUBMODULES: vendor/glm vendor/yaml-cpp vendor/enet
+  ENGINE_SUBMODULES: vendor/GLFW vendor/ImGuiLib vendor/glm vendor/yaml-cpp vendor/ImGuizmo vendor/Box2D vendor/Bullet3 vendor/imgui-node-editor vendor/recastnavigation vendor/enet
+  VULKAN_VERSION: 1.3.290.0
 
 jobs:
   tests-linux:
@@ -58,3 +60,38 @@ jobs:
         run: msbuild Lunex-Tests\Lunex-Tests.vcxproj /p:Configuration=Release /p:Platform=x64 /m /v:minimal /nologo
       - name: Run
         run: bin\Release-windows-x86_64\Lunex-Tests\Lunex-Tests.exe
+
+  engine-linux:
+    name: Engine and runtime (Linux)
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Libraries
+        run: |
+          git submodule update --init --depth 1 $ENGINE_SUBMODULES
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq libassimp-dev libx11-dev libxrandr-dev libxinerama-dev libxcursor-dev libxi-dev libgl-dev > /dev/null
+      - name: Vulkan SDK (cache)
+        id: vulkan
+        uses: actions/cache@v4
+        with:
+          path: vulkan
+          key: vulkansdk-linux-${{ env.VULKAN_VERSION }}
+      - name: Vulkan SDK (download)
+        if: steps.vulkan.outputs.cache-hit != 'true'
+        run: |
+          curl -fsSL -o vulkan.tar.xz "https://sdk.lunarg.com/sdk/download/${VULKAN_VERSION}/linux/vulkansdk-linux-x86_64-${VULKAN_VERSION}.tar.xz"
+          mkdir -p vulkan && tar -xJf vulkan.tar.xz -C vulkan --strip-components=1 "${VULKAN_VERSION}/x86_64/include" "${VULKAN_VERSION}/x86_64/lib"
+      - name: Premake
+        run: |
+          curl -fsSL -o premake.tar.gz "https://github.com/premake/premake-core/releases/download/v${PREMAKE_VERSION}/premake-${PREMAKE_VERSION}-linux.tar.gz"
+          tar -xzf premake.tar.gz ./premake5 || tar -xzf premake.tar.gz premake5
+          VULKAN_SDK="$PWD/vulkan/x86_64" ./premake5 gmake
+      - name: Build
+        run: |
+          set +e
+          make -k -j"$(nproc)" config=release Lunex-Runtime > build.log 2>&1
+          status=$?
+          tail -n 5 build.log
+          grep -E "error:|Error [0-9]|undefined reference" build.log | sort -u | head -200
+          exit $status

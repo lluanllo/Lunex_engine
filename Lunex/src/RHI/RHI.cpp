@@ -1,6 +1,7 @@
 #include "stpch.h"
 #include "RHI.h"
 #include "Log/Log.h"
+#include "Core/Platform.h"
 
 #include <glad/glad.h>
 
@@ -125,10 +126,8 @@ namespace RHI {
 	static GraphicsAPI s_RequestedAPI = GraphicsAPI::OpenGL;
 
 	static std::filesystem::path PreferenceFile() {
-		char* appData = nullptr;
-		size_t len = 0;
 		std::filesystem::path base = std::filesystem::current_path();
-		if (_dupenv_s(&appData, &len, "APPDATA") == 0 && appData) { base = std::filesystem::path(appData) / "Lunex"; free(appData); }
+		if (const std::filesystem::path data = Platform::RoamingDataDir(); !data.empty()) base = data / "Lunex";
 		return base / "GraphicsAPI.txt";
 	}
 

@@ -14,12 +14,7 @@
 #include <mutex>
 #include <unordered_map>
 
-#ifdef _WIN32
-#ifndef NOMINMAX
-#define NOMINMAX
-#endif
-#include <Windows.h>
-#endif
+#include "Core/Platform.h"
 
 namespace Lunex::ScriptBuild {
 
@@ -101,17 +96,10 @@ namespace Lunex::ScriptBuild {
 	}
 
 	fs::path GetDllPath(const fs::path& scriptFile) {
-		return scriptFile.parent_path() / "bin" / Configuration() / (scriptFile.stem().string() + ".dll");
+		return scriptFile.parent_path() / "bin" / Configuration() / (scriptFile.stem().string() + Platform::SharedLibraryExtension());
 	}
 
-	static fs::path ExecutableDir() {
-#ifdef _WIN32
-		wchar_t buf[MAX_PATH];
-		DWORD n = GetModuleFileNameW(nullptr, buf, MAX_PATH);
-		if (n > 0) return fs::path(std::wstring(buf, n)).parent_path();
-#endif
-		return fs::current_path();
-	}
+	static fs::path ExecutableDir() { return Platform::ExecutableDir(); }
 
 	// Root containing Lunex-ScriptCore/, Lunex/ and vendor/
 	static fs::path FindEngineRoot(const fs::path& scriptDir) {
@@ -141,14 +129,15 @@ namespace Lunex::ScriptBuild {
 
 	static std::string RunAndCapture(const std::string& command) {
 		std::string output;
-		FILE* pipe = _popen(command.c_str(), "r");
+		FILE* pipe = Platform::OpenPipe(command);
 		if (!pipe) return output;
 		std::array<char, 512> buf{};
 		while (fgets(buf.data(), static_cast<int>(buf.size()), pipe)) output += buf.data();
-		_pclose(pipe);
+		Platform::ClosePipe(pipe);
 		return output;
 	}
 
+#ifdef _WIN32
 	// vcvars64.bat of the newest Visual Studio with the C++ toolset
 	static fs::path FindVcVars() {
 		static std::once_flag s_Once;
@@ -180,6 +169,27 @@ namespace Lunex::ScriptBuild {
 		});
 		return s_VcVars;
 	}
+#else
+	// The C++ compiler: $CXX, else g++, else clang++
+	static std::string FindCompiler() {
+		static std::once_flag s_Once;
+		static std::string s_Compiler;
+		std::call_once(s_Once, []() {
+			const std::string cxx = Platform::GetEnv("CXX");
+			for (const std::string& candidate : { cxx, std::string("g++"), std::string("clang++") }) {
+				if (candidate.empty()) continue;
+				if (!RunAndCapture("command -v '" + candidate + "' 2>/dev/null").empty()) { s_Compiler = candidate; return; }
+			}
+		});
+		return s_Compiler;
+	}
+
+	static std::string ShellQuote(const std::string& s) {
+		std::string out = "'";
+		for (char c : s) { if (c == '\'') out += "'\\''"; else out += c; }
+		return out + "'";
+	}
+#endif
 
 	static fs::file_time_type NewestApiTime(const fs::path& engineRoot) {
 		std::error_code ec;
@@ -211,6 +221,8 @@ namespace Lunex::ScriptBuild {
 	static bool IsErrorLine(const std::string& line) {
 		return line.find(": error ") != std::string::npos ||
 			line.find(": fatal error ") != std::string::npos ||
+			line.find(": error: ") != std::string::npos ||          // GCC / Clang
+			line.find("undefined reference") != std::string::npos ||
 			line.find("error LNK") != std::string::npos ||
 			line.rfind("ERROR:", 0) == 0;
 	}
@@ -269,9 +281,16 @@ namespace Lunex::ScriptBuild {
 			return false;
 		};
 
+#ifdef _WIN32
 		const fs::path vcvars = FindVcVars();
 		if (vcvars.empty())
 			return fail({ "Visual Studio with the C++ toolset was not found (install the 'Desktop development with C++' workload)" });
+
+#else
+		const std::string compiler = FindCompiler();
+		if (compiler.empty())
+			return fail({ "No C++ compiler found (install g++ or clang++, or set CXX)" });
+#endif
 
 		const fs::path root = FindEngineRoot(scriptFile.parent_path());
 		if (root.empty())
@@ -290,6 +309,7 @@ namespace Lunex::ScriptBuild {
 		}
 
 		const fs::path apiCpp = root / "Lunex-ScriptCore" / "src" / "LunexScriptingAPI.cpp";
+#ifdef _WIN32
 		std::string flags = "/LD /EHsc /std:c++20 /utf-8 /nologo /DLUNEX_SCRIPT_EXPORT /DGLM_ENABLE_EXPERIMENTAL";
 		flags += (std::string(Configuration()) == "Debug") ? " /MDd /Zi /Od /DLN_DEBUG" : " /MD /O2 /DLN_RELEASE";
 
@@ -312,11 +332,22 @@ namespace Lunex::ScriptBuild {
 			out << "exit /b %errorlevel%\n";
 		}
 
+		std::string command = "\"\"" + bat.string() + "\" 2>&1\"";
+#else
+		std::string command = compiler + " -shared -fPIC -std=c++20 -fvisibility=hidden -DLUNEX_SCRIPT_EXPORT -DGLM_ENABLE_EXPERIMENTAL";
+		command += (std::string(Configuration()) == "Debug") ? " -g -O0 -DLN_DEBUG" : " -O2 -DLN_RELEASE";
+		for (const fs::path& include : { root / "Lunex-ScriptCore" / "src", root / "Lunex" / "src", root / "vendor" / "spdlog" / "include", root / "vendor" / "glm" })
+			command += " -I" + ShellQuote(include.string());
+		command += " " + ShellQuote(scriptFile.string());
+		for (const fs::path& extra : extraSources) command += " " + ShellQuote(extra.string());
+		if (fs::exists(apiCpp, ec)) command += " " + ShellQuote(apiCpp.string());
+		command += " -o " + ShellQuote(dll.string()) + " 2>&1";
+#endif
+
 		LNX_LOG_INFO("[ScriptBuild] Compiling {0}...", scriptFile.filename().string());
 
 		std::vector<std::string> errors;
-		std::string command = "\"\"" + bat.string() + "\" 2>&1\"";
-		FILE* pipe = _popen(command.c_str(), "r");
+		FILE* pipe = Platform::OpenPipe(command);
 		if (!pipe) return fail({ "Failed to start the compiler" });
 
 		std::array<char, 1024> buf{};
@@ -327,7 +358,7 @@ namespace Lunex::ScriptBuild {
 			if (IsErrorLine(line)) errors.push_back(line);
 			else if (line.find(": warning ") != std::string::npos) LNX_LOG_WARN("[ScriptBuild] {0}", line);
 		}
-		int exitCode = _pclose(pipe);
+		int exitCode = Platform::ClosePipe(pipe);
 
 		if (exitCode != 0 || !errors.empty() || !fs::exists(dll, ec)) {
 			if (errors.empty()) errors.push_back("Compiler exited with code " + std::to_string(exitCode));
@@ -369,12 +400,8 @@ namespace Lunex::ScriptBuild {
 		fs::path dir = src.parent_path() / "loaded";
 		fs::create_directories(dir, ec);
 		uint32_t n = ++s_Counter;
-#ifdef _WIN32
-		DWORD pid = GetCurrentProcessId();
-#else
-		uint32_t pid = 0;
-#endif
-		fs::path dst = dir / (src.stem().string() + "_" + std::to_string(pid) + "_" + std::to_string(n) + ".dll");
+		const uint32_t pid = Platform::ProcessId();
+		fs::path dst = dir / (src.stem().string() + "_" + std::to_string(pid) + "_" + std::to_string(n) + Platform::SharedLibraryExtension());
 		fs::copy_file(src, dst, fs::copy_options::overwrite_existing, ec);
 		if (ec) {
 			LNX_LOG_WARN("[ScriptBuild] Could not copy {0} for loading ({1}); loading it in place", src.filename().string(), ec.message());
