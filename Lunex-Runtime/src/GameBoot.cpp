@@ -180,12 +180,33 @@ namespace Lunex {
 			boot.Exec = Argument(args, "--exec");
 			boot.ShowConsole = Flag(args, "--console");
 			boot.ShowStats = Flag(args, "--stats");
+			const auto number = [&](const char* name) { const std::string v = Argument(args, name); return v.empty() ? 0.0f : static_cast<float>(std::atof(v.c_str())); };
+			boot.NetLag = number("--net-lag");
+			boot.NetJitter = number("--net-jitter");
+			boot.NetLoss = number("--net-loss");
 		}
 		else {
 			// Players get warnings and errors in the log, not every step of the game
 			for (const auto& logger : { Log::GetCoreLogger(), Log::GetClientLogger() })
 				if (logger) logger->set_level(spdlog::level::warn);
 		}
+		// Multiplayer: --host [port], --join address[:port]
+		const auto port = [](const std::string& text, uint16_t fallback) { const int p = std::atoi(text.c_str()); return p > 0 && p < 65536 ? static_cast<uint16_t>(p) : fallback; };
+		if (Flag(args, "--host")) {
+			boot.NetHost = true;
+			const std::string p = Argument(args, "--host");
+			if (!p.empty() && p[0] != '-') boot.NetPort = port(p, 7777);
+		}
+		const std::string join = Argument(args, "--join");
+		if (!join.empty() && join[0] != '-') {
+			const size_t colon = join.rfind(':');
+			boot.NetJoin = colon == std::string::npos ? join : join.substr(0, colon);
+			if (colon != std::string::npos) boot.NetPort = port(join.substr(colon + 1), 7777);
+		}
+		boot.PlayerName = Argument(args, "--player");
+		boot.BindAddress = Argument(args, "--bind");
+		boot.QuitOnDisconnect = Flag(args, "--quit-on-disconnect");
+		boot.MaxPlayers = static_cast<uint32_t>(std::max(0, std::atoi(Argument(args, "--max-players").c_str())));
 		GameBuild::SetGame(profile);
 		LNX_LOG_WARN("Build: profile '{0}', {1}, {2}, {3}", profile.Name, BuildConfigurationName(profile.Configuration), profile.Platform,
 			Flag(args, "--opengl") ? "OpenGL" : Flag(args, "--vulkan") ? "Vulkan" : profile.GraphicsApi);

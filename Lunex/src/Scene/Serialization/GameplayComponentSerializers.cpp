@@ -581,6 +581,16 @@ namespace Lunex::ComponentSerializers::Entries {
 			});
 	}
 
+	ComponentSerializer NetworkObject() {
+		return ComponentSerializer::For<NetworkObjectComponent>("NetworkObjectComponent",
+			[](YAML::Emitter& out, const NetworkObjectComponent& c) { LNX_NETWORK_OBJECT_FIELDS(LNX_YAML_WRITE_FIELD) },
+			[](const YAML::Node& node, Entity entity) {
+				constexpr const char* kName = "NetworkObjectComponent";
+				auto& c = entity.AddOrReplaceComponent<NetworkObjectComponent>();
+				LNX_NETWORK_OBJECT_FIELDS(LNX_YAML_READ_FIELD)
+			});
+	}
+
 	ComponentSerializer Music() {
 		return ComponentSerializer::For<MusicComponent>("MusicComponent",
 			[](YAML::Emitter& out, const MusicComponent& c) { LNX_MUSIC_FIELDS(LNX_YAML_WRITE_FIELD) },

@@ -1049,6 +1049,7 @@ namespace Lunex {
             perception = PerceptionAPI(Service<PerceptionService>("Lunex.Perception"), m_Self);
             music = MusicAPI(Service<MusicService>("Lunex.Music"));
             audioInfo = AudioInfoAPI(Service<AudioService>("Lunex.Audio"), m_Self);
+            net = NetworkAPI(Service<NetworkService>("Lunex.Network"), m_Self);
             light = LightOf(m_Self);
             camera = CameraOf(m_Self);
             text = TextOf(m_Self);
@@ -1114,6 +1115,7 @@ namespace Lunex {
         PerceptionAPI perception;   // what the Perception component sees and hears
         MusicAPI music;          // the game's dynamic music
         AudioInfoAPI audioInfo;  // audio states, switches, entity parameters and voices
+        NetworkAPI net;          // multiplayer: host, join, spawn for everyone, network variables and events
         WorldAPI world;          // sky and fog
         SettingsAPI settings;    // any option of the project settings
         LightAPI light;          // the components of this entity (do nothing when it has none)
@@ -1148,6 +1150,13 @@ namespace Lunex {
         virtual void OnSequenceFinished(const std::string& /*name*/, void* /*who*/) {}   // a sequence got to its end, on any entity
         virtual void OnPerceived(void* /*who*/, const std::string& /*sense*/, const Vec3& /*where*/) {}   // its Perception sees or hears something new ("Sight", "Hearing")
         virtual void OnForgotten(void* /*who*/) {}                     // ...and after its Memory without perceiving it
+        // Multiplayer (net): a network event, players coming and going, and the session
+        // ("Hosting", "Connected", "InScene" once the server's objects arrived, "Disconnected", "Failed", "Rejected")
+        struct NetworkMessage { std::string Name, Text; float Value = 0.0f; uint32_t Player = 0; };   // Player: who sent it
+        virtual void OnNetworkEvent(const NetworkMessage& /*message*/) {}
+        virtual void OnPlayerJoined(uint32_t /*player*/, const std::string& /*name*/) {}
+        virtual void OnPlayerLeft(uint32_t /*player*/, const std::string& /*name*/) {}
+        virtual void OnNetworkStatus(const std::string& /*status*/, const std::string& /*reason*/) {}
 
         // ---------------- Messages ----------------
         // To the scripts (OnEvent) and the blueprint (Custom Event) of an entity
@@ -1295,6 +1304,10 @@ namespace Lunex {
                     case 10: OnSequenceFinished(e.Name, e.Other); break;
                     case 11: OnPerceived(e.Other, e.Name, contact.Point); break;
                     case 12: OnForgotten(e.Other); break;
+                    case 13: OnNetworkEvent({ e.Name, e.Text, e.Value[0], static_cast<uint32_t>(e.Value[1]) }); break;
+                    case 14: OnPlayerJoined(static_cast<uint32_t>(e.Value[0]), e.Name); break;
+                    case 15: OnPlayerLeft(static_cast<uint32_t>(e.Value[0]), e.Name); break;
+                    case 16: OnNetworkStatus(e.Name, e.Text); break;
                 }
             }
         }

@@ -1,5 +1,6 @@
 #include "stpch.h"
 #include "DevTools.h"
+#include "Network/NetSession.h"
 
 #include "GameSession.h"
 
@@ -214,6 +215,12 @@ namespace Lunex {
 			const BuildProfile& profile = GameBuild::Profile();
 			ImGui::TextColored(ImVec4(0.7f, 0.7f, 0.7f, 1.0f), "%s  %s  %s", profile.Name.c_str(), GameBuild::ConfigurationName().c_str(), profile.Platform.c_str());
 			if (Scene::GetTimeScale() != 1.0f) ImGui::TextColored(ImVec4(0.95f, 0.8f, 0.3f, 1.0f), "timescale %.2f", Scene::GetTimeScale());
+			if (NetSession::GetRole() != NetSession::Role::Offline) {
+				const NetSession::Stats net = NetSession::GetStats();
+				ImGui::Text("%s  player %u  %zu players  %u objects", NetSession::IsServer() ? "server" : NetSession::IsConnected() ? "client" : "joining",
+					NetSession::LocalPlayer(), NetSession::GetPlayers().size(), net.Objects);
+				ImGui::Text("ping %.0f ms  up %.1f KB/s  down %.1f KB/s", net.PingMs, net.SentKBs, net.ReceivedKBs);
+			}
 		}
 		ImGui::End();
 	}

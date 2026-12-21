@@ -28,6 +28,7 @@
 #include "Scene/Systems/BehaviorSystem.h"
 #include "Scene/Systems/SequenceSystem.h"
 #include "Scene/Systems/NavigationSystem.h"
+#include "Scene/Systems/NetworkSystem.h"
 #include "Scene/Systems/PerceptionSystem.h"
 #include "Scene/Systems/ClothSystem.h"
 #include "Scene/Systems/GeometryNodesSystem.h"
@@ -99,6 +100,14 @@ namespace Lunex {
 		auto sequenceCameras = std::make_unique<SequenceCameraSystem>();
 		sequenceCameras->OnAttach(m_Context);
 		m_Systems.push_back(std::move(sequenceCameras));
+
+		// Multiplayer (priority: 90 what arrived, 480 what changed)
+		auto networkReceive = std::make_unique<NetworkReceiveSystem>();
+		networkReceive->OnAttach(m_Context);
+		m_Systems.push_back(std::move(networkReceive));
+		auto networkSend = std::make_unique<NetworkSendSystem>();
+		networkSend->OnAttach(m_Context);
+		m_Systems.push_back(std::move(networkSend));
 
 		// Navigation agents (priority: 170) - after the scripts and trees that send them, before characters and physics
 		auto navigation = std::make_unique<NavigationSystem>();
@@ -748,6 +757,10 @@ namespace Lunex {
 
 	template<>
 	void Scene::OnComponentAdded<MusicComponent>(Entity entity, MusicComponent& component) {
+	}
+
+	template<>
+	void Scene::OnComponentAdded<NetworkObjectComponent>(Entity entity, NetworkObjectComponent& component) {
 	}
 
 	// ========================================

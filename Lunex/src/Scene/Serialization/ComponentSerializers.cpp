@@ -8,7 +8,7 @@ namespace Lunex::ComponentSerializers {
 		// The order of the scene files written so far: keeps saved scenes stable in version control
 		static const std::vector<ComponentSerializer> all = {
 			Tag(), Transform(), Camera(), SpriteRenderer(), Group(), Blueprint(), Cloth(), Ragdoll(), Joint(), UIElement(), UICanvas(),
-			AudioSource(), AudioListener(), AudioReverbZone(), Music(), ParticleSystem(), Animator(), CircleRenderer(),
+			AudioSource(), AudioListener(), AudioReverbZone(), Music(), NetworkObject(), ParticleSystem(), Animator(), CircleRenderer(),
 			Rigidbody2D(), BoxCollider2D(), CircleCollider2D(),
 			Rigidbody3D(), BoxCollider3D(), SphereCollider3D(), CapsuleCollider3D(), MeshCollider3D(),
 			CylinderCollider3D(), ConeCollider3D(), CharacterController3D(),

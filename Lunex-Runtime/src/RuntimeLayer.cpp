@@ -6,6 +6,7 @@
 #include "Core/JobSystem/JobSystem.h"
 #include "Events/KeyEvent.h"
 #include "Input/InputManager.h"
+#include "Network/NetSession.h"
 #include "Project/Project.h"
 #include "Project/ProjectManager.h"
 #include "Project/Settings/EngineSettings.h"
@@ -76,11 +77,27 @@ namespace Lunex {
 			m_Dev.Init(context, m_Boot.ShowConsole, m_Boot.ShowStats);
 			if (!m_Boot.Exec.empty()) m_Dev.Execute(m_Boot.Exec);
 		}
+		StartNetwork();
+	}
+
+	// --host / --join: the session opens once the first scene runs
+	void RuntimeLayer::StartNetwork() {
+		NetSession::Settings& net = NetSession::GetSettings();
+		if (!m_Boot.PlayerName.empty()) net.PlayerName = m_Boot.PlayerName;
+		if (m_Boot.MaxPlayers) net.MaxPlayers = m_Boot.MaxPlayers;
+		net.BindAddress = m_Boot.BindAddress;
+		net.SimulatedLatencyMs = m_Boot.NetLag;
+		net.SimulatedJitterMs = m_Boot.NetJitter;
+		net.SimulatedLossPercent = m_Boot.NetLoss;
+		std::string error;
+		if (m_Boot.NetHost && !NetSession::Host(m_Boot.NetPort, &error)) LNX_LOG_ERROR("Network: could not host on port {0}: {1}", m_Boot.NetPort, error);
+		else if (!m_Boot.NetJoin.empty() && !NetSession::Join(m_Boot.NetJoin, m_Boot.NetPort, &error)) LNX_LOG_ERROR("Network: could not join {0}: {1}", m_Boot.NetJoin, error);
 	}
 
 	void RuntimeLayer::OnDetach() {
 		m_Dev.Shutdown();
 		m_Session.Stop();
+		NetSession::Shutdown();
 		if (m_FrameTimer) CloseHandle(m_FrameTimer);
 		m_FrameTimer = nullptr;
 	}
@@ -187,6 +204,15 @@ namespace Lunex {
 		if (IsVulkan()) RenderVulkan(*m_Session.Active());
 		m_Framebuffer->Unbind();
 		++m_Frames;
+
+		// --quit-on-disconnect: a client without its server closes
+		const bool online = NetSession::GetRole() != NetSession::Role::Offline;
+		if (m_Boot.QuitOnDisconnect && m_WasOnline && !online) {
+			LNX_LOG_WARN("Runtime: the network session ended, quitting (--quit-on-disconnect)");
+			m_Running = false;
+			Application::Get().Close();
+		}
+		m_WasOnline = online;
 	}
 
 	void RuntimeLayer::BeginFrame() {

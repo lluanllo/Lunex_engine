@@ -1,6 +1,8 @@
 #include "stpch.h"
 #include "SceneSession.h"
 
+#include "Network/NetSession.h"
+#include "PlayNetwork.h"
 #include "Scene/Scene.h"
 #include "Scene/SceneSerializer.h"
 #include "Scene/SaveGame.h"
@@ -102,6 +104,12 @@ namespace Lunex {
 			std::chrono::duration<float, std::milli>(std::chrono::steady_clock::now() - copied).count());
 		SetMode(SceneMode::Play);
 		SetActive(running);
+
+		// Multiplayer Play: this editor hosts, a game window for each other player joins it
+		if (PlayNetwork::Get().Players > 1) {
+			std::string error;
+			if (!PlayNetwork::Start(m_Path, error)) LNX_LOG_ERROR("Play: multiplayer did not start: {0}", error);
+		}
 	}
 
 	void SceneSession::Simulate() {
@@ -117,6 +125,8 @@ namespace Lunex {
 		if (m_Mode == SceneMode::Play) m_Active->OnRuntimeStop();
 		else if (m_Mode == SceneMode::Simulate) m_Active->OnSimulationStop();
 		else return;
+		NetSession::Shutdown();   // the game ended: no session outlives Play (the client windows quit with it)
+		PlayNetwork::Stop();
 		UISystem::Reset();
 		SetMode(SceneMode::Edit);
 		SetActive(m_Edited);

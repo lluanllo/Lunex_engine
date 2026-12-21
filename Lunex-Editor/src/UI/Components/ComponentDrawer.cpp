@@ -40,7 +40,7 @@ namespace Lunex::UI {
 	ComponentCategory ComponentDrawer::CategoryOf(const std::string& name) {
 		if (Has(name, "Collider") || Has(name, "Rigidbody") || Has(name, "Character") || name == "Joint" || name == "Cloth" || name == "Ragdoll") return ComponentCategory::Physics;
 		if (Has(name, "Script") || name == "Blueprint" || name == "Behavior Tree" || name == "Sequence" || name == "Gameplay Tags" || Has(name, "Interact")
-			|| Has(name, "Nav ") || name == "Perception") return ComponentCategory::Logic;
+			|| Has(name, "Nav ") || name == "Perception" || name == "Network Object") return ComponentCategory::Logic;
 		if (name == "Animator" || name == "Rig" || name == "Skin Weights" || name == "Shape Keys" || name == "Armature") return ComponentCategory::Animation;
 		if (Has(name, "Audio") || name == "Music") return ComponentCategory::Audio;
 		if (Has(name, "UI")) return ComponentCategory::Interface;
@@ -116,6 +116,7 @@ namespace Lunex::UI {
 		else if (name == "Cloth") { for (int i = 0; i < 3; i++) { const float y = 3.5f + i * 4.5f; dl->AddBezierCubic(at(2, y), at(6, y - 2.5f), at(10, y + 2.5f), at(14, y), col, w); } line(2, 3.5f, 2, 12.5f); line(14, 3.5f, 14, 12.5f); line(8, 3.5f, 8, 12.5f); }
 		else if (name == "Ragdoll") { dl->AddCircle(at(8, 3.2f), 1.9f * u, col, 12, w); line(8, 5.2f, 8, 10); line(3.5f, 9, 8, 6.5f); line(8, 6.5f, 12.5f, 5); line(8, 10, 5, 14); line(8, 10, 12, 13); }
 		else if (name == "Joint") { dl->AddCircle(at(4, 12), 2.6f * u, col, 14, w); dl->AddCircle(at(12, 4), 2.6f * u, col, 14, w); line(6, 10, 10, 6); }
+		else if (name == "Network Object") { line(8, 3.5f, 3.5f, 12); line(8, 3.5f, 12.5f, 12); line(3.5f, 12, 12.5f, 12); dl->AddCircleFilled(at(8, 3.5f), 2.1f * u, col); dl->AddCircleFilled(at(3.5f, 12), 2.1f * u, col); dl->AddCircleFilled(at(12.5f, 12), 2.1f * u, col); }
 		else if (name == "Music") { dl->AddCircleFilled(at(4.5f, 12), 2.3f * u, col); dl->AddCircleFilled(at(11.5f, 10.5f), 2.3f * u, col); line(6.6f, 12, 6.6f, 3.5f); line(13.6f, 10.5f, 13.6f, 2); dl->AddQuadFilled(at(6, 3.5f), at(14.2f, 2), at(14.2f, 4.5f), at(6, 6), col); }
 		else if (Has(name, "Audio")) {
 			dl->AddTriangleFilled(at(2, 8), at(8, 3), at(8, 13), col); dl->AddRectFilled(at(1.5f, 6), at(5, 10), col);

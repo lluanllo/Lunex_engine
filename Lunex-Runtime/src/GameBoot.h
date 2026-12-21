@@ -24,6 +24,13 @@
  *   --debug-draw                (dev) shows what scripts and blueprints draw to debug
  *   --exec "<command>; <command>"  (dev) console commands once the game started
  *   --console / --stats         (dev) the console (F1 or `) or the stats (F3) open at start
+ *   --host [port]               multiplayer: this game is the server (port 7777 by default)
+ *   --join <address[:port]>     multiplayer: joins a server
+ *   --player <name>             the name of this player
+ *   --bind <address>            a server: listen only on this address (127.0.0.1: this machine)
+ *   --max-players <n>           a server: how many players fit (the host included; 8 by default)
+ *   --net-lag <ms> --net-jitter <ms> --net-loss <percent>   (dev) a worse network than the real one
+ *   --quit-on-disconnect        a client that leaves or loses the server closes
  *   --frames <n> --screenshot <file.png>   automated runs: a picture of the window
  *                               after n frames, then quit
  */
@@ -51,6 +58,15 @@ namespace Lunex {
 		std::string Exec;                 // console commands at start (Development)
 		bool ShowConsole = false, ShowStats = false;   // (Development)
 		bool ForceOpenGL = false, ForceVulkan = false;
+		// Multiplayer from the command line
+		bool NetHost = false;
+		std::string NetJoin;              // address
+		uint16_t NetPort = 7777;
+		std::string PlayerName;
+		float NetLag = 0.0f, NetJitter = 0.0f, NetLoss = 0.0f;   // (Development)
+		bool QuitOnDisconnect = false;
+		std::string BindAddress;
+		uint32_t MaxPlayers = 0;          // 0: the session's default
 
 		bool DevTools() const { return !Profile.IsShipping(); }
 
