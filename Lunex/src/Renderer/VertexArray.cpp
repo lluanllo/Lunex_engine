@@ -1,4 +1,4 @@
-#include "Stpch.h"
+#include "stpch.h"
 
 #include "Renderer/VertexArray.h"
 #include "RHI/RHI.h"

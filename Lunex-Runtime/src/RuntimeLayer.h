@@ -11,7 +11,7 @@
 #include "GameSession.h"
 
 #include "Core/Layer.h"
-#include "Renderer/Framebuffer.h"
+#include "Renderer/FrameBuffer.h"
 
 #include <chrono>
 

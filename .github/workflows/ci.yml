@@ -70,7 +70,7 @@ jobs:
         run: |
           git submodule update --init --depth 1 $ENGINE_SUBMODULES
           sudo apt-get update -qq
-          sudo apt-get install -y -qq libassimp-dev libx11-dev libxrandr-dev libxinerama-dev libxcursor-dev libxi-dev libgl-dev > /dev/null
+          sudo apt-get install -y -qq libassimp-dev libx11-dev libxrandr-dev libxinerama-dev libxcursor-dev libxi-dev libgl-dev libwayland-dev libxkbcommon-dev > /dev/null
       - name: Vulkan SDK (cache)
         id: vulkan
         uses: actions/cache@v4
@@ -123,6 +123,7 @@ jobs:
         with:
           name: linux-smoke
           path: |
+            build.log
             smoke.png
             smoke.log
             Lunex-Editor/Lunex.log

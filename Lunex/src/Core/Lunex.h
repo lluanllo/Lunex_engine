@@ -35,7 +35,7 @@
 #include "RHI/RHI.h"
 #include "Renderer/Buffer.h"
 #include "Renderer/Shader.h"
-#include "Renderer/Framebuffer.h"
+#include "Renderer/FrameBuffer.h"
 #include "Renderer/Texture.h"
 #include "Renderer/VertexArray.h"
 #include "Scene/Camera/OrthographicCamera.h"

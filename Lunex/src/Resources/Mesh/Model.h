@@ -23,7 +23,6 @@ struct aiNode;
 struct aiScene;
 struct aiMesh;
 struct aiMaterial;
-enum aiTextureType : int;
 
 namespace Lunex {
 
@@ -111,7 +110,8 @@ namespace Lunex {
 		void ProcessNode(aiNode* node, const aiScene* scene, const glm::mat4& parentTransform);
 		void BuildSkeleton(const aiScene* scene, const glm::mat4& importTransform);
 		Ref<Mesh> ProcessMesh(aiMesh* mesh, const aiScene* scene, const glm::mat4& transform);
-		std::vector<MeshTexture> LoadMaterialTextures(aiMaterial* mat, aiTextureType type, const std::string& typeName, const aiScene* scene);
+		// type: an aiTextureType (an int here: the enum has no fixed type to declare it ahead with)
+		std::vector<MeshTexture> LoadMaterialTextures(aiMaterial* mat, int type, const std::string& typeName, const aiScene* scene);
 		ModelMaterialData ExtractMaterialData(aiMaterial* material, const aiScene* scene);
 		std::string ResolveTexturePath(const std::string& texPath, const aiScene* scene);
 		std::string ExtractEmbeddedTexture(int index, const aiScene* scene);

@@ -1,11 +1,11 @@
 #pragma once
 
 #include "Core/Core.h"
-#include "Renderer/Framebuffer.h"
+#include "Renderer/FrameBuffer.h"
 #include "Assets/Materials/MaterialAsset.h"
 #include "Resources/Render/MaterialInstance.h"
 #include "Scene/Camera/EditorCamera.h"
-#include "resources/Mesh/Model.h"
+#include "Resources/Mesh/Model.h"
 #include "Scene/Lighting/Light.h"
 #include "Renderer/Texture.h"
 #include <glm/glm.hpp>

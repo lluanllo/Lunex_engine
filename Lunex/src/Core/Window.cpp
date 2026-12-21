@@ -1,5 +1,5 @@
 #include "stpch.h"
-#include "Core/window.h"
+#include "Core/Window.h"
 
 #ifdef LNX_PLATFORM_WINDOWS
 	#include "Platform/Windows/WindowsWindow.h"

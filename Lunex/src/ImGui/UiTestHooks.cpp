@@ -4,9 +4,7 @@
 #include "Core/Application.h"
 
 #include <imgui_internal.h>
-#include <GLFW/glfw3.h>
-#define GLFW_EXPOSE_NATIVE_WIN32
-#include <GLFW/glfw3native.h>
+#include "Core/WindowCapture.h"
 
 #include <fstream>
 
@@ -42,43 +40,26 @@ namespace Lunex::UiTest {
 	}
 
 	bool CaptureWindow(const std::filesystem::path& path) {
-		HWND hwnd = glfwGetWin32Window(static_cast<GLFWwindow*>(Application::Get().GetWindow().GetNativeWindow()));
-		RECT rect{};
-		if (!hwnd || !GetClientRect(hwnd, &rect)) return false;
-		const int width = rect.right - rect.left, height = rect.bottom - rect.top;
-		if (width <= 0 || height <= 0) return false;
+		int width = 0, height = 0;
+		std::vector<uint8_t> rgba;
+		if (!Lunex::CaptureWindow(static_cast<GLFWwindow*>(Application::Get().GetWindow().GetNativeWindow()), width, height, rgba)) return false;
 
-		HDC windowDC = GetDC(hwnd);
-		HDC memoryDC = CreateCompatibleDC(windowDC);
-		HBITMAP bitmap = CreateCompatibleBitmap(windowDC, width, height);
-		HGDIOBJ old = SelectObject(memoryDC, bitmap);
-		// PW_CLIENTONLY | PW_RENDERFULLCONTENT: the composed image, also of Vulkan swap chains
-		const bool printed = PrintWindow(hwnd, memoryDC, 0x1 | 0x2) != 0;
-
-		BITMAPINFOHEADER header{};
-		header.biSize = sizeof(header);
-		header.biWidth = width;
-		header.biHeight = height;   // bottom-up, as BMP files store it
-		header.biPlanes = 1;
-		header.biBitCount = 24;
-		header.biCompression = BI_RGB;
-		const int stride = (width * 3 + 3) & ~3;
-		std::vector<uint8_t> pixels(static_cast<size_t>(stride) * height);
-		GetDIBits(memoryDC, bitmap, 0, height, pixels.data(), reinterpret_cast<BITMAPINFO*>(&header), DIB_RGB_COLORS);
-		SelectObject(memoryDC, old);
-		DeleteObject(bitmap);
-		DeleteDC(memoryDC);
-		ReleaseDC(hwnd, windowDC);
-		if (!printed) return false;
-
-		BITMAPFILEHEADER file{};
-		file.bfType = 0x4D42;
-		file.bfOffBits = sizeof(file) + sizeof(header);
-		file.bfSize = file.bfOffBits + static_cast<DWORD>(pixels.size());
+		// 24-bit BMP, bottom-up rows padded to 4 bytes
+		const uint32_t stride = (static_cast<uint32_t>(width) * 3 + 3) & ~3u;
+		const uint32_t imageBytes = stride * static_cast<uint32_t>(height);
+		std::vector<uint8_t> pixels(imageBytes, 0);
+		for (int y = 0; y < height; ++y) {
+			const uint8_t* row = &rgba[static_cast<size_t>(height - 1 - y) * width * 4];
+			uint8_t* out = &pixels[static_cast<size_t>(y) * stride];
+			for (int x = 0; x < width; ++x) { out[x * 3] = row[x * 4 + 2]; out[x * 3 + 1] = row[x * 4 + 1]; out[x * 3 + 2] = row[x * 4]; }
+		}
+		auto put16 = [](std::ofstream& o, uint16_t v) { o.put(static_cast<char>(v & 0xFF)); o.put(static_cast<char>(v >> 8)); };
+		auto put32 = [](std::ofstream& o, uint32_t v) { for (int i = 0; i < 4; ++i) o.put(static_cast<char>((v >> (i * 8)) & 0xFF)); };
 		std::ofstream out(path, std::ios::binary);
-		out.write(reinterpret_cast<const char*>(&file), sizeof(file));
-		out.write(reinterpret_cast<const char*>(&header), sizeof(header));
-		out.write(reinterpret_cast<const char*>(pixels.data()), pixels.size());
+		put16(out, 0x4D42); put32(out, 14 + 40 + imageBytes); put32(out, 0); put32(out, 14 + 40);           // file header
+		put32(out, 40); put32(out, static_cast<uint32_t>(width)); put32(out, static_cast<uint32_t>(height));  // info header
+		put16(out, 1); put16(out, 24); put32(out, 0); put32(out, imageBytes); put32(out, 2835); put32(out, 2835); put32(out, 0); put32(out, 0);
+		out.write(reinterpret_cast<const char*>(pixels.data()), static_cast<std::streamsize>(pixels.size()));
 		return out.good();
 	}
 
