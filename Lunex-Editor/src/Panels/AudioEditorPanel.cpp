@@ -9,6 +9,7 @@
 
 #include "../UI/UICore.h"
 #include "../UI/Controls/UIProperty.h"
+#include "../UI/Controls/PropertyFields.h"
 #include "../UI/Controls/UIButton.h"
 #include "../UI/Components/ComponentDrawer.h"
 
@@ -153,7 +154,16 @@ namespace Lunex {
 		for (int i = 0; i < static_cast<int>(a.Clips.size()); i++) {
 			ImGui::PushID(i);
 			const float w = ImGui::GetContentRegionAvail().x;
-			if (ImGui::Selectable(std::filesystem::path(a.Clips[i].Path).filename().string().c_str(), m_Selected == i, ImGuiSelectableFlags_AllowOverlap, ImVec2(w - 250.0f, 0.0f))) m_Selected = i;
+			const float extra = a.SwitchGroup.empty() ? 0.0f : 110.0f;
+			if (ImGui::Selectable(std::filesystem::path(a.Clips[i].Path).filename().string().c_str(), m_Selected == i, ImGuiSelectableFlags_AllowOverlap, ImVec2(w - 250.0f - extra, 0.0f))) m_Selected = i;
+			if (!a.SwitchGroup.empty()) {
+				ImGui::SameLine(w - 240.0f - extra);
+				ImGui::SetNextItemWidth(100.0f);
+				char sw[64];
+				strncpy_s(sw, a.Clips[i].Switch.c_str(), sizeof(sw) - 1);
+				if (ImGui::InputTextWithHint("##sw", "any switch", sw, sizeof(sw))) { a.Clips[i].Switch = sw; changed = true; }
+				if (ImGui::IsItemHovered()) ImGui::SetTooltip("Played when the switch '%s' has this value (empty: when no clip has it)", a.SwitchGroup.c_str());
+			}
 			ImGui::SameLine(w - 240.0f);
 			ImGui::SetNextItemWidth(100.0f);
 			changed |= ImGui::DragFloat("##v", &a.Clips[i].Volume, 0.01f, 0.0f, 4.0f, "volume %.2f");
@@ -184,7 +194,40 @@ namespace Lunex {
 		if (a.Clips.size() > 1) {
 			int mode = static_cast<int>(a.Mode);
 			if (PropertyDropdown("Order", mode, std::vector<std::string>{ "Random", "Shuffle (no repeats)", "Sequence" })) { a.Mode = static_cast<AudioAsset::PlayMode>(mode); changed = true; }
+			changed |= PropertyText("Switch group", a.SwitchGroup);
+			if (ImGui::IsItemHovered()) ImGui::SetTooltip("Each clip can belong to a value of this switch (\"Surface\": Grass, Stone...).\nSet it per entity with Set Audio Switch, or for everyone with a state of that name");
 		}
+
+		// ---- Game parameters ----
+		ComponentDrawer::DrawSectionHeader("", "Game parameters");
+		int removeMod = -1;
+		for (int i = 0; i < static_cast<int>(a.Modulations.size()); i++) {
+			AudioAsset::Modulation& m = a.Modulations[i];
+			ImGui::PushID(1000 + i);
+			ImGui::SetNextItemWidth(110.0f);
+			char name[64];
+			strncpy_s(name, m.Parameter.c_str(), sizeof(name) - 1);
+			if (ImGui::InputTextWithHint("##p", "parameter", name, sizeof(name))) { m.Parameter = name; changed = true; }
+			ImGui::SameLine();
+			ImGui::SetNextItemWidth(80.0f);
+			int what = static_cast<int>(m.What);
+			if (ImGui::Combo("##t", &what, "Volume\0Pitch\0")) { m.What = static_cast<AudioAsset::Modulation::Target>(what); changed = true; }
+			ImGui::SameLine();
+			ImGui::SetNextItemWidth(130.0f);
+			changed |= ImGui::DragFloatRange2("##in", &m.InMin, &m.InMax, 0.01f, -10000.0f, 10000.0f, "in %.2f", "%.2f");
+			ImGui::SameLine();
+			ImGui::SetNextItemWidth(130.0f);
+			changed |= ImGui::DragFloatRange2("##out", &m.OutMin, &m.OutMax, 0.01f, 0.0f, 16.0f, "x %.2f", "%.2f");
+			ImGui::SameLine();
+			ImGui::TextDisabled("now x%.2f", m.Map(AudioEngine::GetParameter(m.Parameter)));
+			ImGui::SameLine();
+			if (ImGui::SmallButton("x")) removeMod = i;
+			ImGui::PopID();
+		}
+		if (removeMod >= 0) { a.Modulations.erase(a.Modulations.begin() + removeMod); changed = true; }
+		if (ImGui::Button("+ Parameter")) { a.Modulations.push_back({ "RPM", AudioAsset::Modulation::Target::Pitch, 0.0f, 1.0f, 1.0f, 2.0f }); changed = true; }
+		ImGui::SameLine();
+		ImGui::TextDisabled("scales volume or pitch: the entity's parameter, else the global one");
 
 		// ---- Playback ----
 		ComponentDrawer::DrawSectionHeader("", "Playback");

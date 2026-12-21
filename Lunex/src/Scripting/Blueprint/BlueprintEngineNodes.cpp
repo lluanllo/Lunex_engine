@@ -4,6 +4,7 @@
 #include "Asset/Prefab.h"
 #include "Audio/AudioEngine.h"
 #include "Audio/AudioWwise.h"
+#include "Audio/AudioMusic.h"
 #include "Gameplay/GameEvents.h"
 #include "Physics/PhysicsCore.h"
 #include "Physics/BodyOwner.h"
@@ -443,8 +444,38 @@ namespace Lunex::Blueprint::Detail {
 			action("BP.AudioSourceSet", "Set Audio Source", "Audio", 180.0f, { Target(), PF("Volume", 1.0f, 0.0f, 2.0f), PF("Pitch", 1.0f, 0.1f, 3.0f) }, {}, [](Exec& x, const Node& n) { if (auto* c = Get<AudioSourceComponent>(x.E(n))) { c->Volume = x.F(n, "Volume"); c->Pitch = x.F(n, "Pitch"); } });
 			action("BP.StopAllSounds", "Stop All Sounds", "Audio", 160.0f, {}, {}, [](Exec&, const Node&) { AudioEngine::StopAll(); });
 			action("BP.SetGameParameter", "Set Game Parameter", "Audio", 190.0f, { Str("Name", "Health"), PF("Value") }, {}, [](Exec& x, const Node& n) { AudioEngine::SetParameter(x.S(n, "Name"), x.F(n, "Value")); }).Description = "Mixer bindings and Wwise RTPCs";
-			action("BP.SetSwitch", "Set Wwise Switch", "Audio", 180.0f, { Target(), Str("Group"), Str("Switch") }, {}, [](Exec& x, const Node& n) { Entity e = x.E(n); Wwise::SetSwitch(x.S(n, "Group"), x.S(n, "Switch"), e ? static_cast<uint64_t>(e.GetUUID()) : 0); });
-			action("BP.SetState", "Set Wwise State", "Audio", 180.0f, { Str("Group"), Str("State") }, {}, [](Exec& x, const Node& n) { Wwise::SetState(x.S(n, "Group"), x.S(n, "State")); });
+			auto id = [](Entity e) { return e ? static_cast<uint64_t>(e.GetUUID()) : 0ull; };
+			action("BP.SetSwitch", "Set Audio Switch", "Audio", 180.0f, { Target(), Str("Group", "Surface"), Str("Switch", "Grass") }, {}, [id](Exec& x, const Node& n) { AudioEngine::SetSwitch(x.S(n, "Group"), x.S(n, "Switch"), id(x.E(n))); })
+				.Description = "Which clips of a .luaudio with that switch group this entity plays (and Wwise switches)";
+			action("BP.SetState", "Set Audio State", "Audio", 180.0f, { Str("Group", "Mood"), Str("State", "Calm") }, {}, [](Exec& x, const Node& n) { AudioEngine::SetState(x.S(n, "Group"), x.S(n, "State")); })
+				.Description = "Global state: music that follows the group goes to the section of that name (and Wwise states)";
+			pure("BP.GetAudioState", "Get Audio State", "Audio", 170.0f, { Str("Group", "Mood") }, { P("State", PinType::String) }, [](Exec& x, const Node& n) { x.SetS(n, "State", AudioEngine::GetState(x.S(n, "Group"))); });
+			action("BP.SetSoundParameter", "Set Entity Game Parameter", "Audio", 210.0f, { Target(), Str("Name", "RPM"), PF("Value") }, {}, [id](Exec& x, const Node& n) { AudioEngine::SetParameter(x.S(n, "Name"), x.F(n, "Value"), id(x.E(n))); })
+				.Description = "Only for the sounds of this entity: modulations of its .luaudio assets";
+
+			// ---- Music ----
+			const std::vector<std::string> syncs = { "Default", "Immediate", "Beat", "Bar", "End" };
+			auto sync = [syncs](const Node& n) { const auto at = std::find(syncs.begin(), syncs.end(), Prop(n, "Sync", "Default")); return at == syncs.end() ? -1 : static_cast<int>(at - syncs.begin()) - 1; };
+			action("BP.PlayMusic", "Play Music", "Audio", 190.0f, { Str("Music", "Music/Music.lumusic"), PF("Fade In", 1.0f, 0.0f, 30.0f), Str("Section") }, { P("Started", PinType::Bool) },
+				[](Exec& x, const Node& n) { x.SetB(n, "Started", AudioMusic::Play(AudioAsset::Resolve(x.S(n, "Music")), x.F(n, "Fade In"), x.S(n, "Section"))); })
+				.Description = "Dynamic music (.lumusic). Section empty: the state's, else its start";
+			action("BP.StopMusic", "Stop Music", "Audio", 160.0f, { PF("Fade", 1.0f, 0.0f, 30.0f) }, {}, [](Exec& x, const Node& n) { AudioMusic::Stop(x.F(n, "Fade")); });
+			action("BP.MusicGoTo", "Music Go To", "Audio", 180.0f, { Str("Section", "Combat") }, { P("Found", PinType::Bool) },
+				[sync](Exec& x, const Node& n) { x.SetB(n, "Found", AudioMusic::GoTo(x.S(n, "Section"), sync(n))); })
+				.Enums = { { "Sync", syncs } };
+			action("BP.PlayStinger", "Play Stinger", "Audio", 170.0f, { Str("Stinger", "Hit") }, {}, [](Exec& x, const Node& n) { AudioMusic::PlayStinger(x.S(n, "Stinger")); })
+				.Description = "A stinger of the music asset, on its next beat or bar";
+			action("BP.SetMusicVolume", "Set Music Volume", "Audio", 170.0f, { PF("Volume", 1.0f, 0.0f, 2.0f) }, {}, [](Exec& x, const Node& n) { AudioMusic::SetVolume(x.F(n, "Volume")); });
+			pure("BP.MusicState", "Music State", "Audio", 170.0f, {}, { P("Playing", PinType::Bool), P("Section", PinType::String), P("Next", PinType::String), P("Bar", PinType::Int), P("Beat", PinType::Int), P("Position", PinType::Float) },
+				[](Exec& x, const Node& n) {
+					const MusicStatus s = AudioMusic::GetStatus();
+					x.SetB(n, "Playing", s.Playing);
+					x.SetS(n, "Section", s.Section);
+					x.SetS(n, "Next", s.Next);
+					x.SetF(n, "Bar", static_cast<float>(s.Bar));
+					x.SetF(n, "Beat", static_cast<float>(s.Beat));
+					x.SetF(n, "Position", static_cast<float>(s.Position));
+				});
 			action("BP.SetBusVolume", "Set Bus Volume", "Audio", 170.0f, { Str("Bus", "Music"), PF("Volume (dB)", 0.0f, -60.0f, 6.0f) }, {}, [](Exec& x, const Node& n) { AudioEngine::SetBusVolume(x.S(n, "Bus"), x.F(n, "Volume (dB)")); });
 			action("BP.SetBusMute", "Mute Bus", "Audio", 160.0f, { Str("Bus", "Music"), P("Mute", PinType::Bool, glm::vec4(1.0f)) }, {}, [](Exec& x, const Node& n) { AudioEngine::SetBusMute(x.S(n, "Bus"), x.B(n, "Mute")); });
 			action("BP.SetSnapshot", "Set Mixer Snapshot", "Audio", 180.0f, { Str("Snapshot"), PF("Seconds", 0.5f) }, {}, [](Exec& x, const Node& n) { AudioEngine::SetSnapshot(x.S(n, "Snapshot"), x.F(n, "Seconds")); });

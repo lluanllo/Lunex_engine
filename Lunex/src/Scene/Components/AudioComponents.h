@@ -2,7 +2,7 @@
 
 /**
  * @file AudioComponents.h
- * @brief Sound sources, the listener and reverb zones.
+ * @brief Sound sources, the listener, reverb zones and the music of the scene.
  */
 
 #include <glm/glm.hpp>
@@ -66,5 +66,18 @@ namespace Lunex {
 		float Damp = 0.4f;
 	};
 #define LNX_AUDIO_ZONE_FIELDS(F) F(Bus) F(Radius) F(Falloff) F(Wet) F(Room) F(Damp)
+
+	// Plays a dynamic music asset (.lumusic) when the game starts. The music is global: one at a time
+	struct MusicComponent {
+		std::string Music;
+		bool PlayOnStart = true;
+		std::string Section;              // empty = the state's, else the asset's start
+		float FadeIn = 1.0f;
+		bool StopOnDestroy = false;       // else it keeps playing when the entity is destroyed
+		float FadeOut = 1.0f;
+
+		bool Started = false;             // runtime
+	};
+#define LNX_MUSIC_FIELDS(F) F(Music) F(PlayOnStart) F(Section) F(FadeIn) F(StopOnDestroy) F(FadeOut)
 
 }

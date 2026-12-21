@@ -6,6 +6,7 @@
 #include "Cinematics/Sequence.h"
 #include "Graph/NodeGraph.h"
 #include "Audio/AudioAsset.h"
+#include "Audio/AudioMusic.h"
 #include "Assets/Animation/AnimationAsset.h"
 
 namespace Lunex::UndoDocuments {
@@ -38,6 +39,14 @@ namespace Lunex::UndoDocuments {
 		UndoHistory::Get().TrackDocument<AudioAsset>(asset, "Audio: " + asset->Name,
 			[](const AudioAsset& a) { return a.ToText(); },
 			[](AudioAsset& a, const std::string& state) { a.FromText(state); },
+			std::move(onRestored));
+	}
+
+	void TrackMusic(const Ref<MusicAsset>& asset, std::function<void()> onRestored) {
+		if (!asset) return;
+		UndoHistory::Get().TrackDocument<MusicAsset>(asset, "Music: " + asset->Name,
+			[](const MusicAsset& a) { return a.ToText(); },
+			[](MusicAsset& a, const std::string& state) { a.FromText(state); },
 			std::move(onRestored));
 	}
 

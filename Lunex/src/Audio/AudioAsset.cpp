@@ -65,16 +65,32 @@ namespace Lunex {
 		return path.generic_string();
 	}
 
-	int AudioAsset::PickClip() {
-		const int count = static_cast<int>(Clips.size());
+	float AudioAsset::Modulation::Map(float value) const {
+		const float range = InMax - InMin;
+		const float t = std::abs(range) > 1e-6f ? std::clamp((value - InMin) / range, 0.0f, 1.0f) : (value >= InMax ? 1.0f : 0.0f);
+		return OutMin + (OutMax - OutMin) * t;
+	}
+
+	int AudioAsset::PickClip(const std::string& switchValue) {
+		// The clips that can play: those of the switch, else those without one, else all
+		std::vector<int> pool;
+		if (!SwitchGroup.empty()) {
+			for (int i = 0; i < static_cast<int>(Clips.size()); i++) if (!switchValue.empty() && Clips[i].Switch == switchValue) pool.push_back(i);
+			if (pool.empty()) for (int i = 0; i < static_cast<int>(Clips.size()); i++) if (Clips[i].Switch.empty()) pool.push_back(i);
+		}
+		if (pool.empty()) for (int i = 0; i < static_cast<int>(Clips.size()); i++) pool.push_back(i);
+		const int count = static_cast<int>(pool.size());
 		if (count == 0) return -1;
-		if (count == 1) return m_Last = 0;
+		if (count == 1) return m_Last = pool[0];
+		const auto in = [&](int clip) { return std::find(pool.begin(), pool.end(), clip) != pool.end(); };
 		switch (Mode) {
-			case PlayMode::Sequence: return m_Last = (m_Last + 1) % count;
+			case PlayMode::Sequence: {
+				const auto it = std::find(pool.begin(), pool.end(), m_Last);
+				return m_Last = it == pool.end() || it + 1 == pool.end() ? pool[0] : *(it + 1);
+			}
 			case PlayMode::Shuffle: {
-				if (m_Bag.empty() || std::any_of(m_Bag.begin(), m_Bag.end(), [&](int i) { return i >= count; })) {
-					m_Bag.clear();
-					for (int i = 0; i < count; i++) m_Bag.push_back(i);
+				if (m_Bag.empty() || !std::all_of(m_Bag.begin(), m_Bag.end(), in)) {
+					m_Bag = pool;
 					std::shuffle(m_Bag.begin(), m_Bag.end(), Rng());
 					if (m_Bag.back() == m_Last) std::swap(m_Bag.front(), m_Bag.back());   // not twice in a row
 				}
@@ -84,14 +100,14 @@ namespace Lunex {
 			}
 			default: {
 				float total = 0.0f;
-				for (const Clip& c : Clips) total += std::max(c.Weight, 0.0f);
-				if (total <= 0.0f) return m_Last = 0;
+				for (int i : pool) total += std::max(Clips[i].Weight, 0.0f);
+				if (total <= 0.0f) return m_Last = pool[0];
 				float r = std::uniform_real_distribution<float>(0.0f, total)(Rng());
-				for (int i = 0; i < count; i++) {
+				for (int i : pool) {
 					r -= std::max(Clips[i].Weight, 0.0f);
 					if (r <= 0.0f) return m_Last = i;
 				}
-				return m_Last = count - 1;
+				return m_Last = pool.back();
 			}
 		}
 	}
@@ -107,10 +123,21 @@ namespace Lunex {
 #define LNX_EMIT(name) out << YAML::Key << #name << YAML::Value << name;
 		LNX_AUDIO_FIELDS(LNX_EMIT)
 #undef LNX_EMIT
+		if (!SwitchGroup.empty()) out << YAML::Key << "SwitchGroup" << YAML::Value << SwitchGroup;
 		out << YAML::Key << "Clips" << YAML::BeginSeq;
-		for (const Clip& c : Clips)
-			out << YAML::Flow << YAML::BeginMap << YAML::Key << "Path" << YAML::Value << c.Path << YAML::Key << "Weight" << YAML::Value << c.Weight << YAML::Key << "Volume" << YAML::Value << c.Volume << YAML::EndMap;
+		for (const Clip& c : Clips) {
+			out << YAML::Flow << YAML::BeginMap << YAML::Key << "Path" << YAML::Value << c.Path << YAML::Key << "Weight" << YAML::Value << c.Weight << YAML::Key << "Volume" << YAML::Value << c.Volume;
+			if (!c.Switch.empty()) out << YAML::Key << "Switch" << YAML::Value << c.Switch;
+			out << YAML::EndMap;
+		}
 		out << YAML::EndSeq;
+		if (!Modulations.empty()) {
+			out << YAML::Key << "Modulations" << YAML::BeginSeq;
+			for (const Modulation& m : Modulations)
+				out << YAML::Flow << YAML::BeginMap << YAML::Key << "Parameter" << YAML::Value << m.Parameter << YAML::Key << "Target" << YAML::Value << static_cast<int>(m.What)
+					<< YAML::Key << "InMin" << YAML::Value << m.InMin << YAML::Key << "InMax" << YAML::Value << m.InMax << YAML::Key << "OutMin" << YAML::Value << m.OutMin << YAML::Key << "OutMax" << YAML::Value << m.OutMax << YAML::EndMap;
+			out << YAML::EndSeq;
+		}
 		out << YAML::Key << "Spatial" << YAML::BeginMap;
 		out << YAML::Key << "Rolloff" << YAML::Value << static_cast<int>(Spatial.Rolloff);
 #define LNX_EMIT(name) out << YAML::Key << #name << YAML::Value << Spatial.name;
@@ -128,8 +155,18 @@ namespace Lunex {
 #define LNX_READ(name) if (root[#name]) name = root[#name].as<std::decay_t<decltype(name)>>(name);
 			LNX_AUDIO_FIELDS(LNX_READ)
 #undef LNX_READ
+			SwitchGroup = root["SwitchGroup"].as<std::string>("");
 			Clips.clear();
-			for (const auto& c : root["Clips"]) Clips.push_back({ c["Path"].as<std::string>(""), c["Weight"].as<float>(1.0f), c["Volume"].as<float>(1.0f) });
+			for (const auto& c : root["Clips"]) Clips.push_back({ c["Path"].as<std::string>(""), c["Weight"].as<float>(1.0f), c["Volume"].as<float>(1.0f), c["Switch"].as<std::string>("") });
+			Modulations.clear();
+			for (const auto& m : root["Modulations"]) {
+				Modulation mod;
+				mod.Parameter = m["Parameter"].as<std::string>("");
+				mod.What = static_cast<Modulation::Target>(m["Target"].as<int>(0));
+				mod.InMin = m["InMin"].as<float>(0.0f); mod.InMax = m["InMax"].as<float>(1.0f);
+				mod.OutMin = m["OutMin"].as<float>(1.0f); mod.OutMax = m["OutMax"].as<float>(1.0f);
+				if (!mod.Parameter.empty()) Modulations.push_back(mod);
+			}
 			if (const YAML::Node s = root["Spatial"]) {
 				Spatial.Rolloff = static_cast<AudioRolloff>(s["Rolloff"].as<int>(0));
 #define LNX_READ(name) if (s[#name]) Spatial.name = s[#name].as<std::decay_t<decltype(Spatial.name)>>(Spatial.name);

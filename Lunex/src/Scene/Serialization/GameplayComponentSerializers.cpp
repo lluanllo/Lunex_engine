@@ -581,4 +581,14 @@ namespace Lunex::ComponentSerializers::Entries {
 			});
 	}
 
+	ComponentSerializer Music() {
+		return ComponentSerializer::For<MusicComponent>("MusicComponent",
+			[](YAML::Emitter& out, const MusicComponent& c) { LNX_MUSIC_FIELDS(LNX_YAML_WRITE_FIELD) },
+			[](const YAML::Node& node, Entity entity) {
+				constexpr const char* kName = "MusicComponent";
+				auto& c = entity.AddOrReplaceComponent<MusicComponent>();
+				LNX_MUSIC_FIELDS(LNX_YAML_READ_FIELD)
+			});
+	}
+
 }
