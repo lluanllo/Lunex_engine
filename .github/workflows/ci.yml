@@ -1,0 +1,60 @@
+# Lunex-Tests on Windows and Linux on every push and pull request. Only the libraries the tests
+# use are checked out, not the whole vendor folder.
+name: CI
+
+on:
+  push:
+    branches: [master, dev]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  PREMAKE_VERSION: 5.0.0-beta6
+  TEST_SUBMODULES: vendor/glm vendor/yaml-cpp vendor/enet
+
+jobs:
+  tests-linux:
+    name: Tests (Linux)
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Libraries
+        run: git submodule update --init --depth 1 $TEST_SUBMODULES
+      - name: Premake
+        run: |
+          curl -fsSL -o premake.tar.gz "https://github.com/premake/premake-core/releases/download/v${PREMAKE_VERSION}/premake-${PREMAKE_VERSION}-linux.tar.gz"
+          tar -xzf premake.tar.gz ./premake5 || tar -xzf premake.tar.gz premake5
+          ./premake5 gmake
+      - name: Build
+        run: |
+          set +e
+          make -k -j"$(nproc)" config=release Lunex-Tests > build.log 2>&1
+          status=$?
+          tail -n 5 build.log
+          grep -E "error:|Error [0-9]" build.log | sort -u | head -150
+          exit $status
+      - name: Run
+        run: bin/Release-linux-x86_64/Lunex-Tests/Lunex-Tests
+
+  tests-windows:
+    name: Tests (Windows)
+    runs-on: windows-2022
+    steps:
+      - uses: actions/checkout@v4
+      - name: Libraries
+        shell: bash
+        run: git submodule update --init --depth 1 $TEST_SUBMODULES
+      - uses: microsoft/setup-msbuild@v2
+      - name: Premake
+        run: vendor\bin\premake\premake5.exe vs2022
+      - name: Build
+        run: msbuild Lunex-Tests\Lunex-Tests.vcxproj /p:Configuration=Release /p:Platform=x64 /m /v:minimal /nologo
+      - name: Run
+        run: bin\Release-windows-x86_64\Lunex-Tests\Lunex-Tests.exe

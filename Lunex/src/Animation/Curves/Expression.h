@@ -10,6 +10,7 @@
  * copysign, sign) plus pi, e, True and False. Results follow Python's semantics.
  */
 
+#include <cstdint>
 #include <string>
 #include <vector>
 
