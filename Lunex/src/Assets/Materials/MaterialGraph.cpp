@@ -135,7 +135,7 @@ namespace Lunex::MaterialGraph {
 		std::string item;
 		while (std::getline(ss, item, ';')) {
 			RampStop s;
-			if (sscanf_s(item.c_str(), "%f:%f,%f,%f,%f", &s.Position, &s.Color.r, &s.Color.g, &s.Color.b, &s.Color.a) == 5)
+			if (std::sscanf(item.c_str(), "%f:%f,%f,%f,%f", &s.Position, &s.Color.r, &s.Color.g, &s.Color.b, &s.Color.a) == 5)
 				stops.push_back(s);
 		}
 		if (stops.empty()) stops = { { 0.0f, glm::vec4(0, 0, 0, 1) }, { 1.0f, glm::vec4(1.0f) } };

@@ -40,7 +40,7 @@ namespace Lunex::ScriptBindings {
 	}
 
 	int CopyText(const std::string& text, char* out, int size) {
-		if (out && size > 0) strncpy_s(out, static_cast<size_t>(size), text.c_str(), _TRUNCATE);
+		if (out && size > 0) std::snprintf(out, static_cast<size_t>(size), "%s", text.c_str());
 		return static_cast<int>(text.size());
 	}
 

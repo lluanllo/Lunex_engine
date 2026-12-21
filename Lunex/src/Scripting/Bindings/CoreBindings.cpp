@@ -70,7 +70,7 @@ namespace Lunex::ScriptBindings {
 			if (it == overrides.end() || static_cast<int>(it->second.Type) != type) return false;
 			for (int i = 0; i < 4; i++) outNumbers[i] = it->second.Number[i];
 			if (outString && outStringSize > 0) {
-				strncpy_s(outString, static_cast<size_t>(outStringSize), it->second.String.c_str(), _TRUNCATE);
+				std::snprintf(outString, static_cast<size_t>(outStringSize), "%s", it->second.String.c_str());
 			}
 			return true;
 		};
