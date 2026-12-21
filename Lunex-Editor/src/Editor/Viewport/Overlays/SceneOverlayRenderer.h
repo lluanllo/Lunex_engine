@@ -20,6 +20,7 @@ namespace Lunex {
 	struct OverlaySettings {
 		bool Colliders2D = false;
 		bool Colliders3D = false;
+		bool Navigation = false;
 		glm::vec4 Collider2DColor{ 1.0f };
 		glm::vec4 Collider3DColor{ 1.0f };
 		glm::vec4 OutlineColor{ 1.0f, 0.5f, 0.0f, 1.0f };   // single selection

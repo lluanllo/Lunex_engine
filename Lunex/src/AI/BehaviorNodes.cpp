@@ -121,6 +121,11 @@ namespace Lunex::AI {
 			sees.Test = Actions::CanSee;
 			sees.Summary = [](const Node& n) { return NotWord(n) + Named(n, "Target") + ", " + ParamText(n, "Range") + " m, " + ParamText(n, "View Angle") + " deg"; };
 
+			NodeDef& reach = b.Add("BT.CanReach", "Can Reach", NodeKind::Condition, "There is a whole way on the navigation mesh to a place or an entity (true without a mesh)", {
+				Key("Target", "Target", "", kPlace), Not(), Interrupts() });
+			reach.Test = Actions::CanReach;
+			reach.Summary = [](const Node& n) { return NotWord(n) + Named(n, "Target"); };
+
 			NodeDef& tag = b.Add("BT.HasTag", "Has Tag", NodeKind::Condition, "Gameplay tags of an entity", {
 				Key("Entity", "", "Empty: this one", kEntity), Str("Tag", "Player", "Several separated by commas: any of them", Kind::Tag), Not(), Interrupts() });
 			tag.Test = [](Step& s) { return GameplayTags::Has(s.Who("Entity"), s.Text("Tag")); };
@@ -185,6 +190,12 @@ namespace Lunex::AI {
 			look.Work = Actions::LookForTarget;
 			look.Summary = [](const Node& n) { return ParamText(n, "Tag") + " -> " + KeyOr(n, "Save In"); };
 
+			NodeDef& perceive = b.Add("BT.UsePerception", "Use Perception", NodeKind::Service, "While its branch runs, keeps in a key what the Perception component of the entity perceives (what it sees first, then the most recent). Empty when it forgets it", {
+				Key("Save In", "Target", "", kEntity), Key("Last Known In", "", "Where it was the last time it was perceived (optional)", kVector),
+				Pick("Sense", { "Any", "Sight", "Hearing" }, "How it was perceived the last time"), every });
+			perceive.Work = Actions::UsePerception;
+			perceive.Summary = [](const Node& n) { return ParamText(n, "Sense") + " -> " + KeyOr(n, "Save In"); };
+
 			NodeDef& measure = b.Add("BT.Measure", "Measure Distance", NodeKind::Service, "While its branch runs, keeps in a key how far something is", {
 				Key("Target", "Target", "", kPlace), Key("Save In", "", "", { "Float" }), every });
 			measure.Work = [](Step& s) { glm::vec3 to; if (s.Place("Target", to)) s.Board.SetNumber(s.Text("Save In"), Steering::DistanceTo(s.World, s.Self, to, false)); };
@@ -202,14 +213,15 @@ namespace Lunex::AI {
 		}
 
 		void AddMovementTasks(Builder& b) {
-			NodeDef& move = b.Add("BT.MoveTo", "Move To", NodeKind::Task, "Goes straight to a place or after an entity. Fails when it cannot move on", {
+			NodeDef& move = b.Add("BT.MoveTo", "Move To", NodeKind::Task, "Goes to a place or after an entity: around what is in the way when there is a navigation mesh (with a Nav Agent, also around the others), else straight. Fails when it cannot get there", {
 				Key("Target", "Target", "", kPlace), Num("Speed", "0", "Meters per second; 0: the one of the Character Controller", 0.0f, 1000.0f), Num("Stop Distance", "0.3", "Close enough", 0.0f, 1000.0f),
 				Num("Turn Speed", "540", "Degrees per second that it turns towards where it goes; 0: it does not turn", 0.0f, 3600.0f), Num("Give Up After", "2", "Seconds blocked in the same place; 0: never", 0.0f, 600.0f),
-				Flag("Fly", false, "Also up and down (only without a Character Controller or a dynamic body)"),
-				Str("Animator Speed", "", "Parameter of the animation graph that gets the speed while it moves (optional)") });
+				Flag("Fly", false, "Also up and down (only without a Character Controller or a dynamic body). Not on the navigation mesh"),
+				Flag("Straight", false, "Not on the navigation mesh even when there is one"),
+				Str("Animator Speed", "", "Parameter of the animation graph that gets the speed while it moves (optional; a Nav Agent has its own)") });
 			move.Enter = [](Step& s) { Actions::AnimateMove(s, true); };
 			move.Run = Actions::MoveTo;
-			move.Leave = [](Step& s, bool) { Steering::Halt(s.Self); Actions::AnimateMove(s, false); };
+			move.Leave = [](Step& s, bool) { Actions::StopMove(s); Actions::AnimateMove(s, false); };
 			move.Summary = [](const Node& n) { const std::string speed = ParamText(n, "Speed"); return Named(n, "Target") + (speed == "0" ? "" : ", " + speed + " m/s"); };
 
 			NodeDef& turn = b.Add("BT.TurnTo", "Turn To", NodeKind::Task, "Turns until it looks at something", {
@@ -221,7 +233,7 @@ namespace Lunex::AI {
 			};
 			turn.Summary = [](const Node& n) { return Named(n, "Target"); };
 
-			NodeDef& random = b.Add("BT.RandomPoint", "Random Point", NodeKind::Task, "Picks a place around that it can go to in a straight line", {
+			NodeDef& random = b.Add("BT.RandomPoint", "Random Point", NodeKind::Task, "Picks a place around that it can go to: on the navigation mesh when there is one, else in a straight line", {
 				Pick("Around", { "Where it started", "This entity", "A key" }, ""), When(Key("Center", "", "", kPlace), "Around", { "A key" }), Num("Radius", "6", "Meters", 0.0f, 10000.0f),
 				Num("At Least", "1.5", "Meters from the center", 0.0f, 10000.0f), Key("Save In", "", "", kVector) });
 			random.Run = Actions::RandomPoint;

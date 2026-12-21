@@ -27,6 +27,8 @@
 #include "Scene/Systems/GameplaySystem.h"
 #include "Scene/Systems/BehaviorSystem.h"
 #include "Scene/Systems/SequenceSystem.h"
+#include "Scene/Systems/NavigationSystem.h"
+#include "Scene/Systems/PerceptionSystem.h"
 #include "Scene/Systems/ClothSystem.h"
 #include "Scene/Systems/GeometryNodesSystem.h"
 #include "Scene/Systems/TerrainSystem.h"
@@ -80,6 +82,11 @@ namespace Lunex {
 		gameplay->OnAttach(m_Context);
 		m_Systems.push_back(std::move(gameplay));
 
+		// Perception (priority: 96) - what the AI sees and hears, before its trees
+		auto perception = std::make_unique<PerceptionSystem>();
+		perception->OnAttach(m_Context);
+		m_Systems.push_back(std::move(perception));
+
 		// Behavior trees (priority: 97) - before the scripts that do their tasks
 		auto behavior = std::make_unique<BehaviorSystem>();
 		behavior->OnAttach(m_Context);
@@ -92,6 +99,11 @@ namespace Lunex {
 		auto sequenceCameras = std::make_unique<SequenceCameraSystem>();
 		sequenceCameras->OnAttach(m_Context);
 		m_Systems.push_back(std::move(sequenceCameras));
+
+		// Navigation agents (priority: 170) - after the scripts and trees that send them, before characters and physics
+		auto navigation = std::make_unique<NavigationSystem>();
+		navigation->OnAttach(m_Context);
+		m_Systems.push_back(std::move(navigation));
 
 		// Script System (priority: 100)
 		auto scriptSystem = std::make_unique<ScriptSystem>();
@@ -696,6 +708,30 @@ namespace Lunex {
 
 	template<>
 	void Scene::OnComponentAdded<HiddenComponent>(Entity entity, HiddenComponent& component) {
+	}
+
+	template<>
+	void Scene::OnComponentAdded<NavMeshVolumeComponent>(Entity entity, NavMeshVolumeComponent& component) {
+	}
+
+	template<>
+	void Scene::OnComponentAdded<NavModifierComponent>(Entity entity, NavModifierComponent& component) {
+	}
+
+	template<>
+	void Scene::OnComponentAdded<NavLinkComponent>(Entity entity, NavLinkComponent& component) {
+	}
+
+	template<>
+	void Scene::OnComponentAdded<NavObstacleComponent>(Entity entity, NavObstacleComponent& component) {
+	}
+
+	template<>
+	void Scene::OnComponentAdded<NavAgentComponent>(Entity entity, NavAgentComponent& component) {
+	}
+
+	template<>
+	void Scene::OnComponentAdded<PerceptionComponent>(Entity entity, PerceptionComponent& component) {
 	}
 
 	template<>

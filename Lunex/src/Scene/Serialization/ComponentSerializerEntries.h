@@ -63,6 +63,12 @@ namespace Lunex::ComponentSerializers::Entries {
 	ComponentSerializer Interactor();
 	ComponentSerializer BehaviorTree();
 	ComponentSerializer Sequence();
+	ComponentSerializer NavMeshVolume();
+	ComponentSerializer NavModifier();
+	ComponentSerializer NavLink();
+	ComponentSerializer NavObstacle();
+	ComponentSerializer NavAgent();
+	ComponentSerializer Perception();
 	ComponentSerializer AudioSource();
 	ComponentSerializer AudioListener();
 	ComponentSerializer AudioReverbZone();

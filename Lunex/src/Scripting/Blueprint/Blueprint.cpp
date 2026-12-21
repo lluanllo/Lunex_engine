@@ -492,6 +492,7 @@ namespace Lunex::Blueprint {
 			RegisterGameplayNodes(r);
 			RegisterAINodes(r);
 			RegisterSequenceNodes(r);
+			RegisterNavigationNodes(r);
 			RegisterRenderingNodes(r);
 			RegisterWorldNodes(r);
 			return r;
@@ -722,10 +723,13 @@ namespace Lunex::Blueprint {
 			else if (n->TypeName == "BP.OnBehaviorTask" && (event.What == Kind::TaskStart || event.What == Kind::TaskStop) && (Prop(*n, "Name").empty() || Prop(*n, "Name") == event.Name))
 				entered = event.What == Kind::TaskStart ? "Started" : "Stopped";
 			else if (n->TypeName == "BP.OnSequenceFinished" && event.What == Kind::SequenceEnd && (Prop(*n, "Name").empty() || Prop(*n, "Name") == event.Name)) entered = "Then";
+			else if (n->TypeName == "BP.OnPerceived" && event.What == Kind::Perceived && (Prop(*n, "Sense").empty() || Prop(*n, "Sense") == "Any" || Prop(*n, "Sense") == event.Name)) entered = "Then";
+			else if (n->TypeName == "BP.OnForgotten" && event.What == Kind::Forgotten) entered = "Then";
 			if (!entered) continue;
 			Exec x(scene, self, *this, 0.0f);
 			x.SetE(*n, touch ? "Other" : "Who", other);
-			x.SetS(*n, event.What == Kind::SequenceEnd ? "Name" : "Task", event.Name);
+			x.SetS(*n, event.What == Kind::SequenceEnd ? "Name" : event.What == Kind::Perceived ? "Sense" : "Task", event.Name);
+			if (event.What == Kind::Perceived || event.What == Kind::Forgotten) x.SetV(*n, "Where", event.Point);
 			if (touch) {
 				x.SetV(*n, "Point", event.Point);
 				x.SetV(*n, "Normal", event.Normal);

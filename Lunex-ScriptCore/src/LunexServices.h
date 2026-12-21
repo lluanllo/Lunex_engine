@@ -127,6 +127,32 @@ namespace Lunex {
 		void* (*PlayFile)(const char* path);                                    // the entity that plays it
 	};
 
+	// "Lunex.Navigation": the navigation mesh and the Nav Agents
+	struct NavigationService {
+		uint32_t Size;
+		bool  (*HasMesh)();
+		int   (*FindPath)(const float* from, const float* to, float* corners, int max, bool* complete);   // how many corners (0: no way)
+		bool  (*ClosestPoint)(const float* at, float range, float* out);
+		bool  (*RandomPoint)(const float* center, float radius, float* out);
+		bool  (*Raycast)(const float* from, const float* to, float* hit);   // true: something stops it
+		bool  (*MoveTo)(void* entity, const float* target);
+		void  (*Stop)(void* entity);
+		int   (*GetState)(void* entity);                                    // -1 no agent, 0 idle, 1 moving, 2 arrived, 3 failed, 4 on a link
+		float (*GetRemaining)(void* entity);
+		void  (*GetVelocity)(void* entity, float* out);
+		void  (*Warp)(void* entity, const float* at);
+	};
+
+	// "Lunex.Perception": what the Perception components see and hear
+	struct PerceivedInfo { void* Entity; int Seen, Heard; float Position[3]; float Age; };
+	struct PerceptionService {
+		uint32_t Size;
+		int   (*GetPerceived)(void* entity, PerceivedInfo* out, int max);   // how many there are
+		void  (*MakeNoise)(const float* at, float loudness, void* who);
+		bool  (*CanSee)(void* entity, void* target);
+		void  (*Forget)(void* entity, void* target);                        // null target: all
+	};
+
 	// "Lunex.Lights": LightComponent
 	struct LightService {
 		uint32_t Size;
@@ -551,6 +577,80 @@ namespace Lunex {
 	private:
 		void* Who(void* entity) const { return entity ? entity : m_Self; }
 		const SequenceService* m_T;
+		void* m_Self;
+	};
+
+	// Navigation (null entity: the one of the script)
+	//     nav.MoveTo(Vec3(4, 0, 8));  if (nav.HasArrived()) ...;  auto way = nav.FindPath(from, to);
+	class NavigationAPI {
+	public:
+		enum class State { NoAgent = -1, Idle = 0, Moving, Arrived, Failed, OnLink };
+		NavigationAPI(const NavigationService* table = nullptr, void* self = nullptr) : m_T(table), m_Self(self) {}
+
+		bool HasMesh() const                                        { return m_T && m_T->HasMesh(); }
+		// The corners of the way (empty: there is none). `complete` false: it only gets as close as it can
+		std::vector<Vec3> FindPath(const Vec3& from, const Vec3& to, bool* complete = nullptr) const {
+			std::vector<Vec3> out;
+			if (!m_T) return out;
+			float corners[256 * 3];
+			const float a[3] = { from.x, from.y, from.z }, b[3] = { to.x, to.y, to.z };
+			bool whole = false;
+			const int n = m_T->FindPath(a, b, corners, 256, &whole);
+			for (int i = 0; i < n; i++) out.emplace_back(corners[i * 3], corners[i * 3 + 1], corners[i * 3 + 2]);
+			if (complete) *complete = whole && n > 0;
+			return out;
+		}
+		bool CanReach(const Vec3& from, const Vec3& to) const       { bool complete = false; return !FindPath(from, to, &complete).empty() && complete; }
+		bool ClosestPoint(const Vec3& at, Vec3& out, float range = 2.0f) const { return Call3(out, [&](float* o) { const float p[3] = { at.x, at.y, at.z }; return m_T->ClosestPoint(p, range, o); }); }
+		bool RandomPoint(const Vec3& center, float radius, Vec3& out) const    { return Call3(out, [&](float* o) { const float p[3] = { center.x, center.y, center.z }; return m_T->RandomPoint(p, radius, o); }); }
+		// Walks a straight line on the mesh: true when something stops it (`hit` is there)
+		bool Raycast(const Vec3& from, const Vec3& to, Vec3& hit) const        { return Call3(hit, [&](float* o) { const float a[3] = { from.x, from.y, from.z }, b[3] = { to.x, to.y, to.z }; return m_T->Raycast(a, b, o); }); }
+
+		// ---- Nav Agent ----
+		bool MoveTo(const Vec3& target, void* entity = nullptr)     { const float p[3] = { target.x, target.y, target.z }; return m_T && m_T->MoveTo(Who(entity), p); }
+		void Stop(void* entity = nullptr)                           { if (m_T) m_T->Stop(Who(entity)); }
+		State GetState(void* entity = nullptr) const                { return m_T ? static_cast<State>(m_T->GetState(Who(entity))) : State::NoAgent; }
+		bool IsMoving(void* entity = nullptr) const                 { const State s = GetState(entity); return s == State::Moving || s == State::OnLink; }
+		bool HasArrived(void* entity = nullptr) const               { return GetState(entity) == State::Arrived; }
+		float GetRemaining(void* entity = nullptr) const            { return m_T ? m_T->GetRemaining(Who(entity)) : 0.0f; }
+		Vec3 GetVelocity(void* entity = nullptr) const              { float v[3] = {}; if (m_T) m_T->GetVelocity(Who(entity), v); return Vec3(v[0], v[1], v[2]); }
+		void Warp(const Vec3& at, void* entity = nullptr)           { const float p[3] = { at.x, at.y, at.z }; if (m_T) m_T->Warp(Who(entity), p); }
+
+	private:
+		template<typename F> bool Call3(Vec3& out, F&& f) const { float o[3] = {}; if (!m_T || !f(o)) return false; out = Vec3(o[0], o[1], o[2]); return true; }
+		void* Who(void* entity) const { return entity ? entity : m_Self; }
+		const NavigationService* m_T;
+		void* m_Self;
+	};
+
+	// What this entity perceives (its Perception component)
+	//     for (auto& p : perception.GetPerceived()) if (p.Seen) Chase(p.Entity);   perception.MakeNoise(position, 1.0f);
+	class PerceptionAPI {
+	public:
+		struct Perceived { void* Entity = nullptr; bool Seen = false, Heard = false; Vec3 Position; float Age = 0.0f; };
+		PerceptionAPI(const PerceptionService* table = nullptr, void* self = nullptr) : m_T(table), m_Self(self) {}
+
+		// Now or remembered, the most recent first
+		std::vector<Perceived> GetPerceived(void* entity = nullptr) const {
+			std::vector<Perceived> out;
+			if (!m_T) return out;
+			PerceivedInfo items[64];
+			const int n = m_T->GetPerceived(Who(entity), items, 64);
+			for (int i = 0; i < n && i < 64; i++)
+				out.push_back({ items[i].Entity, items[i].Seen != 0, items[i].Heard != 0, Vec3(items[i].Position[0], items[i].Position[1], items[i].Position[2]), items[i].Age });
+			return out;
+		}
+		bool Perceives(void* target, void* entity = nullptr) const  { for (const auto& p : GetPerceived(entity)) if (p.Entity == target) return true; return false; }
+		bool Sees(void* target, void* entity = nullptr) const       { for (const auto& p : GetPerceived(entity)) if (p.Entity == target) return p.Seen; return false; }
+		// Heard by those within their Hearing Range times `loudness`; `who` made it (null: this entity)
+		void MakeNoise(const Vec3& at, float loudness = 1.0f, void* who = nullptr) { const float p[3] = { at.x, at.y, at.z }; if (m_T) m_T->MakeNoise(p, loudness, Who(who)); }
+		// Right now, with its sight (range, angle, what hides)
+		bool CanSee(void* target, void* entity = nullptr) const     { return m_T && m_T->CanSee(Who(entity), target); }
+		void Forget(void* target = nullptr, void* entity = nullptr) { if (m_T) m_T->Forget(Who(entity), target); }
+
+	private:
+		void* Who(void* entity) const { return entity ? entity : m_Self; }
+		const PerceptionService* m_T;
 		void* m_Self;
 	};
 

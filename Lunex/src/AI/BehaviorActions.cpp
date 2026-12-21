@@ -10,6 +10,8 @@
 #include "Scene/Components.h"
 #include "Scene/Scene.h"
 #include "Scene/Systems/AnimatorClips.h"
+#include "Scene/Systems/NavigationSystem.h"
+#include "Scene/Systems/PerceptionSystem.h"
 
 #include <glm/gtc/constants.hpp>
 
@@ -200,9 +202,74 @@ namespace Lunex::AI::Actions {
 		else s.M.Timer += s.Dt;
 		const float patience = s.Number("Give Up After"), turn = s.Number("Turn Speed");
 		if (patience > 0.0f && s.M.Timer > patience) return Status::Failure;
-		if (turn > 0.0f) Steering::TurnTo(s.World, s.Self, to, turn, s.Dt);
-		Steering::Move(s.World, s.Self, to, s.Number("Speed"), flat, s.Dt);
+
+		NavigationSystem* nav = flat && !s.Flag("Straight") ? NavigationSystem::Of(s.World) : nullptr;
+		Navigation::NavMesh* mesh = nav ? nav->GetNavMesh() : nullptr;
+		// A Nav Agent: the crowd takes it there, around the others
+		if (mesh && s.Self.HasComponent<NavAgentComponent>()) {
+			if (s.M.Fresh || glm::length(to - s.M.Goal) > 0.5f) {
+				if (!nav->MoveAgent(s.Self, to)) return Status::Failure;
+				s.M.Goal = to;
+			}
+			NavigationSystem::AgentInfo info;
+			nav->GetAgent(s.Self, info);
+			if (info.State == NavigationSystem::AgentState::Failed) return Status::Failure;
+			if (info.State == NavigationSystem::AgentState::Arrived) return Status::Success;   // (as close as its own Stop Distance)
+			return Status::Running;
+		}
+
+		// On the mesh without an agent: from corner to corner
+		glm::vec3 next = to;
+		if (mesh) {
+			if (s.M.Fresh || s.M.Timer == 0.0f || glm::length(to - s.M.Goal) > 0.5f || s.M.Way.empty()) {
+				bool complete = false;
+				s.M.Goal = to;
+				if (mesh->FindPath(at, to, s.M.Way, &complete) && s.M.Way.size() > 1) { s.M.Way.erase(s.M.Way.begin()); s.M.Partial = !complete; }
+				else s.M.Way.clear();
+			}
+			auto flatDistance = [&](const glm::vec3& p) { return glm::length(glm::vec2(p.x - at.x, p.z - at.z)); };
+			while (s.M.Way.size() > 1 && flatDistance(s.M.Way.front()) < 0.3f) s.M.Way.erase(s.M.Way.begin());
+			if (!s.M.Way.empty()) {
+				next = s.M.Way.front();
+				if (s.M.Way.size() == 1 && s.M.Partial && flatDistance(next) < 0.3f) return Status::Failure;   // as close as it can get
+			}
+		}
+		if (turn > 0.0f) Steering::TurnTo(s.World, s.Self, next, turn, s.Dt);
+		Steering::Move(s.World, s.Self, next, s.Number("Speed"), flat, s.Dt);
 		return Status::Running;
+	}
+
+	void StopMove(Step& s) {
+		Steering::Halt(s.Self);
+		if (s.Self.HasComponent<NavAgentComponent>())
+			if (NavigationSystem* nav = NavigationSystem::Of(s.World)) nav->StopAgent(s.Self);
+	}
+
+	bool CanReach(Step& s) {
+		glm::vec3 to;
+		if (!s.Place("Target", to)) return false;
+		NavigationSystem* nav = NavigationSystem::Of(s.World);
+		Navigation::NavMesh* mesh = nav ? nav->GetNavMesh() : nullptr;
+		if (!mesh) return true;   // (without a mesh everything is in a straight line)
+		std::vector<glm::vec3> way;
+		bool complete = false;
+		return mesh->FindPath(Steering::PositionOf(s.World, s.Self), to, way, &complete) && complete;
+	}
+
+	void UsePerception(Step& s) {
+		PerceptionSystem* perception = PerceptionSystem::Of(s.World);
+		const std::string key = s.Text("Save In"), last = s.Text("Last Known In"), sense = s.Text("Sense");
+		if (!perception || !s.Self.HasComponent<PerceptionComponent>()) { s.Board.Clear(key); return; }
+		// What it sees first, then the most recent
+		const PerceptionSystem::Known* best = nullptr;
+		const auto known = perception->GetKnown(s.Self);
+		for (const auto& k : known) {
+			if ((sense == "Sight" && !k.BySight) || (sense == "Hearing" && k.BySight)) continue;
+			if (!best || (k.Seen && !best->Seen)) best = &k;
+		}
+		if (!best) { s.Board.Clear(key); return; }
+		s.Board.SetEntity(key, best->Target);
+		if (!last.empty()) s.Board.SetVector(last, best->LastPosition);
 	}
 
 	void AnimateMove(Step& s, bool moving) {
@@ -219,6 +286,17 @@ namespace Lunex::AI::Actions {
 		glm::vec3 center = around == "This entity" ? from : s.Shared.Home;
 		if (around == "A key" && !s.Place("Center", center)) return Status::Failure;
 		const float radius = std::max(s.Number("Radius"), 0.0f), nearest = std::clamp(s.Number("At Least"), 0.0f, radius);
+		// On the navigation mesh: a place it can walk to
+		NavigationSystem* nav = NavigationSystem::Of(s.World);
+		if (Navigation::NavMesh* mesh = nav ? nav->GetNavMesh() : nullptr) {
+			for (int attempt = 0; attempt < 12; attempt++) {
+				glm::vec3 to;
+				if (!mesh->RandomPoint(center, radius, to)) break;
+				if (glm::length(glm::vec2(to.x - center.x, to.z - center.z)) < nearest) continue;
+				return Done(s.Board.SetVector(s.Text("Save In"), to));
+			}
+			return Status::Failure;
+		}
 		PhysicsQuery::Filter filter;
 		filter.Ignore = s.Self;
 		const bool walks = Steering::Walks(s.Self);

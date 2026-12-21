@@ -99,6 +99,10 @@ IncludeDir["Assimp"]    = "vendor/assimp/include"
 IncludeDir["Bullet3"]   = "vendor/Bullet3/src"
 IncludeDir["NodeEditor"] = "vendor/imgui-node-editor"
 IncludeDir["miniaudio"] = "vendor/miniaudio"
+IncludeDir["Recast"]    = "vendor/recastnavigation/Recast/Include"
+IncludeDir["Detour"]    = "vendor/recastnavigation/Detour/Include"
+IncludeDir["DetourCrowd"] = "vendor/recastnavigation/DetourCrowd/Include"
+IncludeDir["DetourTileCache"] = "vendor/recastnavigation/DetourTileCache/Include"
 IncludeDir["Lunex"]     = "Lunex/src"
 IncludeDir["VulkanSDK"] = "%{VULKAN_SDK}/Include"
 
@@ -326,6 +330,47 @@ project "yaml-cpp"
         runtime "Release"
         optimize "on"
 
+-- Recast & Detour (navigation meshes, paths, crowds)
+project "Recast"
+    kind "StaticLib"
+    language "C++"
+    cppdialect "C++17"
+    staticruntime "off"
+
+    targetdir ("bin/" .. outputdir .. "/%{prj.name}")
+    objdir ("bin-int/" .. outputdir .. "/%{prj.name}")
+
+    files
+    {
+        "vendor/recastnavigation/Recast/Source/**.cpp",
+        "vendor/recastnavigation/Detour/Source/**.cpp",
+        "vendor/recastnavigation/DetourCrowd/Source/**.cpp",
+        "vendor/recastnavigation/DetourTileCache/Source/**.cpp"
+    }
+
+    includedirs
+    {
+        "%{IncludeDir.Recast}",
+        "%{IncludeDir.Detour}",
+        "%{IncludeDir.DetourCrowd}",
+        "%{IncludeDir.DetourTileCache}"
+    }
+
+    filter "system:windows"
+        systemversion "latest"
+
+    filter "configurations:Debug"
+        runtime "Debug"
+        symbols "on"
+
+    filter "configurations:Release"
+        runtime "Release"
+        optimize "on"
+
+    filter "configurations:Dist"
+        runtime "Release"
+        optimize "on"
+
 -- Box2D Project
 project "Box2D"
     kind "StaticLib"
@@ -535,6 +580,10 @@ project "Lunex"
         "%{IncludeDir.Assimp}",
         "%{IncludeDir.VulkanSDK}",
         "%{IncludeDir.miniaudio}",
+        "%{IncludeDir.Recast}",
+        "%{IncludeDir.Detour}",
+        "%{IncludeDir.DetourCrowd}",
+        "%{IncludeDir.DetourTileCache}",
         "Lunex-ScriptCore/src"
     }
 
@@ -557,6 +606,7 @@ project "Lunex"
     links
     {
         "Box2D",
+        "Recast",
         "Bullet3",
         "GLFW",
         "Glad",

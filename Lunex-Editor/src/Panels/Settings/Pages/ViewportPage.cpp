@@ -23,6 +23,7 @@ namespace Lunex {
 		if (context.Overlays && Settings::BeginSection("Physics Overlays")) {
 			PropertyCheckbox("2D Colliders", context.Overlays->ShowColliders2D, "Display Box2D colliders (F3 toggles both)");
 			PropertyCheckbox("3D Colliders", context.Overlays->ShowColliders3D, "Display Bullet colliders (F3 toggles both)");
+			PropertyCheckbox("Navigation", context.Overlays->ShowNavigation, "The navigation mesh, its volumes, links and obstacles, and the ways of the agents (F4)");
 			Settings::EndSection();
 		}
 	}

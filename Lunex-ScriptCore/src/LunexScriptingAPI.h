@@ -1045,6 +1045,8 @@ namespace Lunex {
             draw = DrawAPI(m_Gameplay);
             behavior = BehaviorAPI(Service<BehaviorService>("Lunex.Behavior"), m_Self);
             sequence = SequenceAPI(Service<SequenceService>("Lunex.Sequence"), m_Self);
+            nav = NavigationAPI(Service<NavigationService>("Lunex.Navigation"), m_Self);
+            perception = PerceptionAPI(Service<PerceptionService>("Lunex.Perception"), m_Self);
             light = LightOf(m_Self);
             camera = CameraOf(m_Self);
             text = TextOf(m_Self);
@@ -1106,6 +1108,8 @@ namespace Lunex {
         DrawAPI draw;            // debug lines, shapes and texts in the world
         BehaviorAPI behavior;    // the behavior tree of the entity and its blackboard
         SequenceAPI sequence;    // cinematics
+        NavigationAPI nav;       // paths on the navigation mesh, and the Nav Agent
+        PerceptionAPI perception;   // what the Perception component sees and hears
         WorldAPI world;          // sky and fog
         SettingsAPI settings;    // any option of the project settings
         LightAPI light;          // the components of this entity (do nothing when it has none)
@@ -1138,6 +1142,8 @@ namespace Lunex {
         virtual void OnBehaviorTask(const std::string& /*task*/) {}    // a Script Task of its behavior tree starts: end it with behavior.Finish(success)
         virtual void OnBehaviorTaskStopped(const std::string& /*task*/) {}   // the tree does something else now
         virtual void OnSequenceFinished(const std::string& /*name*/, void* /*who*/) {}   // a sequence got to its end, on any entity
+        virtual void OnPerceived(void* /*who*/, const std::string& /*sense*/, const Vec3& /*where*/) {}   // its Perception sees or hears something new ("Sight", "Hearing")
+        virtual void OnForgotten(void* /*who*/) {}                     // ...and after its Memory without perceiving it
 
         // ---------------- Messages ----------------
         // To the scripts (OnEvent) and the blueprint (Custom Event) of an entity
@@ -1283,6 +1289,8 @@ namespace Lunex {
                     case 8: OnBehaviorTask(e.Name); break;
                     case 9: OnBehaviorTaskStopped(e.Name); break;
                     case 10: OnSequenceFinished(e.Name, e.Other); break;
+                    case 11: OnPerceived(e.Other, e.Name, contact.Point); break;
+                    case 12: OnForgotten(e.Other); break;
                 }
             }
         }

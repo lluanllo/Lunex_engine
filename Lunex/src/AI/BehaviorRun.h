@@ -30,6 +30,9 @@ namespace Lunex::AI {
 		int Child = 0, Count = 0;
 		bool Fresh = true, Passed = false;
 		glm::vec3 Point{ 0.0f };
+		glm::vec3 Goal{ 0.0f };           // where a way was asked to
+		std::vector<glm::vec3> Way;       // the corners still ahead
+		bool Partial = false;             // the way only gets close
 		std::vector<int> Order;
 		std::vector<Status> Results;
 		std::shared_ptr<BehaviorRun> Sub;
@@ -40,7 +43,7 @@ namespace Lunex::AI {
 		float LastSeen = -1000.0f;
 		int Index = -1, Direction = 1;
 
-		void Begin() { Time = Timer = 0.0f; Child = Count = 0; Fresh = true; Passed = false; Point = glm::vec3(0.0f); Order.clear(); Results.clear(); Sub.reset(); }
+		void Begin() { Time = Timer = 0.0f; Child = Count = 0; Fresh = true; Passed = Partial = false; Point = Goal = glm::vec3(0.0f); Way.clear(); Order.clear(); Results.clear(); Sub.reset(); }
 	};
 
 	// Shared by a tree and its subtrees

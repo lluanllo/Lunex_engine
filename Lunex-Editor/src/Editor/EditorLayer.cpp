@@ -446,6 +446,7 @@ namespace Lunex {
 		const OverlayPreferences& preferences = m_OutlinePreferencesPanel.GetPreferences();
 		settings.Colliders2D = preferences.ShowColliders2D;
 		settings.Colliders3D = preferences.ShowColliders3D;
+		settings.Navigation = preferences.ShowNavigation;
 		settings.Collider2DColor = preferences.Collider2DColor;
 		settings.Collider3DColor = preferences.Collider3DColor;
 		settings.OutlineColor = preferences.OutlineColor;

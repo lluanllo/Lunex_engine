@@ -49,6 +49,13 @@ namespace Lunex {
 				Entry<GameplayTagsComponent>("Gameplay Tags", DrawGameplayTags),
 				Entry<InteractableComponent>("Interactable", DrawInteractable),
 				Entry<InteractorComponent>("Interactor", DrawInteractor),
+				// AI
+				Entry<NavAgentComponent>("Nav Agent", DrawNavAgent),
+				Entry<PerceptionComponent>("Perception", DrawPerception),
+				Entry<NavMeshVolumeComponent>("Nav Mesh Volume", DrawNavMeshVolume),
+				Entry<NavModifierComponent>("Nav Modifier", DrawNavModifier),
+				Entry<NavLinkComponent>("Nav Link", DrawNavLink),
+				Entry<NavObstacleComponent>("Nav Obstacle", DrawNavObstacle),
 				// Audio
 				Entry<AudioSourceComponent>("Audio Source", DrawAudioSource),
 				Entry<AudioListenerComponent>("Audio Listener", DrawAudioListener),

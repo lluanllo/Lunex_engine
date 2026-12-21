@@ -54,6 +54,12 @@ namespace Lunex {
 		// Gameplay
 		void DrawBehaviorTree(Entity entity, InspectorContext& context);
 		void DrawSequence(Entity entity, InspectorContext& context);
+		void DrawNavMeshVolume(Entity entity, InspectorContext& context);
+		void DrawNavModifier(Entity entity, InspectorContext& context);
+		void DrawNavLink(Entity entity, InspectorContext& context);
+		void DrawNavObstacle(Entity entity, InspectorContext& context);
+		void DrawNavAgent(Entity entity, InspectorContext& context);
+		void DrawPerception(Entity entity, InspectorContext& context);
 		void DrawGameplayTags(Entity entity, InspectorContext& context);
 		void DrawInteractable(Entity entity, InspectorContext& context);
 		void DrawInteractor(Entity entity, InspectorContext& context);
