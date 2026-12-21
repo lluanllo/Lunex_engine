@@ -70,7 +70,7 @@ jobs:
         run: |
           git submodule update --init --depth 1 $ENGINE_SUBMODULES
           sudo apt-get update -qq
-          sudo apt-get install -y -qq libassimp-dev libx11-dev libxrandr-dev libxinerama-dev libxcursor-dev libxi-dev libgl-dev libwayland-dev libxkbcommon-dev > /dev/null
+          sudo apt-get install -y -qq libassimp-dev libx11-dev libxrandr-dev libxinerama-dev libxcursor-dev libxi-dev libgl-dev libwayland-dev libxkbcommon-dev ccache > /dev/null
       - name: Vulkan SDK (cache)
         id: vulkan
         uses: actions/cache@v4
@@ -84,6 +84,12 @@ jobs:
           mkdir -p sdk vulkan
           tar -xJf vulkan.tar.xz -C sdk --wildcards '*/x86_64/include/*' '*/x86_64/lib/*'
           mv sdk/*/x86_64 vulkan/
+      - name: Compiler cache
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/ccache
+          key: ccache-linux-${{ github.sha }}
+          restore-keys: ccache-linux-
       - name: Premake
         run: |
           curl -fsSL -o premake.tar.gz "https://github.com/premake/premake-core/releases/download/v${PREMAKE_VERSION}/premake-${PREMAKE_VERSION}-linux.tar.gz"
@@ -94,6 +100,7 @@ jobs:
           set +e
           # Each project on its own with -k: one failing library does not hide the errors of the others
           status=0
+          export CC="ccache gcc" CXX="ccache g++" CCACHE_MAXSIZE=2G
           for lib in GLFW Glad ImGui yaml-cpp Box2D Bullet3 Recast ENet; do
             make -k -j"$(nproc)" -f "$lib.make" config=release >> build.log 2>&1 || status=1
           done
@@ -102,6 +109,7 @@ jobs:
           done
           tail -n 5 build.log
           grep -E "error:|Error [0-9]|undefined reference" build.log | sort -u | head -200
+          ccache -s | head -5
           exit $status
       - name: Smoke test (the runtime under Xvfb with Mesa OpenGL)
         working-directory: Lunex-Editor

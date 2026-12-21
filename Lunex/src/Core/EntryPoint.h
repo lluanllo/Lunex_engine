@@ -4,7 +4,7 @@
 #include "Application.h"
 #include "CrashHandler.h"
 
-#ifdef LNX_PLATFORM_WINDOWS
+#if defined(LNX_PLATFORM_WINDOWS) || defined(LNX_PLATFORM_LINUX)
 	
 	extern Lunex::Ref<Lunex::Application> Lunex::CreateApplication(ApplicationCommandLineArgs args);
 	
