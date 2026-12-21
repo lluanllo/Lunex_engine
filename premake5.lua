@@ -16,6 +16,11 @@
     -- they cost nothing unless a test turns them on
     defines { "IMGUI_ENABLE_TEST_ENGINE" }
 
+    -- GCC 13 rejects a member named like its type ("CompareFunc CompareFunc;"), which MSVC and Clang accept
+    filter { "system:linux", "language:C++" }
+        buildoptions { "-Wno-changes-meaning" }
+    filter {}
+
 outputdir = "%{cfg.buildcfg}-%{cfg.system}-%{cfg.architecture}"
 
 VULKAN_SDK = os.getenv("VULKAN_SDK")

@@ -29,6 +29,13 @@
 #include <mutex>
 #include <random>
 
+// miniaudio takes wide paths on Windows (any language in the name), narrow UTF-8 ones elsewhere
+#ifdef _WIN32
+#define LNX_MA_DECODER_INIT_FILE ma_decoder_init_file_w
+#else
+#define LNX_MA_DECODER_INIT_FILE ma_decoder_init_file
+#endif
+
 namespace Lunex {
 
 	// ============================================================================
@@ -514,7 +521,7 @@ namespace Lunex {
 			else {
 				ma_decoder_config config = ma_decoder_config_init(ma_format_f32, 0, 0);
 				ma_decoder decoder;
-				if (ma_decoder_init_file_w(path.c_str(), &config, &decoder) == MA_SUCCESS) {
+				if (LNX_MA_DECODER_INIT_FILE(path.c_str(), &config, &decoder) == MA_SUCCESS) {
 					pcm = std::make_shared<AudioPcm>();
 					pcm->Channels = decoder.outputChannels;
 					pcm->SampleRate = decoder.outputSampleRate;
@@ -574,7 +581,7 @@ namespace Lunex {
 			if (IsStreamable(path) && !IsCached(path)) {
 				ma_decoder_config config = ma_decoder_config_init(ma_format_f32, 0, 0);
 				ma_decoder decoder;
-				if (ma_decoder_init_file_w(path.c_str(), &config, &decoder) == MA_SUCCESS) {
+				if (LNX_MA_DECODER_INIT_FILE(path.c_str(), &config, &decoder) == MA_SUCCESS) {
 					ma_uint64 length = 0;
 					ma_decoder_get_length_in_pcm_frames(&decoder, &length);
 					const float seconds = decoder.outputSampleRate ? static_cast<float>(static_cast<double>(length) / decoder.outputSampleRate) : 0.0f;
