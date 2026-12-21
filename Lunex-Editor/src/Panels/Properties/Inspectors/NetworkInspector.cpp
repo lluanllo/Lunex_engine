@@ -19,6 +19,7 @@ namespace Lunex::Inspectors {
 			PropertyCheckbox("Sync Transform", c.SyncTransform, "Where it is goes to the other players (snapshots, interpolated)");
 			PropertyCheckbox("Client Authority", c.ClientAuthority, "Its owner moves it, the server passes it on (a player's character)");
 			PropertyCheckbox("Destroy With Owner", c.DestroyWithOwner, "Spawned for a player: destroyed when they leave");
+			if (c.ClientAuthority) PropertyFloat("Max Speed", c.MaxSpeed, 0.5f, 0.0f, 1000.0f, "The server refuses faster moves of its owner and puts it back (m/s; 0: trusted)");
 
 			// While playing in a session: what the network knows about it
 			if (NetSession::GetRole() == NetSession::Role::Offline || !c.NetID) return;

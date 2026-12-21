@@ -31,6 +31,12 @@
  *   --max-players <n>           a server: how many players fit (the host included; 8 by default)
  *   --net-lag <ms> --net-jitter <ms> --net-loss <percent>   (dev) a worse network than the real one
  *   --quit-on-disconnect        a client that leaves or loses the server closes
+ *   --session <name>            a server: the name players see when they look for games
+ *   --master <address[:port]>   the master server (Lunex-MasterServer): servers are listed there,
+ *                               searches ask it (port 7790 by default)
+ *   --private                   a server: not found by searches (only --join with its address)
+ *   --discovery-port <port>     the port LAN searches use (7778 by default)
+ *   --join-first [seconds]      looks for games (the LAN and the master) and joins the first one
  *   --frames <n> --screenshot <file.png>   automated runs: a picture of the window
  *                               after n frames, then quit
  */
@@ -67,6 +73,10 @@ namespace Lunex {
 		bool QuitOnDisconnect = false;
 		std::string BindAddress;
 		uint32_t MaxPlayers = 0;          // 0: the session's default
+		std::string SessionName, MasterServer;
+		bool Private = false;
+		uint16_t DiscoveryPort = 0;       // 0: the default
+		float JoinFirst = 0.0f;           // seconds of search; 0: no
 
 		bool DevTools() const { return !Profile.IsShipping(); }
 

@@ -1157,6 +1157,8 @@ namespace Lunex {
         virtual void OnPlayerJoined(uint32_t /*player*/, const std::string& /*name*/) {}
         virtual void OnPlayerLeft(uint32_t /*player*/, const std::string& /*name*/) {}
         virtual void OnNetworkStatus(const std::string& /*status*/, const std::string& /*reason*/) {}
+        // Lobby: a player's ready or properties changed (player 0: the session's properties)
+        virtual void OnLobbyChanged(uint32_t /*player*/) {}
 
         // ---------------- Messages ----------------
         // To the scripts (OnEvent) and the blueprint (Custom Event) of an entity
@@ -1180,6 +1182,7 @@ namespace Lunex {
         Rigidbody2DAPI RigidbodyOf(void* entity) { return Rigidbody2DAPI(m_Context, entity); }
         Rigidbody3DAPI Rigidbody3DOf(void* entity) { return Rigidbody3DAPI(m_Context, entity); }
         MaterialAPI MaterialOf(void* entity) { return MaterialAPI(m_Context, entity); }
+        CharacterAPI CharacterOf(void* entity) { return CharacterAPI(m_Context, entity); }
         ParticlesAPI ParticlesOf(void* entity) { return ParticlesAPI(m_Context, entity); }
         LightAPI LightOf(void* entity) { return LightAPI(Service<LightService>("Lunex.Lights"), entity); }
         CameraAPI CameraOf(void* entity) { return CameraAPI(Service<CameraService>("Lunex.Cameras"), entity); }
@@ -1308,6 +1311,7 @@ namespace Lunex {
                     case 14: OnPlayerJoined(static_cast<uint32_t>(e.Value[0]), e.Name); break;
                     case 15: OnPlayerLeft(static_cast<uint32_t>(e.Value[0]), e.Name); break;
                     case 16: OnNetworkStatus(e.Name, e.Text); break;
+                    case 17: OnLobbyChanged(static_cast<uint32_t>(e.Value[0])); break;
                 }
             }
         }

@@ -69,6 +69,40 @@ namespace Lunex::ScriptBindings {
 			out[3] = static_cast<float>(s.Objects); out[4] = static_cast<float>(s.PacketsDropped);
 			out[5] = static_cast<float>(NetSession::GetPlayers().size());
 		};
+		t.SetReady = [](bool ready) { NetSession::SetReady(ready); };
+		t.IsReady = [](uint32_t player) { return NetSession::IsReady(player); };
+		t.AllReady = [] { return NetSession::AllReady(); };
+		t.SetPlayerProperty = [](uint32_t player, const char* key, const char* value) { return key && NetSession::SetPlayerProperty(player, key, value ? value : ""); };
+		t.GetPlayerProperty = [](uint32_t player, const char* key, char* out, int size) { return CopyText(key ? NetSession::GetPlayerProperty(player, key) : std::string(), out, size); };
+		t.SetSessionProperty = [](const char* key, const char* value) { return key && NetSession::SetSessionProperty(key, value ? value : ""); };
+		t.GetSessionProperty = [](const char* key, char* out, int size) { return CopyText(key ? NetSession::GetSessionProperty(key) : std::string(), out, size); };
+		t.Configure = [](const char* sessionName, int maxPlayers, bool isPublic, const char* masterServer) {
+			NetSession::Settings& s = NetSession::GetSettings();
+			if (sessionName) s.SessionName = sessionName;
+			if (maxPlayers > 0) s.MaxPlayers = static_cast<uint32_t>(maxPlayers);
+			s.Public = isPublic;
+			if (masterServer) s.MasterServer = masterServer;
+		};
+		t.FindGames = [](float seconds) { return NetSession::FindGames(seconds); };
+		t.IsSearching = [] { return NetSession::IsSearching(); };
+		t.GetFoundGames = [](NetworkGameDesc* out, int max) {
+			const auto& found = NetSession::FoundGames();
+			for (int i = 0; out && i < max && i < static_cast<int>(found.size()); ++i) {
+				const NetSession::Listing& g = found[i];
+				NetworkGameDesc& d = out[i];
+				d = {};
+				CopyText(g.Session, d.Session, sizeof(d.Session));
+				CopyText(g.Scene, d.Scene, sizeof(d.Scene));
+				CopyText(g.Address, d.Address, sizeof(d.Address));
+				d.Port = g.Port; d.Players = g.Players; d.MaxPlayers = g.MaxPlayers; d.Online = g.Online();
+			}
+			return static_cast<int>(found.size());
+		};
+		t.JoinFoundGame = [](int index) {
+			const auto& found = NetSession::FoundGames();
+			return index >= 0 && index < static_cast<int>(found.size()) && NetSession::JoinListing(found[static_cast<size_t>(index)]);
+		};
+		t.GetCorrections = [] { return NetSession::GetStats().Corrections; };
 		RegisterService("Lunex.Network", &t);
 	}
 

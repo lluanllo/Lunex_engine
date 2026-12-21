@@ -55,6 +55,7 @@ namespace Lunex {
 		bool m_FrameGenApplied = false;   // DLSS Frame Generation resets on a new scene
 		DevTools m_Dev;                   // Development builds only
 		bool m_WasOnline = false;         // --quit-on-disconnect
+		bool m_JoinFirstPending = false;  // --join-first: waiting for a game
 		std::chrono::steady_clock::time_point m_FrameStart{};
 		void* m_FrameTimer = nullptr;     // waitable timer for the frame rate limit
 	};
