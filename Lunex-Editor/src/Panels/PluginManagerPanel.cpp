@@ -50,7 +50,11 @@ namespace Lunex {
 				List("Commands", p.Commands);
 				List("Nodes", p.Nodes);
 				List("Menu", p.MenuItems);
-				for (const std::string& e : p.Errors) ImGui::TextColored(ImVec4(0.95f, 0.4f, 0.35f, 1.0f), "%s", e.c_str());
+				for (const std::string& e : p.Errors) {   // compiler lines are long: wrapped
+					ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(0.95f, 0.4f, 0.35f, 1.0f));
+					ImGui::TextWrapped("%s", e.c_str());
+					ImGui::PopStyleColor();
+				}
 				ImGui::TreePop();
 			}
 			ImGui::Separator();
