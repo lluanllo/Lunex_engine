@@ -92,8 +92,14 @@ jobs:
       - name: Build
         run: |
           set +e
-          make -k -j"$(nproc)" config=release Lunex-Runtime > build.log 2>&1
-          status=$?
+          # Each project on its own with -k: one failing library does not hide the errors of the others
+          status=0
+          for lib in GLFW Glad ImGui yaml-cpp Box2D Bullet3 Recast ENet; do
+            make -k -j"$(nproc)" -f "$lib.make" config=release >> build.log 2>&1 || status=1
+          done
+          for dir in Lunex-ScriptCore Lunex Lunex-Runtime; do
+            make -k -j"$(nproc)" -C "$dir" config=release >> build.log 2>&1 || status=1
+          done
           tail -n 5 build.log
           grep -E "error:|Error [0-9]|undefined reference" build.log | sort -u | head -200
           exit $status

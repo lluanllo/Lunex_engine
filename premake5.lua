@@ -450,6 +450,9 @@ project "Box2D"
     filter "system:windows"
         systemversion "latest"
 
+    filter "system:linux"
+        cdialect "gnu11"   -- clock_gettime / CLOCK_MONOTONIC
+
     filter "configurations:Debug"
         runtime "Debug"
         symbols "on"
