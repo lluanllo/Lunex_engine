@@ -121,8 +121,9 @@ namespace Lunex {
 		JobSystem::Init(jobs);
 		InputManager::Get().Initialize();
 		EngineSettings::RegisterSections();
-		// The script DLLs came compiled with the game: there is no compiler on a player's machine
-		ScriptBuild::SetPrebuiltOnly(true);
+		// A compiled game brings its script DLLs: there is no compiler on a player's machine. A project
+		// run from its folder (--project) compiles the scripts and plugins that are out of date, like the editor
+		ScriptBuild::SetPrebuiltOnly(!m_Boot.FromSource);
 	}
 
 	bool RuntimeLayer::LoadGame() {

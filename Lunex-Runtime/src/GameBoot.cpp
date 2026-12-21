@@ -253,6 +253,7 @@ namespace Lunex {
 		if (!project.empty()) {
 			boot.ProjectFile = fs::absolute(project, ec);
 			if (!fs::exists(boot.ProjectFile, ec)) { error = "Project not found: " + boot.ProjectFile.string(); return false; }
+			boot.FromSource = true;
 			const fs::path engine = GameExporter::FindEngineDirectory();
 			if (engine.empty()) { error = "Run from the folder with the engine assets (Lunex-Editor)"; return false; }
 			fs::current_path(engine, ec);
