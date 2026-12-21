@@ -33,6 +33,8 @@ namespace Lunex {
 			std::function<void()> Quit;
 		};
 
+		~DevTools() { Shutdown(); }   // layers are deleted at exit without OnDetach: the log callback must not outlive this
+
 		void Init(const Context& context, bool console, bool stats);
 		void Shutdown();
 
