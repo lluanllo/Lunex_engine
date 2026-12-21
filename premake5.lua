@@ -809,6 +809,42 @@ project "Sandbox"
         }
 
 -- The program of a compiled game: Compile Project (editor) copies it as <Game>.exe next to <Game>.lnxpak
+-- The master server of multiplayer: the list of public games and the go-between to join one
+-- behind a router (Lunex/src/Network/NetRawProtocol.h). A small console program, no engine.
+project "Lunex-MasterServer"
+    location "Lunex-MasterServer"
+    kind "ConsoleApp"
+    language "C++"
+    cppdialect "C++20"
+    staticruntime "off"
+
+    targetdir ("bin/" .. outputdir .. "/%{prj.name}")
+    objdir ("bin-int/" .. outputdir .. "/%{prj.name}")
+
+    files { "%{prj.name}/src/**.cpp", "Lunex/src/Network/NetBuffer.h", "Lunex/src/Network/NetRawProtocol.h" }
+
+    includedirs { "Lunex/src", "%{IncludeDir.glm}", "%{IncludeDir.ENet}" }
+
+    links { "ENet" }
+
+    buildoptions { "/utf-8" }
+
+    filter "system:windows"
+        systemversion "latest"
+        links { "ws2_32", "winmm" }
+
+    filter "configurations:Debug"
+        runtime "Debug"
+        symbols "on"
+
+    filter "configurations:Release"
+        runtime "Release"
+        optimize "on"
+
+    filter "configurations:Dist"
+        runtime "Release"
+        optimize "on"
+
 project "Lunex-Runtime"
     location "Lunex-Runtime"
     kind "WindowedApp"

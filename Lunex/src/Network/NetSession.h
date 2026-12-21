@@ -18,6 +18,17 @@
  * and reach scripts (OnNetworkEvent) and blueprints (On Network Event).
  *
  * Players are numbers: 1 is the host, clients get 2, 3... in the order they joined.
+ *
+ * Lobby: each player says Ready and has properties (their character, team...), the session has
+ * its own (map, mode); everyone sees them, and On Lobby Changed tells when they change.
+ *
+ * Finding games: a public host answers LAN searches (the discovery port) and, with a master
+ * server (Lunex-MasterServer), is listed on the internet; joining through the master opens the
+ * host's router to the client (hole punching). FindGames gathers both.
+ *
+ * Objects a client moves (Client Authority) move at once on its machine: the server checks them
+ * (Max Speed) and sends back a correction when a move was impossible. Remote objects keep moving
+ * on their last speed for a moment when snapshots are late.
  */
 
 #include "Scene/Entity.h"
@@ -25,6 +36,7 @@
 #include <glm/glm.hpp>
 
 #include <cstdint>
+#include <map>
 #include <string>
 #include <vector>
 
@@ -45,11 +57,26 @@ namespace Lunex {
 			std::string Name;
 			float PingMs = 0.0f;
 			bool InScene = false;    // loaded the server's scene and got its objects
+			bool Ready = false;      // lobby
+			std::map<std::string, std::string> Properties;
+		};
+
+		// A game found by FindGames
+		struct Listing {
+			std::string Session, Scene, Address;
+			uint16_t Port = 0;
+			uint16_t Players = 0, MaxPlayers = 0;
+			uint64_t MasterId = 0;           // 0: found on the LAN; else listed by the master server
+			bool Online() const { return MasterId != 0; }
 		};
 
 		struct Settings {
 			std::string PlayerName = "Player";
 			std::string BindAddress;             // server: the address it listens on (empty: every one)
+			std::string SessionName;             // what FindGames shows (empty: "<player>'s game")
+			bool Public = true;                  // answers LAN searches and registers with the master server
+			uint16_t DiscoveryPort = 7778;       // LAN searches
+			std::string MasterServer;            // "address:port" of a Lunex-MasterServer (empty: LAN only)
 			uint32_t MaxPlayers = 8;
 			float TickRate = 30.0f;              // snapshots a second
 			float InterpolationDelay = 0.1f;     // seconds clients show objects in the past
@@ -70,6 +97,7 @@ namespace Lunex {
 			uint64_t BytesSent = 0, BytesReceived = 0, PacketsDropped = 0;
 			uint32_t Objects = 0;                        // shared objects of the scene
 			float PingMs = 0.0f;                         // client: to the server
+			uint32_t Corrections = 0;                    // moves of clients the server refused (Max Speed)
 		};
 
 		Settings& GetSettings();
@@ -115,6 +143,24 @@ namespace Lunex {
 
 		// Server: every player goes to this scene
 		bool LoadScene(const std::string& scene);
+
+		// ---- Lobby ----
+		void SetReady(bool ready);                        // this player
+		bool IsReady(uint32_t player);
+		bool AllReady();                                  // every player (at least one)
+		// Its own properties: anyone; another player's: the server
+		bool SetPlayerProperty(uint32_t player, const std::string& key, const std::string& value);
+		std::string GetPlayerProperty(uint32_t player, const std::string& key);
+		bool SetSessionProperty(const std::string& key, const std::string& value);   // server
+		std::string GetSessionProperty(const std::string& key);
+
+		// ---- Finding games ----
+		// LAN (and the master server when there is one), for `seconds`; the list grows meanwhile
+		bool FindGames(float seconds = 2.0f);
+		bool IsSearching();
+		const std::vector<Listing>& FoundGames();
+		bool JoinListing(const Listing& game);
+		uint64_t MasterId();                              // server: its number on the master server (0: not listed)
 
 		// ---- NetworkSystem ----
 		void AttachScene(Scene& scene);

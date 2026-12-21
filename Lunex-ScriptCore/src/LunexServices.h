@@ -1112,6 +1112,12 @@ namespace Lunex {
 	// "Lunex.Network": multiplayer (Network/NetSession.h of the engine)
 	// ========================================================================
 
+	struct NetworkGameDesc {
+		char Session[64]; char Scene[128]; char Address[64];
+		uint16_t Port, Players, MaxPlayers;
+		bool Online;               // listed by the master server (else found on the LAN)
+	};
+
 	struct NetworkService {
 		uint32_t Size;
 		bool  (*Host)(int port);
@@ -1136,6 +1142,21 @@ namespace Lunex {
 		bool  (*LoadScene)(const char* scene);
 		int   (*GetError)(char* out, int outSize);
 		void  (*GetStats)(float* out6);                       // sent KB/s, received KB/s, ping ms, objects, dropped packets, players
+		// Lobby
+		void  (*SetReady)(bool ready);
+		bool  (*IsReady)(uint32_t player);
+		bool  (*AllReady)();
+		bool  (*SetPlayerProperty)(uint32_t player, const char* key, const char* value);
+		int   (*GetPlayerProperty)(uint32_t player, const char* key, char* out, int outSize);
+		bool  (*SetSessionProperty)(const char* key, const char* value);
+		int   (*GetSessionProperty)(const char* key, char* out, int outSize);
+		// Finding games
+		void  (*Configure)(const char* sessionName, int maxPlayers, bool isPublic, const char* masterServer);
+		bool  (*FindGames)(float seconds);
+		bool  (*IsSearching)();
+		int   (*GetFoundGames)(NetworkGameDesc* out, int max);  // how many there are
+		bool  (*JoinFoundGame)(int index);
+		uint32_t (*GetCorrections)();
 	};
 
 	// net.Host(7777), net.Join("192.168.1.20"), net.Spawn("Prefabs/Player.luprefab", where, player)...
@@ -1211,6 +1232,41 @@ namespace Lunex {
 		}
 		// Server: every player goes to this scene
 		bool LoadScene(const std::string& scene) { return m_T && m_T->LoadScene(scene.c_str()); }
+
+		// ---- Lobby: ready, properties of each player (its own: anyone; others': the server) and of the session (the server) ----
+		void SetReady(bool ready = true)                    { if (m_T) m_T->SetReady(ready); }
+		bool IsReady(uint32_t player) const                 { return m_T && m_T->IsReady(player); }
+		bool AllReady() const                               { return m_T && m_T->AllReady(); }
+		bool SetPlayerProperty(const std::string& key, const std::string& value, uint32_t player = 0) {
+			return m_T && m_T->SetPlayerProperty(player ? player : LocalPlayer(), key.c_str(), value.c_str());
+		}
+		std::string GetPlayerProperty(uint32_t player, const std::string& key) const {
+			return m_T ? ServiceText::Read([&](char* b, int n) { return m_T->GetPlayerProperty(player, key.c_str(), b, n); }) : std::string();
+		}
+		bool SetSessionProperty(const std::string& key, const std::string& value) { return m_T && m_T->SetSessionProperty(key.c_str(), value.c_str()); }
+		std::string GetSessionProperty(const std::string& key) const {
+			return m_T ? ServiceText::Read([&](char* b, int n) { return m_T->GetSessionProperty(key.c_str(), b, n); }) : std::string();
+		}
+
+		// ---- Finding games: the LAN and, with a master server, the internet ----
+		// Before Host: how the game is listed (masterServer "address:port", empty: LAN only)
+		void Configure(const std::string& sessionName, int maxPlayers = 8, bool isPublic = true, const std::string& masterServer = "") {
+			if (m_T) m_T->Configure(sessionName.c_str(), maxPlayers, isPublic, masterServer.c_str());
+		}
+		struct Game { std::string Session, Scene, Address; uint16_t Port = 0, Players = 0, MaxPlayers = 0; bool Online = false; };
+		bool FindGames(float seconds = 2.0f)  { return m_T && m_T->FindGames(seconds); }
+		bool IsSearching() const              { return m_T && m_T->IsSearching(); }
+		std::vector<Game> GetFoundGames() const {
+			std::vector<Game> out;
+			if (!m_T) return out;
+			NetworkGameDesc d[32] = {};
+			const int n = std::min(m_T->GetFoundGames(d, 32), 32);
+			for (int i = 0; i < n; ++i) out.push_back({ d[i].Session, d[i].Scene, d[i].Address, d[i].Port, d[i].Players, d[i].MaxPlayers, d[i].Online });
+			return out;
+		}
+		bool JoinFoundGame(int index)         { return m_T && m_T->JoinFoundGame(index); }
+		// Moves of this machine's objects the server refused (Max Speed) and put back
+		uint32_t GetCorrections() const       { return m_T ? m_T->GetCorrections() : 0; }
 
 		struct Stats { float SentKBs = 0, ReceivedKBs = 0, PingMs = 0; int Objects = 0, Dropped = 0, Players = 0; };
 		Stats GetStats() const {

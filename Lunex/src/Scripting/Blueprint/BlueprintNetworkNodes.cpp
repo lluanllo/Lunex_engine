@@ -34,6 +34,11 @@ namespace Lunex::Blueprint::Detail {
 		status.Enums = { { "Status", { "Any", "Hosting", "Connected", "InScene", "Disconnected", "Failed", "Rejected" } } };
 		status.Description = "The session of this machine changed. InScene: a client has the server's scene and objects";
 
+		Define(r, "BP.OnLobbyChanged", "On Lobby Changed", "Events", 180.0f,
+			[](Node& n) { n.Outputs = { FlowOut(), Int("Player") }; },
+			[](Exec& x, const Node& n, const std::string&) { x.Then(n); })
+			.Description = "A player's ready or properties changed. Player 0: the session's properties";
+
 		// ---- Session ----
 		DefineAction(r, "BP.NetHost", "Host Game", "Network", 170.0f, { Int("Port", 7777.0f) }, { P("Started", PinType::Bool) }, [](Exec& x, const Node& n) {
 			x.SetB(n, "Started", NetSession::Host(static_cast<uint16_t>(x.I(n, "Port"))));
@@ -60,6 +65,64 @@ namespace Lunex::Blueprint::Detail {
 		DefineAction(r, "BP.NetLoadScene", "Network Load Scene", "Network", 190.0f, { Str("Scene") }, { P("Loading", PinType::Bool) }, [](Exec& x, const Node& n) {
 			x.SetB(n, "Loading", NetSession::LoadScene(x.S(n, "Scene")));
 		}).Description = "Server: every player goes to this scene";
+
+		// ---- Lobby ----
+		DefineAction(r, "BP.NetSetReady", "Set Ready", "Network", 150.0f, { P("Ready", PinType::Bool, glm::vec4(1.0f)) }, {}, [](Exec& x, const Node& n) {
+			NetSession::SetReady(x.B(n, "Ready"));
+		});
+		DefinePure(r, "BP.NetLobbyInfo", "Lobby Info", "Network", 160.0f, {}, { P("Ready", PinType::Bool), P("All Ready", PinType::Bool), Int("Ready Players") }, [](Exec& x, const Node& n) {
+			int ready = 0;
+			for (const NetSession::Player& p : NetSession::GetPlayers()) ready += p.Ready ? 1 : 0;
+			x.SetB(n, "Ready", NetSession::IsReady(NetSession::LocalPlayer()));
+			x.SetB(n, "All Ready", NetSession::AllReady());
+			x.SetF(n, "Ready Players", static_cast<float>(ready));
+		});
+		DefineAction(r, "BP.NetSetPlayerProperty", "Set Player Property", "Network", 200.0f, { Str("Key", "Team"), Str("Value"), Int("Player") }, { P("Done", PinType::Bool) }, [](Exec& x, const Node& n) {
+			const uint32_t player = Player(x, n, "Player");
+			x.SetB(n, "Done", NetSession::SetPlayerProperty(player ? player : NetSession::LocalPlayer(), x.S(n, "Key"), x.S(n, "Value")));
+		}).Description = "Player 0: this one. Another player's: only the server";
+		DefinePure(r, "BP.NetGetPlayerProperty", "Get Player Property", "Network", 200.0f, { Int("Player", 1.0f), Str("Key", "Team") }, { P("Value", PinType::String) }, [](Exec& x, const Node& n) {
+			x.SetS(n, "Value", NetSession::GetPlayerProperty(Player(x, n, "Player"), x.S(n, "Key")));
+		});
+		DefineAction(r, "BP.NetSetSessionProperty", "Set Session Property", "Network", 200.0f, { Str("Key", "Map"), Str("Value") }, { P("Done", PinType::Bool) }, [](Exec& x, const Node& n) {
+			x.SetB(n, "Done", NetSession::SetSessionProperty(x.S(n, "Key"), x.S(n, "Value")));
+		}).Description = "Server: a property every player reads (map, mode...)";
+		DefinePure(r, "BP.NetGetSessionProperty", "Get Session Property", "Network", 200.0f, { Str("Key", "Map") }, { P("Value", PinType::String) }, [](Exec& x, const Node& n) {
+			x.SetS(n, "Value", NetSession::GetSessionProperty(x.S(n, "Key")));
+		});
+
+		// ---- Finding games ----
+		DefineAction(r, "BP.NetConfigure", "Configure Session", "Network", 210.0f,
+			{ Str("Session Name"), Int("Max Players", 8.0f), P("Public", PinType::Bool, glm::vec4(1.0f)), Str("Master Server") }, {}, [](Exec& x, const Node& n) {
+				NetSession::Settings& s = NetSession::GetSettings();
+				s.SessionName = x.S(n, "Session Name");
+				if (x.I(n, "Max Players") > 0) s.MaxPlayers = static_cast<uint32_t>(x.I(n, "Max Players"));
+				s.Public = x.B(n, "Public");
+				s.MasterServer = x.S(n, "Master Server");
+			}).Description = "Before Host Game: how the game is listed. Master Server: \"address:port\" of a Lunex-MasterServer (empty: LAN only)";
+		DefineAction(r, "BP.NetFindGames", "Find Games", "Network", 160.0f, { PF("Seconds", 2.0f) }, { P("Started", PinType::Bool) }, [](Exec& x, const Node& n) {
+			x.SetB(n, "Started", NetSession::FindGames(x.F(n, "Seconds")));
+		}).Description = "Looks for games on the LAN (and on the master server) for a while: Found Games grows meanwhile";
+		DefinePure(r, "BP.NetFoundGames", "Found Games", "Network", 160.0f, {}, { Int("Count"), P("Searching", PinType::Bool) }, [](Exec& x, const Node& n) {
+			x.SetF(n, "Count", static_cast<float>(NetSession::FoundGames().size()));
+			x.SetB(n, "Searching", NetSession::IsSearching());
+		});
+		DefinePure(r, "BP.NetFoundGame", "Found Game", "Network", 180.0f, { Int("Index") },
+			{ P("Session", PinType::String), Int("Players"), Int("Max Players"), P("Online", PinType::Bool), P("Address", PinType::String) }, [](Exec& x, const Node& n) {
+				const auto& found = NetSession::FoundGames();
+				const int i = x.I(n, "Index");
+				const NetSession::Listing g = i >= 0 && i < static_cast<int>(found.size()) ? found[static_cast<size_t>(i)] : NetSession::Listing{};
+				x.SetS(n, "Session", g.Session);
+				x.SetF(n, "Players", g.Players);
+				x.SetF(n, "Max Players", g.MaxPlayers);
+				x.SetB(n, "Online", g.Online());
+				x.SetS(n, "Address", g.Address.empty() ? std::string() : g.Address + ":" + std::to_string(g.Port));
+			});
+		DefineAction(r, "BP.NetJoinFound", "Join Found Game", "Network", 170.0f, { Int("Index") }, { P("Started", PinType::Bool) }, [](Exec& x, const Node& n) {
+			const auto& found = NetSession::FoundGames();
+			const int i = x.I(n, "Index");
+			x.SetB(n, "Started", i >= 0 && i < static_cast<int>(found.size()) && NetSession::JoinListing(found[static_cast<size_t>(i)]));
+		});
 
 		// ---- Objects ----
 		DefineAction(r, "BP.NetSpawn", "Network Spawn", "Network", 200.0f,

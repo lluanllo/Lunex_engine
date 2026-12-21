@@ -22,12 +22,13 @@ namespace Lunex {
 		bool SyncTransform = true;       // where it is goes to the other players
 		bool ClientAuthority = false;    // its owner moves it (the server passes it on)
 		bool DestroyWithOwner = true;    // spawned for a player: destroyed when they leave
+		float MaxSpeed = 0.0f;           // Client Authority: faster moves are refused and corrected (m/s; 0: trusted)
 
 		// Runtime (NetSession)
 		uint64_t NetID = 0;              // the same on every machine
 		uint32_t Owner = 0;              // player; 0: the server
 		std::string Prefab;              // spawned from it; empty: from the scene
 	};
-#define LNX_NETWORK_OBJECT_FIELDS(F) F(SyncTransform) F(ClientAuthority) F(DestroyWithOwner)
+#define LNX_NETWORK_OBJECT_FIELDS(F) F(SyncTransform) F(ClientAuthority) F(DestroyWithOwner) F(MaxSpeed)
 
 }

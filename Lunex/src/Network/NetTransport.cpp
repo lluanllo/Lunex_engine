@@ -1,12 +1,15 @@
 #include "stpch.h"
 #include "NetTransport.h"
 
+#include "NetRawProtocol.h"
+
 #include "Log/Log.h"
 
 #include <enet/enet.h>
 
 #include <chrono>
 #include <cstdlib>
+#include <unordered_map>
 
 namespace Lunex::Net {
 
@@ -20,6 +23,46 @@ namespace Lunex::Net {
 		uint32_t PeerNumber(const ENetPeer* peer) {
 			return static_cast<uint32_t>(reinterpret_cast<uintptr_t>(peer->data));
 		}
+
+		// The transport of each ENet host (the intercept callback only gets the host)
+		std::unordered_map<ENetHost*, Transport*>& Owners() { static std::unordered_map<ENetHost*, Transport*> owners; return owners; }
+
+		bool Resolve(const std::string& address, uint16_t port, ENetAddress& out) {
+			out = {};
+			out.port = port;
+			if (address == "255.255.255.255") { out.host = ENET_HOST_BROADCAST; return true; }
+			return enet_address_set_host(&out, address.c_str()) == 0;
+		}
+	}
+
+	std::string AddressText(uint32_t host) {
+		ENetAddress a{};
+		a.host = host;
+		char text[64] = {};
+		if (enet_address_get_host_ip(&a, text, sizeof(text)) != 0) return {};
+		return text;
+	}
+
+	bool ResolveAddress(const std::string& name, std::string& out) {
+		if (!InitializeTransport()) return false;
+		ENetAddress a{};
+		if (enet_address_set_host(&a, name.c_str()) != 0) return false;
+		out = AddressText(a.host);
+		return !out.empty();
+	}
+
+	// Raw datagrams ("LNX...") are not ENet's: they are kept for Poll
+	int InterceptRaw(ENetHost* host, ENetEvent*) {
+		if (!Raw::IsRaw(host->receivedData, host->receivedDataLength)) return 0;
+		auto it = Owners().find(host);
+		if (it == Owners().end()) return 1;
+		TransportEvent e;
+		e.What = TransportEvent::Type::Raw;
+		e.Data.assign(host->receivedData, host->receivedData + host->receivedDataLength);
+		e.Address = AddressText(host->receivedAddress.host);
+		e.Port = host->receivedAddress.port;
+		it->second->m_Raw.push_back(std::move(e));
+		return 1;
 	}
 
 	bool InitializeTransport() {
@@ -47,6 +90,8 @@ namespace Lunex::Net {
 		address.port = port;
 		m_Host = enet_host_create(&address, std::max<uint32_t>(1, maxPeers), kChannels, 0, 0);
 		if (!m_Host) { error = "port " + std::to_string(port) + " is in use or not allowed"; return false; }
+		m_Host->intercept = InterceptRaw;
+		Owners()[m_Host] = this;
 		m_Server = true;
 		m_NextPeer = 1;
 		m_Peers.assign(1, nullptr);
@@ -54,11 +99,48 @@ namespace Lunex::Net {
 		return true;
 	}
 
-	bool Transport::Connect(const std::string& address, uint16_t port, std::string& error) {
+	bool Transport::Open(std::string& error) {
+		if (m_Host && !m_Server) return true;
 		Close();
 		if (!InitializeTransport()) { error = "the network library could not start"; return false; }
 		m_Host = enet_host_create(nullptr, 1, kChannels, 0, 0);
 		if (!m_Host) { error = "could not open a socket"; return false; }
+		m_Host->intercept = InterceptRaw;
+		Owners()[m_Host] = this;
+		enet_socket_set_option(m_Host->socket, ENET_SOCKOPT_BROADCAST, 1);
+		m_Server = false;
+		m_Peers.assign(2, nullptr);
+		m_Stats = {};
+		return true;
+	}
+
+	bool Transport::IsConnecting() const {
+		const ENetPeer* server = Find(1);
+		return !m_Server && server && server->state != ENET_PEER_STATE_CONNECTED && server->state != ENET_PEER_STATE_DISCONNECTED;
+	}
+
+	uint16_t Transport::LocalPort() const {
+		if (!m_Host) return 0;
+		ENetAddress a{};
+		return enet_socket_get_address(m_Host->socket, &a) == 0 ? a.port : 0;
+	}
+
+	bool Transport::SendRaw(const std::string& address, uint16_t port, const std::vector<uint8_t>& data) {
+		if (!m_Host || data.empty()) return false;
+		ENetAddress to;
+		if (!Resolve(address, port, to)) return false;
+		ENetBuffer buffer;
+		buffer.data = const_cast<uint8_t*>(data.data());
+		buffer.dataLength = data.size();
+		const int sent = enet_socket_send(m_Host->socket, &to, &buffer, 1);
+		if (sent > 0) { m_Stats.BytesSent += static_cast<uint64_t>(sent); ++m_Stats.PacketsSent; }
+		return sent > 0;
+	}
+
+	bool Transport::Connect(const std::string& address, uint16_t port, std::string& error) {
+		// A socket opened before (finding games) keeps its address: the master server told the host about it
+		if (!Open(error)) return false;
+		if (Find(1)) { enet_peer_reset(m_Peers[1]); m_Peers[1] = nullptr; }
 		ENetAddress target{};
 		if (enet_address_set_host(&target, address.c_str()) != 0) {
 			error = "unknown address " + address;
@@ -69,10 +151,7 @@ namespace Lunex::Net {
 		ENetPeer* server = enet_host_connect(m_Host, &target, kChannels, 0);
 		if (!server) { error = "could not start the connection"; Close(); return false; }
 		server->data = reinterpret_cast<void*>(static_cast<uintptr_t>(1));
-		m_Server = false;
-		m_Peers.assign(2, nullptr);
 		m_Peers[1] = server;
-		m_Stats = {};
 		return true;
 	}
 
@@ -89,10 +168,12 @@ namespace Lunex::Net {
 				if (event.type == ENET_EVENT_TYPE_RECEIVE) enet_packet_destroy(event.packet);
 			}
 		}
+		Owners().erase(m_Host);
 		enet_host_destroy(m_Host);
 		m_Host = nullptr;
 		m_Peers.clear();
 		m_Delayed.clear();
+		m_Raw.clear();
 	}
 
 	ENetPeer* Transport::Find(uint32_t peer) const {
@@ -187,11 +268,70 @@ namespace Lunex::Net {
 				default: break;
 			}
 		}
+		// Raw datagrams (not delayed: they are not the game's)
+		for (TransportEvent& e : m_Raw) { m_Stats.BytesReceived += e.Data.size(); out.push_back(std::move(e)); }
+		m_Raw.clear();
 		// What the simulated latency held back and is due now (in order of arrival)
 		for (auto it = m_Delayed.begin(); it != m_Delayed.end();) {
 			if (it->At <= now) { out.push_back(std::move(it->Event)); it = m_Delayed.erase(it); }
 			else ++it;
 		}
+	}
+
+	// ------------------------------------------------------------------------
+	// Datagram
+	// ------------------------------------------------------------------------
+
+	Datagram::~Datagram() { Close(); }
+
+	bool Datagram::IsOpen() const { return m_Socket != static_cast<ENetSocketHandle>(ENET_SOCKET_NULL); }
+
+	bool Datagram::Open(uint16_t port, const std::string& bindAddress, std::string& error) {
+		Close();
+		if (!InitializeTransport()) { error = "the network library could not start"; return false; }
+		const ENetSocket socket = enet_socket_create(ENET_SOCKET_TYPE_DATAGRAM);
+		if (socket == ENET_SOCKET_NULL) { error = "could not open a socket"; return false; }
+		enet_socket_set_option(socket, ENET_SOCKOPT_NONBLOCK, 1);
+		enet_socket_set_option(socket, ENET_SOCKOPT_REUSEADDR, 1);
+		enet_socket_set_option(socket, ENET_SOCKOPT_BROADCAST, 1);
+		ENetAddress address{};
+		address.host = ENET_HOST_ANY;
+		address.port = port;
+		if (!bindAddress.empty() && enet_address_set_host(&address, bindAddress.c_str()) != 0) { enet_socket_destroy(socket); error = "unknown address " + bindAddress; return false; }
+		if (enet_socket_bind(socket, &address) != 0) { enet_socket_destroy(socket); error = "port " + std::to_string(port) + " is in use"; return false; }
+		m_Socket = static_cast<ENetSocketHandle>(socket);
+		return true;
+	}
+
+	void Datagram::Close() {
+		if (!IsOpen()) return;
+		enet_socket_destroy(static_cast<ENetSocket>(m_Socket));
+		m_Socket = static_cast<ENetSocketHandle>(ENET_SOCKET_NULL);
+	}
+
+	bool Datagram::Receive(std::vector<uint8_t>& data, std::string& address, uint16_t& port) {
+		if (!IsOpen()) return false;
+		uint8_t bytes[1500];
+		ENetBuffer buffer;
+		buffer.data = bytes;
+		buffer.dataLength = sizeof(bytes);
+		ENetAddress from{};
+		const int n = enet_socket_receive(static_cast<ENetSocket>(m_Socket), &from, &buffer, 1);
+		if (n <= 0) return false;
+		data.assign(bytes, bytes + n);
+		address = AddressText(from.host);
+		port = from.port;
+		return true;
+	}
+
+	bool Datagram::SendTo(const std::string& address, uint16_t port, const std::vector<uint8_t>& data) {
+		if (!IsOpen() || data.empty()) return false;
+		ENetAddress to;
+		if (!Resolve(address, port, to)) return false;
+		ENetBuffer buffer;
+		buffer.data = const_cast<uint8_t*>(data.data());
+		buffer.dataLength = data.size();
+		return enet_socket_send(static_cast<ENetSocket>(m_Socket), &to, &buffer, 1) > 0;
 	}
 
 }

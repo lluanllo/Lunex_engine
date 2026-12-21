@@ -89,7 +89,16 @@ namespace Lunex {
 		net.SimulatedLatencyMs = m_Boot.NetLag;
 		net.SimulatedJitterMs = m_Boot.NetJitter;
 		net.SimulatedLossPercent = m_Boot.NetLoss;
+		if (!m_Boot.SessionName.empty()) net.SessionName = m_Boot.SessionName;
+		if (!m_Boot.MasterServer.empty()) net.MasterServer = m_Boot.MasterServer;
+		if (m_Boot.DiscoveryPort) net.DiscoveryPort = m_Boot.DiscoveryPort;
+		net.Public = !m_Boot.Private;
 		std::string error;
+		if (m_Boot.JoinFirst > 0.0f && !m_Boot.NetHost && m_Boot.NetJoin.empty()) {
+			m_JoinFirstPending = NetSession::FindGames(m_Boot.JoinFirst);
+			if (!m_JoinFirstPending) LNX_LOG_ERROR("Network: could not look for games: {0}", NetSession::LastError());
+			return;
+		}
 		if (m_Boot.NetHost && !NetSession::Host(m_Boot.NetPort, &error)) LNX_LOG_ERROR("Network: could not host on port {0}: {1}", m_Boot.NetPort, error);
 		else if (!m_Boot.NetJoin.empty() && !NetSession::Join(m_Boot.NetJoin, m_Boot.NetPort, &error)) LNX_LOG_ERROR("Network: could not join {0}: {1}", m_Boot.NetJoin, error);
 	}
@@ -204,6 +213,20 @@ namespace Lunex {
 		if (IsVulkan()) RenderVulkan(*m_Session.Active());
 		m_Framebuffer->Unbind();
 		++m_Frames;
+
+		// --join-first: the first game found
+		if (m_JoinFirstPending) {
+			const auto& found = NetSession::FoundGames();
+			if (!found.empty()) {
+				m_JoinFirstPending = false;
+				NetSession::JoinListing(found.front());
+			}
+			else if (!NetSession::IsSearching()) {
+				m_JoinFirstPending = false;
+				LNX_LOG_ERROR("Network: no game found (--join-first)");
+				if (m_Boot.QuitOnDisconnect) { m_Running = false; Application::Get().Close(); return; }
+			}
+		}
 
 		// --quit-on-disconnect: a client without its server closes
 		const bool online = NetSession::GetRole() != NetSession::Role::Offline;

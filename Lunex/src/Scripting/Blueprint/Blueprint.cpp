@@ -730,6 +730,7 @@ namespace Lunex::Blueprint {
 				if (n->TypeName == "BP.OnNetworkEvent" && event.What == Kind::NetworkMessage && (Prop(*n, "Name").empty() || Prop(*n, "Name") == event.Name)) entered = "Then";
 				else if (n->TypeName == "BP.OnPlayerJoined" && event.What == Kind::PlayerJoined) entered = "Then";
 				else if (n->TypeName == "BP.OnPlayerLeft" && event.What == Kind::PlayerLeft) entered = "Then";
+				else if (n->TypeName == "BP.OnLobbyChanged" && event.What == Kind::PlayerUpdated) entered = "Then";
 				else if (n->TypeName == "BP.OnNetworkStatus" && event.What == Kind::NetworkStatus && (Prop(*n, "Status").empty() || Prop(*n, "Status") == "Any" || Prop(*n, "Status") == event.Name)) entered = "Then";
 				if (!entered) continue;
 				Exec x(scene, self, *this, 0.0f);
@@ -761,7 +762,7 @@ namespace Lunex::Blueprint {
 			static const std::unordered_set<std::string> fired = {
 				"BP.OnStart", "BP.OnEnd", "BP.OnCustomEvent", "BP.OnCollision", "BP.OnTrigger", "BP.OnInteract", "BP.OnInteractFocus",
 				"BP.OnBehaviorTask", "BP.OnSequenceFinished", "BP.OnPerceived", "BP.OnForgotten",
-				"BP.OnNetworkEvent", "BP.OnPlayerJoined", "BP.OnPlayerLeft", "BP.OnNetworkStatus" };
+				"BP.OnNetworkEvent", "BP.OnPlayerJoined", "BP.OnPlayerLeft", "BP.OnNetworkStatus", "BP.OnLobbyChanged" };
 			return fired.count(type) > 0;
 		}
 	}

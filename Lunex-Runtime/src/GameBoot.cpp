@@ -207,6 +207,14 @@ namespace Lunex {
 		boot.BindAddress = Argument(args, "--bind");
 		boot.QuitOnDisconnect = Flag(args, "--quit-on-disconnect");
 		boot.MaxPlayers = static_cast<uint32_t>(std::max(0, std::atoi(Argument(args, "--max-players").c_str())));
+		boot.SessionName = Argument(args, "--session");
+		boot.MasterServer = Argument(args, "--master");
+		boot.Private = Flag(args, "--private");
+		boot.DiscoveryPort = port(Argument(args, "--discovery-port"), 0);
+		if (Flag(args, "--join-first")) {
+			const std::string seconds = Argument(args, "--join-first");
+			boot.JoinFirst = !seconds.empty() && seconds[0] != '-' ? std::max(0.5f, static_cast<float>(std::atof(seconds.c_str()))) : 3.0f;
+		}
 		GameBuild::SetGame(profile);
 		LNX_LOG_WARN("Build: profile '{0}', {1}, {2}, {3}", profile.Name, BuildConfigurationName(profile.Configuration), profile.Platform,
 			Flag(args, "--opengl") ? "OpenGL" : Flag(args, "--vulkan") ? "Vulkan" : profile.GraphicsApi);

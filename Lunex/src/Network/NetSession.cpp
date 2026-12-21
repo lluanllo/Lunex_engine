@@ -2,6 +2,7 @@
 #include "NetSession.h"
 
 #include "NetBuffer.h"
+#include "NetRawProtocol.h"
 #include "NetTransport.h"
 
 #include "Asset/Prefab.h"
@@ -29,12 +30,13 @@ namespace Lunex::NetSession {
 	using namespace Lunex::Net;
 
 	namespace {
-		constexpr uint32_t kProtocol = 1;
+		constexpr uint32_t kProtocol = 2;
 		constexpr size_t kSnapshotBytes = 1100;   // under the usual UDP payload
 
 		enum Msg : uint8_t {
 			Hello = 1, Welcome, Reject, PlayerJoined, PlayerLeft, LoadSceneMsg, SceneReady, Synced,
-			SpawnMsg, DespawnMsg, OwnerMsg, VarMsg, EventMsg, Snapshot, ClientMove, SpawnRequest
+			SpawnMsg, DespawnMsg, OwnerMsg, VarMsg, EventMsg, Snapshot, ClientMove, SpawnRequest,
+			PlayerProp, ReadyMsg, SessionProp, Correction
 		};
 
 		entt::registry& Reg(Scene& scene) { return *scene.GetContext().Registry; }
@@ -51,6 +53,9 @@ namespace Lunex::NetSession {
 			std::deque<Sample> Samples;     // what arrived, to show between two of them
 			bool Driven = false;            // moved by the network here (kinematic body, character left alone)
 			uint64_t Order = 0;             // when it became shared here (FindPlayerObject: the first one)
+			glm::vec3 Velocity{ 0.0f };     // of the last two samples: late snapshots keep it moving
+			glm::vec3 LastAccepted{ 0.0f }; // server: the last move of its client that passed Max Speed
+			double LastClientTime = -1.0;
 		};
 
 		struct SceneLink {
@@ -96,6 +101,18 @@ namespace Lunex::NetSession {
 			double NextTick = 0.0;
 			double ConnectStarted = 0.0;
 			std::deque<Pending> Events;        // for the scripts, once a scene is there
+			std::map<std::string, std::string> SessionProps;
+			uint32_t Corrections = 0;
+
+			// Finding games
+			Datagram Discovery;                // server: answers LAN searches
+			std::string MasterAddress;         // the master server, when there is one
+			uint16_t MasterPort = 0;
+			double NextRegister = 0.0;         // server: the next time it tells the master it is there
+			uint64_t MasterIdValue = 0;
+			double SearchUntil = 0.0;          // client: FindGames
+			std::vector<Listing> Found;
+			bool WaitingGo = false;            // client: asked the master to join, waits for its Go
 
 			// Bandwidth over the last second
 			double RateStarted = 0.0;
@@ -155,6 +172,70 @@ namespace Lunex::NetSession {
 		// The handle is checked against the ID: entt hands out the handle of a destroyed entity again
 		bool StillThere(entt::registry& registry, entt::entity handle, uint64_t id) {
 			return registry.valid(handle) && registry.all_of<NetworkObjectComponent>(handle) && registry.get<NetworkObjectComponent>(handle).NetID == id;
+		}
+
+		// Lobby: a player's ready or properties changed (0: the session's properties)
+		void LobbyEvent(uint32_t player) {
+			Pending p;
+			p.Event.What = GameEvent::Kind::PlayerUpdated;
+			p.Event.Value = glm::vec4(static_cast<float>(player), 0.0f, 0.0f, 0.0f);
+			S().Events.push_back(p);
+		}
+
+		void WriteProps(Writer& w, const std::map<std::string, std::string>& props) {
+			w.U16(static_cast<uint16_t>(std::min<size_t>(props.size(), 0xFFFF)));
+			for (const auto& [key, value] : props) { w.Str(key); w.Str(value); }
+		}
+
+		void ReadProps(Reader& r, std::map<std::string, std::string>& props) {
+			props.clear();
+			const uint16_t n = r.U16();
+			for (uint16_t i = 0; i < n && r.Ok(); ++i) { std::string key = r.Str(); props[key] = r.Str(); }
+		}
+
+		std::string GameName() {
+			Ref<Project> project = Project::GetActive();
+			return project ? project->GetConfig().Name : std::string();
+		}
+
+		// "address:port" of the master server, resolved (its answers are recognized by their address)
+		bool Master(std::string& address, uint16_t& port) {
+			Session& s = S();
+			if (s.Config.MasterServer.empty()) return false;
+			if (s.MasterAddress.empty()) {
+				const std::string& text = s.Config.MasterServer;
+				const size_t colon = text.rfind(':');
+				const std::string host = colon == std::string::npos ? text : text.substr(0, colon);
+				const int p = colon == std::string::npos ? 0 : std::atoi(text.c_str() + colon + 1);
+				s.MasterPort = p > 0 && p < 65536 ? static_cast<uint16_t>(p) : Raw::kDefaultMasterPort;
+				if (!ResolveAddress(host, s.MasterAddress)) { LNX_LOG_WARN("Network: unknown master server {0}", host); return false; }
+			}
+			address = s.MasterAddress;
+			port = s.MasterPort;
+			return true;
+		}
+
+		Raw::GameInfoData OurInfo() {
+			Session& s = S();
+			Raw::GameInfoData g;
+			g.Game = GameName();
+			g.Session = s.Config.SessionName.empty() ? s.Config.PlayerName + "'s game" : s.Config.SessionName;
+			g.Scene = s.Link.Path;
+			g.Port = s.Port;
+			g.Players = static_cast<uint16_t>(s.Players.size());
+			g.MaxPlayers = static_cast<uint16_t>(s.Config.MaxPlayers);
+			g.Version = kProtocol;
+			return g;
+		}
+
+		void PushSample(Shared& shared, const Sample& sample) {
+			auto& samples = shared.Samples;
+			if (!samples.empty()) {
+				const double dt = sample.Time - samples.back().Time;
+				if (dt > 1e-4) shared.Velocity = (sample.P - samples.back().P) / static_cast<float>(dt);
+			}
+			samples.push_back(sample);
+			while (samples.size() > 64) samples.pop_front();
 		}
 
 		void Deliver(Scene& scene) {
@@ -426,7 +507,8 @@ namespace Lunex::NetSession {
 				w.Str(s.Link.Path);
 				w.U32(s.SceneSerial);
 				w.U16(static_cast<uint16_t>(s.Players.size()));
-				for (const Player& p : s.Players) { w.U32(p.Id); w.Str(p.Name); }
+				for (const Player& p : s.Players) { w.U32(p.Id); w.Str(p.Name); w.U8(p.Ready ? 1 : 0); WriteProps(w, p.Properties); }
+				WriteProps(w, s.SessionProps);
 				SendTo(peer->Transport, Channel::Reliable, w);
 				w.Clear();
 				w.U8(PlayerJoined); w.U32(peer->PlayerId); w.Str(peer->Name);
@@ -444,7 +526,7 @@ namespace Lunex::NetSession {
 					break;
 				}
 				case ClientMove: {
-					r.F64();
+					const double clientTime = r.F64();
 					const uint16_t n = r.U16();
 					const double now = Now();
 					for (uint16_t i = 0; i < n && r.Ok(); ++i) {
@@ -454,10 +536,45 @@ namespace Lunex::NetSession {
 						Entity e = EntityOf(id);
 						NetworkObjectComponent* c = ObjectOf(e);
 						if (!c || !c->ClientAuthority || c->Owner != sender) continue;
-						auto& samples = s.Link.Objects[id].Samples;
-						samples.push_back(sample);
-						while (samples.size() > 64) samples.pop_front();
+						// Max Speed: a move faster than it can be goes back where it was (a cheat or a glitch)
+						Shared& shared = s.Link.Objects[id];
+						if (c->MaxSpeed > 0.0f && shared.LastClientTime >= 0.0) {
+							const double dt = std::max(0.0, clientTime - shared.LastClientTime);
+							const float allowed = c->MaxSpeed * static_cast<float>(dt) * 1.25f + 0.25f;
+							if (glm::length(sample.P - shared.LastAccepted) > allowed) {
+								++s.Corrections;
+								w.Clear();
+								w.U8(Correction);
+								w.U64(id);
+								w.Vec3(shared.LastAccepted);
+								SendTo(peer->Transport, Channel::Reliable, w);
+								continue;
+							}
+						}
+						shared.LastAccepted = sample.P;
+						shared.LastClientTime = clientTime;
+						PushSample(shared, sample);
 					}
+					break;
+				}
+				case PlayerProp: {
+					const std::string key = r.Str(), value = r.Str();
+					Player* p = FindPlayerMutable(sender);
+					if (!r.Ok() || !p || key.empty()) break;
+					p->Properties[key] = value;
+					w.Clear(); w.U8(PlayerProp); w.U32(sender); w.Str(key); w.Str(value);
+					SendToPlayers(w, sender, false);
+					LobbyEvent(sender);
+					break;
+				}
+				case ReadyMsg: {
+					const bool ready = r.U8() != 0;
+					Player* p = FindPlayerMutable(sender);
+					if (!r.Ok() || !p) break;
+					p->Ready = ready;
+					w.Clear(); w.U8(ReadyMsg); w.U32(sender); w.U8(ready ? 1 : 0);
+					SendToPlayers(w, sender, false);
+					LobbyEvent(sender);
 					break;
 				}
 				case SpawnRequest: {
@@ -534,6 +651,7 @@ namespace Lunex::NetSession {
 			}
 			if (event.What == TransportEvent::Type::Disconnected) {
 				const bool wasConnected = s.CurrentState == State::Connected;
+				s.WaitingGo = false;
 				s.Net.Close();
 				s.CurrentRole = Role::Offline;
 				s.CurrentState = State::Offline;
@@ -558,9 +676,12 @@ namespace Lunex::NetSession {
 						Player p;
 						p.Id = r.U32();
 						p.Name = r.Str();
+						p.Ready = r.U8() != 0;
+						ReadProps(r, p.Properties);
 						p.InScene = true;
 						s.Players.push_back(p);
 					}
+					ReadProps(r, s.SessionProps);
 					if (!r.Ok()) break;
 					s.CurrentState = State::Connected;
 					s.Error.clear();
@@ -598,6 +719,33 @@ namespace Lunex::NetSession {
 					break;
 				}
 				case Synced: Status("InScene"); break;
+				case PlayerProp: {
+					const uint32_t id = r.U32();
+					const std::string key = r.Str(), value = r.Str();
+					if (Player* p = FindPlayerMutable(id); p && r.Ok()) { p->Properties[key] = value; LobbyEvent(id); }
+					break;
+				}
+				case ReadyMsg: {
+					const uint32_t id = r.U32();
+					const bool ready = r.U8() != 0;
+					if (Player* p = FindPlayerMutable(id); p && r.Ok()) { p->Ready = ready; LobbyEvent(id); }
+					break;
+				}
+				case SessionProp: {
+					const std::string key = r.Str(), value = r.Str();
+					if (r.Ok()) { s.SessionProps[key] = value; LobbyEvent(0); }
+					break;
+				}
+				case Correction: {
+					// The server refused a move of ours: back to where it accepted us
+					const uint64_t id = r.U64();
+					const glm::vec3 p = r.Vec3();
+					Entity e = EntityOf(id);
+					if (!r.Ok() || !e) break;
+					e.GetComponent<TransformComponent>().Translation = p;
+					++s.Corrections;
+					break;
+				}
 				case SpawnMsg: {
 					const uint64_t id = r.U64();
 					const std::string prefab = r.Str();
@@ -663,8 +811,7 @@ namespace Lunex::NetSession {
 						if (!c || (c->ClientAuthority && c->Owner == s.Local)) continue;
 						auto& samples = s.Link.Objects[id].Samples;
 						if (!samples.empty() && samples.back().Time >= serverTime) continue;   // late, or the same
-						samples.push_back(sample);
-						while (samples.size() > 64) samples.pop_front();
+						PushSample(s.Link.Objects[id], sample);
 					}
 					break;
 				}
@@ -689,7 +836,9 @@ namespace Lunex::NetSession {
 				auto& t = e.GetComponent<TransformComponent>();
 				const Sample& a = samples.front();
 				if (samples.size() == 1 || at <= a.Time) {
-					t.Translation = a.P;
+					// Snapshots late: on its last speed for a moment, then it waits
+					const float ahead = samples.size() == 1 && at > a.Time ? static_cast<float>(std::min(at - a.Time, 0.25)) : 0.0f;
+					t.Translation = a.P + shared.Velocity * ahead;
 					t.Rotation = glm::eulerAngles(a.R);
 					t.Scale = a.S;
 					continue;
@@ -746,6 +895,115 @@ namespace Lunex::NetSession {
 		}
 	}
 
+	namespace {
+		// Finding games, the master server and hole punching (NetRawProtocol.h)
+		void HandleRaw(const TransportEvent& event) {
+			Session& s = S();
+			Reader r(event.Data);
+			const Raw::Type type = Raw::Open(r);
+			std::string master;
+			uint16_t masterPort = 0;
+			const bool fromMaster = Master(master, masterPort) && event.Address == master && event.Port == masterPort;
+			switch (type) {
+				case Raw::GameInfo: {
+					if (Now() > s.SearchUntil + 1.0) break;   // not looking
+					const Raw::GameInfoData g = Raw::ReadInfo(r);
+					if (!r.Ok() || g.Game != GameName() || g.Version != kProtocol) break;
+					Listing l;
+					l.Session = g.Session;
+					l.Scene = g.Scene;
+					l.Port = g.Port;
+					l.Players = g.Players;
+					l.MaxPlayers = g.MaxPlayers;
+					l.MasterId = fromMaster ? g.Id : 0;
+					l.Address = fromMaster ? g.Address : event.Address;
+					// The same game twice (on the LAN and on the master): the first one
+					const bool known = std::any_of(s.Found.begin(), s.Found.end(), [&](const Listing& f) { return f.Address == l.Address && f.Port == l.Port; });
+					if (!known) {
+						s.Found.push_back(l);
+						LNX_LOG_INFO("Network: found '{0}' at {1}:{2} ({3}/{4} players{5})", l.Session, l.Address, l.Port, l.Players, l.MaxPlayers, l.Online() ? ", master server" : ", LAN");
+					}
+					break;
+				}
+				case Raw::Registered: {
+					if (!fromMaster) break;
+					const uint64_t id = r.U64();
+					const std::string address = r.Str();
+					const uint16_t port = r.U16();
+					if (!r.Ok()) break;
+					if (s.MasterIdValue != id) LNX_LOG_INFO("Network: listed on the master server (game {0}, seen as {1}:{2})", id, address, port);
+					s.MasterIdValue = id;
+					break;
+				}
+				case Raw::Punch: {
+					// A client joins through the master: datagrams towards it open this side's router
+					if (!fromMaster || s.CurrentRole != Role::Server) break;
+					const std::string address = r.Str();
+					const uint16_t port = r.U16();
+					if (!r.Ok()) break;
+					const Writer hole = Raw::Begin(Raw::Hole);
+					for (int i = 0; i < 3; ++i) s.Net.SendRaw(address, port, hole.Data());
+					LNX_LOG_INFO("Network: opening the way to {0}:{1} (master server)", address, port);
+					break;
+				}
+				case Raw::Go: {
+					if (!fromMaster || !s.WaitingGo) break;
+					const std::string address = r.Str();
+					const uint16_t port = r.U16();
+					if (!r.Ok()) break;
+					s.WaitingGo = false;
+					std::string error;
+					if (!s.Net.Connect(address, port, error)) { s.Error = error; break; }
+					s.Port = port;
+					LNX_LOG_INFO("Network: joining {0}:{1} through the master server", address, port);
+					break;
+				}
+				default: break;
+			}
+		}
+
+		// Server: answers who looks for games on the LAN, and tells the master it is there
+		void Advertise() {
+			Session& s = S();
+			if (!s.Config.Public) return;
+			std::vector<uint8_t> data;
+			std::string from;
+			uint16_t port = 0;
+			for (int budget = 32; budget > 0 && s.Discovery.Receive(data, from, port); --budget) {
+				if (!Raw::IsRaw(data.data(), data.size())) continue;
+				Reader r(data);
+				if (Raw::Open(r) != Raw::LanQuery) continue;
+				const std::string game = r.Str();
+				if (!r.Ok() || game != GameName()) continue;
+				Writer w = Raw::Begin(Raw::GameInfo);
+				Raw::WriteInfo(w, OurInfo());
+				s.Discovery.SendTo(from, port, w.Data());
+			}
+			std::string master;
+			uint16_t masterPort = 0;
+			if (!Master(master, masterPort) || Now() < s.NextRegister) return;
+			s.NextRegister = Now() + 3.0;
+			Writer w = Raw::Begin(Raw::Register);
+			Raw::WriteInfo(w, OurInfo());
+			s.Net.SendRaw(master, masterPort, w.Data());   // from the game's socket: the master sees the address players need
+		}
+
+		void BeginJoin(uint16_t port) {
+			Session& s = S();
+			s.Net.Simulated = { s.Config.SimulatedLatencyMs, s.Config.SimulatedJitterMs, s.Config.SimulatedLossPercent };
+			s.CurrentRole = Role::Client;
+			s.CurrentState = State::Connecting;
+			s.Port = port;
+			s.Local = 0;
+			s.ClockSet = false;
+			s.ReadySent = false;
+			s.Rejected = false;
+			s.ConnectStarted = Now();
+			s.Error.clear();
+			s.SessionProps.clear();
+		}
+	}
+
 	// ========================================================================
 	// Session
 	// ========================================================================
@@ -771,8 +1029,21 @@ namespace Lunex::NetSession {
 		s.Started = Now();
 		s.SceneSerial = 1;
 		s.Error.clear();
-		s.Players = { { 1, s.Config.PlayerName, 0.0f, true } };
+		Player host;
+		host.Id = 1;
+		host.Name = s.Config.PlayerName;
+		host.InScene = true;
+		s.Players = { host };
+		s.SessionProps.clear();
+		s.Corrections = 0;
 		s.Link.DespawnedSceneObjects.clear();
+		// Found by LAN searches (a second host on this machine shares the port: it is not found)
+		s.NextRegister = 0.0;
+		s.MasterIdValue = 0;
+		if (s.Config.Public) {
+			std::string why2;
+			if (!s.Discovery.Open(s.Config.DiscoveryPort, s.Config.BindAddress, why2)) LNX_LOG_WARN("Network: LAN searches will not find this game ({0})", why2);
+		}
 		Status("Hosting", "port " + std::to_string(port));
 		return true;
 	}
@@ -787,16 +1058,7 @@ namespace Lunex::NetSession {
 			Status("Failed", why);
 			return false;
 		}
-		s.Net.Simulated = { s.Config.SimulatedLatencyMs, s.Config.SimulatedJitterMs, s.Config.SimulatedLossPercent };
-		s.CurrentRole = Role::Client;
-		s.CurrentState = State::Connecting;
-		s.Port = port;
-		s.Local = 0;
-		s.ClockSet = false;
-		s.ReadySent = false;
-		s.Rejected = false;
-		s.ConnectStarted = Now();
-		s.Error.clear();
+		BeginJoin(port);
 		LNX_LOG_INFO("Network: joining {0}:{1}", address, port);
 		return true;
 	}
@@ -804,6 +1066,12 @@ namespace Lunex::NetSession {
 	void Leave() {
 		Session& s = S();
 		if (s.CurrentRole == Role::Offline) return;
+		std::string master;
+		uint16_t masterPort = 0;
+		if (s.CurrentRole == Role::Server && s.MasterIdValue && Master(master, masterPort)) s.Net.SendRaw(master, masterPort, Raw::Begin(Raw::Unregister).Data());
+		s.Discovery.Close();
+		s.MasterIdValue = 0;
+		s.WaitingGo = false;
 		s.Net.Close();
 		s.CurrentRole = Role::Offline;
 		s.CurrentState = State::Offline;
@@ -817,6 +1085,9 @@ namespace Lunex::NetSession {
 
 	void Shutdown() {
 		Leave();
+		S().Net.Close();   // a search's socket
+		S().Found.clear();
+		S().SearchUntil = 0.0;
 		S().Events.clear();
 		S().Link = {};
 	}
@@ -843,6 +1114,7 @@ namespace Lunex::NetSession {
 		out.ReceivedKBs = s.ReceivedKBs;
 		out.Objects = static_cast<uint32_t>(s.Link.Objects.size());
 		out.PingMs = s.CurrentRole == Role::Client ? s.Net.RoundTrip(1) : 0.0f;
+		out.Corrections = s.Corrections;
 		return out;
 	}
 
@@ -1051,13 +1323,15 @@ namespace Lunex::NetSession {
 	void Receive(Scene& scene) {
 		Session& s = S();
 		if (s.Link.Active != &scene) return;
-		if (s.CurrentRole != Role::Offline) {
+		if (s.CurrentRole != Role::Offline || s.Net.IsOpen()) {
 			std::vector<TransportEvent> events;
 			s.Net.Poll(events);
 			for (const TransportEvent& event : events) {
-				if (s.CurrentRole == Role::Server) HandleServer(event);
+				if (event.What == TransportEvent::Type::Raw) HandleRaw(event);
+				else if (s.CurrentRole == Role::Server) HandleServer(event);
 				else if (s.CurrentRole == Role::Client) HandleClient(event);
 			}
+			if (s.CurrentRole == Role::Server) Advertise();
 			if (s.CurrentRole == Role::Client && s.CurrentState == State::Connecting && Now() - s.ConnectStarted > s.Config.TimeoutSeconds) {
 				s.Error = "the server did not answer";
 				s.Net.Close();
@@ -1065,7 +1339,7 @@ namespace Lunex::NetSession {
 				s.CurrentState = State::Offline;
 				Status("Failed", s.Error);
 			}
-			UpdateRates();
+			if (s.CurrentRole != Role::Offline) UpdateRates();
 		}
 		Interpolate(scene);
 		Deliver(scene);
@@ -1138,6 +1412,117 @@ namespace Lunex::NetSession {
 			if (!mine.empty()) SendSnapshots(1, ClientMove, now, mine);
 		}
 		s.Net.Flush();
+	}
+
+	// ========================================================================
+	// Lobby
+	// ========================================================================
+
+	void SetReady(bool ready) {
+		Session& s = S();
+		Player* me = FindPlayerMutable(s.Local);
+		if (s.CurrentRole == Role::Offline || !me || me->Ready == ready) return;
+		me->Ready = ready;
+		LobbyEvent(s.Local);
+		Writer w;
+		w.U8(ReadyMsg);
+		if (s.CurrentRole == Role::Server) { w.U32(s.Local); w.U8(ready ? 1 : 0); SendToPlayers(w, 0, false); }
+		else { w.U8(ready ? 1 : 0); SendTo(1, Channel::Reliable, w); }
+	}
+
+	bool IsReady(uint32_t player) { const Player* p = FindPlayerMutable(player); return p && p->Ready; }
+
+	bool AllReady() {
+		const auto& players = S().Players;
+		return !players.empty() && std::all_of(players.begin(), players.end(), [](const Player& p) { return p.Ready; });
+	}
+
+	bool SetPlayerProperty(uint32_t player, const std::string& key, const std::string& value) {
+		Session& s = S();
+		Player* p = FindPlayerMutable(player);
+		if (s.CurrentRole == Role::Offline || !p || key.empty()) return false;
+		if (player != s.Local && s.CurrentRole != Role::Server) return false;   // only the server changes the others
+		p->Properties[key] = value;
+		LobbyEvent(player);
+		Writer w;
+		w.U8(PlayerProp);
+		if (s.CurrentRole == Role::Server) { w.U32(player); w.Str(key); w.Str(value); SendToPlayers(w, 0, false); }
+		else { w.Str(key); w.Str(value); SendTo(1, Channel::Reliable, w); }
+		return true;
+	}
+
+	std::string GetPlayerProperty(uint32_t player, const std::string& key) {
+		const Player* p = FindPlayerMutable(player);
+		if (!p) return {};
+		auto it = p->Properties.find(key);
+		return it != p->Properties.end() ? it->second : std::string();
+	}
+
+	bool SetSessionProperty(const std::string& key, const std::string& value) {
+		Session& s = S();
+		if (s.CurrentRole != Role::Server || key.empty()) return false;
+		s.SessionProps[key] = value;
+		LobbyEvent(0);
+		Writer w;
+		w.U8(SessionProp);
+		w.Str(key);
+		w.Str(value);
+		SendToPlayers(w, 0, false);
+		return true;
+	}
+
+	std::string GetSessionProperty(const std::string& key) {
+		auto it = S().SessionProps.find(key);
+		return it != S().SessionProps.end() ? it->second : std::string();
+	}
+
+	// ========================================================================
+	// Finding games
+	// ========================================================================
+
+	bool FindGames(float seconds) {
+		Session& s = S();
+		if (s.CurrentRole != Role::Offline) return false;   // in a game already
+		std::string error;
+		if (!s.Net.Open(error)) { s.Error = error; return false; }
+		s.Found.clear();
+		s.SearchUntil = Now() + std::max(0.1f, seconds);
+		Writer q = Raw::Begin(Raw::LanQuery);
+		q.Str(GameName());
+		s.Net.SendRaw("255.255.255.255", s.Config.DiscoveryPort, q.Data());
+		s.Net.SendRaw("127.0.0.1", s.Config.DiscoveryPort, q.Data());   // (broadcasts do not reach this machine's loopback)
+		std::string master;
+		uint16_t masterPort = 0;
+		if (Master(master, masterPort)) {
+			Writer l = Raw::Begin(Raw::List);
+			l.Str(GameName());
+			s.Net.SendRaw(master, masterPort, l.Data());
+		}
+		LNX_LOG_INFO("Network: looking for games ({0:.1f} s{1})", seconds, s.Config.MasterServer.empty() ? "" : ", LAN and master server");
+		return true;
+	}
+
+	bool IsSearching() { return Now() < S().SearchUntil; }
+	const std::vector<Listing>& FoundGames() { return S().Found; }
+	uint64_t MasterId() { return S().MasterIdValue; }
+
+	bool JoinListing(const Listing& game) {
+		if (!game.Online()) return Join(game.Address, game.Port);
+		Session& s = S();
+		std::string master;
+		uint16_t masterPort = 0;
+		if (!Master(master, masterPort)) { s.Error = "no master server"; return false; }
+		Leave();
+		std::string error;
+		if (!s.Net.Open(error)) { s.Error = error; Status("Failed", error); return false; }
+		// The master tells the host to open its way to this socket, then tells us to Go
+		Writer w = Raw::Begin(Raw::ConnectRequest);
+		w.U64(game.MasterId);
+		s.Net.SendRaw(master, masterPort, w.Data());
+		BeginJoin(game.Port);
+		s.WaitingGo = true;
+		LNX_LOG_INFO("Network: joining '{0}' through the master server", game.Session);
+		return true;
 	}
 
 }
