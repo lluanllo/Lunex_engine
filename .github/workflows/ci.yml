@@ -100,7 +100,7 @@ jobs:
           set +e
           # Each project on its own with -k: one failing library does not hide the errors of the others
           status=0
-          export CC="ccache gcc" CXX="ccache g++" CCACHE_MAXSIZE=2G
+          export CC="ccache gcc" CXX="ccache g++" CCACHE_MAXSIZE=2G CCACHE_SLOPPINESS=pch_defines,time_macros,include_file_mtime,include_file_ctime
           for lib in GLFW Glad ImGui yaml-cpp Box2D Bullet3 Recast ENet; do
             make -k -j"$(nproc)" -f "$lib.make" config=release >> build.log 2>&1 || status=1
           done
