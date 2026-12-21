@@ -2,6 +2,7 @@
 
 #include "Editor/WeightPaint/WeightPaintSession.h"
 #include "Editor/Commands/EditorActions.h"
+#include "Plugins/PluginManager.h"
 #include "Editor/Commands/EditorConsoleCommands.h"
 #include "Editor/Undo/UndoDocuments.h"
 #include "Editor/Undo/UndoHistory.h"
@@ -89,6 +90,8 @@ namespace Lunex {
 		OutlineRenderer::Get().Initialize(kInitialViewportWidth, kInitialViewportHeight);
 		Renderer2D::SetLineWidth(4.0f);
 
+		// Plugins of the projects opened here get the editor's menus and frames
+		Plugins::SetEditor(true);
 		// An empty in-memory project always exists until the launcher opens one
 		ProjectManager::New();
 		ConnectSessions();
@@ -206,6 +209,7 @@ namespace Lunex {
 		m_MenuBarPanel.OnOpenAudio = [this] { m_AudioMixerPanel.Toggle(); };
 		m_MenuBarPanel.OnOpenUIEditor = [this] { m_UIEditorPanel.Toggle(); };
 		m_MenuBarPanel.OnOpenSequencer = [this] { m_SequencerPanel.Toggle(); };
+		m_MenuBarPanel.OnOpenPlugins = [this] { m_PluginManagerPanel.Toggle(); };
 		m_UIEditorPanel.GameImage = [this]() -> uint64_t {
 			return RHI::GetCurrentAPI() == RHI::GraphicsAPI::Vulkan ? VulkanSceneRenderer::Get().GetOutputTextureID() : m_Framebuffer->GetColorAttachmentRendererID();
 		};
@@ -360,6 +364,7 @@ namespace Lunex {
 		}
 		// The sequence at the playhead, and the view through its cameras (taken out again in EndFrame)
 		m_SequencerPanel.OnUpdate(m_Scenes.Active(), m_Scenes.IsEditing(), ts.GetSeconds(), m_EditorCamera);
+		Plugins::EditorUpdate(ts.GetSeconds());
 		UpdateCameraLock();
 		ShowOverlays(*m_Scenes.Active(), m_ViewportPanel.GetSettings().ShowOverlays && !m_Scenes.IsPlaying());
 		if (!IsVulkan()) {   // OpenGL draws through the editor camera
@@ -524,6 +529,7 @@ namespace Lunex {
 		m_BehaviorTreePanel.SetContext(m_Scenes.Active());
 		m_BehaviorTreePanel.OnImGuiRender();
 		m_SequencerPanel.OnImGuiRender();
+		m_PluginManagerPanel.OnImGuiRender();
 		m_AudioMixerPanel.OnImGuiRender();
 		m_UIEditorPanel.SetContext(m_Scenes.Active(), m_Scenes.IsEditing());
 		m_UIEditorPanel.OnImGuiRender();

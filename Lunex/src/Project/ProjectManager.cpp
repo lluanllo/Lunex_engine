@@ -5,6 +5,7 @@
 
 #include "Log/Log.h"
 #include "Assets/Core/AssetDatabase.h"
+#include "Plugins/PluginManager.h"
 #include <filesystem>
 
 namespace Lunex {
@@ -37,6 +38,7 @@ namespace Lunex {
 	// ============================================================================
 	
 	Ref<Project> ProjectManager::New() {
+		Plugins::UnloadAll();
 		Project::s_ActiveProject = CreateRef<Project>();
 		ProjectSettings::LoadDefaults();
 		return Project::s_ActiveProject;
@@ -68,6 +70,8 @@ namespace Lunex {
 		LNX_LOG_INFO("Project loaded: {0}", project->m_Config.Name);
 		LNX_LOG_INFO("  Project Directory: {0}", project->m_ProjectDirectory.string());
 		LNX_LOG_INFO("  Asset Directory: {0}", project->m_AssetDirectory.string());
+		// Its plugins (Assets/Plugins): compiled when they changed, and loaded
+		Plugins::LoadProject(project->m_AssetDirectory);
 		
 		return Project::s_ActiveProject;
 	}

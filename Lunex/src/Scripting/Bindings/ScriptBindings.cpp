@@ -31,6 +31,7 @@ namespace Lunex::ScriptBindings {
 	}
 
 	void RegisterService(const char* name, const void* table) { Services()[name] = table; }
+	void UnregisterService(const char* name) { Services().erase(name); }
 
 	const void* FindService(const char* name) {
 		if (!name) return nullptr;

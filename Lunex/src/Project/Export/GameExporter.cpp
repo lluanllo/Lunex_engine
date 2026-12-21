@@ -2,6 +2,7 @@
 #include "GameExporter.h"
 
 #include "Scripting/ScriptBuild.h"
+#include "Plugins/PluginManager.h"
 #include "Log/Log.h"
 
 #include <yaml-cpp/yaml.h>
@@ -403,6 +404,16 @@ namespace Lunex::GameExporter {
 			if (!IsUnder(script, projectDir)) result.Warnings.push_back("Script outside the project, packed from its folder: " + script.string());
 		}
 		result.Scripts = scriptFiles.size();
+
+		// ---- Plugins: the enabled ones compiled; disabled and editor-only ones stay out
+		{
+			report(0.19f, "Compiling plugins");
+			std::vector<fs::path> pluginDlls, pluginsLeftOut;
+			std::string pluginError;
+			if (settings.CompileScripts && !Plugins::CompileForGame(assetDir, pluginDlls, pluginsLeftOut, pluginError)) return fail(pluginError);
+			for (const fs::path& folder : pluginsLeftOut) excluded.push_back(folder.lexically_normal());
+			if (!pluginDlls.empty()) LNX_LOG_INFO("Compile Project: {0} plugins", pluginDlls.size());
+		}
 
 		// ---- Files
 		report(0.2f, "Collecting assets");
