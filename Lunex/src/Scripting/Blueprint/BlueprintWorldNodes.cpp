@@ -113,6 +113,18 @@ namespace Lunex::Blueprint::Detail {
 			x.SetB(n, "Path Tracer", GameSettings::Get("Render.Engine", v) && v.Text == "PathTracer");
 		});
 
+		// ================ BUILD ================
+		pure("BP.BuildInfo", "Build Info", "Settings", 170.0f, {}, { P("Configuration", PinType::String), P("Profile", PinType::String),
+			P("Platform", PinType::String), P("Shipping", PinType::Bool), P("Editor", PinType::Bool) }, [](Exec& x, const Node& n) {
+			auto text = [](const char* path) { SettingValue v; return GameSettings::Get(path, v) ? v.Text : std::string(); };
+			const std::string configuration = text("Build.Configuration");
+			x.SetS(n, "Configuration", configuration);
+			x.SetS(n, "Profile", text("Build.Profile"));
+			x.SetS(n, "Platform", text("Build.Platform"));
+			x.SetB(n, "Shipping", configuration == "Shipping");
+			x.SetB(n, "Editor", configuration == "Editor");
+		}).Description = "The build that runs: Editor (Play), Development or Shipping (a compiled game), its build profile and platform";
+
 		// ================ DLSS FRAME GENERATION ================
 		action("BP.SetFrameGeneration", "Set Frame Generation", "Settings", 190.0f, { P("On", PinType::Bool, glm::vec4(1.0f)) }, {}, [](Exec& x, const Node& n) {
 			SettingValue v;

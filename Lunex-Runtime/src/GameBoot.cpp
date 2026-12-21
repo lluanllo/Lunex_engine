@@ -133,11 +133,12 @@ namespace Lunex {
 		}
 	}
 
-	ApplicationCommandLineArgs GameBoot::GraphicsArgs(const ApplicationCommandLineArgs& args) {
+	ApplicationCommandLineArgs GameBoot::GraphicsArgs(const ApplicationCommandLineArgs& args, const GameBoot& boot) {
 		static std::vector<char*> argv;
 		static char vulkan[] = "--vulkan";
+		static char opengl[] = "--opengl";
 		argv.assign(args.Args, args.Args + args.Count);
-		if (!Flag(args, "--opengl") && !Flag(args, "--vulkan")) argv.push_back(vulkan);
+		if (!Flag(args, "--opengl") && !Flag(args, "--vulkan")) argv.push_back(boot.Profile.GraphicsApi == "OpenGL" ? opengl : vulkan);
 		ApplicationCommandLineArgs result;
 		result.Count = static_cast<int>(argv.size());
 		result.Args = argv.data();
@@ -166,16 +167,33 @@ namespace Lunex {
 	bool GameBoot::Prepare(const ApplicationCommandLineArgs& args, GameBoot& boot, std::string& error) {
 		if (!PrepareGame(args, boot, error)) return false;
 		ReadFrameGeneration(args, boot);
+
+		// What the profile decides, then the command line: the developer options only in Development
+		const BuildProfile& profile = boot.Profile;
+		boot.Fullscreen = Flag(args, "--fullscreen") || (profile.Fullscreen && !Flag(args, "--windowed"));
+		if (boot.DevTools()) {
+			const std::string scene = Argument(args, "--scene");
+			if (!scene.empty()) boot.StartScene = scene;
+			if (Flag(args, "--pathtracer")) boot.RenderEngine = "PathTracer";
+			if (Flag(args, "--rasterizer")) boot.RenderEngine = "Rasterizer";
+			boot.DebugDraw = Flag(args, "--debug-draw");
+			boot.Exec = Argument(args, "--exec");
+			boot.ShowConsole = Flag(args, "--console");
+			boot.ShowStats = Flag(args, "--stats");
+		}
+		else {
+			// Players get warnings and errors in the log, not every step of the game
+			for (const auto& logger : { Log::GetCoreLogger(), Log::GetClientLogger() })
+				if (logger) logger->set_level(spdlog::level::warn);
+		}
+		GameBuild::SetGame(profile);
+		LNX_LOG_WARN("Build: profile '{0}', {1}, {2}, {3}", profile.Name, BuildConfigurationName(profile.Configuration), profile.Platform,
+			Flag(args, "--opengl") ? "OpenGL" : Flag(args, "--vulkan") ? "Vulkan" : profile.GraphicsApi);
 		return true;
 	}
 
 	bool GameBoot::PrepareGame(const ApplicationCommandLineArgs& args, GameBoot& boot, std::string& error) {
 		std::error_code ec;
-		boot.StartScene = Argument(args, "--scene");
-		if (Flag(args, "--pathtracer")) boot.RenderEngine = "PathTracer";
-		if (Flag(args, "--rasterizer")) boot.RenderEngine = "Rasterizer";
-		boot.Fullscreen = Flag(args, "--fullscreen");
-		boot.DebugDraw = Flag(args, "--debug-draw");
 		const std::string frames = Argument(args, "--frames");
 		if (!frames.empty()) boot.QuitAfterFrames = static_cast<uint32_t>(std::max(1, std::atoi(frames.c_str())));
 		const std::string screenshot = Argument(args, "--screenshot");
@@ -190,6 +208,15 @@ namespace Lunex {
 			if (engine.empty()) { error = "Run from the folder with the engine assets (Lunex-Editor)"; return false; }
 			fs::current_path(engine, ec);
 			boot.Title = boot.ProjectFile.parent_path().filename().string();
+			const std::string name = Argument(args, "--profile");
+			if (!name.empty()) {
+				const BuildProfiles::List profiles = BuildProfiles::Load(boot.ProjectFile);
+				const BuildProfile* found = profiles.Find(name);
+				if (!found) { error = "The project has no build profile named " + name; return false; }
+				boot.Profile = *found;
+				if (!found->StartScene.empty()) boot.StartScene = found->StartScene;
+				if (!found->RenderEngine.empty()) boot.RenderEngine = found->RenderEngine;
+			}
 			return true;
 		}
 
@@ -202,8 +229,11 @@ namespace Lunex {
 		if (!ReadManifest(pack, manifest, error)) return false;
 		const std::string game = manifest["Game"] ? manifest["Game"].as<std::string>() : pack.stem().string();
 		boot.Title = game;
-		if (boot.StartScene.empty() && manifest["StartScene"]) boot.StartScene = manifest["StartScene"].as<std::string>();
-		if (boot.RenderEngine.empty() && manifest["RenderEngine"]) boot.RenderEngine = manifest["RenderEngine"].as<std::string>();
+		if (manifest["StartScene"]) boot.StartScene = manifest["StartScene"].as<std::string>();
+		if (manifest["RenderEngine"]) boot.RenderEngine = manifest["RenderEngine"].as<std::string>();
+		// Games compiled before build profiles: Development
+		boot.Profile.Load(manifest["Profile"]);
+		if (!manifest["Profile"]) boot.Profile.Name = "Default";
 
 		std::string folder = GameExporter::SafeFileName(game);
 		if (folder.empty()) folder = "Game";

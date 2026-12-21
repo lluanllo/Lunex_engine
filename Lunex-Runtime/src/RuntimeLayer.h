@@ -6,11 +6,14 @@
  * with the game UI on top. No editor: no panels, gizmos, grid or icons.
  */
 
+#include "DevTools.h"
 #include "GameBoot.h"
 #include "GameSession.h"
 
 #include "Core/Layer.h"
 #include "Renderer/Framebuffer.h"
+
+#include <chrono>
 
 namespace Lunex {
 
@@ -37,6 +40,7 @@ namespace Lunex {
 		void ToggleFullscreen();
 		bool OnKeyPressed(KeyPressedEvent& e);
 		void TakeScreenshot();
+		void LimitFrameRate();
 
 		GameBoot m_Boot;
 		GameSession m_Session;
@@ -48,6 +52,9 @@ namespace Lunex {
 		int m_WindowedRect[4] = { 100, 100, 1280, 720 };
 		const Scene* m_FrameGenScene = nullptr;
 		bool m_FrameGenApplied = false;   // DLSS Frame Generation resets on a new scene
+		DevTools m_Dev;                   // Development builds only
+		std::chrono::steady_clock::time_point m_FrameStart{};
+		void* m_FrameTimer = nullptr;     // waitable timer for the frame rate limit
 	};
 
 }

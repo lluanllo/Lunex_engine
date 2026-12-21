@@ -10,11 +10,14 @@
  *                    blueprints, the compiled script DLLs and the engine shaders and fonts
  *   *.dll            what the runtime needs next to it (Assimp, DLSS, the C++ runtime)
  *
+ * The build profile goes into the pack's manifest: the runtime applies it (BuildProfile.h).
+ *
  * It works from the files on disk (not from what the editor has open), so the editor
  * and the command line (Lunex-Editor --compile-project) export the same game.
  */
 
 #include "AssetPack.h"
+#include "BuildProfile.h"
 
 #include <cstdint>
 #include <filesystem>
@@ -24,6 +27,9 @@
 namespace Lunex {
 
 	struct GameExportSettings {
+		// Configuration, platform, window, overrides and excluded folders (BuildProfile.h); the fields
+		// below that are set win over the profile's
+		BuildProfile Profile;
 		std::filesystem::path ProjectFile;        // project.lunex
 		std::filesystem::path OutputDirectory;    // the game folder (created)
 		std::string GameName;                     // name of the exe; empty: the project name
