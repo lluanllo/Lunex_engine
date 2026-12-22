@@ -11,6 +11,7 @@
 #include <Lunex.h>
 #include "Renderer/Benchmark/RenderBenchmark.h"
 #include "Renderer/Benchmark/SoakTest.h"
+#include "Editor/UiTest/UiDriver.h"
 #include "Scene/Camera/EditorCamera.h"
 
 #include "Editor/Scene/SceneSession.h"
@@ -34,10 +35,16 @@
 #include "Panels/TimelinePanel.h"
 #include "Panels/BlueprintEditorPanel.h"
 #include "Panels/Geometry/GeometryNodesPanel.h"
+#include "Panels/AnimGraphPanel.h"
+#include "Panels/BehaviorTreePanel.h"
+#include "Panels/Sequencer/SequencerPanel.h"
+#include "Panels/PluginManagerPanel.h"
 #include "Panels/AudioMixerPanel.h"
 #include "Panels/CompileProjectPanel.h"
 #include "Panels/AudioEditorPanel.h"
+#include "Panels/MusicEditorPanel.h"
 #include "Panels/AnimationEditorPanel.h"
+#include "Panels/UIEditorPanel.h"
 #include "Panels/StatsPanel.h"
 #include "Panels/Settings/SettingsPanel.h"
 #include "Panels/World/WorldNodesPanel.h"
@@ -52,6 +59,7 @@
 #include "Panels/MeshImportModal.h"
 #include "Panels/OutlinePreferencesPanel.h"
 #include "Viewport/SculptToolbar.h"
+#include "Viewport/WeightPaintToolbar.h"
 
 #include <optional>
 
@@ -138,12 +146,19 @@ namespace Lunex {
 		MaterialGraphPanel m_MaterialGraphPanel;
 		BlueprintEditorPanel m_BlueprintEditorPanel;
 		GeometryNodesPanel m_GeometryNodesPanel;
+		AnimGraphPanel m_AnimGraphPanel;
+		BehaviorTreePanel m_BehaviorTreePanel;
+		SequencerPanel m_SequencerPanel{ m_Selection };
+		PluginManagerPanel m_PluginManagerPanel;
 		SculptToolbar m_SculptToolbar;   // Sculpt mode: the brushes where the gizmo settings are
+		WeightPaintToolbar m_WeightPaintToolbar;   // Weight Paint mode: its tools there
 		AnimationEditorPanel m_AnimationEditorPanel;
 		TimelinePanel m_TimelinePanel;
 		AudioMixerPanel m_AudioMixerPanel;
+		UIEditorPanel m_UIEditorPanel{ m_Selection, m_EntityOperations };
 		CompileProjectPanel m_CompileProject;
 		AudioEditorPanel m_AudioEditorPanel;
+		MusicEditorPanel m_MusicEditorPanel;
 		StatsPanel m_StatsPanel;
 		SettingsPanel m_SettingsPanel;
 		WorldNodesPanel m_WorldNodesPanel;
@@ -162,6 +177,7 @@ namespace Lunex {
 		ProjectThumbnailCapture m_ThumbnailCapture;    // launcher thumbnail, from the primary camera
 		RenderBenchmark m_Benchmark;
 		SoakTest m_Soak;
+		UiDriver m_UiTest;
 	};
 
 }

@@ -39,7 +39,7 @@ namespace Lunex::VulkanScene {
 			for (auto e : scene.GetAllEntitiesWith<TransformComponent, VolumeComponent>()) {
 				Entity entity{ e, &scene };
 				const VolumeComponent& vc = entity.GetComponent<VolumeComponent>();
-				if (vc.Density <= 0.0f && vc.EmissionStrength <= 0.0f) continue;
+				if ((vc.Density <= 0.0f && vc.EmissionStrength <= 0.0f) || scene.IsHidden(e)) continue;
 				// A unit shape (side 1, like the unit cube mesh) stretched by the transform
 				const glm::mat4 localToWorld = scene.GetWorldTransform(entity) * glm::scale(glm::mat4(1.0f), glm::vec3(0.5f));
 				if (std::abs(glm::determinant(localToWorld)) < 1e-12f) continue;
@@ -65,7 +65,7 @@ namespace Lunex::VulkanScene {
 			for (auto e : scene.GetAllEntitiesWith<PSC>()) {
 				Entity entity{ e, &scene };
 				const PSC& ps = entity.GetComponent<PSC>();
-				if (ps.Mode != PSC::RenderMode::Volume || ps.Particles.empty() || ps.VolumeDensity <= 0.0f) continue;
+				if (ps.Mode != PSC::RenderMode::Volume || ps.Particles.empty() || ps.VolumeDensity <= 0.0f || scene.IsHidden(e)) continue;
 				const glm::mat4 emitter = ps.WorldSpace ? glm::mat4(1.0f) : scene.GetWorldTransform(entity);
 				const float scale = ps.WorldSpace ? 1.0f : glm::length(glm::vec3(emitter[0]));
 				const size_t first = particles.size() / 2;

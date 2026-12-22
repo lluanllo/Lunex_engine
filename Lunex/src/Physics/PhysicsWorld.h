@@ -52,7 +52,10 @@ namespace Lunex {
             btRigidBody* HitBody = nullptr;
             float HitFraction = 0.0f;
         };
+        // The first solid hit (triggers are passed through). With filters: PhysicsQuery.h
         RaycastResult Raycast(const glm::vec3& from, const glm::vec3& to);
+        // The first solid hit that does not belong to `ignore` (its own bodies, capsule, ragdoll)
+        RaycastResult RaycastIgnoring(const glm::vec3& from, const glm::vec3& to, uint32_t ignore);
 
         // Getters
         btDiscreteDynamicsWorld* GetDynamicsWorld() { return m_DynamicsWorld.get(); }

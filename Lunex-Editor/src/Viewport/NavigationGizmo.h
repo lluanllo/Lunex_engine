@@ -19,9 +19,12 @@ namespace Lunex {
 		void Draw(EditorCamera& camera, const ViewportRect& viewport, bool viewportHovered);
 		// Mouse over it (or dragging it): clicks there must not pick entities
 		bool IsOver() const { return m_Over; }
+		// Top of the view name (under the mode selector); 0: the top of the viewport
+		void SetLabelTop(float y) { m_LabelTop = y; }
 
 	private:
 		bool m_Over = false;
+		float m_LabelTop = 0.0f;
 		bool m_Dragging = false;
 	};
 

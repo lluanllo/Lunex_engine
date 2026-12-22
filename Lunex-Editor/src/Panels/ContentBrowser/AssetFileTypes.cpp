@@ -25,14 +25,21 @@ namespace Lunex::AssetFileTypes {
 			{ { "MESH",      Icon::EntityMesh,        Color(0.30f, 0.78f, 0.40f) }, { ".lumesh", ".obj", ".fbx", ".gltf", ".glb", ".dae" } },
 			{ { "PREFAB",    Icon::AssetPrefab,       Color(0.25f, 0.74f, 0.92f) }, { ".luprefab" } },
 			{ { "ANIMATION", Icon::AssetAnimation,    Color(0.16f, 0.72f, 0.64f) }, { ".luanim" } },
+			{ { "ACTION",    Icon::AssetAnimation,    Color(0.20f, 0.60f, 0.86f) }, { ".luaction" } },
+			{ { "RIG",       Icon::EntitySkinnedMesh, Color(0.86f, 0.52f, 0.22f) }, { ".lurig" } },
+			{ { "ANIM GRAPH", Icon::AssetBlueprint,   Color(0.30f, 0.78f, 0.56f) }, { ".luanimgraph" } },
 			{ { "SKELETON",  Icon::EntitySkinnedMesh, Color(0.58f, 0.36f, 0.88f) }, { ".luskel" } },
 			{ { "BLUEPRINT", Icon::AssetBlueprint,    Color(0.22f, 0.40f, 0.76f) }, { ".lublueprint" } },
+			{ { "BEHAVIOR",  Icon::AssetBlueprint,    Color(0.72f, 0.44f, 0.86f) }, { ".lubehavior" } },
+			{ { "SEQUENCE",  Icon::AssetAnimation,    Color(0.95f, 0.62f, 0.26f) }, { ".lusequence" } },
+			{ { "NAV MESH",  Icon::EntityMesh,        Color(0.20f, 0.80f, 0.45f) }, { ".lunav" } },
 			{ { "GEOMETRY",  Icon::EntityMesh,        Color(0.00f, 0.62f, 0.50f) }, { ".lugeo" } },
 			{ { "PARTICLES", Icon::EntityParticles,   Color(0.76f, 0.34f, 0.80f) }, { ".luparticle" } },
 			{ { "HDRI",      Icon::EntityEnvironment, Color(0.30f, 0.36f, 0.80f) }, { ".hdr", ".hdri", ".exr" } },
 			{ { "TEXTURE",   Icon::AssetImage,        Color(0.92f, 0.42f, 0.36f) }, { ".png", ".jpg", ".jpeg", ".bmp", ".tga", ".ktx", ".ktx2" } },
 			{ { "SHADER",    Icon::AssetShader,       Color(0.60f, 0.56f, 0.92f) }, { ".glsl", ".shader", ".vert", ".frag", ".comp", ".rgen", ".rchit", ".rmiss" } },
 			{ { "AUDIO",     Icon::AssetAudio,        Color(0.88f, 0.36f, 0.62f) }, { ".luaudio" } },
+			{ { "MUSIC",     Icon::AssetAudio,        Color(0.98f, 0.58f, 0.36f) }, { ".lumusic" } },
 			{ { "SCRIPT",    Icon::AssetScript,       Color(0.26f, 0.52f, 0.90f) }, { ".cpp", ".h", ".hpp", ".c", ".cs" } },
 			{ { "FONT",      Icon::AssetFont,         Color(0.85f, 0.85f, 0.88f) }, { ".ttf", ".otf" } },
 		};
@@ -56,6 +63,8 @@ namespace Lunex::AssetFileTypes {
 			{ { "font" }, ".ttf" },
 			{ { "anim" }, ".luanim" },
 			{ { "blueprint" }, ".lublueprint" },
+			{ { "behavior", "behaviour" }, ".lubehavior" },
+			{ { "cinematic", "sequence", "cutscene" }, ".lusequence" },
 			{ { "geometrynodes", "procedural" }, ".lugeo" },
 			{ { "particle", "vfx", "effect" }, ".luparticle" },
 			{ { "hdri", "skybox", "environment", "sky" }, ".hdr" },
@@ -109,7 +118,7 @@ namespace Lunex::AssetFileTypes {
 
 	std::string DisplayName(const std::filesystem::path& path) {
 		const std::string ext = Extension(path);
-		if (ext == ".lumat" || ext == ".lumesh" || ext == ".luprefab" || ext == ".luaudio")
+		if (ext == ".lumat" || ext == ".lumesh" || ext == ".luprefab" || ext == ".luaudio" || ext == ".lumusic")
 			return path.stem().string();
 		return path.filename().string();
 	}

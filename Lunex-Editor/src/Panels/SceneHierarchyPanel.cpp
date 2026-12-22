@@ -224,6 +224,14 @@ namespace Lunex {
 		DrawIcon(dl, icon, ImVec2(rowMin.x + indent, rowMin.y + (rowHeight - m_Style.IconSize) * 0.5f), m_Style.IconSize, EntityIcons::ColorOf(icon));
 		ImGui::SetCursorPosX(ImGui::GetCursorPosX() + m_Style.IconSize + 4.0f);
 
+		// Hidden (it and its children are not drawn): an eye at the right
+		if (entity.HasComponent<HiddenComponent>()) {
+			const float s = m_Style.IconSize - 2.0f;
+			const ImVec2 eye(rowMax.x - s - 6.0f, rowMin.y + (rowHeight - s) * 0.5f);
+			DrawIcon(dl, Icon::Eye, eye, s, IM_COL32(120, 120, 120, 255));
+			dl->AddLine(ImVec2(eye.x, eye.y + s), ImVec2(eye.x + s, eye.y), IM_COL32(200, 90, 70, 255), 1.5f);
+		}
+
 		bool opened = false;
 		if (renaming) {
 			ImGui::SetCursorPosY(ImGui::GetCursorPosY() + (rowHeight - ImGui::GetFrameHeight()) * 0.5f);
@@ -354,6 +362,13 @@ namespace Lunex {
 		if (Menu::Item("Duplicate", Icon::Duplicate, "Shift+D")) m_Operations.DuplicateSelection();
 		if (Menu::Item("Instance", Icon::Link, "Alt+D")) m_Operations.InstanceSelection();
 		if (Menu::Item("Create Prefab", Icon::AssetPrefab)) m_Operations.CreatePrefab(entity);
+		const bool hidden = entity.HasComponent<HiddenComponent>();
+		if (Menu::Item(hidden ? "Show" : "Hide", Icon::Eye)) {
+			for (Entity e : m_Selection.GetTopLevel()) {
+				if (hidden && e.HasComponent<HiddenComponent>()) e.RemoveComponent<HiddenComponent>();
+				else if (!hidden && !e.HasComponent<HiddenComponent>()) e.AddComponent<HiddenComponent>();
+			}
+		}
 
 		Menu::Section("ORGANIZE");
 		if (Menu::Item("Create Child", Icon::Child)) m_Operations.CreateChild(entity);

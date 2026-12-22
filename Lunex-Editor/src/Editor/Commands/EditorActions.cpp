@@ -1,4 +1,5 @@
 #include "stpch.h"
+#include "Editor/Sculpt/SculptSession.h"
 #include "EditorActions.h"
 
 #include "Editor/Scene/SceneSession.h"
@@ -49,6 +50,7 @@ namespace Lunex::EditorActions {
 			if (!t.Scenes.IsEditing()) return;
 			if (IsActive(ShortcutScope::ContentBrowser)) { t.ContentBrowser.DeleteSelectedItems(); return; }
 			if (IsActive(ShortcutScope::Hierarchy)) { t.Entities.DeleteSelection(); return; }
+			if (IsActive(ShortcutScope::InterfaceEditor)) { t.Entities.DeleteSelectionWithChildren(); return; }
 			if (t.ContentBrowser.HasSelection()) { t.ContentBrowser.DeleteSelectedItems(); return; }
 			if (!t.Selection.IsEmpty()) t.Entities.DeleteSelection();
 		}
@@ -100,7 +102,10 @@ namespace Lunex::EditorActions {
 
 		void RegisterViewportActions(const EditorActionTargets& t) {
 			auto viewport = [t](const char* name, const char* description, Keys keys, Run run) {
-				Add(name, description, ShortcutScope::Viewport, std::move(keys), [t, run] { if (CanUseViewportShortcut(t)) run(); });
+				// Entity tools: Object mode only (Sculpt and Pose mode give these keys to their own tools)
+				Add(name, description, ShortcutScope::Viewport, std::move(keys), [t, run] {
+					if (CanUseViewportShortcut(t) && SculptSession::Get().GetMode() == InteractionMode::Object) run();
+				});
 			};
 			using Mode = ModalTransform::Mode;
 			viewport("Viewport.Move", "Move the selection with the mouse (X / Y / Z lock an axis, type an amount)", { { Key::G } },
@@ -158,6 +163,7 @@ namespace Lunex::EditorActions {
 				t.Overlays.ShowColliders2D = show;
 				t.Overlays.ShowColliders3D = show;
 			});
+			Add("Debug.ToggleNavigation", "Toggle navigation mesh visualization", { { Key::F4 } }, [t] { t.Overlays.ShowNavigation = !t.Overlays.ShowNavigation; });
 			Add("Debug.ToggleConsole", "Toggle console panel", { { Key::GraveAccent } }, [t] { t.Console.Toggle(); });
 			Add("Preferences.InputSettings", "Open input settings", { { Key::K, Ctrl } }, [t] { t.InputSettings.Open(); });
 		}

@@ -17,7 +17,7 @@ namespace Lunex {
 		if (!first) return false;
 		SaveGame::SetCurrentScene(scene);
 		SaveGame::ClearValues();
-		UISystem::ConsumeActions();
+		UISystem::Reset();
 		first->OnViewportResize(m_Width, m_Height);
 		first->OnRuntimeStart();
 		m_Active = first;

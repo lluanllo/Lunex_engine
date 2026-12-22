@@ -1,5 +1,6 @@
 #include "stpch.h"
 #include "SaveGame.h"
+#include "Core/Platform.h"
 
 #include "Scene.h"
 #include "SceneSnapshot.h"
@@ -41,11 +42,8 @@ namespace Lunex {
 	}
 
 	std::filesystem::path SaveGame::GetFolder() {
-		char* appData = nullptr;
-		size_t len = 0;
-		std::filesystem::path base = ".";
-		if (_dupenv_s(&appData, &len, "APPDATA") == 0 && appData) base = appData;
-		free(appData);
+		std::filesystem::path base = Platform::RoamingDataDir();
+		if (base.empty()) base = ".";
 		std::string project = "Default";
 		if (Project::GetActive()) {
 			project.clear();
@@ -64,8 +62,7 @@ namespace Lunex {
 		out << YAML::BeginMap;
 		out << YAML::Key << "Version" << YAML::Value << 1;
 		const std::time_t now = std::time(nullptr);
-		std::tm local{};
-		localtime_s(&local, &now);
+		const std::tm local = Platform::LocalTime(now);
 		char date[32];
 		std::strftime(date, sizeof(date), "%Y-%m-%d %H:%M:%S", &local);
 		out << YAML::Key << "Date" << YAML::Value << date;

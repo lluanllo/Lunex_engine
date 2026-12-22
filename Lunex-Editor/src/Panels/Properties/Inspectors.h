@@ -10,11 +10,14 @@
 #include "Scene/Entity.h"
 
 #include <functional>
+#include <string>
+#include <vector>
 
 namespace Lunex {
 
 	class MaterialAsset;
 	class Scene;
+	namespace Anim { struct DrivenProperty; }
 
 	// What an inspector may need from the panel that shows it
 	struct InspectorContext {
@@ -39,15 +42,36 @@ namespace Lunex {
 		void DrawVolume(Entity entity, InspectorContext& context);
 		// Animation
 		void DrawAnimator(Entity entity, InspectorContext& context);
+		void DrawRig(Entity entity, InspectorContext& context);
+		void DrawSkinWeights(Entity entity, InspectorContext& context);
+		void DrawShapeKeys(Entity entity, InspectorContext& context);
+		void DrawArmature(Entity entity, InspectorContext& context);
+		// A driver's settings and variables (Rig drivers, shape key drivers); `value` shown when given
+		bool DrawDriverFields(Anim::DrivenProperty& driver, Scene* scene, const std::vector<std::string>& bones, const float* value, bool valid);
 		// Logic
 		void DrawScript(Entity entity, InspectorContext& context);
 		void DrawBlueprint(Entity entity, InspectorContext& context);
+		// Gameplay
+		void DrawBehaviorTree(Entity entity, InspectorContext& context);
+		void DrawSequence(Entity entity, InspectorContext& context);
+		void DrawNavMeshVolume(Entity entity, InspectorContext& context);
+		void DrawNavModifier(Entity entity, InspectorContext& context);
+		void DrawNavLink(Entity entity, InspectorContext& context);
+		void DrawNavObstacle(Entity entity, InspectorContext& context);
+		void DrawNavAgent(Entity entity, InspectorContext& context);
+		void DrawPerception(Entity entity, InspectorContext& context);
+		void DrawGameplayTags(Entity entity, InspectorContext& context);
+		void DrawInteractable(Entity entity, InspectorContext& context);
+		void DrawInteractor(Entity entity, InspectorContext& context);
 		// Audio
 		void DrawAudioSource(Entity entity, InspectorContext& context);
 		void DrawAudioListener(Entity entity, InspectorContext& context);
 		void DrawAudioReverbZone(Entity entity, InspectorContext& context);
+		void DrawMusic(Entity entity, InspectorContext& context);
+		void DrawNetworkObject(Entity entity, InspectorContext& context);
 		// Interface
 		void DrawUIElement(Entity entity, InspectorContext& context);
+		void DrawUICanvas(Entity entity, InspectorContext& context);
 		// Physics
 		void DrawRigidbody3D(Entity entity, InspectorContext& context);
 		void DrawBoxCollider3D(Entity entity, InspectorContext& context);

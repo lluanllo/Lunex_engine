@@ -1,4 +1,6 @@
 #include "stpch.h"
+#include "Editor/Pose/PoseSession.h"
+#include "Editor/WeightPaint/WeightPaintSession.h"
 #include "VulkanViewportView.h"
 
 #include "Scene/Scene.h"
@@ -42,8 +44,13 @@ namespace Lunex {
 		}
 
 		void CollectOutlined(VulkanRenderView& view, Scene& scene, const EntitySelection& selection) {
+			// The model being posed shows its bones, not an outline (Blender's pose mode)
+			// (and the one being weight painted shows its weights)
+			const Entity posed = PoseSession::Get().GetEntity();
+			const Entity painted = WeightPaintSession::Get().GetEntity();
 			for (Entity entity : SelectedWithDescendants(scene, selection, kMaxOutlined))
-				view.Selected.push_back(static_cast<int>(static_cast<uint32_t>(entity)));
+				if (entity != posed && entity != painted)
+					view.Selected.push_back(static_cast<int>(static_cast<uint32_t>(entity)));
 		}
 	}
 
@@ -65,6 +72,13 @@ namespace Lunex {
 			if (request.PickRect) view.PickRect = *request.PickRect;
 			if (request.Overlays) CollectOutlined(view, scene, selection);
 			else view.DrawGrid = false;
+			// Weight Paint: the active group's weights as colors on the painted model
+			const WeightPaintSession& weights = WeightPaintSession::Get();
+			if (weights.IsActive()) {
+				view.WeightEntity = static_cast<int>(static_cast<uint32_t>(weights.GetEntity()));
+				view.WeightBone = weights.ActiveBone();
+				view.WeightZeroBlack = weights.ShowZeroBlack;
+			}
 		}
 
 		if (request.Mouse) {

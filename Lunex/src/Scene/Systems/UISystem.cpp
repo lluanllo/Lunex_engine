@@ -1,266 +1,169 @@
 #include "stpch.h"
 #include "UISystem.h"
 
+#include "Cinematics/SequenceScreen.h"
+#include "Interface/UIItems.h"
+#include "Interface/UIText.h"
+#include "Project/Project.h"
+#include "Scene/SaveGame.h"
 #include "Scene/Scene.h"
 #include "Scene/Entity.h"
-#include "Project/Project.h"
-#include "Renderer/Texture.h"
 
 #include <imgui.h>
 
 #include <algorithm>
-#include <filesystem>
-#include <unordered_map>
+#include <cctype>
+#include <cmath>
 
 namespace Lunex {
 
 	namespace {
 		using Element = UIElementComponent;
 
-		struct Item {
-			entt::entity Handle;
-			Element* E;
-			glm::vec4 Rect;     // x, y, w, h (screen)
-			glm::vec4 Clip;     // x0, y0, x1, y1
-		};
-
 		std::vector<UISystem::Action> s_Actions;
-		bool s_PointerOver = false;
+		std::vector<UITween> s_Tweens;
+		bool s_PointerOver = false, s_Typing = false;
+		std::string s_FocusRequest;      // asked by name, given once the element is drawn
+		bool s_HasFocusRequest = false;
 
-		ImU32 Col(const glm::vec4& c) { return ImGui::ColorConvertFloat4ToU32(ImVec4(c.r, c.g, c.b, c.a)); }
-
-		// Rect of an element inside its parent
-		glm::vec4 Layout(const Element& e, const glm::vec4& parent, float scale) {
-			const glm::vec2 size = e.Size * scale, offset = e.Position * scale;
-			if (e.Anchor == Element::AnchorPreset::Stretch)
-				return { parent.x + offset.x, parent.y + offset.y, std::max(parent.z - offset.x - size.x, 0.0f), std::max(parent.w - offset.y - size.y, 0.0f) };
-			const int a = static_cast<int>(e.Anchor);
-			const float ax = (a % 3) * 0.5f, ay = (a / 3) * 0.5f;
-			// The same point of the element sticks to the anchor of the parent
-			return { parent.x + parent.z * ax - size.x * ax + offset.x, parent.y + parent.w * ay - size.y * ay + offset.y, size.x, size.y };
+		std::string Plain(const std::string& s) {
+			std::string out;
+			for (char c : s) if (std::isalnum(static_cast<unsigned char>(c))) out += static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+			return out;
 		}
 
-		void Gather(Scene& scene, const std::unordered_map<uint64_t, std::vector<entt::entity>>& children, entt::entity handle, const glm::vec4& parent, float scale, const glm::vec4& clip, std::vector<Item>& out) {
-			Entity entity{ handle, &scene };
-			Element& e = entity.GetComponent<Element>();
-			if (!e.Visible) { e.Hovered = e.Pressed = e.Clicked = e.Changed = false; return; }
-			const glm::vec4 rect = Layout(e, parent, scale);
-			e.Rect = rect;
-			out.push_back({ handle, &e, rect, clip });
-			auto it = children.find(static_cast<uint64_t>(entity.GetUUID()));
-			if (it == children.end()) return;
-			for (entt::entity c : it->second) Gather(scene, children, c, rect, scale, clip, out);
+		float* PropertyOf(Element& e, const std::string& name) {
+			const std::string n = Plain(name);
+			if (n == "x") return &e.Position.x;
+			if (n == "y") return &e.Position.y;
+			if (n == "width") return &e.Size.x;
+			if (n == "height") return &e.Size.y;
+			if (n == "opacity") return &e.Opacity;
+			if (n == "scale") return &e.Scale;
+			if (n == "rotation") return &e.Rotation;
+			if (n == "offsetx") return &e.Offset.x;
+			if (n == "offsety") return &e.Offset.y;
+			if (n == "value") return &e.Value;
+			if (n == "fontsize") return &e.FontSize;
+			if (n == "scroll") return &e.ScrollTo.y;
+			return nullptr;
 		}
 
-		std::vector<Item> LayoutAll(Scene& scene, const glm::vec2& rectMin, const glm::vec2& rectSize) {
-			std::vector<entt::entity> roots;
-			std::unordered_map<uint64_t, std::vector<entt::entity>> children;
-			auto view = scene.GetAllEntitiesWith<Element>();
-			for (auto h : view) {
-				Entity entity{ h, &scene };
-				uint64_t parent = 0;
-				if (entity.HasComponent<RelationshipComponent>()) parent = static_cast<uint64_t>(entity.GetComponent<RelationshipComponent>().ParentID);
-				Entity p = parent ? scene.GetEntityByUUID(parent) : Entity{};
-				if (p && p.HasComponent<Element>()) children[parent].push_back(h);
-				else roots.push_back(h);
+		void RunTweens(Scene& scene, float dt) {
+			for (size_t i = 0; i < s_Tweens.size();) {
+				Entity entity = scene.GetEntityByUUID(s_Tweens[i].Element);
+				float* property = entity && entity.HasComponent<Element>() ? PropertyOf(entity.GetComponent<Element>(), s_Tweens[i].Property) : nullptr;
+				float value = 0.0f;
+				const bool goes = property && s_Tweens[i].Advance(dt, value);
+				if (property) *property = value;
+				if (goes) i++;
+				else s_Tweens.erase(s_Tweens.begin() + static_cast<std::ptrdiff_t>(i));
 			}
-			auto byOrder = [&](entt::entity a, entt::entity b) {
-				const int oa = Entity{ a, &scene }.GetComponent<Element>().Order, ob = Entity{ b, &scene }.GetComponent<Element>().Order;
-				return oa != ob ? oa < ob : a < b;
-			};
-			std::sort(roots.begin(), roots.end(), byOrder);
-			for (auto& [id, list] : children) std::sort(list.begin(), list.end(), byOrder);
-			const float scale = std::min(rectSize.x / UISystem::kReferenceWidth, rectSize.y / UISystem::kReferenceHeight);
-			std::vector<Item> items;
-			const glm::vec4 screen(rectMin.x, rectMin.y, rectSize.x, rectSize.y);
-			for (auto h : roots) Gather(scene, children, h, screen, scale, { rectMin.x, rectMin.y, rectMin.x + rectSize.x, rectMin.y + rectSize.y }, items);
-			return items;
 		}
 
-		Texture2D* ImageOf(Element& e) {
-			if (e.ImagePath.empty()) return nullptr;
-			if (e.LoadedImage != e.ImagePath) {
-				e.LoadedImage = e.ImagePath;
-				const std::filesystem::path path = Project::ResolveAssetPath(e.ImagePath);
-				e.RuntimeImage = std::filesystem::exists(path) ? Texture2D::Create(path.string()) : nullptr;
+		// Colors and size go to the ones of the state of the element
+		void Transitions(std::vector<GameUI::Item>& items, bool running, float dt) {
+			using ET = Element::ElementType;
+			for (GameUI::Item& item : items) {
+				Element& e = *item.E;
+				glm::vec4 color = e.Color;
+				float scale = 1.0f;
+				const bool focus = e.Focused && GameUI::FocusState().Show;
+				if (running && e.IsWidget() && item.Enabled) {
+					const bool states = e.Type != ET::Slider;
+					if (e.Pressed && e.Type == ET::Button) color = e.PressedColor;
+					else if (states && (e.Hovered || focus || e.Editing)) color = e.HoverColor;
+					scale = e.Pressed ? e.PressScale : e.Hovered || focus ? e.HoverScale : 1.0f;
+				}
+				if (!running || e.Transition <= 0.0f || e.StateColor.a < 0.0f) { e.StateColor = color; e.StateScale = scale; continue; }
+				const float t = 1.0f - std::exp(-3.0f * dt / e.Transition);
+				e.StateColor = glm::mix(e.StateColor, color, t);
+				e.StateScale = std::abs(e.StateScale - scale) < 1e-3f ? scale : glm::mix(e.StateScale, scale, t);
 			}
-			return e.RuntimeImage && e.RuntimeImage->IsLoaded() ? e.RuntimeImage.get() : nullptr;
 		}
 
-		void DrawText(ImDrawList* dl, const Element& e, const glm::vec4& rect, float scale, const std::string& text, int align, float padding = 10.0f) {
-			if (text.empty()) return;
-			ImFont* font = ImGui::GetFont();
-			const float size = std::max(e.FontSize * scale, 1.0f);
-			const float pad = padding * scale;
-			// One line at a time so every line gets the alignment
-			std::vector<std::string> lines;
-			size_t start = 0;
-			for (size_t i = 0; i <= text.size(); i++)
-				if (i == text.size() || text[i] == '\n') { lines.push_back(text.substr(start, i - start)); start = i + 1; }
-			const float height = size * 1.2f * lines.size();
-			float y = rect.y + (rect.w - height) * 0.5f;
-			for (const auto& line : lines) {
-				const ImVec2 extent = font->CalcTextSizeA(size, FLT_MAX, 0.0f, line.c_str());
-				float x = rect.x + pad;
-				if (align == 1) x = rect.x + (rect.z - extent.x) * 0.5f;
-				else if (align == 2) x = rect.x + rect.z - extent.x - pad;
-				dl->AddText(font, size, ImVec2(x, y + size * 0.1f), Col(e.TextColor), line.c_str());
-				y += size * 1.2f;
-			}
+		// Variables not set by the game are looked for in the values of its save slots
+		bool SavedValue(const std::string& name, double& number, std::string& text) {
+			if (!SaveGame::HasKey(name)) return false;
+			number = SaveGame::GetNumber(name, 0.0);
+			text = SaveGame::GetString(name, "");
+			return true;
+		}
+
+		void LoadTranslations() {
+			static double checked = -1e9;
+			static std::filesystem::path folder;
+			if (!Project::GetActive()) return;
+			const std::filesystem::path now = Project::GetActiveAssetDirectory() / "Localization";
+			const double time = ImGui::GetTime();
+			if (now == folder && time - checked < 1.0) return;
+			folder = now;
+			checked = time;
+			Localization::Load(now.string());
 		}
 	}
 
-	void UISystem::Render(Scene& scene, ImDrawList* dl, const glm::vec2& rectMin, const glm::vec2& rectSize, bool interactive, uint32_t highlight) {
-		s_PointerOver = false;
-		if (!dl || rectSize.x < 1.0f || rectSize.y < 1.0f) return;
-		std::vector<Item> items = LayoutAll(scene, rectMin, rectSize);
-		if (items.empty()) return;
-		const float scale = std::min(rectSize.x / kReferenceWidth, rectSize.y / kReferenceHeight);
-		ImGuiIO& io = ImGui::GetIO();
-		const ImVec2 mouse = io.MousePos;
+	void UISystem::Render(Scene& scene, ImDrawList* dl, const View& view) {
+		if (!dl || view.Size.x < 1.0f || view.Size.y < 1.0f) return;
+		LoadTranslations();
+		UIData::SetFallback(SavedValue);
 
-		// ---- Input: the topmost interactive element under the pointer ----
-		int hot = -1;
-		if (interactive) {
-			for (int i = static_cast<int>(items.size()) - 1; i >= 0; i--) {
-				const Item& item = items[i];
-				const bool widget = item.E->Type == Element::ElementType::Button || item.E->Type == Element::ElementType::Toggle ||
-					item.E->Type == Element::ElementType::Slider || item.E->Type == Element::ElementType::InputField;
-				const bool inside = mouse.x >= item.Rect.x && mouse.y >= item.Rect.y && mouse.x < item.Rect.x + item.Rect.z && mouse.y < item.Rect.y + item.Rect.w;
-				if (!inside) continue;
-				if (widget && item.E->Interactable) { hot = i; break; }
-				// Opaque panels block what is behind them
-				if (item.E->Type == Element::ElementType::Panel && item.E->Color.a > 0.01f) break;
+		// Time goes on once per frame, however many views draw the scene
+		static int s_Frame = -1;
+		const bool first = view.Running && s_Frame != ImGui::GetFrameCount();
+		const float dt = first && !scene.IsPaused() ? std::min(ImGui::GetIO().DeltaTime, 0.1f) : 0.0f;
+		if (first) { s_Frame = ImGui::GetFrameCount(); RunTweens(scene, dt); }
+
+		std::vector<GameUI::Item> items = GameUI::Build(scene, view, dt);
+		if (first) {
+			if (s_HasFocusRequest) {
+				auto& focus = GameUI::FocusState();
+				if (s_FocusRequest.empty()) { focus = {}; s_HasFocusRequest = false; }
+				for (const auto& item : items)
+					if (s_HasFocusRequest && Entity{ item.Handle, &scene }.GetComponent<TagComponent>().Tag == s_FocusRequest) { focus = { item.ID, true }; s_HasFocusRequest = false; }
 			}
-			s_PointerOver = hot >= 0;
-			for (int i = 0; i < static_cast<int>(items.size()); i++) {
-				Element& e = *items[i].E;
-				const bool hovered = i == hot;
-				e.Hovered = hovered;
-				e.Clicked = e.Changed = false;
-				if (!e.Interactable) { e.Pressed = e.Focused = false; continue; }
-				if (hovered && ImGui::IsMouseClicked(ImGuiMouseButton_Left)) e.Pressed = true;
-				if (ImGui::IsMouseClicked(ImGuiMouseButton_Left)) e.Focused = hovered && e.Type == Element::ElementType::InputField;
-				if (e.Pressed && e.Type == Element::ElementType::Slider) {
-					const float t = std::clamp((mouse.x - items[i].Rect.x) / std::max(items[i].Rect.z, 1.0f), 0.0f, 1.0f);
-					const float v = e.MinValue + t * (e.MaxValue - e.MinValue);
-					if (v != e.Value) { e.Value = v; e.Changed = true; }
-				}
-				if (e.Pressed && ImGui::IsMouseReleased(ImGuiMouseButton_Left)) {
-					e.Pressed = false;
-					if (hovered) {
-						e.Clicked = true;
-						if (e.Type == Element::ElementType::Toggle) { e.Checked = !e.Checked; e.Changed = true; }
-						if (e.Action != Element::ClickAction::None) {
-							// Element actions are solved here; the rest belongs to the application
-							Element* target = nullptr;
-							switch (e.Action) {
-								case Element::ClickAction::ShowElement: if ((target = Find(scene, e.ActionTarget))) target->Visible = true; break;
-								case Element::ClickAction::HideElement: if ((target = Find(scene, e.ActionTarget))) target->Visible = false; break;
-								case Element::ClickAction::ToggleElement: if ((target = Find(scene, e.ActionTarget))) target->Visible = !target->Visible; break;
-								default: s_Actions.push_back({ e.Action, e.ActionTarget }); break;
-							}
-						}
-					}
-				}
-				if (!ImGui::IsMouseDown(ImGuiMouseButton_Left)) e.Pressed = false;
-				if (e.Focused && e.Type == Element::ElementType::InputField) {
-					io.WantTextInput = true;
-					for (ImWchar c : io.InputQueueCharacters) {
-						if (c < 32 || c == 127) continue;
-						char utf8[5] = {};
-						if (c < 0x80) utf8[0] = static_cast<char>(c);
-						else if (c < 0x800) { utf8[0] = static_cast<char>(0xC0 | (c >> 6)); utf8[1] = static_cast<char>(0x80 | (c & 0x3F)); }
-						else { utf8[0] = static_cast<char>(0xE0 | (c >> 12)); utf8[1] = static_cast<char>(0x80 | ((c >> 6) & 0x3F)); utf8[2] = static_cast<char>(0x80 | (c & 0x3F)); }
-						e.Text += utf8;
-						e.Changed = true;
-					}
-					if (ImGui::IsKeyPressed(ImGuiKey_Backspace) && !e.Text.empty()) {
-						// Whole UTF-8 character
-						do { const unsigned char last = static_cast<unsigned char>(e.Text.back()); e.Text.pop_back(); if ((last & 0xC0) != 0x80) break; } while (!e.Text.empty());
-						e.Changed = true;
-					}
-					if (ImGui::IsKeyPressed(ImGuiKey_Enter) || ImGui::IsKeyPressed(ImGuiKey_Escape)) e.Focused = false;
-				}
-			}
+			const GameUI::Input input = GameUI::React(scene, items, view, dt, s_Actions);
+			s_PointerOver = input.OverWidget;
+			s_Typing = input.Typing;
 		}
-
-		// ---- Drawing ----
-		dl->PushClipRect(ImVec2(rectMin.x, rectMin.y), ImVec2(rectMin.x + rectSize.x, rectMin.y + rectSize.y), true);
-		for (const Item& item : items) {
-			Element& e = *item.E;
-			const ImVec2 a(item.Rect.x, item.Rect.y), b(item.Rect.x + item.Rect.z, item.Rect.y + item.Rect.w);
-			const float rounding = std::min(e.Rounding * scale, std::min(item.Rect.z, item.Rect.w) * 0.5f);
-			const bool button = e.Type == Element::ElementType::Button || e.Type == Element::ElementType::InputField;
-			glm::vec4 background = e.Color;
-			if (button && e.Pressed) background = e.PressedColor;
-			else if (button && (e.Hovered || e.Focused)) background = e.HoverColor;
-			if (!e.Interactable && button) background.a *= 0.5f;
-
-			Texture2D* image = ImageOf(e);
-			switch (e.Type) {
-				case Element::ElementType::Panel:
-				case Element::ElementType::Button:
-				case Element::ElementType::Image:
-				case Element::ElementType::InputField:
-					if (image) dl->AddImageRounded((ImTextureID)(intptr_t)image->GetRendererID(), a, b, ImVec2(0, 1), ImVec2(1, 0), Col(e.Type == Element::ElementType::Image && background.a == 0.0f ? glm::vec4(1.0f) : background), rounding);
-					else if (background.a > 0.0f) dl->AddRectFilled(a, b, Col(background), rounding);
-					if (e.Type == Element::ElementType::InputField) {
-						std::string text = e.Text;
-						if (e.Focused && std::fmod(ImGui::GetTime(), 1.0) < 0.5) text += "|";
-						DrawText(dl, e, item.Rect, scale, text, e.TextAlign);
-					}
-					else if (e.Type != Element::ElementType::Image) DrawText(dl, e, item.Rect, scale, e.Text, e.TextAlign);
-					break;
-				case Element::ElementType::Text:
-					DrawText(dl, e, item.Rect, scale, e.Text, e.TextAlign, 0.0f);
-					break;
-				case Element::ElementType::Toggle: {
-					const float box = std::min(item.Rect.w, item.Rect.z) * 0.8f;
-					const ImVec2 p(a.x + (item.Rect.w - box) * 0.5f, a.y + (item.Rect.w - box) * 0.5f), q(p.x + box, p.y + box);
-					dl->AddRectFilled(p, q, Col(e.Hovered ? e.HoverColor : e.Color), std::min(rounding, box * 0.3f));
-					dl->AddRect(p, q, Col(e.BorderColor), std::min(rounding, box * 0.3f), 0, std::max(1.0f, 2.0f * scale));
-					if (e.Checked) dl->AddRectFilled(ImVec2(p.x + box * 0.2f, p.y + box * 0.2f), ImVec2(q.x - box * 0.2f, q.y - box * 0.2f), Col(e.AccentColor), std::min(rounding, box * 0.2f));
-					DrawText(dl, e, { item.Rect.x + item.Rect.w + 6.0f * scale, item.Rect.y, std::max(item.Rect.z - item.Rect.w, 0.0f), item.Rect.w }, scale, e.Text, 0);
-					break;
-				}
-				case Element::ElementType::Slider: {
-					const float t = std::clamp((e.Value - e.MinValue) / std::max(e.MaxValue - e.MinValue, 1e-6f), 0.0f, 1.0f);
-					const float bar = item.Rect.w * 0.35f, cy = item.Rect.y + item.Rect.w * 0.5f, knob = item.Rect.w * 0.4f;
-					dl->AddRectFilled(ImVec2(a.x, cy - bar * 0.5f), ImVec2(b.x, cy + bar * 0.5f), Col(e.Color), bar * 0.5f);
-					if (t > 0.0f) dl->AddRectFilled(ImVec2(a.x, cy - bar * 0.5f), ImVec2(a.x + item.Rect.z * t, cy + bar * 0.5f), Col(e.AccentColor), bar * 0.5f);
-					dl->AddCircleFilled(ImVec2(a.x + item.Rect.z * t, cy), e.Hovered || e.Pressed ? knob * 1.15f : knob, Col(e.TextColor));
-					break;
-				}
-				case Element::ElementType::ProgressBar: {
-					const float t = std::clamp((e.Value - e.MinValue) / std::max(e.MaxValue - e.MinValue, 1e-6f), 0.0f, 1.0f);
-					dl->AddRectFilled(a, b, Col(e.Color), rounding);
-					if (t > 0.0f) {
-						dl->PushClipRect(a, ImVec2(a.x + item.Rect.z * t, b.y), true);
-						dl->AddRectFilled(a, b, Col(e.AccentColor), rounding);
-						dl->PopClipRect();
-					}
-					DrawText(dl, e, item.Rect, scale, e.Text, e.TextAlign);
-					break;
-				}
+		Transitions(items, view.Running, dt);
+		// What cinematics show goes under the interface, that they may also take away
+		const bool game = !view.Design && view.Only == 0xFFFFFFFFu;
+		if (game) Cinematics::DrawScreen(dl, view.Min, view.Size);
+		const float opacity = game ? Cinematics::Screen().Interface : 1.0f;
+		if (opacity <= 0.001f) return;
+		const int drawn = dl->VtxBuffer.Size;
+		GameUI::Draw(dl, items, view);
+		if (opacity < 1.0f)
+			for (int i = drawn; i < dl->VtxBuffer.Size; i++) {
+				ImU32& color = dl->VtxBuffer[i].col;
+				const ImU32 alpha = static_cast<ImU32>(static_cast<float>((color >> IM_COL32_A_SHIFT) & 0xFF) * opacity);
+				color = (color & ~IM_COL32_A_MASK) | (alpha << IM_COL32_A_SHIFT);
 			}
-			if (e.BorderSize > 0.0f && e.Type != Element::ElementType::Text && e.Type != Element::ElementType::Toggle)
-				dl->AddRect(a, b, Col(e.BorderColor), rounding, 0, e.BorderSize * scale);
-			if (static_cast<uint32_t>(item.Handle) == highlight) dl->AddRect(ImVec2(a.x - 1, a.y - 1), ImVec2(b.x + 1, b.y + 1), IM_COL32(255, 150, 30, 255), 0.0f, 0, 2.0f);
+	}
+
+	bool UISystem::GameViewProjection(Scene& scene, glm::mat4& out) {
+		for (auto h : scene.GetAllEntitiesWith<TransformComponent, CameraComponent>()) {
+			Entity entity{ h, &scene };
+			const auto& camera = entity.GetComponent<CameraComponent>();
+			if (!camera.Primary) continue;
+			out = camera.Camera.GetProjection() * glm::inverse(scene.GetWorldTransform(entity));
+			return true;
 		}
-		dl->PopClipRect();
+		return false;
 	}
 
 	Entity UISystem::Pick(Scene& scene, const glm::vec2& mouse) {
 		Entity best;
-		int order = INT_MIN;
+		int top = -1;
 		for (auto h : scene.GetAllEntitiesWith<Element>()) {
 			Entity entity{ h, &scene };
 			const Element& e = entity.GetComponent<Element>();
-			if (!e.Visible || mouse.x < e.Rect.x || mouse.y < e.Rect.y || mouse.x > e.Rect.x + e.Rect.z || mouse.y > e.Rect.y + e.Rect.w) continue;
-			// Smaller elements are usually on top of their panels
-			const int rank = e.Order * 100000 - static_cast<int>(std::min(e.Rect.z * e.Rect.w * 0.01f, 99999.0f));
-			if (rank >= order) { order = rank; best = entity; }
+			if (e.DrawIndex <= top || mouse.x < e.ClipRect.x || mouse.y < e.ClipRect.y || mouse.x >= e.ClipRect.z || mouse.y >= e.ClipRect.w) continue;
+			const glm::vec3 p = glm::inverse(e.ToScreen) * glm::vec3(mouse, 1.0f);
+			if (p.x < e.Rect.x || p.y < e.Rect.y || p.x > e.Rect.x + e.Rect.z || p.y > e.Rect.y + e.Rect.w) continue;
+			top = e.DrawIndex;
+			best = entity;
 		}
 		return best;
 	}
@@ -272,13 +175,93 @@ namespace Lunex {
 	}
 
 	bool UISystem::IsPointerOverUI() { return s_PointerOver; }
+	bool UISystem::IsTyping() { return s_Typing; }
 
-	UIElementComponent* UISystem::Find(Scene& scene, const std::string& name) {
+	Entity UISystem::FindEntity(Scene& scene, const std::string& name) {
 		for (auto h : scene.GetAllEntitiesWith<Element, TagComponent>()) {
 			Entity entity{ h, &scene };
-			if (entity.GetComponent<TagComponent>().Tag == name) return &entity.GetComponent<Element>();
+			if (entity.GetComponent<TagComponent>().Tag == name) return entity;
 		}
-		return nullptr;
+		return {};
+	}
+
+	UIElementComponent* UISystem::Find(Scene& scene, const std::string& name) {
+		Entity entity = FindEntity(scene, name);
+		return entity ? &entity.GetComponent<Element>() : nullptr;
+	}
+
+	// ============================================================================
+	// FROM THE GAME
+	// ============================================================================
+
+	const std::vector<std::string>& UISystem::AnimatedProperties() {
+		static const std::vector<std::string> names = { "X", "Y", "Width", "Height", "Opacity", "Scale", "Rotation", "Offset X", "Offset Y", "Value", "Font Size", "Scroll" };
+		return names;
+	}
+
+	float* UISystem::Property(UIElementComponent& element, const std::string& name) { return PropertyOf(element, name); }
+
+	bool UISystem::Animate(Scene& scene, const std::string& element, const std::string& property, float to, float seconds, UIEase ease, float delay, int loops, bool pingPong) {
+		Entity entity = FindEntity(scene, element);
+		const float* from = entity ? PropertyOf(entity.GetComponent<Element>(), property) : nullptr;
+		if (!from) return false;
+		StopAnimations(scene, element, property);
+		UITween t;
+		t.Element = static_cast<uint64_t>(entity.GetUUID());
+		t.Property = property;
+		t.From = *from;
+		t.To = to;
+		t.Duration = seconds;
+		t.Delay = delay;
+		t.Curve = ease;
+		t.Loops = loops;
+		t.PingPong = pingPong;
+		s_Tweens.push_back(t);
+		return true;
+	}
+
+	void UISystem::StopAnimations(Scene& scene, const std::string& element, const std::string& property) {
+		Entity entity = FindEntity(scene, element);
+		if (!entity) return;
+		const uint64_t id = static_cast<uint64_t>(entity.GetUUID());
+		std::erase_if(s_Tweens, [&](const UITween& t) { return t.Element == id && (property.empty() || Plain(t.Property) == Plain(property)); });
+	}
+
+	bool UISystem::IsAnimating(Scene& scene, const std::string& element) {
+		Entity entity = FindEntity(scene, element);
+		return entity && std::any_of(s_Tweens.begin(), s_Tweens.end(), [id = static_cast<uint64_t>(entity.GetUUID())](const UITween& t) { return t.Element == id; });
+	}
+
+	void UISystem::Focus(Scene&, const std::string& element) { s_FocusRequest = element; s_HasFocusRequest = true; }
+
+	std::string UISystem::Focused(Scene& scene) {
+		Entity entity = GameUI::FocusState().ID ? scene.GetEntityByUUID(GameUI::FocusState().ID) : Entity{};
+		return entity ? entity.GetComponent<TagComponent>().Tag : std::string();
+	}
+
+	void UISystem::Reset() {
+		s_Actions.clear();
+		s_Tweens.clear();
+		s_PointerOver = s_Typing = s_HasFocusRequest = false;
+		GameUI::FocusState() = {};
+		UIData::Clear();
+		// Scripts use them in Start, before the first frame is drawn
+		LoadTranslations();
+		UIData::SetFallback(SavedValue);
+	}
+
+	Ref<Scene> UISystem::CopyInterface(Scene& scene) {
+		Ref<Scene> copy = CreateRef<Scene>();
+		for (auto h : scene.GetAllEntitiesWith<TagComponent>()) {
+			Entity from{ h, &scene };
+			if (!from.HasComponent<Element>() && !from.HasComponent<UICanvasComponent>()) continue;
+			Entity to = copy->CreateEntityWithUUID(from.GetUUID(), from.GetComponent<TagComponent>().Tag);
+			to.GetComponent<TransformComponent>() = from.GetComponent<TransformComponent>();
+			if (from.HasComponent<Element>()) to.AddComponent<Element>(from.GetComponent<Element>());
+			if (from.HasComponent<UICanvasComponent>()) to.AddComponent<UICanvasComponent>(from.GetComponent<UICanvasComponent>());
+			if (from.HasComponent<RelationshipComponent>()) to.AddOrReplaceComponent<RelationshipComponent>(from.GetComponent<RelationshipComponent>());
+		}
+		return copy;
 	}
 
 }

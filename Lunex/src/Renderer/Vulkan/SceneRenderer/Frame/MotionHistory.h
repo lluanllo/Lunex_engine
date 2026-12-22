@@ -22,7 +22,8 @@ namespace Lunex::VulkanScene {
 
 		// Gives every draw that moved since last frame its previous model matrix: appended to
 		// `matrices` (the bones buffer), indexed by DrawItem::PrevModel. Draws are matched by
-		// entity and order within it, so call it before sorting
+		// entity and order within it, so call it before sorting. Skinned draws get last frame's
+		// bone matrices too (DrawItem::PrevBones), so the animation itself has motion vectors
 		void AssignPreviousModels(std::vector<DrawItem>& draws, std::vector<glm::mat4>& matrices);
 
 	private:
@@ -30,6 +31,7 @@ namespace Lunex::VulkanScene {
 		bool m_HasCamera = false;
 		glm::mat4 m_ViewProj{ 1.0f };
 		std::unordered_map<uint64_t, glm::mat4> m_Previous, m_Current;
+		std::unordered_map<int, std::vector<glm::mat4>> m_PreviousBones, m_CurrentBones;   // by entity
 	};
 
 }

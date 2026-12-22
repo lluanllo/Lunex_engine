@@ -57,17 +57,15 @@ namespace Lunex {
 			const int bones = static_cast<int>(std::min(palette.size(), nodeOfBone.size()));
 			for (const auto& mesh : skin->GetMeshes()) {
 				const auto& vertices = mesh->GetVertices();
-				const auto& ids = mesh->GetBoneIDs();
-				const auto& weights = mesh->GetBoneWeights();
-				if (ids.size() != vertices.size() || weights.size() != vertices.size()) continue;
+				if (mesh->GetBoneIDs().size() != vertices.size() || mesh->GetBoneIDs2().size() != vertices.size()) continue;
 				points.reserve(points.size() + vertices.size());
 				for (size_t v = 0; v < vertices.size(); v++) {
 					glm::mat4 m(0.0f);
 					float total = 0.0f, best = 0.0f;
 					int strongest = -1;
 					for (int k = 0; k < MAX_BONE_INFLUENCES; k++) {
-						const int id = ids[v][k];
-						const float w = weights[v][k];
+						float w = 0.0f;
+						const int id = mesh->GetInfluence(v, k, w);
 						if (w <= 0.0f || id < 0 || id >= bones) continue;
 						m += palette[id] * w;
 						total += w;

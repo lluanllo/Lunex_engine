@@ -23,7 +23,7 @@ namespace Lunex::UI {
 		bool Draw(Graph::NodeGraph& graph, const NodeGraphConfig& config, const ImVec2& canvasMouse);
 
 	private:
-		bool DrawEntries(Graph::NodeGraph& graph);
+		bool DrawEntries(Graph::NodeGraph& graph, const NodeGraphConfig& config);
 		bool Spawn(Graph::NodeGraph& graph, const std::string& typeName);
 
 		bool m_Open = false;

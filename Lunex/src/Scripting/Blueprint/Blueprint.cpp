@@ -2,6 +2,9 @@
 #include "Blueprint.h"
 #include "BlueprintExec.h"
 
+#include "Gameplay/GameEvents.h"
+#include "Input/KeyNames.h"
+
 #include <yaml-cpp/yaml.h>
 
 #include <algorithm>
@@ -40,26 +43,9 @@ namespace Lunex::Blueprint {
 			return {};
 		}
 
-		// Keys offered in the drop-downs (Lunex key codes = GLFW)
-		static const std::vector<std::pair<std::string, int>>& Keys() {
-			static const std::vector<std::pair<std::string, int>> keys = [] {
-				std::vector<std::pair<std::string, int>> k = {
-					{ "Space", 32 }, { "Enter", 257 }, { "Escape", 256 }, { "Tab", 258 }, { "Backspace", 259 }, { "Delete", 261 },
-					{ "Left Shift", 340 }, { "Left Ctrl", 341 }, { "Left Alt", 342 }, { "Right Shift", 344 }, { "Right Ctrl", 345 },
-					{ "Up", 265 }, { "Down", 264 }, { "Left", 263 }, { "Right", 262 }, { "Home", 268 }, { "End", 269 }, { "Page Up", 266 }, { "Page Down", 267 },
-				};
-				for (char c = 'A'; c <= 'Z'; c++) k.push_back({ std::string(1, c), static_cast<int>(c) });
-				for (char c = '0'; c <= '9'; c++) k.push_back({ std::string(1, c), static_cast<int>(c) });
-				for (int i = 1; i <= 12; i++) k.push_back({ "F" + std::to_string(i), 289 + i });
-				return k;
-			}();
-			return keys;
-		}
-		std::vector<std::string> KeyNames() { std::vector<std::string> n; for (auto& k : Keys()) n.push_back(k.first); return n; }
 		int KeyCodeOf(const Node& n) {
-			const std::string name = Prop(n, "Key", "Space");
-			for (auto& k : Keys()) if (k.first == name) return k.second;
-			return 32;
+			const int code = KeyNames::Find(Prop(n, "Key", "Space"));
+			return code >= 0 ? code : 32;
 		}
 		bool KeyDown(int code) { return Input::IsKeyPressed(static_cast<KeyCode>(code)); }
 
@@ -99,7 +85,7 @@ namespace Lunex::Blueprint {
 			NodeRegistry r;
 			auto def = [&](const char* type, const char* title, const char* category, float width,
 				std::function<void(Node&)> build, RunFn run) -> NodeTypeInfo& { return Define(r, type, title, category, width, std::move(build), std::move(run)); };
-			const std::vector<std::string> keyNames = KeyNames();
+			const std::vector<std::string>& keyNames = KeyNames::All();
 
 			// ---------------- Events ----------------
 			def("BP.OnStart", "On Start", "Events", 150.0f,
@@ -280,6 +266,164 @@ namespace Lunex::Blueprint {
 					x.Then(n);
 				});
 
+			// Animation graph: parameters its transitions test, its states and notifies
+			auto animatorOf = [](Entity e) -> AnimatorComponent* { return e && e.HasComponent<AnimatorComponent>() ? &e.GetComponent<AnimatorComponent>() : nullptr; };
+			def("BP.SetAnimFloat", "Set Anim Parameter", "Animation", 190.0f,
+				[](Node& n) { n.Inputs = { FlowIn(), Target(), Str("Name", "speed"), P("Value", PinType::Float) }; n.Outputs = { FlowOut() }; },
+				[animatorOf](Exec& x, const Node& n, const std::string&) {
+					if (AnimatorComponent* a = animatorOf(x.E(n))) a->SetParameter(x.S(n, "Name"), x.F(n, "Value"));
+					x.Then(n);
+				}).Description = "A Float, Int or Bool parameter of the Animator's graph (bools: 0 / 1)";
+			def("BP.SetAnimBool", "Set Anim Bool", "Animation", 180.0f,
+				[](Node& n) { n.Inputs = { FlowIn(), Target(), Str("Name", "grounded"), P("Value", PinType::Bool) }; n.Outputs = { FlowOut() }; },
+				[animatorOf](Exec& x, const Node& n, const std::string&) {
+					if (AnimatorComponent* a = animatorOf(x.E(n))) a->SetParameter(x.S(n, "Name"), x.B(n, "Value") ? 1.0f : 0.0f);
+					x.Then(n);
+				});
+			def("BP.FireAnimTrigger", "Fire Anim Trigger", "Animation", 180.0f,
+				[](Node& n) { n.Inputs = { FlowIn(), Target(), Str("Name", "jump") }; n.Outputs = { FlowOut() }; },
+				[animatorOf](Exec& x, const Node& n, const std::string&) {
+					if (AnimatorComponent* a = animatorOf(x.E(n))) a->SetParameter(x.S(n, "Name"), 1.0f);
+					x.Then(n);
+				}).Description = "Stays set until a transition uses it";
+			def("BP.GetAnimParameter", "Get Anim Parameter", "Animation", 180.0f,
+				[](Node& n) { n.Inputs = { Target(), Str("Name", "speed") }; n.Outputs = { P("Value", PinType::Float) }; },
+				[animatorOf](Exec& x, const Node& n, const std::string&) {
+					AnimatorComponent* a = animatorOf(x.E(n));
+					x.SetF(n, "Value", a ? a->GetParameter(x.S(n, "Name")) : 0.0f);
+				});
+			def("BP.GetAnimState", "Get Anim State", "Animation", 170.0f,
+				[](Node& n) { n.Inputs = { Target(), P("Layer", PinType::Int) }; n.Outputs = { P("State", PinType::String), P("Blending", PinType::Bool) }; },
+				[animatorOf](Exec& x, const Node& n, const std::string&) {
+					AnimatorComponent* a = animatorOf(x.E(n));
+					const int layer = x.I(n, "Layer");
+					const bool has = a && a->GraphRun.Instance;
+					x.SetS(n, "State", has ? a->GraphRun.Instance->CurrentStateName(layer) : std::string());
+					x.SetB(n, "Blending", has && a->GraphRun.Instance->InTransition(layer));
+				});
+			def("BP.AnimEvent", "Anim Event", "Animation", 160.0f,
+				[](Node& n) { n.Inputs = { Target(), Str("Name", "footstep") }; n.Outputs = { P("Fired", PinType::Bool) }; },
+				[animatorOf](Exec& x, const Node& n, const std::string&) {
+					AnimatorComponent* a = animatorOf(x.E(n));
+					x.SetB(n, "Fired", a && a->HasEvent(x.S(n, "Name")));
+				}).Description = "True on the frame a notify, a state event or a montage event (MontageEnded) fires";
+			def("BP.GetAnimMachineState", "Get State Machine State", "Animation", 200.0f,
+				[](Node& n) { n.Inputs = { Target(), Str("Machine", "Locomotion") }; n.Outputs = { P("State", PinType::String) }; },
+				[animatorOf](Exec& x, const Node& n, const std::string&) {
+					AnimatorComponent* a = animatorOf(x.E(n));
+					x.SetS(n, "State", a && a->GraphRun.Instance ? a->GraphRun.Instance->CurrentStateName(x.S(n, "Machine")) : std::string());
+				}).Description = "The current state of a State Machine node, by its name";
+			def("BP.SetAnimVector", "Set Anim Vector", "Animation", 190.0f,
+				[](Node& n) { n.Inputs = { FlowIn(), Target(), Str("Name", "look_target"), P("Value", PinType::Vec3) }; n.Outputs = { FlowOut() }; },
+				[animatorOf](Exec& x, const Node& n, const std::string&) {
+					if (AnimatorComponent* a = animatorOf(x.E(n))) a->SetVectorParameter(x.S(n, "Name"), x.V3(n, "Value"));
+					x.Then(n);
+				}).Description = "A Vector parameter (IK and Look At targets)";
+			def("BP.PlayMontage", "Play Montage", "Animation", 200.0f,
+				[](Node& n) {
+					Pin rate = P("Rate", PinType::Float); rate.DefaultValue = glm::vec4(1.0f);
+					Pin in = P("Blend In", PinType::Float); in.DefaultValue = glm::vec4(0.2f);
+					Pin out = P("Blend Out", PinType::Float); out.DefaultValue = glm::vec4(0.2f);
+					n.Inputs = { FlowIn(), Target(), Str("Clip", "Attack"), Str("Slot", "DefaultSlot"), rate, in, out, P("Loop", PinType::Bool),
+						Str("Sections"), Str("Start Section") };
+					n.Outputs = { FlowOut() };
+				},
+				[animatorOf](Exec& x, const Node& n, const std::string&) {
+					if (AnimatorComponent* a = animatorOf(x.E(n))) {
+						Anim::MontageSettings m;
+						m.Slot = x.S(n, "Slot");
+						m.Rate = x.F(n, "Rate"); m.BlendIn = x.F(n, "Blend In"); m.BlendOut = x.F(n, "Blend Out"); m.Loop = x.B(n, "Loop");
+						m.Sections = x.S(n, "Sections");
+						m.StartSection = x.S(n, "Start Section");
+						a->PlayMontage(x.S(n, "Clip"), m);
+					}
+					x.Then(n);
+				}).Description = "Plays a clip over the graph's Slot node; it blends out at its end (event MontageEnded). "
+					"Sections: \"Start@0; Loop@0.8>Loop; End@2.1>\" (name@seconds, >Next jumps, > ends there)";
+			def("BP.MontageJumpToSection", "Montage Jump To Section", "Animation", 210.0f,
+				[](Node& n) { n.Inputs = { FlowIn(), Target(), Str("Section", "End"), Str("Slot") }; n.Outputs = { FlowOut() }; },
+				[animatorOf](Exec& x, const Node& n, const std::string&) {
+					if (AnimatorComponent* a = animatorOf(x.E(n))) a->JumpToSection(x.S(n, "Section"), x.S(n, "Slot"));
+					x.Then(n);
+				}).Description = "The playing montage goes to the start of a section (event Section:Name)";
+			def("BP.MontageSetNextSection", "Montage Set Next Section", "Animation", 210.0f,
+				[](Node& n) { n.Inputs = { FlowIn(), Target(), Str("Section", "Loop"), Str("Next", "End"), Str("Slot") }; n.Outputs = { FlowOut() }; },
+				[animatorOf](Exec& x, const Node& n, const std::string&) {
+					if (AnimatorComponent* a = animatorOf(x.E(n))) a->SetNextSection(x.S(n, "Section"), x.S(n, "Next"), x.S(n, "Slot"));
+					x.Then(n);
+				}).Description = "What plays after a section (Next empty: the montage ends there)";
+			def("BP.MontageSection", "Montage Section", "Animation", 180.0f,
+				[](Node& n) { n.Inputs = { Target(), Str("Slot") }; n.Outputs = { P("Section", PinType::String) }; },
+				[animatorOf](Exec& x, const Node& n, const std::string&) {
+					AnimatorComponent* a = animatorOf(x.E(n));
+					x.SetS(n, "Section", a ? a->CurrentSection(x.S(n, "Slot")) : std::string());
+				});
+			def("BP.StopMontage", "Stop Montage", "Animation", 180.0f,
+				[](Node& n) { Pin out = P("Blend Out", PinType::Float); out.DefaultValue = glm::vec4(0.2f); n.Inputs = { FlowIn(), Target(), Str("Slot"), out }; n.Outputs = { FlowOut() }; },
+				[animatorOf](Exec& x, const Node& n, const std::string&) {
+					if (AnimatorComponent* a = animatorOf(x.E(n))) a->StopMontage(x.S(n, "Slot"), x.F(n, "Blend Out"));
+					x.Then(n);
+				}).Description = "Slot empty: every montage";
+			def("BP.IsMontagePlaying", "Is Montage Playing", "Animation", 180.0f,
+				[](Node& n) { n.Inputs = { Target(), Str("Slot") }; n.Outputs = { P("Playing", PinType::Bool) }; },
+				[animatorOf](Exec& x, const Node& n, const std::string&) {
+					AnimatorComponent* a = animatorOf(x.E(n));
+					x.SetB(n, "Playing", a && a->IsMontagePlaying(x.S(n, "Slot")));
+				});
+			def("BP.GetAnimCurve", "Get Anim Curve", "Animation", 170.0f,
+				[](Node& n) { n.Inputs = { Target(), Str("Name", "curve") }; n.Outputs = { P("Value", PinType::Float) }; },
+				[animatorOf](Exec& x, const Node& n, const std::string&) {
+					AnimatorComponent* a = animatorOf(x.E(n));
+					x.SetF(n, "Value", a && a->GraphRun.Instance ? a->GraphRun.Instance->GetCurve(x.S(n, "Name")) : 0.0f);
+				}).Description = "A curve of the playing clips (an action's custom property)";
+			def("BP.GetRootMotion", "Get Root Motion", "Animation", 170.0f,
+				[](Node& n) { n.Inputs = { Target() }; n.Outputs = { P("Delta", PinType::Vec3), P("Yaw", PinType::Float) }; },
+				[animatorOf](Exec& x, const Node& n, const std::string&) {
+					AnimatorComponent* a = animatorOf(x.E(n));
+					x.SetV(n, "Delta", a ? a->RootMotionDelta : glm::vec3(0.0f));
+					x.SetF(n, "Yaw", a ? a->RootMotionYaw : 0.0f);
+				}).Description = "This frame's motion of the root bone (world), when the Animator extracts root motion";
+
+			// Rig: custom properties feed its drivers (an IK/FK switch, a facial slider...)
+			auto rigOf = [](Entity e) -> RigComponent* { return e && e.HasComponent<RigComponent>() ? &e.GetComponent<RigComponent>() : nullptr; };
+			def("BP.SetRigProperty", "Set Rig Property", "Animation", 180.0f,
+				[](Node& n) { n.Inputs = { FlowIn(), Target(), Str("Name", "prop"), Str("Bone"), P("Value", PinType::Float) }; n.Outputs = { FlowOut() }; },
+				[rigOf](Exec& x, const Node& n, const std::string&) {
+					if (RigComponent* r = rigOf(x.E(n))) r->SetProperty(x.S(n, "Name"), x.F(n, "Value"), x.S(n, "Bone"));
+					x.Then(n);
+				}).Description = "Bone empty: a property of the object";
+			def("BP.GetRigProperty", "Get Rig Property", "Animation", 170.0f,
+				[](Node& n) { n.Inputs = { Target(), Str("Name", "prop"), Str("Bone") }; n.Outputs = { P("Value", PinType::Float) }; },
+				[rigOf](Exec& x, const Node& n, const std::string&) {
+					RigComponent* r = rigOf(x.E(n));
+					x.SetF(n, "Value", r ? r->GetProperty(x.S(n, "Name"), x.S(n, "Bone")) : 0.0f);
+				});
+			// Shape keys: a value by name (a driver or an animated key overwrites it every frame)
+			auto shapesOf = [](Entity e) -> ShapeKeysComponent* { return e && e.HasComponent<ShapeKeysComponent>() ? &e.GetComponent<ShapeKeysComponent>() : nullptr; };
+			def("BP.SetShapeKey", "Set Shape Key", "Animation", 170.0f,
+				[](Node& n) { n.Inputs = { FlowIn(), Target(), Str("Key", "Smile"), P("Value", PinType::Float) }; n.Outputs = { FlowOut() }; },
+				[shapesOf](Exec& x, const Node& n, const std::string&) {
+					if (ShapeKeysComponent* s = shapesOf(x.E(n))) s->SetValue(x.S(n, "Key"), x.F(n, "Value"));
+					x.Then(n);
+				}).Description = "Value of a shape key of the model (its slider range still applies)";
+			def("BP.GetShapeKey", "Get Shape Key", "Animation", 160.0f,
+				[](Node& n) { n.Inputs = { Target(), Str("Key", "Smile") }; n.Outputs = { P("Value", PinType::Float) }; },
+				[shapesOf](Exec& x, const Node& n, const std::string&) {
+					ShapeKeysComponent* s = shapesOf(x.E(n));
+					x.SetF(n, "Value", s ? s->GetValue(x.S(n, "Key")) : 0.0f);
+				});
+			def("BP.GetBonePosition", "Get Bone Position", "Animation", 170.0f,
+				[](Node& n) { n.Inputs = { Target(), Str("Bone") }; n.Outputs = { P("Position", PinType::Vec3) }; },
+				[rigOf](Exec& x, const Node& n, const std::string&) {
+					glm::vec3 p(0.0f);
+					if (RigComponent* r = rigOf(x.E(n)); r && r->Instance && r->Instance->Arm) {
+						const int i = r->Instance->Arm->Find(x.S(n, "Bone"));
+						if (i >= 0 && i < (int)r->Instance->PoseData.Channels.size())
+							p = glm::vec3(r->Instance->WorldMatrix() * r->Instance->PoseData.Channels[i].PoseMatrix[3]);
+					}
+					x.SetV(n, "Position", p);
+				}).Description = "World position of a bone of the Rig, with the pose of the last frame";
+
 			// ---------------- Input ----------------
 			def("BP.IsKeyDown", "Is Key Down", "Input Devices", 150.0f,
 				[](Node& n) { n.Outputs = { P("Down", PinType::Bool) }; n.Properties["Key"] = "Space"; },
@@ -345,6 +489,11 @@ namespace Lunex::Blueprint {
 				});
 			RegisterMathNodes(r);
 			RegisterEngineNodes(r);
+			RegisterGameplayNodes(r);
+			RegisterAINodes(r);
+			RegisterSequenceNodes(r);
+			RegisterNavigationNodes(r);
+			RegisterNetworkNodes(r);
 			RegisterRenderingNodes(r);
 			RegisterWorldNodes(r);
 			return r;
@@ -445,7 +594,7 @@ namespace Lunex::Blueprint {
 		// ("1 0 0" and "1, 0, 0")
 		std::string numbers = text;
 		std::replace(numbers.begin(), numbers.end(), ',', ' ');
-		const int n = sscanf_s(numbers.c_str(), "%f %f %f %f", &v.V.x, &v.V.y, &v.V.z, &v.V.w);
+		const int n = std::sscanf(numbers.c_str(), "%f %f %f %f", &v.V.x, &v.V.y, &v.V.z, &v.V.w);
 		if (n == 1) v.V = glm::vec4(v.V.x);
 		if (n == 3 && type == "Color") v.V.w = 1.0f;
 		return v;
@@ -505,7 +654,7 @@ namespace Lunex::Blueprint {
 			for (const Node& n : g.GetNodes()) {
 				m_Owners[n.NodeID] = { &g, group };
 				if (n.TypeName.rfind("BP.On", 0) == 0) m_Events.push_back(&n);
-				if (n.TypeName == "BP.OnCollision") m_UsesCollisions = true;
+				if (n.TypeName == "BP.OnCollision" || n.TypeName == "BP.OnTrigger") m_UsesCollisions = true;
 				if (n.IsGroup() && n.Subgraph) visit(*n.Subgraph, &n);
 			}
 		};
@@ -557,17 +706,64 @@ namespace Lunex::Blueprint {
 		s_Depth--;
 	}
 
-	void Instance::FireCollision(Scene* scene, Entity self, Entity other, bool begin, const glm::vec3& point, const glm::vec3& normal) {
+	void Instance::FireEvent(Scene* scene, Entity self, const GameEvent& event) {
+		using Kind = GameEvent::Kind;
+		if (!m_Asset || !m_Asset->Graph || event.What == Kind::Message) return;
 		Index();
+		const bool trigger = event.What == Kind::TriggerEnter || event.What == Kind::TriggerExit;
+		const bool touch = trigger || event.What == Kind::CollisionEnter || event.What == Kind::CollisionExit;
+		const bool begins = event.What == Kind::CollisionEnter || event.What == Kind::TriggerEnter;
+		Entity other = event.Other;
 		const auto events = m_Events;
 		for (const Node* n : events) {
-			if (n->TypeName != "BP.OnCollision") continue;
+			const char* entered = nullptr;
+			if (n->TypeName == "BP.OnCollision" && touch) entered = begins ? "Begin" : "End";
+			else if (n->TypeName == "BP.OnTrigger" && trigger) entered = begins ? "Enter" : "Exit";
+			else if (n->TypeName == "BP.OnInteract" && event.What == Kind::Interact) entered = "Then";
+			else if (n->TypeName == "BP.OnInteractFocus" && (event.What == Kind::InteractFocus || event.What == Kind::InteractUnfocus)) entered = event.What == Kind::InteractFocus ? "Focused" : "Unfocused";
+			else if (n->TypeName == "BP.OnBehaviorTask" && (event.What == Kind::TaskStart || event.What == Kind::TaskStop) && (Prop(*n, "Name").empty() || Prop(*n, "Name") == event.Name))
+				entered = event.What == Kind::TaskStart ? "Started" : "Stopped";
+			else if (n->TypeName == "BP.OnSequenceFinished" && event.What == Kind::SequenceEnd && (Prop(*n, "Name").empty() || Prop(*n, "Name") == event.Name)) entered = "Then";
+			else if (n->TypeName == "BP.OnPerceived" && event.What == Kind::Perceived && (Prop(*n, "Sense").empty() || Prop(*n, "Sense") == "Any" || Prop(*n, "Sense") == event.Name)) entered = "Then";
+			else if (n->TypeName == "BP.OnForgotten" && event.What == Kind::Forgotten) entered = "Then";
+			else if (event.What >= Kind::NetworkMessage) {
+				if (n->TypeName == "BP.OnNetworkEvent" && event.What == Kind::NetworkMessage && (Prop(*n, "Name").empty() || Prop(*n, "Name") == event.Name)) entered = "Then";
+				else if (n->TypeName == "BP.OnPlayerJoined" && event.What == Kind::PlayerJoined) entered = "Then";
+				else if (n->TypeName == "BP.OnPlayerLeft" && event.What == Kind::PlayerLeft) entered = "Then";
+				else if (n->TypeName == "BP.OnLobbyChanged" && event.What == Kind::PlayerUpdated) entered = "Then";
+				else if (n->TypeName == "BP.OnNetworkStatus" && event.What == Kind::NetworkStatus && (Prop(*n, "Status").empty() || Prop(*n, "Status") == "Any" || Prop(*n, "Status") == event.Name)) entered = "Then";
+				if (!entered) continue;
+				Exec x(scene, self, *this, 0.0f);
+				const bool message = event.What == Kind::NetworkMessage, status = event.What == Kind::NetworkStatus;
+				x.SetS(*n, status ? "Status" : "Name", event.Name);
+				x.SetS(*n, status ? "Reason" : "Text", event.Text);
+				x.SetF(*n, message ? "Value" : "Player", event.Value.x);
+				x.SetF(*n, "Sender", event.Value.y);
+				x.Run(*n, entered);
+				continue;
+			}
+			if (!entered) continue;
 			Exec x(scene, self, *this, 0.0f);
-			x.SetE(*n, "Other", other);
-			x.SetV(*n, "Point", point);
-			x.SetV(*n, "Normal", normal);
-			x.SetS(*n, "Other Name", other && other.HasComponent<TagComponent>() ? other.GetComponent<TagComponent>().Tag : std::string());
-			x.Run(*n, begin ? "Begin" : "End");
+			x.SetE(*n, touch ? "Other" : "Who", other);
+			x.SetS(*n, event.What == Kind::SequenceEnd ? "Name" : event.What == Kind::Perceived ? "Sense" : "Task", event.Name);
+			if (event.What == Kind::Perceived || event.What == Kind::Forgotten) x.SetV(*n, "Where", event.Point);
+			if (touch) {
+				x.SetV(*n, "Point", event.Point);
+				x.SetV(*n, "Normal", event.Normal);
+				x.SetS(*n, "Other Name", other && other.HasComponent<TagComponent>() ? other.GetComponent<TagComponent>().Tag : std::string());
+			}
+			x.Run(*n, entered);
+		}
+	}
+
+	namespace {
+		// Event nodes that something fires (FireEvent, Fire): the rest check their own condition every frame
+		bool FiredByEvents(const std::string& type) {
+			static const std::unordered_set<std::string> fired = {
+				"BP.OnStart", "BP.OnEnd", "BP.OnCustomEvent", "BP.OnCollision", "BP.OnTrigger", "BP.OnInteract", "BP.OnInteractFocus",
+				"BP.OnBehaviorTask", "BP.OnSequenceFinished", "BP.OnPerceived", "BP.OnForgotten",
+				"BP.OnNetworkEvent", "BP.OnPlayerJoined", "BP.OnPlayerLeft", "BP.OnNetworkStatus", "BP.OnLobbyChanged" };
+			return fired.count(type) > 0;
 		}
 	}
 
@@ -594,7 +790,7 @@ namespace Lunex::Blueprint {
 				t += dt;
 				if (t >= interval) { t -= interval; Fire(scene, self, n, dt); }
 			}
-			else if (n.TypeName != "BP.OnStart" && n.TypeName != "BP.OnEnd" && n.TypeName != "BP.OnCustomEvent" && n.TypeName != "BP.OnCollision") {
+			else if (!FiredByEvents(n.TypeName)) {
 				// The rest check their own condition every frame
 				Fire(scene, self, n, dt, "__poll");
 			}

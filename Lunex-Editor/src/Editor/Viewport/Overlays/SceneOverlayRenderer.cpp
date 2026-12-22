@@ -1,4 +1,5 @@
 #include "stpch.h"
+#include "Editor/Pose/PoseSession.h"
 #include "SceneOverlayRenderer.h"
 #include "DebugGizmos.h"
 
@@ -30,6 +31,7 @@ namespace Lunex {
 		if (settings.Colliders2D) DebugGizmos::DrawColliders2D(scene, settings.Collider2DColor);
 		DebugGizmos::DrawSkeletons(scene);
 		if (settings.Colliders3D) DebugGizmos::DrawColliders3D(scene, settings.Collider3DColor);
+		if (settings.Navigation) DebugGizmos::DrawNavigation(scene);
 
 		// Without the outline renderer: a plain rectangle around the active entity
 		if (!outlines.IsInitialized()) {
@@ -57,7 +59,7 @@ namespace Lunex {
 	void SceneOverlayRenderer::DrawSelectionOutlines(Scene& scene, const EditorCamera& camera, const EntitySelection& selection,
 		Framebuffer& target, const glm::vec4& singleColor) {
 		const auto& selected = selection.GetAll();
-		if (!selected.empty()) {
+		if (!selected.empty() && !PoseSession::Get().IsActive()) {   // Pose mode shows bones, not outlines
 			auto& outlines = OutlineRenderer::Get();
 			const uint64_t fbo = static_cast<uint64_t>(target.GetRendererID());
 			const glm::mat4 viewProjection = camera.GetViewProjection();

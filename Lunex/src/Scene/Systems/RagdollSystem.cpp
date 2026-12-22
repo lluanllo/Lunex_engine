@@ -2,6 +2,7 @@
 #include "RagdollSystem.h"
 
 #include "Physics/Physics.h"
+#include "Physics/PhysicsLayers.h"
 #include "Physics/Ragdoll/RagdollLayout.h"
 #include "Resources/Animation/Animation.h"
 #include "Resources/Mesh/Model.h"
@@ -79,6 +80,7 @@ namespace Lunex {
 		std::vector<std::unique_ptr<btTypedConstraint>> Joints;
 		std::vector<const btCollisionObject*> Ignored;   // bodies of the entity and of those above it that the parts never meet
 		btDiscreteDynamicsWorld* World = nullptr;
+		int Layer = 0;                    // PhysicsLayers: of the entity, or of the character above it
 		bool InWorld = false;
 		bool Simulating = false;
 		float FollowStep = 0.0f;          // time between the last two poses followed
@@ -107,7 +109,7 @@ namespace Lunex {
 			InWorld = in;
 			if (!WorldAlive()) return;
 			for (auto& part : Parts) {
-				if (in) World->addRigidBody(part.Body.get());
+				if (in) PhysicsLayers::Add(*World, *part.Body, Layer);
 				else World->removeRigidBody(part.Body.get());
 			}
 		}
@@ -266,7 +268,7 @@ namespace Lunex {
 		std::optional<float> GroundBelow(const RagdollRuntime& rt, const std::vector<entt::entity>& family, const glm::vec3& from) {
 			struct Ray : btCollisionWorld::ClosestRayResultCallback {
 				const std::vector<entt::entity>* Family = nullptr;
-				Ray(const btVector3& a, const btVector3& b) : ClosestRayResultCallback(a, b) {}
+				Ray(const btVector3& a, const btVector3& b) : ClosestRayResultCallback(a, b) { m_collisionFilterGroup = btBroadphaseProxy::AllFilter; }
 				bool needsCollision(btBroadphaseProxy* proxy) const override {
 					auto* o = static_cast<btCollisionObject*>(proxy->m_clientObject);
 					return o->hasContactResponse() && std::find(Family->begin(), Family->end(), BodyOwner::Of(o)) == Family->end() &&
@@ -361,7 +363,7 @@ namespace Lunex {
 				body->setAngularVelocity(Bt(angular));
 				body->forceActivationState(ACTIVE_TAG);
 				body->setDeactivationTime(0.0f);
-				world->addRigidBody(body);
+				PhysicsLayers::Add(*world, *body, rt.Layer);
 			}
 
 			// (bodies of the family made since the ragdoll was built)
@@ -453,6 +455,7 @@ namespace Lunex {
 			const std::vector<entt::entity> family = Family(scene, e);
 			if (!ragdoll.Runtime)
 				ragdoll.Runtime = Build(e, ragdoll, skeleton, *mesh.MeshModel, animated, animator.BoneMatrices, world, *physics->GetDynamicsWorld(), family);
+				ragdoll.Runtime->Layer = PhysicsLayers::Of(Entity{ e, scene });
 			RagdollRuntime& rt = *ragdoll.Runtime;
 			if (rt.Parts.empty()) continue;
 
@@ -482,8 +485,7 @@ namespace Lunex {
 				PoseFromBodies(rt, skeleton, world, animator.Pose);
 				rt.LastPose = animator.Pose;
 			}
-			AnimationSampler::ComputePalette(skeleton, animator.Pose, animator.BoneMatrices,
-				animator.ShowSkeleton ? &animator.NodeTransforms : nullptr);
+			AnimationSampler::ComputePalette(skeleton, animator.Pose, animator.BoneMatrices, &animator.NodeTransforms);
 		}
 	}
 

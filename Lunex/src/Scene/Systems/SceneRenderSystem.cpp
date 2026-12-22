@@ -297,6 +297,7 @@ namespace Lunex {
 	void SceneRenderSystem::RenderSprites() {
 		auto group = m_Context->Registry->group<TransformComponent>(entt::get<SpriteRendererComponent>);
 		for (auto entity : group) {
+			if (m_Context->OwningScene->IsHidden(entity)) continue;
 			auto& sprite = group.get<SpriteRendererComponent>(entity);
 			glm::mat4 worldTransform = GetWorldTransform(entity);
 			Renderer2D::DrawSprite(worldTransform, sprite, static_cast<int>(entity));
@@ -306,6 +307,7 @@ namespace Lunex {
 	void SceneRenderSystem::RenderCircles() {
 		auto view = m_Context->Registry->view<TransformComponent, CircleRendererComponent>();
 		for (auto entity : view) {
+			if (m_Context->OwningScene->IsHidden(entity)) continue;
 			auto& circle = view.get<CircleRendererComponent>(entity);
 			glm::mat4 worldTransform = GetWorldTransform(entity);
 			Renderer2D::DrawCircle(worldTransform, circle.Color, circle.Thickness, circle.Fade, static_cast<int>(entity));
@@ -316,7 +318,7 @@ namespace Lunex {
 		auto view = m_Context->Registry->view<TransformComponent, TextComponent>();
 		for (auto entity : view) {
 			const auto& text = view.get<TextComponent>(entity);
-			if (text.Text.empty()) continue;
+			if (text.Text.empty() || m_Context->OwningScene->IsHidden(entity)) continue;
 			const Ref<Font> font = FontLibrary::Get(Project::ResolveAssetPath(text.FontPath));
 			if (!font) continue;
 			Renderer2D::DrawString(GetWorldTransform(entity), text.Text, *font, text.Layout(), text.Color, static_cast<int>(entity));
@@ -329,6 +331,7 @@ namespace Lunex {
 		// Draw collection: world transforms are computed on the job workers when enabled
 		// (read-only registry access); submission stays on the GL thread.
 		std::vector<entt::entity> entities(view.begin(), view.end());
+		std::erase_if(entities, [this](entt::entity e) { return m_Context->OwningScene->IsHidden(e); });
 		std::vector<glm::mat4> worldTransforms(entities.size());
 		const bool parallel = RenderOptions::Get().ParallelDrawCollection &&
 			JobSystem::IsInitialized() && entities.size() >= 64;
@@ -351,7 +354,7 @@ namespace Lunex {
 			const std::vector<glm::mat4>* bones = nullptr;
 			int debugBone = -1;
 			if (auto* animator = m_Context->Registry->try_get<AnimatorComponent>(entity)) {
-				if (!animator->BoneMatrices.empty()) bones = &animator->BoneMatrices;
+				if (!animator->BoneMatrices.empty()) bones = &animator->SkinPalette();
 				debugBone = animator->DebugWeightsBone;
 			}
 			SkinningBuffer::SetDebugBone(debugBone);

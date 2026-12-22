@@ -4,6 +4,8 @@
 #include "Asset/Prefab.h"
 #include "Audio/AudioEngine.h"
 #include "Audio/AudioWwise.h"
+#include "Audio/AudioMusic.h"
+#include "Gameplay/GameEvents.h"
 #include "Physics/PhysicsCore.h"
 #include "Physics/BodyOwner.h"
 #include "Project/Project.h"
@@ -11,6 +13,8 @@
 #include "Scene/Systems/AudioSystem.h"
 #include "Scene/Systems/RagdollSystem.h"
 #include "Scene/Systems/UISystem.h"
+#include "Interface/UIText.h"
+#include "Input/Gamepad.h"
 #include "Scripting/ScriptingEngine.h"
 
 #include <glm/gtc/quaternion.hpp>
@@ -23,10 +27,6 @@ namespace Lunex::Blueprint::Detail {
 
 	namespace {
 		glm::vec3 WorldPosition(Exec& x, Entity e) { return e ? glm::vec3(x.SceneRef->GetWorldTransform(e)[3]) : glm::vec3(0.0f); }
-		Instance* RunningOn(Entity e) {
-			return e && e.HasComponent<BlueprintComponent>() && e.GetComponent<BlueprintComponent>().Runtime
-				? static_cast<Instance*>(e.GetComponent<BlueprintComponent>().Runtime.get()) : nullptr;
-		}
 		glm::vec3 LookAngles(const glm::vec3& d) {
 			const float l = glm::length(d);
 			if (l < 1e-6f) return glm::vec3(0.0f);
@@ -114,6 +114,42 @@ namespace Lunex::Blueprint::Detail {
 				x.SetF(n, "Value", e->Value); x.SetB(n, "Checked", e->Checked); x.SetS(n, "Text", e->Text);
 				x.Then(n);
 			});
+		def("BP.OnUISubmitted", "On UI Submitted", "Events", 180.0f, [](Node& n) { n.Inputs = { Str("Element", "Input") }; n.Outputs = { FlowOut(), P("Text", PinType::String) }; },
+			[](Exec& x, const Node& n, const std::string&) {
+				const auto* e = UISystem::Find(*x.SceneRef, x.S(n, "Element"));
+				if (!e || !e->Submitted) return;
+				x.SetS(n, "Text", e->Text);
+				x.Then(n);
+			}).Description = "Enter in an Input Field";
+		def("BP.OnUIDropped", "On UI Dropped", "Events", 180.0f, [](Node& n) { n.Inputs = { Str("Element", "Slot") }; n.Outputs = { FlowOut(), P("What", PinType::String) }; },
+			[](Exec& x, const Node& n, const std::string&) {
+				const auto* e = UISystem::Find(*x.SceneRef, x.S(n, "Element"));
+				if (!e || e->Dropped.empty()) return;
+				x.SetS(n, "What", e->Dropped);
+				x.Then(n);
+			}).Description = "A Draggable element was dropped on this Drop Target";
+		{
+			auto pad = [](const Node& n) {
+				const auto& names = Gamepad::ButtonNames();
+				const auto at = std::find(names.begin(), names.end(), Prop(n, "Button", "A"));
+				return static_cast<GamepadButton>(at == names.end() ? 0 : at - names.begin());
+			};
+			def("BP.OnGamepadButton", "On Gamepad Button", "Events", 180.0f, [](Node& n) { n.Outputs = { FlowOut("Pressed"), FlowOut("Released") }; n.Properties["Button"] = "A"; },
+				[pad](Exec& x, const Node& n, const std::string&) {
+					const bool now = Gamepad::IsDown(pad(n));
+					bool& was = x.Inst.Flags[n.NodeID];
+					const bool change = now != was;
+					was = now;
+					if (change) x.Then(n, now ? "Pressed" : "Released");
+				}).Enums = { { "Button", Gamepad::ButtonNames() } };
+			def("BP.IsGamepadDown", "Is Gamepad Button Down", "Input Devices", 200.0f, [](Node& n) { n.Outputs = { P("Down", PinType::Bool) }; n.Properties["Button"] = "A"; },
+				[pad](Exec& x, const Node& n, const std::string&) { x.SetB(n, "Down", Gamepad::IsDown(pad(n))); }).Enums = { { "Button", Gamepad::ButtonNames() } };
+			pure("BP.GamepadSticks", "Gamepad Sticks", "Input Devices", 170.0f, {}, { P("Connected", PinType::Bool), P("Left X", PinType::Float), P("Left Y", PinType::Float), P("Right X", PinType::Float), P("Right Y", PinType::Float), P("Left Trigger", PinType::Float), P("Right Trigger", PinType::Float) },
+				[](Exec& x, const Node& n) {
+					x.SetB(n, "Connected", Gamepad::IsConnected());
+					for (size_t i = 0; i < Gamepad::AxisNames().size(); i++) x.SetF(n, Gamepad::AxisNames()[i].c_str(), Gamepad::Axis(static_cast<GamepadAxis>(i)));
+				}).Description = "Sticks from -1 to 1 (right and up are positive), triggers from 0 to 1";
+		}
 		def("BP.OnJointBroken", "On Joint Broken", "Events", 170.0f, [](Node& n) { n.Inputs = { Target() }; n.Outputs = { FlowOut() }; },
 			[](Exec& x, const Node& n, const std::string&) { const auto* j = Get<JointComponent>(x.E(n)); if (Rising(x, n, j && j->Broken)) x.Then(n); });
 		def("BP.OnCondition", "On Condition", "Events", 170.0f, [](Node& n) { n.Inputs = { P("Condition", PinType::Bool) }; n.Outputs = { FlowOut("Became True"), FlowOut("Became False") }; },
@@ -136,17 +172,18 @@ namespace Lunex::Blueprint::Detail {
 				x.Then(n, now ? "Enter" : "Exit");
 			}).Description = "An entity comes closer than Distance or goes away (no collider needed)";
 		{
-			auto payload = [](Exec& x, const Node& n) { Value v = x.In(n, "Vector"); if (!x.Linked(n, "Vector")) v.V = glm::vec4(x.F(n, "Value")); v.S = x.S(n, "Text"); return v; };
+			auto payload = [](Exec& x, const Node& n) {
+				GameEvent e;
+				e.Name = x.S(n, "Event");
+				e.Value = x.Linked(n, "Vector") ? x.In(n, "Vector").V : glm::vec4(x.F(n, "Value"));
+				e.Text = x.S(n, "Text");
+				e.Other = x.Self;
+				return e;
+			};
 			action("BP.CallEvent", "Call Event", "Events", 180.0f, { Target(), Str("Event", "Event"), PF("Value"), P("Vector", PinType::Vec3), Str("Text") }, {},
-				[payload](Exec& x, const Node& n) { Entity e = x.E(n); if (Instance* i = RunningOn(e)) i->FireCustom(x.SceneRef, e, x.S(n, "Event"), payload(x, n), x.Self); }).Description = "Runs a Custom Event of this blueprint or another entity's";
+				[payload](Exec& x, const Node& n) { Entity e = x.E(n); if (e) GameEvents::Send(*x.SceneRef, e, payload(x, n)); }).Description = "Runs a Custom Event of this blueprint or another entity's (and OnEvent of its C++ script)";
 			action("BP.BroadcastEvent", "Broadcast Event", "Events", 190.0f, { Str("Event", "Event"), PF("Value"), P("Vector", PinType::Vec3), Str("Text") }, {},
-				[payload](Exec& x, const Node& n) {
-					std::vector<entt::entity> all;
-					for (auto e : x.SceneRef->GetAllEntitiesWith<BlueprintComponent>()) all.push_back(e);
-					const Value v = payload(x, n);
-					const std::string name = x.S(n, "Event");
-					for (auto e : all) { Entity t{ e, x.SceneRef }; if (x.SceneRef->IsEntityValid(t)) if (Instance* i = RunningOn(t)) i->FireCustom(x.SceneRef, t, name, v, x.Self); }
-				}).Description = "Runs the Custom Events with this name in every blueprint";
+				[payload](Exec& x, const Node& n) { GameEvents::Broadcast(*x.SceneRef, payload(x, n)); }).Description = "Runs the Custom Events with this name in every blueprint (and OnEvent of every C++ script)";
 		}
 
 		// ================ FLOW ================
@@ -407,8 +444,38 @@ namespace Lunex::Blueprint::Detail {
 			action("BP.AudioSourceSet", "Set Audio Source", "Audio", 180.0f, { Target(), PF("Volume", 1.0f, 0.0f, 2.0f), PF("Pitch", 1.0f, 0.1f, 3.0f) }, {}, [](Exec& x, const Node& n) { if (auto* c = Get<AudioSourceComponent>(x.E(n))) { c->Volume = x.F(n, "Volume"); c->Pitch = x.F(n, "Pitch"); } });
 			action("BP.StopAllSounds", "Stop All Sounds", "Audio", 160.0f, {}, {}, [](Exec&, const Node&) { AudioEngine::StopAll(); });
 			action("BP.SetGameParameter", "Set Game Parameter", "Audio", 190.0f, { Str("Name", "Health"), PF("Value") }, {}, [](Exec& x, const Node& n) { AudioEngine::SetParameter(x.S(n, "Name"), x.F(n, "Value")); }).Description = "Mixer bindings and Wwise RTPCs";
-			action("BP.SetSwitch", "Set Wwise Switch", "Audio", 180.0f, { Target(), Str("Group"), Str("Switch") }, {}, [](Exec& x, const Node& n) { Entity e = x.E(n); Wwise::SetSwitch(x.S(n, "Group"), x.S(n, "Switch"), e ? static_cast<uint64_t>(e.GetUUID()) : 0); });
-			action("BP.SetState", "Set Wwise State", "Audio", 180.0f, { Str("Group"), Str("State") }, {}, [](Exec& x, const Node& n) { Wwise::SetState(x.S(n, "Group"), x.S(n, "State")); });
+			auto id = [](Entity e) { return e ? static_cast<uint64_t>(e.GetUUID()) : 0ull; };
+			action("BP.SetSwitch", "Set Audio Switch", "Audio", 180.0f, { Target(), Str("Group", "Surface"), Str("Switch", "Grass") }, {}, [id](Exec& x, const Node& n) { AudioEngine::SetSwitch(x.S(n, "Group"), x.S(n, "Switch"), id(x.E(n))); })
+				.Description = "Which clips of a .luaudio with that switch group this entity plays (and Wwise switches)";
+			action("BP.SetState", "Set Audio State", "Audio", 180.0f, { Str("Group", "Mood"), Str("State", "Calm") }, {}, [](Exec& x, const Node& n) { AudioEngine::SetState(x.S(n, "Group"), x.S(n, "State")); })
+				.Description = "Global state: music that follows the group goes to the section of that name (and Wwise states)";
+			pure("BP.GetAudioState", "Get Audio State", "Audio", 170.0f, { Str("Group", "Mood") }, { P("State", PinType::String) }, [](Exec& x, const Node& n) { x.SetS(n, "State", AudioEngine::GetState(x.S(n, "Group"))); });
+			action("BP.SetSoundParameter", "Set Entity Game Parameter", "Audio", 210.0f, { Target(), Str("Name", "RPM"), PF("Value") }, {}, [id](Exec& x, const Node& n) { AudioEngine::SetParameter(x.S(n, "Name"), x.F(n, "Value"), id(x.E(n))); })
+				.Description = "Only for the sounds of this entity: modulations of its .luaudio assets";
+
+			// ---- Music ----
+			const std::vector<std::string> syncs = { "Default", "Immediate", "Beat", "Bar", "End" };
+			auto sync = [syncs](const Node& n) { const auto at = std::find(syncs.begin(), syncs.end(), Prop(n, "Sync", "Default")); return at == syncs.end() ? -1 : static_cast<int>(at - syncs.begin()) - 1; };
+			action("BP.PlayMusic", "Play Music", "Audio", 190.0f, { Str("Music", "Music/Music.lumusic"), PF("Fade In", 1.0f, 0.0f, 30.0f), Str("Section") }, { P("Started", PinType::Bool) },
+				[](Exec& x, const Node& n) { x.SetB(n, "Started", AudioMusic::Play(AudioAsset::Resolve(x.S(n, "Music")), x.F(n, "Fade In"), x.S(n, "Section"))); })
+				.Description = "Dynamic music (.lumusic). Section empty: the state's, else its start";
+			action("BP.StopMusic", "Stop Music", "Audio", 160.0f, { PF("Fade", 1.0f, 0.0f, 30.0f) }, {}, [](Exec& x, const Node& n) { AudioMusic::Stop(x.F(n, "Fade")); });
+			action("BP.MusicGoTo", "Music Go To", "Audio", 180.0f, { Str("Section", "Combat") }, { P("Found", PinType::Bool) },
+				[sync](Exec& x, const Node& n) { x.SetB(n, "Found", AudioMusic::GoTo(x.S(n, "Section"), sync(n))); })
+				.Enums = { { "Sync", syncs } };
+			action("BP.PlayStinger", "Play Stinger", "Audio", 170.0f, { Str("Stinger", "Hit") }, {}, [](Exec& x, const Node& n) { AudioMusic::PlayStinger(x.S(n, "Stinger")); })
+				.Description = "A stinger of the music asset, on its next beat or bar";
+			action("BP.SetMusicVolume", "Set Music Volume", "Audio", 170.0f, { PF("Volume", 1.0f, 0.0f, 2.0f) }, {}, [](Exec& x, const Node& n) { AudioMusic::SetVolume(x.F(n, "Volume")); });
+			pure("BP.MusicState", "Music State", "Audio", 170.0f, {}, { P("Playing", PinType::Bool), P("Section", PinType::String), P("Next", PinType::String), P("Bar", PinType::Int), P("Beat", PinType::Int), P("Position", PinType::Float) },
+				[](Exec& x, const Node& n) {
+					const MusicStatus s = AudioMusic::GetStatus();
+					x.SetB(n, "Playing", s.Playing);
+					x.SetS(n, "Section", s.Section);
+					x.SetS(n, "Next", s.Next);
+					x.SetF(n, "Bar", static_cast<float>(s.Bar));
+					x.SetF(n, "Beat", static_cast<float>(s.Beat));
+					x.SetF(n, "Position", static_cast<float>(s.Position));
+				});
 			action("BP.SetBusVolume", "Set Bus Volume", "Audio", 170.0f, { Str("Bus", "Music"), PF("Volume (dB)", 0.0f, -60.0f, 6.0f) }, {}, [](Exec& x, const Node& n) { AudioEngine::SetBusVolume(x.S(n, "Bus"), x.F(n, "Volume (dB)")); });
 			action("BP.SetBusMute", "Mute Bus", "Audio", 160.0f, { Str("Bus", "Music"), P("Mute", PinType::Bool, glm::vec4(1.0f)) }, {}, [](Exec& x, const Node& n) { AudioEngine::SetBusMute(x.S(n, "Bus"), x.B(n, "Mute")); });
 			action("BP.SetSnapshot", "Set Mixer Snapshot", "Audio", 180.0f, { Str("Snapshot"), PF("Seconds", 0.5f) }, {}, [](Exec& x, const Node& n) { AudioEngine::SetSnapshot(x.S(n, "Snapshot"), x.F(n, "Seconds")); });
@@ -426,6 +493,27 @@ namespace Lunex::Blueprint::Detail {
 			action("BP.UIToggle", "Toggle UI", "Interface", 160.0f, { Str("Element", "Menu") }, { P("Visible", PinType::Bool) }, [ui](Exec& x, const Node& n) { if (auto* e = ui(x, n)) { e->Visible = !e->Visible; x.SetB(n, "Visible", e->Visible); } });
 			action("BP.UISetColor", "Set UI Color", "Interface", 170.0f, { Str("Element", "Panel"), P("Color", PinType::Color, glm::vec4(1.0f)), P("Text Color", PinType::Bool) }, {}, [ui](Exec& x, const Node& n) { if (auto* e = ui(x, n)) (x.B(n, "Text Color") ? e->TextColor : e->Color) = x.C(n, "Color"); });
 			action("BP.UISetEnabled", "Set UI Enabled", "Interface", 170.0f, { Str("Element", "Button"), P("Enabled", PinType::Bool, glm::vec4(1.0f)) }, {}, [ui](Exec& x, const Node& n) { if (auto* e = ui(x, n)) e->Interactable = x.B(n, "Enabled"); });
+			action("BP.UISetVariable", "Set UI Variable", "Interface", 180.0f, { Str("Name", "score"), PF("Value") }, {}, [](Exec& x, const Node& n) { UIData::Set(x.S(n, "Name"), static_cast<double>(x.F(n, "Value"))); })
+				.Description = "Texts show it as {score}, bindings read it";
+			action("BP.UISetTextVariable", "Set UI Text Variable", "Interface", 190.0f, { Str("Name", "player.name"), Str("Text") }, {}, [](Exec& x, const Node& n) { UIData::Set(x.S(n, "Name"), x.S(n, "Text")); });
+			pure("BP.UIGetVariable", "Get UI Variable", "Interface", 180.0f, { Str("Name", "score") }, { P("Value", PinType::Float), P("Text", PinType::String) },
+				[](Exec& x, const Node& n) { x.SetF(n, "Value", static_cast<float>(UIData::Number(x.S(n, "Name")))); x.SetS(n, "Text", UIData::Text(x.S(n, "Name"))); });
+			{
+				NodeTypeInfo& animate = action("BP.UIAnimate", "Animate UI", "Interface", 190.0f,
+					{ Str("Element", "Panel"), PF("To", 1.0f), PF("Seconds", 0.3f), PF("Delay", 0.0f), PF("Loops", 1.0f), P("Ping Pong", PinType::Bool) }, {}, [](Exec& x, const Node& n) {
+						UISystem::Animate(*x.SceneRef, x.S(n, "Element"), Prop(n, "Property", "Opacity"), x.F(n, "To"), x.F(n, "Seconds"), UIEaseByName(Prop(n, "Ease", "Out")),
+							x.F(n, "Delay"), static_cast<int>(x.F(n, "Loops")), x.B(n, "Ping Pong"));
+					});
+				animate.Enums = { { "Property", UISystem::AnimatedProperties() }, { "Ease", UIEaseNames() } };
+				animate.Description = "Takes a property of an element to a value. Loops 0: forever";
+				auto build = animate.Build;
+				animate.Build = [build](Node& n) { if (build) build(n); n.Properties["Property"] = "Opacity"; n.Properties["Ease"] = "Out"; };
+			}
+			action("BP.UIFocus", "Focus UI", "Interface", 160.0f, { Str("Element", "Button") }, {}, [](Exec& x, const Node& n) { UISystem::Focus(*x.SceneRef, x.S(n, "Element")); })
+				.Description = "The element the keyboard or the gamepad works on";
+			action("BP.UISetImage", "Set UI Image", "Interface", 170.0f, { Str("Element", "Image"), Str("Path") }, {}, [ui](Exec& x, const Node& n) { if (auto* e = ui(x, n)) e->ImagePath = x.S(n, "Path"); });
+			action("BP.SetLanguage", "Set Language", "Interface", 160.0f, { Str("Language", "en") }, {}, [](Exec& x, const Node& n) { Localization::SetLanguage(x.S(n, "Language")); });
+			pure("BP.LocalizedText", "Localized Text", "Interface", 170.0f, { Str("Key", "menu.play") }, { P("Text", PinType::String) }, [](Exec& x, const Node& n) { x.SetS(n, "Text", UIData::Format(Localization::Get(x.S(n, "Key")))); });
 			pure("BP.PointerOverUI", "Pointer Over UI", "Interface", 160.0f, {}, { P("Over", PinType::Bool) }, [](Exec& x, const Node& n) { x.SetB(n, "Over", UISystem::IsPointerOverUI()); });
 		}
 

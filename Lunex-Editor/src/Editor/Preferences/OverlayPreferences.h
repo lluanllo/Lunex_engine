@@ -20,6 +20,7 @@ namespace Lunex {
 		float GizmoLineWidth = 1.5f;   // frustums, lights
 		bool ShowColliders2D = false;  // F3 toggles both
 		bool ShowColliders3D = false;
+		bool ShowNavigation = false;   // F4
 	};
 
 }

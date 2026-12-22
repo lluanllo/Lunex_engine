@@ -27,7 +27,11 @@
 #include "../Viewport/ViewportOverlayBar.h"
 #include "../Viewport/ViewportContextMenu.h"
 #include "../Viewport/ViewportModeSelector.h"
+#include "../Viewport/PoseTool.h"
+#include "../Viewport/PoseTimelineBar.h"
 #include "../Viewport/TerrainSculptTool.h"
+#include "../Viewport/WeightPaintTool.h"
+#include "../Viewport/ArmatureEditTool.h"
 #include "../Viewport/SculptTextureBar.h"
 
 #include <glm/glm.hpp>
@@ -64,6 +68,8 @@ namespace Lunex {
 		bool IsViewportHovered() const { return m_ViewportHovered; }
 		glm::vec2 GetViewportSize() const { return m_ViewportSize; }
 		const glm::vec2* GetViewportBounds() const { return m_ViewportBounds; }
+		// Bottom of the mode selector and its settings rows (screen y): tool bars go below it
+		float GetModeHeaderBottom() const { return m_ModeSelector.GetBottom(); }
 		// A tool owns the mouse (G / R / S, gizmo drag, box drag)
 		bool IsTransforming() const;
 		// The mouse is over something drawn on top of the image (a click there is not a pick)
@@ -117,9 +123,13 @@ namespace Lunex {
 		GameUIOverlay m_GameUI;
 		ViewportOverlayBar m_OverlayBar;
 		ViewportContextMenu m_ContextMenu;
-		ViewportModeSelector m_ModeSelector;   // Object / Sculpt mode
+		ViewportModeSelector m_ModeSelector;   // Object / Sculpt / Pose mode
+		PoseTool m_PoseTool;                   // Pose mode: bones, selection, gizmo, G / R / S, keys
+		PoseTimelineBar m_PoseBar;             // Pose mode: the timeline at the bottom
 		SculptTextureBar m_SculptTexture;      // Sculpt mode: the brush texture, at the bottom
 		TerrainSculptTool m_Sculpt;
+		WeightPaintTool m_WeightPaint;          // Weight Paint mode: the brush and the bones
+		ArmatureEditTool m_ArmatureEdit;        // Edit Armature mode: joints dragged
 
 		// This frame
 		ViewportProjection m_Projection;

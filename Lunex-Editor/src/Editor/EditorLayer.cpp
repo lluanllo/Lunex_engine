@@ -1,6 +1,8 @@
 ﻿#include "EditorLayer.h"
 
+#include "Editor/WeightPaint/WeightPaintSession.h"
 #include "Editor/Commands/EditorActions.h"
+#include "Plugins/PluginManager.h"
 #include "Editor/Commands/EditorConsoleCommands.h"
 #include "Editor/Undo/UndoDocuments.h"
 #include "Editor/Undo/UndoHistory.h"
@@ -88,6 +90,8 @@ namespace Lunex {
 		OutlineRenderer::Get().Initialize(kInitialViewportWidth, kInitialViewportHeight);
 		Renderer2D::SetLineWidth(4.0f);
 
+		// Plugins of the projects opened here get the editor's menus and frames
+		Plugins::SetEditor(true);
 		// An empty in-memory project always exists until the launcher opens one
 		ProjectManager::New();
 		ConnectSessions();
@@ -142,6 +146,7 @@ namespace Lunex {
 	void EditorLayer::ConnectSessions() {
 		m_Scenes.OnContextChanged = [this](const Ref<Scene>& scene) { SetSceneContext(scene); };
 		m_Scenes.OnModeChanged = [this](SceneMode mode) { if (mode == SceneMode::Edit) m_MouseReleased = false; };
+		m_Scenes.BeforeUse = [this] { m_SequencerPanel.EndFrame(); };
 		m_Scenes.OnSaved = [this] { m_ThumbnailCapture.RequestIn(2); };   // refresh the launcher thumbnail
 		m_Projects.OnLoaded = [this](const Ref<Project>& project) { OnProjectLoaded(project); };
 		m_Projects.OnMessage = [this](const std::string& message, bool error) {
@@ -190,8 +195,8 @@ namespace Lunex {
 		m_MenuBarPanel.SetOnExitCallback([] { Application::Get().Close(); });
 
 		// Edit
-		m_MenuBarPanel.OnUndo = [] { UndoHistory::Get().Undo(); };
-		m_MenuBarPanel.OnRedo = [] { UndoHistory::Get().Redo(); };
+		m_MenuBarPanel.OnUndo = [this] { m_SequencerPanel.EndFrame(); UndoHistory::Get().Undo(); };
+		m_MenuBarPanel.OnRedo = [this] { m_SequencerPanel.EndFrame(); UndoHistory::Get().Redo(); };
 		m_MenuBarPanel.CanUndo = [this] { return m_Scenes.IsEditing() && UndoHistory::Get().CanUndo(); };
 		m_MenuBarPanel.CanRedo = [this] { return m_Scenes.IsEditing() && UndoHistory::Get().CanRedo(); };
 		m_MenuBarPanel.OnOpenHistory = [this] { m_ShowHistory = true; };
@@ -202,6 +207,12 @@ namespace Lunex {
 		m_MenuBarPanel.SetOnOpenAnimationEditorCallback([this] { m_AnimationEditorPanel.Toggle(); });
 		m_MenuBarPanel.SetOnOpenOutlinePreferencesCallback([this] { m_OutlinePreferencesPanel.Toggle(); });
 		m_MenuBarPanel.OnOpenAudio = [this] { m_AudioMixerPanel.Toggle(); };
+		m_MenuBarPanel.OnOpenUIEditor = [this] { m_UIEditorPanel.Toggle(); };
+		m_MenuBarPanel.OnOpenSequencer = [this] { m_SequencerPanel.Toggle(); };
+		m_MenuBarPanel.OnOpenPlugins = [this] { m_PluginManagerPanel.Toggle(); };
+		m_UIEditorPanel.GameImage = [this]() -> uint64_t {
+			return RHI::GetCurrentAPI() == RHI::GraphicsAPI::Vulkan ? VulkanSceneRenderer::Get().GetOutputTextureID() : m_Framebuffer->GetColorAttachmentRendererID();
+		};
 
 		// Build: the project into a game (what is open is saved first: the export reads the files)
 		m_MenuBarPanel.OnCompileProject = [this] { m_CompileProject.Open(); };
@@ -273,6 +284,29 @@ namespace Lunex {
 		connect(m_Soak);
 		// OpenGL: the benchmark draws through the editor camera, so Play is simulated, and it takes the finished image
 		m_Benchmark.OnSimulate = [this] { m_Scenes.Simulate(); };
+
+		// UI tests: clicks, keys and pictures of the editor (LUNEX_UITEST)
+		if (m_UiTest.Load()) {
+			m_UiTest.IsReady = [] { return Project::GetActive() && !Project::GetActiveAssetDirectory().empty(); };
+			m_UiTest.OnOpenScene = [this](const std::filesystem::path& path) { m_Scenes.Open(Project::GetActiveAssetDirectory() / path); };
+			m_UiTest.OnPlay = [this] { m_Scenes.Play(); };
+			m_UiTest.OnSimulate = [this] { m_Scenes.Simulate(); };
+			m_UiTest.OnStop = [this] { m_Scenes.Stop(); };
+			m_UiTest.OnPause = [this] { m_Scenes.TogglePause(); };
+			m_UiTest.OnFinished = [] { Application::Get().Close(); };
+			m_UiTest.OnSelect = [this](const std::string& name) {
+				Ref<Scene> scene = m_Scenes.Active();
+				if (!scene) return false;
+				for (auto handle : scene->GetAllEntitiesWith<TagComponent>()) {
+					Entity entity{ handle, scene.get() };
+					if (entity.GetComponent<TagComponent>().Tag != name) continue;
+					m_Selection.Clear();
+					m_Selection.Select(entity);
+					return true;
+				}
+				return false;
+			};
+		}
 		m_Benchmark.OnCaptureView = [this](const std::filesystem::path& path) {
 			if (auto* fb = m_Framebuffer->GetRHIFramebuffer())
 				if (Ref<RHI::RHITexture2D> color = fb->GetColorAttachment(0)) RenderBenchmark::WriteImage(path, *color);
@@ -328,6 +362,9 @@ namespace Lunex {
 			m_EditorCamera.SetAllowFlyCamera(m_ViewportPanel.IsViewportHovered() && !m_ViewportPanel.IsTransforming());
 			m_EditorCamera.OnUpdate(ts);
 		}
+		// The sequence at the playhead, and the view through its cameras (taken out again in EndFrame)
+		m_SequencerPanel.OnUpdate(m_Scenes.Active(), m_Scenes.IsEditing(), ts.GetSeconds(), m_EditorCamera);
+		Plugins::EditorUpdate(ts.GetSeconds());
 		UpdateCameraLock();
 		ShowOverlays(*m_Scenes.Active(), m_ViewportPanel.GetSettings().ShowOverlays && !m_Scenes.IsPlaying());
 		if (!IsVulkan()) {   // OpenGL draws through the editor camera
@@ -414,6 +451,7 @@ namespace Lunex {
 		const OverlayPreferences& preferences = m_OutlinePreferencesPanel.GetPreferences();
 		settings.Colliders2D = preferences.ShowColliders2D;
 		settings.Colliders3D = preferences.ShowColliders3D;
+		settings.Navigation = preferences.ShowNavigation;
 		settings.Collider2DColor = preferences.Collider2DColor;
 		settings.Collider3DColor = preferences.Collider3DColor;
 		settings.OutlineColor = preferences.OutlineColor;
@@ -462,10 +500,14 @@ namespace Lunex {
 			// Floating over the viewport: the pivot / orientation buttons, or the brushes in Sculpt mode
 			if (SculptSession::Get().IsSculpting())
 				m_SculptToolbar.OnImGuiRender(SculptSession::Get(), m_ViewportPanel.GetViewportBounds()[0], m_ViewportSize, m_Scenes.IsEditing());
+			else if (SculptSession::Get().IsWeightPainting())
+				m_WeightPaintToolbar.OnImGuiRender(WeightPaintSession::Get(), m_ViewportPanel.GetViewportBounds()[0], m_ViewportSize,
+					m_ViewportPanel.GetModeHeaderBottom(), m_Scenes.IsEditing());
 			else m_GizmoSettingsPanel.OnImGuiRender(m_ViewportPanel.GetViewportBounds()[0], m_ViewportSize,
-				m_Scenes.IsEditing() && m_Scenes.Active());
+				m_Scenes.IsEditing() && m_Scenes.Active(), SculptSession::Get().IsPosing() ? 96.0f : 60.0f);
 		}
 
+		m_SequencerPanel.EndFrame();
 		UndoShortcuts::Update(m_Scenes, m_ViewportPanel.IsTransforming(), &m_ShowHistory);
 		m_Dockspace.End();
 
@@ -482,9 +524,18 @@ namespace Lunex {
 		m_BlueprintEditorPanel.OnImGuiRender();
 		m_GeometryNodesPanel.SetContext(m_Scenes.Active());
 		m_GeometryNodesPanel.OnImGuiRender();
+		m_AnimGraphPanel.SetContext(m_Scenes.Active());
+		m_AnimGraphPanel.OnImGuiRender();
+		m_BehaviorTreePanel.SetContext(m_Scenes.Active());
+		m_BehaviorTreePanel.OnImGuiRender();
+		m_SequencerPanel.OnImGuiRender();
+		m_PluginManagerPanel.OnImGuiRender();
 		m_AudioMixerPanel.OnImGuiRender();
+		m_UIEditorPanel.SetContext(m_Scenes.Active(), m_Scenes.IsEditing());
+		m_UIEditorPanel.OnImGuiRender();
 		m_CompileProject.OnImGuiRender();
 		m_AudioEditorPanel.OnImGuiRender();
+		m_MusicEditorPanel.OnImGuiRender();
 
 		// The animation editor follows the selection (only rigged entities retarget it)
 		Entity selected = m_Selection.GetActive();
@@ -567,7 +618,7 @@ namespace Lunex {
 
 		// Click selection, unless a viewport tool, an overlay or the game interface takes the click
 		// (in Sculpt mode the left button sculpts)
-		if (e.GetMouseButton() == Mouse::ButtonLeft && m_ViewportPanel.IsViewportHovered() && !SculptSession::Get().IsSculpting() &&
+		if (e.GetMouseButton() == Mouse::ButtonLeft && m_ViewportPanel.IsViewportHovered() && SculptSession::Get().GetMode() == InteractionMode::Object &&
 			!m_ViewportPanel.IsTransforming() && !m_ViewportPanel.IsOverUI() &&
 			!(m_Scenes.IsPlaying() && UISystem::IsPointerOverUI()))
 		{

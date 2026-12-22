@@ -117,14 +117,15 @@ namespace Lunex::VulkanScene {
 		for (auto e : meshView) {
 			Entity entity{ e, &scene };
 			auto& mc = entity.GetComponent<MeshComponent>();
-			if (!mc.MeshModel) continue;
+			if (!mc.MeshModel || scene.IsHidden(e)) continue;
 			const glm::mat4 world = scene.GetWorldTransform(entity);
 			int boneOffset = 0;
 			uint32_t boneCount = 0;
 			bool hasBones = false;
 			if (AnimatorComponent* animator = entity.HasComponent<AnimatorComponent>() ? &entity.GetComponent<AnimatorComponent>() : nullptr; animator && !animator->BoneMatrices.empty()) {
 				boneOffset = static_cast<int>(m_Data.Bones.size());
-				m_Data.Bones.insert(m_Data.Bones.end(), animator->BoneMatrices.begin(), animator->BoneMatrices.end());
+				const auto& palette = animator->SkinPalette();
+				m_Data.Bones.insert(m_Data.Bones.end(), palette.begin(), palette.end());
 				boneCount = static_cast<uint32_t>(animator->BoneMatrices.size());
 				hasBones = true;
 			}
@@ -156,6 +157,7 @@ namespace Lunex::VulkanScene {
 				d.Entity = static_cast<int>(e);
 				d.Skinned = hasBones && mesh->IsSkinned() && g->Bones.Handle;
 				d.BoneOffset = boneOffset;
+				d.BoneCount = d.Skinned ? boneCount : 0;
 				glm::vec3 mn, mx;
 				Mesh::TransformAABB(world, mesh->GetAABBMin(), mesh->GetAABBMax(), mn, mx);
 				d.BoundsCenter = (mn + mx) * 0.5f;

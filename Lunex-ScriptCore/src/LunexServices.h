@@ -14,8 +14,10 @@
  * at their end.
  */
 
+#include <algorithm>
 #include <cstdint>
 #include <string>
+#include <vector>
 
 namespace Lunex {
 
@@ -40,6 +42,138 @@ namespace Lunex {
 		// 3D physics bodies along a segment. Fills what is not null; false when nothing is hit
 		bool  (*Raycast)(const float* from, const float* direction, float distance,
 			void** hitEntity, float* hitPoint, float* hitNormal, float* hitDistance);
+		void  (*SetVisible)(void* entity, bool visible);                        // and its children
+		bool  (*IsVisible)(void* entity);
+	};
+
+	// "Lunex.Gameplay": physics queries, collision layers, gameplay tags, events, interaction, debug drawing
+	struct GameplayQuery {
+		int Mode;                   // 0 the first thing on the way, 1 everything on the way, 2 what is inside
+		int Shape;                  // 0 ray, 1 sphere (radius in Size[0]), 2 box (half sides), 3 capsule (radius, height)
+		float Size[3], Rotation[3]; // degrees
+		float From[3], Direction[3];
+		float Distance;
+		const char* Layers;         // "Enemy, Player"; empty: all
+		const char* Tag;
+		void* Ignore;               // with its children
+		int Triggers;
+		float Draw;                 // seconds on screen
+	};
+	struct GameplayHit { void* Entity; float Point[3], Normal[3]; float Distance; int Trigger; };
+	struct GameplayEvent {
+		int Kind;                   // 0 message, 1/2 collision enter/exit, 3/4 trigger enter/exit, 5 interact, 6/7 focus on/off
+		const char* Name;
+		const char* Text;
+		float Value[4];
+		void* Other;
+		float Point[3], Normal[3];
+	};
+	struct GameplayService {
+		uint32_t Size;
+		int   (*Query)(const GameplayQuery* query, GameplayHit* out, int max);  // how many there are
+		int   (*GetLayer)(void* entity, char* out, int outSize);
+		bool  (*SetLayer)(void* entity, const char* layer);
+		bool  (*HasTag)(void* entity, const char* tag);
+		bool  (*AddTag)(void* entity, const char* tag);
+		bool  (*RemoveTag)(void* entity, const char* tag);
+		int   (*FindTagged)(const char* tag, void** out, int max);
+		void* (*NearestTagged)(const char* tag, const float* to, float radius, void* except);
+		bool  (*NextEvent)(void* entity, uint64_t* cursor, GameplayEvent* out);
+		void  (*SendEvent)(void* target, const char* name, float value, const char* text, void* sender);
+		void  (*Broadcast)(const char* name, float value, const char* text, void* sender);
+		void* (*GetFocused)(void* interactor);
+		bool  (*Interact)(void* who, void* target);
+		void  (*SetInteractable)(void* entity, bool enabled);
+		void  (*SetPrompt)(void* entity, const char* prompt);
+		// 0 line a-b, 1 arrow a-b, 2 sphere (a, radius b[0]), 3 box (a, half b), 4 capsule (a, radius b[0], height b[1]), 5 point (a, pixels b[0])
+		void  (*Draw)(int shape, const float* a, const float* b, const float* rotation, const float* color, float seconds);
+		void  (*Label)(const float* at, const char* text, const float* color, float seconds);
+	};
+
+	// "Lunex.Behavior": BehaviorTreeComponent and its blackboard
+	struct BehaviorService {
+		uint32_t Size;
+		bool  (*Has)(void* entity);
+		// Types: 0 number, 1 vector, 2 text, 3 entity; -1: there is no such key
+		int   (*GetType)(void* entity, const char* key);
+		bool  (*IsSet)(void* entity, const char* key);
+		void  (*GetValue)(void* entity, const char* key, float* xyz);
+		int   (*GetText)(void* entity, const char* key, char* out, int outSize);
+		void* (*GetEntity)(void* entity, const char* key);
+		bool  (*SetValue)(void* entity, const char* key, int type, const float* xyz, const char* text, void* value);
+		void  (*Clear)(void* entity, const char* key);
+		bool  (*Finish)(void* entity, bool success, const char* task);
+		void  (*Restart)(void* entity);
+		void  (*SetEnabled)(void* entity, bool enabled);
+		bool  (*IsEnabled)(void* entity);
+		bool  (*SetTree)(void* entity, const char* path);
+		int   (*GetCurrent)(void* entity, char* out, int outSize);
+	};
+
+	// "Lunex.Sequence": SequenceComponent (cinematics)
+	struct SequenceService {
+		uint32_t Size;
+		bool  (*Has)(void* entity);
+		bool  (*Play)(void* entity, bool fromStart);
+		bool  (*Pause)(void* entity);
+		bool  (*Stop)(void* entity);
+		bool  (*Skip)(void* entity);
+		bool  (*IsPlaying)(void* entity);
+		float (*GetTime)(void* entity);                                         // seconds
+		void  (*SetTime)(void* entity, float seconds);
+		float (*GetLength)(void* entity);
+		float (*GetSpeed)(void* entity);
+		void  (*SetSpeed)(void* entity, float speed);
+		bool  (*Bind)(void* entity, const char* name, void* other);             // null: the one of the sequence
+		void* (*PlayFile)(const char* path);                                    // the entity that plays it
+	};
+
+	// "Lunex.Navigation": the navigation mesh and the Nav Agents
+	struct NavigationService {
+		uint32_t Size;
+		bool  (*HasMesh)();
+		int   (*FindPath)(const float* from, const float* to, float* corners, int max, bool* complete);   // how many corners (0: no way)
+		bool  (*ClosestPoint)(const float* at, float range, float* out);
+		bool  (*RandomPoint)(const float* center, float radius, float* out);
+		bool  (*Raycast)(const float* from, const float* to, float* hit);   // true: something stops it
+		bool  (*MoveTo)(void* entity, const float* target);
+		void  (*Stop)(void* entity);
+		int   (*GetState)(void* entity);                                    // -1 no agent, 0 idle, 1 moving, 2 arrived, 3 failed, 4 on a link
+		float (*GetRemaining)(void* entity);
+		void  (*GetVelocity)(void* entity, float* out);
+		void  (*Warp)(void* entity, const float* at);
+	};
+
+	// "Lunex.Perception": what the Perception components see and hear
+	struct PerceivedInfo { void* Entity; int Seen, Heard; float Position[3]; float Age; };
+	struct PerceptionService {
+		uint32_t Size;
+		int   (*GetPerceived)(void* entity, PerceivedInfo* out, int max);   // how many there are
+		void  (*MakeNoise)(const float* at, float loudness, void* who);
+		bool  (*CanSee)(void* entity, void* target);
+		void  (*Forget)(void* entity, void* target);                        // null target: all
+	};
+
+	// "Lunex.Music": the dynamic music (.lumusic)
+	struct MusicService {
+		uint32_t Size;
+		bool  (*Play)(const char* music, float fadeIn, const char* section);
+		void  (*Stop)(float fade);
+		bool  (*GoTo)(const char* section, int sync);                       // sync -1: the transitions table
+		bool  (*Stinger)(const char* name);
+		void  (*SetVolume)(float volume);
+		bool  (*GetStatus)(char* section, char* next, int size, float* position, int* bar, int* beat, int* loops);   // false: no music
+	};
+
+	// "Lunex.Audio": what the GameServices audio functions do not tell
+	struct AudioVoiceDesc { uint64_t Voice; char Name[64]; char Clip[64]; char Bus[32]; float Time, Duration, Volume, Pitch, Distance; };
+	struct AudioService {
+		uint32_t Size;
+		int   (*GetState)(const char* group, char* out, int size);          // length of the value
+		int   (*GetSwitch)(const char* group, void* entity, char* out, int size);
+		float (*GetParameter)(const char* name, void* entity);              // the entity's, else the global one
+		int   (*GetVoices)(AudioVoiceDesc* out, int max);                   // how many are playing
+		void  (*GetBusLevel)(const char* bus, float* leftRight);           // peak of the last moments, linear
 	};
 
 	// "Lunex.Lights": LightComponent
@@ -108,6 +242,91 @@ namespace Lunex {
 		void  (*SetActive)(void* entity, bool active);                          // physics takes the skeleton / the animation takes it back
 		bool  (*Push)(void* entity, const float* point, const float* impulse);  // on the limb nearest to the point, while (or as) it turns active
 		bool  (*GetRootPosition)(void* entity, float* xyz);                     // its hips in the world, once it has bodies
+	};
+
+	// "Lunex.Animators": the Animator and its animation graph
+	struct AnimatorService {
+		uint32_t Size;
+		bool  (*Has)(void* entity);
+		void  (*SetParameter)(void* entity, const char* name, float value);   // floats, ints, bools (0/1), triggers (1 sets)
+		float (*GetParameter)(void* entity, const char* name);
+		int   (*GetState)(void* entity, int layer, char* out, int outSize);   // full length, -1: no graph
+		bool  (*InTransition)(void* entity, int layer);
+		bool  (*HasEvent)(void* entity, const char* name);                    // a notify fired this frame
+		float (*GetStateTime)(void* entity, int layer);                        // seconds in the current state
+		// Node graphs: machines by name, vectors, montages, curves, root motion
+		int   (*GetMachineState)(void* entity, const char* machine, char* out, int outSize);
+		void  (*SetVector)(void* entity, const char* name, const float* xyz);
+		bool  (*PlayMontage)(void* entity, const char* clip, const char* slot, float rate, float blendIn, float blendOut, float start, bool loop);
+		void  (*StopMontage)(void* entity, const char* slot, float blendOut);   // slot "" = all; blendOut < 0: its own
+		bool  (*IsMontagePlaying)(void* entity, const char* slot);
+		float (*GetCurve)(void* entity, const char* name);
+		bool  (*GetRootMotion)(void* entity, float* xyz, float* yaw);          // this frame, world space
+		bool  (*GetBoneMatrix)(void* entity, const char* bone, float* out16);  // world, column major, of the last pose
+		// Montages with sections ("Start@0; Loop@0.8>Loop; End@2.1>")
+		bool  (*PlayMontageSections)(void* entity, const char* clip, const char* sections, const char* startSection, const char* slot,
+			float rate, float blendIn, float blendOut);
+		bool  (*JumpToSection)(void* entity, const char* section, const char* slot);
+		bool  (*SetNextSection)(void* entity, const char* section, const char* next, const char* slot);
+		int   (*GetSection)(void* entity, const char* slot, char* out, int outSize);
+	};
+
+	// "Lunex.Rigs": the Rig component (custom properties drive its drivers and constraints)
+	struct RigService {
+		uint32_t Size;
+		bool  (*Has)(void* entity);
+		void  (*SetProperty)(void* entity, const char* name, const char* bone, float value);   // bone "" = of the object
+		float (*GetProperty)(void* entity, const char* name, const char* bone);
+		bool  (*GetBoneMatrix)(void* entity, const char* bone, float* out16);                   // world, column major, after the rig ran
+		void  (*SetFrameRate)(void* entity, float fps);
+		void  (*SetEnabled)(void* entity, bool enabled);
+	};
+
+	// "Lunex.ShapeKeys": shape keys of the entity's model (Blender's key_blocks)
+	struct ShapeKeyService {
+		uint32_t Size;
+		bool  (*Has)(void* entity);
+		bool  (*Set)(void* entity, const char* key, float value);   // false: no key with that name
+		float (*Get)(void* entity, const char* key);
+		int   (*Count)(void* entity);
+		int   (*GetName)(void* entity, int index, char* out, int outSize);
+		void  (*SetMute)(void* entity, const char* key, bool mute);
+	};
+
+	// "Lunex.Interface": variables, animation, focus and translations of the in-game interface (the
+	// basic functions are in GameServices). Elements are found by the name of their entity
+	struct InterfaceService {
+		uint32_t Size;
+		void   (*SetNumber)(const char* name, double value);
+		void   (*SetText)(const char* name, const char* text);
+		double (*GetNumber)(const char* name, double fallback);
+		int    (*GetText)(const char* name, char* out, int outSize);
+		bool   (*Animate)(const char* element, const char* property, float to, float seconds, const char* ease, float delay, int loops, bool pingPong);
+		void   (*StopAnimations)(const char* element, const char* property);
+		bool   (*IsAnimating)(const char* element);
+		void   (*Focus)(const char* element);
+		int    (*GetFocused)(char* out, int outSize);
+		bool   (*IsTyping)();
+		bool   (*WasSubmitted)(const char* element);
+		bool   (*IsPressed)(const char* element);
+		int    (*GetDropped)(const char* element, char* out, int outSize);
+		int    (*GetSelected)(const char* element);
+		void   (*SetSelected)(const char* element, int option);
+		void   (*SetOptions)(const char* element, const char* options);   // one per line
+		void   (*SetImage)(const char* element, const char* path);
+		bool   (*SetLanguage)(const char* code);
+		int    (*GetLanguage)(char* out, int outSize);
+		int    (*LanguageCount)();
+		int    (*GetLanguageName)(int index, char* out, int outSize);
+		int    (*Translate)(const char* key, char* out, int outSize);
+	};
+
+	// "Lunex.Gamepad": pads with the layout of an Xbox one. Pad -1: the first one connected
+	struct GamepadService {
+		uint32_t Size;
+		bool  (*IsConnected)(int pad);
+		bool  (*IsDown)(int button, int pad);
+		float (*GetAxis)(int axis, int pad);
 	};
 
 	struct FogValues {
@@ -182,6 +401,9 @@ namespace Lunex {
 		int GetChildCount(void* entity) const           { return m_T ? m_T->GetChildCount(entity) : 0; }
 		void* GetChild(void* entity, int index) const   { return m_T ? m_T->GetChild(entity, index) : nullptr; }
 		void* Duplicate(void* entity)                   { return m_T ? m_T->Duplicate(entity) : nullptr; }
+		// Not drawn, with its children; its physics and scripts go on
+		void SetVisible(void* entity, bool visible)     { if (m_T) m_T->SetVisible(entity, visible); }
+		bool IsVisible(void* entity) const              { return m_T && m_T->IsVisible(entity); }
 		Vec3 GetWorldPosition(void* entity) const       { float p[3] = { 0, 0, 0 }; if (m_T) m_T->GetWorldPosition(entity, p); return Vec3(p[0], p[1], p[2]); }
 		bool Raycast(const Vec3& from, const Vec3& direction, float distance, Hit& hit) const {
 			if (!m_T) return false;
@@ -196,6 +418,352 @@ namespace Lunex {
 
 	private:
 		const SceneService* m_T;
+	};
+
+	// What is around, in the 3D physics world:
+	//     PhysicsAPI::Hit hit;
+	//     if (physics.Raycast(eyes, forward, 50.0f, hit)) ...                              // never this entity itself
+	//     PhysicsAPI::Filter enemies; enemies.Layers = "Enemy"; enemies.Draw = 1.0f;       // (seen for a second)
+	//     for (auto& hit : physics.OverlapSphere(transform.GetPosition(), 5.0f, enemies)) SendEvent(hit.Entity, "Damage", 10.0f);
+	class PhysicsAPI {
+	public:
+		struct Hit { void* Entity = nullptr; Vec3 Point, Normal; float Distance = 0.0f; bool Trigger = false; };
+		struct Filter {
+			std::string Layers;          // collision layers, separated by commas; empty: all
+			std::string Tag;             // gameplay tags, separated by commas; empty: any entity
+			void* Ignore = nullptr;      // with its children; null: the entity of the script
+			bool IgnoreNone = false;
+			bool Triggers = false;
+			float Draw = 0.0f;           // seconds that the query stays on screen
+		};
+
+		PhysicsAPI(const GameplayService* table = nullptr, void* self = nullptr) : m_T(table), m_Self(self) {}
+
+		bool Raycast(const Vec3& from, const Vec3& direction, float distance, Hit& hit) const { return Raycast(from, direction, distance, hit, Filter()); }
+		bool Raycast(const Vec3& from, const Vec3& direction, float distance, Hit& hit, const Filter& filter) const { return First(0, Vec3(0, 0, 0), from, direction, distance, Vec3(0, 0, 0), hit, filter); }
+		bool SphereCast(const Vec3& from, float radius, const Vec3& direction, float distance, Hit& hit) const { return SphereCast(from, radius, direction, distance, hit, Filter()); }
+		bool SphereCast(const Vec3& from, float radius, const Vec3& direction, float distance, Hit& hit, const Filter& filter) const { return First(1, Vec3(radius, 0, 0), from, direction, distance, Vec3(0, 0, 0), hit, filter); }
+		// (half: half of each side; rotation in degrees)
+		bool BoxCast(const Vec3& from, const Vec3& half, const Vec3& rotation, const Vec3& direction, float distance, Hit& hit) const { return BoxCast(from, half, rotation, direction, distance, hit, Filter()); }
+		bool BoxCast(const Vec3& from, const Vec3& half, const Vec3& rotation, const Vec3& direction, float distance, Hit& hit, const Filter& filter) const { return First(2, half, from, direction, distance, rotation, hit, filter); }
+		bool CapsuleCast(const Vec3& from, float radius, float height, const Vec3& direction, float distance, Hit& hit) const { return CapsuleCast(from, radius, height, direction, distance, hit, Filter()); }
+		bool CapsuleCast(const Vec3& from, float radius, float height, const Vec3& direction, float distance, Hit& hit, const Filter& filter) const { return First(3, Vec3(radius, height, 0), from, direction, distance, Vec3(0, 0, 0), hit, filter); }
+
+		// Everything on the way, the closest first (each entity once)
+		std::vector<Hit> RaycastAll(const Vec3& from, const Vec3& direction, float distance) const { return RaycastAll(from, direction, distance, Filter()); }
+		std::vector<Hit> RaycastAll(const Vec3& from, const Vec3& direction, float distance, const Filter& filter) const { return Ask(1, 0, Vec3(0, 0, 0), from, direction, distance, Vec3(0, 0, 0), filter); }
+		std::vector<Hit> SphereCastAll(const Vec3& from, float radius, const Vec3& direction, float distance) const { return SphereCastAll(from, radius, direction, distance, Filter()); }
+		std::vector<Hit> SphereCastAll(const Vec3& from, float radius, const Vec3& direction, float distance, const Filter& filter) const { return Ask(1, 1, Vec3(radius, 0, 0), from, direction, distance, Vec3(0, 0, 0), filter); }
+		// What is inside
+		std::vector<Hit> OverlapSphere(const Vec3& center, float radius) const { return OverlapSphere(center, radius, Filter()); }
+		std::vector<Hit> OverlapSphere(const Vec3& center, float radius, const Filter& filter) const { return Ask(2, 1, Vec3(radius, 0, 0), center, Vec3(0, 1, 0), 0.0f, Vec3(0, 0, 0), filter); }
+		std::vector<Hit> OverlapBox(const Vec3& center, const Vec3& half, const Vec3& rotation = Vec3(0, 0, 0)) const { return OverlapBox(center, half, rotation, Filter()); }
+		std::vector<Hit> OverlapBox(const Vec3& center, const Vec3& half, const Vec3& rotation, const Filter& filter) const { return Ask(2, 2, half, center, Vec3(0, 1, 0), 0.0f, rotation, filter); }
+		std::vector<Hit> OverlapCapsule(const Vec3& center, float radius, float height) const { return OverlapCapsule(center, radius, height, Filter()); }
+		std::vector<Hit> OverlapCapsule(const Vec3& center, float radius, float height, const Filter& filter) const { return Ask(2, 3, Vec3(radius, height, 0), center, Vec3(0, 1, 0), 0.0f, Vec3(0, 0, 0), filter); }
+
+		// The collision layer of a body or a character (null: this entity). Names: Project Settings > Physics
+		std::string GetLayer(void* entity = nullptr) const { return m_T ? ServiceText::Read([&](char* b, int n) { return m_T->GetLayer(entity ? entity : m_Self, b, n); }) : std::string(); }
+		bool SetLayer(const std::string& layer, void* entity = nullptr) { return m_T && m_T->SetLayer(entity ? entity : m_Self, layer.c_str()); }
+
+	private:
+		std::vector<Hit> Ask(int mode, int shape, const Vec3& size, const Vec3& from, const Vec3& d, float distance, const Vec3& r, const Filter& f) const {
+			if (!m_T) return {};
+			const GameplayQuery q = { mode, shape, { size.x, size.y, size.z }, { r.x, r.y, r.z }, { from.x, from.y, from.z }, { d.x, d.y, d.z }, distance,
+				f.Layers.c_str(), f.Tag.c_str(), f.IgnoreNone ? nullptr : f.Ignore ? f.Ignore : m_Self, f.Triggers ? 1 : 0, f.Draw };
+			std::vector<GameplayHit> raw(mode == 0 ? 1 : 64);
+			int count = m_T->Query(&q, raw.data(), static_cast<int>(raw.size()));
+			if (count > static_cast<int>(raw.size())) { raw.resize(static_cast<size_t>(count)); count = m_T->Query(&q, raw.data(), count); }
+			std::vector<Hit> hits;
+			for (int i = 0; i < count && i < static_cast<int>(raw.size()); i++) {
+				const GameplayHit& h = raw[static_cast<size_t>(i)];
+				hits.push_back({ h.Entity, Vec3(h.Point[0], h.Point[1], h.Point[2]), Vec3(h.Normal[0], h.Normal[1], h.Normal[2]), h.Distance, h.Trigger != 0 });
+			}
+			return hits;
+		}
+		bool First(int shape, const Vec3& size, const Vec3& from, const Vec3& d, float distance, const Vec3& r, Hit& hit, const Filter& f) const {
+			const auto hits = Ask(0, shape, size, from, d, distance, r, f);
+			if (hits.empty()) return false;
+			hit = hits[0];
+			return true;
+		}
+		const GameplayService* m_T;
+		void* m_Self;
+	};
+
+	// Labels with levels: an entity with "Enemy.Flying" has "Enemy" too. Null entity: the one of the script
+	//     if (tags.Has("Enemy", other)) ...      for (void* e : tags.FindAll("Pickup")) ...
+	class TagsAPI {
+	public:
+		TagsAPI(const GameplayService* table = nullptr, void* self = nullptr) : m_T(table), m_Self(self) {}
+
+		bool Has(const std::string& tag, void* entity = nullptr) const { return m_T && m_T->HasTag(entity ? entity : m_Self, tag.c_str()); }
+		bool Add(const std::string& tag, void* entity = nullptr)       { return m_T && m_T->AddTag(entity ? entity : m_Self, tag.c_str()); }
+		bool Remove(const std::string& tag, void* entity = nullptr)    { return m_T && m_T->RemoveTag(entity ? entity : m_Self, tag.c_str()); }
+		int Count(const std::string& tag) const                        { return m_T ? m_T->FindTagged(tag.c_str(), nullptr, 0) : 0; }
+		std::vector<void*> FindAll(const std::string& tag) const {
+			std::vector<void*> found(static_cast<size_t>(Count(tag)));
+			if (!found.empty()) m_T->FindTagged(tag.c_str(), found.data(), static_cast<int>(found.size()));
+			return found;
+		}
+		// The closest to a point (never this entity); radius 0: however far. Null when there is none
+		void* Nearest(const std::string& tag, const Vec3& to, float radius = 0.0f) const { const float p[3] = { to.x, to.y, to.z }; return m_T ? m_T->NearestTagged(tag.c_str(), p, radius, m_Self) : nullptr; }
+
+	private:
+		const GameplayService* m_T;
+		void* m_Self;
+	};
+
+	// The Interactor and the Interactable components (null entity: the one of the script)
+	class InteractionAPI {
+	public:
+		InteractionAPI(const GameplayService* table = nullptr, void* self = nullptr) : m_T(table), m_Self(self) {}
+
+		void* GetFocused(void* interactor = nullptr) const      { return m_T ? m_T->GetFocused(interactor ? interactor : m_Self) : nullptr; }
+		// Uses it now, whatever the distance
+		bool Use(void* target, void* who = nullptr)             { return m_T && m_T->Interact(who ? who : m_Self, target); }
+		void SetEnabled(bool enabled, void* entity = nullptr)   { if (m_T) m_T->SetInteractable(entity ? entity : m_Self, enabled); }
+		void SetPrompt(const std::string& prompt, void* entity = nullptr) { if (m_T) m_T->SetPrompt(entity ? entity : m_Self, prompt.c_str()); }
+
+	private:
+		const GameplayService* m_T;
+		void* m_Self;
+	};
+
+	// The behavior tree of an entity and what it knows (null entity: the one of the script)
+	//     behavior.SetEntity("Target", player);  behavior.SetBool("Alert", true);
+	//     void OnBehaviorTask(const std::string& task) override { if (task == "Attack") { Swing(); behavior.Finish(); } }
+	class BehaviorAPI {
+	public:
+		BehaviorAPI(const BehaviorService* table = nullptr, void* self = nullptr) : m_T(table), m_Self(self) {}
+
+		bool Exists(void* entity = nullptr) const                                       { return m_T && m_T->Has(Who(entity)); }
+
+		// ---- Blackboard (Set returns false when the key is of another kind)
+		bool IsSet(const std::string& key, void* entity = nullptr) const                { return m_T && m_T->IsSet(Who(entity), key.c_str()); }
+		float GetFloat(const std::string& key, void* entity = nullptr) const            { return GetVector(key, entity).x; }
+		int GetInt(const std::string& key, void* entity = nullptr) const                { return static_cast<int>(GetFloat(key, entity)); }
+		bool GetBool(const std::string& key, void* entity = nullptr) const              { return GetFloat(key, entity) != 0.0f; }
+		Vec3 GetVector(const std::string& key, void* entity = nullptr) const            { float v[3] = { 0, 0, 0 }; if (m_T) m_T->GetValue(Who(entity), key.c_str(), v); return Vec3(v[0], v[1], v[2]); }
+		std::string GetString(const std::string& key, void* entity = nullptr) const     { return m_T ? ServiceText::Read([&](char* b, int n) { return m_T->GetText(Who(entity), key.c_str(), b, n); }) : std::string(); }
+		void* GetEntity(const std::string& key, void* entity = nullptr) const           { return m_T ? m_T->GetEntity(Who(entity), key.c_str()) : nullptr; }
+		bool SetFloat(const std::string& key, float value, void* entity = nullptr)      { const float v[3] = { value, 0, 0 }; return Set(key, 0, v, "", nullptr, entity); }
+		bool SetInt(const std::string& key, int value, void* entity = nullptr)          { return SetFloat(key, static_cast<float>(value), entity); }
+		bool SetBool(const std::string& key, bool value, void* entity = nullptr)        { return SetFloat(key, value ? 1.0f : 0.0f, entity); }
+		bool SetVector(const std::string& key, const Vec3& value, void* entity = nullptr) { const float v[3] = { value.x, value.y, value.z }; return Set(key, 1, v, "", nullptr, entity); }
+		bool SetString(const std::string& key, const std::string& value, void* entity = nullptr) { const float v[3] = { 0, 0, 0 }; return Set(key, 2, v, value.c_str(), nullptr, entity); }
+		bool SetEntity(const std::string& key, void* value, void* entity = nullptr)     { const float v[3] = { 0, 0, 0 }; return Set(key, 3, v, "", value, entity); }
+		void Clear(const std::string& key, void* entity = nullptr)                      { if (m_T) m_T->Clear(Who(entity), key.c_str()); }
+
+		// ---- The tree
+		// Ends a Script Task (empty: the ones that are running)
+		bool Finish(bool success = true, const std::string& task = "")                  { return m_T && m_T->Finish(m_Self, success, task.c_str()); }
+		void Restart(void* entity = nullptr)                                            { if (m_T) m_T->Restart(Who(entity)); }
+		void SetEnabled(bool enabled, void* entity = nullptr)                           { if (m_T) m_T->SetEnabled(Who(entity), enabled); }
+		bool IsEnabled(void* entity = nullptr) const                                    { return m_T && m_T->IsEnabled(Who(entity)); }
+		// Another .lubehavior; it starts with the next frame
+		bool SetTree(const std::string& path, void* entity = nullptr)                   { return m_T && m_T->SetTree(Who(entity), path.c_str()); }
+		// The tasks that are running ("Move To")
+		std::string GetCurrent(void* entity = nullptr) const                            { return m_T ? ServiceText::Read([&](char* b, int n) { return m_T->GetCurrent(Who(entity), b, n); }) : std::string(); }
+
+	private:
+		void* Who(void* entity) const { return entity ? entity : m_Self; }
+		bool Set(const std::string& key, int type, const float* v, const char* text, void* value, void* entity) { return m_T && m_T->SetValue(Who(entity), key.c_str(), type, v, text, value); }
+		const BehaviorService* m_T;
+		void* m_Self;
+	};
+
+	// Cinematics (null entity: the one of the script)
+	//     sequence.Play(director);  sequence.Bind("Hero", player, director);
+	//     void OnSequenceFinished(const std::string& name, void* who) override { if (name == "Intro") StartGame(); }
+	class SequenceAPI {
+	public:
+		SequenceAPI(const SequenceService* table = nullptr, void* self = nullptr) : m_T(table), m_Self(self) {}
+
+		bool Exists(void* entity = nullptr) const                   { return m_T && m_T->Has(Who(entity)); }
+		bool Play(void* entity = nullptr, bool fromStart = true)    { return m_T && m_T->Play(Who(entity), fromStart); }
+		bool Resume(void* entity = nullptr)                         { return Play(entity, false); }
+		bool Pause(void* entity = nullptr)                          { return m_T && m_T->Pause(Who(entity)); }
+		bool Stop(void* entity = nullptr)                           { return m_T && m_T->Stop(Who(entity)); }       // without OnSequenceFinished
+		bool Skip(void* entity = nullptr)                           { return m_T && m_T->Skip(Who(entity)); }       // to its end
+		bool IsPlaying(void* entity = nullptr) const                { return m_T && m_T->IsPlaying(Who(entity)); }
+		float GetTime(void* entity = nullptr) const                 { return m_T ? m_T->GetTime(Who(entity)) : 0.0f; }
+		void SetTime(float seconds, void* entity = nullptr)         { if (m_T) m_T->SetTime(Who(entity), seconds); }
+		float GetLength(void* entity = nullptr) const               { return m_T ? m_T->GetLength(Who(entity)) : 0.0f; }
+		float GetSpeed(void* entity = nullptr) const                { return m_T ? m_T->GetSpeed(Who(entity)) : 1.0f; }
+		void SetSpeed(float speed, void* entity = nullptr)          { if (m_T) m_T->SetSpeed(Who(entity), speed); }
+		// Another entity takes the part of `name` (null: the one of the sequence again)
+		bool Bind(const std::string& name, void* other, void* entity = nullptr) { return m_T && m_T->Bind(Who(entity), name.c_str(), other); }
+		// A file, once ("Cinematics/Intro.lusequence"). Returns the entity that plays it
+		void* PlayFile(const std::string& path)                     { return m_T ? m_T->PlayFile(path.c_str()) : nullptr; }
+
+	private:
+		void* Who(void* entity) const { return entity ? entity : m_Self; }
+		const SequenceService* m_T;
+		void* m_Self;
+	};
+
+	// Navigation (null entity: the one of the script)
+	//     nav.MoveTo(Vec3(4, 0, 8));  if (nav.HasArrived()) ...;  auto way = nav.FindPath(from, to);
+	class NavigationAPI {
+	public:
+		enum class State { NoAgent = -1, Idle = 0, Moving, Arrived, Failed, OnLink };
+		NavigationAPI(const NavigationService* table = nullptr, void* self = nullptr) : m_T(table), m_Self(self) {}
+
+		bool HasMesh() const                                        { return m_T && m_T->HasMesh(); }
+		// The corners of the way (empty: there is none). `complete` false: it only gets as close as it can
+		std::vector<Vec3> FindPath(const Vec3& from, const Vec3& to, bool* complete = nullptr) const {
+			std::vector<Vec3> out;
+			if (!m_T) return out;
+			float corners[256 * 3];
+			const float a[3] = { from.x, from.y, from.z }, b[3] = { to.x, to.y, to.z };
+			bool whole = false;
+			const int n = m_T->FindPath(a, b, corners, 256, &whole);
+			for (int i = 0; i < n; i++) out.emplace_back(corners[i * 3], corners[i * 3 + 1], corners[i * 3 + 2]);
+			if (complete) *complete = whole && n > 0;
+			return out;
+		}
+		bool CanReach(const Vec3& from, const Vec3& to) const       { bool complete = false; return !FindPath(from, to, &complete).empty() && complete; }
+		bool ClosestPoint(const Vec3& at, Vec3& out, float range = 2.0f) const { return Call3(out, [&](float* o) { const float p[3] = { at.x, at.y, at.z }; return m_T->ClosestPoint(p, range, o); }); }
+		bool RandomPoint(const Vec3& center, float radius, Vec3& out) const    { return Call3(out, [&](float* o) { const float p[3] = { center.x, center.y, center.z }; return m_T->RandomPoint(p, radius, o); }); }
+		// Walks a straight line on the mesh: true when something stops it (`hit` is there)
+		bool Raycast(const Vec3& from, const Vec3& to, Vec3& hit) const        { return Call3(hit, [&](float* o) { const float a[3] = { from.x, from.y, from.z }, b[3] = { to.x, to.y, to.z }; return m_T->Raycast(a, b, o); }); }
+
+		// ---- Nav Agent ----
+		bool MoveTo(const Vec3& target, void* entity = nullptr)     { const float p[3] = { target.x, target.y, target.z }; return m_T && m_T->MoveTo(Who(entity), p); }
+		void Stop(void* entity = nullptr)                           { if (m_T) m_T->Stop(Who(entity)); }
+		State GetState(void* entity = nullptr) const                { return m_T ? static_cast<State>(m_T->GetState(Who(entity))) : State::NoAgent; }
+		bool IsMoving(void* entity = nullptr) const                 { const State s = GetState(entity); return s == State::Moving || s == State::OnLink; }
+		bool HasArrived(void* entity = nullptr) const               { return GetState(entity) == State::Arrived; }
+		float GetRemaining(void* entity = nullptr) const            { return m_T ? m_T->GetRemaining(Who(entity)) : 0.0f; }
+		Vec3 GetVelocity(void* entity = nullptr) const              { float v[3] = {}; if (m_T) m_T->GetVelocity(Who(entity), v); return Vec3(v[0], v[1], v[2]); }
+		void Warp(const Vec3& at, void* entity = nullptr)           { const float p[3] = { at.x, at.y, at.z }; if (m_T) m_T->Warp(Who(entity), p); }
+
+	private:
+		template<typename F> bool Call3(Vec3& out, F&& f) const { float o[3] = {}; if (!m_T || !f(o)) return false; out = Vec3(o[0], o[1], o[2]); return true; }
+		void* Who(void* entity) const { return entity ? entity : m_Self; }
+		const NavigationService* m_T;
+		void* m_Self;
+	};
+
+	// The game's music: sections, layers that follow game parameters, stingers
+	//     music.Play("Music/Level.lumusic");   music.GoTo("Combat");   music.PlayStinger("Hit");
+	//     audio.SetParameter("Intensity", 0.8f);   // its layers follow it
+	//     audio.SetState("Mood", "Calm");          // music that follows "Mood" goes to "Calm"
+	class MusicAPI {
+	public:
+		enum class Sync { Default = -1, Immediate = 0, Beat, Bar, End };
+		MusicAPI(const MusicService* table = nullptr) : m_T(table) {}
+
+		bool Play(const std::string& music, float fadeIn = 1.0f, const std::string& section = "") { return m_T && m_T->Play(music.c_str(), fadeIn, section.c_str()); }
+		void Stop(float fade = 1.0f)                                 { if (m_T) m_T->Stop(fade); }
+		bool GoTo(const std::string& section, Sync sync = Sync::Default) { return m_T && m_T->GoTo(section.c_str(), static_cast<int>(sync)); }
+		bool PlayStinger(const std::string& name)                    { return m_T && m_T->Stinger(name.c_str()); }
+		void SetVolume(float volume)                                 { if (m_T) m_T->SetVolume(volume); }
+
+		bool IsPlaying() const                                       { return Status().Playing; }
+		std::string GetSection() const                               { return Status().Section; }
+		std::string GetNext() const                                  { return Status().Next; }   // the one it is going to
+		int GetBar() const                                           { return Status().Bar; }
+		int GetBeat() const                                          { return Status().Beat; }
+		float GetPosition() const                                    { return Status().Position; }
+		int GetLoops() const                                         { return Status().Loops; }
+
+	private:
+		struct Info { bool Playing = false; std::string Section, Next; float Position = 0.0f; int Bar = 0, Beat = 0, Loops = 0; };
+		Info Status() const {
+			Info i;
+			if (!m_T) return i;
+			char section[128] = {}, next[128] = {};
+			i.Playing = m_T->GetStatus(section, next, sizeof(section), &i.Position, &i.Bar, &i.Beat, &i.Loops);
+			i.Section = section;
+			i.Next = next;
+			return i;
+		}
+		const MusicService* m_T;
+	};
+
+	// States, switches, entity parameters and the voices that play (the audio of LunexScriptingAPI.h sets them)
+	//     if (audioInfo.GetState("Mood") == "Combat") ...
+	class AudioInfoAPI {
+	public:
+		struct Voice { uint64_t ID = 0; std::string Name, Clip, Bus; float Time = 0.0f, Duration = 0.0f, Volume = 1.0f, Pitch = 1.0f, Distance = 0.0f; };
+		AudioInfoAPI(const AudioService* table = nullptr, void* self = nullptr) : m_T(table), m_Self(self) {}
+
+		std::string GetState(const std::string& group) const        { char v[128] = {}; if (m_T) m_T->GetState(group.c_str(), v, sizeof(v)); return v; }
+		std::string GetSwitch(const std::string& group, void* entity = nullptr) const { char v[128] = {}; if (m_T) m_T->GetSwitch(group.c_str(), entity ? entity : m_Self, v, sizeof(v)); return v; }
+		float GetParameter(const std::string& name, void* entity = nullptr) const { return m_T ? m_T->GetParameter(name.c_str(), entity) : 0.0f; }
+		// What a bus of the mixer is sounding now: peak of both channels, 0..1
+		float GetBusLevel(const std::string& bus) const { float lr[2] = { 0.0f, 0.0f }; if (m_T) m_T->GetBusLevel(bus.c_str(), lr); return std::max(lr[0], lr[1]); }
+		std::vector<Voice> GetVoices() const {
+			std::vector<Voice> out;
+			if (!m_T) return out;
+			AudioVoiceDesc list[256];
+			const int n = std::min(m_T->GetVoices(list, 256), 256);
+			for (int i = 0; i < n; i++) out.push_back({ list[i].Voice, list[i].Name, list[i].Clip, list[i].Bus, list[i].Time, list[i].Duration, list[i].Volume, list[i].Pitch, list[i].Distance });
+			return out;
+		}
+
+	private:
+		const AudioService* m_T;
+		void* m_Self;
+	};
+
+	// What this entity perceives (its Perception component)
+	//     for (auto& p : perception.GetPerceived()) if (p.Seen) Chase(p.Entity);   perception.MakeNoise(position, 1.0f);
+	class PerceptionAPI {
+	public:
+		struct Perceived { void* Entity = nullptr; bool Seen = false, Heard = false; Vec3 Position; float Age = 0.0f; };
+		PerceptionAPI(const PerceptionService* table = nullptr, void* self = nullptr) : m_T(table), m_Self(self) {}
+
+		// Now or remembered, the most recent first
+		std::vector<Perceived> GetPerceived(void* entity = nullptr) const {
+			std::vector<Perceived> out;
+			if (!m_T) return out;
+			PerceivedInfo items[64];
+			const int n = m_T->GetPerceived(Who(entity), items, 64);
+			for (int i = 0; i < n && i < 64; i++)
+				out.push_back({ items[i].Entity, items[i].Seen != 0, items[i].Heard != 0, Vec3(items[i].Position[0], items[i].Position[1], items[i].Position[2]), items[i].Age });
+			return out;
+		}
+		bool Perceives(void* target, void* entity = nullptr) const  { for (const auto& p : GetPerceived(entity)) if (p.Entity == target) return true; return false; }
+		bool Sees(void* target, void* entity = nullptr) const       { for (const auto& p : GetPerceived(entity)) if (p.Entity == target) return p.Seen; return false; }
+		// Heard by those within their Hearing Range times `loudness`; `who` made it (null: this entity)
+		void MakeNoise(const Vec3& at, float loudness = 1.0f, void* who = nullptr) { const float p[3] = { at.x, at.y, at.z }; if (m_T) m_T->MakeNoise(p, loudness, Who(who)); }
+		// Right now, with its sight (range, angle, what hides)
+		bool CanSee(void* target, void* entity = nullptr) const     { return m_T && m_T->CanSee(Who(entity), target); }
+		void Forget(void* target = nullptr, void* entity = nullptr) { if (m_T) m_T->Forget(Who(entity), target); }
+
+	private:
+		void* Who(void* entity) const { return entity ? entity : m_Self; }
+		const PerceptionService* m_T;
+		void* m_Self;
+	};
+
+	// Shapes over the game to see what it is doing (not in a compiled game, unless it starts with --debug-draw)
+	//     draw.Line(a, b);  draw.Sphere(center, 2.0f, Vec3(1, 0, 0), 3.0f);  draw.Text(head, "Alert");
+	class DrawAPI {
+	public:
+		DrawAPI(const GameplayService* table = nullptr) : m_T(table) {}
+
+		void Line(const Vec3& a, const Vec3& b, const Vec3& color = Vec3(1, 0.85f, 0.2f), float seconds = 0.0f)             { Shape(0, a, b, nullptr, color, seconds); }
+		void Arrow(const Vec3& a, const Vec3& b, const Vec3& color = Vec3(1, 0.85f, 0.2f), float seconds = 0.0f)            { Shape(1, a, b, nullptr, color, seconds); }
+		void Sphere(const Vec3& center, float radius, const Vec3& color = Vec3(1, 0.85f, 0.2f), float seconds = 0.0f)       { Shape(2, center, Vec3(radius, 0, 0), nullptr, color, seconds); }
+		void Box(const Vec3& center, const Vec3& half, const Vec3& rotation = Vec3(0, 0, 0), const Vec3& color = Vec3(1, 0.85f, 0.2f), float seconds = 0.0f) { Shape(3, center, half, &rotation, color, seconds); }
+		void Capsule(const Vec3& center, float radius, float height, const Vec3& color = Vec3(1, 0.85f, 0.2f), float seconds = 0.0f) { Shape(4, center, Vec3(radius, height, 0), nullptr, color, seconds); }
+		void Point(const Vec3& at, const Vec3& color = Vec3(1, 0.85f, 0.2f), float seconds = 0.0f, float pixels = 7.0f)     { Shape(5, at, Vec3(pixels, 0, 0), nullptr, color, seconds); }
+		void Text(const Vec3& at, const std::string& text, const Vec3& color = Vec3(1, 1, 1), float seconds = 0.0f) {
+			const float p[3] = { at.x, at.y, at.z }, c[3] = { color.x, color.y, color.z };
+			if (m_T) m_T->Label(p, text.c_str(), c, seconds);
+		}
+
+	private:
+		void Shape(int shape, const Vec3& a, const Vec3& b, const Vec3* rotation, const Vec3& color, float seconds) {
+			const float pa[3] = { a.x, a.y, a.z }, pb[3] = { b.x, b.y, b.z }, c[3] = { color.x, color.y, color.z };
+			const float r[3] = { rotation ? rotation->x : 0.0f, rotation ? rotation->y : 0.0f, rotation ? rotation->z : 0.0f };
+			if (m_T) m_T->Draw(shape, pa, pb, r, c, seconds);
+		}
+		const GameplayService* m_T;
 	};
 
 	// light.SetIntensity(2.0f), LightOf(lamp).SetColor(Vec3(1, 0.5f, 0.2f))...
@@ -301,6 +869,152 @@ namespace Lunex {
 		void* m_E;
 	};
 
+	// animator.SetFloat("speed", v), animator.SetTrigger("jump"), animator.GetState() == "Run"...
+	class AnimatorAPI {
+	public:
+		AnimatorAPI(const AnimatorService* table = nullptr, void* entity = nullptr) : m_T(table), m_E(entity) {}
+
+		bool Exists() const { return m_T && m_T->Has(m_E); }
+		// Parameters of the animation graph (the transitions test them)
+		void SetFloat(const char* name, float value) { if (m_T) m_T->SetParameter(m_E, name, value); }
+		void SetInt(const char* name, int value)     { if (m_T) m_T->SetParameter(m_E, name, float(value)); }
+		void SetBool(const char* name, bool value)   { if (m_T) m_T->SetParameter(m_E, name, value ? 1.0f : 0.0f); }
+		void SetTrigger(const char* name)            { if (m_T) m_T->SetParameter(m_E, name, 1.0f); }   // stays set until a transition uses it
+		void ResetTrigger(const char* name)          { if (m_T) m_T->SetParameter(m_E, name, 0.0f); }
+		float GetFloat(const char* name) const       { return m_T ? m_T->GetParameter(m_E, name) : 0.0f; }
+		int GetInt(const char* name) const           { return int(GetFloat(name)); }
+		bool GetBool(const char* name) const         { return GetFloat(name) != 0.0f; }
+		// The current state of a layer, and whether it is blending into it
+		std::string GetState(int layer = 0) const {
+			return m_T ? ServiceText::Read([&](char* b, int n) { return m_T->GetState(m_E, layer, b, n); }) : std::string();
+		}
+		bool InTransition(int layer = 0) const       { return m_T && m_T->InTransition(m_E, layer); }
+		float GetStateTime(int layer = 0) const      { return m_T ? m_T->GetStateTime(m_E, layer) : 0.0f; }
+		// A notify of the playing state fired this frame (footsteps, hit frames...), a state's enter /
+		// exit event, or "MontageBlendingOut" / "MontageEnded"
+		bool HasEvent(const char* name) const        { return m_T && m_T->HasEvent(m_E, name); }
+		// The current state of a state machine by its name ("Locomotion")
+		std::string GetState(const char* machine) const {
+			return Has(&AnimatorService::GetMachineState) ? ServiceText::Read([&](char* b, int n) { return m_T->GetMachineState(m_E, machine, b, n); }) : std::string();
+		}
+		void SetVector(const char* name, float x, float y, float z) { const float v[3] = { x, y, z }; if (Has(&AnimatorService::SetVector)) m_T->SetVector(m_E, name, v); }
+		// A clip over the graph's Slot node (e.g. an attack on "UpperBody"); it blends out at its end
+		bool PlayMontage(const char* clip, const char* slot = "DefaultSlot", float rate = 1.0f, float blendIn = 0.2f, float blendOut = 0.2f,
+			float start = 0.0f, bool loop = false) {
+			return Has(&AnimatorService::PlayMontage) && m_T->PlayMontage(m_E, clip, slot, rate, blendIn, blendOut, start, loop);
+		}
+		void StopMontage(const char* slot = "", float blendOut = -1.0f) { if (Has(&AnimatorService::StopMontage)) m_T->StopMontage(m_E, slot, blendOut); }
+		bool IsMontagePlaying(const char* slot = "") const { return Has(&AnimatorService::IsMontagePlaying) && m_T->IsMontagePlaying(m_E, slot); }
+		// A curve of the playing clips (an action's custom property)
+		float GetCurve(const char* name) const { return Has(&AnimatorService::GetCurve) ? m_T->GetCurve(m_E, name) : 0.0f; }
+		// The root motion of this frame (world), when the Animator extracts it
+		bool GetRootMotion(float& x, float& y, float& z, float& yaw) const {
+			float v[3] = { 0, 0, 0 };
+			if (!Has(&AnimatorService::GetRootMotion) || !m_T->GetRootMotion(m_E, v, &yaw)) return false;
+			x = v[0]; y = v[1]; z = v[2];
+			return true;
+		}
+		// Where a bone (or any node of the model) is in the world, with the last pose: attach
+		// props, aim from the hand, place effects ("mixamorig:RightHand")
+		Vec3 GetBonePosition(const char* bone) const {
+			float m[16];
+			if (!GetBoneMatrix(bone, m)) return Vec3(0, 0, 0);
+			return Vec3(m[12], m[13], m[14]);
+		}
+		bool GetBoneMatrix(const char* bone, float* out16) const {
+			return Has(&AnimatorService::GetBoneMatrix) && out16 && m_T->GetBoneMatrix(m_E, bone ? bone : "", out16);
+		}
+		// A montage cut in sections: "Start@0; Loop@0.8>Loop; End@2.1>" (name@seconds; after a
+		// section comes the next in time, ">Name" jumps, ">" ends the montage). Then JumpToSection("End")
+		// when the loop should stop, or SetNextSection("Loop", "End") to leave it at the end of a loop
+		bool PlayMontageSections(const char* clip, const char* sections, const char* startSection = "", const char* slot = "DefaultSlot",
+			float rate = 1.0f, float blendIn = 0.2f, float blendOut = 0.2f) {
+			return Has(&AnimatorService::PlayMontageSections) && m_T->PlayMontageSections(m_E, clip, sections, startSection, slot, rate, blendIn, blendOut);
+		}
+		bool JumpToSection(const char* section, const char* slot = "") { return Has(&AnimatorService::JumpToSection) && m_T->JumpToSection(m_E, section, slot); }
+		bool SetNextSection(const char* section, const char* next, const char* slot = "") {
+			return Has(&AnimatorService::SetNextSection) && m_T->SetNextSection(m_E, section, next, slot);
+		}
+		std::string GetSection(const char* slot = "") const {
+			return Has(&AnimatorService::GetSection) ? ServiceText::Read([&](char* b, int n) { return m_T->GetSection(m_E, slot, b, n); }) : std::string();
+		}
+
+	private:
+		// Fields added after the first version: older engines have a smaller table
+		template<typename F> bool Has(F AnimatorService::* field) const {
+			return m_T && reinterpret_cast<const char*>(&(m_T->*field)) + sizeof(F) <= reinterpret_cast<const char*>(m_T) + m_T->Size && m_T->*field;
+		}
+		const AnimatorService* m_T;
+		void* m_E;
+	};
+
+	// rig.SetProperty("ik_fk", 1.0f), rig.GetBonePosition("hand.L")...
+	class RigAPI {
+	public:
+		RigAPI(const RigService* table = nullptr, void* entity = nullptr) : m_T(table), m_E(entity) {}
+
+		bool Exists() const { return m_T && m_T->Has(m_E); }
+		// Custom properties of the rig (of a bone when bone is given), read by its drivers
+		void SetProperty(const char* name, float value, const char* bone = "") { if (m_T) m_T->SetProperty(m_E, name, bone ? bone : "", value); }
+		float GetProperty(const char* name, const char* bone = "") const   { return m_T ? m_T->GetProperty(m_E, name, bone ? bone : "") : 0.0f; }
+		void SetFrameRate(float fps)    { if (m_T) m_T->SetFrameRate(m_E, fps); }
+		void SetEnabled(bool enabled)   { if (m_T) m_T->SetEnabled(m_E, enabled); }
+		// Where a bone is in the world (its head), with the pose of the last frame
+		Vec3 GetBonePosition(const char* bone) const {
+			float m[16];
+			if (!GetBoneMatrix(bone, m)) return Vec3(0, 0, 0);
+			return Vec3(m[12], m[13], m[14]);
+		}
+		// Its world matrix (column major, the Y axis points to the tail)
+		bool GetBoneMatrix(const char* bone, float* out16) const { return m_T && out16 && m_T->GetBoneMatrix(m_E, bone ? bone : "", out16); }
+
+	private:
+		const RigService* m_T;
+		void* m_E;
+	};
+
+	// gamepad.IsDown(Gamepad::A), gamepad.LeftX()... in Update
+	class GamepadAPI {
+	public:
+		enum Button { A = 0, B, X, Y, LeftBumper, RightBumper, Back, Start, Guide, LeftStick, RightStick, Up, Right, Down, Left };
+
+		GamepadAPI(const GamepadService* table = nullptr) : m_T(table) {}
+
+		bool IsConnected(int pad = -1) const         { return m_T && m_T->IsConnected(pad); }
+		bool IsDown(Button button, int pad = -1) const { return m_T && m_T->IsDown(button, pad); }
+		// Sticks: -1..1, right and up are positive. Triggers: 0..1
+		float LeftX(int pad = -1) const         { return Axis(0, pad); }
+		float LeftY(int pad = -1) const         { return Axis(1, pad); }
+		float RightX(int pad = -1) const        { return Axis(2, pad); }
+		float RightY(int pad = -1) const        { return Axis(3, pad); }
+		float LeftTrigger(int pad = -1) const   { return Axis(4, pad); }
+		float RightTrigger(int pad = -1) const  { return Axis(5, pad); }
+
+	private:
+		float Axis(int axis, int pad) const { return m_T ? m_T->GetAxis(axis, pad) : 0.0f; }
+		const GamepadService* m_T;
+	};
+
+	// shapes.Set("Smile", 1.0f), shapes.Get("Blink")...
+	class ShapeKeysAPI {
+	public:
+		ShapeKeysAPI(const ShapeKeyService* table = nullptr, void* entity = nullptr) : m_T(table), m_E(entity) {}
+
+		bool Exists() const { return m_T && m_T->Has(m_E); }
+		// The value of a key (kept in its slider range when mixed). A driver or an animated key
+		// overwrites it every frame, as in Blender
+		bool Set(const char* key, float value) { return m_T && key && m_T->Set(m_E, key, value); }
+		float Get(const char* key) const        { return m_T && key ? m_T->Get(m_E, key) : 0.0f; }
+		void SetMute(const char* key, bool mute) { if (m_T && key) m_T->SetMute(m_E, key, mute); }
+		int Count() const                       { return m_T ? m_T->Count(m_E) : 0; }
+		// Name of key `index` (0 .. Count()-1) into out; its length
+		int GetName(int index, char* out, int outSize) const { return m_T ? m_T->GetName(m_E, index, out, outSize) : 0; }
+
+	private:
+		const ShapeKeyService* m_T;
+		void* m_E;
+	};
+
 	// world.SetFogDensity(0.05f), world.SetSkyStrength(0.2f)...
 	class WorldAPI {
 	public:
@@ -374,8 +1088,200 @@ namespace Lunex {
 		bool UseRasterizer()  { return SetRenderEngine("Rasterizer"); }
 		bool IsPathTracing() const { return GetRenderEngine() == "PathTracer"; }
 
+		// DLSS Frame Generation (compiled games, NVIDIA RTX 40 or newer): an AI frame between every two
+		// rendered ones. The project has to allow it (Project Settings > Anti-Aliasing > Frame Generation)
+		bool SetFrameGeneration(bool on) { return SetInt("PostProcessPreferences.FrameGeneration", on ? 1 : 2); }
+		bool IsFrameGenerationAvailable() const { return GetBool("Render.FrameGenerationAvailable"); }
+		bool IsFrameGenerationOn() const { return IsFrameGenerationAvailable() && GetInt("PostProcessPreferences.FrameGeneration") == 1; }
+		// Frames on screen per second (rendered + generated)
+		float GetPresentedFps() const { return GetFloat("Render.PresentedFps"); }
+
+		// The build that runs: "Editor" (Play in the editor), "Development" or "Shipping" (a compiled
+		// game), and its build profile and platform. Cheats and debug keys: if (!settings.IsShipping())
+		std::string GetBuildConfiguration() const { return GetText("Build.Configuration"); }
+		std::string GetBuildProfile() const { return GetText("Build.Profile"); }
+		std::string GetPlatform() const { return GetText("Build.Platform"); }
+		bool IsShipping() const { return GetBool("Build.IsShipping"); }
+		bool IsEditor() const { return Has("Build.IsGame") && !GetBool("Build.IsGame"); }
+
 	private:
 		const SettingsService* m_T;
+	};
+
+	// ========================================================================
+	// "Lunex.Network": multiplayer (Network/NetSession.h of the engine)
+	// ========================================================================
+
+	struct NetworkGameDesc {
+		char Session[64]; char Scene[128]; char Address[64];
+		uint16_t Port, Players, MaxPlayers;
+		bool Online;               // listed by the master server (else found on the LAN)
+	};
+
+	struct NetworkService {
+		uint32_t Size;
+		bool  (*Host)(int port);
+		bool  (*Join)(const char* address, int port);
+		void  (*Leave)();
+		int   (*GetRole)();                                   // 0 offline, 1 server, 2 client
+		int   (*GetState)();                                  // 0 offline, 1 connecting, 2 connected
+		uint32_t (*LocalPlayer)();
+		int   (*GetPlayers)(uint32_t* ids, int max);          // how many there are
+		int   (*GetPlayerName)(uint32_t player, char* out, int outSize);
+		float (*GetPing)(uint32_t player);
+		void* (*Spawn)(const char* prefab, const float* position, const float* rotationDegrees, uint32_t owner);
+		bool  (*Despawn)(void* entity);
+		uint32_t (*GetOwner)(void* entity);
+		bool  (*SetOwner)(void* entity, uint32_t owner);
+		bool  (*HasAuthority)(void* entity);
+		bool  (*IsOwner)(void* entity);
+		void* (*FindPlayerObject)(uint32_t player);
+		bool  (*SetVar)(void* entity, const char* name, const float* numbers, int count, const char* text);
+		int   (*GetVar)(void* entity, const char* name, float* out4, char* text, int textSize);   // numbers it has (0: text, -1: none)
+		void  (*SendEvent)(void* entity, const char* name, float value, const char* text, int target);
+		bool  (*LoadScene)(const char* scene);
+		int   (*GetError)(char* out, int outSize);
+		void  (*GetStats)(float* out6);                       // sent KB/s, received KB/s, ping ms, objects, dropped packets, players
+		// Lobby
+		void  (*SetReady)(bool ready);
+		bool  (*IsReady)(uint32_t player);
+		bool  (*AllReady)();
+		bool  (*SetPlayerProperty)(uint32_t player, const char* key, const char* value);
+		int   (*GetPlayerProperty)(uint32_t player, const char* key, char* out, int outSize);
+		bool  (*SetSessionProperty)(const char* key, const char* value);
+		int   (*GetSessionProperty)(const char* key, char* out, int outSize);
+		// Finding games
+		void  (*Configure)(const char* sessionName, int maxPlayers, bool isPublic, const char* masterServer);
+		bool  (*FindGames)(float seconds);
+		bool  (*IsSearching)();
+		int   (*GetFoundGames)(NetworkGameDesc* out, int max);  // how many there are
+		bool  (*JoinFoundGame)(int index);
+		uint32_t (*GetCorrections)();
+	};
+
+	// net.Host(7777), net.Join("192.168.1.20"), net.Spawn("Prefabs/Player.luprefab", where, player)...
+	// The server decides: scripts run on every machine, so what changes the game goes behind
+	// if (net.HasAuthority(Self())) or net.IsServer(). Offline every machine has authority.
+	class NetworkAPI {
+	public:
+		enum Target : int { All = -1, Server = -2, Others = -3 };   // or a player number
+
+		NetworkAPI(const NetworkService* table = nullptr, void* self = nullptr) : m_T(table), m_Self(self) {}
+
+		bool Host(int port = 7777)                                  { return m_T && m_T->Host(port); }
+		bool Join(const std::string& address, int port = 7777)    { return m_T && m_T->Join(address.c_str(), port); }
+		void Leave()                                                { if (m_T) m_T->Leave(); }
+		bool IsServer() const      { return m_T && m_T->GetRole() == 1; }
+		bool IsClient() const      { return m_T && m_T->GetRole() == 2; }
+		bool IsOnline() const      { return m_T && m_T->GetRole() != 0; }
+		bool IsConnected() const   { return m_T && m_T->GetState() == 2; }
+		uint32_t LocalPlayer() const { return m_T ? m_T->LocalPlayer() : 0; }
+		std::vector<uint32_t> GetPlayers() const {
+			if (!m_T) return {};
+			std::vector<uint32_t> ids(64);
+			const int n = m_T->GetPlayers(ids.data(), static_cast<int>(ids.size()));
+			ids.resize(static_cast<size_t>(std::min(n, 64)));
+			return ids;
+		}
+		std::string GetPlayerName(uint32_t player) const { return m_T ? ServiceText::Read([&](char* b, int n) { return m_T->GetPlayerName(player, b, n); }) : std::string(); }
+		float GetPing(uint32_t player = 1) const { return m_T ? m_T->GetPing(player) : 0.0f; }
+		std::string GetError() const { return m_T ? ServiceText::Read([&](char* b, int n) { return m_T->GetError(b, n); }) : std::string(); }
+
+		// Server: for everyone (owner: a player, 0 the server); client: asks the server (returns null)
+		void* Spawn(const std::string& prefab, const Vec3& position, const Vec3& rotationDegrees = Vec3(0.0f), uint32_t owner = 0) {
+			const float p[3] = { position.x, position.y, position.z }, r[3] = { rotationDegrees.x, rotationDegrees.y, rotationDegrees.z };
+			return m_T ? m_T->Spawn(prefab.c_str(), p, r, owner) : nullptr;
+		}
+		bool Despawn(void* entity)                  { return m_T && m_T->Despawn(entity); }
+		uint32_t GetOwner(void* entity = nullptr) const { return m_T ? m_T->GetOwner(entity ? entity : m_Self) : 0; }
+		bool SetOwner(void* entity, uint32_t owner) { return m_T && m_T->SetOwner(entity, owner); }
+		// This machine decides about it: the server, or its owner with Client Authority
+		bool HasAuthority(void* entity = nullptr) const { return !m_T || m_T->HasAuthority(entity ? entity : m_Self); }
+		bool IsOwner(void* entity = nullptr) const      { return !m_T || m_T->IsOwner(entity ? entity : m_Self); }
+		// Their character: what they own and move (Client Authority) before the rest, the first spawned
+		void* FindPlayerObject(uint32_t player) const   { return m_T ? m_T->FindPlayerObject(player) : nullptr; }
+
+		// Network variables (Network Object): set with authority, everyone reads them
+		bool SetFloat(const std::string& name, float value, void* entity = nullptr) { return m_T && m_T->SetVar(entity ? entity : m_Self, name.c_str(), &value, 1, ""); }
+		bool SetVec3(const std::string& name, const Vec3& v, void* entity = nullptr) { const float n[3] = { v.x, v.y, v.z }; return m_T && m_T->SetVar(entity ? entity : m_Self, name.c_str(), n, 3, ""); }
+		bool SetText(const std::string& name, const std::string& text, void* entity = nullptr) { return m_T && m_T->SetVar(entity ? entity : m_Self, name.c_str(), nullptr, 0, text.c_str()); }
+		float GetFloat(const std::string& name, float fallback = 0.0f, void* entity = nullptr) const {
+			float v[4] = {}; char t[4];
+			return m_T && m_T->GetVar(entity ? entity : m_Self, name.c_str(), v, t, sizeof(t)) >= 1 ? v[0] : fallback;
+		}
+		Vec3 GetVec3(const std::string& name, void* entity = nullptr) const {
+			float v[4] = {}; char t[4];
+			if (m_T) m_T->GetVar(entity ? entity : m_Self, name.c_str(), v, t, sizeof(t));
+			return Vec3(v[0], v[1], v[2]);
+		}
+		std::string GetText(const std::string& name, void* entity = nullptr) const {
+			if (!m_T) return {};
+			float v[4];
+			char t[512] = {};
+			return m_T->GetVar(entity ? entity : m_Self, name.c_str(), v, t, sizeof(t)) == 0 ? std::string(t) : std::string();
+		}
+		bool HasVar(const std::string& name, void* entity = nullptr) const {
+			float v[4]; char t[4];
+			return m_T && m_T->GetVar(entity ? entity : m_Self, name.c_str(), v, t, sizeof(t)) >= 0;
+		}
+
+		// To scripts (OnNetworkEvent) and blueprints (On Network Event) of other machines:
+		// target All, Server, Others or a player; entity: to that one, null: to every entity
+		void SendEvent(const std::string& name, float value = 0.0f, const std::string& text = "", int target = All, void* entity = nullptr) {
+			if (m_T) m_T->SendEvent(entity, name.c_str(), value, text.c_str(), target);
+		}
+		// Server: every player goes to this scene
+		bool LoadScene(const std::string& scene) { return m_T && m_T->LoadScene(scene.c_str()); }
+
+		// ---- Lobby: ready, properties of each player (its own: anyone; others': the server) and of the session (the server) ----
+		void SetReady(bool ready = true)                    { if (m_T) m_T->SetReady(ready); }
+		bool IsReady(uint32_t player) const                 { return m_T && m_T->IsReady(player); }
+		bool AllReady() const                               { return m_T && m_T->AllReady(); }
+		bool SetPlayerProperty(const std::string& key, const std::string& value, uint32_t player = 0) {
+			return m_T && m_T->SetPlayerProperty(player ? player : LocalPlayer(), key.c_str(), value.c_str());
+		}
+		std::string GetPlayerProperty(uint32_t player, const std::string& key) const {
+			return m_T ? ServiceText::Read([&](char* b, int n) { return m_T->GetPlayerProperty(player, key.c_str(), b, n); }) : std::string();
+		}
+		bool SetSessionProperty(const std::string& key, const std::string& value) { return m_T && m_T->SetSessionProperty(key.c_str(), value.c_str()); }
+		std::string GetSessionProperty(const std::string& key) const {
+			return m_T ? ServiceText::Read([&](char* b, int n) { return m_T->GetSessionProperty(key.c_str(), b, n); }) : std::string();
+		}
+
+		// ---- Finding games: the LAN and, with a master server, the internet ----
+		// Before Host: how the game is listed (masterServer "address:port", empty: LAN only)
+		void Configure(const std::string& sessionName, int maxPlayers = 8, bool isPublic = true, const std::string& masterServer = "") {
+			if (m_T) m_T->Configure(sessionName.c_str(), maxPlayers, isPublic, masterServer.c_str());
+		}
+		struct Game { std::string Session, Scene, Address; uint16_t Port = 0, Players = 0, MaxPlayers = 0; bool Online = false; };
+		bool FindGames(float seconds = 2.0f)  { return m_T && m_T->FindGames(seconds); }
+		bool IsSearching() const              { return m_T && m_T->IsSearching(); }
+		std::vector<Game> GetFoundGames() const {
+			std::vector<Game> out;
+			if (!m_T) return out;
+			NetworkGameDesc d[32] = {};
+			const int n = std::min(m_T->GetFoundGames(d, 32), 32);
+			for (int i = 0; i < n; ++i) out.push_back({ d[i].Session, d[i].Scene, d[i].Address, d[i].Port, d[i].Players, d[i].MaxPlayers, d[i].Online });
+			return out;
+		}
+		bool JoinFoundGame(int index)         { return m_T && m_T->JoinFoundGame(index); }
+		// Moves of this machine's objects the server refused (Max Speed) and put back
+		uint32_t GetCorrections() const       { return m_T ? m_T->GetCorrections() : 0; }
+
+		struct Stats { float SentKBs = 0, ReceivedKBs = 0, PingMs = 0; int Objects = 0, Dropped = 0, Players = 0; };
+		Stats GetStats() const {
+			Stats s;
+			if (!m_T) return s;
+			float v[6] = {};
+			m_T->GetStats(v);
+			s.SentKBs = v[0]; s.ReceivedKBs = v[1]; s.PingMs = v[2];
+			s.Objects = static_cast<int>(v[3]); s.Dropped = static_cast<int>(v[4]); s.Players = static_cast<int>(v[5]);
+			return s;
+		}
+
+	private:
+		const NetworkService* m_T;
+		void* m_Self;
 	};
 
 }

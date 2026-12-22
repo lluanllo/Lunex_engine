@@ -14,6 +14,7 @@
 
 #include "stpch.h"
 #include "MenuBarPanel.h"
+#include "Plugins/PluginManager.h"
 
 // Lunex UI Framework
 #include "../UI/UICore.h"
@@ -76,8 +77,11 @@ namespace Lunex {
 			// View Menu
 			RenderViewMenu();
 			
-			// Build Menu (Compile Project)
+			// Build Menu (Build Profiles: compile the project into a game)
 			RenderBuildMenu();
+
+			// Plugins Menu (the project's plugins, and what they add)
+			RenderPluginsMenu();
 
 			// Preferences Menu
 			RenderPreferencesMenu();
@@ -125,9 +129,31 @@ namespace Lunex {
 	void MenuBarPanel::RenderBuildMenu() {
 		using namespace UI;
 		if (BeginMenu("Build")) {
-			if (MenuItem("Compile Project...", "Ctrl+Shift+B") && OnCompileProject) OnCompileProject();
+			if (MenuItem("Build Profiles...", "Ctrl+Shift+B") && OnCompileProject) OnCompileProject();
 			EndMenu();
 		}
+	}
+
+	void MenuBarPanel::RenderPluginsMenu() {
+		using namespace UI;
+		if (!BeginMenu("Plugins")) return;
+		if (MenuItem("Plugin Manager...") && OnOpenPlugins) OnOpenPlugins();
+		const auto& items = Plugins::GetMenuItems();
+		if (!items.empty()) ImGui::Separator();
+		// "A/B/C": submenus A and B, item C
+		std::function<void()> run;
+		for (const Plugins::MenuItem& item : items) {
+			std::vector<std::string> parts;
+			size_t start = 0;
+			for (size_t slash; (slash = item.Path.find('/', start)) != std::string::npos; start = slash + 1) parts.push_back(item.Path.substr(start, slash - start));
+			parts.push_back(item.Path.substr(start));
+			size_t opened = 0;
+			while (opened + 1 < parts.size() && ImGui::BeginMenu(parts[opened].c_str())) ++opened;
+			if (opened + 1 == parts.size() && ImGui::MenuItem(parts.back().c_str())) run = item.Run;
+			for (size_t i = 0; i < opened; ++i) ImGui::EndMenu();
+		}
+		EndMenu();
+		if (run) run();   // (after the menu: it may change the list)
 	}
 
 	void MenuBarPanel::RenderFileMenu() {
@@ -219,6 +245,8 @@ namespace Lunex {
 			MenuItem("Console", nullptr, false, false);
 			MenuItem("Stats", nullptr, false, false);
 			Separator();
+			if (MenuItem("UI Editor") && OnOpenUIEditor) OnOpenUIEditor();
+			if (MenuItem("Sequencer (cinematics)") && OnOpenSequencer) OnOpenSequencer();
 			if (MenuItem("Audio (mixer, events, Wwise)") && OnOpenAudio) OnOpenAudio();
 			EndMenu();
 		}

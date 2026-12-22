@@ -18,6 +18,7 @@
 #include "Core/Core.h"
 
 #include <vulkan/vulkan.h>
+#include "Streamline/FrameGenerationHooks.h"
 
 #include <deque>
 #include <functional>
@@ -59,6 +60,8 @@ namespace Lunex::RHI::Vk {
 
 		bool Init(GLFWwindow* window);
 		void Shutdown();
+		// DLSS Frame Generation off for good (Streamline shut down): at exit, before static destruction
+		void ShutdownFrameGeneration();
 
 		// ---- Frame ----
 		// Waits for the frame slot, acquires the swapchain image, begins the command buffer.
@@ -170,6 +173,9 @@ namespace Lunex::RHI::Vk {
 		std::vector<VkSemaphore> m_RenderFinished;     // one per swapchain image
 		bool m_SwapchainDirty = false;
 		bool m_VSync = true;
+		// Swapchain and present calls: Vulkan's, or Streamline's with DLSS Frame Generation
+		FrameGenerationHooks::Proxies m_Fn;
+		void SetNativeCalls();
 
 		// Uploads waiting for the next submit
 		VkCommandBuffer BeginUploads();

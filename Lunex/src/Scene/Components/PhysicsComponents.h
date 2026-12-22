@@ -91,8 +91,7 @@ namespace Lunex {
 		
 		// Collision filtering
 		bool IsTrigger = false;
-		int CollisionGroup = 1;
-		int CollisionMask = -1; // All groups by default
+		int Layer = 0;                  // PhysicsLayers: which ones it collides with is in the project settings
 		
 		// Runtime data (not serialized)
 		void* RuntimeBody = nullptr;
@@ -184,12 +183,14 @@ namespace Lunex {
 		float AirAcceleration = 2.5f;
 		float PushMass = 70.0f;         // weight with which it pushes bodies and stands on them (kg)
 		float CoyoteTime = 0.12f;       // seconds after leaving the ground when it may still jump
+		int Layer = 0;                  // PhysicsLayers
 
 		// Runtime (CharacterSystem3D). MoveInput: horizontal velocity wanted this frame (m/s), JumpRequest: speed of a jump
 		glm::vec3 MoveInput{ 0.0f };
 		float JumpRequest = 0.0f;
 		glm::vec3 Velocity{ 0.0f }, GroundNormal{ 0.0f, 1.0f, 0.0f }, GroundVelocity{ 0.0f }, LastSynced{ 0.0f };
 		float SinceGround = 1000.0f, StandHeight = 0.0f;
+		bool NetworkDriven = false;     // another player's: moved by the network, not stepped here
 		const void* GroundObject = nullptr;   // btCollisionObject it stands on
 		glm::vec3 GroundLocal{ 0.0f }, GroundPoint{ 0.0f };
 		
@@ -200,10 +201,13 @@ namespace Lunex {
 		CharacterController3DComponent() = default;
 		// (copies have their own capsule)
 		CharacterController3DComponent(const CharacterController3DComponent& o) { *this = o; }
+		// (entt moves components when another one is removed: what is running stays with it)
+		CharacterController3DComponent(CharacterController3DComponent&&) = default;
+		CharacterController3DComponent& operator=(CharacterController3DComponent&&) = default;
 		CharacterController3DComponent& operator=(const CharacterController3DComponent& o) {
 			Radius = o.Radius; Height = o.Height; StepHeight = o.StepHeight; MaxSlopeAngle = o.MaxSlopeAngle; MoveSpeed = o.MoveSpeed; JumpForce = o.JumpForce;
 			GravityScale = o.GravityScale; SkinWidth = o.SkinWidth; GroundAcceleration = o.GroundAcceleration; AirAcceleration = o.AirAcceleration;
-			PushMass = o.PushMass; CoyoteTime = o.CoyoteTime;
+			PushMass = o.PushMass; CoyoteTime = o.CoyoteTime; Layer = o.Layer;
 			IsGrounded = false;
 			return *this;
 		}
@@ -253,6 +257,9 @@ namespace Lunex {
 
 		ClothComponent() = default;
 		ClothComponent(const ClothComponent& o) { *this = o; }
+		// (entt moves components when another one is removed: what is running stays with it)
+		ClothComponent(ClothComponent&&) = default;
+		ClothComponent& operator=(ClothComponent&&) = default;
 		ClothComponent& operator=(const ClothComponent& o) {
 			GenerateGrid = o.GenerateGrid; Size = o.Size; SegmentsX = o.SegmentsX; SegmentsY = o.SegmentsY; Pins = o.Pins; PinTarget = o.PinTarget;
 			Mass = o.Mass; StretchCompliance = o.StretchCompliance; BendCompliance = o.BendCompliance; Damping = o.Damping; Thickness = o.Thickness;
@@ -299,6 +306,9 @@ namespace Lunex {
 
 		JointComponent() = default;
 		JointComponent(const JointComponent& o) { *this = o; }
+		// (entt moves components when another one is removed: what is running stays with it)
+		JointComponent(JointComponent&&) = default;
+		JointComponent& operator=(JointComponent&&) = default;
 		JointComponent& operator=(const JointComponent& o) {
 			Type = o.Type; ConnectedEntity = o.ConnectedEntity; Anchor = o.Anchor; Axis = o.Axis; UseLimits = o.UseLimits; LowerLimit = o.LowerLimit;
 			UpperLimit = o.UpperLimit; UseMotor = o.UseMotor; MotorSpeed = o.MotorSpeed; MotorForce = o.MotorForce; Stiffness = o.Stiffness;
@@ -338,6 +348,9 @@ namespace Lunex {
 
 		RagdollComponent() = default;
 		RagdollComponent(const RagdollComponent& o) { *this = o; }
+		// (entt moves components when another one is removed: what is running stays with it)
+		RagdollComponent(RagdollComponent&&) = default;
+		RagdollComponent& operator=(RagdollComponent&&) = default;
 		RagdollComponent& operator=(const RagdollComponent& o) {
 			Active = o.Active; Mass = o.Mass; SwingLimit = o.SwingLimit; TwistLimit = o.TwistLimit; MinBoneLength = o.MinBoneLength;
 			Friction = o.Friction; Restitution = o.Restitution; LinearDamping = o.LinearDamping; AngularDamping = o.AngularDamping;

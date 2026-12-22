@@ -14,6 +14,7 @@ namespace Lunex::ComponentSerializers::Entries {
 	ComponentSerializer Tag();
 	ComponentSerializer Transform();
 	ComponentSerializer Group();
+	ComponentSerializer Hidden();
 	ComponentSerializer Relationship();
 
 	// RenderComponentSerializers.cpp
@@ -51,9 +52,27 @@ namespace Lunex::ComponentSerializers::Entries {
 	ComponentSerializer Blueprint();
 	ComponentSerializer Script();
 	ComponentSerializer Animator();
+	ComponentSerializer Rig();
+	ComponentSerializer SkinWeights();
+	ComponentSerializer ShapeKeys();
+	ComponentSerializer Armature();
 	ComponentSerializer UIElement();
+	ComponentSerializer UICanvas();
+	ComponentSerializer GameplayTags();
+	ComponentSerializer Interactable();
+	ComponentSerializer Interactor();
+	ComponentSerializer BehaviorTree();
+	ComponentSerializer Sequence();
+	ComponentSerializer NavMeshVolume();
+	ComponentSerializer NavModifier();
+	ComponentSerializer NavLink();
+	ComponentSerializer NavObstacle();
+	ComponentSerializer NavAgent();
+	ComponentSerializer Perception();
 	ComponentSerializer AudioSource();
 	ComponentSerializer AudioListener();
 	ComponentSerializer AudioReverbZone();
+	ComponentSerializer Music();
+	ComponentSerializer NetworkObject();
 
 }

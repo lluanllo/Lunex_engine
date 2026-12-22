@@ -16,7 +16,7 @@ namespace Lunex::UI {
 	bool GroupNavigator::ApplyRequests(NodeGraph& root) {
 		if (!m_Enter && !m_ExitLevels) return false;
 		const Node* group = m_Enter ? Resolve(root).FindNode(m_Enter) : nullptr;
-		if (group && group->IsGroup()) m_Path.push_back(m_Enter);
+		if (group && group->Subgraph) m_Path.push_back(m_Enter);
 		else if (m_ExitLevels) m_Path.resize(m_Path.size() - std::min<size_t>(m_Path.size(), m_ExitLevels));
 		m_Enter = 0;
 		m_ExitLevels = 0;
@@ -36,7 +36,8 @@ namespace Lunex::UI {
 	void GroupNavigator::HandleInput(NodeGraph& graph, const std::vector<ID>& selection) {
 		// NodeEditor.EnterGroup / ExitGroup (Tab, Ctrl+Tab): the canvas reports the Node Editor
 		// scope with the mouse over it or while its window has the focus
-		auto isGroup = [&](ID id) { const Node* n = id ? graph.FindNode(id) : nullptr; return n && n->IsGroup(); };
+		// Groups, and nodes that own a graph of their own (state machines, states)
+		auto isGroup = [&](ID id) { const Node* n = id ? graph.FindNode(id) : nullptr; return n && n->Subgraph; };
 		const ed::NodeId hovered = ed::GetHoveredNode();
 		if (Shortcuts::Pressed("NodeEditor.EnterGroup")) {
 			std::vector<ID> groups;
@@ -60,14 +61,16 @@ namespace Lunex::UI {
 		std::vector<Step> steps = { { rootName, static_cast<int>(m_Path.size()) } };
 		NodeGraph* g = &root;
 		NodeGraph* owner = &root;
+		bool inGroup = false;   // the graph shown is a group's (not a state machine's...): it can be saved
 		for (size_t i = 0; i < m_Path.size(); i++) {
 			Node* n = g->FindNode(m_Path[i]);
 			if (!n || !n->Subgraph) break;
+			inGroup = n->IsGroup();
 			steps.push_back({ n->Title, static_cast<int>(m_Path.size() - 1 - i) });
 			owner = g;
 			g = n->Subgraph.get();
 		}
-		if (onSaveGroup) steps.push_back({ "Save group", -1 });
+		if (onSaveGroup && inGroup) steps.push_back({ "Save group", -1 });
 		const float h = ImGui::GetTextLineHeight() + 10.0f;
 		float x = canvasMin.x + 8.0f;
 		const float y = canvasMin.y + 8.0f;

@@ -73,8 +73,10 @@ namespace Lunex::UI {
 		};
 
 		// ---- Group interface: sockets of the group node (or the parameters of the root graph) ----
-		const bool inside = m_Editor->IsInsideGroup();
-		if (inside || m_Config.RootInterface) {
+		// Inside a group: its interface. Inside other nodes' graphs (state machines, states) there is none
+		const Node* owner = m_Editor->IsInsideGroup() ? root->FindNodeDeep(m_Editor->GetCurrentOwner()) : nullptr;
+		const bool inside = owner && owner->IsGroup();
+		if (inside || (m_Config.RootInterface && !owner)) {
 			ImGui::SeparatorText(inside ? "Group Interface" : "Interface");
 			if (DrawInterface(graph)) commit();
 			ImGui::Spacing();
@@ -102,8 +104,19 @@ namespace Lunex::UI {
 			ImGui::SameLine();
 			if (ImGui::Button("Save group...")) m_Library->RequestSave(graph, node->NodeID);
 		}
+		else if (info && info->Renameable) {
+			char buf[64];
+			strncpy_s(buf, node->Title.c_str(), sizeof(buf) - 1);
+			ImGui::SetNextItemWidth(ImGui::GetContentRegionAvail().x);
+			if (ImGui::InputText("##nodename", buf, sizeof(buf)) && buf[0]) { node->Title = buf; commit(); }
+			if (node->Subgraph && ImGui::Button("Open")) m_Editor->EnterGroup(node->NodeID);
+		}
 		else ImGui::TextUnformatted(node->Title.c_str());
-		if (info && !info->Description.empty()) ImGui::TextDisabled("%s", info->Description.c_str());
+		if (info && !info->Description.empty()) {
+			ImGui::PushStyleColor(ImGuiCol_Text, ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled));
+			ImGui::TextWrapped("%s", info->Description.c_str());
+			ImGui::PopStyleColor();
+		}
 		ImGui::Spacing();
 
 		bool changed = false;
@@ -122,7 +135,8 @@ namespace Lunex::UI {
 				}
 			}
 			for (const auto& key : info->Toggles) {
-				bool v = node->Properties[key] == "1";
+				const auto found = node->Properties.find(key);
+				bool v = found != node->Properties.end() && found->second == "1";
 				if (ImGui::Checkbox(key.c_str(), &v)) { node->Properties[key] = v ? "1" : "0"; changed = true; }
 			}
 			for (const auto& num : info->Numbers) {

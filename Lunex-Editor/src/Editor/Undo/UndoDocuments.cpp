@@ -2,8 +2,11 @@
 #include "UndoDocuments.h"
 
 #include "UndoHistory.h"
+#include "AI/BehaviorTree.h"
+#include "Cinematics/Sequence.h"
 #include "Graph/NodeGraph.h"
 #include "Audio/AudioAsset.h"
+#include "Audio/AudioMusic.h"
 #include "Assets/Animation/AnimationAsset.h"
 
 namespace Lunex::UndoDocuments {
@@ -15,11 +18,35 @@ namespace Lunex::UndoDocuments {
 			std::move(onRestored));
 	}
 
+	void TrackBehavior(const Ref<AI::BehaviorTree>& tree, std::function<void()> onRestored) {
+		if (!tree) return;
+		UndoHistory::Get().TrackDocument<AI::BehaviorTree>(tree, "Behavior: " + tree->Name,
+			[](const AI::BehaviorTree& t) { return t.ToText(); },
+			[](AI::BehaviorTree& t, const std::string& state) { t.FromText(state); },
+			std::move(onRestored));
+	}
+
+	void TrackSequence(const Ref<Cinematics::Sequence>& sequence, std::function<void()> onRestored) {
+		if (!sequence) return;
+		UndoHistory::Get().TrackDocument<Cinematics::Sequence>(sequence, "Sequence: " + sequence->Path.stem().string(),
+			[](const Cinematics::Sequence& s) { return s.ToText(); },
+			[](Cinematics::Sequence& s, const std::string& state) { s.FromText(state); },
+			std::move(onRestored));
+	}
+
 	void TrackAudio(const Ref<AudioAsset>& asset, std::function<void()> onRestored) {
 		if (!asset) return;
 		UndoHistory::Get().TrackDocument<AudioAsset>(asset, "Audio: " + asset->Name,
 			[](const AudioAsset& a) { return a.ToText(); },
 			[](AudioAsset& a, const std::string& state) { a.FromText(state); },
+			std::move(onRestored));
+	}
+
+	void TrackMusic(const Ref<MusicAsset>& asset, std::function<void()> onRestored) {
+		if (!asset) return;
+		UndoHistory::Get().TrackDocument<MusicAsset>(asset, "Music: " + asset->Name,
+			[](const MusicAsset& a) { return a.ToText(); },
+			[](MusicAsset& a, const std::string& state) { a.FromText(state); },
 			std::move(onRestored));
 	}
 

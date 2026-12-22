@@ -24,6 +24,8 @@
 
 #include "Core/Core.h"
 
+namespace Lunex::RHI::Vk { class VulkanTexture2D; }
+
 #include <glm/glm.hpp>
 
 #include <array>
@@ -70,6 +72,11 @@ namespace Lunex {
 		glm::ivec4 PickRect{ 0 };
 		// Wires of the meshes: 0 none, 1 over the image, 2 only the wires (see-through, nothing rendered)
 		uint32_t Wireframe = 0;
+		// Weight paint: this entity is drawn with the weights of one bone (its palette index),
+		// Blender's weight ramp; -1 = none. WeightZeroBlack: vertices without it in black
+		int WeightEntity = -1;
+		int WeightBone = -1;
+		bool WeightZeroBlack = false;
 	};
 
 	// Renderer2D batch captured under Vulkan (vertices in world space, drawn by the next Render)
@@ -111,6 +118,16 @@ namespace Lunex {
 		bool RenderPreview(Scene& scene, const VulkanRenderView& view, Texture2D& target);
 		// Copy of the last image of a view (recorded in this frame's commands), e.g. to save it
 		Ref<Texture2D> SnapshotOutput(uint32_t viewID);
+		// What DLSS Frame Generation reads from a view's last Render (same frame): the image without
+		// the UI, its depth and motion (null when the view has none yet). PathTraced: the motion
+		// holds nothing (the camera's is rebuilt from the depth)
+		struct FrameImages {
+			const RHI::Vk::VulkanTexture2D* Color = nullptr;
+			const RHI::Vk::VulkanTexture2D* Depth = nullptr;
+			const RHI::Vk::VulkanTexture2D* Motion = nullptr;
+			bool PathTraced = false;
+		};
+		FrameImages GetFrameImages(uint32_t viewID = 0) const;
 		// RGBA8 pixels of `texture` (rows bottom-up), delivered once the GPU finished this frame
 		static void ReadbackWhenReady(const Ref<Texture2D>& texture, std::function<void(std::vector<uint8_t>&&, uint32_t, uint32_t)> done);
 

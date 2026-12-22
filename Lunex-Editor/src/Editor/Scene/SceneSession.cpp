@@ -1,6 +1,8 @@
 #include "stpch.h"
 #include "SceneSession.h"
 
+#include "Network/NetSession.h"
+#include "PlayNetwork.h"
 #include "Scene/Scene.h"
 #include "Scene/SceneSerializer.h"
 #include "Scene/SaveGame.h"
@@ -23,6 +25,7 @@ namespace Lunex {
 	// ------------------------------------------------------------------------
 
 	void SceneSession::New() {
+		if (BeforeUse) BeforeUse();
 		if (!IsEditing()) Stop();
 		m_Edited = CreateRef<Scene>();
 		m_Edited->OnViewportResize(m_ViewportWidth, m_ViewportHeight);
@@ -31,6 +34,7 @@ namespace Lunex {
 	}
 
 	bool SceneSession::Open(const std::filesystem::path& path) {
+		if (BeforeUse) BeforeUse();
 		if (!IsEditing()) Stop();
 		if (path.extension().string() != ".lunex") {
 			LNX_LOG_WARN("Could not load {0} - not a scene file", path.filename().string());
@@ -67,6 +71,7 @@ namespace Lunex {
 	}
 
 	void SceneSession::Write(const Ref<Scene>& scene, const std::filesystem::path& path) const {
+		if (BeforeUse) BeforeUse();
 		SceneSerializer(scene).Serialize(path.string());
 		if (OnSaved) OnSaved();
 	}
@@ -76,6 +81,7 @@ namespace Lunex {
 	// ------------------------------------------------------------------------
 
 	void SceneSession::Play() {
+		if (BeforeUse) BeforeUse();
 		if (m_Mode == SceneMode::Simulate) Stop();
 
 		// What a save slot of this game remembers as its scene
@@ -87,7 +93,7 @@ namespace Lunex {
 		}
 		SaveGame::SetCurrentScene(current);
 		SaveGame::ClearValues();
-		UISystem::ConsumeActions();
+		UISystem::Reset();
 
 		const auto started = std::chrono::steady_clock::now();
 		Ref<Scene> running = Scene::Copy(m_Edited);
@@ -98,9 +104,16 @@ namespace Lunex {
 			std::chrono::duration<float, std::milli>(std::chrono::steady_clock::now() - copied).count());
 		SetMode(SceneMode::Play);
 		SetActive(running);
+
+		// Multiplayer Play: this editor hosts, a game window for each other player joins it
+		if (PlayNetwork::Get().Players > 1) {
+			std::string error;
+			if (!PlayNetwork::Start(m_Path, error)) LNX_LOG_ERROR("Play: multiplayer did not start: {0}", error);
+		}
 	}
 
 	void SceneSession::Simulate() {
+		if (BeforeUse) BeforeUse();
 		if (m_Mode == SceneMode::Play) Stop();
 		Ref<Scene> running = Scene::Copy(m_Edited);
 		running->OnSimulationStart();
@@ -112,6 +125,9 @@ namespace Lunex {
 		if (m_Mode == SceneMode::Play) m_Active->OnRuntimeStop();
 		else if (m_Mode == SceneMode::Simulate) m_Active->OnSimulationStop();
 		else return;
+		NetSession::Shutdown();   // the game ended: no session outlives Play (the client windows quit with it)
+		PlayNetwork::Stop();
+		UISystem::Reset();
 		SetMode(SceneMode::Edit);
 		SetActive(m_Edited);
 	}

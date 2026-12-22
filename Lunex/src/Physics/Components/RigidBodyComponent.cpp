@@ -114,8 +114,6 @@ namespace Lunex {
             m_RigidBody->forceActivationState(ACTIVE_TAG); // Always active initially
         }
         
-        // ? CRITICAL: Set collision response flags
-        m_RigidBody->setCollisionFlags(m_RigidBody->getCollisionFlags() & ~btCollisionObject::CF_NO_CONTACT_RESPONSE);
         
         // ? NEW: Increase friction for heavy objects to prevent sliding through
         if (material.Mass > 10.0f) {

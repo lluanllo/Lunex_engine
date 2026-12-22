@@ -12,6 +12,15 @@
         "MultiProcessorCompile"
     }
 
+    -- ImGui item hooks (label and rectangle of every widget) for the editor's UI tests (LUNEX_UITEST);
+    -- they cost nothing unless a test turns them on
+    defines { "IMGUI_ENABLE_TEST_ENGINE" }
+
+    -- GCC 13 rejects a member named like its type ("CompareFunc CompareFunc;"), which MSVC and Clang accept
+    filter { "system:linux", "language:C++" }
+        buildoptions { "-Wno-changes-meaning" }
+    filter {}
+
 outputdir = "%{cfg.buildcfg}-%{cfg.system}-%{cfg.architecture}"
 
 VULKAN_SDK = os.getenv("VULKAN_SDK")
@@ -20,11 +29,25 @@ VULKAN_SDK = os.getenv("VULKAN_SDK")
 -- NVIDIA DLSS SDK (optional): scripts/DLSS.py downloads it into vendor/DLSS (not committed)
 -- ============================================================================
 DLSS_SDK_PATH = "vendor/DLSS"
-DLSS_AVAILABLE = os.isfile(DLSS_SDK_PATH .. "/include/nvsdk_ngx_vk.h") and os.isfile(DLSS_SDK_PATH .. "/lib/nvsdk_ngx_d.lib")
+DLSS_AVAILABLE = os.target() == "windows" and os.isfile(DLSS_SDK_PATH .. "/include/nvsdk_ngx_vk.h") and os.isfile(DLSS_SDK_PATH .. "/lib/nvsdk_ngx_d.lib")
 if DLSS_AVAILABLE then
     print("NVIDIA DLSS SDK found: " .. DLSS_SDK_PATH)
 else
     print("NVIDIA DLSS SDK not found - DLSS disabled (run scripts/DLSS.py to enable it)")
+end
+
+-- ============================================================================
+-- NVIDIA Streamline (optional): DLSS Frame Generation + Reflex. scripts/Streamline.py downloads
+-- it into vendor/Streamline (not committed). The engine loads sl.interposer.dll at run time
+-- only when a game asks for frame generation, so nothing links against it.
+-- ============================================================================
+STREAMLINE_SDK_PATH = "vendor/Streamline"
+STREAMLINE_DLLS = { "sl.interposer.dll", "sl.common.dll", "sl.dlss_g.dll", "sl.reflex.dll", "sl.pcl.dll", "nvngx_dlssg.dll", "NvLowLatencyVk.dll" }
+STREAMLINE_AVAILABLE = os.target() == "windows" and os.isfile(STREAMLINE_SDK_PATH .. "/include/sl.h") and os.isfile(STREAMLINE_SDK_PATH .. "/bin/sl.interposer.dll")
+if STREAMLINE_AVAILABLE then
+    print("NVIDIA Streamline found: " .. STREAMLINE_SDK_PATH)
+else
+    print("NVIDIA Streamline not found - DLSS Frame Generation disabled (run scripts/Streamline.py to enable it)")
 end
 
 -- DLSS runtime next to an executable
@@ -36,13 +59,19 @@ function CopyDLSSRuntime()
             "{COPY} \"$(SolutionDir)vendor/DLSS/bin/nvngx_dlssd.dll\" \"%{cfg.targetdir}\"",
         }
     end
+    if STREAMLINE_AVAILABLE then
+        -- Frame generation: the interposer and its plugins (Compile Project copies every DLL of the runtime)
+        for _, dll in ipairs(STREAMLINE_DLLS) do
+            postbuildcommands { "{COPY} \"$(SolutionDir)vendor/Streamline/bin/" .. dll .. "\" \"%{cfg.targetdir}\"" }
+        end
+    end
 end
 
 -- ============================================================================
 -- Wwise SDK detection (optional): WWISESDK is set by the Audiokinetic launcher
 -- ============================================================================
 WWISE_SDK = os.getenv("WWISESDK") or ((os.getenv("WWISEROOT") or "") ~= "" and (os.getenv("WWISEROOT") .. "/SDK")) or nil
-WWISE_AVAILABLE = WWISE_SDK ~= nil and os.isfile(WWISE_SDK .. "/include/AK/AkWwiseSDKVersion.h")
+WWISE_AVAILABLE = os.target() == "windows" and WWISE_SDK ~= nil and os.isfile(WWISE_SDK .. "/include/AK/AkWwiseSDKVersion.h")
 if WWISE_AVAILABLE then
     WWISE_SDK = WWISE_SDK:gsub("\\", "/")
     print("Wwise SDK found: " .. WWISE_SDK)
@@ -75,6 +104,11 @@ IncludeDir["Assimp"]    = "vendor/assimp/include"
 IncludeDir["Bullet3"]   = "vendor/Bullet3/src"
 IncludeDir["NodeEditor"] = "vendor/imgui-node-editor"
 IncludeDir["miniaudio"] = "vendor/miniaudio"
+IncludeDir["Recast"]    = "vendor/recastnavigation/Recast/Include"
+IncludeDir["ENet"]      = "vendor/enet/include"
+IncludeDir["Detour"]    = "vendor/recastnavigation/Detour/Include"
+IncludeDir["DetourCrowd"] = "vendor/recastnavigation/DetourCrowd/Include"
+IncludeDir["DetourTileCache"] = "vendor/recastnavigation/DetourTileCache/Include"
 IncludeDir["Lunex"]     = "Lunex/src"
 IncludeDir["VulkanSDK"] = "%{VULKAN_SDK}/Include"
 
@@ -156,6 +190,25 @@ project "GLFW"
             "_GLFW_WIN32",
             "_CRT_SECURE_NO_WARNINGS"
         }
+
+    filter "system:linux"
+        pic "On"
+        files
+        {
+            "vendor/GLFW/src/x11_init.c",
+            "vendor/GLFW/src/x11_monitor.c",
+            "vendor/GLFW/src/x11_window.c",
+            "vendor/GLFW/src/xkb_unicode.c",
+            "vendor/GLFW/src/posix_module.c",
+            "vendor/GLFW/src/posix_poll.c",
+            "vendor/GLFW/src/posix_time.c",
+            "vendor/GLFW/src/posix_thread.c",
+            "vendor/GLFW/src/glx_context.c",
+            "vendor/GLFW/src/egl_context.c",
+            "vendor/GLFW/src/osmesa_context.c",
+            "vendor/GLFW/src/linux_joystick.c"
+        }
+        defines { "_GLFW_X11" }
 
     filter "configurations:Debug"
         runtime "Debug"
@@ -302,6 +355,80 @@ project "yaml-cpp"
         runtime "Release"
         optimize "on"
 
+-- ENet (reliable and unreliable UDP: multiplayer)
+project "ENet"
+    kind "StaticLib"
+    language "C"
+    staticruntime "off"
+
+    targetdir ("bin/" .. outputdir .. "/%{prj.name}")
+    objdir ("bin-int/" .. outputdir .. "/%{prj.name}")
+
+    files
+    {
+        "vendor/enet/callbacks.c", "vendor/enet/compress.c", "vendor/enet/host.c", "vendor/enet/list.c",
+        "vendor/enet/packet.c", "vendor/enet/peer.c", "vendor/enet/protocol.c", "vendor/enet/win32.c", "vendor/enet/unix.c"
+    }
+
+    includedirs { "%{IncludeDir.ENet}" }
+
+    filter "system:windows"
+        systemversion "latest"
+        defines { "_WINSOCK_DEPRECATED_NO_WARNINGS", "_CRT_SECURE_NO_WARNINGS" }
+
+    filter "configurations:Debug"
+        runtime "Debug"
+        symbols "on"
+
+    filter "configurations:Release"
+        runtime "Release"
+        optimize "on"
+
+    filter "configurations:Dist"
+        runtime "Release"
+        optimize "on"
+
+-- Recast & Detour (navigation meshes, paths, crowds)
+project "Recast"
+    kind "StaticLib"
+    language "C++"
+    cppdialect "C++17"
+    staticruntime "off"
+
+    targetdir ("bin/" .. outputdir .. "/%{prj.name}")
+    objdir ("bin-int/" .. outputdir .. "/%{prj.name}")
+
+    files
+    {
+        "vendor/recastnavigation/Recast/Source/**.cpp",
+        "vendor/recastnavigation/Detour/Source/**.cpp",
+        "vendor/recastnavigation/DetourCrowd/Source/**.cpp",
+        "vendor/recastnavigation/DetourTileCache/Source/**.cpp"
+    }
+
+    includedirs
+    {
+        "%{IncludeDir.Recast}",
+        "%{IncludeDir.Detour}",
+        "%{IncludeDir.DetourCrowd}",
+        "%{IncludeDir.DetourTileCache}"
+    }
+
+    filter "system:windows"
+        systemversion "latest"
+
+    filter "configurations:Debug"
+        runtime "Debug"
+        symbols "on"
+
+    filter "configurations:Release"
+        runtime "Release"
+        optimize "on"
+
+    filter "configurations:Dist"
+        runtime "Release"
+        optimize "on"
+
 -- Box2D Project
 project "Box2D"
     kind "StaticLib"
@@ -327,6 +454,9 @@ project "Box2D"
 
     filter "system:windows"
         systemversion "latest"
+
+    filter "system:linux"
+        cdialect "gnu11"   -- clock_gettime / CLOCK_MONOTONIC
 
     filter "configurations:Debug"
         runtime "Debug"
@@ -388,6 +518,7 @@ project "Bullet3"
         runtime "Release"
         optimize "speed"
 
+if os.target() == "windows" then
 -- Assimp: built with CMake into vendor/assimp/lib by scripts/setup/assimp.py (Setup.bat runs it too).
 -- Building this project makes the libraries when they are missing; Rebuild makes them again
 project "Assimp"
@@ -405,6 +536,7 @@ project "Assimp"
     buildcommands { "(py -3 \"%{wks.location}scripts/setup/assimp.py\" 2>nul || python \"%{wks.location}scripts/setup/assimp.py\")" }
     rebuildcommands { "(py -3 \"%{wks.location}scripts/setup/assimp.py\" --force 2>nul || python \"%{wks.location}scripts/setup/assimp.py\" --force)" }
     cleancommands { }
+end
 
 group ""
 
@@ -463,7 +595,9 @@ project "Lunex"
     language "C++"
     cppdialect "C++20"
     staticruntime "off"
-    dependson { "Assimp" }
+    filter "system:windows"
+        dependson { "Assimp" }
+    filter {}
 
     targetdir ("bin/" .. outputdir .. "/%{prj.name}")
     objdir ("bin-int/" .. outputdir .. "/%{prj.name}")
@@ -508,9 +642,12 @@ project "Lunex"
         "%{IncludeDir.entt}",
         "%{IncludeDir.yaml_cpp}",
         "%{IncludeDir.ImGuizmo}",
-        "%{IncludeDir.Assimp}",
-        "%{IncludeDir.VulkanSDK}",
         "%{IncludeDir.miniaudio}",
+        "%{IncludeDir.Recast}",
+        "%{IncludeDir.Detour}",
+        "%{IncludeDir.DetourCrowd}",
+        "%{IncludeDir.DetourTileCache}",
+        "%{IncludeDir.ENet}",
         "Lunex-ScriptCore/src"
     }
 
@@ -525,18 +662,35 @@ project "Lunex"
         includedirs { DLSS_SDK_PATH .. "/include" }
     end
 
+    if STREAMLINE_AVAILABLE then
+        defines { "LNX_HAS_STREAMLINE" }
+        includedirs { STREAMLINE_SDK_PATH .. "/include" }
+    end
+
     links
     {
         "Box2D",
+        "Recast",
+        "ENet",
         "Bullet3",
         "GLFW",
         "Glad",
         "ImGui",
         "yaml-cpp",
         "Lunex-ScriptCore",
-        "opengl32.lib",
-        "%{Library.Vulkan}"
     }
+
+    filter "system:windows"
+        includedirs { "%{IncludeDir.Assimp}", "%{IncludeDir.VulkanSDK}" }
+        links { "ws2_32.lib", "winmm.lib", "opengl32.lib", "%{Library.Vulkan}" }
+
+    -- Linux: Vulkan, shaderc and SPIRV-Cross from the LunarG SDK (VULKAN_SDK), assimp from the system
+    filter "system:linux"
+        pic "On"
+        includedirs { "%{VULKAN_SDK}/include" }
+        removefiles { "Lunex/src/Platform/Windows/WindowsPlatformUtils.cpp" }
+
+    filter {}
 
     filter "files:vendor/ImGuizmo/**.cpp"
         flags { "NoPCH" }
@@ -560,6 +714,8 @@ project "Lunex"
         defines { "LN_DEBUG" }
         runtime "Debug"
         symbols "on"
+
+    filter { "system:windows", "configurations:Debug" }
         libdirs { "$(SolutionDir)vendor/assimp/lib/Debug" }
         links
         {
@@ -580,6 +736,8 @@ project "Lunex"
         defines { "LN_RELEASE" }
         runtime "Release"
         optimize "on"
+
+    filter { "system:windows", "configurations:Release" }
         libdirs { "$(SolutionDir)vendor/assimp/lib/Release" }
         links
         {
@@ -600,6 +758,8 @@ project "Lunex"
         defines { "LN_DIST" }
         runtime "Release"
         optimize "on"
+
+    filter { "system:windows", "configurations:Dist" }
         libdirs { "$(SolutionDir)vendor/assimp/lib/Release" }
         links
         {
@@ -668,6 +828,8 @@ project "Sandbox"
         defines { "LN_DEBUG" }
         runtime "Debug"
         symbols "on"
+
+    filter { "system:windows", "configurations:Debug" }
         postbuildcommands
         {
             "{COPY} \"$(SolutionDir)vendor/assimp/lib/Debug/assimp-vc143-mtd.dll\" \"%{cfg.targetdir}\""
@@ -677,6 +839,8 @@ project "Sandbox"
         defines { "LN_RELEASE" }
         runtime "Release"
         optimize "on"
+
+    filter { "system:windows", "configurations:Release" }
         postbuildcommands
         {
             "{COPY} \"$(SolutionDir)vendor/assimp/lib/Release/assimp-vc143-mt.dll\" \"%{cfg.targetdir}\""
@@ -686,16 +850,113 @@ project "Sandbox"
         defines { "LN_DIST" }
         runtime "Release"
         optimize "on"
+
+    filter { "system:windows", "configurations:Dist" }
         postbuildcommands
         {
             "{COPY} \"$(SolutionDir)vendor/assimp/lib/Release/assimp-vc143-mt.dll\" \"%{cfg.targetdir}\""
         }
 
 -- The program of a compiled game: Compile Project (editor) copies it as <Game>.exe next to <Game>.lnxpak
+-- Tests of the engine that need no window and no GPU: the sources they test are compiled in, with
+-- a small stpch.h (Lunex-Tests/stub). Lunex-Tests [filter...] runs them; CI runs it on every push.
+project "Lunex-Tests"
+    location "Lunex-Tests"
+    kind "ConsoleApp"
+    language "C++"
+    cppdialect "C++20"
+    staticruntime "off"
+
+    targetdir ("bin/" .. outputdir .. "/%{prj.name}")
+    objdir ("bin-int/" .. outputdir .. "/%{prj.name}")
+
+    files
+    {
+        "%{prj.name}/src/**.h",
+        "%{prj.name}/src/**.cpp",
+        -- What the suites test
+        "Lunex/src/Interface/UILayout.cpp", "Lunex/src/Interface/UIText.cpp", "Lunex/src/Interface/UITween.cpp",
+        "Lunex/src/Animation/Curves/Expression.cpp", "Lunex/src/Animation/Curves/FCurve.cpp",
+        "Lunex/src/Animation/Skin/DualQuat.cpp", "Lunex/src/Animation/Skin/SkinWeights.cpp", "Lunex/src/Animation/Skin/AutoWeights.cpp",
+        "Lunex/src/Animation/Rig/BoneNames.cpp", "Lunex/src/Animation/Rig/Metarig.cpp", "Lunex/src/Animation/Retarget/Humanoid.cpp",
+        "Lunex/src/Animation/Nla/Nla.cpp",
+        "Lunex/src/Animation/Graph/AnimGraph.cpp", "Lunex/src/Animation/Graph/AnimNodes.cpp", "Lunex/src/Animation/Graph/AnimGraphInstance.cpp",
+        "Lunex/src/Graph/NodeGraph.cpp",
+        "Lunex/src/Resources/Animation/Animation.cpp",
+        "Lunex/src/Network/NetTransport.cpp"
+    }
+
+    -- The stub first: its stpch.h, Core/Core.h and Log/Log.h stand in for the engine's
+    includedirs { "%{prj.name}/stub", "Lunex/src", "%{IncludeDir.glm}", "%{IncludeDir.yaml_cpp}", "%{IncludeDir.ENet}" }
+
+    defines { "GLM_ENABLE_EXPERIMENTAL", "YAML_CPP_STATIC_DEFINE" }
+
+    links { "yaml-cpp", "ENet" }
+
+    filter "toolset:msc*"
+        buildoptions { "/utf-8", "/fp:precise" }
+
+    filter "system:windows"
+        systemversion "latest"
+        defines { "NOMINMAX", "_CRT_SECURE_NO_WARNINGS" }
+        links { "ws2_32", "winmm" }
+
+    filter "system:linux"
+        links { "pthread" }
+
+    filter "configurations:Debug"
+        runtime "Debug"
+        symbols "on"
+
+    filter "configurations:Release"
+        runtime "Release"
+        optimize "on"
+
+    filter "configurations:Dist"
+        runtime "Release"
+        optimize "on"
+
+-- The master server of multiplayer: the list of public games and the go-between to join one
+-- behind a router (Lunex/src/Network/NetRawProtocol.h). A small console program, no engine.
+project "Lunex-MasterServer"
+    location "Lunex-MasterServer"
+    kind "ConsoleApp"
+    language "C++"
+    cppdialect "C++20"
+    staticruntime "off"
+
+    targetdir ("bin/" .. outputdir .. "/%{prj.name}")
+    objdir ("bin-int/" .. outputdir .. "/%{prj.name}")
+
+    files { "%{prj.name}/src/**.cpp", "Lunex/src/Network/NetBuffer.h", "Lunex/src/Network/NetRawProtocol.h" }
+
+    includedirs { "Lunex/src", "%{IncludeDir.glm}", "%{IncludeDir.ENet}" }
+
+    links { "ENet" }
+
+    filter "toolset:msc*"
+        buildoptions { "/utf-8" }
+    filter {}
+
+    filter "system:windows"
+        systemversion "latest"
+        links { "ws2_32", "winmm" }
+
+    filter "configurations:Debug"
+        runtime "Debug"
+        symbols "on"
+
+    filter "configurations:Release"
+        runtime "Release"
+        optimize "on"
+
+    filter "configurations:Dist"
+        runtime "Release"
+        optimize "on"
+
 project "Lunex-Runtime"
     location "Lunex-Runtime"
     kind "WindowedApp"
-    entrypoint "mainCRTStartup"
     language "C++"
     cppdialect "C++20"
     staticruntime "off"
@@ -738,18 +999,34 @@ project "Lunex-Runtime"
         "Lunex"
     }
 
-    buildoptions { "/utf-8" }
+    filter "toolset:msc*"
+        buildoptions { "/utf-8" }
+    filter {}
 
     CopyDLSSRuntime()
 
     filter "system:windows"
         systemversion "latest"
+        entrypoint "mainCRTStartup"
+
+    -- Everything the engine library uses, in one group so the order does not matter
+    filter "system:linux"
+        linkgroups "On"
+        libdirs { "%{VULKAN_SDK}/lib" }
+        links
+        {
+            "Lunex-ScriptCore", "Box2D", "Recast", "ENet", "Bullet3", "GLFW", "Glad", "ImGui", "yaml-cpp",
+            "vulkan", "shaderc_combined", "spirv-cross-glsl", "spirv-cross-core", "assimp",
+            "GL", "X11", "dl", "pthread"
+        }
 
     filter "configurations:Debug"
         kind "ConsoleApp"   -- the log in a console while developing
         defines { "LN_DEBUG" }
         runtime "Debug"
         symbols "on"
+
+    filter { "system:windows", "configurations:Debug" }
         postbuildcommands
         {
             "{COPY} \"$(SolutionDir)vendor/assimp/lib/Debug/assimp-vc143-mtd.dll\" \"%{cfg.targetdir}\""
@@ -759,6 +1036,8 @@ project "Lunex-Runtime"
         defines { "LN_RELEASE" }
         runtime "Release"
         optimize "on"
+
+    filter { "system:windows", "configurations:Release" }
         postbuildcommands
         {
             "{COPY} \"$(SolutionDir)vendor/assimp/lib/Release/assimp-vc143-mt.dll\" \"%{cfg.targetdir}\""
@@ -768,6 +1047,8 @@ project "Lunex-Runtime"
         defines { "LN_DIST" }
         runtime "Release"
         optimize "on"
+
+    filter { "system:windows", "configurations:Dist" }
         postbuildcommands
         {
             "{COPY} \"$(SolutionDir)vendor/assimp/lib/Release/assimp-vc143-mt.dll\" \"%{cfg.targetdir}\""
@@ -828,7 +1109,9 @@ project "Lunex-Editor"
         "Lunex"
     }
 
-    buildoptions { "/utf-8" }
+    filter "toolset:msc*"
+        buildoptions { "/utf-8" }
+    filter {}
 
     CopyDLSSRuntime()
 
@@ -839,6 +1122,8 @@ project "Lunex-Editor"
         defines { "LN_DEBUG" }
         runtime "Debug"
         symbols "on"
+
+    filter { "system:windows", "configurations:Debug" }
         postbuildcommands
         {
             "{COPY} \"$(SolutionDir)vendor/assimp/lib/Debug/assimp-vc143-mtd.dll\" \"%{cfg.targetdir}\"",
@@ -851,6 +1136,8 @@ project "Lunex-Editor"
         defines { "LN_RELEASE" }
         runtime "Release"
         optimize "on"
+
+    filter { "system:windows", "configurations:Release" }
         postbuildcommands
         {
             "{COPY} \"$(SolutionDir)vendor/assimp/lib/Release/assimp-vc143-mt.dll\" \"%{cfg.targetdir}\"",
@@ -863,6 +1150,8 @@ project "Lunex-Editor"
         defines { "LN_DIST" }
         runtime "Release"
         optimize "on"
+
+    filter { "system:windows", "configurations:Dist" }
         postbuildcommands
         {
             "{COPY} \"$(SolutionDir)vendor/assimp/lib/Release/assimp-vc143-mt.dll\" \"%{cfg.targetdir}\"",

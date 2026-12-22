@@ -1,69 +1,35 @@
 #include "stpch.h"
 #include "AnimationEditorPanel.h"
 
-#include "../UI/LunexUI.h"
-#include "Resources/Animation/IKSolver.h"
+#include "Panels/Animation/AnimEditorCommon.h"
+#include "Editor/Pose/PoseSession.h"
+#include "Editor/Undo/UndoHistory.h"
+#include "Assets/Animation/ActionAsset.h"
+#include "Animation/Curves/Action.h"
 #include "Resources/Mesh/Model.h"
 #include "Project/Project.h"
-#include "Utils/PlatformUtils.h"
-#include "Editor/Undo/UndoDocuments.h"
-
-#include <imgui.h>
-#include <imgui_internal.h>
-#include <ImGuizmo.h>
-
-#include <glm/gtc/type_ptr.hpp>
-#include <glm/gtx/quaternion.hpp>
-
-#include <algorithm>
-#include <cmath>
-#include <functional>
 #include "UI/Input/Shortcuts.h"
 #include "UI/Input/ShortcutScopes.h"
 
+#include <imgui_internal.h>
+
+#include <algorithm>
+#include <cmath>
+#include <cstring>
+
 namespace Lunex {
 
+	using namespace Anim;
+	using namespace AnimEditor;
+
 	AnimationEditorPanel* AnimationEditorPanel::s_Instance = nullptr;
-	AnimationEditorPanel* AnimationEditorPanel::s_Active = nullptr;
-
-	namespace {
-		ImU32 KeyColor(AnimationKeyType type) {
-			switch (type) {
-				case AnimationKeyType::Rotation: return IM_COL32(217, 130, 43, 255);   // accent orange
-				case AnimationKeyType::Position: return IM_COL32(70, 150, 255, 255);   // blue
-				default:                         return IM_COL32(235, 235, 235, 255);  // both
-			}
-		}
-
-		const char* KeyTypeLabel(AnimationKeyType type) {
-			switch (type) {
-				case AnimationKeyType::Rotation: return "Rotation";
-				case AnimationKeyType::Position: return "Position";
-				default: return "Both";
-			}
-		}
-
-		std::filesystem::path AssetRelative(const std::filesystem::path& p) {
-			if (auto project = Project::GetActive()) {
-				std::error_code ec;
-				auto rel = std::filesystem::relative(p, project->GetAssetDirectory(), ec);
-				if (!ec && !rel.empty() && rel.string().rfind("..", 0) != 0) return rel;
-			}
-			return p;
-		}
-	}
 
 	// ============================================================================
 	// LIFETIME / TARGET
 	// ============================================================================
 
 	AnimationEditorPanel::AnimationEditorPanel() { s_Instance = this; }
-	AnimationEditorPanel::~AnimationEditorPanel() {
-		if (s_Instance == this) s_Instance = nullptr;
-		if (s_Active == this) s_Active = nullptr;
-	}
-
-	AnimationEditorPanel* AnimationEditorPanel::GetActive() { return s_Active; }
+	AnimationEditorPanel::~AnimationEditorPanel() { if (s_Instance == this) s_Instance = nullptr; }
 
 	void AnimationEditorPanel::OpenFor(Entity entity) {
 		if (!s_Instance) return;
@@ -73,678 +39,722 @@ namespace Lunex {
 
 	void AnimationEditorPanel::SetContext(const Ref<Scene>& scene) {
 		if (scene == m_Scene) return;
-		ReleaseTarget();
 		m_Scene = scene;
 		m_Entity = {};
-		m_SelectedNode = -1;
-		m_Pose.clear();
-		m_DirtyNodes.clear();
-		m_PoseEdited = false;
-		m_Playing = false;
+		m_ChannelsFor = nullptr;
 	}
 
 	void AnimationEditorPanel::SetSelectedEntity(Entity entity) {
 		if (entity == m_Entity) return;
-		ReleaseTarget();
 		m_Entity = entity;
-		m_Asset.reset();          // the new target's active clip is picked up in OnUpdate
-		m_AssetPath.clear();
-		m_Time = 0.0f;
-		m_Playing = false;
-		m_SelectedNode = -1;
-		m_Pose.clear();
-		m_DirtyNodes.clear();
-		m_PoseEdited = false;
+		m_ChannelsFor = nullptr;
+		m_ViewInitialized = false;
+		m_ActiveCurve = m_ActiveGroup = m_ActiveTrack = -1;
+		m_Transform = KeyTransform::None;
 	}
 
-	bool AnimationEditorPanel::HasValidTarget() const {
+	bool AnimationEditorPanel::ResolveTarget(Target& t) const {
 		if (!m_Scene || !m_Scene->IsEntityValid(m_Entity)) return false;
 		Entity e = m_Entity;
 		if (!e.HasComponent<MeshComponent>() || !e.HasComponent<AnimatorComponent>()) return false;
 		const auto& mesh = e.GetComponent<MeshComponent>();
-		return mesh.MeshModel && mesh.MeshModel->IsSkinned();
-	}
-
-	const Skeleton* AnimationEditorPanel::GetSkeleton() const {
-		Entity e = m_Entity;
-		return HasValidTarget() ? e.GetComponent<MeshComponent>().MeshModel->GetSkeleton().get() : nullptr;
-	}
-
-	AnimatorComponent* AnimationEditorPanel::GetAnimator() const {
-		Entity e = m_Entity;
-		return HasValidTarget() ? &e.GetComponent<AnimatorComponent>() : nullptr;
-	}
-
-	void AnimationEditorPanel::ReleaseTarget() {
-		if (auto* animator = GetAnimator()) {
-			animator->UseEditPose = false;
-			animator->EditPose.clear();
-			animator->EditorSelectedNode = -1;
+		if (!mesh.MeshModel || !mesh.MeshModel->IsSkinned()) return false;
+		t.Animator = &e.GetComponent<AnimatorComponent>();
+		t.ModelPtr = mesh.MeshModel.get();
+		t.Skel = mesh.MeshModel->GetSkeleton().get();
+		const int count = AnimatorClips::Count(*t.ModelPtr, *t.Animator);
+		if (count > 0) {
+			t.Clip = AnimatorClips::Resolve(*t.ModelPtr, *t.Animator, std::clamp(t.Animator->ClipIndex, 0, count - 1));
+			t.Action = t.Clip.Action;
+			if (t.Action) {
+				t.Fps = t.Action->FrameRate > 0.0f ? t.Action->FrameRate : 30.0f;
+				const int modelClips = int(t.ModelPtr->GetAnimations().size());
+				const int asset = t.Animator->ClipIndex - modelClips;
+				if (asset >= 0 && asset < int(t.Animator->AnimationAssets.size()))
+					t.File = Project::ResolveAssetPath(t.Animator->AnimationAssets[asset]);
+			}
 		}
-		m_HoveredJoint = -1;
-		if (s_Active == this) s_Active = nullptr;
+		return true;
 	}
-
-	std::string AnimationEditorPanel::NodeName(int node) const {
-		const Skeleton* s = GetSkeleton();
-		return (s && node >= 0 && node < static_cast<int>(s->Nodes.size())) ? s->Nodes[node].Name : std::string();
-	}
-
-	// assimp inserts "$AssimpFbx$" pivot helper nodes; they are hidden in the tree
-	bool AnimationEditorPanel::IsHelperNode(int node) const {
-		return NodeName(node).find("$AssimpFbx$") != std::string::npos;
-	}
-
-	float AnimationEditorPanel::SnapTime(float t) const {
-		float fps = m_Asset ? std::max(m_Asset->FrameRate, 1.0f) : 30.0f;
-		return std::round(t * fps) / fps;
-	}
-
-	void AnimationEditorPanel::SamplePoseAtTime() {
-		const Skeleton* skel = GetSkeleton();
-		if (!skel) return;
-		const AnimationClip* clip = m_Asset ? m_Asset->GetClip(*skel) : nullptr;
-		AnimationSampler::SampleLocalPose(*skel, clip, m_Time, m_Asset ? m_Asset->Loop : true, m_Pose);
-	}
-
-	// ============================================================================
-	// UPDATE
-	// ============================================================================
-
-	void AnimationEditorPanel::OnUpdate(float dt) {
-		if (!m_IsOpen || !HasValidTarget()) {
-			ReleaseTarget();
-			return;
-		}
-
-		const Skeleton* skel = GetSkeleton();
-
-		// Pick up the clip the Animator is playing when it is an authored .luanim
-		if (!m_Asset) {
-			auto* animator = GetAnimator();
-			const int modelClips = static_cast<int>(m_Entity.GetComponent<MeshComponent>().MeshModel->GetAnimations().size());
-			const int assetIndex = animator->ClipIndex - modelClips;
-			if (assetIndex >= 0 && assetIndex < static_cast<int>(animator->AnimationAssets.size()))
-				OpenAsset(Project::ResolveAssetPath(animator->AnimationAssets[assetIndex]));
-		}
-
-		if (m_Playing && m_Asset) {
-			m_Time += dt;
-			float duration = std::max(m_Asset->Duration, 1e-3f);
-			if (m_Time > duration) m_Time = m_Asset->Loop ? std::fmod(m_Time, duration) : duration;
-			m_PoseEdited = false;
-		}
-		if (!m_PoseEdited || m_Pose.size() != skel->Nodes.size()) {
-			SamplePoseAtTime();
-			m_DirtyNodes.clear();
-		}
-
-		auto* animator = GetAnimator();
-		animator->UseEditPose = m_EditMode;
-		animator->EditPose = m_Pose;
-		animator->ShowSkeleton = true;
-		animator->EditorSelectedNode = m_SelectedNode;
-		s_Active = this;
-	}
-
-	// ============================================================================
-	// ACTIONS
-	// ============================================================================
 
 	void AnimationEditorPanel::OpenAsset(const std::filesystem::path& path) {
-		auto asset = AnimationAsset::GetOrLoad(path);
-		if (!asset) {
-			LNX_LOG_ERROR("Animation Editor: could not open {0}", path.string());
-			return;
-		}
-		m_Asset = asset;
-		m_AssetPath = path;
-		m_Time = 0.0f;
-		m_PoseEdited = false;
+		if (!m_Scene || !m_Scene->IsEntityValid(m_Entity)) { m_IsOpen = true; return; }
+		Entity e = m_Entity;
+		if (!e.HasComponent<AnimatorComponent>() || !e.HasComponent<MeshComponent>()) { m_IsOpen = true; return; }
+		auto& animator = e.GetComponent<AnimatorComponent>();
+		const auto& mesh = e.GetComponent<MeshComponent>();
+		const std::string stored = AnimatorClips::StoredPath(path);
+		auto it = std::find(animator.AnimationAssets.begin(), animator.AnimationAssets.end(), stored);
+		if (it == animator.AnimationAssets.end()) { animator.AnimationAssets.push_back(stored); it = animator.AnimationAssets.end() - 1; }
+		const int modelClips = mesh.MeshModel ? int(mesh.MeshModel->GetAnimations().size()) : 0;
+		animator.ClipIndex = modelClips + int(it - animator.AnimationAssets.begin());
+		animator.Time = 0.0f;
+		m_ChannelsFor = nullptr;
+		m_ViewInitialized = false;
 		m_IsOpen = true;
-		AttachAssetToAnimator();
 	}
 
-	void AnimationEditorPanel::NewAsset() {
-		std::string file = FileDialogs::SaveFile("Lunex Animation (*.luanim)\0*.luanim\0");
-		if (file.empty()) return;
-		std::filesystem::path path(file);
-		if (path.extension() != ".luanim") path += ".luanim";
+	void AnimationEditorPanel::OnUpdate(float) {}
 
-		auto asset = CreateRef<AnimationAsset>(path.stem().string());
-		asset->Duration = 2.0f;
-		asset->FrameRate = 30.0f;
-		if (!asset->SaveToFile(path)) return;
-		OpenAsset(path);
+	// ============================================================================
+	// TIME
+	// ============================================================================
+
+	static bool PosingEntity(Entity e) { return PoseSession::Get().IsActive() && PoseSession::Get().GetEntity() == e; }
+
+	float AnimationEditorPanel::CurrentFrame(const Target& t) const {
+		const float seconds = PosingEntity(m_Entity) ? PoseSession::Get().GetTime() : t.Animator->Time;
+		if (t.Action) return t.Action->FrameAt(seconds, t.Animator->Loop && m_View != View::Nla);
+		return seconds * t.Fps;
 	}
 
-	void AnimationEditorPanel::OpenAssetDialog() {
-		std::string file = FileDialogs::OpenFile("Lunex Animation (*.luanim)\0*.luanim\0");
-		if (!file.empty()) OpenAsset(file);
+	void AnimationEditorPanel::SetCurrentFrame(Target& t, float frame) {
+		float seconds = frame / t.Fps;
+		if (t.Action && m_View != View::Nla) seconds = (frame - t.Action->Data.Range().x) / t.Fps;
+		seconds = std::max(seconds, 0.0f);
+		if (PosingEntity(m_Entity)) PoseSession::Get().SetTime(seconds);
+		else t.Animator->Time = seconds;
 	}
 
-	void AnimationEditorPanel::SaveAsset() {
-		if (m_Asset && !m_AssetPath.empty() && m_Asset->SaveToFile(m_AssetPath)) {
-			LNX_LOG_INFO("Animation saved: {0} ({1} keys)", m_AssetPath.filename().string(), m_Asset->GetKeyCount());
-		}
+	// A clip made by Convert / New: it becomes what the Animator plays (and what gets keyed)
+	bool AnimationEditorPanel::UseNewAction(Target& t, int index) {
+		if (index < 0) return false;
+		t.Animator->ClipIndex = index;
+		t.Animator->Time = 0.0f;
+		m_ViewInitialized = false;
+		m_Message.clear();
+		return true;
 	}
 
-	// Add the clip to the Animator's list (if missing) and select it
-	void AnimationEditorPanel::AttachAssetToAnimator() {
-		auto* animator = GetAnimator();
-		if (!animator || m_AssetPath.empty()) return;
-		std::string stored = AssetRelative(m_AssetPath).generic_string();
-
-		int index = -1;
-		for (size_t i = 0; i < animator->AnimationAssets.size(); i++) {
-			std::error_code ec;
-			if (animator->AnimationAssets[i] == stored ||
-				std::filesystem::equivalent(Project::ResolveAssetPath(animator->AnimationAssets[i]), m_AssetPath, ec)) {
-				index = static_cast<int>(i);
-				break;
-			}
-		}
-		if (index < 0) {
-			animator->AnimationAssets.push_back(stored);
-			index = static_cast<int>(animator->AnimationAssets.size()) - 1;
-		}
-		const auto& model = m_Entity.GetComponent<MeshComponent>().MeshModel;
-		animator->ClipIndex = static_cast<int>(model->GetAnimations().size()) + index;
-	}
-
-	void AnimationEditorPanel::KeySelected(AnimationKeyType type) {
-		const Skeleton* skel = GetSkeleton();
-		if (!skel || !m_Asset) return;
-
-		std::set<int> nodes = m_DirtyNodes;
-		if (m_SelectedNode >= 0) nodes.insert(m_SelectedNode);
-		const float t = SnapTime(m_Time);
-
-		for (int node : nodes) {
-			if (node < 0 || node >= static_cast<int>(m_Pose.size())) continue;
-			// Chain bones moved by IK only need their rotation keyed
-			AnimationKeyType nodeType = (node == m_SelectedNode) ? type : AnimationKeyType::Rotation;
-			m_Asset->SetKey(skel->Nodes[node].Name, t, nodeType, m_Pose[node].Translation, m_Pose[node].Rotation);
-		}
-		m_DirtyNodes.clear();
-		m_PoseEdited = false;   // the clip now reproduces this pose
-		if (m_SelectedNode >= 0) { m_SelectedKeyBone = NodeName(m_SelectedNode); m_SelectedKeyTime = t; }
-	}
-
-	void AnimationEditorPanel::DeleteSelectedKey() {
-		if (!m_Asset || m_SelectedKeyBone.empty()) return;
-		if (m_Asset->RemoveKey(m_SelectedKeyBone, m_SelectedKeyTime)) {
-			m_SelectedKeyBone.clear();
-			m_SelectedKeyTime = -1.0f;
-			m_PoseEdited = false;
-		}
+	void AnimationEditorPanel::TogglePlay(Target& t) {
+		if (PosingEntity(m_Entity)) PoseSession::Get().SetPlaying(!PoseSession::Get().IsPlaying());
+		else if (t.Animator->EditorPlaying || t.Animator->PreviewInEditor) { t.Animator->EditorPlaying = false; t.Animator->PreviewInEditor = false; }
+		else t.Animator->EditorPlaying = true;
 	}
 
 	// ============================================================================
-	// VIEWPORT BONE GIZMO
+	// CHANNELS
 	// ============================================================================
 
-	bool AnimationEditorPanel::WantsBoneGizmo() const {
-		return m_IsOpen && m_EditMode && !m_Playing && HasValidTarget() && m_SelectedNode >= 0;
-	}
-
-	void AnimationEditorPanel::DrawJointOverlay(const glm::mat4& view, const glm::mat4& projection,
-		const glm::vec2& viewportMin, const glm::vec2& viewportMax)
-	{
-		m_HoveredJoint = -1;
-		const Skeleton* skel = GetSkeleton();
-		if (!skel || !m_EditMode || m_Pose.size() != skel->Nodes.size()) return;
-
-		std::vector<glm::mat4> model;
-		IK::ComputeModelSpace(*skel, m_Pose, model);
-		const glm::mat4 viewProj = projection * view * m_Scene->GetWorldTransform(m_Entity);
-		const glm::vec2 size = viewportMax - viewportMin;
-		const ImVec2 mouse = ImGui::GetIO().MousePos;
-		ImDrawList* dl = ImGui::GetWindowDrawList();
-
-		auto toScreen = [&](int node, ImVec2& out) {
-			glm::vec4 clip = viewProj * glm::vec4(glm::vec3(model[node][3]), 1.0f);
-			if (clip.w <= 0.0f) return false;
-			glm::vec2 ndc = glm::vec2(clip) / clip.w;
-			out = ImVec2(viewportMin.x + (ndc.x * 0.5f + 0.5f) * size.x, viewportMin.y + (0.5f - ndc.y * 0.5f) * size.y);
-			return out.x >= viewportMin.x && out.y >= viewportMin.y && out.x <= viewportMax.x && out.y <= viewportMax.y;
-		};
-
-		float bestDist = 8.0f;
-		for (int i = 0; i < static_cast<int>(skel->Nodes.size()); i++) {
-			if (skel->Nodes[i].BoneIndex < 0 || IsHelperNode(i)) continue;
-			ImVec2 p;
-			if (!toScreen(i, p)) continue;
-			const bool selected = (i == m_SelectedNode);
-			dl->AddCircleFilled(p, selected ? 5.5f : 3.5f, IM_COL32(15, 15, 15, 200));
-			dl->AddCircleFilled(p, selected ? 4.0f : 2.5f, selected ? IM_COL32(50, 215, 255, 255) : IM_COL32(255, 215, 60, 255));
-			float d = std::hypot(mouse.x - p.x, mouse.y - p.y);
-			if (d < bestDist) { bestDist = d; m_HoveredJoint = i; }
+	void AnimationEditorPanel::BuildChannels(const Action& action, const Skeleton* skeleton) {
+		m_Groups.clear();
+		std::unordered_map<std::string, int> byName;
+		for (int i = 0; i < int(action.Curves.size()); i++) {
+			const FCurve& c = action.Curves[i];
+			const PropertyPath path = PropertyPath::Parse(c.DataPath);
+			std::string group = path.IsBone() ? path.BoneName : (c.Group.empty() ? std::string("Object") : c.Group);
+			auto it = byName.find(group);
+			if (it == byName.end()) { it = byName.emplace(group, int(m_Groups.size())).first; m_Groups.push_back({ group, {} }); }
+			Channel ch;
+			ch.Curve = i;
+			ch.Label = ChannelLabel(path, c.ArrayIndex);
+			ch.Color = ChannelColor(path, c.ArrayIndex);
+			m_Groups[it->second].Channels.push_back(ch);
 		}
-
-		if (ImGuizmo::IsOver() || ImGuizmo::IsUsing()) { m_HoveredJoint = -1; return; }
-		ImVec2 p;
-		if (m_HoveredJoint >= 0 && toScreen(m_HoveredJoint, p)) {
-			dl->AddCircle(p, 7.0f, IM_COL32(255, 255, 255, 230), 0, 1.5f);
-			std::string name = NodeName(m_HoveredJoint);
-			if (name.rfind("mixamorig:", 0) == 0) name = name.substr(10);
-			dl->AddText(ImVec2(p.x + 9.0f, p.y - 7.0f), IM_COL32(255, 255, 255, 230), name.c_str());
-			if (ImGui::IsMouseClicked(ImGuiMouseButton_Left)) m_SelectedNode = m_HoveredJoint;
+		// Skeleton order (parents before children), like Blender's bone order
+		if (skeleton) {
+			auto order = [&](const Group& g) {
+				auto n = skeleton->NodeIndexByName.find(g.Name);
+				return n == skeleton->NodeIndexByName.end() ? 1 << 30 : n->second;
+			};
+			std::stable_sort(m_Groups.begin(), m_Groups.end(), [&](const Group& a, const Group& b) { return order(a) < order(b); });
 		}
 	}
 
-	void AnimationEditorPanel::DrawBoneGizmo(const glm::mat4& view, const glm::mat4& projection, int gizmoType,
-		const glm::vec2& viewportMin, const glm::vec2& viewportMax)
-	{
-		const Skeleton* skel = GetSkeleton();
-		if (!skel || m_Pose.size() != skel->Nodes.size()) return;
+	std::set<std::string> AnimationEditorPanel::PoseSelectedBones(const Target&) const {
+		std::set<std::string> names;
+		if (!PosingEntity(m_Entity)) return names;
+		for (int node : PoseSession::Get().GetSelected()) names.insert(PoseSession::Get().BoneName(node));
+		return names;
+	}
 
-		std::vector<glm::mat4> model;
-		IK::ComputeModelSpace(*skel, m_Pose, model);
-		glm::mat4 entityWorld = m_Scene->GetWorldTransform(m_Entity);
-		glm::mat4 boneWorld = entityWorld * model[m_SelectedNode];
+	bool AnimationEditorPanel::CurveVisible(int curve) const {
+		// Groups are built from the curves, so a curve belongs to the group that lists it
+		for (const Group& g : m_Groups)
+			for (const Channel& ch : g.Channels)
+				if (ch.Curve == curve) {
+					if (m_View == View::Graph && m_Hidden.count(g.Name + "|" + ch.Label)) return false;
+					return true;
+				}
+		return false;
+	}
 
-		// IK mode always drags the effector; FK uses the editor's W/E selection
-		ImGuizmo::OPERATION op = m_IKMode ? ImGuizmo::TRANSLATE
-			: (gizmoType == ImGuizmo::ROTATE ? ImGuizmo::ROTATE : ImGuizmo::TRANSLATE);
+	void AnimationEditorPanel::BuildRows() {
+		m_Rows.clear();
+		Target t;
+		if (!ResolveTarget(t) || !t.Action) return;
+		const std::set<std::string> selected = PoseSelectedBones(t);
+		const bool filterBones = m_OnlySelected && !selected.empty();
+		std::string search = m_Search;
+		std::transform(search.begin(), search.end(), search.begin(), [](unsigned char c) { return char(std::tolower(c)); });
 
-		ImGuizmo::SetOrthographic(false);
-		ImGuizmo::SetDrawlist();
-		ImGuizmo::SetRect(viewportMin.x, viewportMin.y, viewportMax.x - viewportMin.x, viewportMax.y - viewportMin.y);
-
-		// Normalize away the (often 0.01) skeleton scale so the gizmo has a usable size
-		glm::vec3 scale(glm::length(glm::vec3(boneWorld[0])), glm::length(glm::vec3(boneWorld[1])), glm::length(glm::vec3(boneWorld[2])));
-		glm::mat4 gizmo = boneWorld;
-		for (int c = 0; c < 3; c++) if (scale[c] > 1e-8f) gizmo[c] /= scale[c];
-
-		ImGuizmo::Manipulate(glm::value_ptr(view), glm::value_ptr(projection), op,
-			op == ImGuizmo::ROTATE ? ImGuizmo::LOCAL : ImGuizmo::WORLD, glm::value_ptr(gizmo));
-
-		const bool using_ = ImGuizmo::IsUsing();
-		if (using_) {
-			for (int c = 0; c < 3; c++) gizmo[c] *= scale[c];
-			glm::mat4 desiredModel = glm::inverse(entityWorld) * gizmo;
-
-			if (m_IKMode) {
-				IK::SolveCCD(*skel, m_Pose, m_SelectedNode, m_IKChainLength, glm::vec3(desiredModel[3]));
-				for (int j = skel->Nodes[m_SelectedNode].Parent, c = 0; j >= 0 && c < m_IKChainLength; j = skel->Nodes[j].Parent, c++)
-					m_DirtyNodes.insert(j);
+		float y = 0.0f;
+		m_Rows.push_back({ Row::Summary, -1, -1, y });
+		y += kRowHeight;
+		for (int g = 0; g < int(m_Groups.size()); g++) {
+			const Group& group = m_Groups[g];
+			const bool isBone = t.Skel && t.Skel->NodeIndexByName.count(group.Name);
+			if (filterBones && isBone && !selected.count(group.Name)) continue;
+			if (!search.empty()) {
+				std::string name = group.Name;
+				std::transform(name.begin(), name.end(), name.begin(), [](unsigned char c) { return char(std::tolower(c)); });
+				if (name.find(search) == std::string::npos) continue;
 			}
-			else {
-				IK::SetNodeModelTransform(*skel, m_Pose, model, m_SelectedNode, desiredModel,
-					op == ImGuizmo::ROTATE, op == ImGuizmo::TRANSLATE);
-				m_DirtyNodes.insert(m_SelectedNode);
+			m_Rows.push_back({ Row::GroupRow, g, -1, y });
+			y += kRowHeight;
+			if (m_Collapsed.count(group.Name)) continue;
+			for (const Channel& ch : group.Channels) {
+				m_Rows.push_back({ Row::ChannelRow, g, ch.Curve, y });
+				y += kRowHeight;
 			}
-			m_PoseEdited = true;
 		}
+	}
 
-		// Auto-key when a drag finishes
-		if (m_GizmoWasUsing && !using_ && m_AutoKey) {
-			KeySelected(m_IKMode ? AnimationKeyType::Rotation
-				: (op == ImGuizmo::ROTATE ? AnimationKeyType::Rotation : AnimationKeyType::Position));
+	std::vector<int> AnimationEditorPanel::RowCurves(const Row& row) const {
+		std::vector<int> curves;
+		if (row.Type == Row::ChannelRow) { curves.push_back(row.Curve); return curves; }
+		for (const Row& r : m_Rows) {
+			if (r.Type == Row::Summary) continue;
+			if (row.Type == Row::GroupRow && r.GroupIndex != row.GroupIndex) continue;
+			if (r.Type == Row::GroupRow) {
+				// Collapsed groups have no channel rows: their curves count through the group
+				if (m_Collapsed.count(m_Groups[r.GroupIndex].Name))
+					for (const Channel& ch : m_Groups[r.GroupIndex].Channels) curves.push_back(ch.Curve);
+				continue;
+			}
+			curves.push_back(r.Curve);
 		}
-		m_GizmoWasUsing = using_;
+		std::sort(curves.begin(), curves.end());
+		curves.erase(std::unique(curves.begin(), curves.end()), curves.end());
+		return curves;
+	}
+
+	void AnimationEditorPanel::SelectBoneOfGroup(Target& t, int group, bool extend) {
+		if (!PosingEntity(m_Entity) || !t.Skel || group < 0 || group >= int(m_Groups.size())) return;
+		auto n = t.Skel->NodeIndexByName.find(m_Groups[group].Name);
+		if (n != t.Skel->NodeIndexByName.end()) PoseSession::Get().Select(n->second, extend, extend);
 	}
 
 	// ============================================================================
-	// UI
+	// WINDOW
 	// ============================================================================
 
 	void AnimationEditorPanel::OnImGuiRender() {
 		if (!m_IsOpen) return;
-		// Keys and clip settings are under undo; the pose follows the restored clip
-		UndoDocuments::TrackAnimation(m_Asset, [this] {
-			m_PoseEdited = false;
-			if (HasValidTarget()) SamplePoseAtTime();
-		});
+		ImGui::SetNextWindowSize(ImVec2(1100, 420), ImGuiCond_FirstUseEver);
+		// The first time it ever opens: a tab of the bottom area, as Blender's Dope Sheet
+		// (afterwards imgui.ini keeps wherever it was put)
+		if (!m_DockChecked) {
+			m_DockChecked = true;
+			if (!ImGui::FindWindowSettingsByID(ImHashStr("Animation Editor")))
+				if (ImGuiWindow* browser = ImGui::FindWindowByName("Content Browser"); browser && browser->DockId != 0)
+					ImGui::SetNextWindowDockID(browser->DockId, ImGuiCond_Always);
+		}
+		if (m_Focus) { ImGui::SetNextWindowFocus(); m_Focus = false; }
+		if (!ImGui::Begin("Animation Editor", &m_IsOpen)) { ImGui::End(); return; }
 
-		ImGui::SetNextWindowSize(ImVec2(980, 380), ImGuiCond_FirstUseEver);
-		if (!ImGui::Begin("Animation Editor", &m_IsOpen)) {
+		Target t;
+		if (!ResolveTarget(t)) {
+			ImGui::TextDisabled("Select an entity with a rigged mesh and an Animator to edit its animation.");
+			ImGui::TextDisabled("Pose its bones in the viewport's Pose mode; the keys, curves and NLA strips are edited here.");
 			ImGui::End();
-			if (!m_IsOpen) ReleaseTarget();
 			return;
 		}
 
-		if (!HasValidTarget()) {
-			ImGui::TextDisabled("Select an entity with a rigged Mesh Renderer and an Animator component.");
-			ImGui::TextDisabled("(Import an FBX/glTF with bones, add Animator from 'Add Component'.)");
-			ImGui::End();
-			return;
+		// The action is watched for undo while it is shown (and saved after undo / redo)
+		if (t.Action && !t.File.empty()) {
+			std::weak_ptr<ActionAsset> weak = t.Action;
+			const std::filesystem::path file = t.File;
+			UndoHistory::Get().TrackDocument<ActionAsset>(t.Action, "Action: " + t.Action->Data.Name,
+				[](const ActionAsset& a) { return a.ToText(); },
+				[](ActionAsset& a, const std::string& state) { a.FromText(state); a.MarkEdited(); },
+				[weak, file] { if (auto a = weak.lock()) a->SaveToFile(file); });
 		}
 
-		DrawToolbar();
-		ImGui::Separator();
+		// Channels follow the action's curves
+		if (t.Action && (m_ChannelsFor != t.Action.get() || m_ChannelsCurveCount != t.Action->Data.Curves.size())) {
+			BuildChannels(t.Action->Data, t.Skel);
+			m_ChannelsFor = t.Action.get();
+			m_ChannelsCurveCount = t.Action->Data.Curves.size();
+			if (m_ActiveCurve >= int(m_ChannelsCurveCount)) m_ActiveCurve = -1;
+		}
+		if (!t.Action) { m_Groups.clear(); m_ChannelsFor = nullptr; }
+		BuildRows();
 
-		// Resizable bone column with horizontal scroll (deep rigs exceed the column width)
-		ImGui::BeginChild("##AnimBones", ImVec2(240, 0), ImGuiChildFlags_Borders | ImGuiChildFlags_ResizeX, ImGuiWindowFlags_HorizontalScrollbar);
-		DrawBoneTree();
-		ImGui::EndChild();
-		ImGui::SameLine();
-		ImGui::BeginChild("##AnimTimeline", ImVec2(0, 0), true, ImGuiWindowFlags_NoScrollWithMouse);
-		DrawTimeline();
-		ImGui::EndChild();
+		DrawToolbar(t);
 
-		// Keys while the panel has the focus (Input Settings > Animation Editor)
 		Shortcuts::ActivateIfFocused(ShortcutScope::AnimationEditor);
-		if (Shortcuts::Pressed("AnimationEditor.InsertKey")) KeySelected(AnimationKeyType::Both);
-		if (Shortcuts::Pressed("AnimationEditor.DeleteKey")) DeleteSelectedKey();
-		if (Shortcuts::Pressed("AnimationEditor.TogglePlay")) m_Playing = !m_Playing;
+		const bool focused = ImGui::IsWindowFocused(ImGuiFocusedFlags_RootAndChildWindows);
 
-		ImGui::End();
-		if (!m_IsOpen) ReleaseTarget();
-	}
-
-	void AnimationEditorPanel::DrawToolbar() {
-
-		if (ImGui::Button("New")) NewAsset();
-		ImGui::SameLine();
-		if (ImGui::Button("Open")) OpenAssetDialog();
-		ImGui::SameLine();
-		ImGui::BeginDisabled(!m_Asset);
-		if (ImGui::Button(m_Asset && m_Asset->IsDirty() ? "Save*" : "Save")) SaveAsset();
-		ImGui::EndDisabled();
-
-		// Clip picker (authored clips on this Animator)
-		ImGui::SameLine();
-		ImGui::SetNextItemWidth(170);
-		auto* animator = GetAnimator();
-		std::string current = m_AssetPath.empty() ? "(no clip)" : m_AssetPath.stem().string();
-		if (ImGui::BeginCombo("##Clip", current.c_str())) {
-			for (const auto& stored : animator->AnimationAssets) {
-				auto path = Project::ResolveAssetPath(stored);
-				if (ImGui::Selectable(path.stem().string().c_str(), path == m_AssetPath)) OpenAsset(path);
-			}
-			ImGui::EndCombo();
-		}
-
-		ImGui::SameLine();
-		ImGui::TextDisabled("|");
-		ImGui::SameLine();
-		if (ImGui::Button("|<")) { m_Time = 0.0f; m_PoseEdited = false; }
-		ImGui::SameLine();
-		if (ImGui::Button(m_Playing ? "Pause" : "Play")) m_Playing = !m_Playing;
-		ImGui::SameLine();
-		if (ImGui::Button(">|") && m_Asset) { m_Time = m_Asset->Duration; m_PoseEdited = false; }
-
-		ImGui::SameLine();
-		ImGui::SetNextItemWidth(70);
-		if (ImGui::DragFloat("##Time", &m_Time, 0.01f, 0.0f, m_Asset ? m_Asset->Duration : 10.0f, "%.2f s")) m_PoseEdited = false;
-
-		if (m_Asset) {
-			ImGui::SameLine();
-			ImGui::SetNextItemWidth(70);
-			if (ImGui::DragFloat("##Duration", &m_Asset->Duration, 0.05f, 0.1f, 600.0f, "len %.1fs")) m_Asset->MarkDirty();
-			ImGui::SameLine();
-			ImGui::SetNextItemWidth(60);
-			if (ImGui::DragFloat("##FPS", &m_Asset->FrameRate, 1.0f, 1.0f, 120.0f, "%.0f fps")) m_Asset->MarkDirty();
-			ImGui::SameLine();
-			if (ImGui::Checkbox("Loop", &m_Asset->Loop)) m_Asset->MarkDirty();
-		}
-
-		// Second row: editing tools
-		ImGui::Checkbox("Edit Pose", &m_EditMode);
-		ImGui::SameLine();
-		ImGui::TextDisabled("|");
-		ImGui::SameLine();
-		bool fk = !m_IKMode;
-		if (ImGui::RadioButton("FK", fk)) m_IKMode = false;
-		ImGui::SameLine();
-		if (ImGui::RadioButton("IK", m_IKMode)) m_IKMode = true;
-		// Always visible (disabled in FK) so the toolbar layout doesn't jump
-		ImGui::SameLine();
-		ImGui::BeginDisabled(!m_IKMode);
-		ImGui::SetNextItemWidth(70);
-		ImGui::SliderInt("##Chain", &m_IKChainLength, 1, 8, "chain %d");
-		if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
-			ImGui::SetTooltip("IK chain length: joints above the dragged bone that bend (2 = arm / leg)");
-		ImGui::EndDisabled();
-		ImGui::SameLine();
-		ImGui::TextDisabled("|");
-		ImGui::SameLine();
-
-		ImGui::BeginDisabled(!m_Asset || m_SelectedNode < 0);
-		ImGui::PushStyleColor(ImGuiCol_Button, ImGui::ColorConvertU32ToFloat4(KeyColor(AnimationKeyType::Rotation)));
-		if (ImGui::Button("Key Rot")) KeySelected(AnimationKeyType::Rotation);
-		ImGui::PopStyleColor();
-		ImGui::SameLine();
-		ImGui::PushStyleColor(ImGuiCol_Button, ImGui::ColorConvertU32ToFloat4(KeyColor(AnimationKeyType::Position)));
-		if (ImGui::Button("Key Pos")) KeySelected(AnimationKeyType::Position);
-		ImGui::PopStyleColor();
-		ImGui::SameLine();
-		if (ImGui::Button("Key Both (I)")) KeySelected(AnimationKeyType::Both);
-		ImGui::EndDisabled();
-		ImGui::SameLine();
-		ImGui::Checkbox("Auto Key", &m_AutoKey);
-		ImGui::SameLine();
-		ImGui::BeginDisabled(!m_PoseEdited);
-		if (ImGui::Button("Reset Pose")) { m_PoseEdited = false; m_DirtyNodes.clear(); }
-		ImGui::EndDisabled();
-
-		if (!m_Asset) {
-			ImGui::SameLine();
-			ImGui::TextColored(ImVec4(0.85f, 0.51f, 0.17f, 1.0f), "  Create or open a .luanim clip to start keying");
-		}
-	}
-
-	void AnimationEditorPanel::DrawBoneTree() {
-		const Skeleton* skel = GetSkeleton();
-		ImGui::TextDisabled("Bones");
-		ImGui::Separator();
-
-		std::vector<std::vector<int>> children(skel->Nodes.size());
-		std::vector<int> roots;
-		for (int i = 0; i < static_cast<int>(skel->Nodes.size()); i++) {
-			int p = skel->Nodes[i].Parent;
-			if (p >= 0) children[p].push_back(i); else roots.push_back(i);
-		}
-		for (int r : roots) DrawBoneTreeNode(r, children);
-	}
-
-	void AnimationEditorPanel::DrawBoneTreeNode(int node, const std::vector<std::vector<int>>& children) {
-		const Skeleton* skel = GetSkeleton();
-
-		// Hide helper nodes but keep their children (flattened)
-		if (IsHelperNode(node)) {
-			for (int c : children[node]) DrawBoneTreeNode(c, children);
-			return;
-		}
-
-		const auto& n = skel->Nodes[node];
-		std::string label = n.Name;
-		const std::string prefix = "mixamorig:";
-		if (label.rfind(prefix, 0) == 0) label = label.substr(prefix.size());
-		bool hasTrack = m_Asset && m_Asset->FindTrack(n.Name);
-		if (hasTrack) label = "* " + label;
-
-		ImGuiTreeNodeFlags flags = ImGuiTreeNodeFlags_OpenOnArrow | ImGuiTreeNodeFlags_DefaultOpen;
-		if (children[node].empty()) flags |= ImGuiTreeNodeFlags_Leaf;
-		if (node == m_SelectedNode) flags |= ImGuiTreeNodeFlags_Selected;
-		if (n.BoneIndex < 0) ImGui::PushStyleColor(ImGuiCol_Text, ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled));
-
-		bool open = ImGui::TreeNodeEx((void*)(intptr_t)node, flags, "%s", label.c_str());
-		if (n.BoneIndex < 0) ImGui::PopStyleColor();
-		if (ImGui::IsItemClicked()) {
-			m_SelectedNode = node;
-			if (auto* animator = GetAnimator()) animator->DebugWeightsBone = -1;
-		}
-		if (open) {
-			for (int c : children[node]) DrawBoneTreeNode(c, children);
-			ImGui::TreePop();
-		}
-	}
-
-	void AnimationEditorPanel::DrawTimeline() {
-		ImDrawList* dl = ImGui::GetWindowDrawList();
-		const ImVec2 origin = ImGui::GetCursorScreenPos();
 		const ImVec2 avail = ImGui::GetContentRegionAvail();
-		const float labelWidth = 150.0f;
-		const float rulerHeight = 24.0f;
-		const float rowHeight = 20.0f;
-		const float x0 = origin.x + labelWidth;
-		const float width = std::max(avail.x - labelWidth, 50.0f);
-		const float duration = m_Asset ? std::max(m_Asset->Duration, 0.1f) : 2.0f;
-		const float fps = m_Asset ? std::max(m_Asset->FrameRate, 1.0f) : 30.0f;
-
-		// Fit the clip in the view unless zoomed (Ctrl+wheel zooms, wheel pans)
-		if (ImGui::IsWindowHovered()) {
-			const ImGuiIO& io = ImGui::GetIO();
-			if (io.MouseWheel != 0.0f) {
-				if (io.KeyCtrl) m_PixelsPerSecond = std::clamp(m_PixelsPerSecond * (io.MouseWheel > 0 ? 1.15f : 1.0f / 1.15f), 20.0f, 2000.0f);
-				else m_ViewStart = std::max(0.0f, m_ViewStart - io.MouseWheel * 40.0f / m_PixelsPerSecond);
-			}
-		}
-		if (m_PixelsPerSecond * duration < width * 0.5f && !ImGui::GetIO().KeyCtrl) m_PixelsPerSecond = width / duration;
-
-		auto timeToX = [&](float t) { return x0 + (t - m_ViewStart) * m_PixelsPerSecond; };
-		auto xToTime = [&](float x) { return std::max(0.0f, m_ViewStart + (x - x0) / m_PixelsPerSecond); };
-
-		// ---- Ruler ----
-		const ImU32 rulerBg = ImGui::GetColorU32(ImGuiCol_FrameBg);
-		const ImU32 tickCol = ImGui::GetColorU32(ImGuiCol_TextDisabled);
-		const ImU32 textCol = ImGui::GetColorU32(ImGuiCol_Text);
-		dl->AddRectFilled(ImVec2(x0, origin.y), ImVec2(x0 + width, origin.y + rulerHeight), rulerBg);
-		const float pxPerFrame = m_PixelsPerSecond / fps;
-		int frameStep = pxPerFrame >= 8.0f ? 1 : pxPerFrame >= 3.0f ? 5 : 10;
-		int firstFrame = static_cast<int>(m_ViewStart * fps);
-		for (int f = firstFrame; ; f += 1) {
-			float t = f / fps;
-			float x = timeToX(t);
-			if (x > x0 + width) break;
-			if (x < x0 || f % frameStep != 0) continue;
-			bool major = (f % static_cast<int>(fps)) == 0;
-			dl->AddLine(ImVec2(x, origin.y + (major ? 4.0f : 14.0f)), ImVec2(x, origin.y + rulerHeight), tickCol);
-			if (major) {
-				char buf[16];
-				snprintf(buf, sizeof(buf), "%.0fs", t);
-				dl->AddText(ImVec2(x + 3.0f, origin.y + 2.0f), textCol, buf);
-			}
-		}
-		// end of clip marker
-		float endX = timeToX(duration);
-		if (endX >= x0 && endX <= x0 + width)
-			dl->AddLine(ImVec2(endX, origin.y), ImVec2(endX, origin.y + avail.y), IM_COL32(200, 60, 60, 160), 2.0f);
-
-		// Scrub on the ruler
-		ImGui::SetCursorScreenPos(ImVec2(x0, origin.y));
-		ImGui::InvisibleButton("##Ruler", ImVec2(width, rulerHeight));
-		if (ImGui::IsItemActive()) {
-			m_Time = SnapTime(std::min(xToTime(ImGui::GetIO().MousePos.x), duration));
-			m_Playing = false;
-			m_PoseEdited = false;
-		}
-
-		// ---- Rows: bones with tracks (+ the selected bone) ----
-		std::vector<std::string> rows;
-		if (m_Asset) for (const auto& t : m_Asset->GetTracks()) rows.push_back(t.Bone);
-		std::string selectedName = NodeName(m_SelectedNode);
-		if (!selectedName.empty() && std::find(rows.begin(), rows.end(), selectedName) == rows.end())
-			rows.push_back(selectedName);
-
-		float y = origin.y + rulerHeight + 2.0f;
-		bool clickedKey = false;
-		for (size_t r = 0; r < rows.size(); r++) {
-			const std::string& bone = rows[r];
-			bool isSelectedRow = (bone == selectedName);
-			ImU32 rowBg = isSelectedRow ? IM_COL32(217, 130, 43, 40) : ((r % 2) ? IM_COL32(255, 255, 255, 8) : IM_COL32(0, 0, 0, 0));
-			dl->AddRectFilled(ImVec2(origin.x, y), ImVec2(x0 + width, y + rowHeight), rowBg);
-
-			std::string label = bone;
-			if (label.rfind("mixamorig:", 0) == 0) label = label.substr(10);
-			dl->PushClipRect(ImVec2(origin.x, y), ImVec2(x0 - 4.0f, y + rowHeight), true);
-			dl->AddText(ImVec2(origin.x + 6.0f, y + 3.0f), isSelectedRow ? textCol : tickCol, label.c_str());
-			dl->PopClipRect();
-
-			// Click the label to select the bone
-			ImGui::SetCursorScreenPos(ImVec2(origin.x, y));
-			ImGui::PushID(static_cast<int>(r));
-			if (ImGui::InvisibleButton("##RowLabel", ImVec2(labelWidth - 4.0f, rowHeight))) {
-				if (const Skeleton* skel = GetSkeleton()) {
-					auto it = skel->NodeIndexByName.find(bone);
-					if (it != skel->NodeIndexByName.end()) m_SelectedNode = it->second;
+		// The sidebar (N) leaves the keys at least ~420 px when the area is narrow
+		const bool showSidebar = m_ShowSidebar && avail.x > kChannelWidth + 420.0f + 200.0f;
+		const float sidebar = showSidebar ? std::clamp(avail.x - kChannelWidth - 420.0f, 200.0f, 290.0f) : 0.0f;
+		ImGui::BeginChild("##AnimEditorMain", ImVec2(avail.x - sidebar - (sidebar > 0 ? 6.0f : 0.0f), avail.y), ImGuiChildFlags_None,
+			ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse);
+		{
+			const ImVec2 origin = ImGui::GetCursorScreenPos();
+			const ImVec2 size = ImGui::GetContentRegionAvail();
+			if (m_View == View::Nla) DrawNla(t, origin, size);
+			else if (!t.Action) {
+				ImGui::Dummy(ImVec2(1, 8));
+				if (t.Clip) {
+					ImGui::TextWrapped("\"%s\" is an imported clip. Its keys are edited as an action (.luaction) made from it; the file it came from is not changed.", t.Clip.Name.c_str());
+					if (ImGui::Button("Convert to Action")) {
+						Ref<ActionAsset> action; std::filesystem::path file;
+						Entity e = m_Entity;
+						const std::string stem = e.HasComponent<TagComponent>() ? e.GetComponent<TagComponent>().Tag : std::string("Clip");
+						if (!UseNewAction(t, AnimatorClips::EditableAction(*t.ModelPtr, *t.Animator, t.Animator->ClipIndex, stem, action, file)))
+							m_Message = "Could not convert the clip";
+					}
 				}
-			}
-
-			// Keyframe diamonds
-			if (m_Asset) {
-				if (auto* track = m_Asset->FindTrack(bone)) {
-					for (size_t k = 0; k < track->Keys.size(); k++) {
-						auto& key = track->Keys[k];
-						float kx = timeToX(key.Time);
-						if (kx < x0 - 6.0f || kx > x0 + width + 6.0f) continue;
-						float cy = y + rowHeight * 0.5f;
-						const float s = 6.0f;
-						bool selected = (bone == m_SelectedKeyBone && std::abs(key.Time - m_SelectedKeyTime) < 0.5f / fps);
-						ImVec2 pts[4] = { {kx, cy - s}, {kx + s, cy}, {kx, cy + s}, {kx - s, cy} };
-						dl->AddConvexPolyFilled(pts, 4, KeyColor(key.Type));
-						if (selected) dl->AddPolyline(pts, 4, IM_COL32(255, 255, 255, 255), ImDrawFlags_Closed, 2.0f);
-
-						ImGui::SetCursorScreenPos(ImVec2(kx - s, cy - s));
-						ImGui::PushID(static_cast<int>(k));
-						ImGui::InvisibleButton("##Key", ImVec2(s * 2.0f, s * 2.0f));
-						if (ImGui::IsItemHovered())
-							ImGui::SetTooltip("%s  %.2fs  (%s)", label.c_str(), key.Time, KeyTypeLabel(key.Type));
-						if (ImGui::IsItemActivated()) {
-							m_SelectedKeyBone = bone;
-							m_SelectedKeyTime = key.Time;
-							m_Time = key.Time;
-							m_PoseEdited = false;
-							clickedKey = true;
-							if (const Skeleton* skel = GetSkeleton()) {
-								auto it = skel->NodeIndexByName.find(bone);
-								if (it != skel->NodeIndexByName.end()) m_SelectedNode = it->second;
-							}
-						}
-						// Drag to retime
-						if (ImGui::IsItemActive() && ImGui::IsMouseDragging(ImGuiMouseButton_Left, 2.0f)) {
-							float newTime = SnapTime(std::clamp(xToTime(ImGui::GetIO().MousePos.x), 0.0f, duration));
-							if (std::abs(newTime - key.Time) > 1e-4f) {
-								key.Time = newTime;
-								m_SelectedKeyTime = newTime;
-								m_Time = newTime;
-								std::sort(track->Keys.begin(), track->Keys.end(),
-									[](const AnimationKeyframe& a, const AnimationKeyframe& b) { return a.Time < b.Time; });
-								m_Asset->MarkEdited();
-								ImGui::PopID();
-								break;   // vector reordered
-							}
-						}
-						if (ImGui::BeginPopupContextItem("##KeyCtx")) {
-							for (auto t : { AnimationKeyType::Rotation, AnimationKeyType::Position, AnimationKeyType::Both }) {
-								if (ImGui::MenuItem(KeyTypeLabel(t), nullptr, key.Type == t)) { key.Type = t; m_Asset->MarkEdited(); }
-							}
-							ImGui::Separator();
-							if (ImGui::MenuItem("Delete", "Del")) {
-								m_SelectedKeyBone = bone; m_SelectedKeyTime = key.Time;
-								ImGui::EndPopup(); ImGui::PopID();
-								DeleteSelectedKey();
-								break;
-							}
-							ImGui::EndPopup();
-						}
-						ImGui::PopID();
+				else {
+					ImGui::TextDisabled("The Animator has no clip.");
+					if (ImGui::Button("New Action")) {
+						Ref<ActionAsset> action; std::filesystem::path file;
+						Entity e = m_Entity;
+						const std::string stem = e.HasComponent<TagComponent>() ? e.GetComponent<TagComponent>().Tag : std::string("Clip");
+						if (!UseNewAction(t, AnimatorClips::EditableAction(*t.ModelPtr, *t.Animator, -1, stem, action, file)))
+							m_Message = "Could not create the action";
 					}
 				}
 			}
-			ImGui::PopID();
-			y += rowHeight;
+			else if (m_View == View::DopeSheet) DrawDopeSheet(t, origin, size);
+			else DrawGraph(t, origin, size);
+		}
+		ImGui::EndChild();
+		if (showSidebar) {
+			ImGui::SameLine(0.0f, 6.0f);
+			ImGui::BeginChild("##AnimEditorSidebar", ImVec2(sidebar, avail.y), ImGuiChildFlags_Borders);
+			if (m_View == View::Nla) DrawNlaSidebar(t);
+			else DrawSidebar(t);
+			ImGui::EndChild();
 		}
 
-		if (rows.empty()) {
-			dl->AddText(ImVec2(x0 + 8.0f, y + 6.0f), tickCol,
-				"Select a bone, pose it with the viewport gizmo (E rotate, W move) and press a Key button.");
+		// Keys while the panel has the focus (Input Settings > Animation Editor)
+		if (focused && m_Transform == KeyTransform::None && m_StripDrag == StripDrag::None) {
+			if (Shortcuts::Pressed("AnimationEditor.TogglePlay")) TogglePlay(t);
+			if (Shortcuts::Pressed("AnimationEditor.Sidebar")) m_ShowSidebar = !m_ShowSidebar;
+			if (Shortcuts::Pressed("AnimationEditor.FrameAll")) ViewAll(t);
+			if (Shortcuts::Pressed("AnimationEditor.PreviousFrame", true)) SetCurrentFrame(t, std::round(CurrentFrame(t)) - 1.0f);
+			if (Shortcuts::Pressed("AnimationEditor.NextFrame", true)) SetCurrentFrame(t, std::round(CurrentFrame(t)) + 1.0f);
+			if (m_View != View::Nla && t.Action) {
+				if (Shortcuts::Pressed("AnimationEditor.SelectAll")) SelectAll(t, 1);
+				if (Shortcuts::Pressed("AnimationEditor.DeselectAll")) SelectAll(t, 0);
+				if (Shortcuts::Pressed("AnimationEditor.InvertSelection")) SelectAll(t, 2);
+				if (Shortcuts::Pressed("AnimationEditor.DeleteKey")) DeleteSelected(t);
+				if (Shortcuts::Pressed("AnimationEditor.InsertKey")) InsertKeys(t);
+				if (Shortcuts::Pressed("AnimationEditor.Copy")) CopySelected(t);
+				if (Shortcuts::Pressed("AnimationEditor.Paste")) Paste(t);
+				if (Shortcuts::Pressed("AnimationEditor.Duplicate")) DuplicateSelected(t);
+				if (Shortcuts::Pressed("AnimationEditor.Grab") && AnySelected(t)) BeginKeyTransform(t, KeyTransform::Move, true);
+				if (Shortcuts::Pressed("AnimationEditor.Scale") && AnySelected(t)) BeginKeyTransform(t, KeyTransform::Scale, true);
+				if (Shortcuts::Pressed("AnimationEditor.Interpolation")) ImGui::OpenPopup("##KeyInterp");
+				if (Shortcuts::Pressed("AnimationEditor.Easing")) ImGui::OpenPopup("##KeyEase");
+				if (Shortcuts::Pressed("AnimationEditor.HandleType")) ImGui::OpenPopup("##KeyHandles");
+				if (Shortcuts::Pressed("AnimationEditor.KeyType")) ImGui::OpenPopup("##KeyType");
+				if (Shortcuts::Pressed("AnimationEditor.Extrapolation")) ImGui::OpenPopup("##KeyExtrap");
+			}
 		}
+		if (m_View != View::Nla && t.Action) KeyMenus(t);
+		if (m_Transform != KeyTransform::None) UpdateKeyTransform(t);
 
-		// ---- Playhead ----
-		float px = timeToX(m_Time);
-		if (px >= x0 && px <= x0 + width) {
-			dl->AddLine(ImVec2(px, origin.y), ImVec2(px, origin.y + avail.y), IM_COL32(217, 130, 43, 255), 2.0f);
-			dl->AddTriangleFilled(ImVec2(px - 6, origin.y), ImVec2(px + 6, origin.y), ImVec2(px, origin.y + 8), IM_COL32(217, 130, 43, 255));
-		}
-
-		// Submit an item so the child's content size is valid (ImGui asserts on bare SetCursorPos)
-		ImGui::SetCursorScreenPos(origin);
-		ImGui::Dummy(ImVec2(1.0f, std::max(y - origin.y, avail.y - 1.0f)));
-		(void)clickedKey;
+		ImGui::End();
 	}
 
-} // namespace Lunex
+	// ============================================================================
+	// TOOLBAR
+	// ============================================================================
+
+	void AnimationEditorPanel::DrawToolbar(Target& t) {
+		auto tab = [&](const char* label, View view) {
+			const bool active = m_View == view;
+			if (active) ImGui::PushStyleColor(ImGuiCol_Button, ImGui::GetStyleColorVec4(ImGuiCol_ButtonActive));
+			if (ImGui::Button(label)) { m_View = view; m_ViewInitialized = false; }
+			if (active) ImGui::PopStyleColor();
+			ImGui::SameLine();
+		};
+		tab("Dope Sheet", View::DopeSheet);
+		tab("Graph Editor", View::Graph);
+		tab("NLA", View::Nla);
+		ImGui::TextDisabled("|"); ImGui::SameLine();
+
+		// The clip the Animator plays (the active action)
+		ImGui::SetNextItemWidth(200.0f);
+		const int count = AnimatorClips::Count(*t.ModelPtr, *t.Animator);
+		const std::string current = t.Clip ? t.Clip.Name : std::string("(no clip)");
+		if (ImGui::BeginCombo("##Clip", current.c_str())) {
+			for (int i = 0; i < count; i++) {
+				const AnimatorClip clip = AnimatorClips::Resolve(*t.ModelPtr, *t.Animator, i);
+				std::string label = clip.Name + (clip.Action ? "" : "  (imported)");
+				if (ImGui::Selectable(label.c_str(), i == t.Animator->ClipIndex)) {
+					t.Animator->ClipIndex = i;
+					t.Animator->Time = 0.0f;
+					m_ViewInitialized = false;
+				}
+			}
+			ImGui::EndCombo();
+		}
+		ImGui::SameLine();
+		if (ImGui::Button("+")) {
+			Ref<ActionAsset> action; std::filesystem::path file;
+			Entity e = m_Entity;
+			const std::string stem = e.HasComponent<TagComponent>() ? e.GetComponent<TagComponent>().Tag : std::string("Clip");
+			if (!UseNewAction(t, AnimatorClips::EditableAction(*t.ModelPtr, *t.Animator, -1, stem, action, file)))
+				m_Message = "Could not create the action";
+		}
+		if (ImGui::IsItemHovered()) ImGui::SetTooltip("New empty action");
+		ImGui::SameLine();
+		ImGui::TextDisabled("|"); ImGui::SameLine();
+
+		// Transport
+		if (ImGui::Button("|<")) SetCurrentFrame(t, t.Action ? t.Action->Data.Range().x : 0.0f);
+		ImGui::SameLine();
+		const bool playing = PosingEntity(m_Entity) ? PoseSession::Get().IsPlaying() : (t.Animator->EditorPlaying || t.Animator->PreviewInEditor);
+		if (ImGui::Button(playing ? "Pause" : "Play")) TogglePlay(t);
+		ImGui::SameLine();
+		if (ImGui::Button(">|")) SetCurrentFrame(t, t.Action ? t.Action->Data.Range().y : t.Clip.Duration * t.Fps);
+		ImGui::SameLine();
+		float frame = CurrentFrame(t);
+		ImGui::SetNextItemWidth(70.0f);
+		if (ImGui::DragFloat("##Frame", &frame, 0.25f, -10000.0f, 100000.0f, "%.0f")) SetCurrentFrame(t, std::round(frame));
+		// The next item on this line when it fits (and the sidebar button at the end), else on a new one
+		auto next = [](float width) {
+			ImGui::SameLine();
+			if (ImGui::GetContentRegionAvail().x < width + 40.0f) ImGui::NewLine();
+		};
+
+		if (m_View != View::Nla) {
+			next(120.0f);
+			ImGui::Checkbox("Only Selected", &m_OnlySelected);
+			if (ImGui::IsItemHovered()) ImGui::SetTooltip("Only the channels of the bones selected in Pose mode");
+			if (m_View == View::Graph) { next(100.0f); ImGui::Checkbox("Normalize", &m_Normalize); }
+			next(70.0f);
+			ImGui::Checkbox("Snap", &m_Snap);
+			next(130.0f);
+			ImGui::SetNextItemWidth(130.0f);
+			char buf[64]; std::snprintf(buf, sizeof(buf), "%s", m_Search.c_str());
+			if (ImGui::InputTextWithHint("##Search", "Search channels", buf, sizeof(buf))) m_Search = buf;
+			next(40.0f);
+			if (t.Action && ImGui::Button("Key")) ImGui::OpenPopup("##KeyMenu");
+			if (ImGui::BeginPopup("##KeyMenu")) {
+				if (ImGui::MenuItem("Insert Keyframes", Shortcuts::Label("AnimationEditor.InsertKey").c_str())) InsertKeys(t);
+				if (ImGui::MenuItem("Delete Keyframes", Shortcuts::Label("AnimationEditor.DeleteKey").c_str())) DeleteSelected(t);
+				if (ImGui::MenuItem("Duplicate", Shortcuts::Label("AnimationEditor.Duplicate").c_str())) DuplicateSelected(t);
+				ImGui::Separator();
+				if (ImGui::MenuItem("Copy", Shortcuts::Label("AnimationEditor.Copy").c_str())) CopySelected(t);
+				if (ImGui::MenuItem("Paste", Shortcuts::Label("AnimationEditor.Paste").c_str(), false, !m_Clipboard.empty())) Paste(t);
+				ImGui::Separator();
+				if (ImGui::BeginMenu("Interpolation")) { for (auto i : AllInterpolations()) if (ImGui::MenuItem(InterpolationName(i))) SetInterpolation(t, i); ImGui::EndMenu(); }
+				if (ImGui::BeginMenu("Easing")) { for (int i = 0; i < 4; i++) if (ImGui::MenuItem(EasingName(Easing(i)))) SetEasing(t, Easing(i)); ImGui::EndMenu(); }
+				if (ImGui::BeginMenu("Handle Type")) { for (int i = 0; i < 5; i++) if (ImGui::MenuItem(HandleTypeName(HandleType(i)))) SetHandleType(t, HandleType(i)); ImGui::EndMenu(); }
+				if (ImGui::BeginMenu("Keyframe Type")) { for (int i = 0; i < 6; i++) if (ImGui::MenuItem(KeyTypeName(KeyType(i)))) SetKeyType(t, KeyType(i)); ImGui::EndMenu(); }
+				if (ImGui::BeginMenu("Extrapolation")) {
+					if (ImGui::MenuItem("Constant")) SetExtrapolation(t, Extrapolation::Constant, false);
+					if (ImGui::MenuItem("Linear")) SetExtrapolation(t, Extrapolation::Linear, false);
+					if (ImGui::MenuItem("Make Cyclic")) SetExtrapolation(t, Extrapolation::Constant, true);
+					ImGui::EndMenu();
+				}
+				ImGui::EndPopup();
+			}
+		}
+		else {
+			next(70.0f);
+			ImGui::Checkbox("Snap", &m_Snap);
+		}
+		ImGui::SameLine(ImGui::GetWindowContentRegionMax().x - 30.0f);
+		if (ImGui::Button(m_ShowSidebar ? ">" : "<")) m_ShowSidebar = !m_ShowSidebar;
+		if (ImGui::IsItemHovered()) ImGui::SetTooltip("Sidebar (%s)", Shortcuts::Label("AnimationEditor.Sidebar").c_str());
+		if (!m_Message.empty()) { ImGui::TextColored(ImVec4(1.0f, 0.6f, 0.3f, 1.0f), "%s", m_Message.c_str()); }
+	}
+
+	// ============================================================================
+	// CHANNEL LIST, RULER, SCRUBBING, VIEW
+	// ============================================================================
+
+	void AnimationEditorPanel::DrawChannelList(Target& t, const ImVec2& origin, const ImVec2& size) {
+		ImDrawList* dl = ImGui::GetWindowDrawList();
+		const ImVec2 end(origin.x + kChannelWidth, origin.y + size.y);
+		dl->AddRectFilled(origin, end, IM_COL32(32, 32, 34, 255));
+		dl->PushClipRect(ImVec2(origin.x, origin.y + kRulerHeight), end, true);
+		const std::set<std::string> selectedBones = PoseSelectedBones(t);
+		const ImVec2 mouse = ImGui::GetIO().MousePos;
+		const bool hovered = ImGui::IsWindowHovered(ImGuiHoveredFlags_AllowWhenBlockedByActiveItem) && mouse.x >= origin.x && mouse.x < end.x && mouse.y >= origin.y + kRulerHeight && mouse.y < end.y;
+		if (hovered && ImGui::GetIO().MouseWheel != 0.0f && !ImGui::GetIO().KeyCtrl)
+			m_ChannelScroll = std::max(0.0f, m_ChannelScroll - ImGui::GetIO().MouseWheel * kRowHeight * 3.0f);
+		const float maxScroll = std::max(0.0f, (m_Rows.empty() ? 0.0f : m_Rows.back().Y + kRowHeight) - (size.y - kRulerHeight));
+		m_ChannelScroll = std::min(m_ChannelScroll, maxScroll);
+
+		for (const Row& row : m_Rows) {
+			const float y = origin.y + kRulerHeight + row.Y - m_ChannelScroll;
+			if (y + kRowHeight < origin.y + kRulerHeight || y > end.y) continue;
+			const ImVec2 a(origin.x, y), b(end.x, y + kRowHeight);
+			const bool rowHovered = hovered && mouse.y >= a.y && mouse.y < b.y;
+			ImU32 bg = IM_COL32(40, 40, 43, 255);
+			std::string text;
+			float indent = 6.0f;
+			ImU32 color = IM_COL32(220, 220, 220, 255);
+			if (row.Type == Row::Summary) { bg = IM_COL32(52, 58, 72, 255); text = t.Action ? ("Summary  (" + t.Action->Data.Name + ")") : "Summary"; }
+			else if (row.Type == Row::GroupRow) {
+				const Group& g = m_Groups[row.GroupIndex];
+				const bool sel = selectedBones.count(g.Name) || row.GroupIndex == m_ActiveGroup;
+				bg = sel ? IM_COL32(70, 64, 44, 255) : IM_COL32(46, 50, 58, 255);
+				text = PrettyGroupName(g.Name);
+				indent = 18.0f;
+			}
+			else {
+				const FCurve& c = t.Action->Data.Curves[row.Curve];
+				const Group& g = m_Groups[row.GroupIndex];
+				const Channel* ch = nullptr;
+				for (const Channel& x : g.Channels) if (x.Curve == row.Curve) ch = &x;
+				indent = 22.0f;
+				text = ch ? ch->Label : c.DataPath;
+				if (row.Curve == m_ActiveCurve) bg = IM_COL32(64, 70, 90, 255);
+				if (c.Muted) color = IM_COL32(130, 130, 130, 255);
+				// Eye (Graph Editor visibility) and mute toggles on the right (drawn below)
+				const std::string key = g.Name + "|" + (ch ? ch->Label : c.DataPath);
+				const ImVec2 eye(b.x - 38, a.y + 3), mute(b.x - 18, a.y + 3);
+				const bool hidden = m_Hidden.count(key) != 0;
+				if (rowHovered && ImGui::IsMouseClicked(ImGuiMouseButton_Left)) {
+					if (mouse.x >= eye.x - 2 && mouse.x < eye.x + 14) { if (hidden) m_Hidden.erase(key); else m_Hidden.insert(key); continue; }
+					if (mouse.x >= mute.x - 2 && mouse.x < mute.x + 14) { t.Action->Data.Curves[row.Curve].Muted = !c.Muted; Commit(t, false); continue; }
+				}
+			}
+			dl->AddRectFilled(a, b, bg);
+			dl->AddLine(ImVec2(a.x, b.y - 1), ImVec2(b.x, b.y - 1), IM_COL32(28, 28, 30, 255));
+			if (row.Type == Row::ChannelRow) {
+				const Group& g = m_Groups[row.GroupIndex];
+				for (const Channel& x : g.Channels) if (x.Curve == row.Curve) dl->AddRectFilled(ImVec2(a.x + 10, a.y + 6), ImVec2(a.x + 16, a.y + 14), x.Color);
+				const FCurve& c = t.Action->Data.Curves[row.Curve];
+				const std::string key = g.Name + "|" + text;
+				const bool hidden = m_Hidden.count(key) != 0;
+				DrawEye(dl, ImVec2(b.x - 31, a.y + kRowHeight * 0.5f), !hidden);
+				DrawMuteBox(dl, ImVec2(b.x - 11, a.y + kRowHeight * 0.5f), !c.Muted);
+			}
+			else if (row.Type == Row::GroupRow)
+				DrawDisclosure(dl, ImVec2(a.x + 9, a.y + kRowHeight * 0.5f), !m_Collapsed.count(m_Groups[row.GroupIndex].Name), IM_COL32(200, 200, 200, 255));
+			dl->AddText(ImVec2(a.x + indent, a.y + 3), color, text.c_str());
+
+			if (rowHovered && ImGui::IsMouseClicked(ImGuiMouseButton_Left) && mouse.x < end.x - 42) {
+				const bool extend = ImGui::GetIO().KeyShift || ImGui::GetIO().KeyCtrl;
+				if (row.Type == Row::GroupRow) {
+					// The arrow folds the group; the name selects its bone in Pose mode
+					if (mouse.x < a.x + 18) {
+						const std::string& name = m_Groups[row.GroupIndex].Name;
+						if (m_Collapsed.count(name)) m_Collapsed.erase(name); else m_Collapsed.insert(name);
+					}
+					else { m_ActiveGroup = row.GroupIndex; SelectBoneOfGroup(t, row.GroupIndex, extend); }
+				}
+				else if (row.Type == Row::ChannelRow) { m_ActiveCurve = row.Curve; m_ActiveGroup = row.GroupIndex; }
+			}
+			if (rowHovered && row.Type == Row::GroupRow && ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left)) {
+				// Double click: the group's keys
+				for (int c : RowCurves(row)) for (Anim::Keyframe& k : t.Action->Data.Curves[c].Keys) k.Select = KeySelect::All;
+			}
+		}
+		dl->PopClipRect();
+		dl->AddLine(ImVec2(end.x - 1, origin.y), ImVec2(end.x - 1, end.y), IM_COL32(20, 20, 20, 255));
+	}
+
+	void AnimationEditorPanel::DrawRuler(Target& t, const ImVec2& origin, float width) {
+		ImDrawList* dl = ImGui::GetWindowDrawList();
+		const ImVec2 a(origin.x, origin.y), b(origin.x + width, origin.y + kRulerHeight);
+		dl->AddRectFilled(a, b, IM_COL32(36, 36, 38, 255));
+		// A label every N frames, N chosen so labels are ~60 px apart
+		const float steps[] = { 1, 2, 5, 10, 20, 50, 100, 200, 500, 1000 };
+		float step = 1000.0f;
+		for (float s : steps) if (s * m_PixelsPerFrame >= 50.0f) { step = s; break; }
+		const float first = std::floor(m_ViewStart / step) * step;
+		dl->PushClipRect(a, b, true);
+		for (float f = first; FrameToX(f) < b.x; f += step) {
+			const float x = FrameToX(f);
+			dl->AddLine(ImVec2(x, b.y - 6), ImVec2(x, b.y), IM_COL32(140, 140, 140, 255));
+			char label[16]; std::snprintf(label, sizeof(label), "%.0f", f);
+			dl->AddText(ImVec2(x + 3, a.y + 3), IM_COL32(170, 170, 170, 255), label);
+		}
+		// Current frame
+		const float cf = CurrentFrame(t);
+		const float x = FrameToX(cf);
+		char label[16]; std::snprintf(label, sizeof(label), "%.0f", std::round(cf));
+		const ImVec2 ts = ImGui::CalcTextSize(label);
+		dl->AddRectFilled(ImVec2(x - ts.x * 0.5f - 4, a.y + 1), ImVec2(x + ts.x * 0.5f + 4, b.y - 1), IM_COL32(70, 120, 220, 255), 3.0f);
+		dl->AddText(ImVec2(x - ts.x * 0.5f, a.y + 3), IM_COL32(255, 255, 255, 255), label);
+		dl->PopClipRect();
+	}
+
+	void AnimationEditorPanel::HandleScrub(Target& t, const ImVec2& origin, float width) {
+		const ImVec2 mouse = ImGui::GetIO().MousePos;
+		const bool overRuler = ImGui::IsWindowHovered(ImGuiHoveredFlags_AllowWhenBlockedByActiveItem) && mouse.x >= origin.x && mouse.x < origin.x + width && mouse.y >= origin.y && mouse.y < origin.y + kRulerHeight;
+		if (overRuler && ImGui::IsMouseClicked(ImGuiMouseButton_Left)) m_Scrubbing = true;
+		if (m_Scrubbing) {
+			if (!ImGui::IsMouseDown(ImGuiMouseButton_Left)) m_Scrubbing = false;
+			else SetCurrentFrame(t, std::round(XToFrame(mouse.x)));
+		}
+	}
+
+	void AnimationEditorPanel::ZoomPan(bool graph) {
+		ImGuiIO& io = ImGui::GetIO();
+		const ImVec2 mouse = io.MousePos;
+		const bool inside = ImGui::IsWindowHovered(ImGuiHoveredFlags_AllowWhenBlockedByActiveItem) && mouse.x >= m_CanvasX && mouse.x < m_CanvasX + m_CanvasW && mouse.y >= m_CanvasY - kRulerHeight && mouse.y < m_CanvasY + m_CanvasH;
+		if (inside && io.MouseWheel != 0.0f) {
+			const float factor = std::pow(1.15f, io.MouseWheel);
+			if (graph && io.KeyCtrl) {
+				const float v = YToValue(mouse.y);
+				m_PixelsPerValue = std::clamp(m_PixelsPerValue * factor, 1e-3f, 1e6f);
+				m_ValueCenter = v + (mouse.y - (m_CanvasY + m_CanvasH * 0.5f)) / m_PixelsPerValue;
+			}
+			else if (!graph && io.KeyCtrl) { /* channel list scrolls */ }
+			else {
+				const float f = XToFrame(mouse.x);
+				m_PixelsPerFrame = std::clamp(m_PixelsPerFrame * factor, 0.05f, 400.0f);
+				m_ViewStart = f - (mouse.x - m_CanvasX) / m_PixelsPerFrame;
+			}
+		}
+		if (inside && ImGui::IsMouseClicked(ImGuiMouseButton_Middle)) { m_Panning = true; m_PanStart = mouse; }
+		if (m_Panning) {
+			if (!ImGui::IsMouseDown(ImGuiMouseButton_Middle)) m_Panning = false;
+			else {
+				const ImVec2 d(mouse.x - m_PanStart.x, mouse.y - m_PanStart.y);
+				m_ViewStart -= d.x / m_PixelsPerFrame;
+				if (graph) m_ValueCenter += d.y / m_PixelsPerValue;
+				else m_ChannelScroll = std::max(0.0f, m_ChannelScroll - d.y);
+				m_PanStart = mouse;
+			}
+		}
+	}
+
+	void AnimationEditorPanel::ViewAll(Target& t) {
+		float lo = 0.0f, hi = 0.0f, vlo = 0.0f, vhi = 0.0f;
+		bool any = false, anyValue = false;
+		if (m_View == View::Nla) {
+			for (const auto& track : t.Animator->NlaTracks)
+				for (const auto& s : track.Strips) {
+					const float a = s.Start * t.Fps, b = s.End() * t.Fps;
+					lo = any ? std::min(lo, a) : a; hi = any ? std::max(hi, b) : b; any = true;
+				}
+			if (t.Clip) { lo = any ? std::min(lo, 0.0f) : 0.0f; hi = std::max(any ? hi : 0.0f, t.Clip.Duration * t.Fps); any = true; }
+		}
+		else if (t.Action) {
+			for (const Row& row : m_Rows) {
+				if (row.Type != Row::ChannelRow || !CurveVisible(row.Curve)) continue;
+				const FCurve& c = t.Action->Data.Curves[row.Curve];
+				float scale = 1.0f, offset = 0.0f;
+				if (m_Normalize) CurveNormalization(c, scale, offset);
+				for (const Anim::Keyframe& k : c.Keys) {
+					lo = any ? std::min(lo, k.Co.x) : k.Co.x; hi = any ? std::max(hi, k.Co.x) : k.Co.x; any = true;
+					const float v = k.Co.y * scale + offset;
+					vlo = anyValue ? std::min(vlo, v) : v; vhi = anyValue ? std::max(vhi, v) : v; anyValue = true;
+				}
+			}
+			// The action's frame range is always in view (a single key does not zoom to 10 frames)
+			const glm::vec2 r = t.Action->Data.Range();
+			lo = any ? std::min(lo, r.x) : r.x; hi = any ? std::max(hi, r.y) : r.y; any = true;
+		}
+		if (!any) { lo = 0.0f; hi = 100.0f; }
+		if (hi - lo < 10.0f) { const float c = (lo + hi) * 0.5f; lo = c - 5.0f; hi = c + 5.0f; }
+		const float width = std::max(m_CanvasW, 100.0f);
+		m_PixelsPerFrame = width * 0.9f / (hi - lo);
+		m_ViewStart = lo - (hi - lo) * 0.05f;
+		if (anyValue) {
+			if (vhi - vlo < 1e-3f) { vlo -= 1.0f; vhi += 1.0f; }
+			m_ValueCenter = (vlo + vhi) * 0.5f;
+			m_PixelsPerValue = std::max(m_CanvasH, 100.0f) * 0.8f / (vhi - vlo);
+		}
+	}
+
+	// ============================================================================
+	// SIDEBAR (Dope Sheet / Graph Editor)
+	// ============================================================================
+
+	void AnimationEditorPanel::DrawSidebar(Target& t) {
+		if (!t.Action) { ImGui::TextDisabled("No action"); return; }
+		Action& action = t.Action->Data;
+		bool changed = false;
+
+		if (ImGui::CollapsingHeader("Action", ImGuiTreeNodeFlags_DefaultOpen)) {
+			ImGui::TextDisabled("%s", t.File.filename().string().c_str());
+			changed |= ImGui::DragFloat("Frame Rate", &t.Action->FrameRate, 0.1f, 1.0f, 240.0f, "%.1f fps");
+			changed |= ImGui::Checkbox("Loop", &t.Action->Loop);
+			changed |= ImGui::Checkbox("Manual Frame Range", &action.ManualFrameRange);
+			if (action.ManualFrameRange) changed |= ImGui::DragFloat2("Range", &action.FrameRange.x, 0.25f, -10000.0f, 100000.0f, "%.0f");
+			const glm::vec2 r = action.Range();
+			ImGui::TextDisabled("Frames %.0f - %.0f  (%.2f s)  %d curves", r.x, r.y, t.Action->GetDurationSeconds(), int(action.Curves.size()));
+		}
+
+		// The active key: the last selected key of the active curve (or of any shown curve)
+		FCurve* curve = (m_ActiveCurve >= 0 && m_ActiveCurve < int(action.Curves.size())) ? &action.Curves[m_ActiveCurve] : nullptr;
+		Anim::Keyframe* key = nullptr;
+		if (curve) for (Anim::Keyframe& k : curve->Keys) if (k.Select & KeySelect::Key) key = &k;
+		if (!key) for (const Row& row : m_Rows) {
+			if (row.Type != Row::ChannelRow) continue;
+			for (Anim::Keyframe& k : action.Curves[row.Curve].Keys) if (k.Select & KeySelect::Key) { key = &k; curve = &action.Curves[row.Curve]; m_ActiveCurve = row.Curve; }
+			if (key) break;
+		}
+
+		if (curve && ImGui::CollapsingHeader("F-Curve", ImGuiTreeNodeFlags_DefaultOpen)) {
+			ImGui::TextWrapped("%s [%d]", curve->DataPath.c_str(), curve->ArrayIndex);
+			int extrap = int(curve->Extrap);
+			if (ImGui::Combo("Extrapolation", &extrap, "Constant\0Linear\0")) { curve->Extrap = Extrapolation(extrap); changed = true; }
+			changed |= ImGui::Checkbox("Muted", &curve->Muted);
+			ImGui::SameLine();
+			bool modsOn = !curve->ModifiersOff;
+			if (ImGui::Checkbox("Modifiers", &modsOn)) { curve->ModifiersOff = !modsOn; changed = true; }
+			int smoothing = int(curve->Smoothing);
+			if (ImGui::Combo("Auto Smoothing", &smoothing, "None\0Continuous Acceleration\0")) { curve->Smoothing = AutoSmoothing(smoothing); changed = true; }
+		}
+
+		if (key && ImGui::CollapsingHeader("Active Keyframe", ImGuiTreeNodeFlags_DefaultOpen)) {
+			glm::vec2 co = key->Co;
+			if (ImGui::DragFloat("Frame", &co.x, 0.1f, -100000.0f, 100000.0f, "%.2f") | ImGui::DragFloat("Value", &co.y, 0.01f, -1e6f, 1e6f, "%.4f")) {
+				const glm::vec2 d = co - key->Co;
+				key->Co += d; key->HandleLeft += d; key->HandleRight += d;
+				changed = true;
+			}
+			int interp = int(key->Interp);
+			const auto& names = InterpolationNames();
+			if (ImGui::Combo("Interpolation", &interp, names.data(), int(names.size()))) { key->Interp = Interpolation(interp); changed = true; }
+			if (key->Interp != Interpolation::Constant && key->Interp != Interpolation::Linear && key->Interp != Interpolation::Bezier) {
+				int ease = int(key->Ease);
+				if (ImGui::Combo("Easing", &ease, "Automatic\0Ease In\0Ease Out\0Ease In and Out\0")) { key->Ease = Easing(ease); changed = true; }
+				if (key->Interp == Interpolation::Back) changed |= ImGui::DragFloat("Back", &key->Back, 0.01f, 0.0f, 10.0f);
+				if (key->Interp == Interpolation::Elastic) {
+					changed |= ImGui::DragFloat("Amplitude", &key->Amplitude, 0.01f, 0.0f, 100.0f);
+					changed |= ImGui::DragFloat("Period", &key->Period, 0.01f, 0.0f, 100.0f);
+				}
+			}
+			int type = int(key->Type);
+			if (ImGui::Combo("Key Type", &type, "Keyframe\0Breakdown\0Moving Hold\0Extreme\0Jitter\0Generated\0")) { key->Type = KeyType(type); changed = true; }
+			int left = int(key->LeftType), right = int(key->RightType);
+			const char* handles = "Free\0Aligned\0Vector\0Automatic\0Auto Clamped\0";
+			if (ImGui::Combo("Left Handle", &left, handles)) { key->LeftType = HandleType(left); changed = true; }
+			if (key->LeftType == HandleType::Free || key->LeftType == HandleType::Aligned)
+				changed |= ImGui::DragFloat2("##LeftH", &key->HandleLeft.x, 0.01f);
+			if (ImGui::Combo("Right Handle", &right, handles)) { key->RightType = HandleType(right); changed = true; }
+			if (key->RightType == HandleType::Free || key->RightType == HandleType::Aligned)
+				changed |= ImGui::DragFloat2("##RightH", &key->HandleRight.x, 0.01f);
+		}
+
+		if (curve && ImGui::CollapsingHeader("Modifiers", ImGuiTreeNodeFlags_DefaultOpen)) {
+			if (ImGui::Button("Add Modifier")) ImGui::OpenPopup("##AddMod");
+			if (ImGui::BeginPopup("##AddMod")) {
+				const char* types[] = { "Generator", "Built-In Function", "Envelope", "Cycles", "Noise", "Limits", "Stepped Interpolation" };
+				for (int i = 0; i < 7; i++) if (ImGui::MenuItem(types[i])) {
+					FModifier m; m.Type = FModifierType(i);
+					if (m.Type == FModifierType::Generator) m.Additive = true;
+					curve->Modifiers.push_back(m); changed = true;
+				}
+				ImGui::EndPopup();
+			}
+			int remove = -1;
+			for (int i = 0; i < int(curve->Modifiers.size()); i++) {
+				ImGui::PushID(i);
+				changed |= DrawModifier(curve->Modifiers[i], remove, i);
+				ImGui::PopID();
+			}
+			if (remove >= 0) { curve->Modifiers.erase(curve->Modifiers.begin() + remove); changed = true; }
+		}
+
+		if (changed) Commit(t);
+	}
+
+}

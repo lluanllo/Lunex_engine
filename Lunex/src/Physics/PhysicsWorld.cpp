@@ -1,5 +1,6 @@
 #include "stpch.h"
 #include "PhysicsWorld.h"
+#include "BodyOwner.h"
 #include "PhysicsUtils.h"
 #include "Debug/PhysicsDebugDrawer.h"
 
@@ -183,26 +184,36 @@ namespace Lunex {
 
     PhysicsWorld::RaycastResult PhysicsWorld::Raycast(const glm::vec3& from, const glm::vec3& to)
     {
-        RaycastResult result;
+        return RaycastIgnoring(from, to, entt::to_integral(entt::entity{ entt::null }));
+    }
 
+    PhysicsWorld::RaycastResult PhysicsWorld::RaycastIgnoring(const glm::vec3& from, const glm::vec3& to, uint32_t ignore)
+    {
+        RaycastResult result;
         if (!m_DynamicsWorld)
             return result;
 
-        btVector3 btFrom = PhysicsUtils::ToBullet(from);
-        btVector3 btTo = PhysicsUtils::ToBullet(to);
-
-        btCollisionWorld::ClosestRayResultCallback rayCallback(btFrom, btTo);
-        m_DynamicsWorld->rayTest(btFrom, btTo, rayCallback);
-
-        if (rayCallback.hasHit())
+        struct Callback : btCollisionWorld::ClosestRayResultCallback {
+            entt::entity Skip;
+            Callback(const btVector3& a, const btVector3& b, entt::entity skip) : ClosestRayResultCallback(a, b), Skip(skip) { m_collisionFilterGroup = btBroadphaseProxy::AllFilter; }
+            bool needsCollision(btBroadphaseProxy* proxy) const override {
+                if (!ClosestRayResultCallback::needsCollision(proxy)) return false;
+                const auto* object = static_cast<const btCollisionObject*>(proxy->m_clientObject);
+                if (object->getCollisionFlags() & btCollisionObject::CF_NO_CONTACT_RESPONSE) return false;
+                return Skip == entt::null || BodyOwner::Of(object) != Skip;
+            }
+        };
+        const btVector3 a = PhysicsUtils::ToBullet(from), b = PhysicsUtils::ToBullet(to);
+        Callback callback(a, b, static_cast<entt::entity>(ignore));
+        m_DynamicsWorld->rayTest(a, b, callback);
+        if (callback.hasHit())
         {
             result.Hit = true;
-            result.HitPoint = PhysicsUtils::ToGLM(rayCallback.m_hitPointWorld);
-            result.HitNormal = PhysicsUtils::ToGLM(rayCallback.m_hitNormalWorld);
-            result.HitBody = const_cast<btRigidBody*>(btRigidBody::upcast(rayCallback.m_collisionObject));
-            result.HitFraction = rayCallback.m_closestHitFraction;
+            result.HitPoint = PhysicsUtils::ToGLM(callback.m_hitPointWorld);
+            result.HitNormal = PhysicsUtils::ToGLM(callback.m_hitNormalWorld);
+            result.HitBody = const_cast<btRigidBody*>(btRigidBody::upcast(callback.m_collisionObject));
+            result.HitFraction = callback.m_closestHitFraction;
         }
-
         return result;
     }
 

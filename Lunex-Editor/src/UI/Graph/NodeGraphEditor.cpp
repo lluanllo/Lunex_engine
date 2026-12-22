@@ -320,6 +320,7 @@ namespace Lunex::UI {
 		if (m_AddMenu.Draw(graph, Config, m_State.Mouse)) changed = true;
 
 		if (ImGui::BeginPopup("##NodeContext")) {
+			if (ImGui::IsKeyPressed(ImGuiKey_Escape)) ImGui::CloseCurrentPopup();
 			const ID nodeID = m_ContextNode;
 			if (ImGui::MenuItem("Duplicate", "Shift+D")) {
 				if (Node* copy = graph.DuplicateNode(nodeID, glm::vec2(30.0f, 30.0f))) {
@@ -333,6 +334,7 @@ namespace Lunex::UI {
 			ImGui::EndPopup();
 		}
 		if (ImGui::BeginPopup("##LinkContext")) {
+			if (ImGui::IsKeyPressed(ImGuiKey_Escape)) ImGui::CloseCurrentPopup();
 			const ID linkID = m_ContextLink;
 			if (ImGui::MenuItem("Delete Link")) { if (graph.RemoveLink(linkID)) changed = true; }
 			ImGui::EndPopup();
@@ -344,6 +346,7 @@ namespace Lunex::UI {
 			m_State.OpenPopup = false;
 		}
 		if (ImGui::BeginPopup("##NodeEdPopup")) {
+			if (ImGui::IsKeyPressed(ImGuiKey_Escape)) ImGui::CloseCurrentPopup();
 			if (m_State.PopupContent && m_State.PopupContent(graph)) changed = true;
 			ImGui::EndPopup();
 		}

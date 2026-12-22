@@ -72,6 +72,8 @@ namespace Lunex {
 		 * @brief Check if physics is initialized
 		 */
 		bool IsInitialized() const { return m_Initialized; }
+		// Scripts start before the bodies exist: the first query of a Start makes them
+		void EnsureStarted(SceneMode mode) { if (!m_Initialized) OnRuntimeStart(mode); }
 		
 	private:
 		// ========== Internal Methods ==========

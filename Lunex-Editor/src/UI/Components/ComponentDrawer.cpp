@@ -39,9 +39,10 @@ namespace Lunex::UI {
 
 	ComponentCategory ComponentDrawer::CategoryOf(const std::string& name) {
 		if (Has(name, "Collider") || Has(name, "Rigidbody") || Has(name, "Character") || name == "Joint" || name == "Cloth" || name == "Ragdoll") return ComponentCategory::Physics;
-		if (Has(name, "Script") || name == "Blueprint") return ComponentCategory::Logic;
-		if (name == "Animator") return ComponentCategory::Animation;
-		if (Has(name, "Audio")) return ComponentCategory::Audio;
+		if (Has(name, "Script") || name == "Blueprint" || name == "Behavior Tree" || name == "Sequence" || name == "Gameplay Tags" || Has(name, "Interact")
+			|| Has(name, "Nav ") || name == "Perception" || name == "Network Object") return ComponentCategory::Logic;
+		if (name == "Animator" || name == "Rig" || name == "Skin Weights" || name == "Shape Keys" || name == "Armature") return ComponentCategory::Animation;
+		if (Has(name, "Audio") || name == "Music") return ComponentCategory::Audio;
 		if (Has(name, "UI")) return ComponentCategory::Interface;
 		if (name == "Transform") return ComponentCategory::Object;
 		return ComponentCategory::Rendering;
@@ -101,9 +102,22 @@ namespace Lunex::UI {
 		else if (name == "Animator") { dl->AddCircle(at(8, 3.2f), 1.9f * u, col, 12, w); line(8, 5, 8, 10); line(8, 6.5f, 3.5f, 8.5f); line(8, 6.5f, 12.5f, 5); line(8, 10, 5, 14.5f); line(8, 10, 11.5f, 14); }
 		else if (name == "Particle System") { const float d[][3] = { { 8, 12, 2 }, { 5, 8, 1.5f }, { 11, 8, 1.5f }, { 8, 5, 1.2f }, { 3, 3.5f, 1 }, { 13, 4, 1 } }; for (auto& c : d) dl->AddCircleFilled(at(c[0], c[1]), c[2] * u, col); }
 		else if (Has(name, "UI")) { dl->AddRect(at(1.5f, 3), at(14.5f, 13), col, 1.5f, 0, w); dl->AddRectFilled(at(4, 8.5f), at(12, 11), col, 1.0f); line(4, 5.8f, 9, 5.8f); }
+		else if (name == "Gameplay Tags") { dl->PathLineTo(at(2, 3)); dl->PathLineTo(at(9, 3)); dl->PathLineTo(at(14.5f, 8.5f)); dl->PathLineTo(at(8.5f, 14)); dl->PathLineTo(at(2, 8.5f)); dl->PathStroke(col, ImDrawFlags_Closed, w); dl->AddCircleFilled(at(5.3f, 6), 1.3f * u, col); }
+		else if (name == "Behavior Tree") { dl->AddCircleFilled(at(8, 3), 2.0f * u, col); line(8, 5, 8, 8); line(3, 8, 13, 8); for (float x : { 3.0f, 8.0f, 13.0f }) { line(x, 8, x, 11); dl->AddCircle(at(x, 12.8f), 1.7f * u, col, 12, w); } }
+		else if (name == "Sequence") { dl->AddRect(at(1.5f, 3.5f), at(14.5f, 12.5f), col, 1.0f, 0, w); for (float x : { 4.0f, 8.0f, 12.0f }) { dl->AddRectFilled(at(x - 1.0f, 1.5f), at(x + 1.0f, 3.5f), col); dl->AddRectFilled(at(x - 1.0f, 12.5f), at(x + 1.0f, 14.5f), col); } dl->AddTriangleFilled(at(6.5f, 5.5f), at(11, 8), at(6.5f, 10.5f), col); }
+		else if (name == "Nav Mesh Volume") { dl->AddRect(at(1.5f, 1.5f), at(14.5f, 14.5f), col, 1.0f, 0, w); line(1.5f, 10, 6, 6); line(6, 6, 10, 9); line(10, 9, 14.5f, 4.5f); line(6, 6, 6, 14.5f); line(10, 9, 10, 14.5f); }
+		else if (name == "Nav Modifier") { dl->AddRect(at(2, 2), at(14, 14), col, 1.0f, 0, w); line(2, 8, 8, 2); line(2, 14, 14, 2); line(8, 14, 14, 8); }
+		else if (name == "Nav Link") { dl->AddCircleFilled(at(3, 12), 1.8f * u, col); dl->AddCircleFilled(at(13, 12), 1.8f * u, col); dl->AddBezierCubic(at(3, 12), at(4, 2), at(12, 2), at(13, 12), col, w); }
+		else if (name == "Nav Obstacle") { dl->AddRectFilled(at(5, 4), at(11, 14), col, 1.0f); line(1, 14.5f, 15, 14.5f); }
+		else if (name == "Nav Agent") { dl->AddCircle(at(5, 11), 3.0f * u, col, 14, w); line(8, 8, 13.5f, 2.5f); dl->AddTriangleFilled(at(14.5f, 1.5f), at(10, 3), at(13, 6), col); }
+		else if (name == "Perception") { dl->AddBezierCubic(at(1, 8), at(5, 2.5f), at(11, 2.5f), at(15, 8), col, w); dl->AddBezierCubic(at(1, 8), at(5, 13.5f), at(11, 13.5f), at(15, 8), col, w); dl->AddCircleFilled(at(8, 8), 2.5f * u, col); }
+		else if (name == "Interactable") { dl->AddCircle(at(8, 8), 6.2f * u, col, 24, w); dl->AddCircleFilled(at(8, 8), 2.6f * u, col); }
+		else if (name == "Interactor") { dl->AddCircle(at(4, 8), 2.2f * u, col, 12, w); line(7.5f, 8, 14, 8); line(11, 5, 14, 8); line(11, 11, 14, 8); }
 		else if (name == "Cloth") { for (int i = 0; i < 3; i++) { const float y = 3.5f + i * 4.5f; dl->AddBezierCubic(at(2, y), at(6, y - 2.5f), at(10, y + 2.5f), at(14, y), col, w); } line(2, 3.5f, 2, 12.5f); line(14, 3.5f, 14, 12.5f); line(8, 3.5f, 8, 12.5f); }
 		else if (name == "Ragdoll") { dl->AddCircle(at(8, 3.2f), 1.9f * u, col, 12, w); line(8, 5.2f, 8, 10); line(3.5f, 9, 8, 6.5f); line(8, 6.5f, 12.5f, 5); line(8, 10, 5, 14); line(8, 10, 12, 13); }
 		else if (name == "Joint") { dl->AddCircle(at(4, 12), 2.6f * u, col, 14, w); dl->AddCircle(at(12, 4), 2.6f * u, col, 14, w); line(6, 10, 10, 6); }
+		else if (name == "Network Object") { line(8, 3.5f, 3.5f, 12); line(8, 3.5f, 12.5f, 12); line(3.5f, 12, 12.5f, 12); dl->AddCircleFilled(at(8, 3.5f), 2.1f * u, col); dl->AddCircleFilled(at(3.5f, 12), 2.1f * u, col); dl->AddCircleFilled(at(12.5f, 12), 2.1f * u, col); }
+		else if (name == "Music") { dl->AddCircleFilled(at(4.5f, 12), 2.3f * u, col); dl->AddCircleFilled(at(11.5f, 10.5f), 2.3f * u, col); line(6.6f, 12, 6.6f, 3.5f); line(13.6f, 10.5f, 13.6f, 2); dl->AddQuadFilled(at(6, 3.5f), at(14.2f, 2), at(14.2f, 4.5f), at(6, 6), col); }
 		else if (Has(name, "Audio")) {
 			dl->AddTriangleFilled(at(2, 8), at(8, 3), at(8, 13), col); dl->AddRectFilled(at(1.5f, 6), at(5, 10), col);
 			dl->PathArcTo(at(8, 8), 3.5f * u, -0.8f, 0.8f, 8); dl->PathStroke(col, 0, w);

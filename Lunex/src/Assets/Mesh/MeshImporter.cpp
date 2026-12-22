@@ -63,7 +63,7 @@ namespace Lunex {
 		if (assetDirectory.empty()) return sourcePath.parent_path() / name;
 		std::error_code error;
 		const std::filesystem::path relative = std::filesystem::relative(sourcePath.parent_path(), assetDirectory, error);
-		const bool inside = !error && !relative.empty() && relative.native().rfind(L"..", 0) != 0;
+		const bool inside = !error && !relative.empty() && relative.generic_string().rfind("..", 0) != 0;
 		return (inside ? sourcePath.parent_path() : assetDirectory / "Meshes") / name;
 	}
 

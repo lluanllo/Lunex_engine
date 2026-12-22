@@ -31,9 +31,10 @@ namespace Lunex {
 		GizmoSettingsPanel() = default;
 		~GizmoSettingsPanel() = default;
 
+		// top: distance from the top of the viewport (lower when the mode selector has a second row)
 		void OnImGuiRender(const glm::vec2& viewportBounds, 
 						   const glm::vec2& viewportSize, 
-						   bool toolbarEnabled);
+						   bool toolbarEnabled, float top = 60.0f);
 
 		// Getters
 		PivotPoint GetPivotPoint() const { return m_PivotPoint; }

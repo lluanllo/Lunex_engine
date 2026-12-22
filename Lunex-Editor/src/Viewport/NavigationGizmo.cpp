@@ -79,8 +79,10 @@ namespace Lunex {
 			dl->AddQuad(ImVec2(bc.x - 4, bc.y - 6), ImVec2(bc.x + 4, bc.y - 6), ImVec2(bc.x + 7, bc.y + 6), ImVec2(bc.x - 7, bc.y + 6), IM_COL32(230, 230, 230, 255), 1.5f);
 		if (overButton) ImGui::SetTooltip(camera.IsOrthographic() ? "Switch to perspective (Numpad 5)" : "Switch to orthographic (Numpad 5)");
 
-		// View name (top left, like Blender)
-		dl->AddText(ImVec2(viewport.Min.x + 56.0f, viewport.Min.y + 10.0f), IM_COL32(230, 230, 230, 200), camera.GetViewName());
+		// View name (top left, like Blender), under the mode selector and right of the tool column
+		const float labelY = m_LabelTop > viewport.Min.y ? m_LabelTop + 6.0f : viewport.Min.y + 10.0f;
+		dl->AddText(ImVec2(viewport.Min.x + 72.0f, labelY + 1.0f), IM_COL32(0, 0, 0, 160), camera.GetViewName());
+		dl->AddText(ImVec2(viewport.Min.x + 71.0f, labelY), IM_COL32(230, 230, 230, 200), camera.GetViewName());
 
 		// Interaction
 		m_Over = overCircle || overButton || m_Dragging;

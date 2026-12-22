@@ -1,5 +1,7 @@
 ﻿#include "stpch.h"
 #include "Application.h"
+#include "Network/NetSession.h"
+#include "Plugins/PluginManager.h"
 
 #include "Renderer/Renderer.h"
 #include "Core/JobSystem/JobSystem.h"
@@ -82,7 +84,15 @@ namespace Lunex{
 	Application::~Application() {
 		LNX_PROFILE_FUNCTION();
 
+		// A multiplayer session says goodbye: the other players learn it now, not after a timeout
+		NetSession::Shutdown();
+		// Plugins go while the engine they use is still there
+		Plugins::UnloadAll();
+
 		AudioEngine::Shutdown();
+		// Streamline (DLSS Frame Generation) has threads and its own swapchain: it goes while the
+		// device is still whole (the Vulkan context itself is released with the process)
+		if (RHI::Vk::VulkanContext::IsActive()) RHI::Vk::VulkanContext::Get().ShutdownFrameGeneration();
 		
 		// ========================================
 		// Shutdown Material System
@@ -136,6 +146,8 @@ namespace Lunex{
 	
 	void Application::Run() {
 		LNX_PROFILE_FUNCTION();
+		// From here: the first frame does not count the loading of OnAttach as game time
+		m_LastFrameTime = (float)glfwGetTime();
 		while (m_Running) {	
 			
 			LNX_PROFILE_SCOPE("RunLoop");

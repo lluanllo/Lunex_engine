@@ -23,7 +23,6 @@ struct aiNode;
 struct aiScene;
 struct aiMesh;
 struct aiMaterial;
-enum aiTextureType : int;
 
 namespace Lunex {
 
@@ -81,6 +80,10 @@ namespace Lunex {
 		// Skeletal animation (null / empty for static models)
 		bool IsSkinned() const { return m_Skeleton != nullptr && m_Skeleton->GetBoneCount() > 0; }
 		Ref<Skeleton> GetSkeleton() const { return m_Skeleton; }
+		// A skeleton made in the engine (Armature component) for a model imported without one
+		void SetSkeleton(Ref<Skeleton> skeleton) { m_Skeleton = std::move(skeleton); m_OwnSkeleton = false; }
+		// True when the skeleton came with the file
+		bool HasImportedSkeleton() const { return m_Skeleton && m_OwnSkeleton; }
 		const std::vector<Ref<AnimationClip>>& GetAnimations() const { return m_Animations; }
 		const std::vector<ModelLight>& GetLights() const { return m_Lights; }
 		// Per-mesh material data extracted during import
@@ -107,7 +110,8 @@ namespace Lunex {
 		void ProcessNode(aiNode* node, const aiScene* scene, const glm::mat4& parentTransform);
 		void BuildSkeleton(const aiScene* scene, const glm::mat4& importTransform);
 		Ref<Mesh> ProcessMesh(aiMesh* mesh, const aiScene* scene, const glm::mat4& transform);
-		std::vector<MeshTexture> LoadMaterialTextures(aiMaterial* mat, aiTextureType type, const std::string& typeName, const aiScene* scene);
+		// type: an aiTextureType (an int here: the enum has no fixed type to declare it ahead with)
+		std::vector<MeshTexture> LoadMaterialTextures(aiMaterial* mat, int type, const std::string& typeName, const aiScene* scene);
 		ModelMaterialData ExtractMaterialData(aiMaterial* material, const aiScene* scene);
 		std::string ResolveTexturePath(const std::string& texPath, const aiScene* scene);
 		std::string ExtractEmbeddedTexture(int index, const aiScene* scene);
@@ -128,6 +132,7 @@ namespace Lunex {
 		void LoadAnimations(const aiScene* scene);
 
 		Ref<Skeleton> m_Skeleton;
+		bool m_OwnSkeleton = true;   // false: set by SetSkeleton
 		std::vector<Ref<AnimationClip>> m_Animations;
 		std::vector<ModelLight> m_Lights;
 		void LoadLights(const aiScene* scene, const glm::mat4& importTransform);

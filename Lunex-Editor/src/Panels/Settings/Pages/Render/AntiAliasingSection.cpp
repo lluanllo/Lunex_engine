@@ -6,6 +6,7 @@
 
 #include "Renderer/PostProcess/PostProcessRenderer.h"
 #include "Renderer/Upscaling/UpscalerSupport.h"
+#include "RHI/Vulkan/Streamline/FrameGeneration.h"
 
 namespace Lunex::RenderSections {
 
@@ -35,6 +36,14 @@ namespace Lunex::RenderSections {
 		if (pp.AntiAliasing == 2)
 			PropertySlider("Blend##TAA", pp.TemporalBlend, 0.02f, 0.5f, "%.2f", "Weight of each new frame (lower: smoother, more trails behind moving things)");
 		if (pp.AntiAliasing == kDlss) DrawDlss(pp);
+		const char* generation[] = { "Off", "On", "Off, the game turns it on" };
+		PropertyDropdown("Frame Generation##DLSSG", pp.FrameGeneration, generation, 3,
+			"DLSS Frame Generation: NVIDIA's AI draws a frame between every two the engine renders, so about twice the frames reach the "
+			"screen (latency stays close to the rendered rate thanks to Reflex). Compiled games only (Compile Project), on Vulkan, with a "
+			"GeForce RTX 40 or newer and hardware-accelerated GPU scheduling on in Windows. Works with the rasterizer and the path tracer. "
+			"'Off, the game turns it on': ready but off at the start; a script or blueprint switches it (settings.SetFrameGeneration(true))");
+		if (pp.FrameGeneration != 0 && !RHI::Vk::FrameGeneration::IsBuilt())
+			TextWrapped("This engine was built without NVIDIA Streamline (run scripts/Streamline.py and rebuild): games start without frame generation.", TextVariant::Warning);
 		Settings::EndSection();
 	}
 

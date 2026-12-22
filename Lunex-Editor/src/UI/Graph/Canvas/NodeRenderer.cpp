@@ -147,7 +147,7 @@ namespace Lunex::UI {
 
 	void NodeRenderer::DrawProperties(Node& node, const Layout& layout, bool& changed) {
 		const ImVec2 origin = layout.Origin;
-		if (const NodeTypeInfo* info = layout.Info) {
+		if (const NodeTypeInfo* info = layout.Info; info && !info->PropertiesInDetails) {
 			// Drop-downs (Math operation, blend mode...)
 			for (const auto& e : info->Enums) DrawEnum(node, e.Key, e.Options, layout);
 			// Numeric node properties (Blender properties that are not sockets: brick offset, magic depth...)
@@ -170,7 +170,9 @@ namespace Lunex::UI {
 			// Toggles
 			for (const auto& key : info->Toggles) {
 				ImGui::SetCursorScreenPos(ImVec2(origin.x + kMargin, ImGui::GetCursorScreenPos().y + 2.0f));
-				bool v = node.Properties[key] == "1";
+				// Read without inserting: drawing a node must not change it (undo would record it)
+				const auto found = node.Properties.find(key);
+				bool v = found != node.Properties.end() && found->second == "1";
 				ImGui::PushID(key.c_str());
 				if (ImGui::Checkbox(key.c_str(), &v)) { node.Properties[key] = v ? "1" : "0"; changed = true; }
 				ImGui::PopID();
@@ -215,7 +217,7 @@ namespace Lunex::UI {
 						if (col > 0) ImGui::SameLine(190.0f * col);
 						ImGui::SetNextItemWidth(180.0f);
 					}
-					if (ImGui::Selectable(o.c_str(), n->Properties[key] == o, 0, ImVec2(tall ? 180.0f : 0.0f, 0.0f))) {
+					if (ImGui::Selectable(o.c_str(), n->Properties.count(key) && n->Properties.at(key) == o, 0, ImVec2(tall ? 180.0f : 0.0f, 0.0f))) {
 						n->Properties[key] = o;
 						picked = true;
 						ImGui::CloseCurrentPopup();

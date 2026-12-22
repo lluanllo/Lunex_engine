@@ -10,7 +10,11 @@
 
 #include "Panels/BlueprintEditorPanel.h"
 #include "Panels/Geometry/GeometryNodesPanel.h"
+#include "Panels/AnimGraphPanel.h"
+#include "Panels/BehaviorTreePanel.h"
+#include "Panels/Sequencer/SequencerPanel.h"
 #include "Panels/AudioEditorPanel.h"
+#include "Panels/MusicEditorPanel.h"
 #include "Events/Event.h"
 #include "Events/FileDropEvent.h"
 #include "Audio/AudioAsset.h"
@@ -339,9 +343,25 @@ namespace Lunex {
 			const auto path = AssetFiles::CreateGeometryNodes(folder);
 			if (auto* editor = GeometryNodesPanel::Get()) editor->Open(path);
 		});
+		entry("Animation Graph", Icon::AssetBlueprint, AssetFileTypes::TypeOf("a.luanimgraph").Color, [folder] {
+			const auto path = AnimGraphPanel::CreateIn(folder);
+			if (!path.empty()) AnimGraphPanel::Open(path);
+		});
+		entry("Behavior Tree", Icon::AssetBlueprint, AssetFileTypes::TypeOf("a.lubehavior").Color, [folder] {
+			const auto path = BehaviorTreePanel::CreateIn(folder);
+			if (!path.empty()) BehaviorTreePanel::Open(path);
+		});
+		entry("Sequence", Icon::AssetAnimation, AssetFileTypes::TypeOf("a.lusequence").Color, [folder] {
+			const auto path = SequencerPanel::CreateIn(folder);
+			if (!path.empty()) SequencerPanel::Open(path);
+		});
 		entry("Audio Asset", Icon::AssetAudio, AssetFileTypes::TypeOf("a.luaudio").Color, [folder] {
 			const auto path = AssetFiles::CreateAudioAsset(folder);
 			if (auto* editor = AudioEditorPanel::Get()) editor->Open(path);
+		});
+		entry("Music", Icon::AssetAudio, AssetFileTypes::TypeOf("a.lumusic").Color, [folder] {
+			const auto path = MusicEditorPanel::CreateIn(folder);
+			if (!path.empty()) if (auto* editor = MusicEditorPanel::Get()) editor->Open(path);
 		});
 		Separator();
 		if (MenuItem("Open in Explorer")) AssetFiles::ShowInExplorer(folder, false);
@@ -400,8 +420,20 @@ namespace Lunex {
 		else if (ext == ".lugeo") {
 			if (auto* editor = GeometryNodesPanel::Get()) editor->Open(path);
 		}
+		else if (ext == ".luanimgraph") {
+			AnimGraphPanel::Open(path);
+		}
+		else if (ext == ".lubehavior") {
+			BehaviorTreePanel::Open(path);
+		}
+		else if (ext == ".lusequence") {
+			SequencerPanel::Open(path);
+		}
 		else if (ext == ".luaudio" || AudioAsset::IsAudioFile(ext)) {
 			if (auto* editor = AudioEditorPanel::Get()) editor->Open(path);
+		}
+		else if (ext == ".lumusic") {
+			if (auto* editor = MusicEditorPanel::Get()) editor->Open(path);
 		}
 		else if (ext == ".lumat") {
 			if (m_OnMaterialOpen) m_OnMaterialOpen(path);

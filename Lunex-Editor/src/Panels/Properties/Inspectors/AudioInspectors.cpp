@@ -10,6 +10,7 @@
 #include "Panels/AnimationEditorPanel.h"
 #include "Panels/BlueprintEditorPanel.h"
 #include "Panels/AudioEditorPanel.h"
+#include "Panels/MusicEditorPanel.h"
 #include "Scripting/ScriptingEngine.h"
 #include "Scripting/ScriptBuild.h"
 #include "Scripting/ScriptReflection.h"
@@ -20,6 +21,7 @@
 #include "Project/Project.h"
 #include "Scene/Components.h"
 #include "Audio/AudioEngine.h"
+#include "Audio/AudioMusic.h"
 
 #include <glm/gtc/type_ptr.hpp>
 #include <imgui.h>
@@ -27,7 +29,7 @@
 #include <algorithm>
 #include <filesystem>
 
-// Audio source, listener and reverb zone
+// Audio source, listener, reverb zone and music
 
 namespace Lunex::Inspectors {
 
@@ -148,5 +150,47 @@ namespace Lunex::Inspectors {
 		});
 	}
 
+
+	void DrawMusic(Entity entity, InspectorContext&) {
+		using namespace UI;
+		ComponentDrawer::Draw<MusicComponent>("Music", entity, [](auto& c) {
+			BeginPropertyRow("Music", "Dynamic music asset (.lumusic)");
+			const float h = ImGui::GetFrameHeight();
+			char buffer[260];
+			strncpy_s(buffer, c.Music.c_str(), sizeof(buffer) - 1);
+			ImGui::SetNextItemWidth(ImGui::GetContentRegionAvail().x - h * 2.0f - 8.0f);
+			if (ImGui::InputTextWithHint("##music", "Drop a .lumusic", buffer, sizeof(buffer))) c.Music = buffer;
+			if (ImGui::BeginDragDropTarget()) {
+				if (const ImGuiPayload* payload = ImGui::AcceptDragDropPayload("CONTENT_BROWSER_ITEM")) {
+					const auto* data = static_cast<const ContentBrowserPayload*>(payload->Data);
+					if (std::string(data->Extension) == MusicAsset::Extension) c.Music = AudioAsset::MakeRelative(data->FilePath);
+					else LNX_LOG_WARN("{0} is not a music asset", data->FilePath);
+				}
+				ImGui::EndDragDropTarget();
+			}
+			const auto file = AudioAsset::Resolve(c.Music);
+			Ref<MusicAsset> music = c.Music.empty() ? nullptr : MusicAsset::GetOrLoad(file);
+			ImGui::SameLine(0.0f, 4.0f);
+			ImGui::BeginDisabled(!music);
+			if (ImGui::Button("...##openmusic", ImVec2(h * 2.0f, h))) if (auto* editor = MusicEditorPanel::Get()) editor->Open(file);
+			ImGui::EndDisabled();
+			if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) ImGui::SetTooltip("Open in the music editor");
+			EndPropertyRow();
+			if (!c.Music.empty() && !music) ImGui::TextColored(ImVec4(0.95f, 0.6f, 0.3f, 1.0f), "This music asset cannot be read");
+
+			PropertyCheckbox("Play On Start", c.PlayOnStart);
+			std::vector<std::string> sections = { "(state, else start)" };
+			int index = 0;
+			if (music) for (const MusicSection& s : music->Sections) { if (s.Name == c.Section) index = static_cast<int>(sections.size()); sections.push_back(s.Name); }
+			if (PropertyDropdown("Section", index, sections)) c.Section = index == 0 ? std::string() : sections[index];
+			PropertyFloat("Fade In", c.FadeIn, 0.01f, 0.0f, 60.0f);
+			PropertyCheckbox("Stop On Destroy", c.StopOnDestroy, "Else the music keeps playing when the entity is destroyed");
+			if (c.StopOnDestroy) PropertyFloat("Fade Out", c.FadeOut, 0.01f, 0.0f, 60.0f);
+
+			const MusicStatus status = AudioMusic::GetStatus();
+			if (status.Playing && music && status.Music == music->Name)
+				ImGui::TextDisabled("Playing '%s'  bar %d  beat %d%s%s", status.Section.c_str(), status.Bar + 1, status.Beat + 1, status.Next.empty() ? "" : "  -> ", status.Next.c_str());
+		});
+	}
 
 }

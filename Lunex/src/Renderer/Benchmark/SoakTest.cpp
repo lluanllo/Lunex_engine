@@ -34,7 +34,7 @@ namespace Lunex {
 		if (const char* v = std::getenv("LUNEX_SOAK_SCENE")) m_Scene = v;
 		if (const char* v = std::getenv("LUNEX_SOAK_SECONDS")) m_Seconds = static_cast<float>(std::atof(v));
 		if (const char* v = std::getenv("LUNEX_SOAK_IMAGE_EVERY")) m_ImageEvery = static_cast<float>(std::atof(v));
-		if (const char* v = std::getenv("LUNEX_SOAK_SIZE")) sscanf_s(v, "%ux%u", &m_Width, &m_Height);
+		if (const char* v = std::getenv("LUNEX_SOAK_SIZE")) std::sscanf(v, "%ux%u", &m_Width, &m_Height);
 		if (const char* v = std::getenv("LUNEX_SOAK_STRESS")) m_Stress = std::atoi(v) != 0;
 		m_Csv = "time,playing,fps,frame_p50,frame_p95,frame_p99,frame_max,pt_ms,trace_ms,blas_ms,samples,ram_mb,handles,video_mb,budget_mb,path_mb,entities,bodies,contacts,meshes,voices\n";
 		std::ofstream(m_Output / "soak.csv") << m_Csv;
@@ -87,11 +87,12 @@ namespace Lunex {
 	}
 
 	void SoakTest::Update(float seconds, Scene* scene) {
-		if (!m_Active || !Project::GetActive()) return;
+		// Before the project of the command line is open there may be an empty one
+		if (!m_Active || !Project::GetActive() || Project::GetActiveAssetDirectory().empty()) return;
 		const auto& stats = VulkanSceneRenderer::Get().GetStats();
 		if (!m_Started) {
 			// The project is open: its scene, and then everything compiled
-			m_Wait += seconds;
+			m_Wait += std::min(seconds, 0.1f);   // the first frame comes after the whole start
 			if (m_Wait < 2.0f) return;
 			if (!m_Scene.empty()) {
 				const auto path = Project::GetActiveAssetDirectory() / m_Scene;

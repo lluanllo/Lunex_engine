@@ -39,7 +39,8 @@ namespace Lunex::UI {
 		ImGui::SetNextWindowSizeConstraints(ImVec2(230, 0), ImVec2(420, 520));
 		if (ImGui::BeginPopup("##AddNode")) {
 			ImGui::TextDisabled("Add");
-			if (DrawEntries(graph)) changed = true;
+			if (ImGui::IsKeyPressed(ImGuiKey_Escape)) ImGui::CloseCurrentPopup();   // Blender: Esc cancels
+			if (DrawEntries(graph, config)) changed = true;
 			if (m_Search[0] == '\0' && config.DrawAddMenuExtra && config.DrawAddMenuExtra(graph, { canvasMouse.x, canvasMouse.y })) changed = true;
 			ImGui::EndPopup();
 		}
@@ -50,10 +51,11 @@ namespace Lunex::UI {
 	}
 
 	bool AddNodeMenu::Spawn(NodeGraph& graph, const std::string& typeName) {
-		Node* node = graph.AddNode(typeName, { m_SpawnPos.x, m_SpawnPos.y });
+		// Whole units, as the canvas keeps positions (a fraction would be rounded a frame later: a second undo step)
+		Node* node = graph.AddNode(typeName, { std::floor(m_SpawnPos.x), std::floor(m_SpawnPos.y) });
 		if (!node) return false;
 		const ID nodeID = node->NodeID;
-		ed::SetNodePosition(ed::NodeId(nodeID), m_SpawnPos);
+		ed::SetNodePosition(ed::NodeId(nodeID), ImVec2(node->Position.x, node->Position.y));
 		// Connect to the pin the link was dragged from
 		if (m_PendingPin) {
 			NodeWrangler::ConnectToNode(graph, m_PendingPin, nodeID);
@@ -62,7 +64,7 @@ namespace Lunex::UI {
 		return true;
 	}
 
-	bool AddNodeMenu::DrawEntries(NodeGraph& graph) {
+	bool AddNodeMenu::DrawEntries(NodeGraph& graph, const NodeGraphConfig& config) {
 		const NodeRegistry* registry = graph.GetRegistry();
 		if (!registry) return false;
 		bool added = false;
@@ -79,7 +81,8 @@ namespace Lunex::UI {
 		ImGui::Separator();
 
 		auto usable = [&](const NodeTypeInfo* info) {
-			return info && !info->HiddenInMenu && !(info->Unique && graph.FindNodeByType(info->TypeName));
+			return info && !info->HiddenInMenu && !(info->Unique && graph.FindNodeByType(info->TypeName))
+				&& (!config.FilterNodeType || config.FilterNodeType(graph, *info));
 		};
 
 		const std::string query = Lower(m_Search);

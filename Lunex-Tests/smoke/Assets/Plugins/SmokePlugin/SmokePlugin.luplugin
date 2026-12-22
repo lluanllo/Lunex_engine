@@ -1,0 +1,6 @@
+Plugin:
+  Name: SmokePlugin
+  Version: 1.0
+  Description: "CI smoke test: a service and a console command"
+  Enabled: true
+  Module: SmokePlugin.cpp

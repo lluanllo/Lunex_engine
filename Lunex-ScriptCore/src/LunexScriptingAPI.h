@@ -7,7 +7,7 @@
 #define LUNEX_API __declspec(dllimport)
 #endif
 #else
-#define LUNEX_API
+#define LUNEX_API __attribute__((visibility("default")))   // scripts build with -fvisibility=hidden
 #endif
 
 #include <cstdint>
@@ -648,8 +648,80 @@ namespace Lunex {
         void SetTextColor(const std::string& e, float r, float g, float b, float a = 1.0f) { const float c[4] = { r, g, b, a }; if (S()) S()->UISetColor(e.c_str(), c, true); }
         // The pointer is over a widget: ignore the click for the game
         bool PointerOver()                      { return S() && S()->UIPointerOver(); }
+        // A text is being typed or a list is open: ignore the keys for the game
+        bool IsTyping()                         { return I() && I()->IsTyping(); }
+
+        // ---- Events: what to do when something happens (set them in Start)
+        //     ui.OnClick("Play", [this] { LoadScene("Scenes/Level1.lunex"); });
+        void OnClick(const std::string& e, std::function<void()> fn)   { m_Events.push_back({ e, 0, std::move(fn) }); }
+        void OnChange(const std::string& e, std::function<void()> fn)  { m_Events.push_back({ e, 1, std::move(fn) }); }
+        void OnSubmit(const std::string& e, std::function<void()> fn)  { m_Events.push_back({ e, 2, std::move(fn) }); }   // Enter in an input field
+        void OnDrop(const std::string& e, std::function<void(const std::string&)> fn) { m_Drops.push_back({ e, std::move(fn) }); }
+
+        bool Pressed(const std::string& e)      { return I() && I()->IsPressed(e.c_str()); }
+        bool Submitted(const std::string& e)    { return I() && I()->WasSubmitted(e.c_str()); }
+        // Name of the element dropped on this one in this frame ("" = none)
+        std::string Dropped(const std::string& e) { return I() ? ServiceText::Read([&](char* b, int n) { return I()->GetDropped(e.c_str(), b, n); }) : std::string(); }
+
+        // ---- Variables: texts show them as {score}, bindings read them
+        //     ui.Set("score", score);  ui.Set("player.name", "Ana");
+        void Set(const std::string& name, double v)             { if (I()) I()->SetNumber(name.c_str(), v); }
+        void Set(const std::string& name, const std::string& v) { if (I()) I()->SetText(name.c_str(), v.c_str()); }
+        void Set(const std::string& name, const char* v)        { if (I()) I()->SetText(name.c_str(), v); }
+        double GetNumber(const std::string& name, double fallback = 0.0) { return I() ? I()->GetNumber(name.c_str(), fallback) : fallback; }
+        std::string GetVariable(const std::string& name) { return I() ? ServiceText::Read([&](char* b, int n) { return I()->GetText(name.c_str(), b, n); }) : std::string(); }
+
+        // ---- Animation of X, Y, Width, Height, Opacity, Scale, Rotation, Offset X, Offset Y, Value, Font Size
+        // or Scroll. Ease: Linear, In, Out, In Out, Back Out, Elastic Out, Bounce Out. Loops 0: forever
+        //     ui.Animate("Title", "Scale", 1.2f, 0.5f, "Back Out");
+        bool Animate(const std::string& e, const std::string& property, float to, float seconds, const std::string& ease = "Out", float delay = 0.0f, int loops = 1, bool pingPong = false) {
+            return I() && I()->Animate(e.c_str(), property.c_str(), to, seconds, ease.c_str(), delay, loops, pingPong);
+        }
+        void StopAnimations(const std::string& e, const std::string& property = "") { if (I()) I()->StopAnimations(e.c_str(), property.c_str()); }
+        bool IsAnimating(const std::string& e)  { return I() && I()->IsAnimating(e.c_str()); }
+
+        // ---- Keyboard / gamepad focus
+        void Focus(const std::string& e)        { if (I()) I()->Focus(e.c_str()); }
+        std::string Focused()                   { return I() ? ServiceText::Read([&](char* b, int n) { return I()->GetFocused(b, n); }) : std::string(); }
+
+        // ---- Dropdowns and images
+        int GetSelected(const std::string& e)   { return I() ? I()->GetSelected(e.c_str()) : 0; }
+        void SetSelected(const std::string& e, int option) { if (I()) I()->SetSelected(e.c_str(), option); }
+        void SetOptions(const std::string& e, const std::vector<std::string>& options) {
+            std::string text;
+            for (const std::string& o : options) text += (text.empty() ? "" : "\n") + o;
+            if (I()) I()->SetOptions(e.c_str(), text.c_str());
+        }
+        void SetImage(const std::string& e, const std::string& path) { if (I()) I()->SetImage(e.c_str(), path.c_str()); }
+
+        // ---- Languages (Assets/Localization/*.csv)
+        bool SetLanguage(const std::string& code) { return I() && I()->SetLanguage(code.c_str()); }
+        std::string GetLanguage()               { return I() ? ServiceText::Read([&](char* b, int n) { return I()->GetLanguage(b, n); }) : std::string(); }
+        std::vector<std::string> GetLanguages() {
+            std::vector<std::string> list;
+            for (int i = 0; I() && i < I()->LanguageCount(); i++) list.push_back(ServiceText::Read([&](char* b, int n) { return I()->GetLanguageName(i, b, n); }));
+            return list;
+        }
+        std::string Translate(const std::string& key) { return I() ? ServiceText::Read([&](char* b, int n) { return I()->Translate(key.c_str(), b, n); }) : key; }
+
+        // (called by Script before every Update)
+        void ClearEvents() { m_Events.clear(); m_Drops.clear(); }
+        void RunEvents() {
+            for (size_t i = 0; i < m_Events.size(); i++) {
+                const Event e = m_Events[i];   // (it may add others)
+                if (e.What == 0 ? Clicked(e.Element) : e.What == 1 ? Changed(e.Element) : Submitted(e.Element)) e.Run();
+            }
+            for (size_t i = 0; i < m_Drops.size(); i++) {
+                const auto drop = m_Drops[i];
+                if (const std::string what = Dropped(drop.first); !what.empty()) drop.second(what);
+            }
+        }
 
     private:
+        struct Event { std::string Element; int What; std::function<void()> Run; };
+        std::vector<Event> m_Events;
+        std::vector<std::pair<std::string, std::function<void(const std::string&)>>> m_Drops;
+        const InterfaceService* I() const;
         const GameServices* S() const;   // (EngineContext is defined below)
         EngineContext* m_Context;
     };
@@ -709,7 +781,7 @@ namespace Lunex {
         float GetTime(uint64_t voice)           { return S() ? S()->AudioGetTime(voice) : 0.0f; }
         float GetDuration(uint64_t voice)       { return S() ? S()->AudioGetDuration(voice) : 0.0f; }
 
-        // ---- Game parameters, switches, states (Wwise and mixer) ----
+        // ---- Game parameters, switches, states (mixer, music, .luaudio switches and Wwise; read them with audioInfo) ----
         void SetParameter(const std::string& name, float v) { if (S()) S()->AudioSetParameter(name.c_str(), v, nullptr); }
         void SetEntityParameter(const std::string& name, float v) { if (S()) S()->AudioSetParameter(name.c_str(), v, m_Entity); }
         float GetParameter(const std::string& name) { return S() ? S()->AudioGetParameter(name.c_str()) : 0.0f; }
@@ -899,6 +971,12 @@ namespace Lunex {
     };
 
     inline const GameServices* UIAPI::S() const { return m_Context ? m_Context->services : nullptr; }
+    inline const InterfaceService* UIAPI::I() const {
+        const GameServices* s = S();
+        if (!s || s->Size < sizeof(GameServices) || !s->GetService) return nullptr;
+        const InterfaceService* table = static_cast<const InterfaceService*>(s->GetService("Lunex.Interface"));
+        return table && table->Size >= sizeof(InterfaceService) ? table : nullptr;
+    }
     inline const GameServices* AudioAPI::S() const {
         const GameServices* s = m_Context ? m_Context->services : nullptr;
         return s && s->Size >= sizeof(GameServices) ? s : nullptr;   // older engine: no audio
@@ -959,11 +1037,27 @@ namespace Lunex {
             scene = SceneAPI(Service<SceneService>("Lunex.Scene"));
             world = WorldAPI(Service<WorldService>("Lunex.World"));
             settings = SettingsAPI(Service<SettingsService>("Lunex.Settings"));
+            gamepad = GamepadAPI(Service<GamepadService>("Lunex.Gamepad"));
+            m_Gameplay = Service<GameplayService>("Lunex.Gameplay");
+            physics = PhysicsAPI(m_Gameplay, m_Self);
+            tags = TagsAPI(m_Gameplay, m_Self);
+            interaction = InteractionAPI(m_Gameplay, m_Self);
+            draw = DrawAPI(m_Gameplay);
+            behavior = BehaviorAPI(Service<BehaviorService>("Lunex.Behavior"), m_Self);
+            sequence = SequenceAPI(Service<SequenceService>("Lunex.Sequence"), m_Self);
+            nav = NavigationAPI(Service<NavigationService>("Lunex.Navigation"), m_Self);
+            perception = PerceptionAPI(Service<PerceptionService>("Lunex.Perception"), m_Self);
+            music = MusicAPI(Service<MusicService>("Lunex.Music"));
+            audioInfo = AudioInfoAPI(Service<AudioService>("Lunex.Audio"), m_Self);
+            net = NetworkAPI(Service<NetworkService>("Lunex.Network"), m_Self);
             light = LightOf(m_Self);
             camera = CameraOf(m_Self);
             text = TextOf(m_Self);
             sprite = SpriteOf(m_Self);
             ragdoll = RagdollOf(m_Self);
+            rig = RigOf(m_Self);
+            shapes = ShapeKeysOf(m_Self);
+            animator = AnimatorOf(m_Self);
 
             // Start runs at load so RegisterVar() calls are visible in the inspector.
             // The m_Started guard makes sure it runs only once per play session
@@ -978,6 +1072,8 @@ namespace Lunex {
         void OnUpdate(float dt) final {
             deltaTime = dt;
             CallStart(); // no-op unless the script was stopped and resumed
+            ui.RunEvents();
+            RunGameplayEvents();
             Update();
         }
 
@@ -1001,6 +1097,7 @@ namespace Lunex {
         MaterialAPI material;
         ParticlesAPI particles;
         InputAPI input;
+        GamepadAPI gamepad;
         TimeAPI time;
         DebugAPI debug;
         UIAPI ui;
@@ -1008,6 +1105,17 @@ namespace Lunex {
         AudioAPI audio;
         CharacterAPI character;
         SceneAPI scene;          // names, hierarchy, raycasts
+        PhysicsAPI physics;      // raycasts, shape casts and overlaps with filters, collision layers
+        TagsAPI tags;            // gameplay tags ("Enemy.Flying")
+        InteractionAPI interaction;   // what the player uses
+        DrawAPI draw;            // debug lines, shapes and texts in the world
+        BehaviorAPI behavior;    // the behavior tree of the entity and its blackboard
+        SequenceAPI sequence;    // cinematics
+        NavigationAPI nav;       // paths on the navigation mesh, and the Nav Agent
+        PerceptionAPI perception;   // what the Perception component sees and hears
+        MusicAPI music;          // the game's dynamic music
+        AudioInfoAPI audioInfo;  // audio states, switches, entity parameters and voices
+        NetworkAPI net;          // multiplayer: host, join, spawn for everyone, network variables and events
         WorldAPI world;          // sky and fog
         SettingsAPI settings;    // any option of the project settings
         LightAPI light;          // the components of this entity (do nothing when it has none)
@@ -1015,6 +1123,9 @@ namespace Lunex {
         TextAPI text;
         SpriteAPI sprite;
         RagdollAPI ragdoll;
+        RigAPI rig;              // drivers, constraints and custom properties of its skeleton
+        ShapeKeysAPI shapes;     // shape keys of its model
+        AnimatorAPI animator;    // parameters and states of its animation graph
 
         // Seconds since last frame (valid inside Update)
         float deltaTime = 0.0f;
@@ -1023,6 +1134,41 @@ namespace Lunex {
         virtual void Start() {}
         virtual void Update() {}
         virtual void OnDestroy() {}
+
+        // What happened to this entity since the last Update (called just before it)
+        struct Contact { void* Other = nullptr; Vec3 Point, Normal; };
+        struct Message { std::string Name, Text; float Value = 0.0f; void* Sender = nullptr; };
+        virtual void OnCollisionEnter(const Contact& /*contact*/) {}   // needs a Rigidbody 3D or a Character Controller
+        virtual void OnCollisionExit(void* /*other*/) {}
+        virtual void OnTriggerEnter(void* /*other*/) {}                // one of the two has Is Trigger
+        virtual void OnTriggerExit(void* /*other*/) {}
+        virtual void OnInteract(void* /*who*/) {}                      // used by an Interactor (this one has an Interactable)
+        virtual void OnInteractFocus(void* /*who*/, bool /*focused*/) {}
+        virtual void OnEvent(const Message& /*message*/) {}            // SendEvent, Broadcast, or Call Event of a blueprint
+        virtual void OnBehaviorTask(const std::string& /*task*/) {}    // a Script Task of its behavior tree starts: end it with behavior.Finish(success)
+        virtual void OnBehaviorTaskStopped(const std::string& /*task*/) {}   // the tree does something else now
+        virtual void OnSequenceFinished(const std::string& /*name*/, void* /*who*/) {}   // a sequence got to its end, on any entity
+        virtual void OnPerceived(void* /*who*/, const std::string& /*sense*/, const Vec3& /*where*/) {}   // its Perception sees or hears something new ("Sight", "Hearing")
+        virtual void OnForgotten(void* /*who*/) {}                     // ...and after its Memory without perceiving it
+        // Multiplayer (net): a network event, players coming and going, and the session
+        // ("Hosting", "Connected", "InScene" once the server's objects arrived, "Disconnected", "Failed", "Rejected")
+        struct NetworkMessage { std::string Name, Text; float Value = 0.0f; uint32_t Player = 0; };   // Player: who sent it
+        virtual void OnNetworkEvent(const NetworkMessage& /*message*/) {}
+        virtual void OnPlayerJoined(uint32_t /*player*/, const std::string& /*name*/) {}
+        virtual void OnPlayerLeft(uint32_t /*player*/, const std::string& /*name*/) {}
+        virtual void OnNetworkStatus(const std::string& /*status*/, const std::string& /*reason*/) {}
+        // Lobby: a player's ready or properties changed (player 0: the session's properties)
+        virtual void OnLobbyChanged(uint32_t /*player*/) {}
+
+        // ---------------- Messages ----------------
+        // To the scripts (OnEvent) and the blueprint (Custom Event) of an entity
+        void SendEvent(void* entity, const std::string& name, float value = 0.0f, const std::string& text = "") {
+            if (m_Gameplay) m_Gameplay->SendEvent(entity, name.c_str(), value, text.c_str(), m_Self);
+        }
+        // To all of them
+        void Broadcast(const std::string& name, float value = 0.0f, const std::string& text = "") {
+            if (m_Gameplay) m_Gameplay->Broadcast(name.c_str(), value, text.c_str(), m_Self);
+        }
 
         // ---------------- Scene helpers ----------------
 
@@ -1036,12 +1182,16 @@ namespace Lunex {
         Rigidbody2DAPI RigidbodyOf(void* entity) { return Rigidbody2DAPI(m_Context, entity); }
         Rigidbody3DAPI Rigidbody3DOf(void* entity) { return Rigidbody3DAPI(m_Context, entity); }
         MaterialAPI MaterialOf(void* entity) { return MaterialAPI(m_Context, entity); }
+        CharacterAPI CharacterOf(void* entity) { return CharacterAPI(m_Context, entity); }
         ParticlesAPI ParticlesOf(void* entity) { return ParticlesAPI(m_Context, entity); }
         LightAPI LightOf(void* entity) { return LightAPI(Service<LightService>("Lunex.Lights"), entity); }
         CameraAPI CameraOf(void* entity) { return CameraAPI(Service<CameraService>("Lunex.Cameras"), entity); }
         TextAPI TextOf(void* entity) { return TextAPI(Service<TextService>("Lunex.Text"), entity); }
         SpriteAPI SpriteOf(void* entity) { return SpriteAPI(Service<SpriteService>("Lunex.Sprites"), entity); }
         RagdollAPI RagdollOf(void* entity) { return RagdollAPI(Service<RagdollService>("Lunex.Ragdolls"), entity); }
+        RigAPI RigOf(void* entity) { return RigAPI(Service<RigService>("Lunex.Rigs"), entity); }
+        ShapeKeysAPI ShapeKeysOf(void* entity) { return ShapeKeysAPI(Service<ShapeKeyService>("Lunex.ShapeKeys"), entity); }
+        AnimatorAPI AnimatorOf(void* entity) { return AnimatorAPI(Service<AnimatorService>("Lunex.Animators"), entity); }
 
         // A table of LunexServices.h by name; null when the engine is older than this header
         template<typename Table>
@@ -1135,7 +1285,35 @@ namespace Lunex {
         void CallStart() {
             if (m_Started) return;
             m_Started = true;
+            ui.ClearEvents();   // Start sets them again
             Start();
+        }
+
+        void RunGameplayEvents() {
+            GameplayEvent e;
+            for (int i = 0; i < 4096 && m_Gameplay && m_Gameplay->NextEvent(m_Self, &m_LastEvent, &e); i++) {
+                const Contact contact = { e.Other, Vec3(e.Point[0], e.Point[1], e.Point[2]), Vec3(e.Normal[0], e.Normal[1], e.Normal[2]) };
+                switch (e.Kind) {
+                    case 0: OnEvent({ e.Name, e.Text, e.Value[0], e.Other }); break;
+                    case 1: OnCollisionEnter(contact); break;
+                    case 2: OnCollisionExit(e.Other); break;
+                    case 3: OnTriggerEnter(e.Other); break;
+                    case 4: OnTriggerExit(e.Other); break;
+                    case 5: OnInteract(e.Other); break;
+                    case 6: OnInteractFocus(e.Other, true); break;
+                    case 7: OnInteractFocus(e.Other, false); break;
+                    case 8: OnBehaviorTask(e.Name); break;
+                    case 9: OnBehaviorTaskStopped(e.Name); break;
+                    case 10: OnSequenceFinished(e.Name, e.Other); break;
+                    case 11: OnPerceived(e.Other, e.Name, contact.Point); break;
+                    case 12: OnForgotten(e.Other); break;
+                    case 13: OnNetworkEvent({ e.Name, e.Text, e.Value[0], static_cast<uint32_t>(e.Value[1]) }); break;
+                    case 14: OnPlayerJoined(static_cast<uint32_t>(e.Value[0]), e.Name); break;
+                    case 15: OnPlayerLeft(static_cast<uint32_t>(e.Value[0]), e.Name); break;
+                    case 16: OnNetworkStatus(e.Name, e.Text); break;
+                    case 17: OnLobbyChanged(static_cast<uint32_t>(e.Value[0])); break;
+                }
+            }
         }
 
         void CallDestroy() {
@@ -1172,6 +1350,8 @@ namespace Lunex {
         }
 
         void* m_Self = nullptr;
+        const GameplayService* m_Gameplay = nullptr;
+        uint64_t m_LastEvent = 0;
 
         EngineContext* m_Context = nullptr;
         std::vector<VarMetadata> m_PublicVariables;

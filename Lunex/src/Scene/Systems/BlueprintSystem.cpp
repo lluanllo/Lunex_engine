@@ -7,9 +7,6 @@
 #include "Scripting/Blueprint/Blueprint.h"
 #include "Scripting/Blueprint/BlueprintExec.h"
 #include "Scripting/Runtime/PlayChanges.h"
-#include "Physics/PhysicsCore.h"
-#include "Physics/BulletPhysics.h"
-#include "Physics/BodyOwner.h"
 #include "Project/Project.h"
 #include "Log/Log.h"
 
@@ -66,7 +63,6 @@ namespace Lunex {
 			if (!m_Context->Registry->valid(e)) continue;   // destroyed by another blueprint this frame
 			instance->Update(scene, Entity{ e, scene }, static_cast<float>(ts));
 		}
-		UpdateCollisions();
 
 		// Entities spawned while playing
 		std::vector<entt::entity> fresh;
@@ -99,45 +95,6 @@ namespace Lunex {
 				std::static_pointer_cast<Blueprint::Instance>(e.GetComponent<BlueprintComponent>().Runtime)->Stop(scene, e);
 			remove(e);
 		}
-	}
-
-	// Contacts that start and end, for the blueprints that ask for them
-	void BlueprintSystem::UpdateCollisions() {
-		auto& registry = *m_Context->Registry;
-		Scene* scene = m_Context->OwningScene;
-		bool wanted = false;
-		for (auto e : registry.view<BlueprintComponent>())
-			if (auto& bc = registry.get<BlueprintComponent>(e); bc.Runtime && std::static_pointer_cast<Blueprint::Instance>(bc.Runtime)->UsesCollisions()) { wanted = true; break; }
-		if (!wanted) { m_Contacts.clear(); return; }
-		PhysicsWorld* world = PhysicsCore::Get().GetWorld();
-		if (!world || !world->GetDynamicsWorld()) return;
-
-		std::map<std::pair<uint32_t, uint32_t>, Contact> now;
-		btDispatcher* dispatcher = world->GetDynamicsWorld()->getDispatcher();
-		for (int i = 0; i < dispatcher->getNumManifolds(); i++) {
-			const btPersistentManifold* m = dispatcher->getManifoldByIndexInternal(i);
-			for (int c = 0; c < m->getNumContacts(); c++) {
-				const btManifoldPoint& p = m->getContactPoint(c);
-				if (p.getDistance() > 0.02f) continue;
-				const uint32_t a = entt::to_integral(BodyOwner::Of(m->getBody0()));
-				const uint32_t b = entt::to_integral(BodyOwner::Of(m->getBody1()));
-				const btVector3& w = p.getPositionWorldOnB();
-				const btVector3& n = p.m_normalWorldOnB;
-				now[{ a, b }] = { glm::vec3(w.x(), w.y(), w.z()), glm::vec3(n.x(), n.y(), n.z()) };
-				break;
-			}
-		}
-		auto fire = [&](uint32_t selfID, uint32_t otherID, bool begin, const Contact& c, float sign) {
-			const entt::entity self = static_cast<entt::entity>(selfID), other = static_cast<entt::entity>(otherID);
-			if (!registry.valid(self) || !registry.all_of<BlueprintComponent>(self)) return;
-			auto instance = std::static_pointer_cast<Blueprint::Instance>(registry.get<BlueprintComponent>(self).Runtime);
-			if (instance && instance->UsesCollisions())
-				instance->FireCollision(scene, Entity{ self, scene }, registry.valid(other) ? Entity{ other, scene } : Entity{}, begin, c.Point, c.Normal * sign);
-		};
-		const auto before = std::move(m_Contacts);
-		m_Contacts = now;
-		for (const auto& [pair, c] : now) if (!before.count(pair)) { fire(pair.first, pair.second, true, c, 1.0f); fire(pair.second, pair.first, true, c, -1.0f); }
-		for (const auto& [pair, c] : before) if (!now.count(pair)) { fire(pair.first, pair.second, false, c, 1.0f); fire(pair.second, pair.first, false, c, -1.0f); }
 	}
 
 } // namespace Lunex

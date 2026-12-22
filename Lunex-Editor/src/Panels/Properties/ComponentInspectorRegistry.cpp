@@ -37,15 +37,35 @@ namespace Lunex {
 				Entry<VolumeComponent>("Volume", DrawVolume),
 				// Animation
 				Entry<AnimatorComponent>("Animator", DrawAnimator),
+				Entry<RigComponent>("Rig", DrawRig),
+				Entry<SkinWeightsComponent>("Skin Weights", DrawSkinWeights),
+				Entry<ArmatureComponent>("Armature", DrawArmature),
+				Entry<ShapeKeysComponent>("Shape Keys", DrawShapeKeys),
 				// Logic
 				Entry<ScriptComponent>("C++ Script", DrawScript),
 				Entry<BlueprintComponent>("Blueprint", DrawBlueprint),
+				Entry<BehaviorTreeComponent>("Behavior Tree", DrawBehaviorTree),
+				Entry<SequenceComponent>("Sequence", DrawSequence),
+				Entry<GameplayTagsComponent>("Gameplay Tags", DrawGameplayTags),
+				Entry<InteractableComponent>("Interactable", DrawInteractable),
+				Entry<InteractorComponent>("Interactor", DrawInteractor),
+				// AI
+				Entry<NavAgentComponent>("Nav Agent", DrawNavAgent),
+				Entry<PerceptionComponent>("Perception", DrawPerception),
+				Entry<NavMeshVolumeComponent>("Nav Mesh Volume", DrawNavMeshVolume),
+				Entry<NavModifierComponent>("Nav Modifier", DrawNavModifier),
+				Entry<NavLinkComponent>("Nav Link", DrawNavLink),
+				Entry<NavObstacleComponent>("Nav Obstacle", DrawNavObstacle),
 				// Audio
 				Entry<AudioSourceComponent>("Audio Source", DrawAudioSource),
 				Entry<AudioListenerComponent>("Audio Listener", DrawAudioListener),
 				Entry<AudioReverbZoneComponent>("Audio Reverb Zone", DrawAudioReverbZone),
+				Entry<MusicComponent>("Music", DrawMusic),
+				// Network
+				Entry<NetworkObjectComponent>("Network Object", DrawNetworkObject),
 				// Interface
 				Entry<UIElementComponent>("UI Element", DrawUIElement),
+				Entry<UICanvasComponent>("UI Canvas", DrawUICanvas),
 				// Physics
 				Entry<Rigidbody3DComponent>("Rigidbody 3D", DrawRigidbody3D),
 				Entry<BoxCollider3DComponent>("Box Collider 3D", DrawBoxCollider3D),

@@ -3,6 +3,7 @@
 
 #include "Project/Export/AssetPack.h"
 #include "Project/Export/GameExporter.h"
+#include "Core/Platform.h"
 
 #include <yaml-cpp/yaml.h>
 
@@ -11,15 +12,18 @@
 #include <memory>
 #include <vector>
 
+#ifdef _WIN32
 #ifndef NOMINMAX
 #define NOMINMAX
 #endif
 #include <Windows.h>
+#endif
 
 namespace Lunex {
 
 	namespace fs = std::filesystem;
 
+#ifdef _WIN32
 	namespace {
 		std::wstring Wide(const std::string& utf8) {
 			if (utf8.empty()) return {};
@@ -69,20 +73,33 @@ namespace Lunex {
 			HWND m_Text = nullptr;
 		};
 	}
+#else
+	namespace {
+		// No native window here: the progress goes to the log
+		class UnpackWindow {
+		public:
+			explicit UnpackWindow(const std::string& game) : m_Game(game) {}
+			void Update(float fraction) {
+				const int percent = static_cast<int>(fraction * 100.0f + 0.5f);
+				if (percent / 10 == m_Last / 10) return;
+				m_Last = percent;
+				LNX_LOG_INFO("Preparing {0}... {1}%", m_Game, percent);
+			}
+		private:
+			std::string m_Game;
+			int m_Last = -100;
+		};
+	}
+#endif
 
 	namespace {
 		fs::path ExecutablePath() {
-			wchar_t buffer[MAX_PATH];
-			const DWORD n = GetModuleFileNameW(nullptr, buffer, MAX_PATH);
-			return n > 0 ? fs::path(std::wstring(buffer, n)) : fs::path("Game.exe");
+			const fs::path path = Platform::ExecutablePath();
+			return path.empty() ? fs::path("Game.exe") : path;
 		}
 
 		fs::path GamesFolder() {
-			char* local = nullptr;
-			size_t length = 0;
-			fs::path base;
-			if (_dupenv_s(&local, &length, "LOCALAPPDATA") == 0 && local) base = local;
-			free(local);
+			const fs::path base = Platform::LocalDataDir();
 			if (base.empty()) return ExecutablePath().parent_path() / "GameData";
 			return base / "Lunex" / "Games";
 		}
@@ -133,11 +150,12 @@ namespace Lunex {
 		}
 	}
 
-	ApplicationCommandLineArgs GameBoot::GraphicsArgs(const ApplicationCommandLineArgs& args) {
+	ApplicationCommandLineArgs GameBoot::GraphicsArgs(const ApplicationCommandLineArgs& args, const GameBoot& boot) {
 		static std::vector<char*> argv;
 		static char vulkan[] = "--vulkan";
+		static char opengl[] = "--opengl";
 		argv.assign(args.Args, args.Args + args.Count);
-		if (!Flag(args, "--opengl") && !Flag(args, "--vulkan")) argv.push_back(vulkan);
+		if (!Flag(args, "--opengl") && !Flag(args, "--vulkan")) argv.push_back(boot.Profile.GraphicsApi == "OpenGL" ? opengl : vulkan);
 		ApplicationCommandLineArgs result;
 		result.Count = static_cast<int>(argv.size());
 		result.Args = argv.data();
@@ -146,16 +164,85 @@ namespace Lunex {
 
 	void GameBoot::ShowError(const std::string& message) {
 		LNX_LOG_ERROR("{0}", message);
-		const std::wstring text(message.begin(), message.end());
-		MessageBoxW(nullptr, text.c_str(), L"Lunex", MB_OK | MB_ICONERROR);
+#ifdef _WIN32
+		MessageBoxW(nullptr, Wide(message).c_str(), L"Lunex", MB_OK | MB_ICONERROR);
+#else
+		std::fprintf(stderr, "Lunex: %s\n", message.c_str());
+#endif
+	}
+
+	// DLSS Frame Generation has to be known before the window opens: the project's setting, or
+	// --frame-generation / --no-frame-generation
+	static void ReadFrameGeneration(const ApplicationCommandLineArgs& args, GameBoot& boot) {
+		try {
+			const YAML::Node project = YAML::LoadFile(boot.ProjectFile.string());
+			const YAML::Node value = project["Project"]["PostProcessPreferences"]["FrameGeneration"];
+			if (value) boot.FrameGeneration = value.as<int>();
+		}
+		catch (const std::exception& e) { LNX_LOG_WARN("Runtime: could not read the project's frame generation setting ({0})", e.what()); }
+		if (Flag(args, "--frame-generation")) boot.FrameGeneration = 1;
+		if (Flag(args, "--no-frame-generation")) boot.FrameGeneration = 0;
 	}
 
 	bool GameBoot::Prepare(const ApplicationCommandLineArgs& args, GameBoot& boot, std::string& error) {
+		if (!PrepareGame(args, boot, error)) return false;
+		ReadFrameGeneration(args, boot);
+
+		// What the profile decides, then the command line: the developer options only in Development
+		const BuildProfile& profile = boot.Profile;
+		boot.Fullscreen = Flag(args, "--fullscreen") || (profile.Fullscreen && !Flag(args, "--windowed"));
+		if (boot.DevTools()) {
+			const std::string scene = Argument(args, "--scene");
+			if (!scene.empty()) boot.StartScene = scene;
+			if (Flag(args, "--pathtracer")) boot.RenderEngine = "PathTracer";
+			if (Flag(args, "--rasterizer")) boot.RenderEngine = "Rasterizer";
+			boot.DebugDraw = Flag(args, "--debug-draw");
+			boot.Exec = Argument(args, "--exec");
+			boot.ShowConsole = Flag(args, "--console");
+			boot.ShowStats = Flag(args, "--stats");
+			const auto number = [&](const char* name) { const std::string v = Argument(args, name); return v.empty() ? 0.0f : static_cast<float>(std::atof(v.c_str())); };
+			boot.NetLag = number("--net-lag");
+			boot.NetJitter = number("--net-jitter");
+			boot.NetLoss = number("--net-loss");
+		}
+		else {
+			// Players get warnings and errors in the log, not every step of the game
+			for (const auto& logger : { Log::GetCoreLogger(), Log::GetClientLogger() })
+				if (logger) logger->set_level(spdlog::level::warn);
+		}
+		// Multiplayer: --host [port], --join address[:port]
+		const auto port = [](const std::string& text, uint16_t fallback) { const int p = std::atoi(text.c_str()); return p > 0 && p < 65536 ? static_cast<uint16_t>(p) : fallback; };
+		if (Flag(args, "--host")) {
+			boot.NetHost = true;
+			const std::string p = Argument(args, "--host");
+			if (!p.empty() && p[0] != '-') boot.NetPort = port(p, 7777);
+		}
+		const std::string join = Argument(args, "--join");
+		if (!join.empty() && join[0] != '-') {
+			const size_t colon = join.rfind(':');
+			boot.NetJoin = colon == std::string::npos ? join : join.substr(0, colon);
+			if (colon != std::string::npos) boot.NetPort = port(join.substr(colon + 1), 7777);
+		}
+		boot.PlayerName = Argument(args, "--player");
+		boot.BindAddress = Argument(args, "--bind");
+		boot.QuitOnDisconnect = Flag(args, "--quit-on-disconnect");
+		boot.MaxPlayers = static_cast<uint32_t>(std::max(0, std::atoi(Argument(args, "--max-players").c_str())));
+		boot.SessionName = Argument(args, "--session");
+		boot.MasterServer = Argument(args, "--master");
+		boot.Private = Flag(args, "--private");
+		boot.DiscoveryPort = port(Argument(args, "--discovery-port"), 0);
+		if (Flag(args, "--join-first")) {
+			const std::string seconds = Argument(args, "--join-first");
+			boot.JoinFirst = !seconds.empty() && seconds[0] != '-' ? std::max(0.5f, static_cast<float>(std::atof(seconds.c_str()))) : 3.0f;
+		}
+		GameBuild::SetGame(profile);
+		LNX_LOG_WARN("Build: profile '{0}', {1}, {2}, {3}", profile.Name, BuildConfigurationName(profile.Configuration), profile.Platform,
+			Flag(args, "--opengl") ? "OpenGL" : Flag(args, "--vulkan") ? "Vulkan" : profile.GraphicsApi);
+		return true;
+	}
+
+	bool GameBoot::PrepareGame(const ApplicationCommandLineArgs& args, GameBoot& boot, std::string& error) {
 		std::error_code ec;
-		boot.StartScene = Argument(args, "--scene");
-		if (Flag(args, "--pathtracer")) boot.RenderEngine = "PathTracer";
-		if (Flag(args, "--rasterizer")) boot.RenderEngine = "Rasterizer";
-		boot.Fullscreen = Flag(args, "--fullscreen");
 		const std::string frames = Argument(args, "--frames");
 		if (!frames.empty()) boot.QuitAfterFrames = static_cast<uint32_t>(std::max(1, std::atoi(frames.c_str())));
 		const std::string screenshot = Argument(args, "--screenshot");
@@ -166,10 +253,20 @@ namespace Lunex {
 		if (!project.empty()) {
 			boot.ProjectFile = fs::absolute(project, ec);
 			if (!fs::exists(boot.ProjectFile, ec)) { error = "Project not found: " + boot.ProjectFile.string(); return false; }
+			boot.FromSource = true;
 			const fs::path engine = GameExporter::FindEngineDirectory();
 			if (engine.empty()) { error = "Run from the folder with the engine assets (Lunex-Editor)"; return false; }
 			fs::current_path(engine, ec);
 			boot.Title = boot.ProjectFile.parent_path().filename().string();
+			const std::string name = Argument(args, "--profile");
+			if (!name.empty()) {
+				const BuildProfiles::List profiles = BuildProfiles::Load(boot.ProjectFile);
+				const BuildProfile* found = profiles.Find(name);
+				if (!found) { error = "The project has no build profile named " + name; return false; }
+				boot.Profile = *found;
+				if (!found->StartScene.empty()) boot.StartScene = found->StartScene;
+				if (!found->RenderEngine.empty()) boot.RenderEngine = found->RenderEngine;
+			}
 			return true;
 		}
 
@@ -182,8 +279,11 @@ namespace Lunex {
 		if (!ReadManifest(pack, manifest, error)) return false;
 		const std::string game = manifest["Game"] ? manifest["Game"].as<std::string>() : pack.stem().string();
 		boot.Title = game;
-		if (boot.StartScene.empty() && manifest["StartScene"]) boot.StartScene = manifest["StartScene"].as<std::string>();
-		if (boot.RenderEngine.empty() && manifest["RenderEngine"]) boot.RenderEngine = manifest["RenderEngine"].as<std::string>();
+		if (manifest["StartScene"]) boot.StartScene = manifest["StartScene"].as<std::string>();
+		if (manifest["RenderEngine"]) boot.RenderEngine = manifest["RenderEngine"].as<std::string>();
+		// Games compiled before build profiles: Development
+		boot.Profile.Load(manifest["Profile"]);
+		if (!manifest["Profile"]) boot.Profile.Name = "Default";
 
 		std::string folder = GameExporter::SafeFileName(game);
 		if (folder.empty()) folder = "Game";

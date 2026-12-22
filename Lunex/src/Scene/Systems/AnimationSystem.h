@@ -3,8 +3,13 @@
 #include "Scene/Core/ISceneSystem.h"
 #include "Scene/Core/SceneContext.h"
 #include "Core/Core.h"
+#include "Scene/Entity.h"
+#include "Resources/Animation/Animation.h"
+#include <vector>
 
 namespace Lunex {
+
+	struct RigComponent;
 
 	/**
 	 * @class AnimationSystem
@@ -29,6 +34,10 @@ namespace Lunex {
 		SceneSystemPriority GetPriority() const override { return SceneSystemPriority::Animation; }
 
 	private:
+		void UpdateShapeKeys();
+		void EvaluateRig(Entity owner, RigComponent& rig, const Skeleton& skeleton, std::vector<NodeTRS>& pose, float time);
+
+		uint32_t m_Frame = 0;
 		static inline std::string s_Name = "AnimationSystem";
 	};
 

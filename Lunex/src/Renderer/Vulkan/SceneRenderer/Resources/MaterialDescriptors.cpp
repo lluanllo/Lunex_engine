@@ -42,7 +42,7 @@ namespace Lunex::VulkanScene {
 		if (vkAllocateDescriptorSets(ctx.GetDevice(), &alloc, &set) != VK_SUCCESS) {
 			// Pool full (textures reloaded many times): start over. Sets still referenced by
 			// in-flight frames stay valid until the reset, which waits for the device first.
-			vkDeviceWaitIdle(ctx.GetDevice());
+			ctx.WaitIdle();
 			vkResetDescriptorPool(ctx.GetDevice(), m_Pool, 0);
 			m_Sets.clear();
 			vkAllocateDescriptorSets(ctx.GetDevice(), &alloc, &set);

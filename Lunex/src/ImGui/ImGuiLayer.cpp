@@ -1,13 +1,16 @@
 ﻿#include "stpch.h"
+#include "UiTestHooks.h"
 #include "ImGuiLayer.h"
 #include <filesystem>
 
 #include "imgui.h"
+#include <imgui_internal.h>
 #include "backends/imgui_impl_glfw.h"
 #include "backends/imgui_impl_opengl3.h"
 #include "backends/imgui_impl_opengl3_loader.h"
 
 #include "Core/Application.h"
+#include "Core/Input.h"
 #include "RHI/RHI.h"
 #include "RHI/Vulkan/VulkanContext.h"
 #include "RHI/Vulkan/VulkanTexture.h"
@@ -144,7 +147,12 @@ namespace Lunex {
 		if (m_BlockEvents) {
 			ImGuiIO& io = ImGui::GetIO();
 			e.m_Handled |= e.IsInCategory(EventCategoryMouse) & io.WantCaptureMouse;
-			e.m_Handled |= e.IsInCategory(EventCategoryKeyboard) & io.WantCaptureKeyboard;
+			// Releases always go on (an action must not stay pressed), and so do Ctrl chords over a text
+			// field: the layers below choose the ones the field does not use (Ctrl+S saves)
+			const bool chord = io.WantTextInput && !ImGui::GetTopMostPopupModal() &&
+				(Input::IsKeyPressed(Key::LeftControl) || Input::IsKeyPressed(Key::RightControl));
+			const bool goesOn = e.GetEventType() == EventType::KeyReleased || (e.GetEventType() == EventType::KeyPressed && chord);
+			if (!goesOn) e.m_Handled |= e.IsInCategory(EventCategoryKeyboard) & io.WantCaptureKeyboard;
 		}
 	}
 	
@@ -153,6 +161,7 @@ namespace Lunex {
 		if (IsVulkan()) ImGui_ImplVulkan_NewFrame();
 		else ImGui_ImplOpenGL3_NewFrame();
 		ImGui_ImplGlfw_NewFrame();
+		UiTest::BeforeNewFrame();   // an automated UI test queues its input after the real one
 		// Every display gone (monitor asleep / unplugged, remote session): GLFW reports no monitor and
 		// ImGui's multi-viewport code asserts. Keep a monitor covering the main window until one returns.
 		ImGuiPlatformIO& platformIO = ImGui::GetPlatformIO();

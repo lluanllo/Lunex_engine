@@ -1,11 +1,18 @@
 #include "stpch.h"
 #include "VulkanContext.h"
 #include "VulkanExtensionRequests.h"
+#include "Streamline/FrameGeneration.h"
+#include "Streamline/FrameGenerationHooks.h"
 
 #include "Log/Log.h"
 
 #include <chrono>
 #include <GLFW/glfw3.h>
+#ifdef _WIN32
+#define GLFW_EXPOSE_NATIVE_WIN32
+#include <GLFW/glfw3native.h>
+#include <vulkan/vulkan_win32.h>
+#endif
 #include "backends/imgui_impl_vulkan.h"
 
 #include <algorithm>
@@ -57,7 +64,21 @@ namespace Lunex::RHI::Vk {
 		m_Window = window;
 		m_Validation = std::getenv("LUNEX_VULKAN_VALIDATION") != nullptr;
 		m_PlainHandles = m_Validation && std::string(std::getenv("LUNEX_VULKAN_VALIDATION")) != "handles";
+		// DLSS Frame Generation sits between the engine and the swapchain from the start
+		if (FrameGeneration::IsRequested()) FrameGenerationHooks::Load();
 		if (!CreateInstance()) return false;
+#ifdef _WIN32
+		if (auto create = reinterpret_cast<PFN_vkCreateWin32SurfaceKHR>(FrameGenerationHooks::InstanceProc(m_Instance, "vkCreateWin32SurfaceKHR"))) {
+			VkWin32SurfaceCreateInfoKHR surface{ VK_STRUCTURE_TYPE_WIN32_SURFACE_CREATE_INFO_KHR };
+			surface.hinstance = GetModuleHandleW(nullptr);
+			surface.hwnd = glfwGetWin32Window(window);
+			if (create(m_Instance, &surface, nullptr, &m_Surface) != VK_SUCCESS) {
+				LNX_LOG_ERROR("Vulkan: could not create the window surface (Streamline)");
+				return false;
+			}
+		}
+		else
+#endif
 		if (glfwCreateWindowSurface(m_Instance, window, nullptr, &m_Surface) != VK_SUCCESS) {
 			LNX_LOG_ERROR("Vulkan: could not create the window surface");
 			return false;
@@ -108,6 +129,11 @@ namespace Lunex::RHI::Vk {
 		std::vector<VkExtensionProperties> available(availableCount);
 		vkEnumerateInstanceExtensionProperties(nullptr, &availableCount, available.data());
 		std::vector<std::string> requested;
+		for (const std::string& name : FrameGenerationHooks::InstanceExtensions()) {
+			const bool has = std::any_of(available.begin(), available.end(), [&](const VkExtensionProperties& e) { return name == e.extensionName; });
+			if (!has) LNX_LOG_WARN("Vulkan: instance extension {0} (DLSS Frame Generation) not available", name);
+			else if (std::find(requested.begin(), requested.end(), name) == requested.end()) requested.push_back(name);
+		}
 		for (const VulkanExtensionRequest& request : VulkanExtensionRequests::All()) {
 			if (!request.Instance) continue;
 			for (const std::string& name : request.Instance()) {
@@ -136,14 +162,18 @@ namespace Lunex::RHI::Vk {
 		info.ppEnabledExtensionNames = extensions.data();
 		info.enabledLayerCount = static_cast<uint32_t>(layers.size());
 		info.ppEnabledLayerNames = layers.data();
-		VkResult r = vkCreateInstance(&info, nullptr, &m_Instance);
+		// With DLSS Frame Generation the instance is made through Streamline, so it knows it (the
+		// surface and the swapchain go through it too)
+		auto createInstance = reinterpret_cast<PFN_vkCreateInstance>(FrameGenerationHooks::InstanceProc(VK_NULL_HANDLE, "vkCreateInstance"));
+		if (!createInstance) createInstance = vkCreateInstance;
+		VkResult r = createInstance(&info, nullptr, &m_Instance);
 		if (r != VK_SUCCESS && m_Validation) {
 			LNX_LOG_WARN("Vulkan: validation layer unavailable, continuing without it");
 			m_Validation = false;
 			extensions.pop_back();
 			info.enabledExtensionCount = static_cast<uint32_t>(extensions.size());
 			info.enabledLayerCount = 0;
-			r = vkCreateInstance(&info, nullptr, &m_Instance);
+			r = createInstance(&info, nullptr, &m_Instance);
 		}
 		if (r != VK_SUCCESS) { LNX_LOG_ERROR("Vulkan: vkCreateInstance failed ({0})", ResultString(r)); return false; }
 
@@ -312,15 +342,46 @@ namespace Lunex::RHI::Vk {
 		VkPhysicalDeviceShaderClockFeaturesKHR clock{ VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_SHADER_CLOCK_FEATURES_KHR };
 		clock.shaderDeviceClock = VK_TRUE;
 		if (m_ShaderClock) { clock.pNext = features.pNext; features.pNext = &clock; }
-		const float priority = 1.0f;
-		VkDeviceQueueCreateInfo queue{ VK_STRUCTURE_TYPE_DEVICE_QUEUE_CREATE_INFO };
-		queue.queueFamilyIndex = m_QueueFamily;
-		queue.queueCount = 1;
-		queue.pQueuePriorities = &priority;
+		// DLSS Frame Generation: its queues after the engine's one, an optical flow queue, features
+		const FrameGenerationHooks::DeviceNeeds frameGen = FrameGenerationHooks::DeviceRequirements();
+		uint32_t familyCount = 0;
+		vkGetPhysicalDeviceQueueFamilyProperties(m_PhysicalDevice, &familyCount, nullptr);
+		std::vector<VkQueueFamilyProperties> families(familyCount);
+		vkGetPhysicalDeviceQueueFamilyProperties(m_PhysicalDevice, &familyCount, families.data());
+		const uint32_t frameGenQueues = std::min(frameGen.GraphicsQueues + frameGen.ComputeQueues, families[m_QueueFamily].queueCount - 1);
+		int opticalFlowFamily = -1;
+		VkPhysicalDeviceOpticalFlowFeaturesNV opticalFlow{ VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_OPTICAL_FLOW_FEATURES_NV };
+		if (frameGen.OpticalFlowQueues > 0 && has(VK_NV_OPTICAL_FLOW_EXTENSION_NAME)) {
+			VkPhysicalDeviceFeatures2 q{ VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2 };
+			q.pNext = &opticalFlow;
+			vkGetPhysicalDeviceFeatures2(m_PhysicalDevice, &q);
+			for (uint32_t i = 0; i < familyCount && opticalFlow.opticalFlow; i++)
+				if ((families[i].queueFlags & VK_QUEUE_OPTICAL_FLOW_BIT_NV) && i != m_QueueFamily) { opticalFlowFamily = static_cast<int>(i); break; }
+		}
+		if (FrameGenerationHooks::IsLoaded()) {
+			VkPhysicalDeviceVulkan12Features supported12{ VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_2_FEATURES };
+			VkPhysicalDeviceVulkan13Features supported13{ VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_3_FEATURES };
+			supported12.pNext = &supported13;
+			VkPhysicalDeviceFeatures2 q{ VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2 };
+			q.pNext = &supported12;
+			vkGetPhysicalDeviceFeatures2(m_PhysicalDevice, &q);
+			FrameGenerationHooks::EnableFeatures(frameGen, v12, v13, supported12, supported13);
+			if (opticalFlowFamily >= 0) { opticalFlow.pNext = features.pNext; features.pNext = &opticalFlow; }
+			if (frameGen.VSyncOff && m_VSync) { m_VSync = false; LNX_LOG_INFO("Vulkan: VSync off (DLSS Frame Generation paces the frames)"); }
+		}
+		const std::vector<float> priorities(1 + frameGenQueues, 1.0f);
+		VkDeviceQueueCreateInfo queues[2] = { { VK_STRUCTURE_TYPE_DEVICE_QUEUE_CREATE_INFO }, { VK_STRUCTURE_TYPE_DEVICE_QUEUE_CREATE_INFO } };
+		queues[0].queueFamilyIndex = m_QueueFamily;
+		queues[0].queueCount = 1 + (FrameGenerationHooks::IsLoaded() ? frameGenQueues : 0);
+		queues[0].pQueuePriorities = priorities.data();
+		queues[1].queueFamilyIndex = static_cast<uint32_t>(std::max(opticalFlowFamily, 0));
+		queues[1].queueCount = 1;
+		queues[1].pQueuePriorities = priorities.data();
+		const bool opticalFlowQueue = FrameGenerationHooks::IsLoaded() && opticalFlowFamily >= 0;
 		VkDeviceCreateInfo info{ VK_STRUCTURE_TYPE_DEVICE_CREATE_INFO };
 		info.pNext = &features;
-		info.queueCreateInfoCount = 1;
-		info.pQueueCreateInfos = &queue;
+		info.queueCreateInfoCount = opticalFlowQueue ? 2 : 1;
+		info.pQueueCreateInfos = queues;
 		// What optional modules ask for (DLSS). VK_EXT_buffer_device_address may not come with the
 		// core feature the ray tracer enables; the core one serves the same purpose
 		std::vector<std::string> requested;
@@ -332,6 +393,12 @@ namespace Lunex::RHI::Vk {
 				if (std::find(requested.begin(), requested.end(), name) == requested.end()) requested.push_back(name);
 			}
 		}
+		for (const std::string& name : frameGen.Extensions) {
+			if (!has(name.c_str())) { LNX_LOG_WARN("Vulkan: device extension {0} (DLSS Frame Generation) not available", name); continue; }
+			if (std::find(requested.begin(), requested.end(), name) == requested.end()) requested.push_back(name);
+		}
+		if (opticalFlowQueue && std::find(requested.begin(), requested.end(), VK_NV_OPTICAL_FLOW_EXTENSION_NAME) == requested.end())
+			requested.push_back(VK_NV_OPTICAL_FLOW_EXTENSION_NAME);
 		for (const std::string& name : requested)
 			if (std::none_of(extensions.begin(), extensions.end(), [&](const char* e) { return name == e; })) extensions.push_back(name.c_str());
 		info.enabledExtensionCount = static_cast<uint32_t>(extensions.size());
@@ -340,6 +407,21 @@ namespace Lunex::RHI::Vk {
 		if (r != VK_SUCCESS) { LNX_LOG_ERROR("Vulkan: vkCreateDevice failed ({0})", ResultString(r)); return false; }
 		m_DeviceExtensions.assign(extensions.begin(), extensions.end());
 		vkGetDeviceQueue(m_Device, m_QueueFamily, 0, &m_Queue);
+		if (FrameGenerationHooks::IsLoaded()) {
+			FrameGenerationHooks::DeviceInfo fg;
+			fg.Instance = m_Instance;
+			fg.PhysicalDevice = m_PhysicalDevice;
+			fg.Device = m_Device;
+			fg.GraphicsFamily = fg.ComputeFamily = m_QueueFamily;
+			fg.GraphicsIndex = 1;
+			fg.ComputeIndex = 1 + std::min(frameGen.GraphicsQueues, frameGenQueues);
+			fg.OpticalFlowFamily = static_cast<uint32_t>(std::max(opticalFlowFamily, 0));
+			fg.OpticalFlowIndex = 0;
+			fg.NativeOpticalFlow = opticalFlowQueue;
+			FrameGenerationHooks::AttachDevice(fg);
+			m_Fn = FrameGenerationHooks::GetProxies();
+		}
+		SetNativeCalls();
 		return true;
 	}
 
@@ -417,19 +499,19 @@ namespace Lunex::RHI::Vk {
 		info.clipped = VK_TRUE;
 		info.oldSwapchain = m_Swapchain;
 		VkSwapchainKHR swapchain = VK_NULL_HANDLE;
-		if (vkCreateSwapchainKHR(m_Device, &info, nullptr, &swapchain) != VK_SUCCESS) { LNX_LOG_ERROR("Vulkan: swapchain creation failed"); return false; }
+		if (m_Fn.CreateSwapchain(m_Device, &info, nullptr, &swapchain) != VK_SUCCESS) { LNX_LOG_ERROR("Vulkan: swapchain creation failed"); return false; }
 		if (m_Swapchain) {
 			for (auto v : m_SwapchainViews) vkDestroyImageView(m_Device, v, nullptr);
-			vkDestroySwapchainKHR(m_Device, m_Swapchain, nullptr);
+			m_Fn.DestroySwapchain(m_Device, m_Swapchain, nullptr);
 		}
 		m_Swapchain = swapchain;
 		m_SwapchainFormat = chosen.format;
 		m_SwapchainExtent = extent;
 
 		uint32_t count = 0;
-		vkGetSwapchainImagesKHR(m_Device, m_Swapchain, &count, nullptr);
+		m_Fn.GetSwapchainImages(m_Device, m_Swapchain, &count, nullptr);
 		m_SwapchainImages.resize(count);
-		vkGetSwapchainImagesKHR(m_Device, m_Swapchain, &count, m_SwapchainImages.data());
+		m_Fn.GetSwapchainImages(m_Device, m_Swapchain, &count, m_SwapchainImages.data());
 		m_SwapchainViews.resize(count);
 		for (uint32_t i = 0; i < count; i++) {
 			VkImageViewCreateInfo view{ VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO };
@@ -455,12 +537,13 @@ namespace Lunex::RHI::Vk {
 		m_SwapchainViews.clear();
 		for (auto s : m_RenderFinished) vkDestroySemaphore(m_Device, s, nullptr);
 		m_RenderFinished.clear();
-		if (m_Swapchain) vkDestroySwapchainKHR(m_Device, m_Swapchain, nullptr);
+		if (m_Swapchain) m_Fn.DestroySwapchain(m_Device, m_Swapchain, nullptr);
 		m_Swapchain = VK_NULL_HANDLE;
 	}
 
 	void VulkanContext::RecreateSwapchain() {
-		vkDeviceWaitIdle(m_Device);
+		m_Fn.DeviceWaitIdle(m_Device);
+		FrameGenerationHooks::OnSwapchainRecreated();
 		CreateSwapchain();
 	}
 
@@ -487,6 +570,7 @@ namespace Lunex::RHI::Vk {
 			RecreateSwapchain();
 			if (!m_Swapchain) return false;
 		}
+		FrameGenerationHooks::BeginFrame();   // Reflex paces the frame here
 		FrameData& frame = m_Frames[m_FrameIndex];
 		m_LastTimes = m_Times;
 		m_Times = {};
@@ -497,7 +581,7 @@ namespace Lunex::RHI::Vk {
 		FlushDeletions(false);
 
 		const double t2 = Now();
-		VkResult r = vkAcquireNextImageKHR(m_Device, m_Swapchain, UINT64_MAX, frame.ImageAvailable, VK_NULL_HANDLE, &m_ImageIndex);
+		VkResult r = m_Fn.AcquireNextImage(m_Device, m_Swapchain, UINT64_MAX, frame.ImageAvailable, VK_NULL_HANDLE, &m_ImageIndex);
 		m_Times.Acquire = static_cast<float>(Now() - t2);
 		if (r == VK_ERROR_OUT_OF_DATE_KHR) { m_SwapchainDirty = true; return false; }
 		if (r == VK_SUBOPTIMAL_KHR) m_SwapchainDirty = true;
@@ -586,9 +670,12 @@ namespace Lunex::RHI::Vk {
 			}
 			cmdInfo[buffers++].commandBuffer = cmd;
 			submit.commandBufferInfoCount = buffers;
+			FrameGeneration::Mark(FrameGeneration::Marker::SimulationEnd);   // when the game did not say it earlier
+			FrameGeneration::Mark(FrameGeneration::Marker::RenderSubmitStart);
 			const double t0 = Now();
 			LNX_VK_CHECK(vkQueueSubmit2(m_Queue, 1, &submit, frame.InFlight));
 			m_Times.Submit = static_cast<float>(Now() - t0);
+			FrameGeneration::Mark(FrameGeneration::Marker::RenderSubmitEnd);
 			VkPresentInfoKHR present{ VK_STRUCTURE_TYPE_PRESENT_INFO_KHR };
 			present.waitSemaphoreCount = 1;
 			present.pWaitSemaphores = &m_RenderFinished[m_ImageIndex];
@@ -596,7 +683,9 @@ namespace Lunex::RHI::Vk {
 			present.pSwapchains = &m_Swapchain;
 			present.pImageIndices = &m_ImageIndex;
 			const double t1 = Now();
-			const VkResult r = vkQueuePresentKHR(m_Queue, &present);
+			FrameGeneration::Mark(FrameGeneration::Marker::PresentStart);
+			const VkResult r = m_Fn.QueuePresent(m_Queue, &present);
+			FrameGeneration::Mark(FrameGeneration::Marker::PresentEnd);
 			m_Times.Present = static_cast<float>(Now() - t1);
 			if (r == VK_ERROR_OUT_OF_DATE_KHR || r == VK_SUBOPTIMAL_KHR) m_SwapchainDirty = true;
 		}
@@ -624,7 +713,7 @@ namespace Lunex::RHI::Vk {
 		m_Deletions.emplace_back(m_FrameNumber, std::move(fn));
 	}
 
-	void VulkanContext::WaitIdle() { if (m_Device) vkDeviceWaitIdle(m_Device); }
+	void VulkanContext::WaitIdle() { if (m_Device) m_Fn.DeviceWaitIdle(m_Device); }
 
 	void VulkanContext::ImmediateSubmit(const std::function<void(VkCommandBuffer)>& record) {
 		std::lock_guard<std::mutex> lock(m_UploadMutex);
@@ -888,11 +977,32 @@ namespace Lunex::RHI::Vk {
 	// SHUTDOWN
 	// ============================================================================
 
+	void VulkanContext::ShutdownFrameGeneration() {
+		if (!m_Device || !FrameGenerationHooks::IsLoaded()) return;
+		// Its swapchain goes through it, then Streamline, then the calls are Vulkan's again (a
+		// later frame makes a plain swapchain)
+		m_Fn.DeviceWaitIdle(m_Device);
+		DestroySwapchain();
+		FrameGenerationHooks::Shutdown();
+		m_Fn = {};
+		SetNativeCalls();
+	}
+
+	void VulkanContext::SetNativeCalls() {
+		if (!m_Fn.CreateSwapchain) m_Fn.CreateSwapchain = vkCreateSwapchainKHR;
+		if (!m_Fn.DestroySwapchain) m_Fn.DestroySwapchain = vkDestroySwapchainKHR;
+		if (!m_Fn.GetSwapchainImages) m_Fn.GetSwapchainImages = vkGetSwapchainImagesKHR;
+		if (!m_Fn.AcquireNextImage) m_Fn.AcquireNextImage = vkAcquireNextImageKHR;
+		if (!m_Fn.QueuePresent) m_Fn.QueuePresent = vkQueuePresentKHR;
+		if (!m_Fn.DeviceWaitIdle) m_Fn.DeviceWaitIdle = vkDeviceWaitIdle;
+		if (!m_Fn.DestroySurface) m_Fn.DestroySurface = vkDestroySurfaceKHR;
+	}
+
 	void VulkanContext::Shutdown() {
 		if (!m_Device) return;
 		for (auto& fn : m_ShutdownCallbacks) fn();
 		m_ShutdownCallbacks.clear();
-		vkDeviceWaitIdle(m_Device);
+		m_Fn.DeviceWaitIdle(m_Device);
 		FlushDeletions(true);
 		for (auto& f : m_Frames) {
 			vkDestroyFence(m_Device, f.InFlight, nullptr);
@@ -903,6 +1013,7 @@ namespace Lunex::RHI::Vk {
 		vkDestroyCommandPool(m_Device, m_UploadPool, nullptr);
 		for (auto& [k, s] : m_Samplers) vkDestroySampler(m_Device, s, nullptr);
 		m_Samplers.clear();
+		ShutdownFrameGeneration();   // before the device goes
 		DestroySwapchain();
 		// Resources still alive (static textures leaked on purpose) keep their memory: the
 		// process is exiting and the driver reclaims it with the device
@@ -910,7 +1021,7 @@ namespace Lunex::RHI::Vk {
 		m_Blocks.clear();
 		vkDestroyDevice(m_Device, nullptr);
 		m_Device = VK_NULL_HANDLE;
-		vkDestroySurfaceKHR(m_Instance, m_Surface, nullptr);
+		vkDestroySurfaceKHR(m_Instance, m_Surface, nullptr);   // Streamline is gone: the surface is Vulkan's again
 		if (m_Messenger) {
 			auto destroy = reinterpret_cast<PFN_vkDestroyDebugUtilsMessengerEXT>(vkGetInstanceProcAddr(m_Instance, "vkDestroyDebugUtilsMessengerEXT"));
 			if (destroy) destroy(m_Instance, m_Messenger, nullptr);

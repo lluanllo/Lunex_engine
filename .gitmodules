@@ -51,3 +51,9 @@
 	url = https://github.com/thedmd/imgui-node-editor.git
 	branch = develop
 	ignore = dirty
+[submodule "vendor/recastnavigation"]
+	path = vendor/recastnavigation
+	url = https://github.com/recastnavigation/recastnavigation.git
+[submodule "vendor/enet"]
+	path = vendor/enet
+	url = https://github.com/lsalzman/enet

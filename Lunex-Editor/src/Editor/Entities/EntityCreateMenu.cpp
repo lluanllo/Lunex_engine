@@ -1,5 +1,6 @@
 #include "stpch.h"
 #include "EntityCreateMenu.h"
+#include "InterfaceElements.h"
 
 #include "EntityOperations.h"
 #include "Editor/Selection/EntitySelection.h"
@@ -36,32 +37,6 @@ namespace Lunex {
 			Entity e = Named(scene, ops, name);
 			e.AddComponent<T>();
 			return e;
-		}
-
-		Entity UIElement(Scene& scene, EntityOperations& ops, EntitySelection& selection) {
-			using UE = UIElementComponent;
-			struct Preset { const char* Name; UE::ElementType Type; glm::vec2 Size; const char* Text; };
-			static const Preset presets[] = {
-				{ "Panel", UE::ElementType::Panel, { 600, 400 }, "" }, { "Text", UE::ElementType::Text, { 400, 60 }, "Text" },
-				{ "Image", UE::ElementType::Image, { 256, 256 }, "" }, { "Button", UE::ElementType::Button, { 320, 80 }, "Button" },
-				{ "Toggle", UE::ElementType::Toggle, { 320, 48 }, "Option" }, { "Slider", UE::ElementType::Slider, { 400, 40 }, "" },
-				{ "Progress Bar", UE::ElementType::ProgressBar, { 400, 32 }, "" }, { "Input Field", UE::ElementType::InputField, { 400, 64 }, "" },
-			};
-			for (const Preset& p : presets) {
-				if (!ImGui::MenuItem(p.Name)) continue;
-				Entity parent = selection.GetActive();
-				Entity e = Named(scene, ops, p.Name);
-				auto& ui = e.AddComponent<UIElementComponent>();
-				ui.Type = p.Type;
-				ui.Size = p.Size;
-				ui.Text = p.Text;
-				if (p.Type == UE::ElementType::Image) ui.Color = glm::vec4(1.0f);
-				if (p.Type == UE::ElementType::Slider || p.Type == UE::ElementType::ProgressBar) ui.Color = glm::vec4(0.16f, 0.17f, 0.20f, 1.0f);
-				// Inside the selected panel
-				if (parent && parent.HasComponent<UIElementComponent>()) scene.SetParent(e, parent);
-				return e;
-			}
-			return {};
 		}
 	}
 
@@ -120,15 +95,16 @@ namespace Lunex {
 			if (ImGui::MenuItem("Audio Source")) created = With<AudioSourceComponent>(scene, ops, "Audio Source");
 			if (ImGui::MenuItem("Audio Listener")) created = With<AudioListenerComponent>(scene, ops, "Audio Listener");
 			if (ImGui::MenuItem("Reverb Zone")) created = With<AudioReverbZoneComponent>(scene, ops, "Reverb Zone");
+			if (ImGui::MenuItem("Music")) created = With<MusicComponent>(scene, ops, "Music");
 			ImGui::EndMenu();
 		}
 		if (ImGui::BeginMenu("UI")) {
-			created = UIElement(scene, ops, selection);
+			created = InterfaceElements::Menu(scene, ops, selection.GetActive());
 			ImGui::EndMenu();
 		}
 		if (grouped) return selection.GetActive();
 		if (!created) return {};
-		if (placeAt && !created.HasComponent<UIElementComponent>()) created.GetComponent<TransformComponent>().Translation = *placeAt;
+		if (placeAt && !InterfaceElements::IsInterface(created)) created.GetComponent<TransformComponent>().Translation = *placeAt;
 		selection.Select(created);
 		return created;
 	}

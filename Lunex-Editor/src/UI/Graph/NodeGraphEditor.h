@@ -66,6 +66,8 @@ namespace Lunex::UI {
 		void ExitGroup() { m_Groups.RequestExit(1); }
 		void ExitAllGroups() { m_Groups.ExitAll(); }
 		bool IsInsideGroup() const { return m_Groups.IsInside(); }
+		// The node whose graph is shown (a group, a state machine, a state...), 0 = the root
+		Graph::ID GetCurrentOwner() const { return m_Groups.Current(); }
 		Graph::NodeGraph* GetCurrentGraph() const { return m_CurrentGraph; }
 		// The graph being edited (root, or the subgraph of the entered group)
 		Graph::NodeGraph& ResolveCurrentGraph(Graph::NodeGraph& root) { return m_Groups.Resolve(root); }

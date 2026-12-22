@@ -45,6 +45,7 @@ namespace Lunex {
 	private:
 		// Render helpers
 		void RenderPlayStopButton(SceneMode sceneState, bool enabled);
+		void RenderPlayOptions(SceneMode sceneState);
 		void RenderSimulateButton(SceneMode sceneState, bool enabled);
 		void RenderPauseButtons(SceneMode sceneState, bool enabled);
 

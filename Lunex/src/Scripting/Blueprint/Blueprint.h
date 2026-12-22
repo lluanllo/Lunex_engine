@@ -27,12 +27,19 @@
 
 namespace Lunex {
 
+	struct GameEvent;
+	struct PluginNodeDesc;
+
 	class Scene;
 	class Entity;
 
 	namespace Blueprint {
 
 		const Graph::NodeRegistry& GetRegistry();
+
+		// Nodes of plugins (BlueprintPluginNodes.cpp): added once, run while their plugin is loaded
+		bool AddPluginNode(const std::string& plugin, const PluginNodeDesc& desc);
+		void RemovePluginNodes(const std::string& plugin);
 
 		// A new blueprint with On Start / On Update ready to be wired
 		std::shared_ptr<Graph::NodeGraph> CreateDefault();
@@ -83,7 +90,8 @@ namespace Lunex {
 			void Update(Scene* scene, Entity self, float deltaTime);
 			void Stop(Scene* scene, Entity self);
 			void FireCustom(Scene* scene, Entity self, const std::string& name, const Value& value, Entity sender);
-			void FireCollision(Scene* scene, Entity self, Entity other, bool begin, const glm::vec3& point, const glm::vec3& normal);
+			// Collisions, triggers and interaction (messages go through FireCustom)
+			void FireEvent(Scene* scene, Entity self, const GameEvent& event);
 			bool UsesCollisions();
 
 			const Ref<BlueprintAsset>& GetAsset() const { return m_Asset; }

@@ -24,6 +24,13 @@
 #include "Scene/Systems/AnimationSystem.h"
 #include "Scene/Systems/ParticleSystem.h"
 #include "Scene/Systems/BlueprintSystem.h"
+#include "Scene/Systems/GameplaySystem.h"
+#include "Scene/Systems/BehaviorSystem.h"
+#include "Scene/Systems/SequenceSystem.h"
+#include "Scene/Systems/NavigationSystem.h"
+#include "Scene/Systems/NetworkSystem.h"
+#include "Scene/Systems/PluginSystem.h"
+#include "Scene/Systems/PerceptionSystem.h"
 #include "Scene/Systems/ClothSystem.h"
 #include "Scene/Systems/GeometryNodesSystem.h"
 #include "Scene/Systems/TerrainSystem.h"
@@ -71,6 +78,47 @@ namespace Lunex {
 		auto geometryNodes = std::make_unique<GeometryNodesSystem>();
 		geometryNodes->OnAttach(m_Context);
 		m_Systems.push_back(std::move(geometryNodes));
+
+		// Contacts and interaction (priority: 95) - before the scripts and blueprints that hear about them
+		auto gameplay = std::make_unique<GameplaySystem>();
+		gameplay->OnAttach(m_Context);
+		m_Systems.push_back(std::move(gameplay));
+
+		// Perception (priority: 96) - what the AI sees and hears, before its trees
+		auto perception = std::make_unique<PerceptionSystem>();
+		perception->OnAttach(m_Context);
+		m_Systems.push_back(std::move(perception));
+
+		// Behavior trees (priority: 97) - before the scripts that do their tasks
+		auto behavior = std::make_unique<BehaviorSystem>();
+		behavior->OnAttach(m_Context);
+		m_Systems.push_back(std::move(behavior));
+
+		// Cinematics (priority: 150) - after the scripts, before what moves with physics. Their cameras (450) once all has moved
+		auto sequences = std::make_unique<SequenceSystem>();
+		sequences->OnAttach(m_Context);
+		m_Systems.push_back(std::move(sequences));
+		auto sequenceCameras = std::make_unique<SequenceCameraSystem>();
+		sequenceCameras->OnAttach(m_Context);
+		m_Systems.push_back(std::move(sequenceCameras));
+
+		// The project's plugins (priority: 99) - just before the scripts
+		auto plugins = std::make_unique<PluginSystem>();
+		plugins->OnAttach(m_Context);
+		m_Systems.push_back(std::move(plugins));
+
+		// Multiplayer (priority: 90 what arrived, 480 what changed)
+		auto networkReceive = std::make_unique<NetworkReceiveSystem>();
+		networkReceive->OnAttach(m_Context);
+		m_Systems.push_back(std::move(networkReceive));
+		auto networkSend = std::make_unique<NetworkSendSystem>();
+		networkSend->OnAttach(m_Context);
+		m_Systems.push_back(std::move(networkSend));
+
+		// Navigation agents (priority: 170) - after the scripts and trees that send them, before characters and physics
+		auto navigation = std::make_unique<NavigationSystem>();
+		navigation->OnAttach(m_Context);
+		m_Systems.push_back(std::move(navigation));
 
 		// Script System (priority: 100)
 		auto scriptSystem = std::make_unique<ScriptSystem>();
@@ -308,7 +356,7 @@ namespace Lunex {
 	void Scene::OnUpdateRuntime(Timestep ts) {
 		Input::BeginFrame();
 		// Update all systems (Script, Physics2D, Physics3D)
-		UpdateSystemsUnlessPaused(Timestep(static_cast<float>(ts) * s_TimeScale), SceneMode::Play);
+		UpdateSystemsUnlessPaused(Timestep(std::min(static_cast<float>(ts), kMaxFrameTime) * s_TimeScale), SceneMode::Play);
 
 		// Get render system and render with runtime camera
 		Camera* mainCamera = nullptr;
@@ -336,7 +384,7 @@ namespace Lunex {
 
 	void Scene::OnUpdateSimulation(Timestep ts, EditorCamera& camera) {
 		// Update all systems (Physics2D, Physics3D - Scripts not active in Simulate)
-		UpdateSystemsUnlessPaused(ts, SceneMode::Simulate);
+		UpdateSystemsUnlessPaused(Timestep(std::min(static_cast<float>(ts), kMaxFrameTime)), SceneMode::Simulate);
 		
 		// Use SceneRenderSystem for editor rendering
 		if (auto* renderSystem = GetSystem<SceneRenderSystem>()) {
@@ -379,6 +427,14 @@ namespace Lunex {
 				return Entity{ entity, this };
 		}
 		return {};
+	}
+
+	bool Scene::IsHidden(entt::entity entity) {
+		if (m_Registry.view<HiddenComponent>().empty()) return false;
+		Entity e{ entity, this };
+		for (int depth = 0; e && depth < 64; depth++, e = GetParent(e))
+			if (e.HasComponent<HiddenComponent>()) return true;
+		return false;
 	}
 
 	void Scene::SetPrimaryCamera(Entity camera) {
@@ -572,6 +628,26 @@ namespace Lunex {
 	}
 
 	template<>
+	void Scene::OnComponentAdded<RigComponent>(Entity entity, RigComponent& component) {
+		// The rig works on the animator's pose
+		if (!entity.HasComponent<AnimatorComponent>()) entity.AddComponent<AnimatorComponent>();
+	}
+
+	template<>
+	void Scene::OnComponentAdded<SkinWeightsComponent>(Entity entity, SkinWeightsComponent& component) {
+		// Empty: the AnimationSystem fills it from the model's own weights on its next update
+	}
+
+	template<>
+	void Scene::OnComponentAdded<ShapeKeysComponent>(Entity entity, ShapeKeysComponent& component) {
+		// Empty: the AnimationSystem lists the model's shapes on its next update
+	}
+
+	template<>
+	void Scene::OnComponentAdded<ArmatureComponent>(Entity entity, ArmatureComponent& component) {
+	}
+
+	template<>
 	void Scene::OnComponentAdded<GroupComponent>(Entity entity, GroupComponent& component) {
 	}
 
@@ -622,6 +698,58 @@ namespace Lunex {
 	}
 
 	template<>
+	void Scene::OnComponentAdded<UICanvasComponent>(Entity entity, UICanvasComponent& component) {
+	}
+
+	template<>
+	void Scene::OnComponentAdded<GameplayTagsComponent>(Entity entity, GameplayTagsComponent& component) {
+	}
+
+	template<>
+	void Scene::OnComponentAdded<InteractableComponent>(Entity entity, InteractableComponent& component) {
+	}
+
+	template<>
+	void Scene::OnComponentAdded<InteractorComponent>(Entity entity, InteractorComponent& component) {
+	}
+
+	template<>
+	void Scene::OnComponentAdded<BehaviorTreeComponent>(Entity entity, BehaviorTreeComponent& component) {
+	}
+
+	template<>
+	void Scene::OnComponentAdded<SequenceComponent>(Entity entity, SequenceComponent& component) {
+	}
+
+	template<>
+	void Scene::OnComponentAdded<HiddenComponent>(Entity entity, HiddenComponent& component) {
+	}
+
+	template<>
+	void Scene::OnComponentAdded<NavMeshVolumeComponent>(Entity entity, NavMeshVolumeComponent& component) {
+	}
+
+	template<>
+	void Scene::OnComponentAdded<NavModifierComponent>(Entity entity, NavModifierComponent& component) {
+	}
+
+	template<>
+	void Scene::OnComponentAdded<NavLinkComponent>(Entity entity, NavLinkComponent& component) {
+	}
+
+	template<>
+	void Scene::OnComponentAdded<NavObstacleComponent>(Entity entity, NavObstacleComponent& component) {
+	}
+
+	template<>
+	void Scene::OnComponentAdded<NavAgentComponent>(Entity entity, NavAgentComponent& component) {
+	}
+
+	template<>
+	void Scene::OnComponentAdded<PerceptionComponent>(Entity entity, PerceptionComponent& component) {
+	}
+
+	template<>
 	void Scene::OnComponentAdded<AudioSourceComponent>(Entity entity, AudioSourceComponent& component) {
 	}
 
@@ -631,6 +759,14 @@ namespace Lunex {
 
 	template<>
 	void Scene::OnComponentAdded<AudioReverbZoneComponent>(Entity entity, AudioReverbZoneComponent& component) {
+	}
+
+	template<>
+	void Scene::OnComponentAdded<MusicComponent>(Entity entity, MusicComponent& component) {
+	}
+
+	template<>
+	void Scene::OnComponentAdded<NetworkObjectComponent>(Entity entity, NetworkObjectComponent& component) {
 	}
 
 	// ========================================

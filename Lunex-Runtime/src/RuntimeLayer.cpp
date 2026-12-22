@@ -6,6 +6,7 @@
 #include "Core/JobSystem/JobSystem.h"
 #include "Events/KeyEvent.h"
 #include "Input/InputManager.h"
+#include "Network/NetSession.h"
 #include "Project/Project.h"
 #include "Project/ProjectManager.h"
 #include "Project/Settings/EngineSettings.h"
@@ -16,17 +17,20 @@
 #include "Renderer/SkyboxRenderer.h"
 #include "Renderer/Vulkan/VulkanSceneRenderer.h"
 #include "RHI/RHI.h"
+#include "RHI/Vulkan/Streamline/FrameGeneration.h"
+#include "Renderer/PostProcess/PostProcessRenderer.h"
 #include "Scene/Scene.h"
 #include "Scene/Entity.h"
 #include "Scene/Components.h"
 #include "Scene/Systems/SceneRenderSystem.h"
+#include "Gameplay/DebugDraw.h"
 #include "Scene/Systems/UISystem.h"
 #include "Scene/World/World.h"
 #include "Scripting/ScriptBuild.h"
 
+#include "Core/WindowCapture.h"
+
 #include <GLFW/glfw3.h>
-#define GLFW_EXPOSE_NATIVE_WIN32
-#include <GLFW/glfw3native.h>
 #include <imgui.h>
 #include <stb_image_write.h>
 
@@ -64,10 +68,49 @@ namespace Lunex {
 			return;
 		}
 		m_Running = true;
+
+		if (m_Boot.DevTools()) {
+			DevTools::Context context;
+			context.Session = &m_Session;
+			context.DebugDraw = &m_Boot.DebugDraw;
+			context.Quit = [] { Scene::RequestQuit(); };
+			m_Dev.Init(context, m_Boot.ShowConsole, m_Boot.ShowStats);
+			if (!m_Boot.Exec.empty()) m_Dev.Execute(m_Boot.Exec);
+		}
+		StartNetwork();
+	}
+
+	// --host / --join: the session opens once the first scene runs
+	void RuntimeLayer::StartNetwork() {
+		NetSession::Settings& net = NetSession::GetSettings();
+		if (!m_Boot.PlayerName.empty()) net.PlayerName = m_Boot.PlayerName;
+		if (m_Boot.MaxPlayers) net.MaxPlayers = m_Boot.MaxPlayers;
+		net.BindAddress = m_Boot.BindAddress;
+		net.SimulatedLatencyMs = m_Boot.NetLag;
+		net.SimulatedJitterMs = m_Boot.NetJitter;
+		net.SimulatedLossPercent = m_Boot.NetLoss;
+		if (!m_Boot.SessionName.empty()) net.SessionName = m_Boot.SessionName;
+		if (!m_Boot.MasterServer.empty()) net.MasterServer = m_Boot.MasterServer;
+		if (m_Boot.DiscoveryPort) net.DiscoveryPort = m_Boot.DiscoveryPort;
+		net.Public = !m_Boot.Private;
+		std::string error;
+		if (m_Boot.JoinFirst > 0.0f && !m_Boot.NetHost && m_Boot.NetJoin.empty()) {
+			m_JoinFirstPending = NetSession::FindGames(m_Boot.JoinFirst);
+			if (!m_JoinFirstPending) LNX_LOG_ERROR("Network: could not look for games: {0}", NetSession::LastError());
+			return;
+		}
+		if (m_Boot.NetHost && !NetSession::Host(m_Boot.NetPort, &error)) LNX_LOG_ERROR("Network: could not host on port {0}: {1}", m_Boot.NetPort, error);
+		else if (!m_Boot.NetJoin.empty() && !NetSession::Join(m_Boot.NetJoin, m_Boot.NetPort, &error)) LNX_LOG_ERROR("Network: could not join {0}: {1}", m_Boot.NetJoin, error);
 	}
 
 	void RuntimeLayer::OnDetach() {
+		m_Dev.Shutdown();
 		m_Session.Stop();
+		NetSession::Shutdown();
+#ifdef _WIN32
+		if (m_FrameTimer) CloseHandle(m_FrameTimer);
+#endif
+		m_FrameTimer = nullptr;
 	}
 
 	void RuntimeLayer::InitEngineServices() {
@@ -78,8 +121,9 @@ namespace Lunex {
 		JobSystem::Init(jobs);
 		InputManager::Get().Initialize();
 		EngineSettings::RegisterSections();
-		// The script DLLs came compiled with the game: there is no compiler on a player's machine
-		ScriptBuild::SetPrebuiltOnly(true);
+		// A compiled game brings its script DLLs: there is no compiler on a player's machine. A project
+		// run from its folder (--project) compiles the scripts and plugins that are out of date, like the editor
+		ScriptBuild::SetPrebuiltOnly(!m_Boot.FromSource);
 	}
 
 	bool RuntimeLayer::LoadGame() {
@@ -89,9 +133,15 @@ namespace Lunex {
 			return false;
 		}
 		const ProjectConfig& config = project->GetConfig();
+		const BuildProfile& profile = m_Boot.Profile;
 		const std::string engine = m_Boot.RenderEngine.empty() ? config.RenderEngine : m_Boot.RenderEngine;
 		RenderPipelineRegistry::SetRequested(RenderEngineFromString(engine));
-		Application::Get().GetWindow().SetVSync(config.VSync);
+		// The settings this build changes (a Low profile without the expensive effects...)
+		std::vector<std::string> failed;
+		const int applied = BuildProfiles::ApplyOverrides(profile.Overrides, &failed);
+		for (const std::string& path : failed) LNX_LOG_WARN("Build profile {0}: no setting {1} (or the value does not fit it)", profile.Name, path);
+		if (applied) LNX_LOG_INFO("Build profile {0}: {1} settings changed", profile.Name, applied);
+		Application::Get().GetWindow().SetVSync(profile.VSync >= 0 ? profile.VSync == 1 : config.VSync);
 		glfwSetWindowTitle(NativeWindow(), m_Boot.Title.c_str());
 		FitWindow();
 		if (m_Boot.Fullscreen) ToggleFullscreen();
@@ -111,8 +161,9 @@ namespace Lunex {
 	// The project's resolution, as much of it as fits on the screen, centered
 	void RuntimeLayer::FitWindow() {
 		const ProjectConfig& config = Project::GetActive()->GetConfig();
-		int width = static_cast<int>(config.Width ? config.Width : 1280);
-		int height = static_cast<int>(config.Height ? config.Height : 720);
+		const BuildProfile& profile = m_Boot.Profile;
+		int width = static_cast<int>(profile.Width ? profile.Width : config.Width ? config.Width : 1280);
+		int height = static_cast<int>(profile.Height ? profile.Height : config.Height ? config.Height : 720);
 		int x = 0, y = 0, areaWidth = 0, areaHeight = 0;
 		if (GLFWmonitor* monitor = glfwGetPrimaryMonitor()) glfwGetMonitorWorkarea(monitor, &x, &y, &areaWidth, &areaHeight);
 		if (areaWidth > 0 && areaHeight > 0) {
@@ -143,6 +194,7 @@ namespace Lunex {
 
 	void RuntimeLayer::OnUpdate(Timestep ts) {
 		if (!m_Running) return;
+		LimitFrameRate();
 		JobSystem::Get().FlushMainThreadCommands(0);
 		InputManager::Get().Update(ts);
 		World::Get().ApplyIfChanged();
@@ -164,6 +216,29 @@ namespace Lunex {
 		if (IsVulkan()) RenderVulkan(*m_Session.Active());
 		m_Framebuffer->Unbind();
 		++m_Frames;
+
+		// --join-first: the first game found
+		if (m_JoinFirstPending) {
+			const auto& found = NetSession::FoundGames();
+			if (!found.empty()) {
+				m_JoinFirstPending = false;
+				NetSession::JoinListing(found.front());
+			}
+			else if (!NetSession::IsSearching()) {
+				m_JoinFirstPending = false;
+				LNX_LOG_ERROR("Network: no game found (--join-first)");
+				if (m_Boot.QuitOnDisconnect) { m_Running = false; Application::Get().Close(); return; }
+			}
+		}
+
+		// --quit-on-disconnect: a client without its server closes
+		const bool online = NetSession::GetRole() != NetSession::Role::Offline;
+		if (m_Boot.QuitOnDisconnect && m_WasOnline && !online) {
+			LNX_LOG_WARN("Runtime: the network session ended, quitting (--quit-on-disconnect)");
+			m_Running = false;
+			Application::Get().Close();
+		}
+		m_WasOnline = online;
 	}
 
 	void RuntimeLayer::BeginFrame() {
@@ -214,7 +289,37 @@ namespace Lunex {
 			view.View = glm::lookAt(view.CameraPosition, glm::vec3(0.0f, 0.75f, 0.0f), glm::vec3(0.0f, 1.0f, 0.0f));
 			view.Projection = glm::perspective(glm::radians(45.0f), static_cast<float>(m_Width) / static_cast<float>(m_Height), 0.1f, 1000.0f);
 		}
+		using RHI::Vk::FrameGeneration;
+		// The game's setting, as scripts may change it while playing
+		PostProcessConfig& pp = PostProcessRenderer::GetConfig();
+		if (!m_FrameGenApplied) {
+			// --frame-generation on a project that has it off: on from the start
+			if (m_Boot.FrameGeneration != 0 && pp.FrameGeneration == 0) pp.FrameGeneration = m_Boot.FrameGeneration;
+			m_FrameGenApplied = true;
+		}
+		FrameGeneration::SetEnabled(pp.FrameGeneration == 1);
+		FrameGeneration::Mark(FrameGeneration::Marker::SimulationEnd);
 		VulkanSceneRenderer::Get().Render(scene, view);
+		if (FrameGeneration::IsAvailable()) {
+			const VulkanSceneRenderer::FrameImages images = VulkanSceneRenderer::Get().GetFrameImages(0);
+			FrameGeneration::FrameInputs in;
+			in.Color = images.Color;
+			in.Depth = images.Depth;
+			in.Motion = images.Motion;
+			in.CameraMotionOnly = images.PathTraced;
+			in.View = view.View;
+			in.Projection = view.Projection;
+			in.CameraPosition = view.CameraPosition;
+			if (Entity camera = scene.GetPrimaryCameraEntity()) {
+				const SceneCamera& lens = camera.GetComponent<CameraComponent>().Camera;
+				in.Near = lens.GetPerspectiveNearClip();
+				in.Far = lens.GetPerspectiveFarClip();
+			}
+			// A new scene: nothing to blend with the last frame
+			in.Reset = &scene != m_FrameGenScene;
+			m_FrameGenScene = &scene;
+			FrameGeneration::TagFrame(in);
+		}
 	}
 
 	// ------------------------------------------------------------------------
@@ -240,11 +345,24 @@ namespace Lunex {
 		const ImVec2 max(min.x + viewport->Size.x, min.y + viewport->Size.y);
 		// The renderer's image is bottom-up, like the editor viewport shows it
 		if (texture) ImGui::GetWindowDrawList()->AddImage((ImTextureID)(intptr_t)texture, min, max, ImVec2(0.0f, 1.0f), ImVec2(1.0f, 0.0f));
-		if (Ref<Scene> scene = m_Session.Active())
-			UISystem::Render(*scene, ImGui::GetWindowDrawList(), { min.x, min.y }, { viewport->Size.x, viewport->Size.y }, ImGui::IsWindowHovered());
+		if (Ref<Scene> scene = m_Session.Active()) {
+			UISystem::View view;
+			view.Min = { min.x, min.y };
+			view.Size = { viewport->Size.x, viewport->Size.y };
+			view.Running = view.Keys = true;
+			view.Pointer = ImGui::IsWindowHovered();
+			glm::mat4 viewProjection;
+			if (UISystem::GameViewProjection(*scene, viewProjection)) {
+				view.ViewProjection = &viewProjection;
+				DebugDraw::SetEnabled(m_Boot.DebugDraw);
+				DebugDraw::Render(ImGui::GetWindowDrawList(), viewProjection, view.Min, view.Size, scene->IsPaused() ? 0.0f : ImGui::GetIO().DeltaTime);
+			}
+			UISystem::Render(*scene, ImGui::GetWindowDrawList(), view);
+		}
 		ImGui::End();
 		ImGui::PopStyleColor();
 		ImGui::PopStyleVar(3);
+		m_Dev.Draw();
 
 		if (m_Boot.QuitAfterFrames && m_Frames >= m_Boot.QuitAfterFrames) {
 			if (!m_Boot.Screenshot.empty()) TakeScreenshot();
@@ -264,6 +382,7 @@ namespace Lunex {
 	}
 
 	bool RuntimeLayer::OnKeyPressed(KeyPressedEvent& e) {
+		if (e.GetRepeatCount() == 0 && m_Boot.DevTools() && m_Dev.OnKey(e.GetKeyCode())) return true;
 		const bool alt = Input::IsKeyPressed(Key::LeftAlt) || Input::IsKeyPressed(Key::RightAlt);
 		if (e.GetRepeatCount() == 0 && (e.GetKeyCode() == Key::F11 || (alt && e.GetKeyCode() == Key::Enter))) {
 			ToggleFullscreen();
@@ -286,38 +405,38 @@ namespace Lunex {
 		m_Fullscreen = !m_Fullscreen;
 	}
 
+	// The profile's frame rate limit: the frame waits until its time has passed (a high resolution
+	// timer for most of it, then a short spin for the last half millisecond)
+	void RuntimeLayer::LimitFrameRate() {
+		const int limit = m_Boot.Profile.FrameRateLimit;
+		const auto now = std::chrono::steady_clock::now();
+		if (limit <= 0 || m_FrameStart.time_since_epoch().count() == 0) { m_FrameStart = now; return; }
+		const auto period = std::chrono::duration_cast<std::chrono::steady_clock::duration>(std::chrono::duration<double>(1.0 / limit));
+		const auto target = m_FrameStart + period;
+		if (now < target) {
+			const auto wait = std::chrono::duration_cast<std::chrono::microseconds>(target - now) - std::chrono::microseconds(500);
+			if (wait.count() > 0) {
+#ifdef _WIN32
+				if (!m_FrameTimer) m_FrameTimer = CreateWaitableTimerExW(nullptr, nullptr, 0x2 /* HIGH_RESOLUTION */, TIMER_ALL_ACCESS);
+				LARGE_INTEGER due;
+				due.QuadPart = -static_cast<LONGLONG>(wait.count() * 10);   // 100 ns units, relative
+				if (m_FrameTimer && SetWaitableTimer(m_FrameTimer, &due, 0, nullptr, nullptr, FALSE)) WaitForSingleObject(m_FrameTimer, INFINITE);
+				else std::this_thread::sleep_for(wait);
+#else
+				std::this_thread::sleep_for(wait);   // already precise on Linux
+#endif
+			}
+			while (std::chrono::steady_clock::now() < target) std::this_thread::yield();
+		}
+		// Late frames don't pile up: the next one counts from now
+		m_FrameStart = std::max(target, std::chrono::steady_clock::now() - period);
+	}
+
 	// What the window shows (automated runs, --screenshot): the last presented frame
 	void RuntimeLayer::TakeScreenshot() {
-		HWND window = glfwGetWin32Window(NativeWindow());
-		RECT rect{};
-		GetClientRect(window, &rect);
-		const int width = rect.right - rect.left, height = rect.bottom - rect.top;
-		if (width <= 0 || height <= 0) return;
-
-		HDC screen = GetDC(window);
-		HDC memory = CreateCompatibleDC(screen);
-		HBITMAP bitmap = CreateCompatibleBitmap(screen, width, height);
-		HGDIOBJ previous = SelectObject(memory, bitmap);
-		// PW_CLIENTONLY | PW_RENDERFULLCONTENT: the swapchain image, even under other windows
-		PrintWindow(window, memory, 0x1 | 0x2);
-
-		BITMAPINFO info{};
-		info.bmiHeader.biSize = sizeof(BITMAPINFOHEADER);
-		info.bmiHeader.biWidth = width;
-		info.bmiHeader.biHeight = -height;   // top-down
-		info.bmiHeader.biPlanes = 1;
-		info.bmiHeader.biBitCount = 32;
-		info.bmiHeader.biCompression = BI_RGB;
-		std::vector<uint8_t> pixels(static_cast<size_t>(width) * height * 4);
-		GetDIBits(memory, bitmap, 0, height, pixels.data(), &info, DIB_RGB_COLORS);
-		for (size_t i = 0; i < pixels.size(); i += 4) {
-			std::swap(pixels[i], pixels[i + 2]);   // BGRA -> RGBA
-			pixels[i + 3] = 255;
-		}
-		SelectObject(memory, previous);
-		DeleteObject(bitmap);
-		DeleteDC(memory);
-		ReleaseDC(window, screen);
+		int width = 0, height = 0;
+		std::vector<uint8_t> pixels;
+		if (!CaptureWindow(NativeWindow(), width, height, pixels)) { LNX_LOG_ERROR("Runtime: could not read the window for the screenshot"); return; }
 
 		std::error_code ec;
 		std::filesystem::create_directories(m_Boot.Screenshot.parent_path(), ec);

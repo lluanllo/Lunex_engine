@@ -16,7 +16,10 @@
 namespace Lunex::GameSettings {
 
 	// False when no option has that path. "Render.Engine" is the engine that draws the game:
-	// "Rasterizer" or "PathTracer" (or 0 / 1)
+	// "Rasterizer" or "PathTracer" (or 0 / 1). Read only: "Render.FrameGenerationAvailable" (DLSS
+	// Frame Generation runs in this game, here) and "Render.PresentedFps" (rendered + generated);
+	// "Build.Configuration" ("Editor", "Development", "Shipping"), "Build.Profile", "Build.Platform",
+	// "Build.IsShipping", "Build.IsGame" (BuildProfile.h)
 	bool Get(const std::string& path, SettingValue& out);
 	bool Set(const std::string& path, const SettingValue& value);
 

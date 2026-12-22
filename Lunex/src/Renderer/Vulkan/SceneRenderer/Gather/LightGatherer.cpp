@@ -37,7 +37,7 @@ namespace Lunex::VulkanScene {
 			for (auto e : lightView) {
 				Entity entity{ e, &scene };
 				auto& lc = entity.GetComponent<LightComponent>();
-				if (!lc.LightInstance) continue;
+				if (!lc.LightInstance || scene.IsHidden(e)) continue;
 				const glm::mat4 world = scene.GetWorldTransform(entity);
 				GPULight l;
 				const int type = static_cast<int>(lc.GetType());

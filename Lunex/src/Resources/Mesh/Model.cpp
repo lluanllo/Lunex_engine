@@ -44,6 +44,7 @@ namespace Lunex {
 	void Model::LoadModel(const std::string& path, const ModelImportOptions& options)
 	{
 		Assimp::Importer importer;
+		importer.SetPropertyInteger("PP_LBW_MAX_WEIGHTS", MAX_BONE_INFLUENCES);
 
 		std::string ext = std::filesystem::path(path).extension().string();
 		std::transform(ext.begin(), ext.end(), ext.begin(), ::tolower);
@@ -53,7 +54,7 @@ namespace Lunex {
 		unsigned int flags =
 			aiProcess_Triangulate |
 			aiProcess_JoinIdenticalVertices |
-			aiProcess_LimitBoneWeights;   // at most 4 bone influences per vertex
+			aiProcess_LimitBoneWeights;   // at most 8 bone influences per vertex (AI_CONFIG_PP_LBW_MAX_WEIGHTS below)
 		if (options.GenerateNormals) flags |= aiProcess_GenSmoothNormals;
 		if (options.GenerateTangents) flags |= aiProcess_CalcTangentSpace;
 		if (options.Optimize) flags |= aiProcess_OptimizeMeshes | aiProcess_ImproveCacheLocality;
@@ -204,6 +205,18 @@ namespace Lunex {
 		}
 	}
 
+	namespace {
+		// A morph target's name; FBX names a blend shape "Channel.Shape" (the key's name twice when Blender wrote it)
+		std::string MorphName(const aiAnimMesh* anim, uint32_t index) {
+			std::string name = anim && anim->mName.length > 0 ? std::string(anim->mName.C_Str()) : "Key " + std::to_string(index + 1);
+			if (name.size() % 2 == 1) {
+				const size_t half = name.size() / 2;
+				if (name[half] == '.' && name.compare(0, half, name, half + 1, half) == 0) name = name.substr(0, half);
+			}
+			return name;
+		}
+	}
+
 	void Model::LoadAnimations(const aiScene* scene)
 	{
 		if (!m_Skeleton) return;
@@ -235,6 +248,35 @@ namespace Lunex {
 					ch.Scales.push_back({ static_cast<float>(key.mTime), glm::vec3(key.mValue.x, key.mValue.y, key.mValue.z) });
 				}
 				clip->Channels.push_back(std::move(ch));
+			}
+
+			// Shape keys animated by the clip: each key of a channel gives the weights of some targets
+			for (uint32_t c = 0; c < anim->mNumMorphMeshChannels; c++) {
+				const aiMeshMorphAnim* src = anim->mMorphMeshChannels[c];
+				// The mesh it animates: by name (glTF names the channel after the mesh's node), else the first with shapes
+				const aiMesh* target = nullptr;
+				std::string channelName = src->mName.C_Str();
+				if (const size_t star = channelName.find('*'); star != std::string::npos) channelName = channelName.substr(0, star);
+				for (uint32_t m = 0; m < scene->mNumMeshes && !target; m++)
+					if (scene->mMeshes[m]->mNumAnimMeshes > 0 && channelName == scene->mMeshes[m]->mName.C_Str()) target = scene->mMeshes[m];
+				for (uint32_t m = 0; m < scene->mNumMeshes && !target; m++)
+					if (scene->mMeshes[m]->mNumAnimMeshes > 0) target = scene->mMeshes[m];
+				if (!target) continue;
+				std::vector<MorphChannel> channels(target->mNumAnimMeshes);
+				for (uint32_t t = 0; t < target->mNumAnimMeshes; t++) channels[t].Key = MorphName(target->mAnimMeshes[t], t);
+				// A key lists the weights that change (FBX): the others keep their last value
+				std::vector<float> weights(target->mNumAnimMeshes, 0.0f);
+				for (uint32_t k = 0; k < src->mNumKeys; k++) {
+					const aiMeshMorphKey& key = src->mKeys[k];
+					for (uint32_t j = 0; j < key.mNumValuesAndWeights; j++)
+						if (key.mValues[j] < weights.size()) weights[key.mValues[j]] = static_cast<float>(key.mWeights[j]);
+					for (uint32_t t = 0; t < weights.size(); t++) channels[t].Values.push_back({ static_cast<float>(key.mTime), weights[t] });
+				}
+				for (auto& ch : channels) {
+					bool exists = false;
+					for (const auto& have : clip->Morphs) exists |= have.Key == ch.Key;
+					if (!exists && !ch.Values.empty()) clip->Morphs.push_back(std::move(ch));
+				}
 			}
 
 			m_Animations.push_back(clip);
@@ -590,46 +632,81 @@ namespace Lunex {
 
 		Ref<Mesh> result = CreateRef<Mesh>(vertices, indices, textures);
 
-		// Skinning weights: keep the 4 strongest influences per vertex, normalized
+		// Morph targets (glTF) / blend shapes (FBX): offsets from the basis, in the same space
+		// as the vertices (the node transform applied)
+		if (mesh->mNumAnimMeshes > 0) {
+			std::vector<MorphTarget> targets;
+			for (uint32_t a = 0; a < mesh->mNumAnimMeshes; a++) {
+				const aiAnimMesh* anim = mesh->mAnimMeshes[a];
+				if (!anim || !anim->HasPositions() || anim->mNumVertices != mesh->mNumVertices) continue;
+				MorphTarget t;
+				t.Name = MorphName(anim, a);
+				t.DefaultWeight = anim->mWeight;
+				for (uint32_t i = 0; i < anim->mNumVertices && i < vertices.size(); i++) {
+					const glm::vec3 p = glm::vec3(transform * glm::vec4(anim->mVertices[i].x, anim->mVertices[i].y, anim->mVertices[i].z, 1.0f));
+					const glm::vec3 dp = p - vertices[i].Position;
+					glm::vec3 dn(0.0f);
+					if (anim->HasNormals()) {
+						const glm::vec3 n = glm::normalize(normalMatrix * glm::vec3(anim->mNormals[i].x, anim->mNormals[i].y, anim->mNormals[i].z));
+						dn = n - vertices[i].Normal;
+					}
+					if (glm::dot(dp, dp) < 1e-14f && glm::dot(dn, dn) < 1e-10f) continue;
+					t.Vertices.push_back(i);
+					t.PositionDeltas.push_back(dp);
+					t.NormalDeltas.push_back(dn);
+				}
+				targets.push_back(std::move(t));
+			}
+			LNX_LOG_INFO("Mesh has {0} shape keys", targets.size());
+			result->SetMorphTargets(std::move(targets));
+		}
+
+		// Skinning weights: the 8 strongest influences per vertex, normalized
 		if (mesh->HasBones() && m_Skeleton) {
-			std::vector<glm::ivec4> boneIDs(vertices.size(), glm::ivec4(0));
-			std::vector<glm::vec4> boneWeights(vertices.size(), glm::vec4(0.0f));
+			struct Slots { int IDs[MAX_BONE_INFLUENCES] = {}; float W[MAX_BONE_INFLUENCES] = {}; };
+			std::vector<Slots> slots(vertices.size());
 
 			for (uint32_t b = 0; b < mesh->mNumBones; b++) {
 				const aiBone* bone = mesh->mBones[b];
 				auto it = m_Skeleton->BoneIndexByName.find(bone->mName.C_Str());
 				if (it == m_Skeleton->BoneIndexByName.end() || it->second >= MAX_BONES) continue;
-				int boneIndex = it->second;
+				const int boneIndex = it->second;
 
 				for (uint32_t w = 0; w < bone->mNumWeights; w++) {
-					uint32_t v = bone->mWeights[w].mVertexId;
-					float weight = bone->mWeights[w].mWeight;
+					const uint32_t v = bone->mWeights[w].mVertexId;
+					const float weight = bone->mWeights[w].mWeight;
 					if (v >= vertices.size() || weight <= 0.0f) continue;
-
 					// replace the weakest slot if this influence is stronger
+					Slots& sv = slots[v];
 					int slot = 0;
 					for (int s = 1; s < MAX_BONE_INFLUENCES; s++)
-						if (boneWeights[v][s] < boneWeights[v][slot]) slot = s;
-					if (weight > boneWeights[v][slot]) {
-						boneWeights[v][slot] = weight;
-						boneIDs[v][slot] = boneIndex;
-					}
+						if (sv.W[s] < sv.W[slot]) slot = s;
+					if (weight > sv.W[slot]) { sv.W[slot] = weight; sv.IDs[slot] = boneIndex; }
 				}
 			}
 
-			for (auto& w : boneWeights) {
-				float sum = w.x + w.y + w.z + w.w;
-				w = (sum > 0.0f) ? w / sum : glm::vec4(1.0f, 0.0f, 0.0f, 0.0f);
+			std::vector<glm::ivec4> boneIDs(vertices.size()), boneIDs2(vertices.size());
+			std::vector<glm::vec4> boneWeights(vertices.size()), boneWeights2(vertices.size());
+			for (size_t v = 0; v < vertices.size(); v++) {
+				Slots& sv = slots[v];
+				float sum = 0.0f;
+				for (float w : sv.W) sum += w;
+				if (sum > 0.0f) for (float& w : sv.W) w /= sum;
+				else sv.W[0] = 1.0f;
+				boneIDs[v] = { sv.IDs[0], sv.IDs[1], sv.IDs[2], sv.IDs[3] };
+				boneWeights[v] = { sv.W[0], sv.W[1], sv.W[2], sv.W[3] };
+				boneIDs2[v] = { sv.IDs[4], sv.IDs[5], sv.IDs[6], sv.IDs[7] };
+				boneWeights2[v] = { sv.W[4], sv.W[5], sv.W[6], sv.W[7] };
 			}
-
-			result->SetBoneData(boneIDs, boneWeights);
+			result->SetBoneData(boneIDs, boneWeights, boneIDs2, boneWeights2);
 		}
 
 		return result;
 	}
 
-	std::vector<MeshTexture> Model::LoadMaterialTextures(aiMaterial* mat, aiTextureType type, const std::string& typeName, const aiScene* scene)
+	std::vector<MeshTexture> Model::LoadMaterialTextures(aiMaterial* mat, int textureType, const std::string& typeName, const aiScene* scene)
 	{
+		const aiTextureType type = static_cast<aiTextureType>(textureType);
 		std::vector<MeshTexture> textures;
 
 		for (uint32_t i = 0; i < mat->GetTextureCount(type); i++)

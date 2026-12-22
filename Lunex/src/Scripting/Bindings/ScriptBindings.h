@@ -52,6 +52,7 @@ namespace Lunex::ScriptBindings {
 
 	// ---- Services by name (LunexServices.h; GameServices::GetService finds them) ----
 	void RegisterService(const char* name, const void* table);
+	void UnregisterService(const char* name);
 	const void* FindService(const char* name);
 	void BindSceneService();
 	void BindLightService();
@@ -59,6 +60,16 @@ namespace Lunex::ScriptBindings {
 	void BindTextService();
 	void BindSpriteService();
 	void BindRagdollService();
+	void BindRigService();
+	void BindShapeKeyService();
+	void BindInterfaceService();
+	void BindGameplayService();
+	void BindBehaviorService();
+	void BindSequenceService();
+	void BindNavigationService();
+	void BindMusicService();
+	void BindNetworkService();
+	void BindAnimatorService();
 	void BindWorldService();
 	void BindSettingsService();
 
