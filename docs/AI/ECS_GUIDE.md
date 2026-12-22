@@ -1,0 +1,186 @@
+# ECS guide
+
+How scenes, entities, components and scene systems work inside the engine; open it before changing `Lunex/src/Scene`.
+
+Checked against commit `aea176a` (2026-12-22).
+
+Game code does not use these classes. Scripts, blueprints and plugins use the API in [API reference](API_REFERENCE.md).
+
+## Model
+
+- `Lunex/src/Scene/Scene.h` (`Scene`) owns one EnTT 3.15 `entt::registry` and the list of systems.
+- `Lunex/src/Scene/Entity.h` (`Entity`) is a handle: an `entt::entity` plus a `Scene*`. Copy it freely.
+- Every entity gets an `IDComponent` (UUID), a `TransformComponent` and a `TagComponent` (name, "Entity" if empty) in `Scene::CreateEntityWithUUID`.
+- The hierarchy is data: `RelationshipComponent` holds the parent UUID and child UUIDs.
+
+## Entity API
+
+```cpp
+template<typename T, typename... Args> T& AddComponent(Args&&... args);
+template<typename T, typename... Args> T& AddOrReplaceComponent(Args&&... args);
+template<typename T> T&   GetComponent();
+template<typename T> bool HasComponent();      // false for a null or destroyed entity
+template<typename T> void RemoveComponent();
+UUID GetUUID();
+const std::string& GetName();
+Scene* GetScene() const;
+operator bool() const;                         // only "not null": see traps
+```
+
+## Scene API
+
+| Area | Signatures |
+|---|---|
+| Entities | `Entity CreateEntity(const std::string& name = std::string())`, `Entity CreateEntityWithUUID(UUID uuid, const std::string& name = std::string())`, `void DestroyEntity(Entity)`, `Entity DuplicateEntity(Entity)` |
+| Lookup | `Entity GetEntityByUUID(UUID)`, `bool IsEntityValid(Entity) const`, `GetAllEntitiesWith<Components...>()` (returns the EnTT view) |
+| Hierarchy | `void SetParent(Entity child, Entity parent)`, `void RemoveParent(Entity child)`, `Entity GetParent(Entity)`, `std::vector<Entity> GetChildren(Entity)`, `bool IsAncestorOf(Entity potentialAncestor, Entity entity)` |
+| Transform | `glm::mat4 GetWorldTransform(Entity)`, `void SetWorldTransform(Entity, const glm::mat4&)` |
+| Camera, visibility | `Entity GetPrimaryCameraEntity()`, `void SetPrimaryCamera(Entity)`, `bool IsHidden(entt::entity)` |
+| Run | `OnRuntimeStart()`, `OnRuntimeStop()`, `OnSimulationStart()`, `OnSimulationStop()`, `OnUpdateRuntime(Timestep)`, `OnUpdateSimulation(Timestep, EditorCamera&)`, `OnUpdateEditor(Timestep, EditorCamera&)`, `OnViewportResize(uint32_t, uint32_t)` |
+| Pause, time | `SetPaused(bool)`, `IsPaused()`, `StepFrame()`, static `SetTimeScale(float)`, `GetTimeScale()`, `RequestQuit()`, `ConsumeQuitRequest()` |
+| Systems | `GetSystem<T>()`, `GetContext()`, `GetMode()`, `DispatchEvent(const SceneSystemEvent&)` |
+| Copy | `static Ref<Scene> Copy(Ref<Scene>)` |
+
+## Traps
+
+| Trap | Detail |
+|---|---|
+| Component asserts do nothing | `AddComponent` twice, `GetComponent` or `RemoveComponent` of a missing component are not caught by the engine's asserts in any build. Test with `HasComponent` first, or use `AddOrReplaceComponent`. |
+| A destroyed handle still tests true | `if (entity)` only checks for null. Use `Scene::IsEntityValid`. |
+| Component references move on removal | Removing a component, or destroying an entity, moves another component of the same type into the freed slot. Do not keep a `T&` across removals. |
+| `DestroyEntity` ignores the hierarchy | Children keep a dangling parent UUID and the parent keeps the child's. The caller fixes it: `Lunex-Editor/src/Editor/Entities/EntityOperations.cpp` (`EntityOperations::DeleteSelection` reparents, `DestroyRecursive` removes the subtree, after `RemoveParent`); `Lunex/src/Scene/Systems/BlueprintSystem.cpp` removes children first. |
+| Removal has no hook | There is `OnComponentAdded`, no "removed" counterpart. |
+| Lookup by UUID is linear | `GetEntityByUUID` scans every `IDComponent`; `GetParent` and `GetChildren` call it. |
+| `TransformComponent` is local | Children inherit position, rotation and scale. For the world: `GetWorldTransform`, `GetWorldPose` (position, angles, scale), `GetCameraTransform` (no scale, for a view matrix); to write it: `SetWorldTransform`, `SetWorldPose`, `SetWorldPosition`. `SetParent` and `RemoveParent` keep the place in the world. |
+| Global state | World (sky, fog) is `World::Get()`, shadows are `ShadowSystem::Get()`, time scale is static. They are not per `Scene`. |
+| `Scene::Copy` is entities and components | It keeps UUIDs and viewport size, not the pause flag or any system state. A new component is copied only if it is in `AllComponents`. |
+
+## Modes and frame
+
+`Lunex/src/Scene/Core/SceneMode.h`: `Edit`, `Play`, `Simulate` (physics, no scripts), `Paused`.
+
+| Call | Effect |
+|---|---|
+| `OnRuntimeStart` | Mode `Play`, time scale 1, `ISceneSystem::OnRuntimeStart(SceneMode::Play)` on every enabled system |
+| `OnSimulationStart` | Mode `Simulate`, the same call with `Simulate` |
+| `OnRuntimeStop` / `OnSimulationStop` | `OnRuntimeStop()` on all systems, mode `Edit` |
+| `OnUpdateRuntime` | `Input::BeginFrame`, systems with `min(ts, kMaxFrameTime) * time scale`, then renders the primary camera |
+| `OnUpdateSimulation` | Systems (no time scale), renders the editor camera |
+| `OnUpdateEditor` | Systems active in `Edit`, renders the editor camera |
+
+- Pause is a flag (`SetPaused`), not `GetMode()`: while paused, systems run with `ts = 0` and mode `Paused`. `StepFrame` runs one frame of 1/60 s (times the time scale in Play) in the real mode. A game's own pause is time scale 0.
+- Editor: `Lunex-Editor/src/Editor/Scene/SceneSession.cpp` (`SceneSession::Play`, `Simulate`, `Stop`, `Update`). Play and Simulate run a `Scene::Copy`; the edited scene is untouched.
+- Game: `Lunex-Runtime/src/GameSession.cpp` (`GameSession::Start`, `Update`, `Swap` for scene changes).
+- `Scene` only calls `OnUpdate`. `OnFixedUpdate` is not driven by `Scene` (`PhysicsSystem2D` calls its own; `PhysicsSystem3D` steps in `OnUpdate`). `OnLateUpdate` has no caller.
+
+## Systems
+
+Registered in `Lunex/src/Scene/Scene.cpp` (`Scene::InitializeSystems`), then sorted by priority with `std::sort`: **systems with equal priority have no guaranteed order**. Sources are in `Lunex/src/Scene/Systems/`. "Physics modes" means Play and Simulate. All are Done.
+
+| Priority | System | Runs in | Does |
+|---|---|---|---|
+| 45 | `TerrainSystem` | all | Terrain heights into meshes |
+| 50 | `GeometryNodesSystem` | all | Geometry node graphs |
+| 90 | `NetworkReceiveSystem` | Play, Paused | Applies received multiplayer state |
+| 95 | `GameplaySystem` | Play | Contacts, interaction |
+| 96 | `PerceptionSystem` | Play | AI sight and hearing |
+| 97 | `BehaviorSystem` | Play | Behavior trees |
+| 99 | `PluginSystem` | Play, Paused | Plugin scene hooks |
+| 100 | `ScriptSystem` | Play | C++ scripts, `NativeScriptComponent` |
+| 100 | `BlueprintSystem` | Play | Blueprints |
+| 150 | `SequenceSystem` | Play | Cinematics |
+| 170 | `NavigationSystem` | Play | Navmesh agents |
+| 190 | `CharacterSystem3D` | Physics modes | Character controllers |
+| 200 | `PhysicsSystem2D` | Physics modes | Box2D |
+| 200 | `PhysicsSystem3D` | Physics modes | Bullet |
+| 300 | `AnimationSystem` | all | Animators, skinning |
+| 300 | `VolumeSystem` | Play, Simulate | Volume noise drift |
+| 300 | `ParticleSystem` | all but Paused | Particles |
+| 300 | `ClothSystem` | Edit, Play, Simulate | Cloth |
+| 350 | `RagdollSystem` | Physics modes | Ragdolls |
+| 450 | `SequenceCameraSystem` | Play | Cinematic camera, after everything moved |
+| 480 | `NetworkSendSystem` | Play, Paused | Sends changed multiplayer state |
+| 500 | `AudioSystem` | Play, Simulate, Paused | Sources, listener, reverb, music |
+| 1000 | `SceneRenderSystem` | all | Rendering, see [Rendering guide](RENDERING_GUIDE.md) |
+
+`Lunex/src/Scene/Systems/UISystem.h` (`UISystem`) is **not** a scene system. It is a static helper that lays out and draws the game interface, called by `Lunex-Runtime/src/RuntimeLayer.cpp`, `Lunex-Editor/src/Viewport/GameUIOverlay.cpp` and `Lunex-Editor/src/Panels/UIEditorPanel.cpp`.
+
+## Components
+
+Headers are in `Lunex/src/Scene/Components/`; `Lunex/src/Scene/Components.h` includes them all and lists `AllComponents`.
+
+| Header | Components |
+|---|---|
+| `CoreComponents.h` | `IDComponent`, `TagComponent` (name), `TransformComponent` (local; rotation in radians), `RelationshipComponent`, `GroupComponent` (folder), `HiddenComponent` (not drawn; physics and scripts go on) |
+| `RenderComponents.h` | `CameraComponent`, `LightComponent`, `EnvironmentComponent` (image lighting), `SpriteRendererComponent` (quad), `CircleRendererComponent`, `TextComponent` (world text) |
+| `MeshComponents.h` | `MeshComponent` (model), `MaterialComponent`, `TextureComponent` (**deprecated**, kept for old scenes) |
+| `GeometryComponents.h`, `TerrainComponents.h`, `VolumeComponents.h` | `GeometryNodesComponent`, `TerrainComponent`, `VolumeComponent` |
+| `PhysicsComponents.h` | `Rigidbody2DComponent`, `BoxCollider2DComponent`, `CircleCollider2DComponent`, `Rigidbody3DComponent`, `BoxCollider3DComponent`, `SphereCollider3DComponent`, `CapsuleCollider3DComponent`, `CylinderCollider3DComponent`, `ConeCollider3DComponent`, `MeshCollider3DComponent`, `CharacterController3DComponent`, `JointComponent`, `ClothComponent`, `RagdollComponent` |
+| `ScriptComponents.h` | `ScriptComponent` (C++ scripts, several per entity), `BlueprintComponent`, `NativeScriptComponent` (**runtime only**: engine C++ `ScriptableEntity`, not saved) |
+| `AnimationComponents.h` | `AnimatorComponent`, `RigComponent`, `ArmatureComponent` (engine-made skeleton), `SkinWeightsComponent`, `ShapeKeysComponent` |
+| `ParticleComponents.h`, `InterfaceComponents.h` | `ParticleSystemComponent`, `UICanvasComponent`, `UIElementComponent` |
+| `GameplayComponents.h` | `GameplayTagsComponent`, `InteractableComponent`, `InteractorComponent` |
+| `AIComponents.h`, `CinematicComponents.h`, `NetworkComponents.h` | `BehaviorTreeComponent`, `SequenceComponent`, `NetworkObjectComponent` |
+| `NavigationComponents.h` | `NavMeshVolumeComponent`, `NavModifierComponent`, `NavLinkComponent`, `NavObstacleComponent`, `NavAgentComponent`, `PerceptionComponent` |
+| `AudioComponents.h` | `AudioSourceComponent`, `AudioListenerComponent`, `AudioReverbZoneComponent`, `MusicComponent` |
+
+## Recipes
+
+### Create an entity from engine code
+
+Pattern from `EntityOperations::GroupSelection`:
+
+```cpp
+Entity door = scene->CreateEntity("Door");
+door.GetComponent<TransformComponent>().Translation = { 0.0f, 1.0f, 0.0f };   // already there
+door.AddComponent<Rigidbody3DComponent>();
+door.AddComponent<BoxCollider3DComponent>();
+scene->SetParent(door, parent);                                               // keeps the world position
+```
+
+### Add a component type
+
+1. Declare the struct in a header of `Lunex/src/Scene/Components/`. Give it copy semantics that drop runtime pointers (see `BlueprintComponent`). A new header is also included in `Components.h`.
+2. Add it to `AllComponents` in `Lunex/src/Scene/Components.h` (scene copy for Play, and duplication).
+3. Add `Scene::OnComponentAdded<T>` in `Lunex/src/Scene/Scene.cpp` (empty is fine). The generic version is a `static_assert`, so `AddComponent<T>` does not compile without it.
+4. Serialize it: declare the factory in `Lunex/src/Scene/Serialization/ComponentSerializerEntries.h`, implement it with `ComponentSerializer::For<T>("TypeName", write, read)` in the matching serializers file there, and add it to the list in `Lunex/src/Scene/Serialization/ComponentSerializers.cpp` (`ComponentSerializers::All`). List order is file order and read order.
+5. Editor inspector: declare a draw function in `Lunex-Editor/src/Panels/Properties/Inspectors.h`, implement it under `Lunex-Editor/src/Panels/Properties/Inspectors/`, add an `Entry<T>` in `Lunex-Editor/src/Panels/Properties/ComponentInspectorRegistry.cpp` (this also fills Add Component).
+6. Category and icon: `Lunex-Editor/src/UI/Components/ComponentDrawer.cpp`. Create menu, if wanted: `Lunex-Editor/src/Editor/Entities/EntityCreateMenu.cpp`.
+7. Behavior goes in a system. Expose it to games with a service or a blueprint node ([API reference](API_REFERENCE.md)).
+8. New files: add the file, then run premake.
+
+### Add a system
+
+1. Create `Lunex/src/Scene/Systems/<Name>System.h/.cpp` deriving `ISceneSystem` (`Lunex/src/Scene/Core/ISceneSystem.h`).
+2. Implement `OnAttach(SceneContext&)`, `OnDetach()`, `OnUpdate(Timestep, SceneMode)`, `GetName()`, `GetPriority()`. Set `m_Context = &context` yourself in `OnAttach`.
+3. Override `IsActiveInMode`: the default is every mode, including `Edit` and `Paused`. Optional: `OnRuntimeStart(SceneMode)` (called for every mode, filter it yourself), `OnRuntimeStop()` (also called on disabled systems), `OnSceneEvent`.
+4. Pick a priority distinct from anything you depend on.
+5. Register it in `Scene::InitializeSystems` (include, `make_unique`, `OnAttach`, `push_back`). There is no runtime registration.
+6. Run premake.
+
+## Scene files
+
+`Lunex/src/Scene/SceneSerializer.cpp` (`SceneSerializer::Serialize`, `Deserialize`). Extension `.lunex`, YAML:
+
+```yaml
+Scene: Untitled          # required by the reader
+Version: 3               # SCENE_FORMAT_VERSION
+World: ...               # World graph
+GlobalShadows: ...
+Entities:
+  - Entity: <uuid>
+    TagComponent: { Tag: Door }
+    TransformComponent: ...
+```
+
+- One map per component present, keyed by the struct name.
+- Tolerated: unknown keys are ignored; a component that throws a YAML error is logged and skipped; a repeated entity ID gets a new one; a missing `World` is built from the legacy `GlobalSkybox`.
+- **`Version`** (`SCENE_FORMAT_VERSION` in `Lunex/src/Scene/SceneSerializer.h`, now 3). Before 3 a child inherited only the position of its parent: files without the key, or with a lower one, are converted when read (`SceneSerializer::ConvertPositionOnlyChildren`), so that everything stays where it was. **A scene or prefab written by hand needs `Version: 3`**, else its children are converted too.
+- Binary scenes (`SerializeRuntime`, `DeserializeRuntime`) are **not implemented**: they do nothing.
+- Single entities as text: `EntityToText`, `DeserializeEntity`, `DeserializeEntities`.
+
+## Prefabs, snapshots, saves
+
+- Prefabs, **Done**: `Lunex/src/Asset/Prefab.h` (`Prefab::CreateFromEntity`, `LoadFromFile`, `SaveToFile`, `Instantiate`, `InstantiateAsChild`), extension `.luprefab`. The header says DEPRECATED (a planned move), but it is what the editor (`EntityOperations::CreatePrefab`, `InstantiatePrefab`), blueprints, particles and networking use. `Instantiate` gives new UUIDs and returns the root.
+- Snapshots: `Lunex/src/Scene/SceneSnapshot.h` (`Capture`, `CaptureStep`, `Apply`, `ToText`, `FromText`): per-entity text, used by undo and save games. `Apply` only touches what differs.
+- Save slots: `Lunex/src/Scene/SaveGame.h` (`SaveGame`): YAML `.lusave` files in the `Lunex/Saves/<project>` folder of the user's roaming data: entities, body velocities, current scene, key/value store. Games use it through `save` in scripts.

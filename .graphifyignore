@@ -1,0 +1,26 @@
+# Graphify indexes only Lunex's own source: Lunex, Lunex-Editor, Lunex-Runtime,
+# Lunex-ScriptCore, Lunex-MasterServer, Lunex-Tests (premake5.lua and scripts included).
+vendor/
+bin/
+bin-int/
+graphify-out/
+.idea/
+.vs/
+.claude/
+# Anchored: patterns ignore case, and Lunex/src/Assets is source
+/assets/
+/Sandbox/
+Lunex/docs/
+Lunex-Editor/Cache/
+Lunex-Editor/Crashes/
+Lunex-Editor/Resources/
+/Lunex-Editor/assets/
+Lunex-Editor/.texture_cache/
+*.vcxproj
+*.vcxproj.filters
+*.sln
+*.log
+# Old status reports (2025), not true any more
+/*.md
+!/CLAUDE.md
+cloc*.txt

@@ -1,0 +1,24 @@
+---
+paths:
+  - "**/*Render*/**"
+  - "**/*Renderer*/**"
+  - "**/*Vulkan*/**"
+  - "**/*OpenGL*/**"
+  - "**/*RHI*/**"
+  - "**/*.vert"
+  - "**/*.frag"
+  - "**/*.geom"
+  - "**/*.tesc"
+  - "**/*.tese"
+  - "**/*.comp"
+  - "**/*.glsl"
+  - "**/*.hlsl"
+  - "**/*.spv"
+---
+# Rendering and GPU rules
+- Verify shader reflection/interfaces, descriptor bindings, formats, alignment, coordinate conventions, depth convention, color space and synchronization before editing.
+- Record backend-specific differences explicitly. Do not claim parity after testing only one RHI.
+- Keep GPU resource creation/destruction and deferred deletion consistent with the existing lifetime model.
+- Use validation layers/debug output and GPU captures for correctness; use repeatable profiling for performance.
+- Treat frame graph dependencies, barriers, queue ownership and transient resource aliasing as correctness constraints, not just optimization details.
+- Never report a ray tracing/path tracing feature as complete based only on a demo path or placeholder dispatch.
