@@ -1,6 +1,7 @@
 #include "stpch.h"
 #include "EnvironmentMap.h"
 #include "RHI/OpenGL/OpenGLRHITextureCube.h"
+#include "Project/Project.h"
 
 #include <glad/glad.h>
 
@@ -16,11 +17,12 @@ namespace Lunex {
 	bool EnvironmentMap::LoadFromHDRI(const std::string& hdriPath, uint32_t resolution) {
 		LNX_PROFILE_FUNCTION();
 		
+		// Scenes store the file relative to the project's assets; the Vulkan renderer opens GetPath() itself
 		m_IsLoaded = false;
-		m_Path = hdriPath;
+		m_Path = Project::ResolveAssetPath(hdriPath).string();
 		
 		// Convert HDRI to cubemap
-		m_EnvironmentMap = TextureCube::CreateFromHDRI(hdriPath, resolution);
+		m_EnvironmentMap = TextureCube::CreateFromHDRI(m_Path, resolution);
 		
 		if (!m_EnvironmentMap || !m_EnvironmentMap->IsLoaded()) {
 			LNX_LOG_ERROR("Failed to load environment from HDRI: {0}", hdriPath);
