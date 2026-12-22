@@ -80,3 +80,16 @@ Entities:
       Scripts:
         - ScriptPath: "Scripts/SmokeProbe.cpp"
       AutoCompile: true
+  - Entity: 9100000000000006
+    TagComponent:
+      Tag: "Ragdoll"
+    TransformComponent:
+      Translation: [0, 0, 0]
+      Rotation: [0, 0, 0]
+      Scale: [1, 1, 1]
+    RagdollComponent:
+      Active: false
+      HitBoxes: true
+    AnimatorComponent:
+      ClipIndex: 0
+      Speed: 1.5

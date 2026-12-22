@@ -27,6 +27,8 @@
 #include "Scene/Systems/UISystem.h"
 #include "Scene/World/World.h"
 #include "Scripting/ScriptBuild.h"
+#include "Scripting/Runtime/GameOptions.h"
+#include "Scripting/Runtime/GameSettings.h"
 
 #include "Core/WindowCapture.h"
 
@@ -136,15 +138,29 @@ namespace Lunex {
 		const BuildProfile& profile = m_Boot.Profile;
 		const std::string engine = m_Boot.RenderEngine.empty() ? config.RenderEngine : m_Boot.RenderEngine;
 		RenderPipelineRegistry::SetRequested(RenderEngineFromString(engine));
+		GameWindow::State window;
+		if (profile.Width || config.Width) window.Width = static_cast<int>(profile.Width ? profile.Width : config.Width);
+		if (profile.Height || config.Height) window.Height = static_cast<int>(profile.Height ? profile.Height : config.Height);
+		window.Fullscreen = m_Boot.Fullscreen;
+		window.VSync = profile.VSync >= 0 ? profile.VSync == 1 : config.VSync;
+		window.FrameRateLimit = profile.FrameRateLimit;
+		GameWindow::Begin(window, GameWindow::QueryScreen(), true);
 		// The settings this build changes (a Low profile without the expensive effects...)
 		std::vector<std::string> failed;
 		const int applied = BuildProfiles::ApplyOverrides(profile.Overrides, &failed);
 		for (const std::string& path : failed) LNX_LOG_WARN("Build profile {0}: no setting {1} (or the value does not fit it)", profile.Name, path);
 		if (applied) LNX_LOG_INFO("Build profile {0}: {1} settings changed", profile.Name, applied);
-		Application::Get().GetWindow().SetVSync(profile.VSync >= 0 ? profile.VSync == 1 : config.VSync);
+		// Then the player's own options, and over them what the command line asks for
+		GameOptions::Begin(m_Boot.DefaultOptions);
+		GameOptions::Apply();
+		if (m_Boot.ForceWindowMode) GameWindow::SetFullscreen(m_Boot.Fullscreen);
+		if (m_Boot.ForceRenderEngine) RenderPipelineRegistry::SetRequested(RenderEngineFromString(engine));
+		GameSettings::AcceptAll();
+		Application::Get().GetWindow().SetVSync(GameWindow::Current().VSync);
 		glfwSetWindowTitle(NativeWindow(), m_Boot.Title.c_str());
-		FitWindow();
-		if (m_Boot.Fullscreen) ToggleFullscreen();
+		GameWindow::Change start;
+		GameWindow::TakeChange(start);
+		ApplyWindow({ GameWindow::Current(), true });
 		Resize();
 
 		const std::string scene = m_Boot.StartScene.empty() ? config.StartScene.generic_string() : m_Boot.StartScene;
@@ -156,23 +172,6 @@ namespace Lunex {
 			LNX_LOG_WARN("The scene {0} has no primary camera: drawn from a default view", scene);
 		LNX_LOG_INFO("Game started: {0} ({1}, {2})", m_Boot.Title, scene, RenderEngineToString(RenderPipelineRegistry::GetRequested()));
 		return true;
-	}
-
-	// The project's resolution, as much of it as fits on the screen, centered
-	void RuntimeLayer::FitWindow() {
-		const ProjectConfig& config = Project::GetActive()->GetConfig();
-		const BuildProfile& profile = m_Boot.Profile;
-		int width = static_cast<int>(profile.Width ? profile.Width : config.Width ? config.Width : 1280);
-		int height = static_cast<int>(profile.Height ? profile.Height : config.Height ? config.Height : 720);
-		int x = 0, y = 0, areaWidth = 0, areaHeight = 0;
-		if (GLFWmonitor* monitor = glfwGetPrimaryMonitor()) glfwGetMonitorWorkarea(monitor, &x, &y, &areaWidth, &areaHeight);
-		if (areaWidth > 0 && areaHeight > 0) {
-			const float fit = std::min({ 1.0f, 0.9f * areaWidth / width, 0.9f * areaHeight / height });
-			width = static_cast<int>(width * fit);
-			height = static_cast<int>(height * fit);
-			glfwSetWindowPos(NativeWindow(), x + (areaWidth - width) / 2, y + (areaHeight - height) / 2);
-		}
-		glfwSetWindowSize(NativeWindow(), width, height);
 	}
 
 	void RuntimeLayer::Resize() {
@@ -198,6 +197,8 @@ namespace Lunex {
 		JobSystem::Get().FlushMainThreadCommands(0);
 		InputManager::Get().Update(ts);
 		World::Get().ApplyIfChanged();
+		GameWindow::Change window;
+		if (GameWindow::TakeChange(window)) ApplyWindow(window);
 		Resize();
 		if (m_Width == 0 || m_Height == 0) return;
 
@@ -387,30 +388,73 @@ namespace Lunex {
 		if (e.GetRepeatCount() == 0 && m_Boot.DevTools() && m_Dev.OnKey(e.GetKeyCode())) return true;
 		const bool alt = Input::IsKeyPressed(Key::LeftAlt) || Input::IsKeyPressed(Key::RightAlt);
 		if (e.GetRepeatCount() == 0 && (e.GetKeyCode() == Key::F11 || (alt && e.GetKeyCode() == Key::Enter))) {
-			ToggleFullscreen();
+			SettingValue mode;   // as the game would, so that its options know the value it had
+			mode.Count = 1;
+			mode.Numbers[0] = m_Fullscreen ? 0.0f : 1.0f;
+			GameSettings::Set("Window.Mode", mode);
 			return true;
 		}
 		return false;
 	}
 
-	void RuntimeLayer::ToggleFullscreen() {
+	// The window follows GameWindow: what the build starts with, then what the game or F11 changes
+	void RuntimeLayer::ApplyWindow(const GameWindow::Change& change) {
+		const GameWindow::State& state = change.Now;
+		Window& owner = Application::Get().GetWindow();
+		if (owner.IsVSync() != state.VSync) owner.SetVSync(state.VSync);
+		if (!change.Geometry) return;
+
 		GLFWwindow* window = NativeWindow();
 		GLFWmonitor* monitor = glfwGetPrimaryMonitor();
-		if (!monitor) return;
-		if (!m_Fullscreen) {
-			glfwGetWindowPos(window, &m_WindowedRect[0], &m_WindowedRect[1]);
-			glfwGetWindowSize(window, &m_WindowedRect[2], &m_WindowedRect[3]);
-			const GLFWvidmode* mode = glfwGetVideoMode(monitor);
-			glfwSetWindowMonitor(window, monitor, 0, 0, mode->width, mode->height, mode->refreshRate);
+		if (state.Fullscreen && monitor) {
+			if (!m_Fullscreen) {
+				glfwGetWindowPos(window, &m_WindowedRect[0], &m_WindowedRect[1]);
+				glfwGetWindowSize(window, &m_WindowedRect[2], &m_WindowedRect[3]);
+			}
+			// The desktop's mode, or the screen's fastest one of the size the game chose
+			GLFWvidmode mode = *glfwGetVideoMode(monitor);
+			if (state.SizeChosen && (mode.width != state.Width || mode.height != state.Height)) {
+				int count = 0, best = -1;
+				const GLFWvidmode* modes = glfwGetVideoModes(monitor, &count);
+				for (int i = 0; i < count; i++)
+					if (modes[i].width == state.Width && modes[i].height == state.Height && (best < 0 || modes[i].refreshRate >= modes[best].refreshRate)) best = i;
+				if (best >= 0) mode = modes[best];
+				else LNX_LOG_WARN("Window: the screen has no {0}x{1} mode, full screen at {2}x{3}", state.Width, state.Height, mode.width, mode.height);
+			}
+			glfwSetWindowMonitor(window, monitor, 0, 0, mode.width, mode.height, mode.refreshRate);
+			m_Fullscreen = true;
+			LNX_LOG_INFO("Window: full screen, {0}x{1} at {2} Hz", mode.width, mode.height, mode.refreshRate);
+			return;
 		}
-		else glfwSetWindowMonitor(window, nullptr, m_WindowedRect[0], m_WindowedRect[1], m_WindowedRect[2], m_WindowedRect[3], 0);
-		m_Fullscreen = !m_Fullscreen;
+
+		int rect[4] = { m_WindowedRect[0], m_WindowedRect[1], m_WindowedRect[2], m_WindowedRect[3] };
+		const bool sameSize = m_WindowedSize[0] == state.Width && m_WindowedSize[1] == state.Height;
+		if (!m_Fullscreen || !sameSize) {
+			// As much of the size as fits on the screen, centered
+			int x = 0, y = 0, areaWidth = 0, areaHeight = 0;
+			if (monitor) glfwGetMonitorWorkarea(monitor, &x, &y, &areaWidth, &areaHeight);
+			const auto [width, height] = GameWindow::FitSize(state.Width, state.Height, areaWidth, areaHeight);
+			rect[0] = x + std::max(0, (areaWidth - width) / 2);
+			rect[1] = y + std::max(0, (areaHeight - height) / 2);
+			rect[2] = width;
+			rect[3] = height;
+			m_WindowedSize[0] = state.Width;
+			m_WindowedSize[1] = state.Height;
+		}
+		if (m_Fullscreen) glfwSetWindowMonitor(window, nullptr, rect[0], rect[1], rect[2], rect[3], 0);
+		else {
+			if (monitor) glfwSetWindowPos(window, rect[0], rect[1]);
+			glfwSetWindowSize(window, rect[2], rect[3]);
+		}
+		m_Fullscreen = false;
+		LNX_LOG_INFO("Window: {0}x{1}", rect[2], rect[3]);
 	}
 
-	// The profile's frame rate limit: the frame waits until its time has passed (a high resolution
+	// The frame rate limit of the profile, or the game's own (Window.FrameRateLimit): the frame waits
+	// until its time has passed (a high resolution
 	// timer for most of it, then a short spin for the last half millisecond)
 	void RuntimeLayer::LimitFrameRate() {
-		const int limit = m_Boot.Profile.FrameRateLimit;
+		const int limit = GameWindow::Current().FrameRateLimit;
 		const auto now = std::chrono::steady_clock::now();
 		if (limit <= 0 || m_FrameStart.time_since_epoch().count() == 0) { m_FrameStart = now; return; }
 		const auto period = std::chrono::duration_cast<std::chrono::steady_clock::duration>(std::chrono::duration<double>(1.0 / limit));

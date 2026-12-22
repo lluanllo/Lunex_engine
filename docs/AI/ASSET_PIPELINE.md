@@ -67,6 +67,7 @@ Exported games rewrite absolute paths (see [Export](#export)).
 | `.lunav` | baked navmesh (binary) | `Lunex/src/Navigation/NavMesh.h` | Bake in the navmesh inspector | none | `NavMeshVolumeComponent::Baked`; made at start when empty |
 | `.cpp` | script | `Lunex/src/Scripting/ScriptBuild.h` | Create > Script | the system's editor | `ScriptComponent` |
 | `.lusave` | save game (YAML) in `%APPDATA%/Lunex/Saves/<project>` | `Lunex/src/Scene/SaveGame.h` | `save` in scripts | none | slot name |
+| `Options.yaml` | the player's saved options, in the same folder | `Lunex/src/Scripting/Runtime/GameOptionsFile.h` | `settings.Save` in scripts | none | none; read when the game starts |
 
 `.lutex` and `.lufont` are only names in `Lunex/src/Assets/Core/Asset.h`; `.luskel` and `.luparticle` only in the content browser (`Lunex-Editor/src/Panels/ContentBrowser/AssetFileTypes.cpp`). Nothing reads or writes them. Textures and fonts are used as their source files. The interface has **no asset file**: it is entities with `UICanvasComponent` and `UIElementComponent` in scenes and prefabs.
 

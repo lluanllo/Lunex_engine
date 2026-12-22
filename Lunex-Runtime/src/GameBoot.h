@@ -19,6 +19,8 @@
  *   --scene <scene>             (dev) start in another scene (relative to the assets)
  *   --pathtracer / --rasterizer (dev) the engine that draws, instead of the project's
  *   --fullscreen / --windowed   start in full screen or in a window (F11 switches)
+ *   --default-options           without the options the player saved (GameOptions.h): when a saved
+ *                               resolution does not work on this screen
  *   --opengl / --vulkan         the graphics API, instead of the profile's
  *   --frame-generation / --no-frame-generation   DLSS Frame Generation, instead of the project's
  *   --debug-draw                (dev) shows what scripts and blueprints draw to debug
@@ -57,6 +59,9 @@ namespace Lunex {
 		std::string StartScene;           // empty: the project's
 		std::string RenderEngine;         // empty: the project's
 		bool Fullscreen = false;
+		bool ForceWindowMode = false;     // --fullscreen / --windowed: over the player's saved option
+		bool ForceRenderEngine = false;   // --pathtracer / --rasterizer: the same
+		bool DefaultOptions = false;      // --default-options
 		bool DebugDraw = false;           // the lines and texts of scripts (draw) and blueprints
 		uint32_t QuitAfterFrames = 0;     // 0: runs until the game quits
 		std::filesystem::path Screenshot;

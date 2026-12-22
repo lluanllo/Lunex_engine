@@ -14,7 +14,6 @@ Checked against commit `aea176a` (2026-12-22). Read from the source; most steps 
 | **No unsaved-changes prompt** | New Scene, Open Scene, double-clicking a scene, New or Open Project and Exit discard the scene without asking. Scenes are not autosaved and the menu bar shows no "unsaved" mark |
 | **Delete in the Content Browser** | Files and whole folders are removed from disk at once: no confirmation, no recycle bin, no undo |
 | **Save Project As** | Writes the project file and creates empty folders and a sample scene at the new place. **Assets are not copied**, and the Content Browser and the open scene still point to the old folder. To copy a project, copy its folder |
-| **Ragdoll on a character with an Animator** | The saved scene crashes when it is opened: see [Known limitations](KNOWN_LIMITATIONS.md) |
 
 ## Step by step
 

@@ -241,7 +241,19 @@ bool Despawn(void* entity);  bool LoadScene(const std::string& scene);
 ### World and settings
 
 - `world` (restored when the game stops): `GetFog`, `SetFog(WorldAPI::Fog)`, `SetFogEnabled`, `SetFogDensity`, `SetFogColor`, `Get/SetSkyStrength`, `Get/SetSkyRotation`, `Get/SetSkyColor`.
-- `settings`, any option by path such as "Physics.Gravity" or "PostProcessPreferences.Exposure": `Has`, `GetFloat`, `GetInt`, `GetBool`, `GetVec3`, `GetText`, `SetFloat`, `SetInt`, `SetBool`, `SetVec3`, `SetText`; `SetRenderEngine`, `GetRenderEngine`, `UsePathTracer`, `UseRasterizer`, `IsPathTracing`; `SetFrameGeneration`, `IsFrameGenerationAvailable`, `IsFrameGenerationOn`, `GetPresentedFps`; `GetBuildConfiguration`, `GetBuildProfile`, `GetPlatform`, `IsShipping`, `IsEditor`.
+- `settings` (restored when the scene ends, see below), any option by path such as "Physics.Gravity" or "PostProcessPreferences.Exposure": `Has`, `GetFloat`, `GetInt`, `GetBool`, `GetVec3`, `GetText`, `SetFloat`, `SetInt`, `SetBool`, `SetVec3`, `SetText`; `SetRenderEngine`, `GetRenderEngine`, `UsePathTracer`, `UseRasterizer`, `IsPathTracing`; `SetFrameGeneration`, `IsFrameGenerationAvailable`, `IsFrameGenerationOn`, `GetPresentedFps`; `GetBuildConfiguration`, `GetBuildProfile`, `GetPlatform`, `IsShipping`, `IsEditor`.
+- The window, through `settings`: `SetFullscreen`, `IsFullscreen`, `SetResolution(width, height)`, `GetResolution`, `GetDesktopResolution`, `GetResolutions`, `SetVSync`, `GetVSync`, `SetFrameRateLimit(fps)` (0: none), `GetFrameRateLimit`, `CanChangeWindow`. The same as paths: "Window.Mode", "Window.Width", "Window.Height", "Window.VSync", "Window.FrameRateLimit" (`Lunex/src/Scripting/Runtime/GameWindow.h`). In the editor the values are kept but no window changes.
+- The player's options, through `settings`: `Save(path)` or `Save({ paths })` keeps the value an option has now for the next runs, `Reset(path)` and `ResetAll()` go back to what the game came with. Any option that can be set works, and so does "User.<name>", a value of the game's own such as "User.MouseSensitivity" (`Lunex/src/Scripting/Runtime/GameOptions.h`).
+
+How long a change lasts:
+
+| What | Without `Save` | After `Save` |
+|---|---|---|
+| Project settings, render engine | until the scene ends | next runs too |
+| "Window." options | until the game closes | next runs too |
+| "User." values | until the game closes | next runs too |
+
+Blueprints: Set Setting, Set Setting Text, Get Setting, Save Setting, Reset Setting. In the editor, saved options also apply in Play, on top of the project's settings, and go back at Stop.
 
 ## How scripts are built
 

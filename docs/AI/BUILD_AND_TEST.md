@@ -82,7 +82,7 @@ CI does **not** build the engine, the editor or the runtime on Windows, and does
 bin\Release-windows-x86_64\Lunex-Tests\Lunex-Tests.exe [filter...] [--list]
 ```
 
-**[run]** 2026-12-22: 8 suites, 0 failed (AnimGraphExtras, AnimProcedural, DualQuaternion, Interface, Metarigs, Network, Nla, SkinWeights). The exit code is the number of failed suites. A filter runs the suites whose name contains it.
+**[run]** 2026-12-22: 10 suites, 0 failed (AnimGraphExtras, AnimProcedural, DualQuaternion, GameOptions, Interface, Metarigs, Network, Nla, SkinWeights, Transform). The exit code is the number of failed suites. A filter runs the suites whose name contains it.
 
 Add a suite: a new file in `Lunex-Tests/src/suites` with a function `int Run()` and a static `LunexTests::Registrar` (`Lunex-Tests/src/Suite.h`), plus the engine files it tests in the `Lunex-Tests` project of `premake5.lua`. The project does not link the engine: `Lunex-Tests/stub` stands in for `stpch.h`, `Core/Core.h` and `Log/Log.h`, so only code without a GPU, a window or a scene can be tested this way.
 
@@ -132,7 +132,7 @@ The engine reads its shaders and fonts relative to the working folder: **start t
 
 - Editor: `Lunex-Editor.exe [project.lunex] [--vulkan|--opengl]`. With a project it skips the launcher.
 - Graphics API at start: the command line first, then the saved preference (`RHI::ResolveStartupAPI`).
-- Runtime from a project folder: `Lunex-Runtime.exe --project <project.lunex> [--profile <name>] [--scene Scenes/X.lunex] [--frames n --screenshot out.png]`. It compiles out-of-date scripts and plugins.
+- Runtime from a project folder: `Lunex-Runtime.exe --project <project.lunex> [--profile <name>] [--scene Scenes/X.lunex] [--frames n --screenshot out.png]`. It compiles out-of-date scripts and plugins. The options a player saved apply here too: add `--default-options` for a run that must not depend on them. `--fullscreen` and `--windowed` win over a saved window mode.
 - Every option of the runtime is listed in the header comment of `Lunex-Runtime/src/GameBoot.h`. Shipping builds ignore the ones marked `(dev)`.
 - Master server: `Lunex-MasterServer [--port n] [--bind address] [--timeout seconds] [--quiet]`.
 

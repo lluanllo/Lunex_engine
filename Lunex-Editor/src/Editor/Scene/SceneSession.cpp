@@ -9,6 +9,9 @@
 #include "Scene/Components.h"
 #include "Scene/Systems/UISystem.h"
 #include "Scripting/ScriptingEngine.h"
+#include "Scripting/Runtime/GameOptions.h"
+#include "Scripting/Runtime/GameSettings.h"
+#include "Scripting/Runtime/GameWindow.h"
 #include "Project/Project.h"
 #include "Utils/PlatformUtils.h"
 
@@ -82,6 +85,21 @@ namespace Lunex {
 	// Runtime
 	// ------------------------------------------------------------------------
 
+	// The window a game of this project would start with (here none changes), and the options its
+	// player saved: on top of the project's settings until the game stops
+	static void BeginGameOptions() {
+		GameWindow::State window;
+		if (Project::GetActive()) {
+			const ProjectConfig& config = Project::GetActive()->GetConfig();
+			if (config.Width && config.Height) { window.Width = static_cast<int>(config.Width); window.Height = static_cast<int>(config.Height); }
+			window.VSync = config.VSync;
+		}
+		GameWindow::Begin(window, GameWindow::QueryScreen(), false);
+		GameSettings::AcceptAll();
+		GameOptions::Begin();
+		GameOptions::Apply();
+	}
+
 	void SceneSession::Play() {
 		if (BeforeUse) BeforeUse();
 		if (m_Mode == SceneMode::Simulate) Stop();
@@ -96,6 +114,7 @@ namespace Lunex {
 		SaveGame::SetCurrentScene(current);
 		SaveGame::ClearValues();
 		UISystem::Reset();
+		BeginGameOptions();
 
 		const auto started = std::chrono::steady_clock::now();
 		Ref<Scene> running = Scene::Copy(m_Edited);
@@ -224,6 +243,7 @@ namespace Lunex {
 		m_Active->OnRuntimeStop();
 		next->OnViewportResize(m_ViewportWidth, m_ViewportHeight);
 		if (!loadedSlot.empty()) SaveGame::Restore(*next, loadedSlot);
+		GameOptions::Apply();   // went back with the last scene
 		next->OnRuntimeStart();
 		if (!loadedSlot.empty()) SaveGame::RestoreVelocities(*next, loadedSlot);
 		SetActive(next);

@@ -1,5 +1,7 @@
 #include "stpch.h"
 #include "GameSettings.h"
+#include "GameOptions.h"
+#include "GameWindow.h"
 #include "Renderer/Pipeline/RenderPipeline.h"
 #include "RHI/Vulkan/Streamline/FrameGeneration.h"
 #include "Project/Export/BuildProfile.h"
@@ -41,6 +43,8 @@ namespace Lunex::GameSettings {
 
 	bool Get(const std::string& path, SettingValue& out) {
 		if (path == kRenderEngine) { out = RenderEngineValue(); return true; }
+		if (GameWindow::Owns(path)) return GameWindow::Get(path, out);
+		if (GameOptions::OwnsUser(path)) return GameOptions::GetUser(path, out);
 		// DLSS Frame Generation: can this game use it here, and the frames it shows per second
 		if (path == "Render.FrameGenerationAvailable" || path == "Render.PresentedFps") {
 			out = {};
@@ -66,7 +70,19 @@ namespace Lunex::GameSettings {
 		return SettingsAccess::Get(path, out);
 	}
 
+	bool CanSet(const std::string& path) {
+		SettingValue value;
+		return path == kRenderEngine || GameWindow::CanSet(path) || GameOptions::OwnsUser(path) || SettingsAccess::Get(path, value);
+	}
+
 	bool Set(const std::string& path, const SettingValue& value) {
+		if (GameOptions::OwnsUser(path)) return GameOptions::SetUser(path, value);
+		if (GameWindow::Owns(path)) {
+			SettingValue before;
+			if (!GameWindow::Get(path, before) || !GameWindow::Set(path, value)) return false;
+			Originals().try_emplace(path, before);
+			return true;
+		}
 		if (path == kRenderEngine) {
 			const SettingValue before = RenderEngineValue();
 			if (!SetRenderEngine(value)) return false;
@@ -80,11 +96,27 @@ namespace Lunex::GameSettings {
 	}
 
 	void Undo() {
-		for (const auto& [path, value] : Originals()) {
+		for (auto it = Originals().begin(); it != Originals().end();) {
+			const auto& [path, value] = *it;
+			// The window is no part of the project: a new scene does not resize it
+			if (GameWindow::Owns(path)) { ++it; continue; }
 			if (path == kRenderEngine) SetRenderEngine(value);
 			else SettingsAccess::Set(path, value);
+			it = Originals().erase(it);
 		}
-		Originals().clear();
 	}
+
+	bool GetOriginal(const std::string& path, SettingValue& out) {
+		const auto found = Originals().find(path);
+		if (found == Originals().end()) return false;
+		out = found->second;
+		return true;
+	}
+
+	void Accept(const std::string& path) {
+		if (GameBuild::IsGame()) Originals().erase(path);
+	}
+
+	void AcceptAll() { Originals().clear(); }
 
 }
