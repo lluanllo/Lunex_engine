@@ -72,11 +72,7 @@ namespace Lunex {
 	void ScriptSystem::OnSceneEvent(const SceneSystemEvent& event) {
 		switch (event.Type) {
 			case SceneEventType::EntityDestroyed: {
-				// Cleanup script instances for destroyed entity
-				const auto* data = event.GetData<EntityEventData>();
-				if (data) {
-					// Could notify scripting engine here
-				}
+				if (const auto* data = event.GetData<EntityEventData>()) m_ScriptingEngine->OnEntityDestroyed(data->EntityHandle);
 				break;
 			}
 			default:

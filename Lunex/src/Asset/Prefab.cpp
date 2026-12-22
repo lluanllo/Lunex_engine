@@ -101,6 +101,7 @@ namespace Lunex {
 		
 		// Load metadata
 		auto prefabNode = data["Prefab"];
+		prefab->m_PositionOnlyChildren = data["Version"].as<uint32_t>(0) < 3;
 		if (prefabNode["Name"]) {
 			prefab->SetName(prefabNode["Name"].as<std::string>());
 			prefab->m_Metadata.Name = prefab->GetName();
@@ -192,6 +193,8 @@ namespace Lunex {
 	bool Prefab::SaveToFile(const std::filesystem::path& path) {
 		YAML::Emitter out;
 		out << YAML::BeginMap;
+		// (the entities are kept as they were read, so an old prefab stays an old one)
+		if (!m_PositionOnlyChildren) out << YAML::Key << "Version" << YAML::Value << SCENE_FORMAT_VERSION;
 		
 		// Prefab metadata
 		out << YAML::Key << "Prefab" << YAML::Value << YAML::BeginMap;
@@ -326,6 +329,12 @@ namespace Lunex {
 			}
 		}
 		
+		if (m_PositionOnlyChildren) {
+			std::vector<Entity> created;
+			for (const auto& [id, entity] : idMapping) created.push_back(entity);
+			SceneSerializer::ConvertPositionOnlyChildren(*scene, created);
+		}
+
 		// Find and return root entity
 		Entity rootEntity;
 		if (idMapping.find(m_RootEntityID) != idMapping.end()) {
@@ -506,7 +515,7 @@ namespace Lunex {
 				// Texture path
 				std::getline(iss, token, ';');
 				if (!token.empty()) {
-					src.Texture = Texture2D::Create(token);
+					src.Texture = Texture2D::Create(Project::ResolveAssetPath(token).string());
 				}
 				
 				// Tiling factor

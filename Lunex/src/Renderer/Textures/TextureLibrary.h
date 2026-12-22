@@ -25,7 +25,7 @@
 
 namespace Lunex::TextureLibrary {
 
-	// The texture of a file; a texture that is not loaded when the file is missing or unreadable
+	// The texture of a file (relative paths are of the project's Assets); a texture that is not loaded when the file is missing or unreadable
 	Ref<Texture2D> Load(const std::string& path, bool color = false);
 
 	// Same as Load for each path, with the files prepared in parallel. Results follow `paths`

@@ -179,7 +179,7 @@ namespace Lunex {
 
 	void PhysicsSystem3D::CreateBodyFor(entt::entity e) {
 		{
-			auto& transform = m_Context->Registry->get<TransformComponent>(e);
+			const TransformComponent transform = m_Context->OwningScene->GetWorldPose({ e, m_Context->OwningScene });
 			auto& rb3d = m_Context->Registry->get<Rigidbody3DComponent>(e);
 			
 			// Create collider
@@ -306,9 +306,8 @@ namespace Lunex {
 			BodyOwner::Set(*body->GetRigidBody(), e);
 			
 			rb3d.RuntimeBody = body;
-			rb3d.LastSyncedTranslation = transform.Translation;
-			rb3d.LastSyncedRotation = transform.Rotation;
-}
+			RememberPose(e, rb3d);
+		}
 	}
 
 	// ========================================================================
@@ -341,7 +340,7 @@ namespace Lunex {
 			btRigidBody* b = joint.ConnectedEntity ? static_cast<btRigidBody*>(BodyOf(joint.ConnectedEntity)) : &btTypedConstraint::getFixedBody();
 			if (!a || !b || a == b) continue;   // needs a Rigidbody 3D on both sides
 
-			const glm::vec3 scale = view.get<TransformComponent>(e).Scale;
+			const glm::vec3 scale = m_Context->OwningScene->GetWorldPose({ e, m_Context->OwningScene }).Scale;
 			const btVector3 pivotA(joint.Anchor.x * scale.x, joint.Anchor.y * scale.y, joint.Anchor.z * scale.z);
 			const btTransform xfA = a->getWorldTransform(), xfB = b->getWorldTransform();
 			const btVector3 anchor = xfA * pivotA;
@@ -427,7 +426,7 @@ namespace Lunex {
 			btRigidBody* a = RawBody(registry, e);
 			btRigidBody* b = joint.ConnectedEntity ? static_cast<btRigidBody*>(BodyOf(joint.ConnectedEntity)) : nullptr;
 			if (!a || (joint.ConnectedEntity && !b)) continue;
-			const glm::vec3 scale = registry.get<TransformComponent>(e).Scale;
+			const glm::vec3 scale = m_Context->OwningScene->GetWorldPose({ e, m_Context->OwningScene }).Scale;
 			const btVector3 pa = a->getWorldTransform() * btVector3(joint.Anchor.x * scale.x, joint.Anchor.y * scale.y, joint.Anchor.z * scale.z);
 			const btVector3 local(joint.RuntimeAnchorB.x, joint.RuntimeAnchorB.y, joint.RuntimeAnchorB.z);
 			const btVector3 pb = b ? b->getWorldTransform() * local : local;
@@ -493,8 +492,26 @@ namespace Lunex {
 		if (m_Initialized) DestroyJoint(registry.get<JointComponent>(e));
 	}
 
-	static bool Vec3Changed(const glm::vec3& a, const glm::vec3& b) {
-		const float eps = 1e-5f;
+	// What tells that something moved the entity since the last step. A static or kinematic body goes where its
+	// parent takes it, so its place in the world counts; a dynamic one is moved by the physics, whatever its
+	// parent does, until somebody changes its own transform
+	TransformComponent PhysicsSystem3D::TrackedPose(entt::entity e, const Rigidbody3DComponent& rb3d) const {
+		if (rb3d.Type == Rigidbody3DComponent::BodyType::Dynamic) return m_Context->Registry->get<TransformComponent>(e);
+		return m_Context->OwningScene->GetWorldPose({ e, m_Context->OwningScene });
+	}
+
+	void PhysicsSystem3D::RememberPose(entt::entity e, Rigidbody3DComponent& rb3d) const {
+		const TransformComponent pose = TrackedPose(e, rb3d);
+		rb3d.LastSyncedTranslation = pose.Translation;
+		rb3d.LastSyncedRotation = pose.Rotation;
+	}
+
+	bool PhysicsSystem3D::HasParent(entt::entity e) const {
+		const auto* relation = m_Context->Registry->try_get<RelationshipComponent>(e);
+		return relation && relation->HasParent();
+	}
+
+	static bool Vec3Changed(const glm::vec3& a, const glm::vec3& b, float eps = 1e-5f) {
 		return std::abs(a.x - b.x) > eps || std::abs(a.y - b.y) > eps || std::abs(a.z - b.z) > eps;
 	}
 
@@ -503,22 +520,24 @@ namespace Lunex {
 
 		auto view = m_Context->Registry->view<TransformComponent, Rigidbody3DComponent>();
 		for (auto e : view) {
-			auto& transform = view.get<TransformComponent>(e);
 			auto& rb3d = view.get<Rigidbody3DComponent>(e);
 			if (!rb3d.RuntimeBody) continue;
 
-			if (!Vec3Changed(transform.Translation, rb3d.LastSyncedTranslation) &&
-				!Vec3Changed(transform.Rotation, rb3d.LastSyncedRotation)) {
+			const TransformComponent tracked = TrackedPose(e, rb3d);
+			const float eps = HasParent(e) ? 1e-4f : 1e-5f;   // (worked out through the parent: less exact)
+			if (!Vec3Changed(tracked.Translation, rb3d.LastSyncedTranslation, eps) &&
+				!Vec3Changed(tracked.Rotation, rb3d.LastSyncedRotation, eps)) {
 				continue;
 			}
+			const TransformComponent transform = m_Context->OwningScene->GetWorldPose({ e, m_Context->OwningScene });
 
 			// Kinematic: this becomes the target pose (Bullet derives velocity for contacts).
 			// Dynamic/static: teleport, velocities are kept so scripted pushes still feel right.
 			auto* body = static_cast<RigidBodyComponent*>(rb3d.RuntimeBody);
 			body->SetTransform(transform.Translation, glm::quat(transform.Rotation));
 
-			rb3d.LastSyncedTranslation = transform.Translation;
-			rb3d.LastSyncedRotation = transform.Rotation;
+			rb3d.LastSyncedTranslation = tracked.Translation;
+			rb3d.LastSyncedRotation = tracked.Rotation;
 		}
 	}
 
@@ -526,9 +545,8 @@ namespace Lunex {
 		if (!m_Context || !m_Context->Registry) return;
 		
 		auto view = m_Context->Registry->view<TransformComponent, Rigidbody3DComponent>();
-		std::vector<entt::entity> entities(view.begin(), view.end());
-		
-		if (entities.empty()) return;
+		std::vector<entt::entity> entities, children;
+		for (auto e : view) (HasParent(e) ? children : entities).push_back(e);
 		
 		// Parallel sync
 		auto counter = JobSystem::Get().ParallelFor(
@@ -561,6 +579,31 @@ namespace Lunex {
 		);
 		
 		JobSystem::Get().Wait(counter);
+		SyncChildrenFromPhysics(children);
+	}
+
+	// Their transform is relative to a parent that may be a body too: after it, parents first
+	void PhysicsSystem3D::SyncChildrenFromPhysics(const std::vector<entt::entity>& children) {
+		if (children.empty()) return;
+		Scene& scene = *m_Context->OwningScene;
+		std::vector<std::pair<int, entt::entity>> ordered;
+		for (entt::entity e : children) {
+			int depth = 0;
+			for (Entity parent = scene.GetParent({ e, &scene }); parent; parent = scene.GetParent(parent)) depth++;
+			ordered.emplace_back(depth, e);
+		}
+		std::stable_sort(ordered.begin(), ordered.end(), [](const auto& a, const auto& b) { return a.first < b.first; });
+
+		for (const auto& [depth, e] : ordered) {
+			auto& rb3d = m_Context->Registry->get<Rigidbody3DComponent>(e);
+			if (!rb3d.RuntimeBody || rb3d.Type == Rigidbody3DComponent::BodyType::Static) continue;
+			auto* body = static_cast<RigidBodyComponent*>(rb3d.RuntimeBody);
+			// A kinematic body is where its entity put it: nothing to bring back (unless it has a velocity of its own)
+			if (rb3d.Type == Rigidbody3DComponent::BodyType::Kinematic && !Vec3Changed(body->GetPosition(), rb3d.LastSyncedTranslation, 1e-4f)
+				&& std::abs(glm::dot(body->GetRotation(), glm::quat(rb3d.LastSyncedRotation))) > 1.0f - 1e-6f) continue;
+			scene.SetWorldPose({ e, &scene }, body->GetPosition(), body->GetRotation());
+			RememberPose(e, rb3d);
+		}
 	}
 
 	void PhysicsSystem3D::ClampVelocities() {

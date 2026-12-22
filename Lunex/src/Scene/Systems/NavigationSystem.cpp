@@ -62,11 +62,6 @@ namespace Lunex {
 			return rb.Type == Rigidbody3DComponent::BodyType::Dynamic ? static_cast<RigidBodyComponent*>(rb.RuntimeBody) : nullptr;
 		}
 
-		void SetWorldPosition(Scene& scene, Entity e, const glm::vec3& p) {
-			glm::vec3 local = p;
-			if (Entity parent = scene.GetParent(e)) local = glm::vec3(glm::inverse(scene.GetWorldTransform(parent)) * glm::vec4(p, 1.0f));
-			e.GetComponent<TransformComponent>().Translation = local;
-		}
 	}
 
 	NavigationSystem::NavigationSystem() = default;
@@ -379,7 +374,7 @@ namespace Lunex {
 			const bool driving = a.HasTarget || onLink || glm::length(flatVelocity) > 0.05f;
 			if (driving || a.WasDriving) {
 				if (onLink || (!character && !body)) {
-					if (driving) SetWorldPosition(scene, e, nav + glm::vec3(0.0f, a.BaseOffset + lift, 0.0f));
+					if (driving) scene.SetWorldPosition(e, nav + glm::vec3(0.0f, a.BaseOffset + lift, 0.0f));
 					if (character) character->MoveInput = glm::vec3(0.0f);
 				}
 				else if (character) character->MoveInput = driving ? flatVelocity : glm::vec3(0.0f);
@@ -433,7 +428,7 @@ namespace Lunex {
 		if (!m_Running || !entity) return;
 		Scene& scene = *m_Context->OwningScene;
 		Unregister(entity);
-		SetWorldPosition(scene, entity, position);
+		scene.SetWorldPosition(entity, position);
 		if (entity.HasComponent<NavAgentComponent>() && Prepare()) Register(entity);
 	}
 

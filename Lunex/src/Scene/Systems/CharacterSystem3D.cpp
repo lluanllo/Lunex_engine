@@ -152,7 +152,7 @@ namespace Lunex {
 
 	void CharacterSystem3D::Create(entt::entity e) {
 		auto& c = m_Context->Registry->get<CharacterController3DComponent>(e);
-		const auto& t = m_Context->Registry->get<TransformComponent>(e);
+		const TransformComponent t = m_Context->OwningScene->GetWorldPose({ e, m_Context->OwningScene });
 		const float radius = std::max(c.Radius, 0.05f), skin = std::clamp(c.SkinWidth, 0.005f, radius * 0.5f);
 		const float straight = std::max(c.Height - 2.0f * radius, 0.01f);
 		auto* r = new Capsule();
@@ -327,23 +327,24 @@ namespace Lunex {
 				if (rb.Type != Rigidbody3DComponent::BodyType::Kinematic || !rb.RuntimeBody) continue;
 				btRigidBody* body = static_cast<RigidBodyComponent*>(rb.RuntimeBody)->GetRigidBody();
 				moved.push_back({ body, body->getWorldTransform() });
-				body->setWorldTransform(PoseOf(registry.get<TransformComponent>(k)));
+				body->setWorldTransform(PoseOf(m_Context->OwningScene->GetWorldPose({ k, m_Context->OwningScene })));
 				World()->updateSingleAabb(body);
 			}
 		for (auto e : registry.view<TransformComponent, CharacterController3DComponent>()) {
 			auto& c = registry.get<CharacterController3DComponent>(e);
-			auto& t = registry.get<TransformComponent>(e);
 			if (!c.RuntimeController) Create(e);
+			Entity entity{ e, m_Context->OwningScene };
+			glm::vec3 at = m_Context->OwningScene->GetWorldPose(entity).Translation;   // the capsule lives in the world
 			// Another player's character: where the network puts it
 			if (c.NetworkDriven) {
 				c.Velocity = c.GroundVelocity = glm::vec3(0.0f);
 				c.MoveInput = glm::vec3(0.0f);
 				c.JumpRequest = 0.0f;
-				c.LastSynced = t.Translation;
+				c.LastSynced = at;
 				continue;
 			}
 			// Moved by a script (a teleport): nothing is pushed on the way
-			if (glm::length(t.Translation - c.LastSynced) > 1e-4f) {
+			if (glm::length(at - c.LastSynced) > 1e-4f) {
 				c.Velocity = c.GroundVelocity = glm::vec3(0.0f);
 				c.IsGrounded = false;
 				c.GroundObject = nullptr;
@@ -354,19 +355,20 @@ namespace Lunex {
 				if (c.IsGrounded && c.GroundObject && InWorld(static_cast<const btCollisionObject*>(c.GroundObject))) {
 					const glm::vec3 now = Glm(static_cast<const btCollisionObject*>(c.GroundObject)->getWorldTransform() * Bt(c.GroundLocal));
 					const glm::vec3 d = now - c.GroundPoint;
-					if (glm::dot(d, d) < 4.0f) { t.Translation += d; c.StandHeight += d.y; c.GroundVelocity = d / dt; }
+					if (glm::dot(d, d) < 4.0f) { at += d; c.StandHeight += d.y; c.GroundVelocity = d / dt; }
 				}
 			}
 			if (dt > 0.0f) {
 				// The same movement at any frame rate
 				float left = std::min(dt, 0.1f);
-				glm::vec3 p = t.Translation;
+				glm::vec3 p = at;
 				while (left > 1e-6f) {
 					const float step = std::min(left, 1.0f / 60.0f);
 					Step(c, p, step);
 					left -= step;
 				}
-				t.Translation = p;
+				at = p;
+				m_Context->OwningScene->SetWorldPosition(entity, at);
 				if (c.IsGrounded && c.GroundObject) {
 					c.GroundPoint = p;
 					c.GroundLocal = Glm(static_cast<const btCollisionObject*>(c.GroundObject)->getWorldTransform().inverse() * Bt(p));
@@ -374,7 +376,7 @@ namespace Lunex {
 				c.JumpRequest = 0.0f;
 				c.MoveInput = glm::vec3(0.0f);   // asked for again every frame
 			}
-			c.LastSynced = t.Translation;
+			c.LastSynced = at;
 		}
 		for (const Moved& k : moved) {
 			k.Body->setWorldTransform(k.Before);

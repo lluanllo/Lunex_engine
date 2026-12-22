@@ -883,7 +883,8 @@ project "Lunex-Tests"
         "Lunex/src/Animation/Graph/AnimGraph.cpp", "Lunex/src/Animation/Graph/AnimNodes.cpp", "Lunex/src/Animation/Graph/AnimGraphInstance.cpp",
         "Lunex/src/Graph/NodeGraph.cpp",
         "Lunex/src/Resources/Animation/Animation.cpp",
-        "Lunex/src/Network/NetTransport.cpp"
+        "Lunex/src/Network/NetTransport.cpp",
+        "Lunex/src/Math/Math.cpp"
     }
 
     -- The stub first: its stpch.h, Core/Core.h and Log/Log.h stand in for the engine's

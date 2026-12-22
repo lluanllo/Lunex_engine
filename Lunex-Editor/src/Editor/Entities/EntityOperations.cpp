@@ -125,7 +125,7 @@ namespace Lunex {
 		group.AddComponent<GroupComponent>();
 		if (commonParent) {
 			m_Scene->SetParent(group, commonParent);
-			group.GetComponent<TransformComponent>().Translation = glm::vec3(0.0f);
+			group.GetComponent<TransformComponent>() = TransformComponent();
 		}
 		for (Entity e : roots) m_Scene->SetParent(e, group);   // keeps world transforms
 		m_Selection.Select(group);
@@ -167,7 +167,7 @@ namespace Lunex {
 		Entity child = m_Scene->CreateEntity(UniqueName(name));
 		if (parent) {
 			m_Scene->SetParent(child, parent);
-			child.GetComponent<TransformComponent>().Translation = glm::vec3(0.0f);
+			child.GetComponent<TransformComponent>() = TransformComponent();
 		}
 		m_Selection.Select(child);
 		return child;

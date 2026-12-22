@@ -80,7 +80,11 @@ namespace Lunex::TextureLibrary {
 		return Load(paths, std::vector<uint8_t>(paths.size(), color ? 1 : 0));
 	}
 
-	std::vector<Ref<Texture2D>> Load(const std::vector<std::string>& paths, const std::vector<uint8_t>& colors) {
+	std::vector<Ref<Texture2D>> Load(const std::vector<std::string>& stored, const std::vector<uint8_t>& colors) {
+		std::vector<std::string> paths;
+		paths.reserve(stored.size());
+		for (const std::string& path : stored) paths.push_back(Project::ResolveAssetPath(path).string());
+
 		std::vector<Ref<Texture2D>> result(paths.size());
 		auto& loaded = Loaded();
 		auto isColor = [&](size_t i) { return i < colors.size() && colors[i] != 0; };

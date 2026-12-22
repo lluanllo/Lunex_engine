@@ -307,7 +307,8 @@ namespace Lunex {
 		UUID uuid = entity.GetUUID();
 		DispatchEvent(SceneSystemEvent::EntityDestroyed(entity, uuid));
 		
-		m_Registry.destroy(entity);
+		// The OnDestroy of a script may have destroyed it already
+		if (m_Registry.valid(entity)) m_Registry.destroy(entity);
 	}
 
 	void Scene::OnRuntimeStart() {
@@ -368,7 +369,7 @@ namespace Lunex {
 
 				if (camera.Primary) {
 					mainCamera = &camera.Camera;
-					cameraTransform = GetWorldTransform(Entity{ entity, this });   // (it may be the child of a character)
+					cameraTransform = GetCameraTransform(Entity{ entity, this });   // (it may be the child of a character)
 					break;
 				}
 			}
@@ -792,11 +793,7 @@ namespace Lunex {
 
 		UUID childUUID = child.GetComponent<IDComponent>().ID;
 
-		// Save child's world position before reparenting
-		glm::vec3 childWorldPos = glm::vec3(0.0f);
-		if (child.HasComponent<TransformComponent>()) {
-			childWorldPos = glm::vec3(GetWorldTransform(child)[3]);
-		}
+		const glm::mat4 childWorld = GetWorldTransform(child);
 
 		RemoveParent(child);
 
@@ -817,11 +814,8 @@ namespace Lunex {
 			auto& parentRel = parent.GetComponent<RelationshipComponent>();
 			parentRel.AddChild(childUUID);
 
-			// Adjust local position to maintain world position
-			if (child.HasComponent<TransformComponent>() && parent.HasComponent<TransformComponent>()) {
-				glm::vec3 parentWorldPos = glm::vec3(GetWorldTransform(parent)[3]);
-				child.GetComponent<TransformComponent>().Translation = childWorldPos - parentWorldPos;
-			}
+			// It stays where it was in the world
+			SetWorldTransform(child, childWorld);
 			
 			// Dispatch hierarchy event
 			DispatchEvent(SceneSystemEvent::ParentChanged(child, parent, childUUID, parentUUID));
@@ -837,11 +831,7 @@ namespace Lunex {
 		if (!childRel.HasParent())
 			return;
 
-		// Save world position before unparenting
-		glm::vec3 childWorldPos = glm::vec3(0.0f);
-		if (child.HasComponent<TransformComponent>()) {
-			childWorldPos = glm::vec3(GetWorldTransform(child)[3]);
-		}
+		const glm::mat4 childWorld = GetWorldTransform(child);
 
 		UUID childUUID = child.GetComponent<IDComponent>().ID;
 		UUID parentUUID = childRel.ParentID;
@@ -853,10 +843,8 @@ namespace Lunex {
 
 		childRel.ClearParent();
 
-		// Restore world position as local position (no parent now)
-		if (child.HasComponent<TransformComponent>()) {
-			child.GetComponent<TransformComponent>().Translation = childWorldPos;
-		}
+		// It stays where it was in the world
+		SetWorldTransform(child, childWorld);
 	}
 
 	Entity Scene::GetParent(Entity entity) {
@@ -913,29 +901,77 @@ namespace Lunex {
 		glm::mat4 localTransform = transform.GetTransform();
 		
 		Entity parent = GetParent(entity);
-		if (parent && parent.HasComponent<TransformComponent>()) {
-			// Only inherit parent's position, not rotation/scale
-			glm::vec3 parentWorldPos = glm::vec3(GetWorldTransform(parent)[3]);
-			
-			// Apply parent position offset
-			glm::mat4 parentOffset = glm::translate(glm::mat4(1.0f), parentWorldPos);
-			return parentOffset * localTransform;
-		}
+		if (parent && parent.HasComponent<TransformComponent>())
+			return GetWorldTransform(parent) * localTransform;
 		
 		return localTransform;
 	}
 
+	namespace {
+		// From the world into the space of an entity's parent. False: no parent, or one scaled to nothing
+		bool WorldToParent(Scene& scene, Entity entity, glm::mat4& out) {
+			Entity parent = scene.GetParent(entity);
+			if (!parent || !parent.HasComponent<TransformComponent>()) return false;
+			const glm::mat4 world = scene.GetWorldTransform(parent);
+			if (std::abs(glm::determinant(glm::mat3(world))) < 1e-12f) return false;
+			out = glm::inverse(world);
+			return true;
+		}
+	}
+
 	void Scene::SetWorldTransform(Entity entity, const glm::mat4& world) {
 		if (!entity || !entity.HasComponent<TransformComponent>()) return;
-		glm::vec3 translation, rotation, scale;
-		if (!Math::DecomposeTransform(world, translation, rotation, scale)) return;
-		// Children inherit the position of their parent only (see GetWorldTransform)
-		Entity parent = GetParent(entity);
-		if (parent && parent.HasComponent<TransformComponent>()) translation -= glm::vec3(GetWorldTransform(parent)[3]);
+		glm::mat4 toParent(1.0f);
+		const glm::mat4 local = WorldToParent(*this, entity, toParent) ? toParent * world : world;
 		auto& tc = entity.GetComponent<TransformComponent>();
+
+		// Only moved: its angles and scale stay exactly as they were written
+		const glm::mat4 current = tc.GetTransform();
+		bool turned = false;
+		for (int c = 0; c < 3; c++)
+			for (int r = 0; r < 3; r++) turned |= std::abs(local[c][r] - current[c][r]) > 1e-6f;
+		if (!turned) { tc.Translation = glm::vec3(local[3]); return; }
+
+		// A mirrored entity stays mirrored along the same axes
+		const glm::vec3 sign(tc.Scale.x < 0.0f ? -1.0f : 1.0f, tc.Scale.y < 0.0f ? -1.0f : 1.0f, tc.Scale.z < 0.0f ? -1.0f : 1.0f);
+		glm::vec3 translation, rotation, scale;
+		if (!Math::DecomposeTransform(glm::scale(local, sign), translation, rotation, scale)) return;
 		tc.Translation = translation;
 		tc.Rotation = rotation;
-		tc.Scale = scale;
+		tc.Scale = scale * sign;
+	}
+
+	TransformComponent Scene::GetWorldPose(Entity entity) {
+		if (!entity || !entity.HasComponent<TransformComponent>()) return {};
+		const TransformComponent& local = entity.GetComponent<TransformComponent>();
+		if (!GetParent(entity)) return local;
+		TransformComponent pose;
+		if (!Math::DecomposeTransform(GetWorldTransform(entity), pose.Translation, pose.Rotation, pose.Scale)) return local;
+		return pose;
+	}
+
+	void Scene::SetWorldPosition(Entity entity, const glm::vec3& position) {
+		if (!entity || !entity.HasComponent<TransformComponent>()) return;
+		glm::mat4 toParent(1.0f);
+		entity.GetComponent<TransformComponent>().Translation =
+			WorldToParent(*this, entity, toParent) ? glm::vec3(toParent * glm::vec4(position, 1.0f)) : position;
+	}
+
+	void Scene::SetWorldPose(Entity entity, const glm::vec3& position, const glm::quat& rotation) {
+		if (!entity || !entity.HasComponent<TransformComponent>()) return;
+		SetWorldPosition(entity, position);
+		Entity parent = GetParent(entity);
+		const glm::quat inherited = parent ? glm::quat(GetWorldPose(parent).Rotation) : glm::quat(1.0f, 0.0f, 0.0f, 0.0f);
+		entity.GetComponent<TransformComponent>().Rotation = glm::eulerAngles(glm::normalize(glm::inverse(inherited) * rotation));
+	}
+
+	glm::mat4 Scene::GetCameraTransform(Entity camera) {
+		glm::mat4 world = GetWorldTransform(camera);
+		for (int i = 0; i < 3; i++) {
+			const float length = glm::length(glm::vec3(world[i]));
+			world[i] = length > 1e-6f ? world[i] / length : glm::mat4(1.0f)[i];
+		}
+		return world;
 	}
 
 } // namespace Lunex

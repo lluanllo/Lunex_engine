@@ -15,6 +15,9 @@
 
 namespace Lunex {
 
+	struct TransformComponent;
+	struct Rigidbody3DComponent;
+
 	/**
 	 * @struct Physics3DSettings
 	 * @brief Configuration for 3D physics simulation
@@ -96,6 +99,10 @@ namespace Lunex {
 		void* BodyOf(uint64_t uuid) const;  // btRigidBody
 
 		void SyncTransformsFromPhysics();
+		void SyncChildrenFromPhysics(const std::vector<entt::entity>& children);
+		TransformComponent TrackedPose(entt::entity e, const Rigidbody3DComponent& rb3d) const;
+		void RememberPose(entt::entity e, Rigidbody3DComponent& rb3d) const;
+		bool HasParent(entt::entity e) const;
 		void PushTransformsToPhysics();
 void ClampVelocities();
 		void CleanupRuntimeBodies();

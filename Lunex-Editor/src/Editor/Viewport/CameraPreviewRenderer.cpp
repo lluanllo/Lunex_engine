@@ -41,7 +41,7 @@ namespace Lunex {
 			return;
 		}
 		const auto& lens = camera.GetComponent<CameraComponent>();
-		const glm::mat4 world = scene.GetWorldTransform(camera);
+		const glm::mat4 world = scene.GetCameraTransform(camera);
 		VulkanRenderView view;
 		view.ViewID = VulkanViewID;
 		view.Width = width;
@@ -59,7 +59,7 @@ namespace Lunex {
 
 	void CameraPreviewRenderer::RenderOpenGL(Scene& scene, Entity camera, const EditorCamera& editorCamera, uint32_t width, uint32_t height) {
 		auto& cameraComponent = camera.GetComponent<CameraComponent>();
-		const glm::mat4 world = scene.GetWorldTransform(camera);
+		const glm::mat4 world = scene.GetCameraTransform(camera);
 
 		int previousViewport[4] = {};
 		auto* cmdList = RHI::GetImmediateCommandList();

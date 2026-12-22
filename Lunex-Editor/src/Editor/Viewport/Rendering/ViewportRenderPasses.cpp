@@ -26,7 +26,7 @@ namespace Lunex::ViewportRenderPasses {
 			if (mode != SceneMode::Play) { renderSystem.RenderPostLighting(camera); return; }
 			Entity gameCamera = scene.GetPrimaryCameraEntity();
 			if (gameCamera)
-				renderSystem.RenderPostLightingRuntime(gameCamera.GetComponent<CameraComponent>().Camera, scene.GetWorldTransform(gameCamera));
+				renderSystem.RenderPostLightingRuntime(gameCamera.GetComponent<CameraComponent>().Camera, scene.GetCameraTransform(gameCamera));
 		}
 	}
 

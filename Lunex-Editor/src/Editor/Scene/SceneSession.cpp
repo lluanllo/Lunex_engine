@@ -56,18 +56,20 @@ namespace Lunex {
 
 	void SceneSession::Save() {
 		if (m_Path.empty()) SaveAs();
-		else Write(m_Active, m_Path);
+		else SaveTo(m_Path);
 	}
 
 	void SceneSession::SaveAs() {
 		const std::string path = FileDialogs::SaveFile(kSceneFilter);
 		if (path.empty()) return;
-		Write(m_Active, path);
+		SaveTo(path);
 		m_Path = path;
 	}
 
+	// Always the edited scene: the one that is playing is a copy, with whatever the game did to it
 	void SceneSession::SaveTo(const std::filesystem::path& path) const {
 		Write(m_Edited, path);
+		if (!IsEditing()) LNX_LOG_INFO("Saved the edited scene, without what changed while playing");
 	}
 
 	void SceneSession::Write(const Ref<Scene>& scene, const std::filesystem::path& path) const {

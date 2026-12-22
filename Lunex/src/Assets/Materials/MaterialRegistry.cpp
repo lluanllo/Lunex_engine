@@ -1,6 +1,7 @@
 #include "stpch.h"
 #include "MaterialRegistry.h"
 #include "Log/Log.h"
+#include "Project/Project.h"
 
 #include <algorithm>
 
@@ -10,7 +11,8 @@ namespace Lunex {
 		LNX_LOG_INFO("MaterialRegistry initialized");
 	}
 
-	Ref<MaterialAsset> MaterialRegistry::LoadMaterial(const std::filesystem::path& path) {
+	Ref<MaterialAsset> MaterialRegistry::LoadMaterial(const std::filesystem::path& stored) {
+		const std::filesystem::path path = Project::ResolveAssetPath(stored);
 		std::string normalizedPath = NormalizePath(path);
 
 		auto it = m_PathToUUID.find(normalizedPath);

@@ -473,7 +473,7 @@ namespace Lunex {
 				AnimationSampler::BlendPoses(rt.LastPose, animator.Pose, w, animator.Pose);
 			}
 			else {
-				// The entity (through the top of its hierarchy: children only take their parent's position) goes with the body
+				// The entity (through the top of its hierarchy) goes with the body
 				if (ragdoll.FollowBody) {
 					const glm::vec3 move = EntityPlace(rt, family) - glm::vec3(world[3]);
 					Entity top{ family.back(), scene };

@@ -41,6 +41,13 @@ namespace Lunex {
 		return {};
 	}
 
+	std::string Project::StoredAssetPath(const std::filesystem::path& path) {
+		if (path.empty() || !s_ActiveProject || path.is_relative()) return path.string();
+		const std::filesystem::path inside = path.lexically_normal().lexically_relative(s_ActiveProject->GetAssetDirectory().lexically_normal());
+		if (inside.empty() || *inside.begin() == "..") return path.string();
+		return inside.generic_string();
+	}
+
 	std::filesystem::path Project::ResolveAssetPath(const std::filesystem::path& stored) {
 		if (stored.empty() || !s_ActiveProject) return stored;
 		std::error_code ec;

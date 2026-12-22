@@ -3,6 +3,7 @@
 #include "Log/Log.h"
 #include "MaterialGraph.h"
 #include "MaterialGraphCompiler.h"
+#include "Project/Project.h"
 #include "Renderer/Textures/TextureLibrary.h"
 
 #include <yaml-cpp/yaml.h>
@@ -259,7 +260,8 @@ out << YAML::EndMap;
 		return true;
 	}
 
-	Ref<MaterialAsset> MaterialAsset::LoadFromFile(const std::filesystem::path& path) {
+	Ref<MaterialAsset> MaterialAsset::LoadFromFile(const std::filesystem::path& stored) {
+		const std::filesystem::path path = Project::ResolveAssetPath(stored);
 		if (!std::filesystem::exists(path)) {
 			LNX_LOG_ERROR("MaterialAsset::LoadFromFile - File not found: {0}", path.string());
 			return nullptr;
@@ -378,7 +380,7 @@ out << YAML::EndMap;
 				detail.OffsetX = entry["OffsetX"].as<float>(0.0f);
 				detail.OffsetY = entry["OffsetY"].as<float>(0.0f);
 
-				if (!detail.Path.empty() && std::filesystem::exists(detail.Path)) {
+				if (!detail.Path.empty() && std::filesystem::exists(Project::ResolveAssetPath(detail.Path))) {
 					detail.Texture = TextureLibrary::Load(detail.Path);
 				}
 
@@ -398,7 +400,7 @@ out << YAML::EndMap;
 			material->m_LayeredConfig.UseForRoughness = layeredNode["UseForRoughness"].as<bool>(true);
 			material->m_LayeredConfig.UseForAO = layeredNode["UseForAO"].as<bool>(true);
 
-			if (!material->m_LayeredConfig.Path.empty() && std::filesystem::exists(material->m_LayeredConfig.Path)) {
+			if (!material->m_LayeredConfig.Path.empty() && std::filesystem::exists(Project::ResolveAssetPath(material->m_LayeredConfig.Path))) {
 				material->m_LayeredConfig.Texture = TextureLibrary::Load(material->m_LayeredConfig.Path);
 			}
 		}
@@ -534,7 +536,7 @@ out << YAML::EndMap;
 
 	void MaterialAsset::SerializeTexture(YAML::Emitter& out, const std::string& key, const std::string& path) const {
 		if (!path.empty()) {
-			out << YAML::Key << key << YAML::Value << path;
+			out << YAML::Key << key << YAML::Value << Project::StoredAssetPath(path);
 		}
 	}
 
@@ -542,7 +544,7 @@ out << YAML::EndMap;
 										   Ref<Texture2D>& texture, std::string& path, bool color) {
 		if (node[key]) {
 			path = node[key].as<std::string>();
-			if (!path.empty() && std::filesystem::exists(path)) {
+			if (!path.empty() && std::filesystem::exists(Project::ResolveAssetPath(path))) {
 				texture = TextureLibrary::Load(path, color);
 				if (!texture || !texture->IsLoaded()) {
 					LNX_LOG_WARN("Failed to load texture: {0}", path);

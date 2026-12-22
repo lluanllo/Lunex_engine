@@ -74,6 +74,9 @@ namespace Lunex {
 		// folder, or absolute on another disk) are found by their part after the last "Assets" folder.
 		// Without a project, as they are
 		static std::filesystem::path ResolveAssetPath(const std::filesystem::path& stored);
+		// How a file writes the path of an asset: relative to the project's Assets when it is inside (so the project
+		// can be moved, copied or shared), else as it is. ResolveAssetPath reads it back
+		static std::string StoredAssetPath(const std::filesystem::path& path);
 
 		// The part of the path after its last folder named like the asset folder ("Assets", any case), under the
 		// active project's assets; empty if it has none or there is no project
