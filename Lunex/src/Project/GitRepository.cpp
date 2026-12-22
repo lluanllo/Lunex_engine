@@ -3,6 +3,7 @@
 #include "ProjectThumbnail.h"
 
 #include "Log/Log.h"
+#include "Core/Platform.h"
 
 #ifdef _WIN32
 #ifndef NOMINMAX
@@ -179,12 +180,8 @@ namespace Lunex {
 		if (!r.Ok()) return r;
 		Run({ "config", "core.autocrlf", "false" });    // files come back byte by byte
 		if (Trim(Run({ "config", "user.name" }).Out).empty()) {
-			char* name = nullptr;
-			size_t n = 0;
-			std::string user = "Lunex";
-			if (_dupenv_s(&name, &n, "USERNAME") == 0 && name && name[0]) user = name;
-			free(name);
-			Run({ "config", "user.name", user });
+			const std::string user = Platform::UserName();
+			Run({ "config", "user.name", user.empty() ? std::string("Lunex") : user });
 		}
 		if (Trim(Run({ "config", "user.email" }).Out).empty()) Run({ "config", "user.email", "lunex@localhost" });
 

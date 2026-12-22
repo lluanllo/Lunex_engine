@@ -28,6 +28,7 @@
 namespace Lunex {
 
 	struct GameEvent;
+	struct PluginNodeDesc;
 
 	class Scene;
 	class Entity;
@@ -35,6 +36,10 @@ namespace Lunex {
 	namespace Blueprint {
 
 		const Graph::NodeRegistry& GetRegistry();
+
+		// Nodes of plugins (BlueprintPluginNodes.cpp): added once, run while their plugin is loaded
+		bool AddPluginNode(const std::string& plugin, const PluginNodeDesc& desc);
+		void RemovePluginNodes(const std::string& plugin);
 
 		// A new blueprint with On Start / On Update ready to be wired
 		std::shared_ptr<Graph::NodeGraph> CreateDefault();

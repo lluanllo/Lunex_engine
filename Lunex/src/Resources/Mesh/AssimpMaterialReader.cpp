@@ -152,8 +152,10 @@ namespace Lunex::AssimpMaterialReader {
 			d.SheenRoughnessTexture = texture(AI_MATKEY_SHEEN_ROUGHNESS_TEXTURE);
 
 			d.Anisotropy = GetFloat(m, AI_MATKEY_ANISOTROPY_FACTOR, 0.0f);
+#ifdef AI_MATKEY_ANISOTROPY_TEXTURE   // assimp 5.4+ (Linux distributions may ship older ones)
 			d.AnisotropyRotation = GetFloat(m, AI_MATKEY_ANISOTROPY_ROTATION, 0.0f);
 			d.AnisotropyTexture = texture(AI_MATKEY_ANISOTROPY_TEXTURE);
+#endif
 		}
 
 		// FBX, OBJ, DAE...: the maps they name, the PBR factors when the exporter wrote them

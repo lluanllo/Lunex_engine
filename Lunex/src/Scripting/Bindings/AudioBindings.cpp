@@ -86,7 +86,7 @@ namespace Lunex::ScriptBindings {
 	void BindMusicService() {
 		static auto copy = [](const std::string& text, char* out, int size) {
 			if (!out || size <= 0) return static_cast<int>(text.size());
-			strncpy_s(out, static_cast<size_t>(size), text.c_str(), _TRUNCATE);
+			std::snprintf(out, static_cast<size_t>(size), "%s", text.c_str());
 			return static_cast<int>(text.size());
 		};
 		static MusicService m{};

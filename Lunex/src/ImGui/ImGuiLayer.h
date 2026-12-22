@@ -1,6 +1,6 @@
 #pragma once
 
-#include "Core/layer.h"
+#include "Core/Layer.h"
 
 #include "Events/ApplicationEvent.h"
 #include "Events/MouseEvent.h"

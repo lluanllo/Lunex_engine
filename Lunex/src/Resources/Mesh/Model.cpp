@@ -704,8 +704,9 @@ namespace Lunex {
 		return result;
 	}
 
-	std::vector<MeshTexture> Model::LoadMaterialTextures(aiMaterial* mat, aiTextureType type, const std::string& typeName, const aiScene* scene)
+	std::vector<MeshTexture> Model::LoadMaterialTextures(aiMaterial* mat, int textureType, const std::string& typeName, const aiScene* scene)
 	{
+		const aiTextureType type = static_cast<aiTextureType>(textureType);
 		std::vector<MeshTexture> textures;
 
 		for (uint32_t i = 0; i < mat->GetTextureCount(type); i++)

@@ -1,0 +1,11 @@
+Project:
+  Name: smoke
+  Version: 1
+  StartScene: Scenes/Smoke.lunex
+  AssetDirectory: Assets
+  ScriptModulePath: ""
+  Settings:
+    Width: 960
+    Height: 540
+    VSync: false
+    RenderEngine: Rasterizer

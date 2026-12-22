@@ -2,6 +2,7 @@
 #include "ProjectVersioning.h"
 
 #include "Log/Log.h"
+#include "Core/Platform.h"
 
 #include <yaml-cpp/yaml.h>
 
@@ -17,23 +18,15 @@ namespace Lunex {
 
 	namespace {
 		std::string MakeVersionID(int64_t t) {
-			std::tm tm{};
-			std::time_t tt = static_cast<std::time_t>(t);
-			localtime_s(&tm, &tt);
+			const std::tm tm = Platform::LocalTime(static_cast<std::time_t>(t));
 			char buf[32];
 			std::strftime(buf, sizeof(buf), "%Y%m%d-%H%M%S", &tm);
 			return buf;
 		}
 
 		std::string CurrentUser() {
-			char* user = nullptr;
-			size_t len = 0;
-			if (_dupenv_s(&user, &len, "USERNAME") == 0 && user) {
-				std::string s(user);
-				free(user);
-				return s;
-			}
-			return "unknown";
+			const std::string user = Platform::UserName();
+			return user.empty() ? "unknown" : user;
 		}
 
 		// Copy a file or directory tree; returns files copied and bytes

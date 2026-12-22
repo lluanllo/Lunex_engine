@@ -29,6 +29,7 @@
 #include "Scene/Systems/SequenceSystem.h"
 #include "Scene/Systems/NavigationSystem.h"
 #include "Scene/Systems/NetworkSystem.h"
+#include "Scene/Systems/PluginSystem.h"
 #include "Scene/Systems/PerceptionSystem.h"
 #include "Scene/Systems/ClothSystem.h"
 #include "Scene/Systems/GeometryNodesSystem.h"
@@ -100,6 +101,11 @@ namespace Lunex {
 		auto sequenceCameras = std::make_unique<SequenceCameraSystem>();
 		sequenceCameras->OnAttach(m_Context);
 		m_Systems.push_back(std::move(sequenceCameras));
+
+		// The project's plugins (priority: 99) - just before the scripts
+		auto plugins = std::make_unique<PluginSystem>();
+		plugins->OnAttach(m_Context);
+		m_Systems.push_back(std::move(plugins));
 
 		// Multiplayer (priority: 90 what arrived, 480 what changed)
 		auto networkReceive = std::make_unique<NetworkReceiveSystem>();

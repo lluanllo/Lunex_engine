@@ -45,10 +45,11 @@ namespace Lunex {
 		std::filesystem::path GetDllPath(const std::filesystem::path& scriptFile);
 
 		// True if the DLL is missing or older than the script / scripting API
-		bool NeedsCompile(const std::filesystem::path& scriptFile);
+		bool NeedsCompile(const std::filesystem::path& scriptFile, const std::vector<std::filesystem::path>& extraSources = {});
 
 		// Blocking compile (skips if up to date). Safe to call from worker threads.
-		bool Compile(const std::filesystem::path& scriptFile, std::string& outDllPath);
+		// extraSources: compiled into the same DLL (a plugin's other files)
+		bool Compile(const std::filesystem::path& scriptFile, std::string& outDllPath, const std::vector<std::filesystem::path>& extraSources = {});
 
 		// Fire-and-forget compile on the job system (no-op if already compiling)
 		void CompileAsync(const std::filesystem::path& scriptFile);

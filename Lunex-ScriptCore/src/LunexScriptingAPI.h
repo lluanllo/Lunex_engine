@@ -7,7 +7,7 @@
 #define LUNEX_API __declspec(dllimport)
 #endif
 #else
-#define LUNEX_API
+#define LUNEX_API __attribute__((visibility("default")))   // scripts build with -fvisibility=hidden
 #endif
 
 #include <cstdint>

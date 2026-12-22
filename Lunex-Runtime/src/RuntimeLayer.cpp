@@ -28,9 +28,9 @@
 #include "Scene/World/World.h"
 #include "Scripting/ScriptBuild.h"
 
+#include "Core/WindowCapture.h"
+
 #include <GLFW/glfw3.h>
-#define GLFW_EXPOSE_NATIVE_WIN32
-#include <GLFW/glfw3native.h>
 #include <imgui.h>
 #include <stb_image_write.h>
 
@@ -107,7 +107,9 @@ namespace Lunex {
 		m_Dev.Shutdown();
 		m_Session.Stop();
 		NetSession::Shutdown();
+#ifdef _WIN32
 		if (m_FrameTimer) CloseHandle(m_FrameTimer);
+#endif
 		m_FrameTimer = nullptr;
 	}
 
@@ -119,8 +121,9 @@ namespace Lunex {
 		JobSystem::Init(jobs);
 		InputManager::Get().Initialize();
 		EngineSettings::RegisterSections();
-		// The script DLLs came compiled with the game: there is no compiler on a player's machine
-		ScriptBuild::SetPrebuiltOnly(true);
+		// A compiled game brings its script DLLs: there is no compiler on a player's machine. A project
+		// run from its folder (--project) compiles the scripts and plugins that are out of date, like the editor
+		ScriptBuild::SetPrebuiltOnly(!m_Boot.FromSource);
 	}
 
 	bool RuntimeLayer::LoadGame() {
@@ -413,11 +416,15 @@ namespace Lunex {
 		if (now < target) {
 			const auto wait = std::chrono::duration_cast<std::chrono::microseconds>(target - now) - std::chrono::microseconds(500);
 			if (wait.count() > 0) {
+#ifdef _WIN32
 				if (!m_FrameTimer) m_FrameTimer = CreateWaitableTimerExW(nullptr, nullptr, 0x2 /* HIGH_RESOLUTION */, TIMER_ALL_ACCESS);
 				LARGE_INTEGER due;
 				due.QuadPart = -static_cast<LONGLONG>(wait.count() * 10);   // 100 ns units, relative
 				if (m_FrameTimer && SetWaitableTimer(m_FrameTimer, &due, 0, nullptr, nullptr, FALSE)) WaitForSingleObject(m_FrameTimer, INFINITE);
 				else std::this_thread::sleep_for(wait);
+#else
+				std::this_thread::sleep_for(wait);   // already precise on Linux
+#endif
 			}
 			while (std::chrono::steady_clock::now() < target) std::this_thread::yield();
 		}
@@ -427,36 +434,9 @@ namespace Lunex {
 
 	// What the window shows (automated runs, --screenshot): the last presented frame
 	void RuntimeLayer::TakeScreenshot() {
-		HWND window = glfwGetWin32Window(NativeWindow());
-		RECT rect{};
-		GetClientRect(window, &rect);
-		const int width = rect.right - rect.left, height = rect.bottom - rect.top;
-		if (width <= 0 || height <= 0) return;
-
-		HDC screen = GetDC(window);
-		HDC memory = CreateCompatibleDC(screen);
-		HBITMAP bitmap = CreateCompatibleBitmap(screen, width, height);
-		HGDIOBJ previous = SelectObject(memory, bitmap);
-		// PW_CLIENTONLY | PW_RENDERFULLCONTENT: the swapchain image, even under other windows
-		PrintWindow(window, memory, 0x1 | 0x2);
-
-		BITMAPINFO info{};
-		info.bmiHeader.biSize = sizeof(BITMAPINFOHEADER);
-		info.bmiHeader.biWidth = width;
-		info.bmiHeader.biHeight = -height;   // top-down
-		info.bmiHeader.biPlanes = 1;
-		info.bmiHeader.biBitCount = 32;
-		info.bmiHeader.biCompression = BI_RGB;
-		std::vector<uint8_t> pixels(static_cast<size_t>(width) * height * 4);
-		GetDIBits(memory, bitmap, 0, height, pixels.data(), &info, DIB_RGB_COLORS);
-		for (size_t i = 0; i < pixels.size(); i += 4) {
-			std::swap(pixels[i], pixels[i + 2]);   // BGRA -> RGBA
-			pixels[i + 3] = 255;
-		}
-		SelectObject(memory, previous);
-		DeleteObject(bitmap);
-		DeleteDC(memory);
-		ReleaseDC(window, screen);
+		int width = 0, height = 0;
+		std::vector<uint8_t> pixels;
+		if (!CaptureWindow(NativeWindow(), width, height, pixels)) { LNX_LOG_ERROR("Runtime: could not read the window for the screenshot"); return; }
 
 		std::error_code ec;
 		std::filesystem::create_directories(m_Boot.Screenshot.parent_path(), ec);

@@ -8,9 +8,11 @@
 
 #include <chrono>
 #include <GLFW/glfw3.h>
+#ifdef _WIN32
 #define GLFW_EXPOSE_NATIVE_WIN32
 #include <GLFW/glfw3native.h>
 #include <vulkan/vulkan_win32.h>
+#endif
 #include "backends/imgui_impl_vulkan.h"
 
 #include <algorithm>
@@ -65,6 +67,7 @@ namespace Lunex::RHI::Vk {
 		// DLSS Frame Generation sits between the engine and the swapchain from the start
 		if (FrameGeneration::IsRequested()) FrameGenerationHooks::Load();
 		if (!CreateInstance()) return false;
+#ifdef _WIN32
 		if (auto create = reinterpret_cast<PFN_vkCreateWin32SurfaceKHR>(FrameGenerationHooks::InstanceProc(m_Instance, "vkCreateWin32SurfaceKHR"))) {
 			VkWin32SurfaceCreateInfoKHR surface{ VK_STRUCTURE_TYPE_WIN32_SURFACE_CREATE_INFO_KHR };
 			surface.hinstance = GetModuleHandleW(nullptr);
@@ -74,7 +77,9 @@ namespace Lunex::RHI::Vk {
 				return false;
 			}
 		}
-		else if (glfwCreateWindowSurface(m_Instance, window, nullptr, &m_Surface) != VK_SUCCESS) {
+		else
+#endif
+		if (glfwCreateWindowSurface(m_Instance, window, nullptr, &m_Surface) != VK_SUCCESS) {
 			LNX_LOG_ERROR("Vulkan: could not create the window surface");
 			return false;
 		}

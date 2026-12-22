@@ -53,6 +53,7 @@ namespace Lunex {
 	struct GameBoot {
 		std::string Title = "Lunex Game";
 		std::filesystem::path ProjectFile;
+		bool FromSource = false;          // --project: a project folder, not a compiled game (scripts compile when stale)
 		std::string StartScene;           // empty: the project's
 		std::string RenderEngine;         // empty: the project's
 		bool Fullscreen = false;

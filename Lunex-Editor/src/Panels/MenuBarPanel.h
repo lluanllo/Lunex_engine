@@ -45,6 +45,7 @@ namespace Lunex {
 		std::function<void()> OnUndo, OnRedo, OnOpenHistory, OnOpenAudio, OnOpenVersionControl;
 		std::function<void()> OnOpenUIEditor, OnOpenSequencer;
 		std::function<void()> OnCompileProject;   // Build > Compile Project
+		std::function<void()> OnOpenPlugins;      // Plugins > Plugin Manager
 		std::function<bool()> CanUndo, CanRedo;
 		void SetOnOpenInputSettingsCallback(const std::function<void()>& callback) { m_OnOpenInputSettings = callback; }
 		void SetOnOpenJobSystemPanelCallback(const std::function<void()>& callback) { m_OnOpenJobSystemPanel = callback; }
@@ -64,6 +65,7 @@ void SetOnOpenOutlinePreferencesCallback(const std::function<void()>& callback) 
 		void RenderPreferencesMenu();
 		void RenderHelpMenu();
 		void RenderBuildMenu();
+		void RenderPluginsMenu();
 		void RenderStatusInfo();
 
 	private:

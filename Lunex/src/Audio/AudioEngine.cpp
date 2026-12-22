@@ -19,6 +19,13 @@
 #include <future>
 #include <random>
 
+// miniaudio takes wide paths on Windows (any language in the name), narrow UTF-8 ones elsewhere
+#ifdef _WIN32
+#define LNX_MA_SOUND_INIT_FROM_FILE ma_sound_init_from_file_w
+#else
+#define LNX_MA_SOUND_INIT_FROM_FILE ma_sound_init_from_file
+#endif
+
 namespace Lunex {
 
 	// ============================================================================
@@ -386,7 +393,7 @@ namespace Lunex {
 			if (!bus) return false;
 			const ma_uint32 flags = v.Spatial.Enabled ? 0 : MA_SOUND_FLAG_NO_SPATIALIZATION;
 			ma_result result;
-			if (v.Streaming) result = ma_sound_init_from_file_w(&s.Engine, v.File.c_str(), flags | MA_SOUND_FLAG_STREAM, &bus->Group, nullptr, &v.Sound);
+			if (v.Streaming) result = LNX_MA_SOUND_INIT_FROM_FILE(&s.Engine, v.File.c_str(), flags | MA_SOUND_FLAG_STREAM, &bus->Group, nullptr, &v.Sound);
 			else {
 				if (!v.Pcm || v.Pcm->Frames == 0) return false;
 				if (ma_audio_buffer_ref_init(ma_format_f32, v.Pcm->Channels, v.Pcm->Samples.data(), v.Pcm->Frames, &v.Buffer) != MA_SUCCESS) return false;

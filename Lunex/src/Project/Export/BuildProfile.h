@@ -44,7 +44,11 @@ namespace Lunex {
 
 	struct BuildProfile {
 		std::string Name = "Development";
-		std::string Platform = "Windows";       // Windows x64 (the platform there is for now)
+#ifdef _WIN32
+		std::string Platform = "Windows";       // the system the game is built for: the one the editor runs on
+#else
+		std::string Platform = "Linux";
+#endif
 		BuildConfiguration Configuration = BuildConfiguration::Development;
 		std::string GraphicsApi = "Vulkan";     // "Vulkan" or "OpenGL"
 		std::string RenderEngine;               // empty: the project's
