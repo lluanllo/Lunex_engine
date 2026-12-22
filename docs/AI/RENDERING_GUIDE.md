@@ -1,0 +1,221 @@
+# Rendering guide
+
+The two graphics APIs, the two render engines, the order of the passes and how to change them. Read it before touching `Lunex/src/Renderer`, `Lunex/src/RHI` or `Lunex-Editor/assets/shaders`.
+
+Checked against commit `aea176a` (2026-12-22). Read in the source; only what says so was run.
+
+## The map
+
+| | OpenGL 4.6 | Vulkan 1.3 |
+|---|---|---|
+| Lunex Raster | `SceneRenderSystem` + `DeferredRenderer` + `PostProcessRenderer` | `VulkanSceneRenderer` |
+| Lunex Path Tracer | not available | `VulkanPathTracer`, presented by `VulkanSceneRenderer` |
+| Shaders | `assets/shaders/opengl` | `assets/shaders/vulkan/raster`, `assets/shaders/vulkan/pathtracer` |
+| Renderer2D, `Renderer3D` | draw directly | Renderer2D batches go to `VulkanSceneRenderer::Submit2D`; `Renderer3D` draws nothing |
+
+**The two raster renderers share no passes and no shaders.** A rendering feature is one change per backend.
+
+- API: `--vulkan` / `--opengl` on the command line, else the saved preference (`GraphicsAPI.txt`, `RHI::GetPreferredAPI`), else OpenGL (`RHI::ResolveStartupAPI` in `Lunex/src/RHI/RHI.cpp`). A Vulkan start failure falls back to OpenGL. Changing API restarts the program.
+- Engine: `ProjectConfig::RenderEngine` (`"Rasterizer"` / `"PathTracer"`) applied through `RenderPipelineRegistry` (`Lunex/src/Renderer/Pipeline/RenderPipeline.h`). `GetActive()` returns the rasterizer when the requested one is not available (no Vulkan, no ray tracing hardware).
+- While the path tracer compiles its pipelines, the rasterizer draws (`VulkanPathTracer::Prepare`).
+- Game developers choose in Settings > Render, or `Lunex.Settings` path `Render.Engine` (`Lunex/src/Scripting/Runtime/GameSettings.cpp`), or a build profile. Everything below is engine internals.
+- OpenGL has two paths: deferred (scene views) and forward (`Renderer3D`, used while `DeferredRenderer::SetEnabled(false)`: camera preview and material preview).
+
+## The RHI
+
+- `Lunex/src/RHI/OpenGL` implements it (some functions are empty: see [Known limitations](KNOWN_LIMITATIONS.md)).
+- `VulkanRHIDevice` (`Lunex/src/RHI/Vulkan/VulkanDevice.h`) **derives from the OpenGL device** and natively creates only `CreateTexture2D` (plus device name, capabilities, memory, `WaitIdle`).
+- Under Vulkan, `LoadOpenGLStubs` turns every `gl*` call into a no-op, so OpenGL code "succeeds" and draws nothing. Buffers, vertex arrays and `Shader` objects are such OpenGL objects.
+- OpenGL renderer code calls `gl*` directly as well as the RHI.
+- New Vulkan code uses `RHI::Vk::VulkanContext`, `VulkanTexture2D`, the scene renderer's `GpuBuffer` / `PipelineBuilder` / `ShaderModules`, not `RHI*` interfaces.
+
+## Frame order
+
+### OpenGL raster
+
+Scene update (`SceneRenderSystem::RenderScene` or `RenderSceneRuntime`), then the caller (`Lunex-Editor/src/Editor/Viewport/Rendering/ViewportRenderPasses.cpp` `AfterSceneUpdate`; `RuntimeLayer::FinishOpenGLFrame`).
+
+1. `Renderer3D::UpdateLights`, `Renderer3D::UpdateShadows` (`ShadowSystem`).
+2. G-buffer: `DeferredRenderer::BeginScene`, `BeginGeometryPass`, `SubmitMesh`, `EndGeometryPass`, `EndScene`. Forward materials (glass, blended, Shader to RGB) are queued.
+3. `DeferredRenderer::ExecuteLightingPass` (`opengl/deferred/lighting.glsl`).
+4. `SceneRenderSystem::RenderPostLighting` / `RenderPostLightingRuntime`: skybox, `DeferredRenderer::RenderForwardPass`, sprites, circles, text, billboard particles.
+5. `DeferredRenderer::ExecutePostProcessing` -> `PostProcessRenderer::Execute`: SSGI, god rays, SSR, motion blur, bloom + lens flare, composite (tone map, gamma, vignette, chromatic aberration).
+6. Editor only: wireframe, `RenderPostLightingOverlays` (grid, billboards, gizmos), selection outline (`OutlineRenderer`).
+
+### Vulkan raster
+
+`VulkanSceneRenderer::Render` (`Lunex/src/Renderer/Vulkan/VulkanSceneRenderer.cpp`). Passes are in `SceneRenderer/Passes`, declared in `ScenePasses.h`.
+
+Gather (`GatherLights`, `DrawGatherer::GatherMeshes` / `GatherMeshParticles`, `GatherVolumes`, `Sort`), upload (`UploadFrame`), bake local volumes, then:
+
+| # | Call | File |
+|---|---|---|
+| 1 | `SunShadow`, `LocalShadows` | `ShadowPasses.cpp` |
+| 2 | `TracedLight::Update` (probes, caustics) | `Lighting/TracedLight.cpp` |
+| 3 | `GBuffer` | `DeferredPasses.cpp` |
+| 4 | `AmbientOcclusion` | `ScreenSpacePasses.cpp` |
+| 5 | `Lighting` (+ sky) | `DeferredPasses.cpp` |
+| 6 | `ScreenSpaceGI` (skipped when probes light the view), `ScreenSpaceReflections`, `Volume` | `ScreenSpacePasses.cpp` |
+| 7 | `Transparent` (glass, blended, scene 2D) | `TransparentPass.cpp` |
+| 8 | `TemporalAA`, `Upscale` (DLSS) | `TemporalAAPass.cpp`, `UpscalePass.cpp` |
+| 9 | `GodRays`, `DepthOfField`, `MotionBlur`, `Bloom` (+ flare) | `GodRaysPass.cpp`, `LensPasses.cpp`, `MotionBlurPass.cpp` |
+| 10 | `SelectionMask`, `Composite` (tone map, FXAA, wireframe, weight paint, grid, overlay 2D, outline) | `CompositePass.cpp` |
+
+After `Upscale`, the view targets are at output size (`ViewTargets::SwapToOutput`).
+
+### Path traced view
+
+Same function; `WantsPathTracing` requires a viewport or camera preview view (ID < 2), post-processing on, and not wireframe-only.
+
+1. `TraceView` -> `VulkanPathTracer::Render` runs, in this order (`PathTracer/Stages/TraceStages.h`): `ReadPreviousFrame`, `BeginTimestamps`, `StartPlan`, `SkinMeshes`, `GatherInstances`, `BuildLights`, `BuildStructures`, `PlanFrame`, `MakeFrameData`, `PlanCaustics`, `UploadFrame`, `WriteDescriptors`, `TracePaths`, `CopyFeedback`, `FilterImage`, `TraversalProbes`, `FinishFrame`.
+2. `Passes::PresentTraced` writes HDR, entity IDs and depth in place of the G-buffer and lighting.
+3. These raster passes still run: `Transparent` (**only the 2D batches**; glass is traced), `GodRays`, `DepthOfField` (only if the tracer did not resolve the lens), `MotionBlur` (camera motion only), `Bloom`, `SelectionMask`, `Composite` (FXAA included).
+4. Skipped: shadow maps, AO, SSGI, SSR, volume pass, TAA, DLSS super resolution.
+
+`VulkanPathTracer::TraceRasterLight` is a shorter run of the same stages that lights the **raster** view (main view only): light probes and caustic photons. Its condition (`WantsTracedLight`: view 0, `ProbeGI`, ray tracing) also holds in a running game.
+
+## Features by backend
+
+| Feature | OpenGL raster | Vulkan raster | Path tracer |
+|---|---|---|---|
+| Sun cascades, point / spot shadows | Done | Done (fixed quality, see Settings) | traced |
+| Tinted shadows of glass | Done (`ShadowSystem`, `shadow/tint.glsl`) | no: glass casts no shadow | Done (`TintedShadows`) |
+| Contact shadows | Done | Done | - |
+| Ambient occlusion | material AO maps only | Done (screen space) | traced |
+| Emissive meshes as lights | Done (`LightSystem::CollectEmissive`) | Done | Done |
+| Image based sky light | Done | Done | Done |
+| Node graph sky (World) | no: color or HDRI only | Done (`SkyBaker`) | Done |
+| World volume, local volumes | no | Done | Done (participating media) |
+| Light probes GI, caustics | no | Done with ray tracing hardware | own GI and caustics |
+| SSR, SSGI | Done | Done | traced |
+| Blended / transmissive materials | Done (forward pass) | Done | Done |
+| Bloom, lens flare, vignette, chromatic aberration | Done | Done | Done (post passes) |
+| God rays | Done | Done | Done (post pass) |
+| Motion blur | Done | Done | camera only |
+| Depth of field | no | Done | Done |
+| FXAA / TAA | no / no | Done / Done | FXAA; own temporal filter (`FilterTaa`) |
+| DLSS | no | super resolution (optional SDK) | ray reconstruction (`Denoiser`) |
+| DLSS frame generation | no | Done, compiled games only (optional SDK) | Done, same |
+| Skinning | Done | Done | Done (compute) |
+| Wireframe, selection outline, grid | Done (editor) | Done | Done (post passes) |
+| Sprites, circles, world text, billboard particles | Done | Done | Done (raster overlay) |
+| Mesh particles | Done | Done | Done |
+| GPU instancing | none (one draw per mesh) | none | meshes share a BLAS |
+| Decals, MSAA under Vulkan, render graph | none | none | none |
+
+**2D scene geometry under Vulkan** (sprites, circles, `TextComponent`, billboard particles) is submitted by `SceneRenderSystem::RenderPostLightingRuntime`, which the host must call before `VulkanSceneRenderer::Render`: the editor does it in `ViewportRenderPasses.cpp`, the game in `RuntimeLayer::RenderVulkan`.
+
+## Shaders
+
+Layout: `Lunex-Editor/assets/shaders/README.md`. One error there: OpenGL files have **no `#type` markers**.
+
+- `#include "file"` is relative to the including file; each file goes in once per load; a missing one becomes `#error` (`ShaderSource`, `Lunex/src/Renderer/Shaders/ShaderSource.h`). `ShaderSource::Load` caches text (`ClearCache` forgets it).
+- **OpenGL**: one `.glsl` with both stages. The engine inserts `#define VERTEX` or `#define FRAGMENT` (`COMPUTE` for `Shader::CreateCompute`) after `#version`, compiles with shaderc to Vulkan 1.2 SPIR-V, converts back to GLSL with spirv-cross and links (`Lunex/src/RHI/OpenGL/OpenGLRHIShader.cpp`). So the code must be valid Vulkan-style GLSL: explicit `binding` and `location`. SPIR-V cache: `assets/cache/shader/rhi`, keyed by stage source.
+- **Vulkan**: one file per stage (`.vert .frag .comp .rgen .rmiss`), shaderc to Vulkan 1.3 (`SceneRenderer/Resources/ShaderModules.cpp`, `PathTracer/Core/TraceShaders.cpp`). Variants are defines. Cache: `assets/cache/spirv`, keyed by expanded source, stage, defines (`SpirvCache.h`).
+- Shaders compile at run time; errors go to the log. An exported game packs the shader folder and both caches.
+
+### Add an OpenGL shader
+
+1. `assets/shaders/opengl/<purpose>/x.glsl`: `#version 450 core`, `#ifdef VERTEX ... #endif`, `#ifdef FRAGMENT ... #endif` (model: `opengl/post/ssr.glsl`).
+2. `Shader::Create("assets/shaders/opengl/<purpose>/x.glsl")`; parameters through `UniformBuffer::Create(size, binding)`.
+3. Call it from the pass in `PostProcessRenderer::Execute` or `DeferredRenderer`. Models: `GodRaysPass.cpp`, `MotionBlurPass.cpp`.
+
+### Add a Vulkan raster pass
+
+1. Shader in `vulkan/raster/post/x.frag` (or the folder of its purpose).
+2. `ScenePipelines`: a `VkPipeline` member, built in `ScenePipelines::Create` with `CompileModule(RasterShaderSource("post/x.frag"), ...)` and `CreatePipeline(PipelineDesc)`; `DestroyModule` afterwards.
+3. Images it needs: `ViewTargets` (add an `Ensure...` like `EnsureBlur`).
+4. `Passes::X(PassContext&)` in a file of `SceneRenderer/Passes`, declared in `ScenePasses.h`. Return early when the setting is off, `!view.PostProcess` or the pipeline is null. Leave images in the layout the next pass expects. `GodRaysPass.cpp` is a complete model (`PostSet`, `PushPost`, `DrawFullscreen`).
+5. Call it from `VulkanSceneRenderer::Render`; decide what happens on traced views.
+6. Timing: it falls in the group of the next `timer.Mark`. A new group needs `RasterPass`, its name in `GpuTimer.h` and `Statistics::kPassGroups`.
+7. New source file: add it, then run premake.
+
+### Add a path tracer shader or stage
+
+1. Shader under `vulkan/pathtracer/<purpose>/`; include `lib/` files.
+2. Compute: a member and a `compute("folder/x.comp", "pt_x.comp", Layout)` line in `TracerPipelines::CreatePipelines` (`PathTracer/Pipelines/TracerPipelines.cpp`). Ray generation and miss: the module list of `RayTracingLibraries.cpp` and the shader binding table. Material hit groups: `MaterialPipelineCompiler.cpp`.
+3. A new resource: set 0 layout in `TracerPipelines.cpp`, its write in `Stages::WriteDescriptors`, its declaration in `lib/common.glsl`.
+4. Record it from a function in `PathTracer/Stages`, with `ShaderBarrier` between writers and readers; declare it in `TraceStages.h`.
+5. If it changes the image, make the accumulation reset (`Stages::LightingState`).
+
+### Add a post-process setting
+
+1. Field with its default in `PostProcessConfig` (`Lunex/src/Renderer/PostProcess/PostProcessRenderer.h`) **and** in `LNX_POST_PROCESS_FIELDS` below it. That alone saves it in the project and exposes it to scripts (`PostProcessPreferences.<Name>`), build profiles and benchmarks.
+2. Widget: `Lunex-Editor/src/Panels/Settings/Pages/Render/` (shown for both engines) or `Pages/Raster/EffectsSections.cpp`.
+3. Use it in both backends; if the tracer should honour it, check the path traced branch too.
+
+A path tracer setting goes in `PathTracerConfig` **and** `LNX_PATH_TRACER_FIELDS` (`Lunex/src/Renderer/Pipeline/PathTracerConfig.h`), UI in `Pages/PathTracerPage.cpp`.
+
+## Material graphs on the GPU
+
+`MaterialGraph::Compile` (`Lunex/src/Assets/Materials/MaterialGraphCompiler.cpp`, emitters in `Codegen/`) produces `CompiledGraph`: GLSL with `lnx_evaluate_graph()`, parameters, textures (at most `kMaxGraphTextures` = 12) and flags (`Forward`, `Blended`, `UsesAlpha`, `Transmissive`...). Node functions: `assets/shaders/material_graph/`. Changing a value only updates parameters; changing the topology changes `CodeHash`.
+
+| Backend | How the code becomes a shader | While it compiles / if it fails |
+|---|---|---|
+| OpenGL | replaces `// @LNX_GRAPH_CODE@` in `opengl/deferred/geometry.glsl` or `opengl/forward/mesh.glsl` (`BuildShaderSource`) | on the main thread; on failure the source goes to `Cache/FailedMaterialShader.glsl`, opaque meshes use the classic shader, forward ones are not drawn |
+| Vulkan raster | `material/graph_begin.glsl` + code + `graph_end.glsl`, define `FORWARD` (`ScenePipelines::GetGraph`) | on the main thread; on failure the classic pipeline |
+| Path tracer | `pathtracer/material/graph_begin.glsl` + code + `hit_main.glsl` | worker thread (`MaterialPipelineCompiler`); the classic hit group until linked |
+
+Previews and the sky use `preview_*` and `world_*` pairs in `vulkan/raster/material/`. A new global a graph reads must be declared in every one of these wrappers. Asset side: [Asset pipeline](ASSET_PIPELINE.md).
+
+## Conventions
+
+- **Depth**: GLM's OpenGL clip space, z in -1..1, in both APIs. Vulkan pipelines with `PipelineDesc::ClipControl` use the extension `VK_EXT_DEPTH_CLIP_CONTROL_EXTENSION_NAME`; shaders that rebuild positions receive the `ClipControl` flag. A GPU without the extension has no projection fix (Unverified what it shows).
+- **Viewport**: positive height in Vulkan too (`SetViewport` in `PassContext.cpp`), so images are stored like OpenGL's: row 0 is the bottom.
+- **Winding**: counter-clockwise front faces in OpenGL, declared `VK_FRONT_FACE_CLOCKWISE` in Vulkan. Meshes are drawn double sided by default in both; culling is used for blended glass (two draws, front then back faces culled).
+- **Matrices**: glm, column-major, `proj * view * model * position`.
+- **Colour**: lighting is linear in RGBA16F; tone mapping and gamma happen in the composite; color textures are loaded as sRGB formats (`TextureLibrary::Load(path, true)`), data textures are not.
+- **Textures** are flipped vertically on load (`Texture2D::DecodeFromFile`).
+- **OpenGL uniform bindings**: camera 0, transform 1, material 2, post-process control 6 (`DeferredRenderer::Init`).
+- **Vulkan raster sets**: 0 frame data, lights, environment, shadows (`raster/lib/frame.glsl`); 1 material textures, or the G-buffer in the lighting pass; 2 graph parameters (dynamic offset).
+- **Path tracer sets**: 0 per view and frame slot (`lib/common.glsl`); 1 bindless textures.
+- **C++ and GLSL structs must match by hand**: `SceneRenderer/SceneGpuTypes.h` (`FrameUBO`, `GPULight`, `GPUMaterial`, `PushData`...) and `PathTracer/TraceGpuTypes.h` (`GPUFrame`, `GPUInstance`..., scalar layout). Change both sides in one commit; keep the `static_assert` sizes.
+
+## GPU lifetime under Vulkan
+
+`Lunex/src/RHI/Vulkan/VulkanContext.h`. `kFramesInFlight` = 2. All recording is on the main thread, between `BeginFrame` and `EndFrame`.
+
+| Need | Use |
+|---|---|
+| destroy something a recorded frame may use | `DeferDelete` (thread safe). `VulkanTexture2D` and `GpuBuffer` already do it; raw pipelines, sets and views are your job |
+| upload without waiting | `QueueUpload`: submitted before the next frame's commands |
+| work whose result is needed now | `ImmediateSubmit`: stalls the CPU. Never call `QueueUpload` or `ImmediateSubmit` inside its lambda (same mutex) |
+| destroy everything now | `WaitIdle` first |
+
+Rules:
+
+- Write only descriptor sets and host buffers of the **current frame slot** (`GetFrameIndex`), or newly allocated ones. Never update a set a frame in flight uses; the bindless set 1 of the tracer is the exception (update-after-bind).
+- `FrameResources::Pool` is reset at each `Render` of its view: do not render the same view ID twice in one frame. Previews take their own slots (`RenderPreview`, `kPreviewSlots` = 12 per frame).
+- Cache sets by `VulkanTexture2D::GetSerial`, not by view handle: drivers reuse handles (`MaterialDescriptorCache::Get`).
+- Image layouts are tracked when recorded: use `Transition`; after a manual barrier call `SetTrackedLayout`.
+
+## Settings
+
+| Struct | Project section | Also |
+|---|---|---|
+| `PostProcessConfig` (used by both APIs) | `PostProcessPreferences` | |
+| `PathTracerConfig` inside it | `PostProcessPreferences.PathTracer` | versioned (`kVersion` = 2); a file without `Version` gets old defaults upgraded; `DebugView` is not restored |
+| `RenderOptions`, frustum culling (OpenGL) | `Rendering` | |
+| `ShadowConfig` (OpenGL `ShadowSystem`) | saved in the **scene** file, `GlobalShadows` | `SceneSettingsSerializer.cpp` |
+
+- Sections are registered in `Lunex/src/Project/Settings/EngineSettings.cpp` (`EngineSettings::RegisterSections`).
+- Scripts and build profiles reach any option by path, `Section.Field` (`SettingsAccess`; see [API reference](API_REFERENCE.md)).
+- **The shadow settings (and the global shadow switch) affect only OpenGL.** The Vulkan renderer never reads `ShadowSystem`; its atlas sizes and cascades are constants in `SceneGpuTypes.h`.
+
+## Measure and debug
+
+- CPU: `ProfileScope` / `FrameProfiler` (`Lunex/src/Core/FrameProfiler.h`). Its GPU timers are OpenGL queries and must not nest.
+- Vulkan GPU time per pass group: `VulkanSceneRenderer::Statistics::PassMs` (`PassName`); tracer: `VulkanPathTracer::GetStatistics`; OpenGL: `DeferredRenderer::GetStats`.
+- Repeatable runs: `LUNEX_BENCHMARK`, `LUNEX_SOAK`. Validation: `LUNEX_VULKAN_VALIDATION=1`. Both in [Build and test](BUILD_AND_TEST.md).
+- There are no automated rendering tests.
+
+## Checklist for a rendering change
+
+1. OpenGL deferred **and** forward (camera and material previews use forward).
+2. Vulkan raster, with validation on; resize the viewport and switch scenes (lifetime bugs show there).
+3. Path traced view: does the pass run, is it skipped on purpose, does accumulation reset?
+4. Skinned meshes, a node graph material (opaque, alpha cut, glass), mesh particles.
+5. Editor previews: camera preview, material preview, node previews, thumbnails; entity picking still works.
+6. Runtime and exported game: the editor records things the runtime may not (2D scene geometry was missing from games for that reason).
+7. Setting added: in the field macro, default off unless old projects should change.
+8. Say which backends were run and which were only compiled.
