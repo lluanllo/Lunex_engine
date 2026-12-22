@@ -147,7 +147,7 @@ namespace Lunex {
 			Entity entity{ h, &scene };
 			const auto& camera = entity.GetComponent<CameraComponent>();
 			if (!camera.Primary) continue;
-			out = camera.Camera.GetProjection() * glm::inverse(scene.GetWorldTransform(entity));
+			out = camera.Camera.GetProjection() * glm::inverse(scene.GetCameraTransform(entity));
 			return true;
 		}
 		return false;

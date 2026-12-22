@@ -1,6 +1,7 @@
 #include "stpch.h"
 #include "MeshAsset.h"
 #include "Log/Log.h"
+#include "Project/Project.h"
 
 #include <yaml-cpp/yaml.h>
 #include <glm/gtc/matrix_transform.hpp>
@@ -108,7 +109,7 @@ namespace Lunex {
 		out << YAML::BeginMap;
 		out << YAML::Key << "ID" << YAML::Value << (uint64_t)m_ID;
 		out << YAML::Key << "Name" << YAML::Value << m_Name;
-		out << YAML::Key << "SourcePath" << YAML::Value << m_SourcePath.string();
+		out << YAML::Key << "SourcePath" << YAML::Value << Project::StoredAssetPath(m_SourcePath);
 		out << YAML::EndMap;
 		
 		SerializeImportSettings(out);
@@ -149,7 +150,7 @@ namespace Lunex {
 			auto asset = CreateRef<MeshAsset>();
 			asset->m_ID = UUID(meshNode["ID"].as<uint64_t>());
 			asset->m_Name = meshNode["Name"].as<std::string>();
-			asset->m_SourcePath = meshNode["SourcePath"].as<std::string>();
+			asset->m_SourcePath = Project::ResolveAssetPath(meshNode["SourcePath"].as<std::string>());
 			asset->m_FilePath = path;
 			
 			asset->DeserializeImportSettings(data["ImportSettings"]);

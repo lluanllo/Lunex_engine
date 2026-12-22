@@ -11,6 +11,7 @@
 #include <unordered_map>
 #include <memory>
 #include <string>
+#include <vector>
 
 namespace Lunex {
 
@@ -27,6 +28,9 @@ namespace Lunex {
 		void OnScriptsStop(entt::registry& registry);
 		void OnScriptsUpdate(float deltaTime);
 
+		// The entity is about to be destroyed: its scripts end now (OnDestroy), while it still exists
+		void OnEntityDestroyed(entt::entity entity);
+
 		// Compilación de scripts
 		bool CompileScript(const std::string& scriptPath, std::string& outDLLPath);
 
@@ -38,11 +42,36 @@ namespace Lunex {
 		static void RequestSceneLoad(const std::string& scenePath);
 
 	private:
+		// One running script. They run in the order they started
+		struct Instance {
+			entt::entity Entity = entt::null;
+			size_t Index = 0;                      // its place in the ScriptComponent
+			std::string Source;                    // the path the component had
+			std::unique_ptr<ScriptPlugin> Plugin;
+			std::string LoadedCopy;                // the private DLL copy, deleted once unloaded
+			bool Ended = false;                    // OnDestroy ran; unloaded when no script is running
+		};
+
+		// Compiles (when needed) and starts the scripts of these entities
+		void StartScripts(entt::registry& registry, const std::vector<entt::entity>& entities);
+		void CompileScripts(entt::registry& registry, const std::vector<entt::entity>& entities);
+		// Entities created while playing (spawned, duplicated, loaded): their scripts start at the next update
+		void OnScriptAdded(entt::registry& registry, entt::entity entity);
+		void StartPending(entt::registry& registry);
+		// Still on its entity, with the same script. Keeps what the inspector shows up to date
+		bool IsAttached(entt::registry& registry, const Instance& instance) const;
+		void End(Instance& instance);
+		void UnloadEnded();
+		static void Unload(Instance& instance);
+
+	private:
 		// Contexto del engine para scripts
 		std::unique_ptr<EngineContext> m_EngineContext;
 
-		// Mapa de instancias de scripts (UUID -> ScriptPlugin)
-		std::unordered_map<UUID, std::unique_ptr<ScriptPlugin>> m_ScriptInstances;
+		std::vector<std::unique_ptr<Instance>> m_Instances;
+		std::vector<entt::entity> m_Pending;
+		std::unordered_map<std::string, std::string> m_CompiledDLLs;   // script -> DLL, this session
+		bool m_Running = false;
 
 		// Puntero a la scene actual
 		Scene* m_CurrentScene = nullptr;

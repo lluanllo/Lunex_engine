@@ -143,6 +143,42 @@ namespace Lunex::Inspectors {
 		}
 	}
 
+	namespace {
+		// The project's C++ scripts. Plugins are built on their own, and build folders hold no scripts
+		std::vector<std::string> ProjectScripts() {
+			namespace fs = std::filesystem;
+			std::vector<std::string> scripts;
+			if (!Project::GetActive()) return scripts;
+			std::error_code ec;
+			fs::recursive_directory_iterator it(Project::GetActiveAssetDirectory(), fs::directory_options::skip_permission_denied, ec), end;
+			for (; !ec && it != end; it.increment(ec)) {
+				std::error_code entryError;
+				if (it->is_directory(entryError)) {
+					const std::string folder = it->path().filename().string();
+					if (folder == "bin" || folder == "bin-int" || folder == "Plugins") it.disable_recursion_pending();
+				}
+				else if (it->path().extension() == ".cpp") scripts.push_back(Project::StoredAssetPath(it->path()));
+			}
+			std::sort(scripts.begin(), scripts.end());
+			return scripts;
+		}
+
+		void AddScriptTo(ScriptComponent& component, const std::string& script) {
+			component.AddScript(script);
+			LNX_LOG_INFO("Added script: {0}", script);
+		}
+
+		void DrawAddScriptPopup(ScriptComponent& component) {
+			static std::vector<std::string> s_Scripts;   // read when the popup opens
+			if (!ImGui::BeginPopup("##AddScript")) return;
+			if (ImGui::IsWindowAppearing()) s_Scripts = ProjectScripts();
+			if (s_Scripts.empty()) ImGui::TextDisabled("No scripts yet: right-click in the Content Browser, Create, Script");
+			for (const std::string& script : s_Scripts)
+				if (ImGui::MenuItem(script.c_str())) AddScriptTo(component, script);
+			ImGui::EndPopup();
+		}
+	}
+
 	void DrawScript(Entity entity, InspectorContext&) {
 		using namespace UI;
 		
@@ -259,9 +295,8 @@ namespace Lunex::Inspectors {
 				});
 				ScopedStyle borderSize(ImGuiStyleVar_FrameBorderSize, 1.0f);
 				
-				if (Button("+ Add Script", ButtonVariant::Default, ButtonSize::Large, Size(-1, 35))) {
-					// Drag & drop zone
-				}
+				if (Button("+ Add Script", ButtonVariant::Default, ButtonSize::Large, Size(-1, 35)))
+					ImGui::OpenPopup("##AddScript");
 			}
 
 			// Drag and drop
@@ -269,14 +304,10 @@ namespace Lunex::Inspectors {
 			if (ComponentDrawer::AcceptDropPayload("CONTENT_BROWSER_ITEM", &payloadData)) {
 				ContentBrowserPayload* data = (ContentBrowserPayload*)payloadData;
 				std::string ext = data->Extension;
-				if (ext == ".cpp" || ext == ".h") {
-					component.AddScript(data->RelativePath);
-					LNX_LOG_INFO("Added script: {0}", data->RelativePath);
-				}
-				else {
-					LNX_LOG_WARN("Only .cpp files are valid C++ scripts");
-				}
+				if (ext == ".cpp") AddScriptTo(component, Project::StoredAssetPath(data->FilePath));
+				else LNX_LOG_WARN("Only .cpp files are valid C++ scripts");
 			}
+			DrawAddScriptPopup(component);
 
 			ComponentDrawer::EndIndent();
 

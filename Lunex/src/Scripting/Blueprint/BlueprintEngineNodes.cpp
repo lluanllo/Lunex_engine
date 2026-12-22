@@ -317,17 +317,18 @@ namespace Lunex::Blueprint::Detail {
 			auto& tc = e.GetComponent<TransformComponent>();
 			const glm::vec3 d = x.V3(n, "Position") - WorldPosition(x, e);
 			if (glm::length(d) < 1e-5f) return;
-			const glm::quat to(LookAngles(d));
+			glm::quat to(LookAngles(d));
+			if (Entity parent = x.SceneRef->GetParent(e)) to = glm::inverse(glm::quat(x.SceneRef->GetWorldPose(parent).Rotation)) * to;
 			const float speed = x.F(n, "Speed");
 			tc.Rotation = speed > 0.0f ? glm::eulerAngles(glm::slerp(glm::quat(tc.Rotation), to, 1.0f - std::exp(-speed * x.DeltaTime))) : glm::eulerAngles(to);
 		}).Description = "Speed 0 = at once";
 		action("BP.MoveTo", "Move To", "Transform", 160.0f, { Target(), P("Position", PinType::Vec3), PF("Speed", 2.0f) }, { P("Arrived", PinType::Bool) }, [](Exec& x, const Node& n) {
 			Entity e = x.E(n);
 			if (!e) return;
-			glm::vec3& p = e.GetComponent<TransformComponent>().Translation;
+			const glm::vec3 p = WorldPosition(x, e);
 			const glm::vec3 d = x.V3(n, "Position") - p;
 			const float l = glm::length(d), step = x.F(n, "Speed") * x.DeltaTime;
-			p = l <= step ? x.V3(n, "Position") : p + d * (step / l);
+			x.SceneRef->SetWorldPosition(e, l <= step ? x.V3(n, "Position") : p + d * (step / l));
 			x.SetB(n, "Arrived", l <= step);
 		}).Description = "Straight towards a point (call it every frame)";
 		action("BP.MoveLocal", "Move Local", "Transform", 160.0f, { Target(), P("Delta", PinType::Vec3) }, {}, [](Exec& x, const Node& n) {

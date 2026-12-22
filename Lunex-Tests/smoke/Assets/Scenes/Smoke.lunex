@@ -1,4 +1,5 @@
 Scene: Smoke
+Version: 3
 Entities:
   - Entity: 9100000000000001
     TagComponent:

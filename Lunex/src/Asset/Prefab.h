@@ -128,6 +128,8 @@ namespace Lunex {
 		PrefabMetadata m_Metadata;
 		std::vector<PrefabEntityData> m_EntityData;
 		UUID m_RootEntityID = 0;
+		// Of a file older than scene format 3: its children inherited the position of their parent only
+		bool m_PositionOnlyChildren = false;
 		
 		// Original root entity's transform (for offset calculation during instantiation)
 		glm::vec3 m_OriginalRootPosition = glm::vec3(0.0f);

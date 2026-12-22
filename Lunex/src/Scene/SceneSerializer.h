@@ -10,13 +10,19 @@
 
 #include "Core/Core.h"
 #include "Scene.h"
+#include "Entity.h"
+
+#include <vector>
 
 namespace Lunex {
 	
 	/**
-	 * @brief Scene file format version
+	 * @brief Scene file format version (key "Version")
+	 *
+	 * 3: a child inherits the position, rotation and scale of its parent. Before it, and in files
+	 * without the key, it inherited the position only: those are converted when they are read.
 	 */
-	constexpr uint32_t SCENE_FORMAT_VERSION = 2;
+	constexpr uint32_t SCENE_FORMAT_VERSION = 3;
 	
 	class SceneSerializer {
 	public:
@@ -32,6 +38,9 @@ namespace Lunex {
 		static Entity DeserializeEntity(const Ref<Scene>& scene, const std::string& text);
 		// `yaml`: a document with an "Entities" list. Global settings are not touched
 		static bool DeserializeEntities(const Ref<Scene>& scene, const std::string& yaml);
+		// Entities (with their hierarchy) of a file older than version 3: their local transforms change so that
+		// each one stays where it was in the world. Returns how many changed
+		static size_t ConvertPositionOnlyChildren(Scene& scene, const std::vector<Entity>& entities);
 
 		// ========== BINARY FORMAT (Future) ==========
 		void SerializeRuntime(const std::string& filepath);

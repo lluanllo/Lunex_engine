@@ -42,7 +42,7 @@ namespace Lunex {
 		m_Items.clear();
 		for (Entity e : selection.GetTopLevel()) {
 			if (!e.HasComponent<TransformComponent>()) continue;
-			m_Items.push_back({ e, e.GetScene()->GetWorldTransform(e), e.GetComponent<TransformComponent>().Rotation });
+			m_Items.push_back({ e, e.GetScene()->GetWorldTransform(e), e.GetComponent<TransformComponent>() });
 		}
 		m_Individual = pivot == PivotPoint::IndividualOrigins;
 		m_LocalAxes = orientation == TransformOrientation::Local;
@@ -68,7 +68,7 @@ namespace Lunex {
 			// Same orientation, euler angles closest to where they started (no 360 degree jumps)
 			auto& rotation = target.GetComponent<TransformComponent>().Rotation;
 			for (int i = 0; i < 3; i++) {
-				const float diff = rotation[i] - item.Rotation[i];
+				const float diff = rotation[i] - item.Local.Rotation[i];
 				rotation[i] -= glm::two_pi<float>() * std::round(diff / glm::two_pi<float>());
 			}
 		}
@@ -79,8 +79,7 @@ namespace Lunex {
 			Entity target = item.Target;
 			Scene* scene = target.GetScene();
 			if (!scene || !scene->IsEntityValid(target)) continue;
-			scene->SetWorldTransform(target, item.World);
-			target.GetComponent<TransformComponent>().Rotation = item.Rotation;
+			target.GetComponent<TransformComponent>() = item.Local;
 		}
 		End();
 	}

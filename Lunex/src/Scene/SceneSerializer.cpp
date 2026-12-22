@@ -3,9 +3,12 @@
 
 #include "Entity.h"
 #include "Components.h"
+#include "Math/Math.h"
 #include "Scene/Serialization/ComponentSerializer.h"
 #include "Scene/Serialization/SceneSettingsSerializer.h"
 #include "Scene/Serialization/YamlFields.h"
+
+#include <glm/gtc/matrix_transform.hpp>
 
 #include <fstream>
 #include <unordered_set>
@@ -66,6 +69,7 @@ namespace Lunex {
 		YAML::Emitter out;
 		out << YAML::BeginMap;
 		out << YAML::Key << "Scene" << YAML::Value << "Untitled";
+		out << YAML::Key << "Version" << YAML::Value << SCENE_FORMAT_VERSION;
 		SceneSettingsSerializer::Write(out);
 
 		out << YAML::Key << "Entities" << YAML::Value << YAML::BeginSeq;
@@ -95,6 +99,15 @@ namespace Lunex {
 		LNX_LOG_TRACE("Deserializing scene '{0}'", data["Scene"].as<std::string>());
 		SceneSettingsSerializer::Read(data);
 		ReadEntities(m_Scene, data["Entities"]);
+
+		const uint32_t version = data["Version"].as<uint32_t>(0);
+		if (version > SCENE_FORMAT_VERSION) LNX_LOG_WARN("Scene '{0}' was saved by a newer engine (format {1}, this one reads {2})", filepath, version, SCENE_FORMAT_VERSION);
+		if (version < 3) {
+			std::vector<Entity> entities;
+			for (auto id : m_Scene->m_Registry.view<TransformComponent>()) entities.push_back({ id, m_Scene.get() });
+			if (const size_t converted = ConvertPositionOnlyChildren(*m_Scene, entities))
+				LNX_LOG_INFO("Scene '{0}' is of an older format: {1} children converted to inherit rotation and scale. Save it to keep it that way", filepath, converted);
+		}
 		return true;
 	}
 
@@ -113,6 +126,41 @@ namespace Lunex {
 		try { ReadEntities(scene, YAML::Load(yaml)["Entities"]); }
 		catch (const YAML::Exception& e) { LNX_LOG_ERROR("Entities: {0}", e.what()); return false; }
 		return true;
+	}
+
+	size_t SceneSerializer::ConvertPositionOnlyChildren(Scene& scene, const std::vector<Entity>& entities) {
+		// The world transform by the old rule: the parent only added its position
+		auto oldWorld = [&scene](Entity entity) {
+			glm::mat4 world = entity.GetComponent<TransformComponent>().GetTransform();
+			for (Entity parent = scene.GetParent(entity); parent && parent.HasComponent<TransformComponent>(); parent = scene.GetParent(parent))
+				world[3] += glm::vec4(parent.GetComponent<TransformComponent>().Translation, 0.0f);
+			return world;
+		};
+		struct Change { Entity Child; glm::vec3 Translation, Rotation, Scale; };
+		std::vector<Change> changes;
+		for (Entity entity : entities) {
+			Entity parent = scene.GetParent(entity);
+			if (!entity.HasComponent<TransformComponent>() || !parent || !parent.HasComponent<TransformComponent>()) continue;
+			const auto& above = parent.GetComponent<TransformComponent>();
+			if (above.Rotation == glm::vec3(0.0f) && above.Scale == glm::vec3(1.0f)) continue;
+			const glm::mat4 parentWorld = oldWorld(parent);
+			if (std::abs(glm::determinant(glm::mat3(parentWorld))) < 1e-12f) continue;
+			const auto& local = entity.GetComponent<TransformComponent>();
+			// (a mirrored child stays mirrored along the same axes)
+			const glm::vec3 sign(local.Scale.x < 0.0f ? -1.0f : 1.0f, local.Scale.y < 0.0f ? -1.0f : 1.0f, local.Scale.z < 0.0f ? -1.0f : 1.0f);
+			Change change{ entity };
+			if (!Math::DecomposeTransform(glm::scale(glm::inverse(parentWorld) * oldWorld(entity), sign), change.Translation, change.Rotation, change.Scale)) continue;
+			change.Scale *= sign;
+			changes.push_back(change);
+		}
+		// All at once: the old transforms of the parents were needed above
+		for (const Change& change : changes) {
+			auto& transform = Entity(change.Child).GetComponent<TransformComponent>();
+			transform.Translation = change.Translation;
+			transform.Rotation = change.Rotation;
+			transform.Scale = change.Scale;
+		}
+		return changes.size();
 	}
 
 	Entity SceneSerializer::DeserializeEntity(const Ref<Scene>& scene, const std::string& text) {

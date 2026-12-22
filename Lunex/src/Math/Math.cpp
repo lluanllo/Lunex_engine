@@ -47,28 +47,19 @@ namespace Lunex::Math {
 		scale.z = length(Row[2]);
 		Row[2] = detail::scale(Row[2], static_cast<T>(1));
 		
-		// At this point, the matrix (in rows[]) is orthonormal.
-		// Check for a coordinate system flip.  If the determinant
-		// is -1, then negate the matrix and the scaling factors.
-#if 0
-		Pdum3 = cross(Row[1], Row[2]); // v3Cross(row[1], row[2], Pdum3);
+		// A mirrored matrix: one axis is negative (which one cannot be told from the matrix)
+		Pdum3 = cross(Row[1], Row[2]);
 		if (dot(Row[0], Pdum3) < 0) {
-			for (length_t i = 0; i < 3; i++) {
-				scale[i] *= static_cast<T>(-1);
-				Row[i] *= static_cast<T>(-1);
-			}
+			scale.x = -scale.x;
+			Row[0] = -Row[0];
 		}
-#endif
 		
-		rotation.y = asin(-Row[0][2]);
-		if (cos(rotation.y) != 0) {
-			rotation.x = atan2(Row[1][2], Row[2][2]);
-			rotation.z = atan2(Row[0][1], Row[0][0]);
-		}
-		else {
-			rotation.x = atan2(-Row[2][0], Row[1][1]);
-			rotation.z = 0;
-		}
+		// X is measured after undoing Z, so that looking straight along an axis (Y at 90 degrees, where X
+		// and Z turn around the same line) still gives angles that make this rotation
+		rotation.y = atan2(-Row[0][2], length(vec2(Row[0][0], Row[0][1])));
+		rotation.z = atan2(Row[0][1], Row[0][0]);
+		const T sinZ = sin(rotation.z), cosZ = cos(rotation.z);
+		rotation.x = atan2(sinZ * Row[2][0] - cosZ * Row[2][1], cosZ * Row[1][1] - sinZ * Row[1][0]);
 		return true;
 	}
 }

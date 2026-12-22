@@ -27,6 +27,7 @@
 namespace Lunex {
 	class Entity;
 	class ScriptingEngine;
+	struct TransformComponent;
 	
 	// Forward declare systems
 	class PhysicsSystem2D;
@@ -86,9 +87,17 @@ namespace Lunex {
 			static inline float s_TimeScale = 1.0f;
 			static inline bool s_QuitRequested = false;
 
+			// A child inherits the position, rotation and scale of its parent
 			glm::mat4 GetWorldTransform(Entity entity);
 			// Sets the local transform so that the entity ends at this world transform
 			void SetWorldTransform(Entity entity, const glm::mat4& world);
+			// The same as position, rotation and scale. For an entity without a parent, its own values untouched
+			TransformComponent GetWorldPose(Entity entity);
+			void SetWorldPosition(Entity entity, const glm::vec3& position);
+			// (its scale stays as it is)
+			void SetWorldPose(Entity entity, const glm::vec3& position, const glm::quat& rotation);
+			// To look through it: its inverse is the view matrix, so without the scale it may inherit
+			glm::mat4 GetCameraTransform(Entity camera);
 			bool IsEntityValid(Entity entity) const;
 			// Not drawn: it or one of its parents has a HiddenComponent
 			bool IsHidden(entt::entity entity);

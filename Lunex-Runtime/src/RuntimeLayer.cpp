@@ -263,7 +263,7 @@ namespace Lunex {
 		DeferredRenderer::ExecuteLightingPass(m_Framebuffer);
 		if (auto* renderSystem = scene.GetSystem<SceneRenderSystem>()) {
 			if (Entity camera = scene.GetPrimaryCameraEntity())
-				renderSystem->RenderPostLightingRuntime(camera.GetComponent<CameraComponent>().Camera, scene.GetWorldTransform(camera));
+				renderSystem->RenderPostLightingRuntime(camera.GetComponent<CameraComponent>().Camera, scene.GetCameraTransform(camera));
 		}
 		DeferredRenderer::ExecutePostProcessing(m_Framebuffer);
 	}
@@ -275,14 +275,16 @@ namespace Lunex {
 		view.DrawGrid = false;
 		view.DrawOverlays2D = false;
 		if (Entity camera = scene.GetPrimaryCameraEntity()) {
-			const glm::mat4 world = scene.GetWorldTransform(camera);
-			const auto& lens = camera.GetComponent<CameraComponent>();
+			const glm::mat4 world = scene.GetCameraTransform(camera);
+			auto& lens = camera.GetComponent<CameraComponent>();
 			view.Projection = lens.Camera.GetProjection();
 			view.View = glm::inverse(world);
 			view.CameraPosition = glm::vec3(world[3]);
 			view.LensRadius = lens.GetLensRadius();
 			view.LensFocus = lens.FocusDistance;
 			view.LensBlades = lens.ApertureBlades;
+			// Sprites, circles, text and billboard particles: drawn with the scene, before post-processing
+			if (auto* renderSystem = scene.GetSystem<SceneRenderSystem>()) renderSystem->RenderPostLightingRuntime(lens.Camera, world);
 		}
 		else {
 			view.CameraPosition = glm::vec3(4.0f, 3.0f, 6.0f);

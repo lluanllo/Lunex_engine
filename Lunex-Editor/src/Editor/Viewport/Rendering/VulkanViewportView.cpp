@@ -25,7 +25,7 @@ namespace Lunex {
 		void UseGameCamera(VulkanRenderView& view, Scene& scene, const EditorCamera& fallback) {
 			Entity camera = scene.GetPrimaryCameraEntity();
 			if (!camera) { UseEditorCamera(view, fallback); return; }
-			const glm::mat4 world = scene.GetWorldTransform(camera);
+			const glm::mat4 world = scene.GetCameraTransform(camera);
 			const auto& lens = camera.GetComponent<CameraComponent>();
 			view.Projection = lens.Camera.GetProjection();
 			view.View = glm::inverse(world);

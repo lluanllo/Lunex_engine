@@ -138,7 +138,7 @@ namespace Lunex {
 			
 			if (!entity.HasComponent<TransformComponent>()) continue;
 			
-			auto& transform = entity.GetComponent<TransformComponent>();
+			const TransformComponent transform = m_Context->OwningScene->GetWorldPose(entity);
 			auto& rb2d = entity.GetComponent<Rigidbody2DComponent>();
 			
 			// Create body definition
@@ -155,8 +155,7 @@ namespace Lunex {
 			}
 			
 			rb2d.RuntimeBody = new b2BodyId(bodyId);
-			rb2d.LastSyncedTranslation = { transform.Translation.x, transform.Translation.y };
-			rb2d.LastSyncedRotation = transform.Rotation.z;
+			RememberPose(entity, rb2d);
 
 			// Create box collider if present
 			if (entity.HasComponent<BoxCollider2DComponent>()) {
@@ -198,35 +197,52 @@ namespace Lunex {
 	void PhysicsSystem2D::PushTransformsToPhysics() {
 		if (!m_Context || !m_Context->Registry) return;
 
-		const float eps = 1e-5f;
 		auto view = m_Context->Registry->view<TransformComponent, Rigidbody2DComponent>();
 		for (auto e : view) {
-			auto& transform = view.get<TransformComponent>(e);
 			auto& rb2d = view.get<Rigidbody2DComponent>(e);
 			if (!rb2d.RuntimeBody) continue;
 
-			glm::vec2 pos = { transform.Translation.x, transform.Translation.y };
-			bool moved = std::abs(pos.x - rb2d.LastSyncedTranslation.x) > eps ||
-				std::abs(pos.y - rb2d.LastSyncedTranslation.y) > eps ||
-				std::abs(transform.Rotation.z - rb2d.LastSyncedRotation) > eps;
+			Entity entity = { e, m_Context->OwningScene };
+			const TransformComponent tracked = TrackedPose(entity, rb2d);
+			const float eps = HasParent(entity) ? 1e-4f : 1e-5f;   // (worked out through the parent: less exact)
+			bool moved = std::abs(tracked.Translation.x - rb2d.LastSyncedTranslation.x) > eps ||
+				std::abs(tracked.Translation.y - rb2d.LastSyncedTranslation.y) > eps ||
+				std::abs(tracked.Rotation.z - rb2d.LastSyncedRotation) > eps;
 			if (!moved) continue;
+			const TransformComponent transform = m_Context->OwningScene->GetWorldPose(entity);
+			const glm::vec2 pos = { transform.Translation.x, transform.Translation.y };
 
 			b2BodyId bodyId = *static_cast<b2BodyId*>(rb2d.RuntimeBody);
 			b2Body_SetTransform(bodyId, { pos.x, pos.y }, b2MakeRot(transform.Rotation.z));
 			b2Body_SetAwake(bodyId, true);
 
-			rb2d.LastSyncedTranslation = pos;
-			rb2d.LastSyncedRotation = transform.Rotation.z;
+			rb2d.LastSyncedTranslation = { tracked.Translation.x, tracked.Translation.y };
+			rb2d.LastSyncedRotation = tracked.Rotation.z;
 		}
+	}
+
+	// See PhysicsSystem3D::TrackedPose
+	TransformComponent PhysicsSystem2D::TrackedPose(Entity entity, const Rigidbody2DComponent& rb2d) const {
+		if (rb2d.Type == Rigidbody2DComponent::BodyType::Dynamic) return entity.GetComponent<TransformComponent>();
+		return m_Context->OwningScene->GetWorldPose(entity);
+	}
+
+	void PhysicsSystem2D::RememberPose(Entity entity, Rigidbody2DComponent& rb2d) const {
+		const TransformComponent pose = TrackedPose(entity, rb2d);
+		rb2d.LastSyncedTranslation = { pose.Translation.x, pose.Translation.y };
+		rb2d.LastSyncedRotation = pose.Rotation.z;
+	}
+
+	bool PhysicsSystem2D::HasParent(Entity entity) const {
+		return entity.HasComponent<RelationshipComponent>() && entity.GetComponent<RelationshipComponent>().HasParent();
 	}
 
 	void PhysicsSystem2D::SyncTransformsFromPhysics() {
 		if (!m_Context || !m_Context->Registry) return;
 		
 		auto view = m_Context->Registry->view<Rigidbody2DComponent>();
-		std::vector<entt::entity> entities(view.begin(), view.end());
-		
-		if (entities.empty()) return;
+		std::vector<entt::entity> entities, children;
+		for (auto e : view) (HasParent({ e, m_Context->OwningScene }) ? children : entities).push_back(e);
 		
 		// Parallel sync for large entity counts
 		auto counter = JobSystem::Get().ParallelFor(
@@ -261,6 +277,34 @@ namespace Lunex {
 		);
 		
 		JobSystem::Get().Wait(counter);
+		SyncChildrenFromPhysics(children);
+	}
+
+	// Their transform is relative to a parent that may be a body too: after it, parents first
+	void PhysicsSystem2D::SyncChildrenFromPhysics(const std::vector<entt::entity>& children) {
+		if (children.empty()) return;
+		Scene& scene = *m_Context->OwningScene;
+		std::vector<std::pair<int, entt::entity>> ordered;
+		for (entt::entity e : children) {
+			int depth = 0;
+			for (Entity parent = scene.GetParent({ e, &scene }); parent; parent = scene.GetParent(parent)) depth++;
+			ordered.emplace_back(depth, e);
+		}
+		std::stable_sort(ordered.begin(), ordered.end(), [](const auto& a, const auto& b) { return a.first < b.first; });
+
+		for (const auto& [depth, e] : ordered) {
+			Entity entity = { e, &scene };
+			auto& rb2d = entity.GetComponent<Rigidbody2DComponent>();
+			if (!rb2d.RuntimeBody || rb2d.Type == Rigidbody2DComponent::BodyType::Static || !entity.HasComponent<TransformComponent>()) continue;
+			const b2BodyId body = *static_cast<b2BodyId*>(rb2d.RuntimeBody);
+			const b2Vec2 position = b2Body_GetPosition(body);
+			const float angle = b2Rot_GetAngle(b2Body_GetRotation(body));
+			const TransformComponent now = scene.GetWorldPose(entity);
+			if (std::abs(position.x - now.Translation.x) < 1e-4f && std::abs(position.y - now.Translation.y) < 1e-4f
+				&& std::abs(std::remainder(angle - now.Rotation.z, glm::two_pi<float>())) < 1e-4f) continue;   // already there
+			scene.SetWorldPose(entity, { position.x, position.y, now.Translation.z }, glm::quat(glm::vec3(now.Rotation.x, now.Rotation.y, angle)));
+			RememberPose(entity, rb2d);
+		}
 	}
 
 	void PhysicsSystem2D::CleanupRuntimeBodies() {

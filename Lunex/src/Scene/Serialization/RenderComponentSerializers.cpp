@@ -59,14 +59,14 @@ namespace Lunex::ComponentSerializers::Entries {
 		return ComponentSerializer::For<SpriteRendererComponent>("SpriteRendererComponent",
 			[](YAML::Emitter& out, SpriteRendererComponent& c) {
 				out << YAML::Key << "Color" << YAML::Value << c.Color;
-				if (c.Texture) out << YAML::Key << "TexturePath" << YAML::Value << c.Texture->GetPath();
+				if (c.Texture) out << YAML::Key << "TexturePath" << YAML::Value << Project::StoredAssetPath(c.Texture->GetPath());
 				out << YAML::Key << "TilingFactor" << YAML::Value << c.TilingFactor;
 			},
 			[](const YAML::Node& node, Entity entity) {
 				constexpr const char* kName = "SpriteRendererComponent";
 				auto& c = entity.AddComponent<SpriteRendererComponent>();
 				Read(node, "Color", c.Color, kName);
-				ReadInto<std::string>(node, "TexturePath", [&](const std::string& path) { c.Texture = Texture2D::Create(path); });
+				ReadInto<std::string>(node, "TexturePath", [&](const std::string& path) { c.Texture = Texture2D::Create(Project::ResolveAssetPath(path).string()); });
 				Read(node, "TilingFactor", c.TilingFactor, kName);
 			});
 	}
@@ -118,7 +118,7 @@ namespace Lunex::ComponentSerializers::Entries {
 			c.ImportedMaterials.clear();
 			bool allLoaded = true;
 			for (auto pathNode : paths) {
-				const std::string path = pathNode.as<std::string>();
+				const std::filesystem::path path = Project::ResolveAssetPath(pathNode.as<std::string>());
 				Ref<MaterialAsset> material = (!path.empty() && std::filesystem::exists(path)) ? MaterialAsset::LoadFromFile(path) : nullptr;
 				if (material) MaterialRegistry::Get().RegisterMaterial(material);
 				else allLoaded = false;
@@ -145,7 +145,7 @@ namespace Lunex::ComponentSerializers::Entries {
 				if (!c.ImportedMaterials.empty()) {
 					out << YAML::Key << "ImportedMaterialPaths" << YAML::Value << YAML::BeginSeq;
 					for (const auto& material : c.ImportedMaterials)
-						out << ((material && !material->GetPath().empty()) ? material->GetPath().string() : std::string());
+						out << ((material && !material->GetPath().empty()) ? Project::StoredAssetPath(material->GetPath()) : std::string());
 					out << YAML::EndSeq;
 				}
 			},
@@ -242,7 +242,7 @@ namespace Lunex::ComponentSerializers::Entries {
 		return ComponentSerializer::For<MaterialComponent>("MaterialComponent",
 			[](YAML::Emitter& out, MaterialComponent& c) {
 				out << YAML::Key << "MaterialAssetID" << YAML::Value << static_cast<uint64_t>(c.GetAssetID());
-				out << YAML::Key << "MaterialAssetPath" << YAML::Value << c.GetAssetPath();
+				out << YAML::Key << "MaterialAssetPath" << YAML::Value << Project::StoredAssetPath(c.GetAssetPath());
 				out << YAML::Key << "HasLocalOverrides" << YAML::Value << c.HasLocalOverrides();
 				// Only the overridden values: the file stays small
 				if (c.HasLocalOverrides()) {
@@ -264,10 +264,16 @@ namespace Lunex::ComponentSerializers::Entries {
 					Ref<MaterialAsset> material = registry.GetMaterial(id);
 					if (!material && node["MaterialAssetPath"]) {
 						const std::string path = node["MaterialAssetPath"].as<std::string>();
-						if (!path.empty()) material = registry.LoadMaterial(path);
+						if (!path.empty() && !std::filesystem::exists(Project::ResolveAssetPath(path))) {
+							// Kept, so saving the scene does not lose it
+							LNX_LOG_WARN("Material '{0}' not found, using the default one", path);
+							c.MaterialAssetID = id;
+							c.MaterialAssetPath = path;
+						}
+						else if (!path.empty()) material = registry.LoadMaterial(path);
 					}
 					if (material) c.SetMaterialAsset(material);
-					else LNX_LOG_WARN("MaterialAsset with UUID {0} not found, using default material", static_cast<uint64_t>(id));
+					else if (c.MaterialAssetID != id) LNX_LOG_WARN("MaterialAsset with UUID {0} not found, using default material", static_cast<uint64_t>(id));
 				}
 
 				// Local overrides; files older than material assets (no MaterialAssetID) stored their values the same way

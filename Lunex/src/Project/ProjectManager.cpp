@@ -141,6 +141,7 @@ namespace Lunex {
 		
 		// Create default scene YAML content
 		std::string sceneContent = R"(Scene: SampleScene
+Version: 3
 Entities:
   - Entity: 2207194862773423064
     TagComponent:
