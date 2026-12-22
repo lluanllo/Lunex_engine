@@ -22,6 +22,9 @@ Checked against commit `aea176a` (2026-12-22). Every entry was confirmed in the 
 
 | Defect | How to see it | Cause |
 |---|---|---|
+| **A saved scene with a Ragdoll and an Animator on one entity crashes the editor and the runtime when it is opened** (run 2026-12-22) | Add Ragdoll to an animated character, save, open the scene: `Slot not available` in `entt.hpp` | `ComponentSerializers::All` reads the ragdoll first, `Scene::OnComponentAdded` adds an Animator for it, and the Animator reader in `Lunex/src/Scene/Serialization/GameplayComponentSerializers.cpp` adds a second one. A file without the Animator entry loads |
+| **A new project shows only grey in Play** (run 2026-12-22) | Create a project, press Play | The camera of `ProjectManager::CreateDefaultScene` is orthographic with clip planes at -1 and 1; the cube is over 5 m away |
+| The log says "VSync is now enabled" when it is turned off too | Any run with VSync off | both texts are the same in `Lunex/src/Platform/Windows/WindowsWindow.cpp` |
 | **Saving a project without `Assets/Scenes/SampleScene.lunex` creates it again and makes it the start scene** | Delete or rename that scene, choose another start scene, save the project | `ProjectManager::CreateDefaultScene` in `Lunex/src/Project/ProjectManager.cpp`, called on every save |
 | A material duplicated or pasted in the Content Browser keeps the ID of the original: scenes mix them up | Duplicate a material, use both in a scene, open it again | `Duplicate` and `PasteInto` in `Lunex-Editor/src/Panels/ContentBrowser/AssetFileOperations.cpp` copy the file; scenes look a material up by ID first |
 | Values given to a node material of one entity (`material.SetParameter`, graph overrides) are not in the saved scene | Save and open it again | the `MaterialComponent` serializer in `Lunex/src/Scene/Serialization/RenderComponentSerializers.cpp` writes six flat values only |
@@ -30,7 +33,7 @@ Checked against commit `aea176a` (2026-12-22). Every entry was confirmed in the 
 | "Ctrl+Alt+S", shown for Save Scene As, does nothing | Press it | menu text in `MenuBarPanel.cpp` without an action |
 | Materials with cut-out transparency (alpha mask) cast the shadow of the whole triangle under Vulkan | A leaf or fence texture in the sun | the shadow pass has only a vertex shader (`Lunex-Editor/assets/shaders/vulkan/raster/shadow/depth.vert`) |
 
-These were found by reading the code.
+The ones without a date were found by reading the code.
 
 ## Declared but not implemented
 
@@ -50,7 +53,7 @@ These were found by reading the code.
 - **Rendering.** No render graph, no MSAA under Vulkan. The OpenGL renderer has no TAA, FXAA, DLSS, probes, volumes, depth of field or ambient occlusion pass. The path tracer needs Vulkan and ray tracing hardware. See the feature table in the [Rendering guide](RENDERING_GUIDE.md).
 - **2D physics.** No collision layers, queries or contact events for scripts.
 - **Networking.** No client prediction with input replay, and no relay when both routers use symmetric NAT.
-- **Scripts.** They have no function to create or destroy an entity: only `scene.Duplicate`, `net.Spawn` and `net.Despawn` (blueprints have nodes for it). A changed script loads at the next Play, not while the game runs. There is no C# (the README says there is).
+- **Scripts.** They have no function to create or destroy an entity: only `scene.Duplicate`, `net.Spawn` and `net.Despawn` (blueprints have nodes for it). A changed script loads at the next Play, not while the game runs. They cannot change the window (resolution, full screen, VSync, frame limit: only the build profile and F11 do), save options apart from a save slot, read the mouse wheel, resize a character controller, or know which bone a ray hit. There is no C# (the README says there is).
 - **Editor.** No question about unsaved changes (new, open, exit). Delete in the Content Browser is immediate and permanent. No control to choose the start scene of the project. No clipboard for entities.
 - **Export.** Only for the system the editor runs on.
 - **Assets.** A material file changed outside the editor is not reloaded (`MaterialRegistry::Update` has no caller). Images `.exr`, `.ktx`, `.ktx2` are not decoded. `AssetRegistry`, `AssetManager` and `AssetLoader` are initialized but nothing loads through them. Textures and prefabs are not part of the unified asset system (`Lunex/src/Core/Lunex.h` says "coming soon"); they have their own code.
