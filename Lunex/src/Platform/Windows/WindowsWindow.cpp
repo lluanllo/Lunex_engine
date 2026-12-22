@@ -186,7 +186,7 @@ namespace Lunex {
 		m_Data.VSync = enabled;
 		
 		
-		LNX_LOG_INFO("VSync is now {0}", enabled ? "enabled" : "enabled");
+		LNX_LOG_INFO("VSync is now {0}", enabled ? "enabled" : "disabled");
 	}
 	
 	bool WindowsWindow::IsVSync() const {

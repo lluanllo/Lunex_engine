@@ -16,6 +16,8 @@
 
 #include <algorithm>
 #include <cstdint>
+#include <cstdlib>
+#include <initializer_list>
 #include <string>
 #include <vector>
 
@@ -356,13 +358,17 @@ namespace Lunex {
 
 	// "Lunex.Settings": any option of the project settings by its path ("Section.Field",
 	// "Section.Group.Field"): "PostProcessPreferences.Exposure", "Physics.Gravity",
-	// "PostProcessPreferences.PathTracer.SamplesPerPixel"... Changes last until the game stops
+	// "PostProcessPreferences.PathTracer.SamplesPerPixel"... Changes last until the scene
+	// ends, unless they are saved; "Window.*" and "User.*" last until the game closes
 	struct SettingsService {
 		uint32_t Size;
 		int  (*Get)(const char* path, float* out4);                             // numbers it has (0: text, -1: no option)
 		bool (*Set)(const char* path, const float* numbers, int count);
 		int  (*GetText)(const char* path, char* out, int outSize);              // full length, -1: no option
 		bool (*SetText)(const char* path, const char* text);
+		bool (*Save)(const char* path);                                         // the player's options: the next run starts with it
+		bool (*Reset)(const char* path);                                        // the value the game started with, no longer saved
+		void (*ResetAll)();
 	};
 
 	// ========================================================================
@@ -1080,6 +1086,44 @@ namespace Lunex {
 		bool SetBool(const std::string& path, bool value)   { return SetFloat(path, value ? 1.0f : 0.0f); }
 		bool SetVec3(const std::string& path, const Vec3& v) { const float n[3] = { v.x, v.y, v.z }; return m_T && m_T->Set(path.c_str(), n, 3); }
 		bool SetText(const std::string& path, const std::string& text) { return m_T && m_T->SetText(path.c_str(), text.c_str()); }
+
+		// ---- Options of the player ----
+		// Saved apart from the save slots; the next run of the game starts with them. Any option that can
+		// be set, and "User.<anything>" for the game's own: settings.SetFloat("User.MouseSensitivity", 0.5f)
+		bool Save(const std::string& path) { return m_T && m_T->Save(path.c_str()); }
+		bool Save(std::initializer_list<const char*> paths) { bool all = true; for (const char* path : paths) all = Save(std::string(path)) && all; return all; }
+		bool Reset(const std::string& path) { return m_T && m_T->Reset(path.c_str()); }
+		// Every saved option back to what the game came with
+		void ResetAll() { if (m_T) m_T->ResetAll(); }
+
+		// ---- The window ----
+		// In the editor the values are kept but no window changes: CanChangeWindow() is false
+		struct Resolution { int Width, Height; };
+		bool CanChangeWindow() const { return GetBool("Window.Available"); }
+		bool SetFullscreen(bool on) { return SetInt("Window.Mode", on ? 1 : 0); }
+		bool IsFullscreen() const { return GetText("Window.Mode") == "Fullscreen"; }
+		// In a window its size (smaller if the screen has no room); in full screen the screen's mode of that size
+		bool SetResolution(int width, int height) { return SetInt("Window.Width", width) && SetInt("Window.Height", height); }
+		Resolution GetResolution() const { return { GetInt("Window.Width"), GetInt("Window.Height") }; }
+		Resolution GetDesktopResolution() const { return { GetInt("Window.DesktopWidth"), GetInt("Window.DesktopHeight") }; }
+		// What the screen can show, smallest first
+		std::vector<Resolution> GetResolutions() const {
+			std::vector<Resolution> all;
+			const std::string text = GetText("Window.Resolutions");
+			for (size_t at = 0; at < text.size();) {
+				size_t end = text.find(' ', at);
+				if (end == std::string::npos) end = text.size();
+				const size_t cross = text.find('x', at);
+				if (cross != std::string::npos && cross < end) all.push_back({ std::atoi(text.c_str() + at), std::atoi(text.c_str() + cross + 1) });
+				at = end + 1;
+			}
+			return all;
+		}
+		bool SetVSync(bool on) { return SetBool("Window.VSync", on); }
+		bool GetVSync() const { return GetBool("Window.VSync"); }
+		// Frames per second, 0: no limit
+		bool SetFrameRateLimit(int fps) { return SetInt("Window.FrameRateLimit", fps); }
+		int GetFrameRateLimit() const { return GetInt("Window.FrameRateLimit"); }
 
 		// The engine that draws the game: settings.UsePathTracer() / settings.UseRasterizer()
 		bool SetRenderEngine(const std::string& engine) { return SetText("Render.Engine", engine); }   // "Rasterizer", "PathTracer"

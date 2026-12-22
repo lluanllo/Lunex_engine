@@ -165,7 +165,7 @@ namespace Lunex::ComponentSerializers::Entries {
 			},
 			[](const YAML::Node& node, Entity entity) {
 				constexpr const char* kName = "AnimatorComponent";
-				auto& c = entity.AddComponent<AnimatorComponent>();
+				auto& c = entity.AddOrReplaceComponent<AnimatorComponent>();   // a ragdoll already added one
 				Read(node, "ClipIndex", c.ClipIndex, kName);
 				Read(node, "Speed", c.Speed, kName);
 				Read(node, "Loop", c.Loop, kName);

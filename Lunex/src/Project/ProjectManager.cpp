@@ -164,11 +164,11 @@ Entities:
       Tag: Main Camera
     TransformComponent:
       Translation: [3.6729867, 1.5245061, 4.00342]
-      Rotation: [0, 0.78539824, 0]
+      Rotation: [-0.273, 0.78539824, 0]
       Scale: [1, 1, 1]
     CameraComponent:
       Camera:
-        ProjectionType: 1
+        ProjectionType: 0
         PerspectiveFOV: 0.7853982
         PerspectiveNear: 0.01
         PerspectiveFar: 1000

@@ -1,5 +1,6 @@
 #include "stpch.h"
 #include "ScriptBindings.h"
+#include "Scripting/Runtime/GameOptions.h"
 #include "Scripting/Runtime/GameSettings.h"
 
 // "Lunex.Settings": GameSettings (any option of the project settings by its path)
@@ -33,6 +34,9 @@ namespace Lunex::ScriptBindings {
 			v.Text = text;
 			return GameSettings::Set(path, v);
 		};
+		t.Save = [](const char* path) { return path && GameOptions::Save(path); };
+		t.Reset = [](const char* path) { return path && GameOptions::Reset(path); };
+		t.ResetAll = [] { GameOptions::ResetAll(); };
 		RegisterService("Lunex.Settings", &t);
 	}
 

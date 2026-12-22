@@ -1,6 +1,7 @@
 #include "stpch.h"
 #include "BlueprintExec.h"
 
+#include "Scripting/Runtime/GameOptions.h"
 #include "Scripting/Runtime/GameSettings.h"
 #include "Scripting/Runtime/GameWorld.h"
 
@@ -13,7 +14,8 @@ namespace Lunex::Blueprint::Detail {
 		// A number option takes Value; a vector option takes Vector (a fourth number stays as it was)
 		bool SetNumbers(const std::string& path, float value, const glm::vec3& vector) {
 			SettingValue v;
-			if (!GameSettings::Get(path, v) || v.Count == 0) return false;
+			if (GameOptions::OwnsUser(path)) v.Count = 1;   // a value of the game's own may not exist yet
+			else if (!GameSettings::Get(path, v) || v.Count == 0) return false;
 			if (v.Count == 1) v.Numbers[0] = value;
 			else for (int i = 0; i < std::min(v.Count, 3); i++) v.Numbers[i] = vector[i];
 			return GameSettings::Set(path, v);
@@ -84,7 +86,8 @@ namespace Lunex::Blueprint::Detail {
 		});
 
 		// ================ PROJECT SETTINGS ================
-		const char* pathHelp = "Path of the option as the project file names it, e.g. PostProcessPreferences.Exposure or Physics.Gravity";
+		const char* pathHelp = "Path of the option as the project file names it, e.g. PostProcessPreferences.Exposure or Physics.Gravity. "
+			"Also Window.Width, .Height, .VSync, .FrameRateLimit, .Mode (text: Windowed or Fullscreen), and User.<name> for values of the game";
 		action("BP.SetSetting", "Set Setting", "Settings", 210.0f, { Str("Path", "PostProcessPreferences.Exposure"), PF("Value", 1.0f), P("Vector", PinType::Vec3) }, { P("Done", PinType::Bool) }, [](Exec& x, const Node& n) {
 			x.SetB(n, "Done", SetNumbers(x.S(n, "Path"), x.F(n, "Value"), x.V3(n, "Vector")));
 		}).Description = pathHelp;
@@ -101,6 +104,15 @@ namespace Lunex::Blueprint::Detail {
 			x.SetS(n, "Text", found ? v.Text : std::string());
 			x.SetB(n, "Found", found);
 		}).Description = pathHelp;
+
+		action("BP.SaveSetting", "Save Setting", "Settings", 210.0f, { Str("Path", "Window.Mode") }, { P("Done", PinType::Bool) }, [](Exec& x, const Node& n) {
+			x.SetB(n, "Done", GameOptions::Save(x.S(n, "Path")));
+		}).Description = "The next run of the game starts with the value this option has now";
+		action("BP.ResetSetting", "Reset Setting", "Settings", 210.0f, { Str("Path") }, {}, [](Exec& x, const Node& n) {
+			const std::string path = x.S(n, "Path");
+			if (path.empty()) GameOptions::ResetAll();
+			else GameOptions::Reset(path);
+		}).Description = "Back to the value the game came with, and no longer saved. No path: every saved option";
 
 		// ================ RENDER ENGINE ================
 		action("BP.SetRenderEngine", "Set Render Engine", "Settings", 190.0f, { P("Path Tracer", PinType::Bool, glm::vec4(1.0f)) }, {}, [](Exec& x, const Node& n) {

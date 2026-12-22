@@ -884,6 +884,7 @@ project "Lunex-Tests"
         "Lunex/src/Graph/NodeGraph.cpp",
         "Lunex/src/Resources/Animation/Animation.cpp",
         "Lunex/src/Network/NetTransport.cpp",
+        "Lunex/src/Scripting/Runtime/GameWindow.cpp", "Lunex/src/Scripting/Runtime/GameOptionsFile.cpp",
         "Lunex/src/Math/Math.cpp"
     }
 

@@ -48,6 +48,7 @@ Everything in `Lunex/src`, `Lunex-Editor/src` and `Lunex-Runtime/src` is interna
 | Scene files (YAML) | Done | `Lunex/src/Scene/SceneSerializer.h` |
 | Binary scene files | Planned: the functions are empty | `SceneSerializer::SerializeRuntime` |
 | Save games | Done | `Lunex/src/Scene/SaveGame.h` |
+| Window options and the player's saved options | Done | `Lunex/src/Scripting/Runtime/GameWindow.h`, `Lunex/src/Scripting/Runtime/GameOptions.h` |
 | Job system | Done | `Lunex/src/Core/JobSystem/JobSystem.h` |
 | CPU and GPU profiler | Done | `Lunex/src/Core/FrameProfiler.h` |
 | Projects, settings, build profiles, game export | Done; exports only for the system the editor runs on | `Lunex/src/Project` |
