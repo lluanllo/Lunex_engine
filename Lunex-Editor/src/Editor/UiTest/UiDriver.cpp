@@ -368,6 +368,7 @@ namespace Lunex {
 				return false;
 			}
 			ImGui::GetIO().AddMouseWheelEvent(0.0f, Number(a, 2, -1.0f));
+			Input::AddMouseWheel(0.0f, Number(a, 2, -1.0f));
 			m_Frames = 3;
 			return true;
 		}

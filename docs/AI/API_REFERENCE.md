@@ -88,7 +88,8 @@ Call in `Start`. The value set in the inspector replaces the code default at reg
 - `void* FindEntity(const std::string& name)` (first match), `void* Self() const`.
 - Other entities: `TransformOf`, `RigidbodyOf`, `Rigidbody3DOf`, `MaterialOf`, `CharacterOf`, `ParticlesOf`, `LightOf`, `CameraOf`, `TextOf`, `SpriteOf`, `RagdollOf`, `RigOf`, `ShapeKeysOf`, `AnimatorOf` (all take `void* entity`).
 - `LoadScene(const std::string& path)` (relative to assets, applied at end of frame), `QuitGame()`, `SetTimeScale(float)`, `GetTimeScale()`, `Pause()`, `Resume()`.
-- `LockMouse(bool locked = true)`, `IsMouseLocked()`, `Vec2 GetMouseDelta()`.
+- `LockMouse(bool locked = true)`, `IsMouseLocked()`, `Vec2 GetMouseDelta()` (0 while the mouse is not locked).
+- `Vec2 GetMouseWheel()`: notches turned this frame, `y` 1 away from the user and -1 towards them, `x` for wheels that tilt (1 to the right); fractions on touchpads. Also while the mouse is not locked. Blueprint node: `Mouse Wheel`.
 - `PlayAnimation(int clipIndex = -1)`, `StopAnimation()` (own Animator).
 - `SendEvent(void* entity, name, float value = 0.0f, text = "")`, `Broadcast(name, value = 0.0f, text = "")`.
 - `IsJointBroken(void* entity = nullptr)`, `JointBroke(entity)`, `BreakJoint(entity)`, `SetClothWind(const Vec3& wind, void* entity = nullptr)`.

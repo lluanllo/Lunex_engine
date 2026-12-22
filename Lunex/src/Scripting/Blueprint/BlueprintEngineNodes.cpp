@@ -84,6 +84,9 @@ namespace Lunex::Blueprint::Detail {
 		pure("BP.MouseDelta", "Mouse Delta", "Input Devices", 150.0f, {}, { P("X", PinType::Float), P("Y", PinType::Float) },
 			[](Exec& x, const Node& n) { const auto [dx, dy] = Input::GetMouseDelta(); const bool on = Input::IsCursorLocked(); x.SetF(n, "X", on ? dx : 0.0f); x.SetF(n, "Y", on ? dy : 0.0f); })
 			.Description = "Movement of the mouse this frame in pixels, while the mouse is locked";
+		pure("BP.MouseWheel", "Mouse Wheel", "Input Devices", 150.0f, {}, { P("Up", PinType::Float), P("Right", PinType::Float) },
+			[](Exec& x, const Node& n) { const auto [wx, wy] = Input::GetMouseWheel(); x.SetF(n, "Up", wy); x.SetF(n, "Right", wx); })
+			.Description = "Notches the wheel turned this frame: 1 away from you, -1 towards you, 0 while it is still";
 		action("BP.LockMouse", "Lock Mouse", "Input Devices", 150.0f, { P("Locked", PinType::Bool, glm::vec4(1.0f)) }, {}, [](Exec& x, const Node& n) { Input::SetCursorLocked(x.B(n, "Locked")); })
 			.Description = "Hides the cursor and keeps it in the window (Escape gives it back in the editor, a click on the viewport takes it again)";
 		pure("BP.IsMouseLocked", "Is Mouse Locked", "Input Devices", 160.0f, {}, { P("Locked", PinType::Bool) }, [](Exec& x, const Node& n) { x.SetB(n, "Locked", Input::IsCursorLocked()); });

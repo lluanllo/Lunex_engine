@@ -444,6 +444,8 @@ namespace Lunex {
 
         // The other parts of the engine, by name (LunexServices.h): null when this build has none
         const void* (*GetService)(const char* name);
+
+        void (*GetMouseWheel)(float* x, float* y);
     };
 
     // Materials of an entity: changes are local to that entity (the asset is untouched).
@@ -1229,6 +1231,8 @@ namespace Lunex {
         void LockMouse(bool locked = true) { if (auto* s = Services()) s->LockMouse(locked); }
         bool IsMouseLocked()               { auto* s = Services(); return s && s->IsMouseLocked(); }
         Vec2 GetMouseDelta()               { Vec2 d(0, 0); if (auto* s = Services()) s->GetMouseDelta(&d.x, &d.y); return d; }
+        // Notches the wheel turned this frame: y 1 away from the user, -1 towards them; x for wheels that tilt. 0 while it is still
+        Vec2 GetMouseWheel()               { Vec2 w(0, 0); if (auto* s = Services()) s->GetMouseWheel(&w.x, &w.y); return w; }
         const GameServices* Services() const {
             const GameServices* s = m_Context ? m_Context->services : nullptr;
             return s && s->Size >= sizeof(GameServices) ? s : nullptr;
