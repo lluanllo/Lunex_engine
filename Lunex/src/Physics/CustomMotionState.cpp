@@ -5,21 +5,21 @@
 
 namespace Lunex {
 
-    CustomMotionState::CustomMotionState(const glm::vec3& position, const glm::quat& rotation)
-        : m_Position(position), m_Rotation(rotation)
+    CustomMotionState::CustomMotionState(const glm::vec3& position, const glm::quat& rotation, const btTransform& offset)
+        : m_Offset(offset), m_OffsetInverse(offset.inverse()), m_Position(position), m_Rotation(rotation)
     {
     }
 
     void CustomMotionState::getWorldTransform(btTransform& worldTrans) const
     {
-        worldTrans.setOrigin(PhysicsUtils::ToBullet(m_Position));
-        worldTrans.setRotation(PhysicsUtils::ToBullet(m_Rotation));
+        worldTrans = btTransform(PhysicsUtils::ToBullet(m_Rotation), PhysicsUtils::ToBullet(m_Position)) * m_Offset;
     }
 
     void CustomMotionState::setWorldTransform(const btTransform& worldTrans)
     {
-        m_Position = PhysicsUtils::GetPosition(worldTrans);
-        m_Rotation = PhysicsUtils::GetRotation(worldTrans);
+        const btTransform entity = worldTrans * m_OffsetInverse;
+        m_Position = PhysicsUtils::GetPosition(entity);
+        m_Rotation = PhysicsUtils::GetRotation(entity);
 
         // TODO: Update entity transform if m_Entity is valid
         // This is where you would call: entity->GetComponent<TransformComponent>().SetTransform(...)

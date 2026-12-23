@@ -885,15 +885,17 @@ project "Lunex-Tests"
         "Lunex/src/Resources/Animation/Animation.cpp",
         "Lunex/src/Network/NetTransport.cpp",
         "Lunex/src/Scripting/Runtime/GameWindow.cpp", "Lunex/src/Scripting/Runtime/GameOptionsFile.cpp",
-        "Lunex/src/Math/Math.cpp"
+        "Lunex/src/Math/Math.cpp",
+        "Lunex/src/Physics/CustomMotionState.cpp", "Lunex/src/Physics/PhysicsWorld.cpp", "Lunex/src/Physics/Debug/PhysicsDebugDrawer.cpp",
+        "Lunex/src/Physics/Components/ColliderComponent.cpp", "Lunex/src/Physics/Components/RigidBodyComponent.cpp"
     }
 
     -- The stub first: its stpch.h, Core/Core.h and Log/Log.h stand in for the engine's
-    includedirs { "%{prj.name}/stub", "Lunex/src", "%{IncludeDir.glm}", "%{IncludeDir.yaml_cpp}", "%{IncludeDir.ENet}" }
+    includedirs { "%{prj.name}/stub", "Lunex/src", "%{IncludeDir.glm}", "%{IncludeDir.yaml_cpp}", "%{IncludeDir.ENet}", "%{IncludeDir.Bullet3}", "%{IncludeDir.entt}" }
 
     defines { "GLM_ENABLE_EXPERIMENTAL", "YAML_CPP_STATIC_DEFINE" }
 
-    links { "yaml-cpp", "ENet" }
+    links { "yaml-cpp", "ENet", "Bullet3" }
 
     filter "toolset:msc*"
         buildoptions { "/utf-8", "/fp:precise" }

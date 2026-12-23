@@ -2,6 +2,7 @@
 
 #include "../BulletPhysics.h"
 #include <glm/glm.hpp>
+#include <glm/gtc/quaternion.hpp>
 #include <memory>
 #include <vector>
 
@@ -56,10 +57,11 @@ namespace Lunex {
         btCollisionShape* GetShape() const { return m_Shape.get(); }
         ShapeType GetShapeType() const { return m_ShapeType; }
         
-        // Offset (local position/rotation relative to body)
+        // Where the shape is, seen from the entity (in its axes, already scaled). The body is created there
         void SetOffset(const glm::vec3& position, const glm::quat& rotation = glm::quat(1, 0, 0, 0));
         glm::vec3 GetOffsetPosition() const { return m_OffsetPosition; }
         glm::quat GetOffsetRotation() const { return m_OffsetRotation; }
+        btTransform GetOffset() const;
 
         // Properties
         bool IsValid() const { return m_Shape != nullptr; }

@@ -28,7 +28,7 @@ namespace Lunex {
         m_Collider = collider;
 
         // Create motion state
-        m_MotionState = std::make_unique<CustomMotionState>(position, rotation);
+        m_MotionState = std::make_unique<CustomMotionState>(position, rotation, collider->GetOffset());
 
         // Calculate local inertia
         btVector3 localInertia(0, 0, 0);
@@ -238,12 +238,7 @@ namespace Lunex {
     {
         if (m_RigidBody && m_MotionState)
         {
-            btTransform transform;
-            m_MotionState->getWorldTransform(transform);
-            transform.setOrigin(PhysicsUtils::ToBullet(position));
-            m_RigidBody->setWorldTransform(transform);
-            m_MotionState->setWorldTransform(transform);
-            m_RigidBody->activate();
+            SetTransform(position, m_MotionState->GetRotation());
         }
     }
 
@@ -251,12 +246,7 @@ namespace Lunex {
     {
         if (m_RigidBody && m_MotionState)
         {
-            btTransform transform;
-            m_MotionState->getWorldTransform(transform);
-            transform.setRotation(PhysicsUtils::ToBullet(rotation));
-            m_RigidBody->setWorldTransform(transform);
-            m_MotionState->setWorldTransform(transform);
-            m_RigidBody->activate();
+            SetTransform(m_MotionState->GetPosition(), rotation);
         }
     }
 
@@ -264,13 +254,22 @@ namespace Lunex {
     {
         if (m_RigidBody && m_MotionState)
         {
+            m_MotionState->SetTransform(position, rotation);
             btTransform transform;
-            transform.setOrigin(PhysicsUtils::ToBullet(position));
-            transform.setRotation(PhysicsUtils::ToBullet(rotation));
+            m_MotionState->getWorldTransform(transform);
             m_RigidBody->setWorldTransform(transform);
-            m_MotionState->setWorldTransform(transform);
             m_RigidBody->activate();
         }
+    }
+
+    btTransform RigidBodyComponent::GetOffset() const
+    {
+        return m_Collider ? m_Collider->GetOffset() : btTransform::getIdentity();
+    }
+
+    btTransform RigidBodyComponent::GetEntityFrame() const
+    {
+        return m_RigidBody ? m_RigidBody->getWorldTransform() * GetOffset().inverse() : btTransform::getIdentity();
     }
 
     glm::vec3 RigidBodyComponent::GetPosition() const
