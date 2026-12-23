@@ -101,13 +101,30 @@ vec3 airDepthPdf(vec3 sigmaT, vec3 tr, vec3 trSeg, float depthSeg) {
 // ---- Light scattered toward the path at p (one punctual light, its shadow and the phase) ----
 #ifndef NO_TRACE
 vec3 mediumLight(vec3 p, vec3 d, float g) {
-	if (F.Counts.x <= 0) return vec3(0.0);
+	int count = F.Counts.x, m = min(count, 16);
+	if (count <= 0) return vec3(0.0);
+	// Chosen by what it gives here (as the surfaces do: one of many lights at random would leave the halo of
+	// each to a few samples so bright that the limit of fireflies takes them away)
 	vec4 ul = rnd4();
-	int li = min(int(ul.x * float(F.Counts.x)), F.Counts.x - 1);
-	vec3 ld; float ldist;
-	vec3 Li = punctualLight(L[li], p, ld, ldist);
-	if (max3(Li) <= 0.0) return vec3(0.0);
-	softenLight(L[li], p, ul.yz, ld, ldist);
-	return Li * visibility(p, ld, ld, ldist) * (hgPhase(dot(d, ld), g) * float(F.Counts.x));
+	float sum = 0.0, chosenW = 0.0, x = ul.x;
+	int chosen = -1;
+	vec3 ld, Li;
+	float ldist;
+	for (int k = 0; k < m; k++) {
+		int i = count > m ? min(int((float(k) + ul.w) * float(count) / float(m)), count - 1) : k;
+		Li = punctualLight(L[i], p, ld, ldist);
+		float w = luma(Li) * hgPhase(dot(d, ld), g);
+		if (w <= 0.0) continue;
+		sum += w;
+		float q = w / sum;
+		if (x < q) { chosen = i; chosenW = w; x /= q; }
+		else x = (x - q) / max(1.0 - q, 1e-6);
+	}
+	if (chosen < 0) return vec3(0.0);
+	Li = punctualLight(L[chosen], p, ld, ldist);
+	softenLight(L[chosen], p, ul.yz, ld, ldist);
+	// (a light without shadows lights the air through what is around it too, as it does the surfaces)
+	vec3 vis = L[chosen].Cone.w > 0.5 ? vec3(1.0) : visibility(p, ld, ld, ldist);
+	return Li * vis * (hgPhase(dot(d, ld), g) * sum / chosenW * float(count) / float(m));
 }
 #endif
