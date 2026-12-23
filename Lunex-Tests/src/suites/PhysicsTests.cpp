@@ -1,0 +1,123 @@
+// Physics: the Offset of a collider. The shape is where the offset says, the entity stays where it was put,
+// and a dynamic body turns around the center of its collider
+#include "../Suite.h"
+#include "stpch.h"
+#include "Physics/PhysicsWorld.h"
+#include "Physics/PhysicsUtils.h"
+#include "Physics/Components/ColliderComponent.h"
+#include "Physics/Components/RigidBodyComponent.h"
+
+#include <glm/gtc/quaternion.hpp>
+
+#include <cmath>
+#include <cstdio>
+
+namespace Suite_Physics {
+
+	using namespace Lunex;
+
+	int g_Pass = 0, g_Fail = 0;
+
+	void Check(bool ok, const char* what) {
+		if (ok) { g_Pass++; return; }
+		g_Fail++;
+		printf("FAIL %s\n", what);
+	}
+	bool Near(const glm::vec3& a, const glm::vec3& b, float eps = 1e-3f) { return glm::length(a - b) < eps; }   // (NaN fails)
+
+	// A box with an offset, as PhysicsSystem3D::CreateBodyFor makes it
+	struct Box {
+		PhysicsWorld& World;
+		ColliderComponent Collider;
+		RigidBodyComponent Body;
+
+		Box(PhysicsWorld& world, const glm::vec3& half, const glm::vec3& offset, const glm::vec3& at, const glm::quat& turn, float mass, bool kinematic = false) : World(world) {
+			Collider.CreateBoxShape(half);
+			Collider.SetOffset(offset);
+			PhysicsMaterial material;
+			material.Mass = mass;
+			material.IsStatic = mass <= 0.0f && !kinematic;
+			material.IsKinematic = kinematic;
+			Body.Create(&world, &Collider, material, at, turn);
+		}
+		~Box() { Body.Destroy(&World); }
+	};
+
+	const glm::quat kStraight(1.0f, 0.0f, 0.0f, 0.0f);
+
+	bool HitsAt(PhysicsWorld& world, const glm::vec3& center) {   // from both sides along X, 5 m away
+		const auto a = world.Raycast(center - glm::vec3(5, 0, 0), center), b = world.Raycast(center + glm::vec3(5, 0, 0), center);
+		return a.Hit && b.Hit;
+	}
+
+	void Static() {
+		PhysicsWorld world;
+		Box post(world, { 0.2f, 1.0f, 0.2f }, { 0, 1, 0 }, { 3, 0, 0 }, kStraight, 0.0f);   // its origin at the foot
+		Check(HitsAt(world, { 3, 1.8f, 0 }), "a post with its origin at the foot is hit near its top");
+		Check(!world.Raycast({ -2, -0.5f, 0 }, { 8, -0.5f, 0 }).Hit, "and there is nothing below its foot");
+		Check(Near(post.Body.GetPosition(), { 3, 0, 0 }), "the entity stays at the foot");
+
+		// Lying down: the offset turns with the entity
+		Box lying(world, { 0.2f, 1.0f, 0.2f }, { 0, 1, 0 }, { 0, 5, 0 }, glm::angleAxis(glm::half_pi<float>(), glm::vec3(1, 0, 0)), 0.0f);
+		Check(HitsAt(world, { 0, 5, 1.8f }), "the offset turns with the entity");
+		Check(!world.Raycast({ -5, 5, -0.5f }, { 5, 5, -0.5f }).Hit, "and is not on the other side");
+	}
+
+	void Kinematic() {
+		PhysicsWorld world;
+		Box gate(world, { 1, 1, 0.1f }, { 0, 1, 0 }, { 0, 0, 0 }, kStraight, 0.0f, true);
+		Check(world.Raycast({ 0, 1, -5 }, { 0, 1, 5 }).Hit, "a closed gate stops");
+		gate.Body.SetTransform({ 0, 2.5f, 0 }, kStraight);
+		for (int i = 0; i < 5; i++) world.StepSimulation(1.0f / 60.0f, 1, 1.0f / 60.0f);
+		Check(!world.Raycast({ 0, 1, -5 }, { 0, 1, 5 }).Hit, "and lifted, it lets through");
+		Check(world.Raycast({ 0, 4, -5 }, { 0, 4, 5 }).Hit, "it is above");
+		Check(Near(gate.Body.GetPosition(), { 0, 2.5f, 0 }, 1e-5f), "the entity is where it was moved");
+		gate.Body.SetPosition({ 1, 0, 0 });
+		Check(Near(gate.Body.GetPosition(), { 1, 0, 0 }, 1e-5f), "SetPosition places the entity");
+		const glm::quat turn = glm::angleAxis(0.7f, glm::normalize(glm::vec3(1, 2, 3)));
+		gate.Body.SetRotation(turn);
+		Check(Near(gate.Body.GetPosition(), { 1, 0, 0 }, 1e-5f), "SetRotation turns it around the entity");
+		Check(std::abs(glm::dot(gate.Body.GetRotation(), turn)) > 1.0f - 1e-5f, "and gives that rotation");
+		const btTransform frame = gate.Body.GetEntityFrame();
+		Check(Near(PhysicsUtils::GetPosition(frame), { 1, 0, 0 }, 1e-4f), "the entity can be found from the body");
+	}
+
+	void Dynamic() {
+		PhysicsWorld world;
+		Box ground(world, { 20, 0.5f, 20 }, { 0, -0.5f, 0 }, { 0, 0, 0 }, kStraight, 0.0f);   // its top at 0
+		Box barrel(world, { 0.3f, 0.5f, 0.3f }, { 0, 0.5f, 0 }, { 0, 1, 0 }, kStraight, 5.0f);
+		Box plain(world, { 0.3f, 0.5f, 0.3f }, { 0, 0, 0 }, { 4, 1.5f, 0 }, kStraight, 5.0f);
+		for (int i = 0; i < 240; i++) world.StepSimulation(1.0f / 60.0f, 1, 1.0f / 60.0f);
+		const glm::vec3 at = barrel.Body.GetPosition(), reference = plain.Body.GetPosition();
+		Check(std::abs(at.y) < 0.06f, "a barrel with its origin at the foot stands on the ground");
+		Check(std::abs((reference.y - at.y) - 0.5f) < 0.02f, "like the one with its origin in the middle");
+		Check(glm::length(glm::vec2(at.x, at.z)) < 0.02f, "without sliding away");
+
+		// Spinning freely, the center of the collider keeps still and the entity goes around it
+		PhysicsWorld space;
+		space.SetGravity(glm::vec3(0.0f));
+		Box rod(space, { 0.1f, 1.0f, 0.1f }, { 0, 1, 0 }, { 0, 0, 0 }, kStraight, 1.0f);
+		rod.Body.SetDamping(0.0f, 0.0f);
+		rod.Body.SetAngularVelocity({ 0, 0, 3 });
+		float farthest = 0.0f, moved = 0.0f;
+		for (int i = 0; i < 90; i++) {
+			space.StepSimulation(1.0f / 60.0f, 1, 1.0f / 60.0f);
+			const glm::vec3 center = rod.Body.GetPosition() + rod.Body.GetRotation() * glm::vec3(0, 1, 0);
+			farthest = std::max(farthest, glm::length(center - glm::vec3(0, 1, 0)));
+			moved = std::max(moved, glm::length(rod.Body.GetPosition()));
+		}
+		Check(farthest < 0.01f, "a body turns around the center of its collider");
+		Check(moved > 1.0f, "and the entity goes around it");
+	}
+
+	int RunSuite() {
+		Static();
+		Kinematic();
+		Dynamic();
+		printf("%d passed, %d failed\n", g_Pass, g_Fail);
+		return g_Fail ? 1 : 0;
+	}
+
+}
+
+static LunexTests::Registrar s_Register("Physics", &Suite_Physics::RunSuite);

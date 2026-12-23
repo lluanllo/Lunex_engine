@@ -325,9 +325,10 @@ namespace Lunex {
 			for (auto k : registry.view<TransformComponent, Rigidbody3DComponent>()) {
 				auto& rb = registry.get<Rigidbody3DComponent>(k);
 				if (rb.Type != Rigidbody3DComponent::BodyType::Kinematic || !rb.RuntimeBody) continue;
-				btRigidBody* body = static_cast<RigidBodyComponent*>(rb.RuntimeBody)->GetRigidBody();
+				auto* component = static_cast<RigidBodyComponent*>(rb.RuntimeBody);
+				btRigidBody* body = component->GetRigidBody();
 				moved.push_back({ body, body->getWorldTransform() });
-				body->setWorldTransform(PoseOf(m_Context->OwningScene->GetWorldPose({ k, m_Context->OwningScene })));
+				body->setWorldTransform(PoseOf(m_Context->OwningScene->GetWorldPose({ k, m_Context->OwningScene })) * component->GetOffset());
 				World()->updateSingleAabb(body);
 			}
 		for (auto e : registry.view<TransformComponent, CharacterController3DComponent>()) {

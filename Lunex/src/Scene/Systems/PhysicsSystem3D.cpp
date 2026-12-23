@@ -189,7 +189,7 @@ namespace Lunex {
 				auto& bc3d = m_Context->Registry->get<BoxCollider3DComponent>(e);
 				glm::vec3 scaledHalfExtents = bc3d.HalfExtents * transform.Scale;
 				collider->CreateBoxShape(scaledHalfExtents);
-				collider->SetOffset(bc3d.Offset);
+				collider->SetOffset(bc3d.Offset * transform.Scale);
 			}
 			else if (m_Context->Registry->all_of<SphereCollider3DComponent>(e)) {
 				auto& sc3d = m_Context->Registry->get<SphereCollider3DComponent>(e);
@@ -199,27 +199,27 @@ namespace Lunex {
 					transform.Scale.z 
 				});
 				collider->CreateSphereShape(scaledRadius);
-				collider->SetOffset(sc3d.Offset);
+				collider->SetOffset(sc3d.Offset * transform.Scale);
 			}
 			else if (m_Context->Registry->all_of<CapsuleCollider3DComponent>(e)) {
 				auto& cc3d = m_Context->Registry->get<CapsuleCollider3DComponent>(e);
 				float scaledRadius = cc3d.Radius * std::max(transform.Scale.x, transform.Scale.z);
 				float scaledHeight = cc3d.Height * transform.Scale.y;
 				collider->CreateCapsuleShape(scaledRadius, scaledHeight);
-				collider->SetOffset(cc3d.Offset);
+				collider->SetOffset(cc3d.Offset * transform.Scale);
 			}
 			else if (m_Context->Registry->all_of<CylinderCollider3DComponent>(e)) {
 				auto& cy3d = m_Context->Registry->get<CylinderCollider3DComponent>(e);
 				glm::vec3 scaledHalfExtents = cy3d.HalfExtents * transform.Scale;
 				collider->CreateCylinderShape(scaledHalfExtents);
-				collider->SetOffset(cy3d.Offset);
+				collider->SetOffset(cy3d.Offset * transform.Scale);
 			}
 			else if (m_Context->Registry->all_of<ConeCollider3DComponent>(e)) {
 				auto& cn3d = m_Context->Registry->get<ConeCollider3DComponent>(e);
 				float scaledRadius = cn3d.Radius * std::max(transform.Scale.x, transform.Scale.z);
 				float scaledHeight = cn3d.Height * transform.Scale.y;
 				collider->CreateConeShape(scaledRadius, scaledHeight);
-				collider->SetOffset(cn3d.Offset);
+				collider->SetOffset(cn3d.Offset * transform.Scale);
 			}
 			else if (m_Context->Registry->all_of<MeshCollider3DComponent>(e)) {
 				auto& mc3d = m_Context->Registry->get<MeshCollider3DComponent>(e);
@@ -319,6 +319,11 @@ namespace Lunex {
 		return rb && rb->RuntimeBody ? static_cast<RigidBodyComponent*>(rb->RuntimeBody)->GetRigidBody() : nullptr;
 	}
 
+	// Where the entity of a body is: the body is at the center of its collider, and anchors are relative to the entity
+	static btTransform EntityFrame(entt::registry& registry, entt::entity e) {
+		return static_cast<RigidBodyComponent*>(registry.get<Rigidbody3DComponent>(e).RuntimeBody)->GetEntityFrame();
+	}
+
 	void* PhysicsSystem3D::BodyOf(uint64_t uuid) const {
 		auto it = m_JointLookup.find(uuid);
 		if (it == m_JointLookup.end() || !m_Context->Registry->valid(it->second)) return nullptr;
@@ -341,11 +346,10 @@ namespace Lunex {
 			if (!a || !b || a == b) continue;   // needs a Rigidbody 3D on both sides
 
 			const glm::vec3 scale = m_Context->OwningScene->GetWorldPose({ e, m_Context->OwningScene }).Scale;
-			const btVector3 pivotA(joint.Anchor.x * scale.x, joint.Anchor.y * scale.y, joint.Anchor.z * scale.z);
-			const btTransform xfA = a->getWorldTransform(), xfB = b->getWorldTransform();
-			const btVector3 anchor = xfA * pivotA;
+			const btTransform entityA = EntityFrame(registry, e), xfA = a->getWorldTransform(), xfB = b->getWorldTransform();
+			const btVector3 anchor = entityA * btVector3(joint.Anchor.x * scale.x, joint.Anchor.y * scale.y, joint.Anchor.z * scale.z);
 			// Joint frame in the world: Z = axis
-			btVector3 axis = xfA.getBasis() * btVector3(joint.Axis.x, joint.Axis.y, joint.Axis.z);
+			btVector3 axis = entityA.getBasis() * btVector3(joint.Axis.x, joint.Axis.y, joint.Axis.z);
 			if (axis.length2() < 1e-8f) axis = btVector3(0, 1, 0);
 			axis.normalize();
 			btVector3 side, up;
@@ -367,7 +371,7 @@ namespace Lunex {
 						c->setLimit(limit, limit, SIMD_PI);
 						constraint = c;
 					}
-					else constraint = new btPoint2PointConstraint(*a, *b, pivotA, xfB.inverse() * anchor);
+					else constraint = new btPoint2PointConstraint(*a, *b, xfA.inverse() * anchor, xfB.inverse() * anchor);
 					break;
 				case JointComponent::JointType::Hinge: {
 					auto* c = new btHingeConstraint(*a, *b, frameA, frameB);
@@ -402,10 +406,10 @@ namespace Lunex {
 					break;
 				}
 				case JointComponent::JointType::Rope:
-					// Solved by SolveRopes: the anchor of the other body is its center (or the start point in the world)
+					// Solved by SolveRopes: the anchor of the other body is where its entity is (or the start point in the world)
 					joint.RuntimeAnchorB = joint.ConnectedEntity ? glm::vec3(0.0f) : glm::vec3(anchor.x(), anchor.y(), anchor.z());
 					if (!joint.ConnectedEntity && joint.RopeLength > 0.0f) joint.RuntimeAnchorB.y += joint.RopeLength;
-					joint.RuntimeLength = joint.RopeLength > 0.0f ? joint.RopeLength : (anchor - xfB.getOrigin()).length();
+					joint.RuntimeLength = joint.RopeLength > 0.0f ? joint.RopeLength : (anchor - (joint.ConnectedEntity ? EntityFrame(registry, m_JointLookup[joint.ConnectedEntity]) : xfB).getOrigin()).length();
 					break;
 			}
 			joint.Created = true;
@@ -427,9 +431,9 @@ namespace Lunex {
 			btRigidBody* b = joint.ConnectedEntity ? static_cast<btRigidBody*>(BodyOf(joint.ConnectedEntity)) : nullptr;
 			if (!a || (joint.ConnectedEntity && !b)) continue;
 			const glm::vec3 scale = m_Context->OwningScene->GetWorldPose({ e, m_Context->OwningScene }).Scale;
-			const btVector3 pa = a->getWorldTransform() * btVector3(joint.Anchor.x * scale.x, joint.Anchor.y * scale.y, joint.Anchor.z * scale.z);
+			const btVector3 pa = EntityFrame(registry, e) * btVector3(joint.Anchor.x * scale.x, joint.Anchor.y * scale.y, joint.Anchor.z * scale.z);
 			const btVector3 local(joint.RuntimeAnchorB.x, joint.RuntimeAnchorB.y, joint.RuntimeAnchorB.z);
-			const btVector3 pb = b ? b->getWorldTransform() * local : local;
+			const btVector3 pb = b ? EntityFrame(registry, m_JointLookup[joint.ConnectedEntity]) * local : local;
 			btVector3 dir = pb - pa;
 			const float length = dir.length();
 			if (length <= joint.RuntimeLength || length < 1e-5f) continue;

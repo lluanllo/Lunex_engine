@@ -17,7 +17,7 @@ concurrency:
 
 env:
   PREMAKE_VERSION: 5.0.0-beta6
-  TEST_SUBMODULES: vendor/glm vendor/yaml-cpp vendor/enet
+  TEST_SUBMODULES: vendor/glm vendor/yaml-cpp vendor/enet vendor/Bullet3
   ENGINE_SUBMODULES: vendor/GLFW vendor/ImGuiLib vendor/glm vendor/yaml-cpp vendor/ImGuizmo vendor/Box2D vendor/Bullet3 vendor/imgui-node-editor vendor/recastnavigation vendor/enet
   VULKAN_VERSION: 1.4.304.1   # the oldest Linux SDK LunarG still hosts
 

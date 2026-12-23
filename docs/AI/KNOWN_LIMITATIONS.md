@@ -78,7 +78,7 @@ macOS, 32-bit, iOS and Android stop with an error at compile time (`Lunex/src/Co
 - Wwise: its code has never been compiled here.
 - A real Linux desktop with a GPU.
 - How the audio sounds: tests measure voices and clocks.
-- Automated tests cover animation maths, interface layout and the network protocol only. Rendering, physics, the ECS, serialization, assets, blueprints and the editor have none in the repository.
+- Automated tests cover animation maths, interface layout, the network protocol and collider offsets only. Rendering, the rest of the physics, the ECS, serialization, assets, blueprints and the editor have none in the repository.
 
 ## Outdated documents
 

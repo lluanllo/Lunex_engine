@@ -172,4 +172,9 @@ namespace Lunex {
         m_OffsetRotation = rotation;
     }
 
+    btTransform ColliderComponent::GetOffset() const
+    {
+        return btTransform(PhysicsUtils::ToBullet(m_OffsetRotation), PhysicsUtils::ToBullet(m_OffsetPosition));
+    }
+
 } // namespace Lunex

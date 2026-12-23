@@ -138,6 +138,10 @@ door.AddComponent<BoxCollider3DComponent>();
 scene->SetParent(door, parent);                                               // keeps the world position
 ```
 
+### Offset of a 3D collider
+
+`Offset` of a 3D collider is in the axes of the entity and is multiplied by its scale, as `HalfExtents` is. The Bullet body is created at the center of the collider, which is also its center of mass; `CustomMotionState` and `RigidBodyComponent` convert, so `RigidBodyComponent::GetPosition` and `SetTransform` always speak of the entity. Code that uses the `btRigidBody` directly has to convert with `RigidBodyComponent::GetOffset` or `GetEntityFrame`, as `PhysicsSystem3D` does for joints: their anchors are relative to the entity. The `point` of `ApplyForceAtPoint` and `ApplyImpulseAtPoint` is measured from the center of mass. Mesh colliders have no offset.
+
 ### Add a component type
 
 1. Declare the struct in a header of `Lunex/src/Scene/Components/`. Give it copy semantics that drop runtime pointers (see `BlueprintComponent`). A new header is also included in `Components.h`.

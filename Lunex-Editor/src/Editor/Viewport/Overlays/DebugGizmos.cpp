@@ -16,6 +16,8 @@ namespace Lunex::DebugGizmos {
 		glm::mat4 TRS(const glm::vec3& translation, const glm::vec3& rotation, const glm::vec3& scale) {
 			return glm::translate(glm::mat4(1.0f), translation) * glm::toMat4(glm::quat(rotation)) * glm::scale(glm::mat4(1.0f), scale);
 		}
+		// Where the body is created (PhysicsSystem3D::CreateBodyFor)
+		glm::vec3 Center(const TransformComponent& tc, const glm::vec3& offset) { return tc.Translation + glm::quat(tc.Rotation) * (tc.Scale * offset); }
 	}
 
 	void DrawColliders2D(Scene& scene, const glm::vec4& color) {
@@ -41,41 +43,41 @@ namespace Lunex::DebugGizmos {
 	void DrawColliders3D(Scene& scene, const glm::vec4& color) {
 		for (auto id : scene.GetAllEntitiesWith<TransformComponent, BoxCollider3DComponent>()) {
 			Entity e{ id, &scene };
-			const auto& tc = e.GetComponent<TransformComponent>();
+			const TransformComponent tc = scene.GetWorldPose(e);
 			const auto& box = e.GetComponent<BoxCollider3DComponent>();
-			Renderer2D::DrawWireBox(TRS(tc.Translation + box.Offset, tc.Rotation, tc.Scale * (box.HalfExtents * 2.0f)), color);
+			Renderer2D::DrawWireBox(TRS(Center(tc, box.Offset), tc.Rotation, tc.Scale * (box.HalfExtents * 2.0f)), color);
 		}
 		for (auto id : scene.GetAllEntitiesWith<TransformComponent, SphereCollider3DComponent>()) {
 			Entity e{ id, &scene };
-			const auto& tc = e.GetComponent<TransformComponent>();
+			const TransformComponent tc = scene.GetWorldPose(e);
 			const auto& sphere = e.GetComponent<SphereCollider3DComponent>();
-			const glm::mat4 transform = glm::translate(glm::mat4(1.0f), tc.Translation + sphere.Offset)
+			const glm::mat4 transform = glm::translate(glm::mat4(1.0f), Center(tc, sphere.Offset))
 				* glm::scale(glm::mat4(1.0f), tc.Scale * glm::vec3(sphere.Radius * 2.0f));
 			Renderer2D::DrawWireSphere(transform, color);
 		}
 		for (auto id : scene.GetAllEntitiesWith<TransformComponent, CapsuleCollider3DComponent>()) {
 			Entity e{ id, &scene };
-			const auto& tc = e.GetComponent<TransformComponent>();
+			const TransformComponent tc = scene.GetWorldPose(e);
 			const auto& capsule = e.GetComponent<CapsuleCollider3DComponent>();
-			Renderer2D::DrawWireCapsule(TRS(tc.Translation + capsule.Offset, tc.Rotation, tc.Scale), capsule.Radius, capsule.Height, color);
+			Renderer2D::DrawWireCapsule(TRS(Center(tc, capsule.Offset), tc.Rotation, tc.Scale), capsule.Radius, capsule.Height, color);
 		}
 		for (auto id : scene.GetAllEntitiesWith<TransformComponent, CylinderCollider3DComponent>()) {
 			Entity e{ id, &scene };
-			const auto& tc = e.GetComponent<TransformComponent>();
+			const TransformComponent tc = scene.GetWorldPose(e);
 			const auto& cylinder = e.GetComponent<CylinderCollider3DComponent>();
-			Renderer2D::DrawWireCylinder(TRS(tc.Translation + cylinder.Offset, tc.Rotation, tc.Scale * (cylinder.HalfExtents * 2.0f)), color);
+			Renderer2D::DrawWireCylinder(TRS(Center(tc, cylinder.Offset), tc.Rotation, tc.Scale * (cylinder.HalfExtents * 2.0f)), color);
 		}
 		for (auto id : scene.GetAllEntitiesWith<TransformComponent, ConeCollider3DComponent>()) {
 			Entity e{ id, &scene };
-			const auto& tc = e.GetComponent<TransformComponent>();
+			const TransformComponent tc = scene.GetWorldPose(e);
 			const auto& cone = e.GetComponent<ConeCollider3DComponent>();
 			const float radius = cone.Radius * std::max(tc.Scale.x, tc.Scale.z);
-			Renderer2D::DrawWireCone(TRS(tc.Translation + cone.Offset, tc.Rotation, glm::vec3(1.0f)), radius, cone.Height * tc.Scale.y, color);
+			Renderer2D::DrawWireCone(TRS(Center(tc, cone.Offset), tc.Rotation, glm::vec3(1.0f)), radius, cone.Height * tc.Scale.y, color);
 		}
 		// Mesh colliders: hull (convex) or triangle edges (concave) of the actual collision shape
 		for (auto id : scene.GetAllEntitiesWith<TransformComponent, MeshCollider3DComponent>()) {
 			Entity e{ id, &scene };
-			const auto& tc = e.GetComponent<TransformComponent>();
+			const TransformComponent tc = scene.GetWorldPose(e);
 			const auto& mesh = e.GetComponent<MeshCollider3DComponent>();
 			const bool convex = mesh.Type == MeshCollider3DComponent::CollisionType::Convex;
 
@@ -96,7 +98,7 @@ namespace Lunex::DebugGizmos {
 		}
 		for (auto id : scene.GetAllEntitiesWith<TransformComponent, CharacterController3DComponent>()) {
 			Entity e{ id, &scene };
-			const auto& tc = e.GetComponent<TransformComponent>();
+			const TransformComponent tc = scene.GetWorldPose(e);
 			const auto& controller = e.GetComponent<CharacterController3DComponent>();
 			Renderer2D::DrawWireCapsule(TRS(tc.Translation, tc.Rotation, tc.Scale), controller.Radius, controller.Height, color);
 		}

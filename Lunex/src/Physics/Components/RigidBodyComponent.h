@@ -38,7 +38,7 @@ namespace Lunex {
         void Destroy(PhysicsWorld* world);
         bool IsValid() const { return m_RigidBody != nullptr; }
 
-        // Forces and impulses
+        // Forces and impulses (`relativePos` is from the center of mass: the center of the collider)
         void ApplyForce(const glm::vec3& force, const glm::vec3& relativePos = glm::vec3(0.0f));
         void ApplyCentralForce(const glm::vec3& force);
         void ApplyImpulse(const glm::vec3& impulse, const glm::vec3& relativePos = glm::vec3(0.0f));
@@ -52,7 +52,7 @@ namespace Lunex {
         glm::vec3 GetLinearVelocity() const;
         glm::vec3 GetAngularVelocity() const;
 
-        // Transform
+        // Transform of the entity. The body itself is at the center of the collider (ColliderComponent::SetOffset)
         void SetPosition(const glm::vec3& position);
         void SetRotation(const glm::quat& rotation);
         void SetTransform(const glm::vec3& position, const glm::quat& rotation);
@@ -95,6 +95,10 @@ namespace Lunex {
         // CCD
         void EnableCCD(float motionThreshold, float sweptSphereRadius);
         void DisableCCD();
+
+        // For whoever works with the btRigidBody: its transform = that of the entity * GetOffset()
+        btTransform GetOffset() const;
+        btTransform GetEntityFrame() const;      // where the entity is, from where the body is now
 
         // Raw access
         btRigidBody* GetRigidBody() const { return m_RigidBody.get(); }
