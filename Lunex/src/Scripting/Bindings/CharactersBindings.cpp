@@ -26,6 +26,7 @@ namespace Lunex::ScriptBindings {
 		services.LockMouse = [](bool locked) { Input::SetCursorLocked(locked); };
 		services.IsMouseLocked = [] { return Input::IsCursorLocked(); };
 		services.GetMouseDelta = [](float* x, float* y) { const auto [dx, dy] = Input::GetMouseDelta(); *x = Input::IsCursorLocked() ? dx : 0.0f; *y = Input::IsCursorLocked() ? dy : 0.0f; };
+		services.GetMouseWheel = [](float* x, float* y) { const auto [wx, wy] = Input::GetMouseWheel(); *x = wx; *y = wy; };
 	}
 
 }

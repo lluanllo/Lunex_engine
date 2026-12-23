@@ -20,6 +20,10 @@ namespace Lunex {
 			// Movement of the mouse in pixels since the last frame of the game, y down. BeginFrame: once per frame, before anything reads it
 			static std::pair<float, float> GetMouseDelta();
 			static void BeginFrame();
+			// Notches the wheel turned since the last frame of the game: x to the right, y away from the user (up). Fractions on touchpads
+			static std::pair<float, float> GetMouseWheel();
+			// From the window's scroll events (and from an automated UI test)
+			static void AddMouseWheel(float x, float y);
 
 			// Simulated input of an automated UI test, added to the real one (keys and buttons held,
 			// the cursor in window pixels while it is set)
