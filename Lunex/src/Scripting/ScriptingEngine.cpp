@@ -85,6 +85,7 @@ namespace Lunex {
 		ScriptBindings::BindAnimatorService();
 		ScriptBindings::BindWorldService();
 		ScriptBindings::BindSettingsService();
+		ScriptBindings::BindProfilerService();
 		services.GetService = &ScriptBindings::FindService;
 		m_EngineContext->services = &services;
 	}

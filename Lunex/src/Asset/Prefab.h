@@ -88,6 +88,9 @@ namespace Lunex {
 		// Returns the root entity of the instantiated prefab
 		Entity Instantiate(const Ref<Scene>& scene, const glm::vec3& position = glm::vec3(0.0f));
 		
+		// A prefab file placed in a scene (rotation in degrees, added to its own). The file is read once. Empty: not found
+		static Entity Spawn(Scene& scene, const std::string& path, const glm::vec3& position, const glm::vec3& rotation = glm::vec3(0.0f));
+
 		// Instantiate as child of another entity
 		Entity InstantiateAsChild(const Ref<Scene>& scene, Entity parent, const glm::vec3& localPosition = glm::vec3(0.0f));
 

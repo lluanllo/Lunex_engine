@@ -66,6 +66,16 @@ namespace Lunex {
 	std::pair<float, float> Input::GetMouseWheel() { return { s_WheelX, s_WheelY }; }
 	void Input::AddMouseWheel(float x, float y) { s_WheelNextX += x; s_WheelNextY += y; }
 
+	namespace {
+		std::bitset<512> s_Keys, s_KeysBefore;
+		std::bitset<8> s_Buttons, s_ButtonsBefore;
+	}
+
+	bool Input::WasKeyPressed(KeyCode key) { const auto k = static_cast<size_t>(key); return k < s_Keys.size() && s_Keys[k] && !s_KeysBefore[k]; }
+	bool Input::WasKeyReleased(KeyCode key) { const auto k = static_cast<size_t>(key); return k < s_Keys.size() && !s_Keys[k] && s_KeysBefore[k]; }
+	bool Input::WasMouseButtonPressed(MouseCode button) { const auto b = static_cast<size_t>(button); return b < s_Buttons.size() && s_Buttons[b] && !s_ButtonsBefore[b]; }
+	bool Input::WasMouseButtonReleased(MouseCode button) { const auto b = static_cast<size_t>(button); return b < s_Buttons.size() && !s_Buttons[b] && s_ButtonsBefore[b]; }
+
 	void Input::BeginFrame() {
 		auto window = static_cast<GLFWwindow*>(Application::Get().GetWindow().GetNativeWindow());
 		double x = 0.0, y = 0.0;
@@ -84,6 +94,12 @@ namespace Lunex {
 		s_WheelX = running ? s_WheelNextX : 0.0f;
 		s_WheelY = running ? s_WheelNextY : 0.0f;
 		s_WheelNextX = s_WheelNextY = 0.0f;
+
+		s_KeysBefore = s_Keys;
+		s_ButtonsBefore = s_Buttons;
+		for (int k = GLFW_KEY_SPACE; k <= GLFW_KEY_LAST; k++) s_Keys[static_cast<size_t>(k)] = IsKeyPressed(static_cast<KeyCode>(k));
+		for (int b = 0; b <= GLFW_MOUSE_BUTTON_LAST; b++) s_Buttons[static_cast<size_t>(b)] = IsMouseButtonPressed(static_cast<MouseCode>(b));
+		if (!running) { s_KeysBefore = s_Keys; s_ButtonsBefore = s_Buttons; }
 	}
 
 	float Input::GetMouseX() {

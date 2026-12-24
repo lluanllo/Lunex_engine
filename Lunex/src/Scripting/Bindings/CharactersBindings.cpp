@@ -1,6 +1,7 @@
 #include "stpch.h"
 #include "ScriptBindings.h"
 #include "Core/Input.h"
+#include "Scene/Systems/CharacterSystem3D.h"
 
 // Character controllers and the locked mouse of first person cameras
 
@@ -22,6 +23,14 @@ namespace Lunex::ScriptBindings {
 		services.CharacterGetVelocity = [](void* handle, float* xyz) {
 			auto* c = characterOf(handle);
 			for (int i = 0; i < 3; i++) xyz[i] = c ? c->Velocity[i] : 0.0f;
+		};
+		services.CharacterSetHeight = [](void* handle, float height) { return CharacterSystem3D::SetHeight(EntityOf(handle), height); };
+		services.CharacterSetVelocity = [](void* handle, const float* xyz) { if (auto* c = characterOf(handle); c && xyz) CharacterSystem3D::SetVelocity(*c, { xyz[0], xyz[1], xyz[2] }); };
+		services.CharacterSetGravityScale = [](void* handle, float scale) { if (auto* c = characterOf(handle)) c->GravityScale = scale; };
+		services.InputEdge = [](int kind, int code, int state) {
+			if (code < 0) return false;
+			if (kind == 1) return state ? Input::WasMouseButtonPressed(static_cast<MouseCode>(code)) : Input::WasMouseButtonReleased(static_cast<MouseCode>(code));
+			return state ? Input::WasKeyPressed(static_cast<KeyCode>(code)) : Input::WasKeyReleased(static_cast<KeyCode>(code));
 		};
 		services.LockMouse = [](bool locked) { Input::SetCursorLocked(locked); };
 		services.IsMouseLocked = [] { return Input::IsCursorLocked(); };

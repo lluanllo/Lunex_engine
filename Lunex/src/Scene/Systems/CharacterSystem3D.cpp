@@ -150,6 +150,48 @@ namespace Lunex {
 
 	btRigidBody* CharacterSystem3D::BodyOf(CharacterController3DComponent& c) { return Of(c) ? Of(c)->Body.get() : nullptr; }
 
+	bool CharacterSystem3D::SetHeight(Entity entity, float height) {
+		if (!entity || !entity.HasComponent<CharacterController3DComponent>()) return false;
+		auto& c = entity.GetComponent<CharacterController3DComponent>();
+		const float radius = std::max(c.Radius, 0.05f);
+		height = std::max(height, 2.0f * radius);
+		const float change = (height - std::max(c.Height, 2.0f * radius)) * 0.5f;
+		Capsule* r = Of(c);
+		btDiscreteDynamicsWorld* world = World();
+		if (std::abs(change) < 1e-5f) return true;
+		Scene& scene = *entity.GetScene();
+		const glm::vec3 at = scene.GetWorldPose(entity).Translation;
+		if (r && world) {
+			// (the growth is all at the top)
+			if (change > 0.0f && SweepCapsule(*r, at, at + glm::vec3(0.0f, change * 2.0f, 0.0f)).Hit) return false;
+			const float skin = std::clamp(c.SkinWidth, 0.005f, radius * 0.5f), straight = std::max(height - 2.0f * radius, 0.01f);
+			world->removeRigidBody(r->Body.get());
+			auto shape = std::make_unique<btCapsuleShape>(radius, straight);
+			r->Body->setCollisionShape(shape.get());
+			r->Shape = std::move(shape);
+			r->Sweep = std::make_unique<btCapsuleShape>(radius - skin * 0.5f, straight);
+			btTransform t = r->Body->getWorldTransform();
+			t.setOrigin(Bt(at + glm::vec3(0.0f, change, 0.0f)));
+			r->Body->setWorldTransform(t);
+			PhysicsLayers::Add(*world, *r->Body, std::clamp(c.Layer, 0, PhysicsLayers::kCount - 1));
+		}
+		c.Height = height;
+		scene.SetWorldPosition(entity, at + glm::vec3(0.0f, change, 0.0f));
+		// (not a teleport: it keeps its speed and its ground)
+		c.LastSynced += glm::vec3(0.0f, change, 0.0f);
+		c.GroundPoint.y += change;
+		c.GroundLocal.y += change;
+		return true;
+	}
+
+	void CharacterSystem3D::SetVelocity(CharacterController3DComponent& c, const glm::vec3& velocity) {
+		c.Velocity = velocity;
+		if (velocity.y <= 0.05f) return;
+		c.IsGrounded = false;
+		c.GroundObject = nullptr;
+		c.SinceGround = 1e3f;      // (no jump on top of it)
+	}
+
 	void CharacterSystem3D::Create(entt::entity e) {
 		auto& c = m_Context->Registry->get<CharacterController3DComponent>(e);
 		const TransformComponent t = m_Context->OwningScene->GetWorldPose({ e, m_Context->OwningScene });

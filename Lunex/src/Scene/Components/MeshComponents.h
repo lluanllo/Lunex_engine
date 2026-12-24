@@ -13,6 +13,7 @@
 #include "Assets/Mesh/MeshAsset.h"
 #include "Assets/Materials/MaterialImporter.h"
 #include "Log/Log.h"
+#include "Project/Project.h"
 #include <filesystem>
 #include <glm/glm.hpp>
 
@@ -207,7 +208,7 @@ namespace Lunex {
 			Asset = nullptr;
 			MeshAssetID = UUID(0);
 			MeshAssetPath.clear();
-			MeshModel = CreateRef<Model>(path);
+			MeshModel = CreateRef<Model>(Project::ResolveAssetPath(path).string());      // (relative to the assets, or absolute)
 			
 			// Auto-generate materials from model data
 			AutoImportMaterials();
@@ -222,7 +223,7 @@ namespace Lunex {
 				MeshModel = Asset->GetModel();
 			}
 			else if (!FilePath.empty()) {
-				MeshModel = CreateRef<Model>(FilePath);
+				MeshModel = CreateRef<Model>(Project::ResolveAssetPath(FilePath).string());
 			}
 			
 			// Re-import materials after reload

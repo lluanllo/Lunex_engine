@@ -316,6 +316,8 @@ namespace Lunex {
 		s_TimeScale = 1.0f;
 		s_QuitRequested = false;
 		
+		for (auto& system : m_Systems) if (system->IsEnabled()) system->OnRuntimePrepare(SceneMode::Play);
+
 		// Start all systems (Script, Physics2D, Physics3D, Render)
 		for (auto& system : m_Systems) {
 			if (system->IsEnabled()) {
@@ -337,6 +339,8 @@ namespace Lunex {
 	void Scene::OnSimulationStart() {
 		m_Context.Mode = SceneMode::Simulate;
 		
+		for (auto& system : m_Systems) if (system->IsEnabled()) system->OnRuntimePrepare(SceneMode::Simulate);
+
 		// Start all systems
 		for (auto& system : m_Systems) {
 			if (system->IsEnabled()) {

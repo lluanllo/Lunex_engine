@@ -66,6 +66,9 @@ namespace Lunex {
 		m_Context = nullptr;
 	}
 
+	// The mixer of the project, before a script sets the volume of a bus
+	void AudioSystem::OnRuntimePrepare(SceneMode mode) { if (IsActiveInMode(mode)) AudioEngine::GetMixer(); }
+
 	void AudioSystem::OnRuntimeStart(SceneMode mode) {
 		if (!IsActiveInMode(mode) || !m_Context || !m_Context->Registry) return;
 		m_Running = true;

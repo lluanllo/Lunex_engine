@@ -266,6 +266,21 @@ namespace Lunex {
 	// INSTANTIATION
 	// ============================================================================
 
+	Entity Prefab::Spawn(Scene& scene, const std::string& path, const glm::vec3& position, const glm::vec3& rotation) {
+		static std::unordered_map<std::string, Ref<Prefab>> s_Cache;
+		const std::string file = Project::ResolveAssetPath(path).string();
+		Ref<Prefab>& prefab = s_Cache[file];
+		if (!prefab) prefab = LoadFromFile(file);
+		if (!prefab) {
+			s_Cache.erase(file);
+			LNX_LOG_WARN("Prefab not found: {0}", file);
+			return {};
+		}
+		Entity e = prefab->Instantiate(Ref<Scene>(&scene, [](Scene*) {}), position);      // (not owned)
+		if (e) e.GetComponent<TransformComponent>().Rotation += glm::radians(rotation);
+		return e;
+	}
+
 	Entity Prefab::Instantiate(const Ref<Scene>& scene, const glm::vec3& position) {
 		if (!scene || m_EntityData.empty()) {
 			LNX_LOG_ERROR("Prefab::Instantiate - Invalid scene or empty prefab");

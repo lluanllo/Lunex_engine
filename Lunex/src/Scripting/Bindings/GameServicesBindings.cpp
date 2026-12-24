@@ -10,6 +10,14 @@ namespace Lunex::ScriptBindings {
 	void BindGameServices(GameServices& services) {
 		// ---------------- Game services ----------------
 		static auto uiOf = [](const char* name) -> UIElementComponent* { return name && CurrentScene() ? UISystem::Find(*CurrentScene(), name) : nullptr; };
+		static auto canvasOf = [](const char* name) -> UICanvasComponent* {
+			if (!name || !CurrentScene()) return nullptr;
+			for (auto h : CurrentScene()->GetAllEntitiesWith<UICanvasComponent, TagComponent>()) {
+				Entity e{ h, CurrentScene() };
+				if (e.GetComponent<TagComponent>().Tag == name) return &e.GetComponent<UICanvasComponent>();
+			}
+			return nullptr;
+		};
 		static auto jointOf = [](void* entity) -> JointComponent* {
 			Entity ent = EntityOf(entity);
 			return ent && ent.HasComponent<JointComponent>() ? &ent.GetComponent<JointComponent>() : nullptr;
@@ -23,8 +31,18 @@ namespace Lunex::ScriptBindings {
 		services.UIGetValue = [](const char* e) { auto* u = uiOf(e); return u ? u->Value : 0.0f; };
 		services.UISetChecked = [](const char* e, bool v) { if (auto* u = uiOf(e)) u->Checked = v; };
 		services.UIGetChecked = [](const char* e) { auto* u = uiOf(e); return u && u->Checked; };
-		services.UISetVisible = [](const char* e, bool v) { if (auto* u = uiOf(e)) u->Visible = v; };
-		services.UIIsVisible = [](const char* e) { auto* u = uiOf(e); return u && u->Visible; };
+		// An element, or a whole canvas
+		services.UISetVisible = [](const char* e, bool v) {
+			if (auto* u = uiOf(e)) { u->Visible = v; return; }
+			if (auto* canvas = canvasOf(e)) { canvas->Visible = v; return; }
+			static std::unordered_set<std::string> s_Told;
+			if (e && s_Told.insert(e).second) LNX_LOG_WARN("Interface: there is no element or canvas called '{0}' to show or hide", e);
+		};
+		services.UIIsVisible = [](const char* e) {
+			if (auto* u = uiOf(e)) return u->Visible;
+			auto* canvas = canvasOf(e);
+			return canvas && canvas->Visible;
+		};
 		services.UISetInteractable = [](const char* e, bool v) { if (auto* u = uiOf(e)) u->Interactable = v; };
 		services.UISetColor = [](const char* e, const float* c, bool text) { if (auto* u = uiOf(e); u && c) (text ? u->TextColor : u->Color) = glm::vec4(c[0], c[1], c[2], c[3]); };
 		services.UIPointerOver = [] { return UISystem::IsPointerOverUI(); };
