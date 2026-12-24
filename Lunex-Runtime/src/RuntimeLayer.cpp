@@ -2,6 +2,7 @@
 #include "RuntimeLayer.h"
 
 #include "Core/Application.h"
+#include "Core/FrameProfiler.h"
 #include "Core/Input.h"
 #include "Core/JobSystem/JobSystem.h"
 #include "Events/KeyEvent.h"
@@ -10,6 +11,7 @@
 #include "Project/Project.h"
 #include "Project/ProjectManager.h"
 #include "Project/Settings/EngineSettings.h"
+#include "Renderer/Benchmark/FrameCounters.h"
 #include "Renderer/Deferred/DeferredRenderer.h"
 #include "Renderer/Pipeline/RenderPipeline.h"
 #include "Renderer/Renderer2D.h"
@@ -194,6 +196,7 @@ namespace Lunex {
 	void RuntimeLayer::OnUpdate(Timestep ts) {
 		if (!m_Running) return;
 		LimitFrameRate();
+		FrameProfiler::BeginFrame(ts.GetMilliseconds());   // (without it the sections of every frame would pile up)
 		JobSystem::Get().FlushMainThreadCommands(0);
 		InputManager::Get().Update(ts);
 		World::Get().ApplyIfChanged();
@@ -215,6 +218,7 @@ namespace Lunex {
 			return;
 		}
 		if (IsVulkan()) RenderVulkan(*m_Session.Active());
+		ReportFrameCounters();
 		m_Framebuffer->Unbind();
 		++m_Frames;
 

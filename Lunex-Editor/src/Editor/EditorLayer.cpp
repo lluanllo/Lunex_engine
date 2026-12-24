@@ -14,6 +14,7 @@
 #include "Editor/Viewport/Rendering/VulkanViewportView.h"
 
 #include "Core/FrameProfiler.h"
+#include "Renderer/Benchmark/FrameCounters.h"
 #include "Input/InputManager.h"
 #include "Project/Project.h"
 #include "Project/ProjectManager.h"
@@ -331,7 +332,7 @@ namespace Lunex {
 		World::Get().ApplyIfChanged();   // the World graph (Settings > World, World Nodes, undo) into the sky
 		ResizeViewport();
 		RenderViewport(ts);
-		ViewportRenderPasses::ReportCounters();
+		ReportFrameCounters();
 		RenderPreviews(ts);
 
 		if (m_ThumbnailCapture.Tick()) CaptureProjectThumbnail();
