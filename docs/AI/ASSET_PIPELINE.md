@@ -40,7 +40,7 @@ Version history: local snapshots of the project in `.lunex/versions` (`Lunex/src
 
 The process working folder is the **engine's** folder, not the project. `Lunex/src/Project/Project.cpp` (`Project::ResolveAssetPath`) resolves a stored path: relative to the assets; an absolute path that no longer exists is found by its part after the last `Assets` folder.
 
-Scenes, prefabs, `.lumat` textures, the `SourcePath` of a `.lumesh` and the HDRI of a sky (`EnvironmentMap::LoadFromHDRI`) are read through it, so write paths relative to the assets (`Materials/Red.lumat`). **Exception:** the `FilePath` of a `MeshComponent` (a model placed without a `.lumesh`, the old way) is not resolved: a relative one loads nothing. What is saved goes through `Project::StoredAssetPath`: relative for scene materials, sprite textures, the maps of a `.lumat` and mesh sources. Image nodes of a material graph still keep the path they were given: an absolute one is found after the project moves, but a copied project keeps using the file of the original while it exists.
+Scenes, prefabs, `.lumat` textures, the `SourcePath` of a `.lumesh` and the HDRI of a sky (`EnvironmentMap::LoadFromHDRI`) are read through it, so write paths relative to the assets (`Materials/Red.lumat`). The `FilePath` of a `MeshComponent` (a model placed without a `.lumesh`, the old way) too. What is saved goes through `Project::StoredAssetPath`: relative for scene materials, sprite textures, the maps of a `.lumat` and mesh sources. Image nodes of a material graph still keep the path they were given: an absolute one is found after the project moves, but a copied project keeps using the file of the original while it exists.
 
 A material that is not found shows the default one, with a warning; its path is kept when the scene is saved.
 
@@ -94,7 +94,7 @@ Reload when the file changes on disk:
 
 Extensions (`Lunex/src/Assets/Mesh/MeshImporter.cpp`): `.obj .fbx .gltf .glb .dae .3ds .ply .stl`. Read with Assimp (`Lunex/src/Resources/Mesh/Model.cpp`, `Model::LoadModel`).
 
-The import dialog (`Lunex-Editor/src/Panels/MeshImportModal.cpp`) writes only the `.lumesh`. The model file is read on every load, so **keep it in the project**.
+The import dialog (`Lunex-Editor/src/Panels/MeshImportModal.cpp`) writes only the `.lumesh`. The model file is read when the first entity that uses it loads, so **keep it in the project**. Entities share it: `MeshAsset::LoadShared` and `MaterialRegistry::LoadCurrent` return the one in memory until its file changes; who is going to change a mesh asks for its own copy (`MeshComponent::OwnModel`).
 
 | Option (`MeshImportSettings`) | Default |
 |---|---|

@@ -156,7 +156,7 @@ A path tracer setting goes in `PathTracerConfig` **and** `LNX_PATH_TRACER_FIELDS
 
 | Backend | How the code becomes a shader | While it compiles / if it fails |
 |---|---|---|
-| OpenGL | replaces `// @LNX_GRAPH_CODE@` in `opengl/deferred/geometry.glsl` or `opengl/forward/mesh.glsl` (`BuildShaderSource`) | on the main thread; on failure the source goes to `Cache/FailedMaterialShader.glsl`, opaque meshes use the classic shader, forward ones are not drawn |
+| OpenGL | replaces `// @LNX_GRAPH_CODE@` in `opengl/deferred/geometry.glsl` or `opengl/forward/mesh.glsl` (`BuildShaderSource`); materials with the same code share the program | on the main thread, while the scene loads for the materials it has (`DeferredRenderer::PrepareMaterials`); on failure the source goes to `Cache/FailedMaterialShader.glsl`, opaque meshes use the classic shader, forward ones are not drawn |
 | Vulkan raster | `material/graph_begin.glsl` + code + `graph_end.glsl`, define `FORWARD` (`ScenePipelines::GetGraph`) | on the main thread; on failure the classic pipeline |
 | Path tracer | `pathtracer/material/graph_begin.glsl` + code + `hit_main.glsl` | worker thread (`MaterialPipelineCompiler`); the classic hit group until linked |
 
