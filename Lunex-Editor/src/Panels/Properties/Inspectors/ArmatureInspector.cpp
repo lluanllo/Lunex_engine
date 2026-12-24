@@ -172,6 +172,8 @@ namespace Lunex::Inspectors {
 				// The skeleton on the model now (the system would do it next frame), then the weights
 				if (model->HasImportedSkeleton()) s_Message = "The model has its own skeleton";
 				else {
+					mc->OwnModel();      // the skeleton is of this entity, not of all that use the asset
+					model = mc->MeshModel.get();
 					model->SetSkeleton(Anim::BuildSkeleton(arm.Bones));
 					arm.AppliedModel = model;
 					arm.AppliedRevision = arm.Revision;

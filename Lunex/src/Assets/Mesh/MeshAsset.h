@@ -117,6 +117,12 @@ namespace Lunex {
 		// Serialization
 		bool SaveToFile(const std::filesystem::path& path) override;
 		static Ref<MeshAsset> LoadFromFile(const std::filesystem::path& path);
+		// The same asset, with the same model, for everyone that uses the file: it is read once while someone
+		// holds it, and again when the .lumesh or its source change on disk. Not to be edited: to change the
+		// settings of an asset, LoadFromFile. To write into the meshes, CreateOwnModel
+		static Ref<MeshAsset> LoadShared(const std::filesystem::path& path);
+		// A model that nobody else has (skeletons made in the engine, painted weights, shape keys)
+		Ref<Model> CreateOwnModel() const;
 
 		// Import
 		static Ref<MeshAsset> Import(const std::filesystem::path& sourcePath, 

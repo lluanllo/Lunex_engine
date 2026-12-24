@@ -107,7 +107,8 @@ namespace Lunex {
 		// ========== NEW: MeshAsset API ==========
 		
 		// Set mesh from a MeshAsset
-		void SetMeshAsset(Ref<MeshAsset> meshAsset) {
+		// importMaterials: false when the caller puts the materials (a scene that is being loaded)
+		void SetMeshAsset(Ref<MeshAsset> meshAsset, bool importMaterials = true) {
 			if (!meshAsset) return;
 			
 			Asset = meshAsset;
@@ -120,7 +121,7 @@ namespace Lunex {
 			MeshModel = meshAsset->GetModel();
 			
 			// Auto-generate materials from model data
-			AutoImportMaterials();
+			if (importMaterials) AutoImportMaterials();
 		}
 		
 		// Set mesh from a .lumesh file path
@@ -132,7 +133,7 @@ namespace Lunex {
 			
 			// Check if it's a .lumesh file
 			if (assetPath.extension() == ".lumesh") {
-				Asset = MeshAsset::LoadFromFile(assetPath);
+				Asset = MeshAsset::LoadShared(assetPath);
 				if (Asset) {
 					MeshAssetID = Asset->GetID();
 					MeshAssetPath = assetPath.string();
@@ -228,6 +229,12 @@ namespace Lunex {
 			AutoImportMaterials();
 		}
 		
+		// The model of an asset belongs to every entity that uses it. Before writing into it, one of its own
+		void OwnModel() {
+			if (!Asset || !MeshModel || MeshModel != Asset->GetModel()) return;
+			if (Ref<Model> own = Asset->CreateOwnModel()) MeshModel = own;
+		}
+
 		// Check if mesh is valid and loaded
 		bool IsValid() const {
 			return MeshModel != nullptr && !MeshModel->GetMeshes().empty();

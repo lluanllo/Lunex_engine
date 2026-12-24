@@ -41,6 +41,27 @@ namespace Lunex {
 		return material;
 	}
 
+	Ref<MaterialAsset> MaterialRegistry::LoadCurrent(const std::filesystem::path& stored) {
+		const std::filesystem::path path = Project::ResolveAssetPath(stored);
+		std::error_code error;
+		const auto modified = std::filesystem::last_write_time(path, error);
+		if (error) return nullptr;      // not there
+
+		const std::string normalizedPath = NormalizePath(path);
+		if (auto watch = m_FileWatchers.find(normalizedPath); watch != m_FileWatchers.end() && watch->second.LastModified == modified) {
+			auto id = m_PathToUUID.find(normalizedPath);
+			if (id != m_PathToUUID.end()) {
+				Ref<MaterialAsset> material = GetMaterial(id->second);
+				// (two files with one id: the cache holds the material of the other)
+				if (material && !material->IsDirty() && NormalizePath(material->GetPath()) == normalizedPath) return material;
+			}
+		}
+
+		Ref<MaterialAsset> material = MaterialAsset::LoadFromFile(path);
+		if (material) RegisterMaterial(material);
+		return material;
+	}
+
 	void MaterialRegistry::RegisterMaterial(Ref<MaterialAsset> material) {
 		if (!material) {
 			LNX_LOG_ERROR("MaterialRegistry::RegisterMaterial - Material is null");

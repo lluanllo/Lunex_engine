@@ -7,6 +7,7 @@
 #include <glm/gtc/matrix_transform.hpp>
 #include <algorithm>
 #include <fstream>
+#include <unordered_map>
 
 namespace Lunex {
 
@@ -66,6 +67,10 @@ namespace Lunex {
 			CalculateMetadata();
 			SetLoaded(true);
 		}
+	}
+
+	Ref<Model> MeshAsset::CreateOwnModel() const {
+		return HasValidSource() ? CreateRef<Model>(m_SourcePath.string(), m_ImportSettings.ToModelOptions()) : nullptr;
 	}
 
 	void MeshAsset::UnloadModel() {
@@ -166,6 +171,31 @@ namespace Lunex {
 			LNX_LOG_ERROR("Failed to load MeshAsset: {0}", e.what());
 			return nullptr;
 		}
+	}
+
+	Ref<MeshAsset> MeshAsset::LoadShared(const std::filesystem::path& path) {
+		struct Entry {
+			std::weak_ptr<MeshAsset> Asset;      // the scene that uses it keeps it alive
+			std::filesystem::file_time_type File, Source;
+		};
+		// Leaked on purpose: the last scene may be destroyed after the statics
+		static auto& s_Loaded = *new std::unordered_map<std::string, Entry>();
+
+		std::error_code error;
+		const std::string key = std::filesystem::absolute(path, error).lexically_normal().generic_string();
+		const auto file = std::filesystem::last_write_time(path, error);
+		if (auto it = s_Loaded.find(key); it != s_Loaded.end() && !error) {
+			Ref<MeshAsset> asset = it->second.Asset.lock();
+			if (asset && it->second.File == file) {
+				const auto source = std::filesystem::last_write_time(asset->m_SourcePath, error);
+				if (!error && it->second.Source == source) return asset;
+			}
+		}
+
+		Ref<MeshAsset> asset = LoadFromFile(path);
+		if (!asset) { s_Loaded.erase(key); return nullptr; }
+		s_Loaded[key] = { asset, file, asset->m_SourceLastModified };
+		return asset;
 	}
 
 	Ref<MeshAsset> MeshAsset::Import(const std::filesystem::path& sourcePath, const MeshImportSettings& settings) {

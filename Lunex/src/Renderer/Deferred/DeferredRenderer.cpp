@@ -448,6 +448,14 @@ namespace Lunex {
 		return runtime->Bind(true, *asset->GetNodeGraph(), instance ? &instance->GetGraphParameters() : nullptr);
 	}
 
+	// What is out of view still has its programs made and its textures loaded: in the first frame of a scene,
+	// not the first time the player turns to it
+	static void PrepareMaterials(const MeshComponent& mesh, const Ref<MaterialAsset>& own) {
+		auto prepare = [](const Ref<MaterialAsset>& asset) { if (auto* runtime = asset ? asset->GetGraphRuntime() : nullptr) runtime->Prepare(); };
+		if (own) prepare(own);
+		else for (const auto& material : mesh.SubmeshMaterials()) prepare(material);
+	}
+
 	static bool IsForwardMaterial(const Ref<MaterialAsset>& asset) {
 		if (!asset || !asset->GetNodeGraph()) return false;
 		MaterialGraph::GraphRuntime* runtime = asset->GetGraphRuntime();
@@ -528,6 +536,7 @@ namespace Lunex {
 		if (!s_Data.GeometryShader || !s_Data.GeometryShader->IsValid() || !s_Data.GBuffer.IsInitialized())
 			return;
 		if (TracksMotion()) s_Data.Motion.Record(entityID, transform);
+		PrepareMaterials(meshComponent, meshComponent.HasPerSubmeshMaterials() && materialComponent.IsDefaultMaterial() ? nullptr : materialComponent.Instance->GetBaseAsset());
 		if (!IsModelVisible(*meshComponent.MeshModel, transform))
 			return;
 
