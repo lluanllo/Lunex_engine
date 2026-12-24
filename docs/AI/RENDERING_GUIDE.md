@@ -72,6 +72,10 @@ Same function; `WantsPathTracing` requires a viewport or camera preview view (ID
 3. These raster passes still run: `Transparent` (**only the 2D batches**; glass is traced), `GodRays`, `DepthOfField` (only if the tracer did not resolve the lens), `MotionBlur` (camera motion only), `Bloom`, `SelectionMask`, `Composite` (FXAA included).
 4. Skipped: shadow maps, AO, SSGI, SSR, volume pass, TAA, DLSS super resolution.
 
+The depth that the 2D batches are tested against is written by `finishPixel` (`pathtracer/lib/path.glsl`): the first surface at the pixel center, without the surfaces with alpha that the path went through (they are nearer than the distance in the guide image). So a body whose material is transparent to camera rays does not hide the particles behind it. The entity written for picking is still the first surface of any kind. That depth has the traced resolution: with a low `DlssQuality` the edge of a particle behind an object shows steps.
+
+The world volume is lit by `mediumLight` (`pathtracer/lib/medium.glsl`): one light, chosen by what it gives at that point among 16 candidates; lights with shadows off light the air through whatever surrounds them, as they do surfaces.
+
 `VulkanPathTracer::TraceRasterLight` is a shorter run of the same stages that lights the **raster** view (main view only): light probes and caustic photons. Its condition (`WantsTracedLight`: view 0, `ProbeGI`, ray tracing) also holds in a running game.
 
 ## Features by backend
