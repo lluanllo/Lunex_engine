@@ -109,6 +109,7 @@ namespace Lunex {
 			InWorld = in;
 			if (!WorldAlive()) return;
 			for (auto& part : Parts) {
+				BodyOwner::SetHitBox(*part.Body, !Simulating);
 				if (in) PhysicsLayers::Add(*World, *part.Body, Layer);
 				else World->removeRigidBody(part.Body.get());
 			}
@@ -346,6 +347,7 @@ namespace Lunex {
 			for (auto& part : rt.Parts) {
 				btRigidBody* body = part.Body.get();
 				world->removeRigidBody(body);
+				BodyOwner::SetHitBox(*body, false);
 				body->setCollisionFlags(body->getCollisionFlags() & ~btCollisionObject::CF_KINEMATIC_OBJECT);
 				body->setMassProps(part.Mass, part.Inertia);
 				body->updateInertiaTensor();
@@ -497,6 +499,19 @@ namespace Lunex {
 		else if (ragdoll.Active) rt.Pending.emplace_back(point, impulse);
 		else return false;
 		return true;
+	}
+
+	std::string RagdollSystem::BoneOf(Entity entity, const btCollisionObject* body) {
+		if (!entity || !body || !entity.HasComponent<RagdollComponent>() || !entity.HasComponent<MeshComponent>()) return {};
+		const auto& runtime = entity.GetComponent<RagdollComponent>().Runtime;
+		const auto& model = entity.GetComponent<MeshComponent>().MeshModel;
+		if (!runtime || !model || !model->GetSkeleton()) return {};
+		for (size_t i = 0; i < runtime->Parts.size(); i++) {
+			if (runtime->Parts[i].Body.get() != body) continue;
+			const size_t node = static_cast<size_t>(runtime->Layout.Parts[i].Node);
+			return node < model->GetSkeleton()->Nodes.size() ? model->GetSkeleton()->Nodes[node].Name : std::string();
+		}
+		return {};
 	}
 
 	bool RagdollSystem::RootPosition(const RagdollComponent& ragdoll, glm::vec3& out) {

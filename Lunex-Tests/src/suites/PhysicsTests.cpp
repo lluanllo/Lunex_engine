@@ -2,6 +2,8 @@
 // and a dynamic body turns around the center of its collider
 #include "../Suite.h"
 #include "stpch.h"
+#include "Physics/BodyOwner.h"
+#include "Physics/CastContact.h"
 #include "Physics/PhysicsWorld.h"
 #include "Physics/PhysicsUtils.h"
 #include "Physics/Components/ColliderComponent.h"
@@ -110,10 +112,46 @@ namespace Suite_Physics {
 		Check(moved > 1.0f, "and the entity goes around it");
 	}
 
+	// Hit boxes of a crowd: the pairs between them are never made, those with the rest are
+	void HitBoxes() {
+		PhysicsWorld world;
+		Box a(world, { 0.2f, 0.2f, 0.2f }, { 0, 0, 0 }, { 0, 0, 0 }, kStraight, 0.0f, true), b(world, { 0.2f, 0.2f, 0.2f }, { 0, 0, 0 }, { 0.1f, 0, 0 }, kStraight, 0.0f, true);
+		auto pairs = [&] { return world.GetDynamicsWorld()->getBroadphase()->getOverlappingPairCache()->getNumOverlappingPairs(); };
+		world.StepSimulation(1.0f / 60.0f, 1, 1.0f / 60.0f);
+		Check(pairs() == 1, "two kinematic bodies are a pair");
+		auto mark = [&](Box& box) {
+			btRigidBody* body = box.Body.GetRigidBody();
+			world.RemoveRigidBody(body);
+			BodyOwner::SetHitBox(*body, true);
+			world.AddRigidBody(body);
+		};
+		mark(a);
+		mark(b);
+		world.StepSimulation(1.0f / 60.0f, 1, 1.0f / 60.0f);
+		Check(pairs() == 0, "two hit boxes are not");
+		Box ball(world, { 0.2f, 0.2f, 0.2f }, { 0, 0, 0 }, { 0.05f, 0.1f, 0 }, kStraight, 1.0f);
+		world.StepSimulation(1.0f / 60.0f, 1, 1.0f / 60.0f);
+		Check(pairs() == 2, "a body that falls on them meets both");
+		Check(HitsAt(world, { 0, 0, 0 }), "and a shot hits them");
+	}
+
+	// What stops a cast that starts touching something (PhysicsQuery::Cast)
+	void Casts() {
+		using namespace PhysicsQuery;
+		const glm::vec3 ahead(0, 0, -1);
+		Check(!StopsAtStart({ 1, 0, 0 }, ahead, 0.002f, 0.4f), "a wall at the side does not stop it");
+		Check(!StopsAtStart({ 0, 0, -1 }, ahead, 0.002f, 0.4f), "nor the one behind");
+		Check(StopsAtStart({ 0, 0, 1 }, ahead, 0.0f, 0.4f), "the one ahead does");
+		Check(StopsAtStart(glm::normalize(glm::vec3(1, 0, 0.1f)), ahead, 0.0f, 0.4f), "also at a slant");
+		Check(StopsAtStart({ 1, 0, 0 }, ahead, 0.2f, 0.4f), "and what it starts deep inside of, always");
+	}
+
 	int RunSuite() {
 		Static();
 		Kinematic();
 		Dynamic();
+		HitBoxes();
+		Casts();
 		printf("%d passed, %d failed\n", g_Pass, g_Fail);
 		return g_Fail ? 1 : 0;
 	}
