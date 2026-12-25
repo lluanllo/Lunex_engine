@@ -3,6 +3,7 @@
 #include "GameOptions.h"
 #include "GameWindow.h"
 #include "Renderer/Pipeline/RenderPipeline.h"
+#include "Renderer/Upscaling/UpscalerSupport.h"
 #include "RHI/Vulkan/Streamline/FrameGeneration.h"
 #include "Project/Export/BuildProfile.h"
 
@@ -51,6 +52,14 @@ namespace Lunex::GameSettings {
 			out.Count = 1;
 			out.Numbers[0] = path == "Render.PresentedFps" ? RHI::Vk::FrameGeneration::GetPresentedFps()
 				: (RHI::Vk::FrameGeneration::IsAvailable() ? 1.0f : 0.0f);
+			return true;
+		}
+		// What this computer can do with the graphics API it runs on
+		if (path == "Render.PathTracerAvailable" || path == "Render.DlssAvailable") {
+			out = {};
+			out.Count = 1;
+			out.Numbers[0] = (path == "Render.DlssAvailable" ? Upscaling::IsDlssAvailable()
+				: RenderPipelineRegistry::Get(RenderEngineType::PathTracer)->IsAvailable()) ? 1.0f : 0.0f;
 			return true;
 		}
 		// The build that runs: read only

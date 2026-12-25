@@ -178,6 +178,8 @@ namespace Lunex {
 			arm.Error.clear();
 			if (mesh.MeshModel->HasImportedSkeleton()) { arm.Error = "The model has its own skeleton (the Armature is not used)"; continue; }
 			if (arm.Bones.empty()) continue;
+			mesh.OwnModel();      // the skeleton is of this entity
+			arm.AppliedModel = mesh.MeshModel.get();
 			mesh.MeshModel->SetSkeleton(Anim::BuildSkeleton(arm.Bones));
 			// The weights go on again, onto the new bones
 			if (auto* skin = m_Context->Registry->try_get<SkinWeightsComponent>(e)) skin->AppliedRevision = 0;
@@ -200,6 +202,7 @@ namespace Lunex {
 			}
 			if (skin.AppliedModel == mesh.MeshModel.get() && skin.AppliedRevision == skin.Revision) continue;
 			skin.Errors.clear();
+			mesh.OwnModel();      // so are the painted weights
 			if (!Anim::ApplySkinWeights(*mesh.MeshModel, skin.Weights, &skin.Errors))
 				for (const auto& error : skin.Errors) LNX_LOG_WARN("Skin weights of '{0}': {1}", Entity{ e, m_Context->OwningScene }.GetName(), error);
 			skin.AppliedModel = mesh.MeshModel.get();
@@ -375,6 +378,7 @@ namespace Lunex {
 			auto& mc = view.get<MeshComponent>(e);
 			auto& shapes = view.get<ShapeKeysComponent>(e);
 			if (!mc.MeshModel) continue;
+			mc.OwnModel();      // the mix is written into the meshes
 			Model& model = *mc.MeshModel;
 			Entity entity{ e, scene };
 

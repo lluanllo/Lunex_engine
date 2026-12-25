@@ -15,9 +15,14 @@
 
 #include <glm/glm.hpp>
 
+#include <string>
+
+class btCollisionObject;
+
 namespace Lunex {
 
 	struct RagdollComponent;
+	class Entity;
 
 	class RagdollSystem : public ISceneSystem {
 	public:
@@ -37,6 +42,8 @@ namespace Lunex {
 		static bool Push(RagdollComponent& ragdoll, const glm::vec3& point, const glm::vec3& impulse);
 		// Where its root part (the hips) is in the world; false when it has no bodies yet
 		static bool RootPosition(const RagdollComponent& ragdoll, glm::vec3& out);
+		// The bone a body of its ragdoll follows; empty when the body is not one of them
+		static std::string BoneOf(Entity entity, const btCollisionObject* body);
 
 	private:
 		static inline std::string s_Name = "RagdollSystem";

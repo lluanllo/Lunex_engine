@@ -17,7 +17,10 @@ namespace Lunex::ScriptBindings {
 		void* HandleOr(Entity e) { return e && CurrentScene() && CurrentScene()->IsEntityValid(e) ? HandleOf(e) : nullptr; }
 		const char* Safe(const char* text) { return text ? text : ""; }
 
+		std::vector<std::string> s_HitBones;      // of the last query
+
 		int Query(const GameplayQuery* q, GameplayHit* out, int max) {
+			s_HitBones.clear();
 			if (!q || !CurrentScene()) return 0;
 			PhysicsQuery::Filter filter;
 			filter.Layers = PhysicsLayers::MaskOf(Safe(q->Layers));
@@ -38,6 +41,7 @@ namespace Lunex::ScriptBindings {
 				Put(h.Normal, out[i].Normal);
 				out[i].Distance = h.Distance;
 				out[i].Trigger = h.Trigger ? 1 : 0;
+				s_HitBones.push_back(h.Bone);
 			}
 			return static_cast<int>(hits.size());
 		}
@@ -126,6 +130,9 @@ namespace Lunex::ScriptBindings {
 
 		t.Draw = Draw;
 		t.Label = [](const float* at, const char* text, const float* color, float seconds) { if (at && text && color) DebugDraw::Text(V3(at), text, V3(color), seconds); };
+		t.GetHitBone = [](int hit, char* out, int size) {
+			return CopyText(hit >= 0 && hit < static_cast<int>(s_HitBones.size()) ? s_HitBones[static_cast<size_t>(hit)] : std::string(), out, size);
+		};
 		RegisterService("Lunex.Gameplay", &t);
 	}
 

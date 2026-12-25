@@ -55,7 +55,7 @@ namespace Lunex {
 
 	void AssetPlacement::DropMeshAsset(const std::filesystem::path& path) {
 		if (!CanPlace()) return;
-		Ref<MeshAsset> mesh = MeshAsset::LoadFromFile(path);
+		Ref<MeshAsset> mesh = MeshAsset::LoadShared(path);
 		if (!mesh) { Report("Asset", "Failed to load mesh: " + path.filename().string(), true); return; }
 		PlaceMesh(mesh);
 	}

@@ -112,7 +112,7 @@ namespace Lunex::Anim {
 			s.M[k] = pose.Channels[in.Bones[k]].PoseMatrix;
 			s.Length[k] = arm.Bones[in.Bones[k]].Length * glm::length(glm::vec3(s.M[k][1]));
 		}
-		const glm::vec3 goal(in.Goal[3]);
+		glm::vec3 goal(in.Goal[3]);
 		const glm::mat3 goalRot = Orthonormal(glm::mat3(in.Goal));
 		const bool useRot = c.UseRotationTarget && c.OrientWeight > 0.0f;
 
@@ -131,6 +131,17 @@ namespace Lunex::Anim {
 		}
 		const int nd = int(dofs.size());
 		if (nd == 0) return;
+
+		// Out of reach and nothing stretches: to the point it can get to, straight. (Asked for more, every step
+		// overshoots and the chain folds)
+		if (std::none_of(dofs.begin(), dofs.end(), [](const Dof& d) { return d.Axis == 3; })) {
+			const glm::vec3 root(s.M.front()[3]);
+			float reach = 0.0f;
+			for (int k = 0; k + 1 < n; k++) reach += glm::distance(glm::vec3(s.M[k][3]), glm::vec3(s.M[k + 1][3]));
+			reach += glm::distance(glm::vec3(s.M.back()[3]), TipPosition(s, c.UseTail));
+			const float away = glm::distance(goal, root);
+			if (away > reach * 0.9995f && away > 1e-6f) goal = root + (goal - root) * (reach * 0.9995f / away);
+		}
 
 		const int rows = useRot ? 6 : 3;
 		const int iterations = std::clamp(c.Iterations, 1, 500);
@@ -167,7 +178,7 @@ namespace Lunex::Anim {
 					ang = axis;
 				}
 				else lin = Normalized(glm::vec3(m[1])) * s.Length[f.Bone];
-				lin *= f.Weight * c.Weight; ang *= f.Weight * c.OrientWeight;
+				lin *= f.Weight; ang *= f.Weight;      // (the weights of the constraint are in epos and erot)
 				for (int r = 0; r < 3; r++) J[r * nd + d] = lin[r];
 				if (useRot) for (int r = 0; r < 3; r++) J[(3 + r) * nd + d] = ang[r];
 			}
@@ -202,6 +213,7 @@ namespace Lunex::Anim {
 				float dq = 0.0f;
 				for (int r = 0; r < rows; r++) dq += J[r * nd + d] * y[r];
 				const Dof& f = dofs[d];
+				dq *= f.Weight;      // J has it once and the step needs it twice: else a light joint overshoots
 				if (f.Axis < 3) {
 					const glm::vec3 axis = Normalized(glm::vec3(s.M[f.Bone][f.Axis]));
 					RotateFrom(s, f.Bone, RigMath::AxisAngleNormalizedToMat3(axis, dq));

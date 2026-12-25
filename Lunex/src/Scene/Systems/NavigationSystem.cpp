@@ -46,6 +46,7 @@ namespace Lunex {
 
 	namespace {
 		constexpr float kExtents[3] = { 2.0f, 4.0f, 2.0f };
+		constexpr float kOffMesh = 3.0f;      // farther than Register looks for the mesh (2)
 
 		bool SameBox(const NavBox& a, const NavBox& b) {
 			return glm::length(a.Center - b.Center) < 0.01f && glm::length(a.Half - b.Half) < 0.01f
@@ -134,6 +135,9 @@ namespace Lunex {
 		m_Mesh.reset();
 		m_Tried = false;
 	}
+
+	// (the mesh is made when the first one asks for it, or after the scripts have started)
+	void NavigationSystem::OnRuntimePrepare(SceneMode mode) { m_Running = mode == SceneMode::Play; }
 
 	void NavigationSystem::OnRuntimeStart(SceneMode mode) {
 		m_Running = mode == SceneMode::Play;
@@ -298,6 +302,7 @@ namespace Lunex {
 
 		for (auto id : registry.view<NavAgentComponent>()) {
 			Entity e{ id, &scene };
+			if (!e.GetComponent<NavAgentComponent>().Enabled) { Unregister(id); continue; }
 			Agent* a = Register(e);
 			if (!a || a->Index < 0) continue;
 			Configure(*a, e);
@@ -310,6 +315,13 @@ namespace Lunex {
 			if (glm::length(at - glm::vec3(ag->npos[0], ag->npos[1], ag->npos[2])) < 1e-4f) continue;
 			ag->corridor.movePosition(glm::value_ptr(at), m_Mesh->GetQuery(), &m_Mesh->GetFilter());
 			dtVcopy(ag->npos, ag->corridor.getPos());
+			// Taken away from the mesh (kept under the map, on a roof): the others must not find it where it was.
+			// It comes back when it is near the mesh again (Register)
+			const glm::vec3 off = at - glm::vec3(ag->npos[0], ag->npos[1], ag->npos[2]);
+			if (!a->HasTarget && glm::length(off) > kOffMesh) {
+				m_Crowd->removeAgent(a->Index);
+				a->Index = -1;
+			}
 		}
 	}
 
@@ -394,7 +406,7 @@ namespace Lunex {
 	}
 
 	bool NavigationSystem::MoveAgent(Entity entity, const glm::vec3& target) {
-		if (!m_Running || !entity || !entity.HasComponent<NavAgentComponent>() || !Prepare()) return false;
+		if (!m_Running || !entity || !entity.HasComponent<NavAgentComponent>() || !entity.GetComponent<NavAgentComponent>().Enabled || !Prepare()) return false;
 		Agent* a = Register(entity);
 		if (!a || a->Index < 0) return false;
 		dtPolyRef ref = 0;
@@ -429,7 +441,12 @@ namespace Lunex {
 		Scene& scene = *m_Context->OwningScene;
 		Unregister(entity);
 		scene.SetWorldPosition(entity, position);
-		if (entity.HasComponent<NavAgentComponent>() && Prepare()) Register(entity);
+		if (entity.HasComponent<NavAgentComponent>() && entity.GetComponent<NavAgentComponent>().Enabled && Prepare()) Register(entity);
+	}
+
+	bool NavigationSystem::IsAgentOnMesh(Entity entity) {
+		glm::vec3 closest;
+		return entity && GetNavMesh() && m_Mesh->ClosestPoint(AI::Steering::PositionOf(*m_Context->OwningScene, entity), 2.0f, closest);
 	}
 
 	bool NavigationSystem::GetAgent(Entity entity, AgentInfo& info) {

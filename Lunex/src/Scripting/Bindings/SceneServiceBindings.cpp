@@ -3,6 +3,8 @@
 #include "Physics/PhysicsCore.h"
 #include "Physics/PhysicsWorld.h"
 #include "Physics/BodyOwner.h"
+#include "Asset/Prefab.h"
+#include "Scripting/Blueprint/BlueprintExec.h"
 
 // "Lunex.Scene": names, ids, hierarchy, world positions, raycasts
 
@@ -93,6 +95,19 @@ namespace Lunex::ScriptBindings {
 			else if (!ent.HasComponent<HiddenComponent>()) ent.AddComponent<HiddenComponent>();
 		};
 		t.IsVisible = [](void* e) { const Entity ent = EntityOf(e); return ent && !CurrentScene()->IsHidden(ent); };
+		t.Create = [](const char* name, void* parent) -> void* {
+			if (!CurrentScene()) return nullptr;
+			Entity ent = CurrentScene()->CreateEntity(name ? name : "");
+			if (Entity p = EntityOf(parent)) CurrentScene()->SetParent(ent, p);
+			return HandleOf(ent);
+		};
+		t.Destroy = [](void* e) { if (Entity ent = EntityOf(e)) Blueprint::Detail::PendingDestroy().push_back(static_cast<uint64_t>(ent.GetUUID())); };
+		t.Instantiate = [](const char* prefab, const float* position, const float* rotation) -> void* {
+			if (!CurrentScene() || !prefab || !position) return nullptr;
+			const glm::vec3 turn = rotation ? glm::vec3(rotation[0], rotation[1], rotation[2]) : glm::vec3(0.0f);
+			Entity ent = Prefab::Spawn(*CurrentScene(), prefab, { position[0], position[1], position[2] }, turn);
+			return ent ? HandleOf(ent) : nullptr;
+		};
 		RegisterService("Lunex.Scene", &t);
 	}
 

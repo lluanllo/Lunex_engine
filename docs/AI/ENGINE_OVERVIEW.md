@@ -18,6 +18,7 @@ Lunex is a C++20 game engine with an editor (ImGui), a standalone runtime and C+
 | Panels, tools, undo, play mode | [Editor workflow](EDITOR_WORKFLOW.md) |
 | Building, tests, command lines | [Build and test](BUILD_AND_TEST.md) |
 | What is missing, broken or untested | [Known limitations](KNOWN_LIMITATIONS.md) |
+| What to improve next and why, with measurements from the first game (in Spanish) | [Engine report](ENGINE_REPORT.md) |
 
 ## Making a game or changing the engine
 

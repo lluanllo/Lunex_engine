@@ -142,6 +142,7 @@ namespace Lunex::Inspectors {
 		(void)context;
 		ComponentDrawer::Draw<NavAgentComponent>("Nav Agent", entity, [](auto& c) {
 			ComponentDrawer::BeginIndent();
+			PropertyCheckbox("Enabled", c.Enabled, "Off: it is not moved, and the other agents do not see it");
 			PropertyFloat("Speed", c.Speed, 0.05f, 0.0f, 100.0f, "Meters per second. 0: the one of the Character Controller");
 			PropertyFloat("Acceleration", c.Acceleration, 0.1f, 0.1f, 1000.0f);
 			PropertyFloat("Stop Distance", c.StopDistance, 0.01f, 0.0f, 100.0f, "Close enough to the target");

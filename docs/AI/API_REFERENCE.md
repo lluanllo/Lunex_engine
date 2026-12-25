@@ -20,9 +20,9 @@ Script builds also add `Lunex/src` to the include path, so engine headers compil
 
 | Fact | Consequence |
 |---|---|
-| `Script` has **no create or destroy entity** method | Spawn a prefab with `net.Spawn(path, position)` and remove with `net.Despawn(entity)` (both work offline), or `scene.Duplicate(entity)` |
-| Scripts of entities spawned or duplicated during play start at the **next script update** | Their `Start` has not run yet when `net.Spawn` or `scene.Duplicate` returns |
-| `input.IsKeyPressed` and `IsKeyDown` are the same "is held" test; `IsKeyReleased` is "not held" | There is no "just pressed": keep the previous state yourself |
+| Entities made in play (`scene.Create`, `scene.Instantiate`, `scene.Duplicate`, `net.Spawn`) exist at once, but `scene.Destroy` waits for the end of the frame | Until then a destroyed entity is still found by its name |
+| Scripts of entities made during play start at the **next script update** | Their `Start` has not run yet when the call returns |
+| `input.IsKeyPressed` and `IsKeyDown` are the same "is held" test; `IsKeyReleased` is "not held" | For the frame a key goes down or up use `input.WasKeyPressed` and `input.WasKeyReleased` |
 | A script changed during play is not reloaded | It is picked up at the next Play |
 | Only the script, `LunexScriptingAPI.h`, `LunexServices.h`, `LunexScriptingAPI.cpp`, `LunexPlugin.h` are checked for changes | After editing your own header, touch the `.cpp` |
 | Entities are opaque `void*` handles | Null or destroyed handles make calls do nothing. To store an entity across scenes or saves use `scene.GetID` / `FindByID` |
@@ -114,15 +114,16 @@ Members of `Script`. In the signatures, a trailing `entity` argument defaults to
 | `behavior`, `nav`, `perception`, `sequence` | AI, navigation, cinematics |
 | `net` | Multiplayer and prefab spawning |
 | `world`, `settings` | Sky, fog, any project setting |
+| `profiler` | What the frames cost |
 
 ### Movement and physics
 
 - `transform`: `GetPosition()`, `SetPosition(const Vec3&)`, `Translate(const Vec3&)`, `GetRotation()`, `SetRotation(const Vec3&)`, `Rotate(const Vec3&)`, `GetScale()`, `SetScale(const Vec3&)`. Local values.
 - `rigidbody`: `Exists()`, `GetVelocity()`, `SetVelocity(const Vec2&)`, `AddVelocity(const Vec2&)`, `ApplyImpulse(const Vec2&)`, `ApplyForce(const Vec2&)`, `GetMass()`, `GetGravityScale()`, `SetGravityScale(float)`.
 - `rigidbody3d`: `Exists()`; `Get/SetLinearVelocity`, `AddLinearVelocity`, `Get/SetAngularVelocity`; `ApplyForce`, `ApplyForceAtPoint(force, point)`, `ApplyImpulse`, `ApplyImpulseAtPoint(impulse, point)`, `ApplyTorque`, `ApplyTorqueImpulse`; `Get/SetMass`, `Get/SetFriction`, `Get/SetRestitution`, `Get/SetLinearDamping`, `Get/SetAngularDamping`, `Get/SetLinearFactor`, `Get/SetAngularFactor`; `SetKinematic(bool)`, `IsKinematic()`, `ClearForces()`, `Activate()`, `Deactivate()`, `IsActive()`.
-- `character`: `Move(const Vec3& direction, float speed = 0.0f)` (every frame; 0 = component speed), `Jump(float speed = 0.0f)`, `IsGrounded()`, `Vec3 GetVelocity()`.
+- `character`: `Move(const Vec3& direction, float speed = 0.0f)` (every frame; 0 = component speed), `Jump(float speed = 0.0f)`, `IsGrounded()`, `Vec3 GetVelocity()`, `SetVelocity(const Vec3&)` (upwards it leaves the ground), `SetGravityScale(float)`, `bool SetHeight(float)` (crouch: the feet stay where they are; false when there is no room to stand up).
 
-`physics` (`PhysicsAPI`), 3D world. `Hit { void* Entity; Vec3 Point, Normal; float Distance; bool Trigger; }`, `Filter { std::string Layers, Tag; void* Ignore; bool IgnoreNone, Triggers; float Draw; }`. Every query has an optional last `const Filter&`; the own entity is ignored by default.
+`physics` (`PhysicsAPI`), 3D world. `Hit { void* Entity; Vec3 Point, Normal; float Distance; bool Trigger; std::string Bone; }` (`Bone`: the one that was hit, for the hit boxes of a Ragdoll component), `Filter { std::string Layers, Tag; void* Ignore; bool IgnoreNone, Triggers; float Draw; }`. Every query has an optional last `const Filter&`; the own entity is ignored by default. A cast that starts touching something is stopped by it only when it moves into it, not along it nor away.
 
 ```cpp
 bool Raycast(const Vec3& from, const Vec3& direction, float distance, Hit& hit);
@@ -140,13 +141,13 @@ bool SetLayer(const std::string& layer, void* entity = nullptr);
 
 ### Scene, tags, interaction
 
-- `scene`: `Exists(e)`, `GetName(e)`, `SetName(e, name)`, `uint64_t GetID(e)`, `FindByID(id)`, `GetParent(e)`, `SetParent(e, parent)` (null = root), `GetChildCount(e)`, `GetChild(e, index)`, `Duplicate(e)` (with children), `SetVisible(e, bool)`, `IsVisible(e)`, `GetWorldPosition(e)`, `Raycast(from, direction, distance = 1000.0f)` (also with `SceneAPI::Hit&`). Here `e` is required.
+- `scene`: `Exists(e)`, `GetName(e)`, `SetName(e, name)`, `uint64_t GetID(e)`, `FindByID(id)`, `GetParent(e)`, `SetParent(e, parent)` (null = root), `GetChildCount(e)`, `GetChild(e, index)`, `void* Create(name, parent = nullptr)` (empty, with a transform), `void* Instantiate(prefab, position, rotation = 0)` (a `.luprefab`, degrees; null when there is no such file), `Destroy(e)` (with its children, at the end of the frame), `Duplicate(e)` (with children), `SetVisible(e, bool)`, `IsVisible(e)`, `GetWorldPosition(e)`, `Raycast(from, direction, distance = 1000.0f)` (also with `SceneAPI::Hit&`). Here `e` is required.
 - `tags` (hierarchical: "Enemy.Flying" has "Enemy"): `Has(tag, entity)`, `Add(tag, entity)`, `Remove(tag, entity)`, `Count(tag)`, `FindAll(tag)`, `Nearest(tag, const Vec3& to, float radius = 0.0f)`.
 - `interaction`: `GetFocused(interactor)`, `Use(target, who)`, `SetEnabled(bool, entity)`, `SetPrompt(text, entity)`.
 
 ### Input, time, debug
 
-- `input`: `IsKeyPressed(int)`, `IsKeyDown(int)`, `IsKeyReleased(int)`, `IsMousePressed(int button)`, `Vec2 GetMousePosition()`.
+- `input`: `IsKeyPressed(int)`, `IsKeyDown(int)`, `IsKeyReleased(int)`, `IsMousePressed(int button)`, `Vec2 GetMousePosition()`. Only in the frame it changes: `WasKeyPressed(int)`, `WasKeyReleased(int)`, `WasMousePressed(int button)`, `WasMouseReleased(int button)`.
 - `gamepad`: `IsConnected(pad = -1)`, `IsDown(GamepadAPI::Button, pad)`, `LeftX`, `LeftY`, `RightX`, `RightY`, `LeftTrigger`, `RightTrigger` (all `(pad = -1)`; -1 = first pad).
 - `time`: `DeltaTime()`, `GetTime()`. `debug`: `Log`, `LogWarning`, `LogError` (`const std::string&`).
 - `draw` (color and seconds optional; not shown in compiled games without `--debug-draw`): `Line(a, b)`, `Arrow(a, b)`, `Sphere(center, radius)`, `Box(center, half, rotation)`, `Capsule(center, radius, height)`, `Point(at)`, `Text(at, string)`.
@@ -218,7 +219,7 @@ Vec3 GetBonePosition(const char* bone) const;   bool GetBoneMatrix(const char* b
 ### AI, navigation, cinematics
 
 - `behavior` (`entity` last): `Exists`, `IsSet(key)`, `GetFloat`, `GetInt`, `GetBool`, `GetVector`, `GetString`, `GetEntity`, `SetFloat(key, v)`, `SetInt`, `SetBool`, `SetVector`, `SetString`, `SetEntity`, `Clear(key)`, `Finish(success = true, task = "")`, `Restart`, `SetEnabled(bool)`, `IsEnabled`, `SetTree(path)`, `GetCurrent`.
-- `nav`: `HasMesh()`, `FindPath(from, to, bool* complete = nullptr)`, `CanReach(from, to)`, `ClosestPoint(at, out, range = 2.0f)`, `RandomPoint(center, radius, out)`, `Raycast(from, to, hit)`; Nav Agent: `MoveTo(target, entity)`, `Stop`, `GetState`, `IsMoving`, `HasArrived`, `GetRemaining`, `GetVelocity`, `Warp(at, entity)`.
+- `nav`: `HasMesh()`, `FindPath(from, to, bool* complete = nullptr)`, `CanReach(from, to)`, `ClosestPoint(at, out, range = 2.0f)`, `RandomPoint(center, radius, out)`, `Raycast(from, to, hit)`; Nav Agent: `MoveTo(target, entity)`, `Stop`, `GetState`, `IsMoving`, `HasArrived`, `GetRemaining`, `GetVelocity`, `Warp(at, entity)`, `SetSpeed(float, entity)`, `GetSpeed`, `SetEnabled(bool, entity)` (off: not moved, and the others do not go around it), `IsEnabled`, `IsOnMesh`. The mesh is ready in `Start`.
 - `perception`: `GetPerceived(entity)` (`Perceived { Entity, Seen, Heard, Position, Age }`), `Perceives(target)`, `Sees(target)`, `CanSee(target)`, `MakeNoise(at, loudness = 1.0f, who = nullptr)`, `Forget(target = nullptr)`.
 - `sequence`: `Exists`, `Play(entity, fromStart = true)`, `Resume`, `Pause`, `Stop`, `Skip`, `IsPlaying`, `GetTime`, `SetTime(s)`, `GetLength`, `GetSpeed`, `SetSpeed(v)`, `Bind(name, other, entity)`, `PlayFile(path)`.
 
@@ -242,7 +243,8 @@ bool Despawn(void* entity);  bool LoadScene(const std::string& scene);
 ### World and settings
 
 - `world` (restored when the game stops): `GetFog`, `SetFog(WorldAPI::Fog)`, `SetFogEnabled`, `SetFogDensity`, `SetFogColor`, `Get/SetSkyStrength`, `Get/SetSkyRotation`, `Get/SetSkyColor`.
-- `settings` (restored when the scene ends, see below), any option by path such as "Physics.Gravity" or "PostProcessPreferences.Exposure": `Has`, `GetFloat`, `GetInt`, `GetBool`, `GetVec3`, `GetText`, `SetFloat`, `SetInt`, `SetBool`, `SetVec3`, `SetText`; `SetRenderEngine`, `GetRenderEngine`, `UsePathTracer`, `UseRasterizer`, `IsPathTracing`; `SetFrameGeneration`, `IsFrameGenerationAvailable`, `IsFrameGenerationOn`, `GetPresentedFps`; `GetBuildConfiguration`, `GetBuildProfile`, `GetPlatform`, `IsShipping`, `IsEditor`.
+- `settings` (restored when the scene ends, see below), any option by path such as "Physics.Gravity" or "PostProcessPreferences.Exposure": `Has`, `GetFloat`, `GetInt`, `GetBool`, `GetVec3`, `GetText`, `SetFloat`, `SetInt`, `SetBool`, `SetVec3`, `SetText`; `SetRenderEngine`, `GetRenderEngine`, `UsePathTracer`, `UseRasterizer`, `IsPathTracing`; `SetFrameGeneration`, `IsFrameGenerationAvailable`, `IsFrameGenerationOn`, `GetPresentedFps`; `GetBuildConfiguration`, `GetBuildProfile`, `GetPlatform`, `IsShipping`, `IsEditor`. Read only: `Render.PathTracerAvailable` and `Render.DlssAvailable` (this machine and this API can use them).
+- `profiler` (what the Stats panel shows): `GetSections()` (`Name`, `CpuMs`, `GpuMs` -1 when not measured, `Depth`), `GetFrame()` (`AverageMs`, `MaxMs`, `OnePercentLowFps`, `DrawCalls`, `Meshes`, `CulledMeshes`, `Triangles`, memory), `Write(path)` (a `.csv`; a relative path is in the save folder).
 - The window, through `settings`: `SetFullscreen`, `IsFullscreen`, `SetResolution(width, height)`, `GetResolution`, `GetDesktopResolution`, `GetResolutions`, `SetVSync`, `GetVSync`, `SetFrameRateLimit(fps)` (0: none), `GetFrameRateLimit`, `CanChangeWindow`. The same as paths: "Window.Mode", "Window.Width", "Window.Height", "Window.VSync", "Window.FrameRateLimit" (`Lunex/src/Scripting/Runtime/GameWindow.h`). In the editor the values are kept but no window changes.
 - The player's options, through `settings`: `Save(path)` or `Save({ paths })` keeps the value an option has now for the next runs, `Reset(path)` and `ResetAll()` go back to what the game came with. Any option that can be set works, and so does "User.<name>", a value of the game's own such as "User.MouseSensitivity" (`Lunex/src/Scripting/Runtime/GameOptions.h`).
 

@@ -151,7 +151,7 @@ namespace Lunex::Inspectors {
 						std::string ext = data->Extension;
 						
 						if (ext == ".lumesh") {
-							auto meshAsset = MeshAsset::LoadFromFile(data->FilePath);
+							auto meshAsset = MeshAsset::LoadShared(data->FilePath);
 							if (meshAsset) {
 								component.SetMeshAsset(meshAsset);
 								LNX_LOG_INFO("Loaded MeshAsset: {0}", data->FilePath);

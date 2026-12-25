@@ -17,6 +17,20 @@ namespace Lunex {
         Cleanup();
     }
 
+    namespace
+    {
+        // The layers of both, as Bullet does without a filter, and not two hit boxes: with a crowd they are nearly
+        // all the pairs there are, and neither can push the other
+        struct PairFilter : btOverlapFilterCallback
+        {
+            bool needBroadphaseCollision(btBroadphaseProxy* a, btBroadphaseProxy* b) const override
+            {
+                if (!(a->m_collisionFilterGroup & b->m_collisionFilterMask) || !(b->m_collisionFilterGroup & a->m_collisionFilterMask)) return false;
+                return !(BodyOwner::IsHitBox(static_cast<const btCollisionObject*>(a->m_clientObject)) && BodyOwner::IsHitBox(static_cast<const btCollisionObject*>(b->m_clientObject)));
+            }
+        };
+    }
+
     void PhysicsWorld::Initialize(const PhysicsConfig& config)
     {
         // 1. Collision configuration
@@ -28,6 +42,8 @@ namespace Lunex {
         // 3. Broadphase
         // Using btDbvtBroadphase (Dynamic AABB tree) - good general purpose broadphase
         m_Broadphase = std::make_unique<btDbvtBroadphase>();
+        m_PairFilter = std::make_unique<PairFilter>();
+        m_Broadphase->getOverlappingPairCache()->setOverlapFilterCallback(m_PairFilter.get());
 
         // Alternative: btAxisSweep3 for limited world size (faster for smaller worlds)
         // m_Broadphase = std::make_unique<btAxisSweep3>(

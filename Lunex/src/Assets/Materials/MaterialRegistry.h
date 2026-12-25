@@ -41,6 +41,10 @@ namespace Lunex {
 		// ========== ASSET MANAGEMENT ==========
 
 		Ref<MaterialAsset> LoadMaterial(const std::filesystem::path& path);
+		// The material of a file as it is on disk: the one already loaded if the file has not changed since and
+		// nobody has unsaved changes in it. Null when it cannot be loaded. Entities change theirs with a
+		// MaterialInstance, so they can share it
+		Ref<MaterialAsset> LoadCurrent(const std::filesystem::path& path);
 		void RegisterMaterial(Ref<MaterialAsset> material);
 		void UnregisterMaterial(UUID id);
 		Ref<MaterialAsset> GetMaterial(UUID id) const;

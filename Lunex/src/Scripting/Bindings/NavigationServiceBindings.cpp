@@ -75,6 +75,15 @@ namespace Lunex::ScriptBindings {
 			Put(info.Velocity, out);
 		};
 		t.Warp = [](void* e, const float* at) { if (auto* nav = Nav()) nav->WarpAgent(EntityOf(e), V(at)); };
+		static auto agentOf = [](void* e) -> NavAgentComponent* {
+			Entity entity = EntityOf(e);
+			return entity && entity.HasComponent<NavAgentComponent>() ? &entity.GetComponent<NavAgentComponent>() : nullptr;
+		};
+		t.SetSpeed = [](void* e, float speed) { if (auto* c = agentOf(e)) c->Speed = std::max(speed, 0.0f); };
+		t.GetSpeed = [](void* e) { const auto* c = agentOf(e); return !c ? 0.0f : c->Speed > 0.0f ? c->Speed : AI::Steering::OwnSpeed(EntityOf(e)); };
+		t.SetEnabled = [](void* e, bool enabled) { if (auto* c = agentOf(e)) c->Enabled = enabled; };
+		t.IsEnabled = [](void* e) { const auto* c = agentOf(e); return c && c->Enabled; };
+		t.IsOnMesh = [](void* e) { auto* nav = Nav(); return nav && nav->IsAgentOnMesh(EntityOf(e)); };
 		RegisterService("Lunex.Navigation", &t);
 
 		static PerceptionService p{};

@@ -72,6 +72,7 @@ namespace Lunex {
     private:
         std::unique_ptr<btDefaultCollisionConfiguration> m_CollisionConfiguration;
         std::unique_ptr<btCollisionDispatcher> m_Dispatcher;
+        std::unique_ptr<btOverlapFilterCallback> m_PairFilter;
         std::unique_ptr<btBroadphaseInterface> m_Broadphase;
         std::unique_ptr<btSequentialImpulseConstraintSolver> m_Solver;
         std::unique_ptr<btDiscreteDynamicsWorld> m_DynamicsWorld;

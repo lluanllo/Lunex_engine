@@ -32,6 +32,7 @@ namespace Lunex {
 
 		void OnAttach(SceneContext& context) override { m_Context = &context; }
 		void OnDetach() override { m_Context = nullptr; }
+		void OnRuntimePrepare(SceneMode mode) override;
 		void OnRuntimeStart(SceneMode mode) override;
 		void OnRuntimeStop() override;
 		void OnUpdate(Timestep ts, SceneMode mode) override;
@@ -59,6 +60,7 @@ namespace Lunex {
 		void StopAgent(Entity entity);
 		bool GetAgent(Entity entity, AgentInfo& info);
 		void WarpAgent(Entity entity, const glm::vec3& position);
+		bool IsAgentOnMesh(Entity entity);
 
 		// For the editor: obstacles and agents drawn
 		struct DebugAgent { glm::vec3 Position, Target; std::vector<glm::vec3> Corners; float Radius; bool Moving; };

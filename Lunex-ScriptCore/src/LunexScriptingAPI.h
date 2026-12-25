@@ -446,6 +446,11 @@ namespace Lunex {
         const void* (*GetService)(const char* name);
 
         void (*GetMouseWheel)(float* x, float* y);
+        // Kind 0 key, 1 mouse button. State 1 pressed, 0 released, since the last frame
+        bool (*InputEdge)(int kind, int code, int state);
+        bool (*CharacterSetHeight)(void* entity, float height);
+        void (*CharacterSetVelocity)(void* entity, const float* xyz);
+        void (*CharacterSetGravityScale)(void* entity, float scale);
     };
 
     // Materials of an entity: changes are local to that entity (the asset is untouched).
@@ -606,9 +611,15 @@ namespace Lunex {
         bool IsKeyReleased(int key);
 
         bool IsMousePressed(int button);
+        // Only in the frame it went down or up (the ones above: while it is held)
+        bool WasKeyPressed(int key) const       { return Edge(0, key, 1); }
+        bool WasKeyReleased(int key) const      { return Edge(0, key, 0); }
+        bool WasMousePressed(int button) const  { return Edge(1, button, 1); }
+        bool WasMouseReleased(int button) const { return Edge(1, button, 0); }
         Vec2 GetMousePosition();
 
     private:
+        bool Edge(int kind, int code, int state) const;   // (EngineContext is defined below)
         EngineContext* m_Context;
     };
 
@@ -819,6 +830,13 @@ namespace Lunex {
         void Jump(float speed = 0.0f)           { if (S()) S()->CharacterJump(m_Entity, speed); }
         bool IsGrounded()                       { return S() && S()->CharacterIsGrounded(m_Entity); }
         Vec3 GetVelocity()                      { float v[3] = { 0, 0, 0 }; if (S()) S()->CharacterGetVelocity(m_Entity, v); return Vec3(v[0], v[1], v[2]); }
+        // A launch, a dash, a stop. Upwards it leaves the ground. Move goes on steering it from there
+        void SetVelocity(const Vec3& v)         { const float d[3] = { v.x, v.y, v.z }; if (S()) S()->CharacterSetVelocity(m_Entity, d); }
+        // 1 the gravity of the project, 0 none (gliding, running along a wall)
+        void SetGravityScale(float scale)       { if (S()) S()->CharacterSetGravityScale(m_Entity, scale); }
+        // Crouch and stand up: the feet stay where they are, so the entity (the center of the capsule) goes up or down
+        // half of the change. False, and nothing changes, when something above leaves no room
+        bool SetHeight(float height)            { return S() && S()->CharacterSetHeight(m_Entity, height); }
 
     private:
         const GameServices* S() const;   // (EngineContext is defined below)
@@ -987,6 +1005,10 @@ namespace Lunex {
         const GameServices* s = m_Context ? m_Context->services : nullptr;
         return s && s->Size >= sizeof(GameServices) ? s : nullptr;
     }
+    inline bool InputAPI::Edge(int kind, int code, int state) const {
+        const GameServices* s = m_Context ? m_Context->services : nullptr;
+        return s && s->Size >= sizeof(GameServices) && s->InputEdge(kind, code, state);
+    }
     inline const GameServices* SaveAPI::S() const { return m_Context ? m_Context->services : nullptr; }
 
     // ========================================================================
@@ -1039,6 +1061,7 @@ namespace Lunex {
             scene = SceneAPI(Service<SceneService>("Lunex.Scene"));
             world = WorldAPI(Service<WorldService>("Lunex.World"));
             settings = SettingsAPI(Service<SettingsService>("Lunex.Settings"));
+            profiler = ProfilerAPI(Service<ProfilerService>("Lunex.Profiler"));
             gamepad = GamepadAPI(Service<GamepadService>("Lunex.Gamepad"));
             m_Gameplay = Service<GameplayService>("Lunex.Gameplay");
             physics = PhysicsAPI(m_Gameplay, m_Self);
@@ -1120,6 +1143,7 @@ namespace Lunex {
         NetworkAPI net;          // multiplayer: host, join, spawn for everyone, network variables and events
         WorldAPI world;          // sky and fog
         SettingsAPI settings;    // any option of the project settings
+        ProfilerAPI profiler;    // what the frames cost
         LightAPI light;          // the components of this entity (do nothing when it has none)
         CameraAPI camera;
         TextAPI text;

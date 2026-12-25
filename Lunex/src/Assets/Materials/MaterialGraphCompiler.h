@@ -90,6 +90,9 @@ namespace Lunex {
 		class GraphRuntime {
 		public:
 			enum class Mode { Deferred = 0, Forward = 1, ForwardHDR = 2 };
+			// OpenGL: compiles the program and loads the textures the deferred renderer will ask for, before the
+			// material is seen for the first time (once; nothing to do afterwards)
+			void Prepare();
 			// Re-generate code; keeps the GL programs when the code did not change
 			void Update(const Graph::NodeGraph& graph);
 			const CompiledGraph& GetCompiled() const { return m_Compiled; }
@@ -118,7 +121,7 @@ namespace Lunex {
 			CompiledGraph m_Compiled;
 			Ref<Shader> m_Shaders[3];
 			bool m_Tried[3] = { false, false, false };
-			bool m_ShaderFailed = false;
+			bool m_ShaderFailed = false, m_Prepared = false;
 			std::vector<Ref<Texture2D>> m_Textures;
 			std::vector<glm::vec4> m_Params;
 			uint64_t m_ParamsVersion = 0;

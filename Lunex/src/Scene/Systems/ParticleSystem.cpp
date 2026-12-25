@@ -65,7 +65,7 @@ namespace Lunex {
 				ps.LoadedMeshPath = ps.MeshPath;
 				ps.RuntimeMesh.reset();
 				if (!ps.MeshPath.empty()) {
-					if (auto asset = MeshAsset::LoadFromFile(Project::ResolveAssetPath(ps.MeshPath))) ps.RuntimeMesh = asset->GetModel();
+					if (auto asset = MeshAsset::LoadShared(Project::ResolveAssetPath(ps.MeshPath))) ps.RuntimeMesh = asset->GetModel();
 				}
 			}
 			if (!ps.RuntimeMesh && ps.Mode == PSC::RenderMode::Mesh) {

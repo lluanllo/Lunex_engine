@@ -46,6 +46,9 @@ namespace Lunex {
 			void** hitEntity, float* hitPoint, float* hitNormal, float* hitDistance);
 		void  (*SetVisible)(void* entity, bool visible);                        // and its children
 		bool  (*IsVisible)(void* entity);
+		void* (*Create)(const char* name, void* parent);
+		void  (*Destroy)(void* entity);                                         // with its children, at the end of the frame
+		void* (*Instantiate)(const char* prefab, const float* position, const float* rotation);   // degrees
 	};
 
 	// "Lunex.Gameplay": physics queries, collision layers, gameplay tags, events, interaction, debug drawing
@@ -90,6 +93,7 @@ namespace Lunex {
 		// 0 line a-b, 1 arrow a-b, 2 sphere (a, radius b[0]), 3 box (a, half b), 4 capsule (a, radius b[0], height b[1]), 5 point (a, pixels b[0])
 		void  (*Draw)(int shape, const float* a, const float* b, const float* rotation, const float* color, float seconds);
 		void  (*Label)(const float* at, const char* text, const float* color, float seconds);
+		int   (*GetHitBone)(int hit, char* out, int outSize);                   // of a hit of the last Query; empty: not the hit box of a skeleton
 	};
 
 	// "Lunex.Behavior": BehaviorTreeComponent and its blackboard
@@ -144,6 +148,11 @@ namespace Lunex {
 		float (*GetRemaining)(void* entity);
 		void  (*GetVelocity)(void* entity, float* out);
 		void  (*Warp)(void* entity, const float* at);
+		void  (*SetSpeed)(void* entity, float speed);
+		float (*GetSpeed)(void* entity);
+		void  (*SetEnabled)(void* entity, bool enabled);
+		bool  (*IsEnabled)(void* entity);
+		bool  (*IsOnMesh)(void* entity);
 	};
 
 	// "Lunex.Perception": what the Perception components see and hear
@@ -371,6 +380,20 @@ namespace Lunex {
 		void (*ResetAll)();
 	};
 
+	// "Lunex.Profiler": what the frames cost (the Stats panel of the editor)
+	struct ProfilerSection { char Name[64]; float CpuMs, GpuMs; int Depth; };   // smoothed; GpuMs -1: not measured
+	struct ProfilerFrame {
+		float AverageMs, MaxMs, OnePercentLowFps;
+		uint32_t DrawCalls, Meshes, CulledMeshes;
+		uint64_t Triangles, ProcessMemory, VideoMemoryTotal, VideoMemoryFree;   // bytes
+	};
+	struct ProfilerService {
+		uint32_t Size;
+		int  (*GetSections)(ProfilerSection* out, int max);                     // how many there are
+		void (*GetFrame)(ProfilerFrame* out);
+		bool (*Write)(const char* path);
+	};
+
 	// ========================================================================
 	// WRAPPERS (what scripts use)
 	// ========================================================================
@@ -407,6 +430,15 @@ namespace Lunex {
 		int GetChildCount(void* entity) const           { return m_T ? m_T->GetChildCount(entity) : 0; }
 		void* GetChild(void* entity, int index) const   { return m_T ? m_T->GetChild(entity, index) : nullptr; }
 		void* Duplicate(void* entity)                   { return m_T ? m_T->Duplicate(entity) : nullptr; }
+		// An empty entity (with a transform). Its handle is valid until it is destroyed
+		void* Create(const std::string& name, void* parent = nullptr) { return m_T ? m_T->Create(name.c_str(), parent) : nullptr; }
+		// A prefab (.luprefab), placed in the world. Null: there is no such file. Its scripts start at the next update
+		void* Instantiate(const std::string& prefab, const Vec3& position, const Vec3& rotation = Vec3(0, 0, 0)) {
+			const float p[3] = { position.x, position.y, position.z }, r[3] = { rotation.x, rotation.y, rotation.z };
+			return m_T ? m_T->Instantiate(prefab.c_str(), p, r) : nullptr;
+		}
+		// With its children, at the end of the frame: until then it still exists
+		void Destroy(void* entity)                      { if (m_T) m_T->Destroy(entity); }
 		// Not drawn, with its children; its physics and scripts go on
 		void SetVisible(void* entity, bool visible)     { if (m_T) m_T->SetVisible(entity, visible); }
 		bool IsVisible(void* entity) const              { return m_T && m_T->IsVisible(entity); }
@@ -433,7 +465,8 @@ namespace Lunex {
 	//     for (auto& hit : physics.OverlapSphere(transform.GetPosition(), 5.0f, enemies)) SendEvent(hit.Entity, "Damage", 10.0f);
 	class PhysicsAPI {
 	public:
-		struct Hit { void* Entity = nullptr; Vec3 Point, Normal; float Distance = 0.0f; bool Trigger = false; };
+		// Bone: which one was hit, when it is the hit box of a skeleton (Ragdoll component with Hit Boxes)
+		struct Hit { void* Entity = nullptr; Vec3 Point, Normal; float Distance = 0.0f; bool Trigger = false; std::string Bone; };
 		struct Filter {
 			std::string Layers;          // collision layers, separated by commas; empty: all
 			std::string Tag;             // gameplay tags, separated by commas; empty: any entity
@@ -483,7 +516,8 @@ namespace Lunex {
 			std::vector<Hit> hits;
 			for (int i = 0; i < count && i < static_cast<int>(raw.size()); i++) {
 				const GameplayHit& h = raw[static_cast<size_t>(i)];
-				hits.push_back({ h.Entity, Vec3(h.Point[0], h.Point[1], h.Point[2]), Vec3(h.Normal[0], h.Normal[1], h.Normal[2]), h.Distance, h.Trigger != 0 });
+				hits.push_back({ h.Entity, Vec3(h.Point[0], h.Point[1], h.Point[2]), Vec3(h.Normal[0], h.Normal[1], h.Normal[2]), h.Distance, h.Trigger != 0,
+					ServiceText::Read([&](char* b, int n) { return m_T->GetHitBone(i, b, n); }) });
 			}
 			return hits;
 		}
@@ -644,6 +678,14 @@ namespace Lunex {
 		float GetRemaining(void* entity = nullptr) const            { return m_T ? m_T->GetRemaining(Who(entity)) : 0.0f; }
 		Vec3 GetVelocity(void* entity = nullptr) const              { float v[3] = {}; if (m_T) m_T->GetVelocity(Who(entity), v); return Vec3(v[0], v[1], v[2]); }
 		void Warp(const Vec3& at, void* entity = nullptr)           { const float p[3] = { at.x, at.y, at.z }; if (m_T) m_T->Warp(Who(entity), p); }
+		// Meters per second (0: the one of the Character Controller)
+		void SetSpeed(float speed, void* entity = nullptr)          { if (m_T) m_T->SetSpeed(Who(entity), speed); }
+		float GetSpeed(void* entity = nullptr) const                { return m_T ? m_T->GetSpeed(Who(entity)) : 0.0f; }
+		// Off: it is not moved, and the others do not see it (somebody dead, or driven by an animation)
+		void SetEnabled(bool enabled, void* entity = nullptr)       { if (m_T) m_T->SetEnabled(Who(entity), enabled); }
+		bool IsEnabled(void* entity = nullptr) const                { return m_T && m_T->IsEnabled(Who(entity)); }
+		// Close enough to the mesh to walk on it
+		bool IsOnMesh(void* entity = nullptr) const                 { return m_T && m_T->IsOnMesh(Who(entity)); }
 
 	private:
 		template<typename F> bool Call3(Vec3& out, F&& f) const { float o[3] = {}; if (!m_T || !f(o)) return false; out = Vec3(o[0], o[1], o[2]); return true; }
@@ -1067,6 +1109,26 @@ namespace Lunex {
 
 	private:
 		const WorldService* m_T;
+	};
+
+	// What the frames cost, as the Stats panel of the editor shows it:
+	//     for (auto& s : profiler.GetSections()) debug.Log(s.Name + std::string(" ") + std::to_string(s.CpuMs));
+	class ProfilerAPI {
+	public:
+		using Section = ProfilerSection;
+		using Frame = ProfilerFrame;
+		ProfilerAPI(const ProfilerService* table = nullptr) : m_T(table) {}
+		std::vector<Section> GetSections() const {
+			std::vector<Section> out(static_cast<size_t>(m_T ? m_T->GetSections(nullptr, 0) : 0));
+			if (!out.empty()) m_T->GetSections(out.data(), static_cast<int>(out.size()));
+			return out;
+		}
+		Frame GetFrame() const                                      { Frame f{}; if (m_T) m_T->GetFrame(&f); return f; }
+		// All of it as a .csv file (section, depth, CPU ms, GPU ms). A relative path is in the save folder of the game
+		bool Write(const std::string& path) const                   { return m_T && m_T->Write(path.c_str()); }
+
+	private:
+		const ProfilerService* m_T;
 	};
 
 	// settings.SetFloat("PostProcessPreferences.Exposure", 1.5f), settings.GetBool("PostProcessPreferences.EnableBloom")...

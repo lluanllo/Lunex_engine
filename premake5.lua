@@ -878,7 +878,7 @@ project "Lunex-Tests"
         "Lunex/src/Interface/UILayout.cpp", "Lunex/src/Interface/UIText.cpp", "Lunex/src/Interface/UITween.cpp",
         "Lunex/src/Animation/Curves/Expression.cpp", "Lunex/src/Animation/Curves/FCurve.cpp",
         "Lunex/src/Animation/Skin/DualQuat.cpp", "Lunex/src/Animation/Skin/SkinWeights.cpp", "Lunex/src/Animation/Skin/AutoWeights.cpp",
-        "Lunex/src/Animation/Rig/BoneNames.cpp", "Lunex/src/Animation/Rig/Metarig.cpp", "Lunex/src/Animation/Retarget/Humanoid.cpp",
+        "Lunex/src/Animation/Rig/BoneNames.cpp", "Lunex/src/Animation/Rig/Metarig.cpp", "Lunex/src/Animation/Rig/RigMath.cpp", "Lunex/src/Animation/Rig/IKSolver.cpp", "Lunex/src/Animation/Retarget/Humanoid.cpp",
         "Lunex/src/Animation/Nla/Nla.cpp",
         "Lunex/src/Animation/Graph/AnimGraph.cpp", "Lunex/src/Animation/Graph/AnimNodes.cpp", "Lunex/src/Animation/Graph/AnimGraphInstance.cpp",
         "Lunex/src/Graph/NodeGraph.cpp",

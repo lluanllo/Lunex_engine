@@ -61,7 +61,7 @@ operator bool() const;                         // only "not null": see traps
 
 | Call | Effect |
 |---|---|
-| `OnRuntimeStart` | Mode `Play`, time scale 1, `ISceneSystem::OnRuntimeStart(SceneMode::Play)` on every enabled system |
+| `OnRuntimeStart` | Mode `Play`, time scale 1, `ISceneSystem::OnRuntimePrepare` on every enabled system (what the scripts may ask for in their `Start`: the navigation mesh, the sequences, the mixer) and then `ISceneSystem::OnRuntimeStart(SceneMode::Play)` on every enabled system |
 | `OnSimulationStart` | Mode `Simulate`, the same call with `Simulate` |
 | `OnRuntimeStop` / `OnSimulationStop` | `OnRuntimeStop()` on all systems, mode `Edit` |
 | `OnUpdateRuntime` | `Input::BeginFrame`, systems with `min(ts, kMaxFrameTime) * time scale`, then renders the primary camera |
@@ -157,7 +157,7 @@ scene->SetParent(door, parent);                                               //
 
 1. Create `Lunex/src/Scene/Systems/<Name>System.h/.cpp` deriving `ISceneSystem` (`Lunex/src/Scene/Core/ISceneSystem.h`).
 2. Implement `OnAttach(SceneContext&)`, `OnDetach()`, `OnUpdate(Timestep, SceneMode)`, `GetName()`, `GetPriority()`. Set `m_Context = &context` yourself in `OnAttach`.
-3. Override `IsActiveInMode`: the default is every mode, including `Edit` and `Paused`. Optional: `OnRuntimeStart(SceneMode)` (called for every mode, filter it yourself), `OnRuntimeStop()` (also called on disabled systems), `OnSceneEvent`.
+3. Override `IsActiveInMode`: the default is every mode, including `Edit` and `Paused`. Optional: `OnRuntimePrepare(SceneMode)` (before the `OnRuntimeStart` of any system), `OnRuntimeStart(SceneMode)` (called for every mode, filter it yourself), `OnRuntimeStop()` (also called on disabled systems), `OnSceneEvent`.
 4. Pick a priority distinct from anything you depend on.
 5. Register it in `Scene::InitializeSystems` (include, `make_unique`, `OnAttach`, `push_back`). There is no runtime registration.
 6. Run premake.

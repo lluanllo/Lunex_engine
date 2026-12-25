@@ -119,9 +119,8 @@ namespace Lunex::ComponentSerializers::Entries {
 			bool allLoaded = true;
 			for (auto pathNode : paths) {
 				const std::filesystem::path path = Project::ResolveAssetPath(pathNode.as<std::string>());
-				Ref<MaterialAsset> material = (!path.empty() && std::filesystem::exists(path)) ? MaterialAsset::LoadFromFile(path) : nullptr;
-				if (material) MaterialRegistry::Get().RegisterMaterial(material);
-				else allLoaded = false;
+				Ref<MaterialAsset> material = path.empty() ? nullptr : MaterialRegistry::Get().LoadCurrent(path);
+				if (!material) allLoaded = false;
 				c.ImportedMaterials.push_back(material);
 			}
 			if (!allLoaded && c.MeshModel && c.MeshModel->HasMaterialData()) {
@@ -160,7 +159,8 @@ namespace Lunex::ComponentSerializers::Entries {
 					const uint64_t id = node["MeshAssetID"].as<uint64_t>();
 					const std::string path = node["MeshAssetPath"].as<std::string>();
 					if (!path.empty()) {
-						if (Ref<MeshAsset> mesh = MeshAsset::LoadFromFile(Project::ResolveAssetPath(path))) c.SetMeshAsset(mesh);
+						const auto materials = node["ImportedMaterialPaths"];      // (they come with the scene, below)
+						if (Ref<MeshAsset> mesh = MeshAsset::LoadShared(Project::ResolveAssetPath(path))) c.SetMeshAsset(mesh, !(materials && materials.IsSequence()));
 						else {
 							// Kept so it can be loaded later
 							LNX_LOG_WARN("MeshAsset with UUID {0} at path '{1}' not found", id, path);

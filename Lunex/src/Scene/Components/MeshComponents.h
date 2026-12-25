@@ -13,6 +13,7 @@
 #include "Assets/Mesh/MeshAsset.h"
 #include "Assets/Materials/MaterialImporter.h"
 #include "Log/Log.h"
+#include "Project/Project.h"
 #include <filesystem>
 #include <glm/glm.hpp>
 
@@ -107,7 +108,8 @@ namespace Lunex {
 		// ========== NEW: MeshAsset API ==========
 		
 		// Set mesh from a MeshAsset
-		void SetMeshAsset(Ref<MeshAsset> meshAsset) {
+		// importMaterials: false when the caller puts the materials (a scene that is being loaded)
+		void SetMeshAsset(Ref<MeshAsset> meshAsset, bool importMaterials = true) {
 			if (!meshAsset) return;
 			
 			Asset = meshAsset;
@@ -120,7 +122,7 @@ namespace Lunex {
 			MeshModel = meshAsset->GetModel();
 			
 			// Auto-generate materials from model data
-			AutoImportMaterials();
+			if (importMaterials) AutoImportMaterials();
 		}
 		
 		// Set mesh from a .lumesh file path
@@ -132,7 +134,7 @@ namespace Lunex {
 			
 			// Check if it's a .lumesh file
 			if (assetPath.extension() == ".lumesh") {
-				Asset = MeshAsset::LoadFromFile(assetPath);
+				Asset = MeshAsset::LoadShared(assetPath);
 				if (Asset) {
 					MeshAssetID = Asset->GetID();
 					MeshAssetPath = assetPath.string();
@@ -206,7 +208,7 @@ namespace Lunex {
 			Asset = nullptr;
 			MeshAssetID = UUID(0);
 			MeshAssetPath.clear();
-			MeshModel = CreateRef<Model>(path);
+			MeshModel = CreateRef<Model>(Project::ResolveAssetPath(path).string());      // (relative to the assets, or absolute)
 			
 			// Auto-generate materials from model data
 			AutoImportMaterials();
@@ -221,13 +223,19 @@ namespace Lunex {
 				MeshModel = Asset->GetModel();
 			}
 			else if (!FilePath.empty()) {
-				MeshModel = CreateRef<Model>(FilePath);
+				MeshModel = CreateRef<Model>(Project::ResolveAssetPath(FilePath).string());
 			}
 			
 			// Re-import materials after reload
 			AutoImportMaterials();
 		}
 		
+		// The model of an asset belongs to every entity that uses it. Before writing into it, one of its own
+		void OwnModel() {
+			if (!Asset || !MeshModel || MeshModel != Asset->GetModel()) return;
+			if (Ref<Model> own = Asset->CreateOwnModel()) MeshModel = own;
+		}
+
 		// Check if mesh is valid and loaded
 		bool IsValid() const {
 			return MeshModel != nullptr && !MeshModel->GetMeshes().empty();

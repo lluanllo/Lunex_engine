@@ -25,6 +25,7 @@ namespace Lunex {
 	public:
 		void OnAttach(SceneContext& context) override { m_Context = &context; }
 		void OnDetach() override { m_Context = nullptr; }
+		void OnRuntimePrepare(SceneMode mode) override;
 		void OnRuntimeStart(SceneMode mode) override;
 		void OnRuntimeStop() override;
 		void OnUpdate(Timestep ts, SceneMode mode) override;

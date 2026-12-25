@@ -258,18 +258,7 @@ namespace Lunex::Blueprint::Detail {
 			[](Exec& x, const Node& n) { Entity e = x.SceneRef->CreateEntity(x.S(n, "Name")); e.GetComponent<TransformComponent>().Translation = x.V3(n, "Position"); x.SetE(n, "Entity", e); });
 		action("BP.SpawnPrefab", "Spawn Prefab", "Entity", 200.0f, { Str("Prefab", "Prefabs/Enemy.luprefab"), P("Position", PinType::Vec3), P("Rotation", PinType::Vec3) }, { P("Entity", PinType::Entity) },
 			[](Exec& x, const Node& n) {
-				static std::unordered_map<std::string, Ref<Prefab>> s_Cache;
-				const std::string path = Project::ResolveAssetPath(x.S(n, "Prefab")).string();
-				auto& prefab = s_Cache[path];
-				if (!prefab) prefab = Prefab::LoadFromFile(path);
-				Entity e;
-				if (prefab) {
-					Ref<Scene> scene(x.SceneRef, [](Scene*) {});   // not owned
-					e = prefab->Instantiate(scene, x.V3(n, "Position"));
-					if (e) e.GetComponent<TransformComponent>().Rotation += glm::radians(x.V3(n, "Rotation"));
-				}
-				else { s_Cache.erase(path); LNX_LOG_WARN("[Blueprint] prefab not found: {0}", path); }
-				x.SetE(n, "Entity", e);
+				x.SetE(n, "Entity", Prefab::Spawn(*x.SceneRef, x.S(n, "Prefab"), x.V3(n, "Position"), x.V3(n, "Rotation")));
 			});
 		action("BP.DestroyEntity", "Destroy Entity", "Entity", 170.0f, { Target() }, {}, [](Exec& x, const Node& n) { if (Entity e = x.E(n)) PendingDestroy().push_back(static_cast<uint64_t>(e.GetUUID())); }).Description = "With its children, at the end of the frame";
 		pure("BP.GetName", "Get Name", "Entity", 150.0f, { Target() }, { P("Name", PinType::String) }, [](Exec& x, const Node& n) { Entity e = x.E(n); x.SetS(n, "Name", e ? e.GetName() : std::string()); });

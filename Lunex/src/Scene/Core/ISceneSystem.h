@@ -67,6 +67,12 @@ namespace Lunex {
 		// ========== RUNTIME LIFECYCLE ==========
 		
 		/**
+		 * @brief Called on every system before the OnRuntimeStart of any: what the Start of a script may already
+		 * ask for (navigation, sequences, the mixer) gets ready here
+		 */
+		virtual void OnRuntimePrepare(SceneMode mode) {}
+
+		/**
 		 * @brief Called when scene enters Play or Simulate mode
 		 * @param mode The mode being started
 		 */

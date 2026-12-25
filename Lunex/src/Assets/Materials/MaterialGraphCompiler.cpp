@@ -19,6 +19,7 @@
 #include <filesystem>
 #include <fstream>
 #include <sstream>
+#include <unordered_map>
 #include <unordered_set>
 
 namespace Lunex::MaterialGraph {
@@ -452,6 +453,7 @@ namespace Lunex::MaterialGraph {
 			m_ShaderFailed = false;
 		}
 		if (texturesChanged) m_Textures.clear();
+		if (codeChanged || texturesChanged) m_Prepared = false;
 		m_ParamsVersion = 0;   // force a params refresh
 	}
 
@@ -467,6 +469,12 @@ namespace Lunex::MaterialGraph {
 		const std::string fs = BuildShaderSource(tmpl, m_Compiled.Code, "FRAGMENT", extra);
 		if (vs.empty() || fs.empty()) { m_ShaderFailed = true; return nullptr; }
 
+		// Materials whose graphs give the same code share the program: only their parameters and textures differ.
+		// The materials hold it; leaked, like every static that knows of GL objects
+		static auto& s_Programs = *new std::unordered_map<std::string, std::weak_ptr<Shader>>();
+		const std::string key = std::to_string(m) + vs + fs;
+		if (auto it = s_Programs.find(key); it != s_Programs.end() && (shader = it->second.lock())) return shader;
+
 		static const char* suffix[] = { "D", "F", "H" };
 		char name[64];
 		snprintf(name, sizeof(name), "MaterialGraph_%016llx_%s", static_cast<unsigned long long>(m_Compiled.CodeHash), suffix[m]);
@@ -479,6 +487,7 @@ namespace Lunex::MaterialGraph {
 			shader.reset();
 			m_ShaderFailed = true;
 		}
+		else s_Programs[key] = shader;
 		return shader;
 	}
 
@@ -506,6 +515,13 @@ namespace Lunex::MaterialGraph {
 		m_Textures = TextureLibrary::Load(m_Compiled.TexturePaths, m_Compiled.TextureColors);
 		for (auto& texture : m_Textures)
 			if (!texture->IsLoaded()) texture = nullptr;
+	}
+
+	void GraphRuntime::Prepare() {
+		if (m_Prepared || !m_Compiled.IsValid()) return;
+		m_Prepared = true;
+		GetOrCreateShader(IsForward() ? Mode::ForwardHDR : Mode::Deferred);
+		RefreshTextures();
 	}
 
 	void GraphRuntime::GatherData(const NodeGraph& graph, const std::unordered_map<std::string, glm::vec4>* overrides,
