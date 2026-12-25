@@ -143,6 +143,10 @@ namespace Lunex {
 		bool WantsMaterials() const;
 		void RequestMaterials(const std::vector<PathTraceItem>& items);
 		uint32_t GetCompiling() const;   // materials
+		// What the rays need of a mesh of a scene that is not shown yet (what does not move; nothing until it can trace)
+		void PrepareMesh(VkCommandBuffer cmd, const PathTraceItem& item);
+		// A mesh that waits to be shown is not forgotten
+		void KeepMesh(uint64_t meshKey);
 		// Luminance of the environment (w x h, equirectangular) for importance sampling
 		void SetEnvironment(uint32_t w, uint32_t h, const std::vector<float>& luminance);
 

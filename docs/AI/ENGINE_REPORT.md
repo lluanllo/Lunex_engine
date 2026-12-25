@@ -195,7 +195,7 @@ Ordenado por área. **Peso** dice cuánto estorba a un juego como el que se ha h
 | Falta | Prueba | Peso |
 |---|---|---|
 | Compartir modelos y materiales ya cargados | Medido y código: `MeshAsset::LoadFromFile` y `MaterialAsset::LoadFromFile` se llaman por entidad en `Lunex/src/Scene/Serialization/RenderComponentSerializers.cpp`. La malla de la GPU sí se comparte | **Alto** |
-| Cargar una escena sin parar el juego | Código: los scripts solo pueden pedir un cambio de escena, que se hace entero en un fotograma | **Alto** |
+| Cargar una escena sin parar el juego | **Resuelto en D1** (`PreloadScene`). Antes, el cambio de escena se hacía entero en un fotograma | **Alto** |
 | Pantalla de carga con progreso | Ejecutado: el juego baja un telón antes de congelarse, porque no puede animar nada durante la carga | Medio |
 | Cargar una escena dentro de otra, o descargar un trozo | Código: no existe. El campanario del jefe tuvo que ser otra escena, y la partida se pasa a mano de una a otra | Medio |
 | Una caché de modelos ya procesados | Medido: 1528 procesados de malla en cada carga | Alto |
@@ -457,13 +457,22 @@ Cada fase acaba en algo que se nota y se comprueba. El tamaño es relativo: S, M
 
 | Tarea | Tamaño |
 |---|---|
-| D1. Carga de una escena en segundo plano, con progreso | L |
+| D1. Carga de una escena en segundo plano, con progreso. **Hecha** (cifras debajo) | L |
 | D2. Escenas dentro de escenas: añadir y quitar trozos | L |
 | D3. Entidades que sobreviven al cambio de escena | M |
 | D4. Texturas por partes, con un límite de memoria | L |
-| D5. Navegación por trozos que se unen | M |
+| D5. Navegación por trozos que se unen. **A medias**: los trozos ya se calculan en los trabajadores y se cambian de uno en uno; falta unir los de escenas distintas (con D2) | M |
 
 **Se acepta cuando:** se viaja de la ciudad al campanario sin que ningún fotograma pase de 50 ms y sin que el juego empaquete la partida a mano.
+
+**D1, medido el 2026-12-25** (TOLLWORKS, escena de prueba con 25 enemigos y campanario, Vulkan raster, versión Release limitada a 60 FPS, i9-13900H y RTX 4070 Laptop; el fotograma del cambio y el siguiente, en ms):
+
+| Viaje | Sin precarga | Con `PreloadScene`, 4 ejecuciones |
+|---|---|---|
+| De la ciudad al campanario | 856–858 y 215–257 | 34–65 y 80–84 |
+| Del campanario a la ciudad | 1649–1724 y 520–582 | 45–79 y 50–72 |
+
+La meta de 50 ms no se cumple del todo. De los 80 ms del segundo fotograma, unos 50 son la primera actualización del script del juego. Durante la precarga, en frío, el paso más largo es de 56–57 ms en las dos API (leer las entidades). La imagen del campanario con y sin precarga es la misma: idéntica en OpenGL, y dentro del ruido entre ejecuciones en Vulkan y en el trazador.
 
 **Riesgo:** alto. Toca los hilos, la vida de los recursos y casi todos los sistemas. Necesita un diseño escrito antes, y la fase A terminada.
 

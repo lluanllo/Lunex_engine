@@ -30,6 +30,8 @@ namespace Lunex {
 		void OnAttach(SceneContext& context) override;
 		void OnDetach() override;
 		
+		PreloadStep OnPreload() override;   // the scripts that changed are compiled
+		void OnRuntimePrepare(SceneMode mode) override;
 		void OnRuntimeStart(SceneMode mode) override;
 		void OnRuntimeStop() override;
 		

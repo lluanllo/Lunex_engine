@@ -12,6 +12,7 @@
 #include "Scene/Camera/EditorCamera.h"
 #include "Core/Core.h"
 #include "Renderer/Texture.h"
+#include "Interface/UIPreload.h"
 
 #include <algorithm>
 #include <vector>
@@ -19,6 +20,7 @@
 namespace Lunex {
 
 	// Forward declarations
+	class Mesh;
 	class Camera;
 
 	/**
@@ -51,6 +53,10 @@ namespace Lunex {
 		void OnAttach(SceneContext& context) override;
 		void OnDetach() override;
 		
+		// The images of the interface are read, the meshes go to the GPU and get what rays need of them, one a step
+		PreloadStep OnPreload() override;
+		// A scene that waits, ready: its meshes stay there
+		static void KeepPreloaded(Scene& scene);
 		void OnUpdate(Timestep ts, SceneMode mode) override;
 		
 		void OnSceneEvent(const SceneSystemEvent& event) override;
@@ -130,6 +136,10 @@ namespace Lunex {
 		
 	private:
 		static inline std::string s_Name = "SceneRenderSystem";
+		UIPreload m_Interface;
+		std::vector<Ref<Mesh>> m_ToPreload;
+		std::vector<entt::entity> m_TracedToPreload;
+		bool m_Preloading = false, m_TracedListed = false;
 		
 		SceneContext* m_Context = nullptr;
 		SceneRenderSettings m_Settings;

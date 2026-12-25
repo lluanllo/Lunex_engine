@@ -10,6 +10,7 @@
 #include <filesystem>
 #include <fstream>
 #include <functional>
+#include <thread>
 #include <unordered_set>
 
 #include <assimp/Importer.hpp>
@@ -197,6 +198,12 @@ namespace Lunex {
 		}
 	}
 
+	// Written there and renamed: another thread that imports the same model never sees half an image
+	static std::filesystem::path Aside(std::filesystem::path path)
+	{
+		return path += ".tmp" + std::to_string(std::hash<std::thread::id>{}(std::this_thread::get_id()));
+	}
+
 	// The file written for an embedded texture, from the model's folder; empty if it cannot be written
 	static std::string ExtractEmbeddedTexture(const std::string& directory, const std::string& stem, int index, const aiScene* scene)
 	{
@@ -219,9 +226,12 @@ namespace Lunex {
 			const std::filesystem::path path = folder / (name + "." + extension);
 			const size_t bytes = texture->mWidth;
 			if (!std::filesystem::exists(path) || std::filesystem::file_size(path, ec) != bytes) {
-				std::ofstream out(path, std::ios::binary);
+				const std::filesystem::path aside = Aside(path);
+				std::ofstream out(aside, std::ios::binary);
 				if (!out) { LNX_LOG_WARN("Could not extract embedded texture [{0}] to {1}", index, path.string()); return ""; }
 				out.write(reinterpret_cast<const char*>(texture->pcData), static_cast<std::streamsize>(bytes));
+				out.close();
+				std::filesystem::rename(aside, path, ec);
 				LNX_LOG_INFO("Extracted embedded texture [{0}] -> {1}", index, path.string());
 			}
 			return stem + ".textures/" + path.filename().generic_string();
@@ -236,7 +246,10 @@ namespace Lunex {
 				const aiTexel& t = texture->pcData[i];
 				rgba[i * 4 + 0] = t.r; rgba[i * 4 + 1] = t.g; rgba[i * 4 + 2] = t.b; rgba[i * 4 + 3] = t.a;
 			}
-			if (!stbi_write_png(path.string().c_str(), static_cast<int>(w), static_cast<int>(h), 4, rgba.data(), static_cast<int>(w * 4))) {
+			const std::filesystem::path aside = Aside(path);
+			const bool written = stbi_write_png(aside.string().c_str(), static_cast<int>(w), static_cast<int>(h), 4, rgba.data(), static_cast<int>(w * 4)) != 0;
+			if (written) std::filesystem::rename(aside, path, ec);
+			if (!written) {
 				LNX_LOG_WARN("Could not write embedded texture [{0}] to {1}", index, path.string());
 				return "";
 			}

@@ -150,6 +150,13 @@ namespace Lunex::VulkanScene {
 		return &(m_Meshes[&mesh] = g);
 	}
 
+	const GPUMesh* GpuMeshCache::Keep(const Mesh& mesh, uint64_t frame) {
+		const auto it = m_Meshes.find(&mesh);
+		if (it == m_Meshes.end() || it->second.MeshID != mesh.GetUniqueID()) return nullptr;
+		it->second.LastUsed = frame;
+		return &it->second;
+	}
+
 	void GpuMeshCache::EvictUnused(uint64_t frame, uint64_t maxAge) {
 		for (auto it = m_Meshes.begin(); it != m_Meshes.end();) {
 			if (frame - it->second.LastUsed > maxAge) {

@@ -125,6 +125,10 @@ namespace Lunex {
 		// (assimp and the model cache; no GPU): the model is made when it is first asked for. LoadShared
 		// gives these same assets while the caller holds them
 		static std::vector<Ref<MeshAsset>> Preload(const std::vector<std::filesystem::path>& paths);
+		// The two halves of Preload, for who does not wait. ReadAhead: what reads the model's data, on any thread (null:
+		// it has its model already). Accept: takes that data for the next GetModel, unless it got its model meanwhile
+		std::function<Ref<ModelData>()> ReadAhead() const;
+		void Accept(Ref<ModelData> data);
 		// A model that nobody else has (skeletons made in the engine, painted weights, shape keys)
 		Ref<Model> CreateOwnModel() const;
 

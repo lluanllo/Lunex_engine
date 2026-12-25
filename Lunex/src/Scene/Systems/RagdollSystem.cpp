@@ -440,6 +440,7 @@ namespace Lunex {
 		const float dt = static_cast<float>(ts);
 
 		std::vector<glm::mat4> animated;
+		std::chrono::steady_clock::duration building{};
 		auto view = m_Context->Registry->view<RagdollComponent, MeshComponent, AnimatorComponent>();
 		for (auto e : view) {
 			auto& ragdoll = view.get<RagdollComponent>(e);
@@ -455,9 +456,14 @@ namespace Lunex {
 			for (auto& m : animated) m = world * m;
 
 			const std::vector<entt::entity> family = Family(scene, e);
-			if (!ragdoll.Runtime)
+			if (!ragdoll.Runtime) {
+				// Many at once (a scene that starts, a wave of enemies): some every frame. One that has to fall cannot wait
+				const auto now = std::chrono::steady_clock::now();
+				if (!ragdoll.Active && building > std::chrono::milliseconds(4)) continue;
 				ragdoll.Runtime = Build(e, ragdoll, skeleton, *mesh.MeshModel, animated, animator.BoneMatrices, world, *physics->GetDynamicsWorld(), family);
-				ragdoll.Runtime->Layer = PhysicsLayers::Of(Entity{ e, scene });
+				building += std::chrono::steady_clock::now() - now;
+			}
+			ragdoll.Runtime->Layer = PhysicsLayers::Of(Entity{ e, scene });
 			RagdollRuntime& rt = *ragdoll.Runtime;
 			if (rt.Parts.empty()) continue;
 

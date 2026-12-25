@@ -5,6 +5,7 @@
 #include "Physics/PhysicsWorld.h"
 #include "Physics/BodyOwner.h"
 #include "Asset/Prefab.h"
+#include "Scene/SceneLoader.h"
 #include "Scripting/Blueprint/BlueprintExec.h"
 
 // "Lunex.Scene": names, ids, hierarchy, world positions, raycasts
@@ -111,6 +112,8 @@ namespace Lunex::ScriptBindings {
 			Entity ent = Prefab::Spawn(*CurrentScene(), prefab, { position[0], position[1], position[2] }, turn);
 			return ent ? HandleOf(ent) : nullptr;
 		};
+		t.Preload = [](const char* scenePath) { SceneLoader::Get().Request(scenePath ? scenePath : ""); };
+		t.GetPreloadProgress = [] { return SceneLoader::Get().GetProgress(); };
 		RegisterService("Lunex.Scene", &t);
 	}
 

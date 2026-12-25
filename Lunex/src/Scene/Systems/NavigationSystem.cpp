@@ -2,6 +2,7 @@
 #include "NavigationSystem.h"
 
 #include "AI/Steering.h"
+#include "Core/JobSystem/JobSystem.h"
 #include "Log/Log.h"
 #include "Navigation/NavGeometry.h"
 #include "Physics/Components/RigidBodyComponent.h"
@@ -80,7 +81,55 @@ namespace Lunex {
 		return {};
 	}
 
+	struct NavigationSystem::Making {
+		std::unique_ptr<NavMesh> Mesh = std::make_unique<NavMesh>();
+		BuildStats Stats;
+		Ref<JobCounter> Pending;
+	};
+
+	void NavigationSystem::TakeMade(bool wait) {
+		if (!m_Making) return;
+		if (wait) JobSystem::Get().Wait(m_Making->Pending);
+		else if (!JobSystem::Get().Poll(m_Making->Pending)) return;
+		const auto made = std::move(m_Making);
+		if (!made->Mesh->IsValid()) { LNX_LOG_WARN("Navigation: the mesh could not be made: {0}", made->Stats.Error); return; }
+		m_Mesh = std::move(made->Mesh);
+		LNX_LOG_INFO("Navigation: mesh made in the background ({0} tiles, {1} polygons, {2:.0f} ms)", made->Stats.Tiles, made->Stats.Polygons, made->Stats.Milliseconds);
+	}
+
+	PreloadStep NavigationSystem::OnPreload() {
+		Scene& scene = *m_Context->OwningScene;
+		NavSettings settings;
+		if (!m_Mesh && !m_Tried) {
+			if (!GatherSettings(scene, settings)) return PreloadStep::Done;
+			if (GetNavMesh()) return PreloadStep::More;   // it was baked
+			m_Tried = true;
+			m_MadeFor = InputSignature(scene);
+			m_Making = std::make_shared<Making>();
+			m_Making->Pending = JobSystem::Get().CreateCounter(1);
+			JobSystem::Get().ScheduleIO([making = m_Making, settings, input = GatherInputLater(scene)] { making->Mesh->Build(input(), settings, &making->Stats); }, m_Making->Pending);
+			return PreloadStep::More;
+		}
+		TakeMade(false);
+		if (m_Making) return PreloadStep::Waiting;
+		if (!m_Mesh) return PreloadStep::Done;
+		if (!m_Carved) {
+			UpdateObstacles(0.0f);
+			m_Carved = true;
+			return PreloadStep::More;
+		}
+		m_Mesh->Update();
+		return m_Mesh->IsRebuilding() ? PreloadStep::Waiting : PreloadStep::Done;
+	}
+
 	NavMesh* NavigationSystem::GetNavMesh() {
+		TakeMade(true);
+		if (m_Running && m_MadeFor) {
+			// Made ahead from the file: a loaded game or the Start of a script may have changed the ground since
+			const bool same = *m_MadeFor == InputSignature(*m_Context->OwningScene);
+			m_MadeFor.reset();
+			if (!same) { ForgetMesh(); m_Obstacles.clear(); }
+		}
 		if (m_Mesh && m_Mesh->IsValid()) return m_Mesh.get();
 		if (m_Tried || !m_Context) return nullptr;
 		m_Tried = true;
@@ -141,6 +190,7 @@ namespace Lunex {
 
 	void NavigationSystem::OnRuntimeStart(SceneMode mode) {
 		m_Running = mode == SceneMode::Play;
+		m_FirstUpdate = true;
 		if (m_Running) Prepare();
 	}
 
@@ -150,6 +200,7 @@ namespace Lunex {
 		m_Crowd = nullptr;
 		m_Agents.clear();
 		m_Obstacles.clear();
+		m_Carved = false;
 	}
 
 	bool NavigationSystem::Prepare() {
@@ -181,6 +232,10 @@ namespace Lunex {
 		const float dt = static_cast<float>(ts);
 		if (!Prepare() || dt <= 0.0f) return;
 		UpdateObstacles(dt);
+		// The game starts with its doors closed; the holes that change later take a moment
+		if (m_FirstUpdate) m_Mesh->FinishRebuild();
+		else m_Mesh->Update();
+		m_FirstUpdate = false;
 		SyncAgents();
 		m_Crowd->update(dt, nullptr);
 		ApplyAgents(dt);
@@ -223,7 +278,7 @@ namespace Lunex {
 			const NavBox box = ObstacleBox(scene, e);
 			if (SameBox(box, o.Seen)) o.Still += dt;
 			else { o.Seen = box; o.Still = 0.0f; }
-			if (!o.HasHole || (!SameBox(box, o.Carved) && o.Still >= c.StillTime)) {
+			if (!o.HasHole || (!SameBox(box, o.Carved) && (o.Still >= c.StillTime || m_FirstUpdate))) {
 				if (o.HasHole) grow(o.Carved);
 				grow(box);
 				o.Carved = box;
@@ -231,7 +286,7 @@ namespace Lunex {
 			}
 		}
 		if (!dirty) return;
-		if (!m_Mesh->HasInput()) m_Mesh->SetInput(GatherInput(scene));
+		if (!m_Mesh->HasInput()) m_Mesh->SetInput(GatherInputLater(scene));
 		const float margin = m_Mesh->GetSettings().AgentRadius * 1.5f + m_Mesh->GetSettings().CellSize;
 		m_Mesh->RebuildTiles(dirtyMin - glm::vec3(margin), dirtyMax + glm::vec3(margin), GetHoles());
 	}

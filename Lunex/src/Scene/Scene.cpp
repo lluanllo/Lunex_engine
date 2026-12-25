@@ -313,6 +313,29 @@ namespace Lunex {
 		if (m_Registry.valid(entity)) m_Registry.destroy(entity);
 	}
 
+	bool Scene::DestroySome(std::chrono::steady_clock::time_point until) {
+		auto entities = m_Registry.view<IDComponent>();
+		while (!entities.empty()) {
+			m_Registry.destroy(entities.front());
+			if (std::chrono::steady_clock::now() >= until) return entities.empty();
+		}
+		return true;
+	}
+
+	PreloadStep Scene::PreloadSystems(std::string* who) {
+		m_Preloaded.resize(m_Systems.size(), false);
+		bool waiting = false;
+		for (size_t i = 0; i < m_Systems.size(); i++) {
+			if (m_Preloaded[i] || !m_Systems[i]->IsEnabled()) continue;
+			switch (m_Systems[i]->OnPreload()) {
+				case PreloadStep::Done:    m_Preloaded[i] = true; break;
+				case PreloadStep::More:    if (who) *who = m_Systems[i]->GetName(); return PreloadStep::More;
+				case PreloadStep::Waiting: waiting = true; break;
+			}
+		}
+		return waiting ? PreloadStep::Waiting : PreloadStep::Done;
+	}
+
 	void Scene::OnRuntimeStart() {
 		m_Context.Mode = SceneMode::Play;
 		s_TimeScale = 1.0f;

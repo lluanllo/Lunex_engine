@@ -1,6 +1,8 @@
 #include "stpch.h"
 #include "NavMesh.h"
 
+#include "Core/JobSystem/JobSystem.h"
+
 #include <Recast.h>
 #include <DetourCommon.h>
 #include <DetourNavMesh.h>
@@ -89,6 +91,29 @@ namespace Lunex::Navigation {
 
 	NavMesh::NavMesh() : m_Filter(std::make_unique<dtQueryFilter>()), m_AreaCosts(64, 1.0f) {}
 
+	NavMesh::Tile::Tile() : Data(nullptr, [](unsigned char* data) { dtFree(data); }) {}
+
+	// (the worker has its own copy of everything: a mesh may go while its tiles are made)
+	struct NavMesh::Job {
+		std::shared_ptr<const NavSource> Source;
+		std::function<NavInput()> MakeInput;             // when there is no source yet: made from here and `Frame`
+		std::shared_ptr<NavSource> Frame;
+		Range Tiles;
+		std::vector<NavBox> Holes;
+		std::vector<Tile> Done;
+		Ref<JobCounter> Pending;
+
+		void Run() {
+			if (!Source) {
+				Frame->Input = MakeInput();
+				Frame->BucketTriangles();
+				Source = std::move(Frame);
+			}
+			for (int z = Tiles.Z0; z <= Tiles.Z1; z++)
+				for (int x = Tiles.X0; x <= Tiles.X1; x++) if (Source->TileInVolumes(x, z)) Done.push_back(MakeTile(*Source, x, z, Holes));
+		}
+	};
+
 	NavMesh::~NavMesh() {
 		dtFreeNavMeshQuery(m_Query);
 		dtFreeNavMesh(m_Mesh);
@@ -118,46 +143,40 @@ namespace Lunex::Navigation {
 		m_Filter->setExcludeFlags(0);
 	}
 
-	void NavMesh::TileBounds(int tx, int ty, glm::vec3& min, glm::vec3& max) const {
-		const float size = static_cast<float>(m_Settings.TileSize) * m_Settings.CellSize;
-		min = { m_Origin.x + tx * size, m_Input.Min.y, m_Origin.z + ty * size };
-		max = { min.x + size, m_Input.Max.y, min.z + size };
+	void NavSource::TileBounds(int tx, int ty, glm::vec3& min, glm::vec3& max) const {
+		const float size = static_cast<float>(Settings.TileSize) * Settings.CellSize;
+		min = { Origin.x + tx * size, Input.Min.y, Origin.z + ty * size };
+		max = { min.x + size, Input.Max.y, min.z + size };
 	}
 
-	bool NavMesh::TileInVolumes(int tx, int ty) const {
+	bool NavSource::TileInVolumes(int tx, int ty) const {
 		glm::vec3 min, max;
 		TileBounds(tx, ty, min, max);
-		for (const auto& [a, b] : m_Input.Volumes)
+		for (const auto& [a, b] : Input.Volumes)
 			if (a.x <= max.x && b.x >= min.x && a.z <= max.z && b.z >= min.z) return true;
 		return false;
 	}
 
-	void NavMesh::BucketTriangles() {
-		m_TileTriangles.assign(static_cast<size_t>(m_TilesX * m_TilesY), {});
-		const float size = static_cast<float>(m_Settings.TileSize) * m_Settings.CellSize;
+	void NavSource::BucketTriangles() {
+		TileTriangles.assign(static_cast<size_t>(TilesX * TilesY), {});
+		const float size = static_cast<float>(Settings.TileSize) * Settings.CellSize;
 		// (with the border of the tiles: a triangle just outside still counts)
-		const float border = (std::ceil(m_Settings.AgentRadius / m_Settings.CellSize) + 3.0f) * m_Settings.CellSize;
-		const auto& v = m_Input.Vertices;
-		const auto& t = m_Input.Triangles;
+		const float border = (std::ceil(Settings.AgentRadius / Settings.CellSize) + 3.0f) * Settings.CellSize;
+		const auto& v = Input.Vertices;
+		const auto& t = Input.Triangles;
 		for (size_t i = 0; i + 2 < t.size(); i += 3) {
 			glm::vec3 lo(1e30f), hi(-1e30f);
 			for (int k = 0; k < 3; k++) {
 				const glm::vec3 p(v[t[i + k] * 3], v[t[i + k] * 3 + 1], v[t[i + k] * 3 + 2]);
 				lo = glm::min(lo, p); hi = glm::max(hi, p);
 			}
-			const int x0 = std::max(0, static_cast<int>(std::floor((lo.x - border - m_Origin.x) / size)));
-			const int x1 = std::min(m_TilesX - 1, static_cast<int>(std::floor((hi.x + border - m_Origin.x) / size)));
-			const int z0 = std::max(0, static_cast<int>(std::floor((lo.z - border - m_Origin.z) / size)));
-			const int z1 = std::min(m_TilesY - 1, static_cast<int>(std::floor((hi.z + border - m_Origin.z) / size)));
+			const int x0 = std::max(0, static_cast<int>(std::floor((lo.x - border - Origin.x) / size)));
+			const int x1 = std::min(TilesX - 1, static_cast<int>(std::floor((hi.x + border - Origin.x) / size)));
+			const int z0 = std::max(0, static_cast<int>(std::floor((lo.z - border - Origin.z) / size)));
+			const int z1 = std::min(TilesY - 1, static_cast<int>(std::floor((hi.z + border - Origin.z) / size)));
 			for (int z = z0; z <= z1; z++)
-				for (int x = x0; x <= x1; x++) m_TileTriangles[static_cast<size_t>(z * m_TilesX + x)].push_back(static_cast<int>(i / 3));
+				for (int x = x0; x <= x1; x++) TileTriangles[static_cast<size_t>(z * TilesX + x)].push_back(static_cast<int>(i / 3));
 		}
-	}
-
-	void NavMesh::SetInput(NavInput input) {
-		m_Input = std::move(input);
-		m_HasInput = true;
-		BucketTriangles();
 	}
 
 	bool NavMesh::Build(NavInput input, const NavSettings& settings, BuildStats* stats) {
@@ -166,75 +185,141 @@ namespace Lunex::Navigation {
 		m_Settings.CellSize = std::max(m_Settings.CellSize, 0.02f);
 		m_Settings.CellHeight = std::max(m_Settings.CellHeight, 0.01f);
 		m_Settings.TileSize = std::clamp(m_Settings.TileSize, 16, 256);
-		m_Input = std::move(input);
-		m_HasInput = true;
-		m_AreaCosts = m_Input.AreaCosts;
+		m_Job = nullptr;
+		m_HasNext = false;
+		auto source = std::make_shared<NavSource>();
+		source->Settings = m_Settings;
+		source->Input = std::move(input);
+		const NavInput& in = source->Input;
+		m_AreaCosts = in.AreaCosts;
 		m_AreaCosts.resize(64, 1.0f);
 		ApplyCosts();
 		BuildStats local;
 		BuildStats& out = stats ? *stats : local;
 		out = {};
-		if (m_Input.Volumes.empty()) { out.Error = "there is no Nav Mesh Volume"; return false; }
+		if (in.Volumes.empty()) { out.Error = "there is no Nav Mesh Volume"; return false; }
 
 		const float size = static_cast<float>(m_Settings.TileSize) * m_Settings.CellSize;
-		m_TilesX = std::max(1, static_cast<int>(std::ceil((m_Input.Max.x - m_Input.Min.x) / size)));
-		m_TilesY = std::max(1, static_cast<int>(std::ceil((m_Input.Max.z - m_Input.Min.z) / size)));
+		m_TilesX = std::max(1, static_cast<int>(std::ceil((in.Max.x - in.Min.x) / size)));
+		m_TilesY = std::max(1, static_cast<int>(std::ceil((in.Max.z - in.Min.z) / size)));
+		m_MinY = in.Min.y;
+		m_MaxY = in.Max.y;
 		const int tileBits = std::min(static_cast<int>(dtIlog2(dtNextPow2(static_cast<unsigned int>(m_TilesX * m_TilesY)))), 14);
 		if (m_TilesX * m_TilesY > (1 << 14)) { out.Error = "the volumes are too big for the cell size (more than 16384 tiles)"; return false; }
-		if (!Init(m_Input.Min, 1 << tileBits, 1 << (22 - tileBits))) { out.Error = "Detour could not make the mesh"; return false; }
-		BucketTriangles();
+		if (!Init(in.Min, 1 << tileBits, 1 << (22 - tileBits))) { out.Error = "Detour could not make the mesh"; return false; }
+		source->Origin = m_Origin;
+		source->TilesX = m_TilesX;
+		source->TilesY = m_TilesY;
+		source->BucketTriangles();
+		m_Source = source;
 
-		for (int y = 0; y < m_TilesY; y++)
-			for (int x = 0; x < m_TilesX; x++) {
-				if (!TileInVolumes(x, y)) continue;
-				int polygons = 0;
-				if (BuildTile(x, y, {}, &polygons) && polygons > 0) { out.Tiles++; out.Polygons += polygons; }
-			}
+		std::vector<Tile> tiles(static_cast<size_t>(m_TilesX * m_TilesY));
+		auto make = [&](uint32_t i) {
+			const int x = static_cast<int>(i) % m_TilesX, y = static_cast<int>(i) / m_TilesX;
+			if (source->TileInVolumes(x, y)) tiles[i] = MakeTile(*source, x, y, {});
+		};
+		const uint32_t count = static_cast<uint32_t>(tiles.size());
+		if (JobSystem::IsInitialized()) JobSystem::Get().Wait(JobSystem::Get().ParallelFor(0, count, make, 1));
+		else for (uint32_t i = 0; i < count; i++) make(i);
+		for (Tile& tile : tiles) {
+			if (!tile.Data) continue;
+			PutTile(tile);
+			out.Tiles++;
+			out.Polygons += tile.Polygons;
+		}
 		out.Milliseconds = std::chrono::duration<float, std::milli>(std::chrono::steady_clock::now() - start).count();
 		m_Revision++;
 		return true;
 	}
 
-	int NavMesh::RebuildTiles(const glm::vec3& min, const glm::vec3& max, const std::vector<NavBox>& holes) {
-		if (!m_Mesh || !m_HasInput) return 0;
-		const float size = static_cast<float>(m_Settings.TileSize) * m_Settings.CellSize;
-		const int x0 = std::max(0, static_cast<int>(std::floor((min.x - m_Origin.x) / size)));
-		const int x1 = std::min(m_TilesX - 1, static_cast<int>(std::floor((max.x - m_Origin.x) / size)));
-		const int z0 = std::max(0, static_cast<int>(std::floor((min.z - m_Origin.z) / size)));
-		const int z1 = std::min(m_TilesY - 1, static_cast<int>(std::floor((max.z - m_Origin.z) / size)));
-		int count = 0;
-		for (int z = z0; z <= z1; z++)
-			for (int x = x0; x <= x1; x++)
-				if (TileInVolumes(x, z)) { BuildTile(x, z, holes, nullptr); count++; }
-		if (count) m_Revision++;
-		return count;
+	void NavMesh::PutTile(Tile& tile) {
+		m_Mesh->removeTile(m_Mesh->getTileRefAt(tile.X, tile.Y, 0), nullptr, nullptr);
+		if (tile.Data && dtStatusSucceed(m_Mesh->addTile(tile.Data.get(), tile.Size, DT_TILE_FREE_DATA, 0, nullptr))) tile.Data.release();
 	}
 
-	bool NavMesh::BuildTile(int tx, int ty, const std::vector<NavBox>& holes, int* polygons) {
-		if (polygons) *polygons = 0;
-		m_Mesh->removeTile(m_Mesh->getTileRefAt(tx, ty, 0), nullptr, nullptr);
+	void NavMesh::RebuildTiles(const glm::vec3& min, const glm::vec3& max, std::vector<NavBox> holes) {
+		if (!m_Mesh || !HasInput()) return;
+		const float size = static_cast<float>(m_Settings.TileSize) * m_Settings.CellSize;
+		Range r;
+		r.X0 = std::max(0, static_cast<int>(std::floor((min.x - m_Origin.x) / size)));
+		r.X1 = std::min(m_TilesX - 1, static_cast<int>(std::floor((max.x - m_Origin.x) / size)));
+		r.Z0 = std::max(0, static_cast<int>(std::floor((min.z - m_Origin.z) / size)));
+		r.Z1 = std::min(m_TilesY - 1, static_cast<int>(std::floor((max.z - m_Origin.z) / size)));
+		if (m_HasNext) r = { std::min(r.X0, m_Next.X0), std::max(r.X1, m_Next.X1), std::min(r.Z0, m_Next.Z0), std::max(r.Z1, m_Next.Z1) };
+		m_Next = r;
+		m_NextHoles = std::move(holes);
+		m_HasNext = true;
+		if (!m_Job) StartNext();
+	}
+
+	void NavMesh::StartNext() {
+		m_HasNext = false;
+		m_Job = std::make_shared<Job>();
+		m_Job->Source = m_Source;
+		m_Job->Tiles = m_Next;
+		m_Job->Holes = std::move(m_NextHoles);
+		if (!m_Source) {
+			m_Job->MakeInput = m_MakeInput;
+			m_Job->Frame = std::make_shared<NavSource>();
+			m_Job->Frame->Settings = m_Settings;
+			m_Job->Frame->Origin = m_Origin;
+			m_Job->Frame->TilesX = m_TilesX;
+			m_Job->Frame->TilesY = m_TilesY;
+		}
+		if (!JobSystem::IsInitialized()) { m_Job->Run(); return; }
+		m_Job->Pending = JobSystem::Get().CreateCounter(1);
+		JobSystem::Get().ScheduleIO([job = m_Job] { job->Run(); }, m_Job->Pending);
+	}
+
+	bool NavMesh::Update() {
+		if (!m_Job || (m_Job->Pending && !JobSystem::Get().Poll(m_Job->Pending))) return false;
+		if (!m_Source && m_Job->Source) {
+			m_Source = m_Job->Source;
+			m_MakeInput = nullptr;
+		}
+		for (Tile& tile : m_Job->Done) PutTile(tile);
+		const bool changed = !m_Job->Done.empty();
+		if (changed) m_Revision++;
+		m_Job = nullptr;
+		if (m_HasNext) StartNext();
+		return changed;
+	}
+
+	void NavMesh::FinishRebuild() {
+		while (m_Job) {
+			if (m_Job->Pending) JobSystem::Get().Wait(m_Job->Pending);
+			Update();
+		}
+	}
+
+	NavMesh::Tile NavMesh::MakeTile(const NavSource& source, int tx, int ty, const std::vector<NavBox>& holes) {
+		const NavSettings& settings = source.Settings;
+		const NavInput& input = source.Input;
+		Tile tile;
+		tile.X = tx;
+		tile.Y = ty;
 
 		rcConfig cfg{};
-		cfg.cs = m_Settings.CellSize;
-		cfg.ch = m_Settings.CellHeight;
-		cfg.walkableSlopeAngle = std::clamp(m_Settings.MaxSlope, 0.0f, 89.0f);
-		cfg.walkableHeight = static_cast<int>(std::ceil(m_Settings.AgentHeight / cfg.ch));
-		cfg.walkableClimb = static_cast<int>(std::floor(m_Settings.MaxClimb / cfg.ch));
-		cfg.walkableRadius = static_cast<int>(std::ceil(m_Settings.AgentRadius / cfg.cs));
+		cfg.cs = settings.CellSize;
+		cfg.ch = settings.CellHeight;
+		cfg.walkableSlopeAngle = std::clamp(settings.MaxSlope, 0.0f, 89.0f);
+		cfg.walkableHeight = static_cast<int>(std::ceil(settings.AgentHeight / cfg.ch));
+		cfg.walkableClimb = static_cast<int>(std::floor(settings.MaxClimb / cfg.ch));
+		cfg.walkableRadius = static_cast<int>(std::ceil(settings.AgentRadius / cfg.cs));
 		cfg.maxEdgeLen = static_cast<int>(12.0f / cfg.cs);
 		cfg.maxSimplificationError = 1.3f;
-		cfg.minRegionArea = static_cast<int>(m_Settings.MinRegionArea / (cfg.cs * cfg.cs));
+		cfg.minRegionArea = static_cast<int>(settings.MinRegionArea / (cfg.cs * cfg.cs));
 		cfg.mergeRegionArea = static_cast<int>(20.0f / (cfg.cs * cfg.cs));
 		cfg.maxVertsPerPoly = 6;
-		cfg.tileSize = m_Settings.TileSize;
+		cfg.tileSize = settings.TileSize;
 		cfg.borderSize = cfg.walkableRadius + 3;
 		cfg.width = cfg.height = cfg.tileSize + cfg.borderSize * 2;
 		cfg.detailSampleDist = cfg.cs * 6.0f;
 		cfg.detailSampleMaxError = cfg.ch;
 
 		glm::vec3 min, max;
-		TileBounds(tx, ty, min, max);
-		min.y -= 1.0f; max.y += m_Settings.AgentHeight + 1.0f;
+		source.TileBounds(tx, ty, min, max);
+		min.y -= 1.0f; max.y += settings.AgentHeight + 1.0f;
 		min.x -= cfg.borderSize * cfg.cs; min.z -= cfg.borderSize * cfg.cs;
 		max.x += cfg.borderSize * cfg.cs; max.z += cfg.borderSize * cfg.cs;
 		rcVcopy(cfg.bmin, glm::value_ptr(min));
@@ -242,26 +327,26 @@ namespace Lunex::Navigation {
 
 		rcContext ctx(false);
 		std::unique_ptr<rcHeightfield, HeightfieldDeleter> solid(rcAllocHeightfield());
-		if (!solid || !rcCreateHeightfield(&ctx, *solid, cfg.width, cfg.height, cfg.bmin, cfg.bmax, cfg.cs, cfg.ch)) return false;
+		if (!solid || !rcCreateHeightfield(&ctx, *solid, cfg.width, cfg.height, cfg.bmin, cfg.bmax, cfg.cs, cfg.ch)) return tile;
 
-		const auto& bucket = m_TileTriangles[static_cast<size_t>(ty * m_TilesX + tx)];
-		if (bucket.empty()) return true;
+		const auto& bucket = source.TileTriangles[static_cast<size_t>(ty * source.TilesX + tx)];
+		if (bucket.empty()) return tile;
 		std::vector<int> triangles;
 		triangles.reserve(bucket.size() * 3);
-		for (int t : bucket) triangles.insert(triangles.end(), { m_Input.Triangles[t * 3], m_Input.Triangles[t * 3 + 1], m_Input.Triangles[t * 3 + 2] });
+		for (int t : bucket) triangles.insert(triangles.end(), { input.Triangles[t * 3], input.Triangles[t * 3 + 1], input.Triangles[t * 3 + 2] });
 		std::vector<unsigned char> areas(bucket.size(), 0);
-		const int vertexCount = static_cast<int>(m_Input.Vertices.size() / 3), triangleCount = static_cast<int>(bucket.size());
-		rcMarkWalkableTriangles(&ctx, cfg.walkableSlopeAngle, m_Input.Vertices.data(), vertexCount, triangles.data(), triangleCount, areas.data());
-		if (!rcRasterizeTriangles(&ctx, m_Input.Vertices.data(), vertexCount, triangles.data(), areas.data(), triangleCount, *solid, cfg.walkableClimb)) return false;
+		const int vertexCount = static_cast<int>(input.Vertices.size() / 3), triangleCount = static_cast<int>(bucket.size());
+		rcMarkWalkableTriangles(&ctx, cfg.walkableSlopeAngle, input.Vertices.data(), vertexCount, triangles.data(), triangleCount, areas.data());
+		if (!rcRasterizeTriangles(&ctx, input.Vertices.data(), vertexCount, triangles.data(), areas.data(), triangleCount, *solid, cfg.walkableClimb)) return tile;
 
 		rcFilterLowHangingWalkableObstacles(&ctx, cfg.walkableClimb, *solid);
 		rcFilterLedgeSpans(&ctx, cfg.walkableHeight, cfg.walkableClimb, *solid);
 		rcFilterWalkableLowHeightSpans(&ctx, cfg.walkableHeight, *solid);
 
 		std::unique_ptr<rcCompactHeightfield, CompactDeleter> chf(rcAllocCompactHeightfield());
-		if (!chf || !rcBuildCompactHeightfield(&ctx, cfg.walkableHeight, cfg.walkableClimb, *solid, *chf)) return false;
+		if (!chf || !rcBuildCompactHeightfield(&ctx, cfg.walkableHeight, cfg.walkableClimb, *solid, *chf)) return tile;
 		solid.reset();
-		if (!rcErodeWalkableArea(&ctx, cfg.walkableRadius, *chf)) return false;
+		if (!rcErodeWalkableArea(&ctx, cfg.walkableRadius, *chf)) return tile;
 
 		// Only inside the volumes
 		for (int z = 0; z < chf->height; z++)
@@ -271,7 +356,7 @@ namespace Lunex::Navigation {
 				for (unsigned int i = cell.index, n = cell.index + cell.count; i < n; i++) {
 					const float wy = chf->bmin[1] + chf->spans[i].y * cfg.ch;
 					bool inside = false;
-					for (const auto& [a, b] : m_Input.Volumes)
+					for (const auto& [a, b] : input.Volumes)
 						if (wx >= a.x && wx <= b.x && wz >= a.z && wz <= b.z && wy >= a.y - cfg.ch && wy <= b.y) { inside = true; break; }
 					if (!inside) chf->areas[i] = RC_NULL_AREA;
 				}
@@ -281,24 +366,24 @@ namespace Lunex::Navigation {
 			glm::vec3 a, b;
 			box.Bounds(a, b);
 			if (a.x > max.x || b.x < min.x || a.z > max.z || b.z < min.z) return;
-			const std::vector<float> outline = Footprint(box, box.Area == Areas::kNone ? m_Settings.AgentRadius : 0.0f);
+			const std::vector<float> outline = Footprint(box, box.Area == Areas::kNone ? settings.AgentRadius : 0.0f);
 			if (outline.size() >= 9)
-				rcMarkConvexPolyArea(&ctx, outline.data(), static_cast<int>(outline.size() / 3), a.y - m_Settings.MaxClimb, b.y, box.Area, *chf);
+				rcMarkConvexPolyArea(&ctx, outline.data(), static_cast<int>(outline.size() / 3), a.y - settings.MaxClimb, b.y, box.Area, *chf);
 		};
-		for (const NavBox& box : m_Input.Modifiers) mark(box);
+		for (const NavBox& box : input.Modifiers) mark(box);
 		for (const NavBox& box : holes) mark(box);
 
-		if (!rcBuildDistanceField(&ctx, *chf)) return false;
-		if (!rcBuildRegions(&ctx, *chf, cfg.borderSize, cfg.minRegionArea, cfg.mergeRegionArea)) return false;
+		if (!rcBuildDistanceField(&ctx, *chf)) return tile;
+		if (!rcBuildRegions(&ctx, *chf, cfg.borderSize, cfg.minRegionArea, cfg.mergeRegionArea)) return tile;
 		std::unique_ptr<rcContourSet, ContoursDeleter> contours(rcAllocContourSet());
-		if (!contours || !rcBuildContours(&ctx, *chf, cfg.maxSimplificationError, cfg.maxEdgeLen, *contours)) return false;
-		if (contours->nconts == 0) return true;
+		if (!contours || !rcBuildContours(&ctx, *chf, cfg.maxSimplificationError, cfg.maxEdgeLen, *contours)) return tile;
+		if (contours->nconts == 0) return tile;
 		std::unique_ptr<rcPolyMesh, PolyMeshDeleter> mesh(rcAllocPolyMesh());
-		if (!mesh || !rcBuildPolyMesh(&ctx, *contours, cfg.maxVertsPerPoly, *mesh)) return false;
+		if (!mesh || !rcBuildPolyMesh(&ctx, *contours, cfg.maxVertsPerPoly, *mesh)) return tile;
 		std::unique_ptr<rcPolyMeshDetail, DetailDeleter> detail(rcAllocPolyMeshDetail());
-		if (!detail || !rcBuildPolyMeshDetail(&ctx, *mesh, *chf, cfg.detailSampleDist, cfg.detailSampleMaxError, *detail)) return false;
-		if (mesh->npolys == 0) return true;
-		if (mesh->nverts >= 0xffff) { LNX_LOG_WARN("Navigation: a tile has too many vertices; use a smaller Tile Size"); return false; }
+		if (!detail || !rcBuildPolyMeshDetail(&ctx, *mesh, *chf, cfg.detailSampleDist, cfg.detailSampleMaxError, *detail)) return tile;
+		if (mesh->npolys == 0) return tile;
+		if (mesh->nverts >= 0xffff) { LNX_LOG_WARN("Navigation: a tile has too many vertices; use a smaller Tile Size"); return tile; }
 		for (int i = 0; i < mesh->npolys; i++) mesh->flags[i] = mesh->areas[i] != RC_NULL_AREA ? kFlagWalk : 0;
 
 		// The links (Detour keeps those that start in this tile)
@@ -306,7 +391,7 @@ namespace Lunex::Navigation {
 		std::vector<unsigned char> linkDirs, linkAreas;
 		std::vector<unsigned short> linkFlags;
 		std::vector<unsigned int> linkIDs;
-		for (const NavLinkInput& link : m_Input.Links) {
+		for (const NavLinkInput& link : input.Links) {
 			linkVerts.insert(linkVerts.end(), { link.A.x, link.A.y, link.A.z, link.B.x, link.B.y, link.B.z });
 			linkRadius.push_back(link.Radius);
 			linkDirs.push_back(link.BothWays ? DT_OFFMESH_CON_BIDIR : 0);
@@ -334,10 +419,10 @@ namespace Lunex::Navigation {
 		params.offMeshConAreas = linkAreas.data();
 		params.offMeshConFlags = linkFlags.data();
 		params.offMeshConUserID = linkIDs.data();
-		params.offMeshConCount = static_cast<int>(m_Input.Links.size());
-		params.walkableHeight = m_Settings.AgentHeight;
-		params.walkableRadius = m_Settings.AgentRadius;
-		params.walkableClimb = m_Settings.MaxClimb;
+		params.offMeshConCount = static_cast<int>(input.Links.size());
+		params.walkableHeight = settings.AgentHeight;
+		params.walkableRadius = settings.AgentRadius;
+		params.walkableClimb = settings.MaxClimb;
 		params.tileX = tx;
 		params.tileY = ty;
 		params.tileLayer = 0;
@@ -349,10 +434,11 @@ namespace Lunex::Navigation {
 
 		unsigned char* data = nullptr;
 		int dataSize = 0;
-		if (!dtCreateNavMeshData(&params, &data, &dataSize)) return false;
-		if (dtStatusFailed(m_Mesh->addTile(data, dataSize, DT_TILE_FREE_DATA, 0, nullptr))) { dtFree(data); return false; }
-		if (polygons) *polygons = mesh->npolys;
-		return true;
+		if (!dtCreateNavMeshData(&params, &data, &dataSize)) return tile;
+		tile.Data.reset(data);
+		tile.Size = dataSize;
+		tile.Polygons = mesh->npolys;
+		return tile;
 	}
 
 	bool NavMesh::Save(const std::string& path) const {
@@ -363,7 +449,7 @@ namespace Lunex::Navigation {
 		FileHeader header;
 		header.Settings = m_Settings;
 		header.Origin[0] = m_Origin.x; header.Origin[1] = m_Origin.y; header.Origin[2] = m_Origin.z;
-		header.MinY = m_Input.Min.y; header.MaxY = m_Input.Max.y;
+		header.MinY = m_MinY; header.MaxY = m_MaxY;
 		header.TilesX = m_TilesX; header.TilesY = m_TilesY;
 		header.MaxTiles = mesh.getParams()->maxTiles; header.MaxPolys = mesh.getParams()->maxPolys;
 		for (int i = 0; i < 64; i++) header.Costs[i] = m_AreaCosts[static_cast<size_t>(i)];
@@ -387,9 +473,11 @@ namespace Lunex::Navigation {
 		if (!file || std::memcmp(header.Magic, "LNAV", 4) != 0 || header.Version != 1) return false;
 		m_Settings = header.Settings;
 		m_TilesX = header.TilesX; m_TilesY = header.TilesY;
-		m_Input = {};
-		m_HasInput = false;
-		m_Input.Min.y = header.MinY; m_Input.Max.y = header.MaxY;
+		m_Source = nullptr;
+		m_MakeInput = nullptr;
+		m_Job = nullptr;
+		m_HasNext = false;
+		m_MinY = header.MinY; m_MaxY = header.MaxY;
 		m_AreaCosts.assign(header.Costs, header.Costs + 64);
 		ApplyCosts();
 		if (!Init({ header.Origin[0], header.Origin[1], header.Origin[2] }, header.MaxTiles, header.MaxPolys)) return false;

@@ -13,6 +13,7 @@
 #include "Renderer/Vulkan/VulkanSceneRenderer.h"
 #include "Assets/Materials/MaterialAsset.h"
 
+#include <entt.hpp>
 #include <unordered_map>
 #include <vector>
 
@@ -38,6 +39,7 @@ namespace Lunex::VulkanScene {
 			VulkanSceneRenderer::Statistics& stats);
 
 		void GatherMeshes(Scene& scene, const ViewFrustum& frustum);
+		void GatherMesh(Scene& scene, entt::entity entity, const ViewFrustum& frustum);   // one of them (with a transform and a mesh)
 		void GatherMeshParticles(Scene& scene, const ViewFrustum& frustum);
 		// Fewer state changes: opaque by pipeline then texture set, transparent back to front
 		void Sort();

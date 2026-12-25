@@ -9,6 +9,7 @@
 #include <glm/glm.hpp>
 
 #include <memory>
+#include <optional>
 #include <string>
 #include <unordered_map>
 #include <vector>
@@ -32,6 +33,7 @@ namespace Lunex {
 
 		void OnAttach(SceneContext& context) override { m_Context = &context; }
 		void OnDetach() override { m_Context = nullptr; }
+		PreloadStep OnPreload() override;
 		void OnRuntimePrepare(SceneMode mode) override;
 		void OnRuntimeStart(SceneMode mode) override;
 		void OnRuntimeStop() override;
@@ -81,11 +83,16 @@ namespace Lunex {
 
 		std::unique_ptr<Navigation::NavMesh> m_Mesh;
 		bool m_Tried = false;              // to load or make it
+		struct Making;
+		std::shared_ptr<Making> m_Making;  // the whole mesh, on a worker (OnPreload)
+		void TakeMade(bool wait);
+		std::optional<uint64_t> m_MadeFor; // InputSignature of the scene it was made ahead for, until the game asks for the mesh
+		bool m_Carved = false;             // the holes the obstacles start with are in the mesh
 		dtCrowd* m_Crowd = nullptr;
 		std::unordered_map<entt::entity, std::unique_ptr<Agent>> m_Agents;
 		std::unordered_map<entt::entity, std::unique_ptr<Obstacle>> m_Obstacles;
 		std::vector<Entity> m_LinkEntities;
-		bool m_Running = false;
+		bool m_Running = false, m_FirstUpdate = true;
 		static inline std::string s_Name = "NavigationSystem";
 	};
 

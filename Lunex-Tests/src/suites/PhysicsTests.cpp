@@ -162,7 +162,27 @@ namespace Suite_Physics {
 		Check(StopsAtStart({ 1, 0, 0 }, ahead, 0.2f, 0.4f), "and what it starts deep inside of, always");
 	}
 
+	// A shape made once, for two bodies: it lives as long as one of them does
+	void SharedShape() {
+		const std::vector<glm::vec3> v = { { -5, 0, -5 }, { -5, 0, 5 }, { 5, 0, 5 }, { 5, 0, -5 } };
+		std::shared_ptr<btCollisionShape> shape = ColliderComponent::MakeTriangleMesh(v, { 0, 1, 2, 0, 2, 3 });
+		const std::weak_ptr<btCollisionShape> alive = shape;
+		auto a = std::make_unique<ColliderComponent>(), b = std::make_unique<ColliderComponent>();
+		a->UseShape(shape, ColliderComponent::ShapeType::TriangleMesh);
+		b->UseShape(std::move(shape), ColliderComponent::ShapeType::TriangleMesh);
+		Check(a->GetShape() == b->GetShape(), "two bodies, one shape");
+		a.reset();
+		Check(!alive.expired() && b->IsValid(), "one goes, the shape stays");
+		btTransform at = btTransform::getIdentity();
+		btVector3 lo, hi;
+		b->GetShape()->getAabb(at, lo, hi);
+		Check(hi.x() > 4.9f && hi.x() < 5.2f, "with its triangles");
+		b.reset();
+		Check(alive.expired(), "and goes with the last one");
+	}
+
 	int RunSuite() {
+		SharedShape();
 		Static();
 		Kinematic();
 		Dynamic();

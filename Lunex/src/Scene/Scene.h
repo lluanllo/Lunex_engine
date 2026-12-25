@@ -9,6 +9,7 @@
  */
 
 #include "Core/Timestep.h"
+#include <chrono>
 #include "Core/UUID.h"
 #include "Scene/Core/SceneContext.h"
 #include "Scene/Core/SceneMode.h"
@@ -50,6 +51,10 @@ namespace Lunex {
 			Entity DuplicateEntity(Entity entity);
 			
 			// ========== RUNTIME LIFECYCLE ==========
+			// A scene that stopped, destroyed little by little: until then (one entity at least). True: it is empty
+			bool DestroySome(std::chrono::steady_clock::time_point until);
+			// A step of what its systems can do before it starts (SceneLoader)
+			PreloadStep PreloadSystems(std::string* who = nullptr);   // who: the system that worked
 			void OnRuntimeStart();
 			void OnRuntimeStop();
 			
@@ -178,6 +183,7 @@ namespace Lunex {
 			
 			// Scene systems (ordered by priority)
 			std::vector<std::unique_ptr<ISceneSystem>> m_Systems;
+			std::vector<bool> m_Preloaded;    // by system: OnPreload said Done
 			
 			friend class Entity;
 			friend class SceneSerializer;

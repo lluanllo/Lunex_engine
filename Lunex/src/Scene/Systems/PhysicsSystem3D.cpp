@@ -5,7 +5,11 @@
 #include "Scene/Entity.h"
 #include "Physics/Physics.h"
 #include "Physics/PhysicsLayers.h"
+#include "Physics/MeshShapes.h"
 #include "Core/JobSystem/JobSystem.h"
+
+#include <set>
+#include <tuple>
 
 namespace Lunex {
 
@@ -32,12 +36,43 @@ namespace Lunex {
 		LNX_LOG_TRACE("PhysicsSystem3D detached");
 	}
 
+	struct PhysicsSystem3D::Making {
+		std::vector<MeshShapes::Key> Keys;
+		std::vector<std::shared_ptr<btCollisionShape>> Shapes;
+		Ref<JobCounter> Pending;
+	};
+
+	PreloadStep PhysicsSystem3D::OnPreload() {
+		if (m_Preloaded) return PreloadStep::Done;
+		if (!m_Making) {
+			auto making = std::make_shared<Making>();
+			std::set<std::tuple<const Model*, float, float, float, bool>> seen;
+			for (auto e : m_Context->Registry->view<Rigidbody3DComponent, MeshCollider3DComponent, MeshComponent>()) {
+				MeshShapes::Key key;
+				if (MeshShapeOf(e, key) && seen.insert({ key.Source.get(), key.Scale.x, key.Scale.y, key.Scale.z, key.Convex }).second) making->Keys.push_back(std::move(key));
+			}
+			if (making->Keys.empty()) { m_Preloaded = true; return PreloadStep::Done; }
+			making->Pending = JobSystem::Get().CreateCounter(1);
+			m_Making = ReleasedOnMainThread(std::move(making));   // (its keys hold models)
+			JobSystem::Get().ScheduleIO([making = m_Making] { for (const auto& key : making->Keys) making->Shapes.push_back(MeshShapes::Make(key)); }, m_Making->Pending);
+			return PreloadStep::More;
+		}
+		if (!JobSystem::Get().Poll(m_Making->Pending)) return PreloadStep::Waiting;
+		for (size_t i = 0; i < m_Making->Shapes.size(); i++)
+			if (auto shape = MeshShapes::Add(m_Making->Keys[i], std::move(m_Making->Shapes[i]))) m_Shapes.push_back(std::move(shape));
+		m_Making = nullptr;
+		m_Preloaded = true;
+		return PreloadStep::Done;
+	}
+
 	void PhysicsSystem3D::OnRuntimeStart(SceneMode mode) {
 		// (already: a script asked the physics world something in its Start)
 		if (!IsActiveInMode(mode) || m_Initialized) return;
 		
 		InitializePhysics();
 		CreateRigidBodies();
+		m_Shapes.clear();
+		m_Making = nullptr;   // (not ready in time: made again above)
 		m_Context->Registry->on_destroy<Rigidbody3DComponent>().connect<&PhysicsSystem3D::OnRigidbodyDestroyed>(this);
 		m_Context->Registry->on_destroy<JointComponent>().connect<&PhysicsSystem3D::OnJointDestroyed>(this);
 		// Ropes are solved before every substep
@@ -177,6 +212,20 @@ namespace Lunex {
 		if (m_Initialized) DestroyBody(registry.get<Rigidbody3DComponent>(e));
 	}
 
+	bool PhysicsSystem3D::MeshShapeOf(entt::entity e, MeshShapes::Key& key) {
+		Scene& scene = *m_Context->OwningScene;
+		Entity entity{ e, &scene };
+		if (!entity.HasComponent<Rigidbody3DComponent>() || !entity.HasComponent<MeshCollider3DComponent>() || !entity.HasComponent<MeshComponent>()) return false;
+		// (the first of these is the one that counts)
+		if (entity.HasComponent<BoxCollider3DComponent>() || entity.HasComponent<SphereCollider3DComponent>() || entity.HasComponent<CapsuleCollider3DComponent>()
+			|| entity.HasComponent<CylinderCollider3DComponent>() || entity.HasComponent<ConeCollider3DComponent>()) return false;
+		const auto& collider = entity.GetComponent<MeshCollider3DComponent>();
+		const auto& mesh = entity.GetComponent<MeshComponent>();
+		if (!collider.UseEntityMesh || mesh.Generated || !mesh.Asset) return false;
+		key = { mesh.MeshModel, scene.GetWorldPose(entity).Scale, collider.Type == MeshCollider3DComponent::CollisionType::Convex };
+		return key.Source != nullptr;
+	}
+
 	void PhysicsSystem3D::CreateBodyFor(entt::entity e) {
 		{
 			const TransformComponent transform = m_Context->OwningScene->GetWorldPose({ e, m_Context->OwningScene });
@@ -227,7 +276,13 @@ namespace Lunex {
 				
 				if (mc3d.UseEntityMesh && m_Context->Registry->all_of<MeshComponent>(e)) {
 					auto& meshComp = m_Context->Registry->get<MeshComponent>(e);
-					if (meshComp.MeshModel) {
+					MeshShapes::Key key;
+					if (auto shape = MeshShapeOf(e, key) ? MeshShapes::Get(key) : nullptr) {
+						collider->UseShape(std::move(shape), mc3d.Type == MeshCollider3DComponent::CollisionType::Convex
+							? ColliderComponent::ShapeType::ConvexHull : ColliderComponent::ShapeType::TriangleMesh);
+						created = true;
+					}
+					else if (meshComp.MeshModel) {
 						std::vector<glm::vec3> vertices;
 						std::vector<uint32_t> indices;
 						for (const auto& submesh : meshComp.MeshModel->GetMeshes()) {

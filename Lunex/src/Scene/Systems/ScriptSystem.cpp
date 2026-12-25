@@ -35,6 +35,14 @@ namespace Lunex {
 		LNX_LOG_TRACE("ScriptSystem detached");
 	}
 
+	PreloadStep ScriptSystem::OnPreload() {
+		return m_ScriptingEngine->CompileAhead(*m_Context->Registry) ? PreloadStep::Done : PreloadStep::Waiting;
+	}
+
+	void ScriptSystem::OnRuntimePrepare(SceneMode mode) {
+		if (IsActiveInMode(mode)) m_ScriptingEngine->Bind();
+	}
+
 	void ScriptSystem::OnRuntimeStart(SceneMode mode) {
 		if (!IsActiveInMode(mode)) return;
 		

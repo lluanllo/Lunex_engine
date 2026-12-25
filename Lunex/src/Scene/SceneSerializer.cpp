@@ -4,10 +4,8 @@
 #include "Entity.h"
 #include "Components.h"
 #include "Math/Math.h"
-#include "Asset/PrefabLinks.h"
-#include "Assets/Mesh/MeshAsset.h"
-#include "Project/Project.h"
 #include "Scene/Serialization/ComponentSerializer.h"
+#include "Scene/Serialization/SceneReader.h"
 #include "Scene/Serialization/SceneSettingsSerializer.h"
 #include "Scene/Serialization/YamlFields.h"
 
@@ -32,34 +30,9 @@ namespace Lunex {
 			out << YAML::EndMap;
 		}
 
-		// A component that fails to read is reported and skipped: the rest of the entity loads
-		void ReadComponents(const YAML::Node& node, Entity entity, const std::string& name) {
-			for (const ComponentSerializer& component : ComponentSerializers::All()) {
-				const YAML::Node data = node[component.Key];
-				if (!data) continue;
-				try { component.Read(data, entity); }
-				catch (const YAML::Exception& e) {
-					LNX_LOG_ERROR("Entity '{0}': could not read {1} ({2})", name, component.Key, e.what());
-				}
-			}
-		}
-
 		void ReadEntities(const Ref<Scene>& scene, const YAML::Node& entities) {
 			std::unordered_set<uint64_t> seen;
-			for (const auto& node : entities) {
-				uint64_t id = node["Entity"].as<uint64_t>();
-				const std::string name = node["TagComponent"] ? node["TagComponent"]["Tag"].as<std::string>() : std::string();
-
-				// A repeated ID (copied by hand, merged files) gets a new one
-				if (!seen.insert(id).second) {
-					uint64_t fresh;
-					do { fresh = static_cast<uint64_t>(UUID()); } while (!seen.insert(fresh).second);
-					LNX_LOG_WARN("Duplicate Entity ID {0} ('{1}') detected. Generated new ID {2}.", id, name, fresh);
-					id = fresh;
-				}
-				LNX_LOG_TRACE("Deserialized entity with ID = {0}, name = {1}", id, name);
-				ReadComponents(node, scene->CreateEntityWithUUID(id, name), name);
-			}
+			for (const auto& node : entities) SceneReader::ReadEntity(scene, node, seen);
 		}
 	}
 
@@ -121,41 +94,10 @@ namespace Lunex {
 	}
 
 	bool SceneSerializer::Deserialize(const std::string& filepath) {
-		YAML::Node data;
-		try { data = YAML::LoadFile(filepath); }
-		catch (const YAML::Exception& e) {
-			LNX_LOG_ERROR("Scene '{0}' could not be parsed: {1}", filepath, e.what());
-			return false;
-		}
-		if (!data["Scene"]) return false;
-
-		LNX_LOG_TRACE("Deserializing scene '{0}'", data["Scene"].as<std::string>());
-		SceneSettingsSerializer::Read(data);
-
-		// Linked copies of prefabs whose file changed take the changes here
-		const YAML::Node entities = PrefabLinks::SyncNodes(data["Entities"]);
-
-		// The models the entities name, read in parallel before they ask for them one by one (held until they have)
-		std::vector<std::filesystem::path> meshes;
-		std::unordered_set<std::string> named;
-		for (const YAML::Node& entity : entities) {
-			const YAML::Node mesh = entity["MeshComponent"];
-			if (!mesh || !mesh["MeshAssetPath"]) continue;
-			const std::string path = mesh["MeshAssetPath"].as<std::string>(std::string());
-			if (!path.empty() && named.insert(path).second) meshes.push_back(Project::ResolveAssetPath(path));
-		}
-		const auto preloaded = MeshAsset::Preload(meshes);
-
-		ReadEntities(m_Scene, entities);
-
-		const uint32_t version = data["Version"].as<uint32_t>(0);
-		if (version > SCENE_FORMAT_VERSION) LNX_LOG_WARN("Scene '{0}' was saved by a newer engine (format {1}, this one reads {2})", filepath, version, SCENE_FORMAT_VERSION);
-		if (version < 3) {
-			std::vector<Entity> entities;
-			for (auto id : m_Scene->m_Registry.view<TransformComponent>()) entities.push_back({ id, m_Scene.get() });
-			if (const size_t converted = ConvertPositionOnlyChildren(*m_Scene, entities))
-				LNX_LOG_INFO("Scene '{0}' is of an older format: {1} children converted to inherit rotation and scale. Save it to keep it that way", filepath, converted);
-		}
+		SceneReader reader(filepath);
+		if (!reader.Parse()) return false;
+		reader.ApplySettings();
+		reader.ReadAll(m_Scene);
 		return true;
 	}
 

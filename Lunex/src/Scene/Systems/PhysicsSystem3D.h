@@ -12,6 +12,10 @@
 #include "Core/Core.h"
 
 #include <glm/glm.hpp>
+#include <memory>
+#include <vector>
+
+#include "Physics/MeshShapes.h"
 
 namespace Lunex {
 
@@ -44,6 +48,7 @@ namespace Lunex {
 		void OnAttach(SceneContext& context) override;
 		void OnDetach() override;
 		
+		PreloadStep OnPreload() override;
 		void OnRuntimeStart(SceneMode mode) override;
 		void OnRuntimeStop() override;
 		
@@ -65,6 +70,10 @@ namespace Lunex {
 		 * @brief Get physics settings
 		 */
 		const Physics3DSettings& GetSettings() const { return m_Settings; }
+		struct Making;
+		std::shared_ptr<Making> m_Making;                              // the shapes a worker is making (OnPreload)
+		std::vector<std::shared_ptr<btCollisionShape>> m_Shapes;      // made by OnPreload, until the bodies take them
+		bool m_Preloaded = false;
 		
 		/**
 		 * @brief Update physics settings
@@ -86,6 +95,8 @@ namespace Lunex {
 		
 		void CreateRigidBodies();
 		void CreateBodyFor(entt::entity e);
+		// What the shape of a body made from a model asset is made from. False: another kind of collider
+		bool MeshShapeOf(entt::entity e, MeshShapes::Key& key);
 		void CreatePendingBodies();
 		static void DestroyBody(struct Rigidbody3DComponent& rb3d);
 		void OnRigidbodyDestroyed(entt::registry& registry, entt::entity e);

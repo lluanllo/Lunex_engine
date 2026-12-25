@@ -2,19 +2,20 @@
 #include "GameSession.h"
 
 #include "Scene/Scene.h"
-#include "Scene/SceneSerializer.h"
+#include "Scene/SceneLoader.h"
 #include "Scene/SaveGame.h"
 #include "Scene/Components.h"
 #include "Scene/Systems/UISystem.h"
 #include "Scripting/ScriptingEngine.h"
-#include "Project/Project.h"
 
 namespace Lunex {
 
 	bool GameSession::Start(const std::string& scene) {
 		m_StartScene = scene;
-		Ref<Scene> first = LoadScene(scene);
-		if (!first) return false;
+		const LoadedScene loaded = SceneLoader::Get().Take(scene);
+		if (!loaded) return false;
+		loaded.ApplySettings();
+		const Ref<Scene>& first = loaded.World;
 		SaveGame::SetCurrentScene(scene);
 		SaveGame::ClearValues();
 		UISystem::Reset();
@@ -25,6 +26,7 @@ namespace Lunex {
 	}
 
 	void GameSession::Stop() {
+		SceneLoader::Get().Cancel();
 		if (!m_Active) return;
 		m_Active->OnRuntimeStop();
 		m_Active = nullptr;
@@ -46,11 +48,7 @@ namespace Lunex {
 
 		std::string requested;
 		if (ScriptingEngine::ConsumePendingSceneLoad(requested)) {
-			if (Ref<Scene> next = LoadScene(requested)) {
-				SaveGame::SetCurrentScene(requested);
-				Swap(next);
-			}
-			else LNX_LOG_ERROR("LoadScene: scene not found: {0}", requested);
+			if (!ChangeScene(requested)) LNX_LOG_ERROR("LoadScene: scene not found: {0}", requested);
 		}
 
 		using ClickAction = UIElementComponent::ClickAction;
@@ -58,11 +56,8 @@ namespace Lunex {
 			bool swapped = false;
 			switch (action.Type) {
 				case ClickAction::LoadScene: {
-					Ref<Scene> next = LoadScene(action.Target);
-					if (!next) { LNX_LOG_ERROR("UI: scene not found: {0}", action.Target); break; }
-					SaveGame::SetCurrentScene(action.Target);
-					Swap(next);
-					swapped = true;
+					swapped = ChangeScene(action.Target);
+					if (!swapped) LNX_LOG_ERROR("UI: scene not found: {0}", action.Target);
 					break;
 				}
 				case ClickAction::Pause: Scene::SetTimeScale(0.0f); break;
@@ -77,42 +72,31 @@ namespace Lunex {
 
 		std::string slot, scene;
 		if (SaveGame::ConsumePendingLoad(slot, scene)) {
-			const std::string path = scene.empty() ? m_StartScene : scene;
-			if (Ref<Scene> next = LoadScene(path)) {
-				SaveGame::SetCurrentScene(path);
-				Swap(next, slot);
-			}
+			ChangeScene(scene.empty() ? m_StartScene : scene, slot);
 		}
 
 		if (Scene::ConsumeQuitRequest()) {
 			Stop();
 			return false;
 		}
+		SceneLoader::Get().Update();
 		return true;
 	}
 
-	void GameSession::Swap(const Ref<Scene>& next, const std::string& loadedSlot) {
+	bool GameSession::ChangeScene(const std::string& path, const std::string& loadedSlot) {
+		const LoadedScene loaded = SceneLoader::Get().Take(path);
+		if (!loaded) return false;
+		const Ref<Scene>& next = loaded.World;
+		SaveGame::SetCurrentScene(path);
 		m_Active->OnRuntimeStop();
+		loaded.ApplySettings();
 		next->OnViewportResize(m_Width, m_Height);
 		if (!loadedSlot.empty()) SaveGame::Restore(*next, loadedSlot);
 		next->OnRuntimeStart();
 		if (!loadedSlot.empty()) SaveGame::RestoreVelocities(*next, loadedSlot);
+		SceneLoader::Get().LetGo(std::move(m_Active));
 		m_Active = next;
-	}
-
-	std::filesystem::path GameSession::ResolveScenePath(const std::string& path) const {
-		std::filesystem::path scenePath = path;
-		if (scenePath.is_relative() && Project::GetActive()) scenePath = Project::GetActiveAssetDirectory() / scenePath;
-		return scenePath;
-	}
-
-	Ref<Scene> GameSession::LoadScene(const std::string& path) const {
-		const std::filesystem::path file = ResolveScenePath(path);
-		std::error_code ec;
-		if (path.empty() || !std::filesystem::exists(file, ec)) return nullptr;
-		Ref<Scene> scene = CreateRef<Scene>();
-		if (!SceneSerializer(scene).Deserialize(file.string())) return nullptr;
-		return scene;
+		return true;
 	}
 
 }

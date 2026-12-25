@@ -1,6 +1,8 @@
 #include "stpch.h"
 #include "VulkanSceneRenderer.h"
+#include "Resources/Mesh/Mesh.h"
 #include "VulkanPathTracer.h"
+#include "Assets/Materials/MaterialGraphCompiler.h"
 
 #include "Renderer/Vulkan/SceneRenderer/Resources/SceneResources.h"
 #include "Renderer/Vulkan/SceneRenderer/Gather/LightGatherer.h"
@@ -69,6 +71,46 @@ namespace Lunex {
 		if (viewID >= kMaxViews) return 0;
 		const auto& t = Resources().Views[viewID];
 		return t.Output ? t.Output->GetRendererID() : 0;
+	}
+
+	void VulkanSceneRenderer::PrepareMesh(const Mesh& mesh) {
+		if (Resources().Failed || !EnsureResources() || mesh.IsDynamic()) return;
+		Resources().Meshes.Get(mesh, Resources().FrameCounter);
+	}
+
+	void VulkanSceneRenderer::KeepMesh(const Mesh& mesh) {
+		if (Resources().Failed) return;
+		if (const GPUMesh* g = Resources().Meshes.Keep(mesh, Resources().FrameCounter)) VulkanPathTracer::Get().KeepMesh(g->Key);
+	}
+
+	std::vector<VulkanSceneRenderer::TracedMesh> VulkanSceneRenderer::TracedMeshes(Scene& scene, entt::entity entity) {
+		std::vector<TracedMesh> meshes;
+		if (Resources().Failed || !VulkanPathTracer::IsSupported() || !EnsureResources()) return meshes;
+		if (!PostProcessRenderer::GetConfig().ProbeGI && RenderPipelineRegistry::GetActive()->GetType() != RenderEngineType::PathTracer) return meshes;
+		VulkanRenderView view;
+		SceneFrameData data;
+		Statistics stats;
+		DrawGatherer(Resources(), view, { false, true }, data, stats).GatherMesh(scene, entity, ViewFrustum::FromViewProjection(glm::mat4(1.0f)));
+		for (const PathTraceItem& item : data.Traced)
+			// (alpha that depends on the UV: its structure is of the material too, it waits for the first image)
+			if (!item.Dynamic && !item.Source->IsSkinned() && !(item.Graph && item.Graph->AlphaByUV)) meshes.push_back({ item.Source, item.Glows });
+		return meshes;
+	}
+
+	void VulkanSceneRenderer::PrepareTraced(const Mesh& mesh, bool glows) {
+		auto& ctx = VulkanContext::Get();
+		if (!ctx.IsFrameActive() || Resources().Failed || !EnsureResources() || mesh.IsDynamic()) return;
+		const GPUMesh* g = Resources().Meshes.Get(mesh, Resources().FrameCounter);
+		if (!g) return;
+		PathTraceItem item;
+		item.Source = &mesh;
+		item.MeshKey = g->Key;
+		item.Vertices = g->Vertices.Handle;
+		item.Indices = g->Indices.Handle;
+		item.VertexCount = static_cast<uint32_t>(g->VertexCount);
+		item.IndexCount = g->IndexCount;
+		item.Glows = glows;
+		VulkanPathTracer::Get().PrepareMesh(ctx.GetCommandBuffer(), item);
 	}
 
 	void VulkanSceneRenderer::Render(Scene& scene, const VulkanRenderView& view) {

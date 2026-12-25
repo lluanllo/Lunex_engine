@@ -26,6 +26,7 @@
 
 namespace Lunex::RHI::Vk { class VulkanTexture2D; }
 
+#include <entt.hpp>
 #include <glm/glm.hpp>
 
 #include <array>
@@ -36,6 +37,7 @@ namespace Lunex::RHI::Vk { class VulkanTexture2D; }
 
 namespace Lunex {
 
+	class Mesh;
 	class Scene;
 	class Texture2D;
 
@@ -99,6 +101,14 @@ namespace Lunex {
 
 		// Records the scene into the current frame's command buffer
 		void Render(Scene& scene, const VulkanRenderView& view);
+		// Its GPU copy, before anybody draws it (a scene that loads in the background)
+		void PrepareMesh(const Mesh& mesh);
+		// It is not freed yet, nor what the rays need of it (when they are there)
+		void KeepMesh(const Mesh& mesh);
+		// The still meshes of an entity that rays will look for (none when nothing is traced), and what they need of one
+		struct TracedMesh { const Mesh* Source; bool Glows; };
+		std::vector<TracedMesh> TracedMeshes(Scene& scene, entt::entity entity);
+		void PrepareTraced(const Mesh& mesh, bool glows);
 		// ImGui texture ID of the last image rendered for a view (0 = none yet)
 		uint32_t GetOutputTextureID(uint32_t viewID = 0) const;
 		// Entity under the pick position of the editor view, a frame or two late (-1 = none)

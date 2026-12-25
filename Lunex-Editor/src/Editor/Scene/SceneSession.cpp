@@ -6,6 +6,7 @@
 #include "Editor/Undo/UndoHistory.h"
 #include "Scene/Scene.h"
 #include "Scene/SceneSerializer.h"
+#include "Scene/SceneLoader.h"
 #include "Asset/PrefabLinks.h"
 #include "Scene/SaveGame.h"
 #include "Scene/Components.h"
@@ -220,6 +221,7 @@ namespace Lunex {
 	}
 
 	void SceneSession::Stop() {
+		SceneLoader::Get().Cancel();
 		if (m_Mode == SceneMode::Play) m_Active->OnRuntimeStop();
 		else if (m_Mode == SceneMode::Simulate) m_Active->OnSimulationStop();
 		else return;
@@ -268,25 +270,21 @@ namespace Lunex {
 		if (!IsPlaying()) return;
 		ProcessScriptRequests();
 		ProcessInterfaceRequests();
+		if (IsPlaying()) SceneLoader::Get().Update();
 	}
 
 	void SceneSession::ProcessScriptRequests() {
 		std::string requested;
 		if (!ScriptingEngine::ConsumePendingSceneLoad(requested)) return;
 
-		const std::filesystem::path path = ResolveScenePath(requested);
-		if (!std::filesystem::exists(path)) {
-			LNX_LOG_ERROR("LoadScene: scene not found: {0}", path.string());
-			return;
-		}
-		Ref<Scene> next = LoadScene(path);
+		const LoadedScene next = SceneLoader::Get().Take(requested);
 		if (!next) {
-			LNX_LOG_ERROR("LoadScene: failed to load {0}", path.string());
+			LNX_LOG_ERROR("LoadScene: scene not found: {0}", requested);
 			return;
 		}
 		SaveGame::SetCurrentScene(requested);
 		SwapRuntimeScene(next);
-		LNX_LOG_INFO("LoadScene: switched to {0}", path.filename().string());
+		LNX_LOG_INFO("LoadScene: switched to {0}", requested);
 	}
 
 	void SceneSession::ProcessInterfaceRequests() {
@@ -294,9 +292,8 @@ namespace Lunex {
 		for (const UISystem::Action& action : UISystem::ConsumeActions()) {
 			switch (action.Type) {
 				case ClickAction::LoadScene: {
-					const std::filesystem::path path = ResolveScenePath(action.Target);
-					Ref<Scene> next = std::filesystem::exists(path) ? LoadScene(path) : nullptr;
-					if (!next) { LNX_LOG_ERROR("UI: scene not found: {0}", path.string()); break; }
+					const LoadedScene next = SceneLoader::Get().Take(action.Target);
+					if (!next) { LNX_LOG_ERROR("UI: scene not found: {0}", action.Target); break; }
 					SaveGame::SetCurrentScene(action.Target);
 					SwapRuntimeScene(next);
 					return;   // the other actions belonged to the previous scene
@@ -312,27 +309,26 @@ namespace Lunex {
 
 		std::string slot, scene;
 		if (SaveGame::ConsumePendingLoad(slot, scene)) {
-			Ref<Scene> next;
-			const std::filesystem::path path = ResolveScenePath(scene);
-			if (!scene.empty() && std::filesystem::exists(path)) next = LoadScene(path);
-			// Saved from a scene that was never written to disk: the one being edited
-			if (!next) {
-				next = Scene::Copy(m_Edited);
-				RestoreEditedSettings();
-			}
+			LoadedScene next = SceneLoader::Get().Take(scene);
+			// Saved from a scene that was never written to disk: the one being edited (without a reader)
+			if (!next) next.World = Scene::Copy(m_Edited);
 			SaveGame::SetCurrentScene(scene);
 			SwapRuntimeScene(next, slot);
 		}
 		if (Scene::ConsumeQuitRequest()) Stop();
 	}
 
-	void SceneSession::SwapRuntimeScene(const Ref<Scene>& next, const std::string& loadedSlot) {
+	void SceneSession::SwapRuntimeScene(const LoadedScene& loaded, const std::string& loadedSlot) {
+		const Ref<Scene>& next = loaded.World;
 		m_Active->OnRuntimeStop();
+		if (loaded.Reader) loaded.ApplySettings();
+		else RestoreEditedSettings();
 		next->OnViewportResize(m_ViewportWidth, m_ViewportHeight);
 		if (!loadedSlot.empty()) SaveGame::Restore(*next, loadedSlot);
 		GameOptions::Apply();   // went back with the last scene
 		next->OnRuntimeStart();
 		if (!loadedSlot.empty()) SaveGame::RestoreVelocities(*next, loadedSlot);
+		SceneLoader::Get().LetGo(m_Active);   // (what plays is always a copy, never the edited scene)
 		SetActive(next);
 	}
 
@@ -348,13 +344,6 @@ namespace Lunex {
 	void SceneSession::SetMode(SceneMode mode) {
 		m_Mode = mode;
 		if (OnModeChanged) OnModeChanged(mode);
-	}
-
-	std::filesystem::path SceneSession::ResolveScenePath(const std::string& path) const {
-		std::filesystem::path scenePath = path;
-		if (scenePath.is_relative())
-			scenePath = (Project::GetActive() ? Project::GetActiveAssetDirectory() : std::filesystem::path("assets")) / scenePath;
-		return scenePath;
 	}
 
 	Ref<Scene> SceneSession::LoadScene(const std::filesystem::path& path) const {

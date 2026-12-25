@@ -23,6 +23,7 @@ namespace Lunex {
 
 	class Scene;
 	class EditorCamera;
+	struct LoadedScene;
 
 	class SceneSession {
 	public:
@@ -95,10 +96,9 @@ namespace Lunex {
 		bool Write(const Ref<Scene>& scene, const std::filesystem::path& path) const;
 		bool SaveFile(const std::filesystem::path& path);
 		void MarkSaved();
-		std::filesystem::path ResolveScenePath(const std::string& path) const;
 		Ref<Scene> LoadScene(const std::filesystem::path& path) const;
 		// Replaces only the running scene: Stop still returns to the edited one
-		void SwapRuntimeScene(const Ref<Scene>& next, const std::string& loadedSlot = "");
+		void SwapRuntimeScene(const LoadedScene& loaded, const std::string& loadedSlot = "");
 		void ProcessScriptRequests();
 		void ProcessInterfaceRequests();
 		void RestoreEditedSettings();

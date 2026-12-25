@@ -200,6 +200,18 @@ namespace Lunex {
 	// SIMULATION
 	// ============================================================================
 
+	// The images, meshes and prefabs of one emitter a step
+	PreloadStep ParticleSystem::OnPreload() {
+		auto view = m_Context->Registry->view<PSC>();
+		for (auto e : view) {
+			auto& ps = view.get<PSC>(e);
+			if (ps.LoadedTexturePath == ps.TexturePath && ps.LoadedMeshPath == ps.MeshPath && ps.LoadedMaterialPath == ps.MaterialPath && ps.LoadedPrefabPath == ps.PrefabPath) continue;
+			ResolveResources(ps);
+			return PreloadStep::More;
+		}
+		return PreloadStep::Done;
+	}
+
 	void ParticleSystem::OnUpdate(Timestep ts, SceneMode mode) {
 		if (!m_Context || !m_Context->Registry || !m_Context->OwningScene) return;
 		Scene* scene = m_Context->OwningScene;

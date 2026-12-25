@@ -26,6 +26,8 @@ namespace Lunex {
 
 		void OnAttach(SceneContext& context) override { m_Context = &context; }
 		void OnDetach() override { m_Context = nullptr; }
+		// The clips and graphs of the animators, and the models that are written into, one a step
+		PreloadStep OnPreload() override;
 		void OnRuntimeStart(SceneMode mode) override;
 		void OnRuntimeStop() override;
 		void OnUpdate(Timestep ts, SceneMode mode) override;
@@ -38,6 +40,8 @@ namespace Lunex {
 		void EvaluateRig(Entity owner, RigComponent& rig, const Skeleton& skeleton, std::vector<NodeTRS>& pose, float time);
 
 		uint32_t m_Frame = 0;
+		std::vector<std::pair<entt::entity, int>> m_ToPreload;   // an entity, one of its clips (or something else)
+		bool m_Preloading = false;
 		static inline std::string s_Name = "AnimationSystem";
 	};
 
