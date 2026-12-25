@@ -65,6 +65,7 @@ namespace Lunex::PathTrace {
 	struct FramePlan {
 		// ---- Decided before the scene is gathered ----
 		float TracedScale = 1.0f;
+		int DlssMode = 0;                         // with Reconstruct: RHI::Vk::Ngx::DlssQuality
 		bool LowRes = false;                      // fewer rays while something moves
 		uint32_t W = 1, H = 1;                    // traced size
 		bool Caustics = false;

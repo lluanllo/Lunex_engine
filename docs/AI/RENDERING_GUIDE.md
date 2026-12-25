@@ -217,7 +217,7 @@ Rules:
 | `VolumeSteps` | steps of the raster fog (32, Vulkan) |
 | `LightProbes` | `ProbeRays` and `ProbeBudget` (Vulkan) |
 | `EffectSamples` | `SSRMaxSteps`, `SSGIRays`, `MotionBlurSamples`, `GodRaysSamples` (both APIs) |
-| `TracedResolution` | `RenderScale` and `MovingScale` of the path tracer (not with ray reconstruction: `DlssQuality` sets its size) |
+| `TracedResolution` | `RenderScale` and `MovingScale` of the path tracer. With ray reconstruction, `Quality::DlssMode` picks a mode of less resolution than `DlssQuality` when the factor asks for it, never one of more |
 
 - Editor: Settings > Render > Quality. Game: `settings.SetText("Quality.Level", "Low")` or the `options` service (saved for the player). Build profile: override `Quality.Level = Low`. Benchmark scripts: `Post: {QualityLevel: 0}` or a factor by name.
 - A new cost knob takes a factor where it is read (`Quality::Scaled`), never by writing the authored value.
