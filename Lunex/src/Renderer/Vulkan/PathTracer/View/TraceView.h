@@ -22,9 +22,10 @@ namespace Lunex::PathTrace {
 		VkDescriptorPool Pool = VK_NULL_HANDLE;
 		VkDescriptorSet Set = VK_NULL_HANDLE;
 		// Written by the CPU...
-		Buf Frame, Instances, Emissive, LightTree, Pairs;
+		Buf Frame, Instances, Emissive, LightTree, LightLists, Pairs;
 		// ...and copied to video memory: reading it over PCIe for every hit is very slow
-		Buf GpuFrame, GpuInstances, GpuEmissive, GpuLightTree, GpuLights, GpuMaterials, GpuParams, GpuPairs, GpuVolumes;
+		Buf GpuFrame, GpuInstances, GpuEmissive, GpuLightTree, GpuLightLists, GpuLights, GpuMaterials, GpuParams, GpuPairs, GpuVolumes;
+		uint32_t LightListsVersion = 0;       // the ones in video memory (LightLists::GetVersion)
 		TopLevelStructure Top;
 		// ---- Timestamps of the frame ----
 		VkQueryPool Times = VK_NULL_HANDLE;

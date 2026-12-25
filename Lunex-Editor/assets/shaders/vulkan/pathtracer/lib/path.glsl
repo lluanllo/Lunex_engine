@@ -7,6 +7,7 @@ const uint PRIMARY = 1u, SUPPRESS = 2u, SCATTERED = 4u, IN_VOLUME = 8u, CH_DIFFU
 void pathSeed(ivec2 px, int smp, bool extra) {
 	gPixelSeed = hashU(uint(px.x) + uint(px.y) * 65537u + (extra ? 0x3C6EF372u : 0u));
 	gIndex = uint(F.Accum.x + smp);
+	lightSet(px);
 	if (F.Adapt.y > 0.0 && smp >= F.Quality.y) {
 		gPixelSeed = hashU(gPixelSeed ^ 0x9E3779B9u);
 		gIndex = uint(int(F.Adapt.z) + smp - F.Quality.y);

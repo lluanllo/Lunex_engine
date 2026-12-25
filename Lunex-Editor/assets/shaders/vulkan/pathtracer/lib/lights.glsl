@@ -2,6 +2,7 @@
 // Needs: common.glsl, bsdf.glsl (included before by the stage)
 
 #include "volumes.glsl"
+#include "light_lists.glsl"
 
 // ---- Shadow ray: how much light arrives (colored by glass) ----
 #ifndef NO_TRACE
@@ -241,26 +242,24 @@ void directLight(Surf s, bool all, inout Jobs J, out float categoryProb) {
 	if (polished) hasE = hasS = false;
 
 	if (hasP) {
-		// One light, chosen by what it gives here
-		int count = F.Counts.x, m = min(count, 16);
-		float sum = 0.0, chosenW = 0.0, x = u.x;
+		// One light of those that can reach it, chosen by what it gives here
+		NearLights near = lightsNear(s.P, gApart ? gSetU : float(hashU(hashCombine(gPixelSeed, gIndex * 977u + gDim)) >> 8) / 16777216.0);
+		float sum = 0.0, chosenW = 0.0, chosenShare = 1.0, x = u.x;
 		int chosen = -1;
-		uint h = hashCombine(gPixelSeed, gIndex * 977u + gDim);
 		Rough rough_ = roughOf(s);
-		for (int k = 0; k < m; k++) {
-			int i = k;
-			if (count > 16) { h = hashU(h + uint(k)); i = int(h % uint(count)); }
+		for (int k = 0; k < near.n; k++) {
 			vec3 d;
-			float dist;
-			vec3 Li = punctualLight(L[i], s.P, d, dist);
+			float dist, share;
+			int i = nearLight(near, k, share);
+			vec3 Li = punctualLight(L[i], s.P, d, dist) * share;
 			if (max3(Li) <= 0.0) continue;
-			if (gApart) gUnshadowed += evalDiffuse(s, d) * Li * (float(count) / float(m));
+			if (gApart) gUnshadowed += evalDiffuse(s, d) * Li;
 			float w = roughWeight(rough_, s, d, !gApart) * luma(Li);
 			if (w <= 0.0) continue;
 			sum += w;
 			// Reservoir
 			float p = w / sum;
-			if (x < p) { chosen = i; chosenW = w; x /= p; }
+			if (x < p) { chosen = i; chosenW = w; chosenShare = share; x /= p; }
 			else x = (x - p) / max(1.0 - p, 1e-6);
 		}
 		if (chosen >= 0) {
@@ -273,7 +272,7 @@ void directLight(Surf s, bool all, inout Jobs J, out float categoryProb) {
 			Eval e = evalBsdf(s, d, true);
 			if (gFocusing) e.spec = vec3(0.0);
 			if (gApart) e.diff = vec3(0.0);
-			vec3 k = Li * (sum / chosenW * float(count) / float(m) * scale);
+			vec3 k = Li * (sum / chosenW * chosenShare * scale);
 			addJob(J, ds, l.Cone.w > 0.5 ? -1.0 : distS, e.diff * k, e.spec * k, -1, 1, vec2(0.0));   // tmax < 0: no shadows
 		}
 	}

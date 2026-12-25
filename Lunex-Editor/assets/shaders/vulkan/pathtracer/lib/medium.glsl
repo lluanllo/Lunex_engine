@@ -126,23 +126,23 @@ bool airCrossed(vec3 o, vec3 d, float t, inout vec3 T) {
 // ---- Light scattered toward the path at p (one punctual light, its shadow and the phase) ----
 #ifndef NO_TRACE
 vec3 mediumLight(vec3 p, vec3 d, float g) {
-	int count = F.Counts.x, m = min(count, 16);
-	if (count <= 0) return vec3(0.0);
+	if (F.Counts.x <= 0) return vec3(0.0);
 	// Chosen by what it gives here (as the surfaces do: one of many lights at random would leave the halo of
 	// each to a few samples so bright that the limit of fireflies takes them away)
 	vec4 ul = rnd4();
-	float sum = 0.0, chosenW = 0.0, x = ul.x;
+	NearLights near = lightsNear(p, ul.w);
+	float sum = 0.0, chosenW = 0.0, chosenShare = 1.0, x = ul.x;
 	int chosen = -1;
 	vec3 ld, Li;
-	float ldist;
-	for (int k = 0; k < m; k++) {
-		int i = count > m ? min(int((float(k) + ul.w) * float(count) / float(m)), count - 1) : k;
-		Li = punctualLight(L[i], p, ld, ldist);
+	float ldist, share;
+	for (int k = 0; k < near.n; k++) {
+		int i = nearLight(near, k, share);
+		Li = punctualLight(L[i], p, ld, ldist) * share;
 		float w = luma(Li) * hgPhase(dot(d, ld), g);
 		if (w <= 0.0) continue;
 		sum += w;
 		float q = w / sum;
-		if (x < q) { chosen = i; chosenW = w; x /= q; }
+		if (x < q) { chosen = i; chosenW = w; chosenShare = share; x /= q; }
 		else x = (x - q) / max(1.0 - q, 1e-6);
 	}
 	if (chosen < 0) return vec3(0.0);
@@ -150,7 +150,7 @@ vec3 mediumLight(vec3 p, vec3 d, float g) {
 	softenLight(L[chosen], p, ul.yz, ld, ldist);
 	// (a light without shadows lights the air through what is around it too, as it does the surfaces)
 	vec3 vis = L[chosen].Cone.w > 0.5 ? vec3(1.0) : visibility(p, ld, ld, ldist);
-	return Li * vis * (hgPhase(dot(d, ld), g) * sum / chosenW * float(count) / float(m));
+	return Li * vis * (hgPhase(dot(d, ld), g) * sum / chosenW * chosenShare);
 }
 
 // What the air scatters toward o along a segment that keeps going (its surface is seen through the air): one point
