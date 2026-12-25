@@ -76,6 +76,27 @@ The depth that the 2D batches are tested against is written by `finishPixel` (`p
 
 The world volume is lit by `mediumLight` (`pathtracer/lib/medium.glsl`): one light, chosen by what it gives at that point among 16 candidates; lights with shadows off light the air through whatever surrounds them, as they do surfaces.
 
+**Split passes or general path.** `Stages::PlanFrame` decides it every frame (`FramePlan::Split`, `Air`). The split passes (`wavefront/*.comp`, `rt/split_path.rgen`, ...) are the fast ones; `rt/path.rgen` (`lib/trace_path.glsl` with everything in it) costs several times more.
+
+| Frame | Paths |
+|---|---|
+| No volumes (real time or accumulating) | split |
+| Real time (not accumulating) with a World Volume | split, then `rt/air.rgen` for the air in front of what is seen |
+| World Volume, image that accumulates (`Progressive`, nothing moves, Lunex filter), or a camera lens with `Denoise` off | general |
+| Any local volume in the scene | general |
+| Debug views, no indirect ray tracing | general |
+
+A real-time frame that ends in the general path because of a volume says so once in the log (`Path tracer: ... every path goes through the general ray generation shader`).
+
+The air of the World Volume in the split passes, by segment of the path:
+
+- **Camera to the first surface** (or the reach of the air, for the sky): `rt/air.rgen`, once per pixel and frame whatever the samples, after the reservoirs and the direct light (they write the images that it dims). Closed form transmittance, emission and one in-scattering sample (`airSegment`, the estimator of the general path). The transmittance goes to the albedo images, as the tint of glass does, so the filters work on light without fog.
+- **From clean glass or a mirror to what is seen in it**: `rt/chain.rgen`, that leaves the light in its way record (`packLight`) for `wavefront/shade.comp`. The distance to the glass travels to `air.rgen` as a negative alpha of the diffuse albedo image (the depth of `finishPixel` skips glass, it is not that distance).
+- **Bounces**: the pass that finds where a ray ends (`bounce.comp`, `shade.comp` with `SplitInline`, `hit.rgen`) decides whether the air takes the path before (`airCrossed`). If not, it only dims it; if it does, the path goes to the loop (`rt/split_path.rgen`), that takes the same decision with the same random numbers and scatters it. A record says that its air is counted with `Hit < HIT_UNKNOWN`. So the denser the air, the more paths in the loop (`next` in the benchmark) and the higher the cost.
+- **Radiance cache** (`rt/cache.rgen`): its bounces cross the air too, with one scattering at most.
+
+The light of a lamp on its way to a surface or to a point of the air is not dimmed by the air in any of the paths. Emissive air sends every bounce to the loop.
+
 `VulkanPathTracer::TraceRasterLight` is a shorter run of the same stages that lights the **raster** view (main view only): light probes and caustic photons. Its condition (`WantsTracedLight`: view 0, `ProbeGI`, ray tracing) also holds in a running game.
 
 ## Features by backend

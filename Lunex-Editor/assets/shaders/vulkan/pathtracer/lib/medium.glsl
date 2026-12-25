@@ -98,6 +98,31 @@ vec3 airDepthPdf(vec3 sigmaT, vec3 tr, vec3 trSeg, float depthSeg) {
 	return mix(sigmaT * tr / max(1.0 - trSeg, vec3(1e-8)), vec3(1.0 / max(depthSeg, 1e-8)), lessThan(sigmaT * depthSeg, vec3(1e-5)));
 }
 
+// A path that goes on over a segment of length t: whether it turns in the air before its end, and where. T takes
+// what getting there, or through, is worth
+bool airTurns(vec3 o, vec3 d, float t, vec4 u, inout vec3 T, out float dist) {
+	vec3 sigmaS = F.VolScatter.rgb, sigmaT = sigmaS + F.VolAbsorb.rgb;
+	float seg = min(t, airReach()), depthSeg = airDepth(o, d, seg);
+	int ch = min(int(u.x * 3.0), 2);
+	float depth = sigmaT[ch] > 1e-8 ? -log(max(1.0 - u.y, 1e-7)) / sigmaT[ch] : 1e30;
+	dist = 1e30;
+	if (depth < depthSeg) {
+		dist = min(airDistance(o, d, depth), seg * 0.9999);   // inside the segment (rounding near the end of the air)
+		vec3 tr = exp(-sigmaT * depth);
+		T *= sigmaS * tr / max((sigmaT.r * tr.r + sigmaT.g * tr.g + sigmaT.b * tr.b) / 3.0, 1e-8);
+		return true;
+	}
+	vec3 trSeg = exp(-sigmaT * depthSeg);
+	T *= trSeg / max((trSeg.r + trSeg.g + trSeg.b) / 3.0, 1e-8);
+	return false;
+}
+// The same for the split passes, that know nothing but surfaces. False: the path is for the loop (rt/split_path.rgen),
+// that decides the same again (the numbers are the same) and goes on from there
+bool airCrossed(vec3 o, vec3 d, float t, inout vec3 T) {
+	float dist;
+	return max3(F.VolEmission.rgb) <= 0.0 && !airTurns(o, d, t, rnd4(), T, dist);
+}
+
 // ---- Light scattered toward the path at p (one punctual light, its shadow and the phase) ----
 #ifndef NO_TRACE
 vec3 mediumLight(vec3 p, vec3 d, float g) {
@@ -126,5 +151,31 @@ vec3 mediumLight(vec3 p, vec3 d, float g) {
 	// (a light without shadows lights the air through what is around it too, as it does the surfaces)
 	vec3 vis = L[chosen].Cone.w > 0.5 ? vec3(1.0) : visibility(p, ld, ld, ldist);
 	return Li * vis * (hgPhase(dot(d, ld), g) * sum / chosenW * float(count) / float(m));
+}
+
+// What the air scatters toward o along a segment that keeps going (its surface is seen through the air): one point
+// of it, a light and the sky. seg, depthSeg, trSeg: length of the segment inside the air, density, transmittance
+vec3 airScatter(vec3 o, vec3 d, float seg, float depthSeg, vec3 trSeg, vec4 u) {
+	float g = F.VolScatter.w;
+	vec3 sigmaS = F.VolScatter.rgb, sigmaT = sigmaS + F.VolAbsorb.rgb;
+	float depth = airSampleDepth(sigmaT[min(int(u.x * 3.0), 2)], depthSeg, u.y);
+	vec3 p = o + d * min(airDistance(o, d, depth), seg);   // (rounding near the end of the air: the end)
+	vec3 tr = exp(-sigmaT * depth);
+	vec3 pdf = airDepthPdf(sigmaT, tr, trSeg, depthSeg);
+	vec3 w = sigmaS * tr / max((pdf.r + pdf.g + pdf.b) / 3.0, 1e-8);   // (the density cancels)
+	vec3 sd = hgSample(d, g, u.zw);
+	vec3 sky = envSky(sd, 0.0) * F.EnvDist.w * visibility(p, sd, sd, 1e6);   // (phase over its own pdf: 1)
+	return w * (mediumLight(p, d, g) + sky);
+}
+
+// All of the air of a segment of length t: what it adds; T is what gets through it
+vec3 airSegment(vec3 o, vec3 d, float t, inout vec3 T) {
+	vec3 sigmaS = F.VolScatter.rgb, sigmaT = sigmaS + F.VolAbsorb.rgb;
+	float seg = min(t, airReach()), depthSeg = airDepth(o, d, seg);
+	if (depthSeg <= 0.0) return vec3(0.0);
+	vec3 trSeg = exp(-sigmaT * depthSeg), glow = T * mediumGlow(F.VolEmission.rgb, sigmaT, depthSeg);
+	if (max3(sigmaS) > 0.0) glow += clampLuma(safe(T * airScatter(o, d, seg, depthSeg, trSeg, rnd4())), F.Params.x);
+	T *= trSeg;
+	return glow;
 }
 #endif

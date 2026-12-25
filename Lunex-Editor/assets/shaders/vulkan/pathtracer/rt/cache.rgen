@@ -26,6 +26,18 @@ void main() {
 	bool scattered = false, suppress = false, focused = false;
 	for (int seg = 0; seg < 8 && n < MAXV + 1; seg++) {
 		trace(o, d, kind | (uint(seg) << 8), cone, spread, seg == 0, false);
+		if (n > 0 && airOn()) {
+			// The air on the way to the next surface. Where it takes the path, one light and the sky are the end of it
+			float t = payload.t < 0.0 ? 1e6 : payload.t, dist;
+			vec3 T = vec3(1.0), add = mediumGlow(F.VolEmission.rgb, F.VolScatter.rgb + F.VolAbsorb.rgb, airDepth(o, d, min(t, airReach())));
+			bool turns = airTurns(o, d, t, rnd4(), T, dist);
+			if (turns) {
+				vec3 p = o + d * dist, sd = hgSample(d, F.VolScatter.w, rnd4().xy);
+				add += T * (mediumLight(p, d, F.VolScatter.w) + envSky(sd, 0.0) * F.EnvDist.w * visibility(p, sd, sd, 1e6));
+			}
+			for (int i = 0; i < n; i++) { light[i] += clampLuma(safe(weight[i] * add), 32.0 * F.Adapt2.y); weight[i] *= T; }
+			if (turns) break;
+		}
 		if (payload.t < 0.0) {
 			if (!suppress) {
 				vec3 c = envSky(d, 0.0) * F.EnvDist.w;

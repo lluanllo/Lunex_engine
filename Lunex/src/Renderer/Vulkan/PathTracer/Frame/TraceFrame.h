@@ -74,6 +74,7 @@ namespace Lunex::PathTrace {
 		bool Accumulate = false, Done = false;    // Done: the still image is converged, nothing is traced
 		bool UseCache = false, Through = false, Direct = false, Reuse = false;
 		bool Split = false, Shade = false, PerSample = false, Adaptive = false, Seconds = false, Chain = false, One = false, Packed = false;
+		bool Air = false;                         // the air up to the visible surfaces, in a pass of its own (split paths of real time)
 		bool LensTrace = false;
 		uint32_t Spp = 1, MostMore = 0, Waves = 0;
 		// ---- Sizes of the split paths ----

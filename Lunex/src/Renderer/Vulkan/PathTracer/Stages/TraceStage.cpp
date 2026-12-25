@@ -107,6 +107,11 @@ namespace Lunex::PathTrace::Stages {
 			ShaderBarrier(cmd, rt, rt);
 			a.Trace(cmd, a.RaygenDirect, p.W, p.H, 1);
 		}
+		// Last: it dims what the passes above left at the visible surfaces
+		if (p.Air) {
+			ShaderBarrier(cmd, rt, rt);
+			a.Trace(cmd, a.RaygenAir, p.W, p.H, 1);
+		}
 		if (p.Accumulate) fc.View.Accumulated += p.Spp;
 		if (BakeMicromap(cmd, a, r.Pipelines.Layout, fc.Sets, scene.Bake, r.Structures)) fc.Stats.Micromaps++;
 		if (p.Caustics) CopySeen(fc, scene);

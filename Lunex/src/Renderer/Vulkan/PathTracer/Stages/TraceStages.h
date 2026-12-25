@@ -17,7 +17,7 @@
  *   UploadFrame         CPU data to video memory
  *   (PrepareMicromapBake)
  *   WriteDescriptors    set 0 of the slot, images to general layout
- *   TracePaths          photons, radiance cache, paths (split or in one pass), reservoirs, direct light, micromap
+ *   TracePaths          photons, radiance cache, paths (split or in one pass), reservoirs, direct light, air, micromap
  *   CopyFeedback        counters and lists read by a later frame
  *   FilterImage         denoiser (the Lunex filter, or DLSS ray reconstruction), composition, resolve to the output size
  *   TraversalProbes     traversal alone (with TraversalProbe)

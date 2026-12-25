@@ -1,0 +1,53 @@
+// Ray generation, split tracer:
+// The air of the world (World Volume) between the camera and the visible surface, or the sky: a pass of its own,
+// once per pixel and frame whatever the samples of its paths (they cross the air from there on, not this part).
+// The transmittance has a closed form; what the air scatters toward the camera is estimated at one point
+// (airSegment: the same estimator as the first segment of the general path)
+// Compiled with: PT_TRACE, REORDER (with reordering), PT_COUNT (ray counters)
+
+#include "../lib/transport.glsl"
+
+// The same light with another albedo to divide by. The dimming goes to the albedo, as the tint of the glass in
+// front does: the filter works on clean light. (Under its smallest value, to the light)
+void dim(int lightImage, int sunImage, int albedoImage, ivec2 px, vec3 T) {
+	vec4 albedo = imageLoad(uImg[albedoImage], px);
+	vec3 dimmed = max(albedo.rgb * T, vec3(0.02)), k = guideAlbedo(albedo.rgb) * T / guideAlbedo(dimmed);
+	imageStore(uImg[albedoImage], px, vec4(dimmed, max(albedo.a, 0.0)));
+	vec4 light = imageLoad(uImg[lightImage], px);
+	imageStore(uImg[lightImage], px, vec4(light.rgb * k, light.a));
+	if (sunImage >= 0) {
+		vec4 sun = imageLoad(uImg[sunImage], px);
+		imageStore(uImg[sunImage], px, vec4(sun.rgb * k, sun.a));
+	}
+}
+
+void main() {
+	ivec2 px = ivec2(gl_LaunchIDEXT.xy);
+	vec3 o, d;
+	cameraRay(vec2(px) + 0.5 + F.Jitter.xy, vec4(0.5), o, d);
+	vec4 guide = imageLoad(uImg[IMG_GUIDE0 + (F.Counts.w & 1)], px);
+	bool surface = guide.w > 0.0;
+	float t = 1e6;
+	if (surface) {
+		// (the guide is the distance from the camera; the ray starts on the near plane)
+		vec3 eye = o - F.CamPos.xyz;
+		float b = dot(eye, d);
+		t = sqrt(max(b * b - dot(eye, eye) + guide.z * guide.z, 0.0)) - b;
+		// Behind clean glass or in a mirror the paths took the air from there on into account: up to the glass, that they left here
+		float through = imageLoad(uImg[IMG_DALB], px).a;
+		if (through < 0.0) t = -through;
+	}
+	gPx = uvec2(px);
+	gPixelSeed = hashU(uint(px.x) + uint(px.y) * 65537u + 0x5D588B65u);
+	gIndex = uint(F.Accum.x) / uint(max(F.Quality.y, 1));   // (one per frame: with a stride the sequence is not one)
+	gDim = 0u;
+	vec3 T = vec3(1.0), glow = airSegment(o, d, t, T);
+	vec4 e = imageLoad(uImg[IMG_EMIT], px);
+	vec3 through = e.rgb * T;
+	// (alpha: how much of it is emitted, for the bloom)
+	float most = max3(e.rgb);
+	imageStore(uImg[IMG_EMIT], px, vec4(through + glow, e.a * (most > 0.0 ? max3(through) / most : max3(T))));
+	if (!surface) return;
+	dim(IMG_DIFF, IMG_SUN, IMG_DALB, px, T);
+	dim(IMG_SPEC, -1, IMG_SALB, px, T);
+}
