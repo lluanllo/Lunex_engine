@@ -21,12 +21,13 @@ Checked against commit `aea176a` (2026-12-22). Read from the source; most steps 
 Run the editor from `Lunex-Editor/` (see [Build and test](BUILD_AND_TEST.md)). A project file on the command line skips the launcher.
 
 1. **Project.** The launcher opens at start. Create section: name, location, "Create Project" (only "Blank 3D"; "2D / Templates" says coming soon). Later: File > New Project, File > Open Project... (the project file). The folder layout is in the [Asset pipeline](ASSET_PIPELINE.md).
-2. **Scene.** A new project opens its start scene, "SampleScene" (point light, main camera, cube). File > New Scene (Ctrl+N), File > Save Scene (Ctrl+S). Save Scene As... is in the menu only: add the ".lunex" extension yourself. **Start scene:** Settings > Project, or right-click on a scene in the Content Browser > "Set as start scene". A build profile can override it ("Start scene" in Build Profiles).
+2. **Scene.** A new project opens its start scene, "SampleScene" (point light, main camera, cube). File > New Scene (Ctrl+N), File > Save Scene (Ctrl+S). Save Scene As... is Ctrl+Alt+S. A new scene has a camera and a sun. **Start scene:** Settings > Project, or right-click on a scene in the Content Browser > "Set as start scene". A build profile can override it ("Start scene" in Build Profiles).
 3. **Entities.** Copy, cut and paste (Ctrl+C, X, V with the viewport or the hierarchy focused, or the Edit menu) take the children along, keep world positions and work between scenes of a project. Add with "+ Create" in Scene Hierarchy, right-click on empty hierarchy space, or Shift+A over the viewport (Empty, Group, Mesh, Light, Camera, 3D Text, 2D, Effects, Physics, Audio, UI). Add components with "+  Add" at the top of Properties (it has a search box).
 4. **Hierarchy and prefabs.** The search lists every entity whose name contains the text, with its parent at the right. Selecting an entity elsewhere opens its parents and scrolls to its row. Drag a row onto another to parent it; onto its own parent or onto empty space to unparent. Right-click a row > "Create Prefab" writes a `.luprefab` to the project's "Prefabs" folder. Place it by dropping it on the viewport or on empty hierarchy space. Parenting has limits: [Known limitations](KNOWN_LIMITATIONS.md).
-5. **Material.** Content Browser, right-click on empty space > Material. Drag the `.lumat` onto the Material section of a mesh entity, or press "+ New" there. "Nodes" (or double-click the file) opens the Node Editor; Ctrl+S with it focused saves. Surface values edited in Properties save when you let go.
+5. **Finding assets.** The search of the Content Browser looks in the open folder and everything below it; right-click a result > "Go to its folder".
+   **Material.** Content Browser, right-click on empty space > Material. Drag the `.lumat` onto the Material section of a mesh entity, or press "+ New" there. "Nodes" (or double-click the file) opens the Node Editor; Ctrl+S with it focused saves. Surface values edited in Properties save when you let go.
 6. **Model.** Drop the file from the system onto the Content Browser (it is copied). Double-click it to import (dialog with "Add to the scene"), or drag it onto the viewport to import and place. See [Asset pipeline](ASSET_PIPELINE.md).
-7. **Animation.** Add the Animator component. "New Graph" or "Graph From Clips" makes an animation graph. To pose: select the model, Mode menu > Pose Mode (Ctrl+Tab with the mouse on the viewport), move bones with G, R, S and press I to key. Keys and curves: Preferences > Animation Editor, or double-click a `.luanim`; model clips need "Convert to Action" to be edited. Actions are written as you edit them. Rigging: components Armature ("Edit Armature" mode), Skin Weights ("Weight Paint" mode) and Rig.
+7. **Animation.** Add the Animator component. "New Graph" or "Graph From Clips" makes an animation graph. To pose: select the model, Mode menu > Pose Mode (Ctrl+Tab with the mouse on the viewport), move bones with G, R, S and press I to key. Keys and curves: View > Animation Editor, or double-click a `.luanim`; model clips need "Convert to Action" to be edited. Actions are written as you edit them. Rigging: components Armature ("Edit Armature" mode), Skin Weights ("Weight Paint" mode) and Rig.
 8. **Script and blueprint.** Content Browser > Script creates the `.cpp`; double-click opens it in the system's code editor. Add the Script component, then press "+ Add Script" and choose one of the project's scripts, or drop the `.cpp` on that button. The inspector shows the status, a "Compile" button and the variables. Blueprint: Content Browser > Blueprint, add the Blueprint component, drop the `.lublueprint` on it. API: [API reference](API_REFERENCE.md).
 9. **Geometry nodes.** Add the Geometry Nodes component, press "New Geometry Nodes", or drop a `.lugeo` on it.
 10. **Game interface.** "+ Create" > UI (elements, or ready-made Main Menu, HUD...). View > UI Editor to lay them out; "Try it" previews.
@@ -47,7 +48,7 @@ Run the editor from `Lunex-Editor/` (see [Build and test](BUILD_AND_TEST.md)). A
 | Timeline | shown at start; View > Timeline | playback bar |
 | Node Editor, Blueprint, Geometry Nodes, Animation Graph, Behavior Tree, Audio, Music | double-click the asset (or create it) | asset editors; `*` in the title means unsaved |
 | Sequencer | the asset, or View > Sequencer (cinematics) | cinematics |
-| Animation Editor | a `.luanim`, or Preferences > Animation Editor | keys, curves, NLA strips |
+| Animation Editor | a `.luanim`, or View > Animation Editor | keys, curves, NLA strips |
 | UI Editor | View > UI Editor | interface layout, variables, translations |
 | World Nodes | Settings > World | sky and environment graph |
 | History | Edit > History | undo list; click an entry to jump |
@@ -56,7 +57,7 @@ Run the editor from `Lunex-Editor/` (see [Build and test](BUILD_AND_TEST.md)). A
 | Audio (tabs Mixer, Events, ..., Wwise) | View > Audio | sound |
 | Input Settings, Outline Preferences, Job System Monitor | Preferences menu (Input Settings also Ctrl+K) | editor options |
 
-**Menu entries that do nothing:** View > Scene Hierarchy, Properties, Content Browser, Console (disabled labels); Preferences > Editor Settings (disabled); Help > Documentation and About; the "Ctrl+Alt+S" shown for Save Scene As is not bound.
+View lists every panel: the ones that are always there come to the front, the others open and close. Asset editors open as a tab next to the viewport the first time; `Lunex-Editor/imgui.ini` keeps where they are put.
 
 ## Shortcuts
 
@@ -64,7 +65,7 @@ Scoped keys work only while their place is active (mouse over the viewport or no
 
 | Scope | Keys |
 |---|---|
-| Global: files | Ctrl+N / O / S scene (new, open, save); Ctrl+Shift+N / O / S project; Ctrl+Shift+B build profiles |
+| Global: files | Ctrl+N / O / S scene (new, open, save), Ctrl+Alt+S save as; Ctrl+Shift+N / O / S project; Ctrl+Shift+B build profiles |
 | Global: play | Ctrl+P play or stop; Ctrl+Shift+P pause; F10 step |
 | Global: edit | Ctrl+C / X / V copy, cut, paste entities (viewport or hierarchy, Object mode); Ctrl+Z undo; Ctrl+Y or Ctrl+Shift+Z redo; Ctrl+D duplicate in place; Ctrl+A select all; Delete; F2 rename; Escape clear selection. Those on entities act only from the viewport or the hierarchy |
 | Global: view | 1 to 4 gizmo none, move, rotate, scale (fixed); F1 stats; F3 colliders; F4 navmesh; grave accent console; Ctrl+K input settings |
@@ -76,7 +77,7 @@ Scoped keys work only while their place is active (mouse over the viewport or no
 | Sculpt, Weight Paint | [ and ] brush radius (Shift: strength) |
 | Edit Armature | Ctrl+R roll; Shift+N recalculate roll |
 | Hierarchy focused | Ctrl+G group; Alt+G ungroup |
-| Content Browser focused | Ctrl+C / X / V files; Alt+Left, Right, Up navigate |
+| Content Browser focused | Ctrl+C / X / V files; Ctrl+D duplicate; F2 rename; Delete; Alt+Left, Right, Up navigate |
 | Node editors | Shift+A add; G move; X delete (Ctrl+X dissolve); Shift+D duplicate; Ctrl+C / V; F link; Ctrl+G group, Ctrl+Alt+G ungroup, Tab enter, Ctrl+Tab leave; Home frame all |
 | Asset editors | Ctrl+S saves the asset (material, blueprint, geometry nodes, anim graph, behavior tree, audio, sequence). Music saves itself |
 | Sequencer, Animation Editor | Space play; arrows step; I insert key; X delete; Shift+D duplicate. Full list in `Lunex-Editor/src/Editor/Input/PanelShortcuts.cpp` |

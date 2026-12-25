@@ -1,5 +1,6 @@
 #include "stpch.h"
 #include "BlueprintEditorPanel.h"
+#include "UI/UILayout.h"
 #include "Panels/ContentBrowser/ContentBrowserPayload.h"
 #include "../Editor/Undo/UndoDocuments.h"
 
@@ -162,15 +163,8 @@ namespace Lunex {
 		UndoDocuments::TrackGraph(m_Asset->Name, m_Asset->Graph, [this] { m_Dirty = true; });
 
 		const std::string title = "Blueprint - " + m_Asset->Name + (m_Dirty ? " *" : "") + "###BlueprintEditor";
-		const ImGuiViewport* vp = ImGui::GetMainViewport();
-		ImGui::SetNextWindowSize(ImVec2(vp->WorkSize.x * 0.8f, vp->WorkSize.y * 0.75f), ImGuiCond_FirstUseEver);
-		ImGui::SetNextWindowPos(ImVec2(vp->WorkPos.x + vp->WorkSize.x * 0.1f, vp->WorkPos.y + vp->WorkSize.y * 0.12f), ImGuiCond_FirstUseEver);
-		if (m_Focus > 0) { ImGui::SetNextWindowFocus(); m_Focus--; }
-
-		ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(0, 0));
 		bool open = true;
-		const bool visible = ImGui::Begin(title.c_str(), &open, ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse | ImGuiWindowFlags_NoCollapse);
-		ImGui::PopStyleVar();
+		const bool visible = UI::BeginGraphWindow(title.c_str(), open, m_Focus);
 		if (visible) {
 			Shortcuts::ActivateIfFocused(ShortcutScope::BlueprintEditor);
 			if (Shortcuts::Pressed("BlueprintEditor.Save")) Save();

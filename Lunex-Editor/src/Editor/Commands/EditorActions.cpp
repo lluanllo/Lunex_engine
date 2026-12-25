@@ -62,6 +62,7 @@ namespace Lunex::EditorActions {
 			Add("Editor.OpenProject", "Open project", { { Key::O, Ctrl | Shift } }, [t] { t.Projects.RequestOpenWithDialog(); });
 			Add("Editor.SaveProject", "Save project", { { Key::S, Ctrl | Shift } }, [t] { t.Projects.Save(); });
 			Add("Editor.SaveScene", "Save current scene", { { Key::S, Ctrl } }, [t] { t.Scenes.Save(); });
+			Add("Editor.SaveSceneAs", "Save the scene to another file", { { Key::S, Ctrl | Alt } }, [t] { t.Scenes.SaveAs(); });
 			Add("Editor.OpenScene", "Open scene", { { Key::O, Ctrl } }, [t] { t.Scenes.RequestOpenWithDialog(); });
 			Add("Editor.NewScene", "Create new scene", { { Key::N, Ctrl } }, [t] { t.Scenes.RequestNew(); });
 			Add("Editor.PlayScene", "Play/Stop scene", { { Key::P, Ctrl } }, [t] { t.Scenes.TogglePlay(); });

@@ -58,7 +58,8 @@ namespace Lunex {
 		m_Orientation = gizmoSettings.GetOrientation();
 
 		ScopedStyle viewportPadding(ImGuiStyleVar_WindowPadding, ImVec2(0, 0));
-		if (BeginPanel("Viewport")) {
+		m_Visible = BeginPanel("Viewport");
+		if (m_Visible) {
 			UpdateBounds();
 			m_ViewportFocused = ImGui::IsWindowFocused();
 			m_ViewportHovered = ImGui::IsWindowHovered();
@@ -124,10 +125,15 @@ namespace Lunex {
 
 			if (editing) HandleContextMenu(modalThisFrame);
 		}
+		else {
+			// Behind another tab: nothing of it answers to the mouse
+			m_ViewportFocused = m_ViewportHovered = false;
+			Application::Get().GetImGuiLayer()->BlockEvents(true);
+		}
 		EndPanel();
 
 		// The floating toolbar goes on top of the viewport
-		toolbarPanel.OnImGuiRender(sceneState, toolbarEnabled, m_ViewportBounds[0], m_ViewportSize);
+		if (m_Visible) toolbarPanel.OnImGuiRender(sceneState, toolbarEnabled, m_ViewportBounds[0], m_ViewportSize);
 	}
 
 	void ViewportPanel::UpdateBounds() {

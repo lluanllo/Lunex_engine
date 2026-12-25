@@ -36,7 +36,17 @@ El mismo 24-12-2026 se arregló lo que el juego había destapado. Los apartados 
 
 **Un fallo que no estaba en la lista y salió al probar:** el juego exportado nunca cerraba el fotograma del perfilador, así que `profiler` no daba nada y las secciones de cada fotograma se quedaban en memoria (Código: es poco por fotograma; en 60 s no se distingue del ruido al medir). Arreglado en `Lunex-Runtime/src/RuntimeLayer.cpp`.
 
-**Siguen pendientes de esas dos fases:** A4 a A7, C10 y C11.
+**Después, el 25-12-2026,** con una auditoría de TOLLWORKS hecha desde el editor:
+
+| Tarea | Qué hay ahora | Prueba |
+|---|---|---|
+| A4 | La configuración Debug vuelve a compilar (llevaba tiempo sin hacerlo) y sus asserts saltan | Karnstadt abierto, simulado y parado en Debug, en las dos API, sin ninguno |
+| A5 | Pregunta por los cambios sin guardar, autoguardado con recuperación, papelera | Pruebas de clics del editor y suite EditorSafety |
+| A6 | `check_saving` en la consola del editor: cada valor de cada componente, y cada entidad de la escena, ida y vuelta | 458 valores y 2896 entidades: no se pierde nada |
+| F, en parte | Atajos desde cualquier panel (Ctrl+S o Supr no hacían nada fuera del visor), copiar y pegar entidades, escena inicial, búsqueda en subcarpetas y en toda la jerarquía, consola con filtros, línea de tiempo que vuelve, menús sin entradas muertas | Pruebas de clics |
+| Rendimiento del editor y del juego | Buscar una entidad por su ID ya no recorre la escena entera; se hacía para el padre de cada objeto dibujado | Bench25, 3 rondas intercaladas: CPU del render de 6,9 a 4,7 ms por fotograma |
+
+**Siguen pendientes de esas dos fases:** A7, C10 y C11.
 
 ---
 
