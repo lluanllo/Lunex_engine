@@ -41,14 +41,15 @@ namespace Lunex::VulkanScene::Passes {
 	void ScreenSpaceGI(PassContext& pc, const glm::mat4& viewProj, bool tracedLight);
 	// 2b. Screen-space reflections of the opaque scene, added onto the HDR image
 	void ScreenSpaceReflections(PassContext& pc, bool pathTrace);
-	// 2c. World volume (fog of the World Output's Volume input) laid over the opaque HDR image
-	void Volume(PassContext& pc, bool pathTrace, bool localVolumes);
+	// 2c. World volume (fog of the World Output's Volume input, Volumes/FroxelFog) and local volumes laid over the
+	// opaque HDR image
+	void Volume(PassContext& pc, const glm::mat4& prevViewProj, bool pathTrace, bool localVolumes);
 	// 3. Transparent HDR pass: sorted glass / blended graph materials over the refraction copy, 2D scene batches
 	// Glass, then the scene's 2D batches through `viewProjection`
 	void Transparent(PassContext& pc, const std::vector<DrawItem>& transparent, const Packed2D& batches, const glm::mat4& viewProjection);
 	// 3'. Temporal anti-aliasing (`active`: raster view with TAA chosen; else the history is dropped)
 	void TemporalAA(PassContext& pc, const glm::mat4& viewProj, const glm::mat4& prevViewProj, bool active);
-	// 3''. DLSS (when `res` asks for it): the scene's jittered HDR image to the view's resolution,
+	// 3''. Upscaling (when `res` asks for it: DLSS or the engine's own): the scene's jittered HDR image to the view's resolution,
 	// with the depth, entities and velocity rebuilt at that size; from here on the targets are
 	// the view's size (ViewTargets::SwapToOutput). `clipJitter`: the meshes' offset this frame
 	void Upscale(PassContext& pc, const glm::mat4& viewProj, const glm::mat4& prevViewProj, const RenderResolution& res, const glm::vec2& clipJitter);

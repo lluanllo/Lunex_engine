@@ -6,6 +6,7 @@
 #include "../lib/shading.glsl"
 #include "../lib/mesh_outputs.glsl"
 
+#define LNX_TEXTURE(s, uv) texture(s, uv, F.Jitter.z)
 #define LNX_UV vUV
 #define LNX_UV1 vUV1
 #define LNX_COLOR vColor

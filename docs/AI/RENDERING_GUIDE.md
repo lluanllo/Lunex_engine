@@ -55,13 +55,26 @@ Gather (`GatherLights`, `DrawGatherer::GatherMeshes` / `GatherMeshParticles`, `G
 | 3 | `GBuffer` | `DeferredPasses.cpp` |
 | 4 | `AmbientOcclusion` | `ScreenSpacePasses.cpp` |
 | 5 | `Lighting` (+ sky) | `DeferredPasses.cpp` |
-| 6 | `ScreenSpaceGI` (skipped when probes light the view), `ScreenSpaceReflections`, `Volume` | `ScreenSpacePasses.cpp` |
+| 6 | `ScreenSpaceGI` (skipped when probes light the view), `ScreenSpaceReflections`, then `Volume` (below) | `ScreenSpacePasses.cpp`, `VolumePass.cpp` |
 | 7 | `Transparent` (glass, blended, scene 2D) | `TransparentPass.cpp` |
-| 8 | `TemporalAA`, `Upscale` (DLSS) | `TemporalAAPass.cpp`, `UpscalePass.cpp` |
+| 8 | `TemporalAA`, `Upscale` (DLSS or the engine's own) | `TemporalAAPass.cpp`, `UpscalePass.cpp` |
 | 9 | `GodRays`, `DepthOfField`, `MotionBlur`, `Bloom` (+ flare) | `GodRaysPass.cpp`, `LensPasses.cpp`, `MotionBlurPass.cpp` |
 | 10 | `SelectionMask`, `Composite` (tone map, FXAA, wireframe, weight paint, grid, overlay 2D, outline) | `CompositePass.cpp` |
 
 After `Upscale`, the view targets are at output size (`ViewTargets::SwapToOutput`).
+
+**Upscaling.** `ChooseRenderResolution` (`Frame/RenderResolution.cpp`) decides the size the scene is drawn at and who rebuilds the view's: `Upscaler::Dlss`, or `Upscaler::Temporal` (`post/upscale_temporal.frag`), which needs nothing of the card and also stands in for DLSS where it cannot run. `DlssQuality` is the mode of both. The temporal one adds up, along the motion, what each jittered frame saw of a pixel; its history (`ViewTargets::Upscale.History`) holds colors in 0..1 and, in alpha, how many samples they are worth and for how many frames the pixel has been still: only a pixel still for a while keeps colors that this frame does not show (bars thinner than a drawn pixel), so what a character uncovers leaves no trail. Transparent surfaces write no motion: they take that of what is behind them.
+
+Textures are read with a bias of `log2(drawn width / view width)` (`F.Jitter.z`), for both upscalers: without it they would be as blurred as the small image. Use it in a new surface shader: `texture(t, uv, F.Jitter.z)`, or `LNX_TEXTURE(s, uv)` in the code of a material node.
+
+**Volume pass.** The World Volume is computed in a grid fitted to the view (`Volumes/FroxelFog`, `raster/lib/fog_grid.glsl`): columns of 8 pixels (wider above 1080 rows, never more than 135 rows) and slices that end at `distance * (i / slices)^2` along the ray. Four compute steps, `raster/volume/fog_*.comp`:
+
+1. `fog_reach`: distance of the farthest surface of each column. Nothing is computed behind it, no light is taken from there, and the pixels read no column that ends in front of their slice (light would leak through walls).
+2. `fog_light`: light toward the viewer per unit of scattering at a point of the cell that changes every frame (a cell and its six neighbours, which step 3 averages, take different sevenths of it). Lights near a cell are taken at a point of their own, by their 1 / distance^2 (`LightAt`, `raster/lib/air_light.glsl`): a phase or a shadow must be read at that same point.
+3. `fog_history`: average with the last frame, reprojected and kept within what the cells around show now. The history point is the middle of the cell **in slices**, not in distance: otherwise it creeps along the view. Only views below `kPreviewFirstView` keep a history.
+4. `fog_integrate`: light and transmittance from the viewer to the end of each slice, written over the samples of step 2.
+
+`scene/volume.frag` lays it over the HDR image at full resolution (`ApplyFog`). The local volumes are **not** in the grid (their smoke is finer than its cells): with one in the scene, the pass marches them at half resolution as before and reads the grid for the fog in front, between and behind them. The compute steps read set 0, so its bindings 0, 1, 4, 5, 7, 8, 10, 18 and 19 are visible to compute; libraries shared with compute use `PIXEL_POS`, not `gl_FragCoord`.
 
 ### Path traced view
 
@@ -120,6 +133,7 @@ The light of a lamp on its way to a surface or to a point of the air is not dimm
 | Depth of field | no | Done | Done |
 | FXAA / TAA | no / no | Done / Done | FXAA; own temporal filter (`FilterTaa`) |
 | DLSS | no | super resolution (optional SDK) | ray reconstruction (`Denoiser`) |
+| Lunex upscaler (any card) | no | Done (`AntiAliasing` = 4, or 3 where DLSS cannot run) | no: `RenderScale` with its own filter |
 | DLSS frame generation | no | Done, compiled games only (optional SDK) | Done, same |
 | Skinning | Done | Done | Done (compute) |
 | Wireframe, selection outline, grid | Done (editor) | Done | Done (post passes) |
@@ -235,10 +249,11 @@ Rules:
 | Factor | What it multiplies |
 |---|---|
 | `ShadowResolution`, `ShadowDistance` | shadow maps and the reach of the sun's (`Quality::Shadows`, both APIs) |
-| `VolumeSteps` | steps of the raster fog (32, Vulkan) |
+| `VolumeSteps` | slices of the raster fog grid (`FroxelFog::kSlices` = 64, Vulkan); the smoke of local volumes does not change |
 | `LightProbes` | `ProbeRays` and `ProbeBudget` (Vulkan) |
 | `EffectSamples` | `SSRMaxSteps`, `SSGIRays`, `MotionBlurSamples`, `GodRaysSamples` (both APIs) |
-| `TracedResolution` | `RenderScale` and `MovingScale` of the path tracer. With ray reconstruction, `Quality::DlssMode` picks a mode of less resolution than `DlssQuality` when the factor asks for it, never one of more |
+| `TracedResolution` | `RenderScale` and `MovingScale` of the path tracer. With ray reconstruction, `Quality::UpscaleMode` picks a mode of less resolution than `DlssQuality` when the factor asks for it, never one of more |
+| `RasterResolution` | the mode of the raster upscaler (`AntiAliasing` 3 or 4), chosen the same way. Without an upscaler it does nothing |
 
 - Editor: Settings > Render > Quality. Game: `settings.SetText("Quality.Level", "Low")` or the `options` service (saved for the player). Build profile: override `Quality.Level = Low`. Benchmark scripts: `Post: {QualityLevel: 0}` or a factor by name.
 - A new cost knob takes a factor where it is read (`Quality::Scaled`), never by writing the authored value.

@@ -58,13 +58,14 @@ namespace Lunex::VulkanScene {
 		VkPipeline BloomDownPipe = VK_NULL_HANDLE, BloomUpPipe = VK_NULL_HANDLE, CompositePipe = VK_NULL_HANDLE;
 		VkPipeline ToneMapPipe = VK_NULL_HANDLE, FxaaPipe = VK_NULL_HANDLE, TemporalPipe = VK_NULL_HANDLE;   // anti-aliasing
 		VkPipeline UpscaleMotionPipe = VK_NULL_HANDLE, UpscaleAttributesPipe = VK_NULL_HANDLE;              // upscaler inputs / outputs
+		VkPipeline UpscaleTemporalPipe = VK_NULL_HANDLE;                                                   // the engine's own upscaler
 		VkPipeline SSRPipe = VK_NULL_HANDLE, SSRResolvePipe = VK_NULL_HANDLE;   // march, then in place of the ambient reflection
 		VkPipeline AddFilteredPipe = VK_NULL_HANDLE;   // 3x3 filtered add of a lower-resolution effect (light shafts) onto the HDR image
 		VkPipeline SSGIPipe = VK_NULL_HANDLE, SSGIApplyPipe = VK_NULL_HANDLE, FlarePipe = VK_NULL_HANDLE;
 		VkPipeline DofPipe = VK_NULL_HANDLE, MotionBlurPipe = VK_NULL_HANDLE, GodRaysPipe = VK_NULL_HANDLE;
 		VkPipeline PresentPipe = VK_NULL_HANDLE;   // path traced image to the attachments
 		VkPipeline OcclusionPipe = VK_NULL_HANDLE; // ambient occlusion of the G-buffer (estimate and blur)
-		VkPipeline VolumePipe = VK_NULL_HANDLE, VolumeApplyPipe = VK_NULL_HANDLE;   // world volume: march / blur, laid over the HDR image
+		VkPipeline VolumePipe = VK_NULL_HANDLE, VolumeApplyPipe = VK_NULL_HANDLE;   // local volumes: march / blur; with the fog, laid over the HDR image
 
 		bool WideLines = false;
 

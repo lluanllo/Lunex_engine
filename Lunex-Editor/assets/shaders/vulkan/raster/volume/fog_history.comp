@@ -1,0 +1,46 @@
+// Compute:
+// Averages the light of the fog grid over the frames: each cell looks where its air was in the last frame's grid.
+// What it finds is kept within what the cells around it show now, so the light of a shot, a door that opens or the
+// shadow of someone who walks through a beam do not linger
+
+#include "fog_common.glsl"
+layout(local_size_x = 4, local_size_y = 4, local_size_z = 4) in;
+
+const float kNew = 0.25;   // weight of this frame. Less is smoother but lags: the light a fog sends to the viewer turns with the camera
+
+void main() {
+	ivec3 cell = ivec3(gl_GlobalInvocationID);
+	if (any(greaterThanEqual(cell, PP.Grid.xyz))) return;
+	vec4 center = imageLoad(uLight, cell);
+	if (center.a < 0.5) { imageStore(uHistoryOut, cell, vec4(0.0)); return; }
+	vec4 sum = center;
+	vec3 lo = center.rgb, hi = center.rgb;
+	const ivec3 around[6] = ivec3[](ivec3(1, 0, 0), ivec3(-1, 0, 0), ivec3(0, 1, 0), ivec3(0, -1, 0), ivec3(0, 0, 1), ivec3(0, 0, -1));
+	for (int i = 0; i < 6; i++) {
+		ivec3 q = cell + around[i];
+		if (any(lessThan(q, ivec3(0))) || any(greaterThanEqual(q, PP.Grid.xyz))) continue;
+		vec4 l = imageLoad(uLight, q);
+		if (l.a < 0.5) continue;
+		sum += l;
+		lo = min(lo, l.rgb); hi = max(hi, l.rgb);
+	}
+	vec3 now = sum.rgb / sum.a;
+	vec3 light = now;
+	if (PP.Info.z != 0) {
+		vec2 uv = FogColumnUV(vec2(cell.xy) + 0.5);
+		vec3 start = WorldAt(uv, 0.0);
+		// (the middle of the cell in the grid, not in distance: with a still camera it must fall on the texel itself,
+		// or the history creeps along the view a bit every frame)
+		vec3 p = start + normalize(WorldAt(uv, 1.0) - start) * FogSliceStart(float(cell.z) + 0.5);
+		vec4 clip = F.PrevViewProj * vec4(p, 1.0);
+		vec2 q = clip.xy / clip.w * 0.5 + 0.5;
+		vec4 near = PP.PrevInvViewProj * vec4(q * 2.0 - 1.0, FOG_GL_DEPTH ? -1.0 : 0.0, 1.0);
+		float slice = FogSliceOf(length(p - near.xyz / near.w));
+		vec3 uvw = vec3(q * F.Viewport.xy / (float(PP.Grid.w) * vec2(PP.Grid.xy)), slice / float(PP.Grid.z));
+		if (clip.w > 0.0 && all(greaterThanEqual(q, vec2(0.0))) && all(lessThanEqual(q, vec2(1.0))) && uvw.z < 1.0) {
+			vec4 was = textureLod(uHistory, uvw, 0.0);
+			if (was.a > 0.05) light = mix(clamp(was.rgb / was.a, lo, hi), now, kNew);
+		}
+	}
+	imageStore(uHistoryOut, cell, vec4(light, 1.0));
+}

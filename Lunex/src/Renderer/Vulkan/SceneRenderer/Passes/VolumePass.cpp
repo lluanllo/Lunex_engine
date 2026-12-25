@@ -1,0 +1,88 @@
+#include "stpch.h"
+#include "ScenePasses.h"
+
+#include "Renderer/Quality.h"
+#include "Renderer/VolumeMedium.h"
+
+#include <algorithm>
+
+namespace Lunex::VulkanScene::Passes {
+
+	namespace {
+		// Set 1 of raster/scene/volume.frag: reach of the fog's columns, `image` (blur, upsample), depth, fog grid
+		VkDescriptorSet VolumeSet(const PassContext& pc, VulkanTexture2D* image, bool fog) {
+			auto& ctx = VulkanContext::Get();
+			const ViewTargets& vt = pc.Targets;
+			VkDescriptorSet set = VK_NULL_HANDLE;
+			VkDescriptorSetAllocateInfo alloc{ VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO };
+			alloc.descriptorPool = pc.Frame.Pool;
+			alloc.descriptorSetCount = 1;
+			alloc.pSetLayouts = &pc.Pipelines().SSRSetLayout;
+			if (vkAllocateDescriptorSets(ctx.GetDevice(), &alloc, &set) != VK_SUCCESS) return VK_NULL_HANDLE;
+			const VkSampler nearest = ctx.GetSampler(VK_FILTER_NEAREST, VK_SAMPLER_MIPMAP_MODE_NEAREST, VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE);
+			const VkSampler linear = ctx.GetSampler(VK_FILTER_LINEAR, VK_SAMPLER_MIPMAP_MODE_NEAREST, VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE);
+			// Without fog (local volumes alone) the shader does not read the grid: any image of the kind
+			const VkDescriptorImageInfo images[4] = {
+				{ nearest, (fog ? vt.Fog.Reach : vt.NormalRough)->GetView(), VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL },
+				{ linear, (image ? image : vt.NormalRough.get())->GetView(), VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL },
+				{ nearest, vt.Depth->GetView(), VK_IMAGE_LAYOUT_DEPTH_STENCIL_READ_ONLY_OPTIMAL },
+				{ linear, fog ? vt.Fog.Fog->GetView() : pc.Resources.Volumes.GetAtlasView(), VK_IMAGE_LAYOUT_GENERAL },
+			};
+			VkWriteDescriptorSet writes[4];
+			for (uint32_t i = 0; i < 4; i++)
+				writes[i] = { VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, nullptr, set, i, 0, 1, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, &images[i], nullptr, nullptr };
+			vkUpdateDescriptorSets(ctx.GetDevice(), 4, writes, 0, nullptr);
+			return set;
+		}
+
+		// Slices of the fog grid at the quality level: a multiple of the groups that fill it
+		int FogSlices() { return std::clamp((Quality::Scaled(FroxelFog::kSlices, Quality::Get().VolumeSteps) + 2) / 4 * 4, 16, 160); }
+	}
+
+	void Volume(PassContext& pc, const glm::mat4& prevViewProj, bool pathTrace, bool localVolumes) {
+		const ScenePipelines& pipes = pc.Pipelines();
+		const uint32_t W = pc.Width(), H = pc.Height();
+		const VolumeMedium& medium = WorldVolume::Get();
+		ViewTargets& vt = pc.Targets;
+		const bool draw = !pathTrace && pc.View.PostProcess && (medium.Enabled || localVolumes) && pipes.VolumePipe && pipes.VolumeApplyPipe && W >= 16 && H >= 16;
+		if (!draw || !medium.Enabled) vt.Fog.Valid = false;   // (its history would be of another moment)
+		if (!draw) return;
+		const VkCommandBuffer cmd = pc.Cmd;
+		vt.Depth->Transition(cmd, VK_IMAGE_LAYOUT_DEPTH_STENCIL_READ_ONLY_OPTIMAL);
+		vt.NormalRough->Transition(cmd, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
+		const bool fog = medium.Enabled && pc.Resources.Fog.Update(cmd, pipes.Set0Layout, vt.Fog, FogSlices(),
+			{ pc.Frame.Pool, pc.Frame.Set0, vt.Depth.get(), prevViewProj, pc.View.ViewID < kPreviewFirstView, medium.Distance });
+
+		enum Mode { March, Blur, Upsample, FogAlone };
+		PostMatrixPush push{};
+		push.P.A = glm::vec4(0.0f, static_cast<float>(pc.Resources.FrameCounter & 1023), 0.0f, VulkanContext::Get().HasDepthClipControl() ? 1.0f : 0.0f);
+		push.P.C = glm::vec4(vt.Fog.Size);
+		auto pass = [&](Mode mode, VulkanTexture2D* dst, VulkanTexture2D* src, const glm::vec2& direction) {
+			if (src) src->Transition(cmd, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
+			VkDescriptorSet set = VolumeSet(pc, src, fog);
+			if (!set) return;
+			const bool apply = mode == Upsample || mode == FogAlone;
+			BeginColorPass(cmd, dst, !apply);
+			vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, apply ? pipes.VolumeApplyPipe : pipes.VolumePipe);
+			BindFrameSet(pc, pipes.SSRLayout);
+			vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, pipes.SSRLayout, 1, 1, &set, 0, nullptr);
+			push.P.Flags.x = mode;
+			push.P.B.z = direction.x; push.P.B.w = direction.y;
+			vkCmdPushConstants(cmd, pipes.SSRLayout, VK_SHADER_STAGE_FRAGMENT_BIT, 0, sizeof(push), &push);
+			DrawFullscreen(cmd);
+			vkCmdEndRendering(cmd);
+			dst->Transition(cmd, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
+		};
+		if (localVolumes) {
+			vt.EnsureVolume();
+			push.P.B = glm::vec4(1.0f / vt.Volume[0]->GetWidth(), 1.0f / vt.Volume[0]->GetHeight(), 0.0f, 0.0f);
+			pass(March, vt.Volume[0].get(), nullptr, glm::vec2(0.0f));
+			pass(Blur, vt.Volume[1].get(), vt.Volume[0].get(), glm::vec2(1.0f, 0.0f));
+			pass(Blur, vt.Volume[0].get(), vt.Volume[1].get(), glm::vec2(0.0f, 1.0f));
+			pass(Upsample, vt.HDR.get(), vt.Volume[0].get(), glm::vec2(0.0f));
+		}
+		else if (fog) pass(FogAlone, vt.HDR.get(), nullptr, glm::vec2(0.0f));
+		vt.Depth->Transition(cmd, VK_IMAGE_LAYOUT_DEPTH_ATTACHMENT_OPTIMAL);
+	}
+
+}

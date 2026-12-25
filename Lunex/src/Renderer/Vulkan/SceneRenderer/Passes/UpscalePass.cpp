@@ -4,7 +4,7 @@
 namespace Lunex::VulkanScene::Passes {
 
 	namespace {
-		// The motion of every pixel (the sky's too) for the upscaler
+		// The motion of every pixel (the sky's too) for DLSS
 		bool MotionVectors(PassContext& pc, const glm::mat4& viewProj, const glm::mat4& prevViewProj) {
 			ViewTargets& vt = pc.Targets;
 			const VkCommandBuffer cmd = pc.Cmd;
@@ -18,6 +18,53 @@ namespace Lunex::VulkanScene::Passes {
 			DrawFullscreen(cmd);
 			vkCmdEndRendering(cmd);
 			vt.Upscale.Motion->Transition(cmd, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
+			return true;
+		}
+
+		bool UpscaleDlss(PassContext& pc, const glm::mat4& viewProj, const glm::mat4& prevViewProj, const RenderResolution& res, const glm::vec2& clipJitter) {
+			ViewTargets& vt = pc.Targets;
+			const VkCommandBuffer cmd = pc.Cmd;
+			if (!MotionVectors(pc, viewProj, prevViewProj) ||
+				!vt.Dlss.Ensure(cmd, vt.RenderWidth, vt.RenderHeight, vt.OutputWidth, vt.OutputHeight, res.Quality, res.Model)) return false;
+			vt.Upscale.HDR->Transition(cmd, VK_IMAGE_LAYOUT_GENERAL);
+			RHI::Vk::Ngx::DlssInputs in;
+			using RHI::Vk::Ngx::DlssImage;
+			in.Color = DlssImage::Of(*vt.HDR);
+			in.Depth = DlssImage::Of(*vt.Depth);
+			in.Motion = DlssImage::Of(*vt.Upscale.Motion);
+			in.Output = DlssImage::Of(*vt.Upscale.HDR);
+			const glm::vec2 jitter = JitterInPixels(clipJitter, vt.RenderWidth, vt.RenderHeight);
+			in.JitterX = jitter.x;
+			in.JitterY = jitter.y;
+			// Velocity = this frame's uv - last frame's; the upscaler wants pixels towards last frame
+			in.MotionScaleX = -static_cast<float>(vt.RenderWidth);
+			in.MotionScaleY = -static_cast<float>(vt.RenderHeight);
+			in.Reset = !vt.UpscaleValid;
+			return vt.Dlss.Evaluate(cmd, in);
+		}
+
+		// The engine's own (post/upscale_temporal.frag)
+		bool UpscaleTemporal(PassContext& pc, const glm::mat4& viewProj, const glm::mat4& prevViewProj, const glm::vec2& clipJitter) {
+			ViewTargets& vt = pc.Targets;
+			const VkCommandBuffer cmd = pc.Cmd;
+			for (auto* t : { &vt.HDR, &vt.Velocity, &vt.Depth, &vt.Upscale.History }) (*t)->Transition(cmd, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
+			const VkDescriptorSet set = MotionSet(pc, vt.HDR.get(), vt.Upscale.History.get());
+			if (!set || !pc.Pipelines().UpscaleTemporalPipe) return false;
+			VkRenderingAttachmentInfo colors[2];
+			VulkanTexture2D* images[2] = { vt.Upscale.HDR.get(), vt.Upscale.Next.get() };
+			for (int i = 0; i < 2; i++) {
+				images[i]->Transition(cmd, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL);
+				colors[i] = Attachment(images[i], VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, false);
+				colors[i].loadOp = VK_ATTACHMENT_LOAD_OP_DONT_CARE;
+			}
+			BeginPass(cmd, vt.OutputWidth, vt.OutputHeight, colors, 2, nullptr);
+			PostMatrixPush push = MotionPush(viewProj, prevViewProj, true);
+			push.P.A = glm::vec4(clipJitter * 0.5f, static_cast<float>(vt.OutputWidth) / static_cast<float>(vt.RenderWidth), 0.0f);
+			push.P.Flags.z = vt.UpscaleValid ? 1 : 0;
+			BindMotion(pc, pc.Pipelines().UpscaleTemporalPipe, set, push);
+			DrawFullscreen(cmd);
+			vkCmdEndRendering(cmd);
+			std::swap(vt.Upscale.History, vt.Upscale.Next);
 			return true;
 		}
 
@@ -65,31 +112,14 @@ namespace Lunex::VulkanScene::Passes {
 
 	void Upscale(PassContext& pc, const glm::mat4& viewProj, const glm::mat4& prevViewProj, const RenderResolution& res, const glm::vec2& clipJitter) {
 		ViewTargets& vt = pc.Targets;
-		if (!res.Dlss) {
+		if (res.Method == Upscaler::None) {
 			vt.UpscaleValid = false;
 			return;
 		}
 		const VkCommandBuffer cmd = pc.Cmd;
-		vt.EnsureUpscaleImages();
-		bool upscaled = false;
-		if (MotionVectors(pc, viewProj, prevViewProj) &&
-			vt.Dlss.Ensure(cmd, vt.RenderWidth, vt.RenderHeight, vt.OutputWidth, vt.OutputHeight, res.Quality, res.Model)) {
-			vt.Upscale.HDR->Transition(cmd, VK_IMAGE_LAYOUT_GENERAL);
-			RHI::Vk::Ngx::DlssInputs in;
-			using RHI::Vk::Ngx::DlssImage;
-			in.Color = DlssImage::Of(*vt.HDR);
-			in.Depth = DlssImage::Of(*vt.Depth);
-			in.Motion = DlssImage::Of(*vt.Upscale.Motion);
-			in.Output = DlssImage::Of(*vt.Upscale.HDR);
-			const glm::vec2 jitter = JitterInPixels(clipJitter, vt.RenderWidth, vt.RenderHeight);
-			in.JitterX = jitter.x;
-			in.JitterY = jitter.y;
-			// Velocity = this frame's uv - last frame's; the upscaler wants pixels towards last frame
-			in.MotionScaleX = -static_cast<float>(vt.RenderWidth);
-			in.MotionScaleY = -static_cast<float>(vt.RenderHeight);
-			in.Reset = !vt.UpscaleValid;
-			upscaled = vt.Dlss.Evaluate(cmd, in);
-		}
+		vt.EnsureUpscaleImages(res.Method);
+		const bool upscaled = res.Method == Upscaler::Dlss ? UpscaleDlss(pc, viewProj, prevViewProj, res, clipJitter)
+			: UpscaleTemporal(pc, viewProj, prevViewProj, clipJitter);
 		if (!upscaled) StretchCopy(cmd, *vt.HDR, *vt.Upscale.HDR);
 		vt.UpscaleValid = upscaled;
 		vt.Upscale.HDR->Transition(cmd, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
