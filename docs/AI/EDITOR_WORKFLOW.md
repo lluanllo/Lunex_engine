@@ -33,7 +33,7 @@ Run the editor from `Lunex-Editor/` (see [Build and test](BUILD_AND_TEST.md)). A
 8. **Script and blueprint.** Content Browser > Script creates the `.cpp`; double-click opens it in the system's code editor. Add the Script component, then press "+ Add Script" and choose one of the project's scripts, or drop the `.cpp` on that button. The inspector shows the status, a "Compile" button and the variables. Blueprint: Content Browser > Blueprint, add the Blueprint component, drop the `.lublueprint` on it. API: [API reference](API_REFERENCE.md).
 9. **Geometry nodes.** Add the Geometry Nodes component, press "New Geometry Nodes", or drop a `.lugeo` on it.
 10. **Game interface.** "+ Create" > UI (elements, or ready-made Main Menu, HUD...). View > UI Editor to lay them out; "Try it" previews.
-11. **Sound.** Drop the audio file into the Content Browser. "+ Create" > Audio > Audio Source, then drop the file or a `.luaudio` (Content Browser > Audio Asset) on its source field. Buses and events: View > Audio (mixer, events, Wwise). Music: Content Browser > Music, then a Music component.
+11. **Sound.** Drop the audio file into the Content Browser. "+ Create" > Audio > Audio Source, then drop the file or a `.luaudio` (Content Browser > Audio Asset) on its source field, or drop the sound on the viewport. Sound files show their waveform; the button on the card, or Space, plays them. **Reach:** with Spatial on, drag the two handles in the viewport (full circle: full volume, hollow: silent; Ctrl rounds to 0.5 m) or the two lines of the curve in Properties, or start from Whisper, Voice, Machine, Gunshot or Explosion. A source that used the settings of its asset gets a copy of them at the first change (`AudioSystem::TakeOwnSettings`). **Hear the scene without Play:** the note button of the viewport bar (`View.HearScene`) plays what starts on its own, the music and the reverb zones from the camera, and follows every edit (`AudioSystem::Audition`); there are no colliders, so nothing is muffled by walls. Buses and events: View > Audio (mixer, events, Wwise). Music: Content Browser > Music, then a Music component.
 12. **Navmesh.** Add the Nav Mesh Volume component, press "Bake". Add Nav Agent to who walks. F4 shows the mesh. Bake again after changing geometry.
 13. **Cinematic.** Content Browser > Sequence, or View > Sequencer (cinematics) > "New Sequence". "+ Add" tracks, "Save". Give an entity the Sequence component ("Play On Start", or play it from a script or blueprint).
 14. **Play.** Toolbar over the viewport: Play / Stop (Ctrl+P), Simulate (physics and updates seen from the editor camera), Pause (Ctrl+Shift+P), Step (F10, one frame of 1/60 s while paused). Play runs a copy of the scene: what changes in it is gone at Stop. Escape frees a captured mouse; click the viewport to give it back. Editor shortcuts stay active while the game runs. Saving a script (or a header it includes) while playing compiles it and replaces it without stopping; what it keeps is in [API reference](API_REFERENCE.md#how-scripts-are-built).
@@ -58,7 +58,7 @@ Run the editor from `Lunex-Editor/` (see [Build and test](BUILD_AND_TEST.md)). A
 | History | Edit > History | undo list; click an entry to jump |
 | Build Profiles | Build menu | export |
 | Plugins | Plugins > Plugin Manager... | plugins |
-| Audio (tabs Mixer, Events, ..., Wwise) | View > Audio | sound |
+| Audio (tabs Mixer, Events, ..., Wwise) | View > Audio | sound. Voices: what sounds, how loud it is heard, and what did not play or was cut, with the reason |
 | Input Settings, Outline Preferences, Job System Monitor | Preferences menu (Input Settings also Ctrl+K) | editor options |
 
 View lists every panel: the ones that are always there come to the front, the others open and close. Asset editors open as a tab next to the viewport the first time; `Lunex-Editor/imgui.ini` keeps where they are put.
@@ -88,7 +88,7 @@ Scoped keys work only while their place is active (mouse over the viewport or no
 | Asset editors | Ctrl+S saves the asset (material, blueprint, geometry nodes, anim graph, behavior tree, data table, audio, sequence). Music saves itself |
 | Sequencer, Animation Editor | Space play; arrows step; I insert key; X delete; Shift+D duplicate. Full list in `Lunex-Editor/src/Editor/Input/PanelShortcuts.cpp` |
 
-Viewport buttons: the Mode menu (Object, Sculpt, Pose, Weight Paint, Edit Armature), the pivot and orientation buttons, and the top-right bar (snap, camera to view, lock camera, overlays, gizmos, game interface, shading). **Game interface:** while editing, only the screen canvas of the selected element is drawn over the scene; the button shows them all. Reaches of point and spot lights, sounds and reverb zones are drawn for the selected entities only.
+Viewport buttons: the Mode menu (Object, Sculpt, Pose, Weight Paint, Edit Armature), the pivot and orientation buttons, and the top-right bar (snap, camera to view, lock camera, overlays, gizmos, game interface, hear the scene, shading). **Game interface:** while editing, only the screen canvas of the selected element is drawn over the scene; the button shows them all. Reaches of point and spot lights, sounds and reverb zones are drawn for the selected entities only.
 
 ## Undo, and what it does not cover
 
@@ -137,6 +137,7 @@ New files: add the file, then run premake.
 1. Class in `Lunex-Editor/src/Panels` with `OnImGuiRender` and `Toggle`. Use `UI::BeginPanel(title, &open)` and always `UI::EndPanel()` (`Lunex-Editor/src/UI/UILayout.h`). Return early when closed.
 2. Member in `EditorLayer`, call it from `EditorLayer::RenderPanels`, set callbacks in a `Connect...` function.
 3. Give it a menu entry (below), or a closed panel cannot be reopened.
+4. Sliders and checkboxes are `UI::SliderFloat`, `UI::SliderInt` and `UI::Checkbox` (`Lunex-Editor/src/UI/Controls/ValueSlider.h`), not the ones of ImGui; colors come from `UI::Colors`, so the themes reach them.
 
 **Component inspector:** [ECS guide](ECS_GUIDE.md), "Add a component type". The draw function is `void Draw...(Entity, InspectorContext&)`, declared in `Lunex-Editor/src/Panels/Properties/Inspectors.h`.
 

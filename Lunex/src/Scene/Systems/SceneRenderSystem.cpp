@@ -1,5 +1,6 @@
 #include "stpch.h"
 #include "SceneRenderSystem.h"
+#include "AudioSystem.h"
 #include "ParticleSystem.h"
 #include "Renderer/RenderOptions.h"
 #include "Core/JobSystem/JobSystem.h"
@@ -470,13 +471,18 @@ namespace Lunex {
 			}
 		}
 		
-		// Audio sources
-		for (auto entity : m_Context->Registry->view<TransformComponent, AudioSourceComponent>()) {
-			static Ref<Texture2D>& s_Icon = *new Ref<Texture2D>(Texture2D::Create("Resources/Icons/ContentBrowser/AudioIcon.png"));   // leaked: owns a GPU texture
-			if (!s_Icon || !s_Icon->IsLoaded()) break;
-			const glm::vec3 position = glm::vec3(GetWorldTransform(entity)[3]);
-			billboards.push_back({ position, s_Icon, static_cast<int>(entity), glm::length(cameraPosition - position), 0.5f, 0 });
-		}
+		// Sources, music and reverb zones
+		auto heard = [&](auto view) {
+			for (auto entity : view) {
+				static Ref<Texture2D>& s_Icon = *new Ref<Texture2D>(Texture2D::Create("Resources/Icons/ContentBrowser/AudioIcon.png"));   // leaked: owns a GPU texture
+				if (!s_Icon || !s_Icon->IsLoaded()) break;
+				const glm::vec3 position = glm::vec3(GetWorldTransform(entity)[3]);
+				billboards.push_back({ position, s_Icon, static_cast<int>(entity), glm::length(cameraPosition - position), 0.5f, 0 });
+			}
+		};
+		heard(m_Context->Registry->view<TransformComponent, AudioSourceComponent>());
+		heard(m_Context->Registry->view<TransformComponent, MusicComponent>(entt::exclude<AudioSourceComponent>));
+		heard(m_Context->Registry->view<TransformComponent, AudioReverbZoneComponent>(entt::exclude<AudioSourceComponent, MusicComponent>));
 
 		// Sort by distance (back to front)
 		std::sort(billboards.begin(), billboards.end(),
@@ -566,10 +572,12 @@ namespace Lunex {
 		};
 		for (auto entity : m_Context->Registry->view<TransformComponent, AudioSourceComponent>()) {
 			const auto& c = m_Context->Registry->get<AudioSourceComponent>(entity);
-			if (!c.Override || !c.Spatial || !ShowsReach(entity)) continue;
+			if (!ShowsReach(entity)) continue;
+			const AudioSpatial reach = AudioSystem::SpatialOf(c);
+			if (!reach.Enabled) continue;
 			const glm::vec3 p = glm::vec3(GetWorldTransform(entity)[3]);
-			for (int axis = 0; axis < 3; axis++) circle(p, c.MinDistance, axis, { 0.96f, 0.50f, 0.56f, 0.8f }, static_cast<int>(entity));
-			circle(p, c.MaxDistance, 1, { 0.96f, 0.50f, 0.56f, 0.35f }, static_cast<int>(entity));
+			for (int axis = 0; axis < 3; axis++) circle(p, reach.MinDistance, axis, { 0.96f, 0.50f, 0.56f, 0.8f }, static_cast<int>(entity));
+			circle(p, reach.MaxDistance, 1, { 0.96f, 0.50f, 0.56f, 0.35f }, static_cast<int>(entity));
 		}
 		for (auto entity : m_Context->Registry->view<TransformComponent, AudioReverbZoneComponent>()) {
 			if (!ShowsReach(entity)) continue;

@@ -17,6 +17,8 @@
 
 #include <glm/glm.hpp>
 
+#include <algorithm>
+#include <cmath>
 #include <filesystem>
 #include <memory>
 #include <string>
@@ -46,7 +48,30 @@ namespace Lunex {
 		float ConeOuter = 360.0f;
 		float ConeOuterGain = 0.2f;
 		bool Occlusion = false;         // muffled behind colliders
+
+		// How loud it is heard from that far, 0..1 (without cone or occlusion)
+		float Gain(float distance) const;
+		// The physical curves never reach zero: the last stretch before the maximum distance does
+		float EdgeFade(float distance) const;
+		bool operator==(const AudioSpatial&) const = default;
 	};
+
+	inline float AudioSpatial::EdgeFade(float distance) const {
+		if (Rolloff == AudioRolloff::None || Rolloff == AudioRolloff::Linear) return 1.0f;
+		return std::clamp((MaxDistance - distance) / std::max(MaxDistance * 0.2f, 0.01f), 0.0f, 1.0f);
+	}
+
+	// The curves of miniaudio (ma_attenuation_*), which is what plays them
+	inline float AudioSpatial::Gain(float distance) const {
+		if (!Enabled || Rolloff == AudioRolloff::None) return 1.0f;
+		const float nearest = std::max(MinDistance, 0.01f), farthest = std::max(MaxDistance, MinDistance + 0.01f);
+		const float d = std::clamp(distance, nearest, farthest);
+		float gain = 1.0f;
+		if (Rolloff == AudioRolloff::Linear) gain = 1.0f - RolloffFactor * (d - nearest) / (farthest - nearest);
+		else if (Rolloff == AudioRolloff::Exponential) gain = std::pow(d / nearest, -RolloffFactor);
+		else gain = nearest / (nearest + RolloffFactor * (d - nearest));
+		return std::clamp(gain, 0.0f, 1.0f) * EdgeFade(distance);
+	}
 
 	class AudioAsset {
 	public:

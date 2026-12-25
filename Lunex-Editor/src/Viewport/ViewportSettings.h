@@ -31,6 +31,8 @@ namespace Lunex {
 		bool ShowGizmos = true;
 		// While editing, every canvas of the game's interface over the scene; off: just the one of the selected element
 		bool ShowInterface = false;
+		// While editing, the sounds of the scene from where the view is
+		bool HearScene = false;
 		// The camera looked through follows the view (Blender: Lock Camera to View)
 		bool LockCameraToView = false;
 	};

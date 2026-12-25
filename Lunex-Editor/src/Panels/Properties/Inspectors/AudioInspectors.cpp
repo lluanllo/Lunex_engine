@@ -3,6 +3,7 @@
 
 #include "UI/LunexUI.h"
 #include "UI/Components/ComponentDrawer.h"
+#include "UI/Controls/AttenuationEditor.h"
 #include "UI/Controls/PropertyFields.h"
 #include "UI/Graph/MaterialSurfaceUI.h"
 #include "UI/Graph/NodeWidgets.h"
@@ -20,6 +21,8 @@
 #include "Project/ProjectManager.h"
 #include "Project/Project.h"
 #include "Scene/Components.h"
+#include "Scene/Scene.h"
+#include "Scene/Systems/AudioSystem.h"
 #include "Audio/AudioEngine.h"
 #include "Audio/AudioMusic.h"
 
@@ -46,7 +49,8 @@ namespace Lunex::Inspectors {
 
 	void DrawAudioSource(Entity entity, InspectorContext&) {
 		using namespace UI;
-		ComponentDrawer::Draw<AudioSourceComponent>("Audio Source", entity, [](auto& c) {
+		const glm::vec3 place = entity.HasComponent<TransformComponent>() ? glm::vec3(entity.GetScene()->GetWorldTransform(entity)[3]) : glm::vec3(0.0f);
+		ComponentDrawer::Draw<AudioSourceComponent>("Audio Source", entity, [place](auto& c) {
 			// Source: asset, file or event
 			BeginPropertyRow("Source", "Audio asset (.luaudio), audio file, or event name");
 			const float h = ImGui::GetFrameHeight();
@@ -107,21 +111,20 @@ namespace Lunex::Inspectors {
 			PropertyCheckbox("Mute", c.Mute);
 
 			ComponentDrawer::DrawSectionHeader("", "Own settings");
-			PropertyCheckbox("Override asset", c.Override, "Use the values below instead of the ones in the audio asset (plain files are 2D and play once by default)");
+			bool own = c.Override;
+			if (PropertyCheckbox("Override asset", own, "Use the values below instead of the ones in the audio asset (plain files are 2D and play once by default)")) {
+				if (own) AudioSystem::TakeOwnSettings(c);
+				else c.Override = false;
+			}
 			if (c.Override) {
 				BusRow(c.Bus);
 				PropertyCheckbox("Loop", c.Loop);
 				PropertyCheckbox("Spatial", c.Spatial, "Heard from the place of the entity");
 				if (c.Spatial) {
-					PropertyDropdown("Attenuation", c.Rolloff, std::vector<std::string>{ "Inverse (natural)", "Linear", "Exponential", "None" });
-					PropertyFloat("Min Distance", c.MinDistance, 0.05f, 0.01f, 10000.0f, "Full volume up to here");
-					PropertyFloat("Max Distance", c.MaxDistance, 0.2f, 0.1f, 100000.0f, "Not heard past here");
-					PropertySlider("Rolloff", c.RolloffFactor, 0.0f, 4.0f);
-					PropertySlider("Doppler", c.Doppler, 0.0f, 3.0f);
-					PropertySlider("Cone Inner", c.ConeInner, 0.0f, 360.0f, "%.0f deg");
-					PropertySlider("Cone Outer", c.ConeOuter, 0.0f, 360.0f, "%.0f deg");
-					if (c.ConeInner < 360.0f) PropertySlider("Outside Cone", c.ConeOuterGain, 0.0f, 1.0f);
-					PropertyCheckbox("Occlusion", c.Occlusion, "Muffled when there are colliders in between");
+					AudioSpatial spatial = AudioSystem::SpatialOf(c);
+					const bool sounding = c.Voice.ID && AudioEngine::IsPlaying(c.Voice.ID);
+					const float listener = sounding ? glm::length(AudioEngine::GetListenerPosition() - place) : -1.0f;
+					if (AttenuationEditor(spatial, listener)) AudioSystem::SetSpatial(c, spatial);
 				}
 			}
 		});

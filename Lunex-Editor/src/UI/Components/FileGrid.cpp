@@ -16,6 +16,7 @@ namespace Lunex::UI {
 	namespace {
 		constexpr float kNameHeight = 18.0f;    // one line of text under the picture
 		constexpr float kLabelHeight = 15.0f;   // type label
+		constexpr float kPlaySize = 22.0f;      // play button of a card
 
 		ImU32 U32(const Color& c) { return c.ToImU32(); }
 		Color Alpha(Color c, float a) { c.a = a; return c; }
@@ -75,19 +76,33 @@ namespace Lunex::UI {
 			else DrawCard(dl, item, rect);
 			DrawState(dl, rect, selected, hovered, dropTarget);
 
+			// The play button is part of the item's InvisibleButton: a press on it is not a press on the item
+			bool onPlay = false, pressedPlay = false;
+			if (item.isSound && (hovered || item.playing >= 0.0f || ImGui::IsItemActive())) {
+				const ImRect button = PlayButtonRect(rect);
+				onPlay = hovered && ImGui::IsMouseHoveringRect(button.Min, button.Max);
+				pressedPlay = (onPlay && ImGui::IsMouseClicked(ImGuiMouseButton_Left)) ||
+					(ImGui::IsItemActive() && button.Contains(ImGui::GetIO().MouseClickedPos[ImGuiMouseButton_Left]));
+				DrawPlayButton(dl, item, button, onPlay);
+			}
+
 			if (item.isDirectory && hovered) result.hoveredFolder = item.path;
 			if (ImGui::IsItemClicked(ImGuiMouseButton_Left)) {
 				m_IsSelecting = false;
-				if (callbacks.onItemClicked) callbacks.onItemClicked(item.path);
+				if (onPlay) { if (callbacks.onItemPlay) callbacks.onItemPlay(item.path); }
+				else if (callbacks.onItemClicked) callbacks.onItemClicked(item.path);
 			}
-			if (hovered && ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left) && callbacks.onItemDoubleClicked)
+			if (hovered && !onPlay && ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left) && callbacks.onItemDoubleClicked)
 				callbacks.onItemDoubleClicked(item.path);
 			if (ImGui::IsItemClicked(ImGuiMouseButton_Right) && callbacks.onItemRightClicked)
 				callbacks.onItemRightClicked(item.path);
-			if (hovered && !ImGui::IsDragDropActive() && !item.detail.empty() && m_Style.view == FileGridView::Grid)
+			if (hovered && !onPlay && !ImGui::IsDragDropActive() && !item.detail.empty() && m_Style.view == FileGridView::Grid) {
+				// Below the card: at the mouse it would cover the play button
+				ImGui::SetNextWindowPos(ImVec2(rect.Min.x, rect.Max.y + 4.0f));
 				ImGui::SetItemTooltip("%s\n%s  %s", item.name.c_str(), item.typeLabel.c_str(), item.detail.c_str());
+			}
 
-			DragSource(item, selectedItems);
+			if (!pressedPlay) DragSource(item, selectedItems);
 			if (item.isDirectory) DropTarget(item, callbacks);
 			ImGui::PopID();
 		}
@@ -141,12 +156,57 @@ namespace Lunex::UI {
 			dl.AddImageRounded(TextureId(item.thumbnail), min, max, ImVec2(0, 1), ImVec2(1, 0), IM_COL32_WHITE, rounding);
 			return;
 		}
+		if (item.waveform && !item.waveform->empty()) {
+			DrawWaveform(dl, item, min, max);
+			return;
+		}
 		// No picture: the icon of the type on a tint of its color
 		dl.AddRectFilled(min, max, U32(m_Style.pictureBgColor), rounding);
 		dl.AddRectFilled(min, max, U32(Alpha(item.typeColor, 0.08f)), rounding);
 		const float side = std::min(max.x - min.x, max.y - min.y) * 0.46f;
 		const ImVec2 center((min.x + max.x) * 0.5f, (min.y + max.y) * 0.5f);
 		DrawIcon(&dl, item.icon, ImVec2(center.x - side * 0.5f, center.y - side * 0.5f), side, U32(Alpha(item.typeColor, 0.9f)));
+	}
+
+	void FileGrid::DrawWaveform(ImDrawList& dl, const FileGridItem& item, ImVec2 min, ImVec2 max) const {
+		dl.AddRectFilled(min, max, U32(m_Style.pictureBgColor), m_Style.cardRounding - 1.0f);
+		const std::vector<glm::vec2>& columns = *item.waveform;
+		const float left = min.x + 4.0f, width = max.x - min.x - 8.0f;
+		const float mid = (min.y + max.y) * 0.5f, half = (max.y - min.y) * 0.42f;
+		// A bar every 3 pixels, each one the loudest of the columns it stands for
+		const size_t bars = std::min(columns.size(), static_cast<size_t>(std::max(width / 3.0f, 1.0f)));
+		const float step = width / bars;
+		for (size_t i = 0; i < bars; i++) {
+			float level = 0.0f;
+			for (size_t c = i * columns.size() / bars; c < (i + 1) * columns.size() / bars; c++)
+				level = std::max({ level, -columns[c].x, columns[c].y });
+			const float height = std::max(level * half, 0.5f);
+			const bool played = item.playing >= 0.0f && (i + 0.5f) / bars <= item.playing;
+			const float alpha = item.playing < 0.0f ? 0.75f : played ? 1.0f : 0.35f;
+			const float x = left + i * step;
+			dl.AddRectFilled(ImVec2(x, mid - height), ImVec2(x + std::max(step - 1.0f, 1.0f), mid + height), U32(Alpha(item.typeColor, alpha)));
+		}
+	}
+
+	ImRect FileGrid::PlayButtonRect(const ImRect& item) const {
+		// List: over the icon
+		if (m_Style.view == FileGridView::List) {
+			const float side = item.GetHeight() - 4.0f;
+			const ImVec2 min(item.Min.x + 6.0f, item.Min.y + 2.0f);
+			return ImRect(min, ImVec2(min.x + side, min.y + side));
+		}
+		// Card: lower right corner of the picture
+		const ImVec2 max(item.Max.x - m_Style.cardPadding - 3.0f, item.Min.y + m_Style.thumbnailSize - m_Style.cardPadding - 3.0f);
+		return ImRect(ImVec2(max.x - kPlaySize, max.y - kPlaySize), max);
+	}
+
+	void FileGrid::DrawPlayButton(ImDrawList& dl, const FileGridItem& item, const ImRect& button, bool hovered) const {
+		const ImVec2 center = button.GetCenter();
+		const float radius = button.GetWidth() * 0.5f;
+		dl.AddCircleFilled(center, radius, U32(hovered ? m_Style.playHoverColor : Alpha(m_Style.pictureBgColor, 0.92f)));
+		dl.AddCircle(center, radius, U32(Alpha(item.typeColor, 0.8f)));
+		const float side = radius;
+		DrawIcon(&dl, item.playing >= 0.0f ? Icon::Stop : Icon::Play, ImVec2(center.x - side * 0.5f, center.y - side * 0.5f), side, U32(m_Style.textColor));
 	}
 
 	void FileGrid::DrawCard(ImDrawList& dl, const FileGridItem& item, const ImRect& rect) const {

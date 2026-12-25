@@ -15,6 +15,7 @@
 
 #include <imgui.h>
 #include <imgui_internal.h>
+#include "UI/Controls/AttenuationEditor.h"
 #include "UI/Input/Shortcuts.h"
 #include "UI/Input/ShortcutScopes.h"
 
@@ -253,18 +254,7 @@ namespace Lunex {
 		ComponentDrawer::DrawSectionHeader("", "3D");
 		AudioSpatial& s = a.Spatial;
 		changed |= PropertyCheckbox("Spatial", s.Enabled, "Heard from a place of the scene");
-		if (s.Enabled) {
-			int rolloff = static_cast<int>(s.Rolloff);
-			if (PropertyDropdown("Attenuation", rolloff, std::vector<std::string>{ "Inverse (natural)", "Linear", "Exponential", "None" })) { s.Rolloff = static_cast<AudioRolloff>(rolloff); changed = true; }
-			changed |= PropertyFloat("Min distance", s.MinDistance, 0.05f, 0.01f, 10000.0f, "Full volume up to here");
-			changed |= PropertyFloat("Max distance", s.MaxDistance, 0.2f, 0.1f, 100000.0f, "Not heard past here");
-			changed |= PropertySlider("Rolloff", s.RolloffFactor, 0.0f, 4.0f);
-			changed |= PropertySlider("Doppler", s.Doppler, 0.0f, 3.0f);
-			changed |= PropertySlider("Cone inner", s.ConeInner, 0.0f, 360.0f, "%.0f deg");
-			changed |= PropertySlider("Cone outer", s.ConeOuter, 0.0f, 360.0f, "%.0f deg");
-			changed |= PropertySlider("Outside cone", s.ConeOuterGain, 0.0f, 1.0f);
-			changed |= PropertyCheckbox("Occlusion", s.Occlusion, "Muffled when there are colliders in between");
-		}
+		if (s.Enabled) changed |= AttenuationEditor(s);
 		ImGui::EndChild();
 		if (changed) m_Dirty = true;
 		if (m_Dirty && !ImGui::IsAnyItemActive() && changed) { m_Asset->Save(); m_Dirty = false; AudioAsset::GetOrLoad(m_Path); }

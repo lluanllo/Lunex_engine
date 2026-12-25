@@ -33,6 +33,7 @@
 #include "../Viewport/WeightPaintTool.h"
 #include "../Viewport/ArmatureEditTool.h"
 #include "../Viewport/SculptTextureBar.h"
+#include "../Viewport/AudioReachTool.h"
 #include "../Viewport/CurveTool.h"
 
 #include <glm/glm.hpp>
@@ -135,6 +136,7 @@ namespace Lunex {
 		TerrainSculptTool m_Sculpt;
 		WeightPaintTool m_WeightPaint;          // Weight Paint mode: the brush and the bones
 		ArmatureEditTool m_ArmatureEdit;        // Edit Armature mode: joints dragged
+		AudioReachTool m_AudioReach;            // Object mode: how far the selected sound is heard
 		CurveTool m_CurveTool;                  // Object mode: the curve or the route of the selected entity
 
 		// This frame

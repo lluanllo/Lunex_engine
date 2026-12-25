@@ -4,7 +4,7 @@
  *
  * Items come ready to draw: name, type label, icon and color of the type, and a picture when
  * there is one (image, rendered material or mesh). Without a picture the card shows the
- * vector icon of the type. Selection (click, Ctrl, Shift, rectangle) and drag and drop work
+ * vector icon of the type. Sounds show their waveform and a play button. Selection (click, Ctrl, Shift, rectangle) and drag and drop work
  * the same in both views.
  */
 
@@ -14,8 +14,11 @@
 #include "../Icons/Icons.h"
 #include "Renderer/Texture.h"
 
+#include <glm/glm.hpp>
+
 #include <filesystem>
 #include <functional>
+#include <memory>
 #include <set>
 #include <unordered_map>
 #include <vector>
@@ -42,6 +45,7 @@ namespace Lunex::UI {
 		Color selectionRectFill = Color(0.05f, 0.65f, 0.77f, 0.12f);
 		Color selectionRectBorder = Color(0.05f, 0.65f, 0.77f, 0.55f);
 		Color dropTargetColor = Colors::Primary();
+		Color playHoverColor = Colors::Primary();
 	};
 
 	struct FileGridItem {
@@ -55,6 +59,9 @@ namespace Lunex::UI {
 		bool isDirectory = false;
 		bool hasContents = false;   // folders: not empty
 		bool isWide = false;        // panoramas (HDRI): two cells
+		bool isSound = false;       // has a play button
+		std::shared_ptr<const std::vector<glm::vec2>> waveform;   // min / max per column, -1..1
+		float playing = -1.0f;      // 0..1 while it sounds, < 0 when it does not
 	};
 
 	struct FileGridResult {
@@ -70,6 +77,7 @@ namespace Lunex::UI {
 		std::function<void(const std::filesystem::path&, const std::string&)> onMultiItemDropped;
 		std::function<void()> onEmptySpaceClicked;
 		std::function<void()> onEmptySpaceRightClicked;
+		std::function<void(const std::filesystem::path&)> onItemPlay;
 	};
 
 	class FileGrid {
@@ -88,6 +96,9 @@ namespace Lunex::UI {
 		void DrawFolderCard(ImDrawList& dl, const FileGridItem& item, const ImRect& rect, bool open) const;
 		void DrawRow(ImDrawList& dl, const FileGridItem& item, const ImRect& rect, size_t index) const;
 		void DrawPicture(ImDrawList& dl, const FileGridItem& item, ImVec2 min, ImVec2 max) const;
+		void DrawWaveform(ImDrawList& dl, const FileGridItem& item, ImVec2 min, ImVec2 max) const;
+		ImRect PlayButtonRect(const ImRect& item) const;
+		void DrawPlayButton(ImDrawList& dl, const FileGridItem& item, const ImRect& button, bool hovered) const;
 		void DrawState(ImDrawList& dl, const ImRect& rect, bool selected, bool hovered, bool dropTarget) const;
 
 		void UpdateSelectionRectangle(std::set<std::string>& selectedItems);

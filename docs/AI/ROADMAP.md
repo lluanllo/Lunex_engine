@@ -11,7 +11,7 @@ Estados: **hecho**, **en curso**, **pendiente**.
 | B1–B3 | Instancias (hecho), niveles de detalle (hecho), descartar lo tapado | | en curso |
 | H | Luz: el ojo que se adapta (hecho en Vulkan), nubes volumétricas (primera parte hecha), cielo físico con día, noche, luna y estrellas (hecho en Vulkan), profundidad invertida y un raster más real | | en curso |
 | I | Curvas en la escena, rutas de personajes | | pendiente |
-| J | Audio: otra forma de trabajar | I (sonidos a lo largo de una curva) | pendiente |
+| J | Audio: otra forma de trabajar | I (sonidos a lo largo de una curva) | en curso: hechos las formas de onda, el alcance arrastrable, oír sin Play y la lista de voces |
 | K | Interfaz del editor, launcher y pantallas de carga | D1 | en curso (hechas las pantallas de carga del editor, las pasadas de GPU en Stats, la ventana de importar modelos y el launcher con Git, plantillas y plugins) |
 | L | Partículas nuevas, en la GPU | B1 | pendiente |
 | M | Destrucción y cuerpos blandos | B1 | pendiente |

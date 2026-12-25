@@ -442,10 +442,12 @@ namespace Lunex {
 
 	void AudioMixerPanel::DrawVoices() {
 		const auto voices = AudioEngine::GetVoices();
-		ImGui::TextDisabled("%d playing", static_cast<int>(voices.size()));
-		if (!ImGui::BeginTable("##voices", 6, ImGuiTableFlags_RowBg | ImGuiTableFlags_ScrollY | ImGuiTableFlags_SizingStretchProp)) return;
+		const auto dropped = AudioEngine::GetDropped();
+		ImGui::TextDisabled("%d playing of %d", static_cast<int>(voices.size()), AudioEngine::GetMixer().MaxVoices);
+		const float below = dropped.empty() ? 0.0f : std::min(ImGui::GetContentRegionAvail().y * 0.4f, ImGui::GetTextLineHeightWithSpacing() * (dropped.size() + 2.5f));
+		if (ImGui::BeginTable("##voices", 6, ImGuiTableFlags_RowBg | ImGuiTableFlags_ScrollY | ImGuiTableFlags_SizingStretchProp, ImVec2(0.0f, -below))) {
 		ImGui::TableSetupScrollFreeze(0, 1);
-		for (const char* c : { "Sound", "Bus", "Time", "Volume", "Distance", "" }) ImGui::TableSetupColumn(c);
+		for (const char* c : { "Sound", "Bus", "Time", "Heard", "Distance", "" }) ImGui::TableSetupColumn(c);
 		ImGui::TableHeadersRow();
 		for (const AudioVoiceInfo& v : voices) {
 			ImGui::PushID(static_cast<int>(v.ID));
@@ -457,7 +459,8 @@ namespace Lunex {
 			ImGui::TableNextColumn();
 			ImGui::ProgressBar(v.Duration > 0.0f ? v.Time / v.Duration : 0.0f, ImVec2(-FLT_MIN, 0.0f), (std::to_string(static_cast<int>(v.Time)) + " / " + std::to_string(static_cast<int>(v.Duration)) + " s" + (v.Loop ? " loop" : "")).c_str());
 			ImGui::TableNextColumn();
-			ImGui::Text("%.2f", v.Volume);
+			if (v.Heard > 0.001f) ImGui::Text("%.0f%%", v.Heard * 100.0f); else ImGui::TextColored(UI::Colors::Warning().ToImVec4(), "silent");
+			ImGui::SetItemTooltip("Volume %.2f, before the distance and the bus", v.Volume);
 			ImGui::TableNextColumn();
 			if (v.Spatial) ImGui::Text(v.Virtual ? "%.1f m (out of range)" : "%.1f m", v.Distance); else ImGui::TextDisabled("2D");
 			ImGui::TableNextColumn();
@@ -465,6 +468,17 @@ namespace Lunex {
 			ImGui::PopID();
 		}
 		ImGui::EndTable();
+		}
+		if (dropped.empty()) return;
+		ImGui::SeparatorText("Did not play, or were cut");
+		if (ImGui::SmallButton("Clear")) AudioEngine::ClearDropped();
+		ImGui::BeginChild("##dropped");
+		for (const AudioDropInfo& d : dropped) {
+			ImGui::TextUnformatted(d.Name.c_str());
+			ImGui::SameLine();
+			ImGui::TextDisabled("%s  (%d time%s, %.0f s ago)", d.Reason.c_str(), d.Times, d.Times == 1 ? "" : "s", d.Ago);
+		}
+		ImGui::EndChild();
 	}
 
 	// ============================================================================

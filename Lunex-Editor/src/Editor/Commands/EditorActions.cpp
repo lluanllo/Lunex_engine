@@ -168,6 +168,8 @@ namespace Lunex::EditorActions {
 				[t](Scene&) { t.Viewport.GetSettings().LockCameraToView = !t.Viewport.GetSettings().LockCameraToView; });
 			view("View.ToggleOverlays", "Show / hide the overlays (grid, outlines, icons, frustums)", { { Key::Z, Shift | Alt } },
 				[t](Scene&) { t.Viewport.GetSettings().ShowOverlays = !t.Viewport.GetSettings().ShowOverlays; });
+			view("View.HearScene", "Hear the sounds of the scene from the view, without playing it", {},
+				[t](Scene&) { t.Viewport.GetSettings().HearScene = !t.Viewport.GetSettings().HearScene; });
 			view("View.ToggleGizmos", "Show / hide the transform and navigation gizmos", {},
 				[t](Scene&) { t.Viewport.GetSettings().ShowGizmos = !t.Viewport.GetSettings().ShowGizmos; });
 		}

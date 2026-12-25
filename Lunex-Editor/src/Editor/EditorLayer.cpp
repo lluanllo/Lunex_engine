@@ -418,6 +418,7 @@ namespace Lunex {
 		if (m_Scenes.IsEditing()) m_AnimationEditorPanel.OnUpdate(ts.GetSeconds());   // the edited pose, before skinning
 		{
 			ProfileScope scope("Scene (systems + geometry)");
+			m_Scenes.SetHeard(m_ViewportPanel.GetSettings().HearScene);
 			m_Scenes.Update(ts, m_EditorCamera);
 		}
 		ViewportRenderPasses::AfterSceneUpdate(*m_Scenes.Active(), m_Scenes.Mode(), m_EditorCamera, m_Framebuffer,

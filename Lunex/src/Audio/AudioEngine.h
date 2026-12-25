@@ -35,7 +35,7 @@ namespace Lunex {
 		std::string Bus;                          // instead of the asset's
 		float FadeIn = -1.0f;                     // < 0: the asset's
 		uint64_t StartAt = 0;                     // engine clock (GetClock) of its first sample, 0 = now
-		bool Preview = false;                     // editor audition: not part of the game
+		bool Preview = false;                     // editor audition: not part of the game, heard without a place
 	};
 
 	// Effects of a bus, all optional
@@ -104,7 +104,15 @@ namespace Lunex {
 		AudioVoice ID = 0;
 		std::string Name, Bus, Clip;            // Clip: file name of the clip that was picked
 		float Time = 0.0f, Duration = 0.0f, Volume = 1.0f, Pitch = 1.0f, Distance = 0.0f;
+		float Heard = 1.0f;                     // Volume with what the distance and the walls take away
 		bool Spatial = false, Loop = false, Paused = false, Streaming = false, Preview = false, Virtual = false;
+	};
+
+	// A sound that was asked for and did not play, or was cut short to make room
+	struct AudioDropInfo {
+		std::string Name, Reason;
+		int Times = 1;                          // it happened
+		double Ago = 0.0;                       // seconds since the last time
 	};
 
 	class AudioEngine {
@@ -132,6 +140,8 @@ namespace Lunex {
 		static void SetVolume(AudioVoice voice, float volume);
 		static void SetPitch(AudioVoice voice, float pitch);
 		static void SetTransform(AudioVoice voice, const glm::vec3& position, const glm::vec3& direction, const glm::vec3& velocity);
+		// How it is heard from its place, while it plays. Whether it has a place at all is set by Play
+		static void SetSpatial(AudioVoice voice, const AudioSpatial& spatial);
 		static void Seek(AudioVoice voice, float seconds);
 		static bool IsPlaying(AudioVoice voice);
 		// Exists but does not advance: paused, held by the game pause or still loading
@@ -147,6 +157,9 @@ namespace Lunex {
 		// Decodes a file in the background. True once Play can start it without waiting
 		static bool Preload(const std::filesystem::path& file);
 		static std::vector<AudioVoiceInfo> GetVoices();
+		// The latest ones, newest first
+		static std::vector<AudioDropInfo> GetDropped();
+		static void ClearDropped();
 
 		static void SetListener(const glm::vec3& position, const glm::vec3& forward, const glm::vec3& up, const glm::vec3& velocity);
 		static glm::vec3 GetListenerPosition();
