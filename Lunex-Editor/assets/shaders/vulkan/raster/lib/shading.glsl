@@ -57,7 +57,7 @@ vec3 EnvSpecularLight(vec3 N, vec3 V, float roughness) {
 	vec3 B = cross(N, T);
 	vec2 size = vec2(textureSize(uEnv, 0));
 	float texelAngle = (2.0 * PI / size.x) * (PI / size.y);   // solid angle of a texel at the horizon
-	float turn = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));
+	float turn = fract(52.9829189 * fract(dot(PIXEL_POS, vec2(0.06711056, 0.00583715))));
 	vec3 sum = vec3(0.0);
 	float weight = 0.0;
 	for (int i = 0; i < kSamples; i++) {
@@ -170,7 +170,7 @@ float LocalShadowAt(int first, int type, vec3 P, vec3 N, vec3 lightPos, float sp
 		return sum / 9.0;
 	}
 	// Area light: wide disk rotated per pixel
-	float angle = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715)))) * 6.2831853;
+	float angle = fract(52.9829189 * fract(dot(PIXEL_POS, vec2(0.06711056, 0.00583715)))) * 6.2831853;
 	for (int i = 0; i < 16; i++) {
 		float r = sqrt((float(i) + 0.5) / 16.0) * spread;
 		float th = float(i) * 2.39996323 + angle;

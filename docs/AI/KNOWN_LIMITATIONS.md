@@ -44,7 +44,7 @@ The ones without a date were found by reading the code.
 
 - **Shadows under Vulkan.** The filter, bias and tint of the scene's shadow settings only affect OpenGL (the settings page hides them), and glass casts no shadow at all in the raster renderer (`CastsOpaqueShadow` in `Lunex/src/Renderer/Vulkan/SceneRenderer/Gather/DrawGatherer.cpp`).
 - **Sky under OpenGL.** The sky made with World nodes and the volumes are drawn only by Vulkan.
-- **Scale.** One draw call per mesh and shadow cascade: no instancing, no level of detail for the camera (only an automatic one for shadows, `Lunex/src/Renderer/Shadows/ShadowLod.h`), no occlusion culling. The fog and the sun shadow map have fixed quality. Scenes load in one frame, with nothing drawn meanwhile.
+- **Scale.** One draw call per mesh and shadow cascade: no instancing, no level of detail for the camera (only an automatic one for shadows, `Lunex/src/Renderer/Shadows/ShadowLod.h`), no occlusion culling. The raster fog lives in a grid of the view (8-pixel columns, 64 slices at High): halos and beams thinner than a cell come out softer than in the path tracer. Scenes load in one frame, with nothing drawn meanwhile.
 - **Rendering.** No decals. No render graph, no MSAA under Vulkan. The OpenGL renderer has no TAA, FXAA, DLSS, probes, volumes, depth of field or ambient occlusion pass. The path tracer needs Vulkan and ray tracing hardware. See the feature table in the [Rendering guide](RENDERING_GUIDE.md).
 - **2D physics.** No collision layers, queries or contact events for scripts.
 - **Networking.** No client prediction with input replay, and no relay when both routers use symmetric NAT.

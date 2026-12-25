@@ -90,6 +90,7 @@ namespace Lunex::VulkanScene {
 		GITrace.reset(); GIHistory[0].reset(); GIHistory[1].reset(); GIFilter.reset();
 		GIValid = false;
 		Volume[0].reset(); Volume[1].reset();
+		Fog = {};
 		Occlusion[0].reset(); Occlusion[1].reset();
 		if (HDR) {
 			if (renderChanged) {

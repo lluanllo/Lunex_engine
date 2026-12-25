@@ -14,6 +14,7 @@
 
 #include "Renderer/Vulkan/SceneRenderer/Resources/GpuBuffer.h"
 #include "Renderer/Vulkan/SceneRenderer/Frame/MotionHistory.h"
+#include "Renderer/Vulkan/SceneRenderer/Volumes/FroxelFog.h"
 #include "RHI/Vulkan/Ngx/DlssFeature.h"
 #include "RHI/Vulkan/VulkanTexture.h"
 
@@ -43,7 +44,8 @@ namespace Lunex::VulkanScene {
 		Ref<VulkanTexture2D> GITrace, GIHistory[2], GIFilter;   // screen-space GI (half resolution, on demand)
 		bool GIValid = false;
 		glm::mat4 GIPrevViewProj{ 1.0f };
-		Ref<VulkanTexture2D> Volume[2];                    // world volume: march and blur (half resolution, on demand)
+		Ref<VulkanTexture2D> Volume[2];                    // local volumes: march and blur (half resolution, on demand)
+		FogGrid Fog;                                       // world volume (on demand)
 		Ref<VulkanTexture2D> Flare, Blur;                  // lens flare, depth of field (and motion blur)
 		Ref<VulkanTexture2D> GodRays;                      // light shafts (half resolution, on demand)
 		MotionHistory Motion;                              // last frame's camera and transforms

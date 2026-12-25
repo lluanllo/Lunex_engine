@@ -2,6 +2,11 @@
 // Screen-space passes include it alone (they push their own constants); mesh passes take common.glsl
 
 #version 450
+#ifdef COMPUTE
+#define PIXEL_POS (vec2(gl_GlobalInvocationID.xy) + 0.5)   // (compute shaders read the same libraries)
+#else
+#define PIXEL_POS gl_FragCoord.xy
+#endif
 layout(set = 0, binding = 0) uniform FrameData {
 	mat4 View; mat4 Proj; mat4 ViewProj; mat4 InvViewProj;
 	vec4 CamPos;
@@ -17,7 +22,7 @@ layout(set = 0, binding = 0) uniform FrameData {
 	vec4 Time;         // x seconds
 	mat4 PrevViewProj; // last frame's camera (motion vectors; this frame's on the first one)
 	vec4 Jitter;       // xy: sub-pixel offset of the meshes this frame, clip space (temporal anti-aliasing)
-	// World volume (scene/volume.frag)
+	// World volume (lib/fog_grid.glsl)
 	vec4 VolScatter;   // rgb scattering per unit, w anisotropy
 	vec4 VolAbsorb;    // rgb absorption per unit, w 1 = enabled
 	vec4 VolEmission;  // rgb emission per unit, w distance it reaches

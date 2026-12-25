@@ -55,13 +55,22 @@ Gather (`GatherLights`, `DrawGatherer::GatherMeshes` / `GatherMeshParticles`, `G
 | 3 | `GBuffer` | `DeferredPasses.cpp` |
 | 4 | `AmbientOcclusion` | `ScreenSpacePasses.cpp` |
 | 5 | `Lighting` (+ sky) | `DeferredPasses.cpp` |
-| 6 | `ScreenSpaceGI` (skipped when probes light the view), `ScreenSpaceReflections`, `Volume` | `ScreenSpacePasses.cpp` |
+| 6 | `ScreenSpaceGI` (skipped when probes light the view), `ScreenSpaceReflections`, then `Volume` (below) | `ScreenSpacePasses.cpp`, `VolumePass.cpp` |
 | 7 | `Transparent` (glass, blended, scene 2D) | `TransparentPass.cpp` |
 | 8 | `TemporalAA`, `Upscale` (DLSS) | `TemporalAAPass.cpp`, `UpscalePass.cpp` |
 | 9 | `GodRays`, `DepthOfField`, `MotionBlur`, `Bloom` (+ flare) | `GodRaysPass.cpp`, `LensPasses.cpp`, `MotionBlurPass.cpp` |
 | 10 | `SelectionMask`, `Composite` (tone map, FXAA, wireframe, weight paint, grid, overlay 2D, outline) | `CompositePass.cpp` |
 
 After `Upscale`, the view targets are at output size (`ViewTargets::SwapToOutput`).
+
+**Volume pass.** The World Volume is computed in a grid fitted to the view (`Volumes/FroxelFog`, `raster/lib/fog_grid.glsl`): columns of 8 pixels (wider above 1080 rows, never more than 135 rows) and slices that end at `distance * (i / slices)^2` along the ray. Four compute steps, `raster/volume/fog_*.comp`:
+
+1. `fog_reach`: distance of the farthest surface of each column. Nothing is computed behind it, no light is taken from there, and the pixels read no column that ends in front of their slice (light would leak through walls).
+2. `fog_light`: light toward the viewer per unit of scattering at a point of the cell that changes every frame (a cell and its six neighbours, which step 3 averages, take different sevenths of it). Lights near a cell are taken at a point of their own, by their 1 / distance^2 (`LightAt`, `raster/lib/air_light.glsl`): a phase or a shadow must be read at that same point.
+3. `fog_history`: average with the last frame, reprojected and kept within what the cells around show now. The history point is the middle of the cell **in slices**, not in distance: otherwise it creeps along the view. Only views below `kPreviewFirstView` keep a history.
+4. `fog_integrate`: light and transmittance from the viewer to the end of each slice, written over the samples of step 2.
+
+`scene/volume.frag` lays it over the HDR image at full resolution (`ApplyFog`). The local volumes are **not** in the grid (their smoke is finer than its cells): with one in the scene, the pass marches them at half resolution as before and reads the grid for the fog in front, between and behind them. The compute steps read set 0, so its bindings 0, 1, 4, 5, 7, 8, 10, 18 and 19 are visible to compute; libraries shared with compute use `PIXEL_POS`, not `gl_FragCoord`.
 
 ### Path traced view
 
@@ -214,7 +223,7 @@ Rules:
 | Factor | What it multiplies |
 |---|---|
 | `ShadowResolution`, `ShadowDistance` | shadow maps and the reach of the sun's (`Quality::Shadows`, both APIs) |
-| `VolumeSteps` | steps of the raster fog (32, Vulkan) |
+| `VolumeSteps` | slices of the raster fog grid (`FroxelFog::kSlices` = 64, Vulkan); the smoke of local volumes does not change |
 | `LightProbes` | `ProbeRays` and `ProbeBudget` (Vulkan) |
 | `EffectSamples` | `SSRMaxSteps`, `SSGIRays`, `MotionBlurSamples`, `GodRaysSamples` (both APIs) |
 | `TracedResolution` | `RenderScale` and `MovingScale` of the path tracer. With ray reconstruction, `Quality::DlssMode` picks a mode of less resolution than `DlssQuality` when the factor asks for it, never one of more |
