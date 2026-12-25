@@ -3,6 +3,7 @@
 
 #include "Asset/PrefabLinks.h"
 #include "Scene/Components.h"
+#include "Scene/SceneSerializer.h"
 #include "UI/LunexUI.h"
 
 namespace Lunex {
@@ -18,14 +19,21 @@ namespace Lunex {
 	}
 
 	bool PrefabCard::Draw(Entity entity) {
-		const Entity root = PrefabLinks::RootOf(entity);
+		Entity root = PrefabLinks::RootOf(entity);
 		if (!root) return false;
-		// Comparing reads the copy as text: not every frame
+		// Not every frame, and only when something it depends on changed: comparing looks at the whole copy
 		const uint64_t id = static_cast<uint64_t>(entity.GetUUID());
 		if (id != m_Entity || ImGui::GetTime() - m_Time > 0.5) {
 			m_Entity = id;
 			m_Time = ImGui::GetTime();
-			m_Changes = PrefabLinks::ChangesOf(entity);
+			Scene& scene = *entity.GetScene();
+			std::error_code error;
+			std::string state = SceneSerializer::EntityToText(entity) + root.GetComponent<PrefabLinkComponent>().Version +
+				std::to_string(scene.GetAllEntitiesWith<IDComponent>().size()) + ' ' + std::to_string(std::filesystem::last_write_time(PrefabLinks::FileOf(root), error).time_since_epoch().count());
+			if (state != m_State) {
+				m_State = std::move(state);
+				m_Changes = PrefabLinks::ChangesOf(entity);
+			}
 		}
 
 		bool acted = false;
@@ -64,7 +72,7 @@ namespace Lunex {
 		ImGui::EndChild();
 		ImGui::PopStyleColor();
 		ImGui::Spacing();
-		if (acted) m_Entity = 0;
+		if (acted) { m_Entity = 0; m_State.clear(); }
 		return acted;
 	}
 

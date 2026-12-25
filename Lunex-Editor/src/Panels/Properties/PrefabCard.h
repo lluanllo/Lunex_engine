@@ -25,6 +25,7 @@ namespace Lunex {
 	private:
 		uint64_t m_Entity = 0;
 		double m_Time = 0.0;
+		std::string m_State;          // what m_Changes was found with
 		PrefabLinks::Paths m_Changes;
 	};
 

@@ -157,8 +157,22 @@ namespace Lunex::PrefabLinks {
 			return roots;
 		}
 
-		// The entities of the copy as text: enough to compare it, without reading the whole scene
-		Nodes CopyNodes(Entity root) {
+		// What PrefabMerge needs of the entities that are not compared
+		YAML::Node Outline(Scene& scene, Entity entity) {
+			YAML::Node node;
+			node["Entity"] = static_cast<uint64_t>(entity.GetUUID());
+			if (entity.HasComponent<PrefabLinkComponent>()) {
+				const auto& link = entity.GetComponent<PrefabLinkComponent>();
+				node["PrefabLinkComponent"]["Prefab"] = link.Prefab;
+				node["PrefabLinkComponent"]["Source"] = link.Source;
+			}
+			if (Entity parent = scene.GetParent(entity)) node["RelationshipComponent"]["ParentID"] = static_cast<uint64_t>(parent.GetUUID());
+			return node;
+		}
+
+		// The entities of the copy as text: enough to compare it, without reading the whole scene.
+		// With `only`, that one, and the outline of the others
+		Nodes CopyNodes(Entity root, Entity only) {
 			Scene& scene = *root.GetScene();
 			Nodes nodes;
 			std::vector<Entity> open{ root };
@@ -166,21 +180,21 @@ namespace Lunex::PrefabLinks {
 			for (size_t i = 0; i < open.size(); i++) {
 				Entity entity = open[i];
 				if (!seen.insert(static_cast<uint64_t>(entity.GetUUID())).second) continue;
-				nodes.push_back(YAML::Load(SceneSerializer::EntityToText(entity)));
+				nodes.push_back(!only || entity == only ? YAML::Load(SceneSerializer::EntityToText(entity)) : Outline(scene, entity));
 				for (Entity child : scene.GetChildren(entity)) open.push_back(child);
 			}
 			return nodes;
 		}
 
-		// The changes of the copy against the version it is synchronised with
-		bool Compare(Entity root, PrefabMerge::CopyChanges& changes) {
+		// The changes of the copy (or of `only`, one of its entities) against the version it is synchronised with
+		bool Compare(Entity root, PrefabMerge::CopyChanges& changes, Entity only = {}) {
 			const auto& link = root.GetComponent<PrefabLinkComponent>();
 			File* file = Open(link.Prefab);
 			if (!file) return false;
 			const auto version = file->Versions.find(link.Version);
 			if (version == file->Versions.end()) return false;
-			const Nodes nodes = CopyNodes(root);
-			changes = PrefabMerge::ChangesOf(nodes, static_cast<uint64_t>(root.GetUUID()), Normal(version->second));
+			const Nodes nodes = CopyNodes(root, only);
+			changes = PrefabMerge::ChangesOf(nodes, static_cast<uint64_t>(root.GetUUID()), Normal(version->second), only ? static_cast<uint64_t>(only.GetUUID()) : 0);
 			return true;
 		}
 
@@ -297,7 +311,7 @@ namespace Lunex::PrefabLinks {
 	Paths ChangesOf(Entity entity) {
 		Entity root = RootOf(entity);
 		PrefabMerge::CopyChanges changes;
-		if (!root || !Compare(root, changes)) return {};
+		if (!root || !Compare(root, changes, entity)) return {};
 		return changes.Entities[static_cast<uint64_t>(entity.GetUUID())];
 	}
 

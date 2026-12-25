@@ -8,6 +8,7 @@
 #include "Editor/Entities/EntityIcons.h"
 #include "UI/Controls/ContextMenu.h"
 
+#include "Asset/PrefabLinks.h"
 #include "Scene/Components.h"
 
 #include "../UI/UICore.h"
@@ -258,7 +259,7 @@ namespace Lunex {
 			dl->AddLine(ImVec2(eye.x, eye.y + s), ImVec2(eye.x + s, eye.y), IM_COL32(200, 90, 70, 255), 1.5f);
 		}
 		// A linked copy of a prefab: its names in the prefab's colour, the icon on its root
-		const bool linked = entity.HasComponent<PrefabLinkComponent>();
+		const bool linked = static_cast<bool>(PrefabLinks::RootOf(entity));   // (one moved out of its copy is not)
 		if (linked && !entity.GetComponent<PrefabLinkComponent>().Prefab.empty()) {
 			const float s = m_Style.IconSize - 2.0f;
 			const float right = entity.HasComponent<HiddenComponent>() ? s + 6.0f : 0.0f;

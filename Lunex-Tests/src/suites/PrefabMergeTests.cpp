@@ -98,6 +98,21 @@ namespace Suite_PrefabMerge {
 		scene[0]["LightComponent"]["Range"] = 25;
 		changes = ChangesOf(scene, kA, base);
 		Check(changes.Entities[kA] == Paths{ "LightComponent/Range" }, "a changed field");
+		{
+			// One entity compared alone, with only the outline of the others
+			const auto outline = [&](size_t whole) {
+				Nodes nodes;
+				for (size_t i = 0; i < scene.size(); i++) {
+					YAML::Node node = YAML::Clone(scene[i]);
+					if (i != whole) for (const char* key : { "TagComponent", "TransformComponent", "LightComponent" }) node.remove(key);
+					nodes.push_back(node);
+				}
+				return nodes;
+			};
+			const CopyChanges first = ChangesOf(outline(0), kA, base, kA), second = ChangesOf(outline(1), kA, base, kA + 1);
+			Check(first.Entities.size() == 1 && first.Entities.at(kA) == changes.Entities[kA] && first.Removed == changes.Removed, "the same changes for one entity alone");
+			Check(second.Entities.size() == 1 && second.Entities.at(kA + 1) == changes.Entities[kA + 1], "also for one that is not the root");
+		}
 		PrefabData newer = Make();
 		newer.Entities[0]["LightComponent"]["Intensity"] = "7.0";
 		newer.Entities[0]["TagComponent"]["Tag"] = "Cannon";

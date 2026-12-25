@@ -43,8 +43,9 @@ namespace Lunex::PrefabMerge {
 	Paths Diff(const YAML::Node& mine, const YAML::Node& prefab, bool isRoot);
 	YAML::Node Merge(const YAML::Node& mine, const YAML::Node& prefab, const Paths& changed, bool isRoot);
 
-	// `scene` may hold more than the copy whose root has the ID `root`
-	CopyChanges ChangesOf(const Nodes& scene, uint64_t root, const PrefabData& prefab);
+	// `scene` may hold more than the copy whose root has the ID `root`. With `only`, the fields of that entity
+	// alone are compared: of the others it is enough to have Entity, PrefabLinkComponent and RelationshipComponent
+	CopyChanges ChangesOf(const Nodes& scene, uint64_t root, const PrefabData& prefab, uint64_t only = 0);
 	// Writes them into the PrefabLinkComponent of the entities
 	void Store(Nodes& scene, uint64_t root, const CopyChanges& changes);
 	// Brings the copy to `prefab`, keeping what its stored Changed and Removed say

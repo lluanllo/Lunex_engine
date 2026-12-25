@@ -139,13 +139,13 @@ namespace Lunex::PrefabMerge {
 			return view;
 		}
 
-		// The prefab's entities with the IDs of the copy, so that references between them match
+		// An entity of the prefab with the IDs of the copy, so that references between them match
+		YAML::Node RemappedNode(const YAML::Node& node, const std::unordered_map<uint64_t, uint64_t>& ids) {
+			return YAML::Load(RemapEntityIDs(YAML::Dump(node), IdOf(node), ids));
+		}
 		std::unordered_map<std::string, YAML::Node> Remapped(const PrefabData& prefab, const std::unordered_map<uint64_t, uint64_t>& ids) {
 			std::unordered_map<std::string, YAML::Node> out;
-			for (const YAML::Node& node : prefab.Entities) {
-				const uint64_t id = IdOf(node);
-				out.emplace(SourceOf(id), YAML::Load(RemapEntityIDs(YAML::Dump(node), id, ids)));
-			}
+			for (const YAML::Node& node : prefab.Entities) out.emplace(SourceOf(IdOf(node)), RemappedNode(node, ids));
 			return out;
 		}
 
@@ -259,23 +259,24 @@ namespace Lunex::PrefabMerge {
 		return result;
 	}
 
-	CopyChanges ChangesOf(const Nodes& scene, uint64_t root, const PrefabData& prefab) {
+	CopyChanges ChangesOf(const Nodes& scene, uint64_t root, const PrefabData& prefab, uint64_t only) {
 		CopyChanges changes;
 		const CopyView view = Look(scene, root);
-		const auto theirs = Remapped(prefab, IdsInCopy(prefab, view));
-		std::unordered_map<uint64_t, std::string> prefabSources;
-		for (const YAML::Node& node : prefab.Entities) prefabSources[IdOf(node)] = SourceOf(IdOf(node));
+		const auto ids = IdsInCopy(prefab, view);
+		std::unordered_set<uint64_t> prefabIDs;
+		for (const YAML::Node& node : prefab.Entities) prefabIDs.insert(IdOf(node));
 
-		for (const auto& [source, id] : view.Linked) {
-			const auto it = theirs.find(source);
-			if (it == theirs.end()) continue;
-			const YAML::Node& mine = scene[view.Index.at(id)];
+		for (const YAML::Node& node : prefab.Entities) {
+			const auto linked = view.Linked.find(SourceOf(IdOf(node)));
+			if (linked == view.Linked.end() || (only && linked->second != only)) continue;
+			const uint64_t id = linked->second;
+			const YAML::Node theirs = RemappedNode(node, ids);
 			Paths& paths = changes.Entities[id];
-			paths = Diff(mine, it->second, id == root);
+			paths = Diff(scene[view.Index.at(id)], theirs, id == root);
 			if (id == root) continue;
 			// (the parent in the prefab has the copy's ID after the remap)
-			uint64_t expected = ParentOf(it->second);
-			if (const auto p = prefabSources.find(expected); p != prefabSources.end()) expected = 0;   // deleted from the copy
+			uint64_t expected = ParentOf(theirs);
+			if (prefabIDs.count(expected)) expected = 0;   // deleted from the copy
 			const uint64_t actual = view.Parents.at(id);
 			if (expected ? actual != expected : !view.Sources.count(actual)) paths.push_back("Parent");
 		}

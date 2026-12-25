@@ -90,7 +90,9 @@ namespace Lunex {
 		// `link`: the copy stays linked to the file (Asset/PrefabLinks.h); the editor's placements only
 		Entity Instantiate(const Ref<Scene>& scene, const glm::vec3& position = glm::vec3(0.0f), bool link = false);
 		
-		// A prefab file placed in a scene (rotation in degrees, added to its own). The file is read once. Empty: not found
+		// The file, read once and again when it changes. Null: not found
+		static Ref<Prefab> Shared(const std::filesystem::path& path);
+		// A prefab file placed in a scene (rotation in degrees, added to its own). Empty: not found
 		static Entity Spawn(Scene& scene, const std::string& path, const glm::vec3& position, const glm::vec3& rotation = glm::vec3(0.0f));
 
 		// Instantiate as child of another entity

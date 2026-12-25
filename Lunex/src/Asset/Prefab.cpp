@@ -286,13 +286,24 @@ namespace Lunex {
 	// INSTANTIATION
 	// ============================================================================
 
+	Ref<Prefab> Prefab::Shared(const std::filesystem::path& path) {
+		struct Loaded { Ref<Prefab> Asset; std::filesystem::file_time_type Time; };
+		static std::unordered_map<std::string, Loaded> s_Loaded;
+		std::error_code error;
+		const auto time = std::filesystem::last_write_time(path, error);
+		const std::string key = path.string();
+		const auto it = s_Loaded.find(key);
+		if (!error && it != s_Loaded.end() && it->second.Time == time) return it->second.Asset;
+		Ref<Prefab> prefab = error ? nullptr : LoadFromFile(path);
+		if (prefab) s_Loaded[key] = { prefab, time };
+		else s_Loaded.erase(key);
+		return prefab;
+	}
+
 	Entity Prefab::Spawn(Scene& scene, const std::string& path, const glm::vec3& position, const glm::vec3& rotation) {
-		static std::unordered_map<std::string, Ref<Prefab>> s_Cache;
 		const std::string file = Project::ResolveAssetPath(path).string();
-		Ref<Prefab>& prefab = s_Cache[file];
-		if (!prefab) prefab = LoadFromFile(file);
+		const Ref<Prefab> prefab = Shared(file);
 		if (!prefab) {
-			s_Cache.erase(file);
 			LNX_LOG_WARN("Prefab not found: {0}", file);
 			return {};
 		}
