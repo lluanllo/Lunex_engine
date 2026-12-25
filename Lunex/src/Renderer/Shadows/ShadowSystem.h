@@ -13,6 +13,7 @@
 #include "ShadowTileCache.h"
 #include "Scene/Camera/CameraData.h"
 #include "Core/Core.h"
+#include "Renderer/Quality.h"
 #include "Renderer/Shader.h"
 #include "Renderer/UniformBuffer.h"
 #include "RHI/RHI.h"
@@ -49,7 +50,8 @@ namespace Lunex {
 		// ----- Configuration -----
 
 		void SetConfig(const ShadowConfig& config);
-		const ShadowConfig& GetConfig() const { return m_Config; }
+		// What the scene asks for (what is saved); it is drawn as Quality::Shadows says
+		const ShadowConfig& GetConfig() const { return m_Authored; }
 
 		void SetEnabled(bool enabled) { m_Enabled = enabled; }
 		bool IsEnabled() const { return m_Enabled; }
@@ -133,7 +135,10 @@ namespace Lunex {
 		Ref<Shader> m_TintShader;
 
 	private:
-		ShadowConfig m_Config;
+		ShadowConfig m_Authored;         // of the scene
+		ShadowConfig m_Config;           // ...as it is drawn
+		QualityConfig m_DrawnQuality;
+		void UseConfig(const ShadowConfig& config);
 		bool m_Enabled = true;
 		// Orthographic views: the eye sits far behind the scene, so the shadowed depth range is
 		// the slab around the focal point instead of [near, MaxShadowDistance]

@@ -10,6 +10,7 @@ namespace Lunex::SceneSettingsSerializer {
 	namespace {
 		using YamlFields::ReadInto;
 		constexpr const char* kShadows = "GlobalShadows";
+		constexpr int kShadowsVersion = 2;
 
 		// Scenes saved before the World graph: their sky settings become a graph
 		void ReadLegacySkybox(const YAML::Node& sky) {
@@ -43,6 +44,7 @@ namespace Lunex::SceneSettingsSerializer {
 			auto& shadows = ShadowSystem::Get();
 			const ShadowConfig& c = shadows.GetConfig();
 			out << YAML::Key << kShadows << YAML::Value << YAML::BeginMap;
+			out << YAML::Key << "Version" << YAML::Value << kShadowsVersion;
 			out << YAML::Key << "Enabled" << YAML::Value << shadows.IsEnabled();
 			LNX_SHADOW_CONFIG_FIELDS(LNX_YAML_WRITE_FIELD)
 			out << YAML::EndMap;
@@ -55,6 +57,8 @@ namespace Lunex::SceneSettingsSerializer {
 			ShadowConfig c = shadows.GetConfig();
 			constexpr const char* kName = kShadows;
 			LNX_SHADOW_CONFIG_FIELDS(LNX_YAML_READ_FIELD)
+			// Vulkan drew 100 m whatever the scene said, and 200 was the default nobody had touched: scenes look as they did there
+			if (!node["Version"] && c.MaxShadowDistance == 200.0f) c.MaxShadowDistance = ShadowConfig{}.MaxShadowDistance;
 			shadows.SetConfig(c);
 			LNX_LOG_INFO("Loaded global shadow settings (Enabled={0}, CSM={1}x{2}, MaxDist={3})",
 				shadows.IsEnabled() ? "true" : "false", c.CSMCascadeCount, c.DirectionalResolution, c.MaxShadowDistance);

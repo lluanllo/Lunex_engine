@@ -4,6 +4,7 @@
 #include "ProjectSettings.h"
 #include "Renderer/PostProcess/PostProcessRenderer.h"
 #include "Renderer/Deferred/DeferredRenderer.h"
+#include "Renderer/Quality.h"
 #include "Renderer/RenderOptions.h"
 #include "Physics/PhysicsCore.h"
 #include "Physics/PhysicsLayers.h"
@@ -49,6 +50,16 @@ namespace Lunex::EngineSettings {
 			if (v.Field("FrustumCulling", culling) && v.IsReading()) DeferredRenderer::SetFrustumCullingEnabled(culling);
 		}
 
+		// The level by name, then its factors (a file whose level is not one of ours has them)
+		void QualityFields(QualityConfig& c, SettingsFieldVisitor& v) {
+			std::string level = Quality::LevelName(c);
+			if (v.Field("Level", level) && v.IsReading() && level != Quality::kCustom && !Quality::SetLevel(c, level))
+				LNX_LOG_WARN("There is no quality level '{0}': Low, Medium, High or Ultra", level);
+			#define LNX_X(f) v.Field(#f, c.f);
+			LNX_QUALITY_FIELDS(LNX_X)
+			#undef LNX_X
+		}
+
 		void PhysicsFields(PhysicsConfig& c, SettingsFieldVisitor& v) {
 			v.Field("Gravity", c.Gravity);
 			v.Field("FixedTimestep", c.FixedTimestep);
@@ -73,6 +84,9 @@ namespace Lunex::EngineSettings {
 				RenderOptions::Get() = RenderOptions{};
 				DeferredRenderer::SetFrustumCullingEnabled(true);
 			}));
+
+		ProjectSettings::Register(SettingsSection::ForConfig<QualityConfig>("Quality",
+			[]() -> QualityConfig& { return Quality::Get(); }, QualityFields));
 
 		// The physics world takes a copy: edited here, handed back after reading
 		ProjectSettings::Register(SettingsSection("Physics",

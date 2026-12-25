@@ -30,6 +30,7 @@
  */
 
 #include "Renderer/PostProcess/PostProcessRenderer.h"
+#include "Renderer/Quality.h"
 
 #include <glm/glm.hpp>
 
@@ -106,6 +107,7 @@ namespace Lunex {
 		std::string m_Csv;
 		std::filesystem::path m_PendingCapture;   // OpenGL: taken once the frame is drawn
 		std::unique_ptr<PostProcessConfig> m_ProjectPost;   // the project's settings, under each test's Post
+		QualityConfig m_ProjectQuality;
 	};
 
 }

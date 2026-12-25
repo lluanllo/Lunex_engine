@@ -128,7 +128,7 @@ namespace Lunex::VulkanScene {
 		frame.CascadeDepth = sun.Depth;
 		// The sun's size softens its shadows: the same angle the path tracer uses
 		const float sunRadius = std::tan(glm::radians(PostProcessRenderer::GetConfig().PathTracer.SunAngle) * 0.5f);
-		frame.ShadowParams = glm::vec4(sunShadow ? static_cast<float>(sun.Count) : 0.0f, 1.0f / static_cast<float>(kShadowSize), 1.0f, sunRadius);
+		frame.ShadowParams = glm::vec4(sunShadow ? static_cast<float>(sun.Count) : 0.0f, 1.0f / static_cast<float>(r.Shadow->GetWidth()), 1.0f, sunRadius);
 		frame.OutlineColor = glm::vec4(1.0f, 0.55f, 0.1f, 1.0f);
 		frame.Viewport = glm::vec4(static_cast<float>(view.Width), static_cast<float>(view.Height), 1.0f / view.Width, 1.0f / view.Height);
 		frame.PrevViewProj = prevViewProj;
