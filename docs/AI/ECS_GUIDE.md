@@ -50,7 +50,7 @@ operator bool() const;                         // only "not null": see traps
 | Component references move on removal | Removing a component, or destroying an entity, moves another component of the same type into the freed slot. Do not keep a `T&` across removals. |
 | `DestroyEntity` ignores the hierarchy | Children keep a dangling parent UUID and the parent keeps the child's. The caller fixes it: `Lunex-Editor/src/Editor/Entities/EntityOperations.cpp` (`EntityOperations::DeleteSelection` reparents, `DestroyRecursive` removes the subtree, after `RemoveParent`); `Lunex/src/Scene/Systems/BlueprintSystem.cpp` removes children first. |
 | Removal has no hook | There is `OnComponentAdded`, no "removed" counterpart. |
-| Lookup by UUID is linear | `GetEntityByUUID` scans every `IDComponent`; `GetParent` and `GetChildren` call it. |
+| An ID is given once | `GetEntityByUUID` reads a map kept by the registry's signals of `IDComponent` (added, destroyed). Do not write `IDComponent::ID` of a living entity: the map would not know. |
 | `TransformComponent` is local | Children inherit position, rotation and scale. For the world: `GetWorldTransform`, `GetWorldPose` (position, angles, scale), `GetCameraTransform` (no scale, for a view matrix); to write it: `SetWorldTransform`, `SetWorldPose`, `SetWorldPosition`. `SetParent` and `RemoveParent` keep the place in the world. |
 | Global state | World (sky, fog) is `World::Get()`, shadows are `ShadowSystem::Get()`, time scale is static. They are not per `Scene`. |
 | `Scene::Copy` is entities and components | It keeps UUIDs and viewport size, not the pause flag or any system state. A new component is copied only if it is in `AllComponents`. |

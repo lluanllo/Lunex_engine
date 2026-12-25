@@ -166,6 +166,11 @@ namespace Lunex {
 			void UpdateSystemsUnlessPaused(Timestep ts, SceneMode mode);
 			
 		private:
+			// The entity of every ID, kept by the registry's signals: parents are looked up for every entity drawn.
+			// Before the registry: it outlives it
+			std::unordered_map<UUID, entt::entity> m_ByID;
+			void RememberID(entt::registry& registry, entt::entity entity);
+			void ForgetID(entt::registry& registry, entt::entity entity);
 			entt::registry m_Registry;
 			SceneContext m_Context;
 			bool m_Paused = false;
