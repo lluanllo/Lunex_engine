@@ -48,7 +48,7 @@ The ones without a date were found by reading the code.
 - **Rendering.** No decals. No render graph, no MSAA under Vulkan. The OpenGL renderer has no TAA, FXAA, DLSS, probes, volumes, depth of field or ambient occlusion pass. The path tracer needs Vulkan and ray tracing hardware. See the feature table in the [Rendering guide](RENDERING_GUIDE.md).
 - **2D physics.** No collision layers, queries or contact events for scripts.
 - **Networking.** No client prediction with input replay, and no relay when both routers use symmetric NAT.
-- **Scripts.** A changed script loads at the next Play, not while the game runs. No generic access to the fields of any component: only what each API covers. There is no C# (the README says there is).
+- **Scripts.** A script reloaded while the editor plays runs `Start` again and keeps only its public variables and those of `KeepVar`: a script whose `Start` changes the scene begins again unless it asks `IsReloading()`. The runtime does not reload. No generic access to the fields of any component: only what each API covers. There is no C# (the README says there is).
 - **Editor.** The unsaved-changes question and the autosave cover the scene only, not the documents of the asset editors. References between pasted entities follow the copies only for generated (long) IDs.
 - **Export.** Only for the system the editor runs on.
 - **Assets.** A material file changed outside the editor is not reloaded (`MaterialRegistry::Update` has no caller). Images `.exr`, `.ktx`, `.ktx2` are not decoded. `AssetRegistry`, `AssetManager` and `AssetLoader` are initialized but nothing loads through them. Textures and prefabs are not part of the unified asset system (`Lunex/src/Core/Lunex.h` says "coming soon"); they have their own code.

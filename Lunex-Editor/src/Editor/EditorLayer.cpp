@@ -353,7 +353,7 @@ namespace Lunex {
 		FrameProfiler::BeginFrame(ts.GetMilliseconds());
 		JobSystem::Get().FlushMainThreadCommands(0);   // results of worker jobs for the main thread
 
-		if (m_Scenes.IsEditing()) m_ScriptCompiler.Update(ts, m_Scenes.Active().get());
+		if (m_Scenes.IsEditing() || m_Scenes.IsPlaying()) m_ScriptCompiler.Update(ts, m_Scenes.Active().get(), m_Scenes.IsPlaying());
 		InputManager::Get().Update(ts);
 
 		World::Get().ApplyIfChanged();   // the World graph (Settings > World, World Nodes, undo) into the sky

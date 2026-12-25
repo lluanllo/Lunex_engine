@@ -81,6 +81,7 @@ Call in `Start`. The value set in the inspector replaces the code default at reg
 
 - `RegisterVar(const std::string& name, T* var)` for `float`, `int`, `bool`, `Vec2`, `Vec3`, `std::string`.
 - `RegisterVarRange(name, float* var, float min, float max)`, `RegisterVarTooltip(name, float* var, const std::string& tooltip)`.
+- `KeepVar(name, T* var)`, same types, in `Start`: a private variable that keeps its value when the script is reloaded while the game runs. `IsReloading()`, in `Start` and `OnDestroy`: true during that change. See [How scripts are built](#how-scripts-are-built).
 - The inspector finds variables **by parsing the source** (`Lunex/src/Scripting/ScriptReflection.cpp`): use a literal name, `&member`, and declare the member as `Type member = value;` in the same file.
 
 ### Script helpers
@@ -264,8 +265,10 @@ Blueprints: Set Setting, Set Setting Text, Get Setting, Save Setting, Reset Sett
 `Lunex/src/Scripting/ScriptBuild.cpp` (`ScriptBuild::Compile`, `NeedsCompile`). One shared library per script: `<script folder>/bin/<Debug|Release|Dist>/<name>`.
 
 - Windows needs MSVC (found with vswhere); Linux uses `CXX`, g++ or clang++. C++20. The build compiles the script plus `LunexScriptingAPI.cpp`; it cannot pull in other `.cpp` files.
-- When: at scene start (`ScriptingEngine::OnScriptsStart`, out-of-date scripts in parallel), and in the background while editing (`Lunex-Editor/src/Editor/Scripting/ScriptAutoCompiler.cpp`) when the component has `AutoCompile`.
-- A loaded script is a private copy of the library, so rebuilding during play works; the running instance keeps the old code. Errors show in the log and the inspector (`ScriptBuild::GetStatus`).
+- When: at scene start (`ScriptingEngine::OnScriptsStart`, out-of-date scripts in parallel), and in the background while the editor edits or plays (`Lunex-Editor/src/Editor/Scripting/ScriptAutoCompiler.cpp`, one look at the files per second) when the component has `AutoCompile`.
+- A loaded script is a private copy of the library, so rebuilding during play works. The library is made apart and replaces the old one when it is ready: scripts that start meanwhile use the previous one.
+- Reload while playing, editor only (`ScriptingEngine::ReloadRebuilt`, values in `Lunex/src/Scripting/ScriptReload.h`): when a new version is ready it replaces every running instance. The old one gets `OnDestroy`, the new one `Start`. Public variables the game or the inspector changed after `Start` keep their value; untouched ones take the value of the new code; `KeepVar` ones always keep theirs. Everything else starts from zero: a `Start` that creates, destroys or renames entities must ask `IsReloading()`. A build with errors, or a library that does not load, leaves the running version in place.
+- Errors show in the log and the inspector (`ScriptBuild::GetStatus`).
 - Export (`Lunex/src/Project/Export/GameExporter.cpp`) compiles scripts and plugins; the game then only loads what exists (`SetPrebuiltOnly`). Running a project from its folder (`--project`) compiles like the editor. See [Build and test](BUILD_AND_TEST.md).
 
 ## Versioning and services

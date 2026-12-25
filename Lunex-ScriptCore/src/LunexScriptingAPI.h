@@ -1065,6 +1065,7 @@ namespace Lunex {
             profiler = ProfilerAPI(Service<ProfilerService>("Lunex.Profiler"));
             gamepad = GamepadAPI(Service<GamepadService>("Lunex.Gamepad"));
             m_Gameplay = Service<GameplayService>("Lunex.Gameplay");
+            m_Reload = Service<ReloadService>("Lunex.Reload");
             physics = PhysicsAPI(m_Gameplay, m_Self);
             tags = TagsAPI(m_Gameplay, m_Self);
             interaction = InteractionAPI(m_Gameplay, m_Self);
@@ -1311,7 +1312,27 @@ namespace Lunex {
             AddVar(meta);
         }
 
+        // Editor, script saved while the game runs: its new version replaces it without stopping. Start runs again,
+        // public variables the game changed keep their value, and so do these. Call it in Start, like RegisterVar;
+        // from then on the variable has the value the earlier version left
+        void KeepVar(const std::string& name, float* var)       { Keep(name, VarType::Float, var); }
+        void KeepVar(const std::string& name, int* var)         { Keep(name, VarType::Int, var); }
+        void KeepVar(const std::string& name, bool* var)        { Keep(name, VarType::Bool, var); }
+        void KeepVar(const std::string& name, Vec2* var)        { Keep(name, VarType::Vec2, var); }
+        void KeepVar(const std::string& name, Vec3* var)        { Keep(name, VarType::Vec3, var); }
+        void KeepVar(const std::string& name, std::string* var) { Keep(name, VarType::String, var); }
+
+        // In Start and OnDestroy: the script is being replaced by its new version, the game goes on
+        // (to leave alone what it already created)
+        bool IsReloading() const { return m_Reload && m_Reload->IsReloading(); }
+
     private:
+        void Keep(const std::string& name, VarType type, void* var) {
+            if (!m_Reload) return;
+            m_Reload->Restore(name.c_str(), static_cast<int>(type), var);
+            m_Reload->Keep(name.c_str(), static_cast<int>(type), var);
+        }
+
         void CallStart() {
             if (m_Started) return;
             m_Started = true;
@@ -1354,7 +1375,7 @@ namespace Lunex {
 
         // Re-registering a name (Start runs again on every Play) replaces the entry
         void AddVar(const VarMetadata& meta) {
-            ApplyInspectorOverride(meta);
+            if (!m_Reload || !m_Reload->Restore(meta.Name.c_str(), static_cast<int>(meta.Type), meta.DataPtr)) ApplyInspectorOverride(meta);
             for (auto& existing : m_PublicVariables) {
                 if (existing.Name == meta.Name) { existing = meta; return; }
             }
@@ -1381,6 +1402,7 @@ namespace Lunex {
 
         void* m_Self = nullptr;
         const GameplayService* m_Gameplay = nullptr;
+        const ReloadService* m_Reload = nullptr;
         uint64_t m_LastEvent = 0;
 
         EngineContext* m_Context = nullptr;

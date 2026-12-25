@@ -87,6 +87,7 @@ namespace Lunex {
 		ScriptBindings::BindSettingsService();
 		ScriptBindings::BindDataService();
 		ScriptBindings::BindProfilerService();
+		ScriptBindings::BindReloadService();
 		services.GetService = &ScriptBindings::FindService;
 		m_EngineContext->services = &services;
 	}
@@ -213,7 +214,7 @@ namespace Lunex {
 		for (entt::entity entity : entities) {
 			auto& component = registry.get<ScriptComponent>(entity);
 			for (size_t i = 0; i < component.GetScriptCount() && i < component.CompiledDLLPaths.size(); i++)
-				if (auto it = m_CompiledDLLs.find(component.ScriptPaths[i]); it != m_CompiledDLLs.end() && !it->second.empty())
+				if (auto it = m_CompiledDLLs.find(component.ScriptPaths[i]); it != m_CompiledDLLs.end())   // (empty: it failed, no old code runs)
 					component.CompiledDLLPaths[i] = it->second;
 		}
 	}
@@ -241,28 +242,106 @@ namespace Lunex {
 				instance.Entity = entity;
 				instance.Index = i;
 				instance.Source = source;
-				instance.Plugin = std::make_unique<ScriptPlugin>();
-				// A private copy, so the original DLL can be recompiled while playing
-				const std::string loadPath = ScriptBuild::MakeLoadableCopy(dll);
-				if (loadPath != dll) instance.LoadedCopy = loadPath;
 				m_Instances.push_back(std::move(owned));
 
-				m_EngineContext->CurrentEntity = ScriptBindings::HandleOf(entity);
-				ScriptBindings::State().LoadingScript = i;
-				if (!instance.Plugin->Load(loadPath, m_EngineContext.get())) {
+				if (!Open(instance, dll)) {
 					LNX_LOG_ERROR("Failed to load script #{0}: {1}", i + 1, dll);
 					instance.Ended = true;
 					continue;
 				}
-				if (instance.Ended) {
-					instance.Plugin->OnPlayModeExit();   // destroyed by its own Start
-					continue;
-				}
-				instance.Plugin->OnPlayModeEnter();
+				Begin(instance);
+				if (instance.Ended) continue;
 				IsAttached(registry, instance);   // marks it as loaded in the component
 				LNX_LOG_INFO("Script #{0} loaded and started: {1}", i + 1, dll);
 			}
 		}
+	}
+
+	bool ScriptingEngine::Open(Instance& instance, const std::string& dll) {
+		instance.Build = ScriptBuild::GetStatus(ScriptBuild::ResolveScriptPath(instance.Source)).Build;
+		// A private copy, so the original DLL can be recompiled while playing
+		const std::string loadPath = ScriptBuild::MakeLoadableCopy(dll);
+		if (loadPath != dll) instance.LoadedCopy = loadPath;
+		instance.Plugin = std::make_unique<ScriptPlugin>();
+		return instance.Plugin->Open(loadPath);
+	}
+
+	static std::vector<ScriptReload::Variable> PublicVariables(const ScriptPlugin& plugin) {
+		std::vector<ScriptReload::Variable> out;
+		for (const VarMetadata& v : plugin.GetModule()->GetPublicVariables())
+			out.push_back({ v.Name, static_cast<ScriptFieldType>(v.Type), v.DataPtr });
+		return out;
+	}
+
+	void ScriptingEngine::Begin(Instance& instance, const ScriptReload::Values* carried) {
+		auto& state = ScriptBindings::State();
+		m_EngineContext->CurrentEntity = ScriptBindings::HandleOf(instance.Entity);
+		state.LoadingScript = instance.Index;
+		state.Reloading = carried != nullptr;
+		state.Carried = carried;
+		state.Kept = &instance.Memory.Kept;
+		instance.Plugin->Start(m_EngineContext.get());
+		if (instance.Ended) instance.Plugin->OnPlayModeExit();   // destroyed by its own Start
+		else instance.Plugin->OnPlayModeEnter();
+		state.Reloading = false;
+		state.Carried = nullptr;
+		state.Kept = nullptr;
+		if (!instance.Ended) instance.Memory.AtStart = ScriptReload::ReadAll(PublicVariables(*instance.Plugin));
+	}
+
+	// ------------------------------------------------------------------------
+	// Replacing
+	// ------------------------------------------------------------------------
+
+	size_t ScriptingEngine::ReloadRebuilt() {
+		if (!m_Running || !m_CurrentScene) return 0;
+		ScriptBindings::State().CurrentScene = m_CurrentScene;
+		entt::registry& registry = *m_CurrentScene->GetContext().Registry;
+
+		size_t total = 0;
+		std::unordered_map<std::string, ScriptBuildStatus> builds;   // many entities share a script
+		std::unordered_map<std::string, size_t> reloaded;
+		for (size_t i = 0; i < m_Instances.size(); i++) {
+			const Instance& instance = *m_Instances[i];
+			if (instance.Ended || !IsAttached(registry, instance)) continue;
+			auto build = builds.find(instance.Source);
+			if (build == builds.end()) build = builds.emplace(instance.Source, ScriptBuild::GetStatus(ScriptBuild::ResolveScriptPath(instance.Source))).first;
+			if (build->second.Build == instance.Build || build->second.DllPath.empty()) continue;
+			const std::string source = instance.Source;   // (the instance is replaced)
+			if (Reload(registry, i)) { reloaded[source]++; total++; }
+		}
+		UnloadEnded();
+		for (const auto& [source, many] : reloaded) LNX_LOG_INFO("Script reloaded while playing: {0} (entities: {1})", source, many);
+		return total;
+	}
+
+	bool ScriptingEngine::Reload(entt::registry& registry, size_t index) {
+		auto next = std::make_unique<Instance>();
+		next->Entity = m_Instances[index]->Entity;
+		next->Index = m_Instances[index]->Index;
+		next->Source = m_Instances[index]->Source;
+		const std::string dll = ScriptBuild::GetStatus(ScriptBuild::ResolveScriptPath(next->Source)).DllPath;
+		if (!Open(*next, dll)) {
+			LNX_LOG_ERROR("The new version of {0} does not load: the earlier one goes on", next->Source);
+			m_Instances[index]->Build = next->Build;
+			Unload(*next);
+			return false;
+		}
+
+		Instance& old = *m_Instances[index];
+		const ScriptReload::Values carried = ScriptReload::Carry(PublicVariables(*old.Plugin), old.Memory, next->Memory.Changed);
+		ScriptBindings::State().Reloading = true;
+		End(old);   // OnDestroy
+		ScriptBindings::State().Reloading = false;
+		if (!IsAttached(registry, *next)) {   // its OnDestroy destroyed the entity
+			Unload(*next);
+			return false;
+		}
+		// In its place: scripts keep the order they run in
+		Unload(old);
+		m_Instances[index] = std::move(next);
+		Begin(*m_Instances[index], &carried);
+		return true;
 	}
 
 	// ------------------------------------------------------------------------
