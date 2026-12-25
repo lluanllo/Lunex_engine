@@ -78,7 +78,7 @@ namespace Lunex {
 			Material entry;
 			entry.Name = material->GetName().C_Str();
 			if (entry.Name.empty()) entry.Name = "Material " + std::to_string(m);
-			for (int t = aiTextureType_NONE + 1; t <= aiTextureType_UNKNOWN; t++) {
+			for (int t = aiTextureType_NONE + 1; t <= AI_TEXTURE_TYPE_MAX; t++) {
 				const aiTextureType type = static_cast<aiTextureType>(t);
 				for (uint32_t i = 0; i < material->GetTextureCount(type); i++) {
 					aiString reference;

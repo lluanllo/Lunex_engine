@@ -893,7 +893,7 @@ project "Lunex-Tests"
         "Lunex/src/Animation/Graph/AnimGraph.cpp", "Lunex/src/Animation/Graph/AnimNodes.cpp", "Lunex/src/Animation/Graph/AnimGraphInstance.cpp",
         "Lunex/src/Graph/NodeGraph.cpp",
         "Lunex/src/Resources/Animation/Animation.cpp",
-        "Lunex/src/Resources/Mesh/ModelCache.cpp",
+        "Lunex/src/Resources/Mesh/ModelCache.cpp", "Lunex/src/Resources/Mesh/ModelFiles.cpp", "Lunex/src/Resources/Mesh/TextureReference.cpp",
         "Lunex/src/Network/NetTransport.cpp",
         "Lunex/src/Scripting/Runtime/GameWindow.cpp", "Lunex/src/Scripting/Runtime/GameOptionsFile.cpp",
         "Lunex/src/Scripting/Bindings/ScriptWarningLog.cpp",
@@ -906,12 +906,14 @@ project "Lunex-Tests"
         "Lunex/src/Core/JobSystem/JobSystem.cpp", "Lunex/src/Core/JobSystem/JobCounter.cpp", "Lunex/src/Navigation/NavMesh.cpp",
         "Lunex/src/Renderer/Vulkan/PathTracer/Lights/LightLists.cpp",
         "Lunex/src/Renderer/PostProcess/EyeAdaptation.cpp", "Lunex/src/Renderer/Sky/DaySky.cpp",
-        "Lunex/src/Renderer/Lod/MeshLods.cpp", "vendor/meshoptimizer/allocator.cpp", "vendor/meshoptimizer/simplifier.cpp"
+        "Lunex/src/Renderer/Lod/MeshLods.cpp", "vendor/meshoptimizer/allocator.cpp", "vendor/meshoptimizer/simplifier.cpp",
+        "Lunex/src/Plugins/PluginPackage.cpp", "Lunex/src/Plugins/PluginDescriptor.cpp",
+        "Lunex/src/Project/Export/AssetPack.cpp", "Lunex/src/Project/GitRepository.cpp", "Lunex/src/Core/Platform.cpp"
     }
 
     -- The stub first: its stpch.h, Core/Core.h and Log/Log.h stand in for the engine's
     includedirs { "%{prj.name}/stub", "Lunex/src", "%{IncludeDir.glm}", "%{IncludeDir.yaml_cpp}", "%{IncludeDir.ENet}", "%{IncludeDir.Bullet3}", "%{IncludeDir.entt}",
-        "%{IncludeDir.Recast}", "%{IncludeDir.Detour}", "%{IncludeDir.meshoptimizer}" }
+        "%{IncludeDir.Recast}", "%{IncludeDir.Detour}", "%{IncludeDir.meshoptimizer}", "%{IncludeDir.stb_image}" }
 
     defines { "GLM_ENABLE_EXPERIMENTAL", "YAML_CPP_STATIC_DEFINE" }
 

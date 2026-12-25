@@ -105,7 +105,7 @@ Extensions (`Lunex/src/Assets/Mesh/MeshImporter.cpp`): `.obj .fbx .gltf .glb .da
 
 **Model cache** (`Cache/Models` in the project, `ModelCache.h`): one `.lxmd` per source file (path from the project folder) and import options. Used only while the size and write time of the source, of the `.bin` buffers of a glTF and of the `.mtl` of an OBJ are those it was made from, and the format and Assimp versions match; a damaged or cut entry (checksum, counts and indices are checked) is imported again. Textures are kept as the model writes them, so a moved project keeps its cache. No project: no cache. Deleting the folder is safe. A change to what the importer makes must bump `kVersion` in `ModelCache.cpp`. Entries of files or options no longer used are not removed.
 
-The import dialog (`Lunex-Editor/src/Panels/MeshImportModal.cpp`) writes only the `.lumesh`. The model file is read when the first entity that uses it loads, so **keep it in the project**. Entities share it: `MeshAsset::LoadShared` and `MaterialRegistry::LoadCurrent` return the one in memory until its file changes; who is going to change a mesh asks for its own copy (`MeshComponent::OwnModel`).
+The import dialog (`Lunex-Editor/src/Panels/MeshImportModal.cpp`) takes one or several files and shows each model in 3D with its size, a person next to it, its contents and its own settings (`ModelPreview.h`). Files are read on a worker (`MeshAsset::Reader`, then `MeshImporter::Import` with what it read, on the main thread); after Import the dialog closes and a note in the corner says how far it is. It writes only the `.lumesh`: the model file is read when the first entity that uses it loads, so **keep it in the project**. For a file from outside, "Copy into the project" (on by default) copies it with its buffers, materials and images to `Models/<name>` (`Lunex/src/Resources/Mesh/ModelFiles.h`). Entities share it: `MeshAsset::LoadShared` and `MaterialRegistry::LoadCurrent` return the one in memory until its file changes; who is going to change a mesh asks for its own copy (`MeshComponent::OwnModel`).
 
 | Option (`MeshImportSettings`) | Default |
 |---|---|
@@ -118,7 +118,7 @@ The import dialog (`Lunex-Editor/src/Panels/MeshImportModal.cpp`) writes only th
 - Produced: submeshes; skeleton (up to 8 influences per vertex); clips and shape keys (clips only with a skeleton); directional, point and spot lights (child entities when placed).
 - Not imported: cameras, ambient and area lights.
 - Materials are written when the mesh is first put on an entity, not at import: `.lumat` files in `Materials/<model>` next to the model (`Lunex/src/Assets/Materials/MaterialImporter.cpp`). An existing `.lumat` of the same name is kept.
-- Textures are looked for next to the model, then by file name only (`Lunex/src/Resources/Mesh/TextureReference.cpp`). Embedded ones are extracted to `<model>.textures/`.
+- Textures are looked for where the model says, then by file name next to it, in its `textures` and `maps` folders and in `../textures` (`Lunex/src/Resources/Mesh/TextureReference.cpp`). Embedded ones are extracted to `<model>.textures/`.
 - Reimporting over a `.lumesh` keeps its ID.
 
 ### Textures, HDR, fonts, audio

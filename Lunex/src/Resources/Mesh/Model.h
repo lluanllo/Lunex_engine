@@ -45,6 +45,8 @@ namespace Lunex {
 		void LoadModel(const std::string& path, const ModelImportOptions& options = {});
 		// A model from data read ahead (LoadModelData of `path`)
 		static Ref<Model> CreateFromData(const std::string& path, ModelData&& data);
+		// The files of every map of a model that was read from `path` (empty where there is none), and if they are color. Any thread
+		static void ImageFiles(const std::string& path, const ModelData& data, std::vector<std::string>& files, std::vector<uint8_t>& colors);
 		// Where the active project keeps imported models; empty without a project
 		static std::filesystem::path CacheDirectory();
 		void Draw(const Ref<Shader>& shader);

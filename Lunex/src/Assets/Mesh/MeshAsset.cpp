@@ -207,8 +207,13 @@ namespace Lunex {
 
 	std::function<Ref<ModelData>()> MeshAsset::ReadAhead() const {
 		if (m_Model || m_Prepared || !HasValidSource()) return {};
+		return Reader(m_SourcePath, m_ImportSettings);
+	}
+
+	std::function<Ref<ModelData>()> MeshAsset::Reader(const std::filesystem::path& sourcePath, const MeshImportSettings& settings) {
+		if (sourcePath.empty() || !std::filesystem::exists(sourcePath)) return {};
 		const std::filesystem::path cache = Model::CacheDirectory();
-		return [source = m_SourcePath.string(), options = m_ImportSettings.ToModelOptions(), cache,
+		return [source = sourcePath.string(), options = settings.ToModelOptions(), cache,
 			project = cache.empty() ? std::filesystem::path() : Project::GetActiveProjectDirectory()]() -> Ref<ModelData> {
 			Ref<ModelData> data = CreateRef<ModelData>();
 			return LoadModelData(source, options, cache, project, *data) ? data : nullptr;
@@ -253,7 +258,7 @@ namespace Lunex {
 		return assets;
 	}
 
-	Ref<MeshAsset> MeshAsset::Import(const std::filesystem::path& sourcePath, const MeshImportSettings& settings) {
+	Ref<MeshAsset> MeshAsset::Import(const std::filesystem::path& sourcePath, const MeshImportSettings& settings, Ref<ModelData> read) {
 		if (!std::filesystem::exists(sourcePath)) {
 			LNX_LOG_ERROR("Source file not found: {0}", sourcePath.string());
 			return nullptr;
@@ -265,6 +270,7 @@ namespace Lunex {
 		asset->m_SourceLastModified = std::filesystem::last_write_time(sourcePath);
 		
 		// Load the model
+		asset->Accept(std::move(read));
 		asset->ReloadModel();
 		
 		if (!asset->m_Model || asset->m_Model->GetMeshes().empty()) {

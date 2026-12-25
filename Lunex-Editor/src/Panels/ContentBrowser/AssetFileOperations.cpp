@@ -228,7 +228,8 @@ namespace Lunex::AssetFiles {
 	// Transfer
 	// ------------------------------------------------------------------------
 
-	void Import(const std::vector<std::string>& files, const fs::path& folder) {
+	std::vector<fs::path> Import(const std::vector<std::string>& files, const fs::path& folder) {
+		std::vector<fs::path> copied;
 		for (const auto& file : files) {
 			try {
 				const fs::path source(file);
@@ -238,6 +239,7 @@ namespace Lunex::AssetFiles {
 					continue;
 				}
 				fs::copy(source, target, fs::copy_options::recursive);
+				copied.push_back(target);
 				LNX_LOG_INFO("Imported {0} to {1}", source.filename().string(), folder.filename().string());
 			}
 			catch (const std::exception& e) {
@@ -245,6 +247,7 @@ namespace Lunex::AssetFiles {
 			}
 		}
 		ProjectManager::RefreshAssetDatabase();
+		return copied;
 	}
 
 	void MoveInto(const fs::path& folder, const std::vector<fs::path>& items) {

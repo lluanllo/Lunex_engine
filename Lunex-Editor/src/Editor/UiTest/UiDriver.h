@@ -14,6 +14,7 @@
  * Commands ("..." quoted strings; a label matches the whole label, its visible part before ##,
  * or, starting with ~, any part of it; "in" limits it to windows whose name contains the text):
  *   scene <path>                     open a scene, relative to the assets
+ *   import <file> [<file>...]        as if these models (or a .lxplugin) were dropped on the viewport
  *   select "<entity name>"           select an entity
  *   play | simulate | stop | pause
  *   wait <seconds> | frames <n>
@@ -49,6 +50,7 @@ namespace Lunex {
 		bool IsActive() const { return m_Active; }
 
 		std::function<void(const std::filesystem::path&)> OnOpenScene;
+		std::function<void(const std::vector<std::filesystem::path>&)> OnImport;
 		std::function<bool(const std::string&)> OnSelect;   // false: no entity with that name
 		std::function<void()> OnPlay, OnSimulate, OnStop, OnPause, OnFinished;
 		std::function<bool()> IsReady;                       // the project is open

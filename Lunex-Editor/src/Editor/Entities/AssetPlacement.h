@@ -11,7 +11,9 @@
 
 #include <filesystem>
 #include <functional>
+#include <optional>
 #include <string>
+#include <vector>
 
 namespace Lunex {
 
@@ -19,6 +21,7 @@ namespace Lunex {
 	class EntityOperations;
 	class MeshImportModal;
 	class MeshAsset;
+	class Entity;
 	struct MeshImportResult;
 
 	class AssetPlacement {
@@ -31,10 +34,12 @@ namespace Lunex {
 
 		void DropModel(const std::filesystem::path& path);       // .fbx / .gltf / .obj ...: import dialog, then placed
 		void ImportModel(const std::filesystem::path& path);     // import dialog, not placed (content browser)
+		// Import dialog with the supported files of the list; the others are reported
+		void ImportModels(const std::vector<std::filesystem::path>& paths, bool place);
 		void ReimportMesh(const std::filesystem::path& path);    // .lumesh: import dialog with its settings
 		void DropMeshAsset(const std::filesystem::path& path);   // .lumesh
 		void DropPrefab(const std::filesystem::path& path);      // .luprefab, at the origin
-		void PlaceMesh(const Ref<MeshAsset>& mesh);
+		Entity PlaceMesh(const Ref<MeshAsset>& mesh);
 		// What the import dialog produced: entities using a replaced asset take it; placed if asked
 		void OnImported(const MeshImportResult& result, bool place);
 
@@ -45,6 +50,7 @@ namespace Lunex {
 		const SceneSession& m_Scenes;
 		EntityOperations& m_Entities;
 		MeshImportModal& m_Importer;
+		std::optional<float> m_RowEnd;   // several models imported together stand in a row along X
 	};
 
 }

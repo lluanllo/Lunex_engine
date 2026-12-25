@@ -2,6 +2,7 @@
 #include "ProjectController.h"
 
 #include "Editor/Scene/SceneSession.h"
+#include "Plugins/PluginManager.h"
 #include "Project/Project.h"
 #include "Project/ProjectManager.h"
 #include "Renderer/Pipeline/RenderPipeline.h"
@@ -13,7 +14,7 @@ namespace Lunex {
 		constexpr const char* kProjectFilter = "Lunex Project (*.lunex)\0*.lunex\0";
 	}
 
-	bool ProjectController::Create(const std::string& name, const std::filesystem::path& location) {
+	bool ProjectController::Create(const std::string& name, const std::filesystem::path& location, ProjectTemplate start) {
 		const std::filesystem::path projectFile = location / name / "project.lunex";
 
 		Ref<Project> project = ProjectManager::New();
@@ -25,12 +26,16 @@ namespace Lunex {
 		config.VSync = true;
 		config.StartScene = "Scenes/SampleScene.lunex";
 
-		// Saving creates the folders and the default scene
+		std::string error;
+		if (!ProjectTemplates::WriteScene(start, projectFile.parent_path(), error)) Report(error, true);
+		// Saving creates the folders, and the default scene when there is none
 		if (!ProjectManager::SaveActive(projectFile)) {
 			LNX_LOG_ERROR("Failed to create project");
 			Report("Failed to create project: " + name, true);
 			return false;
 		}
+		Plugins::LoadProject(project->GetAssetDirectory());   // where plugins are made from now on
+		if (!ProjectTemplates::AddContent(start, name, error)) Report("The plugin could not be made: " + error, true);
 		if (OnLoaded) OnLoaded(project);
 		Report("Project created: " + name);
 		LNX_LOG_INFO("Project created successfully at: {0}", projectFile.parent_path().string());
@@ -55,8 +60,8 @@ namespace Lunex {
 		return true;
 	}
 
-	void ProjectController::RequestCreate(const std::string& name, const std::filesystem::path& location) {
-		m_Scenes.Confirm([this, name, location] { Create(name, location); });
+	void ProjectController::RequestCreate(const std::string& name, const std::filesystem::path& location, ProjectTemplate start) {
+		m_Scenes.Confirm([this, name, location, start] { Create(name, location, start); });
 	}
 
 	void ProjectController::RequestOpen(const std::filesystem::path& projectFile) {

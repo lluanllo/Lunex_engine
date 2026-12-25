@@ -46,29 +46,36 @@ namespace Lunex {
 		return color ? reference + "|srgb" : reference;
 	}
 
+	// Where the image a reference names is; empty for an embedded one that could not be written
+	static std::string ImageFile(const ModelData& data, const std::string& directory, const std::string& reference) {
+		if (!reference.empty() && reference[0] == '*') {
+			auto written = data.Embedded.find(reference);
+			return written == data.Embedded.end() ? std::string() : (std::filesystem::path(directory) / written->second).generic_string();
+		}
+		const std::string found = TextureReference::Find(directory, reference);
+		// The constructed path even if nothing is there
+		return !found.empty() ? found : directory + "/" + reference;
+	}
+
+	void Model::ImageFiles(const std::string& path, const ModelData& data, std::vector<std::string>& files, std::vector<uint8_t>& colors) {
+		const std::string directory = ModelDirectory(path);
+		for (const ModelImage& image : data.Images) {
+			files.push_back(ImageFile(data, directory, image.Reference));
+			colors.push_back(image.Color ? 1 : 0);
+		}
+	}
+
 	void Model::Build(const std::string& path, ModelData&& data)
 	{
 		m_Directory = ModelDirectory(path);
 		const std::string& directory = m_Directory;
-		// Where the image a reference names is; empty for an embedded one that could not be written
-		auto resolve = [&](const std::string& reference) -> std::string {
-			if (!reference.empty() && reference[0] == '*') {
-				auto written = data.Embedded.find(reference);
-				return written == data.Embedded.end() ? std::string() : (std::filesystem::path(directory) / written->second).generic_string();
-			}
-			const std::string found = TextureReference::Find(directory, reference);
-			// The constructed path even if nothing is there
-			return !found.empty() ? found : directory + "/" + reference;
-		};
+		auto resolve = [&](const std::string& reference) { return ImageFile(data, directory, reference); };
 
 		// Every map of the model in one go: the library prepares the files in parallel and shares
 		// them with the materials made from this model
 		std::vector<std::string> paths;
 		std::vector<uint8_t> colors;
-		for (const ModelImage& image : data.Images) {
-			paths.push_back(resolve(image.Reference));
-			colors.push_back(image.Color ? 1 : 0);
-		}
+		ImageFiles(path, data, paths, colors);
 		const std::vector<Ref<Texture2D>> textures = TextureLibrary::Load(paths, colors);
 		std::unordered_map<std::string, Ref<Texture2D>> preloaded;
 		for (size_t i = 0; i < data.Images.size(); i++)

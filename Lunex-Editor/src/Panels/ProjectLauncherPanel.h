@@ -3,10 +3,13 @@
 #include "Core/Core.h"
 #include "Renderer/Texture.h"
 #include "Project/ProjectVersioning.h"
+#include "Editor/Project/ProjectTemplates.h"
+#include "../UI/VersionControl/CloneView.h"
 #include "../UI/VersionControl/VersionControlView.h"
 
 #include <filesystem>
 #include <functional>
+#include <future>
 #include <map>
 #include <string>
 #include <vector>
@@ -17,8 +20,8 @@ namespace Lunex {
 	 * @class ProjectLauncherPanel
 	 * @brief Startup project browser (Unreal-style).
 	 *
-	 * Sections: Projects (recent grid with auto-captured thumbnails), New Project
-	 * (inline form, no modal), Version Control (git history of the selected project as a tree in
+	 * Sections: Projects (recent grid with auto-captured thumbnails and what git says of each), New
+	 * Project (templates), Clone from Git, Version Control (git history of the selected project as a tree in
 	 * space) and the older local snapshots.
 	 *
 	 * Shown full-window when the editor starts without a project. Recent projects are
@@ -32,11 +35,12 @@ namespace Lunex {
 			std::string Name;
 			std::string LastOpened;   // formatted local time
 			bool Exists = true;
+			GitSummary Git;           // read in the background
 		};
 
 		ProjectLauncherPanel();
 
-		enum class Section { Projects, Create, Git, Versions };
+		enum class Section { Projects, Create, Clone, Git, Versions };
 
 		void Open() { m_IsOpen = true; m_Section = Section::Projects; RefreshRecentInfo(); m_Thumbnails.clear(); }
 		void OpenCreate() { Open(); m_Section = Section::Create; }
@@ -52,7 +56,7 @@ namespace Lunex {
 
 		void SetOnOpenProject(std::function<void(const std::filesystem::path&)> cb) { m_OnOpenProject = std::move(cb); }
 		void SetOnBrowseProject(std::function<void()> cb) { m_OnBrowseProject = std::move(cb); }
-		void SetOnCreateProject(std::function<void(const std::string&, const std::filesystem::path&)> cb) { m_OnCreateProject = std::move(cb); }
+		void SetOnCreateProject(std::function<void(const std::string&, const std::filesystem::path&, ProjectTemplate)> cb) { m_OnCreateProject = std::move(cb); }
 
 	private:
 		static std::filesystem::path GetRecentFilePath();
@@ -64,6 +68,11 @@ namespace Lunex {
 		void DrawSidebar(float width, float height);
 		void DrawProjectsSection(int& openRequest, int& removeRequest);
 		void DrawCreateSection();
+		void DrawCloneSection();
+		void DrawTemplates(float width);
+		void DrawCard(int index, ImVec2 size, int& openRequest, int& removeRequest);
+		void ReadGitStates();
+		void TakeGitStates();
 		void DrawVersionsSection();
 		void DrawGitSection();
 		void SelectGitProject();
@@ -82,9 +91,12 @@ namespace Lunex {
 		char m_NewName[64] = "NewProject";
 		char m_NewLocation[512] = "";
 		std::string m_CreateError;
+		ProjectTemplate m_Template = ProjectTemplate::DayAndNight;
 
 		// Version control
 		UI::VersionControlView m_Git;
+		UI::CloneView m_Clone;
+		std::future<std::map<std::string, GitSummary>> m_GitStates;   // by project file
 		std::filesystem::path m_EditorProject;      // project open in the editor behind the launcher
 		std::string m_UnsavedHint;
 		bool m_ReloadEditor = false;                // its files changed: open it again when leaving
@@ -100,7 +112,7 @@ namespace Lunex {
 
 		std::function<void(const std::filesystem::path&)> m_OnOpenProject;
 		std::function<void()> m_OnBrowseProject;
-		std::function<void(const std::string&, const std::filesystem::path&)> m_OnCreateProject;
+		std::function<void(const std::string&, const std::filesystem::path&, ProjectTemplate)> m_OnCreateProject;
 
 		static constexpr size_t MaxRecent = 20;
 	};

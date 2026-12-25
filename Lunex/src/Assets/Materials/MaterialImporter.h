@@ -60,6 +60,12 @@ namespace Lunex {
 		static std::vector<Ref<MaterialAsset>> CreateMaterialsFromModel(
 			const Ref<Model>& model,
 			const std::filesystem::path& outputDir);
+
+		/**
+		 * @brief The materials of CreateMaterialsFromModel (same order and names) from the file alone, for
+		 * previews: no .lumat is read or written and nothing is registered. Main thread only
+		 */
+		static std::vector<Ref<MaterialAsset>> CreatePreviewMaterials(const Ref<Model>& model);
 		
 		/**
 		 * @brief Get list of supported file extensions

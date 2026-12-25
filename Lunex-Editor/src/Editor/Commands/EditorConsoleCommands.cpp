@@ -4,6 +4,8 @@
 #include "Editor/Scene/SceneSession.h"
 #include "Editor/Project/ProjectController.h"
 #include "Panels/ConsolePanel.h"
+#include "Plugins/PluginManager.h"
+#include "Plugins/PluginPackage.h"
 #include "Project/ProjectManager.h"
 #include "Assets/Core/AssetDatabase.h"
 #include "Renderer/Renderer2D.h"
@@ -69,6 +71,17 @@ namespace Lunex::EditorConsoleCommands {
 		}
 
 		void RegisterProjectCommands(ConsolePanel& console, ProjectController& projects, std::function<void()> newProject) {
+			console.RegisterCommand("export_plugin", "Pack a plugin of the project in one file, to import it in another one", "export_plugin <name> <file.lxplugin>", [&console](const Args& args) {
+				if (args.size() != 2) { console.AddLog("Usage: export_plugin <name> <file.lxplugin>", LogLevel::Warning, "Project"); return; }
+				for (const Plugins::PluginInfo& plugin : Plugins::GetPlugins()) {
+					if (plugin.Name != args[0]) continue;
+					std::string error;
+					if (Plugins::ExportPackage(plugin.Folder, args[1], error)) console.AddLog(plugin.Name + " exported to " + args[1], LogLevel::Info, "Project");
+					else console.AddLog(error, LogLevel::Error, "Project");
+					return;
+				}
+				console.AddLog("No plugin is called " + args[0], LogLevel::Warning, "Project");
+			});
 			console.RegisterCommand("new_project", "Create a new project", "new_project", [&console, newProject](const Args&) {
 				if (newProject) newProject();
 				console.AddLog("New project created", LogLevel::Info, "Project");

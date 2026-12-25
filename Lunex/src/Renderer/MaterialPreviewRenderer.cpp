@@ -107,6 +107,13 @@ namespace Lunex {
 		m_Camera.SetPosition(glm::vec3(0.0f, 0.0f, distance));
 	}
 
+	void MaterialPreviewRenderer::SetView(const glm::mat4& modelTransform, float distance, float nearClip, float farClip) {
+		m_ModelTransform = modelTransform;
+		m_Camera = EditorCamera(kFieldOfView, 1.0f, nearClip, farClip);
+		m_Camera.SetViewportSize(static_cast<float>(m_Width), static_cast<float>(m_Height));
+		m_Camera.SetPosition(glm::vec3(0.0f, 0.0f, distance));
+	}
+
 	void MaterialPreviewRenderer::ResetFraming() {
 		m_ModelTransform = glm::mat4(1.0f);
 		m_Camera = EditorCamera(45.0f, 1.0f, 0.1f, 1000.0f);
@@ -306,8 +313,10 @@ namespace Lunex {
 		auto& mesh = entity.GetComponent<MeshComponent>();
 		mesh.MeshModel = m_PreviewModel;
 		mesh.Color = glm::vec4(1.0f);
+		mesh.ImportedMaterials = m_SubmeshMaterials;
 		auto& matComp = entity.GetComponent<MaterialComponent>();
-		if (!matComp.Instance || matComp.Instance->GetBaseAsset() != material) {
+		if (!m_SubmeshMaterials.empty()) matComp.Instance = nullptr;   // (an assigned material goes over them)
+		else if (!matComp.Instance || matComp.Instance->GetBaseAsset() != material) {
 			matComp.Instance = MaterialInstance::Create(material);
 			matComp.MaterialAssetID = material->GetID();
 		}
@@ -441,10 +450,13 @@ namespace Lunex {
 		meshComp.MeshModel = m_PreviewModel;
 		meshComp.Type = ModelType::Sphere;
 		meshComp.Color = glm::vec4(1.0f); // White tint
+		meshComp.ImportedMaterials = m_SubmeshMaterials;
 
 		MaterialComponent matComp;
-		matComp.Instance = tempInstance;
-		matComp.MaterialAssetID = material->GetID();
+		if (m_SubmeshMaterials.empty()) {
+			matComp.Instance = tempInstance;
+			matComp.MaterialAssetID = material->GetID();
+		}
 
 		// Render the mesh with material
 		if (meshComp.MeshModel) {

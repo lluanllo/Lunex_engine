@@ -333,6 +333,13 @@ LUNEX_PLUGIN(Hello)
 - Register: `AddCommand(name, help, fn)` (console; unique names), `AddMenuItem(path, fn)` (editor Plugins menu), `Node(type, title, category = "Plugins")` then `In`, `InText`, `Out`, `Pure`, `Description`, `Run`; `RegisterService(name, table)` / `FindService<T>(name)`.
 - Also: `Log`, `Warning`, `Error`, `IsEditor()`, `Folder()`.
 - A service table starts with `uint32_t Size = sizeof(T);` and outlives the plugin; scripts read it with `Service<T>(name)`, sharing only the header.
+
+Packages, **Done** (`Lunex/src/Plugins/PluginPackage.h`; UI: Plugin Manager, `Export...` and `Import plugin...`, or drop the file on the editor; console: `export_plugin`):
+
+- `ExportPackage(folder, output, error)` writes `<file>.lxplugin`, an asset pack with one mount (the plugin folder). Left out: `bin`, `bin-int`, compiled binaries, temporary and hidden files. File and folder names must be ASCII.
+- `ReadPackage(file, info, error)` writes nothing. `InstallPackage(file, assetsDirectory, replace, error)` installs into `Assets/Plugins/<Folder>`; unsafe paths, binaries and packages without exactly one descriptor are refused.
+- A new plugin is installed with `Enabled: false`; a replaced one keeps its `Enabled`. The plugin being replaced must be unloaded first (the panel does it).
+- Packages are not signed and have no checksum, and their C++ code runs inside the editor: import only trusted ones.
 - Plugins load when the project opens. The editor's Plugin Manager panel creates, enables and reloads them (rebuilding if changed): `Lunex/src/Plugins/PluginManager.h` (`Plugins::Create`, `SetEnabled`, `Reload`).
 
 ## Recipe: add a service to the script API (engine change)

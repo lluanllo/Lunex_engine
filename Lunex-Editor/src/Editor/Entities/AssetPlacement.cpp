@@ -26,17 +26,24 @@ namespace Lunex {
 	}
 
 	void AssetPlacement::DropModel(const std::filesystem::path& path) {
-		if (!MeshImporter::IsSupported(path)) {
-			Report("Import", "Unsupported model format: " + path.extension().string(), true);
-			return;
-		}
-		auto project = ProjectManager::GetActiveProject();
-		m_Importer.Open(path, project ? project->GetAssetDirectory() : g_AssetPath, true);
+		ImportModels({ path }, true);
 	}
 
 	void AssetPlacement::ImportModel(const std::filesystem::path& path) {
+		ImportModels({ path }, false);
+	}
+
+	void AssetPlacement::ImportModels(const std::vector<std::filesystem::path>& paths, bool place) {
+		std::vector<std::filesystem::path> models;
+		std::string ignored;
+		for (const auto& path : paths) {
+			if (MeshImporter::IsSupported(path)) models.push_back(path);
+			else ignored += (ignored.empty() ? "" : ", ") + path.filename().string();
+		}
+		if (!ignored.empty()) Report("Import", "Unsupported model format: " + ignored, true);
+		if (models.empty()) return;
 		auto project = ProjectManager::GetActiveProject();
-		m_Importer.Open(path, project ? project->GetAssetDirectory() : g_AssetPath, false);
+		m_Importer.Open(std::move(models), project ? project->GetAssetDirectory() : g_AssetPath, place);
 	}
 
 	void AssetPlacement::ReimportMesh(const std::filesystem::path& path) {
@@ -50,7 +57,13 @@ namespace Lunex {
 			if (const uint32_t count = m_Entities.ReplaceMeshAsset(result.Asset))
 				Report("Scene", std::to_string(count) + " entit" + (count == 1 ? "y uses" : "ies use") + " the new import");
 		}
-		if (place) PlaceMesh(result.Asset);
+		if (m_Importer.GetImportedCount() <= 1) m_RowEnd.reset();
+		if (!place || !CanPlace()) return;
+		Entity entity = PlaceMesh(result.Asset);
+		if (!entity) return;
+		const float left = result.Asset->GetBoundsMin().x, width = result.Asset->GetBoundsMax().x - left;
+		if (m_RowEnd) entity.GetComponent<TransformComponent>().Translation.x = *m_RowEnd + std::max(width * 0.1f, 0.1f) - left;
+		m_RowEnd = entity.GetComponent<TransformComponent>().Translation.x + left + width;
 	}
 
 	void AssetPlacement::DropMeshAsset(const std::filesystem::path& path) {
@@ -60,10 +73,12 @@ namespace Lunex {
 		PlaceMesh(mesh);
 	}
 
-	void AssetPlacement::PlaceMesh(const Ref<MeshAsset>& mesh) {
-		if (!mesh || !CanPlace()) return;
-		if (Entity entity = m_Entities.CreateMeshEntity(mesh))
+	Entity AssetPlacement::PlaceMesh(const Ref<MeshAsset>& mesh) {
+		if (!mesh || !CanPlace()) return {};
+		Entity entity = m_Entities.CreateMeshEntity(mesh);
+		if (entity)
 			Report("Scene", "Created mesh entity: " + entity.GetComponent<TagComponent>().Tag);
+		return entity;
 	}
 
 	void AssetPlacement::DropPrefab(const std::filesystem::path& path) {
