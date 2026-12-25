@@ -9,8 +9,9 @@
 #include <cmath>
 #include <string>
 
-// World nodes: the Background the sky is baked from, the world's Environment Texture, and the
-// World Volume (its medium reaches the renderer as values, WorldVolume; here it is an empty closure)
+// World nodes: the Background the sky is baked from, the world's Environment Texture, the Day Night Sky, and the
+// World Volume and Volumetric Clouds (they reach the renderer as values, WorldVolume and WorldClouds; here they are
+// empty closures)
 
 namespace Lunex::MaterialGraph::Codegen {
 
@@ -50,11 +51,18 @@ namespace Lunex::MaterialGraph::Codegen {
 			g.Decl(n, "Color", T::Vec4, "vec4(" + id + "_c.rgb * " + tint + ", 1.0)");
 		}
 
-		void EmitWorldVolume(GlslGenerator& g, const Node& n) {
-			const std::string b = g.Var(n, "Volume");
+		void EmitDaySky(GlslGenerator& g, const Node& n) {
+			g.Decl(n, "Color", T::Vec4, "vec4(lnx_day_sky(-lnx_view_dir(), " + g.In(n, WorldNodes::SunInput, T::Vec4) + ", " + g.In(n, WorldNodes::MoonInput, T::Vec4) +
+				", vec3(" + g.In(n, "Air", T::Float) + ", " + g.In(n, "Dust", T::Float) + ", " + g.In(n, "Ozone", T::Float) + "), " +
+				g.In(n, "Ground", T::Vec3) + ", " + g.In(n, "Night Light", T::Float) + "), 1.0)");
+		}
+
+		// A closure that is not there: `output` is the only pin of the node
+		void EmitNothing(GlslGenerator& g, const Node& n, const char* output) {
+			const std::string b = g.Var(n, output);
 			g.Line("LnxBSDF " + b + " = lnx_bsdf_default();");
 			g.Line(b + ".BaseColor = vec3(0.0); " + b + ".Specular = 0.0;");
-			g.RegisterOut(n, "Volume", T::BSDF);
+			g.RegisterOut(n, output, T::BSDF);
 		}
 
 	}
@@ -62,7 +70,9 @@ namespace Lunex::MaterialGraph::Codegen {
 	void RegisterWorldNodes(NodeEmitterRegistry& registry) {
 		registry.Add({ WorldNodes::Background }, EmitBackground);
 		registry.Add({ WorldNodes::EnvironmentTexture }, EmitEnvironmentTexture);
-		registry.Add({ WorldNodes::Volume }, EmitWorldVolume);
+		registry.Add({ WorldNodes::DaySky }, EmitDaySky);
+		registry.Add({ WorldNodes::Volume }, [](GlslGenerator& g, const Node& n) { EmitNothing(g, n, "Volume"); });
+		registry.Add({ WorldNodes::Clouds }, [](GlslGenerator& g, const Node& n) { EmitNothing(g, n, "Clouds"); });
 	}
 
 }

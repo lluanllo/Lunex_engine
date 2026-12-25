@@ -33,6 +33,7 @@
 #include "../Viewport/WeightPaintTool.h"
 #include "../Viewport/ArmatureEditTool.h"
 #include "../Viewport/SculptTextureBar.h"
+#include "../Viewport/CurveTool.h"
 
 #include <glm/glm.hpp>
 #include <functional>
@@ -88,6 +89,7 @@ namespace Lunex {
 		ViewportSettings& GetSettings() { return m_Settings; }
 		const ViewportSettings& GetSettings() const { return m_Settings; }
 		GameUIOverlay& GetGameUI() { return m_GameUI; }
+		CurveTool& GetCurveTool() { return m_CurveTool; }
 		// Entity under the mouse (read from the renderer's ID image)
 		void SetHoveredEntity(Entity entity) { m_HoveredEntity = entity; }
 
@@ -109,6 +111,7 @@ namespace Lunex {
 		void HandleDragDrop();
 		void DrawTransformTools(GizmoOperation operation, SceneState state);
 		void HandleContextMenu(bool modalThisFrame);
+		void DragSun(const ViewportRect& rect);
 
 	private:
 		EntitySelection& m_Selection;
@@ -132,6 +135,7 @@ namespace Lunex {
 		TerrainSculptTool m_Sculpt;
 		WeightPaintTool m_WeightPaint;          // Weight Paint mode: the brush and the bones
 		ArmatureEditTool m_ArmatureEdit;        // Edit Armature mode: joints dragged
+		CurveTool m_CurveTool;                  // Object mode: the curve or the route of the selected entity
 
 		// This frame
 		ViewportProjection m_Projection;

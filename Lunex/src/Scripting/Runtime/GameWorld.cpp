@@ -49,7 +49,21 @@ namespace Lunex::GameWorld {
 		State().Touched = true;
 	}
 
+	float GetTimeOfDay() { return World::Get().GetTimeOfDay(); }
+	void SetTimeOfDay(float hour) { World::Get().SetTimeOfDay(hour); }
+	float GetDayLength() { return World::Get().GetDayLength(); }
+	void SetDayLength(float minutes) { World::Get().SetDayLength(minutes); }
+	glm::vec3 GetSunDirection() { return WorldDaySky::Get().State.Sun; }
+
+	WorldClouds::State GetClouds() { return WorldClouds::Get(); }
+	void SetClouds(bool enabled, const CloudParams& clouds) {
+		WorldClouds::Get().Enabled = enabled;
+		WorldClouds::Get().Params = clouds;
+		State().Touched = true;
+	}
+
 	void Undo() {
+		World::Get().ResetTime();
 		if (State().Touched) World::Get().Apply();
 		State() = PlayState{};
 	}

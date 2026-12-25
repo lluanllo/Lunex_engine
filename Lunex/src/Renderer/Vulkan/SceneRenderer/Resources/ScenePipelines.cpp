@@ -5,6 +5,7 @@
 #include "Renderer/Shaders/ShaderSource.h"
 #include "Assets/Materials/MaterialGraphCompiler.h"
 
+#include <chrono>
 #include <cstdio>
 #include <string>
 
@@ -446,6 +447,8 @@ namespace Lunex::VulkanScene {
 		const uint64_t key = compiled.CodeHash * 4 + (forward ? 2 : 0) + (skinned ? 1 : 0);
 		GraphPipeline& gp = m_GraphPipes[key];
 		if (gp.Pipeline || gp.Failed) return gp;
+		if (GraphBudgetMs >= 0.0f && m_GraphMs > GraphBudgetMs) { m_GraphsWaiting.insert(key); return gp; }
+		const auto began = std::chrono::steady_clock::now();
 		const std::string source = RasterShaderSource("material/graph_begin.glsl") + compiled.Code + RasterShaderSource("material/graph_end.glsl");
 		char name[64];
 		snprintf(name, sizeof(name), "graph_%016llx_%s.frag", static_cast<unsigned long long>(compiled.CodeHash), forward ? "fwd" : "opq");
@@ -472,6 +475,7 @@ namespace Lunex::VulkanScene {
 		gp.Pipeline = CreatePipeline(d);
 		gp.Failed = gp.Pipeline == VK_NULL_HANDLE;
 		DestroyModule(fs);
+		m_GraphMs += std::chrono::duration<float, std::milli>(std::chrono::steady_clock::now() - began).count();
 		return gp;
 	}
 

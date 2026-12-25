@@ -19,6 +19,9 @@ namespace Lunex {
 			counters.Meshes = vk.Meshes;
 			counters.CulledMeshes = vk.Culled;
 			counters.Triangles = vk.Triangles;
+			counters.FullTriangles = vk.FullTriangles;
+			for (uint32_t i = 0; i < VulkanSceneRenderer::Statistics::kPassGroups; i++)
+				FrameProfiler::ReportGpuPass(i, VulkanSceneRenderer::PassName(i), vk.PassMs[i]);
 			FrameProfiler::ReportGpuTime("Vulkan scene", vk.GpuMs);
 		}
 		else {

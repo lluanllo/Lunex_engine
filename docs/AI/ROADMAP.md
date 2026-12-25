@@ -9,10 +9,10 @@ Estados: **hecho**, **en curso**, **pendiente**.
 | Fase | Qué | Depende de | Estado |
 |---|---|---|---|
 | B1–B3 | Instancias (hecho), niveles de detalle (hecho), descartar lo tapado | | en curso |
-| H | Luz: el ojo que se adapta (hecho en Vulkan), nubes volumétricas (primera parte hecha), atmósfera física, profundidad invertida y un raster más real | | en curso |
+| H | Luz: el ojo que se adapta (hecho en Vulkan), nubes volumétricas (primera parte hecha), cielo físico con día, noche, luna y estrellas (hecho en Vulkan), profundidad invertida y un raster más real | | en curso |
 | I | Curvas en la escena, rutas de personajes | | pendiente |
 | J | Audio: otra forma de trabajar | I (sonidos a lo largo de una curva) | pendiente |
-| K | Interfaz del editor, launcher y pantallas de carga | D1 | pendiente |
+| K | Interfaz del editor, launcher y pantallas de carga | D1 | en curso (hechas las pantallas de carga del editor y las pasadas de GPU en Stats) |
 | L | Partículas nuevas, en la GPU | B1 | pendiente |
 | M | Destrucción y cuerpos blandos | B1 | pendiente |
 | N | Fuego, humo y explosiones en un dominio; fluidos como mallas | I, L | pendiente |
@@ -23,7 +23,7 @@ La fase K se reparte: en cada fase se rehacen los paneles que toca, y lo general
 ## H. Luz
 
 - **Adaptación del ojo. Hecho (2026-12-25) en Vulkan, raster y trazador**: histograma de luminancia por fotograma, exposición con límites y velocidad distinta hacia la luz y hacia la oscuridad (`Lunex/src/Renderer/PostProcess/EyeAdaptation.h`). Cuesta 0,02 ms de GPU a 1080p (RTX 4070 Laptop). Falta: OpenGL, y ajustarla por escena y por zonas (hoy es del proyecto, y los scripts pueden cambiarla).
-- **Nubes volumétricas, primera parte hecha (2026-12-25) en Vulkan**: capa curva que se atraviesa volando, tipos, viento, dispersión múltiple aproximada, cirros, sombra en suelo y niebla; 0,7-0,9 ms a 1080p en High (RTX 4070 Laptop). Falta: atmósfera física, reflejos y luz ambiental, su sombra en el trazador, mapa del tiempo pintado, relámpagos y OpenGL. Objetivo completo, al nivel de las de Unreal o DCS: una capa con altura y curvatura real, por la que se puede volar y mirar desde abajo, desde dentro y desde arriba.
+- **Nubes volumétricas, primera parte hecha (2026-12-25) en Vulkan**: capa curva que se atraviesa volando, tipos, viento, dispersión múltiple aproximada, cirros, sombra en suelo y niebla; 0,7-0,9 ms a 1080p en High (RTX 4070 Laptop). Son un nodo del World. Falta: reflejos y luz ambiental, su sombra en el trazador, mapa del tiempo pintado, relámpagos y OpenGL. Objetivo completo, al nivel de las de Unreal o DCS: una capa con altura y curvatura real, por la que se puede volar y mirar desde abajo, desde dentro y desde arriba.
   - Forma por tipos (cúmulos, estratos, cumulonimbos, cirros altos) con un mapa de tiempo que se pinta o se genera, y viento que las mueve y las transforma.
   - Luz con varias dispersiones, borde plateado a contraluz y base oscura; color del sol y del cielo según la hora; relámpagos por dentro.
   - Sombra de las nubes sobre el terreno, la niebla y los volúmenes; rayos de sol entre ellas; reflejadas en el agua y en el entorno.
@@ -44,6 +44,10 @@ Lo que hay: `Geometry::Curves` solo vive dentro de un grafo de geometría; `BT.P
 
 **Se acepta cuando:** desde una escena vacía, sin escribir código, un personaje recorre una curva, se para a hablar al interactuar y retoma la ruta.
 
+**Hecho (parte de ejecución):** componentes Curve y Route (editables en el inspector, línea en la vista al seleccionar), paradas con espera, animación, evento y velocidad, los tres modos, reparto con Start, interacción que manda sobre la ruta, servicio `route` en scripts y nodos Pause / Resume / Get Route State.
+
+**Falta:** editar los puntos arrastrando en la vista (y ajustar al suelo), nodos de behavior tree, lectura desde nodos de geometría y cinemáticas, muestreo de curvas en blueprints, y un comportamiento "ya hecho que se abre y cambia" (hoy son ajustes del componente Route). Las partidas guardadas no conservan el punto de la ruta.
+
 ## J. Audio
 
 Lo que hay es completo por debajo: mezclador con efectos, instantáneas, música por capas, parámetros de juego. Lo que no hay: un grafo de sonido, curvas de atenuación dibujadas, ni una forma cómoda de probarlo.
@@ -57,7 +61,7 @@ Lo que hay es completo por debajo: mezclador con efectos, instantáneas, música
 
 ## K. Interfaz, launcher y carga
 
-Lo que hay: tema con tokens (`Lunex-Editor/src/UI/UICore.h`, `UI/Lunexi/Theme.cpp`), pero 708 colores escritos a mano en 97 archivos. El launcher ya tiene sección de Git y una sola plantilla. No hay ninguna pantalla de carga. El diálogo de importar modelos no tiene vista previa.
+Lo que hay: tema con tokens (`Lunex-Editor/src/UI/UICore.h`, `UI/Lunexi/Theme.cpp`), pero 708 colores escritos a mano en 97 archivos. El launcher ya tiene sección de Git y una sola plantilla. Hay pantallas de carga en el editor (`Lunex-Editor/src/Editor/Loading/EditorLoading.h`), no en los juegos. El diálogo de importar modelos no tiene vista previa.
 
 - **Un solo lenguaje visual**: el de hoy, más cerca de Unreal en densidad, jerarquía y estados. Los colores a mano pasan a tokens. Se revisan todos los paneles y menús, uno a uno, con capturas de antes y después.
 - **Pantallas de carga** al abrir un proyecto y al cambiar de escena, con lo que está pasando de verdad (shaders, modelos, texturas, scripts) y su progreso. En el editor y en los juegos.

@@ -45,6 +45,8 @@ namespace Lunex::VulkanScene::Passes {
 	// themselves where nothing is in front of them
 	void CloudShadows(PassContext& pc, const SceneFrameData& data);
 	void Clouds(PassContext& pc, const SceneFrameData& data);
+	// The sun, the moon and the stars of the World's Day Night Sky over the sky that was drawn (before the clouds)
+	void Stars(PassContext& pc);
 	// 2d. World volume (fog of the World Output's Volume input, Volumes/FroxelFog) and local volumes laid over the
 	// opaque HDR image
 	void Volume(PassContext& pc, const glm::mat4& prevViewProj, bool pathTrace, bool localVolumes);

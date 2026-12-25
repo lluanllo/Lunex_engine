@@ -27,6 +27,9 @@ namespace Lunex {
 
 		bool Create(const std::string& name, const std::filesystem::path& location);
 		bool Open(const std::filesystem::path& projectFile);
+		// Shows that a project opens and runs the function that does it (empty: at once)
+		std::function<void(const std::filesystem::path&, std::function<bool()>)> Present;
+
 		// As above, asking first when the scene has unsaved changes
 		void RequestCreate(const std::string& name, const std::filesystem::path& location);
 		void RequestOpen(const std::filesystem::path& projectFile);

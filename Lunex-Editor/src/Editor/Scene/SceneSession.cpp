@@ -7,6 +7,7 @@
 #include "Scene/Scene.h"
 #include "Scene/SceneSerializer.h"
 #include "Scene/SceneLoader.h"
+#include "Scene/World/World.h"
 #include "Asset/PrefabLinks.h"
 #include "Scene/SaveGame.h"
 #include "Scene/Components.h"
@@ -40,10 +41,12 @@ namespace Lunex {
 		eye.Rotation = glm::radians(glm::vec3(-10.0f, 0.0f, 0.0f));
 
 		Entity sun = scene->CreateEntity("Sun");
-		sun.AddComponent<LightComponent>(LightType::Directional);
+		auto& light = sun.AddComponent<LightComponent>(LightType::Directional);
+		light.SetIsSunLight(true);
+		light.SetLinkToSkyboxRotation(false);   // an HDRI put later is not turned by it
 		auto& sky = sun.GetComponent<TransformComponent>();
 		sky.Translation = { 0.0f, 5.0f, 0.0f };   // only where its icon is drawn
-		sky.Rotation = glm::radians(glm::vec3(-50.0f, 35.0f, 0.0f));
+		sky.Rotation = glm::radians(glm::vec3(-50.0f, 35.0f, 0.0f));   // until the hour of the World's sky turns it
 		return scene;
 	}
 
@@ -51,6 +54,7 @@ namespace Lunex {
 		if (BeforeUse) BeforeUse();
 		if (!IsEditing()) Stop();
 		m_Edited = MakeStarter();
+		World::Get().SetStarterSky();
 		m_Edited->OnViewportResize(m_ViewportWidth, m_ViewportHeight);
 		m_Path.clear();
 		SetActive(m_Edited);
@@ -64,15 +68,52 @@ namespace Lunex {
 			LNX_LOG_WARN("Could not load {0} - not a scene file", path.filename().string());
 			return false;
 		}
+		m_Opening.clear();
 		Ref<Scene> scene = LoadScene(path);
 		if (!scene) return false;
+		Adopt(scene, path);
+		return true;
+	}
+
+	void SceneSession::BeginOpen(const std::filesystem::path& path) {
+		if (BeforeUse) BeforeUse();
+		if (!IsEditing()) Stop();
+		m_Opening.clear();
+		if (path.extension().string() != ".lunex") {
+			LNX_LOG_WARN("Could not load {0} - not a scene file", path.filename().string());
+			return;
+		}
+		m_Opening = std::filesystem::absolute(path);
+		SceneLoader::Get().Request(m_Opening.string());
+	}
+
+	SceneSession::Opening SceneSession::UpdateOpen(float milliseconds) {
+		if (m_Opening.empty()) return Opening::Failed;
+		SceneLoader& loader = SceneLoader::Get();
+		loader.Update(milliseconds);
+		const SceneLoader::Status status = loader.GetStatus();
+		// (its systems are made ready to play: not needed to edit it)
+		if (status.Progress >= 0.0f && status.Progress < 0.9f) return Opening::Busy;
+		const std::filesystem::path path = std::exchange(m_Opening, {});
+		const LoadedScene loaded = status.Progress < 0.0f ? LoadedScene{} : loader.Take(path.string());
+		loader.Cancel();
+		if (!loaded) {
+			LNX_LOG_ERROR("Could not open the scene {0}", path.string());
+			return Opening::Failed;
+		}
+		if (BeforeUse) BeforeUse();
+		loaded.ApplySettings();
+		Adopt(loaded.World, path);
+		return Opening::Done;
+	}
+
+	void SceneSession::Adopt(const Ref<Scene>& scene, const std::filesystem::path& path) {
 		m_Edited = scene;
 		m_Edited->OnViewportResize(m_ViewportWidth, m_ViewportHeight);
 		m_Path = path;
 		SetActive(m_Edited);
 		MarkSaved();
 		if (OnOpened) OnOpened();
-		return true;
 	}
 
 	void SceneSession::RequestNew() {
@@ -80,7 +121,7 @@ namespace Lunex {
 	}
 
 	void SceneSession::RequestOpen(const std::filesystem::path& path) {
-		Confirm([this, path] { Open(path); });
+		Confirm([this, path] { if (OnOpenRequested) OnOpenRequested(path); else Open(path); });
 	}
 
 	// The file first: cancelling the dialog must not have discarded anything

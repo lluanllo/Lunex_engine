@@ -16,7 +16,7 @@ namespace Lunex::ComponentSerializers {
 			GeometryNodes(), Terrain(), Volume(), Rig(), Armature(), SkinWeights(), ShapeKeys(),
 			GameplayTags(), Interactable(), Interactor(), BehaviorTree(), Sequence(), Hidden(), PrefabLink(),
 			NavMeshVolume(), NavModifier(), NavLink(), NavObstacle(), NavAgent(), Perception(),
-			VolumetricClouds(),
+			Curve(), Route(),
 		};
 		return all;
 	}

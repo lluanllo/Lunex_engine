@@ -1,5 +1,6 @@
 #include "stpch.h"
 #include "LightSystem.h"
+#include "Renderer/Sky/SkyState.h"
 #include "Scene/Scene.h"
 #include "Scene/Entity.h"
 #include "Scene/Components.h"
@@ -48,7 +49,7 @@ namespace Lunex {
 		LNX_LOG_INFO("LightSystem shutdown");
 	}
 
-	void LightSystem::SyncFromScene(Scene* scene) {
+	void LightSystem::SyncFromScene(Scene* scene, bool emissive) {
 		if (!scene) return;
 		
 		m_Lights.clear();
@@ -92,6 +93,9 @@ namespace Lunex {
 			entry.IsActive = true;
 			entry.IsVisible = true;
 			
+			if (!foundSunLight && entry.Properties.Type == LightType::Directional && entry.Properties.SunSky.IsSunLight)
+				WorldDaySky::ApplyToSun(entry.WorldDirection, entry.Properties.Color, entry.Properties.Intensity);
+			
 			m_Lights.push_back(entry);
 			
 			// Check if this is the Sun Light (only first one found)
@@ -122,8 +126,12 @@ namespace Lunex {
 			SkyboxRenderer::SetSyncWithSunLight(false);
 		}
 
-		CollectEmissive(scene, m_Lights);
+		if (emissive) CollectEmissive(scene, m_Lights);
 		UpdateLightCounts();
+	}
+
+	bool LightSystem::HasDirectionalLight() const {
+		return std::any_of(m_Lights.begin(), m_Lights.end(), [](const LightEntry& l) { return l.Properties.Type == LightType::Directional; });
 	}
 
 	// ============================================================================

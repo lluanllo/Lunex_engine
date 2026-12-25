@@ -84,6 +84,7 @@ namespace Lunex {
 		ScriptBindings::BindBehaviorService();
 		ScriptBindings::BindSequenceService();
 		ScriptBindings::BindNavigationService();
+		ScriptBindings::BindRouteService();
 		ScriptBindings::BindMusicService();
 		ScriptBindings::BindNetworkService();
 		ScriptBindings::BindAnimatorService();

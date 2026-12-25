@@ -28,6 +28,7 @@
 #include "Scene/Systems/BehaviorSystem.h"
 #include "Scene/Systems/SequenceSystem.h"
 #include "Scene/Systems/NavigationSystem.h"
+#include "Scene/Systems/RouteSystem.h"
 #include "Scene/Systems/NetworkSystem.h"
 #include "Scene/Systems/PluginSystem.h"
 #include "Scene/Systems/PerceptionSystem.h"
@@ -116,6 +117,11 @@ namespace Lunex {
 		auto networkSend = std::make_unique<NetworkSendSystem>();
 		networkSend->OnAttach(m_Context);
 		m_Systems.push_back(std::move(networkSend));
+
+		// Routes (priority: 160) - after the scripts, before navigation and characters take what they ask
+		auto routes = std::make_unique<RouteSystem>();
+		routes->OnAttach(m_Context);
+		m_Systems.push_back(std::move(routes));
 
 		// Navigation agents (priority: 170) - after the scripts and trees that send them, before characters and physics
 		auto navigation = std::make_unique<NavigationSystem>();
@@ -707,10 +713,6 @@ namespace Lunex {
 	}
 
 	template<>
-	void Scene::OnComponentAdded<VolumetricCloudsComponent>(Entity entity, VolumetricCloudsComponent& component) {
-	}
-
-	template<>
 	void Scene::OnComponentAdded<RagdollComponent>(Entity entity, RagdollComponent& component) {
 		// The pose it moves is the animator's
 		if (!entity.HasComponent<AnimatorComponent>()) entity.AddComponent<AnimatorComponent>();
@@ -781,6 +783,14 @@ namespace Lunex {
 
 	template<>
 	void Scene::OnComponentAdded<NavAgentComponent>(Entity entity, NavAgentComponent& component) {
+	}
+
+	template<>
+	void Scene::OnComponentAdded<CurveComponent>(Entity entity, CurveComponent& component) {
+	}
+
+	template<>
+	void Scene::OnComponentAdded<RouteComponent>(Entity entity, RouteComponent& component) {
 	}
 
 	template<>

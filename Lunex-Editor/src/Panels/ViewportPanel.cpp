@@ -12,6 +12,8 @@
 #include "RHI/RHI.h"
 #include "Renderer/Vulkan/VulkanSceneRenderer.h"
 #include "Scene/Components.h"
+#include "Scene/World/World.h"
+#include "Graph/NodeGraph.h"
 #include "Audio/AudioAsset.h"
 #include "Assets/Mesh/MeshImporter.h"
 #include "Log/Log.h"
@@ -111,6 +113,14 @@ namespace Lunex {
 				m_ArmatureEdit.Update(m_Selection.GetActive(), m_Projection, editing && m_ViewportHovered && !modalThisFrame && !IsOverUI());
 			else m_ArmatureEdit.Cancel();
 
+			if (editing) DragSun(rect);
+
+			// The points of a curve, the stops of a route
+			if (editing && m_Scene && m_Settings.ShowGizmos && sculpt.GetMode() == InteractionMode::Object && !m_Modal.IsActive())
+				m_CurveTool.Update(*m_Scene, m_Selection, m_Projection, m_Settings.Snap, m_ViewportHovered && !modalThisFrame && !m_ModeSelector.IsOver() &&
+					!m_OverlayBar.IsOver() && !m_NavigationGizmo.IsOver() && !m_ContextMenu.IsOpen() && !m_GameUI.IsEditing() && !m_Gizmo.IsOver() && !m_BoxSelection.IsDragging());
+			else m_CurveTool.Cancel();
+
 			m_NavigationGizmo.SetLabelTop(m_ModeSelector.GetBottom());
 			if (editing && m_Settings.ShowGizmos) m_NavigationGizmo.Draw(editorCamera, rect, m_ViewportHovered);
 			if (m_OverlayBar.Draw(m_Settings, rect, editing) == ViewportBarAction::CameraToView && m_OnCameraToView) m_OnCameraToView();
@@ -159,11 +169,11 @@ namespace Lunex {
 	// ============================================================================
 
 	bool ViewportPanel::IsTransforming() const {
-		return m_Modal.IsActive() || m_Gizmo.IsDragging() || m_BoxSelection.IsDragging() || m_Sculpt.IsStroking() || m_PoseTool.IsBusy() || m_WeightPaint.IsStroking() || m_ArmatureEdit.IsDragging();
+		return m_Modal.IsActive() || m_Gizmo.IsDragging() || m_BoxSelection.IsDragging() || m_Sculpt.IsStroking() || m_PoseTool.IsBusy() || m_WeightPaint.IsStroking() || m_ArmatureEdit.IsDragging() || m_CurveTool.IsDragging();
 	}
 
 	bool ViewportPanel::IsOverUI() const {
-		return m_Gizmo.IsOver() || (m_Settings.ShowGizmos && m_NavigationGizmo.IsOver()) || m_OverlayBar.IsOver() || m_ModeSelector.IsOver() || (SculptSession::Get().IsSculpting() && m_SculptTexture.IsOver()) || m_GameUI.IsEditing() ||
+		return m_Gizmo.IsOver() || (m_Settings.ShowGizmos && m_NavigationGizmo.IsOver()) || m_OverlayBar.IsOver() || m_ModeSelector.IsOver() || (SculptSession::Get().IsSculpting() && m_SculptTexture.IsOver()) || m_GameUI.IsEditing() || m_CurveTool.IsOver() ||
 			(SculptSession::Get().IsPosing() && (m_PoseBar.IsOver() || m_PoseTool.IsOver())) ||
 			m_ContextMenu.IsOpen();
 	}
@@ -190,8 +200,30 @@ namespace Lunex {
 		Entity active = m_Selection.GetActive();
 		const bool uiElement = active && active.HasComponent<UIElementComponent>();
 		const bool otherMode = SculptSession::Get().GetMode() != InteractionMode::Object;   // Sculpt / Pose have their own tools
-		const GizmoOperation shown = uiElement || state == SceneState::Play || !m_Settings.ShowGizmos || otherMode ? GizmoOperation::None : operation;
+		const GizmoOperation shown = uiElement || state == SceneState::Play || !m_Settings.ShowGizmos || otherMode || m_CurveTool.HasPoint() || m_CurveTool.IsDrawing() ? GizmoOperation::None : operation;
 		m_Gizmo.Draw(m_Selection, m_Projection, shown, m_Pivot, m_Orientation, m_Settings.Snap);
+	}
+
+	// Ctrl+L and the mouse: the hour of the World's sky, or up and down the way to the north
+	void ViewportPanel::DragSun(const ViewportRect& rect) {
+		World& world = World::Get();
+		Graph::Node* sky = world.FindDaySky();
+		const ImGuiIO& io = ImGui::GetIO();
+		if (!sky || !m_ViewportHovered || io.WantTextInput || !io.KeyCtrl || !ImGui::IsKeyDown(ImGuiKey_L)) return;
+		Graph::Pin *time = sky->FindInput("Time"), *north = sky->FindInput("North");
+		if (io.MouseDelta.x != 0.0f || io.MouseDelta.y != 0.0f) {
+			time->DefaultValue = glm::vec4(DaySky::WrapHour(time->DefaultValue.x + io.MouseDelta.x * 0.01f));
+			float turn = north->DefaultValue.x + io.MouseDelta.y * 0.25f;
+			north->DefaultValue = glm::vec4(turn > 180.0f ? turn - 360.0f : turn < -180.0f ? turn + 360.0f : turn);
+			world.GetGraph()->Touch();
+		}
+		const int minutes = static_cast<int>(time->DefaultValue.x * 60.0f);
+		char text[64];
+		std::snprintf(text, sizeof(text), "%02d:%02d   North %.0f deg", minutes / 60, minutes % 60, north->DefaultValue.x);
+		const ImVec2 size = ImGui::CalcTextSize(text), at(rect.Min.x + (rect.Size().x - size.x) * 0.5f, rect.Max.y - 60.0f);
+		ImDrawList* dl = ImGui::GetWindowDrawList();
+		dl->AddRectFilled(ImVec2(at.x - 12.0f, at.y - 7.0f), ImVec2(at.x + size.x + 12.0f, at.y + size.y + 7.0f), IM_COL32(20, 20, 24, 225), 6.0f);
+		dl->AddText(at, IM_COL32(255, 222, 110, 255), text);
 	}
 
 	void ViewportPanel::HandleContextMenu(bool modalThisFrame) {
@@ -201,11 +233,11 @@ namespace Lunex {
 		if (m_RightPressHere && ImGui::IsMouseReleased(ImGuiMouseButton_Right)) {
 			const bool click = ImGui::GetIO().MouseDragMaxDistanceSqr[ImGuiMouseButton_Right] <= 4.0f * 4.0f &&
 				ImGui::GetIO().MouseDownDurationPrev[ImGuiMouseButton_Right] < kRightClickMaxSeconds;
-			if (click) m_ContextMenu.Open(m_HoveredEntity, m_Selection, m_Projection);
+			if (click) m_ContextMenu.Open(m_HoveredEntity, m_Selection, m_Projection, m_Scene.get());
 			m_RightPressHere = false;
 		}
 		if (m_PendingAddMenu) {
-			m_ContextMenu.Open({}, m_Selection, m_Projection);
+			m_ContextMenu.Open({}, m_Selection, m_Projection, m_Scene.get());
 			m_PendingAddMenu = false;
 		}
 

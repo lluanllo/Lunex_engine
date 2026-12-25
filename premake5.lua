@@ -897,7 +897,7 @@ project "Lunex-Tests"
         "Lunex/src/Network/NetTransport.cpp",
         "Lunex/src/Scripting/Runtime/GameWindow.cpp", "Lunex/src/Scripting/Runtime/GameOptionsFile.cpp",
         "Lunex/src/Scripting/Bindings/ScriptWarningLog.cpp",
-        "Lunex/src/Math/Math.cpp", "Lunex/src/Renderer/Quality.cpp", "Lunex/src/Assets/Data/DataTableAsset.cpp",
+        "Lunex/src/Math/Math.cpp", "Lunex/src/Math/Spline.cpp", "Lunex/src/Gameplay/RouteFollower.cpp", "Lunex/src/Renderer/Quality.cpp", "Lunex/src/Assets/Data/DataTableAsset.cpp",
         "Lunex/src/Scene/EntityClipboardData.cpp", "Lunex/src/Assets/Core/AssetIdentity.cpp", "Lunex/src/Core/UUID.cpp",
         "Lunex/src/Scripting/ScriptDependencies.cpp", "Lunex/src/Scripting/ScriptReload.cpp",
         "Lunex/src/Asset/PrefabMerge.cpp",
@@ -905,7 +905,7 @@ project "Lunex-Tests"
         "Lunex/src/Physics/Components/ColliderComponent.cpp", "Lunex/src/Physics/Components/RigidBodyComponent.cpp",
         "Lunex/src/Core/JobSystem/JobSystem.cpp", "Lunex/src/Core/JobSystem/JobCounter.cpp", "Lunex/src/Navigation/NavMesh.cpp",
         "Lunex/src/Renderer/Vulkan/PathTracer/Lights/LightLists.cpp",
-        "Lunex/src/Renderer/PostProcess/EyeAdaptation.cpp",
+        "Lunex/src/Renderer/PostProcess/EyeAdaptation.cpp", "Lunex/src/Renderer/Sky/DaySky.cpp",
         "Lunex/src/Renderer/Lod/MeshLods.cpp", "vendor/meshoptimizer/allocator.cpp", "vendor/meshoptimizer/simplifier.cpp"
     }
 

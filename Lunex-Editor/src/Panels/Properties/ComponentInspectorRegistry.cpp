@@ -35,7 +35,6 @@ namespace Lunex {
 				Entry<GeometryNodesComponent>("Geometry Nodes", DrawGeometryNodes),
 				Entry<TerrainComponent>("Terrain", DrawTerrain),
 				Entry<VolumeComponent>("Volume", DrawVolume),
-				Entry<VolumetricCloudsComponent>("Volumetric Clouds", DrawVolumetricClouds),
 				// Animation
 				Entry<AnimatorComponent>("Animator", DrawAnimator),
 				Entry<RigComponent>("Rig", DrawRig),
@@ -49,6 +48,8 @@ namespace Lunex {
 				Entry<SequenceComponent>("Sequence", DrawSequence),
 				Entry<GameplayTagsComponent>("Gameplay Tags", DrawGameplayTags),
 				Entry<InteractableComponent>("Interactable", DrawInteractable),
+				Entry<CurveComponent>("Curve", DrawCurve),
+				Entry<RouteComponent>("Route", DrawRoute),
 				Entry<InteractorComponent>("Interactor", DrawInteractor),
 				// AI
 				Entry<NavAgentComponent>("Nav Agent", DrawNavAgent),

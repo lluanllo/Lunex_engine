@@ -43,6 +43,8 @@ namespace Lunex {
 
 		ContentBrowserPanel();
 
+		// While a project loads: nothing is read or rendered for the pictures of the files
+		void PauseThumbnails(bool pause) { m_PauseThumbnails = pause; }
 		void OnImGuiRender();
 		void OnEvent(Event& e);
 		void SetRootDirectory(const std::filesystem::path& directory);
@@ -107,6 +109,7 @@ namespace Lunex {
 		DirectoryListing m_Listing;
 		AssetSelection m_Selection;
 		AssetThumbnailProvider m_Thumbnails;
+		bool m_PauseThumbnails = false;
 		AssetClipboard m_Clipboard;
 		NameDialog m_NameDialog;
 		std::vector<std::filesystem::path> m_PendingDelete;   // waiting for the confirmation

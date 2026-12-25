@@ -14,6 +14,7 @@
 #include "Editor/UiTest/UiDriver.h"
 #include "Scene/Camera/EditorCamera.h"
 
+#include "Editor/Loading/EditorLoading.h"
 #include "Editor/Scene/SceneSession.h"
 #include "Editor/Scene/UnsavedWork.h"
 #include "Editor/Project/ProjectController.h"
@@ -126,6 +127,7 @@ namespace Lunex {
 		SceneSession m_Scenes;
 		UnsavedWork m_Unsaved{ m_Scenes };
 		ProjectController m_Projects{ m_Scenes };
+		EditorLoading m_Loading{ m_Scenes };
 		ProjectAutosave m_ProjectAutosave;
 		EntitySelection m_Selection;
 		EntityOperations m_EntityOperations{ m_Selection };

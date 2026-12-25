@@ -12,6 +12,7 @@
 namespace Lunex {
 
 	class Scene;
+	class Entity;
 
 	namespace DebugGizmos {
 

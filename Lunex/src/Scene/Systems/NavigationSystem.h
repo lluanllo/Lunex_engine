@@ -60,6 +60,8 @@ namespace Lunex {
 		static NavigationSystem* Of(Scene& scene);
 		bool MoveAgent(Entity entity, const glm::vec3& target);
 		void StopAgent(Entity entity);
+		// Over the Speed of the component while it is not 0 (routes)
+		void SetSpeedOverride(Entity entity, float speed);
 		bool GetAgent(Entity entity, AgentInfo& info);
 		void WarpAgent(Entity entity, const glm::vec3& position);
 		bool IsAgentOnMesh(Entity entity);

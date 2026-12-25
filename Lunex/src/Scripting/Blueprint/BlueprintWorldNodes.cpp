@@ -87,6 +87,32 @@ namespace Lunex::Blueprint::Detail {
 			x.SetC(n, "Color", glm::vec4(GameWorld::GetSkyColor(), 1.0f));
 		});
 
+		// ================ DAY AND NIGHT, CLOUDS ================
+		action("BP.SetTimeOfDay", "Set Time of Day", "World", 170.0f, { PF("Hour", 12.0f, 0.0f, 24.0f) }, {}, [](Exec& x, const Node& n) {
+			GameWorld::SetTimeOfDay(x.F(n, "Hour"));
+		}).Description = "Hour of the World's Day Night Sky; the sun is highest at 12";
+		action("BP.SetDayLength", "Set Day Length", "World", 170.0f, { PF("Minutes", 20.0f, 0.0f, 1440.0f) }, {}, [](Exec& x, const Node& n) {
+			GameWorld::SetDayLength(x.F(n, "Minutes"));
+		}).Description = "Minutes a whole day lasts; 0: the hour stands still";
+		pure("BP.GetTimeOfDay", "Get Time of Day", "World", 170.0f, {}, { P("Hour", PinType::Float), P("Is Night", PinType::Bool), P("Sun Direction", PinType::Vec3), P("Day Length", PinType::Float) }, [](Exec& x, const Node& n) {
+			const glm::vec3 sun = GameWorld::GetSunDirection();
+			x.SetF(n, "Hour", GameWorld::GetTimeOfDay());
+			x.SetB(n, "Is Night", sun.y < 0.0f);
+			x.SetV(n, "Sun Direction", sun);
+			x.SetF(n, "Day Length", GameWorld::GetDayLength());
+		}).Description = "Sun Direction points toward the sun";
+		{
+			const CloudParams d;
+			action("BP.SetClouds", "Set Clouds", "World", 180.0f, { P("Enabled", PinType::Bool, glm::vec4(1.0f)), PF("Coverage", d.Coverage, 0.0f, 1.0f), PF("Cloud Type", d.Type, 0.0f, 1.0f), PF("Density", d.Density, 0.0f, 10.0f), PF("Cirrus", d.Cirrus, 0.0f, 1.0f) }, {}, [](Exec& x, const Node& n) {
+				CloudParams c = GameWorld::GetClouds().Params;   // the rest stays as it is
+				c.Coverage = x.F(n, "Coverage");
+				c.Type = x.F(n, "Cloud Type");
+				c.Density = x.F(n, "Density");
+				c.Cirrus = x.F(n, "Cirrus");
+				GameWorld::SetClouds(x.B(n, "Enabled"), c);
+			}).Description = "The Volumetric Clouds of the World. Cloud Type: 0 stratus, 1 tall cumulus";
+		}
+
 		// ================ PROJECT SETTINGS ================
 		const char* pathHelp = "Path of the option as the project file names it, e.g. PostProcessPreferences.Exposure or Physics.Gravity. "
 			"Also Window.Width, .Height, .VSync, .FrameRateLimit, .Mode (text: Windowed or Fullscreen), and User.<name> for values of the game";

@@ -63,6 +63,13 @@ namespace Lunex {
 		// What a new scene has in it: a camera and a sun, so the first object added is seen
 		static Ref<Scene> MakeStarter();
 		bool Open(const std::filesystem::path& path);
+		// The same a little per frame, while a loading screen is shown: Update until it is not Busy.
+		// What was open stays until then
+		enum class Opening { Busy, Done, Failed };
+		void BeginOpen(const std::filesystem::path& path);
+		Opening UpdateOpen(float milliseconds);
+		// Who opens what the user asks for (empty: Open, at once)
+		std::function<void(const std::filesystem::path&)> OnOpenRequested;
 		bool Save();              // Save As when it has no file yet. False: not saved
 		bool SaveAs();
 		bool SaveTo(const std::filesystem::path& path) const;   // a copy, the edited file stays the same
@@ -96,6 +103,7 @@ namespace Lunex {
 		bool Write(const Ref<Scene>& scene, const std::filesystem::path& path) const;
 		bool SaveFile(const std::filesystem::path& path);
 		void MarkSaved();
+		void Adopt(const Ref<Scene>& scene, const std::filesystem::path& path);
 		Ref<Scene> LoadScene(const std::filesystem::path& path) const;
 		// Replaces only the running scene: Stop still returns to the edited one
 		void SwapRuntimeScene(const LoadedScene& loaded, const std::string& loadedSlot = "");
@@ -106,6 +114,7 @@ namespace Lunex {
 		Ref<Scene> m_Active;
 		Ref<Scene> m_Edited;
 		std::filesystem::path m_Path;
+		std::filesystem::path m_Opening;   // BeginOpen
 		SceneMode m_Mode = SceneMode::Edit;
 		uint32_t m_ViewportWidth = 0;
 		uint32_t m_ViewportHeight = 0;

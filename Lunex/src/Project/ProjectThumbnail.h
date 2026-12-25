@@ -19,10 +19,10 @@ namespace Lunex::ProjectThumbnail {
 
 	// Read an RGBA color texture from the GPU, downscale to maxWidth and save as PNG
 	bool SaveFromTexture(uint32_t glTextureID, uint32_t width, uint32_t height,
-		const std::filesystem::path& outPath, uint32_t maxWidth = 480);
+		const std::filesystem::path& outPath, uint32_t maxWidth = 1280);
 
 	// Same from RGBA8 pixels in GL row order (first row = bottom), e.g. a Vulkan readback
 	bool SaveFromPixels(const uint8_t* rgba, uint32_t width, uint32_t height,
-		const std::filesystem::path& outPath, uint32_t maxWidth = 480);
+		const std::filesystem::path& outPath, uint32_t maxWidth = 1280);
 
 }

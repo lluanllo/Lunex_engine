@@ -1,6 +1,7 @@
 #include "stpch.h"
 #include "VolumeGatherer.h"
 
+#include "Renderer/Sky/SkyState.h"
 #include "Renderer/Vulkan/VulkanSceneRenderer.h"
 #include "Scene/Scene.h"
 #include "Scene/Entity.h"
@@ -107,46 +108,42 @@ namespace Lunex::VulkanScene {
 	}
 
 	namespace {
-		void GatherClouds(Scene& scene, SceneFrameData& data) {
-			for (auto e : scene.GetAllEntitiesWith<TransformComponent, VolumetricCloudsComponent>()) {
-				Entity entity{ e, &scene };
-				const auto& c = entity.GetComponent<VolumetricCloudsComponent>();
-				if (!c.Enabled || (c.Coverage <= 0.0f && c.Cirrus <= 0.0f) || scene.IsHidden(e)) continue;
-				CloudSettings& s = data.Clouds;
-				s.Enabled = true;
-				s.Ground = scene.GetWorldTransform(entity)[3].y;
-				s.Base = s.Ground + std::max(c.Altitude, 50.0f);
-				s.Thickness = std::max(c.Thickness, 50.0f);
-				s.Coverage = glm::clamp(c.Coverage, 0.0f, 1.0f);
-				s.Type = glm::clamp(c.CloudType, 0.0f, 1.0f);
-				s.Density = std::max(c.Density, 0.0f);
-				s.Detail = glm::clamp(c.Detail, 0.0f, 0.95f);
-				s.Cirrus = glm::clamp(c.Cirrus, 0.0f, 1.0f);
-				s.ShapeSize = std::max(c.ShapeScale, 0.1f) * 1000.0f;
-				s.WeatherSize = std::max(c.WeatherScale, 1.0f) * 1000.0f;
-				s.Haze = std::max(c.Haze, 1.0f) * 1000.0f;
-				s.Shadow = glm::clamp(c.ShadowStrength, 0.0f, 1.0f);
-				s.Color = glm::clamp(c.Color, glm::vec3(0.0f), glm::vec3(1.0f));
-				s.Wind = -c.WindOffset;   // (the pattern goes with the wind: it is read upwind)
-				s.Seed = c.Seed;
-				// Their sun: the light with the scene's sun shadow, or the first directional one
-				int sun = data.SunIndex;
-				for (size_t i = 0; sun < 0 && i < data.Lights.size(); i++)
-					if (static_cast<int>(data.Lights[i].DirType.w) == 0) sun = static_cast<int>(i);
-				if (sun >= 0) {
-					const GPULight& light = data.Lights[sun];
-					s.SunLight = sun;
-					s.ToSun = -glm::normalize(glm::vec3(light.DirType));
-					s.SunColor = glm::vec3(light.Color) * light.Color.w;
-				}
-				return;
-			}
+		void GatherClouds(SceneFrameData& data) {
+			const WorldClouds::State& world = WorldClouds::Get();
+			const CloudParams& c = world.Params;
+			if (!world.Enabled || (c.Coverage <= 0.0f && c.Cirrus <= 0.0f)) return;
+			CloudSettings& s = data.Clouds;
+			s.Enabled = true;
+			s.Ground = c.Ground;
+			s.Base = s.Ground + std::max(c.Altitude, 50.0f);
+			s.Thickness = std::max(c.Thickness, 50.0f);
+			s.Coverage = glm::clamp(c.Coverage, 0.0f, 1.0f);
+			s.Type = glm::clamp(c.Type, 0.0f, 1.0f);
+			s.Density = std::max(c.Density, 0.0f);
+			s.Detail = glm::clamp(c.Detail, 0.0f, 0.95f);
+			s.Cirrus = glm::clamp(c.Cirrus, 0.0f, 1.0f);
+			s.ShapeSize = std::max(c.ShapeScale, 0.1f) * 1000.0f;
+			s.WeatherSize = std::max(c.WeatherScale, 1.0f) * 1000.0f;
+			s.Haze = std::max(c.Haze, 1.0f) * 1000.0f;
+			s.Shadow = glm::clamp(c.Shadow, 0.0f, 1.0f);
+			s.Color = glm::clamp(c.Color, glm::vec3(0.0f), glm::vec3(1.0f));
+			s.Wind = -world.Drift;   // (the pattern goes with the wind: it is read upwind)
+			s.Seed = c.Seed;
+			// Their sun: the light with the scene's sun shadow, or the first directional one
+			int sun = data.SunIndex;
+			for (size_t i = 0; sun < 0 && i < data.Lights.size(); i++)
+				if (static_cast<int>(data.Lights[i].DirType.w) == 0) sun = static_cast<int>(i);
+			if (sun < 0) return;
+			const GPULight& light = data.Lights[sun];
+			s.SunLight = sun;
+			s.ToSun = -glm::normalize(glm::vec3(light.DirType));
+			s.SunColor = glm::vec3(light.Color) * light.Color.w;
 		}
 	}
 
 	void GatherVolumes(Scene& scene, const VulkanRenderView& view, SceneFrameData& data) {
 		if (!view.PostProcess) return;   // previews: clear air, as with the World Volume
-		GatherClouds(scene, data);
+		GatherClouds(data);
 		std::vector<Candidate> found;
 		AddComponentVolumes(scene, view.CameraPosition, found);
 		AddParticleVolumes(scene, view.CameraPosition, found, data.VolumeParticles);

@@ -1,5 +1,6 @@
 #include "stpch.h"
 #include "ViewportContextMenu.h"
+#include "SurfacePick.h"
 
 #include "Editor/Selection/EntitySelection.h"
 #include "Editor/Entities/EntityOperations.h"
@@ -25,7 +26,7 @@ namespace Lunex {
 		namespace ContextMenu = UI::ContextMenu;
 	}
 
-	void ViewportContextMenu::Open(Entity hovered, EntitySelection& selection, const ViewportProjection& projection) {
+	void ViewportContextMenu::Open(Entity hovered, EntitySelection& selection, const ViewportProjection& projection, Scene* scene) {
 		m_OnEntity = static_cast<bool>(hovered);
 		if (m_OnEntity) {
 			// The menu works on the selection; right-clicking outside of it selects the entity
@@ -34,11 +35,8 @@ namespace Lunex {
 			m_Open = true;
 			return;
 		}
-		// New entities land on the ground under the mouse (or in front of the camera)
-		const glm::vec2 mouse = ToVec2(ImGui::GetMousePos());
-		const auto ground = projection.ScreenToPlane(mouse, glm::vec3(0.0f), glm::vec3(0.0f, 1.0f, 0.0f));
-		const auto ray = projection.ScreenToRay(mouse);
-		m_PlaceAt = ground && glm::length(*ground - ray.Origin) < 500.0f ? *ground : ray.Origin + ray.Direction * 5.0f;
+		// New entities land on what is under the mouse, else on the ground (or in front of the camera)
+		if (scene) m_PlaceAt = SurfacePick::PickOrGround(*scene, projection, ToVec2(ImGui::GetMousePos()), 0.0f);
 		ImGui::OpenPopup(kAddMenu);
 		m_Open = true;
 	}

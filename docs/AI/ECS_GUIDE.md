@@ -52,7 +52,7 @@ operator bool() const;                         // only "not null": see traps
 | Removal has no hook | There is `OnComponentAdded`, no "removed" counterpart. |
 | An ID is given once | `GetEntityByUUID` reads a map kept by the registry's signals of `IDComponent` (added, destroyed). Do not write `IDComponent::ID` of a living entity: the map would not know. |
 | `TransformComponent` is local | Children inherit position, rotation and scale. For the world: `GetWorldTransform`, `GetWorldPose` (position, angles, scale), `GetCameraTransform` (no scale, for a view matrix); to write it: `SetWorldTransform`, `SetWorldPose`, `SetWorldPosition`. `SetParent` and `RemoveParent` keep the place in the world. |
-| Global state | World (sky, fog) is `World::Get()`, shadows are `ShadowSystem::Get()`, time scale is static. They are not per `Scene`. |
+| Global state | World (sky, hour of the day, clouds, fog) is `World::Get()`, shadows are `ShadowSystem::Get()`, time scale is static. They are not per `Scene`. |
 | `Scene::Copy` is entities and components | It keeps UUIDs and viewport size, not the pause flag or any system state. A new component is copied only if it is in `AllComponents`. |
 
 ## Modes and frame
@@ -113,12 +113,13 @@ Registered in `Lunex/src/Scene/Scene.cpp` (`Scene::InitializeSystems`), then sor
 | 100 | `ScriptSystem` | Play | C++ scripts, `NativeScriptComponent` |
 | 100 | `BlueprintSystem` | Play | Blueprints |
 | 150 | `SequenceSystem` | Play | Cinematics |
+| 160 | `RouteSystem` | Play | Walks the entities with a Route along their curve |
 | 170 | `NavigationSystem` | Play | Navmesh agents |
 | 190 | `CharacterSystem3D` | Physics modes | Character controllers |
 | 200 | `PhysicsSystem2D` | Physics modes | Box2D |
 | 200 | `PhysicsSystem3D` | Physics modes | Bullet |
 | 300 | `AnimationSystem` | all | Animators, skinning |
-| 300 | `VolumeSystem` | Play, Simulate | Volume noise and cloud wind drift |
+| 300 | `VolumeSystem` | Play, Simulate | Volume noise drift |
 | 300 | `ParticleSystem` | all but Paused | Particles |
 | 300 | `ClothSystem` | Edit, Play, Simulate | Cloth |
 | 350 | `RagdollSystem` | Physics modes | Ragdolls |
@@ -138,7 +139,7 @@ Headers are in `Lunex/src/Scene/Components/`; `Lunex/src/Scene/Components.h` inc
 | `CoreComponents.h` | `IDComponent`, `TagComponent` (name), `TransformComponent` (local; rotation in radians), `RelationshipComponent`, `GroupComponent` (folder), `HiddenComponent` (not drawn; physics and scripts go on) |
 | `RenderComponents.h` | `CameraComponent`, `LightComponent`, `EnvironmentComponent` (image lighting), `SpriteRendererComponent` (quad), `CircleRendererComponent`, `TextComponent` (world text) |
 | `MeshComponents.h` | `MeshComponent` (model), `MaterialComponent`, `TextureComponent` (**deprecated**, kept for old scenes) |
-| `GeometryComponents.h`, `TerrainComponents.h`, `VolumeComponents.h` | `GeometryNodesComponent`, `TerrainComponent`, `VolumeComponent`, `VolumetricCloudsComponent` (sky cloud layer; Vulkan only, first enabled one) |
+| `GeometryComponents.h`, `TerrainComponents.h`, `VolumeComponents.h` | `GeometryNodesComponent`, `TerrainComponent`, `VolumeComponent` |
 | `PhysicsComponents.h` | `Rigidbody2DComponent`, `BoxCollider2DComponent`, `CircleCollider2DComponent`, `Rigidbody3DComponent`, `BoxCollider3DComponent`, `SphereCollider3DComponent`, `CapsuleCollider3DComponent`, `CylinderCollider3DComponent`, `ConeCollider3DComponent`, `MeshCollider3DComponent`, `CharacterController3DComponent`, `JointComponent`, `ClothComponent`, `RagdollComponent` |
 | `ScriptComponents.h` | `ScriptComponent` (C++ scripts, several per entity), `BlueprintComponent`, `NativeScriptComponent` (**runtime only**: engine C++ `ScriptableEntity`, not saved) |
 | `AnimationComponents.h` | `AnimatorComponent`, `RigComponent`, `ArmatureComponent` (engine-made skeleton), `SkinWeightsComponent`, `ShapeKeysComponent` |
@@ -146,6 +147,7 @@ Headers are in `Lunex/src/Scene/Components/`; `Lunex/src/Scene/Components.h` inc
 | `GameplayComponents.h` | `GameplayTagsComponent`, `InteractableComponent`, `InteractorComponent` |
 | `AIComponents.h`, `CinematicComponents.h`, `NetworkComponents.h` | `BehaviorTreeComponent`, `SequenceComponent`, `NetworkObjectComponent` |
 | `NavigationComponents.h` | `NavMeshVolumeComponent`, `NavModifierComponent`, `NavLinkComponent`, `NavObstacleComponent`, `NavAgentComponent`, `PerceptionComponent` |
+| `RouteComponents.h` | `CurveComponent` (points in local space), `RouteComponent` (walks along a curve) |
 | `AudioComponents.h` | `AudioSourceComponent`, `AudioListenerComponent`, `AudioReverbZoneComponent`, `MusicComponent` |
 
 ## Recipes
@@ -189,6 +191,14 @@ While a `RagdollComponent` with `HitBoxes` is at rest, its limbs are bodies that
 4. Pick a priority distinct from anything you depend on.
 5. Register it in `Scene::InitializeSystems` (include, `make_unique`, `OnAttach`, `push_back`). There is no runtime registration.
 6. Run premake.
+
+## Curves and routes
+
+- Maths: `Lunex/src/Math/Spline.h` (`Math::Spline`): Catmull-Rom (centripetal), Bezier or linear, open or closed, measured by distance. Logic without the scene: `Lunex/src/Gameplay/RouteFollower.h` (both tested by `Route` in `Lunex-Tests`). Scene side: `RouteSystem`.
+- A Route moves a wanted point along the curve and the entity goes after it: through its Nav Agent when it has one (and there is a navigation mesh), else by its Character Controller or dynamic body, else by its transform. The point waits while the entity is further than a lead distance behind, so a blocked one is not left behind.
+- Interaction: `Interaction::Use` (the one path of the player key, `interaction.Use` and the blueprint node) calls `RouteSystem::OnInteract` on the used entity or its closest parent with a Route. It attends for `InteractTime` and goes back to the closest point of the curve, in the same direction.
+- A behavior tree of the same entity wins while a `Move To` of it is running (`AI::BehaviorShared::Moving`). Only that: a tree that turns or animates, a script that calls `nav.MoveTo` or `transform`, or a cinematic do not hold the route; call `route.Pause` for them.
+- The place on the route (`RouteComponent::Run`) is runtime state: a copy starts again, and saved games do not keep it.
 
 ## Scene files
 

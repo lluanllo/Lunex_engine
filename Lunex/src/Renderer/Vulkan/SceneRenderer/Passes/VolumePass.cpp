@@ -2,6 +2,8 @@
 #include "ScenePasses.h"
 
 #include "Renderer/Quality.h"
+#include "Renderer/Sky/SkyState.h"
+#include "Assets/Materials/MaterialGraphCompiler.h"
 #include "Renderer/VolumeMedium.h"
 
 #include <algorithm>
@@ -43,6 +45,36 @@ namespace Lunex::VulkanScene::Passes {
 		pc.Targets.Depth->Transition(pc.Cmd, VK_IMAGE_LAYOUT_DEPTH_STENCIL_READ_ONLY_OPTIMAL);
 		pc.Resources.Clouds.UpdateShadow(pc.Cmd, pc.Pipelines().Set0Layout, data.Clouds, pc.View.CameraPosition, { pc.Frame.Pool, pc.Frame.Set0, pc.Targets.Depth.get() });
 		pc.Targets.Depth->Transition(pc.Cmd, VK_IMAGE_LAYOUT_DEPTH_ATTACHMENT_OPTIMAL);
+	}
+
+	void Stars(PassContext& pc) {
+		const ScenePipelines& pipes = pc.Pipelines();
+		ViewTargets& vt = pc.Targets;
+		const DaySkyFrame& sky = WorldDaySky::Get();
+		if (!sky.Active || !pc.View.DrawSky || !pipes.VolumeApplyPipe) return;
+		const VkCommandBuffer cmd = pc.Cmd;
+		vt.Depth->Transition(cmd, VK_IMAGE_LAYOUT_DEPTH_STENCIL_READ_ONLY_OPTIMAL);
+		vt.NormalRough->Transition(cmd, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
+		if (const VkDescriptorSet set = VolumeSet(pc, nullptr, false)) {
+			const DaySkySettings& s = sky.Settings;
+			const float dark = DaySky::Darkness(sky.State.Sun);
+			PostMatrixPush push{};
+			push.P.A = glm::vec4(s.Stars * dark, std::fmod(MaterialGraph::GraphTime(), 3600.0f), s.MilkyWay * dark, s.StarAmount);
+			push.P.B = glm::vec4(sky.State.Sun, glm::radians(s.SunSize) * 0.5f);
+			push.P.C = glm::vec4(sky.State.Moon, glm::radians(s.MoonSize) * 0.5f);
+			push.P.Flags.x = 5;
+			push.Matrix = glm::mat4(glm::vec4(sky.State.Stars[0], sky.FollowsLight ? 5.0f : s.SunIntensity), glm::vec4(sky.State.Stars[1], dark),
+				glm::vec4(sky.State.Stars[2], 0.0f), glm::vec4(s.Air, 0.0f));
+			BeginColorPass(cmd, vt.HDR.get(), false);
+			vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, pipes.VolumeApplyPipe);
+			BindFrameSet(pc, pipes.SSRLayout);
+			vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, pipes.SSRLayout, 1, 1, &set, 0, nullptr);
+			vkCmdPushConstants(cmd, pipes.SSRLayout, VK_SHADER_STAGE_FRAGMENT_BIT, 0, sizeof(push), &push);
+			DrawFullscreen(cmd);
+			vkCmdEndRendering(cmd);
+			vt.HDR->Transition(cmd, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
+		}
+		vt.Depth->Transition(cmd, VK_IMAGE_LAYOUT_DEPTH_ATTACHMENT_OPTIMAL);
 	}
 
 	void Clouds(PassContext& pc, const SceneFrameData& data) {

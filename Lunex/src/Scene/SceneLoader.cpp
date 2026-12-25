@@ -94,6 +94,36 @@ namespace Lunex {
 		return -1.0f;
 	}
 
+	SceneLoader::Status SceneLoader::GetStatus() const {
+		Status status;
+		status.Progress = GetProgress();
+		if (status.Progress < 0.0f) return status;
+		status.What = "Reading the scene";
+		if (m_HasRequest || !m_Load) return status;
+		const Load& load = *m_Load;
+		const auto count = [](size_t done, size_t of) { return std::to_string(std::min(done, of)) + " of " + std::to_string(of); };
+		switch (load.At) {
+			case Stage::Files:
+				status.What = "Finding the models";
+				status.Detail = count(load.NextFile, load.Reader->GetModels().size());
+				break;
+			case Stage::Models:
+				status.What = "Loading models";
+				if (load.NextSource < load.Sources.size()) {
+					status.Detail = count(load.NextSource + 1, load.Sources.size());
+					if (const auto& assets = load.Sources[load.NextSource].Assets; !assets.empty()) status.Detail += "  " + assets.front()->GetSourcePath().filename().string();
+				}
+				break;
+			case Stage::Entities:
+				status.What = "Creating entities";
+				status.Detail = std::to_string(static_cast<int>(load.Reader->GetProgress() * 100.0f)) + " %";
+				break;
+			case Stage::Systems: status.What = "Preparing the game"; break;
+			default: status.Detail = load.File.filename().string(); break;
+		}
+		return status;
+	}
+
 	void SceneLoader::Begin(const std::filesystem::path& file) {
 		if (m_Load && m_Load->At != Stage::Failed && KeyOf(m_Load->File) == KeyOf(file)) return;
 		m_Load = CreateRef<Load>();

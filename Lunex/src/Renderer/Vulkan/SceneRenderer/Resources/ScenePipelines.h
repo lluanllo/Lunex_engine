@@ -12,6 +12,7 @@
 #include "Renderer/Vulkan/SceneRenderer/Resources/PipelineBuilder.h"
 
 #include <unordered_map>
+#include <unordered_set>
 
 namespace Lunex {
 	namespace MaterialGraph { struct CompiledGraph; }
@@ -34,6 +35,11 @@ namespace Lunex::VulkanScene {
 		VkPipeline Get2D(Kind2D kind, bool overlay, bool additive, bool depthTest, bool depthWrite);
 		// Node graph material for (code, forward, skinned)
 		const GraphPipeline& GetGraph(const MaterialGraph::CompiledGraph& compiled, bool forward, bool skinned);
+		// Milliseconds a frame may spend building those (negative: whatever they need). The ones left for the
+		// next frames have no pipeline yet, and are counted
+		float GraphBudgetMs = -1.0f;
+		void BeginFrame() { m_GraphMs = 0.0f; m_GraphsWaiting.clear(); }
+		uint32_t GetGraphsWaiting() const { return static_cast<uint32_t>(m_GraphsWaiting.size()); }
 
 		// ---- Layouts ----
 		VkDescriptorSetLayout Set0Layout = VK_NULL_HANDLE, Set1Layout = VK_NULL_HANDLE, GraphSetLayout = VK_NULL_HANDLE;
@@ -87,6 +93,8 @@ namespace Lunex::VulkanScene {
 		VkShaderModule m_Modules2D[kKinds2D * 2] = {};   // per Kind2D: vs, fs
 		VkPipeline m_Pipes2D[kKinds2D * 16] = {};       // per kind: overlay, additive, depth test, depth write
 		std::unordered_map<uint64_t, GraphPipeline> m_GraphPipes;
+		std::unordered_set<uint64_t> m_GraphsWaiting;
+		float m_GraphMs = 0.0f;
 	};
 
 }

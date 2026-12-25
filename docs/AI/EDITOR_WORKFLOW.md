@@ -22,7 +22,7 @@ Run the editor from `Lunex-Editor/` (see [Build and test](BUILD_AND_TEST.md)). A
 
 1. **Project.** The launcher opens at start. Create section: name, location, "Create Project" (only "Blank 3D"; "2D / Templates" says coming soon). Later: File > New Project, File > Open Project... (the project file). The folder layout is in the [Asset pipeline](ASSET_PIPELINE.md).
 2. **Scene.** A new project opens its start scene, "SampleScene" (point light, main camera, cube). File > New Scene (Ctrl+N), File > Save Scene (Ctrl+S). Save Scene As... is Ctrl+Alt+S. A new scene has a camera and a sun. **Start scene:** Settings > Project, or right-click on a scene in the Content Browser > "Set as start scene". A build profile can override it ("Start scene" in Build Profiles).
-3. **Entities.** Copy, cut and paste (Ctrl+C, X, V with the viewport or the hierarchy focused, or the Edit menu) take the children along, keep world positions and work between scenes of a project. Add with "+ Create" in Scene Hierarchy, right-click on empty hierarchy space, or Shift+A over the viewport (Empty, Group, Mesh, Light, Camera, 3D Text, 2D, Effects, Physics, Audio, UI). Add components with "+  Add" at the top of Properties (it has a search box).
+3. **Entities.** Copy, cut and paste (Ctrl+C, X, V with the viewport or the hierarchy focused, or the Edit menu) take the children along, keep world positions and work between scenes of a project. Add with "+ Create" in Scene Hierarchy, right-click on empty hierarchy space, or Shift+A over the viewport (Empty, Group, Mesh, Light, Environment, Camera, 3D Text, 2D, Path, Effects, Physics, Audio, UI); from the viewport it goes on the surface under the mouse (`Viewport/SurfacePick`). Add components with "+  Add" at the top of Properties (it has a search box).
 4. **Hierarchy and prefabs.** The search lists every entity whose name contains the text, with its parent at the right. Selecting an entity elsewhere opens its parents and scrolls to its row. Drag a row onto another to parent it; onto its own parent or onto empty space to unparent. Right-click a row > "Create Prefab" writes a `.luprefab` to the project's "Prefabs" folder. Place it by dropping it on the viewport or on empty hierarchy space. Parenting has limits: [Known limitations](KNOWN_LIMITATIONS.md).
    A prefab placed this way (and the entity it was made from) stays **linked** to its file: names in the prefab colour, an icon on the root. Its entities show a "Prefab" card at the top of the Properties panel: the file (click shows it in the content browser), "Apply All", "Revert All", "Unlink", and this entity's changes, each with "Apply" and "Revert". A button is one undo step for the scene; the prefab file is not undone. A file changed on disk is taken when the scene is opened or saved. Not shown while playing.
 5. **Finding assets.** The search of the Content Browser looks in the open folder and everything below it; right-click a result > "Go to its folder".
@@ -45,14 +45,15 @@ Run the editor from `Lunex-Editor/` (see [Build and test](BUILD_AND_TEST.md)). A
 |---|---|---|
 | Scene Hierarchy, Properties, Content Browser, Viewport, Settings | always shown | Settings pages: Render, Path Tracing, Raster, World (opens World Nodes), Physics, Viewport, Project (start scene) |
 | Console | shown at start; the grave accent key | log and commands (`help`). Search, one button per kind of message with its count (Trace starts hidden), equal lines in a row counted as one, right-click a line to copy it, "Export..." writes what the filters show |
-| Stats | shown at start; F1 or View > Stats | frame statistics |
+| Stats | shown at start; F1 or View > Stats | frame time and its breakdown, triangles drawn. On Vulkan raster also the time of each GPU pass, what the levels of detail save and the video memory of the editor |
 | Scene Cost | View > Scene Cost | models, textures and lights of the scene from the most to the least expensive (counted, not measured: `SceneCost::Count`), with advice; a click selects the entities that use one |
 | Timeline | shown at start; View > Timeline | playback bar |
 | Node Editor, Blueprint, Geometry Nodes, Animation Graph, Behavior Tree, Data Table, Audio, Music | double-click the asset (or create it) | asset editors; `*` in the title means unsaved |
 | Sequencer | the asset, or View > Sequencer (cinematics) | cinematics |
 | Animation Editor | a `.luanim`, or View > Animation Editor | keys, curves, NLA strips |
 | UI Editor | View > UI Editor | interface layout, variables, translations |
-| World Nodes | Settings > World | sky and environment graph |
+| Curve tool (`Viewport/CurveTool`) | select an entity with a Curve, or one with a Route | in the viewport: drag the points over the floor (Shift: up and down) or use the gizmo, click the line for a new point, draw a curve click by click (pencil of its bar, + Create > Path > Curve), Del removes a point, right click for more; the stops of a route slide along it. + Create > Path > Patrol Route for Selection makes the selected characters walk around. The bar over the viewport also previews who walks the route without playing, and puts the character at the start |
+| World Nodes | Settings > World | sky, clouds, fog and environment graph. Settings > World edits the usual without the nodes: the hour of the day, the sun, the moon, the stars, the clouds (with presets), the fog. + Create > Environment turns the sky, the clouds and the fog on and off. A new scene starts with a Day Night Sky, clouds and a sun. In the viewport, Ctrl+L and the mouse move the hour (and, up and down, the north) |
 | History | Edit > History | undo list; click an entry to jump |
 | Build Profiles | Build menu | export |
 | Plugins | Plugins > Plugin Manager... | plugins |
@@ -103,6 +104,8 @@ Not covered: file operations (create, delete, rename, move, import), anything do
 | Entry point | `Lunex-Editor/src/Editor/LunexEditorApp.cpp` pushes `EditorLayer` |
 | Owner of everything, wiring (the `Connect...` functions), frame | `Lunex-Editor/src/Editor/EditorLayer.h`, `.cpp` |
 | Edited and running scene | `Lunex-Editor/src/Editor/Scene/SceneSession.h` (`Edited` is what you edit, `Active` what is shown) |
+| Loading screens | `Lunex-Editor/src/Editor/Loading/EditorLoading.h` (the stages of opening a project or a scene, a piece per frame), `LoadingScreen.h` (what is drawn). A scene is read through `SceneSession::BeginOpen` and `UpdateOpen`; if it fails, the scene that was open stays |
+| Thumbnails | `Lunex-Editor/src/Panels/ContentBrowser/AssetThumbnailProvider.h`: a mesh is read on a worker, one at a time, and its picture is kept in `Cache/Thumbnails` |
 | Project create, open, save | `Lunex-Editor/src/Editor/Project/ProjectController.h`; `ProjectAutosave` |
 | Selection, entity operations | `Lunex-Editor/src/Editor/Selection/EntitySelection.h`, `Lunex-Editor/src/Editor/Entities/EntityOperations.h` |
 | Panels | `Lunex-Editor/src/Panels` |
