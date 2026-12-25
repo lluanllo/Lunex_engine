@@ -72,6 +72,7 @@ namespace Lunex::ScriptBindings {
 	void BindAnimatorService();
 	void BindWorldService();
 	void BindSettingsService();
+	void BindDataService();
 	void BindProfilerService();
 
 }

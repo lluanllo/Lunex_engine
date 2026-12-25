@@ -47,7 +47,7 @@ Run the editor from `Lunex-Editor/` (see [Build and test](BUILD_AND_TEST.md)). A
 | Stats | shown at start; F1 or View > Stats | frame statistics |
 | Scene Cost | View > Scene Cost | models, textures and lights of the scene from the most to the least expensive (counted, not measured: `SceneCost::Count`), with advice; a click selects the entities that use one |
 | Timeline | shown at start; View > Timeline | playback bar |
-| Node Editor, Blueprint, Geometry Nodes, Animation Graph, Behavior Tree, Audio, Music | double-click the asset (or create it) | asset editors; `*` in the title means unsaved |
+| Node Editor, Blueprint, Geometry Nodes, Animation Graph, Behavior Tree, Data Table, Audio, Music | double-click the asset (or create it) | asset editors; `*` in the title means unsaved |
 | Sequencer | the asset, or View > Sequencer (cinematics) | cinematics |
 | Animation Editor | a `.luanim`, or View > Animation Editor | keys, curves, NLA strips |
 | UI Editor | View > UI Editor | interface layout, variables, translations |
@@ -59,6 +59,8 @@ Run the editor from `Lunex-Editor/` (see [Build and test](BUILD_AND_TEST.md)). A
 | Input Settings, Outline Preferences, Job System Monitor | Preferences menu (Input Settings also Ctrl+K) | editor options |
 
 View lists every panel: the ones that are always there come to the front, the others open and close. Asset editors open as a tab next to the viewport the first time; `Lunex-Editor/imgui.ini` keeps where they are put.
+
+**Data tables** (`Lunex-Editor/src/Panels/DataTablePanel.cpp`): right click on a header for its name, type, default and place; on the name of a row to duplicate, insert, move or delete it. **Copy All** and **Paste** exchange cells with a spreadsheet: column names in the first line, row names in the first column; what exists is changed and the rest is added. Drop a file on an Asset cell. Closing the tab saves.
 
 ## Shortcuts
 
@@ -80,7 +82,7 @@ Scoped keys work only while their place is active (mouse over the viewport or no
 | Hierarchy focused | Ctrl+G group; Alt+G ungroup |
 | Content Browser focused | Ctrl+C / X / V files; Ctrl+D duplicate; F2 rename; Delete; Alt+Left, Right, Up navigate |
 | Node editors | Shift+A add; G move; X delete (Ctrl+X dissolve); Shift+D duplicate; Ctrl+C / V; F link; Ctrl+G group, Ctrl+Alt+G ungroup, Tab enter, Ctrl+Tab leave; Home frame all |
-| Asset editors | Ctrl+S saves the asset (material, blueprint, geometry nodes, anim graph, behavior tree, audio, sequence). Music saves itself |
+| Asset editors | Ctrl+S saves the asset (material, blueprint, geometry nodes, anim graph, behavior tree, data table, audio, sequence). Music saves itself |
 | Sequencer, Animation Editor | Space play; arrows step; I insert key; X delete; Shift+D duplicate. Full list in `Lunex-Editor/src/Editor/Input/PanelShortcuts.cpp` |
 
 Viewport buttons: the Mode menu (Object, Sculpt, Pose, Weight Paint, Edit Armature), the pivot and orientation buttons, and the top-right bar (snap, camera to view, lock camera, overlays, gizmos, game interface, shading). **Game interface:** while editing, only the screen canvas of the selected element is drawn over the scene; the button shows them all. Reaches of point and spot lights, sounds and reverb zones are drawn for the selected entities only.

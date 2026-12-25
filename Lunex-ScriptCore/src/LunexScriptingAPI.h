@@ -1061,6 +1061,7 @@ namespace Lunex {
             scene = SceneAPI(Service<SceneService>("Lunex.Scene"));
             world = WorldAPI(Service<WorldService>("Lunex.World"));
             settings = SettingsAPI(Service<SettingsService>("Lunex.Settings"));
+            data = DataAPI(Service<DataService>("Lunex.Data"));
             profiler = ProfilerAPI(Service<ProfilerService>("Lunex.Profiler"));
             gamepad = GamepadAPI(Service<GamepadService>("Lunex.Gamepad"));
             m_Gameplay = Service<GameplayService>("Lunex.Gameplay");
@@ -1143,6 +1144,7 @@ namespace Lunex {
         NetworkAPI net;          // multiplayer: host, join, spawn for everyone, network variables and events
         WorldAPI world;          // sky and fog
         SettingsAPI settings;    // any option of the project settings
+        DataAPI data;            // the tables of the game (.ludata)
         ProfilerAPI profiler;    // what the frames cost
         LightAPI light;          // the components of this entity (do nothing when it has none)
         CameraAPI camera;

@@ -3,6 +3,7 @@
 
 #include "UndoHistory.h"
 #include "AI/BehaviorTree.h"
+#include "Assets/Data/DataTableAsset.h"
 #include "Cinematics/Sequence.h"
 #include "Graph/NodeGraph.h"
 #include "Audio/AudioAsset.h"
@@ -24,6 +25,13 @@ namespace Lunex::UndoDocuments {
 			[](const AI::BehaviorTree& t) { return t.ToText(); },
 			[](AI::BehaviorTree& t, const std::string& state) { t.FromText(state); },
 			std::move(onRestored));
+	}
+
+	void TrackTable(const Ref<DataTableAsset>& table) {
+		if (!table) return;
+		UndoHistory::Get().TrackDocument<DataTableAsset>(table, "Table: " + table->Path.stem().string(),
+			[](const DataTableAsset& t) { return t.ToText(); },
+			[](DataTableAsset& t, const std::string& state) { t.FromText(state); }, {});
 	}
 
 	void TrackSequence(const Ref<Cinematics::Sequence>& sequence, std::function<void()> onRestored) {
