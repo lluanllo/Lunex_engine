@@ -1,4 +1,6 @@
 #include "stpch.h"
+#include "UI/UICore.h"
+#include "UI/Controls/ValueSlider.h"
 #include "PluginManagerPanel.h"
 
 #include "Plugins/PluginManager.h"
@@ -119,7 +121,7 @@ namespace Lunex {
 		for (const Plugins::PluginInfo& p : plugins) {
 			ImGui::PushID(p.Name.c_str());
 			bool enabled = p.Enabled;
-			if (ImGui::Checkbox("##enabled", &enabled)) { toggle = p.Name; toggleTo = enabled; }
+			if (UI::Checkbox("##enabled", &enabled)) { toggle = p.Name; toggleTo = enabled; }
 			if (ImGui::IsItemHovered()) ImGui::SetTooltip("Enabled: loaded in the editor and taken into games");
 			ImGui::SameLine();
 			const bool open = ImGui::TreeNodeEx("##plugin", ImGuiTreeNodeFlags_DefaultOpen | ImGuiTreeNodeFlags_SpanAvailWidth | ImGuiTreeNodeFlags_AllowOverlap, "%s  %s", p.Name.c_str(), p.Version.c_str());
@@ -142,7 +144,7 @@ namespace Lunex {
 				List("Nodes", p.Nodes);
 				List("Menu", p.MenuItems);
 				for (const std::string& e : p.Errors) {   // compiler lines are long: wrapped
-					ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(0.95f, 0.4f, 0.35f, 1.0f));
+					ImGui::PushStyleColor(ImGuiCol_Text, UI::Colors::Danger().ToImVec4());
 					ImGui::TextWrapped("%s", e.c_str());
 					ImGui::PopStyleColor();
 				}

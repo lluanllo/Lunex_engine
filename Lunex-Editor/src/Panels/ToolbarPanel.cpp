@@ -10,6 +10,8 @@
  */
 
 #include "ToolbarPanel.h"
+#include "UI/Controls/ValueSlider.h"
+#include "UI/UICore.h"
 #include "../Viewport/ViewportOverlayBar.h"
 #include "Log/Log.h"
 #include "../UI/Icons/ImageIcon.h"
@@ -38,6 +40,7 @@ namespace Lunex {
 		constexpr float kSpacing = 8.0f;
 		constexpr float kPadding = 32.0f;
 		constexpr int kButtonCount = 4;  // Play/Stop + Simulate + Pause + Step
+		constexpr float kModeSelectorWidth = 170.0f;   // the mode of the viewport ("Object Mode"), at the top left
 		constexpr float kOptionsWidth = 14.0f;   // the arrow next to Play: players, network
 	}
 
@@ -68,6 +71,11 @@ namespace Lunex {
 		float toolbarX = viewportBounds.x + (viewportSize.x * 0.5f) - (totalWidth * 0.5f);
 		toolbarX = std::min(toolbarX, viewportBounds.x + viewportSize.x - ViewportOverlayBar::ReservedWidth(viewportSize.x) - totalWidth + kPadding - kSpacing);
 		float toolbarY = viewportBounds.y - 20.0f;
+		// No room next to the mode selector: a row lower, from the left
+		if (toolbarX + kPadding < viewportBounds.x + kModeSelectorWidth) {
+			toolbarX = viewportBounds.x + kModeSelectorWidth * 0.3f - kPadding;
+			toolbarY += kButtonSize + kSpacing;
+		}
 		
 		ImGui::SetNextWindowPos(ImVec2(toolbarX, toolbarY), ImGuiCond_Always);
 		ImGui::SetNextWindowSize(ImVec2(totalWidth, totalHeight), ImGuiCond_Always);
@@ -156,7 +164,7 @@ namespace Lunex {
 		if (ImGui::Button("##playoptions", ImVec2(kOptionsWidth, kButtonSize))) ImGui::OpenPopup("PlayOptions");
 		ImGui::PopStyleColor();
 		ImDrawList* dl = ImGui::GetWindowDrawList();
-		const ImU32 col = ImGui::GetColorU32(o.Players > 1 ? ImVec4(0.45f, 0.75f, 1.0f, 1.0f) : ImVec4(0.75f, 0.75f, 0.75f, 1.0f));
+		const ImU32 col = ImGui::GetColorU32(o.Players > 1 ? UI::Colors::Info().ToImVec4() : UI::Colors::TextSecondary().ToImVec4());
 		const float cx = at.x + kOptionsWidth * 0.5f, cy = at.y + kButtonSize * 0.5f;
 		dl->AddTriangleFilled(ImVec2(cx - 4.0f, cy - 2.0f), ImVec2(cx + 4.0f, cy - 2.0f), ImVec2(cx, cy + 3.0f), col);
 		if (o.Players > 1) dl->AddText(ImVec2(at.x + 1.0f, at.y - 2.0f), col, std::to_string(o.Players).c_str());
@@ -168,7 +176,7 @@ namespace Lunex {
 		ImGui::TextDisabled("Multiplayer");
 		ImGui::BeginDisabled(!editing);
 		ImGui::SetNextItemWidth(140.0f);
-		ImGui::SliderInt("Players", &o.Players, 1, 4, o.Players == 1 ? "1 (offline)" : "%d");
+		UI::SliderInt("Players", &o.Players, 1, 4, o.Players == 1 ? "1 (offline)" : "%d");
 		if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
 			ImGui::SetTooltip("More than 1: Play hosts the game in this editor and opens a game window for each other player, which joins it");
 		int port = o.Port;
@@ -194,7 +202,7 @@ namespace Lunex {
 			for (const NetSession::Player& p : NetSession::GetPlayers())
 				ImGui::BulletText("%u  %s%s  %.0f ms", p.Id, p.Name.c_str(), p.InScene ? "" : " (loading)", p.PingMs);
 		}
-		if (!PlayNetwork::LastError().empty()) ImGui::TextColored(ImVec4(0.95f, 0.45f, 0.35f, 1.0f), "%s", PlayNetwork::LastError().c_str());
+		if (!PlayNetwork::LastError().empty()) ImGui::TextColored(UI::Colors::Danger().ToImVec4(), "%s", PlayNetwork::LastError().c_str());
 		ImGui::EndPopup();
 	}
 

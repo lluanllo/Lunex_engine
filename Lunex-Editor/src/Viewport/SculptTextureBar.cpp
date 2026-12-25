@@ -1,5 +1,6 @@
 #include "stpch.h"
 #include "SculptTextureBar.h"
+#include "UI/Controls/ValueSlider.h"
 
 #include "Editor/Sculpt/SculptSession.h"
 #include "Panels/ContentBrowser/ContentBrowserPayload.h"
@@ -183,12 +184,12 @@ namespace Lunex {
 			next(90.0f);
 			ImGui::DragFloat("##Angle", &texture.Angle, 1.0f, -360.0f, 360.0f, "Angle %.0f");
 			next(110.0f);
-			ImGui::SliderFloat("##Contrast", &texture.Contrast, 0.0f, 4.0f, "Contrast %.2f");
+			UI::SliderFloat("##Contrast", &texture.Contrast, 0.0f, 4.0f, "Contrast %.2f");
 			next(110.0f);
-			ImGui::SliderFloat("##Amount", &texture.Amount, 0.0f, 1.0f, "Amount %.2f");
+			UI::SliderFloat("##Amount", &texture.Amount, 0.0f, 1.0f, "Amount %.2f");
 			Tip("How much the texture shapes the brush (0: not at all)");
 			ImGui::SameLine(0.0f, 8.0f);
-			ImGui::Checkbox("Invert", &texture.Invert);
+			UI::Checkbox("Invert", &texture.Invert);
 		}
 
 		// Row 2: where the pattern comes from, and the keys
@@ -204,9 +205,9 @@ namespace Lunex {
 		switch (texture.Type) {
 			case BrushTextureType::Noise:
 				ImGui::SetNextItemWidth(110.0f);
-				ImGui::SliderFloat("##Detail", &texture.Detail, 0.0f, 8.0f, "Detail %.1f");
+				UI::SliderFloat("##Detail", &texture.Detail, 0.0f, 8.0f, "Detail %.1f");
 				next(120.0f);
-				ImGui::SliderFloat("##Roughness", &texture.Roughness, 0.0f, 1.0f, "Roughness %.2f");
+				UI::SliderFloat("##Roughness", &texture.Roughness, 0.0f, 1.0f, "Roughness %.2f");
 				break;
 			case BrushTextureType::Voronoi:
 				ImGui::SetNextItemWidth(130.0f);
@@ -216,7 +217,7 @@ namespace Lunex {
 				}
 				Tip("Cells: domes.  Cracks: lines between the cells.  Second Cells: larger domes");
 				next(130.0f);
-				ImGui::SliderFloat("##Randomness", &texture.Randomness, 0.0f, 1.0f, "Randomness %.2f");
+				UI::SliderFloat("##Randomness", &texture.Randomness, 0.0f, 1.0f, "Randomness %.2f");
 				break;
 			case BrushTextureType::Image:
 				FileField(texture.Path, "Pick an image", kImageFilter, IsImage);

@@ -73,7 +73,7 @@ namespace Lunex::UI {
 	}
 
 	bool ShadingGraphEditor::DrawPreviewToggle() {
-		if (!ImGui::Checkbox("Node previews", &m_ShowPreviews)) return false;
+		if (!UI::Checkbox("Node previews", &m_ShowPreviews)) return false;
 		if (m_ShowPreviews) m_Previews->Invalidate();
 		return true;
 	}

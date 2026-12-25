@@ -1,4 +1,5 @@
 #include "stpch.h"
+#include "UI/UICore.h"
 #include "MaterialGraphPanel.h"
 #include "UI/UILayout.h"
 #include "UI/Controls/ValueSlider.h"
@@ -139,10 +140,10 @@ namespace Lunex {
 		auto* runtime = m_Material->GetGraphRuntime();
 		const bool shaderError = runtime && runtime->HasShaderError();
 		if (!m_Messages.empty() || shaderError) {
-			ImGui::TextColored(ImVec4(0.95f, 0.55f, 0.25f, 1.0f), "%s", shaderError ? "Shader error (see console)" : m_Messages.front().c_str());
+			ImGui::TextColored(UI::Colors::Warning().ToImVec4(), "%s", shaderError ? "Shader error (see console)" : m_Messages.front().c_str());
 		}
 		else {
-			ImGui::TextColored(ImVec4(0.45f, 0.85f, 0.45f, 1.0f), "Compiled");
+			ImGui::TextColored(UI::Colors::Success().ToImVec4(), "Compiled");
 			if (runtime) {
 				ImGui::SameLine();
 				ImGui::TextDisabled("%d values, %d textures", static_cast<int>(runtime->GetCompiled().Params.size()), static_cast<int>(runtime->GetCompiled().TexturePaths.size()));

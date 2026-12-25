@@ -1,6 +1,7 @@
 #include "stpch.h"
 #include "SequencerPanel.h"
 
+#include "UI/Controls/ValueSlider.h"
 #include "Audio/AudioAsset.h"
 #include "Cinematics/SequenceProperties.h"
 #include "Editor/Entities/EntityIcons.h"
@@ -251,7 +252,7 @@ namespace Lunex {
 		const auto held = [&](int c) { return player && player->Held(track.ID, c) != nullptr; };
 		if (def->Steps()) {
 			bool on = now[0] >= 0.5f;
-			if (ImGui::Checkbox("##on", &on)) SetValue(track, 0, on ? 1.0f : 0.0f);
+			if (UI::Checkbox("##on", &on)) SetValue(track, 0, on ? 1.0f : 0.0f);
 		}
 		else if (def->What == PropertyDef::Kind::Color && channel < 0) {
 			ImGuiColorEditFlags flags = ImGuiColorEditFlags_NoInputs | ImGuiColorEditFlags_NoLabel | ImGuiColorEditFlags_Float;

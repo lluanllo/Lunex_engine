@@ -176,7 +176,7 @@ namespace Lunex::Inspectors {
 			ImGui::EndDisabled();
 			if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) ImGui::SetTooltip("Open in the music editor");
 			EndPropertyRow();
-			if (!c.Music.empty() && !music) ImGui::TextColored(ImVec4(0.95f, 0.6f, 0.3f, 1.0f), "This music asset cannot be read");
+			if (!c.Music.empty() && !music) ImGui::TextColored(UI::Colors::Warning().ToImVec4(), "This music asset cannot be read");
 
 			PropertyCheckbox("Play On Start", c.PlayOnStart);
 			std::vector<std::string> sections = { "(state, else start)" };

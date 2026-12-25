@@ -1,6 +1,7 @@
 #include "stpch.h"
 #include "Panels/Properties/Inspectors.h"
 
+#include "UI/Controls/ValueSlider.h"
 #include "Physics/PhysicsLayers.h"
 #include "Project/Project.h"
 #include "Scene/Components.h"
@@ -36,7 +37,7 @@ namespace Lunex::Inspectors {
 				for (int i = 0; i < PhysicsLayers::kCount; i++) {
 					if (PhysicsLayers::Get().Names[i].empty() && i != 0) continue;
 					bool on = (mask & (1u << i)) != 0;
-					if (ImGui::Checkbox(PhysicsLayers::Name(i).c_str(), &on)) mask = on ? (mask | (1u << i)) : (mask & ~(1u << i));
+					if (UI::Checkbox(PhysicsLayers::Name(i).c_str(), &on)) mask = on ? (mask | (1u << i)) : (mask & ~(1u << i));
 				}
 				ImGui::EndCombo();
 			}

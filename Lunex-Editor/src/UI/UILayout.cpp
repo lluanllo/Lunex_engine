@@ -327,7 +327,7 @@ namespace Lunex::UI {
 	// ============================================================================
 	
 	bool BeginTabBar(const std::string& id, ImGuiTabBarFlags flags) {
-		return ImGui::BeginTabBar(id.c_str(), flags);
+		return ImGui::BeginTabBar(id.c_str(), flags | ImGuiTabBarFlags_DrawSelectedOverline);   // the line that marks the open tab
 	}
 	
 	void EndTabBar() {

@@ -5,6 +5,7 @@
 
 #include "stpch.h"
 #include "LogOutput.h"
+#include "UI/Controls/ValueSlider.h"
 #include "ImGui/ImGuiLayer.h"
 #include <algorithm>
 #include <fstream>
@@ -148,7 +149,7 @@ namespace Lunex::UI {
 				ImGui::EndCombo();
 			}
 			next(ImGui::CalcTextSize("Follow").x + 30.0f);
-			ImGui::Checkbox("Follow", &m_Filters.AutoScroll);
+			UI::Checkbox("Follow", &m_Filters.AutoScroll);
 			if (ImGui::IsItemHovered()) ImGui::SetTooltip("Go to the newest line as it comes, unless you scrolled up");
 		}
 		ImGui::EndChild();

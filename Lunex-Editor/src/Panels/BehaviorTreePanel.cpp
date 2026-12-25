@@ -1,5 +1,6 @@
 #include "stpch.h"
 #include "BehaviorTreePanel.h"
+#include "UI/Controls/ValueSlider.h"
 #include "UI/UILayout.h"
 
 #include "../Editor/Undo/UndoDocuments.h"
@@ -218,7 +219,7 @@ namespace Lunex {
 			if (ImGui::SmallButton("x")) remove = static_cast<int>(i);
 			if (ImGui::IsItemHovered()) ImGui::SetTooltip("Remove the key");
 
-			changed |= ImGui::Checkbox("##exposed", &key.Exposed);
+			changed |= UI::Checkbox("##exposed", &key.Exposed);
 			if (ImGui::IsItemHovered()) ImGui::SetTooltip("Exposed: every entity can have its own value (Behavior Tree, in the inspector)");
 			ImGui::SameLine();
 			if (key.Type == "Entity") ImGui::TextDisabled(key.Exposed ? "Picked on each entity" : "Empty at the start");
@@ -285,7 +286,7 @@ namespace Lunex {
 		ImGui::SameLine(0.0f, 6.0f);
 		const NodeTypeInfo* info = AI::BehaviorRegistry().Get(node.TypeName);
 		const float wrap = (info ? info->Width : 160.0f) - 30.0f - ImGui::CalcTextSize(number.c_str()).x;
-		ImGui::TextColored(ImVec4(0.78f, 0.81f, 0.85f, 1.0f), "%s", UI::FitText(def->Summary(node), wrap).c_str());
+		ImGui::TextColored(UI::Colors::TextSecondary().ToImVec4(), "%s", UI::FitText(def->Summary(node), wrap).c_str());
 		return false;
 	}
 

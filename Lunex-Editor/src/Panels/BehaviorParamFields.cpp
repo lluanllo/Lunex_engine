@@ -1,4 +1,5 @@
 #include "stpch.h"
+#include "UI/UICore.h"
 #include "BehaviorParamFields.h"
 
 #include "Audio/AudioAsset.h"
@@ -62,7 +63,7 @@ namespace Lunex::BehaviorFields {
 
 		bool KeyField(AI::BehaviorTree& tree, const AI::Param& p, std::string& key, float width) {
 			const bool missing = !key.empty() && !tree.FindKey(key);
-			if (missing) ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(0.95f, 0.55f, 0.25f, 1.0f));
+			if (missing) ImGui::PushStyleColor(ImGuiCol_Text, UI::Colors::Warning().ToImVec4());
 			ImGui::SetNextItemWidth(width);
 			const bool open = ImGui::BeginCombo("##keys", key.empty() ? "None" : key.c_str());
 			if (missing) ImGui::PopStyleColor();
@@ -89,7 +90,7 @@ namespace Lunex::BehaviorFields {
 			}
 			else {
 				const bool missing = !tree.FindKey(text);
-				ImGui::PushStyleColor(ImGuiCol_Text, missing ? ImVec4(0.95f, 0.55f, 0.25f, 1.0f) : ImVec4(0.96f, 0.82f, 0.36f, 1.0f));
+				ImGui::PushStyleColor(ImGuiCol_Text, missing ? UI::Colors::Warning().ToImVec4() : ImVec4(0.96f, 0.82f, 0.36f, 1.0f));
 				if (ImGui::Button((p.Name + ":  {" + text + "}").c_str(), ImVec2(width - button - 2.0f, 0.0f))) ImGui::OpenPopup("##key");
 				ImGui::PopStyleColor();
 			}
@@ -166,7 +167,7 @@ namespace Lunex::BehaviorFields {
 			if (p.Type != Kind::Number && p.Type != Kind::Flag) ImGui::TextDisabled("%s", p.Name.c_str());
 			switch (p.Type) {
 				case Kind::Number: now = NumberField(tree, p, text, width); break;
-				case Kind::Flag: { bool on = text == "1"; if (ImGui::Checkbox(p.Name.c_str(), &on)) { text = on ? "1" : "0"; now = true; } break; }
+				case Kind::Flag: { bool on = text == "1"; if (UI::Checkbox(p.Name.c_str(), &on)) { text = on ? "1" : "0"; now = true; } break; }
 				case Kind::Choice:
 					ImGui::SetNextItemWidth(width);
 					if (ImGui::BeginCombo("##choice", text.c_str())) {

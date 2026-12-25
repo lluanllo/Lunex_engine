@@ -109,7 +109,7 @@ namespace Lunex {
 				ImGui::SameLine();
 				ImGui::TextWrapped("%s", advice.c_str());
 			}
-			if (ImGui::BeginTabBar("##SceneCost")) {
+			if (UI::BeginTabBar("##SceneCost")) {
 				if (ImGui::BeginTabItem("Models")) { DrawModels(); ImGui::EndTabItem(); }
 				if (ImGui::BeginTabItem("Textures")) { DrawImages(); ImGui::EndTabItem(); }
 				if (ImGui::BeginTabItem("Lights")) { DrawLights(); ImGui::EndTabItem(); }

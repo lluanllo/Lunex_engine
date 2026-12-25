@@ -1,5 +1,6 @@
 #include "stpch.h"
 #include "MusicEditorPanel.h"
+#include "UI/Controls/ValueSlider.h"
 #include "Panels/ContentBrowser/ContentBrowserPayload.h"
 
 #include "Audio/AudioAsset.h"
@@ -266,7 +267,7 @@ namespace Lunex {
 			changed = true;
 		}
 		ImGui::SameLine();
-		changed |= ImGui::Checkbox("Loop", &s.Loop);
+		changed |= UI::Checkbox("Loop", &s.Loop);
 		if (!s.Loop) {
 			ImGui::SameLine();
 			ImGui::TextUnformatted("then");
@@ -295,7 +296,7 @@ namespace Lunex {
 				ImGui::TableNextRow();
 				ImGui::TableNextColumn(); changed |= TextField("##n", l.Name, -1.0f, i == 0 ? "base (sets the length)" : "name");
 				ImGui::TableNextColumn(); changed |= ClipSlot("clip", l.Clip, -1.0f);
-				ImGui::TableNextColumn(); ImGui::SetNextItemWidth(-1.0f); changed |= ImGui::SliderFloat("##v", &l.Volume, 0.0f, 2.0f, "%.2f");
+				ImGui::TableNextColumn(); ImGui::SetNextItemWidth(-1.0f); changed |= UI::SliderFloat("##v", &l.Volume, 0.0f, 2.0f, "%.2f");
 				ImGui::TableNextColumn(); changed |= TextField("##p", l.Parameter, -1.0f, "always on");
 				ImGui::TableNextColumn();
 				ImGui::BeginDisabled(l.Parameter.empty());
@@ -365,7 +366,7 @@ namespace Lunex {
 				ImGui::TableNextColumn(); changed |= TextField("##n", s.Name, -1.0f, "name");
 				ImGui::TableNextColumn(); changed |= ClipSlot("clip", s.Clip, -1.0f);
 				ImGui::TableNextColumn(); changed |= SyncCombo("##sync", s.Sync, -1.0f);
-				ImGui::TableNextColumn(); ImGui::SetNextItemWidth(-1.0f); changed |= ImGui::SliderFloat("##v", &s.Volume, 0.0f, 2.0f, "%.2f");
+				ImGui::TableNextColumn(); ImGui::SetNextItemWidth(-1.0f); changed |= UI::SliderFloat("##v", &s.Volume, 0.0f, 2.0f, "%.2f");
 				ImGui::TableNextColumn();
 				ImGui::BeginDisabled(!playing);
 				if (ImGui::SmallButton("Play")) AudioMusic::PlayStinger(s.Name);

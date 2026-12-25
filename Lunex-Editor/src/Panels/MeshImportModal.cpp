@@ -5,6 +5,7 @@
 
 #include "stpch.h"
 #include "MeshImportModal.h"
+#include "UI/Controls/ValueSlider.h"
 #include "Assets/Materials/MaterialImporter.h"
 #include "ImGui/ImGuiLayer.h"
 #include "Log/Log.h"
@@ -320,7 +321,7 @@ namespace Lunex {
 			File& file = *m_Files[i];
 			ImGui::PushID(static_cast<int>(i));
 			ImGui::BeginDisabled(file.Known && !file.Summary.Valid);
-			ImGui::Checkbox("##chosen", &file.Chosen);
+			UI::Checkbox("##chosen", &file.Chosen);
 			ImGui::EndDisabled();
 			ImGui::SameLine();
 			const ImVec2 at = ImGui::GetCursorScreenPos();
@@ -390,7 +391,7 @@ namespace Lunex {
 		if (missing) TextStyled(std::to_string(missing) + " image(s) not found next to the model: those maps stay empty", TextVariant::Warning);
 		if (summary.Cameras > 0) TextStyled("Cameras of the file are not imported", TextVariant::Muted);
 
-		if (!ImGui::BeginTabBar("##contents")) return;
+		if (!UI::BeginTabBar("##contents")) return;
 		if (ImGui::BeginTabItem(("Materials (" + std::to_string(summary.Materials.size()) + ")###materials").c_str())) {
 			for (const auto& material : summary.Materials)
 				BulletText(material.Name + (material.Textures ? "  (" + std::to_string(material.Textures) + " maps)" : ""));

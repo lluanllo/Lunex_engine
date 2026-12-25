@@ -1,5 +1,6 @@
 #include "stpch.h"
 #include "VersionControlView.h"
+#include "UI/Controls/ValueSlider.h"
 
 #include "ImGui/ImGuiLayer.h"
 #include "../UICore.h"
@@ -681,7 +682,7 @@ namespace Lunex::UI {
 		ImGui::TextWrapped("%s is not under version control yet. A git repository is created in its folder: every commit keeps the whole project (assets included) with a picture, and any of them can be brought back.", m_Name.c_str());
 		ImGui::Spacing();
 		ImGui::BeginDisabled(!GitRepository::HasLFS());
-		ImGui::Checkbox("Git LFS for models, textures and sounds", &m_UseLFS);
+		UI::Checkbox("Git LFS for models, textures and sounds", &m_UseLFS);
 		ImGui::EndDisabled();
 		ImGui::TextDisabled("Better for very big projects that go to a server. It can not be changed easily later.");
 		ImGui::Spacing();
@@ -763,7 +764,7 @@ namespace Lunex::UI {
 			const GitFile& f = m_State.Changes[i];
 			ImGui::PushID(i);
 			bool take = !m_Excluded.count(f.Path);
-			if (ImGui::Checkbox("##take", &take)) { if (take) m_Excluded.erase(f.Path); else m_Excluded.insert(f.Path); }
+			if (UI::Checkbox("##take", &take)) { if (take) m_Excluded.erase(f.Path); else m_Excluded.insert(f.Path); }
 			ImGui::SameLine(0.0f, 6.0f);
 			ImGui::TextColored(StatusColor(f.Status), "%c", f.Status == '?' ? '+' : f.Status);
 			ImGui::SameLine(0.0f, 6.0f);

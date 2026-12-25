@@ -302,7 +302,7 @@ namespace Lunex {
 		if (button("all", Icon::Frame, "Frame everything (Home)")) m_FrameAll = m_FitCurves = true;
 		if (!m_Editing) {
 			gap();
-			ImGui::TextColored(ImVec4(0.45f, 0.85f, 0.45f, 1.0f), player ? "Shown live from the game" : "The game is not playing it");
+			ImGui::TextColored(UI::Colors::Success().ToImVec4(), player ? "Shown live from the game" : "The game is not playing it");
 		}
 		ImGui::NewLine();
 	}

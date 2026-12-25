@@ -125,7 +125,7 @@ namespace Lunex::Inspectors {
 			PropertyText("Text", c.Text, true);
 			if (!c.Text.empty() && c.Text[0] == '#') {
 				if (Localization::Has(c.Text.substr(1))) ImGui::TextDisabled("  %s", Localization::Get(c.Text.substr(1)).c_str());
-				else ImGui::TextColored(ImVec4(0.95f, 0.6f, 0.3f, 1.0f), "  No translation with this key");
+				else ImGui::TextColored(UI::Colors::Warning().ToImVec4(), "  No translation with this key");
 			}
 			PropertyAssetPath("Font", c.Font, { ".ttf", ".otf" });
 			int builtin = c.Font.empty() ? 0 : c.Font == "Medium" ? 1 : c.Font == "SemiBold" ? 2 : c.Font == "Mono" ? 3 : 4;

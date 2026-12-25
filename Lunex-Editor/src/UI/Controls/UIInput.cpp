@@ -5,6 +5,7 @@
 
 #include "stpch.h"
 #include "UIInput.h"
+#include "UI/Controls/ValueSlider.h"
 
 namespace Lunex::UI {
 
@@ -127,7 +128,7 @@ namespace Lunex::UI {
 		});
 		
 		ImGui::SetNextItemWidth(-1);
-		return ImGui::SliderFloat("##slider", &value, min, max, format);
+		return UI::SliderFloat("##slider", &value, min, max, format);
 	}
 	
 	bool SliderInt(const std::string& id, int& value, int min, int max) {
@@ -141,11 +142,11 @@ namespace Lunex::UI {
 		});
 		
 		ImGui::SetNextItemWidth(-1);
-		return ImGui::SliderInt("##sliderint", &value, min, max);
+		return UI::SliderInt("##sliderint", &value, min, max);
 	}
 	
 	bool Checkbox(const std::string& label, bool& value, const char* tooltip) {
-		bool changed = ImGui::Checkbox(("##" + label).c_str(), &value);
+		bool changed = UI::Checkbox(("##" + label).c_str(), &value);
 		
 		if (tooltip && ImGui::IsItemHovered()) {
 			ImGui::SetTooltip("%s", tooltip);

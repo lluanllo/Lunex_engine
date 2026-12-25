@@ -1,6 +1,7 @@
 #include "stpch.h"
 #include "Panels/Properties/Inspectors.h"
 
+#include "UI/Controls/ValueSlider.h"
 #include "UI/LunexUI.h"
 #include "UI/Components/ComponentDrawer.h"
 #include "UI/Controls/PropertyFields.h"
@@ -59,7 +60,7 @@ namespace Lunex::Inspectors {
 				}
 				case Graph::PinType::Bool: {
 					bool v = value.x != 0.0f;
-					if (!ImGui::Checkbox(id.c_str(), &v)) return false;
+					if (!UI::Checkbox(id.c_str(), &v)) return false;
 					value.x = v ? 1.0f : 0.0f;
 					return true;
 				}

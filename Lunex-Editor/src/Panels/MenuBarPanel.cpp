@@ -49,13 +49,13 @@ namespace Lunex {
 		using namespace UI;
 		
 		ScopedColor popupColors({
-			{ImGuiCol_PopupBg, Color(0.171f, 0.171f, 0.171f, 1.0f)},
-			{ImGuiCol_Border, Color(0.08f, 0.08f, 0.09f, 1.0f)},
-			{ImGuiCol_Header, Color(0.231f, 0.231f, 0.231f, 1.0f)},
-			{ImGuiCol_HeaderHovered, Color(0.26f, 0.50f, 0.85f, 0.55f)},
-			{ImGuiCol_HeaderActive, Color(0.26f, 0.50f, 0.85f, 0.75f)},
-			{ImGuiCol_Text, Color(0.92f, 0.92f, 0.94f, 1.0f)},
-			{ImGuiCol_Separator, Color(0.08f, 0.08f, 0.09f, 1.0f)}
+			{ImGuiCol_PopupBg, Colors::BgLight()},
+			{ImGuiCol_Border, Colors::BorderLight()},
+			{ImGuiCol_Header, Colors::Primary().WithAlpha(0.35f)},
+			{ImGuiCol_HeaderHovered, Colors::Primary().WithAlpha(0.30f)},
+			{ImGuiCol_HeaderActive, Colors::Primary().WithAlpha(0.45f)},
+			{ImGuiCol_Text, Colors::TextPrimary()},
+			{ImGuiCol_Separator, Colors::BorderLight()}
 		});
 		ScopedStyle popupPadding(ImGuiStyleVar_WindowPadding, ImVec2(10.0f, 8.0f));
 		ScopedStyle popupRounding(ImGuiStyleVar_PopupRounding, 6.0f);

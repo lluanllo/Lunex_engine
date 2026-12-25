@@ -12,6 +12,7 @@
 #include "UI/Input/Shortcuts.h"
 #include "UI/Input/ShortcutScopes.h"
 #include "UI/UICore.h"
+#include "UI/UILayout.h"
 
 #include <imgui.h>
 
@@ -82,7 +83,7 @@ namespace Lunex {
 			DrawCanvas();
 			ImGui::EndChild();
 			s_Data = ImGui::CollapsingHeader("Variables and translations");
-			if (s_Data && ImGui::BeginTabBar("##data")) {
+			if (s_Data && UI::BeginTabBar("##data")) {
 				if (ImGui::BeginTabItem("Variables")) { DrawVariables(); ImGui::EndTabItem(); }
 				if (ImGui::BeginTabItem("Translations")) { DrawTranslations(); ImGui::EndTabItem(); }
 				ImGui::EndTabBar();

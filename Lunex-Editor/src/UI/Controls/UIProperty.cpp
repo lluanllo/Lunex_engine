@@ -5,6 +5,7 @@
 
 #include "stpch.h"
 #include "UIProperty.h"
+#include "UI/Controls/ValueSlider.h"
 #include "UIText.h"
 #include "UIInput.h"
 
@@ -14,6 +15,20 @@
 namespace Lunex::UI {
 
 	namespace {
+		// A coordinate in a narrow field: fewer decimals as it grows, none that are zero. It is only what is
+		// shown: the value keeps its own (a format such as %.3g would round 1234.5 to 1230 when dragged)
+		std::string ShortNumber(float value) {
+			char text[48];
+			const float size = std::abs(value);
+			snprintf(text, sizeof(text), size < 100.0f ? "%.3f" : size < 1000.0f ? "%.2f" : "%.1f", value);
+			std::string number = text;
+			if (number.find('.') != std::string::npos) {
+				number.erase(number.find_last_not_of('0') + 1);
+				if (number.back() == '.') number.pop_back();
+			}
+			return number == "-0" ? "0" : number;
+		}
+
 		// Drag field with a colored axis mark; double-click on the mark resets it
 		bool AxisField(const char* id, const char* axis, float& value, float resetValue, float width, const Color& color) {
 			ImGui::PushID(id);
@@ -30,7 +45,7 @@ namespace Lunex::UI {
 			dl->AddText(ImVec2(p.x + (mark - ts.x) * 0.5f, p.y + (h - ts.y) * 0.5f), ImGui::ColorConvertFloat4ToU32(ImVec4(c.x * 0.5f + 0.5f, c.y * 0.5f + 0.5f, c.z * 0.5f + 0.5f, 1.0f)), axis);
 			ImGui::SameLine(0.0f, 0.0f);
 			ImGui::SetNextItemWidth(std::max(20.0f, width - mark));
-			if (ImGui::DragFloat("##v", &value, 0.05f, 0.0f, 0.0f, "%.3g")) changed = true;
+			if (ImGui::DragFloat("##v", &value, 0.05f, 0.0f, 0.0f, ShortNumber(value).c_str(), ImGuiSliderFlags_NoRoundToFormat)) changed = true;
 			ImGui::PopID();
 			return changed;
 		}
@@ -126,7 +141,7 @@ namespace Lunex::UI {
 			{ImGuiCol_SliderGrabActive, Colors::PrimaryHover()}
 		});
 		ImGui::SetNextItemWidth(-1);
-		bool changed = ImGui::SliderFloat(("##" + label).c_str(), &value, min, max, format);
+		bool changed = UI::SliderFloat(("##" + label).c_str(), &value, min, max, format);
 		EndPropertyRow();
 		return changed;
 	}
@@ -149,7 +164,7 @@ namespace Lunex::UI {
 	
 	bool PropertyCheckbox(const std::string& label, bool& value, const char* tooltip) {
 		BeginPropertyRow(label, tooltip);
-		bool changed = ImGui::Checkbox(("##" + label).c_str(), &value);
+		bool changed = UI::Checkbox(("##" + label).c_str(), &value);
 		EndPropertyRow();
 		return changed;
 	}

@@ -1,6 +1,7 @@
 #include "stpch.h"
 #include "Panels/Properties/Inspectors.h"
 
+#include "UI/Controls/ValueSlider.h"
 #include "UI/LunexUI.h"
 #include "UI/Components/ComponentDrawer.h"
 #include "UI/Controls/PropertyFields.h"
@@ -55,7 +56,7 @@ namespace Lunex::Inspectors {
 			ImGui::PushID(label);
 			for (int i = 0; i < 3; i++) {
 				if (i) ImGui::SameLine();
-				changed |= ImGui::Checkbox(kAxes3[i].c_str(), &v[i]);
+				changed |= UI::Checkbox(kAxes3[i].c_str(), &v[i]);
 			}
 			ImGui::PopID();
 			UI::EndPropertyRow();
@@ -394,7 +395,7 @@ namespace Lunex::Inspectors {
 					const std::string title = (c.Name.empty() ? kConstraintNames[size_t(c.Type)] : c.Name) + "###con";
 					const bool open = ImGui::CollapsingHeader(title.c_str(), ImGuiTreeNodeFlags_DefaultOpen | ImGuiTreeNodeFlags_AllowOverlap);
 					ImGui::SameLine(ImGui::GetContentRegionAvail().x - 70.0f);
-					if (ImGui::Checkbox("##on", &c.Enabled)) boneChanged = true;
+					if (UI::Checkbox("##on", &c.Enabled)) boneChanged = true;
 					ImGui::SameLine();
 					if (i > 0 && ImGui::SmallButton("^")) moveUp = int(i);
 					ImGui::SameLine();

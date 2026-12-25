@@ -5,6 +5,7 @@
 
 #include "stpch.h"
 #include "ContentBrowserPanel.h"
+#include "UI/Controls/ValueSlider.h"
 #include "Project/ProjectManager.h"
 #include "AssetFileOperations.h"
 #include "AssetFileTypes.h"
@@ -260,7 +261,7 @@ namespace Lunex {
 				DrawIcon(ImGui::GetWindowDrawList(), Icon::Grid, ImGui::GetCursorScreenPos(), 13.0f, Colors::TextMuted().ToImU32());
 				ImGui::SetCursorPos(ImVec2(ImGui::GetWindowWidth() - width - 12.0f, 3.0f));
 				ImGui::SetNextItemWidth(width);
-				ImGui::SliderFloat("##Size", &m_Preferences.ThumbnailSize, 64.0f, 192.0f, "");
+				UI::SliderFloat("##Size", &m_Preferences.ThumbnailSize, 64.0f, 192.0f, "");
 				if (ImGui::IsItemHovered()) ImGui::SetTooltip("Card size");
 			}
 		}
