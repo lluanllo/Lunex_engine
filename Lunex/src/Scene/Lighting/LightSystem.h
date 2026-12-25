@@ -115,6 +115,8 @@ namespace Lunex {
 		 * @brief Check if a Sun light is present in the scene
 		 */
 		bool HasSunLight() const { return m_HasSunLight; }
+		// Any directional light: without one marked as the sun, the renderers take the first with shadows
+		bool HasDirectionalLight() const;
 		
 		/**
 		 * @brief Get the sun light direction

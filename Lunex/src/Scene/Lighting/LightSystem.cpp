@@ -130,6 +130,10 @@ namespace Lunex {
 		UpdateLightCounts();
 	}
 
+	bool LightSystem::HasDirectionalLight() const {
+		return std::any_of(m_Lights.begin(), m_Lights.end(), [](const LightEntry& l) { return l.Properties.Type == LightType::Directional; });
+	}
+
 	// ============================================================================
 	// EMISSIVE MESHES
 	// ============================================================================

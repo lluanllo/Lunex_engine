@@ -10,6 +10,8 @@
 #include "Scene/World/World.h"
 #include "Assets/Materials/NodeTypes/WorldNodeTypes.h"
 
+#include <algorithm>
+#include <cmath>
 #include <cstdio>
 #include <filesystem>
 #include <initializer_list>
@@ -60,6 +62,63 @@ namespace Lunex {
 			char text[8];
 			std::snprintf(text, sizeof(text), "%02d:%02d", minutes / 60, minutes % 60);
 			return text;
+		}
+
+		// The whole day in one bar: the color of the sky at every hour, the path of the sun and where it is now.
+		// Click or drag to go to an hour (Ctrl: every quarter of an hour)
+		bool DayBar(const DaySkySettings& settings, float& hour) {
+			const ImVec2 at = ImGui::GetCursorScreenPos();
+			const ImVec2 size(std::max(ImGui::GetContentRegionAvail().x, 80.0f), 62.0f);
+			ImGui::InvisibleButton("##DayBar", size);
+			const bool held = ImGui::IsItemActive(), hovered = ImGui::IsItemHovered();
+			bool changed = false;
+			if (held) {
+				float to = std::clamp((ImGui::GetMousePos().x - at.x) / size.x, 0.0f, 1.0f) * 24.0f;
+				if (ImGui::GetIO().KeyCtrl) to = std::round(to * 4.0f) / 4.0f;
+				to = std::min(to, 23.999f);
+				changed = to != hour;
+				hour = to;
+			}
+			ImDrawList* dl = ImGui::GetWindowDrawList();
+			const ImVec2 end(at.x + size.x, at.y + size.y);
+			auto sky = [&](float h, bool low) {
+				const float up = DaySky::At(settings, h).Sun.y;
+				const float day = glm::smoothstep(-0.05f, 0.35f, up), dusk = std::exp(-up * up / 0.018f);
+				glm::vec3 c = glm::mix(glm::vec3(0.03f, 0.045f, 0.11f), low ? glm::vec3(0.62f, 0.78f, 0.93f) : glm::vec3(0.20f, 0.45f, 0.82f), day);
+				c = glm::mix(c, low ? glm::vec3(0.98f, 0.55f, 0.22f) : glm::vec3(0.42f, 0.30f, 0.45f), dusk * (low ? 0.9f : 0.6f));
+				return ImGui::ColorConvertFloat4ToU32(ImVec4(c.r, c.g, c.b, 1.0f));
+			};
+			auto x = [&](float h) { return at.x + h / 24.0f * size.x; };
+			const float horizon = at.y + size.y * 0.66f;
+			auto y = [&](float up) { return horizon - up * size.y * (up > 0.0f ? 0.54f : 0.26f); };
+			constexpr int kSteps = 72;
+			for (int i = 0; i < kSteps; i++) {
+				const float a = 24.0f * i / kSteps, b = 24.0f * (i + 1) / kSteps;
+				dl->AddRectFilledMultiColor(ImVec2(x(a), at.y), ImVec2(x(b) + 0.5f, end.y), sky(a, false), sky(b, false), sky(b, true), sky(a, true));
+			}
+			dl->AddRectFilled(ImVec2(at.x, horizon), end, IM_COL32(12, 14, 18, 110));
+			dl->AddLine(ImVec2(at.x, horizon), ImVec2(end.x, horizon), IM_COL32(255, 255, 255, 90));
+			ImVec2 path[kSteps + 1];
+			for (int i = 0; i <= kSteps; i++) { const float h = 24.0f * i / kSteps; path[i] = ImVec2(x(h), y(DaySky::At(settings, h).Sun.y)); }
+			dl->AddPolyline(path, kSteps + 1, IM_COL32(255, 235, 180, 170), 0, 1.5f);
+			for (int h = 3; h < 24; h += 3) {
+				dl->AddLine(ImVec2(x(static_cast<float>(h)), end.y - 5.0f), ImVec2(x(static_cast<float>(h)), end.y), IM_COL32(255, 255, 255, 140));
+			}
+			const float up = DaySky::At(settings, hour).Sun.y;
+			const ImVec2 sun(std::clamp(x(hour), at.x + 7.0f, end.x - 7.0f), y(up));
+			dl->AddLine(ImVec2(sun.x, at.y), ImVec2(sun.x, end.y), IM_COL32(255, 255, 255, held ? 200 : 110), 1.0f);
+			if (up > 0.0f) dl->AddCircleFilled(sun, 11.0f, IM_COL32(255, 210, 90, 70), 24);
+			dl->AddCircleFilled(sun, 7.0f, IM_COL32(20, 20, 24, 200), 24);
+			dl->AddCircleFilled(sun, 5.5f, up > 0.0f ? IM_COL32(255, 222, 110, 255) : IM_COL32(190, 205, 240, 255), 24);
+			const std::string text = Clock(hour);
+			const ImVec2 t = ImGui::CalcTextSize(text.c_str());
+			const float left = sun.x + 14.0f + t.x < end.x ? sun.x + 10.0f : sun.x - 10.0f - t.x;
+			dl->AddRectFilled(ImVec2(left - 4.0f, at.y + 3.0f), ImVec2(left + t.x + 4.0f, at.y + 5.0f + t.y), IM_COL32(15, 15, 18, 190), 3.0f);
+			dl->AddText(ImVec2(left, at.y + 4.0f), IM_COL32(255, 255, 255, 255), text.c_str());
+			dl->AddRect(at, end, hovered || held ? IM_COL32(217, 130, 43, 255) : IM_COL32(70, 70, 70, 255), 3.0f);
+			if (hovered && !held) ImGui::SetTooltip("Drag to change the hour. In the viewport: hold Ctrl+L and move the mouse");
+			ImGui::Dummy(ImVec2(0.0f, 2.0f));
+			return changed;
 		}
 
 		// A row of buttons that set values at once; the one pressed, or -1
@@ -212,8 +271,8 @@ namespace Lunex {
 
 		if (!byLight) {
 			const Graph::Pin* time = sky->FindInput("Time");
-			fields.Slider("Time", 0.0f, 24.0f, Clock(time->DefaultValue.x).c_str(), "Hour of the day: the sun is highest at 12:00");
 			const DaySkySettings settings = world.EvaluateDaySky().value_or(DaySkySettings{});
+			if (float hour = DaySky::WrapHour(time->DefaultValue.x); DayBar(settings, hour)) fields.Set("Time", hour);
 			float sunrise = 6.0f, sunset = 18.0f;
 			bool up = false;
 			const bool sets = DaySky::SunriseSunset(settings, sunrise, sunset, up);
@@ -242,8 +301,8 @@ namespace Lunex {
 			sky->Properties[WorldNodes::LightsSceneProperty] = lights ? "1" : "0";
 			graph.Touch();
 		}
-		if (lights && !LightSystem::Get().HasSunLight())
-			TextColored(Colors::Warning(), "No directional light in the scene to be the sun");
+		if (lights && !LightSystem::Get().HasDirectionalLight())
+			TextColored(Colors::Warning(), "No directional light in the scene to be the sun: + Create > Light > Directional");
 
 		if (!byLight) fields.Number("Sun Intensity", 0.05f, 0.0f, 50.0f, "Strength of the sun before the air takes some of it");
 		fields.Slider("Sun Size", 0.1f, 10.0f, "%.2f deg", "How big the sun is seen (the real one: 0.55)");

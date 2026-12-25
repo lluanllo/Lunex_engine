@@ -111,6 +111,7 @@ namespace Lunex {
 		void HandleDragDrop();
 		void DrawTransformTools(GizmoOperation operation, SceneState state);
 		void HandleContextMenu(bool modalThisFrame);
+		void DragSun(const ViewportRect& rect);
 
 	private:
 		EntitySelection& m_Selection;
