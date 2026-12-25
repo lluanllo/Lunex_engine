@@ -13,9 +13,6 @@ namespace Lunex {
     void ColliderComponent::Cleanup()
     {
         m_Shape.reset();
-        m_TriangleMesh.reset();
-        m_Vertices.clear();
-        m_Indices.clear();
     }
 
     void ColliderComponent::CreateBoxShape(const glm::vec3& halfExtents)
@@ -71,78 +68,64 @@ namespace Lunex {
 
     void ColliderComponent::CreateConvexHullShape(const std::vector<glm::vec3>& vertices)
     {
-        Cleanup();
-        m_ShapeType = ShapeType::ConvexHull;
-
-        auto convexHull = std::make_unique<btConvexHullShape>();
-        
-        for (const auto& vertex : vertices)
-        {
-            convexHull->addPoint(PhysicsUtils::ToBullet(vertex), false);
-        }
-        
-        // Recalculate AABB after adding all points
-        convexHull->recalcLocalAabb();
-        
-        // Optimize the hull
-        convexHull->optimizeConvexHull();
-        
-        // ? Set margin for convex hull
-        convexHull->setMargin(0.04f);
-        
-        m_Shape = std::move(convexHull);
+        UseShape(MakeConvexHull(vertices), ShapeType::ConvexHull);
     }
 
     void ColliderComponent::CreateTriangleMeshShape(const std::vector<glm::vec3>& vertices,
                                                      const std::vector<uint32_t>& indices)
     {
+        UseShape(MakeTriangleMesh(vertices, indices), ShapeType::TriangleMesh);
+    }
+
+    void ColliderComponent::UseShape(std::shared_ptr<btCollisionShape> shape, ShapeType type)
+    {
         Cleanup();
-        m_ShapeType = ShapeType::TriangleMesh;
+        m_ShapeType = type;
+        m_Shape = std::move(shape);
+    }
 
-        // Convert to Bullet format
-        m_Vertices.reserve(vertices.size());
-        for (const auto& v : vertices)
+    std::shared_ptr<btCollisionShape> ColliderComponent::MakeConvexHull(const std::vector<glm::vec3>& vertices)
+    {
+        auto convexHull = std::make_shared<btConvexHullShape>();
+        for (const auto& vertex : vertices)
+            convexHull->addPoint(PhysicsUtils::ToBullet(vertex), false);
+
+        convexHull->recalcLocalAabb();
+        convexHull->optimizeConvexHull();
+        convexHull->setMargin(0.04f);
+        return convexHull;
+    }
+
+    std::shared_ptr<btCollisionShape> ColliderComponent::MakeTriangleMesh(const std::vector<glm::vec3>& vertices, const std::vector<uint32_t>& indices)
+    {
+        // Bullet reads the triangles from here for as long as the shape lives
+        struct Cooked
         {
-            m_Vertices.push_back(PhysicsUtils::ToBullet(v));
-        }
+            std::vector<btVector3> Vertices;
+            std::vector<int> Indices;
+            std::unique_ptr<btTriangleIndexVertexArray> Triangles;
+            std::unique_ptr<btBvhTriangleMeshShape> Shape;   // (last: destroyed first)
+        };
+        auto cooked = std::make_shared<Cooked>();
+        cooked->Vertices.reserve(vertices.size());
+        for (const auto& v : vertices) cooked->Vertices.push_back(PhysicsUtils::ToBullet(v));
+        cooked->Indices.assign(indices.begin(), indices.end());
 
-        m_Indices.reserve(indices.size());
-        for (auto idx : indices)
-        {
-            m_Indices.push_back(static_cast<int>(idx));
-        }
+        cooked->Triangles = std::make_unique<btTriangleIndexVertexArray>(
+            static_cast<int>(cooked->Indices.size() / 3), cooked->Indices.data(), static_cast<int>(3 * sizeof(int)),
+            static_cast<int>(cooked->Vertices.size()), reinterpret_cast<btScalar*>(cooked->Vertices.data()), static_cast<int>(sizeof(btVector3)));
 
-        // Create triangle index vertex array
-        int numTriangles = static_cast<int>(m_Indices.size() / 3);
-        int numVertices = static_cast<int>(m_Vertices.size());
-
-        m_TriangleMesh = std::make_unique<btTriangleIndexVertexArray>(
-            numTriangles,
-            m_Indices.data(),
-            3 * sizeof(int),
-            numVertices,
-            reinterpret_cast<btScalar*>(m_Vertices.data()),
-            sizeof(btVector3)
-        );
-
-        // Create BVH triangle mesh shape (static only!)
-        bool useQuantizedAabbCompression = true;
-        auto meshShape = std::make_unique<btBvhTriangleMeshShape>(
-            m_TriangleMesh.get(),
-            useQuantizedAabbCompression
-        );
-        
-        // ? CRITICAL: Triangle meshes need margin too
-        meshShape->setMargin(0.04f);
-        
-        m_Shape = std::move(meshShape);
+        // Static bodies only
+        cooked->Shape = std::make_unique<btBvhTriangleMeshShape>(cooked->Triangles.get(), true);
+        cooked->Shape->setMargin(0.04f);
+        return { cooked, cooked->Shape.get() };
     }
 
     void ColliderComponent::CreateCompoundShape()
     {
         Cleanup();
         m_ShapeType = ShapeType::Box; // Generic type for compound
-        auto compound = std::make_unique<btCompoundShape>();
+        auto compound = std::make_shared<btCompoundShape>();
         
         // ? Set margin for compound
         compound->setMargin(0.04f);

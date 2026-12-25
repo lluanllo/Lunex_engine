@@ -43,6 +43,8 @@ namespace Lunex::VulkanScene {
 	public:
 		// GPU copy of `mesh` for frame `frame` (null: nothing to draw)
 		GPUMesh* Get(const Mesh& mesh, uint64_t frame);
+		// Its copy counts as used in that frame (null: it has none yet)
+		const GPUMesh* Keep(const Mesh& mesh, uint64_t frame);
 		// Frees the meshes not drawn in the last `maxAge` frames
 		void EvictUnused(uint64_t frame, uint64_t maxAge);
 

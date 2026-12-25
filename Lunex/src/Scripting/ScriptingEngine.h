@@ -12,6 +12,7 @@
 #include <entt.hpp>
 #include <unordered_map>
 #include <memory>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -24,9 +25,14 @@ namespace Lunex {
 
 		// Inicializar el contexto de scripting
 		void Initialize(Scene* scene);
+		// What scripts ask for is about this engine's scene from here on
+		void Bind();
 
 		// Lifecycle del sistema de scripts
 		void OnScriptsStart(entt::registry& registry);
+		// For a scene that is not playing yet: a worker compiles what changed. False while it has not finished.
+		// OnScriptsStart uses what it left (saved again since then: replaced while playing, as any other)
+		bool CompileAhead(entt::registry& registry);
 		void OnScriptsStop(entt::registry& registry);
 		void OnScriptsUpdate(float deltaTime);
 
@@ -83,6 +89,12 @@ namespace Lunex {
 		std::vector<std::unique_ptr<Instance>> m_Instances;
 		std::vector<entt::entity> m_Pending;
 		std::unordered_map<std::string, std::string> m_CompiledDLLs;   // script -> DLL, this session
+		struct Ahead {
+			std::vector<std::string> Scripts;
+			Ref<std::vector<std::string>> DLLs;   // the workers', until the counter says so (empty: it failed)
+			Ref<JobCounter> Pending;
+		};
+		std::optional<Ahead> m_Ahead;
 		bool m_Running = false;
 
 		// Puntero a la scene actual

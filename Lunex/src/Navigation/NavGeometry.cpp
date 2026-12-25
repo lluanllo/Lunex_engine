@@ -3,11 +3,13 @@
 
 #include "Scene/Components.h"
 #include "Scene/Scene.h"
+#include "Core/JobSystem/JobSystem.h"
 
 #include <glm/gtc/matrix_transform.hpp>
 
 #include <algorithm>
 #include <map>
+#include <type_traits>
 
 namespace Lunex::Navigation {
 
@@ -34,6 +36,25 @@ namespace Lunex::Navigation {
 				for (const glm::vec3* p : { &a, &b, &c }) Out.Vertices.insert(Out.Vertices.end(), { p->x, p->y, p->z });
 				// (counter-clockwise seen from above when it faces up, like the meshes)
 				Out.Triangles.insert(Out.Triangles.end(), { base, base + 1, base + 2 });
+			}
+
+			void Mesh(const Model& model, const glm::mat4& world) {
+				// A mirrored transform turns the triangles round
+				const bool mirrored = glm::determinant(glm::mat3(world)) < 0.0f;
+				for (const auto& part : model.GetMeshes()) {
+					const auto& vertices = part->GetVertices();
+					const auto& indices = part->GetIndices();
+					std::vector<glm::vec3> points(vertices.size());
+					for (size_t i = 0; i < vertices.size(); i++) points[i] = glm::vec3(world * glm::vec4(vertices[i].Position, 1.0f));
+					for (size_t i = 0; i + 2 < indices.size(); i += 3) {
+						if (indices[i] >= points.size() || indices[i + 1] >= points.size() || indices[i + 2] >= points.size()) continue;
+						// (which way it faces tells the slope)
+						const glm::vec3& a = points[indices[i]];
+						const glm::vec3& b = points[indices[i + 1]];
+						const glm::vec3& c = points[indices[i + 2]];
+						if (mirrored) Triangle(a, c, b); else Triangle(a, b, c);
+					}
+				}
 			}
 
 			void Box(const glm::mat4& transform, const glm::vec3& center, const glm::vec3& half) {
@@ -75,7 +96,42 @@ namespace Lunex::Navigation {
 		return BoxOf(scene, e, e.GetComponent<NavObstacleComponent>().Size);
 	}
 
-	NavInput GatherInput(Scene& scene, std::vector<Entity>* links) {
+	uint64_t InputSignature(Scene& scene) {
+		uint64_t hash = 14695981039346656037ull;
+		const auto add = [&hash](const auto& value) {
+			static_assert(std::is_trivially_copyable_v<std::decay_t<decltype(value)>>);
+			const auto* bytes = reinterpret_cast<const unsigned char*>(&value);
+			for (size_t i = 0; i < sizeof(value); i++) hash = (hash ^ bytes[i]) * 1099511628211ull;
+		};
+		const auto place = [&](Entity e) { add(static_cast<uint32_t>(static_cast<entt::entity>(e))); add(scene.GetWorldTransform(e)); };
+		for (auto id : scene.GetAllEntitiesWith<NavMeshVolumeComponent>()) { Entity e{ id, &scene }; place(e); add(e.GetComponent<NavMeshVolumeComponent>().Size); }
+		for (auto id : scene.GetAllEntitiesWith<MeshComponent>()) {
+			Entity e{ id, &scene };
+			const auto& model = e.GetComponent<MeshComponent>().MeshModel;
+			if (!model || model->IsSkinned() || !IsStaticGeometry(e)) continue;
+			place(e);
+			// (not the model itself: entities that write into theirs get a copy)
+			for (const auto& mesh : model->GetMeshes()) { add(mesh->GetVertices().size()); add(mesh->GetIndices().size()); }
+		}
+		for (auto id : scene.GetAllEntitiesWith<BoxCollider3DComponent>()) {
+			Entity e{ id, &scene };
+			if (e.HasComponent<MeshComponent>() || !IsStaticGeometry(e)) continue;
+			const auto& box = e.GetComponent<BoxCollider3DComponent>();
+			place(e); add(box.Offset); add(box.HalfExtents);
+		}
+		for (auto id : scene.GetAllEntitiesWith<TerrainComponent>()) place({ id, &scene });
+		for (auto id : scene.GetAllEntitiesWith<NavModifierComponent>()) {
+			Entity e{ id, &scene };
+			const auto& m = e.GetComponent<NavModifierComponent>();
+			place(e); add(m.Size); add(m.Cost); add(m.Walkable);
+		}
+		for (auto id : scene.GetAllEntitiesWith<NavLinkComponent>()) place({ id, &scene });
+		return hash;
+	}
+
+	NavInput GatherInput(Scene& scene, std::vector<Entity>* links) { return GatherInputLater(scene, links)(); }
+
+	std::function<NavInput()> GatherInputLater(Scene& scene, std::vector<Entity>* links) {
 		NavInput input;
 		input.AreaCosts.assign(64, 1.0f);
 		input.Min = glm::vec3(1e30f);
@@ -88,32 +144,19 @@ namespace Lunex::Navigation {
 			input.Min = glm::min(input.Min, a);
 			input.Max = glm::max(input.Max, b);
 		}
-		if (input.Volumes.empty()) { input.Min = input.Max = glm::vec3(0.0f); return input; }
+		if (input.Volumes.empty()) { input.Min = input.Max = glm::vec3(0.0f); return [input] { return input; }; }
 
 		Collector collect{ input, input.Min - glm::vec3(2.0f), input.Max + glm::vec3(2.0f) };
 
-		// Static meshes
+		// Static meshes: their triangles are for later. (Those that are written in place: now)
+		struct Placed { Ref<Model> Source; glm::mat4 World; };
+		auto placed = std::make_shared<std::vector<Placed>>();
 		for (auto id : scene.GetAllEntitiesWith<MeshComponent>()) {
 			Entity e{ id, &scene };
 			const auto& mesh = e.GetComponent<MeshComponent>();
 			if (!mesh.MeshModel || mesh.MeshModel->IsSkinned() || !IsStaticGeometry(e)) continue;
-			const glm::mat4 world = scene.GetWorldTransform(e);
-			// A mirrored transform turns the triangles round
-			const bool mirrored = glm::determinant(glm::mat3(world)) < 0.0f;
-			for (const auto& part : mesh.MeshModel->GetMeshes()) {
-				const auto& vertices = part->GetVertices();
-				const auto& indices = part->GetIndices();
-				std::vector<glm::vec3> points(vertices.size());
-				for (size_t i = 0; i < vertices.size(); i++) points[i] = glm::vec3(world * glm::vec4(vertices[i].Position, 1.0f));
-				for (size_t i = 0; i + 2 < indices.size(); i += 3) {
-					if (indices[i] >= points.size() || indices[i + 1] >= points.size() || indices[i + 2] >= points.size()) continue;
-					// (which way it faces tells the slope)
-					const glm::vec3& a = points[indices[i]];
-					const glm::vec3& b = points[indices[i + 1]];
-					const glm::vec3& c = points[indices[i + 2]];
-					if (mirrored) collect.Triangle(a, c, b); else collect.Triangle(a, b, c);
-				}
-			}
+			if (mesh.Generated || e.HasComponent<ClothComponent>() || e.HasComponent<ShapeKeysComponent>() || e.HasComponent<TerrainComponent>()) collect.Mesh(*mesh.MeshModel, scene.GetWorldTransform(e));
+			else placed->push_back({ mesh.MeshModel, scene.GetWorldTransform(e) });
 		}
 
 		// Box colliders without a mesh (invisible walls, floors)
@@ -177,7 +220,12 @@ namespace Lunex::Navigation {
 			input.Links.push_back(link);
 			if (links) links->push_back(e);
 		}
-		return input;
+		return [input = std::move(input), kept = ReleasedOnMainThread(std::move(placed))] {
+			NavInput out = input;
+			Collector all{ out, out.Min - glm::vec3(2.0f), out.Max + glm::vec3(2.0f) };
+			for (const Placed& p : *kept) all.Mesh(*p.Source, p.World);
+			return out;
+		};
 	}
 
 }

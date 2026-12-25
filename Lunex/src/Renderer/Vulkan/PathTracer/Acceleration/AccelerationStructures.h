@@ -55,6 +55,7 @@ namespace Lunex::PathTrace {
 		void BeginFrame(uint64_t tick);
 
 		Blas& MeshBlas(uint64_t key) { return m_Meshes[key]; }
+		Blas* FindMeshBlas(uint64_t key) { const auto it = m_Meshes.find(key); return it != m_Meshes.end() ? &it->second : nullptr; }
 		SkinnedMesh& Skin(uint64_t key) { return m_Skins[key]; }
 
 		// Builds (or refits, when `update` and it can) the structure of a triangle mesh

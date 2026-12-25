@@ -16,11 +16,32 @@ namespace Lunex::PathTrace::Stages {
 
 	namespace {
 
+		// Structure of a mesh that is not skinned and does not move, built from its refined triangles when that is worth it
+		void BuildStill(VkCommandBuffer cmd, TracerState& r, const PathTracerConfig& cfg, const PathTraceItem& item, Blas& blas, VulkanPathTracer::Statistics& stats) {
+			if (cfg.RefineSlivers && item.Source && !item.Glows && !blas.Refined) {
+				std::vector<Vertex> rv;
+				std::vector<uint32_t> ri;
+				if (RefineSlivers(*item.Source, rv, ri)) {
+					const VkBufferUsageFlags usage = VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_ACCELERATION_STRUCTURE_BUILD_INPUT_READ_ONLY_BIT_KHR;
+					blas.Vertices = Upload(rv.data(), rv.size() * sizeof(Vertex), usage);
+					blas.Indices = Upload(ri.data(), ri.size() * sizeof(uint32_t), usage);
+					stats.RefinedTriangles += static_cast<uint32_t>((ri.size() - item.IndexCount) / 3);
+					LNX_LOG_TRACE("Path tracer: {0} thin triangles of a mesh of {1} cut for the rays", (ri.size() - item.IndexCount) / 3, item.IndexCount / 3);
+				}
+				blas.Refined = true;
+			}
+			if (blas.Vertices.Handle) r.Structures.BuildMesh(cmd, blas, blas.Vertices.Handle, blas.Indices.Handle, static_cast<uint32_t>(blas.Vertices.Size / sizeof(Vertex)), static_cast<uint32_t>(blas.Indices.Size / 4), false, false);
+			else r.Structures.BuildMesh(cmd, blas, item.Vertices, item.Indices, item.VertexCount, item.IndexCount, false, false);
+		}
+
+		// (what glows keeps its own triangles: they are numbered in its list of lights)
+		uint64_t StructureKey(const PathTraceItem& item) { return item.Glows ? Hash(Hash(kHashSeed, item.MeshKey), 1u) : item.MeshKey; }
+
 		// Structure of a mesh that is not skinned; null when it waits for a later frame (big scenes load over several)
 		Blas* MeshStructure(FrameContext& fc, const PathTraceItem& item, bool micromap, uint32_t& builtTriangles, std::vector<Blas*>& fresh) {
 			TracerState& r = fc.State;
 			// Alpha that depends on the UV: structures of their own (mesh + material), with the opacity in them
-			uint64_t key = item.MeshKey;
+			uint64_t key = StructureKey(item);
 			if (micromap) {
 				key = Hash(Hash(kHashSeed, item.MeshKey), item.Graph->CodeHash);
 				if (fc.In.GraphParamsData && item.ParamsSize > sizeof(glm::vec4)) key = Hash(key, fc.In.GraphParamsData + item.ParamsOffset + sizeof(glm::vec4), item.ParamsSize - sizeof(glm::vec4));
@@ -39,20 +60,7 @@ namespace Lunex::PathTrace::Stages {
 			else if (!blas->AS) {
 				if (builtTriangles > 4000000) return nullptr;
 				builtTriangles += item.IndexCount / 3;
-				if (fc.Cfg.RefineSlivers && item.Source && !item.Glows && !blas->Refined) {
-					std::vector<Vertex> rv;
-					std::vector<uint32_t> ri;
-					if (RefineSlivers(*item.Source, rv, ri)) {
-						const VkBufferUsageFlags usage = VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_ACCELERATION_STRUCTURE_BUILD_INPUT_READ_ONLY_BIT_KHR;
-						blas->Vertices = Upload(rv.data(), rv.size() * sizeof(Vertex), usage);
-						blas->Indices = Upload(ri.data(), ri.size() * sizeof(uint32_t), usage);
-						fc.Stats.RefinedTriangles += static_cast<uint32_t>((ri.size() - item.IndexCount) / 3);
-						LNX_LOG_TRACE("Path tracer: {0} thin triangles of a mesh of {1} cut for the rays", (ri.size() - item.IndexCount) / 3, item.IndexCount / 3);
-					}
-					blas->Refined = true;
-				}
-				if (blas->Vertices.Handle) r.Structures.BuildMesh(fc.Cmd, *blas, blas->Vertices.Handle, blas->Indices.Handle, static_cast<uint32_t>(blas->Vertices.Size / sizeof(Vertex)), static_cast<uint32_t>(blas->Indices.Size / 4), false, false);
-				else r.Structures.BuildMesh(fc.Cmd, *blas, item.Vertices, item.Indices, item.VertexCount, item.IndexCount, false, false);
+				BuildStill(fc.Cmd, r, fc.Cfg, item, *blas, fc.Stats);
 				fresh.push_back(blas);
 			}
 			return blas;
@@ -120,6 +128,28 @@ namespace Lunex::PathTrace::Stages {
 			scene.Tlas.push_back(t);
 		}
 
+	}
+
+	void PrepareStructure(VkCommandBuffer cmd, TracerState& r, const PathTracerConfig& cfg, const PathTraceItem& item, VulkanPathTracer::Statistics& stats) {
+		if (item.Dynamic || item.Skinned || item.IndexCount < 3 || item.VertexCount < 3) return;
+		Blas& blas = r.Structures.MeshBlas(StructureKey(item));
+		blas.LastUsed = r.Tick;
+		if (blas.FirstUsed == 0) blas.FirstUsed = r.Tick;
+		if (blas.AS) return;
+		BuildStill(cmd, r, cfg, item, blas, stats);
+		r.Structures.QueryCompactedSizes(cmd, { &blas });
+		// The scratch memory is used again from its start by whoever builds next
+		MemoryBarrier(cmd, VK_PIPELINE_STAGE_2_ACCELERATION_STRUCTURE_BUILD_BIT_KHR, VK_ACCESS_2_ACCELERATION_STRUCTURE_WRITE_BIT_KHR | VK_ACCESS_2_ACCELERATION_STRUCTURE_READ_BIT_KHR,
+			VK_PIPELINE_STAGE_2_ACCELERATION_STRUCTURE_BUILD_BIT_KHR, VK_ACCESS_2_ACCELERATION_STRUCTURE_WRITE_BIT_KHR | VK_ACCESS_2_ACCELERATION_STRUCTURE_READ_BIT_KHR);
+	}
+
+	void KeepStructure(TracerState& r, uint64_t meshKey) {
+		PathTraceItem item;
+		item.MeshKey = meshKey;
+		for (const bool glows : { false, true }) {
+			item.Glows = glows;
+			if (Blas* blas = r.Structures.FindMeshBlas(StructureKey(item))) blas->LastUsed = r.Tick;
+		}
 	}
 
 	SceneInstances GatherInstances(FrameContext& fc, const std::vector<SkinnedMesh*>& itemSkin, const FramePlan& plan) {

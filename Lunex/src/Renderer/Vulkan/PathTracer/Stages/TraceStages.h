@@ -34,6 +34,10 @@ namespace Lunex::PathTrace::Stages {
 	// Skinned mesh of every item (null: not skinned)
 	std::vector<SkinnedMesh*> SkinMeshes(FrameContext& fc);
 	SceneInstances GatherInstances(FrameContext& fc, const std::vector<SkinnedMesh*>& skins, const FramePlan& plan);
+	// Outside of a traced frame, for a scene that is about to be shown: the structure of a mesh that does not move
+	void PrepareStructure(VkCommandBuffer cmd, TracerState& state, const PathTracerConfig& cfg, const PathTraceItem& item, VulkanPathTracer::Statistics& stats);
+	// The structures of a mesh are not purged yet
+	void KeepStructure(TracerState& state, uint64_t meshKey);
 	void BuildLights(FrameContext& fc, SceneInstances& scene);
 	void BuildStructures(FrameContext& fc, SceneInstances& scene);
 	void PlanFrame(FrameContext& fc, const SceneInstances& scene, FramePlan& plan);

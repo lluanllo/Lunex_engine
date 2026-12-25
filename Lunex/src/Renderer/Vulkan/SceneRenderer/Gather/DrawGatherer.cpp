@@ -112,85 +112,86 @@ namespace Lunex::VulkanScene {
 	}
 
 	void DrawGatherer::GatherMeshes(Scene& scene, const ViewFrustum& frustum) {
+		for (auto e : scene.GetAllEntitiesWith<TransformComponent, MeshComponent>()) GatherMesh(scene, e, frustum);
+	}
+
+	void DrawGatherer::GatherMesh(Scene& scene, entt::entity e, const ViewFrustum& frustum) {
 		const uint64_t frame = m_Resources.FrameCounter;
-		auto meshView = scene.GetAllEntitiesWith<TransformComponent, MeshComponent>();
-		for (auto e : meshView) {
-			Entity entity{ e, &scene };
-			auto& mc = entity.GetComponent<MeshComponent>();
-			if (!mc.MeshModel || scene.IsHidden(e)) continue;
-			const glm::mat4 world = scene.GetWorldTransform(entity);
-			int boneOffset = 0;
-			uint32_t boneCount = 0;
-			bool hasBones = false;
-			if (AnimatorComponent* animator = entity.HasComponent<AnimatorComponent>() ? &entity.GetComponent<AnimatorComponent>() : nullptr; animator && !animator->BoneMatrices.empty()) {
-				boneOffset = static_cast<int>(m_Data.Bones.size());
-				const auto& palette = animator->SkinPalette();
-				m_Data.Bones.insert(m_Data.Bones.end(), palette.begin(), palette.end());
-				boneCount = static_cast<uint32_t>(animator->BoneMatrices.size());
-				hasBones = true;
-			}
+		Entity entity{ e, &scene };
+		auto& mc = entity.GetComponent<MeshComponent>();
+		if (!mc.MeshModel || scene.IsHidden(e)) return;
+		const glm::mat4 world = scene.GetWorldTransform(entity);
+		int boneOffset = 0;
+		uint32_t boneCount = 0;
+		bool hasBones = false;
+		if (AnimatorComponent* animator = entity.HasComponent<AnimatorComponent>() ? &entity.GetComponent<AnimatorComponent>() : nullptr; animator && !animator->BoneMatrices.empty()) {
+			boneOffset = static_cast<int>(m_Data.Bones.size());
+			const auto& palette = animator->SkinPalette();
+			m_Data.Bones.insert(m_Data.Bones.end(), palette.begin(), palette.end());
+			boneCount = static_cast<uint32_t>(animator->BoneMatrices.size());
+			hasBones = true;
+		}
 
-			// Entity material (or per-submesh imported materials while the default one is assigned)
-			MaterialComponent* matComp = entity.HasComponent<MaterialComponent>() ? &entity.GetComponent<MaterialComponent>() : nullptr;
-			const bool perSubmesh = mc.HasPerSubmeshMaterials() && (!matComp || matComp->IsDefaultMaterial());
-			int entityMaterial = 0;
-			VkDescriptorSet entitySet = m_DefaultSet;
-			Ref<MaterialAsset> entityAsset;
-			std::shared_ptr<const EmissionMap> entityEmission;   // classic material that glows by an image
-			if (matComp && matComp->Instance && !perSubmesh) {
-				entityAsset = matComp->Instance->GetBaseAsset();
-				const MaterialAsset::MaterialUniformData u = matComp->Instance->GetUniformData();
-				entityMaterial = AddClassicMaterial(u, entityAsset, entitySet);
-				if (!entityAsset || !entityAsset->UsesNodeGraph()) entityEmission = ClassicEmission(entityAsset, u);
-			}
-			GraphBinding entityGraph[2];   // static / skinned
-			const bool entityCasts = CastsOpaqueShadow(entityAsset);
+		// Entity material (or per-submesh imported materials while the default one is assigned)
+		MaterialComponent* matComp = entity.HasComponent<MaterialComponent>() ? &entity.GetComponent<MaterialComponent>() : nullptr;
+		const bool perSubmesh = mc.HasPerSubmeshMaterials() && (!matComp || matComp->IsDefaultMaterial());
+		int entityMaterial = 0;
+		VkDescriptorSet entitySet = m_DefaultSet;
+		Ref<MaterialAsset> entityAsset;
+		std::shared_ptr<const EmissionMap> entityEmission;   // classic material that glows by an image
+		if (matComp && matComp->Instance && !perSubmesh) {
+			entityAsset = matComp->Instance->GetBaseAsset();
+			const MaterialAsset::MaterialUniformData u = matComp->Instance->GetUniformData();
+			entityMaterial = AddClassicMaterial(u, entityAsset, entitySet);
+			if (!entityAsset || !entityAsset->UsesNodeGraph()) entityEmission = ClassicEmission(entityAsset, u);
+		}
+		GraphBinding entityGraph[2];   // static / skinned
+		const bool entityCasts = CastsOpaqueShadow(entityAsset);
 
-			const auto& meshes = mc.MeshModel->GetMeshes();
-			for (size_t i = 0; i < meshes.size(); i++) {
-				const Ref<Mesh>& mesh = meshes[i];
-				const GPUMesh* g = m_Resources.Meshes.Get(*mesh, frame);
-				if (!g) continue;
-				DrawItem d;
-				d.Mesh = g;
-				d.Model = world;
-				d.Entity = static_cast<int>(e);
-				d.Skinned = hasBones && mesh->IsSkinned() && g->Bones.Handle;
-				d.BoneOffset = boneOffset;
-				d.BoneCount = d.Skinned ? boneCount : 0;
-				glm::vec3 mn, mx;
-				Mesh::TransformAABB(world, mesh->GetAABBMin(), mesh->GetAABBMax(), mn, mx);
-				d.BoundsCenter = (mn + mx) * 0.5f;
-				d.BoundsRadius = glm::length(mx - mn) * 0.5f;
-				// Off-screen meshes still cast shadows into the view (each submesh by its own material)
-				if (WantsCasters() && (perSubmesh ? CastsOpaqueShadow(mc.GetSubmeshMaterial(static_cast<uint32_t>(i))) : entityCasts)) m_Data.Casters.push_back(d);
-				const bool visible = mesh->IsSkinned() || frustum.IntersectsAABB(mn, mx);
-				if (!m_Targets.Traced && !visible) { m_Stats.Culled++; continue; }
-				d.Material = entityMaterial;
-				d.Textures = entitySet;
-				GraphBinding gb;
-				if (perSubmesh) {
-					if (Ref<MaterialAsset> sub = mc.GetSubmeshMaterial(static_cast<uint32_t>(i))) {
-						gb = BindGraph(sub, nullptr, d.Skinned);
-						if (!gb.Pipeline && !gb.Compiled) {
-							const MaterialAsset::MaterialUniformData u = sub->GetUniformData();
-							d.Material = AddClassicMaterial(u, sub, d.Textures);
-							gb.Emission = ClassicEmission(sub, u);
-						}
+		const auto& meshes = mc.MeshModel->GetMeshes();
+		for (size_t i = 0; i < meshes.size(); i++) {
+			const Ref<Mesh>& mesh = meshes[i];
+			const GPUMesh* g = m_Resources.Meshes.Get(*mesh, frame);
+			if (!g) continue;
+			DrawItem d;
+			d.Mesh = g;
+			d.Model = world;
+			d.Entity = static_cast<int>(e);
+			d.Skinned = hasBones && mesh->IsSkinned() && g->Bones.Handle;
+			d.BoneOffset = boneOffset;
+			d.BoneCount = d.Skinned ? boneCount : 0;
+			glm::vec3 mn, mx;
+			Mesh::TransformAABB(world, mesh->GetAABBMin(), mesh->GetAABBMax(), mn, mx);
+			d.BoundsCenter = (mn + mx) * 0.5f;
+			d.BoundsRadius = glm::length(mx - mn) * 0.5f;
+			// Off-screen meshes still cast shadows into the view (each submesh by its own material)
+			if (WantsCasters() && (perSubmesh ? CastsOpaqueShadow(mc.GetSubmeshMaterial(static_cast<uint32_t>(i))) : entityCasts)) m_Data.Casters.push_back(d);
+			const bool visible = mesh->IsSkinned() || frustum.IntersectsAABB(mn, mx);
+			if (!m_Targets.Traced && !visible) { m_Stats.Culled++; continue; }
+			d.Material = entityMaterial;
+			d.Textures = entitySet;
+			GraphBinding gb;
+			if (perSubmesh) {
+				if (Ref<MaterialAsset> sub = mc.GetSubmeshMaterial(static_cast<uint32_t>(i))) {
+					gb = BindGraph(sub, nullptr, d.Skinned);
+					if (!gb.Pipeline && !gb.Compiled) {
+						const MaterialAsset::MaterialUniformData u = sub->GetUniformData();
+						d.Material = AddClassicMaterial(u, sub, d.Textures);
+						gb.Emission = ClassicEmission(sub, u);
 					}
 				}
-				else if (entityAsset && entityAsset->UsesNodeGraph()) {
-					GraphBinding& cached = entityGraph[d.Skinned ? 1 : 0];
-					if (!cached.Pipeline && !cached.Compiled) cached = BindGraph(entityAsset, matComp->Instance.get(), d.Skinned);
-					gb = cached;
-				}
-				else gb.Emission = entityEmission;
-				// (rays also find what the camera does not see)
-				if (m_Targets.Traced) AddTraced(*mesh, *g, d, static_cast<uint32_t>(i), boneCount, gb, d.Material);
-				if (!visible) { m_Stats.Culled++; continue; }
-				if (m_Targets.Raster) AddRasterDraw(d, gb, true);
-				else m_Data.Draws.push_back(d);   // path traced: for the overlays
 			}
+			else if (entityAsset && entityAsset->UsesNodeGraph()) {
+				GraphBinding& cached = entityGraph[d.Skinned ? 1 : 0];
+				if (!cached.Pipeline && !cached.Compiled) cached = BindGraph(entityAsset, matComp->Instance.get(), d.Skinned);
+				gb = cached;
+			}
+			else gb.Emission = entityEmission;
+			// (rays also find what the camera does not see)
+			if (m_Targets.Traced) AddTraced(*mesh, *g, d, static_cast<uint32_t>(i), boneCount, gb, d.Material);
+			if (!visible) { m_Stats.Culled++; continue; }
+			if (m_Targets.Raster) AddRasterDraw(d, gb, true);
+			else m_Data.Draws.push_back(d);   // path traced: for the overlays
 		}
 	}
 

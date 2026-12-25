@@ -70,6 +70,14 @@ namespace Lunex {
 
 	uint32_t VulkanPathTracer::GetCompiling() const { return m && !m->Failed ? m->Materials.GetPending() : 0; }
 
+	void VulkanPathTracer::PrepareMesh(VkCommandBuffer cmd, const PathTraceItem& item) {
+		if (m && m->HasPipeline()) Stages::PrepareStructure(cmd, *m, PostProcessRenderer::GetConfig().PathTracer, item, m_Stats);
+	}
+
+	void VulkanPathTracer::KeepMesh(uint64_t meshKey) {
+		if (m && !m->Failed) Stages::KeepStructure(*m, meshKey);
+	}
+
 	void VulkanPathTracer::FinishCaptures(bool wait) {
 		if (m) m->Captures.Finish(wait);
 	}

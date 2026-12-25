@@ -1247,6 +1247,13 @@ namespace Lunex {
             if (m_Context && m_Context->RequestLoadScene) m_Context->RequestLoadScene(scenePath.c_str());
         }
 
+        // Gets another scene ready while this one goes on, a little every frame. LoadScene of the same path then changes to it
+        // with most of the work done. One at a time: another path replaces it, an empty one forgets it
+        //     PreloadScene("Scenes/Belfry.lunex");   ...   if (GetPreloadProgress() >= 1.0f) LoadScene("Scenes/Belfry.lunex");
+        void PreloadScene(const std::string& scenePath) { scene.Preload(scenePath); }
+        // 0 to 1 (ready); -1: none was asked for, or it could not be read
+        float GetPreloadProgress() { return scene.GetPreloadProgress(); }
+
         // ---------------- Game flow ----------------
         void SetTimeScale(float scale) { if (m_Context && m_Context->services) m_Context->services->SetTimeScale(scale); }
         float GetTimeScale() { return m_Context && m_Context->services ? m_Context->services->GetTimeScale() : 1.0f; }

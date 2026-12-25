@@ -19,6 +19,7 @@
 #include <box2d/box2d.h>
 #include <filesystem>
 #include <fstream>
+#include <unordered_set>
 
 // Forward declare ConsolePanel for compilation messages
 namespace Lunex {
@@ -47,11 +48,13 @@ namespace Lunex {
 			End(*instance);
 			Unload(*instance);
 		}
+		if (ScriptBindings::State().CurrentScene == m_CurrentScene) ScriptBindings::State().CurrentScene = nullptr;
 	}
 
+	void ScriptingEngine::Bind() { ScriptBindings::State().CurrentScene = m_CurrentScene; }
+
 	void ScriptingEngine::Initialize(Scene* scene) {
-		m_CurrentScene = scene;
-		ScriptBindings::State().CurrentScene = scene;
+		m_CurrentScene = scene;   // (it is not the scripts' scene until it starts: another one may be playing)
 
 		m_EngineContext = std::make_unique<EngineContext>();
 		ScriptBindings::BindCore(*m_EngineContext);
@@ -111,6 +114,10 @@ namespace Lunex {
 		ScriptBindings::State().CurrentScene = m_CurrentScene;
 		ScriptBindings::ResetWarnings();
 		m_CompiledDLLs.clear();
+		if (m_Ahead && m_Ahead->Pending && JobSystem::Get().Poll(m_Ahead->Pending))
+			for (size_t i = 0; i < m_Ahead->Scripts.size(); i++)
+				if (const std::string& dll = (*m_Ahead->DLLs)[i]; !dll.empty()) m_CompiledDLLs[m_Ahead->Scripts[i]] = dll;   // (failed: it may be fixed by now)
+		m_Ahead.reset();
 		m_Pending.clear();
 		m_Running = true;
 		registry.on_construct<ScriptComponent>().connect<&ScriptingEngine::OnScriptAdded>(*this);
@@ -186,6 +193,27 @@ namespace Lunex {
 			return !registry.valid(entity) || !registry.all_of<ScriptComponent, IDComponent>(entity);
 		});
 		StartScripts(registry, entities);
+	}
+
+	bool ScriptingEngine::CompileAhead(entt::registry& registry) {
+		if (m_Ahead) return m_Ahead->Scripts.empty() || JobSystem::Get().Poll(m_Ahead->Pending);
+		std::unordered_set<std::string> scripts;
+		registry.view<ScriptComponent>().each([&](auto, const ScriptComponent& component) {
+			if (component.AutoCompile || ScriptBuild::IsPrebuiltOnly()) scripts.insert(component.ScriptPaths.begin(), component.ScriptPaths.end());
+		});
+		scripts.erase("");
+		Ahead& ahead = m_Ahead.emplace();
+		ahead.Scripts.assign(scripts.begin(), scripts.end());
+		if (scripts.empty()) return true;
+		ahead.DLLs = CreateRef<std::vector<std::string>>(scripts.size());
+		ahead.Pending = JobSystem::Get().CreateCounter(static_cast<int32_t>(scripts.size()));
+		// (IO workers: whoever waits for other jobs must not find itself compiling)
+		for (size_t i = 0; i < ahead.Scripts.size(); i++)
+			JobSystem::Get().ScheduleIO([file = ScriptBuild::ResolveScriptPath(ahead.Scripts[i]), dlls = ahead.DLLs, i] {
+				std::string dll;
+				if (ScriptBuild::Compile(file, dll)) (*dlls)[i] = dll;
+			}, ahead.Pending);
+		return false;
 	}
 
 	void ScriptingEngine::CompileScripts(entt::registry& registry, const std::vector<entt::entity>& entities) {

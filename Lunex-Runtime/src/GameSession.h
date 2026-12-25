@@ -31,9 +31,8 @@ namespace Lunex {
 		Ref<Scene> Active() const { return m_Active; }
 
 	private:
-		std::filesystem::path ResolveScenePath(const std::string& path) const;
-		Ref<Scene> LoadScene(const std::string& path) const;
-		void Swap(const Ref<Scene>& next, const std::string& loadedSlot = {});
+		// To the scene, made ready before or not. False: there is no such scene
+		bool ChangeScene(const std::string& path, const std::string& loadedSlot = {});
 
 		Ref<Scene> m_Active;
 		std::string m_StartScene;

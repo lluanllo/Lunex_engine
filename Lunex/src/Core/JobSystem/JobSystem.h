@@ -123,6 +123,13 @@ namespace Lunex {
 		);
 
 		/// <summary>
+		/// Run a long job (a file to read) on the IO workers, at any later moment.
+		/// Unlike the jobs of Schedule, a thread that waits for a counter never takes one of these:
+		/// it cannot end up on the main thread and hold a frame.
+		/// </summary>
+		void ScheduleIO(JobFunc func, Ref<JobCounter> counter = nullptr);
+
+		/// <summary>
 		/// Execute function in parallel over range [start, end).
 		/// Automatically splits work into chunks and schedules jobs.
 		/// </summary>
@@ -230,6 +237,7 @@ namespace Lunex {
 		void UpdateMetrics();
 
 	private:
+		void Stop();   // joins the workers, once
 		// ====================================================================
 		// WORKER THREAD
 		// ====================================================================
@@ -329,5 +337,20 @@ namespace Lunex {
 		// Singleton instance
 		static Scope<JobSystem> s_Instance;
 	};
+
+	/// <summary>
+	/// The same object, let go on the main thread wherever its last user is: for jobs that read something
+	/// that owns GPU resources (a Model).
+	/// </summary>
+	template<typename T>
+	std::shared_ptr<T> ReleasedOnMainThread(std::shared_ptr<T> object) {
+		T* raw = object.get();
+		return std::shared_ptr<T>(raw, [object = std::move(object)](T*) mutable {
+			if (!JobSystem::IsInitialized()) return;
+			Command release;
+			release.Function = [last = std::move(object)](MainThreadContext&) {};
+			JobSystem::Get().PushMainThreadCommand(std::move(release));
+		});
+	}
 
 } // namespace Lunex

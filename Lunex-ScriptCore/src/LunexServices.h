@@ -49,6 +49,8 @@ namespace Lunex {
 		void* (*Create)(const char* name, void* parent);
 		void  (*Destroy)(void* entity);                                         // with its children, at the end of the frame
 		void* (*Instantiate)(const char* prefab, const float* position, const float* rotation);   // degrees
+		void  (*Preload)(const char* scenePath);                                // null or empty: forget the one asked for
+		float (*GetPreloadProgress)();
 	};
 
 	// "Lunex.Gameplay": physics queries, collision layers, gameplay tags, events, interaction, debug drawing
@@ -459,6 +461,9 @@ namespace Lunex {
 			const float p[3] = { position.x, position.y, position.z }, r[3] = { rotation.x, rotation.y, rotation.z };
 			return m_T ? m_T->Instantiate(prefab.c_str(), p, r) : nullptr;
 		}
+		// See PreloadScene and GetPreloadProgress of Script
+		void Preload(const std::string& scenePath)      { if (m_T) m_T->Preload(scenePath.c_str()); }
+		float GetPreloadProgress() const                { return m_T ? m_T->GetPreloadProgress() : -1.0f; }
 		// With its children, at the end of the frame: until then it still exists
 		void Destroy(void* entity)                      { if (m_T) m_T->Destroy(entity); }
 		// Not drawn, with its children; its physics and scripts go on

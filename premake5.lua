@@ -895,15 +895,17 @@ project "Lunex-Tests"
         "Lunex/src/Asset/PrefabMerge.cpp",
         "Lunex/src/Physics/CustomMotionState.cpp", "Lunex/src/Physics/PhysicsWorld.cpp", "Lunex/src/Physics/Debug/PhysicsDebugDrawer.cpp",
         "Lunex/src/Physics/Components/ColliderComponent.cpp", "Lunex/src/Physics/Components/RigidBodyComponent.cpp",
+        "Lunex/src/Core/JobSystem/JobSystem.cpp", "Lunex/src/Core/JobSystem/JobCounter.cpp", "Lunex/src/Navigation/NavMesh.cpp",
         "Lunex/src/Renderer/Vulkan/PathTracer/Lights/LightLists.cpp"
     }
 
     -- The stub first: its stpch.h, Core/Core.h and Log/Log.h stand in for the engine's
-    includedirs { "%{prj.name}/stub", "Lunex/src", "%{IncludeDir.glm}", "%{IncludeDir.yaml_cpp}", "%{IncludeDir.ENet}", "%{IncludeDir.Bullet3}", "%{IncludeDir.entt}" }
+    includedirs { "%{prj.name}/stub", "Lunex/src", "%{IncludeDir.glm}", "%{IncludeDir.yaml_cpp}", "%{IncludeDir.ENet}", "%{IncludeDir.Bullet3}", "%{IncludeDir.entt}",
+        "%{IncludeDir.Recast}", "%{IncludeDir.Detour}" }
 
     defines { "GLM_ENABLE_EXPERIMENTAL", "YAML_CPP_STATIC_DEFINE" }
 
-    links { "yaml-cpp", "ENet", "Bullet3" }
+    links { "yaml-cpp", "ENet", "Bullet3", "Recast" }
 
     filter "toolset:msc*"
         buildoptions { "/utf-8", "/fp:precise" }

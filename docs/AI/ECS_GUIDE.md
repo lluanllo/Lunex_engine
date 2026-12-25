@@ -61,6 +61,7 @@ operator bool() const;                         // only "not null": see traps
 
 | Call | Effect |
 |---|---|
+| `PreloadSystems` | `ISceneSystem::OnPreload` of the systems that have something left, one step ([Changing scenes](#changing-scenes)) |
 | `OnRuntimeStart` | Mode `Play`, time scale 1, `ISceneSystem::OnRuntimePrepare` on every enabled system (what the scripts may ask for in their `Start`: the navigation mesh, the sequences, the mixer) and then `ISceneSystem::OnRuntimeStart(SceneMode::Play)` on every enabled system |
 | `OnSimulationStart` | Mode `Simulate`, the same call with `Simulate` |
 | `OnRuntimeStop` / `OnSimulationStop` | `OnRuntimeStop()` on all systems, mode `Edit` |
@@ -70,8 +71,31 @@ operator bool() const;                         // only "not null": see traps
 
 - Pause is a flag (`SetPaused`), not `GetMode()`: while paused, systems run with `ts = 0` and mode `Paused`. `StepFrame` runs one frame of 1/60 s (times the time scale in Play) in the real mode. A game's own pause is time scale 0.
 - Editor: `Lunex-Editor/src/Editor/Scene/SceneSession.cpp` (`SceneSession::Play`, `Simulate`, `Stop`, `Update`). Play and Simulate run a `Scene::Copy`; the edited scene is untouched.
-- Game: `Lunex-Runtime/src/GameSession.cpp` (`GameSession::Start`, `Update`, `Swap` for scene changes).
+- Game: `Lunex-Runtime/src/GameSession.cpp` (`GameSession::Start`, `Update`, `ChangeScene` for scene changes).
 - `Scene` only calls `OnUpdate`. `OnFixedUpdate` is not driven by `Scene` (`PhysicsSystem2D` calls its own; `PhysicsSystem3D` steps in `OnUpdate`). `OnLateUpdate` has no caller.
+
+## Changing scenes
+
+`Lunex/src/Scene/SceneLoader.h` (`SceneLoader`) gives the next scene to whoever changes it (`GameSession::ChangeScene`, `SceneSession::SwapRuntimeScene`): ready, half ready, or read at once when nobody asked for it before. `PreloadScene(path)` in a script asks for it.
+
+| Stage | Where | What |
+|---|---|---|
+| Reading | IO worker | The file into YAML (`SceneReader::Parse`, `Lunex/src/Scene/Serialization/SceneReader.h`) |
+| Files | main | The mesh assets the entities name (`.lumesh`), one a step |
+| Models | IO worker, then main | The data of each model (`MeshAsset::ReadAhead`), then its GPU resources (`MeshAsset::Accept`, `GetModel`), one file a step |
+| Entities | main | One entity a step (`SceneReader::ReadSome`) |
+| Systems | main, some on a worker | `ISceneSystem::OnPreload` of each system, a step at a time. On a worker: collision shapes (`MeshShapes`), tiles of the navigation mesh, images of the interface (`UIPreload`), scripts that changed (`ScriptingEngine::CompileAhead`). On the main thread: animation clips and graphs, models that are written into (shape keys), particle resources, meshes to the GPU, and what the rays need of them (`VulkanSceneRenderer::PrepareTraced`) |
+
+Decisions, and what they cost:
+
+- **The new scene touches nothing global until it is taken.** `World` and the shadows are one for the engine: `LoadedScene::ApplySettings` puts them in place after the old scene stopped. Its scripts are bound in `OnRuntimePrepare`, not when the `Scene` is made.
+- **The main thread works at most about 3 ms a frame on it, in whole steps**: an entity or a model that takes longer holds that frame. The log line `Scene '...' ready in` gives the longest step.
+- **Long jobs go through `JobSystem::ScheduleIO`**, never `Schedule`: a thread that waits for a counter runs jobs of the second kind, and the main thread would end up reading a file.
+- **What a system did not get to do ahead, it does as always.** `OnPreload` only fills what the first update would fill, so a scene behaves the same with it and without it.
+- A navigation mesh that is not baked is made ahead from the scene as the file has it. The first time the running game asks for it, `Navigation::InputSignature` is compared: if a saved game or a `Start` moved, added or removed static geometry, volumes, modifiers or links, the mesh is made again, on the main thread as always. Vertices written in place (cloth, shape keys, terrain) are not in the signature.
+- **Bodies are not made ahead**: there is one physics world. Their shapes are, and bodies of one model at one scale share theirs (`Lunex/src/Physics/MeshShapes.h`).
+- **The old scene is destroyed afterwards, a few entities a frame** (`SceneLoader::LetGo`, `Scene::DestroySome`), and the text of the new one on a worker.
+- Not made ahead: the `Start` of the scripts and what it asks for (models it loads, entities it spawns), a sky image that differs, terrains, geometry nodes, sounds, meshes whose alpha depends on the UV (their ray tracing structure).
 
 ## Systems
 

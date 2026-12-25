@@ -20,6 +20,8 @@
 #include "Renderer/Vulkan/VulkanSceneRenderer.h"
 
 #include <algorithm>
+#include <functional>
+#include <unordered_set>
 #include <glm/gtc/constants.hpp>
 
 namespace Lunex {
@@ -36,6 +38,46 @@ namespace Lunex {
 	void SceneRenderSystem::OnDetach() {
 		m_Context = nullptr;
 		LNX_LOG_TRACE("SceneRenderSystem detached");
+	}
+
+	static void ForEachPlacedMesh(entt::registry& registry, const std::function<void(const Ref<Mesh>&)>& fn) {
+		std::unordered_set<const Model*> seen;
+		for (auto e : registry.view<MeshComponent>())
+			if (const auto& model = registry.get<MeshComponent>(e).MeshModel; model && seen.insert(model.get()).second)
+				for (const auto& mesh : model->GetMeshes()) fn(mesh);
+	}
+
+	// (OpenGL has the meshes there since the model was made)
+	PreloadStep SceneRenderSystem::OnPreload() {
+		const bool vulkan = RHI::GetCurrentAPI() == RHI::GraphicsAPI::Vulkan;
+		if (!m_Preloading) {
+			m_Preloading = true;
+			if (vulkan) ForEachPlacedMesh(*m_Context->Registry, [this](const Ref<Mesh>& mesh) { m_ToPreload.push_back(mesh); });
+		}
+		const PreloadStep interface_ = m_Interface.Step(*m_Context->Registry);
+		if (interface_ == PreloadStep::More || !vulkan) return interface_;
+		auto& renderer = VulkanSceneRenderer::Get();
+		if (!m_ToPreload.empty()) {
+			renderer.PrepareMesh(*m_ToPreload.back());
+			m_ToPreload.pop_back();
+			return PreloadStep::More;
+		}
+		// All there: what the rays need of them
+		if (!m_TracedListed) {
+			m_TracedListed = true;
+			for (auto e : m_Context->Registry->view<TransformComponent, MeshComponent>()) m_TracedToPreload.push_back(e);
+		}
+		if (m_TracedToPreload.empty()) return interface_;
+		const entt::entity e = m_TracedToPreload.back();
+		m_TracedToPreload.pop_back();
+		if (!m_Context->Registry->valid(e) || !m_Context->Registry->all_of<TransformComponent, MeshComponent>(e)) return PreloadStep::More;
+		for (const auto& [mesh, glows] : renderer.TracedMeshes(*m_Context->OwningScene, e)) renderer.PrepareTraced(*mesh, glows);
+		return PreloadStep::More;
+	}
+
+	void SceneRenderSystem::KeepPreloaded(Scene& scene) {
+		if (RHI::GetCurrentAPI() != RHI::GraphicsAPI::Vulkan) return;
+		ForEachPlacedMesh(*scene.GetContext().Registry, [](const Ref<Mesh>& mesh) { VulkanSceneRenderer::Get().KeepMesh(*mesh); });
 	}
 
 	void SceneRenderSystem::OnUpdate(Timestep ts, SceneMode mode) {

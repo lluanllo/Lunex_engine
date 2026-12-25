@@ -16,6 +16,7 @@
 #include "Interface/UIText.h"
 #include "Input/Gamepad.h"
 #include "Scripting/ScriptingEngine.h"
+#include "Scene/SceneLoader.h"
 
 #include <glm/gtc/quaternion.hpp>
 
@@ -512,6 +513,8 @@ namespace Lunex::Blueprint::Detail {
 
 		// ================ GAME ================
 		action("BP.LoadScene", "Load Scene", "Game", 190.0f, { Str("Scene", "Scenes/Level1.lunex") }, {}, [](Exec& x, const Node& n) { ScriptingEngine::RequestSceneLoad(x.S(n, "Scene")); });
+		action("BP.PreloadScene", "Preload Scene", "Game", 190.0f, { Str("Scene", "Scenes/Level1.lunex") }, {}, [](Exec& x, const Node& n) { SceneLoader::Get().Request(x.S(n, "Scene")); }).Description = "Gets a scene ready while this one goes on: Load Scene then changes to it with most of the work done";
+		pure("BP.GetPreloadProgress", "Get Preload Progress", "Game", 190.0f, {}, { P("Progress", PinType::Float), P("Ready", PinType::Bool) }, [](Exec& x, const Node& n) { const float p = SceneLoader::Get().GetProgress(); x.SetF(n, "Progress", p); x.SetB(n, "Ready", p >= 1.0f); }).Description = "0 to 1; -1: no scene was asked for, or it could not be read";
 		action("BP.QuitGame", "Quit Game", "Game", 140.0f, {}, {}, [](Exec&, const Node&) { Scene::RequestQuit(); });
 		action("BP.SetTimeScale", "Set Time Scale", "Game", 160.0f, { PF("Scale", 1.0f, 0.0f, 2.0f) }, {}, [](Exec& x, const Node& n) { Scene::SetTimeScale(x.F(n, "Scale")); }).Description = "0 = paused";
 		pure("BP.GetTimeScale", "Get Time Scale", "Game", 160.0f, {}, { P("Scale", PinType::Float), P("Paused", PinType::Bool) }, [](Exec& x, const Node& n) { x.SetF(n, "Scale", Scene::GetTimeScale()); x.SetB(n, "Paused", Scene::GetTimeScale() <= 0.0f); });

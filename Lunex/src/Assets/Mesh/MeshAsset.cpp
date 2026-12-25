@@ -205,6 +205,20 @@ namespace Lunex {
 		return asset;
 	}
 
+	std::function<Ref<ModelData>()> MeshAsset::ReadAhead() const {
+		if (m_Model || m_Prepared || !HasValidSource()) return {};
+		const std::filesystem::path cache = Model::CacheDirectory();
+		return [source = m_SourcePath.string(), options = m_ImportSettings.ToModelOptions(), cache,
+			project = cache.empty() ? std::filesystem::path() : Project::GetActiveProjectDirectory()]() -> Ref<ModelData> {
+			Ref<ModelData> data = CreateRef<ModelData>();
+			return LoadModelData(source, options, cache, project, *data) ? data : nullptr;
+		};
+	}
+
+	void MeshAsset::Accept(Ref<ModelData> data) {
+		if (data && !m_Model) m_Prepared = std::move(data);
+	}
+
 	std::vector<Ref<MeshAsset>> MeshAsset::Preload(const std::vector<std::filesystem::path>& paths) {
 		const auto start = std::chrono::steady_clock::now();
 		std::vector<Ref<MeshAsset>> assets;
@@ -222,15 +236,7 @@ namespace Lunex {
 
 		std::vector<const std::vector<MeshAsset*>*> work;
 		for (const auto& [source, users] : sources) work.push_back(&users);
-		const std::filesystem::path cache = Model::CacheDirectory();
-		const std::filesystem::path project = cache.empty() ? std::filesystem::path() : Project::GetActiveProjectDirectory();
-		auto read = [&](uint32_t i) {
-			for (MeshAsset* asset : *work[i]) {
-				Ref<ModelData> data = CreateRef<ModelData>();
-				if (LoadModelData(asset->m_SourcePath.string(), asset->m_ImportSettings.ToModelOptions(), cache, project, *data))
-					asset->m_Prepared = std::move(data);
-			}
-		};
+		auto read = [&](uint32_t i) { for (MeshAsset* asset : *work[i]) if (auto reader = asset->ReadAhead()) asset->m_Prepared = reader(); };
 		const uint32_t count = static_cast<uint32_t>(work.size());
 		if (JobSystem::IsInitialized() && count > 1) {
 			auto counter = JobSystem::Get().ParallelFor(0, count, read, 1);
