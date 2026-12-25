@@ -40,10 +40,11 @@ vec3 F_SchlickRoughness(float cosTheta, vec3 F0, float roughness) {
 	return F0 + (max(vec3(1.0 - roughness) * F90Of(F0), F0) - F0) * pow(clamp(1.0 - cosTheta, 0.0, 1.0), 5.0);
 }
 
+// (the cosine of two unit vectors can round to just over 1, and pow of a negative number is not a number)
 float Diffuse_Burley(float NdotV, float NdotL, float LdotH, float roughness) {
 	float f90 = 0.5 + 2.0 * LdotH * LdotH * roughness;
-	float lightScatter = 1.0 + (f90 - 1.0) * pow(1.0 - NdotL, 5.0);
-	float viewScatter = 1.0 + (f90 - 1.0) * pow(1.0 - NdotV, 5.0);
+	float lightScatter = 1.0 + (f90 - 1.0) * pow(clamp(1.0 - NdotL, 0.0, 1.0), 5.0);
+	float viewScatter = 1.0 + (f90 - 1.0) * pow(clamp(1.0 - NdotV, 0.0, 1.0), 5.0);
 	return lightScatter * viewScatter / PI;
 }
 

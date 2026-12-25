@@ -13,7 +13,8 @@ float V_Smith(float NdotV, float NdotL, float r) { float a = r * r; float gv = N
 // Grazing reflectance: full for any real dielectric / metal, none for surfaces without a specular
 // lobe (Diffuse, Emission...), which would otherwise get a bright rim
 float F90Of(vec3 f0) { return clamp(dot(f0, vec3(16.5)), 0.0, 1.0); }
-vec3 F_Schlick(float c, vec3 f0) { return f0 + (F90Of(f0) - f0) * pow(1.0 - c, 5.0); }
+// (the cosine of two unit vectors can round to just over 1, and pow of a negative number is not a number)
+vec3 F_Schlick(float c, vec3 f0) { return f0 + (F90Of(f0) - f0) * pow(clamp(1.0 - c, 0.0, 1.0), 5.0); }
 // Split sum scale and bias of GGX (Karis' analytic fit): reflectance = F0 * x + F90 * y
 vec2 EnvBRDF(float roughness, float NdotV) {
 	vec4 r = roughness * vec4(-1.0, -0.0275, -0.572, 0.022) + vec4(1.0, 0.0425, 1.04, -0.04);

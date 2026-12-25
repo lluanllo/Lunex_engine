@@ -47,7 +47,7 @@ vec3 LayerAmbient(vec3 base, vec3 N, vec3 V, float ao) {
 	}
 	if (g_CoatWeight > 0.0) {
 		float cr = max(g_CoatRoughness, 0.03);
-		float Fc = (0.04 + 0.96 * pow(1.0 - NdotV, 5.0)) * g_CoatWeight;
+		float Fc = (0.04 + 0.96 * pow(clamp(1.0 - NdotV, 0.0, 1.0), 5.0)) * g_CoatWeight;
 		vec3 R = reflect(-V, N);
 		vec3 rr = vec3(cosR * R.x - sinR * R.z, R.y, sinR * R.x + cosR * R.z);
 		vec3 env = (u_UseIBL != 0) ? textureLod(u_PrefilteredMap, rr, cr * MAX_REFLECTION_LOD).rgb * u_IBLIntensity : vec3(0.35);

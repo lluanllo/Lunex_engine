@@ -54,12 +54,12 @@ vec3 lnx_light(vec3 albedo, float metallic, float roughness, float specular, vec
 		vec3 H = normalize(V + Ld);
 		float NdotH = max(dot(N, H), 0.0), dn = NdotH * NdotH * (a2 - 1.0) + 1.0;
 		float vis = 0.5 / max(NdotL * sqrt(NdotV * NdotV * (1.0 - a2) + a2) + NdotV * sqrt(NdotL * NdotL * (1.0 - a2) + a2), 1e-5);
-		vec3 Fs = F0 + (f90 - F0) * pow(1.0 - max(dot(V, H), 0.0), 5.0);
+		vec3 Fs = F0 + (f90 - F0) * pow(1.0 - clamp(dot(V, H), 0.0, 1.0), 5.0);
 		vec3 f = (1.0 - Fs) * (1.0 - metallic) * albedo / PI + Fs * (a2 / (PI * dn * dn) * vis);
 		float s = l.Cone.w > 0.5 ? 1.0 : lnxShadow(P, gFront ? normalize(gNg) : -normalize(gNg), Ld, tmax);
 		Lo += f * l.Color.rgb * l.Color.w * att * NdotL * s;
 	}
-	vec3 Fa = F0 + (max(vec3(1.0 - roughness), F0) * f90 - F0 * f90) * pow(1.0 - NdotV, 5.0);
+	vec3 Fa = F0 + (max(vec3(1.0 - roughness), F0) * f90 - F0 * f90) * pow(clamp(1.0 - NdotV, 0.0, 1.0), 5.0);
 	vec3 amb = envSky(N, max(F.Env.w - 1.0, 0.0)) * albedo * (1.0 - Fa) * (1.0 - metallic) + envSky(reflect(-V, N), roughness * F.Env.w) * Fa;
 	return Lo + amb * F.EnvDist.w * ao;
 }
