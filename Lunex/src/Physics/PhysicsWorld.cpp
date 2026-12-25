@@ -19,14 +19,23 @@ namespace Lunex {
 
     namespace
     {
-        // The layers of both, as Bullet does without a filter, and not two hit boxes: with a crowd they are nearly
-        // all the pairs there are, and neither can push the other
+        bool IsSolidLevel(const btCollisionObject* o)
+        {
+            return o && o->isStaticObject() && o->hasContactResponse() && o->getCollisionShape() && o->getCollisionShape()->isConcave();
+        }
+
+        // The layers of both, as Bullet does without a filter, and not two hit boxes, nor a hit box and the triangles
+        // of the level: with a crowd they are nearly all the pairs there are, and neither can push the other.
+        // (Triggers and convex bodies do meet hit boxes: a script may want to know)
         struct PairFilter : btOverlapFilterCallback
         {
             bool needBroadphaseCollision(btBroadphaseProxy* a, btBroadphaseProxy* b) const override
             {
                 if (!(a->m_collisionFilterGroup & b->m_collisionFilterMask) || !(b->m_collisionFilterGroup & a->m_collisionFilterMask)) return false;
-                return !(BodyOwner::IsHitBox(static_cast<const btCollisionObject*>(a->m_clientObject)) && BodyOwner::IsHitBox(static_cast<const btCollisionObject*>(b->m_clientObject)));
+                const auto* first = static_cast<const btCollisionObject*>(a->m_clientObject);
+                const auto* second = static_cast<const btCollisionObject*>(b->m_clientObject);
+                const bool one = BodyOwner::IsHitBox(first), other = BodyOwner::IsHitBox(second);
+                return !((one && other) || (one && IsSolidLevel(second)) || (other && IsSolidLevel(first)));
             }
         };
     }

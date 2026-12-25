@@ -1,5 +1,6 @@
 #include "stpch.h"
 #include "AnimationAsset.h"
+#include "FileCache.h"
 
 #include "Log/Log.h"
 
@@ -8,7 +9,6 @@
 #include <algorithm>
 #include <fstream>
 #include <sstream>
-#include <mutex>
 
 namespace Lunex {
 
@@ -211,6 +211,8 @@ namespace Lunex {
 		return true;
 	}
 
+	namespace { FileCache<AnimationAsset> s_Cache; }
+
 	bool AnimationAsset::SaveToFile(const std::filesystem::path& path) {
 		std::error_code ec;
 		std::filesystem::create_directories(path.parent_path(), ec);
@@ -220,9 +222,10 @@ namespace Lunex {
 			return false;
 		}
 		fout << ToText();
+		fout.close();   // (its time on disk is the one of now)
 		m_FilePath = path;
 		ClearDirty();
-		Invalidate(path);
+		s_Cache.SavedInPlace(path, this);
 		return true;
 	}
 
@@ -243,44 +246,9 @@ namespace Lunex {
 	}
 
 	// ------------------------------------------------------------------ cache
-	namespace {
-		struct CacheEntry {
-			Ref<AnimationAsset> Asset;
-			std::filesystem::file_time_type Time{};
-		};
-		std::mutex s_CacheMutex;
-		std::unordered_map<std::string, CacheEntry> s_Cache;
-
-		std::string CacheKey(const std::filesystem::path& p) {
-			std::error_code ec;
-			auto c = std::filesystem::weakly_canonical(p, ec);
-			std::string s = (ec ? p : c).lexically_normal().string();
-			std::transform(s.begin(), s.end(), s.begin(), ::tolower);
-			return s;
-		}
-	}
-
 	Ref<AnimationAsset> AnimationAsset::GetOrLoad(const std::filesystem::path& path) {
-		std::error_code ec;
-		auto time = std::filesystem::last_write_time(path, ec);
-		if (ec) return nullptr;
-
-		std::scoped_lock lock(s_CacheMutex);
-		auto& entry = s_Cache[CacheKey(path)];
-		// Keep in-memory edits (dirty) instead of reloading over them
-		if (entry.Asset && (entry.Time == time || entry.Asset->IsDirty())) return entry.Asset;
-		auto loaded = LoadFromFile(path);
-		if (loaded) { entry.Asset = loaded; entry.Time = time; }
-		return entry.Asset;
-	}
-
-	void AnimationAsset::Invalidate(const std::filesystem::path& path) {
-		std::scoped_lock lock(s_CacheMutex);
-		auto it = s_Cache.find(CacheKey(path));
-		if (it != s_Cache.end()) {
-			std::error_code ec;
-			it->second.Time = std::filesystem::last_write_time(path, ec);
-		}
+		return s_Cache.Get(path, [](const std::filesystem::path& p) { return LoadFromFile(p); },
+			[](const AnimationAsset& a) { return a.IsDirty(); });
 	}
 
 } // namespace Lunex
