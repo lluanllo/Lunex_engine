@@ -1,5 +1,6 @@
 #include "stpch.h"
 #include "ScriptBindings.h"
+#include "ScriptWarnings.h"
 #include "Scene/Components.h"
 
 #include <cstring>
@@ -13,6 +14,9 @@ namespace Lunex::ScriptBindings {
 			Entity e = EntityOf(handle);
 			return e && e.HasComponent<ShapeKeysComponent>() ? &e.GetComponent<ShapeKeysComponent>() : nullptr;
 		}
+		ShapeKeysComponent* ShapesFor(void* handle, const char* function) {
+			return ComponentFor<ShapeKeysComponent>(handle, function, "has no Shape Keys component");
+		}
 	}
 
 	void BindShapeKeyService() {
@@ -20,8 +24,11 @@ namespace Lunex::ScriptBindings {
 		t.Size = sizeof(ShapeKeyService);
 		t.Has = [](void* e) { return ShapesOf(e) != nullptr; };
 		t.Set = [](void* e, const char* key, float value) {
-			ShapeKeysComponent* s = ShapesOf(e);
-			return s && key && s->SetValue(key, value);
+			ShapeKeysComponent* s = ShapesFor(e, "shapes.Set");
+			if (!s || !key) return false;
+			if (s->SetValue(key, value)) return true;
+			Warn("shapes.Set", e, "has no shape key", key);
+			return false;
 		};
 		t.Get = [](void* e, const char* key) {
 			ShapeKeysComponent* s = ShapesOf(e);
@@ -38,9 +45,10 @@ namespace Lunex::ScriptBindings {
 			return n;
 		};
 		t.SetMute = [](void* e, const char* key, bool mute) {
-			if (ShapeKeysComponent* s = ShapesOf(e); s && key) {
+			if (ShapeKeysComponent* s = ShapesFor(e, "shapes.SetMute"); s && key) {
 				const int i = s->Find(key);
 				if (i >= 0) s->Keys[static_cast<size_t>(i)].Mute = mute;
+				else Warn("shapes.SetMute", e, "has no shape key", key);
 			}
 		};
 		RegisterService("Lunex.ShapeKeys", &t);

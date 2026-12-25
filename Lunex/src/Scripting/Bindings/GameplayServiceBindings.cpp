@@ -1,5 +1,6 @@
 #include "stpch.h"
 #include "ScriptBindings.h"
+#include "ScriptWarnings.h"
 
 #include "Gameplay/DebugDraw.h"
 #include "Gameplay/GameEvents.h"
@@ -73,9 +74,8 @@ namespace Lunex::ScriptBindings {
 			return true;
 		}
 
-		InteractableComponent* Interactable(void* entity) {
-			Entity e = EntityOf(entity);
-			return e && e.HasComponent<InteractableComponent>() ? &e.GetComponent<InteractableComponent>() : nullptr;
+		InteractableComponent* InteractableFor(void* entity, const char* function) {
+			return ComponentFor<InteractableComponent>(entity, function, "has no Interactable component");
 		}
 
 		void Draw(int shape, const float* a, const float* b, const float* rotation, const float* color, float seconds) {
@@ -97,10 +97,21 @@ namespace Lunex::ScriptBindings {
 		t.Size = sizeof(GameplayService);
 		t.Query = Query;
 		t.GetLayer = [](void* e, char* out, int size) { Entity entity = EntityOf(e); return CopyText(entity ? PhysicsLayers::Name(PhysicsLayers::Of(entity)) : std::string(), out, size); };
-		t.SetLayer = [](void* e, const char* layer) { return PhysicsLayers::Set(EntityOf(e), PhysicsLayers::Find(Safe(layer))); };
+		t.SetLayer = [](void* e, const char* layer) {
+			if (PhysicsLayers::Set(EntityOf(e), PhysicsLayers::Find(Safe(layer)))) return true;
+			if (EntityFor(e, "physics.SetLayer")) {
+				if (PhysicsLayers::Find(Safe(layer)) < 0) Warn("physics.SetLayer", e, "cannot go to a collision layer that does not exist:", Safe(layer));
+				else Warn("physics.SetLayer", e, "has no Rigidbody 3D or Character Controller to give a layer to");
+			}
+			return false;
+		};
 
 		t.HasTag = [](void* e, const char* tag) { return GameplayTags::Has(EntityOf(e), Safe(tag)); };
-		t.AddTag = [](void* e, const char* tag) { return GameplayTags::Add(EntityOf(e), Safe(tag)); };
+		t.AddTag = [](void* e, const char* tag) {
+			if (GameplayTags::Add(EntityOf(e), Safe(tag))) return true;
+			EntityFor(e, "tags.Add");   // (false too when it had the tag already)
+			return false;
+		};
 		t.RemoveTag = [](void* e, const char* tag) { return GameplayTags::Remove(EntityOf(e), Safe(tag)); };
 		t.FindTagged = [](const char* tag, void** out, int max) {
 			if (!CurrentScene()) return 0;
@@ -114,7 +125,7 @@ namespace Lunex::ScriptBindings {
 
 		t.NextEvent = NextEvent;
 		t.SendEvent = [](void* target, const char* name, float value, const char* text, void* sender) {
-			if (Entity e = EntityOf(target)) GameEvents::Send(*CurrentScene(), e, MessageOf(name, value, text, sender));
+			if (Entity e = EntityFor(target, "SendEvent")) GameEvents::Send(*CurrentScene(), e, MessageOf(name, value, text, sender));
 		};
 		t.Broadcast = [](const char* name, float value, const char* text, void* sender) { if (CurrentScene()) GameEvents::Broadcast(*CurrentScene(), MessageOf(name, value, text, sender)); };
 
@@ -124,9 +135,13 @@ namespace Lunex::ScriptBindings {
 			const uint64_t id = e.GetComponent<InteractorComponent>().Focused;
 			return id ? HandleOr(CurrentScene()->GetEntityByUUID(UUID(id))) : nullptr;
 		};
-		t.Interact = [](void* who, void* target) { return CurrentScene() && Interaction::Use(*CurrentScene(), EntityOf(who), EntityOf(target)); };
-		t.SetInteractable = [](void* e, bool enabled) { if (auto* c = Interactable(e)) c->Enabled = enabled; };
-		t.SetPrompt = [](void* e, const char* prompt) { if (auto* c = Interactable(e); c && prompt) c->Prompt = prompt; };
+		t.Interact = [](void* who, void* target) {
+			if (CurrentScene() && Interaction::Use(*CurrentScene(), EntityOf(who), EntityOf(target))) return true;
+			InteractableFor(target, "interaction.Use");
+			return false;
+		};
+		t.SetInteractable = [](void* e, bool enabled) { if (auto* c = InteractableFor(e, "interaction.SetEnabled")) c->Enabled = enabled; };
+		t.SetPrompt = [](void* e, const char* prompt) { if (auto* c = InteractableFor(e, "interaction.SetPrompt"); c && prompt) c->Prompt = prompt; };
 
 		t.Draw = Draw;
 		t.Label = [](const float* at, const char* text, const float* color, float seconds) { if (at && text && color) DebugDraw::Text(V3(at), text, V3(color), seconds); };

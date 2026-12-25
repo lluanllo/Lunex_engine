@@ -1,5 +1,6 @@
 #include "stpch.h"
 #include "ScriptBindings.h"
+#include "ScriptWarnings.h"
 #include "Physics/PhysicsCore.h"
 #include "Physics/PhysicsWorld.h"
 #include "Physics/BodyOwner.h"
@@ -19,7 +20,7 @@ namespace Lunex::ScriptBindings {
 			return CopyText(ent && ent.HasComponent<TagComponent>() ? ent.GetComponent<TagComponent>().Tag : std::string(), out, size);
 		};
 		t.SetName = [](void* e, const char* name) {
-			Entity ent = EntityOf(e);
+			Entity ent = EntityFor(e, "scene.SetName");
 			if (ent && name && ent.HasComponent<TagComponent>()) ent.GetComponent<TagComponent>().Tag = name;
 		};
 		t.GetID = [](void* e) -> uint64_t { Entity ent = EntityOf(e); return ent ? static_cast<uint64_t>(ent.GetUUID()) : 0; };
@@ -36,10 +37,11 @@ namespace Lunex::ScriptBindings {
 			return parent ? HandleOf(parent) : nullptr;
 		};
 		t.SetParent = [](void* e, void* parent) {
-			Entity ent = EntityOf(e);
+			Entity ent = EntityFor(e, "scene.SetParent");
 			if (!ent) return;
 			Entity p = EntityOf(parent);
-			if (p == ent) return;
+			if (parent && !p) Warn("scene.SetParent", e, "was given a parent that was destroyed and is left without one");
+			if (p == ent) { Warn("scene.SetParent", e, "cannot be its own parent"); return; }
 			if (p) CurrentScene()->SetParent(ent, p);
 			else CurrentScene()->RemoveParent(ent);
 		};
@@ -56,7 +58,7 @@ namespace Lunex::ScriptBindings {
 			return child ? HandleOf(child) : nullptr;
 		};
 		t.Duplicate = [](void* e) -> void* {
-			Entity ent = EntityOf(e);
+			Entity ent = EntityFor(e, "scene.Duplicate");
 			if (!ent) return nullptr;
 			Entity copy = CurrentScene()->DuplicateEntity(ent);
 			return copy ? HandleOf(copy) : nullptr;
@@ -89,7 +91,7 @@ namespace Lunex::ScriptBindings {
 			return true;
 		};
 		t.SetVisible = [](void* e, bool visible) {
-			Entity ent = EntityOf(e);
+			Entity ent = EntityFor(e, "scene.SetVisible");
 			if (!ent) return;
 			if (visible) { if (ent.HasComponent<HiddenComponent>()) ent.RemoveComponent<HiddenComponent>(); }
 			else if (!ent.HasComponent<HiddenComponent>()) ent.AddComponent<HiddenComponent>();
@@ -99,6 +101,7 @@ namespace Lunex::ScriptBindings {
 			if (!CurrentScene()) return nullptr;
 			Entity ent = CurrentScene()->CreateEntity(name ? name : "");
 			if (Entity p = EntityOf(parent)) CurrentScene()->SetParent(ent, p);
+			else if (parent) Warn("scene.Create", HandleOf(ent), "was given a parent that was destroyed and has none");
 			return HandleOf(ent);
 		};
 		t.Destroy = [](void* e) { if (Entity ent = EntityOf(e)) Blueprint::Detail::PendingDestroy().push_back(static_cast<uint64_t>(ent.GetUUID())); };

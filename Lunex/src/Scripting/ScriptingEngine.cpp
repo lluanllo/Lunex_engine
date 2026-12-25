@@ -1,6 +1,7 @@
 #include "stpch.h"
 #include "ScriptingEngine.h"
 #include "Bindings/ScriptBindings.h"
+#include "Bindings/ScriptWarnings.h"
 #include "Runtime/PlayChanges.h"
 #include "Scene/Systems/UISystem.h"
 #include "Scene/Systems/AudioSystem.h"
@@ -106,6 +107,7 @@ namespace Lunex {
 	void ScriptingEngine::OnScriptsStart(entt::registry& registry) {
 		// Script callbacks resolve entities through ScriptBindings::State().CurrentScene: bind it to *this* engine's scene
 		ScriptBindings::State().CurrentScene = m_CurrentScene;
+		ScriptBindings::ResetWarnings();
 		m_CompiledDLLs.clear();
 		m_Pending.clear();
 		m_Running = true;

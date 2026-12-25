@@ -1,5 +1,6 @@
 #include "stpch.h"
 #include "ScriptBindings.h"
+#include "ScriptWarnings.h"
 
 // Position, rotation and scale (TransformComponent)
 
@@ -19,7 +20,7 @@ namespace Lunex::ScriptBindings {
 		};
 
 		context.SetEntityPosition = [](void* entity, const Vec3* position) {
-			Entity ent = EntityOf(entity);
+			Entity ent = EntityFor(entity, "transform.SetPosition");
 			if (!ent || !position) return;
 			if (ent.HasComponent<TransformComponent>()) {
 				auto& transform = ent.GetComponent<TransformComponent>();
@@ -41,7 +42,7 @@ namespace Lunex::ScriptBindings {
 		};
 
 		context.SetEntityRotation = [](void* entity, const Vec3* rotation) {
-			Entity ent = EntityOf(entity);
+			Entity ent = EntityFor(entity, "transform.SetRotation");
 			if (!ent || !rotation) return;
 			if (ent.HasComponent<TransformComponent>()) {
 				auto& transform = ent.GetComponent<TransformComponent>();
@@ -63,7 +64,7 @@ namespace Lunex::ScriptBindings {
 		};
 
 		context.SetEntityScale = [](void* entity, const Vec3* scale) {
-			Entity ent = EntityOf(entity);
+			Entity ent = EntityFor(entity, "transform.SetScale");
 			if (!ent || !scale) return;
 			if (ent.HasComponent<TransformComponent>()) {
 				auto& transform = ent.GetComponent<TransformComponent>();

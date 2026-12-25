@@ -1,5 +1,6 @@
 #include "stpch.h"
 #include "ScriptBindings.h"
+#include "ScriptWarnings.h"
 
 // Per-entity material overrides (the asset is untouched)
 
@@ -18,8 +19,14 @@ namespace Lunex::ScriptBindings {
 			return mc.Instance.get();
 		};
 
+		static auto materialFor = [](void* entity, const char* function) -> MaterialInstance* {
+			MaterialInstance* m = materialOf(entity);
+			if (!m) Warn(function, entity, "has no material (a Material component)");
+			return m;
+		};
+
 		context.SetMaterialColor = [](void* entity, const float* rgba) {
-			if (auto* m = materialOf(entity); m && rgba) m->SetAlbedo(glm::vec4(rgba[0], rgba[1], rgba[2], rgba[3]), true);
+			if (auto* m = materialFor(entity, "material.SetColor"); m && rgba) m->SetAlbedo(glm::vec4(rgba[0], rgba[1], rgba[2], rgba[3]), true);
 		};
 		context.GetMaterialColor = [](void* entity, float* out) {
 			if (auto* m = materialOf(entity); m && out) {
@@ -28,7 +35,7 @@ namespace Lunex::ScriptBindings {
 			}
 		};
 		context.SetMaterialFloat = [](void* entity, const char* property, float value) {
-			auto* m = materialOf(entity);
+			auto* m = materialFor(entity, "material.SetFloat");
 			if (!m || !property) return;
 			const std::string p = property;
 			if (p == "Metallic") m->SetMetallic(value, true);
@@ -51,16 +58,16 @@ namespace Lunex::ScriptBindings {
 			return m->GetGraphParameter(p, v) ? v.x : 0.0f;
 		};
 		context.SetMaterialEmission = [](void* entity, const float* rgb, float intensity) {
-			if (auto* m = materialOf(entity); m && rgb) {
+			if (auto* m = materialFor(entity, "material.SetEmission"); m && rgb) {
 				m->SetEmissionColor(glm::vec3(rgb[0], rgb[1], rgb[2]), true);
 				m->SetEmissionIntensity(intensity, true);
 			}
 		};
 		context.SetMaterialParameter = [](void* entity, const char* name, const float* rgba) {
-			if (auto* m = materialOf(entity); m && name && rgba) m->SetGraphParameter(name, glm::vec4(rgba[0], rgba[1], rgba[2], rgba[3]));
+			if (auto* m = materialFor(entity, "material.SetParameter"); m && name && rgba) m->SetGraphParameter(name, glm::vec4(rgba[0], rgba[1], rgba[2], rgba[3]));
 		};
 		context.ResetMaterial = [](void* entity) {
-			if (auto* m = materialOf(entity)) m->ResetOverrides();
+			if (auto* m = materialFor(entity, "material.Reset")) m->ResetOverrides();
 		};
 
 	}

@@ -1,5 +1,6 @@
 #include "stpch.h"
 #include "ScriptBindings.h"
+#include "ScriptWarnings.h"
 
 #include "Core/FrameProfiler.h"
 #include "Scene/SaveGame.h"
@@ -47,7 +48,7 @@ namespace Lunex::ScriptBindings {
 			std::error_code error;
 			std::filesystem::create_directories(file.parent_path(), error);
 			std::ofstream out(file);
-			if (!out) return false;
+			if (!out) { WarnCall("profiler.Write", "could not write", path); return false; }
 			out << "section,depth,cpu_ms,gpu_ms\n";
 			for (const auto& s : FrameProfiler::GetSections()) out << '"' << s.Name << "\"," << s.Depth << ',' << s.CpuMs << ',' << s.GpuMs << '\n';
 			return static_cast<bool>(out);
