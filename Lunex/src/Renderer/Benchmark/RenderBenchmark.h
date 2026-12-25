@@ -24,7 +24,8 @@
  *       Post: { EnableSSR: false, ... }      (fields of PostProcessConfig, over the project's)
  *       Frames: 120                          measured frames
  *       Warmup: 30                           frames before measuring (the scene already moves)
- *       Capture: [60, 119]                   image of these frames
+ *       Capture: [60, 119]                   image of these frames (PathTracer: what it traced, without the sprites
+ *                                            and billboard particles that are drawn over it afterwards)
  *       Reference: [60]                      image of these frames converged (the time stops there)
  *       ReferenceSamples: 2048
  */

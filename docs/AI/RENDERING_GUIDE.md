@@ -87,7 +87,15 @@ Same function; `WantsPathTracing` requires a viewport or camera preview view (ID
 
 The depth that the 2D batches are tested against is written by `finishPixel` (`pathtracer/lib/path.glsl`): the first surface at the pixel center, without the surfaces with alpha that the path went through (they are nearer than the distance in the guide image). So a body whose material is transparent to camera rays does not hide the particles behind it. The entity written for picking is still the first surface of any kind. That depth has the traced resolution: with a low `DlssQuality` the edge of a particle behind an object shows steps.
 
-The world volume is lit by `mediumLight` (`pathtracer/lib/medium.glsl`): one light, chosen by what it gives at that point among 16 candidates; lights with shadows off light the air through whatever surrounds them, as they do surfaces.
+The world volume is lit by `mediumLight` (`pathtracer/lib/medium.glsl`): one light, chosen by what it gives at that point among those near it (below); lights with shadows off light the air through whatever surrounds them, as they do surfaces.
+
+**Punctual lights** (directional, point, spot; box lights are emissive meshes, in the light tree). With 16 lights or fewer every estimate looks at all of them. With more, `LightLists` (`PathTracer/Lights/LightLists.h`, called by `Stages::BuildLights`) lists the ones that can reach each part of the scene, and `lightsNear` / `nearLight` (`pathtracer/lib/light_lists.glsl`, binding 29) give those of a point:
+
+- The box that the lights reach is cut in 4 x 4 x 4 cells, again and again where more than 12 local lights overlap (cells of 1 m at least, 512 KB at most). It does not follow the camera: bounces and air use the same lists, and past the box only the directional lights count. It is made again only when a light moves, turns on or off, or its power passes a power of two.
+- Directional lights are in every list, first. A list of more than 16 (`LIGHTS_LOOKED`) gives its first 12, the strongest in that cell, and 4 of the others, that stand for all of them (`share`): noise, not bias.
+- The diffuse light of the visible surfaces is computed without shadows (`gUnshadowed`), and `rt/direct.rgen` multiplies it by the share of it that arrives. **Both must look at the same lights**: they take them with the number of the pixel in the frame (`gSetU`), not with the one of the sample. In a scene with lists, the lights with shadows off count in full and take none of its rays (4 at most). The product is exact only when the surface reflects each light in proportion to its cosine, which is what `direct.rgen` weighs them by: a coat, grazing light or a translucent surface lit from behind leave a small bias, with few lights as with many.
+
+The raster's clusters (`LightClusters`) cover the view alone, so they cannot serve bounces. `ShaderToRGB` materials (`material/shader_to_rgb.glsl`) still go through every light of the scene.
 
 **Split passes or general path.** `Stages::PlanFrame` decides it every frame (`FramePlan::Split`, `Air`). The split passes (`wavefront/*.comp`, `rt/split_path.rgen`, ...) are the fast ones; `rt/path.rgen` (`lib/trace_path.glsl` with everything in it) costs several times more.
 

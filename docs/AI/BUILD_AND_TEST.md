@@ -86,7 +86,7 @@ bin\Release-windows-x86_64\Lunex-Tests\Lunex-Tests.exe [filter...] [--list]
 
 Add a suite: a new file in `Lunex-Tests/src/suites` with a function `int Run()` and a static `LunexTests::Registrar` (`Lunex-Tests/src/Suite.h`), plus the engine files it tests in the `Lunex-Tests` project of `premake5.lua`. The project does not link the engine: `Lunex-Tests/stub` stands in for `stpch.h`, `Core/Core.h` and `Log/Log.h`, so only code without a GPU, a window or a scene can be tested this way.
 
-**Not covered by any automated suite:** rendering, the ECS and scene serialization, physics beyond the offset of box colliders (joints, characters, ragdolls, queries), the asset pipeline, blueprints and the editor.
+**Not covered by any automated suite:** rendering (but the light lists of the path tracer, `LightLists`), the ECS and scene serialization, physics beyond the offset of box colliders (joints, characters, ragdolls, queries), the asset pipeline, blueprints and the editor.
 
 ### Smoke project
 

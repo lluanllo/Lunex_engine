@@ -141,6 +141,14 @@ namespace Lunex::PathTrace::Stages {
 		copy(slot.LightTree.Handle, slot.GpuLightTree, lightTree.size() * sizeof(GPULightNode));
 		copy(slot.Pairs.Handle, slot.GpuPairs, pairs.size() * sizeof(GPUCausticPair));
 		copy(in.Lights, slot.GpuLights, in.LightsSize);
+		// (they stay while no light moves)
+		if (const LightLists& lists = fc.State.Lights; slot.LightListsVersion != lists.GetVersion()) {
+			const VkDeviceSize size = lists.GetData().size() * sizeof(uint32_t);
+			EnsureHost(slot.LightLists, size, VK_BUFFER_USAGE_TRANSFER_SRC_BIT);
+			std::memcpy(slot.LightLists.Memory.Mapped, lists.GetData().data(), size);
+			copy(slot.LightLists.Handle, slot.GpuLightLists, size);
+			slot.LightListsVersion = lists.GetVersion();
+		}
 		copy(in.Materials, slot.GpuMaterials, in.MaterialsSize);
 		copy(in.GraphParams, slot.GpuParams, in.GraphParamsSize);
 		// Local volumes: their list, then the majorants of this frame's bake into its header
@@ -172,7 +180,7 @@ namespace Lunex::PathTrace::Stages {
 		// Unused bindings point at the photons (never read then)
 		const VkBuffer photons = r.Caustics.GetPhotons().Handle;
 		const VkBuffer probePoints = fc.ProbePoints ? fc.ProbePoints : photons, probeRays = fc.ProbeRays ? fc.ProbeRays : photons;
-		VkDescriptorBufferInfo bufs[24] = {
+		VkDescriptorBufferInfo bufs[25] = {
 			{ slot.GpuFrame.Handle, 0, VK_WHOLE_SIZE }, { slot.GpuLights.Handle, 0, VK_WHOLE_SIZE }, { slot.GpuInstances.Handle, 0, VK_WHOLE_SIZE },
 			{ slot.GpuMaterials.Handle, 0, VK_WHOLE_SIZE }, { slot.GpuEmissive.Handle, 0, VK_WHOLE_SIZE }, { r.Environment.GetBuffer().Handle, 0, VK_WHOLE_SIZE }, { slot.Counters.Handle, 0, VK_WHOLE_SIZE },
 			{ r.Cache.GetKeys().Handle, 0, VK_WHOLE_SIZE }, { r.Cache.GetAccumulated().Handle, 0, VK_WHOLE_SIZE }, { r.Cache.GetData().Handle, 0, VK_WHOLE_SIZE },
@@ -180,8 +188,8 @@ namespace Lunex::PathTrace::Stages {
 			{ v.Reservoirs.Handle ? v.Reservoirs.Handle : photons, 0, VK_WHOLE_SIZE },
 			{ r.Paths.GetRecords().Handle, 0, VK_WHOLE_SIZE }, { r.Paths.GetQueue().Handle, 0, VK_WHOLE_SIZE }, { r.Paths.GetVisible().Handle, 0, VK_WHOLE_SIZE }, { slot.GpuLightTree.Handle, 0, VK_WHOLE_SIZE },
 			{ baking.Data.Handle ? baking.Data.Handle : photons, 0, VK_WHOLE_SIZE }, { baking.Params.Handle ? baking.Params.Handle : photons, 0, VK_WHOLE_SIZE },
-			{ probePoints, 0, VK_WHOLE_SIZE }, { probeRays, 0, VK_WHOLE_SIZE }, { slot.GpuVolumes.Handle, 0, VK_WHOLE_SIZE } };
-		const uint32_t bindings[24] = { 1, 2, 3, 4, 5, 7, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 23, 24, 21, 22, 25, 26, 27 };
+			{ probePoints, 0, VK_WHOLE_SIZE }, { probeRays, 0, VK_WHOLE_SIZE }, { slot.GpuVolumes.Handle, 0, VK_WHOLE_SIZE }, { slot.GpuLightLists.Handle, 0, VK_WHOLE_SIZE } };
+		const uint32_t bindings[25] = { 1, 2, 3, 4, 5, 7, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 23, 24, 21, 22, 25, 26, 27, 29 };
 		// Buffers of passes this tracer never ran (probes of a raster view: no split paths, cache or photons yet)
 		for (VkDescriptorBufferInfo& b : bufs) if (!b.buffer) b.buffer = slot.GpuFrame.Handle;
 		VulkanTexture2D* envTex = fc.In.Environment ? fc.In.Environment : r.Textures.GetBlack();
@@ -198,7 +206,7 @@ namespace Lunex::PathTrace::Stages {
 		VkWriteDescriptorSet writes[32];
 		uint32_t n = 0;
 		writes[n++] = { VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, &as, slot.Set, 0, 0, 1, VK_DESCRIPTOR_TYPE_ACCELERATION_STRUCTURE_KHR, nullptr, nullptr, nullptr };
-		for (int i = 0; i < 24; i++) writes[n++] = { VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, nullptr, slot.Set, bindings[i], 0, 1, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, nullptr, &bufs[i], nullptr };
+		for (int i = 0; i < 25; i++) writes[n++] = { VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, nullptr, slot.Set, bindings[i], 0, 1, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, nullptr, &bufs[i], nullptr };
 		writes[n++] = { VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, nullptr, slot.Set, 6, 0, 1, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, &envInfo, nullptr, nullptr };
 		writes[n++] = { VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, nullptr, slot.Set, 8, 0, kImageSlots, VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, storage, nullptr, nullptr };
 		writes[n++] = { VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, nullptr, slot.Set, 9, 0, kImageSlots, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, sampled, nullptr, nullptr };
