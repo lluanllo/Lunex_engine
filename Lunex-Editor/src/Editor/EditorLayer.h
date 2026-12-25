@@ -15,6 +15,7 @@
 #include "Scene/Camera/EditorCamera.h"
 
 #include "Editor/Scene/SceneSession.h"
+#include "Editor/Scene/UnsavedWork.h"
 #include "Editor/Project/ProjectController.h"
 #include "Editor/Project/ProjectAutosave.h"
 #include "Editor/Project/ProjectThumbnailCapture.h"
@@ -105,6 +106,7 @@ namespace Lunex {
 		bool OnKeyPressed(KeyPressedEvent& e);
 		bool OnKeyReleased(KeyReleasedEvent& e);
 		bool OnMouseButtonPressed(MouseButtonPressedEvent& e);
+		bool OnWindowClose(WindowCloseEvent& e);
 
 		// ---- Reactions ----
 		// The scene the panels, the selection and the entity operations work on (clears the selection)
@@ -115,9 +117,12 @@ namespace Lunex {
 		void FocusSelectedEntity();
 		void CaptureProjectThumbnail();
 		void ShowProjectName();
+		void ShowSceneName();           // in the menu bar, with * when it has unsaved changes
+		void SwitchGraphicsAPI(bool vulkan);
 
 		// ---- Scene, project, selection ----
 		SceneSession m_Scenes;
+		UnsavedWork m_Unsaved{ m_Scenes };
 		ProjectController m_Projects{ m_Scenes };
 		ProjectAutosave m_ProjectAutosave;
 		EntitySelection m_Selection;

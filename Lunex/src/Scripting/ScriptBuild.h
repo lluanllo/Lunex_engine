@@ -12,6 +12,8 @@
  * - Thread-safe per script; keeps a status (compiling / ok / errors) for the UI
  */
 
+#include "ScriptDependencies.h"
+
 #include <filesystem>
 #include <string>
 #include <vector>

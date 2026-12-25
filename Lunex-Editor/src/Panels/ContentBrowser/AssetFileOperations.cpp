@@ -2,8 +2,10 @@
 #include "AssetFileOperations.h"
 #include "AssetFileTypes.h"
 #include "AssetTemplates.h"
+#include "RecycleBin.h"
 #include "ContentBrowserPayload.h"
 
+#include "Assets/Core/AssetIdentity.h"
 #include "Assets/Materials/MaterialRegistry.h"
 #include "Assets/Mesh/MeshAsset.h"
 #include "Audio/AudioAsset.h"
@@ -12,6 +14,8 @@
 #include "Geometry/Asset/GeometryNodesAsset.h"
 #include "Project/ProjectManager.h"
 #include "Core/UUID.h"
+#include "Editor/Scene/SceneSession.h"
+#include "Scene/SceneSerializer.h"
 
 #include <algorithm>
 #include <fstream>
@@ -43,9 +47,11 @@ namespace Lunex::AssetFiles {
 			}
 		}
 
+		// A copy is another asset: those that store an ID get a new one
 		void CopyItem(const fs::path& from, const fs::path& to) {
 			if (fs::is_directory(from)) fs::copy(from, to, fs::copy_options::recursive);
 			else fs::copy_file(from, to);
+			GiveNewAssetIDs(to);
 		}
 	}
 
@@ -76,7 +82,7 @@ namespace Lunex::AssetFiles {
 
 	fs::path CreateScene(const fs::path& folder) {
 		const fs::path path = UniquePath(folder, "NewScene", ".lunex");
-		if (!WriteText(path, AssetTemplates::Scene(path.stem().string()))) return {};
+		if (!SceneSerializer(SceneSession::MakeStarter()).Serialize(path.string())) return {};
 		LNX_LOG_INFO("Created new scene: {0}", path.string());
 		return path;
 	}
@@ -145,17 +151,14 @@ namespace Lunex::AssetFiles {
 	// ------------------------------------------------------------------------
 
 	bool Delete(const fs::path& path) {
-		try {
-			if (fs::is_directory(path)) fs::remove_all(path);
-			else fs::remove(path);
-			LNX_LOG_INFO("Deleted {0}", path.string());
-			ProjectManager::RefreshAssetDatabase();
-			return true;
-		}
-		catch (const std::exception& e) {
-			LNX_LOG_ERROR("Failed to delete {0}: {1}", path.string(), e.what());
+		std::string error;
+		if (!RecycleBin::Move(path, error)) {
+			LNX_LOG_ERROR("Not deleted: {0}: {1}", path.string(), error);
 			return false;
 		}
+		LNX_LOG_INFO("Moved to the recycle bin: {0}", path.string());
+		ProjectManager::RefreshAssetDatabase();
+		return true;
 	}
 
 	fs::path Rename(const fs::path& path, const std::string& newName) {

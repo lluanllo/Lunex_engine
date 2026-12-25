@@ -8,6 +8,7 @@
 #include "Scene/Components.h"
 #include "Project/Project.h"
 #include "Scene/Scene.h"
+#include "Scene/SceneSerializer.h"
 #include "Log/Log.h"
 
 #include <glm/gtc/quaternion.hpp>
@@ -69,6 +70,77 @@ namespace Lunex {
 
 	std::vector<Entity> EntityOperations::DuplicateSelection() { return CopySelection(false); }
 	std::vector<Entity> EntityOperations::InstanceSelection() { return CopySelection(true); }
+
+	// ============================================================================
+	// CLIPBOARD
+	// ============================================================================
+
+	void EntityOperations::CopyToClipboard() {
+		if (!m_Scene || m_Selection.IsEmpty()) return;
+		m_Clipboard.clear();
+		auto add = [this](auto& self, Entity entity, int parent) -> void {
+			ClipboardEntity copy;
+			copy.ID = static_cast<uint64_t>(entity.GetUUID());
+			copy.Parent = parent;
+			if (parent < 0)
+				if (Entity above = m_Scene->GetParent(entity)) copy.OriginalParent = static_cast<uint64_t>(above.GetUUID());
+			copy.World = m_Scene->GetWorldTransform(entity);
+			copy.Name = entity.GetName();
+			copy.Text = SceneSerializer::EntityToText(entity);
+			const int index = static_cast<int>(m_Clipboard.size());
+			m_Clipboard.push_back(std::move(copy));
+			for (Entity child : m_Scene->GetChildren(entity)) self(self, child, index);
+		};
+		for (Entity root : m_Selection.GetTopLevel()) add(add, root, -1);
+		LNX_LOG_INFO("Copied {0} entity(ies)", m_Clipboard.size());
+	}
+
+	void EntityOperations::CutToClipboard() {
+		if (!m_Scene || m_Selection.IsEmpty()) return;
+		CopyToClipboard();
+		DeleteSelectionWithChildren();
+	}
+
+	std::vector<Entity> EntityOperations::Paste() {
+		if (!m_Scene || m_Clipboard.empty()) return {};
+		const std::vector<ClipboardEntity> pasted = WithNewIDs(m_Clipboard, [] { return static_cast<uint64_t>(UUID()); });
+		std::vector<Entity> created(pasted.size()), roots;
+		for (size_t i = 0; i < pasted.size(); i++) {
+			const ClipboardEntity& source = pasted[i];
+			// Roots are renamed like duplicates are; asked before the entity is in the scene
+			const std::string name = source.Parent < 0 ? UniqueName(source.Name) : source.Name;
+			Entity entity = SceneSerializer::DeserializeEntity(m_Scene, source.Text);
+			if (!entity) continue;
+			created[i] = entity;
+			entity.GetComponent<TagComponent>().Tag = name;
+			// The hierarchy of the copy, not the one written in the text
+			if (entity.HasComponent<RelationshipComponent>()) entity.GetComponent<RelationshipComponent>() = RelationshipComponent{};
+		}
+		for (size_t i = 0; i < pasted.size(); i++) {
+			const ClipboardEntity& source = pasted[i];
+			Entity entity = created[i];
+			if (!entity) continue;
+			if (source.Parent >= 0 && created[source.Parent]) {
+				// Written directly: the local transforms of the text are already right
+				Entity parent = created[source.Parent];
+				if (!entity.HasComponent<RelationshipComponent>()) entity.AddComponent<RelationshipComponent>();
+				if (!parent.HasComponent<RelationshipComponent>()) parent.AddComponent<RelationshipComponent>();
+				entity.GetComponent<RelationshipComponent>().SetParent(parent.GetUUID());
+				parent.GetComponent<RelationshipComponent>().AddChild(entity.GetUUID());
+				continue;
+			}
+			roots.push_back(entity);
+		}
+		// Once the trees are built: roots go to their place in the world, their children with them
+		for (size_t i = 0; i < pasted.size(); i++) {
+			const ClipboardEntity& source = pasted[i];
+			if (source.Parent >= 0 || !created[i] || !source.OriginalParent) continue;
+			m_Scene->SetWorldTransform(created[i], source.World);
+			if (Entity parent = m_Scene->GetEntityByUUID(UUID(source.OriginalParent))) m_Scene->SetParent(created[i], parent);
+		}
+		m_Selection.Set(roots);
+		return roots;
+	}
 
 	// ============================================================================
 	// REMOVAL

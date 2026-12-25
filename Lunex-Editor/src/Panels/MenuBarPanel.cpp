@@ -224,9 +224,9 @@ namespace Lunex {
 			if (MenuItem("Redo", "Ctrl+Y", false, CanRedo && CanRedo()) && OnRedo) OnRedo();
 			if (MenuItem("History") && OnOpenHistory) OnOpenHistory();
 			Separator();
-			MenuItem("Cut", "Ctrl+X", false, false);
-			MenuItem("Copy", "Ctrl+C", false, false);
-			MenuItem("Paste", "Ctrl+V", false, false);
+			if (MenuItem("Cut", "Ctrl+X", false, CanCopy && CanCopy()) && OnCut) OnCut();
+			if (MenuItem("Copy", "Ctrl+C", false, CanCopy && CanCopy()) && OnCopy) OnCopy();
+			if (MenuItem("Paste", "Ctrl+V", false, CanPaste && CanPaste()) && OnPaste) OnPaste();
 			EndMenu();
 		}
 	}
@@ -243,7 +243,8 @@ namespace Lunex {
 			MenuItem("Properties", nullptr, false, false);
 			MenuItem("Content Browser", nullptr, false, false);
 			MenuItem("Console", nullptr, false, false);
-			MenuItem("Stats", nullptr, false, false);
+			if (MenuItem("Stats", "F1", IsStatsOpen && IsStatsOpen()) && OnToggleStats) OnToggleStats();
+			if (MenuItem("Timeline", nullptr, IsTimelineOpen && IsTimelineOpen()) && OnToggleTimeline) OnToggleTimeline();
 			Separator();
 			if (MenuItem("UI Editor") && OnOpenUIEditor) OnOpenUIEditor();
 			if (MenuItem("Sequencer (cinematics)") && OnOpenSequencer) OnOpenSequencer();

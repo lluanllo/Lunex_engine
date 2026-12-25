@@ -45,23 +45,25 @@ namespace Lunex::EditorActions {
 
 		bool IsActive(const std::string& scope) { return InputManager::Get().IsScopeActive(scope); }
 
-		// Delete acts on the place that has the focus, else on whichever has a selection
+		// Keys that act on the selected entities: not from the settings or an asset editor, where the scene is out of mind
+		bool InScene() { return IsActive(ShortcutScope::Viewport) || IsActive(ShortcutScope::Hierarchy); }
+
+		// Delete acts on the place that has the focus
 		void DeleteSelected(const EditorActionTargets& t) {
 			if (!t.Scenes.IsEditing()) return;
 			if (IsActive(ShortcutScope::ContentBrowser)) { t.ContentBrowser.DeleteSelectedItems(); return; }
 			if (IsActive(ShortcutScope::Hierarchy)) { t.Entities.DeleteSelection(); return; }
 			if (IsActive(ShortcutScope::InterfaceEditor)) { t.Entities.DeleteSelectionWithChildren(); return; }
-			if (t.ContentBrowser.HasSelection()) { t.ContentBrowser.DeleteSelectedItems(); return; }
-			if (!t.Selection.IsEmpty()) t.Entities.DeleteSelection();
+			if (IsActive(ShortcutScope::Viewport) && !t.Selection.IsEmpty()) t.Entities.DeleteSelection();
 		}
 
 		void RegisterFileActions(const EditorActionTargets& t) {
 			Add("Editor.NewProject", "Create new project", { { Key::N, Ctrl | Shift } }, [t] { if (t.NewProject) t.NewProject(); });
-			Add("Editor.OpenProject", "Open project", { { Key::O, Ctrl | Shift } }, [t] { t.Projects.OpenWithDialog(); });
+			Add("Editor.OpenProject", "Open project", { { Key::O, Ctrl | Shift } }, [t] { t.Projects.RequestOpenWithDialog(); });
 			Add("Editor.SaveProject", "Save project", { { Key::S, Ctrl | Shift } }, [t] { t.Projects.Save(); });
 			Add("Editor.SaveScene", "Save current scene", { { Key::S, Ctrl } }, [t] { t.Scenes.Save(); });
-			Add("Editor.OpenScene", "Open scene", { { Key::O, Ctrl } }, [t] { t.Scenes.OpenWithDialog(); });
-			Add("Editor.NewScene", "Create new scene", { { Key::N, Ctrl } }, [t] { t.Scenes.New(); });
+			Add("Editor.OpenScene", "Open scene", { { Key::O, Ctrl } }, [t] { t.Scenes.RequestOpenWithDialog(); });
+			Add("Editor.NewScene", "Create new scene", { { Key::N, Ctrl } }, [t] { t.Scenes.RequestNew(); });
 			Add("Editor.PlayScene", "Play/Stop scene", { { Key::P, Ctrl } }, [t] { t.Scenes.TogglePlay(); });
 			Add("Editor.PauseScene", "Pause/Resume Play or Simulate", { { Key::P, Ctrl | Shift } }, [t] { t.Scenes.TogglePause(); });
 			Add("Editor.StepFrame", "Advance the paused scene one frame", { { Key::F10 } }, [t] { t.Scenes.StepFrame(); });
@@ -70,13 +72,24 @@ namespace Lunex::EditorActions {
 
 		void RegisterSelectionActions(const EditorActionTargets& t) {
 			Add("Editor.DuplicateEntity", "Duplicate the selected entities", { { Key::D, Ctrl } },
-				[t] { if (t.Scenes.IsEditing()) t.Entities.DuplicateSelection(); });
+				[t] { if (t.Scenes.IsEditing() && InScene()) t.Entities.DuplicateSelection(); });
 			Add("Editor.SelectAll", "Select every entity (viewport or hierarchy)", { { Key::A, Ctrl } }, [t] {
-				if (t.Scenes.IsEditing() && (IsActive(ShortcutScope::Viewport) || IsActive(ShortcutScope::Hierarchy))) t.Entities.SelectAll();
+				if (t.Scenes.IsEditing() && InScene()) t.Entities.SelectAll();
 			});
+			// Entities: viewport or hierarchy. The Content Browser's own keys (files) replace these there
+			auto clipboard = [t](const char* name, const char* description, KeyCode key, std::function<void()> run) {
+				Add(name, description, { { key, Ctrl } }, [t, run] {
+					if (t.Scenes.IsEditing() && SculptSession::Get().GetMode() == InteractionMode::Object &&
+						!ImGui::GetIO().WantTextInput && InScene()) run();
+				});
+			};
+			clipboard("Editor.CopyEntities", "Copy the selected entities", Key::C, [t] { t.Entities.CopyToClipboard(); });
+			clipboard("Editor.CutEntities", "Cut the selected entities", Key::X, [t] { t.Entities.CutToClipboard(); });
+			clipboard("Editor.PasteEntities", "Paste entities", Key::V, [t] { t.Entities.Paste(); });
 			Add("Editor.DeleteSelected", "Delete the selection of the focused panel", { { Key::Delete } }, [t] { DeleteSelected(t); });
-			Add("Editor.RenameSelected", "Rename the selected entity", { { Key::F2 } }, [t] { t.Hierarchy.RenameSelectedEntity(); });
+			Add("Editor.RenameSelected", "Rename the selected entity", { { Key::F2 } }, [t] { if (InScene()) t.Hierarchy.RenameSelectedEntity(); });
 			Add("Editor.ClearSelection", "Clear selection in all panels", { { Key::Escape } }, [t] {
+				if (!InScene() && !IsActive(ShortcutScope::ContentBrowser)) return;
 				t.Selection.Clear();
 				t.ContentBrowser.ClearSelection();
 			});
@@ -87,6 +100,8 @@ namespace Lunex::EditorActions {
 			Add("Editor.Copy", "Copy the selected files", s, { { Key::C, Ctrl } }, [t] { t.ContentBrowser.CopySelectedItems(); });
 			Add("Editor.Cut", "Cut the selected files", s, { { Key::X, Ctrl } }, [t] { t.ContentBrowser.CutSelectedItems(); });
 			Add("Editor.Paste", "Paste files", s, { { Key::V, Ctrl } }, [t] { t.ContentBrowser.PasteItems(); });
+			Add("Editor.DuplicateFile", "Duplicate the selected file", s, { { Key::D, Ctrl } }, [t] { t.ContentBrowser.DuplicateSelectedItem(); });
+			Add("Editor.RenameFile", "Rename the selected file", s, { { Key::F2 } }, [t] { t.ContentBrowser.RenameSelectedItem(); });
 			Add("Editor.NavigateBack", "Back to the previous folder", s, { { Key::Left, Alt } }, [t] { t.ContentBrowser.NavigateBack(); });
 			Add("Editor.NavigateForward", "Forward to the next folder", s, { { Key::Right, Alt } }, [t] { t.ContentBrowser.NavigateForward(); });
 			Add("Editor.NavigateUp", "Go to the parent folder", s, { { Key::Up, Alt } }, [t] { t.ContentBrowser.NavigateUp(); });

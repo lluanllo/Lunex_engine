@@ -3,6 +3,7 @@
 
 #include "Network/NetSession.h"
 #include "PlayNetwork.h"
+#include "Editor/Undo/UndoHistory.h"
 #include "Scene/Scene.h"
 #include "Scene/SceneSerializer.h"
 #include "Scene/SaveGame.h"
@@ -27,13 +28,31 @@ namespace Lunex {
 	// Edited scene
 	// ------------------------------------------------------------------------
 
+	Ref<Scene> SceneSession::MakeStarter() {
+		Ref<Scene> scene = CreateRef<Scene>();
+
+		Entity camera = scene->CreateEntity("Main Camera");
+		camera.AddComponent<CameraComponent>();
+		auto& eye = camera.GetComponent<TransformComponent>();
+		eye.Translation = { 0.0f, 2.0f, 8.0f };
+		eye.Rotation = glm::radians(glm::vec3(-10.0f, 0.0f, 0.0f));
+
+		Entity sun = scene->CreateEntity("Sun");
+		sun.AddComponent<LightComponent>(LightType::Directional);
+		auto& sky = sun.GetComponent<TransformComponent>();
+		sky.Translation = { 0.0f, 5.0f, 0.0f };   // only where its icon is drawn
+		sky.Rotation = glm::radians(glm::vec3(-50.0f, 35.0f, 0.0f));
+		return scene;
+	}
+
 	void SceneSession::New() {
 		if (BeforeUse) BeforeUse();
 		if (!IsEditing()) Stop();
-		m_Edited = CreateRef<Scene>();
+		m_Edited = MakeStarter();
 		m_Edited->OnViewportResize(m_ViewportWidth, m_ViewportHeight);
 		m_Path.clear();
 		SetActive(m_Edited);
+		MarkSaved();   // nothing of the user's in it yet
 	}
 
 	bool SceneSession::Open(const std::filesystem::path& path) {
@@ -49,36 +68,90 @@ namespace Lunex {
 		m_Edited->OnViewportResize(m_ViewportWidth, m_ViewportHeight);
 		m_Path = path;
 		SetActive(m_Edited);
+		MarkSaved();
+		if (OnOpened) OnOpened();
 		return true;
 	}
 
-	void SceneSession::OpenWithDialog() {
+	void SceneSession::RequestNew() {
+		Confirm([this] { New(); });
+	}
+
+	void SceneSession::RequestOpen(const std::filesystem::path& path) {
+		Confirm([this, path] { Open(path); });
+	}
+
+	// The file first: cancelling the dialog must not have discarded anything
+	void SceneSession::RequestOpenWithDialog() {
 		const std::string path = FileDialogs::OpenFile(kSceneFilter);
-		if (!path.empty()) Open(path);
+		if (!path.empty()) RequestOpen(path);
 	}
 
-	void SceneSession::Save() {
-		if (m_Path.empty()) SaveAs();
-		else SaveTo(m_Path);
+	bool SceneSession::Save() {
+		return m_Path.empty() ? SaveAs() : SaveFile(m_Path);
 	}
 
-	void SceneSession::SaveAs() {
-		const std::string path = FileDialogs::SaveFile(kSceneFilter);
-		if (path.empty()) return;
-		SaveTo(path);
+	bool SceneSession::SaveAs() {
+		const std::string chosen = FileDialogs::SaveFile(kSceneFilter);
+		if (chosen.empty()) return false;
+		std::filesystem::path path(chosen);
+		if (path.extension() != ".lunex") path += ".lunex";   // else it could not be opened again
+		return SaveFile(path);
+	}
+
+	bool SceneSession::SaveFile(const std::filesystem::path& path) {
+		if (!SaveTo(path)) return false;
+		const std::filesystem::path previous = m_Path;
 		m_Path = path;
+		FlushChanges();
+		MarkSaved();
+		if (OnSaved) OnSaved(previous);
+		return true;
 	}
 
 	// Always the edited scene: the one that is playing is a copy, with whatever the game did to it
-	void SceneSession::SaveTo(const std::filesystem::path& path) const {
-		Write(m_Edited, path);
-		if (!IsEditing()) LNX_LOG_INFO("Saved the edited scene, without what changed while playing");
+	bool SceneSession::SaveTo(const std::filesystem::path& path) const {
+		const bool written = Write(m_Edited, path);
+		if (written && !IsEditing()) LNX_LOG_INFO("Saved the edited scene, without what changed while playing");
+		return written;
 	}
 
-	void SceneSession::Write(const Ref<Scene>& scene, const std::filesystem::path& path) const {
+	bool SceneSession::Write(const Ref<Scene>& scene, const std::filesystem::path& path) const {
 		if (BeforeUse) BeforeUse();
-		SceneSerializer(scene).Serialize(path.string());
-		if (OnSaved) OnSaved();
+		return SceneSerializer(scene).Serialize(path.string());
+	}
+
+	// ------------------------------------------------------------------------
+	// Unsaved changes
+	// ------------------------------------------------------------------------
+
+	bool SceneSession::IsModified() const {
+		return m_ForcedModified || m_SettingsChanged || UndoHistory::Get().SceneRevision() != m_SavedRevision;
+	}
+
+	void SceneSession::MarkSaved() {
+		UndoHistory::Get().Adopt(m_Edited);   // a new scene: the history starts here
+		m_SavedRevision = UndoHistory::Get().SceneRevision();
+		m_SavedSettings.reset();
+		m_SettingsChanged = false;
+		m_ForcedModified = false;
+	}
+
+	void SceneSession::TrackChanges(float deltaSeconds) {
+		if (!IsEditing()) return;   // a running game may change them, and Stop puts them back
+		m_SettingsTimer += deltaSeconds;
+		if (m_SavedSettings && m_SettingsTimer < 0.5f) return;
+		m_SettingsTimer = 0.0f;
+		const std::string now = SceneSerializer::SettingsToText();
+		if (!m_SavedSettings) m_SavedSettings = now;
+		m_SettingsChanged = now != *m_SavedSettings;
+	}
+
+	void SceneSession::FlushChanges() {
+		if (BeforeUse) BeforeUse();
+		UndoHistory::Get().Flush(m_Edited);
+		m_SettingsTimer = 1.0f;
+		TrackChanges(0.0f);
 	}
 
 	// ------------------------------------------------------------------------

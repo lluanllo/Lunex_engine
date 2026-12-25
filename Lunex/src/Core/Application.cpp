@@ -133,7 +133,6 @@ namespace Lunex{
 		
 		LNX_PROFILE_FUNCTION();
 		EventDispatcher dispatcher(e);
-		dispatcher.Dispatch<WindowCloseEvent>(LNX_BIND_EVENT_FN(Application::OnWindowClose));
 		dispatcher.Dispatch<WindowResizeEvent>(LNX_BIND_EVENT_FN(Application::OnWindowResize));
 		
 		for (auto it = m_LayerStack.end(); it != m_LayerStack.begin();) {
@@ -141,6 +140,12 @@ namespace Lunex{
 			if (e.m_Handled)
 				break;
 			(*it)->OnEvent(e);
+		}
+
+		// After the layers: one that handles the close request (unsaved changes) keeps it open
+		if (e.GetEventType() == EventType::WindowClose) {
+			if (!e.m_Handled) dispatcher.Dispatch<WindowCloseEvent>(LNX_BIND_EVENT_FN(Application::OnWindowClose));
+			else if (m_Minimized) glfwRestoreWindow(static_cast<GLFWwindow*>(m_Window->GetNativeWindow()));
 		}
 	}
 	

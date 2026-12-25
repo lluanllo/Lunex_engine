@@ -151,7 +151,10 @@ namespace Lunex {
 			// field: the layers below choose the ones the field does not use (Ctrl+S saves)
 			const bool chord = io.WantTextInput && !ImGui::GetTopMostPopupModal() &&
 				(Input::IsKeyPressed(Key::LeftControl) || Input::IsKeyPressed(Key::RightControl));
-			const bool goesOn = e.GetEventType() == EventType::KeyReleased || (e.GetEventType() == EventType::KeyPressed && chord);
+			// Without a text field or an open popup every press goes on: ImGui wants the keyboard as soon as
+			// one of its windows has the focus, and Ctrl+S or Delete must work from any panel
+			const bool free = !io.WantTextInput && !ImGui::IsPopupOpen("", ImGuiPopupFlags_AnyPopup);
+			const bool goesOn = e.GetEventType() == EventType::KeyReleased || (e.GetEventType() == EventType::KeyPressed && (chord || free));
 			if (!goesOn) e.m_Handled |= e.IsInCategory(EventCategoryKeyboard) & io.WantCaptureKeyboard;
 		}
 	}

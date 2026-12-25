@@ -65,7 +65,7 @@ namespace Lunex {
 	{
 	}
 
-	void SceneSerializer::Serialize(const std::string& filepath) {
+	bool SceneSerializer::Serialize(const std::string& filepath) {
 		YAML::Emitter out;
 		out << YAML::BeginMap;
 		out << YAML::Key << "Scene" << YAML::Value << "Untitled";
@@ -79,8 +79,33 @@ namespace Lunex {
 		out << YAML::EndSeq;
 		out << YAML::EndMap;
 
-		std::ofstream(filepath) << out.c_str();
+		// Written aside and then moved over: a crash or a full disk must not leave half a scene
+		const std::filesystem::path target(filepath);
+		std::filesystem::path temporary = target;
+		temporary += ".tmp";
+		std::error_code error;
+		{
+			std::ofstream file(temporary);
+			file << out.c_str();
+			file.flush();
+			if (!file) error = std::make_error_code(std::errc::io_error);
+		}
+		if (!error) std::filesystem::rename(temporary, target, error);
+		if (error) {
+			LNX_LOG_ERROR("Scene '{0}' could not be written: {1}", filepath, error.message());
+			std::filesystem::remove(temporary, error);
+			return false;
+		}
 		LNX_LOG_INFO("Scene serialized to: {0}", filepath);
+		return true;
+	}
+
+	std::string SceneSerializer::SettingsToText() {
+		YAML::Emitter out;
+		out << YAML::BeginMap;
+		SceneSettingsSerializer::Write(out);
+		out << YAML::EndMap;
+		return out.c_str();
 	}
 
 	void SceneSerializer::SerializeRuntime(const std::string& filepath) {

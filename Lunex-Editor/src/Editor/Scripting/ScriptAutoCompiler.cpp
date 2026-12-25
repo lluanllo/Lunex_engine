@@ -20,14 +20,16 @@ namespace Lunex {
 			for (size_t i = 0; i < script.GetScriptCount(); i++) {
 				const auto path = ScriptBuild::ResolveScriptPath(script.GetScriptPath(i));
 				std::error_code error;
-				const auto time = std::filesystem::last_write_time(path, error);
-				if (error) continue;
+				if (!std::filesystem::exists(path, error)) continue;
+				// Also true for a changed header (NeedsCompile scans them)
+				if (!ScriptBuild::NeedsCompile(path)) continue;
+				const auto status = ScriptBuild::GetStatus(path).State;
+				if (status == ScriptBuildState::Compiling) continue;
 
+				// A failed build stays "needed": tried again only when a source changes
+				const auto time = ScriptBuild::NewestSourceTime(path);
 				auto& seen = m_Seen[path.string()];
-				if (seen == time) continue;   // this version was compiled or tried
-				if (!ScriptBuild::NeedsCompile(path)) { seen = time; continue; }
-				if (ScriptBuild::GetStatus(path).State == ScriptBuildState::Compiling) continue;
-
+				if (seen == time) continue;
 				seen = time;
 				ScriptBuild::CompileAsync(path);
 			}
