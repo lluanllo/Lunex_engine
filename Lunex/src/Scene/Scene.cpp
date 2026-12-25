@@ -707,6 +707,10 @@ namespace Lunex {
 	}
 
 	template<>
+	void Scene::OnComponentAdded<VolumetricCloudsComponent>(Entity entity, VolumetricCloudsComponent& component) {
+	}
+
+	template<>
 	void Scene::OnComponentAdded<RagdollComponent>(Entity entity, RagdollComponent& component) {
 		// The pose it moves is the animator's
 		if (!entity.HasComponent<AnimatorComponent>()) entity.AddComponent<AnimatorComponent>();

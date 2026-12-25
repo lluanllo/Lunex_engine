@@ -223,6 +223,7 @@ namespace Lunex {
 		// The media of the local volumes, read by the volume pass and the path tracer
 		r.Volumes.Bake(cmd, fr.Pool, fr.Volumes.Buf.Handle, static_cast<uint32_t>(data.Volumes.size()));
 		PassContext pc{ cmd, r, vt, fr, view, stats };
+		Passes::CloudShadows(pc, data);
 		Passes::SunShadow(pc, data.Casters, lists, sun, sunShadow);
 		timer.Mark(cmd, RasterPass::SunShadow);
 		Passes::LocalShadows(pc, data.Casters, lists, localShadows, localWork);
@@ -250,6 +251,7 @@ namespace Lunex {
 		Passes::ScreenSpaceGI(pc, viewProj, pathTrace || probesLit);
 		Passes::ScreenSpaceReflections(pc, pathTrace);
 		timer.Mark(cmd, RasterPass::ScreenSpace);
+		Passes::Clouds(pc, data);
 		Passes::Volume(pc, prevViewProj, pathTrace, !data.Volumes.empty());
 		timer.Mark(cmd, RasterPass::Volume);
 		Passes::Transparent(pc, data.Transparent, lists, batches2D, viewProj);

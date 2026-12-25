@@ -73,6 +73,15 @@ After `Upscale`, the view targets are at output size (`ViewTargets::SwapToOutput
 
 Textures are read with a bias of `log2(drawn width / view width)` (`F.Jitter.z`), for both upscalers: without it they would be as blurred as the small image. Use it in a new surface shader: `texture(t, uv, F.Jitter.z)`, or `LNX_TEXTURE(s, uv)` in the code of a material node.
 
+**Volumetric clouds** (`VolumetricCloudsComponent`, the first enabled one; `Volumes/CloudLayer`, `raster/lib/clouds.glsl`, `raster/volume/cloud_*.comp`). A layer between two heights that curves away with the planet, seen from below, inside and above, in raster and path traced views:
+
+1. `cloud_noise.comp`: tiling shape (128^3), fraying (64^3) and weather (512^2) noise, written once; the weather again when `Seed` changes.
+2. `cloud_shadow.comp` (`Passes::CloudShadows`, before the sun shadow): optical depth toward the sun over 16 km around the camera, set 0 binding 22. `CloudShadow` in `lib/shading.glsl` applies it to that sun on surfaces, and `lib/air_light.glsl` to the fog.
+3. `cloud_march.comp` (`Passes::Clouds`, before the volume pass): one ray of every 4 x 4 pixels, another one each frame. Long steps in clear air, short ones inside; light with an approximation of multiple scattering; cirrus as a sheet above.
+4. `cloud_resolve.comp`: half resolution image from this frame's rays and the last ones, moved with the camera and the wind. `scene/volume.frag` (`ApplyClouds`) lays it over the image.
+
+Rays come from the axes of the camera (`CloudRay`), not from two points of `InvViewProj`: that subtraction loses the direction when the camera is kilometers from the origin. The steps follow `VolumeSteps` of the quality level. Cost at 1080p in High on an RTX 4070 Laptop: 0.7-0.9 ms the clouds, 0.07 ms their shadow.
+
 **Volume pass.** The World Volume is computed in a grid fitted to the view (`Volumes/FroxelFog`, `raster/lib/fog_grid.glsl`): columns of 8 pixels (wider above 1080 rows, never more than 135 rows) and slices that end at `distance * (i / slices)^2` along the ray. Four compute steps, `raster/volume/fog_*.comp`:
 
 1. `fog_reach`: distance of the farthest surface of each column. Nothing is computed behind it, no light is taken from there, and the pixels read no column that ends in front of their slice (light would leak through walls).

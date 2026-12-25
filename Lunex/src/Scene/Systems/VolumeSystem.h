@@ -2,8 +2,8 @@
 
 /**
  * @file VolumeSystem.h
- * @brief Drifts the noise of every VolumeComponent while the scene plays or simulates (in Edit mode
- * the volumes stay still, so a path traced view can keep accumulating).
+ * @brief Drifts the noise of every VolumeComponent, and the clouds with their wind, while the scene
+ * plays or simulates (in Edit mode they stay still, so a path traced view can keep accumulating).
  */
 
 #include "Scene/Core/ISceneSystem.h"

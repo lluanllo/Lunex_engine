@@ -6,6 +6,7 @@
 // glow; the local volumes shadow the light that crosses them (themselves, the fog behind them).
 // PP.Flags.x mode: 0 march, 1 blur along PP.B.zw (texels of the volume image), 2 apply (upsample),
 //   3 apply the fog alone (no local volumes: straight from the grid)
+//   4 the cloud layer over the sky (volume/cloud_resolve.comp; tFog holds it: light, then distance in km)
 // PP.A: -, frame, -, 1 = depth holds GL z. PP.B.xy: texel of the volume image. PP.C: the fog grid (columns, rows,
 // slices, pixels per column). Set 1: tA = volume image (blur, apply), tDepth = scene depth
 
@@ -146,10 +147,20 @@ vec4 ApplyFog(vec2 uv) {
 	return vec4(v.rgb, 1.0 - v.a);
 }
 
+// The clouds, where nothing is in front of them
+vec4 ApplyClouds(vec2 uv) {
+	float depth = textureLod(tDepth, uv, 0.0).r;
+	vec4 v = textureLod(tFog, vec3(uv, 0.25), 0.0);
+	float seen = 1.0;
+	if (depth < 1.0) seen = smoothstep(0.8, 1.2, length(WorldAt(uv, depth) - WorldAt(uv, 0.0)) / max(textureLod(tFog, vec3(uv, 0.75), 0.0).r * 1000.0, 1.0));
+	return vec4(v.rgb, 1.0 - v.a) * seen;
+}
+
 void main() {
 	vec2 uv = vNDC * 0.5 + 0.5;
 	if (PP.Flags.x == 0) oColor = March(uv);
 	else if (PP.Flags.x == 1) oColor = Blur(uv);
 	else if (PP.Flags.x == 2) oColor = Apply(uv);
-	else oColor = ApplyFog(uv);
+	else if (PP.Flags.x == 3) oColor = ApplyFog(uv);
+	else oColor = ApplyClouds(uv);
 }
