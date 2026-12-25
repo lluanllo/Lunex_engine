@@ -60,6 +60,7 @@ namespace Lunex {
 
 		EvaluationResult result = Evaluate(*in.Graph, settings);
 		out.Model = Geo::ModelConversion::BuildModelData(result.Geometry);
+		out.Emitters = Geo::RealizeEmitters(result.Geometry);
 		out.UsesTime = result.UsesTime;
 		for (const NodeMessage& m : result.Errors) out.Errors.push_back({ m.Node, m.Text });
 		m_Done.store(true, std::memory_order_release);

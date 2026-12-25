@@ -134,6 +134,7 @@ namespace Lunex::Geo {
 	PointCloud& GeometrySet::PointsForWrite() { return ForWrite(m_Points); }
 	Curves& GeometrySet::CurvesForWrite() { return ForWrite(m_Curves); }
 	Instances& GeometrySet::InstancesForWrite() { return ForWrite(m_Instances); }
+	std::vector<ParticleEmitter>& GeometrySet::EmittersForWrite() { return ForWrite(m_Emitters); }
 
 	void GeometrySet::Remove(Component component) {
 		switch (component) {
@@ -168,6 +169,10 @@ namespace Lunex::Geo {
 	}
 
 	void Join(GeometrySet& a, const GeometrySet& b) {
+		if (b.HasEmitters()) {
+			std::vector<ParticleEmitter>& emitters = a.EmittersForWrite();
+			emitters.insert(emitters.end(), b.Emitters()->begin(), b.Emitters()->end());
+		}
 		if (b.HasMesh()) {
 			if (!a.HasMesh()) a.SetMesh(*b.Mesh());
 			else a.MeshForWrite().Append(*b.Mesh());
@@ -205,16 +210,39 @@ namespace Lunex::Geo {
 		if (g.HasPoints()) apply(g.PointsForWrite().Positions);
 		if (g.HasCurves()) apply(g.CurvesForWrite().Positions);
 		if (g.HasInstances()) for (glm::mat4& t : g.InstancesForWrite().Transforms) t = m * t;
+		if (g.HasEmitters()) for (ParticleEmitter& e : g.EmittersForWrite()) e.Transform(m);
+	}
+
+	std::vector<ParticleEmitter> RealizeEmitters(const GeometrySet& geometry) {
+		std::vector<ParticleEmitter> out;
+		if (geometry.HasEmitters()) out = *geometry.Emitters();
+		if (!geometry.HasInstances()) return out;
+		const Instances& instances = *geometry.InstancesData();
+		for (size_t s = 0; s < instances.Sources.size(); s++) {
+			std::vector<ParticleEmitter> inside = RealizeEmitters(*instances.Sources[s]);
+			if (inside.empty()) continue;
+			std::vector<glm::mat4> places;
+			for (size_t k = 0; k < instances.Count(); k++)
+				if (instances.References[k] == static_cast<int>(s)) places.push_back(instances.Transforms[k]);
+			if (places.empty()) continue;
+			for (ParticleEmitter& e : inside) {
+				e.Repeat(places);
+				out.push_back(std::move(e));
+			}
+		}
+		return out;
 	}
 
 	GeometrySet Realize(const GeometrySet& geometry) {
 		if (!geometry.HasInstances()) return geometry;
 		GeometrySet out = geometry;
 		out.Remove(Component::Instances);
+		std::vector<ParticleEmitter> emitters = RealizeEmitters(geometry);
 		const Instances& inst = *geometry.InstancesData();
 		// Instance attributes become attributes of what each instance brings (Blender does the same)
 		for (size_t k = 0; k < inst.Count(); k++) {
 			GeometrySet part = Realize(*inst.Sources[static_cast<size_t>(inst.References[k])]);
+			part.RemoveEmitters();
 			Transform(part, inst.Transforms[k]);
 			for (const auto& [name, array] : inst.Attributes.All()) {
 				const Scalar value = ValueAt(array, k);
@@ -224,6 +252,8 @@ namespace Lunex::Geo {
 			}
 			Join(out, part);
 		}
+		out.RemoveEmitters();
+		if (!emitters.empty()) out.EmittersForWrite() = std::move(emitters);
 		return out;
 	}
 

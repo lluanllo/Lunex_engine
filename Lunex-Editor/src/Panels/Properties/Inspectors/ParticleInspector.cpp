@@ -68,6 +68,7 @@ namespace Lunex::Inspectors {
 			PropertyCheckbox("Preview In Editor", ps.PreviewInEditor, "Simulate in Edit mode (simple simulation, no entities)");
 			PropertyCheckbox("Looping", ps.Looping);
 			PropertyFloat("Duration", ps.Duration, 0.05f, 0.1f, 600.0f, "Seconds per emission cycle");
+			PropertyFloat("Delay", ps.Delay, 0.05f, 0.0f, 600.0f, "Seconds from Play to the first particle");
 			PropertyFloat("Rate", ps.Rate, 0.5f, 0.0f, 1000000.0f, "Particles per second");
 			float burst = static_cast<float>(ps.Burst);
 			if (PropertyFloat("Burst", burst, 1.0f, 0.0f, 1000000.0f, "Particles emitted when each cycle starts")) ps.Burst = static_cast<int>(burst);

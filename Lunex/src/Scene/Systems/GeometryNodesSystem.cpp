@@ -30,6 +30,7 @@ namespace Lunex {
 			mesh.Generated = false;
 			mesh.GeneratedMaterials.clear();
 			state.Result.reset();
+			state.Particles.Set(nullptr);
 			state.Key = 0;
 		}
 	}
@@ -139,6 +140,7 @@ namespace Lunex {
 
 		state.Result = model.Model ? model.Model : CreateRef<Model>();   // no faces: nothing drawn
 		state.Triangles = model.Triangles;
+		state.Particles.Set(out.Emitters.empty() ? nullptr : std::make_shared<const std::vector<Geo::ParticleEmitter>>(std::move(out.Emitters)));
 		state.UsesTime = out.UsesTime;
 		state.Dependencies = out.Dependencies;
 		state.Errors.clear();

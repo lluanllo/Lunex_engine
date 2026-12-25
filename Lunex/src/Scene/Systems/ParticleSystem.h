@@ -34,6 +34,9 @@ namespace Lunex {
 		const std::string& GetName() const override { return s_Name; }
 		SceneSystemPriority GetPriority() const override { return SceneSystemPriority::Animation; }
 
+		// Every emitter of the scene: the components, and those that geometry nodes make
+		static void ForEachEmitter(Scene& scene, const std::function<void(entt::entity, struct ParticleSystemComponent&)>& fn);
+
 		// ---- Rendering helpers (called by SceneRenderSystem) ----
 		// Mesh particles of the Simple simulation, inside the geometry pass
 		static void SubmitMeshParticles(Scene* scene, entt::registry& registry, bool deferred);
@@ -44,6 +47,7 @@ namespace Lunex {
 		static void DrawBillboards(Scene* scene, entt::registry& registry, const glm::vec3& cameraPosition);
 
 	private:
+		static void Update(Scene* scene, entt::entity handle, struct ParticleSystemComponent& ps, float dt, bool runtime);
 		static inline std::string s_Name = "ParticleSystem";
 	};
 

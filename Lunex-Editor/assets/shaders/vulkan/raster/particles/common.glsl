@@ -20,15 +20,24 @@ struct Emitter {
 	vec4 Sheet;        // columns, rows, times played, 1 = starts at any frame
 	vec4 Time;         // seconds of this step, seconds since it started; radians they are born turned min, max
 	ivec4 Ring;        // first born, how many, capacity, slots that can hold a living one (the new ones are the last of them)
-	ivec4 Flags;       // 1 ground 2 scene 4 lit 8 additive 16 texture; entity; seed; born before
+	ivec4 Flags;       // 1 ground 2 scene 4 lit 8 additive 16 texture 32 program 64 trail; entity; seed; born before
+	ivec4 Trail;       // points of each one, where the last step began and how many it went on, bits: share of the next
 };
-const int kGround = 1, kScene = 2, kLit = 4, kAdditive = 8, kTexture = 16;
+const int kGround = 1, kScene = 2, kLit = 4, kAdditive = 8, kTexture = 16, kProgram = 32, kTrail = 64;
 
 struct Particle {
 	vec4 PosAge;
 	vec4 VelLife;
-	vec4 Look;   // size, angle, spin, random number
+	uvec4 Look;  // size, angle at birth and spin (halves), tint, random number
 };
+float SizeOf(Particle q) { return uintBitsToFloat(q.Look.x); }
+float AngleOf(Particle q) { vec2 a = unpackHalf2x16(q.Look.y); return a.x + a.y * q.PosAge.w; }
+vec4 TintOf(Particle q) { return unpackUnorm4x8(q.Look.z); }
+float RandomOf(Particle q) { return uintBitsToFloat(q.Look.w); }
+
+struct Force { vec4 PosRadius, AxisVortex, Strength; };        // Strength: strength, pull, lift
+struct BirthPlace { vec4 PosLife, VelSize; vec3 Normal; uint Color; };
+const int kLifeSamples = 64, kMaxForces = 8;
 
 #ifdef COMPUTE
 #define PARTICLE_ACCESS
@@ -41,6 +50,7 @@ layout(set = 1, binding = 2, std430) PARTICLE_ACCESS buffer DrawOrder { uint Ord
 #ifdef COMPUTE
 layout(set = 1, binding = 3, std430) buffer Work {
 	uint Vertices, Instances, FirstVertex, FirstInstance;   // VkDrawIndirectCommand
+	uint TrailVertices, TrailInstances, FirstTrailVertex, FirstTrail;
 	uint Alive, Pad0, Pad1, Pad2;
 	uint Blocks[kBins / kBlock];
 	uint Bins[kBins];
@@ -53,6 +63,18 @@ layout(set = 1, binding = 6) uniform sampler2D uDepth;
 layout(set = 1, binding = 7) uniform sampler2D uSprite;
 layout(set = 1, binding = 8) uniform sampler2D uNoise;
 #endif
+// What nodes gave the emitter (ParticleProgram): only when Has(kProgram)
+layout(set = 1, binding = 9, std430) readonly buffer Program {
+	vec4 WindJitter, Push;                    // speed of the air, radius of the disc around a birth; m/s2
+	ivec4 Counts;                             // births, forces
+	vec4 TrailShape;                          // seconds, width, width at the end (x the size of the particle)
+	vec4 LifeColor[kLifeSamples];
+	vec4 LifeSize[kLifeSamples / 4];
+	Force Forces[kMaxForces];
+	BirthPlace Births[];
+} PG;
+// The last places of each particle: a ring of Trail.x points, where it is now at the newest
+layout(set = 1, binding = 10, std430) PARTICLE_ACCESS buffer Trails { vec4 Path[]; };
 layout(push_constant) uniform Params { ivec4 Info; } PP;   // emitter, step (prefix.comp), 1 = depth holds GL z
 #define EM Emit[PP.Info.x]
 
@@ -72,11 +94,24 @@ float ViewDepthOf(float d) {
 float ViewDepth(vec3 p) { return -(F.View * vec4(p, 1.0)).z; }
 vec3 WorldPosition(Particle p) { return EM.Shape.w > 0.5 ? p.PosAge.xyz : (EM.World * vec4(p.PosAge.xyz, 1.0)).xyz; }
 vec3 WorldVelocity(Particle p) { return EM.Shape.w > 0.5 ? p.VelLife.xyz : mat3(EM.World) * p.VelLife.xyz; }
-float SizeAt(Particle p, float t) { return p.Look.x * mix(1.0, EM.Size.z, t); }
+float LifeSizeAt(int i) { return PG.LifeSize[i >> 2][i & 3]; }
+float SizeAt(Particle p, float t) {
+	if (!Has(kProgram)) return SizeOf(p) * mix(1.0, EM.Size.z, t);
+	float x = clamp(t, 0.0, 1.0) * float(kLifeSamples - 1);
+	int i = min(int(x), kLifeSamples - 2);
+	return SizeOf(p) * mix(LifeSizeAt(i), LifeSizeAt(i + 1), x - float(i));
+}
 vec4 ColorAt(float t) {
+	if (Has(kProgram)) {
+		float x = clamp(t, 0.0, 1.0) * float(kLifeSamples - 1);
+		int i = min(int(x), kLifeSamples - 2);
+		return mix(PG.LifeColor[i], PG.LifeColor[i + 1], x - float(i));
+	}
 	float m = EM.Look.w;
 	vec4 c = m <= 0.0 ? mix(EM.StartColor, EM.EndColor, t)
 		: t < m ? mix(EM.StartColor, EM.MidColor, t / m) : mix(EM.MidColor, EM.EndColor, (t - m) / max(1.0 - m, 1e-4));
 	if (EM.Look.x > 0.0) c.a *= smoothstep(0.0, EM.Look.x, t);
 	return c;
 }
+// The newest point of the ring of a trail
+int TrailHead() { return (EM.Trail.y + EM.Trail.z) % EM.Trail.x; }

@@ -9,9 +9,11 @@
  *   PointCloud  points with attributes ("radius" Float)
  *   Curves      poly curves: points (attributes "radius", "tilt") and curves ("cyclic" Bool)
  *   Instances   transforms + the geometry each one shows (trees, buildings...): drawn by realizing
+ *   Emitters    particle emitters (ParticleEmitter.h): run by the entity, not drawn as geometry
  */
 
 #include "GeoMesh.h"
+#include "ParticleEmitter.h"
 
 #include <functional>
 #include <memory>
@@ -61,24 +63,29 @@ namespace Lunex::Geo {
 		bool HasPoints() const { return m_Points && m_Points->Count() > 0; }
 		bool HasCurves() const { return m_Curves && m_Curves->CurveCount() > 0; }
 		bool HasInstances() const { return m_Instances && m_Instances->Count() > 0; }
-		bool Empty() const { return !HasMesh() && !HasPoints() && !HasCurves() && !HasInstances(); }
+		bool Empty() const { return !HasMesh() && !HasPoints() && !HasCurves() && !HasInstances() && !HasEmitters(); }
+		bool HasEmitters() const { return m_Emitters && !m_Emitters->empty(); }
 
 		const GeoMesh* Mesh() const { return m_Mesh.get(); }
 		const PointCloud* Points() const { return m_Points.get(); }
 		const Geo::Curves* CurvesData() const { return m_Curves.get(); }
 		const Geo::Instances* InstancesData() const { return m_Instances.get(); }
+		// The emitters of the set itself (null = none); those inside instances come out when realized
+		const std::vector<ParticleEmitter>* Emitters() const { return m_Emitters.get(); }
 
 		// Writable component (copied first when shared); created empty when missing
 		GeoMesh& MeshForWrite();
 		PointCloud& PointsForWrite();
 		Geo::Curves& CurvesForWrite();
 		Geo::Instances& InstancesForWrite();
+		std::vector<ParticleEmitter>& EmittersForWrite();
 
 		void SetMesh(GeoMesh mesh) { m_Mesh = std::make_shared<GeoMesh>(std::move(mesh)); }
 		void SetPoints(PointCloud points) { m_Points = std::make_shared<PointCloud>(std::move(points)); }
 		void SetCurves(Geo::Curves curves) { m_Curves = std::make_shared<Geo::Curves>(std::move(curves)); }
 		void SetInstances(Geo::Instances instances) { m_Instances = std::make_shared<Geo::Instances>(std::move(instances)); }
 		void Remove(Component component);
+		void RemoveEmitters() { m_Emitters.reset(); }
 		// Only the given component kept
 		GeometrySet Only(Component component) const;
 
@@ -90,12 +97,15 @@ namespace Lunex::Geo {
 		std::shared_ptr<PointCloud> m_Points;
 		std::shared_ptr<Geo::Curves> m_Curves;
 		std::shared_ptr<Geo::Instances> m_Instances;
+		std::shared_ptr<std::vector<ParticleEmitter>> m_Emitters;
 	};
 
 	// Joins `b` into `a`, component by component (Join Geometry)
 	void Join(GeometrySet& a, const GeometrySet& b);
 	// Every instance replaced by its geometry, transformed (nested instances too)
 	GeometrySet Realize(const GeometrySet& geometry);
+	// Its emitters and those of its instances, each one once: born in every place its geometry is shown
+	std::vector<ParticleEmitter> RealizeEmitters(const GeometrySet& geometry);
 	// Runs `modify` on the geometry and on the geometry inside its instances (each source copied
 	// once), like Blender's nodes do: a curve node also changes the curves its instances show
 	void ForEachGeometry(GeometrySet& geometry, const std::function<void(GeometrySet&)>& modify);

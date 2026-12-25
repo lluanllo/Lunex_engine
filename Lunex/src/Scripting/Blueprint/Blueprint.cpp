@@ -236,19 +236,24 @@ namespace Lunex::Blueprint {
 				[](Exec& x, const Node& n, const std::string&) { if (auto* m = UniqueMaterial(x.E(n))) m->ResetOverrides(); x.Then(n); });
 
 			// ---------------- Particles ----------------
-			auto particles = [](Entity e) -> ParticleSystemComponent* { return (e && e.HasComponent<ParticleSystemComponent>()) ? &e.GetComponent<ParticleSystemComponent>() : nullptr; };
+			// The emitter of the entity, or those its geometry nodes make
+			auto particles = [](Entity e, auto&& run) {
+				if (!e) return;
+				if (e.HasComponent<ParticleSystemComponent>()) run(e.GetComponent<ParticleSystemComponent>());
+				else if (e.HasComponent<GeometryNodesComponent>()) run(e.GetComponent<GeometryNodesComponent>().State.Particles);
+			};
 			def("BP.EmitParticles", "Emit Particles", "Particles", 170.0f,
 				[](Node& n) { n.Inputs = { FlowIn(), Target(), P("Count", PinType::Int, glm::vec4(10.0f)) }; n.Outputs = { FlowOut() }; },
-				[particles](Exec& x, const Node& n, const std::string&) { if (auto* ps = particles(x.E(n))) ps->Emit(x.I(n, "Count")); x.Then(n); });
+				[particles](Exec& x, const Node& n, const std::string&) { particles(x.E(n), [&](auto& ps) { ps.Emit(x.I(n, "Count")); }); x.Then(n); });
 			def("BP.PlayParticles", "Play Particles", "Particles", 160.0f,
 				[](Node& n) { n.Inputs = { FlowIn(), Target() }; n.Outputs = { FlowOut() }; },
-				[particles](Exec& x, const Node& n, const std::string&) { if (auto* ps = particles(x.E(n))) ps->Play(); x.Then(n); });
+				[particles](Exec& x, const Node& n, const std::string&) { particles(x.E(n), [](auto& ps) { ps.Play(); }); x.Then(n); });
 			def("BP.StopParticles", "Stop Particles", "Particles", 160.0f,
 				[](Node& n) { n.Inputs = { FlowIn(), Target() }; n.Outputs = { FlowOut() }; },
-				[particles](Exec& x, const Node& n, const std::string&) { if (auto* ps = particles(x.E(n))) ps->Stop(); x.Then(n); });
+				[particles](Exec& x, const Node& n, const std::string&) { particles(x.E(n), [](auto& ps) { ps.Stop(); }); x.Then(n); });
 			def("BP.SetParticleRate", "Set Particle Rate", "Particles", 170.0f,
 				[](Node& n) { n.Inputs = { FlowIn(), Target(), P("Rate", PinType::Float, glm::vec4(20.0f)) }; n.Outputs = { FlowOut() }; },
-				[particles](Exec& x, const Node& n, const std::string&) { if (auto* ps = particles(x.E(n))) ps->Rate = std::max(0.0f, x.F(n, "Rate")); x.Then(n); });
+				[particles](Exec& x, const Node& n, const std::string&) { particles(x.E(n), [&](auto& ps) { ps.SetRate(x.F(n, "Rate")); }); x.Then(n); });
 
 			// ---------------- Animation ----------------
 			def("BP.PlayAnimation", "Play Animation", "Animation", 170.0f,

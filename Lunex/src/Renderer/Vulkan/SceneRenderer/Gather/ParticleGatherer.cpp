@@ -7,6 +7,7 @@
 #include "Scene/Components.h"
 #include "Scene/Entity.h"
 #include "Scene/Scene.h"
+#include "Scene/Systems/ParticleSystem.h"
 #include "Log/Log.h"
 
 #include <algorithm>
@@ -36,19 +37,17 @@ namespace Lunex::VulkanScene {
 			g.Sheet = glm::vec4(static_cast<float>(std::max(ps.SheetColumns, 1)), static_cast<float>(std::max(ps.SheetRows, 1)), ps.SheetCycles, ps.SheetRandomStart ? 1.0f : 0.0f);
 			g.Time = glm::vec4(0.0f, 0.0f, glm::radians(ps.StartRotation));
 			g.Flags = glm::ivec4((ps.CollideWithGround ? GPUEmitter::kGround : 0) | (ps.CollideWithScene ? GPUEmitter::kScene : 0) |
-				(ps.Lit ? GPUEmitter::kLit : 0) | (ps.AdditiveBlend ? GPUEmitter::kAdditive : 0), entity, static_cast<int>(ps.Gpu.Id * 2654435761ull & 0x7FFFFFFF), 0);
+				(ps.Lit ? GPUEmitter::kLit : 0) | (ps.AdditiveBlend ? GPUEmitter::kAdditive : 0) | (ps.Program ? GPUEmitter::kProgram : 0), entity, static_cast<int>(ps.Gpu.Id * 2654435761ull & 0x7FFFFFFF), 0);
 			return g;
 		}
 	}
 
 	void GatherParticles(Scene& scene, const VulkanRenderView& view, const GpuParticles& particles, SceneFrameData& data) {
 		if (view.ViewID >= kPreviewFirstView) return;
-		for (auto e : scene.GetAllEntitiesWith<PSC>()) {
-			Entity entity{ e, &scene };
-			PSC& ps = entity.GetComponent<PSC>();
-			if (!ps.UsesGpu() || ps.Gpu.Id == 0 || scene.IsHidden(e)) continue;
-			const glm::mat4 world = scene.GetWorldTransform(entity);
-			if (!(std::abs(glm::determinant(glm::mat3(world))) > 1e-12f)) continue;   // flattened to nothing: it has no inverse
+		ParticleSystem::ForEachEmitter(scene, [&](entt::entity e, PSC& ps) {
+			if (!ps.UsesGpu() || ps.Gpu.Id == 0 || scene.IsHidden(e)) return;
+			const glm::mat4 world = scene.GetWorldTransform(Entity{ e, &scene });
+			if (!(std::abs(glm::determinant(glm::mat3(world))) > 1e-12f)) return;   // flattened to nothing: it has no inverse
 			ParticleEmitter& out = data.Emitters.emplace_back();
 			out.Data = Describe(ps, world, static_cast<int>(e));
 			out.Id = ps.Gpu.Id;
@@ -60,9 +59,11 @@ namespace Lunex::VulkanScene {
 			if (VulkanTexture2D* sprite = ToVulkan(ps.RuntimeTexture)) { out.Sprite = sprite; out.Data.Flags.x |= GPUEmitter::kTexture; }
 			ps.Gpu.Seconds = 0.0f;
 			ps.Gpu.Born = 0;
+			out.Program = ps.Program;
 			ps.Gpu.Alive = particles.GetAlive(ps.Gpu.Id);
-		}
-		std::sort(data.Emitters.begin(), data.Emitters.end(), [](const ParticleEmitter& a, const ParticleEmitter& b) { return a.Distance > b.Distance; });
+		});
+		// (stable: the emitters of an effect are drawn in the order they were joined)
+		std::stable_sort(data.Emitters.begin(), data.Emitters.end(), [](const ParticleEmitter& a, const ParticleEmitter& b) { return a.Distance > b.Distance; });
 		if (data.Emitters.size() > kMaxEmitters) {
 			static bool s_Told = false;
 			if (!s_Told) LNX_LOG_WARN("GPU particles: a view draws {0} emitters at most, the farthest of {1} are left out", kMaxEmitters, data.Emitters.size());

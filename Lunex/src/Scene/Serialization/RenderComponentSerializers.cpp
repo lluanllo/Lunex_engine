@@ -183,6 +183,7 @@ namespace Lunex::ComponentSerializers::Entries {
 		return ComponentSerializer::For<GeometryNodesComponent>("GeometryNodesComponent",
 			[](YAML::Emitter& out, GeometryNodesComponent& c) {
 				out << YAML::Key << "Graph" << YAML::Value << c.GraphPath;
+				if (!c.PlayParticles) out << YAML::Key << "PlayParticles" << YAML::Value << false;
 				if (!c.Values.empty()) {
 					out << YAML::Key << "Values" << YAML::Value << YAML::BeginMap;
 					for (const auto& [name, value] : c.Values) out << YAML::Key << name << YAML::Value << value;
@@ -197,6 +198,7 @@ namespace Lunex::ComponentSerializers::Entries {
 			[](const YAML::Node& node, Entity entity) {
 				auto& c = entity.AddOrReplaceComponent<GeometryNodesComponent>();
 				Read(node, "Graph", c.GraphPath, "GeometryNodesComponent");
+				c.PlayParticles = node["PlayParticles"].as<bool>(true);
 				for (const auto& value : node["Values"]) c.Values[value.first.as<std::string>()] = value.second.as<glm::vec4>(glm::vec4(0.0f));
 				for (const auto& text : node["Texts"]) c.Texts[text.first.as<std::string>()] = text.second.as<std::string>("");
 			});

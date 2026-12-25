@@ -13,8 +13,13 @@
 #include "Terrain/TerrainPresets.h"
 #include "Scene/Systems/RouteSystem.h"
 #include "Viewport/CurveTool.h"
+#include "Geometry/Asset/ParticleEffectGraphs.h"
+#include "Panels/Geometry/GeometryNodesPanel.h"
+#include "Project/Project.h"
 
 #include <imgui.h>
+
+#include <limits>
 
 namespace Lunex {
 
@@ -33,6 +38,54 @@ namespace Lunex {
 		Entity LightEntity(Scene& scene, EntityOperations& ops, const char* name, LightType type) {
 			Entity e = Named(scene, ops, name);
 			e.AddComponent<LightComponent>().SetType(type);
+			return e;
+		}
+
+		// "Flames" and "Flame Size" for the mesh of the entity: as big as its middle side asks for, and enough to cover its surface
+		void FitFlames(Scene& scene, Entity e, GeometryNodesComponent& nodes) {
+			const Ref<Model> model = e.GetComponent<MeshComponent>().MeshModel;
+			if (!model) return;
+			const glm::mat4 world = scene.GetWorldTransform(e);
+			glm::vec3 lo(std::numeric_limits<float>::max()), hi(-lo);
+			float area = 0.0f;
+			for (const auto& mesh : model->GetMeshes()) {
+				if (!mesh) continue;
+				const auto& vertices = mesh->GetVertices();
+				const auto& indices = mesh->GetIndices();
+				const auto at = [&](size_t i) { return glm::vec3(world * glm::vec4(vertices[indices[i]].Position, 1.0f)); };
+				for (size_t i = 0; i + 2 < indices.size(); i += 3) {
+					const glm::vec3 a = at(i), b = at(i + 1), c = at(i + 2);
+					area += 0.5f * glm::length(glm::cross(b - a, c - a));
+					lo = glm::min(lo, glm::min(a, glm::min(b, c)));
+					hi = glm::max(hi, glm::max(a, glm::max(b, c)));
+				}
+			}
+			if (area <= 0.0f) return;
+			const glm::vec3 side = hi - lo;
+			const float middle = side.x + side.y + side.z - glm::max(side.x, glm::max(side.y, side.z)) - glm::min(side.x, glm::min(side.y, side.z));
+			const float size = glm::clamp(middle * 0.3f, 0.05f, 0.9f);
+			nodes.Values["Flame Size"] = glm::vec4(size);
+			nodes.Values["Flames"] = glm::vec4(glm::clamp(area / (size * size) * 8.0f, 20.0f, 8000.0f));
+		}
+
+		// An effect made with nodes, on the active entity when it is born from a mesh and that one has it; open to be edited
+		Entity NodeEffect(Scene& scene, EntityOperations& ops, EntitySelection& selection, const GeometryNodes::ParticleEffectGraph& effect, bool& placed) {
+			Entity e = selection.GetActive();
+			placed = effect.OnMesh && e && e.HasComponent<MeshComponent>() && !e.HasComponent<GeometryNodesComponent>();
+			if (!placed) {
+				if (effect.OnMesh) e = MeshEntity(scene, ops, effect.Name, ModelType::Sphere);
+				else {
+					e = Named(scene, ops, effect.Name);
+					e.AddComponent<MeshComponent>();   // (what the graph makes goes there: nothing but particles here)
+				}
+			}
+			const std::filesystem::path path = GeometryNodesPanel::CreateForEntity(e.GetComponent<TagComponent>().Tag, effect.Build);
+			std::error_code ec;
+			const std::filesystem::path stored = std::filesystem::relative(path, Project::GetActiveAssetDirectory(), ec);
+			auto& nodes = e.AddComponent<GeometryNodesComponent>();
+			nodes.GraphPath = (ec ? path : stored).generic_string();
+			if (effect.OnMesh) FitFlames(scene, e, nodes);
+			if (auto* editor = GeometryNodesPanel::Get()) editor->Open(path);
 			return e;
 		}
 
@@ -154,6 +207,14 @@ namespace Lunex {
 				}
 				ImGui::EndMenu();
 			}
+			if (ImGui::BeginMenu("Node Effect", Project::GetActive() != nullptr)) {
+				for (const auto& effect : GeometryNodes::ParticleEffectGraphs()) {
+					if (ImGui::MenuItem(effect.Name)) created = NodeEffect(scene, ops, selection, effect, placed);
+					ImGui::SetItemTooltip("%s", effect.Help);
+				}
+				ImGui::EndMenu();
+			}
+			ImGui::SetItemTooltip("Several emitters, forces and trails made with Geometry Nodes");
 			ImGui::EndMenu();
 		}
 		if (ImGui::BeginMenu("Physics")) {

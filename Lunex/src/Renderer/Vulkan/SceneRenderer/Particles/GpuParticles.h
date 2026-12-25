@@ -4,12 +4,13 @@
  * @file GpuParticles.h
  * @brief Particle emitters that live on the GPU (ParticleSystemComponent, Simulation = GPU): compute steps give birth
  * to the particles, move them and make them collide with what the view shows; each view then keeps those on screen,
- * lights them, sorts them by distance and draws them with one indirect draw per emitter.
+ * lights them, sorts them by distance and draws them with one indirect draw per emitter (two with trails).
  *
  * An emitter moves once per frame, in the first view that draws it (its depth is the one it collides with).
  * Shaders: raster/particles.
  */
 
+#include "Renderer/Particles/ParticleProgram.h"
 #include "Renderer/Particles/ParticleRing.h"
 #include "Renderer/Vulkan/SceneRenderer/Gather/SceneFrameData.h"
 #include "Renderer/Vulkan/SceneRenderer/Resources/GpuBuffer.h"
@@ -36,7 +37,12 @@ namespace Lunex::VulkanScene {
 	private:
 		struct Emitter {
 			ParticleRing Ring;
-			Buffer Particles, Order, Work, Keys, Light;
+			Buffer Particles, Order, Work, Keys, Light, Program, Trails;
+			std::shared_ptr<const ParticleProgram> Made;   // what Program holds
+			VkDeviceSize TrailBytes = 0;
+			int TrailPoints = 0;            // of each particle (0: no trail)
+			uint32_t TrailHead = 0;         // newest point of the rings
+			float TrailTime = 0.0f;         // since it moved on
 			Buffer AliveReadback[kFramesInFlight];
 			bool AlivePending[kFramesInFlight] = {};
 			glm::mat4 World{ 1.0f };        // at the last step
@@ -52,6 +58,9 @@ namespace Lunex::VulkanScene {
 		bool EnsurePipelines(VkDescriptorSetLayout frameLayout);
 		void EnsureBuffers(Emitter& e, uint32_t capacity);
 		void Release(Emitter& e);
+		// The table of an emitter made with nodes, in device memory; copied when it is another one (outside a render pass)
+		void UploadProgram(VkCommandBuffer cmd, Emitter& e, const std::shared_ptr<const ParticleProgram>& program);
+		void EnsureTrails(Emitter& e, uint32_t capacity, int points);
 		VkDescriptorSet MakeSet(PassContext& pc, const Emitter& e, VulkanTexture2D* sprite) const;
 
 		std::unordered_map<uint64_t, Emitter> m_Emitters;
@@ -60,7 +69,7 @@ namespace Lunex::VulkanScene {
 		Ref<VulkanTexture2D> m_Noise;
 		VkDescriptorSetLayout m_SetLayout = VK_NULL_HANDLE;
 		VkPipelineLayout m_Layout = VK_NULL_HANDLE;
-		VkPipeline m_Steps[kSteps] = {}, m_Looks[kLooks] = {};
+		VkPipeline m_Steps[kSteps] = {}, m_Looks[kLooks] = {}, m_Trails[kLooks] = {};
 		bool m_Failed = false;
 	};
 

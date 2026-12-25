@@ -155,7 +155,7 @@ bool SetLayer(const std::string& layer, void* entity = nullptr);
 ### Own components
 
 - `material` (changes affect this entity only): `SetColor(const Vec3& rgb, float alpha = 1.0f)`, `GetColor()`, `SetMetallic`, `SetRoughness`, `SetSpecular`, `GetMetallic`, `GetRoughness`, `SetEmission(rgb, intensity)`, `SetFloat(property, v)`, `GetFloat(property)` ("Metallic", "Roughness", "Specular", "EmissionIntensity", "NormalIntensity"), `SetParameter(name, float or Vec3)` (named Value/RGB nodes of a graph material), `Reset()`.
-- `particles`: `Emit(int)`, `Play()`, `Stop()`, `SetRate(float)`.
+- `particles`: `Emit(int)`, `Play()`, `Stop()`, `SetRate(float)`. On an entity with Geometry Nodes they act on all the emitters of its graph.
 - `light`: `Exists`, `GetType`, `Get/SetColor`, `Get/SetIntensity`, `Get/SetRange`, `GetCone`, `SetCone(inner, outer)`, `Get/SetCastShadows`.
 - `camera`: `Exists`, `Get/SetFieldOfView`, `GetClip`, `SetClip(near, far)`, `IsOrthographic`, `SetOrthographic`, `Get/SetOrthographicSize`, `IsPrimary`, `MakePrimary()`, `SetDepthOfField(enabled, focusDistance = 10.0f, fStop = 2.8f)`.
 - `text`: `Exists`, `Get()`, `Set(utf8)`, `SetColor(rgb, alpha)`, `GetColor`, `Get/SetSize`. `sprite`: `Exists`, `SetColor(rgb, alpha)`, `GetColor`, `GetAlpha`, `Get/SetTiling`.

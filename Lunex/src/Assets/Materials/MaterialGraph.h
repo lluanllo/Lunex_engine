@@ -18,6 +18,7 @@
  */
 
 #include "Graph/NodeGraph.h"
+#include "Graph/RampCurve.h"
 
 #include <string>
 #include <vector>
@@ -155,18 +156,9 @@ namespace Lunex {
 		// The node the graph ends in: Material Output, or the World Output of a world graph (both take a Surface)
 		const Graph::Node* FindOutput(const Graph::NodeGraph& graph);
 
-		// Curve points (RGB / Vector / Float Curves), stored as "x,y;x,y" in Properties["Curve <channel>"]
-		struct CurvePoint { float X = 0.0f, Y = 0.0f; };
-		std::vector<CurvePoint> ParseCurve(const std::string& text);
-		std::string WriteCurve(const std::vector<CurvePoint>& points);
-		// Monotone cubic tangents (Fritsch-Carlson), one per point: smooth like Blender's auto handles
-		std::vector<float> CurveTangents(const std::vector<CurvePoint>& points);
-		float EvaluateCurve(const std::vector<CurvePoint>& points, float x);
-
-		// Color ramp stops, stored as "pos:r,g,b,a;pos:r,g,b,a" in Properties["Stops"]
-		struct RampStop { float Position = 0.0f; glm::vec4 Color{ 1.0f }; };
-		std::vector<RampStop> ParseRamp(const std::string& text);
-		std::string WriteRamp(const std::vector<RampStop>& stops);
+		// Curve points in Properties["Curve <channel>"], ramp stops in Properties["Stops"]
+		using Graph::CurvePoint; using Graph::ParseCurve; using Graph::WriteCurve; using Graph::CurveTangents; using Graph::EvaluateCurve;
+		using Graph::RampStop; using Graph::ParseRamp; using Graph::WriteRamp; using Graph::EvaluateRamp;
 
 		// Image Texture color space from the file name: "Non-Color" for data maps (normal, roughness, ORM...), else "sRGB"
 		std::string GuessColorSpace(const std::string& path);

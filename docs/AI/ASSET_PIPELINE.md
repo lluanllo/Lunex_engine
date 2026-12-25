@@ -168,6 +168,7 @@ Follow Checker Texture (`CheckerTexture`):
 - `GeometryNodesComponent` has the graph path and the entity's own values of the graph's Group Input sockets (`Values` for numbers, `Texts` for strings and materials).
 - `Lunex/src/Scene/Systems/GeometryNodesSystem.h` evaluates on a worker and shows the result through the entity's `MeshComponent`; again only when the graph, the values, the input mesh, an object read by Object Info or the used time changes. The result is not saved.
 - Evaluator: `Lunex/src/Geometry/Evaluation/GeometryEvaluator.h` (`GeometryNodes::Evaluate`).
+- **Particles** are part of the geometry that goes through the nodes (`GeometrySet::Emitters`, `Lunex/src/Geometry/Data/ParticleEmitter.h`; category "Particles", `Lunex/src/Geometry/Nodes/ParticleNodes.cpp`). Particle Emitter makes one from a mesh, a curve, points or instances; the values of its Birth and Shape groups are fields read where each particle is born. Forces, Turbulence, Attractor, Vortex, Collide, Over Life, Sprite and Trail change those that pass through them; Join Geometry puts several in one effect. The entity runs them (`GeometryNodesComponent::State.Particles`, `Lunex/src/Scene/Components/ParticleEffect.h`); an emitter keeps its particles when the graph runs again, matched by the node that made it. Starters: `Lunex/src/Geometry/Asset/ParticleEffectGraphs.cpp`.
 
 ### Add a geometry node
 

@@ -14,23 +14,31 @@ namespace Lunex::UI {
 
 	using namespace Graph;
 
+	namespace {
+		// Drawing a node must not write in it (node.Properties[key] would): the undo history would see a change
+		std::string Read(const Node& node, const std::string& key) {
+			const auto it = node.Properties.find(key);
+			return it != node.Properties.end() ? it->second : std::string();
+		}
+	}
+
 	bool CurveWidget(Node& node, const std::vector<std::string>& channels, float lo, float hi) {
 		bool changed = false;
 		const float width = ImGui::CalcItemWidth();
-		std::string& channel = node.Properties["Channel"];
+		std::string channel = Read(node, "Channel");
 		if (std::find(channels.begin(), channels.end(), channel) == channels.end()) channel = channels[0];
 		if (channels.size() > 1) {
 			for (size_t i = 0; i < channels.size(); i++) {
 				if (i) ImGui::SameLine(0.0f, 2.0f);
 				const bool active = channel == channels[i];
 				if (active) ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.28f, 0.45f, 0.70f, 1.0f));
-				if (ImGui::Button(channels[i].c_str(), ImVec2(28.0f, 0.0f))) channel = channels[i];
+				if (ImGui::Button(channels[i].c_str(), ImVec2(28.0f, 0.0f))) node.Properties["Channel"] = channel = channels[i];
 				if (active) ImGui::PopStyleColor();
 			}
 		}
 
 		const std::string key = "Curve " + channel;
-		auto points = MaterialGraph::ParseCurve(node.Properties[key]);
+		auto points = MaterialGraph::ParseCurve(Read(node, key));
 		const ImVec2 p0 = ImGui::GetCursorScreenPos();
 		const ImVec2 size(width, width * 0.8f);
 		const ImVec2 p1(p0.x + size.x, p0.y + size.y);
@@ -105,9 +113,9 @@ namespace Lunex::UI {
 
 	bool RampWidget(Node& node, NodeGraphEditor& editor) {
 		bool changed = false;
-		auto stops = MaterialGraph::ParseRamp(node.Properties["Stops"]);
-		int selected = std::clamp(std::atoi(node.Properties["Selected"].c_str()), 0, static_cast<int>(stops.size()) - 1);
-		const bool constant = node.Properties["Interpolation"] == "Constant";
+		auto stops = MaterialGraph::ParseRamp(Read(node, "Stops"));
+		int selected = std::clamp(std::atoi(Read(node, "Selected").c_str()), 0, static_cast<int>(stops.size()) - 1);
+		const bool constant = Read(node, "Interpolation") == "Constant";
 		const float width = ImGui::CalcItemWidth();
 		const float barH = 20.0f, markerH = 9.0f;
 

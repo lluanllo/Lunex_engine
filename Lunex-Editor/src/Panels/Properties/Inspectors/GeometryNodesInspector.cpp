@@ -122,6 +122,7 @@ namespace Lunex::Inspectors {
 			using namespace UI;
 			ComponentDrawer::DrawSectionHeader("", "Result");
 			if (state.Result) TextWrapped(std::to_string(state.Triangles) + " triangles" + (state.UsesTime ? ", animated (Scene Time)" : ""), TextVariant::Muted);
+			if (state.Particles.HasEmitters()) TextWrapped(GeometryNodesPanel::ParticleSummary(state), TextVariant::Muted);
 			for (const auto& error : state.Errors) TextWrapped("! " + error.Text, TextVariant::Warning);
 		}
 	}
@@ -131,7 +132,7 @@ namespace Lunex::Inspectors {
 		ComponentDrawer::Draw<GeometryNodesComponent>("Geometry Nodes", entity, [entity](auto& component) mutable {
 			ComponentDrawer::BeginIndent();
 			if (component.GraphPath.empty()) {
-				TextWrapped("Build this entity's mesh with nodes: primitives, curves, extrusions, scattering and instancing, materials per face.", TextVariant::Muted);
+				TextWrapped("Build this entity's mesh with nodes: primitives, curves, extrusions, scattering and instancing, materials per face, and particles.", TextVariant::Muted);
 				if (ButtonBlock("New Geometry Nodes", ButtonVariant::Primary)) {
 					const std::filesystem::path path = GeometryNodesPanel::CreateForEntity(entity.GetComponent<TagComponent>().Tag);
 					component.GraphPath = Stored(path);
@@ -146,6 +147,10 @@ namespace Lunex::Inspectors {
 				if (auto asset = GeometryNodes::GeometryNodesAsset::GetOrLoad(Project::ResolveAssetPath(component.GraphPath)); asset && asset->Graph)
 					DrawInterface(component, *asset);
 				DrawState(component.State);
+				if (component.State.Particles.HasEmitters()) {
+					PropertyCheckbox("Play On Start", component.PlayParticles, "The particles start with the game. Off: a script or blueprint plays them (Play Particles)");
+					if (Button("Restart Particles", ButtonVariant::Default, ButtonSize::Small)) component.State.Particles.Restart();
+				}
 			}
 			// Drop an existing .lugeo from the Content Browser
 			AcceptDrop(GeometryNodes::kAssetExtension, component.GraphPath);
