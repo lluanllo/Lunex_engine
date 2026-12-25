@@ -42,6 +42,7 @@ namespace Lunex::VulkanScene {
 		TracedLight Traced;                         // traced light of the editor view (raster): probes, caustics
 		LocalVolumes Volumes;                       // the media of smoke, clouds and particle volumes (3D atlas)
 		FroxelFog Fog;                              // fills the fog grid of each view (ViewTargets::Fog)
+		EyeMeter Eyes;                              // measures how bright each view is (ViewTargets::Eye)
 		GpuMeshCache Meshes;
 		uint64_t FrameCounter = 0;
 		// What the view being rendered draws (here for their memory: views are rendered one at a time)

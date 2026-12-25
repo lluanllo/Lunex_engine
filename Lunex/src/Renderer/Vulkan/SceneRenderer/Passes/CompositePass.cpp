@@ -25,7 +25,7 @@ namespace Lunex::VulkanScene::Passes {
 			vkCmdBindPipeline(pc.Cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, pipeline);
 			BindPostSet(pc, PostSet(pc, vt.HDR.get(), bloom.Chain ? vt.Bloom[0].get() : nullptr, bloom.Flare ? vt.Flare.get() : nullptr));
 			PushPost(pc, {
-				glm::vec4(pp.BloomIntensity, post ? pp.Exposure : 1.0f, post ? pp.Gamma : 2.2f, pp.ChromaticAberrationIntensity),
+				glm::vec4(pp.BloomIntensity, post ? pp.Exposure * vt.EyeExposure : 1.0f, post ? pp.Gamma : 2.2f, pp.ChromaticAberrationIntensity),
 				glm::vec4(pp.VignetteIntensity, pp.VignetteRoundness, pp.VignetteSmoothness, pp.LensFlareIntensity), {},
 				glm::ivec4((bloom.Visible ? 1 : 0) | (bloom.Flare ? 2 : 0), post && pp.EnableVignette ? 1 : 0, post && pp.EnableChromaticAberration ? 1 : 0, post ? pp.ToneMapOperator : 0) });
 			DrawFullscreen(pc.Cmd);

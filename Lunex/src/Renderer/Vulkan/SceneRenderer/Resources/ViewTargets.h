@@ -13,6 +13,7 @@
  */
 
 #include "Renderer/Vulkan/SceneRenderer/Resources/GpuBuffer.h"
+#include "Renderer/Vulkan/SceneRenderer/Frame/EyeMeter.h"
 #include "Renderer/Vulkan/SceneRenderer/Frame/MotionHistory.h"
 #include "Renderer/Vulkan/SceneRenderer/Frame/RenderResolution.h"
 #include "Renderer/Vulkan/SceneRenderer/Volumes/FroxelFog.h"
@@ -33,6 +34,8 @@ namespace Lunex::VulkanScene {
 		bool ReadbackPending = false;
 		Buffer RegionReadback;                     // entity IDs of a box selection (grows on demand)
 		glm::ivec4 RegionPending{ 0 };             // rectangle copied into it (width 0 = none)
+		Buffer EyeReadback;                        // histogram of the image (eye adaptation, on demand)
+		bool EyePending = false;
 		bool TimestampsPending = false;
 	};
 
@@ -55,6 +58,8 @@ namespace Lunex::VulkanScene {
 		bool TemporalValid = false;
 		Ref<VulkanTexture2D> ToneMapped;                   // 8-bit image FXAA reads (on demand)
 		std::vector<Ref<VulkanTexture2D>> Bloom;
+		ViewEye Eye;                                       // eye adaptation
+		float EyeExposure = 1.0f;                          // what it multiplies the exposure by this frame
 
 		// Upscaling: the output-resolution twins of HDR (the upscaler writes it), Depth, Entity, Velocity
 		// (rebuilt from the scene's), the full motion vectors DLSS reads (render resolution), and what the engine's own

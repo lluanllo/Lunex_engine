@@ -905,6 +905,7 @@ project "Lunex-Tests"
         "Lunex/src/Physics/Components/ColliderComponent.cpp", "Lunex/src/Physics/Components/RigidBodyComponent.cpp",
         "Lunex/src/Core/JobSystem/JobSystem.cpp", "Lunex/src/Core/JobSystem/JobCounter.cpp", "Lunex/src/Navigation/NavMesh.cpp",
         "Lunex/src/Renderer/Vulkan/PathTracer/Lights/LightLists.cpp",
+        "Lunex/src/Renderer/PostProcess/EyeAdaptation.cpp",
         "Lunex/src/Renderer/Lod/MeshLods.cpp", "vendor/meshoptimizer/allocator.cpp", "vendor/meshoptimizer/simplifier.cpp"
     }
 
