@@ -716,6 +716,8 @@ project "Lunex"
         symbols "on"
 
     filter { "system:windows", "configurations:Debug" }
+        buildoptions { "/bigobj" }
+        buildoptions { "/bigobj" }   -- without optimization the serializers pass the sections an object file holds
         libdirs { "$(SolutionDir)vendor/assimp/lib/Debug" }
         links
         {
