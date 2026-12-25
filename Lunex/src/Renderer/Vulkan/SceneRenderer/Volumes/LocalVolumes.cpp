@@ -7,74 +7,15 @@
 
 namespace Lunex::VulkanScene {
 
-	namespace {
-		constexpr VkFormat kAtlasFormat = VK_FORMAT_R16G16B16A16_SFLOAT;
-
-		void ToGeneral(VkCommandBuffer cmd, VkImage image, VkImageLayout from) {
-			VkImageMemoryBarrier2 b{ VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER_2 };
-			b.srcStageMask = VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT;
-			b.srcAccessMask = VK_ACCESS_2_MEMORY_READ_BIT | VK_ACCESS_2_MEMORY_WRITE_BIT;
-			b.dstStageMask = VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT;
-			b.dstAccessMask = VK_ACCESS_2_MEMORY_READ_BIT | VK_ACCESS_2_MEMORY_WRITE_BIT;
-			b.oldLayout = from;
-			b.newLayout = VK_IMAGE_LAYOUT_GENERAL;
-			b.srcQueueFamilyIndex = b.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
-			b.image = image;
-			b.subresourceRange = { VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1 };
-			VkDependencyInfo dep{ VK_STRUCTURE_TYPE_DEPENDENCY_INFO };
-			dep.imageMemoryBarrierCount = 1;
-			dep.pImageMemoryBarriers = &b;
-			vkCmdPipelineBarrier2(cmd, &dep);
-		}
-	}
-
 	VkSampler LocalVolumes::GetSampler() const {
 		return VulkanContext::Get().GetSampler(VK_FILTER_LINEAR, VK_SAMPLER_MIPMAP_MODE_NEAREST, VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE);
 	}
 
 	bool LocalVolumes::CreateAtlas(uint32_t depth) {
-		auto& ctx = VulkanContext::Get();
-		const VkDevice dev = ctx.GetDevice();
-		const uint32_t side = depth > 1 ? kVolumeBrick : 1;
-		VkImageCreateInfo info{ VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO };
-		info.imageType = VK_IMAGE_TYPE_3D;
-		info.format = kAtlasFormat;
-		info.extent = { side, side, depth };
-		info.mipLevels = 1;
-		info.arrayLayers = 1;
-		info.samples = VK_SAMPLE_COUNT_1_BIT;
-		info.tiling = VK_IMAGE_TILING_OPTIMAL;
-		info.usage = VK_IMAGE_USAGE_STORAGE_BIT | VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT;
-		info.initialLayout = VK_IMAGE_LAYOUT_UNDEFINED;
-		if (vkCreateImage(dev, &info, nullptr, &m_Image) != VK_SUCCESS) return false;
-		VkMemoryRequirements req;
-		vkGetImageMemoryRequirements(dev, m_Image, &req);
-		m_Memory = ctx.Allocate(req, VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT);
-		vkBindImageMemory(dev, m_Image, m_Memory.Memory, m_Memory.Offset);
-		VkImageViewCreateInfo view{ VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO };
-		view.image = m_Image;
-		view.viewType = VK_IMAGE_VIEW_TYPE_3D;
-		view.format = kAtlasFormat;
-		view.subresourceRange = { VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1 };
-		if (vkCreateImageView(dev, &view, nullptr, &m_View) != VK_SUCCESS) return false;
-		m_Depth = depth;
+		const uint32_t side = depth > 1 ? kVolumeBrick : 1;   // (a single voxel while unused)
+		m_Atlas = Image3D::Create(side, side, depth);
 		m_Cleared = false;
-		m_Fresh = true;
-		return true;
-	}
-
-	void LocalVolumes::DestroyAtlas() {
-		if (!m_Image) return;
-		auto& ctx = VulkanContext::Get();
-		const VkDevice dev = ctx.GetDevice();
-		ctx.DeferDelete([dev, image = m_Image, view = m_View, memory = m_Memory] {
-			vkDestroyImageView(dev, view, nullptr);
-			vkDestroyImage(dev, image, nullptr);
-			VulkanContext::Get().Free(memory);
-		});
-		m_Image = VK_NULL_HANDLE;
-		m_View = VK_NULL_HANDLE;
-		m_Depth = 0;
+		return m_Atlas != nullptr;
 	}
 
 	bool LocalVolumes::EnsureResources() {
@@ -101,8 +42,7 @@ namespace Lunex::VulkanScene {
 	}
 
 	void LocalVolumes::Prepare(uint32_t count) {
-		if (count == 0 || !EnsureResources() || m_Depth >= kVolumeBrick * kMaxVolumes) return;
-		DestroyAtlas();
+		if (count == 0 || !EnsureResources() || m_Atlas->GetDepth() >= kVolumeBrick * kMaxVolumes) return;
 		if (!CreateAtlas(kVolumeBrick * kMaxVolumes)) { m_Failed = true; m_Pipeline = VK_NULL_HANDLE; LNX_LOG_ERROR("Local volumes: no atlas"); }
 	}
 
@@ -113,11 +53,11 @@ namespace Lunex::VulkanScene {
 		if (count == 0) {
 			// Nothing to bake: the placeholder only needs to be valid once
 			if (!m_Cleared) {
-				ToGeneral(cmd, m_Image, m_Fresh ? VK_IMAGE_LAYOUT_UNDEFINED : VK_IMAGE_LAYOUT_GENERAL);
-				m_Fresh = false;
+				// (after the readers of the last volumes, when there were some)
+				if (!m_Atlas->Begin(cmd)) GpuBarrier(cmd, readers, VK_ACCESS_2_SHADER_READ_BIT | VK_ACCESS_2_TRANSFER_READ_BIT, VK_PIPELINE_STAGE_2_TRANSFER_BIT, VK_ACCESS_2_TRANSFER_WRITE_BIT);
 				const VkClearColorValue zero{};
 				const VkImageSubresourceRange range{ VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1 };
-				vkCmdClearColorImage(cmd, m_Image, VK_IMAGE_LAYOUT_GENERAL, &zero, 1, &range);
+				vkCmdClearColorImage(cmd, m_Atlas->GetImage(), VK_IMAGE_LAYOUT_GENERAL, &zero, 1, &range);
 				vkCmdFillBuffer(cmd, m_Majorants.Handle, 0, VK_WHOLE_SIZE, 0);
 				GpuBarrier(cmd, VK_PIPELINE_STAGE_2_TRANSFER_BIT, VK_ACCESS_2_TRANSFER_WRITE_BIT, readers, VK_ACCESS_2_SHADER_READ_BIT | VK_ACCESS_2_TRANSFER_READ_BIT);
 				m_Cleared = true;
@@ -125,12 +65,8 @@ namespace Lunex::VulkanScene {
 			return;
 		}
 		count = std::min<uint32_t>(count, kMaxVolumes);
-		if (m_Depth < kVolumeBrick * kMaxVolumes) return;   // (Prepare was not called)
-		if (m_Fresh) {
-			ToGeneral(cmd, m_Image, VK_IMAGE_LAYOUT_UNDEFINED);
-			m_Fresh = false;
-		}
-		else {
+		if (m_Atlas->GetDepth() < kVolumeBrick * kMaxVolumes) return;   // (Prepare was not called)
+		if (!m_Atlas->Begin(cmd)) {
 			// The last readers (an earlier view or frame) are done before it is written again
 			GpuBarrier(cmd, readers, VK_ACCESS_2_SHADER_READ_BIT | VK_ACCESS_2_TRANSFER_READ_BIT,
 				VK_PIPELINE_STAGE_2_TRANSFER_BIT | VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT, VK_ACCESS_2_TRANSFER_WRITE_BIT | VK_ACCESS_2_SHADER_WRITE_BIT);
@@ -146,7 +82,7 @@ namespace Lunex::VulkanScene {
 		alloc.pSetLayouts = &m_SetLayout;
 		if (vkAllocateDescriptorSets(VulkanContext::Get().GetDevice(), &alloc, &set) != VK_SUCCESS) return;
 		const VkDescriptorBufferInfo source{ volumes, 0, VK_WHOLE_SIZE }, majorants{ m_Majorants.Handle, 0, VK_WHOLE_SIZE };
-		const VkDescriptorImageInfo atlas{ VK_NULL_HANDLE, m_View, VK_IMAGE_LAYOUT_GENERAL };
+		const VkDescriptorImageInfo atlas{ VK_NULL_HANDLE, m_Atlas->GetView(), VK_IMAGE_LAYOUT_GENERAL };
 		const VkWriteDescriptorSet writes[3] = {
 			{ VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, nullptr, set, 0, 0, 1, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, nullptr, &source, nullptr },
 			{ VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, nullptr, set, 1, 0, 1, VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, &atlas, nullptr, nullptr },

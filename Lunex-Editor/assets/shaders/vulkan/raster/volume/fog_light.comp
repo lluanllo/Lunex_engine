@@ -1,0 +1,31 @@
+// Compute:
+// Light the fog scatters toward the viewer in each cell of the grid, per unit of scattering: one sample at a
+// point of the cell that changes every frame (fog_history.comp averages them)
+
+#include "fog_common.glsl"
+#include "../lib/shading.glsl"
+#include "../lib/air_light.glsl"
+layout(local_size_x = 4, local_size_y = 4, local_size_z = 4) in;
+
+void main() {
+	ivec3 cell = ivec3(gl_GlobalInvocationID);
+	if (any(greaterThanEqual(cell, PP.Grid.xyz))) return;
+	float t0 = FogSliceStart(float(cell.z)), t1 = FogSliceStart(float(cell.z + 1));
+	float reach = imageLoad(uReach, cell.xy).r;
+	if (t0 > reach) { imageStore(uLight, cell, vec4(0.0)); return; }
+	// A sequence that fills the cell evenly over the frames. A cell and the six around it, which the history step
+	// averages, take seven different sevenths of it: x + 2y + 3z is different (mod 7) in all of them
+	float seventh = float((cell.x + 2 * cell.y + 3 * cell.z) % 7) / 7.0;
+	vec3 u = fract(seventh * vec3(2.0, 3.0, 1.0) + float(PP.Info.x) * vec3(0.8191725, 0.6710436, 0.5497005));
+	vec2 uv = min(FogColumnUV(vec2(cell.xy) + u.xy), vec2(1.0));
+	vec3 start = WorldAt(uv, 0.0), rd = normalize(WorldAt(uv, 1.0) - start);
+	// (never behind the surfaces: the light there is that of the next room)
+	t1 = min(t1, reach);
+	float t = mix(t0, t1, u.z);
+	vec3 p = start + rd * t;
+	float across = length(WorldAt(FogColumnUV(vec2(cell.xy) + vec2(1.0, 0.0)), 1.0) - WorldAt(FogColumnUV(vec2(cell.xy)), 1.0)) /
+		max(length(WorldAt(uv, 1.0) - start), 1e-4) * t;
+	vec3 piece = vec3(t - t0, t1 - t, across * across / 12.0);
+	vec3 light = LightAt(p, rd, F.VolScatter.w, piece) + AirAmbient();
+	imageStore(uLight, cell, vec4(min(light, vec3(6e4)), 1.0));
+}

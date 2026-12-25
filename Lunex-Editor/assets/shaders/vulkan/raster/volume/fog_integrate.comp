@@ -1,0 +1,28 @@
+// Compute:
+// Adds up the fog of each column of the grid from the viewer on: light gathered and light let through up to the
+// end of each slice
+
+#include "fog_common.glsl"
+layout(local_size_x = 8, local_size_y = 8) in;
+
+void main() {
+	ivec2 column = ivec2(gl_GlobalInvocationID.xy);
+	if (any(greaterThanEqual(column, PP.Grid.xy))) return;
+	vec2 uv = FogColumnUV(vec2(column) + 0.5);
+	vec3 start = WorldAt(uv, 0.0), rd = normalize(WorldAt(uv, 1.0) - start);
+	vec3 scatter = F.VolScatter.rgb, extinction = F.VolScatter.rgb + F.VolAbsorb.rgb;
+	vec3 light = vec3(0.0), T = vec3(1.0);
+	float t0 = 0.0;
+	for (int z = 0; z < PP.Grid.z; z++) {
+		float t1 = FogSliceStart(float(z + 1)), dt = t1 - t0;
+		float rho = FogDensity(start + rd * 0.5 * (t0 + t1));
+		vec3 sigmaT = extinction * rho;
+		vec3 S = (scatter * texelFetch(uHistory, ivec3(column, z), 0).rgb + F.VolEmission.rgb) * rho;
+		vec3 Ts = exp(-sigmaT * dt);
+		// Energy-conserving step: the light scattered inside the step is dimmed by the step itself
+		light += T * mix(S * dt, (S - S * Ts) / max(sigmaT, vec3(1e-6)), greaterThan(sigmaT, vec3(1e-6)));
+		T *= Ts;
+		imageStore(uLight, ivec3(column, z), vec4(light, dot(T, vec3(1.0 / 3.0))));
+		t0 = t1;
+	}
+}

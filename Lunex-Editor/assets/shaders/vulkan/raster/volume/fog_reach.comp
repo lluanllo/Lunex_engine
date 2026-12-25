@@ -1,0 +1,18 @@
+// Compute:
+// How far the farthest surface seen through each column of the fog grid is (1e5: the sky)
+
+#include "fog_common.glsl"
+layout(local_size_x = 8, local_size_y = 8) in;
+
+void main() {
+	ivec2 column = ivec2(gl_GlobalInvocationID.xy);
+	if (any(greaterThanEqual(column, PP.Grid.xy))) return;
+	ivec2 size = textureSize(uDepth, 0);
+	ivec2 first = column * PP.Grid.w, last = min(first + PP.Grid.w, size);
+	float depth = 0.0;
+	for (int y = first.y; y < last.y && depth < 1.0; y++)
+		for (int x = first.x; x < last.x; x++) depth = max(depth, texelFetch(uDepth, ivec2(x, y), 0).r);
+	vec2 uv = 0.5 * vec2(first + last) / vec2(size);
+	float reach = depth < 1.0 ? length(WorldAt(uv, depth) - WorldAt(uv, 0.0)) : 1e5;
+	imageStore(uReach, column, vec4(reach));
+}
