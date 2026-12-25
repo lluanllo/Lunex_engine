@@ -716,6 +716,8 @@ project "Lunex"
         symbols "on"
 
     filter { "system:windows", "configurations:Debug" }
+        buildoptions { "/bigobj" }
+        buildoptions { "/bigobj" }   -- without optimization the serializers pass the sections an object file holds
         libdirs { "$(SolutionDir)vendor/assimp/lib/Debug" }
         links
         {
@@ -883,10 +885,13 @@ project "Lunex-Tests"
         "Lunex/src/Animation/Graph/AnimGraph.cpp", "Lunex/src/Animation/Graph/AnimNodes.cpp", "Lunex/src/Animation/Graph/AnimGraphInstance.cpp",
         "Lunex/src/Graph/NodeGraph.cpp",
         "Lunex/src/Resources/Animation/Animation.cpp",
+        "Lunex/src/Resources/Mesh/ModelCache.cpp",
         "Lunex/src/Network/NetTransport.cpp",
         "Lunex/src/Scripting/Runtime/GameWindow.cpp", "Lunex/src/Scripting/Runtime/GameOptionsFile.cpp",
         "Lunex/src/Scripting/Bindings/ScriptWarningLog.cpp",
         "Lunex/src/Math/Math.cpp",
+        "Lunex/src/Scene/EntityClipboardData.cpp", "Lunex/src/Assets/Core/AssetIdentity.cpp", "Lunex/src/Core/UUID.cpp",
+        "Lunex/src/Scripting/ScriptDependencies.cpp",
         "Lunex/src/Physics/CustomMotionState.cpp", "Lunex/src/Physics/PhysicsWorld.cpp", "Lunex/src/Physics/Debug/PhysicsDebugDrawer.cpp",
         "Lunex/src/Physics/Components/ColliderComponent.cpp", "Lunex/src/Physics/Components/RigidBodyComponent.cpp"
     }

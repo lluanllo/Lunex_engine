@@ -3,6 +3,7 @@
 
 #include "Scene/Entity.h"
 #include "Scene/Components.h"
+#include "Scene/EntityClipboardData.h"
 #include "Scene/SceneSerializer.h"
 #include "Log/Log.h"
 #include "Project/Project.h"
@@ -291,25 +292,14 @@ namespace Lunex {
 		std::unordered_map<UUID, Entity> idMapping;
 		
 		// Create all entities first
-		std::unordered_map<uint64_t, UUID> newIDs;
-		for (const auto& entityData : m_EntityData) newIDs[static_cast<uint64_t>(entityData.EntityID)] = UUID();
+		std::unordered_map<uint64_t, uint64_t> newIDs;
+		for (const auto& entityData : m_EntityData) newIDs[static_cast<uint64_t>(entityData.EntityID)] = static_cast<uint64_t>(UUID());
 		for (const auto& entityData : m_EntityData) {
 			Entity newEntity;
 			const bool complete = entityData.Components.size() == 1 && entityData.Components[0].ComponentType == kEntityData;
 			if (complete) {
 				// References between the entities of the prefab (joints, cloth pins, buttons...) follow them
-				std::string text = entityData.Components[0].SerializedData;
-				const std::string own = "Entity: " + std::to_string(static_cast<uint64_t>(entityData.EntityID));
-				if (const size_t p = text.find(own); p != std::string::npos) text.replace(p, own.size(), "Entity: " + std::to_string(static_cast<uint64_t>(newIDs[static_cast<uint64_t>(entityData.EntityID)])));
-				for (const auto& [from, to] : newIDs) {
-					if (from < 10000000000ull) continue;   // not a generated ID: could be any other number
-					const std::string a = std::to_string(from), b = std::to_string(static_cast<uint64_t>(to));
-					for (size_t p = text.find(a); p != std::string::npos; p = text.find(a, p + b.size())) {
-						const bool digitBefore = p > 0 && std::isdigit(static_cast<unsigned char>(text[p - 1]));
-						const bool digitAfter = p + a.size() < text.size() && std::isdigit(static_cast<unsigned char>(text[p + a.size()]));
-						if (!digitBefore && !digitAfter) text.replace(p, a.size(), b);
-					}
-				}
+				const std::string text = RemapEntityIDs(entityData.Components[0].SerializedData, static_cast<uint64_t>(entityData.EntityID), newIDs);
 				newEntity = SceneSerializer::DeserializeEntity(scene, text);
 				if (newEntity && newEntity.HasComponent<RelationshipComponent>()) newEntity.GetComponent<RelationshipComponent>().ParentID = UUID(0);
 			}

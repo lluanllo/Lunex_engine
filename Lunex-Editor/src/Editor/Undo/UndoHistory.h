@@ -14,6 +14,7 @@
 #include "Core/Core.h"
 #include "UndoTracker.h"
 
+#include <cstdint>
 #include <deque>
 #include <functional>
 #include <memory>
@@ -53,6 +54,7 @@ namespace Lunex {
 		struct Entry {
 			std::string Name;
 			std::function<void()> Undo, Redo;
+			uint64_t SceneRevision = 0;   // set by Push when the entry changes the edited scene
 		};
 		void Push(Entry entry);
 
@@ -62,6 +64,14 @@ namespace Lunex {
 		void Redo();
 		// Number of entries applied after the jump
 		void JumpTo(size_t position);
+
+		// ---- State of the edited scene (unsaved changes) ----
+		// Equal revisions: same scene content. Undoing back to a revision returns to it
+		uint64_t SceneRevision() const;
+		// The edited scene was replaced: the history starts over at its state, now
+		void Adopt(const Ref<Scene>& scene);
+		// Records, now, a change of the scene that was not compared yet (before save or discard)
+		void Flush(const Ref<Scene>& scene);
 
 		const std::deque<Entry>& GetEntries() const { return m_Entries; }
 		size_t GetPosition() const { return m_Position; }
@@ -76,6 +86,9 @@ namespace Lunex {
 		std::deque<Entry> m_Entries;
 		size_t m_Position = 0;
 		static constexpr size_t kMaxEntries = 200;
+		uint64_t m_BaseRevision = 0;   // of the state before the first entry
+		uint64_t m_LastRevision = 0;
+		bool m_PushingScene = false;   // the scene tracker is the one pushing
 
 		bool m_Activity = true;
 		std::shared_ptr<SceneTracker> m_SceneTracker;

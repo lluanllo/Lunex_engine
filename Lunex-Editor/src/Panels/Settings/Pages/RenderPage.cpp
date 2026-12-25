@@ -44,7 +44,7 @@ namespace Lunex {
 			{
 				static const std::vector<std::string> apis = { "OpenGL 4.6", "Vulkan 1.3" };
 				int api = RHI::GetPreferredAPI() == RHI::GraphicsAPI::Vulkan ? 1 : 0;
-				if (PropertyDropdown("Graphics API", api, apis, "Backend used to talk to the GPU. Switching keeps the open scene (unsaved changes included), camera and selection.")) {
+				if (PropertyDropdown("Graphics API", api, apis, "Backend used to talk to the GPU. Switching keeps the open scene (unsaved changes are asked about), camera and selection.")) {
 					const RHI::GraphicsAPI picked = api == 1 ? RHI::GraphicsAPI::Vulkan : RHI::GraphicsAPI::OpenGL;
 					RHI::SetPreferredAPI(picked);
 					if (picked != RHI::GetCurrentAPI() && context.OnGraphicsAPISwitch) context.OnGraphicsAPISwitch(api == 1);

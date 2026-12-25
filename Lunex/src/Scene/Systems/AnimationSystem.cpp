@@ -96,7 +96,8 @@ namespace Lunex {
 		// Loads / reloads the graph and resolves its clips. Returns false when there is none to run.
 		bool SyncGraph(AnimatorComponent& animator, const Model& model, bool recheck) {
 			auto& run = animator.GraphRun;
-			// The file is looked up a few times a second; edits of the loaded graph are seen every frame
+			// The file is looked up a few times a second (each animator in a frame of its own: all at once is a hitch);
+			// edits of the loaded graph are seen every frame
 			if (recheck || !run.Asset || run.ModelPtr != &model) {
 				const auto asset = AnimGraphAsset::GetOrLoad(Project::ResolveAssetPath(animator.Graph));
 				if (!asset) return run.Instance != nullptr;
@@ -249,7 +250,7 @@ namespace Lunex {
 			const bool editing = animator.UseEditPose && animator.EditPose.size() == skeleton.Nodes.size();
 			animator.Events.clear();
 			// A graph picks and blends the clips itself
-			const bool graph = !editing && !animator.Graph.empty() && SyncGraph(animator, *mesh.MeshModel, (m_Frame % 32) == 0);
+			const bool graph = !editing && !animator.Graph.empty() && SyncGraph(animator, *mesh.MeshModel, ((m_Frame + entt::to_entity(e)) % 32) == 0);
 			if (editing) pose = animator.EditPose;
 			else if (graph) {
 				auto& run = animator.GraphRun;

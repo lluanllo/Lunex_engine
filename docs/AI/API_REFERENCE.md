@@ -24,8 +24,6 @@ Script builds also add `Lunex/src` to the include path, so engine headers compil
 | Scripts of entities made during play start at the **next script update** | Their `Start` has not run yet when the call returns |
 | `input.IsKeyPressed` and `IsKeyDown` are the same "is held" test; `IsKeyReleased` is "not held" | For the frame a key goes down or up use `input.WasKeyPressed` and `input.WasKeyReleased` |
 | A script changed during play is not reloaded | It is picked up at the next Play |
-| Only the script, `LunexScriptingAPI.h`, `LunexServices.h`, `LunexScriptingAPI.cpp`, `LunexPlugin.h` are checked for changes | After editing your own header, touch the `.cpp` |
-| Entities are opaque `void*` handles | Null or destroyed handles make calls do nothing (a call that asked for a change says so, see "Calls that did nothing"). To store an entity across scenes or saves use `scene.GetID` / `FindByID` |
 | Wrappers return defaults when a component or service is missing | No error: check `Exists()` |
 
 ## A script

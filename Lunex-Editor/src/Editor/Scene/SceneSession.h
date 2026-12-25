@@ -16,6 +16,7 @@
 
 #include <filesystem>
 #include <functional>
+#include <optional>
 #include <string>
 
 namespace Lunex {
@@ -27,7 +28,13 @@ namespace Lunex {
 	public:
 		std::function<void(const Ref<Scene>&)> OnContextChanged;
 		std::function<void(SceneMode)> OnModeChanged;
-		std::function<void()> OnSaved;
+		// The edited scene was written by Save / Save As (`previous`: its file before, empty: none)
+		std::function<void(const std::filesystem::path& previous)> OnSaved;
+		// A scene file was opened
+		std::function<void()> OnOpened;
+		// Asks before the edited scene is thrown away (unsaved changes), then runs `discard`
+		// or not. Empty: it runs at once
+		std::function<void(std::function<void()> discard)> Guard;
 		// Before the scene is read or replaced (save, Play, open): the Sequencer takes its preview out of it
 		std::function<void()> BeforeUse;
 
@@ -46,13 +53,27 @@ namespace Lunex {
 		// New scenes start with the size of the viewport
 		void SetViewportSize(uint32_t width, uint32_t height) { m_ViewportWidth = width; m_ViewportHeight = height; }
 
-		// Edited scene
+		// Edited scene. Request*: what the user asks for (guarded); New / Open: unconditional
+		void RequestNew();
+		void RequestOpen(const std::filesystem::path& path);
+		void RequestOpenWithDialog();
+		void Confirm(std::function<void()> discard) { if (Guard) Guard(std::move(discard)); else discard(); }
 		void New();
+		// What a new scene has in it: a camera and a sun, so the first object added is seen
+		static Ref<Scene> MakeStarter();
 		bool Open(const std::filesystem::path& path);
-		void OpenWithDialog();
-		void Save();              // Save As when it has no file yet
-		void SaveAs();
-		void SaveTo(const std::filesystem::path& path) const;   // a copy, the edited file stays the same
+		bool Save();              // Save As when it has no file yet. False: not saved
+		bool SaveAs();
+		bool SaveTo(const std::filesystem::path& path) const;   // a copy, the edited file stays the same
+
+		// ---- Unsaved changes ----
+		bool IsModified() const;
+		// Once per frame: notices changes of the scene's settings (World, shadows)
+		void TrackChanges(float deltaSeconds);
+		// Compares everything now, so IsModified is exact (before asking or saving)
+		void FlushChanges();
+		// The content differs from the file whatever the history says (recovered autosave)
+		void MarkModified() { m_ForcedModified = true; }
 
 		// Runtime
 		void Play();
@@ -71,7 +92,9 @@ namespace Lunex {
 	private:
 		void SetActive(const Ref<Scene>& scene);
 		void SetMode(SceneMode mode);
-		void Write(const Ref<Scene>& scene, const std::filesystem::path& path) const;
+		bool Write(const Ref<Scene>& scene, const std::filesystem::path& path) const;
+		bool SaveFile(const std::filesystem::path& path);
+		void MarkSaved();
 		std::filesystem::path ResolveScenePath(const std::string& path) const;
 		Ref<Scene> LoadScene(const std::filesystem::path& path) const;
 		// Replaces only the running scene: Stop still returns to the edited one
@@ -85,6 +108,12 @@ namespace Lunex {
 		SceneMode m_Mode = SceneMode::Edit;
 		uint32_t m_ViewportWidth = 0;
 		uint32_t m_ViewportHeight = 0;
+
+		uint64_t m_SavedRevision = 0;               // UndoHistory::SceneRevision of the file
+		std::optional<std::string> m_SavedSettings;  // taken on the first frame of the scene
+		bool m_SettingsChanged = false;
+		bool m_ForcedModified = false;
+		float m_SettingsTimer = 0.0f;
 	};
 
 }

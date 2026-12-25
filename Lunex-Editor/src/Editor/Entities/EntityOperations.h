@@ -12,6 +12,7 @@
 
 #include "Core/Core.h"
 #include "Scene/Entity.h"
+#include "Scene/EntityClipboardData.h"
 
 #include <glm/glm.hpp>
 
@@ -38,6 +39,16 @@ namespace Lunex {
 		std::vector<Entity> DuplicateSelection();
 		// Copies that share the material of the original (editing one edits all)
 		std::vector<Entity> InstanceSelection();
+
+		// ---- Clipboard (kept between the scenes of a project) ----
+		// The selected entities with everything under them
+		void CopyToClipboard();
+		void CutToClipboard();
+		// New entities (selected), where they were in the world: under the same parent if the
+		// scene has it, else at the root
+		std::vector<Entity> Paste();
+		bool CanPaste() const { return !m_Clipboard.empty(); }
+		void ClearClipboard() { m_Clipboard.clear(); }
 
 		// ---- Removal ----
 		// Children of a deleted entity stay in the scene (moved to its parent)
@@ -82,6 +93,7 @@ namespace Lunex {
 		EntitySelection& m_Selection;
 		Ref<Scene> m_Scene;
 		std::filesystem::path m_PrefabsDirectory;
+		std::vector<ClipboardEntity> m_Clipboard;   // parents before their children
 	};
 
 }

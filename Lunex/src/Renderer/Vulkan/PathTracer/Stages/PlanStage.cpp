@@ -162,8 +162,19 @@ namespace Lunex::PathTrace::Stages {
 
 		// First surfaces, bounces and what is left to shade in passes of their own
 		const TracerPipelines& pipes = r.Pipelines;
-		// (the air of the world is traced by the general path only: the split passes shade the first surfaces without it)
-		p.Split = cfg.SplitPaths && !p.Debug && !in.Medium.Enabled && in.VolumeCount == 0 && pipes.BouncePipe && pipes.FinishPipe && Ext.CmdTraceIndirect && VulkanContext::Get().HasTraceIndirect();
+		p.LensTrace = p.Lens && (p.Accumulate || !cfg.Denoise);
+		const bool canSplit = cfg.SplitPaths && !p.Debug && pipes.BouncePipe && pipes.FinishPipe && Ext.CmdTraceIndirect && VulkanContext::Get().HasTraceIndirect();
+		// Air of the world, in real time: the paths cross it from the first surface on, a pass after them up to it. An image
+		// that converges (and the lens without a filter) is traced by the general path, that has all of it.
+		// Local volumes (smoke is the first thing a pixel sees, it shadows, paths turn inside): the general path only
+		const bool airApart = in.Medium.Enabled && !p.Accumulate && !p.LensTrace;
+		p.Split = canSplit && in.VolumeCount == 0 && (!in.Medium.Enabled || airApart);
+		p.Air = p.Split && in.Medium.Enabled;
+		if (canSplit && !p.Split && !p.Accumulate && !r.SlowPathTold) {
+			r.SlowPathTold = true;
+			LNX_LOG_WARN("Path tracer: {0}: every path goes through the general ray generation shader, several times slower than the split passes (told once)",
+				in.VolumeCount > 0 ? "the scene has local volumes" : "a lens without the denoiser in a scene with a World Volume");
+		}
 		p.Shade = p.Split && cfg.SplitShare && pipes.ShadePipe;       // visible surfaces apart, their samples shaded in compute
 		p.PerSample = p.Accumulate || (p.Lens && !cfg.Denoise);
 		// More paths where the history is short or noisy
@@ -184,7 +195,6 @@ namespace Lunex::PathTrace::Stages {
 		slot.CacheUsed = p.UseCache && !p.Done;
 		slot.AdaptedPixels = static_cast<float>(p.W) * static_cast<float>(p.H);
 		if (p.Split) SizeSplitPaths(fc, p);
-		p.LensTrace = p.Lens && (p.Accumulate || !cfg.Denoise);
 	}
 
 }

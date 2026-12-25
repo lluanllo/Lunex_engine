@@ -250,6 +250,13 @@ namespace Lunex::UI {
 						  bool selected = false,
 						  bool enabled = true);
 	
+	/**
+	 * @brief Begin the window of a node graph (end it with ImGui::End). The first time it ever opens it is a
+	 * tab next to the last graph window that was docked, else next to the viewport; then imgui.ini keeps its place
+	 * @param focus Frames that it still asks for the focus (counted down here)
+	 */
+	bool BeginGraphWindow(const char* title, bool& open, int& focus);
+
 	// ============================================================================
 	// TOOLTIPS
 	// ============================================================================

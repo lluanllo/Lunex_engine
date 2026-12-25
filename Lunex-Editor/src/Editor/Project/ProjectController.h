@@ -27,7 +27,10 @@ namespace Lunex {
 
 		bool Create(const std::string& name, const std::filesystem::path& location);
 		bool Open(const std::filesystem::path& projectFile);
-		void OpenWithDialog();
+		// As above, asking first when the scene has unsaved changes
+		void RequestCreate(const std::string& name, const std::filesystem::path& location);
+		void RequestOpen(const std::filesystem::path& projectFile);
+		void RequestOpenWithDialog();
 		void Save();     // the edited scene too
 		void SaveAs();
 

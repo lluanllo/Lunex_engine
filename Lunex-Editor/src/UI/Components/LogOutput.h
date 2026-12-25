@@ -12,6 +12,7 @@
 #include <vector>
 #include <string>
 #include <mutex>
+#include <filesystem>
 
 namespace Lunex::UI {
 
@@ -48,6 +49,7 @@ namespace Lunex::UI {
 		std::string Category;
 		LogLevel Level;
 		float Timestamp;
+		int Repeats = 0;       // more times it came in a row
 		
 		LogMessage() = default;
 		LogMessage(const std::string& msg, LogLevel level, const std::string& category = "General")
@@ -87,7 +89,6 @@ namespace Lunex::UI {
 		
 		// Sizing
 		float MessageSpacing = 2.0f;
-		float FilterBarHeight = 35.0f;
 	};
 	
 	// ============================================================================
@@ -95,11 +96,10 @@ namespace Lunex::UI {
 	// ============================================================================
 	
 	struct LogOutputFilters {
-		bool ShowTrace = true;
+		bool ShowTrace = false;   // (hundreds of lines per scene: only when looked for)
 		bool ShowInfo = true;
 		bool ShowWarning = true;
-		bool ShowError = true;
-		bool ShowCritical = true;
+		bool ShowError = true;   // and critical
 		bool ShowScriptMessages = true;
 		bool ShowCompileMessages = true;
 		
@@ -122,6 +122,9 @@ namespace Lunex::UI {
 		void AddMessage(const LogMessage& message);
 		void AddMessage(const std::string& message, LogLevel level, const std::string& category = "General");
 		
+		// The messages the filters let through, as text (-1: the file cannot be written; else how many)
+		int Save(const std::filesystem::path& path) const;
+
 		// Clear all messages
 		void Clear();
 		
@@ -144,6 +147,10 @@ namespace Lunex::UI {
 		const std::vector<std::string>& GetCategories() const { return m_Categories; }
 		
 	private:
+		// Kinds of message with a switch of their own in the bar
+		enum Kind { Trace = 0, Info, Warnings, Errors, Script, Compile, KindCount };
+		static Kind KindOf(LogLevel level);
+		bool& Shown(int kind);
 		void DrawLogMessage(const LogMessage& msg, int index);
 		bool PassesFilters(const LogMessage& msg) const;
 		Color GetLogLevelColor(LogLevel level) const;
@@ -157,6 +164,7 @@ namespace Lunex::UI {
 		LogOutputStyle m_Style;
 		LogOutputFilters m_Filters;
 		
+		int m_Counts[KindCount] = {};
 		bool m_ScrollToBottom = false;
 		mutable std::mutex m_Mutex;
 		

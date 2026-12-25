@@ -123,12 +123,28 @@ namespace Suite_Physics {
 			btRigidBody* body = box.Body.GetRigidBody();
 			world.RemoveRigidBody(body);
 			BodyOwner::SetHitBox(*body, true);
-			world.AddRigidBody(body);
+			world.AddRigidBody(body, 1, -1);   // (as the layers do: Bullet's own groups would part them already)
 		};
 		mark(a);
 		mark(b);
 		world.StepSimulation(1.0f / 60.0f, 1, 1.0f / 60.0f);
 		Check(pairs() == 0, "two hit boxes are not");
+		// The level: triangles that neither move nor can be pushed by a hit box
+		btTriangleMesh triangles;
+		triangles.addTriangle(btVector3(-5, 0, -5), btVector3(5, 0, -5), btVector3(0, 0, 5));
+		btBvhTriangleMeshShape shape(&triangles, true);
+		btRigidBody level(btRigidBody::btRigidBodyConstructionInfo(0.0f, nullptr, &shape));
+		level.setCollisionFlags(level.getCollisionFlags() | btCollisionObject::CF_STATIC_OBJECT);
+		world.AddRigidBody(&level, 1, -1);
+		world.StepSimulation(1.0f / 60.0f, 1, 1.0f / 60.0f);
+		Check(pairs() == 0, "nor a hit box and the triangles of the level");
+		world.RemoveRigidBody(&level);
+		level.setCollisionFlags(level.getCollisionFlags() | btCollisionObject::CF_NO_CONTACT_RESPONSE);
+		world.AddRigidBody(&level, 1, -1);
+		world.StepSimulation(1.0f / 60.0f, 1, 1.0f / 60.0f);
+		Check(pairs() == 2, "a trigger with that shape meets them");
+		world.RemoveRigidBody(&level);
+
 		Box ball(world, { 0.2f, 0.2f, 0.2f }, { 0, 0, 0 }, { 0.05f, 0.1f, 0 }, kStraight, 1.0f);
 		world.StepSimulation(1.0f / 60.0f, 1, 1.0f / 60.0f);
 		Check(pairs() == 2, "a body that falls on them meets both");

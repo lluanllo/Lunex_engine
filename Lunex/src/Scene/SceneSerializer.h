@@ -29,11 +29,14 @@ namespace Lunex {
 		SceneSerializer(const Ref<Scene>& scene);
 		
 		// ========== TEXT FORMAT (YAML) ==========
-		void Serialize(const std::string& filepath);
+		// False: the file could not be written (what was there is kept)
+		bool Serialize(const std::string& filepath);
 		bool Deserialize(const std::string& filepath);
 		
 		// ========== PARTS (undo history, save games) ==========
 		static std::string EntityToText(Entity entity);
+		// The global settings a scene file stores (World, shadows), as text
+		static std::string SettingsToText();
 		// One entity written by EntityToText, added to the scene (its ID is the one in the text)
 		static Entity DeserializeEntity(const Ref<Scene>& scene, const std::string& text);
 		// `yaml`: a document with an "Entities" list. Global settings are not touched

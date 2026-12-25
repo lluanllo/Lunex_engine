@@ -38,6 +38,7 @@ namespace Lunex {
 		m_Context = context;
 		m_IsRenaming = false;
 		m_DrawOrder.clear();
+		m_LastActive = {};
 	}
 
 	// ============================================================================
@@ -127,8 +128,21 @@ namespace Lunex {
 		m_DrawOrderBuilding.clear();
 		m_TotalEntities = static_cast<int>(m_Context->GetAllEntitiesWith<TagComponent>().size());
 
+		const Entity active = m_Selection.GetActive();
+		m_Reveal = {};
+		if (active != m_LastActive) {
+			m_LastActive = active;
+			m_RevealPath.clear();
+			if (active && m_Context->IsEntityValid(active)) {
+				m_Reveal = active;
+				for (Entity e = m_Context->GetParent(active); e; e = m_Context->GetParent(e)) m_RevealPath.push_back(e);
+			}
+		}
+
 		if (BeginChild("##EntityList", Size(0, 0), false)) {
-			for (Entity entity : GetRootEntities()) DrawEntityNode(entity, 0);
+			// Searching: every entity that matches, wherever it is, in one flat list (its parent at the right)
+			if (IsSearching()) for (Entity entity : FindMatches()) DrawEntityNode(entity, 0);
+			else for (Entity entity : GetRootEntities()) DrawEntityNode(entity, 0);
 
 			// Empty area: drop to unparent, prefabs to instantiate, click to deselect
 			ImGui::Dummy(ImVec2(ImGui::GetContentRegionAvail().x, std::max(ImGui::GetContentRegionAvail().y, 20.0f)));
@@ -172,14 +186,26 @@ namespace Lunex {
 		return m_Style.TypeDefault;
 	}
 
-	bool SceneHierarchyPanel::PassesFilter(Entity entity) const {
-		if (m_SearchFilter[0] == '\0') return true;
-		return Lower(entity.GetName()).find(Lower(m_SearchFilter)) != std::string::npos;
+	std::vector<Entity> SceneHierarchyPanel::FindMatches() const {
+		const std::string wanted = Lower(m_SearchFilter);
+		std::vector<std::pair<std::string, Entity>> found;
+		for (auto handle : m_Context->GetAllEntitiesWith<TagComponent>()) {
+			Entity entity{ handle, m_Context.get() };
+			std::string name = Lower(entity.GetName());
+			if (name.find(wanted) != std::string::npos) found.emplace_back(std::move(name), entity);
+		}
+		// The names that start with it first, then by name
+		std::stable_sort(found.begin(), found.end(), [&](const auto& a, const auto& b) {
+			const bool startA = a.first.rfind(wanted, 0) == 0, startB = b.first.rfind(wanted, 0) == 0;
+			return startA != startB ? startA : a.first < b.first;
+		});
+		std::vector<Entity> entities;
+		for (const auto& match : found) entities.push_back(match.second);
+		return entities;
 	}
 
 	void SceneHierarchyPanel::DrawEntityNode(Entity entity, int depth) {
 		using namespace UI;
-		if (!PassesFilter(entity)) return;
 		m_DrawOrderBuilding.push_back(entity);
 
 		const bool hasChildren = entity.HasComponent<RelationshipComponent>() && entity.GetComponent<RelationshipComponent>().HasChildren();
@@ -188,7 +214,7 @@ namespace Lunex {
 			auto& mesh = entity.GetComponent<MeshComponent>();
 			hasSubmeshes = mesh.MeshModel && mesh.MeshModel->GetMeshes().size() > 1;
 		}
-		const bool expandable = hasChildren || hasSubmeshes;
+		const bool expandable = !IsSearching() && (hasChildren || hasSubmeshes);
 
 		ImDrawList* dl = ImGui::GetWindowDrawList();
 		const ImVec2 rowMin = ImGui::GetCursorScreenPos();
@@ -231,6 +257,12 @@ namespace Lunex {
 			DrawIcon(dl, Icon::Eye, eye, s, IM_COL32(120, 120, 120, 255));
 			dl->AddLine(ImVec2(eye.x, eye.y + s), ImVec2(eye.x + s, eye.y), IM_COL32(200, 90, 70, 255), 1.5f);
 		}
+		if (IsSearching()) {
+			if (Entity parent = m_Context->GetParent(entity)) {
+				const float x = rowMin.x + indent + m_Style.IconSize + 24.0f + ImGui::CalcTextSize(entity.GetName().c_str()).x;
+				dl->AddText(ImVec2(x, rowMin.y + (rowHeight - ImGui::GetTextLineHeight()) * 0.5f), m_Style.TextMuted.ToImU32(), parent.GetName().c_str());
+			}
+		}
 
 		bool opened = false;
 		if (renaming) {
@@ -253,7 +285,9 @@ namespace Lunex {
 				{ ImGuiCol_HeaderHovered, Color(0, 0, 0, 0) },
 				{ ImGuiCol_HeaderActive, Color(0, 0, 0, 0) }
 			});
+			if (m_Reveal && std::find(m_RevealPath.begin(), m_RevealPath.end(), entity) != m_RevealPath.end()) ImGui::SetNextItemOpen(true);
 			opened = ImGui::TreeNodeEx(entity.GetName().c_str(), flags);
+			if (m_Reveal == entity && !ImGui::IsItemVisible()) ImGui::SetScrollHereY(0.5f);
 			HandleClick(entity);
 			HandleDragDrop(entity);
 		}
@@ -269,6 +303,7 @@ namespace Lunex {
 			if (opened && expandable) TreePop();
 			return;
 		}
+		if (!expandable) return;
 		if (opened && hasChildren) {
 			for (Entity child : m_Context->GetChildren(entity)) DrawEntityNode(child, depth + 1);
 			TreePop();

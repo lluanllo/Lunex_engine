@@ -187,7 +187,7 @@ namespace Lunex::UI {
 		const float nameY = rect.Min.y + m_Style.thumbnailSize + 2.0f;
 		CenteredText(dl, rect.Min.x, rect.GetWidth(), nameY, U32(m_Style.textColor), FitText(item.name, rect.GetWidth() - 4.0f));
 		if (!item.detail.empty())
-			CenteredText(dl, rect.Min.x, rect.GetWidth(), nameY + kNameHeight - 2.0f, U32(m_Style.mutedColor), item.detail);
+			CenteredText(dl, rect.Min.x, rect.GetWidth(), nameY + kNameHeight - 2.0f, U32(m_Style.mutedColor), FitText(item.detail, rect.GetWidth() - 4.0f));
 	}
 
 	void FileGrid::DrawRow(ImDrawList& dl, const FileGridItem& item, const ImRect& rect, size_t index) const {

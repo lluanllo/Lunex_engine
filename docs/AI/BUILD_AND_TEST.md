@@ -96,7 +96,13 @@ Add a suite: a new file in `Lunex-Tests/src/suites` with a function `int Run()` 
 Lunex-Runtime --project ../Lunex-Tests/smoke/project.lunex --opengl --windowed --frames 150 --screenshot smoke.png --exec smoke
 ```
 
+CI compares that picture with `Lunex-Tests/smoke/reference.png` (`scripts/ComparePictures.py`; more than 0.2 % of the pixels changed fails, and the artifact `linux-smoke` holds `smoke-difference.png`). The reference is the picture of the CI machine (Linux, Mesa in software, OpenGL): a picture made on your computer does not match it. When a change of the image is intended, download `smoke.png` from the artifact, look at it, and commit it as the new reference. Vulkan is not covered.
+
 It passes when the log has `SMOKE done` and no `SMOKE FAIL`. **[run]** on Windows and in CI on Linux.
+
+### What scene files lose
+
+`check_saving` in the editor's console (`Lunex/src/Scene/Serialization/SerializationCheck.h`): changes every value of every component, one at a time, saves and reads it back; then does the same with every entity of the open scene. Run it after adding a component or a field. Expected findings are texts that are not valid values and paths to files that do not exist.
 
 ### UI tests of the editor
 

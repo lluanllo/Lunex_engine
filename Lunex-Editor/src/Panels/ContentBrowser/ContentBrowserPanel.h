@@ -91,7 +91,10 @@ namespace Lunex {
 		void OpenFolder(const std::filesystem::path& directory);
 		void OpenAsset(const std::filesystem::path& path);
 		void BeginRename(const std::filesystem::path& path);
+		void SetAsStartScene(const std::filesystem::path& path);
+		// Asks once, then moves them to the recycle bin
 		void DeleteItems(const std::vector<std::filesystem::path>& items);
+		void DrawDeleteDialog();
 		void MoveDroppedItems(const std::filesystem::path& target, const std::string& pathList);
 
 		DirectoryNavigator m_Navigator;
@@ -100,6 +103,7 @@ namespace Lunex {
 		AssetThumbnailProvider m_Thumbnails;
 		AssetClipboard m_Clipboard;
 		NameDialog m_NameDialog;
+		std::vector<std::filesystem::path> m_PendingDelete;   // waiting for the confirmation
 
 		OpenFn m_OnMaterialOpen;
 		OpenFn m_OnAnimationOpen;

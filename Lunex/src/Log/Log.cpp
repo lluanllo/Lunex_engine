@@ -23,7 +23,7 @@ namespace Lunex {
 		logSinks.emplace_back(s_CallbackSink);
 		
 		logSinks[0]->set_pattern("%^[%T] %n: %v%$");
-		logSinks[1]->set_pattern("[%T] [%l] %n: %v");
+		logSinks[1]->set_pattern("[%T.%e] [%l] %n: %v");
 		logSinks[2]->set_pattern("%v");  // Callback sink: just the message
 		
 		s_CoreLogger = std::make_shared<spdlog::logger>("LUNEX", begin(logSinks), end(logSinks));

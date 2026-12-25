@@ -1,5 +1,6 @@
 #include "stpch.h"
 #include "CrashHandler.h"
+#include "Log/Log.h"
 
 #ifdef _WIN32
 #include <Windows.h>
@@ -12,6 +13,12 @@
 #endif
 
 namespace Lunex {
+
+#ifdef LNX_ENABLE_ASSERTS
+	void ReportFailedAssert(const char* condition, const char* message, const char* file, int line) {
+		LNX_LOG_ERROR("Assertion failed: {0} ({1}) at {2}:{3}", message, condition, file, line);
+	}
+#endif
 
 #ifdef _WIN32
 	namespace {

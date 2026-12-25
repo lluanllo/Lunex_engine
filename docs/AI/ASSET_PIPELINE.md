@@ -16,6 +16,7 @@ MyGame/
   .lnxast              asset index, generated (YAML)
   .lunex/              version snapshots (versions/) and project images
   Cache/Textures/      compressed textures, generated
+  Cache/Models/        imported models, generated
   Assets/
     Scenes/SampleScene.lunex
     Scripts/ Textures/ Models/ Materials/ MeshAssets/ Shaders/ Audio/ Prefabs/
@@ -92,7 +93,14 @@ Reload when the file changes on disk:
 
 ### Models
 
-Extensions (`Lunex/src/Assets/Mesh/MeshImporter.cpp`): `.obj .fbx .gltf .glb .dae .3ds .ply .stl`. Read with Assimp (`Lunex/src/Resources/Mesh/Model.cpp`, `Model::LoadModel`).
+Extensions (`Lunex/src/Assets/Mesh/MeshImporter.cpp`): `.obj .fbx .gltf .glb .dae .3ds .ply .stl`. Loading is in two halves:
+
+1. CPU, any thread: `LoadModelData` (`Lunex/src/Resources/Mesh/ModelImport.cpp`) gives a `ModelData` (`ModelData.h`): vertices, indices, bones, shape keys, materials, texture references with their sRGB flag, skeleton, clips and lights. From the model cache, else Assimp (`ImportModelData`).
+2. Main thread: `Model` (`Model.cpp`, `Model::Build`) looks for the textures next to the model and makes the meshes and textures.
+
+`SceneSerializer::Deserialize` first gives the mesh assets the scene names to `MeshAsset::Preload`, which does half 1 for them in parallel on the job system. Prefabs, spawns and `FilePath` models do both halves when they load.
+
+**Model cache** (`Cache/Models` in the project, `ModelCache.h`): one `.lxmd` per source file (path from the project folder) and import options. Used only while the size and write time of the source, of the `.bin` buffers of a glTF and of the `.mtl` of an OBJ are those it was made from, and the format and Assimp versions match; a damaged or cut entry (checksum, counts and indices are checked) is imported again. Textures are kept as the model writes them, so a moved project keeps its cache. No project: no cache. Deleting the folder is safe. A change to what the importer makes must bump `kVersion` in `ModelCache.cpp`. Entries of files or options no longer used are not removed.
 
 The import dialog (`Lunex-Editor/src/Panels/MeshImportModal.cpp`) writes only the `.lumesh`. The model file is read when the first entity that uses it loads, so **keep it in the project**. Entities share it: `MeshAsset::LoadShared` and `MaterialRegistry::LoadCurrent` return the one in memory until its file changes; who is going to change a mesh asks for its own copy (`MeshComponent::OwnModel`).
 
@@ -215,7 +223,7 @@ Properties:
   Roughness: 0.5
 ```
 
-Do not copy a `.lumat` without changing its ID: scenes find materials by ID first, so two files with one ID get mixed up. The content browser's duplicate and paste copy the ID too.
+Do not copy a `.lumat` outside the editor without changing its ID: scenes find materials by ID first, so two files with one ID get mixed up. The content browser's duplicate and copy/paste give the copy a new ID (`GiveNewAssetIDs` in `Lunex/src/Assets/Core/AssetIdentity.cpp`).
 
 For graph assets (`.lugeo`, `.lublueprint`, `.lubehavior`, `.luanimgraph`) start from a file the editor made; a node of an unknown type is dropped on load.
 
@@ -235,6 +243,8 @@ Follow the behavior tree:
 No value in `AssetType` is needed (the behavior tree has none).
 
 ## Export
+
+`Cache/` is not packed: an exported game imports each model and compresses each texture the first time it loads them, and keeps them in the `Cache` of its extracted `Project` folder (a new build extracts again, without it).
 
 Commands and output: [Build and test](BUILD_AND_TEST.md). What goes in (`Lunex/src/Project/Export/GameExporter.cpp`, `GameExporter::Export`):
 

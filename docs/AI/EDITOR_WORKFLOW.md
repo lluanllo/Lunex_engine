@@ -11,8 +11,9 @@ Checked against commit `aea176a` (2026-12-22). Read from the source; most steps 
 | Trap | What happens |
 |---|---|
 | Saving during Play or Simulate | Saves the **edited** scene, not what the game did to its copy (`SceneSession::SaveTo`). To keep a value found while playing, stop and write it again |
-| **No unsaved-changes prompt** | New Scene, Open Scene, double-clicking a scene, New or Open Project and Exit discard the scene without asking. Scenes are not autosaved and the menu bar shows no "unsaved" mark |
-| **Delete in the Content Browser** | Files and whole folders are removed from disk at once: no confirmation, no recycle bin, no undo |
+| **Unsaved changes** | New Scene, Open Scene, New or Open Project, the graphics API switch, File > Exit and the window's X ask Save / Don't save / Cancel when the scene has unsaved changes (`*` after its name in the menu bar). Benchmark and soak runs are never asked (`UnsavedWork`). Asset editors (node graphs, audio, sequences) are **not** part of that question: their `*` is in their own title |
+| **Autosave** | Every 2 minutes, a modified scene in Edit mode is copied to `Cache/Autosave` of the project, never over the scene. Saving or "Don't save" removes it. Opening a scene with a newer autosave offers Recover or Discard. Off in automated runs |
+| **Delete in the Content Browser** | Asks once, then moves files and folders to the recycle bin (Linux: the freedesktop trash). What cannot go there is left where it is, with an error. No undo in the editor |
 | **Save Project As** | Writes the project file and creates empty folders and a sample scene at the new place. **Assets are not copied**, and the Content Browser and the open scene still point to the old folder. To copy a project, copy its folder |
 
 ## Step by step
@@ -20,12 +21,13 @@ Checked against commit `aea176a` (2026-12-22). Read from the source; most steps 
 Run the editor from `Lunex-Editor/` (see [Build and test](BUILD_AND_TEST.md)). A project file on the command line skips the launcher.
 
 1. **Project.** The launcher opens at start. Create section: name, location, "Create Project" (only "Blank 3D"; "2D / Templates" says coming soon). Later: File > New Project, File > Open Project... (the project file). The folder layout is in the [Asset pipeline](ASSET_PIPELINE.md).
-2. **Scene.** A new project opens its start scene, "SampleScene" (point light, main camera, cube). File > New Scene (Ctrl+N), File > Save Scene (Ctrl+S). Save Scene As... is in the menu only: add the ".lunex" extension yourself. **Start scene:** no editor control was found; set `StartScene` in the project file (relative to the assets) with the editor closed. A build profile can override it ("Start scene" in Build Profiles).
-3. **Entities.** Add with "+ Create" in Scene Hierarchy, right-click on empty hierarchy space, or Shift+A over the viewport (Empty, Group, Mesh, Light, Camera, 3D Text, 2D, Effects, Physics, Audio, UI). Add components with "+  Add" at the top of Properties (it has a search box).
-4. **Hierarchy and prefabs.** Drag a row onto another to parent it; onto its own parent or onto empty space to unparent. Right-click a row > "Create Prefab" writes a `.luprefab` to the project's "Prefabs" folder. Place it by dropping it on the viewport or on empty hierarchy space. Parenting has limits: [Known limitations](KNOWN_LIMITATIONS.md).
-5. **Material.** Content Browser, right-click on empty space > Material. Drag the `.lumat` onto the Material section of a mesh entity, or press "+ New" there. "Nodes" (or double-click the file) opens the Node Editor; Ctrl+S with it focused saves. Surface values edited in Properties save when you let go.
+2. **Scene.** A new project opens its start scene, "SampleScene" (point light, main camera, cube). File > New Scene (Ctrl+N), File > Save Scene (Ctrl+S). Save Scene As... is Ctrl+Alt+S. A new scene has a camera and a sun. **Start scene:** Settings > Project, or right-click on a scene in the Content Browser > "Set as start scene". A build profile can override it ("Start scene" in Build Profiles).
+3. **Entities.** Copy, cut and paste (Ctrl+C, X, V with the viewport or the hierarchy focused, or the Edit menu) take the children along, keep world positions and work between scenes of a project. Add with "+ Create" in Scene Hierarchy, right-click on empty hierarchy space, or Shift+A over the viewport (Empty, Group, Mesh, Light, Camera, 3D Text, 2D, Effects, Physics, Audio, UI). Add components with "+  Add" at the top of Properties (it has a search box).
+4. **Hierarchy and prefabs.** The search lists every entity whose name contains the text, with its parent at the right. Selecting an entity elsewhere opens its parents and scrolls to its row. Drag a row onto another to parent it; onto its own parent or onto empty space to unparent. Right-click a row > "Create Prefab" writes a `.luprefab` to the project's "Prefabs" folder. Place it by dropping it on the viewport or on empty hierarchy space. Parenting has limits: [Known limitations](KNOWN_LIMITATIONS.md).
+5. **Finding assets.** The search of the Content Browser looks in the open folder and everything below it; right-click a result > "Go to its folder".
+   **Material.** Content Browser, right-click on empty space > Material. Drag the `.lumat` onto the Material section of a mesh entity, or press "+ New" there. "Nodes" (or double-click the file) opens the Node Editor; Ctrl+S with it focused saves. Surface values edited in Properties save when you let go.
 6. **Model.** Drop the file from the system onto the Content Browser (it is copied). Double-click it to import (dialog with "Add to the scene"), or drag it onto the viewport to import and place. See [Asset pipeline](ASSET_PIPELINE.md).
-7. **Animation.** Add the Animator component. "New Graph" or "Graph From Clips" makes an animation graph. To pose: select the model, Mode menu > Pose Mode (Ctrl+Tab with the mouse on the viewport), move bones with G, R, S and press I to key. Keys and curves: Preferences > Animation Editor, or double-click a `.luanim`; model clips need "Convert to Action" to be edited. Actions are written as you edit them. Rigging: components Armature ("Edit Armature" mode), Skin Weights ("Weight Paint" mode) and Rig.
+7. **Animation.** Add the Animator component. "New Graph" or "Graph From Clips" makes an animation graph. To pose: select the model, Mode menu > Pose Mode (Ctrl+Tab with the mouse on the viewport), move bones with G, R, S and press I to key. Keys and curves: View > Animation Editor, or double-click a `.luanim`; model clips need "Convert to Action" to be edited. Actions are written as you edit them. Rigging: components Armature ("Edit Armature" mode), Skin Weights ("Weight Paint" mode) and Rig.
 8. **Script and blueprint.** Content Browser > Script creates the `.cpp`; double-click opens it in the system's code editor. Add the Script component, then press "+ Add Script" and choose one of the project's scripts, or drop the `.cpp` on that button. The inspector shows the status, a "Compile" button and the variables. Blueprint: Content Browser > Blueprint, add the Blueprint component, drop the `.lublueprint` on it. API: [API reference](API_REFERENCE.md).
 9. **Geometry nodes.** Add the Geometry Nodes component, press "New Geometry Nodes", or drop a `.lugeo` on it.
 10. **Game interface.** "+ Create" > UI (elements, or ready-made Main Menu, HUD...). View > UI Editor to lay them out; "Try it" previews.
@@ -40,13 +42,13 @@ Run the editor from `Lunex-Editor/` (see [Build and test](BUILD_AND_TEST.md)). A
 
 | Panel title | Opens with | For |
 |---|---|---|
-| Scene Hierarchy, Properties, Content Browser, Viewport, Settings | always shown | Settings pages: Render, Path Tracing, Raster, World (opens World Nodes), Physics, Viewport |
-| Console | shown at start; the grave accent key | log and commands (`help`) |
-| Stats | shown at start; F1 | frame statistics |
-| Timeline | shown at start; once closed with its X nothing reopens it until restart | playback bar |
+| Scene Hierarchy, Properties, Content Browser, Viewport, Settings | always shown | Settings pages: Render, Path Tracing, Raster, World (opens World Nodes), Physics, Viewport, Project (start scene) |
+| Console | shown at start; the grave accent key | log and commands (`help`). Search, one button per kind of message with its count (Trace starts hidden), equal lines in a row counted as one, right-click a line to copy it, "Export..." writes what the filters show |
+| Stats | shown at start; F1 or View > Stats | frame statistics |
+| Timeline | shown at start; View > Timeline | playback bar |
 | Node Editor, Blueprint, Geometry Nodes, Animation Graph, Behavior Tree, Audio, Music | double-click the asset (or create it) | asset editors; `*` in the title means unsaved |
 | Sequencer | the asset, or View > Sequencer (cinematics) | cinematics |
-| Animation Editor | a `.luanim`, or Preferences > Animation Editor | keys, curves, NLA strips |
+| Animation Editor | a `.luanim`, or View > Animation Editor | keys, curves, NLA strips |
 | UI Editor | View > UI Editor | interface layout, variables, translations |
 | World Nodes | Settings > World | sky and environment graph |
 | History | Edit > History | undo list; click an entry to jump |
@@ -55,17 +57,17 @@ Run the editor from `Lunex-Editor/` (see [Build and test](BUILD_AND_TEST.md)). A
 | Audio (tabs Mixer, Events, ..., Wwise) | View > Audio | sound |
 | Input Settings, Outline Preferences, Job System Monitor | Preferences menu (Input Settings also Ctrl+K) | editor options |
 
-**Menu entries that do nothing:** Edit > Cut, Copy, Paste (disabled; there is no entity clipboard, use Duplicate or Instance); View > Scene Hierarchy, Properties, Content Browser, Console, Stats (disabled labels); Preferences > Editor Settings (disabled); Help > Documentation and About; the "Ctrl+Alt+S" shown for Save Scene As is not bound.
+View lists every panel: the ones that are always there come to the front, the others open and close. Asset editors open as a tab next to the viewport the first time; `Lunex-Editor/imgui.ini` keeps where they are put.
 
 ## Shortcuts
 
-Scoped keys work only while their place is active (mouse over the viewport or node canvas, or the panel focused), and there they replace the global action on the same key. Remap in Input Settings. Defined in `Lunex-Editor/src/Editor/Commands/EditorActions.cpp` and `Lunex-Editor/src/Editor/Input/PanelShortcuts.cpp`.
+Scoped keys work only while their place is active (mouse over the viewport or node canvas, or the panel focused), and there they replace the global action on the same key. Keys reach the actions from any panel (`ImGuiLayer::OnEvent`), except single keys over a text field and any key while a popup is open: a global action that touches the scene must check where it is (`InScene` in `EditorActions.cpp`). Remap in Input Settings. Defined in `Lunex-Editor/src/Editor/Commands/EditorActions.cpp` and `Lunex-Editor/src/Editor/Input/PanelShortcuts.cpp`.
 
 | Scope | Keys |
 |---|---|
-| Global: files | Ctrl+N / O / S scene (new, open, save); Ctrl+Shift+N / O / S project; Ctrl+Shift+B build profiles |
+| Global: files | Ctrl+N / O / S scene (new, open, save), Ctrl+Alt+S save as; Ctrl+Shift+N / O / S project; Ctrl+Shift+B build profiles |
 | Global: play | Ctrl+P play or stop; Ctrl+Shift+P pause; F10 step |
-| Global: edit | Ctrl+Z undo; Ctrl+Y or Ctrl+Shift+Z redo; Ctrl+D duplicate in place; Ctrl+A select all (viewport or hierarchy); Delete; F2 rename entity; Escape clear selection |
+| Global: edit | Ctrl+C / X / V copy, cut, paste entities (viewport or hierarchy, Object mode); Ctrl+Z undo; Ctrl+Y or Ctrl+Shift+Z redo; Ctrl+D duplicate in place; Ctrl+A select all; Delete; F2 rename; Escape clear selection. Those on entities act only from the viewport or the hierarchy |
 | Global: view | 1 to 4 gizmo none, move, rotate, scale (fixed); F1 stats; F3 colliders; F4 navmesh; grave accent console; Ctrl+K input settings |
 | Viewport, Object mode, editing | G / R / S move, rotate, scale (X, Y, Z lock the axis, with Shift the plane; type an amount; Enter confirms, Escape or right click cancels); Shift+D duplicate and move; Alt+D instance and move; X delete; Shift+A add menu |
 | Viewport, not while playing | numpad 1, 3, 7 front, right, top (Ctrl: opposite side); 9 opposite; 5 orthographic; 4, 6, 8, 2 orbit; F or numpad period frame; 0 look through camera; Ctrl+Alt+numpad 0 camera to view; Shift+Alt+Z overlays |
@@ -75,12 +77,12 @@ Scoped keys work only while their place is active (mouse over the viewport or no
 | Sculpt, Weight Paint | [ and ] brush radius (Shift: strength) |
 | Edit Armature | Ctrl+R roll; Shift+N recalculate roll |
 | Hierarchy focused | Ctrl+G group; Alt+G ungroup |
-| Content Browser focused | Ctrl+C / X / V files; Alt+Left, Right, Up navigate |
+| Content Browser focused | Ctrl+C / X / V files; Ctrl+D duplicate; F2 rename; Delete; Alt+Left, Right, Up navigate |
 | Node editors | Shift+A add; G move; X delete (Ctrl+X dissolve); Shift+D duplicate; Ctrl+C / V; F link; Ctrl+G group, Ctrl+Alt+G ungroup, Tab enter, Ctrl+Tab leave; Home frame all |
 | Asset editors | Ctrl+S saves the asset (material, blueprint, geometry nodes, anim graph, behavior tree, audio, sequence). Music saves itself |
 | Sequencer, Animation Editor | Space play; arrows step; I insert key; X delete; Shift+D duplicate. Full list in `Lunex-Editor/src/Editor/Input/PanelShortcuts.cpp` |
 
-Viewport buttons: the Mode menu (Object, Sculpt, Pose, Weight Paint, Edit Armature), the pivot and orientation buttons, and the top-right bar (snap, camera to view, lock camera, overlays, gizmos, shading).
+Viewport buttons: the Mode menu (Object, Sculpt, Pose, Weight Paint, Edit Armature), the pivot and orientation buttons, and the top-right bar (snap, camera to view, lock camera, overlays, gizmos, game interface, shading). **Game interface:** while editing, only the screen canvas of the selected element is drawn over the scene; the button shows them all. Reaches of point and spot lights, sounds and reverb zones are drawn for the selected entities only.
 
 ## Undo, and what it does not cover
 
@@ -104,7 +106,7 @@ Not covered: file operations (create, delete, rename, move, import), anything do
 | Undo, UI tests | `Lunex-Editor/src/Editor/Undo`, `Lunex-Editor/src/Editor/UiTest` |
 | Reusable widgets | `Lunex-Editor/src/UI` |
 
-Frame: `EditorLayer::OnUpdate` (jobs, script auto-compile when editing, input, viewport render with `SceneSession::Update`, previews, project autosave), then `EditorLayer::OnImGuiRender` (dockspace, menu bar, `RenderPanels`, viewport panel, `UndoShortcuts::Update`, launcher last). Code that replaces or writes the scene goes through `SceneSession`; its `OnContextChanged` hands the new scene to panels, so do not keep an old `Ref<Scene>`.
+Frame: `EditorLayer::OnUpdate` (jobs, script auto-compile when editing, input, viewport render with `SceneSession::Update`, previews, project autosave), then `EditorLayer::OnImGuiRender` (dockspace, menu bar, `RenderPanels`, viewport panel, `UndoShortcuts::Update`, launcher last). Code that replaces or writes the scene goes through `SceneSession` (what the user asks for through its `Request...` functions or `Confirm`, so that unsaved changes are asked about); its `OnContextChanged` hands the new scene to panels, so do not keep an old `Ref<Scene>`.
 
 ## Make an edit undoable
 
@@ -114,6 +116,8 @@ Frame: `EditorLayer::OnUpdate` (jobs, script auto-compile when editing, input, v
 | `PostProcessConfig` | Nothing (`RenderSettingsTracker`) |
 | A document saved as text | Call a tracker every frame it is shown: `UndoDocuments::TrackGraph`, `TrackBehavior`, `TrackSequence`, `TrackAudio`, `TrackMusic`, `TrackAnimation` (`Lunex-Editor/src/Editor/Undo/UndoDocuments.h`), or `UndoHistory::TrackDocument` with save and load functions. In `onRestored`, mark dirty or save |
 | Something else | `UndoHistory::Push({ name, undo, redo })`, or an `UndoTracker` registered with `UndoHistory::Track` |
+
+Unsaved changes come from the same history: entries of the edited scene carry a revision (`UndoHistory::SceneRevision`), so undoing back to the saved state clears the `*`. World and shadow settings are compared as text (`SceneSession::TrackChanges`).
 
 Entries are made after a key or mouse release once nothing is active or dragged. A change made by code with no input is picked up, merged, at the next interaction. Never call `Push` for scene edits: they would be recorded twice.
 
@@ -156,7 +160,7 @@ For a control in Settings: fields in a page under `Lunex-Editor/src/Panels/Setti
 
 ## UI automation
 
-Set `LUNEX_UITEST` to a script file and optionally `LUNEX_UITEST_OUT` to a folder (default: the script's). `uitest.log` there gets PASS, FAIL and a final DONE line with the counts; `shot` writes a BMP. The script starts once a project is open, so pass one on the command line. The editor closes when the script ends. All commands: header comment of `Lunex-Editor/src/Editor/UiTest/UiDriver.h` (click, drag, key, type, expect...).
+`LUNEX_UITEST_AUTOSAVE=<seconds>` turns on the scene autosave and recovery, off in these tests. Set `LUNEX_UITEST` to a script file and optionally `LUNEX_UITEST_OUT` to a folder (default: the script's). `uitest.log` there gets PASS, FAIL and a final DONE line with the counts; `shot` writes a BMP. The script starts once a project is open, so pass one on the command line. The editor closes when the script ends. All commands: header comment of `Lunex-Editor/src/Editor/UiTest/UiDriver.h` (click, drag, key, type, expect...).
 
 ```
 # a label matches whole, or by part with ~

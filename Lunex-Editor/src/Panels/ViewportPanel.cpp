@@ -58,7 +58,8 @@ namespace Lunex {
 		m_Orientation = gizmoSettings.GetOrientation();
 
 		ScopedStyle viewportPadding(ImGuiStyleVar_WindowPadding, ImVec2(0, 0));
-		if (BeginPanel("Viewport")) {
+		m_Visible = BeginPanel("Viewport");
+		if (m_Visible) {
 			UpdateBounds();
 			m_ViewportFocused = ImGui::IsWindowFocused();
 			m_ViewportHovered = ImGui::IsWindowHovered();
@@ -75,7 +76,7 @@ namespace Lunex {
 			const bool editing = sceneState != SceneState::Play;
 			// The click that confirms / cancels G / R / S must not also start a box or open a menu
 			const bool modalThisFrame = m_Modal.IsActive();
-			m_GameUI.Draw(m_Scene.get(), m_Selection, m_Projection, sceneState, m_ViewportHovered, m_ViewportFocused);
+			m_GameUI.Draw(m_Scene.get(), m_Selection, m_Projection, sceneState, m_Settings.ShowInterface, m_ViewportHovered, m_ViewportFocused);
 			DrawTransformTools(gizmoOperation, sceneState);
 
 			// Object / Sculpt / Pose / Weight Paint mode; in Sculpt mode the left button sculpts the active terrain,
@@ -124,10 +125,15 @@ namespace Lunex {
 
 			if (editing) HandleContextMenu(modalThisFrame);
 		}
+		else {
+			// Behind another tab: nothing of it answers to the mouse
+			m_ViewportFocused = m_ViewportHovered = false;
+			Application::Get().GetImGuiLayer()->BlockEvents(true);
+		}
 		EndPanel();
 
 		// The floating toolbar goes on top of the viewport
-		toolbarPanel.OnImGuiRender(sceneState, toolbarEnabled, m_ViewportBounds[0], m_ViewportSize);
+		if (m_Visible) toolbarPanel.OnImGuiRender(sceneState, toolbarEnabled, m_ViewportBounds[0], m_ViewportSize);
 	}
 
 	void ViewportPanel::UpdateBounds() {

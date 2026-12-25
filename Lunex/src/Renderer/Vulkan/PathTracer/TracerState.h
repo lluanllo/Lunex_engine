@@ -30,6 +30,7 @@ namespace Lunex::PathTrace {
 		BindlessTextures Textures;
 		ReorderGovernor Governors[kMaxViews];
 		int LastArm = -1, ArmAge = 0;
+		bool SlowPathTold = false;            // the log says once that a real-time frame could not use the split paths
 
 		AccelerationStructures Structures;
 		EmissiveMeshes Emitters;

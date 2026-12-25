@@ -54,6 +54,13 @@ void SetOnOpenOutlinePreferencesCallback(const std::function<void()>& callback) 
 		
 		// Display info
 		void SetProjectName(const std::string& name) { m_ProjectName = name; }
+		// Edit: the entity clipboard
+		std::function<void()> OnCut, OnCopy, OnPaste;
+		std::function<bool()> CanCopy, CanPaste;
+		// View
+		std::function<void()> OnToggleTimeline, OnToggleStats, OnToggleConsole;
+		std::function<bool()> IsTimelineOpen, IsStatsOpen, IsConsoleOpen;
+
 		void SetSceneName(const std::string& name) { m_SceneName = name; }
 		
 	private:

@@ -29,6 +29,8 @@ namespace Lunex {
 		bool ShowOverlays = true;
 		// Transform and navigation gizmos
 		bool ShowGizmos = true;
+		// While editing, every canvas of the game's interface over the scene; off: just the one of the selected element
+		bool ShowInterface = false;
 		// The camera looked through follows the view (Blender: Lock Camera to View)
 		bool LockCameraToView = false;
 	};

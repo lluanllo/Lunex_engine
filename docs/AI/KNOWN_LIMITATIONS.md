@@ -9,12 +9,10 @@ Checked against commit `aea176a` (2026-12-22). Every entry was confirmed in the 
 | Trap | Where | What to do |
 |---|---|---|
 | A parent with a non-uniform scale shears a turned child, and a body, a gizmo or a reparented entity can only keep position, angles and scale: those lose the shear | `Scene::GetWorldPose`, `Scene::SetWorldTransform` in `Lunex/src/Scene/Scene.cpp` | Scale the mesh, not the entity others hang from |
-| **`LNX_CORE_ASSERT` and `LNX_ASSERT` never run**, Debug included: `Lunex/src/Core/Core.h` tests `LNX_DEBUG`, `premake5.lua` defines `LN_DEBUG` | `Lunex/src/Core/Core.h` | Validate with real code; an assert in the source is only a comment |
 | Destroying a parent leaves its children alive, with the ID of a parent that is gone: their local transform becomes their world one | `Scene::DestroyEntity` | Destroy or reparent the children first. The editor (`Lunex-Editor/src/Editor/Entities/EntityOperations.cpp`) and the blueprint node Destroy Entity (`Lunex/src/Scene/Systems/BlueprintSystem.cpp`) do; `net.Despawn` of an entity without a Network Object does not (`Lunex/src/Network/NetSession.cpp`) |
 | The C++ scripts of an entity created during play start at the **next script update**, not when it is created | `ScriptingEngine::StartPending` in `Lunex/src/Scripting/ScriptingEngine.cpp` | Do not expect their `Start` to have run right after `net.Spawn`, `scene.Duplicate` or `scene.Instantiate`. Each one loads its own copy of the DLL |
-| Finding an entity by its ID walks every entity, and `GetParent` and `GetChildren` do it per relative | `Scene::GetEntityByUUID` in `Lunex/src/Scene/Scene.cpp` | Do not call it per entity and frame in big scenes |
 | `OnDetach` of the layers does not run at exit | `LayerStack::~LayerStack` in `Lunex/src/Core/LayerStack.cpp` | Clean up in destructors |
-| **Editing a header of the game does not rebuild the scripts that include it**: only the script, a plugin's own sources and the engine's API headers are compared | `ScriptBuild::NeedsCompile` in `Lunex/src/Scripting/ScriptBuild.cpp` | Save the `.cpp` files too, or delete their DLLs |
+| A header a script includes rebuilds it only when it is found next to the file that includes it or in the `Scripts` folder, with `#include "..."` | `NewestSourceTime` in `Lunex/src/Scripting/ScriptDependencies.cpp` | Include game headers by a path relative to one of the two |
 | Scene systems with the same priority run in no guaranteed order | `std::sort` in `Scene::InitializeSystems` | Give a system that depends on another a different priority |
 
 ## Reproducible defects
@@ -22,9 +20,7 @@ Checked against commit `aea176a` (2026-12-22). Every entry was confirmed in the 
 | Defect | How to see it | Cause |
 |---|---|---|
 | **Saving a project without `Assets/Scenes/SampleScene.lunex` creates it again and makes it the start scene** | Delete or rename that scene, choose another start scene, save the project | `ProjectManager::CreateDefaultScene` in `Lunex/src/Project/ProjectManager.cpp`, called on every save |
-| A material duplicated or pasted in the Content Browser keeps the ID of the original: scenes mix them up | Duplicate a material, use both in a scene, open it again | `Duplicate` and `PasteInto` in `Lunex-Editor/src/Panels/ContentBrowser/AssetFileOperations.cpp` copy the file; scenes look a material up by ID first |
 | Values given to a node material of one entity (`material.SetParameter`, graph overrides) are not in the saved scene | Save and open it again | the `MaterialComponent` serializer in `Lunex/src/Scene/Serialization/RenderComponentSerializers.cpp` writes six flat values only |
-| The Timeline panel cannot be opened again once closed with its X | Close it: it comes back at the next start | `TimelinePanel::SetOpen` has no caller |
 | Save Project As copies no assets | The new folder has empty standard folders and a sample scene | `ProjectController::SaveAs` in `Lunex-Editor/src/Editor/Project/ProjectController.cpp` |
 | "Ctrl+Alt+S", shown for Save Scene As, does nothing | Press it | menu text in `MenuBarPanel.cpp` without an action |
 | A scene without a sky is lit differently by each API: an object the light barely reaches is much darker in Vulkan (run 2026-12-22) | Run a new project with `--vulkan` and with `--opengl` | not investigated; the ambient light without an environment differs |
@@ -49,11 +45,11 @@ The ones without a date were found by reading the code.
 - **Shadows under Vulkan.** The shadow settings of the scene and their global switch only affect OpenGL (nothing in `Lunex/src/Renderer/Vulkan` reads `ShadowSystem`), and glass casts no shadow at all in the raster renderer (`CastsOpaqueShadow` in `Lunex/src/Renderer/Vulkan/SceneRenderer/Gather/DrawGatherer.cpp`).
 - **Sky under OpenGL.** The sky made with World nodes and the volumes are drawn only by Vulkan.
 - **Scale.** One draw call per mesh and shadow cascade: no instancing, no level of detail for the camera (only an automatic one for shadows, `Lunex/src/Renderer/Shadows/ShadowLod.h`), no occlusion culling. The fog and the sun shadow map have fixed quality. Scenes load in one frame, with nothing drawn meanwhile.
-- **Rendering.** No decals. No render graph, no MSAA under Vulkan. The OpenGL renderer has no TAA, FXAA, DLSS, probes, volumes, depth of field or ambient occlusion pass. The path tracer needs Vulkan and ray tracing hardware. See the feature table in the [Rendering guide](RENDERING_GUIDE.md).
+- **Rendering.** No decals. No render graph, no MSAA under Vulkan. The OpenGL renderer has no TAA, FXAA, DLSS, probes, volumes, depth of field or ambient occlusion pass. The path tracer needs Vulkan and ray tracing hardware. The cost of its World Volume in real time grows with the density (thin fog a sixth more; dense fog, up to three times at 4 samples per pixel); a local volume (`VolumeCount > 0`), and a World Volume while a still image accumulates, send every path through the general shader, several times slower (the log says so once in real time). See the feature table in the [Rendering guide](RENDERING_GUIDE.md).
 - **2D physics.** No collision layers, queries or contact events for scripts.
 - **Networking.** No client prediction with input replay, and no relay when both routers use symmetric NAT.
 - **Scripts.** A changed script loads at the next Play, not while the game runs. No generic access to the fields of any component: only what each API covers. There is no C# (the README says there is).
-- **Editor.** No question about unsaved changes (new, open, exit). Delete in the Content Browser is immediate and permanent. No control to choose the start scene of the project. No clipboard for entities.
+- **Editor.** The unsaved-changes question and the autosave cover the scene only, not the documents of the asset editors. References between pasted entities follow the copies only for generated (long) IDs.
 - **Export.** Only for the system the editor runs on.
 - **Assets.** A material file changed outside the editor is not reloaded (`MaterialRegistry::Update` has no caller). Images `.exr`, `.ktx`, `.ktx2` are not decoded. `AssetRegistry`, `AssetManager` and `AssetLoader` are initialized but nothing loads through them. Textures and prefabs are not part of the unified asset system (`Lunex/src/Core/Lunex.h` says "coming soon"); they have their own code.
 - **Instrumentation.** `LNX_PROFILE_SCOPE` and its relatives are compiled out (`LNX_PROFILE` is 0 in `Lunex/src/Debug/Instrumentor.h`). Use `ProfileScope` and `FrameProfiler`.

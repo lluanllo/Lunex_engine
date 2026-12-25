@@ -4,6 +4,8 @@
 #include "Entity.h"
 #include "Components.h"
 #include "Math/Math.h"
+#include "Assets/Mesh/MeshAsset.h"
+#include "Project/Project.h"
 #include "Scene/Serialization/ComponentSerializer.h"
 #include "Scene/Serialization/SceneSettingsSerializer.h"
 #include "Scene/Serialization/YamlFields.h"
@@ -65,7 +67,7 @@ namespace Lunex {
 	{
 	}
 
-	void SceneSerializer::Serialize(const std::string& filepath) {
+	bool SceneSerializer::Serialize(const std::string& filepath) {
 		YAML::Emitter out;
 		out << YAML::BeginMap;
 		out << YAML::Key << "Scene" << YAML::Value << "Untitled";
@@ -79,8 +81,33 @@ namespace Lunex {
 		out << YAML::EndSeq;
 		out << YAML::EndMap;
 
-		std::ofstream(filepath) << out.c_str();
+		// Written aside and then moved over: a crash or a full disk must not leave half a scene
+		const std::filesystem::path target(filepath);
+		std::filesystem::path temporary = target;
+		temporary += ".tmp";
+		std::error_code error;
+		{
+			std::ofstream file(temporary);
+			file << out.c_str();
+			file.flush();
+			if (!file) error = std::make_error_code(std::errc::io_error);
+		}
+		if (!error) std::filesystem::rename(temporary, target, error);
+		if (error) {
+			LNX_LOG_ERROR("Scene '{0}' could not be written: {1}", filepath, error.message());
+			std::filesystem::remove(temporary, error);
+			return false;
+		}
 		LNX_LOG_INFO("Scene serialized to: {0}", filepath);
+		return true;
+	}
+
+	std::string SceneSerializer::SettingsToText() {
+		YAML::Emitter out;
+		out << YAML::BeginMap;
+		SceneSettingsSerializer::Write(out);
+		out << YAML::EndMap;
+		return out.c_str();
 	}
 
 	void SceneSerializer::SerializeRuntime(const std::string& filepath) {
@@ -98,6 +125,19 @@ namespace Lunex {
 
 		LNX_LOG_TRACE("Deserializing scene '{0}'", data["Scene"].as<std::string>());
 		SceneSettingsSerializer::Read(data);
+
+		// The models the entities name, read in parallel before they ask for them one by one (held until they have)
+		std::vector<std::filesystem::path> meshes;
+		std::unordered_set<std::string> named;
+		const YAML::Node entities = data["Entities"];
+		for (const YAML::Node& entity : entities) {
+			const YAML::Node mesh = entity["MeshComponent"];
+			if (!mesh || !mesh["MeshAssetPath"]) continue;
+			const std::string path = mesh["MeshAssetPath"].as<std::string>(std::string());
+			if (!path.empty() && named.insert(path).second) meshes.push_back(Project::ResolveAssetPath(path));
+		}
+		const auto preloaded = MeshAsset::Preload(meshes);
+
 		ReadEntities(m_Scene, data["Entities"]);
 
 		const uint32_t version = data["Version"].as<uint32_t>(0);

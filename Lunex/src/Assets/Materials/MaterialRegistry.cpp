@@ -20,7 +20,7 @@ namespace Lunex {
 			UUID id = it->second;
 			auto materialIt = m_MaterialCache.find(id);
 			if (materialIt != m_MaterialCache.end()) {
-				LNX_LOG_INFO("Material loaded from cache: {0}", normalizedPath);
+				LNX_LOG_TRACE("Material loaded from cache: {0}", normalizedPath);
 				return materialIt->second;
 			}
 		}
@@ -37,7 +37,7 @@ namespace Lunex {
 
 		AddFileWatcher(path, id);
 
-		LNX_LOG_INFO("Material loaded and cached: {0} (ID: {1})", normalizedPath, (uint64_t)id);
+		LNX_LOG_TRACE("Material loaded and cached: {0} (ID: {1})", normalizedPath, (uint64_t)id);
 		return material;
 	}
 
@@ -77,7 +77,7 @@ namespace Lunex {
 			AddFileWatcher(material->GetPath(), id);
 		}
 
-		LNX_LOG_INFO("Material registered: {0} (ID: {1})", material->GetName(), (uint64_t)id);
+		LNX_LOG_TRACE("Material registered: {0} (ID: {1})", material->GetName(), (uint64_t)id);
 	}
 
 	void MaterialRegistry::UnregisterMaterial(UUID id) {

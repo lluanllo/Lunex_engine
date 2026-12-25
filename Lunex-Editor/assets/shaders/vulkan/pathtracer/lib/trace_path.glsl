@@ -100,6 +100,7 @@ void body() {
 		uint medium[5];
 
 #ifdef SPLIT_NEXT
+		bool crossed;             // the air of its first segment counted already
 		{
 			PathRec r = PR[at];
 			vec4 tp = vec4(unpackHalf2x16(r.TP.x), unpackHalf2x16(r.TP.y));
@@ -108,6 +109,7 @@ void body() {
 			if (second) flags |= EXTRA;
 			gDim = r.Info & 0x3FFu;
 			gTMax = r.Hit;
+			crossed = r.Hit < HIT_UNKNOWN;
 		}
 		for (int seg = 1; seg < F.Quality.x + 24; seg++) {
 #else
@@ -116,7 +118,18 @@ void body() {
 			uint depth = (bits >> 8) & 255u;
 			bool primary = (flags & PRIMARY) != 0u;
 			// (the cache keeps the light of surfaces: not what a medium adds and takes on the way there)
-			bool mayEnd = (F.Quality.z & FLAG_CACHE) != 0 && depth >= 1u && (flags & (SCATTERED | IN_VOLUME | SUPPRESS)) == SCATTERED && !airOn() && !volumesOn();
+			// (split, real time: the cache may end a path that crosses air, that is counted up to it. What is before the first
+			// surface belongs to air.rgen, and the passes before this one may have crossed the first segment already)
+#if defined(SPLIT_NEXT)
+			bool air = airOn() && !(seg == 1 && crossed);
+			const bool airEnds = false;
+#elif defined(SPLIT)
+			bool air = airOn() && !(primary && throughDist <= 0.0);
+			const bool airEnds = false;
+#else
+			bool air = airOn(), airEnds = air;
+#endif
+			bool mayEnd = (F.Quality.z & FLAG_CACHE) != 0 && depth >= 1u && (flags & (SCATTERED | IN_VOLUME | SUPPRESS)) == SCATTERED && !airEnds && !volumesOn();
 			{
 				vec2 c = unpackHalf2x16(cones);
 				trace(o, d, bits, c.x, c.y * 0.001, seg == 0, mayEnd);
@@ -132,20 +145,12 @@ void body() {
 				else addImage(IMG_SPEC, px, vec4(0.0, 0.0, 0.0, min(tHit, 1000.0)));
 #endif
 			}
-			if (gCached) {
-#ifdef SPLIT_NEXT
-				atomicAdd(QCmd[6].w, 1u);
-#endif
-				vec3 k = safe(T * gCachedL);
-				Lo += depth > 1u ? clampLuma(k, F.Params.x) : k;
-				break;
-			}
 
 			// ---- Medium between surfaces: inside a volumetric object, else the local volumes and the air of the world ----
 			bool counted = primary && (flags & EXTRA) != 0u;   // already in the other path
 			bool inObject = (flags & IN_VOLUME) != 0u;
 			bool local = volumesOn() && !inObject;
-			if (inObject || airOn() || local) {
+			if (inObject || air || local) {
 				float dist = 1e30;       // where the path scatters (>= tHit: it goes on to the surface or the sky)
 				float g = 0.0;
 				vec3 glow = vec3(0.0);   // light the medium gives off along the segment, toward its origin
@@ -184,43 +189,22 @@ void body() {
 					}
 					else T *= tr;
 				}
-				else if (airOn()) {
+				else if (air) {
 					// Air, up to its reach (the sky is that far) or a local volume: densities integrated along the ray
 					g = F.VolScatter.w;
 					vec3 sigmaS = F.VolScatter.rgb, sigmaT = sigmaS + F.VolAbsorb.rgb;
 					float seg = min(tEnd, airReach());
 					float depthSeg = airDepth(o, d, seg);
-					vec3 trSeg = exp(-sigmaT * depthSeg);
 					glow += T * mediumGlow(F.VolEmission.rgb, sigmaT, depthSeg);
 					vec4 u = rnd4();
-					int ch = min(int(u.x * 3.0), 2);
 					if (primary) {
+						vec3 trSeg = exp(-sigmaT * depthSeg);
 						// The first segment keeps its surface (the guides of the filter): what the air scatters
 						// toward the camera is estimated at one point of it, the path goes on
-						if (!counted && depthSeg > 0.0 && max3(sigmaS) > 0.0) {
-							float depth = airSampleDepth(sigmaT[ch], depthSeg, u.y);
-							vec3 p = o + d * min(airDistance(o, d, depth), seg);   // (rounding near the end of the air: the end)
-							vec3 tr = exp(-sigmaT * depth);
-							vec3 pdf = airDepthPdf(sigmaT, tr, trSeg, depthSeg);
-							vec3 w = sigmaS * tr / max((pdf.r + pdf.g + pdf.b) / 3.0, 1e-8);   // (the density cancels)
-							vec3 sky = vec3(0.0);
-							{
-								vec3 sd = hgSample(d, g, u.zw);
-								sky = envSky(sd, 0.0) * F.EnvDist.w * visibility(p, sd, sd, 1e6);   // (phase over its own pdf: 1)
-							}
-							glow += clampLuma(safe(T * w * (mediumLight(p, d, g) + sky)), F.Params.x);
-						}
+						if (!counted && depthSeg > 0.0 && max3(sigmaS) > 0.0) glow += clampLuma(safe(T * airScatter(o, d, seg, depthSeg, trSeg, u)), F.Params.x);
 						T *= trSeg;
 					}
-					else {
-						float depth = sigmaT[ch] > 1e-8 ? -log(max(1.0 - u.y, 1e-7)) / sigmaT[ch] : 1e30;
-						if (depth < depthSeg) {
-							dist = min(airDistance(o, d, depth), seg * 0.9999);   // inside the segment (rounding near the end of the air)
-							vec3 tr = exp(-sigmaT * depth);
-							T *= sigmaS * tr / max((sigmaT.r * tr.r + sigmaT.g * tr.g + sigmaT.b * tr.b) / 3.0, 1e-8);
-						}
-						else T *= trSeg / max((trSeg.r + trSeg.g + trSeg.b) / 3.0, 1e-8);
-					}
+					else airTurns(o, d, tEnd, u, T, dist);
 				}
 				// The local volume took the path before the air did
 				if (localHit && dist >= tEnd) { dist = tEnd; T *= localAlbedo; g = localG; }
@@ -254,6 +238,14 @@ void body() {
 					if (depth > 2u) { if (rnd4().x > q) break; T /= q; }
 					continue;
 				}
+			}
+			if (gCached) {
+#ifdef SPLIT_NEXT
+				atomicAdd(QCmd[6].w, 1u);
+#endif
+				vec3 k = safe(T * gCachedL);
+				Lo += depth > 1u ? clampLuma(k, F.Params.x) : k;
+				break;
 			}
 
 			// ---- Sky ----
@@ -353,6 +345,9 @@ void body() {
 					if (s.coat > 0.0) f *= s.coatTint * (1.0 - s.coat * (s.coatF0 + (1.0 - s.coatF0) * pow5(1.0 - nv)));
 					kd = luma(T * f) / luma(max(dAlb * tint, vec3(0.02)));
 				}
+#ifdef SPLIT
+				if (throughDist > 0.0 && airOn()) kd = -throughDist;   // (for air.rgen, that puts the 0 back: where its part ends)
+#endif
 				imageStore(uImg[IMG_DALB], px, vec4(max(dAlb * tint, vec3(0.02)), kd));
 				bool behind = throughDist > 0.0;
 				// (what the glass itself reflects goes to the specular image: not divided by anything)

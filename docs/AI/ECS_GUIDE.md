@@ -45,12 +45,12 @@ operator bool() const;                         // only "not null": see traps
 
 | Trap | Detail |
 |---|---|
-| Component asserts do nothing | `AddComponent` twice, `GetComponent` or `RemoveComponent` of a missing component are not caught by the engine's asserts in any build. Test with `HasComponent` first, or use `AddOrReplaceComponent`. |
+| Component asserts are Debug only | `AddComponent` twice, `GetComponent` or `RemoveComponent` of a missing component stop a Debug build; Release goes on with undefined behaviour. Test with `HasComponent` first, or use `AddOrReplaceComponent`. |
 | A destroyed handle still tests true | `if (entity)` only checks for null. Use `Scene::IsEntityValid`. |
 | Component references move on removal | Removing a component, or destroying an entity, moves another component of the same type into the freed slot. Do not keep a `T&` across removals. |
 | `DestroyEntity` ignores the hierarchy | Children keep a dangling parent UUID and the parent keeps the child's. The caller fixes it: `Lunex-Editor/src/Editor/Entities/EntityOperations.cpp` (`EntityOperations::DeleteSelection` reparents, `DestroyRecursive` removes the subtree, after `RemoveParent`); `Lunex/src/Scene/Systems/BlueprintSystem.cpp` removes children first. |
 | Removal has no hook | There is `OnComponentAdded`, no "removed" counterpart. |
-| Lookup by UUID is linear | `GetEntityByUUID` scans every `IDComponent`; `GetParent` and `GetChildren` call it. |
+| An ID is given once | `GetEntityByUUID` reads a map kept by the registry's signals of `IDComponent` (added, destroyed). Do not write `IDComponent::ID` of a living entity: the map would not know. |
 | `TransformComponent` is local | Children inherit position, rotation and scale. For the world: `GetWorldTransform`, `GetWorldPose` (position, angles, scale), `GetCameraTransform` (no scale, for a view matrix); to write it: `SetWorldTransform`, `SetWorldPose`, `SetWorldPosition`. `SetParent` and `RemoveParent` keep the place in the world. |
 | Global state | World (sky, fog) is `World::Get()`, shadows are `ShadowSystem::Get()`, time scale is static. They are not per `Scene`. |
 | `Scene::Copy` is entities and components | It keeps UUIDs and viewport size, not the pause flag or any system state. A new component is copied only if it is in `AllComponents`. |
@@ -141,6 +141,10 @@ scene->SetParent(door, parent);                                               //
 ### Offset of a 3D collider
 
 `Offset` of a 3D collider is in the axes of the entity and is multiplied by its scale, as `HalfExtents` is. The Bullet body is created at the center of the collider, which is also its center of mass; `CustomMotionState` and `RigidBodyComponent` convert, so `RigidBodyComponent::GetPosition` and `SetTransform` always speak of the entity. Code that uses the `btRigidBody` directly has to convert with `RigidBodyComponent::GetOffset` or `GetEntityFrame`, as `PhysicsSystem3D` does for joints: their anchors are relative to the entity. The `point` of `ApplyForceAtPoint` and `ApplyImpulseAtPoint` is measured from the center of mass. Mesh colliders have no offset.
+
+### What the hit boxes of a ragdoll meet
+
+While a `RagdollComponent` with `HitBoxes` is at rest, its limbs are bodies that follow the animation: casts and overlaps find them. `PairFilter` (`Lunex/src/Physics/PhysicsWorld.cpp`) gives them no pair with other hit boxes nor with static bodies made of triangles (the level): they cannot push each other and with a crowd they are nearly all the pairs of the world. Triggers and convex bodies still meet them. When the ragdoll is activated its limbs are ordinary bodies and fall on the level (`BodyOwner::SetHitBox`).
 
 ### Add a component type
 

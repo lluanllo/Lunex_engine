@@ -27,6 +27,8 @@ HitPayload visiblePayload(Visible v) {
 	for (int i = 20; i < 27; i++) p.d[i] = 0u;
 	return p;
 }
+// Hit of a record whose bounce ends nobody knows where yet (or whose air is still to be counted). Less: that far, its air crossed
+const float HIT_UNKNOWN = 1e7;
 const uint REC_VALID = 0x8000u;
 // A finished one: O = light, Hit = distance of the first ray, TP.x = what it adds to the emitted fraction
 const uint REC_DONE = 0x4000u;
@@ -39,6 +41,13 @@ PathRec makeRec(vec3 o, vec3 d, uint flags, uint bits, vec3 T, float pdf, float 
 	vec4 tp = min(vec4(ditherHalf(T), pdf), vec4(65000.0));
 	return PathRec(o, packDir(d), uvec2(packHalf2x16(tp.xy), packHalf2x16(tp.zw)), (flags & 255u) | ((bits & 255u) << 8) | (bits & 0xFFFF0000u),
 		(dim & 0x3FFu) | REC_VALID | (packHalf2x16(vec2(0.0, share)) & 0xFFFF0000u), packHalf2x16(cone), -1.0);   // (no distance: not traced yet)
+}
+// What the air of its bounce leaves of a path
+void crossedRec(uint at, vec3 T, float pdf, float t) {
+	vec4 tp = min(vec4(ditherHalf(T), pdf), vec4(65000.0));
+	PR[at].TP = uvec2(packHalf2x16(tp.xy), packHalf2x16(tp.zw));
+	PR[at].Info = (PR[at].Info & ~0x3FFu) | (gDim & 0x3FFu);
+	PR[at].Hit = t * 1.0001 + 1e-5;
 }
 float recShare(uint info) { return unpackHalf2x16(info).y; }
 uint recBits(uint path, uint info) { return ((path >> 8) & 255u) | (((info >> 10) & 15u) + 1u << 8) | (path & 0xFFFF0000u); }   // (dimension 10 bits, depth - 1 in 4)
@@ -79,8 +88,19 @@ uint waveResult(uint i) { return waveHeads() + perLayer() + i * 8u; }
 uint moreRecords() { return uint(Batch.w & 0xFFFF) * perLayer(); }
 int moreSamples(ivec2 px) { return F.Adapt.y > 0.0 ? int(QI[moreList() + uint(px.y) * uint(F.Size.x) + uint(px.x)] & 3u) : 0; }
 // Ways through clean glass and mirrors. One per pixel (VB.behind - 1): O direction it arrives with, D and TP tint, Path bits, Cones cone, Info first
-// place it could have gone another way + 1. Those: O, D the other way, TP what it carries (halves), Hit probability, Path bits, Cones cone, Info next + 1
+// place it could have gone another way + 1, Hit light of the air on it (packLight). Those: O, D the other way, TP what it carries (halves), Hit probability, Path bits, Cones cone, Info next + 1
 uint chainRecords() { return moreRecords() + uint(F.Adapt2.x); }
+// A color in 32 bits: 8 for each channel, a common exponent of 5 (as the bits of a float: never a NaN nor a denormal)
+float packLight(vec3 c) {
+	c = min(c, vec3(65000.0));
+	int e = clamp(int(floor(log2(max(max3(c), 1e-9)))) + 1, -14, 16);
+	uvec3 m = uvec3(min(c * exp2(float(8 - e)) + 0.5, vec3(255.0)));
+	return uintBitsToFloat((1u << 29) | (uint(e + 14) << 24) | (m.b << 16) | (m.g << 8) | m.r);
+}
+vec3 unpackLight(float f) {
+	uint p = floatBitsToUint(f);
+	return vec3(p & 255u, (p >> 8) & 255u, (p >> 16) & 255u) * exp2(float((p >> 24) & 31u) - 22.0);
+}
 uint packPair(float a, float b) { return packHalf2x16(min(vec2(a, b), vec2(65000.0))); }
 bool keepJob(uint kind, vec3 o, vec3 d, float tmax, vec3 D, vec3 S, int inst, int prim, vec2 bary, inout uint head) {
 	uint slot = atomicAdd(QCmd[4].w, 1u);
@@ -109,6 +129,7 @@ void recordOwner(uint at, out ivec2 px, out int smp, out bool second) {
 	px = ivec2(inLayer % uint(F.Size.x), inLayer / uint(F.Size.x));
 }
 // What is left of a path: to the next wave, or to the passes that follow it to its end
+const int WAVE_NEVER = 1000;   // (straight to the passes that follow it to its end)
 void pushPath(uint at, int wave) {
 	if (wave < int(F.Adapt3.w)) {
 		uint args = (wave & 1) == 0 ? 9u : 11u, slot = atomicAdd(QCmd[args].x, 1u);

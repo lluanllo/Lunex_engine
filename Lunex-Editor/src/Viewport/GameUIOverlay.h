@@ -18,9 +18,8 @@ namespace Lunex {
 
 	class GameUIOverlay {
 	public:
-		bool ShowWhileEditing = true;
-
-		void Draw(Scene* scene, EntitySelection& selection, const ViewportProjection& projection, SceneMode mode, bool hovered, bool focused);
+		// showInterface: while editing, every canvas; else the one of the selected element (they cover the scene)
+		void Draw(Scene* scene, EntitySelection& selection, const ViewportProjection& projection, SceneMode mode, bool showInterface, bool hovered, bool focused);
 		// The mouse is working on a UI element (clicks must not pick entities)
 		bool IsEditing() const { return m_Editing; }
 

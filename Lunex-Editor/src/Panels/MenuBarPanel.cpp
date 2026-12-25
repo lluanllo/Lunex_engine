@@ -15,6 +15,7 @@
 #include "stpch.h"
 #include "MenuBarPanel.h"
 #include "Plugins/PluginManager.h"
+#include "RHI/RHI.h"
 
 // Lunex UI Framework
 #include "../UI/UICore.h"
@@ -224,9 +225,9 @@ namespace Lunex {
 			if (MenuItem("Redo", "Ctrl+Y", false, CanRedo && CanRedo()) && OnRedo) OnRedo();
 			if (MenuItem("History") && OnOpenHistory) OnOpenHistory();
 			Separator();
-			MenuItem("Cut", "Ctrl+X", false, false);
-			MenuItem("Copy", "Ctrl+C", false, false);
-			MenuItem("Paste", "Ctrl+V", false, false);
+			if (MenuItem("Cut", "Ctrl+X", false, CanCopy && CanCopy()) && OnCut) OnCut();
+			if (MenuItem("Copy", "Ctrl+C", false, CanCopy && CanCopy()) && OnCopy) OnCopy();
+			if (MenuItem("Paste", "Ctrl+V", false, CanPaste && CanPaste()) && OnPaste) OnPaste();
 			EndMenu();
 		}
 	}
@@ -239,14 +240,17 @@ namespace Lunex {
 		using namespace UI;
 		
 		if (BeginMenu("View")) {
-			MenuItem("Scene Hierarchy", nullptr, false, false);
-			MenuItem("Properties", nullptr, false, false);
-			MenuItem("Content Browser", nullptr, false, false);
-			MenuItem("Console", nullptr, false, false);
-			MenuItem("Stats", nullptr, false, false);
+			// Always there: the entry brings its tab to the front
+			for (const char* panel : { "Viewport", "Scene Hierarchy", "Properties", "Content Browser", "Settings" })
+				if (MenuItem(panel)) ImGui::SetWindowFocus(panel);
+			Separator();
+			if (MenuItem("Console", "`", IsConsoleOpen && IsConsoleOpen()) && OnToggleConsole) OnToggleConsole();
+			if (MenuItem("Stats", "F1", IsStatsOpen && IsStatsOpen()) && OnToggleStats) OnToggleStats();
+			if (MenuItem("Timeline", nullptr, IsTimelineOpen && IsTimelineOpen()) && OnToggleTimeline) OnToggleTimeline();
 			Separator();
 			if (MenuItem("UI Editor") && OnOpenUIEditor) OnOpenUIEditor();
 			if (MenuItem("Sequencer (cinematics)") && OnOpenSequencer) OnOpenSequencer();
+			if (MenuItem("Animation Editor") && m_OnOpenAnimationEditor) m_OnOpenAnimationEditor();
 			if (MenuItem("Audio (mixer, events, Wwise)") && OnOpenAudio) OnOpenAudio();
 			EndMenu();
 		}
@@ -272,12 +276,7 @@ namespace Lunex {
 				if (m_OnOpenJobSystemPanel) m_OnOpenJobSystemPanel();
 			}
 
-			if (MenuItem("Animation Editor")) {
-				if (m_OnOpenAnimationEditor) m_OnOpenAnimationEditor();
-			}
-
 			Separator();
-			MenuItem("Editor Settings", nullptr, false, false);
 			if (BeginMenu("Theme")) {
 				for (const auto& theme : UI::Theme::GetPresets()) {
 					if (MenuItem(theme.Name.c_str(), nullptr, theme.Name == UI::Theme::GetCurrent().Name))
@@ -297,8 +296,14 @@ EndMenu();
 		using namespace UI;
 		
 		if (BeginMenu("Help")) {
-			MenuItem("Documentation");
-			MenuItem("About Lunex Editor");
+			if (MenuItem("Keyboard Shortcuts", "Ctrl+K") && m_OnOpenInputSettings) m_OnOpenInputSettings();
+			Separator();
+			// What a report of a problem needs
+			const std::string graphics = std::string(RHI::GetCurrentAPI() == RHI::GraphicsAPI::Vulkan ? "Vulkan" : "OpenGL") + ", " +
+				(RHI::RHIDevice::Get() ? RHI::RHIDevice::Get()->GetDeviceName() : std::string("no device"));
+			ImGui::TextDisabled("Lunex Editor, built %s", __DATE__);
+			ImGui::TextDisabled("%s", graphics.c_str());
+			if (MenuItem("Copy This")) ImGui::SetClipboardText(("Lunex Editor, built " __DATE__ ", " + graphics).c_str());
 			EndMenu();
 		}
 	}

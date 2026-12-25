@@ -30,12 +30,12 @@ namespace Lunex {
 
 	void SceneRenderSystem::OnAttach(SceneContext& context) {
 		m_Context = &context;
-		LNX_LOG_INFO("SceneRenderSystem attached");
+		LNX_LOG_TRACE("SceneRenderSystem attached");
 	}
 
 	void SceneRenderSystem::OnDetach() {
 		m_Context = nullptr;
-		LNX_LOG_INFO("SceneRenderSystem detached");
+		LNX_LOG_TRACE("SceneRenderSystem detached");
 	}
 
 	void SceneRenderSystem::OnUpdate(Timestep ts, SceneMode mode) {
@@ -394,18 +394,20 @@ namespace Lunex {
 		};
 		
 		std::vector<BillboardData> billboards;
+		// Only editors draw them: a game never loads them
+		if (!m_LightIcon) m_LightIcon = Texture2D::Create("Resources/Icons/EntityIcons/LightIcon.png");
+		if (!m_CameraIcon) m_CameraIcon = Texture2D::Create("Resources/Icons/HierarchyPanel/CameraIcon.png");
 		
 		// Collect light billboards
 		{
 			auto view = m_Context->Registry->view<TransformComponent, LightComponent>();
 			for (auto entity : view) {
-				auto& light = view.get<LightComponent>(entity);
 				glm::mat4 worldTransform = GetWorldTransform(entity);
 				glm::vec3 worldPos = glm::vec3(worldTransform[3]);
 				
-				if (light.IconTexture && light.IconTexture->IsLoaded()) {
+				if (m_LightIcon->IsLoaded()) {
 					float distance = glm::length(cameraPosition - worldPos);
-					billboards.push_back({ worldPos, light.IconTexture, static_cast<int>(entity), distance, 0.5f, 0 });
+					billboards.push_back({ worldPos, m_LightIcon, static_cast<int>(entity), distance, 0.5f, 0 });
 				}
 			}
 		}
@@ -414,15 +416,14 @@ namespace Lunex {
 		{
 			auto view = m_Context->Registry->view<TransformComponent, CameraComponent>();
 			for (auto entity : view) {
-				auto& cameraComp = view.get<CameraComponent>(entity);
 				glm::mat4 worldTransform = GetWorldTransform(entity);
 				glm::vec3 worldPos = glm::vec3(worldTransform[3]);
 				
-				if (cameraComp.IconTexture && cameraComp.IconTexture->IsLoaded()) {
+				if (m_CameraIcon->IsLoaded()) {
 					float distance = glm::length(cameraPosition - worldPos);
 					glm::vec3 toCamera = glm::normalize(cameraPosition - worldPos);
 					glm::vec3 offsetPos = worldPos + toCamera * 0.1f;
-					billboards.push_back({ offsetPos, cameraComp.IconTexture, static_cast<int>(entity), distance, 1.0f, 1 });
+					billboards.push_back({ offsetPos, m_CameraIcon, static_cast<int>(entity), distance, 1.0f, 1 });
 				}
 			}
 		}
@@ -492,6 +493,8 @@ namespace Lunex {
 			glm::vec4 gizmoColor = glm::vec4(glm::mix(glm::vec3(0.15f), lightColor, 0.75f), 0.9f);
 			glm::vec3 forward = -glm::normalize(glm::vec3(worldTransform[2]));
 			
+			// Reaches are as large as the scene: with many lights only the ones asked for
+			if (light.GetType() != LightType::Directional && !ShowsReach(entity)) continue;
 			switch (light.GetType()) {
 				case LightType::Point:
 					Renderer2D::DrawPointLightGizmo(worldPos, light.GetRange(), gizmoColor, static_cast<int>(entity));
@@ -521,12 +524,13 @@ namespace Lunex {
 		};
 		for (auto entity : m_Context->Registry->view<TransformComponent, AudioSourceComponent>()) {
 			const auto& c = m_Context->Registry->get<AudioSourceComponent>(entity);
-			if (!c.Override || !c.Spatial) continue;
+			if (!c.Override || !c.Spatial || !ShowsReach(entity)) continue;
 			const glm::vec3 p = glm::vec3(GetWorldTransform(entity)[3]);
 			for (int axis = 0; axis < 3; axis++) circle(p, c.MinDistance, axis, { 0.96f, 0.50f, 0.56f, 0.8f }, static_cast<int>(entity));
 			circle(p, c.MaxDistance, 1, { 0.96f, 0.50f, 0.56f, 0.35f }, static_cast<int>(entity));
 		}
 		for (auto entity : m_Context->Registry->view<TransformComponent, AudioReverbZoneComponent>()) {
+			if (!ShowsReach(entity)) continue;
 			const auto& z = m_Context->Registry->get<AudioReverbZoneComponent>(entity);
 			const glm::vec3 p = glm::vec3(GetWorldTransform(entity)[3]);
 			for (int axis = 0; axis < 3; axis++) circle(p, z.Radius, axis, { 0.55f, 0.75f, 0.96f, 0.7f }, static_cast<int>(entity));

@@ -11,6 +11,7 @@
 #include <algorithm>
 #include <cctype>
 #include <filesystem>
+#include <string_view>
 
 namespace Lunex {
 
@@ -20,6 +21,13 @@ namespace Lunex {
 	}
 
 	namespace AnimatorClips {
+
+		// The name of a file without folders nor extension (a graph looks its clips up among hundreds of them)
+		static std::string_view Stem(std::string_view stored) {
+			if (const size_t slash = stored.find_last_of("/\\"); slash != std::string_view::npos) stored.remove_prefix(slash + 1);
+			if (const size_t dot = stored.rfind('.'); dot != std::string_view::npos && dot > 0) stored = stored.substr(0, dot);
+			return stored;
+		}
 
 		bool IsAction(const std::string& stored) {
 			std::string ext = std::filesystem::path(stored).extension().string();
@@ -65,7 +73,7 @@ namespace Lunex {
 			for (size_t i = 0; i < clips.size(); i++) if (clips[i]->Name == name) return Resolve(model, animator, int(i));
 			for (size_t i = 0; i < animator.AnimationAssets.size(); i++) {
 				const std::string& stored = animator.AnimationAssets[i];
-				if (stored == name || std::filesystem::path(stored).stem().string() == name) return Resolve(model, animator, int(clips.size() + i));
+				if (stored == name || Stem(stored) == name) return Resolve(model, animator, int(clips.size() + i));
 			}
 			// A path that isn't in the list
 			AnimatorClip out;
