@@ -55,6 +55,17 @@ namespace Suite_Quality {
 		Check(drawn.DirectionalResolution == 4096 && drawn.MaxShadowDistance >= 1.0f, "factors out of range stay in what a card can hold");
 		Quality::Get() = before;
 
+		// ---- DLSS mode of the path tracer ----
+		bool same = true, never = true;
+		for (int mode = 0; mode < 5; mode++) {
+			same &= Quality::DlssMode(mode, 1.0f) == mode;
+			for (float f = 0.25f; f <= 1.0f; f += 0.05f) never &= Quality::DlssMode(mode, f) >= mode;
+		}
+		Check(same && never, "the chosen mode at High, and never one of more resolution");
+		const float low = Quality::Level(0).TracedResolution, medium = Quality::Level(1).TracedResolution;
+		Check(Quality::DlssMode(1, low) == 3 && Quality::DlssMode(1, medium) == 2 && Quality::DlssMode(3, low) == 4 && Quality::DlssMode(3, medium) == 3, "Low and Medium");
+		Check(Quality::DlssMode(-1, 1.0f) == 0 && Quality::DlssMode(9, 1.0f) == 4, "modes that do not exist");
+
 		printf("%d passed, %d failed\n", g_Pass, g_Fail);
 		return g_Fail ? 1 : 0;
 	}

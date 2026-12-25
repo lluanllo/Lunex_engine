@@ -58,6 +58,15 @@ namespace Lunex::Quality {
 		return std::max(static_cast<int>(std::lround(static_cast<float>(count) * std::max(factor, 0.0f))), 1);
 	}
 
+	int DlssMode(int chosen, float factor) {
+		constexpr float kScale[] = { 1.0f, 0.667f, 0.58f, 0.5f, 0.333f };   // traced width of each mode
+		constexpr int kModes = 5;
+		int mode = std::clamp(chosen, 0, kModes - 1);
+		const float wanted = kScale[mode] * factor * 0.97f;   // (0.5 x 0.67 is Ultra Performance)
+		while (mode + 1 < kModes && kScale[mode + 1] >= wanted) mode++;
+		return mode;
+	}
+
 	ShadowConfig Shadows(const ShadowConfig& authored) {
 		const QualityConfig& q = Get();
 		ShadowConfig c = authored;

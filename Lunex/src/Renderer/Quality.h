@@ -49,6 +49,9 @@ namespace Lunex {
 
 		// A count of samples, rays or steps by a factor, at least 1
 		int Scaled(int count, float factor);
+		// The DLSS mode (0 DLAA ... 4 Ultra Performance) the path traced image is rebuilt from: the one that was
+		// chosen, or a smaller one that still traces the part of it that TracedResolution asks for
+		int DlssMode(int chosen, float factor);
 		// The shadows the author asked for as they are drawn
 		ShadowConfig Shadows(const ShadowConfig& authored);
 
