@@ -8,6 +8,7 @@
 #include "Core/FrameProfiler.h"
 #include "Renderer/Vulkan/SceneRenderer/Gather/LightGatherer.h"
 #include "Renderer/Vulkan/SceneRenderer/Gather/DrawGatherer.h"
+#include "Renderer/Vulkan/SceneRenderer/Gather/ParticleGatherer.h"
 #include "Renderer/Vulkan/SceneRenderer/Gather/VolumeGatherer.h"
 #include "Renderer/Lighting/LightClusters.h"
 #include "Renderer/Quality.h"
@@ -168,6 +169,7 @@ namespace Lunex {
 		stats.ShadersWaiting = r.Pipelines.GetGraphsWaiting();
 		if (tracerWaits) { tracer.RequestMaterials(data.Traced); stats.PathCompiling = tracer.GetCompiling(); }
 		GatherVolumes(scene, view, data);
+		GatherParticles(scene, view, r.Particles, data);
 		r.Volumes.Prepare(static_cast<uint32_t>(data.Volumes.size()));
 		const glm::mat4 prevViewProj = vt.Motion.BeginFrame(viewProj, view.ViewID < kPreviewFirstView);
 		vt.Motion.AssignPreviousModels(data.Draws, data.Bones);   // before sorting: matched by order
@@ -261,6 +263,8 @@ namespace Lunex {
 		timer.Mark(cmd, RasterPass::Volume);
 		Passes::Transparent(pc, data.Transparent, lists, batches2D, viewProj);
 		timer.Mark(cmd, RasterPass::Transparent);
+		Passes::Particles(pc, data);
+		timer.Mark(cmd, RasterPass::Particles);
 		Passes::TemporalAA(pc, viewProj, prevViewProj, temporalAA);
 		Passes::Upscale(pc, viewProj, prevViewProj, res, jitter);
 		timer.Mark(cmd, RasterPass::AntiAliasing);

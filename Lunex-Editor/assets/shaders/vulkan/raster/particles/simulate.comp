@@ -1,0 +1,126 @@
+// Compute:
+// One step of an emitter: the particles born in it and the motion of the rest
+
+#include "common.glsl"
+layout(local_size_x = 64) in;
+
+// pcg3d (Jarzynski and Olano, Hash Functions for GPU Rendering)
+uvec3 gRandom;
+vec3 Random3() {
+	uvec3 v = gRandom * 1664525u + 1013904223u;
+	v.x += v.y * v.z; v.y += v.z * v.x; v.z += v.x * v.y;
+	v ^= v >> 16u;
+	v.x += v.y * v.z; v.y += v.z * v.x; v.z += v.x * v.y;
+	gRandom = v;
+	return vec3(v >> 8u) / 16777216.0;
+}
+
+// Gradient noise and its derivatives (after Inigo Quilez)
+vec3 Gradient(ivec3 c) {
+	uvec3 v = uvec3(c) * 1664525u + 1013904223u;
+	v.x += v.y * v.z; v.y += v.z * v.x; v.z += v.x * v.y;
+	v ^= v >> 16u;
+	v.x += v.y * v.z; v.y += v.z * v.x; v.z += v.x * v.y;
+	return vec3(v >> 8u) / 8388608.0 - 1.0;
+}
+vec3 NoiseSlope(vec3 x) {
+	ivec3 i = ivec3(floor(x));
+	vec3 w = fract(x);
+	vec3 u = w * w * w * (w * (w * 6.0 - 15.0) + 10.0), du = 30.0 * w * w * (w * (w - 2.0) + 1.0);
+	vec3 ga = Gradient(i), gb = Gradient(i + ivec3(1, 0, 0)), gc = Gradient(i + ivec3(0, 1, 0)), gd = Gradient(i + ivec3(1, 1, 0));
+	vec3 ge = Gradient(i + ivec3(0, 0, 1)), gf = Gradient(i + ivec3(1, 0, 1)), gg = Gradient(i + ivec3(0, 1, 1)), gh = Gradient(i + ivec3(1, 1, 1));
+	float va = dot(ga, w), vb = dot(gb, w - vec3(1, 0, 0)), vc = dot(gc, w - vec3(0, 1, 0)), vd = dot(gd, w - vec3(1, 1, 0));
+	float ve = dot(ge, w - vec3(0, 0, 1)), vf = dot(gf, w - vec3(1, 0, 1)), vg = dot(gg, w - vec3(0, 1, 1)), vh = dot(gh, w - vec3(1, 1, 1));
+	return ga + u.x * (gb - ga) + u.y * (gc - ga) + u.z * (ge - ga) + u.x * u.y * (ga - gb - gc + gd) + u.y * u.z * (ga - gc - ge + gg) +
+		u.z * u.x * (ga - gb - ge + gf) + u.x * u.y * u.z * (gb - ga + gc - gd + ge - gf - gg + gh) +
+		du * (vec3(vb, vc, ve) - va + u.yzx * vec3(va - vb - vc + vd, va - vc - ve + vg, va - vb - ve + vf) +
+			u.zxy * vec3(va - vb - ve + vf, va - vb - vc + vd, va - vc - ve + vg) + u.yzx * u.zxy * (vb - va + vc - vd + ve - vf - vg + vh));
+}
+// A flow that goes nowhere in particular and never piles up: the cross product of two slopes has no divergence
+vec3 Swirl(vec3 p) { return cross(NoiseSlope(p), NoiseSlope(p + vec3(31.4, -47.2, 12.7))); }
+
+vec3 OnSphere(vec2 r) {
+	float z = r.x * 2.0 - 1.0, a = r.y * kTau;
+	return vec3(sqrt(max(0.0, 1.0 - z * z)) * vec2(cos(a), sin(a)), z);
+}
+
+Particle Birth(float moment) {
+	vec3 r0 = Random3(), r1 = Random3(), r2 = Random3(), r3 = Random3();
+	vec3 local = vec3(0.0), dir = OnSphere(r0.xy);
+	int shape = int(EM.Shape.x);
+	if (shape == 0) dir.y = abs(dir.y);
+	else if (shape == 1) local = dir * EM.Shape.y * pow(r0.z, 1.0 / 3.0);
+	else if (shape == 2) { local = (r0 - 0.5) * EM.Box.xyz; dir = vec3(0.0, 1.0, 0.0); }
+	else {
+		float a = EM.Shape.z * sqrt(r0.x), around = r0.y * kTau;
+		dir = vec3(sin(a) * cos(around), cos(a), sin(a) * sin(around));
+		local = EM.Shape.y * sqrt(r0.z) * vec3(cos(around), 0.0, sin(around));
+	}
+	float dt = EM.Time.x, age = (1.0 - moment) * dt, speed = mix(EM.Life.z, EM.Life.w, r1.y);
+	vec3 p = local, v = dir * speed;
+	if (EM.Shape.w > 0.5) {
+		// (an emitter that moves leaves a line, not a cluster per frame)
+		vec3 now = (EM.World * vec4(local, 1.0)).xyz, before = (EM.PrevWorld * vec4(local, 1.0)).xyz;
+		p = mix(before, now, moment);
+		v = normalize(mat3(EM.World) * dir) * speed + (dt > 0.0 ? (now - before) / dt : vec3(0.0)) * EM.Spin.z;
+	}
+	Particle q;
+	q.PosAge = vec4(p + v * age, age);
+	q.VelLife = vec4(v, max(0.05, mix(EM.Life.x, EM.Life.y, r1.x)));
+	q.Look = vec4(mix(EM.Size.x, EM.Size.y, r1.z), mix(EM.Time.z, EM.Time.w, r2.x), mix(EM.Spin.x, EM.Spin.y, r2.y), r3.x);
+	return q;
+}
+
+vec3 SeenAt(ivec2 pixel) { return WorldOf((vec2(pixel) + 0.5) * F.Viewport.zw, texelFetch(uDepth, pixel, 0).r); }
+
+void Bounce(inout vec3 p, inout vec3 v, vec3 surface, vec3 n, float radius) {
+	p += n * max(0.0, radius - dot(p - surface, n));
+	float into = dot(v, n);
+	if (into < 0.0) v = (v - n * into) * 0.85 - n * into * EM.Forces.z;
+}
+
+// Against what the view shows: only on screen, and nothing behind the first surface
+void CollideWithScene(inout vec3 p, inout vec3 v, float radius) {
+	vec4 clip = F.ViewProj * vec4(p, 1.0);
+	float depth = ViewDepth(p);
+	if (clip.w <= 0.0 || any(greaterThanEqual(abs(clip.xy), vec2(clip.w)))) return;
+	ivec2 size = ivec2(F.Viewport.xy), c = clamp(ivec2((clip.xy / clip.w * 0.5 + 0.5) * F.Viewport.xy), ivec2(1), size - 2);
+	if (texelFetch(uDepth, c, 0).r >= 1.0) return;
+	vec3 s = SeenAt(c);
+	float behind = depth - ViewDepthOf(texelFetch(uDepth, c, 0).r);
+	if (behind < -radius || behind > 0.25 + radius + 2.0 * length(v) * EM.Time.x) return;
+	// The slope between the two neighbours nearest in depth: across an edge there is none
+	vec3 r = SeenAt(c + ivec2(1, 0)) - s, l = s - SeenAt(c - ivec2(1, 0)), u = SeenAt(c + ivec2(0, 1)) - s, d = s - SeenAt(c - ivec2(0, 1));
+	vec3 n = cross(dot(r, r) < dot(l, l) ? r : l, dot(u, u) < dot(d, d) ? u : d);
+	if (dot(n, n) < 1e-20) return;
+	n = normalize(n);
+	Bounce(p, v, s, dot(n, ViewDir(s)) < 0.0 ? -n : n, radius);
+}
+
+void main() {
+	uint i = gl_GlobalInvocationID.x, old = uint(EM.Ring.w - EM.Ring.y);
+	if (i >= uint(EM.Ring.w)) return;
+	uint slot = SlotOf(i);
+	if (i >= old) {
+		uint order = i - old;
+		gRandom = uvec3(uint(EM.Flags.w) + order, uint(EM.Flags.z), 0x9E3779B9u);
+		Part[slot] = Birth((float(order) + 0.5) / float(EM.Ring.y));
+		return;
+	}
+	Particle q = Part[slot];
+	if (q.PosAge.w >= q.VelLife.w) return;
+	float dt = EM.Time.x;
+	vec3 p = WorldPosition(q), v = WorldVelocity(q);
+	v.y += EM.Forces.x * dt;
+	if (EM.Turbulence.x > 0.0) v += Swirl(p * EM.Turbulence.y + vec3(0.0, -EM.Time.y * EM.Turbulence.z, 0.0)) * EM.Turbulence.x * dt;
+	v *= exp(-EM.Forces.y * dt);
+	p += v * dt;
+	float radius = SizeAt(q, q.PosAge.w / q.VelLife.w) * EM.Spin.w;
+	if (Has(kGround) && p.y - radius < EM.Forces.w) Bounce(p, v, vec3(p.x, EM.Forces.w, p.z), vec3(0.0, 1.0, 0.0), radius);
+	if (Has(kScene)) CollideWithScene(p, v, radius);
+	if (EM.Shape.w <= 0.5) { p = (EM.Inverse * vec4(p, 1.0)).xyz; v = mat3(EM.Inverse) * v; }
+	q.PosAge = vec4(p, q.PosAge.w + dt);
+	q.VelLife.xyz = v;
+	q.Look.y += q.Look.z * dt;
+	Part[slot] = q;
+}

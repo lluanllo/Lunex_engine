@@ -11,6 +11,7 @@
 #include "Renderer/Renderer3D.h"
 #include "Renderer/Deferred/DeferredRenderer.h"
 #include "Project/Project.h"
+#include "RHI/RHI.h"
 
 #include <glm/gtc/constants.hpp>
 #include <glm/gtc/matrix_transform.hpp>
@@ -82,7 +83,19 @@ namespace Lunex {
 			}
 		}
 
-		glm::vec4 ColorAt(const PSC& ps, float t) { return glm::mix(ps.StartColor, ps.EndColor, t); }
+		glm::vec4 ColorAt(const PSC& ps, float t) {
+			const float m = ps.MidPoint;
+			glm::vec4 c = m <= 0.0f ? glm::mix(ps.StartColor, ps.EndColor, t)
+				: t < m ? glm::mix(ps.StartColor, ps.MidColor, t / m) : glm::mix(ps.MidColor, ps.EndColor, (t - m) / std::max(1.0f - m, 1e-4f));
+			if (ps.FadeIn > 0.0f) c.a *= glm::smoothstep(0.0f, ps.FadeIn, t);
+			return glm::vec4(glm::vec3(c) * ps.Intensity, c.a);
+		}
+
+		// A GPU emitter the CPU has to move (OpenGL): how much of it there is
+		float FallbackShare(const PSC& ps) {
+			if (ps.Simulation != PSC::SimulationMode::GPU || ps.MaxParticles <= PSC::kMaxFallbackParticles) return 1.0f;
+			return static_cast<float>(PSC::kMaxFallbackParticles) / static_cast<float>(ps.MaxParticles);
+		}
 
 		// Real entity for Physics / Prefab particles
 		uint64_t SpawnEntity(Scene* scene, PSC& ps, const PSC::Particle& p) {
@@ -114,7 +127,8 @@ namespace Lunex {
 		}
 
 		void Spawn(Scene* scene, PSC& ps, const glm::mat4& emitter, bool spawnEntities) {
-			if (static_cast<int>(ps.Particles.size()) >= ps.MaxParticles) return;
+			const int limit = ps.Simulation == PSC::SimulationMode::GPU ? std::min(ps.MaxParticles, PSC::kMaxFallbackParticles) : ps.MaxParticles;
+			if (static_cast<int>(ps.Particles.size()) >= limit) return;
 			uint32_t& s = ps.RandomState;
 
 			// Position + direction in the emitter's local space
@@ -157,8 +171,8 @@ namespace Lunex {
 			p.Life = std::max(0.05f, RandRange(s, ps.Lifetime));
 			p.Size = RandRange(s, ps.StartSize);
 			p.AngularSpeed = glm::radians(RandRange(s, ps.AngularSpeed));
-			p.Rotation = Rand01(s) * glm::two_pi<float>();
-			p.Color = ps.StartColor;
+			p.Rotation = glm::radians(RandRange(s, ps.StartRotation));
+			p.Color = ColorAt(ps, 0.0f);
 			if (spawnEntities) p.Entity = SpawnEntity(scene, ps, p);
 			ps.Particles.push_back(p);
 		}
@@ -171,6 +185,10 @@ namespace Lunex {
 		}
 	}
 
+	bool ParticleSystemComponent::UsesGpu() const {
+		return Simulation == SimulationMode::GPU && Mode == RenderMode::Billboard && RHI::GetCurrentAPI() == RHI::GraphicsAPI::Vulkan;
+	}
+
 	// ============================================================================
 	// LIFECYCLE
 	// ============================================================================
@@ -180,7 +198,7 @@ namespace Lunex {
 		auto view = m_Context->Registry->view<PSC>();
 		for (auto e : view) {
 			auto& ps = view.get<PSC>(e);
-			ps.Particles.clear();
+			ps.Clear();
 			ps.PendingEmit = 0;
 			ps.EmitAccumulator = 0.0f;
 			ps.Playing = ps.PlayOnStart;
@@ -193,7 +211,7 @@ namespace Lunex {
 	void ParticleSystem::OnRuntimeStop() {
 		if (!m_Context || !m_Context->Registry) return;
 		auto view = m_Context->Registry->view<PSC>();
-		for (auto e : view) view.get<PSC>(e).Particles.clear();
+		for (auto e : view) view.get<PSC>(e).Clear();
 	}
 
 	// ============================================================================
@@ -225,7 +243,7 @@ namespace Lunex {
 
 			if (!runtime) {
 				// Editor preview: always the cheap simulation, never spawns entities
-				if (!ps.PreviewInEditor) { ps.Particles.clear(); continue; }
+				if (!ps.PreviewInEditor) { if (ps.Playing) { ps.Clear(); ps.Playing = false; } continue; }
 				if (!ps.Playing) { ps.Playing = true; ps.CycleTime = 0.0f; ps.BurstPending = true; }
 			}
 			ResolveResources(ps);
@@ -238,8 +256,9 @@ namespace Lunex {
 			int toEmit = ps.PendingEmit;
 			ps.PendingEmit = 0;
 			if (ps.Playing) {
-				if (ps.BurstPending) { toEmit += ps.Burst; ps.BurstPending = false; }
-				ps.EmitAccumulator += ps.Rate * dt;
+				const float share = ps.UsesGpu() ? 1.0f : FallbackShare(ps);
+				if (ps.BurstPending) { toEmit += static_cast<int>(static_cast<float>(ps.Burst) * share); ps.BurstPending = false; }
+				ps.EmitAccumulator += ps.Rate * share * dt;
 				const int n = static_cast<int>(ps.EmitAccumulator);
 				ps.EmitAccumulator -= static_cast<float>(n);
 				toEmit += n;
@@ -248,6 +267,15 @@ namespace Lunex {
 					if (ps.Looping) { ps.CycleTime -= ps.Duration; ps.BurstPending = true; }
 					else ps.Playing = false;
 				}
+			}
+			if (ps.UsesGpu()) {
+				// The renderer takes the step when it draws the emitter (one that is not drawn does not pile them up)
+				static uint64_t s_NextId = 0;
+				if (ps.Gpu.Id == 0) ps.Gpu.Id = ++s_NextId;
+				if (ps.Gpu.Seconds < 0.1f) ps.Gpu.Born = std::min(ps.Gpu.Born + toEmit, ps.MaxParticles);
+				ps.Gpu.Seconds = std::min(ps.Gpu.Seconds + dt, 0.1f);
+				ps.Particles.clear();   // (of another simulation)
+				continue;
 			}
 			for (int i = 0; i < toEmit; i++) Spawn(scene, ps, emitter, spawnEntities);
 

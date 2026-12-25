@@ -19,12 +19,17 @@
 #include "Project/ProjectManager.h"
 #include "Project/Project.h"
 #include "Scene/Components.h"
+#include "Scene/Components/ParticlePresets.h"
 
 #include <glm/gtc/type_ptr.hpp>
 #include <imgui.h>
 
 #include <algorithm>
 #include <filesystem>
+
+#include <algorithm>
+#include <cmath>
+#include <string>
 
 // Particle system
 
@@ -43,8 +48,19 @@ namespace Lunex::Inspectors {
 				SameLine();
 				if (Button("Clear", ButtonVariant::Default, ButtonSize::Small)) ps.Clear();
 				SameLine();
-				TextStyled(std::to_string(ps.Particles.size()) + " alive", TextVariant::Muted);
+				TextStyled(std::to_string(ps.CountAlive()) + " alive", TextVariant::Muted);
+				if (Button("Start From An Effect...", ButtonVariant::Default, ButtonSize::Small)) ImGui::OpenPopup("ParticlePresets");
+				if (ImGui::BeginPopup("ParticlePresets")) {
+					for (const auto& preset : ParticlePresets::All()) {
+						if (ImGui::MenuItem(preset.Name)) ParticlePresets::Apply(ps, preset);
+						ImGui::SetItemTooltip("%s", preset.Help);
+					}
+					ImGui::EndPopup();
+				}
 			}
+			const bool gpu = ps.Simulation == PSC::SimulationMode::GPU && ps.Mode == PSC::RenderMode::Billboard;
+			if (ps.Simulation == PSC::SimulationMode::GPU && !gpu) TextWrapped("The GPU simulation draws sprites: with this kind of particle the CPU moves them.", TextVariant::Warning);
+			else if (gpu && !ps.UsesGpu()) TextWrapped("On OpenGL the CPU moves these particles: 4000 at most, without collisions with the scene, swirls, light or soft edges. Vulkan shows them whole.", TextVariant::Warning);
 
 			ComponentDrawer::DrawSectionHeader("", "Emission");
 			ComponentDrawer::BeginIndent();
@@ -52,11 +68,19 @@ namespace Lunex::Inspectors {
 			PropertyCheckbox("Preview In Editor", ps.PreviewInEditor, "Simulate in Edit mode (simple simulation, no entities)");
 			PropertyCheckbox("Looping", ps.Looping);
 			PropertyFloat("Duration", ps.Duration, 0.05f, 0.1f, 600.0f, "Seconds per emission cycle");
-			PropertyFloat("Rate", ps.Rate, 0.5f, 0.0f, 10000.0f, "Particles per second");
+			PropertyFloat("Rate", ps.Rate, 0.5f, 0.0f, 1000000.0f, "Particles per second");
 			float burst = static_cast<float>(ps.Burst);
-			if (PropertyFloat("Burst", burst, 1.0f, 0.0f, 10000.0f, "Particles emitted when each cycle starts")) ps.Burst = static_cast<int>(burst);
+			if (PropertyFloat("Burst", burst, 1.0f, 0.0f, 1000000.0f, "Particles emitted when each cycle starts")) ps.Burst = static_cast<int>(burst);
 			float maxP = static_cast<float>(ps.MaxParticles);
-			if (PropertyFloat("Max Particles", maxP, 10.0f, 1.0f, 100000.0f)) ps.MaxParticles = std::max(1, static_cast<int>(maxP));
+			if (PropertyFloat("Max Particles", maxP, 10.0f, 1.0f, gpu ? static_cast<float>(PSC::kMaxGpuParticles) : 100000.0f)) ps.MaxParticles = std::max(1, static_cast<int>(maxP));
+			// Full, it emits less than its rate
+			const float life = std::max(ps.Lifetime.x, ps.Lifetime.y), cycle = std::max(ps.Duration, 0.1f);
+			const double wanted = std::ceil(ps.Rate * (ps.Looping ? life : std::min(life, cycle)) + ps.Burst * (ps.Looping ? std::ceil(life / cycle) : 1.0f));
+			const int room = static_cast<int>(std::min(wanted, gpu ? static_cast<double>(PSC::kMaxGpuParticles) : 100000.0));
+			if (ps.MaxParticles < room) {
+				TextWrapped(("Max Particles is short for this rate and lifetime: " + std::to_string(room) + " fit them.").c_str(), TextVariant::Warning);
+				if (Button("Make Room", ButtonVariant::Default, ButtonSize::Small)) ps.MaxParticles = room;
+			}
 			PropertyCheckbox("World Space", ps.WorldSpace, "Particles stay where they were born when the emitter moves");
 			ComponentDrawer::EndIndent();
 
@@ -76,9 +100,14 @@ namespace Lunex::Inspectors {
 			PropertyRange("Speed", ps.Speed, 0.05f, "Min / max initial speed");
 			PropertyRange("Start Size", ps.StartSize, 0.01f, "Min / max size");
 			PropertySlider("End Size", ps.EndSizeScale, 0.0f, 3.0f, "%.2fx", "Size multiplier at the end of the life");
+			PropertyRange("Rotation", ps.StartRotation, 1.0f, "Min / max degrees they are born turned. 0 and 0: upright, for a texture with an up side");
 			PropertyRange("Spin", ps.AngularSpeed, 1.0f, "Min / max degrees per second");
 			PropertyRGBA("Start Color", ps.StartColor);
+			PropertySlider("Middle At", ps.MidPoint, 0.0f, 0.95f, "%.2f", "Share of the life at which it has the middle color. 0: from the start color straight to the end one");
+			if (ps.MidPoint > 0.0f) PropertyRGBA("Middle Color", ps.MidColor);
 			PropertyRGBA("End Color", ps.EndColor);
+			PropertyFloat("Intensity", ps.Intensity, 0.05f, 0.0f, 1000.0f, "Multiplies the colors. Above 1 they glow");
+			PropertySlider("Fade In", ps.FadeIn, 0.0f, 1.0f, "%.2f", "Share of the life they take to appear");
 			ComponentDrawer::EndIndent();
 
 			ComponentDrawer::DrawSectionHeader("", "Forces");
@@ -88,7 +117,19 @@ namespace Lunex::Inspectors {
 			PropertyCheckbox("Collide With Ground", ps.CollideWithGround, "Simple simulation: bounce on a horizontal plane");
 			if (ps.CollideWithGround) {
 				PropertyFloat("Ground Height", ps.GroundHeight, 0.05f, -10000.0f, 10000.0f);
-				PropertySlider("Bounce", ps.Bounce, 0.0f, 1.0f);
+			}
+			if (gpu) {
+				PropertyCheckbox("Collide With Scene", ps.CollideWithScene, "Bounce on the surfaces the camera sees. Out of the image, or behind something, they go through");
+				if (ps.CollideWithGround || ps.CollideWithScene) PropertySlider("Collision Radius", ps.CollisionRadius, 0.0f, 0.5f, "%.2f", "Of the size of the particle");
+			}
+			if (ps.CollideWithGround || (gpu && ps.CollideWithScene)) PropertySlider("Bounce", ps.Bounce, 0.0f, 1.0f);
+			if (gpu) {
+				PropertyFloat("Turbulence", ps.Turbulence, 0.02f, 0.0f, 100.0f, "Pushes them along a flow of swirls");
+				if (ps.Turbulence > 0.0f) {
+					PropertyFloat("Swirl Size", ps.TurbulenceSize, 0.02f, 0.01f, 1000.0f, "World units");
+					PropertyFloat("Swirl Speed", ps.TurbulenceSpeed, 0.01f, 0.0f, 100.0f, "How fast the flow changes");
+				}
+				if (ps.WorldSpace) PropertySlider("Inherit Motion", ps.InheritVelocity, 0.0f, 1.0f, "%.2f", "Share of the motion of the emitter they are born with");
 			}
 			ComponentDrawer::EndIndent();
 
@@ -97,12 +138,26 @@ namespace Lunex::Inspectors {
 			static const char* modes[] = { "Billboard", "Mesh (.lumesh)", "Prefab (.luprefab)", "Volume (smoke, fire)" };
 			int mode = static_cast<int>(ps.Mode);
 			if (PropertyDropdown("Particle", mode, modes, 4, "What every particle is")) ps.Mode = static_cast<PSC::RenderMode>(mode);
-			static const char* sims[] = { "Simple (CPU)", "Physics (Rigidbody)" };
+			static const char* sims[] = { "Simple (CPU)", "Physics (Rigidbody)", "GPU (up to a million)" };
 			int sim = static_cast<int>(ps.Simulation);
-			if (PropertyDropdown("Simulation", sim, sims, 2, "Physics spawns real Rigidbody entities (Play mode)")) ps.Simulation = static_cast<PSC::SimulationMode>(sim);
+			if (PropertyDropdown("Simulation", sim, sims, 3, "GPU: sprites moved by the graphics card, lit and colliding with the scene. Physics spawns real Rigidbody entities (Play mode)")) ps.Simulation = static_cast<PSC::SimulationMode>(sim);
 			if (ps.Mode == PSC::RenderMode::Billboard) {
 				PropertyAssetPath("Texture", ps.TexturePath, { ".png", ".jpg", ".jpeg", ".tga" });
 				PropertyCheckbox("Additive", ps.AdditiveBlend, "Additive blending (fire, sparks, magic)");
+				if (gpu) {
+					PropertyCheckbox("Lit", ps.Lit, "Takes the light and the shadows of the scene (smoke, dust, snow)");
+					PropertyFloat("Softness", ps.Softness, 0.01f, 0.0f, 100.0f, "Distance to a surface at which it starts to fade: no hard line where it goes into it");
+					PropertySlider("Break Up", ps.BreakUp, 0.0f, 1.0f, "%.2f", "Noise eats its edges, more as it ages (smoke, fire)");
+					PropertyFloat("Stretch", ps.Stretch, 0.001f, 0.0f, 1.0f, "Seconds of its motion it is drawn along (sparks, rain). 0: a sprite that spins");
+					if (!ps.TexturePath.empty()) {
+						PropertyInt("Sheet Columns", ps.SheetColumns, 0.1f, 1, 64, "Frames of an animated texture, from its top left corner");
+						PropertyInt("Sheet Rows", ps.SheetRows, 0.1f, 1, 64);
+						if (ps.SheetColumns * ps.SheetRows > 1) {
+							PropertyFloat("Times Played", ps.SheetCycles, 0.02f, 0.0f, 100.0f, "Over the life of the particle");
+							PropertyCheckbox("Random Start", ps.SheetRandomStart, "Each particle starts at another frame");
+						}
+					}
+				}
 			}
 			else if (ps.Mode == PSC::RenderMode::Mesh) {
 				PropertyAssetPath("Mesh", ps.MeshPath, { ".lumesh" });

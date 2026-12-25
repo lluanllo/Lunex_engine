@@ -56,7 +56,7 @@ Gather (`GatherLights`, `DrawGatherer::GatherMeshes` / `GatherMeshParticles`, `G
 | 4 | `AmbientOcclusion` | `ScreenSpacePasses.cpp` |
 | 5 | `Lighting` (+ sky) | `DeferredPasses.cpp` |
 | 6 | `ScreenSpaceGI` (skipped when probes light the view), `ScreenSpaceReflections`, then `Volume` (below) | `ScreenSpacePasses.cpp`, `VolumePass.cpp` |
-| 7 | `Transparent` (glass, blended, scene 2D) | `TransparentPass.cpp` |
+| 7 | `Transparent` (glass, blended, scene 2D), then `Particles` (GPU emitters, below) | `TransparentPass.cpp`, `ParticlePass.cpp` |
 | 8 | `TemporalAA`, `Upscale` (DLSS or the engine's own) | `TemporalAAPass.cpp`, `UpscalePass.cpp` |
 | 9 | `GodRays`, `DepthOfField`, `MotionBlur`, `Bloom` (+ flare), `EyeMeter::Count` (below) | `GodRaysPass.cpp`, `LensPasses.cpp`, `MotionBlurPass.cpp`, `Frame/EyeMeter.cpp` |
 | 10 | `SelectionMask`, `Composite` (tone map, FXAA, wireframe, weight paint, grid, overlay 2D, outline) | `CompositePass.cpp` |
@@ -88,6 +88,29 @@ Textures are read with a bias of `log2(drawn width / view width)` (`F.Jitter.z`)
 4. `cloud_resolve.comp`: half resolution image from this frame's rays and the last ones, moved with the camera and the wind. `scene/volume.frag` (`ApplyClouds`) lays it over the image.
 
 Rays come from the axes of the camera (`CloudRay`), not from two points of `InvViewProj`: that subtraction loses the direction when the camera is kilometers from the origin. The steps follow `VolumeSteps` of the quality level. Cost at 1080p in High on an RTX 4070 Laptop: 0.7-0.9 ms the clouds, 0.07 ms their shadow.
+
+**GPU particles** (`ParticleSystemComponent` with Simulation = GPU, `UsesGpu`; `SceneRenderer/Particles/GpuParticles`, `raster/particles`). Sprites only:
+
+1. `ParticleSystem::OnUpdate` only counts time and births (`Gpu.Seconds`, `Gpu.Born`); `GatherParticles` hands them to the first view that draws the emitter in a frame. An emitter nobody draws stands still.
+2. Births go around a ring (`Renderer/Particles/ParticleRing.h`, no graphics API, tested), so the CPU knows the slots without reading anything back and only the ones that can hold a living particle are visited.
+3. `simulate.comp` (once per frame): births, forces, swirls and collisions with the depth of that view. What is out of the image or behind the first surface does not collide.
+4. `arrange.comp` (each view): keeps the particles on screen, lights them (`LightAt`, one value per particle) and counts them into 16384 depth bins of equal proportion. `prefix.comp` and `scatter.comp` turn the bins into the draw order. Additive emitters skip the sort.
+5. One indirect draw per emitter, the farthest emitter first (emitters are not sorted into each other), at most `kMaxEmitters` per view. The depth is tested and read at the same time for the soft edges.
+
+They are drawn after the glass and the fog, write no motion vectors and cast no shadow. Preview views do not draw them.
+
+Lit sprites are shaded as balls: `arrange.comp` keeps with the light of each particle the direction most of it comes from (`gAirFrom`, `raster/lib/air_light.glsl`), and `sprite.frag` brightens that side and the relief of the noise.
+
+Cost, `particles` of the GPU timer, median of 120 frames in two runs, RTX 4070 Laptop, 1920x1080, all particles on screen and colliding with the depth:
+
+| Particles | GPU |
+|---|---|
+| 200,000, no antialiasing (native resolution) | 0.60 ms (95 of 100 frames below 0.86) |
+| the same, lit | 0.62 ms |
+| 200,000, with the DLSS setting of the sandbox project | 0.49 ms |
+| 1,000,000, same setting | 2.46 ms |
+
+These sprites are 4 to 7 cm at 11 m. Large ones that cover the screen in many layers (thick smoke near the camera) cost by the pixels they cover and were not measured.
 
 **Volume pass.** The World Volume is computed in a grid fitted to the view (`Volumes/FroxelFog`, `raster/lib/fog_grid.glsl`): columns of 8 pixels (wider above 1080 rows, never more than 135 rows) and slices that end at `distance * (i / slices)^2` along the ray. Four compute steps, `raster/volume/fog_*.comp`:
 
@@ -169,6 +192,7 @@ The light of a lamp on its way to a surface or to a point of the air is not dimm
 | Skinning | Done | Done | Done (compute) |
 | Wireframe, selection outline, grid | Done (editor) | Done | Done (post passes) |
 | Sprites, circles, world text, billboard particles | Done | Done | Done (raster overlay) |
+| GPU particles (sprites) | no (the CPU moves 4000 at most) | Done | Done (raster overlay) |
 | Mesh particles | Done | Done | Done |
 | Mesh levels of detail | shadows only (`ShadowLod`) | camera and shadows, automatic | full meshes |
 | GPU instancing | none (one draw per mesh) | equal mesh + material in one draw (cameras and shadows) | meshes share a BLAS |

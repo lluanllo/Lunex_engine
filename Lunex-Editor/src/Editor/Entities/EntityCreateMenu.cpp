@@ -7,6 +7,7 @@
 
 #include "Scene/Scene.h"
 #include "Scene/Components.h"
+#include "Scene/Components/ParticlePresets.h"
 #include "Scene/World/World.h"
 #include "Editor/Sculpt/TerrainActions.h"
 #include "Terrain/TerrainPresets.h"
@@ -143,6 +144,16 @@ namespace Lunex {
 		}
 		if (ImGui::BeginMenu("Effects")) {
 			if (ImGui::MenuItem("Particle System")) created = With<ParticleSystemComponent>(scene, ops, "Particle System");
+			if (ImGui::BeginMenu("Particle Effect")) {
+				for (const auto& preset : ParticlePresets::All()) {
+					if (ImGui::MenuItem(preset.Name)) {
+						created = With<ParticleSystemComponent>(scene, ops, preset.Name);
+						if (created) ParticlePresets::Apply(created.GetComponent<ParticleSystemComponent>(), preset);
+					}
+					ImGui::SetItemTooltip("%s", preset.Help);
+				}
+				ImGui::EndMenu();
+			}
 			ImGui::EndMenu();
 		}
 		if (ImGui::BeginMenu("Physics")) {

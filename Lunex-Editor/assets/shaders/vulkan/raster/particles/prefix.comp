@@ -1,0 +1,18 @@
+// Compute:
+// Where each depth bin starts in the draw order. Step 0: inside each block of bins; step 1: the blocks
+
+#include "common.glsl"
+layout(local_size_x = 32) in;
+
+void main() {
+	uint sum = 0u;
+	if (PP.Info.y == 0) {
+		uint block = gl_GlobalInvocationID.x;
+		for (uint i = block * kBlock; i < (block + 1u) * kBlock; i++) { uint n = W.Bins[i]; W.Bins[i] = sum; sum += n; }
+		W.Blocks[block] = sum;
+		return;
+	}
+	if (gl_GlobalInvocationID.x != 0u) return;
+	for (uint b = 0u; b < kBins / kBlock; b++) { uint n = W.Blocks[b]; W.Blocks[b] = sum; sum += n; }
+	W.Instances = sum;
+}

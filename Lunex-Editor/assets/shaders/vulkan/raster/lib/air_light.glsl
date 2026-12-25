@@ -14,7 +14,10 @@ vec3 AirAmbient() { return Env(vec3(0.0, 1.0, 0.0), F.EnvParams.w); }
 // stands for, from p - rd * piece.x to p + rd * piece.y, piece.z the square of its width; 0 for a point.
 // Next to a lamp one point of a long piece would find the lamp or miss it: there each light is taken at a point of
 // its own, chosen by how much of its 1 / distance^2 falls on it (equiangular sampling), as far along as p is
+// gAirFrom: where the light of the last LightAt came from, each light by its brightness
+vec3 gAirFrom;
 vec3 LightAt(vec3 p, vec3 rd, float g, vec3 piece) {
+	gAirFrom = vec3(0.0);
 	float len = piece.x + piece.y;
 	vec3 sum = vec3(0.0);
 	uint firstLight;
@@ -57,7 +60,9 @@ vec3 LightAt(vec3 p, vec3 rd, float g, vec3 piece) {
 		}
 		if (att <= 1e-5) continue;
 		att *= VolumeShadow(q, Ld, dist);
-		sum += l.Color.rgb * l.Color.w * att * Phase(dot(rd, Ld), g);
+		vec3 light = l.Color.rgb * l.Color.w * att * Phase(dot(rd, Ld), g);
+		sum += light;
+		gAirFrom += Ld * (light.r + light.g + light.b);
 	}
 	return sum;
 }
