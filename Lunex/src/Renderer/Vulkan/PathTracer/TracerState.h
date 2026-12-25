@@ -11,6 +11,7 @@
 #include "Renderer/Vulkan/PathTracer/Caustics/CausticPhotons.h"
 #include "Renderer/Vulkan/PathTracer/Lights/EmissiveMeshes.h"
 #include "Renderer/Vulkan/PathTracer/Lights/EnvironmentSampling.h"
+#include "Renderer/Vulkan/PathTracer/Lights/LightLists.h"
 #include "Renderer/Vulkan/PathTracer/Output/CaptureWriter.h"
 #include "Renderer/Vulkan/PathTracer/Paths/SplitPathBuffers.h"
 #include "Renderer/Vulkan/PathTracer/Pipelines/MaterialPipelineCompiler.h"
@@ -34,6 +35,7 @@ namespace Lunex::PathTrace {
 
 		AccelerationStructures Structures;
 		EmissiveMeshes Emitters;
+		LightLists Lights;                    // which punctual lights reach each part of the scene
 		EnvironmentSampling Environment;
 		RadianceCache Cache;
 		CausticPhotons Caustics;
