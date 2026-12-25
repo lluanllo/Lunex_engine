@@ -180,7 +180,7 @@ namespace Lunex::DebugGizmos {
 			Entity e{ id, &scene };
 			const auto& mesh = e.GetComponent<MeshComponent>();
 			const auto& animator = e.GetComponent<AnimatorComponent>();
-			if (!animator.ShowSkeleton || !mesh.MeshModel || !mesh.MeshModel->IsSkinned()) continue;
+			if (!animator.ShowSkeleton || !mesh.MeshModel || !mesh.MeshModel->IsSkinned() || scene.IsHidden(id)) continue;
 
 			const auto& nodes = mesh.MeshModel->GetSkeleton()->Nodes;
 			const auto& pose = animator.NodeTransforms;

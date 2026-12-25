@@ -136,7 +136,7 @@ Headers are in `Lunex/src/Scene/Components/`; `Lunex/src/Scene/Components.h` inc
 
 | Header | Components |
 |---|---|
-| `CoreComponents.h` | `IDComponent`, `TagComponent` (name), `TransformComponent` (local; rotation in radians), `RelationshipComponent`, `GroupComponent` (folder), `HiddenComponent` (not drawn; physics and scripts go on) |
+| `CoreComponents.h` | `IDComponent`, `TagComponent` (name), `TransformComponent` (local; rotation in radians), `RelationshipComponent`, `GroupComponent` (folder), `HiddenComponent` (not drawn; physics and scripts go on; `InGame` false: only while editing, set with `Scene::SetHidden`) |
 | `RenderComponents.h` | `CameraComponent`, `LightComponent`, `EnvironmentComponent` (image lighting), `SpriteRendererComponent` (quad), `CircleRendererComponent`, `TextComponent` (world text) |
 | `MeshComponents.h` | `MeshComponent` (model), `MaterialComponent`, `TextureComponent` (**deprecated**, kept for old scenes) |
 | `GeometryComponents.h`, `TerrainComponents.h`, `VolumeComponents.h` | `GeometryNodesComponent`, `TerrainComponent`, `VolumeComponent` |
@@ -217,6 +217,7 @@ Entities:
 ```
 
 - One map per component present, keyed by the struct name.
+- Entities are written in the order they were created, which is the order a file is read in and `Scene::Copy` (Play) keeps: saving a scene that did not change gives the same file. Files saved before 2026-12-25 may be in reverse, as each save turned them around.
 - Tolerated: unknown keys are ignored; a component that throws a YAML error is logged and skipped; a repeated entity ID gets a new one; a missing `World` is built from the legacy `GlobalSkybox`.
 - **`Version`** (`SCENE_FORMAT_VERSION` in `Lunex/src/Scene/SceneSerializer.h`, now 3). Before 3 a child inherited only the position of its parent: files without the key, or with a lower one, are converted when read (`SceneSerializer::ConvertPositionOnlyChildren`), so that everything stays where it was. **A scene or prefab written by hand needs `Version: 3`**, else its children are converted too.
 - Binary scenes (`SerializeRuntime`, `DeserializeRuntime`) are **not implemented**: they do nothing.

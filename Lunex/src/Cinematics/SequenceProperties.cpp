@@ -84,11 +84,21 @@ namespace Lunex::Cinematics {
 				Def d;
 				d.Name = "Visible"; d.Group = "Transform"; d.Channels = { "On" }; d.What = Kind::Switch;
 				d.Has = Having<TransformComponent>();
-				d.Get = [](Entity e, const std::string&, float* out) { out[0] = e.HasComponent<HiddenComponent>() ? 0.0f : 1.0f; return true; };
+				// As the game sees it. out[1] (not a channel) remembers a hide that is only for editing, so that
+				// the preview of the editor gives it back when it restores what it changed
+				d.Get = [](Entity e, const std::string&, float* out) {
+					const bool has = e.HasComponent<HiddenComponent>();
+					const bool inGame = has && e.GetComponent<HiddenComponent>().InGame;
+					out[0] = inGame ? 0.0f : 1.0f;
+					out[1] = has && !inGame ? 1.0f : 0.0f;
+					return true;
+				};
 				d.Set = [](Entity e, const std::string&, const float* in) {
-					const bool hide = in[0] < 0.5f;
-					if (hide && !e.HasComponent<HiddenComponent>()) e.AddComponent<HiddenComponent>();
-					else if (!hide && e.HasComponent<HiddenComponent>()) e.RemoveComponent<HiddenComponent>();
+					Scene& scene = *e.GetScene();
+					if (in[0] < 0.5f) scene.SetHidden(e, true);
+					else if (in[1] > 0.5f) scene.SetHidden(e, true, false);
+					// (what is hidden only while editing is visible for the game already, and stays)
+					else if (e.HasComponent<HiddenComponent>() && e.GetComponent<HiddenComponent>().InGame) scene.SetHidden(e, false);
 				};
 				all.push_back(d);
 			}

@@ -104,8 +104,12 @@ namespace Lunex {
 			// To look through it: its inverse is the view matrix, so without the scale it may inherit
 			glm::mat4 GetCameraTransform(Entity camera);
 			bool IsEntityValid(Entity entity) const;
-			// Not drawn: it or one of its parents has a HiddenComponent
+			// Not drawn: it or one of its parents has a HiddenComponent. Running (Play, Simulate, the game),
+			// only the ones with InGame count
 			bool IsHidden(entt::entity entity);
+			// The entity's own HiddenComponent (not its parents'). hidden false removes it, whatever it was;
+			// inGame false hides only while editing
+			void SetHidden(Entity entity, bool hidden, bool inGame = true);
 			
 			Entity GetPrimaryCameraEntity();
 			// The camera the game is seen through (the others stop being primary)

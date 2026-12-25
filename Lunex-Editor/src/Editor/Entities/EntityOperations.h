@@ -67,6 +67,20 @@ namespace Lunex {
 		void SelectChildren();
 		void SelectAll();
 
+		// ---- Visibility (HiddenComponent) ----
+		// While editing: the game still draws them. While playing (a copy that is thrown away): at once.
+		// What is hidden in the game already stays so
+		void Hide(const std::vector<Entity>& entities);
+		// alsoInGame false: what is hidden in the game is left so
+		void Show(const std::vector<Entity>& entities, bool alsoInGame);
+		void HideSelection();
+		// Hides every other root branch but the lights, shows these and their parents
+		void Isolate(const std::vector<Entity>& entities);
+		bool IsIsolated(const std::vector<Entity>& entities) const;
+		// Shows what was hidden only while editing (never what is hidden in the game)
+		void ShowAll();
+		int CountHiddenWhileEditing() const;
+
 		// ---- Transform ----
 		void ResetTransforms(bool translation, bool rotation, bool scale);
 

@@ -80,6 +80,8 @@ namespace Lunex {
 		void RenderContextMenu();
 		void DrawEntityNode(Entity entity, int depth);
 		void DrawSubmeshes(Entity entity, int depth);
+		// The eye at the right end of a row: state, click, drag over others, Alt+click
+		void DrawEye(Entity entity, const ImVec2& rowMin, const ImVec2& rowMax, bool rowHovered);
 		void RenderEntityContextMenu(Entity entity);
 		void HandleClick(Entity entity);
 		void HandleDragDrop(Entity entity);
@@ -105,6 +107,10 @@ namespace Lunex {
 		// Selected somewhere else (viewport, search, a script): its parents open and its row comes into view
 		Entity m_LastActive, m_Reveal;
 		std::vector<Entity> m_RevealPath;
+
+		// Held down after clicking an eye: the eyes passed over take the same state
+		enum class EyeStroke { None, Hide, Show };
+		EyeStroke m_EyeStroke = EyeStroke::None;
 
 		int m_RowIndex = 0;
 		int m_TotalEntities = 0;

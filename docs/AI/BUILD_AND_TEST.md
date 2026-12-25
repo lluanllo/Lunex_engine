@@ -102,7 +102,7 @@ It passes when the log has `SMOKE done` and no `SMOKE FAIL`. **[run]** on Window
 
 ### What scene files lose
 
-`check_saving` in the editor's console (`Lunex/src/Scene/Serialization/SerializationCheck.h`): changes every value of every component, one at a time, saves and reads it back; then does the same with every entity of the open scene. Run it after adding a component or a field. Expected findings are texts that are not valid values and paths to files that do not exist.
+`check_saving` in the editor's console (`Lunex/src/Scene/Serialization/SerializationCheck.h`): changes every value of every component, one at a time, saves and reads it back; then does the same with every entity of the open scene. It also checks that they come back in the same order. Run it after adding a component or a field. Expected findings are texts that are not valid values and paths to files that do not exist.
 
 ### UI tests of the editor
 

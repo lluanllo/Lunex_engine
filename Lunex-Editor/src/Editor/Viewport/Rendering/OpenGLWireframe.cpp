@@ -22,7 +22,7 @@ namespace Lunex::OpenGLWireframe {
 			auto view = scene.GetAllEntitiesWith<TransformComponent, MeshComponent>();
 			for (const entt::entity id : view) {
 				const MeshComponent& mesh = view.get<MeshComponent>(id);
-				if (!mesh.MeshModel) continue;
+				if (!mesh.MeshModel || scene.IsHidden(id)) continue;
 				Entity entity{ id, &scene };
 				WireframeDraw draw;
 				draw.Mesh = mesh.MeshModel.get();
