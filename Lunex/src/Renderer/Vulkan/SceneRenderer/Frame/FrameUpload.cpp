@@ -79,13 +79,14 @@ namespace Lunex::VulkanScene {
 			const VkDescriptorImageInfo volumeAtlas{ r.Volumes.GetSampler(), r.Volumes.GetAtlasView(), VK_IMAGE_LAYOUT_GENERAL };
 			const VkDescriptorBufferInfo instanceBuf{ fr.Instances.Buf.Handle, 0, VK_WHOLE_SIZE };
 			const VkDescriptorBufferInfo drawListBuf{ fr.DrawList.Buf.Handle, 0, VK_WHOLE_SIZE };
+			const VkDescriptorImageInfo cloudShadow{ probeSampler, r.Clouds.GetShadowView(), VK_IMAGE_LAYOUT_GENERAL };
 			auto buffer = [](VkDescriptorSet set, uint32_t binding, VkDescriptorType type, const VkDescriptorBufferInfo* info) {
 				return VkWriteDescriptorSet{ VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, nullptr, set, binding, 0, 1, type, nullptr, info, nullptr };
 			};
 			auto image = [](VkDescriptorSet set, uint32_t binding, const VkDescriptorImageInfo* info) {
 				return VkWriteDescriptorSet{ VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, nullptr, set, binding, 0, 1, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, info, nullptr, nullptr };
 			};
-			const VkWriteDescriptorSet writes[23] = {
+			const VkWriteDescriptorSet writes[24] = {
 				buffer(fr.Set0, 0, VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, &bufs[0]),
 				buffer(fr.Set0, 1, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, &bufs[1]),
 				buffer(fr.Set0, 2, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, &bufs[2]),
@@ -109,8 +110,9 @@ namespace Lunex::VulkanScene {
 				image(fr.Set0, 19, &volumeAtlas),
 				buffer(fr.Set0, 20, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, &instanceBuf),
 				buffer(fr.Set0, 21, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, &drawListBuf),
+				image(fr.Set0, 22, &cloudShadow),
 			};
-			vkUpdateDescriptorSets(dev, 23, writes, 0, nullptr);
+			vkUpdateDescriptorSets(dev, 24, writes, 0, nullptr);
 		}
 	}
 
@@ -151,6 +153,7 @@ namespace Lunex::VulkanScene {
 			frame.VolHeight = glm::vec4(volume.Height, volume.Falloff, 0.0f, 0.0f);
 		}
 		frame.VolHeight.z = static_cast<float>(data.Volumes.size());   // local volumes
+		r.Clouds.Place(data.Clouds, view.CameraPosition, frame);
 		return frame;
 	}
 

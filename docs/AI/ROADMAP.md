@@ -9,7 +9,7 @@ Estados: **hecho**, **en curso**, **pendiente**.
 | Fase | Qué | Depende de | Estado |
 |---|---|---|---|
 | B1–B3 | Instancias (hecho), niveles de detalle (hecho), descartar lo tapado | | en curso |
-| H | Luz: el ojo que se adapta (hecho en Vulkan), nubes volumétricas y un raster más real | | en curso |
+| H | Luz: el ojo que se adapta (hecho en Vulkan), nubes volumétricas (primera parte hecha), atmósfera física, profundidad invertida y un raster más real | | en curso |
 | I | Curvas en la escena, rutas de personajes | | pendiente |
 | J | Audio: otra forma de trabajar | I (sonidos a lo largo de una curva) | pendiente |
 | K | Interfaz del editor, launcher y pantallas de carga | D1 | pendiente |
@@ -23,7 +23,7 @@ La fase K se reparte: en cada fase se rehacen los paneles que toca, y lo general
 ## H. Luz
 
 - **Adaptación del ojo. Hecho (2026-12-25) en Vulkan, raster y trazador**: histograma de luminancia por fotograma, exposición con límites y velocidad distinta hacia la luz y hacia la oscuridad (`Lunex/src/Renderer/PostProcess/EyeAdaptation.h`). Cuesta 0,02 ms de GPU a 1080p (RTX 4070 Laptop). Falta: OpenGL, y ajustarla por escena y por zonas (hoy es del proyecto, y los scripts pueden cambiarla).
-- **Nubes volumétricas** al nivel de las de Unreal o DCS: una capa con altura y curvatura real, por la que se puede volar y mirar desde abajo, desde dentro y desde arriba.
+- **Nubes volumétricas, primera parte hecha (2026-12-25) en Vulkan**: capa curva que se atraviesa volando, tipos, viento, dispersión múltiple aproximada, cirros, sombra en suelo y niebla; 0,7-0,9 ms a 1080p en High (RTX 4070 Laptop). Falta: atmósfera física, reflejos y luz ambiental, su sombra en el trazador, mapa del tiempo pintado, relámpagos y OpenGL. Objetivo completo, al nivel de las de Unreal o DCS: una capa con altura y curvatura real, por la que se puede volar y mirar desde abajo, desde dentro y desde arriba.
   - Forma por tipos (cúmulos, estratos, cumulonimbos, cirros altos) con un mapa de tiempo que se pinta o se genera, y viento que las mueve y las transforma.
   - Luz con varias dispersiones, borde plateado a contraluz y base oscura; color del sol y del cielo según la hora; relámpagos por dentro.
   - Sombra de las nubes sobre el terreno, la niebla y los volúmenes; rayos de sol entre ellas; reflejadas en el agua y en el entorno.

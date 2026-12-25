@@ -9,8 +9,8 @@
 namespace Lunex::VulkanScene::Passes {
 
 	namespace {
-		// Set 1 of raster/scene/volume.frag: reach of the fog's columns, `image` (blur, upsample), depth, fog grid
-		VkDescriptorSet VolumeSet(const PassContext& pc, VulkanTexture2D* image, bool fog) {
+		// Set 1 of raster/scene/volume.frag: reach of the fog's columns, `image` (blur, upsample), depth, fog grid (or clouds)
+		VkDescriptorSet VolumeSet(const PassContext& pc, VulkanTexture2D* image, bool fog, const Image3D* clouds = nullptr) {
 			auto& ctx = VulkanContext::Get();
 			const ViewTargets& vt = pc.Targets;
 			VkDescriptorSet set = VK_NULL_HANDLE;
@@ -26,7 +26,7 @@ namespace Lunex::VulkanScene::Passes {
 				{ nearest, (fog ? vt.Fog.Reach : vt.NormalRough)->GetView(), VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL },
 				{ linear, (image ? image : vt.NormalRough.get())->GetView(), VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL },
 				{ nearest, vt.Depth->GetView(), VK_IMAGE_LAYOUT_DEPTH_STENCIL_READ_ONLY_OPTIMAL },
-				{ linear, fog ? vt.Fog.Fog->GetView() : pc.Resources.Volumes.GetAtlasView(), VK_IMAGE_LAYOUT_GENERAL },
+				{ linear, clouds ? clouds->GetView() : fog ? vt.Fog.Fog->GetView() : pc.Resources.Volumes.GetAtlasView(), VK_IMAGE_LAYOUT_GENERAL },
 			};
 			VkWriteDescriptorSet writes[4];
 			for (uint32_t i = 0; i < 4; i++)
@@ -37,6 +37,38 @@ namespace Lunex::VulkanScene::Passes {
 
 		// Slices of the fog grid at the quality level: a multiple of the groups that fill it
 		int FogSlices() { return std::clamp((Quality::Scaled(FroxelFog::kSlices, Quality::Get().VolumeSteps) + 2) / 4 * 4, 16, 160); }
+	}
+
+	void CloudShadows(PassContext& pc, const SceneFrameData& data) {
+		pc.Targets.Depth->Transition(pc.Cmd, VK_IMAGE_LAYOUT_DEPTH_STENCIL_READ_ONLY_OPTIMAL);
+		pc.Resources.Clouds.UpdateShadow(pc.Cmd, pc.Pipelines().Set0Layout, data.Clouds, pc.View.CameraPosition, { pc.Frame.Pool, pc.Frame.Set0, pc.Targets.Depth.get() });
+		pc.Targets.Depth->Transition(pc.Cmd, VK_IMAGE_LAYOUT_DEPTH_ATTACHMENT_OPTIMAL);
+	}
+
+	void Clouds(PassContext& pc, const SceneFrameData& data) {
+		const ScenePipelines& pipes = pc.Pipelines();
+		ViewTargets& vt = pc.Targets;
+		if (!data.Clouds.Enabled || !pipes.VolumeApplyPipe || pc.Width() < 16 || pc.Height() < 16) { vt.Clouds.Valid = false; return; }
+		const VkCommandBuffer cmd = pc.Cmd;
+		vt.Depth->Transition(cmd, VK_IMAGE_LAYOUT_DEPTH_STENCIL_READ_ONLY_OPTIMAL);
+		vt.NormalRough->Transition(cmd, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
+		const bool ready = pc.Resources.Clouds.Update(cmd, pipes.Set0Layout, vt.Clouds, data.Clouds, pc.Width(), pc.Height(),
+			{ pc.Frame.Pool, pc.Frame.Set0, vt.Depth.get(), pc.View.ViewID < kPreviewFirstView });
+		const VkDescriptorSet set = ready ? VolumeSet(pc, nullptr, false, vt.Clouds.History[0].get()) : VK_NULL_HANDLE;
+		if (set) {
+			PostMatrixPush push{};
+			push.P.A.w = VulkanContext::Get().HasDepthClipControl() ? 1.0f : 0.0f;
+			push.P.Flags.x = 4;
+			BeginColorPass(cmd, vt.HDR.get(), false);
+			vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, pipes.VolumeApplyPipe);
+			BindFrameSet(pc, pipes.SSRLayout);
+			vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, pipes.SSRLayout, 1, 1, &set, 0, nullptr);
+			vkCmdPushConstants(cmd, pipes.SSRLayout, VK_SHADER_STAGE_FRAGMENT_BIT, 0, sizeof(push), &push);
+			DrawFullscreen(cmd);
+			vkCmdEndRendering(cmd);
+			vt.HDR->Transition(cmd, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
+		}
+		vt.Depth->Transition(cmd, VK_IMAGE_LAYOUT_DEPTH_ATTACHMENT_OPTIMAL);
 	}
 
 	void Volume(PassContext& pc, const glm::mat4& prevViewProj, bool pathTrace, bool localVolumes) {

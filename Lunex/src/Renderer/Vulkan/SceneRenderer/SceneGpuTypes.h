@@ -66,6 +66,8 @@ namespace Lunex::VulkanScene {
 		glm::vec4 ProbeParams{ 0.0f };
 		// Caustics (Lighting/TracedLight, raster/lib/caustics.glsl): x 1 = the photon map is bound
 		glm::vec4 Caustics{ 0.0f };
+		// Shadow of the clouds (Volumes/CloudLayer): center xz, 1 / size, base; toward the sun, strength; light, top
+		glm::vec4 CloudMap{ 0.0f }, CloudSun{ 0.0f }, CloudInfo{ 0.0f };
 	};
 
 	struct GPULight { glm::vec4 PosRange, DirType, Color, Cone, Axis{ 0.0f }; };   // Cone.z: first local shadow tile (-1 none)

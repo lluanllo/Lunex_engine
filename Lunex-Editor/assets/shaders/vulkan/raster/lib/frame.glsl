@@ -36,6 +36,10 @@ layout(set = 0, binding = 0) uniform FrameData {
 	vec4 ProbeOrigin[3];   // per cascade: xyz first cell of its grid (cell of p: floor(p / spacing)), w spacing
 	vec4 ProbeParams;   // x tiles per atlas row, y normal bias, z view bias (in spacings)
 	vec4 Caustics;      // x 1 = the photon map is bound (lib/caustics.glsl)
+	// Shadow of the clouds (CloudShadow, lib/shading.glsl)
+	vec4 CloudMap;      // xy its center (world xz), z 1 / its size, w height of the clouds' base
+	vec4 CloudSun;      // xyz toward the sun, w strength (0 = no clouds)
+	vec4 CloudInfo;     // x index of the light, y height of the clouds' top
 } F;
 struct Light { vec4 PosRange; vec4 DirType; vec4 Color; vec4 Cone; vec4 Axis; };   // area: DirType.xyz / Axis.xyz = box half axes X / Y, Cone.x = half Z
 layout(set = 0, binding = 1, std430) readonly buffer Lights { Light L[]; };

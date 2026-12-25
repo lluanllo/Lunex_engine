@@ -16,6 +16,7 @@
 #include "Renderer/Vulkan/SceneRenderer/Frame/EyeMeter.h"
 #include "Renderer/Vulkan/SceneRenderer/Frame/MotionHistory.h"
 #include "Renderer/Vulkan/SceneRenderer/Frame/RenderResolution.h"
+#include "Renderer/Vulkan/SceneRenderer/Volumes/CloudLayer.h"
 #include "Renderer/Vulkan/SceneRenderer/Volumes/FroxelFog.h"
 #include "RHI/Vulkan/Ngx/DlssFeature.h"
 #include "RHI/Vulkan/VulkanTexture.h"
@@ -51,6 +52,7 @@ namespace Lunex::VulkanScene {
 		glm::mat4 GIPrevViewProj{ 1.0f };
 		Ref<VulkanTexture2D> Volume[2];                    // local volumes: march and blur (half resolution, on demand)
 		FogGrid Fog;                                       // world volume (on demand)
+		CloudView Clouds;                                  // clouds (on demand)
 		Ref<VulkanTexture2D> Flare, Blur;                  // lens flare, depth of field (and motion blur)
 		Ref<VulkanTexture2D> GodRays;                      // light shafts (half resolution, on demand)
 		MotionHistory Motion;                              // last frame's camera and transforms

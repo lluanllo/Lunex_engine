@@ -95,6 +95,17 @@ vec3 EnvIrradiance(vec3 n) {
 }
 
 #include "sun_shadow.glsl"
+
+// Sun light the clouds let reach p (volume/cloud_shadow.comp); 1 around the map and over the clouds
+layout(set = 0, binding = 22) uniform sampler3D uCloudShadow;
+float CloudShadow(int light, vec3 p) {
+	if (F.CloudSun.w <= 0.0 || light != int(F.CloudInfo.x) || p.y >= F.CloudInfo.y) return 1.0;
+	vec2 at = p.xz + F.CloudSun.xz * (F.CloudMap.w - p.y) / max(F.CloudSun.y, 0.08);
+	vec2 uv = (at - F.CloudMap.xy) * F.CloudMap.z;
+	float inside = 1.0 - smoothstep(0.4, 0.5, max(abs(uv.x), abs(uv.y)));
+	float over = clamp((p.y - F.CloudMap.w) / max(F.CloudInfo.y - F.CloudMap.w, 1.0), 0.0, 1.0);
+	return mix(1.0, textureLod(uCloudShadow, vec3(uv + 0.5, 0.5), 0.0).r, F.CloudSun.w * inside * (1.0 - over));
+}
 #include "octahedral.glsl"
 #include "probes.glsl"
 
@@ -317,6 +328,7 @@ vec3 Shade(vec3 P, vec3 N, vec3 V, vec3 albedo, vec3 F0, float metallic, float r
 		if (sun && F.ShadowParams.x > 0.5) { shadow = SunShadow(P, N, Ld) * gSunContact; gSunShadow = shadow; }
 		// (a light too faint here to matter needs no shadow)
 		else if (type != 0 && l.Cone.z >= 0.0 && max(radiance.r, max(radiance.g, radiance.b)) > 1e-4) shadow = LocalShadowAt(int(l.Cone.z), type, P, N, l.PosRange.xyz, 1.0);
+		if (type == 0) shadow *= CloudShadow(i, P);
 		if (volumeCount() > 0) shadow *= VolumeShadow(P, Ld, type == 0 ? 1e4 : length(l.PosRange.xyz - P));
 		radiance *= shadow;
 		// Subsurface: wrapped diffuse through the surface

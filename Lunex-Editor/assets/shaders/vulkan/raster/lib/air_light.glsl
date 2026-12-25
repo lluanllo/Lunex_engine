@@ -28,6 +28,7 @@ vec3 LightAt(vec3 p, vec3 rd, float g, vec3 piece) {
 		if (type == 0) {
 			Ld = normalize(-l.DirType.xyz);
 			if (i == F.Counts.z && F.ShadowParams.x > 0.5) att = SunShadowTap(p);
+			att *= CloudShadow(i, p);
 		}
 		else {
 			vec3 d = l.PosRange.xyz - p;

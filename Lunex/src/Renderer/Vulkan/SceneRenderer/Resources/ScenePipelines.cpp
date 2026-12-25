@@ -39,10 +39,10 @@ namespace Lunex::VulkanScene {
 		// Set 0: frame UBO, lights, bones, materials, environment, sun shadow, scene color, local shadows, sun shadow depths,
 		// lights per cluster, light probes (irradiance, distance, radiance atlases and the slots' states), caustic photons
 		// (cells, photons, parameters), local volumes (their list, the 3D atlas of their media), the instances of the
-		// meshes and the draw lists that index them
+		// meshes and the draw lists that index them, shadow of the clouds
 		const VkShaderStageFlags vf = VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT;
 		const VkShaderStageFlags fc = VK_SHADER_STAGE_FRAGMENT_BIT | VK_SHADER_STAGE_COMPUTE_BIT;   // (compute: the fog grid, Volumes/FroxelFog)
-		const VkDescriptorSetLayoutBinding b0[22] = {
+		const VkDescriptorSetLayoutBinding b0[23] = {
 			{ 0, VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, 1, vf | fc, nullptr },
 			{ 1, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 1, fc, nullptr },
 			{ 2, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 1, VK_SHADER_STAGE_VERTEX_BIT, nullptr },   // bones
@@ -65,8 +65,9 @@ namespace Lunex::VulkanScene {
 			{ 19, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 1, fc, nullptr },
 			{ 20, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 1, vf, nullptr },   // instances
 			{ 21, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 1, VK_SHADER_STAGE_VERTEX_BIT, nullptr },   // draw lists
+			{ 22, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 1, fc, nullptr },   // shadow of the clouds
 		};
-		Set0Layout = CreateSetLayout(b0, 22);
+		Set0Layout = CreateSetLayout(b0, 23);
 		// Set 1: material textures (classic maps 0-6, graph images 0-11)
 		Set1Layout = SamplerSetLayout(kMaterialTextures, false);
 		// Set 2: graph parameters (dynamic offset per draw)

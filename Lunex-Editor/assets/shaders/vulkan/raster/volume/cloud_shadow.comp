@@ -1,0 +1,24 @@
+// Compute:
+// How much sun the clouds let through, on the plane of their base around the camera: a point of the scene looks for
+// itself on it along the sun (CloudShadow, raster/lib/shading.glsl)
+#include "../lib/frame.glsl"
+#include "../lib/clouds.glsl"
+layout(local_size_x = 8, local_size_y = 8) in;
+
+void main() {
+	ivec3 size = imageSize(uOut);
+	ivec2 at = ivec2(gl_GlobalInvocationID.xy);
+	if (any(greaterThanEqual(at, size.xy))) return;
+	vec2 xz = C.Shadow.xy + ((vec2(at) + 0.5) / vec2(size.xy) - 0.5) * C.Shadow.z;
+	const int kSteps = 12;
+	vec3 along = C.Sun.xyz / max(C.Sun.y, 0.08);
+	float od = 0.0;
+	for (int i = 0; i < kSteps; i++) {
+		float h = (float(i) + 0.5) / float(kSteps);
+		vec3 p = vec3(xz.x, C.Layer.x, xz.y) + along * h * C.Layer.y;
+		od += CloudDensity(p, h, 0);
+	}
+	od *= C.Medium.x * length(along) * C.Layer.y / float(kSteps);
+	// (light scattered forward also arrives)
+	imageStore(uOut, ivec3(at, 0), vec4(max(exp(-od), 0.75 * exp(-od * 0.18)), 0.0, 0.0, 1.0));
+}

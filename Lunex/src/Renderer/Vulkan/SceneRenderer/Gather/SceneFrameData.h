@@ -8,6 +8,7 @@
  */
 
 #include "Renderer/Vulkan/SceneRenderer/SceneGpuTypes.h"
+#include "Renderer/Vulkan/SceneRenderer/Volumes/CloudLayer.h"
 #include "Renderer/Vulkan/VulkanPathTracer.h"
 #include "Assets/Materials/MaterialGraphCompiler.h"
 
@@ -75,6 +76,7 @@ namespace Lunex::VulkanScene {
 		// ---- Local volumes (Gather/VolumeGatherer) ----
 		std::vector<GPUVolume> Volumes;          // smoke, clouds, particle media (at most kMaxVolumes)
 		std::vector<glm::vec4> VolumeParticles;  // two per puff of the particle volumes: position + radius, color + density
+		CloudSettings Clouds;                    // the clouds of the sky (after GatherLights: they need the sun)
 		std::vector<uint8_t> VolumeBytes;        // the buffer of shared/local_volumes.glsl (packed at upload)
 
 		// Empty again, with the memory of the lists that grow with the scene (asking for it every frame is slow)

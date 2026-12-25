@@ -67,6 +67,7 @@ namespace Lunex::VulkanScene {
 			r.Black = SolidTexture(0xFF000000);
 			r.MaterialSets.Create(r.Pipelines.Set1Layout, r.White.get(), r.FlatNormal.get());
 			r.Volumes.EnsureResources();   // (its atlas is in every frame's set 0)
+			if (!r.Clouds.EnsureResources()) return false;   // (its shadow map too)
 			LNX_LOG_INFO("Vulkan scene renderer ready");
 			return true;
 		}

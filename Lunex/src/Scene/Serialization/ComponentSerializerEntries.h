@@ -27,6 +27,7 @@ namespace Lunex::ComponentSerializers::Entries {
 	ComponentSerializer GeometryNodes();
 	ComponentSerializer Terrain();
 	ComponentSerializer Volume();
+	ComponentSerializer VolumetricClouds();
 	ComponentSerializer Material();
 	ComponentSerializer Light();
 	ComponentSerializer Texture();

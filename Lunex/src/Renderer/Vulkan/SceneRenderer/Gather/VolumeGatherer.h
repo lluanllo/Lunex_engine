@@ -4,7 +4,7 @@
  * @file VolumeGatherer.h
  * @brief The local volumes a view draws: Volume components (a box or sphere of the entity's transform)
  * and particle systems in Volume mode (a puff per particle, inside the box around them). At most
- * kMaxVolumes, the nearest to the camera first.
+ * kMaxVolumes, the nearest to the camera first. And the clouds of the sky (the first enabled ones).
  */
 
 #include "Renderer/Vulkan/SceneRenderer/Gather/SceneFrameData.h"

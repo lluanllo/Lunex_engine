@@ -41,7 +41,11 @@ namespace Lunex::VulkanScene::Passes {
 	void ScreenSpaceGI(PassContext& pc, const glm::mat4& viewProj, bool tracedLight);
 	// 2b. Screen-space reflections of the opaque scene, added onto the HDR image
 	void ScreenSpaceReflections(PassContext& pc, bool pathTrace);
-	// 2c. World volume (fog of the World Output's Volume input, Volumes/FroxelFog) and local volumes laid over the
+	// 2c. The clouds of the sky (Volumes/CloudLayer), rasterized or path traced: their shadow before the lighting, then
+	// themselves where nothing is in front of them
+	void CloudShadows(PassContext& pc, const SceneFrameData& data);
+	void Clouds(PassContext& pc, const SceneFrameData& data);
+	// 2d. World volume (fog of the World Output's Volume input, Volumes/FroxelFog) and local volumes laid over the
 	// opaque HDR image
 	void Volume(PassContext& pc, const glm::mat4& prevViewProj, bool pathTrace, bool localVolumes);
 	// 3. Transparent HDR pass: sorted glass / blended graph materials over the refraction copy, 2D scene batches
