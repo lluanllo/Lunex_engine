@@ -96,6 +96,8 @@ Add a suite: a new file in `Lunex-Tests/src/suites` with a function `int Run()` 
 Lunex-Runtime --project ../Lunex-Tests/smoke/project.lunex --opengl --windowed --frames 150 --screenshot smoke.png --exec smoke
 ```
 
+CI compares that picture with `Lunex-Tests/smoke/reference.png` (`scripts/ComparePictures.py`; more than 0.2 % of the pixels changed fails, and the artifact `linux-smoke` holds `smoke-difference.png`). The reference is the picture of the CI machine (Linux, Mesa in software, OpenGL): a picture made on your computer does not match it. When a change of the image is intended, download `smoke.png` from the artifact, look at it, and commit it as the new reference. Vulkan is not covered.
+
 It passes when the log has `SMOKE done` and no `SMOKE FAIL`. **[run]** on Windows and in CI on Linux.
 
 ### UI tests of the editor
