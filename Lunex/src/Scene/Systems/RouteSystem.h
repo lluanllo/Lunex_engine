@@ -37,6 +37,9 @@ namespace Lunex {
 		static Math::Spline CurveOf(Scene& scene, Entity curve);
 		// The entity whose curve a route follows
 		static Entity CurveEntity(Scene& scene, Entity entity);
+		// Where and which way it stands when its route starts; false: no curve. One that walks (character or
+		// body) keeps its own height
+		static bool StartOf(Scene& scene, Entity entity, glm::mat4& world);
 		// Somebody used it (Interaction::Use)
 		static void OnInteract(Scene& scene, Entity target, Entity who);
 

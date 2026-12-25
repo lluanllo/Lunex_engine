@@ -10,6 +10,7 @@
 #include "Scene/World/World.h"
 #include "Editor/Sculpt/TerrainActions.h"
 #include "Terrain/TerrainPresets.h"
+#include "Scene/Systems/RouteSystem.h"
 #include "Viewport/CurveTool.h"
 
 #include <imgui.h>
@@ -58,6 +59,8 @@ namespace Lunex {
 				auto& route = walker.HasComponent<RouteComponent>() ? walker.GetComponent<RouteComponent>() : walker.AddComponent<RouteComponent>();
 				route.Curve = curve.GetUUID();
 				route.Start = static_cast<float>(i) / static_cast<float>(walkers.size());
+				glm::mat4 start;
+				if (RouteSystem::StartOf(scene, walker, start)) scene.SetWorldTransform(walker, start);
 			}
 			return curve;
 		}

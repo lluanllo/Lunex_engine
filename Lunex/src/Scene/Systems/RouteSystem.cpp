@@ -40,6 +40,27 @@ namespace Lunex {
 		return curve && scene.IsEntityValid(curve) && curve.HasComponent<CurveComponent>() ? curve : Entity{};
 	}
 
+	bool RouteSystem::StartOf(Scene& scene, Entity entity, glm::mat4& world) {
+		const Math::Spline curve = CurveOf(scene, CurveEntity(scene, entity));
+		if (curve.Empty()) return false;
+		const auto& c = entity.GetComponent<RouteComponent>();
+		const float at = std::clamp(c.Start, 0.0f, 1.0f) * curve.Length();
+		const glm::mat4 now = scene.GetWorldTransform(entity);
+		glm::vec3 position = curve.PositionAt(at), way = curve.TangentAt(at);
+		if (entity.HasComponent<CharacterController3DComponent>() || entity.HasComponent<Rigidbody3DComponent>() || entity.HasComponent<NavAgentComponent>()) position.y = now[3].y;
+		way.y = 0.0f;
+		world = now;
+		if (c.FaceMovement && glm::length(way) > 1e-4f) {
+			const glm::vec3 scale(glm::length(glm::vec3(now[0])), glm::length(glm::vec3(now[1])), glm::length(glm::vec3(now[2])));
+			const glm::vec3 back = -glm::normalize(way), up(0.0f, 1.0f, 0.0f);
+			world[0] = glm::vec4(glm::cross(up, back) * scale.x, 0.0f);
+			world[1] = glm::vec4(up * scale.y, 0.0f);
+			world[2] = glm::vec4(back * scale.z, 0.0f);
+		}
+		world[3] = glm::vec4(position, 1.0f);
+		return true;
+	}
+
 	void RouteSystem::OnInteract(Scene& scene, Entity target, Entity who) {
 		// The route may be on a parent of what is used
 		for (int depth = 0; target && scene.IsEntityValid(target) && depth < 64; depth++, target = scene.GetParent(target)) {

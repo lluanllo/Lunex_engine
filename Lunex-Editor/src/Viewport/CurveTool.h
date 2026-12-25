@@ -11,13 +11,20 @@
  *   Delete, X               the selected point
  *   right click             on a point or on the line: what can be done there (stops of the route too)
  *   drag a stop             along the curve
+ *   Preview (button)        ghosts walk it as they will while playing
+ *
+ * Who walks along the curve and stands at its start stays there when the start moves.
  */
 
+#include "Gameplay/RouteFollower.h"
 #include "Scene/Entity.h"
 #include "ViewportProjection.h"
 #include "ViewportSettings.h"
 
 #include <glm/glm.hpp>
+
+#include <cstdint>
+#include <unordered_map>
 
 namespace Lunex {
 
@@ -49,6 +56,7 @@ namespace Lunex {
 		struct Spot { Part What = Part::None; int Index = -1; float At = 0.0f; };   // At: 0..1 of the curve
 
 		void DrawBar(const ViewportRect& rect, const Math::Spline& curve);
+		void DrawWalkers(Scene& scene, const ViewportProjection& projection, const Math::Spline& curve);
 		void DrawMenu(const Math::Spline& curve);
 		void PointGizmo(const ViewportProjection& projection, const SnapSettings& snap);
 		int InsertAt(const Math::Spline& curve, float at);   // the new point
@@ -62,6 +70,9 @@ namespace Lunex {
 		Spot m_Menu;
 		bool m_Drawing = false, m_Over = false, m_Moved = false, m_GizmoUsed = false;
 		glm::vec2 m_Press{ 0.0f };
+		struct Walker { Route::State Run; glm::vec3 Start{ 0.0f }; bool Known = false; };
+		std::unordered_map<uint32_t, Walker> m_Walkers;   // the ones along this curve
+		bool m_Preview = false, m_ToStart = false;
 		glm::vec2 m_BarMin{ 0.0f }, m_BarMax{ 0.0f };
 		static inline bool s_DrawNext = false;
 	};

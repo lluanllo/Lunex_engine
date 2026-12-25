@@ -57,6 +57,8 @@ namespace Lunex {
 		m_Index = m_Point = -1;
 		m_Drawing = m_Over = m_GizmoUsed = false;
 		m_Curve = m_Route = {};
+		m_Walkers.clear();
+		m_ToStart = false;
 	}
 
 	bool CurveTool::OnDelete() {
@@ -71,6 +73,7 @@ namespace Lunex {
 
 	bool CurveTool::OnFinish() {
 		const bool used = m_Drawing || m_Point >= 0;
+		m_ToStart = m_Drawing;
 		m_Drawing = false;
 		m_Point = -1;
 		return used;
@@ -232,6 +235,7 @@ namespace Lunex {
 		else if (m_Drawing && hot.What == Part::Point && hot.Index == 0 && c.Points.size() > 2 && ImGui::IsMouseClicked(ImGuiMouseButton_Left)) {
 			c.Closed = true;
 			m_Drawing = false;
+			m_ToStart = true;
 		}
 		// ---- Press ----
 		else if (free && ImGui::IsMouseClicked(ImGuiMouseButton_Left)) {
@@ -253,7 +257,7 @@ namespace Lunex {
 			if (hot.What == Part::Point) m_Menu.At = curve.Length() > 0.0f ? curve.Closest(ToWorld(c.Points[hot.Index].Position)) / curve.Length() : 0.0f;
 			ImGui::OpenPopup(kMenu);
 		}
-		if (m_Drawing && ImGui::IsMouseReleased(ImGuiMouseButton_Right) && ImGui::GetIO().MouseDragMaxDistanceSqr[ImGuiMouseButton_Right] <= 16.0f) m_Drawing = false;
+		if (m_Drawing && ImGui::IsMouseReleased(ImGuiMouseButton_Right) && ImGui::GetIO().MouseDragMaxDistanceSqr[ImGuiMouseButton_Right] <= 16.0f) { m_Drawing = false; m_ToStart = true; }
 
 		// ---- Drag ----
 		if (m_Drag != Part::None) {
@@ -290,12 +294,63 @@ namespace Lunex {
 				}
 			}
 		}
+		DrawWalkers(scene, projection, curve);
 		dl->PopClipRect();
 
 		PointGizmo(projection, snap);
 		DrawBar(rect, curve);
 		DrawMenu(curve);
 		m_Over = m_Drag != Part::None || hot.What != Part::None || (m_Drawing && input) || onBar || gizmoOver || ImGui::IsPopupOpen(kMenu);
+	}
+
+	// Who walks along it: kept at the start while it moves, and the ghosts of the preview
+	void CurveTool::DrawWalkers(Scene& scene, const ViewportProjection& projection, const Math::Spline& curve) {
+		ImDrawList* dl = ImGui::GetWindowDrawList();
+		std::vector<Entity> walkers;
+		for (const auto e : scene.GetAllEntitiesWith<RouteComponent>())
+			if (Entity walker{ e, &scene }; RouteSystem::CurveEntity(scene, walker) == m_Curve) walkers.push_back(walker);
+		for (Entity walker : walkers) {
+			Walker& w = m_Walkers[static_cast<uint32_t>(walker)];
+			auto& c = walker.GetComponent<RouteComponent>();
+			glm::mat4 start;
+			if (walker != m_Curve && RouteSystem::StartOf(scene, walker, start)) {
+				const glm::vec3 to(start[3]), now(scene.GetWorldTransform(walker)[3]);
+				// (one put somewhere else on purpose is left there: it walks to the curve)
+				const bool stood = w.Known && glm::length(now - w.Start) < 0.02f && glm::length(to - w.Start) > 1e-4f;
+				if (stood || (m_ToStart && !m_Drawing && walker == m_Route)) scene.SetWorldTransform(walker, start);
+				w.Start = to;
+				w.Known = true;
+			}
+			if (!m_Preview || curve.Empty()) { w.Run = {}; continue; }
+
+			if (!w.Run.Started) { w.Run.Started = true; w.Run.Distance = std::clamp(c.Start, 0.0f, 1.0f) * curve.Length(); }
+			Route::Input in;
+			in.Length = curve.Length();
+			in.Speed = c.Speed;
+			in.How = c.Mode;
+			in.Dt = std::min(ImGui::GetIO().DeltaTime, 0.1f);
+			in.Lead = in.Arrive = 0.01f;
+			Route::Advance(w.Run, in, c.Stops);
+			if (w.Run.Now == Route::Status::Finished) w.Run = {};   // again from the start
+
+			// A figure as tall as a person, that says which way it looks
+			const glm::vec3 feet = curve.PositionAt(w.Run.Distance);
+			glm::vec3 way = curve.TangentAt(w.Run.Distance) * static_cast<float>(w.Run.Direction);
+			way.y = 0.0f;
+			way = glm::length(way) > 1e-4f ? glm::normalize(way) : glm::vec3(0.0f, 0.0f, -1.0f);
+			const auto low = projection.WorldToScreen(feet), high = projection.WorldToScreen(feet + glm::vec3(0.0f, 1.65f, 0.0f)), nose = projection.WorldToScreen(feet + way * 0.7f);
+			if (!low || !high) continue;
+			const float tall = std::max(glm::length(*high - *low), 8.0f);
+			const ImU32 color = walker == m_Route ? IM_COL32(255, 170, 70, 235) : IM_COL32(150, 215, 255, 215);
+			if (nose) dl->AddLine(ToImVec2(*low), ToImVec2(*nose), color, 3.0f);
+			dl->AddLine(ToImVec2(*low), ToImVec2(*high), kEdge, tall * 0.26f + 3.0f);
+			dl->AddLine(ToImVec2(*low), ToImVec2(*high), color, tall * 0.26f);
+			Dot(dl, *high, tall * 0.13f, color);
+			std::string name = walker.GetName();
+			if (w.Run.Now == Route::Status::Waiting) { char left[32]; std::snprintf(left, sizeof(left), "  waits %.1f s", w.Run.Left); name += left; }
+			Label(dl, *high, name.c_str());
+		}
+		m_ToStart = m_ToStart && m_Drawing;
 	}
 
 	void CurveTool::PointGizmo(const ViewportProjection& projection, const SnapSettings& snap) {
@@ -318,7 +373,7 @@ namespace Lunex {
 
 	void CurveTool::DrawBar(const ViewportRect& rect, const Math::Spline& curve) {
 		auto& c = m_Curve.GetComponent<CurveComponent>();
-		const float button = 26.0f, pad = 5.0f, width = std::min(rect.Size().x - 20.0f, 620.0f);
+		const float button = 26.0f, pad = 5.0f, width = std::min(rect.Size().x - 20.0f, 660.0f);
 		if (width < 320.0f) { m_BarMin = m_BarMax = glm::vec2(0.0f); return; }
 		m_BarMin = { rect.Min.x + (rect.Size().x - width) * 0.5f, rect.Max.y - button - pad * 2.0f - 14.0f };
 		m_BarMax = { m_BarMin.x + width, m_BarMin.y + button + pad * 2.0f };
@@ -354,9 +409,18 @@ namespace Lunex {
 					p.TangentIn = -p.TangentOut;
 				}
 		}
+		if (!m_Walkers.empty()) {
+			ImGui::SameLine(0.0f, 4.0f);
+			props.Selected = m_Preview;
+			props.Tooltip = "Preview: who walks along it, at its speed and with its stops, without playing";
+			if (UI::IconButton("preview", m_Preview ? UI::Icon::Stop : UI::Icon::Play, props)) m_Preview = !m_Preview;
+		}
 		if (m_Route) {
 			ImGui::SameLine(0.0f, 4.0f);
 			props.Selected = false;
+			props.Tooltip = "Put the character at the start of its route";
+			if (UI::IconButton("start", UI::Icon::JumpStart, props)) m_ToStart = true;
+			ImGui::SameLine(0.0f, 4.0f);
 			props.Tooltip = "Add a stop: drag it along the curve";
 			props.Color = kStop;
 			if (UI::IconButton("stop", UI::Icon::Plus, props)) {
@@ -369,7 +433,7 @@ namespace Lunex {
 		ImGui::AlignTextToFramePadding();
 		const std::string text = m_Drawing ? std::string("Click on the floor to add points. Enter to finish")
 			: m_Point >= 0 ? "Point " + std::to_string(m_Point) + ": drag it, Shift up and down, Del removes it"
-			: std::to_string(c.Points.size()) + " points, " + std::to_string(static_cast<int>(curve.Length() + 0.5f)) + " m. Drag the points, click the line to add one";
+			: std::to_string(c.Points.size()) + " points, " + std::to_string(static_cast<int>(curve.Length() + 0.5f)) + " m. Drag a point, click the line for a new one";
 		ImGui::TextUnformatted(text.c_str());
 		ImGui::PopID();
 		ImGui::SetCursorScreenPos(back);
