@@ -52,6 +52,8 @@ namespace Lunex {
 		m_Context.Registry = &m_Registry;
 		m_Context.OwningScene = this;
 		m_Context.Mode = SceneMode::Edit;
+		m_Registry.on_construct<IDComponent>().connect<&Scene::RememberID>(*this);
+		m_Registry.on_destroy<IDComponent>().connect<&Scene::ForgetID>(*this);
 		
 		InitializeSystems();
 	}
@@ -779,13 +781,17 @@ namespace Lunex {
 	// ========================================
 
 	Entity Scene::GetEntityByUUID(UUID uuid) {
-		auto view = m_Registry.view<IDComponent>();
-		for (auto e : view) {
-			if (view.get<IDComponent>(e).ID == uuid) {
-				return Entity{ e, this };
-			}
-		}
-		return Entity{};
+		const auto found = m_ByID.find(uuid);
+		return found == m_ByID.end() ? Entity{} : Entity{ found->second, this };
+	}
+
+	void Scene::RememberID(entt::registry& registry, entt::entity entity) {
+		m_ByID[registry.get<IDComponent>(entity).ID] = entity;
+	}
+
+	void Scene::ForgetID(entt::registry& registry, entt::entity entity) {
+		const auto found = m_ByID.find(registry.get<IDComponent>(entity).ID);
+		if (found != m_ByID.end() && found->second == entity) m_ByID.erase(found);
 	}
 
 	void Scene::SetParent(Entity child, Entity parent) {

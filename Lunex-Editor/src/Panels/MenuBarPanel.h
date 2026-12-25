@@ -58,8 +58,8 @@ void SetOnOpenOutlinePreferencesCallback(const std::function<void()>& callback) 
 		std::function<void()> OnCut, OnCopy, OnPaste;
 		std::function<bool()> CanCopy, CanPaste;
 		// View
-		std::function<void()> OnToggleTimeline, OnToggleStats;
-		std::function<bool()> IsTimelineOpen, IsStatsOpen;
+		std::function<void()> OnToggleTimeline, OnToggleStats, OnToggleConsole;
+		std::function<bool()> IsTimelineOpen, IsStatsOpen, IsConsoleOpen;
 
 		void SetSceneName(const std::string& name) { m_SceneName = name; }
 		

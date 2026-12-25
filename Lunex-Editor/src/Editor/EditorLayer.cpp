@@ -213,6 +213,8 @@ namespace Lunex {
 		m_MenuBarPanel.CanCopy = [this] { return m_Scenes.IsEditing() && !m_Selection.IsEmpty(); };
 		m_MenuBarPanel.CanPaste = [this] { return m_Scenes.IsEditing() && m_EntityOperations.CanPaste(); };
 		m_MenuBarPanel.OnToggleStats = [this] { m_StatsPanel.Toggle(); };
+		m_MenuBarPanel.OnToggleConsole = [this] { m_ConsolePanel.Toggle(); };
+		m_MenuBarPanel.IsConsoleOpen = [this] { return m_ConsolePanel.IsOpen(); };
 		m_MenuBarPanel.IsStatsOpen = [this] { return m_StatsPanel.IsOpen(); };
 		m_MenuBarPanel.OnToggleTimeline = [this] { m_TimelinePanel.SetOpen(!m_TimelinePanel.IsOpen()); };
 		m_MenuBarPanel.IsTimelineOpen = [this] { return m_TimelinePanel.IsOpen(); };
@@ -525,7 +527,8 @@ namespace Lunex {
 			m_ViewportPanel.OnImGuiRender(m_Framebuffer, cameraSelected ? m_CameraPreview.GetFramebuffer() : nullptr,
 				m_EditorCamera, m_GizmoOperation, m_ToolbarPanel, m_Scenes.Mode(), (bool)m_Scenes.Active(), m_GizmoSettingsPanel);
 			// Floating over the viewport: the pivot / orientation buttons, or the brushes in Sculpt mode
-			if (SculptSession::Get().IsSculpting())
+			if (!m_ViewportPanel.IsVisible()) {}
+			else if (SculptSession::Get().IsSculpting())
 				m_SculptToolbar.OnImGuiRender(SculptSession::Get(), m_ViewportPanel.GetViewportBounds()[0], m_ViewportSize, m_Scenes.IsEditing());
 			else if (SculptSession::Get().IsWeightPainting())
 				m_WeightPaintToolbar.OnImGuiRender(WeightPaintSession::Get(), m_ViewportPanel.GetViewportBounds()[0], m_ViewportSize,

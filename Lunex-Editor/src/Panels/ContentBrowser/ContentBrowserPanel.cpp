@@ -56,15 +56,6 @@ namespace Lunex {
 			UI::ScopedStyle Spacing{ ImGuiStyleVar_ItemSpacing, ImVec2(8.0f, 6.0f) };
 			UI::ScopedStyle FramePadding{ ImGuiStyleVar_FramePadding, ImVec2(6.0f, 4.0f) };
 		};
-
-		bool MatchesSearch(const std::string& filename, const char* query) {
-			if (!query[0]) return true;
-			auto lower = [](std::string text) {
-				std::transform(text.begin(), text.end(), text.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
-				return text;
-			};
-			return lower(filename).find(lower(query)) != std::string::npos;
-		}
 	}
 
 	ContentBrowserPanel::ContentBrowserPanel() {
@@ -259,7 +250,8 @@ namespace Lunex {
 			ImGui::SetCursorPos(ImVec2(12.0f, 5.0f));
 			const size_t selected = m_Selection.Count();
 			if (selected > 0) ImGui::TextDisabled("%zu items  |  %zu selected", m_VisibleCount, selected);
-			else ImGui::TextDisabled("%zu items", m_VisibleCount);
+			else if (m_SearchBuffer[0] && m_VisibleCount >= DirectoryListing::kMostFound) ImGui::TextDisabled("first %zu found: type more to narrow it down", m_VisibleCount);
+			else ImGui::TextDisabled(m_SearchBuffer[0] ? "%zu found" : "%zu items", m_VisibleCount);
 			if (m_Preferences.View == FileGridView::Grid) {
 				const float width = 150.0f;
 				ImGui::SetCursorPos(ImVec2(ImGui::GetWindowWidth() - width - 34.0f, 6.0f));
@@ -278,10 +270,9 @@ namespace Lunex {
 	// ============================================================================
 
 	std::vector<DirectoryEntry> ContentBrowserPanel::VisibleEntries() {
-		std::vector<DirectoryEntry> visible;
-		for (const DirectoryEntry& entry : m_Listing.Get(m_Navigator.Current(), ImGui::GetTime()))
-			if (MatchesSearch(entry.Path.filename().string(), m_SearchBuffer)) visible.push_back(entry);
-		return visible;
+		// The search looks in the open folder and everything below it
+		if (m_SearchBuffer[0]) return m_Listing.Search(m_Navigator.Current(), m_SearchBuffer, ImGui::GetTime());
+		return m_Listing.Get(m_Navigator.Current(), ImGui::GetTime());
 	}
 
 	std::vector<std::filesystem::path> ContentBrowserPanel::VisiblePaths() {
@@ -306,6 +297,11 @@ namespace Lunex {
 			item.typeColor = type.Color;
 			item.detail = entry.IsDirectory ? std::to_string(entry.ChildCount) + (entry.ChildCount == 1 ? " item" : " items")
 				: DirectoryListing::FormatSize(entry.Size);
+			// Found by the search somewhere below: say where
+			if (m_SearchBuffer[0] && entry.Path.parent_path() != m_Navigator.Current()) {
+				const std::string where = entry.Path.parent_path().lexically_relative(m_Navigator.Current()).generic_string();
+				item.detail = entry.IsDirectory ? "in " + where : item.detail + "  in " + where;
+			}
 			if (!entry.IsDirectory) item.thumbnail = m_Thumbnails.Get(entry.Path);
 			item.isWide = AssetFileTypes::IsHDR(AssetFileTypes::Extension(entry.Path)) && item.thumbnail;
 			items.push_back(std::move(item));
@@ -402,6 +398,10 @@ namespace Lunex {
 		}
 		if (single) {
 			Separator();
+			if (m_SearchBuffer[0] && MenuItem("Go to its folder")) {
+				OpenFolder(path.parent_path());
+				m_Selection.Focus(path);
+			}
 			if (MenuItem("Show in Explorer")) AssetFiles::ShowInExplorer(path, true);
 			if (std::filesystem::is_directory(path) && MenuItem("Open in File Explorer")) AssetFiles::ShowInExplorer(path, false);
 		}
@@ -412,6 +412,7 @@ namespace Lunex {
 	// ============================================================================
 
 	void ContentBrowserPanel::OpenFolder(const std::filesystem::path& directory) {
+		m_SearchBuffer[0] = '\0';
 		if (m_Navigator.Open(directory)) m_Selection.Clear();
 	}
 

@@ -65,6 +65,8 @@ namespace Lunex {
 
 		// ---- State ----
 		bool IsViewportFocused() const { return m_ViewportFocused; }
+		// Not behind another tab: the buttons that float over it are drawn only then
+		bool IsVisible() const { return m_Visible; }
 		bool IsViewportHovered() const { return m_ViewportHovered; }
 		glm::vec2 GetViewportSize() const { return m_ViewportSize; }
 		const glm::vec2* GetViewportBounds() const { return m_ViewportBounds; }
@@ -139,6 +141,7 @@ namespace Lunex {
 		bool m_RightPressHere = false;     // the right button went down over the image
 
 		bool m_ViewportFocused = false;
+		bool m_Visible = false;
 		bool m_ViewportHovered = false;
 		glm::vec2 m_ViewportSize = { 0.0f, 0.0f };
 		glm::vec2 m_ViewportBounds[2] = { glm::vec2(0.0f), glm::vec2(0.0f) };

@@ -10,10 +10,33 @@ namespace Lunex {
 	namespace {
 		constexpr double kInterval = 0.5;         // seconds
 		constexpr double kFolderInterval = 1.0;
+		constexpr double kSearchInterval = 2.0;
 
 		std::string Lower(std::string text) {
 			std::transform(text.begin(), text.end(), text.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
 			return text;
+		}
+
+		DirectoryEntry Describe(const std::filesystem::directory_entry& entry) {
+			std::error_code error;
+			DirectoryEntry item;
+			item.Path = entry.path();
+			item.IsDirectory = entry.is_directory(error);
+			if (item.IsDirectory) {
+				for (auto it = std::filesystem::directory_iterator(item.Path, error); !error && it != std::filesystem::directory_iterator(); it.increment(error))
+					item.ChildCount++;
+			}
+			else {
+				item.Size = entry.file_size(error);
+			}
+			return item;
+		}
+
+		void Sort(std::vector<DirectoryEntry>& entries) {
+			std::sort(entries.begin(), entries.end(), [](const DirectoryEntry& a, const DirectoryEntry& b) {
+				if (a.IsDirectory != b.IsDirectory) return a.IsDirectory;
+				return Lower(a.Path.filename().string()) < Lower(b.Path.filename().string());
+			});
 		}
 
 		bool HasFolders(const std::filesystem::path& directory) {
@@ -26,7 +49,7 @@ namespace Lunex {
 
 	const std::vector<DirectoryEntry>& DirectoryListing::Get(const std::filesystem::path& directory, double now) {
 		if (directory != m_Directory || now - m_ReadTime > kInterval) {
-			Read(directory);
+			m_Entries = Read(directory);
 			m_Directory = directory;
 			m_ReadTime = now;
 		}
@@ -48,26 +71,28 @@ namespace Lunex {
 		return list.Folders;
 	}
 
-	void DirectoryListing::Read(const std::filesystem::path& directory) {
-		m_Entries.clear();
+	const std::vector<DirectoryEntry>& DirectoryListing::Search(const std::filesystem::path& directory, const std::string& text, double now) {
+		if (directory == m_SearchDirectory && text == m_SearchText && m_SearchGeneration == m_Generation && now - m_SearchTime <= kSearchInterval) return m_Found;
+		m_SearchDirectory = directory;
+		m_SearchText = text;
+		m_SearchTime = now;
+		m_SearchGeneration = m_Generation;
+		m_Found.clear();
+		const std::string wanted = Lower(text);
 		std::error_code error;
-		for (const auto& entry : std::filesystem::directory_iterator(directory, error)) {
-			DirectoryEntry item;
-			item.Path = entry.path();
-			item.IsDirectory = entry.is_directory(error);
-			if (item.IsDirectory) {
-				for (auto it = std::filesystem::directory_iterator(item.Path, error); !error && it != std::filesystem::directory_iterator(); it.increment(error))
-					item.ChildCount++;
-			}
-			else {
-				item.Size = entry.file_size(error);
-			}
-			m_Entries.push_back(std::move(item));
-		}
-		std::sort(m_Entries.begin(), m_Entries.end(), [](const DirectoryEntry& a, const DirectoryEntry& b) {
-			if (a.IsDirectory != b.IsDirectory) return a.IsDirectory;
-			return Lower(a.Path.filename().string()) < Lower(b.Path.filename().string());
-		});
+		for (auto it = std::filesystem::recursive_directory_iterator(directory, std::filesystem::directory_options::skip_permission_denied, error);
+			!error && it != std::filesystem::recursive_directory_iterator() && m_Found.size() < kMostFound; it.increment(error))
+			if (Lower(it->path().filename().string()).find(wanted) != std::string::npos) m_Found.push_back(Describe(*it));
+		Sort(m_Found);
+		return m_Found;
+	}
+
+	std::vector<DirectoryEntry> DirectoryListing::Read(const std::filesystem::path& directory) {
+		std::vector<DirectoryEntry> entries;
+		std::error_code error;
+		for (const auto& entry : std::filesystem::directory_iterator(directory, error)) entries.push_back(Describe(entry));
+		Sort(entries);
+		return entries;
 	}
 
 	std::string DirectoryListing::FormatSize(uintmax_t bytes) {
