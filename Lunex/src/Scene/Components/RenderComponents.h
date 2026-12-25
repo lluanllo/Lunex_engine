@@ -60,7 +60,6 @@ namespace Lunex {
 		float FocusDistance = 10.0f;     // what is sharp (world units from the camera)
 		float FStop = 2.8f;              // aperture: smaller = more blur
 		int ApertureBlades = 0;          // shape of the blur (0 = round)
-		Ref<Texture2D> IconTexture;
 
 		// Radius of the lens in world units (35 mm film); 0 = everything in focus
 		float GetLensRadius() const {
@@ -70,58 +69,32 @@ namespace Lunex {
 		}
 
 		CameraComponent() {
-			LoadIcon();
 		}
 		
 		CameraComponent(const CameraComponent& other)
 			: Camera(other.Camera),
 			  Primary(other.Primary),
 			  FixedAspectRatio(other.FixedAspectRatio),
-			  DepthOfField(other.DepthOfField), FocusDistance(other.FocusDistance), FStop(other.FStop), ApertureBlades(other.ApertureBlades),
-			  IconTexture(other.IconTexture) {
+			  DepthOfField(other.DepthOfField), FocusDistance(other.FocusDistance), FStop(other.FStop), ApertureBlades(other.ApertureBlades) {
 		}
 
-		void LoadIcon() {
-			IconTexture = Texture2D::Create("Resources/Icons/HierarchyPanel/CameraIcon.png");
-			if (!IconTexture || !IconTexture->IsLoaded()) {
-				LNX_LOG_ERROR("Failed to load Camera Icon from Resources/Icons/HierarchyPanel/CameraIcon.png");
-				LNX_LOG_ERROR("  -> Check that the file exists at this path");
-			}
-			else {
-				LNX_LOG_INFO("Camera Icon loaded successfully: {0}x{1}", IconTexture->GetWidth(), IconTexture->GetHeight());
-			}
-		}
 	};
 
 	struct LightComponent {
 		Ref<Light> LightInstance;
-		Ref<Texture2D> IconTexture;
 
 		LightComponent()
 			: LightInstance(CreateRef<Light>()) {
-			LoadIcon();
 		}
 
 		LightComponent(const LightComponent& other)
-			: LightInstance(CreateRef<Light>(*other.LightInstance)),
-			IconTexture(other.IconTexture) {
+			: LightInstance(CreateRef<Light>(*other.LightInstance)) {
 		}
 
 		LightComponent(LightType type)
 			: LightInstance(CreateRef<Light>(type)) {
-			LoadIcon();
 		}
 
-		void LoadIcon() {
-			IconTexture = Texture2D::Create("Resources/Icons/EntityIcons/LightIcon.png");
-			if (!IconTexture || !IconTexture->IsLoaded()) {
-				LNX_LOG_ERROR("Failed to load Light Icon from Resources/Icons/EntityIcons/LightIcon.png");
-				LNX_LOG_ERROR("  -> Check that the file exists at this path");
-			}
-			else {
-				LNX_LOG_INFO("Light Icon loaded successfully: {0}x{1}", IconTexture->GetWidth(), IconTexture->GetHeight());
-			}
-		}
 
 		// ========================================
 		// BASIC LIGHT PROPERTIES

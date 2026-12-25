@@ -11,6 +11,10 @@
 #include "Scene/Core/SceneContext.h"
 #include "Scene/Camera/EditorCamera.h"
 #include "Core/Core.h"
+#include "Renderer/Texture.h"
+
+#include <algorithm>
+#include <vector>
 
 namespace Lunex {
 
@@ -26,6 +30,9 @@ namespace Lunex {
 		bool RenderSkybox = true;
 		bool RenderBillboards = true;
 		bool RenderGizmos = true;
+		// Reach of point and spot lights, sounds and reverb zones: of these entities, or of all of them
+		bool ReachOfAll = true;
+		std::vector<entt::entity> ReachOf;
 		bool RenderFrustums = true;
 		float BillboardLineWidth = 0.15f;
 	};
@@ -117,12 +124,16 @@ namespace Lunex {
 		
 		// Helpers
 		glm::mat4 GetWorldTransform(entt::entity entity);
+		bool ShowsReach(entt::entity entity) const {
+			return m_Settings.ReachOfAll || std::find(m_Settings.ReachOf.begin(), m_Settings.ReachOf.end(), entity) != m_Settings.ReachOf.end();
+		}
 		
 	private:
 		static inline std::string s_Name = "SceneRenderSystem";
 		
 		SceneContext* m_Context = nullptr;
 		SceneRenderSettings m_Settings;
+		Ref<Texture2D> m_LightIcon, m_CameraIcon;   // loaded when an editor draws them
 	};
 
 } // namespace Lunex

@@ -103,10 +103,10 @@ namespace Lunex {
 		LoadLights(scene, options.Transform);
 		m_PreloadedTextures.clear();
 		if (IsSkinned()) {
-			LNX_LOG_INFO("Model is skinned: {0} bones, {1} animation(s)", m_Skeleton->GetBoneCount(), m_Animations.size());
+			LNX_LOG_TRACE("Model is skinned: {0} bones, {1} animation(s)", m_Skeleton->GetBoneCount(), m_Animations.size());
 		}
 
-		LNX_LOG_INFO("Model loaded successfully: {0}, Meshes: {1}, Unique Materials: {2}", path, m_Meshes.size(), m_MaterialData.size());
+		LNX_LOG_TRACE("Model loaded successfully: {0}, Meshes: {1}, Unique Materials: {2}", path, m_Meshes.size(), m_MaterialData.size());
 	}
 
 	// Base color and emission maps hold sRGB colors; the other maps are data

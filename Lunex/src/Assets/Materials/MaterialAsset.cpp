@@ -423,7 +423,7 @@ out << YAML::EndMap;
 
 		material->ClearDirty();
 		material->SetLoaded(true);
-		LNX_LOG_INFO("Material loaded: {0}", path.string());
+		LNX_LOG_TRACE("Material loaded: {0}", path.string());
 		return material;
 	}
 

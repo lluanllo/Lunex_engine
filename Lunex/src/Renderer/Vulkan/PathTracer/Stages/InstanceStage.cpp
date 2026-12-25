@@ -47,7 +47,7 @@ namespace Lunex::PathTrace::Stages {
 						blas->Vertices = Upload(rv.data(), rv.size() * sizeof(Vertex), usage);
 						blas->Indices = Upload(ri.data(), ri.size() * sizeof(uint32_t), usage);
 						fc.Stats.RefinedTriangles += static_cast<uint32_t>((ri.size() - item.IndexCount) / 3);
-						LNX_LOG_INFO("Path tracer: {0} thin triangles of a mesh of {1} cut for the rays", (ri.size() - item.IndexCount) / 3, item.IndexCount / 3);
+						LNX_LOG_TRACE("Path tracer: {0} thin triangles of a mesh of {1} cut for the rays", (ri.size() - item.IndexCount) / 3, item.IndexCount / 3);
 					}
 					blas->Refined = true;
 				}

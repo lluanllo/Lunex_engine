@@ -20,7 +20,7 @@ namespace Lunex {
 
 	void PhysicsSystem2D::OnAttach(SceneContext& context) {
 		m_Context = &context;
-		LNX_LOG_INFO("PhysicsSystem2D attached");
+		LNX_LOG_TRACE("PhysicsSystem2D attached");
 	}
 
 	void PhysicsSystem2D::OnDetach() {
@@ -28,7 +28,7 @@ namespace Lunex {
 			DestroyPhysicsWorld();
 		}
 		m_Context = nullptr;
-		LNX_LOG_INFO("PhysicsSystem2D detached");
+		LNX_LOG_TRACE("PhysicsSystem2D detached");
 	}
 
 	void PhysicsSystem2D::OnRuntimeStart(SceneMode mode) {

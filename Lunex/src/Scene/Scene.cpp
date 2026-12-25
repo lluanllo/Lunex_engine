@@ -185,7 +185,7 @@ namespace Lunex {
 				return static_cast<uint32_t>(a->GetPriority()) < static_cast<uint32_t>(b->GetPriority());
 			});
 		
-		LNX_LOG_INFO("Scene systems initialized ({0} systems)", m_Systems.size());
+		LNX_LOG_TRACE("Scene systems initialized ({0} systems)", m_Systems.size());
 	}
 	
 	void Scene::ShutdownSystems() {
