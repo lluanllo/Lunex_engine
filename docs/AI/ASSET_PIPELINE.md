@@ -215,7 +215,7 @@ Properties:
   Roughness: 0.5
 ```
 
-Do not copy a `.lumat` without changing its ID: scenes find materials by ID first, so two files with one ID get mixed up. The content browser's duplicate and paste copy the ID too.
+Do not copy a `.lumat` outside the editor without changing its ID: scenes find materials by ID first, so two files with one ID get mixed up. The content browser's duplicate and copy/paste give the copy a new ID (`GiveNewAssetIDs` in `Lunex/src/Assets/Core/AssetIdentity.cpp`).
 
 For graph assets (`.lugeo`, `.lublueprint`, `.lubehavior`, `.luanimgraph`) start from a file the editor made; a node of an unknown type is dropped on load.
 

@@ -108,4 +108,4 @@ Systems and pipelines are registered in code; there is no run-time registration 
 ## Error handling
 
 - Log with `LNX_LOG_TRACE`, `LNX_LOG_INFO`, `LNX_LOG_WARN` and `LNX_LOG_ERROR` (`Lunex/src/Log/Log.h`). Functions report failure with a `bool` or an empty `Ref`, often with an error text; exceptions are caught at the YAML boundary.
-- **`LNX_CORE_ASSERT` and `LNX_ASSERT` do nothing in any configuration**: `Lunex/src/Core/Core.h` enables them for `LNX_DEBUG`, and `premake5.lua` defines `LN_DEBUG`. Check conditions with real code. See [Known limitations](KNOWN_LIMITATIONS.md).
+- `LNX_CORE_ASSERT` and `LNX_ASSERT` (`Lunex/src/Core/Core.h`) run in the Debug configuration only: they log the condition, file and line and break into the debugger (a crash without one). Release and Dist compile them out, condition included: check what can really happen with real code. The message is a string literal.

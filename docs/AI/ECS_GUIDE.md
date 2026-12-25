@@ -45,7 +45,7 @@ operator bool() const;                         // only "not null": see traps
 
 | Trap | Detail |
 |---|---|
-| Component asserts do nothing | `AddComponent` twice, `GetComponent` or `RemoveComponent` of a missing component are not caught by the engine's asserts in any build. Test with `HasComponent` first, or use `AddOrReplaceComponent`. |
+| Component asserts are Debug only | `AddComponent` twice, `GetComponent` or `RemoveComponent` of a missing component stop a Debug build; Release goes on with undefined behaviour. Test with `HasComponent` first, or use `AddOrReplaceComponent`. |
 | A destroyed handle still tests true | `if (entity)` only checks for null. Use `Scene::IsEntityValid`. |
 | Component references move on removal | Removing a component, or destroying an entity, moves another component of the same type into the freed slot. Do not keep a `T&` across removals. |
 | `DestroyEntity` ignores the hierarchy | Children keep a dangling parent UUID and the parent keeps the child's. The caller fixes it: `Lunex-Editor/src/Editor/Entities/EntityOperations.cpp` (`EntityOperations::DeleteSelection` reparents, `DestroyRecursive` removes the subtree, after `RemoveParent`); `Lunex/src/Scene/Systems/BlueprintSystem.cpp` removes children first. |
