@@ -45,14 +45,14 @@ Run the editor from `Lunex-Editor/` (see [Build and test](BUILD_AND_TEST.md)). A
 |---|---|---|
 | Scene Hierarchy, Properties, Content Browser, Viewport, Settings | always shown | Settings pages: Render, Path Tracing, Raster, World (opens World Nodes), Physics, Viewport, Project (start scene) |
 | Console | shown at start; the grave accent key | log and commands (`help`). Search, one button per kind of message with its count (Trace starts hidden), equal lines in a row counted as one, right-click a line to copy it, "Export..." writes what the filters show |
-| Stats | shown at start; F1 or View > Stats | frame statistics |
+| Stats | shown at start; F1 or View > Stats | frame time and its breakdown, triangles drawn. On Vulkan raster also the time of each GPU pass, what the levels of detail save and the video memory of the editor |
 | Scene Cost | View > Scene Cost | models, textures and lights of the scene from the most to the least expensive (counted, not measured: `SceneCost::Count`), with advice; a click selects the entities that use one |
 | Timeline | shown at start; View > Timeline | playback bar |
 | Node Editor, Blueprint, Geometry Nodes, Animation Graph, Behavior Tree, Data Table, Audio, Music | double-click the asset (or create it) | asset editors; `*` in the title means unsaved |
 | Sequencer | the asset, or View > Sequencer (cinematics) | cinematics |
 | Animation Editor | a `.luanim`, or View > Animation Editor | keys, curves, NLA strips |
 | UI Editor | View > UI Editor | interface layout, variables, translations |
-| Curve tool (`Viewport/CurveTool`) | select an entity with a Curve, or one with a Route | in the viewport: drag the points over the floor (Shift: up and down) or use the gizmo, click the line for a new point, draw a curve click by click (pencil of its bar, + Create > Path > Curve), Del removes a point, right click for more; the stops of a route slide along it. + Create > Path > Patrol Route for Selection makes the selected characters walk around |
+| Curve tool (`Viewport/CurveTool`) | select an entity with a Curve, or one with a Route | in the viewport: drag the points over the floor (Shift: up and down) or use the gizmo, click the line for a new point, draw a curve click by click (pencil of its bar, + Create > Path > Curve), Del removes a point, right click for more; the stops of a route slide along it. + Create > Path > Patrol Route for Selection makes the selected characters walk around. The bar over the viewport also previews who walks the route without playing, and puts the character at the start |
 | World Nodes | Settings > World | sky, clouds, fog and environment graph. Settings > World edits the usual without the nodes: the hour of the day, the sun, the moon, the stars, the clouds (with presets), the fog. + Create > Environment turns the sky, the clouds and the fog on and off. A new scene starts with a Day Night Sky, clouds and a sun. In the viewport, Ctrl+L and the mouse move the hour (and, up and down, the north) |
 | History | Edit > History | undo list; click an entry to jump |
 | Build Profiles | Build menu | export |
@@ -104,6 +104,8 @@ Not covered: file operations (create, delete, rename, move, import), anything do
 | Entry point | `Lunex-Editor/src/Editor/LunexEditorApp.cpp` pushes `EditorLayer` |
 | Owner of everything, wiring (the `Connect...` functions), frame | `Lunex-Editor/src/Editor/EditorLayer.h`, `.cpp` |
 | Edited and running scene | `Lunex-Editor/src/Editor/Scene/SceneSession.h` (`Edited` is what you edit, `Active` what is shown) |
+| Loading screens | `Lunex-Editor/src/Editor/Loading/EditorLoading.h` (the stages of opening a project or a scene, a piece per frame), `LoadingScreen.h` (what is drawn). A scene is read through `SceneSession::BeginOpen` and `UpdateOpen`; if it fails, the scene that was open stays |
+| Thumbnails | `Lunex-Editor/src/Panels/ContentBrowser/AssetThumbnailProvider.h`: a mesh is read on a worker, one at a time, and its picture is kept in `Cache/Thumbnails` |
 | Project create, open, save | `Lunex-Editor/src/Editor/Project/ProjectController.h`; `ProjectAutosave` |
 | Selection, entity operations | `Lunex-Editor/src/Editor/Selection/EntitySelection.h`, `Lunex-Editor/src/Editor/Entities/EntityOperations.h` |
 | Panels | `Lunex-Editor/src/Panels` |

@@ -12,7 +12,7 @@ Estados: **hecho**, **en curso**, **pendiente**.
 | H | Luz: el ojo que se adapta (hecho en Vulkan), nubes volumétricas (primera parte hecha), cielo físico con día, noche, luna y estrellas (hecho en Vulkan), profundidad invertida y un raster más real | | en curso |
 | I | Curvas en la escena, rutas de personajes | | pendiente |
 | J | Audio: otra forma de trabajar | I (sonidos a lo largo de una curva) | pendiente |
-| K | Interfaz del editor, launcher y pantallas de carga | D1 | pendiente |
+| K | Interfaz del editor, launcher y pantallas de carga | D1 | en curso (hechas las pantallas de carga del editor y las pasadas de GPU en Stats) |
 | L | Partículas nuevas, en la GPU | B1 | pendiente |
 | M | Destrucción y cuerpos blandos | B1 | pendiente |
 | N | Fuego, humo y explosiones en un dominio; fluidos como mallas | I, L | pendiente |
@@ -61,7 +61,7 @@ Lo que hay es completo por debajo: mezclador con efectos, instantáneas, música
 
 ## K. Interfaz, launcher y carga
 
-Lo que hay: tema con tokens (`Lunex-Editor/src/UI/UICore.h`, `UI/Lunexi/Theme.cpp`), pero 708 colores escritos a mano en 97 archivos. El launcher ya tiene sección de Git y una sola plantilla. No hay ninguna pantalla de carga. El diálogo de importar modelos no tiene vista previa.
+Lo que hay: tema con tokens (`Lunex-Editor/src/UI/UICore.h`, `UI/Lunexi/Theme.cpp`), pero 708 colores escritos a mano en 97 archivos. El launcher ya tiene sección de Git y una sola plantilla. Hay pantallas de carga en el editor (`Lunex-Editor/src/Editor/Loading/EditorLoading.h`), no en los juegos. El diálogo de importar modelos no tiene vista previa.
 
 - **Un solo lenguaje visual**: el de hoy, más cerca de Unreal en densidad, jerarquía y estados. Los colores a mano pasan a tokens. Se revisan todos los paneles y menús, uno a uno, con capturas de antes y después.
 - **Pantallas de carga** al abrir un proyecto y al cambiar de escena, con lo que está pasando de verdad (shaders, modelos, texturas, scripts) y su progreso. En el editor y en los juegos.
