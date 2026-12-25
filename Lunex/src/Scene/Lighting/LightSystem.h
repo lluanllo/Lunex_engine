@@ -63,7 +63,8 @@ namespace Lunex {
 		 * @brief Sync all lights from scene entities
 		 * Also detects "Sun" lights and syncs with SkyboxRenderer
 		 */
-		void SyncFromScene(Scene* scene);
+		// `emissive`: the glowing meshes too (the OpenGL renderer lights with them)
+		void SyncFromScene(Scene* scene, bool emissive = true);
 		
 		/**
 		 * @brief Clear all lights

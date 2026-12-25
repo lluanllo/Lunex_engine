@@ -52,7 +52,7 @@ namespace Lunex {
 				c.Points.push_back(point);
 			}
 			curve.GetComponent<TransformComponent>().Translation = glm::vec3(scene.GetWorldTransform(selection.GetActive())[3]);
-			const auto& walkers = selection.GetAll();
+			const std::vector<Entity> walkers(selection.GetAll().begin(), selection.GetAll().end());
 			for (size_t i = 0; i < walkers.size(); i++) {
 				Entity walker = walkers[i];
 				auto& route = walker.HasComponent<RouteComponent>() ? walker.GetComponent<RouteComponent>() : walker.AddComponent<RouteComponent>();

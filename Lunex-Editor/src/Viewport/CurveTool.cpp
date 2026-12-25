@@ -317,7 +317,6 @@ namespace Lunex {
 	}
 
 	void CurveTool::DrawBar(const ViewportRect& rect, const Math::Spline& curve) {
-		using namespace UI;
 		auto& c = m_Curve.GetComponent<CurveComponent>();
 		const float button = 26.0f, pad = 5.0f, width = std::min(rect.Size().x - 20.0f, 620.0f);
 		if (width < 320.0f) { m_BarMin = m_BarMax = glm::vec2(0.0f); return; }
@@ -330,15 +329,15 @@ namespace Lunex {
 		ImGui::PushID("##CurveBar");
 		ImGui::SetCursorScreenPos(ImVec2(m_BarMin.x + pad, m_BarMin.y + pad));
 
-		IconButtonProps props;
+		UI::IconButtonProps props;
 		props.Size = button;
 		props.Selected = m_Drawing;
 		props.Tooltip = "Draw: each click on the floor adds a point (Enter or right click to finish)";
-		if (IconButton("draw", Icon::Pencil, props)) { m_Drawing = !m_Drawing; m_Point = -1; }
+		if (UI::IconButton("draw", UI::Icon::Pencil, props)) { m_Drawing = !m_Drawing; m_Point = -1; }
 		ImGui::SameLine(0.0f, 4.0f);
 		props.Selected = c.Closed;
 		props.Tooltip = "Closed: the last point joins the first";
-		if (IconButton("closed", Icon::Refresh, props)) c.Closed = !c.Closed;
+		if (UI::IconButton("closed", UI::Icon::Refresh, props)) c.Closed = !c.Closed;
 		ImGui::SameLine(0.0f, 4.0f);
 		ImGui::SetNextItemWidth(104.0f);
 		int kind = static_cast<int>(c.Kind);
@@ -360,7 +359,7 @@ namespace Lunex {
 			props.Selected = false;
 			props.Tooltip = "Add a stop: drag it along the curve";
 			props.Color = kStop;
-			if (IconButton("stop", Icon::Plus, props)) {
+			if (UI::IconButton("stop", UI::Icon::Plus, props)) {
 				Route::Stop stop;
 				stop.At = 0.5f;
 				m_Route.GetComponent<RouteComponent>().Stops.push_back(stop);

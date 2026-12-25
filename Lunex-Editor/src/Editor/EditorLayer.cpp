@@ -20,6 +20,7 @@
 #include "Project/ProjectManager.h"
 #include "Project/Settings/EngineSettings.h"
 #include "Editor/Project/EditorSettings.h"
+#include "Scene/Lighting/LightSystem.h"
 #include "Scene/Systems/UISystem.h"
 #include "Scene/Systems/SceneRenderSystem.h"
 #include "Scene/World/World.h"
@@ -592,6 +593,8 @@ namespace Lunex {
 
 		{ ProfileScope scope("Stats"); m_StatsPanel.OnImGuiRender(); }
 		{ ProfileScope scope("Scene Cost"); m_SceneCostPanel.OnImGuiRender(); }
+		// (only the OpenGL renderer fills it while drawing; the panels count the lights)
+		if (IsVulkan() && m_Scenes.Active()) LightSystem::Get().SyncFromScene(m_Scenes.Active().get(), false);
 		{ ProfileScope scope("Settings"); m_SettingsPanel.OnImGuiRender(); }
 		UndoDocuments::TrackGraph("World", World::Get().GetGraph(), {});
 		m_WorldNodesPanel.OnImGuiRender();

@@ -26,7 +26,7 @@ namespace Lunex::SurfacePick {
 		}
 
 		bool Crosses(const Box& box, const glm::vec3& origin, const glm::vec3& direction, float limit) {
-			float near = 0.0f, far = limit;
+			float enter = 0.0f, leave = limit;
 			for (int a = 0; a < 3; a++) {
 				if (std::abs(direction[a]) < 1e-12f) {
 					if (origin[a] < box.Min[a] || origin[a] > box.Max[a]) return false;
@@ -34,9 +34,9 @@ namespace Lunex::SurfacePick {
 				}
 				float t0 = (box.Min[a] - origin[a]) / direction[a], t1 = (box.Max[a] - origin[a]) / direction[a];
 				if (t0 > t1) std::swap(t0, t1);
-				near = std::max(near, t0);
-				far = std::min(far, t1);
-				if (near > far) return false;
+				enter = std::max(enter, t0);
+				leave = std::min(leave, t1);
+				if (enter > leave) return false;
 			}
 			return true;
 		}

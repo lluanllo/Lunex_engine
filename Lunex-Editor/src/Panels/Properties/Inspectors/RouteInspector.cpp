@@ -64,11 +64,12 @@ namespace Lunex::Inspectors {
 			if (!RouteSystem::CurveEntity(*entity.GetScene(), entity)) {
 				TextColored(Colors::Warning(), "It has no curve to walk along");
 				if (ImGui::Button("Draw a Curve", ImVec2(-1.0f, 0.0f))) {
-					Entity curve = entity.GetScene()->CreateEntity(entity.GetName() + " Route");
+					Entity walker = entity;
+					Entity curve = walker.GetScene()->CreateEntity(walker.GetName() + " Route");
 					curve.AddComponent<CurveComponent>().Points.clear();
 					curve.GetComponent<TransformComponent>().Translation = glm::vec3(entity.GetScene()->GetWorldTransform(entity)[3]);
 					// (creating the entity may have moved the components)
-					entity.GetComponent<RouteComponent>().Curve = curve.GetUUID();
+					walker.GetComponent<RouteComponent>().Curve = curve.GetUUID();
 					CurveTool::DrawNext();
 					ComponentDrawer::EndIndent();
 					return;

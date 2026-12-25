@@ -49,7 +49,7 @@ namespace Lunex {
 		LNX_LOG_INFO("LightSystem shutdown");
 	}
 
-	void LightSystem::SyncFromScene(Scene* scene) {
+	void LightSystem::SyncFromScene(Scene* scene, bool emissive) {
 		if (!scene) return;
 		
 		m_Lights.clear();
@@ -126,7 +126,7 @@ namespace Lunex {
 			SkyboxRenderer::SetSyncWithSunLight(false);
 		}
 
-		CollectEmissive(scene, m_Lights);
+		if (emissive) CollectEmissive(scene, m_Lights);
 		UpdateLightCounts();
 	}
 

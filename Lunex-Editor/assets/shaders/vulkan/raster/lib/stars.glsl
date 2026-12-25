@@ -79,6 +79,8 @@ vec4 SkyBodies(vec2 uv) {
 
 	if (PP.M[1].w > 0.001) {
 		vec3 s = mat3(PP.M) * rd;
+		// (the eye hardly sees color in light this faint: the air takes strength from the stars, not blue)
+		vec3 Ts = mix(vec3(dot(T, vec3(0.2126, 0.7152, 0.0722))), T, 0.3);
 		float share = PP.A.w;
 		vec3 stars = StarLayer(s, 44.0, share * 0.4, pixel, 1.0, PP.A.y) * 1.6 + StarLayer(s.zxy, 110.0, share * 0.5, pixel, 5.0, PP.A.y) * 0.6;
 		// The plane of the galaxy: a band of dust and of stars too far to be told apart
@@ -92,11 +94,11 @@ vec4 SkyBodies(vec2 uv) {
 			float glow = 0.6 + 0.8 * SkyFbm(s * 6.0);
 			float dust = smoothstep(0.42, 0.66, SkyFbm(s * vec3(5.0) + 11.0) + 0.12 * SkyFbm(s * 21.0)) * exp(-across * across / 0.012);
 			vec3 haze = (vec3(0.62, 0.72, 1.0) * wide * 0.35 + vec3(1.0, 0.88, 0.74) * core) * glow * bulge * (1.0 - 0.85 * dust);
-			light += T * haze * 0.075 * PP.A.z * (1.0 - cover);
+			light += Ts * haze * 0.075 * PP.A.z * (1.0 - cover);
 			// Its nearest stars, a fine grain
 			stars += StarLayer(s.yzx, 260.0, share * (0.4 + core), pixel, 9.0, PP.A.y) * 0.4 * wide * (1.0 - dust) * PP.A.z;
 		}
-		light += T * stars * PP.A.x * (1.0 - cover);
+		light += Ts * stars * PP.A.x * (1.0 - cover);
 	}
 	return vec4(light * open, 0.0);
 }
