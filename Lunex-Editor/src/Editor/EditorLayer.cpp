@@ -213,6 +213,9 @@ namespace Lunex {
 		m_MenuBarPanel.CanCopy = [this] { return m_Scenes.IsEditing() && !m_Selection.IsEmpty(); };
 		m_MenuBarPanel.CanPaste = [this] { return m_Scenes.IsEditing() && m_EntityOperations.CanPaste(); };
 		m_MenuBarPanel.OnToggleStats = [this] { m_StatsPanel.Toggle(); };
+		m_MenuBarPanel.OnToggleSceneCost = [this] { m_SceneCostPanel.Toggle(); };
+		m_MenuBarPanel.IsSceneCostOpen = [this] { return m_SceneCostPanel.IsOpen(); };
+		m_SceneCostPanel.OnSelect = [this](const std::vector<Entity>& entities) { m_Selection.Set(entities); };
 		m_MenuBarPanel.OnToggleConsole = [this] { m_ConsolePanel.Toggle(); };
 		m_MenuBarPanel.IsConsoleOpen = [this] { return m_ConsolePanel.IsOpen(); };
 		m_MenuBarPanel.IsStatsOpen = [this] { return m_StatsPanel.IsOpen(); };
@@ -419,6 +422,7 @@ namespace Lunex {
 		m_ViewportPanel.SetHoveredEntity(m_HoveredEntity);
 		m_StatsPanel.SetHoveredEntity(m_HoveredEntity);
 		m_StatsPanel.SetContext(m_Scenes.Active());
+		m_SceneCostPanel.SetContext(m_Scenes.Active());
 
 		// OpenGL: drawn over the finished image (after reading the entity IDs under the mouse)
 		if (!IsVulkan()) RenderOverlays();
@@ -585,6 +589,7 @@ namespace Lunex {
 		m_TimelinePanel.OnImGuiRender();
 
 		{ ProfileScope scope("Stats"); m_StatsPanel.OnImGuiRender(); }
+		{ ProfileScope scope("Scene Cost"); m_SceneCostPanel.OnImGuiRender(); }
 		{ ProfileScope scope("Settings"); m_SettingsPanel.OnImGuiRender(); }
 		UndoDocuments::TrackGraph("World", World::Get().GetGraph(), {});
 		m_WorldNodesPanel.OnImGuiRender();
