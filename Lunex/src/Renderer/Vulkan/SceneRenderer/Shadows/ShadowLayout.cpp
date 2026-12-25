@@ -3,22 +3,23 @@
 
 #include "Renderer/Vulkan/VulkanSceneRenderer.h"
 #include "Scene/Camera/CameraData.h"
+#include "Renderer/Quality.h"
 #include "Renderer/Shadows/ShadowTileCache.h"
 
 #include <glm/gtc/matrix_transform.hpp>
 
 #include <algorithm>
+#include <bit>
 #include <cmath>
 
 namespace Lunex::VulkanScene {
 
 	namespace {
-		constexpr float kShadowDistance = 100.0f;   // view depth the sun's shadow reaches
 		constexpr float kBackDistance = 200.0f;      // casters between the sun and a box
-		constexpr float kSplitLog = 0.75f;           // cascade ends: mostly logarithmic, partly even
 
 		// Box of the light around `corners`, snapped to whole texels of a tile
 		void FitBox(SunShadowFit& fit, int i, const glm::vec3* corners, int count, const glm::vec3& dir) {
+			const float size = static_cast<float>(fit.CascadeSize);
 			glm::vec3 center(0.0f);
 			for (int c = 0; c < count; c++) center += corners[c];
 			center /= static_cast<float>(count);
@@ -32,14 +33,14 @@ namespace Lunex::VulkanScene {
 			glm::mat4 lightProj = glm::ortho(-radius, radius, -radius, radius, 0.0f, depth);
 			// Snap to whole texels: no shimmering when the camera moves
 			glm::vec4 origin = lightProj * lightView * glm::vec4(0, 0, 0, 1);
-			origin *= static_cast<float>(kSunCascadeSize) * 0.5f;
-			const glm::vec4 offset = (glm::round(origin) - origin) * (2.0f / static_cast<float>(kSunCascadeSize));
+			origin *= size * 0.5f;
+			const glm::vec4 offset = (glm::round(origin) - origin) * (2.0f / size);
 			lightProj[3][0] += offset.x;
 			lightProj[3][1] += offset.y;
 			fit.ViewProj[i] = lightProj * lightView;
 			fit.View[i] = lightView;
 			fit.Radius[i] = radius;
-			fit.Texel[i] = 2.0f * radius / static_cast<float>(kSunCascadeSize);
+			fit.Texel[i] = 2.0f * radius / size;
 			fit.Depth[i] = depth;
 		}
 
@@ -51,8 +52,9 @@ namespace Lunex::VulkanScene {
 		return std::abs(c.x) - radius <= Radius[i] && std::abs(c.y) - radius <= Radius[i] && -c.z - radius <= 2.0f * Radius[i] + kBackDistance;
 	}
 
-	SunShadowFit FitSunShadow(const VulkanRenderView& view, const glm::mat4& viewProj, const glm::vec3& dir) {
+	SunShadowFit FitSunShadow(const VulkanRenderView& view, const glm::mat4& viewProj, const glm::vec3& dir, const ShadowConfig& shadows) {
 		SunShadowFit fit;
+		fit.CascadeSize = shadows.DirectionalResolution;
 		const glm::mat4 invVP = glm::inverse(viewProj);
 		const glm::mat4& P = view.Projection;
 		const bool ortho = std::abs(P[3][3] - 1.0f) < 1e-4f;
@@ -83,12 +85,14 @@ namespace Lunex::VulkanScene {
 		}
 		// Perspective: the view depth grows linearly along each corner ray between the planes
 		const float zNear = P[3][2] / (P[2][2] - 1.0f), zFar = P[3][2] / (P[2][2] + 1.0f);
-		const float end = std::min(kShadowDistance, zFar);
+		const float end = std::min(shadows.MaxShadowDistance, zFar);
+		const int cascades = std::clamp(static_cast<int>(shadows.CSMCascadeCount), 1, kSunCascades);
+		const float splitLog = std::clamp(shadows.CSMSplitLambda, 0.0f, 1.0f);   // cascade ends: logarithmic (1) or even (0)
 		float start = zNear;
-		for (int i = 0; i < kSunCascades; i++) {
-			const float t = static_cast<float>(i + 1) / static_cast<float>(kSunCascades);
+		for (int i = 0; i < cascades; i++) {
+			const float t = static_cast<float>(i + 1) / static_cast<float>(cascades);
 			const float logSplit = zNear * std::pow(end / zNear, t), evenSplit = zNear + (end - zNear) * t;
-			const float stop = i + 1 == kSunCascades ? end : glm::mix(evenSplit, logSplit, kSplitLog);
+			const float stop = i + 1 == cascades ? end : glm::mix(evenSplit, logSplit, splitLog);
 			for (int k = 0; k < 4; k++) {
 				corners[2 * k] = glm::mix(nearP[k], farP[k], (start - zNear) / (zFar - zNear));
 				corners[2 * k + 1] = glm::mix(nearP[k], farP[k], (stop - zNear) / (zFar - zNear));
@@ -98,13 +102,17 @@ namespace Lunex::VulkanScene {
 			// Neighbours overlap a little: the shaders blend across the border
 			start = stop - (stop - start) * 0.1f;
 		}
-		fit.Count = kSunCascades;
+		fit.Count = cascades;
 		return fit;
 	}
 
-	LocalShadowLayout LayoutLocalShadows(std::vector<GPULight>& lights, std::vector<LocalShadowCandidate>& candidates, const ViewFrustum& view) {
+	LocalShadowLayout LayoutLocalShadows(std::vector<GPULight>& lights, std::vector<LocalShadowCandidate>& candidates, const ViewFrustum& view, const ShadowConfig& shadows) {
 		constexpr int kSpot = 2;
 		LocalShadowLayout layout;
+		// The atlas shrinks with its tiles: as many lights have a shadow in a low quality level
+		layout.AtlasSize = std::clamp(Quality::Scaled(static_cast<int>(kLocalShadowSize), Quality::Get().ShadowResolution), 1024, static_cast<int>(kLocalShadowSize));
+		layout.AtlasSize = std::bit_floor(layout.AtlasSize);
+		layout.TileSize = std::bit_floor(std::clamp(shadows.SpotResolution, layout.AtlasSize / 16, layout.AtlasSize / 2));
 		// A light whose reach is out of view lights nothing that is seen
 		candidates.erase(std::remove_if(candidates.begin(), candidates.end(), [&](const LocalShadowCandidate& c) {
 			const GPULight& l = lights[c.Light];
@@ -114,10 +122,10 @@ namespace Lunex::VulkanScene {
 		// Smaller tiles when many are wanted
 		uint32_t wanted = 0;
 		for (const LocalShadowCandidate& c : candidates) wanted += static_cast<int>(lights[c.Light].DirType.w) == kSpot ? 1u : 6u;
-		while (layout.TileSize > 256 && wanted > (kLocalShadowSize / layout.TileSize) * (kLocalShadowSize / layout.TileSize)) layout.TileSize /= 2;
-		const uint32_t perRow = kLocalShadowSize / layout.TileSize;
+		while (layout.TileSize > layout.AtlasSize / 16 && wanted > (layout.AtlasSize / layout.TileSize) * (layout.AtlasSize / layout.TileSize)) layout.TileSize /= 2;
+		const uint32_t perRow = layout.AtlasSize / layout.TileSize;
 		const uint32_t maxTiles = perRow * perRow;
-		const float tileUV = static_cast<float>(layout.TileSize) / static_cast<float>(kLocalShadowSize);
+		const float tileUV = static_cast<float>(layout.TileSize) / static_cast<float>(layout.AtlasSize);
 		// Cube faces overlap a few texels: filters never need a neighbour face
 		const float faceFov = 2.0f * std::atan(1.0f + 40.0f / static_cast<float>(layout.TileSize));
 		auto addTile = [&](const glm::mat4& vp, const glm::vec3& pos, float range, int owner, float fov) {

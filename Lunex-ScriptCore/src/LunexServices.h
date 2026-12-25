@@ -380,6 +380,20 @@ namespace Lunex {
 		void (*ResetAll)();
 	};
 
+	// "Lunex.Data": the tables of the game (.ludata). `table` is what Open gave, -1: it cannot be read
+	struct DataService {
+		uint32_t Size;
+		int      (*Open)(const char* path);                                     // relative to the assets
+		uint32_t (*GetVersion)(int table);                                      // another number after every change
+		int      (*RowCount)(int table);
+		int      (*ColumnCount)(int table);
+		int      (*GetRowName)(int table, int row, char* out, int outSize);
+		int      (*GetColumnName)(int table, int column, char* out, int outSize);
+		bool     (*Has)(int table, const char* row, const char* column);        // no column: only the row
+		int      (*Get)(int table, const char* row, const char* column, float* out4);                 // numbers it has (0: text, -1: no such cell)
+		int      (*GetText)(int table, const char* row, const char* column, char* out, int outSize);  // full length, -1: no such cell
+	};
+
 	// "Lunex.Profiler": what the frames cost (the Stats panel of the editor)
 	struct ProfilerSection { char Name[64]; float CpuMs, GpuMs; int Depth; };   // smoothed; GpuMs -1: not measured
 	struct ProfilerFrame {
@@ -392,6 +406,14 @@ namespace Lunex {
 		int  (*GetSections)(ProfilerSection* out, int max);                     // how many there are
 		void (*GetFrame)(ProfilerFrame* out);
 		bool (*Write)(const char* path);
+	};
+
+	// Scripts compiled again while the game runs ("Lunex.Reload"). Types as VarType (LunexScriptingAPI.h)
+	struct ReloadService {
+		uint32_t Size;
+		bool (*IsReloading)();
+		bool (*Restore)(const char* name, int type, void* data);   // the value the earlier version left; false: none
+		void (*Keep)(const char* name, int type, void* data);
 	};
 
 	// ========================================================================
@@ -1109,6 +1131,68 @@ namespace Lunex {
 
 	private:
 		const WorldService* m_T;
+	};
+
+	// The game's numbers, edited as a grid in the editor (Create > Data Table):
+	//     DataTable weapons = data.Open("Data/Weapons.ludata");
+	//     float damage = weapons["Pistol"].GetFloat("Damage");
+	//     for (const DataRow& w : weapons.Rows()) shop.Add(w.Name(), w.GetInt("Price"));
+	// Read where it is used, not once in Start, and a change in the editor is seen while playing.
+	class DataRow {
+	public:
+		DataRow(const DataService* table = nullptr, int id = -1, std::string name = {}) : m_T(table), m_Table(id), m_Name(std::move(name)) {}
+
+		const std::string& Name() const { return m_Name; }
+		bool Exists() const { return m_T && m_T->Has(m_Table, m_Name.c_str(), nullptr); }
+		bool Has(const std::string& column) const { return m_T && m_T->Has(m_Table, m_Name.c_str(), column.c_str()); }
+		// `fallback`: when there is no such row or column (it is said in the console), or it holds text
+		float GetFloat(const std::string& column, float fallback = 0.0f) const { float v[4]; return Read(column, v) >= 1 ? v[0] : fallback; }
+		int GetInt(const std::string& column, int fallback = 0) const { float v[4]; return Read(column, v) >= 1 ? static_cast<int>(v[0]) : fallback; }
+		bool GetBool(const std::string& column, bool fallback = false) const { float v[4]; return Read(column, v) >= 1 ? v[0] != 0.0f : fallback; }
+		// Vectors, and the red, green and blue of colors
+		Vec3 GetVec3(const std::string& column, const Vec3& fallback = Vec3()) const { float v[4]; return Read(column, v) >= 3 ? Vec3(v[0], v[1], v[2]) : fallback; }
+		// Any cell as it is written: texts, and the paths of assets
+		std::string GetText(const std::string& column) const {
+			if (!m_T) return {};
+			return ServiceText::Read([&](char* b, int n) { return m_T->GetText(m_Table, m_Name.c_str(), column.c_str(), b, n); });
+		}
+
+	private:
+		int Read(const std::string& column, float* v) const { return m_T ? m_T->Get(m_Table, m_Name.c_str(), column.c_str(), v) : -1; }
+		const DataService* m_T;
+		int m_Table;
+		std::string m_Name;
+	};
+
+	class DataTable {
+	public:
+		DataTable(const DataService* table = nullptr, int id = -1) : m_T(table), m_Table(id) {}
+
+		explicit operator bool() const { return m_T && m_Table >= 0; }
+		DataRow operator[](const std::string& row) const { return DataRow(m_T, m_Table, row); }
+		int RowCount() const { return m_T ? m_T->RowCount(m_Table) : 0; }
+		DataRow Row(int index) const { return DataRow(m_T, m_Table, m_T ? ServiceText::Read([&](char* b, int n) { return m_T->GetRowName(m_Table, index, b, n); }) : std::string()); }
+		std::vector<DataRow> Rows() const { std::vector<DataRow> all; for (int i = 0, n = RowCount(); i < n; i++) all.push_back(Row(i)); return all; }
+		std::vector<std::string> Columns() const {
+			std::vector<std::string> all;
+			for (int i = 0, n = m_T ? m_T->ColumnCount(m_Table) : 0; i < n; i++) all.push_back(ServiceText::Read([&](char* b, int size) { return m_T->GetColumnName(m_Table, i, b, size); }));
+			return all;
+		}
+		// Another number after every change: for what is worked out from the table once
+		uint32_t Version() const { return m_T ? m_T->GetVersion(m_Table) : 0; }
+
+	private:
+		const DataService* m_T;
+		int m_Table;
+	};
+
+	class DataAPI {
+	public:
+		DataAPI(const DataService* table = nullptr) : m_T(table) {}
+		DataTable Open(const std::string& path) const { return DataTable(m_T, m_T ? m_T->Open(path.c_str()) : -1); }
+
+	private:
+		const DataService* m_T;
 	};
 
 	// What the frames cost, as the Stats panel of the editor shows it:

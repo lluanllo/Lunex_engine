@@ -246,6 +246,7 @@ namespace Lunex {
 			Separator();
 			if (MenuItem("Console", "`", IsConsoleOpen && IsConsoleOpen()) && OnToggleConsole) OnToggleConsole();
 			if (MenuItem("Stats", "F1", IsStatsOpen && IsStatsOpen()) && OnToggleStats) OnToggleStats();
+			if (MenuItem("Scene Cost", nullptr, IsSceneCostOpen && IsSceneCostOpen()) && OnToggleSceneCost) OnToggleSceneCost();
 			if (MenuItem("Timeline", nullptr, IsTimelineOpen && IsTimelineOpen()) && OnToggleTimeline) OnToggleTimeline();
 			Separator();
 			if (MenuItem("UI Editor") && OnOpenUIEditor) OnOpenUIEditor();

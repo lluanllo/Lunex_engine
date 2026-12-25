@@ -222,6 +222,12 @@ namespace Lunex {
 	// ========================================================================
 
 	void ShadowSystem::SetConfig(const ShadowConfig& config) {
+		m_Authored = config;
+		m_DrawnQuality = Quality::Get();
+		UseConfig(Quality::Shadows(config));
+	}
+
+	void ShadowSystem::UseConfig(const ShadowConfig& config) {
 		bool needsResize = (config.DirectionalResolution != m_Config.DirectionalResolution ||
 			config.SpotResolution != m_Config.SpotResolution ||
 			config.PointResolution != m_Config.PointResolution);
@@ -251,6 +257,10 @@ namespace Lunex {
 	{
 		LNX_PROFILE_FUNCTION();
 
+		if (m_DrawnQuality != Quality::Get()) {
+			m_DrawnQuality = Quality::Get();
+			UseConfig(Quality::Shadows(m_Authored));
+		}
 		m_Stats = {};
 		m_ViewFrustum = ViewFrustum::FromViewProjection(cameraProj * cameraView);
 

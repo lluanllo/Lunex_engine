@@ -17,11 +17,9 @@ namespace Lunex::VulkanScene {
 	using namespace RHI::Vk;
 
 	// ---- Sizes ----
-	constexpr uint32_t kShadowSize = 4096;                       // sun atlas: 2 x 2 cascades
-	constexpr int kSunCascades = 4;
+	constexpr int kSunCascades = 4;      // at most: an atlas of 2 x 2
 	constexpr int kProbeCascades = 3;   // nested light probe grids (Lighting/ProbeVolume)
-	constexpr uint32_t kSunCascadeSize = kShadowSize / 2;
-	constexpr uint32_t kLocalShadowSize = 4096;   // split in 1024, 512 or 256 tiles depending on the number of lights
+	constexpr uint32_t kLocalShadowSize = 4096;   // at most (less in a low quality level); split in tiles depending on the number of lights
 	constexpr uint32_t kPreviewFirstView = 2;     // 0 = viewport, 1 = camera preview
 	constexpr uint32_t kPreviewSlots = 12;        // offscreen previews per frame
 	constexpr uint32_t kMaxViews = kPreviewFirstView + kPreviewSlots;
@@ -52,8 +50,8 @@ namespace Lunex::VulkanScene {
 		glm::vec4 Viewport;
 		glm::vec4 Time;
 		glm::mat4 PrevViewProj;   // last frame's camera (motion vectors)
-		glm::vec4 Jitter{ 0.0f }; // xy: sub-pixel offset of the meshes, clip space (temporal anti-aliasing)
-		// World volume (raster/scene/volume.frag): scattering rgb + anisotropy, absorption rgb + enabled,
+		glm::vec4 Jitter{ 0.0f }; // xy: sub-pixel offset of the meshes, clip space (temporal anti-aliasing); z: mip bias of the materials
+		// World volume (raster/lib/fog_grid.glsl): scattering rgb + anisotropy, absorption rgb + enabled,
 		// emission rgb + distance, height / falloff
 		glm::vec4 VolScatter{ 0.0f }, VolAbsorb{ 0.0f }, VolEmission{ 0.0f }, VolHeight{ 0.0f };
 		// Diffuse light of the environment: IrradianceSH coefficients (rgb), raster/lib/shading.glsl EnvIrradiance

@@ -22,11 +22,11 @@ namespace Lunex::VulkanScene {
 			const VkDevice dev = VulkanContext::Get().GetDevice();
 			const VkDescriptorPoolSize sizes[] = {
 				{ VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, 8 }, { VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 32 }, { VK_DESCRIPTOR_TYPE_STORAGE_BUFFER_DYNAMIC, 4 },
-				{ VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 512 * 32 }, { VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, 4 } };
+				{ VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 512 * 32 }, { VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, 16 } };
 			// Preview slots draw one object without 2D batches: small pools
 			const VkDescriptorPoolSize previewSizes[] = {
 				{ VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, 8 }, { VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 32 }, { VK_DESCRIPTOR_TYPE_STORAGE_BUFFER_DYNAMIC, 4 },
-				{ VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 64 * 32 }, { VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, 4 } };
+				{ VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 64 * 32 }, { VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, 16 } };
 			for (uint32_t v = 0; v < kMaxViews; v++)
 				for (auto& f : r.Views[v].Frames) {
 					const bool preview = v >= kPreviewFirstView;
@@ -53,7 +53,7 @@ namespace Lunex::VulkanScene {
 			auto& ctx = VulkanContext::Get();
 			if (!r.Pipelines.Create()) return false;
 			r.StorageAlign = std::max<VkDeviceSize>(ctx.GetProperties().limits.minStorageBufferOffsetAlignment, 16);
-			r.Shadow = CreateRef<VulkanTexture2D>(RHI::TextureDesc::RenderTarget(kShadowSize, kShadowSize, RHI::TextureFormat::Depth32F));
+			r.EnsureSunShadow(256);   // (its size once a sun casts shadows)
 			CreateFrameResources(r);
 			if (ctx.GetProperties().limits.timestampComputeAndGraphics) {
 				VkQueryPoolCreateInfo query{ VK_STRUCTURE_TYPE_QUERY_POOL_CREATE_INFO };
@@ -73,10 +73,16 @@ namespace Lunex::VulkanScene {
 
 	}
 
-	void SceneResources::EnsureLocalShadowAtlas() {
-		if (LocalShadow) return;
-		LocalShadow = CreateRef<VulkanTexture2D>(RHI::TextureDesc::RenderTarget(kLocalShadowSize, kLocalShadowSize, RHI::TextureFormat::Depth32F));
-		LocalShadowStatic = CreateRef<VulkanTexture2D>(RHI::TextureDesc::RenderTarget(kLocalShadowSize, kLocalShadowSize, RHI::TextureFormat::Depth32F));
+	void SceneResources::EnsureSunShadow(uint32_t cascadeSize) {
+		const uint32_t size = cascadeSize * 2;
+		if (Shadow && Shadow->GetWidth() == size) return;
+		Shadow = CreateRef<VulkanTexture2D>(RHI::TextureDesc::RenderTarget(size, size, RHI::TextureFormat::Depth32F));
+	}
+
+	void SceneResources::EnsureLocalShadowAtlas(uint32_t size) {
+		if (LocalShadow && LocalShadow->GetWidth() == size) return;
+		LocalShadow = CreateRef<VulkanTexture2D>(RHI::TextureDesc::RenderTarget(size, size, RHI::TextureFormat::Depth32F));
+		LocalShadowStatic = CreateRef<VulkanTexture2D>(RHI::TextureDesc::RenderTarget(size, size, RHI::TextureFormat::Depth32F));
 		LocalShadowTiles.Invalidate();
 	}
 

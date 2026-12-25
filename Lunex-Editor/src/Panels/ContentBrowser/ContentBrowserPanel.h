@@ -46,6 +46,12 @@ namespace Lunex {
 		void OnImGuiRender();
 		void OnEvent(Event& e);
 		void SetRootDirectory(const std::filesystem::path& directory);
+		// Opens the file's folder and selects it
+		void Reveal(const std::filesystem::path& file) {
+			m_Navigator.Open(file.parent_path());
+			m_Selection.Clear();
+			m_Selection.Add(file);
+		}
 		const std::filesystem::path& GetCurrentDirectory() const { return m_Navigator.Current(); }
 		ContentBrowserPreferences& GetPreferences() { return m_Preferences; }
 

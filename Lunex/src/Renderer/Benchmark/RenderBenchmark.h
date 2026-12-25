@@ -24,12 +24,14 @@
  *       Post: { EnableSSR: false, ... }      (fields of PostProcessConfig, over the project's)
  *       Frames: 120                          measured frames
  *       Warmup: 30                           frames before measuring (the scene already moves)
- *       Capture: [60, 119]                   image of these frames
+ *       Capture: [60, 119]                   image of these frames (PathTracer: what it traced, without the sprites
+ *                                            and billboard particles that are drawn over it afterwards)
  *       Reference: [60]                      image of these frames converged (the time stops there)
  *       ReferenceSamples: 2048
  */
 
 #include "Renderer/PostProcess/PostProcessRenderer.h"
+#include "Renderer/Quality.h"
 
 #include <glm/glm.hpp>
 
@@ -106,6 +108,7 @@ namespace Lunex {
 		std::string m_Csv;
 		std::filesystem::path m_PendingCapture;   // OpenGL: taken once the frame is drawn
 		std::unique_ptr<PostProcessConfig> m_ProjectPost;   // the project's settings, under each test's Post
+		QualityConfig m_ProjectQuality;
 	};
 
 }

@@ -7,6 +7,8 @@
 #include "Renderer/Vulkan/SceneRenderer/Gather/DrawGatherer.h"
 #include "Renderer/Vulkan/SceneRenderer/Gather/VolumeGatherer.h"
 #include "Renderer/Lighting/LightClusters.h"
+#include "Renderer/Quality.h"
+#include "Renderer/Shadows/ShadowSystem.h"
 #include "Renderer/Vulkan/SceneRenderer/Shadows/ShadowLayout.h"
 #include "Renderer/Vulkan/SceneRenderer/Frame/FrameUpload.h"
 #include "Renderer/Vulkan/SceneRenderer/Frame/Batches2D.h"
@@ -50,8 +52,8 @@ namespace Lunex {
 		TracedLightSettings TracedLightSettingsOf(const PostProcessConfig& pp) {
 			TracedLightSettings s;
 			s.Probes.Spacing = pp.ProbeSpacing;
-			s.Probes.Rays = static_cast<uint32_t>(std::max(pp.ProbeRays, 1));
-			s.Probes.Budget = static_cast<uint32_t>(std::max(pp.ProbeBudget, 1));
+			s.Probes.Rays = static_cast<uint32_t>(Quality::Scaled(pp.ProbeRays, Quality::Get().LightProbes));
+			s.Probes.Budget = static_cast<uint32_t>(Quality::Scaled(pp.ProbeBudget, Quality::Get().LightProbes));
 			s.Probes.Bounces = static_cast<uint32_t>(std::clamp(pp.PathTracer.MaxBounces, 1, 4));
 			s.Caustics = pp.TracedCaustics;
 			return s;
@@ -92,7 +94,7 @@ namespace Lunex {
 		const bool tracedWanted = !pathTrace && WantsTracedLight(view);
 		const bool tracedLight = tracedWanted && tracer.Prepare();
 		stats.ProbesStarting = tracedWanted && !tracedLight && tracer.IsStarting();
-		// The scene at the view's size, or lower for DLSS to upscale
+		// The scene at the view's size, or lower for it to be upscaled
 		const RenderResolution res = ChooseRenderResolution(view, pathTrace);
 		vt.Resize(view.Width, view.Height, res.Width, res.Height);
 		r.Environment.Update(r);
@@ -118,9 +120,14 @@ namespace Lunex {
 		stats.TransparentDraws = static_cast<uint32_t>(data.Transparent.size());
 
 		// ---- Shadows ----
-		const bool sunShadow = data.SunIndex >= 0 && view.Shadows && !data.Casters.empty();
+		const bool shadowsOn = view.Shadows && ShadowSystem::Get().IsEnabled();
+		const ShadowConfig shadows = Quality::Shadows(ShadowSystem::Get().GetConfig());
+		const bool sunShadow = data.SunIndex >= 0 && shadowsOn && !data.Casters.empty();
 		SunShadowFit sun;
-		if (sunShadow) sun = FitSunShadow(view, viewProj, glm::normalize(glm::vec3(data.Lights[data.SunIndex].DirType)));
+		if (sunShadow) {
+			sun = FitSunShadow(view, viewProj, glm::normalize(glm::vec3(data.Lights[data.SunIndex].DirType)), shadows);
+			r.EnsureSunShadow(sun.CascadeSize);
+		}
 
 		Packed2D batches2D;
 		if (view.Draw2D || view.DrawOverlays2D) {
@@ -131,20 +138,21 @@ namespace Lunex {
 		// ---- Upload ----
 		FrameUBO ubo = MakeFrameUBO(view, viewProj, r, data, sunShadow, sun, prevViewProj);
 		ubo.Viewport = glm::vec4(static_cast<float>(res.Width), static_cast<float>(res.Height), 1.0f / res.Width, 1.0f / res.Height);
-		// Temporal anti-aliasing / DLSS: raster views of the editor (path traced ones accumulate on their own)
+		// Temporal anti-aliasing / upscaling: raster views of the editor (path traced ones accumulate on their own)
 		const bool temporalAA = view.PostProcess && PostProcessRenderer::GetConfig().AntiAliasing == 2 && !pathTrace && view.ViewID < kPreviewFirstView;
-		const glm::vec2 jitter = temporalAA || res.Dlss ? TemporalJitter(r.FrameCounter, res.Width, res.Height, res.JitterPhases) : glm::vec2(0.0f);
-		ubo.Jitter = glm::vec4(jitter, 0.0f, 0.0f);
+		const glm::vec2 jitter = temporalAA || res.Method != Upscaler::None ? TemporalJitter(r.FrameCounter, res.Width, res.Height, res.JitterPhases) : glm::vec2(0.0f);
+		// (an image that is upscaled reads its textures as sharp as the size it is shown at)
+		ubo.Jitter = glm::vec4(jitter, std::log2(static_cast<float>(res.Width) / static_cast<float>(view.Width)), 0.0f);
 		LightClusters clusters = BuildLightClusters(LightReaches(data.Lights), view.View, view.Projection);
 		ubo.Clusters = clusters.Grid;
 		ubo.ClusterDepth = clusters.Depth;
 		if (tracedLight) r.Traced.Place(view.CameraPosition, TracedLightSettingsOf(pp), tracer, ubo);
 		LocalShadowLayout localShadows;
 		LocalShadowWork localWork;
-		if (!data.LocalCandidates.empty() && !data.Casters.empty()) {
-			localShadows = LayoutLocalShadows(data.Lights, data.LocalCandidates, frustum);
+		if (shadowsOn && !data.LocalCandidates.empty() && !data.Casters.empty()) {
+			localShadows = LayoutLocalShadows(data.Lights, data.LocalCandidates, frustum, shadows);
 			if (!localShadows.Tiles.empty()) {
-				r.EnsureLocalShadowAtlas();
+				r.EnsureLocalShadowAtlas(localShadows.AtlasSize);
 				localWork = r.LocalShadowTiles.Plan(localShadows, data.Casters);
 			}
 		}
@@ -184,7 +192,7 @@ namespace Lunex {
 		Passes::ScreenSpaceGI(pc, viewProj, pathTrace || probesLit);
 		Passes::ScreenSpaceReflections(pc, pathTrace);
 		timer.Mark(cmd, RasterPass::ScreenSpace);
-		Passes::Volume(pc, pathTrace, !data.Volumes.empty());
+		Passes::Volume(pc, prevViewProj, pathTrace, !data.Volumes.empty());
 		timer.Mark(cmd, RasterPass::Volume);
 		Passes::Transparent(pc, data.Transparent, batches2D, viewProj);
 		timer.Mark(cmd, RasterPass::Transparent);

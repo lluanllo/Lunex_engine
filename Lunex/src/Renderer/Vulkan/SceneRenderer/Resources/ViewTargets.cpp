@@ -51,9 +51,18 @@ namespace Lunex::VulkanScene {
 		Height = OutputHeight;
 	}
 
-	void ViewTargets::EnsureUpscaleImages() {
+	void ViewTargets::EnsureUpscaleImages(Upscaler method) {
+		if (UpscaledBy != method) { UpscaledBy = method; UpscaleValid = false; }
 		if (!SizeIs(Upscale.HDR, OutputWidth, OutputHeight)) { Upscale.HDR = HDRTarget(OutputWidth, OutputHeight); UpscaleValid = false; }
-		if (!SizeIs(Upscale.Motion, RenderWidth, RenderHeight)) Upscale.Motion = Target(RenderWidth, RenderHeight, RHI::TextureFormat::RG16F);
+		if (method == Upscaler::Dlss) {
+			if (!SizeIs(Upscale.Motion, RenderWidth, RenderHeight)) Upscale.Motion = Target(RenderWidth, RenderHeight, RHI::TextureFormat::RG16F);
+			Upscale.History.reset(); Upscale.Next.reset();
+		}
+		else if (!SizeIs(Upscale.History, OutputWidth, OutputHeight)) {
+			for (auto* t : { &Upscale.History, &Upscale.Next }) *t = Target(OutputWidth, OutputHeight, RHI::TextureFormat::RGBA16F);
+			Upscale.Motion.reset();
+			UpscaleValid = false;
+		}
 		if (!Upscales()) {
 			Upscale.Depth.reset(); Upscale.Entity.reset(); Upscale.Velocity.reset();
 			return;
@@ -90,6 +99,7 @@ namespace Lunex::VulkanScene {
 		GITrace.reset(); GIHistory[0].reset(); GIHistory[1].reset(); GIFilter.reset();
 		GIValid = false;
 		Volume[0].reset(); Volume[1].reset();
+		Fog = {};
 		Occlusion[0].reset(); Occlusion[1].reset();
 		if (HDR) {
 			if (renderChanged) {

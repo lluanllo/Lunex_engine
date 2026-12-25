@@ -9,6 +9,7 @@
  */
 
 #include "Renderer/Vulkan/SceneRenderer/Resources/GpuBuffer.h"
+#include "Renderer/Vulkan/SceneRenderer/Resources/Image3D.h"
 
 namespace Lunex::VulkanScene {
 
@@ -23,20 +24,15 @@ namespace Lunex::VulkanScene {
 		// set comes from `pool`. Leaves the atlas readable by the fragment, compute and ray tracing shaders
 		void Bake(VkCommandBuffer cmd, VkDescriptorPool pool, VkBuffer volumes, uint32_t count);
 
-		VkImageView GetAtlasView() const { return m_View; }
+		VkImageView GetAtlasView() const { return m_Atlas ? m_Atlas->GetView() : VK_NULL_HANDLE; }
 		VkSampler GetSampler() const;
 		VkBuffer GetMajorants() const { return m_Majorants.Handle; }
 
 	private:
 		bool CreateAtlas(uint32_t depth);
-		void DestroyAtlas();
 
-		VkImage m_Image = VK_NULL_HANDLE;
-		VkImageView m_View = VK_NULL_HANDLE;
-		Allocation m_Memory;
-		uint32_t m_Depth = 0;           // voxels deep (kVolumeBrick per volume; 1 while unused)
+		std::unique_ptr<Image3D> m_Atlas;
 		bool m_Cleared = false;         // the atlas holds no medium (nothing baked since it was cleared)
-		bool m_Fresh = true;            // created since the last bake: its layout is still undefined
 		Buffer m_Majorants;
 		VkDescriptorSetLayout m_SetLayout = VK_NULL_HANDLE;
 		VkPipelineLayout m_Layout = VK_NULL_HANDLE;

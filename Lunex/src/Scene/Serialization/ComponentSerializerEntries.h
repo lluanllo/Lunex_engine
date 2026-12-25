@@ -15,6 +15,7 @@ namespace Lunex::ComponentSerializers::Entries {
 	ComponentSerializer Transform();
 	ComponentSerializer Group();
 	ComponentSerializer Hidden();
+	ComponentSerializer PrefabLink();
 	ComponentSerializer Relationship();
 
 	// RenderComponentSerializers.cpp

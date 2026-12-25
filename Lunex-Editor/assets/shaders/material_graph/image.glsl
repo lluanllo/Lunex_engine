@@ -1,5 +1,10 @@
 // Material graph library: Image textures: colour spaces, bicubic filtering, box / sphere / tube projections
 
+// (a renderer that draws smaller than it shows defines its own, with a mip bias)
+#ifndef LNX_TEXTURE
+#define LNX_TEXTURE(s, uv) texture(s, uv)
+#endif
+
 // ---------------- Image texture (Blender: interpolation, projection, extension, color space, alpha) ----------------
 vec3 lnx_srgb_to_linear(vec3 c) {
 	c = max(c, vec3(0.0));
@@ -18,8 +23,8 @@ vec4 lnx_texture_bicubic(sampler2D s, vec2 uv) {
 	vec2 w3 = (1.0 / 6.0) * f3;
 	vec2 g0 = w0 + w1, g1 = w2 + w3;
 	vec2 h0 = (w1 / g0) - 0.5 + i, h1 = (w3 / g1) + 1.5 + i;
-	vec4 t00 = texture(s, (vec2(h0.x, h0.y) + 0.5) / size), t10 = texture(s, (vec2(h1.x, h0.y) + 0.5) / size);
-	vec4 t01 = texture(s, (vec2(h0.x, h1.y) + 0.5) / size), t11 = texture(s, (vec2(h1.x, h1.y) + 0.5) / size);
+	vec4 t00 = LNX_TEXTURE(s, (vec2(h0.x, h0.y) + 0.5) / size), t10 = LNX_TEXTURE(s, (vec2(h1.x, h0.y) + 0.5) / size);
+	vec4 t01 = LNX_TEXTURE(s, (vec2(h0.x, h1.y) + 0.5) / size), t11 = LNX_TEXTURE(s, (vec2(h1.x, h1.y) + 0.5) / size);
 	return g0.y * (g0.x * t00 + g1.x * t10) + g1.y * (g0.x * t01 + g1.x * t11);
 }
 
@@ -35,7 +40,7 @@ vec4 lnx_image_sample(sampler2D s, vec2 uv, int ext, int interp) {
 		c = texelFetch(s, ivec2(p * sz), 0);
 	}
 	else if (interp == 2) c = lnx_texture_bicubic(s, uv);
-	else c = texture(s, uv);
+	else c = LNX_TEXTURE(s, uv);
 	if (ext == 2 && (any(lessThan(raw, vec2(0.0))) || any(greaterThan(raw, vec2(1.0))))) c = vec4(0.0);
 	return c;
 }

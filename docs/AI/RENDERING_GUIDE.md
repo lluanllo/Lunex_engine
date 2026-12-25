@@ -55,13 +55,26 @@ Gather (`GatherLights`, `DrawGatherer::GatherMeshes` / `GatherMeshParticles`, `G
 | 3 | `GBuffer` | `DeferredPasses.cpp` |
 | 4 | `AmbientOcclusion` | `ScreenSpacePasses.cpp` |
 | 5 | `Lighting` (+ sky) | `DeferredPasses.cpp` |
-| 6 | `ScreenSpaceGI` (skipped when probes light the view), `ScreenSpaceReflections`, `Volume` | `ScreenSpacePasses.cpp` |
+| 6 | `ScreenSpaceGI` (skipped when probes light the view), `ScreenSpaceReflections`, then `Volume` (below) | `ScreenSpacePasses.cpp`, `VolumePass.cpp` |
 | 7 | `Transparent` (glass, blended, scene 2D) | `TransparentPass.cpp` |
-| 8 | `TemporalAA`, `Upscale` (DLSS) | `TemporalAAPass.cpp`, `UpscalePass.cpp` |
+| 8 | `TemporalAA`, `Upscale` (DLSS or the engine's own) | `TemporalAAPass.cpp`, `UpscalePass.cpp` |
 | 9 | `GodRays`, `DepthOfField`, `MotionBlur`, `Bloom` (+ flare) | `GodRaysPass.cpp`, `LensPasses.cpp`, `MotionBlurPass.cpp` |
 | 10 | `SelectionMask`, `Composite` (tone map, FXAA, wireframe, weight paint, grid, overlay 2D, outline) | `CompositePass.cpp` |
 
 After `Upscale`, the view targets are at output size (`ViewTargets::SwapToOutput`).
+
+**Upscaling.** `ChooseRenderResolution` (`Frame/RenderResolution.cpp`) decides the size the scene is drawn at and who rebuilds the view's: `Upscaler::Dlss`, or `Upscaler::Temporal` (`post/upscale_temporal.frag`), which needs nothing of the card and also stands in for DLSS where it cannot run. `DlssQuality` is the mode of both. The temporal one adds up, along the motion, what each jittered frame saw of a pixel; its history (`ViewTargets::Upscale.History`) holds colors in 0..1 and, in alpha, how many samples they are worth and for how many frames the pixel has been still: only a pixel still for a while keeps colors that this frame does not show (bars thinner than a drawn pixel), so what a character uncovers leaves no trail. Transparent surfaces write no motion: they take that of what is behind them.
+
+Textures are read with a bias of `log2(drawn width / view width)` (`F.Jitter.z`), for both upscalers: without it they would be as blurred as the small image. Use it in a new surface shader: `texture(t, uv, F.Jitter.z)`, or `LNX_TEXTURE(s, uv)` in the code of a material node.
+
+**Volume pass.** The World Volume is computed in a grid fitted to the view (`Volumes/FroxelFog`, `raster/lib/fog_grid.glsl`): columns of 8 pixels (wider above 1080 rows, never more than 135 rows) and slices that end at `distance * (i / slices)^2` along the ray. Four compute steps, `raster/volume/fog_*.comp`:
+
+1. `fog_reach`: distance of the farthest surface of each column. Nothing is computed behind it, no light is taken from there, and the pixels read no column that ends in front of their slice (light would leak through walls).
+2. `fog_light`: light toward the viewer per unit of scattering at a point of the cell that changes every frame (a cell and its six neighbours, which step 3 averages, take different sevenths of it). Lights near a cell are taken at a point of their own, by their 1 / distance^2 (`LightAt`, `raster/lib/air_light.glsl`): a phase or a shadow must be read at that same point.
+3. `fog_history`: average with the last frame, reprojected and kept within what the cells around show now. The history point is the middle of the cell **in slices**, not in distance: otherwise it creeps along the view. Only views below `kPreviewFirstView` keep a history.
+4. `fog_integrate`: light and transmittance from the viewer to the end of each slice, written over the samples of step 2.
+
+`scene/volume.frag` lays it over the HDR image at full resolution (`ApplyFog`). The local volumes are **not** in the grid (their smoke is finer than its cells): with one in the scene, the pass marches them at half resolution as before and reads the grid for the fog in front, between and behind them. The compute steps read set 0, so its bindings 0, 1, 4, 5, 7, 8, 10, 18 and 19 are visible to compute; libraries shared with compute use `PIXEL_POS`, not `gl_FragCoord`.
 
 ### Path traced view
 
@@ -74,7 +87,15 @@ Same function; `WantsPathTracing` requires a viewport or camera preview view (ID
 
 The depth that the 2D batches are tested against is written by `finishPixel` (`pathtracer/lib/path.glsl`): the first surface at the pixel center, without the surfaces with alpha that the path went through (they are nearer than the distance in the guide image). So a body whose material is transparent to camera rays does not hide the particles behind it. The entity written for picking is still the first surface of any kind. That depth has the traced resolution: with a low `DlssQuality` the edge of a particle behind an object shows steps.
 
-The world volume is lit by `mediumLight` (`pathtracer/lib/medium.glsl`): one light, chosen by what it gives at that point among 16 candidates; lights with shadows off light the air through whatever surrounds them, as they do surfaces.
+The world volume is lit by `mediumLight` (`pathtracer/lib/medium.glsl`): one light, chosen by what it gives at that point among those near it (below); lights with shadows off light the air through whatever surrounds them, as they do surfaces.
+
+**Punctual lights** (directional, point, spot; box lights are emissive meshes, in the light tree). With 16 lights or fewer every estimate looks at all of them. With more, `LightLists` (`PathTracer/Lights/LightLists.h`, called by `Stages::BuildLights`) lists the ones that can reach each part of the scene, and `lightsNear` / `nearLight` (`pathtracer/lib/light_lists.glsl`, binding 29) give those of a point:
+
+- The box that the lights reach is cut in 4 x 4 x 4 cells, again and again where more than 12 local lights overlap (cells of 1 m at least, 512 KB at most). It does not follow the camera: bounces and air use the same lists, and past the box only the directional lights count. It is made again only when a light moves, turns on or off, or its power passes a power of two.
+- Directional lights are in every list, first. A list of more than 16 (`LIGHTS_LOOKED`) gives its first 12, the strongest in that cell, and 4 of the others, that stand for all of them (`share`): noise, not bias.
+- The diffuse light of the visible surfaces is computed without shadows (`gUnshadowed`), and `rt/direct.rgen` multiplies it by the share of it that arrives. **Both must look at the same lights**: they take them with the number of the pixel in the frame (`gSetU`), not with the one of the sample. In a scene with lists, the lights with shadows off count in full and take none of its rays (4 at most). The product is exact only when the surface reflects each light in proportion to its cosine, which is what `direct.rgen` weighs them by: a coat, grazing light or a translucent surface lit from behind leave a small bias, with few lights as with many.
+
+The raster's clusters (`LightClusters`) cover the view alone, so they cannot serve bounces. `ShaderToRGB` materials (`material/shader_to_rgb.glsl`) still go through every light of the scene.
 
 **Split passes or general path.** `Stages::PlanFrame` decides it every frame (`FramePlan::Split`, `Air`). The split passes (`wavefront/*.comp`, `rt/split_path.rgen`, ...) are the fast ones; `rt/path.rgen` (`lib/trace_path.glsl` with everything in it) costs several times more.
 
@@ -103,7 +124,7 @@ The light of a lamp on its way to a surface or to a point of the air is not dimm
 
 | Feature | OpenGL raster | Vulkan raster | Path tracer |
 |---|---|---|---|
-| Sun cascades, point / spot shadows | Done | Done (fixed quality, see Settings) | traced |
+| Sun cascades, point / spot shadows | Done | Done | traced |
 | Tinted shadows of glass | Done (`ShadowSystem`, `shadow/tint.glsl`) | no: glass casts no shadow | Done (`TintedShadows`) |
 | Contact shadows | Done | Done | - |
 | Ambient occlusion | material AO maps only | Done (screen space) | traced |
@@ -120,6 +141,7 @@ The light of a lamp on its way to a surface or to a point of the air is not dimm
 | Depth of field | no | Done | Done |
 | FXAA / TAA | no / no | Done / Done | FXAA; own temporal filter (`FilterTaa`) |
 | DLSS | no | super resolution (optional SDK) | ray reconstruction (`Denoiser`) |
+| Lunex upscaler (any card) | no | Done (`AntiAliasing` = 4, or 3 where DLSS cannot run) | no: `RenderScale` with its own filter |
 | DLSS frame generation | no | Done, compiled games only (optional SDK) | Done, same |
 | Skinning | Done | Done | Done (compute) |
 | Wireframe, selection outline, grid | Done (editor) | Done | Done (post passes) |
@@ -221,11 +243,29 @@ Rules:
 | `PostProcessConfig` (used by both APIs) | `PostProcessPreferences` | |
 | `PathTracerConfig` inside it | `PostProcessPreferences.PathTracer` | versioned (`kVersion` = 2); a file without `Version` gets old defaults upgraded; `DebugView` is not restored |
 | `RenderOptions`, frustum culling (OpenGL) | `Rendering` | |
-| `ShadowConfig` (OpenGL `ShadowSystem`) | saved in the **scene** file, `GlobalShadows` | `SceneSettingsSerializer.cpp` |
+| `QualityConfig` (used by both APIs) | `Quality` | factors over the values of the others: see below |
+| `ShadowConfig` (`ShadowSystem::GetConfig`) | saved in the **scene** file, `GlobalShadows` | `SceneSettingsSerializer.cpp`, versioned: without `Version` the old default distance (200) becomes 100 |
 
 - Sections are registered in `Lunex/src/Project/Settings/EngineSettings.cpp` (`EngineSettings::RegisterSections`).
 - Scripts and build profiles reach any option by path, `Section.Field` (`SettingsAccess`; see [API reference](API_REFERENCE.md)).
-- **The shadow settings (and the global shadow switch) affect only OpenGL.** The Vulkan renderer never reads `ShadowSystem`; its atlas sizes and cascades are constants in `SceneGpuTypes.h`.
+- `ShadowConfig` under Vulkan: the switch, `DirectionalResolution` (of a cascade), `CSMCascadeCount` (up to 4), `CSMSplitLambda`, `MaxShadowDistance` and `SpotResolution` (largest tile of a spot or of a side of a point light). The filter, bias, tint and `PointResolution` only affect OpenGL; the settings page hides them under Vulkan.
+
+### Quality levels
+
+`Lunex/src/Renderer/Quality.h`. `QualityConfig` multiplies what the scene and the project ask for; it turns nothing on or off, and 1 in every factor (High) draws the authored values. `Low`, `Medium`, `High` and `Ultra` fill the factors; other values are `Custom`.
+
+| Factor | What it multiplies |
+|---|---|
+| `ShadowResolution`, `ShadowDistance` | shadow maps and the reach of the sun's (`Quality::Shadows`, both APIs) |
+| `VolumeSteps` | slices of the raster fog grid (`FroxelFog::kSlices` = 64, Vulkan); the smoke of local volumes does not change |
+| `LightProbes` | `ProbeRays` and `ProbeBudget` (Vulkan) |
+| `EffectSamples` | `SSRMaxSteps`, `SSGIRays`, `MotionBlurSamples`, `GodRaysSamples` (both APIs) |
+| `TracedResolution` | `RenderScale` and `MovingScale` of the path tracer. With ray reconstruction, `Quality::UpscaleMode` picks a mode of less resolution than `DlssQuality` when the factor asks for it, never one of more |
+| `RasterResolution` | the mode of the raster upscaler (`AntiAliasing` 3 or 4), chosen the same way. Without an upscaler it does nothing |
+
+- Editor: Settings > Render > Quality. Game: `settings.SetText("Quality.Level", "Low")` or the `options` service (saved for the player). Build profile: override `Quality.Level = Low`. Benchmark scripts: `Post: {QualityLevel: 0}` or a factor by name.
+- A new cost knob takes a factor where it is read (`Quality::Scaled`), never by writing the authored value.
+- A game that lets the player go back to the project's quality needs a project at one of the levels: `Custom` has no name to go back to.
 
 ## Measure and debug
 

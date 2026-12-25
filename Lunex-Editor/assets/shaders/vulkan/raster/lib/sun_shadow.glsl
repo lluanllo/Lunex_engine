@@ -9,7 +9,7 @@ const float kSunMaxPenumbraTexels = 24.0;
 const float kSunMaxBlockerDistance = 12.0;   // world: farther blockers than this barely widen the search
 
 // Per pixel value in [0, 1) (interleaved gradient noise): rotates the filters, picks between cascades
-float SunShadowNoise() { return fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715)))); }
+float SunShadowNoise() { return fract(52.9829189 * fract(dot(PIXEL_POS, vec2(0.06711056, 0.00583715)))); }
 
 // Cascade that holds p (-1: beyond the last one). In the last tenth of each the next one takes over for
 // the pixels whose `dither` is below how far in the band p is: no seam between them

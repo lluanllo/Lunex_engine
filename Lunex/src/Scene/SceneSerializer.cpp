@@ -4,6 +4,7 @@
 #include "Entity.h"
 #include "Components.h"
 #include "Math/Math.h"
+#include "Asset/PrefabLinks.h"
 #include "Assets/Mesh/MeshAsset.h"
 #include "Project/Project.h"
 #include "Scene/Serialization/ComponentSerializer.h"
@@ -126,10 +127,12 @@ namespace Lunex {
 		LNX_LOG_TRACE("Deserializing scene '{0}'", data["Scene"].as<std::string>());
 		SceneSettingsSerializer::Read(data);
 
+		// Linked copies of prefabs whose file changed take the changes here
+		const YAML::Node entities = PrefabLinks::SyncNodes(data["Entities"]);
+
 		// The models the entities name, read in parallel before they ask for them one by one (held until they have)
 		std::vector<std::filesystem::path> meshes;
 		std::unordered_set<std::string> named;
-		const YAML::Node entities = data["Entities"];
 		for (const YAML::Node& entity : entities) {
 			const YAML::Node mesh = entity["MeshComponent"];
 			if (!mesh || !mesh["MeshAssetPath"]) continue;
@@ -138,7 +141,7 @@ namespace Lunex {
 		}
 		const auto preloaded = MeshAsset::Preload(meshes);
 
-		ReadEntities(m_Scene, data["Entities"]);
+		ReadEntities(m_Scene, entities);
 
 		const uint32_t version = data["Version"].as<uint32_t>(0);
 		if (version > SCENE_FORMAT_VERSION) LNX_LOG_WARN("Scene '{0}' was saved by a newer engine (format {1}, this one reads {2})", filepath, version, SCENE_FORMAT_VERSION);

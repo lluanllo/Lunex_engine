@@ -733,6 +733,10 @@ namespace Lunex {
 	}
 
 	template<>
+	void Scene::OnComponentAdded<PrefabLinkComponent>(Entity entity, PrefabLinkComponent& component) {
+	}
+
+	template<>
 	void Scene::OnComponentAdded<NavMeshVolumeComponent>(Entity entity, NavMeshVolumeComponent& component) {
 	}
 

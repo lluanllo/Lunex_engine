@@ -45,8 +45,15 @@ El mismo 24-12-2026 se arregló lo que el juego había destapado. Los apartados 
 | A6 | `check_saving` en la consola del editor: cada valor de cada componente, y cada entidad de la escena, ida y vuelta | 458 valores y 2896 entidades: no se pierde nada |
 | F, en parte | Atajos desde cualquier panel (Ctrl+S o Supr no hacían nada fuera del visor), copiar y pegar entidades, escena inicial, búsqueda en subcarpetas y en toda la jerarquía, consola con filtros, línea de tiempo que vuelve, menús sin entradas muertas | Pruebas de clics |
 | Rendimiento del editor y del juego | Buscar una entidad por su ID ya no recorre la escena entera; se hacía para el padre de cada objeto dibujado | Bench25, 3 rondas intercaladas: CPU del render de 6,9 a 4,7 ms por fotograma |
+| B4 | Niveles de calidad: Baja, Media, Alta, Ultra o a medida, en los ajustes del proyecto, en `Quality.Level` desde un script y en los perfiles de build. Vulkan obedece ahora las sombras de la escena (resolución, cascadas, distancia), que antes ignoraba | Suite Quality; escena "Quality" en las dos API; la imagen en Alta es la de antes. GPU en la plaza con 25 enemigos a la vista (1080p, mediana de 3 rondas, RTX 4070 Laptop): ráster Baja 13,6 ms, Media 17,3, Alta 19,2, Ultra 27,1; trazado con DLSS en modo Quality, Baja 17,5 ms, Media 22,2, Alta 27,4. La meta de la fase B (Baja, la mitad que Alta) no se cumple: 71 % en ráster y 64 % trazado |
+| B5 | La niebla del ráster en Vulkan se calcula en una rejilla de la vista (columnas de 8 píxeles, 64 cortes en Alta) y se promedia entre fotogramas, en vez de recorrerse por píxel | Misma plaza, con y sin el cambio intercalados: el paso de la niebla baja de 4,65 a 0,35 ms en Alta; la GPU entera, de 19,2 a 14,7 ms (Baja 12,2, Media 14,2, Ultra 20,3). Imagen casi igual: los halos pegados a una lámpara salen algo más suaves. TOLLWORKS: 9, 25 y 5 comprobaciones, 0 fallos |
+| B7 | Escalado temporal propio en el ráster de Vulkan, para cualquier tarjeta (`AntiAliasing` = 4; sustituye también a DLSS donde no puede ejecutarse). Los niveles Baja y Media dibujan a menos resolución con cualquiera de los dos escaladores, y las texturas se leen con el nivel de detalle de la imagen final | Misma plaza, 25 enemigos, 1080p, modo Quality, mediana de 3 rondas: con el propio, Baja 8,2 ms, Media 11,7, Alta 13,1, Ultra 18,9; con DLSS, 10,9, 12,9, 15,1 y 19,7. El paso propio cuesta unos 0,35 ms y el de DLSS unos 1,5. Probado sin las DLL de DLSS, sin errores de validación propios. TOLLWORKS: 25 comprobaciones en Vulkan y 5 en OpenGL, 0 fallos. La meta de la fase B (Baja, la mitad que Alta) sigue sin cumplirse: 62 % con el propio y 72 % con DLSS |
+| B8 | Panel View > Scene Cost: modelos, texturas y luces de más a menos coste, con consejos; un clic elige quién los usa | Pruebas de clics en Karnstadt |
+| Validación de Vulkan | El juego en ráster daba dos errores por fotograma (un tiempo de GPU sin reiniciar y las IDs de entidad con filtro lineal al usar DLSS) | La misma escena, con validación: ninguno del motor mientras corre |
+| C11 | Tablas de datos (`.ludata`): rejilla en el editor, `data.Open` en scripts, nodos de blueprint, copiar y pegar con una hoja de cálculo | Suite DataTable; escena "Data" en las dos API y en un juego exportado; editar en Play se ve al momento |
+| F, recarga de scripts | Guardar un script con la partida en marcha lo cambia sin parar: conserva las variables públicas cambiadas y las de `KeepVar`. El compilador ya no deja el juego sin DLL mientras trabaja ni pierde lo guardado a mitad. Mirar los archivos pasó a un hilo de trabajo | Suite ScriptReload; un script editado 4 veces en una partida, una con error; en TOLLWORKS, mirar los archivos costaba 16,5 ms cada segundo en el hilo principal y ahora 0,3 |
 
-**Siguen pendientes de esas dos fases:** A7, C10 y C11.
+A7 y C10 están hechos en sus propias ramas (`Build/render-smoke` y `Scripting/say-what-fails`).
 
 ---
 
@@ -264,8 +271,8 @@ Son huecos pequeños. Juntos son los que más tiempo costaron.
 | Elegir la escena inicial del proyecto | Código: no hay control | Medio |
 | Copiar y pegar entidades | Código | Medio |
 | Volver a abrir la línea de tiempo tras cerrarla | Código | Medio |
-| Cambios de un prefab aplicados o descartados por copia | Código: no hay funciones para ello | Medio |
-| Recargar un script sin parar la partida | Código: se carga en el siguiente Play | Medio |
+| Cambios de un prefab aplicados o descartados por copia | Hecho (copias enlazadas, `Asset/PrefabLinks`); sin prefabs anidados ni editor de prefabs | Medio |
+| Recargar un script sin parar la partida | Hecho (ver la tabla de lo hecho) | Medio |
 | Volver a compilar un script cuando cambia una cabecera suya | Ejecutado: hay que tocar el fichero principal | Medio |
 | Un aviso de coste: triángulos, materiales y luces de la escena | Ejecutado: hubo modelos de 100 000 triángulos sin que nada avisara | Medio |
 
@@ -470,7 +477,7 @@ Calcomanías (S-M), casillas de sombra en la malla (S), sombras con transparenci
 
 **Antes de empezar:** que alguien haga un nivel pequeño solo con el editor y apunte cada molestia. Sin eso, esta lista es una suposición.
 
-Lo ya sabido: copiar y pegar entidades, elegir la escena inicial, prefabs con cambios por copia, recompilar cuando cambia una cabecera, recargar scripts sin parar, la línea de tiempo que no vuelve, y que duplicar un material le dé un identificador nuevo.
+Lo ya sabido: copiar y pegar entidades, elegir la escena inicial, prefabs con cambios por copia (hecho), recompilar cuando cambia una cabecera, recargar scripts sin parar, la línea de tiempo que no vuelve, y que duplicar un material le dé un identificador nuevo.
 
 **Se acepta cuando:** esa persona repite el nivel y su lista de molestias graves está vacía.
 

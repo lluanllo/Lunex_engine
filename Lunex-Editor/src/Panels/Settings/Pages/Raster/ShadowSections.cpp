@@ -5,6 +5,7 @@
 #include "UI/LunexUI.h"
 
 #include "Renderer/Shadows/ShadowSystem.h"
+#include "RHI/RHI.h"
 #include "Scene/Lighting/LightSystem.h"
 
 namespace Lunex::RasterSections {
@@ -16,6 +17,8 @@ namespace Lunex::RasterSections {
 			auto& shadowSystem = ShadowSystem::Get();
 			ShadowConfig config = shadowSystem.GetConfig();
 			bool configChanged = false;
+			// Vulkan fits its own bias and filters every shadow as wide as the sun or the light: those options are only shown where they work
+			const bool openGL = RHI::GetCurrentAPI() == RHI::GraphicsAPI::OpenGL;
 			const char* resOptions[] = { "512", "1024", "2048", "4096" };
 			int resValues[] = { 512, 1024, 2048, 4096 };
 			if (Settings::BeginSection("Shadows", true)) {
@@ -64,9 +67,10 @@ namespace Lunex::RasterSections {
 			
 			// Cascade count
 			const char* cascadeOptions[] = { "1", "2", "3", "4", "5", "6" };
+			const int maxCascades = openGL ? 6 : 4;
 			int cascadeIdx = static_cast<int>(config.CSMCascadeCount) - 1;
-			cascadeIdx = glm::clamp(cascadeIdx, 0, 5);
-			if (PropertyDropdown("Cascade Count", cascadeIdx, cascadeOptions, 6, "Number of shadow cascades (1-6). Far cascades are cheap with the update interval below")) {
+			cascadeIdx = glm::clamp(cascadeIdx, 0, maxCascades - 1);
+			if (PropertyDropdown("Cascade Count", cascadeIdx, cascadeOptions, maxCascades, "Number of shadow cascades (1-6, on Vulkan 1-4)")) {
 				config.CSMCascadeCount = static_cast<uint32_t>(cascadeIdx + 1);
 				configChanged = true;
 			}
@@ -82,7 +86,7 @@ namespace Lunex::RasterSections {
 			}
 			
 			// Directional bias
-			if (PropertyFloat("Bias", config.DirectionalBias, 0.0001f, 0.0f, 0.05f, "Depth bias for directional shadows")) {
+			if (openGL && PropertyFloat("Bias", config.DirectionalBias, 0.0001f, 0.0f, 0.05f, "Depth bias for directional shadows")) {
 				configChanged = true;
 			}
 				Settings::EndSection();
@@ -101,7 +105,8 @@ namespace Lunex::RasterSections {
 			for (int i = 0; i < 4; i++) {
 				if (resValues[i] == spotRes) { spotResIdx = i; break; }
 			}
-			if (PropertyDropdown("Spot Resolution", spotResIdx, resOptions, 4, "Shadow map resolution for spot lights")) {
+			if (PropertyDropdown(openGL ? "Spot Resolution" : "Resolution##Local", spotResIdx, resOptions, 4, openGL ? "Shadow map resolution for spot lights"
+				: "Largest shadow map of a spot light or a side of a point light: it is halved until every light in view fits")) {
 				config.SpotResolution = resValues[spotResIdx];
 				configChanged = true;
 			}
@@ -112,23 +117,23 @@ namespace Lunex::RasterSections {
 			for (int i = 0; i < 4; i++) {
 				if (resValues[i] == pointRes) { pointResIdx = i; break; }
 			}
-			if (PropertyDropdown("Point Resolution", pointResIdx, resOptions, 4, "Shadow map resolution per cubemap face")) {
+			if (openGL && PropertyDropdown("Point Resolution", pointResIdx, resOptions, 4, "Shadow map resolution per cubemap face")) {
 				config.PointResolution = resValues[pointResIdx];
 				configChanged = true;
 			}
 			
 			// Spot bias
-			if (PropertyFloat("Spot Bias", config.SpotBias, 0.0001f, 0.0f, 0.1f, "Depth bias for spot light shadows")) {
+			if (openGL && PropertyFloat("Spot Bias", config.SpotBias, 0.0001f, 0.0f, 0.1f, "Depth bias for spot light shadows")) {
 				configChanged = true;
 			}
 			
 			// Point bias
-			if (PropertyFloat("Point Bias", config.PointBias, 0.001f, 0.0f, 0.5f, "Depth bias for point light shadows")) {
+			if (openGL && PropertyFloat("Point Bias", config.PointBias, 0.001f, 0.0f, 0.5f, "Depth bias for point light shadows")) {
                 configChanged = true;
             }
 				Settings::EndSection();
 			}
-			if (Settings::BeginSection("Filtering & Softening")) {
+			if (openGL && Settings::BeginSection("Filtering & Softening")) {
 			
 			// Filter mode (hard shadows for e.g. space games)
 			const char* filterOptions[] = { "Hard", "Soft", "Physical" };
@@ -167,7 +172,7 @@ namespace Lunex::RasterSections {
 			}
 				Settings::EndSection();
 			}
-			if (Settings::BeginSection("Shadow Color Tinting")) {
+			if (openGL && Settings::BeginSection("Shadow Color Tinting")) {
 			
 			if (PropertyCheckbox("Enable Sky Tint", config.EnableSkyColorTint, "Tint shadows with sky/environment color")) {
 				configChanged = true;
@@ -181,7 +186,7 @@ namespace Lunex::RasterSections {
 			}
 				Settings::EndSection();
 			}
-			if (Settings::BeginSection("Shadow Statistics")) {
+			if (openGL && Settings::BeginSection("Shadow Statistics")) {
 			
 			auto stats = shadowSystem.GetStatistics();
 			TextColored(Colors::TextSecondary(), "  Maps Rendered: %d", stats.ShadowMapsRendered);

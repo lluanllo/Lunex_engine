@@ -9,7 +9,7 @@
  *   StartPlan           traced size (fewer rays while something moves), caustics
  *   SkinMeshes          poses written, then their structures refitted or rebuilt
  *   GatherInstances     materials, bottom level structures, emissive meshes, casters, TLAS instances
- *   BuildLights         light power, light tree
+ *   BuildLights         lists of the punctual lights, power of the emissive meshes, light tree
  *   BuildStructures     compaction queries, top level structure, compaction
  *   PlanFrame           still or moving, accumulation, which passes run and how big their buffers are
  *   MakeFrameData       the frame constants (GPUFrame)

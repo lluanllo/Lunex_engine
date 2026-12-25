@@ -24,6 +24,7 @@ Run the editor from `Lunex-Editor/` (see [Build and test](BUILD_AND_TEST.md)). A
 2. **Scene.** A new project opens its start scene, "SampleScene" (point light, main camera, cube). File > New Scene (Ctrl+N), File > Save Scene (Ctrl+S). Save Scene As... is Ctrl+Alt+S. A new scene has a camera and a sun. **Start scene:** Settings > Project, or right-click on a scene in the Content Browser > "Set as start scene". A build profile can override it ("Start scene" in Build Profiles).
 3. **Entities.** Copy, cut and paste (Ctrl+C, X, V with the viewport or the hierarchy focused, or the Edit menu) take the children along, keep world positions and work between scenes of a project. Add with "+ Create" in Scene Hierarchy, right-click on empty hierarchy space, or Shift+A over the viewport (Empty, Group, Mesh, Light, Camera, 3D Text, 2D, Effects, Physics, Audio, UI). Add components with "+  Add" at the top of Properties (it has a search box).
 4. **Hierarchy and prefabs.** The search lists every entity whose name contains the text, with its parent at the right. Selecting an entity elsewhere opens its parents and scrolls to its row. Drag a row onto another to parent it; onto its own parent or onto empty space to unparent. Right-click a row > "Create Prefab" writes a `.luprefab` to the project's "Prefabs" folder. Place it by dropping it on the viewport or on empty hierarchy space. Parenting has limits: [Known limitations](KNOWN_LIMITATIONS.md).
+   A prefab placed this way (and the entity it was made from) stays **linked** to its file: names in the prefab colour, an icon on the root. Its entities show a "Prefab" card at the top of the Properties panel: the file (click shows it in the content browser), "Apply All", "Revert All", "Unlink", and this entity's changes, each with "Apply" and "Revert". A button is one undo step for the scene; the prefab file is not undone. A file changed on disk is taken when the scene is opened or saved. Not shown while playing.
 5. **Finding assets.** The search of the Content Browser looks in the open folder and everything below it; right-click a result > "Go to its folder".
    **Material.** Content Browser, right-click on empty space > Material. Drag the `.lumat` onto the Material section of a mesh entity, or press "+ New" there. "Nodes" (or double-click the file) opens the Node Editor; Ctrl+S with it focused saves. Surface values edited in Properties save when you let go.
 6. **Model.** Drop the file from the system onto the Content Browser (it is copied). Double-click it to import (dialog with "Add to the scene"), or drag it onto the viewport to import and place. See [Asset pipeline](ASSET_PIPELINE.md).
@@ -34,7 +35,7 @@ Run the editor from `Lunex-Editor/` (see [Build and test](BUILD_AND_TEST.md)). A
 11. **Sound.** Drop the audio file into the Content Browser. "+ Create" > Audio > Audio Source, then drop the file or a `.luaudio` (Content Browser > Audio Asset) on its source field. Buses and events: View > Audio (mixer, events, Wwise). Music: Content Browser > Music, then a Music component.
 12. **Navmesh.** Add the Nav Mesh Volume component, press "Bake". Add Nav Agent to who walks. F4 shows the mesh. Bake again after changing geometry.
 13. **Cinematic.** Content Browser > Sequence, or View > Sequencer (cinematics) > "New Sequence". "+ Add" tracks, "Save". Give an entity the Sequence component ("Play On Start", or play it from a script or blueprint).
-14. **Play.** Toolbar over the viewport: Play / Stop (Ctrl+P), Simulate (physics and updates seen from the editor camera), Pause (Ctrl+Shift+P), Step (F10, one frame of 1/60 s while paused). Play runs a copy of the scene: what changes in it is gone at Stop. Escape frees a captured mouse; click the viewport to give it back. Editor shortcuts stay active while the game runs.
+14. **Play.** Toolbar over the viewport: Play / Stop (Ctrl+P), Simulate (physics and updates seen from the editor camera), Pause (Ctrl+Shift+P), Step (F10, one frame of 1/60 s while paused). Play runs a copy of the scene: what changes in it is gone at Stop. Escape frees a captured mouse; click the viewport to give it back. Editor shortcuts stay active while the game runs. Saving a script (or a header it includes) while playing compiles it and replaces it without stopping; what it keeps is in [API reference](API_REFERENCE.md#how-scripts-are-built).
 15. **Multiplayer Play.** Save the scene. Arrow next to Play: "Players" (1 to 4; 1 is offline), "Port", simulated "Lag", "Jitter", "Loss". With more than one, this editor hosts and opens one `Lunex-Runtime.exe` window per other player, each loading the scene from its file. Client logs: "Lunex-Client1.log" and so on. Entities that replicate need the Network Object component.
 16. **Build.** Build > Build Profiles... (Ctrl+Shift+B), pick a profile, "Build (name)". "Save the scene and the project first" is on by default and does nothing while playing. Then "Run game" or "Open folder". See [Build and test](BUILD_AND_TEST.md).
 
@@ -45,8 +46,9 @@ Run the editor from `Lunex-Editor/` (see [Build and test](BUILD_AND_TEST.md)). A
 | Scene Hierarchy, Properties, Content Browser, Viewport, Settings | always shown | Settings pages: Render, Path Tracing, Raster, World (opens World Nodes), Physics, Viewport, Project (start scene) |
 | Console | shown at start; the grave accent key | log and commands (`help`). Search, one button per kind of message with its count (Trace starts hidden), equal lines in a row counted as one, right-click a line to copy it, "Export..." writes what the filters show |
 | Stats | shown at start; F1 or View > Stats | frame statistics |
+| Scene Cost | View > Scene Cost | models, textures and lights of the scene from the most to the least expensive (counted, not measured: `SceneCost::Count`), with advice; a click selects the entities that use one |
 | Timeline | shown at start; View > Timeline | playback bar |
-| Node Editor, Blueprint, Geometry Nodes, Animation Graph, Behavior Tree, Audio, Music | double-click the asset (or create it) | asset editors; `*` in the title means unsaved |
+| Node Editor, Blueprint, Geometry Nodes, Animation Graph, Behavior Tree, Data Table, Audio, Music | double-click the asset (or create it) | asset editors; `*` in the title means unsaved |
 | Sequencer | the asset, or View > Sequencer (cinematics) | cinematics |
 | Animation Editor | a `.luanim`, or View > Animation Editor | keys, curves, NLA strips |
 | UI Editor | View > UI Editor | interface layout, variables, translations |
@@ -58,6 +60,8 @@ Run the editor from `Lunex-Editor/` (see [Build and test](BUILD_AND_TEST.md)). A
 | Input Settings, Outline Preferences, Job System Monitor | Preferences menu (Input Settings also Ctrl+K) | editor options |
 
 View lists every panel: the ones that are always there come to the front, the others open and close. Asset editors open as a tab next to the viewport the first time; `Lunex-Editor/imgui.ini` keeps where they are put.
+
+**Data tables** (`Lunex-Editor/src/Panels/DataTablePanel.cpp`): right click on a header for its name, type, default and place; on the name of a row to duplicate, insert, move or delete it. **Copy All** and **Paste** exchange cells with a spreadsheet: column names in the first line, row names in the first column; what exists is changed and the rest is added. Drop a file on an Asset cell. Closing the tab saves.
 
 ## Shortcuts
 
@@ -79,7 +83,7 @@ Scoped keys work only while their place is active (mouse over the viewport or no
 | Hierarchy focused | Ctrl+G group; Alt+G ungroup |
 | Content Browser focused | Ctrl+C / X / V files; Ctrl+D duplicate; F2 rename; Delete; Alt+Left, Right, Up navigate |
 | Node editors | Shift+A add; G move; X delete (Ctrl+X dissolve); Shift+D duplicate; Ctrl+C / V; F link; Ctrl+G group, Ctrl+Alt+G ungroup, Tab enter, Ctrl+Tab leave; Home frame all |
-| Asset editors | Ctrl+S saves the asset (material, blueprint, geometry nodes, anim graph, behavior tree, audio, sequence). Music saves itself |
+| Asset editors | Ctrl+S saves the asset (material, blueprint, geometry nodes, anim graph, behavior tree, data table, audio, sequence). Music saves itself |
 | Sequencer, Animation Editor | Space play; arrows step; I insert key; X delete; Shift+D duplicate. Full list in `Lunex-Editor/src/Editor/Input/PanelShortcuts.cpp` |
 
 Viewport buttons: the Mode menu (Object, Sculpt, Pose, Weight Paint, Edit Armature), the pivot and orientation buttons, and the top-right bar (snap, camera to view, lock camera, overlays, gizmos, game interface, shading). **Game interface:** while editing, only the screen canvas of the selected element is drawn over the scene; the button shows them all. Reaches of point and spot lights, sounds and reverb zones are drawn for the selected entities only.

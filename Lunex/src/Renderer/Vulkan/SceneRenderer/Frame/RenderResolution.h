@@ -3,7 +3,8 @@
 /**
  * @file RenderResolution.h
  * @brief The resolution a view's scene is drawn at and how it reaches the view's: as is, or
- * upscaled by DLSS (raster views of the editor with DLSS chosen and available).
+ * upscaled (raster views of the editor and the game): by DLSS, or by the engine's own temporal upscaler, that runs
+ * on any card and takes the place of DLSS where it was chosen and cannot run.
  */
 
 #include "Renderer/Vulkan/VulkanSceneRenderer.h"
@@ -13,9 +14,11 @@
 
 namespace Lunex::VulkanScene {
 
+	enum class Upscaler : uint8_t { None, Dlss, Temporal };
+
 	struct RenderResolution {
 		uint32_t Width = 0, Height = 0;   // of the scene
-		bool Dlss = false;
+		Upscaler Method = Upscaler::None;
 		RHI::Vk::Ngx::DlssQuality Quality = RHI::Vk::Ngx::DlssQuality::Quality;
 		int Model = 0;                    // PostProcessConfig::DlssModel
 		uint32_t JitterPhases = 8;        // frames of the sub-pixel pattern (more when upscaling)
