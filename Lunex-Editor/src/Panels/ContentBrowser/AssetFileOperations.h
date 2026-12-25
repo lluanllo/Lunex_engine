@@ -36,8 +36,8 @@ namespace Lunex::AssetFiles {
 	std::filesystem::path Rename(const std::filesystem::path& path, const std::string& newName);
 	std::filesystem::path Duplicate(const std::filesystem::path& path);
 
-	// Copies files from outside the project into the folder (OS drag and drop)
-	void Import(const std::vector<std::string>& files, const std::filesystem::path& folder);
+	// Copies files from outside the project into the folder (OS drag and drop). Returns the copies made
+	std::vector<std::filesystem::path> Import(const std::vector<std::string>& files, const std::filesystem::path& folder);
 	// Moves assets into another folder of the project (drag and drop inside the browser)
 	void MoveInto(const std::filesystem::path& folder, const std::vector<std::filesystem::path>& items);
 	// Copies (or moves) items into the folder, renaming them when the name is taken

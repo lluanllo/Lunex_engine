@@ -9,6 +9,7 @@
  */
 
 #include <Lunex.h>
+#include "Events/FileDropEvent.h"
 #include "Renderer/Benchmark/RenderBenchmark.h"
 #include "Renderer/Benchmark/SoakTest.h"
 #include "Editor/UiTest/UiDriver.h"
@@ -107,6 +108,7 @@ namespace Lunex {
 
 		// ---- Input ----
 		bool OnKeyPressed(KeyPressedEvent& e);
+		bool OnFileDrop(FileDropEvent& e);   // model files dropped on the viewport: imported and placed
 		bool OnKeyReleased(KeyReleasedEvent& e);
 		bool OnMouseButtonPressed(MouseButtonPressedEvent& e);
 		bool OnWindowClose(WindowCloseEvent& e);

@@ -597,7 +597,7 @@ namespace Lunex {
 		std::unordered_set<std::string> seen;
 		for (uint32_t m = 0; m < scene->mNumMaterials; m++) {
 			const aiMaterial* mat = scene->mMaterials[m];
-			for (int t = aiTextureType_NONE + 1; t <= aiTextureType_UNKNOWN; t++) {
+			for (int t = aiTextureType_NONE + 1; t <= AI_TEXTURE_TYPE_MAX; t++) {
 				const aiTextureType type = static_cast<aiTextureType>(t);
 				const bool color = IsColorTexture(type);
 				for (uint32_t i = 0; i < mat->GetTextureCount(type); i++) {

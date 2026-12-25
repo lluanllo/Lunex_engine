@@ -128,13 +128,18 @@ namespace Lunex {
 		// The two halves of Preload, for who does not wait. ReadAhead: what reads the model's data, on any thread (null:
 		// it has its model already). Accept: takes that data for the next GetModel, unless it got its model meanwhile
 		std::function<Ref<ModelData>()> ReadAhead() const;
+		// The same reading for a source that has no asset yet (empty: the file does not exist). Called on the
+		// main thread; the function it gives runs on any thread
+		static std::function<Ref<ModelData>()> Reader(const std::filesystem::path& sourcePath, const MeshImportSettings& settings);
 		void Accept(Ref<ModelData> data);
 		// A model that nobody else has (skeletons made in the engine, painted weights, shape keys)
 		Ref<Model> CreateOwnModel() const;
 
 		// Import
+		// `read`: what Reader gave for this file and these settings, taken (the file is not read again)
 		static Ref<MeshAsset> Import(const std::filesystem::path& sourcePath, 
-									 const MeshImportSettings& settings = MeshImportSettings());
+									 const MeshImportSettings& settings = MeshImportSettings(),
+									 Ref<ModelData> read = nullptr);
 		bool Reimport();
 
 	private:

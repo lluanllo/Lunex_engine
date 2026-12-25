@@ -253,6 +253,7 @@ namespace Lunex {
 		if (c.Name == "log") { Log(arg(0)); return true; }
 		if (c.Name == "quit") { m_Next = m_Commands.size(); return false; }
 		if (c.Name == "scene") { if (OnOpenScene) OnOpenScene(arg(0)); m_Frames = 30; return true; }
+		if (c.Name == "import") { if (OnImport) OnImport({ a.begin(), a.end() }); m_Frames = 2; return true; }
 		if (c.Name == "play") { if (OnPlay) OnPlay(); m_Frames = 10; return true; }
 		if (c.Name == "simulate") { if (OnSimulate) OnSimulate(); m_Frames = 10; return true; }
 		if (c.Name == "stop") { if (OnStop) OnStop(); m_Frames = 10; return true; }

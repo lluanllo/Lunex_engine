@@ -265,7 +265,7 @@ namespace Lunex {
 
 		m_ContentBrowserPanel.SetOnSceneOpenCallback([this](const std::filesystem::path& path) { m_Scenes.RequestOpen(path); });
 		// Model files: the import dialog (the asset is not placed); mesh assets: imported again
-		m_ContentBrowserPanel.SetOnModelImportCallback([this](const std::filesystem::path& path) { m_AssetPlacement.ImportModel(path); });
+		m_ContentBrowserPanel.SetOnModelImportCallback([this](const std::vector<std::filesystem::path>& paths) { m_AssetPlacement.ImportModels(paths, false); });
 		m_ContentBrowserPanel.SetOnMeshReimportCallback([this](const std::filesystem::path& path) { m_AssetPlacement.ReimportMesh(path); });
 		// Animations open on the selected entity
 		m_ContentBrowserPanel.SetOnAnimationOpenCallback([this](const std::filesystem::path& path) {
@@ -324,6 +324,7 @@ namespace Lunex {
 			m_Unsaved.SetRecovers(autosave != nullptr, autosave ? static_cast<float>(std::atof(autosave)) : 120.0f);
 			// (LUNEX_UITEST_LOADING: from the start, to see how it loads)
 			m_UiTest.IsReady = [this] { return std::getenv("LUNEX_UITEST_LOADING") || (Project::GetActive() && !Project::GetActiveAssetDirectory().empty() && !m_Loading.IsActive()); };
+			m_UiTest.OnImport = [this](const std::vector<std::filesystem::path>& files) { m_AssetPlacement.ImportModels(files, true); };
 			m_UiTest.OnOpenScene = [this](const std::filesystem::path& path) { m_Loading.OpenScene(Project::GetActiveAssetDirectory() / path); };
 			m_UiTest.OnPlay = [this] { m_Scenes.Play(); };
 			m_UiTest.OnSimulate = [this] { m_Scenes.Simulate(); };
@@ -630,10 +631,33 @@ namespace Lunex {
 		m_ContentBrowserPanel.OnEvent(e);   // files dropped on the window
 
 		EventDispatcher dispatcher(e);
+		if (!e.m_Handled) dispatcher.Dispatch<FileDropEvent>(LNX_BIND_EVENT_FN(EditorLayer::OnFileDrop));
 		dispatcher.Dispatch<KeyPressedEvent>(LNX_BIND_EVENT_FN(EditorLayer::OnKeyPressed));
 		dispatcher.Dispatch<KeyReleasedEvent>(LNX_BIND_EVENT_FN(EditorLayer::OnKeyReleased));
 		dispatcher.Dispatch<MouseButtonPressedEvent>(LNX_BIND_EVENT_FN(EditorLayer::OnMouseButtonPressed));
 		dispatcher.Dispatch<WindowCloseEvent>(LNX_BIND_EVENT_FN(EditorLayer::OnWindowClose));
+	}
+
+	bool EditorLayer::OnFileDrop(FileDropEvent& e) {
+		if (!m_ViewportPanel.IsVisible()) return false;
+		// The hover state is from the last frame, and no frame sees the mouse while the system drags
+		// over the window: the cursor where the files landed counts too
+		bool overViewport = m_ViewportPanel.IsViewportHovered();
+		if (!overViewport) {
+			const auto [x, y] = Input::GetMousePosition();
+			const ImVec2 window = ImGui::GetMainViewport()->Pos;
+			const glm::vec2 mouse = { window.x + x, window.y + y };
+			const glm::vec2* bounds = m_ViewportPanel.GetViewportBounds();
+			overViewport = mouse.x >= bounds[0].x && mouse.y >= bounds[0].y && mouse.x < bounds[1].x && mouse.y < bounds[1].y;
+		}
+		if (!overViewport) return false;
+
+		std::vector<std::filesystem::path> models;
+		for (const std::string& file : e.GetPaths())
+			if (MeshImporter::IsSupported(file)) models.emplace_back(file);
+		if (models.empty()) return false;
+		m_AssetPlacement.ImportModels(models, true);
+		return true;
 	}
 
 	bool EditorLayer::OnKeyPressed(KeyPressedEvent& e) {

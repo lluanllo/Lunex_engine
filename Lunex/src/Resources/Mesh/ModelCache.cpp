@@ -19,7 +19,7 @@ namespace Lunex::ModelCache {
 	namespace {
 
 		constexpr uint32_t kMagic = 0x444D584C;   // "LXMD"
-		constexpr uint32_t kVersion = 1;          // bump when the format or what the import makes changes
+		constexpr uint32_t kVersion = 2;          // bump when the format or what the import makes changes
 
 		static_assert(sizeof(Vertex) == 84, "Vertex changed: it is stored as it is, bump kVersion");
 

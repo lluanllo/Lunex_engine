@@ -53,6 +53,11 @@ namespace Lunex {
 		// Frame arbitrary geometry (any scale/units): centers the model, gives it a 3/4 view
 		// angle and fits camera distance + near/far planes to its bounding sphere.
 		void FrameBounds(const glm::vec3& boundsMin, const glm::vec3& boundsMax);
+		// The caller's own framing: the camera is on +Z at `distance`, looking at the origin
+		void SetView(const glm::mat4& modelTransform, float distance, float nearClip, float farClip);
+		static constexpr float kFieldOfView = 45.0f;
+		// A material for each one the model's submeshes index; empty: the one RenderPreview is given
+		void SetSubmeshMaterials(std::vector<Ref<MaterialAsset>> materials) { m_SubmeshMaterials = std::move(materials); }
 		// Back to the default material-sphere framing
 		void ResetFraming();
 
@@ -116,6 +121,7 @@ namespace Lunex {
 
 		// Modelo de preview (por defecto esfera)
 		Ref<Model> m_PreviewModel;
+		std::vector<Ref<MaterialAsset>> m_SubmeshMaterials;
 
 		// Escena temporal para preview (contiene luces)
 		Ref<Scene> m_PreviewScene;

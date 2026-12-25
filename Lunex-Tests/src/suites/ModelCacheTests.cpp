@@ -2,7 +2,10 @@
 // changed source file (or the .bin / .mtl it reads) is imported again
 #include "../Suite.h"
 #include "stpch.h"
+#include "Resources/Mesh/ModelFiles.h"
+#include "Resources/Mesh/ModelSummary.h"
 #include "Resources/Mesh/ModelCache.h"
+#include "Resources/Mesh/TextureReference.h"
 
 #include <chrono>
 #include <cstdio>
@@ -312,11 +315,37 @@ namespace Suite_ModelCache {
 		}
 	}
 
+	// ModelFiles::Copy takes the model whole, wherever its images are, and writes over nothing
+	void CopyFiles() {
+		std::error_code ec;
+		fs::remove_all("copy", ec);
+		const fs::path source = fs::absolute("copy/pack/model/quad.obj");
+		Put(source, "mtllib quad.mtl\nv 0 0 0\nv 1 0 0\nv 1 1 0\nusemtl paint\nf 1 2 3\n");
+		Put(source.parent_path() / "quad.mtl", "newmtl paint\nmap_Kd C:\\author\\paint.png\n");
+		Put("copy/pack/textures/paint.png", "image");
+		ModelSummary summary;
+		summary.Images.push_back({ "C:\\author\\paint.png", false, true });
+		Check(!TextureReference::Find(source.parent_path().generic_string(), summary.Images[0].Reference).empty(), "an image in ../textures is found");
+
+		std::string error;
+		const fs::path folder = fs::absolute("copy/project/quad");
+		const fs::path first = ModelFiles::Copy(source, summary, folder, error);
+		Check(first == folder / "quad.obj" && error.empty(), "the model is copied");
+		Check(fs::exists(folder / "quad.mtl") && fs::exists(folder / "paint.png"), "with its materials and images, inside the folder");
+		Check(!TextureReference::Find(folder.generic_string(), summary.Images[0].Reference).empty(), "and the copy finds its images");
+		Check(ModelFiles::Copy(source, summary, folder, error) == first, "the same model again uses the copy");
+		Put(source, "v 0 0 0\nv 2 0 0\nv 2 2 0\nv 0 2 0\nf 1 2 3 4\n");
+		const std::string before = Get(first);
+		Check(ModelFiles::Copy(source, summary, folder, error) == fs::absolute("copy/project/quad_2/quad.obj"), "another one of the same name goes to its own folder");
+		Check(Get(first) == before, "and the first is as it was");
+	}
+
 	int RunSuite() {
 		g_Pass = g_Fail = 0;
 		RoundTrip();
 		Damage();
 		Invalidation();
+		CopyFiles();
 		printf("%d passed, %d failed\n", g_Pass, g_Fail);
 		return g_Fail;
 	}

@@ -893,7 +893,7 @@ project "Lunex-Tests"
         "Lunex/src/Animation/Graph/AnimGraph.cpp", "Lunex/src/Animation/Graph/AnimNodes.cpp", "Lunex/src/Animation/Graph/AnimGraphInstance.cpp",
         "Lunex/src/Graph/NodeGraph.cpp",
         "Lunex/src/Resources/Animation/Animation.cpp",
-        "Lunex/src/Resources/Mesh/ModelCache.cpp",
+        "Lunex/src/Resources/Mesh/ModelCache.cpp", "Lunex/src/Resources/Mesh/ModelFiles.cpp", "Lunex/src/Resources/Mesh/TextureReference.cpp",
         "Lunex/src/Network/NetTransport.cpp",
         "Lunex/src/Scripting/Runtime/GameWindow.cpp", "Lunex/src/Scripting/Runtime/GameOptionsFile.cpp",
         "Lunex/src/Scripting/Bindings/ScriptWarningLog.cpp",

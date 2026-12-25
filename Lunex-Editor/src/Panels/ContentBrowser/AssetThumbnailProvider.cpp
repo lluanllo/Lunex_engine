@@ -61,7 +61,12 @@ namespace Lunex {
 
 	Ref<Texture2D> AssetThumbnailProvider::MeshPicture(const std::filesystem::path& path, const std::filesystem::path& meshFile, const glm::vec4& albedo, float roughness) {
 		if (m_Reading.Mesh) {
-			if (m_Reading.Path != path || !JobSystem::Get().Poll(m_Reading.Pending)) { m_Waiting = true; return nullptr; }
+			if (!JobSystem::Get().Poll(m_Reading.Pending)) { m_Waiting = true; return nullptr; }
+			if (m_Reading.Path != path) {   // of a folder that was left: the next one may start
+				m_Reading = {};
+				m_Waiting = true;
+				return nullptr;
+			}
 			const Reading read = std::exchange(m_Reading, {});
 			read.Mesh->Accept(std::move(*read.Data));
 			Ref<Texture2D> picture = RenderModel(read.Mesh, albedo, roughness);

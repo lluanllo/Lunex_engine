@@ -40,6 +40,7 @@ namespace Lunex {
 	class ContentBrowserPanel {
 	public:
 		using OpenFn = std::function<void(const std::filesystem::path&)>;
+		using ImportFn = std::function<void(const std::vector<std::filesystem::path>&)>;
 
 		ContentBrowserPanel();
 
@@ -61,7 +62,7 @@ namespace Lunex {
 		void SetOnMaterialOpenCallback(const OpenFn& callback) { m_OnMaterialOpen = callback; }
 		void SetOnSceneOpenCallback(const OpenFn& callback) { m_OnSceneOpen = callback; }
 		// Model files (.fbx, .gltf...) and mesh assets go through the import dialog
-		void SetOnModelImportCallback(const OpenFn& callback) { m_OnModelImport = callback; }
+		void SetOnModelImportCallback(const ImportFn& callback) { m_OnModelImport = callback; }
 		void SetOnMeshReimportCallback(const OpenFn& callback) { m_OnMeshReimport = callback; }
 
 		// Thumbnails
@@ -117,7 +118,7 @@ namespace Lunex {
 		OpenFn m_OnMaterialOpen;
 		OpenFn m_OnAnimationOpen;
 		OpenFn m_OnSceneOpen;
-		OpenFn m_OnModelImport;
+		ImportFn m_OnModelImport;
 		OpenFn m_OnMeshReimport;
 
 		char m_SearchBuffer[256] = "";

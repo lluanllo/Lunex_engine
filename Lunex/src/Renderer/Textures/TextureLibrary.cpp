@@ -8,6 +8,7 @@
 #include "Log/Log.h"
 
 #include <algorithm>
+#include <atomic>
 #include <cctype>
 #include <chrono>
 #include <filesystem>
@@ -40,11 +41,6 @@ namespace Lunex::TextureLibrary {
 			return key;
 		}
 
-		std::filesystem::path CacheDirectory() {
-			if (!Project::GetActive()) return {};
-			return Project::GetActiveProjectDirectory() / "Cache" / "Textures";
-		}
-
 		Prepared Prepare(const std::string& path, bool color, const std::filesystem::path& cacheDirectory) {
 			Prepared result;
 			if (!cacheDirectory.empty() && TextureDiskCache::Read(cacheDirectory, path, color, result.Encoded)) {
@@ -70,6 +66,25 @@ namespace Lunex::TextureLibrary {
 			return CreateRef<Texture2D>();
 		}
 
+	}
+
+	std::filesystem::path CacheDirectory() {
+		if (!Project::GetActive()) return {};
+		return Project::GetActiveProjectDirectory() / "Cache" / "Textures";
+	}
+
+	void PrepareFiles(const std::vector<std::string>& paths, const std::vector<uint8_t>& colors, const std::filesystem::path& cache) {
+		if (cache.empty() || paths.empty()) return;
+		std::atomic<size_t> next{ 0 };
+		auto work = [&] {
+			for (size_t i = next++; i < paths.size(); i = next++)
+				if (!paths[i].empty()) Prepare(paths[i], i < colors.size() && colors[i] != 0, cache);
+		};
+		// Half of the machine: the editor goes on meanwhile
+		std::vector<std::thread> helpers(std::min<size_t>(paths.size(), std::max(2u, std::thread::hardware_concurrency() / 2)) - 1);
+		for (std::thread& helper : helpers) helper = std::thread(work);
+		work();
+		for (std::thread& helper : helpers) helper.join();
 	}
 
 	Ref<Texture2D> Load(const std::string& path, bool color) {

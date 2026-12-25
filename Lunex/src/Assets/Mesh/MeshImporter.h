@@ -28,9 +28,10 @@ namespace Lunex {
 		static std::vector<std::string> GetSupportedExtensions();
 
 		// `sourcePath` as the mesh asset `outputPath` (.lumesh). An asset already there is replaced and
-		// keeps its ID, so the scenes that use it get the new import
+		// keeps its ID, so the scenes that use it get the new import. `read`: the file already read
+		// (MeshAsset::Reader with these settings). Main thread only
 		static MeshImportResult Import(const std::filesystem::path& sourcePath, const std::filesystem::path& outputPath,
-			const MeshImportSettings& settings = MeshImportSettings());
+			const MeshImportSettings& settings = MeshImportSettings(), Ref<ModelData> read = nullptr);
 
 		// Next to the model when it is inside the assets folder, in <assets>/Meshes otherwise
 		static std::filesystem::path DefaultOutputPath(const std::filesystem::path& sourcePath, const std::filesystem::path& assetDirectory);

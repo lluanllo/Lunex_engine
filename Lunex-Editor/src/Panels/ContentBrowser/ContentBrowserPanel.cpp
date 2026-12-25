@@ -24,6 +24,7 @@
 
 #include <algorithm>
 #include <cctype>
+#include <iterator>
 #include <sstream>
 #include "UI/Input/Shortcuts.h"
 #include "UI/Input/ShortcutScopes.h"
@@ -384,8 +385,9 @@ namespace Lunex {
 			if (MenuItem("Reimport...") && m_OnMeshReimport) m_OnMeshReimport(path);
 			Separator();
 		}
-		if (single && MeshImporter::IsSupported(path)) {
-			if (MenuItem("Import as Mesh Asset...") && m_OnModelImport) m_OnModelImport(path);
+		const std::vector<std::filesystem::path> models = single ? std::vector<std::filesystem::path>{ path } : m_Selection.Paths();
+		if (std::all_of(models.begin(), models.end(), MeshImporter::IsSupported)) {
+			if (MenuItem("Import as Mesh Asset...") && m_OnModelImport) m_OnModelImport(models);
 			Separator();
 		}
 		if (single && ext == ".lunex") {
@@ -459,7 +461,7 @@ namespace Lunex {
 			else LNX_LOG_WARN("Scene opening not connected - cannot open {0}", path.filename().string());
 		}
 		else if (MeshImporter::IsSupported(path) && m_OnModelImport) {
-			m_OnModelImport(path);
+			m_OnModelImport({ path });
 		}
 		else {
 			AssetFiles::OpenWithSystem(path);   // scripts open in the code editor of the system
@@ -537,8 +539,11 @@ namespace Lunex {
 		dispatcher.Dispatch<FileDropEvent>([this](FileDropEvent& event) {
 			if (!m_IsHovered) return false;
 			const bool intoFolder = !m_HoveredFolder.empty() && std::filesystem::exists(m_HoveredFolder);
-			AssetFiles::Import(event.GetPaths(), intoFolder ? m_HoveredFolder : m_Navigator.Current());
+			const auto copied = AssetFiles::Import(event.GetPaths(), intoFolder ? m_HoveredFolder : m_Navigator.Current());
 			m_Listing.Invalidate();
+			std::vector<std::filesystem::path> models;
+			std::copy_if(copied.begin(), copied.end(), std::back_inserter(models), MeshImporter::IsSupported);
+			if (!models.empty() && m_OnModelImport) m_OnModelImport(models);
 			return true;
 		});
 	}
