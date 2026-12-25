@@ -49,7 +49,7 @@ namespace Lunex::VulkanScene::Passes {
 	void Transparent(PassContext& pc, const std::vector<DrawItem>& transparent, const Packed2D& batches, const glm::mat4& viewProjection);
 	// 3'. Temporal anti-aliasing (`active`: raster view with TAA chosen; else the history is dropped)
 	void TemporalAA(PassContext& pc, const glm::mat4& viewProj, const glm::mat4& prevViewProj, bool active);
-	// 3''. DLSS (when `res` asks for it): the scene's jittered HDR image to the view's resolution,
+	// 3''. Upscaling (when `res` asks for it: DLSS or the engine's own): the scene's jittered HDR image to the view's resolution,
 	// with the depth, entities and velocity rebuilt at that size; from here on the targets are
 	// the view's size (ViewTargets::SwapToOutput). `clipJitter`: the meshes' offset this frame
 	void Upscale(PassContext& pc, const glm::mat4& viewProj, const glm::mat4& prevViewProj, const RenderResolution& res, const glm::vec2& clipJitter);

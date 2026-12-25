@@ -84,6 +84,7 @@ namespace Lunex {
 			PropertySlider("Light Probes", quality.LightProbes, 0.1f, 4.0f, "x %.2f", "Rays and updates per frame of the traced light probes (rasterizer on Vulkan)");
 			PropertySlider("Effect Samples", quality.EffectSamples, 0.25f, 3.0f, "x %.2f", "Screen space reflections and bounced light, motion blur and light shafts");
 			PropertySlider("Traced Resolution", quality.TracedResolution, 0.25f, 1.0f, "x %.2f", "Resolution of the path traced image (with DLSS ray reconstruction, a mode of less resolution when this asks for it)");
+			PropertySlider("Raster Resolution", quality.RasterResolution, 0.25f, 1.0f, "x %.2f", "Resolution of the rasterized image when Anti-Aliasing is DLSS or the Lunex upscaler: a mode of less resolution when this asks for it");
 			bool vsync = Application::Get().GetWindow().IsVSync();
 			if (PropertyCheckbox("VSync", vsync, "Enable vertical synchronization"))
 				Application::Get().GetWindow().SetVSync(vsync);

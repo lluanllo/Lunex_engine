@@ -21,7 +21,7 @@ layout(set = 0, binding = 0) uniform FrameData {
 	vec4 Viewport;     // w, h, 1/w, 1/h
 	vec4 Time;         // x seconds
 	mat4 PrevViewProj; // last frame's camera (motion vectors; this frame's on the first one)
-	vec4 Jitter;       // xy: sub-pixel offset of the meshes this frame, clip space (temporal anti-aliasing)
+	vec4 Jitter;       // xy: sub-pixel offset of the meshes this frame, clip space (temporal anti-aliasing); z: mip bias of the materials (drawn smaller than shown)
 	// World volume (lib/fog_grid.glsl)
 	vec4 VolScatter;   // rgb scattering per unit, w anisotropy
 	vec4 VolAbsorb;    // rgb absorption per unit, w 1 = enabled

@@ -31,7 +31,7 @@ namespace Lunex::MaterialGraph::Codegen {
 				if (tex >= 0) {
 					const std::string s = "u_GraphTex" + std::to_string(tex);
 					if (legacy) {
-						sample = "texture(" + s + ", (" + uv + ").xy)";
+						sample = "LNX_TEXTURE(" + s + ", (" + uv + ").xy)";
 					}
 					else {
 						const int cs = color ? 1 : space == "Linear Rec.709" ? 1 : 2;

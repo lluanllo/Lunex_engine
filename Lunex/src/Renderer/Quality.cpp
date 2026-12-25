@@ -10,10 +10,10 @@ namespace Lunex::Quality {
 	namespace {
 		// In the order of LNX_QUALITY_FIELDS
 		constexpr QualityConfig kPresets[kLevels] = {
-			{ 0.5f, 0.6f, 0.4f, 0.35f, 0.5f, 0.67f },
-			{ 1.0f, 0.8f, 0.65f, 0.6f, 0.75f, 0.85f },
+			{ 0.5f, 0.6f, 0.4f, 0.35f, 0.5f, 0.67f, 0.67f },
+			{ 1.0f, 0.8f, 0.65f, 0.6f, 0.75f, 0.85f, 0.85f },
 			{},
-			{ 2.0f, 1.5f, 1.5f, 2.0f, 1.5f, 1.0f },
+			{ 2.0f, 1.5f, 1.5f, 2.0f, 1.5f, 1.0f, 1.0f },
 		};
 
 		// Power of two nearest to size * factor
@@ -58,9 +58,14 @@ namespace Lunex::Quality {
 		return std::max(static_cast<int>(std::lround(static_cast<float>(count) * std::max(factor, 0.0f))), 1);
 	}
 
-	int DlssMode(int chosen, float factor) {
-		constexpr float kScale[] = { 1.0f, 0.667f, 0.58f, 0.5f, 0.333f };   // traced width of each mode
+	namespace {
+		constexpr float kScale[] = { 1.0f, 0.667f, 0.58f, 0.5f, 0.333f };
 		constexpr int kModes = 5;
+	}
+
+	float UpscaleModeScale(int mode) { return kScale[std::clamp(mode, 0, kModes - 1)]; }
+
+	int UpscaleMode(int chosen, float factor) {
 		int mode = std::clamp(chosen, 0, kModes - 1);
 		const float wanted = kScale[mode] * factor * 0.97f;   // (0.5 x 0.67 is Ultra Performance)
 		while (mode + 1 < kModes && kScale[mode + 1] >= wanted) mode++;

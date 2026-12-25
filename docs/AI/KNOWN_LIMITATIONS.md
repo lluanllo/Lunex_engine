@@ -46,6 +46,7 @@ The ones without a date were found by reading the code.
 - **Sky under OpenGL.** The sky made with World nodes and the volumes are drawn only by Vulkan.
 - **Scale.** One draw call per mesh and shadow cascade: no instancing, no level of detail for the camera (only an automatic one for shadows, `Lunex/src/Renderer/Shadows/ShadowLod.h`), no occlusion culling. The raster fog lives in a grid of the view (8-pixel columns, 64 slices at High): halos and beams thinner than a cell come out softer than in the path tracer. Scenes load in one frame, with nothing drawn meanwhile.
 - **Rendering.** No decals. No render graph, no MSAA under Vulkan. The OpenGL renderer has no TAA, FXAA, DLSS, probes, volumes, depth of field or ambient occlusion pass. The path tracer needs Vulkan and ray tracing hardware. See the feature table in the [Rendering guide](RENDERING_GUIDE.md).
+- **Lunex upscaler** (Vulkan raster). While the camera moves, lines thinner than a drawn pixel break up in the Performance modes, and the edge of fast characters is softer than with DLSS. Shader: `Lunex-Editor/assets/shaders/vulkan/raster/post/upscale_temporal.frag`.
 - **2D physics.** No collision layers, queries or contact events for scripts.
 - **Networking.** No client prediction with input replay, and no relay when both routers use symmetric NAT.
 - **Scripts.** A changed script loads at the next Play, not while the game runs. No generic access to the fields of any component: only what each API covers. There is no C# (the README says there is).

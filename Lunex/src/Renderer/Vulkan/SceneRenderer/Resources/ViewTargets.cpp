@@ -51,9 +51,18 @@ namespace Lunex::VulkanScene {
 		Height = OutputHeight;
 	}
 
-	void ViewTargets::EnsureUpscaleImages() {
+	void ViewTargets::EnsureUpscaleImages(Upscaler method) {
+		if (UpscaledBy != method) { UpscaledBy = method; UpscaleValid = false; }
 		if (!SizeIs(Upscale.HDR, OutputWidth, OutputHeight)) { Upscale.HDR = HDRTarget(OutputWidth, OutputHeight); UpscaleValid = false; }
-		if (!SizeIs(Upscale.Motion, RenderWidth, RenderHeight)) Upscale.Motion = Target(RenderWidth, RenderHeight, RHI::TextureFormat::RG16F);
+		if (method == Upscaler::Dlss) {
+			if (!SizeIs(Upscale.Motion, RenderWidth, RenderHeight)) Upscale.Motion = Target(RenderWidth, RenderHeight, RHI::TextureFormat::RG16F);
+			Upscale.History.reset(); Upscale.Next.reset();
+		}
+		else if (!SizeIs(Upscale.History, OutputWidth, OutputHeight)) {
+			for (auto* t : { &Upscale.History, &Upscale.Next }) *t = Target(OutputWidth, OutputHeight, RHI::TextureFormat::RGBA16F);
+			Upscale.Motion.reset();
+			UpscaleValid = false;
+		}
 		if (!Upscales()) {
 			Upscale.Depth.reset(); Upscale.Entity.reset(); Upscale.Velocity.reset();
 			return;

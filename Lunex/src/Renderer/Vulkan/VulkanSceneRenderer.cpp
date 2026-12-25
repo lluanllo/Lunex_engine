@@ -94,7 +94,7 @@ namespace Lunex {
 		const bool tracedWanted = !pathTrace && WantsTracedLight(view);
 		const bool tracedLight = tracedWanted && tracer.Prepare();
 		stats.ProbesStarting = tracedWanted && !tracedLight && tracer.IsStarting();
-		// The scene at the view's size, or lower for DLSS to upscale
+		// The scene at the view's size, or lower for it to be upscaled
 		const RenderResolution res = ChooseRenderResolution(view, pathTrace);
 		vt.Resize(view.Width, view.Height, res.Width, res.Height);
 		r.Environment.Update(r);
@@ -138,10 +138,11 @@ namespace Lunex {
 		// ---- Upload ----
 		FrameUBO ubo = MakeFrameUBO(view, viewProj, r, data, sunShadow, sun, prevViewProj);
 		ubo.Viewport = glm::vec4(static_cast<float>(res.Width), static_cast<float>(res.Height), 1.0f / res.Width, 1.0f / res.Height);
-		// Temporal anti-aliasing / DLSS: raster views of the editor (path traced ones accumulate on their own)
+		// Temporal anti-aliasing / upscaling: raster views of the editor (path traced ones accumulate on their own)
 		const bool temporalAA = view.PostProcess && PostProcessRenderer::GetConfig().AntiAliasing == 2 && !pathTrace && view.ViewID < kPreviewFirstView;
-		const glm::vec2 jitter = temporalAA || res.Dlss ? TemporalJitter(r.FrameCounter, res.Width, res.Height, res.JitterPhases) : glm::vec2(0.0f);
-		ubo.Jitter = glm::vec4(jitter, 0.0f, 0.0f);
+		const glm::vec2 jitter = temporalAA || res.Method != Upscaler::None ? TemporalJitter(r.FrameCounter, res.Width, res.Height, res.JitterPhases) : glm::vec2(0.0f);
+		// (an image that is upscaled reads its textures as sharp as the size it is shown at)
+		ubo.Jitter = glm::vec4(jitter, std::log2(static_cast<float>(res.Width) / static_cast<float>(view.Width)), 0.0f);
 		LightClusters clusters = BuildLightClusters(LightReaches(data.Lights), view.View, view.Projection);
 		ubo.Clusters = clusters.Grid;
 		ubo.ClusterDepth = clusters.Depth;
