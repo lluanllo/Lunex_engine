@@ -1,5 +1,6 @@
 #include "stpch.h"
 #include "ScriptBindings.h"
+#include "ScriptWarnings.h"
 #include "Scene/Components.h"
 
 // "Lunex.Rigs": RigComponent
@@ -11,6 +12,9 @@ namespace Lunex::ScriptBindings {
 			Entity e = EntityOf(handle);
 			return e && e.HasComponent<RigComponent>() ? &e.GetComponent<RigComponent>() : nullptr;
 		}
+		RigComponent* RigFor(void* handle, const char* function) {
+			return ComponentFor<RigComponent>(handle, function, "has no Rig component");
+		}
 		std::string Text(const char* s) { return s ? std::string(s) : std::string(); }
 	}
 
@@ -19,7 +23,10 @@ namespace Lunex::ScriptBindings {
 		t.Size = sizeof(RigService);
 		t.Has = [](void* e) { return RigOf(e) != nullptr; };
 		t.SetProperty = [](void* e, const char* name, const char* bone, float value) {
-			if (RigComponent* r = RigOf(e); r && name) r->SetProperty(name, value, Text(bone));
+			RigComponent* r = RigFor(e, "rig.SetProperty");
+			if (!r || !name) return;
+			r->SetProperty(name, value, Text(bone));
+			if (bone && *bone && r->Instance && r->Instance->Arm && r->Instance->Arm->Find(bone) < 0) Warn("rig.SetProperty", e, "has no bone", bone);
 		};
 		t.GetProperty = [](void* e, const char* name, const char* bone) {
 			RigComponent* r = RigOf(e);
@@ -35,8 +42,13 @@ namespace Lunex::ScriptBindings {
 			for (int k = 0; k < 16; k++) out16[k] = p[k];
 			return true;
 		};
-		t.SetFrameRate = [](void* e, float fps) { if (RigComponent* r = RigOf(e); r && fps > 0.0f) r->FrameRate = fps; };
-		t.SetEnabled = [](void* e, bool enabled) { if (RigComponent* r = RigOf(e)) r->Enabled = enabled; };
+		t.SetFrameRate = [](void* e, float fps) {
+			RigComponent* r = RigFor(e, "rig.SetFrameRate");
+			if (!r) return;
+			if (fps > 0.0f) r->FrameRate = fps;
+			else Warn("rig.SetFrameRate", e, "was given a frame rate that is not above 0");
+		};
+		t.SetEnabled = [](void* e, bool enabled) { if (RigComponent* r = RigFor(e, "rig.SetEnabled")) r->Enabled = enabled; };
 		RegisterService("Lunex.Rigs", &t);
 	}
 

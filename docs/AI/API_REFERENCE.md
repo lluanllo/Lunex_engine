@@ -24,8 +24,6 @@ Script builds also add `Lunex/src` to the include path, so engine headers compil
 | Scripts of entities made during play start at the **next script update** | Their `Start` has not run yet when the call returns |
 | `input.IsKeyPressed` and `IsKeyDown` are the same "is held" test; `IsKeyReleased` is "not held" | For the frame a key goes down or up use `input.WasKeyPressed` and `input.WasKeyReleased` |
 | A script changed during play is not reloaded | It is picked up at the next Play |
-| Checked for changes: the script, the headers it includes with quotes (from the includer's folder or `Scripts`), `LunexScriptingAPI.h`, `LunexServices.h`, `LunexScriptingAPI.cpp`, `LunexPlugin.h` | Another header found only through an include path does not rebuild it |
-| Entities are opaque `void*` handles | Null or destroyed handles make calls do nothing. To store an entity across scenes or saves use `scene.GetID` / `FindByID` |
 | Wrappers return defaults when a component or service is missing | No error: check `Exists()` |
 
 ## A script
@@ -275,6 +273,15 @@ Blueprints: Set Setting, Set Setting Text, Get Setting, Save Setting, Reset Sett
 | `PLUGIN_API_VERSION` (`LunexPlugin.h`) | 1 | Must match exactly (`Lunex/src/Plugins/PluginManager.cpp`) |
 
 Newer features are services: plain C function tables that start with `uint32_t Size`, registered by name ("Lunex.Scene", "Lunex.Gameplay", "Lunex.Network", ...) with `ScriptBindings::RegisterService`. `Service<T>(name)` returns null if the engine's table is smaller than the script's `T`. Tables only grow at the end. The registered names are in `Lunex/src/Scripting/Bindings/`.
+
+## Calls that did nothing
+
+A function that was asked for a change it cannot make logs a warning that names it as the script writes it, the entity and what is missing: `Script: light.SetColor: entity 'Lamp' has no Light component`. Code: `Lunex/src/Scripting/Bindings/ScriptWarnings.h` (`Warn`, `WarnCall`, `ComponentFor`, `EntityFor`, `ComponentToStop`); a new binding that changes something uses them.
+
+- **What warns:** setters and commands (set, play, move, warp, show, hide, animate, apply...) on a missing component, a null or destroyed entity, an interface element or canvas that does not exist, an unknown setting path or a value it does not take, an unknown animation graph parameter, clip number, shape key, rig bone, collision layer, audio bus or snapshot, sequence binding, behavior tree file or language, a value out of range (clip planes, sizes, frame rate) and a physics body that does not exist yet.
+- **Once** per function, entity name (entities with the same name count as one) and reason, in each play session, and at most 100 in a session; then one line says that the rest are kept quiet.
+- **Silent:** queries (`Has`, `Is...`, `Get...`, `Find...`, raycasts, events); `Stop`-like calls (`Stop`, `StopMontage`, `Pause`, `Skip`, `Finish`, `nav.Stop`) when nothing is playing or the entity is null or destroyed (a live entity without the component does warn); destroying what is already gone (`scene.Destroy`, `DestroyEntity`, `net.Despawn`, deleting a save, `tags.Remove`); answers a game has to expect (a path that cannot be reached, no room to stand up, not being the authority or offline in `net`); a null entity where it means something (`scene.SetParent` to the root, global audio parameters); `perception`; material graph parameter names (any name is kept) and custom rig property names; an empty sound name; `net.SendEvent`.
+- Failures already logged deeper are not logged twice: missing sounds and events, music sections and stingers, prefabs, sequences and behavior trees named by a component, save slots, `LoadScene`, animation graph clips.
 
 ## Blueprints
 

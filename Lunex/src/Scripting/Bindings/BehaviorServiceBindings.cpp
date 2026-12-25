@@ -1,5 +1,6 @@
 #include "stpch.h"
 #include "ScriptBindings.h"
+#include "ScriptWarnings.h"
 
 #include "AI/BehaviorRun.h"
 #include "Project/Project.h"
@@ -16,19 +17,35 @@ namespace Lunex::ScriptBindings {
 			Entity e = EntityOf(entity);
 			return e && e.HasComponent<BehaviorTreeComponent>() ? &e.GetComponent<BehaviorTreeComponent>() : nullptr;
 		}
+		constexpr const char* kNoTreeComponent = "has no Behavior Tree component";
+		BehaviorTreeComponent* ComponentToChange(void* entity, const char* function) {
+			return ComponentFor<BehaviorTreeComponent>(entity, function, kNoTreeComponent);
+		}
+		// The running tree a function is going to change. One that could not be loaded was said by the system
+		AI::BehaviorRun* RunFor(void* entity, const char* function) {
+			AI::BehaviorRun* run = RunOf(entity);
+			if (!run) {
+				const auto* c = ComponentToChange(entity, function);
+				if (c && c->Tree.empty()) Warn(function, entity, "names no behavior tree");
+			}
+			return run;
+		}
 		const AI::Blackboard::Entry* EntryOf(void* entity, const char* key) { AI::BehaviorRun* run = RunOf(entity); return run ? run->Board().Find(Safe(key)) : nullptr; }
 
 		bool SetValue(void* entity, const char* key, int type, const float* xyz, const char* text, void* value) {
-			AI::BehaviorRun* run = RunOf(entity);
+			AI::BehaviorRun* run = RunFor(entity, "behavior.Set...");
 			if (!run || !xyz) return false;
 			AI::Blackboard& board = run->Board();
-			switch (type) {
+			const auto set = [&] { switch (type) {
 				case 0: return board.SetNumber(Safe(key), xyz[0]);
 				case 1: return board.SetVector(Safe(key), { xyz[0], xyz[1], xyz[2] });
 				case 2: { AI::Value v; v.S = Safe(text); return board.Set(Safe(key), "String", v); }
 				case 3: return board.SetEntity(Safe(key), EntityOf(value));
 				default: return false;
-			}
+			} };
+			if (set()) return true;
+			Warn("behavior.Set...", entity, "has a blackboard key of another kind:", Safe(key));
+			return false;
 		}
 	}
 
@@ -49,14 +66,22 @@ namespace Lunex::ScriptBindings {
 			return found ? HandleOf(found) : nullptr;
 		};
 		t.SetValue = SetValue;
-		t.Clear = [](void* e, const char* key) { if (AI::BehaviorRun* run = RunOf(e)) run->Board().Clear(Safe(key)); };
-		t.Finish = [](void* e, bool success, const char* task) { AI::BehaviorRun* run = RunOf(e); return run && run->FinishTask(success, Safe(task)); };
-		t.Restart = [](void* e) { if (AI::BehaviorRun* run = RunOf(e)) run->Restart(); };
-		t.SetEnabled = [](void* e, bool enabled) { if (auto* c = Component(e)) c->Enabled = enabled; };
+		t.Clear = [](void* e, const char* key) { if (AI::BehaviorRun* run = RunFor(e, "behavior.Clear")) run->Board().Clear(Safe(key)); };
+		t.Finish = [](void* e, bool success, const char* task) {
+			AI::BehaviorRun* run = RunOf(e);
+			if (!run) ComponentToStop<BehaviorTreeComponent>(e, "behavior.Finish", kNoTreeComponent);
+			return run && run->FinishTask(success, Safe(task));
+		};
+		t.Restart = [](void* e) { if (AI::BehaviorRun* run = RunFor(e, "behavior.Restart")) run->Restart(); };
+		t.SetEnabled = [](void* e, bool enabled) { if (auto* c = ComponentToChange(e, "behavior.SetEnabled")) c->Enabled = enabled; };
 		t.IsEnabled = [](void* e) { const auto* c = Component(e); return c && c->Enabled; };
 		t.SetTree = [](void* e, const char* path) {
-			auto* c = Component(e);
-			if (!c || !AI::BehaviorTree::GetOrLoad(Project::ResolveAssetPath(Safe(path)))) return false;
+			auto* c = ComponentToChange(e, "behavior.SetTree");
+			if (!c) return false;
+			if (!AI::BehaviorTree::GetOrLoad(Project::ResolveAssetPath(Safe(path)))) {
+				Warn("behavior.SetTree", e, "was given a behavior tree that cannot be loaded:", Safe(path));
+				return false;
+			}
 			c->Tree = path;
 			return true;
 		};

@@ -888,6 +888,7 @@ project "Lunex-Tests"
         "Lunex/src/Resources/Mesh/ModelCache.cpp",
         "Lunex/src/Network/NetTransport.cpp",
         "Lunex/src/Scripting/Runtime/GameWindow.cpp", "Lunex/src/Scripting/Runtime/GameOptionsFile.cpp",
+        "Lunex/src/Scripting/Bindings/ScriptWarningLog.cpp",
         "Lunex/src/Math/Math.cpp",
         "Lunex/src/Scene/EntityClipboardData.cpp", "Lunex/src/Assets/Core/AssetIdentity.cpp", "Lunex/src/Core/UUID.cpp",
         "Lunex/src/Scripting/ScriptDependencies.cpp",

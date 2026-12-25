@@ -1,5 +1,6 @@
 #include "stpch.h"
 #include "ScriptBindings.h"
+#include "ScriptWarnings.h"
 #include "Scene/Components.h"
 
 // "Lunex.Animators": AnimatorComponent and its animation graph
@@ -11,13 +12,34 @@ namespace Lunex::ScriptBindings {
 			Entity e = EntityOf(handle);
 			return e && e.HasComponent<AnimatorComponent>() ? &e.GetComponent<AnimatorComponent>() : nullptr;
 		}
+		constexpr const char* kNoAnimator = "has no Animator component";
+		constexpr const char* kNoGraph = "has an Animator without an animation graph";
+		constexpr const char* kNoParameter = "has no animation graph parameter";
+		constexpr const char* kParameterCall = "animator.SetFloat/SetInt/SetBool/SetTrigger";
+
+		AnimatorComponent* AnimatorFor(void* handle, const char* function) {
+			return ComponentFor<AnimatorComponent>(handle, function, kNoAnimator);
+		}
+		// An Animator that is going to play a montage (which a graph plays)
+		AnimatorComponent* MontageFor(void* handle, const char* function) {
+			AnimatorComponent* a = AnimatorFor(handle, function);
+			if (a && !a->GraphRun.Instance && a->Graph.empty()) Warn(function, handle, kNoGraph);
+			return a;
+		}
 	}
 
 	void BindAnimatorService() {
 		static AnimatorService t{};
 		t.Size = sizeof(AnimatorService);
 		t.Has = [](void* e) { return AnimatorOf(e) != nullptr; };
-		t.SetParameter = [](void* e, const char* name, float value) { if (AnimatorComponent* a = AnimatorOf(e); a && name) a->SetParameter(name, value); };
+		t.SetParameter = [](void* e, const char* name, float value) {
+			AnimatorComponent* a = AnimatorFor(e, kParameterCall);
+			if (!a || !name) return;
+			if (a->GraphRun.Instance && a->GraphRun.Instance->SetFloat(name, value)) return;
+			a->SetParameter(name, value);   // kept for when the graph runs
+			if (a->GraphRun.Instance) Warn(kParameterCall, e, kNoParameter, name);
+			else if (a->Graph.empty()) Warn(kParameterCall, e, kNoGraph);
+		};
 		t.GetParameter = [](void* e, const char* name) { AnimatorComponent* a = AnimatorOf(e); return a && name ? a->GetParameter(name) : 0.0f; };
 		t.GetState = [](void* e, int layer, char* out, int size) {
 			AnimatorComponent* a = AnimatorOf(e);
@@ -36,17 +58,25 @@ namespace Lunex::ScriptBindings {
 			return CopyText(a->GraphRun.Instance->CurrentStateName(std::string(machine)), out, size);
 		};
 		t.SetVector = [](void* e, const char* name, const float* v) {
-			if (AnimatorComponent* a = AnimatorOf(e); a && name && v) a->SetVectorParameter(name, glm::vec3(v[0], v[1], v[2]));
+			AnimatorComponent* a = AnimatorFor(e, "animator.SetVector");
+			if (!a || !name || !v) return;
+			const glm::vec3 value(v[0], v[1], v[2]);
+			if (a->GraphRun.Instance && a->GraphRun.Instance->SetVector(name, value)) return;
+			a->SetVectorParameter(name, value);
+			if (a->GraphRun.Instance) Warn("animator.SetVector", e, kNoParameter, name);
+			else if (a->Graph.empty()) Warn("animator.SetVector", e, kNoGraph);
 		};
 		t.PlayMontage = [](void* e, const char* clip, const char* slot, float rate, float in, float out, float start, bool loop) {
-			AnimatorComponent* a = AnimatorOf(e);
+			AnimatorComponent* a = MontageFor(e, "animator.PlayMontage");
 			if (!a || !clip) return false;
 			Anim::MontageSettings m;
 			if (slot && *slot) m.Slot = slot;
 			m.Rate = rate; m.BlendIn = in; m.BlendOut = out; m.Start = start; m.Loop = loop;
 			return a->PlayMontage(clip, m);
 		};
-		t.StopMontage = [](void* e, const char* slot, float out) { if (AnimatorComponent* a = AnimatorOf(e)) a->StopMontage(slot ? slot : "", out); };
+		t.StopMontage = [](void* e, const char* slot, float out) {
+			if (auto* a = ComponentToStop<AnimatorComponent>(e, "animator.StopMontage", kNoAnimator)) a->StopMontage(slot ? slot : "", out);
+		};
 		t.IsMontagePlaying = [](void* e, const char* slot) { AnimatorComponent* a = AnimatorOf(e); return a && a->IsMontagePlaying(slot ? slot : ""); };
 		t.GetCurve = [](void* e, const char* name) { AnimatorComponent* a = AnimatorOf(e); return a && name && a->GraphRun.Instance ? a->GraphRun.Instance->GetCurve(name) : 0.0f; };
 		t.GetRootMotion = [](void* e, float* v, float* yaw) {
@@ -72,7 +102,7 @@ namespace Lunex::ScriptBindings {
 			return true;
 		};
 		t.PlayMontageSections = [](void* e, const char* clip, const char* sections, const char* start, const char* slot, float rate, float in, float out) {
-			AnimatorComponent* a = AnimatorOf(e);
+			AnimatorComponent* a = MontageFor(e, "animator.PlayMontageSections");
 			if (!a || !clip) return false;
 			Anim::MontageSettings m;
 			if (slot && *slot) m.Slot = slot;
@@ -82,12 +112,19 @@ namespace Lunex::ScriptBindings {
 			return a->PlayMontage(clip, m);
 		};
 		t.JumpToSection = [](void* e, const char* section, const char* slot) {
-			AnimatorComponent* a = AnimatorOf(e);
-			return a && section && a->JumpToSection(section, slot ? slot : "");
+			AnimatorComponent* a = AnimatorFor(e, "animator.JumpToSection");
+			if (!a || !section) return false;
+			if (a->JumpToSection(section, slot ? slot : "")) return true;
+			// With nothing playing in the slot there is nothing to jump in
+			if (a->IsMontagePlaying(slot ? slot : "")) Warn("animator.JumpToSection", e, "is playing no montage with a section", section);
+			return false;
 		};
 		t.SetNextSection = [](void* e, const char* section, const char* next, const char* slot) {
-			AnimatorComponent* a = AnimatorOf(e);
-			return a && section && a->SetNextSection(section, next ? next : "", slot ? slot : "");
+			AnimatorComponent* a = AnimatorFor(e, "animator.SetNextSection");
+			if (!a || !section) return false;
+			if (a->SetNextSection(section, next ? next : "", slot ? slot : "")) return true;
+			if (a->IsMontagePlaying(slot ? slot : "")) Warn("animator.SetNextSection", e, "is playing no montage with those sections, from", section);
+			return false;
 		};
 		t.GetSection = [](void* e, const char* slot, char* out, int size) {
 			AnimatorComponent* a = AnimatorOf(e);
