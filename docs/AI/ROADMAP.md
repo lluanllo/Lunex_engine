@@ -1,0 +1,102 @@
+# Programa de desarrollo: lo que viene
+
+Escrito el 2026-12-25, a partir de lo que pidió quien desarrolla Lunex y de un inventario del código. `docs/AI/ENGINE_REPORT.md` cuenta lo que se aprendió con TOLLWORKS y define las fases A–G; este documento ordena lo que va después. Una fase se cierra cuando cumple su "se acepta cuando", no cuando existe el botón.
+
+Estados: **hecho**, **en curso**, **pendiente**.
+
+## Orden
+
+| Fase | Qué | Depende de | Estado |
+|---|---|---|---|
+| B1–B3 | Instancias (hecho), niveles de detalle, descartar lo tapado | | en curso |
+| H | Luz: el ojo que se adapta, nubes volumétricas y un raster más real | | pendiente |
+| I | Curvas en la escena, rutas de personajes | | pendiente |
+| J | Audio: otra forma de trabajar | I (sonidos a lo largo de una curva) | pendiente |
+| K | Interfaz del editor, launcher y pantallas de carga | D1 | pendiente |
+| L | Partículas nuevas, en la GPU | B1 | pendiente |
+| M | Destrucción y cuerpos blandos | B1 | pendiente |
+| N | Fuego, humo y explosiones en un dominio; fluidos como mallas | I, L | pendiente |
+| O | Shaders propios, también para la iluminación | | pendiente |
+
+La fase K se reparte: en cada fase se rehacen los paneles que toca, y lo general (tema, launcher, carga) va en la suya.
+
+## H. Luz
+
+- **Adaptación del ojo.** Hoy la exposición es un número fijo. Histograma de luminancia por fotograma, exposición con límites, velocidad distinta al ir hacia la luz y hacia la oscuridad, y compensación. En Vulkan raster, en el trazador y en OpenGL. Ajustable por escena y por zonas.
+- **Nubes volumétricas** al nivel de las de Unreal o DCS: una capa con altura y curvatura real, por la que se puede volar y mirar desde abajo, desde dentro y desde arriba.
+  - Forma por tipos (cúmulos, estratos, cumulonimbos, cirros altos) con un mapa de tiempo que se pinta o se genera, y viento que las mueve y las transforma.
+  - Luz con varias dispersiones, borde plateado a contraluz y base oscura; color del sol y del cielo según la hora; relámpagos por dentro.
+  - Sombra de las nubes sobre el terreno, la niebla y los volúmenes; rayos de sol entre ellas; reflejadas en el agua y en el entorno.
+  - Atmósfera física detrás, con la que se funden a lo lejos. El trazador las ve igual.
+  - Dibujadas a menor resolución con acumulación entre fotogramas, sin estelas al girar la cámara ni en los objetos que pasan por delante.
+- Sombras con recorte de alfa en Vulkan, calcomanías, sondas de reflejo, y la misma luz sin cielo en las dos API (lo que era la fase E).
+
+**Se acepta cuando:** al salir de un interior oscuro la imagen deslumbra y se asienta en el tiempo configurado; en una vista quieta la exposición no oscila; cuesta menos de 0,2 ms de GPU a 1080p. Las nubes cuestan menos de 2,5 ms a 1080p en calidad alta en la RTX 4070 Laptop, se atraviesan volando sin saltos ni ruido visible, y aguantan la comparación, puesta de sol incluida, con capturas de Unreal y DCS vistas en las mismas condiciones.
+
+## I. Curvas y rutas
+
+Lo que hay: `Geometry::Curves` solo vive dentro de un grafo de geometría; `BT.Patrol` recorre los hijos de una entidad; los árboles ya tienen interrupciones por prioridad (`Lunex/src/AI/BehaviorTree.h`).
+
+- Componente de curva (Bézier y Catmull-Rom, abierta o cerrada) que se edita en la vista: añadir, mover y partir puntos, tangentes, ajustar al suelo.
+- La leen los scripts, los blueprints, las cinemáticas y los nodos de geometría.
+- Rutas: paradas con espera, animación y evento en puntos de la curva; velocidad por tramos; ida y vuelta, bucle o una vez; varios personajes repartidos por la misma.
+- **La interacción manda sobre la ruta**: al interactuar, el personaje se detiene, atiende, y vuelve al punto más cercano de su ruta. Sin programar nada, con un comportamiento ya hecho que se puede abrir y cambiar.
+
+**Se acepta cuando:** desde una escena vacía, sin escribir código, un personaje recorre una curva, se para a hablar al interactuar y retoma la ruta.
+
+## J. Audio
+
+Lo que hay es completo por debajo: mezclador con efectos, instantáneas, música por capas, parámetros de juego. Lo que no hay: un grafo de sonido, curvas de atenuación dibujadas, ni una forma cómoda de probarlo.
+
+- Grafo de sonido en el editor de nodos común: elegir al azar, en orden, mezclar, retrasar, modular con un parámetro, capas por distancia.
+- Atenuación como curva dibujada, visible en la escena; asset compartido entre sonidos.
+- Escuchar sin entrar en Play, con la posición de la cámara; arrastrar un audio a la escena crea la fuente.
+- Zonas de ambiente y oclusión por materiales. Panel que dice qué suena, por qué bus y qué se ha descartado.
+
+**Se acepta cuando:** un paso con variaciones por superficie, un ambiente por zonas y una música que sube con el combate se montan sin código y se oyen desde el editor.
+
+## K. Interfaz, launcher y carga
+
+Lo que hay: tema con tokens (`Lunex-Editor/src/UI/UICore.h`, `UI/Lunexi/Theme.cpp`), pero 708 colores escritos a mano en 97 archivos. El launcher ya tiene sección de Git y una sola plantilla. No hay ninguna pantalla de carga. El diálogo de importar modelos no tiene vista previa.
+
+- **Un solo lenguaje visual**: el de hoy, más cerca de Unreal en densidad, jerarquía y estados. Los colores a mano pasan a tokens. Se revisan todos los paneles y menús, uno a uno, con capturas de antes y después.
+- **Pantallas de carga** al abrir un proyecto y al cambiar de escena, con lo que está pasando de verdad (shaders, modelos, texturas, scripts) y su progreso. En el editor y en los juegos.
+- **Launcher**: crear, clonar, traer y enviar con Git, ver cambios; plantillas; tipo de proyecto **Plugin**, que se empaqueta en un archivo que otro proyecto importa.
+- **Importar modelos y crear `.lumesh`**: vista previa, escala y ejes, materiales, colisión, niveles de detalle, animaciones y avisos antes de importar.
+
+**Se acepta cuando:** ningún panel usa colores fuera del tema salvo los que lo justifiquen; abrir un proyecto nunca muestra la ventana congelada; un plugin hecho en un proyecto se instala en otro sin copiar carpetas a mano.
+
+## L. Partículas
+
+Lo que hay: un sistema en CPU con módulos fijos (`Lunex/src/Scene/Components/ParticleComponents.h`).
+
+- Simulación en compute para cientos de miles; CPU para lo que el juego necesita leer.
+- Efectos como asset, con varios emisores, hechos en el editor de nodos común y con los mismos nodos que la geometría: nacer de una malla o de una curva, campos, colisión con la profundidad y con el mundo.
+- Dibujo: partículas blandas, hojas de fotogramas con mezcla, estelas, mallas, luces, iluminadas y con sombra.
+
+**Se acepta cuando:** 200 000 partículas con colisión cuestan menos de 2 ms de GPU en la RTX 4070 Laptop, y los efectos de TOLLWORKS se rehacen mejor con ellas.
+
+## M. Destrucción y cuerpos blandos
+
+- Fractura por celdas de Voronoi al importar o con un nodo de geometría, con cara interior y material propios.
+- Trozos unidos por enlaces que se rompen por fuerza y por falta de apoyo; por capas; los trozos lejanos o quietos se retiran. Dibujados como instancias.
+- Cuerpos blandos: volumen y presión, unidos a cuerpos rígidos o a huesos, con el dibujo pegado a una malla de simulación más simple.
+
+**Se acepta cuando:** un muro de 500 trozos se rompe donde recibe el golpe sin pasar de 4 ms de física, y lo que pierde apoyo se cae.
+
+## N. Fuego, explosiones y fluidos
+
+- Dominio en rejilla en la GPU: velocidad, densidad, temperatura y combustible, con obstáculos de la escena. Se dibuja con los volúmenes que ya existen, en raster y en el trazador, y da luz.
+- Explosión como un único asset: dominio, onda, chispas, escombros (M), sonido (J) y empuje.
+- **Fluidos como mallas, no como partículas**: ríos sobre curvas con corriente, superficies de altura con ondas que responden a los cuerpos, flotación, orillas y espuma; chorros y derrames como mallas a lo largo de curvas.
+- Fuentes, obstáculos y campos, también como nodos de geometría.
+
+**Se acepta cuando:** una explosión en una habitación rodea las columnas a 60 FPS, y un río sobre una curva arrastra cajas y se deforma con ellas.
+
+## O. Shaders propios
+
+- Asset de shader escrito en Lunex: superficie, postproceso y **modelo de iluminación**, con sus parámetros en el inspector.
+- Editor con resaltado, errores en su línea y recarga al guardar. Los errores conservan la última versión buena.
+- El mismo archivo en Vulkan y OpenGL; lo que el trazador no pueda seguir se dice, no se imita.
+
+**Se acepta cuando:** un estilo de dibujo animado (luz por escalones, borde y tramado) se hace sin tocar el código del motor y se ve igual en las dos API.

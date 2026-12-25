@@ -16,9 +16,9 @@
 #define LNX_VIEWPOS F.CamPos.xyz
 #define LNX_VIEW F.View
 #define LNX_VIEWPROJ F.ViewProj
-#define LNX_MODEL P.Model
-#define LNX_MODEL_INV inverse(P.Model)
-#define LNX_OBJECT_ID float(P.Entity)
+#define LNX_MODEL Inst[vInstance].Model
+#define LNX_MODEL_INV inverse(Inst[vInstance].Model)
+#define LNX_OBJECT_ID float(Inst[vInstance].Ids.x)
 #define LNX_OBJPOS (LNX_MODEL_INV * vec4(LNX_POS, 1.0)).xyz
 layout(set = 2, binding = 0, std430) readonly buffer GraphParams { vec4 u_GraphParams[]; };
 layout(set = 1, binding = 0) uniform sampler2D u_GraphTex0;

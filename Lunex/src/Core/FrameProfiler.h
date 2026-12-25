@@ -30,6 +30,7 @@ namespace Lunex {
 
 		struct RenderCounters {
 			uint32_t GeometryDrawCalls = 0;
+			uint32_t GeometryInstances = 0;   // objects those calls drew (0: not counted by this backend)
 			uint32_t LightingDrawCalls = 0;
 			uint32_t Meshes = 0;
 			uint32_t CulledMeshes = 0;

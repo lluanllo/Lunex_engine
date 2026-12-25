@@ -20,13 +20,16 @@ layout(location = 5) out vec4 vClip;       // this frame and the last one: motio
 layout(location = 6) out vec4 vPrevClip;
 layout(location = 7) out vec2 vUV1;
 layout(location = 8) out vec4 vColor;
+layout(location = 9) flat out int vInstance;
 void main() {
-	mat4 model = P.Model;
-	mat4 prevModel = P.PrevModel >= 0 ? B[P.PrevModel] : P.Model;
+	vInstance = int(DrawIds[gl_InstanceIndex]);
+	Instance inst = Inst[vInstance];
+	mat4 model = inst.Model;
+	mat4 prevModel = inst.Ids.z >= 0 ? B[inst.Ids.z] : inst.Model;
 #ifdef SKINNED
-	mat4 skin = SkinMatrix(P.BoneOffset);
+	mat4 skin = SkinMatrix(inst.Ids.y);
 	if (SkinWeightTotal() > 0.0) {
-		mat4 prevSkin = P.PrevBones >= 0 ? SkinMatrix(P.PrevBones) : skin;   // last frame's pose: the motion of the animation itself
+		mat4 prevSkin = inst.Ids.w >= 0 ? SkinMatrix(inst.Ids.w) : skin;   // last frame's pose: the motion of the animation itself
 		model = model * skin;
 		prevModel = prevModel * prevSkin;
 	}

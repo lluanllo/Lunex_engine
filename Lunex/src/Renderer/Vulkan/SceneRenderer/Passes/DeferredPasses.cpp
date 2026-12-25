@@ -33,7 +33,7 @@ namespace Lunex::VulkanScene::Passes {
 		}
 	}
 
-	void GBuffer(PassContext& pc, const SceneFrameData& data, bool pathTrace) {
+	void GBuffer(PassContext& pc, const SceneFrameData& data, const DrawLists& lists, bool pathTrace) {
 		const VkCommandBuffer cmd = pc.Cmd;
 		ViewTargets& vt = pc.Targets;
 		VulkanTexture2D* targets[7] = { vt.Emission.get(), vt.Entity.get(), vt.NormalRough.get(), vt.Surface.get(), vt.Albedo.get(), vt.Lobes.get(), vt.Velocity.get() };
@@ -49,7 +49,7 @@ namespace Lunex::VulkanScene::Passes {
 
 		BeginPass(cmd, pc.Width(), pc.Height(), colors, 7, &depth);
 		BindFrameSet(pc, pc.Pipelines().Layout);
-		if (!pathTrace) DrawMaterialMeshes(pc, data.Draws);
+		if (!pathTrace) DrawMaterialMeshes(pc, data.Draws, lists.Opaque);
 		pc.Stats.Meshes = static_cast<uint32_t>(data.Draws.size() + data.Transparent.size());
 		vkCmdEndRendering(cmd);
 	}

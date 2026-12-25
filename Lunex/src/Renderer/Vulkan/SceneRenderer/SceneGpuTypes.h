@@ -101,6 +101,11 @@ namespace Lunex::VulkanScene {
 		glm::vec4 Extra;       // x = subsurface amount
 	};
 
+	// One object of a frame's draws (raster/lib/common.glsl). Ids: entity, bone offset, then PrevModel and
+	// PrevBones as in PushData. The mesh passes find theirs through the draw list: gl_InstanceIndex -> index here
+	struct GPUInstance { glm::mat4 Model; glm::ivec4 Ids; };
+	static_assert(sizeof(GPUInstance) == 80, "std430 layout of raster/lib/common.glsl");
+
 	// PrevModel: last frame's model matrix in the bones buffer (-1 = did not move)
 	// PrevBones: last frame's skinning matrices in the bones buffer (-1 = same as this frame)
 	struct PushData { glm::mat4 Model; int Material = 0; int Entity = -1; int BoneOffset = 0; int Skinned = 0; int PrevModel = -1; int PrevBones = -1; int Pad[2] = {}; };

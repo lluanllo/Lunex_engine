@@ -46,7 +46,7 @@ Scene update (`SceneRenderSystem::RenderScene` or `RenderSceneRuntime`), then th
 
 `VulkanSceneRenderer::Render` (`Lunex/src/Renderer/Vulkan/VulkanSceneRenderer.cpp`). Passes are in `SceneRenderer/Passes`, declared in `ScenePasses.h`.
 
-Gather (`GatherLights`, `DrawGatherer::GatherMeshes` / `GatherMeshParticles`, `GatherVolumes`, `Sort`), upload (`UploadFrame`), bake local volumes, then:
+Gather (`GatherLights`, `DrawGatherer::GatherMeshes` / `GatherMeshParticles`, `GatherVolumes`, `Sort`), sun fit and local shadow plan, draw lists (`BuildDrawLists`), upload (`UploadFrame`), bake local volumes, then:
 
 | # | Call | File |
 |---|---|---|
@@ -62,6 +62,8 @@ Gather (`GatherLights`, `DrawGatherer::GatherMeshes` / `GatherMeshParticles`, `G
 | 10 | `SelectionMask`, `Composite` (tone map, FXAA, wireframe, weight paint, grid, overlay 2D, outline) | `CompositePass.cpp` |
 
 After `Upscale`, the view targets are at output size (`ViewTargets::SwapToOutput`).
+
+**Instancing.** `BuildDrawLists` (`Passes/DrawBatches.cpp`) makes one `GPUInstance` (model, entity, bone offset, last frame's model and pose) per draw (set 0 binding 20) and draw lists of indices into them (binding 21). `mesh.vert` and `shadow/depth.vert` read `Inst[DrawIds[gl_InstanceIndex]]` and pass `vInstance` to the fragment stage; a material reads its object through it (`LNX_MODEL`, `LNX_OBJECT_ID`), not through the push constants. Opaque draws with the same pipeline, skinning, texture set, material, graph params and mesh (`GPUMesh::Key`) are one call, as are the casters of a cascade or tile with the same skinning, mesh and LOD; transparent draws stay one call each, back to front. `DrawGatherer` shares materials and graph params by content, or nothing would batch: the graphs' clock is read once per view (`m_Time`) for the same reason. An asset without instance overrides is bound once per frame. Last frame's matrices come from `TransformHistory` (`Renderer/TransformHistory.h`), shared with the path tracer's instances. The lists of `SceneFrameData` and `DrawLists` keep their memory between frames (`SceneResources::Gathered`, `Lists`). The editor overlays (selection mask, wireframe, weights) still draw one object at a time from the push constants.
 
 **Upscaling.** `ChooseRenderResolution` (`Frame/RenderResolution.cpp`) decides the size the scene is drawn at and who rebuilds the view's: `Upscaler::Dlss`, or `Upscaler::Temporal` (`post/upscale_temporal.frag`), which needs nothing of the card and also stands in for DLSS where it cannot run. `DlssQuality` is the mode of both. The temporal one adds up, along the motion, what each jittered frame saw of a pixel; its history (`ViewTargets::Upscale.History`) holds colors in 0..1 and, in alpha, how many samples they are worth and for how many frames the pixel has been still: only a pixel still for a while keeps colors that this frame does not show (bars thinner than a drawn pixel), so what a character uncovers leaves no trail. Transparent surfaces write no motion: they take that of what is behind them.
 
@@ -147,7 +149,7 @@ The light of a lamp on its way to a surface or to a point of the air is not dimm
 | Wireframe, selection outline, grid | Done (editor) | Done | Done (post passes) |
 | Sprites, circles, world text, billboard particles | Done | Done | Done (raster overlay) |
 | Mesh particles | Done | Done | Done |
-| GPU instancing | none (one draw per mesh) | none | meshes share a BLAS |
+| GPU instancing | none (one draw per mesh) | equal mesh + material in one draw (cameras and shadows) | meshes share a BLAS |
 | Decals, MSAA under Vulkan, render graph | none | none | none |
 
 **2D scene geometry under Vulkan** (sprites, circles, `TextComponent`, billboard particles) is submitted by `SceneRenderSystem::RenderPostLightingRuntime`, which the host must call before `VulkanSceneRenderer::Render`: the editor does it in `ViewportRenderPasses.cpp`, the game in `RuntimeLayer::RenderVulkan`.

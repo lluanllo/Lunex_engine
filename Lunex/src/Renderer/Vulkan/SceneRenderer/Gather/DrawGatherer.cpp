@@ -32,7 +32,7 @@ namespace Lunex::VulkanScene {
 
 	DrawGatherer::DrawGatherer(SceneResources& resources, const VulkanRenderView& view, GatherTargets targets, SceneFrameData& data,
 		VulkanSceneRenderer::Statistics& stats)
-		: m_Resources(resources), m_View(view), m_Targets(targets), m_Data(data), m_Stats(stats) {
+		: m_Resources(resources), m_View(view), m_Targets(targets), m_Data(data), m_Stats(stats), m_Time(MaterialGraph::GraphTime()) {
 		m_Data.Materials.push_back({ glm::vec4(0.8f, 0.8f, 0.8f, 1.0f), glm::vec4(0, 0, 0, 1), glm::vec4(0.0f, 0.5f, 1.0f, 0.5f), {}, {}, glm::vec4(1, 1, 0, 0), glm::vec4(0, 0, 0, 1), glm::vec4(0.0f) });
 		m_DefaultSet = m_Resources.MaterialSets.Get(nullptr, 0, true);
 	}
@@ -42,6 +42,14 @@ namespace Lunex::VulkanScene {
 	}
 
 	GraphBinding DrawGatherer::BindGraph(const Ref<MaterialAsset>& asset, const MaterialInstance* instance, bool skinned) {
+		if (!asset || (instance && !instance->GetGraphParameters().empty())) return MakeGraphBinding(asset, instance, skinned);
+		auto& made = m_GraphBindings[skinned ? 1 : 0];
+		auto it = made.find(asset.get());
+		if (it == made.end()) it = made.emplace(asset.get(), MakeGraphBinding(asset, nullptr, skinned)).first;
+		return it->second;
+	}
+
+	GraphBinding DrawGatherer::MakeGraphBinding(const Ref<MaterialAsset>& asset, const MaterialInstance* instance, bool skinned) {
 		GraphBinding gb;
 		MaterialGraph::GraphRuntime* runtime = asset ? asset->GetGraphRuntime() : nullptr;
 		if (!runtime || !runtime->GetCompiled().IsValid() || !asset->GetNodeGraph()) return gb;
@@ -62,15 +70,25 @@ namespace Lunex::VulkanScene {
 			if (!exact) gb.Emission = MaterialEmission::Get(asset, overrides);
 		}
 		runtime->GatherData(*asset->GetNodeGraph(), overrides, m_ParamScratch, m_TexScratch);
-		std::vector<uint8_t>& params = m_Data.GraphParams;
-		const VkDeviceSize align = m_Resources.StorageAlign;
-		const size_t aligned = (params.size() + align - 1) / align * align;
-		params.resize(aligned + m_ParamScratch.size() * sizeof(glm::vec4));
-		std::memcpy(params.data() + aligned, m_ParamScratch.data(), m_ParamScratch.size() * sizeof(glm::vec4));
-		gb.ParamsOffset = static_cast<uint32_t>(aligned);
-		gb.ParamsSize = static_cast<uint32_t>(m_ParamScratch.size() * sizeof(glm::vec4));
+		m_ParamScratch[0].x = m_Time;
 		VulkanTexture2D* tex[MaterialGraph::kMaxGraphTextures] = {};
 		for (size_t i = 0; i < m_TexScratch.size() && i < MaterialGraph::kMaxGraphTextures; i++) tex[i] = ToVulkan(m_TexScratch[i]);
+		// The same values, pipeline and images as an earlier draw: its params again
+		const size_t paramBytes = m_ParamScratch.size() * sizeof(glm::vec4);
+		m_Key.assign(reinterpret_cast<const char*>(m_ParamScratch.data()), paramBytes);
+		m_Key.append(reinterpret_cast<const char*>(&gb.Pipeline), sizeof(gb.Pipeline));
+		m_Key.append(reinterpret_cast<const char*>(tex), sizeof(tex));
+		const auto [entry, added] = m_GraphOffsets.try_emplace(m_Key, 0u);
+		if (added) {
+			std::vector<uint8_t>& params = m_Data.GraphParams;
+			const VkDeviceSize align = m_Resources.StorageAlign;
+			const size_t aligned = (params.size() + align - 1) / align * align;
+			params.resize(aligned + paramBytes);
+			std::memcpy(params.data() + aligned, m_ParamScratch.data(), paramBytes);
+			entry->second = static_cast<uint32_t>(aligned);
+		}
+		gb.ParamsOffset = entry->second;
+		gb.ParamsSize = static_cast<uint32_t>(paramBytes);
 		if (m_Targets.Traced)
 			for (int i = 0; i < MaterialGraph::kMaxGraphTextures; i++) gb.Tex[i] = tex[i];
 		if (m_Targets.Raster) gb.Textures = m_Resources.MaterialSets.Get(tex, MaterialGraph::kMaxGraphTextures, false);
@@ -80,10 +98,27 @@ namespace Lunex::VulkanScene {
 	int DrawGatherer::AddClassicMaterial(const MaterialAsset::MaterialUniformData& u, const Ref<MaterialAsset>& asset, VkDescriptorSet& set) {
 		GPUMaterial gm{};
 		set = PackClassicMaterial(gm, u, asset, m_Resources.MaterialSets, m_ClassicScratch);
-		const int index = static_cast<int>(m_Data.Materials.size());
-		if (m_Targets.Traced) m_ClassicTextures[index].assign(m_ClassicScratch, m_ClassicScratch + 7);
-		m_Data.Materials.push_back(gm);
-		return index;
+		// (every field of GPUMaterial is written and it has no padding: its bytes are its content)
+		m_Key.assign(reinterpret_cast<const char*>(&gm), sizeof(gm));
+		m_Key.append(reinterpret_cast<const char*>(&set), sizeof(set));
+		const auto [entry, added] = m_ClassicIndex.try_emplace(m_Key, static_cast<int>(m_Data.Materials.size()));
+		if (added) {
+			if (m_Targets.Traced) m_ClassicTextures[entry->second].assign(m_ClassicScratch, m_ClassicScratch + 7);
+			m_Data.Materials.push_back(gm);
+		}
+		return entry->second;
+	}
+
+	DrawGatherer::ClassicBinding DrawGatherer::BindClassic(const MaterialInstance& instance) {
+		const Ref<MaterialAsset> asset = instance.GetBaseAsset();
+		const bool shared = asset && !instance.HasLocalOverrides();
+		if (shared) if (const auto it = m_ClassicBindings.find(asset.get()); it != m_ClassicBindings.end()) return it->second;
+		ClassicBinding made;
+		const MaterialAsset::MaterialUniformData u = instance.GetUniformData();
+		made.Material = AddClassicMaterial(u, asset, made.Textures);
+		if (!asset || !asset->UsesNodeGraph()) made.Emission = ClassicEmission(asset, u);
+		if (shared) m_ClassicBindings.emplace(asset.get(), made);
+		return made;
 	}
 
 	std::shared_ptr<const EmissionMap> DrawGatherer::ClassicEmission(const Ref<MaterialAsset>& asset, const MaterialAsset::MaterialUniformData& u) const {
@@ -141,9 +176,10 @@ namespace Lunex::VulkanScene {
 		std::shared_ptr<const EmissionMap> entityEmission;   // classic material that glows by an image
 		if (matComp && matComp->Instance && !perSubmesh) {
 			entityAsset = matComp->Instance->GetBaseAsset();
-			const MaterialAsset::MaterialUniformData u = matComp->Instance->GetUniformData();
-			entityMaterial = AddClassicMaterial(u, entityAsset, entitySet);
-			if (!entityAsset || !entityAsset->UsesNodeGraph()) entityEmission = ClassicEmission(entityAsset, u);
+			const ClassicBinding classic = BindClassic(*matComp->Instance);
+			entityMaterial = classic.Material;
+			entitySet = classic.Textures;
+			entityEmission = classic.Emission;
 		}
 		GraphBinding entityGraph[2];   // static / skinned
 		const bool entityCasts = CastsOpaqueShadow(entityAsset);
@@ -232,7 +268,7 @@ namespace Lunex::VulkanScene {
 				d.TrackMotion = false;
 				d.BoundsCenter = (mn + mx) * 0.5f;
 				d.BoundsRadius = glm::length(mx - mn) * 0.5f;
-				if (m_Targets.Traced) AddTraced(*mesh, *g, d, 0x10000u + static_cast<uint32_t>(&mesh - model->GetMeshes().data()), 0, gb, material);
+				if (m_Targets.Traced) AddTraced(*mesh, *g, d, kParticleSubKey + static_cast<uint32_t>(&mesh - model->GetMeshes().data()), 0, gb, material);
 				if (WantsCasters() && CastsOpaqueShadow(asset)) m_Data.Casters.push_back(d);
 				if (!frustum.IntersectsAABB(mn, mx)) { m_Stats.Culled++; continue; }
 				if (!m_Targets.Raster) { m_Data.Draws.push_back(d); continue; }   // path traced: for the overlays

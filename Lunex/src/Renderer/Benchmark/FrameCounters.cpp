@@ -15,6 +15,7 @@ namespace Lunex {
 		if (RHI::GetCurrentAPI() == RHI::GraphicsAPI::Vulkan) {
 			const auto& vk = VulkanSceneRenderer::Get().GetStats();
 			counters.GeometryDrawCalls = vk.DrawCalls + vk.ShadowDrawCalls;
+			counters.GeometryInstances = vk.Instances + vk.ShadowInstances;
 			counters.Meshes = vk.Meshes;
 			counters.CulledMeshes = vk.Culled;
 			counters.Triangles = vk.Triangles;

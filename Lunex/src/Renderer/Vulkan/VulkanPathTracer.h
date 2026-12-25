@@ -41,6 +41,9 @@ namespace Lunex {
 	namespace MaterialGraph { struct CompiledGraph; }
 
 	// One mesh of the scene
+	// SubKey of mesh particles: from here on. Their entity repeats, unlike the submeshes of a mesh
+	constexpr uint32_t kParticleSubKey = 0x10000u;
+
 	struct PathTraceItem {
 		const Mesh* Source = nullptr;
 		uint64_t MeshKey = 0;                 // unique per GPU mesh

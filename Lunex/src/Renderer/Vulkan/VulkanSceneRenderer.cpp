@@ -5,6 +5,7 @@
 #include "Assets/Materials/MaterialGraphCompiler.h"
 
 #include "Renderer/Vulkan/SceneRenderer/Resources/SceneResources.h"
+#include "Core/FrameProfiler.h"
 #include "Renderer/Vulkan/SceneRenderer/Gather/LightGatherer.h"
 #include "Renderer/Vulkan/SceneRenderer/Gather/DrawGatherer.h"
 #include "Renderer/Vulkan/SceneRenderer/Gather/VolumeGatherer.h"
@@ -147,7 +148,9 @@ namespace Lunex {
 		vkResetDescriptorPool(ctx.GetDevice(), fr.Pool, 0);
 
 		// ---- Gather ----
-		SceneFrameData data;
+		FrameProfiler::Begin("Gather objects");
+		SceneFrameData& data = r.Gathered;
+		data.Clear();
 		const PostProcessConfig& pp = PostProcessRenderer::GetConfig();
 		GatherLights(scene, view, pathTrace || tracedLight, { pp.EmissiveLightIntensity, pp.EmissiveShadows }, data);
 		stats.Lights = static_cast<uint32_t>(data.Lights.size());
@@ -162,9 +165,11 @@ namespace Lunex {
 		const glm::mat4 prevViewProj = vt.Motion.BeginFrame(viewProj, view.ViewID < kPreviewFirstView);
 		vt.Motion.AssignPreviousModels(data.Draws, data.Bones);   // before sorting: matched by order
 		draws.Sort();
+		FrameProfiler::End();
 		stats.TransparentDraws = static_cast<uint32_t>(data.Transparent.size());
 
 		// ---- Shadows ----
+		FrameProfiler::Begin("Shadow plan, draw lists, upload");
 		const bool shadowsOn = view.Shadows && ShadowSystem::Get().IsEnabled();
 		const ShadowConfig shadows = Quality::Shadows(ShadowSystem::Get().GetConfig());
 		const bool sunShadow = data.SunIndex >= 0 && shadowsOn && !data.Casters.empty();
@@ -202,17 +207,22 @@ namespace Lunex {
 			}
 		}
 		VulkanTexture2D* sceneColor = data.Transparent.empty() ? nullptr : vt.GetSceneColor().get();
-		UploadFrame(r, fr, ubo, data, localShadows, clusters, batches2D.Vertices, sceneColor);
+		// Which objects each pass draws together, decided before anything is uploaded
+		DrawLists& lists = r.Lists;
+		BuildDrawLists(lists, data, sunShadow ? &sun : nullptr, localShadows, localWork);
+		UploadFrame(r, fr, ubo, data, localShadows, clusters, batches2D.Vertices, lists, sceneColor);
+		FrameProfiler::End();
 
 		// ---- Record ----
+		FrameProfiler::Begin("Record passes");
 		VkCommandBuffer cmd = ctx.GetCommandBuffer();
 		timer.Begin(cmd);
 		// The media of the local volumes, read by the volume pass and the path tracer
 		r.Volumes.Bake(cmd, fr.Pool, fr.Volumes.Buf.Handle, static_cast<uint32_t>(data.Volumes.size()));
 		PassContext pc{ cmd, r, vt, fr, view, stats };
-		Passes::SunShadow(pc, data.Casters, sun, sunShadow);
+		Passes::SunShadow(pc, data.Casters, lists, sun, sunShadow);
 		timer.Mark(cmd, RasterPass::SunShadow);
-		Passes::LocalShadows(pc, data.Casters, localShadows, localWork);
+		Passes::LocalShadows(pc, data.Casters, lists, localShadows, localWork);
 		timer.Mark(cmd, RasterPass::LocalShadows);
 		// Traced light (probes, caustic photons), read by the lighting below
 		if (tracedLight) r.Traced.Update(cmd, tracer, MakeTraceInput(view, data, stats.Lights, fr, ubo, r.Environment));
@@ -227,7 +237,7 @@ namespace Lunex {
 		}
 		vt.PathTraced = tracedView;
 		if (tracedView) Passes::PresentTraced(pc, traced);
-		else Passes::GBuffer(pc, data, pathTrace);
+		else Passes::GBuffer(pc, data, lists, pathTrace);
 		timer.Mark(cmd, RasterPass::Scene);
 		const bool probesLit = ubo.ProbeGrid.w > 0.0f;
 		if (!tracedView) Passes::AmbientOcclusion(pc, probesLit);
@@ -239,7 +249,7 @@ namespace Lunex {
 		timer.Mark(cmd, RasterPass::ScreenSpace);
 		Passes::Volume(pc, prevViewProj, pathTrace, !data.Volumes.empty());
 		timer.Mark(cmd, RasterPass::Volume);
-		Passes::Transparent(pc, data.Transparent, batches2D, viewProj);
+		Passes::Transparent(pc, data.Transparent, lists, batches2D, viewProj);
 		timer.Mark(cmd, RasterPass::Transparent);
 		Passes::TemporalAA(pc, viewProj, prevViewProj, temporalAA);
 		Passes::Upscale(pc, viewProj, prevViewProj, res, jitter);
@@ -270,6 +280,7 @@ namespace Lunex {
 		vt.Depth->Transition(cmd, VK_IMAGE_LAYOUT_DEPTH_STENCIL_READ_ONLY_OPTIMAL);
 		timer.Mark(cmd, RasterPass::Composite);
 		timer.End();
+		FrameProfiler::End();
 		if (view.Draw2D) m_2DBatches.clear();
 
 		// Free geometry nobody drew for a while

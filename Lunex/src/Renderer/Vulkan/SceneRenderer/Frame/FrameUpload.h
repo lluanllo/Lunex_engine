@@ -6,6 +6,7 @@
  * 2 (graph parameters). The lists are padded first so every binding has something valid.
  */
 
+#include "Renderer/Vulkan/SceneRenderer/Passes/DrawBatches.h"
 #include "Renderer/Vulkan/SceneRenderer/Gather/SceneFrameData.h"
 #include "Renderer/Vulkan/SceneRenderer/Shadows/ShadowLayout.h"
 #include "Renderer/Lighting/LightClusters.h"
@@ -26,6 +27,6 @@ namespace Lunex::VulkanScene {
 
 	// `sceneColor`: the refraction source (null: black)
 	void UploadFrame(SceneResources& resources, FrameResources& frame, const FrameUBO& ubo, SceneFrameData& data,
-		LocalShadowLayout& localShadows, LightClusters& clusters, std::vector<uint8_t>& vertices2D, VulkanTexture2D* sceneColor);
+		LocalShadowLayout& localShadows, LightClusters& clusters, std::vector<uint8_t>& vertices2D, DrawLists& lists, VulkanTexture2D* sceneColor);
 
 }

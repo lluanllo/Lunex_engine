@@ -27,7 +27,7 @@ namespace Lunex::VulkanScene::Passes {
 		vkCmdEndRendering(cmd);
 	}
 
-	void Transparent(PassContext& pc, const std::vector<DrawItem>& transparent, const Packed2D& batches, const glm::mat4& viewProjection) {
+	void Transparent(PassContext& pc, const std::vector<DrawItem>& transparent, const DrawLists& lists, const Packed2D& batches, const glm::mat4& viewProjection) {
 		const bool refraction = !transparent.empty();
 		if (!refraction && !batches.HasScene) return;
 		const VkCommandBuffer cmd = pc.Cmd;
@@ -44,7 +44,7 @@ namespace Lunex::VulkanScene::Passes {
 		const VkRenderingAttachmentInfo depth = Attachment(vt.Depth.get(), VK_IMAGE_LAYOUT_DEPTH_ATTACHMENT_OPTIMAL, false);
 		BeginPass(cmd, pc.Width(), pc.Height(), colors, 2, &depth);
 		BindFrameSet(pc, pc.Pipelines().Layout);
-		DrawMaterialMeshes(pc, transparent);
+		DrawMaterialMeshes(pc, transparent, lists.Transparent);
 		if (batches.HasScene) Draw2D(cmd, pc.Resources, pc.Frame, batches, false, &viewProjection, pc.Stats);
 		vkCmdEndRendering(cmd);
 	}

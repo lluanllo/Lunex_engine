@@ -1,0 +1,42 @@
+#pragma once
+
+/**
+ * @file DrawBatches.h
+ * @brief Instancing: which objects of a view each pass draws with one call. Built on the CPU from the
+ * gathered draws before the frame is uploaded: the instances, the draw lists that index them and
+ * the batches the passes record.
+ */
+
+#include "Renderer/Vulkan/SceneRenderer/Gather/SceneFrameData.h"
+#include "Renderer/Vulkan/SceneRenderer/Shadows/ShadowLayout.h"
+#include "Renderer/Vulkan/SceneRenderer/Shadows/LocalShadowCache.h"
+
+#include <vector>
+
+namespace Lunex::VulkanScene {
+
+	// One vkCmdDrawIndexed: `Count` objects that only differ in their instance
+	struct DrawBatch {
+		uint32_t Item = 0;            // representative DrawItem of its list (mesh, material)
+		uint32_t Count = 0;
+		uint32_t FirstInstance = 0;   // into DrawLists::Indices
+		bool Coarse = false;          // shadow casters: the mesh's coarse triangles (ShadowLod)
+	};
+
+	struct DrawLists {
+		std::vector<GPUInstance> Instances;             // one per DrawItem of Draws, Transparent, Casters
+		std::vector<uint32_t> Indices;                  // every batch's instances, one after another
+		std::vector<DrawBatch> Opaque, Transparent;     // of SceneFrameData::Draws / Transparent
+		std::vector<DrawBatch> Sun[kSunCascades];       // of SceneFrameData::Casters
+		std::vector<std::vector<DrawBatch>> StaticTiles, MovingTiles;   // of the casters, as LocalShadowWork::Static / Moving
+
+		void Clear() {
+			Instances.clear(); Indices.clear(); Opaque.clear(); Transparent.clear(); StaticTiles.clear(); MovingTiles.clear();
+			for (auto& cascade : Sun) cascade.clear();
+		}
+	};
+
+	// Into `lists` (what they had is dropped, their memory is used again). `sun`: null when the sun casts no shadow this frame
+	void BuildDrawLists(DrawLists& lists, const SceneFrameData& data, const SunShadowFit* sun, const LocalShadowLayout& layout, const LocalShadowWork& work);
+
+}
