@@ -37,6 +37,7 @@ namespace Lunex {
 		static std::string EntityToText(Entity entity);
 		// The global settings a scene file stores (World, shadows), as text
 		static std::string SettingsToText();
+		static void SettingsFromText(const std::string& text);
 		// One entity written by EntityToText, added to the scene (its ID is the one in the text)
 		static Entity DeserializeEntity(const Ref<Scene>& scene, const std::string& text);
 		// `yaml`: a document with an "Entities" list. Global settings are not touched
