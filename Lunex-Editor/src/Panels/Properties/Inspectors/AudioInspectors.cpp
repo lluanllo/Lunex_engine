@@ -45,23 +45,20 @@ namespace Lunex::Inspectors {
 			for (int i = 0; i < static_cast<int>(buses.size()); i++) if (buses[i] == bus) index = i;
 			if (PropertyDropdown("Bus", index, buses)) bus = buses[index];
 		}
-	}
 
-	void DrawAudioSource(Entity entity, InspectorContext&) {
-		using namespace UI;
-		const glm::vec3 place = entity.HasComponent<TransformComponent>() ? glm::vec3(entity.GetScene()->GetWorldTransform(entity)[3]) : glm::vec3(0.0f);
-		ComponentDrawer::Draw<AudioSourceComponent>("Audio Source", entity, [place](auto& c) {
-			// Source: asset, file or event
-			BeginPropertyRow("Source", "Audio asset (.luaudio), audio file, or event name");
+		// A sound: dropped, picked from the assets of the project or typed
+		void SourceRow(const char* label, std::string& source) {
+			using namespace UI;
+			BeginPropertyRow(label, "Audio asset (.luaudio), audio file, or event name");
 			const float h = ImGui::GetFrameHeight();
 			char buffer[260];
-			strncpy_s(buffer, c.Source.c_str(), sizeof(buffer) - 1);
+			strncpy_s(buffer, source.c_str(), sizeof(buffer) - 1);
 			ImGui::SetNextItemWidth(ImGui::GetContentRegionAvail().x - h - 4.0f);
-			if (ImGui::InputTextWithHint("##source", "Drop a sound, or an event name", buffer, sizeof(buffer))) c.Source = buffer;
+			if (ImGui::InputTextWithHint("##source", "Drop a sound, or an event name", buffer, sizeof(buffer))) source = buffer;
 			if (ImGui::BeginDragDropTarget()) {
 				if (const ImGuiPayload* payload = ImGui::AcceptDragDropPayload("CONTENT_BROWSER_ITEM")) {
 					const auto* data = static_cast<const ContentBrowserPayload*>(payload->Data);
-					if (std::string(data->Extension) == ".luaudio" || AudioAsset::IsAudioFile(data->Extension)) c.Source = AudioAsset::MakeRelative(data->FilePath);
+					if (std::string(data->Extension) == ".luaudio" || AudioAsset::IsAudioFile(data->Extension)) source = AudioAsset::MakeRelative(data->FilePath);
 					else LNX_LOG_WARN("{0} is not a sound", data->FilePath);
 				}
 				ImGui::EndDragDropTarget();
@@ -72,10 +69,19 @@ namespace Lunex::Inspectors {
 				const auto events = AudioEngine::GetEventNames();
 				if (events.empty()) ImGui::TextDisabled("No audio assets in the project");
 				for (const std::string& name : events)
-					if (ImGui::MenuItem(name.c_str())) c.Source = AudioAsset::MakeRelative(AudioEngine::FindEvent(name));
+					if (ImGui::MenuItem(name.c_str())) source = AudioAsset::MakeRelative(AudioEngine::FindEvent(name));
 				ImGui::EndPopup();
 			}
 			EndPropertyRow();
+		}
+	}
+
+	void DrawAudioSource(Entity entity, InspectorContext&) {
+		using namespace UI;
+		const glm::vec3 place = entity.HasComponent<TransformComponent>() ? glm::vec3(entity.GetScene()->GetWorldTransform(entity)[3]) : glm::vec3(0.0f);
+		ComponentDrawer::Draw<AudioSourceComponent>("Audio Source", entity, [place](auto& c) {
+			// Source: asset, file or event
+			SourceRow("Source", c.Source);
 
 			const auto file = AudioAsset::Resolve(c.Source);
 			std::error_code ec;
@@ -134,6 +140,55 @@ namespace Lunex::Inspectors {
 		using namespace UI;
 		ComponentDrawer::Draw<AudioListenerComponent>("Audio Listener", entity, [](auto& c) {
 			PropertyCheckbox("Active", c.Active, "Without a listener the game is heard from the primary camera");
+		});
+	}
+
+	void DrawFootsteps(Entity entity, InspectorContext&) {
+		using namespace UI;
+		ComponentDrawer::Draw<FootstepsComponent>("Footsteps", entity, [&](FootstepsComponent& c) {
+			SourceRow("Sound", c.Sound);
+			const auto file = AudioAsset::Resolve(c.Sound);
+			std::error_code ec;
+			const Ref<AudioAsset> asset = !c.Sound.empty() && file.has_extension() && std::filesystem::exists(file, ec) ? AudioAsset::GetOrLoad(file) : nullptr;
+			if (asset) {
+				// Each surface it has clips for, to hear it
+				std::vector<std::string> surfaces;
+				if (asset->SwitchGroup == Footsteps::kSwitch)
+					for (const auto& clip : asset->Clips)
+						if (std::find(surfaces.begin(), surfaces.end(), clip.Switch) == surfaces.end()) surfaces.push_back(clip.Switch);
+				if (surfaces.empty()) surfaces.push_back("");
+				float used = 0.0f;
+				const float avail = ImGui::GetContentRegionAvail().x;
+				for (const std::string& surface : surfaces) {
+					const std::string label = surface.empty() ? (surfaces.size() > 1 ? "Any other" : "Listen") : surface;
+					const float w = ImGui::CalcTextSize(label.c_str()).x + 16.0f;
+					if (used > 0.0f && used + 4.0f + w <= avail) ImGui::SameLine(0.0f, 4.0f);
+					else used = 0.0f;
+					used += (used > 0.0f ? 4.0f : 0.0f) + w;
+					if (Button(label + "##listen", ButtonVariant::Default, ButtonSize::Small, Size(w, 22))) {
+						AudioPlayParams p;
+						p.Preview = true;
+						p.Volume = c.Volume;
+						p.Switch = surface;
+						AudioEngine::Play(asset, p);
+					}
+				}
+				if (file.extension() == ".luaudio" && Button("Edit its clips", ButtonVariant::Default, ButtonSize::Small, Size(110, 22)))
+					if (auto* editor = AudioEditorPanel::Get()) editor->Open(file);
+				if (asset->SwitchGroup != Footsteps::kSwitch) TextWrapped("The same on every surface: in its audio asset, press By Surface to sort the clips", TextVariant::Muted);
+			}
+			else if (!c.Sound.empty() && file.has_extension()) TextWrapped("There is no such file in the project", TextVariant::Warning);
+			else if (c.Sound.empty()) TextWrapped("An audio asset with clips for each surface, or any sound", TextVariant::Muted);
+
+			PropertySlider("Volume", c.Volume, 0.0f, 2.0f);
+			PropertyFloat("Loud From", c.LoudSpeed, 0.1f, 0.1f, 50.0f, "Speed (m/s) of the full volume: slower is quieter");
+			PropertyEnum("Steps From", c.From, { "Automatic", "Animation events", "Feet of the skeleton", "Distance walked" },
+				"Automatic: the events of the animation named step or foot; without them, the feet of the skeleton; without a skeleton, the distance");
+			if (c.From == Footsteps::Source::Automatic || c.From == Footsteps::Source::Distance)
+				PropertyFloat("Step Length", c.StepLength, 0.01f, 0.05f, 10.0f, "Meters of a step when walking, for the steps by distance");
+			PropertyCheckbox("Landing", c.Landing, "A louder one after a jump or a fall");
+			if (c.Run.Known) TextStyled(std::to_string(c.Run.Steps) + " steps, the last on " + (c.Run.Surface.empty() ? "a material without a surface (Sounds Like)" : c.Run.Surface), TextVariant::Muted);
+			else TextWrapped("What it walks on needs a collider. Its surface is Sounds Like, in the material", TextVariant::Muted);
 		});
 	}
 

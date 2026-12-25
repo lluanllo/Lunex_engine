@@ -454,10 +454,15 @@ namespace Lunex {
 			ImGui::TableNextRow();
 			ImGui::TableNextColumn();
 			ImGui::Text("%s%s%s%s", v.Name.c_str(), v.Preview ? "  (preview)" : "", v.Streaming ? "  (stream)" : "", v.Paused ? "  (paused)" : "");
+			// Which of its clips was picked
+			if (!v.Clip.empty() && v.Clip != v.Name) ImGui::TextDisabled("%s", v.Clip.c_str());
 			ImGui::TableNextColumn();
 			ImGui::TextUnformatted(v.Bus.c_str());
 			ImGui::TableNextColumn();
-			ImGui::ProgressBar(v.Duration > 0.0f ? v.Time / v.Duration : 0.0f, ImVec2(-FLT_MIN, 0.0f), (std::to_string(static_cast<int>(v.Time)) + " / " + std::to_string(static_cast<int>(v.Duration)) + " s" + (v.Loop ? " loop" : "")).c_str());
+			char time[24];
+			snprintf(time, sizeof(time), v.Duration < 10.0f ? "%.1f s" : "%.0f s", v.Duration);
+			ImGui::ProgressBar(v.Duration > 0.0f ? v.Time / v.Duration : 0.0f, ImVec2(-FLT_MIN, 0.0f), time);
+			ImGui::SetItemTooltip("%.1f of %.1f s%s", v.Time, v.Duration, v.Loop ? ", loops" : "");
 			ImGui::TableNextColumn();
 			if (v.Heard > 0.001f) ImGui::Text("%.0f%%", v.Heard * 100.0f); else ImGui::TextColored(UI::Colors::Warning().ToImVec4(), "silent");
 			ImGui::SetItemTooltip("Volume %.2f, before the distance and the bus", v.Volume);

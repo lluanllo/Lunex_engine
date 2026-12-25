@@ -704,7 +704,7 @@ namespace Lunex {
 	AudioVoice AudioEngine::Play(const Ref<AudioAsset>& asset, const AudioPlayParams& params) {
 		if (!asset || !Init()) return 0;
 		State& s = S();
-		const int index = asset->PickClip(asset->SwitchGroup.empty() ? std::string() : GetSwitch(asset->SwitchGroup, params.Entity));
+		const int index = asset->PickClip(!params.Switch.empty() || asset->SwitchGroup.empty() ? params.Switch : GetSwitch(asset->SwitchGroup, params.Entity));
 		if (index < 0) return 0;
 
 		// Limits: oldest instance of the asset, then the least important voice

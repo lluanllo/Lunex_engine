@@ -98,6 +98,7 @@ namespace Lunex::EditorActions {
 
 		void RegisterContentBrowserActions(const EditorActionTargets& t) {
 			const std::string& s = ShortcutScope::ContentBrowser;
+			Add("Editor.SelectAllFiles", "Select everything in the folder", s, { { Key::A, Ctrl } }, [t] { t.ContentBrowser.SelectAll(); });
 			Add("Editor.Copy", "Copy the selected files", s, { { Key::C, Ctrl } }, [t] { t.ContentBrowser.CopySelectedItems(); });
 			Add("Editor.Cut", "Cut the selected files", s, { { Key::X, Ctrl } }, [t] { t.ContentBrowser.CutSelectedItems(); });
 			Add("Editor.Paste", "Paste files", s, { { Key::V, Ctrl } }, [t] { t.ContentBrowser.PasteItems(); });

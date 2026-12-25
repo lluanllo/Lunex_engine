@@ -16,6 +16,8 @@
 #include <imgui.h>
 #include <imgui_internal.h>
 #include "UI/Controls/AttenuationEditor.h"
+#include "UI/Controls/SurfaceField.h"
+#include "Gameplay/Footsteps.h"
 #include "UI/Input/Shortcuts.h"
 #include "UI/Input/ShortcutScopes.h"
 
@@ -25,9 +27,26 @@ namespace Lunex {
 		if (files.empty()) return {};
 		std::vector<std::string> clips;
 		for (const auto& f : files) clips.push_back(f.string());
-		std::filesystem::path path = files[0].parent_path() / (files[0].stem().string() + ".luaudio");
-		for (int i = 1; std::filesystem::exists(path); i++) path = files[0].parent_path() / (files[0].stem().string() + "_" + std::to_string(i) + ".luaudio");
-		if (!AudioAsset::CreateNew(path, clips)) return {};
+		// Named after what the files have in common: step_wood_1, step_grass_1 -> step
+		std::string name = files[0].stem().string();
+		for (const auto& f : files) {
+			const std::string other = f.stem().string();
+			name.resize(static_cast<size_t>(std::mismatch(name.begin(), name.end(), other.begin(), other.end()).first - name.begin()));
+		}
+		while (files.size() > 1 && !name.empty() && (name.back() == '_' || name.back() == '-' || name.back() == ' ' || name.back() == '.' || (name.back() >= '0' && name.back() <= '9'))) name.pop_back();
+		if (name.empty()) name = files[0].stem().string();
+		std::filesystem::path path = files[0].parent_path() / (name + ".luaudio");
+		for (int i = 1; std::filesystem::exists(path); i++) path = files[0].parent_path() / (name + "_" + std::to_string(i) + ".luaudio");
+		const Ref<AudioAsset> asset = AudioAsset::CreateNew(path, clips);
+		if (!asset) return {};
+		// Files of several surfaces are footsteps (or impacts): sorted from the start
+		std::vector<std::string> surfaces;
+		for (const auto& f : files) surfaces.push_back(Footsteps::GuessSurface(f.stem().string()));
+		if (std::any_of(surfaces.begin(), surfaces.end(), [&](const std::string& s) { return !s.empty() && s != surfaces[0]; })) {
+			asset->SwitchGroup = Footsteps::kSwitch;
+			for (size_t i = 0; i < asset->Clips.size() && i < surfaces.size(); i++) asset->Clips[i].Switch = surfaces[i];
+			asset->Save();
+		}
 		AudioEngine::RefreshEvents();
 		LNX_LOG_INFO("Audio asset created: {0}", path.string());
 		return path;
@@ -149,6 +168,12 @@ namespace Lunex {
 		bool changed = false;
 		ImGui::BeginChild("##audioprops");
 
+		// Sorted by surface, the name of the file usually says which one
+		auto addClip = [&a](const std::string& path) {
+			a.Clips.push_back({ AudioAsset::MakeRelative(path), 1.0f, 1.0f });
+			if (a.SwitchGroup == Footsteps::kSwitch) a.Clips.back().Switch = Footsteps::GuessSurface(std::filesystem::path(path).stem().string());
+		};
+
 		// ---- Clips ----
 		ComponentDrawer::DrawSectionHeader("", "Clips");
 		int remove = -1;
@@ -159,10 +184,13 @@ namespace Lunex {
 			if (ImGui::Selectable(std::filesystem::path(a.Clips[i].Path).filename().string().c_str(), m_Selected == i, ImGuiSelectableFlags_AllowOverlap, ImVec2(w - 250.0f - extra, 0.0f))) m_Selected = i;
 			if (!a.SwitchGroup.empty()) {
 				ImGui::SameLine(w - 240.0f - extra);
-				ImGui::SetNextItemWidth(100.0f);
-				char sw[64];
-				strncpy_s(sw, a.Clips[i].Switch.c_str(), sizeof(sw) - 1);
-				if (ImGui::InputTextWithHint("##sw", "any switch", sw, sizeof(sw))) { a.Clips[i].Switch = sw; changed = true; }
+				if (a.SwitchGroup == Footsteps::kSwitch) changed |= SurfaceField("##sw", a.Clips[i].Switch, "Any other", 100.0f);
+				else {
+					ImGui::SetNextItemWidth(100.0f);
+					char sw[64];
+					strncpy_s(sw, a.Clips[i].Switch.c_str(), sizeof(sw) - 1);
+					if (ImGui::InputTextWithHint("##sw", "any switch", sw, sizeof(sw))) { a.Clips[i].Switch = sw; changed = true; }
+				}
 				if (ImGui::IsItemHovered()) ImGui::SetTooltip("Played when the switch '%s' has this value (empty: when no clip has it)", a.SwitchGroup.c_str());
 			}
 			ImGui::SameLine(w - 240.0f);
@@ -178,17 +206,26 @@ namespace Lunex {
 		if (remove >= 0) { a.Clips.erase(a.Clips.begin() + remove); changed = true; }
 		if (ImGui::Button("+ Add files...")) {
 			for (const std::string& f : FileDialogs::OpenFiles("Audio\0*.wav;*.mp3;*.flac;*.ogg;*.oga;*.opus;*.aif;*.aiff;*.aifc;*.au;*.snd;*.aac;*.m4a;*.mp4;*.wma;*.ac3;*.3gp;*.webm\0All files\0*.*\0", "Add sounds")) {
-				a.Clips.push_back({ AudioAsset::MakeRelative(f), 1.0f, 1.0f });
+				addClip(f);
 				changed = true;
 			}
 		}
 		ImGui::SameLine();
 		ImGui::TextDisabled("or drop them here");
+		if (a.SwitchGroup.empty()) {
+			ImGui::SameLine();
+			if (ImGui::Button("By Surface")) {
+				a.SwitchGroup = Footsteps::kSwitch;
+				for (auto& clip : a.Clips) if (clip.Switch.empty()) clip.Switch = Footsteps::GuessSurface(std::filesystem::path(clip.Path).stem().string());
+				changed = true;
+			}
+			ImGui::SetItemTooltip("For footsteps: each clip belongs to a surface (grass, wood...), taken from the name of its file when it says it.\nThe Footsteps component plays the ones of what is under the foot");
+		}
 		ImGui::SetCursorPosY(ImGui::GetCursorPosY());
 		if (ImGui::BeginDragDropTargetCustom(ImRect(ImGui::GetWindowPos(), ImVec2(ImGui::GetWindowPos().x + ImGui::GetWindowSize().x, ImGui::GetItemRectMax().y + 4.0f)), ImGui::GetID("##clipdrop"))) {
 			if (const ImGuiPayload* payload = ImGui::AcceptDragDropPayload("CONTENT_BROWSER_ITEM")) {
 				const auto* data = static_cast<const ContentBrowserPayload*>(payload->Data);
-				if (AudioAsset::IsAudioFile(data->Extension)) { a.Clips.push_back({ AudioAsset::MakeRelative(data->FilePath), 1.0f, 1.0f }); changed = true; }
+				if (AudioAsset::IsAudioFile(data->Extension)) { addClip(data->FilePath); changed = true; }
 			}
 			ImGui::EndDragDropTarget();
 		}

@@ -29,6 +29,7 @@ namespace Lunex::ComponentSerializers::Entries {
 	ComponentSerializer Volume();
 	ComponentSerializer Curve();
 	ComponentSerializer Route();
+	ComponentSerializer Footsteps();
 	ComponentSerializer Material();
 	ComponentSerializer Light();
 	ComponentSerializer Texture();

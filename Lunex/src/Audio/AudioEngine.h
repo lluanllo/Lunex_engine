@@ -33,6 +33,7 @@ namespace Lunex {
 		std::optional<bool> Loop;
 		std::optional<AudioSpatial> Spatial;      // instead of the asset's
 		std::string Bus;                          // instead of the asset's
+		std::string Switch;                       // value of the asset's switch for this voice, instead of the entity's
 		float FadeIn = -1.0f;                     // < 0: the asset's
 		uint64_t StartAt = 0;                     // engine clock (GetClock) of its first sample, 0 = now
 		bool Preview = false;                     // editor audition: not part of the game, heard without a place

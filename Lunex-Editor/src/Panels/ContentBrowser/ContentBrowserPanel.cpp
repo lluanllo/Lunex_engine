@@ -446,6 +446,17 @@ namespace Lunex {
 			if (MenuItem("Import as Mesh Asset...") && m_OnModelImport) m_OnModelImport(models);
 			Separator();
 		}
+		if (std::all_of(models.begin(), models.end(), [](const auto& f) { return AudioAsset::IsAudioFile(AssetFileTypes::Extension(f)); })) {
+			if (MenuItem(single ? "Create Audio Asset" : "Create Audio Asset with these sounds")) {
+				const auto created = AudioEditorPanel::CreateFromFiles(models);
+				m_Listing.Invalidate();
+				if (!created.empty()) {
+					m_Selection.Focus(created);
+					if (auto* editor = AudioEditorPanel::Get()) editor->Open(created);
+				}
+			}
+			Separator();
+		}
 		if (single && ext == ".lunex") {
 			if (MenuItem("Set as start scene")) SetAsStartScene(path);
 			Separator();

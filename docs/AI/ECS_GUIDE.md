@@ -149,6 +149,7 @@ Headers are in `Lunex/src/Scene/Components/`; `Lunex/src/Scene/Components.h` inc
 | `NavigationComponents.h` | `NavMeshVolumeComponent`, `NavModifierComponent`, `NavLinkComponent`, `NavObstacleComponent`, `NavAgentComponent`, `PerceptionComponent` |
 | `RouteComponents.h` | `CurveComponent` (points in local space), `RouteComponent` (walks along a curve) |
 | `AudioComponents.h` | `AudioSourceComponent`, `AudioListenerComponent`, `AudioReverbZoneComponent`, `MusicComponent` |
+| `FootstepComponents.h` | `FootstepsComponent`: a sound at every step, by the surface under the foot (`FootstepSystem`) |
 
 ## Recipes
 

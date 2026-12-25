@@ -579,6 +579,20 @@ namespace Lunex::ComponentSerializers::Entries {
 			});
 	}
 
+	ComponentSerializer Footsteps() {
+		return ComponentSerializer::For<FootstepsComponent>("FootstepsComponent",
+			[](YAML::Emitter& out, const FootstepsComponent& c) {
+				LNX_FOOTSTEPS_FIELDS(LNX_YAML_WRITE_FIELD)
+				YamlFields::WriteEnum(out, "From", c.From);
+			},
+			[](const YAML::Node& node, Entity entity) {
+				constexpr const char* kName = "FootstepsComponent";
+				auto& c = entity.AddOrReplaceComponent<FootstepsComponent>();
+				LNX_FOOTSTEPS_FIELDS(LNX_YAML_READ_FIELD)
+				YamlFields::ReadEnum(node, "From", c.From);
+			});
+	}
+
 	ComponentSerializer Perception() {
 		return ComponentSerializer::For<PerceptionComponent>("PerceptionComponent",
 			[](YAML::Emitter& out, const PerceptionComponent& c) { LNX_PERCEPTION_FIELDS(LNX_YAML_WRITE_FIELD) },
