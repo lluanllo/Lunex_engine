@@ -7,6 +7,8 @@
 #include "../../Lunex-ScriptCore/src/LunexScriptingAPI.h"
 #include "../../Lunex-ScriptCore/src/ScriptPlugin.h"
 
+#include "ScriptReload.h"
+
 #include <entt.hpp>
 #include <unordered_map>
 #include <memory>
@@ -27,6 +29,10 @@ namespace Lunex {
 		void OnScriptsStart(entt::registry& registry);
 		void OnScriptsStop(entt::registry& registry);
 		void OnScriptsUpdate(float deltaTime);
+
+		// Editor, while the game runs: the scripts whose library was built again (ScriptBuild) are replaced by their
+		// new version, with the values of ScriptReload.h. Returns how many. Never from inside a script
+		size_t ReloadRebuilt();
 
 		// The entity is about to be destroyed: its scripts end now (OnDestroy), while it still exists
 		void OnEntityDestroyed(entt::entity entity);
@@ -50,11 +56,17 @@ namespace Lunex {
 			std::unique_ptr<ScriptPlugin> Plugin;
 			std::string LoadedCopy;                // the private DLL copy, deleted once unloaded
 			bool Ended = false;                    // OnDestroy ran; unloaded when no script is running
+			uint32_t Build = 0;                    // of its library (ScriptBuildStatus::Build)
+			ScriptReload::Memory Memory;
 		};
 
 		// Compiles (when needed) and starts the scripts of these entities
 		void StartScripts(entt::registry& registry, const std::vector<entt::entity>& entities);
 		void CompileScripts(entt::registry& registry, const std::vector<entt::entity>& entities);
+		// The library of an instance, copied and open; then its Start. `carried`: from its earlier version
+		bool Open(Instance& instance, const std::string& dll);
+		void Begin(Instance& instance, const ScriptReload::Values* carried = nullptr);
+		bool Reload(entt::registry& registry, size_t index);
 		// Entities created while playing (spawned, duplicated, loaded): their scripts start at the next update
 		void OnScriptAdded(entt::registry& registry, entt::entity entity);
 		void StartPending(entt::registry& registry);

@@ -53,9 +53,9 @@ namespace Lunex {
 		ScriptingEngine* GetScriptingEngine() const { return m_ScriptingEngine.get(); }
 		
 		/**
-		 * @brief Reload all scripts
+		 * @brief While the game runs: scripts compiled again are replaced by their new version. Returns how many
 		 */
-		void ReloadScripts();
+		size_t ReloadScripts();
 		
 	private:
 		void UpdateNativeScripts(Timestep ts);

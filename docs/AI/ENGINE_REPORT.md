@@ -49,6 +49,7 @@ El mismo 24-12-2026 se arregló lo que el juego había destapado. Los apartados 
 | B8 | Panel View > Scene Cost: modelos, texturas y luces de más a menos coste, con consejos; un clic elige quién los usa | Pruebas de clics en Karnstadt |
 | Validación de Vulkan | El juego en ráster daba dos errores por fotograma (un tiempo de GPU sin reiniciar y las IDs de entidad con filtro lineal al usar DLSS) | La misma escena, con validación: ninguno del motor mientras corre |
 | C11 | Tablas de datos (`.ludata`): rejilla en el editor, `data.Open` en scripts, nodos de blueprint, copiar y pegar con una hoja de cálculo | Suite DataTable; escena "Data" en las dos API y en un juego exportado; editar en Play se ve al momento |
+| F, recarga de scripts | Guardar un script con la partida en marcha lo cambia sin parar: conserva las variables públicas cambiadas y las de `KeepVar`. El compilador ya no deja el juego sin DLL mientras trabaja ni pierde lo guardado a mitad. Mirar los archivos pasó a un hilo de trabajo | Suite ScriptReload; un script editado 4 veces en una partida, una con error; en TOLLWORKS, mirar los archivos costaba 16,5 ms cada segundo en el hilo principal y ahora 0,3 |
 
 A7 y C10 están hechos en sus propias ramas (`Build/render-smoke` y `Scripting/say-what-fails`).
 
@@ -269,7 +270,7 @@ Son huecos pequeños. Juntos son los que más tiempo costaron.
 | Copiar y pegar entidades | Código | Medio |
 | Volver a abrir la línea de tiempo tras cerrarla | Código | Medio |
 | Cambios de un prefab aplicados o descartados por copia | Código: no hay funciones para ello | Medio |
-| Recargar un script sin parar la partida | Código: se carga en el siguiente Play | Medio |
+| Recargar un script sin parar la partida | Hecho (ver la tabla de lo hecho) | Medio |
 | Volver a compilar un script cuando cambia una cabecera suya | Ejecutado: hay que tocar el fichero principal | Medio |
 | Un aviso de coste: triángulos, materiales y luces de la escena | Ejecutado: hubo modelos de 100 000 triángulos sin que nada avisara | Medio |
 

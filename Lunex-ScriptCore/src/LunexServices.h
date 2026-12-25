@@ -408,6 +408,14 @@ namespace Lunex {
 		bool (*Write)(const char* path);
 	};
 
+	// Scripts compiled again while the game runs ("Lunex.Reload"). Types as VarType (LunexScriptingAPI.h)
+	struct ReloadService {
+		uint32_t Size;
+		bool (*IsReloading)();
+		bool (*Restore)(const char* name, int type, void* data);   // the value the earlier version left; false: none
+		void (*Keep)(const char* name, int type, void* data);
+	};
+
 	// ========================================================================
 	// WRAPPERS (what scripts use)
 	// ========================================================================

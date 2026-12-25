@@ -59,9 +59,21 @@ namespace Lunex::ScriptBuild {
 		return e;
 	}
 
-	static void SetStatus(const std::shared_ptr<ScriptEntry>& e, const ScriptBuildStatus& s) {
+	static void SetStatus(const std::shared_ptr<ScriptEntry>& e, const ScriptBuildStatus& s, bool built = false) {
 		std::scoped_lock lock(s_RegistryMutex);
+		const uint32_t build = e->Status.Build + (built ? 1 : 0);
 		e->Status = s;
+		e->Status.Build = build;
+	}
+
+	// The new library in the place of the old one. Something may be reading it (a copy for a script that starts)
+	static bool ReplaceFile(const fs::path& from, const fs::path& to, std::error_code& ec) {
+		for (int i = 0; i < 40; i++) {
+			fs::rename(from, to, ec);
+			if (!ec) return true;
+			std::this_thread::sleep_for(std::chrono::milliseconds(50));
+		}
+		return false;
 	}
 
 	ScriptBuildStatus GetStatus(const fs::path& scriptFile) {
@@ -297,11 +309,10 @@ namespace Lunex::ScriptBuild {
 		fs::create_directories(binDir, ec);
 		fs::create_directories(intDir, ec);
 
-		// The previous DLL must be replaceable. Loaded copies are separate files (MakeLoadableCopy).
-		if (fs::exists(dll, ec)) {
-			fs::remove(dll, ec);
-			if (ec) return fail({ "Cannot overwrite " + dll.string() + " (" + ec.message() + "). Is it loaded by another process?" });
-		}
+		// Made apart: until it is ready, scripts that start use the previous one
+		const fs::path made = intDir / dll.filename();
+		fs::remove(made, ec);
+		const auto sourceTime = fs::file_time_type::clock::now();   // a source saved from now on is not in it
 
 		const fs::path apiCpp = root / "Lunex-ScriptCore" / "src" / "LunexScriptingAPI.cpp";
 #ifdef _WIN32
@@ -322,7 +333,7 @@ namespace Lunex::ScriptBuild {
 				<< " \"" << scriptFile.string() << "\"";
 			for (const fs::path& extra : extraSources) out << " \"" << extra.string() << "\"";
 			if (fs::exists(apiCpp, ec)) out << " \"" << apiCpp.string() << "\"";
-			out << " /Fe:\"" << dll.string() << "\" /Fo:\"" << intDir.string() << "\\\\\""
+			out << " /Fe:\"" << made.string() << "\" /Fo:\"" << intDir.string() << "\\\\\""
 				<< " /Fd:\"" << (intDir / (name + ".pdb")).string() << "\"\n";
 			out << "exit /b %errorlevel%\n";
 		}
@@ -336,7 +347,7 @@ namespace Lunex::ScriptBuild {
 		command += " " + ShellQuote(scriptFile.string());
 		for (const fs::path& extra : extraSources) command += " " + ShellQuote(extra.string());
 		if (fs::exists(apiCpp, ec)) command += " " + ShellQuote(apiCpp.string());
-		command += " -o " + ShellQuote(dll.string()) + " 2>&1";
+		command += " -o " + ShellQuote(made.string()) + " 2>&1";
 #endif
 
 		LNX_LOG_INFO("[ScriptBuild] Compiling {0}...", scriptFile.filename().string());
@@ -355,16 +366,19 @@ namespace Lunex::ScriptBuild {
 		}
 		int exitCode = Platform::ClosePipe(pipe);
 
-		if (exitCode != 0 || !errors.empty() || !fs::exists(dll, ec)) {
+		if (exitCode != 0 || !errors.empty() || !fs::exists(made, ec)) {
 			if (errors.empty()) errors.push_back("Compiler exited with code " + std::to_string(exitCode));
 			return fail(errors);
 		}
+
+		fs::last_write_time(made, sourceTime, ec);
+		if (!ReplaceFile(made, dll, ec)) return fail({ "Cannot overwrite " + dll.string() + " (" + ec.message() + "). Is it loaded by another process?" });
 
 		ScriptBuildStatus st;
 		st.State = ScriptBuildState::Succeeded;
 		st.DllPath = dll.string();
 		st.Seconds = std::chrono::duration<float>(std::chrono::steady_clock::now() - start).count();
-		SetStatus(entry, st);
+		SetStatus(entry, st, true);
 		outDllPath = st.DllPath;
 		LNX_LOG_INFO("[ScriptBuild] {0} compiled in {1:.1f}s", scriptFile.filename().string(), st.Seconds);
 		return true;
