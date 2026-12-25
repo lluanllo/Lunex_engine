@@ -2,10 +2,10 @@
 
 /**
  * @file MaterialPipelineCompiler.h
- * @brief One hit group (and a callable for its emission) per node graph, compiled in a thread of
- * its own and linked with the base library, so that editing a material never stalls the editor.
+ * @brief One hit group (and a callable for its emission) per node graph, compiled away from the
+ * main thread and linked with the base library, so that editing a material never stalls the editor.
  *
- * The worker builds a library per material and links all of them (two arms: without and with
+ * The worker builds a library per material (several at once) and links all of them (two arms: without and with
  * invocation reordering); the main thread adopts the linked pipeline when it is ready (new shader
  * binding tables) and keeps the replaced ones alive for a while: the driver goes on optimizing a
  * pipeline for seconds after it was created, and crashes in its compiler thread when it is
@@ -46,6 +46,8 @@ namespace Lunex::PathTrace {
 		void Request(const MaterialGraph::CompiledGraph& g, uint64_t key);
 		// Hit group of a material key, -1 while it is not linked
 		int GroupOf(uint64_t key) const;
+		// Its shader does not compile: it will never have a group
+		bool HasGivenUp(uint64_t key) const;
 		uint32_t GetGroupCount() const { return static_cast<uint32_t>(m_Groups.size()); }
 		// Takes the pipeline the worker linked: new shader binding tables. False when there was none (or it failed)
 		bool Adopt();
@@ -65,6 +67,8 @@ namespace Lunex::PathTrace {
 		struct Linked { VkPipeline Pipelines[2] = {}; std::vector<uint64_t> Keys; int Mode = 0; bool Count = false; };
 
 		void WorkerLoop();
+		// One library per job, null where it failed (worker thread, with others it starts)
+		std::vector<VkPipeline> BuildLibraries(const std::vector<MaterialJob>& jobs);
 		// Links every library built so far (worker thread)
 		void Link();
 		void LinkMode(int mode, bool count);   // one linked pipeline: the arms of that reordering mode
@@ -73,10 +77,11 @@ namespace Lunex::PathTrace {
 
 		VkPipelineLayout m_Layout = VK_NULL_HANDLE;
 		std::thread m_Worker;
-		std::mutex m_Mutex;
+		mutable std::mutex m_Mutex;
 		std::condition_variable m_Signal;
 		std::deque<MaterialJob> m_Jobs;
-		bool m_Stop = false;
+		std::unordered_set<uint64_t> m_Broken;                     // with the mutex
+		std::atomic<bool> m_Stop{ false };
 		std::atomic<uint32_t> m_Pending{ 0 };
 		std::atomic<bool> m_BaseFailed{ false };
 		std::unique_ptr<Linked> m_Ready;

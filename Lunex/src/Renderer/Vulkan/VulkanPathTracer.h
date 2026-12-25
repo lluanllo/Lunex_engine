@@ -135,10 +135,14 @@ namespace Lunex {
 		// Vulkan backend running on a GPU with hardware ray tracing
 		static bool IsSupported();
 
-		// Starts compiling on first use. False until the pipeline can draw
+		// Starts compiling on first use. False until the pipeline can draw and has the materials of the scene
 		bool Prepare();
-		// Started and still compiling its first pipeline (Prepare will succeed later)
+		// Started and still compiling (Prepare will succeed later)
 		bool IsStarting() const;
+		// It could draw, but not this scene yet: whoever draws meanwhile gives it the scene (RequestMaterials)
+		bool WantsMaterials() const;
+		void RequestMaterials(const std::vector<PathTraceItem>& items);
+		uint32_t GetCompiling() const;   // materials
 		// Luminance of the environment (w x h, equirectangular) for importance sampling
 		void SetEnvironment(uint32_t w, uint32_t h, const std::vector<float>& luminance);
 

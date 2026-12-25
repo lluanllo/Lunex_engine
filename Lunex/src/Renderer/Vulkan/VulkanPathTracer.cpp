@@ -14,7 +14,14 @@ namespace Lunex {
 
 	using namespace PathTrace;
 
-	struct VulkanPathTracer::Impl : TracerState {};
+	struct VulkanPathTracer::Impl : TracerState {
+		// With more than these missing the raster engine draws: a scene of plain white surfaces is no use. One or two
+		// (a material being edited) are drawn plain meanwhile
+		static constexpr uint32_t kMostMissing = 2;
+
+		bool HasPipeline() const { return !Failed && !Materials.HasFailed() && Materials.CanDraw(); }
+		bool HasMaterials() const { return MissingMaterials <= kMostMissing; }
+	};
 
 	VulkanPathTracer& VulkanPathTracer::Get() { static VulkanPathTracer& p = *new VulkanPathTracer(); return p; }
 
@@ -39,12 +46,29 @@ namespace Lunex {
 			for (ReorderGovernor& g : m->Governors) g.Restart(0);
 			m->InvalidateViews();
 		}
-		return m->Materials.CanDraw();
+		return m->HasPipeline() && m->HasMaterials();
 	}
 
 	bool VulkanPathTracer::IsStarting() const {
-		return m && !m->Failed && !m->Materials.HasFailed() && !m->Materials.CanDraw();
+		return m && !m->Failed && !m->Materials.HasFailed() && !(m->HasPipeline() && m->HasMaterials());
 	}
+
+	bool VulkanPathTracer::WantsMaterials() const { return m && m->HasPipeline() && !m->HasMaterials(); }
+
+	void VulkanPathTracer::RequestMaterials(const std::vector<PathTraceItem>& items) {
+		if (!m || m->Failed) return;
+		std::unordered_set<uint64_t> missing;
+		for (const PathTraceItem& item : items) {
+			if (!item.Graph) continue;
+			const uint64_t key = m->Materials.MaterialKey(*item.Graph);
+			if (m->Materials.GroupOf(key) >= 0 || !missing.insert(key).second) continue;
+			m->Materials.Request(*item.Graph, key);
+			if (m->Materials.HasGivenUp(key)) missing.erase(key);
+		}
+		m->MissingMaterials = static_cast<uint32_t>(missing.size());
+	}
+
+	uint32_t VulkanPathTracer::GetCompiling() const { return m && !m->Failed ? m->Materials.GetPending() : 0; }
 
 	void VulkanPathTracer::FinishCaptures(bool wait) {
 		if (m) m->Captures.Finish(wait);
@@ -92,6 +116,7 @@ namespace Lunex {
 
 	bool VulkanPathTracer::Render(VkCommandBuffer cmd, const PathTraceInput& in) {
 		if (!m || m->Failed || !m->Materials.CanDraw() || in.View >= kMaxViews || !in.Items) return false;
+		RequestMaterials(*in.Items);
 		TracerState& r = *m;
 		TraceView& v = r.Views[in.View];
 		FrameContext fc{ cmd, r, v, v.Slots[VulkanContext::Get().GetFrameIndex()], in, PostProcessRenderer::GetConfig().PathTracer, m_Stats };
@@ -142,6 +167,7 @@ namespace Lunex {
 		const ProbeTraceRequest& probes = request.Probes;
 		const bool probing = probes.Points && probes.Rays && probes.PointCount > 0;
 		if (!m || m->Failed || !m->Materials.CanDraw() || !in.Items || (!probing && !request.Caustics)) return false;
+		RequestMaterials(*in.Items);
 		TracerState& r = *m;
 		TraceView& v = r.ProbeView;
 		// Its own view: a pixel, no lens, nothing of the main view's statistics

@@ -28,6 +28,7 @@ namespace Lunex::PathTrace {
 
 		TracerPipelines Pipelines;
 		MaterialPipelineCompiler Materials;
+		uint32_t MissingMaterials = ~0u;      // of the last scene seen, still compiling (none seen yet: all of them)
 		BindlessTextures Textures;
 		ReorderGovernor Governors[kMaxViews];
 		int LastArm = -1, ArmAge = 0;
