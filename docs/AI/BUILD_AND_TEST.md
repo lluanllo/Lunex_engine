@@ -65,7 +65,7 @@ The engine and `Lunex-Runtime` build with GCC on Ubuntu 24.04. **The editor is n
 
 ## Continuous integration
 
-`.github/workflows/ci.yml`, on pushes to `master` and `dev` and on every pull request:
+`.github/workflows/ci.yml`, started by hand only (Actions > CI > Run workflow); before a pull request, build and run `Lunex-Tests` locally:
 
 | Job | What it proves |
 |---|---|
