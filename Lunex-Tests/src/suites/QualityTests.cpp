@@ -58,13 +58,19 @@ namespace Suite_Quality {
 		// ---- DLSS mode of the path tracer ----
 		bool same = true, never = true;
 		for (int mode = 0; mode < 5; mode++) {
-			same &= Quality::DlssMode(mode, 1.0f) == mode;
-			for (float f = 0.25f; f <= 1.0f; f += 0.05f) never &= Quality::DlssMode(mode, f) >= mode;
+			same &= Quality::UpscaleMode(mode, 1.0f) == mode;
+			for (float f = 0.25f; f <= 1.0f; f += 0.05f) never &= Quality::UpscaleMode(mode, f) >= mode;
 		}
 		Check(same && never, "the chosen mode at High, and never one of more resolution");
 		const float low = Quality::Level(0).TracedResolution, medium = Quality::Level(1).TracedResolution;
-		Check(Quality::DlssMode(1, low) == 3 && Quality::DlssMode(1, medium) == 2 && Quality::DlssMode(3, low) == 4 && Quality::DlssMode(3, medium) == 3, "Low and Medium");
-		Check(Quality::DlssMode(-1, 1.0f) == 0 && Quality::DlssMode(9, 1.0f) == 4, "modes that do not exist");
+		Check(Quality::UpscaleMode(1, low) == 3 && Quality::UpscaleMode(1, medium) == 2 && Quality::UpscaleMode(3, low) == 4 && Quality::UpscaleMode(3, medium) == 3, "Low and Medium");
+		Check(Quality::UpscaleMode(-1, 1.0f) == 0 && Quality::UpscaleMode(9, 1.0f) == 4, "modes that do not exist");
+
+		// ---- Upscalers of the rasterizer ----
+		bool smaller = Quality::UpscaleModeScale(0) == 1.0f;
+		for (int mode = 1; mode < 5; mode++) smaller &= Quality::UpscaleModeScale(mode) < Quality::UpscaleModeScale(mode - 1);
+		Check(smaller, "each mode draws fewer pixels than the one before, the first all of them");
+		Check(Quality::Level(2).RasterResolution == 1.0f && Quality::UpscaleMode(1, Quality::Level(0).RasterResolution) > 1, "High keeps the chosen mode, Low draws less");
 
 		printf("%d passed, %d failed\n", g_Pass, g_Fail);
 		return g_Fail ? 1 : 0;

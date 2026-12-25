@@ -113,10 +113,11 @@ namespace Lunex {
 		int   GodRaysSamples = 48;
 
 		// Anti-aliasing of the raster image: 0 none, 1 FXAA (edges of the final image), 2 TAA (temporal),
-		// 3 DLSS (NVIDIA RTX, Vulkan: temporal, and renders at a lower resolution when DlssQuality asks)
+		// 3 DLSS (NVIDIA RTX, Vulkan: temporal, and renders at a lower resolution when DlssQuality asks; the Lunex
+		// upscaler takes its place where it cannot run), 4 Lunex upscaler (the same on any Vulkan card)
 		int   AntiAliasing = 1;
 		float TemporalBlend = 0.1f;        // weight of each new frame in TAA (lower: smoother, more ghosting)
-		int   DlssQuality = 1;             // 0 DLAA (full resolution), 1 Quality, 2 Balanced, 3 Performance, 4 Ultra Performance
+		int   DlssQuality = 1;             // of the upscaler (3, 4): 0 full resolution (DLAA), 1 Quality, 2 Balanced, 3 Performance, 4 Ultra Performance
 		int   DlssModel = 0;               // 0 transformer (DLSS 4, sharper), 1 CNN (DLSS 3, about half the cost)
 		// DLSS Frame Generation in compiled games (NVIDIA RTX 40 or newer, Vulkan): a frame made by AI
 		// between every two rendered ones. 0 off (Streamline is not loaded), 1 on, 2 off but the game

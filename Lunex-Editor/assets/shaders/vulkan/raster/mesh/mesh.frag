@@ -17,31 +17,31 @@ void main() {
 	Material m = M[P.Material];
 	vec2 uv = vUV * m.UV.xy + m.UV.zw;
 	vec4 albedo = m.Albedo;
-	if (m.Maps.x != 0) { vec4 t = texture(tAlbedo, uv); albedo.rgb *= t.rgb; albedo.a *= t.a; }   // sRGB texture: linear already
+	if (m.Maps.x != 0) { vec4 t = texture(tAlbedo, uv, F.Jitter.z); albedo.rgb *= t.rgb; albedo.a *= t.a; }   // sRGB texture: linear already
 	if (albedo.a < 0.5) discard;
 
 	vec3 N = normalize(vNormal);
 	if (m.Maps.y != 0) {
-		vec3 n = texture(tNormal, uv).rgb * 2.0 - 1.0;
+		vec3 n = texture(tNormal, uv, F.Jitter.z).rgb * 2.0 - 1.0;
 		n.xy *= m.Params.z;
 		N = normalize(mat3(normalize(vTangent), normalize(vBitangent), N) * normalize(n));
 	}
 	if (!gl_FrontFacing) N = -N;
 
 	float metallic = m.Params.x, roughness = m.Params.y, ao = 1.0;
-	vec4 layered = m.Maps2.z != 0 ? texture(tLayered, uv) : vec4(0.0);
+	vec4 layered = m.Maps2.z != 0 ? texture(tLayered, uv, F.Jitter.z) : vec4(0.0);
 	if (m.Maps2.z != 0 && (m.Maps2.w & 1) != 0) metallic = Channel(layered, (m.Maps2.w >> 4) & 3) * m.Subsurface.w;
-	else if (m.Maps.z != 0) metallic = texture(tMetallic, uv).r * m.Subsurface.w;
+	else if (m.Maps.z != 0) metallic = texture(tMetallic, uv, F.Jitter.z).r * m.Subsurface.w;
 	if (m.Maps2.z != 0 && (m.Maps2.w & 2) != 0) roughness = Channel(layered, (m.Maps2.w >> 6) & 3) * m.Emission.w;
-	else if (m.Maps.w != 0) roughness = texture(tRoughness, uv).r * m.Emission.w;
+	else if (m.Maps.w != 0) roughness = texture(tRoughness, uv, F.Jitter.z).r * m.Emission.w;
 	if (m.Maps2.z != 0 && (m.Maps2.w & 4) != 0) ao = Channel(layered, (m.Maps2.w >> 8) & 3);
-	else if (m.Maps2.x != 0) ao = texture(tAO, uv).r;
+	else if (m.Maps2.x != 0) ao = texture(tAO, uv, F.Jitter.z).r;
 	metallic = clamp(metallic, 0.0, 1.0);
 	roughness = clamp(roughness, 0.045, 1.0);
 
 	vec3 F0 = mix(vec3(0.08 * m.Params.w), albedo.rgb, metallic);
 	vec3 emission = m.Emission.rgb;
-	if (m.Maps2.y != 0) emission *= texture(tEmission, uv).rgb;
+	if (m.Maps2.y != 0) emission *= texture(tEmission, uv, F.Jitter.z).rgb;
 	GSurface s = PlainSurface(albedo.rgb, metallic, N, roughness, F0, ao, emission);
 	s.Subsurface = vec4(m.Subsurface.rgb, m.Extra.x);
 	WriteGBuffer(s);

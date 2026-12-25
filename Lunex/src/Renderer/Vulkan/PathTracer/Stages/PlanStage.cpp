@@ -101,7 +101,7 @@ namespace Lunex::PathTrace::Stages {
 		// Ray reconstruction: its quality mode sets the traced size (one size: it does not follow resolution changes)
 		p.Reconstruct = UsesRayReconstruction(cfg);
 		if (p.Reconstruct) {
-			p.DlssMode = Quality::DlssMode(cfg.DlssQuality, quality);
+			p.DlssMode = Quality::UpscaleMode(cfg.DlssQuality, quality);
 			RHI::Vk::Ngx::GetDlssRenderSize(fc.In.Width, fc.In.Height, static_cast<RHI::Vk::Ngx::DlssQuality>(p.DlssMode), p.W, p.H);
 			p.W = std::clamp(p.W, 1u, fc.In.Width);
 			p.H = std::clamp(p.H, 1u, fc.In.Height);

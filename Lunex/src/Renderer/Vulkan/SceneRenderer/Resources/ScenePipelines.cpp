@@ -349,6 +349,14 @@ namespace Lunex::VulkanScene {
 			d.Layout = MotionLayout;
 			TemporalPipe = CreatePipeline(d);
 		}
+		VkShaderModule upscaleFS = CompileModule(RasterShaderSource("post/upscale_temporal.frag"), FS, "upscale_temporal.frag");
+		if (upscaleFS) {
+			PipelineDesc d;
+			d.VS = m_PostVS; d.FS = upscaleFS;
+			d.Colors = { kHDRFormat, kHDRFormat };   // this frame, history of the next one
+			d.Layout = MotionLayout;
+			UpscaleTemporalPipe = CreatePipeline(d);
+		}
 		VkShaderModule motionVectorsFS = CompileModule(RasterShaderSource("post/upscale_motion.frag"), FS, "upscale_motion.frag");
 		if (motionVectorsFS) {
 			PipelineDesc d;
