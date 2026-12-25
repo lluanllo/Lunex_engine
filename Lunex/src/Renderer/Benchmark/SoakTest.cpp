@@ -100,7 +100,7 @@ namespace Lunex {
 				if (OnOpenScene) OnOpenScene(path);
 				return;
 			}
-			if (stats.PathTraced && stats.PathCompiling > 0 && m_Wait < 120.0f) return;
+			if (stats.PathCompiling > 0 && m_Wait < 120.0f) return;
 			if (--m_Settle > 0) return;
 			m_Started = true;
 			m_Settings = PostProcessRenderer::GetConfig().PathTracer;

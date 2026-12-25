@@ -6,7 +6,25 @@
 #include "Assets/Materials/MaterialGraphCompiler.h"
 #include "Log/Log.h"
 
+#include <algorithm>
+
+#ifdef LNX_PLATFORM_WINDOWS
+	#include <Windows.h>
+#endif
+
 namespace Lunex::PathTrace {
+
+	namespace {
+		// Translating a graph to SPIR-V takes seconds the first time it is seen (it is the slow part, not the driver): a
+		// third of the processor, below the game's own threads
+		uint32_t BuilderCount() { return std::clamp(std::thread::hardware_concurrency() / 3, 1u, 6u); }
+
+		void LowerThisThread() {
+#ifdef LNX_PLATFORM_WINDOWS
+			SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_BELOW_NORMAL);
+#endif
+		}
+	}
 
 	void MaterialPipelineCompiler::Start(VkPipelineLayout layout) {
 		m_Layout = layout;
@@ -17,7 +35,7 @@ namespace Lunex::PathTrace {
 	void MaterialPipelineCompiler::Stop() {
 		if (!m_Worker.joinable()) return;
 		{
-			std::lock_guard<std::mutex> lock(m_Mutex);
+			std::lock_guard<std::mutex> lock(m_Mutex);   // (the worker is not between its check and its wait)
 			m_Stop = true;
 		}
 		m_Signal.notify_all();
@@ -49,6 +67,28 @@ namespace Lunex::PathTrace {
 	int MaterialPipelineCompiler::GroupOf(uint64_t key) const {
 		auto it = m_Groups.find(key);
 		return it == m_Groups.end() ? -1 : it->second;
+	}
+
+	bool MaterialPipelineCompiler::HasGivenUp(uint64_t key) const {
+		std::lock_guard<std::mutex> lock(m_Mutex);
+		return m_Broken.contains(key);
+	}
+
+	std::vector<VkPipeline> MaterialPipelineCompiler::BuildLibraries(const std::vector<MaterialJob>& jobs) {
+		std::vector<VkPipeline> built(jobs.size(), VK_NULL_HANDLE);
+		std::atomic<size_t> next{ 0 };
+		auto lane = [&] {
+			LowerThisThread();
+			for (size_t i = next++; i < jobs.size() && !m_Stop; i = next++) {
+				built[i] = BuildMaterialLibrary(jobs[i], m_Layout);
+				m_Pending--;
+			}
+		};
+		std::vector<std::thread> lanes;
+		for (size_t i = 1; i < std::min<size_t>(BuilderCount(), jobs.size()); i++) lanes.emplace_back(lane);
+		lane();
+		for (std::thread& other : lanes) other.join();
+		return built;
 	}
 
 	VkPipeline MaterialPipelineCompiler::BaseLibrary(int kind, bool count) {
@@ -106,23 +146,31 @@ namespace Lunex::PathTrace {
 		int linkedReorder = m_WantReorder;
 		bool linkedCount = m_WantCount;
 		while (true) {
-			MaterialJob job;
-			bool relink = false, more = false;
+			std::deque<MaterialJob> queue;
+			bool relink = false;
 			{
 				std::unique_lock<std::mutex> lock(m_Mutex);
 				m_Signal.wait_for(lock, std::chrono::milliseconds(250), [&] { return m_Stop || !m_Jobs.empty(); });
 				if (m_Stop) return;
-				if (m_Jobs.empty()) relink = linkedReorder != m_WantReorder || linkedCount != m_WantCount;
-				else { job = std::move(m_Jobs.front()); m_Jobs.pop_front(); }
-				more = !m_Jobs.empty();
+				relink = linkedReorder != m_WantReorder || linkedCount != m_WantCount;
+				queue.swap(m_Jobs);
+				if (!queue.empty()) m_Pending++;   // the link of what is built now
 			}
-			if (job.Key) {
-				if (VkPipeline lib = BuildMaterialLibrary(job, m_Layout)) m_Libraries.emplace_back(job.Key, lib);
-				// Several in a row are linked together
-				relink = !more || m_Libraries.size() % 8 == 0;
+			if (!queue.empty()) {
+				const auto start = std::chrono::steady_clock::now();
+				const std::vector<MaterialJob> jobs(std::make_move_iterator(queue.begin()), std::make_move_iterator(queue.end()));
+				const std::vector<VkPipeline> built = BuildLibraries(jobs);
+				if (m_Stop) return;
+				for (size_t i = 0; i < jobs.size(); i++) {
+					if (built[i]) { m_Libraries.emplace_back(jobs[i].Key, built[i]); relink = true; continue; }
+					std::lock_guard<std::mutex> lock(m_Mutex);
+					m_Broken.insert(jobs[i].Key);
+				}
+				const float seconds = std::chrono::duration<float>(std::chrono::steady_clock::now() - start).count();
+				if (seconds > 1.0f) LNX_LOG_INFO("Path tracer: {0} new materials compiled in {1:.1f} s", jobs.size(), seconds);
 			}
 			if (relink) { linkedReorder = m_WantReorder; linkedCount = m_WantCount; Link(); }
-			if (job.Key) m_Pending--;
+			if (!queue.empty()) m_Pending--;
 		}
 	}
 

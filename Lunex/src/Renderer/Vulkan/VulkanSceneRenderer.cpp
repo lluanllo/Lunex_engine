@@ -38,7 +38,7 @@ namespace Lunex {
 		constexpr uint64_t kMeshMaxAge = 600;           // frames without a draw before a mesh is freed
 
 		// Path traced views (viewport and camera preview): the raster engine draws until the
-		// path tracer's pipeline is compiled
+		// path tracer's pipeline and the materials of the scene are compiled
 		bool WantsPathTracing(const VulkanRenderView& view, const SceneResources& r, VulkanPathTracer& tracer) {
 			return view.ViewID < kPreviewFirstView && view.PostProcess && r.Pipelines.PresentPipe &&
 				RenderPipelineRegistry::GetActive()->GetType() == RenderEngineType::PathTracer && view.Wireframe != 2 && tracer.Prepare();
@@ -94,6 +94,8 @@ namespace Lunex {
 		const bool tracedWanted = !pathTrace && WantsTracedLight(view);
 		const bool tracedLight = tracedWanted && tracer.Prepare();
 		stats.ProbesStarting = tracedWanted && !tracedLight && tracer.IsStarting();
+		// Nothing to trace with yet but the scene's materials: they are asked for while the raster engine draws
+		const bool tracerWaits = !pathTrace && !tracedLight && view.ViewID < kPreviewFirstView && tracer.WantsMaterials();
 		// The scene at the view's size, or lower for it to be upscaled
 		const RenderResolution res = ChooseRenderResolution(view, pathTrace);
 		vt.Resize(view.Width, view.Height, res.Width, res.Height);
@@ -109,9 +111,10 @@ namespace Lunex {
 		stats.Lights = static_cast<uint32_t>(data.Lights.size());
 		const glm::mat4 viewProj = view.Projection * view.View;
 		const ViewFrustum frustum = ViewFrustum::FromViewProjection(viewProj);
-		DrawGatherer draws(r, view, { !pathTrace, pathTrace || tracedLight }, data, stats);
+		DrawGatherer draws(r, view, { !pathTrace, pathTrace || tracedLight || tracerWaits }, data, stats);
 		draws.GatherMeshes(scene, frustum);
 		draws.GatherMeshParticles(scene, frustum);
+		if (tracerWaits) { tracer.RequestMaterials(data.Traced); stats.PathCompiling = tracer.GetCompiling(); }
 		GatherVolumes(scene, view, data);
 		r.Volumes.Prepare(static_cast<uint32_t>(data.Volumes.size()));
 		const glm::mat4 prevViewProj = vt.Motion.BeginFrame(viewProj, view.ViewID < kPreviewFirstView);

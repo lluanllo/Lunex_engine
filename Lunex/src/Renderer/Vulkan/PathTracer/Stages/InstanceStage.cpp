@@ -184,7 +184,6 @@ namespace Lunex::PathTrace::Stages {
 						scene.Bake.Instance = static_cast<uint32_t>(scene.Instances.size());
 					}
 				}
-				else r.Materials.Request(*item.Graph, key);
 			}
 			for (int t = 0; t < 12; t++) g.Tex[t] = r.Textures.IndexOf(item.Textures[t], r.Tick);
 
