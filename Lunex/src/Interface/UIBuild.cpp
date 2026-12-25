@@ -191,6 +191,13 @@ namespace Lunex::GameUI {
 
 			bool IsOnly(entt::entity h) const { return V.Only != 0xFFFFFFFFu && static_cast<uint32_t>(h) == V.Only; }
 
+			// The element is the canvas or something under it
+			bool Holds(entt::entity canvas, uint32_t element) {
+				if (element == 0xFFFFFFFFu) return false;
+				for (Entity e{ static_cast<entt::entity>(element), &S }; e; e = S.GetParent(e)) if (static_cast<entt::entity>(e) == canvas) return true;
+				return false;
+			}
+
 			void PlaceCanvases() {
 				const glm::vec2 reference(UISystem::kReferenceWidth, UISystem::kReferenceHeight);
 				for (CanvasFrame& c : Canvases) {
@@ -199,6 +206,7 @@ namespace Lunex::GameUI {
 					if (!c.C) continue;
 					c.Opacity = c.C->Opacity;
 					c.Drawn = (c.C->Visible && c.Opacity > 0.0f) || IsOnly(c.Handle);
+					if (V.ScreenOf && c.C->Space == UICanvasComponent::SpaceType::Screen) c.Drawn = Holds(c.Handle, *V.ScreenOf);
 					if (c.C->Space == UICanvasComponent::SpaceType::Screen) {
 						const glm::vec2 margin = V.Size * std::clamp(c.C->SafeArea, 0.0f, 0.4f);
 						c.Rect = { V.Min.x + margin.x, V.Min.y + margin.y, V.Size.x - margin.x * 2.0f, V.Size.y - margin.y * 2.0f };

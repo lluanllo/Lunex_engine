@@ -208,12 +208,7 @@ namespace Lunex::ScriptBuild {
 		if (!fs::exists(dll, ec)) return true;
 		auto dllTime = fs::last_write_time(dll, ec);
 		if (ec) return true;
-		auto scriptTime = fs::last_write_time(scriptFile, ec);
-		if (!ec && scriptTime > dllTime) return true;
-		for (const fs::path& extra : extraSources) {
-			auto t = fs::last_write_time(extra, ec);
-			if (!ec && t > dllTime) return true;
-		}
+		if (NewestSourceTime(scriptFile, extraSources) > dllTime) return true;
 		fs::path root = FindEngineRoot(scriptFile.parent_path());
 		return !root.empty() && NewestApiTime(root) > dllTime;
 	}

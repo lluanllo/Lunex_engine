@@ -6,21 +6,14 @@
 #include "Scene/Scene.h"
 #include "Scene/Components.h"
 #include "Scene/Systems/UISystem.h"
-#include "Cinematics/SequenceScreen.h"
 
 #include <imgui.h>
 
 namespace Lunex {
 
-	void GameUIOverlay::Draw(Scene* scene, EntitySelection& selection, const ViewportProjection& projection, SceneMode mode, bool hovered, bool focused) {
+	void GameUIOverlay::Draw(Scene* scene, EntitySelection& selection, const ViewportProjection& projection, SceneMode mode, bool showInterface, bool hovered, bool focused) {
 		m_Editing = false;
 		if (!scene) return;
-		if (mode == SceneMode::Edit && !ShowWhileEditing) {
-			// The fades and subtitles of the Sequencer still show
-			const auto& rect = projection.GetRect();
-			Cinematics::DrawScreen(ImGui::GetWindowDrawList(), rect.Min, rect.Size());
-			return;
-		}
 		const bool play = mode == SceneMode::Play;
 		Entity selected = selection.GetActive();
 		const bool editing = !play && selected && selected.HasComponent<UIElementComponent>();
@@ -35,6 +28,8 @@ namespace Lunex {
 		view.Keys = play && (hovered || focused) && (!ImGui::GetIO().WantTextInput || UISystem::IsTyping());
 		view.ViewProjection = &viewProjection;
 		if (editing) view.Highlight = static_cast<uint32_t>(selected);
+		const uint32_t shown = selected ? static_cast<uint32_t>(selected) : 0xFFFFFFFFu;
+		if (mode == SceneMode::Edit && !showInterface) view.ScreenOf = &shown;
 		if (mode != SceneMode::Edit) DebugDraw::Render(ImGui::GetWindowDrawList(), viewProjection, view.Min, view.Size, scene->IsPaused() ? 0.0f : ImGui::GetIO().DeltaTime);
 		UISystem::Render(*scene, ImGui::GetWindowDrawList(), view);
 		if (!editing) return;

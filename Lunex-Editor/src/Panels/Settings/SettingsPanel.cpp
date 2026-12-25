@@ -3,6 +3,7 @@
 
 #include "Pages/PathTracerPage.h"
 #include "Pages/PhysicsPage.h"
+#include "Pages/ProjectPage.h"
 #include "Pages/RasterPage.h"
 #include "Pages/RenderPage.h"
 #include "Pages/ViewportPage.h"
@@ -26,6 +27,7 @@ namespace Lunex {
 		m_Pages.push_back(std::make_unique<WorldPage>());
 		m_Pages.push_back(std::make_unique<PhysicsPage>());
 		m_Pages.push_back(std::make_unique<ViewportPage>());
+		m_Pages.push_back(std::make_unique<ProjectPage>());
 	}
 
 	SettingsPanel::~SettingsPanel() = default;

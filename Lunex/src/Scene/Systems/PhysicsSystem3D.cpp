@@ -21,7 +21,7 @@ namespace Lunex {
 
 	void PhysicsSystem3D::OnAttach(SceneContext& context) {
 		m_Context = &context;
-		LNX_LOG_INFO("PhysicsSystem3D attached");
+		LNX_LOG_TRACE("PhysicsSystem3D attached");
 	}
 
 	void PhysicsSystem3D::OnDetach() {
@@ -29,7 +29,7 @@ namespace Lunex {
 			ShutdownPhysics();
 		}
 		m_Context = nullptr;
-		LNX_LOG_INFO("PhysicsSystem3D detached");
+		LNX_LOG_TRACE("PhysicsSystem3D detached");
 	}
 
 	void PhysicsSystem3D::OnRuntimeStart(SceneMode mode) {

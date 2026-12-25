@@ -87,7 +87,8 @@ namespace Lunex {
 
 		void SelectRange(Entity from, Entity to);
 		void BeginRename(Entity entity);
-		bool PassesFilter(Entity entity) const;
+		bool IsSearching() const { return m_SearchFilter[0] != '\0'; }
+		std::vector<Entity> FindMatches() const;
 		UI::Color GetEntityTypeColor(Entity entity) const;
 		std::vector<Entity> GetRootEntities() const;
 
@@ -100,6 +101,10 @@ namespace Lunex {
 		// Order in which entities were drawn last frame (for Shift+click range selection)
 		std::vector<Entity> m_DrawOrder;
 		std::vector<Entity> m_DrawOrderBuilding;
+
+		// Selected somewhere else (viewport, search, a script): its parents open and its row comes into view
+		Entity m_LastActive, m_Reveal;
+		std::vector<Entity> m_RevealPath;
 
 		int m_RowIndex = 0;
 		int m_TotalEntities = 0;

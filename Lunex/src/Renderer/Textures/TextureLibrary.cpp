@@ -136,7 +136,9 @@ namespace Lunex::TextureLibrary {
 
 		if (missing.size() > 1) {
 			const double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count();
-			LNX_LOG_INFO("Textures: {0} of {1} loaded ({2} from the cache) in {3:.0f} ms", uploaded, missing.size(), fromCache, ms);
+			constexpr const char* text = "Textures: {0} of {1} loaded ({2} from the cache) in {3:.0f} ms";
+			if (ms > 100.0) LNX_LOG_INFO(text, uploaded, missing.size(), fromCache, ms);
+			else LNX_LOG_TRACE(text, uploaded, missing.size(), fromCache, ms);
 		}
 		return result;
 	}

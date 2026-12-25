@@ -43,6 +43,10 @@ namespace Lunex {
 			float Zoom = 1.0f;                            // pixels of Size per pixel of the screen it stands for
 			bool Design = false;                          // canvases in the world at the center
 			uint32_t Only = 0xFFFFFFFFu;                  // just this canvas or element, even if it is hidden
+			// Editor viewport: of the canvases on the screen, just the one with this element in it (they cover the scene).
+			// Null: all of them; an element of no canvas or 0xFFFFFFFF: none. Those in the world, and the elements
+			// without a canvas, are always drawn
+			const uint32_t* ScreenOf = nullptr;
 		};
 		static void Render(Scene& scene, ImDrawList* drawList, const View& view);
 

@@ -17,6 +17,8 @@ namespace Lunex {
 	class ViewportOverlayBar {
 	public:
 		ViewportBarAction Draw(ViewportSettings& settings, const ViewportRect& viewport, bool enabled);
+		// Room it takes at the right of the viewport, the margin included (the play buttons stay out of it)
+		static float ReservedWidth(float viewportWidth);
 		// Mouse over the bar or its popup (clicks there must not pick entities)
 		bool IsOver() const { return m_Over; }
 

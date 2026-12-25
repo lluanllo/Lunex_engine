@@ -5,6 +5,7 @@
 
 #include "stpch.h"
 #include "ContentBrowserPanel.h"
+#include "Project/ProjectManager.h"
 #include "AssetFileOperations.h"
 #include "AssetFileTypes.h"
 
@@ -98,6 +99,7 @@ namespace Lunex {
 		});
 		ScopedStyle windowPadding(ImGuiStyleVar_WindowPadding, ImVec2(0, 0));
 
+		DrawDeleteDialog();
 		if (!BeginPanel("Content Browser")) {
 			EndPanel();
 			return;
@@ -385,6 +387,10 @@ namespace Lunex {
 			if (MenuItem("Import as Mesh Asset...") && m_OnModelImport) m_OnModelImport(path);
 			Separator();
 		}
+		if (single && ext == ".lunex") {
+			if (MenuItem("Set as start scene")) SetAsStartScene(path);
+			Separator();
+		}
 		if (single && ext == ".lumat") {
 			if (MenuItem("Open in Material Editor")) OpenAsset(path);
 			Separator();
@@ -451,6 +457,20 @@ namespace Lunex {
 		}
 	}
 
+	// Written into the project file by ProjectAutosave
+	void ContentBrowserPanel::SetAsStartScene(const std::filesystem::path& path) {
+		const auto project = ProjectManager::GetActiveProject();
+		if (!project) return;
+		std::error_code error;
+		const auto relative = std::filesystem::relative(path, project->GetAssetDirectory(), error);
+		if (error || relative.empty() || *relative.begin() == "..") {
+			LNX_LOG_WARN("The start scene has to be in the assets of the project: {0}", path.string());
+			return;
+		}
+		project->GetConfig().StartScene = relative.generic_string();
+		LNX_LOG_INFO("Start scene: {0}", relative.generic_string());
+	}
+
 	void ContentBrowserPanel::BeginRename(const std::filesystem::path& path) {
 		m_NameDialog.Open("Rename Item", "Enter new name:", "Rename", path.filename().string(),
 			[this, path](const std::string& name) {
@@ -463,6 +483,29 @@ namespace Lunex {
 	}
 
 	void ContentBrowserPanel::DeleteItems(const std::vector<std::filesystem::path>& items) {
+		m_PendingDelete = items;   // may come from a shortcut, outside the ImGui frame
+	}
+
+	void ContentBrowserPanel::DrawDeleteDialog() {
+		constexpr const char* kTitle = "Delete assets";
+		if (m_PendingDelete.empty()) return;
+		if (!ImGui::IsPopupOpen(kTitle)) ImGui::OpenPopup(kTitle);
+		ImGui::SetNextWindowPos(ImGui::GetMainViewport()->GetCenter(), ImGuiCond_Appearing, ImVec2(0.5f, 0.5f));
+		if (!ImGui::BeginPopupModal(kTitle, nullptr, ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoSavedSettings)) return;
+
+		if (m_PendingDelete.size() == 1) ImGui::Text("Move \"%s\" to the recycle bin?", m_PendingDelete.front().filename().string().c_str());
+		else ImGui::Text("Move %zu items to the recycle bin?", m_PendingDelete.size());
+		ImGui::Spacing();
+		const bool confirm = ImGui::Button("Delete", ImVec2(110.0f, 0.0f));
+		ImGui::SameLine();
+		const bool cancel = ImGui::Button("Cancel", ImVec2(110.0f, 0.0f)) || ImGui::IsKeyPressed(ImGuiKey_Escape);
+		if (confirm || cancel) ImGui::CloseCurrentPopup();
+		ImGui::EndPopup();
+		if (!confirm && !cancel) return;
+
+		const std::vector<std::filesystem::path> items = std::move(m_PendingDelete);
+		m_PendingDelete.clear();
+		if (cancel) return;
 		for (const auto& item : items) {
 			if (AssetFiles::Delete(item)) m_Thumbnails.Forget(item);
 		}

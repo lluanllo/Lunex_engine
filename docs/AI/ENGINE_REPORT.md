@@ -25,7 +25,7 @@ El mismo 24-12-2026 se arregló lo que el juego había destapado. Los apartados 
 |---|---|---|
 | A1 | Las entidades comparten modelo y material en memoria (`MeshAsset::LoadShared`, `MaterialRegistry::LoadCurrent`). Quien cambia su malla pide una copia (`MeshComponent::OwnModel`) | Medido: de 597 modelos leídos a 181 |
 | A2, A3 | En OpenGL un shader por código, no por material, y los de la escena se compilan al cargarla | Medido, tres veces: hasta el segundo fotograma, de 22,8 a 6,7 s en OpenGL y de 14,8 a 10,7 s en Vulkan |
-| C1 a C4 | `input.WasKeyPressed`, `scene.Create`, `scene.Instantiate`, `scene.Destroy`, `Hit::Bone`, `nav.SetSpeed`, `nav.SetEnabled`, `nav.IsOnMesh` | Escena `ScriptApi` del proyecto de referencia |
+| C1 a C4 | `input.WasKeyPressed`, `scene.Create`, `scene.Instantiate`, `scene.Destroy`, `Hit::Bone`, `nav.SetSpeed`, `nav.SetEnabled`, `nav.IsOnMesh` | Escena "ScriptApi" del proyecto de referencia |
 | C5 | `character.SetHeight`, `SetVelocity`, `SetGravityScale` | La misma escena: pasa agachado por un hueco y ahí no puede levantarse |
 | C6 | El barrido de cápsula ignora los contactos que no se oponen al movimiento | `Lunex-Tests`, suite Physics |
 | C7 | `ISceneSystem::OnRuntimePrepare`: navegación, secuencias y mezclador listos antes del primer `Start` | La misma escena |

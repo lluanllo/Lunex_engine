@@ -3,6 +3,11 @@
 #include <memory>
 #include "PlatformDetection.h"
 
+// The build files define LN_DEBUG in the Debug configuration
+#if defined(LN_DEBUG) && !defined(LNX_DEBUG)
+    #define LNX_DEBUG
+#endif
+
 #ifdef LNX_DEBUG
     #if defined(LNX_PLATFORM_WINDOWS)
         #define LNX_DEBUGBREAK() __debugbreak()
@@ -18,8 +23,10 @@
 #endif
 
 #ifdef LNX_ENABLE_ASSERTS
-    #define LNX_ASSERT(x, ...)       { if(!(x)) { LNX_LOG_ERROR("Assertion Failed: {0}", __VA_ARGS__); LNX_DEBUGBREAK; } }
-    #define LNX_CORE_ASSERT(x, ...)  { if(!(x)) { LNX_LOG_ERROR("Assertion Failed: {0}", __VA_ARGS__); LNX_DEBUGBREAK(); } }
+    namespace Lunex { void ReportFailedAssert(const char* condition, const char* message, const char* file, int line); }   // to the log
+    // The message, when there is one, is a string literal
+    #define LNX_CORE_ASSERT(x, ...)  { if(!(x)) { ::Lunex::ReportFailedAssert(#x, "" __VA_ARGS__, __FILE__, __LINE__); LNX_DEBUGBREAK(); } }
+    #define LNX_ASSERT(x, ...)       LNX_CORE_ASSERT(x, __VA_ARGS__)
 #else
     #define LNX_ASSERT(x, ...)
     #define LNX_CORE_ASSERT(x, ...)

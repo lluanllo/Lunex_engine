@@ -5,10 +5,6 @@
 
 namespace Lunex::AssetTemplates {
 
-	std::string Scene(const std::string& name) {
-		return "Scene: " + name + "\nVersion: 3\nEntities:\n";
-	}
-
 	std::string Script(const std::string& className) {
 		return R"(#include "../../Lunex-ScriptCore/src/LunexScriptingAPI.h"
 

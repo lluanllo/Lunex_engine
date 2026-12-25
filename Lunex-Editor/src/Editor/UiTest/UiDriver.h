@@ -9,6 +9,7 @@
  *
  *   LUNEX_UITEST=<script>        the test (commands below, one per line, # comments)
  *   LUNEX_UITEST_OUT=<folder>    where it writes uitest.log (PASS / FAIL lines) and the pictures
+ *   LUNEX_UITEST_AUTOSAVE=<s>    scene autosave (every s seconds) and recovery on, that tests have off
  *
  * Commands ("..." quoted strings; a label matches the whole label, its visible part before ##,
  * or, starting with ~, any part of it; "in" limits it to windows whose name contains the text):

@@ -27,12 +27,12 @@ namespace Lunex {
 		// Initialize scripting engine with the owning scene
 		m_ScriptingEngine->Initialize(context.OwningScene);
 		
-		LNX_LOG_INFO("ScriptSystem attached");
+		LNX_LOG_TRACE("ScriptSystem attached");
 	}
 
 	void ScriptSystem::OnDetach() {
 		m_Context = nullptr;
-		LNX_LOG_INFO("ScriptSystem detached");
+		LNX_LOG_TRACE("ScriptSystem detached");
 	}
 
 	void ScriptSystem::OnRuntimeStart(SceneMode mode) {
