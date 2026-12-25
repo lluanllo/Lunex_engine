@@ -12,6 +12,7 @@
 #include "Scene/SaveGame.h"
 #include "Scene/Components.h"
 #include "Scene/Systems/AudioSystem.h"
+#include "Scene/Systems/SceneRenderSystem.h"
 #include "Scene/Systems/UISystem.h"
 #include "Scripting/ScriptingEngine.h"
 #include "Scripting/Runtime/GameOptions.h"
@@ -320,7 +321,11 @@ namespace Lunex {
 		switch (m_Mode) {
 			case SceneMode::Edit:     m_Active->OnUpdateEditor(ts, camera); break;
 			case SceneMode::Simulate: m_Active->OnUpdateSimulation(ts, camera); break;
-			case SceneMode::Play:     m_Active->OnUpdateRuntime(ts); break;
+			case SceneMode::Play:
+				m_Active->OnUpdateRuntime(ts);
+				// A game without a camera is seen from the editor's
+				if (auto* renderSystem = m_Active->GetSystem<SceneRenderSystem>(); renderSystem && !m_Active->GetPrimaryCameraEntity()) renderSystem->RenderScene(camera);
+				break;
 		}
 	}
 
