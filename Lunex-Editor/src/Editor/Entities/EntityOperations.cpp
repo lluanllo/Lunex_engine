@@ -4,6 +4,7 @@
 #include "Editor/Selection/EntitySelection.h"
 
 #include "Asset/Prefab.h"
+#include "Asset/PrefabLinks.h"
 #include "Assets/Mesh/MeshAsset.h"
 #include "Scene/Components.h"
 #include "Project/Project.h"
@@ -289,7 +290,8 @@ namespace Lunex {
 
 	std::filesystem::path EntityOperations::CreatePrefab(Entity entity) {
 		if (!entity) return {};
-		Ref<Prefab> prefab = Prefab::CreateFromEntity(entity, true);
+		std::unordered_map<uint64_t, uint64_t> prefabIDs;
+		Ref<Prefab> prefab = Prefab::CreateFromEntity(entity, true, &prefabIDs);
 		if (!prefab) { LNX_LOG_ERROR("Could not make a prefab of {0}", entity.GetName()); return {}; }
 
 		std::filesystem::path directory = m_PrefabsDirectory;
@@ -303,6 +305,8 @@ namespace Lunex {
 			path = directory / (entity.GetName() + " (" + std::to_string(i) + ").luprefab");
 		if (!prefab->SaveToFile(path)) { LNX_LOG_ERROR("Could not save the prefab {0}", path.string()); return {}; }
 		LNX_LOG_INFO("Prefab created: {0}", path.filename().string());
+		// The entity it was made from is a copy of it (one inside another copy stays part of that)
+		if (const Entity root = PrefabLinks::RootOf(entity); !root || root == entity) PrefabLinks::Link(entity, path, prefabIDs);
 		return path;
 	}
 
@@ -361,7 +365,7 @@ namespace Lunex {
 		if (!m_Scene || !std::filesystem::exists(path)) return {};
 		Ref<Prefab> prefab = Prefab::LoadFromFile(path);
 		if (!prefab) { LNX_LOG_ERROR("Could not load the prefab {0}", path.string()); return {}; }
-		Entity root = prefab->Instantiate(m_Scene, position);
+		Entity root = prefab->Instantiate(m_Scene, position, true);
 		if (root) m_Selection.Select(root);
 		return root;
 	}

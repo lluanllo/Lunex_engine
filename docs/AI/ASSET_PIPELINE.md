@@ -70,6 +70,8 @@ Exported games rewrite absolute paths (see [Export](#export)).
 | `.lusave` | save game (YAML) in `%APPDATA%/Lunex/Saves/<project>` | `Lunex/src/Scene/SaveGame.h` | `save` in scripts | none | slot name |
 | `Options.yaml` | the player's saved options, in the same folder | `Lunex/src/Scripting/Runtime/GameOptionsFile.h` | `settings.Save` in scripts | none | none; read when the game starts |
 
+Scenes keep linked copies of a prefab as ordinary entities plus `PrefabLinkComponent` ([ECS guide](ECS_GUIDE.md)): a missing file leaves them as they are (one warning). "Apply" rewrites the `.luprefab` (`PrefabLinks::Apply`).
+
 `.lutex` and `.lufont` are only names in `Lunex/src/Assets/Core/Asset.h`; `.luskel` and `.luparticle` only in the content browser (`Lunex-Editor/src/Panels/ContentBrowser/AssetFileTypes.cpp`). Nothing reads or writes them. Textures and fonts are used as their source files. The interface has **no asset file**: it is entities with `UICanvasComponent` and `UIElementComponent` in scenes and prefabs.
 
 The Create menu is `ContentBrowserPanel::RenderCreateMenu`, double click is `ContentBrowserPanel::OpenAsset` (`Lunex-Editor/src/Panels/ContentBrowser/ContentBrowserPanel.cpp`).

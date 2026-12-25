@@ -269,7 +269,7 @@ Son huecos pequeños. Juntos son los que más tiempo costaron.
 | Elegir la escena inicial del proyecto | Código: no hay control | Medio |
 | Copiar y pegar entidades | Código | Medio |
 | Volver a abrir la línea de tiempo tras cerrarla | Código | Medio |
-| Cambios de un prefab aplicados o descartados por copia | Código: no hay funciones para ello | Medio |
+| Cambios de un prefab aplicados o descartados por copia | Hecho (copias enlazadas, `Asset/PrefabLinks`); sin prefabs anidados ni editor de prefabs | Medio |
 | Recargar un script sin parar la partida | Hecho (ver la tabla de lo hecho) | Medio |
 | Volver a compilar un script cuando cambia una cabecera suya | Ejecutado: hay que tocar el fichero principal | Medio |
 | Un aviso de coste: triángulos, materiales y luces de la escena | Ejecutado: hubo modelos de 100 000 triángulos sin que nada avisara | Medio |
@@ -475,7 +475,7 @@ Calcomanías (S-M), casillas de sombra en la malla (S), sombras con transparenci
 
 **Antes de empezar:** que alguien haga un nivel pequeño solo con el editor y apunte cada molestia. Sin eso, esta lista es una suposición.
 
-Lo ya sabido: copiar y pegar entidades, elegir la escena inicial, prefabs con cambios por copia, recompilar cuando cambia una cabecera, recargar scripts sin parar, la línea de tiempo que no vuelve, y que duplicar un material le dé un identificador nuevo.
+Lo ya sabido: copiar y pegar entidades, elegir la escena inicial, prefabs con cambios por copia (hecho), recompilar cuando cambia una cabecera, recargar scripts sin parar, la línea de tiempo que no vuelve, y que duplicar un material le dé un identificador nuevo.
 
 **Se acepta cuando:** esa persona repite el nivel y su lista de molestias graves está vacía.
 
