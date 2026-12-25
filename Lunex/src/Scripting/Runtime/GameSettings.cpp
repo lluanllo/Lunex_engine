@@ -3,6 +3,7 @@
 #include "GameOptions.h"
 #include "GameWindow.h"
 #include "Renderer/Pipeline/RenderPipeline.h"
+#include "Renderer/Quality.h"
 #include "Renderer/Upscaling/UpscalerSupport.h"
 #include "RHI/Vulkan/Streamline/FrameGeneration.h"
 #include "Project/Export/BuildProfile.h"
@@ -28,6 +29,14 @@ namespace Lunex::GameSettings {
 			RenderPipelineRegistry::SetRequested(type);
 			return true;
 		}
+
+		// A quality level is its factors: they are what is put back (the project's may be of no level)
+		constexpr const char* kQualityLevel = "Quality.Level";
+		constexpr const char* kQualityFactors[] = {
+			#define LNX_X(f) "Quality." #f,
+			LNX_QUALITY_FIELDS(LNX_X)
+			#undef LNX_X
+		};
 
 		SettingValue RenderEngineValue() {
 			SettingValue value;
@@ -98,6 +107,15 @@ namespace Lunex::GameSettings {
 			Originals().try_emplace(path, before);
 			return true;
 		}
+		if (path == kQualityLevel) {
+			QualityConfig known;
+			if (value.Count != 0 || !Quality::SetLevel(known, value.Text)) return false;
+			for (const char* factor : kQualityFactors) {
+				SettingValue own;
+				if (SettingsAccess::Get(factor, own)) Originals().try_emplace(factor, own);
+			}
+			return SettingsAccess::Set(path, value);
+		}
 		SettingValue before;
 		if (!SettingsAccess::Get(path, before) || !SettingsAccess::Set(path, value)) return false;
 		Originals().try_emplace(path, before);
@@ -123,7 +141,9 @@ namespace Lunex::GameSettings {
 	}
 
 	void Accept(const std::string& path) {
-		if (GameBuild::IsGame()) Originals().erase(path);
+		if (!GameBuild::IsGame()) return;
+		Originals().erase(path);
+		if (path == kQualityLevel) for (const char* factor : kQualityFactors) Originals().erase(factor);
 	}
 
 	void AcceptAll() { Originals().clear(); }

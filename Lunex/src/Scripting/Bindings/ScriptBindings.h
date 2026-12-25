@@ -15,6 +15,7 @@
 #include "Scene/Entity.h"
 #include "Scene/Scene.h"
 #include "Scene/Components.h"
+#include "Scripting/ScriptReload.h"
 
 #include <string>
 
@@ -25,6 +26,10 @@ namespace Lunex::ScriptBindings {
 		Scene* CurrentScene = nullptr;   // the scene the scripts run in
 		float DeltaTime = 0.016f;        // of the frame being updated
 		size_t LoadingScript = 0;        // script of the entity being loaded (its inspector overrides)
+		// Only while a script starts, or ends to start again (ScriptReload.h)
+		bool Reloading = false;
+		const ScriptReload::Values* Carried = nullptr;        // what its earlier version left
+		std::vector<ScriptReload::Variable>* Kept = nullptr;  // where its KeepVar go
 	};
 	Runtime& State();
 	inline Scene* CurrentScene() { return State().CurrentScene; }
@@ -72,6 +77,8 @@ namespace Lunex::ScriptBindings {
 	void BindAnimatorService();
 	void BindWorldService();
 	void BindSettingsService();
+	void BindDataService();
 	void BindProfilerService();
+	void BindReloadService();
 
 }

@@ -35,6 +35,9 @@ namespace Lunex {
 
         // Carga un plugin desde la ruta especificada
         bool Load(const std::string& path, EngineContext* context);
+        // The two halves of Load: the library with its module, then the script starts
+        bool Open(const std::string& path);
+        void Start(EngineContext* context);
 
         // Descarga el plugin actual
         void Unload();

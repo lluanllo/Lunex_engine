@@ -59,6 +59,7 @@ namespace Lunex {
 		using namespace UI;
 		DrawHeader(entity);
 		DrawAddMenu(entity);
+		if (m_Context->GetMode() == SceneMode::Edit && m_PrefabCard.Draw(entity)) return;
 
 		// Category chips of the components in use
 		const auto& inspectors = GetComponentInspectors();

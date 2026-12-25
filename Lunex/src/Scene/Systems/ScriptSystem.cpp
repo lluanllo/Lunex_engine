@@ -84,11 +84,8 @@ namespace Lunex {
 	// Script System API
 	// ========================================================================
 
-	void ScriptSystem::ReloadScripts() {
-		if (m_Context && m_Context->Registry) {
-			// Re-initialize scripting engine
-			m_ScriptingEngine->Initialize(m_Context->OwningScene);
-		}
+	size_t ScriptSystem::ReloadScripts() {
+		return m_ScriptingEngine->ReloadRebuilt();
 	}
 
 	// ========================================================================

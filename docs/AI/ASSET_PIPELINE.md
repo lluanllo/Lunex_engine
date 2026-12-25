@@ -63,12 +63,15 @@ Exported games rewrite absolute paths (see [Export](#export)).
 | `.lublueprint` | visual script | `BlueprintAsset` in `Lunex/src/Scripting/Blueprint/Blueprint.h` | Create > Blueprint | blueprint editor | `BlueprintComponent::BlueprintPath` |
 | `.lubehavior` | behavior tree and blackboard | `BehaviorTree` in `Lunex/src/AI/BehaviorTree.h` | Create > Behavior Tree | tree editor | `BehaviorTreeComponent::Tree` |
 | `.lusequence` | cinematic | `Sequence` in `Lunex/src/Cinematics/Sequence.h` | Create > Sequence | sequencer | `SequenceComponent::Sequence` |
+| `.ludata` | data table: rows by name, typed columns (YAML, one value per line) | `DataTableAsset` in `Lunex/src/Assets/Data/DataTableAsset.h` | Create > Data Table | grid editor | scripts (`data.Open`) and blueprints, by path |
 | `.luaudio` | sound event: clips, bus, 3D (YAML) | `AudioAsset` in `Lunex/src/Audio/AudioAsset.h` | Create > Audio Asset | audio editor | `AudioSourceComponent::Source` (also takes a plain audio file) |
 | `.lumusic` | dynamic music | `MusicAsset` in `Lunex/src/Audio/AudioMusic.h` | Create > Music | music editor | `MusicComponent::Music` |
 | `.lunav` | baked navmesh (binary) | `Lunex/src/Navigation/NavMesh.h` | Bake in the navmesh inspector | none | `NavMeshVolumeComponent::Baked`; made at start when empty |
 | `.cpp` | script | `Lunex/src/Scripting/ScriptBuild.h` | Create > Script | the system's editor | `ScriptComponent` |
 | `.lusave` | save game (YAML) in `%APPDATA%/Lunex/Saves/<project>` | `Lunex/src/Scene/SaveGame.h` | `save` in scripts | none | slot name |
 | `Options.yaml` | the player's saved options, in the same folder | `Lunex/src/Scripting/Runtime/GameOptionsFile.h` | `settings.Save` in scripts | none | none; read when the game starts |
+
+Scenes keep linked copies of a prefab as ordinary entities plus `PrefabLinkComponent` ([ECS guide](ECS_GUIDE.md)): a missing file leaves them as they are (one warning). "Apply" rewrites the `.luprefab` (`PrefabLinks::Apply`).
 
 `.lutex` and `.lufont` are only names in `Lunex/src/Assets/Core/Asset.h`; `.luskel` and `.luparticle` only in the content browser (`Lunex-Editor/src/Panels/ContentBrowser/AssetFileTypes.cpp`). Nothing reads or writes them. Textures and fonts are used as their source files. The interface has **no asset file**: it is entities with `UICanvasComponent` and `UIElementComponent` in scenes and prefabs.
 

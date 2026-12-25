@@ -44,6 +44,26 @@ namespace Lunex::ComponentSerializers::Entries {
 			[](const YAML::Node& node, Entity entity) { entity.AddOrReplaceComponent<HiddenComponent>(); });
 	}
 
+	ComponentSerializer PrefabLink() {
+		return ComponentSerializer::For<PrefabLinkComponent>("PrefabLinkComponent",
+			[](YAML::Emitter& out, const PrefabLinkComponent& c) {
+				out << YAML::Key << "Prefab" << YAML::Value << c.Prefab;
+				out << YAML::Key << "Source" << YAML::Value << c.Source;
+				out << YAML::Key << "Changed" << YAML::Value << c.Changed;
+				out << YAML::Key << "Version" << YAML::Value << c.Version;
+				out << YAML::Key << "Removed" << YAML::Value << c.Removed;
+			},
+			[](const YAML::Node& node, Entity entity) {
+				constexpr const char* kName = "PrefabLinkComponent";
+				auto& c = entity.AddOrReplaceComponent<PrefabLinkComponent>();
+				YamlFields::Read(node, "Prefab", c.Prefab, kName);
+				YamlFields::Read(node, "Source", c.Source, kName);
+				YamlFields::Read(node, "Changed", c.Changed, kName);
+				YamlFields::Read(node, "Version", c.Version, kName);
+				YamlFields::Read(node, "Removed", c.Removed, kName);
+			});
+	}
+
 	// Parent and children by UUID; written only for entities in a hierarchy
 	ComponentSerializer Relationship() {
 		ComponentSerializer serializer = ComponentSerializer::For<RelationshipComponent>("RelationshipComponent",

@@ -6,6 +6,7 @@
 #include "Editor/Undo/UndoHistory.h"
 #include "Scene/Scene.h"
 #include "Scene/SceneSerializer.h"
+#include "Asset/PrefabLinks.h"
 #include "Scene/SaveGame.h"
 #include "Scene/Components.h"
 #include "Scene/Systems/UISystem.h"
@@ -118,6 +119,7 @@ namespace Lunex {
 
 	bool SceneSession::Write(const Ref<Scene>& scene, const std::filesystem::path& path) const {
 		if (BeforeUse) BeforeUse();
+		if (scene) PrefabLinks::BeforeSave(*scene);   // linked copies record what they changed
 		return SceneSerializer(scene).Serialize(path.string());
 	}
 

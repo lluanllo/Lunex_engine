@@ -17,11 +17,12 @@ namespace Lunex::VulkanScene::Passes {
 	void SunShadow(PassContext& pc, const std::vector<DrawItem>& casters, const SunShadowFit& sun, bool enabled) {
 		SceneResources& r = pc.Resources;
 		if (enabled) {
-			BeginDepthPass(pc, r.Shadow.get(), kShadowSize, true);
+			BeginDepthPass(pc, r.Shadow.get(), r.Shadow->GetWidth(), true);
+			const uint32_t size = sun.CascadeSize;
 			VkPipeline bound = VK_NULL_HANDLE;
 			for (int c = 0; c < sun.Count; c++) {
 				// Cascade c: tile (c % 2, c / 2) of the atlas
-				SetViewport(pc.Cmd, static_cast<float>((c % 2) * kSunCascadeSize), static_cast<float>((c / 2) * kSunCascadeSize), kSunCascadeSize, kSunCascadeSize);
+				SetViewport(pc.Cmd, static_cast<float>((c % 2) * size), static_cast<float>((c / 2) * size), size, size);
 				for (const DrawItem& d : casters) {
 					if (!sun.Touches(c, d.BoundsCenter, d.BoundsRadius)) continue;
 					const VkPipeline pipeline = d.Skinned ? r.Pipelines.ShadowSkinnedPipe : r.Pipelines.ShadowPipe;
@@ -41,12 +42,12 @@ namespace Lunex::VulkanScene::Passes {
 		if (layout.Owners.empty() || !r.LocalShadow || !r.LocalShadowStatic) return;
 		if (!r.Pipelines.ShadowLocalPipe) { r.LocalShadowTiles.Invalidate(); return; }
 		const uint32_t tileSize = layout.TileSize;
-		const uint32_t perRow = kLocalShadowSize / tileSize;
+		const uint32_t perRow = layout.AtlasSize / tileSize;
 		auto corner = [&](uint32_t t) { return VkOffset2D{ static_cast<int32_t>((t % perRow) * tileSize), static_cast<int32_t>((t / perRow) * tileSize) }; };
 		// Draws `tiles` into `target`, each cleared first unless it starts from a copy
 		auto drawTiles = [&](VulkanTexture2D* target, const std::vector<LocalShadowWork::Tile>& tiles, bool clear) {
 			if (tiles.empty()) return;
-			BeginDepthPass(pc, target, kLocalShadowSize, false);
+			BeginDepthPass(pc, target, layout.AtlasSize, false);
 			VkPipeline bound = VK_NULL_HANDLE;
 			for (const LocalShadowWork::Tile& tile : tiles) {
 				const LocalShadowLayout::Owner& owner = layout.Owners[tile.Index];

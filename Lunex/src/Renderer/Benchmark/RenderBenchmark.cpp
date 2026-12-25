@@ -108,9 +108,10 @@ namespace Lunex {
 		// (opening the project chose its own)
 		RenderPipelineRegistry::SetRequested(t.Raster ? RenderEngineType::Rasterizer : RenderEngineType::PathTracer);
 		PostProcessConfig& pp = PostProcessRenderer::GetConfig();
-		if (!m_ProjectPost) m_ProjectPost = std::make_unique<PostProcessConfig>(pp);
+		if (!m_ProjectPost) { m_ProjectPost = std::make_unique<PostProcessConfig>(pp); m_ProjectQuality = Quality::Get(); }
 		pp = *m_ProjectPost;
-		for (const auto& [name, value] : t.Post) if (!SetPostProcessField(pp, name, value)) LNX_LOG_ERROR("Benchmark: unknown post setting {0}", name);
+		Quality::Get() = m_ProjectQuality;
+		for (const auto& [name, value] : t.Post) if (!SetPostProcessField(pp, name, value) && !Quality::SetField(Quality::Get(), name, value)) LNX_LOG_ERROR("Benchmark: unknown post setting {0}", name);
 		PathTracerConfig config;   // defaults, then what the test sets
 		for (const auto& [name, value] : t.Config) if (!SetPathTracerField(config, name, value)) LNX_LOG_ERROR("Benchmark: unknown setting {0}", name);
 		pp.PathTracer = config;
@@ -312,7 +313,7 @@ namespace Lunex {
 		std::ofstream(m_Output / "done.txt") << "done";
 		// The editor is left as the project had it: no game running, the project's own settings
 		if (OnStop) OnStop();
-		if (m_ProjectPost) PostProcessRenderer::GetConfig() = *m_ProjectPost;
+		if (m_ProjectPost) { PostProcessRenderer::GetConfig() = *m_ProjectPost; Quality::Get() = m_ProjectQuality; }
 		m_Active = false;
 		if (OnFinished) OnFinished();
 	}

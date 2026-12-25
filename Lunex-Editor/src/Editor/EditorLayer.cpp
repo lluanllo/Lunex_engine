@@ -213,6 +213,9 @@ namespace Lunex {
 		m_MenuBarPanel.CanCopy = [this] { return m_Scenes.IsEditing() && !m_Selection.IsEmpty(); };
 		m_MenuBarPanel.CanPaste = [this] { return m_Scenes.IsEditing() && m_EntityOperations.CanPaste(); };
 		m_MenuBarPanel.OnToggleStats = [this] { m_StatsPanel.Toggle(); };
+		m_MenuBarPanel.OnToggleSceneCost = [this] { m_SceneCostPanel.Toggle(); };
+		m_MenuBarPanel.IsSceneCostOpen = [this] { return m_SceneCostPanel.IsOpen(); };
+		m_SceneCostPanel.OnSelect = [this](const std::vector<Entity>& entities) { m_Selection.Set(entities); };
 		m_MenuBarPanel.OnToggleConsole = [this] { m_ConsolePanel.Toggle(); };
 		m_MenuBarPanel.IsConsoleOpen = [this] { return m_ConsolePanel.IsOpen(); };
 		m_MenuBarPanel.IsStatsOpen = [this] { return m_StatsPanel.IsOpen(); };
@@ -251,6 +254,7 @@ namespace Lunex {
 		m_ContentBrowserPanel.SetOnMaterialOpenCallback([this](const std::filesystem::path& path) {
 			if (auto material = MaterialRegistry::Get().LoadMaterial(path)) OpenMaterialNodes(material);
 		});
+		m_PropertiesPanel.SetOnRevealAssetCallback([this](const std::filesystem::path& path) { m_ContentBrowserPanel.Reveal(path); });
 		m_PropertiesPanel.SetOnMaterialEditCallback([this](Ref<MaterialAsset> material) { OpenMaterialNodes(material); });
 		// A saved material gets a new thumbnail (memory and disk cache)
 		m_MaterialGraphPanel.SetOnSavedCallback([this](const std::filesystem::path& path) {
@@ -350,7 +354,7 @@ namespace Lunex {
 		FrameProfiler::BeginFrame(ts.GetMilliseconds());
 		JobSystem::Get().FlushMainThreadCommands(0);   // results of worker jobs for the main thread
 
-		if (m_Scenes.IsEditing()) m_ScriptCompiler.Update(ts, m_Scenes.Active().get());
+		if (m_Scenes.IsEditing() || m_Scenes.IsPlaying()) m_ScriptCompiler.Update(ts, m_Scenes.Active().get(), m_Scenes.IsPlaying());
 		InputManager::Get().Update(ts);
 
 		World::Get().ApplyIfChanged();   // the World graph (Settings > World, World Nodes, undo) into the sky
@@ -419,6 +423,7 @@ namespace Lunex {
 		m_ViewportPanel.SetHoveredEntity(m_HoveredEntity);
 		m_StatsPanel.SetHoveredEntity(m_HoveredEntity);
 		m_StatsPanel.SetContext(m_Scenes.Active());
+		m_SceneCostPanel.SetContext(m_Scenes.Active());
 
 		// OpenGL: drawn over the finished image (after reading the entity IDs under the mouse)
 		if (!IsVulkan()) RenderOverlays();
@@ -565,6 +570,7 @@ namespace Lunex {
 		m_AnimGraphPanel.OnImGuiRender();
 		m_BehaviorTreePanel.SetContext(m_Scenes.Active());
 		m_BehaviorTreePanel.OnImGuiRender();
+		m_DataTablePanel.OnImGuiRender();
 		m_SequencerPanel.OnImGuiRender();
 		m_PluginManagerPanel.OnImGuiRender();
 		m_AudioMixerPanel.OnImGuiRender();
@@ -585,6 +591,7 @@ namespace Lunex {
 		m_TimelinePanel.OnImGuiRender();
 
 		{ ProfileScope scope("Stats"); m_StatsPanel.OnImGuiRender(); }
+		{ ProfileScope scope("Scene Cost"); m_SceneCostPanel.OnImGuiRender(); }
 		{ ProfileScope scope("Settings"); m_SettingsPanel.OnImGuiRender(); }
 		UndoDocuments::TrackGraph("World", World::Get().GetGraph(), {});
 		m_WorldNodesPanel.OnImGuiRender();

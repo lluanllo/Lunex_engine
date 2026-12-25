@@ -2,6 +2,7 @@
 #include "ScenePasses.h"
 
 #include "Renderer/PostProcess/PostProcessRenderer.h"
+#include "Renderer/Quality.h"
 #include "Renderer/VolumeMedium.h"
 
 #include <algorithm>
@@ -107,7 +108,7 @@ namespace Lunex::VulkanScene::Passes {
 		PostMatrixPush push{};
 		push.P.A = glm::vec4(std::max(pp.SSGIRadius, 0.1f), pp.SSGIIntensity, static_cast<float>(pc.Resources.FrameCounter & 1023), ClipControl());
 		push.P.B = glm::vec4(1.0f / gw, 1.0f / gh, 1.0f, 0.0f);
-		push.P.Flags = glm::ivec4(0, std::clamp(pp.SSGIRays, 1, 8), vt.GIValid ? 1 : 0, 0);
+		push.P.Flags = glm::ivec4(0, std::clamp(Quality::Scaled(pp.SSGIRays, Quality::Get().EffectSamples), 1, 8), vt.GIValid ? 1 : 0, 0);
 		push.Matrix = vt.GIPrevViewProj;
 		// mode 0 trace, 1 temporal accumulation, 2 a-trous filter step (B.z = step), 3 apply onto the HDR image
 		auto pass = [&](int mode, VulkanTexture2D* dst, VulkanTexture2D* a, VulkanTexture2D* b, bool apply) {
@@ -149,7 +150,7 @@ namespace Lunex::VulkanScene::Passes {
 		vt.NormalRough->Transition(cmd, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
 		const uint32_t vw = vt.Volume[0]->GetWidth(), vh = vt.Volume[0]->GetHeight();
 		PostMatrixPush push{};
-		push.P.A = glm::vec4(32.0f, static_cast<float>(pc.Resources.FrameCounter & 1023), 0.0f, ClipControl());
+		push.P.A = glm::vec4(static_cast<float>(std::clamp(Quality::Scaled(32, Quality::Get().VolumeSteps), 6, 96)), static_cast<float>(pc.Resources.FrameCounter & 1023), 0.0f, ClipControl());
 		push.P.B = glm::vec4(1.0f / vw, 1.0f / vh, 0.0f, 0.0f);
 		// mode 0 march (A: unused input), 1 blur along B.zw, 2 apply onto the HDR image
 		auto pass = [&](int mode, VulkanTexture2D* dst, VulkanTexture2D* src, const glm::vec2& direction) {
@@ -194,7 +195,7 @@ namespace Lunex::VulkanScene::Passes {
 			BeginPass(cmd, vt.SSRWidth(), vt.SSRHeight(), &target, 1, nullptr);
 			BindScreenSpace(pc, pipes.SSRPipe, set);
 			const PostPush push{ glm::vec4(std::max(pp.SSRMaxDistance, 0.1f), std::max(pp.SSRThickness, 0.001f), pp.SSRMaxRoughness, pp.SSRIntensity),
-				glm::vec4(0.1f, ClipControl(), 0.0f, 0.0f), {}, glm::ivec4(std::clamp(pp.SSRMaxSteps, 8, 256), 0, 0, 0) };
+				glm::vec4(0.1f, ClipControl(), 0.0f, 0.0f), {}, glm::ivec4(std::clamp(Quality::Scaled(pp.SSRMaxSteps, Quality::Get().EffectSamples), 8, 256), 0, 0, 0) };
 			vkCmdPushConstants(cmd, pipes.SSRLayout, VK_SHADER_STAGE_FRAGMENT_BIT, 0, sizeof(push), &push);
 			DrawFullscreen(cmd);
 			vkCmdEndRendering(cmd);

@@ -51,6 +51,18 @@ namespace Lunex {
 
     bool ScriptPlugin::Load(const std::string& path, EngineContext* context)
     {
+        if (!Open(path)) return false;
+        Start(context);
+        return true;
+    }
+
+    void ScriptPlugin::Start(EngineContext* context)
+    {
+        if (m_Module) m_Module->OnLoad(context);
+    }
+
+    bool ScriptPlugin::Open(const std::string& path)
+    {
         if (IsLoaded())
         {
             std::cerr << "[ScriptPlugin] Ya hay un plugin cargado. Descargándolo primero.\n";
@@ -108,9 +120,6 @@ namespace Lunex {
         }
 
         m_Path = path;
-
-        // Llamar a OnLoad
-        m_Module->OnLoad(context);
 
         std::cout << "[ScriptPlugin] Plugin cargado exitosamente: " << path << "\n";
         return true;

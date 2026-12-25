@@ -10,9 +10,12 @@
 #include "Renderer/Deferred/DeferredRenderer.h"
 #include "Renderer/Pipeline/RenderPipeline.h"
 #include "Renderer/PostProcess/PostProcessRenderer.h"
+#include "Renderer/Quality.h"
 #include "Renderer/RenderOptions.h"
 #include "RHI/RHI.h"
 #include "Utils/PlatformUtils.h"
+
+#include <algorithm>
 
 namespace Lunex {
 
@@ -67,6 +70,20 @@ namespace Lunex {
 		}
 
 		if (Settings::BeginSection("Quality")) {
+			QualityConfig& quality = Quality::Get();
+			std::vector<std::string> levels(std::begin(Quality::kLevelNames), std::end(Quality::kLevelNames));
+			const auto found = std::find(levels.begin(), levels.end(), Quality::LevelName(quality));
+			int level = static_cast<int>(found - levels.begin());
+			if (found == levels.end()) levels.push_back(Quality::kCustom);
+			if (PropertyDropdown("Level", level, levels, "How much of what the scene asks for is drawn, to try it as a smaller or a bigger card would. The options of the scene and "
+				"of the project stay as they are: a level only multiplies them. Saved with the project; a build profile (Quality.Level = Low) or the game's own menu can choose another") &&
+				level < Quality::kLevels) quality = Quality::Level(level);
+			PropertySlider("Shadow Resolution", quality.ShadowResolution, 0.25f, 2.0f, "x %.2f", "Size of the shadow maps");
+			PropertySlider("Shadow Distance", quality.ShadowDistance, 0.25f, 3.0f, "x %.2f", "How far the shadows of the sun reach");
+			PropertySlider("Volume Steps", quality.VolumeSteps, 0.2f, 3.0f, "x %.2f", "Samples through fog and smoke (rasterizer on Vulkan)");
+			PropertySlider("Light Probes", quality.LightProbes, 0.1f, 4.0f, "x %.2f", "Rays and updates per frame of the traced light probes (rasterizer on Vulkan)");
+			PropertySlider("Effect Samples", quality.EffectSamples, 0.25f, 3.0f, "x %.2f", "Screen space reflections and bounced light, motion blur and light shafts");
+			PropertySlider("Traced Resolution", quality.TracedResolution, 0.25f, 1.0f, "x %.2f", "Resolution of the path traced image (with DLSS ray reconstruction, a mode of less resolution when this asks for it)");
 			bool vsync = Application::Get().GetWindow().IsVSync();
 			if (PropertyCheckbox("VSync", vsync, "Enable vertical synchronization"))
 				Application::Get().GetWindow().SetVSync(vsync);

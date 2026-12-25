@@ -1,6 +1,7 @@
 #include "stpch.h"
 #include "TraceStages.h"
 
+#include "Renderer/Quality.h"
 #include "Renderer/Vulkan/PathTracer/Core/RayTracingFunctions.h"
 #include "RHI/Vulkan/Ngx/NgxRuntime.h"
 
@@ -89,18 +90,19 @@ namespace Lunex::PathTrace::Stages {
 		TraceView& v = fc.View;
 		FramePlan p;
 		p.Caustics = cfg.Caustics && fc.IsPerspective();
-		const float scale = std::clamp(cfg.RenderScale, 0.25f, 1.0f);
+		const float quality = Quality::Get().TracedResolution;
+		const float scale = std::clamp(cfg.RenderScale * quality, 0.25f, 1.0f), movingScale = std::clamp(cfg.MovingScale * quality, 0.25f, 1.0f);
 		v.EnsureImages(fc.In.Width, fc.In.Height);
 		// Fewer rays while something moves; the temporal upsampling brings the resolution back
-		p.LowRes = cfg.Denoise && cfg.DebugView < 9 && cfg.MovingScale < scale && v.StillFrames < 3;
-		p.TracedScale = p.LowRes ? std::clamp(cfg.MovingScale, 0.25f, 1.0f) : scale;
+		p.LowRes = cfg.Denoise && cfg.DebugView < 9 && movingScale < scale && v.StillFrames < 3;
+		p.TracedScale = p.LowRes ? movingScale : scale;
 		p.W = std::max(1u, static_cast<uint32_t>(fc.In.Width * p.TracedScale + 0.5f));
 		p.H = std::max(1u, static_cast<uint32_t>(fc.In.Height * p.TracedScale + 0.5f));
 		// Ray reconstruction: its quality mode sets the traced size (one size: it does not follow resolution changes)
 		p.Reconstruct = UsesRayReconstruction(cfg);
 		if (p.Reconstruct) {
-			const auto quality = static_cast<RHI::Vk::Ngx::DlssQuality>(std::clamp(cfg.DlssQuality, 0, 4));
-			RHI::Vk::Ngx::GetDlssRenderSize(fc.In.Width, fc.In.Height, quality, p.W, p.H);
+			p.DlssMode = Quality::DlssMode(cfg.DlssQuality, quality);
+			RHI::Vk::Ngx::GetDlssRenderSize(fc.In.Width, fc.In.Height, static_cast<RHI::Vk::Ngx::DlssQuality>(p.DlssMode), p.W, p.H);
 			p.W = std::clamp(p.W, 1u, fc.In.Width);
 			p.H = std::clamp(p.H, 1u, fc.In.Height);
 			p.LowRes = false;

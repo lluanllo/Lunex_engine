@@ -17,11 +17,9 @@ namespace Lunex::VulkanScene {
 	using namespace RHI::Vk;
 
 	// ---- Sizes ----
-	constexpr uint32_t kShadowSize = 4096;                       // sun atlas: 2 x 2 cascades
-	constexpr int kSunCascades = 4;
+	constexpr int kSunCascades = 4;      // at most: an atlas of 2 x 2
 	constexpr int kProbeCascades = 3;   // nested light probe grids (Lighting/ProbeVolume)
-	constexpr uint32_t kSunCascadeSize = kShadowSize / 2;
-	constexpr uint32_t kLocalShadowSize = 4096;   // split in 1024, 512 or 256 tiles depending on the number of lights
+	constexpr uint32_t kLocalShadowSize = 4096;   // at most (less in a low quality level); split in tiles depending on the number of lights
 	constexpr uint32_t kPreviewFirstView = 2;     // 0 = viewport, 1 = camera preview
 	constexpr uint32_t kPreviewSlots = 12;        // offscreen previews per frame
 	constexpr uint32_t kMaxViews = kPreviewFirstView + kPreviewSlots;

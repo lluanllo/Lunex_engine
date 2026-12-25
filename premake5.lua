@@ -889,9 +889,10 @@ project "Lunex-Tests"
         "Lunex/src/Network/NetTransport.cpp",
         "Lunex/src/Scripting/Runtime/GameWindow.cpp", "Lunex/src/Scripting/Runtime/GameOptionsFile.cpp",
         "Lunex/src/Scripting/Bindings/ScriptWarningLog.cpp",
-        "Lunex/src/Math/Math.cpp",
+        "Lunex/src/Math/Math.cpp", "Lunex/src/Renderer/Quality.cpp", "Lunex/src/Assets/Data/DataTableAsset.cpp",
         "Lunex/src/Scene/EntityClipboardData.cpp", "Lunex/src/Assets/Core/AssetIdentity.cpp", "Lunex/src/Core/UUID.cpp",
-        "Lunex/src/Scripting/ScriptDependencies.cpp",
+        "Lunex/src/Scripting/ScriptDependencies.cpp", "Lunex/src/Scripting/ScriptReload.cpp",
+        "Lunex/src/Asset/PrefabMerge.cpp",
         "Lunex/src/Physics/CustomMotionState.cpp", "Lunex/src/Physics/PhysicsWorld.cpp", "Lunex/src/Physics/Debug/PhysicsDebugDrawer.cpp",
         "Lunex/src/Physics/Components/ColliderComponent.cpp", "Lunex/src/Physics/Components/RigidBodyComponent.cpp"
     }

@@ -108,6 +108,8 @@ namespace Lunex {
 			// Vulkan renderer, which builds its own pipelines from GetCompiled().Code.
 			void GatherData(const Graph::NodeGraph& graph, const std::unordered_map<std::string, glm::vec4>* overrides,
 				std::vector<glm::vec4>& outParams, std::vector<Ref<Texture2D>>& outTextures);
+			// The images of the graph as they were last loaded (null = missing)
+			const std::vector<Ref<Texture2D>>& GetTextures() const { return m_Textures; }
 			bool IsForward() const { return m_Compiled.IsValid() && m_Compiled.Forward; }
 			bool IsBlended() const { return m_Compiled.IsValid() && m_Compiled.Blended; }
 

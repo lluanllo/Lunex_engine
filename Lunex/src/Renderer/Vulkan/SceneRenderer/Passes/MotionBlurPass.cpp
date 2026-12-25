@@ -2,6 +2,7 @@
 #include "ScenePasses.h"
 
 #include "Renderer/PostProcess/PostProcessRenderer.h"
+#include "Renderer/Quality.h"
 
 #include <algorithm>
 
@@ -28,7 +29,7 @@ namespace Lunex::VulkanScene::Passes {
 			BeginColorPass(cmd, vt.Blur.get(), false);
 			PostMatrixPush push = MotionPush(viewProj, prevViewProj, meshMotion);
 			push.P.A = glm::vec4(1.0f / W, 1.0f / H, std::min(pp.MotionBlurShutter, 1.0f), kLongestBlur);
-			push.P.Flags.x = std::clamp(pp.MotionBlurSamples, 2, 64);
+			push.P.Flags.x = std::clamp(Quality::Scaled(pp.MotionBlurSamples, Quality::Get().EffectSamples), 2, 64);
 			BindMotion(pc, pipes.MotionBlurPipe, set, push);
 			DrawFullscreen(cmd);
 			vkCmdEndRendering(cmd);
