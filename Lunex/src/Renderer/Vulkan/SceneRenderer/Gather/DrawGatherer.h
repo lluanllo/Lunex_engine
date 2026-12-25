@@ -32,6 +32,7 @@ namespace Lunex::VulkanScene {
 	struct GatherTargets {
 		bool Raster = true;    // draws with their materials, shadow casters
 		bool Traced = false;   // SceneFrameData::Traced, materials as the path tracer reads them
+		uint32_t RasterHeight = 0;   // of the image rasterized: chooses the meshes' levels of detail (0 = full meshes)
 	};
 
 	class DrawGatherer {
@@ -67,6 +68,10 @@ namespace Lunex::VulkanScene {
 		SceneFrameData& m_Data;
 		VulkanSceneRenderer::Statistics& m_Stats;
 		VkDescriptorSet m_DefaultSet = VK_NULL_HANDLE;
+
+		// Level of detail of a draw by what it covers on screen
+		int8_t LodOf(const DrawItem& d) const;
+		float m_PixelsPerUnit = 0.0f, m_LodPixels = 0.0f;   // at distance 1; the error a level may show (0 = none)
 
 		const float m_Time;   // the graphs' clock: one for the whole view, or no two draws would have equal params
 		std::vector<glm::vec4> m_ParamScratch;

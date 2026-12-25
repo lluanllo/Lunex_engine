@@ -8,7 +8,11 @@
  */
 
 #include "Renderer/Vulkan/SceneRenderer/Resources/GpuBuffer.h"
+#include "Renderer/Lod/MeshLods.h"
 
+#include <deque>
+#include <memory>
+#include <mutex>
 #include <unordered_map>
 
 namespace Lunex {
@@ -19,6 +23,12 @@ namespace Lunex::VulkanScene {
 
 	// New identity of a GPU mesh (the path tracer builds one BVH per key)
 	uint64_t NextMeshKey();
+
+	// Where each level of detail is in a mesh's LodIndices
+	struct LodLevels {
+		MeshLods::Level Level[kMaxMeshLods];
+		int Count = 0;
+	};
 
 	struct GPUMesh {
 		Buffer Vertices, Indices, Bones;
@@ -37,6 +47,9 @@ namespace Lunex::VulkanScene {
 		Buffer CoarseIndices;
 		uint32_t CoarseIndexCount = 0;
 		float CoarseCell = 0.0f;
+		// Levels of detail (MeshLods; static meshes): none until a job has made them
+		Buffer LodIndices;
+		LodLevels Lods;
 	};
 
 	class GpuMeshCache {
@@ -47,16 +60,23 @@ namespace Lunex::VulkanScene {
 		const GPUMesh* Keep(const Mesh& mesh, uint64_t frame);
 		// Frees the meshes not drawn in the last `maxAge` frames
 		void EvictUnused(uint64_t frame, uint64_t maxAge);
+		// Uploads a few of the levels of detail the jobs have finished
+		void UploadLods();
 
 	private:
-		struct SharedMesh { Buffer Vertices, Indices, Bones, CoarseIndices; uint32_t CoarseIndexCount = 0; float CoarseCell = 0.0f; uint64_t Key = 0; uint32_t Users = 0; };
+		struct SharedMesh { Buffer Vertices, Indices, Bones, CoarseIndices; uint32_t CoarseIndexCount = 0; float CoarseCell = 0.0f; uint64_t Key = 0; uint32_t Users = 0; Buffer LodIndices; LodLevels Lods; };
+		// What the jobs leave for the main thread (theirs too: it outlives the cache while one runs)
+		struct LodResult { uint64_t Share = 0, Key = 0; MeshLods Lods; };
+		struct LodInbox { std::mutex Mutex; std::deque<LodResult> Results; };
 
 		GPUMesh* GetDynamic(const Mesh& mesh, uint64_t frame);
 		Buffer UploadBones(const Mesh& mesh);
+		void ScheduleLods(const Mesh& mesh, uint64_t share, uint64_t key);
 		void Destroy(GPUMesh& g);
 
 		std::unordered_map<const Mesh*, GPUMesh> m_Meshes;
 		std::unordered_map<uint64_t, SharedMesh> m_Shared;   // by contents
+		std::shared_ptr<LodInbox> m_LodInbox = std::make_shared<LodInbox>();
 	};
 
 }

@@ -125,15 +125,21 @@ namespace Lunex::VulkanScene {
 		}
 	}
 
-	void DrawGeometry(VkCommandBuffer cmd, const DrawItem& d, uint32_t instances, uint32_t firstInstance) {
-		BindGeometry(cmd, d, d.Mesh->Indices.Handle);
-		vkCmdDrawIndexed(cmd, d.Mesh->IndexCount, instances, 0, 0, firstInstance);
+	void DrawGeometry(VkCommandBuffer cmd, const DrawItem& d, uint32_t instances, uint32_t firstInstance, int lod) {
+		const GPUMesh& m = *d.Mesh;
+		if (lod == kLodFull) {
+			BindGeometry(cmd, d, m.Indices.Handle);
+			vkCmdDrawIndexed(cmd, m.IndexCount, instances, 0, 0, firstInstance);
+			return;
+		}
+		BindGeometry(cmd, d, m.LodIndices.Handle);
+		vkCmdDrawIndexed(cmd, m.Lods.Level[lod].Count, instances, m.Lods.Level[lod].First, 0, firstInstance);
 	}
 
 	void DrawShadowGeometry(VkCommandBuffer cmd, const DrawItem& d, const DrawBatch& batch) {
-		const GPUMesh& m = *d.Mesh;
-		BindGeometry(cmd, d, batch.Coarse ? m.CoarseIndices.Handle : m.Indices.Handle);
-		vkCmdDrawIndexed(cmd, batch.Coarse ? m.CoarseIndexCount : m.IndexCount, batch.Count, 0, 0, batch.FirstInstance);
+		if (batch.Lod != kLodCoarse) { DrawGeometry(cmd, d, batch.Count, batch.FirstInstance, batch.Lod); return; }
+		BindGeometry(cmd, d, d.Mesh->CoarseIndices.Handle);
+		vkCmdDrawIndexed(cmd, d.Mesh->CoarseIndexCount, batch.Count, 0, 0, batch.FirstInstance);
 	}
 
 	void DrawMaterialMeshes(const PassContext& pc, const std::vector<DrawItem>& items, const std::vector<DrawBatch>& batches) {
@@ -154,14 +160,14 @@ namespace Lunex::VulkanScene {
 			if (d.BackFaces) {
 				// Far side of the glass first, then the near side over it
 				vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, d.BackFaces);
-				DrawGeometry(cmd, d, batch.Count, batch.FirstInstance);
+				DrawGeometry(cmd, d, batch.Count, batch.FirstInstance, batch.Lod);
 				vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, pipeline);
 				pc.Stats.DrawCalls++;
 			}
-			DrawGeometry(cmd, d, batch.Count, batch.FirstInstance);
+			DrawGeometry(cmd, d, batch.Count, batch.FirstInstance, batch.Lod);
 			pc.Stats.DrawCalls++;
 			pc.Stats.Instances += batch.Count;
-			pc.Stats.Triangles += d.Mesh->IndexCount / 3 * batch.Count;
+			pc.Stats.Triangles += (batch.Lod == kLodFull ? d.Mesh->IndexCount : d.Mesh->Lods.Level[batch.Lod].Count) / 3 * batch.Count;
 		}
 	}
 

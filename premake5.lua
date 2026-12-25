@@ -100,6 +100,7 @@ IncludeDir["entt"]      = "vendor/entt/include"
 IncludeDir["yaml_cpp"]  = "vendor/yaml-cpp/include"
 IncludeDir["Box2D"]     = "vendor/Box2D/include" 
 IncludeDir["ImGuizmo"]  = "vendor/ImGuizmo"
+IncludeDir["meshoptimizer"] = "vendor/meshoptimizer"
 IncludeDir["Assimp"]    = "vendor/assimp/include"
 IncludeDir["Bullet3"]   = "vendor/Bullet3/src"
 IncludeDir["NodeEditor"] = "vendor/imgui-node-editor"
@@ -616,6 +617,9 @@ project "Lunex"
         "%{prj.name}/src/**.inl",
         "vendor/ImGuizmo/ImGuizmo.h",
         "vendor/ImGuizmo/ImGuizmo.cpp",
+        "vendor/meshoptimizer/meshoptimizer.h",
+        "vendor/meshoptimizer/allocator.cpp",
+        "vendor/meshoptimizer/simplifier.cpp",
         "%{prj.name}/assets/**.glsl",
         "%{prj.name}/assets/**.lunex",
         "%{prj.name}/assets/**.png"
@@ -642,6 +646,7 @@ project "Lunex"
         "%{IncludeDir.entt}",
         "%{IncludeDir.yaml_cpp}",
         "%{IncludeDir.ImGuizmo}",
+        "%{IncludeDir.meshoptimizer}",
         "%{IncludeDir.miniaudio}",
         "%{IncludeDir.Recast}",
         "%{IncludeDir.Detour}",
@@ -696,6 +701,9 @@ project "Lunex"
         flags { "NoPCH" }
     
     filter "files:vendor/Bullet3/**.cpp"
+        flags { "NoPCH" }
+
+    filter "files:vendor/meshoptimizer/**.cpp"
         flags { "NoPCH" }
 
     if WWISE_AVAILABLE then
@@ -896,12 +904,13 @@ project "Lunex-Tests"
         "Lunex/src/Physics/CustomMotionState.cpp", "Lunex/src/Physics/PhysicsWorld.cpp", "Lunex/src/Physics/Debug/PhysicsDebugDrawer.cpp",
         "Lunex/src/Physics/Components/ColliderComponent.cpp", "Lunex/src/Physics/Components/RigidBodyComponent.cpp",
         "Lunex/src/Core/JobSystem/JobSystem.cpp", "Lunex/src/Core/JobSystem/JobCounter.cpp", "Lunex/src/Navigation/NavMesh.cpp",
-        "Lunex/src/Renderer/Vulkan/PathTracer/Lights/LightLists.cpp"
+        "Lunex/src/Renderer/Vulkan/PathTracer/Lights/LightLists.cpp",
+        "Lunex/src/Renderer/Lod/MeshLods.cpp", "vendor/meshoptimizer/allocator.cpp", "vendor/meshoptimizer/simplifier.cpp"
     }
 
     -- The stub first: its stpch.h, Core/Core.h and Log/Log.h stand in for the engine's
     includedirs { "%{prj.name}/stub", "Lunex/src", "%{IncludeDir.glm}", "%{IncludeDir.yaml_cpp}", "%{IncludeDir.ENet}", "%{IncludeDir.Bullet3}", "%{IncludeDir.entt}",
-        "%{IncludeDir.Recast}", "%{IncludeDir.Detour}" }
+        "%{IncludeDir.Recast}", "%{IncludeDir.Detour}", "%{IncludeDir.meshoptimizer}" }
 
     defines { "GLM_ENABLE_EXPERIMENTAL", "YAML_CPP_STATIC_DEFINE" }
 

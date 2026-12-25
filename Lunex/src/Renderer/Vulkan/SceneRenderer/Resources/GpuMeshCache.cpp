@@ -3,6 +3,7 @@
 
 #include "Resources/Mesh/Model.h"
 #include "Renderer/Shadows/ShadowLod.h"
+#include "Core/JobSystem/JobSystem.h"
 
 #include <algorithm>
 #include <cstddef>
@@ -11,6 +12,8 @@
 namespace Lunex::VulkanScene {
 
 	namespace {
+		constexpr int kLodUploadsPerFrame = 4;
+
 		// Hash of what the GPU copy holds (what an entity writes in its vertices does not count)
 		uint64_t ContentHash(const Mesh& mesh) {
 			uint64_t a = 1469598103934665603ull ^ mesh.GetVertices().size(), b = 0x9E3779B97F4A7C15ull ^ mesh.GetIndices().size();
@@ -48,9 +51,11 @@ namespace Lunex::VulkanScene {
 				DestroyBuffer(it->second.Indices);
 				DestroyBuffer(it->second.Bones);
 				DestroyBuffer(it->second.CoarseIndices);
+				DestroyBuffer(it->second.LodIndices);
 				m_Shared.erase(it);
 			}
 			g.Vertices = {}; g.Indices = {}; g.Bones = {}; g.CoarseIndices = {};
+			g.LodIndices = {}; g.Lods = {};
 			g.Share = 0;
 			return;
 		}
@@ -70,6 +75,53 @@ namespace Lunex::VulkanScene {
 			bones[i] = { mesh.GetBoneIDs()[i], mesh.GetBoneWeights()[i],
 				second ? mesh.GetBoneIDs2()[i] : glm::ivec4(0), second ? mesh.GetBoneWeights2()[i] : glm::vec4(0.0f) };
 		return UploadStatic(bones.data(), bones.size() * sizeof(BoneVertex), VK_BUFFER_USAGE_VERTEX_BUFFER_BIT | RayTracingUsage());
+	}
+
+	// Simplifying takes long: a job makes the levels from a copy of the mesh
+	void GpuMeshCache::ScheduleLods(const Mesh& mesh, uint64_t share, uint64_t key) {
+		if (!JobSystem::IsInitialized() || mesh.GetIndices().size() / 3 < kMinLodTriangles) return;
+		auto source = std::make_shared<LodSource>();
+		const std::vector<Vertex>& vertices = mesh.GetVertices();
+		source->Positions.reserve(vertices.size());
+		source->Normals.reserve(vertices.size());
+		source->UVs.reserve(vertices.size());
+		for (const Vertex& v : vertices) {
+			source->Positions.push_back(v.Position);
+			source->Normals.push_back(v.Normal);
+			source->UVs.push_back(v.TexCoords);
+		}
+		if (mesh.IsSkinned()) {
+			source->BoneIDs = mesh.GetBoneIDs(); source->BoneWeights = mesh.GetBoneWeights();
+			source->BoneIDs2 = mesh.GetBoneIDs2(); source->BoneWeights2 = mesh.GetBoneWeights2();
+		}
+		source->Indices = mesh.GetIndices();
+		JobSystem::Get().ScheduleIdle([inbox = m_LodInbox, source, share, key] {
+			MeshLods lods = BuildMeshLods(*source);
+			if (lods.Levels.empty()) return;
+			std::scoped_lock lock(inbox->Mutex);
+			inbox->Results.push_back({ share, key, std::move(lods) });
+		});
+	}
+
+	void GpuMeshCache::UploadLods() {
+		for (int uploaded = 0; uploaded < kLodUploadsPerFrame;) {
+			LodResult result;
+			{
+				std::scoped_lock lock(m_LodInbox->Mutex);
+				if (m_LodInbox->Results.empty()) return;
+				result = std::move(m_LodInbox->Results.front());
+				m_LodInbox->Results.pop_front();
+			}
+			const auto it = m_Shared.find(result.Share);
+			if (it == m_Shared.end() || it->second.Key != result.Key) continue;   // freed while its job ran
+			SharedMesh& shared = it->second;
+			shared.LodIndices = UploadStatic(result.Lods.Indices.data(), result.Lods.Indices.size() * sizeof(uint32_t), VK_BUFFER_USAGE_INDEX_BUFFER_BIT);
+			shared.Lods.Count = static_cast<int>(result.Lods.Levels.size());
+			std::copy(result.Lods.Levels.begin(), result.Lods.Levels.end(), shared.Lods.Level);
+			for (auto& [mesh, g] : m_Meshes)
+				if (g.Share == result.Share) { g.LodIndices = shared.LodIndices; g.Lods = shared.Lods; }
+			uploaded++;
+		}
 	}
 
 	// Cloth and other meshes rewritten on the CPU: current vertices in this frame's buffer
@@ -133,6 +185,7 @@ namespace Lunex::VulkanScene {
 			g.Vertices = shared.Vertices; g.Indices = shared.Indices; g.Bones = shared.Bones;
 			g.CoarseIndices = shared.CoarseIndices; g.CoarseIndexCount = shared.CoarseIndexCount; g.CoarseCell = shared.CoarseCell;
 			g.Key = shared.Key;
+			g.LodIndices = shared.LodIndices; g.Lods = shared.Lods;
 			return &(m_Meshes[&mesh] = g);
 		}
 		g.Vertices = UploadStatic(mesh.GetVertices().data(), mesh.GetVertices().size() * sizeof(Vertex), VK_BUFFER_USAGE_VERTEX_BUFFER_BIT | RayTracingUsage());
@@ -147,6 +200,7 @@ namespace Lunex::VulkanScene {
 		shared.Vertices = g.Vertices; shared.Indices = g.Indices; shared.Bones = g.Bones;
 		shared.CoarseIndices = g.CoarseIndices; shared.CoarseIndexCount = g.CoarseIndexCount; shared.CoarseCell = g.CoarseCell;
 		shared.Key = g.Key;
+		ScheduleLods(mesh, g.Share, g.Key);
 		return &(m_Meshes[&mesh] = g);
 	}
 

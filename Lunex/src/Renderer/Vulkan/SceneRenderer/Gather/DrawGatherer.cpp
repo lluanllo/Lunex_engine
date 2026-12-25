@@ -9,6 +9,8 @@
 #include "Scene/Camera/CameraData.h"
 #include "Scene/Systems/ParticleSystem.h"
 #include "Resources/Mesh/Model.h"
+#include "Renderer/Quality.h"
+#include "Renderer/Shadows/ShadowLod.h"
 #include "Resources/Render/MaterialInstance.h"
 #include "Graph/NodeGraph.h"
 #include "Assets/Materials/MaterialEmission.h"
@@ -35,6 +37,16 @@ namespace Lunex::VulkanScene {
 		: m_Resources(resources), m_View(view), m_Targets(targets), m_Data(data), m_Stats(stats), m_Time(MaterialGraph::GraphTime()) {
 		m_Data.Materials.push_back({ glm::vec4(0.8f, 0.8f, 0.8f, 1.0f), glm::vec4(0, 0, 0, 1), glm::vec4(0.0f, 0.5f, 1.0f, 0.5f), {}, {}, glm::vec4(1, 1, 0, 0), glm::vec4(0, 0, 0, 1), glm::vec4(0.0f) });
 		m_DefaultSet = m_Resources.MaterialSets.Get(nullptr, 0, true);
+		const float detail = Quality::Get().Detail;
+		m_PixelsPerUnit = std::abs(view.Projection[1][1]) * static_cast<float>(targets.RasterHeight) * 0.5f;
+		m_LodPixels = detail > 0.0f && targets.RasterHeight ? 1.0f / detail : 0.0f;
+	}
+
+	int8_t DrawGatherer::LodOf(const DrawItem& d) const {
+		if (d.Mesh->Lods.Count == 0) return -1;
+		// (orthographic: the same size at any distance)
+		const float distance = m_View.Projection[3][3] != 0.0f ? 1.0f : glm::length(d.BoundsCenter - m_View.CameraPosition) - d.BoundsRadius;
+		return static_cast<int8_t>(ChooseLod(d.Mesh->Lods.Level, d.Mesh->Lods.Count, ModelScale(d.Model), distance, m_PixelsPerUnit, m_LodPixels));
 	}
 
 	bool DrawGatherer::WantsCasters() const {
@@ -226,7 +238,7 @@ namespace Lunex::VulkanScene {
 			// (rays also find what the camera does not see)
 			if (m_Targets.Traced) AddTraced(*mesh, *g, d, static_cast<uint32_t>(i), boneCount, gb, d.Material);
 			if (!visible) { m_Stats.Culled++; continue; }
-			if (m_Targets.Raster) AddRasterDraw(d, gb, true);
+			if (m_Targets.Raster) { d.Lod = LodOf(d); AddRasterDraw(d, gb, true); }
 			else m_Data.Draws.push_back(d);   // path traced: for the overlays
 		}
 	}
@@ -274,6 +286,7 @@ namespace Lunex::VulkanScene {
 				if (!m_Targets.Raster) { m_Data.Draws.push_back(d); continue; }   // path traced: for the overlays
 				d.Material = material;
 				d.Textures = set;
+				d.Lod = LodOf(d);
 				AddRasterDraw(d, gb, false);
 			}
 		});

@@ -8,7 +8,7 @@ Estados: **hecho**, **en curso**, **pendiente**.
 
 | Fase | Qué | Depende de | Estado |
 |---|---|---|---|
-| B1–B3 | Instancias (hecho), niveles de detalle, descartar lo tapado | | en curso |
+| B1–B3 | Instancias (hecho), niveles de detalle (hecho), descartar lo tapado | | en curso |
 | H | Luz: el ojo que se adapta, nubes volumétricas y un raster más real | | pendiente |
 | I | Curvas en la escena, rutas de personajes | | pendiente |
 | J | Audio: otra forma de trabajar | I (sonidos a lo largo de una curva) | pendiente |

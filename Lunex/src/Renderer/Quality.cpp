@@ -10,10 +10,10 @@ namespace Lunex::Quality {
 	namespace {
 		// In the order of LNX_QUALITY_FIELDS
 		constexpr QualityConfig kPresets[kLevels] = {
-			{ 0.5f, 0.6f, 0.4f, 0.35f, 0.5f, 0.67f, 0.67f },
-			{ 1.0f, 0.8f, 0.65f, 0.6f, 0.75f, 0.85f, 0.85f },
+			{ 0.5f, 0.6f, 0.4f, 0.35f, 0.5f, 0.67f, 0.67f, 0.4f },
+			{ 1.0f, 0.8f, 0.65f, 0.6f, 0.75f, 0.85f, 0.85f, 0.7f },
 			{},
-			{ 2.0f, 1.5f, 1.5f, 2.0f, 1.5f, 1.0f, 1.0f },
+			{ 2.0f, 1.5f, 1.5f, 2.0f, 1.5f, 1.0f, 1.0f, 2.0f },
 		};
 
 		// Power of two nearest to size * factor
