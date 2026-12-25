@@ -189,6 +189,7 @@ namespace Lunex {
 		SaveGame::SetCurrentScene(current);
 		SaveGame::ClearValues();
 		UISystem::Reset();
+		m_PlaySettings = SceneSerializer::SettingsToText();
 		BeginGameOptions();
 
 		const auto started = std::chrono::steady_clock::now();
@@ -211,6 +212,7 @@ namespace Lunex {
 	void SceneSession::Simulate() {
 		if (BeforeUse) BeforeUse();
 		if (m_Mode == SceneMode::Play) Stop();
+		m_PlaySettings = SceneSerializer::SettingsToText();
 		Ref<Scene> running = Scene::Copy(m_Edited);
 		running->OnSimulationStart();
 		SetMode(SceneMode::Simulate);
@@ -224,8 +226,15 @@ namespace Lunex {
 		NetSession::Shutdown();   // the game ended: no session outlives Play (the client windows quit with it)
 		PlayNetwork::Stop();
 		UISystem::Reset();
+		RestoreEditedSettings();
 		SetMode(SceneMode::Edit);
 		SetActive(m_Edited);
+	}
+
+	// The World and the shadows are one for the engine: a scene the game loaded left its own there, and the next
+	// save would have written them into the edited scene
+	void SceneSession::RestoreEditedSettings() {
+		if (SceneSerializer::SettingsToText() != m_PlaySettings) SceneSerializer::SettingsFromText(m_PlaySettings);
 	}
 
 	void SceneSession::TogglePlay() {
@@ -307,7 +316,10 @@ namespace Lunex {
 			const std::filesystem::path path = ResolveScenePath(scene);
 			if (!scene.empty() && std::filesystem::exists(path)) next = LoadScene(path);
 			// Saved from a scene that was never written to disk: the one being edited
-			if (!next) next = Scene::Copy(m_Edited);
+			if (!next) {
+				next = Scene::Copy(m_Edited);
+				RestoreEditedSettings();
+			}
 			SaveGame::SetCurrentScene(scene);
 			SwapRuntimeScene(next, slot);
 		}

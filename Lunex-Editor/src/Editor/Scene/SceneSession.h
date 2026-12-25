@@ -101,6 +101,7 @@ namespace Lunex {
 		void SwapRuntimeScene(const Ref<Scene>& next, const std::string& loadedSlot = "");
 		void ProcessScriptRequests();
 		void ProcessInterfaceRequests();
+		void RestoreEditedSettings();
 
 		Ref<Scene> m_Active;
 		Ref<Scene> m_Edited;
@@ -114,6 +115,7 @@ namespace Lunex {
 		bool m_SettingsChanged = false;
 		bool m_ForcedModified = false;
 		float m_SettingsTimer = 0.0f;
+		std::string m_PlaySettings;                  // World and shadows of the edited scene, when Play or Simulate began
 	};
 
 }
