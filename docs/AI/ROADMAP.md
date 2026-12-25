@@ -9,7 +9,7 @@ Estados: **hecho**, **en curso**, **pendiente**.
 | Fase | Qué | Depende de | Estado |
 |---|---|---|---|
 | B1–B3 | Instancias (hecho), niveles de detalle (hecho), descartar lo tapado | | en curso |
-| H | Luz: el ojo que se adapta, nubes volumétricas y un raster más real | | pendiente |
+| H | Luz: el ojo que se adapta (hecho en Vulkan), nubes volumétricas y un raster más real | | en curso |
 | I | Curvas en la escena, rutas de personajes | | pendiente |
 | J | Audio: otra forma de trabajar | I (sonidos a lo largo de una curva) | pendiente |
 | K | Interfaz del editor, launcher y pantallas de carga | D1 | pendiente |
@@ -22,7 +22,7 @@ La fase K se reparte: en cada fase se rehacen los paneles que toca, y lo general
 
 ## H. Luz
 
-- **Adaptación del ojo.** Hoy la exposición es un número fijo. Histograma de luminancia por fotograma, exposición con límites, velocidad distinta al ir hacia la luz y hacia la oscuridad, y compensación. En Vulkan raster, en el trazador y en OpenGL. Ajustable por escena y por zonas.
+- **Adaptación del ojo. Hecho (2026-12-25) en Vulkan, raster y trazador**: histograma de luminancia por fotograma, exposición con límites y velocidad distinta hacia la luz y hacia la oscuridad (`Lunex/src/Renderer/PostProcess/EyeAdaptation.h`). Cuesta 0,02 ms de GPU a 1080p (RTX 4070 Laptop). Falta: OpenGL, y ajustarla por escena y por zonas (hoy es del proyecto, y los scripts pueden cambiarla).
 - **Nubes volumétricas** al nivel de las de Unreal o DCS: una capa con altura y curvatura real, por la que se puede volar y mirar desde abajo, desde dentro y desde arriba.
   - Forma por tipos (cúmulos, estratos, cumulonimbos, cirros altos) con un mapa de tiempo que se pinta o se genera, y viento que las mueve y las transforma.
   - Luz con varias dispersiones, borde plateado a contraluz y base oscura; color del sol y del cielo según la hora; relámpagos por dentro.

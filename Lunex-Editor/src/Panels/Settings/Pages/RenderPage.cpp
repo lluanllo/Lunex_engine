@@ -111,6 +111,14 @@ namespace Lunex {
 				PropertyDropdown("Operator", ppConfig.ToneMapOperator, toneMapOptions, 4, "Tone mapping algorithm");
 				PropertyFloat("Exposure##PP", ppConfig.Exposure, 0.01f, 0.01f, 10.0f, "Exposure multiplier before tone mapping");
 				PropertyFloat("Gamma", ppConfig.Gamma, 0.01f, 1.0f, 3.0f, "Gamma correction value (2.2 = standard sRGB)");
+				PropertyCheckbox("Eye Adaptation", ppConfig.EnableEyeAdaptation, "The exposure follows how bright the image is, a while after it changes: out of a dark place everything dazzles until the eye gets used to it (Vulkan)");
+				if (ppConfig.EnableEyeAdaptation) {
+					PropertySlider("Adaptation Amount", ppConfig.EyeAmount, 0.0f, 1.0f, "%.2f", "How much of the difference is made up for: with 1, day and night end up equally bright");
+					PropertySlider("Stops in the Dark", ppConfig.EyeDarkStops, 0.0f, 8.0f, "%.1f", "The most the eye opens in a dark place (each stop doubles the light)");
+					PropertySlider("Stops in the Light", ppConfig.EyeBrightStops, 0.0f, 8.0f, "%.1f", "The most the eye closes in a bright place");
+					PropertySlider("Speed to the Light", ppConfig.EyeSpeedToLight, 0.1f, 10.0f, "%.1f", "How fast the dazzle goes away");
+					PropertySlider("Speed to the Dark", ppConfig.EyeSpeedToDark, 0.1f, 10.0f, "%.1f", "How fast it starts to see in a dark place");
+				}
 				Settings::EndSection();
 			}
 		}

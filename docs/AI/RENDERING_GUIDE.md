@@ -58,10 +58,12 @@ Gather (`GatherLights`, `DrawGatherer::GatherMeshes` / `GatherMeshParticles`, `G
 | 6 | `ScreenSpaceGI` (skipped when probes light the view), `ScreenSpaceReflections`, then `Volume` (below) | `ScreenSpacePasses.cpp`, `VolumePass.cpp` |
 | 7 | `Transparent` (glass, blended, scene 2D) | `TransparentPass.cpp` |
 | 8 | `TemporalAA`, `Upscale` (DLSS or the engine's own) | `TemporalAAPass.cpp`, `UpscalePass.cpp` |
-| 9 | `GodRays`, `DepthOfField`, `MotionBlur`, `Bloom` (+ flare) | `GodRaysPass.cpp`, `LensPasses.cpp`, `MotionBlurPass.cpp` |
+| 9 | `GodRays`, `DepthOfField`, `MotionBlur`, `Bloom` (+ flare), `EyeMeter::Count` (below) | `GodRaysPass.cpp`, `LensPasses.cpp`, `MotionBlurPass.cpp`, `Frame/EyeMeter.cpp` |
 | 10 | `SelectionMask`, `Composite` (tone map, FXAA, wireframe, weight paint, grid, overlay 2D, outline) | `CompositePass.cpp` |
 
 After `Upscale`, the view targets are at output size (`ViewTargets::SwapToOutput`).
+
+**Eye adaptation** (`EnableEyeAdaptation`, off by default; raster and path traced views, not the previews). `EyeMeter` (`SceneRenderer/Frame/EyeMeter.cpp`) counts the HDR image into a histogram of stops (`raster/post/eye_histogram.comp`) and reads it back when the frame slot comes round again; `EyeAdaptation` (`Renderer/PostProcess/EyeAdaptation.h`, no graphics API, tested) turns it into what multiplies `Exposure` in `Composite`. It measures the image before the exposure, so it does not feed on itself. A view that changes scene is seen adapted from its first measured frame; a camera cut is not, it takes the configured time. The path tracer's firefly limit and the bloom threshold keep using the fixed `Exposure`.
 
 **Levels of detail (Vulkan raster).** A static mesh uploaded for the first time gets a job (`JobSystem::ScheduleIdle`: one at a time, behind every file being read) that simplifies a copy of it with meshoptimizer (`Renderer/Lod/MeshLods.cpp`: up to four levels, about 1/2 to 1/16 of the triangles, indices into the mesh's own vertices, open borders locked so submeshes do not tear; meshes under 200 triangles get none). `GpuMeshCache::UploadLods` uploads a few finished ones per frame; the full mesh is drawn meanwhile. `DrawGatherer` picks the coarsest level whose error covers at most `1 / Quality.Detail` pixels of the raster image (before upscaling), from the nearest point of the bounding sphere. Shadow casters take the coarse triangles of `ShadowLod` first, else a level that moves the surface at most half a texel. Dynamic meshes, the path tracer and the editor overlays use the full mesh; the levels are not stored on disk.
 
@@ -140,6 +142,7 @@ The light of a lamp on its way to a surface or to a point of the air is not dimm
 | SSR, SSGI | Done | Done | traced |
 | Blended / transmissive materials | Done (forward pass) | Done | Done |
 | Bloom, lens flare, vignette, chromatic aberration | Done | Done | Done (post passes) |
+| Eye adaptation | No (the exposure stays fixed) | Done | Done |
 | God rays | Done | Done | Done (post pass) |
 | Motion blur | Done | Done | camera only |
 | Depth of field | no | Done | Done |

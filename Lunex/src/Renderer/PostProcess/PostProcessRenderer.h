@@ -50,6 +50,14 @@ namespace Lunex {
 		float Exposure = 1.0f;
 		float Gamma = 2.2f;
 
+		// Eye adaptation (Vulkan): Exposure follows how bright the image is, a while after it changes (EyeAdaptation.h)
+		bool  EnableEyeAdaptation = false;
+		float EyeAmount = 0.6f;         // how much of the difference is made up for (1: day and night end up equally bright)
+		float EyeDarkStops = 3.0f;      // the most it opens in the dark (each stop doubles the light)
+		float EyeBrightStops = 3.0f;    // the most it closes in the light
+		float EyeSpeedToLight = 2.5f;   // 1 / seconds
+		float EyeSpeedToDark = 0.8f;
+
 		// Screen-space reflections
 		bool  EnableSSR = false;
 		float SSRIntensity = 1.0f;
@@ -131,7 +139,7 @@ namespace Lunex {
 	#define LNX_POST_PROCESS_FIELDS(X) \
 		X(EnableBloom) X(BloomThreshold) X(BloomIntensity) X(BloomRadius) X(BloomMipLevels) X(EnableVignette) X(VignetteIntensity) \
 		X(VignetteRoundness) X(VignetteSmoothness) X(EnableChromaticAberration) X(ChromaticAberrationIntensity) X(ToneMapOperator) \
-		X(Exposure) X(Gamma) X(EnableSSR) X(SSRIntensity) X(SSRMaxDistance) X(SSRThickness) X(SSRMaxSteps) X(SSRMaxRoughness) \
+		X(Exposure) X(Gamma) X(EnableEyeAdaptation) X(EyeAmount) X(EyeDarkStops) X(EyeBrightStops) X(EyeSpeedToLight) X(EyeSpeedToDark) X(EnableSSR) X(SSRIntensity) X(SSRMaxDistance) X(SSRThickness) X(SSRMaxSteps) X(SSRMaxRoughness) \
 		X(EmissiveLighting) X(EmissiveLightIntensity) X(EmissiveShadows) X(EnableAO) X(AORadius) X(AOIntensity) X(EnableContactShadows) X(ContactShadowLength) X(ContactShadowThickness) X(EnableSSGI) X(SSGIIntensity) X(SSGIRadius) X(SSGIRays) X(ProbeGI) X(ProbeSpacing) X(ProbeRays) X(ProbeBudget) X(TracedCaustics) X(BloomSource) \
 		X(EnableLensFlare) X(LensFlareIntensity) X(LensFlareGhosts) X(LensFlareHalo) X(LensFlareDistortion) X(LensFlareStreaks) \
 		X(EnableMotionBlur) X(MotionBlurShutter) X(MotionBlurSamples) X(EnableGodRays) X(GodRaysIntensity) X(GodRaysLength) \

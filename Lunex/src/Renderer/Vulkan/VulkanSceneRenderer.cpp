@@ -132,6 +132,8 @@ namespace Lunex {
 		stats.GpuMs = timer.ReadPrevious(stats.PassMs);
 		const PickResults picks{ &m_PickedEntity, &m_PickedRegion, &m_PickedRegionReady };
 		CollectPicks(fr, mainView, picks);
+		const bool eye = PostProcessRenderer::GetConfig().EnableEyeAdaptation && view.PostProcess && view.ViewID < kPreviewFirstView;
+		vt.EyeExposure = EyeMeter::Look(vt, fr, &scene, eye);
 
 		VulkanPathTracer& tracer = VulkanPathTracer::Get();
 		const bool pathTrace = WantsPathTracing(view, r, tracer);
@@ -260,6 +262,7 @@ namespace Lunex {
 		Passes::MotionBlur(pc, viewProj, prevViewProj, !pathTrace);
 		timer.Mark(cmd, RasterPass::Effects);
 		const Passes::BloomResult bloom = Passes::Bloom(pc);
+		if (eye) r.Eyes.Count(cmd, vt, fr);
 		timer.Mark(cmd, RasterPass::Bloom);
 		const bool outline = Passes::SelectionMask(pc, data);
 		Passes::Composite(pc, bloom, data, outline, batches2D);
