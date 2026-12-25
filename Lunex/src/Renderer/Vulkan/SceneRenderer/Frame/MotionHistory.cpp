@@ -8,15 +8,16 @@ namespace Lunex::VulkanScene {
 		const glm::mat4 previous = track && m_HasCamera ? m_ViewProj : viewProj;
 		m_ViewProj = viewProj;
 		m_HasCamera = track;
-		if (!track) m_Previous.clear();
+		if (!track) m_Models.Clear();
 		return previous;
 	}
 
 	void MotionHistory::AssignPreviousModels(std::vector<DrawItem>& draws, std::vector<glm::mat4>& matrices) {
 		if (!m_Track) { m_PreviousBones.clear(); return; }
-		m_Current.clear();
+		m_Models.BeginFrame();
 		m_CurrentBones.clear();
-		std::unordered_map<int, uint32_t> occurrence;
+		int entity = -1;
+		uint32_t occurrence = 0;   // of the entity: its draws come one after another
 		std::unordered_map<int, int> prevBones;   // entity -> last frame's palette in `matrices` (-1 = same)
 		for (DrawItem& d : draws) {
 			if (!d.TrackMotion || d.Entity < 0) continue;
@@ -34,14 +35,13 @@ namespace Lunex::VulkanScene {
 				}
 				d.PrevBones = slot->second;
 			}
-			const uint64_t key = (static_cast<uint64_t>(static_cast<uint32_t>(d.Entity)) << 32) | occurrence[d.Entity]++;
-			m_Current[key] = d.Model;
-			const auto it = m_Previous.find(key);
-			if (it == m_Previous.end() || it->second == d.Model) continue;   // new, or still
+			occurrence = d.Entity == entity ? occurrence + 1 : 0;
+			entity = d.Entity;
+			const glm::mat4* previous = m_Models.Step((static_cast<uint64_t>(static_cast<uint32_t>(d.Entity)) << 32) | occurrence, d.Model);
+			if (!previous || *previous == d.Model) continue;   // new, or still
 			d.PrevModel = static_cast<int>(matrices.size());
-			matrices.push_back(it->second);
+			matrices.push_back(*previous);
 		}
-		std::swap(m_Previous, m_Current);
 		std::swap(m_PreviousBones, m_CurrentBones);
 	}
 

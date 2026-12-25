@@ -37,7 +37,7 @@ The technical reference is in `docs/AI/`. Read it on demand: only the documents 
 | Editor panels, commands, undo, play mode | `docs/AI/EDITOR_WORKFLOW.md` |
 | Building, tests, command lines, exporting a game | `docs/AI/BUILD_AND_TEST.md` |
 | Before claiming that something works or is missing | `docs/AI/KNOWN_LIMITATIONS.md` |
-| Choosing what to improve next in the engine | `docs/AI/ENGINE_REPORT.md` |
+| Choosing what to improve next in the engine | `docs/AI/ROADMAP.md`, then `docs/AI/ENGINE_REPORT.md` |
 
 1. Read the relevant document (or only the section of it).
 2. Locate the affected subsystem with Graphify: `graphify explain "<repo-relative path or symbol>"`, `graphify affected "<symbol>"`, `graphify query "<symbols>" --budget 1500`. Search by symbol names, not by sentences: the graph has no semantic layer. If `graphify-out/graph.json` is missing or `python scripts/CheckDocs.py --graph` says it is out of date, run `graphify update .` (local, free).

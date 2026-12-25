@@ -174,6 +174,7 @@ namespace Lunex {
 		struct Statistics {
 			uint32_t DrawCalls = 0, ShadowDrawCalls = 0, Triangles = 0, Culled = 0, Meshes = 0, Lights = 0;
 			uint32_t GraphDraws = 0, TransparentDraws = 0, Batches2D = 0;
+			uint32_t Instances = 0, ShadowInstances = 0;   // meshes drawn by those calls (instancing: several per call)
 			float CpuMs = 0.0f;
 			float GpuMs = -1.0f;
 			static constexpr uint32_t kPassGroups = 13;

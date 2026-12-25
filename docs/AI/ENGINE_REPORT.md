@@ -413,7 +413,7 @@ Cada fase acaba en algo que se nota y se comprueba. El tamaño es relativo: S, M
 
 | Tarea | Tamaño |
 |---|---|
-| B1. Instancias en geometría y en sombras: agrupar por malla y material | M |
+| B1. Instancias en geometría y en sombras: agrupar por malla y material. **Hecho (2026-12-25), solo en Vulkan**: 10 000 objetos repetidos, de 8233 llamadas a 10 para la cámara; CPU de dibujo de 31–42 ms a 12 ms (dos rondas alternas, 1080p, tope de 60 FPS, RTX 4070 Laptop) con la imagen idéntica. En el campanario, 207 llamadas a 135 | M |
 | B2. Niveles de detalle: generarlos al importar y elegirlos por tamaño en pantalla, con transición sin saltos | M |
 | B3. Descartar lo tapado, con la profundidad del fotograma anterior | M |
 | B4. Preajustes de calidad: pasos y resolución de niebla, mapa de sombras, luz trazada, distancia. En los ajustes del proyecto, en `Lunex.Settings` y en los perfiles de build | M |

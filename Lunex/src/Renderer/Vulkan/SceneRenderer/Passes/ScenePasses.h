@@ -16,10 +16,10 @@
 namespace Lunex::VulkanScene::Passes {
 
 	// 1. Sun shadow map, depth only (when `enabled`); left readable either way
-	void SunShadow(PassContext& pc, const std::vector<DrawItem>& casters, const SunShadowFit& sun, bool enabled);
+	void SunShadow(PassContext& pc, const std::vector<DrawItem>& casters, const DrawLists& lists, const SunShadowFit& sun, bool enabled);
 	// 1b. Point / spot shadow tiles: casters inside each light's range
 	// Point / spot tiles as `work` plans them (LocalShadowCache): the others keep their depths
-	void LocalShadows(PassContext& pc, const std::vector<DrawItem>& casters, const LocalShadowLayout& layout, const LocalShadowWork& work);
+	void LocalShadows(PassContext& pc, const std::vector<DrawItem>& casters, const DrawLists& lists, const LocalShadowLayout& layout, const LocalShadowWork& work);
 
 	// The path tracer's result for this view (replaces the opaque meshes and the sky)
 	struct TracedImage {
@@ -29,7 +29,7 @@ namespace Lunex::VulkanScene::Passes {
 	};
 	// 2. Raster views, deferred: the opaque meshes into the G-buffer (+ entity IDs, depth; none
 	// drawn when `pathTrace`), then the lighting pass shades it into the HDR image and draws the sky
-	void GBuffer(PassContext& pc, const SceneFrameData& data, bool pathTrace);
+	void GBuffer(PassContext& pc, const SceneFrameData& data, const DrawLists& lists, bool pathTrace);
 	// 2'a. Ambient occlusion of the G-buffer (Occlusion[0]; all open when it is off), read by the lighting pass;
 	// weaker under `tracedLight` (the light probes)
 	void AmbientOcclusion(PassContext& pc, bool tracedLight);
@@ -46,7 +46,7 @@ namespace Lunex::VulkanScene::Passes {
 	void Volume(PassContext& pc, const glm::mat4& prevViewProj, bool pathTrace, bool localVolumes);
 	// 3. Transparent HDR pass: sorted glass / blended graph materials over the refraction copy, 2D scene batches
 	// Glass, then the scene's 2D batches through `viewProjection`
-	void Transparent(PassContext& pc, const std::vector<DrawItem>& transparent, const Packed2D& batches, const glm::mat4& viewProjection);
+	void Transparent(PassContext& pc, const std::vector<DrawItem>& transparent, const DrawLists& lists, const Packed2D& batches, const glm::mat4& viewProjection);
 	// 3'. Temporal anti-aliasing (`active`: raster view with TAA chosen; else the history is dropped)
 	void TemporalAA(PassContext& pc, const glm::mat4& viewProj, const glm::mat4& prevViewProj, bool active);
 	// 3''. Upscaling (when `res` asks for it: DLSS or the engine's own): the scene's jittered HDR image to the view's resolution,

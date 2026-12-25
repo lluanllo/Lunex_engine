@@ -183,7 +183,7 @@ namespace Lunex {
 		if (!Header("Rendering")) return;
 		const auto& c = FrameProfiler::GetRenderCounters();
 		if (BeginRows("##render")) {
-			Row("Draw calls (3D geometry)", Count(c.GeometryDrawCalls));
+			Row("Draw calls (3D geometry)", c.GeometryInstances ? Count(c.GeometryDrawCalls) + " draws, " + Count(c.GeometryInstances) + " objects" : Count(c.GeometryDrawCalls));
 			Row("Draw calls (lighting)", Count(c.LightingDrawCalls));
 			Row("Draw calls (2D / overlays)", Count(c.DrawCalls2D));
 			Row("Meshes drawn", Count(c.Meshes));

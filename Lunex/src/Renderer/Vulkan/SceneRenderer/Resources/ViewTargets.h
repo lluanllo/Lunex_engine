@@ -26,6 +26,7 @@ namespace Lunex::VulkanScene {
 	// Per view and frame in flight
 	struct FrameResources {
 		DynamicBuffer Frame, Lights, Bones, Materials, GraphParams, Vertices2D, LocalShadows, LightClusters, Volumes;
+		DynamicBuffer Instances, DrawList;          // GPUInstance per object; indices into it, in draw order
 		VkDescriptorPool Pool = VK_NULL_HANDLE;    // reset at the start of each use of the slot
 		VkDescriptorSet Set0 = VK_NULL_HANDLE, GraphSet = VK_NULL_HANDLE;
 		Buffer Readback;                           // entity under the mouse

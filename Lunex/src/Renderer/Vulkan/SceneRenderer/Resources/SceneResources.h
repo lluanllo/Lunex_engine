@@ -13,6 +13,7 @@
 #include "Renderer/Vulkan/SceneRenderer/Resources/ViewTargets.h"
 #include "Renderer/Vulkan/SceneRenderer/Resources/EnvironmentTexture.h"
 #include "Renderer/Vulkan/SceneRenderer/Resources/GpuMeshCache.h"
+#include "Renderer/Vulkan/SceneRenderer/Passes/DrawBatches.h"
 #include "Renderer/Vulkan/SceneRenderer/Shadows/LocalShadowCache.h"
 #include "Renderer/Vulkan/SceneRenderer/Lighting/TracedLight.h"
 #include "Renderer/Vulkan/SceneRenderer/Volumes/FroxelFog.h"
@@ -43,6 +44,9 @@ namespace Lunex::VulkanScene {
 		FroxelFog Fog;                              // fills the fog grid of each view (ViewTargets::Fog)
 		GpuMeshCache Meshes;
 		uint64_t FrameCounter = 0;
+		// What the view being rendered draws (here for their memory: views are rendered one at a time)
+		SceneFrameData Gathered;
+		DrawLists Lists;
 
 		void EnsureSunShadow(uint32_t cascadeSize);   // 2 x 2 cascades
 		void EnsureLocalShadowAtlas(uint32_t size);

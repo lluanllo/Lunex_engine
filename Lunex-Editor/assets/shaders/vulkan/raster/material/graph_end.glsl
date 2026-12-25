@@ -45,5 +45,5 @@ void main() {
 	s.Aniso = clamp(gm.Anisotropy, 0.0, 1.0); s.Tangent = tangent;
 	WriteGBuffer(s);
 #endif
-	oEntity = P.Entity;
+	oEntity = Inst[vInstance].Ids.x;
 }

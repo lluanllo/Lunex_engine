@@ -45,5 +45,5 @@ void main() {
 	GSurface s = PlainSurface(albedo.rgb, metallic, N, roughness, F0, ao, emission);
 	s.Subsurface = vec4(m.Subsurface.rgb, m.Extra.x);
 	WriteGBuffer(s);
-	oEntity = P.Entity;
+	oEntity = Inst[vInstance].Ids.x;
 }

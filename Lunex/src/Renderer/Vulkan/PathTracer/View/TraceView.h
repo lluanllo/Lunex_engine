@@ -8,12 +8,12 @@
  * structure, timestamps and readbacks.
  */
 
+#include "Renderer/TransformHistory.h"
 #include "Renderer/Vulkan/PathTracer/Acceleration/TopLevelStructure.h"
 #include "Renderer/Vulkan/PathTracer/TraceGpuTypes.h"
 #include "RHI/Vulkan/VulkanTexture.h"
 #include "RHI/Vulkan/Ngx/RayReconstructionFeature.h"
 
-#include <unordered_map>
 #include <vector>
 
 namespace Lunex::PathTrace {
@@ -53,7 +53,7 @@ namespace Lunex::PathTrace {
 		uint32_t TracedW = 0, TracedH = 0;    // part of them in use
 		Ref<VulkanTexture2D> Images[ImageCount];
 		FrameSlot Slots[kFramesInFlight];
-		std::unordered_map<uint64_t, glm::mat4> Previous, Current;   // instance transforms
+		TransformHistory Models;              // instance transforms
 		glm::mat4 PrevViewProj{ 1.0f };
 		glm::vec4 PrevRay[3] = {};
 		glm::vec3 PrevCamPos{ 0.0f };

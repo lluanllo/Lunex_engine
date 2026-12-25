@@ -75,6 +75,19 @@ namespace Lunex::VulkanScene {
 		std::vector<GPUVolume> Volumes;          // smoke, clouds, particle media (at most kMaxVolumes)
 		std::vector<glm::vec4> VolumeParticles;  // two per puff of the particle volumes: position + radius, color + density
 		std::vector<uint8_t> VolumeBytes;        // the buffer of shared/local_volumes.glsl (packed at upload)
+
+		// Empty again, with the memory of the lists that grow with the scene (asking for it every frame is slow)
+		void Clear() {
+			SceneFrameData empty;
+			const auto keep = [](auto& memory, auto& list) { memory = std::move(list); memory.clear(); };
+			keep(empty.Bones, Bones);
+			keep(empty.GraphParams, GraphParams);
+			keep(empty.Draws, Draws);
+			keep(empty.Transparent, Transparent);
+			keep(empty.Casters, Casters);
+			keep(empty.Traced, Traced);
+			*this = std::move(empty);
+		}
 	};
 
 }

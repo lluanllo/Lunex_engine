@@ -9,6 +9,7 @@ layout(location = 3) in vec3 vTangent;
 layout(location = 4) in vec3 vBitangent;
 layout(location = 7) in vec2 vUV1;        // second UV set
 layout(location = 8) in vec4 vColor;      // vertex color
+layout(location = 9) flat in int vInstance;   // into Inst (common.glsl)
 
 #ifdef FORWARD
 layout(location = 0) out vec4 oColor;

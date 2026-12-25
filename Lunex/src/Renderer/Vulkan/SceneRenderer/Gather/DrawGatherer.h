@@ -14,6 +14,7 @@
 #include "Assets/Materials/MaterialAsset.h"
 
 #include <entt.hpp>
+#include <string>
 #include <unordered_map>
 #include <vector>
 
@@ -45,10 +46,14 @@ namespace Lunex::VulkanScene {
 		void Sort();
 
 	private:
-		// Graph material of `asset` (its params appended to the frame's params)
+		// Graph material of `asset` (its params in the frame's params), made once a frame when the instance changes nothing
 		GraphBinding BindGraph(const Ref<MaterialAsset>& asset, const MaterialInstance* instance, bool skinned);
+		GraphBinding MakeGraphBinding(const Ref<MaterialAsset>& asset, const MaterialInstance* instance, bool skinned);
 		// Classic material: index in the materials buffer, its texture set into `set`
 		int AddClassicMaterial(const MaterialAsset::MaterialUniformData& u, const Ref<MaterialAsset>& asset, VkDescriptorSet& set);
+		// The same for an instance, made once a frame when it changes nothing of its asset
+		struct ClassicBinding { int Material = 0; VkDescriptorSet Textures = VK_NULL_HANDLE; std::shared_ptr<const EmissionMap> Emission; };
+		ClassicBinding BindClassic(const MaterialInstance& instance);
 		// Path tracer: what a classic material with an emission image gives, to choose the triangles sampled as lights
 		std::shared_ptr<const EmissionMap> ClassicEmission(const Ref<MaterialAsset>& asset, const MaterialAsset::MaterialUniformData& u) const;
 		void AddTraced(const Mesh& mesh, const GPUMesh& g, const DrawItem& d, uint32_t subKey, uint32_t boneCount, const GraphBinding& gb, int material);
@@ -63,10 +68,18 @@ namespace Lunex::VulkanScene {
 		VulkanSceneRenderer::Statistics& m_Stats;
 		VkDescriptorSet m_DefaultSet = VK_NULL_HANDLE;
 
+		const float m_Time;   // the graphs' clock: one for the whole view, or no two draws would have equal params
 		std::vector<glm::vec4> m_ParamScratch;
 		std::vector<Ref<Texture2D>> m_TexScratch;
 		VulkanTexture2D* m_ClassicScratch[7] = {};
 		std::unordered_map<int, std::vector<VulkanTexture2D*>> m_ClassicTextures;   // by material index (path tracer)
+		// Materials shared by content, so that the draws of their entities can be instanced together.
+		// Keys are the raw bytes (the map compares them whole)
+		std::string m_Key;
+		std::unordered_map<std::string, int> m_ClassicIndex;         // GPUMaterial + texture set -> material
+		std::unordered_map<std::string, uint32_t> m_GraphOffsets;    // params + pipeline + textures -> ParamsOffset
+		std::unordered_map<const MaterialAsset*, GraphBinding> m_GraphBindings[2];   // without overrides: static / skinned
+		std::unordered_map<const MaterialAsset*, ClassicBinding> m_ClassicBindings;  // without overrides
 	};
 
 }

@@ -212,7 +212,7 @@ namespace Lunex {
 				RenderEngineToString(RenderPipelineRegistry::GetRequested()));
 			if (vulkan) {
 				const auto& stats = VulkanSceneRenderer::Get().GetStats();
-				ImGui::Text("%u draws  %u triangles  %u lights", stats.DrawCalls, stats.Triangles, stats.Lights);
+				ImGui::Text("%u draws, %u objects  %u triangles  %u lights", stats.DrawCalls, stats.Instances, stats.Triangles, stats.Lights);
 				if (stats.GpuMs >= 0.0f) ImGui::Text("CPU %.2f ms  GPU %.2f ms", stats.CpuMs, stats.GpuMs);
 			}
 			else {

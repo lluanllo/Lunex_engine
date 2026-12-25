@@ -8,6 +8,7 @@
 
 #include "Renderer/Vulkan/SceneRenderer/Resources/SceneResources.h"
 #include "Renderer/Vulkan/SceneRenderer/Gather/SceneFrameData.h"
+#include "Renderer/Vulkan/SceneRenderer/Passes/DrawBatches.h"
 #include "Renderer/Vulkan/VulkanSceneRenderer.h"
 
 #include <vector>
@@ -54,10 +55,10 @@ namespace Lunex::VulkanScene {
 	void BindFrameSet(const PassContext& pc, VkPipelineLayout layout);
 	void PushDraw(const PassContext& pc, const PushData& push);
 	// Vertices (+ bones when skinned), indices, then the indexed draw
-	void DrawGeometry(VkCommandBuffer cmd, const DrawItem& d);
-	// Into a shadow map whose texels are `texel` wide (world) at the item: its coarse triangles when they fit (ShadowLod)
-	void DrawShadowGeometry(VkCommandBuffer cmd, const DrawItem& d, float texel);
-	// With their materials: classic or graph pipeline, texture set, graph params; counted in the stats
-	void DrawMaterialMeshes(const PassContext& pc, const std::vector<DrawItem>& items);
+	void DrawGeometry(VkCommandBuffer cmd, const DrawItem& d, uint32_t instances = 1, uint32_t firstInstance = 0);
+	// A batch of shadow casters like `d`: its coarse triangles when the batch says so
+	void DrawShadowGeometry(VkCommandBuffer cmd, const DrawItem& d, const DrawBatch& batch);
+	// Batches of `items` with their materials: classic or graph pipeline, texture set, graph params; counted in the stats
+	void DrawMaterialMeshes(const PassContext& pc, const std::vector<DrawItem>& items, const std::vector<DrawBatch>& batches);
 
 }
