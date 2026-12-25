@@ -115,6 +115,11 @@ namespace Lunex {
 		LNX_CORE_ASSERT(false, "Binary scenes are not implemented");
 	}
 
+	void SceneSerializer::SettingsFromText(const std::string& text) {
+		try { SceneSettingsSerializer::Read(YAML::Load(text)); }
+		catch (const YAML::Exception& e) { LNX_LOG_ERROR("Scene settings: {0}", e.what()); }
+	}
+
 	bool SceneSerializer::Deserialize(const std::string& filepath) {
 		YAML::Node data;
 		try { data = YAML::LoadFile(filepath); }
