@@ -14,7 +14,7 @@
  * Commands ("..." quoted strings; a label matches the whole label, its visible part before ##,
  * or, starting with ~, any part of it; "in" limits it to windows whose name contains the text):
  *   scene <path>                     open a scene, relative to the assets
- *   import <file> [<file>...]        as if these model files were dropped on the viewport
+ *   import <file> [<file>...]        as if these models (or a .lxplugin) were dropped on the viewport
  *   select "<entity name>"           select an entity
  *   play | simulate | stop | pause
  *   wait <seconds> | frames <n>

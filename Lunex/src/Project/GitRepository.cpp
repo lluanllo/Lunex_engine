@@ -13,6 +13,9 @@
 #endif
 
 #include <algorithm>
+#include <chrono>
+#include <cstdio>
+#include <cstdlib>
 #include <fstream>
 #include <sstream>
 #include <thread>
@@ -69,7 +72,7 @@ namespace Lunex {
 			return out + L"\"";
 		}
 
-		GitResult Execute(std::wstring command, const std::string& input) {
+		GitResult Execute(std::wstring command, const std::string& input, GitProgress* progress) {
 			GitResult result;
 			SECURITY_ATTRIBUTES sa{ sizeof(sa), nullptr, TRUE };
 			HANDLE outR = nullptr, outW = nullptr, errR = nullptr, errW = nullptr, inR = nullptr, inW = nullptr;
@@ -99,7 +102,7 @@ namespace Lunex {
 			UpdateProcThreadAttribute(si.lpAttributeList, 0, PROC_THREAD_ATTRIBUTE_HANDLE_LIST, inherit, sizeof(inherit), nullptr, nullptr);
 
 			PROCESS_INFORMATION pi{};
-			const BOOL ok = CreateProcessW(nullptr, command.data(), nullptr, nullptr, TRUE, CREATE_NO_WINDOW | EXTENDED_STARTUPINFO_PRESENT, nullptr, nullptr, &si.StartupInfo, &pi);
+			const BOOL ok = CreateProcessW(nullptr, command.data(), nullptr, nullptr, TRUE, CREATE_NO_WINDOW | EXTENDED_STARTUPINFO_PRESENT | (progress ? CREATE_SUSPENDED : 0), nullptr, nullptr, &si.StartupInfo, &pi);
 			DeleteProcThreadAttributeList(si.lpAttributeList);
 			CloseHandle(outW); CloseHandle(errW); CloseHandle(inR);
 			if (!ok) {
@@ -107,22 +110,48 @@ namespace Lunex {
 				result.Error = "git is not installed";
 				return result;
 			}
-			auto read = [](HANDLE h, std::string& into) {
+			// One that can be canceled runs in a job: git starts other processes, and all of them stop
+			HANDLE job = nullptr;
+			std::atomic<bool> finished{ false };
+			std::thread watcher;
+			if (progress) {
+				job = CreateJobObjectW(nullptr, nullptr);
+				if (job) AssignProcessToJobObject(job, pi.hProcess);
+				ResumeThread(pi.hThread);
+				watcher = std::thread([&] {
+					while (!finished) {
+						if (progress->Cancel) { if (job) TerminateJobObject(job, 1); else TerminateProcess(pi.hProcess, 1); return; }
+						std::this_thread::sleep_for(std::chrono::milliseconds(50));
+					}
+				});
+			}
+			auto read = [](HANDLE h, std::string& into, GitProgress* progress) {
 				char buffer[16384];
 				DWORD n = 0;
-				while (ReadFile(h, buffer, sizeof(buffer), &n, nullptr) && n > 0) into.append(buffer, n);
+				size_t line = 0;   // where the one that is being written begins
+				while (ReadFile(h, buffer, sizeof(buffer), &n, nullptr) && n > 0) {
+					into.append(buffer, n);
+					if (!progress) continue;
+					for (size_t end = into.find_first_of("\r\n", line); end != std::string::npos; end = into.find_first_of("\r\n", line)) {
+						if (end > line) progress->Read(into.substr(line, end - line));
+						line = end + 1;
+					}
+				}
 			};
-			std::thread errors([&] { read(errR, result.Error); });
+			std::thread errors([&] { read(errR, result.Error, progress); });
 			std::thread writer([&] {
 				DWORD n = 0;
 				size_t at = 0;
 				while (at < input.size() && WriteFile(inW, input.data() + at, static_cast<DWORD>(std::min<size_t>(input.size() - at, 1 << 16)), &n, nullptr)) at += n;
 				CloseHandle(inW);
 			});
-			read(outR, result.Out);
+			read(outR, result.Out, nullptr);
 			errors.join();
 			writer.join();
 			WaitForSingleObject(pi.hProcess, INFINITE);
+			finished = true;
+			if (watcher.joinable()) watcher.join();
+			if (job) CloseHandle(job);
 			DWORD code = 1;
 			GetExitCodeProcess(pi.hProcess, &code);
 			CloseHandle(pi.hProcess);
@@ -134,18 +163,18 @@ namespace Lunex {
 			return result;
 		}
 #else
-		GitResult Execute(const std::wstring&, const std::string&) { GitResult r; r.Error = "not supported on this system"; return r; }
+		GitResult Execute(const std::wstring&, const std::string&, GitProgress*) { GitResult r; r.Error = "not supported on this system"; return r; }
 		std::wstring Wide(const std::string& s) { return std::wstring(s.begin(), s.end()); }
 		std::wstring Quote(const std::wstring& a) { return a; }
 #endif
 
-		GitResult RunGit(const std::filesystem::path& dir, const std::vector<std::string>& args, const std::string& input) {
+		GitResult RunGit(const std::filesystem::path& dir, const std::vector<std::string>& args, const std::string& input, GitProgress* progress = nullptr) {
 			std::wstring command = L"git";
 			if (!dir.empty()) command += L" -C " + Quote(dir.wstring());
 			// Paths as they are, no pager, no editor, no prompts on a terminal that nobody sees
 			command += L" -c core.quotepath=false -c core.pager=cat -c core.editor=true -c core.longpaths=true -c advice.detachedHead=false -c color.ui=false";
 			for (const std::string& a : args) command += L" " + Quote(Wide(a));
-			return Execute(std::move(command), input);
+			return Execute(std::move(command), input, progress);
 		}
 	}
 
@@ -164,6 +193,57 @@ namespace Lunex {
 	bool GitRepository::HasLFS() {
 		static const bool has = RunGit({}, { "lfs", "version" }, {}).Ok();
 		return has;
+	}
+
+	// ============================================================================
+	// CLONE
+	// ============================================================================
+
+	void GitProgress::Read(const std::string& line) {
+		const size_t colon = line.find(':'), percent = line.find('%');
+		if (colon == std::string::npos || percent == std::string::npos || percent < colon) return;
+		std::string name = line.substr(0, colon);
+		if (name.rfind("remote", 0) == 0) return;   // the server's own counting, before anything comes
+		const float part = static_cast<float>(std::atof(line.c_str() + colon + 1)) / 100.0f;
+		// What takes the time is receiving; the others are the ends of the bar
+		const float from = name == "Receiving objects" ? 0.0f : name == "Resolving deltas" ? 0.8f : 0.9f;
+		const float to = name == "Receiving objects" ? 0.8f : name == "Resolving deltas" ? 0.9f : 1.0f;
+		const size_t size = line.find("), ");
+		if (size != std::string::npos) name += ", " + line.substr(size + 3);
+		std::scoped_lock lock(m_Mutex);
+		m_What = Trim(name);
+		m_Fraction = from + (to - from) * std::clamp(part, 0.0f, 1.0f);
+	}
+
+	std::string GitRepository::FolderOf(const std::string& url) {
+		std::string name = Trim(url);
+		while (!name.empty() && (name.back() == '/' || name.back() == '\\')) name.pop_back();
+		if (name.size() > 4 && name.compare(name.size() - 4, 4, ".git") == 0) name.resize(name.size() - 4);
+		const size_t cut = name.find_last_of("/\\:");
+		return cut == std::string::npos ? name : name.substr(cut + 1);
+	}
+
+	GitResult GitRepository::Clone(const std::string& url, const std::filesystem::path& folder, GitProgress* progress) {
+		GitResult r;
+		std::error_code ec;
+		const bool existed = std::filesystem::exists(folder, ec);
+		if (existed && !std::filesystem::is_empty(folder, ec)) { r.Error = "There is already something in " + folder.string(); return r; }
+		std::filesystem::create_directories(folder.parent_path(), ec);
+		const std::u8string target = folder.generic_u8string();
+		r = RunGit({}, { "clone", "--progress", "--config", "core.autocrlf=false", "--", url, std::string(target.begin(), target.end()) }, {}, progress);
+		const bool canceled = progress && progress->Cancel;
+		if (r.Ok() && !canceled) return r;
+
+		// Only what this clone made: the folder was not there, or was empty
+		std::filesystem::remove_all(folder, ec);
+		if (existed) std::filesystem::create_directories(folder, ec);
+		if (canceled) { r.Code = -1; r.Error = "Canceled"; return r; }
+		// Among the progress, why it failed
+		std::string why;
+		for (const std::string& line : Split(r.Error, '\n'))
+			if (line.rfind("fatal:", 0) == 0 || line.rfind("error:", 0) == 0 || line.rfind("remote:", 0) == 0) why += (why.empty() ? "" : "\n") + Trim(line);
+		if (!why.empty()) r.Error = why;
+		return r;
 	}
 
 	// ============================================================================
@@ -190,7 +270,8 @@ namespace Lunex {
 			std::ofstream(m_Dir / ".gitignore", std::ios::binary) <<
 				"# Lunex: generated files, they are made again when the project opens\n"
 				"/.lunex/*\n!/.lunex/cover.png\n/Cache/\n/Crashes/\n*.log\n.vs/\n"
-				"/Assets/Scripts/**/bin/\n/Assets/Scripts/**/obj/\n/Assets/Scripts/**/*.dll\n/Assets/Scripts/**/*.pdb\n/Assets/Scripts/**/*.obj\n/Assets/Scripts/**/*.ilk\n/Assets/Scripts/**/*.exp\n/Assets/Scripts/**/*.lib\n";
+				"/Assets/Scripts/**/bin/\n/Assets/Scripts/**/obj/\n/Assets/Scripts/**/*.dll\n/Assets/Scripts/**/*.pdb\n/Assets/Scripts/**/*.obj\n/Assets/Scripts/**/*.ilk\n/Assets/Scripts/**/*.exp\n/Assets/Scripts/**/*.lib\n"
+				"/Assets/Plugins/**/bin/\n/Assets/Plugins/**/bin-int/\n";
 		if (!std::filesystem::exists(m_Dir / ".gitattributes", ec)) {
 			std::ofstream out(m_Dir / ".gitattributes", std::ios::binary);
 			out << "* -text\n";
@@ -270,6 +351,18 @@ namespace Lunex {
 		}
 		std::error_code ec;
 		for (const char* f : { "MERGE_HEAD", "REVERT_HEAD", "CHERRY_PICK_HEAD" }) s.Merging |= std::filesystem::exists(m_Dir / ".git" / f, ec);
+		return s;
+	}
+
+	GitSummary GitRepository::ReadSummary() const {
+		GitSummary s;
+		s.Repository = Exists();
+		if (!s.Repository) return s;
+		for (const std::string& line : Split(Run({ "status", "--porcelain=v2", "--branch" }).Out, '\n')) {
+			if (line.rfind("# branch.head ", 0) == 0) { s.Branch = Trim(line.substr(14)); if (s.Branch == "(detached)") s.Branch.clear(); }
+			else if (line.rfind("# branch.ab ", 0) == 0) std::sscanf(line.c_str() + 12, "+%d -%d", &s.Ahead, &s.Behind);
+			else if (!line.empty() && line[0] != '#') s.Changes++;
+		}
 		return s;
 	}
 

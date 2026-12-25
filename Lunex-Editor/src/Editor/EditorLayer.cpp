@@ -290,8 +290,8 @@ namespace Lunex {
 	void EditorLayer::ConnectLauncher() {
 		m_ProjectLauncher.SetOnOpenProject([this](const std::filesystem::path& path) { m_Projects.RequestOpen(path); });
 		m_ProjectLauncher.SetOnBrowseProject([this] { m_Projects.RequestOpenWithDialog(); });
-		m_ProjectLauncher.SetOnCreateProject([this](const std::string& name, const std::filesystem::path& location) {
-			m_Projects.RequestCreate(name, location);
+		m_ProjectLauncher.SetOnCreateProject([this](const std::string& name, const std::filesystem::path& location, ProjectTemplate start) {
+			m_Projects.RequestCreate(name, location, start);
 		});
 	}
 
@@ -324,7 +324,10 @@ namespace Lunex {
 			m_Unsaved.SetRecovers(autosave != nullptr, autosave ? static_cast<float>(std::atof(autosave)) : 120.0f);
 			// (LUNEX_UITEST_LOADING: from the start, to see how it loads)
 			m_UiTest.IsReady = [this] { return std::getenv("LUNEX_UITEST_LOADING") || (Project::GetActive() && !Project::GetActiveAssetDirectory().empty() && !m_Loading.IsActive()); };
-			m_UiTest.OnImport = [this](const std::vector<std::filesystem::path>& files) { m_AssetPlacement.ImportModels(files, true); };
+			m_UiTest.OnImport = [this](const std::vector<std::filesystem::path>& files) {
+				if (files.size() == 1 && files[0].extension() == Plugins::kPackageExtension) m_PluginManagerPanel.OpenPackage(files[0]);
+				else m_AssetPlacement.ImportModels(files, true);
+			};
 			m_UiTest.OnOpenScene = [this](const std::filesystem::path& path) { m_Loading.OpenScene(Project::GetActiveAssetDirectory() / path); };
 			m_UiTest.OnPlay = [this] { m_Scenes.Play(); };
 			m_UiTest.OnSimulate = [this] { m_Scenes.Simulate(); };
@@ -628,9 +631,15 @@ namespace Lunex {
 		const bool scrollElsewhere = e.GetEventType() == EventType::MouseScrolled && !m_ViewportPanel.IsViewportHovered();
 		if (!scrollElsewhere && m_Scenes.IsEditing()) m_EditorCamera.OnEvent(e);
 
-		m_ContentBrowserPanel.OnEvent(e);   // files dropped on the window
-
 		EventDispatcher dispatcher(e);
+		// Files dropped on the window: a plugin is installed wherever it falls, never copied as an asset
+		dispatcher.Dispatch<FileDropEvent>([this](FileDropEvent& drop) {
+			for (const std::string& file : drop.GetPaths())
+				if (std::filesystem::path(file).extension() == Plugins::kPackageExtension) { m_PluginManagerPanel.OpenPackage(file); return true; }
+			return false;
+		});
+		if (!e.m_Handled) m_ContentBrowserPanel.OnEvent(e);
+
 		if (!e.m_Handled) dispatcher.Dispatch<FileDropEvent>(LNX_BIND_EVENT_FN(EditorLayer::OnFileDrop));
 		dispatcher.Dispatch<KeyPressedEvent>(LNX_BIND_EVENT_FN(EditorLayer::OnKeyPressed));
 		dispatcher.Dispatch<KeyReleasedEvent>(LNX_BIND_EVENT_FN(EditorLayer::OnKeyReleased));

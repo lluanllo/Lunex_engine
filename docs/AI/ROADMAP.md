@@ -12,7 +12,7 @@ Estados: **hecho**, **en curso**, **pendiente**.
 | H | Luz: el ojo que se adapta (hecho en Vulkan), nubes volumétricas (primera parte hecha), cielo físico con día, noche, luna y estrellas (hecho en Vulkan), profundidad invertida y un raster más real | | en curso |
 | I | Curvas en la escena, rutas de personajes | | pendiente |
 | J | Audio: otra forma de trabajar | I (sonidos a lo largo de una curva) | pendiente |
-| K | Interfaz del editor, launcher y pantallas de carga | D1 | en curso (hechas las pantallas de carga del editor, las pasadas de GPU en Stats y la ventana de importar modelos) |
+| K | Interfaz del editor, launcher y pantallas de carga | D1 | en curso (hechas las pantallas de carga del editor, las pasadas de GPU en Stats, la ventana de importar modelos y el launcher con Git, plantillas y plugins) |
 | L | Partículas nuevas, en la GPU | B1 | pendiente |
 | M | Destrucción y cuerpos blandos | B1 | pendiente |
 | N | Fuego, humo y explosiones en un dominio; fluidos como mallas | I, L | pendiente |
@@ -61,11 +61,11 @@ Lo que hay es completo por debajo: mezclador con efectos, instantáneas, música
 
 ## K. Interfaz, launcher y carga
 
-Lo que hay: tema con tokens (`Lunex-Editor/src/UI/UICore.h`, `UI/Lunexi/Theme.cpp`), pero 708 colores escritos a mano en 97 archivos. El launcher ya tiene sección de Git y una sola plantilla. Hay pantallas de carga en el editor (`Lunex-Editor/src/Editor/Loading/EditorLoading.h`), no en los juegos. La ventana de importar modelos tiene vista previa 3D, varios archivos y lectura en segundo plano (`Lunex-Editor/src/Panels/MeshImportModal.h`); le faltan los niveles de detalle y ver las animaciones.
+Lo que hay: tema con tokens (`Lunex-Editor/src/UI/UICore.h`, `UI/Lunexi/Theme.cpp`), pero 708 colores escritos a mano en 97 archivos. El launcher crea desde plantillas (`Lunex-Editor/src/Editor/Project/ProjectTemplates.h`), clona, y muestra el estado de Git de cada proyecto; un plugin viaja en un archivo `.lxplugin` (`Lunex/src/Plugins/PluginPackage.h`). Hay pantallas de carga en el editor (`Lunex-Editor/src/Editor/Loading/EditorLoading.h`), no en los juegos. La ventana de importar modelos tiene vista previa 3D, varios archivos y lectura en segundo plano (`Lunex-Editor/src/Panels/MeshImportModal.h`); le faltan los niveles de detalle y ver las animaciones.
 
 - **Un solo lenguaje visual**: el de hoy, más cerca de Unreal en densidad, jerarquía y estados. Los colores a mano pasan a tokens. Se revisan todos los paneles y menús, uno a uno, con capturas de antes y después.
 - **Pantallas de carga** al abrir un proyecto y al cambiar de escena, con lo que está pasando de verdad (shaders, modelos, texturas, scripts) y su progreso. En el editor y en los juegos.
-- **Launcher**: crear, clonar, traer y enviar con Git, ver cambios; plantillas; tipo de proyecto **Plugin**, que se empaqueta en un archivo que otro proyecto importa.
+- **Launcher** (hecho): crear, clonar, traer y enviar con Git, ver cambios; plantillas; tipo de proyecto **Plugin**, que se empaqueta en un archivo que otro proyecto importa.
 - **Importar modelos y crear `.lumesh`**: vista previa, escala y ejes, materiales, colisión, niveles de detalle, animaciones y avisos antes de importar.
 
 **Se acepta cuando:** ningún panel usa colores fuera del tema salvo los que lo justifiquen; abrir un proyecto nunca muestra la ventana congelada; un plugin hecho en un proyecto se instala en otro sin copiar carpetas a mano.
