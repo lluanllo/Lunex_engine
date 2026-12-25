@@ -1,5 +1,6 @@
 #include "stpch.h"
 #include "Prefab.h"
+#include "PrefabLinks.h"
 
 #include "Scene/Entity.h"
 #include "Scene/Components.h"
@@ -35,7 +36,7 @@ namespace Lunex {
 	// STATIC FACTORY METHODS
 	// ============================================================================
 
-	Ref<Prefab> Prefab::CreateFromEntity(Entity entity, bool includeChildren) {
+	Ref<Prefab> Prefab::CreateFromEntity(Entity entity, bool includeChildren, std::unordered_map<uint64_t, uint64_t>* prefabIDs) {
 		if (!entity) {
 			LNX_LOG_ERROR("Prefab::CreateFromEntity - Invalid entity");
 			return nullptr;
@@ -69,6 +70,23 @@ namespace Lunex {
 			prefab->SerializeEntityToData(entity, true);
 		}
 		
+		// IDs of its own, so that a copy never shares one with the entities it was made from
+		std::unordered_map<uint64_t, uint64_t> newIDs;
+		for (const auto& data : prefab->m_EntityData) newIDs[static_cast<uint64_t>(data.EntityID)] = static_cast<uint64_t>(UUID());
+		auto renamed = [&newIDs](UUID id) {
+			const auto it = newIDs.find(static_cast<uint64_t>(id));
+			return it == newIDs.end() ? id : UUID(it->second);
+		};
+		for (auto& data : prefab->m_EntityData) {
+			std::string& text = data.Components[0].SerializedData;
+			text = RemapEntityIDs(std::move(text), static_cast<uint64_t>(data.EntityID), newIDs);
+			data.EntityID = renamed(data.EntityID);
+			data.LocalParentID = renamed(data.LocalParentID);
+			for (UUID& child : data.LocalChildIDs) child = renamed(child);
+		}
+		prefab->m_RootEntityID = renamed(prefab->m_RootEntityID);
+		if (prefabIDs) *prefabIDs = newIDs;
+
 		prefab->m_Metadata.EntityCount = static_cast<uint32_t>(prefab->m_EntityData.size());
 		
 		LNX_LOG_INFO("Prefab::CreateFromEntity - Created prefab '{0}' with {1} entities", 
@@ -110,6 +128,7 @@ namespace Lunex {
 		if (prefabNode["Description"]) {
 			prefab->m_Metadata.Description = prefabNode["Description"].as<std::string>();
 		}
+		if (prefabNode["UUID"]) prefab->SetID(UUID(prefabNode["UUID"].as<uint64_t>()));   // saving again keeps it
 		if (prefabNode["RootEntityID"]) {
 			prefab->m_RootEntityID = UUID(prefabNode["RootEntityID"].as<uint64_t>());
 		}
@@ -282,7 +301,7 @@ namespace Lunex {
 		return e;
 	}
 
-	Entity Prefab::Instantiate(const Ref<Scene>& scene, const glm::vec3& position) {
+	Entity Prefab::Instantiate(const Ref<Scene>& scene, const glm::vec3& position, bool link) {
 		if (!scene || m_EntityData.empty()) {
 			LNX_LOG_ERROR("Prefab::Instantiate - Invalid scene or empty prefab");
 			return {};
@@ -348,6 +367,16 @@ namespace Lunex {
 			// Apply position offset to root
 			ApplyTransformOffset(rootEntity, position);
 		}
+
+		if (link && rootEntity) {
+			if (CanBeLinked()) {
+				std::unordered_map<uint64_t, uint64_t> prefabIDs;
+				for (const auto& [prefabID, entity] : idMapping)
+					prefabIDs[static_cast<uint64_t>(Entity(entity).GetUUID())] = static_cast<uint64_t>(prefabID);
+				PrefabLinks::Link(rootEntity, m_FilePath, prefabIDs);
+			}
+			else LNX_LOG_INFO("Prefab '{0}' is of an older format: placed unlinked. Saving it again links its copies", m_Metadata.Name);
+		}
 		
 		LNX_LOG_INFO("Prefab::Instantiate - Instantiated prefab '{0}' at ({1}, {2}, {3})", 
 			m_Metadata.Name, position.x, position.y, position.z);
@@ -392,7 +421,10 @@ namespace Lunex {
 		}
 		
 		// Every component, exactly as scenes store them (older prefabs listed some of them one by one)
-		data.Components.push_back({ kEntityData, SceneSerializer::EntityToText(entity) });
+		// (without its link: nested prefabs are not followed)
+		YAML::Node text = YAML::Load(SceneSerializer::EntityToText(entity));
+		text.remove("PrefabLinkComponent");
+		data.Components.push_back({ kEntityData, YAML::Dump(text) });
 
 		m_EntityData.push_back(data);
 	}
@@ -421,6 +453,11 @@ namespace Lunex {
 				}
 			}
 		}
+	}
+
+	bool Prefab::CanBeLinked() const {
+		return !m_PositionOnlyChildren && !m_EntityData.empty() && std::all_of(m_EntityData.begin(), m_EntityData.end(),
+			[](const PrefabEntityData& data) { return data.Components.size() == 1 && data.Components[0].ComponentType == kEntityData; });
 	}
 
 	std::string PrefabMeshAssetPath(const PrefabEntityData& entity) {

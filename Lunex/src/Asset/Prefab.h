@@ -76,8 +76,9 @@ namespace Lunex {
 
 		// ========== STATIC FACTORY METHODS ==========
 		
-		// Create a prefab from an entity (and optionally its children)
-		static Ref<Prefab> CreateFromEntity(Entity entity, bool includeChildren = true);
+		// Create a prefab from an entity (and optionally its children). Its entities get IDs of
+		// their own; `prefabIDs` receives which one each scene entity got
+		static Ref<Prefab> CreateFromEntity(Entity entity, bool includeChildren = true, std::unordered_map<uint64_t, uint64_t>* prefabIDs = nullptr);
 		
 		// Load a prefab from file
 		static Ref<Prefab> LoadFromFile(const std::filesystem::path& path);
@@ -86,7 +87,8 @@ namespace Lunex {
 		
 		// Instantiate the prefab in a scene at given position
 		// Returns the root entity of the instantiated prefab
-		Entity Instantiate(const Ref<Scene>& scene, const glm::vec3& position = glm::vec3(0.0f));
+		// `link`: the copy stays linked to the file (Asset/PrefabLinks.h); the editor's placements only
+		Entity Instantiate(const Ref<Scene>& scene, const glm::vec3& position = glm::vec3(0.0f), bool link = false);
 		
 		// A prefab file placed in a scene (rotation in degrees, added to its own). The file is read once. Empty: not found
 		static Entity Spawn(Scene& scene, const std::string& path, const glm::vec3& position, const glm::vec3& rotation = glm::vec3(0.0f));
@@ -109,6 +111,13 @@ namespace Lunex {
 		
 		bool IsValid() const { return !m_EntityData.empty(); }
 		bool HasHierarchy() const { return m_EntityData.size() > 1; }
+		// Files of older formats cannot: saving them again (Create Prefab) makes them linkable
+		bool CanBeLinked() const;
+		void SetEntityData(std::vector<PrefabEntityData> entities) {
+			m_EntityData = std::move(entities);
+			m_Metadata.EntityCount = static_cast<uint32_t>(m_EntityData.size());
+			MarkDirty();
+		}
 
 	private:
 		// Serialize entity and its components to PrefabEntityData

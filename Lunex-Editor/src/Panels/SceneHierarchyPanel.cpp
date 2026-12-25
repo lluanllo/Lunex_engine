@@ -257,6 +257,13 @@ namespace Lunex {
 			DrawIcon(dl, Icon::Eye, eye, s, IM_COL32(120, 120, 120, 255));
 			dl->AddLine(ImVec2(eye.x, eye.y + s), ImVec2(eye.x + s, eye.y), IM_COL32(200, 90, 70, 255), 1.5f);
 		}
+		// A linked copy of a prefab: its names in the prefab's colour, the icon on its root
+		const bool linked = entity.HasComponent<PrefabLinkComponent>();
+		if (linked && !entity.GetComponent<PrefabLinkComponent>().Prefab.empty()) {
+			const float s = m_Style.IconSize - 2.0f;
+			const float right = entity.HasComponent<HiddenComponent>() ? s + 6.0f : 0.0f;
+			DrawIcon(dl, Icon::AssetPrefab, ImVec2(rowMax.x - s - 6.0f - right, rowMin.y + (rowHeight - s) * 0.5f), s, EntityIcons::ColorOf(Icon::AssetPrefab));
+		}
 		if (IsSearching()) {
 			if (Entity parent = m_Context->GetParent(entity)) {
 				const float x = rowMin.x + indent + m_Style.IconSize + 24.0f + ImGui::CalcTextSize(entity.GetName().c_str()).x;
@@ -286,7 +293,9 @@ namespace Lunex {
 				{ ImGuiCol_HeaderActive, Color(0, 0, 0, 0) }
 			});
 			if (m_Reveal && std::find(m_RevealPath.begin(), m_RevealPath.end(), entity) != m_RevealPath.end()) ImGui::SetNextItemOpen(true);
+			if (linked) ImGui::PushStyleColor(ImGuiCol_Text, ImGui::ColorConvertU32ToFloat4(EntityIcons::ColorOf(Icon::AssetPrefab)));
 			opened = ImGui::TreeNodeEx(entity.GetName().c_str(), flags);
+			if (linked) ImGui::PopStyleColor();
 			if (m_Reveal == entity && !ImGui::IsItemVisible()) ImGui::SetScrollHereY(0.5f);
 			HandleClick(entity);
 			HandleDragDrop(entity);

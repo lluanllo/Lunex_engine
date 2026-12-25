@@ -39,6 +39,7 @@ namespace Lunex::EntityIcons {
 			case Icon::EntityParticles:   return IM_COL32(240, 120, 220, 255);
 			case Icon::EntityEnvironment: return IM_COL32(120, 200, 230, 255);
 			case Icon::AssetFont:         return IM_COL32(225, 225, 232, 255);
+			case Icon::AssetPrefab:       return IM_COL32(64, 189, 235, 255);
 			default:                      return IM_COL32(170, 170, 170, 255);
 		}
 	}

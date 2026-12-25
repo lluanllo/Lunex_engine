@@ -69,6 +69,15 @@ namespace Lunex {
 		bool Hidden = true;
 	};
 
+	// On every entity of a copy of a prefab that stays linked to its file (Asset/PrefabLinks.h)
+	struct PrefabLinkComponent {
+		std::string Prefab;                 // path relative to the assets; only on the root of the copy
+		std::string Source;                 // the matching entity inside the prefab (text: ID remaps must not touch it)
+		std::vector<std::string> Changed;   // what this copy changed: "Component/Field", "Component", "Parent"
+		std::string Version;                // root: hash of the file the copy was last synchronised with
+		std::vector<std::string> Removed;   // root: sources whose entity was deleted from this copy
+	};
+
 	// ========================================================================
 	// GROUP (Blender-style collection / folder in the hierarchy)
 	// ========================================================================

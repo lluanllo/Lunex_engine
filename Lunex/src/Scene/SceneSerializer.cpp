@@ -4,6 +4,7 @@
 #include "Entity.h"
 #include "Components.h"
 #include "Math/Math.h"
+#include "Asset/PrefabLinks.h"
 #include "Scene/Serialization/ComponentSerializer.h"
 #include "Scene/Serialization/SceneSettingsSerializer.h"
 #include "Scene/Serialization/YamlFields.h"
@@ -123,7 +124,8 @@ namespace Lunex {
 
 		LNX_LOG_TRACE("Deserializing scene '{0}'", data["Scene"].as<std::string>());
 		SceneSettingsSerializer::Read(data);
-		ReadEntities(m_Scene, data["Entities"]);
+		// Linked copies of prefabs whose file changed take the changes here
+		ReadEntities(m_Scene, PrefabLinks::SyncNodes(data["Entities"]));
 
 		const uint32_t version = data["Version"].as<uint32_t>(0);
 		if (version > SCENE_FORMAT_VERSION) LNX_LOG_WARN("Scene '{0}' was saved by a newer engine (format {1}, this one reads {2})", filepath, version, SCENE_FORMAT_VERSION);
