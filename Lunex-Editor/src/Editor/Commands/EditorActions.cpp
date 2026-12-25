@@ -96,6 +96,26 @@ namespace Lunex::EditorActions {
 			});
 		}
 
+		// Blender's H, Shift+H and Alt+H, from the viewport or the hierarchy. Not while playing
+		void RegisterVisibilityActions(const EditorActionTargets& t) {
+			auto visibility = [t](const char* name, const char* description, Keys keys, Run run) {
+				Add(name, description, std::move(keys), [t, run] {
+					if (t.Scenes.IsEditing() && InScene() && SculptSession::Get().GetMode() == InteractionMode::Object &&
+						!ImGui::GetIO().WantTextInput && !t.Viewport.IsTransforming() && !t.Camera.IsFlyCameraActive()) run();
+				});
+			};
+			visibility("Editor.HideSelected", "Hide the selected entities while editing", { { Key::H } }, [t] {
+				t.Entities.HideSelection();
+				// (in the viewport what is not seen should not be moved or deleted by the next key)
+				if (IsActive(ShortcutScope::Viewport)) t.Selection.Clear();
+			});
+			visibility("Editor.IsolateSelected", "Hide everything but the selected entities while editing", { { Key::H, Shift } }, [t] {
+				const auto& selected = t.Selection.GetAll();
+				t.Entities.Isolate({ selected.begin(), selected.end() });
+			});
+			visibility("Editor.ShowAll", "Show everything hidden while editing", { { Key::H, Alt } }, [t] { t.Entities.ShowAll(); });
+		}
+
 		void RegisterContentBrowserActions(const EditorActionTargets& t) {
 			const std::string& s = ShortcutScope::ContentBrowser;
 			Add("Editor.SelectAllFiles", "Select everything in the folder", s, { { Key::A, Ctrl } }, [t] { t.ContentBrowser.SelectAll(); });
@@ -196,6 +216,7 @@ namespace Lunex::EditorActions {
 	void Register(const EditorActionTargets& t) {
 		RegisterFileActions(t);
 		RegisterSelectionActions(t);
+		RegisterVisibilityActions(t);
 		RegisterContentBrowserActions(t);
 		RegisterGizmoActions(t);
 		RegisterViewportActions(t);

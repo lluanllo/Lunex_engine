@@ -72,7 +72,10 @@ Lo que hay: tema con tokens (`Lunex-Editor/src/UI/UICore.h`, `UI/Lunexi/Theme.cp
 
 ## L. Partículas
 
-Lo que hay: un sistema en CPU con módulos fijos (`Lunex/src/Scene/Components/ParticleComponents.h`).
+Lo que hay: simulación en CPU, con cuerpos rígidos o en GPU (`Lunex/src/Scene/Components/ParticleComponents.h`), con módulos fijos y efectos de partida (`ParticlePresets`).
+
+- Hecho: simulación en compute con colisión con la profundidad (200 000 partículas: 0,6 ms de GPU a 1080p), remolinos, luz y sombra recibidas, bordes blandos, orden por profundidad, hojas de fotogramas con mezcla, chispas estiradas.
+- Queda: lo de abajo que no está en la línea anterior.
 
 - Simulación en compute para cientos de miles; CPU para lo que el juego necesita leer.
 - Efectos como asset, con varios emisores, hechos en el editor de nodos común y con los mismos nodos que la geometría: nacer de una malla o de una curva, campos, colisión con la profundidad y con el mundo.

@@ -446,6 +446,7 @@ namespace Lunex {
 		{
 			auto view = m_Context->Registry->view<TransformComponent, LightComponent>();
 			for (auto entity : view) {
+				if (m_Context->OwningScene->IsHidden(entity)) continue;   // no icon: it cannot be clicked
 				glm::mat4 worldTransform = GetWorldTransform(entity);
 				glm::vec3 worldPos = glm::vec3(worldTransform[3]);
 				
@@ -460,6 +461,7 @@ namespace Lunex {
 		{
 			auto view = m_Context->Registry->view<TransformComponent, CameraComponent>();
 			for (auto entity : view) {
+				if (m_Context->OwningScene->IsHidden(entity)) continue;
 				glm::mat4 worldTransform = GetWorldTransform(entity);
 				glm::vec3 worldPos = glm::vec3(worldTransform[3]);
 				
@@ -477,6 +479,7 @@ namespace Lunex {
 			for (auto entity : view) {
 				static Ref<Texture2D>& s_Icon = *new Ref<Texture2D>(Texture2D::Create("Resources/Icons/ContentBrowser/AudioIcon.png"));   // leaked: owns a GPU texture
 				if (!s_Icon || !s_Icon->IsLoaded()) break;
+				if (m_Context->OwningScene->IsHidden(entity)) continue;
 				const glm::vec3 position = glm::vec3(GetWorldTransform(entity)[3]);
 				billboards.push_back({ position, s_Icon, static_cast<int>(entity), glm::length(cameraPosition - position), 0.5f, 0 });
 			}
@@ -519,6 +522,7 @@ namespace Lunex {
 	void SceneRenderSystem::RenderCameraFrustums(const Camera& camera) {
 		auto view = m_Context->Registry->view<TransformComponent, CameraComponent>();
 		for (auto entity : view) {
+			if (m_Context->OwningScene->IsHidden(entity)) continue;
 			auto& cameraComp = view.get<CameraComponent>(entity);
 			glm::mat4 worldTransform = GetWorldTransform(entity);
 			
@@ -533,6 +537,7 @@ namespace Lunex {
 	void SceneRenderSystem::RenderLightGizmos(const Camera& camera) {
 		auto view = m_Context->Registry->view<TransformComponent, LightComponent>();
 		for (auto entity : view) {
+			if (m_Context->OwningScene->IsHidden(entity)) continue;
 			auto& light = view.get<LightComponent>(entity);
 			glm::mat4 worldTransform = GetWorldTransform(entity);
 			glm::vec3 worldPos = glm::vec3(worldTransform[3]);
@@ -573,7 +578,7 @@ namespace Lunex {
 		};
 		for (auto entity : m_Context->Registry->view<TransformComponent, AudioSourceComponent>()) {
 			const auto& c = m_Context->Registry->get<AudioSourceComponent>(entity);
-			if (!ShowsReach(entity)) continue;
+			if (!ShowsReach(entity) || m_Context->OwningScene->IsHidden(entity)) continue;
 			const AudioSpatial reach = AudioSystem::SpatialOf(c);
 			if (!reach.Enabled) continue;
 			const glm::vec3 p = glm::vec3(GetWorldTransform(entity)[3]);
@@ -581,7 +586,7 @@ namespace Lunex {
 			circle(p, reach.MaxDistance, 1, { 0.96f, 0.50f, 0.56f, 0.35f }, static_cast<int>(entity));
 		}
 		for (auto entity : m_Context->Registry->view<TransformComponent, AudioReverbZoneComponent>()) {
-			if (!ShowsReach(entity)) continue;
+			if (!ShowsReach(entity) || m_Context->OwningScene->IsHidden(entity)) continue;
 			const auto& z = m_Context->Registry->get<AudioReverbZoneComponent>(entity);
 			const glm::vec3 p = glm::vec3(GetWorldTransform(entity)[3]);
 			if (z.Form == static_cast<int>(AudioReverbZoneComponent::Shape::Box)) {

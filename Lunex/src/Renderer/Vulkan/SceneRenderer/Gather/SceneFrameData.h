@@ -56,6 +56,15 @@ namespace Lunex::VulkanScene {
 	// A point / spot light (or emissive box) that wants shadow tiles
 	struct LocalShadowCandidate { int Light; float Distance; float OuterCone; int Entity; };
 
+	// An emitter whose particles live on the GPU (Gather/ParticleGatherer, Particles/GpuParticles)
+	struct ParticleEmitter {
+		GPUEmitter Data;                   // (Time, Ring and the previous transform are the renderer's)
+		uint64_t Id = 0;
+		uint32_t Epoch = 0, Capacity = 0, Born = 0;
+		float Seconds = 0.0f, Distance = 0.0f;
+		VulkanTexture2D* Sprite = nullptr;
+	};
+
 	struct SceneFrameData {
 		// ---- Lights ----
 		std::vector<GPULight> Lights;            // punctual lights first, then emissive meshes
@@ -76,6 +85,7 @@ namespace Lunex::VulkanScene {
 		// ---- Local volumes (Gather/VolumeGatherer) ----
 		std::vector<GPUVolume> Volumes;          // smoke, clouds, particle media (at most kMaxVolumes)
 		std::vector<glm::vec4> VolumeParticles;  // two per puff of the particle volumes: position + radius, color + density
+		std::vector<ParticleEmitter> Emitters;   // the farthest first
 		CloudSettings Clouds;                    // the clouds of the sky (after GatherLights: they need the sun)
 		std::vector<uint8_t> VolumeBytes;        // the buffer of shared/local_volumes.glsl (packed at upload)
 

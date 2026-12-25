@@ -110,6 +110,13 @@ namespace Lunex::UI::ContextMenu {
 		return pressed;
 	}
 
+	bool CheckItem(const char* label, Icon icon, bool checked) {
+		const ImVec2 pos = ImGui::GetCursorScreenPos();
+		const bool pressed = ImGui::MenuItemEx(label, IconSlot(), nullptr, checked, true);
+		ItemIcon(pos, icon, U32(Colors::TextPrimary()));
+		return pressed;
+	}
+
 	bool DangerItem(const char* label, Icon icon, const char* shortcut) {
 		ImGui::PushStyleColor(ImGuiCol_Text, U32(Colors::Danger()));
 		ImGui::PushStyleColor(ImGuiCol_HeaderHovered, U32(Alpha(Colors::Danger(), 0.2f)));

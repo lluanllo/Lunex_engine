@@ -49,9 +49,11 @@ namespace Lunex {
 		SceneSettingsSerializer::Write(out);
 
 		out << YAML::Key << "Entities" << YAML::Value << YAML::BeginSeq;
-		m_Scene->m_Registry.view<entt::entity>().each([&](auto id) {
-			if (Entity entity{ id, m_Scene.get() }) WriteEntity(out, entity);
-		});
+		// In the order they were created, the one a file is read in: saving again gives the same file (a view goes
+		// from the last one to the first)
+		const auto entities = m_Scene->m_Registry.view<IDComponent>();
+		for (auto it = entities.rbegin(); it != entities.rend(); ++it)
+			if (Entity entity{ *it, m_Scene.get() }) WriteEntity(out, entity);
 		out << YAML::EndSeq;
 		out << YAML::EndMap;
 

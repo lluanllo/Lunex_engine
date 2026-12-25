@@ -53,6 +53,8 @@ namespace Lunex::VulkanScene::Passes {
 	// 3. Transparent HDR pass: sorted glass / blended graph materials over the refraction copy, 2D scene batches
 	// Glass, then the scene's 2D batches through `viewProjection`
 	void Transparent(PassContext& pc, const std::vector<DrawItem>& transparent, const DrawLists& lists, const Packed2D& batches, const glm::mat4& viewProjection);
+	// 3a. The emitters that live on the GPU (Particles/GpuParticles): their step, and their sprites over everything before
+	void Particles(PassContext& pc, const SceneFrameData& data);
 	// 3'. Temporal anti-aliasing (`active`: raster view with TAA chosen; else the history is dropped)
 	void TemporalAA(PassContext& pc, const glm::mat4& viewProj, const glm::mat4& prevViewProj, bool active);
 	// 3''. Upscaling (when `res` asks for it: DLSS or the engine's own): the scene's jittered HDR image to the view's resolution,

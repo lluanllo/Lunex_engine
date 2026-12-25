@@ -245,8 +245,10 @@ namespace Lunex {
 	static void CopyComponent(entt::registry& dst, entt::registry& src, const std::unordered_map<UUID, entt::entity>& enttMap) {
 		([&]()
 			{
+				// (backwards, like the entities: a view goes from the last one added to the first)
 				auto view = src.view<Component>();
-				for (auto srcEntity : view) {
+				for (auto it = view.rbegin(); it != view.rend(); ++it) {
+					const entt::entity srcEntity = *it;
 					entt::entity dstEntity = enttMap.at(src.get<IDComponent>(srcEntity).ID);
 
 					auto& srcComponent = src.get<Component>(srcEntity);
@@ -284,9 +286,11 @@ namespace Lunex {
 		auto& dstSceneRegistry = newScene->m_Registry;
 		std::unordered_map<UUID, entt::entity> enttMap;
 
-		// Create entities in new scene
+		// Create entities in new scene, in the order they were created: running, everything goes in the order it
+		// has while editing and in the exported game
 		auto idView = srcSceneRegistry.view<IDComponent>();
-		for (auto e : idView) {
+		for (auto it = idView.rbegin(); it != idView.rend(); ++it) {
+			const entt::entity e = *it;
 			UUID uuid = srcSceneRegistry.get<IDComponent>(e).ID;
 			const auto& name = srcSceneRegistry.get<TagComponent>(e).Tag;
 			Entity newEntity = newScene->CreateEntityWithUUID(uuid, name);
@@ -473,10 +477,17 @@ namespace Lunex {
 
 	bool Scene::IsHidden(entt::entity entity) {
 		if (m_Registry.view<HiddenComponent>().empty()) return false;
+		const bool running = m_Context.Mode != SceneMode::Edit;
 		Entity e{ entity, this };
 		for (int depth = 0; e && depth < 64; depth++, e = GetParent(e))
-			if (e.HasComponent<HiddenComponent>()) return true;
+			if (e.HasComponent<HiddenComponent>() && (!running || e.GetComponent<HiddenComponent>().InGame)) return true;
 		return false;
+	}
+
+	void Scene::SetHidden(Entity entity, bool hidden, bool inGame) {
+		if (!entity) return;
+		if (hidden) entity.AddOrReplaceComponent<HiddenComponent>().InGame = inGame;
+		else if (entity.HasComponent<HiddenComponent>()) entity.RemoveComponent<HiddenComponent>();
 	}
 
 	void Scene::SetPrimaryCamera(Entity camera) {

@@ -178,7 +178,7 @@ namespace Lunex {
 			uint32_t FullTriangles = 0;   // what Triangles would be without levels of detail
 			float CpuMs = 0.0f;
 			float GpuMs = -1.0f;
-			static constexpr uint32_t kPassGroups = 13;
+			static constexpr uint32_t kPassGroups = 14;
 			std::array<float, kPassGroups> PassMs{};   // GPU time of each group of passes (PassName)
 			// Path traced view: samples accumulated, materials still compiling
 			bool PathTraced = false;

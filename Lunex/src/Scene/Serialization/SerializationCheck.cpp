@@ -151,6 +151,13 @@ namespace Lunex::SerializationCheck {
 			Path path;
 			Compare(data, YAML::Load(SceneSerializer::EntityToText(entity)), path, name, report.Findings);
 		}
+		// And in the same order: a scene that is saved, opened and saved again must be the same file
+		report.Checked++;
+		std::vector<UUID> after;
+		for (auto id : copy->GetAllEntitiesWith<IDComponent>()) after.push_back(Entity{ id, copy.get() }.GetUUID());
+		std::reverse(after.begin(), after.end());   // (read in the order of `before`, a view gives the last one first)
+		if (!std::equal(before.begin(), before.end(), after.begin(), after.end(), [](const auto& a, UUID b) { return a.first == b; }))
+			report.Findings.push_back("the entities come back in another order");
 		return report;
 	}
 

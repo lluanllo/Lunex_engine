@@ -64,9 +64,10 @@ namespace Lunex {
 	};
 
 	// It and its children are not drawn and give no light, in the editor as well. The rest of them goes on
-	// (physics, scripts, sounds)
+	// (physics, scripts, sounds). InGame false: hidden only while editing (a roof put out of the way), the
+	// running game draws it
 	struct HiddenComponent {
-		bool Hidden = true;
+		bool InGame = true;
 	};
 
 	// On every entity of a copy of a prefab that stays linked to its file (Asset/PrefabLinks.h)

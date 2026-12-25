@@ -14,6 +14,7 @@
 
 #include <glm/gtc/quaternion.hpp>
 
+#include <set>
 #include <unordered_set>
 
 namespace Lunex {
@@ -268,6 +269,86 @@ namespace Lunex {
 		for (auto handle : m_Scene->GetAllEntitiesWith<TagComponent>()) all.emplace_back(handle, m_Scene.get());
 		m_Selection.Set(all);
 		if (active) m_Selection.SetActive(active);
+	}
+
+	// ============================================================================
+	// VISIBILITY
+	// ============================================================================
+
+	namespace {
+		bool Running(const Scene& scene) { return scene.GetContext().Mode != SceneMode::Edit; }
+
+		bool HiddenInGame(Entity e) { return e.HasComponent<HiddenComponent>() && e.GetComponent<HiddenComponent>().InGame; }
+
+		bool HiddenOnlyEditing(Entity e) { return e.HasComponent<HiddenComponent>() && !e.GetComponent<HiddenComponent>().InGame; }
+
+		// A lamp or the sun is not in the way of anything: isolating leaves the light as it is
+		bool IsLight(Entity e) { return e.HasComponent<LightComponent>() && !e.HasComponent<MeshComponent>(); }
+
+		// The entities and all their parents
+		std::set<Entity> Branch(Scene& scene, const std::vector<Entity>& entities) {
+			std::set<Entity> branch;
+			for (Entity e : entities)
+				for (; e && branch.insert(e).second; e = scene.GetParent(e)) {}
+			return branch;
+		}
+	}
+
+	void EntityOperations::Hide(const std::vector<Entity>& entities) {
+		if (!m_Scene) return;
+		for (Entity e : entities)
+			if (!HiddenInGame(e)) m_Scene->SetHidden(e, true, Running(*m_Scene));
+	}
+
+	void EntityOperations::HideSelection() { Hide(m_Selection.GetTopLevel()); }
+
+	void EntityOperations::Show(const std::vector<Entity>& entities, bool alsoInGame) {
+		if (!m_Scene) return;
+		for (Entity e : entities)
+			if (alsoInGame || !HiddenInGame(e)) m_Scene->SetHidden(e, false);
+	}
+
+	void EntityOperations::Isolate(const std::vector<Entity>& entities) {
+		if (!m_Scene || entities.empty()) return;
+		const std::set<Entity> branch = Branch(*m_Scene, entities);
+		for (Entity e : branch)
+			if (HiddenOnlyEditing(e)) m_Scene->SetHidden(e, false);
+		std::vector<Entity> others;
+		for (auto handle : m_Scene->GetAllEntitiesWith<TagComponent>()) {
+			Entity e{ handle, m_Scene.get() };
+			if (!m_Scene->GetParent(e) && !branch.count(e) && !IsLight(e)) others.push_back(e);
+		}
+		Hide(others);
+	}
+
+	bool EntityOperations::IsIsolated(const std::vector<Entity>& entities) const {
+		if (!m_Scene || entities.empty()) return false;
+		const std::set<Entity> branch = Branch(*m_Scene, entities);
+		for (Entity e : branch)
+			if (e.HasComponent<HiddenComponent>()) return false;
+		bool any = false;
+		for (auto handle : m_Scene->GetAllEntitiesWith<TagComponent>()) {
+			Entity e{ handle, m_Scene.get() };
+			if (m_Scene->GetParent(e) || branch.count(e) || IsLight(e)) continue;
+			if (!e.HasComponent<HiddenComponent>()) return false;
+			any |= HiddenOnlyEditing(e);
+		}
+		return any;
+	}
+
+	void EntityOperations::ShowAll() {
+		if (!m_Scene) return;
+		std::vector<Entity> hidden;
+		for (auto handle : m_Scene->GetAllEntitiesWith<HiddenComponent>()) hidden.emplace_back(handle, m_Scene.get());
+		Show(hidden, false);
+	}
+
+	int EntityOperations::CountHiddenWhileEditing() const {
+		if (!m_Scene) return 0;
+		int count = 0;
+		for (auto handle : m_Scene->GetAllEntitiesWith<HiddenComponent>())
+			count += HiddenOnlyEditing(Entity{ handle, m_Scene.get() });
+		return count;
 	}
 
 	// ============================================================================

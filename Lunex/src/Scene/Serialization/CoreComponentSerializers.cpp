@@ -40,8 +40,14 @@ namespace Lunex::ComponentSerializers::Entries {
 
 	ComponentSerializer Hidden() {
 		return ComponentSerializer::For<HiddenComponent>("HiddenComponent",
-			[](YAML::Emitter& out, const HiddenComponent& c) { out << YAML::Key << "Hidden" << YAML::Value << true; },
-			[](const YAML::Node& node, Entity entity) { entity.AddOrReplaceComponent<HiddenComponent>(); });
+			[](YAML::Emitter& out, const HiddenComponent& c) {
+				out << YAML::Key << "Hidden" << YAML::Value << true;
+				out << YAML::Key << "InGame" << YAML::Value << c.InGame;
+			},
+			[](const YAML::Node& node, Entity entity) {
+				auto& c = entity.AddOrReplaceComponent<HiddenComponent>();
+				YamlFields::Read(node, "InGame", c.InGame, "HiddenComponent");   // (absent in older files: everywhere)
+			});
 	}
 
 	ComponentSerializer PrefabLink() {

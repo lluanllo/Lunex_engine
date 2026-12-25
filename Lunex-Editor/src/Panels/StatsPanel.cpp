@@ -287,7 +287,7 @@ namespace Lunex {
 		for (auto e : m_Scene->GetAllEntitiesWith<IDComponent>()) { (void)e; entities++; }
 		uint64_t particles = 0, emitters = 0;
 		for (auto e : m_Scene->GetAllEntitiesWith<ParticleSystemComponent>()) {
-			particles += m_Scene->GetAllEntitiesWith<ParticleSystemComponent>().get<ParticleSystemComponent>(e).Particles.size();
+			particles += m_Scene->GetAllEntitiesWith<ParticleSystemComponent>().get<ParticleSystemComponent>(e).CountAlive();
 			emitters++;
 		}
 		uint64_t meshes = 0, tris = 0;

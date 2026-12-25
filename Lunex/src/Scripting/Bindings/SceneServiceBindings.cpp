@@ -94,8 +94,7 @@ namespace Lunex::ScriptBindings {
 		t.SetVisible = [](void* e, bool visible) {
 			Entity ent = EntityFor(e, "scene.SetVisible");
 			if (!ent) return;
-			if (visible) { if (ent.HasComponent<HiddenComponent>()) ent.RemoveComponent<HiddenComponent>(); }
-			else if (!ent.HasComponent<HiddenComponent>()) ent.AddComponent<HiddenComponent>();
+			ent.GetScene()->SetHidden(ent, !visible);
 		};
 		t.IsVisible = [](void* e) { const Entity ent = EntityOf(e); return ent && !CurrentScene()->IsHidden(ent); };
 		t.Create = [](const char* name, void* parent) -> void* {

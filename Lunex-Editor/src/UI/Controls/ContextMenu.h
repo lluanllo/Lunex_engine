@@ -25,6 +25,8 @@ namespace Lunex::UI::ContextMenu {
 	void Section(const char* label);
 
 	bool Item(const char* label, Icon icon, const char* shortcut = nullptr, bool enabled = true);
+	// An option that is on or off
+	bool CheckItem(const char* label, Icon icon, bool checked);
 	// Destructive (red)
 	bool DangerItem(const char* label, Icon icon, const char* shortcut = nullptr);
 	bool BeginSubmenu(const char* label, Icon icon, bool enabled = true);

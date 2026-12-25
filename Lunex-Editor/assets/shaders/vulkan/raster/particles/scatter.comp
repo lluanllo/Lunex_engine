@@ -1,0 +1,12 @@
+// Compute:
+// Each particle to its place in the draw order
+
+#include "common.glsl"
+layout(local_size_x = 64) in;
+
+void main() {
+	if (gl_GlobalInvocationID.x >= uint(EM.Ring.w)) return;
+	uint slot = SlotOf(gl_GlobalInvocationID.x);
+	uint bin = Keys[slot];
+	if (bin != kNotDrawn) Order[W.Blocks[bin / kBlock] + atomicAdd(W.Bins[bin], 1u)] = slot;
+}
