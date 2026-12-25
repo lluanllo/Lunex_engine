@@ -12,19 +12,25 @@ namespace Lunex {
 		constexpr float kGap = 2.0f;
 		constexpr float kGroupGap = 10.0f;
 		constexpr float kPadding = 4.0f;
-		constexpr float kRightMargin = 150.0f;   // the navigation gizmo lives there
+		constexpr float kRightMargin = 116.0f;   // the navigation gizmo lives there
 	}
+
+	namespace {
+		// Snap toggle + steps | camera to view, lock camera | overlays, gizmos, interface | three shading modes
+		constexpr float kWidth = kButton * 10 + kGap * 6 + kGroupGap * 3 + kPadding * 2;
+		constexpr float kNeeds = 560.0f;   // narrower viewports go without it
+	}
+
+	float ViewportOverlayBar::ReservedWidth(float viewportWidth) { return viewportWidth < kNeeds ? 0.0f : kWidth + kRightMargin; }
 
 	ViewportBarAction ViewportOverlayBar::Draw(ViewportSettings& settings, const ViewportRect& viewport, bool enabled) {
 		using namespace UI;
 		m_Over = false;
 		ViewportBarAction action = ViewportBarAction::None;
-		if (viewport.Size().x < 560.0f || viewport.Size().y < 120.0f) return action;
+		if (viewport.Size().x < kNeeds || viewport.Size().y < 120.0f) return action;
 
-		// Snap toggle + steps | camera to view, lock camera | overlays, gizmos | three shading modes
-		const float width = kButton * 9 + kGap * 5 + kGroupGap * 3 + kPadding * 2;
-		const ImVec2 origin(viewport.Max.x - kRightMargin - width, viewport.Min.y + 10.0f);
-		const ImVec2 end(origin.x + width, origin.y + kButton + kPadding * 2);
+		const ImVec2 origin(viewport.Max.x - kRightMargin - kWidth, viewport.Min.y + 10.0f);
+		const ImVec2 end(origin.x + kWidth, origin.y + kButton + kPadding * 2);
 		ImDrawList* dl = ImGui::GetWindowDrawList();
 		dl->AddRectFilled(origin, end, IM_COL32(30, 30, 30, 200), 6.0f);
 		dl->AddRect(origin, end, IM_COL32(70, 70, 70, 160), 6.0f);
@@ -61,6 +67,10 @@ namespace Lunex {
 		props.Selected = settings.ShowGizmos;
 		props.Tooltip = "Gizmos: transform and navigation gizmos";
 		if (IconButton("gizmos", Icon::Move, props)) settings.ShowGizmos = !settings.ShowGizmos;
+		ImGui::SameLine(0.0f, kGap);
+		props.Selected = settings.ShowInterface;
+		props.Tooltip = "Game interface: show every canvas over the scene (off: only the canvas of the selected element)";
+		if (IconButton("interface", Icon::Frame, props)) settings.ShowInterface = !settings.ShowInterface;
 
 		ImGui::SameLine(0.0f, kGroupGap);
 		struct Mode { ViewportShading Value; Icon Glyph; const char* Tip; };

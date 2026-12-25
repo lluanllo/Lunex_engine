@@ -75,7 +75,7 @@ namespace Lunex {
 			const bool editing = sceneState != SceneState::Play;
 			// The click that confirms / cancels G / R / S must not also start a box or open a menu
 			const bool modalThisFrame = m_Modal.IsActive();
-			m_GameUI.Draw(m_Scene.get(), m_Selection, m_Projection, sceneState, m_ViewportHovered, m_ViewportFocused);
+			m_GameUI.Draw(m_Scene.get(), m_Selection, m_Projection, sceneState, m_Settings.ShowInterface, m_ViewportHovered, m_ViewportFocused);
 			DrawTransformTools(gizmoOperation, sceneState);
 
 			// Object / Sculpt / Pose / Weight Paint mode; in Sculpt mode the left button sculpts the active terrain,

@@ -3,6 +3,7 @@
 #include "Project/Project.h"
 #include "Log/Log.h"
 #include "Plugins/PluginManager.h"
+#include "Utils/PlatformUtils.h"
 
 #include "../UI/UIComponents.h"
 #include "../UI/UILayout.h"
@@ -653,9 +654,16 @@ namespace Lunex {
 
 		SameLine();
 
-		if (Button("Export Logs", ButtonVariant::Default, ButtonSize::Small)) {
-			AddLog("Log export not yet implemented", LogLevel::Warning, "System");
+		if (Button("Export...", ButtonVariant::Default, ButtonSize::Small) && m_ActiveTabIndex >= 0 && m_ActiveTabIndex < (int)m_Tabs.size()) {
+			std::string path = FileDialogs::SaveFile("Text (*.txt)\0*.txt\0");
+			if (!path.empty()) {
+				if (std::filesystem::path(path).extension().empty()) path += ".txt";
+				const int lines = m_Tabs[m_ActiveTabIndex]->GetOutput().Save(path);
+				if (lines < 0) AddLog("Could not write " + path, LogLevel::Error, "System");
+				else AddLog(std::to_string(lines) + " lines written to " + path, LogLevel::Info, "System");
+			}
 		}
+		if (ImGui::IsItemHovered()) ImGui::SetTooltip("Write the lines of this tab that the filters show to a text file");
 
 		SameLine();
 

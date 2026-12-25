@@ -10,6 +10,7 @@
  */
 
 #include "ToolbarPanel.h"
+#include "../Viewport/ViewportOverlayBar.h"
 #include "Log/Log.h"
 #include "../UI/Icons/ImageIcon.h"
 
@@ -63,8 +64,9 @@ namespace Lunex {
 		float totalWidth = (kButtonSize * kButtonCount) + (kSpacing * kButtonCount) + kOptionsWidth + (kPadding * 2);
 		float totalHeight = kButtonSize + (kPadding * 2);
 		
-		// Position: centered horizontally, top of viewport
+		// Position: centered horizontally, top of viewport; to the left when the bar of the viewport would cover it
 		float toolbarX = viewportBounds.x + (viewportSize.x * 0.5f) - (totalWidth * 0.5f);
+		toolbarX = std::min(toolbarX, viewportBounds.x + viewportSize.x - ViewportOverlayBar::ReservedWidth(viewportSize.x) - totalWidth + kPadding - kSpacing);
 		float toolbarY = viewportBounds.y - 20.0f;
 		
 		ImGui::SetNextWindowPos(ImVec2(toolbarX, toolbarY), ImGuiCond_Always);

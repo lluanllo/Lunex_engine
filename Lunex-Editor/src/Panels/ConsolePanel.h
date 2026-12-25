@@ -60,6 +60,8 @@ namespace Lunex {
 		const std::string& GetName() const { return m_Name; }
 		void SetName(const std::string& name) { m_Name = name; }
 		
+		const UI::LogOutput& GetOutput() const { return m_LogOutput; }
+
 		bool IsActive() const { return m_IsActive; }
 		void SetActive(bool active) { m_IsActive = active; }
 		
