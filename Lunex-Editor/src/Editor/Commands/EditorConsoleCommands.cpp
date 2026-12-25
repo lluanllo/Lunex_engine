@@ -9,6 +9,7 @@
 #include "Renderer/Renderer2D.h"
 #include "Scene/Scene.h"
 #include "Scene/Components.h"
+#include "Scene/Serialization/SerializationCheck.h"
 
 #include <imgui.h>
 
@@ -43,6 +44,17 @@ namespace Lunex::EditorConsoleCommands {
 			console.RegisterCommand("stop", "Stop playing the scene", "stop", [&console, &scenes](const Args&) {
 				scenes.Stop();
 				console.AddLog("Scene stopped", LogLevel::Info, "Runtime");
+			});
+			console.RegisterCommand("check_saving", "Look for values that scene files lose: of every component, and of the entities of this scene", "check_saving", [&console, &scenes](const Args&) {
+				auto tell = [&console](const char* what, const SerializationCheck::Report& report) {
+					for (const std::string& finding : report.Findings) console.AddLog(finding, LogLevel::Warning, "Scene");
+					const std::string text = std::to_string(report.Checked) + " " + what + " checked, " + std::to_string(report.Findings.size()) + " do not come back as they were";
+					console.AddLog(text, LogLevel::Info, "Scene");
+					LNX_LOG_INFO("check_saving: {0}", text);
+					for (const std::string& finding : report.Findings) LNX_LOG_TRACE("check_saving: {0}", finding);
+				};
+				tell("component values", SerializationCheck::Components());
+				tell("entities", SerializationCheck::Entities(scenes.Active()));
 			});
 			console.RegisterCommand("list_entities", "List all entities in the scene", "list_entities", [&console, &scenes](const Args&) {
 				console.AddLog("Entities in scene:", LogLevel::Info, "Scene");

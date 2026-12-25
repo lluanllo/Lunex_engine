@@ -20,7 +20,7 @@ namespace Lunex {
 			UUID id = it->second;
 			auto materialIt = m_MaterialCache.find(id);
 			if (materialIt != m_MaterialCache.end()) {
-				LNX_LOG_INFO("Material loaded from cache: {0}", normalizedPath);
+				LNX_LOG_TRACE("Material loaded from cache: {0}", normalizedPath);
 				return materialIt->second;
 			}
 		}
