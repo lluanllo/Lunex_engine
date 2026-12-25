@@ -45,6 +45,7 @@ Run the editor from `Lunex-Editor/` (see [Build and test](BUILD_AND_TEST.md)). A
 | Scene Hierarchy, Properties, Content Browser, Viewport, Settings | always shown | Settings pages: Render, Path Tracing, Raster, World (opens World Nodes), Physics, Viewport, Project (start scene) |
 | Console | shown at start; the grave accent key | log and commands (`help`). Search, one button per kind of message with its count (Trace starts hidden), equal lines in a row counted as one, right-click a line to copy it, "Export..." writes what the filters show |
 | Stats | shown at start; F1 or View > Stats | frame statistics |
+| Scene Cost | View > Scene Cost | models, textures and lights of the scene from the most to the least expensive (counted, not measured: `SceneCost::Count`), with advice; a click selects the entities that use one |
 | Timeline | shown at start; View > Timeline | playback bar |
 | Node Editor, Blueprint, Geometry Nodes, Animation Graph, Behavior Tree, Audio, Music | double-click the asset (or create it) | asset editors; `*` in the title means unsaved |
 | Sequencer | the asset, or View > Sequencer (cinematics) | cinematics |

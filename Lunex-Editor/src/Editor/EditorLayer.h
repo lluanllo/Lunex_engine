@@ -57,6 +57,7 @@
 #include "Panels/InputSettingsPanel.h"
 #include "Panels/GizmoSettingsPanel.h"
 #include "Panels/JobSystemPanel.h"
+#include "Panels/SceneCostPanel.h"
 #include "Panels/MeshImportModal.h"
 #include "Panels/OutlinePreferencesPanel.h"
 #include "Viewport/SculptToolbar.h"
@@ -165,6 +166,7 @@ namespace Lunex {
 		AudioEditorPanel m_AudioEditorPanel;
 		MusicEditorPanel m_MusicEditorPanel;
 		StatsPanel m_StatsPanel;
+		SceneCostPanel m_SceneCostPanel;
 		SettingsPanel m_SettingsPanel;
 		WorldNodesPanel m_WorldNodesPanel;
 		ConsolePanel m_ConsolePanel;
