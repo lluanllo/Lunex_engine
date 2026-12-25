@@ -88,10 +88,10 @@ namespace Lunex {
 		PathTrace::DestroyPipelineCache();
 	}
 
-	void VulkanPathTracer::SetEnvironment(uint32_t w, uint32_t h, const std::vector<float>& lum) {
+	void VulkanPathTracer::SetEnvironment(PathTrace::EnvironmentTables&& tables) {
 		if (!m || m->Failed) return;
 		m->InvalidateViews();
-		m->Environment.Set(w, h, lum);
+		m->Environment.Set(std::move(tables));
 		m->InvalidateViews();
 	}
 

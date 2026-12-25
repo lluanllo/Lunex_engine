@@ -25,8 +25,8 @@ namespace Lunex::VulkanScene {
 
 	class SkyBaker {
 	public:
-		// RGBA half floats, row 0 = straight up
-		using Done = std::function<void(std::vector<uint16_t>&& pixels, uint32_t width, uint32_t height)>;
+		// RGBA half floats as they come from the GPU, row 0 = straight up
+		using Done = std::function<void(std::vector<uint8_t>&& pixels, uint32_t width, uint32_t height)>;
 
 		// Records the bake into this frame; `done` gets the pixels once the GPU finished it.
 		// False when it cannot be baked (its shader does not compile, no frame being recorded).

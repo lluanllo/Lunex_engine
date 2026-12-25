@@ -39,6 +39,7 @@ namespace Lunex {
 
 	class Mesh;
 	namespace MaterialGraph { struct CompiledGraph; }
+	namespace PathTrace { struct EnvironmentTables; }
 
 	// One mesh of the scene
 	// SubKey of mesh particles: from here on. Their entity repeats, unlike the submeshes of a mesh
@@ -151,7 +152,7 @@ namespace Lunex {
 		// A mesh that waits to be shown is not forgotten
 		void KeepMesh(uint64_t meshKey);
 		// Luminance of the environment (w x h, equirectangular) for importance sampling
-		void SetEnvironment(uint32_t w, uint32_t h, const std::vector<float>& luminance);
+		void SetEnvironment(PathTrace::EnvironmentTables&& tables);
 
 		// Traces the view. Afterwards: GetColor (HDR, alpha = emitted fraction) and GetAux (depth, entity bits)
 		bool Render(VkCommandBuffer cmd, const PathTraceInput& input);
