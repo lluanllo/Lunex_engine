@@ -511,6 +511,74 @@ namespace Lunex::ComponentSerializers::Entries {
 			});
 	}
 
+	ComponentSerializer Curve() {
+		return ComponentSerializer::For<CurveComponent>("CurveComponent",
+			[](YAML::Emitter& out, const CurveComponent& c) {
+				YamlFields::WriteEnum(out, "Kind", c.Kind);
+				LNX_YAML_WRITE_FIELD(Closed)
+				out << YAML::Key << "Points" << YAML::Value << YAML::BeginSeq;
+				for (const auto& p : c.Points) {
+					out << YAML::Flow << YAML::BeginMap;
+					out << YAML::Key << "Position" << YAML::Value << p.Position;
+					out << YAML::Key << "TangentIn" << YAML::Value << p.TangentIn;
+					out << YAML::Key << "TangentOut" << YAML::Value << p.TangentOut;
+					out << YAML::EndMap;
+				}
+				out << YAML::EndSeq;
+			},
+			[](const YAML::Node& node, Entity entity) {
+				constexpr const char* kName = "CurveComponent";
+				auto& c = entity.AddOrReplaceComponent<CurveComponent>();
+				YamlFields::ReadEnum(node, "Kind", c.Kind);
+				LNX_YAML_READ_FIELD(Closed)
+				if (!node["Points"] || !node["Points"].IsSequence()) return;
+				c.Points.clear();
+				for (const auto& item : node["Points"]) {
+					Math::SplinePoint p;
+					YamlFields::Read(item, "Position", p.Position, kName);
+					YamlFields::Read(item, "TangentIn", p.TangentIn, kName);
+					YamlFields::Read(item, "TangentOut", p.TangentOut, kName);
+					c.Points.push_back(p);
+				}
+			});
+	}
+
+	ComponentSerializer Route() {
+		return ComponentSerializer::For<RouteComponent>("RouteComponent",
+			[](YAML::Emitter& out, const RouteComponent& c) {
+				LNX_ROUTE_FIELDS(LNX_YAML_WRITE_FIELD)
+				YamlFields::WriteEnum(out, "Mode", c.Mode);
+				out << YAML::Key << "Stops" << YAML::Value << YAML::BeginSeq;
+				for (const auto& s : c.Stops) {
+					out << YAML::BeginMap;
+					out << YAML::Key << "At" << YAML::Value << s.At;
+					out << YAML::Key << "Wait" << YAML::Value << s.Wait;
+					out << YAML::Key << "Animation" << YAML::Value << s.Animation;
+					out << YAML::Key << "Event" << YAML::Value << s.Event;
+					out << YAML::Key << "Speed" << YAML::Value << s.Speed;
+					out << YAML::EndMap;
+				}
+				out << YAML::EndSeq;
+			},
+			[](const YAML::Node& node, Entity entity) {
+				constexpr const char* kName = "RouteComponent";
+				auto& c = entity.AddOrReplaceComponent<RouteComponent>();
+				LNX_ROUTE_FIELDS(LNX_YAML_READ_FIELD)
+				YamlFields::ReadEnum(node, "Mode", c.Mode);
+				c.Stops.clear();
+				if (!node["Stops"] || !node["Stops"].IsSequence()) return;
+				for (const auto& item : node["Stops"]) {
+					Lunex::Route::Stop s;
+					YamlFields::Read(item, "At", s.At, kName);
+					YamlFields::Read(item, "Wait", s.Wait, kName);
+					YamlFields::Read(item, "Animation", s.Animation, kName);
+					YamlFields::Read(item, "Event", s.Event, kName);
+					YamlFields::Read(item, "Speed", s.Speed, kName);
+					c.Stops.push_back(s);
+				}
+			});
+	}
+
 	ComponentSerializer Perception() {
 		return ComponentSerializer::For<PerceptionComponent>("PerceptionComponent",
 			[](YAML::Emitter& out, const PerceptionComponent& c) { LNX_PERCEPTION_FIELDS(LNX_YAML_WRITE_FIELD) },

@@ -37,6 +37,7 @@ namespace Lunex {
 		bool Avoid = true;
 		int Quality = 0;
 		bool WasDriving = false;           // it moved the entity last frame
+		float Override = 0.0f;             // speed asked for by a route; 0: none
 	};
 
 	struct NavigationSystem::Obstacle {
@@ -325,7 +326,7 @@ namespace Lunex {
 	void NavigationSystem::Configure(Agent& a, Entity entity) {
 		const auto& c = entity.GetComponent<NavAgentComponent>();
 		const NavSettings& mesh = m_Mesh->GetSettings();
-		const float speed = c.Speed > 0.0f ? c.Speed : AI::Steering::OwnSpeed(entity);
+		const float speed = a.Override > 0.0f ? a.Override : c.Speed > 0.0f ? c.Speed : AI::Steering::OwnSpeed(entity);
 		const float radius = c.Radius > 0.0f ? c.Radius : mesh.AgentRadius, height = c.Height > 0.0f ? c.Height : mesh.AgentHeight;
 		const int quality = std::clamp(c.AvoidanceQuality, 0, 3);
 		if (a.Speed == speed && a.Acceleration == c.Acceleration && a.Radius == radius && a.Height == height && a.Separation == c.Separation
@@ -489,6 +490,11 @@ namespace Lunex {
 		}
 		if (a.HasTarget) a.State = AgentState::Idle;
 		a.HasTarget = false;
+	}
+
+	void NavigationSystem::SetSpeedOverride(Entity entity, float speed) {
+		auto it = m_Agents.find(entity);
+		if (it != m_Agents.end()) it->second->Override = std::max(speed, 0.0f);
 	}
 
 	void NavigationSystem::WarpAgent(Entity entity, const glm::vec3& position) {

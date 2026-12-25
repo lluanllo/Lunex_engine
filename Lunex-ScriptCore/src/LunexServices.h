@@ -157,6 +157,20 @@ namespace Lunex {
 		bool  (*IsOnMesh)(void* entity);
 	};
 
+	// "Lunex.Route": Route components (walking along a Curve), and curves
+	struct RouteService {
+		uint32_t Size;
+		bool  (*Has)(void* entity);
+		void  (*Pause)(void* entity);
+		void  (*Resume)(void* entity);
+		int   (*GetState)(void* entity);                        // -1 no route, 0 walking, 1 waiting, 2 attending, 3 returning, 4 paused, 5 finished
+		void  (*SetSpeed)(void* entity, float speed);           // 0: the ones of the component and its stops
+		float (*GetSpeed)(void* entity);
+		float (*GetDistance)(void* entity);                     // meters along the curve
+		float (*GetProgress)(void* entity);                     // 0..1
+		bool  (*PositionAt)(void* entity, float at, float* out);   // of its curve, or of the one of its route; at 0..1
+	};
+
 	// "Lunex.Perception": what the Perception components see and hear
 	struct PerceivedInfo { void* Entity; int Seen, Heard; float Position[3]; float Age; };
 	struct PerceptionService {
@@ -734,6 +748,37 @@ namespace Lunex {
 		template<typename F> bool Call3(Vec3& out, F&& f) const { float o[3] = {}; if (!m_T || !f(o)) return false; out = Vec3(o[0], o[1], o[2]); return true; }
 		void* Who(void* entity) const { return entity ? entity : m_Self; }
 		const NavigationService* m_T;
+		void* m_Self;
+	};
+
+	// Routes (null entity: the one of the script)
+	//     route.Pause();  ...  route.Resume();   // it goes back to the closest point of its curve
+	//     Vec3 p; route.PositionAt(0.5f, p, curveEntity);
+	class RouteAPI {
+	public:
+		enum class State { NoRoute = -1, Walking = 0, Waiting, Attending, Returning, Paused, Finished };
+		RouteAPI(const RouteService* table = nullptr, void* self = nullptr) : m_T(table), m_Self(self) {}
+
+		bool Exists(void* entity = nullptr) const                   { return m_T && m_T->Has(Who(entity)); }
+		void Pause(void* entity = nullptr)                          { if (m_T) m_T->Pause(Who(entity)); }
+		void Resume(void* entity = nullptr)                         { if (m_T) m_T->Resume(Who(entity)); }      // also ends attending
+		State GetState(void* entity = nullptr) const                { return m_T ? static_cast<State>(m_T->GetState(Who(entity))) : State::NoRoute; }
+		bool IsWalking(void* entity = nullptr) const                { const State s = GetState(entity); return s == State::Walking || s == State::Returning; }
+		void SetSpeed(float speed, void* entity = nullptr)          { if (m_T) m_T->SetSpeed(Who(entity), speed); }
+		float GetSpeed(void* entity = nullptr) const                { return m_T ? m_T->GetSpeed(Who(entity)) : 0.0f; }
+		float GetDistance(void* entity = nullptr) const             { return m_T ? m_T->GetDistance(Who(entity)) : 0.0f; }
+		float GetProgress(void* entity = nullptr) const             { return m_T ? m_T->GetProgress(Who(entity)) : 0.0f; }
+		// A point of a curve, in the world (at 0..1 of its length)
+		bool PositionAt(float at, Vec3& out, void* entity = nullptr) const {
+			float o[3] = {};
+			if (!m_T || !m_T->PositionAt(Who(entity), at, o)) return false;
+			out = Vec3(o[0], o[1], o[2]);
+			return true;
+		}
+
+	private:
+		void* Who(void* entity) const { return entity ? entity : m_Self; }
+		const RouteService* m_T;
 		void* m_Self;
 	};
 

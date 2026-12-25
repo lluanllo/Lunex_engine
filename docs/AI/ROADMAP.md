@@ -44,6 +44,10 @@ Lo que hay: `Geometry::Curves` solo vive dentro de un grafo de geometría; `BT.P
 
 **Se acepta cuando:** desde una escena vacía, sin escribir código, un personaje recorre una curva, se para a hablar al interactuar y retoma la ruta.
 
+**Hecho (parte de ejecución):** componentes Curve y Route (editables en el inspector, línea en la vista al seleccionar), paradas con espera, animación, evento y velocidad, los tres modos, reparto con Start, interacción que manda sobre la ruta, servicio `route` en scripts y nodos Pause / Resume / Get Route State.
+
+**Falta:** editar los puntos arrastrando en la vista (y ajustar al suelo), nodos de behavior tree, lectura desde nodos de geometría y cinemáticas, muestreo de curvas en blueprints, y un comportamiento "ya hecho que se abre y cambia" (hoy son ajustes del componente Route). Las partidas guardadas no conservan el punto de la ruta.
+
 ## J. Audio
 
 Lo que hay es completo por debajo: mezclador con efectos, instantáneas, música por capas, parámetros de juego. Lo que no hay: un grafo de sonido, curvas de atenuación dibujadas, ni una forma cómoda de probarlo.

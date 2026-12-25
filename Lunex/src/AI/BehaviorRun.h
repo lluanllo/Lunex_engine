@@ -52,6 +52,7 @@ namespace Lunex::AI {
 		glm::vec3 Home{ 0.0f };                  // where the entity was when the tree started
 		std::set<std::string> Asked;             // script tasks that are running
 		std::map<std::string, bool> Answers;     // the ones that a script finished
+		bool Moving = false;                     // a Move To is taking the entity somewhere (a Route waits)
 	};
 
 	class BehaviorRun {

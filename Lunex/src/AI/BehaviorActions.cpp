@@ -202,6 +202,7 @@ namespace Lunex::AI::Actions {
 		else s.M.Timer += s.Dt;
 		const float patience = s.Number("Give Up After"), turn = s.Number("Turn Speed");
 		if (patience > 0.0f && s.M.Timer > patience) return Status::Failure;
+		s.Shared.Moving = true;
 
 		NavigationSystem* nav = flat && !s.Flag("Straight") ? NavigationSystem::Of(s.World) : nullptr;
 		Navigation::NavMesh* mesh = nav ? nav->GetNavMesh() : nullptr;
@@ -240,6 +241,7 @@ namespace Lunex::AI::Actions {
 	}
 
 	void StopMove(Step& s) {
+		s.Shared.Moving = false;
 		Steering::Halt(s.Self);
 		if (s.Self.HasComponent<NavAgentComponent>())
 			if (NavigationSystem* nav = NavigationSystem::Of(s.World)) nav->StopAgent(s.Self);
@@ -341,31 +343,37 @@ namespace Lunex::AI::Actions {
 	// ANIMATION, EVENTS, SCRIPTS
 	// ============================================================================
 
+	bool PlayClip(Entity entity, const std::string& clip, const std::string& slot, float rate, float& duration) {
+		duration = 0.0f;
+		if (!entity.HasComponent<AnimatorComponent>()) return false;
+		auto& animator = entity.GetComponent<AnimatorComponent>();
+		if (!animator.Graph.empty()) {
+			Anim::MontageSettings settings;
+			settings.Slot = slot;
+			settings.Rate = std::max(rate, 0.01f);
+			return static_cast<bool>(animator.PlayMontage(clip, settings));
+		}
+		const Ref<Model> model = entity.HasComponent<MeshComponent>() ? entity.GetComponent<MeshComponent>().MeshModel : nullptr;
+		if (!model) return false;
+		for (int i = 0; i < AnimatorClips::Count(*model, animator); i++) {
+			const AnimatorClip c = AnimatorClips::Resolve(*model, animator, i);
+			if (!c || c.Name != clip) continue;
+			duration = c.Duration / std::max(animator.Speed, 0.01f);
+			animator.Play(i);
+			return true;
+		}
+		return false;
+	}
+
 	Status PlayAnimation(Step& s) {
 		if (!s.Self.HasComponent<AnimatorComponent>()) return Status::Failure;
 		auto& animator = s.Self.GetComponent<AnimatorComponent>();
 		const bool graph = !animator.Graph.empty();
 		const std::string slot = s.Text("Slot");
 		if (!s.M.Fresh) return (graph ? animator.IsMontagePlaying(slot) : s.M.Time < s.M.Timer) ? Status::Running : Status::Success;
-
-		const std::string clip = s.Text("Clip");
-		if (graph) {
-			Anim::MontageSettings settings;
-			settings.Slot = slot;
-			settings.Rate = std::max(s.Number("Rate"), 0.01f);
-			if (!animator.PlayMontage(clip, settings)) return Status::Failure;
-		}
-		else {
-			const Ref<Model> model = s.Self.HasComponent<MeshComponent>() ? s.Self.GetComponent<MeshComponent>().MeshModel : nullptr;
-			if (!model) return Status::Failure;
-			int index = -1;
-			for (int i = 0; i < AnimatorClips::Count(*model, animator) && index < 0; i++) {
-				const AnimatorClip c = AnimatorClips::Resolve(*model, animator, i);
-				if (c && c.Name == clip) { index = i; s.M.Timer = c.Duration / std::max(animator.Speed, 0.01f); }
-			}
-			if (index < 0) return Status::Failure;
-			animator.Play(index);
-		}
+		float duration = 0.0f;
+		if (!PlayClip(s.Self, s.Text("Clip"), slot, s.Number("Rate"), duration)) return Status::Failure;
+		if (!graph) s.M.Timer = duration;
 		return s.Flag("Wait") ? Status::Running : Status::Success;
 	}
 
