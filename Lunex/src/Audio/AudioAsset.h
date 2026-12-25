@@ -123,6 +123,7 @@ namespace Lunex {
 		static std::string MakeRelative(const std::filesystem::path& path);
 		static bool IsAudioFile(const std::string& extension);     // ".wav"...
 		static const std::vector<std::string>& Extensions();
+		static constexpr const char* Extension = ".luaudio";
 
 	private:
 		bool Load();

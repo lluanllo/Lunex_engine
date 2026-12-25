@@ -140,6 +140,13 @@ namespace Lunex {
 		return out;
 	}
 
+	int PerceptionSystem::CountAware(Entity target) const {
+		int count = 0;
+		for (const auto& [self, perceiver] : m_Perceivers)
+			count += std::any_of(perceiver.Known.begin(), perceiver.Known.end(), [&](const Known& k) { return k.Target == target; });
+		return count;
+	}
+
 	void PerceptionSystem::Forget(Entity self, Entity target) {
 		auto it = m_Perceivers.find(self);
 		if (it == m_Perceivers.end()) return;

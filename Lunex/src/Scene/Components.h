@@ -45,5 +45,5 @@ namespace Lunex {
 		ParticleSystemComponent, BlueprintComponent, ClothComponent, JointComponent, RagdollComponent, UIElementComponent, UICanvasComponent,
 		GameplayTagsComponent, InteractableComponent, InteractorComponent, BehaviorTreeComponent, SequenceComponent, HiddenComponent, PrefabLinkComponent,
 		NavMeshVolumeComponent, NavModifierComponent, NavLinkComponent, NavObstacleComponent, NavAgentComponent, PerceptionComponent,
-		AudioSourceComponent, AudioListenerComponent, AudioReverbZoneComponent, MusicComponent, NetworkObjectComponent, TextComponent, GeometryNodesComponent, TerrainComponent, VolumeComponent, CurveComponent, RouteComponent, FootstepsComponent>;
+		AudioSourceComponent, AudioListenerComponent, AudioReverbZoneComponent, AudioParameterComponent, MusicComponent, NetworkObjectComponent, TextComponent, GeometryNodesComponent, TerrainComponent, VolumeComponent, CurveComponent, RouteComponent, FootstepsComponent>;
 }

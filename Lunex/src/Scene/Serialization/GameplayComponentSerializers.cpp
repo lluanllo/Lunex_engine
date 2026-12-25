@@ -663,6 +663,22 @@ namespace Lunex::ComponentSerializers::Entries {
 			});
 	}
 
+	ComponentSerializer AudioParameter() {
+		return ComponentSerializer::For<AudioParameterComponent>("AudioParameterComponent",
+			[](YAML::Emitter& out, const AudioParameterComponent& c) {
+				LNX_AUDIO_PARAMETER_FIELDS(LNX_YAML_WRITE_FIELD)
+				out << YAML::Key << "From" << YAML::Value << static_cast<int>(c.From);
+			},
+			[](const YAML::Node& node, Entity entity) {
+				constexpr const char* kName = "AudioParameterComponent";
+				auto& c = entity.AddOrReplaceComponent<AudioParameterComponent>();
+				LNX_AUDIO_PARAMETER_FIELDS(LNX_YAML_READ_FIELD)
+				int from = 0;
+				YamlFields::Read(node, "From", from, kName);
+				c.From = static_cast<AudioParameterComponent::Source>(std::clamp(from, 0, 3));
+			});
+	}
+
 	ComponentSerializer NetworkObject() {
 		return ComponentSerializer::For<NetworkObjectComponent>("NetworkObjectComponent",
 			[](YAML::Emitter& out, const NetworkObjectComponent& c) { LNX_NETWORK_OBJECT_FIELDS(LNX_YAML_WRITE_FIELD) },

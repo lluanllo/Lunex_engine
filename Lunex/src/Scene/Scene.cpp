@@ -820,6 +820,10 @@ namespace Lunex {
 	}
 
 	template<>
+	void Scene::OnComponentAdded<AudioParameterComponent>(Entity entity, AudioParameterComponent& component) {
+	}
+
+	template<>
 	void Scene::OnComponentAdded<MusicComponent>(Entity entity, MusicComponent& component) {
 	}
 

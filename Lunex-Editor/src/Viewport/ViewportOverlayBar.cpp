@@ -73,7 +73,7 @@ namespace Lunex {
 		if (IconButton("interface", Icon::Frame, props)) settings.ShowInterface = !settings.ShowInterface;
 		ImGui::SameLine(0.0f, kGap);
 		props.Selected = settings.HearScene;
-		props.Tooltip = "Hear the scene without playing it: what plays on start, the music and the reverb zones, from this view";
+		props.Tooltip = "Hear the scene without playing it: what plays on start, the music and the zones, from this view";
 		if (IconButton("hear", Icon::AssetAudio, props)) settings.HearScene = !settings.HearScene;
 
 		ImGui::SameLine(0.0f, kGroupGap);

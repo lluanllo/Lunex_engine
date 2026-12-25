@@ -194,20 +194,73 @@ namespace Lunex::Inspectors {
 
 	void DrawAudioReverbZone(Entity entity, InspectorContext&) {
 		using namespace UI;
-		ComponentDrawer::Draw<AudioReverbZoneComponent>("Audio Reverb Zone", entity, [](auto& c) {
+		ComponentDrawer::Draw<AudioReverbZoneComponent>("Audio Zone", entity, [](auto& c) {
+			PropertyDropdown("Shape", c.Form, std::vector<std::string>{ "Sphere", "Box" });
+			if (c.Form == static_cast<int>(AudioReverbZoneComponent::Shape::Box)) {
+				if (PropertyVec3("Size", c.Size, 0.1f)) c.Size = glm::max(c.Size, glm::vec3(0.1f));
+			}
+			else PropertyFloat("Radius", c.Radius, 0.1f, 0.1f, 10000.0f);
+			PropertyFloat("Falloff", c.Falloff, 0.1f, 0.0f, 10000.0f, "Distance outside of it where it fades");
+			PropertyDragInt("Priority", c.Priority, -100, 100);
+			ImGui::SetItemTooltip("A higher one covers the others inside it: a house in a forest.\nZones with the same one sound together");
+
+			ComponentDrawer::DrawSectionHeader("", "Ambience");
+			SourceRow("Sound", c.Ambience);
+			if (!c.Ambience.empty()) PropertySlider("Volume", c.AmbienceVolume, 0.0f, 2.0f);
+
+			ComponentDrawer::DrawSectionHeader("", "Reverb");
 			static const char* presets[] = { "Presets...", "Small room", "Hall", "Cave", "Cathedral", "Bathroom", "Forest" };
 			static const float values[][3] = { { 0, 0, 0 }, { 0.25f, 0.35f, 0.6f }, { 0.4f, 0.75f, 0.45f }, { 0.65f, 0.88f, 0.25f }, { 0.7f, 0.97f, 0.35f }, { 0.5f, 0.45f, 0.1f }, { 0.12f, 0.6f, 0.9f } };
 			int preset = 0;
 			if (PropertyDropdown("Preset", preset, presets, 7) && preset > 0) { c.Wet = values[preset][0]; c.Room = values[preset][1]; c.Damp = values[preset][2]; }
 			BusRow(c.Bus);
-			PropertyFloat("Radius", c.Radius, 0.1f, 0.1f, 10000.0f);
-			PropertyFloat("Falloff", c.Falloff, 0.1f, 0.0f, 10000.0f, "Distance outside the radius where it fades");
 			PropertySlider("Wet", c.Wet, 0.0f, 1.0f);
 			PropertySlider("Room", c.Room, 0.0f, 1.0f);
 			PropertySlider("Damping", c.Damp, 0.0f, 1.0f);
 		});
 	}
 
+
+	void DrawAudioParameter(Entity entity, InspectorContext&) {
+		using namespace UI;
+		const bool auditioned = entity.GetScene()->GetMode() == SceneMode::Edit;
+		ComponentDrawer::Draw<AudioParameterComponent>("Audio Parameter", entity, [&](auto& c) {
+			using From = AudioParameterComponent::Source;
+			PropertyText("Parameter", c.Parameter);
+			ImGui::SetItemTooltip("Layers of music, modulations of sounds and the mixer follow it by this name");
+			const From before = c.From;
+			PropertyEnum("Moved By", c.From, { "Who knows about it", "Distance to the listener", "Its speed", "Hour of the day" },
+				"Who knows about it: the entities with Perception that see, hear or remember this one. On the player, it is the combat");
+			if (c.From != before) {
+				static constexpr float kRanges[][2] = { { 0.0f, 3.0f }, { 20.0f, 3.0f }, { 0.0f, 6.0f }, { 21.0f, 6.0f } };
+				c.Zero = kRanges[static_cast<int>(c.From)][0];
+				c.One = kRanges[static_cast<int>(c.From)][1];
+			}
+			const char* unit = c.From == From::Threat ? "entities" : c.From == From::Distance ? "m" : c.From == From::Speed ? "m/s" : "h";
+			if (c.From == From::Hour) {
+				PropertyFloat("From", c.Zero, 0.1f, 0.0f, 24.0f, "It fades in during the hour before");
+				PropertyFloat("To", c.One, 0.1f, 0.0f, 24.0f, "Can be past midnight. It fades out during the hour after");
+			}
+			else {
+				PropertyFloat("Nothing At", c.Zero, 0.1f, 0.0f, 10000.0f, "The value that gives 0");
+				PropertyFloat("All At", c.One, 0.1f, 0.0f, 10000.0f, "The value that gives 1. Lower than the other: the less, the more");
+			}
+			PropertyFloat("Rise", c.Rise, 0.05f, 0.0f, 120.0f, "Seconds from 0 to 1");
+			PropertyFloat("Fall", c.Fall, 0.05f, 0.0f, 120.0f, "Seconds from 1 to 0: a long one keeps the tension");
+			PropertyCheckbox("Whole Game", c.Global, "Else only the sounds of this entity follow it");
+
+			char text[64];
+			snprintf(text, sizeof(text), "%.2f   (%.1f %s)", c.Value, c.Raw, unit);
+			BeginPropertyRow("Now");
+			ImGui::ProgressBar(c.Value, ImVec2(-FLT_MIN, 0.0f), text);
+			EndPropertyRow();
+			if (auditioned) {
+				bool testing = c.Test >= 0.0f;
+				if (PropertyCheckbox("Try A Value", testing, "While the scene is heard without Play (the note of the viewport bar)")) c.Test = testing ? 1.0f : -1.0f;
+				if (testing) PropertySlider("Value", c.Test, 0.0f, 1.0f);
+			}
+		});
+	}
 
 	void DrawMusic(Entity entity, InspectorContext&) {
 		using namespace UI;

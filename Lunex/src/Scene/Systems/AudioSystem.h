@@ -54,7 +54,9 @@ namespace Lunex {
 		glm::vec3 Listen(const glm::mat4& listener, float dt);
 		void UpdateSources(float dt);
 		void UpdateMusic();
-		void UpdateZones(const glm::vec3& ear);
+		void UpdateZones(const glm::vec3& ear, float dt);
+		void UpdateParameters(const glm::vec3& ear, float dt);
+		void ClearPlace();   // no zone, no parameter of a component
 		void RestartChanged();
 		std::unordered_map<entt::entity, Tracked> m_Tracked;
 		glm::vec3 m_ListenerLast{ 0.0f };
@@ -65,6 +67,9 @@ namespace Lunex {
 		float m_MusicFadeOut = 1.0f;
 		std::string m_MusicSetup;                 // audition
 		std::vector<std::string> m_ZoneBuses;     // the ones with the reverb of a zone
+		struct Ambience { uint64_t Voice = 0; std::string Source; float Weight = 0.0f; };
+		std::unordered_map<entt::entity, Ambience> m_Ambiences;   // the zones that sound
+		std::vector<std::string> m_Driven;        // global parameters that a component moves
 		static inline std::string s_Name = "AudioSystem";
 	};
 

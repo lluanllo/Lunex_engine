@@ -6,6 +6,7 @@
 #include "Scene/Camera/EditorCamera.h"
 #include "Resources/Mesh/Mesh.h"
 
+#include <algorithm>
 #include <limits>
 
 namespace Lunex::ViewportNavigation {
@@ -67,6 +68,22 @@ namespace Lunex::ViewportNavigation {
 				center = (lo + hi) * 0.5f;
 				radius = glm::length(hi - lo) * 0.5f;
 			}
+		}
+		// What has no mesh but takes up a place
+		else if (entity.HasComponent<AudioReverbZoneComponent>()) {
+			const auto& z = entity.GetComponent<AudioReverbZoneComponent>();
+			radius = z.Form == static_cast<int>(AudioReverbZoneComponent::Shape::Box) ? glm::length(z.Size) * 0.5f : z.Radius;
+			radius += z.Falloff;
+		}
+		else if (entity.HasComponent<CurveComponent>() && !entity.GetComponent<CurveComponent>().Points.empty()) {
+			glm::vec3 lo(std::numeric_limits<float>::max()), hi(std::numeric_limits<float>::lowest());
+			for (const auto& point : entity.GetComponent<CurveComponent>().Points) {
+				const glm::vec3 p = glm::vec3(world * glm::vec4(point.Position, 1.0f));
+				lo = glm::min(lo, p);
+				hi = glm::max(hi, p);
+			}
+			center = (lo + hi) * 0.5f;
+			radius = std::max(glm::length(hi - lo) * 0.5f, 1.0f);
 		}
 		camera.Focus(center, radius);
 	}

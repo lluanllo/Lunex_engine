@@ -1,6 +1,7 @@
 #include "stpch.h"
 #include "SceneRenderSystem.h"
 #include "AudioSystem.h"
+#include "Audio/AudioSpace.h"
 #include "ParticleSystem.h"
 #include "Renderer/RenderOptions.h"
 #include "Core/JobSystem/JobSystem.h"
@@ -583,6 +584,25 @@ namespace Lunex {
 			if (!ShowsReach(entity)) continue;
 			const auto& z = m_Context->Registry->get<AudioReverbZoneComponent>(entity);
 			const glm::vec3 p = glm::vec3(GetWorldTransform(entity)[3]);
+			if (z.Form == static_cast<int>(AudioReverbZoneComponent::Shape::Box)) {
+				const glm::mat4 frame = AudioSpace::Frame(GetWorldTransform(entity));
+				auto box = [&](const glm::vec3& half, const glm::vec4& color) {
+					for (int axis = 0; axis < 3; axis++)
+						for (int side = 0; side < 4; side++) {
+							glm::vec3 a = -half;
+							if (side & 1) a[(axis + 1) % 3] = half[(axis + 1) % 3];
+							if (side & 2) a[(axis + 2) % 3] = half[(axis + 2) % 3];
+							glm::vec3 b = a;
+							b[axis] = half[axis];
+							a = glm::vec3(frame * glm::vec4(a, 1.0f));
+							b = glm::vec3(frame * glm::vec4(b, 1.0f));
+							Renderer2D::DrawLine(a, b, color, static_cast<int>(entity));
+						}
+				};
+				box(z.Size * 0.5f, { 0.55f, 0.75f, 0.96f, 0.8f });
+				box(z.Size * 0.5f + z.Falloff, { 0.55f, 0.75f, 0.96f, 0.25f });
+				continue;
+			}
 			for (int axis = 0; axis < 3; axis++) circle(p, z.Radius, axis, { 0.55f, 0.75f, 0.96f, 0.7f }, static_cast<int>(entity));
 			circle(p, z.Radius + z.Falloff, 1, { 0.55f, 0.75f, 0.96f, 0.3f }, static_cast<int>(entity));
 		}
