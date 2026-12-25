@@ -41,7 +41,7 @@ namespace Lunex::PathTrace {
 		SBT = Upload(table.data(), table.size(), VK_BUFFER_USAGE_SHADER_BINDING_TABLE_BIT_KHR);
 		const VkDeviceAddress start = SBT.Address;   // buffers are aligned to 256
 		VkStridedDeviceAddressRegionKHR* raygens[] = { &Raygen, &RaygenCache, &RaygenCaustics, &RaygenDirect, &RaygenReuse, &RaygenFirst, &RaygenNext, &RaygenOpacity,
-			&RaygenVisible, &RaygenRest, &RaygenChain, &RaygenJobs, &RaygenOne, &RaygenHit, &RaygenWaveJobs, &RaygenProbe };
+			&RaygenVisible, &RaygenRest, &RaygenChain, &RaygenJobs, &RaygenOne, &RaygenHit, &RaygenWaveJobs, &RaygenProbe, &RaygenAir };
 		static_assert(sizeof(raygens) / sizeof(raygens[0]) == kBaseGroups - 2);
 		for (uint32_t i = 0; i < kBaseGroups - 2; i++) *raygens[i] = { start + i * oneRaygen, oneRaygen, oneRaygen };
 		Miss = { start + raygenSize, stride, missSize };

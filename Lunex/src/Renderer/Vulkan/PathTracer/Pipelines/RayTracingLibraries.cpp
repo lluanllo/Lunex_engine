@@ -51,7 +51,8 @@ namespace Lunex::PathTrace {
 			module("rt/split_path.rgen", shaderc_raygen_shader, "pt_one.rgen", with(plain, "SPLIT_ONE")),
 			module("rt/hit.rgen", shaderc_raygen_shader, "pt_hit.rgen", defines),
 			module("rt/wave_jobs.rgen", shaderc_raygen_shader, "pt_wave_jobs.rgen", plain),
-			module("rt/probe.rgen", shaderc_raygen_shader, "pt_probe.rgen", defines) };
+			module("rt/probe.rgen", shaderc_raygen_shader, "pt_probe.rgen", defines),
+			module("rt/air.rgen", shaderc_raygen_shader, "pt_air.rgen", defines) };
 		bool all = true;
 		for (VkShaderModule mod : mods) all = all && mod;
 		VkPipeline base = VK_NULL_HANDLE;
