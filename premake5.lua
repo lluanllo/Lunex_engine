@@ -887,7 +887,7 @@ project "Lunex-Tests"
         "Lunex/src/Resources/Animation/Animation.cpp",
         "Lunex/src/Network/NetTransport.cpp",
         "Lunex/src/Scripting/Runtime/GameWindow.cpp", "Lunex/src/Scripting/Runtime/GameOptionsFile.cpp",
-        "Lunex/src/Math/Math.cpp",
+        "Lunex/src/Math/Math.cpp", "Lunex/src/Renderer/Quality.cpp",
         "Lunex/src/Scene/EntityClipboardData.cpp", "Lunex/src/Assets/Core/AssetIdentity.cpp", "Lunex/src/Core/UUID.cpp",
         "Lunex/src/Scripting/ScriptDependencies.cpp",
         "Lunex/src/Physics/CustomMotionState.cpp", "Lunex/src/Physics/PhysicsWorld.cpp", "Lunex/src/Physics/Debug/PhysicsDebugDrawer.cpp",

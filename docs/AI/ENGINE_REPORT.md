@@ -45,6 +45,9 @@ El mismo 24-12-2026 se arregló lo que el juego había destapado. Los apartados 
 | A6 | `check_saving` en la consola del editor: cada valor de cada componente, y cada entidad de la escena, ida y vuelta | 458 valores y 2896 entidades: no se pierde nada |
 | F, en parte | Atajos desde cualquier panel (Ctrl+S o Supr no hacían nada fuera del visor), copiar y pegar entidades, escena inicial, búsqueda en subcarpetas y en toda la jerarquía, consola con filtros, línea de tiempo que vuelve, menús sin entradas muertas | Pruebas de clics |
 | Rendimiento del editor y del juego | Buscar una entidad por su ID ya no recorre la escena entera; se hacía para el padre de cada objeto dibujado | Bench25, 3 rondas intercaladas: CPU del render de 6,9 a 4,7 ms por fotograma |
+| B4 | Niveles de calidad: Baja, Media, Alta, Ultra o a medida, en los ajustes del proyecto, en `Quality.Level` desde un script y en los perfiles de build. Vulkan obedece ahora las sombras de la escena (resolución, cascadas, distancia), que antes ignoraba | Suite Quality; escena "Quality" en las dos API; la imagen en Alta es la de antes. Falta medir cada nivel con la tarjeta libre |
+| B8 | Panel View > Scene Cost: modelos, texturas y luces de más a menos coste, con consejos; un clic elige quién los usa | Pruebas de clics en Karnstadt |
+| Validación de Vulkan | El juego en ráster daba dos errores por fotograma (un tiempo de GPU sin reiniciar y las IDs de entidad con filtro lineal al usar DLSS) | La misma escena, con validación: ninguno del motor mientras corre |
 
 **Siguen pendientes de esas dos fases:** A7, C10 y C11.
 

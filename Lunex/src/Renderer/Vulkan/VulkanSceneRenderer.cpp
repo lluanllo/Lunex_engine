@@ -7,6 +7,8 @@
 #include "Renderer/Vulkan/SceneRenderer/Gather/DrawGatherer.h"
 #include "Renderer/Vulkan/SceneRenderer/Gather/VolumeGatherer.h"
 #include "Renderer/Lighting/LightClusters.h"
+#include "Renderer/Quality.h"
+#include "Renderer/Shadows/ShadowSystem.h"
 #include "Renderer/Vulkan/SceneRenderer/Shadows/ShadowLayout.h"
 #include "Renderer/Vulkan/SceneRenderer/Frame/FrameUpload.h"
 #include "Renderer/Vulkan/SceneRenderer/Frame/Batches2D.h"
@@ -50,8 +52,8 @@ namespace Lunex {
 		TracedLightSettings TracedLightSettingsOf(const PostProcessConfig& pp) {
 			TracedLightSettings s;
 			s.Probes.Spacing = pp.ProbeSpacing;
-			s.Probes.Rays = static_cast<uint32_t>(std::max(pp.ProbeRays, 1));
-			s.Probes.Budget = static_cast<uint32_t>(std::max(pp.ProbeBudget, 1));
+			s.Probes.Rays = static_cast<uint32_t>(Quality::Scaled(pp.ProbeRays, Quality::Get().LightProbes));
+			s.Probes.Budget = static_cast<uint32_t>(Quality::Scaled(pp.ProbeBudget, Quality::Get().LightProbes));
 			s.Probes.Bounces = static_cast<uint32_t>(std::clamp(pp.PathTracer.MaxBounces, 1, 4));
 			s.Caustics = pp.TracedCaustics;
 			return s;
@@ -118,9 +120,14 @@ namespace Lunex {
 		stats.TransparentDraws = static_cast<uint32_t>(data.Transparent.size());
 
 		// ---- Shadows ----
-		const bool sunShadow = data.SunIndex >= 0 && view.Shadows && !data.Casters.empty();
+		const bool shadowsOn = view.Shadows && ShadowSystem::Get().IsEnabled();
+		const ShadowConfig shadows = Quality::Shadows(ShadowSystem::Get().GetConfig());
+		const bool sunShadow = data.SunIndex >= 0 && shadowsOn && !data.Casters.empty();
 		SunShadowFit sun;
-		if (sunShadow) sun = FitSunShadow(view, viewProj, glm::normalize(glm::vec3(data.Lights[data.SunIndex].DirType)));
+		if (sunShadow) {
+			sun = FitSunShadow(view, viewProj, glm::normalize(glm::vec3(data.Lights[data.SunIndex].DirType)), shadows);
+			r.EnsureSunShadow(sun.CascadeSize);
+		}
 
 		Packed2D batches2D;
 		if (view.Draw2D || view.DrawOverlays2D) {
@@ -141,10 +148,10 @@ namespace Lunex {
 		if (tracedLight) r.Traced.Place(view.CameraPosition, TracedLightSettingsOf(pp), tracer, ubo);
 		LocalShadowLayout localShadows;
 		LocalShadowWork localWork;
-		if (!data.LocalCandidates.empty() && !data.Casters.empty()) {
-			localShadows = LayoutLocalShadows(data.Lights, data.LocalCandidates, frustum);
+		if (shadowsOn && !data.LocalCandidates.empty() && !data.Casters.empty()) {
+			localShadows = LayoutLocalShadows(data.Lights, data.LocalCandidates, frustum, shadows);
 			if (!localShadows.Tiles.empty()) {
-				r.EnsureLocalShadowAtlas();
+				r.EnsureLocalShadowAtlas(localShadows.AtlasSize);
 				localWork = r.LocalShadowTiles.Plan(localShadows, data.Casters);
 			}
 		}

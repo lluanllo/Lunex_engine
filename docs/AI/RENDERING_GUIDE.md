@@ -82,7 +82,7 @@ The world volume is lit by `mediumLight` (`pathtracer/lib/medium.glsl`): one lig
 
 | Feature | OpenGL raster | Vulkan raster | Path tracer |
 |---|---|---|---|
-| Sun cascades, point / spot shadows | Done | Done (fixed quality, see Settings) | traced |
+| Sun cascades, point / spot shadows | Done | Done | traced |
 | Tinted shadows of glass | Done (`ShadowSystem`, `shadow/tint.glsl`) | no: glass casts no shadow | Done (`TintedShadows`) |
 | Contact shadows | Done | Done | - |
 | Ambient occlusion | material AO maps only | Done (screen space) | traced |
@@ -200,11 +200,28 @@ Rules:
 | `PostProcessConfig` (used by both APIs) | `PostProcessPreferences` | |
 | `PathTracerConfig` inside it | `PostProcessPreferences.PathTracer` | versioned (`kVersion` = 2); a file without `Version` gets old defaults upgraded; `DebugView` is not restored |
 | `RenderOptions`, frustum culling (OpenGL) | `Rendering` | |
-| `ShadowConfig` (OpenGL `ShadowSystem`) | saved in the **scene** file, `GlobalShadows` | `SceneSettingsSerializer.cpp` |
+| `QualityConfig` (used by both APIs) | `Quality` | factors over the values of the others: see below |
+| `ShadowConfig` (`ShadowSystem::GetConfig`) | saved in the **scene** file, `GlobalShadows` | `SceneSettingsSerializer.cpp`, versioned: without `Version` the old default distance (200) becomes 100 |
 
 - Sections are registered in `Lunex/src/Project/Settings/EngineSettings.cpp` (`EngineSettings::RegisterSections`).
 - Scripts and build profiles reach any option by path, `Section.Field` (`SettingsAccess`; see [API reference](API_REFERENCE.md)).
-- **The shadow settings (and the global shadow switch) affect only OpenGL.** The Vulkan renderer never reads `ShadowSystem`; its atlas sizes and cascades are constants in `SceneGpuTypes.h`.
+- `ShadowConfig` under Vulkan: the switch, `DirectionalResolution` (of a cascade), `CSMCascadeCount` (up to 4), `CSMSplitLambda`, `MaxShadowDistance` and `SpotResolution` (largest tile of a spot or of a side of a point light). The filter, bias, tint and `PointResolution` only affect OpenGL; the settings page hides them under Vulkan.
+
+### Quality levels
+
+`Lunex/src/Renderer/Quality.h`. `QualityConfig` multiplies what the scene and the project ask for; it turns nothing on or off, and 1 in every factor (High) draws the authored values. `Low`, `Medium`, `High` and `Ultra` fill the factors; other values are `Custom`.
+
+| Factor | What it multiplies |
+|---|---|
+| `ShadowResolution`, `ShadowDistance` | shadow maps and the reach of the sun's (`Quality::Shadows`, both APIs) |
+| `VolumeSteps` | steps of the raster fog (32, Vulkan) |
+| `LightProbes` | `ProbeRays` and `ProbeBudget` (Vulkan) |
+| `EffectSamples` | `SSRMaxSteps`, `SSGIRays`, `MotionBlurSamples`, `GodRaysSamples` (both APIs) |
+| `TracedResolution` | `RenderScale` and `MovingScale` of the path tracer (not with ray reconstruction: `DlssQuality` sets its size) |
+
+- Editor: Settings > Render > Quality. Game: `settings.SetText("Quality.Level", "Low")` or the `options` service (saved for the player). Build profile: override `Quality.Level = Low`. Benchmark scripts: `Post: {QualityLevel: 0}` or a factor by name.
+- A new cost knob takes a factor where it is read (`Quality::Scaled`), never by writing the authored value.
+- A game that lets the player go back to the project's quality needs a project at one of the levels: `Custom` has no name to go back to.
 
 ## Measure and debug
 

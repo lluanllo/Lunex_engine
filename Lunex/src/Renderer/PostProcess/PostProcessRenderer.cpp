@@ -5,6 +5,7 @@
 #include "GodRaysPass.h"
 
 #include "RHI/RHI.h"
+#include "Renderer/Quality.h"
 #include "Renderer/UniformBuffer.h"
 #include "Log/Log.h"
 
@@ -344,7 +345,7 @@ namespace Lunex {
 		params.Projection = in.Projection;
 		params.MaxDistance = std::max(s_Data.Config.SSRMaxDistance, 0.1f);
 		params.Thickness = std::max(s_Data.Config.SSRThickness, 0.001f);
-		params.MaxSteps = std::clamp(s_Data.Config.SSRMaxSteps, 8, 256);
+		params.MaxSteps = std::clamp(Quality::Scaled(s_Data.Config.SSRMaxSteps, Quality::Get().EffectSamples), 8, 256);
 		params.MaxRoughness = std::clamp(s_Data.Config.SSRMaxRoughness, 0.05f, 1.0f);
 		params.Intensity = s_Data.Config.SSRIntensity;
 		params.EdgeFade = 0.1f;
@@ -400,7 +401,7 @@ namespace Lunex {
 		params.PrevViewProj = s_Data.GIPrevViewProj;
 		params.Params = glm::vec4(std::max(s_Data.Config.SSGIRadius, 0.1f), s_Data.Config.SSGIIntensity, static_cast<float>(s_Data.GIFrame++ & 1023), 1.0f);
 		params.Texel = glm::vec4(1.0f / w, 1.0f / h, 0.0f, 0.0f);
-		params.Rays = std::clamp(s_Data.Config.SSGIRays, 1, 8);
+		params.Rays = std::clamp(Quality::Scaled(s_Data.Config.SSGIRays, Quality::Get().EffectSamples), 1, 8);
 		params.HistoryValid = s_Data.GIHistoryValid ? 1 : 0;
 		auto pass = [&](int mode, uint32_t target, uint32_t source, uint32_t tw, uint32_t th, float step) {
 			params.Mode = mode;

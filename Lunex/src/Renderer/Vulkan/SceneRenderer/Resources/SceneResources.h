@@ -42,7 +42,8 @@ namespace Lunex::VulkanScene {
 		GpuMeshCache Meshes;
 		uint64_t FrameCounter = 0;
 
-		void EnsureLocalShadowAtlas();
+		void EnsureSunShadow(uint32_t cascadeSize);   // 2 x 2 cascades
+		void EnsureLocalShadowAtlas(uint32_t size);
 	};
 
 	SceneResources& Resources();

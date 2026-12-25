@@ -2,6 +2,7 @@
 #include "MotionBlurPass.h"
 
 #include "Renderer/Motion/MeshMotionTracker.h"
+#include "Renderer/Quality.h"
 #include "Log/Log.h"
 
 #include <glad/glad.h>
@@ -85,7 +86,7 @@ namespace Lunex {
 		params.PrevViewProj = in.Motion.PreviousViewProjection;
 		params.Reproject = in.Motion.PreviousViewProjection * glm::inverse(viewProj);
 		params.Blur = glm::vec4(1.0f / w, 1.0f / h, std::min(config.MotionBlurShutter, 1.0f), kLongestBlur);
-		params.Samples = std::clamp(config.MotionBlurSamples, 2, 64);
+		params.Samples = std::clamp(Quality::Scaled(config.MotionBlurSamples, Quality::Get().EffectSamples), 2, 64);
 		params.TableMask = UploadTable(in.Motion.Moved);
 		m_Params->SetData(&params, sizeof(Params));
 
