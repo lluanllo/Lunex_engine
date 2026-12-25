@@ -8,6 +8,7 @@
  */
 
 #include "Core/Core.h"
+#include "ParticleEffect.h"
 
 #include <glm/glm.hpp>
 
@@ -37,6 +38,7 @@ namespace Lunex {
 		std::vector<std::string> Dependencies;               // entities read by Object Info
 		std::vector<Message> Errors;
 		size_t Triangles = 0;
+		ParticleEffect Particles;                            // the emitters of the result
 		float Time = 0.0f;                                   // Scene Time (play mode)
 		bool UsesTime = false;
 	};
@@ -45,6 +47,7 @@ namespace Lunex {
 		std::string GraphPath;                       // .lugeo, relative to the asset directory when possible
 		std::map<std::string, glm::vec4> Values;     // Group Input values changed on this entity
 		std::map<std::string, std::string> Texts;    // String / Material Group Inputs changed on this entity
+		bool PlayParticles = true;                   // its particles start with the game (or else a script plays them)
 		GeometryNodesState State;                    // runtime, not saved
 	};
 

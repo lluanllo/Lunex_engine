@@ -97,6 +97,8 @@ Rays come from the axes of the camera (`CloudRay`), not from two points of `InvV
 4. `arrange.comp` (each view): keeps the particles on screen, lights them (`LightAt`, one value per particle) and counts them into 16384 depth bins of equal proportion. `prefix.comp` and `scatter.comp` turn the bins into the draw order. Additive emitters skip the sort.
 5. One indirect draw per emitter, the farthest emitter first (emitters are not sorted into each other), at most `kMaxEmitters` per view. The depth is tested and read at the same time for the soft edges.
 
+**Emitters made with nodes** (`Program` of the component, `Renderer/Particles/ParticleProgram.h`): births from a list of places, attractors and vortices, color and size along the life as 64 samples (binding 9, uploaded when the graph runs again), and trails (binding 10): each particle keeps a ring of its last positions, `trail.vert` makes a strip facing the camera out of them, drawn with a second indirect call. `ParticleSystem::ForEachEmitter` goes over both kinds; use it instead of a view of `ParticleSystemComponent`.
+
 They are drawn after the glass and the fog, write no motion vectors and cast no shadow. Preview views do not draw them.
 
 Lit sprites are shaded as balls: `arrange.comp` keeps with the light of each particle the direction most of it comes from (`gAirFrom`, `raster/lib/air_light.glsl`), and `sprite.frag` brightens that side and the relief of the noise.
@@ -109,6 +111,7 @@ Cost, `particles` of the GPU timer, median of 120 frames in two runs, RTX 4070 L
 | the same, lit | 0.62 ms |
 | 200,000, with the DLSS setting of the sandbox project | 0.49 ms |
 | 1,000,000, same setting | 2.46 ms |
+| about 20,000 with trails of 16 points, same setting | 0.18 ms |
 
 These sprites are 4 to 7 cm at 11 m. Large ones that cover the screen in many layers (thick smoke near the camera) cost by the pixels they cover and were not measured.
 

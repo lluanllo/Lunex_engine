@@ -13,6 +13,7 @@
 #include "UI/Graph/GeometryGraphEditor.h"
 
 #include <filesystem>
+#include <functional>
 #include <map>
 #include <memory>
 #include <string>
@@ -33,7 +34,9 @@ namespace Lunex {
 		// Global access for the inspector and the Content Browser
 		static GeometryNodesPanel* Get() { return s_Instance; }
 		// A new graph (Group Input -> Group Output) in the project's GeometryNodes folder
-		static std::filesystem::path CreateForEntity(const std::string& entityName);
+		static std::filesystem::path CreateForEntity(const std::string& entityName, const std::function<void(Graph::NodeGraph&)>& build = {});
+		// "205 particles of 3 emitters"
+		static std::string ParticleSummary(const GeometryNodesState& state);
 
 	private:
 		void Save();

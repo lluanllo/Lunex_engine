@@ -12,8 +12,11 @@
 #include "Renderer/Vulkan/VulkanPathTracer.h"
 #include "Assets/Materials/MaterialGraphCompiler.h"
 
+#include <memory>
 #include <unordered_map>
 #include <vector>
+
+namespace Lunex { struct ParticleProgram; }
 
 namespace Lunex::VulkanScene {
 
@@ -63,6 +66,7 @@ namespace Lunex::VulkanScene {
 		uint32_t Epoch = 0, Capacity = 0, Born = 0;
 		float Seconds = 0.0f, Distance = 0.0f;
 		VulkanTexture2D* Sprite = nullptr;
+		std::shared_ptr<const ParticleProgram> Program;   // of one made with nodes
 	};
 
 	struct SceneFrameData {

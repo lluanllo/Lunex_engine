@@ -48,14 +48,20 @@ namespace Lunex {
 		if (s_Instance == this) s_Instance = nullptr;
 	}
 
-	std::filesystem::path GeometryNodesPanel::CreateForEntity(const std::string& entityName) {
+	std::string GeometryNodesPanel::ParticleSummary(const GeometryNodesState& state) {
+		const size_t emitters = state.Particles.Emitters().size();
+		return std::to_string(state.Particles.CountAlive()) + " particles of " + std::to_string(emitters) + (emitters == 1 ? " emitter" : " emitters");
+	}
+
+	std::filesystem::path GeometryNodesPanel::CreateForEntity(const std::string& entityName, const std::function<void(Graph::NodeGraph&)>& build) {
 		const std::filesystem::path dir = Project::GetActive() ? Project::GetActiveAssetDirectory() / "GeometryNodes" : std::filesystem::path("GeometryNodes");
 		std::string base = entityName.empty() ? "GeometryNodes" : entityName;
 		for (char& c : base) if (!std::isalnum(static_cast<unsigned char>(c)) && c != '_' && c != '-') c = '_';
 		const std::string extension = GeometryNodes::kAssetExtension;
 		std::filesystem::path path = dir / (base + extension);
 		for (int i = 1; std::filesystem::exists(path); i++) path = dir / (base + "_" + std::to_string(i) + extension);
-		GeometryNodes::GeometryNodesAsset::CreateNew(path);
+		const auto asset = GeometryNodes::GeometryNodesAsset::CreateNew(path);
+		if (build) { build(*asset->Graph); asset->Save(); }
 		LNX_LOG_INFO("Geometry nodes created: {0}", path.string());
 		return path;
 	}
@@ -133,9 +139,16 @@ namespace Lunex {
 		ImGui::TextDisabled("|");
 		ImGui::SameLine();
 		if (Entity viewed = m_Viewed) {
-			const auto& state = viewed.GetComponent<GeometryNodesComponent>().State;
+			auto& state = viewed.GetComponent<GeometryNodesComponent>().State;
 			if (!state.Errors.empty()) ImGui::TextColored(UI::Colors::Warning().ToImVec4(), "%s: %d errors", viewed.GetName().c_str(), static_cast<int>(state.Errors.size()));
-			else ImGui::TextColored(UI::Colors::Success().ToImVec4(), "%s: %d triangles", viewed.GetName().c_str(), static_cast<int>(state.Triangles));
+			else if (!state.Particles.HasEmitters() || state.Triangles > 0) ImGui::TextColored(UI::Colors::Success().ToImVec4(), "%s: %d triangles", viewed.GetName().c_str(), static_cast<int>(state.Triangles));
+			if (state.Particles.HasEmitters()) {
+				if (state.Triangles > 0 || !state.Errors.empty()) ImGui::SameLine();
+				ImGui::TextColored(UI::Colors::Success().ToImVec4(), "%s", ParticleSummary(state).c_str());
+				ImGui::SameLine();
+				if (ImGui::Button("Restart")) state.Particles.Restart();
+				ImGui::SetItemTooltip("The particles again from the beginning");
+			}
 		}
 		else ImGui::TextDisabled("No entity of the scene uses this graph");
 		ImGui::EndChild();

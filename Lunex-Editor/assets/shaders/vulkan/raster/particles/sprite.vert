@@ -22,12 +22,12 @@ void main() {
 		extent.y += 0.5 * length(across) * EM.Size.w;
 	}
 	else {
-		float c = cos(q.Look.y), s = sin(q.Look.y);
+		float c = cos(AngleOf(q)), s = sin(AngleOf(q));
 		vec3 r = right * c + up * s;
 		up = up * c - right * s;
 		right = r;
 	}
-	vColor = ColorAt(t);
+	vColor = ColorAt(t) * TintOf(q);
 	vLight = vec3(0.0);
 	if (Has(kLit)) {
 		vColor.rgb *= Lit[slot].rgb;
@@ -39,7 +39,8 @@ void main() {
 	if (!IsOrthographic()) vColor.a *= smoothstep(0.25, 1.0, depth / max(size, 0.05));
 	vCorner = corner;
 	vDepth = vec3(depth, EM.Look.z > 0.0 ? 1.0 / EM.Look.z : 0.0, t);
-	vRandom = vec3(q.Look.w, fract(q.Look.w * 57.31), fract(q.Look.w * 913.7));
+	float random = RandomOf(q);
+	vRandom = vec3(random, fract(random * 57.31), fract(random * 913.7));
 	vec4 clip = F.ViewProj * vec4(p + right * corner.x * extent.x + up * corner.y * extent.y, 1.0);
 	gl_Position = clip + vec4(F.Jitter.xy * clip.w, 0.0, 0.0);
 }

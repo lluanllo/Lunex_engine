@@ -1,5 +1,6 @@
 #include "stpch.h"
 #include "GeometryGraphEditor.h"
+#include "NodeWidgets.h"
 
 #include "Panels/ContentBrowser/ContentBrowserPayload.h"
 #include "Project/Project.h"
@@ -84,6 +85,11 @@ namespace Lunex::UI {
 
 		NodeGraphConfig& canvas = Editor().Config;
 		canvas.DrawInputValue = [this](Node& node, Pin& pin, float width, bool& changed) { return AssetField(node, pin, width, changed); };
+		canvas.DrawNodeBody = [this](Node& node) {
+			if (node.TypeName == "Geo.ColorRamp") return RampWidget(node, Editor());
+			if (node.TypeName == "Geo.FloatCurve") return CurveWidget(node, { "V" }, 0.0f, 1.0f);
+			return false;
+		};
 		canvas.OnCanvasDrop = [this](NodeGraph& g, const ImGuiPayload& payload, const glm::vec2& at) { return CanvasDrop(g, payload, at); };
 		canvas.GetNodeBadge = m_Config.NodeMessage;
 	}
@@ -93,7 +99,7 @@ namespace Lunex::UI {
 	bool GeometryGraphEditor::AssetField(Node& node, Pin& pin, float width, bool& changed) {
 		if (pin.Type == PinType::Material) { changed = MaterialField(pin, width); return true; }
 		if (pin.Type != PinType::String) return false;
-		if (node.TypeName == kImageTexture && pin.Name == "Image") { changed = ImageField(pin, width); return true; }
+		if (pin.Name == "Image") { changed = ImageField(pin, width); return true; }
 		if (node.TypeName == kObjectInfo && pin.Name == "Object") { changed = EntityField(pin, width); return true; }
 		return false;
 	}

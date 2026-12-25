@@ -5,6 +5,7 @@
 #include "Geometry/Evaluation/ExecContext.h"
 #include "Graph/MathOperations.h"
 #include "Graph/Procedural.h"
+#include "Graph/RampCurve.h"
 
 #include <algorithm>
 #include <type_traits>
@@ -383,6 +384,31 @@ namespace Lunex::GeometryNodes {
 		separateColor.Enums = { { "Mode", { "RGB", "HSV" } } };
 
 		// ---------------- Random Value ----------------
+		auto& ramp = defs.Add("Geo.ColorRamp", "Color Ramp", "Utilities", kUtilityColor, 240.0f, [](Node& n) {
+			n.Inputs = { F("Factor", 0.5f, 0.0f, 1.0f) };
+			n.Outputs = { Out("Color", PinType::Color), Out("Alpha", PinType::Float) };
+			n.Properties["Stops"] = "0:0,0,0,1;1:1,1,1,1";
+			n.Properties["Interpolation"] = "Linear";
+		}, [](ExecContext& c) {
+			const std::vector<RampStop> stops = ParseRamp(c.Prop("Stops"));
+			const std::string interpolation = c.Prop("Interpolation", "Linear");
+			const FieldPtr color = Map1<DT::Color, DT::Float>(c.Field("Factor"), [stops, interpolation](float x) { return EvaluateRamp(stops, interpolation, x); });
+			c.Output("Color", color);
+			c.Output("Alpha", Map1<DT::Float, DT::Color>(color, [](const glm::vec4& v) { return v.a; }));
+		});
+		ramp.Enums = { { "Interpolation", { "Linear", "Ease", "Constant" } } };
+
+		defs.Add("Geo.FloatCurve", "Float Curve", "Utilities", kUtilityColor, 240.0f, [](Node& n) {
+			n.Inputs = { F("Factor", 1.0f, 0.0f, 1.0f), F("Value", 1.0f) };
+			n.Outputs = { Out("Value", PinType::Float) };
+			n.Properties["Curve V"] = "0,0;1,1";
+			n.Properties["Channel"] = "V";
+		}, [](ExecContext& c) {
+			const std::vector<CurvePoint> points = ParseCurve(c.Prop("Curve V"));
+			c.Output("Value", Map2<DT::Float, DT::Float, DT::Float>(c.Field("Factor"), c.Field("Value"),
+				[points](float factor, float x) { return glm::mix(x, EvaluateCurve(points, x), glm::clamp(factor, 0.0f, 1.0f)); }));
+		});
+
 		auto& random = defs.Add("Geo.RandomValue", "Random Value", "Utilities", kUtilityColor, 160.0f, [](Node& n) {
 			n.Inputs = {
 				Labeled(F("Min Float", 0.0f), "Min"), Labeled(F("Max Float", 1.0f), "Max"),

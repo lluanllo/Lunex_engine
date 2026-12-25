@@ -26,6 +26,7 @@ namespace Lunex::GeometryNodes {
 	inline const glm::vec4 kAttributeColor(0.11f, 0.42f, 0.44f, 1.0f);
 	inline const glm::vec4 kTextureColor(0.475f, 0.275f, 0.114f, 1.0f);
 	inline const glm::vec4 kUtilityColor(0.141f, 0.384f, 0.514f, 1.0f);
+	inline const glm::vec4 kParticleColor(0.55f, 0.24f, 0.10f, 1.0f);
 	inline const glm::vec4 kVectorColor(0.235f, 0.235f, 0.514f, 1.0f);
 
 	class NodeDefinitions {
@@ -52,6 +53,7 @@ namespace Lunex::GeometryNodes {
 	void RegisterGeometryOperationNodes(NodeDefinitions& defs);
 	void RegisterMeshOperationNodes(NodeDefinitions& defs);
 	void RegisterPointInstanceNodes(NodeDefinitions& defs);
+	void RegisterParticleNodes(NodeDefinitions& defs);
 	void RegisterAttributeNodes(NodeDefinitions& defs);
 	void RegisterFieldInputNodes(NodeDefinitions& defs);
 	void RegisterUtilityNodes(NodeDefinitions& defs);

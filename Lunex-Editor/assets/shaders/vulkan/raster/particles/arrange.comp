@@ -16,11 +16,16 @@ void main() {
 	float t = q.PosAge.w / q.VelLife.w;
 	vec3 p = WorldPosition(q);
 	float reach = SizeAt(q, t) + length(WorldVelocity(q)) * EM.Size.w, depth = ViewDepth(p);
+	if (Has(kTrail)) {
+		vec3 end = Path[slot * uint(EM.Trail.x) + uint((TrailHead() + 1) % EM.Trail.x)].xyz;
+		if (EM.Shape.w <= 0.5) end = (EM.World * vec4(end, 1.0)).xyz;
+		reach = max(reach, distance(p, end) + 0.5 * SizeAt(q, t) * max(PG.TrailShape.y, PG.TrailShape.z));
+	}
 	vec4 clip = F.ViewProj * vec4(p, 1.0);
 	// (written so that what is not a number is not drawn either)
 	if (IsOrthographic() ? !(abs(clip.z) <= 1.0) : !(depth + reach > 0.0)) return;
 	if (any(greaterThan(abs(clip.xy), vec2(max(clip.w, 0.0)) + reach * vec2(F.Proj[0][0], F.Proj[1][1])))) return;
-	if (ColorAt(t).a <= 0.004) return;
+	if (ColorAt(t).a * TintOf(q).a <= 0.004) return;
 
 	if (Has(kLit)) {
 		// A puff seen as a white ball: half of what a flat white surface facing the light would show
@@ -29,7 +34,7 @@ void main() {
 		vec3 from = gAirFrom * 2.0 / max(light.r + light.g + light.b, 1e-6);
 		Lit[slot] = vec4(min(light, vec3(6e4)), uintBitsToFloat(packUnorm4x8(vec4(from * 0.5 + 0.5, 0.0))));
 	}
-	if (Has(kAdditive)) { Order[atomicAdd(W.Instances, 1u)] = slot; return; }   // (the order does not show)
+	if (Has(kAdditive)) { atomicAdd(W.TrailInstances, 1u); Order[atomicAdd(W.Instances, 1u)] = slot; return; }   // (the order does not show)
 	// Bins of the same proportion: 1024 for each doubling of the distance, from a centimetre to 650 m
 	float place = IsOrthographic() ? (clip.z * 0.5 + 0.5) * float(kBins) : log2(max(depth, 0.01) * 100.0) * 1024.0;
 	uint bin = kBins - 1u - uint(clamp(place, 0.0, float(kBins - 1u)));

@@ -8,6 +8,7 @@
 #include "UI/Controls/ValueSlider.h"
 #include "StatsPanel.h"
 #include "Scene/Components.h"
+#include "Scene/Systems/ParticleSystem.h"
 #include "Core/FrameProfiler.h"
 #include "Core/JobSystem/JobSystem.h"
 #include "RHI/RHI.h"
@@ -286,10 +287,7 @@ namespace Lunex {
 		uint64_t entities = 0;
 		for (auto e : m_Scene->GetAllEntitiesWith<IDComponent>()) { (void)e; entities++; }
 		uint64_t particles = 0, emitters = 0;
-		for (auto e : m_Scene->GetAllEntitiesWith<ParticleSystemComponent>()) {
-			particles += m_Scene->GetAllEntitiesWith<ParticleSystemComponent>().get<ParticleSystemComponent>(e).CountAlive();
-			emitters++;
-		}
+		ParticleSystem::ForEachEmitter(*m_Scene, [&](entt::entity, ParticleSystemComponent& ps) { particles += ps.CountAlive(); emitters++; });
 		uint64_t meshes = 0, tris = 0;
 		for (auto e : m_Scene->GetAllEntitiesWith<MeshComponent>()) {
 			auto& mc = m_Scene->GetAllEntitiesWith<MeshComponent>().get<MeshComponent>(e);

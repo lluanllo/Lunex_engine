@@ -44,11 +44,34 @@ vec3 OnSphere(vec2 r) {
 	return vec3(sqrt(max(0.0, 1.0 - z * z)) * vec2(cos(a), sin(a)), z);
 }
 
+// `v` turned at random, at most `angle` away
+vec3 Spread(vec3 v, float angle, vec2 r) {
+	float l = length(v);
+	if (l < 1e-6 || angle <= 0.0) return v;
+	vec3 forward = v / l, side = normalize(cross(forward, abs(forward.y) < 0.9 ? vec3(0.0, 1.0, 0.0) : vec3(1.0, 0.0, 0.0)));
+	float z = mix(1.0, cos(angle), r.x), around = r.y * kTau, across = sqrt(max(0.0, 1.0 - z * z));
+	return (forward * z + side * across * cos(around) + cross(forward, side) * across * sin(around)) * l;
+}
+
 Particle Birth(float moment) {
 	vec3 r0 = Random3(), r1 = Random3(), r2 = Random3(), r3 = Random3();
 	vec3 local = vec3(0.0), dir = OnSphere(r0.xy);
 	int shape = int(EM.Shape.x);
-	if (shape == 0) dir.y = abs(dir.y);
+	float lifeShare = 1.0, sizeShare = 1.0;
+	uint tint = 0xffffffffu;
+	if (Has(kProgram)) {
+		// One of the places of its table, and somewhere in the disc around it
+		vec3 r4 = Random3();
+		BirthPlace b = PG.Births[min(uint(r4.x * float(PG.Counts.x)), uint(PG.Counts.x - 1))];
+		vec3 side = normalize(cross(b.Normal, abs(b.Normal.y) < 0.9 ? vec3(0.0, 1.0, 0.0) : vec3(1.0, 0.0, 0.0)));
+		float around = r4.y * kTau;
+		local = b.PosLife.xyz + (side * cos(around) + cross(b.Normal, side) * sin(around)) * PG.WindJitter.w * sqrt(r4.z);
+		dir = Spread(b.VelSize.xyz, EM.Shape.z, r0.xy);
+		lifeShare = b.PosLife.w;
+		sizeShare = b.VelSize.w;
+		tint = b.Color;
+	}
+	else if (shape == 0) dir.y = abs(dir.y);
 	else if (shape == 1) local = dir * EM.Shape.y * pow(r0.z, 1.0 / 3.0);
 	else if (shape == 2) { local = (r0 - 0.5) * EM.Box.xyz; dir = vec3(0.0, 1.0, 0.0); }
 	else {
@@ -62,13 +85,31 @@ Particle Birth(float moment) {
 		// (an emitter that moves leaves a line, not a cluster per frame)
 		vec3 now = (EM.World * vec4(local, 1.0)).xyz, before = (EM.PrevWorld * vec4(local, 1.0)).xyz;
 		p = mix(before, now, moment);
-		v = normalize(mat3(EM.World) * dir) * speed + (dt > 0.0 ? (now - before) / dt : vec3(0.0)) * EM.Spin.z;
+		vec3 turned = mat3(EM.World) * dir;
+		v = (dot(turned, turned) > 1e-16 ? normalize(turned) * length(dir) * speed : vec3(0.0)) + (dt > 0.0 ? (now - before) / dt : vec3(0.0)) * EM.Spin.z;
 	}
 	Particle q;
 	q.PosAge = vec4(p + v * age, age);
-	q.VelLife = vec4(v, max(0.05, mix(EM.Life.x, EM.Life.y, r1.x)));
-	q.Look = vec4(mix(EM.Size.x, EM.Size.y, r1.z), mix(EM.Time.z, EM.Time.w, r2.x), mix(EM.Spin.x, EM.Spin.y, r2.y), r3.x);
+	q.VelLife = vec4(v, max(0.05, mix(EM.Life.x, EM.Life.y, r1.x) * lifeShare));
+	q.Look = uvec4(floatBitsToUint(mix(EM.Size.x, EM.Size.y, r1.z) * sizeShare),
+		packHalf2x16(vec2(mix(EM.Time.z, EM.Time.w, r2.x), mix(EM.Spin.x, EM.Spin.y, r2.y))), tint, floatBitsToUint(r3.x));
 	return q;
+}
+
+// The attractors and vortices of the emitter (as ForcesAt of ParticleSystem.cpp)
+vec3 ForcesAt(vec3 p) {
+	vec3 sum = vec3(0.0);
+	float scale = length(EM.World[0].xyz);
+	for (int i = 0; i < PG.Counts.y; i++) {
+		Force f = PG.Forces[i];
+		vec3 axis = normalize(mat3(EM.World) * f.AxisVortex.xyz), to = (EM.World * vec4(f.PosRadius.xyz, 1.0)).xyz - p;
+		bool vortex = f.AxisVortex.w > 0.5;
+		if (vortex) to -= axis * dot(to, axis);
+		float away = length(to), reach = f.PosRadius.w > 0.0 ? clamp(1.0 - away / (f.PosRadius.w * scale), 0.0, 1.0) : 1.0;
+		vec3 inward = to / max(away, 0.05);
+		sum += (vortex ? cross(inward, axis) * f.Strength.x + inward * f.Strength.y + axis * f.Strength.z : inward * f.Strength.x) * reach;
+	}
+	return sum;
 }
 
 vec3 SeenAt(ivec2 pixel) { return WorldOf((vec2(pixel) + 0.5) * F.Viewport.zw, texelFetch(uDepth, pixel, 0).r); }
@@ -105,6 +146,7 @@ void main() {
 		uint order = i - old;
 		gRandom = uvec3(uint(EM.Flags.w) + order, uint(EM.Flags.z), 0x9E3779B9u);
 		Part[slot] = Birth((float(order) + 0.5) / float(EM.Ring.y));
+		if (Has(kTrail)) for (int k = 0; k < EM.Trail.x; k++) Path[slot * uint(EM.Trail.x) + uint(k)] = vec4(Part[slot].PosAge.xyz, 1.0);
 		return;
 	}
 	Particle q = Part[slot];
@@ -113,14 +155,25 @@ void main() {
 	vec3 p = WorldPosition(q), v = WorldVelocity(q);
 	v.y += EM.Forces.x * dt;
 	if (EM.Turbulence.x > 0.0) v += Swirl(p * EM.Turbulence.y + vec3(0.0, -EM.Time.y * EM.Turbulence.z, 0.0)) * EM.Turbulence.x * dt;
-	v *= exp(-EM.Forces.y * dt);
+	vec3 wind = vec3(0.0);
+	if (Has(kProgram)) {
+		wind = PG.WindJitter.xyz;
+		v += (PG.Push.xyz + ForcesAt(p)) * dt;
+	}
+	v = wind + (v - wind) * exp(-EM.Forces.y * dt);
 	p += v * dt;
 	float radius = SizeAt(q, q.PosAge.w / q.VelLife.w) * EM.Spin.w;
 	if (Has(kGround) && p.y - radius < EM.Forces.w) Bounce(p, v, vec3(p.x, EM.Forces.w, p.z), vec3(0.0, 1.0, 0.0), radius);
 	if (Has(kScene)) CollideWithScene(p, v, radius);
 	if (EM.Shape.w <= 0.5) { p = (EM.Inverse * vec4(p, 1.0)).xyz; v = mat3(EM.Inverse) * v; }
+	if (Has(kTrail)) {
+		// The newest point goes with it; the ones it leaves behind are on the way it made
+		uint first = slot * uint(EM.Trail.x);
+		if (EM.Trail.z == 0) Path[first + uint(EM.Trail.y)] = vec4(p, 1.0);
+		for (int k = 1; k <= EM.Trail.z; k++)
+			Path[first + uint((EM.Trail.y + k) % EM.Trail.x)] = vec4(mix(q.PosAge.xyz, p, float(k) / float(EM.Trail.z)), 1.0);
+	}
 	q.PosAge = vec4(p, q.PosAge.w + dt);
 	q.VelLife.xyz = v;
-	q.Look.y += q.Look.z * dt;
 	Part[slot] = q;
 }
