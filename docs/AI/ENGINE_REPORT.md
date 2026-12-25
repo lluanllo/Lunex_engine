@@ -148,7 +148,9 @@ Milisegundos por fotograma, durante unos 15 s. Vulkan: dos pasadas; las demás, 
 Milisegundos de CPU en un instante del combate, con Vulkan (herramienta `LUNEX_SOAK` del editor). Es una muestra de cada uno: vale para ver quién pesa, no para comparar décimas.
 
 - **Preparar el dibujo cuesta 8,7 ms aunque haya pocos enemigos.** Lo más probable es que sean las 3000 y pico llamadas de la plaza; no se ha desglosado. Es lo que atacarían las instancias.
+  - **Corrección (2026-12-25):** desglosado con un muestreador de pilas en Bench25, enviar las sombras del sol es solo un 3 % de la CPU. Lo caro era buscar entidades por identificador recorriendo la escena: con un índice, preparar el dibujo pasó de 6,9 a 4,7 ms (tres rondas alternas). Las instancias siguen sirviendo para escenas con miles de objetos, pero no son la mejora de CPU que decía este informe.
 - **La física sigue siendo cara con 100**, ya sin choques entre enemigos: cada uno lleva sus cajas de impacto como cuerpos del mundo físico. Al empezar esa escena hay 2557 cuerpos.
+  - **Corregido después (2026-12-25):** casi todas las parejas eran cajas de impacto contra los triángulos del nivel, que no pueden empujarse. Ya no se forman.
 
 ### Dónde se va el tiempo de GPU
 
@@ -168,7 +170,7 @@ Cuatro lecturas:
 
 - **La niebla es la pasada más cara.** Hace un número fijo de pasos por píxel, a media resolución, y el juego no puede bajarlo: solo apagarla.
 - **Quitar triángulos funcionó porque el motor no lo hace solo.** De 1,67 a 0,64 millones: la plaza bajó de 16,30 a 14,54 ms.
-- **Las sombras hacen doce veces más llamadas que la cámara**: 3091 frente a 263. Es donde más ganarían las instancias, sobre todo en CPU.
+- **Las sombras hacen doce veces más llamadas que la cámara**: 3091 frente a 263. Es donde más ganarían las instancias (en CPU menos de lo que se creía: véase la corrección de arriba).
 - **Sin DLSS la plaza cuesta 25,33 ms.** Quien no tenga una NVIDIA RTX no tiene ningún escalado equivalente.
 
 ### Partida larga

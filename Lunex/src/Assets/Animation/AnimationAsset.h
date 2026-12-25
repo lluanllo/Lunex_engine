@@ -80,7 +80,6 @@ namespace Lunex {
 
 		// Shared cache (reloads automatically when the file changes on disk)
 		static Ref<AnimationAsset> GetOrLoad(const std::filesystem::path& path);
-		static void Invalidate(const std::filesystem::path& path);
 
 		uint64_t GetVersion() const { return m_Version; }
 

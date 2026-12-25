@@ -142,6 +142,10 @@ scene->SetParent(door, parent);                                               //
 
 `Offset` of a 3D collider is in the axes of the entity and is multiplied by its scale, as `HalfExtents` is. The Bullet body is created at the center of the collider, which is also its center of mass; `CustomMotionState` and `RigidBodyComponent` convert, so `RigidBodyComponent::GetPosition` and `SetTransform` always speak of the entity. Code that uses the `btRigidBody` directly has to convert with `RigidBodyComponent::GetOffset` or `GetEntityFrame`, as `PhysicsSystem3D` does for joints: their anchors are relative to the entity. The `point` of `ApplyForceAtPoint` and `ApplyImpulseAtPoint` is measured from the center of mass. Mesh colliders have no offset.
 
+### What the hit boxes of a ragdoll meet
+
+While a `RagdollComponent` with `HitBoxes` is at rest, its limbs are bodies that follow the animation: casts and overlaps find them. `PairFilter` (`Lunex/src/Physics/PhysicsWorld.cpp`) gives them no pair with other hit boxes nor with static bodies made of triangles (the level): they cannot push each other and with a crowd they are nearly all the pairs of the world. Triggers and convex bodies still meet them. When the ragdoll is activated its limbs are ordinary bodies and fall on the level (`BodyOwner::SetHitBox`).
+
 ### Add a component type
 
 1. Declare the struct in a header of `Lunex/src/Scene/Components/`. Give it copy semantics that drop runtime pointers (see `BlueprintComponent`). A new header is also included in `Components.h`.
