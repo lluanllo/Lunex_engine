@@ -8,7 +8,7 @@
  */
 
 #include "Mesh.h"
-#include "ModelMaterialData.h"
+#include "ModelData.h"
 #include "Core/Core.h"
 #include "Resources/Animation/Animation.h"
 
@@ -18,35 +18,7 @@
 
 #include <glm/glm.hpp>
 
-// Forward declarations
-struct aiNode;
-struct aiScene;
-struct aiMesh;
-struct aiMaterial;
-
 namespace Lunex {
-
-	/// How a model file becomes meshes (the import settings of its mesh asset)
-	struct ModelImportOptions {
-		glm::mat4 Transform{ 1.0f };   // applied to every vertex; skinned meshes get it through the skeleton
-		bool FlipUVs = false;
-		bool GenerateNormals = true;    // smooth normals for meshes that have none
-		bool GenerateTangents = true;   // needed by normal maps
-		bool Optimize = true;           // merges meshes and reorders triangles for the vertex cache
-	};
-
-	/// A light of the model file (glTF KHR_lights_punctual, FBX, Collada...), in model space
-	struct ModelLight {
-		enum class Kind { Directional, Point, Spot };
-		std::string Name;
-		Kind Type = Kind::Point;
-		glm::vec3 Color{ 1.0f };
-		float Intensity = 1.0f;       // candela (point, spot) or lux (directional), as glTF
-		float InnerConeDegrees = 0.0f; // half angles from the axis (spot)
-		float OuterConeDegrees = 45.0f;
-		glm::vec3 Position{ 0.0f };
-		glm::vec3 Direction{ 0.0f, 0.0f, -1.0f };
-	};
 
 	/**
 	 * @enum ModelType
@@ -71,6 +43,10 @@ namespace Lunex {
 		~Model() = default;
 
 		void LoadModel(const std::string& path, const ModelImportOptions& options = {});
+		// A model from data read ahead (LoadModelData of `path`)
+		static Ref<Model> CreateFromData(const std::string& path, ModelData&& data);
+		// Where the active project keeps imported models; empty without a project
+		static std::filesystem::path CacheDirectory();
 		void Draw(const Ref<Shader>& shader);
 		void SetEntityID(int entityID);
 
@@ -107,38 +83,18 @@ namespace Lunex {
 		static Ref<Model> CreateCylinder(uint32_t segments = 32);
 
 	private:
-		void ProcessNode(aiNode* node, const aiScene* scene, const glm::mat4& parentTransform);
-		void BuildSkeleton(const aiScene* scene, const glm::mat4& importTransform);
-		Ref<Mesh> ProcessMesh(aiMesh* mesh, const aiScene* scene, const glm::mat4& transform);
-		// type: an aiTextureType (an int here: the enum has no fixed type to declare it ahead with)
-		std::vector<MeshTexture> LoadMaterialTextures(aiMaterial* mat, int type, const std::string& typeName, const aiScene* scene);
-		ModelMaterialData ExtractMaterialData(aiMaterial* material, const aiScene* scene);
-		std::string ResolveTexturePath(const std::string& texPath, const aiScene* scene);
-		std::string ExtractEmbeddedTexture(int index, const aiScene* scene);
-
-	private:
 		std::vector<Ref<Mesh>> m_Meshes;
 		std::vector<ModelMaterialData> m_MaterialData;
 		std::vector<uint32_t> m_SubmeshMaterialIndices; // Maps each submesh to index in m_MaterialData
 		std::string m_Directory;
-		std::string m_FileStem;     // file name without extension: names what is extracted from it
-		bool m_IsGLTF = false;
-		std::vector<MeshTexture> m_TexturesLoaded;
-
-		// Textures decoded in parallel before mesh processing, keyed by the material's texture path
-		std::unordered_map<std::string, Ref<Texture2D>> m_PreloadedTextures;
-		void PreloadTexturesParallel(const aiScene* scene);
-
-		void LoadAnimations(const aiScene* scene);
 
 		Ref<Skeleton> m_Skeleton;
 		bool m_OwnSkeleton = true;   // false: set by SetSkeleton
 		std::vector<Ref<AnimationClip>> m_Animations;
 		std::vector<ModelLight> m_Lights;
-		void LoadLights(const aiScene* scene, const glm::mat4& importTransform);
-		
-		// Temporary: used during LoadModel to map Assimp material indices to m_MaterialData indices
-		std::unordered_map<unsigned int, uint32_t> m_AssimpMatToIndex;
+
+		// The GPU half of loading: textures and meshes from the data (main thread)
+		void Build(const std::string& path, ModelData&& data);
 	};
 
 } // namespace Lunex

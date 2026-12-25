@@ -4,6 +4,8 @@
 #include "Entity.h"
 #include "Components.h"
 #include "Math/Math.h"
+#include "Assets/Mesh/MeshAsset.h"
+#include "Project/Project.h"
 #include "Scene/Serialization/ComponentSerializer.h"
 #include "Scene/Serialization/SceneSettingsSerializer.h"
 #include "Scene/Serialization/YamlFields.h"
@@ -123,6 +125,19 @@ namespace Lunex {
 
 		LNX_LOG_TRACE("Deserializing scene '{0}'", data["Scene"].as<std::string>());
 		SceneSettingsSerializer::Read(data);
+
+		// The models the entities name, read in parallel before they ask for them one by one (held until they have)
+		std::vector<std::filesystem::path> meshes;
+		std::unordered_set<std::string> named;
+		const YAML::Node entities = data["Entities"];
+		for (const YAML::Node& entity : entities) {
+			const YAML::Node mesh = entity["MeshComponent"];
+			if (!mesh || !mesh["MeshAssetPath"]) continue;
+			const std::string path = mesh["MeshAssetPath"].as<std::string>(std::string());
+			if (!path.empty() && named.insert(path).second) meshes.push_back(Project::ResolveAssetPath(path));
+		}
+		const auto preloaded = MeshAsset::Preload(meshes);
+
 		ReadEntities(m_Scene, data["Entities"]);
 
 		const uint32_t version = data["Version"].as<uint32_t>(0);
