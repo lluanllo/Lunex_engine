@@ -78,7 +78,7 @@ namespace Lunex::VulkanScene {
 			{ linear, color->GetView(), read },
 			{ nearest, vt.Velocity->GetView(), read },
 			{ nearest, vt.Depth->GetView(), read },
-			{ linear, (extra ? extra : color)->GetView(), read },
+			{ extra && extra == vt.Entity.get() ? nearest : linear, (extra ? extra : color)->GetView(), read },   // (entity IDs are integers: no filter)
 		};
 		VkWriteDescriptorSet writes[4];
 		for (uint32_t i = 0; i < 4; i++)

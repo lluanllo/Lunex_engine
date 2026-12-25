@@ -17,7 +17,7 @@ namespace Lunex::PathTrace::Stages {
 	void BuildStructures(FrameContext& fc, SceneInstances& scene) {
 		TracerState& r = fc.State;
 		r.Structures.QueryCompactedSizes(fc.Cmd, scene.Fresh);
-		fc.Stamp(1);
+		if (fc.Slot.TimesPending) fc.Stamp(1);   // (the raster renderer only asks for the structures: nothing is timed)
 		const bool kept = fc.Slot.Top.Build(fc.Cmd, scene.Tlas, r.Structures.GetGeneration(), fc.Cfg.SkipStillTlas);
 		fc.Stats.TlasSkipped = kept ? 1 : 0;
 		// Compacted copies are used from the next frame on
