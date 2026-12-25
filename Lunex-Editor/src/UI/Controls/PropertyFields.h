@@ -36,9 +36,9 @@ namespace Lunex::UI {
 
 	// Drop-down for an enum whose values are 0..options.size()-1
 	template<typename E>
-	void PropertyEnum(const char* label, E& value, const std::vector<std::string>& options) {
+	void PropertyEnum(const char* label, E& value, const std::vector<std::string>& options, const char* tooltip = nullptr) {
 		int index = static_cast<int>(value);
-		if (PropertyDropdown(label, index, options)) value = static_cast<E>(index);
+		if (PropertyDropdown(label, index, options, tooltip)) value = static_cast<E>(index);
 	}
 
 }

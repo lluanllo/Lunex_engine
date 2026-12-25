@@ -11,6 +11,8 @@
 #include "Asset/PrefabLinks.h"
 #include "Scene/SaveGame.h"
 #include "Scene/Components.h"
+#include "Scene/Systems/AudioSystem.h"
+#include "Scene/Systems/SceneRenderSystem.h"
 #include "Scene/Systems/UISystem.h"
 #include "Scripting/ScriptingEngine.h"
 #include "Scripting/Runtime/GameOptions.h"
@@ -219,6 +221,7 @@ namespace Lunex {
 
 	void SceneSession::Play() {
 		if (BeforeUse) BeforeUse();
+		StopHearing();   // before the game makes its first sound
 		if (m_Mode == SceneMode::Simulate) Stop();
 
 		// What a save slot of this game remembers as its scene
@@ -253,6 +256,7 @@ namespace Lunex {
 
 	void SceneSession::Simulate() {
 		if (BeforeUse) BeforeUse();
+		StopHearing();
 		if (m_Mode == SceneMode::Play) Stop();
 		m_PlaySettings = SceneSerializer::SettingsToText();
 		Ref<Scene> running = Scene::Copy(m_Edited);
@@ -299,11 +303,29 @@ namespace Lunex {
 		if (IsPaused()) m_Active->StepFrame();
 	}
 
+	void SceneSession::StopHearing() {
+		if (!m_Heard) return;
+		if (auto* audio = m_Heard->GetSystem<AudioSystem>()) audio->EndAudition();
+		m_Heard.reset();
+	}
+
+	void SceneSession::Hear(Timestep ts, const EditorCamera& camera) {
+		if (!m_Hear || !IsEditing()) { StopHearing(); return; }
+		if (m_Heard != m_Active) StopHearing();   // another one was opened
+		m_Heard = m_Active;
+		if (auto* audio = m_Heard->GetSystem<AudioSystem>()) audio->Audition(glm::inverse(camera.GetViewMatrix()), ts);
+	}
+
 	void SceneSession::Update(Timestep ts, EditorCamera& camera) {
+		Hear(ts, camera);
 		switch (m_Mode) {
 			case SceneMode::Edit:     m_Active->OnUpdateEditor(ts, camera); break;
 			case SceneMode::Simulate: m_Active->OnUpdateSimulation(ts, camera); break;
-			case SceneMode::Play:     m_Active->OnUpdateRuntime(ts); break;
+			case SceneMode::Play:
+				m_Active->OnUpdateRuntime(ts);
+				// A game without a camera is seen from the editor's
+				if (auto* renderSystem = m_Active->GetSystem<SceneRenderSystem>(); renderSystem && !m_Active->GetPrimaryCameraEntity()) renderSystem->RenderScene(camera);
+				break;
 		}
 	}
 

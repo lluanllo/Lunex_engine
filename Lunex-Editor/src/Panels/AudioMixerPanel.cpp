@@ -1,4 +1,7 @@
 #include "stpch.h"
+#include "UI/UICore.h"
+#include "UI/Controls/ValueSlider.h"
+#include "UI/UILayout.h"
 #include "AudioMixerPanel.h"
 #include "AudioEditorPanel.h"
 
@@ -53,20 +56,20 @@ namespace Lunex {
 			bool changed = false;
 			ImGui::PushItemWidth(210.0f);
 			ImGui::SeparatorText("Filters");
-			changed |= ImGui::SliderFloat("Low pass", &e.LowPass, 60.0f, 20000.0f, e.LowPass >= 19000.0f ? "off" : "%.0f Hz", ImGuiSliderFlags_Logarithmic);
-			changed |= ImGui::SliderFloat("High pass", &e.HighPass, 20.0f, 8000.0f, e.HighPass <= 24.0f ? "off" : "%.0f Hz", ImGuiSliderFlags_Logarithmic);
+			changed |= UI::SliderFloat("Low pass", &e.LowPass, 60.0f, 20000.0f, e.LowPass >= 19000.0f ? "off" : "%.0f Hz", ImGuiSliderFlags_Logarithmic);
+			changed |= UI::SliderFloat("High pass", &e.HighPass, 20.0f, 8000.0f, e.HighPass <= 24.0f ? "off" : "%.0f Hz", ImGuiSliderFlags_Logarithmic);
 			ImGui::SeparatorText("Reverb");
-			changed |= ImGui::SliderFloat("Wet##rev", &e.ReverbWet, 0.0f, 1.0f, e.ReverbWet <= 0.001f ? "off" : "%.2f");
-			changed |= ImGui::SliderFloat("Room", &e.ReverbRoom, 0.0f, 1.0f, "%.2f");
-			changed |= ImGui::SliderFloat("Damping", &e.ReverbDamp, 0.0f, 1.0f, "%.2f");
+			changed |= UI::SliderFloat("Wet##rev", &e.ReverbWet, 0.0f, 1.0f, e.ReverbWet <= 0.001f ? "off" : "%.2f");
+			changed |= UI::SliderFloat("Room", &e.ReverbRoom, 0.0f, 1.0f, "%.2f");
+			changed |= UI::SliderFloat("Damping", &e.ReverbDamp, 0.0f, 1.0f, "%.2f");
 			ImGui::SeparatorText("Echo");
-			changed |= ImGui::SliderFloat("Wet##echo", &e.EchoWet, 0.0f, 1.0f, e.EchoWet <= 0.001f ? "off" : "%.2f");
-			changed |= ImGui::SliderFloat("Time", &e.EchoTime, 0.01f, 1.9f, "%.2f s");
-			changed |= ImGui::SliderFloat("Feedback", &e.EchoFeedback, 0.0f, 0.95f, "%.2f");
+			changed |= UI::SliderFloat("Wet##echo", &e.EchoWet, 0.0f, 1.0f, e.EchoWet <= 0.001f ? "off" : "%.2f");
+			changed |= UI::SliderFloat("Time", &e.EchoTime, 0.01f, 1.9f, "%.2f s");
+			changed |= UI::SliderFloat("Feedback", &e.EchoFeedback, 0.0f, 0.95f, "%.2f");
 			ImGui::SeparatorText("Dynamics");
-			changed |= ImGui::SliderFloat("Threshold", &e.CompressThreshold, -60.0f, 0.0f, e.CompressThreshold >= -0.1f ? "off" : "%.0f dB");
-			changed |= ImGui::SliderFloat("Ratio", &e.CompressRatio, 1.0f, 20.0f, "%.1f : 1");
-			changed |= ImGui::Checkbox("Limiter", &e.Limiter);
+			changed |= UI::SliderFloat("Threshold", &e.CompressThreshold, -60.0f, 0.0f, e.CompressThreshold >= -0.1f ? "off" : "%.0f dB");
+			changed |= UI::SliderFloat("Ratio", &e.CompressRatio, 1.0f, 20.0f, "%.1f : 1");
+			changed |= UI::Checkbox("Limiter", &e.Limiter);
 			ImGui::PopItemWidth();
 			return changed;
 		}
@@ -86,7 +89,7 @@ namespace Lunex {
 		AudioEngine::Init();
 		ImGui::SetNextWindowSize(ImVec2(900.0f, 520.0f), ImGuiCond_FirstUseEver);
 		if (ImGui::Begin("Audio", &m_Open)) {
-			if (ImGui::BeginTabBar("##audiotabs")) {
+			if (UI::BeginTabBar("##audiotabs")) {
 				if (ImGui::BeginTabItem("Mixer")) { DrawMixer(); ImGui::EndTabItem(); }
 				if (ImGui::BeginTabItem("Events")) { DrawEvents(); ImGui::EndTabItem(); }
 				if (ImGui::BeginTabItem("Parameters and snapshots")) { DrawRouting(); ImGui::EndTabItem(); }
@@ -107,7 +110,7 @@ namespace Lunex {
 		bool changed = false;
 
 		if (AudioEngine::IsReady()) ImGui::TextDisabled("%s  |  %u Hz  |  %d / %d voices", AudioEngine::GetDeviceName(), AudioEngine::GetSampleRate(), static_cast<int>(AudioEngine::GetVoices().size()), mixer.MaxVoices);
-		else ImGui::TextColored(ImVec4(0.95f, 0.5f, 0.35f, 1.0f), "No sound device");
+		else ImGui::TextColored(UI::Colors::Danger().ToImVec4(), "No sound device");
 
 		ImGui::BeginChild("##strips", ImVec2(0, 0), ImGuiChildFlags_None, ImGuiWindowFlags_HorizontalScrollbar);
 		const float stripW = 112.0f, height = std::max(260.0f, ImGui::GetContentRegionAvail().y - 14.0f);
@@ -186,16 +189,16 @@ namespace Lunex {
 			ImGui::SetNextItemWidth(w);
 			changed |= ImGui::DragFloat("##db", &bus.VolumeDb, 0.1f, -60.0f, 6.0f, bus.VolumeDb <= -59.9f ? "-inf" : "%.1f dB");
 			const float b3 = (w - 8.0f) / 3.0f, fh = ImGui::GetFrameHeight();
-			changed |= ToggleButton("M", bus.Mute, ImVec4(0.93f, 0.40f, 0.36f, 1.0f), ImVec2(b3, fh), "Mute");
+			changed |= ToggleButton("M", bus.Mute, UI::Colors::Danger().ToImVec4(), ImVec2(b3, fh), "Mute");
 			ImGui::SameLine(0.0f, 4.0f);
 			ToggleButton("S", bus.Solo, ImVec4(0.95f, 0.80f, 0.34f, 1.0f), ImVec2(b3, fh), "Solo (only while editing)");
 			ImGui::SameLine(0.0f, 4.0f);
 			bool fx = HasEffects(bus.Effects);
-			if (ToggleButton("FX", fx, ImVec4(0.42f, 0.74f, 0.96f, 1.0f), ImVec2(b3, fh), "Effects")) { m_FxBus = i; ImGui::OpenPopup("##fx"); }
+			if (ToggleButton("FX", fx, UI::Colors::Info().ToImVec4(), ImVec2(b3, fh), "Effects")) { m_FxBus = i; ImGui::OpenPopup("##fx"); }
 			if (ImGui::BeginPopup("##fx")) {
 				changed |= DrawEffects(bus.Effects);
 				ImGui::SeparatorText("Game");
-				changed |= ImGui::Checkbox("Keeps playing while the game is paused", &bus.IgnorePause);
+				changed |= UI::Checkbox("Keeps playing while the game is paused", &bus.IgnorePause);
 				ImGui::EndPopup();
 			}
 			if (i > 0) {
@@ -391,7 +394,7 @@ namespace Lunex {
 					ImGui::PushID(bus.c_str());
 					auto it = std::find_if(s.Buses.begin(), s.Buses.end(), [&](const auto& b) { return b.Name == bus; });
 					bool used = it != s.Buses.end();
-					if (ImGui::Checkbox(bus.c_str(), &used)) {
+					if (UI::Checkbox(bus.c_str(), &used)) {
 						if (used) { AudioSnapshot::Bus b; b.Name = bus; b.VolumeDb = AudioEngine::GetBusVolume(bus); s.Buses.push_back(b); }
 						else s.Buses.erase(it);
 						changed = true;
@@ -403,10 +406,10 @@ namespace Lunex {
 						changed |= ImGui::DragFloat("##v", &it->VolumeDb, 0.1f, -60.0f, 6.0f, "%.1f dB");
 						ImGui::SameLine();
 						ImGui::SetNextItemWidth(150.0f);
-						changed |= ImGui::SliderFloat("##l", &it->LowPass, 60.0f, 20000.0f, it->LowPass >= 19000.0f ? "low pass off" : "low pass %.0f Hz", ImGuiSliderFlags_Logarithmic);
+						changed |= UI::SliderFloat("##l", &it->LowPass, 60.0f, 20000.0f, it->LowPass >= 19000.0f ? "low pass off" : "low pass %.0f Hz", ImGuiSliderFlags_Logarithmic);
 						ImGui::SameLine();
 						ImGui::SetNextItemWidth(120.0f);
-						changed |= ImGui::SliderFloat("##r", &it->ReverbWet, 0.0f, 1.0f, "reverb %.2f");
+						changed |= UI::SliderFloat("##r", &it->ReverbWet, 0.0f, 1.0f, "reverb %.2f");
 					}
 					ImGui::PopID();
 				}
@@ -428,7 +431,7 @@ namespace Lunex {
 		ImGui::Spacing();
 		ImGui::SeparatorText("World");
 		ImGui::SetNextItemWidth(220.0f);
-		changed |= ImGui::SliderFloat("Doppler", &mixer.DopplerFactor, 0.0f, 3.0f, "%.2f");
+		changed |= UI::SliderFloat("Doppler", &mixer.DopplerFactor, 0.0f, 3.0f, "%.2f");
 		ImGui::EndChild();
 		if (changed) { m_Dirty = true; m_SaveTimer = 0.6f; }
 	}
@@ -439,22 +442,30 @@ namespace Lunex {
 
 	void AudioMixerPanel::DrawVoices() {
 		const auto voices = AudioEngine::GetVoices();
-		ImGui::TextDisabled("%d playing", static_cast<int>(voices.size()));
-		if (!ImGui::BeginTable("##voices", 6, ImGuiTableFlags_RowBg | ImGuiTableFlags_ScrollY | ImGuiTableFlags_SizingStretchProp)) return;
+		const auto dropped = AudioEngine::GetDropped();
+		ImGui::TextDisabled("%d playing of %d", static_cast<int>(voices.size()), AudioEngine::GetMixer().MaxVoices);
+		const float below = dropped.empty() ? 0.0f : std::min(ImGui::GetContentRegionAvail().y * 0.4f, ImGui::GetTextLineHeightWithSpacing() * (dropped.size() + 2.5f));
+		if (ImGui::BeginTable("##voices", 6, ImGuiTableFlags_RowBg | ImGuiTableFlags_ScrollY | ImGuiTableFlags_SizingStretchProp, ImVec2(0.0f, -below))) {
 		ImGui::TableSetupScrollFreeze(0, 1);
-		for (const char* c : { "Sound", "Bus", "Time", "Volume", "Distance", "" }) ImGui::TableSetupColumn(c);
+		for (const char* c : { "Sound", "Bus", "Time", "Heard", "Distance", "" }) ImGui::TableSetupColumn(c);
 		ImGui::TableHeadersRow();
 		for (const AudioVoiceInfo& v : voices) {
 			ImGui::PushID(static_cast<int>(v.ID));
 			ImGui::TableNextRow();
 			ImGui::TableNextColumn();
 			ImGui::Text("%s%s%s%s", v.Name.c_str(), v.Preview ? "  (preview)" : "", v.Streaming ? "  (stream)" : "", v.Paused ? "  (paused)" : "");
+			// Which of its clips was picked
+			if (!v.Clip.empty() && v.Clip != v.Name) ImGui::TextDisabled("%s", v.Clip.c_str());
 			ImGui::TableNextColumn();
 			ImGui::TextUnformatted(v.Bus.c_str());
 			ImGui::TableNextColumn();
-			ImGui::ProgressBar(v.Duration > 0.0f ? v.Time / v.Duration : 0.0f, ImVec2(-FLT_MIN, 0.0f), (std::to_string(static_cast<int>(v.Time)) + " / " + std::to_string(static_cast<int>(v.Duration)) + " s" + (v.Loop ? " loop" : "")).c_str());
+			char time[24];
+			snprintf(time, sizeof(time), v.Duration < 10.0f ? "%.1f s" : "%.0f s", v.Duration);
+			ImGui::ProgressBar(v.Duration > 0.0f ? v.Time / v.Duration : 0.0f, ImVec2(-FLT_MIN, 0.0f), time);
+			ImGui::SetItemTooltip("%.1f of %.1f s%s", v.Time, v.Duration, v.Loop ? ", loops" : "");
 			ImGui::TableNextColumn();
-			ImGui::Text("%.2f", v.Volume);
+			if (v.Heard > 0.001f) ImGui::Text("%.0f%%", v.Heard * 100.0f); else ImGui::TextColored(UI::Colors::Warning().ToImVec4(), "silent");
+			ImGui::SetItemTooltip("Volume %.2f, before the distance and the bus", v.Volume);
 			ImGui::TableNextColumn();
 			if (v.Spatial) ImGui::Text(v.Virtual ? "%.1f m (out of range)" : "%.1f m", v.Distance); else ImGui::TextDisabled("2D");
 			ImGui::TableNextColumn();
@@ -462,6 +473,17 @@ namespace Lunex {
 			ImGui::PopID();
 		}
 		ImGui::EndTable();
+		}
+		if (dropped.empty()) return;
+		ImGui::SeparatorText("Did not play, or were cut");
+		if (ImGui::SmallButton("Clear")) AudioEngine::ClearDropped();
+		ImGui::BeginChild("##dropped");
+		for (const AudioDropInfo& d : dropped) {
+			ImGui::TextUnformatted(d.Name.c_str());
+			ImGui::SameLine();
+			ImGui::TextDisabled("%s  (%d time%s, %.0f s ago)", d.Reason.c_str(), d.Times, d.Times == 1 ? "" : "s", d.Ago);
+		}
+		ImGui::EndChild();
 	}
 
 	// ============================================================================
@@ -473,7 +495,7 @@ namespace Lunex {
 		bool changed = false;
 		ImGui::BeginChild("##wwise");
 		if (!Wwise::IsBuilt()) {
-			ImGui::TextColored(ImVec4(0.95f, 0.75f, 0.35f, 1.0f), "This editor was built without the Wwise SDK");
+			ImGui::TextColored(UI::Colors::Warning().ToImVec4(), "This editor was built without the Wwise SDK");
 			ImGui::TextWrapped("1. Install Wwise with the Audiokinetic launcher (SDK C++ and the Visual Studio 2022 package).\n"
 				"2. Its installer sets WWISESDK. Run GenerateProjects / premake again: it prints \"Wwise SDK found\".\n"
 				"3. Build the engine. Until then events play the .luaudio assets with the same name.");
@@ -481,8 +503,8 @@ namespace Lunex {
 		else {
 			ImGui::Text("Wwise %s", Wwise::GetVersion());
 			ImGui::SameLine();
-			if (Wwise::IsRunning()) ImGui::TextColored(ImVec4(0.45f, 0.85f, 0.45f, 1.0f), "running");
-			else ImGui::TextColored(ImVec4(0.95f, 0.55f, 0.35f, 1.0f), "%s", Wwise::GetError().empty() ? "stopped" : Wwise::GetError().c_str());
+			if (Wwise::IsRunning()) ImGui::TextColored(UI::Colors::Success().ToImVec4(), "running");
+			else ImGui::TextColored(UI::Colors::Warning().ToImVec4(), "%s", Wwise::GetError().empty() ? "stopped" : Wwise::GetError().c_str());
 			if (ImGui::Button(Wwise::IsRunning() ? "Restart" : "Start")) {
 				Wwise::Stop();
 				mixer.WwiseEnabled = true;
@@ -493,7 +515,7 @@ namespace Lunex {
 			if (ImGui::Button("Stop")) { Wwise::Stop(); mixer.WwiseEnabled = false; changed = true; }
 		}
 		ImGui::SeparatorText("Project");
-		changed |= ImGui::Checkbox("Use Wwise in this project", &mixer.WwiseEnabled);
+		changed |= UI::Checkbox("Use Wwise in this project", &mixer.WwiseEnabled);
 		ImGui::SetNextItemWidth(420.0f);
 		changed |= TextField("Generated SoundBanks", mixer.WwiseBanks, "SoundBanks/Windows");
 		if (ImGui::IsItemHovered()) ImGui::SetTooltip("Folder of the generated banks of the Windows platform, relative to the project assets or absolute");
@@ -516,7 +538,7 @@ namespace Lunex {
 			auto listed = std::find(mixer.WwiseLoad.begin(), mixer.WwiseLoad.end(), bank.Name);
 			bool load = bank.Name == "Init" || listed != mixer.WwiseLoad.end();
 			ImGui::BeginDisabled(bank.Name == "Init");
-			if (ImGui::Checkbox("##load", &load)) {
+			if (UI::Checkbox("##load", &load)) {
 				if (load) { mixer.WwiseLoad.push_back(bank.Name); Wwise::LoadBank(bank.Name); }
 				else { mixer.WwiseLoad.erase(listed); Wwise::UnloadBank(bank.Name); }
 				changed = true;

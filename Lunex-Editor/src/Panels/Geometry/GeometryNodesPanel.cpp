@@ -134,8 +134,8 @@ namespace Lunex {
 		ImGui::SameLine();
 		if (Entity viewed = m_Viewed) {
 			const auto& state = viewed.GetComponent<GeometryNodesComponent>().State;
-			if (!state.Errors.empty()) ImGui::TextColored(ImVec4(0.95f, 0.55f, 0.25f, 1.0f), "%s: %d errors", viewed.GetName().c_str(), static_cast<int>(state.Errors.size()));
-			else ImGui::TextColored(ImVec4(0.45f, 0.85f, 0.45f, 1.0f), "%s: %d triangles", viewed.GetName().c_str(), static_cast<int>(state.Triangles));
+			if (!state.Errors.empty()) ImGui::TextColored(UI::Colors::Warning().ToImVec4(), "%s: %d errors", viewed.GetName().c_str(), static_cast<int>(state.Errors.size()));
+			else ImGui::TextColored(UI::Colors::Success().ToImVec4(), "%s: %d triangles", viewed.GetName().c_str(), static_cast<int>(state.Triangles));
 		}
 		else ImGui::TextDisabled("No entity of the scene uses this graph");
 		ImGui::EndChild();

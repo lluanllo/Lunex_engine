@@ -98,6 +98,7 @@ namespace Lunex::EditorActions {
 
 		void RegisterContentBrowserActions(const EditorActionTargets& t) {
 			const std::string& s = ShortcutScope::ContentBrowser;
+			Add("Editor.SelectAllFiles", "Select everything in the folder", s, { { Key::A, Ctrl } }, [t] { t.ContentBrowser.SelectAll(); });
 			Add("Editor.Copy", "Copy the selected files", s, { { Key::C, Ctrl } }, [t] { t.ContentBrowser.CopySelectedItems(); });
 			Add("Editor.Cut", "Cut the selected files", s, { { Key::X, Ctrl } }, [t] { t.ContentBrowser.CutSelectedItems(); });
 			Add("Editor.Paste", "Paste files", s, { { Key::V, Ctrl } }, [t] { t.ContentBrowser.PasteItems(); });
@@ -168,6 +169,8 @@ namespace Lunex::EditorActions {
 				[t](Scene&) { t.Viewport.GetSettings().LockCameraToView = !t.Viewport.GetSettings().LockCameraToView; });
 			view("View.ToggleOverlays", "Show / hide the overlays (grid, outlines, icons, frustums)", { { Key::Z, Shift | Alt } },
 				[t](Scene&) { t.Viewport.GetSettings().ShowOverlays = !t.Viewport.GetSettings().ShowOverlays; });
+			view("View.HearScene", "Hear the sounds of the scene from the view, without playing it", {},
+				[t](Scene&) { t.Viewport.GetSettings().HearScene = !t.Viewport.GetSettings().HearScene; });
 			view("View.ToggleGizmos", "Show / hide the transform and navigation gizmos", {},
 				[t](Scene&) { t.Viewport.GetSettings().ShowGizmos = !t.Viewport.GetSettings().ShowGizmos; });
 		}

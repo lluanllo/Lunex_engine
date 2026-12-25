@@ -579,6 +579,20 @@ namespace Lunex::ComponentSerializers::Entries {
 			});
 	}
 
+	ComponentSerializer Footsteps() {
+		return ComponentSerializer::For<FootstepsComponent>("FootstepsComponent",
+			[](YAML::Emitter& out, const FootstepsComponent& c) {
+				LNX_FOOTSTEPS_FIELDS(LNX_YAML_WRITE_FIELD)
+				YamlFields::WriteEnum(out, "From", c.From);
+			},
+			[](const YAML::Node& node, Entity entity) {
+				constexpr const char* kName = "FootstepsComponent";
+				auto& c = entity.AddOrReplaceComponent<FootstepsComponent>();
+				LNX_FOOTSTEPS_FIELDS(LNX_YAML_READ_FIELD)
+				YamlFields::ReadEnum(node, "From", c.From);
+			});
+	}
+
 	ComponentSerializer Perception() {
 		return ComponentSerializer::For<PerceptionComponent>("PerceptionComponent",
 			[](YAML::Emitter& out, const PerceptionComponent& c) { LNX_PERCEPTION_FIELDS(LNX_YAML_WRITE_FIELD) },
@@ -646,6 +660,22 @@ namespace Lunex::ComponentSerializers::Entries {
 				constexpr const char* kName = "AudioReverbZoneComponent";
 				auto& c = entity.AddOrReplaceComponent<AudioReverbZoneComponent>();
 				LNX_AUDIO_ZONE_FIELDS(LNX_YAML_READ_FIELD)
+			});
+	}
+
+	ComponentSerializer AudioParameter() {
+		return ComponentSerializer::For<AudioParameterComponent>("AudioParameterComponent",
+			[](YAML::Emitter& out, const AudioParameterComponent& c) {
+				LNX_AUDIO_PARAMETER_FIELDS(LNX_YAML_WRITE_FIELD)
+				out << YAML::Key << "From" << YAML::Value << static_cast<int>(c.From);
+			},
+			[](const YAML::Node& node, Entity entity) {
+				constexpr const char* kName = "AudioParameterComponent";
+				auto& c = entity.AddOrReplaceComponent<AudioParameterComponent>();
+				LNX_AUDIO_PARAMETER_FIELDS(LNX_YAML_READ_FIELD)
+				int from = 0;
+				YamlFields::Read(node, "From", from, kName);
+				c.From = static_cast<AudioParameterComponent::Source>(std::clamp(from, 0, 3));
 			});
 	}
 

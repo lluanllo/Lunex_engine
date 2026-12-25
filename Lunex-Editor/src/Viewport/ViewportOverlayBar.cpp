@@ -16,9 +16,9 @@ namespace Lunex {
 	}
 
 	namespace {
-		// Snap toggle + steps | camera to view, lock camera | overlays, gizmos, interface | three shading modes
-		constexpr float kWidth = kButton * 10 + kGap * 6 + kGroupGap * 3 + kPadding * 2;
-		constexpr float kNeeds = 560.0f;   // narrower viewports go without it
+		// Snap toggle + steps | camera to view, lock camera | overlays, gizmos, interface, sound | three shading modes
+		constexpr float kWidth = kButton * 11 + kGap * 7 + kGroupGap * 3 + kPadding * 2;
+		constexpr float kNeeds = 588.0f;   // narrower viewports go without it
 	}
 
 	float ViewportOverlayBar::ReservedWidth(float viewportWidth) { return viewportWidth < kNeeds ? 0.0f : kWidth + kRightMargin; }
@@ -71,6 +71,10 @@ namespace Lunex {
 		props.Selected = settings.ShowInterface;
 		props.Tooltip = "Game interface: show every canvas over the scene (off: only the canvas of the selected element)";
 		if (IconButton("interface", Icon::Frame, props)) settings.ShowInterface = !settings.ShowInterface;
+		ImGui::SameLine(0.0f, kGap);
+		props.Selected = settings.HearScene;
+		props.Tooltip = "Hear the scene without playing it: what plays on start, the music and the zones, from this view";
+		if (IconButton("hear", Icon::AssetAudio, props)) settings.HearScene = !settings.HearScene;
 
 		ImGui::SameLine(0.0f, kGroupGap);
 		struct Mode { ViewportShading Value; Icon Glyph; const char* Tip; };

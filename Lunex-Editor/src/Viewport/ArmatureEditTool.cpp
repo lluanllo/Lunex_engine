@@ -1,5 +1,6 @@
 #include "stpch.h"
 #include "ArmatureEditTool.h"
+#include "UI/Controls/ValueSlider.h"
 
 #include "Animation/Rig/BoneNames.h"
 #include "Scene/Components.h"
@@ -108,7 +109,7 @@ namespace Lunex {
 						arm.Changed();
 					}
 				ImGui::Separator();
-				ImGui::Checkbox("All Bones", &all);
+				UI::Checkbox("All Bones", &all);
 				ImGui::EndPopup();
 			}
 			if (center && tipX && tipZ) {

@@ -46,7 +46,7 @@ namespace Lunex {
 
 		ImGui::PushStyleColor(ImGuiCol_ChildBg, ImVec4(0.09f, 0.14f, 0.18f, 1.0f));
 		ImGui::BeginChild("##PrefabCard", ImVec2(0.0f, 0.0f), ImGuiChildFlags_Borders | ImGuiChildFlags_AutoResizeY);
-		ImGui::TextColored(ImVec4(0.25f, 0.74f, 0.92f, 1.0f), "Prefab");
+		ImGui::TextColored(UI::Colors::Info().ToImVec4(), "Prefab");
 		ImGui::SameLine();
 		if (ImGui::Selectable(file.filename().string().c_str()) && OnReveal) OnReveal(file);
 		if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s\nClick to show it in the content browser", file.string().c_str());

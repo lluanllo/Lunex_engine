@@ -1,5 +1,6 @@
 #include "stpch.h"
 #include "Panels/AnimationEditorPanel.h"
+#include "UI/Controls/ValueSlider.h"
 #include "Panels/Animation/AnimEditorCommon.h"
 
 #include "Animation/Nla/Nla.h"
@@ -366,10 +367,10 @@ namespace Lunex {
 		auto& tracks = t.Animator->NlaTracks;
 		if (ImGui::CollapsingHeader("Active Clip", ImGuiTreeNodeFlags_DefaultOpen)) {
 			ImGui::TextDisabled("%s", t.Clip ? t.Clip.Name.c_str() : "(no clip)");
-			ImGui::Checkbox("Play on Top", &t.Animator->NlaPlayActive);
+			UI::Checkbox("Play on Top", &t.Animator->NlaPlayActive);
 			int blend = int(t.Animator->ActiveBlend);
 			if (ImGui::Combo("Blending", &blend, "Replace\0Combine\0Add\0Subtract\0Multiply\0")) t.Animator->ActiveBlend = NlaBlend(blend);
-			ImGui::SliderFloat("Influence", &t.Animator->ActiveInfluence, 0.0f, 1.0f);
+			UI::SliderFloat("Influence", &t.Animator->ActiveInfluence, 0.0f, 1.0f);
 		}
 
 		NlaStrip* strip = nullptr;
@@ -402,11 +403,11 @@ namespace Lunex {
 			if (ImGui::Combo("Blending", &blend, "Replace\0Combine\0Add\0Subtract\0Multiply\0")) strip->Blend = NlaBlend(blend);
 			int extend = int(strip->Extend);
 			if (ImGui::Combo("Extrapolation", &extend, "Nothing\0Hold\0Hold Forward\0")) strip->Extend = NlaExtend(extend);
-			ImGui::Checkbox("Animated Influence", &strip->UseInfluence);
-			if (strip->UseInfluence) ImGui::SliderFloat("Influence", &strip->Influence, 0.0f, 1.0f);
-			ImGui::Checkbox("Reversed", &strip->Reversed);
+			UI::Checkbox("Animated Influence", &strip->UseInfluence);
+			if (strip->UseInfluence) UI::SliderFloat("Influence", &strip->Influence, 0.0f, 1.0f);
+			UI::Checkbox("Reversed", &strip->Reversed);
 			ImGui::SameLine();
-			ImGui::Checkbox("Muted", &strip->Muted);
+			UI::Checkbox("Muted", &strip->Muted);
 			if (ImGui::Button("Sync Length")) { if (clip) { strip->ClipStart = 0.0f; strip->ClipEnd = std::max(clip.Duration, 1.0f / fps); } }
 			if (ImGui::IsItemHovered()) ImGui::SetTooltip("The whole clip again (after the clip changed)");
 		}
@@ -414,9 +415,9 @@ namespace Lunex {
 			NlaTrack& track = tracks[m_ActiveTrack];
 			char name[64]; std::snprintf(name, sizeof(name), "%s", track.Name.c_str());
 			if (ImGui::InputText("Name##track", name, sizeof(name))) track.Name = name;
-			ImGui::Checkbox("Muted##track", &track.Muted); ImGui::SameLine();
-			ImGui::Checkbox("Solo", &track.Solo); ImGui::SameLine();
-			ImGui::Checkbox("Locked", &track.Locked);
+			UI::Checkbox("Muted##track", &track.Muted); ImGui::SameLine();
+			UI::Checkbox("Solo", &track.Solo); ImGui::SameLine();
+			UI::Checkbox("Locked", &track.Locked);
 			ImGui::TextDisabled("%d strips", int(track.Strips.size()));
 		}
 		ImGui::Separator();

@@ -166,6 +166,7 @@ namespace Lunex {
 		out << YAML::Key << "SubsurfaceAmount" << YAML::Value << m_SubsurfaceAmount;
 		out << YAML::Key << "UVTiling" << YAML::Value << YAML::Flow << YAML::BeginSeq << m_UVTiling.x << m_UVTiling.y << YAML::EndSeq;
 		out << YAML::Key << "UVOffset" << YAML::Value << YAML::Flow << YAML::BeginSeq << m_UVOffset.x << m_UVOffset.y << YAML::EndSeq;
+		if (!m_Surface.empty()) out << YAML::Key << "Surface" << YAML::Value << m_Surface;
 out << YAML::EndMap;
 
 		// Textures
@@ -323,6 +324,7 @@ out << YAML::EndMap;
 				material->m_SubsurfaceColor = glm::vec3(sss[0].as<float>(), sss[1].as<float>(), sss[2].as<float>());
 			}
 			material->m_SubsurfaceAmount = propsNode["SubsurfaceAmount"].as<float>(0.0f);
+			material->m_Surface = propsNode["Surface"].as<std::string>("");
 			if (auto t = propsNode["UVTiling"]; t && t.IsSequence() && t.size() >= 2)
 				material->m_UVTiling = glm::vec2(t[0].as<float>(), t[1].as<float>());
 			if (auto o = propsNode["UVOffset"]; o && o.IsSequence() && o.size() >= 2)
@@ -439,6 +441,7 @@ out << YAML::EndMap;
 		clone->m_NormalIntensity = m_NormalIntensity;
 		clone->m_SubsurfaceColor = m_SubsurfaceColor;
 		clone->m_SubsurfaceAmount = m_SubsurfaceAmount;
+		clone->m_Surface = m_Surface;
 		clone->m_UVTiling = m_UVTiling;
 		clone->m_UVOffset = m_UVOffset;
 

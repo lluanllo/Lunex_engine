@@ -94,11 +94,15 @@ namespace Lunex {
 		void StepFrame();         // while paused: one frame (1/60 s) and paused again
 		// One frame of the active scene: edit (camera only), simulation or game
 		void Update(Timestep ts, EditorCamera& camera);
+		// While editing: the sounds of the scene, heard from the camera
+		void SetHeard(bool heard) { m_Hear = heard; }
 		// While playing: apply the scene changes the game asked for this frame
 		void ProcessRuntimeRequests();
 
 	private:
 		void SetActive(const Ref<Scene>& scene);
+		void Hear(Timestep ts, const EditorCamera& camera);
+		void StopHearing();
 		void SetMode(SceneMode mode);
 		bool Write(const Ref<Scene>& scene, const std::filesystem::path& path) const;
 		bool SaveFile(const std::filesystem::path& path);
@@ -113,6 +117,8 @@ namespace Lunex {
 
 		Ref<Scene> m_Active;
 		Ref<Scene> m_Edited;
+		Ref<Scene> m_Heard;   // the one sounding while it is edited
+		bool m_Hear = false;
 		std::filesystem::path m_Path;
 		std::filesystem::path m_Opening;   // BeginOpen
 		SceneMode m_Mode = SceneMode::Edit;

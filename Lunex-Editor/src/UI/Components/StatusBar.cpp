@@ -5,6 +5,7 @@
 
 #include "stpch.h"
 #include "StatusBar.h"
+#include "UI/Controls/ValueSlider.h"
 
 namespace Lunex::UI {
 
@@ -43,7 +44,7 @@ namespace Lunex::UI {
 			{ImGuiCol_SliderGrabActive, Colors::Primary()}
 		});
 		
-		return ImGui::SliderFloat(("##" + id).c_str(), &value, min, max);
+		return UI::SliderFloat(("##" + id).c_str(), &value, min, max);
 	}
 	
 	void StatusBar::RenderShadow() {

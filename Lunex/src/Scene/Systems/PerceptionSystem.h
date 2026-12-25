@@ -47,6 +47,8 @@ namespace Lunex {
 		// What an entity perceives now or remembers, the most recent first
 		std::vector<Known> GetKnown(Entity self);
 		void Forget(Entity self, Entity target = {});   // empty target: all
+		// How many perceive `target` now, or remember it
+		int CountAware(Entity target) const;
 
 	private:
 		struct Noise { glm::vec3 At; float Loudness; Entity Who; };

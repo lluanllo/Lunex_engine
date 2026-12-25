@@ -4,6 +4,8 @@
  */
 
 #include "stpch.h"
+#include "UI/UICore.h"
+#include "UI/Controls/ValueSlider.h"
 #include "StatsPanel.h"
 #include "Scene/Components.h"
 #include "Core/FrameProfiler.h"
@@ -37,9 +39,9 @@ namespace Lunex {
 		}
 
 		ImVec4 FrameColor(float ms) {
-			if (ms <= 16.7f) return ImVec4(0.45f, 0.85f, 0.45f, 1.0f);   // 60+ fps
-			if (ms <= 33.4f) return ImVec4(0.95f, 0.78f, 0.30f, 1.0f);   // 30-60
-			return ImVec4(0.95f, 0.38f, 0.30f, 1.0f);
+			if (ms <= 16.7f) return UI::Colors::Success().ToImVec4();   // 60+ fps
+			if (ms <= 33.4f) return UI::Colors::Warning().ToImVec4();   // 30-60
+			return UI::Colors::Danger().ToImVec4();
 		}
 
 		bool Header(const char* title, bool defaultOpen = true) {
@@ -134,7 +136,7 @@ namespace Lunex {
 
 	void StatsPanel::DrawTimings() {
 		if (!Header("Frame breakdown (ms)")) return;
-		ImGui::Checkbox("Sort by cost", &m_SortByCost);
+		UI::Checkbox("Sort by cost", &m_SortByCost);
 		ImGui::SameLine();
 		ImGui::TextDisabled("(GPU times are a few frames late)");
 
@@ -159,7 +161,7 @@ namespace Lunex {
 				ImGui::TableNextRow();
 				ImGui::TableSetColumnIndex(0);
 				const std::string indent(m_SortByCost ? 0 : s.Depth * 2, ' ');
-				if (hottest) ImGui::TextColored(ImVec4(0.95f, 0.55f, 0.25f, 1.0f), "%s%s", indent.c_str(), s.Name.c_str());
+				if (hottest) ImGui::TextColored(UI::Colors::Warning().ToImVec4(), "%s%s", indent.c_str(), s.Name.c_str());
 				else ImGui::Text("%s%s", indent.c_str(), s.Name.c_str());
 				ImGui::TableSetColumnIndex(1);
 				ImGui::Text("%.2f", s.CpuMs);
@@ -168,7 +170,7 @@ namespace Lunex {
 				ImGui::TableSetColumnIndex(3);
 				const float frac = std::clamp(cost / frame, 0.0f, 1.0f);
 				char label[16]; snprintf(label, sizeof(label), "%.0f%%", frac * 100.0f);
-				ImGui::PushStyleColor(ImGuiCol_PlotHistogram, hottest ? ImVec4(0.95f, 0.55f, 0.25f, 1.0f) : UI::Colors::Primary().ToImVec4());
+				ImGui::PushStyleColor(ImGuiCol_PlotHistogram, hottest ? UI::Colors::Warning().ToImVec4() : UI::Colors::Primary().ToImVec4());
 				ImGui::ProgressBar(frac, ImVec2(-1, ImGui::GetTextLineHeight()), label);
 				ImGui::PopStyleColor();
 			}
@@ -203,7 +205,7 @@ namespace Lunex {
 				ImGui::Text("%.2f", p.GpuMs);
 				ImGui::TableSetColumnIndex(2);
 				char label[16]; snprintf(label, sizeof(label), "%.0f%%", p.GpuMs / total * 100.0f);
-				ImGui::PushStyleColor(ImGuiCol_PlotHistogram, p.GpuMs == worst ? ImVec4(0.95f, 0.55f, 0.25f, 1.0f) : UI::Colors::Primary().ToImVec4());
+				ImGui::PushStyleColor(ImGuiCol_PlotHistogram, p.GpuMs == worst ? UI::Colors::Warning().ToImVec4() : UI::Colors::Primary().ToImVec4());
 				ImGui::ProgressBar(p.GpuMs / total, ImVec2(-1, ImGui::GetTextLineHeight()), label);
 				ImGui::PopStyleColor();
 			}
@@ -260,7 +262,7 @@ namespace Lunex {
 				const uint64_t used = total - available;
 				const float frac = static_cast<float>(used) / static_cast<float>(total);
 				const std::string label = "VRAM " + Bytes(used) + " / " + Bytes(total);
-				ImGui::PushStyleColor(ImGuiCol_PlotHistogram, frac > 0.85f ? ImVec4(0.95f, 0.38f, 0.30f, 1.0f) : UI::Colors::Primary().ToImVec4());
+				ImGui::PushStyleColor(ImGuiCol_PlotHistogram, frac > 0.85f ? UI::Colors::Danger().ToImVec4() : UI::Colors::Primary().ToImVec4());
 				ImGui::ProgressBar(frac, ImVec2(-1, 0), label.c_str());
 				ImGui::PopStyleColor();
 				ImGui::TextDisabled(RHI::GetCurrentAPI() == RHI::GraphicsAPI::Vulkan ? "This editor, of what the system lets it have" : "Whole GPU (includes other applications)");

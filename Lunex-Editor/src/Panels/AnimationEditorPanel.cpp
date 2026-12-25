@@ -1,4 +1,6 @@
 #include "stpch.h"
+#include "UI/UICore.h"
+#include "UI/Controls/ValueSlider.h"
 #include "AnimationEditorPanel.h"
 
 #include "Panels/Animation/AnimEditorCommon.h"
@@ -426,11 +428,11 @@ namespace Lunex {
 
 		if (m_View != View::Nla) {
 			next(120.0f);
-			ImGui::Checkbox("Only Selected", &m_OnlySelected);
+			UI::Checkbox("Only Selected", &m_OnlySelected);
 			if (ImGui::IsItemHovered()) ImGui::SetTooltip("Only the channels of the bones selected in Pose mode");
-			if (m_View == View::Graph) { next(100.0f); ImGui::Checkbox("Normalize", &m_Normalize); }
+			if (m_View == View::Graph) { next(100.0f); UI::Checkbox("Normalize", &m_Normalize); }
 			next(70.0f);
-			ImGui::Checkbox("Snap", &m_Snap);
+			UI::Checkbox("Snap", &m_Snap);
 			next(130.0f);
 			ImGui::SetNextItemWidth(130.0f);
 			char buf[64]; std::snprintf(buf, sizeof(buf), "%s", m_Search.c_str());
@@ -460,12 +462,12 @@ namespace Lunex {
 		}
 		else {
 			next(70.0f);
-			ImGui::Checkbox("Snap", &m_Snap);
+			UI::Checkbox("Snap", &m_Snap);
 		}
 		ImGui::SameLine(ImGui::GetWindowContentRegionMax().x - 30.0f);
 		if (ImGui::Button(m_ShowSidebar ? ">" : "<")) m_ShowSidebar = !m_ShowSidebar;
 		if (ImGui::IsItemHovered()) ImGui::SetTooltip("Sidebar (%s)", Shortcuts::Label("AnimationEditor.Sidebar").c_str());
-		if (!m_Message.empty()) { ImGui::TextColored(ImVec4(1.0f, 0.6f, 0.3f, 1.0f), "%s", m_Message.c_str()); }
+		if (!m_Message.empty()) { ImGui::TextColored(UI::Colors::Warning().ToImVec4(), "%s", m_Message.c_str()); }
 	}
 
 	// ============================================================================
@@ -674,8 +676,8 @@ namespace Lunex {
 		if (ImGui::CollapsingHeader("Action", ImGuiTreeNodeFlags_DefaultOpen)) {
 			ImGui::TextDisabled("%s", t.File.filename().string().c_str());
 			changed |= ImGui::DragFloat("Frame Rate", &t.Action->FrameRate, 0.1f, 1.0f, 240.0f, "%.1f fps");
-			changed |= ImGui::Checkbox("Loop", &t.Action->Loop);
-			changed |= ImGui::Checkbox("Manual Frame Range", &action.ManualFrameRange);
+			changed |= UI::Checkbox("Loop", &t.Action->Loop);
+			changed |= UI::Checkbox("Manual Frame Range", &action.ManualFrameRange);
 			if (action.ManualFrameRange) changed |= ImGui::DragFloat2("Range", &action.FrameRange.x, 0.25f, -10000.0f, 100000.0f, "%.0f");
 			const glm::vec2 r = action.Range();
 			ImGui::TextDisabled("Frames %.0f - %.0f  (%.2f s)  %d curves", r.x, r.y, t.Action->GetDurationSeconds(), int(action.Curves.size()));
@@ -695,10 +697,10 @@ namespace Lunex {
 			ImGui::TextWrapped("%s [%d]", curve->DataPath.c_str(), curve->ArrayIndex);
 			int extrap = int(curve->Extrap);
 			if (ImGui::Combo("Extrapolation", &extrap, "Constant\0Linear\0")) { curve->Extrap = Extrapolation(extrap); changed = true; }
-			changed |= ImGui::Checkbox("Muted", &curve->Muted);
+			changed |= UI::Checkbox("Muted", &curve->Muted);
 			ImGui::SameLine();
 			bool modsOn = !curve->ModifiersOff;
-			if (ImGui::Checkbox("Modifiers", &modsOn)) { curve->ModifiersOff = !modsOn; changed = true; }
+			if (UI::Checkbox("Modifiers", &modsOn)) { curve->ModifiersOff = !modsOn; changed = true; }
 			int smoothing = int(curve->Smoothing);
 			if (ImGui::Combo("Auto Smoothing", &smoothing, "None\0Continuous Acceleration\0")) { curve->Smoothing = AutoSmoothing(smoothing); changed = true; }
 		}

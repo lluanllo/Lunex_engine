@@ -6,6 +6,7 @@
 #include "Renderer/SkyboxRenderer.h"
 #include "Renderer/WorldSky.h"
 #include "Assets/Materials/MaterialGraphCompiler.h"
+#include "Core/JobSystem/JobSystem.h"
 #include "Log/Log.h"
 
 #include <stb_image.h>
@@ -39,11 +40,10 @@ namespace Lunex::VulkanScene {
 
 	void EnvironmentTexture::Clear() {
 		m_Texture.reset();
-		m_Luminance.clear();
-		m_LuminanceDirty = true;
+		m_Light = {};
+		m_LightDirty = true;
 		m_Baked = false;
 		m_Mips = 1.0f;
-		m_Irradiance = {};
 	}
 
 	void EnvironmentTexture::UpdateBake(SceneResources& resources) {
@@ -51,7 +51,7 @@ namespace Lunex::VulkanScene {
 		// A finished bake becomes the environment
 		if (m_Pending && m_Pending->Ready) {
 			if (!m_Pending->Pixels.empty()) {
-				Upload(m_Pending->Pixels, m_Pending->Width, m_Pending->Height);
+				Upload(reinterpret_cast<const uint16_t*>(m_Pending->Pixels.data()), m_Pending->Width, m_Pending->Height, std::move(m_Pending->Result));
 				m_Baked = true;
 			}
 			m_Pending.reset();
@@ -66,11 +66,18 @@ namespace Lunex::VulkanScene {
 		auto pending = std::make_shared<PendingBake>();
 		const bool images = !sky.Textures.empty();
 		const bool recorded = m_Baker.Bake(resources, sky, MaterialGraph::GraphTime(), images ? kImageBakeWidth : kBakeWidth, images ? kImageBakeHeight : kBakeHeight,
-			[pending](std::vector<uint16_t>&& pixels, uint32_t w, uint32_t h) {
+			[pending](std::vector<uint8_t>&& pixels, uint32_t w, uint32_t h) {
 				pending->Pixels = std::move(pixels);
 				pending->Width = w;
 				pending->Height = h;
-				pending->Ready = true;
+				auto work = [pending] {
+					Light& light = pending->Result;
+					light = Analyze(reinterpret_cast<const uint16_t*>(pending->Pixels.data()), pending->Width, pending->Height);
+					light.Tables = PathTrace::EnvironmentTables::Build(light.Width, light.Height, light.Luminance);
+					pending->Ready = true;
+				};
+				if (JobSystem::IsInitialized()) JobSystem::Get().Schedule(work);
+				else work();
 			});
 		m_RequestedVersion = sky.Version;
 		m_LastBake = now;
@@ -105,42 +112,49 @@ namespace Lunex::VulkanScene {
 				for (int k = 0; k < 4; k++) half[(static_cast<size_t>(y) * dw + x) * 4 + k] = glm::packHalf1x16(std::min(sum[k], 60000.0f));
 			}
 		stbi_image_free(data);
-		Upload(half, static_cast<uint32_t>(dw), static_cast<uint32_t>(dh));
+		Upload(half.data(), static_cast<uint32_t>(dw), static_cast<uint32_t>(dh), Analyze(half.data(), static_cast<uint32_t>(dw), static_cast<uint32_t>(dh)));
 	}
 
-	void EnvironmentTexture::Upload(const std::vector<uint16_t>& half, uint32_t width, uint32_t height) {
+	EnvironmentTexture::Light EnvironmentTexture::Analyze(const uint16_t* half, uint32_t width, uint32_t height) {
+		Light light;
 		// Luminance, at most 1024 wide (half as much for a sky without images: it is smooth, and can change many times
 		// a second)
 		const uint32_t lumStep = std::max(1u, width / (width > kBakeWidth ? 1024 : 512)), shStep = width > kBakeWidth ? 1 : 4;
-		m_LumWidth = width / lumStep;
-		m_LumHeight = height / lumStep;
-		m_Luminance.assign(static_cast<size_t>(m_LumWidth) * m_LumHeight, 0.0f);
-		for (uint32_t y = 0; y < m_LumHeight; y++)
-			for (uint32_t x = 0; x < m_LumWidth; x++) {
+		light.Width = width / lumStep;
+		light.Height = height / lumStep;
+		light.Luminance.assign(static_cast<size_t>(light.Width) * light.Height, 0.0f);
+		for (uint32_t y = 0; y < light.Height; y++)
+			for (uint32_t x = 0; x < light.Width; x++) {
 				float sum = 0.0f;
 				for (uint32_t sy = 0; sy < lumStep; sy++)
 					for (uint32_t sx = 0; sx < lumStep; sx++) {
 						const uint16_t* p = &half[((static_cast<size_t>(y) * lumStep + sy) * width + static_cast<size_t>(x) * lumStep + sx) * 4];
 						sum += glm::dot(glm::vec3(glm::unpackHalf1x16(p[0]), glm::unpackHalf1x16(p[1]), glm::unpackHalf1x16(p[2])), glm::vec3(0.2126f, 0.7152f, 0.0722f));
 					}
-				m_Luminance[static_cast<size_t>(y) * m_LumWidth + x] = sum / static_cast<float>(lumStep * lumStep);
+				light.Luminance[static_cast<size_t>(y) * light.Width + x] = sum / static_cast<float>(lumStep * lumStep);
 			}
-		m_LuminanceDirty = true;
-		m_Irradiance = IrradianceSH::FromEquirect(width / shStep, height / shStep, [&](uint32_t x, uint32_t y) {
+		light.Irradiance = IrradianceSH::FromEquirect(width / shStep, height / shStep, [&](uint32_t x, uint32_t y) {
 			const uint16_t* p = &half[(static_cast<size_t>(y * shStep + shStep / 2) * width + x * shStep + shStep / 2) * 4];
 			return glm::vec3(glm::unpackHalf1x16(p[0]), glm::unpackHalf1x16(p[1]), glm::unpackHalf1x16(p[2]));
 		});
+		return light;
+	}
 
+	void EnvironmentTexture::Upload(const uint16_t* half, uint32_t width, uint32_t height, Light&& light) {
+		m_Light = std::move(light);
+		m_LightDirty = true;
 		RHI::TextureDesc desc(width, height, RHI::TextureFormat::RGBA16F);
 		desc.GenerateMipmaps = true;
-		m_Texture = CreateRef<VulkanTexture2D>(desc, half.data(), half.size() * sizeof(uint16_t));
+		m_Texture = CreateRef<VulkanTexture2D>(desc, half, static_cast<size_t>(width) * height * 4 * sizeof(uint16_t));
 		m_Mips = static_cast<float>(m_Texture->GetMipLevels());
 	}
 
 	void EnvironmentTexture::SyncPathTracer(VulkanPathTracer& tracer) {
-		if (!m_LuminanceDirty) return;
-		m_LuminanceDirty = false;
-		tracer.SetEnvironment(m_Luminance.empty() ? 0 : m_LumWidth, m_LumHeight, m_Luminance);
+		if (!m_LightDirty) return;
+		m_LightDirty = false;
+		if (!m_Light.Tables) m_Light.Tables = PathTrace::EnvironmentTables::Build(m_Light.Width, m_Light.Height, m_Light.Luminance);
+		tracer.SetEnvironment(std::move(*m_Light.Tables));
+		m_Light.Tables.reset();   // the luminance stays, for a path tracer that starts later
 	}
 
 }

@@ -1,5 +1,6 @@
 #include "stpch.h"
 #include "NodeGroupLibrary.h"
+#include "UI/Controls/ValueSlider.h"
 
 #include "Log/Log.h"
 #include "Utils/PlatformUtils.h"
@@ -181,7 +182,7 @@ namespace Lunex::UI {
 		if (m_AppendItems.empty()) ImGui::TextUnformatted("This file has no node groups.");
 		for (size_t i = 0; i < m_AppendItems.size(); i++) {
 			ImGui::PushID(static_cast<int>(i));
-			ImGui::Checkbox(m_AppendItems[i].Name.c_str(), &m_AppendItems[i].Selected);
+			UI::Checkbox(m_AppendItems[i].Name.c_str(), &m_AppendItems[i].Selected);
 			ImGui::PopID();
 		}
 		ImGui::Spacing();

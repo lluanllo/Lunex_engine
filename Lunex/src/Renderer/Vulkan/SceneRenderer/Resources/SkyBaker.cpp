@@ -9,7 +9,6 @@
 #include "Assets/Materials/MaterialGraphCompiler.h"
 
 #include <cstdio>
-#include <cstring>
 
 namespace Lunex::VulkanScene {
 
@@ -69,11 +68,7 @@ namespace Lunex::VulkanScene {
 		vkCmdEndRendering(cmd);
 		m_Target->Transition(cmd, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
 
-		ReadbackWhenReady(m_Target, 8, [done = std::move(done)](std::vector<uint8_t>&& bytes, uint32_t w, uint32_t h) {
-			std::vector<uint16_t> pixels(bytes.size() / sizeof(uint16_t));
-			std::memcpy(pixels.data(), bytes.data(), pixels.size() * sizeof(uint16_t));
-			done(std::move(pixels), w, h);
-		});
+		ReadbackWhenReady(m_Target, 8, std::move(done));
 		return true;
 	}
 

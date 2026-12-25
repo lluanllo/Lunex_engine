@@ -2,6 +2,7 @@
 #include "Panels/Properties/Inspectors.h"
 
 #include "UI/LunexUI.h"
+#include "UI/Controls/SurfaceField.h"
 #include "UI/Components/ComponentDrawer.h"
 #include "UI/Controls/PropertyFields.h"
 #include "UI/Graph/MaterialSurfaceUI.h"
@@ -135,6 +136,17 @@ namespace Lunex::Inspectors {
 				TextStyled("Values overridden by scripts on this entity", TextVariant::Warning);
 				ImGui::SameLine();
 				if (ImGui::SmallButton("Reset")) component.ResetOverrides();
+			}
+
+			// ---- What it sounds like when stepped on ----
+			if (current && !current->GetPath().empty()) {
+				BeginPropertyRow("Sounds Like", "What it is made of, for the Footsteps of who walks on it. Saved in the material: every object with it sounds the same");
+				std::string surface = current->GetSurface();
+				if (SurfaceField("##surface", surface, "Not set", ImGui::GetContentRegionAvail().x)) {
+					current->SetSurface(surface);
+					current->Save();
+				}
+				EndPropertyRow();
 			}
 
 			// ---- Surface (Principled BSDF and whatever feeds it) ----

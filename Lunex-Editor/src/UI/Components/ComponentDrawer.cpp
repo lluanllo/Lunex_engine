@@ -42,7 +42,7 @@ namespace Lunex::UI {
 		if (Has(name, "Script") || name == "Blueprint" || name == "Behavior Tree" || name == "Sequence" || name == "Gameplay Tags" || Has(name, "Interact")
 			|| Has(name, "Nav ") || name == "Perception" || name == "Network Object" || name == "Curve" || name == "Route") return ComponentCategory::Logic;
 		if (name == "Animator" || name == "Rig" || name == "Skin Weights" || name == "Shape Keys" || name == "Armature") return ComponentCategory::Animation;
-		if (Has(name, "Audio") || name == "Music") return ComponentCategory::Audio;
+		if (Has(name, "Audio") || name == "Music" || name == "Footsteps") return ComponentCategory::Audio;
 		if (Has(name, "UI")) return ComponentCategory::Interface;
 		if (name == "Transform") return ComponentCategory::Object;
 		return ComponentCategory::Rendering;
@@ -117,7 +117,10 @@ namespace Lunex::UI {
 		else if (name == "Ragdoll") { dl->AddCircle(at(8, 3.2f), 1.9f * u, col, 12, w); line(8, 5.2f, 8, 10); line(3.5f, 9, 8, 6.5f); line(8, 6.5f, 12.5f, 5); line(8, 10, 5, 14); line(8, 10, 12, 13); }
 		else if (name == "Joint") { dl->AddCircle(at(4, 12), 2.6f * u, col, 14, w); dl->AddCircle(at(12, 4), 2.6f * u, col, 14, w); line(6, 10, 10, 6); }
 		else if (name == "Network Object") { line(8, 3.5f, 3.5f, 12); line(8, 3.5f, 12.5f, 12); line(3.5f, 12, 12.5f, 12); dl->AddCircleFilled(at(8, 3.5f), 2.1f * u, col); dl->AddCircleFilled(at(3.5f, 12), 2.1f * u, col); dl->AddCircleFilled(at(12.5f, 12), 2.1f * u, col); }
+		else if (name == "Footsteps") { dl->AddRectFilled(at(3, 3), at(7, 9), col, 2.0f * u); dl->AddCircleFilled(at(5, 11.4f), 1.6f * u, col); dl->AddRectFilled(at(9.5f, 6), at(13.5f, 12), col, 2.0f * u); dl->AddCircleFilled(at(11.5f, 14.4f), 1.6f * u, col); }
 		else if (name == "Music") { dl->AddCircleFilled(at(4.5f, 12), 2.3f * u, col); dl->AddCircleFilled(at(11.5f, 10.5f), 2.3f * u, col); line(6.6f, 12, 6.6f, 3.5f); line(13.6f, 10.5f, 13.6f, 2); dl->AddQuadFilled(at(6, 3.5f), at(14.2f, 2), at(14.2f, 4.5f), at(6, 6), col); }
+		else if (name == "Audio Zone") { dl->AddCircle(at(8, 8), 6.4f * u, col, 24, w); dl->AddTriangleFilled(at(4.5f, 8), at(8.5f, 4.8f), at(8.5f, 11.2f), col); dl->PathArcTo(at(8, 8), 3.2f * u, -0.8f, 0.8f, 8); dl->PathStroke(col, 0, w); }
+		else if (name == "Audio Parameter") { line(2, 12.5f, 6, 11); line(6, 11, 10, 4.5f); line(10, 4.5f, 14, 3.5f); dl->AddCircleFilled(at(10, 4.5f), 2.0f * u, col); line(2, 14.5f, 14, 14.5f); }
 		else if (Has(name, "Audio")) {
 			dl->AddTriangleFilled(at(2, 8), at(8, 3), at(8, 13), col); dl->AddRectFilled(at(1.5f, 6), at(5, 10), col);
 			dl->PathArcTo(at(8, 8), 3.5f * u, -0.8f, 0.8f, 8); dl->PathStroke(col, 0, w);

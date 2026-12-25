@@ -1,5 +1,6 @@
 #include "stpch.h"
 #include "ViewportModeSelector.h"
+#include "UI/Controls/ValueSlider.h"
 
 #include "Editor/Pose/PoseSession.h"
 #include "Editor/Sculpt/SculptSession.h"
@@ -197,7 +198,7 @@ namespace Lunex {
 				if (arm.ActiveBone >= 0 && arm.ActiveBone < static_cast<int>(arm.Bones.size())) ImGui::TextColored(ImVec4(1.0f, 0.75f, 0.4f, 1.0f), "%s", arm.Bones[static_cast<size_t>(arm.ActiveBone)].Name.c_str());
 			}
 			ImGui::SameLine(0.0f, 12.0f);
-			ImGui::Checkbox("X-Axis Mirror", &ArmatureEditTool::MirrorX());
+			UI::Checkbox("X-Axis Mirror", &ArmatureEditTool::MirrorX());
 			Tip("Drag a joint (a bone's head or tail) to move it, the blue dot (or Ctrl+R) to roll the bone, Shift+N to recalculate rolls. With X-Axis Mirror, a .L / Left bone's partner .R / Right moves the same way, mirrored");
 			ImGui::EndGroup();
 			end.x = std::max(end.x, ImGui::GetItemRectMax().x);
@@ -276,7 +277,7 @@ namespace Lunex {
 		ImGui::DragFloat("##Radius", &brush.Radius, 0.05f, 0.05f, 10000.0f, "Radius %.2f");
 		Tip("Radius in terrain units ([ and ])");
 		next(120.0f);
-		ImGui::SliderFloat("##Strength", &brush.Strength, 0.0f, 1.0f, "Strength %.2f");
+		UI::SliderFloat("##Strength", &brush.Strength, 0.0f, 1.0f, "Strength %.2f");
 		Tip("Strength (Shift+[ and ])");
 		next(110.0f);
 		if (ImGui::BeginCombo("##Falloff", Brushes::FalloffName(brush.Falloff))) {
@@ -288,7 +289,7 @@ namespace Lunex {
 		}
 		Tip("How the effect fades towards the edge of the brush");
 		next(110.0f);
-		ImGui::SliderFloat("##Spacing", &brush.Spacing, 0.02f, 1.0f, "Spacing %.2f");
+		UI::SliderFloat("##Spacing", &brush.Spacing, 0.02f, 1.0f, "Spacing %.2f");
 		Tip("Distance between dabs, as a fraction of the radius");
 
 		switch (brush.Type) {
@@ -302,17 +303,17 @@ namespace Lunex {
 				ImGui::DragFloat("##Step", &brush.TerraceStep, 0.05f, 0.01f, 1000.0f, "Step %.2f");
 				Tip("Height of a step");
 				next(120.0f);
-				ImGui::SliderFloat("##Sharpness", &brush.TerraceSharpness, 0.0f, 1.0f, "Sharpness %.2f");
+				UI::SliderFloat("##Sharpness", &brush.TerraceSharpness, 0.0f, 1.0f, "Sharpness %.2f");
 				Tip("Flat steps with steep risers at 1");
 				break;
 			case BrushType::ThermalErosion:
 				next(120.0f);
-				ImGui::SliderFloat("##Talus", &brush.TalusAngle, 5.0f, 80.0f, "Talus %.0f deg");
+				UI::SliderFloat("##Talus", &brush.TalusAngle, 5.0f, 80.0f, "Talus %.0f deg");
 				Tip("Steepest slope that holds: steeper ones slide down");
 				break;
 			case BrushType::HydraulicErosion:
 				next(100.0f);
-				ImGui::SliderInt("##Drops", &brush.ErosionDrops, 1, 1000, "Drops %d");
+				UI::SliderInt("##Drops", &brush.ErosionDrops, 1, 1000, "Drops %d");
 				Tip("Rain drops per dab");
 				break;
 			default:
@@ -362,13 +363,13 @@ namespace Lunex {
 		}
 		Tip("Vertex group painted (Ctrl+click a bone in the viewport to pick its group)");
 		next(110.0f);
-		ImGui::SliderFloat("##Weight", &brush.Weight, 0.0f, 1.0f, "Weight %.3f");
+		UI::SliderFloat("##Weight", &brush.Weight, 0.0f, 1.0f, "Weight %.3f");
 		Tip("Weight the brush paints (Draw, Gradient). Sample tool: click to take it from the mesh");
 		next(100.0f);
 		ImGui::DragFloat("##WRadius", &brush.Radius, 0.5f, 2.0f, 1000.0f, "Radius %.0f px");
 		Tip("Radius in pixels ([ and ])");
 		next(120.0f);
-		ImGui::SliderFloat("##WStrength", &brush.Strength, 0.0f, 1.0f, "Strength %.2f");
+		UI::SliderFloat("##WStrength", &brush.Strength, 0.0f, 1.0f, "Strength %.2f");
 		Tip("Strength (Shift+[ and ])");
 		if (tool == WeightTool::Draw || tool == WeightTool::Gradient) {
 			static const char* kBlends[] = { "Mix", "Add", "Subtract", "Lighten", "Darken", "Multiply" };
@@ -386,27 +387,27 @@ namespace Lunex {
 		}
 		if (tool == WeightTool::Gradient) {
 			place(70.0f);
-			ImGui::Checkbox("Radial", &brush.RadialGradient);
+			UI::Checkbox("Radial", &brush.RadialGradient);
 			Tip("From the start point outwards (else along the line)");
 		}
 		place(125.0f);
-		ImGui::Checkbox("Auto Normalize", &wp.AutoNormalize);
+		UI::Checkbox("Auto Normalize", &wp.AutoNormalize);
 		Tip("Every vertex keeps its weights adding up to 1 (locked groups stay as they are)");
 		place(85.0f);
-		ImGui::Checkbox("X Mirror", &wp.MirrorX);
+		UI::Checkbox("X Mirror", &wp.MirrorX);
 		Tip("Paints the other side too: the mirrored vertex, in the group of the other side (Left/Right, .L/.R...)");
 		place(50.0f);
 		if (ImGui::Button("More")) ImGui::OpenPopup("WeightMore");
 		if (ImGui::BeginPopup("WeightMore")) {
-			ImGui::Checkbox("Front Faces Only", &brush.FrontFacesOnly);
-			ImGui::Checkbox("Projected Falloff", &brush.Projected);
+			UI::Checkbox("Front Faces Only", &brush.FrontFacesOnly);
+			UI::Checkbox("Projected Falloff", &brush.Projected);
 			Tip("Falloff by distance on the screen (else a sphere around the point under the mouse)");
-			ImGui::Checkbox("Accumulate", &brush.Accumulate);
+			UI::Checkbox("Accumulate", &brush.Accumulate);
 			Tip("Dabs of one stroke build up (else a stroke stops at what one dab gives)");
-			ImGui::Checkbox("Zero Weights Black", &wp.ShowZeroBlack);
+			UI::Checkbox("Zero Weights Black", &wp.ShowZeroBlack);
 			Tip("Vertices out of the group in black");
 			ImGui::SetNextItemWidth(140.0f);
-			ImGui::SliderFloat("Spacing", &brush.Spacing, 0.02f, 1.0f, "%.2f");
+			UI::SliderFloat("Spacing", &brush.Spacing, 0.02f, 1.0f, "%.2f");
 			ImGui::EndPopup();
 		}
 	}

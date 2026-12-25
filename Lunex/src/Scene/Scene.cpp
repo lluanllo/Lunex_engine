@@ -29,6 +29,7 @@
 #include "Scene/Systems/SequenceSystem.h"
 #include "Scene/Systems/NavigationSystem.h"
 #include "Scene/Systems/RouteSystem.h"
+#include "Scene/Systems/FootstepSystem.h"
 #include "Scene/Systems/NetworkSystem.h"
 #include "Scene/Systems/PluginSystem.h"
 #include "Scene/Systems/PerceptionSystem.h"
@@ -177,6 +178,11 @@ namespace Lunex {
 		auto ragdollSystem = std::make_unique<RagdollSystem>();
 		ragdollSystem->OnAttach(m_Context);
 		m_Systems.push_back(std::move(ragdollSystem));
+
+		// Footsteps (priority: 460) - after the animation and what moves entities, before the sounds
+		auto footsteps = std::make_unique<FootstepSystem>();
+		footsteps->OnAttach(m_Context);
+		m_Systems.push_back(std::move(footsteps));
 
 		auto audioSystem = std::make_unique<AudioSystem>();
 		audioSystem->OnAttach(m_Context);
@@ -790,6 +796,10 @@ namespace Lunex {
 	}
 
 	template<>
+	void Scene::OnComponentAdded<FootstepsComponent>(Entity entity, FootstepsComponent& component) {
+	}
+
+	template<>
 	void Scene::OnComponentAdded<RouteComponent>(Entity entity, RouteComponent& component) {
 	}
 
@@ -807,6 +817,10 @@ namespace Lunex {
 
 	template<>
 	void Scene::OnComponentAdded<AudioReverbZoneComponent>(Entity entity, AudioReverbZoneComponent& component) {
+	}
+
+	template<>
+	void Scene::OnComponentAdded<AudioParameterComponent>(Entity entity, AudioParameterComponent& component) {
 	}
 
 	template<>

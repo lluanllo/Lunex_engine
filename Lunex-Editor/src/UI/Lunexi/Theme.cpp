@@ -178,7 +178,7 @@ namespace Lunex::UI {
 		// Tabs: neutral, with the accent overline marking the selected one
 		c[ImGuiCol_Tab] = v(k.BgDark);
 		c[ImGuiCol_TabHovered] = v(k.BgHover);
-		c[ImGuiCol_TabSelected] = v(k.BgMedium);
+		c[ImGuiCol_TabSelected] = v(k.BgLight);
 		c[ImGuiCol_TabSelectedOverline] = v(k.Primary);
 		c[ImGuiCol_TabDimmed] = v(k.BgDark.Darker(0.01f));
 		c[ImGuiCol_TabDimmedSelected] = v(k.BgMedium.Darker(0.01f));

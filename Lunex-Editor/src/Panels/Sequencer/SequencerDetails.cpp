@@ -1,6 +1,7 @@
 #include "stpch.h"
 #include "SequencerPanel.h"
 
+#include "UI/Controls/ValueSlider.h"
 #include "Cinematics/SequenceProperties.h"
 #include "Panels/Animation/AnimEditorCommon.h"
 #include "Resources/Mesh/Model.h"
@@ -115,11 +116,11 @@ namespace Lunex {
 				changed |= Text("Clip", s.Asset, "Name or file");
 				changed |= Number("From", s.Offset, 0.01f, 0.0f, 100000.0f, "%.2f s", "Where the clip starts");
 				changed |= Number("Speed", s.Rate, 0.01f, -20.0f, 20.0f, "%.2f x");
-				changed |= ImGui::Checkbox("Loop", &s.Loop);
+				changed |= UI::Checkbox("Loop", &s.Loop);
 				Entity entity = EntityOf(track.Binding);
 				if (entity && entity.HasComponent<AnimatorComponent>() && entity.HasComponent<MeshComponent>() && entity.GetComponent<MeshComponent>().MeshModel &&
 					!AnimatorClips::ResolveName(*entity.GetComponent<MeshComponent>().MeshModel, entity.GetComponent<AnimatorComponent>(), s.Asset))
-					ImGui::TextColored(ImVec4(0.95f, 0.55f, 0.25f, 1.0f), "The entity has no such clip");
+					ImGui::TextColored(UI::Colors::Warning().ToImVec4(), "The entity has no such clip");
 				break;
 			}
 			case TrackType::Audio:
@@ -127,15 +128,15 @@ namespace Lunex {
 				changed |= Number("Volume", s.Volume, 0.01f, 0.0f, 4.0f, "%.2f");
 				changed |= Number("From", s.Offset, 0.01f, 0.0f, 100000.0f, "%.2f s", "Where the sound starts");
 				changed |= Number("Pitch", s.Rate, 0.01f, 0.05f, 8.0f, "%.2f x");
-				changed |= ImGui::Checkbox("Loop", &s.Loop);
+				changed |= UI::Checkbox("Loop", &s.Loop);
 				break;
 			case TrackType::Event:
 				changed |= Text("Name", s.Asset, "OpenDoor");
 				if (ImGui::IsItemHovered()) ImGui::SetTooltip("OnEvent of the scripts, Custom Event of the blueprints");
 				changed |= Text("Text", s.Text);
 				changed |= Number("Value", s.Value.x, 0.05f, 0.0f, 0.0f, "%.2f");
-				if (track.Binding) changed |= ImGui::Checkbox("To every entity", &s.Everyone);
-				changed |= ImGui::Checkbox("Also when skipped", &s.Always);
+				if (track.Binding) changed |= UI::Checkbox("To every entity", &s.Everyone);
+				changed |= UI::Checkbox("Also when skipped", &s.Always);
 				if (ImGui::IsItemHovered()) ImGui::SetTooltip("It happens too when the player skips the sequence before it");
 				break;
 			case TrackType::Subtitle:

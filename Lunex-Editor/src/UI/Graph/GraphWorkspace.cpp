@@ -137,7 +137,7 @@ namespace Lunex::UI {
 			for (const auto& key : info->Toggles) {
 				const auto found = node->Properties.find(key);
 				bool v = found != node->Properties.end() && found->second == "1";
-				if (ImGui::Checkbox(key.c_str(), &v)) { node->Properties[key] = v ? "1" : "0"; changed = true; }
+				if (UI::Checkbox(key.c_str(), &v)) { node->Properties[key] = v ? "1" : "0"; changed = true; }
 			}
 			for (const auto& num : info->Numbers) {
 				auto it = node->Properties.find(num.Key);
@@ -175,7 +175,7 @@ namespace Lunex::UI {
 				return ValueSlider("##i", pin.DisplayName().c_str(), &pin.DefaultValue.x, pin.Range.x, pin.Range.y, width, true);
 			case PinType::Bool: {
 				bool v = pin.DefaultValue.x != 0.0f;
-				if (!ImGui::Checkbox(pin.DisplayName().c_str(), &v)) return false;
+				if (!UI::Checkbox(pin.DisplayName().c_str(), &v)) return false;
 				pin.DefaultValue.x = v ? 1.0f : 0.0f;
 				return true;
 			}

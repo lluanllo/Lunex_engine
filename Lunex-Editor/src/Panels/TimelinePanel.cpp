@@ -1,5 +1,6 @@
 #include "stpch.h"
 #include "Assets/Animation/ActionAsset.h"
+#include "UI/Controls/ValueSlider.h"
 #include "Scene/Systems/AnimatorClips.h"
 #include "TimelinePanel.h"
 
@@ -161,7 +162,7 @@ namespace Lunex {
 		ImGui::SetNextItemWidth(70.0f);
 		ImGui::DragFloat("Speed", &animator.Speed, 0.01f, -5.0f, 5.0f, "%.2fx");
 		ImGui::SameLine();
-		ImGui::Checkbox("Loop", &animator.Loop);
+		UI::Checkbox("Loop", &animator.Loop);
 
 		// Keys while the timeline has the focus (Input Settings > Timeline)
 		Shortcuts::ActivateIfFocused(ShortcutScope::Timeline);

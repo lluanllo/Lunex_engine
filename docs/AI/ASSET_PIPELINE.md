@@ -52,7 +52,7 @@ Exported games rewrite absolute paths (see [Export](#export)).
 | Extension | What | Class | Create | Open | Referred to by |
 |---|---|---|---|---|---|
 | `.lunex` | scene (YAML) | `Lunex/src/Scene/SceneSerializer.h` | Create > Scene | double click | `StartScene`, scripts by path |
-| `.lumat` | material (YAML) | `MaterialAsset` in `Lunex/src/Assets/Materials/MaterialAsset.h` | Create > Material, model import | material graph panel | `MaterialComponent` (ID and path) |
+| `.lumat` | material (YAML) | `MaterialAsset` in `Lunex/src/Assets/Materials/MaterialAsset.h` | Create > Material, model import | material graph panel | `MaterialComponent` (ID and path). `Surface` says what it sounds like under a foot (`Footsteps::Surfaces`, or any name) |
 | `.lumesh` | mesh asset: import settings and source path, **no geometry** (YAML) | `MeshAsset` in `Lunex/src/Assets/Mesh/MeshAsset.h` | import a model | item menu > Reimport... | `MeshComponent` (ID and path) |
 | `.luprefab` | entity tree (YAML) | `Prefab` in `Lunex/src/Asset/Prefab.h` | from an entity, or "Create Prefab" on a `.lumesh` | drag into the viewport (no editor panel) | particles, network spawns, the blueprint node Spawn Prefab |
 | `.luanim` | keyframe clip by bone name | `AnimationAsset` | Animation Editor | Animation Editor | `AnimatorComponent::AnimationAssets` |
@@ -64,7 +64,7 @@ Exported games rewrite absolute paths (see [Export](#export)).
 | `.lubehavior` | behavior tree and blackboard | `BehaviorTree` in `Lunex/src/AI/BehaviorTree.h` | Create > Behavior Tree | tree editor | `BehaviorTreeComponent::Tree` |
 | `.lusequence` | cinematic | `Sequence` in `Lunex/src/Cinematics/Sequence.h` | Create > Sequence | sequencer | `SequenceComponent::Sequence` |
 | `.ludata` | data table: rows by name, typed columns (YAML, one value per line) | `DataTableAsset` in `Lunex/src/Assets/Data/DataTableAsset.h` | Create > Data Table | grid editor | scripts (`data.Open`) and blueprints, by path |
-| `.luaudio` | sound event: clips, bus, 3D (YAML) | `AudioAsset` in `Lunex/src/Audio/AudioAsset.h` | Create > Audio Asset | audio editor | `AudioSourceComponent::Source` (also takes a plain audio file) |
+| `.luaudio` | sound event: clips, bus, 3D (YAML) | `AudioAsset` in `Lunex/src/Audio/AudioAsset.h` | Create > Audio Asset | audio editor | `AudioSourceComponent::Source` (also takes a plain audio file), `FootstepsComponent::Sound` (switch group `Surface`) |
 | `.lumusic` | dynamic music | `MusicAsset` in `Lunex/src/Audio/AudioMusic.h` | Create > Music | music editor | `MusicComponent::Music` |
 | `.lunav` | baked navmesh (binary) | `Lunex/src/Navigation/NavMesh.h` | Bake in the navmesh inspector | none | `NavMeshVolumeComponent::Baked`; made at start when empty |
 | `.cpp` | script | `Lunex/src/Scripting/ScriptBuild.h` | Create > Script | the system's editor | `ScriptComponent` |

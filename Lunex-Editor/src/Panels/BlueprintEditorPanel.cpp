@@ -1,4 +1,6 @@
 #include "stpch.h"
+#include "UI/UICore.h"
+#include "UI/Controls/ValueSlider.h"
 #include "BlueprintEditorPanel.h"
 #include "UI/UILayout.h"
 #include "Panels/ContentBrowser/ContentBrowserPayload.h"
@@ -222,7 +224,7 @@ namespace Lunex {
 				Entity e = m_Scene ? m_Scene->GetEntityByUUID(UUID(i->GetOwner())) : Entity{};
 				return e ? e.GetName() : std::to_string(i->GetOwner());
 			};
-			ImGui::TextColored(ImVec4(0.45f, 0.85f, 0.45f, 1.0f), "Running");
+			ImGui::TextColored(UI::Colors::Success().ToImVec4(), "Running");
 			ImGui::SameLine();
 			ImGui::SetNextItemWidth(200.0f);
 			if (ImGui::BeginCombo("##live", nameOf(m_Live).c_str())) {
@@ -236,7 +238,7 @@ namespace Lunex {
 		}
 		const float right = ImGui::GetWindowContentRegionMax().x;
 		ImGui::SameLine(std::max(ImGui::GetItemRectMax().x - ImGui::GetWindowPos().x + 20.0f, right - 130.0f));
-		ImGui::Checkbox("Show values", &m_ShowValues);
+		UI::Checkbox("Show values", &m_ShowValues);
 		if (ImGui::IsItemHovered()) ImGui::SetTooltip("Values of every node above it while the game runs");
 		ImGui::EndChild();
 		ImGui::PopStyleColor();
@@ -283,7 +285,7 @@ namespace Lunex {
 				}
 			}
 			bool watch = node->Properties.count("__watch") && node->Properties["__watch"] == "1";
-			if (ImGui::Checkbox("Watch values", &watch)) { node->Properties["__watch"] = watch ? "1" : "0"; commit(); }
+			if (UI::Checkbox("Watch values", &watch)) { node->Properties["__watch"] = watch ? "1" : "0"; commit(); }
 			if (m_Live) {
 				for (const Pin& p : node->Outputs) {
 					if (p.Type == PinType::Flow) continue;
@@ -337,12 +339,12 @@ namespace Lunex {
 			ImGui::SetNextItemWidth(w - 92.0f);
 			if (UI::VariableField("##default", v.Type, v.Default)) m_Dirty = true;
 			ImGui::SameLine(0.0f, 4.0f);
-			if (ImGui::Checkbox("Exposed", &v.Exposed)) m_Dirty = true;
+			if (UI::Checkbox("Exposed", &v.Exposed)) m_Dirty = true;
 			if (ImGui::IsItemHovered()) ImGui::SetTooltip("Editable per entity in the Properties panel");
 			if (m_Live) {
 				auto it = m_Live->Variables.find(v.Name);
 				const PinType t = v.Type == "Vector" ? PinType::Vec3 : v.Type == "Color" ? PinType::Color : v.Type == "String" ? PinType::String : v.Type == "Entity" ? PinType::Entity : v.Type == "Bool" ? PinType::Bool : PinType::Float;
-				if (it != m_Live->Variables.end()) ImGui::TextColored(ImVec4(0.45f, 0.85f, 0.45f, 1.0f), "now %s", Blueprint::FormatValue(t, it->second, m_Scene.get()).c_str());
+				if (it != m_Live->Variables.end()) ImGui::TextColored(UI::Colors::Success().ToImVec4(), "now %s", Blueprint::FormatValue(t, it->second, m_Scene.get()).c_str());
 			}
 			ImGui::PopID();
 			ImGui::Spacing();

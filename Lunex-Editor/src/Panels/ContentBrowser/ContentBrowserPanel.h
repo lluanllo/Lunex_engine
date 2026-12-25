@@ -17,10 +17,12 @@
 #include "AssetClipboard.h"
 #include "AssetSelection.h"
 #include "AssetThumbnailProvider.h"
+#include "AudioWaveformLoader.h"
 #include "DirectoryListing.h"
 #include "DirectoryNavigator.h"
 #include "NameDialog.h"
 #include "UI/LunexUI.h"
+#include "Audio/AudioEngine.h"
 
 #include <filesystem>
 #include <functional>
@@ -105,11 +107,17 @@ namespace Lunex {
 		void DeleteItems(const std::vector<std::filesystem::path>& items);
 		void DrawDeleteDialog();
 		void MoveDroppedItems(const std::filesystem::path& target, const std::string& pathList);
+		// The play button of a sound: stops it when it is the one sounding, else plays it
+		void ToggleSound(const std::filesystem::path& path);
+		void StopSound();
 
 		DirectoryNavigator m_Navigator;
 		DirectoryListing m_Listing;
 		AssetSelection m_Selection;
 		AssetThumbnailProvider m_Thumbnails;
+		AudioWaveformLoader m_Waveforms;
+		AudioVoice m_Sounding = 0;
+		std::filesystem::path m_SoundingPath;
 		bool m_PauseThumbnails = false;
 		AssetClipboard m_Clipboard;
 		NameDialog m_NameDialog;

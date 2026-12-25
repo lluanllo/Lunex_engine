@@ -254,7 +254,7 @@ namespace Lunex::UI {
 		char b[160];
 		if (type == "Float") { if (!ImGui::DragFloat(id, v, 0.02f)) return false; snprintf(b, sizeof(b), "%g", v[0]); }
 		else if (type == "Int") { int i = static_cast<int>(v[0]); if (!ImGui::DragInt(id, &i)) return false; snprintf(b, sizeof(b), "%d", i); }
-		else if (type == "Bool") { bool on = text == "1"; if (!ImGui::Checkbox(id, &on)) return false; snprintf(b, sizeof(b), "%d", on ? 1 : 0); }
+		else if (type == "Bool") { bool on = text == "1"; if (!UI::Checkbox(id, &on)) return false; snprintf(b, sizeof(b), "%d", on ? 1 : 0); }
 		else if (type == "Vector") { if (!ImGui::DragFloat3(id, v, 0.02f)) return false; snprintf(b, sizeof(b), "%g %g %g", v[0], v[1], v[2]); }
 		else if (type == "Color") { if (!ImGui::ColorEdit4(id, v, ImGuiColorEditFlags_AlphaBar)) return false; snprintf(b, sizeof(b), "%g %g %g %g", v[0], v[1], v[2], v[3]); }
 		else {

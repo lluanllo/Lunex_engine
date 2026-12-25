@@ -5,6 +5,7 @@
 
 #include "stpch.h"
 #include "ContentBrowserPanel.h"
+#include "UI/Controls/ValueSlider.h"
 #include "Project/ProjectManager.h"
 #include "AssetFileOperations.h"
 #include "AssetFileTypes.h"
@@ -24,6 +25,7 @@
 
 #include <algorithm>
 #include <cctype>
+#include <cstdio>
 #include <iterator>
 #include <sstream>
 #include "UI/Input/Shortcuts.h"
@@ -58,6 +60,19 @@ namespace Lunex {
 			UI::ScopedStyle Spacing{ ImGuiStyleVar_ItemSpacing, ImVec2(8.0f, 6.0f) };
 			UI::ScopedStyle FramePadding{ ImGuiStyleVar_FramePadding, ImVec2(6.0f, 4.0f) };
 		};
+
+		bool IsSound(const std::filesystem::path& path) {
+			const std::string ext = AssetFileTypes::Extension(path);
+			return ext == ".luaudio" || AudioAsset::IsAudioFile(ext);
+		}
+
+		// m:ss.t
+		std::string FormatDuration(float seconds) {
+			const int tenths = static_cast<int>(seconds * 10.0f + 0.5f);
+			char text[32];
+			snprintf(text, sizeof(text), "%d:%02d.%d", tenths / 600, tenths / 10 % 60, tenths % 10);
+			return text;
+		}
 	}
 
 	ContentBrowserPanel::ContentBrowserPanel() {
@@ -68,12 +83,15 @@ namespace Lunex {
 		m_Navigator.Reset(directory);
 		m_Thumbnails.SetAssetRoot(directory);
 		m_Thumbnails.Clear();
+		StopSound();
+		m_Waveforms.Clear();
 		m_Selection.Clear();
 		m_Listing.Invalidate();
 	}
 
 	void ContentBrowserPanel::RefreshAllThumbnails() {
 		m_Thumbnails.Clear();
+		m_Waveforms.Clear();
 		m_Listing.Invalidate();
 		LNX_LOG_INFO("Refreshed all Content Browser thumbnails");
 	}
@@ -202,6 +220,14 @@ namespace Lunex {
 			callbacks.onMultiItemDropped = [this](const std::filesystem::path& target, const std::string& data) { MoveDroppedItems(target, data); };
 			callbacks.onEmptySpaceClicked = [this]() { m_Selection.Clear(); };
 			callbacks.onEmptySpaceRightClicked = [this]() { m_OpenCreateMenu = true; };
+			callbacks.onItemPlay = [this](const std::filesystem::path& path) { ToggleSound(path); };
+
+			// Space auditions the selected sound
+			if (m_IsHovered && !ImGui::GetIO().WantTextInput && !ImGui::IsPopupOpen(nullptr, ImGuiPopupFlags_AnyPopupId) &&
+				ImGui::IsKeyPressed(ImGuiKey_Space, false) && m_Selection.Count() == 1) {
+				const std::filesystem::path selected = m_Selection.Paths().front();
+				if (IsSound(selected) && !std::filesystem::is_directory(selected)) ToggleSound(selected);
+			}
 
 			m_HoveredFolder = m_FileGrid.Render(BuildFileGridItems(entries), m_Selection.Items(), callbacks).hoveredFolder;
 			if (entries.empty()) {
@@ -260,7 +286,7 @@ namespace Lunex {
 				DrawIcon(ImGui::GetWindowDrawList(), Icon::Grid, ImGui::GetCursorScreenPos(), 13.0f, Colors::TextMuted().ToImU32());
 				ImGui::SetCursorPos(ImVec2(ImGui::GetWindowWidth() - width - 12.0f, 3.0f));
 				ImGui::SetNextItemWidth(width);
-				ImGui::SliderFloat("##Size", &m_Preferences.ThumbnailSize, 64.0f, 192.0f, "");
+				UI::SliderFloat("##Size", &m_Preferences.ThumbnailSize, 64.0f, 192.0f, "");
 				if (ImGui::IsItemHovered()) ImGui::SetTooltip("Card size");
 			}
 		}
@@ -285,6 +311,7 @@ namespace Lunex {
 
 	std::vector<UI::FileGridItem> ContentBrowserPanel::BuildFileGridItems(const std::vector<DirectoryEntry>& entries) {
 		m_Thumbnails.BeginFrame(m_PauseThumbnails);
+		if (m_Sounding && !AudioEngine::IsPlaying(m_Sounding)) StopSound();   // it ended, or something else stopped it
 		std::vector<UI::FileGridItem> items;
 		items.reserve(entries.size());
 		for (const DirectoryEntry& entry : entries) {
@@ -299,6 +326,17 @@ namespace Lunex {
 			item.typeColor = type.Color;
 			item.detail = entry.IsDirectory ? std::to_string(entry.ChildCount) + (entry.ChildCount == 1 ? " item" : " items")
 				: DirectoryListing::FormatSize(entry.Size);
+			item.isSound = !entry.IsDirectory && IsSound(entry.Path);
+			if (item.isSound) {
+				if (const auto wave = m_PauseThumbnails ? nullptr : m_Waveforms.Get(entry.Path)) {
+					item.waveform = std::shared_ptr<const std::vector<glm::vec2>>(wave, &wave->Columns);
+					item.detail += "  " + FormatDuration(wave->Seconds);
+				}
+				if (m_Sounding && entry.Path == m_SoundingPath) {
+					const float length = AudioEngine::GetDuration(m_Sounding);   // 0 while it loads
+					item.playing = length > 0.0f ? std::clamp(AudioEngine::GetTime(m_Sounding) / length, 0.0f, 1.0f) : 0.0f;
+				}
+			}
 			// Found by the search somewhere below: say where
 			if (m_SearchBuffer[0] && entry.Path.parent_path() != m_Navigator.Current()) {
 				const std::string where = entry.Path.parent_path().lexically_relative(m_Navigator.Current()).generic_string();
@@ -309,6 +347,24 @@ namespace Lunex {
 			items.push_back(std::move(item));
 		}
 		return items;
+	}
+
+	void ContentBrowserPanel::ToggleSound(const std::filesystem::path& path) {
+		const bool same = m_Sounding && path == m_SoundingPath && AudioEngine::IsPlaying(m_Sounding);
+		StopSound();
+		if (same) return;
+		AudioPlayParams params;
+		params.Preview = true;
+		params.Loop = false;   // a looping one would go on after leaving its folder
+		// Absolute: a relative one would be looked up inside the assets of the project
+		m_Sounding = AudioEngine::Play(std::filesystem::absolute(path).string(), params);
+		if (m_Sounding) m_SoundingPath = path;
+	}
+
+	void ContentBrowserPanel::StopSound() {
+		if (m_Sounding) AudioEngine::Stop(m_Sounding, 0.02f);
+		m_Sounding = 0;
+		m_SoundingPath.clear();
 	}
 
 	// ============================================================================
@@ -388,6 +444,17 @@ namespace Lunex {
 		const std::vector<std::filesystem::path> models = single ? std::vector<std::filesystem::path>{ path } : m_Selection.Paths();
 		if (std::all_of(models.begin(), models.end(), MeshImporter::IsSupported)) {
 			if (MenuItem("Import as Mesh Asset...") && m_OnModelImport) m_OnModelImport(models);
+			Separator();
+		}
+		if (std::all_of(models.begin(), models.end(), [](const auto& f) { return AudioAsset::IsAudioFile(AssetFileTypes::Extension(f)); })) {
+			if (MenuItem(single ? "Create Audio Asset" : "Create Audio Asset with these sounds")) {
+				const auto created = AudioEditorPanel::CreateFromFiles(models);
+				m_Listing.Invalidate();
+				if (!created.empty()) {
+					m_Selection.Focus(created);
+					if (auto* editor = AudioEditorPanel::Get()) editor->Open(created);
+				}
+			}
 			Separator();
 		}
 		if (single && ext == ".lunex") {
@@ -485,10 +552,12 @@ namespace Lunex {
 	void ContentBrowserPanel::BeginRename(const std::filesystem::path& path) {
 		m_NameDialog.Open("Rename Item", "Enter new name:", "Rename", path.filename().string(),
 			[this, path](const std::string& name) {
+				StopSound();   // a streamed sound keeps its file open
 				const auto renamed = AssetFiles::Rename(path, name);
 				m_Listing.Invalidate();
 				if (renamed.empty()) return;
 				m_Thumbnails.Forget(path);
+				m_Waveforms.Forget(path);
 				m_Selection.Clear();
 			});
 	}
@@ -517,8 +586,11 @@ namespace Lunex {
 		const std::vector<std::filesystem::path> items = std::move(m_PendingDelete);
 		m_PendingDelete.clear();
 		if (cancel) return;
+		StopSound();   // a streamed sound keeps its file open
 		for (const auto& item : items) {
-			if (AssetFiles::Delete(item)) m_Thumbnails.Forget(item);
+			if (!AssetFiles::Delete(item)) continue;
+			m_Thumbnails.Forget(item);
+			m_Waveforms.Forget(item);
 		}
 		m_Selection.Clear();
 		m_Listing.Invalidate();

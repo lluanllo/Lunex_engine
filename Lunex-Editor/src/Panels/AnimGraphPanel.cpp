@@ -253,9 +253,9 @@ namespace Lunex {
 		if (m_Debug) {
 			const auto& run = m_Debug.GetComponent<AnimatorComponent>().GraphRun;
 			if (run.Instance && !run.Instance->Messages().empty())
-				ImGui::TextColored(ImVec4(0.95f, 0.55f, 0.25f, 1.0f), "%s: %d messages", m_Debug.GetName().c_str(), static_cast<int>(run.Instance->Messages().size()));
+				ImGui::TextColored(UI::Colors::Warning().ToImVec4(), "%s: %d messages", m_Debug.GetName().c_str(), static_cast<int>(run.Instance->Messages().size()));
 			else if (run.Instance)
-				ImGui::TextColored(ImVec4(0.45f, 0.85f, 0.45f, 1.0f), "Debugging %s", m_Debug.GetName().c_str());
+				ImGui::TextColored(UI::Colors::Success().ToImVec4(), "Debugging %s", m_Debug.GetName().c_str());
 			else ImGui::TextDisabled("%s (not running yet)", m_Debug.GetName().c_str());
 		}
 		else ImGui::TextDisabled("No Animator of the scene uses this graph");
@@ -308,7 +308,7 @@ namespace Lunex {
 					break;
 				case Anim::ParamType::Bool: case Anim::ParamType::Trigger: {
 					bool v = p.Default != 0.0f;
-					if (ImGui::Checkbox("Default", &v)) { p.Default = v ? 1.0f : 0.0f; changed = true; }
+					if (UI::Checkbox("Default", &v)) { p.Default = v ? 1.0f : 0.0f; changed = true; }
 					break;
 				}
 				default:
@@ -316,7 +316,7 @@ namespace Lunex {
 			}
 			if (liveMatches) {
 				glm::vec3& v = live->ValueAt(i);
-				ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(0.45f, 0.85f, 0.45f, 1.0f));
+				ImGui::PushStyleColor(ImGuiCol_Text, UI::Colors::Success().ToImVec4());
 				switch (p.Type) {
 					case Anim::ParamType::Vector:
 						ImGui::SetNextItemWidth(width);
@@ -324,7 +324,7 @@ namespace Lunex {
 						break;
 					case Anim::ParamType::Bool: {
 						bool b = v.x != 0.0f;
-						if (ImGui::Checkbox("Live", &b)) v.x = b ? 1.0f : 0.0f;
+						if (UI::Checkbox("Live", &b)) v.x = b ? 1.0f : 0.0f;
 						break;
 					}
 					case Anim::ParamType::Trigger:
@@ -385,7 +385,7 @@ namespace Lunex {
 		if (!run.Instance) { ImGui::TextDisabled("Not running (Play, or enable Preview in the Animator)"); return; }
 
 		for (const auto& m : run.Instance->Machines()) {
-			ImGui::TextColored(ImVec4(0.30f, 0.78f, 0.95f, 1.0f), "%s", m.Name.c_str());
+			ImGui::TextColored(UI::Colors::Info().ToImVec4(), "%s", m.Name.c_str());
 			ImGui::SameLine();
 			ImGui::Text("%s  %.2f s", m.State.c_str(), m.StateTime);
 			if (m.InTransition) { ImGui::SameLine(); ImGui::TextColored(ImVec4(0.98f, 0.72f, 0.28f, 1.0f), "(blending)"); }
@@ -406,7 +406,7 @@ namespace Lunex {
 			ImGui::SeparatorText("Messages");
 			for (const auto& m : run.Instance->Messages()) {
 				ImGui::PushID(&m);
-				ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(0.95f, 0.55f, 0.25f, 1.0f));
+				ImGui::PushStyleColor(ImGuiCol_Text, UI::Colors::Warning().ToImVec4());
 				ImGui::TextWrapped("! %s", m.Text.c_str());
 				ImGui::PopStyleColor();
 				ImGui::PopID();
@@ -525,7 +525,7 @@ namespace Lunex {
 		if (line.empty()) return false;
 		const NodeTypeInfo* info = Anim::AnimNodeRegistry().Get(t);
 		const float wrap = (info && info->Width > 0.0f ? info->Width : 160.0f) - 24.0f;
-		ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(0.75f, 0.78f, 0.82f, 1.0f));
+		ImGui::PushStyleColor(ImGuiCol_Text, UI::Colors::TextSecondary().ToImVec4());
 		if (line.find('\n') == std::string::npos) ImGui::TextUnformatted(UI::FitText(line, wrap).c_str());
 		else {
 			size_t start = 0;
@@ -613,7 +613,7 @@ namespace Lunex {
 			if (ImGui::InputText("##n", buf, sizeof(buf))) { notifies[i].Name = buf; changed = true; }
 			ImGui::SameLine();
 			ImGui::SetNextItemWidth(width * 0.5f - 30.0f);
-			changed |= ImGui::SliderFloat("##t", &notifies[i].Time, 0.0f, 1.0f, "%.2f");
+			changed |= UI::SliderFloat("##t", &notifies[i].Time, 0.0f, 1.0f, "%.2f");
 			ImGui::SameLine();
 			if (ImGui::SmallButton("x")) remove = static_cast<int>(i);
 			ImGui::PopID();
