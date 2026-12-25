@@ -5,6 +5,7 @@
 #include "Core/JobSystem/JobSystem.h"
 #include "Navigation/NavMesh.h"
 
+#include <algorithm>
 #include <atomic>
 #include <chrono>
 #include <cstdio>
@@ -21,6 +22,27 @@ namespace Suite_Background {
 		if (ok) { g_Pass++; return; }
 		g_Fail++;
 		printf("FAIL %s\n", what);
+	}
+
+	// Jobs nobody waits for: behind every IO job, and one at a time
+	void IdleJobs() {
+		auto& jobs = JobSystem::Get();
+		std::atomic<int> idle{ 0 }, together{ 0 }, most{ 0 }, before{ 0 };
+		auto files = jobs.CreateCounter(8);
+		for (int i = 0; i < 6; i++)
+			jobs.ScheduleIdle([&] {
+				most = std::max(most.load(), ++together);
+				std::this_thread::sleep_for(std::chrono::milliseconds(10));
+				together--;
+				idle++;
+			});
+		for (int i = 0; i < 8; i++) jobs.ScheduleIO([] { std::this_thread::sleep_for(std::chrono::milliseconds(2)); }, files);
+		jobs.Wait(files);
+		before = idle.load();
+		for (int i = 0; i < 400 && idle < 6; i++) std::this_thread::sleep_for(std::chrono::milliseconds(5));
+		Check(before < 3, "files do not wait for idle jobs");
+		Check(idle == 6, "idle jobs end up done");
+		Check(most == 1, "idle jobs run one at a time");
 	}
 
 	void LongJobs() {
@@ -153,6 +175,7 @@ namespace Suite_Background {
 		config.NumIOWorkers = 2;
 		JobSystem::Init(config);
 		LongJobs();
+		IdleJobs();
 		LetGo();
 		Tiles();
 		Closing();

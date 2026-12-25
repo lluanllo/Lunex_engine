@@ -123,6 +123,7 @@ namespace Lunex {
 		const bool mainView = view.ViewID == 0;
 		Statistics stats;
 		r.FrameCounter++;
+		if (mainView) r.Meshes.UploadLods();
 		ViewTargets& vt = r.Views[view.ViewID];
 		FrameResources& fr = vt.Frames[ctx.GetFrameIndex()];
 
@@ -156,7 +157,7 @@ namespace Lunex {
 		stats.Lights = static_cast<uint32_t>(data.Lights.size());
 		const glm::mat4 viewProj = view.Projection * view.View;
 		const ViewFrustum frustum = ViewFrustum::FromViewProjection(viewProj);
-		DrawGatherer draws(r, view, { !pathTrace, pathTrace || tracedLight || tracerWaits }, data, stats);
+		DrawGatherer draws(r, view, { !pathTrace, pathTrace || tracedLight || tracerWaits, res.Height }, data, stats);
 		draws.GatherMeshes(scene, frustum);
 		draws.GatherMeshParticles(scene, frustum);
 		if (tracerWaits) { tracer.RequestMaterials(data.Traced); stats.PathCompiling = tracer.GetCompiling(); }

@@ -25,12 +25,13 @@ namespace Lunex {
 		float EffectSamples = 1.0f;      // reflections, bounced light, motion blur and light shafts in screen space
 		float TracedResolution = 1.0f;   // of the path traced image (at most its full size)
 		float RasterResolution = 1.0f;   // of the rasterized image, when it is upscaled (DLSS, Lunex Upscaler)
+		float Detail = 1.0f;             // of the meshes far away: 1 swaps them when the difference is under a pixel, more is finer, 0 always draws them whole (raster, Vulkan)
 
 		bool operator==(const QualityConfig&) const = default;
 	};
 
 	#define LNX_QUALITY_FIELDS(X) \
-		X(ShadowResolution) X(ShadowDistance) X(VolumeSteps) X(LightProbes) X(EffectSamples) X(TracedResolution) X(RasterResolution)
+		X(ShadowResolution) X(ShadowDistance) X(VolumeSteps) X(LightProbes) X(EffectSamples) X(TracedResolution) X(RasterResolution) X(Detail)
 
 	namespace Quality {
 

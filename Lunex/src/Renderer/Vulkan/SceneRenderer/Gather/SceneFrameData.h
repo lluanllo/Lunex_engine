@@ -36,6 +36,7 @@ namespace Lunex::VulkanScene {
 		float Distance = 0.0f;                  // transparent sorting
 		glm::vec3 BoundsCenter{ 0.0f };         // world bounding sphere (local shadow culling)
 		float BoundsRadius = 0.0f;
+		int8_t Lod = -1;                        // level of detail the camera draws (-1 = the full mesh)
 	};
 
 	// Graph material of an asset for one draw (no pipeline and no Compiled = use the classic path)

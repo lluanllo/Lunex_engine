@@ -49,7 +49,7 @@ namespace Lunex::VulkanScene::Passes {
 				if (!pipeline) return;
 				if (pipeline != bound) { vkCmdBindPipeline(pc.Cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, pipeline); bound = pipeline; }
 				PushDraw(pc, { d.Model, (IsSelected(view, d.Entity) ? 1 : 0) | (xray ? 2 : 0), d.Entity, d.BoneOffset, d.Skinned ? 1 : 0 });
-				DrawGeometry(pc.Cmd, d);
+				DrawGeometry(pc.Cmd, d, 1, 0, d.Lod);   // (over the depth of the triangles that were drawn)
 			});
 		}
 
@@ -64,7 +64,7 @@ namespace Lunex::VulkanScene::Passes {
 				if (!bound) { vkCmdBindPipeline(pc.Cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, pipes.WeightPipe); bound = true; }
 				const int bone = (view.WeightBone & 0xFFFF) | (view.WeightZeroBlack ? 0x10000 : 0);
 				PushDraw(pc, { d.Model, view.WeightBone < 0 ? 0xFFFF : bone, d.Entity, d.BoneOffset, 1 });
-				DrawGeometry(pc.Cmd, d);
+				DrawGeometry(pc.Cmd, d, 1, 0, d.Lod);   // (over the depth of the triangles that were drawn)
 			});
 		}
 
@@ -97,7 +97,7 @@ namespace Lunex::VulkanScene::Passes {
 				bound = pipeline;
 			}
 			PushDraw(pc, { d.Model, 0, d.Entity, d.BoneOffset, d.Skinned ? 1 : 0 });
-			DrawGeometry(pc.Cmd, d);
+			DrawGeometry(pc.Cmd, d, 1, 0, d.Lod);   // (over the depth of the triangles that were drawn)
 		});
 		vkCmdEndRendering(pc.Cmd);
 		vt.Mask->Transition(pc.Cmd, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);

@@ -90,7 +90,7 @@ Decisions, and what they cost:
 
 - **The new scene touches nothing global until it is taken.** `World` and the shadows are one for the engine: `LoadedScene::ApplySettings` puts them in place after the old scene stopped. Its scripts are bound in `OnRuntimePrepare`, not when the `Scene` is made.
 - **The main thread works at most about 3 ms a frame on it, in whole steps**: an entity or a model that takes longer holds that frame. The log line `Scene '...' ready in` gives the longest step.
-- **Long jobs go through `JobSystem::ScheduleIO`**, never `Schedule`: a thread that waits for a counter runs jobs of the second kind, and the main thread would end up reading a file.
+- **Long jobs go through `JobSystem::ScheduleIO`** (or `ScheduleIdle` when nobody waits for the result: it runs behind the others and is dropped at shutdown), never `Schedule`: a thread that waits for a counter runs jobs of the second kind, and the main thread would end up reading a file.
 - **What a system did not get to do ahead, it does as always.** `OnPreload` only fills what the first update would fill, so a scene behaves the same with it and without it.
 - A navigation mesh that is not baked is made ahead from the scene as the file has it. The first time the running game asks for it, `Navigation::InputSignature` is compared: if a saved game or a `Start` moved, added or removed static geometry, volumes, modifiers or links, the mesh is made again, on the main thread as always. Vertices written in place (cloth, shape keys, terrain) are not in the signature.
 - **Bodies are not made ahead**: there is one physics world. Their shapes are, and bodies of one model at one scale share theirs (`Lunex/src/Physics/MeshShapes.h`).
