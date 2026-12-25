@@ -1073,6 +1073,7 @@ namespace Lunex {
             behavior = BehaviorAPI(Service<BehaviorService>("Lunex.Behavior"), m_Self);
             sequence = SequenceAPI(Service<SequenceService>("Lunex.Sequence"), m_Self);
             nav = NavigationAPI(Service<NavigationService>("Lunex.Navigation"), m_Self);
+            route = RouteAPI(Service<RouteService>("Lunex.Route"), m_Self);
             perception = PerceptionAPI(Service<PerceptionService>("Lunex.Perception"), m_Self);
             music = MusicAPI(Service<MusicService>("Lunex.Music"));
             audioInfo = AudioInfoAPI(Service<AudioService>("Lunex.Audio"), m_Self);
@@ -1139,6 +1140,7 @@ namespace Lunex {
         BehaviorAPI behavior;    // the behavior tree of the entity and its blackboard
         SequenceAPI sequence;    // cinematics
         NavigationAPI nav;       // paths on the navigation mesh, and the Nav Agent
+        RouteAPI route;          // walking along a curve
         PerceptionAPI perception;   // what the Perception component sees and hears
         MusicAPI music;          // the game's dynamic music
         AudioInfoAPI audioInfo;  // audio states, switches, entity parameters and voices

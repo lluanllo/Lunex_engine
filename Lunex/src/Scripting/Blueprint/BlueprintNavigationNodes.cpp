@@ -1,6 +1,7 @@
 #include "stpch.h"
 #include "BlueprintExec.h"
 
+#include "Scene/Components.h"
 #include "Scene/Systems/NavigationSystem.h"
 #include "Scene/Systems/PerceptionSystem.h"
 
@@ -79,6 +80,23 @@ namespace Lunex::Blueprint::Detail {
 				Navigation::NavMesh* mesh = Mesh(x);
 				x.SetB(n, "Found", mesh && mesh->ClosestPoint(x.V3(n, "Point"), x.F(n, "Range"), p));
 				x.SetV(n, "On Mesh", p);
+			});
+
+		// ---- Routes ----
+		DefineAction(r, "BP.PauseRoute", "Pause Route", "Navigation", 170.0f, { target }, {}, [](Exec& x, const Node& n) {
+			if (Entity e = x.E(n); e && e.HasComponent<RouteComponent>()) Route::Pause(e.GetComponent<RouteComponent>().Run);
+		});
+		DefineAction(r, "BP.ResumeRoute", "Resume Route", "Navigation", 170.0f, { target }, {}, [](Exec& x, const Node& n) {
+			if (Entity e = x.E(n); e && e.HasComponent<RouteComponent>()) Route::Resume(e.GetComponent<RouteComponent>().Run);
+		}).Description = "Ends a pause or an attention: it goes back to the closest point of its curve and goes on";
+		DefinePure(r, "BP.RouteState", "Get Route State", "Navigation", 190.0f, { target },
+			{ P("Walking", PinType::Bool), P("Attending", PinType::Bool), P("Finished", PinType::Bool) }, [](Exec& x, const Node& n) {
+				Entity e = x.E(n);
+				const bool has = e && e.HasComponent<RouteComponent>();
+				const Route::State run = has ? e.GetComponent<RouteComponent>().Run : Route::State{};
+				x.SetB(n, "Walking", has && Route::IsWalking(run));
+				x.SetB(n, "Attending", run.Now == Route::Status::Attending);
+				x.SetB(n, "Finished", run.Now == Route::Status::Finished);
 			});
 
 		// ---- Perception ----

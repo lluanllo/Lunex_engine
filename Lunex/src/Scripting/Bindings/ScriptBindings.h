@@ -72,6 +72,7 @@ namespace Lunex::ScriptBindings {
 	void BindBehaviorService();
 	void BindSequenceService();
 	void BindNavigationService();
+	void BindRouteService();
 	void BindMusicService();
 	void BindNetworkService();
 	void BindAnimatorService();
