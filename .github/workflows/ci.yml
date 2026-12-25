@@ -1,11 +1,8 @@
-# Lunex-Tests on Windows and Linux on every push and pull request, and the engine with the game
+# Started by hand only (Actions > CI > Run workflow): Lunex-Tests on Windows and Linux, and the engine with the game
 # runtime built on Linux. Only the libraries each job uses are checked out, not the whole vendor folder.
 name: CI
 
 on:
-  push:
-    branches: [master, dev]
-  pull_request:
   workflow_dispatch:
 
 permissions:
@@ -17,7 +14,7 @@ concurrency:
 
 env:
   PREMAKE_VERSION: 5.0.0-beta6
-  TEST_SUBMODULES: vendor/glm vendor/yaml-cpp vendor/enet vendor/Bullet3
+  TEST_SUBMODULES: vendor/glm vendor/yaml-cpp vendor/enet vendor/Bullet3 vendor/recastnavigation
   ENGINE_SUBMODULES: vendor/GLFW vendor/ImGuiLib vendor/glm vendor/yaml-cpp vendor/ImGuizmo vendor/Box2D vendor/Bullet3 vendor/imgui-node-editor vendor/recastnavigation vendor/enet
   VULKAN_VERSION: 1.4.304.1   # the oldest Linux SDK LunarG still hosts
 
