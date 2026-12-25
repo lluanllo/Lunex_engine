@@ -73,7 +73,14 @@ After `Upscale`, the view targets are at output size (`ViewTargets::SwapToOutput
 
 Textures are read with a bias of `log2(drawn width / view width)` (`F.Jitter.z`), for both upscalers: without it they would be as blurred as the small image. Use it in a new surface shader: `texture(t, uv, F.Jitter.z)`, or `LNX_TEXTURE(s, uv)` in the code of a material node.
 
-**Volumetric clouds** (`VolumetricCloudsComponent`, the first enabled one; `Volumes/CloudLayer`, `raster/lib/clouds.glsl`, `raster/volume/cloud_*.comp`). A layer between two heights that curves away with the planet, seen from below, inside and above, in raster and path traced views:
+**Day and night** (the World node `World.DaySky`, "Day Night Sky", into the Color of the Background; `Renderer/Sky/DaySky`, no graphics API, tested). Everything comes from the hour, the day of the year and the latitude (or, with Sun From = Sun Light, from where the directional light of the scene points):
+
+1. `World::SolveDaySky` (every frame, from `ApplyIfChanged`) works out the sun, the moon and the stars and puts them in `WorldDaySky` (`Renderer/Sky/SkyState.h`). The scene's graph is never touched by the hour: a copy gets the hidden inputs `Sun` and `Moon`.
+2. The light of the air (`material_graph/atmosphere.glsl`: Rayleigh, dust and ozone, light scattered more than once estimated) is baked like any other sky, without the sun disc nor the stars, and baked again when the sun has moved a little (0.1 to 0.3 degrees). It lights the scene and is in its reflections.
+3. `WorldDaySky::ApplyToSun` replaces the direction, color and strength of the scene's sun light (`LightGatherer`, `LightSystem`) without changing the entity. When the sun is down the same light is the moon.
+4. `Passes::Stars` (`raster/lib/stars.glsl`, mode 5 of `scene/volume.frag`) draws the sun, the moon with its phase, the stars and the Milky Way over the pixels of the sky, before the clouds.
+
+**Volumetric clouds** (the World node `World.Clouds`, "Volumetric Clouds", into the Clouds of the World Output; `World::EvaluateClouds`, `WorldClouds`; `Volumes/CloudLayer`, `raster/lib/clouds.glsl`, `raster/volume/cloud_*.comp`). A layer between two heights that curves away with the planet, seen from below, inside and above, in raster and path traced views:
 
 1. `cloud_noise.comp`: tiling shape (128^3), fraying (64^3) and weather (512^2) noise, written once; the weather again when `Seed` changes.
 2. `cloud_shadow.comp` (`Passes::CloudShadows`, before the sun shadow): optical depth toward the sun over 16 km around the camera, set 0 binding 22. `CloudShadow` in `lib/shading.glsl` applies it to that sun on surfaces, and `lib/air_light.glsl` to the fog.

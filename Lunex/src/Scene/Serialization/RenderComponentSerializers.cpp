@@ -238,18 +238,6 @@ namespace Lunex::ComponentSerializers::Entries {
 			});
 	}
 
-	ComponentSerializer VolumetricClouds() {
-		return ComponentSerializer::For<VolumetricCloudsComponent>("VolumetricCloudsComponent",
-			[](YAML::Emitter& out, VolumetricCloudsComponent& c) {
-				LNX_CLOUDS_FIELDS(LNX_YAML_WRITE_FIELD)
-			},
-			[](const YAML::Node& node, Entity entity) {
-				constexpr const char* kName = "VolumetricCloudsComponent";
-				auto& c = entity.AddOrReplaceComponent<VolumetricCloudsComponent>();
-				LNX_CLOUDS_FIELDS(LNX_YAML_READ_FIELD)
-			});
-	}
-
 	ComponentSerializer Material() {
 		return ComponentSerializer::For<MaterialComponent>("MaterialComponent",
 			[](YAML::Emitter& out, MaterialComponent& c) {

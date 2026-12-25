@@ -52,7 +52,7 @@ operator bool() const;                         // only "not null": see traps
 | Removal has no hook | There is `OnComponentAdded`, no "removed" counterpart. |
 | An ID is given once | `GetEntityByUUID` reads a map kept by the registry's signals of `IDComponent` (added, destroyed). Do not write `IDComponent::ID` of a living entity: the map would not know. |
 | `TransformComponent` is local | Children inherit position, rotation and scale. For the world: `GetWorldTransform`, `GetWorldPose` (position, angles, scale), `GetCameraTransform` (no scale, for a view matrix); to write it: `SetWorldTransform`, `SetWorldPose`, `SetWorldPosition`. `SetParent` and `RemoveParent` keep the place in the world. |
-| Global state | World (sky, fog) is `World::Get()`, shadows are `ShadowSystem::Get()`, time scale is static. They are not per `Scene`. |
+| Global state | World (sky, hour of the day, clouds, fog) is `World::Get()`, shadows are `ShadowSystem::Get()`, time scale is static. They are not per `Scene`. |
 | `Scene::Copy` is entities and components | It keeps UUIDs and viewport size, not the pause flag or any system state. A new component is copied only if it is in `AllComponents`. |
 
 ## Modes and frame
@@ -118,7 +118,7 @@ Registered in `Lunex/src/Scene/Scene.cpp` (`Scene::InitializeSystems`), then sor
 | 200 | `PhysicsSystem2D` | Physics modes | Box2D |
 | 200 | `PhysicsSystem3D` | Physics modes | Bullet |
 | 300 | `AnimationSystem` | all | Animators, skinning |
-| 300 | `VolumeSystem` | Play, Simulate | Volume noise and cloud wind drift |
+| 300 | `VolumeSystem` | Play, Simulate | Volume noise drift |
 | 300 | `ParticleSystem` | all but Paused | Particles |
 | 300 | `ClothSystem` | Edit, Play, Simulate | Cloth |
 | 350 | `RagdollSystem` | Physics modes | Ragdolls |
@@ -138,7 +138,7 @@ Headers are in `Lunex/src/Scene/Components/`; `Lunex/src/Scene/Components.h` inc
 | `CoreComponents.h` | `IDComponent`, `TagComponent` (name), `TransformComponent` (local; rotation in radians), `RelationshipComponent`, `GroupComponent` (folder), `HiddenComponent` (not drawn; physics and scripts go on) |
 | `RenderComponents.h` | `CameraComponent`, `LightComponent`, `EnvironmentComponent` (image lighting), `SpriteRendererComponent` (quad), `CircleRendererComponent`, `TextComponent` (world text) |
 | `MeshComponents.h` | `MeshComponent` (model), `MaterialComponent`, `TextureComponent` (**deprecated**, kept for old scenes) |
-| `GeometryComponents.h`, `TerrainComponents.h`, `VolumeComponents.h` | `GeometryNodesComponent`, `TerrainComponent`, `VolumeComponent`, `VolumetricCloudsComponent` (sky cloud layer; Vulkan only, first enabled one) |
+| `GeometryComponents.h`, `TerrainComponents.h`, `VolumeComponents.h` | `GeometryNodesComponent`, `TerrainComponent`, `VolumeComponent` |
 | `PhysicsComponents.h` | `Rigidbody2DComponent`, `BoxCollider2DComponent`, `CircleCollider2DComponent`, `Rigidbody3DComponent`, `BoxCollider3DComponent`, `SphereCollider3DComponent`, `CapsuleCollider3DComponent`, `CylinderCollider3DComponent`, `ConeCollider3DComponent`, `MeshCollider3DComponent`, `CharacterController3DComponent`, `JointComponent`, `ClothComponent`, `RagdollComponent` |
 | `ScriptComponents.h` | `ScriptComponent` (C++ scripts, several per entity), `BlueprintComponent`, `NativeScriptComponent` (**runtime only**: engine C++ `ScriptableEntity`, not saved) |
 | `AnimationComponents.h` | `AnimatorComponent`, `RigComponent`, `ArmatureComponent` (engine-made skeleton), `SkinWeightsComponent`, `ShapeKeysComponent` |

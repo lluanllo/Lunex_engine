@@ -52,7 +52,7 @@ Run the editor from `Lunex-Editor/` (see [Build and test](BUILD_AND_TEST.md)). A
 | Sequencer | the asset, or View > Sequencer (cinematics) | cinematics |
 | Animation Editor | a `.luanim`, or View > Animation Editor | keys, curves, NLA strips |
 | UI Editor | View > UI Editor | interface layout, variables, translations |
-| World Nodes | Settings > World | sky and environment graph |
+| World Nodes | Settings > World | sky, clouds, fog and environment graph. Settings > World edits the usual without the nodes: the hour of the day, the sun, the moon, the stars, the clouds (with presets), the fog. + Create > Environment turns the sky, the clouds and the fog on and off. A new scene starts with a Day Night Sky, clouds and a sun |
 | History | Edit > History | undo list; click an entry to jump |
 | Build Profiles | Build menu | export |
 | Plugins | Plugins > Plugin Manager... | plugins |

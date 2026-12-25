@@ -354,6 +354,15 @@ namespace Lunex {
 		float Distance;                // how far it reaches in front of the sky
 	};
 
+	// The clouds of the World (its Volumetric Clouds; meters, and meters per second)
+	struct CloudValues {
+		int32_t Enabled = 0;
+		float Coverage = 0.45f, Type = 0.6f, Density = 1.0f, Cirrus = 0.3f;     // Type: 0 stratus, 1 cumulus
+		float Altitude = 1500.0f, Thickness = 2500.0f;
+		float Wind[2] = { 12.0f, 4.0f };                                        // X and Z
+		float Shadow = 0.8f;
+	};
+
 	// "Lunex.World": the sky and the fog while the game runs (the scene's World is back when it stops)
 	struct WorldService {
 		uint32_t Size;
@@ -365,6 +374,13 @@ namespace Lunex {
 		void  (*SetSkyRotation)(float degrees);
 		void  (*GetSkyColor)(float* rgb);
 		void  (*SetSkyColor)(const float* rgb);                                 // the sky without an HDRI
+		float (*GetTimeOfDay)();                                                // hour of a Day Night Sky, 0 to 24
+		void  (*SetTimeOfDay)(float hour);
+		float (*GetDayLength)();                                                // minutes a day lasts, 0: it stands still
+		void  (*SetDayLength)(float minutes);
+		void  (*GetSunDirection)(float* xyz);                                   // toward the sun
+		void  (*GetClouds)(CloudValues* out);
+		void  (*SetClouds)(const CloudValues* clouds);
 	};
 
 	// "Lunex.Settings": any option of the project settings by its path ("Section.Field",
@@ -1133,6 +1149,17 @@ namespace Lunex {
 		void SetSkyRotation(float degrees)  { if (m_T) m_T->SetSkyRotation(degrees); }
 		Vec3 GetSkyColor() const            { float c[3] = { 0, 0, 0 }; if (m_T) m_T->GetSkyColor(c); return Vec3(c[0], c[1], c[2]); }
 		void SetSkyColor(const Vec3& c)     { const float v[3] = { c.x, c.y, c.z }; if (m_T) m_T->SetSkyColor(v); }
+
+		// The Day Night Sky: the hour (0 to 24, the sun is highest at 12) and how many minutes a day
+		// lasts (0: the hour stands still). GetSunDirection: toward the sun, y below 0 at night
+		float GetTimeOfDay() const          { return m_T ? m_T->GetTimeOfDay() : 12.0f; }
+		void SetTimeOfDay(float hour)       { if (m_T) m_T->SetTimeOfDay(hour); }
+		float GetDayLength() const          { return m_T ? m_T->GetDayLength() : 0.0f; }
+		void SetDayLength(float minutes)    { if (m_T) m_T->SetDayLength(minutes); }
+		Vec3 GetSunDirection() const        { float d[3] = { 0, 1, 0 }; if (m_T) m_T->GetSunDirection(d); return Vec3(d[0], d[1], d[2]); }
+		bool IsNight() const                { return GetSunDirection().y < 0.0f; }
+		CloudValues GetClouds() const       { CloudValues c; if (m_T) m_T->GetClouds(&c); return c; }
+		void SetClouds(const CloudValues& c) { if (m_T) m_T->SetClouds(&c); }
 
 	private:
 		const WorldService* m_T;

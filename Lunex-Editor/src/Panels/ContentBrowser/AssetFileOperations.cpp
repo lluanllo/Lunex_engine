@@ -15,6 +15,7 @@
 #include "Project/ProjectManager.h"
 #include "Core/UUID.h"
 #include "Editor/Scene/SceneSession.h"
+#include "Scene/World/World.h"
 #include "Scene/SceneSerializer.h"
 
 #include <algorithm>
@@ -82,7 +83,15 @@ namespace Lunex::AssetFiles {
 
 	fs::path CreateScene(const fs::path& folder) {
 		const fs::path path = UniquePath(folder, "NewScene", ".lunex");
-		if (!SceneSerializer(SceneSession::MakeStarter()).Serialize(path.string())) return {};
+		// A scene file holds the World: the one of the open scene comes back after writing the starter's
+		World& world = World::Get();
+		const std::string open = world.GetGraph()->ToText();
+		const bool shown = world.IsEnabled();
+		world.SetStarterSky();
+		const bool written = SceneSerializer(SceneSession::MakeStarter()).Serialize(path.string());
+		world.GetGraph()->FromText(open);
+		world.SetEnabled(shown);
+		if (!written) return {};
 		LNX_LOG_INFO("Created new scene: {0}", path.string());
 		return path;
 	}

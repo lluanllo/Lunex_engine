@@ -1,5 +1,6 @@
 #include "stpch.h"
 #include "LightSystem.h"
+#include "Renderer/Sky/SkyState.h"
 #include "Scene/Scene.h"
 #include "Scene/Entity.h"
 #include "Scene/Components.h"
@@ -91,6 +92,9 @@ namespace Lunex {
 			
 			entry.IsActive = true;
 			entry.IsVisible = true;
+			
+			if (!foundSunLight && entry.Properties.Type == LightType::Directional && entry.Properties.SunSky.IsSunLight)
+				WorldDaySky::ApplyToSun(entry.WorldDirection, entry.Properties.Color, entry.Properties.Intensity);
 			
 			m_Lights.push_back(entry);
 			

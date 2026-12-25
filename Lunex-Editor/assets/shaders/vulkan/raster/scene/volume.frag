@@ -7,6 +7,7 @@
 // PP.Flags.x mode: 0 march, 1 blur along PP.B.zw (texels of the volume image), 2 apply (upsample),
 //   3 apply the fog alone (no local volumes: straight from the grid)
 //   4 the cloud layer over the sky (volume/cloud_resolve.comp; tFog holds it: light, then distance in km)
+//   5 the sun, the moon and the stars (lib/stars.glsl, which says what the constants are then)
 // PP.A: -, frame, -, 1 = depth holds GL z. PP.B.xy: texel of the volume image. PP.C: the fog grid (columns, rows,
 // slices, pixels per column). Set 1: tA = volume image (blur, apply), tDepth = scene depth
 
@@ -19,13 +20,14 @@ layout(set = 1, binding = 0) uniform sampler2D tFogReach;
 layout(set = 1, binding = 1) uniform sampler2D tA;
 layout(set = 1, binding = 2) uniform sampler2D tDepth;
 layout(set = 1, binding = 3) uniform sampler3D tFog;
-layout(push_constant) uniform Params { vec4 A; vec4 B; vec4 C; ivec4 Flags; mat4 Unused; } PP;
+layout(push_constant) uniform Params { vec4 A; vec4 B; vec4 C; ivec4 Flags; mat4 M; } PP;
 
 #define FOG_GRID ivec4(PP.C)
 #define FOG_GL_DEPTH (PP.A.w > 0.5)
 #define FOG_READ
 #include "../lib/fog_grid.glsl"
 #include "../lib/air_light.glsl"
+#include "../lib/stars.glsl"
 
 // Distance along the view axis (bilateral weights)
 float ViewDepth(vec2 uv) { return -(F.View * vec4(WorldAt(uv, textureLod(tDepth, uv, 0.0).r), 1.0)).z; }
@@ -162,5 +164,6 @@ void main() {
 	else if (PP.Flags.x == 1) oColor = Blur(uv);
 	else if (PP.Flags.x == 2) oColor = Apply(uv);
 	else if (PP.Flags.x == 3) oColor = ApplyFog(uv);
-	else oColor = ApplyClouds(uv);
+	else if (PP.Flags.x == 4) oColor = ApplyClouds(uv);
+	else oColor = textureLod(tDepth, uv, 0.0).r < 1.0 ? vec4(0.0) : SkyBodies(uv);
 }

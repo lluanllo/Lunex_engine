@@ -6,4 +6,5 @@
 #include "image.glsl"
 #include "noise.glsl"
 #include "textures.glsl"
+#include "atmosphere.glsl"
 #include "math.glsl"

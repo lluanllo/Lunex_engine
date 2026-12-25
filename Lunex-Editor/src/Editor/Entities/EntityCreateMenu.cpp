@@ -7,6 +7,7 @@
 
 #include "Scene/Scene.h"
 #include "Scene/Components.h"
+#include "Scene/World/World.h"
 #include "Editor/Sculpt/TerrainActions.h"
 #include "Terrain/TerrainPresets.h"
 
@@ -30,6 +31,12 @@ namespace Lunex {
 			Entity e = Named(scene, ops, name);
 			e.AddComponent<LightComponent>().SetType(type);
 			return e;
+		}
+
+		bool HasDirectionalLight(Scene& scene) {
+			for (auto e : scene.GetAllEntitiesWith<LightComponent>())
+				if (Entity{ e, &scene }.GetComponent<LightComponent>().GetType() == LightType::Directional) return true;
+			return false;
 		}
 
 		template<typename T>
@@ -71,6 +78,24 @@ namespace Lunex {
 			if (ImGui::MenuItem("Directional")) created = LightEntity(scene, ops, "Directional Light", LightType::Directional);
 			if (ImGui::MenuItem("Point")) created = LightEntity(scene, ops, "Point Light", LightType::Point);
 			if (ImGui::MenuItem("Spot")) created = LightEntity(scene, ops, "Spot Light", LightType::Spot);
+			ImGui::EndMenu();
+		}
+		if (ImGui::BeginMenu("Environment")) {
+			World& world = World::Get();
+			if (ImGui::MenuItem("Day and Night Sky", nullptr, world.FindDaySky() != nullptr)) {
+				const bool add = !world.FindDaySky();
+				world.SetDaySkyEnabled(add);
+				// It needs a light to be the sun
+				if (add && !HasDirectionalLight(scene)) {
+					created = LightEntity(scene, ops, "Sun", LightType::Directional);
+					created.GetComponent<LightComponent>().SetIsSunLight(true);
+					created.GetComponent<LightComponent>().SetLinkToSkyboxRotation(false);
+				}
+			}
+			if (ImGui::MenuItem("Volumetric Clouds", nullptr, world.FindClouds() != nullptr)) world.SetCloudsEnabled(!world.FindClouds());
+			if (ImGui::MenuItem("Fog", nullptr, world.FindVolume() != nullptr)) world.SetVolumeEnabled(!world.FindVolume());
+			ImGui::Separator();
+			ImGui::TextDisabled("Edited in Settings > World");
 			ImGui::EndMenu();
 		}
 		if (ImGui::MenuItem("Camera")) created = With<CameraComponent>(scene, ops, "Camera");

@@ -7,6 +7,7 @@
 #include "Scene/Scene.h"
 #include "Scene/SceneSerializer.h"
 #include "Scene/SceneLoader.h"
+#include "Scene/World/World.h"
 #include "Asset/PrefabLinks.h"
 #include "Scene/SaveGame.h"
 #include "Scene/Components.h"
@@ -40,10 +41,12 @@ namespace Lunex {
 		eye.Rotation = glm::radians(glm::vec3(-10.0f, 0.0f, 0.0f));
 
 		Entity sun = scene->CreateEntity("Sun");
-		sun.AddComponent<LightComponent>(LightType::Directional);
+		auto& light = sun.AddComponent<LightComponent>(LightType::Directional);
+		light.SetIsSunLight(true);
+		light.SetLinkToSkyboxRotation(false);   // an HDRI put later is not turned by it
 		auto& sky = sun.GetComponent<TransformComponent>();
 		sky.Translation = { 0.0f, 5.0f, 0.0f };   // only where its icon is drawn
-		sky.Rotation = glm::radians(glm::vec3(-50.0f, 35.0f, 0.0f));
+		sky.Rotation = glm::radians(glm::vec3(-50.0f, 35.0f, 0.0f));   // until the hour of the World's sky turns it
 		return scene;
 	}
 
@@ -51,6 +54,7 @@ namespace Lunex {
 		if (BeforeUse) BeforeUse();
 		if (!IsEditing()) Stop();
 		m_Edited = MakeStarter();
+		World::Get().SetStarterSky();
 		m_Edited->OnViewportResize(m_ViewportWidth, m_ViewportHeight);
 		m_Path.clear();
 		SetActive(m_Edited);

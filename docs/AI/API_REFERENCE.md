@@ -113,7 +113,7 @@ Members of `Script`. In the signatures, a trailing `entity` argument defaults to
 | `audio`, `audioInfo`, `music` | Sound |
 | `behavior`, `nav`, `perception`, `sequence` | AI, navigation, cinematics |
 | `net` | Multiplayer and prefab spawning |
-| `world`, `settings` | Sky, fog, any project setting |
+| `world`, `settings` | Sky, hour of the day, clouds, fog, any project setting |
 | `profiler` | What the frames cost |
 
 ### Movement and physics
@@ -242,7 +242,7 @@ bool Despawn(void* entity);  bool LoadScene(const std::string& scene);
 
 ### World and settings
 
-- `world` (restored when the game stops): `GetFog`, `SetFog(WorldAPI::Fog)`, `SetFogEnabled`, `SetFogDensity`, `SetFogColor`, `Get/SetSkyStrength`, `Get/SetSkyRotation`, `Get/SetSkyColor`.
+- `world` (restored when the game stops): `GetFog`, `SetFog(WorldAPI::Fog)`, `SetFogEnabled`, `SetFogDensity`, `SetFogColor`, `Get/SetSkyStrength`, `Get/SetSkyRotation`, `Get/SetSkyColor`; with a Day Night Sky `Get/SetTimeOfDay` (hour, 0 to 24), `Get/SetDayLength` (minutes, 0 stops the time), `GetSunDirection` (toward the sun), `IsNight`; `Get/SetClouds(CloudValues)`. Blueprints: Set Time of Day, Set Day Length, Get Time of Day, Set Clouds. The hour starts at the node's Time in every scene.
 - `settings` (restored when the scene ends, see below), any option by path such as "Physics.Gravity", "PostProcessPreferences.Exposure" or "Quality.Level" ("Low", "Medium", "High", "Ultra"): `Has`, `GetFloat`, `GetInt`, `GetBool`, `GetVec3`, `GetText`, `SetFloat`, `SetInt`, `SetBool`, `SetVec3`, `SetText`; `SetRenderEngine`, `GetRenderEngine`, `UsePathTracer`, `UseRasterizer`, `IsPathTracing`; `SetFrameGeneration`, `IsFrameGenerationAvailable`, `IsFrameGenerationOn`, `GetPresentedFps`; `GetBuildConfiguration`, `GetBuildProfile`, `GetPlatform`, `IsShipping`, `IsEditor`. Read only: `Render.PathTracerAvailable` and `Render.DlssAvailable` (this machine and this API can use them).
 - `data`: the tables of the game (`.ludata`). `DataTable t = data.Open("Data/Weapons.ludata")`, `t["Pistol"].GetFloat("Damage", fallback)`, `GetInt`, `GetBool`, `GetVec3` (vectors and colors), `GetText` (any cell), `Has`, `Exists`; `t.Rows()`, `RowCount`, `Row(i)`, `Columns`, `Version` (another number after every change). Read values where they are used: an edit in the editor, saved or not, is seen by the game that plays there. A row or column that is not there gives the fallback and is said once in the console. Blueprints: Table Value, Table Row.
 - `profiler` (what the Stats panel shows): `GetSections()` (`Name`, `CpuMs`, `GpuMs` -1 when not measured, `Depth`), `GetFrame()` (`AverageMs`, `MaxMs`, `OnePercentLowFps`, `DrawCalls`, `Meshes`, `CulledMeshes`, `Triangles`, memory), `Write(path)` (a `.csv`; a relative path is in the save folder).

@@ -9,11 +9,13 @@
  * it. An HDRI file straight into the Background goes to the sky renderer as a file (it turns and
  * scales it); anything else is compiled and handed to WorldSky, which the renderer bakes into its
  * environment, with its average light as the plain background color where nothing bakes (OpenGL).
- * The medium of its Volume goes to WorldVolume. Saved with the scene; scenes saved before the
+ * The medium of its Volume goes to WorldVolume, its Clouds to WorldClouds, and the sun, the moon and the stars
+ * of a Day Night Sky to WorldDaySky (WorldDay.cpp). Saved with the scene; scenes saved before the
  * graph existed get one built from their old sky settings.
  */
 
 #include "Graph/NodeGraph.h"
+#include "Renderer/Sky/SkyState.h"
 #include "Renderer/VolumeMedium.h"
 
 #include <glm/glm.hpp>
@@ -58,6 +60,31 @@ namespace Lunex {
 		void ApplyIfChanged();
 		void Apply();
 
+		// ---- Day and night (WorldDay.cpp) ----
+		// The Day Night Sky feeding the Color of the Background, or null
+		Graph::Node* FindDaySky();
+		const Graph::Node* FindDaySky() const { return const_cast<World*>(this)->FindDaySky(); }
+		// Puts one there, or a plain color back
+		void SetDaySkyEnabled(bool enabled);
+		std::optional<DaySkySettings> EvaluateDaySky() const;
+		// The hour shown now: Time of the node, plus what passed while the game runs
+		float GetTimeOfDay() const;
+		// A running game moves the time without touching the graph (ResetTime takes it back)
+		void SetTimeOfDay(float hour);
+		float GetDayLength() const;             // minutes a day lasts, 0: it stands still
+		void SetDayLength(float minutes);
+		void ResetTime();
+		// Time of a scene that runs: the hour and the wind of the clouds go on
+		void Advance(float seconds);
+
+		// The Volumetric Clouds feeding the Clouds of the output, or null
+		Graph::Node* FindClouds();
+		void SetCloudsEnabled(bool enabled);
+		std::optional<CloudParams> EvaluateClouds() const;
+
+		// The sky of a new scene: day and night, with clouds
+		void SetStarterSky();
+
 		// The node of the graph that feeds the Surface of the output (normally a Background)
 		Graph::Node* FindBackground();
 		// The World Volume feeding the Volume of the output, or null
@@ -84,10 +111,20 @@ namespace Lunex {
 		Graph::Node* EnsureBackground();
 		// The graph compiled for the renderer to bake (WorldSky)
 		void PublishSky();
+		// The graph with the inputs of its Day Night Sky filled for the hour (the same graph without one); sets WorldDaySky
+		const Graph::NodeGraph& SolveDaySky();
+		// The node feeding an input of the World Output when it is of this type
+		Graph::Node* FindInto(const char* input, const char* type);
+		void SetInto(const char* input, const char* type, const char* output, bool enabled, float down);
 
 		std::shared_ptr<Graph::NodeGraph> m_Graph;
 		bool m_Enabled = true;
 		uint64_t m_AppliedVersion = 0;
+		std::unique_ptr<Graph::NodeGraph> m_Solved;      // copy whose Day Night Sky has its hidden inputs filled
+		uint64_t m_SolvedVersion = 0;
+		glm::vec3 m_BakedSun{ 0.0f };                    // where the sun was in the last sky sent to bake
+		float m_HoursPassed = 0.0f;
+		std::optional<float> m_DayLength;                // the game's, instead of the node's
 		std::string m_AppliedHDRI;
 		std::unique_ptr<MaterialGraph::GraphRuntime> m_SkyRuntime;
 	};

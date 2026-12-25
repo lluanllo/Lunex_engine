@@ -2,7 +2,7 @@
 #include "ScriptBindings.h"
 #include "Scripting/Runtime/GameWorld.h"
 
-// "Lunex.World": GameWorld (fog and sky as the game changes them)
+// "Lunex.World": GameWorld (fog, sky, hour of the day and clouds as the game changes them)
 
 namespace Lunex::ScriptBindings {
 
@@ -51,6 +51,30 @@ namespace Lunex::ScriptBindings {
 		t.SetSkyRotation = [](float degrees) { GameWorld::SetSkyRotation(degrees); };
 		t.GetSkyColor = [](float* rgb) { if (rgb) Copy3(GameWorld::GetSkyColor(), rgb); };
 		t.SetSkyColor = [](const float* rgb) { if (rgb) GameWorld::SetSkyColor(Vec3Of(rgb)); };
+		t.GetTimeOfDay = [] { return GameWorld::GetTimeOfDay(); };
+		t.SetTimeOfDay = [](float hour) { GameWorld::SetTimeOfDay(hour); };
+		t.GetDayLength = [] { return GameWorld::GetDayLength(); };
+		t.SetDayLength = [](float minutes) { GameWorld::SetDayLength(minutes); };
+		t.GetSunDirection = [](float* xyz) { if (xyz) Copy3(GameWorld::GetSunDirection(), xyz); };
+		t.GetClouds = [](CloudValues* out) {
+			if (!out) return;
+			const WorldClouds::State state = GameWorld::GetClouds();
+			const CloudParams& c = state.Params;
+			*out = { state.Enabled ? 1 : 0, c.Coverage, c.Type, c.Density, c.Cirrus, c.Altitude, c.Thickness, { c.Wind.x, c.Wind.y }, c.Shadow };
+		};
+		t.SetClouds = [](const CloudValues* in) {
+			if (!in) return;
+			CloudParams c = GameWorld::GetClouds().Params;   // the rest stays as it is
+			c.Coverage = in->Coverage;
+			c.Type = in->Type;
+			c.Density = in->Density;
+			c.Cirrus = in->Cirrus;
+			c.Altitude = in->Altitude;
+			c.Thickness = in->Thickness;
+			c.Wind = { in->Wind[0], in->Wind[1] };
+			c.Shadow = in->Shadow;
+			GameWorld::SetClouds(in->Enabled != 0, c);
+		};
 		RegisterService("Lunex.World", &t);
 	}
 

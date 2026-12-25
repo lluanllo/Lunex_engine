@@ -1,6 +1,7 @@
 #include "stpch.h"
 #include "LightGatherer.h"
 
+#include "Renderer/Sky/SkyState.h"
 #include "Renderer/Vulkan/VulkanSceneRenderer.h"
 #include "Scene/Scene.h"
 #include "Scene/Entity.h"
@@ -29,6 +30,18 @@ namespace Lunex::VulkanScene {
 					radius = std::max(radius, glm::length(glm::max(p - mn, mx - p)) * 1.02f);
 			}
 			return radius;
+		}
+
+		// The sun of the scene as the Day Night Sky of the World says
+		void ApplyDaySky(SceneFrameData& data) {
+			int sun = data.SunIndex;
+			for (size_t i = 0; sun < 0 && i < data.Lights.size(); i++) if (static_cast<int>(data.Lights[i].DirType.w) == kDirectional) sun = static_cast<int>(i);
+			if (sun < 0) return;
+			GPULight& l = data.Lights[sun];
+			glm::vec3 direction(l.DirType), color(l.Color);
+			WorldDaySky::ApplyToSun(direction, color, l.Color.w);
+			l.DirType = glm::vec4(direction, l.DirType.w);
+			l.Color = glm::vec4(color, l.Color.w);
 		}
 
 		void GatherLightComponents(Scene& scene, const VulkanRenderView& view, bool traced, SceneFrameData& data) {
@@ -61,6 +74,7 @@ namespace Lunex::VulkanScene {
 				if (data.Lights.size() >= kMaxPunctualLights) break;
 			}
 			data.PunctualCount = static_cast<uint32_t>(data.Lights.size());
+			if (view.DrawSky) ApplyDaySky(data);
 		}
 
 		// Emissive meshes light the scene too (box lights). The ones that light the view most get shadow

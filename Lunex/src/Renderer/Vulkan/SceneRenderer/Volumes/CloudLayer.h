@@ -2,7 +2,7 @@
 
 /**
  * @file CloudLayer.h
- * @brief The volumetric clouds of the sky (VolumetricCloudsComponent): a layer of the atmosphere that curves with
+ * @brief The volumetric clouds of the sky (the World's Volumetric Clouds, WorldClouds): a layer of the atmosphere that curves with
  * the planet, made of tiling 3D noise and lit by the sun and the environment.
  *
  * Each frame traces one ray of every 4 x 4 pixels (raster/volume/cloud_march.comp); cloud_resolve.comp puts four

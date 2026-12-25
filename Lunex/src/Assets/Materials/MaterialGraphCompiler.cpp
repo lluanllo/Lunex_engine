@@ -1,5 +1,6 @@
 #include "stpch.h"
 #include "MaterialGraphCompiler.h"
+#include "Renderer/Sky/DaySky.h"
 #include "Renderer/Shaders/ShaderSource.h"
 #include "Renderer/Textures/TextureLibrary.h"
 
@@ -154,6 +155,16 @@ namespace Lunex::MaterialGraph {
 				const Pin* tint = n->FindInput("Tint");
 				const glm::vec4 tintValue = tint ? ConstantOf(graph, *tint, overrides, glm::vec4(1.0f), depth + 1) : glm::vec4(1.0f);
 				return glm::vec4(AverageImageColor(path->second, !stbi_is_hdr(path->second.c_str())) * glm::vec3(tintValue), 1.0f);
+			}
+			if (t == WorldNodes::DaySky) {
+				t_Varies = true;
+				const Pin* sun = n->FindInput(WorldNodes::SunInput);
+				const Pin* night = n->FindInput("Night Light");
+				DaySkySettings sky;
+				DaySkyState state;
+				if (sun) { state.Sun = glm::normalize(glm::vec3(sun->DefaultValue) + glm::vec3(0.0f, 1e-6f, 0.0f)); sky.SunIntensity = sun->DefaultValue.w; }
+				if (night) sky.NightLight = night->DefaultValue.x;
+				return glm::vec4(DaySky::Average(sky, state), 1.0f);
 			}
 			if (t == ImageTexture || t == TextureNode) {
 				auto path = n->Properties.find("Path");

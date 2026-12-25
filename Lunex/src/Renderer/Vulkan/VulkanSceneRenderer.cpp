@@ -251,6 +251,7 @@ namespace Lunex {
 		Passes::ScreenSpaceGI(pc, viewProj, pathTrace || probesLit);
 		Passes::ScreenSpaceReflections(pc, pathTrace);
 		timer.Mark(cmd, RasterPass::ScreenSpace);
+		Passes::Stars(pc);
 		Passes::Clouds(pc, data);
 		Passes::Volume(pc, prevViewProj, pathTrace, !data.Volumes.empty());
 		timer.Mark(cmd, RasterPass::Volume);

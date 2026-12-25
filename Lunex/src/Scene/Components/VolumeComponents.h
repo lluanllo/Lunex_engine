@@ -6,7 +6,6 @@
  * (the entity's transform places and stretches it). Both renderers draw it: the raster marches it
  * with the World Volume, the path tracer scatters light inside it. Particle systems in Volume mode
  * make the same kind of medium out of their particles.
- * VolumetricCloudsComponent is the sky's own layer of clouds.
  */
 
 #include <glm/glm.hpp>
@@ -35,32 +34,5 @@ namespace Lunex {
 	// Serialized fields of VolumeComponent (the shape is an enum, handled separately)
 #define LNX_VOLUME_FIELDS(F) F(Density) F(Color) F(Anisotropy) F(EmissionColor) F(EmissionStrength) F(EdgeSoftness) \
 	F(NoiseScale) F(NoiseStrength) F(NoiseVelocity) F(Seed)
-
-	// A layer of clouds over the whole scene, at the height of the entity. Only the Vulkan renderer draws
-	// it, and only the first enabled one of the scene
-	struct VolumetricCloudsComponent {
-		bool Enabled = true;
-		float Coverage = 0.5f;                       // 0 clear sky, 1 overcast
-		float CloudType = 0.6f;                      // 0 flat layers (stratus), 0.5 broken lumps (stratocumulus), 1 tall heaps (cumulus)
-		float Density = 1.0f;
-		float Altitude = 1500.0f;                    // where they start, over the entity (meters)
-		float Thickness = 2500.0f;
-		float ShapeScale = 6.0f;                     // size of the heaps' pattern (km)
-		float WeatherScale = 40.0f;                  // size of the pattern of clouded and clear areas (km)
-		float Detail = 0.35f;                        // how much the edges fray
-		float Cirrus = 0.3f;                         // thin ice clouds high above the layer
-		glm::vec3 Color{ 1.0f };                     // of the light they scatter
-		glm::vec2 Wind{ 12.0f, 4.0f };               // meters per second, X and Z
-		float ShadowStrength = 0.8f;                 // of their shadow on the scene
-		float Haze = 60.0f;                          // km at which most of a cloud fades into the sky
-		int Seed = 0;
-
-		// ---- Runtime (not serialized) ----
-		glm::vec2 WindOffset{ 0.0f };                // how far the wind took them
-	};
-
-	// Serialized fields of VolumetricCloudsComponent
-#define LNX_CLOUDS_FIELDS(F) F(Enabled) F(Coverage) F(CloudType) F(Density) F(Altitude) F(Thickness) F(ShapeScale) \
-	F(WeatherScale) F(Detail) F(Cirrus) F(Color) F(Wind) F(ShadowStrength) F(Haze) F(Seed)
 
 }

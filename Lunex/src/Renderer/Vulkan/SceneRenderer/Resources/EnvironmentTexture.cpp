@@ -109,8 +109,9 @@ namespace Lunex::VulkanScene {
 	}
 
 	void EnvironmentTexture::Upload(const std::vector<uint16_t>& half, uint32_t width, uint32_t height) {
-		// Luminance, at most 1024 wide
-		const uint32_t lumStep = std::max(1u, width / 1024);
+		// Luminance, at most 1024 wide (half as much for a sky without images: it is smooth, and can change many times
+		// a second)
+		const uint32_t lumStep = std::max(1u, width / (width > kBakeWidth ? 1024 : 512)), shStep = width > kBakeWidth ? 1 : 4;
 		m_LumWidth = width / lumStep;
 		m_LumHeight = height / lumStep;
 		m_Luminance.assign(static_cast<size_t>(m_LumWidth) * m_LumHeight, 0.0f);
@@ -125,8 +126,8 @@ namespace Lunex::VulkanScene {
 				m_Luminance[static_cast<size_t>(y) * m_LumWidth + x] = sum / static_cast<float>(lumStep * lumStep);
 			}
 		m_LuminanceDirty = true;
-		m_Irradiance = IrradianceSH::FromEquirect(width, height, [&](uint32_t x, uint32_t y) {
-			const uint16_t* p = &half[(static_cast<size_t>(y) * width + x) * 4];
+		m_Irradiance = IrradianceSH::FromEquirect(width / shStep, height / shStep, [&](uint32_t x, uint32_t y) {
+			const uint16_t* p = &half[(static_cast<size_t>(y * shStep + shStep / 2) * width + x * shStep + shStep / 2) * 4];
 			return glm::vec3(glm::unpackHalf1x16(p[0]), glm::unpackHalf1x16(p[1]), glm::unpackHalf1x16(p[2]));
 		});
 
