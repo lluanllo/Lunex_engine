@@ -68,15 +68,52 @@ namespace Lunex {
 			LNX_LOG_WARN("Could not load {0} - not a scene file", path.filename().string());
 			return false;
 		}
+		m_Opening.clear();
 		Ref<Scene> scene = LoadScene(path);
 		if (!scene) return false;
+		Adopt(scene, path);
+		return true;
+	}
+
+	void SceneSession::BeginOpen(const std::filesystem::path& path) {
+		if (BeforeUse) BeforeUse();
+		if (!IsEditing()) Stop();
+		m_Opening.clear();
+		if (path.extension().string() != ".lunex") {
+			LNX_LOG_WARN("Could not load {0} - not a scene file", path.filename().string());
+			return;
+		}
+		m_Opening = std::filesystem::absolute(path);
+		SceneLoader::Get().Request(m_Opening.string());
+	}
+
+	SceneSession::Opening SceneSession::UpdateOpen(float milliseconds) {
+		if (m_Opening.empty()) return Opening::Failed;
+		SceneLoader& loader = SceneLoader::Get();
+		loader.Update(milliseconds);
+		const SceneLoader::Status status = loader.GetStatus();
+		// (its systems are made ready to play: not needed to edit it)
+		if (status.Progress >= 0.0f && status.Progress < 0.9f) return Opening::Busy;
+		const std::filesystem::path path = std::exchange(m_Opening, {});
+		const LoadedScene loaded = status.Progress < 0.0f ? LoadedScene{} : loader.Take(path.string());
+		loader.Cancel();
+		if (!loaded) {
+			LNX_LOG_ERROR("Could not open the scene {0}", path.string());
+			return Opening::Failed;
+		}
+		if (BeforeUse) BeforeUse();
+		loaded.ApplySettings();
+		Adopt(loaded.World, path);
+		return Opening::Done;
+	}
+
+	void SceneSession::Adopt(const Ref<Scene>& scene, const std::filesystem::path& path) {
 		m_Edited = scene;
 		m_Edited->OnViewportResize(m_ViewportWidth, m_ViewportHeight);
 		m_Path = path;
 		SetActive(m_Edited);
 		MarkSaved();
 		if (OnOpened) OnOpened();
-		return true;
 	}
 
 	void SceneSession::RequestNew() {
@@ -84,7 +121,7 @@ namespace Lunex {
 	}
 
 	void SceneSession::RequestOpen(const std::filesystem::path& path) {
-		Confirm([this, path] { Open(path); });
+		Confirm([this, path] { if (OnOpenRequested) OnOpenRequested(path); else Open(path); });
 	}
 
 	// The file first: cancelling the dialog must not have discarded anything

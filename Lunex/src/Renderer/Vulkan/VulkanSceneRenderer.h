@@ -175,6 +175,7 @@ namespace Lunex {
 			uint32_t DrawCalls = 0, ShadowDrawCalls = 0, Triangles = 0, Culled = 0, Meshes = 0, Lights = 0;
 			uint32_t GraphDraws = 0, TransparentDraws = 0, Batches2D = 0;
 			uint32_t Instances = 0, ShadowInstances = 0;   // meshes drawn by those calls (instancing: several per call)
+			uint32_t FullTriangles = 0;   // what Triangles would be without levels of detail
 			float CpuMs = 0.0f;
 			float GpuMs = -1.0f;
 			static constexpr uint32_t kPassGroups = 13;
@@ -182,6 +183,8 @@ namespace Lunex {
 			// Path traced view: samples accumulated, materials still compiling
 			bool PathTraced = false;
 			uint32_t PathSamples = 0, PathCompiling = 0;
+			// Materials whose shader is left for the next frames (SetCompileBudget)
+			uint32_t ShadersWaiting = 0;
 			// Raster view that wants traced light probes while the path tracer still compiles
 			bool ProbesStarting = false;
 			PathTimes Path;
@@ -193,6 +196,8 @@ namespace Lunex {
 
 		// Experiments (see RenderBenchmark)
 		void ResetPathTracer();
+		// See ScenePipelines::GraphBudgetMs: while something loads, not every material of the scene in one frame
+		void SetCompileBudget(float milliseconds);
 		void CapturePathTracer(const std::string& path);
 		// HDR image of the next frame of the editor view (before bloom and tone mapping) to `path`: "PTIM",
 		// width, height, RGBA half floats, like the path tracer's captures

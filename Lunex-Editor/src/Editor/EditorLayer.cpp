@@ -305,6 +305,11 @@ namespace Lunex {
 		};
 		connect(m_Benchmark);
 		connect(m_Soak);
+		// What is measured starts from everything loaded: those open projects and scenes at once
+		if (!m_Benchmark.IsActive() && !m_Soak.IsActive()) {
+			m_Projects.Present = [this](const std::filesystem::path& file, std::function<bool()> open) { m_Loading.OpenProject(file, std::move(open)); };
+			m_Scenes.OnOpenRequested = [this](const std::filesystem::path& file) { m_Loading.OpenScene(file); };
+		}
 
 		// OpenGL: the benchmark draws through the editor camera, so Play is simulated, and it takes the finished image
 		m_Benchmark.OnSimulate = [this] { m_Scenes.Simulate(); };
@@ -317,8 +322,9 @@ namespace Lunex {
 			// The question stays: a script can answer it. Autosave and recovery only for the tests about them
 			const char* autosave = std::getenv("LUNEX_UITEST_AUTOSAVE");
 			m_Unsaved.SetRecovers(autosave != nullptr, autosave ? static_cast<float>(std::atof(autosave)) : 120.0f);
-			m_UiTest.IsReady = [] { return Project::GetActive() && !Project::GetActiveAssetDirectory().empty(); };
-			m_UiTest.OnOpenScene = [this](const std::filesystem::path& path) { m_Scenes.Open(Project::GetActiveAssetDirectory() / path); };
+			// (LUNEX_UITEST_LOADING: from the start, to see how it loads)
+			m_UiTest.IsReady = [this] { return std::getenv("LUNEX_UITEST_LOADING") || (Project::GetActive() && !Project::GetActiveAssetDirectory().empty() && !m_Loading.IsActive()); };
+			m_UiTest.OnOpenScene = [this](const std::filesystem::path& path) { m_Loading.OpenScene(Project::GetActiveAssetDirectory() / path); };
 			m_UiTest.OnPlay = [this] { m_Scenes.Play(); };
 			m_UiTest.OnSimulate = [this] { m_Scenes.Simulate(); };
 			m_UiTest.OnStop = [this] { m_Scenes.Stop(); };
@@ -355,6 +361,9 @@ namespace Lunex {
 		FrameProfiler::BeginFrame(ts.GetMilliseconds());
 		JobSystem::Get().FlushMainThreadCommands(0);   // results of worker jobs for the main thread
 
+		m_Loading.Update();
+		if (m_Loading.HoldsViewport()) return;
+
 		if (m_Scenes.IsEditing() || m_Scenes.IsPlaying()) m_ScriptCompiler.Update(ts, m_Scenes.Active().get(), m_Scenes.IsPlaying());
 		InputManager::Get().Update(ts);
 
@@ -362,6 +371,7 @@ namespace Lunex {
 		ResizeViewport();
 		RenderViewport(ts);
 		ReportFrameCounters();
+		if (m_Loading.IsActive()) return;   // (a thumbnail without its shaders would stay so)
 		RenderPreviews(ts);
 
 		if (m_ThumbnailCapture.Tick()) CaptureProjectThumbnail();
@@ -552,15 +562,17 @@ namespace Lunex {
 
 		const float deltaSeconds = ImGui::GetIO().DeltaTime;
 		m_Scenes.TrackChanges(deltaSeconds);
-		bool idle = !ImGui::IsAnyItemActive() && !m_ViewportPanel.IsTransforming() && !ImGui::GetDragDropPayload();
+		bool idle = !m_Loading.IsActive() && !ImGui::IsAnyItemActive() && !m_ViewportPanel.IsTransforming() && !ImGui::GetDragDropPayload();
 		for (int button = 0; button < ImGuiMouseButton_COUNT; button++) idle = idle && !ImGui::IsMouseDown(button);
 		m_Unsaved.Update(deltaSeconds, idle);
 		m_Unsaved.OnImGuiRender();
+		m_Loading.OnImGuiRender();
 	}
 
 	void EditorLayer::RenderPanels() {
 		{ ProfileScope scope("SceneHierarchy"); m_SceneHierarchyPanel.OnImGuiRender(); }
 		{ ProfileScope scope("Properties"); m_PropertiesPanel.OnImGuiRender(); }
+		m_ContentBrowserPanel.PauseThumbnails(m_Loading.IsActive());
 		{ ProfileScope scope("ContentBrowser"); m_ContentBrowserPanel.OnImGuiRender(); }
 		{ ProfileScope scope("MaterialGraph"); m_MaterialGraphPanel.OnImGuiRender(); }
 		m_BlueprintEditorPanel.SetContext(m_Scenes.Active());
@@ -625,7 +637,7 @@ namespace Lunex {
 	}
 
 	bool EditorLayer::OnKeyPressed(KeyPressedEvent& e) {
-		if (e.GetRepeatCount() > 0 || m_Unsaved.IsAsking()) return false;
+		if (e.GetRepeatCount() > 0 || m_Unsaved.IsAsking() || m_Loading.IsActive()) return false;
 		// G / R / S running: the keyboard belongs to it (axis locks, typed amounts, Enter / Escape)
 		if (m_ViewportPanel.IsModalTransformActive()) return false;
 
@@ -713,15 +725,22 @@ namespace Lunex {
 
 		const std::filesystem::path startScene = project->GetConfig().StartScene;
 		const std::filesystem::path startScenePath = startScene.empty() ? std::filesystem::path() : project->GetAssetFileSystemPath(startScene);
-		if (startScenePath.empty() || !m_Scenes.Open(startScenePath)) {
-			if (!startScenePath.empty()) LNX_LOG_WARN("Start scene not found: {0}", startScenePath.string());
-			m_Scenes.New();
-		}
 		ShowProjectName();
-
-		// Relaunched by a graphics API switch: scene, camera, selection and window come back
-		m_APISwitch.RestoreOnce();
-		m_Unsaved.OnProjectLoaded();
+		auto opened = [this, startScenePath](bool found) {
+			if (!found) {
+				if (!startScenePath.empty()) LNX_LOG_WARN("Start scene not found: {0}", startScenePath.string());
+				m_Scenes.New();
+			}
+			// Relaunched by a graphics API switch: scene, camera, selection and window come back
+			m_APISwitch.RestoreOnce();
+			m_Unsaved.OnProjectLoaded();
+		};
+		if (startScenePath.empty()) opened(false);
+		else if (!m_Projects.Present) opened(m_Scenes.Open(startScenePath));
+		else {
+			m_Scenes.New();   // what is open is of another project
+			m_Loading.OpenScene(startScenePath, opened);
+		}
 	}
 
 	void EditorLayer::OpenMaterialNodes(const Ref<MaterialAsset>& material) {

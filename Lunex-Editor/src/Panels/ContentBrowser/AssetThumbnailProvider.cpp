@@ -45,6 +45,7 @@ namespace Lunex {
 		}
 		catch (...) {}
 
+		if (std::exchange(m_Waiting, false)) return nullptr;   // asked again next frame
 		if (!thumbnail) {
 			m_Failed.insert(key);
 			return nullptr;
@@ -58,8 +59,33 @@ namespace Lunex {
 		return material ? m_Preview->GetOrGenerateCachedThumbnail(path, material) : nullptr;
 	}
 
-	Ref<Texture2D> AssetThumbnailProvider::RenderMesh(const std::filesystem::path& path) {
-		return RenderModel(MeshAsset::LoadFromFile(path), glm::vec4(0.7f, 0.7f, 0.7f, 1.0f), 0.5f);
+	Ref<Texture2D> AssetThumbnailProvider::MeshPicture(const std::filesystem::path& path, const std::filesystem::path& meshFile, const glm::vec4& albedo, float roughness) {
+		if (m_Reading.Mesh) {
+			if (m_Reading.Path != path || !JobSystem::Get().Poll(m_Reading.Pending)) { m_Waiting = true; return nullptr; }
+			const Reading read = std::exchange(m_Reading, {});
+			read.Mesh->Accept(std::move(*read.Data));
+			Ref<Texture2D> picture = RenderModel(read.Mesh, albedo, roughness);
+			if (picture) m_Preview->CacheThumbnail(path, picture);
+			return picture;
+		}
+
+		const Ref<MeshAsset> mesh = MeshAsset::LoadShared(meshFile);
+		if (!mesh) return nullptr;
+		std::error_code error;
+		auto changed = std::filesystem::last_write_time(meshFile, error);
+		if (const auto source = std::filesystem::last_write_time(mesh->GetSourcePath(), error); !error) changed = std::max(changed, source);
+		if (Ref<Texture2D> kept = m_Preview->LoadCachedThumbnail(path, changed)) return kept;
+
+		if (auto reader = mesh->ReadAhead(); reader && JobSystem::IsInitialized()) {
+			m_Reading = { path, mesh, CreateRef<Ref<ModelData>>(), JobSystem::Get().CreateCounter(1) };
+			JobSystem::Get().ScheduleIO([data = m_Reading.Data, reader = std::move(reader)] { *data = reader(); }, m_Reading.Pending);
+			m_Waiting = true;
+			return nullptr;
+		}
+		// The scene has it
+		Ref<Texture2D> picture = RenderModel(mesh, albedo, roughness);
+		if (picture) m_Preview->CacheThumbnail(path, picture);
+		return picture;
 	}
 
 	Ref<Texture2D> AssetThumbnailProvider::RenderPrefab(const std::filesystem::path& path) {
@@ -71,7 +97,7 @@ namespace Lunex {
 			if (meshPath.empty()) continue;
 			const std::filesystem::path fullPath = m_AssetRoot / meshPath;
 			if (!std::filesystem::exists(fullPath)) return nullptr;
-			return RenderModel(MeshAsset::LoadFromFile(fullPath), glm::vec4(0.6f, 0.65f, 0.7f, 1.0f), 0.4f);
+			return MeshPicture(path, fullPath, glm::vec4(0.6f, 0.65f, 0.7f, 1.0f), 0.4f);
 		}
 		return nullptr;
 	}

@@ -35,6 +35,7 @@ namespace Lunex {
 			uint32_t Meshes = 0;
 			uint32_t CulledMeshes = 0;
 			uint64_t Triangles = 0;
+			uint64_t FullTriangles = 0;       // the same meshes without levels of detail (0: not counted)
 			uint32_t DrawCalls2D = 0;
 			uint32_t Quads2D = 0;
 		};
@@ -46,6 +47,10 @@ namespace Lunex {
 		static void End();
 		// GPU time measured outside GL queries (e.g. Vulkan timestamps) for a section recorded this frame
 		static void ReportGpuTime(const char* name, float ms);
+
+		// GPU time of the passes of a backend with its own timestamps (Vulkan), in the order they run
+		static void ReportGpuPass(size_t index, const char* name, float ms);
+		static const std::vector<Section>& GetGpuPasses() { return s_GpuPasses; }
 
 		static const std::vector<Section>& GetSections() { return s_Results; }
 		static std::vector<Section> GetLastFrame();   // of the frame before this one, as they were (CPU)
@@ -60,12 +65,14 @@ namespace Lunex {
 		// Memory
 		static uint64_t GetProcessWorkingSet();   // bytes
 		static uint64_t GetProcessPrivateBytes(); // bytes
+		// OpenGL: of the whole GPU. Vulkan: what the system lets this process have, and what is left of it
 		static bool GetVideoMemory(uint64_t& totalBytes, uint64_t& availableBytes);
 		static const char* GetGpuName();
 		static void GetTextureStats(uint32_t& count, uint64_t& bytes);   // live 2D textures
 
 	private:
 		static std::vector<Section> s_Results;
+		static std::vector<Section> s_GpuPasses;
 		static std::vector<float> s_FrameTimes;
 		static RenderCounters s_Counters;
 	};

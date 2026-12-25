@@ -168,6 +168,7 @@ namespace Lunex::VulkanScene {
 			pc.Stats.DrawCalls++;
 			pc.Stats.Instances += batch.Count;
 			pc.Stats.Triangles += (batch.Lod == kLodFull ? d.Mesh->IndexCount : d.Mesh->Lods.Level[batch.Lod].Count) / 3 * batch.Count;
+			pc.Stats.FullTriangles += d.Mesh->IndexCount / 3 * batch.Count;
 		}
 	}
 

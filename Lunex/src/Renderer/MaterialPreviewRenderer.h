@@ -92,6 +92,11 @@ namespace Lunex {
 		
 		// Clear disk cache for a specific material
 		void InvalidateCachedThumbnail(const std::filesystem::path& materialPath);
+
+		// The same cache for the picture of any other file: null when there is none, or it is older than
+		// the file or than `changed` (what the file is made from)
+		Ref<Texture2D> LoadCachedThumbnail(const std::filesystem::path& file, std::filesystem::file_time_type changed = std::filesystem::file_time_type::min());
+		void CacheThumbnail(const std::filesystem::path& file, const Ref<Texture2D>& thumbnail) { SaveThumbnailToDisk(GetThumbnailPath(file), thumbnail); }
 		
 		// Clear all disk cache
 		void ClearThumbnailCache();

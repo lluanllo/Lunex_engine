@@ -73,6 +73,7 @@ namespace Lunex {
 		if (BeginPanel("Stats", &m_IsOpen)) {
 			DrawFrame();
 			DrawTimings();
+			DrawGpuPasses();
 			DrawRendering();
 			DrawMemory();
 			DrawScene();
@@ -176,6 +177,42 @@ namespace Lunex {
 	}
 
 	// ============================================================================
+	// GPU PASSES (Vulkan: its own timestamps)
+	// ============================================================================
+
+	void StatsPanel::DrawGpuPasses() {
+		const auto& passes = FrameProfiler::GetGpuPasses();
+		float total = 0.0f, worst = 0.0f;
+		for (const auto& p : passes) { total += p.GpuMs; worst = std::max(worst, p.GpuMs); }
+		if (total <= 0.0f || !Header("GPU passes (ms)")) return;
+
+		if (ImGui::BeginTable("##gpupasses", 3, ImGuiTableFlags_SizingStretchProp | ImGuiTableFlags_RowBg)) {
+			ImGui::TableSetupColumn("Pass", ImGuiTableColumnFlags_WidthStretch, 0.42f);
+			ImGui::TableSetupColumn("GPU", ImGuiTableColumnFlags_WidthStretch, 0.14f);
+			ImGui::TableSetupColumn("% of the image", ImGuiTableColumnFlags_WidthStretch, 0.44f);
+			ImGui::TableHeadersRow();
+			for (const auto& p : passes) {
+				if (p.GpuMs < 0.005f) continue;   // off in this scene
+				std::string name = p.Name;
+				std::replace(name.begin(), name.end(), '_', ' ');
+				name[0] = static_cast<char>(std::toupper(static_cast<unsigned char>(name[0])));
+				ImGui::TableNextRow();
+				ImGui::TableSetColumnIndex(0);
+				ImGui::TextUnformatted(name.c_str());
+				ImGui::TableSetColumnIndex(1);
+				ImGui::Text("%.2f", p.GpuMs);
+				ImGui::TableSetColumnIndex(2);
+				char label[16]; snprintf(label, sizeof(label), "%.0f%%", p.GpuMs / total * 100.0f);
+				ImGui::PushStyleColor(ImGuiCol_PlotHistogram, p.GpuMs == worst ? ImVec4(0.95f, 0.55f, 0.25f, 1.0f) : UI::Colors::Primary().ToImVec4());
+				ImGui::ProgressBar(p.GpuMs / total, ImVec2(-1, ImGui::GetTextLineHeight()), label);
+				ImGui::PopStyleColor();
+			}
+			ImGui::EndTable();
+		}
+		ImGui::TextDisabled("%.2f ms in all", total);
+	}
+
+	// ============================================================================
 	// RENDERING
 	// ============================================================================
 
@@ -188,7 +225,14 @@ namespace Lunex {
 			Row("Draw calls (2D / overlays)", Count(c.DrawCalls2D));
 			Row("Meshes drawn", Count(c.Meshes));
 			Row("Meshes culled", Count(c.CulledMeshes));
-			Row("Triangles", Count(c.Triangles));
+			Row("Triangles drawn", Count(c.Triangles));
+			if (c.FullTriangles > 0) {
+				const float saved = 100.0f * (1.0f - static_cast<float>(c.Triangles) / static_cast<float>(c.FullTriangles));
+				char percent[16]; snprintf(percent, sizeof(percent), "%.0f%%", saved);
+				const ImVec4 good(0.45f, 0.85f, 0.45f, 1.0f);
+				Row("Without levels of detail", Count(c.FullTriangles));
+				Row("Saved by levels of detail", percent, saved >= 1.0f ? &good : nullptr);
+			}
 			Row("Quads (2D, sprites, particles)", Count(c.Quads2D));
 			ImGui::EndTable();
 		}
@@ -219,7 +263,7 @@ namespace Lunex {
 				ImGui::PushStyleColor(ImGuiCol_PlotHistogram, frac > 0.85f ? ImVec4(0.95f, 0.38f, 0.30f, 1.0f) : UI::Colors::Primary().ToImVec4());
 				ImGui::ProgressBar(frac, ImVec2(-1, 0), label.c_str());
 				ImGui::PopStyleColor();
-				ImGui::TextDisabled("Whole GPU (includes other applications)");
+				ImGui::TextDisabled(RHI::GetCurrentAPI() == RHI::GraphicsAPI::Vulkan ? "This editor, of what the system lets it have" : "Whole GPU (includes other applications)");
 			}
 			else {
 				ImGui::TextDisabled("VRAM free: %s", Bytes(available).c_str());

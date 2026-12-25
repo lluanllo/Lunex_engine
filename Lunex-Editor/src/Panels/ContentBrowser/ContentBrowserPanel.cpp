@@ -283,7 +283,7 @@ namespace Lunex {
 	}
 
 	std::vector<UI::FileGridItem> ContentBrowserPanel::BuildFileGridItems(const std::vector<DirectoryEntry>& entries) {
-		m_Thumbnails.BeginFrame();
+		m_Thumbnails.BeginFrame(m_PauseThumbnails);
 		std::vector<UI::FileGridItem> items;
 		items.reserve(entries.size());
 		for (const DirectoryEntry& entry : entries) {

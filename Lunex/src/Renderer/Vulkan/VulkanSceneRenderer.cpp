@@ -114,6 +114,8 @@ namespace Lunex {
 		VulkanPathTracer::Get().PrepareMesh(ctx.GetCommandBuffer(), item);
 	}
 
+	void VulkanSceneRenderer::SetCompileBudget(float milliseconds) { Resources().Pipelines.GraphBudgetMs = milliseconds; }
+
 	void VulkanSceneRenderer::Render(Scene& scene, const VulkanRenderView& view) {
 		auto& ctx = VulkanContext::Get();
 		if (!ctx.IsFrameActive() || Resources().Failed || view.Width == 0 || view.Height == 0 || view.ViewID >= kMaxViews) return;
@@ -124,6 +126,7 @@ namespace Lunex {
 		Statistics stats;
 		r.FrameCounter++;
 		if (mainView) r.Meshes.UploadLods();
+		r.Pipelines.BeginFrame();
 		ViewTargets& vt = r.Views[view.ViewID];
 		FrameResources& fr = vt.Frames[ctx.GetFrameIndex()];
 
@@ -162,6 +165,7 @@ namespace Lunex {
 		DrawGatherer draws(r, view, { !pathTrace, pathTrace || tracedLight || tracerWaits, res.Height }, data, stats);
 		draws.GatherMeshes(scene, frustum);
 		draws.GatherMeshParticles(scene, frustum);
+		stats.ShadersWaiting = r.Pipelines.GetGraphsWaiting();
 		if (tracerWaits) { tracer.RequestMaterials(data.Traced); stats.PathCompiling = tracer.GetCompiling(); }
 		GatherVolumes(scene, view, data);
 		r.Volumes.Prepare(static_cast<uint32_t>(data.Volumes.size()));

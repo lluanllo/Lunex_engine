@@ -41,6 +41,9 @@ namespace Lunex {
 		void Request(const std::string& path);
 		// 0..1 (1: ready), -1 when nothing was asked for or it failed
 		float GetProgress() const;
+		// The same, with what it is doing, for a loading screen
+		struct Status { std::string What, Detail; float Progress = -1.0f; };
+		Status GetStatus() const;
 
 		// Once per frame while a game runs: about that long on the main thread
 		void Update(float milliseconds = 3.0f);

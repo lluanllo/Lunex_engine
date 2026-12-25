@@ -511,6 +511,12 @@ namespace Lunex {
 		return thumbnail;
 	}
 
+	Ref<Texture2D> MaterialPreviewRenderer::LoadCachedThumbnail(const std::filesystem::path& file, std::filesystem::file_time_type changed) {
+		const std::filesystem::path thumbnail = GetThumbnailPath(file);
+		if (!IsThumbnailValid(thumbnail, file) || std::filesystem::last_write_time(thumbnail) < changed) return nullptr;
+		return LoadThumbnailFromDisk(thumbnail);
+	}
+
 	void MaterialPreviewRenderer::InvalidateCachedThumbnail(const std::filesystem::path& materialPath) {
 		std::filesystem::path thumbnailPath = GetThumbnailPath(materialPath);
 		if (std::filesystem::exists(thumbnailPath)) {
@@ -554,19 +560,14 @@ namespace Lunex {
 	}
 
 	std::filesystem::path MaterialPreviewRenderer::GetThumbnailPath(const std::filesystem::path& materialPath) const {
-		// Generate a unique filename based on material path
-		// Replace slashes with underscores and change extension to .png
-		std::string filename = materialPath.filename().stem().string() + ".png";
-		
-		// If material is in a subfolder, include folder name to avoid collisions
-		if (materialPath.has_parent_path()) {
-			std::string parentName = materialPath.parent_path().filename().string();
-			if (!parentName.empty() && parentName != "assets") {
-				filename = parentName + "_" + filename;
-			}
-		}
-		
-		return GetThumbnailCachePath() / filename;
+		// Its name and its whole path: every project may have a Materials/Floor.lumat
+		std::error_code error;
+		const std::string whole = std::filesystem::absolute(materialPath, error).lexically_normal().generic_string();
+		uint64_t hash = 14695981039346656037ull;
+		for (const char c : whole) hash = (hash ^ static_cast<unsigned char>(std::tolower(static_cast<unsigned char>(c)))) * 1099511628211ull;
+		char suffix[24];
+		std::snprintf(suffix, sizeof(suffix), "_%016llx.png", static_cast<unsigned long long>(hash));
+		return GetThumbnailCachePath() / (materialPath.stem().string() + suffix);
 	}
 
 	bool MaterialPreviewRenderer::IsThumbnailValid(const std::filesystem::path& thumbnailPath, const std::filesystem::path& materialPath) const {
