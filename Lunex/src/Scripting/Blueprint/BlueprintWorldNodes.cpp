@@ -1,6 +1,8 @@
 #include "stpch.h"
 #include "BlueprintExec.h"
 
+#include "Assets/Data/DataTableAsset.h"
+#include "Project/Project.h"
 #include "Scripting/Runtime/GameOptions.h"
 #include "Scripting/Runtime/GameSettings.h"
 #include "Scripting/Runtime/GameWorld.h"
@@ -113,6 +115,26 @@ namespace Lunex::Blueprint::Detail {
 			if (path.empty()) GameOptions::ResetAll();
 			else GameOptions::Reset(path);
 		}).Description = "Back to the value the game came with, and no longer saved. No path: every saved option";
+
+		// ================ DATA TABLES ================
+		pure("BP.TableValue", "Table Value", "Data", 210.0f, { Str("Table", "Data/Table.ludata"), Str("Row"), Str("Column") },
+			{ P("Value", PinType::Float), P("Vector", PinType::Vec3), P("Text", PinType::String), P("Found", PinType::Bool) }, [](Exec& x, const Node& n) {
+			const auto table = DataTableAsset::GetOrLoad(Project::ResolveAssetPath(x.S(n, "Table")));
+			const std::string row = x.S(n, "Row"), column = x.S(n, "Column");
+			const std::string* cell = table ? table->Find(row, column) : nullptr;
+			float v[4] = {};
+			if (cell) table->Numbers(row, column, v);
+			x.SetF(n, "Value", v[0]);
+			x.SetV(n, "Vector", glm::vec3(v[0], v[1], v[2]));
+			x.SetS(n, "Text", cell ? *cell : std::string());
+			x.SetB(n, "Found", cell != nullptr);
+		}).Description = "A cell of a data table (.ludata, relative to the assets), by the names of its row and column";
+		pure("BP.TableRow", "Table Row", "Data", 190.0f, { Str("Table", "Data/Table.ludata"), P("Index", PinType::Int) }, { P("Row", PinType::String), P("Count", PinType::Int) }, [](Exec& x, const Node& n) {
+			const auto table = DataTableAsset::GetOrLoad(Project::ResolveAssetPath(x.S(n, "Table")));
+			const int count = table ? static_cast<int>(table->Rows().size()) : 0, index = x.I(n, "Index");
+			x.SetS(n, "Row", index >= 0 && index < count ? table->Rows()[static_cast<size_t>(index)].Name : std::string());
+			x.SetF(n, "Count", static_cast<float>(count));
+		}).Description = "The name of a row by its place (from 0) and how many there are: to go through a table";
 
 		// ================ RENDER ENGINE ================
 		action("BP.SetRenderEngine", "Set Render Engine", "Settings", 190.0f, { P("Path Tracer", PinType::Bool, glm::vec4(1.0f)) }, {}, [](Exec& x, const Node& n) {

@@ -48,8 +48,9 @@ El mismo 24-12-2026 se arregló lo que el juego había destapado. Los apartados 
 | B4 | Niveles de calidad: Baja, Media, Alta, Ultra o a medida, en los ajustes del proyecto, en `Quality.Level` desde un script y en los perfiles de build. Vulkan obedece ahora las sombras de la escena (resolución, cascadas, distancia), que antes ignoraba | Suite Quality; escena "Quality" en las dos API; la imagen en Alta es la de antes. Falta medir cada nivel con la tarjeta libre |
 | B8 | Panel View > Scene Cost: modelos, texturas y luces de más a menos coste, con consejos; un clic elige quién los usa | Pruebas de clics en Karnstadt |
 | Validación de Vulkan | El juego en ráster daba dos errores por fotograma (un tiempo de GPU sin reiniciar y las IDs de entidad con filtro lineal al usar DLSS) | La misma escena, con validación: ninguno del motor mientras corre |
+| C11 | Tablas de datos (`.ludata`): rejilla en el editor, `data.Open` en scripts, nodos de blueprint, copiar y pegar con una hoja de cálculo | Suite DataTable; escena "Data" en las dos API y en un juego exportado; editar en Play se ve al momento |
 
-**Siguen pendientes de esas dos fases:** A7, C10 y C11.
+A7 y C10 están hechos en sus propias ramas (`Build/render-smoke` y `Scripting/say-what-fails`).
 
 ---
 

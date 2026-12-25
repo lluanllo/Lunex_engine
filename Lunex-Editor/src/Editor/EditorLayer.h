@@ -38,6 +38,7 @@
 #include "Panels/Geometry/GeometryNodesPanel.h"
 #include "Panels/AnimGraphPanel.h"
 #include "Panels/BehaviorTreePanel.h"
+#include "Panels/DataTablePanel.h"
 #include "Panels/Sequencer/SequencerPanel.h"
 #include "Panels/PluginManagerPanel.h"
 #include "Panels/AudioMixerPanel.h"
@@ -154,6 +155,7 @@ namespace Lunex {
 		GeometryNodesPanel m_GeometryNodesPanel;
 		AnimGraphPanel m_AnimGraphPanel;
 		BehaviorTreePanel m_BehaviorTreePanel;
+		DataTablePanel m_DataTablePanel;
 		SequencerPanel m_SequencerPanel{ m_Selection };
 		PluginManagerPanel m_PluginManagerPanel;
 		SculptToolbar m_SculptToolbar;   // Sculpt mode: the brushes where the gizmo settings are

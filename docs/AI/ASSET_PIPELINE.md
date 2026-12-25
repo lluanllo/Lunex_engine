@@ -62,6 +62,7 @@ Exported games rewrite absolute paths (see [Export](#export)).
 | `.lublueprint` | visual script | `BlueprintAsset` in `Lunex/src/Scripting/Blueprint/Blueprint.h` | Create > Blueprint | blueprint editor | `BlueprintComponent::BlueprintPath` |
 | `.lubehavior` | behavior tree and blackboard | `BehaviorTree` in `Lunex/src/AI/BehaviorTree.h` | Create > Behavior Tree | tree editor | `BehaviorTreeComponent::Tree` |
 | `.lusequence` | cinematic | `Sequence` in `Lunex/src/Cinematics/Sequence.h` | Create > Sequence | sequencer | `SequenceComponent::Sequence` |
+| `.ludata` | data table: rows by name, typed columns (YAML, one value per line) | `DataTableAsset` in `Lunex/src/Assets/Data/DataTableAsset.h` | Create > Data Table | grid editor | scripts (`data.Open`) and blueprints, by path |
 | `.luaudio` | sound event: clips, bus, 3D (YAML) | `AudioAsset` in `Lunex/src/Audio/AudioAsset.h` | Create > Audio Asset | audio editor | `AudioSourceComponent::Source` (also takes a plain audio file) |
 | `.lumusic` | dynamic music | `MusicAsset` in `Lunex/src/Audio/AudioMusic.h` | Create > Music | music editor | `MusicComponent::Music` |
 | `.lunav` | baked navmesh (binary) | `Lunex/src/Navigation/NavMesh.h` | Bake in the navmesh inspector | none | `NavMeshVolumeComponent::Baked`; made at start when empty |

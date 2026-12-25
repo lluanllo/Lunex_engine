@@ -13,6 +13,7 @@
 #include "Panels/Geometry/GeometryNodesPanel.h"
 #include "Panels/AnimGraphPanel.h"
 #include "Panels/BehaviorTreePanel.h"
+#include "Panels/DataTablePanel.h"
 #include "Panels/Sequencer/SequencerPanel.h"
 #include "Panels/AudioEditorPanel.h"
 #include "Panels/MusicEditorPanel.h"
@@ -349,6 +350,10 @@ namespace Lunex {
 			const auto path = BehaviorTreePanel::CreateIn(folder);
 			if (!path.empty()) BehaviorTreePanel::Open(path);
 		});
+		entry("Data Table", Icon::File, AssetFileTypes::TypeOf("a.ludata").Color, [folder] {
+			const auto path = DataTablePanel::CreateIn(folder);
+			if (!path.empty()) DataTablePanel::Open(path);
+		});
 		entry("Sequence", Icon::AssetAnimation, AssetFileTypes::TypeOf("a.lusequence").Color, [folder] {
 			const auto path = SequencerPanel::CreateIn(folder);
 			if (!path.empty()) SequencerPanel::Open(path);
@@ -432,6 +437,9 @@ namespace Lunex {
 		}
 		else if (ext == ".lubehavior") {
 			BehaviorTreePanel::Open(path);
+		}
+		else if (ext == DataTableExtension) {
+			DataTablePanel::Open(path);
 		}
 		else if (ext == ".lusequence") {
 			SequencerPanel::Open(path);
