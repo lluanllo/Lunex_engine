@@ -7,7 +7,6 @@
 #include "Renderer/Renderer2D.h"
 #include "Physics/Debug/ColliderWireframe.h"
 #include "Scene/Systems/NavigationSystem.h"
-#include "Scene/Systems/RouteSystem.h"
 
 #include <glm/gtc/matrix_transform.hpp>
 
@@ -172,41 +171,6 @@ namespace Lunex::DebugGizmos {
 				last = p;
 			}
 		}
-	}
-
-	void DrawRoute(Scene& scene, const Entity& entity) {
-		Entity selected = entity;
-		if (!selected) return;
-		const bool follows = selected.HasComponent<RouteComponent>();
-		Entity owner = follows ? RouteSystem::CurveEntity(scene, selected) : selected;
-		if (!owner || !owner.HasComponent<CurveComponent>()) return;
-		const Math::Spline curve = RouteSystem::CurveOf(scene, owner);
-		if (curve.Empty()) return;
-		auto ball = [](const glm::vec3& at, float size, const glm::vec4& color) {
-			Renderer2D::DrawWireSphere(glm::translate(glm::mat4(1.0f), at) * glm::scale(glm::mat4(1.0f), glm::vec3(size)), color);
-		};
-		const int steps = std::clamp(static_cast<int>(curve.Length() * 8.0f), 1, 2048);
-		glm::vec3 last = curve.PositionAt(0.0f);
-		for (int i = 1; i <= steps; i++) {
-			glm::vec3 p = curve.PositionAt(curve.Length() * static_cast<float>(i) / static_cast<float>(steps));
-			Renderer2D::DrawLine(last, p, { 1.0f, 0.55f, 0.15f, 1.0f });
-			last = p;
-		}
-		const auto& c = owner.GetComponent<CurveComponent>();
-		const glm::mat4 world = scene.GetWorldTransform(owner);
-		for (const auto& point : c.Points) {
-			const glm::vec3 p = glm::vec3(world * glm::vec4(point.Position, 1.0f));
-			ball(p, 0.15f, { 1.0f, 0.8f, 0.3f, 1.0f });
-			if (c.Kind != Math::SplineKind::Bezier) continue;
-			for (const glm::vec3& handle : { point.TangentIn, point.TangentOut })
-				{
-				glm::vec3 end = glm::vec3(world * glm::vec4(point.Position + handle, 1.0f));
-				Renderer2D::DrawLine(p, end, { 0.7f, 0.7f, 0.7f, 1.0f });
-			}
-		}
-		if (!follows) return;
-		for (const auto& stop : selected.GetComponent<RouteComponent>().Stops)
-			ball(curve.PositionAt(curve.Length() * std::clamp(stop.At, 0.0f, 1.0f)), 0.3f, { 0.3f, 0.9f, 1.0f, 1.0f });
 	}
 
 	void DrawSkeletons(Scene& scene) {

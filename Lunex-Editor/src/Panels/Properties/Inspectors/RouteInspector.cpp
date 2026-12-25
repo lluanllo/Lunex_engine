@@ -2,6 +2,9 @@
 #include "Panels/Properties/Inspectors.h"
 
 #include "Scene/Components.h"
+#include "Scene/Scene.h"
+#include "Scene/Systems/RouteSystem.h"
+#include "Viewport/CurveTool.h"
 #include "UI/Components/ComponentDrawer.h"
 #include "UI/Controls/PropertyFields.h"
 #include "UI/LunexUI.h"
@@ -58,6 +61,19 @@ namespace Lunex::Inspectors {
 			ComponentDrawer::BeginIndent();
 			PropertyCheckbox("Enabled", c.Enabled);
 			PropertyEntity("Curve", entity.GetScene(), c.Curve, "This entity", false);
+			if (!RouteSystem::CurveEntity(*entity.GetScene(), entity)) {
+				TextColored(Colors::Warning(), "It has no curve to walk along");
+				if (ImGui::Button("Draw a Curve", ImVec2(-1.0f, 0.0f))) {
+					Entity curve = entity.GetScene()->CreateEntity(entity.GetName() + " Route");
+					curve.AddComponent<CurveComponent>().Points.clear();
+					curve.GetComponent<TransformComponent>().Translation = glm::vec3(entity.GetScene()->GetWorldTransform(entity)[3]);
+					// (creating the entity may have moved the components)
+					entity.GetComponent<RouteComponent>().Curve = curve.GetUUID();
+					CurveTool::DrawNext();
+					ComponentDrawer::EndIndent();
+					return;
+				}
+			}
 			PropertyFloat("Speed", c.Speed, 0.05f, 0.0f, 1000.0f, "Meters per second");
 			PropertyEnum("Mode", c.Mode, { "Loop", "Ping Pong", "Once" });
 			PropertySlider("Start", c.Start, 0.0f, 1.0f, "%.2f", "Where on the curve it starts: several characters spread over one");

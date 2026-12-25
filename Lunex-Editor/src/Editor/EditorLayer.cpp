@@ -638,6 +638,12 @@ namespace Lunex {
 		// A text field has the keyboard: only Ctrl chords it does not use itself reach the actions
 		// (Ctrl+S still saves; Ctrl+C copies the text, not the selected files)
 		if (ImGui::GetIO().WantTextInput && (!(modifiers & KeyModifiers::Ctrl) || IsTextEditingKey(key))) return false;
+		// A point of a curve, or the drawing of one, before the entity
+		if (m_Scenes.IsEditing() && modifiers == 0 && (m_ViewportPanel.IsViewportHovered() || m_ViewportPanel.IsViewportFocused())) {
+			CurveTool& curve = m_ViewportPanel.GetCurveTool();
+			if ((key == Key::Delete || key == Key::X) && curve.OnDelete()) return true;
+			if ((key == Key::Enter || key == Key::Escape) && curve.OnFinish()) return true;
+		}
 		InputManager::Get().OnKeyPressed(key, modifiers);
 		return false;
 	}

@@ -24,7 +24,7 @@ namespace Lunex {
 	class ViewportContextMenu {
 	public:
 		// Opens the menu for the entity under the mouse (null: empty space)
-		void Open(Entity hovered, EntitySelection& selection, const ViewportProjection& projection);
+		void Open(Entity hovered, EntitySelection& selection, const ViewportProjection& projection, Scene* scene);
 		// Every frame inside the viewport window
 		ViewportCommand Draw(const Ref<Scene>& scene, EntitySelection& selection, EntityOperations& operations);
 		// Open during the last frame (safe to ask outside ImGui windows, e.g. from input events)

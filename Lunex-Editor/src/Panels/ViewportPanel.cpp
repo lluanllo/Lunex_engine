@@ -111,6 +111,12 @@ namespace Lunex {
 				m_ArmatureEdit.Update(m_Selection.GetActive(), m_Projection, editing && m_ViewportHovered && !modalThisFrame && !IsOverUI());
 			else m_ArmatureEdit.Cancel();
 
+			// The points of a curve, the stops of a route
+			if (editing && m_Scene && m_Settings.ShowGizmos && sculpt.GetMode() == InteractionMode::Object && !m_Modal.IsActive())
+				m_CurveTool.Update(*m_Scene, m_Selection, m_Projection, m_Settings.Snap, m_ViewportHovered && !modalThisFrame && !m_ModeSelector.IsOver() &&
+					!m_OverlayBar.IsOver() && !m_NavigationGizmo.IsOver() && !m_ContextMenu.IsOpen() && !m_GameUI.IsEditing() && !m_Gizmo.IsOver() && !m_BoxSelection.IsDragging());
+			else m_CurveTool.Cancel();
+
 			m_NavigationGizmo.SetLabelTop(m_ModeSelector.GetBottom());
 			if (editing && m_Settings.ShowGizmos) m_NavigationGizmo.Draw(editorCamera, rect, m_ViewportHovered);
 			if (m_OverlayBar.Draw(m_Settings, rect, editing) == ViewportBarAction::CameraToView && m_OnCameraToView) m_OnCameraToView();
@@ -159,11 +165,11 @@ namespace Lunex {
 	// ============================================================================
 
 	bool ViewportPanel::IsTransforming() const {
-		return m_Modal.IsActive() || m_Gizmo.IsDragging() || m_BoxSelection.IsDragging() || m_Sculpt.IsStroking() || m_PoseTool.IsBusy() || m_WeightPaint.IsStroking() || m_ArmatureEdit.IsDragging();
+		return m_Modal.IsActive() || m_Gizmo.IsDragging() || m_BoxSelection.IsDragging() || m_Sculpt.IsStroking() || m_PoseTool.IsBusy() || m_WeightPaint.IsStroking() || m_ArmatureEdit.IsDragging() || m_CurveTool.IsDragging();
 	}
 
 	bool ViewportPanel::IsOverUI() const {
-		return m_Gizmo.IsOver() || (m_Settings.ShowGizmos && m_NavigationGizmo.IsOver()) || m_OverlayBar.IsOver() || m_ModeSelector.IsOver() || (SculptSession::Get().IsSculpting() && m_SculptTexture.IsOver()) || m_GameUI.IsEditing() ||
+		return m_Gizmo.IsOver() || (m_Settings.ShowGizmos && m_NavigationGizmo.IsOver()) || m_OverlayBar.IsOver() || m_ModeSelector.IsOver() || (SculptSession::Get().IsSculpting() && m_SculptTexture.IsOver()) || m_GameUI.IsEditing() || m_CurveTool.IsOver() ||
 			(SculptSession::Get().IsPosing() && (m_PoseBar.IsOver() || m_PoseTool.IsOver())) ||
 			m_ContextMenu.IsOpen();
 	}
@@ -190,7 +196,7 @@ namespace Lunex {
 		Entity active = m_Selection.GetActive();
 		const bool uiElement = active && active.HasComponent<UIElementComponent>();
 		const bool otherMode = SculptSession::Get().GetMode() != InteractionMode::Object;   // Sculpt / Pose have their own tools
-		const GizmoOperation shown = uiElement || state == SceneState::Play || !m_Settings.ShowGizmos || otherMode ? GizmoOperation::None : operation;
+		const GizmoOperation shown = uiElement || state == SceneState::Play || !m_Settings.ShowGizmos || otherMode || m_CurveTool.HasPoint() || m_CurveTool.IsDrawing() ? GizmoOperation::None : operation;
 		m_Gizmo.Draw(m_Selection, m_Projection, shown, m_Pivot, m_Orientation, m_Settings.Snap);
 	}
 
@@ -201,11 +207,11 @@ namespace Lunex {
 		if (m_RightPressHere && ImGui::IsMouseReleased(ImGuiMouseButton_Right)) {
 			const bool click = ImGui::GetIO().MouseDragMaxDistanceSqr[ImGuiMouseButton_Right] <= 4.0f * 4.0f &&
 				ImGui::GetIO().MouseDownDurationPrev[ImGuiMouseButton_Right] < kRightClickMaxSeconds;
-			if (click) m_ContextMenu.Open(m_HoveredEntity, m_Selection, m_Projection);
+			if (click) m_ContextMenu.Open(m_HoveredEntity, m_Selection, m_Projection, m_Scene.get());
 			m_RightPressHere = false;
 		}
 		if (m_PendingAddMenu) {
-			m_ContextMenu.Open({}, m_Selection, m_Projection);
+			m_ContextMenu.Open({}, m_Selection, m_Projection, m_Scene.get());
 			m_PendingAddMenu = false;
 		}
 

@@ -25,8 +25,6 @@ namespace Lunex {
 		// The navigation mesh (green; dearer areas orange), its volumes, modifiers, links and
 		// obstacles, and the way of each agent while playing
 		void DrawNavigation(Scene& scene);
-		// The curve of a selected entity (its own, or the one its Route follows), its points and stops
-		void DrawRoute(Scene& scene, const Entity& entity);
 
 	}
 
