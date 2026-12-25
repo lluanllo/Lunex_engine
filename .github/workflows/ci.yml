@@ -125,6 +125,10 @@ jobs:
           grep -E "SMOKE|error|Error|rror:" ../smoke.log | head -60
           tail -n 20 ../smoke.log
           grep -q "SMOKE done" ../smoke.log && ! grep -q "SMOKE FAIL" ../smoke.log
+      - name: Compare the picture with its reference
+        run: |
+          sudo apt-get install -y -qq python3-pil python3-numpy > /dev/null
+          python3 scripts/ComparePictures.py smoke.png Lunex-Tests/smoke/reference.png smoke-difference.png
       - name: Smoke test output
         if: always()
         uses: actions/upload-artifact@v4
@@ -133,6 +137,7 @@ jobs:
           path: |
             build.log
             smoke.png
+            smoke-difference.png
             smoke.log
             Lunex-Editor/Lunex.log
           if-no-files-found: ignore
