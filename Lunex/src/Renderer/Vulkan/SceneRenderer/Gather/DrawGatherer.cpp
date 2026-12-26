@@ -1,5 +1,6 @@
 #include "stpch.h"
 #include "DrawGatherer.h"
+#include "ParticleGatherer.h"
 
 #include "Renderer/Vulkan/SceneRenderer/Resources/SceneResources.h"
 #include "Renderer/Vulkan/SceneRenderer/PathTrace/PathTraceBridge.h"
@@ -63,7 +64,11 @@ namespace Lunex::VulkanScene {
 	int8_t DrawGatherer::LodOf(const DrawItem& d) const {
 		if (d.Mesh->Lods.Count == 0) return -1;
 		// (orthographic: the same size at any distance)
-		const float distance = m_View.Projection[3][3] != 0.0f ? 1.0f : glm::length(d.BoundsCenter - m_View.CameraPosition) - d.BoundsRadius;
+		float distance = m_View.Projection[3][3] != 0.0f ? 1.0f : glm::length(d.BoundsCenter - m_View.CameraPosition) - d.BoundsRadius;
+		// (a crowd: one level for all of them, that of half way to where they are born. The eye is often among them,
+		// and what turns and flies hides twice the error)
+		if (d.Crowd >= 0 && m_View.Projection[3][3] == 0.0f)
+			distance = std::max(glm::length(glm::vec3(d.Model[3]) - m_View.CameraPosition), 0.5f);
 		return static_cast<int8_t>(ChooseLod(d.Mesh->Lods.Level, d.Mesh->Lods.Count, ModelScale(d.Model), distance, m_PixelsPerUnit, m_LodPixels));
 	}
 
@@ -294,7 +299,8 @@ namespace Lunex::VulkanScene {
 		const uint64_t frame = m_Resources.FrameCounter;
 		std::unordered_map<const MaterialInstance*, std::pair<int, VkDescriptorSet>> classic;
 		std::unordered_map<const MaterialInstance*, GraphBinding> graph;
-		ParticleSystem::ForEachMeshParticle(&scene, [&](const glm::mat4& world, const Ref<Model>& model, const Ref<MaterialInstance>& inst, int entityID) {
+		// `crowd`: the many particles of a GPU emitter in one draw (their sphere is `around`), or -1: one of the CPU's
+		const auto add = [&](const glm::mat4& world, const Ref<Model>& model, const Ref<MaterialInstance>& inst, int entityID, int crowd, const glm::vec4& around) {
 			const Ref<MaterialAsset> asset = inst ? inst->GetBaseAsset() : nullptr;
 			GraphBinding gb;
 			int material = 0;
@@ -324,9 +330,15 @@ namespace Lunex::VulkanScene {
 				d.Model = world;
 				d.Entity = entityID;
 				d.TrackMotion = false;
+				if (crowd >= 0) {
+					const float reach = around.w + glm::length(mx - mn);
+					mn = glm::vec3(around) - reach;
+					mx = glm::vec3(around) + reach;
+				}
+				d.Crowd = crowd;
 				d.BoundsCenter = (mn + mx) * 0.5f;
-				d.BoundsRadius = glm::length(mx - mn) * 0.5f;
-				if (m_Targets.Traced) AddTraced(*mesh, *g, d, kParticleSubKey + static_cast<uint32_t>(&mesh - model->GetMeshes().data()), 0, gb, material);
+				d.BoundsRadius = crowd >= 0 ? (mx.x - mn.x) * 0.5f : glm::length(mx - mn) * 0.5f;
+				if (m_Targets.Traced && crowd < 0) AddTraced(*mesh, *g, d, kParticleSubKey + static_cast<uint32_t>(&mesh - model->GetMeshes().data()), 0, gb, material);
 				if (WantsCasters() && CastsOpaqueShadow(asset)) {
 					if (MayHaveHoles(asset)) { DrawItem caster = d; caster.Material = material; caster.Textures = set; AddCasterWithHoles(caster, gb); }
 					else m_Data.Casters.push_back(d);
@@ -338,6 +350,23 @@ namespace Lunex::VulkanScene {
 				d.Lod = LodOf(d);
 				AddRasterDraw(d, gb, false);
 			}
+		};
+		ParticleSystem::ForEachMeshParticle(&scene, [&](const glm::mat4& world, const Ref<Model>& model, const Ref<MaterialInstance>& inst, int entityID) {
+			add(world, model, inst, entityID, -1, {});
+		});
+		if (!m_Targets.Raster || m_View.ViewID >= kPreviewFirstView) return;
+		using PSC = ParticleSystemComponent;
+		ParticleSystem::ForEachEmitter(scene, [&](entt::entity e, PSC& ps) {
+			if (ps.Mode != PSC::RenderMode::Mesh || !ps.UsesGpu() || !ps.RuntimeMesh || scene.IsHidden(e)) return;
+			const uint32_t count = std::min(m_Resources.Particles.GetLiving(ps.Gpu.Id).Count, static_cast<uint32_t>(PSC::kMaxGpuModels) - m_Data.CrowdInstances);
+			if (count == 0) return;
+			const glm::mat4 world = scene.GetWorldTransform(Entity{ e, &scene });
+			// (as big as the biggest: for the levels of detail)
+			const float size = std::max(ps.StartSize.x, ps.StartSize.y) * std::max(1.0f, ps.EndSizeScale) * (ps.WorldSpace ? 1.0f : ModelScale(world));
+			m_Data.Crowds.push_back({ ps.Gpu.Id, m_Data.CrowdInstances, count });
+			m_Data.CrowdInstances += count;
+			add(glm::scale(glm::translate(glm::mat4(1.0f), glm::vec3(world[3])), glm::vec3(size)), ps.RuntimeMesh, ps.RuntimeMaterial, static_cast<int>(e),
+				static_cast<int>(m_Data.Crowds.size()) - 1, glm::vec4(glm::vec3(world[3]), ParticleReach(ps, world)));
 		});
 	}
 

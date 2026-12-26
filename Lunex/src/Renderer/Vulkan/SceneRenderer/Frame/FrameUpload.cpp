@@ -79,6 +79,7 @@ namespace Lunex::VulkanScene {
 			const VkDescriptorImageInfo volumeAtlas{ r.Volumes.GetSampler(), r.Volumes.GetAtlasView(), VK_IMAGE_LAYOUT_GENERAL };
 			const VkDescriptorBufferInfo instanceBuf{ fr.Instances.Buf.Handle, 0, VK_WHOLE_SIZE };
 			const VkDescriptorBufferInfo drawListBuf{ fr.DrawList.Buf.Handle, 0, VK_WHOLE_SIZE };
+			const VkDescriptorImageInfo smokeShadow{ probeSampler, r.Smoke.GetView(), VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL };
 			const VkDescriptorImageInfo cloudShadow{ probeSampler, r.Clouds.GetShadowView(), VK_IMAGE_LAYOUT_GENERAL };
 			auto buffer = [](VkDescriptorSet set, uint32_t binding, VkDescriptorType type, const VkDescriptorBufferInfo* info) {
 				return VkWriteDescriptorSet{ VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, nullptr, set, binding, 0, 1, type, nullptr, info, nullptr };
@@ -89,7 +90,7 @@ namespace Lunex::VulkanScene {
 			const VkDescriptorBufferInfo styleValues{ fr.Style.Buf.Handle, 0, sizeof(StyleStage::Values) };
 			VkDescriptorImageInfo styleTextures[ShaderCode::kMaxTextures];
 			for (int i = 0; i < ShaderCode::kMaxTextures; i++) styleTextures[i] = StyleTexture(r, lighting, i);
-			const VkWriteDescriptorSet writes[29] = {
+			const VkWriteDescriptorSet writes[30] = {
 				buffer(fr.Set0, 0, VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, &bufs[0]),
 				buffer(fr.Set0, 1, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, &bufs[1]),
 				buffer(fr.Set0, 2, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, &bufs[2]),
@@ -119,8 +120,9 @@ namespace Lunex::VulkanScene {
 				image(fr.Set0, 25, &styleTextures[1]),
 				image(fr.Set0, 26, &styleTextures[2]),
 				image(fr.Set0, 27, &styleTextures[3]),
+				image(fr.Set0, 28, &smokeShadow),
 			};
-			vkUpdateDescriptorSets(dev, 29, writes, 0, nullptr);
+			vkUpdateDescriptorSets(dev, 30, writes, 0, nullptr);
 		}
 	}
 
@@ -172,7 +174,8 @@ namespace Lunex::VulkanScene {
 			? VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT | VK_BUFFER_USAGE_TRANSFER_SRC_BIT : VK_BUFFER_USAGE_STORAGE_BUFFER_BIT;
 		fr.Frame.Ensure(sizeof(FrameUBO), VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT);
 		fr.Lights.Ensure(data.Lights.size() * sizeof(GPULight), VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_SRC_BIT);
-		fr.Bones.Ensure(data.Bones.size() * sizeof(glm::mat4), addressable);
+		data.FirstCrowdMatrix = static_cast<uint32_t>(data.Bones.size());
+		fr.Bones.Ensure((data.Bones.size() + data.CrowdInstances) * sizeof(glm::mat4), addressable);
 		fr.Materials.Ensure(data.Materials.size() * sizeof(GPUMaterial), VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_SRC_BIT);
 		fr.GraphParams.Ensure(data.GraphParams.size(), addressable);
 		fr.Vertices2D.Ensure(vertices2D.size(), VK_BUFFER_USAGE_VERTEX_BUFFER_BIT);
@@ -180,7 +183,7 @@ namespace Lunex::VulkanScene {
 		std::memcpy(fr.LocalShadows.Buf.Memory.Mapped, localShadows.Tiles.data(), localShadows.Tiles.size() * sizeof(GPULocalShadow));
 		fr.LightClusters.Ensure(clusters.Data.size() * sizeof(uint32_t), VK_BUFFER_USAGE_STORAGE_BUFFER_BIT);
 		std::memcpy(fr.LightClusters.Buf.Memory.Mapped, clusters.Data.data(), clusters.Data.size() * sizeof(uint32_t));
-		fr.Instances.Ensure(lists.Instances.size() * sizeof(GPUInstance), VK_BUFFER_USAGE_STORAGE_BUFFER_BIT);
+		fr.Instances.Ensure((lists.Instances.size() + data.CrowdInstances) * sizeof(GPUInstance), VK_BUFFER_USAGE_STORAGE_BUFFER_BIT);
 		std::memcpy(fr.Instances.Buf.Memory.Mapped, lists.Instances.data(), lists.Instances.size() * sizeof(GPUInstance));
 		fr.DrawList.Ensure(lists.Indices.size() * sizeof(uint32_t), VK_BUFFER_USAGE_STORAGE_BUFFER_BIT);
 		std::memcpy(fr.DrawList.Buf.Memory.Mapped, lists.Indices.data(), lists.Indices.size() * sizeof(uint32_t));

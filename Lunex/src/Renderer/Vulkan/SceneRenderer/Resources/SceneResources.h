@@ -22,6 +22,7 @@
 #include "Renderer/Vulkan/SceneRenderer/Volumes/CloudLayer.h"
 #include "Renderer/Vulkan/SceneRenderer/Volumes/FroxelFog.h"
 #include "Renderer/Vulkan/SceneRenderer/Volumes/LocalVolumes.h"
+#include "Renderer/Vulkan/SceneRenderer/Volumes/SmokeShadowMap.h"
 
 namespace Lunex::VulkanScene {
 
@@ -49,6 +50,7 @@ namespace Lunex::VulkanScene {
 		CloudLayer Clouds;                          // the clouds of the sky (ViewTargets::Clouds) and their shadow
 		GpuParticles Particles;                     // emitters that live on the GPU
 		GasSimulation Gas;                          // fire, smoke and explosions
+		SmokeShadowMap Smoke;                       // the shadow of both on the scene
 		WaterRenderer Water;                        // lakes, rivers and jets
 		EyeMeter Eyes;                              // measures how bright each view is (ViewTargets::Eye)
 		GpuMeshCache Meshes;

@@ -7,6 +7,7 @@
 
 #include <algorithm>
 #include <tuple>
+#include <utility>
 
 namespace Lunex::VulkanScene {
 
@@ -19,10 +20,17 @@ namespace Lunex::VulkanScene {
 
 		// Appends the batches of `entries` (key, item of the list whose instances start at `base`): equal keys together
 		template<typename Key, typename Lod>
-		void Batch(std::vector<std::pair<Key, uint32_t>>& entries, uint32_t base, Lod&& lod, DrawLists& lists, std::vector<DrawBatch>& batches) {
+		void Batch(std::vector<std::pair<Key, uint32_t>>& entries, const std::vector<DrawItem>& items, uint32_t base, Lod&& lod, const SceneFrameData& data,
+			DrawLists& lists, std::vector<DrawBatch>& batches) {
 			std::sort(entries.begin(), entries.end());
+			bool alone = true;   // the last batch is a crowd's (or there is none)
 			for (size_t i = 0; i < entries.size(); i++) {
-				if (i == 0 || entries[i].first != entries[i - 1].first)
+				if (const int crowd = items[entries[i].second].Crowd; crowd >= 0) {
+					batches.push_back({ entries[i].second, data.Crowds[crowd].Count, lists.CrowdIndices[crowd], lod(entries[i].first) });
+					alone = true;
+					continue;
+				}
+				if (std::exchange(alone, false) || entries[i].first != entries[i - 1].first)
 					batches.push_back({ entries[i].second, 0, static_cast<uint32_t>(lists.Indices.size()), lod(entries[i].first) });
 				batches.back().Count++;
 				lists.Indices.push_back(base + entries[i].second);
@@ -41,7 +49,7 @@ namespace Lunex::VulkanScene {
 			// (the coarse triangles do not keep where the image goes)
 			if (!d.CutSun && UseShadowLod(d.Mesh->CoarseCell, scale, texel)) lod = kLodCoarse;
 			// (a level that moves the surface at most half a texel)
-			else if (Quality::Get().Detail > 0.0f) lod = ChooseLod(d.Mesh->Lods.Level, d.Mesh->Lods.Count, scale, 1.0f, 1.0f, 0.5f * texel);
+			else if (Quality::Get().Detail > 0.0f) lod = ChooseLod(d.Mesh->Lods.Level, d.Mesh->Lods.Count, scale, 1.0f, 1.0f, (d.Crowd >= 0 ? 2.0f : 0.5f) * texel);
 			if (!d.CutSun) return { d.Skinned, VK_NULL_HANDLE, VK_NULL_HANDLE, 0, 0u, d.Mesh->Key, lod };
 			return { d.Skinned, d.CutSun, d.Textures, d.Material, d.ParamsOffset, d.Mesh->Key, lod };
 		}
@@ -51,6 +59,14 @@ namespace Lunex::VulkanScene {
 		lists.Clear();
 		lists.Instances.reserve(data.Draws.size() + data.Transparent.size() + data.Casters.size());
 
+		// The crowds: their instances come after everybody's, and every pass draws the same indices
+		lists.FirstCrowd = static_cast<uint32_t>(data.Draws.size() + data.Transparent.size() + data.Casters.size());
+		lists.Indices.reserve(data.CrowdInstances);
+		for (const MeshCrowd& crowd : data.Crowds) {
+			lists.CrowdIndices.push_back(static_cast<uint32_t>(lists.Indices.size()));
+			for (uint32_t i = 0; i < crowd.Count; i++) lists.Indices.push_back(lists.FirstCrowd + crowd.First + i);
+		}
+
 		const uint32_t opaque = AddInstances(data.Draws, lists);
 		std::vector<std::pair<MaterialKey, uint32_t>> draws;
 		draws.reserve(data.Draws.size());
@@ -58,11 +74,15 @@ namespace Lunex::VulkanScene {
 			const DrawItem& d = data.Draws[i];
 			draws.push_back({ { d.Pipeline, d.Skinned, d.Textures, d.Material, d.ParamsOffset, d.Mesh->Key, d.Lod }, i });
 		}
-		Batch(draws, opaque, [](const MaterialKey& key) { return std::get<6>(key); }, lists, lists.Opaque);
+		Batch(draws, data.Draws, opaque, [](const MaterialKey& key) { return std::get<6>(key); }, data, lists, lists.Opaque);
 
 		// Blended: back to front as sorted, one call each
 		const uint32_t transparent = AddInstances(data.Transparent, lists);
 		for (uint32_t i = 0; i < data.Transparent.size(); i++) {
+			if (const int crowd = data.Transparent[i].Crowd; crowd >= 0) {
+				lists.Transparent.push_back({ i, data.Crowds[crowd].Count, lists.CrowdIndices[crowd], data.Transparent[i].Lod });
+				continue;
+			}
 			lists.Transparent.push_back({ i, 1, static_cast<uint32_t>(lists.Indices.size()), data.Transparent[i].Lod });
 			lists.Indices.push_back(transparent + i);
 		}
@@ -78,7 +98,7 @@ namespace Lunex::VulkanScene {
 					const DrawItem& d = data.Casters[i];
 					if (sun->Touches(c, d.BoundsCenter, d.BoundsRadius)) entries.push_back({ KeyOfCaster(d, sun->Texel[c]), i });
 				}
-				Batch(entries, casters, casterLod, lists, lists.Sun[c]);
+				Batch(entries, data.Casters, casters, casterLod, data, lists, lists.Sun[c]);
 			}
 		}
 
@@ -93,7 +113,7 @@ namespace Lunex::VulkanScene {
 					const float distance = std::max(glm::length(d.BoundsCenter - owner.LightPos) - d.BoundsRadius, 0.05f);
 					entries.push_back({ KeyOfCaster(d, owner.TexelSlope * distance), i });
 				}
-				Batch(entries, casters, casterLod, lists, out[t]);
+				Batch(entries, data.Casters, casters, casterLod, data, lists, out[t]);
 			}
 		};
 		tiles(work.Static, lists.StaticTiles);

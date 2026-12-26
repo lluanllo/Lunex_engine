@@ -31,6 +31,9 @@ namespace Lunex::VulkanScene {
 		// The domains Update left ready, the farthest first (inside a render pass over the HDR image)
 		void Draw(PassContext& pc);
 
+		// Their shadow as the last frame left them, seen from the sun (inside a render pass over the map of Volumes/SmokeShadowMap)
+		void DrawShadow(PassContext& pc, const std::vector<GasDomain>& domains);
+
 		// Null when the domain has no fire
 		const GasGlow* GetGlow(uint64_t id) const;
 		// Of its gas now, on the lower faces of its cells (GENERAL layout). Null when it is empty
@@ -80,6 +83,7 @@ namespace Lunex::VulkanScene {
 		struct Images { const Image3D* Read[5] = {}; const Image3D* Write[2] = {}; VkBuffer Particles = VK_NULL_HANDLE; };
 
 		bool EnsurePipelines(VkDescriptorSetLayout frameLayout);
+		void BeginSets();   // empties the pool of the frame the first time
 		bool Create(Volume& v, const GasGrid& grid);
 		void Release(Volume& v);
 		void Clear(VkCommandBuffer cmd, Volume& v);
@@ -100,7 +104,7 @@ namespace Lunex::VulkanScene {
 		uint32_t m_SetsUsed = 0;                             // of the pool of this frame
 		VkDescriptorSetLayout m_SetLayout = VK_NULL_HANDLE;
 		VkPipelineLayout m_Layout = VK_NULL_HANDLE;
-		VkPipeline m_Programs[kPrograms] = {}, m_Draw = VK_NULL_HANDLE;
+		VkPipeline m_Programs[kPrograms] = {}, m_Draw = VK_NULL_HANDLE, m_Shadow = VK_NULL_HANDLE;
 		bool m_Failed = false;
 	};
 

@@ -47,6 +47,9 @@ namespace Lunex::VulkanScene {
 		static constexpr int kCascades = kProbeCascades;              // spacing x1, x2, x4
 		static constexpr int kAtlasColumns = 128;                     // tiles per atlas row
 
+		// Everything the probes hold is of another place: they start again
+		void Forget() { m_SlotCell.clear(); }
+
 		// Centres the grid on the camera and picks this frame's batch; fills the frame constants
 		// (left off until the probes were updated once)
 		void Place(const glm::vec3& camera, const ProbeSettings& settings, FrameUBO& ubo);

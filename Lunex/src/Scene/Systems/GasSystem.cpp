@@ -9,6 +9,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <functional>
 
 namespace Lunex {
 
@@ -21,6 +22,57 @@ namespace Lunex {
 			const double every = source.Duration > 0.0f ? source.Repeat : 0.0f;
 			return every > 0.0 && std::floor((source.Age - first) / every) > std::floor((before - first) / every);
 		}
+	}
+
+	namespace {
+		void ForEachBelow(Scene& scene, Entity entity, const std::function<void(Entity)>& fn) {
+			fn(entity);
+			for (Entity child : scene.GetChildren(entity)) ForEachBelow(scene, child, fn);
+		}
+	}
+
+	bool GasSystem::HasFire(Scene& scene, Entity entity) {
+		bool has = false;
+		ForEachBelow(scene, entity, [&](Entity e) { has = has || e.HasComponent<GasDomainComponent>() || e.HasComponent<GasSourceComponent>(); });
+		return has;
+	}
+
+	void GasSystem::Start(Scene& scene, Entity entity) {
+		ForEachBelow(scene, entity, [](Entity e) {
+			if (e.HasComponent<GasSourceComponent>()) {
+				auto& source = e.GetComponent<GasSourceComponent>();
+				source.Enabled = true;
+				source.Age = 0.0;
+			}
+			if (e.HasComponent<ParticleSystemComponent>()) e.GetComponent<ParticleSystemComponent>().Play();
+			if (e.HasComponent<GeometryNodesComponent>()) e.GetComponent<GeometryNodesComponent>().State.Particles.Play();
+		});
+	}
+
+	void GasSystem::Stop(Scene& scene, Entity entity) {
+		ForEachBelow(scene, entity, [](Entity e) {
+			if (e.HasComponent<GasSourceComponent>()) e.GetComponent<GasSourceComponent>().Enabled = false;
+			if (e.HasComponent<ParticleSystemComponent>()) e.GetComponent<ParticleSystemComponent>().Stop();
+			if (e.HasComponent<GeometryNodesComponent>()) e.GetComponent<GeometryNodesComponent>().State.Particles.Stop();
+		});
+	}
+
+	void GasSystem::Clear(Scene& scene, Entity entity) {
+		if (Entity domain = DomainOf(scene, entity)) domain.GetComponent<GasDomainComponent>().Restart();
+	}
+
+	bool GasSystem::IsFeeding(Scene& scene, Entity entity) {
+		bool feeding = false;
+		ForEachBelow(scene, entity, [&](Entity e) { feeding = feeding || (e.HasComponent<GasSourceComponent>() && e.GetComponent<GasSourceComponent>().IsFeeding()); });
+		return feeding;
+	}
+
+	Entity GasSystem::DomainOf(Scene& scene, Entity entity) {
+		for (Entity e = entity; e; e = scene.GetParent(e))
+			if (e.HasComponent<GasDomainComponent>()) return e;
+		Entity found;
+		ForEachBelow(scene, entity, [&](Entity e) { if (!found && e.HasComponent<GasDomainComponent>()) found = e; });
+		return found;
 	}
 
 	void GasSystem::OnRuntimeStart(SceneMode) {

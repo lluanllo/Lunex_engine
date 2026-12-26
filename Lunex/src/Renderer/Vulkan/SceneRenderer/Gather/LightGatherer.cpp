@@ -1,6 +1,7 @@
 #include "stpch.h"
 #include "LightGatherer.h"
 #include "GasGatherer.h"
+#include "ParticleGatherer.h"
 
 #include "Renderer/Sky/SkyState.h"
 #include "Renderer/Vulkan/VulkanSceneRenderer.h"
@@ -112,9 +113,11 @@ namespace Lunex::VulkanScene {
 		}
 	}
 
-	void GatherLights(Scene& scene, const VulkanRenderView& view, bool traced, const EmissiveLightSettings& emissive, const GasSimulation& gas, SceneFrameData& data) {
+	void GatherLights(Scene& scene, const VulkanRenderView& view, bool traced, const EmissiveLightSettings& emissive, const GasSimulation& gas, const GpuParticles& particles, SceneFrameData& data) {
 		GatherLightComponents(scene, view, traced, data);
 		GatherGasLights(scene, view, gas, data);
+		// (path traced: lights that move in every frame would start its image over each time)
+		if (!traced) GatherParticleLights(scene, view, particles, data);
 		data.PunctualCount = static_cast<uint32_t>(data.Lights.size());
 		GatherEmissiveMeshes(scene, view, traced, emissive, data);
 	}

@@ -18,7 +18,7 @@ struct GasSource {
 };
 struct GasSolid {
 	mat4 ToShape;      // from cells to the shape's axes, meters
-	vec4 Shape;        // half size in meters, w 0 sphere, 1 box, 3 cylinder
+	vec4 Shape;        // half size in meters, w 0 sphere, 1 box, 3 cylinder, 4 the box of a mesh that moves
 	vec4 Velocity;     // of its middle, in the grid's axes
 	vec4 Spin;         // in the grid's axes, radians per second
 	vec4 Middle;       // in cells

@@ -21,20 +21,7 @@
 #endif
 const float PI = 3.14159265359;
 
-struct Vertex { vec3 P; vec3 N; vec2 UV; vec3 T; vec3 B; int E; vec2 UV1; vec4 C; };   // = Vertex of Mesh.h
-layout(buffer_reference, scalar, buffer_reference_align = 4) readonly buffer VertexRef { Vertex v[]; };
-layout(buffer_reference, scalar, buffer_reference_align = 4) readonly buffer IndexRef { uvec3 i[]; };
-// Aligned: a vec4 is one load, not four
-layout(buffer_reference, std430, buffer_reference_align = 16) readonly buffer ParamRef { vec4 v[]; };
-layout(buffer_reference, scalar, buffer_reference_align = 4) readonly buffer CdfRef { float c[]; };   // of the triangles; then, for as many equal parts of [0, 1), where the search starts (integers)
-
-struct Instance {
-	mat4 Model; mat4 ModelInv; mat4 PrevModel;
-	VertexRef Vertices; IndexRef Indices; VertexRef PrevVertices; ParamRef Params; CdfRef Cdf;
-	int Material; int Entity; int Light; int Group;
-	uint Tex[12];
-	float Identity; float Pad;   // the same on every frame (history of other objects is not reused) | 1 = may emit, 2 = focuses light
-};
+#include "../../shared/traced_scene.glsl"
 struct EmissiveLight { int Instance; uint Triangles; float Cdf; float Prob; float Radiance; vec3 Color; float Uniform; uint Trail; };   // Trail: tree it is in, way down it, a bit per level
 struct LightNode { vec4 Sphere; float Power; int Child; };   // center, radius squared; Child: the first of two, or ~light   // Uniform: the same light everywhere (Color)
 struct Light { vec4 PosRange; vec4 DirType; vec4 Color; vec4 Cone; vec4 Axis; };   // Cone.w: 1 = no shadows, Axis.w: radius of the mesh around the light

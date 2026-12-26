@@ -302,6 +302,7 @@ namespace Lunex {
 
 	Ref<Scene> Scene::Copy(Ref<Scene> other) {
 		Ref<Scene> newScene = CreateRef<Scene>();
+		newScene->m_World = other->m_World;
 
 		newScene->m_Context.ViewportWidth = other->m_Context.ViewportWidth;
 		newScene->m_Context.ViewportHeight = other->m_Context.ViewportHeight;

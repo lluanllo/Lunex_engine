@@ -203,7 +203,8 @@ namespace Lunex::GeometryNodes {
 		auto& sprite = defs.Add("Geo.ParticleSprite", "Particle Sprite", kCategory, kParticleColor, 200.0f, [](Node& n) {
 			n.Inputs = { ParticlesIn(), In("Image", PinType::String), F("Intensity", 1.0f, 0.0f, 10000.0f), F("Softness", 0.3f, 0.0f, 100.0f),
 				F("Break Up", 0.0f, 0.0f, 1.0f), F("Stretch", 0.0f, 0.0f, 10.0f),
-				P(I("Columns", 1, 1, 64), "Sheet"), P(I("Rows", 1, 1, 64), "Sheet"), P(F("Cycles", 1.0f, 0.0f, 1000.0f), "Sheet"), P(B("Random Start", false), "Sheet") };
+				P(I("Columns", 1, 1, 64), "Sheet"), P(I("Rows", 1, 1, 64), "Sheet"), P(F("Cycles", 1.0f, 0.0f, 1000.0f), "Sheet"), P(B("Random Start", false), "Sheet"),
+				B("Cast Shadow", false), F("Light", 0.0f, 0.0f, 1000.0f), I("Lights", 8, 1, 64) };
 			n.Outputs = { ParticlesOut() };
 			n.Properties["Shading"] = "Unlit";
 		}, [](ExecContext& c) {
@@ -212,14 +213,17 @@ namespace Lunex::GeometryNodes {
 			const Look look = shading == "Lit" ? Look::Lit : shading == "Additive" ? Look::Additive : Look::Unlit;
 			const float intensity = c.Float("Intensity"), softness = c.Float("Softness"), breakUp = c.Float("Break Up"), stretch = c.Float("Stretch"), cycles = c.Float("Cycles");
 			const int columns = std::max(c.Int("Columns"), 1), rows = std::max(c.Int("Rows"), 1);
-			const bool randomStart = c.Bool("Random Start");
+			const bool randomStart = c.Bool("Random Start"), shadow = c.Bool("Cast Shadow");
+			const float light = std::max(c.Float("Light"), 0.0f);
+			const int lights = std::clamp(c.Int("Lights"), 1, 64);
 			ForEachEmitter(c, [&](ParticleEmitter& e) {
 				e.Shading = look; e.Image = image; e.Intensity = intensity; e.Softness = softness; e.BreakUp = breakUp; e.Stretch = stretch;
 				e.Columns = columns; e.Rows = rows; e.Cycles = cycles; e.RandomStart = randomStart;
+				e.CastShadow = shadow; e.LightIntensity = light; e.LightCount = lights;
 			});
 		});
 		sprite.Enums = { { "Shading", { "Unlit", "Lit", "Additive" } } };
-		sprite.Description = "The image of each particle (a soft disc when empty) and how it is drawn: Lit takes the light of the scene (smoke), Additive only adds (fire, sparks)";
+		sprite.Description = "The image of each particle (a soft disc when empty) and how it is drawn: Lit takes the light of the scene (smoke), Additive only adds (fire, sparks). Cast Shadow: they darken what is behind them from the sun. Light: Lights of them light the scene in their color";
 
 		defs.Add("Geo.ParticleTrail", "Particle Trail", kCategory, kParticleColor, 180.0f, [](Node& n) {
 			n.Inputs = { ParticlesIn(), F("Length", 0.4f, 0.0f, 60.0f), F("Width", 0.5f, 0.0f, 100.0f), F("End Width", 0.0f, 0.0f, 100.0f),

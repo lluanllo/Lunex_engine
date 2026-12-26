@@ -15,7 +15,7 @@ namespace Lunex::VulkanScene::Passes {
 		template<typename Fn>
 		void ForEachVisible(const SceneFrameData& data, Fn&& fn) {
 			for (const std::vector<DrawItem>* list : { &data.Draws, &data.Transparent })
-				for (const DrawItem& d : *list) fn(d);
+				for (const DrawItem& d : *list) if (d.Crowd < 0) fn(d);   // (where a crowd is only the GPU knows)
 		}
 
 		void ToneMap(PassContext& pc, const BloomResult& bloom, VkPipeline pipeline) {

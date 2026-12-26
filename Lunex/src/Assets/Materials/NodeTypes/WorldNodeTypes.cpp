@@ -74,7 +74,7 @@ namespace Lunex::WorldNodes {
 					P(F("Altitude", 1500.0f, 50.0f, 20000.0f), "Layer"), P(F("Thickness", 2500.0f, 100.0f, 20000.0f), "Layer"),
 					P(F("Shape Scale", 6.0f, 0.5f, 100.0f), "Layer"), P(F("Weather Scale", 40.0f, 1.0f, 500.0f), "Layer"), P(F("Detail", 0.35f, 0.0f, 1.0f), "Layer"),
 					P(F("Wind X", 12.0f, -200.0f, 200.0f), "Wind"), P(F("Wind Z", 4.0f, -200.0f, 200.0f), "Wind"), C("Color", glm::vec4(1.0f)),
-					P(F("Shadow", 0.8f, 0.0f, 1.0f), "Light"), P(F("Haze", 60.0f, 1.0f, 500.0f), "Light"), P(F("Ground Height", 0.0f, -10000.0f, 10000.0f), "Layer"), P(F("Seed", 0.0f, 0.0f, 10000.0f), "Layer") };
+					P(F("Shadow", 0.8f, 0.0f, 1.0f), "Light"), P(F("Haze", 60.0f, 1.0f, 500.0f), "Light"), P(F("Ground Height", 0.0f, -10000.0f, 10000.0f), "Place"), P(F("Seed", 0.0f, 0.0f, 10000.0f), "Place") };
 			});
 			clouds.Unique = true;
 			clouds.Description = "A layer of clouds over the world, to look at from the ground, fly through or see from above. Cloud Type: 0 stratus, 1 tall "

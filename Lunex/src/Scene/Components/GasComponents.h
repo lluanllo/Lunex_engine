@@ -47,6 +47,7 @@ namespace Lunex {
 		float FireIntensity = 2.2f;           // brightness of a thick flame
 		float LightIntensity = 1.0f;          // light the fire gives to the scene
 		bool LightShadows = true;
+		bool CastShadow = true;               // the smoke stops the light of the sun
 
 		// ---- Runtime (not serialized) ----
 		struct Runtime {
@@ -96,7 +97,7 @@ namespace Lunex {
 #define LNX_GAS_DOMAIN_FIELDS(F) F(Resolution) F(PreviewInEditor) F(TimeScale) F(OpenTop) F(OpenSides) F(OpenBottom) F(Collide) \
 	F(Ignition) F(BurnRate) F(Heat) F(Soot) F(Expansion) F(Cooling) F(Lift) F(SmokeWeight) F(Swirl) F(Turbulence) F(TurbulenceSize) \
 	F(Wind) F(AirDrag) F(SmokeFade) F(SmokeColor) F(SmokeDensity) F(Anisotropy) F(FlameTemperature) F(FireTint) F(FireIntensity) \
-	F(LightIntensity) F(LightShadows)
+	F(LightIntensity) F(LightShadows) F(CastShadow)
 #define LNX_GAS_SOURCE_FIELDS(F) F(Fuel) F(Temperature) F(Smoke) F(Flow) F(Velocity) F(Burst) F(InheritVelocity) F(ParticleRadius) F(BreakUp) \
 	F(BreakUpSize) F(Delay) F(Duration) F(Repeat) F(Enabled) F(Force) F(ForceRadius)
 

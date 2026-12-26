@@ -30,12 +30,14 @@ namespace Lunex::VulkanScene {
 	struct DrawLists {
 		std::vector<GPUInstance> Instances;             // one per DrawItem of Draws, Transparent, Casters
 		std::vector<uint32_t> Indices;                  // every batch's instances, one after another
+		uint32_t FirstCrowd = 0;                        // where the instances of SceneFrameData::Crowds start (not in Instances)
+		std::vector<uint32_t> CrowdIndices;             // of each crowd: where its instances are in Indices
 		std::vector<DrawBatch> Opaque, Transparent;     // of SceneFrameData::Draws / Transparent
 		std::vector<DrawBatch> Sun[kSunCascades];       // of SceneFrameData::Casters
 		std::vector<std::vector<DrawBatch>> StaticTiles, MovingTiles;   // of the casters, as LocalShadowWork::Static / Moving
 
 		void Clear() {
-			Instances.clear(); Indices.clear(); Opaque.clear(); Transparent.clear(); StaticTiles.clear(); MovingTiles.clear();
+			Instances.clear(); Indices.clear(); Opaque.clear(); Transparent.clear(); StaticTiles.clear(); MovingTiles.clear(); CrowdIndices.clear();
 			for (auto& cascade : Sun) cascade.clear();
 		}
 	};

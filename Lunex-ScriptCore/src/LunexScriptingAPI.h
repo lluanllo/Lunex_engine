@@ -1085,6 +1085,7 @@ namespace Lunex {
             ragdoll = RagdollOf(m_Self);
             destructible = DestructibleOf(m_Self);
             softBody = SoftBodyOf(m_Self);
+            fire = FireOf(m_Self);
             water = WaterOf(m_Self);
             style = StyleOf(m_Self);
             rig = RigOf(m_Self);
@@ -1160,6 +1161,7 @@ namespace Lunex {
         RagdollAPI ragdoll;
         DestructibleAPI destructible;   // breaking it, and explosions
         SoftBodyAPI softBody;    // pushing it, blowing it up, attaching it
+        FireAPI fire;            // lighting it, putting it out, explosions of gas
         WaterAPI water;          // the water at a point, splashes, and the Water component of this entity
         StyleAPI style;          // the shaders of the image: the Render Style of this entity, or that of the scene
         RigAPI rig;              // drivers, constraints and custom properties of its skeleton
@@ -1229,6 +1231,7 @@ namespace Lunex {
         SpriteAPI SpriteOf(void* entity) { return SpriteAPI(Service<SpriteService>("Lunex.Sprites"), entity); }
         DestructibleAPI DestructibleOf(void* entity) { return DestructibleAPI(Service<DestructionService>("Lunex.Destruction"), entity); }
         SoftBodyAPI SoftBodyOf(void* entity) { return SoftBodyAPI(Service<SoftBodyService>("Lunex.SoftBodies"), entity); }
+        FireAPI FireOf(void* entity) { return FireAPI(Service<FireService>("Lunex.Fire"), entity); }
         WaterAPI WaterOf(void* entity) { return WaterAPI(Service<WaterService>("Lunex.Water"), entity); }
         StyleAPI StyleOf(void* entity) { return StyleAPI(Service<StyleService>("Lunex.Style"), entity); }
         RagdollAPI RagdollOf(void* entity) { return RagdollAPI(Service<RagdollService>("Lunex.Ragdolls"), entity); }

@@ -26,7 +26,7 @@ namespace Lunex::VulkanScene {
 		glm::vec4 Shape{ 0.0f }, Feed{ 0.0f }, Velocity{ 0.0f }, Noise{ 0.0f };
 	};
 	struct GPUGasSolid {
-		enum Kind { Sphere, Box, Cylinder = 3 };
+		enum Kind { Sphere, Box, Cylinder = 3, Motion = 4 };   // Motion: how the voxels of a mesh inside of its box move
 		glm::mat4 ToShape{ 1.0f };
 		glm::vec4 Shape{ 0.0f }, Velocity{ 0.0f }, Spin{ 0.0f }, Middle{ 0.0f };
 	};
@@ -53,7 +53,7 @@ namespace Lunex::VulkanScene {
 		uint32_t Epoch = 0;
 		double Time = 0.0;
 		float Distance = 0.0f;
-		bool Visible = true;
+		bool Visible = true, CastsShadow = true;
 		std::vector<Mover> Sources, Solids;   // of Data.Sources and Data.Solids
 		std::vector<float> Inherit;           // share of its own speed each source gives to the gas
 		std::vector<uint64_t> Emitters;       // whose particles each source is (0: a shape)

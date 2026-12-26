@@ -323,6 +323,22 @@ namespace Lunex {
 		void  (*Attach)(void* entity, int where, void* to, const char* bone);                  // where: 0 nothing, 1 bottom, 2 top, 3 around its point
 	};
 
+	// "Lunex.Fire": GasDomainComponent, GasSourceComponent and the particles that go with them
+	struct FireService {
+		enum Value { Brightness = 0, Light, SmokeDensity, Speed, Fuel, Smoke, Flow, Force };   // up to Speed, of the domain; the others, of the source of the entity
+		enum Vector { Wind = 0, Tint, SmokeColor, Velocity };                                  // the same: Velocity is the source's
+		uint32_t Size;
+		bool  (*Has)(void* entity);
+		void  (*Start)(void* entity);
+		void  (*Stop)(void* entity);
+		void  (*Clear)(void* entity);
+		bool  (*IsFeeding)(void* entity);
+		void  (*SetValue)(void* entity, int which, float value);
+		float (*GetValue)(void* entity, int which);
+		void  (*SetVector)(void* entity, int which, const float* xyz);
+		void  (*GetVector)(void* entity, int which, float* xyz);
+	};
+
 	// "Lunex.Animators": the Animator and its animation graph
 	struct AnimatorService {
 		uint32_t Size;
@@ -1184,6 +1200,47 @@ namespace Lunex {
 		void Set(int which, float value)    { if (m_T) m_T->SetValue(m_E, which, value); }
 		float Get(int which) const          { return m_T ? m_T->GetValue(m_E, which) : 0.0f; }
 		const SoftBodyService* m_T;
+		void* m_E;
+	};
+
+	// fire.Start() lights the fire (or sets off the explosion) of this entity and of what hangs from it, fire.Stop()...
+	class FireAPI {
+	public:
+		FireAPI(const FireService* table = nullptr, void* entity = nullptr) : m_T(table), m_E(entity) {}
+
+		bool Exists() const                 { return m_T && m_T->Has(m_E); }
+		// From the beginning, with its particles: also for an explosion that already went off
+		void Start()                        { if (m_T) m_T->Start(m_E); }
+		// Nothing feeds it any more; what burns goes on until it is spent
+		void Stop()                         { if (m_T) m_T->Stop(m_E); }
+		// The gas of its domain is gone at once
+		void Clear()                        { if (m_T) m_T->Clear(m_E); }
+		bool IsFeeding() const              { return m_T && m_T->IsFeeding(m_E); }
+
+		// ---- Its domain ----
+		void SetBrightness(float value)     { Set(FireService::Brightness, value); }
+		void SetLight(float value)          { Set(FireService::Light, value); }
+		void SetSmokeDensity(float value)   { Set(FireService::SmokeDensity, value); }
+		// Times the real one: 0.2 for slow motion
+		void SetSpeed(float times)          { Set(FireService::Speed, times); }
+		void SetWind(const Vec3& speed)     { Put(FireService::Wind, speed); }
+		void SetTint(const Vec3& color)     { Put(FireService::Tint, color); }
+		void SetSmokeColor(const Vec3& color) { Put(FireService::SmokeColor, color); }
+
+		// ---- The source of this entity ----
+		void SetFuel(float value)           { Set(FireService::Fuel, value); }
+		float GetFuel() const               { return Get(FireService::Fuel); }
+		void SetSmoke(float value)          { Set(FireService::Smoke, value); }
+		void SetFlow(float value)           { Set(FireService::Flow, value); }
+		// N s that it pushes bodies with each time it starts
+		void SetForce(float value)          { Set(FireService::Force, value); }
+		void SetVelocity(const Vec3& speed) { Put(FireService::Velocity, speed); }
+
+	private:
+		void Set(int which, float value)    { if (m_T) m_T->SetValue(m_E, which, value); }
+		float Get(int which) const          { return m_T ? m_T->GetValue(m_E, which) : 0.0f; }
+		void Put(int which, const Vec3& v)  { const float a[3] = { v.x, v.y, v.z }; if (m_T) m_T->SetVector(m_E, which, a); }
+		const FireService* m_T;
 		void* m_E;
 	};
 

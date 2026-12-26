@@ -4,6 +4,7 @@
 #include "Core/JobSystem/JobSystem.h"
 #include "Log/Log.h"
 #include "Renderer/Vulkan/SceneRenderer/Passes/PassContext.h"
+#include "Renderer/Vulkan/SceneRenderer/Volumes/SmokeShadowMap.h"
 #include "Renderer/Vulkan/SceneRenderer/Resources/PipelineBuilder.h"
 #include "Renderer/Vulkan/SceneRenderer/Resources/ShaderModules.h"
 
@@ -82,6 +83,14 @@ namespace Lunex::VulkanScene {
 		if (d.VS) DestroyModule(d.VS);
 		if (d.FS) DestroyModule(d.FS);
 		if (!m_Draw) { LNX_LOG_ERROR("Gas: no pipeline to draw it"); return false; }
+		d.VS = CompileModule(RasterShaderSource("gas/draw.vert"), ShaderStage::Vertex, "gas/draw.vert", { "SHADOW" });
+		d.FS = CompileModule(RasterShaderSource("gas/shadow.frag"), ShaderStage::Fragment, "gas/shadow.frag");
+		d.Colors = { SmokeShadowMap::kFormat };
+		d.BlendMode = Blend::Additive;
+		if (d.VS && d.FS) m_Shadow = CreatePipeline(d);
+		if (d.VS) DestroyModule(d.VS);
+		if (d.FS) DestroyModule(d.FS);
+		if (!m_Shadow) LNX_LOG_ERROR("Gas: no pipeline for its shadow, it casts none");
 		m_Failed = false;
 		return true;
 	}
@@ -361,12 +370,25 @@ namespace Lunex::VulkanScene {
 			speed(domain.Sources[i], linear, spin);
 			domain.Data.Sources[i].Velocity += glm::vec4(linear * domain.Inherit[i], 0.0f);
 		}
+		int kept = 0;
 		for (size_t i = 0; i < domain.Solids.size(); i++) {
 			speed(domain.Solids[i], linear, spin);
-			domain.Data.Solids[i].Velocity = glm::vec4(linear, 0.0f);
-			domain.Data.Solids[i].Spin = glm::vec4(spin, 0.0f);
+			GPUGasSolid& solid = domain.Data.Solids[i];
+			if (static_cast<int>(solid.Shape.w) == GPUGasSolid::Motion && linear == glm::vec3(0.0f) && spin == glm::vec3(0.0f)) continue;
+			solid.Velocity = glm::vec4(linear, 0.0f);
+			solid.Spin = glm::vec4(spin, 0.0f);
+			domain.Data.Solids[kept++] = solid;
 		}
+		domain.Data.Counts.y = kept;
 		v.Placed = std::move(placed);
+	}
+
+	void GasSimulation::BeginSets() {
+		auto& ctx = VulkanContext::Get();
+		if (m_PoolFrame == ctx.GetFrameNumber()) return;
+		m_PoolFrame = ctx.GetFrameNumber();
+		m_SetsUsed = 0;
+		vkResetDescriptorPool(ctx.GetDevice(), m_Pools[ctx.GetFrameIndex()], 0);
 	}
 
 	bool GasSimulation::Update(PassContext& pc, std::vector<GasDomain>& domains) {
@@ -380,7 +402,7 @@ namespace Lunex::VulkanScene {
 			else ++it;
 		}
 		if (domains.empty() || pc.Width() < 16 || pc.Height() < 16 || !EnsurePipelines(pc.Pipelines().Set0Layout)) return false;
-		if (m_PoolFrame != frame) { m_PoolFrame = frame; m_SetsUsed = 0; vkResetDescriptorPool(ctx.GetDevice(), m_Pools[slot], 0); }
+		BeginSets();
 
 		const VkCommandBuffer cmd = pc.Cmd;
 		pc.Frame.Gas.Ensure(static_cast<VkDeviceSize>(kGasDomainStride) * domains.size(), VK_BUFFER_USAGE_STORAGE_BUFFER_BIT);
@@ -461,6 +483,32 @@ namespace Lunex::VulkanScene {
 			vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, m_Layout, 0, 2, sets, 0, nullptr);
 			const GasPush push{ glm::ivec4(static_cast<int>(pc.Resources.FrameCounter & 1023), VulkanContext::Get().HasDepthClipControl() ? 1 : 0, 0, 0), {} };
 			vkCmdPushConstants(cmd, m_Layout, kStages, 0, sizeof(push), &push);
+			vkCmdDraw(cmd, 36, 1, 0, 0);
+			pc.Stats.DrawCalls++;
+		}
+	}
+
+	void GasSimulation::DrawShadow(PassContext& pc, const std::vector<GasDomain>& domains) {
+		if (domains.empty() || !EnsurePipelines(pc.Pipelines().Set0Layout) || !m_Shadow) return;
+		BeginSets();
+		const VkCommandBuffer cmd = pc.Cmd;
+		// (Update writes the same domains in the same places later in this frame)
+		pc.Frame.Gas.Ensure(static_cast<VkDeviceSize>(kGasDomainStride) * domains.size(), VK_BUFFER_USAGE_STORAGE_BUFFER_BIT);
+		vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, m_Shadow);
+		for (size_t i = 0; i < domains.size(); i++) {
+			const GasDomain& domain = domains[i];
+			const auto it = m_Volumes.find(domain.Id);
+			if (!domain.CastsShadow || domain.Data.Sun.w < 0.0f || it == m_Volumes.end()) continue;
+			Volume& v = it->second;
+			if (!v.Medium[0] || v.Fresh || v.Asleep || !(v.Grid == domain.Grid)) continue;
+			const Active active{ &domain, &v, static_cast<uint32_t>(i) * kGasDomainStride };
+			GPUGasDomain data = domain.Data;
+			data.Step = glm::vec4(0.0f, domain.Grid.CellSize, 0.0f, static_cast<float>(domain.Id % 64) * 7.31f);
+			std::memcpy(static_cast<uint8_t*>(pc.Frame.Gas.Buf.Memory.Mapped) + active.Offset, &data, sizeof(data));
+			const VkDescriptorSet set = MakeSet(pc, active, { { v.Medium[0].get() } });
+			if (!set) continue;
+			const VkDescriptorSet sets[2] = { pc.Frame.Set0, set };
+			vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, m_Layout, 0, 2, sets, 0, nullptr);
 			vkCmdDraw(cmd, 36, 1, 0, 0);
 			pc.Stats.DrawCalls++;
 		}

@@ -30,6 +30,7 @@
 #include "Renderer/PostProcess/PostProcessRenderer.h"
 #include "Renderer/Texture.h"
 #include "Scene/Camera/CameraData.h"
+#include "Scene/Scene.h"
 
 #include <algorithm>
 #include <chrono>
@@ -161,7 +162,7 @@ namespace Lunex {
 		SceneFrameData& data = r.Gathered;
 		data.Clear();
 		const PostProcessConfig& pp = PostProcessRenderer::GetConfig();
-		GatherLights(scene, view, pathTrace || tracedLight, { pp.EmissiveLightIntensity, pp.EmissiveShadows }, r.Gas, data);
+		GatherLights(scene, view, pathTrace || tracedLight, { pp.EmissiveLightIntensity, pp.EmissiveShadows }, r.Gas, r.Particles, data);
 		stats.Lights = static_cast<uint32_t>(data.Lights.size());
 		const glm::mat4 viewProj = view.Projection * view.View;
 		const ViewFrustum frustum = ViewFrustum::FromViewProjection(viewProj);
@@ -220,7 +221,9 @@ namespace Lunex {
 		LightClusters clusters = BuildLightClusters(LightReaches(data.Lights), view.View, view.Projection);
 		ubo.Clusters = clusters.Grid;
 		ubo.ClusterDepth = clusters.Depth;
+		if (tracedLight) r.Traced.SetWorld(scene.GetWorld());
 		if (tracedLight) r.Traced.Place(view.CameraPosition, TracedLightSettingsOf(pp), tracer, ubo);
+		r.Smoke.Place(shadowsOn && !pathTrace ? &data : nullptr, view.CameraPosition, ubo);
 		LocalShadowLayout localShadows;
 		LocalShadowWork localWork;
 		if (shadowsOn && !data.LocalCandidates.empty() && !data.Casters.empty()) {
@@ -245,6 +248,8 @@ namespace Lunex {
 		r.Volumes.Bake(cmd, fr.Pool, fr.Volumes.Buf.Handle, static_cast<uint32_t>(data.Volumes.size()));
 		PassContext pc{ cmd, r, vt, fr, view, stats };
 		Passes::CloudShadows(pc, data);
+		Passes::SmokeShadows(pc, data);
+		r.Particles.PlaceMeshes(pc, data, lists.FirstCrowd);
 		Passes::SunShadow(pc, data.Casters, lists, sun, sunShadow);
 		timer.Mark(cmd, RasterPass::SunShadow);
 		Passes::LocalShadows(pc, data.Casters, lists, localShadows, localWork);

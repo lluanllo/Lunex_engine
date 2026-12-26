@@ -37,6 +37,9 @@ namespace Lunex {
 		// Every emitter of the scene: the components, and those that geometry nodes make
 		static void ForEachEmitter(Scene& scene, const std::function<void(entt::entity, struct ParticleSystemComponent&)>& fn);
 
+		// Color at a share of the life, times the intensity (without the tint of its birth)
+		static glm::vec4 ColorAt(const struct ParticleSystemComponent& ps, float t);
+
 		// ---- Rendering helpers (called by SceneRenderSystem) ----
 		// Mesh particles of the Simple simulation, inside the geometry pass
 		static void SubmitMeshParticles(Scene* scene, entt::registry& registry, bool deferred);

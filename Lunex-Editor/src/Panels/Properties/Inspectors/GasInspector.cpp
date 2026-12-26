@@ -111,6 +111,7 @@ namespace Lunex::Inspectors {
 			PropertyColor("Fire Tint", d.FireTint, "Over the color of the temperature");
 			PropertyFloat("Fire Intensity", d.FireIntensity, 0.1f, 0.0f, 1000.0f);
 			PropertySlider("Light On The Scene", d.LightIntensity, 0.0f, 4.0f, "%.2f", "What the fire lights around it");
+			PropertyCheckbox("Smoke Casts Shadow", d.CastShadow, "The smoke darkens what is behind it from the sun");
 			PropertyCheckbox("Light Casts Shadows", d.LightShadows, "A shadow map that is drawn again every frame");
 			ComponentDrawer::EndIndent();
 		});
