@@ -77,6 +77,18 @@ namespace Lunex::UI::ContextMenu {
 		PopMenuStyle();
 	}
 
+	bool BeginInBar(const char* label) {
+		PushMenuStyle();
+		if (ImGui::BeginMenu(label)) return true;
+		PopMenuStyle();
+		return false;
+	}
+
+	void EndInBar() {
+		ImGui::EndMenu();
+		PopMenuStyle();
+	}
+
 	void Header(Icon icon, ImU32 color, const std::string& title, const std::string& subtitle) {
 		ImDrawList* dl = ImGui::GetWindowDrawList();
 		const ImVec2 pos = ImGui::GetCursorScreenPos();
@@ -110,9 +122,9 @@ namespace Lunex::UI::ContextMenu {
 		return pressed;
 	}
 
-	bool CheckItem(const char* label, Icon icon, bool checked) {
+	bool CheckItem(const char* label, Icon icon, bool checked, const char* shortcut) {
 		const ImVec2 pos = ImGui::GetCursorScreenPos();
-		const bool pressed = ImGui::MenuItemEx(label, IconSlot(), nullptr, checked, true);
+		const bool pressed = ImGui::MenuItemEx(label, IconSlot(), shortcut, checked, true);
 		ItemIcon(pos, icon, U32(Colors::TextPrimary()));
 		return pressed;
 	}

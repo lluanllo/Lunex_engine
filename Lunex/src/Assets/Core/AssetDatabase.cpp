@@ -37,57 +37,60 @@ namespace Lunex {
 		m_IsInitialized = true;
 	}
 
-	void AssetDatabase::ScanAssets() {
+	bool AssetDatabase::ScanAssets() {
 		std::lock_guard<std::mutex> lock(m_Mutex);
-		
-		m_Assets.clear();
-		m_PathToID.clear();
-		
+
 		if (!std::filesystem::exists(m_AssetsFolder)) {
 			LNX_LOG_ERROR("Assets folder not found: {0}", m_AssetsFolder.string());
-			return;
+			const bool changed = !m_Assets.empty();
+			m_Assets.clear();
+			m_PathToID.clear();
+			return changed;
 		}
-		
-		ScanDirectory(m_AssetsFolder);
-		
-		LNX_LOG_INFO("AssetDatabase scan complete - found {0} assets", m_Assets.size());
-	}
 
-	void AssetDatabase::ScanDirectory(const std::filesystem::path& directory) {
+		const std::unordered_map<UUID, AssetDatabaseEntry> before = std::move(m_Assets);
+		m_Assets.clear();
+		m_PathToID.clear();
+		std::unordered_map<std::wstring, const AssetDatabaseEntry*> known;
+		for (const auto& [id, entry] : before) known.emplace(entry.RelativePath.generic_wstring(), &entry);
+
+		size_t read = 0;
 		try {
-			for (const auto& entry : std::filesystem::recursive_directory_iterator(directory)) {
-				if (entry.is_regular_file()) {
-					std::string extension = entry.path().extension().string();
-					std::transform(extension.begin(), extension.end(), extension.begin(), ::tolower);
-					
-					AssetType type = GetAssetTypeFromExtension(extension);
-					if (type != AssetType::None) {
-						AssetDatabaseEntry assetEntry = ExtractAssetMetadata(entry.path());
-						RegisterAsset(assetEntry);
+			for (const auto& file : std::filesystem::recursive_directory_iterator(m_AssetsFolder, std::filesystem::directory_options::skip_permission_denied)) {
+				try {
+					if (!file.is_regular_file() || GetAssetTypeFromExtension(file.path().extension().string()) == AssetType::None) continue;
+					const std::filesystem::path relative = file.path().lexically_relative(m_AssetsFolder);
+					// (the size and the time come with the listing of the folder: nothing is opened for these)
+					const auto it = known.find(relative.generic_wstring());
+					if (it != known.end() && it->second->FileSize == file.file_size() && it->second->LastModified == file.last_write_time()) {
+						RegisterAsset(*it->second);
+						continue;
 					}
+					RegisterAsset(ExtractAssetMetadata(file, relative));
+					read++;
+				}
+				catch (const std::exception& e) {   // (a name the code page of the system does not have, one deleted meanwhile)
+					LNX_LOG_WARN("AssetDatabase: a file was left out: {0}", e.what());
 				}
 			}
 		}
 		catch (const std::exception& e) {
-			LNX_LOG_ERROR("Error scanning directory {0}: {1}", directory.string(), e.what());
+			LNX_LOG_ERROR("Error scanning directory {0}: {1}", m_AssetsFolder.string(), e.what());
 		}
+
+		LNX_LOG_INFO("AssetDatabase: {0} assets, {1} of them read", m_Assets.size(), read);
+		return read > 0 || m_Assets.size() != before.size();
 	}
 
-	AssetDatabaseEntry AssetDatabase::ExtractAssetMetadata(const std::filesystem::path& filePath) {
+	AssetDatabaseEntry AssetDatabase::ExtractAssetMetadata(const std::filesystem::directory_entry& file, const std::filesystem::path& relative) {
 		AssetDatabaseEntry entry;
-		
-		entry.RelativePath = GetRelativePath(filePath);
-		entry.Name = filePath.stem().string();
-		entry.FileSize = std::filesystem::file_size(filePath);
-		entry.LastModified = std::filesystem::last_write_time(filePath);
-		
-		std::string extension = filePath.extension().string();
-		std::transform(extension.begin(), extension.end(), extension.begin(), ::tolower);
-		entry.Type = GetAssetTypeFromExtension(extension);
-		
-		entry.AssetID = GenerateAssetID(filePath);
-		entry.Dependencies = ExtractDependencies(filePath, entry.Type);
-		
+		entry.RelativePath = relative;
+		entry.Name = file.path().stem().string();
+		entry.FileSize = file.file_size();
+		entry.LastModified = file.last_write_time();
+		entry.Type = GetAssetTypeFromExtension(file.path().extension().string());
+		entry.AssetID = GenerateAssetID(file.path());
+		entry.Dependencies = ExtractDependencies(file.path(), entry.Type);
 		return entry;
 	}
 
@@ -356,6 +359,7 @@ namespace Lunex {
 			out << YAML::Key << "Type" << YAML::Value << (int)entry.Type;
 			out << YAML::Key << "Name" << YAML::Value << entry.Name;
 			out << YAML::Key << "FileSize" << YAML::Value << entry.FileSize;
+			out << YAML::Key << "Modified" << YAML::Value << static_cast<int64_t>(entry.LastModified.time_since_epoch().count());
 			
 			if (!entry.Dependencies.empty()) {
 				out << YAML::Key << "Dependencies" << YAML::Value << YAML::BeginSeq;
@@ -418,10 +422,8 @@ namespace Lunex {
 					entry.Name = assetNode["Name"].as<std::string>();
 					entry.FileSize = assetNode["FileSize"].as<size_t>(0);
 					
-					std::filesystem::path absolutePath = GetAbsolutePath(entry.RelativePath);
-					if (std::filesystem::exists(absolutePath)) {
-						entry.LastModified = std::filesystem::last_write_time(absolutePath);
-					}
+					// (of the version that was read. Without it, the next scan reads the file)
+					entry.LastModified = std::filesystem::file_time_type(std::filesystem::file_time_type::duration(assetNode["Modified"].as<int64_t>(0)));
 					
 					if (assetNode["Dependencies"]) {
 						for (const auto& dep : assetNode["Dependencies"]) {

@@ -32,8 +32,8 @@ namespace Lunex::UI {
 	};
 
 	namespace PickerMenu {
-		// Popup with its look; End only when it returned true
-		bool Begin(const char* popup);
+		// Popup with its look; End only when it returned true. Centered: in the middle of the editor, not at the mouse
+		bool Begin(const char* popup, bool centered = false);
 		void End();
 		// `id` remembers the recent ones. True the frame one is picked (its Pick was called, the popup closes).
 		// The items of a category have to be together

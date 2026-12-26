@@ -17,14 +17,38 @@
 #include "Renderer/Texture.h"
 #include "Core/Core.h"
 
+#include "UI/Icons/Icons.h"
+
+#include <filesystem>
 #include <functional>
+#include <optional>
 #include <string>
+#include <vector>
 
 namespace Lunex {
+
+	// A line of a menu: the menus draw them, and the search box finds them
+	struct MenuEntry {
+		std::string Section, Name;
+		UI::Icon Symbol = UI::Icon::File;
+		std::function<void()> Run;
+		std::string Help = {};
+		std::string Shortcut = {};
+		bool Enabled = true;
+		std::optional<bool> Checked = {};
+	};
 
 	class MenuBarPanel {
 	public:
 		MenuBarPanel() = default;
+
+		// (menu, its lines), as they are now
+		static constexpr const char* Menus[] = { "File", "Edit", "View", "Build", "Preferences", "Help" };
+		std::vector<MenuEntry> GetEntries(const std::string& menu) const;
+		std::function<void()> OnSearch;                                     // the box that finds everything
+		// The projects opened last, and how to open one
+		std::function<std::vector<std::filesystem::path>()> GetRecentProjects;
+		std::function<void(const std::filesystem::path&)> OnOpenRecentProject;
 		
 		void OnImGuiRender();
 		
@@ -66,12 +90,7 @@ void SetOnOpenOutlinePreferencesCallback(const std::function<void()>& callback) 
 	private:
 		// Render helpers
 		void RenderLogo();
-		void RenderFileMenu();
-		void RenderEditMenu();
-		void RenderViewMenu();
-		void RenderPreferencesMenu();
-		void RenderHelpMenu();
-		void RenderBuildMenu();
+		void RenderMenu(const char* menu);
 		void RenderPluginsMenu();
 		void RenderStatusInfo();
 

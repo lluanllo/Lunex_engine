@@ -53,5 +53,7 @@ namespace Lunex::AssetFiles {
 	void ShowInExplorer(const std::filesystem::path& path, bool selectFile);
 	// Opens a file with the application the system has for it
 	void OpenWithSystem(const std::filesystem::path& path);
+	// A file that a message names (its path, or only its name if it is in the project): shaders in the Shader Editor
+	void OpenSource(const std::string& file, int line);
 
 }

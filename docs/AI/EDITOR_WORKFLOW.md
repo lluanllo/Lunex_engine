@@ -14,6 +14,7 @@ Checked against commit `aea176a` (2026-12-22). Read from the source; most steps 
 | **Unsaved changes** | New Scene, Open Scene, New or Open Project, the graphics API switch, File > Exit and the window's X ask Save / Don't save / Cancel when the scene has unsaved changes (`*` after its name in the menu bar). Benchmark and soak runs are never asked (`UnsavedWork`). Asset editors (node graphs, audio, sequences) are **not** part of that question: their `*` is in their own title |
 | **Save Scene As / Open Scene** | The editor's own dialogs over the project's assets (`SceneDialog`), with the system's behind `Other location...` / `Browse...`; without a project, the system's. Saving a scene that has no file is asynchronous: `SceneSession::Save` / `SaveAs` report through their callback |
 | **Creating** | One picker for all (`UI::PickerMenu`, `Lunex-Editor/src/UI/Controls/PickerMenu.h`): "+ Create", right click on empty space of the hierarchy and Shift+A (entities, `EntityCreateMenu`), "+ Add" of Properties (components: the help line is the last argument of their entry in `ComponentInspectorRegistry.cpp`), "+ New" of the Content Browser (assets: `kAssetKinds` in `ContentBrowserPanel.cpp`). Typing searches names, categories and help ("ptl" finds Point Light), arrows and Enter pick, the last ones used come first. A new entry goes in those tables, not in a menu of its own |
+| **Finding anything** | Ctrl+Space, or the box at the right of the menu bar (`Editor/Commands/SearchEverything.h`): the commands of the menus, the entities of the open scene and the files of the project in one list. Enter runs the command, selects and frames the entity, or opens the file in its editor (images and models are shown in the content browser). The menus and this list draw the same table, `MenuBarPanel::GetEntries` |
 | **Naming assets** | In place, on the card (`FileGrid::BeginRename`): F2, Rename, and every new asset, which opens in its editor once named. The extension is kept |
 | **Autosave** | Every 2 minutes, a modified scene in Edit mode is copied to `Cache/Autosave` of the project, never over the scene. Saving or "Don't save" removes it. Opening a scene with a newer autosave offers Recover or Discard. Off in automated runs |
 | **Delete in the Content Browser** | Asks once, then moves files and folders to the recycle bin (Linux: the freedesktop trash). What cannot go there is left where it is, with an error. No undo in the editor |
@@ -54,7 +55,7 @@ Run the editor from `Lunex-Editor/` (see [Build and test](BUILD_AND_TEST.md)). A
 | Panel title | Opens with | For |
 |---|---|---|
 | Scene Hierarchy, Properties, Content Browser, Viewport, Settings | always shown | Settings pages: Render, Path Tracing, Raster, World (opens World Nodes), Physics, Viewport, Project (start scene) |
-| Console | shown at start; the grave accent key | log and commands (`help`). Search, one button per kind of message with its count (Trace starts hidden), equal lines in a row counted as one, right-click a line to copy it, "Export..." writes what the filters show |
+| Console | shown at start; the grave accent key | log and commands. One row: search, a switch per kind of message with its count (Trace starts hidden; Script and Compile appear when there are any), clear, and a menu (follow, copy or export what is shown, only one category, new log, PowerShell and CMD tabs). Equal lines in a row count as one; a double click on a line that names a file (`name.cpp(12)`) opens it, shaders at their line. Tab completes a command and what is written shows the ones that match; `script <file>` runs the commands of a text file of the assets folder |
 | Stats | shown at start; F1 or View > Stats | frame time and its breakdown, triangles drawn. On Vulkan raster also the time of each GPU pass, what the levels of detail save and the video memory of the editor |
 | Scene Cost | View > Scene Cost | models, textures and lights of the scene from the most to the least expensive (counted, not measured: `SceneCost::Count`), with advice; a click selects the entities that use one |
 | Timeline | shown at start; View > Timeline | playback bar |
@@ -153,7 +154,7 @@ New files: add the file, then run premake.
 
 **Menu command**
 1. A `std::function<void()>` in `Lunex-Editor/src/Panels/MenuBarPanel.h` (like `OnOpenAudio`).
-2. `if (MenuItem("Label", "Shortcut") && OnX) OnX();` in the matching `Render...Menu` of `MenuBarPanel.cpp`.
+2. A line in the table of its menu, in `MenuBarPanel::GetEntries` (section, name, icon, function, help and `KeysOf("Action.Name")` if it has keys): the menu and the search box both show it.
 3. Assign it in `EditorLayer::ConnectMenuBar`. A menu's shortcut text binds nothing: add the action too.
 
 **Shortcut**

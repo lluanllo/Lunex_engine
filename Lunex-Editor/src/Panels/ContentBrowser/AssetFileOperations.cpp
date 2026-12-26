@@ -15,6 +15,7 @@
 #include "Audio/AudioEngine.h"
 #include "Scripting/Blueprint/Blueprint.h"
 #include "Geometry/Asset/GeometryNodesAsset.h"
+#include "Panels/ShaderEditorPanel.h"
 #include "Project/ProjectManager.h"
 #include "Core/UUID.h"
 #include "Editor/Scene/SceneSession.h"
@@ -23,6 +24,9 @@
 
 #include <algorithm>
 #include <fstream>
+
+#include <Windows.h>
+#include <shellapi.h>
 
 namespace Lunex::AssetFiles {
 
@@ -326,15 +330,32 @@ namespace Lunex::AssetFiles {
 	// ------------------------------------------------------------------------
 
 	void ShowInExplorer(const fs::path& path, bool selectFile) {
-		const std::string command = selectFile
-			? "explorer /select,\"" + path.string() + "\""
-			: "explorer \"" + path.string() + "\"";
-		system(command.c_str());
+		std::wstring native = path.wstring();
+		std::replace(native.begin(), native.end(), L'/', L'\\');
+		if (selectFile) ShellExecuteW(nullptr, L"open", L"explorer.exe", (L"/select,\"" + native + L"\"").c_str(), nullptr, SW_SHOWNORMAL);
+		else ShellExecuteW(nullptr, L"open", native.c_str(), nullptr, nullptr, SW_SHOWNORMAL);
+	}
+
+	void OpenSource(const std::string& file, int line) {
+		fs::path path = file;
+		std::error_code error;
+		if (!path.is_absolute() || !fs::exists(path, error)) {
+			// Only its name is known: the one of the project
+			const fs::path name = path.filename();
+			path.clear();
+			for (auto it = fs::recursive_directory_iterator(Project::GetActiveAssetDirectory(), fs::directory_options::skip_permission_denied, error); it != fs::recursive_directory_iterator(); it.increment(error)) {
+				if (error) break;
+				if (it->path().filename() == name) { path = it->path(); break; }
+			}
+			if (path.empty()) { LNX_LOG_WARN("{0} is not in the project", file); return; }
+		}
+		if (AssetFileTypes::Extension(path) == ".lushader") ShaderEditorPanel::Open(path, line);
+		else OpenWithSystem(path);
 	}
 
 	void OpenWithSystem(const fs::path& path) {
-		const std::string command = "cmd /c start \"\" \"" + path.string() + "\"";
-		system(command.c_str());
+		if (reinterpret_cast<INT_PTR>(ShellExecuteW(nullptr, L"open", path.wstring().c_str(), nullptr, nullptr, SW_SHOWNORMAL)) <= 32)
+			LNX_LOG_WARN("Nothing on this computer opens {0}", path.filename().string());
 	}
 
 }

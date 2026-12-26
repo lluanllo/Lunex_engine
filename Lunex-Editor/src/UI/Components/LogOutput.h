@@ -13,6 +13,7 @@
 #include <string>
 #include <mutex>
 #include <filesystem>
+#include <functional>
 
 namespace Lunex::UI {
 
@@ -84,11 +85,11 @@ namespace Lunex::UI {
 		Color CompileWarningColor = Color(1.0f, 0.65f, 0.0f, 1.0f);
 		
 		// UI colors
-		Color TimestampColor = Color(0.344f, 0.344f, 0.344f, 1.0f);
+		Color TimestampColor = Color(0.42f, 0.42f, 0.43f, 1.0f);
 		Color CategoryColor = Color(0.35f, 0.60f, 0.80f, 1.0f);
 		
 		// Sizing
-		float MessageSpacing = 2.0f;
+		float MessageSpacing = 3.0f;
 	};
 	
 	// ============================================================================
@@ -129,9 +130,13 @@ namespace Lunex::UI {
 		void Clear();
 		
 		// Rendering
-		void RenderFilterBar();
+		// actions: buttons of the owner at the right of the search, actionsWidth pixels of them
+		void RenderFilterBar(const std::function<void()>& actions = {}, float actionsWidth = 0.0f);
 		void RenderMessages();
-		void Render();  // Combined filter bar + messages
+		void DrawMenuItems();   // of its options, in a ContextMenu
+
+		// A double click on a line that names a place in a file ("name.cpp(12): ...")
+		static inline std::function<void(const std::string& file, int line)> OnOpenSource;
 		
 		// Access
 		LogOutputStyle& GetStyle() { return m_Style; }
@@ -151,11 +156,11 @@ namespace Lunex::UI {
 		enum Kind { Trace = 0, Info, Warnings, Errors, Script, Compile, KindCount };
 		static Kind KindOf(LogLevel level);
 		bool& Shown(int kind);
-		void DrawLogMessage(const LogMessage& msg, int index);
+		void DrawLogMessage(const LogMessage& msg, int index, float timeWidth);
+		std::string Shown() const;   // the lines the filters let through, as text
 		bool PassesFilters(const LogMessage& msg) const;
 		Color GetLogLevelColor(LogLevel level) const;
 		const char* GetLogLevelIcon(LogLevel level) const;
-		const char* GetLogLevelName(LogLevel level) const;
 		
 	private:
 		std::vector<LogMessage> m_Messages;

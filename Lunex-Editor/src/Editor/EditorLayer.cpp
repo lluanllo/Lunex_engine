@@ -4,6 +4,7 @@
 #include "Editor/Commands/EditorActions.h"
 #include "Plugins/PluginManager.h"
 #include "Editor/Commands/EditorConsoleCommands.h"
+#include "Panels/ContentBrowser/AssetFileOperations.h"
 #include "Editor/Undo/UndoDocuments.h"
 #include "Editor/Undo/UndoHistory.h"
 #include "Editor/Sculpt/SculptSession.h"
@@ -105,6 +106,7 @@ namespace Lunex {
 		m_EditorCamera.LookAt(glm::vec3(0.0f, 0.75f, 0.0f));
 
 		EditorConsoleCommands::Register(m_ConsolePanel, m_Scenes, m_Projects, [this] { m_ProjectLauncher.OpenCreate(); });
+		UI::LogOutput::OnOpenSource = &AssetFiles::OpenSource;
 		m_ConsolePanel.AddLog("Lunex Editor initialized", LogLevel::Info, "System");
 		m_ConsolePanel.AddLog("Welcome! Type 'help' to see available commands", LogLevel::Info, "System");
 
@@ -143,7 +145,7 @@ namespace Lunex {
 			m_Scenes, m_Projects, m_Selection, m_EntityOperations, m_EditorCamera, m_GizmoOperation,
 			m_ContentBrowserPanel, m_SceneHierarchyPanel, m_ViewportPanel, m_StatsPanel, m_OutlinePreferencesPanel.GetPreferences(),
 			m_ConsolePanel, m_InputSettingsPanel,
-			[this] { m_ProjectLauncher.OpenCreate(); }, [this] { m_CompileProject.Open(); } });
+			[this] { m_ProjectLauncher.OpenCreate(); }, [this] { m_CompileProject.Open(); }, [this] { m_Search.Open(); } });
 	}
 
 	void EditorLayer::ConnectSessions() {
@@ -213,6 +215,13 @@ namespace Lunex {
 		m_MenuBarPanel.CanUndo = [this] { return m_Scenes.IsEditing() && UndoHistory::Get().CanUndo(); };
 		m_MenuBarPanel.CanRedo = [this] { return m_Scenes.IsEditing() && UndoHistory::Get().CanRedo(); };
 		m_MenuBarPanel.OnOpenHistory = [this] { m_ShowHistory = true; };
+		m_MenuBarPanel.OnSearch = [this] { m_Search.Open(); };
+		m_MenuBarPanel.GetRecentProjects = [this] { return m_ProjectLauncher.GetRecentProjects(); };
+		m_MenuBarPanel.OnOpenRecentProject = [this](const std::filesystem::path& project) { m_Projects.RequestOpen(project); };
+		m_Search.OnEntity = [this](Entity entity) {
+			m_Selection.Select(entity);
+			FocusSelectedEntity();
+		};
 		m_MenuBarPanel.OnCut = [this] { m_EntityOperations.CutToClipboard(); };
 		m_MenuBarPanel.OnCopy = [this] { m_EntityOperations.CopyToClipboard(); };
 		m_MenuBarPanel.OnPaste = [this] { m_EntityOperations.Paste(); };
@@ -544,6 +553,7 @@ namespace Lunex {
 		m_Dockspace.Begin();
 		ShowSceneName();
 		{ ProfileScope scope("MenuBar"); m_MenuBarPanel.OnImGuiRender(); }
+		m_Search.OnImGuiRender(m_MenuBarPanel, m_Scenes.Active().get(), m_ContentBrowserPanel);
 		RenderPanels();
 
 		Entity selected = m_Selection.GetActive();

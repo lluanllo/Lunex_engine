@@ -54,6 +54,8 @@ namespace Lunex {
 		// Call whenever a project is opened/created so it shows up first next time
 		void AddRecentProject(const std::filesystem::path& projectFile);
 
+		std::vector<std::filesystem::path> GetRecentProjects() const;   // the last opened first
+
 		void SetOnOpenProject(std::function<void(const std::filesystem::path&)> cb) { m_OnOpenProject = std::move(cb); }
 		void SetOnBrowseProject(std::function<void()> cb) { m_OnBrowseProject = std::move(cb); }
 		void SetOnCreateProject(std::function<void(const std::string&, const std::filesystem::path&, ProjectTemplate)> cb) { m_OnCreateProject = std::move(cb); }

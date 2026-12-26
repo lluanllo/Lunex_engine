@@ -12,8 +12,8 @@ Estados: **hecho**, **en curso**, **pendiente**.
 | H | Luz: el ojo que se adapta (hecho en Vulkan), nubes volumétricas (primera parte hecha), cielo físico con día, noche, luna y estrellas (hecho en Vulkan), profundidad invertida y un raster más real | | en curso |
 | I | Curvas en la escena, rutas de personajes | | pendiente |
 | J | Audio: otra forma de trabajar | I (sonidos a lo largo de una curva) | en curso: hechos las formas de onda, el alcance arrastrable, oír sin Play, la lista de voces, los pasos por superficie, las zonas de ambiente, las paredes por material y los parámetros sin código; falta el grafo de sonido y compartir la atenuación |
-| K | Interfaz del editor, launcher y pantallas de carga | D1 | en curso (hechas las pantallas de carga del editor, las pasadas de GPU en Stats, la ventana de importar modelos y el launcher con Git, plantillas y plugins) |
-| L | Partículas nuevas, en la GPU | B1 | pendiente |
+| K | Interfaz del editor, launcher y pantallas de carga | D1 | en curso (hechos el buscador general con Ctrl+Espacio, los menús, la consola, los menús de crear, las pantallas de carga del editor, las pasadas de GPU en Stats, la ventana de importar modelos y el launcher con Git, plantillas y plugins) |
+| L | Partículas nuevas, en la GPU | B1 | en curso (hechas las de GPU y los efectos con nodos; faltan luces, mallas, sombras y colisión con el mundo) |
 | M | Destrucción y cuerpos blandos | B1 | hecho |
 | N | Fuego, humo y explosiones en un dominio; fluidos como mallas | I, L | hecho en lo principal: fuego, explosiones, lagos, ríos y chorros |
 | O | Shaders propios, también para la iluminación | | hecho |

@@ -343,6 +343,104 @@ namespace Lunex::UI {
 				p.Line(0.24f, 0.62f, 0.5f, 0.62f);
 				p.Rect(0.5f, 0.46f, 0.82f, 0.78f, 0.05f);
 				break;
+			// ---------------- Menus of the editor ----------------
+			case Icon::Save:   // floppy disk
+				p.Frame(0.14f, 0.14f, 0.86f, 0.86f, 0.08f);
+				p.Rect(0.32f, 0.14f, 0.68f, 0.38f);
+				p.Rect(0.28f, 0.56f, 0.72f, 0.86f);
+				break;
+			case Icon::Undo:
+				p.Arc(0.52f, 0.56f, 0.28f, -kPi * 0.8f, kPi * 0.5f);
+				p.Head(0.16f, 0.5f, kPi * 0.62f, 0.3f);
+				break;
+			case Icon::Redo:
+				p.Arc(0.48f, 0.56f, 0.28f, kPi * 0.5f, kPi * 1.8f);
+				p.Head(0.84f, 0.5f, kPi * 0.38f, 0.3f);
+				break;
+			case Icon::Cut:   // scissors
+				p.Ring(0.27f, 0.76f, 0.13f);
+				p.Ring(0.73f, 0.76f, 0.13f);
+				p.Line(0.35f, 0.66f, 0.7f, 0.1f);
+				p.Line(0.65f, 0.66f, 0.3f, 0.1f);
+				break;
+			case Icon::Paste:   // clipboard
+				p.Frame(0.18f, 0.18f, 0.82f, 0.92f, 0.07f);
+				p.Rect(0.34f, 0.08f, 0.66f, 0.28f, 0.05f);
+				p.Line(0.33f, 0.5f, 0.67f, 0.5f);
+				p.Line(0.33f, 0.68f, 0.58f, 0.68f);
+				break;
+			case Icon::Exit:   // out of a door
+				p.Line(0.5f, 0.14f, 0.16f, 0.14f);
+				p.Line(0.16f, 0.14f, 0.16f, 0.86f);
+				p.Line(0.16f, 0.86f, 0.5f, 0.86f);
+				p.Line(0.4f, 0.5f, 0.75f, 0.5f);
+				p.Head(0.9f, 0.5f, 0.0f, 0.28f);
+				break;
+			case Icon::History:   // clock
+				p.Ring(0.5f, 0.5f, 0.38f);
+				p.Line(0.5f, 0.5f, 0.5f, 0.26f);
+				p.Line(0.5f, 0.5f, 0.68f, 0.6f);
+				break;
+			case Icon::Branch:
+				p.Ring(0.28f, 0.2f, 0.11f);
+				p.Ring(0.28f, 0.8f, 0.11f);
+				p.Ring(0.74f, 0.34f, 0.11f);
+				p.Line(0.28f, 0.31f, 0.28f, 0.69f);
+				p.Line(0.74f, 0.45f, 0.74f, 0.54f);
+				p.Line(0.74f, 0.54f, 0.28f, 0.62f);
+				break;
+			case Icon::Plugin:   // plug
+				p.Line(0.36f, 0.08f, 0.36f, 0.32f);
+				p.Line(0.64f, 0.08f, 0.64f, 0.32f);
+				p.Rect(0.22f, 0.32f, 0.78f, 0.56f, 0.06f);
+				p.Rect(0.34f, 0.54f, 0.66f, 0.7f, 0.08f);
+				p.Line(0.5f, 0.7f, 0.5f, 0.94f);
+				break;
+			case Icon::Console:
+				p.Frame(0.08f, 0.16f, 0.92f, 0.84f, 0.08f);
+				p.Line(0.22f, 0.36f, 0.38f, 0.5f);
+				p.Line(0.38f, 0.5f, 0.22f, 0.64f);
+				p.Line(0.48f, 0.66f, 0.72f, 0.66f);
+				break;
+			case Icon::Chart:
+				p.Rect(0.14f, 0.54f, 0.3f, 0.86f, 0.03f);
+				p.Rect(0.42f, 0.3f, 0.58f, 0.86f, 0.03f);
+				p.Rect(0.7f, 0.14f, 0.86f, 0.86f, 0.03f);
+				break;
+			case Icon::Timeline:
+				p.Line(0.08f, 0.24f, 0.92f, 0.24f);
+				p.Rect(0.14f, 0.42f, 0.56f, 0.56f, 0.04f);
+				p.Rect(0.4f, 0.68f, 0.86f, 0.82f, 0.04f);
+				p.Line(0.48f, 0.1f, 0.48f, 0.92f);
+				break;
+			case Icon::Interface:   // a window with its parts
+				p.Frame(0.1f, 0.14f, 0.9f, 0.86f, 0.07f);
+				p.Line(0.1f, 0.34f, 0.9f, 0.34f);
+				p.Rect(0.22f, 0.46f, 0.46f, 0.74f, 0.03f);
+				p.Line(0.56f, 0.52f, 0.78f, 0.52f);
+				p.Line(0.56f, 0.68f, 0.72f, 0.68f);
+				break;
+			case Icon::Keyboard:
+				p.Frame(0.06f, 0.24f, 0.94f, 0.76f, 0.07f);
+				for (int i = 0; i < 4; i++) p.Rect(0.17f + i * 0.18f, 0.36f, 0.27f + i * 0.18f, 0.46f);
+				p.Line(0.3f, 0.62f, 0.7f, 0.62f);
+				break;
+			case Icon::Palette:
+				p.Ring(0.5f, 0.5f, 0.38f);
+				p.Disc(0.34f, 0.4f, 0.075f);
+				p.Disc(0.52f, 0.3f, 0.075f);
+				p.Disc(0.68f, 0.44f, 0.075f);
+				break;
+			case Icon::Package:   // box
+				p.Line(0.5f, 0.08f, 0.88f, 0.28f); p.Line(0.88f, 0.28f, 0.88f, 0.72f); p.Line(0.88f, 0.72f, 0.5f, 0.92f);
+				p.Line(0.5f, 0.92f, 0.12f, 0.72f); p.Line(0.12f, 0.72f, 0.12f, 0.28f); p.Line(0.12f, 0.28f, 0.5f, 0.08f);
+				p.Line(0.12f, 0.28f, 0.5f, 0.48f); p.Line(0.88f, 0.28f, 0.5f, 0.48f); p.Line(0.5f, 0.48f, 0.5f, 0.92f);
+				break;
+			case Icon::Info:
+				p.Ring(0.5f, 0.5f, 0.4f);
+				p.Disc(0.5f, 0.3f, 0.06f);
+				p.Line(0.5f, 0.45f, 0.5f, 0.72f);
+				break;
 			case Icon::EntityEmpty:
 			default:
 				p.Line(0.5f, 0.08f, 0.5f, 0.92f);

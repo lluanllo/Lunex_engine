@@ -32,6 +32,7 @@
 #include "Editor/Viewport/Overlays/SceneOverlayRenderer.h"
 #include "Editor/Layout/EditorDockspace.h"
 
+#include "Editor/Commands/SearchEverything.h"
 #include "Panels/SceneHierarchyPanel.h"
 #include "Panels/Properties/PropertiesPanel.h"
 #include "Panels/ContentBrowser/ContentBrowserPanel.h"
@@ -186,6 +187,7 @@ namespace Lunex {
 		OutlinePreferencesPanel m_OutlinePreferencesPanel;
 		ProjectLauncherPanel m_ProjectLauncher;
 		bool m_ShowHistory = false;
+		SearchEverything m_Search;
 
 		// ---- Tools ----
 		AssetPlacement m_AssetPlacement{ m_Scenes, m_EntityOperations, m_MeshImportModal };
