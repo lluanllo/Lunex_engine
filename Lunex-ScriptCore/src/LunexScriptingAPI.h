@@ -1083,6 +1083,7 @@ namespace Lunex {
             text = TextOf(m_Self);
             sprite = SpriteOf(m_Self);
             ragdoll = RagdollOf(m_Self);
+            destructible = DestructibleOf(m_Self);
             rig = RigOf(m_Self);
             shapes = ShapeKeysOf(m_Self);
             animator = AnimatorOf(m_Self);
@@ -1154,6 +1155,7 @@ namespace Lunex {
         TextAPI text;
         SpriteAPI sprite;
         RagdollAPI ragdoll;
+        DestructibleAPI destructible;   // breaking it, and explosions
         RigAPI rig;              // drivers, constraints and custom properties of its skeleton
         ShapeKeysAPI shapes;     // shape keys of its model
         AnimatorAPI animator;    // parameters and states of its animation graph
@@ -1219,6 +1221,7 @@ namespace Lunex {
         CameraAPI CameraOf(void* entity) { return CameraAPI(Service<CameraService>("Lunex.Cameras"), entity); }
         TextAPI TextOf(void* entity) { return TextAPI(Service<TextService>("Lunex.Text"), entity); }
         SpriteAPI SpriteOf(void* entity) { return SpriteAPI(Service<SpriteService>("Lunex.Sprites"), entity); }
+        DestructibleAPI DestructibleOf(void* entity) { return DestructibleAPI(Service<DestructionService>("Lunex.Destruction"), entity); }
         RagdollAPI RagdollOf(void* entity) { return RagdollAPI(Service<RagdollService>("Lunex.Ragdolls"), entity); }
         RigAPI RigOf(void* entity) { return RigAPI(Service<RigService>("Lunex.Rigs"), entity); }
         ShapeKeysAPI ShapeKeysOf(void* entity) { return ShapeKeysAPI(Service<ShapeKeyService>("Lunex.ShapeKeys"), entity); }

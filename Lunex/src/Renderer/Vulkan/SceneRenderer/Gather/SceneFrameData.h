@@ -31,6 +31,7 @@ namespace Lunex::VulkanScene {
 		int BoneOffset = 0;
 		uint32_t BoneCount = 0;
 		bool Skinned = false;
+		uint64_t PoseVersion = 0;               // changes with the pose (0 = not known: it may be another every frame)
 		int PrevModel = -1;                     // last frame's model in the bones buffer (-1 = did not move)
 		int PrevBones = -1;                     // last frame's skinning matrices in it (-1 = same pose)
 		bool TrackMotion = true;                // false: no motion vectors (mesh particles: no identity across frames)

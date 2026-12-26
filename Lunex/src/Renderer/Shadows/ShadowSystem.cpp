@@ -4,6 +4,7 @@
 #include "Scene/Scene.h"
 #include "Scene/Entity.h"
 #include "Scene/Components.h"
+#include "Scene/DrawnMesh.h"
 #include "Scene/Lighting/LightSystem.h"
 #include "Scene/Camera/EditorCamera.h"
 #include "Resources/Mesh/Model.h"
@@ -689,16 +690,13 @@ namespace Lunex {
 			Entity entity{ entityID, scene };
 			auto& mesh = entity.GetComponent<MeshComponent>();
 			if (!mesh.MeshModel || scene->IsHidden(entityID)) continue;
-			const glm::mat4 world = scene->GetWorldTransform(entity);
+			const DrawnMesh drawn = DrawnMeshOf(*scene, entity);
+			const glm::mat4& world = drawn.World;
 			// Transmissive (glass) casters: tinted layers on OpenGL, no opaque shadow anywhere
 			const glm::vec3 tint = m_TintShader ? ShadowTintOf(entity) : glm::vec3(0.0f);
 			// Animated meshes cast shadows with their current pose
-			const std::vector<glm::mat4>* bones = nullptr;
-			if (mesh.MeshModel->IsSkinned() && entity.HasComponent<AnimatorComponent>()) {
-				auto& animator = entity.GetComponent<AnimatorComponent>();
-				if (!animator.BoneMatrices.empty()) bones = &animator.SkinPalette();
-			}
-			for (const auto& submesh : mesh.MeshModel->GetMeshes()) {
+			const std::vector<glm::mat4>* bones = drawn.Shown->IsSkinned() ? drawn.Palette : nullptr;
+			for (const auto& submesh : drawn.Shown->GetMeshes()) {
 				VertexArray* va = submesh->GetVertexArray().get();
 				if (!va) continue;
 				Caster c;
@@ -707,7 +705,8 @@ namespace Lunex {
 				c.Model = world;
 				Mesh::TransformAABB(world, submesh->GetAABBMin(), submesh->GetAABBMax(), c.Min, c.Max);
 				c.Skinned = submesh->IsSkinned();
-				if (c.Skinned) {
+				if (drawn.Pieces) { c.Min = drawn.Pieces->Min; c.Max = drawn.Pieces->Max; }
+				else if (c.Skinned) {
 					// The bounds are of the rest pose: a moving pose reaches a little further
 					const glm::vec3 grow = (c.Max - c.Min) * 0.25f + glm::vec3(0.25f);
 					c.Min -= grow;
@@ -719,9 +718,10 @@ namespace Lunex {
 				c.Bones = bones;
 				c.Tint = tint;
 				c.Identity = H::Mix(H::Mix(H::kSeed, c.Entity), reinterpret_cast<uint64_t>(submesh.get()));
-				if (!(c.Skinned && bones)) {
+				if (!(c.Skinned && bones) || drawn.Pieces) {
 					uint64_t h = H::Mix(H::Mix(H::kSeed, reinterpret_cast<uint64_t>(va)), c.IndexCount);
 					h = H::Mix(H::Mix(h, submesh->GetVertexVersion()), submesh->GetIndexVersion());
+					if (drawn.Pieces) h = H::Mix(h, drawn.Pieces->Version);
 					c.Signature = H::MixBytes(h, &world, sizeof(glm::mat4)) | 1;
 				}
 				m_Casters.push_back(c);

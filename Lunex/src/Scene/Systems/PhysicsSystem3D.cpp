@@ -1,5 +1,6 @@
 #include "stpch.h"
 #include "PhysicsSystem3D.h"
+#include "Core/FrameProfiler.h"
 
 #include "Scene/Components.h"
 #include "Scene/Entity.h"
@@ -77,7 +78,19 @@ namespace Lunex {
 		m_Context->Registry->on_destroy<JointComponent>().connect<&PhysicsSystem3D::OnJointDestroyed>(this);
 		// Ropes are solved before every substep
 		PhysicsCore::Get().GetWorld()->GetDynamicsWorld()->setInternalTickCallback(
-			[](btDynamicsWorld* world, btScalar dt) { static_cast<PhysicsSystem3D*>(world->getWorldUserInfo())->SolveRopes(dt); }, this, true);
+			[](btDynamicsWorld* world, btScalar dt) {
+				auto* self = static_cast<PhysicsSystem3D*>(world->getWorldUserInfo());
+				self->SolveRopes(dt);
+				for (PhysicsTick* tick : self->m_Ticks) tick->BeforeStep(*static_cast<btDiscreteDynamicsWorld*>(world), dt);
+			}, this, true);
+		PhysicsCore::Get().GetWorld()->GetDynamicsWorld()->setInternalTickCallback(
+			[](btDynamicsWorld* world, btScalar dt) {
+				const auto& ticks = static_cast<PhysicsSystem3D*>(world->getWorldUserInfo())->m_Ticks;
+				if (ticks.empty()) return;
+				FrameProfiler::Begin("After each step");
+				for (PhysicsTick* tick : ticks) tick->AfterStep(*static_cast<btDiscreteDynamicsWorld*>(world), dt);
+				FrameProfiler::End();
+			}, this, false);
 		CreatePendingJoints();
 		
 		LNX_LOG_INFO("PhysicsSystem3D started (mode: {0})", SceneModeToString(mode));
@@ -174,7 +187,23 @@ namespace Lunex {
 		m_TimeAccumulator = 0.0f;
 	}
 
+	void PhysicsSystem3D::AddTick(PhysicsTick* tick) {
+		if (std::find(m_Ticks.begin(), m_Ticks.end(), tick) == m_Ticks.end()) m_Ticks.push_back(tick);
+	}
+
+	void PhysicsSystem3D::RemoveTick(PhysicsTick* tick) { std::erase(m_Ticks, tick); }
+
+	void PhysicsSystem3D::ReplaceBody(entt::entity e) {
+		auto* rb3d = m_Context->Registry->try_get<Rigidbody3DComponent>(e);
+		if (!rb3d) return;
+		DestroyJointsOf(e);
+		DestroyBody(*rb3d);
+		rb3d->Replaced = true;
+	}
+
 	void PhysicsSystem3D::ShutdownPhysics() {
+		if (PhysicsWorld* world = PhysicsCore::Get().GetWorld(); m_Initialized && world)
+			for (PhysicsTick* tick : m_Ticks) tick->WorldClosing(*world->GetDynamicsWorld());
 		PhysicsCore::Get().Shutdown();
 		m_Initialized = false;
 	}
@@ -190,7 +219,7 @@ namespace Lunex {
 	void PhysicsSystem3D::CreatePendingBodies() {
 		auto view = m_Context->Registry->view<TransformComponent, Rigidbody3DComponent>();
 		for (auto e : view)
-			if (!view.get<Rigidbody3DComponent>(e).RuntimeBody) CreateBodyFor(e);
+			if (const auto& rb3d = view.get<Rigidbody3DComponent>(e); !rb3d.RuntimeBody && !rb3d.Replaced) CreateBodyFor(e);
 	}
 
 	void PhysicsSystem3D::DestroyBody(Rigidbody3DComponent& rb3d) {
@@ -356,6 +385,11 @@ namespace Lunex {
 			// Apply constraints
 			body->SetLinearFactor(rb3d.LinearFactor);
 			body->SetAngularFactor(rb3d.AngularFactor);
+			if (rb3d.Type == Rigidbody3DComponent::BodyType::Dynamic && !rb3d.Launched) {
+				rb3d.Launched = true;
+				if (rb3d.StartVelocity != glm::vec3(0.0f)) body->SetLinearVelocity(rb3d.StartVelocity);
+				if (rb3d.StartSpin != glm::vec3(0.0f)) body->SetAngularVelocity(rb3d.StartSpin);
+			}
 			
 			// Store user pointer for collision callbacks
 			BodyOwner::Set(*body->GetRigidBody(), e);
@@ -697,6 +731,7 @@ namespace Lunex {
 		auto view = m_Context->Registry->view<Rigidbody3DComponent>();
 		for (auto e : view) {
 			auto& rb3d = view.get<Rigidbody3DComponent>(e);
+			rb3d.Replaced = false;
 			
 			if (rb3d.RuntimeBody) {
 				RigidBodyComponent* body = static_cast<RigidBodyComponent*>(rb3d.RuntimeBody);

@@ -118,6 +118,7 @@ Registered in `Lunex/src/Scene/Scene.cpp` (`Scene::InitializeSystems`), then sor
 | 190 | `CharacterSystem3D` | Physics modes | Character controllers |
 | 200 | `PhysicsSystem2D` | Physics modes | Box2D |
 | 200 | `PhysicsSystem3D` | Physics modes | Bullet |
+| 210 | `DestructionSystem` | all (editing: the pieces it will have) | Objects that break. Also works inside every physics substep, as a `PhysicsTick` of `PhysicsSystem3D` |
 | 300 | `AnimationSystem` | all | Animators, skinning |
 | 300 | `VolumeSystem` | Play, Simulate | Volume noise drift |
 | 300 | `ParticleSystem` | all but Paused | Particles |
@@ -145,6 +146,7 @@ Headers are in `Lunex/src/Scene/Components/`; `Lunex/src/Scene/Components.h` inc
 | `ScriptComponents.h` | `ScriptComponent` (C++ scripts, several per entity), `BlueprintComponent`, `NativeScriptComponent` (**runtime only**: engine C++ `ScriptableEntity`, not saved) |
 | `AnimationComponents.h` | `AnimatorComponent`, `RigComponent`, `ArmatureComponent` (engine-made skeleton), `SkinWeightsComponent`, `ShapeKeysComponent` |
 | `ParticleComponents.h`, `InterfaceComponents.h` | `ParticleSystemComponent`, `UICanvasComponent`, `UIElementComponent` |
+| `DestructionComponents.h` | `DestructibleComponent` (breaks where it is hit). A copy starts whole |
 | `GasComponents.h` | `GasDomainComponent` (box where fire and smoke are simulated: the transform is its size), `GasSourceComponent` (what feeds it). A copy starts empty; a move keeps its fire |
 | `GameplayComponents.h` | `GameplayTagsComponent`, `InteractableComponent`, `InteractorComponent` |
 | `AIComponents.h`, `CinematicComponents.h`, `NetworkComponents.h` | `BehaviorTreeComponent`, `SequenceComponent`, `NetworkObjectComponent` |

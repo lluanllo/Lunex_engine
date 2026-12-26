@@ -89,6 +89,14 @@ namespace Lunex::Inspectors {
 
 			ComponentDrawer::EndIndent();
 
+			if (component.Type == Rigidbody3DComponent::BodyType::Dynamic) {
+				ComponentDrawer::DrawSectionHeader("", "At The Start");
+				ComponentDrawer::BeginIndent();
+				PropertyVec3("Velocity", component.StartVelocity, 0.1f, "Meters per second it is thrown with");
+				PropertyVec3("Spin", component.StartSpin, 0.1f, "Radians per second around each axis");
+				ComponentDrawer::EndIndent();
+			}
+
 			ComponentDrawer::DrawSectionHeader("", "Advanced");
 			ComponentDrawer::BeginIndent();
 

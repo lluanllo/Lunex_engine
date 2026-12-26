@@ -102,6 +102,8 @@ namespace Lunex::ComponentSerializers::Entries {
 				out << YAML::Key << "AngularDamping" << YAML::Value << c.AngularDamping;
 				out << YAML::Key << "LinearFactor" << YAML::Value << c.LinearFactor;
 				out << YAML::Key << "AngularFactor" << YAML::Value << c.AngularFactor;
+				out << YAML::Key << "StartVelocity" << YAML::Value << c.StartVelocity;
+				out << YAML::Key << "StartSpin" << YAML::Value << c.StartSpin;
 				out << YAML::Key << "UseCCD" << YAML::Value << c.UseCCD;
 				out << YAML::Key << "CcdMotionThreshold" << YAML::Value << c.CcdMotionThreshold;
 				out << YAML::Key << "CcdSweptSphereRadius" << YAML::Value << c.CcdSweptSphereRadius;
@@ -119,6 +121,8 @@ namespace Lunex::ComponentSerializers::Entries {
 				Read(node, "AngularDamping", c.AngularDamping, kName);
 				Read(node, "LinearFactor", c.LinearFactor, kName);
 				Read(node, "AngularFactor", c.AngularFactor, kName);
+				Read(node, "StartVelocity", c.StartVelocity, kName);
+				Read(node, "StartSpin", c.StartSpin, kName);
 				Read(node, "UseCCD", c.UseCCD, kName);
 				Read(node, "CcdMotionThreshold", c.CcdMotionThreshold, kName);
 				Read(node, "CcdSweptSphereRadius", c.CcdSweptSphereRadius, kName);
@@ -263,6 +267,22 @@ namespace Lunex::ComponentSerializers::Entries {
 				auto& c = entity.AddOrReplaceComponent<ClothComponent>();
 				LNX_CLOTH_FIELDS(LNX_YAML_READ_FIELD)
 				YamlFields::ReadEnum(node, "Pins", c.Pins);
+			});
+	}
+
+	ComponentSerializer Destructible() {
+		return ComponentSerializer::For<DestructibleComponent>("DestructibleComponent",
+			[](YAML::Emitter& out, const DestructibleComponent& c) {
+				LNX_DESTRUCTIBLE_FIELDS(LNX_YAML_WRITE_FIELD)
+				out << YAML::Key << "Pattern" << YAML::Value << static_cast<int>(c.Pattern);
+				out << YAML::Key << "HeldBy" << YAML::Value << static_cast<int>(c.HeldBy);
+			},
+			[](const YAML::Node& node, Entity entity) {
+				constexpr const char* kName = "DestructibleComponent";
+				auto& c = entity.AddOrReplaceComponent<DestructibleComponent>();
+				LNX_DESTRUCTIBLE_FIELDS(LNX_YAML_READ_FIELD)
+				YamlFields::ReadEnum(node, "Pattern", c.Pattern);
+				YamlFields::ReadEnum(node, "HeldBy", c.HeldBy);
 			});
 	}
 

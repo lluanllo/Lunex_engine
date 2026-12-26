@@ -14,7 +14,7 @@ Estados: **hecho**, **en curso**, **pendiente**.
 | J | Audio: otra forma de trabajar | I (sonidos a lo largo de una curva) | en curso: hechos las formas de onda, el alcance arrastrable, oír sin Play, la lista de voces, los pasos por superficie, las zonas de ambiente, las paredes por material y los parámetros sin código; falta el grafo de sonido y compartir la atenuación |
 | K | Interfaz del editor, launcher y pantallas de carga | D1 | en curso (hechas las pantallas de carga del editor, las pasadas de GPU en Stats, la ventana de importar modelos y el launcher con Git, plantillas y plugins) |
 | L | Partículas nuevas, en la GPU | B1 | pendiente |
-| M | Destrucción y cuerpos blandos | B1 | pendiente |
+| M | Destrucción y cuerpos blandos | B1 | en curso (destrucción hecha; faltan cuerpos blandos) |
 | N | Fuego, humo y explosiones en un dominio; fluidos como mallas | I, L | fuego y explosiones hechos; faltan los fluidos |
 | O | Shaders propios, también para la iluminación | | pendiente |
 

@@ -17,6 +17,8 @@
 
 #include "Physics/MeshShapes.h"
 
+class btDiscreteDynamicsWorld;
+
 namespace Lunex {
 
 	struct TransformComponent;
@@ -32,6 +34,17 @@ namespace Lunex {
 		int MaxSubsteps = 30;
 		bool EnableCCD = false;
 		float MaxVelocity = 50.0f;
+	};
+
+	// Who else works with the physics world while it moves (DestructionSystem, SoftBodySystem)
+	class PhysicsTick {
+	public:
+		virtual ~PhysicsTick() = default;
+		// Every substep. AfterStep: the contacts have their impulses; bodies may be added and removed
+		virtual void BeforeStep(btDiscreteDynamicsWorld& world, float dt) {}
+		virtual void AfterStep(btDiscreteDynamicsWorld& world, float dt) {}
+		// The world is about to go: take out what is yours
+		virtual void WorldClosing(btDiscreteDynamicsWorld& world) {}
 	};
 
 	/**
@@ -86,6 +99,11 @@ namespace Lunex {
 		bool IsInitialized() const { return m_Initialized; }
 		// Scripts start before the bodies exist: the first query of a Start makes them
 		void EnsureStarted(SceneMode mode) { if (!m_Initialized) OnRuntimeStart(mode); }
+
+		void AddTick(PhysicsTick* tick);
+		void RemoveTick(PhysicsTick* tick);
+		// Takes the body of an entity out of the world for the rest of the run: others stand for it now (its pieces)
+		void ReplaceBody(entt::entity e);
 		
 	private:
 		// ========== Internal Methods ==========
@@ -128,6 +146,7 @@ void ClampVelocities();
 		// Entities by UUID, rebuilt once per frame while there are joints
 		std::unordered_map<uint64_t, entt::entity> m_JointLookup;
 		float m_TimeAccumulator = 0.0f;
+		std::vector<PhysicsTick*> m_Ticks;
 	};
 
 } // namespace Lunex

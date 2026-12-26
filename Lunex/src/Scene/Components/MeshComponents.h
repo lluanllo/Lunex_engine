@@ -22,6 +22,16 @@ namespace Lunex {
 	// ========================================
 	// MESH COMPONENT - Updated with MeshAsset support
 	// ========================================
+	// A mesh in pieces that move on their own (DestructionSystem): drawn like a skinned one, with a matrix for each
+	struct MeshPieces {
+		Ref<Model> Shown;
+		std::vector<Ref<MaterialAsset>> Materials;   // by submesh material (null: the entity's)
+		glm::mat4 Transform{ 1.0f };                 // in place of the entity's
+		std::vector<glm::mat4> Palette;
+		glm::vec3 Min{ 0.0f }, Max{ 0.0f };          // of all of them, in the world
+		uint64_t Version = 0;                        // changes when one moves
+	};
+
 	struct MeshComponent {
 		// Runtime model (loaded from primitive or MeshAsset)
 		Ref<Model> MeshModel;
@@ -51,6 +61,10 @@ namespace Lunex {
 		// instead of ImportedMaterials (null = the entity's). Not saved: the generator rebuilds it.
 		bool Generated = false;
 		std::vector<Ref<MaterialAsset>> GeneratedMaterials;
+
+		// Runtime: drawn instead of MeshModel while it is broken (neither saved nor copied)
+		std::shared_ptr<const MeshPieces> Pieces;
+		const Ref<Model>& DrawnModel() const { return Pieces ? Pieces->Shown : MeshModel; }
 
 		MeshComponent() {
 			CreatePrimitive(ModelType::Cube);
@@ -294,9 +308,9 @@ namespace Lunex {
 
 		// The MaterialAsset of a submesh
 		Ref<MaterialAsset> GetSubmeshMaterial(uint32_t submeshIndex) const {
-			const auto& materials = SubmeshMaterials();
-			if (materials.empty() || !MeshModel) return nullptr;
-			const auto& indices = MeshModel->GetSubmeshMaterialIndices();
+			const auto& materials = Pieces ? Pieces->Materials : SubmeshMaterials();
+			if (materials.empty() || !DrawnModel()) return nullptr;
+			const auto& indices = DrawnModel()->GetSubmeshMaterialIndices();
 			if (submeshIndex < indices.size() && indices[submeshIndex] < materials.size()) return materials[indices[submeshIndex]];
 			return materials[0];   // fallback: first material
 		}
@@ -305,6 +319,9 @@ namespace Lunex {
 		bool HasPerSubmeshMaterials() const {
 			return !SubmeshMaterials().empty() && MeshModel && !MeshModel->GetSubmeshMaterialIndices().empty();
 		}
+		// Whether its submeshes are drawn with materials of their own (null ones: the entity's). A material assigned to
+		// the entity goes before the imported ones; the pieces of a broken object always say theirs
+		bool DrawsSubmeshMaterials(bool entityHasMaterial) const { return Pieces ? !Pieces->Materials.empty() : HasPerSubmeshMaterials() && !entityHasMaterial; }
 	};
 
 	struct MaterialComponent {

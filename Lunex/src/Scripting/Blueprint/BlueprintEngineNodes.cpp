@@ -10,7 +10,9 @@
 #include "Physics/BodyOwner.h"
 #include "Project/Project.h"
 #include "Scene/SaveGame.h"
+#include "Physics/PhysicsExplosion.h"
 #include "Scene/Systems/AudioSystem.h"
+#include "Scene/Systems/DestructionSystem.h"
 #include "Scene/Systems/RagdollSystem.h"
 #include "Scene/Systems/UISystem.h"
 #include "Interface/UIText.h"
@@ -360,23 +362,20 @@ namespace Lunex::Blueprint::Detail {
 		action("BP.SetAngularVelocity", "Set Angular Velocity", "Physics", 190.0f, { Target(), P("Velocity", PinType::Vec3) }, {}, [](Exec& x, const Node& n) { if (auto* b = Body(x.E(n))) { b->Activate(); b->SetAngularVelocity(x.V3(n, "Velocity")); } });
 		pure("BP.GetAngularVelocity", "Get Angular Velocity", "Physics", 190.0f, { Target() }, { P("Velocity", PinType::Vec3) }, [](Exec& x, const Node& n) { auto* b = Body(x.E(n)); x.SetV(n, "Velocity", b ? b->GetAngularVelocity() : glm::vec3(0.0f)); });
 		action("BP.Explosion", "Explosion", "Physics", 170.0f, { P("Position", PinType::Vec3), PF("Radius", 5.0f), PF("Force", 10.0f), PF("Upwards", 0.5f) }, { P("Bodies", PinType::Int) }, [](Exec& x, const Node& n) {
-			const glm::vec3 c = x.V3(n, "Position");
-			const float radius = std::max(x.F(n, "Radius"), 0.01f), force = x.F(n, "Force"), up = x.F(n, "Upwards");
-			int count = 0;
-			for (auto e : x.SceneRef->GetAllEntitiesWith<Rigidbody3DComponent, TransformComponent>()) {
-				Entity t{ e, x.SceneRef };
-				auto* b = Body(t);
-				if (!b) continue;
-				glm::vec3 d = b->GetPosition() - c;
-				const float l = glm::length(d);
-				if (l > radius) continue;
-				d = l > 1e-4f ? d / l : glm::vec3(0, 1, 0);
-				d.y += up;
-				b->Activate();
-				b->ApplyCentralImpulse(d * force * (1.0f - l / radius));
-				count++;
-			}
+			const int count = PhysicsExplosion::Push(*x.SceneRef, x.V3(n, "Position"), x.F(n, "Radius"), x.F(n, "Force"), x.F(n, "Upwards"));
 			x.SetF(n, "Bodies", static_cast<float>(count));
+		});
+		action("BP.BreakObject", "Break Object", "Physics", 170.0f, { Target() }, {}, [](Exec& x, const Node& n) {
+			if (auto* system = x.SceneRef->GetSystem<DestructionSystem>()) system->Shatter(x.E(n));
+		});
+		action("BP.HitObject", "Hit Object", "Physics", 180.0f, { Target(), P("Point", PinType::Vec3), P("Impulse", PinType::Vec3) }, {}, [](Exec& x, const Node& n) {
+			if (auto* system = x.SceneRef->GetSystem<DestructionSystem>()) system->Hit(x.E(n), x.V3(n, "Point"), x.V3(n, "Impulse"));
+		});
+		pure("BP.IsBroken", "Is Broken", "Physics", 170.0f, { Target() }, { P("Broken", PinType::Bool), P("In Place", PinType::Float) }, [](Exec& x, const Node& n) {
+			auto* d = Get<DestructibleComponent>(x.E(n));
+			const auto status = d ? DestructionSystem::StatusOf(*d) : DestructionSystem::Status{};
+			x.SetF(n, "Broken", status.Broken ? 1.0f : 0.0f);
+			x.SetF(n, "In Place", status.Pieces ? static_cast<float>(status.Holding) / static_cast<float>(status.Pieces) : 1.0f);
 		});
 		action("BP.Teleport", "Teleport", "Physics", 160.0f, { Target(), P("Position", PinType::Vec3), P("Stop", PinType::Bool, glm::vec4(1.0f)) }, {}, [](Exec& x, const Node& n) {
 			Entity e = x.E(n);

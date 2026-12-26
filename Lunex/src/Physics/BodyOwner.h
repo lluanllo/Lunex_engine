@@ -31,6 +31,18 @@ namespace Lunex::BodyOwner {
 	inline void SetHitBox(btCollisionObject& object, bool hitBox) { object.setUserIndex(hitBox ? kHitBox : -1); }
 	inline bool IsHitBox(const btCollisionObject* object) { return object && object->getUserIndex() == kHitBox; }
 
+	// Pieces of something that broke, in the user index 3 (the 1 and the 2 are taken by hit boxes and groups of pieces).
+	// Light: it does not mind other light ones (DestructibleComponent::PiecesCollide). Settled: it hardly moves
+	inline constexpr int kPiece = 0x50494540, kLightPiece = kPiece | 1, kSettledPiece = 2;
+	inline bool IsPiece(const btCollisionObject* object) { return object && (object->getUserIndex3() & ~3) == kPiece; }
+	inline bool IsLightPiece(const btCollisionObject* object) { return IsPiece(object) && (object->getUserIndex3() & 1); }
+	inline bool IsSettledPiece(const btCollisionObject* object) { return IsPiece(object) && (object->getUserIndex3() & kSettledPiece); }
+	inline void SetSettled(btCollisionObject& piece, bool settled) { piece.setUserIndex3(settled ? piece.getUserIndex3() | kSettledPiece : piece.getUserIndex3() & ~kSettledPiece); }
+
+	// How far a single piece gets from its origin, kept in its shape in tenths of a millimetre; not known: anywhere
+	inline void SetPieceReach(btCollisionShape& shape, float meters) { shape.setUserIndex(static_cast<int>(meters * 1e4f) + 1); }
+	inline float PieceReach(const btCollisionObject* piece) { const int reach = piece->getCollisionShape()->getUserIndex(); return reach > 0 ? static_cast<float>(reach) * 1e-4f : 1e6f; }
+
 	// Both belong to the same entity (a character and the bones of its ragdoll, for instance)
 	inline bool Same(const btCollisionObject* a, const btCollisionObject* b) {
 		const entt::entity owner = Of(a);

@@ -115,6 +115,8 @@ Cost, `particles` of the GPU timer, median of 120 frames in two runs, RTX 4070 L
 
 These sprites are 4 to 7 cm at 11 m. Large ones that cover the screen in many layers (thick smoke near the camera) cost by the pixels they cover and were not measured.
 
+**Meshes in pieces.** A broken object is one skinned mesh: `MeshComponent::Pieces` (`MeshPieces`) has the model, a matrix for each piece, the transform to use instead of the entity's and the bounds of all of them. Every renderer asks `DrawnMeshOf` (`Lunex/src/Scene/DrawnMesh.h`) for the model, transform and palette of an entity instead of reading `MeshModel` and the Animator. `MeshPieces::Version` lets the shadow caches keep pieces that lie still.
+
 **Gas domains** (`GasDomainComponent`, `GasSourceComponent`; `SceneRenderer/Gas/GasSimulation`, `Gather/GasGatherer`, `raster/gas`): fire, smoke and explosions solved in a box of voxels and ray marched. Vulkan only.
 
 - **Two grids over one box** (`Renderer/Gas/GasGrid.h`, tested). Velocity and pressure on the faces of `Cells`; the medium (temperature, fuel, smoke, fuel burnt per second; RGBA16F) in voxels of half their side. `Resolution` is that of the medium along the longest side, times `Quality::GasResolution`; 6 million voxels at most.

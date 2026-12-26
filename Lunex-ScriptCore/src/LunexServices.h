@@ -271,6 +271,17 @@ namespace Lunex {
 		bool  (*GetRootPosition)(void* entity, float* xyz);                     // its hips in the world, once it has bodies
 	};
 
+	// "Lunex.Destruction": DestructibleComponent, and explosions
+	struct DestructionService {
+		uint32_t Size;
+		bool  (*Has)(void* entity);
+		bool  (*IsBroken)(void* entity);                                       // something came off it
+		float (*Holding)(void* entity);                                        // share of its pieces still in place, 0 to 1
+		bool  (*Hit)(void* entity, const float* point, const float* impulse);  // N s, at a point of the world
+		bool  (*Shatter)(void* entity);
+		int   (*Explode)(const float* center, float radius, float force, float upwards);
+	};
+
 	// "Lunex.Animators": the Animator and its animation graph
 	struct AnimatorService {
 		uint32_t Size;
@@ -985,6 +996,31 @@ namespace Lunex {
 	};
 
 	// ragdoll.SetActive(true) when the character falls, RagdollOf(enemy).Push(hitPoint, direction * 40.0f)...
+	class DestructibleAPI {
+	public:
+		DestructibleAPI(const DestructionService* table = nullptr, void* entity = nullptr) : m_T(table), m_E(entity) {}
+
+		bool Exists() const                 { return m_T && m_T->Has(m_E); }
+		bool IsBroken() const               { return m_T && m_T->IsBroken(m_E); }
+		// Share of its pieces still in place: 1 whole, 0 nothing left standing
+		float GetHolding() const            { return m_T ? m_T->Holding(m_E) : 0.0f; }
+		// A hit (N s) at a point of the world: a bullet is 5 to 20, a hammer 60, a car hundreds
+		bool Hit(const Vec3& point, const Vec3& impulse) {
+			const float p[3] = { point.x, point.y, point.z }, i[3] = { impulse.x, impulse.y, impulse.z };
+			return m_T && m_T->Hit(m_E, p, i);
+		}
+		bool Shatter()                      { return m_T && m_T->Shatter(m_E); }
+		// Pushes every body around a point and breaks what can break. Returns how many it moved
+		int Explode(const Vec3& center, float radius, float force, float upwards = 0.3f) {
+			const float c[3] = { center.x, center.y, center.z };
+			return m_T ? m_T->Explode(c, radius, force, upwards) : 0;
+		}
+
+	private:
+		const DestructionService* m_T;
+		void* m_E;
+	};
+
 	class RagdollAPI {
 	public:
 		RagdollAPI(const RagdollService* table = nullptr, void* entity = nullptr) : m_T(table), m_E(entity) {}

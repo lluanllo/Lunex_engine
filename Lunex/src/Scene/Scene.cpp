@@ -18,6 +18,7 @@
 // Scene systems
 #include "Scene/Systems/PhysicsSystem2D.h"
 #include "Scene/Systems/PhysicsSystem3D.h"
+#include "Scene/Systems/DestructionSystem.h"
 #include "Scene/Systems/CharacterSystem3D.h"
 #include "Scene/Systems/ScriptSystem.h"
 #include "Scene/Systems/SceneRenderSystem.h"
@@ -150,6 +151,11 @@ namespace Lunex {
 		physics3D->OnAttach(m_Context);
 		m_Systems.push_back(std::move(physics3D));
 		
+		// Destruction (priority: 210) - what broke in the physics step
+		auto destruction = std::make_unique<DestructionSystem>();
+		destruction->OnAttach(m_Context);
+		m_Systems.push_back(std::move(destruction));
+
 		// Volumes (priority: 300) - the noise of smoke and clouds drifts while playing
 		auto volumes = std::make_unique<VolumeSystem>();
 		volumes->OnAttach(m_Context);
@@ -741,6 +747,10 @@ namespace Lunex {
 
 	template<>
 	void Scene::OnComponentAdded<GasSourceComponent>(Entity entity, GasSourceComponent& component) {
+	}
+
+	template<>
+	void Scene::OnComponentAdded<DestructibleComponent>(Entity entity, DestructibleComponent& component) {
 	}
 
 	template<>

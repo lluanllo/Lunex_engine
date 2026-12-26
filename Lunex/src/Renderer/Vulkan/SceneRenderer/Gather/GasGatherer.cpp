@@ -52,7 +52,7 @@ namespace Lunex::VulkanScene {
 				Entity entity{ e, &scene };
 				const MeshComponent& mesh = entity.GetComponent<MeshComponent>();
 				// (what burns does not stop its own fire)
-				if (!mesh.MeshModel || mesh.MeshModel->GetMeshes().empty() || entity.HasComponent<GasSourceComponent>() || scene.IsHidden(e)) continue;
+				if (!mesh.MeshModel || mesh.MeshModel->GetMeshes().empty() || entity.HasComponent<GasSourceComponent>() || mesh.Pieces || scene.IsHidden(e)) continue;
 				if (entity.HasComponent<ShapeKeysComponent>()) continue;   // (its vertices can change while a worker reads them)
 				Obstacle o;
 				o.Entity = static_cast<int>(e);

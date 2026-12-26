@@ -154,6 +154,8 @@ namespace Lunex::Inspectors {
 			if (!particles) PropertyVec3("Velocity", s.Velocity, 0.05f, "Meters per second, in the axes of the entity");
 			if (!particles) PropertyFloat("Burst", s.Burst, 0.1f, -100.0f, 100.0f, "Meters per second outward from its middle");
 			PropertySlider("Inherit Velocity", s.InheritVelocity, 0.0f, 2.0f, "%.2f", "Share of its own speed that the gas takes as it moves");
+			PropertyFloat("Push Bodies", s.Force, 1.0f, 0.0f, 100000.0f, "Impulse (N s) for the bodies around it each time it starts, and what breaks what can break. 0: none");
+			if (s.Force > 0.0f) PropertyFloat("Push Radius", s.ForceRadius, 0.05f, 0.1f, 1000.0f, "Metres it reaches");
 			ComponentDrawer::EndIndent();
 
 			ComponentDrawer::DrawSectionHeader("", "When");

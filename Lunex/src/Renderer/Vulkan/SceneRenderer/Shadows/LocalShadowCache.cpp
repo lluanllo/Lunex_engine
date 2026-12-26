@@ -12,10 +12,11 @@ namespace Lunex::VulkanScene {
 		// What a caster puts into a depth map: its triangles and where they are. 0 = it changes every
 		// frame (bones, vertices rewritten on the CPU)
 		uint64_t CasterSignature(const DrawItem& d) {
-			if (d.Skinned || !d.Mesh || d.Mesh->IndexVersion != 0) return 0;
+			if ((d.Skinned && !d.PoseVersion) || !d.Mesh || d.Mesh->IndexVersion != 0) return 0;
 			uint64_t h = H::Mix(H::kSeed, d.Mesh->Key);
 			h = H::Mix(h, reinterpret_cast<uint64_t>(d.Mesh->Vertices.Handle));
 			h = H::Mix(h, d.Mesh->IndexCount);
+			h = H::Mix(h, d.PoseVersion);
 			h = H::MixBytes(h, &d.Model, sizeof(glm::mat4));
 			return h | 1;
 		}

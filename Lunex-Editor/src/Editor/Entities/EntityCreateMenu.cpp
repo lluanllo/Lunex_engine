@@ -289,6 +289,32 @@ namespace Lunex {
 				CurveTool::DrawNext();
 			} });
 			items.push_back({ "Path", "Patrol Route for Selection", "A route around what is selected, which walks it", Icon::Loop, kPath, [&c] { c.Created = PatrolRoute(c.World, c.Operations, c.Selection); c.Placed = true; }, nullptr, !c.Selection.IsEmpty() });
+			struct Breakable { const char* Name; const char* Help; DestructiblePreset Of; glm::vec3 Size; float Moves; };
+			static const Breakable breakables[] = {
+				{ "Breakable Wall", "Concrete that opens where it is hit and falls where nothing holds it", DestructiblePreset::Concrete, { 4.0f, 3.0f, 0.25f }, 0.0f },
+				{ "Breakable Pillar", "Hit it low enough and the rest comes down", DestructiblePreset::Rock, { 0.6f, 3.0f, 0.6f }, 0.0f },
+				{ "Breakable Window", "A pane that shatters", DestructiblePreset::Glass, { 1.6f, 1.6f, 0.02f }, 0.0f },
+				{ "Breakable Crate", "Wood that breaks when it falls or is hit", DestructiblePreset::Wood, { 1.0f, 1.0f, 1.0f }, 30.0f },
+			};
+			for (const Breakable& b : breakables)
+				items.push_back({ "Physics", b.Name, b.Help, Icon::Physics, kPhysics, [&c, &b] {
+					c.Created = MeshEntity(c.World, c.Operations, b.Name, ModelType::Cube);
+					ApplyDestructiblePreset(c.Created.AddComponent<DestructibleComponent>(), b.Of);
+					auto& place = c.Created.GetComponent<TransformComponent>();
+					place.Scale = b.Size;
+					place.Translation = c.At + glm::vec3(0.0f, 0.5f * b.Size.y, 0.0f);
+					if (b.Moves > 0.0f) {
+						auto& body = c.Created.AddComponent<Rigidbody3DComponent>();
+						body.Mass = b.Moves;
+						c.Created.AddComponent<BoxCollider3DComponent>();
+					}
+					c.Placed = true;   // (it stands on the floor)
+				} });
+			const bool mesh = c.Selection.GetActive() && c.Selection.GetActive().HasComponent<MeshComponent>();
+			items.push_back({ "Physics", "Make Selection Breakable", "What is selected breaks where it is hit", Icon::Physics, kPhysics, [&c] {
+				for (Entity e : c.Selection.GetAll())
+					if (e.HasComponent<MeshComponent>() && !e.HasComponent<DestructibleComponent>()) { ApplyDestructiblePreset(e.AddComponent<DestructibleComponent>(), DestructiblePreset::Concrete); }
+			}, nullptr, mesh });
 			items.push_back({ "Physics", "Cloth", "A flag or a curtain that the wind and the bodies move", Icon::Physics, kPhysics, [&c, pointed] {
 				c.Created = With<ClothComponent>(c.World, c.Operations, "Cloth");
 				if (!pointed) c.Created.GetComponent<TransformComponent>().Translation = { 0.0f, 2.0f, 0.0f };
