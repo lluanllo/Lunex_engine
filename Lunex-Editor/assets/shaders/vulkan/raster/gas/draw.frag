@@ -1,0 +1,78 @@
+// Fragment:
+// Fire and smoke of a gas domain along the ray of the pixel, up to what is behind (transmittance as the premultiplied
+// alpha). The empty bricks are jumped over. tA = medium, tB = light that reaches it, tC = share of the sky
+
+#include "../lib/frame.glsl"
+#define GAS_BRICKS readonly
+#include "gas_common.glsl"
+#include "../lib/shading.glsl"
+#include "../lib/air_light.glsl"
+
+layout(location = 0) in vec3 vWorld;
+layout(location = 0) out vec4 oColor;
+layout(set = 1, binding = 10) uniform sampler2D tDepth;
+layout(push_constant) uniform Params { ivec4 P; } PP;   // frame, 1 = depth holds GL z
+
+vec3 At(vec2 uv, float d) {
+	vec4 w = F.InvViewProj * vec4(uv * 2.0 - 1.0, PP.P.y != 0 ? d : d * 2.0 - 1.0, 1.0);
+	return w.xyz / w.w;
+}
+
+void main() {
+	vec2 uv = gl_FragCoord.xy * F.Viewport.zw;
+	vec3 eye = F.CamPos.xyz, away = vWorld - eye;
+	if (F.Proj[3][3] > 0.5) {   // parallel rays, from well behind the camera
+		away = -ViewDir(vWorld);
+		eye = vWorld - away * (dot(vWorld - F.CamPos.xyz, away) + 500.0);
+	}
+	vec3 rd = normalize(away);
+	float depth = texelFetch(tDepth, ivec2(gl_FragCoord.xy), 0).r;
+	float surface = depth < 1.0 ? dot(At(uv, depth) - eye, rd) : 1e6;
+	// In cells: distances along the ray stay in meters
+	vec3 o = (D.ToGrid * vec4(eye, 1.0)).xyz, r = mat3(D.ToGrid) * rd;
+	vec3 inv = 1.0 / (mix(vec3(-1.0), vec3(1.0), greaterThanEqual(r, vec3(0.0))) * max(abs(r), vec3(1e-6)));
+	vec3 a = -o * inv, b = (vec3(D.Size.xyz) - o) * inv, near = min(a, b), far = max(a, b);
+	float t = max(max(near.x, max(near.y, near.z)), 0.0), end = min(min(far.x, min(far.y, far.z)), surface);
+	if (t >= end) discard;
+
+	float dt = max(D.Step.y * 0.5 * D.Look.z, (end - t) / D.Look.w);
+	float jitter = fract(52.9829189 * fract(dot(gl_FragCoord.xy + float(PP.P.x & 63) * 5.588238, vec2(0.06711056, 0.00583715))));
+	vec3 n = 1.0 / vec3(D.Size.xyz);
+	vec3 sunLight = vec3(0.0);
+	if (D.Sun.w >= 0.0) {
+		Light l = L[int(D.Sun.w)];
+		float c = dot(rd, -normalize(l.DirType.xyz));
+		sunLight = l.Color.rgb * l.Color.w * mix(Phase(c, D.Look.y), 1.0 / (4.0 * kPi), 0.35);
+	}
+	vec3 ambient = AirAmbient();
+	vec3 light = vec3(0.0);
+	float T = 1.0;
+	t += jitter * dt;
+	const float side = float(kBrick) * 0.5;   // of a brick, in cells
+	for (int i = 0; i < 1024 && t < end; i++) {
+		vec3 g = o + r * t;
+		ivec3 brick = clamp(ivec3(floor(g / side)), ivec3(0), BrickGrid() - 1);
+		if (BrickAge(BrickOf(brick)) == 0u) {
+			// To where the ray leaves it, by whole steps
+			vec3 out_ = ((vec3(brick) + step(vec3(0.0), r)) * side - o) * inv;
+			t += max(ceil((min(out_.x, min(out_.y, out_.z)) - t) / dt), 1.0) * dt;
+			continue;
+		}
+		vec4 q = texture(tA, g * n);
+		q.zw *= Fade(g);
+		vec2 stops = Thickness(q);
+		float sigma = stops.x + stops.y;
+		vec3 fire = Emission(q);
+		if (sigma > 1e-3 || fire.r > 1e-4) {
+			vec4 l = texture(tB, g * n);
+			vec3 S = D.Smoke.rgb * stops.x * (sunLight * l.w + ambient * texture(tC, g * n).r + l.rgb) + fire;
+			float through = exp(-sigma * dt);
+			light += T * S * (sigma > 1e-3 ? (1.0 - through) / sigma : dt);
+			T *= through;
+			if (T < 0.004) { T = 0.0; break; }
+		}
+		t += dt;
+	}
+	if (T > 0.9995 && max(light.r, max(light.g, light.b)) < 1e-4) discard;
+	oColor = vec4(min(light, vec3(6e4)), 1.0 - T);
+}

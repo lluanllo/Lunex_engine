@@ -32,6 +32,7 @@ namespace Lunex {
 		DebugGizmos::DrawSkeletons(scene);
 		if (settings.Colliders3D) DebugGizmos::DrawColliders3D(scene, settings.Collider3DColor);
 		if (settings.Navigation) DebugGizmos::DrawNavigation(scene);
+		if (state != SceneMode::Play) DebugGizmos::DrawGas(scene, selection.GetActive());
 
 		// Without the outline renderer: a plain rectangle around the active entity
 		if (!outlines.IsInitialized()) {

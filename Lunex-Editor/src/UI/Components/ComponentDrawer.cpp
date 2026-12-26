@@ -101,6 +101,7 @@ namespace Lunex::UI {
 		}
 		else if (name == "Animator") { dl->AddCircle(at(8, 3.2f), 1.9f * u, col, 12, w); line(8, 5, 8, 10); line(8, 6.5f, 3.5f, 8.5f); line(8, 6.5f, 12.5f, 5); line(8, 10, 5, 14.5f); line(8, 10, 11.5f, 14); }
 		else if (name == "Particle System") { const float d[][3] = { { 8, 12, 2 }, { 5, 8, 1.5f }, { 11, 8, 1.5f }, { 8, 5, 1.2f }, { 3, 3.5f, 1 }, { 13, 4, 1 } }; for (auto& c : d) dl->AddCircleFilled(at(c[0], c[1]), c[2] * u, col); }
+		else if (Has(name, "Gas ")) { dl->PathLineTo(at(8, 1.5f)); dl->PathBezierCubicCurveTo(at(9, 5), at(13, 6.5f), at(13, 10)); dl->PathBezierCubicCurveTo(at(13, 13), at(10.5f, 14.5f), at(8, 14.5f)); dl->PathBezierCubicCurveTo(at(5.5f, 14.5f), at(3, 13), at(3, 10)); dl->PathBezierCubicCurveTo(at(3, 7.5f), at(5, 7), at(5.5f, 5.5f)); dl->PathStroke(col, ImDrawFlags_Closed, w); dl->AddCircleFilled(at(8, 11.2f), 1.9f * u, col); }
 		else if (Has(name, "UI")) { dl->AddRect(at(1.5f, 3), at(14.5f, 13), col, 1.5f, 0, w); dl->AddRectFilled(at(4, 8.5f), at(12, 11), col, 1.0f); line(4, 5.8f, 9, 5.8f); }
 		else if (name == "Gameplay Tags") { dl->PathLineTo(at(2, 3)); dl->PathLineTo(at(9, 3)); dl->PathLineTo(at(14.5f, 8.5f)); dl->PathLineTo(at(8.5f, 14)); dl->PathLineTo(at(2, 8.5f)); dl->PathStroke(col, ImDrawFlags_Closed, w); dl->AddCircleFilled(at(5.3f, 6), 1.3f * u, col); }
 		else if (name == "Behavior Tree") { dl->AddCircleFilled(at(8, 3), 2.0f * u, col); line(8, 5, 8, 8); line(3, 8, 13, 8); for (float x : { 3.0f, 8.0f, 13.0f }) { line(x, 8, x, 11); dl->AddCircle(at(x, 12.8f), 1.7f * u, col, 12, w); } }

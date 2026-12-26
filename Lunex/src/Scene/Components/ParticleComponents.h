@@ -89,6 +89,7 @@ namespace Lunex {
 		float Turbulence = 0.0f;         // GPU: acceleration of a flow of swirls
 		float TurbulenceSize = 1.0f;     // of a swirl, world units
 		float TurbulenceSpeed = 0.3f;    // how fast the flow changes
+		float GasPull = 0.0f;            // GPU: how fast they take the speed of the gas domain they are in (per second)
 
 		// ---- Rendering ----
 		RenderMode Mode = RenderMode::Billboard;
@@ -174,7 +175,7 @@ namespace Lunex {
 			ParticleMass = other.ParticleMass;
 			MidColor = other.MidColor; MidPoint = other.MidPoint; Intensity = other.Intensity; FadeIn = other.FadeIn; Stretch = other.Stretch;
 			CollideWithScene = other.CollideWithScene; CollisionRadius = other.CollisionRadius; InheritVelocity = other.InheritVelocity;
-			Turbulence = other.Turbulence; TurbulenceSize = other.TurbulenceSize; TurbulenceSpeed = other.TurbulenceSpeed;
+			Turbulence = other.Turbulence; TurbulenceSize = other.TurbulenceSize; TurbulenceSpeed = other.TurbulenceSpeed; GasPull = other.GasPull;
 			Lit = other.Lit; Softness = other.Softness; BreakUp = other.BreakUp;
 			SheetColumns = other.SheetColumns; SheetRows = other.SheetRows; SheetCycles = other.SheetCycles; SheetRandomStart = other.SheetRandomStart;
 			VolumeDensity = other.VolumeDensity; VolumeAnisotropy = other.VolumeAnisotropy; VolumeGlow = other.VolumeGlow; VolumeNoise = other.VolumeNoise;
@@ -185,6 +186,6 @@ namespace Lunex {
 	// Serialized fields of ParticleSystemComponent (enums are handled separately)
 #define LNX_PARTICLE_FIELDS(F) 	F(PlayOnStart) F(PreviewInEditor) F(Looping) F(Duration) F(Delay) F(Rate) F(Burst) F(MaxParticles) F(WorldSpace) 	F(ShapeRadius) F(BoxSize) F(ConeAngle) F(Lifetime) F(Speed) F(StartSize) F(EndSizeScale) F(StartRotation) F(AngularSpeed) 	F(StartColor) F(EndColor) F(GravityScale) F(Drag) F(CollideWithGround) F(GroundHeight) F(Bounce) 	F(TexturePath) F(MeshPath) F(MaterialPath) F(PrefabPath) F(AdditiveBlend) F(ParticleMass) F(VolumeDensity) F(VolumeAnisotropy) F(VolumeGlow) F(VolumeNoise) \
 	F(MidColor) F(MidPoint) F(Intensity) F(FadeIn) F(Stretch) F(CollideWithScene) F(CollisionRadius) F(InheritVelocity) \
-	F(Turbulence) F(TurbulenceSize) F(TurbulenceSpeed) F(Lit) F(Softness) F(BreakUp) F(SheetColumns) F(SheetRows) F(SheetCycles) F(SheetRandomStart)
+	F(Turbulence) F(TurbulenceSize) F(TurbulenceSpeed) F(GasPull) F(Lit) F(Softness) F(BreakUp) F(SheetColumns) F(SheetRows) F(SheetCycles) F(SheetRandomStart)
 
 }

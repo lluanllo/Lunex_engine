@@ -1,0 +1,87 @@
+// Compute:
+// One source gives its gas: temperature, fuel and smoke to the voxels in its shape, velocity to the cells
+#version 450
+#define GAS_BRICKS readonly
+#include "gas_common.glsl"
+layout(local_size_x = 4, local_size_y = 4, local_size_z = 4) in;
+layout(set = 1, binding = 7, rgba16f) uniform image3D uGas;
+layout(set = 1, binding = 8, rgba16f) uniform image3D uVelocity;
+layout(set = 1, binding = 12, std430) readonly buffer Splats { int Splat[]; };   // splat.comp
+layout(push_constant) uniform Params { ivec4 First; ivec4 What; } PP;   // where the box of the source starts (cells or voxels); source, 1 = velocity
+
+// How much of it is at g (cells), `soft` meters at its edge
+float Coverage(GasSource s, vec3 g, float soft) {
+	vec3 p = (s.ToShape * vec4(g, 1.0)).xyz;
+	vec3 half_ = s.Shape.xyz;
+	float d, eaten = 0.0;
+	if (s.Noise.x > 0.0) {
+		vec3 q = p * s.Noise.y + vec3(0.0, -D.Step.z * 1.3, 0.0) + s.Noise.z;
+		eaten = s.Noise.x * (0.65 * Noise(q) + 0.35 * Noise(q * 2.3 + D.Step.z));
+	}
+	if (s.Shape.w < 0.5) { float k = length(p / half_); d = (k - 1.0) * min(half_.x, min(half_.y, half_.z)) + eaten; }
+	else if (s.Shape.w < 1.5) { vec3 q = abs(p) - half_; d = length(max(q, vec3(0.0))) + min(max(q.x, max(q.y, q.z)), 0.0) + eaten; }
+	else { vec2 q = vec2((length(p.xz / half_.xz) - 1.0) * min(half_.x, half_.z) + eaten, abs(p.y) - max(half_.y, soft)); d = length(max(q, vec2(0.0))) + min(max(q.x, q.y), 0.0); }
+	return clamp(0.5 - d / soft, 0.0, 1.0);
+}
+
+// What the particles left at g (cells): their momentum, and how much of them there is
+vec4 LeftAt(vec3 g) {
+	ivec3 lo = ivec3(floor(g - 0.5));
+	vec3 f = g - 0.5 - vec3(lo);
+	vec4 sum = vec4(0.0);
+	for (int i = 0; i < 8; i++) {
+		ivec3 o = ivec3(i & 1, i >> 1 & 1, i >> 2), c = lo + o;
+		if (any(lessThan(c, ivec3(0))) || any(greaterThanEqual(c, D.Size.xyz))) continue;
+		vec3 w = mix(1.0 - f, f, vec3(o));
+		int at = ((c.z * D.Size.y + c.y) * D.Size.x + c.x) * 4;
+		sum += w.x * w.y * w.z * vec4(Splat[at], Splat[at + 1], Splat[at + 2], Splat[at + 3]);
+	}
+	return sum / vec4(vec3(kSplatSpeed), kSplatShare);
+}
+
+void FromParticles(GasSource s, ivec3 c, bool velocity, float give) {
+	ivec3 cell = velocity ? c : c / 2;
+	if (Splat[((cell.z * D.Size.y + cell.y) * D.Size.x + cell.x) * 4 + 3] == 0) return;
+	if (!velocity) {
+		float k = min(LeftAt((vec3(c) + 0.5) * 0.5).w, 1.0) * give;
+		vec4 q = imageLoad(uGas, c);
+		q.xyz = mix(q.xyz, max(q.xyz, s.Feed.xyz), k);
+		imageStore(uGas, c, q);
+		return;
+	}
+	vec4 u = imageLoad(uVelocity, c);
+	for (int a = 0; a < 3; a++) {
+		vec3 g = vec3(c) + 0.5;
+		g[a] -= 0.5;
+		vec4 left = LeftAt(g);
+		if (left.w > 1e-3) u[a] = mix(u[a], left[a] / left.w * s.Velocity.x, min(left.w, 1.0) * give * min(s.Velocity.x, 1.0));
+	}
+	imageStore(uVelocity, c, clamp(u, vec4(-200.0), vec4(200.0)));
+}
+
+void main() {
+	GasSource s = D.Sources[PP.What.x];
+	bool velocity = PP.What.y != 0;
+	ivec3 c = PP.First.xyz + ivec3(gl_GlobalInvocationID);
+	if (any(greaterThanEqual(c, velocity ? D.Size.xyz : D.Size.xyz * 2))) return;
+	float give = 1.0 - exp(-s.Feed.w * D.Step.x);
+	if (s.Shape.w > 2.5) { FromParticles(s, c, velocity, give); return; }
+	if (!velocity) {
+		float k = Coverage(s, (vec3(c) + 0.5) * 0.5, D.Step.y * 0.5) * give;
+		if (k <= 0.0) return;
+		vec4 q = imageLoad(uGas, c);
+		q.xyz = mix(q.xyz, max(q.xyz, s.Feed.xyz), k);
+		imageStore(uGas, c, q);
+		return;
+	}
+	vec4 u = imageLoad(uVelocity, c);
+	for (int a = 0; a < 3; a++) {
+		vec3 g = vec3(c) + 0.5;
+		g[a] -= 0.5;
+		float k = Coverage(s, g, D.Step.y) * give;
+		if (k <= 0.0) continue;
+		vec3 out_ = g - (inverse(s.ToShape) * vec4(0.0, 0.0, 0.0, 1.0)).xyz;
+		u[a] = mix(u[a], s.Velocity[a] + s.Velocity.w * out_[a] / max(length(out_), 1e-3), k);
+	}
+	imageStore(uVelocity, c, clamp(u, vec4(-200.0), vec4(200.0)));
+}

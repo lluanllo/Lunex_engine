@@ -121,6 +121,7 @@ Registered in `Lunex/src/Scene/Scene.cpp` (`Scene::InitializeSystems`), then sor
 | 300 | `AnimationSystem` | all | Animators, skinning |
 | 300 | `VolumeSystem` | Play, Simulate | Volume noise drift |
 | 300 | `ParticleSystem` | all but Paused | Particles |
+| 300 | `GasSystem` | all but Paused | Time of gas domains and sources |
 | 300 | `ClothSystem` | Edit, Play, Simulate | Cloth |
 | 350 | `RagdollSystem` | Physics modes | Ragdolls |
 | 450 | `SequenceCameraSystem` | Play | Cinematic camera, after everything moved |
@@ -144,6 +145,7 @@ Headers are in `Lunex/src/Scene/Components/`; `Lunex/src/Scene/Components.h` inc
 | `ScriptComponents.h` | `ScriptComponent` (C++ scripts, several per entity), `BlueprintComponent`, `NativeScriptComponent` (**runtime only**: engine C++ `ScriptableEntity`, not saved) |
 | `AnimationComponents.h` | `AnimatorComponent`, `RigComponent`, `ArmatureComponent` (engine-made skeleton), `SkinWeightsComponent`, `ShapeKeysComponent` |
 | `ParticleComponents.h`, `InterfaceComponents.h` | `ParticleSystemComponent`, `UICanvasComponent`, `UIElementComponent` |
+| `GasComponents.h` | `GasDomainComponent` (box where fire and smoke are simulated: the transform is its size), `GasSourceComponent` (what feeds it). A copy starts empty; a move keeps its fire |
 | `GameplayComponents.h` | `GameplayTagsComponent`, `InteractableComponent`, `InteractorComponent` |
 | `AIComponents.h`, `CinematicComponents.h`, `NetworkComponents.h` | `BehaviorTreeComponent`, `SequenceComponent`, `NetworkObjectComponent` |
 | `NavigationComponents.h` | `NavMeshVolumeComponent`, `NavModifierComponent`, `NavLinkComponent`, `NavObstacleComponent`, `NavAgentComponent`, `PerceptionComponent` |

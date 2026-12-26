@@ -29,6 +29,7 @@ namespace Lunex::VulkanScene {
 	struct FrameResources {
 		DynamicBuffer Frame, Lights, Bones, Materials, GraphParams, Vertices2D, LocalShadows, LightClusters, Volumes;
 		DynamicBuffer Emitters;                     // of GPU particles
+		DynamicBuffer Gas;                          // GPUGasDomain, one every kGasDomainStride
 		DynamicBuffer Instances, DrawList;          // GPUInstance per object; indices into it, in draw order
 		VkDescriptorPool Pool = VK_NULL_HANDLE;    // reset at the start of each use of the slot
 		VkDescriptorSet Set0 = VK_NULL_HANDLE, GraphSet = VK_NULL_HANDLE;

@@ -1,5 +1,6 @@
 #include "stpch.h"
 #include "LightGatherer.h"
+#include "GasGatherer.h"
 
 #include "Renderer/Sky/SkyState.h"
 #include "Renderer/Vulkan/VulkanSceneRenderer.h"
@@ -73,7 +74,6 @@ namespace Lunex::VulkanScene {
 				data.Lights.push_back(l);
 				if (data.Lights.size() >= kMaxPunctualLights) break;
 			}
-			data.PunctualCount = static_cast<uint32_t>(data.Lights.size());
 			if (view.DrawSky) ApplyDaySky(data);
 		}
 
@@ -112,8 +112,10 @@ namespace Lunex::VulkanScene {
 		}
 	}
 
-	void GatherLights(Scene& scene, const VulkanRenderView& view, bool traced, const EmissiveLightSettings& emissive, SceneFrameData& data) {
+	void GatherLights(Scene& scene, const VulkanRenderView& view, bool traced, const EmissiveLightSettings& emissive, const GasSimulation& gas, SceneFrameData& data) {
 		GatherLightComponents(scene, view, traced, data);
+		GatherGasLights(scene, view, gas, data);
+		data.PunctualCount = static_cast<uint32_t>(data.Lights.size());
 		GatherEmissiveMeshes(scene, view, traced, emissive, data);
 	}
 

@@ -16,7 +16,7 @@ namespace Lunex::VulkanScene {
 
 	namespace {
 		// raster/particles/common.glsl
-		constexpr uint32_t kBins = 16384, kBlocks = kBins / 256, kGroup = 64, kBindings = 11;
+		constexpr uint32_t kBins = 16384, kBlocks = kBins / 256, kGroup = 64, kBindings = 12, kGasBinding = 11;
 		constexpr uint32_t kBlockGroup = 32;   // blocks a group of prefix.comp adds up
 		constexpr VkDeviceSize kTrailDraw = sizeof(VkDrawIndirectCommand), kAliveOffset = 2 * kTrailDraw, kWorkSize = (12 + kBlocks + kBins) * sizeof(uint32_t);
 		constexpr VkDeviceSize kMaxTrailPoints = 4 << 20;   // of an emitter: 64 MB
@@ -28,7 +28,7 @@ namespace Lunex::VulkanScene {
 		constexpr VkPipelineStageFlags2 kDraw = VK_PIPELINE_STAGE_2_DRAW_INDIRECT_BIT | VK_PIPELINE_STAGE_2_VERTEX_SHADER_BIT;
 		constexpr VkAccessFlags2 kShader = VK_ACCESS_2_SHADER_READ_BIT | VK_ACCESS_2_SHADER_WRITE_BIT;
 
-		bool IsBuffer(uint32_t binding) { return binding < 6 || binding > 8; }
+		bool IsBuffer(uint32_t binding) { return binding < 6 || (binding > 8 && binding < kGasBinding); }
 
 		// The start of the block Program of raster/particles/common.glsl; the births follow
 		struct GPUProgram {
@@ -112,6 +112,8 @@ namespace Lunex::VulkanScene {
 		for (VkPipeline p : trails) if (!p) { LNX_LOG_ERROR("GPU particles: no pipeline for the trails, they are not drawn"); return false; }
 		for (VkPipeline p : looks) if (!p) { LNX_LOG_ERROR("GPU particles: no pipeline for the sprites, they are not drawn"); return false; }
 		m_Noise = MakeNoise();
+		m_NoGas = Image3D::Create(1, 1, 1);
+		if (!m_NoGas) return false;
 		std::copy(std::begin(steps), std::end(steps), m_Steps);
 		std::copy(std::begin(looks), std::end(looks), m_Looks);
 		std::copy(std::begin(trails), std::end(trails), m_Trails);
@@ -191,7 +193,9 @@ namespace Lunex::VulkanScene {
 		if (points > 0) e.Ring.Reset(capacity);   // (those alive have no path)
 	}
 
-	VkDescriptorSet GpuParticles::MakeSet(PassContext& pc, const Emitter& e, VulkanTexture2D* sprite) const {
+	VkDescriptorSet GpuParticles::MakeSet(PassContext& pc, const Emitter& e, const ParticleEmitter& source) const {
+		VulkanTexture2D* const sprite = source.Sprite;
+		const Image3D* const gas = source.Gas ? pc.Resources.Gas.GetVelocity(source.Gas) : nullptr;
 		auto& ctx = VulkanContext::Get();
 		VkDescriptorSet set = VK_NULL_HANDLE;
 		VkDescriptorSetAllocateInfo alloc{ VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO };
@@ -204,15 +208,16 @@ namespace Lunex::VulkanScene {
 			{ pc.Frame.Emitters.Buf.Handle, 0, VK_WHOLE_SIZE }, { e.Particles.Handle, 0, VK_WHOLE_SIZE }, { e.Order.Handle, 0, VK_WHOLE_SIZE },
 			{ e.Work.Handle, 0, VK_WHOLE_SIZE }, { e.Keys.Handle, 0, VK_WHOLE_SIZE }, { e.Light.Handle, 0, VK_WHOLE_SIZE },
 			{ e.Program.Handle ? e.Program.Handle : e.Work.Handle, 0, VK_WHOLE_SIZE }, { e.Trails.Handle ? e.Trails.Handle : e.Work.Handle, 0, VK_WHOLE_SIZE } };
-		const VkDescriptorImageInfo images[3] = {
+		const VkDescriptorImageInfo images[4] = {
 			{ ctx.GetSampler(VK_FILTER_NEAREST, VK_SAMPLER_MIPMAP_MODE_NEAREST, VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE), pc.Targets.Depth->GetView(), VK_IMAGE_LAYOUT_DEPTH_STENCIL_READ_ONLY_OPTIMAL },
 			{ ctx.GetSampler(VK_FILTER_LINEAR, VK_SAMPLER_MIPMAP_MODE_LINEAR, VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE), (sprite ? sprite : pc.Resources.White.get())->GetView(), VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL },
-			{ ctx.GetSampler(VK_FILTER_LINEAR, VK_SAMPLER_MIPMAP_MODE_LINEAR, VK_SAMPLER_ADDRESS_MODE_REPEAT), m_Noise->GetView(), VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL } };
+			{ ctx.GetSampler(VK_FILTER_LINEAR, VK_SAMPLER_MIPMAP_MODE_LINEAR, VK_SAMPLER_ADDRESS_MODE_REPEAT), m_Noise->GetView(), VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL },
+			{ ctx.GetSampler(VK_FILTER_LINEAR, VK_SAMPLER_MIPMAP_MODE_NEAREST, VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE), (gas ? gas : m_NoGas.get())->GetView(), VK_IMAGE_LAYOUT_GENERAL } };
 		VkWriteDescriptorSet writes[kBindings];
 		for (uint32_t i = 0; i < kBindings; i++) {
 			const bool buffer = IsBuffer(i);
 			writes[i] = { VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, nullptr, set, i, 0, 1, buffer ? VK_DESCRIPTOR_TYPE_STORAGE_BUFFER : VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER,
-				buffer ? nullptr : &images[i - 6], buffer ? &buffers[i < 6 ? i : i - 3] : nullptr, nullptr };
+				buffer ? nullptr : &images[i == kGasBinding ? 3 : i - 6], buffer ? &buffers[i < 6 ? i : i - 3] : nullptr, nullptr };
 		}
 		vkUpdateDescriptorSets(ctx.GetDevice(), kBindings, writes, 0, nullptr);
 		return set;
@@ -234,6 +239,7 @@ namespace Lunex::VulkanScene {
 		GpuBarrier(cmd, kDraw | kCompute | kTransfer, VK_ACCESS_2_SHADER_WRITE_BIT, kCompute | kTransfer, kShader | VK_ACCESS_2_TRANSFER_WRITE_BIT);
 
 		// ---- What each emitter does this frame ----
+		m_NoGas->Begin(cmd);
 		m_Upload.clear();
 		for (const ParticleEmitter& source : emitters) {
 			Emitter& e = m_Emitters[source.Id];
@@ -258,9 +264,12 @@ namespace Lunex::VulkanScene {
 				e.LastStep = frame;
 				e.World = data.World;
 				e.Time += source.Seconds;
+				e.StepSeconds = source.Seconds;
 				born = e.Ring.Step(source.Seconds, source.Born, std::max(0.05f, std::max(data.Life.x, data.Life.y)));   // (as simulate.comp)
 			}
+			e.FirstLiving = (born.First + born.Count + e.Ring.GetCapacity() - e.Ring.GetLive()) % std::max(e.Ring.GetCapacity(), 1u);
 			if (!e.Ring.IsBusy()) { e.Alive = 0; continue; }
+			if (source.Gas && !pc.Resources.Gas.GetVelocity(source.Gas)) data.Gas = glm::vec4(0.0f);
 			data.Time = glm::vec4(source.Seconds, e.Time, data.Time.z, data.Time.w);
 			data.Ring = glm::ivec4(born.First, born.Count, e.Ring.GetCapacity(), e.Ring.GetLive());
 			data.Flags.w = static_cast<int>(bornBefore);
@@ -284,7 +293,7 @@ namespace Lunex::VulkanScene {
 		if (m_Active.empty()) return false;
 		pc.Frame.Emitters.Ensure(m_Upload.size() * sizeof(GPUEmitter), VK_BUFFER_USAGE_STORAGE_BUFFER_BIT);
 		std::memcpy(pc.Frame.Emitters.Buf.Memory.Mapped, m_Upload.data(), m_Upload.size() * sizeof(GPUEmitter));
-		for (Active& a : m_Active) a.Set = MakeSet(pc, *a.State, a.Source->Sprite);
+		for (Active& a : m_Active) a.Set = MakeSet(pc, *a.State, *a.Source);
 
 		// ---- Compute ----
 		const auto each = [&](Step step, int mode, auto&& wants, auto&& groups) {
@@ -352,6 +361,13 @@ namespace Lunex::VulkanScene {
 			if (a.State->TrailPoints > 0) draw(m_Trails[look], kTrailDraw);
 			if (!a.Source->Program || a.Source->Program->ShowSprite) draw(m_Looks[look], 0);
 		}
+	}
+
+	GpuParticles::Living GpuParticles::GetLiving(uint64_t id) const {
+		const auto it = m_Emitters.find(id);
+		if (it == m_Emitters.end() || !it->second.Ring.IsBusy()) return {};
+		const Emitter& e = it->second;
+		return { e.Particles.Handle, e.FirstLiving, e.Ring.GetLive(), e.Ring.GetCapacity(), e.StepSeconds };
 	}
 
 	uint32_t GpuParticles::GetAlive(uint64_t id) const {

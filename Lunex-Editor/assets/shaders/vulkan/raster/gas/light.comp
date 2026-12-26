@@ -1,0 +1,71 @@
+// Compute:
+// Light that reaches each cell: xyz the scene's lamps and the glow of the fire (per steradian), w the share of the sun;
+// and the share of the sky (uSky). tA = medium, tB, tC, tD = glow of the fire, boxes of 2, 4 and 8 cells
+#include "../lib/frame.glsl"
+#define GAS_BRICKS readonly
+#include "gas_common.glsl"
+#include "../lib/shading.glsl"
+layout(local_size_x = 4, local_size_y = 4, local_size_z = 4) in;
+layout(set = 1, binding = 7, rgba16f) uniform writeonly image3D uLight;
+layout(set = 1, binding = 8, r32f) uniform writeonly image3D uSky;
+
+// Smoke along a way, in light stopped: `steps` that grow, from half a cell on
+float Through(vec3 g, vec3 way, int steps, float grow, float offset) {
+	vec3 n = 1.0 / vec3(D.Size.xyz);
+	float t = 0.6 + offset, step_ = 1.0, sum = 0.0;
+	for (int i = 0; i < steps; i++) {
+		vec3 p = g + way * (t + step_ * 0.5);
+		if (any(lessThan(p, vec3(0.0))) || any(greaterThan(p, vec3(D.Size.xyz)))) break;
+		sum += texture(tA, p * n).z * step_;
+		t += step_;
+		step_ *= grow;
+	}
+	return sum * D.Smoke.w * D.Step.y;
+}
+
+void main() {
+	ivec3 c = ivec3(gl_GlobalInvocationID);
+	if (any(greaterThanEqual(c, D.Size.xyz))) return;
+	// (nothing to light: neither here nor next to it)
+	if (BrickAge(BrickOf(c * 2 / kBrick)) == 0u) { imageStore(uLight, c, vec4(0.0, 0.0, 0.0, 1.0)); imageStore(uSky, c, vec4(1.0)); return; }
+	vec3 g = vec3(c) + 0.5, n = 1.0 / vec3(D.Size.xyz);
+	vec3 p = (D.ToWorld * vec4(g, 1.0)).xyz;
+	float offset = Hash(c) * 0.5;
+
+	// Many times scattered light goes deeper than one straight way through: a second, thinner share of it
+	float sun = 0.0;
+	if (D.Sun.w >= 0.0) {
+		float depth = Through(g, D.Sun.xyz, 14, 1.22, offset);
+		sun = 0.75 * exp(-depth) + 0.25 * exp(-0.25 * depth);
+		int i = int(D.Sun.w);
+		if (i == F.Counts.z && F.ShadowParams.x > 0.5) sun *= SunShadowTap(p);
+		sun *= CloudShadow(i, p);
+	}
+	float up = Through(g, D.Up.xyz, 7, 1.5, offset);
+	float sky = 0.7 * exp(-0.6 * up) + 0.3 * exp(-0.15 * up);
+
+	vec3 light = vec3(0.0);
+	int lights = min(F.Counts.x, 32);
+	for (int i = 0; i < lights; i++) {
+		if (i == D.Own.x) continue;
+		Light l = L[i];
+		int type = int(l.DirType.w);
+		if (type == 0) { if (i != int(D.Sun.w)) light += l.Color.rgb * l.Color.w * sky; continue; }
+		vec3 d = l.PosRange.xyz - p;
+		float square = dot(d, d), range = max(l.PosRange.w, 1e-3), x = sqrt(square) / range;
+		if (x >= 1.0) continue;
+		float att = 1.0 - x * x * x * x;
+		att = att * att / (square + D.Step.y * D.Step.y) / max(range * range * 0.01, 1.0);
+		if (type == 2) {
+			float k = clamp((dot(-d / sqrt(square), normalize(l.DirType.xyz)) - l.Cone.y) / max(l.Cone.x - l.Cone.y, 1e-4), 0.0, 1.0);
+			att *= k * k * (3.0 - 2.0 * k);
+		}
+		if (att * l.Color.w > 1e-4) light += l.Color.rgb * l.Color.w * att * exp(-0.5 * Through(g, normalize(mat3(D.ToGrid) * d), 5, 1.8, offset));
+	}
+	light /= 4.0 * kPi;
+	// The fire: a box of side s that gives off e per meter shines about e * s on what is next to it
+	vec3 glow = texture(tB, g * n).rgb * 2.0 + texture(tC, g * n).rgb * 4.0 + texture(tD, g * n).rgb * 8.0;
+	light += glow * D.Step.y * 0.35;
+	imageStore(uLight, c, vec4(min(light, vec3(6e4)), sun));
+	imageStore(uSky, c, vec4(sky));
+}

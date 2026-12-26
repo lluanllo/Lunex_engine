@@ -99,8 +99,10 @@ namespace Lunex::VulkanScene {
 		glm::vec4 StartColor{ 1.0f }, MidColor{ 1.0f }, EndColor{ 1.0f };
 		glm::vec4 Life{ 0.0f }, Size{ 0.0f }, Look{ 0.0f }, Spin{ 0.0f }, Shape{ 0.0f }, Box{ 0.0f }, Forces{ 0.0f }, Turbulence{ 0.0f }, Sheet{ 0.0f }, Time{ 0.0f };
 		glm::ivec4 Ring{ 0 }, Flags{ 0 }, Trail{ 0 };
+		glm::mat4 ToGas{ 1.0f };
+		glm::vec4 Gas{ 0.0f }, GasPull{ 0.0f };
 	};
-	static_assert(sizeof(GPUEmitter) == 448, "std430 layout of raster/particles/common.glsl");
+	static_assert(sizeof(GPUEmitter) == 544, "std430 layout of raster/particles/common.glsl");
 	constexpr size_t kMaxEmitters = 64;   // of GPU particles, in a view
 
 	struct GPUMaterial {

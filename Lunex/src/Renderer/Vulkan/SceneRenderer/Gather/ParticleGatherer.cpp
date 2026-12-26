@@ -34,6 +34,7 @@ namespace Lunex::VulkanScene {
 			g.Box = glm::vec4(ps.BoxSize, 0.0f);
 			g.Forces = glm::vec4(-9.81f * ps.GravityScale, ps.Drag, ps.Bounce, ps.GroundHeight);
 			g.Turbulence = glm::vec4(ps.Turbulence, 1.0f / std::max(ps.TurbulenceSize, 1e-3f), ps.TurbulenceSpeed, 0.0f);
+			g.GasPull.x = std::max(ps.GasPull, 0.0f);   // (the rest is GatherGas's)
 			g.Sheet = glm::vec4(static_cast<float>(std::max(ps.SheetColumns, 1)), static_cast<float>(std::max(ps.SheetRows, 1)), ps.SheetCycles, ps.SheetRandomStart ? 1.0f : 0.0f);
 			g.Time = glm::vec4(0.0f, 0.0f, glm::radians(ps.StartRotation));
 			g.Flags = glm::ivec4((ps.CollideWithGround ? GPUEmitter::kGround : 0) | (ps.CollideWithScene ? GPUEmitter::kScene : 0) |

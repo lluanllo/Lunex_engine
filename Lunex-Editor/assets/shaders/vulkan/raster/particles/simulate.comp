@@ -3,6 +3,7 @@
 
 #include "common.glsl"
 layout(local_size_x = 64) in;
+layout(set = 1, binding = 11) uniform sampler3D uGasVelocity;   // of raster/gas: on the lower faces of its cells
 
 // pcg3d (Jarzynski and Olano, Hash Functions for GPU Rendering)
 uvec3 gRandom;
@@ -112,6 +113,19 @@ vec3 ForcesAt(vec3 p) {
 	return sum;
 }
 
+// Toward the speed of the gas around it
+void FollowGas(vec3 p, inout vec3 v, float dt) {
+	vec3 g = (EM.ToGas * vec4(p, 1.0)).xyz;
+	if (any(lessThan(g, vec3(0.0))) || any(greaterThanEqual(g, EM.Gas.xyz))) return;
+	vec3 u;
+	for (int a = 0; a < 3; a++) {
+		vec3 t = g;
+		t[a] += 0.5;
+		u[a] = textureLod(uGasVelocity, t / EM.Gas.xyz, 0.0)[a];
+	}
+	v = mix(transpose(mat3(EM.ToGas)) * u * EM.Gas.w, v, exp(-EM.Pull.x * dt));
+}
+
 vec3 SeenAt(ivec2 pixel) { return WorldOf((vec2(pixel) + 0.5) * F.Viewport.zw, texelFetch(uDepth, pixel, 0).r); }
 
 void Bounce(inout vec3 p, inout vec3 v, vec3 surface, vec3 n, float radius) {
@@ -161,6 +175,7 @@ void main() {
 		v += (PG.Push.xyz + ForcesAt(p)) * dt;
 	}
 	v = wind + (v - wind) * exp(-EM.Forces.y * dt);
+	if (EM.Gas.x > 0.0) FollowGas(p, v, dt);
 	p += v * dt;
 	float radius = SizeAt(q, q.PosAge.w / q.VelLife.w) * EM.Spin.w;
 	if (Has(kGround) && p.y - radius < EM.Forces.w) Bounce(p, v, vec3(p.x, EM.Forces.w, p.z), vec3(0.0, 1.0, 0.0), radius);

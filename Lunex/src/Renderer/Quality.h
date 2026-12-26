@@ -27,11 +27,13 @@ namespace Lunex {
 		float RasterResolution = 1.0f;   // of the rasterized image, when it is upscaled (DLSS, Lunex Upscaler)
 		float Detail = 1.0f;             // of the meshes far away: 1 swaps them when the difference is under a pixel, more is finer, 0 always draws them whole (raster, Vulkan)
 
+		float GasResolution = 1.0f;      // voxels of the fires, smokes and explosions, along a side (raster, Vulkan)
+
 		bool operator==(const QualityConfig&) const = default;
 	};
 
 	#define LNX_QUALITY_FIELDS(X) \
-		X(ShadowResolution) X(ShadowDistance) X(VolumeSteps) X(LightProbes) X(EffectSamples) X(TracedResolution) X(RasterResolution) X(Detail)
+		X(ShadowResolution) X(ShadowDistance) X(VolumeSteps) X(LightProbes) X(EffectSamples) X(TracedResolution) X(RasterResolution) X(Detail) X(GasResolution)
 
 	namespace Quality {
 

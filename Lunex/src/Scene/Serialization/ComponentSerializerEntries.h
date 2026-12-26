@@ -27,6 +27,8 @@ namespace Lunex::ComponentSerializers::Entries {
 	ComponentSerializer GeometryNodes();
 	ComponentSerializer Terrain();
 	ComponentSerializer Volume();
+	ComponentSerializer GasDomain();
+	ComponentSerializer GasSource();
 	ComponentSerializer Curve();
 	ComponentSerializer Route();
 	ComponentSerializer Footsteps();

@@ -1,0 +1,43 @@
+// Compute:
+// Which bricks have work: those with gas, those around them, and those a source touches (PP). PP.What.x 0: which have gas;
+// 1: the list. A brick stays four more steps, so that both images of the medium are empty when it goes. tA = medium
+#version 450
+#define GAS_BRICKS
+#include "gas_common.glsl"
+layout(local_size_x = 4, local_size_y = 4, local_size_z = 4) in;
+layout(push_constant) uniform Params { ivec4 First; ivec4 What; } PP;
+
+void main() {
+	ivec3 b = ivec3(gl_GlobalInvocationID), n = BrickGrid();
+	if (any(greaterThanEqual(b, n))) return;
+	int i = BrickOf(b);
+	if (PP.What.x == 0) {
+		bool any_ = false;
+		if (B.W[i] > 0u) {
+			vec3 texel = 1.0 / vec3(D.Size.xyz * 2);
+			for (int s = 0; s < 64 && !any_; s++) {
+				vec4 q = texture(tA, vec3(b * kBrick + ivec3(s & 3, s >> 2 & 3, s >> 4) * 2 + 1) * texel);
+				any_ = max(q.x * 0.5, max(q.y, q.z)) > 0.004;
+			}
+		}
+		B.W[D.Size.w + i] = any_ ? 1u : 0u;
+		return;
+	}
+	bool busy = false;
+	for (int z = -1; z <= 1 && !busy; z++) for (int y = -1; y <= 1 && !busy; y++) for (int x = -1; x <= 1 && !busy; x++) {
+		ivec3 q = b + ivec3(x, y, z);
+		if (all(greaterThanEqual(q, ivec3(0))) && all(lessThan(q, n))) busy = B.W[D.Size.w + BrickOf(q)] != 0u;
+	}
+	for (int s = 0; s < D.Counts.x && !busy; s++) {
+		// (the box around the source, in bricks)
+		mat4 toGrid = inverse(D.Sources[s].ToShape);
+		vec3 middle = toGrid[3].xyz, reach = abs(toGrid[0].xyz) * D.Sources[s].Shape.x + abs(toGrid[1].xyz) * D.Sources[s].Shape.y + abs(toGrid[2].xyz) * D.Sources[s].Shape.z + 1.0;
+		vec3 lo = (middle - reach) * 2.0 / float(kBrick), hi = (middle + reach) * 2.0 / float(kBrick);
+		busy = all(greaterThan(hi, vec3(b))) && all(lessThan(lo, vec3(b + 1)));
+	}
+	uint age = busy ? 5u : B.W[i] > 0u ? B.W[i] - 1u : 0u;
+	B.W[i] = age;
+	if (age == 0u) return;
+	uint k = atomicAdd(B.Args[0], 1u);
+	B.W[2 * D.Size.w + int(k)] = uint(i);
+}

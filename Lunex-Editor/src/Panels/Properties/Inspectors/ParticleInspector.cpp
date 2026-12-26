@@ -130,6 +130,7 @@ namespace Lunex::Inspectors {
 					PropertyFloat("Swirl Size", ps.TurbulenceSize, 0.02f, 0.01f, 1000.0f, "World units");
 					PropertyFloat("Swirl Speed", ps.TurbulenceSpeed, 0.01f, 0.0f, 100.0f, "How fast the flow changes");
 				}
+				PropertyFloat("Carried By Gas", ps.GasPull, 0.05f, 0.0f, 100.0f, "How fast they take the speed of the gas domain they are in: embers in a fire");
 				if (ps.WorldSpace) PropertySlider("Inherit Motion", ps.InheritVelocity, 0.0f, 1.0f, "%.2f", "Share of the motion of the emitter they are born with");
 			}
 			ComponentDrawer::EndIndent();

@@ -10,6 +10,7 @@
 #include "Renderer/Vulkan/SceneRenderer/Gather/DrawGatherer.h"
 #include "Renderer/Vulkan/SceneRenderer/Gather/ParticleGatherer.h"
 #include "Renderer/Vulkan/SceneRenderer/Gather/VolumeGatherer.h"
+#include "Renderer/Vulkan/SceneRenderer/Gather/GasGatherer.h"
 #include "Renderer/Lighting/LightClusters.h"
 #include "Renderer/Quality.h"
 #include "Renderer/Shadows/ShadowSystem.h"
@@ -159,7 +160,7 @@ namespace Lunex {
 		SceneFrameData& data = r.Gathered;
 		data.Clear();
 		const PostProcessConfig& pp = PostProcessRenderer::GetConfig();
-		GatherLights(scene, view, pathTrace || tracedLight, { pp.EmissiveLightIntensity, pp.EmissiveShadows }, data);
+		GatherLights(scene, view, pathTrace || tracedLight, { pp.EmissiveLightIntensity, pp.EmissiveShadows }, r.Gas, data);
 		stats.Lights = static_cast<uint32_t>(data.Lights.size());
 		const glm::mat4 viewProj = view.Projection * view.View;
 		const ViewFrustum frustum = ViewFrustum::FromViewProjection(viewProj);
@@ -170,6 +171,7 @@ namespace Lunex {
 		if (tracerWaits) { tracer.RequestMaterials(data.Traced); stats.PathCompiling = tracer.GetCompiling(); }
 		GatherVolumes(scene, view, data);
 		GatherParticles(scene, view, r.Particles, data);
+		GatherGas(scene, view, frustum, r.Gas, data);
 		r.Volumes.Prepare(static_cast<uint32_t>(data.Volumes.size()));
 		const glm::mat4 prevViewProj = vt.Motion.BeginFrame(viewProj, view.ViewID < kPreviewFirstView);
 		vt.Motion.AssignPreviousModels(data.Draws, data.Bones);   // before sorting: matched by order
@@ -261,6 +263,8 @@ namespace Lunex {
 		Passes::Clouds(pc, data);
 		Passes::Volume(pc, prevViewProj, pathTrace, !data.Volumes.empty());
 		timer.Mark(cmd, RasterPass::Volume);
+		Passes::Gas(pc, data);
+		timer.Mark(cmd, RasterPass::Gas);
 		Passes::Transparent(pc, data.Transparent, lists, batches2D, viewProj);
 		timer.Mark(cmd, RasterPass::Transparent);
 		Passes::Particles(pc, data);

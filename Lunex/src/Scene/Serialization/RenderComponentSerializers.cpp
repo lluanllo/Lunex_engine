@@ -240,6 +240,30 @@ namespace Lunex::ComponentSerializers::Entries {
 			});
 	}
 
+	ComponentSerializer GasDomain() {
+		return ComponentSerializer::For<GasDomainComponent>("GasDomainComponent",
+			[](YAML::Emitter& out, GasDomainComponent& c) { LNX_GAS_DOMAIN_FIELDS(LNX_YAML_WRITE_FIELD) },
+			[](const YAML::Node& node, Entity entity) {
+				constexpr const char* kName = "GasDomainComponent";
+				auto& c = entity.AddOrReplaceComponent<GasDomainComponent>();
+				LNX_GAS_DOMAIN_FIELDS(LNX_YAML_READ_FIELD)
+			});
+	}
+
+	ComponentSerializer GasSource() {
+		return ComponentSerializer::For<GasSourceComponent>("GasSourceComponent",
+			[](YAML::Emitter& out, GasSourceComponent& c) {
+				LNX_GAS_SOURCE_FIELDS(LNX_YAML_WRITE_FIELD)
+				YamlFields::WriteEnum(out, "Shape", c.Shape);
+			},
+			[](const YAML::Node& node, Entity entity) {
+				constexpr const char* kName = "GasSourceComponent";
+				auto& c = entity.AddOrReplaceComponent<GasSourceComponent>();
+				LNX_GAS_SOURCE_FIELDS(LNX_YAML_READ_FIELD)
+				YamlFields::ReadEnum(node, "Shape", c.Shape);
+			});
+	}
+
 	ComponentSerializer Material() {
 		return ComponentSerializer::For<MaterialComponent>("MaterialComponent",
 			[](YAML::Emitter& out, MaterialComponent& c) {

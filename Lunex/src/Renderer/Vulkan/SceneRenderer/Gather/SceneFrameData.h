@@ -8,6 +8,7 @@
  */
 
 #include "Renderer/Vulkan/SceneRenderer/SceneGpuTypes.h"
+#include "Renderer/Vulkan/SceneRenderer/Gas/GasTypes.h"
 #include "Renderer/Vulkan/SceneRenderer/Volumes/CloudLayer.h"
 #include "Renderer/Vulkan/VulkanPathTracer.h"
 #include "Assets/Materials/MaterialGraphCompiler.h"
@@ -67,6 +68,7 @@ namespace Lunex::VulkanScene {
 		float Seconds = 0.0f, Distance = 0.0f;
 		VulkanTexture2D* Sprite = nullptr;
 		std::shared_ptr<const ParticleProgram> Program;   // of one made with nodes
+		uint64_t Gas = 0;                  // the domain that carries them (0: none)
 	};
 
 	struct SceneFrameData {
@@ -90,6 +92,8 @@ namespace Lunex::VulkanScene {
 		std::vector<GPUVolume> Volumes;          // smoke, clouds, particle media (at most kMaxVolumes)
 		std::vector<glm::vec4> VolumeParticles;  // two per puff of the particle volumes: position + radius, color + density
 		std::vector<ParticleEmitter> Emitters;   // the farthest first
+		std::vector<GasDomain> Gas;              // fire and smoke (Gather/GasGatherer), the farthest first
+		std::unordered_map<uint64_t, int> GasLightOf;   // the light that the fire of each gives
 		CloudSettings Clouds;                    // the clouds of the sky (after GatherLights: they need the sun)
 		std::vector<uint8_t> VolumeBytes;        // the buffer of shared/local_volumes.glsl (packed at upload)
 

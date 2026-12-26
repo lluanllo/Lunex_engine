@@ -3,15 +3,13 @@
 
 namespace Lunex::VulkanScene {
 
-	namespace { constexpr VkFormat kFormat = VK_FORMAT_R16G16B16A16_SFLOAT; }
-
-	std::unique_ptr<Image3D> Image3D::Create(uint32_t width, uint32_t height, uint32_t depth) {
+	std::unique_ptr<Image3D> Image3D::Create(uint32_t width, uint32_t height, uint32_t depth, VkFormat format) {
 		auto& ctx = VulkanContext::Get();
 		const VkDevice dev = ctx.GetDevice();
 		std::unique_ptr<Image3D> image(new Image3D());
 		VkImageCreateInfo info{ VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO };
 		info.imageType = VK_IMAGE_TYPE_3D;
-		info.format = kFormat;
+		info.format = format;
 		info.extent = image->m_Extent = { width, height, depth };
 		info.mipLevels = 1;
 		info.arrayLayers = 1;
@@ -23,11 +21,12 @@ namespace Lunex::VulkanScene {
 		VkMemoryRequirements req;
 		vkGetImageMemoryRequirements(dev, image->m_Image, &req);
 		image->m_Memory = ctx.Allocate(req, VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT);
+		if (!image->m_Memory.IsValid()) return nullptr;   // (its destructor lets go of the image)
 		vkBindImageMemory(dev, image->m_Image, image->m_Memory.Memory, image->m_Memory.Offset);
 		VkImageViewCreateInfo view{ VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO };
 		view.image = image->m_Image;
 		view.viewType = VK_IMAGE_VIEW_TYPE_3D;
-		view.format = kFormat;
+		view.format = format;
 		view.subresourceRange = { VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1 };
 		if (vkCreateImageView(dev, &view, nullptr, &image->m_View) != VK_SUCCESS) return nullptr;
 		return image;

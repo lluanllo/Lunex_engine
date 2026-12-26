@@ -1,0 +1,67 @@
+// Compute:
+// Pressure whose slope takes the divergence away (multigrid, a V cycle). PP.P.x: 0 relax the cells of color PP.P.y
+// (red, black), 1 what is left to solve into the next level (half the cells), 2 the answer of the next level back.
+// tA = right side, tB = faces (faces.comp), tC = pressure of this level (1) or of the next one (2), tD = faces of the next one
+#version 450
+#define GAS_BRICKS readonly
+#include "gas_common.glsl"
+layout(local_size_x = 4, local_size_y = 4, local_size_z = 4) in;
+layout(set = 1, binding = 7, r32f) uniform image3D uPressure;          // 1: of the next level, emptied
+layout(set = 1, binding = 8, r32f) uniform writeonly image3D uRight;   // of the next level
+layout(push_constant) uniform Params { ivec4 P; } PP;
+const float kClosed = 1e-3;
+// (what is no number would stay: each cycle starts from the last one)
+float Finite(float p) { return abs(p) < 1e7 ? p : 0.0; }
+
+bool IsOpen(int axis, int side) { return (D.Counts.z & (1 << (2 * axis + side))) != 0; }
+// The pressures around c, each by how open the face to it is (outside the box there is none)
+#define AROUND(READ, c, n, faces, sum) \
+	for (int a = 0; a < 3; a++) { \
+		ivec3 q = c; q[a]--; \
+		if (q[a] >= 0) sum += faces[a] * READ; \
+		q[a] += 2; \
+		if (q[a] < n[a]) sum += texelFetch(tB, q, 0)[a] * READ; }
+
+void main() {
+	ivec3 c = ivec3(gl_GlobalInvocationID);
+	if (PP.P.x == 0) {
+		ivec3 n = imageSize(uPressure);
+		c.x = c.x * 2 + ((c.y + c.z + PP.P.y) & 1);
+		if (any(greaterThanEqual(c, n))) return;
+		vec4 faces = texelFetch(tB, c, 0);
+		float sum = 0.0;
+		if (faces.w > kClosed) { AROUND(imageLoad(uPressure, q).r, c, n, faces, sum) }
+		imageStore(uPressure, c, vec4(faces.w > kClosed ? Finite((sum - texelFetch(tA, c, 0).r) / faces.w) : 0.0));
+	}
+	else if (PP.P.x == 1) {
+		if (any(greaterThanEqual(c, imageSize(uRight)))) return;
+		ivec3 n = textureSize(tC, 0);
+		float left = 0.0;
+		for (int i = 0; i < 8; i++) {
+			ivec3 f = c * 2 + ivec3(i & 1, i >> 1 & 1, i >> 2);
+			vec4 faces = texelFetch(tB, f, 0);
+			if (faces.w <= kClosed) continue;
+			float sum = 0.0;
+			AROUND(texelFetch(tC, q, 0).r, f, n, faces, sum)
+			left += texelFetch(tA, f, 0).r - (sum - faces.w * texelFetch(tC, f, 0).r);
+		}
+		imageStore(uRight, c, vec4(left * 0.5));   // (mean of the eight, four times as far apart)
+		imageStore(uPressure, c, vec4(0.0));
+	}
+	else {
+		ivec3 n = imageSize(uPressure);
+		if (any(greaterThanEqual(c, n)) || texelFetch(tB, c, 0).w <= kClosed) return;
+		ivec3 m = textureSize(tC, 0), base = c / 2, away = (c & 1) * 2 - 1;
+		float sum = 0.0, weight = 0.0;
+		for (int i = 0; i < 8; i++) {
+			ivec3 o = ivec3(i & 1, i >> 1 & 1, i >> 2), q = base + o * away;
+			float w = (o.x != 0 ? 0.25 : 0.75) * (o.y != 0 ? 0.25 : 0.75) * (o.z != 0 ? 0.25 : 0.75), mirror = 1.0;
+			// (beyond a closed side the pressure goes on, beyond an open one it is the opposite: zero on the side itself)
+			for (int a = 0; a < 3; a++) if (q[a] < 0 || q[a] >= m[a]) { if (IsOpen(a, q[a] < 0 ? 0 : 1)) mirror = -mirror; q[a] = base[a]; }
+			if (texelFetch(tD, q, 0).w <= kClosed) continue;
+			sum += w * mirror * texelFetch(tC, q, 0).r;
+			weight += w;
+		}
+		if (weight > 0.0) imageStore(uPressure, c, vec4(Finite(imageLoad(uPressure, c).r + sum / weight)));
+	}
+}

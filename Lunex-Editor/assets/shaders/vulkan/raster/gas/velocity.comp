@@ -1,0 +1,53 @@
+// Compute:
+// The velocity carried by itself, then what pushes it: hot gas rises, smoke falls, the wind drags, the eddies the
+// grid blurs are fed back (vorticity confinement) and noise stirs what burns. tA = medium, tB = velocity, tC = rotation
+#version 450
+#define GAS_BRICKS readonly
+#include "gas_common.glsl"
+#include "gas_velocity.glsl"
+layout(local_size_x = 4, local_size_y = 4, local_size_z = 4) in;
+layout(set = 1, binding = 7, rgba16f) uniform writeonly image3D uOut;
+
+// A field that neither gathers nor spreads: the rotation of three noises
+vec3 Stir(vec3 p) {
+	const float e = 0.35;
+	const vec3 a = vec3(31.4, 0.0, 17.1), b = vec3(0.0, 47.2, 91.7);
+	#define N1(q) Noise(q)
+	#define N2(q) Noise(q + a)
+	#define N3(q) Noise(q + b)
+	return vec3(N3(p + vec3(0, e, 0)) - N3(p - vec3(0, e, 0)) - N2(p + vec3(0, 0, e)) + N2(p - vec3(0, 0, e)),
+		N1(p + vec3(0, 0, e)) - N1(p - vec3(0, 0, e)) - N3(p + vec3(e, 0, 0)) + N3(p - vec3(e, 0, 0)),
+		N2(p + vec3(e, 0, 0)) - N2(p - vec3(e, 0, 0)) - N1(p + vec3(0, e, 0)) + N1(p - vec3(0, e, 0))) / (2.0 * e);
+}
+
+void main() {
+	ivec3 c = ivec3(gl_GlobalInvocationID);
+	if (any(greaterThanEqual(c, D.Size.xyz))) return;
+	float dt = D.Step.x, h = D.Step.y;
+	vec3 n = 1.0 / vec3(D.Size.xyz);
+	vec3 centre = vec3(c) + 0.5;
+	vec4 gas = texture(tA, centre * n);
+	float busy = clamp(gas.x + gas.z * 0.5, 0.0, 1.0);
+	vec3 stir = vec3(0.0);
+	if (D.Eddies.y > 0.0 && busy > 0.01) {
+		vec3 p = centre * h * D.Eddies.z;
+		stir = (Stir(p + D.Step.z * D.Eddies.w * vec3(0.3, -1.0, 0.2) + D.Step.w) + 0.5 * Stir(p * 2.1 - D.Step.z * D.Eddies.w * 1.7)) * D.Eddies.y * busy;
+	}
+	vec3 u;
+	for (int a = 0; a < 3; a++) {
+		vec3 g = centre;
+		g[a] -= 0.5;
+		float v = VelocityAt(tB, Back(tB, g, dt / h))[a];
+		vec4 q = texture(tA, g * n);
+		vec4 w = texture(tC, g * n);
+		vec3 slope = vec3(texture(tC, (g + vec3(1, 0, 0)) * n).w - texture(tC, (g - vec3(1, 0, 0)) * n).w,
+			texture(tC, (g + vec3(0, 1, 0)) * n).w - texture(tC, (g - vec3(0, 1, 0)) * n).w,
+			texture(tC, (g + vec3(0, 0, 1)) * n).w - texture(tC, (g - vec3(0, 0, 1)) * n).w);
+		vec3 swirl = 8.0 * D.Eddies.x * h * cross(slope / (length(slope) + 1e-4), w.xyz);
+		float push = D.Up[a] * 9.81 * (D.Up.w * q.x - D.Wind.w * q.z) + swirl[a] + stir[a];
+		v += push * dt;
+		v = mix(v, D.Wind[a], 1.0 - exp(-D.Grow.w * dt));
+		u[a] = abs(v) < 1e4 ? v : 0.0;   // (nor what is not a number)
+	}
+	imageStore(uOut, c, vec4(clamp(u, vec3(-200.0), vec3(200.0)), 0.0));
+}
