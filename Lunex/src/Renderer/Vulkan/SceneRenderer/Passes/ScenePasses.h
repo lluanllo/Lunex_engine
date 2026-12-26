@@ -41,6 +41,8 @@ namespace Lunex::VulkanScene::Passes {
 	void ScreenSpaceGI(PassContext& pc, const glm::mat4& viewProj, bool tracedLight);
 	// 2b. Screen-space reflections of the opaque scene, added onto the HDR image
 	void ScreenSpaceReflections(PassContext& pc, bool pathTrace);
+	// 2b'. Lakes, rivers and jets over the opaque scene, and the view from inside of them (Water/WaterRenderer)
+	void Water(PassContext& pc, const SceneFrameData& data);
 	// 2c. The clouds of the sky (Volumes/CloudLayer), rasterized or path traced: their shadow before the lighting, then
 	// themselves where nothing is in front of them
 	void CloudShadows(PassContext& pc, const SceneFrameData& data);

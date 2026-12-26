@@ -52,6 +52,8 @@ namespace Lunex {
 		static bool Push(SoftBodyComponent& component, const glm::vec3& point, const glm::vec3& impulse, float radius);   // N s
 		static bool SetVelocity(SoftBodyComponent& component, const glm::vec3& velocity, const glm::vec3& spin);
 		static bool GetVelocity(const SoftBodyComponent& component, glm::vec3& velocity);
+		// Adds a velocity to each of its points (SoftBody::Position): what surrounds it (water)
+		static void PushPoints(SoftBodyComponent& component, const std::vector<glm::vec3>& change);
 		// Pushes all of them away from a point, like PhysicsExplosion does with the rigid ones. How many it moved
 		int Blast(const glm::vec3& center, float radius, float force, float upwards);
 

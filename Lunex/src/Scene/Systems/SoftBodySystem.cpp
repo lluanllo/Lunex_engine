@@ -608,6 +608,13 @@ namespace Lunex {
 		return true;
 	}
 
+	void SoftBodySystem::PushPoints(SoftBodyComponent& component, const std::vector<glm::vec3>& change) {
+		SoftBody* body = BodyOf(component);
+		if (!body || change.size() != body->Velocity.size()) return;
+		for (size_t i = 0; i < change.size(); i++) body->Velocity[i] += change[i];
+		component.Runtime->Asleep = false;
+	}
+
 	bool SoftBodySystem::SetVelocity(SoftBodyComponent& component, const glm::vec3& velocity, const glm::vec3& spin) {
 		SoftBody* body = BodyOf(component);
 		if (!body) { component.StartVelocity = velocity; return true; }   // (just made: it leaves with it)

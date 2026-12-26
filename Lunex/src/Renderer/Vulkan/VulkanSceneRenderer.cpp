@@ -11,6 +11,7 @@
 #include "Renderer/Vulkan/SceneRenderer/Gather/ParticleGatherer.h"
 #include "Renderer/Vulkan/SceneRenderer/Gather/VolumeGatherer.h"
 #include "Renderer/Vulkan/SceneRenderer/Gather/GasGatherer.h"
+#include "Renderer/Water/WaterSurface.h"
 #include "Renderer/Lighting/LightClusters.h"
 #include "Renderer/Quality.h"
 #include "Renderer/Shadows/ShadowSystem.h"
@@ -172,6 +173,14 @@ namespace Lunex {
 		GatherVolumes(scene, view, data);
 		GatherParticles(scene, view, r.Particles, data);
 		GatherGas(scene, view, frustum, r.Gas, data);
+		if (view.ViewID < kPreviewFirstView) {
+			const WaterSurface* const around = WaterSurfaceAround(scene, view.CameraPosition);
+			for (const WaterSurface* water : WaterSurfacesOf(scene)) {
+				if (data.Water.size() == kMaxWaters || (water != around && !frustum.IntersectsAABB(water->Min, water->Max))) continue;
+				if (water == around) data.WaterInside = static_cast<int>(data.Water.size());
+				data.Water.push_back(water);
+			}
+		}
 		r.Volumes.Prepare(static_cast<uint32_t>(data.Volumes.size()));
 		const glm::mat4 prevViewProj = vt.Motion.BeginFrame(viewProj, view.ViewID < kPreviewFirstView);
 		vt.Motion.AssignPreviousModels(data.Draws, data.Bones);   // before sorting: matched by order
@@ -217,7 +226,7 @@ namespace Lunex {
 				localWork = r.LocalShadowTiles.Plan(localShadows, data.Casters);
 			}
 		}
-		VulkanTexture2D* sceneColor = data.Transparent.empty() ? nullptr : vt.GetSceneColor().get();
+		VulkanTexture2D* sceneColor = data.Transparent.empty() && data.Water.empty() ? nullptr : vt.GetSceneColor().get();
 		// Which objects each pass draws together, decided before anything is uploaded
 		DrawLists& lists = r.Lists;
 		BuildDrawLists(lists, data, sunShadow ? &sun : nullptr, localShadows, localWork);
@@ -259,6 +268,8 @@ namespace Lunex {
 		Passes::ScreenSpaceGI(pc, viewProj, pathTrace || probesLit);
 		Passes::ScreenSpaceReflections(pc, pathTrace);
 		timer.Mark(cmd, RasterPass::ScreenSpace);
+		Passes::Water(pc, data);
+		timer.Mark(cmd, RasterPass::Water);
 		Passes::Stars(pc);
 		Passes::Clouds(pc, data);
 		Passes::Volume(pc, prevViewProj, pathTrace, !data.Volumes.empty());

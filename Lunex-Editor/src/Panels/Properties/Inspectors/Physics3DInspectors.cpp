@@ -237,6 +237,14 @@ namespace Lunex::Inspectors {
 
 			ComponentDrawer::EndIndent();
 
+			ComponentDrawer::DrawSectionHeader("", "In Water");
+			ComponentDrawer::BeginIndent();
+
+			PropertyCheckbox("Floats", component.Floats, "Water holds it up with its head out. Off: it walks on the bottom");
+			if (component.Floats) PropertyFloat("Swim Speed", component.SwimSpeed, 0.01f, 0.0f, 3.0f, "Times the speed it is asked for, when it swims");
+
+			ComponentDrawer::EndIndent();
+
 			ComponentDrawer::DrawSectionHeader("", "Ground Detection");
 			ComponentDrawer::BeginIndent();
 

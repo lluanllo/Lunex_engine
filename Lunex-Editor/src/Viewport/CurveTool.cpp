@@ -1,5 +1,6 @@
 #include "stpch.h"
 #include "CurveTool.h"
+#include "Editor/Sculpt/TerrainActions.h"
 #include "SurfacePick.h"
 
 #include "Editor/Selection/EntitySelection.h"
@@ -8,7 +9,7 @@
 #include "Scene/Scene.h"
 #include "Scene/Systems/RouteSystem.h"
 #include "UI/Icons/Icons.h"
-#include "UI/UICore.h"
+#include "UI/LunexUI.h"
 
 #include <imgui.h>
 #include <ImGuizmo.h>
@@ -428,6 +429,11 @@ namespace Lunex {
 				stop.At = 0.5f;
 				m_Route.GetComponent<RouteComponent>().Stops.push_back(stop);
 			}
+		}
+		if (!m_Drawing && c.Points.size() > 1 && m_Curve.HasComponent<WaterComponent>() && m_Curve.GetScene()->GetAllEntitiesWith<TerrainComponent>().size() > 0) {
+			ImGui::SameLine(0.0f, 4.0f);
+			if (UI::Button("Dig Its Bed", UI::ButtonVariant::Primary, UI::ButtonSize::Small)) TerrainActions::DigWaterBed(m_Curve);
+			if (ImGui::IsItemHovered()) ImGui::SetTooltip("Makes the terrain fit the river: a bed as deep as its Depth, with banks round it");
 		}
 		ImGui::SameLine(0.0f, 10.0f);
 		ImGui::AlignTextToFramePadding();

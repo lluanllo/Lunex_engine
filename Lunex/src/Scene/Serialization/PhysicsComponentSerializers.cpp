@@ -233,6 +233,8 @@ namespace Lunex::ComponentSerializers::Entries {
 				out << YAML::Key << "AirAcceleration" << YAML::Value << c.AirAcceleration;
 				out << YAML::Key << "PushMass" << YAML::Value << c.PushMass;
 				out << YAML::Key << "CoyoteTime" << YAML::Value << c.CoyoteTime;
+				out << YAML::Key << "Floats" << YAML::Value << c.Floats;
+				out << YAML::Key << "SwimSpeed" << YAML::Value << c.SwimSpeed;
 				out << YAML::Key << "Layer" << YAML::Value << c.Layer;
 			},
 			[](const YAML::Node& node, Entity entity) {
@@ -250,6 +252,8 @@ namespace Lunex::ComponentSerializers::Entries {
 				Read(node, "AirAcceleration", c.AirAcceleration, kName);
 				Read(node, "PushMass", c.PushMass, kName);
 				Read(node, "CoyoteTime", c.CoyoteTime, kName);
+				Read(node, "Floats", c.Floats, kName);
+				Read(node, "SwimSpeed", c.SwimSpeed, kName);
 				Read(node, "Layer", c.Layer, kName);
 			});
 	}
@@ -283,6 +287,20 @@ namespace Lunex::ComponentSerializers::Entries {
 				LNX_DESTRUCTIBLE_FIELDS(LNX_YAML_READ_FIELD)
 				YamlFields::ReadEnum(node, "Pattern", c.Pattern);
 				YamlFields::ReadEnum(node, "HeldBy", c.HeldBy);
+			});
+	}
+
+	ComponentSerializer Water() {
+		return ComponentSerializer::For<WaterComponent>("WaterComponent",
+			[](YAML::Emitter& out, const WaterComponent& c) {
+				YamlFields::WriteEnum(out, "Kind", c.Kind);
+				LNX_WATER_FIELDS(LNX_YAML_WRITE_FIELD)
+			},
+			[](const YAML::Node& node, Entity entity) {
+				constexpr const char* kName = "WaterComponent";
+				auto& c = entity.AddOrReplaceComponent<WaterComponent>();
+				YamlFields::ReadEnum(node, "Kind", c.Kind);
+				LNX_WATER_FIELDS(LNX_YAML_READ_FIELD)
 			});
 	}
 

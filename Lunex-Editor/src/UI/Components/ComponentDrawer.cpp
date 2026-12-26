@@ -38,7 +38,7 @@ namespace Lunex::UI {
 	}
 
 	ComponentCategory ComponentDrawer::CategoryOf(const std::string& name) {
-		if (Has(name, "Collider") || Has(name, "Rigidbody") || Has(name, "Character") || name == "Joint" || name == "Cloth" || name == "Soft Body" || name == "Ragdoll" || name == "Destructible") return ComponentCategory::Physics;
+		if (Has(name, "Collider") || Has(name, "Rigidbody") || Has(name, "Character") || name == "Joint" || name == "Cloth" || name == "Soft Body" || name == "Water" || name == "Ragdoll" || name == "Destructible") return ComponentCategory::Physics;
 		if (Has(name, "Script") || name == "Blueprint" || name == "Behavior Tree" || name == "Sequence" || name == "Gameplay Tags" || Has(name, "Interact")
 			|| Has(name, "Nav ") || name == "Perception" || name == "Network Object" || name == "Curve" || name == "Route") return ComponentCategory::Logic;
 		if (name == "Animator" || name == "Rig" || name == "Skin Weights" || name == "Shape Keys" || name == "Armature") return ComponentCategory::Animation;
@@ -115,6 +115,7 @@ namespace Lunex::UI {
 		else if (name == "Interactable") { dl->AddCircle(at(8, 8), 6.2f * u, col, 24, w); dl->AddCircleFilled(at(8, 8), 2.6f * u, col); }
 		else if (name == "Interactor") { dl->AddCircle(at(4, 8), 2.2f * u, col, 12, w); line(7.5f, 8, 14, 8); line(11, 5, 14, 8); line(11, 11, 14, 8); }
 		else if (name == "Cloth") { for (int i = 0; i < 3; i++) { const float y = 3.5f + i * 4.5f; dl->AddBezierCubic(at(2, y), at(6, y - 2.5f), at(10, y + 2.5f), at(14, y), col, w); } line(2, 3.5f, 2, 12.5f); line(14, 3.5f, 14, 12.5f); line(8, 3.5f, 8, 12.5f); }
+		else if (name == "Water") { for (int i = 0; i < 3; i++) { const float y = 4.0f + i * 4.0f; dl->AddBezierCubic(at(1.5f, y), at(4, y - 3.0f), at(5.5f, y + 3.0f), at(8, y), col, w); dl->AddBezierCubic(at(8, y), at(10.5f, y - 3.0f), at(12, y + 3.0f), at(14.5f, y), col, w); } }
 		else if (name == "Soft Body") { dl->AddBezierCubic(at(2.5f, 12.5f), at(1.5f, 5), at(5, 3), at(8, 3), col, w); dl->AddBezierCubic(at(8, 3), at(11, 3), at(14.5f, 5), at(13.5f, 12.5f), col, w); dl->AddBezierCubic(at(2.5f, 12.5f), at(5, 14.5f), at(11, 14.5f), at(13.5f, 12.5f), col, w); dl->AddBezierCubic(at(5, 6.5f), at(6, 5), at(7.5f, 5), at(8, 5.2f), col, w); }
 		else if (name == "Destructible") { line(3, 3, 9, 2.5f); line(9, 2.5f, 7.5f, 6.5f); line(7.5f, 6.5f, 3, 7.5f); line(3, 7.5f, 3, 3); line(11, 3.5f, 14, 6); line(14, 6, 10, 9); line(10, 9, 11, 3.5f); line(3.5f, 10, 7.5f, 9); line(7.5f, 9, 9, 13.5f); line(9, 13.5f, 4, 13); line(4, 13, 3.5f, 10); }
 		else if (name == "Ragdoll") { dl->AddCircle(at(8, 3.2f), 1.9f * u, col, 12, w); line(8, 5.2f, 8, 10); line(3.5f, 9, 8, 6.5f); line(8, 6.5f, 12.5f, 5); line(8, 10, 5, 14); line(8, 10, 12, 13); }

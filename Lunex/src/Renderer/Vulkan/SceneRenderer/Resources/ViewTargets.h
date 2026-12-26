@@ -30,6 +30,7 @@ namespace Lunex::VulkanScene {
 		DynamicBuffer Frame, Lights, Bones, Materials, GraphParams, Vertices2D, LocalShadows, LightClusters, Volumes;
 		DynamicBuffer Emitters;                     // of GPU particles
 		DynamicBuffer Gas;                          // GPUGasDomain, one every kGasDomainStride
+		DynamicBuffer Water;                        // of each: WaterLook, then its WaterVertex
 		DynamicBuffer Instances, DrawList;          // GPUInstance per object; indices into it, in draw order
 		VkDescriptorPool Pool = VK_NULL_HANDLE;    // reset at the start of each use of the slot
 		VkDescriptorSet Set0 = VK_NULL_HANDLE, GraphSet = VK_NULL_HANDLE;
@@ -55,6 +56,7 @@ namespace Lunex::VulkanScene {
 		Ref<VulkanTexture2D> Volume[2];                    // local volumes: march and blur (half resolution, on demand)
 		FogGrid Fog;                                       // world volume (on demand)
 		CloudView Clouds;                                  // clouds (on demand)
+		Ref<VulkanTexture2D> SceneDepth;                   // of the opaque scene, while water is drawn over it (on demand)
 		Ref<VulkanTexture2D> Flare, Blur;                  // lens flare, depth of field (and motion blur)
 		Ref<VulkanTexture2D> GodRays;                      // light shafts (half resolution, on demand)
 		MotionHistory Motion;                              // last frame's camera and transforms
@@ -102,6 +104,8 @@ namespace Lunex::VulkanScene {
 		void EnsureOcclusion();
 		// Copies HDR into the scene color and builds its mips
 		void CopyHDRToSceneColor(VkCommandBuffer cmd);
+		// Copies Depth into SceneDepth, readable by the shaders
+		void CopyDepthToSceneDepth(VkCommandBuffer cmd);
 
 	private:
 		void SwapToRender();

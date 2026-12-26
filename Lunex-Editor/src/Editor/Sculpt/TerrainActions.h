@@ -23,6 +23,8 @@ namespace Lunex {
 		bool ApplyPreset(Entity terrain, const std::string& preset);
 		// The surface the geometry nodes made becomes the heights; the nodes go away (Blender: Apply)
 		bool ApplyNodes(Entity terrain);
+		// Digs the bed of a lake or a river into the terrains under it. False: there are none, or it is not measured yet
+		bool DigWaterBed(Entity water);
 		// Samples per side (heights resampled)
 		void SetResolution(Entity terrain, uint32_t resolution);
 

@@ -90,6 +90,7 @@ namespace Lunex::VulkanScene {
 		Upscale = {};
 		UpscaleValid = false;
 		SceneColor.reset();
+		SceneDepth.reset();
 		Bloom.clear();
 		Flare.reset();
 		Blur.reset();
@@ -156,6 +157,18 @@ namespace Lunex::VulkanScene {
 	void ViewTargets::EnsureOcclusion() {
 		if (Occlusion[0]) return;
 		for (auto& t : Occlusion) t = Target(Width, Height, RHI::TextureFormat::R16F);
+	}
+
+	void ViewTargets::CopyDepthToSceneDepth(VkCommandBuffer cmd) {
+		if (!SizeIs(SceneDepth, Width, Height)) SceneDepth = Target(Width, Height, RHI::TextureFormat::Depth32F);
+		Depth->Transition(cmd, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL);
+		SceneDepth->Transition(cmd, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL);
+		VkImageCopy copy{};
+		copy.srcSubresource = copy.dstSubresource = { VK_IMAGE_ASPECT_DEPTH_BIT, 0, 0, 1 };
+		copy.extent = { Width, Height, 1 };
+		vkCmdCopyImage(cmd, Depth->GetImage(), VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, SceneDepth->GetImage(), VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &copy);
+		Depth->Transition(cmd, VK_IMAGE_LAYOUT_DEPTH_ATTACHMENT_OPTIMAL);
+		SceneDepth->Transition(cmd, VK_IMAGE_LAYOUT_DEPTH_STENCIL_READ_ONLY_OPTIMAL);
 	}
 
 	void ViewTargets::CopyHDRToSceneColor(VkCommandBuffer cmd) {

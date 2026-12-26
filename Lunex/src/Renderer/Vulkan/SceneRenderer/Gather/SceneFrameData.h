@@ -17,7 +17,7 @@
 #include <unordered_map>
 #include <vector>
 
-namespace Lunex { struct ParticleProgram; }
+namespace Lunex { struct ParticleProgram; struct WaterSurface; }
 
 namespace Lunex::VulkanScene {
 
@@ -94,6 +94,8 @@ namespace Lunex::VulkanScene {
 		std::vector<glm::vec4> VolumeParticles;  // two per puff of the particle volumes: position + radius, color + density
 		std::vector<ParticleEmitter> Emitters;   // the farthest first
 		std::vector<GasDomain> Gas;              // fire and smoke (Gather/GasGatherer), the farthest first
+		std::vector<const WaterSurface*> Water;  // those in the view (at most kMaxWaters); the scene owns them
+		int WaterInside = -1;                    // which of them the eye is in
 		std::unordered_map<uint64_t, int> GasLightOf;   // the light that the fire of each gives
 		CloudSettings Clouds;                    // the clouds of the sky (after GatherLights: they need the sun)
 		std::vector<uint8_t> VolumeBytes;        // the buffer of shared/local_volumes.glsl (packed at upload)

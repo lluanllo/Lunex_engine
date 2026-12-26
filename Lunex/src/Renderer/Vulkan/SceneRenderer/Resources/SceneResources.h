@@ -17,6 +17,7 @@
 #include "Renderer/Vulkan/SceneRenderer/Shadows/LocalShadowCache.h"
 #include "Renderer/Vulkan/SceneRenderer/Lighting/TracedLight.h"
 #include "Renderer/Vulkan/SceneRenderer/Gas/GasSimulation.h"
+#include "Renderer/Vulkan/SceneRenderer/Water/WaterRenderer.h"
 #include "Renderer/Vulkan/SceneRenderer/Particles/GpuParticles.h"
 #include "Renderer/Vulkan/SceneRenderer/Volumes/CloudLayer.h"
 #include "Renderer/Vulkan/SceneRenderer/Volumes/FroxelFog.h"
@@ -48,6 +49,7 @@ namespace Lunex::VulkanScene {
 		CloudLayer Clouds;                          // the clouds of the sky (ViewTargets::Clouds) and their shadow
 		GpuParticles Particles;                     // emitters that live on the GPU
 		GasSimulation Gas;                          // fire, smoke and explosions
+		WaterRenderer Water;                        // lakes, rivers and jets
 		EyeMeter Eyes;                              // measures how bright each view is (ViewTargets::Eye)
 		GpuMeshCache Meshes;
 		uint64_t FrameCounter = 0;

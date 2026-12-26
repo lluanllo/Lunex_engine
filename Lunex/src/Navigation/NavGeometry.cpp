@@ -25,6 +25,15 @@ namespace Lunex::Navigation {
 			return box;
 		}
 
+		bool Touches(const Model& model, const glm::mat4& world, const glm::vec3& min, const glm::vec3& max) {
+			for (const auto& mesh : model.GetMeshes()) {
+				glm::vec3 lo, hi;
+				Mesh::TransformAABB(world, mesh->GetAABBMin(), mesh->GetAABBMax(), lo, hi);
+				if (glm::all(glm::lessThanEqual(lo, max)) && glm::all(glm::greaterThanEqual(hi, min))) return true;
+			}
+			return false;
+		}
+
 		struct Collector {
 			NavInput& Out;
 			glm::vec3 Min, Max;   // of the volumes, a little bigger
@@ -65,6 +74,51 @@ namespace Lunex::Navigation {
 				for (const auto& f : kFaces) { Triangle(c[f[0]], c[f[1]], c[f[2]]); Triangle(c[f[0]], c[f[2]], c[f[3]]); }
 			}
 		};
+
+		struct Placed { Ref<Model> Source; glm::mat4 World; };
+		// The ground of the scene: what can only be read now goes to `collect`, and the rest comes back for any thread
+		std::shared_ptr<std::vector<Placed>> CollectGround(Scene& scene, Collector& collect) {
+			// Static meshes: their triangles are for later. (Those that are written in place: now)
+			auto placed = std::make_shared<std::vector<Placed>>();
+			for (auto id : scene.GetAllEntitiesWith<MeshComponent>()) {
+				Entity e{ id, &scene };
+				const auto& mesh = e.GetComponent<MeshComponent>();
+				if (!mesh.MeshModel || mesh.MeshModel->IsSkinned() || !IsStaticGeometry(e)) continue;
+				if (mesh.Generated || e.HasComponent<ClothComponent>() || e.HasComponent<SoftBodyComponent>() || e.HasComponent<ShapeKeysComponent>() || e.HasComponent<TerrainComponent>()) collect.Mesh(*mesh.MeshModel, scene.GetWorldTransform(e));
+				else placed->push_back({ mesh.MeshModel, scene.GetWorldTransform(e) });
+			}
+
+			// Box colliders without a mesh (invisible walls, floors)
+			for (auto id : scene.GetAllEntitiesWith<BoxCollider3DComponent>()) {
+				Entity e{ id, &scene };
+				if (e.HasComponent<MeshComponent>() || !IsStaticGeometry(e)) continue;
+				const auto& box = e.GetComponent<BoxCollider3DComponent>();
+				collect.Box(scene.GetWorldTransform(e), box.Offset, box.HalfExtents);
+			}
+
+			// Terrains
+			for (auto id : scene.GetAllEntitiesWith<TerrainComponent>()) {
+				Entity e{ id, &scene };
+				const auto& heights = e.GetComponent<TerrainComponent>().Heights;
+				const int resolution = static_cast<int>(heights.GetResolution());
+				if (resolution < 2) continue;
+				const glm::mat4 world = scene.GetWorldTransform(e);
+				// No finer than the cells of the mesh
+				const int step = std::max(1, static_cast<int>(0.2f / std::max(heights.GetSpacing(), 1e-4f)));
+				auto at = [&](int x, int z) {
+					x = std::min(x, resolution - 1); z = std::min(z, resolution - 1);
+					const glm::vec2 xz = heights.SampleToLocal(static_cast<float>(x), static_cast<float>(z));
+					return glm::vec3(world * glm::vec4(xz.x, heights.At(x, z), xz.y, 1.0f));
+				};
+				for (int z = 0; z < resolution - 1; z += step)
+					for (int x = 0; x < resolution - 1; x += step) {
+						const glm::vec3 p00 = at(x, z), p10 = at(x + step, z), p01 = at(x, z + step), p11 = at(x + step, z + step);
+						collect.Triangle(p00, p01, p10);
+						collect.Triangle(p10, p01, p11);
+					}
+			}
+			return placed;
+		}
 	}
 
 	bool GatherSettings(Scene& scene, NavSettings& settings) {
@@ -148,46 +202,7 @@ namespace Lunex::Navigation {
 
 		Collector collect{ input, input.Min - glm::vec3(2.0f), input.Max + glm::vec3(2.0f) };
 
-		// Static meshes: their triangles are for later. (Those that are written in place: now)
-		struct Placed { Ref<Model> Source; glm::mat4 World; };
-		auto placed = std::make_shared<std::vector<Placed>>();
-		for (auto id : scene.GetAllEntitiesWith<MeshComponent>()) {
-			Entity e{ id, &scene };
-			const auto& mesh = e.GetComponent<MeshComponent>();
-			if (!mesh.MeshModel || mesh.MeshModel->IsSkinned() || !IsStaticGeometry(e)) continue;
-			if (mesh.Generated || e.HasComponent<ClothComponent>() || e.HasComponent<SoftBodyComponent>() || e.HasComponent<ShapeKeysComponent>() || e.HasComponent<TerrainComponent>()) collect.Mesh(*mesh.MeshModel, scene.GetWorldTransform(e));
-			else placed->push_back({ mesh.MeshModel, scene.GetWorldTransform(e) });
-		}
-
-		// Box colliders without a mesh (invisible walls, floors)
-		for (auto id : scene.GetAllEntitiesWith<BoxCollider3DComponent>()) {
-			Entity e{ id, &scene };
-			if (e.HasComponent<MeshComponent>() || !IsStaticGeometry(e)) continue;
-			const auto& box = e.GetComponent<BoxCollider3DComponent>();
-			collect.Box(scene.GetWorldTransform(e), box.Offset, box.HalfExtents);
-		}
-
-		// Terrains
-		for (auto id : scene.GetAllEntitiesWith<TerrainComponent>()) {
-			Entity e{ id, &scene };
-			const auto& heights = e.GetComponent<TerrainComponent>().Heights;
-			const int resolution = static_cast<int>(heights.GetResolution());
-			if (resolution < 2) continue;
-			const glm::mat4 world = scene.GetWorldTransform(e);
-			// No finer than the cells of the mesh
-			const int step = std::max(1, static_cast<int>(0.2f / std::max(heights.GetSpacing(), 1e-4f)));
-			auto at = [&](int x, int z) {
-				x = std::min(x, resolution - 1); z = std::min(z, resolution - 1);
-				const glm::vec2 xz = heights.SampleToLocal(static_cast<float>(x), static_cast<float>(z));
-				return glm::vec3(world * glm::vec4(xz.x, heights.At(x, z), xz.y, 1.0f));
-			};
-			for (int z = 0; z < resolution - 1; z += step)
-				for (int x = 0; x < resolution - 1; x += step) {
-					const glm::vec3 p00 = at(x, z), p10 = at(x + step, z), p01 = at(x, z + step), p11 = at(x + step, z + step);
-					collect.Triangle(p00, p01, p10);
-					collect.Triangle(p10, p01, p11);
-				}
-		}
+		auto placed = CollectGround(scene, collect);
 
 		// Modifiers: one area for each cost
 		std::map<float, uint8_t> costAreas;
@@ -226,6 +241,47 @@ namespace Lunex::Navigation {
 			for (const Placed& p : *kept) all.Mesh(*p.Source, p.World);
 			return out;
 		};
+	}
+
+	std::function<std::vector<glm::vec3>()> GroundLater(Scene& scene, const glm::vec3& min, const glm::vec3& max) {
+		NavInput now;
+		Collector collect{ now, min, max };
+		auto placed = CollectGround(scene, collect);
+		// (what cannot reach the box stays out)
+		std::erase_if(*placed, [&](const Placed& p) { return !Touches(*p.Source, p.World, min, max); });
+		return [now = std::move(now), min, max, kept = ReleasedOnMainThread(std::move(placed))] {
+			NavInput all = now;
+			Collector rest{ all, min, max };
+			for (const Placed& p : *kept) rest.Mesh(*p.Source, p.World);
+			std::vector<glm::vec3> corners;
+			corners.reserve(all.Triangles.size());
+			for (int i : all.Triangles) corners.emplace_back(all.Vertices[i * 3], all.Vertices[i * 3 + 1], all.Vertices[i * 3 + 2]);
+			return corners;
+		};
+	}
+
+	uint64_t GroundSignature(Scene& scene, const glm::vec3& min, const glm::vec3& max) {
+		uint64_t hash = 14695981039346656037ull;
+		const auto add = [&hash](const auto& value) {
+			const auto* bytes = reinterpret_cast<const unsigned char*>(&value);
+			for (size_t i = 0; i < sizeof(value); i++) hash = (hash ^ bytes[i]) * 1099511628211ull;
+		};
+		for (auto id : scene.GetAllEntitiesWith<MeshComponent>()) {
+			Entity e{ id, &scene };
+			const auto& model = e.GetComponent<MeshComponent>().MeshModel;
+			if (!model || model->IsSkinned() || !IsStaticGeometry(e)) continue;
+			const glm::mat4 world = scene.GetWorldTransform(e);
+			if (!Touches(*model, world, min, max)) continue;
+			add(static_cast<uint32_t>(id)); add(world);
+			for (const auto& mesh : model->GetMeshes()) { add(mesh->GetUniqueID()); add(mesh->GetVertexVersion()); }
+		}
+		for (auto id : scene.GetAllEntitiesWith<BoxCollider3DComponent>()) {
+			Entity e{ id, &scene };
+			if (e.HasComponent<MeshComponent>() || !IsStaticGeometry(e)) continue;
+			const auto& box = e.GetComponent<BoxCollider3DComponent>();
+			add(static_cast<uint32_t>(id)); add(scene.GetWorldTransform(e)); add(box.Offset); add(box.HalfExtents);
+		}
+		return hash;
 	}
 
 }
