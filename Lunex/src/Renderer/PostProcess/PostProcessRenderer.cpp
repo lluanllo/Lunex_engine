@@ -1,5 +1,6 @@
 #include "stpch.h"
 #include "PostProcessRenderer.h"
+#include "StylePass.h"
 #include "PostPassContext.h"
 #include "MotionBlurPass.h"
 #include "GodRaysPass.h"
@@ -226,6 +227,8 @@ namespace Lunex {
 
 	void PostProcessRenderer::Shutdown() {
 		LNX_PROFILE_FUNCTION();
+
+		StylePass::Shutdown();
 
 		// Destroy bloom mip textures
 		for (auto& mip : s_Data.BloomMips) {
@@ -584,7 +587,8 @@ namespace Lunex {
 		}
 
 		// ===== MOTION BLUR ===== (bloom and the composite read its image)
-		const uint32_t sourceTex = s_Data.MotionBlur.Apply(context, s_Data.SceneCopyTex);
+		uint32_t sourceTex = s_Data.MotionBlur.Apply(context, s_Data.SceneCopyTex);
+		sourceTex = StylePass::BeforeToneMapping(context, sourceTex);
 
 		// Ensure bloom resources match viewport size
 		const bool hasFlare = s_Data.Config.EnableLensFlare && s_Data.Config.LensFlareIntensity > 0.0f;
@@ -644,9 +648,10 @@ namespace Lunex {
 		compositeParams.Exposure = s_Data.Config.Exposure;
 		compositeParams.Gamma = s_Data.Config.Gamma;
 		compositeParams.EnableSSR = hasSSR ? 1 : 0;
-s_Data.CompositeUBO->SetData(&compositeParams, sizeof(CompositeParamsUBO));
+		s_Data.CompositeUBO->SetData(&compositeParams, sizeof(CompositeParamsUBO));
 
 		DrawFullScreenQuad();
+		StylePass::AfterToneMapping(context, *targetFramebuffer);
 
 		// Restore state
 		if (cmdList) {

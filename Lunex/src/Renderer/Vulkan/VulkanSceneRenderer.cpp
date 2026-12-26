@@ -165,6 +165,10 @@ namespace Lunex {
 		stats.Lights = static_cast<uint32_t>(data.Lights.size());
 		const glm::mat4 viewProj = view.Projection * view.View;
 		const ViewFrustum frustum = ViewFrustum::FromViewProjection(viewProj);
+		data.Style = StyleOf(scene);
+		if (view.ViewID >= kPreviewFirstView) data.Style.Effects.clear();
+		data.Style.Look({ view.View, viewProj, view.CameraPosition, { view.Width, view.Height }, static_cast<float>(view.Width) / static_cast<float>(res.Width), !pathTrace });
+		r.Pipelines.Style = data.Style.Lighting.Code;
 		DrawGatherer draws(r, view, { !pathTrace, pathTrace || tracedLight || tracerWaits, res.Height }, data, stats);
 		draws.GatherMeshes(scene, frustum);
 		draws.GatherMeshParticles(scene, frustum);
@@ -286,6 +290,7 @@ namespace Lunex {
 		Passes::GodRays(pc, data, viewProj);
 		Passes::DepthOfField(pc, tracedView && tracer.LensResolved(view.ViewID));
 		Passes::MotionBlur(pc, viewProj, prevViewProj, !pathTrace);
+		Passes::StyleBeforeToneMapping(pc, data.Style);
 		timer.Mark(cmd, RasterPass::Effects);
 		const Passes::BloomResult bloom = Passes::Bloom(pc);
 		if (eye) r.Eyes.Count(cmd, vt, fr);

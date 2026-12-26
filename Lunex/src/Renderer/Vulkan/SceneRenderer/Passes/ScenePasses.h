@@ -73,6 +73,12 @@ namespace Lunex::VulkanScene::Passes {
 	// camera's, reprojected from the depth); the HDR image is readable after it
 	void MotionBlur(PassContext& pc, const glm::mat4& viewProj, const glm::mat4& prevViewProj, bool meshMotion);
 
+	// 3d. The effects of the user (Renderer/Style) that work on the HDR image, readable before and after
+	void StyleBeforeToneMapping(PassContext& pc, const StyleFrame& style);
+	// The others, inside of Composite: over the tone mapped image, which is in ToneMapped; the last one into the output
+	// (`toOutput`), or it is left in ToneMapped
+	void StyleAfterToneMapping(PassContext& pc, const StyleFrame& style, bool toOutput);
+
 	struct BloomResult {
 		bool Chain = false;     // the bloom chain was built (Bloom[0] holds it)
 		bool Visible = false;   // bloom shown in the composite

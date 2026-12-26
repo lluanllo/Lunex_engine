@@ -25,6 +25,10 @@ namespace Lunex::VulkanScene {
 	FrameUBO MakeFrameUBO(const VulkanRenderView& view, const glm::mat4& viewProj, const SceneResources& resources,
 		const SceneFrameData& data, bool sunShadow, const SunShadowFit& sun, const glm::mat4& prevViewProj);
 
+	// The user's shaders (Passes/StylePass): their values into frame.Style, and what a texture of one reads (white: none)
+	void UploadStyle(SceneResources& resources, FrameResources& frame, const StyleFrame& style);
+	VkDescriptorImageInfo StyleTexture(const SceneResources& resources, const StyleStage& stage, int slot);
+
 	// `sceneColor`: the refraction source (null: black)
 	void UploadFrame(SceneResources& resources, FrameResources& frame, const FrameUBO& ubo, SceneFrameData& data,
 		LocalShadowLayout& localShadows, LightClusters& clusters, std::vector<uint8_t>& vertices2D, DrawLists& lists, VulkanTexture2D* sceneColor);

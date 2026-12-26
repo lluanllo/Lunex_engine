@@ -170,7 +170,41 @@ namespace {
 		}
 	}
 
+	// A node with the sockets of a file: they stay, with their links, while what the file says is not known
+	void TestSockets() {
+		static bool known = true, two = true;
+		known = two = true;
+		NodeRegistry registry;
+		NodeTypeInfo value;
+		value.TypeName = "Value";
+		value.Build = [](Node& n) { Pin p; p.Name = "Out"; p.Type = PinType::Float; n.Outputs = { p }; };
+		registry.Register(value);
+		NodeTypeInfo file;
+		file.TypeName = "File";
+		file.Sockets = [](Node& n) {
+			if (!known) return false;
+			for (const char* name : { "A", "B" }) {
+				if (!two && name[0] == 'B') continue;
+				Pin p; p.Name = name; p.Type = PinType::Float;
+				n.Inputs.push_back(p);
+			}
+			return true;
+		};
+		registry.Register(file);
+		NodeGraph graph(&registry);
+		const ID from = graph.AddNode("Value")->NodeID, to = graph.AddNode("File")->NodeID;
+		graph.SyncSocketsDeep();
+		Check(graph.FindNode(to)->Inputs.size() == 2, "the sockets of the file");
+		for (const char* name : { "A", "B" }) graph.Connect(graph.FindNode(from)->Outputs[0].PinID, graph.FindNode(to)->FindInput(name)->PinID);
+		known = false;
+		Check(!graph.SyncSocketsDeep() && graph.FindNode(to)->Inputs.size() == 2 && graph.GetLinks().size() == 2, "a file that cannot be read takes nothing away");
+		known = true;
+		two = false;
+		Check(graph.SyncSocketsDeep() && graph.FindNode(to)->Inputs.size() == 1 && graph.GetLinks().size() == 1, "a value taken out of it goes with its link");
+	}
+
 	int Run() {
+		TestSockets();
 		TestBirths();
 		TestNodes();
 		TestFields();

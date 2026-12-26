@@ -5,12 +5,16 @@
 
 #include "stpch.h"
 #include "ContentBrowserPanel.h"
+#include "ShaderTemplates.h"
+#include "Panels/ShaderEditorPanel.h"
 #include "UI/Controls/ValueSlider.h"
 #include "UI/Controls/ContextMenu.h"
 #include "UI/Controls/PickerMenu.h"
 #include "UI/Components/MessageDialog.h"
 #include "Utils/PlatformUtils.h"
 #include "Project/ProjectManager.h"
+#include "Renderer/Style/ShaderFiles.h"
+#include "UI/Controls/PropertyFields.h"
 #include "AssetFileOperations.h"
 #include "AssetFileTypes.h"
 
@@ -372,11 +376,19 @@ namespace Lunex {
 			bool Opens;                // in its editor, once named
 		};
 
+		std::filesystem::path CreateShader(const std::filesystem::path& folder, std::string_view from) {
+			for (const auto& t : ShaderTemplates::All()) if (t.Name == from) return ShaderTemplates::CreateIn(folder, t);
+			return {};
+		}
+
 		constexpr AssetKind kAssetKinds[] = {
 			{ "Basic", "Folder", "To keep things in order", "", UI::Icon::Folder,
 				[](const std::filesystem::path& folder) { return AssetFiles::CreateFolder(folder, AssetFiles::UniquePath(folder, "New Folder", "", AssetFiles::NumberStyle::Parenthesized).filename().string()); }, false },
 			{ "Basic", "Scene", "A level, with a camera and a sun", "a.lunex", UI::Icon::AssetScene, AssetFiles::CreateScene, false },
 			{ "Basic", "Material", "How a surface looks, made with nodes", "a.lumat", UI::Icon::AssetMaterial, AssetFiles::CreateMaterial, true },
+			{ "Look", "Lighting Shader", "How the light looks on everything: write your own style", "a.lushader", UI::Icon::AssetShader, [](const std::filesystem::path& folder) { return CreateShader(folder, "New Lighting"); }, true },
+			{ "Look", "Surface Shader", "A material written in code: colour, relief, light it gives off", "a.lushader", UI::Icon::AssetShader, [](const std::filesystem::path& folder) { return CreateShader(folder, "New Surface"); }, true },
+			{ "Look", "Effect Shader", "Changes the finished image: outlines, colours, distortions", "a.lushader", UI::Icon::AssetShader, [](const std::filesystem::path& folder) { return CreateShader(folder, "New Effect"); }, true },
 			{ "Logic", "Script", "Behaviour written in C++", "a.cpp", UI::Icon::AssetScript, AssetFiles::CreateScript, false },
 			{ "Logic", "Blueprint", "Behaviour made with nodes", "a.lublueprint", UI::Icon::AssetBlueprint, AssetFiles::CreateBlueprint, true },
 			{ "Logic", "Behavior Tree", "What a character decides to do", "a.lubehavior", UI::Icon::Hierarchy, [](const std::filesystem::path& folder) { return BehaviorTreePanel::CreateIn(folder); }, true },
@@ -450,6 +462,12 @@ namespace Lunex {
 			else OpenAsset(path);
 		}
 		if (single && ext == ".lunex" && ContextMenu::Item("Set as start scene", Icon::JumpStart)) SetAsStartScene(path);
+		if (single && ext == ".lushader") {
+			const Ref<ShaderFile> file = ShaderFiles::Get(UI::StoredAssetPath(path));
+			if (file && file->Last() && file->Last()->Kind == ShaderKind::Surface && ContextMenu::Item("Make Material", Icon::AssetMaterial)) {
+				if (const auto made = AssetFiles::CreateMaterialFromShader(path); !made.empty()) { ProjectManager::RefreshAssetDatabase(); Reveal(made); }
+			}
+		}
 		if (single && ext == ".lumesh") {
 			if (ContextMenu::Item("Create Prefab", Icon::AssetPrefab)) AssetFiles::CreatePrefabFromMesh(path, m_Navigator.Root() / "Prefabs");
 			if (ContextMenu::Item("Reimport...", Icon::Refresh) && m_OnMeshReimport) m_OnMeshReimport(path);
@@ -520,6 +538,9 @@ namespace Lunex {
 		}
 		else if (ext == ".luaudio" || AudioAsset::IsAudioFile(ext)) {
 			if (auto* editor = AudioEditorPanel::Get()) editor->Open(path);
+		}
+		else if (ext == ".lushader") {
+			ShaderEditorPanel::Open(path);
 		}
 		else if (ext == ".lumusic") {
 			if (auto* editor = MusicEditorPanel::Get()) editor->Open(path);

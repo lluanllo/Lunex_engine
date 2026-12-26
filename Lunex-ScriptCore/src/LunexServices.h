@@ -297,6 +297,19 @@ namespace Lunex {
 		void  (*CharacterSwim)(void* entity, float up);             // m/s, for this frame
 	};
 
+	// "Lunex.Style": the Render Style of an entity, or that of the scene when it has none. shader: path or file name; "" see StyleAPI
+	struct StyleService {
+		uint32_t Size;
+		bool  (*Has)(void* entity);
+		void  (*SetEnabled)(void* entity, bool on);
+		bool  (*SetLighting)(void* entity, const char* shader);
+		bool  (*Enable)(void* entity, const char* shader, bool on);
+		bool  (*IsEnabled)(void* entity, const char* shader);
+		bool  (*SetValue)(void* entity, const char* shader, const char* name, const float* xyzw);
+		void  (*GetValue)(void* entity, const char* shader, const char* name, float* xyzw);
+		bool  (*SetImage)(void* entity, const char* shader, const char* name, const char* path);
+	};
+
 	// "Lunex.SoftBodies": SoftBodyComponent
 	struct SoftBodyService {
 		enum Value { Stiffness = 0, Inflation, Damping, Friction, GravityScale, Mass, Volume };   // Mass and Volume are only read
@@ -1107,6 +1120,33 @@ namespace Lunex {
 		void Set(int which, float value) { if (m_T) m_T->SetValue(m_E, which, value); }
 		float Get(int which) const       { return m_T ? m_T->GetValue(m_E, which) : 0.0f; }
 		const WaterService* m_T;
+		void* m_E;
+	};
+
+	// How the image is drawn: style.Set("Amount", 0.7f), style.Enable("Shaders/Hurt.lushader"), style.SetLighting("Shaders/Night.lushader").
+	// A shader is its path in the assets, or its file name without extension once it is in the Render Style
+	class StyleAPI {
+	public:
+		StyleAPI(const StyleService* table = nullptr, void* entity = nullptr) : m_T(table), m_E(entity) {}
+
+		bool Exists() const                { return m_T && m_T->Has(m_E); }
+		void SetEnabled(bool on)           { if (m_T) m_T->SetEnabled(m_E, on); }                    // all of it
+		bool SetLighting(const char* path) { return m_T && m_T->SetLighting(m_E, path); }            // "" the light of the engine
+		// An effect over the image. The path of one that is not in it adds it at the end
+		bool Enable(const char* shader, bool on = true) { return m_T && m_T->Enable(m_E, shader, on); }
+		bool Disable(const char* shader)                { return Enable(shader, false); }
+		bool IsEnabled(const char* shader) const        { return m_T && m_T->IsEnabled(m_E, shader); }
+
+		// A value of its shaders, by the name of its uniform: of every one that has it, or only of `shader`
+		bool Set(const char* name, float value, const char* shader = "")       { return Put(shader, name, value, value, value, value); }
+		bool Set(const char* name, const Vec3& value, const char* shader = "") { return Put(shader, name, value.x, value.y, value.z, 1.0f); }
+		float Get(const char* name, const char* shader = "") const             { float v[4] = {}; if (m_T) m_T->GetValue(m_E, shader, name, v); return v[0]; }
+		Vec3 GetVector(const char* name, const char* shader = "") const        { float v[4] = {}; if (m_T) m_T->GetValue(m_E, shader, name, v); return { v[0], v[1], v[2] }; }
+		bool SetImage(const char* name, const char* path, const char* shader = "") { return m_T && m_T->SetImage(m_E, shader, name, path); }
+
+	private:
+		bool Put(const char* shader, const char* name, float x, float y, float z, float w) { const float v[4] = { x, y, z, w }; return m_T && m_T->SetValue(m_E, shader, name, v); }
+		const StyleService* m_T;
 		void* m_E;
 	};
 

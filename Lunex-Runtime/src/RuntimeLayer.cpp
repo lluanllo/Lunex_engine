@@ -265,7 +265,7 @@ namespace Lunex {
 	// OpenGL deferred: lighting, the sky, sprites and particles, then post-processing
 	void RuntimeLayer::FinishOpenGLFrame(Scene& scene) {
 		if (!DeferredRenderer::IsEnabled()) return;   // forward drew everything in the update
-		DeferredRenderer::ExecuteLightingPass(m_Framebuffer);
+		DeferredRenderer::ExecuteLightingPass(m_Framebuffer, &scene);
 		if (auto* renderSystem = scene.GetSystem<SceneRenderSystem>()) {
 			if (Entity camera = scene.GetPrimaryCameraEntity())
 				renderSystem->RenderPostLightingRuntime(camera.GetComponent<CameraComponent>().Camera, scene.GetCameraTransform(camera));

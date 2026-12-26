@@ -1,0 +1,19 @@
+shader lighting;
+// Every function is optional: the engine does what is not here
+
+uniform vec3 Tint : color = vec3(1.0);  // what is written here is its help in the inspector
+
+// What one light adds to a surface.
+// s: Position, Normal, View, Color, Specular, Metallic, Roughness, Occlusion, Pixel
+// l: Direction, Color, Shadow (0 = in it), Type (SUN, POINT, SPOT, AREA)
+vec3 light(Surface s, LightRay l) {
+	return StandardLight(s, l) * Tint;
+}
+
+// What comes from everywhere else: `around` lights it, `reflected` is mirrored on it
+//vec3 ambient(Surface s, vec3 around, vec3 reflected) {
+//	return s.Color * (1.0 - s.Metallic) * around * s.Occlusion + reflected;
+//}
+
+// After all of it
+//vec3 finish(Surface s, vec3 color) { return color; }

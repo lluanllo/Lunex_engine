@@ -1,5 +1,6 @@
 // Fragment:
 // Classic PBR material (maps + parameters from the material asset) into the G-buffer
+// Compiled with: CUT (into a shadow map: only where there is something)
 
 #include "../lib/common.glsl"
 #include "../lib/shading.glsl"
@@ -14,6 +15,12 @@ layout(set = 1, binding = 5) uniform sampler2D tEmission;
 layout(set = 1, binding = 6) uniform sampler2D tLayered;
 
 void main() {
+#ifdef CUT
+	Material m = M[P.Entity];   // (Material is the cascade or the tile)
+	float there = m.Albedo.a;
+	if (m.Maps.x != 0) there *= texture(tAlbedo, vUV * m.UV.xy + m.UV.zw).a;
+	if (there < 0.5) discard;
+#else
 	Material m = M[P.Material];
 	vec2 uv = vUV * m.UV.xy + m.UV.zw;
 	vec4 albedo = m.Albedo;
@@ -46,4 +53,5 @@ void main() {
 	s.Subsurface = vec4(m.Subsurface.rgb, m.Extra.x);
 	WriteGBuffer(s);
 	oEntity = Inst[vInstance].Ids.x;
+#endif
 }

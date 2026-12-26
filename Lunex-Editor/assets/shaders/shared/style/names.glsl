@@ -1,0 +1,10 @@
+#define Luminance LnxLuminance
+#define Steps LnxSteps
+#define Rotate LnxRotate
+#define Random LnxRandom
+#define Noise LnxNoise
+#define Fbm LnxFbm
+#define Lines LnxLines
+#define Dots LnxDots
+#define ToHsv LnxToHsv
+#define FromHsv LnxFromHsv

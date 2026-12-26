@@ -17,6 +17,7 @@
 #include "Geometry/Asset/ParticleEffectGraphs.h"
 #include "Panels/Geometry/GeometryNodesPanel.h"
 #include "Project/Project.h"
+#include "Panels/ContentBrowser/ShaderTemplates.h"
 #include "UI/Controls/PickerMenu.h"
 
 #include <imgui.h>
@@ -282,6 +283,35 @@ namespace Lunex {
 					items.push_back({ "Node Effects", effect.Name, effect.Help, Icon::AssetBlueprint, kPath, [&c, &effect] { c.Created = NodeEffect(c.World, c.Operations, c.Selection, effect, c.Placed); } });
 		}
 
+		// The look of the whole scene, with shaders of the project: added to the one that is there
+		void AddLooks(std::vector<PickerItem>& items, Creation& c) {
+			struct Look { const char* Name; const char* Help; std::vector<const char*> Shaders; };
+			static const std::vector<Look> looks = {
+				{ "Cartoon Style", "Flat tones, coloured shadows, lines in the shade and ink round things", { "Cartoon", "Outline" } },
+				{ "Comic Style", "Cartoon with its shadows printed with dots", { "Cartoon", "Comic Dots", "Outline" } },
+				{ "Watercolour Style", "Soft light and patches of colour on paper", { "Soft Light", "Watercolour" } },
+				{ "Pixel Art Style", "Big pixels and few colours", { "Pixel Art" } },
+				{ "Old Screen Style", "A curved tube with lines", { "Old Screen" } },
+			};
+			if (!Project::GetActive()) return;
+			for (const Look& look : looks)
+				items.push_back({ "Look", look.Name, look.Help, Icon::AssetShader, kLight, [&c, &look] {
+					const auto there = c.World.GetAllEntitiesWith<RenderStyleComponent>();
+					Entity e = there.empty() ? With<RenderStyleComponent>(c.World, c.Operations, "Render Style") : Entity(*there.begin(), &c.World);
+					auto& style = e.GetComponent<RenderStyleComponent>();
+					style = {};
+					for (const char* name : look.Shaders)
+						for (const auto& t : ShaderTemplates::All()) {
+							if (std::string_view(t.Name) != name) continue;
+							ShaderUse use{ ShaderTemplates::OfProject(t) };
+							if (t.Kind == ShaderKind::Lighting) style.Lighting = use;
+							else style.Effects.push_back(use);
+						}
+					c.Created = e;
+					c.Placed = true;
+				} });
+		}
+
 		void AddTheRest(std::vector<PickerItem>& items, Creation& c, bool pointed) {
 			items.push_back({ "Path", "Curve", "Click on the floor to draw it: roads, rails, routes", Icon::Pencil, kPath, [&c] {
 				c.Created = With<CurveComponent>(c.World, c.Operations, "Curve");
@@ -387,6 +417,7 @@ namespace Lunex {
 		AddMeshes(items, creation);
 		AddLights(items, creation);
 		AddEffects(items, creation);
+		AddLooks(items, creation);
 		AddTheRest(items, creation, placeAt.has_value());
 		UI::PickerMenu::Draw("CreateEntity", placeAt ? "Create where the mouse points..." : "What do you want to create?", items);
 

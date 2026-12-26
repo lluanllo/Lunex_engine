@@ -1,5 +1,6 @@
 #include "stpch.h"
 #include "MaterialExpressionNodes.h"
+#include "Renderer/Style/ShaderFiles.h"
 
 namespace Lunex::MaterialGraph {
 
@@ -274,6 +275,39 @@ namespace Lunex::MaterialGraph {
 				n.Outputs = { color, value };
 				for (const char* name : { "A", "B", "C", "D" }) { Pin p; p.Name = name; p.Type = PinType::Color; p.DefaultValue = glm::vec4(0.0f, 0.0f, 0.0f, 1.0f); n.Inputs.push_back(p); }
 				n.Properties["Code"] = "return vec4(uv, 0.5 + 0.5 * sin(time), 1.0);";
+			};
+			registry.Register(info);
+		}
+		{
+			NodeTypeInfo info;
+			info.TypeName = ShaderFileNode;
+			info.Title = "Shader File";
+			info.Category = "Shader";
+			info.HeaderColor = HeaderColor("Shader");
+			info.Width = 220.0f;
+			info.Description = "A surface shader of yours (.lushader). Its values are the inputs of the node";
+			info.Build = [](Node& n) {
+				Pin bsdf; bsdf.Name = "BSDF"; bsdf.Type = PinType::Shader;
+				n.Outputs = { bsdf };
+				n.Properties["Path"] = "";
+			};
+			info.Sockets = [](Node& n) {
+				if (n.Properties["Path"].empty()) return true;
+				// (the last version without errors: a line half written does not take the links away)
+				const Ref<ShaderFile> file = ShaderFiles::Get(n.Properties["Path"]);
+				const auto code = file ? file->Good() : nullptr;
+				if (!code || code->Kind != ShaderKind::Surface) return false;
+				constexpr PinType types[] = { PinType::Float, PinType::Float, PinType::Float, PinType::Vec2, PinType::Vec3, PinType::Color };
+				for (const ShaderValue& v : code->Values) {
+					if (v.Kind == ShaderValue::Type::Texture) continue;
+					Pin p;
+					p.Name = v.Name;
+					p.Type = v.Color ? PinType::Color : types[static_cast<int>(v.Kind)];
+					p.DefaultValue = v.Color && v.Kind == ShaderValue::Type::Vec3 ? glm::vec4(glm::vec3(v.Default), 1.0f) : v.Default;
+					p.Range = v.Kind == ShaderValue::Type::Bool ? glm::vec2(0.0f, 1.0f) : v.Range;
+					n.Inputs.push_back(p);
+				}
+				return true;
 			};
 			registry.Register(info);
 		}

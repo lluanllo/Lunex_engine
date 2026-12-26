@@ -1,0 +1,21 @@
+shader surface;
+// Hologram: light without matter, with lines that climb and a signal that fails
+
+uniform vec3 Tint : color = vec3(0.15, 0.75, 1.0);
+uniform float Glow : range(0, 20) = 4;         // light it gives off
+uniform float LineSize : range(0.005, 0.5) = 0.04;  // metres
+uniform float Speed : range(-2, 2) = 0.15;     // of the lines, metres a second
+uniform float Fill : range(0, 1) = 0.12;       // how much is seen from the front
+uniform float Glitch : range(0, 1) = 0.3;
+
+void surface(inout Material m) {
+	float edge = pow(1.0 - abs(dot(m.Normal, m.View)), 2.0);
+	float line = 0.5 + 0.5 * cos((m.Position.y - Time * Speed) / LineSize * 6.2831853);
+	float slow = floor(m.Position.y / (LineSize * 6.0)) + floor(Time * 9.0) * 17.0;
+	float fails = Glitch * step(0.93, Random(vec2(slow, floor(Time * 9.0))));
+	float light = (Fill + edge) * mix(0.35, 1.0, line) * (1.0 - fails);
+	m.Color = vec3(0.0);
+	m.Roughness = 1.0;
+	m.Emission = Tint * light * Glow;
+	m.Alpha = clamp(light, 0.0, 1.0);
+}

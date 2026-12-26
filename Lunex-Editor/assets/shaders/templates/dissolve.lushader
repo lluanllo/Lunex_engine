@@ -1,0 +1,20 @@
+shader surface cutout;
+// Dissolve: it burns away. Change Amount from 0 to 1
+
+uniform float Amount : range(0, 1) = 0.35;
+uniform float Size : range(0.02, 5) = 0.4;       // metres, of the holes
+uniform vec3 Color : color = vec3(0.6, 0.6, 0.62);
+uniform float Smoothness : range(0, 1) = 0.4;
+uniform vec3 Ember : color = vec3(1.0, 0.35, 0.05);
+uniform float EmberWidth : range(0, 0.3) = 0.06;
+uniform float EmberLight : range(0, 50) = 12;
+
+void surface(inout Material m) {
+	vec3 p = m.LocalPosition / Size;
+	float n = (Fbm(p.xy + p.z * 1.7) + Fbm(p.yz + p.x * 1.3 + 9.0)) * 0.5;
+	float left = smoothstep(0.2, 0.8, n) - Amount * 1.001;
+	m.Color = Color;
+	m.Roughness = 1.0 - Smoothness;
+	m.Emission = Ember * EmberLight * (1.0 - smoothstep(0.0, max(EmberWidth, 1e-4), left)) * step(1e-4, Amount);
+	m.Alpha = step(0.0, left);
+}

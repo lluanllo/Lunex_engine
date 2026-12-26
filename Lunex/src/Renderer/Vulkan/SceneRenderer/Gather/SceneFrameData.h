@@ -12,6 +12,7 @@
 #include "Renderer/Vulkan/SceneRenderer/Volumes/CloudLayer.h"
 #include "Renderer/Vulkan/VulkanPathTracer.h"
 #include "Assets/Materials/MaterialGraphCompiler.h"
+#include "Renderer/Style/StyleFrame.h"
 
 #include <memory>
 #include <unordered_map>
@@ -39,6 +40,8 @@ namespace Lunex::VulkanScene {
 		VkPipeline Pipeline = VK_NULL_HANDLE;   // graph material pipeline (null = classic)
 		VkPipeline BackFaces = VK_NULL_HANDLE;  // blended graph material: far side, drawn first
 		uint32_t ParamsOffset = 0;              // graph params (dynamic offset)
+		VkPipeline CutSun = VK_NULL_HANDLE, CutLocal = VK_NULL_HANDLE;   // caster with holes: its material says where (null = whole)
+		uint64_t CutVersion = 0;                // changes with what its material looks at
 		float Distance = 0.0f;                  // transparent sorting
 		glm::vec3 BoundsCenter{ 0.0f };         // world bounding sphere (local shadow culling)
 		float BoundsRadius = 0.0f;
@@ -51,6 +54,7 @@ namespace Lunex::VulkanScene {
 		VkDescriptorSet Textures = VK_NULL_HANDLE;
 		uint32_t ParamsOffset = 0;
 		bool Forward = false;
+		const MaterialGraph::CompiledGraph* Cut = nullptr;   // it has holes, that its shadow has too
 		// Path tracer: the compiled graph and its inputs instead of a pipeline
 		const MaterialGraph::CompiledGraph* Compiled = nullptr;
 		uint32_t ParamsSize = 0;
@@ -99,6 +103,8 @@ namespace Lunex::VulkanScene {
 		std::unordered_map<uint64_t, int> GasLightOf;   // the light that the fire of each gives
 		CloudSettings Clouds;                    // the clouds of the sky (after GatherLights: they need the sun)
 		std::vector<uint8_t> VolumeBytes;        // the buffer of shared/local_volumes.glsl (packed at upload)
+
+		StyleFrame Style;                        // the shaders of the user
 
 		// Empty again, with the memory of the lists that grow with the scene (asking for it every frame is slow)
 		void Clear() {

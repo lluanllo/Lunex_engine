@@ -368,6 +368,14 @@ namespace RHI {
 			glAttachShader(m_ProgramID, shaderID);
 		}
 		
+		// Without one of its stages it links all the same, and draws nothing
+		if (shaderIDs.size() != (m_IsCompute ? 1u : 2u)) {
+			for (GLuint id : shaderIDs) glDeleteShader(id);
+			glDeleteProgram(m_ProgramID);
+			m_ProgramID = 0;
+			return;
+		}
+
 		// Link
 		glLinkProgram(m_ProgramID);
 		

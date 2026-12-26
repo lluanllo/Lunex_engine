@@ -1,0 +1,13 @@
+shader post;
+// Outline: ink round things and along their edges
+
+uniform vec3 Ink : color = vec3(0.04, 0.03, 0.06);
+uniform float Width : range(1, 6) = 2;      // pixels
+uniform float Strength : range(0, 1) = 1;
+uniform float Until : range(5, 500) = 120;  // metres: further away it fades
+
+vec3 post(vec2 uv) {
+	float edge = Edge(uv, Width) * Strength;
+	float near = min(SceneDepth(uv), min(SceneDepth(uv + PixelSize * Width), SceneDepth(uv - PixelSize * Width)));
+	return mix(SceneColor(uv), Ink, edge * (1.0 - smoothstep(Until * 0.6, Until, near)));
+}

@@ -25,7 +25,7 @@ namespace Lunex::VulkanScene {
 			if (vertices2D.empty()) vertices2D.resize(64);
 		}
 
-		void WriteDescriptorSets(SceneResources& r, FrameResources& fr, VulkanTexture2D* sceneColor) {
+		void WriteDescriptorSets(SceneResources& r, FrameResources& fr, const StyleStage& lighting, VulkanTexture2D* sceneColor) {
 			auto& ctx = VulkanContext::Get();
 			const VkDevice dev = ctx.GetDevice();
 			const VkDescriptorSetLayout layouts[2] = { r.Pipelines.Set0Layout, r.Pipelines.GraphSetLayout };
@@ -86,7 +86,10 @@ namespace Lunex::VulkanScene {
 			auto image = [](VkDescriptorSet set, uint32_t binding, const VkDescriptorImageInfo* info) {
 				return VkWriteDescriptorSet{ VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, nullptr, set, binding, 0, 1, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, info, nullptr, nullptr };
 			};
-			const VkWriteDescriptorSet writes[24] = {
+			const VkDescriptorBufferInfo styleValues{ fr.Style.Buf.Handle, 0, sizeof(StyleStage::Values) };
+			VkDescriptorImageInfo styleTextures[ShaderCode::kMaxTextures];
+			for (int i = 0; i < ShaderCode::kMaxTextures; i++) styleTextures[i] = StyleTexture(r, lighting, i);
+			const VkWriteDescriptorSet writes[29] = {
 				buffer(fr.Set0, 0, VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, &bufs[0]),
 				buffer(fr.Set0, 1, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, &bufs[1]),
 				buffer(fr.Set0, 2, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, &bufs[2]),
@@ -111,8 +114,13 @@ namespace Lunex::VulkanScene {
 				buffer(fr.Set0, 20, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, &instanceBuf),
 				buffer(fr.Set0, 21, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, &drawListBuf),
 				image(fr.Set0, 22, &cloudShadow),
+				buffer(fr.Set0, 23, VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, &styleValues),
+				image(fr.Set0, 24, &styleTextures[0]),
+				image(fr.Set0, 25, &styleTextures[1]),
+				image(fr.Set0, 26, &styleTextures[2]),
+				image(fr.Set0, 27, &styleTextures[3]),
 			};
-			vkUpdateDescriptorSets(dev, 24, writes, 0, nullptr);
+			vkUpdateDescriptorSets(dev, 29, writes, 0, nullptr);
 		}
 	}
 
@@ -185,7 +193,8 @@ namespace Lunex::VulkanScene {
 		std::memcpy(fr.Materials.Buf.Memory.Mapped, data.Materials.data(), data.Materials.size() * sizeof(GPUMaterial));
 		std::memcpy(fr.GraphParams.Buf.Memory.Mapped, data.GraphParams.data(), data.GraphParams.size());
 		std::memcpy(fr.Vertices2D.Buf.Memory.Mapped, vertices2D.data(), vertices2D.size());
-		WriteDescriptorSets(r, fr, sceneColor);
+		UploadStyle(r, fr, data.Style);
+		WriteDescriptorSets(r, fr, data.Style.Lighting, sceneColor);
 	}
 
 }

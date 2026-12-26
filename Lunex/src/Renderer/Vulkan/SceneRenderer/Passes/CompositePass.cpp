@@ -109,19 +109,21 @@ namespace Lunex::VulkanScene::Passes {
 		const ScenePipelines& pipes = pc.Pipelines();
 		// FXAA: tone mapped into its own image first, smoothed into the output under the overlays
 		const bool fxaa = pc.View.PostProcess && PostProcessRenderer::GetConfig().AntiAliasing == 1 && pipes.FxaaPipe && pipes.ToneMapPipe;
-		if (fxaa) {
+		const bool styled = pc.View.PostProcess && data.Style.Has(false) && pipes.ToneMapPipe;
+		if (fxaa || styled) {
 			if (!vt.ToneMapped) vt.ToneMapped = CreateRef<VulkanTexture2D>(RHI::TextureDesc::RenderTarget(pc.Width(), pc.Height(), RHI::TextureFormat::RGBA8));
 			BeginColorPass(pc.Cmd, vt.ToneMapped.get(), false);
 			ToneMap(pc, bloom, pipes.ToneMapPipe);
 			vkCmdEndRendering(pc.Cmd);
 			vt.ToneMapped->Transition(pc.Cmd, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
+			if (styled) StyleAfterToneMapping(pc, data.Style, !fxaa);
 		}
 		vt.Output->Transition(pc.Cmd, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL);
 		VkRenderingAttachmentInfo colors[2] = {
 			Attachment(vt.Output.get(), VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, false),
 			Attachment(vt.Entity.get(), VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, false),
 		};
-		colors[0].loadOp = VK_ATTACHMENT_LOAD_OP_DONT_CARE;   // fully covered by the tone mapping
+		if (fxaa || !styled) colors[0].loadOp = VK_ATTACHMENT_LOAD_OP_DONT_CARE;   // fully covered by the tone mapping
 		const VkRenderingAttachmentInfo depth = Attachment(vt.Depth.get(), VK_IMAGE_LAYOUT_DEPTH_ATTACHMENT_OPTIMAL, false);
 		BeginPass(pc.Cmd, pc.Width(), pc.Height(), colors, 2, &depth);
 		if (fxaa) {
@@ -130,7 +132,7 @@ namespace Lunex::VulkanScene::Passes {
 			PushPost(pc, { glm::vec4(1.0f / pc.Width(), 1.0f / pc.Height(), 0.0f, 0.0f), {}, {}, {} });
 			DrawFullscreen(pc.Cmd);
 		}
-		else ToneMap(pc, bloom, pipes.CompositePipe);
+		else if (!styled) ToneMap(pc, bloom, pipes.CompositePipe);
 		BindFrameSet(pc, pc.Pipelines().Layout);
 		Wireframe(pc, data);
 		WeightPaint(pc, data);

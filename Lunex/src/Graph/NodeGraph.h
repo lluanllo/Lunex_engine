@@ -141,6 +141,8 @@ namespace Lunex::Graph {
 		std::string Category;
 		bool Unique = false;                         // e.g. the material output node
 		std::function<void(Node&)> Build;            // adds pins + default values
+		// Optional: the pins that depend on the properties of the node (those of the file it uses), added after Build
+		std::function<bool(Node&)> Sockets;
 		glm::vec4 HeaderColor{ 0.0f };               // 0 = category default of the editor
 		float Width = 0.0f;                          // fixed node width (0 = auto)
 		bool HiddenInMenu = false;                   // legacy types kept only for loading old files
@@ -227,6 +229,10 @@ namespace Lunex::Graph {
 		void SyncInterfaceNodes();
 		// Rebuilds a group node's pins from its subgraph interface (keeps pin IDs / defaults by name)
 		void SyncGroupNode(Node& group);
+		// Rebuilds the pins of a node with NodeTypeInfo::Sockets (keeps pin IDs / defaults by name). True when they change
+		bool SyncSockets(Node& node);
+		// Of every one of them, in nested graphs too
+		bool SyncSocketsDeep();
 		// Syncs every group node of this graph and of every nested subgraph
 		void SyncGroupsDeep();
 		// Empty subgraph sharing this graph's ID space, with Group Input / Output nodes

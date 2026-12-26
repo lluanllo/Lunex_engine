@@ -1,7 +1,11 @@
-// End of a material made with nodes: main() of the fragment stage (G-buffer, or shaded when FORWARD)
+// End of a material made with nodes: main() of the fragment stage (G-buffer, shaded when FORWARD, or only where there is
+// something when CUT: shadow maps)
 
 void main() {
 	LnxBSDF gm = lnx_evaluate_graph();
+#ifdef CUT
+	if (gm.Alpha < 0.5) discard;
+#else
 #ifndef FORWARD
 	if (gm.Alpha < 0.5) discard;
 #endif
@@ -46,4 +50,5 @@ void main() {
 	WriteGBuffer(s);
 #endif
 	oEntity = Inst[vInstance].Ids.x;
+#endif
 }

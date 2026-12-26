@@ -95,7 +95,7 @@ namespace Lunex::VulkanScene {
 		Flare.reset();
 		Blur.reset();
 		GodRays.reset();
-		TemporalHistory.reset(); TemporalNext.reset(); ToneMapped.reset();
+		TemporalHistory.reset(); TemporalNext.reset(); ToneMapped.reset(); Styled.reset();
 		TemporalValid = false;
 		GITrace.reset(); GIHistory[0].reset(); GIHistory[1].reset(); GIFilter.reset();
 		GIValid = false;

@@ -11,17 +11,23 @@
 
 #include "Renderer/Vulkan/SceneRenderer/Resources/PipelineBuilder.h"
 
+#include <memory>
 #include <unordered_map>
 #include <unordered_set>
 
 namespace Lunex {
 	namespace MaterialGraph { struct CompiledGraph; }
+	class ShaderCode;
 }
 
 namespace Lunex::VulkanScene {
 
 	// Blended forward materials also get a back-faces pipeline: far side first, then near side
-	struct GraphPipeline { VkPipeline Pipeline = VK_NULL_HANDLE, BackFaces = VK_NULL_HANDLE; bool Failed = false; };
+	// Style: the lighting of the user in it, 0 for the engine's
+	struct GraphPipeline { VkPipeline Pipeline = VK_NULL_HANDLE, BackFaces = VK_NULL_HANDLE; bool Failed = false; uint64_t Style = 0; };
+
+	// Shadow casters with holes: into the cascades of the sun, into the tiles of the other lights
+	struct CutPipeline { VkPipeline Sun = VK_NULL_HANDLE, Local = VK_NULL_HANDLE; bool Failed = false; };
 
 	enum class Kind2D { Quad = 0, Circle = 1, Line = 2, Text = 3 };
 	constexpr int kKinds2D = 4;
@@ -35,10 +41,18 @@ namespace Lunex::VulkanScene {
 		VkPipeline Get2D(Kind2D kind, bool overlay, bool additive, bool depthTest, bool depthWrite);
 		// Node graph material for (code, forward, skinned)
 		const GraphPipeline& GetGraph(const MaterialGraph::CompiledGraph& compiled, bool forward, bool skinned);
+		// The holes of one in the shadow maps
+		const CutPipeline& GetGraphCut(const MaterialGraph::CompiledGraph& compiled, bool skinned);
+		// The light of what forward materials draw: a shader of the user (Renderer/Style), null: the engine's. Set per view
+		std::shared_ptr<const ShaderCode> Style;
+		// The deferred lighting with it; LightingPipe when there is none or it does not build
+		VkPipeline GetLighting();
+		// An effect of the user over the image, before tone mapping (HDR) or after it. Null when it does not build
+		VkPipeline GetEffect(const ShaderCode& code);
 		// Milliseconds a frame may spend building those (negative: whatever they need). The ones left for the
 		// next frames have no pipeline yet, and are counted
 		float GraphBudgetMs = -1.0f;
-		void BeginFrame() { m_GraphMs = 0.0f; m_GraphsWaiting.clear(); }
+		void BeginFrame();
 		uint32_t GetGraphsWaiting() const { return static_cast<uint32_t>(m_GraphsWaiting.size()); }
 
 		// ---- Layouts ----
@@ -49,12 +63,15 @@ namespace Lunex::VulkanScene {
 		VkPipelineLayout LightingLayout = VK_NULL_HANDLE;           // set 0 = frame (as Layout), set 1 = G-buffer
 		VkDescriptorSetLayout MotionSetLayout = VK_NULL_HANDLE;     // color, velocity, depth, one more (post/motion_vectors.glsl)
 		VkPipelineLayout MotionLayout = VK_NULL_HANDLE;             // motion set + PostMatrixPush
+		VkDescriptorSetLayout StyleSetLayout = VK_NULL_HANDLE;      // effects of the user: values, color, depth, normals, 4 textures
+		VkPipelineLayout StyleLayout = VK_NULL_HANDLE;
 
 		// ---- Meshes (G-buffer) and deferred lighting ----
 		VkPipeline MeshPipe = VK_NULL_HANDLE, SkinnedPipe = VK_NULL_HANDLE;
 		VkPipeline LightingPipe = VK_NULL_HANDLE, SkyPipe = VK_NULL_HANDLE;   // lighting pass: HDR + reflection weight + ambient reflection
 		VkPipeline ShadowPipe = VK_NULL_HANDLE, ShadowSkinnedPipe = VK_NULL_HANDLE;
 		VkPipeline ShadowLocalPipe = VK_NULL_HANDLE, ShadowLocalSkinnedPipe = VK_NULL_HANDLE;
+		CutPipeline ShadowCut[2];   // classic materials with holes [skinned]
 		// ---- Editor ----
 		VkPipeline GridPipe = VK_NULL_HANDLE, OutlinePipe = VK_NULL_HANDLE;
 		VkPipeline MaskPipe = VK_NULL_HANDLE, MaskSkinnedPipe = VK_NULL_HANDLE;
@@ -86,14 +103,23 @@ namespace Lunex::VulkanScene {
 		PipelineDesc HDRPass(VkShaderModule vs, VkShaderModule fs, VertexInput input) const;
 		PipelineDesc GBufferPass(VkShaderModule vs, VkShaderModule fs, VertexInput input) const;
 		PipelineDesc LightingPass(VkShaderModule fs) const;
+		CutPipeline MakeCut(VkShaderModule fs, bool skinned) const;
 		PipelineDesc LDRPass(VkShaderModule vs, VkShaderModule fs) const;
 
 		VkShaderModule m_MeshVS = VK_NULL_HANDLE, m_MeshSkinVS = VK_NULL_HANDLE;   // kept for graph materials
+		VkShaderModule m_CutVS[2][2] = {};              // [skinned][local], too
 		VkShaderModule m_FullscreenVS = VK_NULL_HANDLE, m_PostVS = VK_NULL_HANDLE;
 		VkShaderModule m_Modules2D[kKinds2D * 2] = {};   // per Kind2D: vs, fs
 		VkPipeline m_Pipes2D[kKinds2D * 16] = {};       // per kind: overlay, additive, depth test, depth write
 		std::unordered_map<uint64_t, GraphPipeline> m_GraphPipes;
+		std::unordered_map<uint64_t, CutPipeline> m_CutPipes;
 		std::unordered_set<uint64_t> m_GraphsWaiting;
+		// Lighting and effects of the user, by their code. Each version written while editing is another one:
+		// those out of use for a while go away once there are many
+		struct StyledPipeline { VkPipeline Pipeline = VK_NULL_HANDLE; uint64_t Used = 0; };
+		void DropStyled();
+		std::unordered_map<uint64_t, StyledPipeline> m_Styled;
+		uint64_t m_Frame = 0;
 		float m_GraphMs = 0.0f;
 	};
 

@@ -54,6 +54,7 @@ namespace Lunex::ComponentSerializers::Entries {
 	ComponentSerializer Destructible();
 	ComponentSerializer SoftBody();
 	ComponentSerializer Water();
+	ComponentSerializer RenderStyle();
 	ComponentSerializer Ragdoll();
 	ComponentSerializer Joint();
 

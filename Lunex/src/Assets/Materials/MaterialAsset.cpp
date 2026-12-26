@@ -1,5 +1,6 @@
 #include "stpch.h"
 #include "MaterialAsset.h"
+#include "Renderer/Style/ShaderFiles.h"
 #include "Log/Log.h"
 #include "MaterialGraph.h"
 #include "MaterialGraphCompiler.h"
@@ -20,6 +21,33 @@ namespace Lunex {
 	MaterialAsset::MaterialAsset(const std::string& name)
 		: Asset(name)
 	{
+	}
+
+	namespace {
+		// Those with shader files of the user, to be made again when one changes. (Materials are also loaded on workers)
+		std::mutex s_WithShadersMutex;
+		std::unordered_set<MaterialAsset*> s_WithShaders;
+	}
+
+	MaterialAsset::~MaterialAsset() {
+		std::scoped_lock lock(s_WithShadersMutex);
+		s_WithShaders.erase(this);
+	}
+
+	void MaterialAsset::UpdateShaderFiles() {
+		std::vector<Ref<MaterialAsset>> stale;   // (held: another thread may let go of one meanwhile)
+		{
+			std::scoped_lock lock(s_WithShadersMutex);
+			if (s_WithShaders.empty()) return;
+			ShaderFiles::Update();
+			for (MaterialAsset* m : s_WithShaders)
+				if (m->m_GraphRuntime && m->m_GraphRuntime->IsStale())
+					if (Ref<MaterialAsset> held = m->weak_from_this().lock()) stale.push_back(std::move(held));
+		}
+		for (const Ref<MaterialAsset>& m : stale) {
+			m->RebuildGraph();
+			m->m_NodeGraph->Touch();
+		}
 	}
 
 	// ========== TEXTURES ==========
@@ -481,6 +509,10 @@ out << YAML::EndMap;
 		if (clone->m_NodeGraph) {
 			clone->m_GraphRuntime = std::make_shared<MaterialGraph::GraphRuntime>();
 			clone->m_GraphRuntime->Update(*clone->m_NodeGraph);
+			if (!clone->m_GraphRuntime->GetCompiled().ShaderFiles.empty()) {
+				std::scoped_lock lock(s_WithShadersMutex);
+				s_WithShaders.insert(clone.get());
+			}
 		}
 
 		clone->MarkDirty();
@@ -571,11 +603,16 @@ out << YAML::EndMap;
 	std::vector<std::string> MaterialAsset::RebuildGraph() {
 		std::vector<std::string> messages;
 		if (!m_NodeGraph) return messages;
+		m_NodeGraph->SyncSocketsDeep();   // (the inputs of a shader file are those it has now)
 		if (!m_GraphRuntime) m_GraphRuntime = std::make_shared<MaterialGraph::GraphRuntime>();
 		m_GraphRuntime->Update(*m_NodeGraph);
 		messages = m_GraphRuntime->GetCompiled().Errors;
 		// Fallback parameters (thumbnails of other tools, shader compile failure)
 		MaterialGraph::Apply(*m_NodeGraph, *this);
+		// (last: from here on the main thread may rebuild it, and this may be one that loads it)
+		std::scoped_lock lock(s_WithShadersMutex);
+		if (m_GraphRuntime->GetCompiled().ShaderFiles.empty()) s_WithShaders.erase(this);
+		else s_WithShaders.insert(this);
 		return messages;
 	}
 

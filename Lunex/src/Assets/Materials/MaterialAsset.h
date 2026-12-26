@@ -97,11 +97,11 @@ namespace Lunex {
 	 * @class MaterialAsset
 	 * @brief Serializable PBR material definition
 	 */
-	class MaterialAsset : public Asset {
+	class MaterialAsset : public Asset, public std::enable_shared_from_this<MaterialAsset> {
 	public:
 		MaterialAsset();
 		MaterialAsset(const std::string& name);
-		~MaterialAsset() = default;
+		~MaterialAsset();
 
 		// ========== ASSET TYPE ==========
 		AssetType GetType() const override { return AssetType::Material; }
@@ -155,6 +155,8 @@ namespace Lunex {
 		// Regenerate the graph shader code (keeps the GL program when only values changed)
 		// and re-bake the fallback parameters. Returns compile errors + bake notes.
 		std::vector<std::string> RebuildGraph();
+		// Once per frame: the materials whose shader files (Shader File node) have changed are made again
+		static void UpdateShaderFiles();
 		// Compiled graph used by the renderers (null when the material has no graph)
 		MaterialGraph::GraphRuntime* GetGraphRuntime() const { return UsesNodeGraph() ? m_GraphRuntime.get() : nullptr; }
 

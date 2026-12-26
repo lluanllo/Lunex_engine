@@ -1,5 +1,6 @@
 ﻿#include "stpch.h"
 #include "Application.h"
+#include "Assets/Materials/MaterialAsset.h"
 #include "Network/NetSession.h"
 #include "Plugins/PluginManager.h"
 
@@ -163,6 +164,7 @@ namespace Lunex{
 			
 			// Update Asset System (hot-reload, async callbacks)
 			AssetManager::Update(timestep.GetSeconds());
+			MaterialAsset::UpdateShaderFiles();
 
 			AudioEngine::Update(timestep.GetSeconds());
 

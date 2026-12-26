@@ -47,6 +47,7 @@
 #include "Panels/AudioMixerPanel.h"
 #include "Panels/CompileProjectPanel.h"
 #include "Panels/AudioEditorPanel.h"
+#include "Panels/ShaderEditorPanel.h"
 #include "Panels/MusicEditorPanel.h"
 #include "Panels/AnimationEditorPanel.h"
 #include "Panels/UIEditorPanel.h"
@@ -172,6 +173,7 @@ namespace Lunex {
 		UIEditorPanel m_UIEditorPanel{ m_Selection, m_EntityOperations };
 		CompileProjectPanel m_CompileProject;
 		AudioEditorPanel m_AudioEditorPanel;
+		ShaderEditorPanel m_ShaderEditorPanel;
 		MusicEditorPanel m_MusicEditorPanel;
 		StatsPanel m_StatsPanel;
 		SceneCostPanel m_SceneCostPanel;

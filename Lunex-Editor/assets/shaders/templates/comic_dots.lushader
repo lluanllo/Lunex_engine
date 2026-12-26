@@ -1,0 +1,17 @@
+shader post;
+// Comic Dots: the shadows are printed with dots
+
+uniform vec3 Ink : color = vec3(0.1, 0.08, 0.2);
+uniform float Spacing : range(3, 24) = 7;  // pixels
+uniform float Angle : range(0, 90) = 30;   // degrees
+uniform float Amount : range(0, 1) = 0.7;
+uniform float Vivid : range(0, 2) = 1.25;  // how strong the colours are
+
+vec3 post(vec2 uv) {
+	vec3 color = SceneColor(uv);
+	vec3 hsv = ToHsv(color);
+	hsv.y = clamp(hsv.y * Vivid, 0.0, 1.0);
+	hsv.z = Steps(hsv.z, 4.0, 0.25) * 0.85 + hsv.z * 0.15;
+	float dark = clamp(1.0 - Luminance(color) * 1.8, 0.0, 1.0);
+	return mix(FromHsv(hsv), Ink, Dots(uv * Resolution, Angle, Spacing, dark) * Amount);
+}

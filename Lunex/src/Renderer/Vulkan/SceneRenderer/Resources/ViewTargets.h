@@ -30,6 +30,7 @@ namespace Lunex::VulkanScene {
 		DynamicBuffer Frame, Lights, Bones, Materials, GraphParams, Vertices2D, LocalShadows, LightClusters, Volumes;
 		DynamicBuffer Emitters;                     // of GPU particles
 		DynamicBuffer Gas;                          // GPUGasDomain, one every kGasDomainStride
+		DynamicBuffer Style;                        // values of the user's shaders: the lighting, then each effect
 		DynamicBuffer Water;                        // of each: WaterLook, then its WaterVertex
 		DynamicBuffer Instances, DrawList;          // GPUInstance per object; indices into it, in draw order
 		VkDescriptorPool Pool = VK_NULL_HANDLE;    // reset at the start of each use of the slot
@@ -62,7 +63,7 @@ namespace Lunex::VulkanScene {
 		MotionHistory Motion;                              // last frame's camera and transforms
 		Ref<VulkanTexture2D> TemporalHistory, TemporalNext; // temporal anti-aliasing (on demand)
 		bool TemporalValid = false;
-		Ref<VulkanTexture2D> ToneMapped;                   // 8-bit image FXAA reads (on demand)
+		Ref<VulkanTexture2D> ToneMapped, Styled;           // 8-bit image FXAA and the user's effects read, and its twin (on demand)
 		std::vector<Ref<VulkanTexture2D>> Bloom;
 		ViewEye Eye;                                       // eye adaptation
 		float EyeExposure = 1.0f;                          // what it multiplies the exposure by this frame
