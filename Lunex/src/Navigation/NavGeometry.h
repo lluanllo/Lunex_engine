@@ -31,6 +31,10 @@ namespace Lunex::Navigation {
 	uint64_t InputSignature(Scene& scene);
 	// Is the entity part of the ground the mesh is made from?
 	bool IsStaticGeometry(Entity entity);
+	// The same ground without any volume, inside a box: three corners for each triangle (WaterSystem). What is returned runs
+	// on any thread. And a number that changes when that ground does
+	std::function<std::vector<glm::vec3>()> GroundLater(Scene& scene, const glm::vec3& min, const glm::vec3& max);
+	uint64_t GroundSignature(Scene& scene, const glm::vec3& min, const glm::vec3& max);
 	// The box of an obstacle in the world
 	NavBox ObstacleBox(Scene& scene, Entity entity);
 

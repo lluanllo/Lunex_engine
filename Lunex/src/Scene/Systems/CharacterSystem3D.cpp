@@ -6,6 +6,7 @@
 #include "Scene/Components.h"
 #include "Scene/Entity.h"
 #include "Scene/Systems/SoftBodySystem.h"
+#include "Scene/Systems/WaterSystem.h"
 
 #include <algorithm>
 #include <cmath>
@@ -249,9 +250,17 @@ namespace Lunex {
 		}
 
 		// ---- Velocity ----
-		const float grip = 1.0f - std::exp(-(c.IsGrounded ? c.GroundAcceleration : c.AirAcceleration) * dt);
-		c.Velocity.x += (c.MoveInput.x - c.Velocity.x) * grip;
-		c.Velocity.z += (c.MoveInput.z - c.Velocity.z) * grip;
+		// In water: how much of its height is held up when it neither sinks nor rises
+		constexpr float kHeadOut = 0.82f;
+		const bool wet = c.InWater > 0.0f;
+		const bool swims = wet && c.Floats && c.InWater > (c.Swimming ? kHeadOut - 0.12f : kHeadOut);
+		if (swims) { c.IsGrounded = false; c.GroundObject = nullptr; }
+		const float held = glm::smoothstep(0.2f, kHeadOut, c.InWater);
+		const float grip = 1.0f - std::exp(-(c.IsGrounded ? c.GroundAcceleration : std::max(c.AirAcceleration, 5.0f * c.InWater)) * dt);
+		// (feet on the bottom hold on against the current, until there is too much of it)
+		const glm::vec3 wanted = wet ? c.MoveInput * glm::mix(1.0f, std::max(c.SwimSpeed, 0.0f), held) + c.WaterVelocity * (c.IsGrounded ? held * held : std::min(c.InWater * 2.0f, 1.0f)) : c.MoveInput;
+		c.Velocity.x += (wanted.x - c.Velocity.x) * grip;
+		c.Velocity.z += (wanted.z - c.Velocity.z) * grip;
 		bool jumped = false;
 		if (c.JumpRequest > 0.0f && c.SinceGround < c.CoyoteTime) {
 			// (what it jumped from keeps carrying it)
@@ -263,8 +272,18 @@ namespace Lunex {
 			c.JumpRequest = 0.0f;
 			jumped = true;
 		}
+		else if (c.JumpRequest > 0.0f && swims) {
+			// Out of the water, enough to reach a low edge
+			c.Velocity.y = std::max(c.Velocity.y, c.JumpRequest * (c.InWater < 0.95f ? 0.85f : 0.45f));
+			c.JumpRequest = 0.0f;
+		}
 		else if (c.IsGrounded && c.Velocity.y < 0.0f) c.Velocity.y = 0.0f;
-		if (!c.IsGrounded) c.Velocity += Glm(world->getGravity()) * (c.GravityScale * dt);
+		if (!c.IsGrounded) {
+			const glm::vec3 fall = Glm(world->getGravity()) * c.GravityScale;
+			if (wet && c.SwimInput != 0.0f && c.Floats) c.Velocity.y += (c.SwimInput + c.WaterVelocity.y - c.Velocity.y) * grip;   // (it dives, or comes up)
+			else c.Velocity += fall * ((c.Floats ? 1.0f - c.InWater / kHeadOut : 1.0f - 0.7f * c.InWater) * dt);
+			if (wet) c.Velocity.y += (c.WaterVelocity.y - c.Velocity.y) * (1.0f - std::exp(-3.0f * c.InWater * dt));
+		}
 		c.Velocity.y = std::max(c.Velocity.y, -60.0f);
 
 		// ---- Collide and slide ----
@@ -348,7 +367,8 @@ namespace Lunex {
 
 		// ---- Ground ----
 		c.IsGrounded = false;
-		if (!(c.Velocity.y > 0.05f && !wasGrounded) && !jumped) {
+		c.Swimming = swims;
+		if (!(c.Velocity.y > 0.05f && !wasGrounded) && !jumped && !swims) {
 			const float reach = skin + (wasGrounded ? c.StepHeight : 0.02f);   // down stairs and slopes it stays on them
 			const Touch t = SweepCapsule(r, position, position - up * reach);
 			if (t.Hit) {
@@ -395,6 +415,7 @@ namespace Lunex {
 				body->setWorldTransform(PoseOf(m_Context->OwningScene->GetWorldPose({ k, m_Context->OwningScene })) * component->GetOffset());
 				World()->updateSingleAabb(body);
 			}
+		WaterSystem* const water = registry.view<WaterComponent>().size() > 0 ? m_Context->OwningScene->GetSystem<WaterSystem>() : nullptr;
 		for (auto e : registry.view<TransformComponent, CharacterController3DComponent>()) {
 			auto& c = registry.get<CharacterController3DComponent>(e);
 			if (!c.RuntimeController) Create(e);
@@ -424,6 +445,17 @@ namespace Lunex {
 				}
 			}
 			if (dt > 0.0f) {
+				// The water it is in
+				const float height = std::max(c.Height, 2.0f * c.Radius), was = c.InWater;
+				const glm::vec3 feet = at - glm::vec3(0.0f, height * 0.5f, 0.0f);
+				WaterSystem::Place place;
+				bool in = water && water->Find(feet, place) && place.Under > 0.0f;
+				// (its feet can be in the ground of the shore, or deeper than the water is)
+				if (water && !in) in = water->Find(at, place) && place.Under > -height * 0.5f && (place.Under += height * 0.5f) > 0.0f;
+				c.InWater = in ? std::clamp(place.Under / height, 0.0f, 1.0f) : 0.0f;
+				c.WaterVelocity = in ? place.Velocity : glm::vec3(0.0f);
+				if (!in) c.Swimming = false;
+				if (in && was <= 0.0f && c.Velocity.y < -1.5f) water->Splash(place.Surface, c.Radius * 2.0f, std::min(-c.Velocity.y * 0.03f, 0.3f), std::min(-c.Velocity.y * 0.15f, 1.0f));
 				// The same movement at any frame rate
 				float left = std::min(dt, 0.1f);
 				glm::vec3 p = at;
@@ -439,6 +471,7 @@ namespace Lunex {
 					c.GroundLocal = Glm(static_cast<const btCollisionObject*>(c.GroundObject)->getWorldTransform().inverse() * Bt(p));
 				}
 				c.JumpRequest = 0.0f;
+				c.SwimInput = 0.0f;
 				c.MoveInput = glm::vec3(0.0f);   // asked for again every frame
 			}
 			c.LastSynced = at;

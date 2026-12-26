@@ -3,6 +3,8 @@
 
 namespace Lunex::VulkanScene::Passes {
 
+	void Water(PassContext& pc, const SceneFrameData& data) { pc.Resources.Water.Draw(pc, data); }
+
 	void Gas(PassContext& pc, SceneFrameData& data) {
 		const VkCommandBuffer cmd = pc.Cmd;
 		ViewTargets& vt = pc.Targets;

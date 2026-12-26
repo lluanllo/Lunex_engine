@@ -15,7 +15,7 @@ Estados: **hecho**, **en curso**, **pendiente**.
 | K | Interfaz del editor, launcher y pantallas de carga | D1 | en curso (hechas las pantallas de carga del editor, las pasadas de GPU en Stats, la ventana de importar modelos y el launcher con Git, plantillas y plugins) |
 | L | Partículas nuevas, en la GPU | B1 | pendiente |
 | M | Destrucción y cuerpos blandos | B1 | hecho |
-| N | Fuego, humo y explosiones en un dominio; fluidos como mallas | I, L | fuego y explosiones hechos; faltan los fluidos |
+| N | Fuego, humo y explosiones en un dominio; fluidos como mallas | I, L | hecho en lo principal: fuego, explosiones, lagos, ríos y chorros |
 | O | Shaders propios, también para la iluminación | | pendiente |
 
 La fase K se reparte: en cada fase se rehacen los paneles que toca, y lo general (tema, launcher, carga) va en la suya.
@@ -98,7 +98,9 @@ Lo que hay: simulación en CPU, con cuerpos rígidos o en GPU (`Lunex/src/Scene/
 - **Fluidos como mallas, no como partículas**: ríos sobre curvas con corriente, superficies de altura con ondas que responden a los cuerpos, flotación, orillas y espuma; chorros y derrames como mallas a lo largo de curvas.
 - Fuentes, obstáculos y campos, también como nodos de geometría.
 
-**Hecho (2026-12-26):** el dominio con sus emisores y partículas, y la explosión en una habitación con columnas a 1080p (10,8 ms de GPU el frame entero, RTX 4070 de portátil). Falta: sombra del humo, empuje a los cuerpos, sonido, control desde scripts, trazador, y los fluidos.
+**Hecho (2026-12-26):** el dominio con sus emisores y partículas, y la explosión en una habitación con columnas a 1080p (10,8 ms de GPU el frame entero, RTX 4070 de portátil). Falta: sombra del humo, empuje a los cuerpos, sonido, control desde scripts y trazador.
+
+**Hecho (2026-12-26), agua:** lagos, ríos sobre curvas y chorros, con corriente, ondas, espuma, flotación, personajes que nadan y cauce excavado en el terreno; en Vulkan y OpenGL. El río de la escena WaterDemo arrastra cajas y troncos desde su nacimiento hasta el lago. Falta: derrames que sigan una curva, fuentes y obstáculos como nodos de geometría, cáusticas y la vista partida en la superficie.
 
 **Se acepta cuando:** una explosión en una habitación rodea las columnas a 60 FPS, y un río sobre una curva arrastra cajas y se deforma con ellas.
 

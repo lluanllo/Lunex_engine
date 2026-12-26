@@ -31,6 +31,8 @@ namespace Lunex {
 		void DrawCracks(Scene& scene, Entity active);
 		// The cells of a soft body, and the points that something holds
 		void DrawSoftBody(Scene& scene, Entity active);
+		// The edges of a lake or a river, and where its current goes
+		void DrawWater(Scene& scene, Entity active);
 
 	}
 

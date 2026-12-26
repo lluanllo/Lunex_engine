@@ -198,6 +198,9 @@ namespace Lunex {
 			SkyboxRenderer::RenderGlobalSkybox(camera);
 		}
 
+		// Lakes, rivers and jets
+		{ ProfileScope scope("Water", true); DeferredRenderer::RenderWater(*m_Context->OwningScene); }
+
 		// Glass / transmission / blended materials (they refract the lit scene + sky)
 		{ ProfileScope scope("Transparent / forward", true); DeferredRenderer::RenderForwardPass(); }
 		
@@ -272,6 +275,7 @@ namespace Lunex {
 			SkyboxRenderer::RenderGlobalSkybox(camera, cameraTransform);
 		}
 
+		DeferredRenderer::RenderWater(*m_Context->OwningScene);
 		// Glass / transmission / blended materials
 		DeferredRenderer::RenderForwardPass();
 		

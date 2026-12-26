@@ -9,6 +9,7 @@
 #include "Physics/Debug/ColliderWireframe.h"
 #include "Scene/Systems/NavigationSystem.h"
 #include "Scene/Systems/SoftBodySystem.h"
+#include "Scene/Systems/WaterSystem.h"
 
 #include <glm/gtc/matrix_transform.hpp>
 
@@ -144,6 +145,20 @@ namespace Lunex::DebugGizmos {
 		for (size_t i = 0; i + 1 < cracks->size(); i += 2) {
 			glm::vec3 to = glm::vec3(world * glm::vec4((*cracks)[i + 1], 1.0f));
 			Renderer2D::DrawLine(glm::vec3(world * glm::vec4((*cracks)[i], 1.0f)), to, { 1.0f, 0.75f, 0.35f, 0.85f });
+		}
+	}
+
+	void DrawWater(Scene& scene, Entity active) {
+		if (!active || !active.HasComponent<WaterComponent>() || scene.IsHidden(active)) return;
+		std::vector<glm::vec3> outline, current;
+		WaterSystem::LinesOf(active.GetComponent<WaterComponent>(), outline, current);
+		for (size_t i = 0; i + 1 < outline.size(); i += 2) {
+			glm::vec3 to = outline[i + 1];
+			Renderer2D::DrawLine(outline[i], to, { 0.3f, 0.75f, 1.0f, 0.9f });
+		}
+		for (size_t i = 0; i + 1 < current.size(); i += 2) {
+			glm::vec3 to = current[i + 1];
+			Renderer2D::DrawLine(current[i], to, { 0.75f, 0.95f, 1.0f, 0.55f });
 		}
 	}
 

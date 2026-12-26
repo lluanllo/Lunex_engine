@@ -20,6 +20,7 @@
 #include "Scene/Systems/PhysicsSystem3D.h"
 #include "Scene/Systems/DestructionSystem.h"
 #include "Scene/Systems/SoftBodySystem.h"
+#include "Scene/Systems/WaterSystem.h"
 #include "Scene/Systems/CharacterSystem3D.h"
 #include "Scene/Systems/ScriptSystem.h"
 #include "Scene/Systems/SceneRenderSystem.h"
@@ -161,6 +162,11 @@ namespace Lunex {
 		auto softBodies = std::make_unique<SoftBodySystem>();
 		softBodies->OnAttach(m_Context);
 		m_Systems.push_back(std::move(softBodies));
+
+		// Water (priority: 213) - its surface moves inside of the physics step, and pushes what is in it
+		auto water = std::make_unique<WaterSystem>();
+		water->OnAttach(m_Context);
+		m_Systems.push_back(std::move(water));
 
 		// Volumes (priority: 300) - the noise of smoke and clouds drifts while playing
 		auto volumes = std::make_unique<VolumeSystem>();
@@ -761,6 +767,10 @@ namespace Lunex {
 
 	template<>
 	void Scene::OnComponentAdded<SoftBodyComponent>(Entity entity, SoftBodyComponent& component) {
+	}
+
+	template<>
+	void Scene::OnComponentAdded<WaterComponent>(Entity entity, WaterComponent& component) {
 	}
 
 	template<>

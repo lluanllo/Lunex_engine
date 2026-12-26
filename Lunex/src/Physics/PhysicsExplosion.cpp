@@ -8,6 +8,7 @@
 #include "Scene/Systems/DestructionSystem.h"
 #include "Scene/Systems/RagdollSystem.h"
 #include "Scene/Systems/SoftBodySystem.h"
+#include "Scene/Systems/WaterSystem.h"
 
 #include <algorithm>
 
@@ -19,6 +20,7 @@ namespace Lunex::PhysicsExplosion {
 		// What breaks first: its pieces are pushed too, and it may have lost its body
 		if (auto* destruction = scene.GetSystem<DestructionSystem>()) count += destruction->Blast(center, radius, force, upwards);
 		if (auto* soft = scene.GetSystem<SoftBodySystem>()) count += soft->Blast(center, radius, force, upwards);
+		if (auto* water = scene.GetSystem<WaterSystem>()) water->Blast(center, radius, force);
 		// The impulse on something at `position`; false: too far
 		const auto impulseAt = [&](const glm::vec3& position, glm::vec3& impulse) {
 			glm::vec3 d = position - center;

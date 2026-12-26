@@ -14,6 +14,7 @@
 #include "Scene/Systems/AudioSystem.h"
 #include "Scene/Systems/DestructionSystem.h"
 #include "Scene/Systems/SoftBodySystem.h"
+#include "Scene/Systems/WaterSystem.h"
 #include "Scene/Systems/RagdollSystem.h"
 #include "Scene/Systems/UISystem.h"
 #include "Interface/UIText.h"
@@ -105,12 +106,17 @@ namespace Lunex::Blueprint::Detail {
 		action("BP.JumpCharacter", "Jump Character", "Physics", 180.0f, { Target(), PF("Speed", 0.0f) }, {}, [](Exec& x, const Node& n) {
 			if (auto* c = Get<CharacterController3DComponent>(x.E(n))) c->JumpRequest = x.F(n, "Speed") > 0.0f ? x.F(n, "Speed") : c->JumpForce;
 		}).Description = "From the ground (or just after leaving it). Speed 0: the one of the component";
-		pure("BP.GetCharacter", "Get Character", "Physics", 170.0f, { Target() }, { P("Grounded", PinType::Bool), P("Velocity", PinType::Vec3), P("Speed", PinType::Float), P("Ground Normal", PinType::Vec3) }, [](Exec& x, const Node& n) {
+		action("BP.SwimCharacter", "Swim Character", "Physics", 180.0f, { Target(), PF("Up", 1.0f) }, {}, [](Exec& x, const Node& n) {
+			if (auto* c = Get<CharacterController3DComponent>(x.E(n))) c->SwimInput = x.F(n, "Up");
+		}).Description = "In the water: up or down (negative) at so many m/s, every frame. When it is not asked for it floats up";
+		pure("BP.GetCharacter", "Get Character", "Physics", 170.0f, { Target() }, { P("Grounded", PinType::Bool), P("Velocity", PinType::Vec3), P("Speed", PinType::Float), P("Ground Normal", PinType::Vec3), P("In Water", PinType::Float), P("Swimming", PinType::Bool) }, [](Exec& x, const Node& n) {
 			auto* c = Get<CharacterController3DComponent>(x.E(n));
 			x.SetB(n, "Grounded", c && c->IsGrounded);
 			x.SetV(n, "Velocity", c ? c->Velocity : glm::vec3(0.0f));
 			x.SetF(n, "Speed", c ? glm::length(glm::vec2(c->Velocity.x, c->Velocity.z)) : 0.0f);
 			x.SetV(n, "Ground Normal", c ? c->GroundNormal : glm::vec3(0.0f, 1.0f, 0.0f));
+			x.SetF(n, "In Water", c ? c->InWater : 0.0f);
+			x.SetB(n, "Swimming", c && c->Swimming);
 		});
 		def("BP.OnUIClicked", "On UI Clicked", "Events", 180.0f, [](Node& n) { n.Inputs = { Str("Element", "Button") }; n.Outputs = { FlowOut() }; },
 			[](Exec& x, const Node& n, const std::string&) { const auto* e = UISystem::Find(*x.SceneRef, x.S(n, "Element")); if (e && e->Clicked) x.Then(n); });
@@ -378,6 +384,22 @@ namespace Lunex::Blueprint::Detail {
 			x.SetF(n, "Broken", status.Broken ? 1.0f : 0.0f);
 			x.SetF(n, "In Place", status.Pieces ? static_cast<float>(status.Holding) / static_cast<float>(status.Pieces) : 1.0f);
 		});
+		pure("BP.WaterAt", "Water At", "Physics", 190.0f, { P("Point", PinType::Vec3) }, { P("In Water", PinType::Bool), P("Under", PinType::Float), P("Surface", PinType::Vec3), P("Current", PinType::Vec3), P("Water", PinType::Entity) }, [](Exec& x, const Node& n) {
+			WaterSystem::Place place;
+			auto* water = x.SceneRef->GetSystem<WaterSystem>();
+			const bool found = water && water->Find(x.V3(n, "Point"), place);
+			x.SetB(n, "In Water", found && place.Under > 0.0f);
+			x.SetF(n, "Under", place.Under);
+			x.SetV(n, "Surface", place.Surface);
+			x.SetV(n, "Current", place.Velocity);
+			x.SetE(n, "Water", place.Of);
+		}).Description = "The water that a point is in or over. Under: metres up to its surface, negative over it";
+		action("BP.SplashWater", "Splash Water", "Physics", 190.0f, { P("Point", PinType::Vec3), PF("Radius", 0.5f), PF("Height", 0.15f), PF("Foam", 0.6f) }, {}, [](Exec& x, const Node& n) {
+			if (auto* water = x.SceneRef->GetSystem<WaterSystem>()) water->Splash(x.V3(n, "Point"), x.F(n, "Radius"), x.F(n, "Height"), x.F(n, "Foam"));
+		});
+		action("BP.SetWater", "Set Water", "Physics", 180.0f, { Target(), PF("Speed", 1.0f), PF("Waves", 0.03f) }, {}, [](Exec& x, const Node& n) {
+			if (auto* w = Get<WaterComponent>(x.E(n))) { w->Speed = x.F(n, "Speed"); w->Waves = x.F(n, "Waves"); }
+		}).Description = "Speed: m/s of a river or a jet. Waves: metres, those of the wind";
 		action("BP.PushSoftBody", "Push Soft Body", "Physics", 190.0f, { Target(), P("Point", PinType::Vec3), P("Impulse", PinType::Vec3), PF("Radius", 0.2f) }, {}, [](Exec& x, const Node& n) {
 			if (auto* s = Get<SoftBodyComponent>(x.E(n))) SoftBodySystem::Push(*s, x.V3(n, "Point"), x.V3(n, "Impulse"), x.F(n, "Radius"));
 		});

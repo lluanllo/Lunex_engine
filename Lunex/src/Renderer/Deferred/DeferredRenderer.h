@@ -92,6 +92,12 @@ namespace Lunex {
 		static void RenderForwardPass();
 
 		/**
+		 * @brief Lakes, rivers and jets of a scene over the opaque image and the sky, before the forward pass: they
+		 * write depth and their entity IDs
+		 */
+		static void RenderWater(Scene& scene);
+
+		/**
 		 * @brief Execute post-processing (bloom, vignette, chromatic aberration, tone mapping)
 		 * Must be called AFTER all overlays (skybox, grid, sprites, etc.) have been rendered
 		 * into the target framebuffer, so bloom can sample the complete scene.

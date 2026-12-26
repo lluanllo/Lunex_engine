@@ -55,7 +55,7 @@ Gather (`GatherLights`, `DrawGatherer::GatherMeshes` / `GatherMeshParticles`, `G
 | 3 | `GBuffer` | `DeferredPasses.cpp` |
 | 4 | `AmbientOcclusion` | `ScreenSpacePasses.cpp` |
 | 5 | `Lighting` (+ sky) | `DeferredPasses.cpp` |
-| 6 | `ScreenSpaceGI` (skipped when probes light the view), `ScreenSpaceReflections`, then `Volume` and `Gas` (below) | `ScreenSpacePasses.cpp`, `VolumePass.cpp`, `GasPass.cpp` |
+| 6 | `ScreenSpaceGI` (skipped when probes light the view), `ScreenSpaceReflections`, `Water`, then `Volume` and `Gas` (below) | `ScreenSpacePasses.cpp`, `GasPass.cpp` (`Water`, `Gas`), `VolumePass.cpp` |
 | 7 | `Transparent` (glass, blended, scene 2D), then `Particles` (GPU emitters, below) | `TransparentPass.cpp`, `ParticlePass.cpp` |
 | 8 | `TemporalAA`, `Upscale` (DLSS or the engine's own) | `TemporalAAPass.cpp`, `UpscalePass.cpp` |
 | 9 | `GodRays`, `DepthOfField`, `MotionBlur`, `Bloom` (+ flare), `EyeMeter::Count` (below) | `GodRaysPass.cpp`, `LensPasses.cpp`, `MotionBlurPass.cpp`, `Frame/EyeMeter.cpp` |
@@ -116,6 +116,12 @@ Cost, `particles` of the GPU timer, median of 120 frames in two runs, RTX 4070 L
 These sprites are 4 to 7 cm at 11 m. Large ones that cover the screen in many layers (thick smoke near the camera) cost by the pixels they cover and were not measured.
 
 **Meshes in pieces.** A broken object is one skinned mesh: `MeshComponent::Pieces` (`MeshPieces`) has the model, a matrix for each piece, the transform to use instead of the entity's and the bounds of all of them. Every renderer asks `DrawnMeshOf` (`Lunex/src/Scene/DrawnMesh.h`) for the model, transform and palette of an entity instead of reading `MeshModel` and the Animator. `MeshPieces::Version` lets the shadow caches keep pieces that lie still.
+
+**Water** (`WaterComponent`; `Renderer/Water/WaterSurface.h`, `SceneRenderer/Water/WaterRenderer`, `DeferredRenderer::RenderWater`). `WaterSystem` leaves the vertices of each water (position, foam, flow, depth) and its look in a `WaterSurface`; both APIs draw that same data without a vertex buffer, with the same code: `assets/shaders/shared/water.glsl` (wind waves in the vertex, then ripples and foam carried by the flow, refraction, absorption by depth and reflection). Each API only supplies four functions: `waterBehind`, `waterGround`, `waterProject`, `waterLit`.
+
+- It reads a copy of the colour and depth of the lit scene (`ViewTargets::SceneDepth`) and writes colour, depth and entity, so whatever comes after (volumes, gas, glass, particles, picking) meets its surface. Lakes go first, then rivers, whose ends fade over them, then jets.
+- With the eye under water a full screen pass (`INSIDE` in `water.frag`) tints what is seen.
+- Cost of the pass, RTX 4070 Laptop, 1920x1080, two runs of 200 frames: 0.8 ms with a river in view, 1.15 ms with a lake that fills it, 1.1 ms under water. The simulation is CPU work (KNOWN_LIMITATIONS).
 
 **Gas domains** (`GasDomainComponent`, `GasSourceComponent`; `SceneRenderer/Gas/GasSimulation`, `Gather/GasGatherer`, `raster/gas`): fire, smoke and explosions solved in a box of voxels and ray marched. Vulkan only.
 
@@ -211,6 +217,7 @@ The light of a lamp on its way to a surface or to a point of the air is not dimm
 | Wireframe, selection outline, grid | Done (editor) | Done | Done (post passes) |
 | Sprites, circles, world text, billboard particles | Done | Done | Done (raster overlay) |
 | Fire, smoke and explosions (gas domains) | no | Done | drawn over the traced image: not in its light |
+| Water (lakes, rivers, jets) | Done | Done | drawn over the traced image: not in its light |
 | GPU particles (sprites) | no (the CPU moves 4000 at most) | Done | Done (raster overlay) |
 | Mesh particles | Done | Done | Done |
 | Mesh levels of detail | shadows only (`ShadowLod`) | camera and shadows, automatic | full meshes |

@@ -289,6 +289,31 @@ namespace Lunex {
 				CurveTool::DrawNext();
 			} });
 			items.push_back({ "Path", "Patrol Route for Selection", "A route around what is selected, which walks it", Icon::Loop, kPath, [&c] { c.Created = PatrolRoute(c.World, c.Operations, c.Selection); c.Placed = true; }, nullptr, !c.Selection.IsEmpty() });
+			items.push_back({ "Water", "Lake", "Still water in a rectangle: the ground gives it its shore, and light things float", Icon::Physics, kPhysics, [&c] {
+				c.Created = With<WaterComponent>(c.World, c.Operations, "Lake");
+				ApplyWaterPreset(c.Created.GetComponent<WaterComponent>(), WaterPreset::Clear);
+			} });
+			items.push_back({ "Water", "River", "Click on the ground to draw where it goes: its current goes round what is in its way", Icon::Physics, kPhysics, [&c] {
+				c.Created = With<CurveComponent>(c.World, c.Operations, "River");
+				c.Created.GetComponent<CurveComponent>().Points.clear();
+				auto& water = c.Created.AddComponent<WaterComponent>();
+				water.Kind = WaterComponent::Shape::River;
+				water.Depth = 1.0f;
+				water.Waves = 0.01f;
+				ApplyWaterPreset(water, WaterPreset::River);
+				CurveTool::DrawNext();
+			} });
+			items.push_back({ "Water", "Water Jet", "A pipe or a fountain: it pushes what it hits and falls into the water below", Icon::Physics, kPhysics, [&c] {
+				c.Created = With<WaterComponent>(c.World, c.Operations, "Water Jet");
+				auto& water = c.Created.GetComponent<WaterComponent>();
+				water.Kind = WaterComponent::Shape::Jet;
+				water.Speed = 6.0f;
+				ApplyWaterPreset(water, WaterPreset::Clear);
+				auto& place = c.Created.GetComponent<TransformComponent>();
+				place.Translation = c.At + glm::vec3(0.0f, 1.0f, 0.0f);
+				place.Rotation.x = glm::radians(35.0f);
+				c.Placed = true;
+			} });
 			struct Breakable { const char* Name; const char* Help; DestructiblePreset Of; glm::vec3 Size; float Moves; };
 			static const Breakable breakables[] = {
 				{ "Breakable Wall", "Concrete that opens where it is hit and falls where nothing holds it", DestructiblePreset::Concrete, { 4.0f, 3.0f, 0.25f }, 0.0f },

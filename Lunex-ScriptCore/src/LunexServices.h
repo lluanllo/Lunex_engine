@@ -282,6 +282,21 @@ namespace Lunex {
 		int   (*Explode)(const float* center, float radius, float force, float upwards);
 	};
 
+	// "Lunex.Water": WaterComponent, and the water of the scene at a point
+	struct WaterService {
+		enum Value { Speed = 0, Waves, WaveLength, Wind, Depth, Clarity, Turbulence, Radius, Density, Drag };
+		struct Place { void* Entity; float Surface[3], Normal[3], Velocity[3]; float Under, Depth; };
+		uint32_t Size;
+		bool  (*Find)(const float* point, Place* place);
+		bool  (*Splash)(const float* point, float radius, float height, float foam);
+		bool  (*Has)(void* entity);
+		void  (*SetValue)(void* entity, int which, float value);
+		float (*GetValue)(void* entity, int which);
+		void  (*SetColor)(void* entity, const float* rgb);
+		float (*CharacterInWater)(void* entity, bool* swims);       // how much of its height; swims may be null
+		void  (*CharacterSwim)(void* entity, float up);             // m/s, for this frame
+	};
+
 	// "Lunex.SoftBodies": SoftBodyComponent
 	struct SoftBodyService {
 		enum Value { Stiffness = 0, Inflation, Damping, Friction, GravityScale, Mass, Volume };   // Mass and Volume are only read
@@ -1031,6 +1046,67 @@ namespace Lunex {
 
 	private:
 		const DestructionService* m_T;
+		void* m_E;
+	};
+
+	// if (water.IsUnder(position)) ..., water.Splash(point, 1.0f), WaterOf(river).SetSpeed(4.0f)
+	class WaterAPI {
+	public:
+		struct Place {
+			void* Entity = nullptr;
+			Vec3 Surface, Normal, Velocity;   // straight over or under the point; m/s of the water
+			float Under = 0.0f;               // metres from the point up to the surface: negative over it
+			float Depth = 0.0f;
+			explicit operator bool() const { return Entity != nullptr; }
+		};
+		WaterAPI(const WaterService* table = nullptr, void* entity = nullptr) : m_T(table), m_E(entity) {}
+
+		// ---- The water of the scene ----
+		// The one a point is in or over. False when there is none
+		Place At(const Vec3& point) const {
+			Place out;
+			WaterService::Place p{};
+			const float at[3] = { point.x, point.y, point.z };
+			if (!m_T || !m_T->Find(at, &p)) return out;
+			out.Entity = p.Entity;
+			out.Surface = { p.Surface[0], p.Surface[1], p.Surface[2] };
+			out.Normal = { p.Normal[0], p.Normal[1], p.Normal[2] };
+			out.Velocity = { p.Velocity[0], p.Velocity[1], p.Velocity[2] };
+			out.Under = p.Under;
+			out.Depth = p.Depth;
+			return out;
+		}
+		bool IsUnder(const Vec3& point) const { const Place p = At(point); return p && p.Under > 0.0f; }
+		// ---- A character in it (of this entity) ----
+		// 0 out of it, 1 all of it under
+		float InWater() const { return m_T && m_T->CharacterInWater ? m_T->CharacterInWater(m_E, nullptr) : 0.0f; }
+		bool IsSwimming() const { bool swims = false; if (m_T && m_T->CharacterInWater) m_T->CharacterInWater(m_E, &swims); return swims; }
+		// Up or down, m/s, every frame, along with character.Move. When it is not asked for it floats up
+		void Swim(float up) const { if (m_T && m_T->CharacterSwim) m_T->CharacterSwim(m_E, up); }
+		// Raises it round a point, metres (negative: sinks it), and leaves foam (0..1)
+		bool Splash(const Vec3& point, float radius = 0.5f, float height = 0.15f, float foam = 0.6f) {
+			const float at[3] = { point.x, point.y, point.z };
+			return m_T && m_T->Splash(at, radius, height, foam);
+		}
+
+		// ---- The Water component of an entity ----
+		bool Exists() const              { return m_T && m_T->Has(m_E); }
+		void SetSpeed(float speed)       { Set(WaterService::Speed, speed); }        // m/s: a river, or a jet as it comes out
+		float GetSpeed() const           { return Get(WaterService::Speed); }
+		void SetWaves(float metres)      { Set(WaterService::Waves, metres); }
+		float GetWaves() const           { return Get(WaterService::Waves); }
+		void SetWaveLength(float metres) { Set(WaterService::WaveLength, metres); }
+		void SetWind(float degrees)      { Set(WaterService::Wind, degrees); }
+		void SetClarity(float metres)    { Set(WaterService::Clarity, metres); }
+		void SetTurbulence(float amount) { Set(WaterService::Turbulence, amount); }
+		void SetRadius(float metres)     { Set(WaterService::Radius, metres); }      // of a jet
+		void SetDensity(float density)   { Set(WaterService::Density, density); }
+		void SetColor(const Vec3& color) { const float c[3] = { color.x, color.y, color.z }; if (m_T) m_T->SetColor(m_E, c); }
+
+	private:
+		void Set(int which, float value) { if (m_T) m_T->SetValue(m_E, which, value); }
+		float Get(int which) const       { return m_T ? m_T->GetValue(m_E, which) : 0.0f; }
+		const WaterService* m_T;
 		void* m_E;
 	};
 

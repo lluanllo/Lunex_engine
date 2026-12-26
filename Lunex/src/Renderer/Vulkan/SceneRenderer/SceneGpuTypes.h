@@ -104,6 +104,7 @@ namespace Lunex::VulkanScene {
 	};
 	static_assert(sizeof(GPUEmitter) == 544, "std430 layout of raster/particles/common.glsl");
 	constexpr size_t kMaxEmitters = 64;   // of GPU particles, in a view
+	constexpr uint32_t kMaxWaters = 16;   // lakes, rivers and jets, in a view
 
 	struct GPUMaterial {
 		glm::vec4 Albedo;

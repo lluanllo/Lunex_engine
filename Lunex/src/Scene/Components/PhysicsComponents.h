@@ -202,6 +202,13 @@ namespace Lunex {
 		float PushMass = 70.0f;         // weight with which it pushes bodies and stands on them (kg)
 		float CoyoteTime = 0.12f;       // seconds after leaving the ground when it may still jump
 		int Layer = 0;                  // PhysicsLayers
+		bool Floats = true;             // water holds it up with its head out; else it walks on the bottom
+		float SwimSpeed = 0.6f;         // of the speed asked for, when the water carries it
+
+		// In the water (runtime). InWater: how much of its height is; SwimInput: m/s up or down asked for this frame
+		float InWater = 0.0f, SwimInput = 0.0f;
+		bool Swimming = false;          // it does not touch the bottom
+		glm::vec3 WaterVelocity{ 0.0f };
 
 		// Runtime (CharacterSystem3D). MoveInput: horizontal velocity wanted this frame (m/s), JumpRequest: speed of a jump
 		glm::vec3 MoveInput{ 0.0f };
@@ -226,6 +233,7 @@ namespace Lunex {
 			Radius = o.Radius; Height = o.Height; StepHeight = o.StepHeight; MaxSlopeAngle = o.MaxSlopeAngle; MoveSpeed = o.MoveSpeed; JumpForce = o.JumpForce;
 			GravityScale = o.GravityScale; SkinWidth = o.SkinWidth; GroundAcceleration = o.GroundAcceleration; AirAcceleration = o.AirAcceleration;
 			PushMass = o.PushMass; CoyoteTime = o.CoyoteTime; Layer = o.Layer;
+			Floats = o.Floats; SwimSpeed = o.SwimSpeed;
 			IsGrounded = false;
 			return *this;
 		}

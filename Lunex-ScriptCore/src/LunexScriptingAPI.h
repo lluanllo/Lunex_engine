@@ -1085,6 +1085,7 @@ namespace Lunex {
             ragdoll = RagdollOf(m_Self);
             destructible = DestructibleOf(m_Self);
             softBody = SoftBodyOf(m_Self);
+            water = WaterOf(m_Self);
             rig = RigOf(m_Self);
             shapes = ShapeKeysOf(m_Self);
             animator = AnimatorOf(m_Self);
@@ -1158,6 +1159,7 @@ namespace Lunex {
         RagdollAPI ragdoll;
         DestructibleAPI destructible;   // breaking it, and explosions
         SoftBodyAPI softBody;    // pushing it, blowing it up, attaching it
+        WaterAPI water;          // the water at a point, splashes, and the Water component of this entity
         RigAPI rig;              // drivers, constraints and custom properties of its skeleton
         ShapeKeysAPI shapes;     // shape keys of its model
         AnimatorAPI animator;    // parameters and states of its animation graph
@@ -1225,6 +1227,7 @@ namespace Lunex {
         SpriteAPI SpriteOf(void* entity) { return SpriteAPI(Service<SpriteService>("Lunex.Sprites"), entity); }
         DestructibleAPI DestructibleOf(void* entity) { return DestructibleAPI(Service<DestructionService>("Lunex.Destruction"), entity); }
         SoftBodyAPI SoftBodyOf(void* entity) { return SoftBodyAPI(Service<SoftBodyService>("Lunex.SoftBodies"), entity); }
+        WaterAPI WaterOf(void* entity) { return WaterAPI(Service<WaterService>("Lunex.Water"), entity); }
         RagdollAPI RagdollOf(void* entity) { return RagdollAPI(Service<RagdollService>("Lunex.Ragdolls"), entity); }
         RigAPI RigOf(void* entity) { return RigAPI(Service<RigService>("Lunex.Rigs"), entity); }
         ShapeKeysAPI ShapeKeysOf(void* entity) { return ShapeKeysAPI(Service<ShapeKeyService>("Lunex.ShapeKeys"), entity); }
