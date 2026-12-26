@@ -152,7 +152,7 @@ Headers are in `Lunex/src/Scene/Components/`; `Lunex/src/Scene/Components.h` inc
 | `ParticleComponents.h`, `InterfaceComponents.h` | `ParticleSystemComponent`, `UICanvasComponent`, `UIElementComponent` |
 | `DestructionComponents.h` | `DestructibleComponent` (breaks where it is hit). A copy starts whole |
 | `SoftBodyComponents.h` | `SoftBodyComponent` (material, air, what holds it, detail). Not together with a `Rigidbody3DComponent`. A copy starts at rest |
-| `WaterComponents.h` | `WaterComponent` (Lake: a rectangle; River: along a `CurveComponent`; Jet). A copy starts still. `CharacterController3DComponent` has `Floats` and `SwimSpeed` |
+| `WaterComponents.h` | `WaterComponent` (Lake: a rectangle, with `OnlyBasins` only where the ground closes round it, as in a fountain; River: along a `CurveComponent`; Jet). A copy starts still. `CharacterController3DComponent` has `Floats` and `SwimSpeed` |
 | `ForceFieldComponent.h` | `ForceFieldComponent` (wind, push, attract, vortex, turbulence, thick air; everywhere, box, sphere or cone: the scale of the entity is its size). The math is `Physics/Fields/ForceField.h` and, the same, `assets/shaders/vulkan/shared/force_field.glsl` |
 | `LooseGroundComponent.h` | `LooseGroundComponent` (Layer or Heap; seven presets with `ApplyLooseGroundPreset`). Its mesh and its material are made by the system: they are not saved. The simulation is `Physics/Loose/LooseField.h` (heights, no engine in it), its mesh `Physics/Loose/LooseMesh.h` |
 | `StyleComponents.h` | `RenderStyleComponent` (a lighting shader and effects over the image, with their values). The first one that is on and not hidden counts for the scene |

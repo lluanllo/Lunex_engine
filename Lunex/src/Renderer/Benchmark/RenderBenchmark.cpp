@@ -74,6 +74,7 @@ namespace Lunex {
 				if (n["Frames"]) t.Frames = n["Frames"].as<int>();
 				if (n["Warmup"]) t.Warmup = n["Warmup"].as<int>();
 				if (n["Capture"]) t.Capture = n["Capture"].as<std::vector<int>>();
+				if (n["CaptureView"]) t.CaptureView = n["CaptureView"].as<bool>();
 				if (n["Reference"]) t.Reference = n["Reference"].as<std::vector<int>>();
 				if (n["ReferenceSamples"]) t.ReferenceSamples = n["ReferenceSamples"].as<int>();
 				m_Tests.push_back(std::move(t));
@@ -167,7 +168,7 @@ namespace Lunex {
 		if (m_Linger == 0 && std::find(t.Capture.begin(), t.Capture.end(), measured) != t.Capture.end()) {
 			const std::string path = (m_Output / (t.Name + "_" + std::to_string(measured) + ".hdr16")).string();
 			if (t.Raster && !IsVulkan()) m_PendingCapture = path;
-			else if (t.Raster) VulkanSceneRenderer::Get().CaptureView(path);
+			else if (t.Raster || t.CaptureView) VulkanSceneRenderer::Get().CaptureView(path);
 			else VulkanSceneRenderer::Get().CapturePathTracer(path);
 		}
 		return m_Dt;

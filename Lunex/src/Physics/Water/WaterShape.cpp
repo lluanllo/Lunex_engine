@@ -228,4 +228,22 @@ namespace Lunex {
 		return out;
 	}
 
+	std::vector<float> WaterShape::OnlyBasins(std::vector<float> depths, float dry) const {
+		std::vector<int> open;
+		const auto drain = [&](int x, int y) {
+			if (x < 0 || y < 0 || x >= m_Across || y >= m_Along) return;
+			const int i = y * m_Across + x;
+			if (depths[i] > dry) open.push_back(i);
+			depths[i] = 0.0f;
+		};
+		for (int x = 0; x < m_Across; x++) { drain(x, 0); drain(x, m_Along - 1); }
+		for (int y = 0; y < m_Along; y++) { drain(0, y); drain(m_Across - 1, y); }
+		while (!open.empty()) {
+			const int i = open.back(), x = i % m_Across, y = i / m_Across;
+			open.pop_back();
+			drain(x - 1, y); drain(x + 1, y); drain(x, y - 1); drain(x, y + 1);
+		}
+		return depths;
+	}
+
 }

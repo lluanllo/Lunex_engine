@@ -54,6 +54,9 @@ namespace Lunex {
 		// How deep the water is over each cell, at most `depth`; 0 where the ground (or a rock) comes out of it
 		std::vector<float> Depths(const std::vector<glm::vec3>& corners, float depth) const;   // three corners for each triangle
 
+		// Those depths without the water that reaches an edge: what is left is held by the ground
+		std::vector<float> OnlyBasins(std::vector<float> depths, float dry) const;
+
 	private:
 		void MakeBins();
 
