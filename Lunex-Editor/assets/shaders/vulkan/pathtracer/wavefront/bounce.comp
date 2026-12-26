@@ -45,7 +45,7 @@ void body() {
 	float t = 1e7;
 	vec3 k = vec3(0.0);
 	bool done = false;
-	bool sky = plain && rayQueryGetIntersectionTypeEXT(q, true) == gl_RayQueryCommittedIntersectionNoneEXT, air = plain && airOn();
+	bool sky = plain && rayQueryGetIntersectionTypeEXT(q, true) == gl_RayQueryCommittedIntersectionNoneEXT, air = plain && mediaOn();
 	if (air) {
 		// The air up to there: the paths that turn in it are for the loop
 		ivec2 own;

@@ -15,6 +15,8 @@
 #include "Scene/Entity.h"
 #include "Scene/Scene.h"
 
+#include <thread>
+#include <chrono>
 #include <glm/gtc/matrix_transform.hpp>
 #include <yaml-cpp/yaml.h>
 
@@ -38,6 +40,7 @@ namespace Lunex {
 			if (root["Width"]) m_Width = root["Width"].as<uint32_t>();
 			if (root["Height"]) m_Height = root["Height"].as<uint32_t>();
 			if (root["Dt"]) m_Dt = root["Dt"].as<float>();
+			if (root["Rest"]) m_Rest = root["Rest"].as<int>();
 			for (const YAML::Node& n : root["Tests"]) {
 				Test t;
 				t.Name = n["Name"].as<std::string>();
@@ -145,6 +148,7 @@ namespace Lunex {
 
 	float RenderBenchmark::BeginFrame(float ts) {
 		if (!m_Active) return ts;
+		if (m_Rest > 0) std::this_thread::sleep_for(std::chrono::milliseconds(m_Rest));
 		if (m_Delay > 0) {
 			if (--m_Delay == 0) StartTest();
 			return 0.0f;

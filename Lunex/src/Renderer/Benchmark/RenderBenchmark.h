@@ -9,7 +9,7 @@
  *
  * Script (YAML):
  *   Output: folder
- *   Width, Height, Dt
+ *   Width, Height, Dt, Rest (ms asleep per frame, for a GPU that heats up; not in the measured times)
  *   Tests:
  *     - Name: room_static
  *       Scene: path to .lunex
@@ -96,6 +96,7 @@ namespace Lunex {
 		std::filesystem::path m_Output;
 		uint32_t m_Width = 1920, m_Height = 1080;
 		float m_Dt = 1.0f / 60.0f;
+		int m_Rest = 0;                       // ms asleep before each frame: long runs without heating the card up
 		std::vector<Test> m_Tests;
 		size_t m_Current = 0;
 		int m_Frame = 0;              // simulated frames of the test

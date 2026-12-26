@@ -196,12 +196,11 @@ The raster's clusters (`LightClusters`) cover the view alone, so they cannot ser
 | Frame | Paths |
 |---|---|
 | No volumes (real time or accumulating) | split |
-| Real time (not accumulating) with a World Volume | split, then `rt/air.rgen` for the air in front of what is seen |
-| World Volume, image that accumulates (`Progressive`, nothing moves, Lunex filter), or a camera lens with `Denoise` off | general |
-| Any local volume in the scene | general |
+| Real time (not accumulating) with a World Volume, local volumes or both | split, then `rt/air.rgen` for the air and the smoke in front of what is seen |
+| Any volume, image that accumulates (`Progressive`, nothing moves, Lunex filter), or a camera lens with `Denoise` off | general |
 | Debug views, no indirect ray tracing | general |
 
-A real-time frame that ends in the general path because of a volume says so once in the log (`Path tracer: ... every path goes through the general ray generation shader`).
+A real-time frame that ends in the general path (a lens without the denoiser in a scene with volumes) says so once in the log (`Path tracer: ... every path goes through the general ray generation shader`).
 
 The air of the World Volume in the split passes, by segment of the path:
 
@@ -209,6 +208,8 @@ The air of the World Volume in the split passes, by segment of the path:
 - **From clean glass or a mirror to what is seen in it**: `rt/chain.rgen`, that leaves the light in its way record (`packLight`) for `wavefront/shade.comp`. The distance to the glass travels to `air.rgen` as a negative alpha of the diffuse albedo image (the depth of `finishPixel` skips glass, it is not that distance).
 - **Bounces**: the pass that finds where a ray ends (`bounce.comp`, `shade.comp` with `SplitInline`, `hit.rgen`) decides whether the air takes the path before (`airCrossed`). If not, it only dims it; if it does, the path goes to the loop (`rt/split_path.rgen`), that takes the same decision with the same random numbers and scatters it. A record says that its air is counted with `Hit < HIT_UNKNOWN`. So the denser the air, the more paths in the loop (`next` in the benchmark) and the higher the cost.
 - **Radiance cache** (`rt/cache.rgen`): its bounces cross the air too, with one scattering at most.
+
+**Local volumes in the split passes.** `volumeSegment` (`lib/medium.glsl`) crosses them in 24 steps, with the light of two points of the smoke, in `air.rgen` for what the camera sees. A bounce that collides with one, or meets one that glows, goes to the loop as with the air. Shadow rays cross them in 8 steps each (`volumeMarch`, `lib/volumes.glsl`). The light that turns several times inside the smoke is an approximation, fitted to converged images: the general path follows it for real, so an image that accumulates changes a little when it stops. Measured with smoke at 0.8 to 2.5 of density against 600 samples per pixel: pale smoke 0.79 to 0.92 of its brightness, dark smoke 0.81 to 0.88, the ground around 1.00; thick smoke that glows gives 0.66 of its own light, and lights thin smoke beside it about half.
 
 The light of a lamp on its way to a surface or to a point of the air is not dimmed by the air in any of the paths. Emissive air sends every bounce to the loop.
 

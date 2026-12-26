@@ -121,15 +121,16 @@ void body() {
 			// (split, real time: the cache may end a path that crosses air, that is counted up to it. What is before the first
 			// surface belongs to air.rgen, and the passes before this one may have crossed the first segment already)
 #if defined(SPLIT_NEXT)
-			bool air = airOn() && !(seg == 1 && crossed);
+			bool media = !(seg == 1 && crossed), air = airOn() && media;
 			const bool airEnds = false;
 #elif defined(SPLIT)
-			bool air = airOn() && !(primary && throughDist <= 0.0);
+			bool media = !(primary && throughDist <= 0.0), air = airOn() && media;
 			const bool airEnds = false;
 #else
-			bool air = airOn(), airEnds = air;
+			const bool media = true;
+			bool air = airOn(), airEnds = air || volumesOn();
 #endif
-			bool mayEnd = (F.Quality.z & FLAG_CACHE) != 0 && depth >= 1u && (flags & (SCATTERED | IN_VOLUME | SUPPRESS)) == SCATTERED && !airEnds && !volumesOn();
+			bool mayEnd = (F.Quality.z & FLAG_CACHE) != 0 && depth >= 1u && (flags & (SCATTERED | IN_VOLUME | SUPPRESS)) == SCATTERED && !airEnds;
 			{
 				vec2 c = unpackHalf2x16(cones);
 				trace(o, d, bits, c.x, c.y * 0.001, seg == 0, mayEnd);
@@ -149,7 +150,7 @@ void body() {
 			// ---- Medium between surfaces: inside a volumetric object, else the local volumes and the air of the world ----
 			bool counted = primary && (flags & EXTRA) != 0u;   // already in the other path
 			bool inObject = (flags & IN_VOLUME) != 0u;
-			bool local = volumesOn() && !inObject;
+			bool local = volumesOn() && media && !inObject;
 			if (inObject || air || local) {
 				float dist = 1e30;       // where the path scatters (>= tHit: it goes on to the surface or the sky)
 				float g = 0.0;
@@ -346,7 +347,7 @@ void body() {
 					kd = luma(T * f) / luma(max(dAlb * tint, vec3(0.02)));
 				}
 #ifdef SPLIT
-				if (throughDist > 0.0 && airOn()) kd = -throughDist;   // (for air.rgen, that puts the 0 back: where its part ends)
+				if (throughDist > 0.0 && mediaOn()) kd = -throughDist;   // (for air.rgen, that puts the 0 back: where its part ends)
 #endif
 				imageStore(uImg[IMG_DALB], px, vec4(max(dAlb * tint, vec3(0.02)), kd));
 				bool behind = throughDist > 0.0;
