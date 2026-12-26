@@ -1,5 +1,6 @@
 #include "stpch.h"
 #include "Panels/Properties/Inspectors.h"
+#include "UI/Controls/ContextMenu.h"
 
 #include "UI/Controls/ValueSlider.h"
 #include "UI/LunexUI.h"
@@ -111,9 +112,9 @@ namespace Lunex::Inspectors {
 					else component.Values[socket.Name] = v;
 				}
 				EndPropertyRow();
-				if (changedHere && ImGui::BeginPopupContextItem(("##reset" + socket.Name).c_str())) {
-					if (ImGui::MenuItem("Reset to the graph's default")) { component.Values.erase(socket.Name); component.Texts.erase(socket.Name); }
-					ImGui::EndPopup();
+				if (changedHere && UI::ContextMenu::BeginForLastItem(("##reset" + socket.Name).c_str())) {
+					if (UI::ContextMenu::Item("Reset to the graph's default", UI::Icon::Undo)) { component.Values.erase(socket.Name); component.Texts.erase(socket.Name); }
+					UI::ContextMenu::End();
 				}
 			}
 		}

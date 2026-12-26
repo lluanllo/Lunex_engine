@@ -50,7 +50,7 @@ Gather (`GatherLights`, `DrawGatherer::GatherMeshes` / `GatherMeshParticles`, `G
 
 | # | Call | File |
 |---|---|---|
-| 1 | `SunShadow`, `LocalShadows` | `ShadowPasses.cpp` |
+| 1 | `CloudShadows`, `SmokeShadows` (gas and particles, below), `GpuParticles::PlaceMeshes`, `SunShadow`, `LocalShadows` | `ParticlePass.cpp` (`SmokeShadows`), `ShadowPasses.cpp` |
 | 2 | `TracedLight::Update` (probes, caustics) | `Lighting/TracedLight.cpp` |
 | 3 | `GBuffer` | `DeferredPasses.cpp` |
 | 4 | `AmbientOcclusion` | `ScreenSpacePasses.cpp` |
@@ -89,17 +89,23 @@ Textures are read with a bias of `log2(drawn width / view width)` (`F.Jitter.z`)
 
 Rays come from the axes of the camera (`CloudRay`), not from two points of `InvViewProj`: that subtraction loses the direction when the camera is kilometers from the origin. The steps follow `VolumeSteps` of the quality level. Cost at 1080p in High on an RTX 4070 Laptop: 0.7-0.9 ms the clouds, 0.07 ms their shadow.
 
-**GPU particles** (`ParticleSystemComponent` with Simulation = GPU, `UsesGpu`; `SceneRenderer/Particles/GpuParticles`, `raster/particles`). Sprites only:
+**GPU particles** (`ParticleSystemComponent` with Simulation = GPU, `UsesGpu`; `SceneRenderer/Particles/GpuParticles`, `raster/particles`). Sprites and models:
 
 1. `ParticleSystem::OnUpdate` only counts time and births (`Gpu.Seconds`, `Gpu.Born`); `GatherParticles` hands them to the first view that draws the emitter in a frame. An emitter nobody draws stands still.
 2. Births go around a ring (`Renderer/Particles/ParticleRing.h`, no graphics API, tested), so the CPU knows the slots without reading anything back and only the ones that can hold a living particle are visited.
-3. `simulate.comp` (once per frame): births, forces, swirls and collisions with the depth of that view. What is out of the image or behind the first surface does not collide.
+3. `simulate.comp` (once per frame): births, forces, swirls and collisions. When the light probes or the path tracer built the structures of the scene this frame (`VulkanPathTracer::GetTracedScene`, `shared/traced_scene.glsl`), its `TRACED` variant follows a ray along the way each particle makes, so it meets every surface. Without them it collides with the depth of that view: what is out of the image or behind the first surface does not stop anything.
 4. `arrange.comp` (each view): keeps the particles on screen, lights them (`LightAt`, one value per particle) and counts them into 16384 depth bins of equal proportion. `prefix.comp` and `scatter.comp` turn the bins into the draw order. Additive emitters skip the sort.
 5. One indirect draw per emitter, the farthest emitter first (emitters are not sorted into each other), at most `kMaxEmitters` per view. The depth is tested and read at the same time for the soft edges.
 
 **Emitters made with nodes** (`Program` of the component, `Renderer/Particles/ParticleProgram.h`): births from a list of places, attractors and vortices, color and size along the life as 64 samples (binding 9, uploaded when the graph runs again), and trails (binding 10): each particle keeps a ring of its last positions, `trail.vert` makes a strip facing the camera out of them, drawn with a second indirect call. `ParticleSystem::ForEachEmitter` goes over both kinds; use it instead of a view of `ParticleSystemComponent`.
 
-They are drawn after the glass and the fog, write no motion vectors and cast no shadow. Preview views do not draw them.
+The sprites are drawn after the glass and the fog and write no motion vectors. Preview views do not draw them.
+
+**Models** (Mode = Mesh): `DrawGatherer::GatherMeshParticles` adds one `DrawItem` per mesh with a `MeshCrowd`, a range of instances after those of the objects (65536 at most in a view). `PlaceMeshes` (`mesh.comp`) writes their matrices, and those of the last frame for the motion vectors, before the first shadow; from there on they are instances like any other: materials, shadows, picking. They show the particles as the last frame left them. A dead one is a matrix of zeros. Code that draws a `DrawItem` by its own `Model` has to skip those with `Crowd >= 0`.
+
+**Smoke shadow** (`Volumes/SmokeShadowMap`; `CastShadow` of a gas domain or of a sprite emitter that is not additive): a map of 512x512 seen from the sun over the box of all the smoke, 60 m to each side at most. Each layer adds its optical depth, and that times its distance and the square of it; `SmokeShadow` (`raster/lib/shading.glsl`) makes the shadow at any depth out of the three. It is drawn before the lighting with the gas and the particles of the last frame.
+
+**Lights of particles** (`LightIntensity`, `LightCount`): `TakeSample` copies some particles to the CPU; a frame or two later `GatherParticleLights` moves them on and adds them as lamps without shadow, 256 at most in a view.
 
 Lit sprites are shaded as balls: `arrange.comp` keeps with the light of each particle the direction most of it comes from (`gAirFrom`, `raster/lib/air_light.glsl`), and `sprite.frag` brightens that side and the relief of the noise.
 
@@ -197,7 +203,7 @@ The air of the World Volume in the split passes, by segment of the path:
 
 The light of a lamp on its way to a surface or to a point of the air is not dimmed by the air in any of the paths. Emissive air sends every bounce to the loop.
 
-`VulkanPathTracer::TraceRasterLight` is a shorter run of the same stages that lights the **raster** view (main view only): light probes and caustic photons. Its condition (`WantsTracedLight`: view 0, `ProbeGI`, ray tracing) also holds in a running game.
+`VulkanPathTracer::TraceRasterLight` is a shorter run of the same stages that lights the **raster** view (main view only): light probes and caustic photons. Its condition (`WantsTracedLight`: view 0, `ProbeGI`, ray tracing) also holds in a running game. The probes forget their light when the view shows another world (`Scene::GetWorld`, the same for the copy that Play makes).
 
 ## Features by backend
 

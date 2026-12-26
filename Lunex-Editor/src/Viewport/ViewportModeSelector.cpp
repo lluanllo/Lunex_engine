@@ -1,6 +1,7 @@
 #include "stpch.h"
 #include "ViewportModeSelector.h"
 #include "UI/Controls/ValueSlider.h"
+#include "UI/Controls/ContextMenu.h"
 
 #include "Editor/Pose/PoseSession.h"
 #include "Editor/Sculpt/SculptSession.h"
@@ -141,7 +142,8 @@ namespace Lunex {
 			const ModeInfo& info = kModes[static_cast<int>(mode)];
 			ImGui::PushID(static_cast<int>(mode));
 			const float height = allowed ? 30.0f : 44.0f;
-			const float width = 300.0f;
+			static float width = 0.0f;   // the longest reason fits
+			if (width == 0.0f) for (const ModeInfo& m : kModes) width = std::max({ width, 300.0f, ImGui::CalcTextSize(m.Unavailable).x + 48.0f });
 			const ImVec2 pos = ImGui::GetCursorScreenPos();
 			const bool clicked = ImGui::InvisibleButton((std::string(info.Name) + "##Entry").c_str(), ImVec2(width, height)) && allowed;
 			const bool hovered = ImGui::IsItemHovered();
@@ -225,13 +227,11 @@ namespace Lunex {
 		ImGui::EndDisabled();
 
 		bool popup = false;
-		ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(6.0f, 6.0f));
-		ImGui::PushStyleVar(ImGuiStyleVar_PopupRounding, 8.0f);
-		ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(4.0f, 2.0f));
-		if (ImGui::BeginPopup("Mode")) {
+		if (UI::ContextMenu::Begin("Mode")) {
 			popup = true;
-			ImGui::TextDisabled("  Interaction Mode");
+			UI::ContextMenu::Section("Interaction Mode");
 			ImGui::Separator();
+			ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(4.0f, 2.0f));   // (its rows are tall already)
 			for (int i = 0; i < static_cast<int>(InteractionMode::Count); i++) {
 				const InteractionMode entry = static_cast<InteractionMode>(i);
 				if (ModeEntry(entry, entry == mode, SculptSession::CanEnter(entry, active))) {
@@ -239,9 +239,9 @@ namespace Lunex {
 					ImGui::CloseCurrentPopup();
 				}
 			}
-			ImGui::EndPopup();
+			ImGui::PopStyleVar();
+			UI::ContextMenu::End();
 		}
-		ImGui::PopStyleVar(3);
 		ImGui::PopID();
 
 		draw->ChannelsSetCurrent(0);

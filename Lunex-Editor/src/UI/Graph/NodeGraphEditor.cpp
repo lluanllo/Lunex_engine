@@ -1,5 +1,6 @@
 #include "stpch.h"
 #include "NodeGraphEditor.h"
+#include "UI/Controls/ContextMenu.h"
 
 #include "Canvas/Tools/BoxSelectTool.h"
 #include "Canvas/Tools/DropOnLinkTool.h"
@@ -319,25 +320,26 @@ namespace Lunex::UI {
 
 		if (m_AddMenu.Draw(graph, Config, m_State.Mouse)) changed = true;
 
-		if (ImGui::BeginPopup("##NodeContext")) {
+		if (ContextMenu::Begin("##NodeContext")) {
 			if (ImGui::IsKeyPressed(ImGuiKey_Escape)) ImGui::CloseCurrentPopup();
 			const ID nodeID = m_ContextNode;
-			if (ImGui::MenuItem("Duplicate", "Shift+D")) {
+			if (ContextMenu::Item("Duplicate", Icon::Duplicate, "Shift+D")) {
 				if (Node* copy = graph.DuplicateNode(nodeID, glm::vec2(30.0f, 30.0f))) {
 					ed::SetNodePosition(ed::NodeId(copy->NodeID), ImVec2(copy->Position.x, copy->Position.y));
 					changed = true;
 				}
 			}
-			if (ImGui::MenuItem("Copy", "Ctrl+C")) ImGui::SetClipboardText(graph.ExportNodes({ nodeID }).c_str());
-			if (ImGui::MenuItem("Delete", "X")) ed::DeleteNode(ed::NodeId(nodeID));
+			if (ContextMenu::Item("Copy", Icon::File, "Ctrl+C")) ImGui::SetClipboardText(graph.ExportNodes({ nodeID }).c_str());
 			if (Config.DrawNodeMenuExtra && Config.DrawNodeMenuExtra(graph, nodeID)) changed = true;
-			ImGui::EndPopup();
+			ImGui::Separator();
+			if (ContextMenu::DangerItem("Delete", Icon::Trash, "X")) ed::DeleteNode(ed::NodeId(nodeID));
+			ContextMenu::End();
 		}
-		if (ImGui::BeginPopup("##LinkContext")) {
+		if (ContextMenu::Begin("##LinkContext")) {
 			if (ImGui::IsKeyPressed(ImGuiKey_Escape)) ImGui::CloseCurrentPopup();
 			const ID linkID = m_ContextLink;
-			if (ImGui::MenuItem("Delete Link")) { if (graph.RemoveLink(linkID)) changed = true; }
-			ImGui::EndPopup();
+			if (ContextMenu::DangerItem("Delete Link", Icon::Trash)) { if (graph.RemoveLink(linkID)) changed = true; }
+			ContextMenu::End();
 		}
 
 		// Generic popup (drop-downs, color pickers, ramp stops...)

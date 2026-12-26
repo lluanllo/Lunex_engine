@@ -1,5 +1,6 @@
 #include "stpch.h"
 #include "ViewportOverlayBar.h"
+#include "UI/Controls/ContextMenu.h"
 
 #include "../UI/Icons/Icons.h"
 
@@ -92,16 +93,16 @@ namespace Lunex {
 			ImGui::PopID();
 		}
 
-		if (ImGui::BeginPopup("SnapSteps")) {
+		if (ContextMenu::Begin("SnapSteps")) {
 			m_Over = true;
-			ImGui::TextDisabled("Snap steps");
+			ContextMenu::Section("Snap steps");
 			ImGui::SetNextItemWidth(120.0f);
 			ImGui::DragFloat("Move", &settings.Snap.Translate, 0.01f, 0.001f, 100.0f, "%.3f m");
 			ImGui::SetNextItemWidth(120.0f);
 			ImGui::DragFloat("Rotate", &settings.Snap.Rotate, 0.5f, 0.1f, 180.0f, "%.1f deg");
 			ImGui::SetNextItemWidth(120.0f);
 			ImGui::DragFloat("Scale", &settings.Snap.Scale, 0.01f, 0.001f, 10.0f, "%.3f");
-			ImGui::EndPopup();
+			ContextMenu::End();
 		}
 		ImGui::PopID();
 		return action;

@@ -1,6 +1,7 @@
 #include "stpch.h"
 #include "UI/UICore.h"
 #include "BehaviorParamFields.h"
+#include "UI/Controls/ContextMenu.h"
 
 #include "Audio/AudioAsset.h"
 #include "Gameplay/GameplayTags.h"
@@ -97,11 +98,11 @@ namespace Lunex::BehaviorFields {
 			ImGui::SameLine(0.0f, 2.0f);
 			if (ImGui::ArrowButton("##pick", ImGuiDir_Down)) ImGui::OpenPopup("##key");
 			if (ImGui::IsItemHovered()) ImGui::SetTooltip("A number, or a key of the blackboard");
-			if (ImGui::BeginPopup("##key")) {
-				if (ImGui::Selectable("A number", IsNumber(text)) && !IsNumber(text)) { text = IsNumber(p.Default) ? p.Default : "0"; changed = true; }
+			if (UI::ContextMenu::Begin("##key")) {
+				if (UI::ContextMenu::CheckItem("A number", UI::Icon::Pencil, IsNumber(text)) && !IsNumber(text)) { text = IsNumber(p.Default) ? p.Default : "0"; changed = true; }
 				ImGui::Separator();
 				changed |= KeyItems(tree, kNumbers, text);
-				ImGui::EndPopup();
+				UI::ContextMenu::End();
 			}
 			return changed;
 		}
@@ -112,11 +113,11 @@ namespace Lunex::BehaviorFields {
 			bool changed = TextField("Player, Enemy.Flying", text, width - button - 2.0f);
 			ImGui::SameLine(0.0f, 2.0f);
 			if (ImGui::ArrowButton("##pick", ImGuiDir_Down)) ImGui::OpenPopup("##tags");
-			if (ImGui::BeginPopup("##tags")) {
+			if (UI::ContextMenu::Begin("##tags")) {
 				const auto tags = scene ? GameplayTags::Used(*scene) : std::vector<std::string>{};
 				if (tags.empty()) ImGui::TextDisabled("No entity of the scene has Gameplay Tags");
-				for (const std::string& tag : tags) if (ImGui::Selectable(tag.c_str(), tag == text)) { text = tag; changed = true; }
-				ImGui::EndPopup();
+				for (const std::string& tag : tags) if (UI::ContextMenu::CheckItem(tag.c_str(), UI::Icon::EntityEmpty, tag == text)) { text = tag; changed = true; }
+				UI::ContextMenu::End();
 			}
 			return changed;
 		}

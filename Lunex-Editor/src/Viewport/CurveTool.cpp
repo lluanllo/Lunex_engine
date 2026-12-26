@@ -2,6 +2,7 @@
 #include "CurveTool.h"
 #include "Editor/Sculpt/TerrainActions.h"
 #include "SurfacePick.h"
+#include "UI/Controls/ContextMenu.h"
 
 #include "Editor/Selection/EntitySelection.h"
 #include "Math/Spline.h"
@@ -446,36 +447,43 @@ namespace Lunex {
 	}
 
 	void CurveTool::DrawMenu(const Math::Spline& curve) {
-		if (!ImGui::BeginPopup(kMenu)) return;
+		namespace Menu = UI::ContextMenu;
+		using UI::Icon;
+		if (!Menu::Begin(kMenu)) return;
 		auto& c = m_Curve.GetComponent<CurveComponent>();
 		if (m_Menu.What == Part::Stop) {
 			auto& stops = m_Route.GetComponent<RouteComponent>().Stops;
 			if (m_Menu.Index < static_cast<int>(stops.size())) {
-				ImGui::TextDisabled("Stop %d", m_Menu.Index);
+				Menu::Section(("Stop " + std::to_string(m_Menu.Index)).c_str());
 				ImGui::SetNextItemWidth(110.0f);
 				ImGui::DragFloat("Wait (s)", &stops[m_Menu.Index].Wait, 0.1f, 0.0f, 3600.0f, "%.1f");
-				if (ImGui::MenuItem("Remove Stop")) stops.erase(stops.begin() + m_Menu.Index);
+				ImGui::Separator();
+				if (Menu::DangerItem("Remove Stop", Icon::Trash)) stops.erase(stops.begin() + m_Menu.Index);
 			}
 		}
 		else {
-			if (m_Menu.What == Part::Point && m_Menu.Index < static_cast<int>(c.Points.size())) {
-				ImGui::TextDisabled("Point %d", m_Menu.Index);
-				if (ImGui::MenuItem("Remove Point", "Del")) { m_Point = m_Menu.Index; OnDelete(); }
-				if (c.Closed && m_Menu.Index > 0 && ImGui::MenuItem("Start Here")) std::rotate(c.Points.begin(), c.Points.begin() + m_Menu.Index, c.Points.end());
+			const bool point = m_Menu.What == Part::Point && m_Menu.Index < static_cast<int>(c.Points.size());
+			if (point) {
+				Menu::Section(("Point " + std::to_string(m_Menu.Index)).c_str());
+				if (c.Closed && m_Menu.Index > 0 && Menu::Item("Start Here", Icon::JumpStart)) std::rotate(c.Points.begin(), c.Points.begin() + m_Menu.Index, c.Points.end());
 			}
-			else if (ImGui::MenuItem("Add Point Here")) m_Point = InsertAt(curve, m_Menu.At);
-			if (m_Route && ImGui::MenuItem("Add Stop Here")) {
+			else if (Menu::Item("Add Point Here", Icon::Plus)) m_Point = InsertAt(curve, m_Menu.At);
+			if (m_Route && Menu::Item("Add Stop Here", Icon::Pause)) {
 				Route::Stop stop;
 				stop.At = m_Menu.At;
 				m_Route.GetComponent<RouteComponent>().Stops.push_back(stop);
 			}
-			if (ImGui::MenuItem("Reverse")) {
+			if (Menu::Item("Reverse", Icon::Refresh)) {
 				std::reverse(c.Points.begin(), c.Points.end());
 				for (auto& p : c.Points) std::swap(p.TangentIn, p.TangentOut);
 			}
-			ImGui::MenuItem("Closed", nullptr, &c.Closed);
+			if (Menu::CheckItem("Closed", Icon::Loop, c.Closed)) c.Closed = !c.Closed;
+			if (point) {
+				ImGui::Separator();
+				if (Menu::DangerItem("Remove Point", Icon::Trash, "Del")) { m_Point = m_Menu.Index; OnDelete(); }
+			}
 		}
-		ImGui::EndPopup();
+		Menu::End();
 	}
 
 }

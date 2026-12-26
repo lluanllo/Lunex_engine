@@ -1,5 +1,7 @@
 #include "stpch.h"
 #include "DataTablePanel.h"
+#include "UI/Controls/ContextMenu.h"
+#include "UI/Controls/PickerMenu.h"
 
 #include "../Editor/Undo/UndoDocuments.h"
 #include "Log/Log.h"
@@ -131,10 +133,17 @@ namespace Lunex {
 		if (ImGui::Button("Add Row")) { m_Table->AddRow(m_Table->FreeRowName("Row")); m_Search.clear(); m_ToNewRow = true; }
 		ImGui::SameLine();
 		if (ImGui::Button("Add Column")) ImGui::OpenPopup("##addcolumn");
-		if (ImGui::BeginPopup("##addcolumn")) {
-			for (const std::string& type : DataTableAsset::Types())
-				if (ImGui::Selectable(type.c_str())) m_Table->AddColumn({ m_Table->FreeColumnName(type), type, "" });
-			ImGui::EndPopup();
+		if (UI::PickerMenu::Begin("##addcolumn")) {
+			std::vector<UI::PickerItem> items;
+			for (const std::string& type : DataTableAsset::Types()) {
+				const char* help = type == "Float" ? "A number with decimals" : type == "Int" ? "A whole number" : type == "Bool" ? "On or off"
+					: type == "Text" ? "A line of text" : type == "Vector" ? "Three numbers (x, y, z)" : type == "Color" ? "A colour with alpha"
+					: type == "Asset" ? "A file of the project, dropped on the cell" : "";
+				items.push_back({ "Column types", type, help, UI::Icon::Plus, IM_COL32(150, 190, 255, 255),
+					[this, &type] { m_Table->AddColumn({ m_Table->FreeColumnName(type), type, "" }); } });
+			}
+			UI::PickerMenu::Draw("AddColumn", "What does the column hold?", items);
+			UI::PickerMenu::End();
 		}
 		ImGui::SameLine();
 		if (ImGui::Button("Copy All")) ImGui::SetClipboardText(m_Table->ToTabs().c_str());
@@ -215,7 +224,8 @@ namespace Lunex {
 		const DataTableColumn c = m_Table->Columns()[static_cast<size_t>(column)];   // (the menu changes it)
 		ImGui::TableHeader(c.Name.c_str());
 		if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort)) ImGui::SetTooltip("%s. Right click: name, type, default...", c.Type.c_str());
-		if (!ImGui::BeginPopupContextItem("##column")) return;
+		namespace Menu = UI::ContextMenu;
+		if (!Menu::BeginForLastItem("##column")) return;
 		std::string typed;
 		ImGui::SetNextItemWidth(200.0f);
 		if (NameField("Name", c.Name, typed) && !m_Table->RenameColumn(column, typed)) LNX_LOG_WARN("Data table: there is already a column '{0}'", typed);
@@ -228,10 +238,11 @@ namespace Lunex {
 		ImGui::SetNextItemWidth(200.0f);
 		if (ValueField("New rows", c.Type, value)) m_Table->SetColumnDefault(column, value);
 		ImGui::Separator();
-		if (ImGui::MenuItem("Move Left", nullptr, false, column > 0)) m_Table->MoveColumn(column, column - 1);
-		if (ImGui::MenuItem("Move Right", nullptr, false, column + 1 < static_cast<int>(m_Table->Columns().size()))) m_Table->MoveColumn(column, column + 1);
-		if (ImGui::MenuItem("Delete Column")) m_Table->RemoveColumn(column);
-		ImGui::EndPopup();
+		if (Menu::Item("Move Left", UI::Icon::Back, nullptr, column > 0)) m_Table->MoveColumn(column, column - 1);
+		if (Menu::Item("Move Right", UI::Icon::Forward, nullptr, column + 1 < static_cast<int>(m_Table->Columns().size()))) m_Table->MoveColumn(column, column + 1);
+		ImGui::Separator();
+		if (Menu::DangerItem("Delete Column", UI::Icon::Trash)) m_Table->RemoveColumn(column);
+		Menu::End();
 	}
 
 	void DataTablePanel::DrawRowName(int row) {
@@ -239,14 +250,15 @@ namespace Lunex {
 		std::string typed;
 		ImGui::SetNextItemWidth(-FLT_MIN);
 		if (NameField("##name", name, typed) && !m_Table->RenameRow(row, typed)) LNX_LOG_WARN("Data table: there is already a row '{0}'", typed);
-		if (!ImGui::BeginPopupContextItem("##row")) return;
-		if (ImGui::MenuItem("Duplicate Row")) m_Table->DuplicateRow(row);
-		if (ImGui::MenuItem("Insert Row Above")) m_Table->AddRow(m_Table->FreeRowName("Row"), row);
-		if (ImGui::MenuItem("Move Up", nullptr, false, row > 0)) m_Table->MoveRow(row, row - 1);
-		if (ImGui::MenuItem("Move Down", nullptr, false, row + 1 < static_cast<int>(m_Table->Rows().size()))) m_Table->MoveRow(row, row + 1);
+		namespace Menu = UI::ContextMenu;
+		if (!Menu::BeginForLastItem("##row")) return;
+		if (Menu::Item("Duplicate Row", UI::Icon::Duplicate)) m_Table->DuplicateRow(row);
+		if (Menu::Item("Insert Row Above", UI::Icon::Plus)) m_Table->AddRow(m_Table->FreeRowName("Row"), row);
+		if (Menu::Item("Move Up", UI::Icon::Up, nullptr, row > 0)) m_Table->MoveRow(row, row - 1);
+		if (Menu::Item("Move Down", UI::Icon::ChevronDown, nullptr, row + 1 < static_cast<int>(m_Table->Rows().size()))) m_Table->MoveRow(row, row + 1);
 		ImGui::Separator();
-		if (ImGui::MenuItem("Delete Row")) m_Table->RemoveRow(row);
-		ImGui::EndPopup();
+		if (Menu::DangerItem("Delete Row", UI::Icon::Trash)) m_Table->RemoveRow(row);
+		Menu::End();
 	}
 
 	void DataTablePanel::DrawCell(int row, int column) {

@@ -10,13 +10,18 @@ Estados: **hecho**, **en curso**, **pendiente**.
 |---|---|---|---|
 | B1–B3 | Instancias (hecho), niveles de detalle (hecho), descartar lo tapado | | en curso |
 | H | Luz: el ojo que se adapta (hecho en Vulkan), nubes volumétricas (primera parte hecha), cielo físico con día, noche, luna y estrellas (hecho en Vulkan), profundidad invertida y un raster más real | | en curso |
-| I | Curvas en la escena, rutas de personajes | | pendiente |
+| I | Curvas en la escena, rutas de personajes | | hecho |
 | J | Audio: otra forma de trabajar | I (sonidos a lo largo de una curva) | en curso: hechos las formas de onda, el alcance arrastrable, oír sin Play, la lista de voces, los pasos por superficie, las zonas de ambiente, las paredes por material y los parámetros sin código; falta el grafo de sonido y compartir la atenuación |
 | K | Interfaz del editor, launcher y pantallas de carga | D1 | en curso (hechos el buscador general con Ctrl+Espacio, los menús, la consola, los menús de crear, las pantallas de carga del editor, las pasadas de GPU en Stats, la ventana de importar modelos y el launcher con Git, plantillas y plugins) |
-| L | Partículas nuevas, en la GPU | B1 | en curso (hechas las de GPU y los efectos con nodos; faltan luces, mallas, sombras y colisión con el mundo) |
+| L | Partículas nuevas, en la GPU | B1 | en curso (hechas las de GPU, los efectos con nodos, sombra del humo, luces, choques con toda la escena y modelos; falta rehacer con ellas los efectos de TOLLWORKS) |
 | M | Destrucción y cuerpos blandos | B1 | hecho |
 | N | Fuego, humo y explosiones en un dominio; fluidos como mallas | I, L | hecho en lo principal: fuego, explosiones, lagos, ríos y chorros |
 | O | Shaders propios, también para la iluminación | | hecho |
+| P | Simulate con el que se puede tocar todo; viento, fuerzas y uniones para toda la física | M, N | en curso: hecho el Simulate interactivo |
+| Q | Nieve y arena en tiempo real | P | pendiente |
+| R | Geometría virtual (como Nanite), también para los rayos | B2 | pendiente |
+| S | Trazado de rayos en tiempo real, hasta poder jugar TOLLWORKS con él | R | pendiente |
+| T | TOLLWORKS otra vez, hecho desde el editor: arte, mapa, armas, física nueva y todo el audio | P–S | pendiente |
 
 La fase K se reparte: en cada fase se rehacen los paneles que toca, y lo general (tema, launcher, carga) va en la suya.
 
@@ -75,7 +80,8 @@ Lo que hay: tema con tokens (`Lunex-Editor/src/UI/UICore.h`, `UI/Lunexi/Theme.cp
 Lo que hay: simulación en CPU, con cuerpos rígidos o en GPU (`Lunex/src/Scene/Components/ParticleComponents.h`), con módulos fijos y efectos de partida (`ParticlePresets`).
 
 - Hecho: simulación en compute con colisión con la profundidad (200 000 partículas: 0,6 ms de GPU a 1080p), remolinos, luz y sombra recibidas, bordes blandos, orden por profundidad, hojas de fotogramas con mezcla, chispas estiradas. Efectos con varios emisores hechos con nodos de geometría (nacen de mallas, curvas y puntos; atractores, remolinos, curvas y colores por vida) y estelas.
-- Queda: lo de abajo que no está en la línea anterior.
+- Hecho (2026-12-26): el humo da sombra, las partículas alumbran, chocan con toda la escena (rayos) y pueden ser modelos con su material y su sombra.
+- Queda: lo de abajo que no está en las líneas anteriores.
 
 - Simulación en compute para cientos de miles; CPU para lo que el juego necesita leer.
 - Efectos como asset, con varios emisores, hechos en el editor de nodos común y con los mismos nodos que la geometría: nacer de una malla o de una curva, campos, colisión con la profundidad y con el mundo.
@@ -98,7 +104,7 @@ Lo que hay: simulación en CPU, con cuerpos rígidos o en GPU (`Lunex/src/Scene/
 - **Fluidos como mallas, no como partículas**: ríos sobre curvas con corriente, superficies de altura con ondas que responden a los cuerpos, flotación, orillas y espuma; chorros y derrames como mallas a lo largo de curvas.
 - Fuentes, obstáculos y campos, también como nodos de geometría.
 
-**Hecho (2026-12-26):** el dominio con sus emisores y partículas, y la explosión en una habitación con columnas a 1080p (10,8 ms de GPU el frame entero, RTX 4070 de portátil). Falta: sombra del humo, empuje a los cuerpos, sonido, control desde scripts y trazador.
+**Hecho (2026-12-26):** el dominio con sus emisores y partículas, y la explosión en una habitación con columnas a 1080p (10,8 ms de GPU el frame entero, RTX 4070 de portátil). Después: sombra del humo, empuje a los cuerpos y control desde scripts y blueprints. Falta: sonido y trazador.
 
 **Hecho (2026-12-26), agua:** lagos, ríos sobre curvas y chorros, con corriente, ondas, espuma, flotación, personajes que nadan y cauce excavado en el terreno; en Vulkan y OpenGL. El río de la escena WaterDemo arrastra cajas y troncos desde su nacimiento hasta el lago. Falta: derrames que sigan una curva, fuentes y obstáculos como nodos de geometría, cáusticas y la vista partida en la superficie.
 
@@ -113,3 +119,40 @@ Lo que hay: simulación en CPU, con cuerpos rígidos o en GPU (`Lunex/src/Scene/
 **Se acepta cuando:** un estilo de dibujo animado (luz por escalones, borde y tramado) se hace sin tocar el código del motor y se ve igual en las dos API.
 
 **Hecho (2026-12-26):** archivos `.lushader` de luz, de efectos y de superficie, con editor dentro de Lunex, vista en vivo, errores en su línea y valores en el inspector; estilos listos en + Create > Look; control desde scripts y blueprints; juego exportado comprobado. El trazador usa superficies y efectos, no la luz propia. Además, en Vulkan las sombras respetan los agujeros del material. Queda: que el agua, el gas y las partículas sigan el estilo.
+
+## P. Tocar, empujar y unir
+
+- En Simulate se coge, se levanta, se lanza, se golpea y se hace estallar cualquier cosa con física; lo que se mueve remueve el humo. **Hecho (2026-12-26).**
+- Campos de viento y de fuerza (dirección, punto, vórtice, turbulencia, arrastre, explosión) con forma y alcance que se arrastran en la vista. Un mismo campo mueve cuerpos, telas, cuerpos blandos, trozos, partículas, gas y agua.
+- Uniones entre objetos (bisagra, bola, muelle, cuerda, corredera, fija) que se crean eligiendo dos objetos, con límites y motor a la vista, y que se rompen con la fuerza que se diga.
+
+**Se acepta cuando:** un ventilador colocado en la escena mueve a la vez una bandera, unas cajas, chispas y humo, y una puerta con bisagra se arranca de un golpe, sin escribir código.
+
+## Q. Nieve y arena
+
+- Superficie que se hunde, se acumula y conserva huellas, con el material que toque; arena que forma montones con su ángulo de reposo; nieve que cae y cuaja. Granos sueltos solo donde se ven.
+- Se dice con números hasta dónde llega en tiempo real.
+
+**Se acepta cuando:** un personaje y una caja dejan huella en la nieve, y un montón de arena se derrumba al quitarle el apoyo, con su coste medido.
+
+## R. Geometría virtual
+
+- Mallas partidas en grupos de triángulos con una jerarquía de detalle continua, sin saltos ni grietas; elección por error en pantalla y descarte de lo tapado, en la GPU.
+- Los rayos usan esa misma jerarquía: la estructura de aceleración se arma con los grupos elegidos.
+- Se activa por malla al importar, con vistas para ver grupos, error y triángulos.
+
+**Se acepta cuando:** una escena de decenas de millones de triángulos cuesta casi lo mismo que una de un millón, en raster y con rayos, sin cambios visibles al acercarse.
+
+## S. Trazado de rayos en tiempo real
+
+- Medir TOLLWORKS por pasadas y atacar la más cara cada vez; comparar siempre la imagen además del tiempo.
+
+**Se acepta cuando:** una partida de TOLLWORKS mantiene 60 imágenes por segundo a 1080p en la RTX 4070 Laptop con trazado de rayos y DLSS, medido en rondas altas.
+
+## T. TOLLWORKS otra vez
+
+- Se hace **desde el editor**, y cada tropiezo del flujo de trabajo se apunta en `ENGINE_GAPS.md` y se arregla en Lunex.
+- Mapa, modelos y texturas nuevos; más armas; el cielo nuevo; telas, charcos con agua de verdad, chispas e impactos por material, paredes que se rompen con explosivos, humo y fuego volumétricos.
+- Todo el audio: voces de los personajes, zombis, armas, máquinas, ambiente y música.
+
+**Se acepta cuando:** se juega una partida entera en la versión exportada con todo lo anterior y cada recurso tiene su origen y licencia apuntados.

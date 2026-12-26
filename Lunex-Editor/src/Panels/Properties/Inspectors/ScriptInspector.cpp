@@ -1,5 +1,7 @@
 #include "stpch.h"
 #include "Panels/Properties/Inspectors.h"
+#include "UI/Controls/ContextMenu.h"
+#include "UI/Controls/PickerMenu.h"
 
 #include "UI/LunexUI.h"
 #include "UI/Components/ComponentDrawer.h"
@@ -84,9 +86,9 @@ namespace Lunex::Inspectors {
 
 			// Overridden values are marked and can be reset to the script's default
 			if (overridden) {
-				if (ImGui::BeginPopupContextItem("##fieldctx")) {
-					if (ImGui::MenuItem("Reset to script default")) { overrides.erase(field.Name); ImGui::EndPopup(); ImGui::PopID(); return true; }
-					ImGui::EndPopup();
+				if (UI::ContextMenu::BeginForLastItem("##fieldctx")) {
+					if (UI::ContextMenu::Item("Reset to script default", UI::Icon::Undo)) { overrides.erase(field.Name); UI::ContextMenu::End(); ImGui::PopID(); return true; }
+					UI::ContextMenu::End();
 				}
 			}
 			ImGui::PopID();
@@ -170,12 +172,27 @@ namespace Lunex::Inspectors {
 
 		void DrawAddScriptPopup(ScriptComponent& component) {
 			static std::vector<std::string> s_Scripts;   // read when the popup opens
-			if (!ImGui::BeginPopup("##AddScript")) return;
-			if (ImGui::IsWindowAppearing()) s_Scripts = ProjectScripts();
+			if (!UI::PickerMenu::Begin("##AddScript")) return;
+			if (ImGui::IsWindowAppearing()) {
+				s_Scripts = ProjectScripts();
+				// (the items of a folder go together)
+				std::sort(s_Scripts.begin(), s_Scripts.end(), [](const std::string& a, const std::string& b) {
+					const std::filesystem::path x(a), y(b);
+					return std::pair(x.parent_path(), x.filename()) < std::pair(y.parent_path(), y.filename());
+				});
+			}
 			if (s_Scripts.empty()) ImGui::TextDisabled("No scripts yet: right-click in the Content Browser, Create, Script");
-			for (const std::string& script : s_Scripts)
-				if (ImGui::MenuItem(script.c_str())) AddScriptTo(component, script);
-			ImGui::EndPopup();
+			else {
+				std::vector<UI::PickerItem> items;
+				for (const std::string& script : s_Scripts) {
+					const std::filesystem::path path(script);
+					const std::string folder = path.parent_path().generic_string();
+					items.push_back({ folder.empty() ? "Assets" : folder, path.stem().string(), script, UI::Icon::AssetScript, IM_COL32(110, 210, 150, 255),
+						[&component, &script] { AddScriptTo(component, script); } });
+				}
+				UI::PickerMenu::Draw("AddScript", "Which script?", items);
+			}
+			UI::PickerMenu::End();
 		}
 	}
 

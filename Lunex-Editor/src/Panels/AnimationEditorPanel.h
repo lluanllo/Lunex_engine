@@ -137,6 +137,10 @@ namespace Lunex {
 		void SetHandleType(Target& t, Anim::HandleType type);
 		void SetKeyType(Target& t, Anim::KeyType type);
 		void SetExtrapolation(Target& t, Anim::Extrapolation extrap, bool cyclic);
+		// The choices of a key property, as items of a menu or as a submenu
+		enum class KeyChoice { Interpolation, Easing, Handle, Type };
+		void KeyItems(Target& t, KeyChoice choice);
+		void KeySubmenu(Target& t, KeyChoice choice, const char* label);
 		void Commit(Target& t, bool recalc = true);        // after an edit: handles, version, save
 		void KeyMenus(Target& t);                          // T / V / R / Shift+E popups
 

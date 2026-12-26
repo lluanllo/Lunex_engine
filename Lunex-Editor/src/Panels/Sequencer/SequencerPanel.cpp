@@ -1,5 +1,6 @@
 #include "stpch.h"
 #include "SequencerPanel.h"
+#include "UI/Controls/EmptyState.h"
 
 #include "Cinematics/SequenceScreen.h"
 #include "Editor/Selection/EntitySelection.h"
@@ -233,10 +234,7 @@ namespace Lunex {
 	}
 
 	void SequencerPanel::DrawWelcome() {
-		ImGui::Dummy(ImVec2(0, 10));
-		ImGui::TextWrapped("A sequence is a cinematic: cameras, animations, sounds, subtitles and any property of the entities of the scene, along a time line.");
-		ImGui::TextDisabled("Open one from the Content Browser, or make a new one:");
-		if (ImGui::Button("New Sequence")) {
+		if (UI::EmptyState(UI::Icon::Timeline, "No sequence open", "A cinematic: cameras, animations, sounds, subtitles and any property of the scene, along a time line.\nOpen one from the Content Browser or start a new one", "New Sequence")) {
 			const std::filesystem::path folder = Project::GetActive() ? Project::GetActiveAssetDirectory() / "Cinematics" : std::filesystem::path("Cinematics");
 			const auto path = CreateIn(folder);
 			if (!path.empty()) OpenFile(path, {});

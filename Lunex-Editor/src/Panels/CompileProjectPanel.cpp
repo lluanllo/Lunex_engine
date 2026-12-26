@@ -2,6 +2,7 @@
 #include "UI/UICore.h"
 #include "UI/Controls/ValueSlider.h"
 #include "CompileProjectPanel.h"
+#include "UI/Controls/PickerMenu.h"
 
 #include "Project/Project.h"
 #include "Scripting/Runtime/GameSettings.h"
@@ -438,22 +439,20 @@ namespace Lunex {
 		}
 		if (remove >= 0) { profile.ExcludeFolders.erase(profile.ExcludeFolders.begin() + remove); m_Dirty = true; }
 		if (ImGui::Button("+ Folder")) ImGui::OpenPopup("##addfolder");
-		// Upwards from the button: the button sits at the bottom of the window, a list opening down
-		// would leave the editor window
-		if (ImGui::IsPopupOpen("##addfolder")) {
-			ImGui::SetNextWindowPos(ImGui::GetItemRectMin(), ImGuiCond_Appearing, ImVec2(0.0f, 1.0f));
-			ImGui::SetNextWindowSizeConstraints(ImVec2(260.0f, 0.0f), ImVec2(520.0f, 360.0f));
-		}
-		if (ImGui::BeginPopup("##addfolder")) {
+		if (UI::PickerMenu::Begin("##addfolder")) {
 			if (m_Folders.empty()) ImGui::TextDisabled("The assets have no folders");
-			for (const std::string& folder : m_Folders) {
-				const bool already = std::find(profile.ExcludeFolders.begin(), profile.ExcludeFolders.end(), folder) != profile.ExcludeFolders.end();
-				if (ImGui::Selectable(folder.c_str(), already, already ? ImGuiSelectableFlags_Disabled : 0)) {
-					profile.ExcludeFolders.push_back(folder);
-					m_Dirty = true;
+			else {
+				std::vector<UI::PickerItem> items;
+				for (const std::string& folder : m_Folders) {
+					const bool already = std::find(profile.ExcludeFolders.begin(), profile.ExcludeFolders.end(), folder) != profile.ExcludeFolders.end();
+					items.push_back({ "Folders", folder, "", UI::Icon::Folder, IM_COL32(232, 178, 72, 255), [this, &profile, &folder] {
+						profile.ExcludeFolders.push_back(folder);
+						m_Dirty = true;
+					}, already ? "Excluded" : nullptr, !already });
 				}
+				UI::PickerMenu::Draw("AddExcludedFolder", "Which folder is left out?", items);
 			}
-			ImGui::EndPopup();
+			UI::PickerMenu::End();
 		}
 	}
 

@@ -1,5 +1,6 @@
 #include "stpch.h"
 #include "ProjectLauncherPanel.h"
+#include "UI/Controls/ContextMenu.h"
 
 #include "../UI/LunexUI.h"
 #include "Log/Log.h"
@@ -452,15 +453,16 @@ namespace Lunex {
 		const bool hovered = ImGui::IsItemHovered(), selected = m_Selected == index;
 		if (hovered && ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left) && p.Exists) openRequest = index;
 
-		if (ImGui::BeginPopupContextItem("##cardctx")) {
-			if (ImGui::MenuItem("Open", nullptr, false, p.Exists)) openRequest = index;
-			if (ImGui::MenuItem("Show in Explorer", nullptr, false, p.Exists)) AssetFiles::ShowInExplorer(p.ProjectFile, true);
+		if (UI::ContextMenu::BeginForLastItem("##cardctx")) {
+			namespace Menu = UI::ContextMenu;
+			if (Menu::Item("Open", UI::Icon::FolderOpen, nullptr, p.Exists)) openRequest = index;
+			if (Menu::Item("Show in Explorer", UI::Icon::Folder, nullptr, p.Exists)) AssetFiles::ShowInExplorer(p.ProjectFile, true);
 			ImGui::Separator();
-			if (ImGui::MenuItem("Version control...", nullptr, false, p.Exists)) { m_Selected = index; m_Section = Section::Git; SelectGitProject(); }
-			if (ImGui::MenuItem("Local snapshots...", nullptr, false, p.Exists)) { m_Selected = index; m_Section = Section::Versions; RefreshVersions(); }
+			if (Menu::Item("Version control...", UI::Icon::Branch, nullptr, p.Exists)) { m_Selected = index; m_Section = Section::Git; SelectGitProject(); }
+			if (Menu::Item("Local snapshots...", UI::Icon::History, nullptr, p.Exists)) { m_Selected = index; m_Section = Section::Versions; RefreshVersions(); }
 			ImGui::Separator();
-			if (ImGui::MenuItem("Remove from list")) removeRequest = index;
-			ImGui::EndPopup();
+			if (Menu::DangerItem("Remove from list", UI::Icon::Close)) removeRequest = index;
+			Menu::End();
 		}
 		else if (hovered) ImGui::SetTooltip("%s", p.ProjectFile.string().c_str());
 
@@ -759,12 +761,12 @@ namespace Lunex {
 				if (ImGui::SmallButton("Restore")) ImGui::OpenPopup("##ConfirmRestore");
 				ImGui::SameLine();
 				if (ImGui::SmallButton("Delete")) deleteID = v.ID;
-				if (ImGui::BeginPopup("##ConfirmRestore")) {
+				if (UI::ContextMenu::Begin("##ConfirmRestore")) {
 					ImGui::Text("Restore '%s'? The current state is saved as a snapshot first.", v.Message.c_str());
 					if (AccentButton("Restore", ImVec2(120, 0))) { restoreID = v.ID; ImGui::CloseCurrentPopup(); }
 					ImGui::SameLine();
 					if (ImGui::Button("Cancel", ImVec2(90, 0))) ImGui::CloseCurrentPopup();
-					ImGui::EndPopup();
+					UI::ContextMenu::End();
 				}
 				ImGui::PopID();
 			}
