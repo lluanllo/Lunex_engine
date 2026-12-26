@@ -224,10 +224,7 @@ Entities:
 	
 	void ProjectManager::RefreshAssetDatabase() {
 		if (Project::s_ActiveProject) {
-			LNX_LOG_INFO("Refreshing AssetDatabase...");
-			s_AssetDatabase.ScanAssets();
-			s_AssetDatabase.SaveDatabase();
-			LNX_LOG_INFO("AssetDatabase refreshed: {0} assets", s_AssetDatabase.GetAssetCount());
+			if (s_AssetDatabase.ScanAssets()) s_AssetDatabase.SaveDatabase();
 		}
 	}
 

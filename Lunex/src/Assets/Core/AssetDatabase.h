@@ -54,7 +54,8 @@ namespace Lunex {
 		void Shutdown() { m_IsInitialized = false; }
 		void Initialize(const std::filesystem::path& projectRoot, const std::filesystem::path& assetsFolder);
 		
-		void ScanAssets();
+		// Looks at the files again: only the new and changed ones are read. True when something is different
+		bool ScanAssets();
 		bool SaveDatabase();
 		bool LoadDatabase();
 		
@@ -88,8 +89,7 @@ namespace Lunex {
 		size_t GetAssetCountByType(AssetType type) const;
 		
 	private:
-		void ScanDirectory(const std::filesystem::path& directory);
-		AssetDatabaseEntry ExtractAssetMetadata(const std::filesystem::path& filePath);
+		AssetDatabaseEntry ExtractAssetMetadata(const std::filesystem::directory_entry& file, const std::filesystem::path& relative);
 		std::vector<UUID> ExtractDependencies(const std::filesystem::path& filePath, AssetType type);
 		UUID GenerateAssetID(const std::filesystem::path& filePath);
 		
