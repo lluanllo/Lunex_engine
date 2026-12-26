@@ -174,6 +174,9 @@ namespace Lunex {
 	WaterSystem::WaterSystem() = default;
 	WaterSystem::~WaterSystem() = default;
 
+	// (scripts and scene files may say anything)
+	static float DensityOf(const WaterComponent& c) { return c.Density > 1.0f ? c.Density : 1.0f; }
+
 	void WaterSystem::OnAttach(SceneContext& context) {
 		m_Context = &context;
 		if (m_Context->Registry) m_Context->Registry->on_destroy<WaterComponent>().connect<&WaterSystem::OnRemoved>(this);
@@ -412,7 +415,7 @@ namespace Lunex {
 					body->activate(true);
 				}
 				const float mass = 1.0f / static_cast<float>(body->getInvMass());
-				const float lift = std::min(1.0f, kLift * mass / (c.Density * volume));
+				const float lift = std::min(1.0f, kLift * mass / (DensityOf(c) * volume));
 				// Down the side of the wave it is on
 				const glm::vec2 cell = rt->Shape.Cell(), at = wet[wet.size() / 2].In;
 				const glm::vec2 climb = glm::clamp(glm::vec2(rt->Field.Height(at + glm::vec2(cell.x, 0.0f)) - rt->Field.Height(at - glm::vec2(cell.x, 0.0f)),
@@ -422,17 +425,17 @@ namespace Lunex {
 				const float longest = std::max({ points.Size.x, points.Size.y, points.Size.z });
 				for (const Wet& w : wet) {
 					const btVector3 arm = Bt(w.At) - center;
-					body->applyImpulse(Bt(up * (c.Density * w.Volume * gravity * dt * lift)), arm);
+					body->applyImpulse(Bt(up * (DensityOf(c) * w.Volume * gravity * dt * lift)), arm);
 					const glm::vec3 slip = rt->InWorld(w.In, rt->Field.Velocity(w.In)) - Glm(body->getVelocityInLocalPoint(arm));
 					const float speed = glm::length(slip);
 					if (speed < 1e-4f) continue;
 					// Never more than what makes that point go with the water
 					const float held = 1.0f - std::exp(-std::max(c.Drag, 0.0f) * (0.8f + 1.2f * speed / longest) * dt);
 					const float eases = static_cast<float>(body->computeImpulseDenominator(Bt(w.At), Bt(slip / speed)));
-					const glm::vec3 push = slip * (held * std::min(c.Density * w.Volume, 1.0f / std::max(eases, 1e-9f)));
+					const glm::vec3 push = slip * (held * std::min(DensityOf(c) * w.Volume, 1.0f / std::max(eases, 1e-9f)));
 					body->applyImpulse(Bt(push), arm);
 					const WaterShape::Row row = rt->Shape.RowAt(w.In.y);
-					rt->Field.Push(w.In, glm::vec2(glm::dot(push, row.Right), glm::dot(push, row.Forward)) * (-1.0f / c.Density));
+					rt->Field.Push(w.In, glm::vec2(glm::dot(push, row.Right), glm::dot(push, row.Forward)) * (-1.0f / DensityOf(c)));
 					if (w.Share < 1.0f && speed > 1.0f) rt->Field.Splash(w.In, points.Side, 0.0f, std::min(speed - 1.0f, 6.0f) * 0.8f * dt);
 				}
 			}
@@ -455,7 +458,7 @@ namespace Lunex {
 				rt->Shape.Bounds(from, to);
 				if (hi.x < from.x || hi.z < from.z || lo.x > to.x || lo.z > to.z || lo.y > to.y + 1.0f || hi.y < from.y - c.Depth) continue;
 				const float volume = body->Rest().Volume * body->Volume() / static_cast<float>(body->Position.size()), side = std::cbrt(volume);
-				const float lighter = c.Density * body->Rest().Volume * body->Volume() / std::max(body->Mass(), 1e-6f);   // than water, times
+				const float lighter = DensityOf(c) * body->Rest().Volume * body->Volume() / std::max(body->Mass(), 1e-6f);   // than water, times
 				std::vector<glm::vec3> change(body->Position.size(), glm::vec3(0.0f));
 				bool any = false;
 				for (size_t i = 0; i < change.size(); i++) {
@@ -481,7 +484,7 @@ namespace Lunex {
 		Scene& scene = *m_Context->OwningScene;
 		for (auto e : m_Context->Registry->view<WaterComponent>()) {
 			auto& c = m_Context->Registry->get<WaterComponent>(e);
-			if (c.Kind != WaterComponent::Shape::Jet || !c.Runtime || scene.IsHidden(e)) continue;
+			if (c.Kind != WaterComponent::Shape::Jet || !c.Runtime) continue;
 			const TransformComponent pose = scene.GetWorldPose({ e, &scene });
 			const glm::mat4 place = glm::translate(glm::mat4(1.0f), pose.Translation) * glm::mat4_cast(glm::quat(pose.Rotation));
 			const std::vector<glm::vec3> path = JetPath(c, place, kJetLines);
@@ -511,7 +514,7 @@ namespace Lunex {
 						// What was moving stops there
 						body->activate(true);
 						const glm::vec3 way = along / std::max(glm::length(along), 1e-6f);
-						const float force = c.Density * 3.14159265f * c.Radius * c.Radius * std::max(c.Speed, 0.0f) * std::max(speed - glm::dot(Glm(body->getLinearVelocity()), way), 0.0f);
+						const float force = DensityOf(c) * 3.14159265f * c.Radius * c.Radius * std::max(c.Speed, 0.0f) * std::max(speed - glm::dot(Glm(body->getLinearVelocity()), way), 0.0f);
 						body->applyImpulse(Bt(way * (force * dt)), hit.m_hitPointWorld - body->getCenterOfMassPosition());
 					}
 				break;
@@ -736,6 +739,7 @@ namespace Lunex {
 		const WaterRuntime* rt = component.Runtime.get();
 		if (!rt || !rt->Ready || component.Kind == WaterComponent::Shape::Jet) return;
 		const auto& rows = rt->Shape.Rows();
+		if (rows.empty()) return;   // it was a jet a moment ago
 		const glm::vec2 size = rt->Shape.Size(), cell = rt->Shape.Cell();
 		const float half = size.x * 0.5f;
 		for (size_t i = 0; i + 1 < rows.size(); i++)

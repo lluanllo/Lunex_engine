@@ -332,7 +332,7 @@ namespace Lunex {
 
 	void WaterField::Push(const glm::vec2& at, const glm::vec2& impulse) {
 		const int x = static_cast<int>(std::floor(at.x / m_Cell.x)), y = static_cast<int>(std::floor(at.y / m_Cell.y));
-		if (x < 0 || y < 0 || x >= m_W || y >= m_L || !Wet(At(x, y))) return;
+		if (x < 0 || y < 0 || x >= m_W || y >= m_L || !Wet(At(x, y)) || !std::isfinite(impulse.x + impulse.y)) return;
 		const size_t i = At(x, y);
 		// (shared by both sides of the cell; never more than a jerk of 1 m/s)
 		const glm::vec2 v = glm::clamp(impulse / (m_Cell.x * m_Cell.y * m_Depth[i]), glm::vec2(-1.0f), glm::vec2(1.0f)) * 0.5f;

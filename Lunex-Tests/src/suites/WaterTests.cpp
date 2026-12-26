@@ -121,6 +121,7 @@ namespace Suite_Water {
 		const auto rnd = [&] { seed = seed * 1664525u + 1013904223u; return static_cast<float>(seed >> 8) / 16777216.0f; };
 		for (int i = 0; i < 2000; i++) {
 			f.Splash({ rnd() * 10, rnd() * 10 }, rnd() * 3, rnd() * 4 - 2, 1.0f);
+			f.Push({ 5, 5 }, { std::nanf(""), INFINITY });   // (what a density of 0 gives)
 			f.Push({ rnd() * 10, rnd() * 10 }, { rnd() * 100 - 50, rnd() * 100 - 50 });
 			f.Displace({ rnd() * 10, rnd() * 10 }, rnd() * 3);
 			f.Step(kStep, s);
