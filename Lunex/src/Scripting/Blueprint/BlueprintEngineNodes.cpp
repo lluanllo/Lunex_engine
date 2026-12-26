@@ -14,6 +14,7 @@
 #include "Scene/Systems/AudioSystem.h"
 #include "Scene/Systems/DestructionSystem.h"
 #include "Scene/Systems/ForceFieldSystem.h"
+#include "Scene/Systems/LooseGroundSystem.h"
 #include "Scene/Systems/SoftBodySystem.h"
 #include "Scene/Systems/WaterSystem.h"
 #include "Scene/Systems/RagdollSystem.h"
@@ -410,6 +411,20 @@ namespace Lunex::Blueprint::Detail {
 		action("BP.SetForceField", "Set Force Field", "Physics", 190.0f, { Target(), P("Enabled", PinType::Bool, glm::vec4(1.0f)), PF("Strength", 8.0f) }, {}, [](Exec& x, const Node& n) {
 			if (auto* f = Get<ForceFieldComponent>(x.E(n))) { f->Enabled = x.B(n, "Enabled"); f->Strength = x.F(n, "Strength"); }
 		}).Description = "Strength: m/s of the air, or m/s2 of a push or a magnet";
+		pure("BP.LooseGroundAt", "Snow Or Sand At", "Physics", 190.0f, { P("Point", PinType::Vec3) }, { P("Any", PinType::Bool), P("Thickness", PinType::Float), P("Surface", PinType::Vec3), P("Of", PinType::Entity) }, [](Exec& x, const Node& n) {
+			LooseGroundSystem::Place place;
+			auto* loose = x.SceneRef->GetSystem<LooseGroundSystem>();
+			x.SetB(n, "Any", loose && loose->Find(x.V3(n, "Point"), place));
+			x.SetF(n, "Thickness", place.Thick);
+			x.SetV(n, "Surface", place.Surface);
+			x.SetE(n, "Of", place.Of);
+		}).Description = "The snow, sand, ash or mud under a point. Thickness: metres";
+		action("BP.DigLooseGround", "Dig Snow Or Sand", "Physics", 190.0f, { P("Point", PinType::Vec3), PF("Radius", 0.5f), PF("Depth", 0.3f) }, {}, [](Exec& x, const Node& n) {
+			if (auto* loose = x.SceneRef->GetSystem<LooseGroundSystem>()) loose->Dig(x.V3(n, "Point"), x.F(n, "Radius"), x.F(n, "Depth"));
+		}).Description = "Makes a hole with its rim";
+		action("BP.PourLooseGround", "Pour Snow Or Sand", "Physics", 190.0f, { P("Point", PinType::Vec3), PF("Radius", 0.3f), PF("Volume", 0.05f) }, {}, [](Exec& x, const Node& n) {
+			if (auto* loose = x.SceneRef->GetSystem<LooseGroundSystem>()) loose->Pour(x.V3(n, "Point"), x.F(n, "Radius"), x.F(n, "Volume"));
+		}).Description = "Volume: cubic metres that are added, and slide until they stand; negative, they are taken away";
 		action("BP.PushSoftBody", "Push Soft Body", "Physics", 190.0f, { Target(), P("Point", PinType::Vec3), P("Impulse", PinType::Vec3), PF("Radius", 0.2f) }, {}, [](Exec& x, const Node& n) {
 			if (auto* s = Get<SoftBodyComponent>(x.E(n))) SoftBodySystem::Push(*s, x.V3(n, "Point"), x.V3(n, "Impulse"), x.F(n, "Radius"));
 		});

@@ -261,6 +261,17 @@ namespace Lunex::DebugGizmos {
 		}
 	}
 
+	void DrawLooseGround(Scene& scene, Entity active) {
+		if (!active || !active.HasComponent<LooseGroundComponent>() || scene.IsHidden(active)) return;
+		// The rectangle that it covers, and how far over and under it the ground is looked for
+		const auto& c = active.GetComponent<LooseGroundComponent>();
+		const TransformComponent pose = scene.GetWorldPose(active);
+		const glm::vec3 ahead = glm::quat(pose.Rotation) * glm::vec3(0.0f, 0.0f, 1.0f);
+		const glm::mat4 place = glm::translate(glm::mat4(1.0f), pose.Translation) * glm::rotate(glm::mat4(1.0f), std::atan2(ahead.x, ahead.z), glm::vec3(0.0f, 1.0f, 0.0f));
+		Renderer2D::DrawWireBox(place * glm::scale(glm::mat4(1.0f), glm::vec3(c.Size.x, 0.001f, c.Size.y)), { 0.95f, 0.85f, 0.55f, 0.95f });
+		Renderer2D::DrawWireBox(place * glm::scale(glm::mat4(1.0f), glm::vec3(c.Size.x, 2.0f * c.Reach, c.Size.y)), { 0.95f, 0.85f, 0.55f, 0.25f });
+	}
+
 	void DrawSoftBody(Scene& scene, Entity active) {
 		if (!active || !active.HasComponent<SoftBodyComponent>() || scene.IsHidden(active)) return;
 		auto& soft = active.GetComponent<SoftBodyComponent>();

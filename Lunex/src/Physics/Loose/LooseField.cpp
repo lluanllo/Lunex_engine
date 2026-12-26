@@ -1,0 +1,480 @@
+#include "stpch.h"
+#include "LooseField.h"
+
+#include <algorithm>
+#include <cmath>
+
+namespace Lunex {
+
+	namespace {
+		constexpr uint8_t kAwakeSteps = 12;
+		constexpr float kThin = 1e-4f;               // metres: less than this is nothing
+		constexpr float kSlack = 0.02f;              // of a cell: a slope this much over its angle stays
+
+		float Fract(float v) { return v - std::floor(v); }
+	}
+
+	void LooseField::Make(int across, int along, float cell, std::vector<float> bed, std::vector<float> thick, const Material& material) {
+		m_Across = std::max(across, 1);
+		m_Along = std::max(along, 1);
+		m_Cell = std::max(cell, 1e-3f);
+		m_Of = material;
+		const size_t count = static_cast<size_t>(m_Across) * m_Along;
+		m_Bed = std::move(bed);
+		m_Thick = std::move(thick);
+		m_Bed.resize(count, 0.0f);
+		m_Thick.resize(count, 0.0f);
+		for (float& t : m_Thick) t = std::max(t, 0.0f);
+		m_Mass = m_Thick;
+		m_Roof.assign(count, kNothing);
+		m_Blocked.clear();
+		m_Tiles = (glm::ivec2(m_Across, m_Along) + kTile - 1) / kTile;
+		m_Awake.assign(static_cast<size_t>(m_Tiles.x) * m_Tiles.y, 0);
+		m_Changed.assign(m_Awake.size(), 1);
+		m_AwakeCount = 0;
+		m_NextFall = 0;
+		m_FallShare.clear();
+	}
+
+	std::vector<float> LooseField::BedOf(const std::vector<glm::vec3>& corners, int across, int along, float cell, float lowest, float highest) {
+		std::vector<float> bed(static_cast<size_t>(across) * along, lowest);
+		for (size_t t = 0; t + 2 < corners.size(); t += 3) {
+			const glm::vec3 &a = corners[t], &b = corners[t + 1], &c = corners[t + 2];
+			const glm::vec3 min = glm::min(a, glm::min(b, c)), max = glm::max(a, glm::max(b, c));
+			if (min.y > highest || max.y < lowest) continue;
+			const float area = (b.x - a.x) * (c.z - a.z) - (b.z - a.z) * (c.x - a.x);
+			if (std::abs(area) < 1e-10f) continue;
+			const int x0 = static_cast<int>(std::ceil(std::max(min.x / cell - 0.5f, 0.0f))), x1 = static_cast<int>(std::floor(std::min(max.x / cell - 0.5f, static_cast<float>(across - 1))));
+			const int z0 = static_cast<int>(std::ceil(std::max(min.z / cell - 0.5f, 0.0f))), z1 = static_cast<int>(std::floor(std::min(max.z / cell - 0.5f, static_cast<float>(along - 1))));
+			for (int z = z0; z <= z1; z++) for (int x = x0; x <= x1; x++) {
+				const float px = (static_cast<float>(x) + 0.5f) * cell - a.x, pz = (static_cast<float>(z) + 0.5f) * cell - a.z;
+				const float v = (px * (c.z - a.z) - pz * (c.x - a.x)) / area, w = ((b.x - a.x) * pz - (b.z - a.z) * px) / area;
+				if (v < -1e-4f || w < -1e-4f || v + w > 1.0001f) continue;
+				const float y = a.y + v * (b.y - a.y) + w * (c.y - a.y);
+				float& at = bed[static_cast<size_t>(z) * across + x];
+				if (y <= highest) at = std::max(at, y);
+			}
+		}
+		return bed;
+	}
+
+	void LooseField::SetBed(const std::vector<float>& bed) {
+		if (bed.size() != m_Bed.size()) return;
+		for (int z = 0; z < m_Along; z++) for (int x = 0; x < m_Across; x++) {
+			const size_t i = Index(x, z);
+			if (std::abs(m_Bed[i] - bed[i]) < 1e-4f) continue;
+			m_Bed[i] = bed[i];
+			Touch(x, z);
+		}
+	}
+
+	void LooseField::WakeAll() { std::fill(m_Awake.begin(), m_Awake.end(), kAwakeSteps); }
+
+	void LooseField::Touch(int x, int z) {
+		const int tx = x / kTile, tz = z / kTile, ox = x % kTile, oz = z % kTile;
+		m_Changed[static_cast<size_t>(tz) * m_Tiles.x + tx] = 1;
+		m_Awake[static_cast<size_t>(tz) * m_Tiles.x + tx] = kAwakeSteps;
+		// (those next to it draw this cell too, and take what slides)
+		const int fx = ox == 0 ? -1 : 0, lx = ox == kTile - 1 ? 1 : 0, fz = oz == 0 ? -1 : 0, lz = oz == kTile - 1 ? 1 : 0;
+		if (!(fx | lx | fz | lz)) return;
+		for (int dz = fz; dz <= lz; dz++) for (int dx = fx; dx <= lx; dx++) {
+			const int nx = tx + dx, nz = tz + dz;
+			if (nx < 0 || nz < 0 || nx >= m_Tiles.x || nz >= m_Tiles.y) continue;
+			m_Changed[static_cast<size_t>(nz) * m_Tiles.x + nx] = 1;
+			m_Awake[static_cast<size_t>(nz) * m_Tiles.x + nx] = kAwakeSteps;
+		}
+	}
+
+	std::vector<int> LooseField::TakeChanged() {
+		std::vector<int> out;
+		for (size_t i = 0; i < m_Changed.size(); i++) if (std::exchange(m_Changed[i], uint8_t{ 0 })) out.push_back(static_cast<int>(i));
+		return out;
+	}
+
+	// ========================================================================
+	// HOW PACKED, HOW MUCH IT HOLDS
+	// ========================================================================
+
+	float LooseField::PackedOf(size_t i) const {
+		if (m_Mass[i] < kThin || m_Of.Packs <= 0.0f) return 0.0f;
+		return std::clamp((1.0f - m_Thick[i] / m_Mass[i]) / m_Of.Packs, 0.0f, 1.0f);
+	}
+
+	// Loose, its strength; more and more as it packs, without end when it can pack no more
+	float LooseField::HoldsNow(size_t i) const { return m_Of.Strength * std::pow(std::max(1.0f - PackedOf(i), 1e-3f), -1.5f); }
+
+	float LooseField::ThickUnder(size_t i, float pressure) const {
+		if (pressure <= m_Of.Strength) return m_Thick[i];
+		const float packed = 1.0f - std::pow(m_Of.Strength / pressure, 1.0f / 1.5f);
+		return std::min(m_Thick[i], m_Mass[i] * (1.0f - m_Of.Packs * packed));
+	}
+
+	float LooseField::HoldsAt(int x, int z, float pressure) const { const size_t i = Index(x, z); return m_Bed[i] + ThickUnder(i, pressure); }
+
+	bool LooseField::TopAt(const glm::vec2& at, float& height, float& thick) const {
+		if (Empty()) return false;
+		const glm::vec2 p = at / m_Cell - 0.5f;
+		if (p.x < -0.5f || p.y < -0.5f || p.x > static_cast<float>(m_Across) - 0.5f || p.y > static_cast<float>(m_Along) - 0.5f) return false;
+		const glm::ivec2 a = glm::clamp(glm::ivec2(glm::floor(p)), glm::ivec2(0), glm::ivec2(m_Across, m_Along) - 1), b = glm::min(a + 1, glm::ivec2(m_Across, m_Along) - 1);
+		const glm::vec2 f = glm::clamp(p - glm::vec2(a), glm::vec2(0.0f), glm::vec2(1.0f));
+		const auto mix = [&](auto&& of) { return glm::mix(glm::mix(of(a.x, a.y), of(b.x, a.y), f.x), glm::mix(of(a.x, b.y), of(b.x, b.y), f.x), f.y); };
+		height = mix([&](int x, int z) { return Top(x, z); });
+		thick = mix([&](int x, int z) { return Thick(x, z); });
+		return true;
+	}
+
+	double LooseField::Mass() const {
+		double sum = 0.0;
+		for (float m : m_Mass) sum += m;
+		return sum * m_Cell * m_Cell;
+	}
+
+	// ========================================================================
+	// WHAT TOUCHES IT
+	// ========================================================================
+
+	bool LooseField::Cover(const std::vector<glm::vec3>& corners, Print& out) const {
+		out.Size = glm::ivec2(0);
+		if (corners.size() < 3 || Empty()) return false;
+		glm::vec2 lo(kNothing), hi(-kNothing);
+		for (const glm::vec3& c : corners) { lo = glm::min(lo, glm::vec2(c.x, c.z)); hi = glm::max(hi, glm::vec2(c.x, c.z)); }
+		const glm::vec2 limit = Size();
+		if (lo.x > limit.x || lo.y > limit.y || hi.x < 0.0f || hi.y < 0.0f) return false;
+		const glm::ivec2 from = glm::clamp(glm::ivec2(glm::ceil(glm::max(lo, glm::vec2(0.0f)) / m_Cell - 0.5f)), glm::ivec2(0), glm::ivec2(m_Across, m_Along) - 1);
+		const glm::ivec2 to = glm::clamp(glm::ivec2(glm::floor(glm::min(hi, limit) / m_Cell - 0.5f)), glm::ivec2(0), glm::ivec2(m_Across, m_Along) - 1);
+		out.From = from;
+		out.Size = glm::max(to - from + 1, glm::ivec2(1));
+		out.Under.assign(static_cast<size_t>(out.Size.x) * out.Size.y, kNothing);
+		out.Over.assign(out.Under.size(), kNothing);
+		bool any = false;
+		const auto put = [&](int x, int z, float y) {
+			const size_t i = static_cast<size_t>(z - from.y) * out.Size.x + (x - from.x);
+			out.Under[i] = std::min(out.Under[i], y);
+			out.Over[i] = out.Over[i] == kNothing ? y : std::max(out.Over[i], y);
+			any = true;
+		};
+		for (size_t t = 0; t + 2 < corners.size(); t += 3) {
+			const glm::vec3 &a = corners[t], &b = corners[t + 1], &c = corners[t + 2];
+			const float area = (b.x - a.x) * (c.z - a.z) - (b.z - a.z) * (c.x - a.x);
+			if (std::abs(area) < 1e-10f) continue;   // (seen on edge)
+			const glm::vec3 min = glm::min(a, glm::min(b, c)), max = glm::max(a, glm::max(b, c));
+			const int x0 = std::max(static_cast<int>(std::ceil(min.x / m_Cell - 0.5f)), from.x), x1 = std::min(static_cast<int>(std::floor(max.x / m_Cell - 0.5f)), from.x + out.Size.x - 1);
+			const int z0 = std::max(static_cast<int>(std::ceil(min.z / m_Cell - 0.5f)), from.y), z1 = std::min(static_cast<int>(std::floor(max.z / m_Cell - 0.5f)), from.y + out.Size.y - 1);
+			for (int z = z0; z <= z1; z++) for (int x = x0; x <= x1; x++) {
+				const float px = (static_cast<float>(x) + 0.5f) * m_Cell - a.x, pz = (static_cast<float>(z) + 0.5f) * m_Cell - a.z;
+				const float v = (px * (c.z - a.z) - pz * (c.x - a.x)) / area, w = ((b.x - a.x) * pz - (b.z - a.z) * px) / area;
+				if (v < -1e-4f || w < -1e-4f || v + w > 1.0001f) continue;
+				put(x, z, a.y + v * (b.y - a.y) + w * (c.y - a.y));
+			}
+		}
+		if (!any) {
+			// Smaller than a cell: the one it is in
+			float low = kNothing, high = -kNothing;
+			glm::vec2 middle(0.0f);
+			for (const glm::vec3& c : corners) { low = std::min(low, c.y); high = std::max(high, c.y); middle += glm::vec2(c.x, c.z); }
+			const glm::ivec2 at(glm::floor(middle / static_cast<float>(corners.size()) / m_Cell));
+			if (at.x < 0 || at.y < 0 || at.x >= m_Across || at.y >= m_Along) { out.Size = glm::ivec2(0); return false; }
+			out.From = at;
+			out.Size = glm::ivec2(1);
+			out.Under.assign(1, low);
+			out.Over.assign(1, high);
+		}
+		return true;
+	}
+
+	void LooseField::Add(size_t i, float mass) {
+		// (it lands as packed as what is there: half way between that and loose)
+		const float ratio = m_Mass[i] > kThin ? 0.5f + 0.5f * m_Thick[i] / m_Mass[i] : 1.0f;
+		m_Mass[i] += mass;
+		m_Thick[i] += mass * ratio;
+	}
+
+	// Takes it down to `thick`. What it cannot pack, and the share that goes to the sides, has to go somewhere else
+	float LooseField::Lower(size_t i, float thick) {
+		thick = std::max(thick, 0.0f);
+		const float before = m_Thick[i];
+		if (thick >= before) return 0.0f;
+		const float ratio = m_Mass[i] > kThin ? before / m_Mass[i] : 1.0f;
+		float out = (before - thick) * m_Of.ToSides / std::max(ratio, 1e-3f);
+		out = std::max(out, m_Mass[i] - thick / std::max(1.0f - m_Of.Packs, 1e-3f));
+		out = std::clamp(out, 0.0f, m_Mass[i]);
+		m_Mass[i] -= out;
+		m_Thick[i] = std::min(thick, m_Mass[i]);
+		if (m_Thick[i] < kThin) { out += m_Mass[i]; m_Mass[i] = m_Thick[i] = 0.0f; }
+		return out;
+	}
+
+	void LooseField::Spread(const Print& print, float mass, const glm::vec2& velocity) {
+		if (mass <= 0.0f) return;
+		// Round it, up to two cells away, more where it goes to
+		struct Place { size_t Cell; float Share; int X, Z; };
+		std::vector<Place> places;
+		float sum = 0.0f;
+		const auto covers = [&](int x, int z) {
+			const glm::ivec2 p = glm::ivec2(x, z) - print.From;
+			if (p.x < 0 || p.y < 0 || p.x >= print.Size.x || p.y >= print.Size.y) return false;
+			const size_t i = static_cast<size_t>(p.y) * print.Size.x + p.x;
+			return print.Under[i] != kNothing && print.Under[i] < Top(x, z) + 1e-3f;
+		};
+		const glm::vec2 middle = glm::vec2(print.From) + 0.5f * glm::vec2(print.Size);
+		const float speed = glm::length(velocity);
+		for (int reach = 1; reach <= 3 && places.empty(); reach++) {
+			const glm::ivec2 from = glm::max(print.From - 2 * reach, glm::ivec2(0)), to = glm::min(print.From + print.Size + 2 * reach, glm::ivec2(m_Across, m_Along));
+			for (int z = from.y; z < to.y; z++) for (int x = from.x; x < to.x; x++) {
+				if (covers(x, z) || m_Roof[Index(x, z)] < Top(x, z) + 1e-3f) continue;
+				// Next to something it covers?
+				float near_ = 0.0f;
+				for (int dz = -2; dz <= 2; dz++) for (int dx = -2; dx <= 2; dx++)
+					if (x + dx >= 0 && z + dz >= 0 && x + dx < m_Across && z + dz < m_Along && covers(x + dx, z + dz)) near_ = std::max(near_, 1.0f / static_cast<float>(dx * dx + dz * dz));
+				if (near_ <= 0.0f && reach < 3) continue;
+				float share = near_ + (reach == 3 ? 0.1f : 0.0f);
+				if (speed > 0.05f) {
+					const glm::vec2 way = glm::vec2(x, z) + 0.5f - middle;
+					const float ahead = glm::dot(way, velocity) / (std::max(glm::length(way), 1e-3f) * speed);
+					share *= 0.15f + 2.0f * std::max(ahead, 0.0f);
+				}
+				places.push_back({ Index(x, z), share, x, z });
+				sum += share;
+			}
+		}
+		if (places.empty() || sum <= 0.0f) {
+			// (walls all round: it stays under)
+			for (int z = 0; z < print.Size.y; z++) for (int x = 0; x < print.Size.x; x++)
+				if (print.Under[static_cast<size_t>(z) * print.Size.x + x] != kNothing) { m_Mass[Index(print.From.x + x, print.From.y + z)] += mass; return; }
+			return;
+		}
+		for (const Place& p : places) { Add(p.Cell, mass * p.Share / sum); Touch(p.X, p.Z); }
+	}
+
+	LooseField::Pressed LooseField::Press(const Print& print, const glm::vec2& velocity) {
+		Pressed done;
+		if (print.Empty()) return done;
+		float out = 0.0f;
+		const float area = m_Cell * m_Cell;
+		for (int z = 0; z < print.Size.y; z++) for (int x = 0; x < print.Size.x; x++) {
+			const size_t p = static_cast<size_t>(z) * print.Size.x + x;
+			if (print.Under[p] == kNothing) continue;
+			const int cx = print.From.x + x, cz = print.From.y + z;
+			const size_t i = Index(cx, cz);
+			const float top = m_Bed[i] + m_Thick[i];
+			// (buried: what is over it stays there)
+			if (print.Under[p] >= top - 1e-5f || print.Over[p] < top - 0.02f || m_Thick[i] <= 0.0f) continue;
+			const float before = m_Thick[i], held = HoldsNow(i);
+			out += Lower(i, print.Under[p] - m_Bed[i]);
+			const float gone = before - m_Thick[i];
+			done.Volume += gone * area;
+			done.Work += gone * area * held;
+			if (gone > kThin) Touch(cx, cz);
+		}
+		Spread(print, out, velocity);
+		return done;
+	}
+
+	void LooseField::Contacts(const Print& print, size_t most, std::vector<Contact>& out) const {
+		out.clear();
+		if (print.Empty()) return;
+		int step = 1;
+		while (static_cast<size_t>((print.Size.x + step - 1) / step) * ((print.Size.y + step - 1) / step) > std::max<size_t>(most, 1)) step++;
+		const float area = m_Cell * m_Cell * static_cast<float>(step * step);
+		// (never one line of cells along its edge)
+		const int first = step / 2;
+		for (int z = std::min(first, print.Size.y - 1); z < print.Size.y; z += step) for (int x = std::min(first, print.Size.x - 1); x < print.Size.x; x += step) {
+			const size_t p = static_cast<size_t>(z) * print.Size.x + x;
+			if (print.Under[p] == kNothing) continue;
+			const int cx = print.From.x + x, cz = print.From.y + z;
+			const size_t i = Index(cx, cz);
+			const float top = m_Bed[i] + m_Thick[i];
+			if (m_Thick[i] < 2e-3f || print.Under[p] > top + 5e-3f) continue;
+			Contact c;
+			c.At = (glm::vec2(cx, cz) + 0.5f) * m_Cell;
+			c.Height = std::min(top, print.Under[p]);
+			c.Gap = print.Under[p] - top;
+			c.Area = area;
+			c.Holds = HoldsNow(i);
+			// The underside of the thing, that is the shape the material took
+			const auto at = [&](int dx, int dz) {
+				const int nx = x + dx, nz = z + dz;
+				if (nx < 0 || nz < 0 || nx >= print.Size.x || nz >= print.Size.y) return print.Under[p];
+				const float u = print.Under[static_cast<size_t>(nz) * print.Size.x + nx];
+				return u == kNothing ? print.Under[p] : u;
+			};
+			c.Normal = glm::normalize(glm::vec3((at(-1, 0) - at(1, 0)) / (2.0f * m_Cell), 1.0f, (at(0, -1) - at(0, 1)) / (2.0f * m_Cell)));
+			out.push_back(c);
+		}
+	}
+
+	LooseField::Pressed LooseField::Step(const glm::vec2& at, const glm::vec2& forward, const glm::vec2& half, float height, float pressure) {
+		Pressed done;
+		if (Empty()) return done;
+		const glm::vec2 f = glm::length(forward) > 1e-4f ? glm::normalize(forward) : glm::vec2(0.0f, 1.0f), s(f.y, -f.x);
+		const float reach = std::max(half.x, half.y);
+		Print print;
+		const glm::ivec2 from = glm::max(glm::ivec2(glm::floor((at - reach) / m_Cell)), glm::ivec2(0)), to = glm::min(glm::ivec2(glm::ceil((at + reach) / m_Cell)), glm::ivec2(m_Across, m_Along) - 1);
+		if (from.x > to.x || from.y > to.y) return done;
+		print.From = from;
+		print.Size = to - from + 1;
+		print.Under.assign(static_cast<size_t>(print.Size.x) * print.Size.y, kNothing);
+		for (int z = 0; z < print.Size.y; z++) for (int x = 0; x < print.Size.x; x++) {
+			const glm::vec2 d = (glm::vec2(from + glm::ivec2(x, z)) + 0.5f) * m_Cell - at;
+			// (a sole narrower than a cell still leaves its line)
+			const glm::vec2 q(glm::dot(d, s) / std::max(half.x, 0.55f * m_Cell), glm::dot(d, f) / std::max(half.y, 0.55f * m_Cell));
+			if (glm::dot(q, q) > 1.0f) continue;
+			const size_t i = Index(from.x + x, from.y + z);
+			print.Under[static_cast<size_t>(z) * print.Size.x + x] = std::max(height, m_Bed[i] + ThickUnder(i, pressure));
+		}
+		print.Over.assign(print.Under.size(), kNothing);
+		return Press(print, glm::vec2(0.0f));
+	}
+
+	float LooseField::Dig(const glm::vec2& at, float radius, float depth) {
+		if (Empty() || radius <= 0.0f || depth <= 0.0f) return 0.0f;
+		const float reach = radius * 1.8f;
+		const glm::ivec2 from = glm::max(glm::ivec2(glm::floor((at - reach) / m_Cell)), glm::ivec2(0)), to = glm::min(glm::ivec2(glm::ceil((at + reach) / m_Cell)), glm::ivec2(m_Across, m_Along) - 1);
+		float out = 0.0f, sum = 0.0f;
+		std::vector<std::pair<glm::ivec2, float>> rim;
+		for (int z = from.y; z <= to.y; z++) for (int x = from.x; x <= to.x; x++) {
+			const float r = glm::length((glm::vec2(x, z) + 0.5f) * m_Cell - at) / radius;
+			const size_t i = Index(x, z);
+			if (r < 1.0f) {
+				const float down = std::min(depth * (1.0f - r * r), m_Thick[i]);
+				if (down <= kThin) continue;
+				const float share = down / m_Thick[i], mass = m_Mass[i] * share;
+				m_Mass[i] -= mass;
+				m_Thick[i] -= down;
+				out += mass;
+				Touch(x, z);
+			}
+			else if (r < 1.8f) {
+				// (uneven, as what is thrown falls)
+				const float share = (1.8f - r) * (0.4f + 1.2f * Fract(std::sin(static_cast<float>(x) * 12.9898f + static_cast<float>(z) * 78.233f) * 43758.547f));
+				rim.push_back({ { x, z }, share });
+				sum += share;
+			}
+		}
+		// Not all of it falls so near
+		if (sum > 0.0f) for (const auto& [p, share] : rim) if (const float mass = 0.75f * out * share / sum; mass > 0.0f) { Add(Index(p.x, p.y), mass); Touch(p.x, p.y); }
+		return out * m_Cell * m_Cell;
+	}
+
+	void LooseField::Pour(const glm::vec2& at, float radius, float volume) {
+		if (Empty() || volume == 0.0f) return;
+		radius = std::max(radius, 0.6f * m_Cell);
+		const glm::ivec2 from = glm::max(glm::ivec2(glm::floor((at - radius) / m_Cell)), glm::ivec2(0)), to = glm::min(glm::ivec2(glm::ceil((at + radius) / m_Cell)), glm::ivec2(m_Across, m_Along) - 1);
+		float sum = 0.0f;
+		const auto share = [&](int x, int z) { const float r = glm::length((glm::vec2(x, z) + 0.5f) * m_Cell - at) / radius; return std::max(1.0f - r * r, 0.0f); };
+		for (int z = from.y; z <= to.y; z++) for (int x = from.x; x <= to.x; x++) sum += share(x, z);
+		if (sum <= 0.0f) return;
+		for (int z = from.y; z <= to.y; z++) for (int x = from.x; x <= to.x; x++) {
+			const float s = share(x, z);
+			if (s <= 0.0f) continue;
+			const float mass = volume / (m_Cell * m_Cell) * s / sum;
+			const size_t i = Index(x, z);
+			if (mass > 0.0f) Add(i, mass);
+			else if (m_Mass[i] > 0.0f) { const float left = std::max(m_Mass[i] + mass, 0.0f) / m_Mass[i]; m_Mass[i] *= left; m_Thick[i] *= left; }
+			Touch(x, z);
+		}
+	}
+
+	void LooseField::Block(const Print& print) {
+		for (int z = 0; z < print.Size.y; z++) for (int x = 0; x < print.Size.x; x++) {
+			const float under = print.Under[static_cast<size_t>(z) * print.Size.x + x];
+			if (under == kNothing) continue;
+			const size_t i = Index(print.From.x + x, print.From.y + z);
+			const float over = print.Over[static_cast<size_t>(z) * print.Size.x + x];
+			if (over < m_Bed[i] + m_Thick[i] - 0.02f) continue;   // buried
+			if (m_Roof[i] == kNothing) m_Blocked.push_back(static_cast<uint32_t>(i));
+			m_Roof[i] = std::min(m_Roof[i], under);
+		}
+	}
+
+	void LooseField::ClearBlocked() {
+		for (uint32_t i : m_Blocked) m_Roof[i] = kNothing;
+		m_Blocked.clear();
+	}
+
+	// ========================================================================
+	// TIME
+	// ========================================================================
+
+	bool LooseField::Relax(int tile, bool backwards) {
+		const int tx = tile % m_Tiles.x, tz = tile / m_Tiles.x;
+		const int x0 = tx * kTile, z0 = tz * kTile, x1 = std::min(x0 + kTile, m_Across), z1 = std::min(z0 + kTile, m_Along);
+		const float loose = std::tan(glm::radians(std::clamp(m_Of.Repose, 1.0f, 88.0f))) * m_Cell, packed = std::tan(glm::radians(std::clamp(m_Of.PackedRepose, 1.0f, 88.0f))) * m_Cell;
+		const float share = 0.25f * std::clamp(m_Of.Flow, 0.02f, 1.0f);
+		static constexpr int kTo[4][2] = { { 1, 0 }, { 0, 1 }, { 1, 1 }, { -1, 1 } };
+		bool moved = false;
+		for (int k = 0; k < (z1 - z0) * (x1 - x0); k++) {
+			const int n = backwards ? (z1 - z0) * (x1 - x0) - 1 - k : k;
+			const int x = x0 + n % (x1 - x0), z = z0 + n / (x1 - x0);
+			const size_t a = Index(x, z);
+			for (int d = 0; d < 4; d++) {
+				const int ox = x + kTo[d][0], oz = z + kTo[d][1];
+				if (ox < 0 || ox >= m_Across || oz >= m_Along) continue;
+				const size_t b = Index(ox, oz);
+				if (m_Thick[a] <= 0.0f && m_Thick[b] <= 0.0f) continue;
+				const float diff = m_Bed[a] + m_Thick[a] - m_Bed[b] - m_Thick[b];
+				const size_t high = diff > 0.0f ? a : b, low = diff > 0.0f ? b : a;
+				if (m_Thick[high] <= 0.0f) continue;
+				const float limit = (d < 2 ? 1.0f : 1.41421356f) * glm::mix(loose, packed, PackedOf(high));
+				const float over = std::abs(diff) - limit;
+				if (over < kSlack * m_Cell) continue;
+				float t = std::min(over * share, m_Thick[high]);
+				if (m_Roof[low] != kNothing) t = std::min(t, m_Roof[low] - m_Bed[low] - m_Thick[low]);
+				if (t < 1e-5f) continue;
+				const float mass = m_Mass[high] * t / m_Thick[high];
+				m_Mass[high] -= mass;
+				m_Thick[high] -= t;
+				if (m_Thick[high] < kThin * 0.1f) { m_Mass[low] += m_Mass[high]; m_Mass[high] = m_Thick[high] = 0.0f; }
+				m_Mass[low] += mass;
+				m_Thick[low] += t;
+				moved = true;
+				Touch(x, z);
+				Touch(ox, oz);
+			}
+		}
+		return moved;
+	}
+
+	void LooseField::Step(float dt, float falls) {
+		if (Empty() || dt <= 0.0f) return;
+		if (falls != 0.0f) {
+			// Some tiles in each step, with what fell since their last time: a millimetre or so, not to be seen as steps
+			const int count = static_cast<int>(m_Awake.size()), round = std::clamp(static_cast<int>(0.001f / (std::abs(falls) * dt)), 1, 240), now = (count + round - 1) / round;
+			for (int k = 0; k < now; k++) {
+				const int tile = m_NextFall;
+				const int x0 = tile % m_Tiles.x * kTile, z0 = tile / m_Tiles.x * kTile;
+				const float each = falls * dt * static_cast<float>(count) / static_cast<float>(now);
+				for (int z = z0; z < std::min(z0 + kTile, m_Along); z++) for (int x = x0; x < std::min(x0 + kTile, m_Across); x++) {
+					const size_t i = Index(x, z);
+					if (each > 0.0f) {
+						if (m_Roof[i] != kNothing) continue;
+						const float some = m_FallShare.size() == m_Mass.size() ? each * m_FallShare[i] : each;
+						m_Mass[i] += some;
+						m_Thick[i] += some;
+					}
+					else if (m_Mass[i] > 0.0f) { const float left = std::max(m_Mass[i] + each, 0.0f) / m_Mass[i]; m_Mass[i] *= left; m_Thick[i] *= left; }
+				}
+				// (the ones after it draw its last line)
+				for (int k2 = 0; k2 < 4; k2++) if (const int ox = tile % m_Tiles.x + (k2 & 1), oz = tile / m_Tiles.x + (k2 >> 1); ox < m_Tiles.x && oz < m_Tiles.y) m_Changed[static_cast<size_t>(oz) * m_Tiles.x + ox] = 1;
+				m_Awake[tile] = std::max<uint8_t>(m_Awake[tile], 2);
+				m_NextFall = (m_NextFall + 1) % count;
+			}
+		}
+		m_Backwards = !m_Backwards;
+		m_AwakeCount = 0;
+		const int count = static_cast<int>(m_Awake.size());
+		for (int k = 0; k < count; k++) {
+			const int tile = m_Backwards ? count - 1 - k : k;
+			if (!m_Awake[tile]) continue;
+			m_AwakeCount++;
+			m_Awake[tile]--;
+			Relax(tile, m_Backwards);   // (what moves wakes it up again)
+		}
+	}
+
+	void LooseField::Settle(int steps) {
+		WakeAll();
+		for (int i = 0; i < steps; i++) { Step(1.0f / 60.0f); if (!m_AwakeCount) break; }
+	}
+
+}

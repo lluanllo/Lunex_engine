@@ -27,6 +27,11 @@ namespace Lunex {
 				Entry<TransformComponent>("Transform", DrawTransform, nullptr),
 				// Rendering
 				Entry<CameraComponent>("Camera", DrawCamera, "What the game sees through"),
+				// (what makes its own mesh goes over it)
+				Entry<TerrainComponent>("Terrain", DrawTerrain, "Ground to sculpt and paint"),
+				Entry<LooseGroundComponent>("Loose Ground", DrawLooseGround, "Snow, sand, ash or mud that keeps the prints of what touches it"),
+				Entry<WaterComponent>("Water", DrawWater, "A lake, a river along a curve or a jet"),
+				Entry<ClothComponent>("Cloth", DrawCloth, "A flag or a curtain"),
 				Entry<MeshComponent>("Mesh Renderer", DrawMesh, "A 3D model and its material"),
 				Entry<MaterialComponent>("Material", DrawMaterial, nullptr),   // comes with the mesh
 				Entry<LightComponent>("Light", DrawLight, "Sun, bulb or torch"),
@@ -35,7 +40,6 @@ namespace Lunex {
 				Entry<CircleRendererComponent>("Circle Renderer", DrawCircleRenderer, "A disc or a ring"),
 				Entry<TextComponent>("Text", DrawTextRenderer, "Letters in the world"),
 				Entry<GeometryNodesComponent>("Geometry Nodes", DrawGeometryNodes, "Makes or changes the mesh with nodes"),
-				Entry<TerrainComponent>("Terrain", DrawTerrain, "Ground to sculpt and paint"),
 				Entry<VolumeComponent>("Volume", DrawVolume, "Fog or smoke inside a box"),
 				Entry<GasDomainComponent>("Gas Domain", DrawGasDomain, "The box where fire and smoke are simulated"),
 				Entry<GasSourceComponent>("Gas Source", DrawGasSource, "Feeds fire or smoke to the domains it is in"),
@@ -87,9 +91,7 @@ namespace Lunex {
 				Entry<ForceFieldComponent>("Force Field", DrawForceField, "Wind, magnets, whirlwinds and pushes on all that moves"),
 				Entry<DestructibleComponent>("Destructible", DrawDestructible, "Breaks into pieces where it is hit"),
 				Entry<RenderStyleComponent>("Render Style", DrawRenderStyle, "The look of the scene: your own light and effects over the image"),
-				Entry<WaterComponent>("Water", DrawWater, "A lake, a river along a curve or a jet"),
 				Entry<SoftBodyComponent>("Soft Body", DrawSoftBody, "Gives way and comes back: jelly, a cushion, a tyre"),
-				Entry<ClothComponent>("Cloth", DrawCloth, "A flag or a curtain"),
 				Entry<RagdollComponent>("Ragdoll", DrawRagdoll, "The skeleton falls as a body"),
 				Entry<Rigidbody2DComponent>("Rigidbody 2D", DrawRigidbody2D, "Falls and collides in 2D"),
 				Entry<BoxCollider2DComponent>("Box Collider 2D", DrawBoxCollider2D, "Collides as a rectangle"),
