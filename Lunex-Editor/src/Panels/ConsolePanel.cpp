@@ -7,10 +7,13 @@
 
 #include "../UI/UIComponents.h"
 #include "../UI/UILayout.h"
+#include "UI/Controls/ContextMenu.h"
+#include "UI/Icons/Icons.h"
 
 #include <imgui.h>
 
 #include <algorithm>
+#include <fstream>
 #include <sstream>
 #include <chrono>
 
@@ -33,7 +36,7 @@ namespace Lunex {
 	}
 
 	void ConsoleTab::Draw() {
-		m_LogOutput.Render();
+		m_LogOutput.RenderMessages();
 	}
 
 	// ========================================
@@ -548,71 +551,53 @@ namespace Lunex {
 	void ConsolePanel::OnImGuiRender() {
 		using namespace UI;
 
-		ScopedColor windowColors({
-			{ImGuiCol_WindowBg, m_Style.WindowBg}
-			});
-
 		if (!BeginPanel("Console")) {
 			EndPanel();
 			return;
 		}
 
-		// ===== TAB BAR =====
-		DrawTabBar();
+		// (a single log has no need of a tab: the menu makes more)
+		if (m_Tabs.size() > 1) DrawTabBar();
 
-		// ===== TOOLBAR =====
-		DrawToolbar();
-
-		// ===== TAB CONTENT =====
-		if (m_ActiveTabIndex >= 0 && m_ActiveTabIndex < (int)m_Tabs.size()) {
-			// Child with scroll for log content
-			float inputHeight = m_Tabs[m_ActiveTabIndex]->IsTerminal() ? 0 : 30.0f;
-
-			if (BeginChild("##TabContent", Size(0, -inputHeight), false)) {
-				m_Tabs[m_ActiveTabIndex]->Draw();
+		if (ConsoleTab* tab = GetActiveTab()) {
+			if (tab->IsTerminal()) {
+				if (BeginChild("##TabContent", Size(0, 0), false)) tab->Draw();
+				EndChild();
 			}
-			EndChild();
-		}
-
-		// ===== COMMAND INPUT (only for non-terminal tabs) =====
-		if (m_ActiveTabIndex >= 0 && m_ActiveTabIndex < (int)m_Tabs.size() && !m_Tabs[m_ActiveTabIndex]->IsTerminal()) {
-			Separator();
-			DrawCommandInput();
-		}
-
-		if (m_ShowCommandHelp) {
-			DrawCommandHelp();
+			else {
+				tab->GetOutput().RenderFilterBar([this] { DrawActions(); }, 50.0f);
+				if (BeginChild("##TabContent", Size(0, -ImGui::GetFrameHeightWithSpacing()), false)) tab->Draw();
+				EndChild();
+				DrawCommandInput();
+			}
 		}
 
 		EndPanel();
 	}
 
+	void ConsolePanel::DrawNewTabItems() {
+		using namespace UI;
+		if (ContextMenu::Item("New Log", Icon::List)) AddTab("Log " + std::to_string(m_Tabs.size() + 1));
+		if (ContextMenu::Item("PowerShell", Icon::AssetScript)) AddTerminalTab("PowerShell", GetTerminalWorkingDirectory(), TerminalType::PowerShell);
+		if (ContextMenu::Item("Command Prompt", Icon::AssetScript)) AddTerminalTab("CMD", GetTerminalWorkingDirectory(), TerminalType::CMD);
+	}
+
 	void ConsolePanel::DrawTabBar() {
 		using namespace UI;
-
-		ScopedStyle tabPadding(ImGuiStyleVar_FramePadding, ImVec2(8, 4));
-		ScopedColor tabColors({
-			{ImGuiCol_Tab, m_Style.TabBg},
-			{ImGuiCol_TabActive, m_Style.TabActive},
-			{ImGuiCol_TabHovered, m_Style.TabHovered}
-		});
 
 		if (BeginTabBar("##console_tabs", ImGuiTabBarFlags_Reorderable | ImGuiTabBarFlags_AutoSelectNewTabs | ImGuiTabBarFlags_FittingPolicyScroll)) {
 			for (int i = 0; i < (int)m_Tabs.size(); i++) {
 				bool open = true;
 
-				std::string tabName = m_Tabs[i]->GetName();
-				if (m_Tabs[i]->IsTerminal())
-					tabName = ">_ " + tabName;
-
-				if (BeginTabItem(tabName, &open)) {
+				if (ImGui::BeginTabItem(m_Tabs[i]->GetName().c_str(), &open, m_SelectTab == i ? ImGuiTabItemFlags_SetSelected : 0)) {
 					m_ActiveTabIndex = i;
 					m_Tabs[i]->SetActive(true);
-					EndTabItem();
+					ImGui::EndTabItem();
 				}
 				else {
 					m_Tabs[i]->SetActive(false);
 				}
+				if (m_SelectTab == i) m_SelectTab = -1;
 
 				if (!open && m_Tabs.size() > 1) {
 					m_Tabs.erase(m_Tabs.begin() + i);
@@ -622,81 +607,49 @@ namespace Lunex {
 				}
 			}
 
-			if (TabButton("+")) {
-				OpenPopup("AddTabPopup");
-			}
-
-			if (BeginPopup("AddTabPopup")) {
-				if (MenuItem("Log Tab"))
-					AddTab("Tab " + std::to_string(m_Tabs.size() + 1));
-				Separator();
-				if (MenuItem("PowerShell Terminal"))
-					AddTerminalTab("PowerShell", GetTerminalWorkingDirectory(), TerminalType::PowerShell);
-				if (MenuItem("CMD Terminal"))
-					AddTerminalTab("CMD", GetTerminalWorkingDirectory(), TerminalType::CMD);
-				EndPopup();
+			if (TabButton("+")) OpenPopup("AddTabPopup");
+			if (ContextMenu::Begin("AddTabPopup")) {
+				DrawNewTabItems();
+				ContextMenu::End();
 			}
 
 			EndTabBar();
 		}
 	}
 
-	void ConsolePanel::DrawToolbar() {
+	void ConsolePanel::DrawActions() {
 		using namespace UI;
-
-		ScopedStyle padding(ImGuiStyleVar_FramePadding, ImVec2(4, 2));
-		ScopedColor toolbarBg(ImGuiCol_ChildBg, m_Style.ToolbarBg);
-
-		if (Button("Clear All", ButtonVariant::Default, ButtonSize::Small)) {
-			for (auto& tab : m_Tabs)
-				tab->Clear();
+		IconButtonProps button;
+		button.Size = 23.0f;
+		button.Tooltip = "Clear";
+		if (IconButton("##clear", Icon::Trash, button)) if (ConsoleTab* tab = GetActiveTab()) tab->Clear();
+		ImGui::SameLine();
+		button.Tooltip = "Options, terminals and export";
+		if (IconButton("##menu", Icon::Settings, button)) ImGui::OpenPopup("ConsoleMenu");
+		if (ContextMenu::Begin("ConsoleMenu")) {
+			if (ConsoleTab* tab = GetActiveTab()) tab->GetOutput().DrawMenuItems();
+			if (ContextMenu::Item("Export What Is Shown...", Icon::File)) ExportShown();
+			if (ContextMenu::Item("List the Commands", Icon::Search)) ExecuteCommand("help");
+			ContextMenu::Section("New Tab");
+			DrawNewTabItems();
+			ContextMenu::End();
 		}
+	}
 
-		SameLine();
-
-		if (Button("Export...", ButtonVariant::Default, ButtonSize::Small) && m_ActiveTabIndex >= 0 && m_ActiveTabIndex < (int)m_Tabs.size()) {
-			std::string path = FileDialogs::SaveFile("Text (*.txt)\0*.txt\0");
-			if (!path.empty()) {
-				if (std::filesystem::path(path).extension().empty()) path += ".txt";
-				const int lines = m_Tabs[m_ActiveTabIndex]->GetOutput().Save(path);
-				if (lines < 0) AddLog("Could not write " + path, LogLevel::Error, "System");
-				else AddLog(std::to_string(lines) + " lines written to " + path, LogLevel::Info, "System");
-			}
-		}
-		if (ImGui::IsItemHovered()) ImGui::SetTooltip("Write the lines of this tab that the filters show to a text file");
-
-		SameLine();
-
-		Checkbox("Help", m_ShowCommandHelp);
-
-		SameLine(0, 20);
-
-		// Quick terminal buttons
-		ScopedColor terminalBtnColors({
-			{ImGuiCol_Button, Color(0.171f, 0.171f, 0.171f, 1.0f)},
-			{ImGuiCol_ButtonHovered, Color(0.237f, 0.237f, 0.237f, 1.0f)}
-			});
-
-		if (Button(">_ PowerShell")) {
-			AddTerminalTab("PowerShell", GetTerminalWorkingDirectory(), TerminalType::PowerShell);
-		}
-
-		SameLine();
-
-		if (Button(">_ CMD")) {
-			AddTerminalTab("CMD", GetTerminalWorkingDirectory(), TerminalType::CMD);
-		}
+	void ConsolePanel::ExportShown() {
+		std::string path = FileDialogs::SaveFile("Text (*.txt)\0*.txt\0");
+		ConsoleTab* tab = GetActiveTab();
+		if (path.empty() || !tab) return;
+		if (std::filesystem::path(path).extension().empty()) path += ".txt";
+		const int lines = tab->GetOutput().Save(path);
+		if (lines < 0) AddLog("Could not write " + path, LogLevel::Error, "System");
+		else AddLog(std::to_string(lines) + " lines written to " + path, LogLevel::Info, "System");
 	}
 
 	void ConsolePanel::DrawCommandInput() {
 		using namespace UI;
 
 		ImGui::PushItemWidth(-1);
-
-		ScopedColor inputColors({
-			{ImGuiCol_FrameBg, m_Style.InputBg},
-			{ImGuiCol_FrameBgActive, Color(0.26f, 0.59f, 0.98f, 0.50f)}
-			});
 
 		ImGuiInputTextFlags inputFlags = ImGuiInputTextFlags_EnterReturnsTrue |
 			ImGuiInputTextFlags_CallbackHistory |
@@ -730,19 +683,20 @@ namespace Lunex {
 				break;
 			}
 			case ImGuiInputTextFlags_CallbackCompletion: {
-				console->AutoComplete();
+				console->AutoComplete(data);
 				break;
 			}
 			}
 			return 0;
 			};
 
-		if (ImGui::InputTextWithHint("##input", "Enter command...", m_InputBuffer, sizeof(m_InputBuffer), inputFlags, inputCallback, (void*)this)) {
+		if (ImGui::InputTextWithHint("##input", "Command... (Tab completes it)", m_InputBuffer, sizeof(m_InputBuffer), inputFlags, inputCallback, (void*)this)) {
 			ProcessInput();
 			m_ReclaimFocus = true;
 		}
 
-		ImGui::SetItemDefaultFocus();
+		if (ImGui::IsItemActive()) DrawSuggestions();
+
 		if (m_ReclaimFocus) {
 			ImGui::SetKeyboardFocusHere(-1);
 			m_ReclaimFocus = false;
@@ -751,21 +705,25 @@ namespace Lunex {
 		ImGui::PopItemWidth();
 	}
 
-	void ConsolePanel::DrawCommandHelp() {
-		using namespace UI;
-
-		Separator();
-
-		TextStyled("Available Commands:", TextVariant::Primary);
-		AddSpacing(SpacingValues::SM);
-
-		for (const auto& [name, cmd] : m_Commands) {
-			BulletText(name + " - " + cmd.Description);
-			if (!cmd.Usage.empty()) {
-				Indent(16.0f);
-				TextStyled(("Usage: " + cmd.Usage), TextVariant::Muted);
-				Unindent(16.0f);
+	void ConsolePanel::DrawSuggestions() {
+		const std::string text = m_InputBuffer;
+		if (text.empty()) return;
+		const auto found = CommandsLike(text.substr(0, text.find(' ')));
+		if (found.empty()) return;
+		constexpr size_t kMost = 8;
+		ImGui::SetNextWindowPos(ImVec2(ImGui::GetItemRectMin().x, ImGui::GetItemRectMin().y - 4.0f), ImGuiCond_Always, ImVec2(0.0f, 1.0f));
+		if (ImGui::BeginTooltip()) {
+			// (with its arguments once it is written)
+			const auto known = m_Commands.find(found[0].first);
+			if (found.size() == 1 && known != m_Commands.end() && !known->second.Usage.empty()) ImGui::TextUnformatted(known->second.Usage.c_str());
+			else for (size_t i = 0; i < std::min(found.size(), kMost); i++) {
+				ImGui::TextUnformatted(found[i].first.c_str());
+				ImGui::SameLine(110.0f);
+				ImGui::TextDisabled("%s", found[i].second.c_str());
 			}
+			if (found.size() > kMost) ImGui::TextDisabled("and %d more", static_cast<int>(found.size() - kMost));
+			if (found.size() == 1) ImGui::TextDisabled("%s", found[0].second.c_str());
+			ImGui::EndTooltip();
 		}
 	}
 
@@ -788,8 +746,28 @@ namespace Lunex {
 		ExecuteCommand(command);
 	}
 
-	void ConsolePanel::AutoComplete() {
-		AddLog("Auto-complete not yet implemented", LogLevel::Info, "System");
+	std::vector<std::pair<std::string, std::string>> ConsolePanel::CommandsLike(const std::string& text) const {
+		std::vector<std::pair<std::string, std::string>> found;
+		for (const auto& [name, command] : m_Commands) if (name.rfind(text, 0) == 0) found.emplace_back(name, command.Description);
+		for (const Plugins::Command& command : Plugins::GetCommands()) if (command.Name.rfind(text, 0) == 0) found.emplace_back(command.Name, command.Help);
+		return found;
+	}
+
+	void ConsolePanel::AutoComplete(ImGuiInputTextCallbackData* data) {
+		const std::string text(data->Buf, data->BufTextLen);
+		if (text.empty() || text.find(' ') != std::string::npos) return;
+		const auto found = CommandsLike(text);
+		if (found.empty()) return;
+		// As far as all of them say the same
+		std::string common = found[0].first;
+		for (const auto& [name, help] : found) {
+			size_t same = 0;
+			while (same < common.size() && same < name.size() && common[same] == name[same]) same++;
+			common.resize(same);
+		}
+		if (found.size() == 1) common += ' ';
+		data->DeleteChars(0, data->BufTextLen);
+		data->InsertChars(0, common.c_str());
 	}
 
 	std::vector<std::string> ConsolePanel::ParseCommandLine(const std::string& commandLine) {
@@ -828,12 +806,12 @@ namespace Lunex {
 
 	void ConsolePanel::AddTab(const std::string& name) {
 		m_Tabs.push_back(std::make_shared<ConsoleTab>(name));
-		m_ActiveTabIndex = (int)m_Tabs.size() - 1;
+		m_ActiveTabIndex = m_SelectTab = (int)m_Tabs.size() - 1;
 	}
 
 	void ConsolePanel::AddTerminalTab(const std::string& name, const std::filesystem::path& workingDirectory, TerminalType type) {
 		m_Tabs.push_back(std::make_shared<TerminalTab>(name, workingDirectory, type));
-		m_ActiveTabIndex = (int)m_Tabs.size() - 1;
+		m_ActiveTabIndex = m_SelectTab = (int)m_Tabs.size() - 1;
 	}
 
 	void ConsolePanel::RemoveTab(const std::string& name) {
@@ -850,7 +828,7 @@ namespace Lunex {
 	void ConsolePanel::SwitchToTab(const std::string& name) {
 		for (int i = 0; i < (int)m_Tabs.size(); i++) {
 			if (m_Tabs[i]->GetName() == name) {
-				m_ActiveTabIndex = i;
+				m_ActiveTabIndex = m_SelectTab = i;
 				break;
 			}
 		}
@@ -953,11 +931,8 @@ namespace Lunex {
 		RegisterCommand("history", "Show command history", "history",
 			[this](const std::vector<std::string>& args) { CmdHistory(args); });
 
-		RegisterCommand("script", "Execute a script file", "script <filename>",
+		RegisterCommand("script", "Run the commands of a text file, one per line", "script <file, from the assets folder>",
 			[this](const std::vector<std::string>& args) { CmdScript(args); });
-
-		RegisterCommand("exit", "Close the application", "exit",
-			[this](const std::vector<std::string>& args) { CmdExit(args); });
 	}
 
 	void ConsolePanel::CmdHelp(const std::vector<std::string>& args) {
@@ -1009,10 +984,21 @@ namespace Lunex {
 			return;
 		}
 
-		AddLog("Script execution not yet implemented: " + args[0], LogLevel::Warning, "Script");
-	}
-
-	void ConsolePanel::CmdExit(const std::vector<std::string>& args) {
-		AddLog("Closing application...", LogLevel::Info, "System");
+		static int s_Depth = 0;   // (one that runs itself)
+		std::string name = args[0];
+		for (size_t i = 1; i < args.size(); i++) name += " " + args[i];
+		std::ifstream file(GetTerminalWorkingDirectory() / name);
+		if (!file || s_Depth > 8) {
+			AddLog(file ? "Too many scripts inside others: " + name : "There is no file " + name, LogLevel::Error, "Command");
+			return;
+		}
+		s_Depth++;
+		for (std::string line; std::getline(file, line);) {
+			if (!line.empty() && line.back() == '\r') line.pop_back();
+			if (line.empty() || line[0] == '#') continue;
+			AddLog("> " + line, LogLevel::Info, "Command");
+			ExecuteCommand(line);
+		}
+		s_Depth--;
 	}
 }

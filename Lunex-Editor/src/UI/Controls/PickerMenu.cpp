@@ -193,14 +193,15 @@ namespace Lunex::UI::PickerMenu {
 		}
 	}
 
-	bool Begin(const char* popup) {
+	bool Begin(const char* popup, bool centered) {
 		// Inside the editor: where it did not fit, it would open in a window of its own
 		if (ImGui::IsPopupOpen(popup)) {
 			const ImGuiViewport* screen = ImGui::GetMainViewport();
 			const ImVec2 mouse = ImGui::GetMousePos(), size = Size();
 			const float margin = 24.0f;   // its padding and some air
 			const ImVec2 last(screen->WorkPos.x + screen->WorkSize.x - size.x - margin, screen->WorkPos.y + screen->WorkSize.y - size.y - margin);
-			ImGui::SetNextWindowPos(ImVec2(std::max(std::min(mouse.x, last.x), screen->WorkPos.x), std::max(std::min(mouse.y, last.y), screen->WorkPos.y)), ImGuiCond_Appearing);
+			if (centered) ImGui::SetNextWindowPos(ImVec2(screen->WorkPos.x + (screen->WorkSize.x - size.x) * 0.5f, screen->WorkPos.y + screen->WorkSize.y * 0.14f), ImGuiCond_Appearing);
+			else ImGui::SetNextWindowPos(ImVec2(std::max(std::min(mouse.x, last.x), screen->WorkPos.x), std::max(std::min(mouse.y, last.y), screen->WorkPos.y)), ImGuiCond_Appearing);
 		}
 		return ContextMenu::Begin(popup);
 	}

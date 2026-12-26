@@ -31,6 +31,8 @@ namespace Lunex::UI {
 		Render, RayTracing, Raster, Physics,
 		// Editing (context menus)
 		Duplicate, Link, Trash, Pencil, Frame, Hierarchy, Child,
+		// Menus of the editor
+		Save, Undo, Redo, Cut, Paste, Exit, History, Branch, Plugin, Console, Chart, Timeline, Interface, Keyboard, Palette, Package, Info,
 	};
 
 	// Draws `icon` in the square [pos, pos + size]

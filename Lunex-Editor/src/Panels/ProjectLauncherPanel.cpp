@@ -130,6 +130,13 @@ namespace Lunex {
 		if (m_Selected >= static_cast<int>(m_Recent.size())) m_Selected = -1;
 	}
 
+	std::vector<std::filesystem::path> ProjectLauncherPanel::GetRecentProjects() const {
+		std::vector<std::filesystem::path> projects;
+		std::error_code error;
+		for (const RecentProject& project : m_Recent) if (std::filesystem::exists(project.ProjectFile, error)) projects.push_back(project.ProjectFile);
+		return projects;
+	}
+
 	void ProjectLauncherPanel::AddRecentProject(const std::filesystem::path& projectFile) {
 		std::error_code ec;
 		std::filesystem::path abs = std::filesystem::weakly_canonical(projectFile, ec);

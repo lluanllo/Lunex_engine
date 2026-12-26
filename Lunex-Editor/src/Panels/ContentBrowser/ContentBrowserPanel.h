@@ -57,6 +57,7 @@ namespace Lunex {
 			m_Selection.Clear();
 			m_Selection.Add(file);
 		}
+		void OpenAsset(const std::filesystem::path& path);   // in the editor of its kind
 		const std::filesystem::path& GetCurrentDirectory() const { return m_Navigator.Current(); }
 		ContentBrowserPreferences& GetPreferences() { return m_Preferences; }
 
@@ -104,7 +105,6 @@ namespace Lunex {
 		std::vector<UI::FileGridItem> BuildFileGridItems(const std::vector<DirectoryEntry>& entries);
 
 		void OpenFolder(const std::filesystem::path& directory);
-		void OpenAsset(const std::filesystem::path& path);
 		void BeginRename(const std::filesystem::path& path);
 		void EndRename(const std::filesystem::path& path, const std::optional<std::string>& name);
 		void SetAsStartScene(const std::filesystem::path& path);

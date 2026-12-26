@@ -18,6 +18,9 @@ namespace Lunex::UI::ContextMenu {
 	// Opened by a right click on the last ImGui item (ImGui::BeginPopupContextItem)
 	bool BeginForLastItem();
 	void End();
+	// One of a menu bar, with the same look; EndInBar only when it returned true
+	bool BeginInBar(const char* label);
+	void EndInBar();
 
 	// What the menu acts on: icon on a tinted badge, a title and a muted line under it
 	void Header(Icon icon, ImU32 color, const std::string& title, const std::string& subtitle);
@@ -26,7 +29,7 @@ namespace Lunex::UI::ContextMenu {
 
 	bool Item(const char* label, Icon icon, const char* shortcut = nullptr, bool enabled = true);
 	// An option that is on or off
-	bool CheckItem(const char* label, Icon icon, bool checked);
+	bool CheckItem(const char* label, Icon icon, bool checked, const char* shortcut = nullptr);
 	// Destructive (red)
 	bool DangerItem(const char* label, Icon icon, const char* shortcut = nullptr);
 	bool BeginSubmenu(const char* label, Icon icon, bool enabled = true);

@@ -9,6 +9,7 @@
  * - Preferences menu (Settings)
  * - Help menu
  * - Logo display
+ * - The box that searches everything
  * - Project/Scene name display
  */
 
@@ -22,6 +23,8 @@
 #include "../UI/UIComponents.h"
 #include "../UI/UILayout.h"
 #include "../UI/Lunexi/Theme.h"
+#include "UI/Controls/ContextMenu.h"
+#include "Input/InputManager.h"
 
 #include <imgui.h>
 
@@ -69,26 +72,10 @@ namespace Lunex {
 			// Logo
 			RenderLogo();
 			
-			// File Menu
-			RenderFileMenu();
-			
-			// Edit Menu
-			RenderEditMenu();
-			
-			// View Menu
-			RenderViewMenu();
-			
-			// Build Menu (Build Profiles: compile the project into a game)
-			RenderBuildMenu();
-
-			// Plugins Menu (the project's plugins, and what they add)
-			RenderPluginsMenu();
-
-			// Preferences Menu
-			RenderPreferencesMenu();
-			
-			// Help Menu
-			RenderHelpMenu();
+			for (const char* menu : Menus) {
+				RenderMenu(menu);
+				if (std::string_view(menu) == "Build") RenderPluginsMenu();   // (the project's plugins, and what they add)
+			}
 			
 			// Scene & Project names (right side)
 			RenderStatusInfo();
@@ -124,21 +111,127 @@ namespace Lunex {
 	}
 
 	// ============================================================================
-	// FILE MENU
+	// MENUS
 	// ============================================================================
 
-	void MenuBarPanel::RenderBuildMenu() {
-		using namespace UI;
-		if (BeginMenu("Build")) {
-			if (MenuItem("Build Profiles...", "Ctrl+Shift+B") && OnCompileProject) OnCompileProject();
-			EndMenu();
+	namespace {
+		// The keys an action has now: they can be changed in the input settings
+		std::string KeysOf(const char* action) {
+			const auto bindings = InputManager::Get().GetKeyMap().GetBindingsFor(action);
+			return bindings.empty() ? std::string() : bindings.front().ToString();
 		}
+
+		std::string GraphicsText() {
+			return std::string(RHI::GetCurrentAPI() == RHI::GraphicsAPI::Vulkan ? "Vulkan" : "OpenGL") + ", " +
+				(RHI::RHIDevice::Get() ? RHI::RHIDevice::Get()->GetDeviceName() : std::string("no device"));
+		}
+	}
+
+	std::vector<MenuEntry> MenuBarPanel::GetEntries(const std::string& menu) const {
+		using UI::Icon;
+		const auto is = [](const std::function<bool()>& ask) { return ask && ask(); };
+		if (menu == "File") return {
+			{ "Scene", "New Scene", Icon::Plus, m_OnNewScene, "Start an empty scene", KeysOf("Editor.NewScene") },
+			{ "Scene", "Open Scene...", Icon::AssetScene, m_OnOpenScene, "Choose a scene of the project", KeysOf("Editor.OpenScene") },
+			{ "Scene", "Save Scene", Icon::Save, m_OnSaveScene, "Write the scene to its file", KeysOf("Editor.SaveScene") },
+			{ "Scene", "Save Scene As...", Icon::Duplicate, m_OnSaveSceneAs, "Write the scene to another file", KeysOf("Editor.SaveSceneAs") },
+			{ "Project", "New Project...", Icon::Plus, m_OnNewProject, "Create a game or a plugin", KeysOf("Editor.NewProject") },
+			{ "Project", "Open Project...", Icon::FolderOpen, m_OnOpenProject, "Open the project of another folder", KeysOf("Editor.OpenProject") },
+			{ "Project", "Save Project", Icon::Save, m_OnSaveProject, "Write the settings of the project", KeysOf("Editor.SaveProject") },
+			{ "Project", "Save Project As...", Icon::Duplicate, m_OnSaveProjectAs, "Write the project to another file" },
+			{ "Project", "Version Control...", Icon::Branch, OnOpenVersionControl, "Commits, branches and what has changed, with git" },
+			{ "", "Exit", Icon::Exit, m_OnExit, "Close the editor" },
+		};
+		if (menu == "Edit") return {
+			{ "", "Undo", Icon::Undo, OnUndo, "Take back the last change", KeysOf("Edit.Undo"), is(CanUndo) },
+			{ "", "Redo", Icon::Redo, OnRedo, "Make again what was taken back", KeysOf("Edit.Redo"), is(CanRedo) },
+			{ "", "History", Icon::History, OnOpenHistory, "Every change, to go back to any of them" },
+			{ "Entities", "Cut", Icon::Cut, OnCut, "Take the selected entities to the clipboard", KeysOf("Editor.CutEntities"), is(CanCopy) },
+			{ "Entities", "Copy", Icon::Duplicate, OnCopy, "Copy the selected entities", KeysOf("Editor.CopyEntities"), is(CanCopy) },
+			{ "Entities", "Paste", Icon::Paste, OnPaste, "Put the entities of the clipboard in the scene", KeysOf("Editor.PasteEntities"), is(CanPaste) },
+		};
+		if (menu == "View") {
+			// Always there: the entry brings its tab to the front
+			const auto front = [](const char* panel) { return [panel] { ImGui::SetWindowFocus(panel); }; };
+			return {
+				{ "Panels", "Viewport", Icon::EntityCamera, front("Viewport"), "Bring the view of the scene to the front" },
+				{ "Panels", "Scene Hierarchy", Icon::Hierarchy, front("Scene Hierarchy"), "Bring the entities of the scene to the front" },
+				{ "Panels", "Properties", Icon::List, front("Properties"), "Bring the components of the entity to the front" },
+				{ "Panels", "Content Browser", Icon::Folder, front("Content Browser"), "Bring the files of the project to the front" },
+				{ "Panels", "Settings", Icon::Settings, front("Settings"), "Bring rendering, physics and project settings to the front" },
+				{ "Tools", "Console", Icon::Console, OnToggleConsole, "Messages, commands and terminals", KeysOf("Debug.ToggleConsole"), true, is(IsConsoleOpen) },
+				{ "Tools", "Stats", Icon::Chart, OnToggleStats, "Time of each frame, CPU and GPU", KeysOf("Debug.ToggleStats"), true, is(IsStatsOpen) },
+				{ "Tools", "Scene Cost", Icon::Search, OnToggleSceneCost, "What weighs the most in the scene", "", true, is(IsSceneCostOpen) },
+				{ "Tools", "Timeline", Icon::Timeline, OnToggleTimeline, "Play and go along the animation of the selection", "", true, is(IsTimelineOpen) },
+				{ "Editors", "UI Editor", Icon::Interface, OnOpenUIEditor, "Menus and the interface of the game" },
+				{ "Editors", "Sequencer", Icon::AssetScene, OnOpenSequencer, "Cinematics: cameras, animations and events along time" },
+				{ "Editors", "Animation Editor", Icon::AssetAnimation, m_OnOpenAnimationEditor, "Keys and curves of the actions" },
+				{ "Editors", "Audio", Icon::AssetAudio, OnOpenAudio, "Mixer, events and Wwise" },
+			};
+		}
+		if (menu == "Build") return {
+			{ "", "Build Profiles...", Icon::Package, OnCompileProject, "Compile the project into a game", KeysOf("Editor.CompileProject") },
+		};
+		if (menu == "Preferences") return {
+			{ "", "Input Settings...", Icon::Keyboard, m_OnOpenInputSettings, "The keys of every action", KeysOf("Preferences.InputSettings") },
+			{ "", "Outline & Colliders...", Icon::BoxSelect, m_OnOpenOutlinePreferences, "How the selection and the colliders are drawn" },
+			{ "", "Job System Monitor", Icon::Chart, m_OnOpenJobSystemPanel, "What each thread is doing" },
+		};
+		if (menu == "Help") return {
+			{ "", "Search Everything...", Icon::Search, OnSearch, "Commands, entities and files, by their name", KeysOf("Editor.Search") },
+			{ "", "Keyboard Shortcuts", Icon::Keyboard, m_OnOpenInputSettings, "Every action and its keys" },
+			{ "This Editor", "Copy What It Is", Icon::Info, [] { ImGui::SetClipboardText(("Lunex Editor, built " __DATE__ ", " + GraphicsText()).c_str()); }, "Its date and graphics, for a report of a problem" },
+		};
+		return {};
+	}
+
+	void MenuBarPanel::RenderMenu(const char* menu) {
+		namespace Menu = UI::ContextMenu;
+		if (!Menu::BeginInBar(menu)) return;
+		std::function<void()> run;
+		const std::string kind = menu;
+		std::string section;
+		bool first = true;
+		for (const MenuEntry& entry : GetEntries(kind)) {
+			if (entry.Section != section || first) {
+				if (!first) ImGui::Separator();
+				section = entry.Section;
+				if (!section.empty()) Menu::Section(section.c_str());
+				first = false;
+			}
+			const char* keys = entry.Shortcut.empty() ? nullptr : entry.Shortcut.c_str();
+			const bool pressed = entry.Checked ? Menu::CheckItem(entry.Name.c_str(), entry.Symbol, *entry.Checked, keys) : Menu::Item(entry.Name.c_str(), entry.Symbol, keys, entry.Enabled);
+			if (pressed) run = entry.Run;
+			if (kind == "File" && entry.Name == "Open Project..." && GetRecentProjects && Menu::BeginSubmenu("Open Recent", UI::Icon::History)) {
+				const auto recent = GetRecentProjects();
+				if (recent.empty()) ImGui::TextDisabled("None yet");
+				for (const auto& project : recent) {
+					const std::string name = project.parent_path().filename().string();
+					if (Menu::Item((name + "##" + project.string()).c_str(), UI::Icon::Folder)) run = [this, project] { if (OnOpenRecentProject) OnOpenRecentProject(project); };
+					if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", project.string().c_str());
+				}
+				Menu::EndSubmenu();
+			}
+		}
+		if (kind == "Preferences") {
+			if (Menu::BeginSubmenu("Theme", UI::Icon::Palette)) {
+				for (const auto& theme : UI::Theme::GetPresets())
+					if (ImGui::MenuItem(theme.Name.c_str(), nullptr, theme.Name == UI::Theme::GetCurrent().Name)) UI::Theme::SetCurrent(theme.Name);
+				Menu::EndSubmenu();
+			}
+		}
+		else if (kind == "Help") {
+			ImGui::TextDisabled("Lunex Editor, built %s", __DATE__);
+			ImGui::TextDisabled("%s", GraphicsText().c_str());
+		}
+		Menu::EndInBar();
+		if (run) run();   // (after the menu: it may open a window or change what the menu shows)
 	}
 
 	void MenuBarPanel::RenderPluginsMenu() {
 		using namespace UI;
-		if (!BeginMenu("Plugins")) return;
-		if (MenuItem("Plugin Manager...") && OnOpenPlugins) OnOpenPlugins();
+		if (!ContextMenu::BeginInBar("Plugins")) return;
+		if (ContextMenu::Item("Plugin Manager...", Icon::Plugin) && OnOpenPlugins) OnOpenPlugins();
 		const auto& items = Plugins::GetMenuItems();
 		if (!items.empty()) ImGui::Separator();
 		// "A/B/C": submenus A and B, item C
@@ -153,160 +246,8 @@ namespace Lunex {
 			if (opened + 1 == parts.size() && ImGui::MenuItem(parts.back().c_str())) run = item.Run;
 			for (size_t i = 0; i < opened; ++i) ImGui::EndMenu();
 		}
-		EndMenu();
+		ContextMenu::EndInBar();
 		if (run) run();   // (after the menu: it may change the list)
-	}
-
-	void MenuBarPanel::RenderFileMenu() {
-		using namespace UI;
-		
-		if (BeginMenu("File")) {
-			// Project section
-			SeparatorText("Project");
-
-			if (MenuItem("New Project", "Ctrl+Shift+N")) {
-				if (m_OnNewProject) m_OnNewProject();
-			}
-
-			if (MenuItem("Open Project...", "Ctrl+Shift+O")) {
-				if (m_OnOpenProject) m_OnOpenProject();
-			}
-
-			if (MenuItem("Save Project", "Ctrl+Shift+S")) {
-				if (m_OnSaveProject) m_OnSaveProject();
-			}
-
-			if (MenuItem("Save Project As...")) {
-				if (m_OnSaveProjectAs) m_OnSaveProjectAs();
-			}
-
-			if (MenuItem("Version Control...") && OnOpenVersionControl) OnOpenVersionControl();
-
-			Separator();
-
-			// Scene section
-			SeparatorText("Scene");
-
-			if (MenuItem("New Scene", "Ctrl+N")) {
-				if (m_OnNewScene) m_OnNewScene();
-			}
-
-			if (MenuItem("Open Scene...", "Ctrl+O")) {
-				if (m_OnOpenScene) m_OnOpenScene();
-			}
-
-			if (MenuItem("Save Scene", "Ctrl+S")) {
-				if (m_OnSaveScene) m_OnSaveScene();
-			}
-
-			if (MenuItem("Save Scene As...", "Ctrl+Alt+S")) {
-				if (m_OnSaveSceneAs) m_OnSaveSceneAs();
-			}
-
-			Separator();
-
-			if (MenuItem("Exit")) {
-				if (m_OnExit) m_OnExit();
-			}
-
-			EndMenu();
-		}
-	}
-
-	// ============================================================================
-	// EDIT MENU
-	// ============================================================================
-
-	void MenuBarPanel::RenderEditMenu() {
-		using namespace UI;
-		
-		if (BeginMenu("Edit")) {
-			if (MenuItem("Undo", "Ctrl+Z", false, CanUndo && CanUndo()) && OnUndo) OnUndo();
-			if (MenuItem("Redo", "Ctrl+Y", false, CanRedo && CanRedo()) && OnRedo) OnRedo();
-			if (MenuItem("History") && OnOpenHistory) OnOpenHistory();
-			Separator();
-			if (MenuItem("Cut", "Ctrl+X", false, CanCopy && CanCopy()) && OnCut) OnCut();
-			if (MenuItem("Copy", "Ctrl+C", false, CanCopy && CanCopy()) && OnCopy) OnCopy();
-			if (MenuItem("Paste", "Ctrl+V", false, CanPaste && CanPaste()) && OnPaste) OnPaste();
-			EndMenu();
-		}
-	}
-
-	// ============================================================================
-	// VIEW MENU
-	// ============================================================================
-
-	void MenuBarPanel::RenderViewMenu() {
-		using namespace UI;
-		
-		if (BeginMenu("View")) {
-			// Always there: the entry brings its tab to the front
-			for (const char* panel : { "Viewport", "Scene Hierarchy", "Properties", "Content Browser", "Settings" })
-				if (MenuItem(panel)) ImGui::SetWindowFocus(panel);
-			Separator();
-			if (MenuItem("Console", "`", IsConsoleOpen && IsConsoleOpen()) && OnToggleConsole) OnToggleConsole();
-			if (MenuItem("Stats", "F1", IsStatsOpen && IsStatsOpen()) && OnToggleStats) OnToggleStats();
-			if (MenuItem("Scene Cost", nullptr, IsSceneCostOpen && IsSceneCostOpen()) && OnToggleSceneCost) OnToggleSceneCost();
-			if (MenuItem("Timeline", nullptr, IsTimelineOpen && IsTimelineOpen()) && OnToggleTimeline) OnToggleTimeline();
-			Separator();
-			if (MenuItem("UI Editor") && OnOpenUIEditor) OnOpenUIEditor();
-			if (MenuItem("Sequencer (cinematics)") && OnOpenSequencer) OnOpenSequencer();
-			if (MenuItem("Animation Editor") && m_OnOpenAnimationEditor) m_OnOpenAnimationEditor();
-			if (MenuItem("Audio (mixer, events, Wwise)") && OnOpenAudio) OnOpenAudio();
-			EndMenu();
-		}
-	}
-
-	// ============================================================================
-	// PREFERENCES MENU
-	// ============================================================================
-
-	void MenuBarPanel::RenderPreferencesMenu() {
-		using namespace UI;
-		
-		if (BeginMenu("Preferences")) {
-			if (MenuItem("Input Settings", "Ctrl+K")) {
-				if (m_OnOpenInputSettings) m_OnOpenInputSettings();
-			}
-			
-			if (MenuItem("Outline & Colliders")) {
-				if (m_OnOpenOutlinePreferences) m_OnOpenOutlinePreferences();
-			}
-			
-			if (MenuItem("JobSystem Monitor")) {
-				if (m_OnOpenJobSystemPanel) m_OnOpenJobSystemPanel();
-			}
-
-			Separator();
-			if (BeginMenu("Theme")) {
-				for (const auto& theme : UI::Theme::GetPresets()) {
-					if (MenuItem(theme.Name.c_str(), nullptr, theme.Name == UI::Theme::GetCurrent().Name))
-						UI::Theme::SetCurrent(theme.Name);
-				}
-				EndMenu();
-			}
-EndMenu();
-		}
-	}
-
-	// ============================================================================
-	// HELP MENU
-	// ============================================================================
-
-	void MenuBarPanel::RenderHelpMenu() {
-		using namespace UI;
-		
-		if (BeginMenu("Help")) {
-			if (MenuItem("Keyboard Shortcuts", "Ctrl+K") && m_OnOpenInputSettings) m_OnOpenInputSettings();
-			Separator();
-			// What a report of a problem needs
-			const std::string graphics = std::string(RHI::GetCurrentAPI() == RHI::GraphicsAPI::Vulkan ? "Vulkan" : "OpenGL") + ", " +
-				(RHI::RHIDevice::Get() ? RHI::RHIDevice::Get()->GetDeviceName() : std::string("no device"));
-			ImGui::TextDisabled("Lunex Editor, built %s", __DATE__);
-			ImGui::TextDisabled("%s", graphics.c_str());
-			if (MenuItem("Copy This")) ImGui::SetClipboardText(("Lunex Editor, built " __DATE__ ", " + graphics).c_str());
-			EndMenu();
-		}
 	}
 
 	// ============================================================================
@@ -315,32 +256,44 @@ EndMenu();
 
 	void MenuBarPanel::RenderStatusInfo() {
 		using namespace UI;
-		
-		float availWidth = ImGui::GetContentRegionAvail().x;
 
-		float sceneTextWidth = ImGui::CalcTextSize(m_SceneName.c_str()).x;
-		float versionTextWidth = ImGui::CalcTextSize(m_ProjectName.c_str()).x;
+		// At the right: the project and the box that finds everything. The scene in the middle, when there is room
+		const float start = ImGui::GetCursorPosX(), room = ImGui::GetContentRegionAvail().x, bar = ImGui::GetFrameHeight();
+		const float project = ImGui::CalcTextSize(m_ProjectName.c_str()).x, scene = ImGui::CalcTextSize(m_SceneName.c_str()).x;
+		const std::string keys = KeysOf("Editor.Search");
+		const char* hint = "Search everything";
+		const float size = ImGui::GetFontSize(), keysWidth = ImGui::CalcTextSize(keys.c_str()).x;
+		const float box = size + ImGui::CalcTextSize(hint).x + keysWidth + 44.0f;
+		const float right = start + room - project - 14.0f;
+		const float search = right - box - 22.0f;
+		const float middle = ImGui::GetWindowWidth() * 0.5f - scene * 0.5f;
 
-		float centerPos = (availWidth - sceneTextWidth) * 0.5f;
-
-		if (centerPos > 10.0f && centerPos + sceneTextWidth < availWidth - versionTextWidth - 20.0f) {
-			// Scene name (centered)
-			ImGui::SetCursorPosX(ImGui::GetCursorPosX() + centerPos);
-			
-			{
-				ScopedColor sceneColor(ImGuiCol_Text, MenuBarStyle::SceneNameColor());
-				Text("%s", m_SceneName.c_str());
-			}
-
-			// Project name (right-aligned)
-			SameLine();
-			float rightPos = availWidth - versionTextWidth - 10.0f;
-			if (rightPos > ImGui::GetCursorPosX()) {
-				ImGui::SetCursorPosX(ImGui::GetCursorPosX() + rightPos - ImGui::GetCursorPosX());
-				
-				ScopedColor projectColor(ImGuiCol_Text, MenuBarStyle::ProjectNameColor());
-				Text("%s", m_ProjectName.c_str());
-			}
+		if (middle > start + 10.0f && middle + scene < search - 20.0f) {
+			ImGui::SetCursorPosX(middle);
+			ScopedColor sceneColor(ImGuiCol_Text, MenuBarStyle::SceneNameColor());
+			ImGui::TextUnformatted(m_SceneName.c_str());
+			ImGui::SameLine();
+		}
+		if (OnSearch && search > start + 10.0f) {
+			ImGui::SetCursorPosX(search);
+			const ImVec2 at = ImGui::GetCursorScreenPos();
+			const float height = size + 12.0f, top = ImGui::GetWindowPos().y + (bar - height) * 0.5f;
+			ImGui::SetCursorScreenPos(ImVec2(at.x, top));
+			if (ImGui::InvisibleButton("##SearchEverything", ImVec2(box, height))) OnSearch();
+			const bool hovered = ImGui::IsItemHovered();
+			ImDrawList* list = ImGui::GetWindowDrawList();
+			list->AddRectFilled(ImVec2(at.x, top), ImVec2(at.x + box, top + height), ImGui::GetColorU32(hovered ? ImGuiCol_FrameBgHovered : ImGuiCol_FrameBg), 6.0f);
+			list->AddRect(ImVec2(at.x, top), ImVec2(at.x + box, top + height), ImGui::GetColorU32(ImGuiCol_Border), 6.0f);
+			DrawIcon(list, Icon::Search, ImVec2(at.x + 9.0f, top + 6.0f), size, ImGui::GetColorU32(ImGuiCol_TextDisabled));
+			list->AddText(ImVec2(at.x + size + 17.0f, top + 6.0f), ImGui::GetColorU32(hovered ? ImGuiCol_Text : ImGuiCol_TextDisabled), hint);
+			list->AddText(ImVec2(at.x + box - keysWidth - 9.0f, top + 6.0f), ImGui::GetColorU32(ImGuiCol_TextDisabled, 0.7f), keys.c_str());
+			ImGui::SameLine();
+			ImGui::SetCursorPosY(0.0f);
+		}
+		if (right > start + 10.0f) {
+			ImGui::SetCursorPosX(right);
+			ScopedColor projectColor(ImGuiCol_Text, MenuBarStyle::ProjectNameColor());
+			ImGui::TextUnformatted(m_ProjectName.c_str());
 		}
 	}
 
