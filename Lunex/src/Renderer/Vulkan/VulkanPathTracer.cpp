@@ -4,6 +4,7 @@
 #include "Renderer/Vulkan/PathTracer/Stages/TraceStages.h"
 #include "Renderer/Vulkan/PathTracer/Core/TraceShaders.h"
 #include "Renderer/PostProcess/PostProcessRenderer.h"
+#include "Core/FrameProfiler.h"
 #include "Log/Log.h"
 
 // The path tracer lives in Renderer/Vulkan/PathTracer: its state (TracerState, one collaborator per
@@ -133,7 +134,7 @@ namespace Lunex {
 
 	bool VulkanPathTracer::Render(VkCommandBuffer cmd, const PathTraceInput& in) {
 		if (!m || m->Failed || !m->Materials.CanDraw() || in.View >= kMaxViews || !in.Items) return false;
-		RequestMaterials(*in.Items);
+		{ ProfileScope scope("Materials"); RequestMaterials(*in.Items); }
 		TracerState& r = *m;
 		TraceView& v = r.Views[in.View];
 		FrameContext fc{ cmd, r, v, v.Slots[VulkanContext::Get().GetFrameIndex()], in, PostProcessRenderer::GetConfig().PathTracer, m_Stats };
@@ -148,11 +149,19 @@ namespace Lunex {
 		FramePlan plan = Stages::StartPlan(fc);
 
 		// ---- The scene as the rays see it ----
-		SceneInstances scene = Stages::GatherInstances(fc, Stages::SkinMeshes(fc), plan);
+		FrameProfiler::Begin("Skinned meshes");
+		const std::vector<SkinnedMesh*> skins = Stages::SkinMeshes(fc);
+		FrameProfiler::End();
+		FrameProfiler::Begin("Instances");
+		SceneInstances scene = Stages::GatherInstances(fc, skins, plan);
+		FrameProfiler::End();
+		FrameProfiler::Begin("Lights, top level");
 		Stages::BuildLights(fc, scene);
 		Stages::BuildStructures(fc, scene);
+		FrameProfiler::End();
 
 		// ---- What this frame does ----
+		FrameProfiler::Begin("Plan, upload");
 		Stages::PlanFrame(fc, scene, plan);
 		GPUFrame frame = Stages::MakeFrameData(fc, scene, plan);
 		CausticPlan caustics = Stages::PlanCaustics(fc, scene, plan, frame);
@@ -160,8 +169,10 @@ namespace Lunex {
 		KeepScene(scene.TlasCount > 0 ? TracedScene{ fc.Slot.Top.Handle, fc.Slot.GpuInstances.Handle } : TracedScene{});
 		PrepareMicromapBake(scene.Bake, !plan.Done);
 		Stages::WriteDescriptors(fc, scene.Bake);
+		FrameProfiler::End();
 
 		// ---- Trace, filter ----
+		ProfileScope traceScope("Trace, filter");
 		Stages::TracePaths(fc, scene, plan, frame, caustics);
 		Stages::CopyFeedback(fc, plan);
 		const float blend = Stages::FilterImage(fc, plan, frame);

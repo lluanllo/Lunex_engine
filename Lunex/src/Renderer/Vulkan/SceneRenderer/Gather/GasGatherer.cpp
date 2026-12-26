@@ -226,6 +226,8 @@ namespace Lunex::VulkanScene {
 			out.Data.ToWorld = where.Rigid * glm::translate(glm::mat4(1.0f), corner) * glm::scale(glm::mat4(1.0f), glm::vec3(out.Grid.CellSize));
 			out.Data.ToGrid = glm::inverse(out.Data.ToWorld);
 			Mesh::TransformAABB(out.Data.ToWorld, glm::vec3(0.0f), glm::vec3(out.Grid.Cells), f.Bounds.Min, f.Bounds.Max);
+			out.Size = std::abs(view.Projection[1][1]) * 0.5f * glm::length(f.Bounds.Max - f.Bounds.Min) /
+				(view.Projection[3][3] != 0.0f ? 1.0f : std::max(glm::distance(view.CameraPosition, (f.Bounds.Min + f.Bounds.Max) * 0.5f), 1e-3f));
 			AddSources(scene, f.Bounds, out);
 			out.Data.Own.y = 0;
 			for (const ForceField& field : data.Fields.Near(ForceField::Gas, f.Bounds.Min, f.Bounds.Max).Items)

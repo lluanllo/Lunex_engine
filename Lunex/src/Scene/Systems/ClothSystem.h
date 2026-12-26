@@ -42,6 +42,8 @@ namespace Lunex {
 		Ref<Model> Render;                                  // private copy shown instead of the source mesh
 		Ref<Model> Source;
 		float Time = 0.0f;
+		float Owed = 0.0f;                                  // seconds since its last step (FramesPerStep)
+		float Reach = 0.0f;                                 // radius, as it was made
 		uint32_t TornEdges = 0;
 		bool IndicesDirty = false;
 
@@ -91,6 +93,7 @@ namespace Lunex {
 
 		static inline std::string s_Name = "ClothSystem";
 		SceneContext* m_Context = nullptr;
+		uint32_t m_Frame = 0;
 	};
 
 }

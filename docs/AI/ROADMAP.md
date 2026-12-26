@@ -157,6 +157,8 @@ Lo que hay: simulación en CPU, con cuerpos rígidos o en GPU (`Lunex/src/Scene/
 
 **Con el mapa rehecho (2026-12-26):** la memoria de vídeo se llenaba y la ronda 50 no llegaba a jugarse. Con las texturas que ceden tamaño (`TextureStreaming`) termina: DLSS Quality, 1080p, 23,1 ms de media (p99 27,5) y 6,9 GB. Falta volver a bajar de 16,7 ms.
 
+**Después (2026-12-27, una medición por modo):** DLSS Performance 15,5 ms de media (p99 20,9), Balanced 18,9 (p99 22,4). El límite era la CPU, unos 19 ms por cuadro en el editor, y no la tarjeta. Ahora son unos 13: las listas de luces ya no se rehacen cada vez que una lámpara parpadea o se mueve un poco, y las telas lejanas dan menos pasos. En la GPU, los personajes lejanos y los fuegos pequeños se actualizan en cuadros alternos. En Balanced el límite es la GPU: 8,6 ms de trazado y 3 de reconstrucción de DLSS.
+
 **Siguiente ahorro posible, sin hacer:** el vértice de la GPU ocupa 84 bytes y la geometría de TOLLWORKS 1,6 GB. Con normal en 16 bits, tangentes en 10-10-10-2 y color en media precisión serían 52. Lo leen una decena de sitios de los shaders de Vulkan (`Vertex` de `Lunex-Editor/assets/shaders/vulkan/shared/traced_scene.glsl`), `PipelineBuilder`, `Lunex/src/Renderer/Vulkan/PathTracer/Stages/SkinningStage.cpp`, `GpuMeshCache` y las dos construcciones de estructuras de rayos.
 
 ## T. TOLLWORKS otra vez

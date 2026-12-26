@@ -127,7 +127,7 @@ Registered in `Lunex/src/Scene/Scene.cpp` (`Scene::InitializeSystems`), then sor
 | 300 | `VolumeSystem` | Play, Simulate | Volume noise drift |
 | 300 | `ParticleSystem` | all but Paused | Particles |
 | 300 | `GasSystem` | all but Paused | Time of gas domains and sources |
-| 300 | `ClothSystem` | Edit, Play, Simulate | Cloth |
+| 300 | `ClothSystem` | Edit, Play, Simulate | Cloth. In Play, cloth that looks small or is behind the camera takes a step every 2 to 4 frames |
 | 350 | `RagdollSystem` | Physics modes | Ragdolls |
 | 360 | `BoneAttachmentSystem` | all | Puts what has a `BoneAttachmentComponent` on its bone, after the clip and the ragdoll |
 | 450 | `SequenceCameraSystem` | Play | Cinematic camera, after everything moved |

@@ -9,6 +9,7 @@
 #include "Physics/Physics.h"
 #include "Resources/Mesh/Model.h"
 #include "Core/JobSystem/JobSystem.h"
+#include "Core/FrameProfiler.h"
 #include "Cloth/ClothColliders.h"
 #include "Physics/SoftBody/SoftBodySolver.h"
 #include "Scene/Systems/SoftBodySystem.h"
@@ -182,8 +183,17 @@ namespace Lunex {
 			p.PinLocal = glm::vec3(pinWorld * glm::vec4(p.Position, 1.0f));
 		}
 
+		rt->Reach = 0.5f * glm::length(glm::vec3(world * glm::vec4(size, 0.0f)));
 		mesh->MeshModel = rt->Render;
 		cloth.Runtime = rt;
+	}
+
+	// Frames between the steps of a cloth: 1 near the camera, up to 4 for what is small or behind it. `size`: its radius over its
+	// distance; `ahead`: in front of the camera
+	static int FramesPerStep(float size, bool ahead) {
+		if (size > 0.5f) return 1;   // (it can be all around the camera)
+		if (!ahead) return size > 0.12f ? 2 : 4;
+		return size > 0.12f ? 1 : size > 0.04f ? 2 : 3;
 	}
 
 	struct ClothSystem::Work {
@@ -191,6 +201,7 @@ namespace Lunex {
 		ClothComponent* Cloth = nullptr;
 		glm::mat4 PinWorld{ 1.0f };
 		glm::vec3 Gravity{ 0.0f, -9.81f, 0.0f };
+		float Seconds = 0.0f;
 		std::vector<Cloth::Collider> Colliders;
 		ForceFields Fields;
 		struct Push { btRigidBody* Body; btVector3 Impulse, At; };
@@ -215,22 +226,40 @@ namespace Lunex {
 		if (dt <= 0.0f) return;
 		std::vector<Work> work;
 		const ForceFields fields = ForceFieldSystem::Gather(*m_Context->OwningScene, ForceField::Cloth);
+		// (Simulate: seen from the editor's camera, that is not here)
+		glm::mat4 camera(1.0f);
+		bool seen = false;
+		if (mode == SceneMode::Play)
+			if (Entity e = m_Context->OwningScene->GetPrimaryCameraEntity()) { camera = m_Context->OwningScene->GetWorldTransform(e); seen = true; }
+		m_Frame++;
 		for (auto e : m_Context->Registry->view<ClothComponent, TransformComponent, MeshComponent>()) {
 			auto& cloth = m_Context->Registry->get<ClothComponent>(e);
 			if (!cloth.Runtime) Build(e, cloth);   // spawned while running
 			if (!cloth.Runtime) continue;
+			ClothRuntime& rt = *cloth.Runtime;
+			rt.Owed = std::min(rt.Owed + dt, 1.0f / 30.0f);
+			if (seen && rt.Hand.empty() && !rt.Particles.empty()) {
+				const glm::vec3 way = rt.Particles[rt.Particles.size() / 2].Position - glm::vec3(camera[3]);
+				const float distance = std::max(glm::length(way), 1e-3f);
+				const int every = FramesPerStep(rt.Reach / distance, glm::dot(way, -glm::vec3(camera[2])) > -rt.Reach);
+				if ((m_Frame + static_cast<uint32_t>(e)) % static_cast<uint32_t>(every) != 0) continue;
+			}
 			Work w;
+			w.Seconds = rt.Owed;
+			rt.Owed = 0.0f;
 			w.Entity = e;
 			w.Cloth = &cloth;
-			Prepare(w, fields, dt);
+			Prepare(w, fields, w.Seconds);
 			work.push_back(std::move(w));
 		}
+		FrameProfiler::Begin("Steps of the cloths");
 		// Every cloth on its own; what they do to the bodies is applied afterwards, in order
 		if (work.size() > 1) {
-			auto counter = JobSystem::Get().ParallelFor(0, static_cast<uint32_t>(work.size()), [&work, dt](uint32_t i) { Step(work[i], dt); }, 1, JobPriority::High);
+			auto counter = JobSystem::Get().ParallelFor(0, static_cast<uint32_t>(work.size()), [&work](uint32_t i) { Step(work[i], work[i].Seconds); }, 1, JobPriority::High);
 			JobSystem::Get().Wait(counter);
 		}
-		else if (!work.empty()) Step(work[0], dt);
+		else if (!work.empty()) Step(work[0], work[0].Seconds);
+		FrameProfiler::End();
 		for (Work& w : work) {
 			for (const Work::Push& p : w.Pushes) { p.Body->activate(); p.Body->applyImpulse(p.Impulse, p.At); }
 			UpdateMesh(w.Entity, *w.Cloth);

@@ -9,6 +9,7 @@
  *   LUNEX_SOAK_SECONDS=<n>           length (default 600)
  *   LUNEX_SOAK_STRESS=1              also leaves and enters play mode, changes samples, scale and engine settings now and then
  *   LUNEX_SOAK_SIZE=<w>x<h>          size of the rendered image (default: the viewport)
+ *   LUNEX_SOAK_HITCH=<ms>            frames longer than this are taken apart in hitches.csv (default 100)
  *   LUNEX_SOAK_IMAGE_EVERY=<n>       seconds between images (default 60, 0 = none)
  *
  * The frame times are those of the whole editor. The editor closes when it ends.
@@ -43,7 +44,7 @@ namespace Lunex {
 
 		bool m_Active = false, m_Started = false, m_Playing = false, m_Stress = false;
 		std::filesystem::path m_Output, m_Scene;
-		float m_Seconds = 600.0f, m_ImageEvery = 60.0f;
+		float m_Seconds = 600.0f, m_ImageEvery = 60.0f, m_Hitch = 100.0f;
 		float m_Wait = 0.0f, m_Time = 0.0f, m_Second = 0.0f, m_NextImage = 5.0f, m_NextStress = 45.0f;
 		uint32_t m_Width = 0, m_Height = 0;
 		int m_StressStep = 0, m_Settle = 60, m_Rows = 0;
