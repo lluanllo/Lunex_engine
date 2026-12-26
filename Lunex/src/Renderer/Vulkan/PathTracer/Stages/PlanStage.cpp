@@ -168,14 +168,14 @@ namespace Lunex::PathTrace::Stages {
 		const bool canSplit = cfg.SplitPaths && !p.Debug && pipes.BouncePipe && pipes.FinishPipe && Ext.CmdTraceIndirect && VulkanContext::Get().HasTraceIndirect();
 		// Air of the world, in real time: the paths cross it from the first surface on, a pass after them up to it. An image
 		// that converges (and the lens without a filter) is traced by the general path, that has all of it.
-		// Local volumes (smoke is the first thing a pixel sees, it shadows, paths turn inside): the general path only
-		const bool airApart = in.Medium.Enabled && !p.Accumulate && !p.LensTrace;
-		p.Split = canSplit && in.VolumeCount == 0 && (!in.Medium.Enabled || airApart);
-		p.Air = p.Split && in.Medium.Enabled;
+		// The same for the local volumes: the pass marches those in front of the first surface, and the paths that turn in
+		// them later go on in the loop
+		const bool media = in.Medium.Enabled || in.VolumeCount > 0;
+		p.Split = canSplit && (!media || (!p.Accumulate && !p.LensTrace));
+		p.Air = p.Split && media;
 		if (canSplit && !p.Split && !p.Accumulate && !r.SlowPathTold) {
 			r.SlowPathTold = true;
-			LNX_LOG_WARN("Path tracer: {0}: every path goes through the general ray generation shader, several times slower than the split passes (told once)",
-				in.VolumeCount > 0 ? "the scene has local volumes" : "a lens without the denoiser in a scene with a World Volume");
+			LNX_LOG_WARN("Path tracer: a lens without the denoiser in a scene with a World Volume or local volumes: every path goes through the general ray generation shader, several times slower than the split passes (told once)");
 		}
 		p.Shade = p.Split && cfg.SplitShare && pipes.ShadePipe;       // visible surfaces apart, their samples shaded in compute
 		p.PerSample = p.Accumulate || (p.Lens && !cfg.Denoise);

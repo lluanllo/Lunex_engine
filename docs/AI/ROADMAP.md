@@ -153,6 +153,8 @@ Lo que hay: simulación en CPU, con cuerpos rígidos o en GPU (`Lunex/src/Scene/
 
 **Se acepta cuando:** una partida de TOLLWORKS mantiene 60 imágenes por segundo a 1080p en la RTX 4070 Laptop con trazado de rayos y DLSS, medido en rondas altas.
 
+**Medido (2026-12-26), partida de prueba con 50 enemigos vivos, cuadro entero, 1080p, sin generación de imágenes:** DLSS Quality 19,3 ms, Balanced 15,9 ms (62 imágenes por segundo), Performance 13,4 ms. El humo de los volúmenes locales pasó de unos 83 ms a unos 15 en la plaza, porque ya no usa el camino general. Hay que volver a medirlo cuando la fase T cargue más el mapa.
+
 ## T. TOLLWORKS otra vez
 
 - Se hace **desde el editor**, y cada tropiezo del flujo de trabajo se apunta en `ENGINE_GAPS.md` y se arregla en Lunex.

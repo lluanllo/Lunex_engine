@@ -112,7 +112,7 @@ It passes when the log has `SMOKE done` and no `SMOKE FAIL`. **[run]** on Window
 
 | Variable | What it does | Documented in |
 |---|---|---|
-| `LUNEX_BENCHMARK=<script.yaml>` | repeatable render tests: fixed time step, camera and seeds, GPU time per pass, images | `Lunex/src/Renderer/Benchmark/RenderBenchmark.h` |
+| `LUNEX_BENCHMARK=<script.yaml>` | repeatable render tests: fixed time step, camera and seeds, GPU time per pass, images; `Rest` leaves the GPU idle some ms per frame, for laptops that heat up | `Lunex/src/Renderer/Benchmark/RenderBenchmark.h` |
 | `LUNEX_SOAK=<folder>` (and `LUNEX_SOAK_*`) | a long unattended run of a scene: frame times, memory, images | `Lunex/src/Renderer/Benchmark/SoakTest.h` |
 
 Both run in the editor. Compare GPU numbers only within one session: another program using the GPU changes them.

@@ -237,7 +237,7 @@ void body() {
 			rayQueryEXT q;
 			rayQueryInitializeEXT(q, uScene, gl_RayFlagsNoneEXT, MASK_RADIANCE, bo, 0.0, bd, 1e7);
 			while (rayQueryProceedEXT(q)) { plain = false; break; }
-			if (plain && airOn()) {
+			if (plain && mediaOn()) {
 				vec3 through = T;
 				dim = gDim;
 				if (airCrossed(bo, bd, rayQueryGetIntersectionTypeEXT(q, true) == gl_RayQueryCommittedIntersectionNoneEXT ? 1e6 : rayQueryGetIntersectionTEXT(q, true), through)) { T = through; dim = gDim; }

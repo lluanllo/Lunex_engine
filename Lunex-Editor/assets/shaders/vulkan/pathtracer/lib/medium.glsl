@@ -116,9 +116,17 @@ bool airTurns(vec3 o, vec3 d, float t, vec4 u, inout vec3 T, out float dist) {
 	T *= trSeg / max((trSeg.r + trSeg.g + trSeg.b) / 3.0, 1e-8);
 	return false;
 }
-// The same for the split passes, that know nothing but surfaces. False: the path is for the loop (rt/split_path.rgen),
-// that decides the same again (the numbers are the same) and goes on from there
+// The same for the split passes, that know nothing but surfaces, with the local volumes. False: the path is for the
+// loop (rt/split_path.rgen), that decides the same again (the numbers are the same) and goes on from there
+bool mediaOn() { return airOn() || volumesOn(); }
 bool airCrossed(vec3 o, vec3 d, float t, inout vec3 T) {
+	if (volumesOn()) {
+		float tc;
+		MediumPoint mp;
+		vec3 glow = vec3(0.0);
+		if (volumeCollide(o, d, t, tc, mp, glow) || max3(glow) > 0.0) return false;
+		if (!airOn()) return true;
+	}
 	float dist;
 	return max3(F.VolEmission.rgb) <= 0.0 && !airTurns(o, d, t, rnd4(), T, dist);
 }
@@ -176,6 +184,62 @@ vec3 airSegment(vec3 o, vec3 d, float t, inout vec3 T) {
 	vec3 trSeg = exp(-sigmaT * depthSeg), glow = T * mediumGlow(F.VolEmission.rgb, sigmaT, depthSeg);
 	if (max3(sigmaS) > 0.0) glow += clampLuma(safe(T * airScatter(o, d, seg, depthSeg, trSeg, rnd4())), F.Params.x);
 	T *= trSeg;
+	return glow;
+}
+
+// The local volumes between the camera and the first surface, marched: what they add, and T, what gets through.
+// Few steps are enough (their media are smooth); their light, the dear part, is estimated at two of the points.
+// `mean`: share of the light of the air behind and among them that gets out
+vec3 volumeSegment(vec3 o, vec3 d, float t, out float T, out float mean) {
+	const int STEPS = 24, POINTS = 2;
+	T = 1.0;
+	mean = 1.0;
+	float a[MAX_VOLUMES], b[MAX_VOLUMES];
+	uint mask = volumeSpans(o, d, t, a, b);
+	if (mask == 0u) return vec3(0.0);
+	float inside = 0.0;
+	for (int i = 0; i < MAX_VOLUMES; i++) if ((mask & (1u << uint(i))) != 0u) inside += b[i] - a[i];
+	float dt = inside / float(STEPS), at = 0.0, start = rnd4().x, seen = 0.0, reach = min(t, airReach()), last = 0.0;
+	bool entered = false;
+	vec3 glow = vec3(0.0);
+	float sum[POINTS], where[POINTS], turn[POINTS], pale[POINTS];
+	vec3 worth[POINTS];
+	vec4 u = rnd4();
+	for (int k = 0; k < POINTS; k++) { sum[k] = 0.0; where[k] = -1.0; turn[k] = 0.0; pale[k] = 0.0; worth[k] = vec3(0.0); }
+	for (int k = 0; k < STEPS + MAX_VOLUMES; k++) {
+		float next;
+		float mu = spanMajorant(mask, a, b, at, next);
+		if (next > 1e29) break;
+		if (mu <= 0.0) { at = next; entered = false; continue; }
+		if (!entered) { at += dt * start; entered = true; }   // (the points of a volume start at random: no layers)
+		if (at >= next) { at = next; entered = false; continue; }
+		MediumPoint m = volumesAt(o + d * at, mask);
+		float through = exp(-m.density * dt), taken = m.density > 1e-6 ? (1.0 - through) / m.density : dt;
+		glow += T * m.emission * taken;
+		vec3 w = T * m.scatter * taken;
+		float lw = luma(w);
+		if (lw > 0.0) for (int p = 0; p < POINTS; p++) {
+			sum[p] += lw;
+			float q = lw / sum[p], x = p == 0 ? u.x : u.y;
+			if (x < q) { where[p] = at; turn[p] = m.g; pale[p] = luma(m.scatter) / max(m.density, 1e-6); worth[p] = w / lw; x /= q; }
+			else x = (x - q) / max(1.0 - q, 1e-6);
+			if (p == 0) u.x = x; else u.y = x;
+		}
+		seen += T * (min(at, reach) - min(last, reach));
+		last = at;
+		T *= through;
+		if (T < 0.004) { T = 0.0; break; }
+		at += dt;
+	}
+	mean = clamp((seen + T * max(reach - last, 0.0)) / max(reach, 1e-4), 0.0, 1.0);
+	for (int k = 0; k < POINTS; k++) {
+		if (where[k] < 0.0) continue;
+		vec3 p = o + d * where[k], sd = hgSample(d, turn[k], rnd4().xy);
+		gSmokeAlbedo = min(pale[k], 1.0);
+		vec3 sky = envSky(sd, 0.0) * F.EnvDist.w * visibility(p, sd, sd, 1e6);
+		glow += clampLuma(safe(worth[k] * (sum[k] / float(POINTS)) * (mediumLight(p, d, turn[k]) + sky)), F.Params.x);
+		gSmokeAlbedo = 0.0;
+	}
 	return glow;
 }
 #endif
