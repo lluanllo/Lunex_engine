@@ -1,5 +1,6 @@
 #include "stpch.h"
 #include "MaterialGraphCompiler.h"
+#include "Renderer/Style/ShaderFiles.h"
 #include "Renderer/PostProcess/StylePass.h"
 #include "Renderer/Style/StyleSource.h"
 #include "Renderer/Sky/DaySky.h"
@@ -341,8 +342,8 @@ namespace Lunex::MaterialGraph {
 		}
 
 		// Any emission closure in the graph (its strength may be changed per instance)
-		out.Emissive = HasEmission(graph);
-		out.UsesAlpha = gen.PartialAlpha;
+		out.Emissive |= HasEmission(graph);   // (a shader file says it while it is generated)
+		out.UsesAlpha = gen.PartialAlpha || gen.CutAlpha;
 		out.Transmissive = gen.Transmission;
 		out.Straight = gen.Body().find(".Refract = 0.0") != std::string::npos || !out.Functions.empty();
 		out.UsesTime = gen.Body().find("u_GraphParams[0]") != std::string::npos;
@@ -452,6 +453,10 @@ namespace Lunex::MaterialGraph {
 	// ============================================================================
 	// RUNTIME
 	// ============================================================================
+
+	bool GraphRuntime::IsStale() const {
+		return std::any_of(m_Compiled.ShaderFiles.begin(), m_Compiled.ShaderFiles.end(), [](const auto& f) { return f.first->Version() != f.second; });
+	}
 
 	void GraphRuntime::Update(const NodeGraph& graph) {
 		CompiledGraph compiled = Compile(graph);

@@ -1,6 +1,9 @@
 #include "stpch.h"
 #include "ShaderEditorPanel.h"
 
+#include "ContentBrowser/AssetFileOperations.h"
+#include "Project/ProjectManager.h"
+
 #include "Core/JobSystem/JobSystem.h"
 #include "ImGui/ImGuiLayer.h"
 #include "Log/Log.h"
@@ -19,17 +22,29 @@ namespace Lunex {
 
 	namespace {
 		// What a shader can use: for the reference and for the colours
-		struct Help { const char* Group; const char* Text; const char* About; const char* Write; int Kinds; };   // Kinds: 1 lighting, 2 post
+		struct Help { const char* Group; const char* Text; const char* About; const char* Write; int Kinds; };   // Kinds: 1 lighting, 2 post, 4 surface
 		constexpr Help kHelp[] = {
 			{ "What You Write", "light(s, l)", "What one light adds to a surface", "vec3 light(Surface s, LightRay l) {\n\treturn StandardLight(s, l);\n}\n", 1 },
 			{ "What You Write", "ambient(s, around, reflected)", "What comes from everywhere else", "vec3 ambient(Surface s, vec3 around, vec3 reflected) {\n\treturn s.Color * (1.0 - s.Metallic) * around * s.Occlusion + reflected;\n}\n", 1 },
 			{ "What You Write", "finish(s, color)", "The last word on the colour, after every light", "vec3 finish(Surface s, vec3 color) {\n\treturn color;\n}\n", 1 },
+			{ "What You Write", "surface(m)", "What each point of a material is like", "void surface(inout Material m) {\n\tm.Color = vec3(0.8, 0.3, 0.2);\n}\n", 4 },
 			{ "What You Write", "post(uv)", "The colour of the image at uv (0..1)", "vec3 post(vec2 uv) {\n\treturn SceneColor(uv);\n}\n", 2 },
-			{ "Values For The Inspector", "Number", "With its range, its default and its help after //", "uniform float Amount : range(0, 1) = 0.5;  // what it does\n", 3 },
-			{ "Values For The Inspector", "Colour", "Shown as a colour", "uniform vec3 Tint : color = vec3(1.0, 0.8, 0.6);\n", 3 },
-			{ "Values For The Inspector", "Switch", "Shown as a box to tick", "uniform bool Enabled = true;\n", 3 },
-			{ "Values For The Inspector", "Whole Number", "", "uniform int Count : range(1, 8) = 3;\n", 3 },
-			{ "Values For The Inspector", "Texture", "An image: texture(Image, uv). Without \": color\" for data", "uniform sampler2D Image : color;\n", 3 },
+			{ "Values For The Inspector", "Number", "With its range, its default and its help after //", "uniform float Amount : range(0, 1) = 0.5;  // what it does\n", 7 },
+			{ "Values For The Inspector", "Colour", "Shown as a colour", "uniform vec3 Tint : color = vec3(1.0, 0.8, 0.6);\n", 7 },
+			{ "Values For The Inspector", "Switch", "Shown as a box to tick", "uniform bool Enabled = true;\n", 7 },
+			{ "Values For The Inspector", "Whole Number", "", "uniform int Count : range(1, 8) = 3;\n", 7 },
+			{ "Values For The Inspector", "Texture", "An image: texture(Image, uv). Without \": color\" for data", "uniform sampler2D Image : color;\n", 7 },
+			{ "Material m", "m.UV", "Where it is in its image", "m.UV", 4 },
+			{ "Material m", "m.Position", "Where it is in the world", "m.Position", 4 },
+			{ "Material m", "m.LocalPosition", "Where it is in the mesh: it moves with it", "m.LocalPosition", 4 },
+			{ "Material m", "m.View", "Towards the camera", "m.View", 4 },
+			{ "Material m", "m.Color", "To write: of its matter", "m.Color = ", 4 },
+			{ "Material m", "m.Normal", "To write: which way it faces. Comes with that of the mesh", "m.Normal = ", 4 },
+			{ "Material m", "m.Emission", "To write: light it gives off", "m.Emission = ", 4 },
+			{ "Material m", "m.Metallic", "To write: 0..1", "m.Metallic = ", 4 },
+			{ "Material m", "m.Roughness", "To write: 0 = mirror, 1 = matte", "m.Roughness = ", 4 },
+			{ "Material m", "m.Alpha", "To write: 0 = there is nothing", "m.Alpha = ", 4 },
+			{ "Material m", "m.Occlusion", "To write: 0 = in a crease", "m.Occlusion = ", 4 },
 			{ "Surface s", "s.Position", "Where it is in the world", "s.Position", 1 },
 			{ "Surface s", "s.Normal", "Which way it faces", "s.Normal", 1 },
 			{ "Surface s", "s.View", "Towards the camera", "s.View", 1 },
@@ -50,23 +65,23 @@ namespace Lunex {
 			{ "The Image", "ScenePosition(uv)", "Where what is seen is in the world", "ScenePosition(uv)", 2 },
 			{ "The Image", "Edge(uv, width)", "1 on the edge of things; width in pixels", "Edge(uv, 2.0)", 2 },
 			{ "The Image", "IsSky(uv)", "Nothing but sky there", "IsSky(uv)", 2 },
-			{ "Always There", "Time", "Seconds", "Time", 3 },
+			{ "Always There", "Time", "Seconds", "Time", 7 },
 			{ "Always There", "Resolution", "Of the image, in pixels", "Resolution", 3 },
 			{ "Always There", "PixelSize", "Of one pixel, in uv", "PixelSize", 3 },
-			{ "Always There", "CameraPosition", "In the world", "CameraPosition", 3 },
+			{ "Always There", "CameraPosition", "In the world", "CameraPosition", 7 },
 			{ "Always There", "ViewProjection", "From the world to the image", "ViewProjection", 3 },
-			{ "Tools", "Steps(x, count, soft)", "0..1 in flat tones", "Steps(x, 3.0, 0.05)", 3 },
+			{ "Tools", "Steps(x, count, soft)", "0..1 in flat tones", "Steps(x, 3.0, 0.05)", 7 },
 			{ "Tools", "Lines(pixel, degrees, spacing, ink)", "Parallel lines: 1 on the ink", "Lines(s.Pixel, 45.0, 8.0, 0.3)", 1 },
 			{ "Tools", "Lines(pixel, degrees, spacing, ink)", "Parallel lines: 1 on the ink", "Lines(uv * Resolution, 45.0, 8.0, 0.3)", 2 },
 			{ "Tools", "Dots(pixel, degrees, spacing, ink)", "Printed dots: 1 on the ink", "Dots(s.Pixel, 30.0, 8.0, 0.3)", 1 },
 			{ "Tools", "Dots(pixel, degrees, spacing, ink)", "Printed dots: 1 on the ink", "Dots(uv * Resolution, 30.0, 8.0, 0.3)", 2 },
-			{ "Tools", "Luminance(color)", "How bright a colour is seen", "Luminance(color)", 3 },
-			{ "Tools", "ToHsv(color)", "Hue, saturation and value, 0..1", "ToHsv(color)", 3 },
-			{ "Tools", "FromHsv(hsv)", "And back", "FromHsv(hsv)", 3 },
-			{ "Tools", "Noise(p)", "Smooth, 0..1", "Noise(p)", 3 },
-			{ "Tools", "Fbm(p)", "Noise with detail, 0..1", "Fbm(p)", 3 },
-			{ "Tools", "Random(p)", "The same for the same place, 0..1", "Random(p)", 3 },
-			{ "Tools", "Rotate(p, degrees)", "", "Rotate(p, 45.0)", 3 },
+			{ "Tools", "Luminance(color)", "How bright a colour is seen", "Luminance(color)", 7 },
+			{ "Tools", "ToHsv(color)", "Hue, saturation and value, 0..1", "ToHsv(color)", 7 },
+			{ "Tools", "FromHsv(hsv)", "And back", "FromHsv(hsv)", 7 },
+			{ "Tools", "Noise(p)", "Smooth, 0..1", "Noise(p)", 7 },
+			{ "Tools", "Fbm(p)", "Noise with detail, 0..1", "Fbm(p)", 7 },
+			{ "Tools", "Random(p)", "The same for the same place, 0..1", "Random(p)", 7 },
+			{ "Tools", "Rotate(p, degrees)", "", "Rotate(p, 45.0)", 7 },
 		};
 
 		bool IsAny(const std::string& word, std::initializer_list<const char*> of) { return std::any_of(of.begin(), of.end(), [&](const char* w) { return word == w; }); }
@@ -74,7 +89,7 @@ namespace Lunex {
 		UI::CodeWord KindOf(const std::string& word) {
 			static const std::unordered_set<std::string> keywords = { "shader", "uniform", "const", "in", "out", "inout", "if", "else", "for", "while", "do", "return", "break", "continue", "discard", "struct", "switch", "case", "default", "true", "false",
 				"range", "color", "lighting", "post", "surface", "hdr" };
-			static const std::unordered_set<std::string> types = { "void", "float", "int", "uint", "bool", "vec2", "vec3", "vec4", "ivec2", "ivec3", "ivec4", "uvec2", "uvec3", "uvec4", "mat2", "mat3", "mat4", "sampler2D", "Surface", "LightRay" };
+			static const std::unordered_set<std::string> types = { "void", "float", "int", "uint", "bool", "vec2", "vec3", "vec4", "ivec2", "ivec3", "ivec4", "uvec2", "uvec3", "uvec4", "mat2", "mat3", "mat4", "sampler2D", "Surface", "LightRay", "Material" };
 			static const std::unordered_set<std::string> known = [] {
 				std::unordered_set<std::string> names = { "SUN", "POINT", "SPOT", "AREA", "PI", "light", "ambient", "finish",
 					"abs", "sign", "floor", "ceil", "round", "fract", "mod", "min", "max", "clamp", "mix", "step", "smoothstep", "length", "distance", "dot", "cross", "normalize", "reflect", "refract", "pow", "exp", "log", "exp2", "log2", "sqrt",
@@ -189,6 +204,14 @@ namespace Lunex {
 		if (ImGui::IsItemHovered()) ImGui::SetTooltip("The viewport shows what is written, before it is saved");
 		ImGui::SameLine();
 		ImGui::Checkbox("Reference", &m_Reference);
+		if (d.Kind == ShaderKind::Surface) {
+			ImGui::SameLine();
+			if (Button("Make Material", ButtonVariant::Default, ButtonSize::Small)) {
+				if (d.Dirty()) Save(d);
+				if (const auto made = AssetFiles::CreateMaterialFromShader(d.Path); !made.empty()) { ProjectManager::RefreshAssetDatabase(); if (m_OnMaterialMade) m_OnMaterialMade(made); }
+			}
+			if (ImGui::IsItemHovered()) ImGui::SetTooltip("A material that looks as this says: drag it onto any object");
+		}
 		ImGui::SameLine(0.0f, 18.0f);
 		ImGui::AlignTextToFramePadding();
 		if (d.Checking || d.Changed > 0.0) TextStyled("Compiling...", TextVariant::Muted);
@@ -229,7 +252,7 @@ namespace Lunex {
 		ImGui::InputTextWithHint("##search", "Search what you can use...", m_Search, sizeof(m_Search));
 		const char* group = nullptr;
 		bool shown = true;
-		const int kind = d.Kind == ShaderKind::Post ? 2 : 1;
+		const int kind = d.Kind == ShaderKind::Surface ? 4 : d.Kind == ShaderKind::Post ? 2 : 1;
 		std::string what = m_Search;
 		const auto lower = [](std::string s) { for (char& c : s) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c))); return s; };
 		what = lower(what);

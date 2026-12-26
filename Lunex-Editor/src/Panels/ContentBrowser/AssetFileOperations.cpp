@@ -7,6 +7,9 @@
 
 #include "Assets/Core/AssetIdentity.h"
 #include "Assets/Materials/MaterialRegistry.h"
+#include "Assets/Materials/MaterialGraph.h"
+#include "Assets/Materials/MaterialExpressionNodes.h"
+#include "UI/Controls/PropertyFields.h"
 #include "Assets/Mesh/MeshAsset.h"
 #include "Audio/AudioAsset.h"
 #include "Audio/AudioEngine.h"
@@ -106,6 +109,22 @@ namespace Lunex::AssetFiles {
 	fs::path CreateMaterial(const fs::path& folder) {
 		const fs::path path = UniquePath(folder, "NewMaterial", ".lumat");
 		if (!WriteText(path, AssetTemplates::Material(path.stem().string(), static_cast<uint64_t>(UUID())))) return {};
+		LNX_LOG_INFO("Created new material: {0}", path.string());
+		return path;
+	}
+
+	fs::path CreateMaterialFromShader(const fs::path& shader) {
+		const fs::path path = UniquePath(shader.parent_path(), shader.stem().string(), ".lumat");
+		auto material = CreateRef<MaterialAsset>(path.stem().string());
+		auto graph = std::make_shared<Graph::NodeGraph>(&MaterialGraph::GetRegistry());
+		const Graph::ID output = graph->AddNode(MaterialGraph::MaterialOutput, { 380.0f, 0.0f })->NodeID;
+		Graph::Node* file = graph->AddNode(MaterialGraph::ShaderFileNode, { 60.0f, 0.0f });
+		file->Properties["Path"] = UI::StoredAssetPath(shader);
+		graph->SyncSockets(*file);
+		graph->Connect(file->FindOutput("BSDF")->PinID, graph->FindNode(output)->FindInput("Surface")->PinID);
+		material->SetNodeGraph(graph);
+		material->SetUseNodeGraph(true);
+		if (!material->SaveToFile(path)) return {};
 		LNX_LOG_INFO("Created new material: {0}", path.string());
 		return path;
 	}

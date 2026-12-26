@@ -261,6 +261,7 @@ namespace Lunex {
 			if (auto material = MaterialRegistry::Get().LoadMaterial(path)) OpenMaterialNodes(material);
 		});
 		m_PropertiesPanel.SetOnRevealAssetCallback([this](const std::filesystem::path& path) { m_ContentBrowserPanel.Reveal(path); });
+		m_ShaderEditorPanel.SetOnMaterialMade([this](const std::filesystem::path& path) { m_ContentBrowserPanel.Reveal(path); });
 		m_PropertiesPanel.SetOnMaterialEditCallback([this](Ref<MaterialAsset> material) { OpenMaterialNodes(material); });
 		// A saved material gets a new thumbnail (memory and disk cache)
 		m_MaterialGraphPanel.SetOnSavedCallback([this](const std::filesystem::path& path) {

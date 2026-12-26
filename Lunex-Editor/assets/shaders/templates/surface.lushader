@@ -1,0 +1,14 @@
+shader surface;
+// What each point of a material is like. The values below are the inputs of its node: other nodes can go into them
+
+uniform vec3 Color : color = vec3(0.8, 0.3, 0.2);
+uniform float Stripes : range(1, 50) = 10;
+uniform float Smoothness : range(0, 1) = 0.5;
+
+// m has UV, Position, LocalPosition and View to read;
+// Color, Normal, Emission, Metallic, Roughness, Alpha and Occlusion to write
+void surface(inout Material m) {
+	float stripe = step(0.5, fract(m.UV.x * Stripes));
+	m.Color = mix(Color, Color * 0.3, stripe);
+	m.Roughness = 1.0 - Smoothness;
+}

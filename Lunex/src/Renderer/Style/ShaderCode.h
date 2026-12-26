@@ -47,12 +47,14 @@ namespace Lunex {
 
 		ShaderKind Kind = ShaderKind::Surface;
 		bool Hdr = false;                   // Post: before tone mapping
+		bool Cutout = false;                // Surface: its Alpha is all or nothing. It is solid: it has shadow, reflections, outline
 		std::vector<ShaderValue> Values;    // in the order they are written
 		std::vector<ShaderMessage> Errors;  // found while reading it
 		uint64_t Hash = 0;                  // of what is compiled: comments, help and defaults are not in it
 
 		bool Valid() const { return Errors.empty(); }
 		bool Has(const std::string& function) const;
+		bool Uses(const std::string& word) const;   // anywhere in its code
 		const ShaderValue* Find(const std::string& name) const;
 
 		// Its values and functions as GLSL, the values read from LnxValues[]. `textures` false: its textures read as white

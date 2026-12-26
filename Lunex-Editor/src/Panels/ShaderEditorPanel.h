@@ -11,6 +11,7 @@
 
 #include <atomic>
 #include <filesystem>
+#include <functional>
 #include <memory>
 #include <string>
 #include <unordered_set>
@@ -24,6 +25,7 @@ namespace Lunex {
 		~ShaderEditorPanel() { if (s_Instance == this) s_Instance = nullptr; }
 
 		static void Open(const std::filesystem::path& path, int line = 0);
+		void SetOnMaterialMade(const std::function<void(const std::filesystem::path&)>& callback) { m_OnMaterialMade = callback; }
 		void OnImGuiRender();
 
 	private:
@@ -54,6 +56,7 @@ namespace Lunex {
 		Document* m_Select = nullptr;                  // the tab to bring to the front
 		int m_Focus = 0;
 		bool m_Live = true, m_Reference = true;
+		std::function<void(const std::filesystem::path&)> m_OnMaterialMade;
 		char m_Search[64] = {};
 		static inline ShaderEditorPanel* s_Instance = nullptr;
 	};

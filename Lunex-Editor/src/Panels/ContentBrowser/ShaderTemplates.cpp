@@ -24,6 +24,9 @@ namespace Lunex::ShaderTemplates {
 			{ "Comic Dots", "Shadows printed with dots", "comic_dots", ShaderKind::Post, false },
 			{ "Old Screen", "A curved tube with lines", "old_screen", ShaderKind::Post, false },
 			{ "New Effect", "Over the finished image, from the start", "post", ShaderKind::Post, true },
+			{ "Hologram", "Light without matter, with lines that climb", "hologram", ShaderKind::Surface, false },
+			{ "Dissolve", "It burns away in holes with a glowing edge", "dissolve", ShaderKind::Surface, false },
+			{ "New Surface", "What each point of a material is like, from the start", "surface", ShaderKind::Surface, true },
 		};
 
 		bool Copy(const Template& from, const fs::path& to) {

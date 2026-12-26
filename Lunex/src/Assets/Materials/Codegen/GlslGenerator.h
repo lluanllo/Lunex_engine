@@ -39,6 +39,7 @@ namespace Lunex::MaterialGraph::Codegen {
 		// What the surface needs from the renderer (set while generating)
 		bool Transmission = false;   // transmission / glass / transparent closures
 		bool PartialAlpha = false;   // alpha below 1 (or driven by a link)
+		bool CutAlpha = false;       // alpha that is all or nothing: it needs no blending
 		bool ShaderToRGB = false;    // needs real lighting inside the material shader
 
 		// ---- For the node emitters ----

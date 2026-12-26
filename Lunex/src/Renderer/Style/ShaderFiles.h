@@ -3,14 +3,17 @@
 /**
  * @file ShaderFiles.h
  * @brief The shaders of the user (.lushader) that are in use. Each file is read again when it changes on disk; what is
- * wrong in it is told by line, and the last version that worked goes on being used. Main thread.
+ * wrong in it is told by line, and the last version that worked goes on being used. Get() from any thread,
+ * the rest on the main one.
  */
 
 #include "Core/Core.h"
 #include "Renderer/Style/ShaderCode.h"
 
+#include <atomic>
 #include <filesystem>
 #include <memory>
+#include <mutex>
 
 namespace Lunex {
 
@@ -22,9 +25,9 @@ namespace Lunex {
 
 		const std::filesystem::path& Path() const { return m_Path; }
 		// The last version that compiles; null when there has been none
-		const std::shared_ptr<const ShaderCode>& Good() const { return m_Good; }
+		std::shared_ptr<const ShaderCode> Good() const { std::scoped_lock lock(m_Mutex); return m_Good; }
 		// As it is on disk, with its errors: for the inspector and the code editor
-		const std::shared_ptr<const ShaderCode>& Last() const { return m_Last; }
+		std::shared_ptr<const ShaderCode> Last() const { std::scoped_lock lock(m_Mutex); return m_Last; }
 		const std::vector<ShaderMessage>& Errors() const { return m_Errors; }
 		bool Checking() const { return m_Pending != nullptr; }
 		uint32_t Version() const { return m_Version; }   // one more each time that any of this changes
@@ -41,7 +44,8 @@ namespace Lunex {
 		std::shared_ptr<const ShaderCode> m_Good, m_Last;
 		std::vector<ShaderMessage> m_Errors;
 		std::shared_ptr<Pending> m_Pending;
-		uint32_t m_Version = 0;
+		std::atomic<uint32_t> m_Version = 0;
+		mutable std::mutex m_Mutex;       // m_Good and m_Last: materials are also loaded on workers
 	};
 
 	class ShaderFiles {

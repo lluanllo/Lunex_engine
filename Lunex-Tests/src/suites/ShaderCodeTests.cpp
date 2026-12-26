@@ -78,6 +78,10 @@ namespace Suite_ShaderCode {
 		const ShaderCode hdr = ShaderCode::Read("shader post hdr;\nvec3 post(vec2 uv) { return SceneColor(uv); }");
 		Check(hdr.Valid() && hdr.Kind == ShaderKind::Post && hdr.Hdr && hdr.Defines().empty(), "post, before tone mapping");
 		Check(!ShaderCode::Read("shader post;\nvec3 post(vec2 uv) { return SceneColor(uv); }").Hdr, "and after it");
+		const ShaderCode cut = ShaderCode::Read("shader surface cutout;\nvoid surface(inout Material m) { m.Alpha = 0.0; }");
+		Check(cut.Valid() && cut.Kind == ShaderKind::Surface && cut.Cutout, "a surface with holes");
+		Check(cut.Uses("Alpha") && !cut.Uses("Emission"), "and what it writes");
+		Check(!ShaderCode::Read("shader surface;\nvoid surface(inout Material m) { m.Alpha = 0.0; }").Cutout, "or one that lets light through");
 		const ShaderCode surface = ShaderCode::Read("shader surface;\nuniform float Glow = 1;\nuniform sampler2D Map;\nvoid surface(inout Material m) { m.Emission = vec3(Glow) * texture(Map, UV).rgb; }");
 		const std::string g = surface.SurfaceGlsl("my12_", { "u_GraphTex3" });
 		Check(surface.Valid() && Contains(g, "float my12_Glow;") && Contains(g, "#define my12_Map u_GraphTex3") && Contains(g, "void my12_surface(inout Material m)") && Contains(g, "vec3(my12_Glow)") && !Contains(g, "my_"), "a surface, with names for each use");

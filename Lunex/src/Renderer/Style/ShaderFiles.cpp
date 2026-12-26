@@ -16,6 +16,7 @@ namespace Lunex {
 	namespace {
 		std::unordered_map<std::string, Ref<ShaderFile>> s_Files;   // by where they are
 		std::unordered_map<std::string, Ref<ShaderFile>> s_Asked;   // the same, by the path they are asked for with
+		std::mutex s_Mutex;                                         // of both
 		std::chrono::steady_clock::time_point s_Looked;
 
 		std::string TextOf(const std::filesystem::path& path) {
@@ -43,6 +44,7 @@ namespace Lunex {
 	void ShaderFile::Take(Checked&& result, bool tell) {
 		m_Errors = std::move(result.Errors);
 		if (result.Code) {
+			std::scoped_lock lock(m_Mutex);
 			m_Last = std::move(result.Code);
 			if (m_Errors.empty()) m_Good = m_Last;
 		}
@@ -84,6 +86,13 @@ namespace Lunex {
 
 	Ref<ShaderFile> ShaderFiles::Get(const std::string& path) {
 		if (path.empty()) return nullptr;
+		std::scoped_lock lock(s_Mutex);
+		// (the same path is another file in another project)
+		static std::filesystem::path s_Project;
+		if (std::filesystem::path assets = Project::GetActive() ? Project::GetActiveAssetDirectory() : std::filesystem::path(); assets != s_Project) {
+			s_Project = std::move(assets);
+			s_Asked.clear();
+		}
 		if (const auto it = s_Asked.find(path); it != s_Asked.end()) return it->second;
 		const std::string key = KeyOf(path);
 		Ref<ShaderFile>& file = s_Files[key];
@@ -95,18 +104,22 @@ namespace Lunex {
 		const auto now = std::chrono::steady_clock::now();
 		if (now - s_Looked < std::chrono::milliseconds(300)) return;
 		s_Looked = now;
+		std::scoped_lock lock(s_Mutex);
 		for (auto& [key, file] : s_Files) file->Look();
 	}
 
 	void ShaderFiles::Update(const std::string& path) {
+		std::scoped_lock lock(s_Mutex);
 		if (const auto it = s_Files.find(KeyOf(path)); it != s_Files.end()) it->second->Look();
 	}
 
 	void ShaderFiles::Show(const std::string& path, ShaderFile::Checked&& unsaved) {
+		std::scoped_lock lock(s_Mutex);
 		if (const auto it = s_Files.find(KeyOf(path)); it != s_Files.end()) it->second->Take(std::move(unsaved), false);
 	}
 
 	void ShaderFiles::Reload(const std::string& path) {
+		std::scoped_lock lock(s_Mutex);
 		if (const auto it = s_Files.find(KeyOf(path)); it != s_Files.end()) {
 			it->second->m_Time = {};
 			it->second->Look();
@@ -114,6 +127,7 @@ namespace Lunex {
 	}
 
 	void ShaderFiles::Clear() {
+		std::scoped_lock lock(s_Mutex);
 		s_Files.clear();
 		s_Asked.clear();
 	}

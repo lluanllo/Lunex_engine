@@ -268,6 +268,7 @@ namespace Lunex::MaterialGraph::Codegen {
 		}
 		Transmission |= child.Transmission;
 		PartialAlpha |= child.PartialAlpha;
+		CutAlpha |= child.CutAlpha;
 		ShaderToRGB |= child.ShaderToRGB;
 	}
 

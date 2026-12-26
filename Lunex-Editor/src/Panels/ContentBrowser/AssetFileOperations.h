@@ -26,6 +26,8 @@ namespace Lunex::AssetFiles {
 	std::filesystem::path CreateScene(const std::filesystem::path& folder);
 	std::filesystem::path CreateScript(const std::filesystem::path& folder);
 	std::filesystem::path CreateMaterial(const std::filesystem::path& folder);
+	// Next to a surface shader of the project: a material whose node runs it
+	std::filesystem::path CreateMaterialFromShader(const std::filesystem::path& shader);
 	std::filesystem::path CreateBlueprint(const std::filesystem::path& folder);
 	std::filesystem::path CreateGeometryNodes(const std::filesystem::path& folder);
 	std::filesystem::path CreateAudioAsset(const std::filesystem::path& folder);

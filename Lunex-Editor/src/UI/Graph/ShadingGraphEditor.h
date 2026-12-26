@@ -69,6 +69,7 @@ namespace Lunex::UI {
 		bool DrawNodeBody(Graph::Node& node);
 		bool DrawNodeDetails(Graph::Node& node, float width);
 		bool DrawImageBody(Graph::Node& node);
+		bool DrawShaderFileBody(Graph::Node& node);
 		bool DrawNormalBody(Graph::Node& node);
 		bool DrawEnvironmentBody(Graph::Node& node);
 		Ref<Texture2D> GetThumbnail(const std::string& path);

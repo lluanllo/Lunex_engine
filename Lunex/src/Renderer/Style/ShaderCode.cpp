@@ -179,13 +179,13 @@ namespace Lunex {
 			std::vector<std::string> words;
 			while (k < t.size() && t[k].Text != ";" && t[k].Line == t[0].Line) words.push_back(t[k++].Text);
 			told = !words.empty() && k < t.size() && t[k].Text == ";";
-			if (told && words[0] == "surface") out.Kind = ShaderKind::Surface;
+			if (told && words[0] == "surface") { out.Kind = ShaderKind::Surface; out.Cutout = words.size() > 1 && words[1] == "cutout"; }
 			else if (told && words[0] == "lighting") out.Kind = ShaderKind::Lighting;
 			else if (told && words[0] == "post") { out.Kind = ShaderKind::Post; out.Hdr = words.size() > 1 && words[1] == "hdr"; }
 			else told = false;
 			if (told) { blank(0, t[k].At + 1); first = k + 1; }
 		}
-		if (!told) out.Errors.push_back({ t.empty() ? 1 : t[0].Line, "It starts by saying what it is: shader surface; shader lighting; shader post; or shader post hdr;" });
+		if (!told) out.Errors.push_back({ t.empty() ? 1 : t[0].Line, "It starts by saying what it is: shader surface; shader surface cutout; shader lighting; shader post; or shader post hdr;" });
 
 		// Uniforms go out; what is declared outside of the functions is remembered
 		std::set<std::string> names;
@@ -239,8 +239,13 @@ namespace Lunex {
 			if (out.Kind == ShaderKind::Post && !out.Has("post")) out.Errors.push_back({ 1, "Its function is missing: vec3 post(vec2 uv)" });
 			if (out.Kind == ShaderKind::Surface && !out.Has("surface")) out.Errors.push_back({ 1, "Its function is missing: void surface(inout Material m)" });
 		}
-		out.Hash = HashOf(std::to_string(static_cast<int>(out.Kind)) + (out.Hdr ? "h" : "") + out.Glsl());
+		out.Hash = HashOf(std::to_string(static_cast<int>(out.Kind)) + (out.Hdr ? "h" : "") + (out.Cutout ? "c" : "") + out.Glsl());
 		return out;
+	}
+
+	bool ShaderCode::Uses(const std::string& word) const {
+		const auto tokens = Tokens(m_Body, true);
+		return std::any_of(tokens.begin(), tokens.end(), [&](const Token& t) { return t.Text == word; });
 	}
 
 	std::string ShaderCode::Glsl(bool textures) const {
@@ -315,6 +320,9 @@ namespace Lunex {
 				if ((p == 0 || !IsWord(said[p - 1])) && end < said.size() && said[end] == '_') said.erase(p, end + 1 - p);
 				else p++;
 			}
+			// (the tools: LnxSteps is Steps for whoever wrote it)
+			for (size_t p = 0; (p = said.find("Lnx", p)) != std::string::npos; p++)
+				if ((p == 0 || !IsWord(said[p - 1])) && p + 3 < said.size() && std::isupper(static_cast<unsigned char>(said[p + 3]))) said.erase(p, 3);
 			if (line > kFirstLine && line < kLastLine) {
 				const bool twice = std::any_of(out.begin(), out.end(), [&](const ShaderMessage& m) { return m.Line == line - kFirstLine && m.Text == said; });
 				if (!twice) out.push_back({ line - kFirstLine, said });

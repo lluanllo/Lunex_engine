@@ -45,6 +45,8 @@ namespace Lunex::MaterialGraph {
 	// Nodes with their own code generation (textures, user code)
 	inline constexpr const char* ParallaxNode  = "Mat.ParallaxOcclusion";
 	inline constexpr const char* CustomCodeNode = "Mat.CustomCode";
+	// A surface shader of the user (.lushader): its values are the inputs. Properties: "Path" and "Image <texture>"
+	inline constexpr const char* ShaderFileNode = "Mat.ShaderFile";
 
 	const std::vector<ExprNode>& GetExpressionNodes();
 	const ExprNode* FindExpressionNode(const std::string& type);

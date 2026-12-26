@@ -27,19 +27,21 @@ namespace Lunex::StyleSource {
 		if (at == std::string::npos) return false;
 		std::string text;
 		if (code.Kind == ShaderKind::Lighting) text = Declarations(api) + ShaderSource::Load("shared/style/lighting.glsl") + "\n" + code.Defines();
-		text += code.Glsl() + ShaderSource::Load("shared/style/end.glsl");
+		if (code.Kind == ShaderKind::Surface) text = ShaderSource::Load("shared/style/surface.glsl") + "\n" + code.SurfaceGlsl(ShaderCode::kPrefix, { "LnxTexture0", "LnxTexture1", "LnxTexture2", "LnxTexture3" });
+		else text += code.Glsl();
+		text += ShaderSource::Load("shared/style/end.glsl");
 		source.replace(at, std::string(kMark).size(), text);
 		return true;
 	}
 
 	std::vector<ShaderMessage> Compile(const ShaderCode& code) {
-		if (code.Kind == ShaderKind::Surface) return {};
 		const bool lighting = code.Kind == ShaderKind::Lighting;
-		std::string source = ShaderSource::Load(lighting ? "vulkan/raster/scene/lighting.frag" : "vulkan/raster/style/post.frag");
+		const char* host = lighting ? "vulkan/raster/scene/lighting.frag" : code.Kind == ShaderKind::Post ? "vulkan/raster/style/post.frag" : "shared/style/surface_check.frag";
+		std::string source = ShaderSource::Load(host);
 		if (!Insert(source, code, Api::Vulkan)) return { { 0, "The shaders of the engine are not there" } };
 		std::vector<uint32_t> spirv;
 		std::string log;
-		if (GlslCompiler::ToSpirv(source, GlslCompiler::Stage::Fragment, lighting ? "lighting.frag" : "post.frag", {}, spirv, log)) return {};
+		if (GlslCompiler::ToSpirv(source, GlslCompiler::Stage::Fragment, std::filesystem::path(host).filename().string().c_str(), {}, spirv, log)) return {};
 		return ShaderCode::ReadLog(log);
 	}
 
