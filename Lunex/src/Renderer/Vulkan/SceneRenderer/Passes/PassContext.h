@@ -57,8 +57,10 @@ namespace Lunex::VulkanScene {
 	// Vertices (+ bones when skinned), indices, then the indexed draw
 	void DrawGeometry(VkCommandBuffer cmd, const DrawItem& d, uint32_t instances = 1, uint32_t firstInstance = 0, int lod = kLodFull);
 	// A batch of shadow casters like `d`: its coarse triangles when the batch says so
-	void DrawShadowGeometry(VkCommandBuffer cmd, const DrawItem& d, const DrawBatch& batch);
+	void DrawShadowGeometry(const PassContext& pc, const DrawItem& d, const DrawBatch& batch);
 	// Batches of `items` with their materials: classic or graph pipeline, texture set, graph params; counted in the stats
 	void DrawMaterialMeshes(const PassContext& pc, const std::vector<DrawItem>& items, const std::vector<DrawBatch>& batches);
+	// What ClusterCulling::CullAgain found of them
+	void DrawMaterialClustersAgain(const PassContext& pc, const std::vector<DrawItem>& items, const std::vector<DrawBatch>& batches);
 
 }

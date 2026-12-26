@@ -3,6 +3,7 @@
 #include "UI/Controls/ContextMenu.h"
 
 #include "../UI/Icons/Icons.h"
+#include "RHI/RHI.h"
 
 #include <imgui.h>
 
@@ -17,9 +18,9 @@ namespace Lunex {
 	}
 
 	namespace {
-		// Snap toggle + steps | camera to view, lock camera | overlays, gizmos, interface, sound | three shading modes
-		constexpr float kWidth = kButton * 11 + kGap * 7 + kGroupGap * 3 + kPadding * 2;
-		constexpr float kNeeds = 588.0f;   // narrower viewports go without it
+		// Snap toggle + steps | camera to view, lock camera | overlays, gizmos, interface, sound | four shading modes
+		constexpr float kWidth = kButton * 12 + kGap * 8 + kGroupGap * 3 + kPadding * 2;
+		constexpr float kNeeds = 616.0f;   // narrower viewports go without it
 	}
 
 	float ViewportOverlayBar::ReservedWidth(float viewportWidth) { return viewportWidth < kNeeds ? 0.0f : kWidth + kRightMargin; }
@@ -83,8 +84,9 @@ namespace Lunex {
 			{ ViewportShading::Wireframe, Icon::Wireframe, "Wireframe: only the wires, see-through" },
 			{ ViewportShading::RenderedWireframe, Icon::Solid, "Rendered with wireframe on top" },
 			{ ViewportShading::Rendered, Icon::Rendered, "Rendered" },
+			{ ViewportShading::TriangleGroups, Icon::TriangleGroups, "Triangle groups: what is drawn of each mesh. A color for each group of the large ones,\nand for the others one for their level of detail (white: whole; green, yellow, orange, red: coarser)" },
 		};
-		for (int i = 0; i < 3; i++) {
+		for (int i = 0; i < (RHI::GetCurrentAPI() == RHI::GraphicsAPI::Vulkan ? 4 : 3); i++) {
 			if (i) ImGui::SameLine(0.0f, kGap);
 			props.Selected = settings.Shading == modes[i].Value;
 			props.Tooltip = modes[i].Tip;

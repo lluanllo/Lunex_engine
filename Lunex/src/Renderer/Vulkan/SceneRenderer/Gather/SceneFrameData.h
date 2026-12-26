@@ -46,6 +46,7 @@ namespace Lunex::VulkanScene {
 		glm::vec3 BoundsCenter{ 0.0f };         // world bounding sphere (local shadow culling)
 		float BoundsRadius = 0.0f;
 		int8_t Lod = -1;                        // level of detail the camera draws (-1 = the full mesh)
+		bool Clusters = false;                  // drawn by clusters (Lod: for the editor's overlays)
 		int Crowd = -1;                         // many of them, that the GPU places: which of SceneFrameData::Crowds (Model, Entity: not theirs)
 	};
 

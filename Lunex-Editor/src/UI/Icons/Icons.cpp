@@ -184,6 +184,15 @@ namespace Lunex::UI {
 				p.Disc(0.5f, 0.5f, 0.38f);
 				p.DL->AddCircleFilled(p.P(0.4f, 0.4f), 0.14f * size, WithAlpha(IM_COL32(255, 255, 255, 0), 90));
 				break;
+			case Icon::TriangleGroups: {   // a hexagon in triangles, some of them filled
+				ImVec2 at[6];
+				for (int i = 0; i < 6; i++) at[i] = p.P(0.5f + 0.4f * std::cos(kPi / 3.0f * i), 0.5f + 0.4f * std::sin(kPi / 3.0f * i));
+				for (int i = 0; i < 6; i++) {
+					if (i % 2 == 0) p.DL->AddTriangleFilled(p.P(0.5f, 0.5f), at[i], at[(i + 1) % 6], c);
+					p.DL->AddLine(at[i], at[(i + 1) % 6], c, 1.2f);
+				}
+				break;
+			}
 			case Icon::Rendered:
 				p.Ring(0.5f, 0.5f, 0.38f);
 				p.DL->PathArcTo(p.P(0.5f, 0.5f), 0.38f * size, -kPi * 0.5f, kPi * 0.5f);

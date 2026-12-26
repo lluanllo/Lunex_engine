@@ -72,7 +72,8 @@ namespace Lunex {
 		int PickX = -1, PickY = -1;
 		// Rectangle whose entities are wanted (x, y, width, height; GL convention), width 0 = none
 		glm::ivec4 PickRect{ 0 };
-		// Wires of the meshes: 0 none, 1 over the image, 2 only the wires (see-through, nothing rendered)
+		// Wires of the meshes: 0 none, 1 over the image, 2 only the wires (see-through, nothing rendered); 3: no wires, a color
+		// for each cluster of the large meshes and for the level of detail of the others
 		uint32_t Wireframe = 0;
 		// Weight paint: this entity is drawn with the weights of one bone (its palette index),
 		// Blender's weight ramp; -1 = none. WeightZeroBlack: vertices without it in black
@@ -176,6 +177,7 @@ namespace Lunex {
 			uint32_t GraphDraws = 0, TransparentDraws = 0, Batches2D = 0;
 			uint32_t Instances = 0, ShadowInstances = 0;   // meshes drawn by those calls (instancing: several per call)
 			uint32_t FullTriangles = 0;   // what Triangles would be without levels of detail
+			uint32_t Clusters = 0, ShadowClusters = 0, HiddenClusters = 0;   // of the large meshes: drawn, and left out behind something (a few frames ago)
 			float CpuMs = 0.0f;
 			float GpuMs = -1.0f;
 			static constexpr uint32_t kPassGroups = 16;

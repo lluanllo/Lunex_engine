@@ -8,7 +8,7 @@
  */
 
 #include "Renderer/Vulkan/SceneRenderer/Resources/GpuBuffer.h"
-#include "Renderer/Lod/MeshLods.h"
+#include "Renderer/Lod/MeshClusters.h"
 
 #include <deque>
 #include <memory>
@@ -50,6 +50,10 @@ namespace Lunex::VulkanScene {
 		// Levels of detail (MeshLods; static meshes): none until a job has made them
 		Buffer LodIndices;
 		LodLevels Lods;
+		// The mesh in clusters with levels (MeshClusters; static meshes of many triangles): null until a job has made them
+		std::shared_ptr<const ClusterRuns> Runs;
+		Buffer Clusters, ClusterIndices;
+		VkDeviceAddress ClusterAddress = 0;
 	};
 
 	class GpuMeshCache {
@@ -60,13 +64,16 @@ namespace Lunex::VulkanScene {
 		const GPUMesh* Keep(const Mesh& mesh, uint64_t frame);
 		// Frees the meshes not drawn in the last `maxAge` frames
 		void EvictUnused(uint64_t frame, uint64_t maxAge);
+		// Large static meshes are made into clusters from now on (the device can draw them)
+		void SetClusters(bool on) { m_WithClusters = on; }
 		// Uploads a few of the levels of detail the jobs have finished
 		void UploadLods();
 
 	private:
-		struct SharedMesh { Buffer Vertices, Indices, Bones, CoarseIndices; uint32_t CoarseIndexCount = 0; float CoarseCell = 0.0f; uint64_t Key = 0; uint32_t Users = 0; Buffer LodIndices; LodLevels Lods; };
+		struct SharedMesh { Buffer Vertices, Indices, Bones, CoarseIndices; uint32_t CoarseIndexCount = 0; float CoarseCell = 0.0f; uint64_t Key = 0; uint32_t Users = 0; Buffer LodIndices; LodLevels Lods;
+			std::shared_ptr<const ClusterRuns> Runs; Buffer Clusters, ClusterIndices; VkDeviceAddress ClusterAddress = 0; };
 		// What the jobs leave for the main thread (theirs too: it outlives the cache while one runs)
-		struct LodResult { uint64_t Share = 0, Key = 0; MeshLods Lods; };
+		struct LodResult { uint64_t Share = 0, Key = 0; MeshLods Lods; MeshClusters Clusters; std::shared_ptr<const ClusterRuns> Runs; };
 		struct LodInbox { std::mutex Mutex; std::deque<LodResult> Results; };
 
 		GPUMesh* GetDynamic(const Mesh& mesh, uint64_t frame);
@@ -77,6 +84,7 @@ namespace Lunex::VulkanScene {
 		std::unordered_map<const Mesh*, GPUMesh> m_Meshes;
 		std::unordered_map<uint64_t, SharedMesh> m_Shared;   // by contents
 		std::shared_ptr<LodInbox> m_LodInbox = std::make_shared<LodInbox>();
+		bool m_WithClusters = false;
 	};
 
 }

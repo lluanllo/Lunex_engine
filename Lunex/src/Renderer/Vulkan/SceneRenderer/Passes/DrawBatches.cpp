@@ -46,6 +46,8 @@ namespace Lunex::VulkanScene {
 		CasterKey KeyOfCaster(const DrawItem& d, float texel) {
 			const float scale = ModelScale(d.Model);
 			int lod = kLodFull;
+			if (d.Clusters) lod = kLodClusters;
+			else
 			// (the coarse triangles do not keep where the image goes)
 			if (!d.CutSun && UseShadowLod(d.Mesh->CoarseCell, scale, texel)) lod = kLodCoarse;
 			// (a level that moves the surface at most half a texel)
@@ -72,7 +74,7 @@ namespace Lunex::VulkanScene {
 		draws.reserve(data.Draws.size());
 		for (uint32_t i = 0; i < data.Draws.size(); i++) {
 			const DrawItem& d = data.Draws[i];
-			draws.push_back({ { d.Pipeline, d.Skinned, d.Textures, d.Material, d.ParamsOffset, d.Mesh->Key, d.Lod }, i });
+			draws.push_back({ { d.Pipeline, d.Skinned, d.Textures, d.Material, d.ParamsOffset, d.Mesh->Key, d.Clusters ? kLodClusters : d.Lod }, i });
 		}
 		Batch(draws, data.Draws, opaque, [](const MaterialKey& key) { return std::get<6>(key); }, data, lists, lists.Opaque);
 

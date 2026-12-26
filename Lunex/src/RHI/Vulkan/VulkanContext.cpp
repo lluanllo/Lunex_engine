@@ -318,6 +318,27 @@ namespace Lunex::RHI::Vk {
 		features.pNext = &v13;
 		v13.pNext = &v12;
 		v12.pNext = m_DepthClipControl ? &clip : nullptr;
+		{
+			VkPhysicalDeviceVulkan12Features has12{ VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_2_FEATURES };
+			VkPhysicalDeviceVulkan11Features has11{ VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_1_FEATURES };
+			has12.pNext = &has11;
+			VkPhysicalDeviceFeatures2 q{ VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2 };
+			q.pNext = &has12;
+			vkGetPhysicalDeviceFeatures2(m_PhysicalDevice, &q);
+			m_IndirectClusters = supported.multiDrawIndirect && supported.drawIndirectFirstInstance && has12.drawIndirectCount && has12.bufferDeviceAddress && has11.shaderDrawParameters
+				&& m_Properties.limits.maxDrawIndirectCount >= 1u << 20;
+			if (m_IndirectClusters) {
+				features.features.multiDrawIndirect = VK_TRUE;
+				features.features.drawIndirectFirstInstance = VK_TRUE;
+				v12.drawIndirectCount = VK_TRUE;
+				v12.bufferDeviceAddress = VK_TRUE;
+				m_DeviceAddress = true;
+			}
+		}
+		VkPhysicalDeviceVulkan11Features v11{ VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_1_FEATURES };
+		v11.shaderDrawParameters = m_IndirectClusters ? VK_TRUE : VK_FALSE;
+		v11.pNext = v12.pNext;
+		v12.pNext = &v11;
 		if (m_RayTracing) {
 			m_DeviceAddress = true;
 			v12.bufferDeviceAddress = VK_TRUE;

@@ -55,7 +55,7 @@ namespace Lunex::ViewportRenderPasses {
 		ViewportShading shading, const EntitySelection& selection) {
 		const bool vulkan = IsVulkan();
 		const bool deferred = !vulkan && DeferredRenderer::IsEnabled();
-		const bool wires = !vulkan && mode != SceneMode::Play && shading != ViewportShading::Rendered;
+		const bool wires = !vulkan && mode != SceneMode::Play && shading != ViewportShading::Rendered && shading != ViewportShading::TriangleGroups;
 		if (!vulkan && !deferred) {   // forward OpenGL drew everything in the scene update
 			if (wires) OpenGLWireframe::Draw(scene, camera, selection, shading);
 			return;

@@ -59,6 +59,8 @@ namespace Lunex::VulkanScene {
 		const float detail = Quality::Get().Detail;
 		m_PixelsPerUnit = std::abs(view.Projection[1][1]) * static_cast<float>(targets.RasterHeight) * 0.5f;
 		m_LodPixels = detail > 0.0f && targets.RasterHeight ? 1.0f / detail : 0.0f;
+		// (see-through wires show what is hidden too, and previews are of one thing)
+		m_Clusters = m_LodPixels > 0.0f && view.Wireframe != 2 && view.ViewID < kPreviewFirstView && m_Resources.Clusters.IsAvailable();
 	}
 
 	int8_t DrawGatherer::LodOf(const DrawItem& d) const {
@@ -256,6 +258,7 @@ namespace Lunex::VulkanScene {
 			d.Skinned = hasBones && mesh->IsSkinned() && g->Bones.Handle;
 			d.BoneOffset = boneOffset;
 			d.BoneCount = d.Skinned ? boneCount : 0;
+			d.Clusters = m_Clusters && g->Runs && !d.Skinned;
 			glm::vec3 mn, mx;
 			Mesh::TransformAABB(world, mesh->GetAABBMin(), mesh->GetAABBMax(), mn, mx);
 			if (drawn.Pieces) { mn = drawn.Pieces->Min; mx = drawn.Pieces->Max; d.PoseVersion = drawn.Pieces->Version; }
@@ -330,6 +333,7 @@ namespace Lunex::VulkanScene {
 				d.Model = world;
 				d.Entity = entityID;
 				d.TrackMotion = false;
+				d.Clusters = m_Clusters && g->Runs && crowd < 0;
 				if (crowd >= 0) {
 					const float reach = around.w + glm::length(mx - mn);
 					mn = glm::vec3(around) - reach;

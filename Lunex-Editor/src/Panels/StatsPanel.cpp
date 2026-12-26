@@ -237,6 +237,7 @@ namespace Lunex {
 				Row("Without levels of detail", Count(c.FullTriangles));
 				Row("Saved by levels of detail", percent, saved >= 1.0f ? &good : nullptr);
 			}
+			if (c.Clusters + c.HiddenClusters > 0) Row("Triangle groups (large meshes)", Count(c.Clusters) + " drawn, " + Count(c.HiddenClusters) + " hidden");
 			Row("Quads (2D, sprites, particles)", Count(c.Quads2D));
 			ImGui::EndTable();
 		}

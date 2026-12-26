@@ -38,7 +38,7 @@ namespace Lunex::OpenGLWireframe {
 	}
 
 	void Draw(Scene& scene, const EditorCamera& camera, const EntitySelection& selection, ViewportShading shading) {
-		if (shading == ViewportShading::Rendered) return;
+		if (shading == ViewportShading::Rendered || shading == ViewportShading::TriangleGroups) return;
 		const WireframeStyle style = shading == ViewportShading::Wireframe ? WireframeStyle::XRay : WireframeStyle::Overlay;
 		WireframeRenderer::Render(GatherMeshes(scene, selection), camera.GetViewProjection(), style);
 	}

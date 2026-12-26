@@ -1,0 +1,123 @@
+// Which clusters each view draws: those it sees whose error it cannot tell, while it can that of what replaces them.
+// The camera also leaves out what is behind something, in two goes: first against the depths of the last frame, then
+// what was left out, against those of what the first one drew (AGAIN)
+
+#version 460
+#include "clusters.glsl"
+layout(local_size_x = 64) in;
+
+struct Job { uvec2 Clusters; uint First; uint Capacity; uint FirstAgain; uint View; uint Pad0; uint Pad1; };
+struct View { vec4 Planes[6]; vec4 Eye; ivec4 Info; };   // Eye.w: pixels per unit at distance 1 / those of error it may show. Info: planes, 1 = orthographic, 1 = the camera
+struct Chunk { uint Slot; uint First; uint Count; uint Job; };
+struct Instance { mat4 Model; ivec4 Ids; };
+struct Look { mat4 View; mat4 Proj; ivec4 Size; uvec4 Levels[4]; vec4 Info; };   // Size: xy of the first level, z levels, w 1 = there is one. Info: x 1 = depth is z / 2 + 1 / 2, yz a pixel (ndc)
+layout(set = 0, binding = 0, std430) readonly buffer Jobs { Job J[]; };
+layout(set = 0, binding = 1, std430) readonly buffer Views { View V[]; };
+layout(set = 0, binding = 2, std430) readonly buffer Chunks { Chunk K[]; };
+layout(set = 0, binding = 3, std430) readonly buffer InstanceData { Instance Inst[]; };
+layout(set = 0, binding = 4, std430) readonly buffer DrawList { uint DrawIds[]; };
+layout(set = 0, binding = 5, std430) writeonly buffer Commands { DrawCommand D[]; };
+layout(set = 0, binding = 6, std430) buffer CounterData {
+	uint GroupsX, GroupsY, GroupsZ, Hidden;   // of the second go, and how many it looks at
+	uint Triangles[2], Clusters[2];           // drawn: the camera, the shadows
+	uint Lost, Tested, Behind, Pad;
+	uint N[];                                 // commands of each job, then of its second go
+} O;
+layout(set = 0, binding = 7, std430) buffer HiddenData { uvec4 H[]; };
+layout(set = 0, binding = 8, std430) readonly buffer Looks { Look L[2]; };   // the last frame's, this one's
+layout(set = 0, binding = 9, std430) readonly buffer Pyramid { float Z[]; };
+layout(push_constant) uniform Push { uint FirstChunk; uint JobCount; uint HiddenRoom; uint Pad; } P;
+
+// Pixels of error seen from the nearest point of the sphere, over those allowed, are more than 1.
+// The same numbers give the same answer to all the clusters of a group
+bool Seen(vec4 sphere, float error, mat4 model, float scale, View v) {
+	if (error <= 0.0) return false;
+	if (error >= kNoError) return true;
+	precise vec3 centre = (model * vec4(sphere.xyz, 1.0)).xyz;
+	precise float away = v.Info.y != 0 ? 1.0 : max(length(centre - v.Eye.xyz) - sphere.w * scale, 1e-4);
+	precise float size = error * scale * v.Eye.w;
+	return size > away;
+}
+
+float Farthest(Look l, ivec2 p, int level) {
+	const ivec2 size = max(l.Size.xy >> level, ivec2(1));
+	p = clamp(p, ivec2(0), size - 1);
+	return Z[l.Levels[level >> 2][level & 3] + uint(p.y * size.x + p.x)];
+}
+
+// Whether all of the sphere is behind what the pyramid holds
+bool Behind(vec3 centre, float r, Look l) {
+	if (l.Size.w == 0) return false;
+	const vec3 c = (l.View * vec4(centre, 1.0)).xyz;
+	const bool flat_ = l.Proj[3][3] > 0.5;
+	vec2 low, high;
+	if (flat_) {
+		const vec2 at = c.xy * vec2(l.Proj[0][0], l.Proj[1][1]) + l.Proj[3].xy, half_ = r * vec2(l.Proj[0][0], l.Proj[1][1]);
+		low = at - half_; high = at + half_;
+	}
+	else {
+		const float z = -c.z;
+		if (z - r < 0.02) return false;   // (around the eye)
+		// The tangents from the eye to the sphere, in each axis (Mara and McGuire 2013)
+		const float t = z * z - r * r;
+		const vec2 v = sqrt(c.xy * c.xy + t);
+		const vec2 a = (v * c.xy - r * z) / (v * z + c.xy * r), b = (v * c.xy + r * z) / (v * z - c.xy * r);
+		const vec2 s = vec2(l.Proj[0][0], l.Proj[1][1]);
+		low = a * s - l.Proj[2].xy; high = b * s - l.Proj[2].xy;
+	}
+	const vec2 lo = min(low, high) - l.Info.yz, hi = max(low, high) + l.Info.yz;
+	const vec4 near_ = l.Proj * vec4(0.0, 0.0, c.z + r, 1.0);
+	float depth = near_.z / near_.w;
+	if (l.Info.x > 0.5) depth = depth * 0.5 + 0.5;
+	// (what is out of the image is not known)
+	if (any(lessThan(lo, vec2(-1.0))) || any(greaterThan(hi, vec2(1.0)))) return false;
+	const vec2 size = vec2(l.Size.xy), from = (lo * 0.5 + 0.5) * size, to = (hi * 0.5 + 0.5) * size;
+	const float widest = max(to.x - from.x, to.y - from.y);
+	const int level = clamp(int(ceil(log2(max(widest, 1.0)))), 0, l.Size.z - 1);
+	const ivec2 p = ivec2(from) >> level, q = ivec2(to) >> level;
+	const float far_ = max(max(Farthest(l, p, level), Farthest(l, q, level)), max(Farthest(l, ivec2(p.x, q.y), level), Farthest(l, ivec2(q.x, p.y), level)));
+	return depth > far_;
+}
+
+void Draw(uint slot, uint id, uint job, Cluster c, bool again) {
+	const uint n = atomicAdd(O.N[again ? P.JobCount + job : job], 1u);
+	if (n >= J[job].Capacity) { atomicAdd(O.Lost, 1u); return; }
+	D[(again ? J[job].FirstAgain : J[job].First) + n] = DrawCommand(c.IndexCount, 1u, c.FirstIndex, 0, slot, id);
+	const uint who = V[J[job].View].Info.z != 0 ? 0u : 1u;
+	atomicAdd(O.Triangles[who], c.IndexCount / 3u);
+	atomicAdd(O.Clusters[who], 1u);
+}
+
+void main() {
+#ifdef AGAIN
+	if (gl_GlobalInvocationID.x >= min(O.Hidden, P.HiddenRoom)) return;
+	const uvec4 h = H[gl_GlobalInvocationID.x];
+	const Cluster c = ClusterData(J[h.z].Clusters).C[h.y];
+	const mat4 model = Inst[DrawIds[h.x]].Model;
+	const float scale = max(max(length(model[0].xyz), length(model[1].xyz)), length(model[2].xyz));
+	if (Behind((model * vec4(c.Bounds.xyz, 1.0)).xyz, c.Bounds.w * scale, L[1])) { atomicAdd(O.Behind, 1u); return; }
+	Draw(h.x, h.y, h.z, c, true);
+#else
+	const Chunk k = K[P.FirstChunk + gl_WorkGroupID.x];
+	if (gl_LocalInvocationID.x >= k.Count) return;
+	const uint id = k.First + gl_LocalInvocationID.x;
+	const Job job = J[k.Job];
+	const View v = V[job.View];
+	const Cluster c = ClusterData(job.Clusters).C[id];
+	const mat4 model = Inst[DrawIds[k.Slot]].Model;
+	const float scale = max(max(length(model[0].xyz), length(model[1].xyz)), length(model[2].xyz));
+	if (Seen(c.Own, c.OwnError, model, scale, v) || !Seen(c.Coarser, c.CoarserError, model, scale, v)) return;
+	const vec3 centre = (model * vec4(c.Bounds.xyz, 1.0)).xyz;
+	const float radius = c.Bounds.w * scale;
+	for (int i = 0; i < v.Info.x; i++) if (dot(v.Planes[i].xyz, centre) + v.Planes[i].w < -radius) return;
+	if (v.Info.z != 0 && Behind(centre, radius, L[0])) {
+		const uint n = atomicAdd(O.Hidden, 1u);
+		if (n < P.HiddenRoom) {
+			H[n] = uvec4(k.Slot, id, k.Job, 0u);
+			if ((n & 63u) == 0u) atomicAdd(O.GroupsX, 1u);
+			return;
+		}
+	}
+	Draw(k.Slot, id, k.Job, c, false);
+#endif
+}

@@ -23,7 +23,7 @@ namespace Lunex::UI {
 		AssetScene, AssetMaterial, AssetImage, AssetAudio, AssetScript, AssetShader, AssetPrefab,
 		AssetAnimation, AssetBlueprint, AssetFont,
 		// Viewport
-		Magnet, Wireframe, Solid, Rendered, BoxSelect, Move, Rotate, Scale, Eye, Lock,
+		Magnet, Wireframe, Solid, Rendered, TriangleGroups, BoxSelect, Move, Rotate, Scale, Eye, Lock,
 		// Entity types
 		EntityEmpty, EntityGroup, EntityCamera, EntitySun, EntityPointLight, EntitySpotLight, EntityMesh,
 		EntitySkinnedMesh, EntitySprite, EntityParticles, EntityEnvironment,

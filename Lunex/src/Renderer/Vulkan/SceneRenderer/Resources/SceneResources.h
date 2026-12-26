@@ -54,6 +54,7 @@ namespace Lunex::VulkanScene {
 		WaterRenderer Water;                        // lakes, rivers and jets
 		EyeMeter Eyes;                              // measures how bright each view is (ViewTargets::Eye)
 		GpuMeshCache Meshes;
+		ClusterCulling Clusters;                    // which clusters of the large ones each view draws
 		uint64_t FrameCounter = 0;
 		// What the view being rendered draws (here for their memory: views are rendered one at a time)
 		SceneFrameData Gathered;

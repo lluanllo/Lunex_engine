@@ -220,6 +220,32 @@ namespace Lunex::VulkanScene {
 				w.ClipControl = true;
 				WirePipes[s][xray] = CreatePipeline(w);
 			}
+			// What was drawn, in colors, over the image
+			const auto over = [&](const char* vert, const char* frag, bool wires_, const std::vector<const char*>& defines) {
+				const VkShaderModule vs = vert ? CompileModule(RasterShaderSource(vert), VS, vert, defines) : m.VS;
+				const VkShaderModule fs = CompileModule(RasterShaderSource(frag), FS, frag, defines);
+				VkPipeline p = VK_NULL_HANDLE;
+				if (vs && fs) {
+					PipelineDesc w = LDRPass(vs, fs);
+					w.Input = d.Input;
+					w.Wireframe = wires_;
+					w.BlendMode = Blend::Alpha;
+					w.DepthTest = true;
+					w.DepthCompare = VK_COMPARE_OP_LESS_OR_EQUAL;
+					w.DepthBias = true;
+					w.DepthBiasSign = -1.0f;
+					w.ClipControl = true;
+					p = CreatePipeline(w);
+				}
+				if (vert && vs) DestroyModule(vs);
+				if (fs) DestroyModule(fs);
+				return p;
+			};
+			LevelPipes[s] = over(nullptr, "editor/groups.frag", false, {});
+			if (s == 0 && VulkanContext::Get().HasIndirectClusters()) {
+				if (wires) ClusterWirePipe = over("editor/clusters.vert", "editor/wire.frag", true, {});
+				ClusterGroupPipe = over("editor/clusters.vert", "editor/groups.frag", false, { "GROUPS", "ADDRESSES" });
+			}
 
 			PipelineDesc local = d;
 			local.VS = s ? localSkinVS : localVS;

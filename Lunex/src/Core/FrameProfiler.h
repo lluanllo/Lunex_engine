@@ -36,6 +36,7 @@ namespace Lunex {
 			uint32_t CulledMeshes = 0;
 			uint64_t Triangles = 0;
 			uint64_t FullTriangles = 0;       // the same meshes without levels of detail (0: not counted)
+			uint32_t Clusters = 0, HiddenClusters = 0;   // of the large meshes: drawn, left out behind something
 			uint32_t DrawCalls2D = 0;
 			uint32_t Quads2D = 0;
 		};

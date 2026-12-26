@@ -13,6 +13,7 @@ namespace Lunex {
 		Rendered = 0,          // the active render engine
 		RenderedWireframe,     // the render with the wires of the meshes on top
 		Wireframe,             // only wires, see-through (Blender wireframe)
+		TriangleGroups,        // what is drawn of each mesh, in colors: its groups of triangles or its level of detail (Vulkan)
 	};
 
 	struct SnapSettings {
