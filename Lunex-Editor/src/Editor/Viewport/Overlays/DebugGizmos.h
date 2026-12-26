@@ -27,6 +27,8 @@ namespace Lunex {
 		void DrawNavigation(Scene& scene);
 		// The boxes of the gas domains and the shapes that feed them: bright when `active` is one of them or its domain
 		void DrawGas(Scene& scene, Entity active);
+		// Where the active object will break
+		void DrawCracks(Scene& scene, Entity active);
 
 	}
 

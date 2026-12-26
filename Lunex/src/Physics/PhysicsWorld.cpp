@@ -34,6 +34,7 @@ namespace Lunex {
                 if (!(a->m_collisionFilterGroup & b->m_collisionFilterMask) || !(b->m_collisionFilterGroup & a->m_collisionFilterMask)) return false;
                 const auto* first = static_cast<const btCollisionObject*>(a->m_clientObject);
                 const auto* second = static_cast<const btCollisionObject*>(b->m_clientObject);
+                if (BodyOwner::IsLightPiece(first) && BodyOwner::IsLightPiece(second)) return false;
                 const bool one = BodyOwner::IsHitBox(first), other = BodyOwner::IsHitBox(second);
                 return !((one && other) || (one && IsSolidLevel(second)) || (other && IsSolidLevel(first)));
             }
@@ -47,6 +48,35 @@ namespace Lunex {
 
         // 2. Dispatcher
         m_Dispatcher = std::make_unique<btCollisionDispatcher>(m_CollisionConfiguration.get());
+        // A heap of rubble has thousands of pairs of pieces with boxes that touch
+        m_Dispatcher->setNearCallback([](btBroadphasePair& pair, btCollisionDispatcher& dispatcher, const btDispatcherInfo& info) {
+            const auto* a = static_cast<const btCollisionObject*>(pair.m_pProxy0->m_clientObject);
+            const auto* b = static_cast<const btCollisionObject*>(pair.m_pProxy1->m_clientObject);
+            const bool pieceA = BodyOwner::IsPiece(a), pieceB = BodyOwner::IsPiece(b);
+            if (!pieceA && !pieceB) { btCollisionDispatcher::defaultNearCallback(pair, dispatcher, info); return; }
+            if (pieceA && pieceB && !pair.m_algorithm) {
+                // Their spheres do not: nothing to look for yet
+                const float reach = BodyOwner::PieceReach(a) + BodyOwner::PieceReach(b);
+                if (a->getWorldTransform().getOrigin().distance2(b->getWorldTransform().getOrigin()) > reach * reach) return;
+            }
+            // What lies still looks for new contacts one step in four (counted in the pair) and only moves those it has
+            const auto still = [](const btCollisionObject* o) { return BodyOwner::IsSettledPiece(o) || (o->isStaticObject() && !o->isKinematicObject()); };
+            const bool keeps = pair.m_algorithm && still(a) && still(b) && (++pair.m_internalTmpValue & 3);
+            if (!keeps) btCollisionDispatcher::defaultNearCallback(pair, dispatcher, info);
+            if (!pair.m_algorithm) return;
+            btManifoldArray manifolds;
+            pair.m_algorithm->getAllContactManifolds(manifolds);
+            for (int m = 0; m < manifolds.size(); m++) {
+                btPersistentManifold& manifold = *manifolds[m];
+                if (keeps && manifold.getNumContacts()) manifold.refreshContactPoints(manifold.getBody0()->getWorldTransform(), manifold.getBody1()->getWorldTransform());
+                // (hundreds of pieces that push each other out as hard as the rest of the world does, m_erp, never lie still)
+                for (int c = 0; c < manifold.getNumContacts(); c++) {
+                    btManifoldPoint& contact = manifold.getContactPoint(c);
+                    contact.m_contactERP = 0.2f;
+                    contact.m_contactPointFlags |= BT_CONTACT_FLAG_HAS_CONTACT_ERP;
+                }
+            }
+        });
 
         // 3. Broadphase
         // Using btDbvtBroadphase (Dynamic AABB tree) - good general purpose broadphase

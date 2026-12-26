@@ -50,6 +50,7 @@ namespace Lunex::GasPresets {
 				auto& b = blast.Settings;
 				b.Fuel = 5.0f; b.Temperature = 1.2f; b.Smoke = 0.4f; b.Flow = 90.0f; b.Velocity = { 0.0f, 3.0f, 0.0f }; b.Burst = 16.0f;
 				b.BreakUp = 0.8f; b.BreakUpSize = 0.45f; b.Duration = 0.07f;
+				b.Force = 450.0f; b.ForceRadius = 6.0f;
 				s.Sources.push_back(blast);
 				Emitter sparks{ "Sparks", { 0.0f, 0.7f, 0.0f }, Sparks(0.045f, 14.0f), {} };
 				auto& p = sparks.Particles;

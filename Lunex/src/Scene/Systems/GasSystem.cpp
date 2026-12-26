@@ -1,14 +1,27 @@
 #include "stpch.h"
 #include "GasSystem.h"
 
+#include "Physics/PhysicsExplosion.h"
 #include "Scene/Components.h"
 #include "Scene/Core/SceneContext.h"
 #include "Scene/Entity.h"
 #include "Scene/Scene.h"
 
 #include <algorithm>
+#include <cmath>
 
 namespace Lunex {
+
+	namespace {
+		// It began to feed between `before` and its age now
+		bool Starts(const GasSourceComponent& source, double before) {
+			const double first = source.Delay;
+			if (source.Age < first) return false;
+			if (before < first || before == 0.0) return true;
+			const double every = source.Duration > 0.0f ? source.Repeat : 0.0f;
+			return every > 0.0 && std::floor((source.Age - first) / every) > std::floor((before - first) / every);
+		}
+	}
 
 	void GasSystem::OnRuntimeStart(SceneMode) {
 		if (!m_Context || !m_Context->Registry) return;
@@ -31,12 +44,19 @@ namespace Lunex {
 		}
 		if (!any) return;
 		Scene* scene = m_Context->OwningScene;
+		std::vector<entt::entity> blasts;
 		for (auto [e, source] : m_Context->Registry->view<GasSourceComponent>().each()) {
 			if (!source.Enabled) continue;
 			// (at the pace of the domain it hangs from: slowed down, a blast has to last the same steps)
 			Entity parent = scene ? scene->GetParent(Entity{ e, scene }) : Entity{};
 			const float pace = parent && parent.HasComponent<GasDomainComponent>() ? std::clamp(parent.GetComponent<GasDomainComponent>().TimeScale, 0.0f, 4.0f) : 1.0f;
+			const double before = source.Age;
 			source.Age += static_cast<double>(dt * pace);
+			if (runtime && source.Force > 0.0f && Starts(source, before)) blasts.push_back(e);
+		}
+		for (entt::entity e : blasts) {
+			const auto& source = m_Context->Registry->get<GasSourceComponent>(e);
+			if (scene) PhysicsExplosion::Push(*scene, glm::vec3(scene->GetWorldTransform({ e, scene })[3]), source.ForceRadius, source.Force, 0.25f);
 		}
 	}
 

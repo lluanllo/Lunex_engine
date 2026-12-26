@@ -2,6 +2,7 @@
 #include "ScriptBindings.h"
 #include "ScriptWarnings.h"
 #include "Physics/Physics.h"
+#include "Scene/Systems/DestructionSystem.h"
 
 // Rigidbody3D (Bullet)
 
@@ -13,8 +14,23 @@ namespace Lunex::ScriptBindings {
 		RigidBodyComponent* BodyFor(void* entity, const char* function) {
 			auto* rb3d = ComponentFor<Rigidbody3DComponent>(entity, function, kNoBody);
 			if (!rb3d) return nullptr;
-			if (!rb3d->RuntimeBody) Warn(function, entity, "has no 3D physics body yet");
+			if (!rb3d->RuntimeBody) Warn(function, entity, rb3d->Replaced ? "is in pieces: use destructible.Hit" : "has no 3D physics body yet");
 			return static_cast<RigidBodyComponent*>(rb3d->RuntimeBody);
+		}
+	}
+
+	namespace {
+		bool DestructibleReplaced(void* entity) {
+			Entity e = EntityOf(entity);
+			return e && e.HasComponent<Rigidbody3DComponent>() && e.GetComponent<Rigidbody3DComponent>().Replaced;
+		}
+
+		// A dynamic body that the next step makes (just instantiated): what it is given now, it starts with
+		Rigidbody3DComponent* NotMadeYet(void* entity) {
+			Entity e = EntityOf(entity);
+			if (!e || !e.HasComponent<Rigidbody3DComponent>()) return nullptr;
+			auto& body = e.GetComponent<Rigidbody3DComponent>();
+			return body.WaitsForBody() ? &body : nullptr;
 		}
 	}
 
@@ -37,11 +53,13 @@ namespace Lunex::ScriptBindings {
 					glm::vec3 vel = body->GetLinearVelocity();
 					*outVelocity = Vec3(vel);
 				}
+				else if (auto* waits = NotMadeYet(entity)) *outVelocity = Vec3(waits->StartVelocity);
 			}
 		};
 
 		context.SetLinearVelocity3D = [](void* entity, const Vec3* velocity) {
 			if (!velocity) return;
+			if (auto* waits = NotMadeYet(entity)) { waits->StartVelocity = glm::vec3(*velocity); return; }
 			if (auto* body = BodyFor(entity, "rigidbody3d.SetLinearVelocity")) body->SetLinearVelocity(glm::vec3(*velocity));
 		};
 
@@ -61,6 +79,7 @@ namespace Lunex::ScriptBindings {
 
 		context.SetAngularVelocity3D = [](void* entity, const Vec3* velocity) {
 			if (!velocity) return;
+			if (auto* waits = NotMadeYet(entity)) { waits->StartSpin = glm::vec3(*velocity); return; }
 			if (auto* body = BodyFor(entity, "rigidbody3d.SetAngularVelocity")) body->SetAngularVelocity(glm::vec3(*velocity));
 		};
 
@@ -76,11 +95,16 @@ namespace Lunex::ScriptBindings {
 
 		context.ApplyImpulse3D = [](void* entity, const Vec3* impulse) {
 			if (!impulse) return;
+			if (auto* waits = NotMadeYet(entity)) { waits->StartVelocity += glm::vec3(*impulse) / std::max(waits->Mass, 1e-3f); return; }
 			if (auto* body = BodyFor(entity, "rigidbody3d.ApplyImpulse")) body->ApplyImpulse(glm::vec3(*impulse));
 		};
 
 		context.ApplyImpulseAtPoint3D = [](void* entity, const Vec3* impulse, const Vec3* point) {
 			if (!impulse || !point) return;
+			// (what breaks takes it at that point, body or pieces)
+			if (Entity e = EntityOf(entity); e && e.HasComponent<DestructibleComponent>())
+				if (auto* destruction = e.GetScene()->GetSystem<DestructionSystem>()) destruction->Hit(e, glm::vec3(*point), glm::vec3(*impulse));
+			if (DestructibleReplaced(entity)) return;
 			if (auto* body = BodyFor(entity, "rigidbody3d.ApplyImpulseAtPoint")) body->ApplyImpulse(glm::vec3(*impulse), glm::vec3(*point));
 		};
 

@@ -46,7 +46,7 @@ namespace Lunex {
 		glm::vec3 FireTint{ 1.0f };
 		float FireIntensity = 2.2f;           // brightness of a thick flame
 		float LightIntensity = 1.0f;          // light the fire gives to the scene
-		bool LightShadows = false;
+		bool LightShadows = true;
 
 		// ---- Runtime (not serialized) ----
 		struct Runtime {
@@ -84,6 +84,7 @@ namespace Lunex {
 		float Duration = 0.0f;                // seconds it feeds (0 = always)
 		float Repeat = 0.0f;                  // seconds from one start to the next (0 = once)
 		bool Enabled = true;
+		float Force = 0.0f, ForceRadius = 5.0f;   // N s that it pushes bodies with each time it starts, and how far (metres)
 
 		// ---- Runtime (not serialized) ----
 		double Age = 0.0;
@@ -97,6 +98,6 @@ namespace Lunex {
 	F(Wind) F(AirDrag) F(SmokeFade) F(SmokeColor) F(SmokeDensity) F(Anisotropy) F(FlameTemperature) F(FireTint) F(FireIntensity) \
 	F(LightIntensity) F(LightShadows)
 #define LNX_GAS_SOURCE_FIELDS(F) F(Fuel) F(Temperature) F(Smoke) F(Flow) F(Velocity) F(Burst) F(InheritVelocity) F(ParticleRadius) F(BreakUp) \
-	F(BreakUpSize) F(Delay) F(Duration) F(Repeat) F(Enabled)
+	F(BreakUpSize) F(Delay) F(Duration) F(Repeat) F(Enabled) F(Force) F(ForceRadius)
 
 }

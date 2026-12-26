@@ -6,6 +6,7 @@
 #include "Scene/Scene.h"
 #include "Scene/Entity.h"
 #include "Scene/Components.h"
+#include "Scene/DrawnMesh.h"
 #include "Scene/Camera/CameraData.h"
 #include "Scene/Systems/ParticleSystem.h"
 #include "Resources/Mesh/Model.h"
@@ -167,26 +168,26 @@ namespace Lunex::VulkanScene {
 		Entity entity{ e, &scene };
 		auto& mc = entity.GetComponent<MeshComponent>();
 		if (!mc.MeshModel || scene.IsHidden(e)) return;
-		const glm::mat4 world = scene.GetWorldTransform(entity);
+		const DrawnMesh drawn = DrawnMeshOf(scene, entity);
+		const glm::mat4& world = drawn.World;
 		int boneOffset = 0;
 		uint32_t boneCount = 0;
 		bool hasBones = false;
-		if (AnimatorComponent* animator = entity.HasComponent<AnimatorComponent>() ? &entity.GetComponent<AnimatorComponent>() : nullptr; animator && !animator->BoneMatrices.empty()) {
+		if (drawn.Palette) {
 			boneOffset = static_cast<int>(m_Data.Bones.size());
-			const auto& palette = animator->SkinPalette();
-			m_Data.Bones.insert(m_Data.Bones.end(), palette.begin(), palette.end());
-			boneCount = static_cast<uint32_t>(animator->BoneMatrices.size());
+			m_Data.Bones.insert(m_Data.Bones.end(), drawn.Palette->begin(), drawn.Palette->end());
+			boneCount = drawn.Bones;
 			hasBones = true;
 		}
 
 		// Entity material (or per-submesh imported materials while the default one is assigned)
 		MaterialComponent* matComp = entity.HasComponent<MaterialComponent>() ? &entity.GetComponent<MaterialComponent>() : nullptr;
-		const bool perSubmesh = mc.HasPerSubmeshMaterials() && (!matComp || matComp->IsDefaultMaterial());
+		const bool perSubmesh = mc.DrawsSubmeshMaterials(matComp && !matComp->IsDefaultMaterial());
 		int entityMaterial = 0;
 		VkDescriptorSet entitySet = m_DefaultSet;
 		Ref<MaterialAsset> entityAsset;
 		std::shared_ptr<const EmissionMap> entityEmission;   // classic material that glows by an image
-		if (matComp && matComp->Instance && !perSubmesh) {
+		if (matComp && matComp->Instance) {   // (also with materials by submesh: the ones that have none use it)
 			entityAsset = matComp->Instance->GetBaseAsset();
 			const ClassicBinding classic = BindClassic(*matComp->Instance);
 			entityMaterial = classic.Material;
@@ -196,7 +197,7 @@ namespace Lunex::VulkanScene {
 		GraphBinding entityGraph[2];   // static / skinned
 		const bool entityCasts = CastsOpaqueShadow(entityAsset);
 
-		const auto& meshes = mc.MeshModel->GetMeshes();
+		const auto& meshes = drawn.Shown->GetMeshes();
 		for (size_t i = 0; i < meshes.size(); i++) {
 			const Ref<Mesh>& mesh = meshes[i];
 			const GPUMesh* g = m_Resources.Meshes.Get(*mesh, frame);
@@ -210,23 +211,23 @@ namespace Lunex::VulkanScene {
 			d.BoneCount = d.Skinned ? boneCount : 0;
 			glm::vec3 mn, mx;
 			Mesh::TransformAABB(world, mesh->GetAABBMin(), mesh->GetAABBMax(), mn, mx);
+			if (drawn.Pieces) { mn = drawn.Pieces->Min; mx = drawn.Pieces->Max; d.PoseVersion = drawn.Pieces->Version; }
 			d.BoundsCenter = (mn + mx) * 0.5f;
 			d.BoundsRadius = glm::length(mx - mn) * 0.5f;
 			// Off-screen meshes still cast shadows into the view (each submesh by its own material)
-			if (WantsCasters() && (perSubmesh ? CastsOpaqueShadow(mc.GetSubmeshMaterial(static_cast<uint32_t>(i))) : entityCasts)) m_Data.Casters.push_back(d);
-			const bool visible = mesh->IsSkinned() || frustum.IntersectsAABB(mn, mx);
+			const Ref<MaterialAsset> sub = perSubmesh ? mc.GetSubmeshMaterial(static_cast<uint32_t>(i)) : nullptr;
+			if (WantsCasters() && (sub ? CastsOpaqueShadow(sub) : entityCasts)) m_Data.Casters.push_back(d);
+			const bool visible = (mesh->IsSkinned() && !drawn.Pieces) || frustum.IntersectsAABB(mn, mx);
 			if (!m_Targets.Traced && !visible) { m_Stats.Culled++; continue; }
 			d.Material = entityMaterial;
 			d.Textures = entitySet;
 			GraphBinding gb;
-			if (perSubmesh) {
-				if (Ref<MaterialAsset> sub = mc.GetSubmeshMaterial(static_cast<uint32_t>(i))) {
-					gb = BindGraph(sub, nullptr, d.Skinned);
-					if (!gb.Pipeline && !gb.Compiled) {
-						const MaterialAsset::MaterialUniformData u = sub->GetUniformData();
-						d.Material = AddClassicMaterial(u, sub, d.Textures);
-						gb.Emission = ClassicEmission(sub, u);
-					}
+			if (sub) {
+				gb = BindGraph(sub, nullptr, d.Skinned);
+				if (!gb.Pipeline && !gb.Compiled) {
+					const MaterialAsset::MaterialUniformData u = sub->GetUniformData();
+					d.Material = AddClassicMaterial(u, sub, d.Textures);
+					gb.Emission = ClassicEmission(sub, u);
 				}
 			}
 			else if (entityAsset && entityAsset->UsesNodeGraph()) {

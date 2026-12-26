@@ -347,9 +347,9 @@ namespace Lunex {
 			return;
 
 		// Check if model has per-submesh materials from import
-		if (meshComponent.HasPerSubmeshMaterials()) {
-			const_cast<Model*>(meshComponent.MeshModel.get())->SetEntityID(entityID);
-			const auto& meshes = meshComponent.MeshModel->GetMeshes();
+		if (meshComponent.DrawsSubmeshMaterials(false)) {
+			const_cast<Model*>(meshComponent.DrawnModel().get())->SetEntityID(entityID);
+			const auto& meshes = meshComponent.DrawnModel()->GetMeshes();
 			
 			for (size_t i = 0; i < meshes.size(); i++) {
 				Ref<MaterialAsset> submeshMaterial = meshComponent.GetSubmeshMaterial(static_cast<uint32_t>(i));
@@ -357,7 +357,7 @@ namespace Lunex {
 				s_Data.TransformBuffer.Transform = transform;
 				s_Data.TransformBuffer.NormalMatrix = glm::transpose(glm::inverse(transform));
 				s_Data.TransformBuffer.EntityID = entityID;
-				s_Data.TransformBuffer.Skinned = meshComponent.MeshModel->IsSkinned() ? SkinningBuffer::Upload(bones) : 0;
+				s_Data.TransformBuffer.Skinned = meshComponent.DrawnModel()->IsSkinned() ? SkinningBuffer::Upload(bones) : 0;
 				s_Data.TransformBuffer.DebugBone = s_Data.TransformBuffer.Skinned ? SkinningBuffer::GetDebugBone() : -1;
 				s_Data.TransformUniformBuffer->SetData(&s_Data.TransformBuffer, sizeof(Renderer3DData::TransformData));
 				
@@ -449,7 +449,7 @@ namespace Lunex {
 
 		// No per-submesh materials: use default material
 		auto defaultMaterial = MaterialRegistry::Get().GetDefaultMaterial();
-		DrawModel(transform, meshComponent.MeshModel, defaultMaterial->GetAlbedo(), entityID, bones);
+		DrawModel(transform, meshComponent.DrawnModel(), defaultMaterial->GetAlbedo(), entityID, bones);
 	}
 
 	void Renderer3D::DrawMesh(const glm::mat4& transform, MeshComponent& meshComponent, MaterialComponent& materialComponent, int entityID, const std::vector<glm::mat4>* bones) {
@@ -458,9 +458,9 @@ namespace Lunex {
 
 
 		// Imported per-submesh materials only while no material was assigned to the entity
-		if (meshComponent.HasPerSubmeshMaterials() && materialComponent.IsDefaultMaterial()) {
+		if (meshComponent.DrawsSubmeshMaterials(!materialComponent.IsDefaultMaterial())) {
 			// Per-submesh rendering: each submesh gets its own imported material
-			const auto& meshes = meshComponent.MeshModel->GetMeshes();
+			const auto& meshes = meshComponent.DrawnModel()->GetMeshes();
 			
 			for (size_t i = 0; i < meshes.size(); i++) {
 				// Get the material for this submesh
@@ -470,7 +470,7 @@ namespace Lunex {
 				s_Data.TransformBuffer.Transform = transform;
 				s_Data.TransformBuffer.NormalMatrix = glm::transpose(glm::inverse(transform));
 				s_Data.TransformBuffer.EntityID = entityID;
-				s_Data.TransformBuffer.Skinned = meshComponent.MeshModel->IsSkinned() ? SkinningBuffer::Upload(bones) : 0;
+				s_Data.TransformBuffer.Skinned = meshComponent.DrawnModel()->IsSkinned() ? SkinningBuffer::Upload(bones) : 0;
 				s_Data.TransformBuffer.DebugBone = s_Data.TransformBuffer.Skinned ? SkinningBuffer::GetDebugBone() : -1;
 				s_Data.TransformUniformBuffer->SetData(&s_Data.TransformBuffer, sizeof(Renderer3DData::TransformData));
 				
@@ -626,7 +626,7 @@ namespace Lunex {
 		s_Data.TransformBuffer.Transform = transform;
 		s_Data.TransformBuffer.NormalMatrix = glm::transpose(glm::inverse(transform));
 		s_Data.TransformBuffer.EntityID = entityID;
-		s_Data.TransformBuffer.Skinned = meshComponent.MeshModel->IsSkinned() ? SkinningBuffer::Upload(bones) : 0;
+		s_Data.TransformBuffer.Skinned = meshComponent.DrawnModel()->IsSkinned() ? SkinningBuffer::Upload(bones) : 0;
 		s_Data.TransformBuffer.DebugBone = s_Data.TransformBuffer.Skinned ? SkinningBuffer::GetDebugBone() : -1;
 		s_Data.TransformUniformBuffer->SetData(&s_Data.TransformBuffer, sizeof(Renderer3DData::TransformData));
 
@@ -680,7 +680,7 @@ namespace Lunex {
 		}
 
 		if (graphShader) {
-			for (const auto& mesh : meshComponent.MeshModel->GetMeshes()) mesh->DrawGeometry();
+			for (const auto& mesh : meshComponent.DrawnModel()->GetMeshes()) mesh->DrawGeometry();
 			s_Data.MeshShader->Bind();
 		}
 		else {
@@ -689,13 +689,13 @@ namespace Lunex {
 			materialComponent.Instance->BindTextures();
 
 			// Draw the model
-			meshComponent.MeshModel->Draw(s_Data.MeshShader);
+			meshComponent.DrawnModel()->Draw(s_Data.MeshShader);
 		}
 
 		s_Data.Stats.DrawCalls++;
-		s_Data.Stats.MeshCount += (uint32_t)meshComponent.MeshModel->GetMeshes().size();
+		s_Data.Stats.MeshCount += (uint32_t)meshComponent.DrawnModel()->GetMeshes().size();
 
-		for (const auto& mesh : meshComponent.MeshModel->GetMeshes()) {
+		for (const auto& mesh : meshComponent.DrawnModel()->GetMeshes()) {
 		 s_Data.Stats.TriangleCount += (uint32_t)mesh->GetIndices().size() / 3;
 		}
 	}

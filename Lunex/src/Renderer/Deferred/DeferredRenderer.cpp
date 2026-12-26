@@ -491,7 +491,7 @@ namespace Lunex {
 	// submesh has none (may be null -> default material).
 	static void DrawPerSubmeshMaterials(const glm::mat4& transform, MeshComponent& meshComponent, MaterialInstance* fallback,
 	                                    int entityID, const std::vector<glm::mat4>* bones) {
-		const auto& meshes = meshComponent.MeshModel->GetMeshes();
+		const auto& meshes = meshComponent.DrawnModel()->GetMeshes();
 		for (size_t i = 0; i < meshes.size(); i++) {
 			if (IsSubmeshCulled(meshes[i], transform)) continue;
 
@@ -513,6 +513,12 @@ namespace Lunex {
 			}
 			else if (fallback) {
 				FillMaterialBuffer(fallback->GetUniformData());
+				if (Ref<Shader> graphShader = BindGraphMaterial(fallback->GetBaseAsset(), fallback)) {
+					meshes[i]->DrawGeometry();
+					s_Data.Stats.GeometryDrawCalls++;
+					s_Data.Stats.MeshCount++;
+					continue;
+				}
 				s_Data.GeometryShader->Bind();
 				fallback->BindTextures();
 			}
@@ -536,14 +542,14 @@ namespace Lunex {
 		if (!s_Data.GeometryShader || !s_Data.GeometryShader->IsValid() || !s_Data.GBuffer.IsInitialized())
 			return;
 		if (TracksMotion()) s_Data.Motion.Record(entityID, transform);
-		PrepareMaterials(meshComponent, meshComponent.HasPerSubmeshMaterials() && materialComponent.IsDefaultMaterial() ? nullptr : materialComponent.Instance->GetBaseAsset());
-		if (!IsModelVisible(*meshComponent.MeshModel, transform))
+		PrepareMaterials(meshComponent, meshComponent.DrawsSubmeshMaterials(!materialComponent.IsDefaultMaterial()) ? nullptr : materialComponent.Instance->GetBaseAsset());
+		if (!IsModelVisible(*meshComponent.DrawnModel(), transform))
 			return;
 
-		UploadTransform(transform, *meshComponent.MeshModel, entityID, bones);
+		UploadTransform(transform, *meshComponent.DrawnModel(), entityID, bones);
 
 		// Imported per-submesh materials only while no material was assigned to the entity
-		if (meshComponent.HasPerSubmeshMaterials() && materialComponent.IsDefaultMaterial()) {
+		if (meshComponent.DrawsSubmeshMaterials(!materialComponent.IsDefaultMaterial())) {
 			DrawPerSubmeshMaterials(transform, meshComponent, materialComponent.Instance.get(), entityID, bones);
 			return;
 		}
@@ -556,13 +562,13 @@ namespace Lunex {
 
 		FillMaterialBuffer(materialComponent.Instance->GetUniformData());
 		if (Ref<Shader> graphShader = BindGraphMaterial(materialComponent.Instance->GetBaseAsset(), materialComponent.Instance.get())) {
-			DrawModelCulled(*meshComponent.MeshModel, transform, graphShader, false);
+			DrawModelCulled(*meshComponent.DrawnModel(), transform, graphShader, false);
 			s_Data.GeometryShader->Bind();   // later draws expect the shared program
 			return;
 		}
 		s_Data.GeometryShader->Bind();
 		materialComponent.Instance->BindTextures();
-		DrawModelCulled(*meshComponent.MeshModel, transform, s_Data.GeometryShader);
+		DrawModelCulled(*meshComponent.DrawnModel(), transform, s_Data.GeometryShader);
 	}
 
 	void DeferredRenderer::SubmitMesh(const glm::mat4& transform, MeshComponent& meshComponent, int entityID, const std::vector<glm::mat4>* bones) {
@@ -572,10 +578,10 @@ namespace Lunex {
 		if (!s_Data.GeometryShader || !s_Data.GeometryShader->IsValid() || !s_Data.GBuffer.IsInitialized())
 			return;
 		if (TracksMotion()) s_Data.Motion.Record(entityID, transform);
-		if (!IsModelVisible(*meshComponent.MeshModel, transform))
+		if (!IsModelVisible(*meshComponent.DrawnModel(), transform))
 			return;
 
-		UploadTransform(transform, *meshComponent.MeshModel, entityID, bones);
+		UploadTransform(transform, *meshComponent.DrawnModel(), entityID, bones);
 
 		// Default material (also the fallback for submeshes without an imported material)
 		memset(&s_Data.MaterialBuffer, 0, sizeof(DeferredRendererData::MaterialUniformData));
@@ -591,13 +597,13 @@ namespace Lunex {
 		s_Data.MaterialBuffer.ViewPos = s_Data.CameraPosition;
 		s_Data.MaterialUniformBuffer->SetData(&s_Data.MaterialBuffer, sizeof(DeferredRendererData::MaterialUniformData));
 
-		if (meshComponent.HasPerSubmeshMaterials()) {
+		if (meshComponent.DrawsSubmeshMaterials(false)) {
 			DrawPerSubmeshMaterials(transform, meshComponent, nullptr, entityID, bones);
 			return;
 		}
 
 		s_Data.GeometryShader->Bind();
-		DrawModelCulled(*meshComponent.MeshModel, transform, s_Data.GeometryShader);
+		DrawModelCulled(*meshComponent.DrawnModel(), transform, s_Data.GeometryShader);
 	}
 
 	// ============================================================================
@@ -731,7 +737,7 @@ namespace Lunex {
 	// ============================================================================
 
 	static void DrawForwardItem(const DeferredRendererData::ForwardItem& item) {
-		const auto& meshes = item.Mesh->MeshModel->GetMeshes();
+		const auto& meshes = item.Mesh->DrawnModel()->GetMeshes();
 		auto draw = [&](const Ref<Mesh>& mesh) {
 			mesh->DrawGeometry();
 			s_Data.Stats.GeometryDrawCalls++;
@@ -813,7 +819,7 @@ namespace Lunex {
 
 		for (const auto& item : queue) {
 			MaterialGraph::GraphRuntime* runtime = item.Asset->GetGraphRuntime();
-			if (!runtime || !item.Mesh || !item.Mesh->MeshModel) continue;
+			if (!runtime || !item.Mesh || !item.Mesh->DrawnModel()) continue;
 			if (item.Blended) {
 				glEnable(GL_BLEND);
 				glBlendFuncSeparatei(0, GL_ONE, GL_ONE_MINUS_SRC_ALPHA, GL_ZERO, GL_ONE);   // premultiplied; target alpha (bloom mask) kept
@@ -823,7 +829,7 @@ namespace Lunex {
 				glDisable(GL_BLEND);
 				glDepthMask(GL_TRUE);
 			}
-			UploadTransform(item.Transform, *item.Mesh->MeshModel, item.EntityID, item.HasBones ? &item.Bones : nullptr);
+			UploadTransform(item.Transform, *item.Mesh->DrawnModel(), item.EntityID, item.HasBones ? &item.Bones : nullptr);
 			if (item.Instance) FillMaterialBuffer(item.Instance->GetUniformData());
 			else FillMaterialBuffer(item.Asset->GetUniformData());
 			Ref<Shader> shader = runtime->Bind(MaterialGraph::GraphRuntime::Mode::ForwardHDR, *item.Asset->GetNodeGraph(),
@@ -867,9 +873,9 @@ namespace Lunex {
 			s_Data.GeometryShader->Bind();
 			for (int slot = 0; slot < 8; slot++) Texture2D::UnbindSlot(slot);
 			for (const auto& item : queue) {
-				if (!item.Mesh || !item.Mesh->MeshModel) continue;
-				UploadTransform(item.Transform, *item.Mesh->MeshModel, item.EntityID, item.HasBones ? &item.Bones : nullptr);
-				const auto& meshes = item.Mesh->MeshModel->GetMeshes();
+				if (!item.Mesh || !item.Mesh->DrawnModel()) continue;
+				UploadTransform(item.Transform, *item.Mesh->DrawnModel(), item.EntityID, item.HasBones ? &item.Bones : nullptr);
+				const auto& meshes = item.Mesh->DrawnModel()->GetMeshes();
 				if (item.Submesh >= 0) { if (item.Submesh < static_cast<int>(meshes.size())) meshes[item.Submesh]->DrawGeometry(); }
 				else for (const auto& mesh : meshes) mesh->DrawGeometry();
 			}

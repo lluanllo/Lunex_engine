@@ -4,6 +4,7 @@
 #include "Scene/Scene.h"
 #include "Scene/Entity.h"
 #include "Scene/Components.h"
+#include "Scene/Systems/DestructionSystem.h"
 #include "Renderer/Renderer2D.h"
 #include "Physics/Debug/ColliderWireframe.h"
 #include "Scene/Systems/NavigationSystem.h"
@@ -128,6 +129,20 @@ namespace Lunex::DebugGizmos {
 				glm::vec3 to = from + glm::mat3(glm::normalize(world[0]), glm::normalize(world[1]), glm::normalize(world[2])) * s.Velocity * 0.25f;
 				Renderer2D::DrawLine(from, to, color);
 			}
+		}
+	}
+
+	void DrawCracks(Scene& scene, Entity active) {
+		if (!active || !active.HasComponent<DestructibleComponent>() || scene.IsHidden(active)) return;
+		auto& destructible = active.GetComponent<DestructibleComponent>();
+		destructible.Inspected = true;
+		const std::vector<glm::vec3>* cracks = DestructionSystem::CracksOf(destructible);
+		if (!cracks || destructible.Explode > 0.0f || cracks->size() > 60000) return;
+		const TransformComponent pose = scene.GetWorldPose(active);
+		const glm::mat4 world = TRS(pose.Translation, pose.Rotation, glm::vec3(1.0f));
+		for (size_t i = 0; i + 1 < cracks->size(); i += 2) {
+			glm::vec3 to = glm::vec3(world * glm::vec4((*cracks)[i + 1], 1.0f));
+			Renderer2D::DrawLine(glm::vec3(world * glm::vec4((*cracks)[i], 1.0f)), to, { 1.0f, 0.75f, 0.35f, 0.85f });
 		}
 	}
 

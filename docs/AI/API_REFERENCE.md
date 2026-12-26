@@ -93,6 +93,8 @@ Call in `Start`. The value set in the inspector replaces the code default at reg
 - `PlayAnimation(int clipIndex = -1)`, `StopAnimation()` (own Animator).
 - `SendEvent(void* entity, name, float value = 0.0f, text = "")`, `Broadcast(name, value = 0.0f, text = "")`.
 - `IsJointBroken(void* entity = nullptr)`, `JointBroke(entity)`, `BreakJoint(entity)`, `SetClothWind(const Vec3& wind, void* entity = nullptr)`.
+- A body that was just instantiated is made in the next physics step: `SetLinearVelocity`, `SetAngularVelocity` and `ApplyImpulse` of `Rigidbody3DOf(entity)` before that are what it starts with (`Rigidbody3DComponent::StartVelocity`, `StartSpin`, also in Properties).
+- `destructible` (own entity) and `DestructibleOf(void* entity)`: `Hit(point, impulse)` (N s at a point of the world: a bullet 5 to 20, a hammer 60), `Shatter()`, `IsBroken()`, `GetHolding()` (share of its pieces in place, 1 to 0), `Explode(center, radius, force, upwards = 0.3f)` (pushes bodies and active ragdolls, breaks what can break; returns how many it moved). `Rigidbody3D::ApplyImpulseAtPoint` on an object that breaks also hits it. When something comes off, the entity gets the message `Broken` (value: how many pieces). Blueprint nodes: Hit Object, Break Object, Is Broken, Explosion.
 - `const Table* Service<Table>(const char* name) const`.
 - Math: `Vec2`, `Vec3` (convert to and from glm), namespace `Math`, key codes `LNX_KEY_*`, mouse `LNX_MOUSE_BUTTON_*`.
 

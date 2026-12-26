@@ -324,7 +324,7 @@ namespace Lunex {
 		// 3D mesh entities
 		if (entity.HasComponent<MeshComponent>()) {
 			auto& mesh = entity.GetComponent<MeshComponent>();
-			if (mesh.MeshModel) {
+			if (mesh.MeshModel && !mesh.Pieces) {   // (broken: nothing has that outline any more)
 				m_SilhouetteUBOData.Model = worldTransform;
 				m_SilhouetteUBO->SetData(&m_SilhouetteUBOData, sizeof(SilhouetteUBOData));
 

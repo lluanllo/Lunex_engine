@@ -8,6 +8,7 @@
 #include "Core/FrameProfiler.h"
 
 #include "Scene/Components.h"
+#include "Scene/DrawnMesh.h"
 #include "Scene/Entity.h"
 #include "Scene/Scene.h"
 #include "Renderer/Renderer2D.h"
@@ -392,16 +393,12 @@ namespace Lunex {
 			const entt::entity entity = entities[index];
 			Entity e = { entity, m_Context->OwningScene };
 			auto& mesh = view.get<MeshComponent>(entity);
-			const glm::mat4& worldTransform = worldTransforms[index];
+			const glm::mat4& worldTransform = mesh.Pieces ? mesh.Pieces->Transform : worldTransforms[index];
 
-			// Skinning palette from the AnimatorComponent (if any)
-			const std::vector<glm::mat4>* bones = nullptr;
-			int debugBone = -1;
-			if (auto* animator = m_Context->Registry->try_get<AnimatorComponent>(entity)) {
-				if (!animator->BoneMatrices.empty()) bones = &animator->SkinPalette();
-				debugBone = animator->DebugWeightsBone;
-			}
-			SkinningBuffer::SetDebugBone(debugBone);
+			// The bones of its animation or the matrices of its pieces (if any)
+			const auto* animator = m_Context->Registry->try_get<AnimatorComponent>(entity);
+			const std::vector<glm::mat4>* bones = DrawnPalette(mesh, animator);
+			SkinningBuffer::SetDebugBone(animator && !mesh.Pieces ? animator->DebugWeightsBone : -1);
 
 			if (DeferredRenderer::IsEnabled()) {
 				// Deferred path: submit to DeferredRenderer

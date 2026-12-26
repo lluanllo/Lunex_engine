@@ -193,6 +193,11 @@ namespace Lunex::Blueprint {
 							else if (which == 1) body->ApplyCentralImpulse(v);
 							else body->SetLinearVelocity(v);
 						}
+						else if (Entity e = x.E(n); which > 0 && e && e.HasComponent<Rigidbody3DComponent>() && e.GetComponent<Rigidbody3DComponent>().WaitsForBody()) {
+							auto& waits = e.GetComponent<Rigidbody3DComponent>();
+							const glm::vec3 v = x.V3(n, in);
+							waits.StartVelocity = which == 1 ? waits.StartVelocity + v / std::max(waits.Mass, 1e-3f) : v;
+						}
 						x.Then(n);
 					});
 			};

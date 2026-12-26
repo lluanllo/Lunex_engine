@@ -171,7 +171,7 @@ namespace Lunex {
 		for (auto handle : view) {
 			Entity entity{ handle, scene };
 			auto& mc = entity.GetComponent<MeshComponent>();
-			if (!mc.MeshModel || entity.HasComponent<LightComponent>() || scene->IsHidden(handle)) continue;
+			if (!mc.MeshModel || mc.Pieces || entity.HasComponent<LightComponent>() || scene->IsHidden(handle)) continue;
 			MaterialComponent* material = entity.HasComponent<MaterialComponent>() ? &entity.GetComponent<MaterialComponent>() : nullptr;
 			const bool perSubmesh = mc.HasPerSubmeshMaterials() && (!material || material->IsDefaultMaterial());
 			Ref<const EmissionMap> map;

@@ -16,7 +16,7 @@ namespace Lunex {
 	class Model;
 
 	struct WireframeDraw {
-		Model* Mesh = nullptr;
+		const Model* Mesh = nullptr;
 		glm::mat4 Transform{ 1.0f };
 		const std::vector<glm::mat4>* Bones = nullptr;   // skinning palette (skinned models)
 		bool Selected = false;
