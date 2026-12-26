@@ -34,6 +34,10 @@ namespace Lunex::AssetFiles {
 	bool Delete(const std::filesystem::path& path);
 	// Renames inside the same folder; a material is saved under its new name
 	std::filesystem::path Rename(const std::filesystem::path& path, const std::string& newName);
+	// The first name of one just created: like Rename, and what was written with the old name follows it
+	std::filesystem::path NameNew(const std::filesystem::path& path, const std::string& newName);
+	// Whether the system takes it as the name of a file
+	bool IsValidName(const std::string& name);
 	std::filesystem::path Duplicate(const std::filesystem::path& path);
 
 	// Copies files from outside the project into the folder (OS drag and drop). Returns the copies made

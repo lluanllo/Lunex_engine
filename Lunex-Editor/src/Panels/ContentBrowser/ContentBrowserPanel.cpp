@@ -6,6 +6,10 @@
 #include "stpch.h"
 #include "ContentBrowserPanel.h"
 #include "UI/Controls/ValueSlider.h"
+#include "UI/Controls/ContextMenu.h"
+#include "UI/Controls/PickerMenu.h"
+#include "UI/Components/MessageDialog.h"
+#include "Utils/PlatformUtils.h"
 #include "Project/ProjectManager.h"
 #include "AssetFileOperations.h"
 #include "AssetFileTypes.h"
@@ -43,23 +47,6 @@ namespace Lunex {
 			constexpr UI::Color FileGridBg(0.132f, 0.132f, 0.132f, 1.0f);
 			constexpr UI::Color BottomBarBg(0.084f, 0.084f, 0.084f, 1.0f);
 		}
-
-		// Look of the browser's context menus
-		struct ScopedMenuStyle {
-			UI::ScopedColor Palette{ {
-				{ImGuiCol_PopupBg, UI::Color(0.134f, 0.134f, 0.134f, 0.98f)},
-				{ImGuiCol_Border, PanelColors::Border},
-				{ImGuiCol_Header, UI::Color(0.167f, 0.167f, 0.167f, 1.0f)},
-				{ImGuiCol_HeaderHovered, UI::Color(0.851f, 0.510f, 0.169f, 0.35f)},
-				{ImGuiCol_HeaderActive, UI::Color(0.851f, 0.510f, 0.169f, 0.50f)},
-				{ImGuiCol_Text, UI::Colors::TextPrimary()},
-				{ImGuiCol_Separator, PanelColors::Border}
-			} };
-			UI::ScopedStyle Padding{ ImGuiStyleVar_WindowPadding, ImVec2(10.0f, 8.0f) };
-			UI::ScopedStyle Rounding{ ImGuiStyleVar_PopupRounding, 6.0f };
-			UI::ScopedStyle Spacing{ ImGuiStyleVar_ItemSpacing, ImVec2(8.0f, 6.0f) };
-			UI::ScopedStyle FramePadding{ ImGuiStyleVar_FramePadding, ImVec2(6.0f, 4.0f) };
-		};
 
 		bool IsSound(const std::filesystem::path& path) {
 			const std::string ext = AssetFileTypes::Extension(path);
@@ -148,7 +135,9 @@ namespace Lunex {
 				EndChild();
 			}
 		}
-		m_NameDialog.Render();
+		if (m_OpenCreatePicker) OpenPopup("CreateAsset");
+		m_OpenCreatePicker = false;
+		RenderCreatePicker();
 		EndPanel();
 	}
 
@@ -163,6 +152,8 @@ namespace Lunex {
 		state.view = &m_Preferences.View;
 
 		UI::NavigationBarCallbacks callbacks;
+		callbacks.onCreate = [this] { m_OpenCreatePicker = true; };
+		callbacks.onImport = [this] { ImportFiles(); };
 		callbacks.onBack = [this] { NavigateBack(); };
 		callbacks.onForward = [this] { NavigateForward(); };
 		callbacks.onUp = [this] { NavigateUp(); };
@@ -219,7 +210,8 @@ namespace Lunex {
 			};
 			callbacks.onMultiItemDropped = [this](const std::filesystem::path& target, const std::string& data) { MoveDroppedItems(target, data); };
 			callbacks.onEmptySpaceClicked = [this]() { m_Selection.Clear(); };
-			callbacks.onEmptySpaceRightClicked = [this]() { m_OpenCreateMenu = true; };
+			callbacks.onEmptySpaceRightClicked = [this]() { m_OpenFolderMenu = true; };
+			callbacks.onItemNamed = [this](const std::filesystem::path& path, const std::optional<std::string>& name) { EndRename(path, name); };
 			callbacks.onItemPlay = [this](const std::filesystem::path& path) { ToggleSound(path); };
 
 			// Space auditions the selected sound
@@ -231,25 +223,22 @@ namespace Lunex {
 
 			m_HoveredFolder = m_FileGrid.Render(BuildFileGridItems(entries), m_Selection.Items(), callbacks).hoveredFolder;
 			if (entries.empty()) {
-				const char* message = m_SearchBuffer[0] ? "Nothing matches the search" : "Empty folder: drop files here or right-click to create";
+				const char* message = m_SearchBuffer[0] ? "Nothing matches the search" : "Empty folder: drop files here, or create something with + New";
 				const ImVec2 size = ImGui::CalcTextSize(message);
 				ImGui::SetCursorPos(ImVec2((ImGui::GetWindowWidth() - size.x) * 0.5f, ImGui::GetCursorPosY() + 40.0f));
 				ImGui::TextDisabled("%s", message);
 			}
 
-			if (m_OpenCreateMenu) OpenPopup("FileGridContextMenu");
+			if (m_OpenFolderMenu) OpenPopup("FolderContextMenu");
 			if (m_OpenItemMenu) OpenPopup("ItemContextMenu");
-			m_OpenCreateMenu = m_OpenItemMenu = false;
-			{
-				ScopedMenuStyle menuStyle;
-				if (BeginPopup("FileGridContextMenu")) {
-					RenderCreateMenu();
-					EndPopup();
-				}
-				if (!m_MenuTarget.empty() && BeginPopup("ItemContextMenu")) {
-					RenderItemMenu(m_MenuTarget);
-					EndPopup();
-				}
+			m_OpenFolderMenu = m_OpenItemMenu = false;
+			if (ContextMenu::Begin("FolderContextMenu")) {
+				RenderFolderMenu();
+				ContextMenu::End();
+			}
+			if (!m_MenuTarget.empty() && ContextMenu::Begin("ItemContextMenu")) {
+				RenderItemMenu(m_MenuTarget);
+				ContextMenu::End();
 			}
 		}
 		EndChild();
@@ -371,113 +360,129 @@ namespace Lunex {
 	// MENUS
 	// ============================================================================
 
-	void ContentBrowserPanel::RenderCreateMenu() {
+	namespace {
+		// What can be created. Each one makes its file with a name of its own, that is changed in place
+		struct AssetKind {
+			const char* Category;
+			const char* Name;
+			const char* Help;
+			const char* File;          // like the ones it makes, for its colour ("" a folder)
+			UI::Icon Icon;
+			std::filesystem::path(*Make)(const std::filesystem::path& folder);
+			bool Opens;                // in its editor, once named
+		};
+
+		constexpr AssetKind kAssetKinds[] = {
+			{ "Basic", "Folder", "To keep things in order", "", UI::Icon::Folder,
+				[](const std::filesystem::path& folder) { return AssetFiles::CreateFolder(folder, AssetFiles::UniquePath(folder, "New Folder", "", AssetFiles::NumberStyle::Parenthesized).filename().string()); }, false },
+			{ "Basic", "Scene", "A level, with a camera and a sun", "a.lunex", UI::Icon::AssetScene, AssetFiles::CreateScene, false },
+			{ "Basic", "Material", "How a surface looks, made with nodes", "a.lumat", UI::Icon::AssetMaterial, AssetFiles::CreateMaterial, true },
+			{ "Logic", "Script", "Behaviour written in C++", "a.cpp", UI::Icon::AssetScript, AssetFiles::CreateScript, false },
+			{ "Logic", "Blueprint", "Behaviour made with nodes", "a.lublueprint", UI::Icon::AssetBlueprint, AssetFiles::CreateBlueprint, true },
+			{ "Logic", "Behavior Tree", "What a character decides to do", "a.lubehavior", UI::Icon::Hierarchy, [](const std::filesystem::path& folder) { return BehaviorTreePanel::CreateIn(folder); }, true },
+			{ "Logic", "Data Table", "Rows of values for the game: weapons, enemies, prices", "a.ludata", UI::Icon::List, [](const std::filesystem::path& folder) { return DataTablePanel::CreateIn(folder); }, true },
+			{ "Geometry", "Geometry Nodes", "Makes meshes, landscapes and particles with nodes", "a.lugeo", UI::Icon::EntityMesh, AssetFiles::CreateGeometryNodes, true },
+			{ "Animation", "Animation Graph", "Which animation plays, and how it passes to the next", "a.luanimgraph", UI::Icon::AssetAnimation, [](const std::filesystem::path& folder) { return AnimGraphPanel::CreateIn(folder); }, true },
+			{ "Animation", "Sequence", "A cutscene on a timeline", "a.lusequence", UI::Icon::Play, [](const std::filesystem::path& folder) { return SequencerPanel::CreateIn(folder); }, true },
+			{ "Audio", "Audio Asset", "Sounds that vary every time they play", "a.luaudio", UI::Icon::AssetAudio, AssetFiles::CreateAudioAsset, true },
+			{ "Audio", "Music", "Music in layers that follows the game", "a.lumusic", UI::Icon::AssetAudio, [](const std::filesystem::path& folder) { return MusicEditorPanel::CreateIn(folder); }, true },
+		};
+		constexpr size_t kInFolderMenu = 5;   // the first ones, without opening the picker
+
+		ImU32 ColorOf(const AssetKind& kind) {
+			return (*kind.File ? AssetFileTypes::TypeOf(kind.File) : AssetFileTypes::FolderType()).Color.ToImU32();
+		}
+	}
+
+	void ContentBrowserPanel::RenderCreatePicker() {
+		if (!UI::PickerMenu::Begin("CreateAsset")) return;
+		std::vector<UI::PickerItem> items;
+		for (size_t i = 0; i < std::size(kAssetKinds); i++) {
+			const AssetKind& kind = kAssetKinds[i];
+			items.push_back({ kind.Category, kind.Name, kind.Help, kind.Icon, ColorOf(kind), [this, i] { Create(i); } });
+		}
+		UI::PickerMenu::Draw("CreateAsset", "What do you want to create here?", items);
+		UI::PickerMenu::End();
+	}
+
+	void ContentBrowserPanel::Create(size_t kind) {
+		m_SearchBuffer[0] = '\0';   // it would hide the new one
+		const std::filesystem::path path = kAssetKinds[kind].Make(m_Navigator.Current());
+		m_Listing.Invalidate();
+		if (path.empty()) return;
+		m_Created = path;
+		m_OpenCreated = kAssetKinds[kind].Opens;
+		BeginRename(path);
+	}
+
+	void ContentBrowserPanel::ImportFiles() {
+		const std::vector<std::string> files = FileDialogs::OpenFiles(
+			"Everything Lunex reads\0*.fbx;*.gltf;*.glb;*.obj;*.dae;*.blend;*.stl;*.ply;*.png;*.jpg;*.jpeg;*.tga;*.bmp;*.hdr;*.exr;*.wav;*.mp3;*.ogg;*.flac;*.ttf;*.otf\0All files\0*.*\0", "Import into this folder");
+		if (!files.empty()) ImportInto(m_Navigator.Current(), files);
+	}
+
+	void ContentBrowserPanel::RenderFolderMenu() {
 		using namespace UI;
 		const std::filesystem::path folder = m_Navigator.Current();
-		// Each entry: its icon, then what it creates (shown at once)
-		auto entry = [this](const char* label, Icon icon, Color color, const std::function<void()>& create) {
-			const ImVec2 pos = ImGui::GetCursorScreenPos();
-			const float side = ImGui::GetTextLineHeight();
-			ImGui::SetCursorScreenPos(ImVec2(pos.x + side + 8.0f, pos.y));
-			const bool clicked = MenuItem(label);
-			DrawIcon(ImGui::GetWindowDrawList(), icon, pos, side, color.ToImU32());
-			if (clicked) { create(); m_Listing.Invalidate(); }
-		};
-		SeparatorText("Create");
-		entry("Folder", Icon::Folder, AssetFileTypes::FolderType().Color, [this, folder] {
-			m_NameDialog.Open("Create New Folder", "Enter folder name:", "Create", "NewFolder",
-				[this, folder](const std::string& name) { AssetFiles::CreateFolder(folder, name); m_Listing.Invalidate(); });
-		});
-		entry("Scene", Icon::AssetScene, AssetFileTypes::TypeOf("a.lunex").Color, [folder] { AssetFiles::CreateScene(folder); });
-		entry("Script", Icon::AssetScript, AssetFileTypes::TypeOf("a.cpp").Color, [folder] { AssetFiles::CreateScript(folder); });
-		entry("Material", Icon::AssetMaterial, AssetFileTypes::TypeOf("a.lumat").Color, [folder] { AssetFiles::CreateMaterial(folder); });
-		entry("Blueprint", Icon::AssetBlueprint, AssetFileTypes::TypeOf("a.lublueprint").Color, [folder] {
-			const auto path = AssetFiles::CreateBlueprint(folder);
-			if (auto* editor = BlueprintEditorPanel::Get()) editor->Open(path);
-		});
-		entry("Geometry Nodes", Icon::EntityMesh, AssetFileTypes::TypeOf("a.lugeo").Color, [folder] {
-			const auto path = AssetFiles::CreateGeometryNodes(folder);
-			if (auto* editor = GeometryNodesPanel::Get()) editor->Open(path);
-		});
-		entry("Animation Graph", Icon::AssetBlueprint, AssetFileTypes::TypeOf("a.luanimgraph").Color, [folder] {
-			const auto path = AnimGraphPanel::CreateIn(folder);
-			if (!path.empty()) AnimGraphPanel::Open(path);
-		});
-		entry("Behavior Tree", Icon::AssetBlueprint, AssetFileTypes::TypeOf("a.lubehavior").Color, [folder] {
-			const auto path = BehaviorTreePanel::CreateIn(folder);
-			if (!path.empty()) BehaviorTreePanel::Open(path);
-		});
-		entry("Data Table", Icon::File, AssetFileTypes::TypeOf("a.ludata").Color, [folder] {
-			const auto path = DataTablePanel::CreateIn(folder);
-			if (!path.empty()) DataTablePanel::Open(path);
-		});
-		entry("Sequence", Icon::AssetAnimation, AssetFileTypes::TypeOf("a.lusequence").Color, [folder] {
-			const auto path = SequencerPanel::CreateIn(folder);
-			if (!path.empty()) SequencerPanel::Open(path);
-		});
-		entry("Audio Asset", Icon::AssetAudio, AssetFileTypes::TypeOf("a.luaudio").Color, [folder] {
-			const auto path = AssetFiles::CreateAudioAsset(folder);
-			if (auto* editor = AudioEditorPanel::Get()) editor->Open(path);
-		});
-		entry("Music", Icon::AssetAudio, AssetFileTypes::TypeOf("a.lumusic").Color, [folder] {
-			const auto path = MusicEditorPanel::CreateIn(folder);
-			if (!path.empty()) if (auto* editor = MusicEditorPanel::Get()) editor->Open(path);
-		});
-		Separator();
-		if (MenuItem("Open in Explorer")) AssetFiles::ShowInExplorer(folder, false);
-		if (MenuItem("Refresh")) RefreshAllThumbnails();
+		ContextMenu::Header(Icon::Folder, AssetFileTypes::FolderTypeOf(folder).Color.ToImU32(),
+			folder == m_Navigator.Root() ? "Assets" : folder.filename().string(), std::to_string(m_VisibleCount) + (m_VisibleCount == 1 ? " item" : " items"));
+		ContextMenu::Section("Create");
+		for (size_t i = 0; i < kInFolderMenu; i++) if (ContextMenu::Item(kAssetKinds[i].Name, kAssetKinds[i].Icon)) Create(i);
+		if (ContextMenu::Item("More...", Icon::Plus)) m_OpenCreatePicker = true;
+		ImGui::Separator();
+		if (ContextMenu::Item("Import...", Icon::File)) ImportFiles();
+		if (ContextMenu::Item("Paste", Icon::Duplicate, "Ctrl+V", m_Clipboard.CanPaste())) PasteItems();
+		if (ContextMenu::Item("Show in Explorer", Icon::FolderOpen)) AssetFiles::ShowInExplorer(folder, false);
+		if (ContextMenu::Item("Refresh", Icon::Refresh)) RefreshAllThumbnails();
 	}
 
 	void ContentBrowserPanel::RenderItemMenu(const std::filesystem::path& path) {
 		using namespace UI;
 		const bool single = m_Selection.Count() <= 1;
-		if (single) ImGui::Text("%s", path.filename().string().c_str());
-		else ImGui::Text("%d items selected", static_cast<int>(m_Selection.Count()));
-		Separator();
-
 		const std::string ext = AssetFileTypes::Extension(path);
+		const bool folder = std::filesystem::is_directory(path);
+		const AssetFileTypes::AssetType& type = folder ? AssetFileTypes::FolderTypeOf(path) : AssetFileTypes::TypeOf(path);
+		if (single) ContextMenu::Header(type.Icon, type.Color.ToImU32(), folder ? path.filename().string() : AssetFileTypes::DisplayName(path), folder ? AssetFileTypes::FolderType().Label : type.Label);
+		else ContextMenu::Header(Icon::Grid, Colors::Primary().ToImU32(), std::to_string(m_Selection.Count()) + " items", "What it is done goes for all of them");
+
+		if (single && ContextMenu::Item("Open", folder ? Icon::FolderOpen : type.Icon)) {
+			if (folder) OpenFolder(path);
+			else OpenAsset(path);
+		}
+		if (single && ext == ".lunex" && ContextMenu::Item("Set as start scene", Icon::JumpStart)) SetAsStartScene(path);
 		if (single && ext == ".lumesh") {
-			if (MenuItem("Create Prefab")) AssetFiles::CreatePrefabFromMesh(path, m_Navigator.Root() / "Prefabs");
-			if (MenuItem("Reimport...") && m_OnMeshReimport) m_OnMeshReimport(path);
-			Separator();
+			if (ContextMenu::Item("Create Prefab", Icon::AssetPrefab)) AssetFiles::CreatePrefabFromMesh(path, m_Navigator.Root() / "Prefabs");
+			if (ContextMenu::Item("Reimport...", Icon::Refresh) && m_OnMeshReimport) m_OnMeshReimport(path);
 		}
 		const std::vector<std::filesystem::path> models = single ? std::vector<std::filesystem::path>{ path } : m_Selection.Paths();
-		if (std::all_of(models.begin(), models.end(), MeshImporter::IsSupported)) {
-			if (MenuItem("Import as Mesh Asset...") && m_OnModelImport) m_OnModelImport(models);
-			Separator();
-		}
-		if (std::all_of(models.begin(), models.end(), [](const auto& f) { return AudioAsset::IsAudioFile(AssetFileTypes::Extension(f)); })) {
-			if (MenuItem(single ? "Create Audio Asset" : "Create Audio Asset with these sounds")) {
-				const auto created = AudioEditorPanel::CreateFromFiles(models);
-				m_Listing.Invalidate();
-				if (!created.empty()) {
-					m_Selection.Focus(created);
-					if (auto* editor = AudioEditorPanel::Get()) editor->Open(created);
-				}
+		if (std::all_of(models.begin(), models.end(), MeshImporter::IsSupported) && ContextMenu::Item("Import as Mesh Asset...", Icon::EntityMesh) && m_OnModelImport)
+			m_OnModelImport(models);
+		if (std::all_of(models.begin(), models.end(), [](const auto& f) { return AudioAsset::IsAudioFile(AssetFileTypes::Extension(f)); })
+			&& ContextMenu::Item(single ? "Create Audio Asset" : "Create Audio Asset with these sounds", Icon::AssetAudio)) {
+			const auto created = AudioEditorPanel::CreateFromFiles(models);
+			m_Listing.Invalidate();
+			if (!created.empty()) {
+				m_Selection.Focus(created);
+				if (auto* editor = AudioEditorPanel::Get()) editor->Open(created);
 			}
-			Separator();
 		}
-		if (single && ext == ".lunex") {
-			if (MenuItem("Set as start scene")) SetAsStartScene(path);
-			Separator();
-		}
-		if (single && ext == ".lumat") {
-			if (MenuItem("Open in Material Editor")) OpenAsset(path);
-			Separator();
-		}
-		if (single && MenuItem("Rename")) BeginRename(path);
-		if (MenuItem("Delete")) {
-			DeleteItems(m_Selection.Paths());
-			m_MenuTarget.clear();
-		}
+
+		ImGui::Separator();
+		if (single && ContextMenu::Item("Rename", Icon::Pencil, "F2")) BeginRename(path);
+		if (single && ContextMenu::Item("Duplicate", Icon::Duplicate, "Ctrl+D")) DuplicateSelectedItem();
+		if (ContextMenu::Item("Copy", Icon::File, "Ctrl+C")) CopySelectedItems();
 		if (single) {
-			Separator();
-			if (m_SearchBuffer[0] && MenuItem("Go to its folder")) {
+			if (ContextMenu::Item("Copy path", Icon::Link)) ImGui::SetClipboardText(path.lexically_relative(m_Navigator.Root()).generic_string().c_str());
+			if (m_SearchBuffer[0] && ContextMenu::Item("Go to its folder", Icon::Folder)) {
 				OpenFolder(path.parent_path());
 				m_Selection.Focus(path);
 			}
-			if (MenuItem("Show in Explorer")) AssetFiles::ShowInExplorer(path, true);
-			if (std::filesystem::is_directory(path) && MenuItem("Open in File Explorer")) AssetFiles::ShowInExplorer(path, false);
+			if (ContextMenu::Item("Show in Explorer", Icon::FolderOpen)) AssetFiles::ShowInExplorer(path, true);
+		}
+		ImGui::Separator();
+		if (ContextMenu::DangerItem("Delete", Icon::Trash, "Del")) {
+			DeleteItems(m_Selection.Paths());
+			m_MenuTarget.clear();
 		}
 	}
 
@@ -550,16 +555,33 @@ namespace Lunex {
 	}
 
 	void ContentBrowserPanel::BeginRename(const std::filesystem::path& path) {
-		m_NameDialog.Open("Rename Item", "Enter new name:", "Rename", path.filename().string(),
-			[this, path](const std::string& name) {
+		m_Selection.Clear();
+		m_Selection.Add(path);
+		m_FileGrid.BeginRename(path, std::filesystem::is_directory(path) ? path.filename().string() : path.stem().string());
+	}
+
+	void ContentBrowserPanel::EndRename(const std::filesystem::path& path, const std::optional<std::string>& name) {
+		const bool isNew = path == m_Created;
+		std::filesystem::path result = path;
+		const std::string extension = std::filesystem::is_directory(path) ? "" : path.extension().string();
+		if (name && *name + extension != path.filename().string()) {
+			if (!AssetFiles::IsValidName(*name)) LNX_LOG_WARN("\"{0}\" cannot be the name of a file", *name);
+			else {
 				StopSound();   // a streamed sound keeps its file open
-				const auto renamed = AssetFiles::Rename(path, name);
+				const auto renamed = isNew ? AssetFiles::NameNew(path, *name + extension) : AssetFiles::Rename(path, *name + extension);
+				if (!renamed.empty()) {
+					result = renamed;
+					m_Thumbnails.Forget(path);
+					m_Waveforms.Forget(path);
+				}
 				m_Listing.Invalidate();
-				if (renamed.empty()) return;
-				m_Thumbnails.Forget(path);
-				m_Waveforms.Forget(path);
-				m_Selection.Clear();
-			});
+			}
+		}
+		m_Selection.Clear();
+		m_Selection.Add(result);
+		if (!isNew) return;
+		m_Created.clear();
+		if (m_OpenCreated && std::filesystem::exists(result)) OpenAsset(result);
 	}
 
 	void ContentBrowserPanel::DeleteItems(const std::vector<std::filesystem::path>& items) {
@@ -567,21 +589,14 @@ namespace Lunex {
 	}
 
 	void ContentBrowserPanel::DrawDeleteDialog() {
-		constexpr const char* kTitle = "Delete assets";
 		if (m_PendingDelete.empty()) return;
-		if (!ImGui::IsPopupOpen(kTitle)) ImGui::OpenPopup(kTitle);
-		ImGui::SetNextWindowPos(ImGui::GetMainViewport()->GetCenter(), ImGuiCond_Appearing, ImVec2(0.5f, 0.5f));
-		if (!ImGui::BeginPopupModal(kTitle, nullptr, ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoSavedSettings)) return;
-
-		if (m_PendingDelete.size() == 1) ImGui::Text("Move \"%s\" to the recycle bin?", m_PendingDelete.front().filename().string().c_str());
-		else ImGui::Text("Move %zu items to the recycle bin?", m_PendingDelete.size());
-		ImGui::Spacing();
-		const bool confirm = ImGui::Button("Delete", ImVec2(110.0f, 0.0f));
-		ImGui::SameLine();
-		const bool cancel = ImGui::Button("Cancel", ImVec2(110.0f, 0.0f)) || ImGui::IsKeyPressed(ImGuiKey_Escape);
-		if (confirm || cancel) ImGui::CloseCurrentPopup();
-		ImGui::EndPopup();
-		if (!confirm && !cancel) return;
+		const bool one = m_PendingDelete.size() == 1;
+		constexpr UI::DialogButton buttons[] = { { "Delete", UI::DialogButton::Danger }, { "Cancel", UI::DialogButton::Plain } };
+		const int pressed = UI::DrawMessageDialog("Delete assets", UI::Icon::Trash, UI::Colors::Danger().ToImU32(),
+			one ? "Delete \"" + m_PendingDelete.front().filename().string() + "\"?" : "Delete " + std::to_string(m_PendingDelete.size()) + " items?",
+			one ? "It goes to the recycle bin." : "They go to the recycle bin.", "What uses them will be left without them.", buttons);
+		if (pressed < 0) return;
+		const bool cancel = pressed == 1;
 
 		const std::vector<std::filesystem::path> items = std::move(m_PendingDelete);
 		m_PendingDelete.clear();
@@ -606,16 +621,20 @@ namespace Lunex {
 		m_Listing.Invalidate();
 	}
 
+	void ContentBrowserPanel::ImportInto(const std::filesystem::path& folder, const std::vector<std::string>& files) {
+		const auto copied = AssetFiles::Import(files, folder);
+		m_Listing.Invalidate();
+		std::vector<std::filesystem::path> models;
+		std::copy_if(copied.begin(), copied.end(), std::back_inserter(models), MeshImporter::IsSupported);
+		if (!models.empty() && m_OnModelImport) m_OnModelImport(models);
+	}
+
 	void ContentBrowserPanel::OnEvent(Event& e) {
 		EventDispatcher dispatcher(e);
 		dispatcher.Dispatch<FileDropEvent>([this](FileDropEvent& event) {
 			if (!m_IsHovered) return false;
 			const bool intoFolder = !m_HoveredFolder.empty() && std::filesystem::exists(m_HoveredFolder);
-			const auto copied = AssetFiles::Import(event.GetPaths(), intoFolder ? m_HoveredFolder : m_Navigator.Current());
-			m_Listing.Invalidate();
-			std::vector<std::filesystem::path> models;
-			std::copy_if(copied.begin(), copied.end(), std::back_inserter(models), MeshImporter::IsSupported);
-			if (!models.empty() && m_OnModelImport) m_OnModelImport(models);
+			ImportInto(intoFolder ? m_HoveredFolder : m_Navigator.Current(), event.GetPaths());
 			return true;
 		});
 	}
