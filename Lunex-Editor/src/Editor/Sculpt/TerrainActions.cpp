@@ -4,7 +4,9 @@
 #include "Scene/Components.h"
 #include "Scene/Scene.h"
 #include "Project/Project.h"
+#include "Scene/Systems/WaterSystem.h"
 #include "Terrain/TerrainBake.h"
+#include "Terrain/WaterBed.h"
 #include "Terrain/TerrainPresets.h"
 #include "Geometry/Asset/GeometryNodesAsset.h"
 
@@ -54,6 +56,20 @@ namespace Lunex::TerrainActions {
 		}
 		terrain.RemoveComponent<GeometryNodesComponent>();
 		return true;
+	}
+
+	bool DigWaterBed(Entity water) {
+		if (!water || !water.HasComponent<WaterComponent>()) return false;
+		const auto& c = water.GetComponent<WaterComponent>();
+		const WaterShape* const shape = WaterSystem::ShapeOf(c);
+		if (!shape) return false;
+		Scene& scene = *water.GetScene();
+		bool dug = false;
+		for (auto e : scene.GetAllEntitiesWith<TerrainComponent>()) {
+			Entity terrain{ e, &scene };
+			if (!Terrain::DigWaterBed(terrain.GetComponent<TerrainComponent>().Heights, scene.GetWorldTransform(terrain), *shape, c.Depth).IsEmpty()) dug = true;
+		}
+		return dug;
 	}
 
 	void SetResolution(Entity terrain, uint32_t resolution) {

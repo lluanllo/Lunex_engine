@@ -1,5 +1,7 @@
 #include "stpch.h"
 #include "NodeGroupLibrary.h"
+#include "UI/Controls/ValueSlider.h"
+#include "UI/Controls/ContextMenu.h"
 
 #include "Log/Log.h"
 #include "Utils/PlatformUtils.h"
@@ -38,8 +40,8 @@ namespace Lunex::UI {
 			const Node* n = g.FindNode(node);
 			if (!n || !n->IsGroup()) return false;
 			ImGui::Separator();
-			if (ImGui::MenuItem("Open group", "Tab")) m_Editor.EnterGroup(node);
-			if (ImGui::MenuItem("Save group...")) RequestSave(g, node);
+			if (ContextMenu::Item("Open group", Icon::FolderOpen, "Tab")) m_Editor.EnterGroup(node);
+			if (ContextMenu::Item("Save group...", Icon::Save)) RequestSave(g, node);
 			return false;
 		};
 	}
@@ -181,7 +183,7 @@ namespace Lunex::UI {
 		if (m_AppendItems.empty()) ImGui::TextUnformatted("This file has no node groups.");
 		for (size_t i = 0; i < m_AppendItems.size(); i++) {
 			ImGui::PushID(static_cast<int>(i));
-			ImGui::Checkbox(m_AppendItems[i].Name.c_str(), &m_AppendItems[i].Selected);
+			UI::Checkbox(m_AppendItems[i].Name.c_str(), &m_AppendItems[i].Selected);
 			ImGui::PopID();
 		}
 		ImGui::Spacing();

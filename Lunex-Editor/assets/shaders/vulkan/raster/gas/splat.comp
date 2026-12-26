@@ -1,0 +1,41 @@
+// Compute:
+// What the particles of a source leave in the cells they went through in this step (integers: many can meet in a cell)
+#version 450
+#define GAS_BRICKS readonly
+#include "gas_common.glsl"
+layout(local_size_x = 64) in;
+struct Particle { vec4 PosAge, VelLife; uvec4 Look; };                            // raster/particles/common.glsl
+layout(set = 1, binding = 11, std430) readonly buffer Particles { Particle Part[]; };
+layout(set = 1, binding = 12, std430) buffer Splats { int Splat[]; };             // four per cell: momentum, share
+layout(push_constant) uniform Params { ivec4 First; ivec4 What; } PP;             // -; source
+
+const float kLongest = 8.0;   // cells of the way that are filled
+
+void main() {
+	GasSource s = D.Sources[PP.What.x];
+	uint i = gl_GlobalInvocationID.x;
+	if (i >= uint(s.Noise.y)) return;
+	Particle q = Part[(uint(s.Noise.x) + i) % uint(s.Noise.z)];
+	float t = q.PosAge.w / q.VelLife.w;
+	if (!(t < 1.0)) return;
+	vec3 to = (s.ToShape * vec4(q.PosAge.xyz, 1.0)).xyz, v = mat3(s.ToShape) * q.VelLife.xyz;   // cells, cells per second
+	vec3 way = v * min(q.PosAge.w, s.Velocity.y);
+	way *= min(1.0, kLongest / max(length(way), 1e-4));
+	vec3 from = to - way;
+	float r = s.Shape.x, along2 = max(dot(way, way), 1e-6);
+	ivec3 lo = max(ivec3(floor(min(from, to) - r)), ivec3(0)), hi = min(ivec3(floor(max(from, to) + r)), D.Size.xyz - 1);
+	vec3 speed = clamp(v * D.Step.y, vec3(-200.0), vec3(200.0));
+	for (int z = lo.z; z <= hi.z; z++) for (int y = lo.y; y <= hi.y; y++) for (int x = lo.x; x <= hi.x; x++) {
+		vec3 g = vec3(x, y, z) + 0.5;
+		vec3 off = g - from - way * clamp(dot(g - from, way) / along2, 0.0, 1.0);
+		float w = 1.0 - dot(off, off) / (r * r);
+		if (w <= 0.0) continue;
+		w *= 1.0 - t;   // (it burns out as it gets old)
+		int at = ((z * D.Size.y + y) * D.Size.x + x) * 4;
+		ivec3 push = ivec3(w * speed * kSplatSpeed);
+		atomicAdd(Splat[at], push.x);
+		atomicAdd(Splat[at + 1], push.y);
+		atomicAdd(Splat[at + 2], push.z);
+		atomicAdd(Splat[at + 3], int(w * kSplatShare) + 1);
+	}
+}

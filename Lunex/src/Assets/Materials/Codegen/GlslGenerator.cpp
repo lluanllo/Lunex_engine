@@ -167,7 +167,7 @@ namespace Lunex::MaterialGraph::Codegen {
 		}
 		const int slot = AddParam({ n.NodeID, pin->PinID });
 		// Instances / scripts can override every unlinked Principled socket by its name ("Roughness"...)
-		if (n.TypeName == PrincipledBSDF) m_Out.NamedParams.try_emplace(pin->Name, slot);
+		if (n.TypeName == PrincipledBSDF || n.TypeName == ShaderFileNode) m_Out.NamedParams.try_emplace(pin->Name, slot);
 		return Conv(ParamExpr(slot, TypeOf(pin->Type)), TypeOf(pin->Type), want);
 	}
 
@@ -268,6 +268,7 @@ namespace Lunex::MaterialGraph::Codegen {
 		}
 		Transmission |= child.Transmission;
 		PartialAlpha |= child.PartialAlpha;
+		CutAlpha |= child.CutAlpha;
 		ShaderToRGB |= child.ShaderToRGB;
 	}
 

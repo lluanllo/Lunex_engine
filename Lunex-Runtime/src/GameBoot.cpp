@@ -191,11 +191,14 @@ namespace Lunex {
 		// What the profile decides, then the command line: the developer options only in Development
 		const BuildProfile& profile = boot.Profile;
 		boot.Fullscreen = Flag(args, "--fullscreen") || (profile.Fullscreen && !Flag(args, "--windowed"));
+		boot.ForceWindowMode = Flag(args, "--fullscreen") || Flag(args, "--windowed");
+		boot.DefaultOptions = Flag(args, "--default-options");
 		if (boot.DevTools()) {
 			const std::string scene = Argument(args, "--scene");
 			if (!scene.empty()) boot.StartScene = scene;
 			if (Flag(args, "--pathtracer")) boot.RenderEngine = "PathTracer";
 			if (Flag(args, "--rasterizer")) boot.RenderEngine = "Rasterizer";
+			boot.ForceRenderEngine = Flag(args, "--pathtracer") || Flag(args, "--rasterizer");
 			boot.DebugDraw = Flag(args, "--debug-draw");
 			boot.Exec = Argument(args, "--exec");
 			boot.ShowConsole = Flag(args, "--console");

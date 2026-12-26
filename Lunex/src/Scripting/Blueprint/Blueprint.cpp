@@ -1,5 +1,6 @@
 #include "stpch.h"
 #include "Blueprint.h"
+#include "Scene/Systems/GasSystem.h"
 #include "BlueprintExec.h"
 
 #include "Gameplay/GameEvents.h"
@@ -193,6 +194,11 @@ namespace Lunex::Blueprint {
 							else if (which == 1) body->ApplyCentralImpulse(v);
 							else body->SetLinearVelocity(v);
 						}
+						else if (Entity e = x.E(n); which > 0 && e && e.HasComponent<Rigidbody3DComponent>() && e.GetComponent<Rigidbody3DComponent>().WaitsForBody()) {
+							auto& waits = e.GetComponent<Rigidbody3DComponent>();
+							const glm::vec3 v = x.V3(n, in);
+							waits.StartVelocity = which == 1 ? waits.StartVelocity + v / std::max(waits.Mass, 1e-3f) : v;
+						}
 						x.Then(n);
 					});
 			};
@@ -236,19 +242,32 @@ namespace Lunex::Blueprint {
 				[](Exec& x, const Node& n, const std::string&) { if (auto* m = UniqueMaterial(x.E(n))) m->ResetOverrides(); x.Then(n); });
 
 			// ---------------- Particles ----------------
-			auto particles = [](Entity e) -> ParticleSystemComponent* { return (e && e.HasComponent<ParticleSystemComponent>()) ? &e.GetComponent<ParticleSystemComponent>() : nullptr; };
+			// The emitter of the entity, or those its geometry nodes make
+			auto particles = [](Entity e, auto&& run) {
+				if (!e) return;
+				if (e.HasComponent<ParticleSystemComponent>()) run(e.GetComponent<ParticleSystemComponent>());
+				else if (e.HasComponent<GeometryNodesComponent>()) run(e.GetComponent<GeometryNodesComponent>().State.Particles);
+			};
 			def("BP.EmitParticles", "Emit Particles", "Particles", 170.0f,
 				[](Node& n) { n.Inputs = { FlowIn(), Target(), P("Count", PinType::Int, glm::vec4(10.0f)) }; n.Outputs = { FlowOut() }; },
-				[particles](Exec& x, const Node& n, const std::string&) { if (auto* ps = particles(x.E(n))) ps->Emit(x.I(n, "Count")); x.Then(n); });
+				[particles](Exec& x, const Node& n, const std::string&) { particles(x.E(n), [&](auto& ps) { ps.Emit(x.I(n, "Count")); }); x.Then(n); });
 			def("BP.PlayParticles", "Play Particles", "Particles", 160.0f,
 				[](Node& n) { n.Inputs = { FlowIn(), Target() }; n.Outputs = { FlowOut() }; },
-				[particles](Exec& x, const Node& n, const std::string&) { if (auto* ps = particles(x.E(n))) ps->Play(); x.Then(n); });
+				[particles](Exec& x, const Node& n, const std::string&) { particles(x.E(n), [](auto& ps) { ps.Play(); }); x.Then(n); });
 			def("BP.StopParticles", "Stop Particles", "Particles", 160.0f,
 				[](Node& n) { n.Inputs = { FlowIn(), Target() }; n.Outputs = { FlowOut() }; },
-				[particles](Exec& x, const Node& n, const std::string&) { if (auto* ps = particles(x.E(n))) ps->Stop(); x.Then(n); });
+				[particles](Exec& x, const Node& n, const std::string&) { particles(x.E(n), [](auto& ps) { ps.Stop(); }); x.Then(n); });
 			def("BP.SetParticleRate", "Set Particle Rate", "Particles", 170.0f,
 				[](Node& n) { n.Inputs = { FlowIn(), Target(), P("Rate", PinType::Float, glm::vec4(20.0f)) }; n.Outputs = { FlowOut() }; },
-				[particles](Exec& x, const Node& n, const std::string&) { if (auto* ps = particles(x.E(n))) ps->Rate = std::max(0.0f, x.F(n, "Rate")); x.Then(n); });
+				[particles](Exec& x, const Node& n, const std::string&) { particles(x.E(n), [&](auto& ps) { ps.SetRate(x.F(n, "Rate")); }); x.Then(n); });
+
+			// (the fire of an entity and of what hangs from it, with its particles)
+			def("BP.StartFire", "Start Fire", "Particles", 170.0f,
+				[](Node& n) { n.Inputs = { FlowIn(), Target() }; n.Outputs = { FlowOut() }; },
+				[](Exec& x, const Node& n, const std::string&) { if (Entity e = x.E(n)) GasSystem::Start(*x.SceneRef, e); x.Then(n); });
+			def("BP.StopFire", "Stop Fire", "Particles", 170.0f,
+				[](Node& n) { n.Inputs = { FlowIn(), Target() }; n.Outputs = { FlowOut() }; },
+				[](Exec& x, const Node& n, const std::string&) { if (Entity e = x.E(n)) GasSystem::Stop(*x.SceneRef, e); x.Then(n); });
 
 			// ---------------- Animation ----------------
 			def("BP.PlayAnimation", "Play Animation", "Animation", 170.0f,

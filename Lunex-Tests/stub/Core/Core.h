@@ -8,3 +8,6 @@ namespace Lunex {
 	template<typename T> using Scope = std::unique_ptr<T>;
 	template<typename T, typename... A> Scope<T> CreateScope(A&&... a) { return std::make_unique<T>(std::forward<A>(a)...); }
 }
+
+#include <cassert>
+#define LNX_CORE_ASSERT(condition, ...) assert(condition)

@@ -1,4 +1,6 @@
 #include "stpch.h"
+#include "Scene/Systems/ForceFieldSystem.h"
+#include "Scene/Systems/LooseGroundSystem.h"
 #include "ParticleSystem.h"
 
 #include "Scene/Scene.h"
@@ -7,10 +9,12 @@
 #include "Asset/Prefab.h"
 #include "Assets/Mesh/MeshAsset.h"
 #include "Physics/Components/RigidBodyComponent.h"
+#include "Renderer/Particles/ParticleProgram.h"
 #include "Renderer/Renderer2D.h"
 #include "Renderer/Renderer3D.h"
 #include "Renderer/Deferred/DeferredRenderer.h"
 #include "Project/Project.h"
+#include "RHI/RHI.h"
 
 #include <glm/gtc/constants.hpp>
 #include <glm/gtc/matrix_transform.hpp>
@@ -65,7 +69,7 @@ namespace Lunex {
 				ps.LoadedMeshPath = ps.MeshPath;
 				ps.RuntimeMesh.reset();
 				if (!ps.MeshPath.empty()) {
-					if (auto asset = MeshAsset::LoadFromFile(Project::ResolveAssetPath(ps.MeshPath))) ps.RuntimeMesh = asset->GetModel();
+					if (auto asset = MeshAsset::LoadShared(Project::ResolveAssetPath(ps.MeshPath))) ps.RuntimeMesh = asset->GetModel();
 				}
 			}
 			if (!ps.RuntimeMesh && ps.Mode == PSC::RenderMode::Mesh) {
@@ -82,7 +86,15 @@ namespace Lunex {
 			}
 		}
 
-		glm::vec4 ColorAt(const PSC& ps, float t) { return glm::mix(ps.StartColor, ps.EndColor, t); }
+		float SizeAt(const PSC& ps, const PSC::Particle& p, float t) {
+			return p.Size * (ps.Program ? ParticleProgram::Sample(ps.Program->Size, t) : glm::mix(1.0f, ps.EndSizeScale, t));
+		}
+
+		// A GPU emitter the CPU has to move (OpenGL): how much of it there is
+		float FallbackShare(const PSC& ps) {
+			if (ps.Simulation != PSC::SimulationMode::GPU || ps.MaxParticles <= PSC::kMaxFallbackParticles) return 1.0f;
+			return static_cast<float>(PSC::kMaxFallbackParticles) / static_cast<float>(ps.MaxParticles);
+		}
 
 		// Real entity for Physics / Prefab particles
 		uint64_t SpawnEntity(Scene* scene, PSC& ps, const PSC::Particle& p) {
@@ -114,12 +126,29 @@ namespace Lunex {
 		}
 
 		void Spawn(Scene* scene, PSC& ps, const glm::mat4& emitter, bool spawnEntities) {
-			if (static_cast<int>(ps.Particles.size()) >= ps.MaxParticles) return;
+			const int limit = ps.Simulation == PSC::SimulationMode::GPU ? std::min(ps.MaxParticles, PSC::kMaxFallbackParticles) : ps.MaxParticles;
+			if (static_cast<int>(ps.Particles.size()) >= limit) return;
 			uint32_t& s = ps.RandomState;
 
 			// Position + direction in the emitter's local space
 			glm::vec3 local(0.0f), dir(0.0f, 1.0f, 0.0f);
-			switch (ps.Shape) {
+			const ParticleProgram::Birth* birth = nullptr;
+			if (ps.Program) {
+				// One of the places of its table, turned at random within the spread (as simulate.comp)
+				const auto& births = ps.Program->Births;
+				birth = &births[std::min(static_cast<size_t>(Rand01(s) * static_cast<float>(births.size())), births.size() - 1)];
+				glm::vec3 disc = RandomUnitVector(s);
+				disc -= birth->Normal * glm::dot(disc, birth->Normal);
+				local = birth->Position + (glm::length(disc) > 1e-4f ? glm::normalize(disc) : glm::vec3(0.0f)) * ps.Program->Jitter * std::sqrt(Rand01(s));
+				dir = birth->Velocity;
+				const float length = glm::length(dir), angle = glm::radians(ps.ConeAngle);
+				if (length > 1e-6f && angle > 0.0f) {
+					const glm::vec3 forward = dir / length, side = glm::normalize(glm::cross(forward, std::abs(forward.y) < 0.9f ? glm::vec3(0, 1, 0) : glm::vec3(1, 0, 0)));
+					const float z = glm::mix(1.0f, std::cos(angle), Rand01(s)), around = Rand01(s) * glm::two_pi<float>(), r = std::sqrt(std::max(0.0f, 1.0f - z * z));
+					dir = (forward * z + side * (r * std::cos(around)) + glm::cross(forward, side) * (r * std::sin(around))) * length;
+				}
+			}
+			else switch (ps.Shape) {
 				case PSC::EmitterShape::Sphere: {
 					dir = RandomUnitVector(s);
 					local = dir * ps.ShapeRadius * std::cbrt(Rand01(s));
@@ -148,19 +177,38 @@ namespace Lunex {
 			const float speed = RandRange(s, ps.Speed);
 			if (ps.WorldSpace) {
 				p.Position = glm::vec3(emitter * glm::vec4(local, 1.0f));
-				p.Velocity = glm::normalize(glm::mat3(emitter) * dir) * speed;
+				const glm::vec3 turned = glm::mat3(emitter) * dir;
+				p.Velocity = glm::length(turned) > 1e-8f ? glm::normalize(turned) * glm::length(dir) * speed : glm::vec3(0.0f);
 			}
 			else {
 				p.Position = local;
 				p.Velocity = dir * speed;
 			}
-			p.Life = std::max(0.05f, RandRange(s, ps.Lifetime));
-			p.Size = RandRange(s, ps.StartSize);
+			p.Life = std::max(0.05f, RandRange(s, ps.Lifetime) * (birth ? birth->Life : 1.0f));
+			p.Size = RandRange(s, ps.StartSize) * (birth ? birth->Size : 1.0f);
+			if (birth) p.Tint = glm::unpackUnorm4x8(birth->Color);
 			p.AngularSpeed = glm::radians(RandRange(s, ps.AngularSpeed));
-			p.Rotation = Rand01(s) * glm::two_pi<float>();
-			p.Color = ps.StartColor;
+			p.Rotation = glm::radians(RandRange(s, ps.StartRotation));
+			p.Color = ParticleSystem::ColorAt(ps, 0.0f) * p.Tint;
 			if (spawnEntities) p.Entity = SpawnEntity(scene, ps, p);
 			ps.Particles.push_back(p);
+		}
+
+		// The attractors and vortices of the emitter, m/s2 (as simulate.comp)
+		glm::vec3 ForcesAt(const PSC& ps, const glm::mat4& emitter, const glm::vec3& at) {
+			glm::vec3 sum(0.0f);
+			for (const ParticleProgram::Force& f : ps.Program->Forces) {
+				const glm::vec3 centre = ps.WorldSpace ? glm::vec3(emitter * glm::vec4(f.Position, 1.0f)) : f.Position;
+				const glm::vec3 axis = ps.WorldSpace ? glm::normalize(glm::mat3(emitter) * f.Axis) : f.Axis;
+				glm::vec3 to = centre - at;
+				if (f.IsVortex > 0.5f) to -= axis * glm::dot(to, axis);
+				const float distance = glm::length(to), radius = f.Radius * (ps.WorldSpace ? glm::length(glm::vec3(emitter[0])) : 1.0f);
+				const float reach = radius > 0.0f ? glm::clamp(1.0f - distance / radius, 0.0f, 1.0f) : 1.0f;
+				const glm::vec3 inward = to / std::max(distance, 0.05f);
+				if (f.IsVortex > 0.5f) sum += (glm::cross(inward, axis) * f.Strength + inward * f.Pull + axis * f.Lift) * reach;
+				else sum += inward * f.Strength * reach;
+			}
+			return sum;
 		}
 
 		glm::mat4 ParticleTransform(const PSC& ps, const PSC::Particle& p, const glm::mat4& emitter, float size) {
@@ -169,6 +217,19 @@ namespace Lunex {
 				glm::scale(glm::mat4(1.0f), glm::vec3(size));
 			return ps.WorldSpace ? m : emitter * m;
 		}
+	}
+
+	glm::vec4 ParticleSystem::ColorAt(const PSC& ps, float t) {
+		if (ps.Program) return ParticleProgram::Sample(ps.Program->Color, t);
+		const float m = ps.MidPoint;
+		glm::vec4 c = m <= 0.0f ? glm::mix(ps.StartColor, ps.EndColor, t)
+			: t < m ? glm::mix(ps.StartColor, ps.MidColor, t / m) : glm::mix(ps.MidColor, ps.EndColor, (t - m) / std::max(1.0f - m, 1e-4f));
+		if (ps.FadeIn > 0.0f) c.a *= glm::smoothstep(0.0f, ps.FadeIn, t);
+		return glm::vec4(glm::vec3(c) * ps.Intensity, c.a);
+	}
+
+	bool ParticleSystemComponent::UsesGpu() const {
+		return Simulation == SimulationMode::GPU && (Mode == RenderMode::Billboard || Mode == RenderMode::Mesh) && RHI::GetCurrentAPI() == RHI::GraphicsAPI::Vulkan;
 	}
 
 	// ============================================================================
@@ -180,12 +241,11 @@ namespace Lunex {
 		auto view = m_Context->Registry->view<PSC>();
 		for (auto e : view) {
 			auto& ps = view.get<PSC>(e);
-			ps.Particles.clear();
+			ps.Clear();
 			ps.PendingEmit = 0;
 			ps.EmitAccumulator = 0.0f;
+			ps.Play();
 			ps.Playing = ps.PlayOnStart;
-			ps.CycleTime = 0.0f;
-			ps.BurstPending = true;
 			ps.RandomState = 0x9E3779B9u ^ static_cast<uint32_t>(e);
 		}
 	}
@@ -193,12 +253,34 @@ namespace Lunex {
 	void ParticleSystem::OnRuntimeStop() {
 		if (!m_Context || !m_Context->Registry) return;
 		auto view = m_Context->Registry->view<PSC>();
-		for (auto e : view) view.get<PSC>(e).Particles.clear();
+		for (auto e : view) view.get<PSC>(e).Clear();
+	}
+
+	void ParticleSystem::ForEachEmitter(Scene& scene, const std::function<void(entt::entity, PSC&)>& fn) {
+		auto components = scene.GetAllEntitiesWith<PSC>();
+		for (auto e : components) fn(e, components.get<PSC>(e));
+		auto nodes = scene.GetAllEntitiesWith<GeometryNodesComponent>();
+		for (auto e : nodes)
+			for (const auto& ps : nodes.get<GeometryNodesComponent>(e).State.Particles.Emitters()) fn(e, *ps);
+		for (auto e : scene.GetAllEntitiesWith<LooseGroundComponent>())
+			if (PSC* dust = LooseGroundSystem::DustOf(Entity{ e, &scene }.GetComponent<LooseGroundComponent>())) fn(e, *dust);
 	}
 
 	// ============================================================================
 	// SIMULATION
 	// ============================================================================
+
+	// The images, meshes and prefabs of one emitter a step
+	PreloadStep ParticleSystem::OnPreload() {
+		auto view = m_Context->Registry->view<PSC>();
+		for (auto e : view) {
+			auto& ps = view.get<PSC>(e);
+			if (ps.LoadedTexturePath == ps.TexturePath && ps.LoadedMeshPath == ps.MeshPath && ps.LoadedMaterialPath == ps.MaterialPath && ps.LoadedPrefabPath == ps.PrefabPath) continue;
+			ResolveResources(ps);
+			return PreloadStep::More;
+		}
+		return PreloadStep::Done;
+	}
 
 	void ParticleSystem::OnUpdate(Timestep ts, SceneMode mode) {
 		if (!m_Context || !m_Context->Registry || !m_Context->OwningScene) return;
@@ -209,85 +291,140 @@ namespace Lunex {
 		auto view = m_Context->Registry->view<PSC>();
 		for (auto handle : view) {
 			auto& ps = view.get<PSC>(handle);
-			Entity entity{ handle, scene };
-
 			if (!runtime) {
 				// Editor preview: always the cheap simulation, never spawns entities
-				if (!ps.PreviewInEditor) { ps.Particles.clear(); continue; }
-				if (!ps.Playing) { ps.Playing = true; ps.CycleTime = 0.0f; ps.BurstPending = true; }
+				if (!ps.PreviewInEditor) { if (ps.Playing) { ps.Clear(); ps.Playing = false; } continue; }
+				if (!ps.Playing) ps.Play();
 			}
-			ResolveResources(ps);
-
-			const glm::mat4 emitter = scene->GetWorldTransform(entity);
-			const bool spawnEntities = runtime &&
-				(ps.Simulation == PSC::SimulationMode::Physics || ps.Mode == PSC::RenderMode::Prefab);
-
-			// ---- Emission ----
-			int toEmit = ps.PendingEmit;
-			ps.PendingEmit = 0;
-			if (ps.Playing) {
-				if (ps.BurstPending) { toEmit += ps.Burst; ps.BurstPending = false; }
-				ps.EmitAccumulator += ps.Rate * dt;
-				const int n = static_cast<int>(ps.EmitAccumulator);
-				ps.EmitAccumulator -= static_cast<float>(n);
-				toEmit += n;
-				ps.CycleTime += dt;
-				if (ps.CycleTime >= ps.Duration) {
-					if (ps.Looping) { ps.CycleTime -= ps.Duration; ps.BurstPending = true; }
-					else ps.Playing = false;
-				}
+			Update(scene, handle, ps, dt, runtime);
+		}
+		auto nodes = m_Context->Registry->view<GeometryNodesComponent>();
+		for (auto handle : nodes) {
+			auto& component = nodes.get<GeometryNodesComponent>(handle);
+			ParticleEffect& effect = component.State.Particles;
+			effect.Sync(!runtime || component.PlayParticles);
+			if (effect.Emitters().empty()) continue;
+			// The edited scene shows an effect that ends (an explosion) again and again
+			if (!runtime) {
+				effect.Idle = effect.IsPlaying() ? 0.0f : effect.Idle + dt;
+				if (effect.Idle > effect.LongestLife() + 0.5f) effect.Restart();
 			}
-			for (int i = 0; i < toEmit; i++) Spawn(scene, ps, emitter, spawnEntities);
+			for (const auto& ps : effect.Emitters()) Update(scene, handle, *ps, dt, runtime);
+		}
+		if (runtime)
+			for (auto handle : m_Context->Registry->view<LooseGroundComponent>())
+				if (PSC* dust = LooseGroundSystem::DustOf(m_Context->Registry->get<LooseGroundComponent>(handle)); dust && (!dust->Particles.empty() || !dust->PendingAt.empty())) Update(scene, handle, *dust, dt, runtime);
+	}
 
-			// ---- Integrate / age ----
-			const glm::vec3 gravity(0.0f, -9.81f * ps.GravityScale, 0.0f);
-			for (auto& p : ps.Particles) {
-				p.Age += dt;
-				const float t = std::clamp(p.Age / p.Life, 0.0f, 1.0f);
-				p.Color = ColorAt(ps, t);
+	void ParticleSystem::Update(Scene* scene, entt::entity handle, PSC& ps, float dt, bool runtime) {
+		Entity entity{ handle, scene };
+		ResolveResources(ps);
 
-				if (p.Entity) {
-					// Bullet / prefab drives the motion; follow the entity for the visuals
-					Entity e = scene->GetEntityByUUID(UUID(p.Entity));
-					if (!e) { p.Entity = 0; p.Age = p.Life; continue; }
-					auto& tc = e.GetComponent<TransformComponent>();
-					p.Position = tc.Translation;
-					if (e.HasComponent<Rigidbody3DComponent>()) {
-						auto& rb = e.GetComponent<Rigidbody3DComponent>();
-						// First frame with a body: give it the emission velocity
-						if (rb.RuntimeBody && p.Velocity != glm::vec3(0.0f)) {
-							static_cast<RigidBodyComponent*>(rb.RuntimeBody)->SetLinearVelocity(p.Velocity);
-							p.Velocity = glm::vec3(0.0f);
-						}
+		const glm::mat4 emitter = scene->GetWorldTransform(entity);
+		const bool spawnEntities = runtime &&
+			(ps.Simulation == PSC::SimulationMode::Physics || ps.Mode == PSC::RenderMode::Prefab);
+
+		// ---- Emission ----
+		int toEmit = ps.PendingEmit;
+		ps.PendingEmit = 0;
+		const auto sprays = std::exchange(ps.PendingAt, {});
+		if (ps.UsesGpu()) for (const auto& spray : sprays) toEmit += spray.Count;
+		if (ps.Playing && ps.CycleTime < 0.0f) ps.CycleTime = std::min(ps.CycleTime + dt, 0.0f);   // waiting to start
+		else if (ps.Playing) {
+			const float share = ps.UsesGpu() ? 1.0f : FallbackShare(ps);
+			if (ps.BurstPending) { toEmit += static_cast<int>(static_cast<float>(ps.Burst) * share); ps.BurstPending = false; }
+			ps.EmitAccumulator += ps.Rate * share * dt;
+			const int n = static_cast<int>(ps.EmitAccumulator);
+			ps.EmitAccumulator -= static_cast<float>(n);
+			toEmit += n;
+			ps.CycleTime += dt;
+			if (ps.CycleTime >= ps.Duration) {
+				if (ps.Looping) { ps.CycleTime -= ps.Duration; ps.BurstPending = true; }
+				else ps.Playing = false;
+			}
+		}
+		if (ps.UsesGpu()) {
+			// The renderer takes the step when it draws the emitter (one that is not drawn does not pile them up)
+			static uint64_t s_NextId = 0;
+			if (ps.Gpu.Id == 0) ps.Gpu.Id = ++s_NextId;
+			if (ps.Gpu.Seconds < 0.1f) ps.Gpu.Born = std::min(ps.Gpu.Born + toEmit, ps.MaxParticles);
+			ps.Gpu.Seconds = std::min(ps.Gpu.Seconds + dt, 0.1f);
+			ps.Particles.clear();   // (of another simulation)
+			return;
+		}
+		for (int i = 0; i < toEmit; i++) Spawn(scene, ps, emitter, spawnEntities);
+		for (const auto& spray : sprays) for (int i = 0; i < spray.Count; i++) {
+			const size_t before = ps.Particles.size();
+			Spawn(scene, ps, emitter, false);
+			if (ps.Particles.size() == before) break;    // (there is no place for more)
+			auto& p = ps.Particles.back();
+			const glm::vec3 way = RandomUnitVector(ps.RandomState);
+			const float out = std::sqrt(Rand01(ps.RandomState));
+			const glm::vec3 at = spray.At + glm::vec3(way.x, 0.0f, way.z) * spray.Radius * out;
+			const glm::vec3 velocity = spray.Velocity * (0.4f + 0.8f * Rand01(ps.RandomState)) + glm::vec3(way.x, 0.35f * std::abs(way.y), way.z) * (0.3f + 0.35f * glm::length(spray.Velocity));
+			if (ps.WorldSpace) { p.Position = at; p.Velocity = velocity; }
+			else { const glm::mat4 in = glm::inverse(emitter); p.Position = glm::vec3(in * glm::vec4(at, 1.0f)); p.Velocity = glm::mat3(in) * velocity; }
+		}
+
+		// ---- Integrate / age ----
+		const glm::vec3 gravity(0.0f, -9.81f * ps.GravityScale, 0.0f);
+		const ForceFields fields = scene && !ps.Particles.empty() ? ForceFieldSystem::Gather(*scene, ForceField::Particles) : ForceFields{};
+		const glm::mat3 toWorld(emitter), toLocal = fields.Empty() || ps.WorldSpace ? glm::mat3(1.0f) : glm::inverse(toWorld);
+		for (auto& p : ps.Particles) {
+			p.Age += dt;
+			const float t = std::clamp(p.Age / p.Life, 0.0f, 1.0f);
+			p.Color = ColorAt(ps, t) * p.Tint;
+
+			if (p.Entity) {
+				// Bullet / prefab drives the motion; follow the entity for the visuals
+				Entity e = scene->GetEntityByUUID(UUID(p.Entity));
+				if (!e) { p.Entity = 0; p.Age = p.Life; continue; }
+				auto& tc = e.GetComponent<TransformComponent>();
+				p.Position = tc.Translation;
+				if (e.HasComponent<Rigidbody3DComponent>()) {
+					auto& rb = e.GetComponent<Rigidbody3DComponent>();
+					// First frame with a body: give it the emission velocity
+					if (rb.RuntimeBody && p.Velocity != glm::vec3(0.0f)) {
+						static_cast<RigidBodyComponent*>(rb.RuntimeBody)->SetLinearVelocity(p.Velocity);
+						p.Velocity = glm::vec3(0.0f);
 					}
-					continue;
 				}
-
-				p.Velocity += gravity * dt;
-				p.Velocity *= std::max(0.0f, 1.0f - ps.Drag * dt);
-				p.Position += p.Velocity * dt;
-				p.Rotation += p.AngularSpeed * dt;
-				if (ps.CollideWithGround) {
-					const float ground = ps.WorldSpace ? ps.GroundHeight : ps.GroundHeight - emitter[3].y;
-					if (p.Position.y < ground) {
-						p.Position.y = ground;
-						if (p.Velocity.y < 0.0f) p.Velocity.y = -p.Velocity.y * ps.Bounce;
-						p.Velocity.x *= 0.8f; p.Velocity.z *= 0.8f;
-					}
-				}
+				continue;
 			}
 
-			// ---- Remove dead particles (and their entities) ----
-			for (size_t i = 0; i < ps.Particles.size();) {
-				auto& p = ps.Particles[i];
-				if (p.Age < p.Life) { i++; continue; }
-				if (p.Entity) {
-					Entity e = scene->GetEntityByUUID(UUID(p.Entity));
-					if (e) scene->DestroyEntity(e);
-				}
-				p = ps.Particles.back();
-				ps.Particles.pop_back();
+			glm::vec3 wind(0.0f);
+			p.Velocity += gravity * dt;
+			if (ps.Program) {
+				wind = ps.Program->Wind;
+				p.Velocity += (ps.Program->Push + ForcesAt(ps, emitter, p.Position)) * dt;
 			}
+			p.Velocity = wind + (p.Velocity - wind) * std::max(0.0f, 1.0f - ps.Drag * dt);
+			if (!fields.Empty()) {
+				const FieldEffect at = fields.At(ps.WorldSpace ? p.Position : glm::vec3(emitter * glm::vec4(p.Position, 1.0f)));
+				if (at.Any()) p.Velocity = ps.WorldSpace ? at.Move(p.Velocity, ForceField::kFollow, dt) : toLocal * at.Move(toWorld * p.Velocity, ForceField::kFollow, dt);
+			}
+			p.Position += p.Velocity * dt;
+			p.Rotation += p.AngularSpeed * dt;
+			if (ps.CollideWithGround) {
+				const float ground = ps.WorldSpace ? ps.GroundHeight : ps.GroundHeight - emitter[3].y;
+				if (p.Position.y < ground) {
+					p.Position.y = ground;
+					if (p.Velocity.y < 0.0f) p.Velocity.y = -p.Velocity.y * ps.Bounce;
+					p.Velocity.x *= 0.8f; p.Velocity.z *= 0.8f;
+				}
+			}
+		}
+
+		// ---- Remove dead particles (and their entities) ----
+		for (size_t i = 0; i < ps.Particles.size();) {
+			auto& p = ps.Particles[i];
+			if (p.Age < p.Life) { i++; continue; }
+			if (p.Entity) {
+				Entity e = scene->GetEntityByUUID(UUID(p.Entity));
+				if (e) scene->DestroyEntity(e);
+			}
+			p = ps.Particles.back();
+			ps.Particles.pop_back();
 		}
 	}
 
@@ -342,20 +479,18 @@ namespace Lunex {
 	}
 
 	void ParticleSystem::DrawBillboards(Scene* scene, entt::registry& registry, const glm::vec3& cameraPosition) {
-		auto view = registry.view<PSC>();
-		for (auto handle : view) {
-			auto& ps = view.get<PSC>(handle);
+		ForEachEmitter(*scene, [&](entt::entity handle, PSC& ps) {
 			// Prefab particles are visible by themselves; in the editor preview they show as sprites
 			const bool sprites = ps.Mode == PSC::RenderMode::Billboard ||
 				(ps.Mode == PSC::RenderMode::Prefab && !ps.Particles.empty() && ps.Particles.front().Entity == 0);
-			if (!sprites || ps.Particles.empty() || scene->IsHidden(handle)) continue;
+			if (!sprites || ps.Particles.empty() || scene->IsHidden(handle)) return;
 
 			Ref<Texture2D> texture = ps.RuntimeTexture ? ps.RuntimeTexture : DefaultSprite();
 			Renderer2D::SetParticleBlending(ps.AdditiveBlend, false);
 			const glm::mat4 emitter = ps.WorldSpace ? glm::mat4(1.0f) : scene->GetWorldTransform(Entity{ handle, scene });
 			for (const auto& p : ps.Particles) {
 				const float t = std::clamp(p.Age / p.Life, 0.0f, 1.0f);
-				const float size = p.Size * glm::mix(1.0f, ps.EndSizeScale, t);
+				const float size = SizeAt(ps, p, t);
 				const glm::vec3 pos = ps.WorldSpace ? p.Position : glm::vec3(emitter * glm::vec4(p.Position, 1.0f));
 
 				// Camera-facing quad with roll, tinted by the particle color
@@ -372,7 +507,7 @@ namespace Lunex {
 				m[3] = glm::vec4(pos, 1.0f);
 				Renderer2D::DrawQuad(m, texture, 1.0f, p.Color, static_cast<int>(handle));
 			}
-		}
+		});
 		Renderer2D::SetParticleBlending(false, true);
 	}
 

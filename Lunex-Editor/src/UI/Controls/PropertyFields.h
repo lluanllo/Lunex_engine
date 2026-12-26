@@ -13,6 +13,7 @@
 #include <glm/glm.hpp>
 
 #include <cstdint>
+#include <filesystem>
 #include <initializer_list>
 #include <string>
 #include <vector>
@@ -22,6 +23,10 @@ namespace Lunex::UI {
 	// Asset slot: shows the file name, accepts a drop from the Content Browser with one of
 	// `extensions` (".png"...). The path is stored relative to the project assets when it can be
 	bool PropertyAssetPath(const char* label, std::string& path, std::initializer_list<const char*> extensions);
+	// The popup "PickAsset" of a field of one's own (ImGui::OpenPopup opens it): the files of the project with those extensions
+	bool PickAsset(std::initializer_list<const char*> extensions, std::string& path);
+	// As the components keep it: relative to the assets of the project when it is in them
+	std::string StoredAssetPath(const std::filesystem::path& path);
 	// Entity picker: drop from the hierarchy, or choose from the list. `id` is the entity UUID (0 = none)
 	bool PropertyEntity(const char* label, Scene* scene, uint64_t& id, const char* none, bool onlyBodies);
 	// Min / max pair (kept ordered)
@@ -36,9 +41,9 @@ namespace Lunex::UI {
 
 	// Drop-down for an enum whose values are 0..options.size()-1
 	template<typename E>
-	void PropertyEnum(const char* label, E& value, const std::vector<std::string>& options) {
+	void PropertyEnum(const char* label, E& value, const std::vector<std::string>& options, const char* tooltip = nullptr) {
 		int index = static_cast<int>(value);
-		if (PropertyDropdown(label, index, options)) value = static_cast<E>(index);
+		if (PropertyDropdown(label, index, options, tooltip)) value = static_cast<E>(index);
 	}
 
 }

@@ -1,8 +1,10 @@
 #include "stpch.h"
 #include "MaterialAsset.h"
+#include "Renderer/Style/ShaderFiles.h"
 #include "Log/Log.h"
 #include "MaterialGraph.h"
 #include "MaterialGraphCompiler.h"
+#include "Project/Project.h"
 #include "Renderer/Textures/TextureLibrary.h"
 
 #include <yaml-cpp/yaml.h>
@@ -19,6 +21,33 @@ namespace Lunex {
 	MaterialAsset::MaterialAsset(const std::string& name)
 		: Asset(name)
 	{
+	}
+
+	namespace {
+		// Those with shader files of the user, to be made again when one changes. (Materials are also loaded on workers)
+		std::mutex s_WithShadersMutex;
+		std::unordered_set<MaterialAsset*> s_WithShaders;
+	}
+
+	MaterialAsset::~MaterialAsset() {
+		std::scoped_lock lock(s_WithShadersMutex);
+		s_WithShaders.erase(this);
+	}
+
+	void MaterialAsset::UpdateShaderFiles() {
+		std::vector<Ref<MaterialAsset>> stale;   // (held: another thread may let go of one meanwhile)
+		{
+			std::scoped_lock lock(s_WithShadersMutex);
+			if (s_WithShaders.empty()) return;
+			ShaderFiles::Update();
+			for (MaterialAsset* m : s_WithShaders)
+				if (m->m_GraphRuntime && m->m_GraphRuntime->IsStale())
+					if (Ref<MaterialAsset> held = m->weak_from_this().lock()) stale.push_back(std::move(held));
+		}
+		for (const Ref<MaterialAsset>& m : stale) {
+			m->RebuildGraph();
+			m->m_NodeGraph->Touch();
+		}
 	}
 
 	// ========== TEXTURES ==========
@@ -165,6 +194,7 @@ namespace Lunex {
 		out << YAML::Key << "SubsurfaceAmount" << YAML::Value << m_SubsurfaceAmount;
 		out << YAML::Key << "UVTiling" << YAML::Value << YAML::Flow << YAML::BeginSeq << m_UVTiling.x << m_UVTiling.y << YAML::EndSeq;
 		out << YAML::Key << "UVOffset" << YAML::Value << YAML::Flow << YAML::BeginSeq << m_UVOffset.x << m_UVOffset.y << YAML::EndSeq;
+		if (!m_Surface.empty()) out << YAML::Key << "Surface" << YAML::Value << m_Surface;
 out << YAML::EndMap;
 
 		// Textures
@@ -259,7 +289,8 @@ out << YAML::EndMap;
 		return true;
 	}
 
-	Ref<MaterialAsset> MaterialAsset::LoadFromFile(const std::filesystem::path& path) {
+	Ref<MaterialAsset> MaterialAsset::LoadFromFile(const std::filesystem::path& stored) {
+		const std::filesystem::path path = Project::ResolveAssetPath(stored);
 		if (!std::filesystem::exists(path)) {
 			LNX_LOG_ERROR("MaterialAsset::LoadFromFile - File not found: {0}", path.string());
 			return nullptr;
@@ -321,6 +352,7 @@ out << YAML::EndMap;
 				material->m_SubsurfaceColor = glm::vec3(sss[0].as<float>(), sss[1].as<float>(), sss[2].as<float>());
 			}
 			material->m_SubsurfaceAmount = propsNode["SubsurfaceAmount"].as<float>(0.0f);
+			material->m_Surface = propsNode["Surface"].as<std::string>("");
 			if (auto t = propsNode["UVTiling"]; t && t.IsSequence() && t.size() >= 2)
 				material->m_UVTiling = glm::vec2(t[0].as<float>(), t[1].as<float>());
 			if (auto o = propsNode["UVOffset"]; o && o.IsSequence() && o.size() >= 2)
@@ -378,7 +410,7 @@ out << YAML::EndMap;
 				detail.OffsetX = entry["OffsetX"].as<float>(0.0f);
 				detail.OffsetY = entry["OffsetY"].as<float>(0.0f);
 
-				if (!detail.Path.empty() && std::filesystem::exists(detail.Path)) {
+				if (!detail.Path.empty() && std::filesystem::exists(Project::ResolveAssetPath(detail.Path))) {
 					detail.Texture = TextureLibrary::Load(detail.Path);
 				}
 
@@ -398,7 +430,7 @@ out << YAML::EndMap;
 			material->m_LayeredConfig.UseForRoughness = layeredNode["UseForRoughness"].as<bool>(true);
 			material->m_LayeredConfig.UseForAO = layeredNode["UseForAO"].as<bool>(true);
 
-			if (!material->m_LayeredConfig.Path.empty() && std::filesystem::exists(material->m_LayeredConfig.Path)) {
+			if (!material->m_LayeredConfig.Path.empty() && std::filesystem::exists(Project::ResolveAssetPath(material->m_LayeredConfig.Path))) {
 				material->m_LayeredConfig.Texture = TextureLibrary::Load(material->m_LayeredConfig.Path);
 			}
 		}
@@ -421,7 +453,7 @@ out << YAML::EndMap;
 
 		material->ClearDirty();
 		material->SetLoaded(true);
-		LNX_LOG_INFO("Material loaded: {0}", path.string());
+		LNX_LOG_TRACE("Material loaded: {0}", path.string());
 		return material;
 	}
 
@@ -437,6 +469,7 @@ out << YAML::EndMap;
 		clone->m_NormalIntensity = m_NormalIntensity;
 		clone->m_SubsurfaceColor = m_SubsurfaceColor;
 		clone->m_SubsurfaceAmount = m_SubsurfaceAmount;
+		clone->m_Surface = m_Surface;
 		clone->m_UVTiling = m_UVTiling;
 		clone->m_UVOffset = m_UVOffset;
 
@@ -476,6 +509,10 @@ out << YAML::EndMap;
 		if (clone->m_NodeGraph) {
 			clone->m_GraphRuntime = std::make_shared<MaterialGraph::GraphRuntime>();
 			clone->m_GraphRuntime->Update(*clone->m_NodeGraph);
+			if (!clone->m_GraphRuntime->GetCompiled().ShaderFiles.empty()) {
+				std::scoped_lock lock(s_WithShadersMutex);
+				s_WithShaders.insert(clone.get());
+			}
 		}
 
 		clone->MarkDirty();
@@ -534,7 +571,7 @@ out << YAML::EndMap;
 
 	void MaterialAsset::SerializeTexture(YAML::Emitter& out, const std::string& key, const std::string& path) const {
 		if (!path.empty()) {
-			out << YAML::Key << key << YAML::Value << path;
+			out << YAML::Key << key << YAML::Value << Project::StoredAssetPath(path);
 		}
 	}
 
@@ -542,7 +579,7 @@ out << YAML::EndMap;
 										   Ref<Texture2D>& texture, std::string& path, bool color) {
 		if (node[key]) {
 			path = node[key].as<std::string>();
-			if (!path.empty() && std::filesystem::exists(path)) {
+			if (!path.empty() && std::filesystem::exists(Project::ResolveAssetPath(path))) {
 				texture = TextureLibrary::Load(path, color);
 				if (!texture || !texture->IsLoaded()) {
 					LNX_LOG_WARN("Failed to load texture: {0}", path);
@@ -566,11 +603,16 @@ out << YAML::EndMap;
 	std::vector<std::string> MaterialAsset::RebuildGraph() {
 		std::vector<std::string> messages;
 		if (!m_NodeGraph) return messages;
+		m_NodeGraph->SyncSocketsDeep();   // (the inputs of a shader file are those it has now)
 		if (!m_GraphRuntime) m_GraphRuntime = std::make_shared<MaterialGraph::GraphRuntime>();
 		m_GraphRuntime->Update(*m_NodeGraph);
 		messages = m_GraphRuntime->GetCompiled().Errors;
 		// Fallback parameters (thumbnails of other tools, shader compile failure)
 		MaterialGraph::Apply(*m_NodeGraph, *this);
+		// (last: from here on the main thread may rebuild it, and this may be one that loads it)
+		std::scoped_lock lock(s_WithShadersMutex);
+		if (m_GraphRuntime->GetCompiled().ShaderFiles.empty()) s_WithShaders.erase(this);
+		else s_WithShaders.insert(this);
 		return messages;
 	}
 

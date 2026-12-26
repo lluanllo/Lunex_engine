@@ -55,10 +55,11 @@ namespace Lunex::PathTrace {
 		void BeginFrame(uint64_t tick);
 
 		Blas& MeshBlas(uint64_t key) { return m_Meshes[key]; }
+		Blas* FindMeshBlas(uint64_t key) { const auto it = m_Meshes.find(key); return it != m_Meshes.end() ? &it->second : nullptr; }
 		SkinnedMesh& Skin(uint64_t key) { return m_Skins[key]; }
 
 		// Builds (or refits, when `update` and it can) the structure of a triangle mesh
-		void BuildMesh(VkCommandBuffer cmd, Blas& blas, VkBuffer vertices, VkBuffer indices, uint32_t vertexCount, uint32_t indexCount, bool dynamic, bool update);
+		void BuildMesh(VkCommandBuffer cmd, Blas& blas, VkBuffer vertices, VkBuffer indices, uint32_t vertexCount, uint32_t indexCount, bool dynamic, bool update, uint32_t firstIndex = 0);
 		// Frees the structure (its own vertices stay)
 		void DropBlas(Blas& b);
 		// `target` becomes `made` (built elsewhere, e.g. with an opacity micromap)

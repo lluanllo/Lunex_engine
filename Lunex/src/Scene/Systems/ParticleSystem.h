@@ -25,6 +25,7 @@ namespace Lunex {
 	public:
 		void OnAttach(SceneContext& context) override { m_Context = &context; }
 		void OnDetach() override { m_Context = nullptr; }
+		PreloadStep OnPreload() override;
 		void OnRuntimeStart(SceneMode mode) override;
 		void OnRuntimeStop() override;
 		void OnUpdate(Timestep ts, SceneMode mode) override;
@@ -32,6 +33,12 @@ namespace Lunex {
 		bool IsActiveInMode(SceneMode mode) const override { return mode != SceneMode::Paused; }
 		const std::string& GetName() const override { return s_Name; }
 		SceneSystemPriority GetPriority() const override { return SceneSystemPriority::Animation; }
+
+		// Every emitter of the scene: the components, and those that geometry nodes make
+		static void ForEachEmitter(Scene& scene, const std::function<void(entt::entity, struct ParticleSystemComponent&)>& fn);
+
+		// Color at a share of the life, times the intensity (without the tint of its birth)
+		static glm::vec4 ColorAt(const struct ParticleSystemComponent& ps, float t);
 
 		// ---- Rendering helpers (called by SceneRenderSystem) ----
 		// Mesh particles of the Simple simulation, inside the geometry pass
@@ -43,6 +50,7 @@ namespace Lunex {
 		static void DrawBillboards(Scene* scene, entt::registry& registry, const glm::vec3& cameraPosition);
 
 	private:
+		static void Update(Scene* scene, entt::entity handle, struct ParticleSystemComponent& ps, float dt, bool runtime);
 		static inline std::string s_Name = "ParticleSystem";
 	};
 

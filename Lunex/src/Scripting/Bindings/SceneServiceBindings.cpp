@@ -1,8 +1,12 @@
 #include "stpch.h"
 #include "ScriptBindings.h"
+#include "ScriptWarnings.h"
 #include "Physics/PhysicsCore.h"
 #include "Physics/PhysicsWorld.h"
 #include "Physics/BodyOwner.h"
+#include "Asset/Prefab.h"
+#include "Scene/SceneLoader.h"
+#include "Scripting/Blueprint/BlueprintExec.h"
 
 // "Lunex.Scene": names, ids, hierarchy, world positions, raycasts
 
@@ -17,7 +21,7 @@ namespace Lunex::ScriptBindings {
 			return CopyText(ent && ent.HasComponent<TagComponent>() ? ent.GetComponent<TagComponent>().Tag : std::string(), out, size);
 		};
 		t.SetName = [](void* e, const char* name) {
-			Entity ent = EntityOf(e);
+			Entity ent = EntityFor(e, "scene.SetName");
 			if (ent && name && ent.HasComponent<TagComponent>()) ent.GetComponent<TagComponent>().Tag = name;
 		};
 		t.GetID = [](void* e) -> uint64_t { Entity ent = EntityOf(e); return ent ? static_cast<uint64_t>(ent.GetUUID()) : 0; };
@@ -34,10 +38,11 @@ namespace Lunex::ScriptBindings {
 			return parent ? HandleOf(parent) : nullptr;
 		};
 		t.SetParent = [](void* e, void* parent) {
-			Entity ent = EntityOf(e);
+			Entity ent = EntityFor(e, "scene.SetParent");
 			if (!ent) return;
 			Entity p = EntityOf(parent);
-			if (p == ent) return;
+			if (parent && !p) Warn("scene.SetParent", e, "was given a parent that was destroyed and is left without one");
+			if (p == ent) { Warn("scene.SetParent", e, "cannot be its own parent"); return; }
 			if (p) CurrentScene()->SetParent(ent, p);
 			else CurrentScene()->RemoveParent(ent);
 		};
@@ -54,7 +59,7 @@ namespace Lunex::ScriptBindings {
 			return child ? HandleOf(child) : nullptr;
 		};
 		t.Duplicate = [](void* e) -> void* {
-			Entity ent = EntityOf(e);
+			Entity ent = EntityFor(e, "scene.Duplicate");
 			if (!ent) return nullptr;
 			Entity copy = CurrentScene()->DuplicateEntity(ent);
 			return copy ? HandleOf(copy) : nullptr;
@@ -87,12 +92,27 @@ namespace Lunex::ScriptBindings {
 			return true;
 		};
 		t.SetVisible = [](void* e, bool visible) {
-			Entity ent = EntityOf(e);
+			Entity ent = EntityFor(e, "scene.SetVisible");
 			if (!ent) return;
-			if (visible) { if (ent.HasComponent<HiddenComponent>()) ent.RemoveComponent<HiddenComponent>(); }
-			else if (!ent.HasComponent<HiddenComponent>()) ent.AddComponent<HiddenComponent>();
+			ent.GetScene()->SetHidden(ent, !visible);
 		};
 		t.IsVisible = [](void* e) { const Entity ent = EntityOf(e); return ent && !CurrentScene()->IsHidden(ent); };
+		t.Create = [](const char* name, void* parent) -> void* {
+			if (!CurrentScene()) return nullptr;
+			Entity ent = CurrentScene()->CreateEntity(name ? name : "");
+			if (Entity p = EntityOf(parent)) CurrentScene()->SetParent(ent, p);
+			else if (parent) Warn("scene.Create", HandleOf(ent), "was given a parent that was destroyed and has none");
+			return HandleOf(ent);
+		};
+		t.Destroy = [](void* e) { if (Entity ent = EntityOf(e)) Blueprint::Detail::PendingDestroy().push_back(static_cast<uint64_t>(ent.GetUUID())); };
+		t.Instantiate = [](const char* prefab, const float* position, const float* rotation) -> void* {
+			if (!CurrentScene() || !prefab || !position) return nullptr;
+			const glm::vec3 turn = rotation ? glm::vec3(rotation[0], rotation[1], rotation[2]) : glm::vec3(0.0f);
+			Entity ent = Prefab::Spawn(*CurrentScene(), prefab, { position[0], position[1], position[2] }, turn);
+			return ent ? HandleOf(ent) : nullptr;
+		};
+		t.Preload = [](const char* scenePath) { SceneLoader::Get().Request(scenePath ? scenePath : ""); };
+		t.GetPreloadProgress = [] { return SceneLoader::Get().GetProgress(); };
 		RegisterService("Lunex.Scene", &t);
 	}
 

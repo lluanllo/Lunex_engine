@@ -1,7 +1,9 @@
 #include "stpch.h"
 #include "Panels/Properties/Inspectors.h"
+#include "UI/Controls/PickerMenu.h"
 
 #include "UI/LunexUI.h"
+#include "UI/Controls/SurfaceField.h"
 #include "UI/Components/ComponentDrawer.h"
 #include "UI/Controls/PropertyFields.h"
 #include "UI/Graph/MaterialSurfaceUI.h"
@@ -85,16 +87,17 @@ namespace Lunex::Inspectors {
 			const float h = ImGui::GetFrameHeight();
 			if (ImGui::Button("v##browse", ImVec2(h, h))) ImGui::OpenPopup("##materials");
 			if (ImGui::IsItemHovered()) ImGui::SetTooltip("Browse materials");
-			if (ImGui::BeginPopup("##materials")) {
+			if (UI::PickerMenu::Begin("##materials")) {
 				auto all = MaterialRegistry::Get().GetAllMaterials();
 				std::sort(all.begin(), all.end(), [](const auto& a, const auto& b) { return a->GetName() < b->GetName(); });
+				std::vector<UI::PickerItem> items;
 				for (const auto& m : all) {
 					if (!m || m == MaterialRegistry::Get().GetDefaultMaterial() || m->GetPath().empty()) continue;
-					ImGui::PushID(m.get());
-					if (ImGui::MenuItem(m->GetName().c_str(), nullptr, m == current)) component.SetMaterialAsset(m);
-					ImGui::PopID();
+					items.push_back({ "Materials", m->GetName(), m->GetPath().filename().string(), UI::Icon::AssetMaterial, IM_COL32(255, 150, 60, 255),
+						[&component, m] { component.SetMaterialAsset(m); }, m == current ? "Current" : nullptr });
 				}
-				ImGui::EndPopup();
+				UI::PickerMenu::Draw("Material", "Which material?", items);
+				UI::PickerMenu::End();
 			}
 			ImGui::SameLine(0.0f, 2.0f);
 			if (current) {
@@ -135,6 +138,17 @@ namespace Lunex::Inspectors {
 				TextStyled("Values overridden by scripts on this entity", TextVariant::Warning);
 				ImGui::SameLine();
 				if (ImGui::SmallButton("Reset")) component.ResetOverrides();
+			}
+
+			// ---- What it sounds like when stepped on ----
+			if (current && !current->GetPath().empty()) {
+				BeginPropertyRow("Sounds Like", "What it is made of, for the Footsteps of who walks on it. Saved in the material: every object with it sounds the same");
+				std::string surface = current->GetSurface();
+				if (SurfaceField("##surface", surface, "Not set", ImGui::GetContentRegionAvail().x)) {
+					current->SetSurface(surface);
+					current->Save();
+				}
+				EndPropertyRow();
 			}
 
 			// ---- Surface (Principled BSDF and whatever feeds it) ----

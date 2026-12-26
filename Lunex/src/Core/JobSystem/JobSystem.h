@@ -123,6 +123,19 @@ namespace Lunex {
 		);
 
 		/// <summary>
+		/// Run a long job (a file to read) on the IO workers, at any later moment.
+		/// Unlike the jobs of Schedule, a thread that waits for a counter never takes one of these:
+		/// it cannot end up on the main thread and hold a frame.
+		/// </summary>
+		void ScheduleIO(JobFunc func, Ref<JobCounter> counter = nullptr);
+
+		/// <summary>
+		/// Run a long job nobody waits for (something that only gets better once it is done) when
+		/// no IO job is waiting, one at a time. At shutdown the ones that did not start are dropped.
+		/// </summary>
+		void ScheduleIdle(JobFunc func);
+
+		/// <summary>
 		/// Execute function in parallel over range [start, end).
 		/// Automatically splits work into chunks and schedules jobs.
 		/// </summary>
@@ -230,6 +243,7 @@ namespace Lunex {
 		void UpdateMetrics();
 
 	private:
+		void Stop();   // joins the workers, once
 		// ====================================================================
 		// WORKER THREAD
 		// ====================================================================
@@ -295,6 +309,7 @@ namespace Lunex {
 
 		// IO job queue
 		std::queue<Job> m_IOQueue;
+		std::queue<Job> m_IdleQueue;   // same mutex: only the first IO worker takes these, so the others stay free for files
 		std::mutex m_IOQueueMutex;
 		std::condition_variable m_IOQueueCV;
 
@@ -329,5 +344,20 @@ namespace Lunex {
 		// Singleton instance
 		static Scope<JobSystem> s_Instance;
 	};
+
+	/// <summary>
+	/// The same object, let go on the main thread wherever its last user is: for jobs that read something
+	/// that owns GPU resources (a Model).
+	/// </summary>
+	template<typename T>
+	std::shared_ptr<T> ReleasedOnMainThread(std::shared_ptr<T> object) {
+		T* raw = object.get();
+		return std::shared_ptr<T>(raw, [object = std::move(object)](T*) mutable {
+			if (!JobSystem::IsInitialized()) return;
+			Command release;
+			release.Function = [last = std::move(object)](MainThreadContext&) {};
+			JobSystem::Get().PushMainThreadCommand(std::move(release));
+		});
+	}
 
 } // namespace Lunex

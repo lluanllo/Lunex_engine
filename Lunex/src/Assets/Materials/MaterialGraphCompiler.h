@@ -31,6 +31,7 @@ namespace Lunex {
 	class Texture2D;
 	class UniformBuffer;
 
+	class ShaderFile;
 	namespace MaterialGraph {
 
 		inline constexpr int kMaxGraphParams = 512;      // vec4 slots incl. slot 0 (time)
@@ -55,6 +56,7 @@ namespace Lunex {
 			std::vector<std::string> TexturePaths;              // texture i -> sampler slot SlotForTexture(i)
 			std::vector<uint8_t> TextureColors;                 // texture i is an sRGB color image (TextureLibrary color)
 			std::vector<std::string> Errors;
+			std::vector<std::pair<Ref<ShaderFile>, uint32_t>> ShaderFiles;   // of the user, and the version that is in the code
 			bool Forward = false;    // rendered after lighting (transparent pass / Shader to RGB), not in the G-Buffer
 			bool Blended = false;    // sorted, alpha blended, with screen-space refraction
 			// Light that passes through the surface (glass, transmission, transparent BSDF): the object
@@ -90,9 +92,14 @@ namespace Lunex {
 		class GraphRuntime {
 		public:
 			enum class Mode { Deferred = 0, Forward = 1, ForwardHDR = 2 };
+			// OpenGL: compiles the program and loads the textures the deferred renderer will ask for, before the
+			// material is seen for the first time (once; nothing to do afterwards)
+			void Prepare();
 			// Re-generate code; keeps the GL programs when the code did not change
 			void Update(const Graph::NodeGraph& graph);
 			const CompiledGraph& GetCompiled() const { return m_Compiled; }
+			// A shader file it uses has changed: it has to be updated
+			bool IsStale() const;
 
 			// Binds program + params + textures. Returns the program to draw with, or null
 			// (graph invalid / shader failed) so the caller falls back to the classic path.
@@ -105,6 +112,8 @@ namespace Lunex {
 			// Vulkan renderer, which builds its own pipelines from GetCompiled().Code.
 			void GatherData(const Graph::NodeGraph& graph, const std::unordered_map<std::string, glm::vec4>* overrides,
 				std::vector<glm::vec4>& outParams, std::vector<Ref<Texture2D>>& outTextures);
+			// The images of the graph as they were last loaded (null = missing)
+			const std::vector<Ref<Texture2D>>& GetTextures() const { return m_Textures; }
 			bool IsForward() const { return m_Compiled.IsValid() && m_Compiled.Forward; }
 			bool IsBlended() const { return m_Compiled.IsValid() && m_Compiled.Blended; }
 
@@ -118,10 +127,11 @@ namespace Lunex {
 			CompiledGraph m_Compiled;
 			Ref<Shader> m_Shaders[3];
 			bool m_Tried[3] = { false, false, false };
-			bool m_ShaderFailed = false;
+			bool m_ShaderFailed = false, m_Prepared = false;
 			std::vector<Ref<Texture2D>> m_Textures;
 			std::vector<glm::vec4> m_Params;
 			uint64_t m_ParamsVersion = 0;
+			uint64_t m_Style = 0;          // of the light in the ForwardHDR program
 		};
 
 		// Source of the shader templates (relative to the editor working directory)

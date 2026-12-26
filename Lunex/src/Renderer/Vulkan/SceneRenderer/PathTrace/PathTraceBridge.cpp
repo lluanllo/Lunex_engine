@@ -66,6 +66,14 @@ namespace Lunex::VulkanScene {
 		if (glows) if (auto it = data.UniformEmissionOf.find(d.Entity); it != data.UniformEmissionOf.end()) { t.EmissionColor = it->second; t.UniformEmission = true; }
 		if (glows) if (auto it = data.RadianceOf.find(d.Entity); it != data.RadianceOf.end()) t.Radiance = it->second;
 		if (glows && !t.UniformEmission) t.Emission = gb.Emission;
+		// (not what is known by the numbers of its triangles: lights, cut-outs with their opacity in the structure)
+		const bool wholeOnly = glows || (gb.Compiled && gb.Compiled->AlphaByUV);
+		if (!wholeOnly && !t.Dynamic && !t.Skinned && g.Lods.Count > 0 && g.LodIndices.Handle) {
+			t.Lods = g.Lods.Level;
+			t.LodCount = g.Lods.Count;
+			t.LodIndices = g.LodIndices.Handle;
+			t.Lod = d.Lod;
+		}
 		return t;
 	}
 
@@ -135,6 +143,8 @@ namespace Lunex::VulkanScene {
 		stats.Path.MoreSamples = ts.MoreSamples;
 		std::copy(std::begin(ts.Ticks), std::end(ts.Ticks), std::begin(stats.Path.Ticks));
 		stats.Path.PathMB = static_cast<float>(ts.PathBytes) / 1048576.0f;
+		stats.Path.StructureMB = static_cast<float>(ts.BlasBytes) / 1048576.0f;
+		stats.Path.Triangles = ts.Triangles;
 		uint64_t used = 0, budget = 0;
 		VulkanContext::Get().GetVideoMemory(used, budget);
 		stats.Path.VideoMB = static_cast<float>(used) / 1048576.0f;

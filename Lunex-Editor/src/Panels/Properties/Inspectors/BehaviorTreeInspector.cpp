@@ -1,5 +1,6 @@
 #include "stpch.h"
 #include "Panels/Properties/Inspectors.h"
+#include "UI/Controls/ContextMenu.h"
 
 #include "AI/BehaviorRun.h"
 #include "Panels/BehaviorTreePanel.h"
@@ -36,9 +37,9 @@ namespace Lunex::Inspectors {
 			BeginPropertyRow(key.Name, changed ? "Changed on this entity (right-click to reset)" : nullptr);
 			ImGui::SetNextItemWidth(-FLT_MIN);
 			if (VariableField(("##" + key.Name).c_str(), key.Type, text)) values[key.Name] = text;
-			if (changed && ImGui::BeginPopupContextItem(("##reset" + key.Name).c_str())) {
-				if (ImGui::MenuItem("Reset to the value of the tree")) values.erase(key.Name);
-				ImGui::EndPopup();
+			if (changed && UI::ContextMenu::BeginForLastItem(("##reset" + key.Name).c_str())) {
+				if (UI::ContextMenu::Item("Reset to the value of the tree", UI::Icon::Undo)) values.erase(key.Name);
+				UI::ContextMenu::End();
 			}
 			EndPropertyRow();
 		}

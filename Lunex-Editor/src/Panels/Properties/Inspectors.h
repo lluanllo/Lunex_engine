@@ -40,6 +40,12 @@ namespace Lunex {
 		void DrawGeometryNodes(Entity entity, InspectorContext& context);
 		void DrawTerrain(Entity entity, InspectorContext& context);
 		void DrawVolume(Entity entity, InspectorContext& context);
+		void DrawGasDomain(Entity entity, InspectorContext& context);
+		void DrawGasSource(Entity entity, InspectorContext& context);
+		void DrawForceField(Entity entity, InspectorContext& context);
+		void DrawLooseGround(Entity entity, InspectorContext& context);
+		void DrawCurve(Entity entity, InspectorContext& context);
+		void DrawRoute(Entity entity, InspectorContext& context);
 		// Animation
 		void DrawAnimator(Entity entity, InspectorContext& context);
 		void DrawRig(Entity entity, InspectorContext& context);
@@ -67,6 +73,8 @@ namespace Lunex {
 		void DrawAudioSource(Entity entity, InspectorContext& context);
 		void DrawAudioListener(Entity entity, InspectorContext& context);
 		void DrawAudioReverbZone(Entity entity, InspectorContext& context);
+		void DrawAudioParameter(Entity entity, InspectorContext& context);
+		void DrawFootsteps(Entity entity, InspectorContext& context);
 		void DrawMusic(Entity entity, InspectorContext& context);
 		void DrawNetworkObject(Entity entity, InspectorContext& context);
 		// Interface
@@ -82,7 +90,14 @@ namespace Lunex {
 		void DrawMeshCollider3D(Entity entity, InspectorContext& context);
 		void DrawCharacterController3D(Entity entity, InspectorContext& context);
 		void DrawJoint(Entity entity, InspectorContext& context);
+		void DrawBoneAttachment(Entity entity, InspectorContext& context);
 		void DrawCloth(Entity entity, InspectorContext& context);
+		void DrawDestructible(Entity entity, InspectorContext& context);
+		void DrawSoftBody(Entity entity, InspectorContext& context);
+		void DrawWater(Entity entity, InspectorContext& context);
+		void DrawRenderStyle(Entity entity, InspectorContext& context);
+		// The collision layers of the project that have a name
+		void PropertyLayer(int& layer);
 		void DrawRagdoll(Entity entity, InspectorContext& context);
 		void DrawRigidbody2D(Entity entity, InspectorContext& context);
 		void DrawBoxCollider2D(Entity entity, InspectorContext& context);

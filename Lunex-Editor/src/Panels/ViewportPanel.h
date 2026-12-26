@@ -28,11 +28,17 @@
 #include "../Viewport/ViewportContextMenu.h"
 #include "../Viewport/ViewportModeSelector.h"
 #include "../Viewport/PoseTool.h"
+#include "../Viewport/ViewMenu.h"
 #include "../Viewport/PoseTimelineBar.h"
+#include "../Viewport/ScatterTool.h"
 #include "../Viewport/TerrainSculptTool.h"
 #include "../Viewport/WeightPaintTool.h"
 #include "../Viewport/ArmatureEditTool.h"
 #include "../Viewport/SculptTextureBar.h"
+#include "../Viewport/AudioReachTool.h"
+#include "../Viewport/JointTool.h"
+#include "../Viewport/CurveTool.h"
+#include "../Viewport/PhysicsHandTool.h"
 
 #include <glm/glm.hpp>
 #include <functional>
@@ -42,6 +48,7 @@ namespace Lunex {
 
 	class EntitySelection;
 	class EntityOperations;
+	class SceneViews;
 
 	class ViewportPanel {
 	public:
@@ -50,7 +57,7 @@ namespace Lunex {
 		ViewportPanel(EntitySelection& selection, EntityOperations& operations);
 
 		// Scene whose entities and interface are edited here
-		void SetScene(const Ref<Scene>& scene) { m_Scene = scene; }
+		void SetScene(const Ref<Scene>& scene) { m_Hand.Cancel(); m_Scene = scene; }
 
 		void OnImGuiRender(
 			const Ref<Framebuffer>& framebuffer,
@@ -63,8 +70,13 @@ namespace Lunex {
 			const GizmoSettingsPanel& gizmoSettings
 		);
 
+		// The saved views its menu shows
+		void SetViews(SceneViews& views) { m_Views = &views; }
+
 		// ---- State ----
 		bool IsViewportFocused() const { return m_ViewportFocused; }
+		// Not behind another tab: the buttons that float over it are drawn only then
+		bool IsVisible() const { return m_Visible; }
 		bool IsViewportHovered() const { return m_ViewportHovered; }
 		glm::vec2 GetViewportSize() const { return m_ViewportSize; }
 		const glm::vec2* GetViewportBounds() const { return m_ViewportBounds; }
@@ -76,6 +88,10 @@ namespace Lunex {
 		bool IsOverUI() const;
 		// The keyboard belongs to the G / R / S transform
 		bool IsModalTransformActive() const { return m_Modal.IsActive(); }
+		// The selection is being moved, by the gizmo or by G / R / S
+		bool IsMovingSelection() const { return m_Modal.IsActive() || m_Gizmo.IsDragging(); }
+		// The mouse holds something of the physics (Simulate): the wheel is its
+		bool IsHoldingBody() const { return m_Hand.IsHolding(); }
 
 		// ---- Tools ----
 		// Blender G / R / S on the selection
@@ -86,6 +102,8 @@ namespace Lunex {
 		ViewportSettings& GetSettings() { return m_Settings; }
 		const ViewportSettings& GetSettings() const { return m_Settings; }
 		GameUIOverlay& GetGameUI() { return m_GameUI; }
+		CurveTool& GetCurveTool() { return m_CurveTool; }
+		ScatterTool& GetScatter() { return m_Scatter; }
 		// Entity under the mouse (read from the renderer's ID image)
 		void SetHoveredEntity(Entity entity) { m_HoveredEntity = entity; }
 
@@ -107,6 +125,7 @@ namespace Lunex {
 		void HandleDragDrop();
 		void DrawTransformTools(GizmoOperation operation, SceneState state);
 		void HandleContextMenu(bool modalThisFrame);
+		void DragSun(const ViewportRect& rect);
 
 	private:
 		EntitySelection& m_Selection;
@@ -120,6 +139,8 @@ namespace Lunex {
 		ModalTransform m_Modal;
 		BoxSelection m_BoxSelection;
 		NavigationGizmo m_NavigationGizmo;
+		ViewMenu m_ViewMenu;
+		SceneViews* m_Views = nullptr;
 		GameUIOverlay m_GameUI;
 		ViewportOverlayBar m_OverlayBar;
 		ViewportContextMenu m_ContextMenu;
@@ -128,8 +149,14 @@ namespace Lunex {
 		PoseTimelineBar m_PoseBar;             // Pose mode: the timeline at the bottom
 		SculptTextureBar m_SculptTexture;      // Sculpt mode: the brush texture, at the bottom
 		TerrainSculptTool m_Sculpt;
+		ScatterTool m_Scatter;                  // Scatter mode: objects painted on the surfaces
 		WeightPaintTool m_WeightPaint;          // Weight Paint mode: the brush and the bones
 		ArmatureEditTool m_ArmatureEdit;        // Edit Armature mode: joints dragged
+		AudioReachTool m_AudioReach;            // Object mode: how far the selected sound is heard
+		JointTool m_JointTool;                  // Object mode: anchor, axis and limits of the selected joint
+		CurveTool m_CurveTool;                  // Object mode: the curve or the route of the selected entity
+		PhysicsHandTool m_Hand;                 // Simulate: grab, push and blow up what the physics moves
+		GizmoOperation m_LastGizmo = GizmoOperation::None;
 
 		// This frame
 		ViewportProjection m_Projection;
@@ -139,6 +166,7 @@ namespace Lunex {
 		bool m_RightPressHere = false;     // the right button went down over the image
 
 		bool m_ViewportFocused = false;
+		bool m_Visible = false;
 		bool m_ViewportHovered = false;
 		glm::vec2 m_ViewportSize = { 0.0f, 0.0f };
 		glm::vec2 m_ViewportBounds[2] = { glm::vec2(0.0f), glm::vec2(0.0f) };

@@ -1,0 +1,208 @@
+Scene: SampleScene
+Version: 3
+World:
+  Enabled: true
+  Graph:
+    NextID: 232
+    Nodes:
+      - ID: 1
+        Type: World.Output
+        Position: [300, 0]
+        Value: [0, 0, 0, 0]
+        Pins:
+          - {Name: Surface, Kind: In, ID: 2, Default: [0, 0, 0, 0]}
+          - {Name: Volume, Kind: In, ID: 3, Default: [0, 0, 0, 0]}
+          - {Name: Clouds, Kind: In, ID: 4, Default: [0, 0, 0, 0]}
+      - ID: 5
+        Type: World.Background
+        Position: [0, 0]
+        Value: [0, 0, 0, 0]
+        Pins:
+          - {Name: Color, Kind: In, ID: 6, Default: [0.05, 0.05, 0.05, 1]}
+          - {Name: Strength, Kind: In, ID: 7, Default: [1, 1, 1, 1]}
+          - {Name: Background, Kind: Out, ID: 8}
+      - ID: 10
+        Type: World.DaySky
+        Position: [-300, 0]
+        Value: [0, 0, 0, 0]
+        Properties:
+          Light the Scene: 1
+          Sun From: Time of Day
+        Pins:
+          - {Name: Time, Kind: In, ID: 21, Default: [9.5, 9.5, 9.5, 9.5]}
+          - {Name: Day Length, Kind: In, ID: 22, Default: [10, 10, 10, 10]}
+          - {Name: Day of Year, Kind: In, ID: 200, Default: [172, 172, 172, 172]}
+          - {Name: Latitude, Kind: In, ID: 201, Default: [40, 40, 40, 40]}
+          - {Name: North, Kind: In, ID: 202, Default: [0, 0, 0, 0]}
+          - {Name: Sun Intensity, Kind: In, ID: 203, Default: [4, 4, 4, 4]}
+          - {Name: Sun Size, Kind: In, ID: 204, Default: [0.545, 0.545, 0.545, 0.545]}
+          - {Name: Air, Kind: In, ID: 205, Default: [1, 1, 1, 1]}
+          - {Name: Dust, Kind: In, ID: 206, Default: [1, 1, 1, 1]}
+          - {Name: Ozone, Kind: In, ID: 207, Default: [1, 1, 1, 1]}
+          - {Name: Ground, Kind: In, ID: 208, Default: [0.3, 0.3, 0.3, 1]}
+          - {Name: Moon Phase, Kind: In, ID: 23, Default: [0.4, 0.4, 0.4, 0.4]}
+          - {Name: Moon Light, Kind: In, ID: 209, Default: [0.15, 0.15, 0.15, 0.15]}
+          - {Name: Moon Size, Kind: In, ID: 210, Default: [1, 1, 1, 1]}
+          - {Name: Stars, Kind: In, ID: 211, Default: [1, 1, 1, 1]}
+          - {Name: Star Amount, Kind: In, ID: 212, Default: [0.5, 0.5, 0.5, 0.5]}
+          - {Name: Milky Way, Kind: In, ID: 213, Default: [1, 1, 1, 1]}
+          - {Name: Night Light, Kind: In, ID: 214, Default: [1, 1, 1, 1]}
+          - {Name: Sun, Kind: In, ID: 215, Default: [0.4, 0.7, 0.6, 5]}
+          - {Name: Moon, Kind: In, ID: 216, Default: [-0.4, -0.7, -0.6, 0]}
+          - {Name: Color, Kind: Out, ID: 20}
+      - ID: 60
+        Type: World.Clouds
+        Position: [0, 480]
+        Value: [0, 0, 0, 0]
+        Pins:
+          - {Name: Coverage, Kind: In, ID: 62, Default: [0.45, 0.45, 0.45, 0.45]}
+          - {Name: Cloud Type, Kind: In, ID: 217, Default: [0.6, 0.6, 0.6, 0.6]}
+          - {Name: Density, Kind: In, ID: 218, Default: [1, 1, 1, 1]}
+          - {Name: Cirrus, Kind: In, ID: 219, Default: [0.3, 0.3, 0.3, 0.3]}
+          - {Name: Altitude, Kind: In, ID: 220, Default: [1500, 1500, 1500, 1500]}
+          - {Name: Thickness, Kind: In, ID: 221, Default: [2500, 2500, 2500, 2500]}
+          - {Name: Shape Scale, Kind: In, ID: 222, Default: [6, 6, 6, 6]}
+          - {Name: Weather Scale, Kind: In, ID: 223, Default: [40, 40, 40, 40]}
+          - {Name: Detail, Kind: In, ID: 224, Default: [0.35, 0.35, 0.35, 0.35]}
+          - {Name: Wind X, Kind: In, ID: 225, Default: [12, 12, 12, 12]}
+          - {Name: Wind Z, Kind: In, ID: 226, Default: [4, 4, 4, 4]}
+          - {Name: Color, Kind: In, ID: 227, Default: [1, 1, 1, 1]}
+          - {Name: Shadow, Kind: In, ID: 228, Default: [0.8, 0.8, 0.8, 0.8]}
+          - {Name: Haze, Kind: In, ID: 229, Default: [60, 60, 60, 60]}
+          - {Name: Ground Height, Kind: In, ID: 230, Default: [0, 0, 0, 0]}
+          - {Name: Seed, Kind: In, ID: 231, Default: [0, 0, 0, 0]}
+          - {Name: Clouds, Kind: Out, ID: 61}
+    Links:
+      - [100, 8, 2]
+      - [101, 20, 6]
+      - [102, 61, 4]
+GlobalShadows:
+  Version: 2
+  Enabled: true
+  DirectionalResolution: 2048
+  CSMCascadeCount: 4
+  CSMSplitLambda: 0.75
+  MaxShadowDistance: 100
+  DirectionalBias: 0.002
+  SpotResolution: 2048
+  PointResolution: 512
+  SpotBias: 0.005
+  PointBias: 0.05
+  EnablePCF: true
+  PCFRadius: 8
+  FilterMode: 1
+  Softness: 0.05
+  FarCascadeUpdateInterval: 2
+  DistanceSofteningStart: 206
+  DistanceSofteningMax: 10
+  EnableSkyColorTint: true
+  SkyTintStrength: 0.15
+Entities:
+  - Entity: 5100000000000006
+    TagComponent:
+      Tag: Sun
+    TransformComponent:
+      Translation: [0, 5, 0]
+      Rotation: [-0.9, 0.7, 0]
+      Scale: [1, 1, 1]
+    LightComponent:
+      Type: 0
+      Color: [1, 1, 1]
+      Intensity: 4
+      CastShadows: true
+      IsSunLight: true
+      LinkToSkyboxRotation: false
+  - Entity: 5100000000000001
+    TagComponent:
+      Tag: Main Camera
+    TransformComponent:
+      Translation: [7, 3.2, 9]
+      Rotation: [-0.17, 0.66, 0]
+      Scale: [1, 1, 1]
+    CameraComponent:
+      Camera:
+        ProjectionType: 0
+        PerspectiveFOV: 0.7853982
+        PerspectiveNear: 0.05
+        PerspectiveFar: 2000
+        OrthographicSize: 10
+        OrthographicNear: -1
+        OrthographicFar: 1
+      Primary: true
+      FixedAspectRatio: false
+  - Entity: 5100000000000002
+    TagComponent:
+      Tag: Ground
+    TransformComponent:
+      Translation: [0, -0.5, 0]
+      Rotation: [0, 0, 0]
+      Scale: [60, 1, 60]
+    MeshComponent:
+      Type: 0
+      Color: [1, 1, 1, 1]
+      FilePath: ""
+    MaterialComponent:
+      HasLocalOverrides: true
+      Color: [0.36, 0.38, 0.33, 1]
+      Metallic: 0
+      Roughness: 0.95
+      Specular: 0.5
+      EmissionColor: [1, 1, 1]
+      EmissionIntensity: 0
+  - Entity: 5100000000000003
+    TagComponent:
+      Tag: Block
+    TransformComponent:
+      Translation: [-1.6, 1, 0]
+      Rotation: [0, 0.4, 0]
+      Scale: [2, 2, 2]
+    MeshComponent:
+      Type: 0
+      Color: [1, 1, 1, 1]
+      FilePath: ""
+    MaterialComponent:
+      HasLocalOverrides: true
+      Color: [0.72, 0.68, 0.62, 1]
+      Metallic: 0
+      Roughness: 0.7
+      Specular: 0.5
+      EmissionColor: [1, 1, 1]
+      EmissionIntensity: 0
+  - Entity: 5100000000000004
+    TagComponent:
+      Tag: Column
+    TransformComponent:
+      Translation: [1.8, 1.5, -1.5]
+      Rotation: [0, 0, 0]
+      Scale: [1, 3, 1]
+    MeshComponent:
+      Type: 3
+      Color: [1, 1, 1, 1]
+      FilePath: ""
+    MaterialComponent:
+      HasLocalOverrides: true
+      Color: [0.75, 0.36, 0.2, 1]
+      Metallic: 0
+      Roughness: 0.6
+      Specular: 0.5
+      EmissionColor: [1, 1, 1]
+      EmissionIntensity: 0
+  - Entity: 5100000000000005
+    TagComponent:
+      Tag: Metal Sphere
+    TransformComponent:
+      Translation: [1.3, 0.6, 1.8]
+      Rotation: [0, 0, 0]
+      Scale: [1.2, 1.2, 1.2]
+    MeshComponent:
+      Type: 1
+      Color: [1, 1, 1, 1]
+      FilePath: ""
+    MaterialComponent:
+      HasLocalOverrides: true
+      Color: [0.9, 0.9, 0.92, 1]
+      Metallic: 1
+      Roughness: 0.15
+      Specular: 0.5
+      EmissionColor: [1, 1, 1]
+      EmissionIntensity: 0

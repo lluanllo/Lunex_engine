@@ -1,0 +1,17 @@
+shader post;
+// Pixel Art: big pixels and few colours, mixed with a pattern of dots
+
+uniform float Size : range(1, 16) = 4;     // pixels of the screen in each one
+uniform float Colors : range(2, 32) = 8;   // tones of red, green and blue
+uniform float Dither : range(0, 1) = 0.6;  // how much the tones mix
+
+float Bayer(ivec2 p) {
+	const int m[16] = int[16](0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5);
+	return (float(m[(p.y & 3) * 4 + (p.x & 3)]) + 0.5) / 16.0 - 0.5;
+}
+
+vec3 post(vec2 uv) {
+	vec2 cell = floor(uv * Resolution / Size);
+	vec3 color = SceneColor((cell + 0.5) * Size * PixelSize);
+	return floor(color * (Colors - 1.0) + 0.5 + Bayer(ivec2(cell)) * Dither) / (Colors - 1.0);
+}

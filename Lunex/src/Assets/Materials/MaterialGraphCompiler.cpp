@@ -1,5 +1,9 @@
 #include "stpch.h"
 #include "MaterialGraphCompiler.h"
+#include "Renderer/Style/ShaderFiles.h"
+#include "Renderer/PostProcess/StylePass.h"
+#include "Renderer/Style/StyleSource.h"
+#include "Renderer/Sky/DaySky.h"
 #include "Renderer/Shaders/ShaderSource.h"
 #include "Renderer/Textures/TextureLibrary.h"
 
@@ -19,6 +23,7 @@
 #include <filesystem>
 #include <fstream>
 #include <sstream>
+#include <unordered_map>
 #include <unordered_set>
 
 namespace Lunex::MaterialGraph {
@@ -153,6 +158,16 @@ namespace Lunex::MaterialGraph {
 				const Pin* tint = n->FindInput("Tint");
 				const glm::vec4 tintValue = tint ? ConstantOf(graph, *tint, overrides, glm::vec4(1.0f), depth + 1) : glm::vec4(1.0f);
 				return glm::vec4(AverageImageColor(path->second, !stbi_is_hdr(path->second.c_str())) * glm::vec3(tintValue), 1.0f);
+			}
+			if (t == WorldNodes::DaySky) {
+				t_Varies = true;
+				const Pin* sun = n->FindInput(WorldNodes::SunInput);
+				const Pin* night = n->FindInput("Night Light");
+				DaySkySettings sky;
+				DaySkyState state;
+				if (sun) { state.Sun = glm::normalize(glm::vec3(sun->DefaultValue) + glm::vec3(0.0f, 1e-6f, 0.0f)); sky.SunIntensity = sun->DefaultValue.w; }
+				if (night) sky.NightLight = night->DefaultValue.x;
+				return glm::vec4(DaySky::Average(sky, state), 1.0f);
 			}
 			if (t == ImageTexture || t == TextureNode) {
 				auto path = n->Properties.find("Path");
@@ -327,8 +342,8 @@ namespace Lunex::MaterialGraph {
 		}
 
 		// Any emission closure in the graph (its strength may be changed per instance)
-		out.Emissive = HasEmission(graph);
-		out.UsesAlpha = gen.PartialAlpha;
+		out.Emissive |= HasEmission(graph);   // (a shader file says it while it is generated)
+		out.UsesAlpha = gen.PartialAlpha || gen.CutAlpha;
 		out.Transmissive = gen.Transmission;
 		out.Straight = gen.Body().find(".Refract = 0.0") != std::string::npos || !out.Functions.empty();
 		out.UsesTime = gen.Body().find("u_GraphParams[0]") != std::string::npos;
@@ -439,6 +454,10 @@ namespace Lunex::MaterialGraph {
 	// RUNTIME
 	// ============================================================================
 
+	bool GraphRuntime::IsStale() const {
+		return std::any_of(m_Compiled.ShaderFiles.begin(), m_Compiled.ShaderFiles.end(), [](const auto& f) { return f.first->Version() != f.second; });
+	}
+
 	void GraphRuntime::Update(const NodeGraph& graph) {
 		CompiledGraph compiled = Compile(graph);
 		if (!compiled.Errors.empty()) {
@@ -452,11 +471,19 @@ namespace Lunex::MaterialGraph {
 			m_ShaderFailed = false;
 		}
 		if (texturesChanged) m_Textures.clear();
+		if (codeChanged || texturesChanged) m_Prepared = false;
 		m_ParamsVersion = 0;   // force a params refresh
 	}
 
 	Ref<Shader> GraphRuntime::GetOrCreateShader(Mode mode) {
 		const int m = static_cast<int>(mode);
+		// What lights itself has the light of the user in it (Renderer/Style)
+		const ShaderCode* style = mode == Mode::ForwardHDR ? StylePass::Lighting() : nullptr;
+		if (mode == Mode::ForwardHDR && m_Style != (style ? style->Hash : 0)) {
+			m_Style = style ? style->Hash : 0;
+			m_Shaders[m].reset();
+			m_Tried[m] = false;
+		}
 		Ref<Shader>& shader = m_Shaders[m];
 		if (shader || m_Tried[m]) return shader;
 		m_Tried[m] = true;
@@ -464,8 +491,15 @@ namespace Lunex::MaterialGraph {
 		const char* tmpl = mode == Mode::Deferred ? "assets/shaders/opengl/deferred/geometry.glsl" : "assets/shaders/opengl/forward/mesh.glsl";
 		const char* extra = mode == Mode::ForwardHDR ? "LNX_FORWARD_HDR" : nullptr;
 		const std::string vs = BuildShaderSource(tmpl, m_Compiled.Code, "VERTEX", extra);
-		const std::string fs = BuildShaderSource(tmpl, m_Compiled.Code, "FRAGMENT", extra);
+		std::string fs = BuildShaderSource(tmpl, m_Compiled.Code, "FRAGMENT", extra);
+		if (style && !fs.empty()) StyleSource::Insert(fs, *style, StyleSource::Api::OpenGL);
 		if (vs.empty() || fs.empty()) { m_ShaderFailed = true; return nullptr; }
+
+		// Materials whose graphs give the same code share the program: only their parameters and textures differ.
+		// The materials hold it; leaked, like every static that knows of GL objects
+		static auto& s_Programs = *new std::unordered_map<std::string, std::weak_ptr<Shader>>();
+		const std::string key = std::to_string(m) + vs + fs;
+		if (auto it = s_Programs.find(key); it != s_Programs.end() && (shader = it->second.lock())) return shader;
 
 		static const char* suffix[] = { "D", "F", "H" };
 		char name[64];
@@ -479,6 +513,7 @@ namespace Lunex::MaterialGraph {
 			shader.reset();
 			m_ShaderFailed = true;
 		}
+		else s_Programs[key] = shader;
 		return shader;
 	}
 
@@ -506,6 +541,13 @@ namespace Lunex::MaterialGraph {
 		m_Textures = TextureLibrary::Load(m_Compiled.TexturePaths, m_Compiled.TextureColors);
 		for (auto& texture : m_Textures)
 			if (!texture->IsLoaded()) texture = nullptr;
+	}
+
+	void GraphRuntime::Prepare() {
+		if (m_Prepared || !m_Compiled.IsValid()) return;
+		m_Prepared = true;
+		GetOrCreateShader(IsForward() ? Mode::ForwardHDR : Mode::Deferred);
+		RefreshTextures();
 	}
 
 	void GraphRuntime::GatherData(const NodeGraph& graph, const std::unordered_map<std::string, glm::vec4>* overrides,

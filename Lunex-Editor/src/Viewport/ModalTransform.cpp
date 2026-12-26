@@ -255,7 +255,7 @@ namespace Lunex {
 		const ViewportRect& rect = projection.GetRect();
 		const std::string hint = "   X Y Z: axis (Shift: plane)   Ctrl: snap   Enter / click: confirm   Esc / right click: cancel";
 		const ImVec2 size = ImGui::CalcTextSize((m_Header + hint).c_str());
-		const ImVec2 p(rect.Min.x + 56.0f, rect.Min.y + 32.0f);
+		const ImVec2 p(rect.Min.x + 70.0f, rect.Min.y + 58.0f);
 		dl->AddRectFilled(ImVec2(p.x - 8.0f, p.y - 4.0f), ImVec2(p.x + size.x + 8.0f, p.y + size.y + 4.0f), IM_COL32(20, 20, 20, 200), 4.0f);
 		dl->AddText(p, IM_COL32(255, 255, 255, 255), m_Header.c_str());
 		dl->AddText(ImVec2(p.x + ImGui::CalcTextSize(m_Header.c_str()).x, p.y), IM_COL32(160, 160, 160, 255), hint.c_str());

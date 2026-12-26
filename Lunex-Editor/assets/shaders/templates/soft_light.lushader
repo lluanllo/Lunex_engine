@@ -1,0 +1,19 @@
+shader lighting;
+// Soft Light: it goes round things, as through skin, clay or felt, and their shadows have a colour
+
+uniform float Wrap : range(0, 1) = 0.5;              // how far round it goes
+uniform vec3 Warmth : color = vec3(1.0, 0.45, 0.3);  // of the line where the light ends
+uniform float Shine : range(0, 1) = 0.6;             // of the highlights of the engine
+
+vec3 light(Surface s, LightRay l) {
+	float facing = dot(s.Normal, l.Direction);
+	// A thing is always in its own shadow on the far side: there the angle is enough
+	float shadow = mix(l.Shadow, 1.0, smoothstep(0.15, -0.05, facing));
+	float full = max(facing, 0.0), round = max((facing + Wrap) / (1.0 + Wrap), 0.0);
+	vec3 soft = mix(vec3(round), vec3(full), 0.35) + Warmth * (round - full) * 0.6;
+	vec3 matte = s.Color * (1.0 - s.Metallic) * l.Color * soft * shadow;
+
+	Surface black = s;
+	black.Color = vec3(0.0);
+	return matte + StandardLight(black, l) * Shine;
+}

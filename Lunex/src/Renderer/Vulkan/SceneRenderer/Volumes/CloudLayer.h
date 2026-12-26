@@ -1,0 +1,82 @@
+#pragma once
+
+/**
+ * @file CloudLayer.h
+ * @brief The volumetric clouds of the sky (the World's Volumetric Clouds, WorldClouds): a layer of the atmosphere that curves with
+ * the planet, made of tiling 3D noise and lit by the sun and the environment.
+ *
+ * Each frame traces one ray of every 4 x 4 pixels (raster/volume/cloud_march.comp); cloud_resolve.comp puts four
+ * frames together at half resolution, moved with the camera and the wind, and the volume pass lays the result over
+ * the sky. Their shadow on the scene is a map of the plane of their base around the camera (cloud_shadow.comp), in
+ * set 0 of the frame.
+ */
+
+#include "Renderer/Vulkan/SceneRenderer/Resources/Image3D.h"
+#include "RHI/Vulkan/VulkanTexture.h"
+
+namespace Lunex::VulkanScene {
+
+	struct FrameUBO;
+
+	// What the scene asks for (Gather/VolumeGatherer), meters
+	struct CloudSettings {
+		bool Enabled = false;
+		float Base = 1500.0f, Thickness = 2500.0f, Ground = 0.0f;   // world heights of the base and the ground
+		float Coverage = 0.5f, Type = 0.6f, Density = 1.0f, Detail = 0.35f, Cirrus = 0.3f;
+		float ShapeSize = 6000.0f, WeatherSize = 40000.0f, Haze = 60000.0f;
+		float Shadow = 0.8f;
+		glm::vec3 Color{ 1.0f };
+		glm::vec2 Wind{ 0.0f };          // how far it took them
+		int Seed = 0;
+		int SunLight = -1;               // index in the frame's lights (-1 = no sun)
+		glm::vec3 ToSun{ 0.0f, 1.0f, 0.0f }, SunColor{ 0.0f };
+	};
+
+	// The clouds of one view (images of two slices: light + transmittance, distance in km)
+	struct CloudView {
+		std::unique_ptr<Image3D> Traced;       // this frame's rays: a quarter of the view's size
+		std::unique_ptr<Image3D> History[2];   // half its size, [0] = newest
+		bool Valid = false;                    // History[0] is last frame's
+		glm::vec2 Wind{ 0.0f };
+		uint32_t Frame = 0;
+	};
+
+	struct CloudInput {
+		VkDescriptorPool Pool = VK_NULL_HANDLE;
+		VkDescriptorSet FrameSet = VK_NULL_HANDLE;
+		VulkanTexture2D* Depth = nullptr;      // in its read-only layout
+		bool KeepHistory = false;              // the view is the same one every frame
+	};
+
+	class CloudLayer {
+	public:
+		// The shadow map exists from the start (set 0 of every frame has it)
+		bool EnsureResources();
+		VkImageView GetShadowView() const { return m_Shadow ? m_Shadow->GetView() : VK_NULL_HANDLE; }
+		// The constants of the shadow in the frame (none without clouds)
+		void Place(const CloudSettings& clouds, const glm::vec3& camera, FrameUBO& frame) const;
+		// Fills the shadow map, before the passes that light the scene. `depth`: any depth image in its read-only layout
+		void UpdateShadow(VkCommandBuffer cmd, VkDescriptorSetLayout frameLayout, const CloudSettings& clouds, const glm::vec3& camera, const CloudInput& in);
+		// Leaves view.History[0] readable by the fragment shaders; false when there is nothing to draw
+		bool Update(VkCommandBuffer cmd, VkDescriptorSetLayout frameLayout, CloudView& view, const CloudSettings& clouds, uint32_t width, uint32_t height, const CloudInput& in);
+
+	private:
+		enum Step { March, Resolve, Shadow, kSteps };
+		struct Push;
+
+		bool EnsurePipelines(VkDescriptorSetLayout frameLayout);
+		bool EnsureNoise(VkCommandBuffer cmd, VkDescriptorPool pool, int seed);
+		void Noise(VkCommandBuffer cmd, VkDescriptorPool pool, Image3D& image, int kind, int seed);
+		static Push MakePush(const CloudSettings& clouds, const glm::vec3& camera);
+		VkDescriptorSet MakeSet(const CloudInput& in, const Image3D* traced, const Image3D* history, const Image3D& out) const;
+		void Run(VkCommandBuffer cmd, Step step, const CloudInput& in, VkDescriptorSet set, const Push& push, const Image3D& out) const;
+
+		std::unique_ptr<Image3D> m_Shape, m_Detail, m_Weather, m_Shadow;
+		int m_Seed = 0;
+		VkDescriptorSetLayout m_SetLayout = VK_NULL_HANDLE, m_NoiseSetLayout = VK_NULL_HANDLE;
+		VkPipelineLayout m_Layout = VK_NULL_HANDLE, m_NoiseLayout = VK_NULL_HANDLE;
+		VkPipeline m_Pipelines[kSteps] = {}, m_NoisePipeline = VK_NULL_HANDLE;
+		bool m_Failed = false;
+	};
+
+}

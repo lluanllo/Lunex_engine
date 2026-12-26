@@ -31,20 +31,17 @@
 
 namespace Lunex::Inspectors {
 
-	namespace {
-		// The collision layers of the project
-		void PropertyLayer(int& layer) {
-			std::vector<std::string> names;
-			std::vector<int> layers;
-			int index = 0;
-			for (int i = 0; i < PhysicsLayers::kCount; i++) {
-				if (PhysicsLayers::Get().Names[i].empty() && i != layer) continue;
-				if (i == layer) index = static_cast<int>(layers.size());
-				names.push_back(PhysicsLayers::Name(i));
-				layers.push_back(i);
-			}
-			if (UI::PropertyDropdown("Layer", index, names, "Collision layer: which ones it collides with is in Project Settings > Physics")) layer = layers[static_cast<size_t>(index)];
+	void PropertyLayer(int& layer) {
+		std::vector<std::string> names;
+		std::vector<int> layers;
+		int index = 0;
+		for (int i = 0; i < PhysicsLayers::kCount; i++) {
+			if (PhysicsLayers::Get().Names[i].empty() && i != layer) continue;
+			if (i == layer) index = static_cast<int>(layers.size());
+			names.push_back(PhysicsLayers::Name(i));
+			layers.push_back(i);
 		}
+		if (UI::PropertyDropdown("Layer", index, names, "Collision layer: which ones it collides with is in Project Settings > Physics")) layer = layers[static_cast<size_t>(index)];
 	}
 
 	void DrawRigidbody3D(Entity entity, InspectorContext&) {
@@ -88,6 +85,14 @@ namespace Lunex::Inspectors {
 			PropertyVec3("Angular Factor", component.AngularFactor, 0.1f, "Lock rotation on axes (0 = locked, 1 = free)");
 
 			ComponentDrawer::EndIndent();
+
+			if (component.Type == Rigidbody3DComponent::BodyType::Dynamic) {
+				ComponentDrawer::DrawSectionHeader("", "At The Start");
+				ComponentDrawer::BeginIndent();
+				PropertyVec3("Velocity", component.StartVelocity, 0.1f, "Meters per second it is thrown with");
+				PropertyVec3("Spin", component.StartSpin, 0.1f, "Radians per second around each axis");
+				ComponentDrawer::EndIndent();
+			}
 
 			ComponentDrawer::DrawSectionHeader("", "Advanced");
 			ComponentDrawer::BeginIndent();
@@ -229,6 +234,14 @@ namespace Lunex::Inspectors {
 			PropertyFloat("Air Acceleration", component.AirAcceleration, 0.1f, 0.0f, 100.0f, "The same in the air");
 			PropertyFloat("Push Mass", component.PushMass, 1.0f, 0.0f, 1000.0f, "Weight with which it pushes bodies and stands on them (kg)");
 			PropertyFloat("Coyote Time", component.CoyoteTime, 0.01f, 0.0f, 1.0f, "Seconds after leaving the ground when it may still jump");
+
+			ComponentDrawer::EndIndent();
+
+			ComponentDrawer::DrawSectionHeader("", "In Water");
+			ComponentDrawer::BeginIndent();
+
+			PropertyCheckbox("Floats", component.Floats, "Water holds it up with its head out. Off: it walks on the bottom");
+			if (component.Floats) PropertyFloat("Swim Speed", component.SwimSpeed, 0.01f, 0.0f, 3.0f, "Times the speed it is asked for, when it swims");
 
 			ComponentDrawer::EndIndent();
 

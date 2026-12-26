@@ -22,6 +22,7 @@
  * collaborator per concern; Stages/TraceStages.h lists the stages of a frame in order).
  */
 
+#include "Renderer/Lod/MeshLods.h"
 #include "Core/Core.h"
 #include "RHI/Vulkan/VulkanTexture.h"
 #include "Renderer/Pipeline/PathTracerConfig.h"
@@ -39,14 +40,23 @@ namespace Lunex {
 
 	class Mesh;
 	namespace MaterialGraph { struct CompiledGraph; }
+	namespace PathTrace { struct EnvironmentTables; }
 
 	// One mesh of the scene
+	// SubKey of mesh particles: from here on. Their entity repeats, unlike the submeshes of a mesh
+	constexpr uint32_t kParticleSubKey = 0x10000u;
+
 	struct PathTraceItem {
 		const Mesh* Source = nullptr;
 		uint64_t MeshKey = 0;                 // unique per GPU mesh
 		VkBuffer Vertices = VK_NULL_HANDLE, Indices = VK_NULL_HANDLE, Bones = VK_NULL_HANDLE;
 		VkBuffer PrevVertices = VK_NULL_HANDLE;   // meshes rewritten on the CPU: last frame
 		uint32_t VertexCount = 0, IndexCount = 0;
+		// Levels of detail of the mesh over the same vertices (LodIndices), and the one this view may trace (-1: whole).
+		// They are of the GPU mesh, that lives for the whole frame
+		const MeshLods::Level* Lods = nullptr;
+		int LodCount = 0, Lod = -1;
+		VkBuffer LodIndices = VK_NULL_HANDLE;
 		bool Dynamic = false;
 		uint64_t Version = 0;                 // of the vertices (dynamic meshes)
 		glm::mat4 Model{ 1.0f };
@@ -135,18 +145,30 @@ namespace Lunex {
 		// Vulkan backend running on a GPU with hardware ray tracing
 		static bool IsSupported();
 
-		// Starts compiling on first use. False until the pipeline can draw
+		// Starts compiling on first use. False until the pipeline can draw and has the materials of the scene
 		bool Prepare();
-		// Started and still compiling its first pipeline (Prepare will succeed later)
+		// Started and still compiling (Prepare will succeed later)
 		bool IsStarting() const;
+		// It could draw, but not this scene yet: whoever draws meanwhile gives it the scene (RequestMaterials)
+		bool WantsMaterials() const;
+		void RequestMaterials(const std::vector<PathTraceItem>& items);
+		uint32_t GetCompiling() const;   // materials
+		// What the rays need of a mesh of a scene that is not shown yet (what does not move; nothing until it can trace)
+		void PrepareMesh(VkCommandBuffer cmd, const PathTraceItem& item);
+		// A mesh that waits to be shown is not forgotten
+		void KeepMesh(uint64_t meshKey);
 		// Luminance of the environment (w x h, equirectangular) for importance sampling
-		void SetEnvironment(uint32_t w, uint32_t h, const std::vector<float>& luminance);
+		void SetEnvironment(PathTrace::EnvironmentTables&& tables);
 
 		// Traces the view. Afterwards: GetColor (HDR, alpha = emitted fraction) and GetAux (depth, entity bits)
 		bool Render(VkCommandBuffer cmd, const PathTraceInput& input);
 		// The light of a raster view with the scene of `input`: probes (rays ready for compute shaders after
 		// it) and caustics (photon map ready for fragment shaders); false while it cannot (materials compiling)
 		bool TraceRasterLight(VkCommandBuffer cmd, const PathTraceInput& input, const RasterLightRequest& request);
+		// The scene as the rays of this frame found it (after Render or TraceRasterLight), for other compute shaders:
+		// shared/traced_scene.glsl. Null handles: nothing was traced
+		struct TracedScene { VkAccelerationStructureKHR Top = VK_NULL_HANDLE; VkBuffer Instances = VK_NULL_HANDLE; };
+		TracedScene GetTracedScene() const;
 		// Where the next TraceRasterLight leaves its photons (descriptor sets are written before it; the
 		// buffers stay until the photon count changes). Invalid until the tracer started
 		CausticMap ReserveRasterCaustics();
@@ -191,10 +213,13 @@ namespace Lunex {
 
 	private:
 		VulkanPathTracer() = default;
+		void KeepScene(const TracedScene& scene);
 		struct Impl;
 		Impl* m = nullptr;
 		Statistics m_Stats;
 		std::string m_Capture;
+		TracedScene m_Scene;
+		uint64_t m_SceneFrame = ~0ull;
 	};
 
 }

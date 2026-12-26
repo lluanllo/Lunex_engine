@@ -26,8 +26,20 @@ namespace Lunex::PathTrace {
 		return true;
 	}
 
-	void TraceView::EnsureImages(uint32_t w, uint32_t h) {
-		if (Width == w && Height == h && Images[Out]) return;
+	namespace {
+		// Read or written with ray reconstruction too: what is traced, its inputs, and the image that comes out
+		bool WithoutFilter(int image) {
+			switch (image) {
+				case Diff: case Spec: case Emit: case DAlb: case SAlb: case Guide0: case Guide1: case Motion: case Sun: case Out: case Aux:
+				case RrColor: case RrDiffuseAlbedo: case RrSpecularAlbedo: case RrNormals: case RrDepth: return true;
+				default: return false;
+			}
+		}
+	}
+
+	void TraceView::EnsureImages(uint32_t w, uint32_t h, bool filter) {
+		if (Width == w && Height == h && FilterImages == filter && Images[Out]) return;
+		FilterImages = filter;
 		Width = w;
 		Height = h;
 		for (int i = 0; i < ImageCount; i++) {
@@ -36,7 +48,8 @@ namespace Lunex::PathTrace {
 			if (i == Aux || i == FilterGuide0 || i == FilterGuide1) format = RHI::TextureFormat::RG32F;
 			if (i == Change) format = RHI::TextureFormat::RGBA8;
 			const bool half = i == ChangeD || i == ChangeS || i == Change;
-			RHI::TextureDesc desc = RHI::TextureDesc::RenderTarget(half ? (w + 1) / 2 : w, half ? (h + 1) / 2 + (h + 15) / 16 + 1 : h, format);
+			const bool whole = filter || WithoutFilter(i);
+			RHI::TextureDesc desc = RHI::TextureDesc::RenderTarget(!whole ? 1 : half ? (w + 1) / 2 : w, !whole ? 1 : half ? (h + 1) / 2 + (h + 15) / 16 + 1 : h, format);
 			desc.IsStorage = true;
 			Images[i] = CreateRef<VulkanTexture2D>(desc);
 		}

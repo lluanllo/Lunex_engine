@@ -64,9 +64,19 @@ namespace Lunex {
 	};
 
 	// It and its children are not drawn and give no light, in the editor as well. The rest of them goes on
-	// (physics, scripts, sounds)
+	// (physics, scripts, sounds). InGame false: hidden only while editing (a roof put out of the way), the
+	// running game draws it
 	struct HiddenComponent {
-		bool Hidden = true;
+		bool InGame = true;
+	};
+
+	// On every entity of a copy of a prefab that stays linked to its file (Asset/PrefabLinks.h)
+	struct PrefabLinkComponent {
+		std::string Prefab;                 // path relative to the assets; only on the root of the copy
+		std::string Source;                 // the matching entity inside the prefab (text: ID remaps must not touch it)
+		std::vector<std::string> Changed;   // what this copy changed: "Component/Field", "Component", "Parent"
+		std::string Version;                // root: hash of the file the copy was last synchronised with
+		std::vector<std::string> Removed;   // root: sources whose entity was deleted from this copy
 	};
 
 	// ========================================================================

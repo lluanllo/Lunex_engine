@@ -8,6 +8,7 @@
  */
 
 #include "Core/Core.h"
+#include "ProjectTemplates.h"
 
 #include <filesystem>
 #include <functional>
@@ -25,9 +26,15 @@ namespace Lunex {
 		std::function<void(const Ref<Project>&)> OnLoaded;                     // created or opened
 		std::function<void(const std::string& message, bool error)> OnMessage;
 
-		bool Create(const std::string& name, const std::filesystem::path& location);
+		bool Create(const std::string& name, const std::filesystem::path& location, ProjectTemplate start = ProjectTemplate::Blank);
 		bool Open(const std::filesystem::path& projectFile);
-		void OpenWithDialog();
+		// Shows that a project opens and runs the function that does it (empty: at once)
+		std::function<void(const std::filesystem::path&, std::function<bool()>)> Present;
+
+		// As above, asking first when the scene has unsaved changes
+		void RequestCreate(const std::string& name, const std::filesystem::path& location, ProjectTemplate start = ProjectTemplate::Blank);
+		void RequestOpen(const std::filesystem::path& projectFile);
+		void RequestOpenWithDialog();
 		void Save();     // the edited scene too
 		void SaveAs();
 

@@ -1,5 +1,7 @@
 #include "stpch.h"
 #include "DeferredRenderer.h"
+#include "Renderer/Water/WaterSurface.h"
+#include "Scene/Camera/CameraData.h"
 
 #include "RHI/RHI.h"
 #include "RHI/OpenGL/OpenGLRHIFramebuffer.h"
@@ -11,6 +13,7 @@
 #include "Renderer/Renderer3D.h"
 #include "Renderer/SkinningBuffer.h"
 #include "Renderer/Shadows/ShadowSystem.h"
+#include "Renderer/PostProcess/StylePass.h"
 #include "Renderer/PostProcess/PostProcessRenderer.h"
 #include "Assets/Materials/MaterialRegistry.h"
 #include "Assets/Materials/MaterialGraphCompiler.h"
@@ -162,6 +165,9 @@ namespace Lunex {
 		std::vector<ForwardItem> ForwardQueue;
 		Ref<Framebuffer> LastTarget;
 		uint32_t SceneCopyTex = 0, SceneCopyFBO = 0, SceneCopyW = 0, SceneCopyH = 0;
+		Ref<Shader> WaterShader;             // on demand
+		bool WaterFailed = false;
+		uint32_t WaterBuffer = 0, WaterVAO = 0;
 	};
 
 	static DeferredRendererData s_Data;
@@ -448,6 +454,14 @@ namespace Lunex {
 		return runtime->Bind(true, *asset->GetNodeGraph(), instance ? &instance->GetGraphParameters() : nullptr);
 	}
 
+	// What is out of view still has its programs made and its textures loaded: in the first frame of a scene,
+	// not the first time the player turns to it
+	static void PrepareMaterials(const MeshComponent& mesh, const Ref<MaterialAsset>& own) {
+		auto prepare = [](const Ref<MaterialAsset>& asset) { if (auto* runtime = asset ? asset->GetGraphRuntime() : nullptr) runtime->Prepare(); };
+		if (own) prepare(own);
+		else for (const auto& material : mesh.SubmeshMaterials()) prepare(material);
+	}
+
 	static bool IsForwardMaterial(const Ref<MaterialAsset>& asset) {
 		if (!asset || !asset->GetNodeGraph()) return false;
 		MaterialGraph::GraphRuntime* runtime = asset->GetGraphRuntime();
@@ -483,7 +497,7 @@ namespace Lunex {
 	// submesh has none (may be null -> default material).
 	static void DrawPerSubmeshMaterials(const glm::mat4& transform, MeshComponent& meshComponent, MaterialInstance* fallback,
 	                                    int entityID, const std::vector<glm::mat4>* bones) {
-		const auto& meshes = meshComponent.MeshModel->GetMeshes();
+		const auto& meshes = meshComponent.DrawnModel()->GetMeshes();
 		for (size_t i = 0; i < meshes.size(); i++) {
 			if (IsSubmeshCulled(meshes[i], transform)) continue;
 
@@ -505,6 +519,12 @@ namespace Lunex {
 			}
 			else if (fallback) {
 				FillMaterialBuffer(fallback->GetUniformData());
+				if (Ref<Shader> graphShader = BindGraphMaterial(fallback->GetBaseAsset(), fallback)) {
+					meshes[i]->DrawGeometry();
+					s_Data.Stats.GeometryDrawCalls++;
+					s_Data.Stats.MeshCount++;
+					continue;
+				}
 				s_Data.GeometryShader->Bind();
 				fallback->BindTextures();
 			}
@@ -528,13 +548,14 @@ namespace Lunex {
 		if (!s_Data.GeometryShader || !s_Data.GeometryShader->IsValid() || !s_Data.GBuffer.IsInitialized())
 			return;
 		if (TracksMotion()) s_Data.Motion.Record(entityID, transform);
-		if (!IsModelVisible(*meshComponent.MeshModel, transform))
+		PrepareMaterials(meshComponent, meshComponent.DrawsSubmeshMaterials(!materialComponent.IsDefaultMaterial()) ? nullptr : materialComponent.Instance->GetBaseAsset());
+		if (!IsModelVisible(*meshComponent.DrawnModel(), transform))
 			return;
 
-		UploadTransform(transform, *meshComponent.MeshModel, entityID, bones);
+		UploadTransform(transform, *meshComponent.DrawnModel(), entityID, bones);
 
 		// Imported per-submesh materials only while no material was assigned to the entity
-		if (meshComponent.HasPerSubmeshMaterials() && materialComponent.IsDefaultMaterial()) {
+		if (meshComponent.DrawsSubmeshMaterials(!materialComponent.IsDefaultMaterial())) {
 			DrawPerSubmeshMaterials(transform, meshComponent, materialComponent.Instance.get(), entityID, bones);
 			return;
 		}
@@ -547,13 +568,13 @@ namespace Lunex {
 
 		FillMaterialBuffer(materialComponent.Instance->GetUniformData());
 		if (Ref<Shader> graphShader = BindGraphMaterial(materialComponent.Instance->GetBaseAsset(), materialComponent.Instance.get())) {
-			DrawModelCulled(*meshComponent.MeshModel, transform, graphShader, false);
+			DrawModelCulled(*meshComponent.DrawnModel(), transform, graphShader, false);
 			s_Data.GeometryShader->Bind();   // later draws expect the shared program
 			return;
 		}
 		s_Data.GeometryShader->Bind();
 		materialComponent.Instance->BindTextures();
-		DrawModelCulled(*meshComponent.MeshModel, transform, s_Data.GeometryShader);
+		DrawModelCulled(*meshComponent.DrawnModel(), transform, s_Data.GeometryShader);
 	}
 
 	void DeferredRenderer::SubmitMesh(const glm::mat4& transform, MeshComponent& meshComponent, int entityID, const std::vector<glm::mat4>* bones) {
@@ -563,10 +584,10 @@ namespace Lunex {
 		if (!s_Data.GeometryShader || !s_Data.GeometryShader->IsValid() || !s_Data.GBuffer.IsInitialized())
 			return;
 		if (TracksMotion()) s_Data.Motion.Record(entityID, transform);
-		if (!IsModelVisible(*meshComponent.MeshModel, transform))
+		if (!IsModelVisible(*meshComponent.DrawnModel(), transform))
 			return;
 
-		UploadTransform(transform, *meshComponent.MeshModel, entityID, bones);
+		UploadTransform(transform, *meshComponent.DrawnModel(), entityID, bones);
 
 		// Default material (also the fallback for submeshes without an imported material)
 		memset(&s_Data.MaterialBuffer, 0, sizeof(DeferredRendererData::MaterialUniformData));
@@ -582,13 +603,13 @@ namespace Lunex {
 		s_Data.MaterialBuffer.ViewPos = s_Data.CameraPosition;
 		s_Data.MaterialUniformBuffer->SetData(&s_Data.MaterialBuffer, sizeof(DeferredRendererData::MaterialUniformData));
 
-		if (meshComponent.HasPerSubmeshMaterials()) {
+		if (meshComponent.DrawsSubmeshMaterials(false)) {
 			DrawPerSubmeshMaterials(transform, meshComponent, nullptr, entityID, bones);
 			return;
 		}
 
 		s_Data.GeometryShader->Bind();
-		DrawModelCulled(*meshComponent.MeshModel, transform, s_Data.GeometryShader);
+		DrawModelCulled(*meshComponent.DrawnModel(), transform, s_Data.GeometryShader);
 	}
 
 	// ============================================================================
@@ -601,7 +622,7 @@ namespace Lunex {
 		return PostProcessRenderer::IsInitialized();
 	}
 
-	void DeferredRenderer::ExecuteLightingPass(const Ref<Framebuffer>& targetFramebuffer) {
+	void DeferredRenderer::ExecuteLightingPass(const Ref<Framebuffer>& targetFramebuffer, Scene* scene) {
 		LNX_PROFILE_FUNCTION();
 
 		if (!s_Data.LightingShader || !s_Data.LightingShader->IsValid()) {
@@ -640,8 +661,15 @@ namespace Lunex {
 			else Renderer3D::UnbindEnvironment();
 		}
 
-		// Bind the lighting shader
-		s_Data.LightingShader->Bind();
+		// Bind the lighting shader: with the light of the user, if the scene has one
+		StyleView look;
+		look.View = s_Data.ViewMatrix;
+		look.ViewProjection = s_Data.CameraBuffer.ViewProjection;
+		look.Camera = s_Data.CameraPosition;
+		look.Size = { targetFramebuffer->GetSpecification().Width, targetFramebuffer->GetSpecification().Height };
+		StylePass::Begin(scene, look);
+		const Ref<Shader>& lighting = StylePass::LightingShader(s_Data.LightingShader);
+		lighting->Bind();
 
 		// When post-processing is active, output linear HDR (composite pass handles tone mapping)
 		// When inactive, the lighting shader applies tone mapping + gamma itself
@@ -655,11 +683,11 @@ namespace Lunex {
 		s_Data.PostProcessControlUniformBuffer->SetData(&s_Data.PostProcessControlBuffer, sizeof(DeferredRendererData::PostProcessControlData));
 
 		// Bind G-Buffer textures for sampling
-		s_Data.LightingShader->SetInt("gAlbedoMetallic",   0);
-		s_Data.LightingShader->SetInt("gNormalRoughness",  1);
-		s_Data.LightingShader->SetInt("gEmissionAO",       2);
-		s_Data.LightingShader->SetInt("gPositionSpecular", 3);
-		s_Data.LightingShader->SetInt("gDepth",            4);
+		lighting->SetInt("gAlbedoMetallic",   0);
+		lighting->SetInt("gNormalRoughness",  1);
+		lighting->SetInt("gEmissionAO",       2);
+		lighting->SetInt("gPositionSpecular", 3);
+		lighting->SetInt("gDepth",            4);
 
 		// Bind G-Buffer textures to sampler units via RHI
 		auto* rhiFB = s_Data.GBuffer.GetFramebuffer()->GetRHIFramebuffer();
@@ -722,7 +750,7 @@ namespace Lunex {
 	// ============================================================================
 
 	static void DrawForwardItem(const DeferredRendererData::ForwardItem& item) {
-		const auto& meshes = item.Mesh->MeshModel->GetMeshes();
+		const auto& meshes = item.Mesh->DrawnModel()->GetMeshes();
 		auto draw = [&](const Ref<Mesh>& mesh) {
 			mesh->DrawGeometry();
 			s_Data.Stats.GeometryDrawCalls++;
@@ -735,6 +763,128 @@ namespace Lunex {
 		}
 		for (const auto& mesh : meshes)
 			if (!IsSubmeshCulled(mesh, item.Transform)) draw(mesh);
+	}
+
+	// The lit scene, mipmapped (s_Data.SceneCopyTex)
+	static void CopySceneColor(GLuint source, uint32_t w, uint32_t h) {
+		if (s_Data.SceneCopyW != w || s_Data.SceneCopyH != h) {
+			if (s_Data.SceneCopyTex) glDeleteTextures(1, &s_Data.SceneCopyTex);
+			if (!s_Data.SceneCopyFBO) glCreateFramebuffers(1, &s_Data.SceneCopyFBO);
+			glCreateTextures(GL_TEXTURE_2D, 1, &s_Data.SceneCopyTex);
+			const GLsizei levels = 1 + static_cast<GLsizei>(std::floor(std::log2(static_cast<float>(std::max(w, h)))));
+			glTextureStorage2D(s_Data.SceneCopyTex, levels, GL_RGBA16F, w, h);
+			glTextureParameteri(s_Data.SceneCopyTex, GL_TEXTURE_MIN_FILTER, GL_LINEAR_MIPMAP_LINEAR);
+			glTextureParameteri(s_Data.SceneCopyTex, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+			glTextureParameteri(s_Data.SceneCopyTex, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+			glTextureParameteri(s_Data.SceneCopyTex, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+			glNamedFramebufferTexture(s_Data.SceneCopyFBO, GL_COLOR_ATTACHMENT0, s_Data.SceneCopyTex, 0);
+			s_Data.SceneCopyW = w;
+			s_Data.SceneCopyH = h;
+		}
+		glNamedFramebufferReadBuffer(source, GL_COLOR_ATTACHMENT0);
+		glBlitNamedFramebuffer(source, s_Data.SceneCopyFBO, 0, 0, w, h, 0, 0, w, h, GL_COLOR_BUFFER_BIT, GL_LINEAR);
+		glGenerateTextureMipmap(s_Data.SceneCopyTex);
+	}
+
+	void DeferredRenderer::RenderWater(Scene& scene) {
+		if (!s_Data.LastTarget || s_Data.WaterFailed) return;
+		const std::vector<const WaterSurface*> waters = WaterSurfacesOf(scene);
+		if (waters.empty()) return;
+		if (!s_Data.WaterShader) {
+			s_Data.WaterShader = Shader::Create("assets/shaders/opengl/forward/water.glsl");
+			s_Data.WaterFailed = !s_Data.WaterShader || !s_Data.WaterShader->IsValid();
+			if (s_Data.WaterFailed) { LNX_LOG_ERROR("Water: no shader, it is not drawn"); return; }
+		}
+		const Ref<Framebuffer>& target = s_Data.LastTarget;
+		const uint32_t w = target->GetSpecification().Width, h = target->GetSpecification().Height;
+		auto* glTarget = dynamic_cast<RHI::OpenGLRHIFramebuffer*>(target->GetRHIFramebuffer());
+		auto* glGBuffer = s_Data.GBuffer.GetFramebuffer() ? dynamic_cast<RHI::OpenGLRHIFramebuffer*>(s_Data.GBuffer.GetFramebuffer()->GetRHIFramebuffer()) : nullptr;
+		if (!glTarget || !glGBuffer || w == 0 || h == 0) return;
+		CopySceneColor(glTarget->GetFramebufferID(), w, h);
+
+		target->Bind();
+		glViewport(0, 0, w, h);
+		const GLuint fbo = glTarget->GetFramebufferID();
+		const GLenum color[1] = { GL_COLOR_ATTACHMENT0 };
+		s_Data.CameraUniformBuffer->SetData(&s_Data.CameraBuffer, sizeof(DeferredRendererData::CameraData));
+		ShadowSystem::Get().BindForSceneRendering();
+		{
+			auto environment = SkyboxRenderer::GetGlobalEnvironment();
+			if (environment && environment->IsLoaded()) Renderer3D::BindEnvironment(environment);
+			else Renderer3D::UnbindEnvironment();
+		}
+		s_Data.WaterShader->Bind();
+		glBindTextureUnit(16, s_Data.SceneCopyTex);
+		// (the depth of the opaque scene is still in the G-buffer)
+		glBindTextureUnit(0, s_Data.GBuffer.GetDepthAttachmentRendererID());
+		const GLboolean cullWasEnabled = glIsEnabled(GL_CULL_FACE);
+		glDisable(GL_CULL_FACE);
+		glEnablei(GL_BLEND, 0);
+		glDisablei(GL_BLEND, 1);
+		glBlendFuncSeparatei(0, GL_ONE, GL_ONE_MINUS_SRC_ALPHA, GL_ZERO, GL_ONE);   // (a river ends little by little)
+		glEnable(GL_DEPTH_TEST);
+		glDepthFunc(GL_LESS);
+		glDepthMask(GL_TRUE);
+
+		std::vector<uint8_t> bytes;
+		const auto draw = [&](const WaterSurface& water, bool inside) {
+			WaterLook look = water.Look;
+			if (inside) look.Grid.z = 2;
+			const size_t vertices = inside ? sizeof(WaterVertex) : water.Vertices.size() * sizeof(WaterVertex);
+			bytes.resize(sizeof(look) + vertices);
+			std::memcpy(bytes.data(), &look, sizeof(look));
+			std::memcpy(bytes.data() + sizeof(look), water.Vertices.data(), vertices);
+			if (!s_Data.WaterBuffer) glCreateBuffers(1, &s_Data.WaterBuffer);
+			glNamedBufferData(s_Data.WaterBuffer, static_cast<GLsizeiptr>(bytes.size()), bytes.data(), GL_STREAM_DRAW);
+			glBindBufferBase(GL_SHADER_STORAGE_BUFFER, 7, s_Data.WaterBuffer);
+			glDrawArrays(GL_TRIANGLES, 0, inside ? 3 : static_cast<GLsizei>(water.DrawCount()));
+		};
+		if (!s_Data.WaterVAO) glCreateVertexArrays(1, &s_Data.WaterVAO);
+		glBindVertexArray(s_Data.WaterVAO);   // (no attributes: they are read by their number)
+		const ViewFrustum frustum = ViewFrustum::FromViewProjection(s_Data.CameraBuffer.ViewProjection);
+		std::vector<const WaterSurface*> seen;
+		for (const WaterSurface* water : waters)
+			if (frustum.IntersectsAABB(water->Min, water->Max)) seen.push_back(water);
+		glNamedFramebufferDrawBuffers(fbo, 1, color);
+		for (const WaterSurface* water : seen) draw(*water, false);
+
+		if (const WaterSurface* around = WaterSurfaceAround(scene, s_Data.CameraBuffer.ViewPos)) {
+			// (with the water in it, seen from below; nothing writes it while it is read)
+			glDepthMask(GL_FALSE);
+			glDisable(GL_DEPTH_TEST);
+			glTextureBarrier();
+			glBindTextureUnit(0, static_cast<GLuint>(glTarget->GetDepthAttachmentID()));
+			glEnable(GL_BLEND);
+			glBlendFuncSeparatei(0, GL_ONE, GL_ONE_MINUS_SRC_ALPHA, GL_ZERO, GL_ONE);
+			draw(*around, true);
+			glDisable(GL_BLEND);
+			glEnable(GL_DEPTH_TEST);
+			glDepthMask(GL_TRUE);
+		}
+
+		glDisable(GL_BLEND);
+		// Its entity IDs into the G-buffer, which picking reads, and its depth, which the effects read
+		if (!seen.empty()) {
+			const GLuint ids = glGBuffer->GetFramebufferID();
+			const GLenum idOnly[8] = { GL_NONE, GL_COLOR_ATTACHMENT4, GL_NONE, GL_NONE, GL_NONE, GL_NONE, GL_NONE, GL_NONE };
+			const GLenum all[8] = { GL_COLOR_ATTACHMENT0, GL_COLOR_ATTACHMENT1, GL_COLOR_ATTACHMENT2, GL_COLOR_ATTACHMENT3,
+				GL_COLOR_ATTACHMENT4, GL_COLOR_ATTACHMENT5, GL_COLOR_ATTACHMENT6, GL_COLOR_ATTACHMENT7 };
+			glBindTextureUnit(0, 0);
+			glBindFramebuffer(GL_FRAMEBUFFER, ids);
+			glNamedFramebufferDrawBuffers(ids, 8, idOnly);
+			glViewport(0, 0, s_Data.GBuffer.GetWidth(), s_Data.GBuffer.GetHeight());
+			for (const WaterSurface* water : seen) draw(*water, false);
+			glNamedFramebufferDrawBuffers(ids, 8, all);
+		}
+		glBindVertexArray(0);
+		if (cullWasEnabled) glEnable(GL_CULL_FACE);
+		target->Bind();
+		glViewport(0, 0, w, h);
+		uint32_t attachments = 0;
+		for (const auto& a : target->GetSpecification().Attachments.Attachments)
+			if (a.TextureFormat != FramebufferTextureFormat::DEPTH24STENCIL8) attachments++;
+		const GLenum both[2] = { GL_COLOR_ATTACHMENT0, GL_COLOR_ATTACHMENT1 };
+		glNamedFramebufferDrawBuffers(fbo, attachments >= 2 ? 2 : 1, both);
 	}
 
 	void DeferredRenderer::RenderForwardPass() {
@@ -750,23 +900,7 @@ namespace Lunex {
 		// 1. Opaque scene (lit + sky), mipmapped: what refraction sees through glass
 		const bool anyBlended = std::any_of(queue.begin(), queue.end(), [](const auto& i) { return i.Blended; });
 		if (anyBlended) {
-			if (s_Data.SceneCopyW != w || s_Data.SceneCopyH != h) {
-				if (s_Data.SceneCopyTex) glDeleteTextures(1, &s_Data.SceneCopyTex);
-				if (!s_Data.SceneCopyFBO) glCreateFramebuffers(1, &s_Data.SceneCopyFBO);
-				glCreateTextures(GL_TEXTURE_2D, 1, &s_Data.SceneCopyTex);
-				const GLsizei levels = 1 + static_cast<GLsizei>(std::floor(std::log2(static_cast<float>(std::max(w, h)))));
-				glTextureStorage2D(s_Data.SceneCopyTex, levels, GL_RGBA16F, w, h);
-				glTextureParameteri(s_Data.SceneCopyTex, GL_TEXTURE_MIN_FILTER, GL_LINEAR_MIPMAP_LINEAR);
-				glTextureParameteri(s_Data.SceneCopyTex, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
-				glTextureParameteri(s_Data.SceneCopyTex, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
-				glTextureParameteri(s_Data.SceneCopyTex, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
-				glNamedFramebufferTexture(s_Data.SceneCopyFBO, GL_COLOR_ATTACHMENT0, s_Data.SceneCopyTex, 0);
-				s_Data.SceneCopyW = w;
-				s_Data.SceneCopyH = h;
-			}
-			glNamedFramebufferReadBuffer(glTarget->GetFramebufferID(), GL_COLOR_ATTACHMENT0);
-			glBlitNamedFramebuffer(glTarget->GetFramebufferID(), s_Data.SceneCopyFBO, 0, 0, w, h, 0, 0, w, h, GL_COLOR_BUFFER_BIT, GL_LINEAR);
-			glGenerateTextureMipmap(s_Data.SceneCopyTex);
+			CopySceneColor(glTarget->GetFramebufferID(), w, h);
 		}
 
 		// 2. Opaque forward materials first, then blended ones back to front
@@ -804,7 +938,7 @@ namespace Lunex {
 
 		for (const auto& item : queue) {
 			MaterialGraph::GraphRuntime* runtime = item.Asset->GetGraphRuntime();
-			if (!runtime || !item.Mesh || !item.Mesh->MeshModel) continue;
+			if (!runtime || !item.Mesh || !item.Mesh->DrawnModel()) continue;
 			if (item.Blended) {
 				glEnable(GL_BLEND);
 				glBlendFuncSeparatei(0, GL_ONE, GL_ONE_MINUS_SRC_ALPHA, GL_ZERO, GL_ONE);   // premultiplied; target alpha (bloom mask) kept
@@ -814,7 +948,7 @@ namespace Lunex {
 				glDisable(GL_BLEND);
 				glDepthMask(GL_TRUE);
 			}
-			UploadTransform(item.Transform, *item.Mesh->MeshModel, item.EntityID, item.HasBones ? &item.Bones : nullptr);
+			UploadTransform(item.Transform, *item.Mesh->DrawnModel(), item.EntityID, item.HasBones ? &item.Bones : nullptr);
 			if (item.Instance) FillMaterialBuffer(item.Instance->GetUniformData());
 			else FillMaterialBuffer(item.Asset->GetUniformData());
 			Ref<Shader> shader = runtime->Bind(MaterialGraph::GraphRuntime::Mode::ForwardHDR, *item.Asset->GetNodeGraph(),
@@ -858,9 +992,9 @@ namespace Lunex {
 			s_Data.GeometryShader->Bind();
 			for (int slot = 0; slot < 8; slot++) Texture2D::UnbindSlot(slot);
 			for (const auto& item : queue) {
-				if (!item.Mesh || !item.Mesh->MeshModel) continue;
-				UploadTransform(item.Transform, *item.Mesh->MeshModel, item.EntityID, item.HasBones ? &item.Bones : nullptr);
-				const auto& meshes = item.Mesh->MeshModel->GetMeshes();
+				if (!item.Mesh || !item.Mesh->DrawnModel()) continue;
+				UploadTransform(item.Transform, *item.Mesh->DrawnModel(), item.EntityID, item.HasBones ? &item.Bones : nullptr);
+				const auto& meshes = item.Mesh->DrawnModel()->GetMeshes();
 				if (item.Submesh >= 0) { if (item.Submesh < static_cast<int>(meshes.size())) meshes[item.Submesh]->DrawGeometry(); }
 				else for (const auto& mesh : meshes) mesh->DrawGeometry();
 			}

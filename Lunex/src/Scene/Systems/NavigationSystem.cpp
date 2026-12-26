@@ -2,6 +2,7 @@
 #include "NavigationSystem.h"
 
 #include "AI/Steering.h"
+#include "Core/JobSystem/JobSystem.h"
 #include "Log/Log.h"
 #include "Navigation/NavGeometry.h"
 #include "Physics/Components/RigidBodyComponent.h"
@@ -36,6 +37,7 @@ namespace Lunex {
 		bool Avoid = true;
 		int Quality = 0;
 		bool WasDriving = false;           // it moved the entity last frame
+		float Override = 0.0f;             // speed asked for by a route; 0: none
 	};
 
 	struct NavigationSystem::Obstacle {
@@ -46,6 +48,7 @@ namespace Lunex {
 
 	namespace {
 		constexpr float kExtents[3] = { 2.0f, 4.0f, 2.0f };
+		constexpr float kOffMesh = 3.0f;      // farther than Register looks for the mesh (2)
 
 		bool SameBox(const NavBox& a, const NavBox& b) {
 			return glm::length(a.Center - b.Center) < 0.01f && glm::length(a.Half - b.Half) < 0.01f
@@ -62,11 +65,6 @@ namespace Lunex {
 			return rb.Type == Rigidbody3DComponent::BodyType::Dynamic ? static_cast<RigidBodyComponent*>(rb.RuntimeBody) : nullptr;
 		}
 
-		void SetWorldPosition(Scene& scene, Entity e, const glm::vec3& p) {
-			glm::vec3 local = p;
-			if (Entity parent = scene.GetParent(e)) local = glm::vec3(glm::inverse(scene.GetWorldTransform(parent)) * glm::vec4(p, 1.0f));
-			e.GetComponent<TransformComponent>().Translation = local;
-		}
 	}
 
 	NavigationSystem::NavigationSystem() = default;
@@ -84,7 +82,55 @@ namespace Lunex {
 		return {};
 	}
 
+	struct NavigationSystem::Making {
+		std::unique_ptr<NavMesh> Mesh = std::make_unique<NavMesh>();
+		BuildStats Stats;
+		Ref<JobCounter> Pending;
+	};
+
+	void NavigationSystem::TakeMade(bool wait) {
+		if (!m_Making) return;
+		if (wait) JobSystem::Get().Wait(m_Making->Pending);
+		else if (!JobSystem::Get().Poll(m_Making->Pending)) return;
+		const auto made = std::move(m_Making);
+		if (!made->Mesh->IsValid()) { LNX_LOG_WARN("Navigation: the mesh could not be made: {0}", made->Stats.Error); return; }
+		m_Mesh = std::move(made->Mesh);
+		LNX_LOG_INFO("Navigation: mesh made in the background ({0} tiles, {1} polygons, {2:.0f} ms)", made->Stats.Tiles, made->Stats.Polygons, made->Stats.Milliseconds);
+	}
+
+	PreloadStep NavigationSystem::OnPreload() {
+		Scene& scene = *m_Context->OwningScene;
+		NavSettings settings;
+		if (!m_Mesh && !m_Tried) {
+			if (!GatherSettings(scene, settings)) return PreloadStep::Done;
+			if (GetNavMesh()) return PreloadStep::More;   // it was baked
+			m_Tried = true;
+			m_MadeFor = InputSignature(scene);
+			m_Making = std::make_shared<Making>();
+			m_Making->Pending = JobSystem::Get().CreateCounter(1);
+			JobSystem::Get().ScheduleIO([making = m_Making, settings, input = GatherInputLater(scene)] { making->Mesh->Build(input(), settings, &making->Stats); }, m_Making->Pending);
+			return PreloadStep::More;
+		}
+		TakeMade(false);
+		if (m_Making) return PreloadStep::Waiting;
+		if (!m_Mesh) return PreloadStep::Done;
+		if (!m_Carved) {
+			UpdateObstacles(0.0f);
+			m_Carved = true;
+			return PreloadStep::More;
+		}
+		m_Mesh->Update();
+		return m_Mesh->IsRebuilding() ? PreloadStep::Waiting : PreloadStep::Done;
+	}
+
 	NavMesh* NavigationSystem::GetNavMesh() {
+		TakeMade(true);
+		if (m_Running && m_MadeFor) {
+			// Made ahead from the file: a loaded game or the Start of a script may have changed the ground since
+			const bool same = *m_MadeFor == InputSignature(*m_Context->OwningScene);
+			m_MadeFor.reset();
+			if (!same) { ForgetMesh(); m_Obstacles.clear(); }
+		}
 		if (m_Mesh && m_Mesh->IsValid()) return m_Mesh.get();
 		if (m_Tried || !m_Context) return nullptr;
 		m_Tried = true;
@@ -140,8 +186,12 @@ namespace Lunex {
 		m_Tried = false;
 	}
 
+	// (the mesh is made when the first one asks for it, or after the scripts have started)
+	void NavigationSystem::OnRuntimePrepare(SceneMode mode) { m_Running = mode == SceneMode::Play; }
+
 	void NavigationSystem::OnRuntimeStart(SceneMode mode) {
 		m_Running = mode == SceneMode::Play;
+		m_FirstUpdate = true;
 		if (m_Running) Prepare();
 	}
 
@@ -151,6 +201,7 @@ namespace Lunex {
 		m_Crowd = nullptr;
 		m_Agents.clear();
 		m_Obstacles.clear();
+		m_Carved = false;
 	}
 
 	bool NavigationSystem::Prepare() {
@@ -182,6 +233,10 @@ namespace Lunex {
 		const float dt = static_cast<float>(ts);
 		if (!Prepare() || dt <= 0.0f) return;
 		UpdateObstacles(dt);
+		// The game starts with its doors closed; the holes that change later take a moment
+		if (m_FirstUpdate) m_Mesh->FinishRebuild();
+		else m_Mesh->Update();
+		m_FirstUpdate = false;
 		SyncAgents();
 		m_Crowd->update(dt, nullptr);
 		ApplyAgents(dt);
@@ -200,9 +255,9 @@ namespace Lunex {
 	void NavigationSystem::UpdateObstacles(float dt) {
 		Scene& scene = *m_Context->OwningScene;
 		auto& registry = *m_Context->Registry;
-		glm::vec3 dirtyMin(1e30f), dirtyMax(-1e30f);
-		bool dirty = false;
-		auto grow = [&](const NavBox& box) { glm::vec3 a, b; box.Bounds(a, b); dirtyMin = glm::min(dirtyMin, a); dirtyMax = glm::max(dirtyMax, b); dirty = true; };
+		std::vector<NavMesh::Area> dirty;
+		const float margin = m_Mesh->GetSettings().AgentRadius * 1.5f + m_Mesh->GetSettings().CellSize;
+		auto grow = [&](const NavBox& box) { glm::vec3 a, b; box.Bounds(a, b); dirty.emplace_back(a - glm::vec3(margin), b + glm::vec3(margin)); };
 
 		for (auto it = m_Obstacles.begin(); it != m_Obstacles.end();) {
 			if (!registry.valid(it->first) || !registry.all_of<NavObstacleComponent>(it->first)) {
@@ -224,17 +279,16 @@ namespace Lunex {
 			const NavBox box = ObstacleBox(scene, e);
 			if (SameBox(box, o.Seen)) o.Still += dt;
 			else { o.Seen = box; o.Still = 0.0f; }
-			if (!o.HasHole || (!SameBox(box, o.Carved) && o.Still >= c.StillTime)) {
+			if (!o.HasHole || (!SameBox(box, o.Carved) && (o.Still >= c.StillTime || m_FirstUpdate))) {
 				if (o.HasHole) grow(o.Carved);
 				grow(box);
 				o.Carved = box;
 				o.HasHole = true;
 			}
 		}
-		if (!dirty) return;
-		if (!m_Mesh->HasInput()) m_Mesh->SetInput(GatherInput(scene));
-		const float margin = m_Mesh->GetSettings().AgentRadius * 1.5f + m_Mesh->GetSettings().CellSize;
-		m_Mesh->RebuildTiles(dirtyMin - glm::vec3(margin), dirtyMax + glm::vec3(margin), GetHoles());
+		if (dirty.empty()) return;
+		if (!m_Mesh->HasInput()) m_Mesh->SetInput(GatherInputLater(scene));
+		m_Mesh->RebuildTiles(dirty, GetHoles());
 	}
 
 	// ============================================================================
@@ -271,7 +325,7 @@ namespace Lunex {
 	void NavigationSystem::Configure(Agent& a, Entity entity) {
 		const auto& c = entity.GetComponent<NavAgentComponent>();
 		const NavSettings& mesh = m_Mesh->GetSettings();
-		const float speed = c.Speed > 0.0f ? c.Speed : AI::Steering::OwnSpeed(entity);
+		const float speed = a.Override > 0.0f ? a.Override : c.Speed > 0.0f ? c.Speed : AI::Steering::OwnSpeed(entity);
 		const float radius = c.Radius > 0.0f ? c.Radius : mesh.AgentRadius, height = c.Height > 0.0f ? c.Height : mesh.AgentHeight;
 		const int quality = std::clamp(c.AvoidanceQuality, 0, 3);
 		if (a.Speed == speed && a.Acceleration == c.Acceleration && a.Radius == radius && a.Height == height && a.Separation == c.Separation
@@ -303,6 +357,7 @@ namespace Lunex {
 
 		for (auto id : registry.view<NavAgentComponent>()) {
 			Entity e{ id, &scene };
+			if (!e.GetComponent<NavAgentComponent>().Enabled) { Unregister(id); continue; }
 			Agent* a = Register(e);
 			if (!a || a->Index < 0) continue;
 			Configure(*a, e);
@@ -315,6 +370,13 @@ namespace Lunex {
 			if (glm::length(at - glm::vec3(ag->npos[0], ag->npos[1], ag->npos[2])) < 1e-4f) continue;
 			ag->corridor.movePosition(glm::value_ptr(at), m_Mesh->GetQuery(), &m_Mesh->GetFilter());
 			dtVcopy(ag->npos, ag->corridor.getPos());
+			// Taken away from the mesh (kept under the map, on a roof): the others must not find it where it was.
+			// It comes back when it is near the mesh again (Register)
+			const glm::vec3 off = at - glm::vec3(ag->npos[0], ag->npos[1], ag->npos[2]);
+			if (!a->HasTarget && glm::length(off) > kOffMesh) {
+				m_Crowd->removeAgent(a->Index);
+				a->Index = -1;
+			}
 		}
 	}
 
@@ -379,7 +441,7 @@ namespace Lunex {
 			const bool driving = a.HasTarget || onLink || glm::length(flatVelocity) > 0.05f;
 			if (driving || a.WasDriving) {
 				if (onLink || (!character && !body)) {
-					if (driving) SetWorldPosition(scene, e, nav + glm::vec3(0.0f, a.BaseOffset + lift, 0.0f));
+					if (driving) scene.SetWorldPosition(e, nav + glm::vec3(0.0f, a.BaseOffset + lift, 0.0f));
 					if (character) character->MoveInput = glm::vec3(0.0f);
 				}
 				else if (character) character->MoveInput = driving ? flatVelocity : glm::vec3(0.0f);
@@ -399,7 +461,7 @@ namespace Lunex {
 	}
 
 	bool NavigationSystem::MoveAgent(Entity entity, const glm::vec3& target) {
-		if (!m_Running || !entity || !entity.HasComponent<NavAgentComponent>() || !Prepare()) return false;
+		if (!m_Running || !entity || !entity.HasComponent<NavAgentComponent>() || !entity.GetComponent<NavAgentComponent>().Enabled || !Prepare()) return false;
 		Agent* a = Register(entity);
 		if (!a || a->Index < 0) return false;
 		dtPolyRef ref = 0;
@@ -429,12 +491,22 @@ namespace Lunex {
 		a.HasTarget = false;
 	}
 
+	void NavigationSystem::SetSpeedOverride(Entity entity, float speed) {
+		auto it = m_Agents.find(entity);
+		if (it != m_Agents.end()) it->second->Override = std::max(speed, 0.0f);
+	}
+
 	void NavigationSystem::WarpAgent(Entity entity, const glm::vec3& position) {
 		if (!m_Running || !entity) return;
 		Scene& scene = *m_Context->OwningScene;
 		Unregister(entity);
-		SetWorldPosition(scene, entity, position);
-		if (entity.HasComponent<NavAgentComponent>() && Prepare()) Register(entity);
+		scene.SetWorldPosition(entity, position);
+		if (entity.HasComponent<NavAgentComponent>() && entity.GetComponent<NavAgentComponent>().Enabled && Prepare()) Register(entity);
+	}
+
+	bool NavigationSystem::IsAgentOnMesh(Entity entity) {
+		glm::vec3 closest;
+		return entity && GetNavMesh() && m_Mesh->ClosestPoint(AI::Steering::PositionOf(*m_Context->OwningScene, entity), 2.0f, closest);
 	}
 
 	bool NavigationSystem::GetAgent(Entity entity, AgentInfo& info) {

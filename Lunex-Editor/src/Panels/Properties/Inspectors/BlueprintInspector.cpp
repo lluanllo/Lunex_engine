@@ -1,5 +1,6 @@
 #include "stpch.h"
 #include "Panels/Properties/Inspectors.h"
+#include "UI/Controls/ContextMenu.h"
 
 #include "UI/LunexUI.h"
 #include "UI/Components/ComponentDrawer.h"
@@ -67,9 +68,9 @@ namespace Lunex::Inspectors {
 							BeginPropertyRow(v.Name, it != component.Values.end() ? "Changed on this entity (right-click to reset)" : nullptr);
 							ImGui::SetNextItemWidth(-FLT_MIN);
 							if (VariableField(("##" + v.Name).c_str(), v.Type, text)) component.Values[v.Name] = text;
-							if (it != component.Values.end() && ImGui::BeginPopupContextItem(("##reset" + v.Name).c_str())) {
-								if (ImGui::MenuItem("Reset to the blueprint value")) component.Values.erase(v.Name);
-								ImGui::EndPopup();
+							if (it != component.Values.end() && UI::ContextMenu::BeginForLastItem(("##reset" + v.Name).c_str())) {
+								if (UI::ContextMenu::Item("Reset to the blueprint value", UI::Icon::Undo)) component.Values.erase(v.Name);
+								UI::ContextMenu::End();
 							}
 							EndPropertyRow();
 						}

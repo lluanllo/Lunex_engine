@@ -4,9 +4,14 @@
  */
 
 #include "stpch.h"
+#include "UI/UICore.h"
+#include "UI/Controls/EmptyState.h"
+#include "UI/Controls/ValueSlider.h"
 #include "StatsPanel.h"
 #include "Scene/Components.h"
+#include "Scene/Systems/ParticleSystem.h"
 #include "Core/FrameProfiler.h"
+#include "Renderer/Textures/TextureStreaming.h"
 #include "Core/JobSystem/JobSystem.h"
 #include "RHI/RHI.h"
 #include "RHI/RHIDevice.h"
@@ -37,9 +42,9 @@ namespace Lunex {
 		}
 
 		ImVec4 FrameColor(float ms) {
-			if (ms <= 16.7f) return ImVec4(0.45f, 0.85f, 0.45f, 1.0f);   // 60+ fps
-			if (ms <= 33.4f) return ImVec4(0.95f, 0.78f, 0.30f, 1.0f);   // 30-60
-			return ImVec4(0.95f, 0.38f, 0.30f, 1.0f);
+			if (ms <= 16.7f) return UI::Colors::Success().ToImVec4();   // 60+ fps
+			if (ms <= 33.4f) return UI::Colors::Warning().ToImVec4();   // 30-60
+			return UI::Colors::Danger().ToImVec4();
 		}
 
 		bool Header(const char* title, bool defaultOpen = true) {
@@ -73,6 +78,7 @@ namespace Lunex {
 		if (BeginPanel("Stats", &m_IsOpen)) {
 			DrawFrame();
 			DrawTimings();
+			DrawGpuPasses();
 			DrawRendering();
 			DrawMemory();
 			DrawScene();
@@ -133,12 +139,12 @@ namespace Lunex {
 
 	void StatsPanel::DrawTimings() {
 		if (!Header("Frame breakdown (ms)")) return;
-		ImGui::Checkbox("Sort by cost", &m_SortByCost);
+		UI::Checkbox("Sort by cost", &m_SortByCost);
 		ImGui::SameLine();
 		ImGui::TextDisabled("(GPU times are a few frames late)");
 
 		auto sections = FrameProfiler::GetSections();
-		if (sections.empty()) { ImGui::TextDisabled("No data yet"); return; }
+		if (sections.empty()) { UI::EmptyState(UI::Icon::Chart, "Measuring", "The first times arrive in a moment"); return; }
 		if (m_SortByCost)
 			std::sort(sections.begin(), sections.end(), [](auto& a, auto& b) { return std::max(a.CpuMs, a.GpuMs) > std::max(b.CpuMs, b.GpuMs); });
 
@@ -158,7 +164,7 @@ namespace Lunex {
 				ImGui::TableNextRow();
 				ImGui::TableSetColumnIndex(0);
 				const std::string indent(m_SortByCost ? 0 : s.Depth * 2, ' ');
-				if (hottest) ImGui::TextColored(ImVec4(0.95f, 0.55f, 0.25f, 1.0f), "%s%s", indent.c_str(), s.Name.c_str());
+				if (hottest) ImGui::TextColored(UI::Colors::Warning().ToImVec4(), "%s%s", indent.c_str(), s.Name.c_str());
 				else ImGui::Text("%s%s", indent.c_str(), s.Name.c_str());
 				ImGui::TableSetColumnIndex(1);
 				ImGui::Text("%.2f", s.CpuMs);
@@ -167,12 +173,48 @@ namespace Lunex {
 				ImGui::TableSetColumnIndex(3);
 				const float frac = std::clamp(cost / frame, 0.0f, 1.0f);
 				char label[16]; snprintf(label, sizeof(label), "%.0f%%", frac * 100.0f);
-				ImGui::PushStyleColor(ImGuiCol_PlotHistogram, hottest ? ImVec4(0.95f, 0.55f, 0.25f, 1.0f) : UI::Colors::Primary().ToImVec4());
+				ImGui::PushStyleColor(ImGuiCol_PlotHistogram, hottest ? UI::Colors::Warning().ToImVec4() : UI::Colors::Primary().ToImVec4());
 				ImGui::ProgressBar(frac, ImVec2(-1, ImGui::GetTextLineHeight()), label);
 				ImGui::PopStyleColor();
 			}
 			ImGui::EndTable();
 		}
+	}
+
+	// ============================================================================
+	// GPU PASSES (Vulkan: its own timestamps)
+	// ============================================================================
+
+	void StatsPanel::DrawGpuPasses() {
+		const auto& passes = FrameProfiler::GetGpuPasses();
+		float total = 0.0f, worst = 0.0f;
+		for (const auto& p : passes) { total += p.GpuMs; worst = std::max(worst, p.GpuMs); }
+		if (total <= 0.0f || !Header("GPU passes (ms)")) return;
+
+		if (ImGui::BeginTable("##gpupasses", 3, ImGuiTableFlags_SizingStretchProp | ImGuiTableFlags_RowBg)) {
+			ImGui::TableSetupColumn("Pass", ImGuiTableColumnFlags_WidthStretch, 0.42f);
+			ImGui::TableSetupColumn("GPU", ImGuiTableColumnFlags_WidthStretch, 0.14f);
+			ImGui::TableSetupColumn("% of the image", ImGuiTableColumnFlags_WidthStretch, 0.44f);
+			ImGui::TableHeadersRow();
+			for (const auto& p : passes) {
+				if (p.GpuMs < 0.005f) continue;   // off in this scene
+				std::string name = p.Name;
+				std::replace(name.begin(), name.end(), '_', ' ');
+				name[0] = static_cast<char>(std::toupper(static_cast<unsigned char>(name[0])));
+				ImGui::TableNextRow();
+				ImGui::TableSetColumnIndex(0);
+				ImGui::TextUnformatted(name.c_str());
+				ImGui::TableSetColumnIndex(1);
+				ImGui::Text("%.2f", p.GpuMs);
+				ImGui::TableSetColumnIndex(2);
+				char label[16]; snprintf(label, sizeof(label), "%.0f%%", p.GpuMs / total * 100.0f);
+				ImGui::PushStyleColor(ImGuiCol_PlotHistogram, p.GpuMs == worst ? UI::Colors::Warning().ToImVec4() : UI::Colors::Primary().ToImVec4());
+				ImGui::ProgressBar(p.GpuMs / total, ImVec2(-1, ImGui::GetTextLineHeight()), label);
+				ImGui::PopStyleColor();
+			}
+			ImGui::EndTable();
+		}
+		ImGui::TextDisabled("%.2f ms in all", total);
 	}
 
 	// ============================================================================
@@ -183,12 +225,20 @@ namespace Lunex {
 		if (!Header("Rendering")) return;
 		const auto& c = FrameProfiler::GetRenderCounters();
 		if (BeginRows("##render")) {
-			Row("Draw calls (3D geometry)", Count(c.GeometryDrawCalls));
+			Row("Draw calls (3D geometry)", c.GeometryInstances ? Count(c.GeometryDrawCalls) + " draws, " + Count(c.GeometryInstances) + " objects" : Count(c.GeometryDrawCalls));
 			Row("Draw calls (lighting)", Count(c.LightingDrawCalls));
 			Row("Draw calls (2D / overlays)", Count(c.DrawCalls2D));
 			Row("Meshes drawn", Count(c.Meshes));
 			Row("Meshes culled", Count(c.CulledMeshes));
-			Row("Triangles", Count(c.Triangles));
+			Row("Triangles drawn", Count(c.Triangles));
+			if (c.FullTriangles > 0) {
+				const float saved = 100.0f * (1.0f - static_cast<float>(c.Triangles) / static_cast<float>(c.FullTriangles));
+				char percent[16]; snprintf(percent, sizeof(percent), "%.0f%%", saved);
+				const ImVec4 good(0.45f, 0.85f, 0.45f, 1.0f);
+				Row("Without levels of detail", Count(c.FullTriangles));
+				Row("Saved by levels of detail", percent, saved >= 1.0f ? &good : nullptr);
+			}
+			if (c.Clusters + c.HiddenClusters > 0) Row("Triangle groups (large meshes)", Count(c.Clusters) + " drawn, " + Count(c.HiddenClusters) + " hidden");
 			Row("Quads (2D, sprites, particles)", Count(c.Quads2D));
 			ImGui::EndTable();
 		}
@@ -205,7 +255,11 @@ namespace Lunex {
 			Row("Process RAM (private)", Bytes(FrameProfiler::GetProcessPrivateBytes()));
 			uint32_t textures = 0; uint64_t textureBytes = 0;
 			FrameProfiler::GetTextureStats(textures, textureBytes);
-			Row("Textures (2D)", Count(textures) + "  /  " + Bytes(textureBytes));
+			if (textures > 0) Row("Textures (2D)", Count(textures) + "  /  " + Bytes(textureBytes));
+			if (const TextureStreaming::Report streamed = TextureStreaming::GetReport(); streamed.Textures > 0) {
+				Row("Scene textures", Count(streamed.Textures) + "  /  " + Bytes(streamed.Bytes));
+				if (streamed.Reduced > 0) Row("  kept smaller for now", Count(streamed.Reduced) + "  (whole: " + Bytes(streamed.WholeBytes) + ")");
+			}
 			if (auto* device = RHI::RHIDevice::Get())
 				Row("GPU resources tracked", Bytes(device->GetAllocatedMemory()));
 			ImGui::EndTable();
@@ -216,10 +270,14 @@ namespace Lunex {
 				const uint64_t used = total - available;
 				const float frac = static_cast<float>(used) / static_cast<float>(total);
 				const std::string label = "VRAM " + Bytes(used) + " / " + Bytes(total);
-				ImGui::PushStyleColor(ImGuiCol_PlotHistogram, frac > 0.85f ? ImVec4(0.95f, 0.38f, 0.30f, 1.0f) : UI::Colors::Primary().ToImVec4());
+				ImGui::PushStyleColor(ImGuiCol_PlotHistogram, frac > 0.85f ? UI::Colors::Danger().ToImVec4() : UI::Colors::Primary().ToImVec4());
 				ImGui::ProgressBar(frac, ImVec2(-1, 0), label.c_str());
 				ImGui::PopStyleColor();
-				ImGui::TextDisabled("Whole GPU (includes other applications)");
+				if (const auto uses = FrameProfiler::GetVideoMemoryUses(); !uses.empty() && BeginRows("##videomemory")) {
+					for (const auto& use : uses) Row(use.Name, Bytes(use.Bytes));
+					ImGui::EndTable();
+				}
+				ImGui::TextDisabled(RHI::GetCurrentAPI() == RHI::GraphicsAPI::Vulkan ? "This editor, of what the system lets it have" : "Whole GPU (includes other applications)");
 			}
 			else {
 				ImGui::TextDisabled("VRAM free: %s", Bytes(available).c_str());
@@ -240,10 +298,7 @@ namespace Lunex {
 		uint64_t entities = 0;
 		for (auto e : m_Scene->GetAllEntitiesWith<IDComponent>()) { (void)e; entities++; }
 		uint64_t particles = 0, emitters = 0;
-		for (auto e : m_Scene->GetAllEntitiesWith<ParticleSystemComponent>()) {
-			particles += m_Scene->GetAllEntitiesWith<ParticleSystemComponent>().get<ParticleSystemComponent>(e).Particles.size();
-			emitters++;
-		}
+		ParticleSystem::ForEachEmitter(*m_Scene, [&](entt::entity, ParticleSystemComponent& ps) { particles += ps.CountAlive(); emitters++; });
 		uint64_t meshes = 0, tris = 0;
 		for (auto e : m_Scene->GetAllEntitiesWith<MeshComponent>()) {
 			auto& mc = m_Scene->GetAllEntitiesWith<MeshComponent>().get<MeshComponent>(e);

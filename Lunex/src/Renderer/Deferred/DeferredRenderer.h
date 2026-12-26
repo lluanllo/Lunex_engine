@@ -82,7 +82,7 @@ namespace Lunex {
 		 * @brief Execute the lighting pass (reads G-Buffer, writes to target framebuffer)
 		 * @param targetFramebuffer The framebuffer to write the final lit image to (scene FB)
 		 */
-		static void ExecuteLightingPass(const Ref<Framebuffer>& targetFramebuffer);
+		static void ExecuteLightingPass(const Ref<Framebuffer>& targetFramebuffer, Scene* scene = nullptr);   // (the scene: for the shaders of the user)
 
 		/**
 		 * @brief Forward pass after the lighting pass + sky: graph materials with transmission /
@@ -90,6 +90,12 @@ namespace Lunex {
 		 * the opaque scene) and Shader to RGB materials. Also writes their entity IDs for picking.
 		 */
 		static void RenderForwardPass();
+
+		/**
+		 * @brief Lakes, rivers and jets of a scene over the opaque image and the sky, before the forward pass: they
+		 * write depth and their entity IDs
+		 */
+		static void RenderWater(Scene& scene);
 
 		/**
 		 * @brief Execute post-processing (bloom, vignette, chromatic aberration, tone mapping)

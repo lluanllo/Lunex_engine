@@ -1,0 +1,26 @@
+// Compute:
+// The velocity without what the pressure takes away: as much gas enters each cell as leaves it. tA = pressure,
+// tB = velocity, tC = solids
+#version 450
+#define GAS_BRICKS readonly
+#include "gas_common.glsl"
+#include "gas_faces.glsl"
+layout(local_size_x = 4, local_size_y = 4, local_size_z = 4) in;
+layout(set = 1, binding = 7, rgba16f) uniform writeonly image3D uOut;
+
+void main() {
+	ivec3 c = ivec3(gl_GlobalInvocationID);
+	if (any(greaterThanEqual(c, D.Size.xyz))) return;
+	float p = texelFetch(tA, c, 0).r;
+	vec3 u;
+	for (int a = 0; a < 3; a++) {
+		bool wall;
+		u[a] = FaceVelocity(c, a, wall);
+		if (wall) continue;
+		ivec3 before = c;
+		before[a]--;
+		u[a] -= p - (c[a] > 0 ? texelFetch(tA, before, 0).r : -p);   // (zero on an open side)
+	}
+	if (any(isnan(u)) || any(isinf(u))) u = vec3(0.0);
+	imageStore(uOut, c, vec4(clamp(u, vec3(-200.0), vec3(200.0)), 0.0));
+}

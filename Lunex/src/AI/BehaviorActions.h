@@ -36,6 +36,8 @@ namespace Lunex::AI::Actions {
 	Status NextPatrolPoint(Step& s);
 
 	// ---- Animation, events, scripts ----
+	// Clip or montage of an entity (also for the stops of a Route). `duration` only without a graph
+	bool PlayClip(Entity entity, const std::string& clip, const std::string& slot, float rate, float& duration);
 	Status PlayAnimation(Step& s);
 	Status SendEvent(Step& s);
 	void AskScript(Step& s);

@@ -1,0 +1,74 @@
+#version 460
+// Compute:
+// The tiling noise the clouds are made of (Volumes/CloudLayer), written once (the weather again when its seed changes).
+// Push.Info.x: 0 shape   r Perlin and Worley together, around 0.5 and using the whole range, gba Worley at three finer sizes
+// (no feature under four voxels: finer ones show the grid)
+//              1 detail  rgb Worley at three sizes: what frays the edges
+//              2 weather (one slice) r where there are clouds, g their type, b streaks of the cirrus
+layout(local_size_x = 4, local_size_y = 4, local_size_z = 4) in;
+layout(set = 0, binding = 0, rgba16f) uniform writeonly image3D uOut;
+layout(push_constant) uniform Push { ivec4 Info; } PC;   // kind, seed
+
+uvec3 Hash(ivec3 c, int period, uint seed) {
+	uvec3 v = uvec3(((c % period) + period) % period) + uvec3(seed, seed * 7u, seed * 13u);
+	v = v * 1664525u + 1013904223u;
+	v.x += v.y * v.z; v.y += v.z * v.x; v.z += v.x * v.y;
+	v ^= v >> 16u;
+	v.x += v.y * v.z; v.y += v.z * v.x; v.z += v.x * v.y;
+	return v;
+}
+vec3 Hash01(ivec3 c, int period, uint seed) { return vec3(Hash(c, period, seed)) * (1.0 / 4294967295.0); }
+
+// 1 at the points, 0 far from them; p in 0..1, `freq` cells per side
+float Worley(vec3 p, int freq, uint seed) {
+	p *= float(freq);
+	ivec3 cell = ivec3(floor(p));
+	vec3 f = p - vec3(cell);
+	float d2 = 1.0;
+	for (int z = -1; z <= 1; z++) for (int y = -1; y <= 1; y++) for (int x = -1; x <= 1; x++) {
+		ivec3 o = ivec3(x, y, z);
+		vec3 d = vec3(o) + Hash01(cell + o, freq, seed) - f;
+		d2 = min(d2, dot(d, d));
+	}
+	return 1.0 - sqrt(d2);
+}
+float WorleyFbm(vec3 p, int freq, uint seed) { return Worley(p, freq, seed) * 0.625 + Worley(p, freq * 2, seed + 1u) * 0.25 + Worley(p, freq * 4, seed + 2u) * 0.125; }
+
+float Gradient(ivec3 c, vec3 d, int period, uint seed) { return dot(Hash01(c, period, seed) * 2.0 - 1.0, d); }
+float Perlin(vec3 p, int freq, uint seed) {
+	p *= float(freq);
+	ivec3 c = ivec3(floor(p));
+	vec3 f = p - vec3(c), u = f * f * f * (f * (f * 6.0 - 15.0) + 10.0);
+	float v[8];
+	for (int i = 0; i < 8; i++) { ivec3 o = ivec3(i & 1, (i >> 1) & 1, i >> 2); v[i] = Gradient(c + o, f - vec3(o), freq, seed); }
+	return mix(mix(mix(v[0], v[1], u.x), mix(v[2], v[3], u.x), u.y), mix(mix(v[4], v[5], u.x), mix(v[6], v[7], u.x), u.y), u.z);
+}
+// Around 0, about -1 to 1
+float PerlinFbm(vec3 p, int freq, int octaves, uint seed) {
+	float sum = 0.0, amp = 1.0, norm = 0.0;
+	for (int i = 0; i < octaves; i++) { sum += amp * Perlin(p, freq, seed + uint(i) * 17u); norm += amp; amp *= 0.55; freq *= 2; }
+	return sum / norm;
+}
+
+void main() {
+	ivec3 size = imageSize(uOut), at = ivec3(gl_GlobalInvocationID);
+	if (any(greaterThanEqual(at, size))) return;
+	vec3 p = (vec3(at) + 0.5) / vec3(size);
+	vec4 v = vec4(1.0);
+	if (PC.Info.x == 0) {
+		float w = WorleyFbm(p, 4, 11u);
+		v = vec4(clamp(0.5 + 1.5 * PerlinFbm(p, 3, 4, 3u) + 1.1 * (w - 0.48), 0.0, 1.0), w, WorleyFbm(p, 8, 23u), Worley(p, 24, 37u));
+	}
+	else if (PC.Info.x == 1) v = vec4(WorleyFbm(p, 2, 5u), WorleyFbm(p, 4, 19u), Worley(p, 16, 29u), 1.0);
+	else {
+		uint seed = uint(PC.Info.y) * 101u;
+		p.z = 0.137;   // (off the lattice of every octave: Perlin is 0 at its points, which would draw squares)
+		float cover = 0.5 + 1.3 * PerlinFbm(p, 5, 3, seed + 41u) + 0.5 * (Worley(p, 11, seed + 43u) - 0.45);   // smooth: the shape gives the outline
+		float type = 0.5 + 1.1 * PerlinFbm(p, 3, 3, seed + 47u);
+		// Cirrus: noise pulled out along one axis, bent by a wider one
+		vec3 q = vec3(p.x + 0.06 * PerlinFbm(p, 3, 3, seed + 53u), p.y, p.z);
+		float streaks = 0.5 + 1.1 * PerlinFbm(vec3(q.xy, 0.3), 4, 3, seed + 59u) + 0.35 * PerlinFbm(vec3(q.x * 2.0, q.y * 12.0, 0.1), 4, 3, seed + 61u);
+		v = vec4(clamp(vec3(cover, type, streaks), 0.0, 1.0), 1.0);
+	}
+	imageStore(uOut, at, v);
+}

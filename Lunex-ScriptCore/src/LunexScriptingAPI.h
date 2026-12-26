@@ -444,6 +444,13 @@ namespace Lunex {
 
         // The other parts of the engine, by name (LunexServices.h): null when this build has none
         const void* (*GetService)(const char* name);
+
+        void (*GetMouseWheel)(float* x, float* y);
+        // Kind 0 key, 1 mouse button. State 1 pressed, 0 released, since the last frame
+        bool (*InputEdge)(int kind, int code, int state);
+        bool (*CharacterSetHeight)(void* entity, float height);
+        void (*CharacterSetVelocity)(void* entity, const float* xyz);
+        void (*CharacterSetGravityScale)(void* entity, float scale);
     };
 
     // Materials of an entity: changes are local to that entity (the asset is untouched).
@@ -604,9 +611,15 @@ namespace Lunex {
         bool IsKeyReleased(int key);
 
         bool IsMousePressed(int button);
+        // Only in the frame it went down or up (the ones above: while it is held)
+        bool WasKeyPressed(int key) const       { return Edge(0, key, 1); }
+        bool WasKeyReleased(int key) const      { return Edge(0, key, 0); }
+        bool WasMousePressed(int button) const  { return Edge(1, button, 1); }
+        bool WasMouseReleased(int button) const { return Edge(1, button, 0); }
         Vec2 GetMousePosition();
 
     private:
+        bool Edge(int kind, int code, int state) const;   // (EngineContext is defined below)
         EngineContext* m_Context;
     };
 
@@ -817,6 +830,13 @@ namespace Lunex {
         void Jump(float speed = 0.0f)           { if (S()) S()->CharacterJump(m_Entity, speed); }
         bool IsGrounded()                       { return S() && S()->CharacterIsGrounded(m_Entity); }
         Vec3 GetVelocity()                      { float v[3] = { 0, 0, 0 }; if (S()) S()->CharacterGetVelocity(m_Entity, v); return Vec3(v[0], v[1], v[2]); }
+        // A launch, a dash, a stop. Upwards it leaves the ground. Move goes on steering it from there
+        void SetVelocity(const Vec3& v)         { const float d[3] = { v.x, v.y, v.z }; if (S()) S()->CharacterSetVelocity(m_Entity, d); }
+        // 1 the gravity of the project, 0 none (gliding, running along a wall)
+        void SetGravityScale(float scale)       { if (S()) S()->CharacterSetGravityScale(m_Entity, scale); }
+        // Crouch and stand up: the feet stay where they are, so the entity (the center of the capsule) goes up or down
+        // half of the change. False, and nothing changes, when something above leaves no room
+        bool SetHeight(float height)            { return S() && S()->CharacterSetHeight(m_Entity, height); }
 
     private:
         const GameServices* S() const;   // (EngineContext is defined below)
@@ -985,6 +1005,10 @@ namespace Lunex {
         const GameServices* s = m_Context ? m_Context->services : nullptr;
         return s && s->Size >= sizeof(GameServices) ? s : nullptr;
     }
+    inline bool InputAPI::Edge(int kind, int code, int state) const {
+        const GameServices* s = m_Context ? m_Context->services : nullptr;
+        return s && s->Size >= sizeof(GameServices) && s->InputEdge(kind, code, state);
+    }
     inline const GameServices* SaveAPI::S() const { return m_Context ? m_Context->services : nullptr; }
 
     // ========================================================================
@@ -1037,8 +1061,11 @@ namespace Lunex {
             scene = SceneAPI(Service<SceneService>("Lunex.Scene"));
             world = WorldAPI(Service<WorldService>("Lunex.World"));
             settings = SettingsAPI(Service<SettingsService>("Lunex.Settings"));
+            data = DataAPI(Service<DataService>("Lunex.Data"));
+            profiler = ProfilerAPI(Service<ProfilerService>("Lunex.Profiler"));
             gamepad = GamepadAPI(Service<GamepadService>("Lunex.Gamepad"));
             m_Gameplay = Service<GameplayService>("Lunex.Gameplay");
+            m_Reload = Service<ReloadService>("Lunex.Reload");
             physics = PhysicsAPI(m_Gameplay, m_Self);
             tags = TagsAPI(m_Gameplay, m_Self);
             interaction = InteractionAPI(m_Gameplay, m_Self);
@@ -1046,6 +1073,7 @@ namespace Lunex {
             behavior = BehaviorAPI(Service<BehaviorService>("Lunex.Behavior"), m_Self);
             sequence = SequenceAPI(Service<SequenceService>("Lunex.Sequence"), m_Self);
             nav = NavigationAPI(Service<NavigationService>("Lunex.Navigation"), m_Self);
+            route = RouteAPI(Service<RouteService>("Lunex.Route"), m_Self);
             perception = PerceptionAPI(Service<PerceptionService>("Lunex.Perception"), m_Self);
             music = MusicAPI(Service<MusicService>("Lunex.Music"));
             audioInfo = AudioInfoAPI(Service<AudioService>("Lunex.Audio"), m_Self);
@@ -1055,6 +1083,13 @@ namespace Lunex {
             text = TextOf(m_Self);
             sprite = SpriteOf(m_Self);
             ragdoll = RagdollOf(m_Self);
+            destructible = DestructibleOf(m_Self);
+            softBody = SoftBodyOf(m_Self);
+            fire = FireOf(m_Self);
+            forces = ForcesOf(m_Self);
+            looseGround = LooseGroundAPI(Service<LooseGroundService>("Lunex.LooseGround"), m_Self);
+            water = WaterOf(m_Self);
+            style = StyleOf(m_Self);
             rig = RigOf(m_Self);
             shapes = ShapeKeysOf(m_Self);
             animator = AnimatorOf(m_Self);
@@ -1112,17 +1147,27 @@ namespace Lunex {
         BehaviorAPI behavior;    // the behavior tree of the entity and its blackboard
         SequenceAPI sequence;    // cinematics
         NavigationAPI nav;       // paths on the navigation mesh, and the Nav Agent
+        RouteAPI route;          // walking along a curve
         PerceptionAPI perception;   // what the Perception component sees and hears
         MusicAPI music;          // the game's dynamic music
         AudioInfoAPI audioInfo;  // audio states, switches, entity parameters and voices
         NetworkAPI net;          // multiplayer: host, join, spawn for everyone, network variables and events
         WorldAPI world;          // sky and fog
         SettingsAPI settings;    // any option of the project settings
+        DataAPI data;            // the tables of the game (.ludata)
+        ProfilerAPI profiler;    // what the frames cost
         LightAPI light;          // the components of this entity (do nothing when it has none)
         CameraAPI camera;
         TextAPI text;
         SpriteAPI sprite;
         RagdollAPI ragdoll;
+        DestructibleAPI destructible;   // breaking it, and explosions
+        SoftBodyAPI softBody;    // pushing it, blowing it up, attaching it
+        FireAPI fire;            // lighting it, putting it out, explosions of gas
+        LooseGroundAPI looseGround;   // snow, sand and mud: how deep it is, holes, heaps
+        ForcesAPI forces;        // the Force Field of this entity, and the wind and the pushes at a point
+        WaterAPI water;          // the water at a point, splashes, and the Water component of this entity
+        StyleAPI style;          // the shaders of the image: the Render Style of this entity, or that of the scene
         RigAPI rig;              // drivers, constraints and custom properties of its skeleton
         ShapeKeysAPI shapes;     // shape keys of its model
         AnimatorAPI animator;    // parameters and states of its animation graph
@@ -1188,6 +1233,12 @@ namespace Lunex {
         CameraAPI CameraOf(void* entity) { return CameraAPI(Service<CameraService>("Lunex.Cameras"), entity); }
         TextAPI TextOf(void* entity) { return TextAPI(Service<TextService>("Lunex.Text"), entity); }
         SpriteAPI SpriteOf(void* entity) { return SpriteAPI(Service<SpriteService>("Lunex.Sprites"), entity); }
+        DestructibleAPI DestructibleOf(void* entity) { return DestructibleAPI(Service<DestructionService>("Lunex.Destruction"), entity); }
+        SoftBodyAPI SoftBodyOf(void* entity) { return SoftBodyAPI(Service<SoftBodyService>("Lunex.SoftBodies"), entity); }
+        FireAPI FireOf(void* entity) { return FireAPI(Service<FireService>("Lunex.Fire"), entity); }
+        ForcesAPI ForcesOf(void* entity) { return ForcesAPI(Service<ForceService>("Lunex.Forces"), entity); }
+        WaterAPI WaterOf(void* entity) { return WaterAPI(Service<WaterService>("Lunex.Water"), entity); }
+        StyleAPI StyleOf(void* entity) { return StyleAPI(Service<StyleService>("Lunex.Style"), entity); }
         RagdollAPI RagdollOf(void* entity) { return RagdollAPI(Service<RagdollService>("Lunex.Ragdolls"), entity); }
         RigAPI RigOf(void* entity) { return RigAPI(Service<RigService>("Lunex.Rigs"), entity); }
         ShapeKeysAPI ShapeKeysOf(void* entity) { return ShapeKeysAPI(Service<ShapeKeyService>("Lunex.ShapeKeys"), entity); }
@@ -1218,6 +1269,13 @@ namespace Lunex {
             if (m_Context && m_Context->RequestLoadScene) m_Context->RequestLoadScene(scenePath.c_str());
         }
 
+        // Gets another scene ready while this one goes on, a little every frame. LoadScene of the same path then changes to it
+        // with most of the work done. One at a time: another path replaces it, an empty one forgets it
+        //     PreloadScene("Scenes/Belfry.lunex");   ...   if (GetPreloadProgress() >= 1.0f) LoadScene("Scenes/Belfry.lunex");
+        void PreloadScene(const std::string& scenePath) { scene.Preload(scenePath); }
+        // 0 to 1 (ready); -1: none was asked for, or it could not be read
+        float GetPreloadProgress() { return scene.GetPreloadProgress(); }
+
         // ---------------- Game flow ----------------
         void SetTimeScale(float scale) { if (m_Context && m_Context->services) m_Context->services->SetTimeScale(scale); }
         float GetTimeScale() { return m_Context && m_Context->services ? m_Context->services->GetTimeScale() : 1.0f; }
@@ -1229,6 +1287,8 @@ namespace Lunex {
         void LockMouse(bool locked = true) { if (auto* s = Services()) s->LockMouse(locked); }
         bool IsMouseLocked()               { auto* s = Services(); return s && s->IsMouseLocked(); }
         Vec2 GetMouseDelta()               { Vec2 d(0, 0); if (auto* s = Services()) s->GetMouseDelta(&d.x, &d.y); return d; }
+        // Notches the wheel turned this frame: y 1 away from the user, -1 towards them; x for wheels that tilt. 0 while it is still
+        Vec2 GetMouseWheel()               { Vec2 w(0, 0); if (auto* s = Services()) s->GetMouseWheel(&w.x, &w.y); return w; }
         const GameServices* Services() const {
             const GameServices* s = m_Context ? m_Context->services : nullptr;
             return s && s->Size >= sizeof(GameServices) ? s : nullptr;
@@ -1281,7 +1341,27 @@ namespace Lunex {
             AddVar(meta);
         }
 
+        // Editor, script saved while the game runs: its new version replaces it without stopping. Start runs again,
+        // public variables the game changed keep their value, and so do these. Call it in Start, like RegisterVar;
+        // from then on the variable has the value the earlier version left
+        void KeepVar(const std::string& name, float* var)       { Keep(name, VarType::Float, var); }
+        void KeepVar(const std::string& name, int* var)         { Keep(name, VarType::Int, var); }
+        void KeepVar(const std::string& name, bool* var)        { Keep(name, VarType::Bool, var); }
+        void KeepVar(const std::string& name, Vec2* var)        { Keep(name, VarType::Vec2, var); }
+        void KeepVar(const std::string& name, Vec3* var)        { Keep(name, VarType::Vec3, var); }
+        void KeepVar(const std::string& name, std::string* var) { Keep(name, VarType::String, var); }
+
+        // In Start and OnDestroy: the script is being replaced by its new version, the game goes on
+        // (to leave alone what it already created)
+        bool IsReloading() const { return m_Reload && m_Reload->IsReloading(); }
+
     private:
+        void Keep(const std::string& name, VarType type, void* var) {
+            if (!m_Reload) return;
+            m_Reload->Restore(name.c_str(), static_cast<int>(type), var);
+            m_Reload->Keep(name.c_str(), static_cast<int>(type), var);
+        }
+
         void CallStart() {
             if (m_Started) return;
             m_Started = true;
@@ -1324,7 +1404,7 @@ namespace Lunex {
 
         // Re-registering a name (Start runs again on every Play) replaces the entry
         void AddVar(const VarMetadata& meta) {
-            ApplyInspectorOverride(meta);
+            if (!m_Reload || !m_Reload->Restore(meta.Name.c_str(), static_cast<int>(meta.Type), meta.DataPtr)) ApplyInspectorOverride(meta);
             for (auto& existing : m_PublicVariables) {
                 if (existing.Name == meta.Name) { existing = meta; return; }
             }
@@ -1351,6 +1431,7 @@ namespace Lunex {
 
         void* m_Self = nullptr;
         const GameplayService* m_Gameplay = nullptr;
+        const ReloadService* m_Reload = nullptr;
         uint64_t m_LastEvent = 0;
 
         EngineContext* m_Context = nullptr;

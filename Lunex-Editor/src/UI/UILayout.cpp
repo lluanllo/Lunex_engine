@@ -5,8 +5,25 @@
 
 #include "stpch.h"
 #include "UILayout.h"
+#include "UI/Controls/ContextMenu.h"
 
 namespace Lunex::UI {
+
+	bool BeginGraphWindow(const char* title, bool& open, int& focus) {
+		static ImGuiID s_Dock = 0;
+		const ImGuiWindow* viewport = ImGui::FindWindowByName("Viewport");
+		const ImGuiID dock = s_Dock && ImGui::DockBuilderGetNode(s_Dock) ? s_Dock : viewport ? viewport->DockId : 0;
+		if (dock) ImGui::SetNextWindowDockID(dock, ImGuiCond_FirstUseEver);
+		// Its size once taken out of there
+		const ImVec2 area = ImGui::GetMainViewport()->WorkSize;
+		ImGui::SetNextWindowSize(ImVec2(area.x * 0.8f, area.y * 0.75f), ImGuiCond_FirstUseEver);
+		if (focus > 0) { ImGui::SetNextWindowFocus(); focus--; }
+
+		ScopedStyle padding(ImGuiStyleVar_WindowPadding, ImVec2(0, 0));
+		const bool visible = ImGui::Begin(title, &open, ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse | ImGuiWindowFlags_NoCollapse);
+		if (visible) s_Dock = ImGui::GetWindowDockID();
+		return visible;
+	}
 
 	// ============================================================================
 	// PANEL & WINDOW COMPONENTS
@@ -200,11 +217,11 @@ namespace Lunex::UI {
 			}
 		}
 		
-		if (canRemove && ImGui::BeginPopup("ComponentSettings")) {
-			if (ImGui::MenuItem("Remove component")) {
+		if (canRemove && ContextMenu::Begin("ComponentSettings")) {
+			if (ContextMenu::DangerItem("Remove component", Icon::Trash)) {
 				result.removeClicked = true;
 			}
-			ImGui::EndPopup();
+			ContextMenu::End();
 		}
 		
 		if (result.isOpen) {
@@ -311,7 +328,7 @@ namespace Lunex::UI {
 	// ============================================================================
 	
 	bool BeginTabBar(const std::string& id, ImGuiTabBarFlags flags) {
-		return ImGui::BeginTabBar(id.c_str(), flags);
+		return ImGui::BeginTabBar(id.c_str(), flags | ImGuiTabBarFlags_DrawSelectedOverline);   // the line that marks the open tab
 	}
 	
 	void EndTabBar() {

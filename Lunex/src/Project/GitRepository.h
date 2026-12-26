@@ -11,8 +11,10 @@
  * Calls run git and wait for it: use them from a worker thread.
  */
 
+#include <atomic>
 #include <cstdint>
 #include <filesystem>
+#include <mutex>
 #include <string>
 #include <vector>
 
@@ -56,17 +58,45 @@ namespace Lunex {
 		bool Merging = false;            // a merge / revert / cherry-pick stopped on conflicts
 	};
 
+	// The little that the card of a project shows
+	struct GitSummary {
+		bool Repository = false;
+		std::string Branch;      // empty when detached
+		int Changes = 0;         // files
+		int Ahead = 0, Behind = 0;
+	};
+
+	// How far a command that runs on another thread is, and how to stop it
+	class GitProgress {
+	public:
+		std::atomic<bool> Cancel{ false };
+
+		void Get(std::string& what, float& fraction) const { std::scoped_lock lock(m_Mutex); what = m_What; fraction = m_Fraction; }
+		// A line of git --progress: "Receiving objects:  45% (450/1000), 1.20 MiB | 1.10 MiB/s"
+		void Read(const std::string& line);
+
+	private:
+		mutable std::mutex m_Mutex;
+		std::string m_What;
+		float m_Fraction = -1.0f;
+	};
+
 	class GitRepository {
 	public:
 		explicit GitRepository(std::filesystem::path projectDirectory) : m_Dir(std::move(projectDirectory)) {}
 
 		static bool IsAvailable(std::string* version = nullptr);
 		static bool HasLFS();
+		// Into a folder that does not exist or is empty. What it left is deleted when it is canceled or fails
+		static GitResult Clone(const std::string& url, const std::filesystem::path& folder, GitProgress* progress = nullptr);
+		// The name git gives to the folder of an address: "https://github.com/me/game.git" -> "game"
+		static std::string FolderOf(const std::string& url);
 
 		const std::filesystem::path& GetDirectory() const { return m_Dir; }
 		bool Exists() const;                       // the project folder is itself a repository
 		GitResult Init(bool lfs);
 		GitState Read(int maxCommits = 2000) const;
+		GitSummary ReadSummary() const;            // one git call
 
 		GitResult Commit(const std::string& message, const std::vector<std::string>& exclude = {});
 		GitResult CreateBranch(const std::string& name, const std::string& from, bool checkout);

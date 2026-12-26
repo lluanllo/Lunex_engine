@@ -10,10 +10,15 @@ namespace Lunex::TextureReference {
 		if (reference.empty() || reference[0] == '*') return {};
 		std::string slashes = reference;
 		std::replace(slashes.begin(), slashes.end(), '\\', '/');
+		const std::string name = std::filesystem::path(slashes).filename().string();
 		const std::string candidates[] = {
 			modelDirectory + "/" + reference,
 			modelDirectory + "/" + slashes,
-			modelDirectory + "/" + std::filesystem::path(slashes).filename().string(),   // name only
+			// Name only: next to the model, or in the folders where packs of models keep their images
+			modelDirectory + "/" + name,
+			modelDirectory + "/textures/" + name,
+			modelDirectory + "/maps/" + name,
+			modelDirectory + "/../textures/" + name,
 		};
 		std::error_code error;
 		for (const std::string& candidate : candidates)

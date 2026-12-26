@@ -5,6 +5,9 @@
 #include "Physics/PhysicsLayers.h"
 #include "Scene/Components.h"
 #include "Scene/Entity.h"
+#include "Scene/Systems/SoftBodySystem.h"
+#include "Scene/Systems/WaterSystem.h"
+#include "Scene/Systems/LooseGroundSystem.h"
 
 #include <algorithm>
 #include <cmath>
@@ -29,7 +32,7 @@ namespace Lunex {
 		// What the capsule meets: neither itself, nor the other parts of its entity, nor what said it does not
 		// collide with it (the bones of a ragdoll on the character or below it)
 		bool Foreign(const btCollisionObject* o, const btCollisionObject* self) {
-			return o != self && !BodyOwner::Same(o, self) && o->checkCollideWith(self) && self->checkCollideWith(o);
+			return o != self && !BodyOwner::Same(o, self) && !BodyOwner::IsLooseTop(o) && o->checkCollideWith(self) && self->checkCollideWith(o);
 		}
 
 		// The layers the capsule collides with
@@ -39,6 +42,13 @@ namespace Lunex {
 				callback.m_collisionFilterGroup = proxy->m_collisionFilterGroup;
 				callback.m_collisionFilterMask = proxy->m_collisionFilterMask;
 			}
+		}
+
+		// The soft body whose skin it touched
+		SoftBodyComponent* SoftOf(entt::registry& registry, const btCollisionObject* o) {
+			if (!BodyOwner::IsSoft(o)) return nullptr;
+			const entt::entity owner = BodyOwner::Of(o);
+			return registry.valid(owner) ? registry.try_get<SoftBodyComponent>(owner) : nullptr;
 		}
 
 		struct SweepHit : btCollisionWorld::ClosestConvexResultCallback {
@@ -82,14 +92,14 @@ namespace Lunex {
 		struct Overlap : btCollisionWorld::ContactResultCallback {
 			const btCollisionObject* Self = nullptr;
 			glm::vec3 Push{ 0.0f };
-			float Deepest = 0.0f;
+			float Deepest = 0.0f, Side = 0.0f;   // Side: how far into a wall it may be
 			bool needsCollision(btBroadphaseProxy* proxy) const override {
 				auto* o = static_cast<btCollisionObject*>(proxy->m_clientObject);
 				return Foreign(o, Self) && o->hasContactResponse() && ContactResultCallback::needsCollision(proxy);
 			}
 			btScalar addSingleResult(btManifoldPoint& p, const btCollisionObjectWrapper* a, int, int, const btCollisionObjectWrapper*, int, int) override {
 				const float depth = -p.getDistance();
-				if (depth <= Deepest) return 0.0f;
+				if (depth <= Deepest || (depth <= Side && std::abs(p.m_normalWorldOnB.y()) < 0.7f)) return 0.0f;
 				Deepest = depth;
 				Push = Glm(p.m_normalWorldOnB) * (a->getCollisionObject() == Self ? depth : -depth);
 				return 0.0f;
@@ -150,9 +160,51 @@ namespace Lunex {
 
 	btRigidBody* CharacterSystem3D::BodyOf(CharacterController3DComponent& c) { return Of(c) ? Of(c)->Body.get() : nullptr; }
 
+	bool CharacterSystem3D::SetHeight(Entity entity, float height) {
+		if (!entity || !entity.HasComponent<CharacterController3DComponent>()) return false;
+		auto& c = entity.GetComponent<CharacterController3DComponent>();
+		const float radius = std::max(c.Radius, 0.05f);
+		height = std::max(height, 2.0f * radius);
+		const float change = (height - std::max(c.Height, 2.0f * radius)) * 0.5f;
+		Capsule* r = Of(c);
+		btDiscreteDynamicsWorld* world = World();
+		if (std::abs(change) < 1e-5f) return true;
+		Scene& scene = *entity.GetScene();
+		const glm::vec3 at = scene.GetWorldPose(entity).Translation;
+		if (r && world) {
+			// (the growth is all at the top)
+			if (change > 0.0f && SweepCapsule(*r, at, at + glm::vec3(0.0f, change * 2.0f, 0.0f)).Hit) return false;
+			const float skin = std::clamp(c.SkinWidth, 0.005f, radius * 0.5f), straight = std::max(height - 2.0f * radius, 0.01f);
+			world->removeRigidBody(r->Body.get());
+			auto shape = std::make_unique<btCapsuleShape>(radius, straight);
+			r->Body->setCollisionShape(shape.get());
+			r->Shape = std::move(shape);
+			r->Sweep = std::make_unique<btCapsuleShape>(radius - skin * 0.5f, straight);
+			btTransform t = r->Body->getWorldTransform();
+			t.setOrigin(Bt(at + glm::vec3(0.0f, change, 0.0f)));
+			r->Body->setWorldTransform(t);
+			PhysicsLayers::Add(*world, *r->Body, std::clamp(c.Layer, 0, PhysicsLayers::kCount - 1));
+		}
+		c.Height = height;
+		scene.SetWorldPosition(entity, at + glm::vec3(0.0f, change, 0.0f));
+		// (not a teleport: it keeps its speed and its ground)
+		c.LastSynced += glm::vec3(0.0f, change, 0.0f);
+		c.GroundPoint.y += change;
+		c.GroundLocal.y += change;
+		return true;
+	}
+
+	void CharacterSystem3D::SetVelocity(CharacterController3DComponent& c, const glm::vec3& velocity) {
+		c.Velocity = velocity;
+		if (velocity.y <= 0.05f) return;
+		c.IsGrounded = false;
+		c.GroundObject = nullptr;
+		c.SinceGround = 1e3f;      // (no jump on top of it)
+	}
+
 	void CharacterSystem3D::Create(entt::entity e) {
 		auto& c = m_Context->Registry->get<CharacterController3DComponent>(e);
-		const auto& t = m_Context->Registry->get<TransformComponent>(e);
+		const TransformComponent t = m_Context->OwningScene->GetWorldPose({ e, m_Context->OwningScene });
 		const float radius = std::max(c.Radius, 0.05f), skin = std::clamp(c.SkinWidth, 0.005f, radius * 0.5f);
 		const float straight = std::max(c.Height - 2.0f * radius, 0.01f);
 		auto* r = new Capsule();
@@ -174,6 +226,7 @@ namespace Lunex {
 	void CharacterSystem3D::Step(CharacterController3DComponent& c, glm::vec3& position, float dt) {
 		Capsule& r = *Of(c);
 		btDiscreteDynamicsWorld* world = World();
+		entt::registry& registry = *m_Context->Registry;
 		const float skin = std::clamp(c.SkinWidth, 0.005f, c.Radius * 0.5f), walkable = std::cos(glm::radians(std::clamp(c.MaxSlopeAngle, 0.0f, 89.0f)));
 		const glm::vec3 up(0.0f, 1.0f, 0.0f);
 		auto place = [&](const glm::vec3& p) {
@@ -187,16 +240,28 @@ namespace Lunex {
 			place(position);
 			Overlap o;
 			o.Self = r.Body.get();
+			// (what it moves with is thinner by half the skin: pushed back before that touches a step, it would never climb it)
+			o.Side = skin * 0.5f + 0.005f;
 			TakeFilter(o, o.Self);
 			world->contactTest(r.Body.get(), o);
 			if (o.Deepest <= skin * 0.25f) break;
-			position += o.Push * 1.02f;
+			// (out of what it could stand on straight up: along the edge of a step it would go back down)
+			const float tilt = o.Push.y / o.Deepest;
+			position += tilt > 0.7f ? up * (o.Deepest / tilt * 1.02f) : o.Push * 1.02f;
 		}
 
 		// ---- Velocity ----
-		const float grip = 1.0f - std::exp(-(c.IsGrounded ? c.GroundAcceleration : c.AirAcceleration) * dt);
-		c.Velocity.x += (c.MoveInput.x - c.Velocity.x) * grip;
-		c.Velocity.z += (c.MoveInput.z - c.Velocity.z) * grip;
+		// In water: how much of its height is held up when it neither sinks nor rises
+		constexpr float kHeadOut = 0.82f;
+		const bool wet = c.InWater > 0.0f;
+		const bool swims = wet && c.Floats && c.InWater > (c.Swimming ? kHeadOut - 0.12f : kHeadOut);
+		if (swims) { c.IsGrounded = false; c.GroundObject = nullptr; }
+		const float held = glm::smoothstep(0.2f, kHeadOut, c.InWater);
+		const float grip = 1.0f - std::exp(-(c.IsGrounded ? c.GroundAcceleration : std::max(c.AirAcceleration, 5.0f * c.InWater)) * dt);
+		// (feet on the bottom hold on against the current, until there is too much of it)
+		const glm::vec3 wanted = wet ? c.MoveInput * glm::mix(1.0f, std::max(c.SwimSpeed, 0.0f), held) + c.WaterVelocity * (c.IsGrounded ? held * held : std::min(c.InWater * 2.0f, 1.0f)) : c.MoveInput;
+		c.Velocity.x += (wanted.x - c.Velocity.x) * grip;
+		c.Velocity.z += (wanted.z - c.Velocity.z) * grip;
 		bool jumped = false;
 		if (c.JumpRequest > 0.0f && c.SinceGround < c.CoyoteTime) {
 			// (what it jumped from keeps carrying it)
@@ -208,15 +273,33 @@ namespace Lunex {
 			c.JumpRequest = 0.0f;
 			jumped = true;
 		}
+		else if (c.JumpRequest > 0.0f && swims) {
+			// Out of the water, enough to reach a low edge
+			c.Velocity.y = std::max(c.Velocity.y, c.JumpRequest * (c.InWater < 0.95f ? 0.85f : 0.45f));
+			c.JumpRequest = 0.0f;
+		}
 		else if (c.IsGrounded && c.Velocity.y < 0.0f) c.Velocity.y = 0.0f;
-		if (!c.IsGrounded) c.Velocity += Glm(world->getGravity()) * (c.GravityScale * dt);
+		if (!c.IsGrounded) {
+			const glm::vec3 fall = Glm(world->getGravity()) * c.GravityScale;
+			if (wet && c.SwimInput != 0.0f && c.Floats) c.Velocity.y += (c.SwimInput + c.WaterVelocity.y - c.Velocity.y) * grip;   // (it dives, or comes up)
+			else c.Velocity += fall * ((c.Floats ? 1.0f - c.InWater / kHeadOut : 1.0f - 0.7f * c.InWater) * dt);
+			if (wet) c.Velocity.y += (c.WaterVelocity.y - c.Velocity.y) * (1.0f - std::exp(-3.0f * c.InWater * dt));
+		}
 		c.Velocity.y = std::max(c.Velocity.y, -60.0f);
 
 		// ---- Collide and slide ----
 		auto push = [&](const Touch& t) {
 			auto* body = const_cast<btRigidBody*>(btRigidBody::upcast(t.Object));
-			if (!body || body->isStaticOrKinematicObject()) return;
 			const glm::vec3 n = -t.Normal;
+			if (auto* soft = SoftOf(registry, t.Object)) {
+				glm::vec3 moves(0.0f);
+				SoftBodySystem::GetVelocity(*soft, moves);
+				// (no more than somebody of that weight can push without slipping)
+				const float closing = glm::dot(c.Velocity - moves, n), most = 0.6f * world->getGravity().length() * dt;
+				if (closing > 0.0f) SoftBodySystem::Push(*soft, t.Point, n * (std::min(closing, most) * c.PushMass), c.Radius);
+				return;
+			}
+			if (!body || body->isStaticOrKinematicObject()) return;
 			const float closing = glm::dot(c.Velocity - Glm(body->getLinearVelocity()), n);
 			if (closing <= 0.0f) return;
 			// Like somebody of PushMass: light things move at once, heavy ones hardly
@@ -285,7 +368,8 @@ namespace Lunex {
 
 		// ---- Ground ----
 		c.IsGrounded = false;
-		if (!(c.Velocity.y > 0.05f && !wasGrounded) && !jumped) {
+		c.Swimming = swims;
+		if (!(c.Velocity.y > 0.05f && !wasGrounded) && !jumped && !swims) {
 			const float reach = skin + (wasGrounded ? c.StepHeight : 0.02f);   // down stairs and slopes it stays on them
 			const Touch t = SweepCapsule(r, position, position - up * reach);
 			if (t.Hit) {
@@ -300,6 +384,7 @@ namespace Lunex {
 					const auto* body = btRigidBody::upcast(t.Object);
 					c.GroundObject = t.Object;
 					// Its weight on what it stands on
+					if (auto* soft = SoftOf(registry, t.Object)) SoftBodySystem::Push(*soft, t.Point, Glm(world->getGravity()) * (c.PushMass * dt), c.Radius);
 					if (body && !body->isStaticOrKinematicObject()) {
 						auto* moving = const_cast<btRigidBody*>(body);
 						moving->activate();
@@ -325,25 +410,29 @@ namespace Lunex {
 			for (auto k : registry.view<TransformComponent, Rigidbody3DComponent>()) {
 				auto& rb = registry.get<Rigidbody3DComponent>(k);
 				if (rb.Type != Rigidbody3DComponent::BodyType::Kinematic || !rb.RuntimeBody) continue;
-				btRigidBody* body = static_cast<RigidBodyComponent*>(rb.RuntimeBody)->GetRigidBody();
+				auto* component = static_cast<RigidBodyComponent*>(rb.RuntimeBody);
+				btRigidBody* body = component->GetRigidBody();
 				moved.push_back({ body, body->getWorldTransform() });
-				body->setWorldTransform(PoseOf(registry.get<TransformComponent>(k)));
+				body->setWorldTransform(PoseOf(m_Context->OwningScene->GetWorldPose({ k, m_Context->OwningScene })) * component->GetOffset());
 				World()->updateSingleAabb(body);
 			}
+		WaterSystem* const water = registry.view<WaterComponent>().size() > 0 ? m_Context->OwningScene->GetSystem<WaterSystem>() : nullptr;
+		LooseGroundSystem* const loose = registry.view<LooseGroundComponent>().size() > 0 ? m_Context->OwningScene->GetSystem<LooseGroundSystem>() : nullptr;
 		for (auto e : registry.view<TransformComponent, CharacterController3DComponent>()) {
 			auto& c = registry.get<CharacterController3DComponent>(e);
-			auto& t = registry.get<TransformComponent>(e);
 			if (!c.RuntimeController) Create(e);
+			Entity entity{ e, m_Context->OwningScene };
+			glm::vec3 at = m_Context->OwningScene->GetWorldPose(entity).Translation;   // the capsule lives in the world
 			// Another player's character: where the network puts it
 			if (c.NetworkDriven) {
 				c.Velocity = c.GroundVelocity = glm::vec3(0.0f);
 				c.MoveInput = glm::vec3(0.0f);
 				c.JumpRequest = 0.0f;
-				c.LastSynced = t.Translation;
+				c.LastSynced = at;
 				continue;
 			}
 			// Moved by a script (a teleport): nothing is pushed on the way
-			if (glm::length(t.Translation - c.LastSynced) > 1e-4f) {
+			if (glm::length(at - c.LastSynced) > 1e-4f) {
 				c.Velocity = c.GroundVelocity = glm::vec3(0.0f);
 				c.IsGrounded = false;
 				c.GroundObject = nullptr;
@@ -354,27 +443,45 @@ namespace Lunex {
 				if (c.IsGrounded && c.GroundObject && InWorld(static_cast<const btCollisionObject*>(c.GroundObject))) {
 					const glm::vec3 now = Glm(static_cast<const btCollisionObject*>(c.GroundObject)->getWorldTransform() * Bt(c.GroundLocal));
 					const glm::vec3 d = now - c.GroundPoint;
-					if (glm::dot(d, d) < 4.0f) { t.Translation += d; c.StandHeight += d.y; c.GroundVelocity = d / dt; }
+					if (glm::dot(d, d) < 4.0f) { at += d; c.StandHeight += d.y; c.GroundVelocity = d / dt; }
 				}
 			}
 			if (dt > 0.0f) {
+				// The water it is in
+				const float height = std::max(c.Height, 2.0f * c.Radius), was = c.InWater;
+				const glm::vec3 feet = at - glm::vec3(0.0f, height * 0.5f, 0.0f);
+				WaterSystem::Place place;
+				bool in = water && water->Find(feet, place) && place.Under > 0.0f;
+				// (its feet can be in the ground of the shore, or deeper than the water is)
+				if (water && !in) in = water->Find(at, place) && place.Under > -height * 0.5f && (place.Under += height * 0.5f) > 0.0f;
+				c.InWater = in ? std::clamp(place.Under / height, 0.0f, 1.0f) : 0.0f;
+				c.WaterVelocity = in ? place.Velocity : glm::vec3(0.0f);
+				if (!in) c.Swimming = false;
+				if (in && was <= 0.0f && c.Velocity.y < -1.5f) water->Splash(place.Surface, c.Radius * 2.0f, std::min(-c.Velocity.y * 0.03f, 0.3f), std::min(-c.Velocity.y * 0.15f, 1.0f));
+				// Snow and sand hold its legs back, the deeper it is in them
+				if (LooseGroundSystem::Place on; loose && c.IsGrounded && loose->Find(feet, on)) {
+					const float deep = std::clamp((on.Surface.y - feet.y) / (0.3f * height), 0.0f, 1.0f);
+					c.MoveInput *= 1.0f - std::clamp(on.Of.GetComponent<LooseGroundComponent>().Slows, 0.0f, 1.0f) * deep;
+				}
 				// The same movement at any frame rate
 				float left = std::min(dt, 0.1f);
-				glm::vec3 p = t.Translation;
+				glm::vec3 p = at;
 				while (left > 1e-6f) {
 					const float step = std::min(left, 1.0f / 60.0f);
 					Step(c, p, step);
 					left -= step;
 				}
-				t.Translation = p;
+				at = p;
+				m_Context->OwningScene->SetWorldPosition(entity, at);
 				if (c.IsGrounded && c.GroundObject) {
 					c.GroundPoint = p;
 					c.GroundLocal = Glm(static_cast<const btCollisionObject*>(c.GroundObject)->getWorldTransform().inverse() * Bt(p));
 				}
 				c.JumpRequest = 0.0f;
+				c.SwimInput = 0.0f;
 				c.MoveInput = glm::vec3(0.0f);   // asked for again every frame
 			}
-			c.LastSynced = t.Translation;
+			c.LastSynced = at;
 		}
 		for (const Moved& k : moved) {
 			k.Body->setWorldTransform(k.Before);

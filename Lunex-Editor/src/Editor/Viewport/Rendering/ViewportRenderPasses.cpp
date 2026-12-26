@@ -26,7 +26,8 @@ namespace Lunex::ViewportRenderPasses {
 			if (mode != SceneMode::Play) { renderSystem.RenderPostLighting(camera); return; }
 			Entity gameCamera = scene.GetPrimaryCameraEntity();
 			if (gameCamera)
-				renderSystem.RenderPostLightingRuntime(gameCamera.GetComponent<CameraComponent>().Camera, scene.GetWorldTransform(gameCamera));
+				renderSystem.RenderPostLightingRuntime(gameCamera.GetComponent<CameraComponent>().Camera, scene.GetCameraTransform(gameCamera));
+			else renderSystem.RenderPostLighting(camera);
 		}
 	}
 
@@ -54,7 +55,7 @@ namespace Lunex::ViewportRenderPasses {
 		ViewportShading shading, const EntitySelection& selection) {
 		const bool vulkan = IsVulkan();
 		const bool deferred = !vulkan && DeferredRenderer::IsEnabled();
-		const bool wires = !vulkan && mode != SceneMode::Play && shading != ViewportShading::Rendered;
+		const bool wires = !vulkan && mode != SceneMode::Play && shading != ViewportShading::Rendered && shading != ViewportShading::TriangleGroups;
 		if (!vulkan && !deferred) {   // forward OpenGL drew everything in the scene update
 			if (wires) OpenGLWireframe::Draw(scene, camera, selection, shading);
 			return;
@@ -64,7 +65,7 @@ namespace Lunex::ViewportRenderPasses {
 		const bool gpu = !vulkan;
 		SceneRenderSystem* renderSystem = scene.GetSystem<SceneRenderSystem>();
 
-		if (deferred) { ProfileScope scope("Lighting", gpu); DeferredRenderer::ExecuteLightingPass(target); }
+		if (deferred) { ProfileScope scope("Lighting", gpu); DeferredRenderer::ExecuteLightingPass(target, &scene); }
 		if (renderSystem) { ProfileScope scope("Sky, sprites, particles", gpu); DrawPostLighting(*renderSystem, scene, mode, camera); }
 		if (deferred) { ProfileScope scope("Post-processing", gpu); DeferredRenderer::ExecutePostProcessing(target); }
 		if (wires) {
@@ -77,31 +78,6 @@ namespace Lunex::ViewportRenderPasses {
 			ProfileScope scope("Editor overlays", gpu);
 			renderSystem->RenderPostLightingOverlays(camera);
 		}
-	}
-
-	void ReportCounters() {
-		FrameProfiler::RenderCounters counters;
-		if (IsVulkan()) {
-			const auto& vk = VulkanSceneRenderer::Get().GetStats();
-			counters.GeometryDrawCalls = vk.DrawCalls + vk.ShadowDrawCalls;
-			counters.Meshes = vk.Meshes;
-			counters.CulledMeshes = vk.Culled;
-			counters.Triangles = vk.Triangles;
-			FrameProfiler::ReportGpuTime("Vulkan scene", vk.GpuMs);
-		}
-		else {
-			const auto deferred = DeferredRenderer::GetStats();
-			const auto stats3D = Renderer3D::GetStats();
-			counters.GeometryDrawCalls = deferred.GeometryDrawCalls + stats3D.DrawCalls;
-			counters.LightingDrawCalls = deferred.LightingDrawCalls;
-			counters.Meshes = deferred.MeshCount + stats3D.MeshCount;
-			counters.CulledMeshes = deferred.CulledMeshes;
-			counters.Triangles = static_cast<uint64_t>(deferred.TriangleCount) + stats3D.TriangleCount;
-		}
-		const auto stats2D = Renderer2D::GetStats();
-		counters.DrawCalls2D = stats2D.DrawCalls;
-		counters.Quads2D = stats2D.QuadCount;
-		FrameProfiler::SetRenderCounters(counters);
 	}
 
 }

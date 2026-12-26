@@ -9,6 +9,7 @@
 #include "UI/Icons/Icons.h"
 #include "UI/UICore.h"
 
+#include "UI/Controls/ContextMenu.h"
 #include <imgui.h>
 
 #include <algorithm>
@@ -148,13 +149,14 @@ namespace Lunex {
 		if (dim) ImGui::PopStyleColor();
 		if (ImGui::IsItemClicked() && !ImGui::IsItemToggledOpen()) m_Selection.Click(entity, ImGui::GetIO().KeyShift, ImGui::GetIO().KeyCtrl);
 		if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayNormal)) ImGui::SetTooltip("%s", InterfaceElements::TypeName(entity));
-		if (ImGui::BeginPopupContextItem("##nodemenu")) {
+		if (ImGui::IsItemHovered() && ImGui::IsMouseReleased(ImGuiMouseButton_Right)) ImGui::OpenPopup("##nodemenu");
+		if (UI::ContextMenu::Begin("##nodemenu")) {
 			if (!m_Selection.Contains(entity)) m_Selection.Select(entity);
 			const bool only = m_Only == static_cast<uint32_t>(entity);
-			if (ImGui::MenuItem("Show only this", nullptr, only)) m_Only = only ? 0xFFFFFFFFu : static_cast<uint32_t>(entity);
-			if (ImGui::MenuItem("Duplicate", "Ctrl+D", false, m_Editing)) m_Operations.DuplicateSelection();
-			if (ImGui::MenuItem("Delete", "Del", false, m_Editing)) m_Operations.DeleteSelectionWithChildren();
-			ImGui::EndPopup();
+			if (UI::ContextMenu::CheckItem("Show Only This", UI::Icon::Eye, only)) m_Only = only ? 0xFFFFFFFFu : static_cast<uint32_t>(entity);
+			if (UI::ContextMenu::Item("Duplicate", UI::Icon::Duplicate, "Ctrl+D", m_Editing)) m_Operations.DuplicateSelection();
+			if (m_Editing && UI::ContextMenu::DangerItem("Delete", UI::Icon::Trash, "Del")) m_Operations.DeleteSelectionWithChildren();
+			UI::ContextMenu::End();
 		}
 		if (m_Editing && ImGui::BeginDragDropSource()) {
 			ImGui::SetDragDropPayload(UI::PAYLOAD_ENTITY_NODE, &entity, sizeof(Entity));

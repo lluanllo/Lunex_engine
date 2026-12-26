@@ -51,9 +51,18 @@ namespace Lunex::VulkanScene {
 		Height = OutputHeight;
 	}
 
-	void ViewTargets::EnsureUpscaleImages() {
+	void ViewTargets::EnsureUpscaleImages(Upscaler method) {
+		if (UpscaledBy != method) { UpscaledBy = method; UpscaleValid = false; }
 		if (!SizeIs(Upscale.HDR, OutputWidth, OutputHeight)) { Upscale.HDR = HDRTarget(OutputWidth, OutputHeight); UpscaleValid = false; }
-		if (!SizeIs(Upscale.Motion, RenderWidth, RenderHeight)) Upscale.Motion = Target(RenderWidth, RenderHeight, RHI::TextureFormat::RG16F);
+		if (method == Upscaler::Dlss) {
+			if (!SizeIs(Upscale.Motion, RenderWidth, RenderHeight)) Upscale.Motion = Target(RenderWidth, RenderHeight, RHI::TextureFormat::RG16F);
+			Upscale.History.reset(); Upscale.Next.reset();
+		}
+		else if (!SizeIs(Upscale.History, OutputWidth, OutputHeight)) {
+			for (auto* t : { &Upscale.History, &Upscale.Next }) *t = Target(OutputWidth, OutputHeight, RHI::TextureFormat::RGBA16F);
+			Upscale.Motion.reset();
+			UpscaleValid = false;
+		}
 		if (!Upscales()) {
 			Upscale.Depth.reset(); Upscale.Entity.reset(); Upscale.Velocity.reset();
 			return;
@@ -81,15 +90,17 @@ namespace Lunex::VulkanScene {
 		Upscale = {};
 		UpscaleValid = false;
 		SceneColor.reset();
+		SceneDepth.reset();
 		Bloom.clear();
 		Flare.reset();
 		Blur.reset();
 		GodRays.reset();
-		TemporalHistory.reset(); TemporalNext.reset(); ToneMapped.reset();
+		TemporalHistory.reset(); TemporalNext.reset(); ToneMapped.reset(); Styled.reset();
 		TemporalValid = false;
 		GITrace.reset(); GIHistory[0].reset(); GIHistory[1].reset(); GIFilter.reset();
 		GIValid = false;
 		Volume[0].reset(); Volume[1].reset();
+		Fog = {};
 		Occlusion[0].reset(); Occlusion[1].reset();
 		if (HDR) {
 			if (renderChanged) {
@@ -146,6 +157,18 @@ namespace Lunex::VulkanScene {
 	void ViewTargets::EnsureOcclusion() {
 		if (Occlusion[0]) return;
 		for (auto& t : Occlusion) t = Target(Width, Height, RHI::TextureFormat::R16F);
+	}
+
+	void ViewTargets::CopyDepthToSceneDepth(VkCommandBuffer cmd) {
+		if (!SizeIs(SceneDepth, Width, Height)) SceneDepth = Target(Width, Height, RHI::TextureFormat::Depth32F);
+		Depth->Transition(cmd, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL);
+		SceneDepth->Transition(cmd, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL);
+		VkImageCopy copy{};
+		copy.srcSubresource = copy.dstSubresource = { VK_IMAGE_ASPECT_DEPTH_BIT, 0, 0, 1 };
+		copy.extent = { Width, Height, 1 };
+		vkCmdCopyImage(cmd, Depth->GetImage(), VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, SceneDepth->GetImage(), VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &copy);
+		Depth->Transition(cmd, VK_IMAGE_LAYOUT_DEPTH_ATTACHMENT_OPTIMAL);
+		SceneDepth->Transition(cmd, VK_IMAGE_LAYOUT_DEPTH_STENCIL_READ_ONLY_OPTIMAL);
 	}
 
 	void ViewTargets::CopyHDRToSceneColor(VkCommandBuffer cmd) {

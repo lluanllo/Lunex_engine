@@ -140,7 +140,7 @@ namespace Lunex::RHI::Vk {
 		}
 		VkMemoryRequirements req;
 		vkGetImageMemoryRequirements(ctx.GetDevice(), m_Image, &req);
-		m_Memory = ctx.Allocate(req, VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT);
+		m_Memory = ctx.Allocate(req, VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT, m_Desc.IsRenderTarget || m_Desc.IsStorage ? MemoryUse::Targets : MemoryUse::Textures);
 		if (!m_Memory.IsValid()) {
 			LNX_LOG_ERROR("Vulkan: no memory for a {0}x{1} image", m_Desc.Width, m_Desc.Height);
 			vkDestroyImage(ctx.GetDevice(), m_Image, nullptr);
@@ -149,7 +149,7 @@ namespace Lunex::RHI::Vk {
 		}
 		vkBindImageMemory(ctx.GetDevice(), m_Image, m_Memory.Memory, m_Memory.Offset);
 		static std::atomic<uint64_t> s_NextSerial{ 1 };
-		m_Serial = s_NextSerial++;
+		m_Serial = m_ContentSerial = s_NextSerial++;
 
 		VkImageViewCreateInfo view{ VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO };
 		view.image = m_Image;
@@ -287,6 +287,39 @@ namespace Lunex::RHI::Vk {
 		std::memcpy(data, mem.Mapped, size);
 		vkDestroyBuffer(ctx.GetDevice(), readback, nullptr);
 		ctx.Free(mem);
+	}
+
+	void VulkanTexture2D::TakePlaceOf(const RHITexture2D& old) {
+		if (const auto* texture = dynamic_cast<const VulkanTexture2D*>(&old)) m_ContentSerial = texture->m_ContentSerial;
+	}
+
+	Ref<RHITexture2D> VulkanTexture2D::WithoutLargestLevels(uint32_t count) {
+		if (!m_Image || count == 0 || count >= m_Desc.MipLevels) return nullptr;
+		TextureDesc desc = m_Desc;
+		desc.Width = std::max(1u, m_Desc.Width >> count);
+		desc.Height = std::max(1u, m_Desc.Height >> count);
+		desc.MipLevels = m_Desc.MipLevels - count;
+		desc.GenerateMipmaps = false;
+		auto smaller = CreateRef<VulkanTexture2D>(desc);
+		if (!smaller->IsValid()) return nullptr;
+		smaller->TakePlaceOf(*this);
+		const VkImageAspectFlags aspect = AspectOf(m_Desc.Format);
+		std::vector<VkImageCopy> copies(desc.MipLevels);
+		for (uint32_t i = 0; i < desc.MipLevels; i++) {
+			copies[i].srcSubresource = { aspect, i + count, 0, 1 };
+			copies[i].dstSubresource = { aspect, i, 0, 1 };
+			copies[i].extent = { std::max(1u, desc.Width >> i), std::max(1u, desc.Height >> i), 1 };
+		}
+		// (frames in flight go on reading this one: the same queue, and its deletion waits for them)
+		VulkanContext::Get().QueueUpload([&](VkCommandBuffer cmd) {
+			const VkImageLayout from = m_Layout, to = smaller->m_Layout;
+			TransitionImage(cmd, m_Image, aspect, from, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL);
+			TransitionImage(cmd, smaller->m_Image, aspect, to, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL);
+			vkCmdCopyImage(cmd, m_Image, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, smaller->m_Image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, static_cast<uint32_t>(copies.size()), copies.data());
+			TransitionImage(cmd, m_Image, aspect, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, from);
+			TransitionImage(cmd, smaller->m_Image, aspect, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, to);
+		}, nullptr);
+		return smaller;
 	}
 
 	void VulkanTexture2D::GenerateMipmaps() {

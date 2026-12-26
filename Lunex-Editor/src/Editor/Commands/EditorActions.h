@@ -20,6 +20,7 @@ namespace Lunex {
 	class EntitySelection;
 	class EntityOperations;
 	class EditorCamera;
+	class SceneViews;
 	class ContentBrowserPanel;
 	class SceneHierarchyPanel;
 	class ViewportPanel;
@@ -35,6 +36,7 @@ namespace Lunex {
 		EntitySelection& Selection;
 		EntityOperations& Entities;
 		EditorCamera& Camera;
+		SceneViews& Views;
 		GizmoOperation& Gizmo;
 		ContentBrowserPanel& ContentBrowser;
 		SceneHierarchyPanel& Hierarchy;
@@ -45,6 +47,7 @@ namespace Lunex {
 		InputSettingsPanel& InputSettings;
 		std::function<void()> NewProject;   // the launcher's create page
 		std::function<void()> CompileProject;   // Build > Compile Project
+		std::function<void()> Search;           // the box that finds everything
 	};
 
 	namespace EditorActions {

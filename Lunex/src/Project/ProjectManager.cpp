@@ -141,6 +141,7 @@ namespace Lunex {
 		
 		// Create default scene YAML content
 		std::string sceneContent = R"(Scene: SampleScene
+Version: 3
 Entities:
   - Entity: 2207194862773423064
     TagComponent:
@@ -163,11 +164,11 @@ Entities:
       Tag: Main Camera
     TransformComponent:
       Translation: [3.6729867, 1.5245061, 4.00342]
-      Rotation: [0, 0.78539824, 0]
+      Rotation: [-0.273, 0.78539824, 0]
       Scale: [1, 1, 1]
     CameraComponent:
       Camera:
-        ProjectionType: 1
+        ProjectionType: 0
         PerspectiveFOV: 0.7853982
         PerspectiveNear: 0.01
         PerspectiveFar: 1000
@@ -223,10 +224,7 @@ Entities:
 	
 	void ProjectManager::RefreshAssetDatabase() {
 		if (Project::s_ActiveProject) {
-			LNX_LOG_INFO("Refreshing AssetDatabase...");
-			s_AssetDatabase.ScanAssets();
-			s_AssetDatabase.SaveDatabase();
-			LNX_LOG_INFO("AssetDatabase refreshed: {0} assets", s_AssetDatabase.GetAssetCount());
+			if (s_AssetDatabase.ScanAssets()) s_AssetDatabase.SaveDatabase();
 		}
 	}
 

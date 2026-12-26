@@ -6,9 +6,12 @@
 #include <algorithm>
 #include <atomic>
 #include <cctype>
+#include <chrono>
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <fstream>
+#include <mutex>
 #include <thread>
 #include <unordered_set>
 
@@ -259,7 +262,11 @@ namespace Lunex::AssetPack {
 					const File& file = m_Files[index];
 					source = file.Source;
 					if (!ReadFile(file.Source, data)) { p.Error = "Could not read " + file.Source.string(); return; }
-					const fs::path relative = fs::relative(file.Source, m_Sources[file.Mount]);
+					// By the text of the paths first: fs::relative follows linked folders, which may lead out of the mount
+					fs::path relative = file.Source.lexically_relative(m_Sources[file.Mount]);
+					std::error_code relativeError;
+					if (relative.empty() || *relative.begin() == "..") relative = fs::relative(file.Source, m_Sources[file.Mount], relativeError);
+					if (relative.empty() || *relative.begin() == "..") { p.Error = "Outside the folder it is packed from: " + file.Source.string(); return; }
 					p.Info.Path = m_Names[file.Mount] + "/" + relative.generic_string();
 					if (IsTextFile(file.Source, data) && ReplacePaths(data, m_Sources, tokens) > 0)
 						p.Info.Flags |= HasMountTokens;

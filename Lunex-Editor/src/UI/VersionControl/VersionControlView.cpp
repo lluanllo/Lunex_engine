@@ -1,9 +1,12 @@
 #include "stpch.h"
 #include "VersionControlView.h"
+#include "UI/Controls/ValueSlider.h"
+#include "UI/Controls/ContextMenu.h"
 
 #include "ImGui/ImGuiLayer.h"
 #include "../UICore.h"
 #include "../Controls/UIButton.h"
+#include "../Controls/UIText.h"
 
 #include <imgui_internal.h>
 
@@ -42,16 +45,7 @@ namespace Lunex::UI {
 			std::strftime(b, sizeof(b), "%d %b %Y  %H:%M", &tm);
 			return b;
 		}
-		std::string Ago(int64_t t) {
-			const int64_t s = std::max<int64_t>(0, static_cast<int64_t>(std::time(nullptr)) - t);
-			auto n = [](int64_t v, const char* unit) { return std::to_string(v) + " " + unit + (v == 1 ? "" : "s") + " ago"; };
-			if (s < 60) return "just now";
-			if (s < 3600) return n(s / 60, "minute");
-			if (s < 86400) return n(s / 3600, "hour");
-			if (s < 86400 * 30) return n(s / 86400, "day");
-			if (s < 86400 * 365) return n(s / (86400 * 30), "month");
-			return n(s / (86400 * 365), "year");
-		}
+		std::string Ago(int64_t t) { return TimeAgo(static_cast<int64_t>(std::time(nullptr)) - t); }
 
 		ImVec4 StatusColor(char s) {
 			switch (s) {
@@ -619,10 +613,10 @@ namespace Lunex::UI {
 		if (m_Loaded && m_State.Repository) DrawTree(dl, mn, mx, hovered);
 		dl->PopClipRect();
 
-		if (ImGui::BeginPopup("##commitmenu")) {
+		if (ContextMenu::Begin("##commitmenu")) {
 			auto it = m_Index.find(m_SelectedHash);
 			if (it != m_Index.end()) CommitMenu(it->second);
-			ImGui::EndPopup();
+			ContextMenu::End();
 		}
 
 		if (!GitRepository::IsAvailable()) {
@@ -681,7 +675,7 @@ namespace Lunex::UI {
 		ImGui::TextWrapped("%s is not under version control yet. A git repository is created in its folder: every commit keeps the whole project (assets included) with a picture, and any of them can be brought back.", m_Name.c_str());
 		ImGui::Spacing();
 		ImGui::BeginDisabled(!GitRepository::HasLFS());
-		ImGui::Checkbox("Git LFS for models, textures and sounds", &m_UseLFS);
+		UI::Checkbox("Git LFS for models, textures and sounds", &m_UseLFS);
 		ImGui::EndDisabled();
 		ImGui::TextDisabled("Better for very big projects that go to a server. It can not be changed easily later.");
 		ImGui::Spacing();
@@ -763,16 +757,16 @@ namespace Lunex::UI {
 			const GitFile& f = m_State.Changes[i];
 			ImGui::PushID(i);
 			bool take = !m_Excluded.count(f.Path);
-			if (ImGui::Checkbox("##take", &take)) { if (take) m_Excluded.erase(f.Path); else m_Excluded.insert(f.Path); }
+			if (UI::Checkbox("##take", &take)) { if (take) m_Excluded.erase(f.Path); else m_Excluded.insert(f.Path); }
 			ImGui::SameLine(0.0f, 6.0f);
 			ImGui::TextColored(StatusColor(f.Status), "%c", f.Status == '?' ? '+' : f.Status);
 			ImGui::SameLine(0.0f, 6.0f);
 			const std::string name = std::filesystem::path(f.Path).filename().string();
 			ImGui::TextUnformatted(name.c_str());
 			if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", f.Path.c_str());
-			if (ImGui::BeginPopupContextItem("##file")) {
-				if (ImGui::MenuItem("Discard this change")) { m_Dialog = Dialog::Discard; m_OpenDialog = true; m_DialogName = f.Path; }
-				ImGui::EndPopup();
+			if (ContextMenu::BeginForLastItem("##file")) {
+				if (ContextMenu::DangerItem("Discard this change", Icon::Undo)) { m_Dialog = Dialog::Discard; m_OpenDialog = true; m_DialogName = f.Path; }
+				ContextMenu::End();
 			}
 			ImGui::PopID();
 		}
@@ -826,7 +820,7 @@ namespace Lunex::UI {
 		ImGui::BeginDisabled(m_Task != nullptr);
 		if (!c->Head && Button("Restore the project to this commit", ButtonVariant::Primary, ButtonSize::Large, Size(-1.0f, 34.0f))) { m_Dialog = Dialog::Restore; m_OpenDialog = true; m_DialogHash = c->Hash; m_DialogName = c->Subject; }
 		if (Button("Actions...", ButtonVariant::Default, ButtonSize::Medium, Size(-1.0f, 28.0f))) ImGui::OpenPopup("##actions");
-		if (ImGui::BeginPopup("##actions")) { CommitMenu(m_Index[c->Hash]); ImGui::EndPopup(); }
+		if (ContextMenu::Begin("##actions")) { CommitMenu(m_Index[c->Hash]); ContextMenu::End(); }
 		ImGui::EndDisabled();
 
 		ImGui::Spacing();
@@ -841,9 +835,9 @@ namespace Lunex::UI {
 			ImGui::SameLine(0.0f, 8.0f);
 			ImGui::Selectable(f.Path.c_str());
 			if (ImGui::IsItemHovered()) ImGui::SetTooltip(f.OldPath.empty() ? "Right click to bring this version back" : "from %s", f.OldPath.c_str());
-			if (f.Status != 'D' && ImGui::BeginPopupContextItem("##fileactions")) {
-				if (ImGui::MenuItem("Bring this version of the file back")) Run("Restore " + std::filesystem::path(f.Path).filename().string(), true, [hash = c->Hash, path = f.Path](GitRepository& r) { return r.RestoreFile(hash, path); });
-				ImGui::EndPopup();
+			if (f.Status != 'D' && ContextMenu::BeginForLastItem("##fileactions")) {
+				if (ContextMenu::Item("Bring this version of the file back", Icon::History)) Run("Restore " + std::filesystem::path(f.Path).filename().string(), true, [hash = c->Hash, path = f.Path](GitRepository& r) { return r.RestoreFile(hash, path); });
+				ContextMenu::End();
 			}
 			ImGui::PopID();
 		}
@@ -854,28 +848,27 @@ namespace Lunex::UI {
 	void VersionControlView::CommitMenu(int index) {
 		const GitCommit c = m_State.Commits[index];
 		ImGui::BeginDisabled(m_Task != nullptr);
-		ImGui::TextDisabled("%s  %s", c.Hash.substr(0, 7).c_str(), c.Subject.size() > 40 ? (c.Subject.substr(0, 37) + "...").c_str() : c.Subject.c_str());
-		ImGui::Separator();
-		if (ImGui::MenuItem("Restore the project to this commit", nullptr, false, !c.Head)) { m_Dialog = Dialog::Restore; m_OpenDialog = true; m_DialogHash = c.Hash; m_DialogName = c.Subject; }
-		if (ImGui::MenuItem("New branch from here...")) { m_Dialog = Dialog::Branch; m_OpenDialog = true; m_DialogHash = c.Hash; m_Input[0] = 0; }
-		if (ImGui::MenuItem("New tag here...")) { m_Dialog = Dialog::Tag; m_OpenDialog = true; m_DialogHash = c.Hash; m_Input[0] = 0; }
+		ContextMenu::Header(Icon::History, U32(Colors::Primary().ToImVec4()), c.Subject.size() > 40 ? c.Subject.substr(0, 37) + "..." : c.Subject, c.Hash.substr(0, 7));
+		if (ContextMenu::Item("Restore the project to this commit", Icon::Undo, nullptr, !c.Head)) { m_Dialog = Dialog::Restore; m_OpenDialog = true; m_DialogHash = c.Hash; m_DialogName = c.Subject; }
+		if (ContextMenu::Item("New branch from here...", Icon::Branch)) { m_Dialog = Dialog::Branch; m_OpenDialog = true; m_DialogHash = c.Hash; m_Input[0] = 0; }
+		if (ContextMenu::Item("New tag here...", Icon::Plus)) { m_Dialog = Dialog::Tag; m_OpenDialog = true; m_DialogHash = c.Hash; m_Input[0] = 0; }
 		for (const std::string& b : c.Branches) {
 			ImGui::Separator();
 			ImGui::PushID(b.c_str());
 			if (b != m_State.Branch) {
-				if (ImGui::MenuItem(("Change to " + b).c_str())) Run("Change to " + b, true, [b](GitRepository& r) { return r.Checkout(b); });
-				if (ImGui::MenuItem(("Merge " + b + " into " + m_State.Branch).c_str(), nullptr, false, !m_State.Branch.empty())) Run("Merge " + b, true, [b](GitRepository& r) { return r.Merge(b); });
+				if (ContextMenu::Item(("Change to " + b).c_str(), Icon::Branch)) Run("Change to " + b, true, [b](GitRepository& r) { return r.Checkout(b); });
+				if (ContextMenu::Item(("Merge " + b + " into " + m_State.Branch).c_str(), Icon::Link, nullptr, !m_State.Branch.empty())) Run("Merge " + b, true, [b](GitRepository& r) { return r.Merge(b); });
 			}
-			if (ImGui::MenuItem(("Rename " + b + "...").c_str())) { m_Dialog = Dialog::Rename; m_OpenDialog = true; m_DialogName = b; strncpy_s(m_Input, b.c_str(), sizeof(m_Input) - 1); }
-			if (b != m_State.Branch && ImGui::MenuItem(("Delete " + b + "...").c_str())) { m_Dialog = Dialog::DeleteBranch; m_OpenDialog = true; m_DialogName = b; }
+			if (ContextMenu::Item(("Rename " + b + "...").c_str(), Icon::Pencil)) { m_Dialog = Dialog::Rename; m_OpenDialog = true; m_DialogName = b; strncpy_s(m_Input, b.c_str(), sizeof(m_Input) - 1); }
+			if (b != m_State.Branch && ContextMenu::DangerItem(("Delete " + b + "...").c_str(), Icon::Trash)) { m_Dialog = Dialog::DeleteBranch; m_OpenDialog = true; m_DialogName = b; }
 			ImGui::PopID();
 		}
-		for (const std::string& t : c.Tags) if (ImGui::MenuItem(("Delete tag " + t).c_str())) Run("Delete tag", false, [t](GitRepository& r) { return r.DeleteTag(t); });
+		for (const std::string& t : c.Tags) if (ContextMenu::DangerItem(("Delete tag " + t).c_str(), Icon::Trash)) Run("Delete tag", false, [t](GitRepository& r) { return r.DeleteTag(t); });
 		ImGui::Separator();
-		if (ImGui::MenuItem("Undo this commit (revert)")) Run("Revert", true, [hash = c.Hash](GitRepository& r) { return r.Revert(hash); });
-		if (ImGui::MenuItem("Bring only this commit here (cherry-pick)", nullptr, false, !c.Head)) Run("Cherry-pick", true, [hash = c.Hash](GitRepository& r) { return r.CherryPick(hash); });
+		if (ContextMenu::Item("Undo this commit (revert)", Icon::Undo)) Run("Revert", true, [hash = c.Hash](GitRepository& r) { return r.Revert(hash); });
+		if (ContextMenu::Item("Bring only this commit here (cherry-pick)", Icon::Cut, nullptr, !c.Head)) Run("Cherry-pick", true, [hash = c.Hash](GitRepository& r) { return r.CherryPick(hash); });
 		ImGui::Separator();
-		if (ImGui::MenuItem("Copy hash")) ImGui::SetClipboardText(c.Hash.c_str());
+		if (ContextMenu::Item("Copy hash", Icon::File)) ImGui::SetClipboardText(c.Hash.c_str());
 		ImGui::EndDisabled();
 	}
 

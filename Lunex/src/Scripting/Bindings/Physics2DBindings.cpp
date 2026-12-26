@@ -1,11 +1,22 @@
 #include "stpch.h"
 #include "ScriptBindings.h"
+#include "ScriptWarnings.h"
 #include "Physics/Physics.h"
 #include <box2d/box2d.h>
 
 // Rigidbody2D (Box2D)
 
 namespace Lunex::ScriptBindings {
+
+	namespace {
+		// The body a function is going to change; null after saying why there is none
+		b2BodyId* BodyFor(void* entity, const char* function) {
+			auto* rb2d = ComponentFor<Rigidbody2DComponent>(entity, function, "has no Rigidbody 2D component");
+			if (!rb2d) return nullptr;
+			if (!rb2d->RuntimeBody) Warn(function, entity, "has no 2D physics body yet");
+			return static_cast<b2BodyId*>(rb2d->RuntimeBody);
+		}
+	}
 
 	void BindPhysics2D(EngineContext& context) {
 		// === RIGIDBODY2D COMPONENT ===
@@ -31,77 +42,38 @@ namespace Lunex::ScriptBindings {
 		};
 
 		context.SetLinearVelocity = [](void* entity, const Vec2* velocity) {
-			Entity ent = EntityOf(entity);
-			if (!ent || !velocity) return;
-			
-			if (ent.HasComponent<Rigidbody2DComponent>()) {
-				auto& rb2d = ent.GetComponent<Rigidbody2DComponent>();
-				if (rb2d.RuntimeBody) {
-					b2BodyId bodyId = *static_cast<b2BodyId*>(rb2d.RuntimeBody);
-					b2Vec2 vel = { velocity->x, velocity->y };
-					b2Body_SetLinearVelocity(bodyId, vel);
-				}
-			}
+			if (!velocity) return;
+			b2BodyId* body = BodyFor(entity, "rigidbody.SetVelocity");
+			if (!body) return;
+			b2Body_SetLinearVelocity(*body, { velocity->x, velocity->y });
 		};
 
 		context.ApplyLinearImpulse = [](void* entity, const Vec2* impulse, bool wake) {
-			Entity ent = EntityOf(entity);
-			if (!ent || !impulse) return;
-			
-			if (ent.HasComponent<Rigidbody2DComponent>()) {
-				auto& rb2d = ent.GetComponent<Rigidbody2DComponent>();
-				if (rb2d.RuntimeBody) {
-					b2BodyId bodyId = *static_cast<b2BodyId*>(rb2d.RuntimeBody);
-					b2Vec2 imp = { impulse->x, impulse->y };
-					b2Vec2 point = b2Body_GetPosition(bodyId);
-					b2Body_ApplyLinearImpulse(bodyId, imp, point, wake);
-				}
-			}
+			if (!impulse) return;
+			b2BodyId* body = BodyFor(entity, "rigidbody.ApplyImpulse");
+			if (!body) return;
+			b2Body_ApplyLinearImpulse(*body, { impulse->x, impulse->y }, b2Body_GetPosition(*body), wake);
 		};
 
 		context.ApplyLinearImpulseToCenter = [](void* entity, const Vec2* impulse, bool wake) {
-			Entity ent = EntityOf(entity);
-			if (!ent || !impulse) return;
-			
-			if (ent.HasComponent<Rigidbody2DComponent>()) {
-				auto& rb2d = ent.GetComponent<Rigidbody2DComponent>();
-				if (rb2d.RuntimeBody) {
-					b2BodyId bodyId = *static_cast<b2BodyId*>(rb2d.RuntimeBody);
-					b2Vec2 imp = { impulse->x, impulse->y };
-					b2Vec2 point = b2Body_GetPosition(bodyId);
-					b2Body_ApplyLinearImpulse(bodyId, imp, point, wake);
-				}
-			}
+			if (!impulse) return;
+			b2BodyId* body = BodyFor(entity, "rigidbody.ApplyImpulse");
+			if (!body) return;
+			b2Body_ApplyLinearImpulse(*body, { impulse->x, impulse->y }, b2Body_GetPosition(*body), wake);
 		};
 
 		context.ApplyForce = [](void* entity, const Vec2* force, const Vec2* point, bool wake) {
-			Entity ent = EntityOf(entity);
-			if (!ent || !force || !point) return;
-			
-			if (ent.HasComponent<Rigidbody2DComponent>()) {
-				auto& rb2d = ent.GetComponent<Rigidbody2DComponent>();
-				if (rb2d.RuntimeBody) {
-					b2BodyId bodyId = *static_cast<b2BodyId*>(rb2d.RuntimeBody);
-					b2Vec2 f = { force->x, force->y };
-					b2Vec2 p = { point->x, point->y };
-					b2Body_ApplyForce(bodyId, f, p, wake);
-				}
-			}
+			if (!force || !point) return;
+			b2BodyId* body = BodyFor(entity, "rigidbody.ApplyForce");
+			if (!body) return;
+			b2Body_ApplyForce(*body, { force->x, force->y }, { point->x, point->y }, wake);
 		};
 
 		context.ApplyForceToCenter = [](void* entity, const Vec2* force, bool wake) {
-			Entity ent = EntityOf(entity);
-			if (!ent || !force) return;
-			
-			if (ent.HasComponent<Rigidbody2DComponent>()) {
-				auto& rb2d = ent.GetComponent<Rigidbody2DComponent>();
-				if (rb2d.RuntimeBody) {
-					b2BodyId bodyId = *static_cast<b2BodyId*>(rb2d.RuntimeBody);
-					b2Vec2 f = { force->x, force->y };
-					b2Vec2 point = b2Body_GetPosition(bodyId);
-					b2Body_ApplyForce(bodyId, f, point, wake);
-				}
-			}
+			if (!force) return;
+			b2BodyId* body = BodyFor(entity, "rigidbody.ApplyForce");
+			if (!body) return;
+			b2Body_ApplyForce(*body, { force->x, force->y }, b2Body_GetPosition(*body), wake);
 		};
 
 		context.GetMass = [](void* entity) -> float {
@@ -133,16 +105,9 @@ namespace Lunex::ScriptBindings {
 		};
 
 		context.SetGravityScale = [](void* entity, float scale) {
-			Entity ent = EntityOf(entity);
-			if (!ent) return;
-			
-			if (ent.HasComponent<Rigidbody2DComponent>()) {
-				auto& rb2d = ent.GetComponent<Rigidbody2DComponent>();
-				if (rb2d.RuntimeBody) {
-					b2BodyId bodyId = *static_cast<b2BodyId*>(rb2d.RuntimeBody);
-					b2Body_SetGravityScale(bodyId, scale);
-				}
-			}
+			b2BodyId* body = BodyFor(entity, "rigidbody.SetGravityScale");
+			if (!body) return;
+			b2Body_SetGravityScale(*body, scale);
 		};
 
 	}

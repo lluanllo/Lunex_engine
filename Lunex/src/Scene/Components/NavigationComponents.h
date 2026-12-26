@@ -72,8 +72,9 @@ namespace Lunex {
 		bool FaceMovement = true;
 		float TurnSpeed = 540.0f;         // degrees per second
 		std::string AnimatorSpeed;        // parameter of the animation graph that gets its speed
+		bool Enabled = true;              // off: it is not moved and the others do not see it
 	};
-#define LNX_NAV_AGENT_FIELDS(F) F(Speed) F(Acceleration) F(Radius) F(Height) F(StopDistance) F(AvoidOthers) F(AvoidanceQuality) F(Separation) F(FaceMovement) F(TurnSpeed) F(AnimatorSpeed)
+#define LNX_NAV_AGENT_FIELDS(F) F(Speed) F(Acceleration) F(Radius) F(Height) F(StopDistance) F(AvoidOthers) F(AvoidanceQuality) F(Separation) F(FaceMovement) F(TurnSpeed) F(AnimatorSpeed) F(Enabled)
 
 	// What an AI sees and hears (PerceptionSystem). It tells its scripts and blueprint (On Perceived / On Forgotten)
 	struct PerceptionComponent {

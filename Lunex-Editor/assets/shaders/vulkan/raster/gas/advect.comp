@@ -1,0 +1,64 @@
+// Compute:
+// The medium carried by the velocity, in the bricks of the list. PP.P.x 0: where each voxel comes from. 1: that,
+// corrected by what the way back and forth loses (MacCormack), kept within what was around there; then it burns,
+// cools and thins. tA = medium, tB = velocity, tC = medium of step 0, tD = solids
+#version 450
+#define GAS_BRICKS readonly
+#include "gas_common.glsl"
+#include "gas_velocity.glsl"
+layout(local_size_x = 8, local_size_y = 8, local_size_z = 8) in;
+layout(set = 1, binding = 7, rgba16f) uniform writeonly image3D uOut;
+layout(push_constant) uniform Params { ivec4 P; } PP;
+
+void main() {
+	int brick = int(BrickInList(gl_WorkGroupID.x));
+	ivec3 c = BrickAt(brick) * kBrick + ivec3(gl_LocalInvocationID);
+	vec3 n = 1.0 / vec3(D.Size.xyz);
+	vec3 g = (vec3(c) + 0.5) * 0.5;
+	float dt = D.Step.x, k = dt / D.Step.y;
+	// (a brick on its way out is emptied in both images)
+	if (BrickAge(brick) < 3u || texelFetch(tD, c / 2, 0).w > 0.5) { imageStore(uOut, c, vec4(0.0)); return; }
+	vec3 from = Back(tB, g, k);
+	// (what comes in through an open side is clean air)
+	if (any(lessThan(from, vec3(0.0))) || any(greaterThan(from, vec3(D.Size.xyz)))) { imageStore(uOut, c, vec4(0.0)); return; }
+	if (PP.P.x == 0) { imageStore(uOut, c, texture(tA, from * n)); return; }
+
+	vec4 q = texelFetch(tC, c, 0);
+	vec4 again = texture(tC, (g + k * VelocityAt(tB, g + 0.5 * k * VelocityAt(tB, g))) * n);
+	vec4 better = q + 0.5 * (texelFetch(tA, c, 0) - again);
+	vec3 corner = from * 2.0 - 0.5;
+	ivec3 i = ivec3(floor(corner));
+	vec4 lo = vec4(1e9), hi = vec4(-1e9);
+	for (int s = 0; s < 8; s++) {
+		vec4 v = texelFetch(tA, clamp(i + ivec3(s & 1, s >> 1 & 1, s >> 2), ivec3(0), D.Size.xyz * 2 - 1), 0);
+		lo = min(lo, v);
+		hi = max(hi, v);
+	}
+	q = max(clamp(better, lo, hi), vec4(0.0));
+
+	// ---- Burning ----
+	float burnt = 0.0;
+	if (q.y > 1e-4 && q.x > D.Burn.x) {
+		// (it catches within a little over the ignition temperature, not all at once)
+		burnt = q.y * (1.0 - exp(-D.Burn.y * dt)) * smoothstep(D.Burn.x, D.Burn.x * 1.3 + 0.02, q.x);
+		q.y -= burnt;
+		q.x += burnt * D.Burn.z;
+		q.z += burnt * D.Burn.w;
+	}
+	q.w = burnt / max(dt, 1e-4);
+	// Radiation goes with the fourth power of the temperature, and the air around takes the rest
+	q.x = q.x > 1e-3 ? pow(pow(q.x, -3.0) + 3.0 * D.Grow.y * dt, -1.0 / 3.0) * exp(-0.25 * D.Grow.y * dt) : 0.0;
+	q.z *= exp(-D.Grow.z * dt);
+	q.y *= exp(-0.05 * dt);
+	// It thins out before an open side: the end of the box is not seen
+	float edge = 1.0;
+	for (int a = 0; a < 3; a++) {
+		float width = max(float(D.Size[a]) * 0.12, 2.0);
+		if ((D.Counts.z & (1 << (2 * a))) != 0) edge = min(edge, g[a] / width);
+		if ((D.Counts.z & (2 << (2 * a))) != 0) edge = min(edge, (float(D.Size[a]) - g[a]) / width);
+	}
+	q.xyz *= exp(-10.0 * dt * (1.0 - smoothstep(0.0, 1.0, edge)));
+	q = min(q, vec4(8.0, 8.0, 32.0, 64.0));
+	if (any(isnan(q))) q = vec4(0.0);
+	imageStore(uOut, c, q);
+}

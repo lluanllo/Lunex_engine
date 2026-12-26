@@ -109,6 +109,7 @@ namespace Lunex {
 			InWorld = in;
 			if (!WorldAlive()) return;
 			for (auto& part : Parts) {
+				BodyOwner::SetHitBox(*part.Body, !Simulating);
 				if (in) PhysicsLayers::Add(*World, *part.Body, Layer);
 				else World->removeRigidBody(part.Body.get());
 			}
@@ -346,6 +347,7 @@ namespace Lunex {
 			for (auto& part : rt.Parts) {
 				btRigidBody* body = part.Body.get();
 				world->removeRigidBody(body);
+				BodyOwner::SetHitBox(*body, false);
 				body->setCollisionFlags(body->getCollisionFlags() & ~btCollisionObject::CF_KINEMATIC_OBJECT);
 				body->setMassProps(part.Mass, part.Inertia);
 				body->updateInertiaTensor();
@@ -438,6 +440,7 @@ namespace Lunex {
 		const float dt = static_cast<float>(ts);
 
 		std::vector<glm::mat4> animated;
+		std::chrono::steady_clock::duration building{};
 		auto view = m_Context->Registry->view<RagdollComponent, MeshComponent, AnimatorComponent>();
 		for (auto e : view) {
 			auto& ragdoll = view.get<RagdollComponent>(e);
@@ -453,9 +456,17 @@ namespace Lunex {
 			for (auto& m : animated) m = world * m;
 
 			const std::vector<entt::entity> family = Family(scene, e);
-			if (!ragdoll.Runtime)
-				ragdoll.Runtime = Build(e, ragdoll, skeleton, *mesh.MeshModel, animated, animator.BoneMatrices, world, *physics->GetDynamicsWorld(), family);
-				ragdoll.Runtime->Layer = PhysicsLayers::Of(Entity{ e, scene });
+			if (!ragdoll.Runtime) {
+				// Many at once (a scene that starts, a wave of enemies): some every frame. One that has to fall cannot wait
+				const auto now = std::chrono::steady_clock::now();
+				if (!ragdoll.Active && building > std::chrono::milliseconds(4)) continue;
+				// (its shapes are taken from the whole body, with the bones that are not drawn)
+				std::vector<glm::mat4> whole;
+				if (!animator.HiddenBones.empty()) AnimationSampler::ComputePalette(skeleton, animator.Pose, whole);
+				ragdoll.Runtime = Build(e, ragdoll, skeleton, *mesh.MeshModel, animated, whole.empty() ? animator.BoneMatrices : whole, world, *physics->GetDynamicsWorld(), family);
+				building += std::chrono::steady_clock::now() - now;
+			}
+			ragdoll.Runtime->Layer = PhysicsLayers::Of(Entity{ e, scene });
 			RagdollRuntime& rt = *ragdoll.Runtime;
 			if (rt.Parts.empty()) continue;
 
@@ -473,7 +484,7 @@ namespace Lunex {
 				AnimationSampler::BlendPoses(rt.LastPose, animator.Pose, w, animator.Pose);
 			}
 			else {
-				// The entity (through the top of its hierarchy: children only take their parent's position) goes with the body
+				// The entity (through the top of its hierarchy) goes with the body
 				if (ragdoll.FollowBody) {
 					const glm::vec3 move = EntityPlace(rt, family) - glm::vec3(world[3]);
 					Entity top{ family.back(), scene };
@@ -486,6 +497,7 @@ namespace Lunex {
 				rt.LastPose = animator.Pose;
 			}
 			AnimationSampler::ComputePalette(skeleton, animator.Pose, animator.BoneMatrices, &animator.NodeTransforms);
+			if (!animator.HiddenBones.empty()) AnimationSampler::HideNodes(skeleton, animator.HiddenBones, animator.NodeTransforms, animator.BoneMatrices);
 		}
 	}
 
@@ -497,6 +509,19 @@ namespace Lunex {
 		else if (ragdoll.Active) rt.Pending.emplace_back(point, impulse);
 		else return false;
 		return true;
+	}
+
+	std::string RagdollSystem::BoneOf(Entity entity, const btCollisionObject* body) {
+		if (!entity || !body || !entity.HasComponent<RagdollComponent>() || !entity.HasComponent<MeshComponent>()) return {};
+		const auto& runtime = entity.GetComponent<RagdollComponent>().Runtime;
+		const auto& model = entity.GetComponent<MeshComponent>().MeshModel;
+		if (!runtime || !model || !model->GetSkeleton()) return {};
+		for (size_t i = 0; i < runtime->Parts.size(); i++) {
+			if (runtime->Parts[i].Body.get() != body) continue;
+			const size_t node = static_cast<size_t>(runtime->Layout.Parts[i].Node);
+			return node < model->GetSkeleton()->Nodes.size() ? model->GetSkeleton()->Nodes[node].Name : std::string();
+		}
+		return {};
 	}
 
 	bool RagdollSystem::RootPosition(const RagdollComponent& ragdoll, glm::vec3& out) {

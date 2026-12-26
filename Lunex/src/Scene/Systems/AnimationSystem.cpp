@@ -20,6 +20,7 @@
 #include "Animation/Shape/ShapeKeys.h"
 
 #include <cstring>
+#include <unordered_set>
 
 namespace Lunex {
 
@@ -93,10 +94,14 @@ namespace Lunex {
 			mutable std::vector<NodeTRS> m_Bind;
 		};
 
+		// In the list of what to preload, instead of a clip: the animator's graph, a model of its own to write into
+		constexpr int kGraph = -1, kOwnModel = -2;
+
 		// Loads / reloads the graph and resolves its clips. Returns false when there is none to run.
 		bool SyncGraph(AnimatorComponent& animator, const Model& model, bool recheck) {
 			auto& run = animator.GraphRun;
-			// The file is looked up a few times a second; edits of the loaded graph are seen every frame
+			// The file is looked up a few times a second (each animator in a frame of its own: all at once is a hitch);
+			// edits of the loaded graph are seen every frame
 			if (recheck || !run.Asset || run.ModelPtr != &model) {
 				const auto asset = AnimGraphAsset::GetOrLoad(Project::ResolveAssetPath(animator.Graph));
 				if (!asset) return run.Instance != nullptr;
@@ -147,7 +152,8 @@ namespace Lunex {
 			auto& animator = view.get<AnimatorComponent>(e);
 			animator.Time = 0.0f;
 			animator.Playing = animator.PlayOnStart;
-			if (animator.GraphRun.Instance) animator.GraphRun.Instance->Reset();
+			// (made ahead: new, and it may already have what a script asked for in its Start)
+			if (animator.GraphRun.Instance && !m_Preloading) animator.GraphRun.Instance->Reset();
 		}
 	}
 
@@ -159,6 +165,36 @@ namespace Lunex {
 			animator.Playing = false;
 			animator.Time = 0.0f;
 		}
+	}
+
+	PreloadStep AnimationSystem::OnPreload() {
+		if (!m_Preloading) {
+			m_Preloading = true;
+			std::unordered_set<std::string> seen;
+			for (auto e : m_Context->Registry->view<MeshComponent, AnimatorComponent>()) {
+				const auto& mesh = m_Context->Registry->get<MeshComponent>(e);
+				const auto& animator = m_Context->Registry->get<AnimatorComponent>(e);
+				if (!mesh.MeshModel || !mesh.MeshModel->GetSkeleton()) continue;
+				const int own = static_cast<int>(mesh.MeshModel->GetAnimations().size());
+				if (!animator.Graph.empty()) m_ToPreload.push_back({ e, kGraph });
+				for (int i = 0; i < static_cast<int>(animator.AnimationAssets.size()); i++)
+					if (seen.insert(animator.AnimationAssets[i] + "|" + std::to_string(reinterpret_cast<uintptr_t>(mesh.MeshModel.get()))).second) m_ToPreload.push_back({ e, own + i });
+			}
+			// (the last ones go first: what comes after looks at the model they are left with)
+			for (auto e : m_Context->Registry->view<MeshComponent, ShapeKeysComponent>()) m_ToPreload.push_back({ e, kOwnModel });
+		}
+		if (m_ToPreload.empty()) return PreloadStep::Done;
+		const auto [e, clip] = m_ToPreload.back();
+		m_ToPreload.pop_back();
+		auto* mesh = m_Context->Registry->valid(e) ? m_Context->Registry->try_get<MeshComponent>(e) : nullptr;
+		if (!mesh || !mesh->MeshModel) return PreloadStep::More;
+		if (clip == kOwnModel) { mesh->OwnModel(); return PreloadStep::More; }
+		if (!m_Context->Registry->all_of<AnimatorComponent>(e)) return PreloadStep::More;
+		const Model& model = *mesh->MeshModel;
+		auto& animator = m_Context->Registry->get<AnimatorComponent>(e);
+		if (clip == kGraph) SyncGraph(animator, model, false);
+		else AnimatorClips::Resolve(model, animator, clip);
+		return PreloadStep::More;
 	}
 
 	void AnimationSystem::OnUpdate(Timestep ts, SceneMode mode) {
@@ -178,6 +214,8 @@ namespace Lunex {
 			arm.Error.clear();
 			if (mesh.MeshModel->HasImportedSkeleton()) { arm.Error = "The model has its own skeleton (the Armature is not used)"; continue; }
 			if (arm.Bones.empty()) continue;
+			mesh.OwnModel();      // the skeleton is of this entity
+			arm.AppliedModel = mesh.MeshModel.get();
 			mesh.MeshModel->SetSkeleton(Anim::BuildSkeleton(arm.Bones));
 			// The weights go on again, onto the new bones
 			if (auto* skin = m_Context->Registry->try_get<SkinWeightsComponent>(e)) skin->AppliedRevision = 0;
@@ -200,6 +238,7 @@ namespace Lunex {
 			}
 			if (skin.AppliedModel == mesh.MeshModel.get() && skin.AppliedRevision == skin.Revision) continue;
 			skin.Errors.clear();
+			mesh.OwnModel();      // so are the painted weights
 			if (!Anim::ApplySkinWeights(*mesh.MeshModel, skin.Weights, &skin.Errors))
 				for (const auto& error : skin.Errors) LNX_LOG_WARN("Skin weights of '{0}': {1}", Entity{ e, m_Context->OwningScene }.GetName(), error);
 			skin.AppliedModel = mesh.MeshModel.get();
@@ -246,7 +285,7 @@ namespace Lunex {
 			const bool editing = animator.UseEditPose && animator.EditPose.size() == skeleton.Nodes.size();
 			animator.Events.clear();
 			// A graph picks and blends the clips itself
-			const bool graph = !editing && !animator.Graph.empty() && SyncGraph(animator, *mesh.MeshModel, (m_Frame % 32) == 0);
+			const bool graph = !editing && !animator.Graph.empty() && SyncGraph(animator, *mesh.MeshModel, ((m_Frame + entt::to_entity(e)) % 32) == 0);
 			if (editing) pose = animator.EditPose;
 			else if (graph) {
 				auto& run = animator.GraphRun;
@@ -359,6 +398,7 @@ namespace Lunex {
 			}
 
 			AnimationSampler::ComputePalette(skeleton, pose, animator.BoneMatrices, &animator.NodeTransforms);
+			if (!animator.HiddenBones.empty()) AnimationSampler::HideNodes(skeleton, animator.HiddenBones, animator.NodeTransforms, animator.BoneMatrices);
 			animator.Pose = std::move(pose);
 		}
 
@@ -375,6 +415,7 @@ namespace Lunex {
 			auto& mc = view.get<MeshComponent>(e);
 			auto& shapes = view.get<ShapeKeysComponent>(e);
 			if (!mc.MeshModel) continue;
+			mc.OwnModel();      // the mix is written into the meshes
 			Model& model = *mc.MeshModel;
 			Entity entity{ e, scene };
 

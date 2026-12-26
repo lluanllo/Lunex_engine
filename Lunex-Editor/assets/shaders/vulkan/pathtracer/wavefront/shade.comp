@@ -106,7 +106,7 @@ void body() {
 		if (behind) d = way.O;
 		vec3 c = F.Background.a > 0.5 ? envSky(d, 0.0) : F.Background.rgb;
 		float glow = F.Background.a > 0.5 ? max3(tint * c) * smoothstep(6.0, 16.0, max3(c)) : 0.0;
-		put(IMG_EMIT, px, vec4(tint * c, glow) * n);
+		put(IMG_EMIT, px, vec4(tint * c + (behind ? unpackLight(way.Hit) : vec3(0.0)), glow) * n);
 		if (first && !behind) {
 			vec4 pc = F.PrevViewProj * vec4(d, 0.0), cc = F.ViewProj * vec4(d, 0.0);
 			if (F.CamPos.w < 0.5 && pc.w > 0.0 && cc.w > 0.0) imageStore(uImg[IMG_MOTION], px, vec4(pc.xy / pc.w * 0.5 - cc.xy / cc.w * 0.5, 1e6, 0.0));
@@ -152,7 +152,7 @@ void body() {
 	cone.x += cone.y * 0.001 * v.t;
 	cone = behind ? unpackHalf2x16(way.Cones) : unpackHalf2x16(packHalf2x16(cone));
 	bool apart = !behind && (F.Quality.z & FLAG_DIRECT) != 0;
-	uint rest = 0u, kept = 0u, mine[8];
+	uint rest = 0u, kept = 0u, turned = 0u, mine[8];   // (turned: the ones that the air takes, a bit each)
 	int going = 0;
 	bool full = false;
 	vec4 farD = vec4(0.0), farS = vec4(0.0);   // what the first bounces bring
@@ -230,12 +230,19 @@ void body() {
 		if (!packed_) { PR[recordOf(px, k)] = makeRec(bo, sm.L, flags, bits, T, lastPdf, share, cn, gDim); continue; }
 		// The bounce, here (see kBounce): most end in the sky or in what the cache knows, and leave nothing to write
 		vec3 bd = unpackDir(packDir(sm.L)), found = vec3(0.0);   // (the direction the passes after this one will have)
-		float bt = 1e7;
+		float bt = HIT_UNKNOWN;
+		uint dim = gDim;
 		bool plain = true, ended = false;
 		{
 			rayQueryEXT q;
 			rayQueryInitializeEXT(q, uScene, gl_RayFlagsNoneEXT, MASK_RADIANCE, bo, 0.0, bd, 1e7);
 			while (rayQueryProceedEXT(q)) { plain = false; break; }
+			if (plain && mediaOn()) {
+				vec3 through = T;
+				dim = gDim;
+				if (airCrossed(bo, bd, rayQueryGetIntersectionTypeEXT(q, true) == gl_RayQueryCommittedIntersectionNoneEXT ? 1e6 : rayQueryGetIntersectionTEXT(q, true), through)) { T = through; dim = gDim; }
+				else { plain = false; turned |= 1u << going; }
+			}
 			if (plain && rayQueryGetIntersectionTypeEXT(q, true) == gl_RayQueryCommittedIntersectionNoneEXT) {
 				ended = true;
 				vec3 c = envSky(bd, 0.0) * F.EnvDist.w;
@@ -262,8 +269,8 @@ void body() {
 		uint slot = atomicAdd(QCmd[3].w, 1u);
 		if (slot >= uint(F.Adapt2.x)) { full = true; break; }
 		atomicMax(QCmd[3].x, (slot + 32u) / 32u);
-		PathRec go = makeRec(bo, sm.L, flags, bits, T, lastPdf, share, cn, gDim);
-		go.Hit = plain ? bt * 1.0001 + 1e-5 : 1e7;
+		PathRec go = makeRec(bo, sm.L, flags, bits, T, lastPdf, share, cn, dim);
+		go.Hit = plain ? bt * 1.0001 + 1e-5 : HIT_UNKNOWN;
 		PR[moreRecords() + slot] = go;
 		QI[morePixels() + slot] = at | (uint(k) << 28);
 		QI[moreNext() + slot] = QI[moreHeads() + at];
@@ -278,12 +285,12 @@ void body() {
 		QI[overflowList() + atomicAdd(QCmd[6].x, 1u)] = at;
 		return;
 	}
-	for (int i = 0; i < going; i++) pushPath(moreRecords() + mine[i], 0);
+	for (int i = 0; i < going; i++) pushPath(moreRecords() + mine[i], (turned & (1u << i)) != 0u ? WAVE_NEVER : 0);
 	put(IMG_DIFF, px, vec4(sumD.rgb * tint, sumD.a) + farD);
 	put(IMG_SPEC, px, vec4(sumS.rgb * tint, sumS.a) + farS);
 	put(IMG_SUN, px, sumP);
 	vec3 e = safe(tint * s.emission);
-	put(IMG_EMIT, px, vec4(e, max3(e)) * n);
+	put(IMG_EMIT, px, vec4(e + (behind ? unpackLight(way.Hit) : vec3(0.0)), max3(e)) * n);
 	if (kept != 0u) {
 		uint slot = jobPixels() + 2u * atomicAdd(QCmd[4].x, 1u);
 		QI[slot] = at;

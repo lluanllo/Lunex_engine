@@ -1,11 +1,13 @@
 #include "stpch.h"
 #include "ScriptBindings.h"
+#include "ScriptWarnings.h"
 
 #include "Gameplay/DebugDraw.h"
 #include "Gameplay/GameEvents.h"
 #include "Gameplay/GameplayTags.h"
 #include "Gameplay/Interaction.h"
 #include "Physics/PhysicsQuery.h"
+#include "Scene/Systems/FootstepSystem.h"
 
 // "Lunex.Gameplay": physics queries, collision layers, gameplay tags, events, interaction, debug drawing
 
@@ -17,7 +19,12 @@ namespace Lunex::ScriptBindings {
 		void* HandleOr(Entity e) { return e && CurrentScene() && CurrentScene()->IsEntityValid(e) ? HandleOf(e) : nullptr; }
 		const char* Safe(const char* text) { return text ? text : ""; }
 
+		std::vector<std::string> s_HitBones;      // of the last query
+		std::vector<std::pair<Entity, int>> s_HitPlaces;      // what was hit, and which triangle
+
 		int Query(const GameplayQuery* q, GameplayHit* out, int max) {
+			s_HitBones.clear();
+			s_HitPlaces.clear();
 			if (!q || !CurrentScene()) return 0;
 			PhysicsQuery::Filter filter;
 			filter.Layers = PhysicsLayers::MaskOf(Safe(q->Layers));
@@ -38,6 +45,8 @@ namespace Lunex::ScriptBindings {
 				Put(h.Normal, out[i].Normal);
 				out[i].Distance = h.Distance;
 				out[i].Trigger = h.Trigger ? 1 : 0;
+				s_HitBones.push_back(h.Bone);
+				s_HitPlaces.emplace_back(h.Target, h.Triangle);
 			}
 			return static_cast<int>(hits.size());
 		}
@@ -69,9 +78,8 @@ namespace Lunex::ScriptBindings {
 			return true;
 		}
 
-		InteractableComponent* Interactable(void* entity) {
-			Entity e = EntityOf(entity);
-			return e && e.HasComponent<InteractableComponent>() ? &e.GetComponent<InteractableComponent>() : nullptr;
+		InteractableComponent* InteractableFor(void* entity, const char* function) {
+			return ComponentFor<InteractableComponent>(entity, function, "has no Interactable component");
 		}
 
 		void Draw(int shape, const float* a, const float* b, const float* rotation, const float* color, float seconds) {
@@ -93,10 +101,21 @@ namespace Lunex::ScriptBindings {
 		t.Size = sizeof(GameplayService);
 		t.Query = Query;
 		t.GetLayer = [](void* e, char* out, int size) { Entity entity = EntityOf(e); return CopyText(entity ? PhysicsLayers::Name(PhysicsLayers::Of(entity)) : std::string(), out, size); };
-		t.SetLayer = [](void* e, const char* layer) { return PhysicsLayers::Set(EntityOf(e), PhysicsLayers::Find(Safe(layer))); };
+		t.SetLayer = [](void* e, const char* layer) {
+			if (PhysicsLayers::Set(EntityOf(e), PhysicsLayers::Find(Safe(layer)))) return true;
+			if (EntityFor(e, "physics.SetLayer")) {
+				if (PhysicsLayers::Find(Safe(layer)) < 0) Warn("physics.SetLayer", e, "cannot go to a collision layer that does not exist:", Safe(layer));
+				else Warn("physics.SetLayer", e, "has no Rigidbody 3D or Character Controller to give a layer to");
+			}
+			return false;
+		};
 
 		t.HasTag = [](void* e, const char* tag) { return GameplayTags::Has(EntityOf(e), Safe(tag)); };
-		t.AddTag = [](void* e, const char* tag) { return GameplayTags::Add(EntityOf(e), Safe(tag)); };
+		t.AddTag = [](void* e, const char* tag) {
+			if (GameplayTags::Add(EntityOf(e), Safe(tag))) return true;
+			EntityFor(e, "tags.Add");   // (false too when it had the tag already)
+			return false;
+		};
 		t.RemoveTag = [](void* e, const char* tag) { return GameplayTags::Remove(EntityOf(e), Safe(tag)); };
 		t.FindTagged = [](const char* tag, void** out, int max) {
 			if (!CurrentScene()) return 0;
@@ -110,7 +129,7 @@ namespace Lunex::ScriptBindings {
 
 		t.NextEvent = NextEvent;
 		t.SendEvent = [](void* target, const char* name, float value, const char* text, void* sender) {
-			if (Entity e = EntityOf(target)) GameEvents::Send(*CurrentScene(), e, MessageOf(name, value, text, sender));
+			if (Entity e = EntityFor(target, "SendEvent")) GameEvents::Send(*CurrentScene(), e, MessageOf(name, value, text, sender));
 		};
 		t.Broadcast = [](const char* name, float value, const char* text, void* sender) { if (CurrentScene()) GameEvents::Broadcast(*CurrentScene(), MessageOf(name, value, text, sender)); };
 
@@ -120,12 +139,24 @@ namespace Lunex::ScriptBindings {
 			const uint64_t id = e.GetComponent<InteractorComponent>().Focused;
 			return id ? HandleOr(CurrentScene()->GetEntityByUUID(UUID(id))) : nullptr;
 		};
-		t.Interact = [](void* who, void* target) { return CurrentScene() && Interaction::Use(*CurrentScene(), EntityOf(who), EntityOf(target)); };
-		t.SetInteractable = [](void* e, bool enabled) { if (auto* c = Interactable(e)) c->Enabled = enabled; };
-		t.SetPrompt = [](void* e, const char* prompt) { if (auto* c = Interactable(e); c && prompt) c->Prompt = prompt; };
+		t.Interact = [](void* who, void* target) {
+			if (CurrentScene() && Interaction::Use(*CurrentScene(), EntityOf(who), EntityOf(target))) return true;
+			InteractableFor(target, "interaction.Use");
+			return false;
+		};
+		t.SetInteractable = [](void* e, bool enabled) { if (auto* c = InteractableFor(e, "interaction.SetEnabled")) c->Enabled = enabled; };
+		t.SetPrompt = [](void* e, const char* prompt) { if (auto* c = InteractableFor(e, "interaction.SetPrompt"); c && prompt) c->Prompt = prompt; };
 
 		t.Draw = Draw;
 		t.Label = [](const float* at, const char* text, const float* color, float seconds) { if (at && text && color) DebugDraw::Text(V3(at), text, V3(color), seconds); };
+		t.GetHitBone = [](int hit, char* out, int size) {
+			return CopyText(hit >= 0 && hit < static_cast<int>(s_HitBones.size()) ? s_HitBones[static_cast<size_t>(hit)] : std::string(), out, size);
+		};
+		t.GetHitSurface = [](int hit, char* out, int size) {
+			if (hit < 0 || hit >= static_cast<int>(s_HitPlaces.size())) return CopyText(std::string(), out, size);
+			const auto& [entity, triangle] = s_HitPlaces[static_cast<size_t>(hit)];
+			return CopyText(FootstepSystem::SurfaceAt(entity, triangle), out, size);
+		};
 		RegisterService("Lunex.Gameplay", &t);
 	}
 

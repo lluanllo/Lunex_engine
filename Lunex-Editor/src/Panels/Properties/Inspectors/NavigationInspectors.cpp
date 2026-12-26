@@ -1,6 +1,7 @@
 #include "stpch.h"
 #include "Panels/Properties/Inspectors.h"
 
+#include "UI/Controls/ValueSlider.h"
 #include "Physics/PhysicsLayers.h"
 #include "Project/Project.h"
 #include "Scene/Components.h"
@@ -36,7 +37,7 @@ namespace Lunex::Inspectors {
 				for (int i = 0; i < PhysicsLayers::kCount; i++) {
 					if (PhysicsLayers::Get().Names[i].empty() && i != 0) continue;
 					bool on = (mask & (1u << i)) != 0;
-					if (ImGui::Checkbox(PhysicsLayers::Name(i).c_str(), &on)) mask = on ? (mask | (1u << i)) : (mask & ~(1u << i));
+					if (UI::Checkbox(PhysicsLayers::Name(i).c_str(), &on)) mask = on ? (mask | (1u << i)) : (mask & ~(1u << i));
 				}
 				ImGui::EndCombo();
 			}
@@ -142,6 +143,7 @@ namespace Lunex::Inspectors {
 		(void)context;
 		ComponentDrawer::Draw<NavAgentComponent>("Nav Agent", entity, [](auto& c) {
 			ComponentDrawer::BeginIndent();
+			PropertyCheckbox("Enabled", c.Enabled, "Off: it is not moved, and the other agents do not see it");
 			PropertyFloat("Speed", c.Speed, 0.05f, 0.0f, 100.0f, "Meters per second. 0: the one of the Character Controller");
 			PropertyFloat("Acceleration", c.Acceleration, 0.1f, 0.1f, 1000.0f);
 			PropertyFloat("Stop Distance", c.StopDistance, 0.01f, 0.0f, 100.0f, "Close enough to the target");

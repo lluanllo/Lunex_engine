@@ -66,7 +66,7 @@ namespace Lunex {
 		void RecalculateProjection();
 		
 	private:
-		ProjectionType m_ProjectionType = ProjectionType::Orthographic;
+		ProjectionType m_ProjectionType = ProjectionType::Perspective;   // (what is written in a scene says its own)
 		
 		float m_PerspectiveFOV = glm::radians(45.0f);
 		float m_PerspectiveNear = 0.01f;

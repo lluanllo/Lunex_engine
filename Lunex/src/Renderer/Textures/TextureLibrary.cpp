@@ -3,11 +3,13 @@
 
 #include "BlockCompression.h"
 #include "TextureDiskCache.h"
+#include "TextureStreaming.h"
 #include "Core/JobSystem/JobSystem.h"
 #include "Project/Project.h"
 #include "Log/Log.h"
 
 #include <algorithm>
+#include <atomic>
 #include <cctype>
 #include <chrono>
 #include <filesystem>
@@ -40,11 +42,6 @@ namespace Lunex::TextureLibrary {
 			return key;
 		}
 
-		std::filesystem::path CacheDirectory() {
-			if (!Project::GetActive()) return {};
-			return Project::GetActiveProjectDirectory() / "Cache" / "Textures";
-		}
-
 		Prepared Prepare(const std::string& path, bool color, const std::filesystem::path& cacheDirectory) {
 			Prepared result;
 			if (!cacheDirectory.empty() && TextureDiskCache::Read(cacheDirectory, path, color, result.Encoded)) {
@@ -63,13 +60,33 @@ namespace Lunex::TextureLibrary {
 			return result;
 		}
 
-		Ref<Texture2D> Upload(const std::string& path, const Prepared& prepared) {
-			if (prepared.Encoded.IsValid()) return Texture2D::CreateFromEncoded(prepared.Encoded, path);
+		Ref<Texture2D> Upload(const std::string& path, const Prepared& prepared, bool cached) {
+			// (what is left out now comes back from the cache)
+			if (prepared.Encoded.IsValid()) return Texture2D::CreateFromEncoded(prepared.Encoded, path, cached ? TextureStreaming::LevelsToSkip(prepared.Encoded.Width, prepared.Encoded.Height) : 0);
 			if (prepared.Decoded.IsValid()) return Texture2D::CreateFromDecoded(prepared.Decoded);
 			LNX_LOG_ERROR("Texture not loaded: {0}", path);
 			return CreateRef<Texture2D>();
 		}
 
+	}
+
+	std::filesystem::path CacheDirectory() {
+		if (!Project::GetActive()) return {};
+		return Project::GetActiveProjectDirectory() / "Cache" / "Textures";
+	}
+
+	void PrepareFiles(const std::vector<std::string>& paths, const std::vector<uint8_t>& colors, const std::filesystem::path& cache) {
+		if (cache.empty() || paths.empty()) return;
+		std::atomic<size_t> next{ 0 };
+		auto work = [&] {
+			for (size_t i = next++; i < paths.size(); i = next++)
+				if (!paths[i].empty()) Prepare(paths[i], i < colors.size() && colors[i] != 0, cache);
+		};
+		// Half of the machine: the editor goes on meanwhile
+		std::vector<std::thread> helpers(std::min<size_t>(paths.size(), std::max(2u, std::thread::hardware_concurrency() / 2)) - 1);
+		for (std::thread& helper : helpers) helper = std::thread(work);
+		work();
+		for (std::thread& helper : helpers) helper.join();
 	}
 
 	Ref<Texture2D> Load(const std::string& path, bool color) {
@@ -80,7 +97,11 @@ namespace Lunex::TextureLibrary {
 		return Load(paths, std::vector<uint8_t>(paths.size(), color ? 1 : 0));
 	}
 
-	std::vector<Ref<Texture2D>> Load(const std::vector<std::string>& paths, const std::vector<uint8_t>& colors) {
+	std::vector<Ref<Texture2D>> Load(const std::vector<std::string>& stored, const std::vector<uint8_t>& colors) {
+		std::vector<std::string> paths;
+		paths.reserve(stored.size());
+		for (const std::string& path : stored) paths.push_back(Project::ResolveAssetPath(path).string());
+
 		std::vector<Ref<Texture2D>> result(paths.size());
 		auto& loaded = Loaded();
 		auto isColor = [&](size_t i) { return i < colors.size() && colors[i] != 0; };
@@ -119,10 +140,11 @@ namespace Lunex::TextureLibrary {
 			}
 			for (size_t i = 0; i < count; i++) {
 				const std::string& path = missing[first + i].Path;
-				Ref<Texture2D> texture = Upload(path, prepared[i]);
+				Ref<Texture2D> texture = Upload(path, prepared[i], !cacheDirectory.empty());
 				fromCache += prepared[i].FromCache ? 1 : 0;
 				const std::string& key = missing[first + i].Key;
 				if (texture->IsLoaded()) { loaded[key] = texture; uploaded++; }
+				if (texture->IsLoaded() && prepared[i].Encoded.IsValid()) TextureStreaming::Add(texture, path, missing[first + i].Color, cacheDirectory, prepared[i].Encoded.Data.size());
 				for (size_t index : waiting[key]) result[index] = texture;
 			}
 		}
@@ -132,7 +154,9 @@ namespace Lunex::TextureLibrary {
 
 		if (missing.size() > 1) {
 			const double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count();
-			LNX_LOG_INFO("Textures: {0} of {1} loaded ({2} from the cache) in {3:.0f} ms", uploaded, missing.size(), fromCache, ms);
+			constexpr const char* text = "Textures: {0} of {1} loaded ({2} from the cache) in {3:.0f} ms";
+			if (ms > 100.0) LNX_LOG_INFO(text, uploaded, missing.size(), fromCache, ms);
+			else LNX_LOG_TRACE(text, uploaded, missing.size(), fromCache, ms);
 		}
 		return result;
 	}

@@ -6,6 +6,9 @@
 #include "Assets/Materials/MaterialExpressionNodes.h"
 #include "Assets/Materials/NodeTypes/WorldNodeTypes.h"
 #include "Panels/ContentBrowser/ContentBrowserPayload.h"
+#include "Panels/ShaderEditorPanel.h"
+#include "Renderer/Style/ShaderFiles.h"
+#include "UI/Controls/PropertyFields.h"
 #include "Renderer/Texture.h"
 #include "Renderer/Textures/TextureLibrary.h"
 #include "Utils/PlatformUtils.h"
@@ -73,7 +76,7 @@ namespace Lunex::UI {
 	}
 
 	bool ShadingGraphEditor::DrawPreviewToggle() {
-		if (!ImGui::Checkbox("Node previews", &m_ShowPreviews)) return false;
+		if (!UI::Checkbox("Node previews", &m_ShowPreviews)) return false;
 		if (m_ShowPreviews) m_Previews->Invalidate();
 		return true;
 	}
@@ -101,6 +104,13 @@ namespace Lunex::UI {
 		const auto* data = static_cast<const ContentBrowserPayload*>(payload.Data);
 		const std::string ext = LowerExtension(data->Extension);
 		if (!data->IsDirectory && ext == ".lunodegroup") return Library().AppendFile(g, data->FilePath, at);
+		if (!data->IsDirectory && ext == ".lushader") {
+			Node* n = g.AddNode(MaterialGraph::ShaderFileNode, at);
+			if (!n) return false;
+			n->Properties["Path"] = StoredAssetPath(data->FilePath);
+			g.SyncSockets(*n);
+			return true;
+		}
 		if (data->IsDirectory || !IsImage(ext)) return false;
 		if (IsHDRI(ext) && g.GetTypeInfo(WorldNodes::EnvironmentTexture)) {
 			Node* env = g.AddNode(WorldNodes::EnvironmentTexture, at);
@@ -320,6 +330,7 @@ namespace Lunex::UI {
 		const std::string& t = node.TypeName;
 		const float width = ImGui::CalcItemWidth();
 		if (t == MaterialGraph::ImageTexture || t == MaterialGraph::TextureNode || t == MaterialGraph::EnvironmentTexture || t == MaterialGraph::ParallaxNode) return DrawImageBody(node);
+		if (t == MaterialGraph::ShaderFileNode) return DrawShaderFileBody(node);
 		if (t == MaterialGraph::ColorRampNode) return RampWidget(node, Editor());
 		if (t == MaterialGraph::RGBCurvesNode) return CurveWidget(node, { "C", "R", "G", "B" }, 0.0f, 1.0f);
 		if (t == MaterialGraph::VectorCurvesNode) return CurveWidget(node, { "X", "Y", "Z" }, -1.0f, 1.0f);
@@ -344,6 +355,54 @@ namespace Lunex::UI {
 			changed |= ValueSlider("##dir", axes[i], &node.Value[i], -1.0f, 1.0f, width);
 			ImGui::PopID();
 		}
+		return changed;
+	}
+
+	// The file, what is wrong in it and its images; its values are the sockets
+	bool ShadingGraphEditor::DrawShaderFileBody(Node& node) {
+		bool changed = false;
+		const float width = ImGui::CalcItemWidth();
+		std::string& path = node.Properties["Path"];
+		const auto field = [&](const char* id, std::string& value, const std::string& shown, std::initializer_list<const char*> extensions) {
+			ImGui::PushID(id);
+			const bool picked = ImGui::Button(FitText(shown, width - 8.0f).c_str(), ImVec2(width, 0.0f));
+			if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", value.empty() ? "Click to choose, or drop it here from the Content Browser" : value.c_str());
+			if (ImGui::BeginDragDropTarget()) {
+				if (const ImGuiPayload* payload = ImGui::AcceptDragDropPayload("CONTENT_BROWSER_ITEM")) {
+					const auto* data = static_cast<const ContentBrowserPayload*>(payload->Data);
+					const std::string ext = LowerExtension(data->Extension);
+					if (!data->IsDirectory && std::any_of(extensions.begin(), extensions.end(), [&](const char* e) { return ext == e; })) { value = StoredAssetPath(data->FilePath); changed = true; }
+				}
+				ImGui::EndDragDropTarget();
+			}
+			if (picked) ImGui::OpenPopup("PickAsset");
+			changed |= PickAsset(extensions, value);
+			ImGui::PopID();
+		};
+		field("file", path, path.empty() ? std::string("Choose a shader...") : std::filesystem::path(path).stem().string(), { ".lushader" });
+		const Ref<ShaderFile> file = ShaderFiles::Get(path);
+		if (file) {
+			if (ImGui::Button("Edit Code", ImVec2(width, 0.0f))) ShaderEditorPanel::Open(file->Path(), file->Errors().empty() ? 0 : file->Errors().front().Line);
+			std::string wrong;
+			if (!file->Errors().empty()) wrong = (file->Errors().front().Line > 0 ? "Line " + std::to_string(file->Errors().front().Line) + ": " : std::string()) + file->Errors().front().Text;
+			else if (file->Good()->Kind != ShaderKind::Surface) wrong = "It is not a surface shader: it has to start by \"shader surface;\"";
+			if (!wrong.empty()) {
+				ImGui::PushTextWrapPos(ImGui::GetCursorPosX() + width);
+				ImGui::TextColored(ImVec4(1.0f, 0.45f, 0.4f, 1.0f), "%s", wrong.c_str());
+				ImGui::PopTextWrapPos();
+			}
+			if (const auto code = file->Last())
+				for (const ShaderValue& v : code->Values)
+					if (v.Kind == ShaderValue::Type::Texture) {
+						// (the property is only made when there is an image: drawing must not change the node)
+						const auto it = node.Properties.find("Image " + v.Name);
+						std::string image = it != node.Properties.end() ? it->second : std::string();
+						const std::string before = image;
+						field(v.Name.c_str(), image, v.Name + ": " + (image.empty() ? std::string("choose...") : std::filesystem::path(image).filename().string()), { ".png", ".jpg", ".jpeg", ".tga", ".bmp" });
+						if (image != before) node.Properties["Image " + v.Name] = image;
+					}
+		}
+		ImGui::Dummy(ImVec2(width, 0.0f));
 		return changed;
 	}
 

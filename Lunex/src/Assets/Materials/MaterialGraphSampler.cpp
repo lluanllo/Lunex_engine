@@ -285,19 +285,7 @@ namespace Lunex::MaterialGraph {
 			r = F(Prop(n, "Clamp Type", "Min Max") == "Range" ? std::clamp(v, std::min(mn, mx), std::max(mn, mx)) : std::min(std::max(v, mn), mx));
 		}
 		else if (t == ColorRampNode) {
-			const auto stops = ParseRamp(Prop(n, "Stops"));
-			const std::string interp = Prop(n, "Interpolation", "Linear");
-			const float x = std::clamp(InF(n, "Fac", c), 0.0f, 1.0f);
-			glm::vec4 col = stops.empty() ? glm::vec4(x, x, x, 1.0f) : stops.front().Color;
-			for (size_t i = 1; i < stops.size(); i++) {
-				float w;
-				if (interp == "Constant") w = x >= stops[i].Position ? 1.0f : 0.0f;
-				else {
-					w = std::clamp((x - stops[i - 1].Position) / std::max(stops[i].Position - stops[i - 1].Position, 1e-5f), 0.0f, 1.0f);
-					if (interp == "Ease") w = w * w * (3.0f - 2.0f * w);
-				}
-				col = glm::mix(col, stops[i].Color, w);
-			}
+			const glm::vec4 col = EvaluateRamp(ParseRamp(Prop(n, "Stops")), Prop(n, "Interpolation", "Linear"), InF(n, "Fac", c));
 			r = out == "Alpha" ? F(col.a) : C(col);
 		}
 		else if (t == RGBToBW) r = F(Luma(InC(n, "Color", c)));

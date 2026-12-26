@@ -100,6 +100,7 @@ IncludeDir["entt"]      = "vendor/entt/include"
 IncludeDir["yaml_cpp"]  = "vendor/yaml-cpp/include"
 IncludeDir["Box2D"]     = "vendor/Box2D/include" 
 IncludeDir["ImGuizmo"]  = "vendor/ImGuizmo"
+IncludeDir["meshoptimizer"] = "vendor/meshoptimizer"
 IncludeDir["Assimp"]    = "vendor/assimp/include"
 IncludeDir["Bullet3"]   = "vendor/Bullet3/src"
 IncludeDir["NodeEditor"] = "vendor/imgui-node-editor"
@@ -616,6 +617,14 @@ project "Lunex"
         "%{prj.name}/src/**.inl",
         "vendor/ImGuizmo/ImGuizmo.h",
         "vendor/ImGuizmo/ImGuizmo.cpp",
+        "vendor/meshoptimizer/meshoptimizer.h",
+        "vendor/meshoptimizer/allocator.cpp",
+        "vendor/meshoptimizer/simplifier.cpp",
+        "vendor/meshoptimizer/clusterizer.cpp",
+        "vendor/meshoptimizer/partition.cpp",
+        "vendor/meshoptimizer/spatialorder.cpp",
+        "vendor/meshoptimizer/meshletutils.cpp",
+        "vendor/meshoptimizer/indexgenerator.cpp",
         "%{prj.name}/assets/**.glsl",
         "%{prj.name}/assets/**.lunex",
         "%{prj.name}/assets/**.png"
@@ -642,6 +651,7 @@ project "Lunex"
         "%{IncludeDir.entt}",
         "%{IncludeDir.yaml_cpp}",
         "%{IncludeDir.ImGuizmo}",
+        "%{IncludeDir.meshoptimizer}",
         "%{IncludeDir.miniaudio}",
         "%{IncludeDir.Recast}",
         "%{IncludeDir.Detour}",
@@ -698,6 +708,9 @@ project "Lunex"
     filter "files:vendor/Bullet3/**.cpp"
         flags { "NoPCH" }
 
+    filter "files:vendor/meshoptimizer/**.cpp"
+        flags { "NoPCH" }
+
     if WWISE_AVAILABLE then
         filter { "files:" .. WWISE_SDK .. "/samples/**.cpp" }
             flags { "NoPCH" }
@@ -716,6 +729,8 @@ project "Lunex"
         symbols "on"
 
     filter { "system:windows", "configurations:Debug" }
+        buildoptions { "/bigobj" }
+        buildoptions { "/bigobj" }   -- without optimization the serializers pass the sections an object file holds
         libdirs { "$(SolutionDir)vendor/assimp/lib/Debug" }
         links
         {
@@ -878,20 +893,45 @@ project "Lunex-Tests"
         "Lunex/src/Interface/UILayout.cpp", "Lunex/src/Interface/UIText.cpp", "Lunex/src/Interface/UITween.cpp",
         "Lunex/src/Animation/Curves/Expression.cpp", "Lunex/src/Animation/Curves/FCurve.cpp",
         "Lunex/src/Animation/Skin/DualQuat.cpp", "Lunex/src/Animation/Skin/SkinWeights.cpp", "Lunex/src/Animation/Skin/AutoWeights.cpp",
-        "Lunex/src/Animation/Rig/BoneNames.cpp", "Lunex/src/Animation/Rig/Metarig.cpp", "Lunex/src/Animation/Retarget/Humanoid.cpp",
+        "Lunex/src/Animation/Rig/BoneNames.cpp", "Lunex/src/Animation/Rig/Metarig.cpp", "Lunex/src/Animation/Rig/RigMath.cpp", "Lunex/src/Animation/Rig/IKSolver.cpp", "Lunex/src/Animation/Retarget/Humanoid.cpp",
         "Lunex/src/Animation/Nla/Nla.cpp",
         "Lunex/src/Animation/Graph/AnimGraph.cpp", "Lunex/src/Animation/Graph/AnimNodes.cpp", "Lunex/src/Animation/Graph/AnimGraphInstance.cpp",
         "Lunex/src/Graph/NodeGraph.cpp",
         "Lunex/src/Resources/Animation/Animation.cpp",
-        "Lunex/src/Network/NetTransport.cpp"
+        "Lunex/src/Resources/Mesh/ModelCache.cpp", "Lunex/src/Resources/Mesh/ModelFiles.cpp", "Lunex/src/Resources/Mesh/TextureReference.cpp",
+        "Lunex/src/Network/NetTransport.cpp",
+        "Lunex/src/Scripting/Runtime/GameWindow.cpp", "Lunex/src/Scripting/Runtime/GameOptionsFile.cpp",
+        "Lunex/src/Scripting/Bindings/ScriptWarningLog.cpp",
+        "Lunex/src/Math/Math.cpp", "Lunex/src/Math/Spline.cpp", "Lunex/src/Gameplay/RouteFollower.cpp", "Lunex/src/Gameplay/Footsteps.cpp", "Lunex/src/Renderer/Quality.cpp", "Lunex/src/Assets/Data/DataTableAsset.cpp",
+        "Lunex/src/Scene/EntityClipboardData.cpp", "Lunex/src/Assets/Core/AssetIdentity.cpp", "Lunex/src/Core/UUID.cpp",
+        "Lunex/src/Scripting/ScriptDependencies.cpp", "Lunex/src/Scripting/ScriptReload.cpp",
+        "Lunex/src/Asset/PrefabMerge.cpp",
+        "Lunex/src/Physics/CustomMotionState.cpp", "Lunex/src/Physics/PhysicsWorld.cpp", "Lunex/src/Physics/BodyHold.cpp", "Lunex/src/Physics/Debug/PhysicsDebugDrawer.cpp",
+        "Lunex/src/Physics/Components/ColliderComponent.cpp", "Lunex/src/Physics/Components/RigidBodyComponent.cpp",
+        "Lunex/src/Core/JobSystem/JobSystem.cpp", "Lunex/src/Core/JobSystem/JobCounter.cpp", "Lunex/src/Navigation/NavMesh.cpp",
+        "Lunex/src/Renderer/Vulkan/PathTracer/Lights/LightLists.cpp",
+        "Lunex/src/Renderer/Gas/GasSolids.cpp", "Lunex/src/Scene/Components/GasComponents.cpp",
+        "Lunex/src/Renderer/PostProcess/EyeAdaptation.cpp", "Lunex/src/Renderer/Sky/DaySky.cpp",
+        "Lunex/src/Renderer/Textures/TexturePlan.cpp", "Lunex/src/Renderer/Lod/MeshLods.cpp", "Lunex/src/Renderer/Lod/MeshClusters.cpp", "vendor/meshoptimizer/allocator.cpp", "vendor/meshoptimizer/simplifier.cpp",
+        "vendor/meshoptimizer/clusterizer.cpp", "vendor/meshoptimizer/partition.cpp", "vendor/meshoptimizer/spatialorder.cpp", "vendor/meshoptimizer/meshletutils.cpp", "vendor/meshoptimizer/indexgenerator.cpp",
+        "Lunex/src/Geometry/Data/Attribute.cpp", "Lunex/src/Geometry/Data/GeoMesh.cpp", "Lunex/src/Geometry/Data/GeometrySet.cpp", "Lunex/src/Geometry/Data/ParticleEmitter.cpp",
+        "Lunex/src/Geometry/Fields/Field.cpp", "Lunex/src/Geometry/Operations/CurveOperations.cpp", "Lunex/src/Geometry/Operations/MeshDecimate.cpp", "Lunex/src/Geometry/Operations/MeshFracture.cpp", "Lunex/src/Physics/Destruction/PieceGraph.cpp", "Lunex/src/Physics/SoftBody/SoftLattice.cpp", "Lunex/src/Physics/SoftBody/SoftBodySolver.cpp", "Lunex/src/Terrain/WaterBed.cpp", "Lunex/src/Renderer/Style/ShaderCode.cpp", "Lunex/src/Terrain/Heightfield.cpp", "Lunex/src/Physics/Water/WaterShape.cpp", "Lunex/src/Physics/Water/WaterField.cpp", "Lunex/src/Physics/Fields/ForceField.cpp", "Lunex/src/Physics/Loose/LooseField.cpp", "Lunex/src/Geometry/Operations/MeshOperations.cpp",
+        "Lunex/src/Geometry/Operations/MeshPrimitives.cpp", "Lunex/src/Geometry/Operations/ParticleOperations.cpp", "Lunex/src/Geometry/Nodes/AttributeNodes.cpp", "Lunex/src/Geometry/Nodes/CurveNodes.cpp",
+        "Lunex/src/Geometry/Nodes/GeometryOperationNodes.cpp", "Lunex/src/Geometry/Nodes/InputNodes.cpp", "Lunex/src/Geometry/Nodes/MeshOperationNodes.cpp", "Lunex/src/Geometry/Nodes/MeshPrimitiveNodes.cpp",
+        "Lunex/src/Geometry/Nodes/NodeDefinitions.cpp", "Lunex/src/Geometry/Nodes/ParticleNodes.cpp", "Lunex/src/Geometry/Nodes/PointInstanceNodes.cpp", "Lunex/src/Geometry/Nodes/TextureNodes.cpp",
+        "Lunex/src/Geometry/Nodes/UtilityNodes.cpp", "Lunex/src/Geometry/Evaluation/GeometryEvaluator.cpp", "Lunex/src/Geometry/Asset/ParticleEffectGraphs.cpp",
+        "Lunex/src/Graph/MathOperations.cpp", "Lunex/src/Graph/Procedural.cpp", "Lunex/src/Graph/RampCurve.cpp",
+        "Lunex/src/Plugins/PluginPackage.cpp", "Lunex/src/Plugins/PluginDescriptor.cpp",
+        "Lunex/src/Project/Export/AssetPack.cpp", "Lunex/src/Project/GitRepository.cpp", "Lunex/src/Core/Platform.cpp"
     }
 
     -- The stub first: its stpch.h, Core/Core.h and Log/Log.h stand in for the engine's
-    includedirs { "%{prj.name}/stub", "Lunex/src", "%{IncludeDir.glm}", "%{IncludeDir.yaml_cpp}", "%{IncludeDir.ENet}" }
+    includedirs { "%{prj.name}/stub", "Lunex/src", "%{IncludeDir.glm}", "%{IncludeDir.yaml_cpp}", "%{IncludeDir.ENet}", "%{IncludeDir.Bullet3}", "%{IncludeDir.entt}",
+        "%{IncludeDir.Recast}", "%{IncludeDir.Detour}", "%{IncludeDir.meshoptimizer}", "%{IncludeDir.stb_image}" }
 
     defines { "GLM_ENABLE_EXPERIMENTAL", "YAML_CPP_STATIC_DEFINE" }
 
-    links { "yaml-cpp", "ENet" }
+    links { "yaml-cpp", "ENet", "Bullet3", "Recast" }
 
     filter "toolset:msc*"
         buildoptions { "/utf-8", "/fp:precise" }

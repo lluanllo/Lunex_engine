@@ -15,6 +15,10 @@
 
 namespace Lunex {
 
+	class Entity;
+	struct Rigidbody2DComponent;
+	struct TransformComponent;
+
 	/**
 	 * @struct Physics2DSettings
 	 * @brief Configuration for 2D physics simulation
@@ -85,6 +89,10 @@ namespace Lunex {
 		
 		void CreateRigidBodies();
 		void SyncTransformsFromPhysics();
+		void SyncChildrenFromPhysics(const std::vector<entt::entity>& children);
+		TransformComponent TrackedPose(Entity entity, const Rigidbody2DComponent& rb2d) const;
+		void RememberPose(Entity entity, Rigidbody2DComponent& rb2d) const;
+		bool HasParent(Entity entity) const;
 		void PushTransformsToPhysics();
 void CleanupRuntimeBodies();
 		

@@ -107,6 +107,13 @@ namespace Lunex {
 		m_Camera.SetPosition(glm::vec3(0.0f, 0.0f, distance));
 	}
 
+	void MaterialPreviewRenderer::SetView(const glm::mat4& modelTransform, float distance, float nearClip, float farClip) {
+		m_ModelTransform = modelTransform;
+		m_Camera = EditorCamera(kFieldOfView, 1.0f, nearClip, farClip);
+		m_Camera.SetViewportSize(static_cast<float>(m_Width), static_cast<float>(m_Height));
+		m_Camera.SetPosition(glm::vec3(0.0f, 0.0f, distance));
+	}
+
 	void MaterialPreviewRenderer::ResetFraming() {
 		m_ModelTransform = glm::mat4(1.0f);
 		m_Camera = EditorCamera(45.0f, 1.0f, 0.1f, 1000.0f);
@@ -306,8 +313,10 @@ namespace Lunex {
 		auto& mesh = entity.GetComponent<MeshComponent>();
 		mesh.MeshModel = m_PreviewModel;
 		mesh.Color = glm::vec4(1.0f);
+		mesh.ImportedMaterials = m_SubmeshMaterials;
 		auto& matComp = entity.GetComponent<MaterialComponent>();
-		if (!matComp.Instance || matComp.Instance->GetBaseAsset() != material) {
+		if (!m_SubmeshMaterials.empty()) matComp.Instance = nullptr;   // (an assigned material goes over them)
+		else if (!matComp.Instance || matComp.Instance->GetBaseAsset() != material) {
 			matComp.Instance = MaterialInstance::Create(material);
 			matComp.MaterialAssetID = material->GetID();
 		}
@@ -441,10 +450,13 @@ namespace Lunex {
 		meshComp.MeshModel = m_PreviewModel;
 		meshComp.Type = ModelType::Sphere;
 		meshComp.Color = glm::vec4(1.0f); // White tint
+		meshComp.ImportedMaterials = m_SubmeshMaterials;
 
 		MaterialComponent matComp;
-		matComp.Instance = tempInstance;
-		matComp.MaterialAssetID = material->GetID();
+		if (m_SubmeshMaterials.empty()) {
+			matComp.Instance = tempInstance;
+			matComp.MaterialAssetID = material->GetID();
+		}
 
 		// Render the mesh with material
 		if (meshComp.MeshModel) {
@@ -511,6 +523,12 @@ namespace Lunex {
 		return thumbnail;
 	}
 
+	Ref<Texture2D> MaterialPreviewRenderer::LoadCachedThumbnail(const std::filesystem::path& file, std::filesystem::file_time_type changed) {
+		const std::filesystem::path thumbnail = GetThumbnailPath(file);
+		if (!IsThumbnailValid(thumbnail, file) || std::filesystem::last_write_time(thumbnail) < changed) return nullptr;
+		return LoadThumbnailFromDisk(thumbnail);
+	}
+
 	void MaterialPreviewRenderer::InvalidateCachedThumbnail(const std::filesystem::path& materialPath) {
 		std::filesystem::path thumbnailPath = GetThumbnailPath(materialPath);
 		if (std::filesystem::exists(thumbnailPath)) {
@@ -554,19 +572,14 @@ namespace Lunex {
 	}
 
 	std::filesystem::path MaterialPreviewRenderer::GetThumbnailPath(const std::filesystem::path& materialPath) const {
-		// Generate a unique filename based on material path
-		// Replace slashes with underscores and change extension to .png
-		std::string filename = materialPath.filename().stem().string() + ".png";
-		
-		// If material is in a subfolder, include folder name to avoid collisions
-		if (materialPath.has_parent_path()) {
-			std::string parentName = materialPath.parent_path().filename().string();
-			if (!parentName.empty() && parentName != "assets") {
-				filename = parentName + "_" + filename;
-			}
-		}
-		
-		return GetThumbnailCachePath() / filename;
+		// Its name and its whole path: every project may have a Materials/Floor.lumat
+		std::error_code error;
+		const std::string whole = std::filesystem::absolute(materialPath, error).lexically_normal().generic_string();
+		uint64_t hash = 14695981039346656037ull;
+		for (const char c : whole) hash = (hash ^ static_cast<unsigned char>(std::tolower(static_cast<unsigned char>(c)))) * 1099511628211ull;
+		char suffix[24];
+		std::snprintf(suffix, sizeof(suffix), "_%016llx.png", static_cast<unsigned long long>(hash));
+		return GetThumbnailCachePath() / (materialPath.stem().string() + suffix);
 	}
 
 	bool MaterialPreviewRenderer::IsThumbnailValid(const std::filesystem::path& thumbnailPath, const std::filesystem::path& materialPath) const {

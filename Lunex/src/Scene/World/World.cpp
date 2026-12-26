@@ -1,5 +1,6 @@
 #include "stpch.h"
 #include "World.h"
+#include "WorldInputs.h"
 
 #include "Assets/Materials/MaterialGraph.h"
 #include "Assets/Materials/MaterialGraphCompiler.h"
@@ -16,6 +17,7 @@ namespace Lunex {
 
 	using Graph::Node;
 	using Graph::Pin;
+	using namespace WorldInputs;
 
 	World& World::Get() {
 		static World world;
@@ -63,37 +65,15 @@ namespace Lunex {
 		return m_Graph->FindNode(source->NodeID);
 	}
 
-	Graph::Node* World::FindVolume() {
+	Graph::Node* World::FindInto(const char* input, const char* type) {
 		Node* output = m_Graph->FindNodeByType(WorldNodes::Output);
-		const Pin* volume = output ? output->FindInput("Volume") : nullptr;
-		if (!volume) return nullptr;
-		const Node* source = m_Graph->GetSource(volume->PinID).first;
-		return source && source->TypeName == WorldNodes::Volume ? m_Graph->FindNode(source->NodeID) : nullptr;
+		const Pin* pin = output ? output->FindInput(input) : nullptr;
+		if (!pin) return nullptr;
+		const Node* source = m_Graph->GetSource(pin->PinID).first;
+		return source && source->TypeName == type ? m_Graph->FindNode(source->NodeID) : nullptr;
 	}
 
-	namespace {
-		bool IsRGB(const Node* node) {
-			return node && (node->TypeName == WorldNodes::RGB || node->TypeName == MaterialGraph::RGBNode);
-		}
-
-		// A color input: its own value, or the RGB node plugged into it
-		glm::vec3 ColorOf(const Graph::NodeGraph& graph, const Node& node, const char* name, const glm::vec3& fallback) {
-			const Pin* pin = node.FindInput(name);
-			if (!pin) return fallback;
-			const Node* source = graph.GetSource(pin->PinID).first;
-			return IsRGB(source) ? glm::vec3(source->Value) : glm::vec3(pin->DefaultValue);
-		}
-
-		bool Linked(const Graph::NodeGraph& graph, const Node& node, const char* name) {
-			const Pin* pin = node.FindInput(name);
-			return pin && graph.GetSource(pin->PinID).first;
-		}
-
-		float FloatOf(const Node& node, const char* name, float fallback) {
-			const Pin* pin = node.FindInput(name);
-			return pin ? pin->DefaultValue.x : fallback;
-		}
-	}
+	Graph::Node* World::FindVolume() { return FindInto("Volume", WorldNodes::Volume); }
 
 	std::optional<FogParams> World::EvaluateFog() const {
 		const Node* volume = const_cast<World&>(*this).FindVolume();
@@ -136,17 +116,26 @@ namespace Lunex {
 		// Anything else is baked from the graph; where nothing bakes, its average light is the color
 		// (nothing into the Surface: black, as in Blender)
 		bool exact = true;
-		world.Color = MaterialGraph::EvaluateEmission(*m_Graph, nullptr, exact);
+		world.Color = MaterialGraph::EvaluateEmission(m_Solved ? *m_Solved : *m_Graph, nullptr, exact);
 		world.Strength = 1.0f;
 		return world;
 	}
 
 	void World::ApplyIfChanged() {
-		if (m_Graph->GetVersion() != m_AppliedVersion) Apply();
+		if (m_Graph->GetVersion() != m_AppliedVersion) { Apply(); return; }
+		if (!WorldDaySky::Get().Active) return;
+		// The hour goes on (or its light turned): the sun and the stars every frame, the light of the sky when it is
+		// another one. Little steps near the horizon, where it changes the most
+		SolveDaySky();
+		const glm::vec3 sun = WorldDaySky::Get().State.Sun;
+		const float step = glm::mix(0.0015f, 0.006f, glm::smoothstep(0.05f, 0.5f, std::abs(sun.y)));
+		if (glm::length(sun - m_BakedSun) > step) PublishSky();
 	}
 
 	void World::PublishSky() {
-		m_SkyRuntime->Update(*m_Graph);
+		const Graph::NodeGraph& graph = SolveDaySky();
+		m_BakedSun = WorldDaySky::Get().State.Sun;
+		m_SkyRuntime->Update(graph);
 		const MaterialGraph::CompiledGraph& compiled = m_SkyRuntime->GetCompiled();
 		if (!compiled.IsValid()) {
 			for (const auto& error : compiled.Errors) LNX_LOG_WARN("World: {0}", error);
@@ -157,15 +146,19 @@ namespace Lunex {
 		sky.Code = compiled.Code;
 		sky.CodeHash = compiled.CodeHash;
 		sky.Animated = compiled.UsesTime;
-		m_SkyRuntime->GatherData(*m_Graph, nullptr, sky.Params, sky.Textures);
+		m_SkyRuntime->GatherData(graph, nullptr, sky.Params, sky.Textures);
 		WorldSky::Set(std::move(sky));
 	}
 
 	void World::Apply() {
 		m_AppliedVersion = m_Graph->GetVersion();
+		SolveDaySky();
 		const WorldDescription world = Evaluate();
 		SkyboxRenderer::SetEnabled(m_Enabled);
 		WorldVolume::Set(world.Volume);
+		const std::optional<CloudParams> clouds = EvaluateClouds();
+		WorldClouds::Get().Enabled = clouds.has_value();
+		if (clouds) WorldClouds::Get().Params = *clouds;
 		// The compiled graph goes along whenever the file alone does not say the whole sky (tint, blur):
 		// renderers that bake prefer it, the others draw the file with its tint and blur
 		const bool fileSaysAll = !world.HDRIPath.empty() && world.Tint == glm::vec3(1.0f) && world.Blur <= 0.0f;
@@ -217,20 +210,22 @@ namespace Lunex {
 		m_Graph->Touch();
 	}
 
-	void World::SetVolumeEnabled(bool enabled) {
-		Node* existing = FindVolume();
+	void World::SetInto(const char* input, const char* type, const char* output, bool enabled, float down) {
+		Node* existing = FindInto(input, type);
 		if (!enabled) {
 			if (existing) { m_Graph->RemoveNode(existing->NodeID); m_Graph->Touch(); }
 			return;
 		}
 		if (existing) return;
-		Node* output = m_Graph->FindNodeByType(WorldNodes::Output);
-		if (!output) output = m_Graph->AddNode(WorldNodes::Output, glm::vec2(300.0f, 0.0f));
-		const Graph::ID outputID = output->NodeID;
-		Node* volume = m_Graph->AddNode(WorldNodes::Volume, output->Position + glm::vec2(-300.0f, 220.0f));
-		m_Graph->Connect(volume->FindOutput("Volume")->PinID, m_Graph->FindNode(outputID)->FindInput("Volume")->PinID);
+		Node* world = m_Graph->FindNodeByType(WorldNodes::Output);
+		if (!world) world = m_Graph->AddNode(WorldNodes::Output, glm::vec2(300.0f, 0.0f));
+		const Graph::ID worldID = world->NodeID;
+		Node* node = m_Graph->AddNode(type, world->Position + glm::vec2(-300.0f, down));
+		m_Graph->Connect(node->FindOutput(output)->PinID, m_Graph->FindNode(worldID)->FindInput(input)->PinID);
 		m_Graph->Touch();
 	}
+
+	void World::SetVolumeEnabled(bool enabled) { SetInto("Volume", WorldNodes::Volume, "Volume", enabled, 220.0f); }
 
 	void World::ClearHDRI() {
 		if (Node* environment = FindEnvironmentTexture()) {
@@ -254,6 +249,7 @@ namespace Lunex {
 	bool World::Deserialize(const YAML::Node& node) {
 		if (!node || !node.IsMap()) return false;
 		m_Enabled = node["Enabled"].as<bool>(true);
+		ResetTime();
 		bool loaded = false;
 		if (node["Graph"]) {
 			YAML::Emitter text;

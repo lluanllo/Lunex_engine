@@ -40,6 +40,9 @@ namespace Lunex {
 		Debug       = 2000    // Debug overlays
 	};
 
+	// What a step of OnPreload left: nothing, more work, or something a worker has not finished
+	enum class PreloadStep { Done, More, Waiting };
+
 	/**
 	 * @class ISceneSystem
 	 * @brief Abstract base interface for scene systems
@@ -64,8 +67,22 @@ namespace Lunex {
 		 */
 		virtual void OnDetach() = 0;
 		
+		// ========== BACKGROUND LOADING ==========
+
+		/**
+		 * @brief The scene is being made ready while another one plays (SceneLoader): a short step of what the first
+		 * frame would do otherwise. Called until it says Done; the scene may start before that, or never
+		 */
+		virtual PreloadStep OnPreload() { return PreloadStep::Done; }
+
 		// ========== RUNTIME LIFECYCLE ==========
 		
+		/**
+		 * @brief Called on every system before the OnRuntimeStart of any: what the Start of a script may already
+		 * ask for (navigation, sequences, the mixer) gets ready here
+		 */
+		virtual void OnRuntimePrepare(SceneMode mode) {}
+
 		/**
 		 * @brief Called when scene enters Play or Simulate mode
 		 * @param mode The mode being started

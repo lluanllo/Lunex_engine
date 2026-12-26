@@ -51,6 +51,7 @@ namespace Lunex {
             glm::vec3 HitNormal;
             btRigidBody* HitBody = nullptr;
             float HitFraction = 0.0f;
+            int Triangle = -1;           // of its mesh collider; -1: another kind of collider
         };
         // The first solid hit (triggers are passed through). With filters: PhysicsQuery.h
         RaycastResult Raycast(const glm::vec3& from, const glm::vec3& to);
@@ -72,6 +73,7 @@ namespace Lunex {
     private:
         std::unique_ptr<btDefaultCollisionConfiguration> m_CollisionConfiguration;
         std::unique_ptr<btCollisionDispatcher> m_Dispatcher;
+        std::unique_ptr<btOverlapFilterCallback> m_PairFilter;
         std::unique_ptr<btBroadphaseInterface> m_Broadphase;
         std::unique_ptr<btSequentialImpulseConstraintSolver> m_Solver;
         std::unique_ptr<btDiscreteDynamicsWorld> m_DynamicsWorld;

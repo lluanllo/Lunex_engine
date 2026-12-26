@@ -31,6 +31,37 @@ vec3 SubsurfaceLighting(vec3 N, vec3 V, vec3 L, vec3 albedo, vec3 sssColor, floa
 
 float g_DirectionalShadowFactor = 1.0;
 
+// (a lighting shader of the user goes here: Renderer/Style/StyleSource)
+// @LNX_STYLE@
+#ifdef LNX_STYLE
+Surface StyledSurface(vec3 P, vec3 N, vec3 V, vec3 albedo, vec3 F0, float metallic, float roughness, float ao) {
+	return Surface(P, N, V, albedo, F0, metallic, roughness, ao, gl_FragCoord.xy * LnxValues[0].w);
+}
+#endif
+
+#ifdef LNX_STYLE_AMBIENT
+// The same light from around, for the shader of the user
+vec3 StyledAmbient(vec3 N, vec3 V, vec3 F0, vec3 albedo, float metallic, float roughness, float ao, vec3 fragPos) {
+	vec3 around, reflected;
+	vec2 brdf = texture(u_BRDFLUT, vec2(max(dot(N, V), EPSILON), roughness)).rg;
+	if (u_UseIBL != 0) {
+		float c = cos(u_IBLRotation), s = sin(u_IBLRotation);
+		vec3 R = reflect(-V, N);
+		around = texture(u_IrradianceMap, vec3(c * N.x - s * N.z, N.y, s * N.x + c * N.z)).rgb * u_IBLIntensity;
+		reflected = textureLod(u_PrefilteredMap, vec3(c * R.x - s * R.z, R.y, s * R.x + c * R.z), roughness * MAX_REFLECTION_LOD).rgb * u_IBLIntensity;
+	}
+	else {
+		around = mix(vec3(0.06, 0.05, 0.04), vec3(0.24, 0.3, 0.36), N.y * 0.5 + 0.5);
+		reflected = around;
+	}
+	vec3 single = F0 * brdf.x + F90Of(F0) * brdf.y;
+	float lost = 1.0 - (brdf.x + brdf.y);
+	vec3 average = F0 + (F90Of(F0) - F0) / 21.0;
+	reflected = reflected * single + lost * single * average / (1.0 - lost * average) * around;
+	return LNX_STYLE_AMBIENT(StyledSurface(fragPos, N, V, albedo, F0, metallic, roughness, ao), around, reflected);
+}
+#endif
+
 vec3 CalculateDirectLighting(vec3 N, vec3 V, vec3 F0, vec3 albedo, float metallic, float roughness, vec3 fragPos, float ao, float viewDepth,
                              vec3 sssColor, float sssAmount) {
 	vec3 Lo = vec3(0.0);
@@ -40,6 +71,9 @@ vec3 CalculateDirectLighting(vec3 N, vec3 V, vec3 F0, vec3 albedo, float metalli
 	int lightCount = ClusterLights(fragPos, firstLight);   // only the lights that reach this cluster of the view
 	g_DirectionalShadowFactor = 1.0;
 	vec3 energy = SpecularEnergy(F0, roughness, NdotV);   // multiple scattering of the specular
+#ifdef LNX_STYLE_LIGHT
+	Surface styled = StyledSurface(fragPos, N, V, albedo, F0, metallic, roughness, ao);
+#endif
 
 	for (int k = 0; k < lightCount; k++) {
 		int i = ClusterLight(firstLight, k);
@@ -102,6 +136,10 @@ vec3 CalculateDirectLighting(vec3 N, vec3 V, vec3 F0, vec3 albedo, float metalli
 			if (distance(light.Position.xyz, fragPos) >= range) continue;
 			BoxLight b = EvalBoxLight(fragPos, N, V, roughness, light.Position.xyz, light.Direction.xyz, light.Attenuation.xyz, light.Params.x, range);
 			if (castsShadows) shadowFactor = CalculatePointShadow(shadow, fragPos, N, light.Position.xyz);
+#ifdef LNX_STYLE_LIGHT
+			Lo += LNX_STYLE_LIGHT(styled, LightRay(b.L, light.Color.rgb * light.Color.a * b.Solid / PI, shadowFactor, AREA));
+			continue;
+#endif
 			vec3 Le = light.Color.rgb * light.Color.a * shadowFactor;
 			vec3 Hb = normalize(V + b.Ls);
 			float NdotLs = max(dot(N, b.Ls), 0.0);
@@ -112,6 +150,10 @@ vec3 CalculateDirectLighting(vec3 N, vec3 V, vec3 F0, vec3 albedo, float metalli
 		}
 		
 		if (attenuation < EPSILON) continue;
+#ifdef LNX_STYLE_LIGHT
+		Lo += LNX_STYLE_LIGHT(styled, LightRay(L, radiance * attenuation / PI, shadowFactor, lightType));
+		continue;
+#endif
 
 		if (sssAmount > 0.0) {
 			Lo += SubsurfaceLighting(N, V, L, albedo * (1.0 - metallic), sssColor, sssAmount,

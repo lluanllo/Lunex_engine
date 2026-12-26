@@ -63,7 +63,8 @@ namespace Lunex {
 		 * @brief Sync all lights from scene entities
 		 * Also detects "Sun" lights and syncs with SkyboxRenderer
 		 */
-		void SyncFromScene(Scene* scene);
+		// `emissive`: the glowing meshes too (the OpenGL renderer lights with them)
+		void SyncFromScene(Scene* scene, bool emissive = true);
 		
 		/**
 		 * @brief Clear all lights
@@ -115,6 +116,8 @@ namespace Lunex {
 		 * @brief Check if a Sun light is present in the scene
 		 */
 		bool HasSunLight() const { return m_HasSunLight; }
+		// Any directional light: without one marked as the sun, the renderers take the first with shadows
+		bool HasDirectionalLight() const;
 		
 		/**
 		 * @brief Get the sun light direction

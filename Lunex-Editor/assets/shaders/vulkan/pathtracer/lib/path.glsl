@@ -7,6 +7,7 @@ const uint PRIMARY = 1u, SUPPRESS = 2u, SCATTERED = 4u, IN_VOLUME = 8u, CH_DIFFU
 void pathSeed(ivec2 px, int smp, bool extra) {
 	gPixelSeed = hashU(uint(px.x) + uint(px.y) * 65537u + (extra ? 0x3C6EF372u : 0u));
 	gIndex = uint(F.Accum.x + smp);
+	lightSet(px);
 	if (F.Adapt.y > 0.0 && smp >= F.Quality.y) {
 		gPixelSeed = hashU(gPixelSeed ^ 0x9E3779B9u);
 		gIndex = uint(int(F.Adapt.z) + smp - F.Quality.y);
@@ -58,15 +59,26 @@ void finishPixel(ivec2 px, int spp) {
 		vec4 a = F.InvViewProj * vec4(ndc, -1.0, 1.0), b = F.InvViewProj * vec4(ndc, 1.0, 1.0);
 		o = a.xyz / a.w;
 		d = normalize(b.xyz / b.w - o);
-		rayQueryEXT q;
-		rayQueryInitializeEXT(q, uScene, gl_RayFlagsOpaqueEXT, MASK_RADIANCE, o, 0.0, d, 1e7);
-		rayQueryProceedEXT(q);
+		// Surfaces with alpha that the path went through do not hide the 2D layers (a body only its shadow
+		// shows, the holes of a fence, a fading sprite): they are nearer than what the path saw (the guide)
+		vec3 fromEye = o - F.CamPos.xyz;
+		float seen = imageLoad(uImg[(F.Counts.w & 1) == 0 ? IMG_GUIDE0 : IMG_GUIDE1], px).z * 0.9;
+		float nearest = 1e30;   // of all of them: the one a click selects
 		float depth = 1.0;
 		int entity = -1;
+		rayQueryEXT q;
+		rayQueryInitializeEXT(q, uScene, gl_RayFlagsNoneEXT, MASK_RADIANCE, o, 0.0, d, 1e7);
+		while (rayQueryProceedEXT(q)) {
+			if (rayQueryGetIntersectionTypeEXT(q, false) != gl_RayQueryCandidateIntersectionTriangleEXT) continue;
+			float t = rayQueryGetIntersectionTEXT(q, false);
+			if (length(fromEye + d * t) >= seen) { rayQueryConfirmIntersectionEXT(q); continue; }
+			if (t < nearest) { nearest = t; entity = I[rayQueryGetIntersectionInstanceCustomIndexEXT(q, false)].Entity; }
+		}
 		if (rayQueryGetIntersectionTypeEXT(q, true) == gl_RayQueryCommittedIntersectionTriangleEXT) {
-			vec4 c = F.ViewProj * vec4(o + d * rayQueryGetIntersectionTEXT(q, true), 1.0);
+			float t = rayQueryGetIntersectionTEXT(q, true);
+			vec4 c = F.ViewProj * vec4(o + d * t, 1.0);
 			depth = clamp(c.z / c.w * 0.5 + 0.5, 0.0, 1.0);
-			entity = I[rayQueryGetIntersectionInstanceCustomIndexEXT(q, true)].Entity;
+			if (t < nearest) entity = I[rayQueryGetIntersectionInstanceCustomIndexEXT(q, true)].Entity;
 		}
 		imageStore(uImg[IMG_AUX], px, vec4(depth, intBitsToFloat(entity), 0.0, 0.0));
 	}

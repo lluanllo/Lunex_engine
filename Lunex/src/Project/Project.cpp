@@ -3,7 +3,9 @@
 
 #include <algorithm>
 #include <cctype>
+#include <chrono>
 #include <system_error>
+#include <unordered_map>
 
 namespace Lunex {
 
@@ -41,6 +43,13 @@ namespace Lunex {
 		return {};
 	}
 
+	std::string Project::StoredAssetPath(const std::filesystem::path& path) {
+		if (path.empty() || !s_ActiveProject || path.is_relative()) return path.string();
+		const std::filesystem::path inside = path.lexically_normal().lexically_relative(s_ActiveProject->GetAssetDirectory().lexically_normal());
+		if (inside.empty() || *inside.begin() == "..") return path.string();
+		return inside.generic_string();
+	}
+
 	std::filesystem::path Project::ResolveAssetPath(const std::filesystem::path& stored) {
 		if (stored.empty() || !s_ActiveProject) return stored;
 		std::error_code ec;
@@ -49,8 +58,17 @@ namespace Lunex {
 			const std::filesystem::path anchored = AnchorToAssets(stored);
 			return !anchored.empty() && std::filesystem::exists(anchored, ec) ? anchored : stored;
 		}
-		const std::filesystem::path inAssets = s_ActiveProject->GetAssetDirectory() / stored;
-		if (std::filesystem::exists(inAssets, ec)) return inAssets;
+		// The systems ask for the same files on every frame: what was there a moment ago is not asked to the disk again
+		struct Found { std::filesystem::path Path; std::chrono::steady_clock::time_point When; };
+		thread_local std::unordered_map<std::filesystem::path::string_type, Found> t_Found;
+		thread_local std::filesystem::path t_Assets;
+		const std::filesystem::path& assets = s_ActiveProject->GetAssetDirectory();
+		if (t_Assets.native() != assets.native()) { t_Found.clear(); t_Assets = assets; }
+		const auto now = std::chrono::steady_clock::now();
+		const auto known = t_Found.find(stored.native());
+		if (known != t_Found.end() && now - known->second.When < std::chrono::milliseconds(500)) return known->second.Path;
+		const std::filesystem::path inAssets = assets / stored;
+		if (std::filesystem::exists(inAssets, ec)) { t_Found[stored.native()] = { inAssets, now }; return inAssets; }
 		const std::filesystem::path anchored = AnchorToAssets(stored);
 		if (!anchored.empty() && std::filesystem::exists(anchored, ec)) return anchored;
 		// Relative to the working folder (the editor's, when it was started from its project folder)

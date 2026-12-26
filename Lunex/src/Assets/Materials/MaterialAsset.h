@@ -97,11 +97,11 @@ namespace Lunex {
 	 * @class MaterialAsset
 	 * @brief Serializable PBR material definition
 	 */
-	class MaterialAsset : public Asset {
+	class MaterialAsset : public Asset, public std::enable_shared_from_this<MaterialAsset> {
 	public:
 		MaterialAsset();
 		MaterialAsset(const std::string& name);
-		~MaterialAsset() = default;
+		~MaterialAsset();
 
 		// ========== ASSET TYPE ==========
 		AssetType GetType() const override { return AssetType::Material; }
@@ -136,6 +136,10 @@ namespace Lunex {
 		void SetNormalIntensity(float intensity) { m_NormalIntensity = glm::clamp(intensity, 0.0f, 2.0f); MarkDirty(); }
 		float GetNormalIntensity() const { return m_NormalIntensity; }
 
+		// What it is made of ("Wood", "Grass"...), for the sounds of what steps on it (Footsteps). Empty: not said
+		void SetSurface(const std::string& surface) { m_Surface = surface; MarkDirty(); }
+		const std::string& GetSurface() const { return m_Surface; }
+
 		// ========== NODE GRAPH ==========
 		// When enabled, the graph is the source of truth: it is compiled to GLSL
 		// (MaterialGraphCompiler) and also baked into the parameters below as a fallback.
@@ -151,6 +155,8 @@ namespace Lunex {
 		// Regenerate the graph shader code (keeps the GL program when only values changed)
 		// and re-bake the fallback parameters. Returns compile errors + bake notes.
 		std::vector<std::string> RebuildGraph();
+		// Once per frame: the materials whose shader files (Shader File node) have changed are made again
+		static void UpdateShaderFiles();
 		// Compiled graph used by the renderers (null when the material has no graph)
 		MaterialGraph::GraphRuntime* GetGraphRuntime() const { return UsesNodeGraph() ? m_GraphRuntime.get() : nullptr; }
 
@@ -335,6 +341,7 @@ namespace Lunex {
 		float m_NormalIntensity = 1.0f;
 		glm::vec3 m_SubsurfaceColor = { 1.0f, 0.35f, 0.25f };   // skin-like default
 		float m_SubsurfaceAmount = 0.0f;
+		std::string m_Surface;
 		glm::vec2 m_UVTiling = { 1.0f, 1.0f };
 		std::shared_ptr<Graph::NodeGraph> m_NodeGraph;
 		bool m_UseNodeGraph = false;

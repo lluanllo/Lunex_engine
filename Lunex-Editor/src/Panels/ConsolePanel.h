@@ -10,7 +10,7 @@
 
 #include <string>
 #include <vector>
-#include <unordered_map>
+#include <map>
 #include <functional>
 #include <memory>
 #include <thread>
@@ -60,6 +60,8 @@ namespace Lunex {
 		const std::string& GetName() const { return m_Name; }
 		void SetName(const std::string& name) { m_Name = name; }
 		
+		UI::LogOutput& GetOutput() { return m_LogOutput; }
+
 		bool IsActive() const { return m_IsActive; }
 		void SetActive(bool active) { m_IsActive = active; }
 		
@@ -152,19 +154,6 @@ namespace Lunex {
 	};
 	
 	// ============================================================================
-	// CONSOLE PANEL STYLE
-	// ============================================================================
-	
-	struct ConsolePanelStyle {
-		UI::Color WindowBg = UI::Color(0.10f, 0.10f, 0.11f, 1.0f);
-		UI::Color TabBg = UI::Color(0.16f, 0.16f, 0.16f, 1.0f);
-		UI::Color TabActive = UI::Color(0.24f, 0.24f, 0.24f, 1.0f);
-		UI::Color TabHovered = UI::Color(0.26f, 0.59f, 0.98f, 0.40f);
-		UI::Color InputBg = UI::Color(0.091f, 0.091f, 0.091f, 1.0f);
-		UI::Color ToolbarBg = UI::Color(0.12f, 0.12f, 0.13f, 1.0f);
-	};
-	
-	// ============================================================================
 	// CONSOLE PANEL
 	// ============================================================================
 	
@@ -208,10 +197,6 @@ namespace Lunex {
 		void SetProjectDirectory(const std::filesystem::path& path) { m_ProjectDirectory = path; }
 		const std::filesystem::path& GetProjectDirectory() const { return m_ProjectDirectory; }
 		
-		// Style access
-		ConsolePanelStyle& GetStyle() { return m_Style; }
-		const ConsolePanelStyle& GetStyle() const { return m_Style; }
-		
 		// Enable/disable engine log forwarding
 		void SetEngineLogForwarding(bool enabled);
 		bool IsEngineLogForwardingEnabled() const { return m_EngineLogForwarding; }
@@ -222,26 +207,22 @@ namespace Lunex {
 	private:
 		std::vector<std::shared_ptr<ConsoleTab>> m_Tabs;
 		int m_ActiveTabIndex = 0;
+		int m_SelectTab = -1;   // the one just made, to bring to the front
 		
 		// Command input
 		char m_InputBuffer[512] = "";
 		std::vector<std::string> m_CommandHistory;
 		int m_HistoryPos = -1;
-		std::vector<std::string> m_AutoCompleteOptions;
 		
 		// Registered commands
-		std::unordered_map<std::string, ConsoleCommand> m_Commands;
+		std::map<std::string, ConsoleCommand> m_Commands;
 		
 		// UI state
 		bool m_ReclaimFocus = false;
-		bool m_ShowCommandHelp = false;
 		bool m_IsOpen = true;
 		
 		// Project directory (fallback)
 		std::filesystem::path m_ProjectDirectory;
-		
-		// Style
-		ConsolePanelStyle m_Style;
 		
 		// Engine log forwarding
 		bool m_EngineLogForwarding = true;
@@ -250,12 +231,16 @@ namespace Lunex {
 		std::filesystem::path GetTerminalWorkingDirectory() const;
 		
 		void DrawTabBar();
-		void DrawToolbar();
+		void DrawActions();           // at the right of the search: clear and the menu
+		void DrawNewTabItems();
+		void ExportShown();
 		void DrawCommandInput();
-		void DrawCommandHelp();
+		void DrawSuggestions();
 		
 		void ProcessInput();
-		void AutoComplete();
+		void AutoComplete(ImGuiInputTextCallbackData* data);
+		// (name, what it does) of the commands that begin as what is written
+		std::vector<std::pair<std::string, std::string>> CommandsLike(const std::string& text) const;
 		std::vector<std::string> ParseCommandLine(const std::string& commandLine);
 		
 		// Log callback handler
@@ -268,7 +253,6 @@ namespace Lunex {
 		void CmdEcho(const std::vector<std::string>& args);
 		void CmdHistory(const std::vector<std::string>& args);
 		void CmdScript(const std::vector<std::string>& args);
-		void CmdExit(const std::vector<std::string>& args);
 		
 		static ConsolePanel* s_Instance;
 	};

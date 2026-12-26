@@ -10,12 +10,20 @@
 #include "Physics/BodyOwner.h"
 #include "Project/Project.h"
 #include "Scene/SaveGame.h"
+#include "Physics/PhysicsExplosion.h"
 #include "Scene/Systems/AudioSystem.h"
+#include "Scene/Systems/DestructionSystem.h"
+#include "Scene/Systems/FootstepSystem.h"
+#include "Scene/Systems/ForceFieldSystem.h"
+#include "Scene/Systems/LooseGroundSystem.h"
+#include "Scene/Systems/SoftBodySystem.h"
+#include "Scene/Systems/WaterSystem.h"
 #include "Scene/Systems/RagdollSystem.h"
 #include "Scene/Systems/UISystem.h"
 #include "Interface/UIText.h"
 #include "Input/Gamepad.h"
 #include "Scripting/ScriptingEngine.h"
+#include "Scene/SceneLoader.h"
 
 #include <glm/gtc/quaternion.hpp>
 
@@ -84,6 +92,9 @@ namespace Lunex::Blueprint::Detail {
 		pure("BP.MouseDelta", "Mouse Delta", "Input Devices", 150.0f, {}, { P("X", PinType::Float), P("Y", PinType::Float) },
 			[](Exec& x, const Node& n) { const auto [dx, dy] = Input::GetMouseDelta(); const bool on = Input::IsCursorLocked(); x.SetF(n, "X", on ? dx : 0.0f); x.SetF(n, "Y", on ? dy : 0.0f); })
 			.Description = "Movement of the mouse this frame in pixels, while the mouse is locked";
+		pure("BP.MouseWheel", "Mouse Wheel", "Input Devices", 150.0f, {}, { P("Up", PinType::Float), P("Right", PinType::Float) },
+			[](Exec& x, const Node& n) { const auto [wx, wy] = Input::GetMouseWheel(); x.SetF(n, "Up", wy); x.SetF(n, "Right", wx); })
+			.Description = "Notches the wheel turned this frame: 1 away from you, -1 towards you, 0 while it is still";
 		action("BP.LockMouse", "Lock Mouse", "Input Devices", 150.0f, { P("Locked", PinType::Bool, glm::vec4(1.0f)) }, {}, [](Exec& x, const Node& n) { Input::SetCursorLocked(x.B(n, "Locked")); })
 			.Description = "Hides the cursor and keeps it in the window (Escape gives it back in the editor, a click on the viewport takes it again)";
 		pure("BP.IsMouseLocked", "Is Mouse Locked", "Input Devices", 160.0f, {}, { P("Locked", PinType::Bool) }, [](Exec& x, const Node& n) { x.SetB(n, "Locked", Input::IsCursorLocked()); });
@@ -98,12 +109,17 @@ namespace Lunex::Blueprint::Detail {
 		action("BP.JumpCharacter", "Jump Character", "Physics", 180.0f, { Target(), PF("Speed", 0.0f) }, {}, [](Exec& x, const Node& n) {
 			if (auto* c = Get<CharacterController3DComponent>(x.E(n))) c->JumpRequest = x.F(n, "Speed") > 0.0f ? x.F(n, "Speed") : c->JumpForce;
 		}).Description = "From the ground (or just after leaving it). Speed 0: the one of the component";
-		pure("BP.GetCharacter", "Get Character", "Physics", 170.0f, { Target() }, { P("Grounded", PinType::Bool), P("Velocity", PinType::Vec3), P("Speed", PinType::Float), P("Ground Normal", PinType::Vec3) }, [](Exec& x, const Node& n) {
+		action("BP.SwimCharacter", "Swim Character", "Physics", 180.0f, { Target(), PF("Up", 1.0f) }, {}, [](Exec& x, const Node& n) {
+			if (auto* c = Get<CharacterController3DComponent>(x.E(n))) c->SwimInput = x.F(n, "Up");
+		}).Description = "In the water: up or down (negative) at so many m/s, every frame. When it is not asked for it floats up";
+		pure("BP.GetCharacter", "Get Character", "Physics", 170.0f, { Target() }, { P("Grounded", PinType::Bool), P("Velocity", PinType::Vec3), P("Speed", PinType::Float), P("Ground Normal", PinType::Vec3), P("In Water", PinType::Float), P("Swimming", PinType::Bool) }, [](Exec& x, const Node& n) {
 			auto* c = Get<CharacterController3DComponent>(x.E(n));
 			x.SetB(n, "Grounded", c && c->IsGrounded);
 			x.SetV(n, "Velocity", c ? c->Velocity : glm::vec3(0.0f));
 			x.SetF(n, "Speed", c ? glm::length(glm::vec2(c->Velocity.x, c->Velocity.z)) : 0.0f);
 			x.SetV(n, "Ground Normal", c ? c->GroundNormal : glm::vec3(0.0f, 1.0f, 0.0f));
+			x.SetF(n, "In Water", c ? c->InWater : 0.0f);
+			x.SetB(n, "Swimming", c && c->Swimming);
 		});
 		def("BP.OnUIClicked", "On UI Clicked", "Events", 180.0f, [](Node& n) { n.Inputs = { Str("Element", "Button") }; n.Outputs = { FlowOut() }; },
 			[](Exec& x, const Node& n, const std::string&) { const auto* e = UISystem::Find(*x.SceneRef, x.S(n, "Element")); if (e && e->Clicked) x.Then(n); });
@@ -255,18 +271,7 @@ namespace Lunex::Blueprint::Detail {
 			[](Exec& x, const Node& n) { Entity e = x.SceneRef->CreateEntity(x.S(n, "Name")); e.GetComponent<TransformComponent>().Translation = x.V3(n, "Position"); x.SetE(n, "Entity", e); });
 		action("BP.SpawnPrefab", "Spawn Prefab", "Entity", 200.0f, { Str("Prefab", "Prefabs/Enemy.luprefab"), P("Position", PinType::Vec3), P("Rotation", PinType::Vec3) }, { P("Entity", PinType::Entity) },
 			[](Exec& x, const Node& n) {
-				static std::unordered_map<std::string, Ref<Prefab>> s_Cache;
-				const std::string path = Project::ResolveAssetPath(x.S(n, "Prefab")).string();
-				auto& prefab = s_Cache[path];
-				if (!prefab) prefab = Prefab::LoadFromFile(path);
-				Entity e;
-				if (prefab) {
-					Ref<Scene> scene(x.SceneRef, [](Scene*) {});   // not owned
-					e = prefab->Instantiate(scene, x.V3(n, "Position"));
-					if (e) e.GetComponent<TransformComponent>().Rotation += glm::radians(x.V3(n, "Rotation"));
-				}
-				else { s_Cache.erase(path); LNX_LOG_WARN("[Blueprint] prefab not found: {0}", path); }
-				x.SetE(n, "Entity", e);
+				x.SetE(n, "Entity", Prefab::Spawn(*x.SceneRef, x.S(n, "Prefab"), x.V3(n, "Position"), x.V3(n, "Rotation")));
 			});
 		action("BP.DestroyEntity", "Destroy Entity", "Entity", 170.0f, { Target() }, {}, [](Exec& x, const Node& n) { if (Entity e = x.E(n)) PendingDestroy().push_back(static_cast<uint64_t>(e.GetUUID())); }).Description = "With its children, at the end of the frame";
 		pure("BP.GetName", "Get Name", "Entity", 150.0f, { Target() }, { P("Name", PinType::String) }, [](Exec& x, const Node& n) { Entity e = x.E(n); x.SetS(n, "Name", e ? e.GetName() : std::string()); });
@@ -317,17 +322,18 @@ namespace Lunex::Blueprint::Detail {
 			auto& tc = e.GetComponent<TransformComponent>();
 			const glm::vec3 d = x.V3(n, "Position") - WorldPosition(x, e);
 			if (glm::length(d) < 1e-5f) return;
-			const glm::quat to(LookAngles(d));
+			glm::quat to(LookAngles(d));
+			if (Entity parent = x.SceneRef->GetParent(e)) to = glm::inverse(glm::quat(x.SceneRef->GetWorldPose(parent).Rotation)) * to;
 			const float speed = x.F(n, "Speed");
 			tc.Rotation = speed > 0.0f ? glm::eulerAngles(glm::slerp(glm::quat(tc.Rotation), to, 1.0f - std::exp(-speed * x.DeltaTime))) : glm::eulerAngles(to);
 		}).Description = "Speed 0 = at once";
 		action("BP.MoveTo", "Move To", "Transform", 160.0f, { Target(), P("Position", PinType::Vec3), PF("Speed", 2.0f) }, { P("Arrived", PinType::Bool) }, [](Exec& x, const Node& n) {
 			Entity e = x.E(n);
 			if (!e) return;
-			glm::vec3& p = e.GetComponent<TransformComponent>().Translation;
+			const glm::vec3 p = WorldPosition(x, e);
 			const glm::vec3 d = x.V3(n, "Position") - p;
 			const float l = glm::length(d), step = x.F(n, "Speed") * x.DeltaTime;
-			p = l <= step ? x.V3(n, "Position") : p + d * (step / l);
+			x.SceneRef->SetWorldPosition(e, l <= step ? x.V3(n, "Position") : p + d * (step / l));
 			x.SetB(n, "Arrived", l <= step);
 		}).Description = "Straight towards a point (call it every frame)";
 		action("BP.MoveLocal", "Move Local", "Transform", 160.0f, { Target(), P("Delta", PinType::Vec3) }, {}, [](Exec& x, const Node& n) {
@@ -336,7 +342,7 @@ namespace Lunex::Blueprint::Detail {
 
 		// ================ PHYSICS ================
 		def("BP.Raycast", "Raycast", "Physics", 180.0f,
-			[](Node& n) { n.Inputs = { FlowIn(), P("From", PinType::Vec3), P("Direction", PinType::Vec3, glm::vec4(0, -1, 0, 0)), PF("Distance", 10.0f) }; n.Outputs = { FlowOut("Hit"), FlowOut("Miss"), P("Entity", PinType::Entity), P("Point", PinType::Vec3), P("Normal", PinType::Vec3), P("Hit Distance", PinType::Float) }; },
+			[](Node& n) { n.Inputs = { FlowIn(), P("From", PinType::Vec3), P("Direction", PinType::Vec3, glm::vec4(0, -1, 0, 0)), PF("Distance", 10.0f) }; n.Outputs = { FlowOut("Hit"), FlowOut("Miss"), P("Entity", PinType::Entity), P("Point", PinType::Vec3), P("Normal", PinType::Vec3), P("Hit Distance", PinType::Float), P("Surface", PinType::String) }; },
 			[](Exec& x, const Node& n, const std::string&) {
 				PhysicsWorld* world = PhysicsCore::Get().GetWorld();
 				const glm::vec3 from = x.V3(n, "From"), d = x.V3(n, "Direction");
@@ -349,7 +355,7 @@ namespace Lunex::Blueprint::Detail {
 							Entity t{ BodyOwner::Of(hit.HitBody), x.SceneRef };
 							if (x.SceneRef->IsEntityValid(t)) e = t;
 						}
-						x.SetE(n, "Entity", e); x.SetV(n, "Point", hit.HitPoint); x.SetV(n, "Normal", hit.HitNormal); x.SetF(n, "Hit Distance", glm::distance(from, hit.HitPoint));
+						x.SetE(n, "Entity", e); x.SetV(n, "Point", hit.HitPoint); x.SetV(n, "Normal", hit.HitNormal); x.SetF(n, "Hit Distance", glm::distance(from, hit.HitPoint)); x.SetS(n, "Surface", FootstepSystem::SurfaceAt(e, hit.Triangle));
 						x.Then(n, "Hit");
 						return;
 					}
@@ -366,23 +372,68 @@ namespace Lunex::Blueprint::Detail {
 		action("BP.SetAngularVelocity", "Set Angular Velocity", "Physics", 190.0f, { Target(), P("Velocity", PinType::Vec3) }, {}, [](Exec& x, const Node& n) { if (auto* b = Body(x.E(n))) { b->Activate(); b->SetAngularVelocity(x.V3(n, "Velocity")); } });
 		pure("BP.GetAngularVelocity", "Get Angular Velocity", "Physics", 190.0f, { Target() }, { P("Velocity", PinType::Vec3) }, [](Exec& x, const Node& n) { auto* b = Body(x.E(n)); x.SetV(n, "Velocity", b ? b->GetAngularVelocity() : glm::vec3(0.0f)); });
 		action("BP.Explosion", "Explosion", "Physics", 170.0f, { P("Position", PinType::Vec3), PF("Radius", 5.0f), PF("Force", 10.0f), PF("Upwards", 0.5f) }, { P("Bodies", PinType::Int) }, [](Exec& x, const Node& n) {
-			const glm::vec3 c = x.V3(n, "Position");
-			const float radius = std::max(x.F(n, "Radius"), 0.01f), force = x.F(n, "Force"), up = x.F(n, "Upwards");
-			int count = 0;
-			for (auto e : x.SceneRef->GetAllEntitiesWith<Rigidbody3DComponent, TransformComponent>()) {
-				Entity t{ e, x.SceneRef };
-				auto* b = Body(t);
-				if (!b) continue;
-				glm::vec3 d = b->GetPosition() - c;
-				const float l = glm::length(d);
-				if (l > radius) continue;
-				d = l > 1e-4f ? d / l : glm::vec3(0, 1, 0);
-				d.y += up;
-				b->Activate();
-				b->ApplyCentralImpulse(d * force * (1.0f - l / radius));
-				count++;
-			}
+			const int count = PhysicsExplosion::Push(*x.SceneRef, x.V3(n, "Position"), x.F(n, "Radius"), x.F(n, "Force"), x.F(n, "Upwards"));
 			x.SetF(n, "Bodies", static_cast<float>(count));
+		});
+		action("BP.BreakObject", "Break Object", "Physics", 170.0f, { Target() }, {}, [](Exec& x, const Node& n) {
+			if (auto* system = x.SceneRef->GetSystem<DestructionSystem>()) system->Shatter(x.E(n));
+		});
+		action("BP.HitObject", "Hit Object", "Physics", 180.0f, { Target(), P("Point", PinType::Vec3), P("Impulse", PinType::Vec3) }, {}, [](Exec& x, const Node& n) {
+			if (auto* system = x.SceneRef->GetSystem<DestructionSystem>()) system->Hit(x.E(n), x.V3(n, "Point"), x.V3(n, "Impulse"));
+		});
+		pure("BP.IsBroken", "Is Broken", "Physics", 170.0f, { Target() }, { P("Broken", PinType::Bool), P("In Place", PinType::Float) }, [](Exec& x, const Node& n) {
+			auto* d = Get<DestructibleComponent>(x.E(n));
+			const auto status = d ? DestructionSystem::StatusOf(*d) : DestructionSystem::Status{};
+			x.SetF(n, "Broken", status.Broken ? 1.0f : 0.0f);
+			x.SetF(n, "In Place", status.Pieces ? static_cast<float>(status.Holding) / static_cast<float>(status.Pieces) : 1.0f);
+		});
+		pure("BP.WaterAt", "Water At", "Physics", 190.0f, { P("Point", PinType::Vec3) }, { P("In Water", PinType::Bool), P("Under", PinType::Float), P("Surface", PinType::Vec3), P("Current", PinType::Vec3), P("Water", PinType::Entity) }, [](Exec& x, const Node& n) {
+			WaterSystem::Place place;
+			auto* water = x.SceneRef->GetSystem<WaterSystem>();
+			const bool found = water && water->Find(x.V3(n, "Point"), place);
+			x.SetB(n, "In Water", found && place.Under > 0.0f);
+			x.SetF(n, "Under", place.Under);
+			x.SetV(n, "Surface", place.Surface);
+			x.SetV(n, "Current", place.Velocity);
+			x.SetE(n, "Water", place.Of);
+		}).Description = "The water that a point is in or over. Under: metres up to its surface, negative over it";
+		action("BP.SplashWater", "Splash Water", "Physics", 190.0f, { P("Point", PinType::Vec3), PF("Radius", 0.5f), PF("Height", 0.15f), PF("Foam", 0.6f) }, {}, [](Exec& x, const Node& n) {
+			if (auto* water = x.SceneRef->GetSystem<WaterSystem>()) water->Splash(x.V3(n, "Point"), x.F(n, "Radius"), x.F(n, "Height"), x.F(n, "Foam"));
+		});
+		action("BP.SetWater", "Set Water", "Physics", 180.0f, { Target(), PF("Speed", 1.0f), PF("Waves", 0.03f) }, {}, [](Exec& x, const Node& n) {
+			if (auto* w = Get<WaterComponent>(x.E(n))) { w->Speed = x.F(n, "Speed"); w->Waves = x.F(n, "Waves"); }
+		}).Description = "Speed: m/s of a river or a jet. Waves: metres, those of the wind";
+		pure("BP.AirAt", "Air At", "Physics", 170.0f, { P("Point", PinType::Vec3) }, { P("Air", PinType::Vec3), P("Push", PinType::Vec3), P("Any", PinType::Bool) }, [](Exec& x, const Node& n) {
+			const FieldEffect at = ForceFieldSystem::At(*x.SceneRef, x.V3(n, "Point"));
+			x.SetV(n, "Air", at.Air);
+			x.SetV(n, "Push", at.Push);
+			x.SetB(n, "Any", at.Any());
+		}).Description = "What the force fields of the scene do at a point. Air: m/s. Push: m/s2";
+		action("BP.SetForceField", "Set Force Field", "Physics", 190.0f, { Target(), P("Enabled", PinType::Bool, glm::vec4(1.0f)), PF("Strength", 8.0f) }, {}, [](Exec& x, const Node& n) {
+			if (auto* f = Get<ForceFieldComponent>(x.E(n))) { f->Enabled = x.B(n, "Enabled"); f->Strength = x.F(n, "Strength"); }
+		}).Description = "Strength: m/s of the air, or m/s2 of a push or a magnet";
+		pure("BP.LooseGroundAt", "Snow Or Sand At", "Physics", 190.0f, { P("Point", PinType::Vec3) }, { P("Any", PinType::Bool), P("Thickness", PinType::Float), P("Surface", PinType::Vec3), P("Of", PinType::Entity) }, [](Exec& x, const Node& n) {
+			LooseGroundSystem::Place place;
+			auto* loose = x.SceneRef->GetSystem<LooseGroundSystem>();
+			x.SetB(n, "Any", loose && loose->Find(x.V3(n, "Point"), place));
+			x.SetF(n, "Thickness", place.Thick);
+			x.SetV(n, "Surface", place.Surface);
+			x.SetE(n, "Of", place.Of);
+		}).Description = "The snow, sand, ash or mud under a point. Thickness: metres";
+		action("BP.DigLooseGround", "Dig Snow Or Sand", "Physics", 190.0f, { P("Point", PinType::Vec3), PF("Radius", 0.5f), PF("Depth", 0.3f) }, {}, [](Exec& x, const Node& n) {
+			if (auto* loose = x.SceneRef->GetSystem<LooseGroundSystem>()) loose->Dig(x.V3(n, "Point"), x.F(n, "Radius"), x.F(n, "Depth"));
+		}).Description = "Makes a hole with its rim";
+		action("BP.PourLooseGround", "Pour Snow Or Sand", "Physics", 190.0f, { P("Point", PinType::Vec3), PF("Radius", 0.3f), PF("Volume", 0.05f) }, {}, [](Exec& x, const Node& n) {
+			if (auto* loose = x.SceneRef->GetSystem<LooseGroundSystem>()) loose->Pour(x.V3(n, "Point"), x.F(n, "Radius"), x.F(n, "Volume"));
+		}).Description = "Volume: cubic metres that are added, and slide until they stand; negative, they are taken away";
+		action("BP.PushSoftBody", "Push Soft Body", "Physics", 190.0f, { Target(), P("Point", PinType::Vec3), P("Impulse", PinType::Vec3), PF("Radius", 0.2f) }, {}, [](Exec& x, const Node& n) {
+			if (auto* s = Get<SoftBodyComponent>(x.E(n))) SoftBodySystem::Push(*s, x.V3(n, "Point"), x.V3(n, "Impulse"), x.F(n, "Radius"));
+		});
+		action("BP.SetSoftBody", "Set Soft Body", "Physics", 190.0f, { Target(), PF("Inflation", 1.0f), PF("Stiffness", 20.0f) }, {}, [](Exec& x, const Node& n) {
+			if (auto* s = Get<SoftBodyComponent>(x.E(n))) { s->Inflation = x.F(n, "Inflation"); s->Stiffness = x.F(n, "Stiffness"); }
+		}).Description = "Inflation: times its volume at rest. Stiffness: kPa";
+		action("BP.ReleaseSoftBody", "Release Soft Body", "Physics", 180.0f, { Target() }, {}, [](Exec& x, const Node& n) {
+			if (auto* s = Get<SoftBodyComponent>(x.E(n))) s->Attached = SoftBodyComponent::Hold::Nothing;
 		});
 		action("BP.Teleport", "Teleport", "Physics", 160.0f, { Target(), P("Position", PinType::Vec3), P("Stop", PinType::Bool, glm::vec4(1.0f)) }, {}, [](Exec& x, const Node& n) {
 			Entity e = x.E(n);
@@ -519,6 +570,8 @@ namespace Lunex::Blueprint::Detail {
 
 		// ================ GAME ================
 		action("BP.LoadScene", "Load Scene", "Game", 190.0f, { Str("Scene", "Scenes/Level1.lunex") }, {}, [](Exec& x, const Node& n) { ScriptingEngine::RequestSceneLoad(x.S(n, "Scene")); });
+		action("BP.PreloadScene", "Preload Scene", "Game", 190.0f, { Str("Scene", "Scenes/Level1.lunex") }, {}, [](Exec& x, const Node& n) { SceneLoader::Get().Request(x.S(n, "Scene")); }).Description = "Gets a scene ready while this one goes on: Load Scene then changes to it with most of the work done";
+		pure("BP.GetPreloadProgress", "Get Preload Progress", "Game", 190.0f, {}, { P("Progress", PinType::Float), P("Ready", PinType::Bool) }, [](Exec& x, const Node& n) { const float p = SceneLoader::Get().GetProgress(); x.SetF(n, "Progress", p); x.SetB(n, "Ready", p >= 1.0f); }).Description = "0 to 1; -1: no scene was asked for, or it could not be read";
 		action("BP.QuitGame", "Quit Game", "Game", 140.0f, {}, {}, [](Exec&, const Node&) { Scene::RequestQuit(); });
 		action("BP.SetTimeScale", "Set Time Scale", "Game", 160.0f, { PF("Scale", 1.0f, 0.0f, 2.0f) }, {}, [](Exec& x, const Node& n) { Scene::SetTimeScale(x.F(n, "Scale")); }).Description = "0 = paused";
 		pure("BP.GetTimeScale", "Get Time Scale", "Game", 160.0f, {}, { P("Scale", PinType::Float), P("Paused", PinType::Bool) }, [](Exec& x, const Node& n) { x.SetF(n, "Scale", Scene::GetTimeScale()); x.SetB(n, "Paused", Scene::GetTimeScale() <= 0.0f); });

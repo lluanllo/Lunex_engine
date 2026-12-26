@@ -4,7 +4,7 @@
  *
  * Items come ready to draw: name, type label, icon and color of the type, and a picture when
  * there is one (image, rendered material or mesh). Without a picture the card shows the
- * vector icon of the type. Selection (click, Ctrl, Shift, rectangle) and drag and drop work
+ * vector icon of the type. Sounds show their waveform and a play button. Selection (click, Ctrl, Shift, rectangle) and drag and drop work
  * the same in both views.
  */
 
@@ -14,8 +14,12 @@
 #include "../Icons/Icons.h"
 #include "Renderer/Texture.h"
 
+#include <glm/glm.hpp>
+
 #include <filesystem>
 #include <functional>
+#include <memory>
+#include <optional>
 #include <set>
 #include <unordered_map>
 #include <vector>
@@ -42,6 +46,7 @@ namespace Lunex::UI {
 		Color selectionRectFill = Color(0.05f, 0.65f, 0.77f, 0.12f);
 		Color selectionRectBorder = Color(0.05f, 0.65f, 0.77f, 0.55f);
 		Color dropTargetColor = Colors::Primary();
+		Color playHoverColor = Colors::Primary();
 	};
 
 	struct FileGridItem {
@@ -55,6 +60,9 @@ namespace Lunex::UI {
 		bool isDirectory = false;
 		bool hasContents = false;   // folders: not empty
 		bool isWide = false;        // panoramas (HDRI): two cells
+		bool isSound = false;       // has a play button
+		std::shared_ptr<const std::vector<glm::vec2>> waveform;   // min / max per column, -1..1
+		float playing = -1.0f;      // 0..1 while it sounds, < 0 when it does not
 	};
 
 	struct FileGridResult {
@@ -70,12 +78,20 @@ namespace Lunex::UI {
 		std::function<void(const std::filesystem::path&, const std::string&)> onMultiItemDropped;
 		std::function<void()> onEmptySpaceClicked;
 		std::function<void()> onEmptySpaceRightClicked;
+		std::function<void(const std::filesystem::path&)> onItemPlay;
+		// The end of a rename in place. Without a name it was left as it was
+		std::function<void(const std::filesystem::path&, const std::optional<std::string>&)> onItemNamed;
 	};
 
 	class FileGrid {
 	public:
 		FileGridResult Render(const std::vector<FileGridItem>& items, std::set<std::string>& selectedItems,
 			const FileGridCallbacks& callbacks);
+
+		// The name of the item becomes a text field, as soon as it is among the items: Enter or a click elsewhere
+		// takes it, Escape leaves it
+		void BeginRename(const std::filesystem::path& path, const std::string& name);
+		bool IsRenaming() const { return !m_Renamed.empty(); }
 
 		FileGridStyle& GetStyle() { return m_Style; }
 		const FileGridStyle& GetStyle() const { return m_Style; }
@@ -88,6 +104,11 @@ namespace Lunex::UI {
 		void DrawFolderCard(ImDrawList& dl, const FileGridItem& item, const ImRect& rect, bool open) const;
 		void DrawRow(ImDrawList& dl, const FileGridItem& item, const ImRect& rect, size_t index) const;
 		void DrawPicture(ImDrawList& dl, const FileGridItem& item, ImVec2 min, ImVec2 max) const;
+		void DrawWaveform(ImDrawList& dl, const FileGridItem& item, ImVec2 min, ImVec2 max) const;
+		ImRect PlayButtonRect(const ImRect& item) const;
+		void DrawPlayButton(ImDrawList& dl, const FileGridItem& item, const ImRect& button, bool hovered) const;
+		// The field over the name of the item. True when it ended
+		bool RenameField(const FileGridItem& item, const ImRect& rect, std::optional<std::string>& name);
 		void DrawState(ImDrawList& dl, const ImRect& rect, bool selected, bool hovered, bool dropTarget) const;
 
 		void UpdateSelectionRectangle(std::set<std::string>& selectedItems);
@@ -96,6 +117,9 @@ namespace Lunex::UI {
 		ImRect SelectionRectangle() const;
 
 		FileGridStyle m_Style;
+		std::filesystem::path m_Renamed;   // empty: none
+		char m_Name[200] = {};
+		int m_RenameFrames = 0;            // since it began
 		bool m_IsSelecting = false;
 		ImVec2 m_SelectionStart, m_SelectionEnd;
 	};

@@ -152,6 +152,11 @@ namespace RHI {
 		 */
 		virtual uint32_t GetRendererID() const = 0;
 		
+		// The same image without its `count` largest levels, copied on the GPU (null: this backend does not do it)
+		virtual Ref<RHITexture2D> WithoutLargestLevels(uint32_t count) { (void)count; return nullptr; }
+		// This image takes the place of `old`: the same contents with other levels, for whoever remembers it
+		virtual void TakePlaceOf(const RHITexture2D& old) { (void)old; }
+		
 		// Factory
 		static Ref<RHITexture2D> Create(const TextureDesc& desc);
 		static Ref<RHITexture2D> Create(const TextureDesc& desc, const void* data, uint64_t dataSize);

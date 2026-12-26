@@ -48,10 +48,13 @@ namespace Lunex {
 			glm::vec3 Point{ 0.0f }, Normal{ 0.0f, 1.0f, 0.0f };
 			float Distance = 0.0f;        // that the ray or the shape travelled
 			bool Trigger = false;
+			std::string Bone;             // whose hit box it is (Ragdoll component with Hit Boxes)
+			int Triangle = -1;            // of its mesh collider (casts); what it is made of there: FootstepSystem::SurfaceAt
 		};
 
 		// Along `direction` (any length) up to `distance` meters. `all`: everything on the way, else the first thing.
-		// What a shape already touches where it starts is at distance 0
+		// What a shape already touches where it starts is at distance 0, if it is in its way: a wall that it only
+		// brushes does not hide what is ahead (CastContact.h)
 		std::vector<Hit> Cast(Scene& scene, const Shape& shape, const glm::vec3& from, const glm::vec3& direction, float distance, const Filter& filter = {}, bool all = false);
 		// What touches the shape at `center`
 		std::vector<Hit> Overlap(Scene& scene, const Shape& shape, const glm::vec3& center, const Filter& filter = {});

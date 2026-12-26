@@ -1,13 +1,12 @@
 #include "stpch.h"
 #include "PluginManager.h"
+#include "PluginDescriptor.h"
 
 #include "Log/Log.h"
 #include "Scripting/Blueprint/Blueprint.h"
 #include "Scripting/Bindings/ScriptBindings.h"
 #include "Scripting/ScriptBuild.h"
 #include "../../../Lunex-ScriptCore/src/LunexPlugin.h"
-
-#include <yaml-cpp/yaml.h>
 
 #include <fstream>
 #include <memory>
@@ -118,40 +117,26 @@ namespace Lunex::Plugins {
 		void CloseModule(void* module) { Platform::FreeSharedLibrary(module); }
 
 		// ---- Descriptors
+		bool ReadText(const fs::path& file, std::string& text) {
+			std::ifstream in(file, std::ios::binary);
+			if (!in) return false;
+			text.assign(std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>());
+			return !in.bad();
+		}
+
 		bool ReadDescriptor(const fs::path& file, PluginInfo& out) {
-			try {
-				YAML::Node root = YAML::LoadFile(file.string());
-				YAML::Node p = root["Plugin"];
-				if (!p) return false;
-				out = {};
-				out.Descriptor = file;
-				out.Folder = file.parent_path();
-				out.Name = p["Name"] ? p["Name"].as<std::string>() : file.stem().string();
-				out.Version = p["Version"] ? p["Version"].as<std::string>() : "1.0";
-				out.Description = p["Description"] ? p["Description"].as<std::string>() : "";
-				out.Author = p["Author"] ? p["Author"].as<std::string>() : "";
-				out.Enabled = p["Enabled"] ? p["Enabled"].as<bool>() : true;
-				out.EditorOnly = p["EditorOnly"] ? p["EditorOnly"].as<bool>() : false;
-				out.Module = out.Folder / (p["Module"] ? p["Module"].as<std::string>() : out.Name + ".cpp");
-				return true;
-			}
-			catch (const std::exception& e) {
-				LNX_LOG_ERROR("Plugins: could not read {0}: {1}", file.string(), e.what());
-				return false;
-			}
+			std::string text, error = "could not open it";
+			if (ReadText(file, text) && ParseDescriptor(text, file, out, error)) return true;
+			LNX_LOG_ERROR("Plugins: could not read {0}: {1}", file.string(), error);
+			return false;
 		}
 
 		bool WriteEnabled(const PluginInfo& info, bool enabled) {
-			try {
-				YAML::Node root = YAML::LoadFile(info.Descriptor.string());
-				root["Plugin"]["Enabled"] = enabled;
-				YAML::Emitter out;
-				out << root;
-				std::ofstream file(info.Descriptor);
-				file << out.c_str() << "\n";
-				return file.good();
-			}
-			catch (const std::exception&) { return false; }
+			std::string text;
+			if (!ReadText(info.Descriptor, text) || !SetDescriptorEnabled(text, enabled)) return false;
+			std::ofstream file(info.Descriptor);
+			file << text;
+			return file.good();
 		}
 
 		std::vector<PluginInfo> Discover(const fs::path& assetDirectory) {
@@ -160,7 +145,8 @@ namespace Lunex::Plugins {
 			const fs::path root = assetDirectory / "Plugins";
 			if (!fs::is_directory(root, ec)) return found;
 			for (const auto& folder : fs::directory_iterator(root, ec)) {
-				if (!folder.is_directory(ec)) continue;
+				// (dot folders: hidden, or a package being installed)
+				if (!folder.is_directory(ec) || folder.path().filename().native().front() == '.') continue;
 				for (const auto& file : fs::directory_iterator(folder.path(), ec)) {
 					if (file.path().extension() != ".luplugin") continue;
 					PluginInfo info;

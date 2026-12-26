@@ -1,11 +1,14 @@
 #include "stpch.h"
 #include "ViewportContextMenu.h"
+#include "SurfacePick.h"
 
 #include "Editor/Selection/EntitySelection.h"
 #include "Editor/Entities/EntityOperations.h"
 #include "Editor/Entities/EntityCreateMenu.h"
 #include "Editor/Entities/EntityIcons.h"
+#include "Editor/Entities/JointSetup.h"
 #include "UI/Controls/ContextMenu.h"
+#include "UI/Controls/PickerMenu.h"
 #include "UI/UICore.h"
 
 #include "Scene/Scene.h"
@@ -25,7 +28,7 @@ namespace Lunex {
 		namespace ContextMenu = UI::ContextMenu;
 	}
 
-	void ViewportContextMenu::Open(Entity hovered, EntitySelection& selection, const ViewportProjection& projection) {
+	void ViewportContextMenu::Open(Entity hovered, EntitySelection& selection, const ViewportProjection& projection, Scene* scene) {
 		m_OnEntity = static_cast<bool>(hovered);
 		if (m_OnEntity) {
 			// The menu works on the selection; right-clicking outside of it selects the entity
@@ -34,11 +37,8 @@ namespace Lunex {
 			m_Open = true;
 			return;
 		}
-		// New entities land on the ground under the mouse (or in front of the camera)
-		const glm::vec2 mouse = ToVec2(ImGui::GetMousePos());
-		const auto ground = projection.ScreenToPlane(mouse, glm::vec3(0.0f), glm::vec3(0.0f, 1.0f, 0.0f));
-		const auto ray = projection.ScreenToRay(mouse);
-		m_PlaceAt = ground && glm::length(*ground - ray.Origin) < 500.0f ? *ground : ray.Origin + ray.Direction * 5.0f;
+		// New entities land on what is under the mouse, else on the ground (or in front of the camera)
+		if (scene) m_PlaceAt = SurfacePick::PickOrGround(*scene, projection, ToVec2(ImGui::GetMousePos()), 0.0f);
 		ImGui::OpenPopup(kAddMenu);
 		m_Open = true;
 	}
@@ -48,11 +48,10 @@ namespace Lunex {
 		m_Open = false;
 		if (!scene) return command;
 
-		if (ContextMenu::Begin(kAddMenu)) {
+		if (UI::PickerMenu::Begin(kAddMenu)) {
 			m_Open = true;
-			ContextMenu::Header(UI::Icon::Plus, UI::Colors::Primary().ToImU32(), "Add", "At the mouse position");
 			EntityCreateMenu::Draw(*scene, selection, ops, m_PlaceAt);
-			ContextMenu::End();
+			UI::PickerMenu::End();
 		}
 
 		if (!ContextMenu::Begin(kEntityMenu)) return command;
@@ -97,6 +96,27 @@ namespace Lunex {
 			}
 			if (ContextMenu::Item("Clear Parent", Icon::Close)) ops.ParentSelectionTo({});
 			if (ContextMenu::Item("Select Children", Icon::Child)) ops.SelectChildren();
+			ContextMenu::EndSubmenu();
+		}
+		if (ContextMenu::BeginSubmenu(count > 1 ? "Join to Active" : "Join to World", Icon::Link)) {
+			// (what is selected hangs from the active one, that stays where it is)
+			const std::vector<Entity> all = selection.GetTopLevel();
+			for (const JointSetup::Kind& kind : JointSetup::Kinds()) {
+				if (ContextMenu::Item(kind.Name, Icon::Link)) {
+					if (count == 1) JointSetup::Join(*ops.GetContext(), active, {}, kind.Type);
+					else {
+						Entity last;
+						for (Entity e : all) if (e != active) { JointSetup::Join(*ops.GetContext(), e, active, kind.Type); last = e; }
+						if (last) selection.Select(last);
+					}
+				}
+				ImGui::SetItemTooltip("%s", kind.Help);
+			}
+			if (count > 2) {
+				ImGui::Separator();
+				if (ContextMenu::Item("Chain", Icon::Link)) JointSetup::Chain(*ops.GetContext(), all, active);
+				ImGui::SetItemTooltip("Each to the one that is nearest, from the active one on: links, planks of a bridge");
+			}
 			ContextMenu::EndSubmenu();
 		}
 		if (ContextMenu::Item("Group", Icon::EntityGroup, "Ctrl+G")) ops.GroupSelection();

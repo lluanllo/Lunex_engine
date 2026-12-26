@@ -11,6 +11,7 @@
 #include "Renderer/Vulkan/PathTracer/Caustics/CausticPhotons.h"
 #include "Renderer/Vulkan/PathTracer/Lights/EmissiveMeshes.h"
 #include "Renderer/Vulkan/PathTracer/Lights/EnvironmentSampling.h"
+#include "Renderer/Vulkan/PathTracer/Lights/LightLists.h"
 #include "Renderer/Vulkan/PathTracer/Output/CaptureWriter.h"
 #include "Renderer/Vulkan/PathTracer/Paths/SplitPathBuffers.h"
 #include "Renderer/Vulkan/PathTracer/Pipelines/MaterialPipelineCompiler.h"
@@ -27,12 +28,15 @@ namespace Lunex::PathTrace {
 
 		TracerPipelines Pipelines;
 		MaterialPipelineCompiler Materials;
+		uint32_t MissingMaterials = ~0u;      // of the last scene seen, still compiling (none seen yet: all of them)
 		BindlessTextures Textures;
 		ReorderGovernor Governors[kMaxViews];
 		int LastArm = -1, ArmAge = 0;
+		bool SlowPathTold = false;            // the log says once that a real-time frame could not use the split paths
 
 		AccelerationStructures Structures;
 		EmissiveMeshes Emitters;
+		LightLists Lights;                    // which punctual lights reach each part of the scene
 		EnvironmentSampling Environment;
 		RadianceCache Cache;
 		CausticPhotons Caustics;

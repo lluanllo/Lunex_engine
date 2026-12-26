@@ -8,11 +8,17 @@
  */
 
 #include "Renderer/Vulkan/SceneRenderer/SceneGpuTypes.h"
+#include "Renderer/Vulkan/SceneRenderer/Gas/GasTypes.h"
+#include "Renderer/Vulkan/SceneRenderer/Volumes/CloudLayer.h"
 #include "Renderer/Vulkan/VulkanPathTracer.h"
 #include "Assets/Materials/MaterialGraphCompiler.h"
+#include "Renderer/Style/StyleFrame.h"
 
+#include <memory>
 #include <unordered_map>
 #include <vector>
+
+namespace Lunex { struct ParticleProgram; struct WaterSurface; }
 
 namespace Lunex::VulkanScene {
 
@@ -26,6 +32,7 @@ namespace Lunex::VulkanScene {
 		int BoneOffset = 0;
 		uint32_t BoneCount = 0;
 		bool Skinned = false;
+		uint64_t PoseVersion = 0;               // changes with the pose (0 = not known: it may be another every frame)
 		int PrevModel = -1;                     // last frame's model in the bones buffer (-1 = did not move)
 		int PrevBones = -1;                     // last frame's skinning matrices in it (-1 = same pose)
 		bool TrackMotion = true;                // false: no motion vectors (mesh particles: no identity across frames)
@@ -33,9 +40,14 @@ namespace Lunex::VulkanScene {
 		VkPipeline Pipeline = VK_NULL_HANDLE;   // graph material pipeline (null = classic)
 		VkPipeline BackFaces = VK_NULL_HANDLE;  // blended graph material: far side, drawn first
 		uint32_t ParamsOffset = 0;              // graph params (dynamic offset)
+		VkPipeline CutSun = VK_NULL_HANDLE, CutLocal = VK_NULL_HANDLE;   // caster with holes: its material says where (null = whole)
+		uint64_t CutVersion = 0;                // changes with what its material looks at
 		float Distance = 0.0f;                  // transparent sorting
 		glm::vec3 BoundsCenter{ 0.0f };         // world bounding sphere (local shadow culling)
 		float BoundsRadius = 0.0f;
+		int8_t Lod = -1;                        // level of detail the camera draws (-1 = the full mesh)
+		bool Clusters = false;                  // drawn by clusters (Lod: for the editor's overlays)
+		int Crowd = -1;                         // many of them, that the GPU places: which of SceneFrameData::Crowds (Model, Entity: not theirs)
 	};
 
 	// Graph material of an asset for one draw (no pipeline and no Compiled = use the classic path)
@@ -44,6 +56,7 @@ namespace Lunex::VulkanScene {
 		VkDescriptorSet Textures = VK_NULL_HANDLE;
 		uint32_t ParamsOffset = 0;
 		bool Forward = false;
+		const MaterialGraph::CompiledGraph* Cut = nullptr;   // it has holes, that its shadow has too
 		// Path tracer: the compiled graph and its inputs instead of a pipeline
 		const MaterialGraph::CompiledGraph* Compiled = nullptr;
 		uint32_t ParamsSize = 0;
@@ -53,6 +66,27 @@ namespace Lunex::VulkanScene {
 
 	// A point / spot light (or emissive box) that wants shadow tiles
 	struct LocalShadowCandidate { int Light; float Distance; float OuterCone; int Entity; };
+
+	// The models of the particles of an emitter: a range of instances that GpuParticles::PlaceMeshes writes
+	struct MeshCrowd {
+		uint64_t Emitter = 0;              // ParticleEmitter::Id
+		uint32_t First = 0, Count = 0;     // after the instances of the objects; the same after their last frame's matrices
+	};
+
+	// An emitter whose particles live on the GPU (Gather/ParticleGatherer, Particles/GpuParticles)
+	struct ParticleEmitter {
+		GPUEmitter Data;                   // (Time, Ring and the previous transform are the renderer's)
+		uint64_t Id = 0;
+		uint32_t Epoch = 0, Capacity = 0, Born = 0;
+		float Seconds = 0.0f, Distance = 0.0f;
+		VulkanTexture2D* Sprite = nullptr;
+		std::shared_ptr<const ParticleProgram> Program;   // of one made with nodes
+		uint64_t Gas = 0;                  // the domain that carries them (0: none)
+		bool CastsShadow = false;
+		bool Mesh = false;                 // each particle is a model (MeshCrowd), not a sprite
+		float Reach = 0.0f;                // how far from it they can be, more or less
+		uint32_t Lights = 0;               // how many of them give light
+	};
 
 	struct SceneFrameData {
 		// ---- Lights ----
@@ -70,11 +104,36 @@ namespace Lunex::VulkanScene {
 		std::vector<uint8_t> GraphParams;        // every graph material's params, aligned
 		std::vector<DrawItem> Draws, Transparent, Casters;
 		std::vector<PathTraceItem> Traced;
+		std::vector<MeshCrowd> Crowds;
+		uint32_t CrowdInstances = 0;             // of all of them
+		uint32_t FirstCrowdMatrix = 0;           // in the bones buffer (set by UploadFrame)
 
 		// ---- Local volumes (Gather/VolumeGatherer) ----
 		std::vector<GPUVolume> Volumes;          // smoke, clouds, particle media (at most kMaxVolumes)
 		std::vector<glm::vec4> VolumeParticles;  // two per puff of the particle volumes: position + radius, color + density
+		std::vector<ParticleEmitter> Emitters;   // the farthest first
+		ForceFields Fields;                       // those that move particles or gas
+		std::vector<GasDomain> Gas;              // fire and smoke (Gather/GasGatherer), the farthest first
+		std::vector<const WaterSurface*> Water;  // those in the view (at most kMaxWaters); the scene owns them
+		int WaterInside = -1;                    // which of them the eye is in
+		std::unordered_map<uint64_t, int> GasLightOf;   // the light that the fire of each gives
+		CloudSettings Clouds;                    // the clouds of the sky (after GatherLights: they need the sun)
 		std::vector<uint8_t> VolumeBytes;        // the buffer of shared/local_volumes.glsl (packed at upload)
+
+		StyleFrame Style;                        // the shaders of the user
+
+		// Empty again, with the memory of the lists that grow with the scene (asking for it every frame is slow)
+		void Clear() {
+			SceneFrameData empty;
+			const auto keep = [](auto& memory, auto& list) { memory = std::move(list); memory.clear(); };
+			keep(empty.Bones, Bones);
+			keep(empty.GraphParams, GraphParams);
+			keep(empty.Draws, Draws);
+			keep(empty.Transparent, Transparent);
+			keep(empty.Casters, Casters);
+			keep(empty.Traced, Traced);
+			*this = std::move(empty);
+		}
 	};
 
 }

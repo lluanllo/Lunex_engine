@@ -1,7 +1,22 @@
 // Set 0 of every scene pass: frame data, lights, environment and shadow maps.
 // Screen-space passes include it alone (they push their own constants); mesh passes take common.glsl
 
-#version 450
+#version 460
+#ifdef TRACED   // (rays against the scene: shared/traced_scene.glsl)
+#extension GL_EXT_ray_query : require
+#extension GL_EXT_buffer_reference : require
+#extension GL_EXT_buffer_reference2 : require
+#extension GL_EXT_scalar_block_layout : require
+#endif
+#ifdef ADDRESSES   // (buffers by their address)
+#extension GL_EXT_buffer_reference : require
+#extension GL_EXT_buffer_reference_uvec2 : require
+#endif
+#ifdef COMPUTE
+#define PIXEL_POS (vec2(gl_GlobalInvocationID.xy) + 0.5)   // (compute shaders read the same libraries)
+#else
+#define PIXEL_POS gl_FragCoord.xy
+#endif
 layout(set = 0, binding = 0) uniform FrameData {
 	mat4 View; mat4 Proj; mat4 ViewProj; mat4 InvViewProj;
 	vec4 CamPos;
@@ -16,8 +31,8 @@ layout(set = 0, binding = 0) uniform FrameData {
 	vec4 Viewport;     // w, h, 1/w, 1/h
 	vec4 Time;         // x seconds
 	mat4 PrevViewProj; // last frame's camera (motion vectors; this frame's on the first one)
-	vec4 Jitter;       // xy: sub-pixel offset of the meshes this frame, clip space (temporal anti-aliasing)
-	// World volume (scene/volume.frag)
+	vec4 Jitter;       // xy: sub-pixel offset of the meshes this frame, clip space (temporal anti-aliasing); z: mip bias of the materials (drawn smaller than shown)
+	// World volume (lib/fog_grid.glsl)
 	vec4 VolScatter;   // rgb scattering per unit, w anisotropy
 	vec4 VolAbsorb;    // rgb absorption per unit, w 1 = enabled
 	vec4 VolEmission;  // rgb emission per unit, w distance it reaches
@@ -31,6 +46,13 @@ layout(set = 0, binding = 0) uniform FrameData {
 	vec4 ProbeOrigin[3];   // per cascade: xyz first cell of its grid (cell of p: floor(p / spacing)), w spacing
 	vec4 ProbeParams;   // x tiles per atlas row, y normal bias, z view bias (in spacings)
 	vec4 Caustics;      // x 1 = the photon map is bound (lib/caustics.glsl)
+	// Shadow of the clouds (CloudShadow, lib/shading.glsl)
+	vec4 CloudMap;      // xy its center (world xz), z 1 / its size, w height of the clouds' base
+	vec4 CloudSun;      // xyz toward the sun, w strength (0 = no clouds)
+	vec4 CloudInfo;     // x index of the light, y height of the clouds' top
+	// Shadow of the smoke (SmokeShadow, lib/shading.glsl)
+	mat4 SmokeMap;      // world to its map: xy -1..1, z meters along the light
+	vec4 SmokeInfo;     // x index of the light, y 1 = in use, z thinnest smoke it can tell (meters)
 } F;
 struct Light { vec4 PosRange; vec4 DirType; vec4 Color; vec4 Cone; vec4 Axis; };   // area: DirType.xyz / Axis.xyz = box half axes X / Y, Cone.x = half Z
 layout(set = 0, binding = 1, std430) readonly buffer Lights { Light L[]; };

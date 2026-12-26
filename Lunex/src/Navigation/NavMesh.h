@@ -11,8 +11,11 @@
 #include <glm/glm.hpp>
 
 #include <cstdint>
+#include <functional>
 #include <memory>
 #include <string>
+#include <set>
+#include <utility>
 #include <vector>
 
 class dtNavMesh;
@@ -71,6 +74,19 @@ namespace Lunex::Navigation {
 		std::string Error;
 	};
 
+	// What the tiles are made from. It never changes once made: the workers read it
+	struct NavSource {
+		NavSettings Settings;
+		NavInput Input;
+		glm::vec3 Origin{ 0.0f };
+		int TilesX = 0, TilesY = 0;
+		std::vector<std::vector<int>> TileTriangles;   // by tile: the triangles that touch it
+
+		void BucketTriangles();
+		void TileBounds(int tx, int ty, glm::vec3& min, glm::vec3& max) const;
+		bool TileInVolumes(int tx, int ty) const;
+	};
+
 	class NavMesh {
 	public:
 		NavMesh();
@@ -80,10 +96,19 @@ namespace Lunex::Navigation {
 
 		// Makes all the tiles. The input stays, to make tiles again later
 		bool Build(NavInput input, const NavSettings& settings, BuildStats* stats = nullptr);
-		// Makes again the tiles that touch a box, with these holes
-		int RebuildTiles(const glm::vec3& min, const glm::vec3& max, const std::vector<NavBox>& holes);
-		bool HasInput() const { return m_HasInput; }
-		void SetInput(NavInput input);   // for a loaded mesh: to make tiles again
+		// Makes again the tiles that touch a box, with these holes. On a worker: the mesh changes in the Update after it
+		// ends. Asked for again meanwhile: those come next, with the holes of the last call
+		using Area = std::pair<glm::vec3, glm::vec3>;    // its lowest and its highest corner
+		// Returns how many tiles are asked for
+		size_t RebuildTiles(const std::vector<Area>& areas, std::vector<NavBox> holes);
+		size_t RebuildTiles(const glm::vec3& min, const glm::vec3& max, std::vector<NavBox> holes) { return RebuildTiles(std::vector<Area>{ { min, max } }, std::move(holes)); }
+		// Main thread, every frame. True when tiles changed
+		bool Update();
+		bool IsRebuilding() const { return m_Job != nullptr || !m_Next.empty(); }
+		void FinishRebuild();            // waits for all of it
+		bool HasInput() const { return m_Source != nullptr || m_MakeInput != nullptr; }
+		// For a loaded mesh, to make tiles again: called on a worker, the first time
+		void SetInput(std::function<NavInput()> make) { m_MakeInput = std::move(make); }
 
 		bool Save(const std::string& path) const;
 		bool Load(const std::string& path);
@@ -116,21 +141,26 @@ namespace Lunex::Navigation {
 
 	private:
 		bool Init(const glm::vec3& origin, int maxTiles, int maxPolys);
-		bool BuildTile(int tx, int ty, const std::vector<NavBox>& holes, int* polygons);
-		void BucketTriangles();
+		struct Tile { int X = 0, Y = 0, Size = 0, Polygons = 0; std::unique_ptr<unsigned char, void(*)(unsigned char*)> Data; Tile(); };
+		struct Job;
+		// Any thread. No data: there is nowhere to stand in it
+		static Tile MakeTile(const NavSource& source, int tx, int ty, const std::vector<NavBox>& holes);
+		void PutTile(Tile& tile);        // instead of the one there
+		void StartNext();
 		void ApplyCosts();
-		void TileBounds(int tx, int ty, glm::vec3& min, glm::vec3& max) const;
-		bool TileInVolumes(int tx, int ty) const;
 
 		dtNavMesh* m_Mesh = nullptr;
 		dtNavMeshQuery* m_Query = nullptr;
 		std::unique_ptr<dtQueryFilter> m_Filter;
 		NavSettings m_Settings;
-		NavInput m_Input;
-		bool m_HasInput = false;
+		std::shared_ptr<const NavSource> m_Source;       // null: a loaded mesh nobody changed yet
+		std::function<NavInput()> m_MakeInput;
+		std::shared_ptr<Job> m_Job;                      // the tiles being made
+		std::set<int> m_Next;                            // the ones after them (row * tiles across + column)
+		std::vector<NavBox> m_NextHoles;
+		float m_MinY = 0.0f, m_MaxY = 0.0f;
 		int m_TilesX = 0, m_TilesY = 0;
 		glm::vec3 m_Origin{ 0.0f };
-		std::vector<std::vector<int>> m_TileTriangles;   // by tile: the triangles that touch it
 		std::vector<float> m_AreaCosts;
 		uint64_t m_Revision = 1;
 	};

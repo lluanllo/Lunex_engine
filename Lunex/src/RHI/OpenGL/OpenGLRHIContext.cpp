@@ -219,6 +219,15 @@ namespace RHI {
 			return;
 		}
 		
+		// A state the driver dislikes is told again by every draw: a few times are enough
+		constexpr int kTold = 5;
+		static std::unordered_map<std::string, int> s_Told;
+		const int told = ++s_Told[message];
+		if (told > kTold) {
+			if (told == kTold + 1) LNX_LOG_WARN("[OpenGL] message {0} keeps coming: not told again", id);
+			return;
+		}
+
 		// Determine source string
 		const char* sourceStr = "Unknown";
 		switch (source) {

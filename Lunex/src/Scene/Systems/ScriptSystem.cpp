@@ -27,12 +27,20 @@ namespace Lunex {
 		// Initialize scripting engine with the owning scene
 		m_ScriptingEngine->Initialize(context.OwningScene);
 		
-		LNX_LOG_INFO("ScriptSystem attached");
+		LNX_LOG_TRACE("ScriptSystem attached");
 	}
 
 	void ScriptSystem::OnDetach() {
 		m_Context = nullptr;
-		LNX_LOG_INFO("ScriptSystem detached");
+		LNX_LOG_TRACE("ScriptSystem detached");
+	}
+
+	PreloadStep ScriptSystem::OnPreload() {
+		return m_ScriptingEngine->CompileAhead(*m_Context->Registry) ? PreloadStep::Done : PreloadStep::Waiting;
+	}
+
+	void ScriptSystem::OnRuntimePrepare(SceneMode mode) {
+		if (IsActiveInMode(mode)) m_ScriptingEngine->Bind();
 	}
 
 	void ScriptSystem::OnRuntimeStart(SceneMode mode) {
@@ -72,11 +80,7 @@ namespace Lunex {
 	void ScriptSystem::OnSceneEvent(const SceneSystemEvent& event) {
 		switch (event.Type) {
 			case SceneEventType::EntityDestroyed: {
-				// Cleanup script instances for destroyed entity
-				const auto* data = event.GetData<EntityEventData>();
-				if (data) {
-					// Could notify scripting engine here
-				}
+				if (const auto* data = event.GetData<EntityEventData>()) m_ScriptingEngine->OnEntityDestroyed(data->EntityHandle);
 				break;
 			}
 			default:
@@ -88,11 +92,8 @@ namespace Lunex {
 	// Script System API
 	// ========================================================================
 
-	void ScriptSystem::ReloadScripts() {
-		if (m_Context && m_Context->Registry) {
-			// Re-initialize scripting engine
-			m_ScriptingEngine->Initialize(m_Context->OwningScene);
-		}
+	size_t ScriptSystem::ReloadScripts() {
+		return m_ScriptingEngine->ReloadRebuilt();
 	}
 
 	// ========================================================================

@@ -1,6 +1,8 @@
 #include "stpch.h"
 #include "MusicEditorPanel.h"
+#include "UI/Controls/ValueSlider.h"
 #include "Panels/ContentBrowser/ContentBrowserPayload.h"
+#include "UI/Controls/ContextMenu.h"
 
 #include "Audio/AudioAsset.h"
 #include "Audio/AudioEngine.h"
@@ -233,10 +235,11 @@ namespace Lunex {
 			if (current) ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(0.96f, 0.55f, 0.6f, 1.0f));
 			if (ImGui::RadioButton(m.Sections[i].Name.c_str(), m_Section == i)) m_Section = i;
 			if (current) ImGui::PopStyleColor();
-			if (ImGui::BeginPopupContextItem()) {
-				if (ImGui::MenuItem("Duplicate")) { MusicSection copy = m.Sections[i]; copy.Name = UniqueSection(m, copy.Name); m.Sections.insert(m.Sections.begin() + i + 1, copy); changed = true; }
-				if (ImGui::MenuItem("Delete", nullptr, false, m.Sections.size() > 1)) remove = i;
-				ImGui::EndPopup();
+			if (UI::ContextMenu::BeginForLastItem()) {
+				if (UI::ContextMenu::Item("Duplicate", UI::Icon::Duplicate)) { MusicSection copy = m.Sections[i]; copy.Name = UniqueSection(m, copy.Name); m.Sections.insert(m.Sections.begin() + i + 1, copy); changed = true; }
+				ImGui::Separator();
+				if (UI::ContextMenu::DangerItem("Delete", UI::Icon::Trash, nullptr, m.Sections.size() > 1)) remove = i;
+				UI::ContextMenu::End();
 			}
 			ImGui::PopID();
 		}
@@ -266,7 +269,7 @@ namespace Lunex {
 			changed = true;
 		}
 		ImGui::SameLine();
-		changed |= ImGui::Checkbox("Loop", &s.Loop);
+		changed |= UI::Checkbox("Loop", &s.Loop);
 		if (!s.Loop) {
 			ImGui::SameLine();
 			ImGui::TextUnformatted("then");
@@ -295,7 +298,7 @@ namespace Lunex {
 				ImGui::TableNextRow();
 				ImGui::TableNextColumn(); changed |= TextField("##n", l.Name, -1.0f, i == 0 ? "base (sets the length)" : "name");
 				ImGui::TableNextColumn(); changed |= ClipSlot("clip", l.Clip, -1.0f);
-				ImGui::TableNextColumn(); ImGui::SetNextItemWidth(-1.0f); changed |= ImGui::SliderFloat("##v", &l.Volume, 0.0f, 2.0f, "%.2f");
+				ImGui::TableNextColumn(); ImGui::SetNextItemWidth(-1.0f); changed |= UI::SliderFloat("##v", &l.Volume, 0.0f, 2.0f, "%.2f");
 				ImGui::TableNextColumn(); changed |= TextField("##p", l.Parameter, -1.0f, "always on");
 				ImGui::TableNextColumn();
 				ImGui::BeginDisabled(l.Parameter.empty());
@@ -365,7 +368,7 @@ namespace Lunex {
 				ImGui::TableNextColumn(); changed |= TextField("##n", s.Name, -1.0f, "name");
 				ImGui::TableNextColumn(); changed |= ClipSlot("clip", s.Clip, -1.0f);
 				ImGui::TableNextColumn(); changed |= SyncCombo("##sync", s.Sync, -1.0f);
-				ImGui::TableNextColumn(); ImGui::SetNextItemWidth(-1.0f); changed |= ImGui::SliderFloat("##v", &s.Volume, 0.0f, 2.0f, "%.2f");
+				ImGui::TableNextColumn(); ImGui::SetNextItemWidth(-1.0f); changed |= UI::SliderFloat("##v", &s.Volume, 0.0f, 2.0f, "%.2f");
 				ImGui::TableNextColumn();
 				ImGui::BeginDisabled(!playing);
 				if (ImGui::SmallButton("Play")) AudioMusic::PlayStinger(s.Name);

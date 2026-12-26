@@ -45,6 +45,22 @@ void body() {
 	float t = 1e7;
 	vec3 k = vec3(0.0);
 	bool done = false;
+	bool sky = plain && rayQueryGetIntersectionTypeEXT(q, true) == gl_RayQueryCommittedIntersectionNoneEXT, air = plain && mediaOn();
+	if (air) {
+		// The air up to there: the paths that turn in it are for the loop
+		ivec2 own;
+		int smp;
+		bool second;
+		recordOwner(at, own, smp, second);
+		pathSeed(own, smp, second);
+		gDim = r.Info & 0x3FFu;
+		if (!airCrossed(o, d, sky ? 1e6 : rayQueryGetIntersectionTEXT(q, true), tp.rgb)) {
+			PR[at].Hit = HIT_UNKNOWN;
+			pushPath(at, WAVE_NEVER);
+			return;
+		}
+		if (!sky) crossedRec(at, tp.rgb, tp.w, rayQueryGetIntersectionTEXT(q, true));
+	}
 	if (plain) {
 		if (rayQueryGetIntersectionTypeEXT(q, true) == gl_RayQueryCommittedIntersectionNoneEXT) {
 			done = true;
@@ -75,7 +91,7 @@ void body() {
 		}
 	}
 	if (done) { PR[at].O = k; PR[at].TP.x = 0u; PR[at].Hit = (flags & 64u) != 0u ? 0.0 : min(t, 1000.0); PR[at].Info = REC_DONE; return; }
-	PR[at].Hit = plain ? t * 1.0001 + 1e-5 : 1e7;
+	PR[at].Hit = plain ? t * 1.0001 + 1e-5 : HIT_UNKNOWN;
 #ifdef WAVE
 	pushPath(at, waveIndex() + 1);
 #else

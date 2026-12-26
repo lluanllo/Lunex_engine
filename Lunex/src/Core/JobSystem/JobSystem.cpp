@@ -25,6 +25,7 @@ namespace Lunex {
 
 	void JobSystem::Shutdown() {
 		LNX_CORE_ASSERT(s_Instance, "JobSystem not initialized!");
+		s_Instance->Stop();   // (what the last jobs let go of may still ask for the system)
 		s_Instance.reset();
 		LNX_LOG_INFO("JobSystem shut down");
 	}
@@ -66,9 +67,11 @@ namespace Lunex {
 			m_Config.NumWorkers, m_Config.NumIOWorkers);
 	}
 
-	JobSystem::~JobSystem() {
+	JobSystem::~JobSystem() { Stop(); }
+
+	void JobSystem::Stop() {
 		// Signal shutdown
-		m_Running.store(false, std::memory_order_release);
+		if (!m_Running.exchange(false, std::memory_order_acq_rel)) return;
 
 		// Wake up all workers
 		m_GlobalQueueCV.notify_all();
@@ -87,6 +90,14 @@ namespace Lunex {
 				thread.join();
 			}
 		}
+
+		// Files nobody read: whoever waits for them must not wait forever
+		while (!m_IOQueue.empty()) {
+			const Job job = std::move(m_IOQueue.front());   // (what it holds may schedule something as it goes)
+			m_IOQueue.pop();
+			if (job.Counter) job.Counter->Decrement();
+		}
+		m_IdleQueue = {};
 
 		LNX_LOG_INFO("JobSystem: All worker threads stopped");
 	}
@@ -133,6 +144,33 @@ namespace Lunex {
 
 		NotifyJobAvailable();
 		return handle;
+	}
+
+	void JobSystem::ScheduleIO(JobFunc func, Ref<JobCounter> counter) {
+		LNX_CORE_ASSERT(func, "Job function cannot be null!");
+		Job job;
+		job.Function = std::move(func);
+		job.Counter = std::move(counter);
+		job.Handle = m_NextJobHandle.fetch_add(1, std::memory_order_relaxed);
+		m_Metrics.TotalJobsScheduled.fetch_add(1, std::memory_order_relaxed);
+		{
+			std::scoped_lock lock(m_IOQueueMutex);
+			m_IOQueue.push(std::move(job));
+		}
+		m_IOQueueCV.notify_one();
+	}
+
+	void JobSystem::ScheduleIdle(JobFunc func) {
+		LNX_CORE_ASSERT(func, "Job function cannot be null!");
+		Job job;
+		job.Function = std::move(func);
+		job.Handle = m_NextJobHandle.fetch_add(1, std::memory_order_relaxed);
+		m_Metrics.TotalJobsScheduled.fetch_add(1, std::memory_order_relaxed);
+		{
+			std::scoped_lock lock(m_IOQueueMutex);
+			m_IdleQueue.push(std::move(job));
+		}
+		m_IOQueueCV.notify_all();
 	}
 
 	void JobSystem::NotifyJobAvailable() {
@@ -269,14 +307,19 @@ namespace Lunex {
 			// Try to get IO job
 			{
 				std::unique_lock lock(m_IOQueueMutex);
-				m_IOQueueCV.wait_for(lock, std::chrono::milliseconds(10), [this]() {
+				const bool takesIdle = workerID == 0;
+				m_IOQueueCV.wait_for(lock, std::chrono::milliseconds(10), [this, takesIdle]() {
 					return !m_Running.load(std::memory_order_acquire) ||
-						!m_IOQueue.empty();
+						!m_IOQueue.empty() || (takesIdle && !m_IdleQueue.empty());
 				});
 
 				if (!m_IOQueue.empty()) {
 					job = std::move(m_IOQueue.front());
 					m_IOQueue.pop();
+				}
+				else if (takesIdle && !m_IdleQueue.empty()) {
+					job = std::move(m_IdleQueue.front());
+					m_IdleQueue.pop();
 				}
 				else {
 					continue;

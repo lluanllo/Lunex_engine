@@ -7,9 +7,11 @@
  */
 
 #include "Scene/Entity.h"
+#include "UI/Controls/PickerMenu.h"
 
 #include <glm/glm.hpp>
 
+#include <functional>
 #include <vector>
 
 namespace Lunex {
@@ -30,8 +32,8 @@ namespace Lunex {
 		// A new element inside `parent` (an element, a canvas or nothing)
 		static Entity Create(Scene& scene, EntityOperations& operations, size_t kind, Entity parent);
 
-		// Items of an open menu. `active`: the new element goes in it when it belongs to the interface
-		static Entity Menu(Scene& scene, EntityOperations& operations, Entity active);
+		// The ones a menu offers; pick: the index of the chosen one
+		static std::vector<UI::PickerItem> Items(const std::function<void(size_t)>& pick);
 
 		static bool IsInterface(Entity entity);
 		static const char* TypeName(Entity entity);

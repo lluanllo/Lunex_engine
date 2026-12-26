@@ -253,6 +253,7 @@ namespace Lunex {
 		if (c.Name == "log") { Log(arg(0)); return true; }
 		if (c.Name == "quit") { m_Next = m_Commands.size(); return false; }
 		if (c.Name == "scene") { if (OnOpenScene) OnOpenScene(arg(0)); m_Frames = 30; return true; }
+		if (c.Name == "import") { if (OnImport) OnImport({ a.begin(), a.end() }); m_Frames = 2; return true; }
 		if (c.Name == "play") { if (OnPlay) OnPlay(); m_Frames = 10; return true; }
 		if (c.Name == "simulate") { if (OnSimulate) OnSimulate(); m_Frames = 10; return true; }
 		if (c.Name == "stop") { if (OnStop) OnStop(); m_Frames = 10; return true; }
@@ -368,9 +369,34 @@ namespace Lunex {
 				return false;
 			}
 			ImGui::GetIO().AddMouseWheelEvent(0.0f, Number(a, 2, -1.0f));
+			Input::AddMouseWheel(0.0f, Number(a, 2, -1.0f));
 			m_Frames = 3;
 			return true;
 		}
+
+		// A drag in parts, to look at what happens while the button is down
+		if (c.Name == "take-px" || c.Name == "carry-px") {
+			const bool take = c.Name == "take-px";
+			const int steps = std::max(1, static_cast<int>(Number(a, take ? 4 : 2, 12.0f)));
+			const ImVec2 origin = ImGui::GetMainViewport()->Pos;
+			if (m_Phase == 0) {
+				if (take) { m_X = origin.x + Number(a, 0, 0.0f); m_Y = origin.y + Number(a, 1, 0.0f); }
+				m_X0 = m_X; m_Y0 = m_Y;
+				m_X1 = origin.x + Number(a, take ? 2 : 0, 0.0f);
+				m_Y1 = origin.y + Number(a, take ? 3 : 1, 0.0f);
+				SendMouse(m_X, m_Y);
+				m_Phase = 1;
+				m_Frames = 2;
+				return false;
+			}
+			if (m_Phase == 1) { if (take) SendButton(0, true); m_Phase = 2; m_Frames = 1; return false; }
+			const float t = static_cast<float>(m_Phase - 1) / static_cast<float>(steps);
+			m_X = m_X0 + (m_X1 - m_X0) * t;
+			m_Y = m_Y0 + (m_Y1 - m_Y0) * t;
+			SendMouse(m_X, m_Y);
+			return ++m_Phase >= steps + 2;
+		}
+		if (c.Name == "let-go") { SendButton(0, false); m_Frames = 2; return true; }
 
 		if (c.Name == "drag-at" || c.Name == "drag-px") {
 			const bool pixels = c.Name == "drag-px";

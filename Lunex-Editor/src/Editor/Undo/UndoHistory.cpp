@@ -31,6 +31,7 @@ namespace Lunex {
 	void UndoHistory::StartOver() {
 		m_Entries.clear();
 		m_Position = 0;
+		m_BaseRevision = ++m_LastRevision;
 		m_Pending.clear();
 		for (auto& [key, tracker] : m_Trackers) tracker->Rebase();
 		m_SceneTracker->Rebase();
@@ -88,7 +89,36 @@ namespace Lunex {
 		}
 		// Copied: a check pushes entries, which never touches m_Pending
 		m_Pending.erase(std::remove_if(m_Pending.begin(), m_Pending.end(),
-			[this](const std::shared_ptr<UndoTracker>& tracker) { return tracker->Check(*this); }), m_Pending.end());
+			[this](const std::shared_ptr<UndoTracker>& tracker) {
+				m_PushingScene = tracker == m_SceneTracker;
+				const bool done = tracker->Check(*this);
+				m_PushingScene = false;
+				return done;
+			}), m_Pending.end());
+	}
+
+	// ============================================================================
+	// SCENE STATE
+	// ============================================================================
+
+	uint64_t UndoHistory::SceneRevision() const {
+		for (size_t i = m_Position; i > 0; i--)
+			if (m_Entries[i - 1].SceneRevision) return m_Entries[i - 1].SceneRevision;
+		return m_BaseRevision;
+	}
+
+	void UndoHistory::Adopt(const Ref<Scene>& scene) {
+		if (m_SceneTracker->SetScene(scene)) StartOver();
+	}
+
+	void UndoHistory::Flush(const Ref<Scene>& scene) {
+		if (!scene) return;
+		Adopt(scene);
+		m_SceneTracker->Cancel();
+		m_Pending.erase(std::remove(m_Pending.begin(), m_Pending.end(), std::static_pointer_cast<UndoTracker>(m_SceneTracker)), m_Pending.end());
+		m_PushingScene = true;
+		while (!m_SceneTracker->Check(*this)) {}
+		m_PushingScene = false;
 	}
 
 	// ============================================================================
@@ -97,8 +127,12 @@ namespace Lunex {
 
 	void UndoHistory::Push(Entry entry) {
 		m_Entries.resize(m_Position);   // a new change drops what had been undone
+		if (m_PushingScene) entry.SceneRevision = ++m_LastRevision;
 		m_Entries.push_back(std::move(entry));
-		while (m_Entries.size() > kMaxEntries) m_Entries.pop_front();
+		while (m_Entries.size() > kMaxEntries) {
+			if (m_Entries.front().SceneRevision) m_BaseRevision = m_Entries.front().SceneRevision;
+			m_Entries.pop_front();
+		}
 		m_Position = m_Entries.size();
 	}
 

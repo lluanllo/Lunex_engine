@@ -2,6 +2,7 @@
 #include "ScenePasses.h"
 
 #include "Renderer/PostProcess/PostProcessRenderer.h"
+#include "Renderer/Quality.h"
 
 #include <algorithm>
 
@@ -49,7 +50,7 @@ namespace Lunex::VulkanScene::Passes {
 		vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, pipes.GodRaysPipe);
 		BindPostSet(pc, PostSet(pc, vt.Depth.get(), nullptr));
 		PushPost(pc, { glm::vec4(sunUV, std::clamp(pp.GodRaysLength, 0.01f, 1.0f), std::clamp(pp.GodRaysDecay, 0.5f, 1.0f)),
-			glm::vec4(color, static_cast<float>(W) / H), {}, glm::ivec4(std::clamp(pp.GodRaysSamples, 8, 128), 0, 0, 0) });
+			glm::vec4(color, static_cast<float>(W) / H), {}, glm::ivec4(std::clamp(Quality::Scaled(pp.GodRaysSamples, Quality::Get().EffectSamples), 8, 128), 0, 0, 0) });
 		DrawFullscreen(cmd);
 		vkCmdEndRendering(cmd);
 		vt.GodRays->Transition(cmd, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);

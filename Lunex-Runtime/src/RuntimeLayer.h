@@ -6,12 +6,14 @@
  * with the game UI on top. No editor: no panels, gizmos, grid or icons.
  */
 
+#include "Core/FrameLimiter.h"
 #include "DevTools.h"
 #include "GameBoot.h"
 #include "GameSession.h"
 
 #include "Core/Layer.h"
 #include "Renderer/FrameBuffer.h"
+#include "Scripting/Runtime/GameWindow.h"
 
 #include <chrono>
 
@@ -33,15 +35,13 @@ namespace Lunex {
 		void InitEngineServices();
 		bool LoadGame();
 		void StartNetwork();
-		void FitWindow();
+		void ApplyWindow(const GameWindow::Change& change);
 		void Resize();
 		void BeginFrame();
 		void FinishOpenGLFrame(Scene& scene);
 		void RenderVulkan(Scene& scene);
-		void ToggleFullscreen();
 		bool OnKeyPressed(KeyPressedEvent& e);
 		void TakeScreenshot();
-		void LimitFrameRate();
 
 		GameBoot m_Boot;
 		GameSession m_Session;
@@ -50,14 +50,14 @@ namespace Lunex {
 		uint64_t m_Frames = 0;
 		bool m_Running = false;
 		bool m_Fullscreen = false;
-		int m_WindowedRect[4] = { 100, 100, 1280, 720 };
+		int m_WindowedRect[4] = { 100, 100, 1280, 720 };   // where the window goes back to from full screen
+		int m_WindowedSize[2] = { 0, 0 };                  // the size asked for when it was there
 		const Scene* m_FrameGenScene = nullptr;
 		bool m_FrameGenApplied = false;   // DLSS Frame Generation resets on a new scene
 		DevTools m_Dev;                   // Development builds only
 		bool m_WasOnline = false;         // --quit-on-disconnect
 		bool m_JoinFirstPending = false;  // --join-first: waiting for a game
-		std::chrono::steady_clock::time_point m_FrameStart{};
-		void* m_FrameTimer = nullptr;     // waitable timer for the frame rate limit
+		FrameLimiter m_Limiter;
 	};
 
 }

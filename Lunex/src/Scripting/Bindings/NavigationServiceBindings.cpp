@@ -1,5 +1,6 @@
 #include "stpch.h"
 #include "ScriptBindings.h"
+#include "ScriptWarnings.h"
 
 #include "AI/Steering.h"
 #include "Scene/Components.h"
@@ -19,6 +20,10 @@ namespace Lunex::ScriptBindings {
 
 		NavigationSystem* Nav() { Scene* scene = CurrentScene(); return scene ? NavigationSystem::Of(*scene) : nullptr; }
 		Navigation::NavMesh* Mesh() { NavigationSystem* nav = Nav(); return nav ? nav->GetNavMesh() : nullptr; }
+		constexpr const char* kNoAgent = "has no Nav Agent component";
+		NavAgentComponent* AgentFor(void* entity, const char* function) {
+			return ComponentFor<NavAgentComponent>(entity, function, kNoAgent);
+		}
 		PerceptionSystem* Perception() { Scene* scene = CurrentScene(); return scene ? PerceptionSystem::Of(*scene) : nullptr; }
 	}
 
@@ -56,8 +61,20 @@ namespace Lunex::ScriptBindings {
 			Put(p, hit);
 			return blocked;
 		};
-		t.MoveTo = [](void* e, const float* target) { auto* nav = Nav(); return nav && nav->MoveAgent(EntityOf(e), V(target)); };
-		t.Stop = [](void* e) { if (auto* nav = Nav()) nav->StopAgent(EntityOf(e)); };
+		t.MoveTo = [](void* e, const float* target) {
+			auto* nav = Nav();
+			if (nav && nav->MoveAgent(EntityOf(e), V(target))) return true;
+			// A target that cannot be reached is an answer; these are not
+			if (const auto* agent = AgentFor(e, "nav.MoveTo")) {
+				if (!agent->Enabled) Warn("nav.MoveTo", e, "has its Nav Agent disabled");
+				else if (!Mesh()) Warn("nav.MoveTo", e, "has no navigation mesh to walk on");
+			}
+			return false;
+		};
+		t.Stop = [](void* e) {
+			ComponentToStop<NavAgentComponent>(e, "nav.Stop", kNoAgent);
+			if (auto* nav = Nav()) nav->StopAgent(EntityOf(e));
+		};
 		t.GetState = [](void* e) {
 			auto* nav = Nav();
 			NavigationSystem::AgentInfo info;
@@ -74,7 +91,21 @@ namespace Lunex::ScriptBindings {
 			if (nav) nav->GetAgent(EntityOf(e), info);
 			Put(info.Velocity, out);
 		};
-		t.Warp = [](void* e, const float* at) { if (auto* nav = Nav()) nav->WarpAgent(EntityOf(e), V(at)); };
+		// (an entity without a Nav Agent is moved too)
+		t.Warp = [](void* e, const float* at) {
+			if (!EntityFor(e, "nav.Warp")) return;
+			if (auto* nav = Nav()) nav->WarpAgent(EntityOf(e), V(at));
+			else Warn("nav.Warp", e, "cannot be warped: the scene has no navigation running");
+		};
+		static auto agentOf = [](void* e) -> NavAgentComponent* {
+			Entity entity = EntityOf(e);
+			return entity && entity.HasComponent<NavAgentComponent>() ? &entity.GetComponent<NavAgentComponent>() : nullptr;
+		};
+		t.SetSpeed = [](void* e, float speed) { if (auto* c = AgentFor(e, "nav.SetSpeed")) c->Speed = std::max(speed, 0.0f); };
+		t.GetSpeed = [](void* e) { const auto* c = agentOf(e); return !c ? 0.0f : c->Speed > 0.0f ? c->Speed : AI::Steering::OwnSpeed(EntityOf(e)); };
+		t.SetEnabled = [](void* e, bool enabled) { if (auto* c = AgentFor(e, "nav.SetEnabled")) c->Enabled = enabled; };
+		t.IsEnabled = [](void* e) { const auto* c = agentOf(e); return c && c->Enabled; };
+		t.IsOnMesh = [](void* e) { auto* nav = Nav(); return nav && nav->IsAgentOnMesh(EntityOf(e)); };
 		RegisterService("Lunex.Navigation", &t);
 
 		static PerceptionService p{};

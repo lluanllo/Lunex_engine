@@ -1,5 +1,6 @@
 #include "stpch.h"
 #include "ScriptBindings.h"
+#include "ScriptWarnings.h"
 
 #include "Network/NetSession.h"
 
@@ -35,7 +36,7 @@ namespace Lunex::ScriptBindings {
 		};
 		t.Despawn = [](void* entity) { return NetSession::Despawn(EntityOf(entity)); };
 		t.GetOwner = [](void* entity) { return NetSession::GetOwner(EntityOf(entity)); };
-		t.SetOwner = [](void* entity, uint32_t owner) { return NetSession::SetOwner(EntityOf(entity), owner); };
+		t.SetOwner = [](void* entity, uint32_t owner) { return NetSession::SetOwner(EntityFor(entity, "net.SetOwner"), owner); };
 		t.HasAuthority = [](void* entity) { return NetSession::HasAuthority(EntityOf(entity)); };
 		t.IsOwner = [](void* entity) { return NetSession::IsOwner(EntityOf(entity)); };
 		t.FindPlayerObject = [](uint32_t player) -> void* {
@@ -48,7 +49,7 @@ namespace Lunex::ScriptBindings {
 			v.Count = numbers ? count : 0;
 			for (int i = 0; i < v.Count; ++i) v.Numbers[i] = numbers[i];
 			if (v.Count == 0) v.Text = text ? text : "";
-			return NetSession::SetVar(EntityOf(entity), name, v);
+			return NetSession::SetVar(EntityFor(entity, "net.SetFloat/SetVec3/SetText"), name, v);
 		};
 		t.GetVar = [](void* entity, const char* name, float* out4, char* text, int textSize) {
 			NetSession::Value v;

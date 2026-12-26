@@ -10,6 +10,7 @@
 #include "Core/Input.h"
 #include "Log/Log.h"
 #include "UI/Input/ImGuiKeyCodes.h"
+#include "UI/Controls/ContextMenu.h"
 
 // Lunex UI Framework
 #include "../UI/UICore.h"
@@ -293,10 +294,10 @@ namespace Lunex {
 				for (const std::string& other : conflicts) tip += "\nSame key as " + other;
 				SetTooltip(tip.c_str());
 			}
-			if (ImGui::BeginPopupContextItem("##BindingMenu")) {
-				if (ImGui::MenuItem("Reset to default")) InputManager::Get().ResetAction(actionName);
-				if (ImGui::MenuItem("No key")) InputManager::Get().ClearKeys(actionName);
-				ImGui::EndPopup();
+			if (UI::ContextMenu::BeginForLastItem("##BindingMenu")) {
+				if (UI::ContextMenu::Item("Reset to default", UI::Icon::Undo)) InputManager::Get().ResetAction(actionName);
+				if (UI::ContextMenu::Item("No key", UI::Icon::Close)) InputManager::Get().ClearKeys(actionName);
+				UI::ContextMenu::End();
 			}
 
 			// Key capture logic

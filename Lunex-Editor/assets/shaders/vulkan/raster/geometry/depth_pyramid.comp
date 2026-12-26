@@ -1,0 +1,23 @@
+// A level of the depth pyramid: the farthest depth of each square, that of the image (FIRST) or of the level before.
+// Its first level is a power of two smaller than the image, so a texel covers up to 3 x 3 pixels
+
+#version 460
+layout(local_size_x = 8, local_size_y = 8) in;
+layout(set = 0, binding = 0) uniform sampler2D uDepth;
+layout(set = 0, binding = 1, std430) buffer Pyramid { float Z[]; };
+layout(push_constant) uniform Push { ivec2 Size; ivec2 From; uint At; uint FromAt; } P;   // of this level and what it reads
+void main() {
+	const ivec2 p = ivec2(gl_GlobalInvocationID.xy);
+	if (any(greaterThanEqual(p, P.Size))) return;
+	float z = 0.0;
+#ifdef FIRST
+	const ivec2 a = p * P.From / P.Size, b = min((( p + 1) * P.From + P.Size - 1) / P.Size, P.From);
+	for (int y = a.y; y < b.y; y++) for (int x = a.x; x < b.x; x++) z = max(z, texelFetch(uDepth, ivec2(x, y), 0).r);
+#else
+	for (int i = 0; i < 4; i++) {
+		const ivec2 q = min(p * 2 + ivec2(i & 1, i >> 1), P.From - 1);
+		z = max(z, Z[P.FromAt + uint(q.y * P.From.x + q.x)]);
+	}
+#endif
+	Z[P.At + uint(p.y * P.Size.x + p.x)] = z;
+}

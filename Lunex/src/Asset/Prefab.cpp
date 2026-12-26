@@ -1,8 +1,10 @@
 #include "stpch.h"
 #include "Prefab.h"
+#include "PrefabLinks.h"
 
 #include "Scene/Entity.h"
 #include "Scene/Components.h"
+#include "Scene/EntityClipboardData.h"
 #include "Scene/SceneSerializer.h"
 #include "Log/Log.h"
 #include "Project/Project.h"
@@ -34,7 +36,7 @@ namespace Lunex {
 	// STATIC FACTORY METHODS
 	// ============================================================================
 
-	Ref<Prefab> Prefab::CreateFromEntity(Entity entity, bool includeChildren) {
+	Ref<Prefab> Prefab::CreateFromEntity(Entity entity, bool includeChildren, std::unordered_map<uint64_t, uint64_t>* prefabIDs) {
 		if (!entity) {
 			LNX_LOG_ERROR("Prefab::CreateFromEntity - Invalid entity");
 			return nullptr;
@@ -68,6 +70,23 @@ namespace Lunex {
 			prefab->SerializeEntityToData(entity, true);
 		}
 		
+		// IDs of its own, so that a copy never shares one with the entities it was made from
+		std::unordered_map<uint64_t, uint64_t> newIDs;
+		for (const auto& data : prefab->m_EntityData) newIDs[static_cast<uint64_t>(data.EntityID)] = static_cast<uint64_t>(UUID());
+		auto renamed = [&newIDs](UUID id) {
+			const auto it = newIDs.find(static_cast<uint64_t>(id));
+			return it == newIDs.end() ? id : UUID(it->second);
+		};
+		for (auto& data : prefab->m_EntityData) {
+			std::string& text = data.Components[0].SerializedData;
+			text = RemapEntityIDs(std::move(text), static_cast<uint64_t>(data.EntityID), newIDs);
+			data.EntityID = renamed(data.EntityID);
+			data.LocalParentID = renamed(data.LocalParentID);
+			for (UUID& child : data.LocalChildIDs) child = renamed(child);
+		}
+		prefab->m_RootEntityID = renamed(prefab->m_RootEntityID);
+		if (prefabIDs) *prefabIDs = newIDs;
+
 		prefab->m_Metadata.EntityCount = static_cast<uint32_t>(prefab->m_EntityData.size());
 		
 		LNX_LOG_INFO("Prefab::CreateFromEntity - Created prefab '{0}' with {1} entities", 
@@ -101,6 +120,7 @@ namespace Lunex {
 		
 		// Load metadata
 		auto prefabNode = data["Prefab"];
+		prefab->m_PositionOnlyChildren = data["Version"].as<uint32_t>(0) < 3;
 		if (prefabNode["Name"]) {
 			prefab->SetName(prefabNode["Name"].as<std::string>());
 			prefab->m_Metadata.Name = prefab->GetName();
@@ -108,6 +128,7 @@ namespace Lunex {
 		if (prefabNode["Description"]) {
 			prefab->m_Metadata.Description = prefabNode["Description"].as<std::string>();
 		}
+		if (prefabNode["UUID"]) prefab->SetID(UUID(prefabNode["UUID"].as<uint64_t>()));   // saving again keeps it
 		if (prefabNode["RootEntityID"]) {
 			prefab->m_RootEntityID = UUID(prefabNode["RootEntityID"].as<uint64_t>());
 		}
@@ -192,6 +213,8 @@ namespace Lunex {
 	bool Prefab::SaveToFile(const std::filesystem::path& path) {
 		YAML::Emitter out;
 		out << YAML::BeginMap;
+		// (the entities are kept as they were read, so an old prefab stays an old one)
+		if (!m_PositionOnlyChildren) out << YAML::Key << "Version" << YAML::Value << SCENE_FORMAT_VERSION;
 		
 		// Prefab metadata
 		out << YAML::Key << "Prefab" << YAML::Value << YAML::BeginMap;
@@ -263,7 +286,33 @@ namespace Lunex {
 	// INSTANTIATION
 	// ============================================================================
 
-	Entity Prefab::Instantiate(const Ref<Scene>& scene, const glm::vec3& position) {
+	Ref<Prefab> Prefab::Shared(const std::filesystem::path& path) {
+		struct Loaded { Ref<Prefab> Asset; std::filesystem::file_time_type Time; };
+		static std::unordered_map<std::string, Loaded> s_Loaded;
+		std::error_code error;
+		const auto time = std::filesystem::last_write_time(path, error);
+		const std::string key = path.string();
+		const auto it = s_Loaded.find(key);
+		if (!error && it != s_Loaded.end() && it->second.Time == time) return it->second.Asset;
+		Ref<Prefab> prefab = error ? nullptr : LoadFromFile(path);
+		if (prefab) s_Loaded[key] = { prefab, time };
+		else s_Loaded.erase(key);
+		return prefab;
+	}
+
+	Entity Prefab::Spawn(Scene& scene, const std::string& path, const glm::vec3& position, const glm::vec3& rotation) {
+		const std::string file = Project::ResolveAssetPath(path).string();
+		const Ref<Prefab> prefab = Shared(file);
+		if (!prefab) {
+			LNX_LOG_WARN("Prefab not found: {0}", file);
+			return {};
+		}
+		Entity e = prefab->Instantiate(Ref<Scene>(&scene, [](Scene*) {}), position);      // (not owned)
+		if (e) e.GetComponent<TransformComponent>().Rotation += glm::radians(rotation);
+		return e;
+	}
+
+	Entity Prefab::Instantiate(const Ref<Scene>& scene, const glm::vec3& position, bool link) {
 		if (!scene || m_EntityData.empty()) {
 			LNX_LOG_ERROR("Prefab::Instantiate - Invalid scene or empty prefab");
 			return {};
@@ -273,25 +322,14 @@ namespace Lunex {
 		std::unordered_map<UUID, Entity> idMapping;
 		
 		// Create all entities first
-		std::unordered_map<uint64_t, UUID> newIDs;
-		for (const auto& entityData : m_EntityData) newIDs[static_cast<uint64_t>(entityData.EntityID)] = UUID();
+		std::unordered_map<uint64_t, uint64_t> newIDs;
+		for (const auto& entityData : m_EntityData) newIDs[static_cast<uint64_t>(entityData.EntityID)] = static_cast<uint64_t>(UUID());
 		for (const auto& entityData : m_EntityData) {
 			Entity newEntity;
 			const bool complete = entityData.Components.size() == 1 && entityData.Components[0].ComponentType == kEntityData;
 			if (complete) {
 				// References between the entities of the prefab (joints, cloth pins, buttons...) follow them
-				std::string text = entityData.Components[0].SerializedData;
-				const std::string own = "Entity: " + std::to_string(static_cast<uint64_t>(entityData.EntityID));
-				if (const size_t p = text.find(own); p != std::string::npos) text.replace(p, own.size(), "Entity: " + std::to_string(static_cast<uint64_t>(newIDs[static_cast<uint64_t>(entityData.EntityID)])));
-				for (const auto& [from, to] : newIDs) {
-					if (from < 10000000000ull) continue;   // not a generated ID: could be any other number
-					const std::string a = std::to_string(from), b = std::to_string(static_cast<uint64_t>(to));
-					for (size_t p = text.find(a); p != std::string::npos; p = text.find(a, p + b.size())) {
-						const bool digitBefore = p > 0 && std::isdigit(static_cast<unsigned char>(text[p - 1]));
-						const bool digitAfter = p + a.size() < text.size() && std::isdigit(static_cast<unsigned char>(text[p + a.size()]));
-						if (!digitBefore && !digitAfter) text.replace(p, a.size(), b);
-					}
-				}
+				const std::string text = RemapEntityIDs(entityData.Components[0].SerializedData, static_cast<uint64_t>(entityData.EntityID), newIDs);
 				newEntity = SceneSerializer::DeserializeEntity(scene, text);
 				if (newEntity && newEntity.HasComponent<RelationshipComponent>()) newEntity.GetComponent<RelationshipComponent>().ParentID = UUID(0);
 			}
@@ -326,6 +364,12 @@ namespace Lunex {
 			}
 		}
 		
+		if (m_PositionOnlyChildren) {
+			std::vector<Entity> created;
+			for (const auto& [id, entity] : idMapping) created.push_back(entity);
+			SceneSerializer::ConvertPositionOnlyChildren(*scene, created);
+		}
+
 		// Find and return root entity
 		Entity rootEntity;
 		if (idMapping.find(m_RootEntityID) != idMapping.end()) {
@@ -333,6 +377,16 @@ namespace Lunex {
 			
 			// Apply position offset to root
 			ApplyTransformOffset(rootEntity, position);
+		}
+
+		if (link && rootEntity) {
+			if (CanBeLinked()) {
+				std::unordered_map<uint64_t, uint64_t> prefabIDs;
+				for (const auto& [prefabID, entity] : idMapping)
+					prefabIDs[static_cast<uint64_t>(Entity(entity).GetUUID())] = static_cast<uint64_t>(prefabID);
+				PrefabLinks::Link(rootEntity, m_FilePath, prefabIDs);
+			}
+			else LNX_LOG_INFO("Prefab '{0}' is of an older format: placed unlinked. Saving it again links its copies", m_Metadata.Name);
 		}
 		
 		LNX_LOG_INFO("Prefab::Instantiate - Instantiated prefab '{0}' at ({1}, {2}, {3})", 
@@ -378,7 +432,10 @@ namespace Lunex {
 		}
 		
 		// Every component, exactly as scenes store them (older prefabs listed some of them one by one)
-		data.Components.push_back({ kEntityData, SceneSerializer::EntityToText(entity) });
+		// (without its link: nested prefabs are not followed)
+		YAML::Node text = YAML::Load(SceneSerializer::EntityToText(entity));
+		text.remove("PrefabLinkComponent");
+		data.Components.push_back({ kEntityData, YAML::Dump(text) });
 
 		m_EntityData.push_back(data);
 	}
@@ -407,6 +464,11 @@ namespace Lunex {
 				}
 			}
 		}
+	}
+
+	bool Prefab::CanBeLinked() const {
+		return !m_PositionOnlyChildren && !m_EntityData.empty() && std::all_of(m_EntityData.begin(), m_EntityData.end(),
+			[](const PrefabEntityData& data) { return data.Components.size() == 1 && data.Components[0].ComponentType == kEntityData; });
 	}
 
 	std::string PrefabMeshAssetPath(const PrefabEntityData& entity) {
@@ -506,7 +568,7 @@ namespace Lunex {
 				// Texture path
 				std::getline(iss, token, ';');
 				if (!token.empty()) {
-					src.Texture = Texture2D::Create(token);
+					src.Texture = Texture2D::Create(Project::ResolveAssetPath(token).string());
 				}
 				
 				// Tiling factor

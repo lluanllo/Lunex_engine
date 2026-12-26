@@ -1,0 +1,39 @@
+shader post;
+// Watercolour: patches of flat colour with soft borders, on paper
+
+uniform float Brush : range(1, 8) = 4;      // pixels
+uniform float Paper : range(0, 1) = 0.35;   // how much its grain shows
+uniform float Pigment : range(0, 2) = 0.8;  // it gathers on the borders
+uniform sampler2D PaperTexture : color;     // none: the grain is worked out
+
+// The calmest of the four corners round the pixel (Kuwahara)
+vec3 Patch(vec2 uv, vec2 way, out float spread) {
+	vec3 sum = vec3(0.0), squares = vec3(0.0);
+	for (int y = 0; y <= 3; y++)
+		for (int x = 0; x <= 3; x++) {
+			vec3 c = SceneColor(uv + vec2(x, y) * way * PixelSize * Brush / 3.0);
+			sum += c;
+			squares += c * c;
+		}
+	sum /= 16.0;
+	spread = Luminance(abs(squares / 16.0 - sum * sum));
+	return sum;
+}
+
+vec3 post(vec2 uv) {
+	vec2 pixel = uv * Resolution;
+	vec2 wet = uv + (vec2(Noise(pixel / 23.0), Noise(pixel / 23.0 + 40.0)) - 0.5) * PixelSize * Brush * 2.0;
+	const vec2 ways[4] = vec2[4](vec2(1, 1), vec2(-1, 1), vec2(1, -1), vec2(-1, -1));
+	vec3 color = vec3(0.0);
+	float best = 1e9;
+	for (int i = 0; i < 4; i++) {
+		float spread;
+		vec3 c = Patch(wet, ways[i], spread);
+		if (spread < best) { best = spread; color = c; }
+	}
+	float border = length(vec2(dFdx(Luminance(color)), dFdy(Luminance(color))));
+	color *= 1.0 - clamp(border * Pigment * 1.5, 0.0, 0.5);
+	float grain = Fbm(pixel / 5.0) * 0.6 + Noise(pixel / 1.7) * 0.4;
+	vec3 sheet = mix(vec3(1.0), texture(PaperTexture, pixel / 512.0).rgb * (0.78 + 0.4 * grain), Paper);
+	return mix(color, vec3(1.0), 0.06) * sheet;
+}

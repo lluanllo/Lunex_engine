@@ -1,0 +1,37 @@
+shader lighting;
+// Cartoon: flat tones, coloured shadows, a hard highlight, a light edge and lines in the shade
+
+uniform float Tones : range(1, 6) = 3;                // how many flat tones the light has
+uniform float Softness : range(0, 1) = 0.08;          // of the edges between them
+uniform vec3 Shade : color = vec3(0.16, 0.15, 0.32);  // light that the shadows keep
+uniform float Highlight : range(0, 2) = 0.5;          // of the hard shine on smooth things
+uniform float Rim : range(0, 2) = 0.5;                // light on the edge that turns away
+uniform float Hatching : range(0, 1) = 0.35;          // lines drawn in the shade
+uniform float Spacing : range(3, 30) = 8;             // pixels between them
+
+// What one light adds
+vec3 light(Surface s, LightRay l) {
+	float facing = dot(s.Normal, l.Direction);
+	float tone = Steps(max(facing, 0.0) * l.Shadow, Tones, Softness);
+	vec3 lit = s.Color * l.Color * tone;
+
+	// The smoother it is, the smaller and the stronger
+	vec3 h = normalize(s.View + l.Direction);
+	float size = mix(0.9, 0.998, 1.0 - s.Roughness);
+	float shine = smoothstep(size, size + 0.004, dot(s.Normal, h)) * step(0.0, facing) * l.Shadow * (1.0 - s.Roughness);
+	return lit + mix(vec3(1.0), s.Color, s.Metallic) * l.Color * shine * Highlight * 4.0;
+}
+
+// What comes from everywhere else
+vec3 ambient(Surface s, vec3 around, vec3 reflected) {
+	float rim = smoothstep(0.55, 0.75, 1.0 - max(dot(s.Normal, s.View), 0.0)) * max(s.Normal.y * 0.5 + 0.5, 0.0);
+	return s.Color * (Luminance(around) * Shade * 3.0 + around * rim * Rim) * mix(0.5, 1.0, s.Occlusion);
+}
+
+// After all of it: ink where it is dark
+vec3 finish(Surface s, vec3 color) {
+	float dark = 1.0 - smoothstep(0.05, 0.35, Luminance(color) / max(Luminance(s.Color), 0.02));
+	float ink = Lines(s.Pixel, 45.0, Spacing, dark * 0.45);
+	ink = max(ink, Lines(s.Pixel, -45.0, Spacing, max(dark - 0.5, 0.0) * 0.6));
+	return color * (1.0 - ink * Hatching);
+}

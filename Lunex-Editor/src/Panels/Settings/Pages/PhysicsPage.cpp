@@ -1,6 +1,7 @@
 #include "stpch.h"
 #include "PhysicsPage.h"
 
+#include "UI/Controls/ValueSlider.h"
 #include "Panels/Settings/SettingsSection.h"
 #include "UI/LunexUI.h"
 
@@ -46,7 +47,7 @@ namespace Lunex {
 					ImGui::SetCursorScreenPos(ImVec2(start.x + 26.0f + name + static_cast<float>(c) * (box + 2.0f), ImGui::GetCursorScreenPos().y));
 					ImGui::PushID(j);
 					bool collide = PhysicsLayers::Collide(i, j);
-					if (ImGui::Checkbox("##c", &collide)) PhysicsLayers::SetCollide(i, j, collide);
+					if (UI::Checkbox("##c", &collide)) PhysicsLayers::SetCollide(i, j, collide);
 					if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s %s %s", PhysicsLayers::Name(i).c_str(), collide ? "collides with" : "goes through", PhysicsLayers::Name(j).c_str());
 					ImGui::PopID();
 				}

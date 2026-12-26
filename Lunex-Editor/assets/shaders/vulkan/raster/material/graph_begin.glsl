@@ -6,6 +6,7 @@
 #include "../lib/shading.glsl"
 #include "../lib/mesh_outputs.glsl"
 
+#define LNX_TEXTURE(s, uv) texture(s, uv, F.Jitter.z)
 #define LNX_UV vUV
 #define LNX_UV1 vUV1
 #define LNX_COLOR vColor
@@ -15,9 +16,9 @@
 #define LNX_VIEWPOS F.CamPos.xyz
 #define LNX_VIEW F.View
 #define LNX_VIEWPROJ F.ViewProj
-#define LNX_MODEL P.Model
-#define LNX_MODEL_INV inverse(P.Model)
-#define LNX_OBJECT_ID float(P.Entity)
+#define LNX_MODEL Inst[vInstance].Model
+#define LNX_MODEL_INV inverse(Inst[vInstance].Model)
+#define LNX_OBJECT_ID float(Inst[vInstance].Ids.x)
 #define LNX_OBJPOS (LNX_MODEL_INV * vec4(LNX_POS, 1.0)).xyz
 layout(set = 2, binding = 0, std430) readonly buffer GraphParams { vec4 u_GraphParams[]; };
 layout(set = 1, binding = 0) uniform sampler2D u_GraphTex0;
@@ -35,8 +36,12 @@ layout(set = 1, binding = 11) uniform sampler2D u_GraphTex11;
 
 // Shader to RGB: full lighting of a closure
 vec3 lnx_light(vec3 albedo, float metallic, float roughness, float specular, vec3 N, float ao) {
+#ifdef CUT
+	return vec3(0.0);   // (in a shadow map there is no light yet)
+#else
 	vec3 V = ViewDir(vPos);
 	roughness = max(roughness, 0.045);
 	vec3 F0 = mix(vec3(0.08 * specular), albedo, metallic);
 	return Shade(vPos, N, V, albedo, F0, metallic, roughness, ao);
+#endif
 }

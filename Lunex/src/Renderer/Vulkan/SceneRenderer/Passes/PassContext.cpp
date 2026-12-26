@@ -1,8 +1,6 @@
 #include "stpch.h"
 #include "PassContext.h"
 
-#include "Renderer/Shadows/ShadowLod.h"
-
 namespace Lunex::VulkanScene {
 
 	VkRenderingAttachmentInfo Attachment(VulkanTexture2D* tex, VkImageLayout layout, bool clear) {
@@ -78,7 +76,7 @@ namespace Lunex::VulkanScene {
 			{ linear, color->GetView(), read },
 			{ nearest, vt.Velocity->GetView(), read },
 			{ nearest, vt.Depth->GetView(), read },
-			{ linear, (extra ? extra : color)->GetView(), read },
+			{ extra && extra == vt.Entity.get() ? nearest : linear, (extra ? extra : color)->GetView(), read },   // (entity IDs are integers: no filter)
 		};
 		VkWriteDescriptorSet writes[4];
 		for (uint32_t i = 0; i < 4; i++)
@@ -118,50 +116,76 @@ namespace Lunex::VulkanScene {
 		vkCmdPushConstants(pc.Cmd, pc.Pipelines().Layout, VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT, 0, sizeof(push), &push);
 	}
 
-	void DrawGeometry(VkCommandBuffer cmd, const DrawItem& d) {
-		const VkBuffer vbs[2] = { d.Mesh->Vertices.Handle, d.Mesh->Bones.Handle };
-		const VkDeviceSize offsets[2] = { 0, 0 };
-		vkCmdBindVertexBuffers(cmd, 0, d.Skinned ? 2 : 1, vbs, offsets);
-		vkCmdBindIndexBuffer(cmd, d.Mesh->Indices.Handle, 0, VK_INDEX_TYPE_UINT32);
-		vkCmdDrawIndexed(cmd, d.Mesh->IndexCount, 1, 0, 0, 0);
+	namespace {
+		void BindGeometry(VkCommandBuffer cmd, const DrawItem& d, VkBuffer indices) {
+			const VkBuffer vbs[2] = { d.Mesh->Vertices.Handle, d.Mesh->Bones.Handle };
+			const VkDeviceSize offsets[2] = { 0, 0 };
+			vkCmdBindVertexBuffers(cmd, 0, d.Skinned ? 2 : 1, vbs, offsets);
+			vkCmdBindIndexBuffer(cmd, indices, 0, VK_INDEX_TYPE_UINT32);
+		}
 	}
 
-	void DrawShadowGeometry(VkCommandBuffer cmd, const DrawItem& d, float texel) {
+	void DrawGeometry(VkCommandBuffer cmd, const DrawItem& d, uint32_t instances, uint32_t firstInstance, int lod) {
 		const GPUMesh& m = *d.Mesh;
-		const bool coarse = UseShadowLod(m.CoarseCell, ModelScale(d.Model), texel);
-		const VkBuffer vbs[2] = { m.Vertices.Handle, m.Bones.Handle };
-		const VkDeviceSize offsets[2] = { 0, 0 };
-		vkCmdBindVertexBuffers(cmd, 0, d.Skinned ? 2 : 1, vbs, offsets);
-		vkCmdBindIndexBuffer(cmd, coarse ? m.CoarseIndices.Handle : m.Indices.Handle, 0, VK_INDEX_TYPE_UINT32);
-		vkCmdDrawIndexed(cmd, coarse ? m.CoarseIndexCount : m.IndexCount, 1, 0, 0, 0);
+		if (lod == kLodFull) {
+			BindGeometry(cmd, d, m.Indices.Handle);
+			vkCmdDrawIndexed(cmd, m.IndexCount, instances, 0, 0, firstInstance);
+			return;
+		}
+		BindGeometry(cmd, d, m.LodIndices.Handle);
+		vkCmdDrawIndexed(cmd, m.Lods.Level[lod].Count, instances, m.Lods.Level[lod].First, 0, firstInstance);
 	}
 
-	void DrawMaterialMeshes(const PassContext& pc, const std::vector<DrawItem>& items) {
+	void DrawShadowGeometry(const PassContext& pc, const DrawItem& d, const DrawBatch& batch) {
+		const VkCommandBuffer cmd = pc.Cmd;
+		if (batch.Job >= 0) { pc.Resources.Clusters.Draw(cmd, *d.Mesh, batch.Job, false); return; }
+		if (batch.Lod != kLodCoarse) { DrawGeometry(cmd, d, batch.Count, batch.FirstInstance, batch.Lod); return; }
+		BindGeometry(cmd, d, d.Mesh->CoarseIndices.Handle);
+		vkCmdDrawIndexed(cmd, d.Mesh->CoarseIndexCount, batch.Count, 0, 0, batch.FirstInstance);
+	}
+
+	namespace {
+	void DrawMaterials(const PassContext& pc, const std::vector<DrawItem>& items, const std::vector<DrawBatch>& batches, bool again) {
 		const VkCommandBuffer cmd = pc.Cmd;
 		const ScenePipelines& pipes = pc.Pipelines();
 		VkPipeline bound = VK_NULL_HANDLE;
 		VkDescriptorSet boundSet = VK_NULL_HANDLE;
-		for (const DrawItem& d : items) {
+		for (const DrawBatch& batch : batches) {
+			if (again && batch.Job < 0) continue;
+			const DrawItem& d = items[batch.Item];
 			const VkPipeline pipeline = d.Pipeline ? d.Pipeline : (d.Skinned ? pipes.SkinnedPipe : pipes.MeshPipe);
 			if (pipeline != bound) { vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, pipeline); bound = pipeline; }
 			if (d.Textures != boundSet) { vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, pipes.Layout, 1, 1, &d.Textures, 0, nullptr); boundSet = d.Textures; }
 			if (d.Pipeline) vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, pipes.Layout, 2, 1, &pc.Frame.GraphSet, 1, &d.ParamsOffset);
-			PushDraw(pc, { d.Model, d.Material, d.Entity, d.BoneOffset, d.Skinned ? 1 : 0, d.PrevModel, d.PrevBones });
+			// (the rest of each object is in its instance)
+			PushData push{ glm::mat4(1.0f) };
+			push.Material = d.Material;
+			PushDraw(pc, push);
+			if (batch.Job >= 0) {
+				pc.Resources.Clusters.Draw(cmd, *d.Mesh, batch.Job, again);
+				pc.Stats.DrawCalls++;
+				if (again) continue;
+				pc.Stats.Instances += batch.Count;   // (the triangles: ClusterCulling::ReadStatistics)
+				pc.Stats.FullTriangles += d.Mesh->IndexCount / 3 * batch.Count;
+				continue;
+			}
 			if (d.BackFaces) {
 				// Far side of the glass first, then the near side over it
-				const VkBuffer vbs[2] = { d.Mesh->Vertices.Handle, d.Mesh->Bones.Handle };
-				const VkDeviceSize offsets[2] = { 0, 0 };
-				vkCmdBindVertexBuffers(cmd, 0, d.Skinned ? 2 : 1, vbs, offsets);
-				vkCmdBindIndexBuffer(cmd, d.Mesh->Indices.Handle, 0, VK_INDEX_TYPE_UINT32);
 				vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, d.BackFaces);
-				vkCmdDrawIndexed(cmd, d.Mesh->IndexCount, 1, 0, 0, 0);
+				DrawGeometry(cmd, d, batch.Count, batch.FirstInstance, batch.Lod);
 				vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, pipeline);
 				pc.Stats.DrawCalls++;
 			}
-			DrawGeometry(cmd, d);
+			DrawGeometry(cmd, d, batch.Count, batch.FirstInstance, batch.Lod);
 			pc.Stats.DrawCalls++;
-			pc.Stats.Triangles += d.Mesh->IndexCount / 3;
+			pc.Stats.Instances += batch.Count;
+			pc.Stats.Triangles += (batch.Lod == kLodFull ? d.Mesh->IndexCount : d.Mesh->Lods.Level[batch.Lod].Count) / 3 * batch.Count;
+			pc.Stats.FullTriangles += d.Mesh->IndexCount / 3 * batch.Count;
 		}
 	}
+	}
+
+	void DrawMaterialMeshes(const PassContext& pc, const std::vector<DrawItem>& items, const std::vector<DrawBatch>& batches) { DrawMaterials(pc, items, batches, false); }
+	void DrawMaterialClustersAgain(const PassContext& pc, const std::vector<DrawItem>& items, const std::vector<DrawBatch>& batches) { DrawMaterials(pc, items, batches, true); }
 
 }

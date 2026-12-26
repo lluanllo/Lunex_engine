@@ -12,6 +12,8 @@
  * - Thread-safe per script; keeps a status (compiling / ok / errors) for the UI
  */
 
+#include "ScriptDependencies.h"
+
 #include <filesystem>
 #include <string>
 #include <vector>
@@ -30,6 +32,7 @@ namespace Lunex {
 		std::vector<std::string> Errors;   // compiler error lines
 		std::string DllPath;
 		float Seconds = 0.0f;              // duration of the last compile
+		uint32_t Build = 0;                // libraries made in this session (a running script knows its own)
 	};
 
 	namespace ScriptBuild {

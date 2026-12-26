@@ -1,11 +1,16 @@
 #include "stpch.h"
 #include "PhysicsSystem3D.h"
+#include "Core/FrameProfiler.h"
 
 #include "Scene/Components.h"
 #include "Scene/Entity.h"
 #include "Physics/Physics.h"
 #include "Physics/PhysicsLayers.h"
+#include "Physics/MeshShapes.h"
 #include "Core/JobSystem/JobSystem.h"
+
+#include <set>
+#include <tuple>
 
 namespace Lunex {
 
@@ -21,7 +26,7 @@ namespace Lunex {
 
 	void PhysicsSystem3D::OnAttach(SceneContext& context) {
 		m_Context = &context;
-		LNX_LOG_INFO("PhysicsSystem3D attached");
+		LNX_LOG_TRACE("PhysicsSystem3D attached");
 	}
 
 	void PhysicsSystem3D::OnDetach() {
@@ -29,7 +34,36 @@ namespace Lunex {
 			ShutdownPhysics();
 		}
 		m_Context = nullptr;
-		LNX_LOG_INFO("PhysicsSystem3D detached");
+		LNX_LOG_TRACE("PhysicsSystem3D detached");
+	}
+
+	struct PhysicsSystem3D::Making {
+		std::vector<MeshShapes::Key> Keys;
+		std::vector<std::shared_ptr<btCollisionShape>> Shapes;
+		Ref<JobCounter> Pending;
+	};
+
+	PreloadStep PhysicsSystem3D::OnPreload() {
+		if (m_Preloaded) return PreloadStep::Done;
+		if (!m_Making) {
+			auto making = std::make_shared<Making>();
+			std::set<std::tuple<const Model*, float, float, float, bool>> seen;
+			for (auto e : m_Context->Registry->view<Rigidbody3DComponent, MeshCollider3DComponent, MeshComponent>()) {
+				MeshShapes::Key key;
+				if (MeshShapeOf(e, key) && seen.insert({ key.Source.get(), key.Scale.x, key.Scale.y, key.Scale.z, key.Convex }).second) making->Keys.push_back(std::move(key));
+			}
+			if (making->Keys.empty()) { m_Preloaded = true; return PreloadStep::Done; }
+			making->Pending = JobSystem::Get().CreateCounter(1);
+			m_Making = ReleasedOnMainThread(std::move(making));   // (its keys hold models)
+			JobSystem::Get().ScheduleIO([making = m_Making] { for (const auto& key : making->Keys) making->Shapes.push_back(MeshShapes::Make(key)); }, m_Making->Pending);
+			return PreloadStep::More;
+		}
+		if (!JobSystem::Get().Poll(m_Making->Pending)) return PreloadStep::Waiting;
+		for (size_t i = 0; i < m_Making->Shapes.size(); i++)
+			if (auto shape = MeshShapes::Add(m_Making->Keys[i], std::move(m_Making->Shapes[i]))) m_Shapes.push_back(std::move(shape));
+		m_Making = nullptr;
+		m_Preloaded = true;
+		return PreloadStep::Done;
 	}
 
 	void PhysicsSystem3D::OnRuntimeStart(SceneMode mode) {
@@ -38,11 +72,25 @@ namespace Lunex {
 		
 		InitializePhysics();
 		CreateRigidBodies();
+		m_Shapes.clear();
+		m_Making = nullptr;   // (not ready in time: made again above)
 		m_Context->Registry->on_destroy<Rigidbody3DComponent>().connect<&PhysicsSystem3D::OnRigidbodyDestroyed>(this);
 		m_Context->Registry->on_destroy<JointComponent>().connect<&PhysicsSystem3D::OnJointDestroyed>(this);
 		// Ropes are solved before every substep
 		PhysicsCore::Get().GetWorld()->GetDynamicsWorld()->setInternalTickCallback(
-			[](btDynamicsWorld* world, btScalar dt) { static_cast<PhysicsSystem3D*>(world->getWorldUserInfo())->SolveRopes(dt); }, this, true);
+			[](btDynamicsWorld* world, btScalar dt) {
+				auto* self = static_cast<PhysicsSystem3D*>(world->getWorldUserInfo());
+				self->SolveRopes(dt);
+				for (PhysicsTick* tick : self->m_Ticks) tick->BeforeStep(*static_cast<btDiscreteDynamicsWorld*>(world), dt);
+			}, this, true);
+		PhysicsCore::Get().GetWorld()->GetDynamicsWorld()->setInternalTickCallback(
+			[](btDynamicsWorld* world, btScalar dt) {
+				const auto& ticks = static_cast<PhysicsSystem3D*>(world->getWorldUserInfo())->m_Ticks;
+				if (ticks.empty()) return;
+				FrameProfiler::Begin("After each step");
+				for (auto tick = ticks.rbegin(); tick != ticks.rend(); ++tick) (*tick)->AfterStep(*static_cast<btDiscreteDynamicsWorld*>(world), dt);
+				FrameProfiler::End();
+			}, this, false);
 		CreatePendingJoints();
 		
 		LNX_LOG_INFO("PhysicsSystem3D started (mode: {0})", SceneModeToString(mode));
@@ -139,7 +187,45 @@ namespace Lunex {
 		m_TimeAccumulator = 0.0f;
 	}
 
+	void PhysicsSystem3D::AddTick(PhysicsTick* tick) {
+		if (std::find(m_Ticks.begin(), m_Ticks.end(), tick) == m_Ticks.end()) m_Ticks.push_back(tick);
+	}
+
+	void PhysicsSystem3D::RemoveTick(PhysicsTick* tick) { std::erase(m_Ticks, tick); }
+
+	void PhysicsSystem3D::SetCarried(const std::vector<entt::entity>& entities) {
+		if (!m_Initialized || (m_Carried.empty() && entities.empty())) return;
+		btDiscreteDynamicsWorld& world = *PhysicsCore::Get().GetWorld()->GetDynamicsWorld();
+		entt::registry& registry = *m_Context->Registry;
+		const auto bodyOf = [&registry](entt::entity e) -> btRigidBody* {
+			const auto* rb3d = registry.valid(e) ? registry.try_get<Rigidbody3DComponent>(e) : nullptr;
+			return rb3d && rb3d->RuntimeBody ? static_cast<RigidBodyComponent*>(rb3d->RuntimeBody)->GetRigidBody() : nullptr;
+		};
+		for (auto it = m_Carried.begin(); it != m_Carried.end();) {
+			const bool same = bodyOf(it->first) == it->second.Body();   // (else it is gone: nothing to give back)
+			if (same && std::find(entities.begin(), entities.end(), it->first) != entities.end()) { ++it; continue; }
+			if (same) it->second.Release(world);
+			it = m_Carried.erase(it);
+		}
+		for (entt::entity e : entities) {
+			btRigidBody* body = bodyOf(e);
+			if (body && !body->isKinematicObject() && body->hasContactResponse() && !m_Carried.contains(e)) m_Carried[e].Take(world, *body);
+		}
+	}
+
+	void PhysicsSystem3D::ReplaceBody(entt::entity e) {
+		auto* rb3d = m_Context->Registry->try_get<Rigidbody3DComponent>(e);
+		if (!rb3d) return;
+		DestroyJointsOf(e);
+		DestroyBody(*rb3d);
+		rb3d->Replaced = true;
+	}
+
 	void PhysicsSystem3D::ShutdownPhysics() {
+		m_Carried.clear();
+		const std::vector<PhysicsTick*> ticks = m_Ticks;   // (some leave when it closes)
+		if (PhysicsWorld* world = PhysicsCore::Get().GetWorld(); m_Initialized && world)
+			for (PhysicsTick* tick : ticks) tick->WorldClosing(*world->GetDynamicsWorld());
 		PhysicsCore::Get().Shutdown();
 		m_Initialized = false;
 	}
@@ -155,7 +241,7 @@ namespace Lunex {
 	void PhysicsSystem3D::CreatePendingBodies() {
 		auto view = m_Context->Registry->view<TransformComponent, Rigidbody3DComponent>();
 		for (auto e : view)
-			if (!view.get<Rigidbody3DComponent>(e).RuntimeBody) CreateBodyFor(e);
+			if (const auto& rb3d = view.get<Rigidbody3DComponent>(e); !rb3d.RuntimeBody && !rb3d.Replaced) CreateBodyFor(e);
 	}
 
 	void PhysicsSystem3D::DestroyBody(Rigidbody3DComponent& rb3d) {
@@ -177,9 +263,23 @@ namespace Lunex {
 		if (m_Initialized) DestroyBody(registry.get<Rigidbody3DComponent>(e));
 	}
 
+	bool PhysicsSystem3D::MeshShapeOf(entt::entity e, MeshShapes::Key& key) {
+		Scene& scene = *m_Context->OwningScene;
+		Entity entity{ e, &scene };
+		if (!entity.HasComponent<Rigidbody3DComponent>() || !entity.HasComponent<MeshCollider3DComponent>() || !entity.HasComponent<MeshComponent>()) return false;
+		// (the first of these is the one that counts)
+		if (entity.HasComponent<BoxCollider3DComponent>() || entity.HasComponent<SphereCollider3DComponent>() || entity.HasComponent<CapsuleCollider3DComponent>()
+			|| entity.HasComponent<CylinderCollider3DComponent>() || entity.HasComponent<ConeCollider3DComponent>()) return false;
+		const auto& collider = entity.GetComponent<MeshCollider3DComponent>();
+		const auto& mesh = entity.GetComponent<MeshComponent>();
+		if (!collider.UseEntityMesh || mesh.Generated || !mesh.Asset) return false;
+		key = { mesh.MeshModel, scene.GetWorldPose(entity).Scale, collider.Type == MeshCollider3DComponent::CollisionType::Convex };
+		return key.Source != nullptr;
+	}
+
 	void PhysicsSystem3D::CreateBodyFor(entt::entity e) {
 		{
-			auto& transform = m_Context->Registry->get<TransformComponent>(e);
+			const TransformComponent transform = m_Context->OwningScene->GetWorldPose({ e, m_Context->OwningScene });
 			auto& rb3d = m_Context->Registry->get<Rigidbody3DComponent>(e);
 			
 			// Create collider
@@ -189,7 +289,7 @@ namespace Lunex {
 				auto& bc3d = m_Context->Registry->get<BoxCollider3DComponent>(e);
 				glm::vec3 scaledHalfExtents = bc3d.HalfExtents * transform.Scale;
 				collider->CreateBoxShape(scaledHalfExtents);
-				collider->SetOffset(bc3d.Offset);
+				collider->SetOffset(bc3d.Offset * transform.Scale);
 			}
 			else if (m_Context->Registry->all_of<SphereCollider3DComponent>(e)) {
 				auto& sc3d = m_Context->Registry->get<SphereCollider3DComponent>(e);
@@ -199,27 +299,27 @@ namespace Lunex {
 					transform.Scale.z 
 				});
 				collider->CreateSphereShape(scaledRadius);
-				collider->SetOffset(sc3d.Offset);
+				collider->SetOffset(sc3d.Offset * transform.Scale);
 			}
 			else if (m_Context->Registry->all_of<CapsuleCollider3DComponent>(e)) {
 				auto& cc3d = m_Context->Registry->get<CapsuleCollider3DComponent>(e);
 				float scaledRadius = cc3d.Radius * std::max(transform.Scale.x, transform.Scale.z);
 				float scaledHeight = cc3d.Height * transform.Scale.y;
 				collider->CreateCapsuleShape(scaledRadius, scaledHeight);
-				collider->SetOffset(cc3d.Offset);
+				collider->SetOffset(cc3d.Offset * transform.Scale);
 			}
 			else if (m_Context->Registry->all_of<CylinderCollider3DComponent>(e)) {
 				auto& cy3d = m_Context->Registry->get<CylinderCollider3DComponent>(e);
 				glm::vec3 scaledHalfExtents = cy3d.HalfExtents * transform.Scale;
 				collider->CreateCylinderShape(scaledHalfExtents);
-				collider->SetOffset(cy3d.Offset);
+				collider->SetOffset(cy3d.Offset * transform.Scale);
 			}
 			else if (m_Context->Registry->all_of<ConeCollider3DComponent>(e)) {
 				auto& cn3d = m_Context->Registry->get<ConeCollider3DComponent>(e);
 				float scaledRadius = cn3d.Radius * std::max(transform.Scale.x, transform.Scale.z);
 				float scaledHeight = cn3d.Height * transform.Scale.y;
 				collider->CreateConeShape(scaledRadius, scaledHeight);
-				collider->SetOffset(cn3d.Offset);
+				collider->SetOffset(cn3d.Offset * transform.Scale);
 			}
 			else if (m_Context->Registry->all_of<MeshCollider3DComponent>(e)) {
 				auto& mc3d = m_Context->Registry->get<MeshCollider3DComponent>(e);
@@ -227,7 +327,13 @@ namespace Lunex {
 				
 				if (mc3d.UseEntityMesh && m_Context->Registry->all_of<MeshComponent>(e)) {
 					auto& meshComp = m_Context->Registry->get<MeshComponent>(e);
-					if (meshComp.MeshModel) {
+					MeshShapes::Key key;
+					if (auto shape = MeshShapeOf(e, key) ? MeshShapes::Get(key) : nullptr) {
+						collider->UseShape(std::move(shape), mc3d.Type == MeshCollider3DComponent::CollisionType::Convex
+							? ColliderComponent::ShapeType::ConvexHull : ColliderComponent::ShapeType::TriangleMesh);
+						created = true;
+					}
+					else if (meshComp.MeshModel) {
 						std::vector<glm::vec3> vertices;
 						std::vector<uint32_t> indices;
 						for (const auto& submesh : meshComp.MeshModel->GetMeshes()) {
@@ -301,14 +407,18 @@ namespace Lunex {
 			// Apply constraints
 			body->SetLinearFactor(rb3d.LinearFactor);
 			body->SetAngularFactor(rb3d.AngularFactor);
+			if (rb3d.Type == Rigidbody3DComponent::BodyType::Dynamic && !rb3d.Launched) {
+				rb3d.Launched = true;
+				if (rb3d.StartVelocity != glm::vec3(0.0f)) body->SetLinearVelocity(rb3d.StartVelocity);
+				if (rb3d.StartSpin != glm::vec3(0.0f)) body->SetAngularVelocity(rb3d.StartSpin);
+			}
 			
 			// Store user pointer for collision callbacks
 			BodyOwner::Set(*body->GetRigidBody(), e);
 			
 			rb3d.RuntimeBody = body;
-			rb3d.LastSyncedTranslation = transform.Translation;
-			rb3d.LastSyncedRotation = transform.Rotation;
-}
+			RememberPose(e, rb3d);
+		}
 	}
 
 	// ========================================================================
@@ -318,6 +428,11 @@ namespace Lunex {
 	static btRigidBody* RawBody(entt::registry& registry, entt::entity e) {
 		auto* rb = registry.try_get<Rigidbody3DComponent>(e);
 		return rb && rb->RuntimeBody ? static_cast<RigidBodyComponent*>(rb->RuntimeBody)->GetRigidBody() : nullptr;
+	}
+
+	// Where the entity of a body is: the body is at the center of its collider, and anchors are relative to the entity
+	static btTransform EntityFrame(entt::registry& registry, entt::entity e) {
+		return static_cast<RigidBodyComponent*>(registry.get<Rigidbody3DComponent>(e).RuntimeBody)->GetEntityFrame();
 	}
 
 	void* PhysicsSystem3D::BodyOf(uint64_t uuid) const {
@@ -341,12 +456,11 @@ namespace Lunex {
 			btRigidBody* b = joint.ConnectedEntity ? static_cast<btRigidBody*>(BodyOf(joint.ConnectedEntity)) : &btTypedConstraint::getFixedBody();
 			if (!a || !b || a == b) continue;   // needs a Rigidbody 3D on both sides
 
-			const glm::vec3 scale = view.get<TransformComponent>(e).Scale;
-			const btVector3 pivotA(joint.Anchor.x * scale.x, joint.Anchor.y * scale.y, joint.Anchor.z * scale.z);
-			const btTransform xfA = a->getWorldTransform(), xfB = b->getWorldTransform();
-			const btVector3 anchor = xfA * pivotA;
+			const glm::vec3 scale = m_Context->OwningScene->GetWorldPose({ e, m_Context->OwningScene }).Scale;
+			const btTransform entityA = EntityFrame(registry, e), xfA = a->getWorldTransform(), xfB = b->getWorldTransform();
+			const btVector3 anchor = entityA * btVector3(joint.Anchor.x * scale.x, joint.Anchor.y * scale.y, joint.Anchor.z * scale.z);
 			// Joint frame in the world: Z = axis
-			btVector3 axis = xfA.getBasis() * btVector3(joint.Axis.x, joint.Axis.y, joint.Axis.z);
+			btVector3 axis = entityA.getBasis() * btVector3(joint.Axis.x, joint.Axis.y, joint.Axis.z);
 			if (axis.length2() < 1e-8f) axis = btVector3(0, 1, 0);
 			axis.normalize();
 			btVector3 side, up;
@@ -368,7 +482,7 @@ namespace Lunex {
 						c->setLimit(limit, limit, SIMD_PI);
 						constraint = c;
 					}
-					else constraint = new btPoint2PointConstraint(*a, *b, pivotA, xfB.inverse() * anchor);
+					else constraint = new btPoint2PointConstraint(*a, *b, xfA.inverse() * anchor, xfB.inverse() * anchor);
 					break;
 				case JointComponent::JointType::Hinge: {
 					auto* c = new btHingeConstraint(*a, *b, frameA, frameB);
@@ -380,7 +494,7 @@ namespace Lunex {
 				case JointComponent::JointType::Slider: {
 					// Slider axis = X of its frames
 					const btTransform rail(btMatrix3x3(axis.x(), side.x(), up.x(), axis.y(), side.y(), up.y(), axis.z(), side.z(), up.z()), anchor);
-					auto* c = new btSliderConstraint(*a, *b, xfA.inverse() * rail, xfB.inverse() * rail, true);
+					auto* c = new btSliderConstraint(*a, *b, xfA.inverse() * rail, xfB.inverse() * rail, false);   // (this body along the axis, not the other one)
 					c->setLowerLinLimit(joint.UseLimits ? joint.LowerLimit : 1.0f);   // lower > upper = free
 					c->setUpperLinLimit(joint.UseLimits ? joint.UpperLimit : -1.0f);
 					c->setLowerAngLimit(0.0f);
@@ -403,10 +517,10 @@ namespace Lunex {
 					break;
 				}
 				case JointComponent::JointType::Rope:
-					// Solved by SolveRopes: the anchor of the other body is its center (or the start point in the world)
+					// Solved by SolveRopes: the anchor of the other body is where its entity is (or the start point in the world)
 					joint.RuntimeAnchorB = joint.ConnectedEntity ? glm::vec3(0.0f) : glm::vec3(anchor.x(), anchor.y(), anchor.z());
 					if (!joint.ConnectedEntity && joint.RopeLength > 0.0f) joint.RuntimeAnchorB.y += joint.RopeLength;
-					joint.RuntimeLength = joint.RopeLength > 0.0f ? joint.RopeLength : (anchor - xfB.getOrigin()).length();
+					joint.RuntimeLength = joint.RopeLength > 0.0f ? joint.RopeLength : (anchor - (joint.ConnectedEntity ? EntityFrame(registry, m_JointLookup[joint.ConnectedEntity]) : xfB).getOrigin()).length();
 					break;
 			}
 			joint.Created = true;
@@ -427,10 +541,10 @@ namespace Lunex {
 			btRigidBody* a = RawBody(registry, e);
 			btRigidBody* b = joint.ConnectedEntity ? static_cast<btRigidBody*>(BodyOf(joint.ConnectedEntity)) : nullptr;
 			if (!a || (joint.ConnectedEntity && !b)) continue;
-			const glm::vec3 scale = registry.get<TransformComponent>(e).Scale;
-			const btVector3 pa = a->getWorldTransform() * btVector3(joint.Anchor.x * scale.x, joint.Anchor.y * scale.y, joint.Anchor.z * scale.z);
+			const glm::vec3 scale = m_Context->OwningScene->GetWorldPose({ e, m_Context->OwningScene }).Scale;
+			const btVector3 pa = EntityFrame(registry, e) * btVector3(joint.Anchor.x * scale.x, joint.Anchor.y * scale.y, joint.Anchor.z * scale.z);
 			const btVector3 local(joint.RuntimeAnchorB.x, joint.RuntimeAnchorB.y, joint.RuntimeAnchorB.z);
-			const btVector3 pb = b ? b->getWorldTransform() * local : local;
+			const btVector3 pb = b ? EntityFrame(registry, m_JointLookup[joint.ConnectedEntity]) * local : local;
 			btVector3 dir = pb - pa;
 			const float length = dir.length();
 			if (length <= joint.RuntimeLength || length < 1e-5f) continue;
@@ -493,8 +607,26 @@ namespace Lunex {
 		if (m_Initialized) DestroyJoint(registry.get<JointComponent>(e));
 	}
 
-	static bool Vec3Changed(const glm::vec3& a, const glm::vec3& b) {
-		const float eps = 1e-5f;
+	// What tells that something moved the entity since the last step. A static or kinematic body goes where its
+	// parent takes it, so its place in the world counts; a dynamic one is moved by the physics, whatever its
+	// parent does, until somebody changes its own transform
+	TransformComponent PhysicsSystem3D::TrackedPose(entt::entity e, const Rigidbody3DComponent& rb3d) const {
+		if (rb3d.Type == Rigidbody3DComponent::BodyType::Dynamic) return m_Context->Registry->get<TransformComponent>(e);
+		return m_Context->OwningScene->GetWorldPose({ e, m_Context->OwningScene });
+	}
+
+	void PhysicsSystem3D::RememberPose(entt::entity e, Rigidbody3DComponent& rb3d) const {
+		const TransformComponent pose = TrackedPose(e, rb3d);
+		rb3d.LastSyncedTranslation = pose.Translation;
+		rb3d.LastSyncedRotation = pose.Rotation;
+	}
+
+	bool PhysicsSystem3D::HasParent(entt::entity e) const {
+		const auto* relation = m_Context->Registry->try_get<RelationshipComponent>(e);
+		return relation && relation->HasParent();
+	}
+
+	static bool Vec3Changed(const glm::vec3& a, const glm::vec3& b, float eps = 1e-5f) {
 		return std::abs(a.x - b.x) > eps || std::abs(a.y - b.y) > eps || std::abs(a.z - b.z) > eps;
 	}
 
@@ -503,22 +635,24 @@ namespace Lunex {
 
 		auto view = m_Context->Registry->view<TransformComponent, Rigidbody3DComponent>();
 		for (auto e : view) {
-			auto& transform = view.get<TransformComponent>(e);
 			auto& rb3d = view.get<Rigidbody3DComponent>(e);
 			if (!rb3d.RuntimeBody) continue;
 
-			if (!Vec3Changed(transform.Translation, rb3d.LastSyncedTranslation) &&
-				!Vec3Changed(transform.Rotation, rb3d.LastSyncedRotation)) {
+			const TransformComponent tracked = TrackedPose(e, rb3d);
+			const float eps = HasParent(e) ? 1e-4f : 1e-5f;   // (worked out through the parent: less exact)
+			if (!Vec3Changed(tracked.Translation, rb3d.LastSyncedTranslation, eps) &&
+				!Vec3Changed(tracked.Rotation, rb3d.LastSyncedRotation, eps)) {
 				continue;
 			}
+			const TransformComponent transform = m_Context->OwningScene->GetWorldPose({ e, m_Context->OwningScene });
 
 			// Kinematic: this becomes the target pose (Bullet derives velocity for contacts).
 			// Dynamic/static: teleport, velocities are kept so scripted pushes still feel right.
 			auto* body = static_cast<RigidBodyComponent*>(rb3d.RuntimeBody);
 			body->SetTransform(transform.Translation, glm::quat(transform.Rotation));
 
-			rb3d.LastSyncedTranslation = transform.Translation;
-			rb3d.LastSyncedRotation = transform.Rotation;
+			rb3d.LastSyncedTranslation = tracked.Translation;
+			rb3d.LastSyncedRotation = tracked.Rotation;
 		}
 	}
 
@@ -526,9 +660,8 @@ namespace Lunex {
 		if (!m_Context || !m_Context->Registry) return;
 		
 		auto view = m_Context->Registry->view<TransformComponent, Rigidbody3DComponent>();
-		std::vector<entt::entity> entities(view.begin(), view.end());
-		
-		if (entities.empty()) return;
+		std::vector<entt::entity> entities, children;
+		for (auto e : view) (HasParent(e) ? children : entities).push_back(e);
 		
 		// Parallel sync
 		auto counter = JobSystem::Get().ParallelFor(
@@ -561,6 +694,31 @@ namespace Lunex {
 		);
 		
 		JobSystem::Get().Wait(counter);
+		SyncChildrenFromPhysics(children);
+	}
+
+	// Their transform is relative to a parent that may be a body too: after it, parents first
+	void PhysicsSystem3D::SyncChildrenFromPhysics(const std::vector<entt::entity>& children) {
+		if (children.empty()) return;
+		Scene& scene = *m_Context->OwningScene;
+		std::vector<std::pair<int, entt::entity>> ordered;
+		for (entt::entity e : children) {
+			int depth = 0;
+			for (Entity parent = scene.GetParent({ e, &scene }); parent; parent = scene.GetParent(parent)) depth++;
+			ordered.emplace_back(depth, e);
+		}
+		std::stable_sort(ordered.begin(), ordered.end(), [](const auto& a, const auto& b) { return a.first < b.first; });
+
+		for (const auto& [depth, e] : ordered) {
+			auto& rb3d = m_Context->Registry->get<Rigidbody3DComponent>(e);
+			if (!rb3d.RuntimeBody || rb3d.Type == Rigidbody3DComponent::BodyType::Static) continue;
+			auto* body = static_cast<RigidBodyComponent*>(rb3d.RuntimeBody);
+			// A kinematic body is where its entity put it: nothing to bring back (unless it has a velocity of its own)
+			if (rb3d.Type == Rigidbody3DComponent::BodyType::Kinematic && !Vec3Changed(body->GetPosition(), rb3d.LastSyncedTranslation, 1e-4f)
+				&& std::abs(glm::dot(body->GetRotation(), glm::quat(rb3d.LastSyncedRotation))) > 1.0f - 1e-6f) continue;
+			scene.SetWorldPose({ e, &scene }, body->GetPosition(), body->GetRotation());
+			RememberPose(e, rb3d);
+		}
 	}
 
 	void PhysicsSystem3D::ClampVelocities() {
@@ -595,6 +753,7 @@ namespace Lunex {
 		auto view = m_Context->Registry->view<Rigidbody3DComponent>();
 		for (auto e : view) {
 			auto& rb3d = view.get<Rigidbody3DComponent>(e);
+			rb3d.Replaced = false;
 			
 			if (rb3d.RuntimeBody) {
 				RigidBodyComponent* body = static_cast<RigidBodyComponent*>(rb3d.RuntimeBody);

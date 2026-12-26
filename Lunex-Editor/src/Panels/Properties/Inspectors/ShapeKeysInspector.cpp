@@ -1,6 +1,7 @@
 #include "stpch.h"
 #include "Panels/Properties/Inspectors.h"
 
+#include "UI/Controls/ValueSlider.h"
 #include "UI/LunexUI.h"
 #include "UI/Components/ComponentDrawer.h"
 #include "UI/Controls/UIText.h"
@@ -114,14 +115,14 @@ namespace Lunex::Inspectors {
 						// Animated or driven: shown, not editable (as Blender colors the field)
 						const bool overridden = !std::isnan(key.Current);
 						ImGui::BeginDisabled(overridden);
-						if (overridden) { float shown = key.Current; ImGui::SliderFloat("##Value", &shown, key.SliderMin, key.SliderMax, "%.3f"); }
-						else ImGui::SliderFloat("##Value", &key.Value, key.SliderMin, key.SliderMax, "%.3f");
+						if (overridden) { float shown = key.Current; UI::SliderFloat("##Value", &shown, key.SliderMin, key.SliderMax, "%.3f"); }
+						else UI::SliderFloat("##Value", &key.Value, key.SliderMin, key.SliderMax, "%.3f");
 						ImGui::EndDisabled();
 						if (overridden && ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
 							ImGui::SetTooltip(key.UseDriver && !key.Driver.Muted ? "Set by its driver" : "Animated by the Animator's clip");
 						ImGui::SameLine();
 						bool on = !key.Mute;
-						if (ImGui::Checkbox("##On", &on)) key.Mute = !on;
+						if (UI::Checkbox("##On", &on)) key.Mute = !on;
 						if (ImGui::IsItemHovered()) ImGui::SetTooltip("Off: the key is muted");
 						ImGui::PopID();
 					}

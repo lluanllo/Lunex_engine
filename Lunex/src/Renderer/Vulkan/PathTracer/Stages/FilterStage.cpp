@@ -101,7 +101,7 @@ namespace Lunex::PathTrace::Stages {
 			const TracerPipelines& pipes = fc.State.Pipelines;
 			TraceView& v = fc.View;
 			const VkCommandBuffer cmd = fc.Cmd;
-			const auto quality = static_cast<Ngx::DlssQuality>(std::clamp(fc.Cfg.DlssQuality, 0, 4));
+			const auto quality = static_cast<Ngx::DlssQuality>(p.DlssMode);
 			if (!pipes.HasReconstruction() || !v.Reconstruction.Ensure(cmd, p.W, p.H, fc.In.Width, fc.In.Height, quality)) return false;
 			pass.Dispatch(pipes.ReconstructGuidesPipe, (p.W + 7) / 8, (p.H + 7) / 8);
 			fc.Stamp(6);
@@ -160,6 +160,7 @@ namespace Lunex::PathTrace::Stages {
 		if (p.Reconstruct && Reconstruct(fc, p, f, pass, parity)) return 0.0f;
 		// (the Lunex filter: ray reconstruction starts again when it is back)
 		v.ReconstructionValid = false;
+		if (p.Reconstruct) v.ReconstructionFailed = true;   // (its images are there from the next frame on)
 		if (!p.Reconstruct) v.Reconstruction.Release();
 		// (also under the converged image: the filter has its history ready when something moves)
 		const bool denoise = cfg.Denoise && !p.Debug && !frozen;

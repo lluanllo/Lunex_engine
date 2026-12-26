@@ -9,10 +9,12 @@
  *
  *   LUNEX_UITEST=<script>        the test (commands below, one per line, # comments)
  *   LUNEX_UITEST_OUT=<folder>    where it writes uitest.log (PASS / FAIL lines) and the pictures
+ *   LUNEX_UITEST_AUTOSAVE=<s>    scene autosave (every s seconds) and recovery on, that tests have off
  *
  * Commands ("..." quoted strings; a label matches the whole label, its visible part before ##,
  * or, starting with ~, any part of it; "in" limits it to windows whose name contains the text):
  *   scene <path>                     open a scene, relative to the assets
+ *   import <file> [<file>...]        as if these models (or a .lxplugin) were dropped on the viewport
  *   select "<entity name>"           select an entity
  *   play | simulate | stop | pause
  *   wait <seconds> | frames <n>
@@ -21,6 +23,8 @@
  *   click-px | rclick-px | hover-px <x> <y>                    pixels of the editor window
  *   drag-at "<window>" <fx0> <fy0> <fx1> <fy1> [left|right|middle] [<steps>]
  *   drag-px <x0> <y0> <x1> <y1> [left|right|middle] [<steps>]
+ *   take-px <x0> <y0> <x1> <y1> [<steps>]                       a left drag that keeps the button down
+ *   carry-px <x> <y> [<steps>] | let-go                        moves on with it; releases it
  *   scroll-px <x> <y> <notches>      mouse wheel there (negative: down)
  *   key <keys>                       Ctrl+Shift+A, Tab, Escape, F5... (pressed and released)
  *   hold <key> | release <key>
@@ -48,6 +52,7 @@ namespace Lunex {
 		bool IsActive() const { return m_Active; }
 
 		std::function<void(const std::filesystem::path&)> OnOpenScene;
+		std::function<void(const std::vector<std::filesystem::path>&)> OnImport;
 		std::function<bool(const std::string&)> OnSelect;   // false: no entity with that name
 		std::function<void()> OnPlay, OnSimulate, OnStop, OnPause, OnFinished;
 		std::function<bool()> IsReady;                       // the project is open

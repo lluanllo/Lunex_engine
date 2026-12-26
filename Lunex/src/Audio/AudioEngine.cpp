@@ -342,6 +342,18 @@ namespace Lunex {
 
 		ma_node* SinkOf(Voice& v) { return v.Occluder ? static_cast<ma_node*>(&v.Occluder->Base) : static_cast<ma_node*>(&v.Sound); }
 
+		// What did not play, for the panel that lists it. Newest first
+		struct Drop { AudioDropInfo Info; std::chrono::steady_clock::time_point When; };
+		std::vector<Drop> s_Drops;
+		void Dropped(const std::string& name, const std::string& reason) {
+			const auto now = std::chrono::steady_clock::now();
+			auto same = std::find_if(s_Drops.begin(), s_Drops.end(), [&](const Drop& d) { return d.Info.Name == name && d.Info.Reason == reason; });
+			Drop drop{ { name, reason }, now };
+			if (same != s_Drops.end()) { drop.Info.Times = same->Info.Times + 1; s_Drops.erase(same); }
+			s_Drops.insert(s_Drops.begin(), std::move(drop));
+			if (s_Drops.size() > 32) s_Drops.pop_back();
+		}
+
 		void ApplySpatial(Voice& v) {
 			ma_sound_set_spatialization_enabled(&v.Sound, v.Spatial.Enabled ? MA_TRUE : MA_FALSE);
 			if (!v.Spatial.Enabled) return;
@@ -375,11 +387,7 @@ namespace Lunex {
 		void ApplyVoice(Voice& v) {
 			if (!v.SoundReady) return;
 			float volume = v.BaseVolume * v.Volume * v.ModVolume;
-			if (v.Spatial.Enabled && v.Spatial.Rolloff != AudioRolloff::None && v.Spatial.Rolloff != AudioRolloff::Linear) {
-				// The physical curves never reach zero: the last stretch before the maximum distance does
-				const float d = glm::length(v.Position - S().ListenerPos);
-				volume *= std::clamp((v.Spatial.MaxDistance - d) / std::max(v.Spatial.MaxDistance * 0.2f, 0.01f), 0.0f, 1.0f);
-			}
+			if (v.Spatial.Enabled) volume *= v.Spatial.EdgeFade(glm::length(v.Position - S().ListenerPos));
 			volume *= 1.0f - 0.55f * v.Occlusion;
 			ma_sound_set_volume(&v.Sound, volume);
 			ma_sound_set_pitch(&v.Sound, std::clamp(v.BasePitch * v.Pitch * v.ModPitch, 0.01f, 16.0f));
@@ -696,7 +704,7 @@ namespace Lunex {
 	AudioVoice AudioEngine::Play(const Ref<AudioAsset>& asset, const AudioPlayParams& params) {
 		if (!asset || !Init()) return 0;
 		State& s = S();
-		const int index = asset->PickClip(asset->SwitchGroup.empty() ? std::string() : GetSwitch(asset->SwitchGroup, params.Entity));
+		const int index = asset->PickClip(!params.Switch.empty() || asset->SwitchGroup.empty() ? params.Switch : GetSwitch(asset->SwitchGroup, params.Entity));
 		if (index < 0) return 0;
 
 		// Limits: oldest instance of the asset, then the least important voice
@@ -707,14 +715,22 @@ namespace Lunex {
 			instances++;
 			if (!oldest || v->Age > oldest->Age) oldest = v.get();
 		}
-		if (!params.Preview && instances >= std::max(asset->MaxInstances, 1) && oldest) Stop(oldest->ID, 0.02f);
+		if (!params.Preview && instances >= std::max(asset->MaxInstances, 1) && oldest) {
+			Dropped(asset->Name, "cut by a newer one: its Max at once is " + std::to_string(std::max(asset->MaxInstances, 1)));
+			Stop(oldest->ID, 0.02f);
+		}
 		if (static_cast<int>(s.Voices.size()) >= s.Mixer.MaxVoices) {
 			Voice* victim = nullptr;
 			for (auto& v : s.Voices) {
 				if (v->Stopping || v->Preview) continue;
 				if (!victim || v->Asset->Priority < victim->Asset->Priority || (v->Asset->Priority == victim->Asset->Priority && v->Age > victim->Age)) victim = v.get();
 			}
-			if (!victim || victim->Asset->Priority > asset->Priority) return 0;
+			const std::string full = "all " + std::to_string(s.Mixer.MaxVoices) + " voices are in use";
+			if (!victim || victim->Asset->Priority > asset->Priority) {
+				Dropped(asset->Name, full + " by sounds of more priority");
+				return 0;
+			}
+			Dropped(victim->Name, "cut for " + asset->Name + ": " + full);
 			Stop(victim->ID, 0.0f);
 		}
 
@@ -742,7 +758,11 @@ namespace Lunex {
 		v.File = AudioAsset::Resolve(clip.Path);
 
 		std::error_code ec;
-		if (!std::filesystem::exists(v.File, ec)) { LNX_LOG_WARN("Audio: {0} does not exist", v.File.string()); return 0; }
+		if (!std::filesystem::exists(v.File, ec)) {
+			LNX_LOG_WARN("Audio: {0} does not exist", v.File.string());
+			Dropped(asset->Name, "its file does not exist: " + clip.Path);
+			return 0;
+		}
 		v.Streaming = asset->Stream && AudioDecoder::IsStreamable(v.File);
 		if (!v.Streaming) {
 			// Small or already decoded: ready now. The rest is decoded in the background
@@ -774,7 +794,11 @@ namespace Lunex {
 			if (const uint32_t id = Wwise::PostEvent(name, params.Entity)) return kWwiseVoice | id;
 		}
 		const auto file = FindEvent(name);
-		if (file.empty()) { LNX_LOG_WARN("Audio: there is no event '{0}'", name); return 0; }
+		if (file.empty()) {
+			LNX_LOG_WARN("Audio: there is no event '{0}'", name);
+			Dropped(name, "there is no file or event with that name");
+			return 0;
+		}
 		return Play(AudioAsset::GetOrLoad(file), params);
 	}
 
@@ -862,6 +886,13 @@ namespace Lunex {
 	void AudioEngine::SetVolume(AudioVoice id, float volume) { if (Voice* v = Find(id)) v->Volume = std::max(volume, 0.0f); }
 	void AudioEngine::SetPitch(AudioVoice id, float pitch) { if (Voice* v = Find(id)) v->Pitch = std::max(pitch, 0.01f); }
 
+	void AudioEngine::SetSpatial(AudioVoice id, const AudioSpatial& spatial) {
+		Voice* v = Find(id);
+		if (!v || v->Spatial == spatial || v->Spatial.Enabled != spatial.Enabled) return;
+		v->Spatial = spatial;
+		if (v->SoundReady) ApplySpatial(*v);
+	}
+
 	void AudioEngine::SetTransform(AudioVoice id, const glm::vec3& position, const glm::vec3& direction, const glm::vec3& velocity) {
 		Voice* v = Find(id);
 		if (!v) return;
@@ -919,10 +950,22 @@ namespace Lunex {
 			i.Distance = v->Spatial.Enabled ? glm::length(v->Position - S().ListenerPos) : 0.0f;
 			i.Spatial = v->Spatial.Enabled; i.Loop = v->Loop; i.Paused = v->Paused || v->AutoPaused; i.Streaming = v->Streaming; i.Preview = v->Preview;
 			i.Virtual = v->Spatial.Enabled && i.Distance > v->Spatial.MaxDistance;
+			i.Heard = i.Volume * v->Spatial.Gain(i.Distance) * (1.0f - 0.55f * v->Occlusion);
 			out.push_back(std::move(i));
 		}
 		return out;
 	}
+
+	std::vector<AudioDropInfo> AudioEngine::GetDropped() {
+		std::vector<AudioDropInfo> out;
+		const auto now = std::chrono::steady_clock::now();
+		for (const Drop& d : s_Drops) {
+			out.push_back(d.Info);
+			out.back().Ago = std::chrono::duration<double>(now - d.When).count();
+		}
+		return out;
+	}
+	void AudioEngine::ClearDropped() { s_Drops.clear(); }
 
 	void AudioEngine::SetListener(const glm::vec3& position, const glm::vec3& forward, const glm::vec3& up, const glm::vec3& velocity) {
 		State& s = S();

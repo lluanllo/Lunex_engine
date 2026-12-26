@@ -7,7 +7,9 @@
 #include "Editor/Entities/EntityCreateMenu.h"
 #include "Editor/Entities/EntityIcons.h"
 #include "UI/Controls/ContextMenu.h"
+#include "UI/Controls/PickerMenu.h"
 
+#include "Asset/PrefabLinks.h"
 #include "Scene/Components.h"
 
 #include "../UI/UICore.h"
@@ -28,6 +30,9 @@ namespace Lunex {
 	namespace {
 		constexpr const char* kEntityPayload = "ENTITY_NODE";
 
+		// Play or Simulate: hides that are only for editing do not count
+		bool Running(const Scene& scene) { return scene.GetContext().Mode != SceneMode::Edit; }
+
 		std::string Lower(std::string s) {
 			std::transform(s.begin(), s.end(), s.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
 			return s;
@@ -38,6 +43,7 @@ namespace Lunex {
 		m_Context = context;
 		m_IsRenaming = false;
 		m_DrawOrder.clear();
+		m_LastActive = {};
 	}
 
 	// ============================================================================
@@ -87,9 +93,13 @@ namespace Lunex {
 			{ ImGuiCol_ButtonActive, Color(0.851f, 0.510f, 0.169f, 0.6f) }
 		});
 		if (Button("+ Create")) OpenPopup("CreateEntityPopup");
-		if (BeginPopup("CreateEntityPopup")) {
-			EntityCreateMenu::Draw(*m_Context, m_Selection, m_Operations);
-			EndPopup();
+
+		// What was put out of the way, so that it is not forgotten
+		const int hidden = Running(*m_Context) ? 0 : m_Operations.CountHiddenWhileEditing();
+		if (hidden > 0) {
+			SameLine();
+			if (Button((std::to_string(hidden) + " hidden###HiddenCount").c_str())) m_Operations.ShowAll();
+			if (ImGui::IsItemHovered()) ImGui::SetTooltip("Hidden while editing (the game draws them). Click to show all");
 		}
 
 		SameLine();
@@ -123,12 +133,26 @@ namespace Lunex {
 		using namespace UI;
 		if (!m_Context) return;
 
+		if (!ImGui::IsMouseDown(ImGuiMouseButton_Left)) m_EyeStroke = EyeStroke::None;
 		m_RowIndex = 0;
 		m_DrawOrderBuilding.clear();
 		m_TotalEntities = static_cast<int>(m_Context->GetAllEntitiesWith<TagComponent>().size());
 
+		const Entity active = m_Selection.GetActive();
+		m_Reveal = {};
+		if (active != m_LastActive) {
+			m_LastActive = active;
+			m_RevealPath.clear();
+			if (active && m_Context->IsEntityValid(active)) {
+				m_Reveal = active;
+				for (Entity e = m_Context->GetParent(active); e; e = m_Context->GetParent(e)) m_RevealPath.push_back(e);
+			}
+		}
+
 		if (BeginChild("##EntityList", Size(0, 0), false)) {
-			for (Entity entity : GetRootEntities()) DrawEntityNode(entity, 0);
+			// Searching: every entity that matches, wherever it is, in one flat list (its parent at the right)
+			if (IsSearching()) for (Entity entity : FindMatches()) DrawEntityNode(entity, 0);
+			else for (Entity entity : GetRootEntities()) DrawEntityNode(entity, 0);
 
 			// Empty area: drop to unparent, prefabs to instantiate, click to deselect
 			ImGui::Dummy(ImVec2(ImGui::GetContentRegionAvail().x, std::max(ImGui::GetContentRegionAvail().y, 20.0f)));
@@ -153,10 +177,12 @@ namespace Lunex {
 
 	void SceneHierarchyPanel::RenderContextMenu() {
 		if (!m_Context) return;
-		if (ImGui::BeginPopupContextWindow(nullptr, ImGuiPopupFlags_MouseButtonRight | ImGuiPopupFlags_NoOpenOverItems)) {
-			ImGui::SeparatorText("Add");
+		// A right click where there is no entity: the same as "+ Create"
+		if (ImGui::IsWindowHovered(ImGuiHoveredFlags_ChildWindows) && !ImGui::IsAnyItemHovered() && ImGui::IsMouseReleased(ImGuiMouseButton_Right))
+			ImGui::OpenPopup("CreateEntityPopup");
+		if (UI::PickerMenu::Begin("CreateEntityPopup")) {
 			EntityCreateMenu::Draw(*m_Context, m_Selection, m_Operations);
-			ImGui::EndPopup();
+			UI::PickerMenu::End();
 		}
 	}
 
@@ -172,14 +198,26 @@ namespace Lunex {
 		return m_Style.TypeDefault;
 	}
 
-	bool SceneHierarchyPanel::PassesFilter(Entity entity) const {
-		if (m_SearchFilter[0] == '\0') return true;
-		return Lower(entity.GetName()).find(Lower(m_SearchFilter)) != std::string::npos;
+	std::vector<Entity> SceneHierarchyPanel::FindMatches() const {
+		const std::string wanted = Lower(m_SearchFilter);
+		std::vector<std::pair<std::string, Entity>> found;
+		for (auto handle : m_Context->GetAllEntitiesWith<TagComponent>()) {
+			Entity entity{ handle, m_Context.get() };
+			std::string name = Lower(entity.GetName());
+			if (name.find(wanted) != std::string::npos) found.emplace_back(std::move(name), entity);
+		}
+		// The names that start with it first, then by name
+		std::stable_sort(found.begin(), found.end(), [&](const auto& a, const auto& b) {
+			const bool startA = a.first.rfind(wanted, 0) == 0, startB = b.first.rfind(wanted, 0) == 0;
+			return startA != startB ? startA : a.first < b.first;
+		});
+		std::vector<Entity> entities;
+		for (const auto& match : found) entities.push_back(match.second);
+		return entities;
 	}
 
 	void SceneHierarchyPanel::DrawEntityNode(Entity entity, int depth) {
 		using namespace UI;
-		if (!PassesFilter(entity)) return;
 		m_DrawOrderBuilding.push_back(entity);
 
 		const bool hasChildren = entity.HasComponent<RelationshipComponent>() && entity.GetComponent<RelationshipComponent>().HasChildren();
@@ -188,7 +226,7 @@ namespace Lunex {
 			auto& mesh = entity.GetComponent<MeshComponent>();
 			hasSubmeshes = mesh.MeshModel && mesh.MeshModel->GetMeshes().size() > 1;
 		}
-		const bool expandable = hasChildren || hasSubmeshes;
+		const bool expandable = !IsSearching() && (hasChildren || hasSubmeshes);
 
 		ImDrawList* dl = ImGui::GetWindowDrawList();
 		const ImVec2 rowMin = ImGui::GetCursorScreenPos();
@@ -199,6 +237,8 @@ namespace Lunex {
 		const bool active = entity == m_Selection.GetActive();
 		const bool multi = m_Selection.Count() > 1;
 		const bool renaming = m_IsRenaming && m_EntityBeingRenamed == entity;
+		const bool rowHovered = ImGui::IsWindowHovered(ImGuiHoveredFlags_AllowWhenBlockedByActiveItem) && ImGui::IsMouseHoveringRect(rowMin, rowMax);
+		const bool unseen = m_Context->IsHidden(entity);
 
 		// Background: zebra, selection (active lighter when several), hover under the label
 		const float bar = m_Style.TypeIndicatorWidth;
@@ -210,7 +250,7 @@ namespace Lunex {
 		}
 		else {
 			dl->AddRectFilled(rowMin, rowMax, ((m_RowIndex % 2 == 0) ? m_Style.ItemEven : m_Style.ItemOdd).ToImU32());
-			if (!renaming && ImGui::IsWindowHovered(ImGuiHoveredFlags_AllowWhenBlockedByActiveItem) && ImGui::IsMouseHoveringRect(rowMin, rowMax))
+			if (!renaming && rowHovered)
 				dl->AddRectFilled(rowMin, rowMax, m_Style.ItemHover.ToImU32());
 			dl->AddRectFilled(rowMin, ImVec2(rowMin.x + bar, rowMax.y), GetEntityTypeColor(entity).ToImU32());
 		}
@@ -224,12 +264,18 @@ namespace Lunex {
 		DrawIcon(dl, icon, ImVec2(rowMin.x + indent, rowMin.y + (rowHeight - m_Style.IconSize) * 0.5f), m_Style.IconSize, EntityIcons::ColorOf(icon));
 		ImGui::SetCursorPosX(ImGui::GetCursorPosX() + m_Style.IconSize + 4.0f);
 
-		// Hidden (it and its children are not drawn): an eye at the right
-		if (entity.HasComponent<HiddenComponent>()) {
+		// A linked copy of a prefab: its names in the prefab's colour, the icon on its root
+		const bool linked = static_cast<bool>(PrefabLinks::RootOf(entity));   // (one moved out of its copy is not)
+		if (linked && !entity.GetComponent<PrefabLinkComponent>().Prefab.empty()) {
 			const float s = m_Style.IconSize - 2.0f;
-			const ImVec2 eye(rowMax.x - s - 6.0f, rowMin.y + (rowHeight - s) * 0.5f);
-			DrawIcon(dl, Icon::Eye, eye, s, IM_COL32(120, 120, 120, 255));
-			dl->AddLine(ImVec2(eye.x, eye.y + s), ImVec2(eye.x + s, eye.y), IM_COL32(200, 90, 70, 255), 1.5f);
+			const float right = s + 6.0f;   // the eye
+			DrawIcon(dl, Icon::AssetPrefab, ImVec2(rowMax.x - s - 6.0f - right, rowMin.y + (rowHeight - s) * 0.5f), s, EntityIcons::ColorOf(Icon::AssetPrefab));
+		}
+		if (IsSearching()) {
+			if (Entity parent = m_Context->GetParent(entity)) {
+				const float x = rowMin.x + indent + m_Style.IconSize + 24.0f + ImGui::CalcTextSize(entity.GetName().c_str()).x;
+				dl->AddText(ImVec2(x, rowMin.y + (rowHeight - ImGui::GetTextLineHeight()) * 0.5f), m_Style.TextMuted.ToImU32(), parent.GetName().c_str());
+			}
 		}
 
 		bool opened = false;
@@ -237,7 +283,7 @@ namespace Lunex {
 			ImGui::SetCursorPosY(ImGui::GetCursorPosY() + (rowHeight - ImGui::GetFrameHeight()) * 0.5f);
 			ImGui::SetKeyboardFocusHere();
 			ScopedColor frameColor(ImGuiCol_FrameBg, Color(0.851f, 0.510f, 0.169f, 0.2f).ToImVec4());
-			ImGui::SetNextItemWidth(ImGui::GetContentRegionAvail().x - 20.0f);
+			ImGui::SetNextItemWidth(ImGui::GetContentRegionAvail().x - m_Style.IconSize - 12.0f);
 			if (ImGui::InputText("##RenameEntity", m_RenameBuffer, sizeof(m_RenameBuffer), ImGuiInputTextFlags_EnterReturnsTrue | ImGuiInputTextFlags_AutoSelectAll)) {
 				entity.GetComponent<TagComponent>().Tag = m_RenameBuffer;
 				m_IsRenaming = false;
@@ -253,7 +299,17 @@ namespace Lunex {
 				{ ImGuiCol_HeaderHovered, Color(0, 0, 0, 0) },
 				{ ImGuiCol_HeaderActive, Color(0, 0, 0, 0) }
 			});
+			if (m_Reveal && std::find(m_RevealPath.begin(), m_RevealPath.end(), entity) != m_RevealPath.end()) ImGui::SetNextItemOpen(true);
+			ImVec4 nameColor = linked ? ImGui::ColorConvertU32ToFloat4(EntityIcons::ColorOf(Icon::AssetPrefab)) : m_Style.TextPrimary.ToImVec4();
+			if (unseen) {   // not drawn: dimmed
+				if (linked) nameColor.w *= 0.5f;
+				else nameColor = UI::Colors::TextMuted().ToImVec4();
+			}
+			ImGui::PushStyleColor(ImGuiCol_Text, nameColor);
+			ImGui::SetNextItemAllowOverlap();   // the eye is over it and takes its own clicks
 			opened = ImGui::TreeNodeEx(entity.GetName().c_str(), flags);
+			ImGui::PopStyleColor();
+			if (m_Reveal == entity && !ImGui::IsItemVisible()) ImGui::SetScrollHereY(0.5f);
 			HandleClick(entity);
 			HandleDragDrop(entity);
 		}
@@ -269,6 +325,8 @@ namespace Lunex {
 			if (opened && expandable) TreePop();
 			return;
 		}
+		DrawEye(entity, rowMin, rowMax, rowHovered);
+		if (!expandable) return;
 		if (opened && hasChildren) {
 			for (Entity child : m_Context->GetChildren(entity)) DrawEntityNode(child, depth + 1);
 			TreePop();
@@ -276,6 +334,68 @@ namespace Lunex {
 		else if (opened && hasSubmeshes) {
 			DrawSubmeshes(entity, depth);
 			TreePop();
+		}
+	}
+
+	void SceneHierarchyPanel::DrawEye(Entity entity, const ImVec2& rowMin, const ImVec2& rowMax, bool rowHovered) {
+		using UI::Color;
+		namespace Colors = UI::Colors;
+		const ImGuiIO& io = ImGui::GetIO();
+		const bool running = Running(*m_Context);
+		const bool has = entity.HasComponent<HiddenComponent>();
+		const bool inGame = has && entity.GetComponent<HiddenComponent>().InGame;
+		const bool own = has && (!running || inGame);   // hidden by itself, as things stand
+		const float s = m_Style.IconSize - 2.0f;
+		const ImVec2 hit(rowMax.x - s - 12.0f, rowMin.y);
+
+		const ImVec2 cursor = ImGui::GetCursorScreenPos();
+		ImGui::SetCursorScreenPos(hit);
+		ImGui::InvisibleButton("##Eye", ImVec2(rowMax.x - hit.x, rowMax.y - rowMin.y));
+		const bool over = ImGui::IsItemHovered();
+		const bool tooltip = ImGui::IsItemHovered(ImGuiHoveredFlags_ForTooltip);
+		const bool pressed = ImGui::IsItemActivated();
+		ImGui::SetCursorScreenPos(cursor);
+
+		if (pressed) {
+			const bool selected = m_Selection.Contains(entity);
+			const std::vector<Entity> all = selected ? std::vector<Entity>(m_Selection.GetAll().begin(), m_Selection.GetAll().end()) : std::vector<Entity>{ entity };
+			if (io.KeyAlt) {
+				if (!running) {
+					if (m_Operations.IsIsolated(all)) m_Operations.ShowAll();
+					else m_Operations.Isolate(all);
+				}
+			}
+			else {
+				m_EyeStroke = own ? EyeStroke::Show : EyeStroke::Hide;
+				if (own) m_Operations.Show(all, inGame);
+				else m_Operations.Hide(selected ? m_Selection.GetTopLevel() : all);
+			}
+		}
+		else if (m_EyeStroke != EyeStroke::None && ImGui::IsWindowHovered(ImGuiHoveredFlags_AllowWhenBlockedByActiveItem)) {
+			// The way the mouse went since the last frame: a quick drag skips no row
+			const float from = io.MousePos.y - io.MouseDelta.y, to = io.MousePos.y;
+			if (io.MousePos.x >= hit.x && io.MousePos.x < rowMax.x && std::max(from, to) >= rowMin.y && std::min(from, to) < rowMax.y) {
+				if (m_EyeStroke == EyeStroke::Show) m_Operations.Show({ entity }, false);
+				else m_Operations.Hide({ entity });
+			}
+		}
+
+		// Open: faint. Closed: while editing, also in the game (warning), or by a parent (faint)
+		const bool unseen = m_Context->IsHidden(entity);
+		const bool closed = has || unseen;
+		Color color = over ? Colors::TextPrimary() : rowHovered && !closed ? Colors::TextMuted() : Colors::TextDisabled();
+		if (inGame) color = Colors::Warning();
+		else if (has && !over) color = Colors::TextSecondary();
+
+		ImDrawList* dl = ImGui::GetWindowDrawList();
+		const ImVec2 eye(rowMax.x - s - 6.0f, rowMin.y + (rowMax.y - rowMin.y - s) * 0.5f);
+		UI::DrawIcon(dl, UI::Icon::Eye, eye, s, color.ToImU32());
+		if (closed) dl->AddLine(ImVec2(eye.x, eye.y + s), ImVec2(eye.x + s, eye.y), color.ToImU32(), 1.5f);
+
+		if (tooltip && m_EyeStroke == EyeStroke::None) {
+			const char* state = inGame ? "Hidden, also in the game" : has ? "Hidden while editing (the game draws it)" : unseen ? "Hidden by its parent" : "Visible";
+			const char* click = own ? "show it" : running ? "hide it" : "hide it while editing";
+			ImGui::SetTooltip("%s\nClick: %s\nDrag over other eyes: the same for them\nAlt+click: isolate (again: show all)", state, click);
 		}
 	}
 
@@ -362,12 +482,24 @@ namespace Lunex {
 		if (Menu::Item("Duplicate", Icon::Duplicate, "Shift+D")) m_Operations.DuplicateSelection();
 		if (Menu::Item("Instance", Icon::Link, "Alt+D")) m_Operations.InstanceSelection();
 		if (Menu::Item("Create Prefab", Icon::AssetPrefab)) m_Operations.CreatePrefab(entity);
-		const bool hidden = entity.HasComponent<HiddenComponent>();
-		if (Menu::Item(hidden ? "Show" : "Hide", Icon::Eye)) {
-			for (Entity e : m_Selection.GetTopLevel()) {
-				if (hidden && e.HasComponent<HiddenComponent>()) e.RemoveComponent<HiddenComponent>();
-				else if (!hidden && !e.HasComponent<HiddenComponent>()) e.AddComponent<HiddenComponent>();
-			}
+
+		Menu::Section("VISIBILITY");
+		const std::vector<Entity> chosen(m_Selection.GetAll().begin(), m_Selection.GetAll().end());
+		const bool running = Running(*m_Context);
+		const bool inGame = entity.HasComponent<HiddenComponent>() && entity.GetComponent<HiddenComponent>().InGame;
+		const bool hidden = entity.HasComponent<HiddenComponent>() && (!running || inGame);
+		if (Menu::Item(hidden ? "Show" : "Hide", Icon::Eye, hidden ? nullptr : Shortcuts::Label("Editor.HideSelected").c_str())) {
+			if (hidden) m_Operations.Show(chosen, inGame);
+			else m_Operations.HideSelection();
+		}
+		if (Menu::CheckItem("Hidden In Game", Icon::Eye, inGame)) {
+			// Off: it stays hidden, only while editing
+			for (Entity e : inGame ? chosen : m_Selection.GetTopLevel())
+				if (!inGame || (e.HasComponent<HiddenComponent>() && e.GetComponent<HiddenComponent>().InGame)) m_Context->SetHidden(e, true, !inGame);
+		}
+		if (!running) {
+			if (Menu::Item("Isolate", Icon::Frame, Shortcuts::Label("Editor.IsolateSelected").c_str())) m_Operations.Isolate(chosen);
+			if (Menu::Item("Show All", Icon::Eye, Shortcuts::Label("Editor.ShowAll").c_str())) m_Operations.ShowAll();
 		}
 
 		Menu::Section("ORGANIZE");

@@ -19,7 +19,7 @@ namespace Lunex {
 	}
 
 	MeshImportResult MeshImporter::Import(const std::filesystem::path& sourcePath, const std::filesystem::path& outputPath,
-		const MeshImportSettings& settings) {
+		const MeshImportSettings& settings, Ref<ModelData> read) {
 		MeshImportResult result;
 		result.OutputPath = outputPath;
 		if (!std::filesystem::exists(sourcePath)) {
@@ -31,7 +31,7 @@ namespace Lunex {
 			return result;
 		}
 
-		result.Asset = MeshAsset::Import(sourcePath, settings);
+		result.Asset = MeshAsset::Import(sourcePath, settings, std::move(read));
 		if (!result.Asset) {
 			result.ErrorMessage = "The file has no meshes or could not be read: " + sourcePath.filename().string();
 			return result;

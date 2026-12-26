@@ -17,11 +17,9 @@ namespace Lunex::VulkanScene {
 	using namespace RHI::Vk;
 
 	// ---- Sizes ----
-	constexpr uint32_t kShadowSize = 4096;                       // sun atlas: 2 x 2 cascades
-	constexpr int kSunCascades = 4;
+	constexpr int kSunCascades = 4;      // at most: an atlas of 2 x 2
 	constexpr int kProbeCascades = 3;   // nested light probe grids (Lighting/ProbeVolume)
-	constexpr uint32_t kSunCascadeSize = kShadowSize / 2;
-	constexpr uint32_t kLocalShadowSize = 4096;   // split in 1024, 512 or 256 tiles depending on the number of lights
+	constexpr uint32_t kLocalShadowSize = 4096;   // at most (less in a low quality level); split in tiles depending on the number of lights
 	constexpr uint32_t kPreviewFirstView = 2;     // 0 = viewport, 1 = camera preview
 	constexpr uint32_t kPreviewSlots = 12;        // offscreen previews per frame
 	constexpr uint32_t kMaxViews = kPreviewFirstView + kPreviewSlots;
@@ -52,8 +50,8 @@ namespace Lunex::VulkanScene {
 		glm::vec4 Viewport;
 		glm::vec4 Time;
 		glm::mat4 PrevViewProj;   // last frame's camera (motion vectors)
-		glm::vec4 Jitter{ 0.0f }; // xy: sub-pixel offset of the meshes, clip space (temporal anti-aliasing)
-		// World volume (raster/scene/volume.frag): scattering rgb + anisotropy, absorption rgb + enabled,
+		glm::vec4 Jitter{ 0.0f }; // xy: sub-pixel offset of the meshes, clip space (temporal anti-aliasing); z: mip bias of the materials
+		// World volume (raster/lib/fog_grid.glsl): scattering rgb + anisotropy, absorption rgb + enabled,
 		// emission rgb + distance, height / falloff
 		glm::vec4 VolScatter{ 0.0f }, VolAbsorb{ 0.0f }, VolEmission{ 0.0f }, VolHeight{ 0.0f };
 		// Diffuse light of the environment: IrradianceSH coefficients (rgb), raster/lib/shading.glsl EnvIrradiance
@@ -68,6 +66,11 @@ namespace Lunex::VulkanScene {
 		glm::vec4 ProbeParams{ 0.0f };
 		// Caustics (Lighting/TracedLight, raster/lib/caustics.glsl): x 1 = the photon map is bound
 		glm::vec4 Caustics{ 0.0f };
+		// Shadow of the clouds (Volumes/CloudLayer): center xz, 1 / size, base; toward the sun, strength; light, top
+		glm::vec4 CloudMap{ 0.0f }, CloudSun{ 0.0f }, CloudInfo{ 0.0f };
+		// Shadow of the smoke (Volumes/SmokeShadowMap): world to its map; light, 1 = in use, thinnest smoke
+		glm::mat4 SmokeMap{ 1.0f };
+		glm::vec4 SmokeInfo{ 0.0f };
 	};
 
 	struct GPULight { glm::vec4 PosRange, DirType, Color, Cone, Axis{ 0.0f }; };   // Cone.z: first local shadow tile (-1 none)
@@ -92,6 +95,20 @@ namespace Lunex::VulkanScene {
 	struct GPUVolumeHeader { glm::ivec4 Count{ 0 }; uint32_t Majorant[kMaxVolumes] = {}; };
 	static_assert(sizeof(GPUVolumeHeader) == 48 && sizeof(GPUVolume) == 240, "std430 layout of shared/local_volumes.glsl");
 
+	// An emitter of GPU particles (raster/particles/common.glsl, where each value is explained)
+	struct GPUEmitter {
+		enum Flag { kGround = 1, kScene = 2, kLit = 4, kAdditive = 8, kTexture = 16, kProgram = 32, kTrail = 64, kMesh = 128, kFields = 256 };
+		glm::mat4 World{ 1.0f }, PrevWorld{ 1.0f }, Inverse{ 1.0f };
+		glm::vec4 StartColor{ 1.0f }, MidColor{ 1.0f }, EndColor{ 1.0f };
+		glm::vec4 Life{ 0.0f }, Size{ 0.0f }, Look{ 0.0f }, Spin{ 0.0f }, Shape{ 0.0f }, Box{ 0.0f }, Forces{ 0.0f }, Turbulence{ 0.0f }, Sheet{ 0.0f }, Time{ 0.0f };
+		glm::ivec4 Ring{ 0 }, Flags{ 0 }, Trail{ 0 };
+		glm::mat4 ToGas{ 1.0f };
+		glm::vec4 Gas{ 0.0f }, GasPull{ 0.0f };
+	};
+	static_assert(sizeof(GPUEmitter) == 544, "std430 layout of raster/particles/common.glsl");
+	constexpr size_t kMaxEmitters = 64;   // of GPU particles, in a view
+	constexpr uint32_t kMaxWaters = 16;   // lakes, rivers and jets, in a view
+
 	struct GPUMaterial {
 		glm::vec4 Albedo;
 		glm::vec4 Emission;    // rgb emission, w roughness multiplier
@@ -102,6 +119,11 @@ namespace Lunex::VulkanScene {
 		glm::vec4 Subsurface;  // rgb scatter color, w = metallic multiplier
 		glm::vec4 Extra;       // x = subsurface amount
 	};
+
+	// One object of a frame's draws (raster/lib/common.glsl). Ids: entity, bone offset, then PrevModel and
+	// PrevBones as in PushData. The mesh passes find theirs through the draw list: gl_InstanceIndex -> index here
+	struct GPUInstance { glm::mat4 Model; glm::ivec4 Ids; };
+	static_assert(sizeof(GPUInstance) == 80, "std430 layout of raster/lib/common.glsl");
 
 	// PrevModel: last frame's model matrix in the bones buffer (-1 = did not move)
 	// PrevBones: last frame's skinning matrices in the bones buffer (-1 = same as this frame)

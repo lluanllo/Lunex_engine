@@ -102,6 +102,8 @@ namespace Lunex::ComponentSerializers::Entries {
 				out << YAML::Key << "AngularDamping" << YAML::Value << c.AngularDamping;
 				out << YAML::Key << "LinearFactor" << YAML::Value << c.LinearFactor;
 				out << YAML::Key << "AngularFactor" << YAML::Value << c.AngularFactor;
+				out << YAML::Key << "StartVelocity" << YAML::Value << c.StartVelocity;
+				out << YAML::Key << "StartSpin" << YAML::Value << c.StartSpin;
 				out << YAML::Key << "UseCCD" << YAML::Value << c.UseCCD;
 				out << YAML::Key << "CcdMotionThreshold" << YAML::Value << c.CcdMotionThreshold;
 				out << YAML::Key << "CcdSweptSphereRadius" << YAML::Value << c.CcdSweptSphereRadius;
@@ -119,6 +121,8 @@ namespace Lunex::ComponentSerializers::Entries {
 				Read(node, "AngularDamping", c.AngularDamping, kName);
 				Read(node, "LinearFactor", c.LinearFactor, kName);
 				Read(node, "AngularFactor", c.AngularFactor, kName);
+				Read(node, "StartVelocity", c.StartVelocity, kName);
+				Read(node, "StartSpin", c.StartSpin, kName);
 				Read(node, "UseCCD", c.UseCCD, kName);
 				Read(node, "CcdMotionThreshold", c.CcdMotionThreshold, kName);
 				Read(node, "CcdSweptSphereRadius", c.CcdSweptSphereRadius, kName);
@@ -229,6 +233,8 @@ namespace Lunex::ComponentSerializers::Entries {
 				out << YAML::Key << "AirAcceleration" << YAML::Value << c.AirAcceleration;
 				out << YAML::Key << "PushMass" << YAML::Value << c.PushMass;
 				out << YAML::Key << "CoyoteTime" << YAML::Value << c.CoyoteTime;
+				out << YAML::Key << "Floats" << YAML::Value << c.Floats;
+				out << YAML::Key << "SwimSpeed" << YAML::Value << c.SwimSpeed;
 				out << YAML::Key << "Layer" << YAML::Value << c.Layer;
 			},
 			[](const YAML::Node& node, Entity entity) {
@@ -246,6 +252,8 @@ namespace Lunex::ComponentSerializers::Entries {
 				Read(node, "AirAcceleration", c.AirAcceleration, kName);
 				Read(node, "PushMass", c.PushMass, kName);
 				Read(node, "CoyoteTime", c.CoyoteTime, kName);
+				Read(node, "Floats", c.Floats, kName);
+				Read(node, "SwimSpeed", c.SwimSpeed, kName);
 				Read(node, "Layer", c.Layer, kName);
 			});
 	}
@@ -263,6 +271,80 @@ namespace Lunex::ComponentSerializers::Entries {
 				auto& c = entity.AddOrReplaceComponent<ClothComponent>();
 				LNX_CLOTH_FIELDS(LNX_YAML_READ_FIELD)
 				YamlFields::ReadEnum(node, "Pins", c.Pins);
+			});
+	}
+
+	ComponentSerializer Destructible() {
+		return ComponentSerializer::For<DestructibleComponent>("DestructibleComponent",
+			[](YAML::Emitter& out, const DestructibleComponent& c) {
+				LNX_DESTRUCTIBLE_FIELDS(LNX_YAML_WRITE_FIELD)
+				out << YAML::Key << "Pattern" << YAML::Value << static_cast<int>(c.Pattern);
+				out << YAML::Key << "HeldBy" << YAML::Value << static_cast<int>(c.HeldBy);
+			},
+			[](const YAML::Node& node, Entity entity) {
+				constexpr const char* kName = "DestructibleComponent";
+				auto& c = entity.AddOrReplaceComponent<DestructibleComponent>();
+				LNX_DESTRUCTIBLE_FIELDS(LNX_YAML_READ_FIELD)
+				YamlFields::ReadEnum(node, "Pattern", c.Pattern);
+				YamlFields::ReadEnum(node, "HeldBy", c.HeldBy);
+			});
+	}
+
+	ComponentSerializer Water() {
+		return ComponentSerializer::For<WaterComponent>("WaterComponent",
+			[](YAML::Emitter& out, const WaterComponent& c) {
+				YamlFields::WriteEnum(out, "Kind", c.Kind);
+				LNX_WATER_FIELDS(LNX_YAML_WRITE_FIELD)
+			},
+			[](const YAML::Node& node, Entity entity) {
+				constexpr const char* kName = "WaterComponent";
+				auto& c = entity.AddOrReplaceComponent<WaterComponent>();
+				YamlFields::ReadEnum(node, "Kind", c.Kind);
+				LNX_WATER_FIELDS(LNX_YAML_READ_FIELD)
+			});
+	}
+
+	ComponentSerializer Field() {
+		return ComponentSerializer::For<ForceFieldComponent>("ForceFieldComponent",
+			[](YAML::Emitter& out, const ForceFieldComponent& c) {
+				YamlFields::WriteEnum(out, "Kind", c.Kind);
+				YamlFields::WriteEnum(out, "Area", c.Area);
+				LNX_FORCE_FIELD_FIELDS(LNX_YAML_WRITE_FIELD)
+			},
+			[](const YAML::Node& node, Entity entity) {
+				constexpr const char* kName = "ForceFieldComponent";
+				auto& c = entity.AddOrReplaceComponent<ForceFieldComponent>();
+				YamlFields::ReadEnum(node, "Kind", c.Kind);
+				YamlFields::ReadEnum(node, "Area", c.Area);
+				LNX_FORCE_FIELD_FIELDS(LNX_YAML_READ_FIELD)
+			});
+	}
+
+	ComponentSerializer LooseGround() {
+		return ComponentSerializer::For<LooseGroundComponent>("LooseGroundComponent",
+			[](YAML::Emitter& out, const LooseGroundComponent& c) {
+				YamlFields::WriteEnum(out, "Kind", c.Kind);
+				LNX_LOOSE_GROUND_FIELDS(LNX_YAML_WRITE_FIELD)
+			},
+			[](const YAML::Node& node, Entity entity) {
+				constexpr const char* kName = "LooseGroundComponent";
+				auto& c = entity.AddOrReplaceComponent<LooseGroundComponent>();
+				YamlFields::ReadEnum(node, "Kind", c.Kind);
+				LNX_LOOSE_GROUND_FIELDS(LNX_YAML_READ_FIELD)
+			});
+	}
+
+	ComponentSerializer SoftBody() {
+		return ComponentSerializer::For<SoftBodyComponent>("SoftBodyComponent",
+			[](YAML::Emitter& out, const SoftBodyComponent& c) {
+				LNX_SOFT_BODY_FIELDS(LNX_YAML_WRITE_FIELD)
+				YamlFields::WriteEnum(out, "Attached", c.Attached);
+			},
+			[](const YAML::Node& node, Entity entity) {
+				constexpr const char* kName = "SoftBodyComponent";
+				auto& c = entity.AddOrReplaceComponent<SoftBodyComponent>();
+				LNX_SOFT_BODY_FIELDS(LNX_YAML_READ_FIELD)
+				YamlFields::ReadEnum(node, "Attached", c.Attached);
 			});
 	}
 

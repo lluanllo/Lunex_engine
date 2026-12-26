@@ -1,6 +1,7 @@
 #include "stpch.h"
 #include "Panels/Properties/Inspectors.h"
 
+#include "Renderer/Sky/SkyState.h"
 #include "UI/LunexUI.h"
 #include "UI/Components/ComponentDrawer.h"
 #include "UI/Controls/PropertyFields.h"
@@ -99,6 +100,11 @@ namespace Lunex::Inspectors {
 				ComponentDrawer::DrawSectionHeader("", "Sun / Sky");
 				ComponentDrawer::BeginIndent();
 				
+				if (const DaySkyFrame& day = WorldDaySky::Get(); day.Active && day.LightsScene) {
+					TextWrapped(day.FollowsLight ? "The sun of the World's sky follows this light, and the air colors it (Settings > World)."
+						: "The World's Day Night Sky moves the sun of the scene: its direction, color and strength come from the hour (Settings > World).", TextVariant::Muted);
+					AddSpacing(SpacingValues::XS);
+				}
 				bool isSunLight = component.IsSunLight();
 				if (PropertyCheckbox("Is Sun Light", isSunLight, "Mark this light as the primary sun that controls the skybox")) {
 					component.SetIsSunLight(isSunLight);

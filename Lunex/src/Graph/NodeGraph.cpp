@@ -628,6 +628,42 @@ namespace Lunex::Graph {
 		m_Links.erase(std::remove_if(m_Links.begin(), m_Links.end(), [&](const Link& l) { return !FindPin(l.FromPin) || !FindPin(l.ToPin); }), m_Links.end());
 	}
 
+	bool NodeGraph::SyncSockets(Node& node) {
+		const NodeTypeInfo* info = GetTypeInfo(node.TypeName);
+		if (!info || !info->Sockets) return false;
+		Node fresh;
+		fresh.TypeName = node.TypeName;
+		if (info->Build) info->Build(fresh);
+		fresh.Properties = node.Properties;
+		if (!info->Sockets(fresh)) return false;   // (not known now: they stay, with their links)
+		const auto same = [](const std::vector<Pin>& a, const std::vector<Pin>& b) {
+			return std::equal(a.begin(), a.end(), b.begin(), b.end(), [](const Pin& x, const Pin& y) { return x.Name == y.Name && x.Type == y.Type && x.Range == y.Range; });
+		};
+		if (same(fresh.Inputs, node.Inputs) && same(fresh.Outputs, node.Outputs)) return false;
+		for (auto [pins, old] : { std::pair(&fresh.Inputs, &node.Inputs), std::pair(&fresh.Outputs, &node.Outputs) })
+			for (Pin& p : *pins)
+				if (const Pin* before = FindPinByName(*old, p.Name); before && before->Type == p.Type) {
+					p.PinID = before->PinID;
+					p.DefaultValue = before->DefaultValue;
+				}
+		node.Inputs = std::move(fresh.Inputs);
+		node.Outputs = std::move(fresh.Outputs);
+		AssignPinIDs(node);
+		m_Links.erase(std::remove_if(m_Links.begin(), m_Links.end(), [&](const Link& l) { return !FindPin(l.FromPin) || !FindPin(l.ToPin); }), m_Links.end());
+		Touch();
+		return true;
+	}
+
+	bool NodeGraph::SyncSocketsDeep() {
+		bool changed = false;
+		for (auto& n : m_Nodes) {
+			changed |= SyncSockets(n);
+			if (n.Subgraph) changed |= n.Subgraph->SyncSocketsDeep();
+		}
+		if (changed) Touch();
+		return changed;
+	}
+
 	void NodeGraph::SyncGroupsDeep() {
 		for (auto& n : m_Nodes) {
 			if (!n.Subgraph) continue;
@@ -836,6 +872,7 @@ namespace Lunex::Graph {
 
 		out << YAML::Key << "Nodes" << YAML::Value << YAML::BeginSeq;
 		for (const auto& n : m_Nodes) {
+			const NodeTypeInfo* const type = GetTypeInfo(n.TypeName);
 			out << YAML::BeginMap;
 			out << YAML::Key << "ID" << YAML::Value << n.NodeID;
 			out << YAML::Key << "Type" << YAML::Value << n.TypeName;
@@ -857,7 +894,7 @@ namespace Lunex::Graph {
 					out << YAML::Key << "Name" << YAML::Value << p.Name;
 					out << YAML::Key << "Kind" << YAML::Value << kind;
 					out << YAML::Key << "ID" << YAML::Value << p.PinID;
-					if (n.IsReroute()) out << YAML::Key << "Type" << YAML::Value << PinTypeToString(p.Type);
+					if (n.IsReroute() || (type && type->Sockets)) out << YAML::Key << "Type" << YAML::Value << PinTypeToString(p.Type);
 					if (p.Kind == PinKind::Input) { out << YAML::Key << "Default" << YAML::Value; EmitVec4(out, p.DefaultValue); }
 					if (p.Kind == PinKind::Input && !p.StringValue.empty()) out << YAML::Key << "String" << YAML::Value << p.StringValue;
 					out << YAML::EndMap;
@@ -945,6 +982,7 @@ namespace Lunex::Graph {
 				if (auto props = nd["Properties"]; props && props.IsMap())
 					for (auto it = props.begin(); it != props.end(); ++it)
 						node.Properties[it->first.as<std::string>()] = it->second.as<std::string>("");
+				if (info->Sockets) info->Sockets(node);
 
 				if (node.TypeName == GroupType) {
 					node.Subgraph = std::make_shared<NodeGraph>(m_Registry);
@@ -964,6 +1002,13 @@ namespace Lunex::Graph {
 						std::string name = pd["Name"].as<std::string>("");
 						bool isInput = pd["Kind"].as<std::string>("In") == "In";
 						Pin* pin = isInput ? node.FindInput(name) : node.FindOutput(name);
+						// (its file is not there or cannot be read now: what was linked to it waits)
+						if (!pin && isInput && info->Sockets && pd["Type"]) {
+							Pin kept;
+							kept.Name = name;
+							kept.Type = PinTypeFromString(pd["Type"].as<std::string>("Float"));
+							pin = &node.Inputs.emplace_back(kept);
+						}
 						if (!pin) continue;
 						pin->PinID = pd["ID"].as<uint64_t>(0);
 						if (node.IsReroute() && pd["Type"]) pin->Type = PinTypeFromString(pd["Type"].as<std::string>("Any"));

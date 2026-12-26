@@ -9,6 +9,7 @@
  * (no drift from adding small steps); Cancel() puts them back.
  */
 
+#include "Scene/Components.h"
 #include "Scene/Entity.h"
 
 #include <glm/glm.hpp>
@@ -60,7 +61,7 @@ namespace Lunex {
 		struct Item {
 			Entity Target;
 			glm::mat4 World{ 1.0f };
-			glm::vec3 Rotation{ 0.0f };   // euler at the start (keeps the result continuous)
+			TransformComponent Local;     // at the start (its angles keep the result continuous)
 		};
 		std::vector<Item> m_Items;
 		glm::vec3 m_Pivot{ 0.0f };

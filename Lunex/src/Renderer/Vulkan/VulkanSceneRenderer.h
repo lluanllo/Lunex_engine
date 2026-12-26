@@ -26,6 +26,7 @@
 
 namespace Lunex::RHI::Vk { class VulkanTexture2D; }
 
+#include <entt.hpp>
 #include <glm/glm.hpp>
 
 #include <array>
@@ -36,6 +37,7 @@ namespace Lunex::RHI::Vk { class VulkanTexture2D; }
 
 namespace Lunex {
 
+	class Mesh;
 	class Scene;
 	class Texture2D;
 
@@ -70,7 +72,8 @@ namespace Lunex {
 		int PickX = -1, PickY = -1;
 		// Rectangle whose entities are wanted (x, y, width, height; GL convention), width 0 = none
 		glm::ivec4 PickRect{ 0 };
-		// Wires of the meshes: 0 none, 1 over the image, 2 only the wires (see-through, nothing rendered)
+		// Wires of the meshes: 0 none, 1 over the image, 2 only the wires (see-through, nothing rendered); 3: no wires, a color
+		// for each cluster of the large meshes and for the level of detail of the others
 		uint32_t Wireframe = 0;
 		// Weight paint: this entity is drawn with the weights of one bone (its palette index),
 		// Blender's weight ramp; -1 = none. WeightZeroBlack: vertices without it in black
@@ -99,6 +102,14 @@ namespace Lunex {
 
 		// Records the scene into the current frame's command buffer
 		void Render(Scene& scene, const VulkanRenderView& view);
+		// Its GPU copy, before anybody draws it (a scene that loads in the background)
+		void PrepareMesh(const Mesh& mesh);
+		// It is not freed yet, nor what the rays need of it (when they are there)
+		void KeepMesh(const Mesh& mesh);
+		// The still meshes of an entity that rays will look for (none when nothing is traced), and what they need of one
+		struct TracedMesh { const Mesh* Source; bool Glows; };
+		std::vector<TracedMesh> TracedMeshes(Scene& scene, entt::entity entity);
+		void PrepareTraced(const Mesh& mesh, bool glows);
 		// ImGui texture ID of the last image rendered for a view (0 = none yet)
 		uint32_t GetOutputTextureID(uint32_t viewID = 0) const;
 		// Entity under the pick position of the editor view, a frame or two late (-1 = none)
@@ -160,17 +171,23 @@ namespace Lunex {
 			uint32_t Ticks[96] = {};
 			float MoreSamples = 0.0f;   // adaptive, per pixel
 			float PathMB = 0.0f, VideoMB = 0.0f, BudgetMB = 0.0f;   // of the split paths, of the process, available to it
+			float StructureMB = 0.0f; uint32_t Triangles = 0;        // bottom level structures; what the instances add up to, at their levels
 		};
 		struct Statistics {
 			uint32_t DrawCalls = 0, ShadowDrawCalls = 0, Triangles = 0, Culled = 0, Meshes = 0, Lights = 0;
 			uint32_t GraphDraws = 0, TransparentDraws = 0, Batches2D = 0;
+			uint32_t Instances = 0, ShadowInstances = 0;   // meshes drawn by those calls (instancing: several per call)
+			uint32_t FullTriangles = 0;   // what Triangles would be without levels of detail
+			uint32_t Clusters = 0, ShadowClusters = 0, HiddenClusters = 0;   // of the large meshes: drawn, and left out behind something (a few frames ago)
 			float CpuMs = 0.0f;
 			float GpuMs = -1.0f;
-			static constexpr uint32_t kPassGroups = 13;
+			static constexpr uint32_t kPassGroups = 16;
 			std::array<float, kPassGroups> PassMs{};   // GPU time of each group of passes (PassName)
 			// Path traced view: samples accumulated, materials still compiling
 			bool PathTraced = false;
 			uint32_t PathSamples = 0, PathCompiling = 0;
+			// Materials whose shader is left for the next frames (SetCompileBudget)
+			uint32_t ShadersWaiting = 0;
 			// Raster view that wants traced light probes while the path tracer still compiles
 			bool ProbesStarting = false;
 			PathTimes Path;
@@ -182,6 +199,8 @@ namespace Lunex {
 
 		// Experiments (see RenderBenchmark)
 		void ResetPathTracer();
+		// See ScenePipelines::GraphBudgetMs: while something loads, not every material of the scene in one frame
+		void SetCompileBudget(float milliseconds);
 		void CapturePathTracer(const std::string& path);
 		// HDR image of the next frame of the editor view (before bloom and tone mapping) to `path`: "PTIM",
 		// width, height, RGBA half floats, like the path tracer's captures

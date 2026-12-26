@@ -94,5 +94,8 @@ namespace PhysicsUtils {
         );
     }
 
+    // Which triangle of a mesh collider something hit; -1: another kind of collider (a part of a compound says no shape part)
+    inline int TriangleOf(const btCollisionWorld::LocalShapeInfo* info) { return info && info->m_shapePart >= 0 ? info->m_triangleIndex : -1; }
+
 } // namespace PhysicsUtils
 } // namespace Lunex

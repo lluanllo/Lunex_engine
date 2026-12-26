@@ -1,0 +1,43 @@
+// Compute:
+// Light the fire gives off, averaged over boxes: PP.P.x 0 of the medium (tA) over 4 voxels, 1 of the level before (tA).
+// 2 adds up the last level: power, its middle and its size (Found), for the light it gives to the scene
+#version 450
+#define GAS_BRICKS
+#include "gas_common.glsl"
+layout(local_size_x = 4, local_size_y = 4, local_size_z = 4) in;
+layout(set = 1, binding = 7, rgba16f) uniform writeonly image3D uOut;
+layout(push_constant) uniform Params { ivec4 P; } PP;
+
+void main() {
+	ivec3 c = ivec3(gl_GlobalInvocationID);
+	if (PP.P.x == 2) {
+		if (any(notEqual(c, ivec3(0)))) return;
+		ivec3 n = textureSize(tA, 0);
+		vec3 light = vec3(0.0), middle = vec3(0.0);
+		float sum = 0.0, square = 0.0;
+		for (int z = 0; z < n.z; z++) for (int y = 0; y < n.y; y++) for (int x = 0; x < n.x; x++) {
+			vec3 e = texelFetch(tA, ivec3(x, y, z), 0).rgb;
+			vec3 p = (vec3(x, y, z) + 0.5) / vec3(n) * vec3(D.Size.xyz);
+			float w = e.r + e.g + e.b;
+			light += e;
+			middle += p * w;
+			square += dot(p, p) * w;
+			sum += w;
+		}
+		vec3 cells = vec3(D.Size.xyz) / vec3(n);
+		middle /= max(sum, 1e-9);
+		B.Found[0] = vec4(light * cells.x * cells.y * cells.z * D.Step.y * D.Step.y * D.Step.y, float(B.Args[0]));
+		B.Found[1] = vec4((D.ToWorld * vec4(middle, 1.0)).xyz, sqrt(max(square / max(sum, 1e-9) - dot(middle, middle), 0.0)) * D.Step.y);
+		return;
+	}
+	ivec3 n = imageSize(uOut);
+	if (any(greaterThanEqual(c, n))) return;
+	vec3 sum = vec3(0.0);
+	vec3 texel = 1.0 / vec3(textureSize(tA, 0));
+	for (int i = 0; i < 8; i++) {
+		ivec3 o = ivec3(i & 1, i >> 1 & 1, i >> 2);
+		if (PP.P.x == 0) sum += Emission(texture(tA, vec3(c * 4 + o * 2 + 1) * texel));
+		else sum += texelFetch(tA, min(c * 2 + o, textureSize(tA, 0) - 1), 0).rgb;
+	}
+	imageStore(uOut, c, vec4(min(sum / 8.0, vec3(6e4)), 1.0));
+}

@@ -10,9 +10,12 @@
 #include "Renderer/Deferred/DeferredRenderer.h"
 #include "Renderer/Pipeline/RenderPipeline.h"
 #include "Renderer/PostProcess/PostProcessRenderer.h"
+#include "Renderer/Quality.h"
 #include "Renderer/RenderOptions.h"
 #include "RHI/RHI.h"
 #include "Utils/PlatformUtils.h"
+
+#include <algorithm>
 
 namespace Lunex {
 
@@ -44,7 +47,7 @@ namespace Lunex {
 			{
 				static const std::vector<std::string> apis = { "OpenGL 4.6", "Vulkan 1.3" };
 				int api = RHI::GetPreferredAPI() == RHI::GraphicsAPI::Vulkan ? 1 : 0;
-				if (PropertyDropdown("Graphics API", api, apis, "Backend used to talk to the GPU. Switching keeps the open scene (unsaved changes included), camera and selection.")) {
+				if (PropertyDropdown("Graphics API", api, apis, "Backend used to talk to the GPU. Switching keeps the open scene (unsaved changes are asked about), camera and selection.")) {
 					const RHI::GraphicsAPI picked = api == 1 ? RHI::GraphicsAPI::Vulkan : RHI::GraphicsAPI::OpenGL;
 					RHI::SetPreferredAPI(picked);
 					if (picked != RHI::GetCurrentAPI() && context.OnGraphicsAPISwitch) context.OnGraphicsAPISwitch(api == 1);
@@ -67,6 +70,23 @@ namespace Lunex {
 		}
 
 		if (Settings::BeginSection("Quality")) {
+			QualityConfig& quality = Quality::Get();
+			std::vector<std::string> levels(std::begin(Quality::kLevelNames), std::end(Quality::kLevelNames));
+			const auto found = std::find(levels.begin(), levels.end(), Quality::LevelName(quality));
+			int level = static_cast<int>(found - levels.begin());
+			if (found == levels.end()) levels.push_back(Quality::kCustom);
+			if (PropertyDropdown("Level", level, levels, "How much of what the scene asks for is drawn, to try it as a smaller or a bigger card would. The options of the scene and "
+				"of the project stay as they are: a level only multiplies them. Saved with the project; a build profile (Quality.Level = Low) or the game's own menu can choose another") &&
+				level < Quality::kLevels) quality = Quality::Level(level);
+			PropertySlider("Shadow Resolution", quality.ShadowResolution, 0.25f, 2.0f, "x %.2f", "Size of the shadow maps");
+			PropertySlider("Shadow Distance", quality.ShadowDistance, 0.25f, 3.0f, "x %.2f", "How far the shadows of the sun reach");
+			PropertySlider("Volume Steps", quality.VolumeSteps, 0.2f, 3.0f, "x %.2f", "Slices of the fog along the view (rasterizer on Vulkan)");
+			PropertySlider("Light Probes", quality.LightProbes, 0.1f, 4.0f, "x %.2f", "Rays and updates per frame of the traced light probes (rasterizer on Vulkan)");
+			PropertySlider("Effect Samples", quality.EffectSamples, 0.25f, 3.0f, "x %.2f", "Screen space reflections and bounced light, motion blur and light shafts");
+			PropertySlider("Traced Resolution", quality.TracedResolution, 0.25f, 1.0f, "x %.2f", "Resolution of the path traced image (with DLSS ray reconstruction, a mode of less resolution when this asks for it)");
+			PropertySlider("Raster Resolution", quality.RasterResolution, 0.25f, 1.0f, "x %.2f", "Resolution of the rasterized image when Anti-Aliasing is DLSS or the Lunex upscaler: a mode of less resolution when this asks for it");
+			PropertySlider("Mesh Detail", quality.Detail, 0.0f, 4.0f, "x %.2f", "Levels of detail of the meshes far away (rasterizer on Vulkan): 1 swaps them when the difference is under a pixel, more is finer, 0 always draws them whole");
+			PropertySlider("Gas Resolution", quality.GasResolution, 0.3f, 1.5f, "x %.2f", "Voxels of fires, smokes and explosions along a side (Vulkan): half of them cost an eighth");
 			bool vsync = Application::Get().GetWindow().IsVSync();
 			if (PropertyCheckbox("VSync", vsync, "Enable vertical synchronization"))
 				Application::Get().GetWindow().SetVSync(vsync);
@@ -79,6 +99,10 @@ namespace Lunex {
 			bool culling = DeferredRenderer::IsFrustumCullingEnabled();
 			if (PropertyCheckbox("Frustum Culling", culling, "Skip submeshes outside the camera view"))
 				DeferredRenderer::SetFrustumCullingEnabled(culling);
+			PropertyCheckbox("Texture Streaming", RenderOptions::Get().TextureStreaming,
+				"When the video memory runs out, textures that are far away or hidden are kept smaller, and come back when they are needed (Vulkan). A scene that fits is never touched.");
+			if (RenderOptions::Get().TextureStreaming)
+				PropertySlider("Video Memory Limit", RenderOptions::Get().VideoMemoryLimit, 0.3f, 1.0f, "%.2f", "How much of the video memory the system gives may be taken before textures start to shrink");
 			Settings::EndSection();
 		}
 
@@ -92,6 +116,14 @@ namespace Lunex {
 				PropertyDropdown("Operator", ppConfig.ToneMapOperator, toneMapOptions, 4, "Tone mapping algorithm");
 				PropertyFloat("Exposure##PP", ppConfig.Exposure, 0.01f, 0.01f, 10.0f, "Exposure multiplier before tone mapping");
 				PropertyFloat("Gamma", ppConfig.Gamma, 0.01f, 1.0f, 3.0f, "Gamma correction value (2.2 = standard sRGB)");
+				PropertyCheckbox("Eye Adaptation", ppConfig.EnableEyeAdaptation, "The exposure follows how bright the image is, a while after it changes: out of a dark place everything dazzles until the eye gets used to it (Vulkan)");
+				if (ppConfig.EnableEyeAdaptation) {
+					PropertySlider("Adaptation Amount", ppConfig.EyeAmount, 0.0f, 1.0f, "%.2f", "How much of the difference is made up for: with 1, day and night end up equally bright");
+					PropertySlider("Stops in the Dark", ppConfig.EyeDarkStops, 0.0f, 8.0f, "%.1f", "The most the eye opens in a dark place (each stop doubles the light)");
+					PropertySlider("Stops in the Light", ppConfig.EyeBrightStops, 0.0f, 8.0f, "%.1f", "The most the eye closes in a bright place");
+					PropertySlider("Speed to the Light", ppConfig.EyeSpeedToLight, 0.1f, 10.0f, "%.1f", "How fast the dazzle goes away");
+					PropertySlider("Speed to the Dark", ppConfig.EyeSpeedToDark, 0.1f, 10.0f, "%.1f", "How fast it starts to see in a dark place");
+				}
 				Settings::EndSection();
 			}
 		}

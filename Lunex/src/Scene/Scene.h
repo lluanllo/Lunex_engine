@@ -9,6 +9,7 @@
  */
 
 #include "Core/Timestep.h"
+#include <chrono>
 #include "Core/UUID.h"
 #include "Scene/Core/SceneContext.h"
 #include "Scene/Core/SceneMode.h"
@@ -27,6 +28,7 @@
 namespace Lunex {
 	class Entity;
 	class ScriptingEngine;
+	struct TransformComponent;
 	
 	// Forward declare systems
 	class PhysicsSystem2D;
@@ -40,6 +42,9 @@ namespace Lunex {
 			~Scene();
 			
 			static Ref<Scene> Copy(Ref<Scene> other);
+			// Which world this is: another for every scene, the same for its copies (Play). What is learned about a
+			// world over the frames (bounced light...) is forgotten when it changes
+			UUID GetWorld() const { return m_World; }
 			
 			// ========== ENTITY MANAGEMENT ==========
 			Entity CreateEntity(const std::string& name = std::string());
@@ -49,6 +54,10 @@ namespace Lunex {
 			Entity DuplicateEntity(Entity entity);
 			
 			// ========== RUNTIME LIFECYCLE ==========
+			// A scene that stopped, destroyed little by little: until then (one entity at least). True: it is empty
+			bool DestroySome(std::chrono::steady_clock::time_point until);
+			// A step of what its systems can do before it starts (SceneLoader)
+			PreloadStep PreloadSystems(std::string* who = nullptr);   // who: the system that worked
 			void OnRuntimeStart();
 			void OnRuntimeStop();
 			
@@ -86,12 +95,24 @@ namespace Lunex {
 			static inline float s_TimeScale = 1.0f;
 			static inline bool s_QuitRequested = false;
 
+			// A child inherits the position, rotation and scale of its parent
 			glm::mat4 GetWorldTransform(Entity entity);
 			// Sets the local transform so that the entity ends at this world transform
 			void SetWorldTransform(Entity entity, const glm::mat4& world);
+			// The same as position, rotation and scale. For an entity without a parent, its own values untouched
+			TransformComponent GetWorldPose(Entity entity);
+			void SetWorldPosition(Entity entity, const glm::vec3& position);
+			// (its scale stays as it is)
+			void SetWorldPose(Entity entity, const glm::vec3& position, const glm::quat& rotation);
+			// To look through it: its inverse is the view matrix, so without the scale it may inherit
+			glm::mat4 GetCameraTransform(Entity camera);
 			bool IsEntityValid(Entity entity) const;
-			// Not drawn: it or one of its parents has a HiddenComponent
+			// Not drawn: it or one of its parents has a HiddenComponent. Running (Play, Simulate, the game),
+			// only the ones with InGame count
 			bool IsHidden(entt::entity entity);
+			// The entity's own HiddenComponent (not its parents'). hidden false removes it, whatever it was;
+			// inGame false hides only while editing
+			void SetHidden(Entity entity, bool hidden, bool inGame = true);
 			
 			Entity GetPrimaryCameraEntity();
 			// The camera the game is seen through (the others stop being primary)
@@ -157,13 +178,20 @@ namespace Lunex {
 			void UpdateSystemsUnlessPaused(Timestep ts, SceneMode mode);
 			
 		private:
+			// The entity of every ID, kept by the registry's signals: parents are looked up for every entity drawn.
+			// Before the registry: it outlives it
+			std::unordered_map<UUID, entt::entity> m_ByID;
+			void RememberID(entt::registry& registry, entt::entity entity);
+			void ForgetID(entt::registry& registry, entt::entity entity);
 			entt::registry m_Registry;
 			SceneContext m_Context;
+			UUID m_World;
 			bool m_Paused = false;
 			uint32_t m_PendingSteps = 0;
 			
 			// Scene systems (ordered by priority)
 			std::vector<std::unique_ptr<ISceneSystem>> m_Systems;
+			std::vector<bool> m_Preloaded;    // by system: OnPreload said Done
 			
 			friend class Entity;
 			friend class SceneSerializer;

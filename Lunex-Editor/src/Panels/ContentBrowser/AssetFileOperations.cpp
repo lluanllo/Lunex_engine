@@ -2,19 +2,31 @@
 #include "AssetFileOperations.h"
 #include "AssetFileTypes.h"
 #include "AssetTemplates.h"
+#include "RecycleBin.h"
 #include "ContentBrowserPayload.h"
 
+#include "Assets/Core/AssetIdentity.h"
 #include "Assets/Materials/MaterialRegistry.h"
+#include "Assets/Materials/MaterialGraph.h"
+#include "Assets/Materials/MaterialExpressionNodes.h"
+#include "UI/Controls/PropertyFields.h"
 #include "Assets/Mesh/MeshAsset.h"
 #include "Audio/AudioAsset.h"
 #include "Audio/AudioEngine.h"
 #include "Scripting/Blueprint/Blueprint.h"
 #include "Geometry/Asset/GeometryNodesAsset.h"
+#include "Panels/ShaderEditorPanel.h"
 #include "Project/ProjectManager.h"
 #include "Core/UUID.h"
+#include "Editor/Scene/SceneSession.h"
+#include "Scene/World/World.h"
+#include "Scene/SceneSerializer.h"
 
 #include <algorithm>
 #include <fstream>
+
+#include <Windows.h>
+#include <shellapi.h>
 
 namespace Lunex::AssetFiles {
 
@@ -43,9 +55,11 @@ namespace Lunex::AssetFiles {
 			}
 		}
 
+		// A copy is another asset: those that store an ID get a new one
 		void CopyItem(const fs::path& from, const fs::path& to) {
 			if (fs::is_directory(from)) fs::copy(from, to, fs::copy_options::recursive);
 			else fs::copy_file(from, to);
+			GiveNewAssetIDs(to);
 		}
 	}
 
@@ -76,7 +90,15 @@ namespace Lunex::AssetFiles {
 
 	fs::path CreateScene(const fs::path& folder) {
 		const fs::path path = UniquePath(folder, "NewScene", ".lunex");
-		if (!WriteText(path, AssetTemplates::Scene(path.stem().string()))) return {};
+		// A scene file holds the World: the one of the open scene comes back after writing the starter's
+		World& world = World::Get();
+		const std::string open = world.GetGraph()->ToText();
+		const bool shown = world.IsEnabled();
+		world.SetStarterSky();
+		const bool written = SceneSerializer(SceneSession::MakeStarter()).Serialize(path.string());
+		world.GetGraph()->FromText(open);
+		world.SetEnabled(shown);
+		if (!written) return {};
 		LNX_LOG_INFO("Created new scene: {0}", path.string());
 		return path;
 	}
@@ -91,6 +113,22 @@ namespace Lunex::AssetFiles {
 	fs::path CreateMaterial(const fs::path& folder) {
 		const fs::path path = UniquePath(folder, "NewMaterial", ".lumat");
 		if (!WriteText(path, AssetTemplates::Material(path.stem().string(), static_cast<uint64_t>(UUID())))) return {};
+		LNX_LOG_INFO("Created new material: {0}", path.string());
+		return path;
+	}
+
+	fs::path CreateMaterialFromShader(const fs::path& shader) {
+		const fs::path path = UniquePath(shader.parent_path(), shader.stem().string(), ".lumat");
+		auto material = CreateRef<MaterialAsset>(path.stem().string());
+		auto graph = std::make_shared<Graph::NodeGraph>(&MaterialGraph::GetRegistry());
+		const Graph::ID output = graph->AddNode(MaterialGraph::MaterialOutput, { 380.0f, 0.0f })->NodeID;
+		Graph::Node* file = graph->AddNode(MaterialGraph::ShaderFileNode, { 60.0f, 0.0f });
+		file->Properties["Path"] = UI::StoredAssetPath(shader);
+		graph->SyncSockets(*file);
+		graph->Connect(file->FindOutput("BSDF")->PinID, graph->FindNode(output)->FindInput("Surface")->PinID);
+		material->SetNodeGraph(graph);
+		material->SetUseNodeGraph(true);
+		if (!material->SaveToFile(path)) return {};
 		LNX_LOG_INFO("Created new material: {0}", path.string());
 		return path;
 	}
@@ -145,24 +183,22 @@ namespace Lunex::AssetFiles {
 	// ------------------------------------------------------------------------
 
 	bool Delete(const fs::path& path) {
-		try {
-			if (fs::is_directory(path)) fs::remove_all(path);
-			else fs::remove(path);
-			LNX_LOG_INFO("Deleted {0}", path.string());
-			ProjectManager::RefreshAssetDatabase();
-			return true;
-		}
-		catch (const std::exception& e) {
-			LNX_LOG_ERROR("Failed to delete {0}: {1}", path.string(), e.what());
+		std::string error;
+		if (!RecycleBin::Move(path, error)) {
+			LNX_LOG_ERROR("Not deleted: {0}: {1}", path.string(), error);
 			return false;
 		}
+		LNX_LOG_INFO("Moved to the recycle bin: {0}", path.string());
+		ProjectManager::RefreshAssetDatabase();
+		return true;
 	}
 
 	fs::path Rename(const fs::path& path, const std::string& newName) {
 		if (newName.empty()) return {};
 		const fs::path newPath = path.parent_path() / newName;
 		if (newPath == path) return {};
-		if (fs::exists(newPath)) {
+		std::error_code same;
+		if (fs::exists(newPath) && !fs::equivalent(path, newPath, same)) {   // (only its capitals change)
 			LNX_LOG_WARN("Item with name {0} already exists", newName);
 			return {};
 		}
@@ -196,6 +232,19 @@ namespace Lunex::AssetFiles {
 		}
 	}
 
+	fs::path NameNew(const fs::path& path, const std::string& newName) {
+		const fs::path named = Rename(path, newName);
+		if (named.empty()) return {};
+		const std::string extension = AssetFileTypes::Extension(named);
+		if (extension == ".cpp") WriteText(named, AssetTemplates::Script(named.stem().string()));   // its class
+		else if (extension == ".luaudio") AudioEngine::RefreshEvents();
+		return named;
+	}
+
+	bool IsValidName(const std::string& name) {
+		return !name.empty() && name.find_first_of("\\/:*?\"<>|") == std::string::npos && name.back() != '.' && name.back() != ' ' && name.front() != ' ';
+	}
+
 	fs::path Duplicate(const fs::path& path) {
 		try {
 			std::string stem, extension;
@@ -216,7 +265,8 @@ namespace Lunex::AssetFiles {
 	// Transfer
 	// ------------------------------------------------------------------------
 
-	void Import(const std::vector<std::string>& files, const fs::path& folder) {
+	std::vector<fs::path> Import(const std::vector<std::string>& files, const fs::path& folder) {
+		std::vector<fs::path> copied;
 		for (const auto& file : files) {
 			try {
 				const fs::path source(file);
@@ -226,6 +276,7 @@ namespace Lunex::AssetFiles {
 					continue;
 				}
 				fs::copy(source, target, fs::copy_options::recursive);
+				copied.push_back(target);
 				LNX_LOG_INFO("Imported {0} to {1}", source.filename().string(), folder.filename().string());
 			}
 			catch (const std::exception& e) {
@@ -233,6 +284,7 @@ namespace Lunex::AssetFiles {
 			}
 		}
 		ProjectManager::RefreshAssetDatabase();
+		return copied;
 	}
 
 	void MoveInto(const fs::path& folder, const std::vector<fs::path>& items) {
@@ -278,15 +330,32 @@ namespace Lunex::AssetFiles {
 	// ------------------------------------------------------------------------
 
 	void ShowInExplorer(const fs::path& path, bool selectFile) {
-		const std::string command = selectFile
-			? "explorer /select,\"" + path.string() + "\""
-			: "explorer \"" + path.string() + "\"";
-		system(command.c_str());
+		std::wstring native = path.wstring();
+		std::replace(native.begin(), native.end(), L'/', L'\\');
+		if (selectFile) ShellExecuteW(nullptr, L"open", L"explorer.exe", (L"/select,\"" + native + L"\"").c_str(), nullptr, SW_SHOWNORMAL);
+		else ShellExecuteW(nullptr, L"open", native.c_str(), nullptr, nullptr, SW_SHOWNORMAL);
+	}
+
+	void OpenSource(const std::string& file, int line) {
+		fs::path path = file;
+		std::error_code error;
+		if (!path.is_absolute() || !fs::exists(path, error)) {
+			// Only its name is known: the one of the project
+			const fs::path name = path.filename();
+			path.clear();
+			for (auto it = fs::recursive_directory_iterator(Project::GetActiveAssetDirectory(), fs::directory_options::skip_permission_denied, error); it != fs::recursive_directory_iterator(); it.increment(error)) {
+				if (error) break;
+				if (it->path().filename() == name) { path = it->path(); break; }
+			}
+			if (path.empty()) { LNX_LOG_WARN("{0} is not in the project", file); return; }
+		}
+		if (AssetFileTypes::Extension(path) == ".lushader") ShaderEditorPanel::Open(path, line);
+		else OpenWithSystem(path);
 	}
 
 	void OpenWithSystem(const fs::path& path) {
-		const std::string command = "cmd /c start \"\" \"" + path.string() + "\"";
-		system(command.c_str());
+		if (reinterpret_cast<INT_PTR>(ShellExecuteW(nullptr, L"open", path.wstring().c_str(), nullptr, nullptr, SW_SHOWNORMAL)) <= 32)
+			LNX_LOG_WARN("Nothing on this computer opens {0}", path.filename().string());
 	}
 
 }

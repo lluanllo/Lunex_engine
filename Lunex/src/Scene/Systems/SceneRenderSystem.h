@@ -11,10 +11,16 @@
 #include "Scene/Core/SceneContext.h"
 #include "Scene/Camera/EditorCamera.h"
 #include "Core/Core.h"
+#include "Renderer/Texture.h"
+#include "Interface/UIPreload.h"
+
+#include <algorithm>
+#include <vector>
 
 namespace Lunex {
 
 	// Forward declarations
+	class Mesh;
 	class Camera;
 
 	/**
@@ -26,6 +32,9 @@ namespace Lunex {
 		bool RenderSkybox = true;
 		bool RenderBillboards = true;
 		bool RenderGizmos = true;
+		// Reach of point and spot lights, sounds and reverb zones: of these entities, or of all of them
+		bool ReachOfAll = true;
+		std::vector<entt::entity> ReachOf;
 		bool RenderFrustums = true;
 		float BillboardLineWidth = 0.15f;
 	};
@@ -44,6 +53,10 @@ namespace Lunex {
 		void OnAttach(SceneContext& context) override;
 		void OnDetach() override;
 		
+		// The images of the interface are read, the meshes go to the GPU and get what rays need of them, one a step
+		PreloadStep OnPreload() override;
+		// A scene that waits, ready: its meshes stay there
+		static void KeepPreloaded(Scene& scene);
 		void OnUpdate(Timestep ts, SceneMode mode) override;
 		
 		void OnSceneEvent(const SceneSystemEvent& event) override;
@@ -117,12 +130,20 @@ namespace Lunex {
 		
 		// Helpers
 		glm::mat4 GetWorldTransform(entt::entity entity);
+		bool ShowsReach(entt::entity entity) const {
+			return m_Settings.ReachOfAll || std::find(m_Settings.ReachOf.begin(), m_Settings.ReachOf.end(), entity) != m_Settings.ReachOf.end();
+		}
 		
 	private:
 		static inline std::string s_Name = "SceneRenderSystem";
+		UIPreload m_Interface;
+		std::vector<Ref<Mesh>> m_ToPreload;
+		std::vector<entt::entity> m_TracedToPreload;
+		bool m_Preloading = false, m_TracedListed = false;
 		
 		SceneContext* m_Context = nullptr;
 		SceneRenderSettings m_Settings;
+		Ref<Texture2D> m_LightIcon, m_CameraIcon;   // loaded when an editor draws them
 	};
 
 } // namespace Lunex

@@ -21,6 +21,11 @@ namespace Lunex::VulkanScene {
 
 	class TracedLight {
 	public:
+		// Another world (Scene::GetWorld): the light of the last one is forgotten. Before Place
+		void SetWorld(uint64_t world) {
+			if (m_World != world) m_Probes.Forget();
+			m_World = world;
+		}
 		// Before the upload: the probes' grid and batch, the photon map's buffers (set 0); the frame constants
 		void Place(const glm::vec3& camera, const TracedLightSettings& settings, VulkanPathTracer& tracer, FrameUBO& ubo);
 		// Outside rendering, before the lighting: probes and photons traced. False when the tracer
@@ -33,6 +38,7 @@ namespace Lunex::VulkanScene {
 
 	private:
 		ProbeVolume m_Probes;
+		uint64_t m_World = 0;
 		CausticMap m_Caustics;
 	};
 

@@ -174,7 +174,7 @@ namespace Lunex::UI {
 				const auto found = node.Properties.find(key);
 				bool v = found != node.Properties.end() && found->second == "1";
 				ImGui::PushID(key.c_str());
-				if (ImGui::Checkbox(key.c_str(), &v)) { node.Properties[key] = v ? "1" : "0"; changed = true; }
+				if (UI::Checkbox(key.c_str(), &v)) { node.Properties[key] = v ? "1" : "0"; changed = true; }
 				ImGui::PopID();
 				ImGui::SetCursorScreenPos(ImVec2(origin.x, ImGui::GetCursorScreenPos().y));
 			}
@@ -493,7 +493,7 @@ namespace Lunex::UI {
 				break;
 			case PinType::Bool: {
 				bool v = pin.DefaultValue.x != 0.0f;
-				if (ImGui::Checkbox(label, &v)) { pin.DefaultValue.x = v ? 1.0f : 0.0f; changed = true; }
+				if (UI::Checkbox(label, &v)) { pin.DefaultValue.x = v ? 1.0f : 0.0f; changed = true; }
 				break;
 			}
 			case PinType::Color:

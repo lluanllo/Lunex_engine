@@ -31,13 +31,14 @@ namespace Lunex::AssetFileTypes {
 			{ { "SKELETON",  Icon::EntitySkinnedMesh, Color(0.58f, 0.36f, 0.88f) }, { ".luskel" } },
 			{ { "BLUEPRINT", Icon::AssetBlueprint,    Color(0.22f, 0.40f, 0.76f) }, { ".lublueprint" } },
 			{ { "BEHAVIOR",  Icon::AssetBlueprint,    Color(0.72f, 0.44f, 0.86f) }, { ".lubehavior" } },
+			{ { "DATA",      Icon::File,              Color(0.40f, 0.72f, 0.78f) }, { ".ludata" } },
 			{ { "SEQUENCE",  Icon::AssetAnimation,    Color(0.95f, 0.62f, 0.26f) }, { ".lusequence" } },
 			{ { "NAV MESH",  Icon::EntityMesh,        Color(0.20f, 0.80f, 0.45f) }, { ".lunav" } },
 			{ { "GEOMETRY",  Icon::EntityMesh,        Color(0.00f, 0.62f, 0.50f) }, { ".lugeo" } },
 			{ { "PARTICLES", Icon::EntityParticles,   Color(0.76f, 0.34f, 0.80f) }, { ".luparticle" } },
 			{ { "HDRI",      Icon::EntityEnvironment, Color(0.30f, 0.36f, 0.80f) }, { ".hdr", ".hdri", ".exr" } },
 			{ { "TEXTURE",   Icon::AssetImage,        Color(0.92f, 0.42f, 0.36f) }, { ".png", ".jpg", ".jpeg", ".bmp", ".tga", ".ktx", ".ktx2" } },
-			{ { "SHADER",    Icon::AssetShader,       Color(0.60f, 0.56f, 0.92f) }, { ".glsl", ".shader", ".vert", ".frag", ".comp", ".rgen", ".rchit", ".rmiss" } },
+			{ { "SHADER",    Icon::AssetShader,       Color(0.60f, 0.56f, 0.92f) }, { ".lushader", ".glsl", ".shader", ".vert", ".frag", ".comp", ".rgen", ".rchit", ".rmiss" } },
 			{ { "AUDIO",     Icon::AssetAudio,        Color(0.88f, 0.36f, 0.62f) }, { ".luaudio" } },
 			{ { "MUSIC",     Icon::AssetAudio,        Color(0.98f, 0.58f, 0.36f) }, { ".lumusic" } },
 			{ { "SCRIPT",    Icon::AssetScript,       Color(0.26f, 0.52f, 0.90f) }, { ".cpp", ".h", ".hpp", ".c", ".cs" } },
@@ -65,6 +66,7 @@ namespace Lunex::AssetFileTypes {
 			{ { "blueprint" }, ".lublueprint" },
 			{ { "behavior", "behaviour" }, ".lubehavior" },
 			{ { "cinematic", "sequence", "cutscene" }, ".lusequence" },
+			{ { "data", "table" }, ".ludata" },
 			{ { "geometrynodes", "procedural" }, ".lugeo" },
 			{ { "particle", "vfx", "effect" }, ".luparticle" },
 			{ { "hdri", "skybox", "environment", "sky" }, ".hdr" },
@@ -118,7 +120,7 @@ namespace Lunex::AssetFileTypes {
 
 	std::string DisplayName(const std::filesystem::path& path) {
 		const std::string ext = Extension(path);
-		if (ext == ".lumat" || ext == ".lumesh" || ext == ".luprefab" || ext == ".luaudio" || ext == ".lumusic")
+		if (ext == ".lumat" || ext == ".lumesh" || ext == ".luprefab" || ext == ".luaudio" || ext == ".lumusic" || ext == ".lushader")
 			return path.stem().string();
 		return path.filename().string();
 	}

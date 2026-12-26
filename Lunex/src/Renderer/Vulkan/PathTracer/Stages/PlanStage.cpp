@@ -1,6 +1,7 @@
 #include "stpch.h"
 #include "TraceStages.h"
 
+#include "Renderer/Quality.h"
 #include "Renderer/Vulkan/PathTracer/Core/RayTracingFunctions.h"
 #include "RHI/Vulkan/Ngx/NgxRuntime.h"
 
@@ -89,18 +90,20 @@ namespace Lunex::PathTrace::Stages {
 		TraceView& v = fc.View;
 		FramePlan p;
 		p.Caustics = cfg.Caustics && fc.IsPerspective();
-		const float scale = std::clamp(cfg.RenderScale, 0.25f, 1.0f);
-		v.EnsureImages(fc.In.Width, fc.In.Height);
+		const float quality = Quality::Get().TracedResolution;
+		const float scale = std::clamp(cfg.RenderScale * quality, 0.25f, 1.0f), movingScale = std::clamp(cfg.MovingScale * quality, 0.25f, 1.0f);
+		p.Reconstruct = UsesRayReconstruction(cfg);
+		if (!p.Reconstruct) v.ReconstructionFailed = false;
+		v.EnsureImages(fc.In.Width, fc.In.Height, !p.Reconstruct || v.ReconstructionFailed);
 		// Fewer rays while something moves; the temporal upsampling brings the resolution back
-		p.LowRes = cfg.Denoise && cfg.DebugView < 9 && cfg.MovingScale < scale && v.StillFrames < 3;
-		p.TracedScale = p.LowRes ? std::clamp(cfg.MovingScale, 0.25f, 1.0f) : scale;
+		p.LowRes = cfg.Denoise && cfg.DebugView < 9 && movingScale < scale && v.StillFrames < 3;
+		p.TracedScale = p.LowRes ? movingScale : scale;
 		p.W = std::max(1u, static_cast<uint32_t>(fc.In.Width * p.TracedScale + 0.5f));
 		p.H = std::max(1u, static_cast<uint32_t>(fc.In.Height * p.TracedScale + 0.5f));
 		// Ray reconstruction: its quality mode sets the traced size (one size: it does not follow resolution changes)
-		p.Reconstruct = UsesRayReconstruction(cfg);
 		if (p.Reconstruct) {
-			const auto quality = static_cast<RHI::Vk::Ngx::DlssQuality>(std::clamp(cfg.DlssQuality, 0, 4));
-			RHI::Vk::Ngx::GetDlssRenderSize(fc.In.Width, fc.In.Height, quality, p.W, p.H);
+			p.DlssMode = Quality::UpscaleMode(cfg.DlssQuality, quality);
+			RHI::Vk::Ngx::GetDlssRenderSize(fc.In.Width, fc.In.Height, static_cast<RHI::Vk::Ngx::DlssQuality>(p.DlssMode), p.W, p.H);
 			p.W = std::clamp(p.W, 1u, fc.In.Width);
 			p.H = std::clamp(p.H, 1u, fc.In.Height);
 			p.LowRes = false;
@@ -162,8 +165,19 @@ namespace Lunex::PathTrace::Stages {
 
 		// First surfaces, bounces and what is left to shade in passes of their own
 		const TracerPipelines& pipes = r.Pipelines;
-		// (the air of the world is traced by the general path only: the split passes shade the first surfaces without it)
-		p.Split = cfg.SplitPaths && !p.Debug && !in.Medium.Enabled && in.VolumeCount == 0 && pipes.BouncePipe && pipes.FinishPipe && Ext.CmdTraceIndirect && VulkanContext::Get().HasTraceIndirect();
+		p.LensTrace = p.Lens && (p.Accumulate || !cfg.Denoise);
+		const bool canSplit = cfg.SplitPaths && !p.Debug && pipes.BouncePipe && pipes.FinishPipe && Ext.CmdTraceIndirect && VulkanContext::Get().HasTraceIndirect();
+		// Air of the world, in real time: the paths cross it from the first surface on, a pass after them up to it. An image
+		// that converges (and the lens without a filter) is traced by the general path, that has all of it.
+		// The same for the local volumes: the pass marches those in front of the first surface, and the paths that turn in
+		// them later go on in the loop
+		const bool media = in.Medium.Enabled || in.VolumeCount > 0;
+		p.Split = canSplit && (!media || (!p.Accumulate && !p.LensTrace));
+		p.Air = p.Split && media;
+		if (canSplit && !p.Split && !p.Accumulate && !r.SlowPathTold) {
+			r.SlowPathTold = true;
+			LNX_LOG_WARN("Path tracer: a lens without the denoiser in a scene with a World Volume or local volumes: every path goes through the general ray generation shader, several times slower than the split passes (told once)");
+		}
 		p.Shade = p.Split && cfg.SplitShare && pipes.ShadePipe;       // visible surfaces apart, their samples shaded in compute
 		p.PerSample = p.Accumulate || (p.Lens && !cfg.Denoise);
 		// More paths where the history is short or noisy
@@ -184,7 +198,6 @@ namespace Lunex::PathTrace::Stages {
 		slot.CacheUsed = p.UseCache && !p.Done;
 		slot.AdaptedPixels = static_cast<float>(p.W) * static_cast<float>(p.H);
 		if (p.Split) SizeSplitPaths(fc, p);
-		p.LensTrace = p.Lens && (p.Accumulate || !cfg.Denoise);
 	}
 
 }

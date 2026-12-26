@@ -6,6 +6,7 @@
  * G-buffer (and the camera-only ones of the motion blur) are measured against.
  */
 
+#include "Renderer/TransformHistory.h"
 #include "Renderer/Vulkan/SceneRenderer/Gather/SceneFrameData.h"
 
 #include <cstdint>
@@ -30,7 +31,7 @@ namespace Lunex::VulkanScene {
 		bool m_Track = false;
 		bool m_HasCamera = false;
 		glm::mat4 m_ViewProj{ 1.0f };
-		std::unordered_map<uint64_t, glm::mat4> m_Previous, m_Current;
+		TransformHistory m_Models;
 		std::unordered_map<int, std::vector<glm::mat4>> m_PreviousBones, m_CurrentBones;   // by entity
 	};
 

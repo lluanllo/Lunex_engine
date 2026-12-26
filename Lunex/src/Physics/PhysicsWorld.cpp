@@ -17,6 +17,33 @@ namespace Lunex {
         Cleanup();
     }
 
+    namespace
+    {
+        bool IsSolidLevel(const btCollisionObject* o)
+        {
+            return o && o->isStaticObject() && o->hasContactResponse() && o->getCollisionShape() && o->getCollisionShape()->isConcave();
+        }
+
+        // The layers of both, as Bullet does without a filter, and not two hit boxes, nor a hit box and the triangles
+        // of the level: with a crowd they are nearly all the pairs there are, and neither can push the other.
+        // (Triggers and convex bodies do meet hit boxes: a script may want to know)
+        struct PairFilter : btOverlapFilterCallback
+        {
+            bool needBroadphaseCollision(btBroadphaseProxy* a, btBroadphaseProxy* b) const override
+            {
+                if (!(a->m_collisionFilterGroup & b->m_collisionFilterMask) || !(b->m_collisionFilterGroup & a->m_collisionFilterMask)) return false;
+                const auto* first = static_cast<const btCollisionObject*>(a->m_clientObject);
+                const auto* second = static_cast<const btCollisionObject*>(b->m_clientObject);
+                if (BodyOwner::IsSoft(first) || BodyOwner::IsSoft(second)) return false;
+                // Snow and sand hold what is on them in their own way: their surfaces are for rays, feet and cloth
+                if (BodyOwner::IsLoose(first) || BodyOwner::IsLoose(second)) return false;
+                if (BodyOwner::IsLightPiece(first) && BodyOwner::IsLightPiece(second)) return false;
+                const bool one = BodyOwner::IsHitBox(first), other = BodyOwner::IsHitBox(second);
+                return !((one && other) || (one && IsSolidLevel(second)) || (other && IsSolidLevel(first)));
+            }
+        };
+    }
+
     void PhysicsWorld::Initialize(const PhysicsConfig& config)
     {
         // 1. Collision configuration
@@ -24,10 +51,41 @@ namespace Lunex {
 
         // 2. Dispatcher
         m_Dispatcher = std::make_unique<btCollisionDispatcher>(m_CollisionConfiguration.get());
+        // A heap of rubble has thousands of pairs of pieces with boxes that touch
+        m_Dispatcher->setNearCallback([](btBroadphasePair& pair, btCollisionDispatcher& dispatcher, const btDispatcherInfo& info) {
+            const auto* a = static_cast<const btCollisionObject*>(pair.m_pProxy0->m_clientObject);
+            const auto* b = static_cast<const btCollisionObject*>(pair.m_pProxy1->m_clientObject);
+            const bool pieceA = BodyOwner::IsPiece(a), pieceB = BodyOwner::IsPiece(b);
+            if (!pieceA && !pieceB) { btCollisionDispatcher::defaultNearCallback(pair, dispatcher, info); return; }
+            if (pieceA && pieceB && !pair.m_algorithm) {
+                // Their spheres do not: nothing to look for yet
+                const float reach = BodyOwner::PieceReach(a) + BodyOwner::PieceReach(b);
+                if (a->getWorldTransform().getOrigin().distance2(b->getWorldTransform().getOrigin()) > reach * reach) return;
+            }
+            // What lies still looks for new contacts one step in four (counted in the pair) and only moves those it has
+            const auto still = [](const btCollisionObject* o) { return BodyOwner::IsSettledPiece(o) || (o->isStaticObject() && !o->isKinematicObject()); };
+            const bool keeps = pair.m_algorithm && still(a) && still(b) && (++pair.m_internalTmpValue & 3);
+            if (!keeps) btCollisionDispatcher::defaultNearCallback(pair, dispatcher, info);
+            if (!pair.m_algorithm) return;
+            btManifoldArray manifolds;
+            pair.m_algorithm->getAllContactManifolds(manifolds);
+            for (int m = 0; m < manifolds.size(); m++) {
+                btPersistentManifold& manifold = *manifolds[m];
+                if (keeps && manifold.getNumContacts()) manifold.refreshContactPoints(manifold.getBody0()->getWorldTransform(), manifold.getBody1()->getWorldTransform());
+                // (hundreds of pieces that push each other out as hard as the rest of the world does, m_erp, never lie still)
+                for (int c = 0; c < manifold.getNumContacts(); c++) {
+                    btManifoldPoint& contact = manifold.getContactPoint(c);
+                    contact.m_contactERP = 0.2f;
+                    contact.m_contactPointFlags |= BT_CONTACT_FLAG_HAS_CONTACT_ERP;
+                }
+            }
+        });
 
         // 3. Broadphase
         // Using btDbvtBroadphase (Dynamic AABB tree) - good general purpose broadphase
         m_Broadphase = std::make_unique<btDbvtBroadphase>();
+        m_PairFilter = std::make_unique<PairFilter>();
+        m_Broadphase->getOverlappingPairCache()->setOverlapFilterCallback(m_PairFilter.get());
 
         // Alternative: btAxisSweep3 for limited world size (faster for smaller worlds)
         // m_Broadphase = std::make_unique<btAxisSweep3>(
@@ -195,7 +253,12 @@ namespace Lunex {
 
         struct Callback : btCollisionWorld::ClosestRayResultCallback {
             entt::entity Skip;
+            int Triangle = -1;
             Callback(const btVector3& a, const btVector3& b, entt::entity skip) : ClosestRayResultCallback(a, b), Skip(skip) { m_collisionFilterGroup = btBroadphaseProxy::AllFilter; }
+            btScalar addSingleResult(btCollisionWorld::LocalRayResult& r, bool worldNormal) override {
+                Triangle = PhysicsUtils::TriangleOf(r.m_localShapeInfo);
+                return ClosestRayResultCallback::addSingleResult(r, worldNormal);
+            }
             bool needsCollision(btBroadphaseProxy* proxy) const override {
                 if (!ClosestRayResultCallback::needsCollision(proxy)) return false;
                 const auto* object = static_cast<const btCollisionObject*>(proxy->m_clientObject);
@@ -213,6 +276,7 @@ namespace Lunex {
             result.HitNormal = PhysicsUtils::ToGLM(callback.m_hitNormalWorld);
             result.HitBody = const_cast<btRigidBody*>(btRigidBody::upcast(callback.m_collisionObject));
             result.HitFraction = callback.m_closestHitFraction;
+            result.Triangle = callback.Triangle;
         }
         return result;
     }

@@ -1,5 +1,7 @@
 #include "stpch.h"
+#include "UI/UICore.h"
 #include "BehaviorParamFields.h"
+#include "UI/Controls/ContextMenu.h"
 
 #include "Audio/AudioAsset.h"
 #include "Gameplay/GameplayTags.h"
@@ -62,7 +64,7 @@ namespace Lunex::BehaviorFields {
 
 		bool KeyField(AI::BehaviorTree& tree, const AI::Param& p, std::string& key, float width) {
 			const bool missing = !key.empty() && !tree.FindKey(key);
-			if (missing) ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(0.95f, 0.55f, 0.25f, 1.0f));
+			if (missing) ImGui::PushStyleColor(ImGuiCol_Text, UI::Colors::Warning().ToImVec4());
 			ImGui::SetNextItemWidth(width);
 			const bool open = ImGui::BeginCombo("##keys", key.empty() ? "None" : key.c_str());
 			if (missing) ImGui::PopStyleColor();
@@ -89,18 +91,18 @@ namespace Lunex::BehaviorFields {
 			}
 			else {
 				const bool missing = !tree.FindKey(text);
-				ImGui::PushStyleColor(ImGuiCol_Text, missing ? ImVec4(0.95f, 0.55f, 0.25f, 1.0f) : ImVec4(0.96f, 0.82f, 0.36f, 1.0f));
+				ImGui::PushStyleColor(ImGuiCol_Text, missing ? UI::Colors::Warning().ToImVec4() : ImVec4(0.96f, 0.82f, 0.36f, 1.0f));
 				if (ImGui::Button((p.Name + ":  {" + text + "}").c_str(), ImVec2(width - button - 2.0f, 0.0f))) ImGui::OpenPopup("##key");
 				ImGui::PopStyleColor();
 			}
 			ImGui::SameLine(0.0f, 2.0f);
 			if (ImGui::ArrowButton("##pick", ImGuiDir_Down)) ImGui::OpenPopup("##key");
 			if (ImGui::IsItemHovered()) ImGui::SetTooltip("A number, or a key of the blackboard");
-			if (ImGui::BeginPopup("##key")) {
-				if (ImGui::Selectable("A number", IsNumber(text)) && !IsNumber(text)) { text = IsNumber(p.Default) ? p.Default : "0"; changed = true; }
+			if (UI::ContextMenu::Begin("##key")) {
+				if (UI::ContextMenu::CheckItem("A number", UI::Icon::Pencil, IsNumber(text)) && !IsNumber(text)) { text = IsNumber(p.Default) ? p.Default : "0"; changed = true; }
 				ImGui::Separator();
 				changed |= KeyItems(tree, kNumbers, text);
-				ImGui::EndPopup();
+				UI::ContextMenu::End();
 			}
 			return changed;
 		}
@@ -111,11 +113,11 @@ namespace Lunex::BehaviorFields {
 			bool changed = TextField("Player, Enemy.Flying", text, width - button - 2.0f);
 			ImGui::SameLine(0.0f, 2.0f);
 			if (ImGui::ArrowButton("##pick", ImGuiDir_Down)) ImGui::OpenPopup("##tags");
-			if (ImGui::BeginPopup("##tags")) {
+			if (UI::ContextMenu::Begin("##tags")) {
 				const auto tags = scene ? GameplayTags::Used(*scene) : std::vector<std::string>{};
 				if (tags.empty()) ImGui::TextDisabled("No entity of the scene has Gameplay Tags");
-				for (const std::string& tag : tags) if (ImGui::Selectable(tag.c_str(), tag == text)) { text = tag; changed = true; }
-				ImGui::EndPopup();
+				for (const std::string& tag : tags) if (UI::ContextMenu::CheckItem(tag.c_str(), UI::Icon::EntityEmpty, tag == text)) { text = tag; changed = true; }
+				UI::ContextMenu::End();
 			}
 			return changed;
 		}
@@ -166,7 +168,7 @@ namespace Lunex::BehaviorFields {
 			if (p.Type != Kind::Number && p.Type != Kind::Flag) ImGui::TextDisabled("%s", p.Name.c_str());
 			switch (p.Type) {
 				case Kind::Number: now = NumberField(tree, p, text, width); break;
-				case Kind::Flag: { bool on = text == "1"; if (ImGui::Checkbox(p.Name.c_str(), &on)) { text = on ? "1" : "0"; now = true; } break; }
+				case Kind::Flag: { bool on = text == "1"; if (UI::Checkbox(p.Name.c_str(), &on)) { text = on ? "1" : "0"; now = true; } break; }
 				case Kind::Choice:
 					ImGui::SetNextItemWidth(width);
 					if (ImGui::BeginCombo("##choice", text.c_str())) {

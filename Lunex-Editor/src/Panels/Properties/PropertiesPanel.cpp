@@ -5,14 +5,14 @@
 
 #include "stpch.h"
 #include "PropertiesPanel.h"
+#include "UI/Controls/EmptyState.h"
 #include "ComponentInspectorRegistry.h"
+#include "UI/Controls/PickerMenu.h"
 
 #include "UI/LunexUI.h"
 #include "ImGui/ImGuiLayer.h"
 #include "Scene/Components.h"
 
-#include <algorithm>
-#include <cctype>
 #include <cstring>
 
 namespace Lunex {
@@ -48,17 +48,14 @@ namespace Lunex {
 	}
 
 	void PropertiesPanel::DrawEmptyState() {
-		const float windowWidth = ImGui::GetContentRegionAvail().x;
-		const float windowHeight = ImGui::GetWindowHeight();
-		ImGui::SetCursorPosX((windowWidth - ImGui::CalcTextSize("No entity selected").x) * 0.5f);
-		ImGui::SetCursorPosY(windowHeight * 0.4f);
-		UI::TextStyled("No entity selected", UI::TextVariant::Muted);
+		UI::EmptyState(UI::Icon::BoxSelect, "Nothing selected", "Click something in the scene");
 	}
 
 	void PropertiesPanel::DrawComponents(Entity entity) {
 		using namespace UI;
 		DrawHeader(entity);
 		DrawAddMenu(entity);
+		if (m_Context->GetMode() == SceneMode::Edit && m_PrefabCard.Draw(entity)) return;
 
 		// Category chips of the components in use
 		const auto& inspectors = GetComponentInspectors();
@@ -90,50 +87,31 @@ namespace Lunex {
 			ImGui::SameLine(0.0f, 6.0f);
 		}
 		if (Button("+  Add", ButtonVariant::Primary, ButtonSize::Medium, Size(addWidth, h))) {
-			m_AddSearch[0] = 0;
 			OpenPopup("AddComponent");
 		}
 		if (ImGui::IsItemHovered()) ImGui::SetTooltip("Add a component");
 	}
 
 	void PropertiesPanel::DrawAddMenu(Entity entity) {
-		ImGui::SetNextWindowSize(ImVec2(290.0f, 440.0f));
-		if (!ImGui::BeginPopup("AddComponent")) return;
-		if (ImGui::IsWindowAppearing()) ImGui::SetKeyboardFocusHere();
-		ImGui::SetNextItemWidth(-FLT_MIN);
-		ImGui::InputTextWithHint("##addsearch", "Search", m_AddSearch, sizeof(m_AddSearch));
-		ImGui::Spacing();
-		if (ImGui::BeginChild("##addlist")) {
-			m_AddCategory = UI::ComponentCategory::All;
-			for (const auto& inspector : GetComponentInspectors())
-				if (inspector.Add && !inspector.Has(entity)) DrawAddEntry(entity, inspector);
+		using UI::ComponentCategory, UI::ComponentDrawer, UI::Icon;
+		if (!UI::PickerMenu::Begin("AddComponent")) return;
+		constexpr std::pair<ComponentCategory, Icon> categories[] = {
+			{ ComponentCategory::Rendering, Icon::Render }, { ComponentCategory::Physics, Icon::Physics }, { ComponentCategory::Logic, Icon::AssetBlueprint },
+			{ ComponentCategory::Animation, Icon::AssetAnimation }, { ComponentCategory::Audio, Icon::AssetAudio }, { ComponentCategory::Interface, Icon::BoxSelect },
+		};
+		std::vector<UI::PickerItem> items;
+		for (const auto& [category, symbol] : categories) {
+			const ImU32 color = ImGui::ColorConvertFloat4ToU32(ComponentDrawer::CategoryColor(category));
+			for (const ComponentInspector& inspector : GetComponentInspectors()) {
+				if (inspector.Category != category || !inspector.Add || inspector.Has(entity)) continue;
+				UI::PickerItem item{ ComponentDrawer::CategoryName(category), inspector.Name, inspector.Help, symbol, color };
+				item.DrawSymbol = [&inspector](ImDrawList* dl, ImVec2 at, float size, ImU32 tint) { ComponentDrawer::DrawIcon(dl, inspector.Name, at, size, tint); };
+				item.Pick = [&inspector, entity] { inspector.Add(entity); };
+				items.push_back(std::move(item));
+			}
 		}
-		ImGui::EndChild();
-		ImGui::EndPopup();
-	}
-
-	void PropertiesPanel::DrawAddEntry(Entity entity, const ComponentInspector& inspector) {
-		using UI::ComponentDrawer;
-		const std::string& name = inspector.Name;
-		const UI::ComponentCategory category = inspector.Category;
-		auto lower = [](std::string t) { for (char& c : t) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c))); return t; };
-		if (m_AddSearch[0] && lower(name).find(lower(m_AddSearch)) == std::string::npos &&
-			lower(ComponentDrawer::CategoryName(category)).find(lower(m_AddSearch)) == std::string::npos) return;
-		const ImVec4 tint = ComponentDrawer::CategoryColor(category);
-		if (category != m_AddCategory) {
-			m_AddCategory = category;
-			ImGui::Dummy(ImVec2(0.0f, 2.0f));
-			ImGui::TextColored(tint, "%s", ComponentDrawer::CategoryName(category));
-		}
-		const ImVec2 p = ImGui::GetCursorScreenPos();
-		const float h = ImGui::GetTextLineHeight() + 8.0f;
-		const bool picked = ImGui::Selectable(("##" + name).c_str(), false, 0, ImVec2(0.0f, h));
-		ComponentDrawer::DrawIcon(ImGui::GetWindowDrawList(), name, ImVec2(p.x + 6.0f, p.y + (h - 16.0f) * 0.5f), 16.0f, ImGui::ColorConvertFloat4ToU32(tint));
-		ImGui::GetWindowDrawList()->AddText(ImVec2(p.x + 32.0f, p.y + 4.0f), ImGui::GetColorU32(ImGuiCol_Text), name.c_str());
-		if (picked) {
-			inspector.Add(entity);
-			ImGui::CloseCurrentPopup();
-		}
+		UI::PickerMenu::Draw("AddComponent", "What do you want to add?", items);
+		UI::PickerMenu::End();
 	}
 
 }

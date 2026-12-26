@@ -50,6 +50,14 @@ namespace Lunex {
 		float Exposure = 1.0f;
 		float Gamma = 2.2f;
 
+		// Eye adaptation (Vulkan): Exposure follows how bright the image is, a while after it changes (EyeAdaptation.h)
+		bool  EnableEyeAdaptation = false;
+		float EyeAmount = 0.6f;         // how much of the difference is made up for (1: day and night end up equally bright)
+		float EyeDarkStops = 3.0f;      // the most it opens in the dark (each stop doubles the light)
+		float EyeBrightStops = 3.0f;    // the most it closes in the light
+		float EyeSpeedToLight = 2.5f;   // 1 / seconds
+		float EyeSpeedToDark = 0.8f;
+
 		// Screen-space reflections
 		bool  EnableSSR = false;
 		float SSRIntensity = 1.0f;
@@ -113,10 +121,11 @@ namespace Lunex {
 		int   GodRaysSamples = 48;
 
 		// Anti-aliasing of the raster image: 0 none, 1 FXAA (edges of the final image), 2 TAA (temporal),
-		// 3 DLSS (NVIDIA RTX, Vulkan: temporal, and renders at a lower resolution when DlssQuality asks)
+		// 3 DLSS (NVIDIA RTX, Vulkan: temporal, and renders at a lower resolution when DlssQuality asks; the Lunex
+		// upscaler takes its place where it cannot run), 4 Lunex upscaler (the same on any Vulkan card)
 		int   AntiAliasing = 1;
 		float TemporalBlend = 0.1f;        // weight of each new frame in TAA (lower: smoother, more ghosting)
-		int   DlssQuality = 1;             // 0 DLAA (full resolution), 1 Quality, 2 Balanced, 3 Performance, 4 Ultra Performance
+		int   DlssQuality = 1;             // of the upscaler (3, 4): 0 full resolution (DLAA), 1 Quality, 2 Balanced, 3 Performance, 4 Ultra Performance
 		int   DlssModel = 0;               // 0 transformer (DLSS 4, sharper), 1 CNN (DLSS 3, about half the cost)
 		// DLSS Frame Generation in compiled games (NVIDIA RTX 40 or newer, Vulkan): a frame made by AI
 		// between every two rendered ones. 0 off (Streamline is not loaded), 1 on, 2 off but the game
@@ -130,7 +139,7 @@ namespace Lunex {
 	#define LNX_POST_PROCESS_FIELDS(X) \
 		X(EnableBloom) X(BloomThreshold) X(BloomIntensity) X(BloomRadius) X(BloomMipLevels) X(EnableVignette) X(VignetteIntensity) \
 		X(VignetteRoundness) X(VignetteSmoothness) X(EnableChromaticAberration) X(ChromaticAberrationIntensity) X(ToneMapOperator) \
-		X(Exposure) X(Gamma) X(EnableSSR) X(SSRIntensity) X(SSRMaxDistance) X(SSRThickness) X(SSRMaxSteps) X(SSRMaxRoughness) \
+		X(Exposure) X(Gamma) X(EnableEyeAdaptation) X(EyeAmount) X(EyeDarkStops) X(EyeBrightStops) X(EyeSpeedToLight) X(EyeSpeedToDark) X(EnableSSR) X(SSRIntensity) X(SSRMaxDistance) X(SSRThickness) X(SSRMaxSteps) X(SSRMaxRoughness) \
 		X(EmissiveLighting) X(EmissiveLightIntensity) X(EmissiveShadows) X(EnableAO) X(AORadius) X(AOIntensity) X(EnableContactShadows) X(ContactShadowLength) X(ContactShadowThickness) X(EnableSSGI) X(SSGIIntensity) X(SSGIRadius) X(SSGIRays) X(ProbeGI) X(ProbeSpacing) X(ProbeRays) X(ProbeBudget) X(TracedCaustics) X(BloomSource) \
 		X(EnableLensFlare) X(LensFlareIntensity) X(LensFlareGhosts) X(LensFlareHalo) X(LensFlareDistortion) X(LensFlareStreaks) \
 		X(EnableMotionBlur) X(MotionBlurShutter) X(MotionBlurSamples) X(EnableGodRays) X(GodRaysIntensity) X(GodRaysLength) \

@@ -44,7 +44,9 @@ vulkan/
                              photons (caustics),
                              G-buffer layout and packing (gbuffer), material stage inputs/outputs (mesh_outputs)
     mesh/  shadow/           meshes into the G-buffer (with motion vectors), depth only passes (shadows, selection mask)
-    scene/                   deferred lighting pass, its ambient occlusion, world volume (fog), sky, fullscreen triangle
+    scene/                   deferred lighting pass, its ambient occlusion, fog and local volumes laid over the image, sky,
+                             fullscreen triangle
+    volume/                  fog grid of the view (fog_*.comp, lib/fog_grid.glsl), bake of the local volumes
     gi/                      light probes: the path tracer's rays (pathtracer/rt/probe.rgen) into the probe atlases
     material/                material graph begin / end, node previews
     post/                    on the HDR image: SSR (+ ssr_resolve), SSGI, TAA, god rays (+ add_filtered), depth of field, motion blur

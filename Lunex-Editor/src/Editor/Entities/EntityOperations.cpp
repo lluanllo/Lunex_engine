@@ -4,14 +4,17 @@
 #include "Editor/Selection/EntitySelection.h"
 
 #include "Asset/Prefab.h"
+#include "Asset/PrefabLinks.h"
 #include "Assets/Mesh/MeshAsset.h"
 #include "Scene/Components.h"
 #include "Project/Project.h"
 #include "Scene/Scene.h"
+#include "Scene/SceneSerializer.h"
 #include "Log/Log.h"
 
 #include <glm/gtc/quaternion.hpp>
 
+#include <set>
 #include <unordered_set>
 
 namespace Lunex {
@@ -71,6 +74,86 @@ namespace Lunex {
 	std::vector<Entity> EntityOperations::InstanceSelection() { return CopySelection(true); }
 
 	// ============================================================================
+	// CLIPBOARD
+	// ============================================================================
+
+	std::vector<ClipboardEntity> EntityOperations::Copy(const std::vector<Entity>& roots) const {
+		std::vector<ClipboardEntity> copies;
+		if (!m_Scene) return copies;
+		auto add = [&](auto& self, Entity entity, int parent) -> void {
+			ClipboardEntity copy;
+			copy.ID = static_cast<uint64_t>(entity.GetUUID());
+			copy.Parent = parent;
+			if (parent < 0)
+				if (Entity above = m_Scene->GetParent(entity)) copy.OriginalParent = static_cast<uint64_t>(above.GetUUID());
+			copy.World = m_Scene->GetWorldTransform(entity);
+			copy.Name = entity.GetName();
+			copy.Text = SceneSerializer::EntityToText(entity);
+			const int index = static_cast<int>(copies.size());
+			copies.push_back(std::move(copy));
+			for (Entity child : m_Scene->GetChildren(entity)) self(self, child, index);
+		};
+		for (Entity root : roots) add(add, root, -1);
+		return copies;
+	}
+
+	void EntityOperations::CopyToClipboard() {
+		if (!m_Scene || m_Selection.IsEmpty()) return;
+		m_Clipboard = Copy(m_Selection.GetTopLevel());
+		LNX_LOG_INFO("Copied {0} entity(ies)", m_Clipboard.size());
+	}
+
+	void EntityOperations::CutToClipboard() {
+		if (!m_Scene || m_Selection.IsEmpty()) return;
+		CopyToClipboard();
+		DeleteSelectionWithChildren();
+	}
+
+	std::vector<Entity> EntityOperations::Build(const std::vector<ClipboardEntity>& copies, bool renameRoots) {
+		if (!m_Scene) return {};
+		const std::vector<ClipboardEntity> sources = WithNewIDs(copies, [] { return static_cast<uint64_t>(UUID()); });
+		std::vector<Entity> created(sources.size());
+		for (size_t i = 0; i < sources.size(); i++) {
+			const ClipboardEntity& source = sources[i];
+			// Roots are renamed like duplicates are; asked before the entity is in the scene
+			const std::string name = source.Parent < 0 && renameRoots ? UniqueName(source.Name) : source.Name;
+			Entity entity = SceneSerializer::DeserializeEntity(m_Scene, source.Text);
+			if (!entity) continue;
+			created[i] = entity;
+			entity.GetComponent<TagComponent>().Tag = name;
+			// The hierarchy of the copy, not the one written in the text
+			if (entity.HasComponent<RelationshipComponent>()) entity.GetComponent<RelationshipComponent>() = RelationshipComponent{};
+		}
+		for (size_t i = 0; i < sources.size(); i++) {
+			if (!created[i] || sources[i].Parent < 0 || !created[sources[i].Parent]) continue;
+			// Written directly: the local transforms of the text are already right
+			Entity entity = created[i], parent = created[sources[i].Parent];
+			if (!entity.HasComponent<RelationshipComponent>()) entity.AddComponent<RelationshipComponent>();
+			if (!parent.HasComponent<RelationshipComponent>()) parent.AddComponent<RelationshipComponent>();
+			entity.GetComponent<RelationshipComponent>().SetParent(parent.GetUUID());
+			parent.GetComponent<RelationshipComponent>().AddChild(entity.GetUUID());
+		}
+		return created;
+	}
+
+	std::vector<Entity> EntityOperations::Paste() {
+		if (!m_Scene || m_Clipboard.empty()) return {};
+		const std::vector<Entity> created = Build(m_Clipboard, true);
+		std::vector<Entity> roots;
+		// Once the trees are built: roots go to their place in the world, their children with them
+		for (size_t i = 0; i < created.size(); i++) {
+			const ClipboardEntity& source = m_Clipboard[i];
+			if (!created[i] || (source.Parent >= 0 && created[source.Parent])) continue;
+			roots.push_back(created[i]);
+			if (source.Parent >= 0 || !source.OriginalParent) continue;
+			m_Scene->SetWorldTransform(created[i], source.World);
+			if (Entity parent = m_Scene->GetEntityByUUID(UUID(source.OriginalParent))) m_Scene->SetParent(created[i], parent);
+		}
+		m_Selection.Set(roots);
+		return roots;
+	}
+
+	// ============================================================================
 	// REMOVAL
 	// ============================================================================
 
@@ -125,7 +208,7 @@ namespace Lunex {
 		group.AddComponent<GroupComponent>();
 		if (commonParent) {
 			m_Scene->SetParent(group, commonParent);
-			group.GetComponent<TransformComponent>().Translation = glm::vec3(0.0f);
+			group.GetComponent<TransformComponent>() = TransformComponent();
 		}
 		for (Entity e : roots) m_Scene->SetParent(e, group);   // keeps world transforms
 		m_Selection.Select(group);
@@ -167,7 +250,7 @@ namespace Lunex {
 		Entity child = m_Scene->CreateEntity(UniqueName(name));
 		if (parent) {
 			m_Scene->SetParent(child, parent);
-			child.GetComponent<TransformComponent>().Translation = glm::vec3(0.0f);
+			child.GetComponent<TransformComponent>() = TransformComponent();
 		}
 		m_Selection.Select(child);
 		return child;
@@ -198,6 +281,86 @@ namespace Lunex {
 	}
 
 	// ============================================================================
+	// VISIBILITY
+	// ============================================================================
+
+	namespace {
+		bool Running(const Scene& scene) { return scene.GetContext().Mode != SceneMode::Edit; }
+
+		bool HiddenInGame(Entity e) { return e.HasComponent<HiddenComponent>() && e.GetComponent<HiddenComponent>().InGame; }
+
+		bool HiddenOnlyEditing(Entity e) { return e.HasComponent<HiddenComponent>() && !e.GetComponent<HiddenComponent>().InGame; }
+
+		// A lamp or the sun is not in the way of anything: isolating leaves the light as it is
+		bool IsLight(Entity e) { return e.HasComponent<LightComponent>() && !e.HasComponent<MeshComponent>(); }
+
+		// The entities and all their parents
+		std::set<Entity> Branch(Scene& scene, const std::vector<Entity>& entities) {
+			std::set<Entity> branch;
+			for (Entity e : entities)
+				for (; e && branch.insert(e).second; e = scene.GetParent(e)) {}
+			return branch;
+		}
+	}
+
+	void EntityOperations::Hide(const std::vector<Entity>& entities) {
+		if (!m_Scene) return;
+		for (Entity e : entities)
+			if (!HiddenInGame(e)) m_Scene->SetHidden(e, true, Running(*m_Scene));
+	}
+
+	void EntityOperations::HideSelection() { Hide(m_Selection.GetTopLevel()); }
+
+	void EntityOperations::Show(const std::vector<Entity>& entities, bool alsoInGame) {
+		if (!m_Scene) return;
+		for (Entity e : entities)
+			if (alsoInGame || !HiddenInGame(e)) m_Scene->SetHidden(e, false);
+	}
+
+	void EntityOperations::Isolate(const std::vector<Entity>& entities) {
+		if (!m_Scene || entities.empty()) return;
+		const std::set<Entity> branch = Branch(*m_Scene, entities);
+		for (Entity e : branch)
+			if (HiddenOnlyEditing(e)) m_Scene->SetHidden(e, false);
+		std::vector<Entity> others;
+		for (auto handle : m_Scene->GetAllEntitiesWith<TagComponent>()) {
+			Entity e{ handle, m_Scene.get() };
+			if (!m_Scene->GetParent(e) && !branch.count(e) && !IsLight(e)) others.push_back(e);
+		}
+		Hide(others);
+	}
+
+	bool EntityOperations::IsIsolated(const std::vector<Entity>& entities) const {
+		if (!m_Scene || entities.empty()) return false;
+		const std::set<Entity> branch = Branch(*m_Scene, entities);
+		for (Entity e : branch)
+			if (e.HasComponent<HiddenComponent>()) return false;
+		bool any = false;
+		for (auto handle : m_Scene->GetAllEntitiesWith<TagComponent>()) {
+			Entity e{ handle, m_Scene.get() };
+			if (m_Scene->GetParent(e) || branch.count(e) || IsLight(e)) continue;
+			if (!e.HasComponent<HiddenComponent>()) return false;
+			any |= HiddenOnlyEditing(e);
+		}
+		return any;
+	}
+
+	void EntityOperations::ShowAll() {
+		if (!m_Scene) return;
+		std::vector<Entity> hidden;
+		for (auto handle : m_Scene->GetAllEntitiesWith<HiddenComponent>()) hidden.emplace_back(handle, m_Scene.get());
+		Show(hidden, false);
+	}
+
+	int EntityOperations::CountHiddenWhileEditing() const {
+		if (!m_Scene) return 0;
+		int count = 0;
+		for (auto handle : m_Scene->GetAllEntitiesWith<HiddenComponent>())
+			count += HiddenOnlyEditing(Entity{ handle, m_Scene.get() });
+		return count;
+	}
+
+	// ============================================================================
 	// TRANSFORM
 	// ============================================================================
 
@@ -217,7 +380,8 @@ namespace Lunex {
 
 	std::filesystem::path EntityOperations::CreatePrefab(Entity entity) {
 		if (!entity) return {};
-		Ref<Prefab> prefab = Prefab::CreateFromEntity(entity, true);
+		std::unordered_map<uint64_t, uint64_t> prefabIDs;
+		Ref<Prefab> prefab = Prefab::CreateFromEntity(entity, true, &prefabIDs);
 		if (!prefab) { LNX_LOG_ERROR("Could not make a prefab of {0}", entity.GetName()); return {}; }
 
 		std::filesystem::path directory = m_PrefabsDirectory;
@@ -231,6 +395,8 @@ namespace Lunex {
 			path = directory / (entity.GetName() + " (" + std::to_string(i) + ").luprefab");
 		if (!prefab->SaveToFile(path)) { LNX_LOG_ERROR("Could not save the prefab {0}", path.string()); return {}; }
 		LNX_LOG_INFO("Prefab created: {0}", path.filename().string());
+		// The entity it was made from is a copy of it (one inside another copy stays part of that)
+		if (const Entity root = PrefabLinks::RootOf(entity); !root || root == entity) PrefabLinks::Link(entity, path, prefabIDs);
 		return path;
 	}
 
@@ -289,7 +455,7 @@ namespace Lunex {
 		if (!m_Scene || !std::filesystem::exists(path)) return {};
 		Ref<Prefab> prefab = Prefab::LoadFromFile(path);
 		if (!prefab) { LNX_LOG_ERROR("Could not load the prefab {0}", path.string()); return {}; }
-		Entity root = prefab->Instantiate(m_Scene, position);
+		Entity root = prefab->Instantiate(m_Scene, position, true);
 		if (root) m_Selection.Select(root);
 		return root;
 	}

@@ -1,4 +1,7 @@
 #include "stpch.h"
+#include "UI/UICore.h"
+#include "UI/Controls/EmptyState.h"
+#include "UI/Controls/ValueSlider.h"
 #include "AnimationEditorPanel.h"
 
 #include "Panels/Animation/AnimEditorCommon.h"
@@ -10,6 +13,8 @@
 #include "Project/Project.h"
 #include "UI/Input/Shortcuts.h"
 #include "UI/Input/ShortcutScopes.h"
+#include "UI/Controls/ContextMenu.h"
+#include "UI/Controls/PickerMenu.h"
 
 #include <imgui_internal.h>
 
@@ -21,6 +26,8 @@ namespace Lunex {
 
 	using namespace Anim;
 	using namespace AnimEditor;
+	namespace Menu = UI::ContextMenu;
+	using UI::Icon;
 
 	AnimationEditorPanel* AnimationEditorPanel::s_Instance = nullptr;
 
@@ -255,8 +262,7 @@ namespace Lunex {
 
 		Target t;
 		if (!ResolveTarget(t)) {
-			ImGui::TextDisabled("Select an entity with a rigged mesh and an Animator to edit its animation.");
-			ImGui::TextDisabled("Pose its bones in the viewport's Pose mode; the keys, curves and NLA strips are edited here.");
+			UI::EmptyState(UI::Icon::AssetAnimation, "No animation to edit", "Select a rigged model with an Animator.\nPose its bones in the Pose mode of the viewport; its keys, curves and NLA strips are edited here");
 			ImGui::End();
 			return;
 		}
@@ -426,46 +432,47 @@ namespace Lunex {
 
 		if (m_View != View::Nla) {
 			next(120.0f);
-			ImGui::Checkbox("Only Selected", &m_OnlySelected);
+			UI::Checkbox("Only Selected", &m_OnlySelected);
 			if (ImGui::IsItemHovered()) ImGui::SetTooltip("Only the channels of the bones selected in Pose mode");
-			if (m_View == View::Graph) { next(100.0f); ImGui::Checkbox("Normalize", &m_Normalize); }
+			if (m_View == View::Graph) { next(100.0f); UI::Checkbox("Normalize", &m_Normalize); }
 			next(70.0f);
-			ImGui::Checkbox("Snap", &m_Snap);
+			UI::Checkbox("Snap", &m_Snap);
 			next(130.0f);
 			ImGui::SetNextItemWidth(130.0f);
 			char buf[64]; std::snprintf(buf, sizeof(buf), "%s", m_Search.c_str());
 			if (ImGui::InputTextWithHint("##Search", "Search channels", buf, sizeof(buf))) m_Search = buf;
 			next(40.0f);
 			if (t.Action && ImGui::Button("Key")) ImGui::OpenPopup("##KeyMenu");
-			if (ImGui::BeginPopup("##KeyMenu")) {
-				if (ImGui::MenuItem("Insert Keyframes", Shortcuts::Label("AnimationEditor.InsertKey").c_str())) InsertKeys(t);
-				if (ImGui::MenuItem("Delete Keyframes", Shortcuts::Label("AnimationEditor.DeleteKey").c_str())) DeleteSelected(t);
-				if (ImGui::MenuItem("Duplicate", Shortcuts::Label("AnimationEditor.Duplicate").c_str())) DuplicateSelected(t);
+			if (Menu::Begin("##KeyMenu")) {
+				if (Menu::Item("Insert Keyframes", Icon::Plus, Shortcuts::Label("AnimationEditor.InsertKey").c_str())) InsertKeys(t);
+				if (Menu::Item("Duplicate", Icon::Duplicate, Shortcuts::Label("AnimationEditor.Duplicate").c_str())) DuplicateSelected(t);
 				ImGui::Separator();
-				if (ImGui::MenuItem("Copy", Shortcuts::Label("AnimationEditor.Copy").c_str())) CopySelected(t);
-				if (ImGui::MenuItem("Paste", Shortcuts::Label("AnimationEditor.Paste").c_str(), false, !m_Clipboard.empty())) Paste(t);
+				if (Menu::Item("Copy", Icon::File, Shortcuts::Label("AnimationEditor.Copy").c_str())) CopySelected(t);
+				if (Menu::Item("Paste", Icon::Paste, Shortcuts::Label("AnimationEditor.Paste").c_str(), !m_Clipboard.empty())) Paste(t);
 				ImGui::Separator();
-				if (ImGui::BeginMenu("Interpolation")) { for (auto i : AllInterpolations()) if (ImGui::MenuItem(InterpolationName(i))) SetInterpolation(t, i); ImGui::EndMenu(); }
-				if (ImGui::BeginMenu("Easing")) { for (int i = 0; i < 4; i++) if (ImGui::MenuItem(EasingName(Easing(i)))) SetEasing(t, Easing(i)); ImGui::EndMenu(); }
-				if (ImGui::BeginMenu("Handle Type")) { for (int i = 0; i < 5; i++) if (ImGui::MenuItem(HandleTypeName(HandleType(i)))) SetHandleType(t, HandleType(i)); ImGui::EndMenu(); }
-				if (ImGui::BeginMenu("Keyframe Type")) { for (int i = 0; i < 6; i++) if (ImGui::MenuItem(KeyTypeName(KeyType(i)))) SetKeyType(t, KeyType(i)); ImGui::EndMenu(); }
-				if (ImGui::BeginMenu("Extrapolation")) {
-					if (ImGui::MenuItem("Constant")) SetExtrapolation(t, Extrapolation::Constant, false);
-					if (ImGui::MenuItem("Linear")) SetExtrapolation(t, Extrapolation::Linear, false);
-					if (ImGui::MenuItem("Make Cyclic")) SetExtrapolation(t, Extrapolation::Constant, true);
-					ImGui::EndMenu();
+				KeySubmenu(t, KeyChoice::Interpolation, "Interpolation");
+				KeySubmenu(t, KeyChoice::Easing, "Easing");
+				KeySubmenu(t, KeyChoice::Handle, "Handle Type");
+				KeySubmenu(t, KeyChoice::Type, "Keyframe Type");
+				if (Menu::BeginSubmenu("Extrapolation", Icon::Loop)) {
+					if (Menu::Item("Constant", Icon::JumpEnd)) SetExtrapolation(t, Extrapolation::Constant, false);
+					if (Menu::Item("Linear", Icon::Forward)) SetExtrapolation(t, Extrapolation::Linear, false);
+					if (Menu::Item("Make Cyclic", Icon::Loop)) SetExtrapolation(t, Extrapolation::Constant, true);
+					Menu::EndSubmenu();
 				}
-				ImGui::EndPopup();
+				ImGui::Separator();
+				if (Menu::DangerItem("Delete Keyframes", Icon::Trash, Shortcuts::Label("AnimationEditor.DeleteKey").c_str())) DeleteSelected(t);
+				Menu::End();
 			}
 		}
 		else {
 			next(70.0f);
-			ImGui::Checkbox("Snap", &m_Snap);
+			UI::Checkbox("Snap", &m_Snap);
 		}
 		ImGui::SameLine(ImGui::GetWindowContentRegionMax().x - 30.0f);
 		if (ImGui::Button(m_ShowSidebar ? ">" : "<")) m_ShowSidebar = !m_ShowSidebar;
 		if (ImGui::IsItemHovered()) ImGui::SetTooltip("Sidebar (%s)", Shortcuts::Label("AnimationEditor.Sidebar").c_str());
-		if (!m_Message.empty()) { ImGui::TextColored(ImVec4(1.0f, 0.6f, 0.3f, 1.0f), "%s", m_Message.c_str()); }
+		if (!m_Message.empty()) { ImGui::TextColored(UI::Colors::Warning().ToImVec4(), "%s", m_Message.c_str()); }
 	}
 
 	// ============================================================================
@@ -674,8 +681,8 @@ namespace Lunex {
 		if (ImGui::CollapsingHeader("Action", ImGuiTreeNodeFlags_DefaultOpen)) {
 			ImGui::TextDisabled("%s", t.File.filename().string().c_str());
 			changed |= ImGui::DragFloat("Frame Rate", &t.Action->FrameRate, 0.1f, 1.0f, 240.0f, "%.1f fps");
-			changed |= ImGui::Checkbox("Loop", &t.Action->Loop);
-			changed |= ImGui::Checkbox("Manual Frame Range", &action.ManualFrameRange);
+			changed |= UI::Checkbox("Loop", &t.Action->Loop);
+			changed |= UI::Checkbox("Manual Frame Range", &action.ManualFrameRange);
 			if (action.ManualFrameRange) changed |= ImGui::DragFloat2("Range", &action.FrameRange.x, 0.25f, -10000.0f, 100000.0f, "%.0f");
 			const glm::vec2 r = action.Range();
 			ImGui::TextDisabled("Frames %.0f - %.0f  (%.2f s)  %d curves", r.x, r.y, t.Action->GetDurationSeconds(), int(action.Curves.size()));
@@ -695,10 +702,10 @@ namespace Lunex {
 			ImGui::TextWrapped("%s [%d]", curve->DataPath.c_str(), curve->ArrayIndex);
 			int extrap = int(curve->Extrap);
 			if (ImGui::Combo("Extrapolation", &extrap, "Constant\0Linear\0")) { curve->Extrap = Extrapolation(extrap); changed = true; }
-			changed |= ImGui::Checkbox("Muted", &curve->Muted);
+			changed |= UI::Checkbox("Muted", &curve->Muted);
 			ImGui::SameLine();
 			bool modsOn = !curve->ModifiersOff;
-			if (ImGui::Checkbox("Modifiers", &modsOn)) { curve->ModifiersOff = !modsOn; changed = true; }
+			if (UI::Checkbox("Modifiers", &modsOn)) { curve->ModifiersOff = !modsOn; changed = true; }
 			int smoothing = int(curve->Smoothing);
 			if (ImGui::Combo("Auto Smoothing", &smoothing, "None\0Continuous Acceleration\0")) { curve->Smoothing = AutoSmoothing(smoothing); changed = true; }
 		}
@@ -736,14 +743,26 @@ namespace Lunex {
 
 		if (curve && ImGui::CollapsingHeader("Modifiers", ImGuiTreeNodeFlags_DefaultOpen)) {
 			if (ImGui::Button("Add Modifier")) ImGui::OpenPopup("##AddMod");
-			if (ImGui::BeginPopup("##AddMod")) {
-				const char* types[] = { "Generator", "Built-In Function", "Envelope", "Cycles", "Noise", "Limits", "Stepped Interpolation" };
-				for (int i = 0; i < 7; i++) if (ImGui::MenuItem(types[i])) {
-					FModifier m; m.Type = FModifierType(i);
-					if (m.Type == FModifierType::Generator) m.Additive = true;
-					curve->Modifiers.push_back(m); changed = true;
-				}
-				ImGui::EndPopup();
+			if (UI::PickerMenu::Begin("##AddMod")) {
+				// In the order of FModifierType
+				const std::pair<const char*, const char*> types[] = {
+					{ "Generator", "A polynomial of the frame, or a product of (a*x + b) factors" },
+					{ "Built-In Function", "Sine, cosine, tangent, square root, logarithm or sinc of the frame" },
+					{ "Envelope", "Maps a value range to the range of control points over time" },
+					{ "Cycles", "Repeats the keyed range before and after it" },
+					{ "Noise", "Random variation blended with the curve" },
+					{ "Limits", "Clamps the frame and the value to a range" },
+					{ "Stepped Interpolation", "Holds the value for a number of frames" },
+				};
+				std::vector<UI::PickerItem> items;
+				for (int i = 0; i < 7; i++)
+					items.push_back({ "Modifiers", types[i].first, types[i].second, Icon::Chart, IM_COL32(150, 190, 255, 255), [&curve, &changed, i] {
+						FModifier m; m.Type = FModifierType(i);
+						if (m.Type == FModifierType::Generator) m.Additive = true;
+						curve->Modifiers.push_back(m); changed = true;
+					} });
+				UI::PickerMenu::Draw("AddModifier", "Which modifier?", items);
+				UI::PickerMenu::End();
 			}
 			int remove = -1;
 			for (int i = 0; i < int(curve->Modifiers.size()); i++) {

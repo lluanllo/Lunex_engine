@@ -22,6 +22,7 @@ class btRigidBody;
 namespace Lunex {
 
 	struct CharacterController3DComponent;
+	class Entity;
 
 	class CharacterSystem3D : public ISceneSystem {
 	public:
@@ -38,6 +39,10 @@ namespace Lunex {
 
 		// Its capsule in the physics world; null while it does not run
 		static btRigidBody* BodyOf(CharacterController3DComponent& c);
+
+		// Another height with the feet in the same place. False when something above leaves no room
+		static bool SetHeight(Entity entity, float height);
+		static void SetVelocity(CharacterController3DComponent& c, const glm::vec3& velocity);
 
 	private:
 		void Create(entt::entity e);

@@ -44,7 +44,14 @@ namespace Lunex {
 		float Time = 0.0f;
 		uint32_t TornEdges = 0;
 		bool IndicesDirty = false;
+
+		// What a hand holds of it (ClothSystem::Hold): like pinned ones, to a point of the world
+		struct Held { uint32_t Particle = 0; glm::vec3 Offset{ 0.0f }; float InvMass = 1.0f; };
+		std::vector<Held> Hand;
+		glm::vec3 HandAt{ 0.0f }, HandGoal{ 0.0f };
 	};
+
+	class ForceFields;
 
 	class ClothSystem : public ISceneSystem {
 	public:
@@ -63,10 +70,22 @@ namespace Lunex {
 		// Grid mesh used when the cloth does not simulate the entity's own mesh
 		static Ref<Model> CreateGrid(const ClothComponent& cloth);
 
+		// ---- While it runs ----
+
+		// A ray (`direction` of length 1) and its triangles. `distance`: how far to look; then, where it is
+		static bool Meets(const ClothComponent& cloth, const glm::vec3& from, const glm::vec3& direction, float& distance, glm::vec3& normal);
+		// Takes a handful of it by a point, until it is let go. False: nothing there is loose
+		static bool Hold(ClothComponent& cloth, const glm::vec3& point);
+		// Where the hand goes, and where it is. False: it does not hold it any more
+		static bool MoveHeld(ClothComponent& cloth, const glm::vec3& point, glm::vec3& at);
+		static void LetGo(ClothComponent& cloth);
+		// Impulse (N s) shared by what is within `radius` of a point
+		static void Push(ClothComponent& cloth, const glm::vec3& point, const glm::vec3& impulse, float radius);
+
 	private:
 		void Build(entt::entity e, ClothComponent& cloth);
 		struct Work;
-		void Prepare(Work& work, float dt);             // what it needs from the scene and the physics world
+		void Prepare(Work& work, const ForceFields& fields, float dt);             // what it needs from the scene and the physics world
 		static void Step(Work& work, float dt);        // any thread
 		void UpdateMesh(entt::entity e, ClothComponent& cloth);
 

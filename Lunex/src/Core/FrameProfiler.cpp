@@ -2,7 +2,10 @@
 #include "FrameProfiler.h"
 
 #include <glad/glad.h>
+#include "RHI/RHI.h"
+#include "RHI/RHIDevice.h"
 #include "RHI/OpenGL/OpenGLRHITexture.h"
+#include "RHI/Vulkan/VulkanContext.h"
 
 #include <algorithm>
 #include <chrono>
@@ -17,6 +20,7 @@
 namespace Lunex {
 
 	std::vector<FrameProfiler::Section> FrameProfiler::s_Results;
+	std::vector<FrameProfiler::Section> FrameProfiler::s_GpuPasses;
 	std::vector<float> FrameProfiler::s_FrameTimes;
 	FrameProfiler::RenderCounters FrameProfiler::s_Counters;
 
@@ -139,6 +143,13 @@ namespace Lunex {
 		s.Gpu = Smooth(s.Gpu < 0.0f ? 0.0f : s.Gpu, ms);
 	}
 
+	void FrameProfiler::ReportGpuPass(size_t index, const char* name, float ms) {
+		if (index >= s_GpuPasses.size()) s_GpuPasses.resize(index + 1);
+		Section& pass = s_GpuPasses[index];
+		if (pass.Name != name) pass = { name };
+		pass.GpuMs = ms > 0.0f ? Smooth(std::max(pass.GpuMs, 0.0f), ms) : 0.0f;
+	}
+
 	float FrameProfiler::GetAverageMs() {
 		if (s_FrameTimes.empty()) return 0.0f;
 		const size_t n = std::min<size_t>(s_FrameTimes.size(), 60);
@@ -184,6 +195,12 @@ namespace Lunex {
 
 	bool FrameProfiler::GetVideoMemory(uint64_t& totalBytes, uint64_t& availableBytes) {
 		totalBytes = availableBytes = 0;
+		if (RHI::GetCurrentAPI() == RHI::GraphicsAPI::Vulkan) {
+			uint64_t used = 0;
+			RHI::Vk::VulkanContext::Get().GetVideoMemory(used, totalBytes);
+			availableBytes = totalBytes > used ? totalBytes - used : 0;
+			return totalBytes > 0;
+		}
 		while (glGetError() != GL_NO_ERROR) {}
 		// NVIDIA: GL_NVX_gpu_memory_info (values in KB)
 		GLint total = 0, available = 0;
@@ -204,6 +221,25 @@ namespace Lunex {
 		return false;
 	}
 
+	std::vector<FrameProfiler::VideoMemoryUse> FrameProfiler::GetVideoMemoryUses() {
+		if (RHI::GetCurrentAPI() != RHI::GraphicsAPI::Vulkan) return {};
+		using RHI::Vk::MemoryUse;
+		const RHI::Vk::VideoMemoryReport report = RHI::Vk::VulkanContext::Get().GetVideoMemoryReport();
+		auto of = [&](MemoryUse use) { return report.Used[static_cast<int>(use)]; };
+		uint64_t asked = 0, used = 0, budget = 0;
+		for (const uint64_t bytes : report.Used) asked += bytes;
+		RHI::Vk::VulkanContext::Get().GetVideoMemory(used, budget);
+		return {
+			{ "Textures", "vm_textures", of(MemoryUse::Textures) },
+			{ "Geometry", "vm_geometry", of(MemoryUse::Geometry) },
+			{ "Ray structures", "vm_structures", of(MemoryUse::RayStructures) },
+			{ "Images of the frame", "vm_targets", of(MemoryUse::Targets) },
+			{ "Other buffers", "vm_buffers", of(MemoryUse::Buffers) },
+			{ "Reserved, not in use", "vm_spare", report.Reserved > asked ? report.Reserved - asked : 0 },
+			{ "Driver, pipelines, DLSS", "vm_driver", used > report.Reserved ? used - report.Reserved : 0 },
+		};
+	}
+
 	void FrameProfiler::GetTextureStats(uint32_t& count, uint64_t& bytes) {
 		count = RHI::OpenGLRHITexture2D::GetLiveCount();
 		bytes = RHI::OpenGLRHITexture2D::GetLiveBytes();
@@ -211,6 +247,7 @@ namespace Lunex {
 
 	const char* FrameProfiler::GetGpuName() {
 		static std::string name = [] {
+			if (RHI::GetCurrentAPI() == RHI::GraphicsAPI::Vulkan && RHI::RHIDevice::Get()) return RHI::RHIDevice::Get()->GetDeviceName();
 			const GLubyte* r = glGetString(GL_RENDERER);
 			return r ? std::string(reinterpret_cast<const char*>(r)) : std::string("Unknown GPU");
 		}();

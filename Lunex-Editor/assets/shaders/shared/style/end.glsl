@@ -1,0 +1,16 @@
+#undef Time
+#undef Resolution
+#undef PixelSize
+#undef CameraPosition
+#undef ViewProjection
+#undef Luminance
+#undef Steps
+#undef Rotate
+#undef Random
+#undef Noise
+#undef Fbm
+#undef Lines
+#undef Dots
+#undef ToHsv
+#undef FromHsv
+#undef Material

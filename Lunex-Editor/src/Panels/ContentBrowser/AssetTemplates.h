@@ -11,7 +11,6 @@
 
 namespace Lunex::AssetTemplates {
 
-	std::string Scene(const std::string& name);
 	std::string Script(const std::string& className);
 	std::string Material(const std::string& name, uint64_t id);
 

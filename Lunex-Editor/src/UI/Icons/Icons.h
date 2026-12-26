@@ -23,7 +23,7 @@ namespace Lunex::UI {
 		AssetScene, AssetMaterial, AssetImage, AssetAudio, AssetScript, AssetShader, AssetPrefab,
 		AssetAnimation, AssetBlueprint, AssetFont,
 		// Viewport
-		Magnet, Wireframe, Solid, Rendered, BoxSelect, Move, Rotate, Scale, Eye, Lock,
+		Magnet, Wireframe, Solid, Rendered, TriangleGroups, BoxSelect, Move, Rotate, Scale, Eye, Lock,
 		// Entity types
 		EntityEmpty, EntityGroup, EntityCamera, EntitySun, EntityPointLight, EntitySpotLight, EntityMesh,
 		EntitySkinnedMesh, EntitySprite, EntityParticles, EntityEnvironment,
@@ -31,6 +31,10 @@ namespace Lunex::UI {
 		Render, RayTracing, Raster, Physics,
 		// Editing (context menus)
 		Duplicate, Link, Trash, Pencil, Frame, Hierarchy, Child,
+		// Menus of the editor
+		Save, Undo, Redo, Cut, Paste, Exit, History, Branch, Plugin, Console, Chart, Timeline, Interface, Keyboard, Palette, Package, Info,
+		// Hands in the physics
+		Hand, Punch, Burst, Wind,
 	};
 
 	// Draws `icon` in the square [pos, pos + size]

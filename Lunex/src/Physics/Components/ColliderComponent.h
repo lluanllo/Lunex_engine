@@ -2,6 +2,7 @@
 
 #include "../BulletPhysics.h"
 #include <glm/glm.hpp>
+#include <glm/gtc/quaternion.hpp>
 #include <memory>
 #include <vector>
 
@@ -48,6 +49,12 @@ namespace Lunex {
         void CreateTriangleMeshShape(const std::vector<glm::vec3>& vertices, 
                                      const std::vector<uint32_t>& indices);
 
+        // One made elsewhere, shared with other bodies (MeshShapes)
+        void UseShape(std::shared_ptr<btCollisionShape> shape, ShapeType type);
+        // The shapes of a mesh, with the data they read
+        static std::shared_ptr<btCollisionShape> MakeConvexHull(const std::vector<glm::vec3>& vertices);
+        static std::shared_ptr<btCollisionShape> MakeTriangleMesh(const std::vector<glm::vec3>& vertices, const std::vector<uint32_t>& indices);
+
         // Compound shapes (multiple shapes combined)
         void CreateCompoundShape();
         void AddChildShape(btCollisionShape* shape, const glm::vec3& position, const glm::quat& rotation);
@@ -56,10 +63,11 @@ namespace Lunex {
         btCollisionShape* GetShape() const { return m_Shape.get(); }
         ShapeType GetShapeType() const { return m_ShapeType; }
         
-        // Offset (local position/rotation relative to body)
+        // Where the shape is, seen from the entity (in its axes, already scaled). The body is created there
         void SetOffset(const glm::vec3& position, const glm::quat& rotation = glm::quat(1, 0, 0, 0));
         glm::vec3 GetOffsetPosition() const { return m_OffsetPosition; }
         glm::quat GetOffsetRotation() const { return m_OffsetRotation; }
+        btTransform GetOffset() const;
 
         // Properties
         bool IsValid() const { return m_Shape != nullptr; }
@@ -68,14 +76,9 @@ namespace Lunex {
         void Cleanup();
 
     private:
-        std::unique_ptr<btCollisionShape> m_Shape;
+        std::shared_ptr<btCollisionShape> m_Shape;
         ShapeType m_ShapeType = ShapeType::Box;
         
-        // For triangle mesh (needs to persist)
-        std::unique_ptr<btTriangleIndexVertexArray> m_TriangleMesh;
-        std::vector<btVector3> m_Vertices;
-        std::vector<int> m_Indices;
-
         // Local offset
         glm::vec3 m_OffsetPosition = glm::vec3(0.0f);
         glm::quat m_OffsetRotation = glm::quat(1.0f, 0.0f, 0.0f, 0.0f);

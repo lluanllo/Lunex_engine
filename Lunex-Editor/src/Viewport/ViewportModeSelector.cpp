@@ -1,10 +1,13 @@
 #include "stpch.h"
 #include "ViewportModeSelector.h"
+#include "UI/Controls/ValueSlider.h"
+#include "UI/Controls/ContextMenu.h"
 
 #include "Editor/Pose/PoseSession.h"
 #include "Editor/Sculpt/SculptSession.h"
 #include "Editor/WeightPaint/WeightPaintSession.h"
 #include "Viewport/ArmatureEditTool.h"
+#include "Viewport/ScatterTool.h"
 #include "Scene/Components.h"
 
 #include <imgui.h>
@@ -31,6 +34,7 @@ namespace Lunex {
 			{ "Pose Mode", "Ctrl+Tab", "Select a rigged model with an Animator to pose it", IM_COL32(80, 160, 255, 255) },
 			{ "Weight Paint", "", "Select a skinned model to paint its weights", IM_COL32(120, 210, 90, 255) },
 			{ "Edit Armature", "", "Select a model with an Armature (add one in the inspector)", IM_COL32(255, 170, 60, 255) },
+			{ "Scatter Brush", "", "", IM_COL32(120, 230, 170, 255) },
 		};
 		static_assert(sizeof(kModes) / sizeof(kModes[0]) == static_cast<size_t>(InteractionMode::Count));
 
@@ -109,6 +113,14 @@ namespace Lunex {
 					dl->AddCircleFilled(b, s * 0.1f, line, 8);
 					break;
 				}
+				case InteractionMode::Scatter: {   // stones laid in a ring
+					const float r = s * 0.44f;
+					dl->AddCircle(c, r, (line & 0x00FFFFFF) | 0x90000000, 22, 1.2f);
+					const ImVec2 at[4] = { ImVec2(-0.35f, 0.2f), ImVec2(0.3f, 0.38f), ImVec2(0.1f, -0.35f), ImVec2(-0.55f, -0.45f) };
+					const float size[4] = { 0.27f, 0.2f, 0.24f, 0.15f };
+					for (int i = 0; i < 4; i++) dl->AddNgonFilled(ImVec2(c.x + at[i].x * r, c.y + at[i].y * r), size[i] * s, line, 5 + i % 2);
+					break;
+				}
 				default: break;
 			}
 		}
@@ -140,7 +152,8 @@ namespace Lunex {
 			const ModeInfo& info = kModes[static_cast<int>(mode)];
 			ImGui::PushID(static_cast<int>(mode));
 			const float height = allowed ? 30.0f : 44.0f;
-			const float width = 300.0f;
+			static float width = 0.0f;   // the longest reason fits
+			if (width == 0.0f) for (const ModeInfo& m : kModes) width = std::max({ width, 300.0f, ImGui::CalcTextSize(m.Unavailable).x + 48.0f });
 			const ImVec2 pos = ImGui::GetCursorScreenPos();
 			const bool clicked = ImGui::InvisibleButton((std::string(info.Name) + "##Entry").c_str(), ImVec2(width, height)) && allowed;
 			const bool hovered = ImGui::IsItemHovered();
@@ -161,7 +174,7 @@ namespace Lunex {
 		}
 	}
 
-	void ViewportModeSelector::Draw(SculptSession& session, Entity active, const ViewportRect& viewport, bool enabled) {
+	void ViewportModeSelector::Draw(SculptSession& session, ScatterTool& scatter, Entity active, const ViewportRect& viewport, bool enabled) {
 		m_Over = false;
 		if (viewport.Size().x < 300.0f || viewport.Size().y < 120.0f) return;
 		m_WrapX = viewport.Max.x - 150.0f;   // the navigation gizmo is on the right
@@ -176,7 +189,7 @@ namespace Lunex {
 		// Row 1: the mode, and what it works on
 		const InteractionMode mode = session.GetMode();
 		if (ModeButton(mode, enabled)) ImGui::OpenPopup("Mode");
-		Tip("Interaction mode: Object, Sculpt (terrains), Pose (rigged models), Weight Paint (skinned models) or Edit Armature");
+		Tip("Interaction mode: Object, Sculpt (terrains), Pose (rigged models), Weight Paint (skinned models), Edit Armature or Scatter Brush (paints objects)");
 		ImVec2 end = ImGui::GetItemRectMax();
 
 		ImGui::BeginDisabled(!enabled);
@@ -197,7 +210,7 @@ namespace Lunex {
 				if (arm.ActiveBone >= 0 && arm.ActiveBone < static_cast<int>(arm.Bones.size())) ImGui::TextColored(ImVec4(1.0f, 0.75f, 0.4f, 1.0f), "%s", arm.Bones[static_cast<size_t>(arm.ActiveBone)].Name.c_str());
 			}
 			ImGui::SameLine(0.0f, 12.0f);
-			ImGui::Checkbox("X-Axis Mirror", &ArmatureEditTool::MirrorX());
+			UI::Checkbox("X-Axis Mirror", &ArmatureEditTool::MirrorX());
 			Tip("Drag a joint (a bone's head or tail) to move it, the blue dot (or Ctrl+R) to roll the bone, Shift+N to recalculate rolls. With X-Axis Mirror, a .L / Left bone's partner .R / Right moves the same way, mirrored");
 			ImGui::EndGroup();
 			end.x = std::max(end.x, ImGui::GetItemRectMax().x);
@@ -211,12 +224,13 @@ namespace Lunex {
 
 		// Row 2: the settings of the brush (Sculpt, like Blender's tool header) or what is posed (Pose)
 		ImVec2 settingsMin(0.0f, 0.0f), settingsMax(0.0f, 0.0f);
-		if (session.IsSculpting() || session.IsPosing() || session.IsWeightPainting()) {
+		if (session.IsSculpting() || session.IsPosing() || session.IsWeightPainting() || session.IsScattering()) {
 			settingsMin = ImVec2(origin.x, end.y + kPadding + 6.0f);
 			ImGui::SetCursorScreenPos(ImVec2(settingsMin.x + kPadding, settingsMin.y + kPadding));
 			ImGui::BeginGroup();
 			if (session.IsSculpting()) DrawBrushSettings(session);
 			else if (session.IsWeightPainting()) DrawWeightSettings();
+			else if (session.IsScattering()) scatter.DrawSettings();
 			else DrawPoseInfo(active);
 			ImGui::EndGroup();
 			settingsMax = ImVec2(ImGui::GetItemRectMax().x + kPadding, ImGui::GetItemRectMax().y + kPadding);
@@ -224,13 +238,11 @@ namespace Lunex {
 		ImGui::EndDisabled();
 
 		bool popup = false;
-		ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(6.0f, 6.0f));
-		ImGui::PushStyleVar(ImGuiStyleVar_PopupRounding, 8.0f);
-		ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(4.0f, 2.0f));
-		if (ImGui::BeginPopup("Mode")) {
+		if (UI::ContextMenu::Begin("Mode")) {
 			popup = true;
-			ImGui::TextDisabled("  Interaction Mode");
+			UI::ContextMenu::Section("Interaction Mode");
 			ImGui::Separator();
+			ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(4.0f, 2.0f));   // (its rows are tall already)
 			for (int i = 0; i < static_cast<int>(InteractionMode::Count); i++) {
 				const InteractionMode entry = static_cast<InteractionMode>(i);
 				if (ModeEntry(entry, entry == mode, SculptSession::CanEnter(entry, active))) {
@@ -238,9 +250,9 @@ namespace Lunex {
 					ImGui::CloseCurrentPopup();
 				}
 			}
-			ImGui::EndPopup();
+			ImGui::PopStyleVar();
+			UI::ContextMenu::End();
 		}
-		ImGui::PopStyleVar(3);
 		ImGui::PopID();
 
 		draw->ChannelsSetCurrent(0);
@@ -276,7 +288,7 @@ namespace Lunex {
 		ImGui::DragFloat("##Radius", &brush.Radius, 0.05f, 0.05f, 10000.0f, "Radius %.2f");
 		Tip("Radius in terrain units ([ and ])");
 		next(120.0f);
-		ImGui::SliderFloat("##Strength", &brush.Strength, 0.0f, 1.0f, "Strength %.2f");
+		UI::SliderFloat("##Strength", &brush.Strength, 0.0f, 1.0f, "Strength %.2f");
 		Tip("Strength (Shift+[ and ])");
 		next(110.0f);
 		if (ImGui::BeginCombo("##Falloff", Brushes::FalloffName(brush.Falloff))) {
@@ -288,7 +300,7 @@ namespace Lunex {
 		}
 		Tip("How the effect fades towards the edge of the brush");
 		next(110.0f);
-		ImGui::SliderFloat("##Spacing", &brush.Spacing, 0.02f, 1.0f, "Spacing %.2f");
+		UI::SliderFloat("##Spacing", &brush.Spacing, 0.02f, 1.0f, "Spacing %.2f");
 		Tip("Distance between dabs, as a fraction of the radius");
 
 		switch (brush.Type) {
@@ -302,17 +314,17 @@ namespace Lunex {
 				ImGui::DragFloat("##Step", &brush.TerraceStep, 0.05f, 0.01f, 1000.0f, "Step %.2f");
 				Tip("Height of a step");
 				next(120.0f);
-				ImGui::SliderFloat("##Sharpness", &brush.TerraceSharpness, 0.0f, 1.0f, "Sharpness %.2f");
+				UI::SliderFloat("##Sharpness", &brush.TerraceSharpness, 0.0f, 1.0f, "Sharpness %.2f");
 				Tip("Flat steps with steep risers at 1");
 				break;
 			case BrushType::ThermalErosion:
 				next(120.0f);
-				ImGui::SliderFloat("##Talus", &brush.TalusAngle, 5.0f, 80.0f, "Talus %.0f deg");
+				UI::SliderFloat("##Talus", &brush.TalusAngle, 5.0f, 80.0f, "Talus %.0f deg");
 				Tip("Steepest slope that holds: steeper ones slide down");
 				break;
 			case BrushType::HydraulicErosion:
 				next(100.0f);
-				ImGui::SliderInt("##Drops", &brush.ErosionDrops, 1, 1000, "Drops %d");
+				UI::SliderInt("##Drops", &brush.ErosionDrops, 1, 1000, "Drops %d");
 				Tip("Rain drops per dab");
 				break;
 			default:
@@ -362,13 +374,13 @@ namespace Lunex {
 		}
 		Tip("Vertex group painted (Ctrl+click a bone in the viewport to pick its group)");
 		next(110.0f);
-		ImGui::SliderFloat("##Weight", &brush.Weight, 0.0f, 1.0f, "Weight %.3f");
+		UI::SliderFloat("##Weight", &brush.Weight, 0.0f, 1.0f, "Weight %.3f");
 		Tip("Weight the brush paints (Draw, Gradient). Sample tool: click to take it from the mesh");
 		next(100.0f);
 		ImGui::DragFloat("##WRadius", &brush.Radius, 0.5f, 2.0f, 1000.0f, "Radius %.0f px");
 		Tip("Radius in pixels ([ and ])");
 		next(120.0f);
-		ImGui::SliderFloat("##WStrength", &brush.Strength, 0.0f, 1.0f, "Strength %.2f");
+		UI::SliderFloat("##WStrength", &brush.Strength, 0.0f, 1.0f, "Strength %.2f");
 		Tip("Strength (Shift+[ and ])");
 		if (tool == WeightTool::Draw || tool == WeightTool::Gradient) {
 			static const char* kBlends[] = { "Mix", "Add", "Subtract", "Lighten", "Darken", "Multiply" };
@@ -386,27 +398,27 @@ namespace Lunex {
 		}
 		if (tool == WeightTool::Gradient) {
 			place(70.0f);
-			ImGui::Checkbox("Radial", &brush.RadialGradient);
+			UI::Checkbox("Radial", &brush.RadialGradient);
 			Tip("From the start point outwards (else along the line)");
 		}
 		place(125.0f);
-		ImGui::Checkbox("Auto Normalize", &wp.AutoNormalize);
+		UI::Checkbox("Auto Normalize", &wp.AutoNormalize);
 		Tip("Every vertex keeps its weights adding up to 1 (locked groups stay as they are)");
 		place(85.0f);
-		ImGui::Checkbox("X Mirror", &wp.MirrorX);
+		UI::Checkbox("X Mirror", &wp.MirrorX);
 		Tip("Paints the other side too: the mirrored vertex, in the group of the other side (Left/Right, .L/.R...)");
 		place(50.0f);
 		if (ImGui::Button("More")) ImGui::OpenPopup("WeightMore");
 		if (ImGui::BeginPopup("WeightMore")) {
-			ImGui::Checkbox("Front Faces Only", &brush.FrontFacesOnly);
-			ImGui::Checkbox("Projected Falloff", &brush.Projected);
+			UI::Checkbox("Front Faces Only", &brush.FrontFacesOnly);
+			UI::Checkbox("Projected Falloff", &brush.Projected);
 			Tip("Falloff by distance on the screen (else a sphere around the point under the mouse)");
-			ImGui::Checkbox("Accumulate", &brush.Accumulate);
+			UI::Checkbox("Accumulate", &brush.Accumulate);
 			Tip("Dabs of one stroke build up (else a stroke stops at what one dab gives)");
-			ImGui::Checkbox("Zero Weights Black", &wp.ShowZeroBlack);
+			UI::Checkbox("Zero Weights Black", &wp.ShowZeroBlack);
 			Tip("Vertices out of the group in black");
 			ImGui::SetNextItemWidth(140.0f);
-			ImGui::SliderFloat("Spacing", &brush.Spacing, 0.02f, 1.0f, "%.2f");
+			UI::SliderFloat("Spacing", &brush.Spacing, 0.02f, 1.0f, "%.2f");
 			ImGui::EndPopup();
 		}
 	}

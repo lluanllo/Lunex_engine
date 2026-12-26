@@ -9,6 +9,7 @@
  * light nothing in view get none.
  */
 
+#include "Renderer/Shadows/ShadowTypes.h"
 #include "Renderer/Vulkan/SceneRenderer/Gather/SceneFrameData.h"
 
 #include <vector>
@@ -22,6 +23,7 @@ namespace Lunex::VulkanScene {
 
 	struct SunShadowFit {
 		int Count = 0;                               // cascades in use (orthographic views: one)
+		uint32_t CascadeSize = 2048;                 // texels of the side of each
 		glm::mat4 ViewProj[kSunCascades]{};          // light clip space of each cascade (its whole tile)
 		glm::mat4 View[kSunCascades]{};              // light view of each (caster culling)
 		float Radius[kSunCascades]{};                // half size of each box (world)
@@ -33,7 +35,8 @@ namespace Lunex::VulkanScene {
 		bool Touches(int i, const glm::vec3& center, float radius) const;
 	};
 
-	SunShadowFit FitSunShadow(const VulkanRenderView& view, const glm::mat4& viewProj, const glm::vec3& sunDirection);
+	// `shadows`: as they are drawn (Quality::Shadows)
+	SunShadowFit FitSunShadow(const VulkanRenderView& view, const glm::mat4& viewProj, const glm::vec3& sunDirection, const ShadowConfig& shadows);
 
 	struct LocalShadowLayout {
 		// Visible: the tile's frustum reaches into the view (else nothing it shadows is seen)
@@ -41,10 +44,11 @@ namespace Lunex::VulkanScene {
 		struct Owner { glm::vec3 LightPos; float Range; int Entity; bool Visible = true; float TexelSlope = 0.0f; };
 		std::vector<GPULocalShadow> Tiles;   // matrices + atlas rectangles
 		std::vector<Owner> Owners;           // per tile: the light (casters out of range are skipped)
+		uint32_t AtlasSize = kLocalShadowSize;
 		uint32_t TileSize = 1024;
 	};
 
 	// Writes each light's first tile into its Cone.z; lights that do not fit or are out of `view` keep -1
-	LocalShadowLayout LayoutLocalShadows(std::vector<GPULight>& lights, std::vector<LocalShadowCandidate>& candidates, const ViewFrustum& view);
+	LocalShadowLayout LayoutLocalShadows(std::vector<GPULight>& lights, std::vector<LocalShadowCandidate>& candidates, const ViewFrustum& view, const ShadowConfig& shadows);
 
 }

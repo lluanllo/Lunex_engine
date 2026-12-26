@@ -8,7 +8,7 @@
  * counters of the main view for the frame profiler.
  *
  * Order of a frame: BeginFrame -> Scene update (geometry) -> AfterSceneUpdate -> the Vulkan
- * scene render (if Vulkan) -> ReportCounters.
+ * scene render (if Vulkan) -> ReportFrameCounters (Renderer/Benchmark/FrameCounters.h).
  */
 
 #include "Core/Core.h"
@@ -35,10 +35,6 @@ namespace Lunex {
 		// modes here (Vulkan: VulkanRenderView::Wireframe)
 		void AfterSceneUpdate(Scene& scene, SceneMode mode, EditorCamera& camera, const Ref<Framebuffer>& target,
 			ViewportShading shading, const EntitySelection& selection);
-
-		// Draw calls, meshes and triangles of the main view: call before any preview renders,
-		// they reset the same stats
-		void ReportCounters();
 
 	}
 

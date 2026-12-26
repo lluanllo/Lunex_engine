@@ -23,6 +23,7 @@ namespace Lunex {
 		};
 		struct Output {
 			Geo::ModelConversion::ModelData Model;
+			std::vector<Geo::ParticleEmitter> Emitters;
 			std::vector<std::string> Dependencies;   // entities Object Info read
 			std::vector<Message> Errors;
 			bool UsesTime = false;

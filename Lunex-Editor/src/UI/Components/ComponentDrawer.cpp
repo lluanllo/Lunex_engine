@@ -6,6 +6,7 @@
 #include "stpch.h"
 #include "ComponentDrawer.h"
 #include "PropertyCard.h"
+#include "UI/Controls/ContextMenu.h"
 
 #include "ImGui/ImGuiLayer.h"
 
@@ -38,11 +39,11 @@ namespace Lunex::UI {
 	}
 
 	ComponentCategory ComponentDrawer::CategoryOf(const std::string& name) {
-		if (Has(name, "Collider") || Has(name, "Rigidbody") || Has(name, "Character") || name == "Joint" || name == "Cloth" || name == "Ragdoll") return ComponentCategory::Physics;
+		if (Has(name, "Collider") || Has(name, "Rigidbody") || Has(name, "Character") || name == "Joint" || name == "Cloth" || name == "Soft Body" || name == "Water" || name == "Ragdoll" || name == "Destructible") return ComponentCategory::Physics;
 		if (Has(name, "Script") || name == "Blueprint" || name == "Behavior Tree" || name == "Sequence" || name == "Gameplay Tags" || Has(name, "Interact")
-			|| Has(name, "Nav ") || name == "Perception" || name == "Network Object") return ComponentCategory::Logic;
-		if (name == "Animator" || name == "Rig" || name == "Skin Weights" || name == "Shape Keys" || name == "Armature") return ComponentCategory::Animation;
-		if (Has(name, "Audio") || name == "Music") return ComponentCategory::Audio;
+			|| Has(name, "Nav ") || name == "Perception" || name == "Network Object" || name == "Curve" || name == "Route") return ComponentCategory::Logic;
+		if (name == "Animator" || name == "Bone Attachment" || name == "Rig" || name == "Skin Weights" || name == "Shape Keys" || name == "Armature") return ComponentCategory::Animation;
+		if (Has(name, "Audio") || name == "Music" || name == "Footsteps") return ComponentCategory::Audio;
 		if (Has(name, "UI")) return ComponentCategory::Interface;
 		if (name == "Transform") return ComponentCategory::Object;
 		return ComponentCategory::Rendering;
@@ -101,6 +102,7 @@ namespace Lunex::UI {
 		}
 		else if (name == "Animator") { dl->AddCircle(at(8, 3.2f), 1.9f * u, col, 12, w); line(8, 5, 8, 10); line(8, 6.5f, 3.5f, 8.5f); line(8, 6.5f, 12.5f, 5); line(8, 10, 5, 14.5f); line(8, 10, 11.5f, 14); }
 		else if (name == "Particle System") { const float d[][3] = { { 8, 12, 2 }, { 5, 8, 1.5f }, { 11, 8, 1.5f }, { 8, 5, 1.2f }, { 3, 3.5f, 1 }, { 13, 4, 1 } }; for (auto& c : d) dl->AddCircleFilled(at(c[0], c[1]), c[2] * u, col); }
+		else if (Has(name, "Gas ")) { dl->PathLineTo(at(8, 1.5f)); dl->PathBezierCubicCurveTo(at(9, 5), at(13, 6.5f), at(13, 10)); dl->PathBezierCubicCurveTo(at(13, 13), at(10.5f, 14.5f), at(8, 14.5f)); dl->PathBezierCubicCurveTo(at(5.5f, 14.5f), at(3, 13), at(3, 10)); dl->PathBezierCubicCurveTo(at(3, 7.5f), at(5, 7), at(5.5f, 5.5f)); dl->PathStroke(col, ImDrawFlags_Closed, w); dl->AddCircleFilled(at(8, 11.2f), 1.9f * u, col); }
 		else if (Has(name, "UI")) { dl->AddRect(at(1.5f, 3), at(14.5f, 13), col, 1.5f, 0, w); dl->AddRectFilled(at(4, 8.5f), at(12, 11), col, 1.0f); line(4, 5.8f, 9, 5.8f); }
 		else if (name == "Gameplay Tags") { dl->PathLineTo(at(2, 3)); dl->PathLineTo(at(9, 3)); dl->PathLineTo(at(14.5f, 8.5f)); dl->PathLineTo(at(8.5f, 14)); dl->PathLineTo(at(2, 8.5f)); dl->PathStroke(col, ImDrawFlags_Closed, w); dl->AddCircleFilled(at(5.3f, 6), 1.3f * u, col); }
 		else if (name == "Behavior Tree") { dl->AddCircleFilled(at(8, 3), 2.0f * u, col); line(8, 5, 8, 8); line(3, 8, 13, 8); for (float x : { 3.0f, 8.0f, 13.0f }) { line(x, 8, x, 11); dl->AddCircle(at(x, 12.8f), 1.7f * u, col, 12, w); } }
@@ -114,10 +116,18 @@ namespace Lunex::UI {
 		else if (name == "Interactable") { dl->AddCircle(at(8, 8), 6.2f * u, col, 24, w); dl->AddCircleFilled(at(8, 8), 2.6f * u, col); }
 		else if (name == "Interactor") { dl->AddCircle(at(4, 8), 2.2f * u, col, 12, w); line(7.5f, 8, 14, 8); line(11, 5, 14, 8); line(11, 11, 14, 8); }
 		else if (name == "Cloth") { for (int i = 0; i < 3; i++) { const float y = 3.5f + i * 4.5f; dl->AddBezierCubic(at(2, y), at(6, y - 2.5f), at(10, y + 2.5f), at(14, y), col, w); } line(2, 3.5f, 2, 12.5f); line(14, 3.5f, 14, 12.5f); line(8, 3.5f, 8, 12.5f); }
+		else if (name == "Render Style") { dl->AddCircle(at(8, 8), 5.6f * size / 16.0f, col, 0, w); for (int i = 0; i < 3; i++) line(6.0f + i * 2.2f, 12.6f - i * 1.0f, 12.4f - i * 0.4f, 6.2f + i * 2.4f); }
+		else if (name == "Water") { for (int i = 0; i < 3; i++) { const float y = 4.0f + i * 4.0f; dl->AddBezierCubic(at(1.5f, y), at(4, y - 3.0f), at(5.5f, y + 3.0f), at(8, y), col, w); dl->AddBezierCubic(at(8, y), at(10.5f, y - 3.0f), at(12, y + 3.0f), at(14.5f, y), col, w); } }
+		else if (name == "Soft Body") { dl->AddBezierCubic(at(2.5f, 12.5f), at(1.5f, 5), at(5, 3), at(8, 3), col, w); dl->AddBezierCubic(at(8, 3), at(11, 3), at(14.5f, 5), at(13.5f, 12.5f), col, w); dl->AddBezierCubic(at(2.5f, 12.5f), at(5, 14.5f), at(11, 14.5f), at(13.5f, 12.5f), col, w); dl->AddBezierCubic(at(5, 6.5f), at(6, 5), at(7.5f, 5), at(8, 5.2f), col, w); }
+		else if (name == "Destructible") { line(3, 3, 9, 2.5f); line(9, 2.5f, 7.5f, 6.5f); line(7.5f, 6.5f, 3, 7.5f); line(3, 7.5f, 3, 3); line(11, 3.5f, 14, 6); line(14, 6, 10, 9); line(10, 9, 11, 3.5f); line(3.5f, 10, 7.5f, 9); line(7.5f, 9, 9, 13.5f); line(9, 13.5f, 4, 13); line(4, 13, 3.5f, 10); }
 		else if (name == "Ragdoll") { dl->AddCircle(at(8, 3.2f), 1.9f * u, col, 12, w); line(8, 5.2f, 8, 10); line(3.5f, 9, 8, 6.5f); line(8, 6.5f, 12.5f, 5); line(8, 10, 5, 14); line(8, 10, 12, 13); }
+		else if (name == "Bone Attachment") { line(3, 13, 9, 7); dl->AddCircle(at(3, 13), 1.6f * u, col, 12, w); dl->AddRect(at(8, 2), at(14, 8), col, 1.0f * u, 0, w); }
 		else if (name == "Joint") { dl->AddCircle(at(4, 12), 2.6f * u, col, 14, w); dl->AddCircle(at(12, 4), 2.6f * u, col, 14, w); line(6, 10, 10, 6); }
 		else if (name == "Network Object") { line(8, 3.5f, 3.5f, 12); line(8, 3.5f, 12.5f, 12); line(3.5f, 12, 12.5f, 12); dl->AddCircleFilled(at(8, 3.5f), 2.1f * u, col); dl->AddCircleFilled(at(3.5f, 12), 2.1f * u, col); dl->AddCircleFilled(at(12.5f, 12), 2.1f * u, col); }
+		else if (name == "Footsteps") { dl->AddRectFilled(at(3, 3), at(7, 9), col, 2.0f * u); dl->AddCircleFilled(at(5, 11.4f), 1.6f * u, col); dl->AddRectFilled(at(9.5f, 6), at(13.5f, 12), col, 2.0f * u); dl->AddCircleFilled(at(11.5f, 14.4f), 1.6f * u, col); }
 		else if (name == "Music") { dl->AddCircleFilled(at(4.5f, 12), 2.3f * u, col); dl->AddCircleFilled(at(11.5f, 10.5f), 2.3f * u, col); line(6.6f, 12, 6.6f, 3.5f); line(13.6f, 10.5f, 13.6f, 2); dl->AddQuadFilled(at(6, 3.5f), at(14.2f, 2), at(14.2f, 4.5f), at(6, 6), col); }
+		else if (name == "Audio Zone") { dl->AddCircle(at(8, 8), 6.4f * u, col, 24, w); dl->AddTriangleFilled(at(4.5f, 8), at(8.5f, 4.8f), at(8.5f, 11.2f), col); dl->PathArcTo(at(8, 8), 3.2f * u, -0.8f, 0.8f, 8); dl->PathStroke(col, 0, w); }
+		else if (name == "Audio Parameter") { line(2, 12.5f, 6, 11); line(6, 11, 10, 4.5f); line(10, 4.5f, 14, 3.5f); dl->AddCircleFilled(at(10, 4.5f), 2.0f * u, col); line(2, 14.5f, 14, 14.5f); }
 		else if (Has(name, "Audio")) {
 			dl->AddTriangleFilled(at(2, 8), at(8, 3), at(8, 13), col); dl->AddRectFilled(at(1.5f, 6), at(5, 10), col);
 			dl->PathArcTo(at(8, 8), 3.5f * u, -0.8f, 0.8f, 8); dl->PathStroke(col, 0, w);
@@ -210,12 +220,12 @@ namespace Lunex::UI {
 		ImGui::PushID(name.c_str());   // the menu popup lives next to the card
 		const PropertyCardState card = BeginPropertyCard(name.c_str(), options);
 		if (card.MenuClicked) ImGui::OpenPopup("ComponentSettings");
-		if (ImGui::BeginPopup("ComponentSettings")) {
-			if (ImGui::MenuItem("Collapse all")) s_Filter.ForceOpen = 0;
-			if (ImGui::MenuItem("Expand all")) s_Filter.ForceOpen = 1;
+		if (ContextMenu::Begin("ComponentSettings")) {
+			if (ContextMenu::Item("Collapse all", Icon::ChevronRight)) s_Filter.ForceOpen = 0;
+			if (ContextMenu::Item("Expand all", Icon::ChevronDown)) s_Filter.ForceOpen = 1;
 			ImGui::Separator();
-			if (ImGui::MenuItem("Remove component")) result.removeClicked = true;
-			ImGui::EndPopup();
+			if (ContextMenu::DangerItem("Remove component", Icon::Trash)) result.removeClicked = true;
+			ContextMenu::End();
 		}
 		result.isOpen = card.Open;
 		if (!card.Open) ImGui::PopID();

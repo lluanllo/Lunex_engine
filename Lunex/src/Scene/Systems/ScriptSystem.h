@@ -30,6 +30,8 @@ namespace Lunex {
 		void OnAttach(SceneContext& context) override;
 		void OnDetach() override;
 		
+		PreloadStep OnPreload() override;   // the scripts that changed are compiled
+		void OnRuntimePrepare(SceneMode mode) override;
 		void OnRuntimeStart(SceneMode mode) override;
 		void OnRuntimeStop() override;
 		
@@ -53,9 +55,9 @@ namespace Lunex {
 		ScriptingEngine* GetScriptingEngine() const { return m_ScriptingEngine.get(); }
 		
 		/**
-		 * @brief Reload all scripts
+		 * @brief While the game runs: scripts compiled again are replaced by their new version. Returns how many
 		 */
-		void ReloadScripts();
+		size_t ReloadScripts();
 		
 	private:
 		void UpdateNativeScripts(Timestep ts);

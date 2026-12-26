@@ -1,13 +1,17 @@
 #include "stpch.h"
+#include "Scene/Systems/ForceFieldSystem.h"
 #include "ClothSystem.h"
 
 #include "Scene/Components.h"
 #include "Scene/Entity.h"
 #include "Scene/Scene.h"
+#include "Physics/BodyOwner.h"
 #include "Physics/Physics.h"
 #include "Resources/Mesh/Model.h"
 #include "Core/JobSystem/JobSystem.h"
 #include "Cloth/ClothColliders.h"
+#include "Physics/SoftBody/SoftBodySolver.h"
+#include "Scene/Systems/SoftBodySystem.h"
 
 #include <algorithm>
 #include <cmath>
@@ -18,6 +22,7 @@ namespace Lunex {
 	namespace {
 		// Particles never move faster (m/s)
 		constexpr float kMaxSpeed = 60.0f;
+		constexpr float kHandSpeed = 20.0f;      // m/s: of a hand that holds it
 
 		glm::vec3 FromBt(const btVector3& v) { return { v.x(), v.y(), v.z() }; }
 		btVector3 ToBt(const glm::vec3& v) { return btVector3(v.x, v.y, v.z); }
@@ -32,7 +37,7 @@ namespace Lunex {
 			std::vector<btCollisionObject*> Objects;
 			bool process(const btBroadphaseProxy* proxy) override {
 				auto* obj = static_cast<btCollisionObject*>(proxy->m_clientObject);
-				if (obj && obj->hasContactResponse()) Objects.push_back(obj);
+				if (obj && obj->hasContactResponse() && !BodyOwner::IsLooseFirm(obj)) Objects.push_back(obj);
 				return true;
 			}
 		};
@@ -187,6 +192,7 @@ namespace Lunex {
 		glm::mat4 PinWorld{ 1.0f };
 		glm::vec3 Gravity{ 0.0f, -9.81f, 0.0f };
 		std::vector<Cloth::Collider> Colliders;
+		ForceFields Fields;
 		struct Push { btRigidBody* Body; btVector3 Impulse, At; };
 		std::vector<Push> Pushes;
 	};
@@ -208,6 +214,7 @@ namespace Lunex {
 		const float dt = std::min(static_cast<float>(ts), 1.0f / 30.0f);
 		if (dt <= 0.0f) return;
 		std::vector<Work> work;
+		const ForceFields fields = ForceFieldSystem::Gather(*m_Context->OwningScene, ForceField::Cloth);
 		for (auto e : m_Context->Registry->view<ClothComponent, TransformComponent, MeshComponent>()) {
 			auto& cloth = m_Context->Registry->get<ClothComponent>(e);
 			if (!cloth.Runtime) Build(e, cloth);   // spawned while running
@@ -215,7 +222,7 @@ namespace Lunex {
 			Work w;
 			w.Entity = e;
 			w.Cloth = &cloth;
-			Prepare(w, dt);
+			Prepare(w, fields, dt);
 			work.push_back(std::move(w));
 		}
 		// Every cloth on its own; what they do to the bodies is applied afterwards, in order
@@ -230,7 +237,76 @@ namespace Lunex {
 		}
 	}
 
-	void ClothSystem::Prepare(Work& work, float dt) {
+	// ========================================================================
+	// A HAND ON IT
+	// ========================================================================
+
+	bool ClothSystem::Meets(const ClothComponent& cloth, const glm::vec3& from, const glm::vec3& direction, float& distance, glm::vec3& normal) {
+		const ClothRuntime* rt = cloth.Runtime.get();
+		if (!rt) return false;
+		bool found = false;
+		for (size_t t = 0; t < rt->TriangleAlive.size(); t++) {
+			if (!rt->TriangleAlive[t]) continue;
+			const glm::vec3 a = rt->Particles[rt->Triangles[t * 3]].Position;
+			const glm::vec3 ab = rt->Particles[rt->Triangles[t * 3 + 1]].Position - a, ac = rt->Particles[rt->Triangles[t * 3 + 2]].Position - a;
+			const glm::vec3 p = glm::cross(direction, ac);
+			const float det = glm::dot(ab, p);
+			if (std::abs(det) < 1e-12f) continue;
+			const glm::vec3 s = from - a, q = glm::cross(s, ab);
+			const float u = glm::dot(s, p) / det, v = glm::dot(direction, q) / det, at = glm::dot(ac, q) / det;
+			if (u < 0.0f || v < 0.0f || u + v > 1.0f || at <= 0.0f || at >= distance) continue;
+			distance = at;
+			normal = glm::normalize(glm::cross(ab, ac));
+			if (glm::dot(normal, direction) > 0.0f) normal = -normal;
+			found = true;
+		}
+		return found;
+	}
+
+	bool ClothSystem::Hold(ClothComponent& cloth, const glm::vec3& point) {
+		if (!cloth.Runtime) return false;
+		LetGo(cloth);
+		ClothRuntime& rt = *cloth.Runtime;
+		float nearest = 1e30f, side = 0.0f;
+		for (const auto& p : rt.Particles) if (p.InvMass > 0.0f) nearest = std::min(nearest, glm::distance(p.Position, point));
+		for (const auto& edge : rt.Stretch) side += edge.Rest;
+		if (nearest > 1e29f || rt.Stretch.empty()) return false;
+		const float radius = std::max(nearest * 1.01f, 1.5f * side / static_cast<float>(rt.Stretch.size()));
+		for (uint32_t i = 0; i < rt.Particles.size(); i++) {
+			auto& p = rt.Particles[i];
+			if (p.InvMass == 0.0f || glm::distance(p.Position, point) > radius) continue;
+			rt.Hand.push_back({ i, p.Position - point, p.InvMass });
+			p.InvMass = 0.0f;
+		}
+		rt.HandAt = rt.HandGoal = point;
+		return true;
+	}
+
+	bool ClothSystem::MoveHeld(ClothComponent& cloth, const glm::vec3& point, glm::vec3& at) {
+		if (!cloth.Runtime || cloth.Runtime->Hand.empty()) return false;
+		cloth.Runtime->HandGoal = point;
+		at = cloth.Runtime->HandAt;
+		return true;
+	}
+
+	void ClothSystem::LetGo(ClothComponent& cloth) {
+		if (!cloth.Runtime) return;
+		for (const auto& held : cloth.Runtime->Hand) cloth.Runtime->Particles[held.Particle].InvMass = held.InvMass;
+		cloth.Runtime->Hand.clear();
+	}
+
+	void ClothSystem::Push(ClothComponent& cloth, const glm::vec3& point, const glm::vec3& impulse, float radius) {
+		if (!cloth.Runtime) return;
+		std::vector<ClothRuntime::Particle*> hit;
+		for (auto& p : cloth.Runtime->Particles) if (p.InvMass > 0.0f && glm::distance(p.Position, point) <= radius) hit.push_back(&p);
+		for (auto* p : hit) {
+			const glm::vec3 change = impulse * (p->InvMass / static_cast<float>(hit.size()));
+			const float speed = glm::length(change);
+			p->Velocity += speed > kMaxSpeed ? change * (kMaxSpeed / speed) : change;
+		}
+	}
+
+	void ClothSystem::Prepare(Work& work, const ForceFields& fields, float dt) {
 		ClothComponent& cloth = *work.Cloth;
 		auto& particles = cloth.Runtime->Particles;
 		const entt::entity e = work.Entity;
@@ -240,6 +316,13 @@ namespace Lunex {
 		Entity target;
 		if (cloth.PinTarget != 0) target = m_Context->OwningScene->GetEntityByUUID(cloth.PinTarget);
 		work.PinWorld = m_Context->OwningScene->GetWorldTransform(target ? target : entity);
+		if (ClothRuntime& rt = *cloth.Runtime; !rt.Hand.empty()) {
+			const glm::vec3 way = rt.HandGoal - rt.HandAt;
+			const float length = glm::length(way), most = kHandSpeed * dt;
+			rt.HandAt += length > most ? way * (most / length) : way;
+			const glm::mat4 toPin = glm::inverse(work.PinWorld);
+			for (const auto& held : rt.Hand) particles[held.Particle].PinLocal = glm::vec3(toPin * glm::vec4(rt.HandAt + held.Offset, 1.0f));
+		}
 
 		// Colliders near the cloth
 		btDiscreteDynamicsWorld* world = nullptr;
@@ -248,6 +331,7 @@ namespace Lunex {
 			work.Gravity = FromBt(world->getGravity());
 			glm::vec3 mn(1e30f), mx(-1e30f);
 			for (const auto& p : particles) { mn = glm::min(mn, p.Position); mx = glm::max(mx, p.Position); }
+			if (!fields.Empty()) work.Fields = ForceFieldSystem::For(fields, ForceField::Cloth, mn, mx, world);
 			const glm::vec3 margin(cloth.Thickness + 0.25f);
 			OverlapCallback overlap;
 			world->getBroadphase()->aabbTest(ToBt(mn - margin), ToBt(mx + margin), overlap);
@@ -255,6 +339,24 @@ namespace Lunex {
 			// Where the particles can get during this step
 			const glm::vec3 reach(cloth.Thickness + kMaxSpeed * dt);
 			work.Colliders = Cloth::Gather(overlap.Objects, mn - reach, mx + reach, cloth.Thickness);
+
+			// The sweeps of a step are against things that stay where they are. A soft body swells and swings: what it went
+			// through since the last step goes out with it
+			for (btCollisionObject* o : overlap.Objects) {
+				if (!BodyOwner::IsSoft(o)) continue;
+				const entt::entity owner = BodyOwner::Of(o);
+				const auto* soft = m_Context->Registry->valid(owner) ? m_Context->Registry->try_get<SoftBodyComponent>(owner) : nullptr;
+				const SoftBody* body = soft ? SoftBodySystem::BodyIn(*soft) : nullptr;
+				if (!body) continue;
+				const SoftProbe probe(*body, cloth.Thickness);
+				for (auto& p : particles) {
+					glm::vec3 normal;
+					float depth;
+					if (p.InvMass == 0.0f || !probe.Out(p.Position, cloth.Thickness, normal, depth)) continue;
+					p.Position += normal * depth;
+					p.Velocity += normal * std::max(depth / dt - glm::dot(p.Velocity, normal), 0.0f) * 0.5f;
+				}
+			}
 		}
 
 	}
@@ -278,6 +380,12 @@ namespace Lunex {
 		// Gusts change slowly: once per step for each triangle, not every substep
 		const bool windy = glm::length(windBase) > 1e-4f;
 		const bool aero = windy || cloth.AirDrag > 0.0f;
+		// (the fields too change slowly: once per step, for each particle)
+		std::vector<FieldEffect> effects;
+		if (!work.Fields.Empty()) {
+			effects.reserve(particles.size());
+			for (const auto& p : particles) effects.push_back(work.Fields.At(p.Position));
+		}
 		std::vector<float> gusts;
 		if (windy) {
 			gusts.assign(rt.TriangleAlive.size(), 1.0f);
@@ -297,7 +405,8 @@ namespace Lunex {
 					const glm::vec3 n = glm::cross(b.Position - a.Position, c.Position - a.Position);
 					const float area2 = glm::length(n);
 					if (area2 < 1e-8f) continue;
-					const glm::vec3 wind = windy ? windBase * gusts[t] : glm::vec3(0.0f);
+					glm::vec3 wind = windy ? windBase * gusts[t] : glm::vec3(0.0f);
+					if (!effects.empty()) for (int k = 0; k < 3; k++) wind += effects[rt.Triangles[t * 3 + k]].Air / 3.0f;
 					const glm::vec3 rel = wind - (a.Velocity + b.Velocity + c.Velocity) / 3.0f;
 					const glm::vec3 unit = n / area2;
 					const glm::vec3 force = unit * glm::dot(unit, rel) * (area2 * 0.5f) * cloth.AirDrag;
@@ -308,6 +417,10 @@ namespace Lunex {
 			const float pinT = static_cast<float>(s + 1) / substeps;
 			for (auto& p : particles) {
 				p.Previous = p.Position;
+				if (!effects.empty() && p.InvMass > 0.0f) {
+					const FieldEffect& at = effects[static_cast<size_t>(&p - particles.data())];
+					p.Velocity = (p.Velocity + at.Push * h) * std::exp(-at.Thick * h);
+				}
 				if (p.InvMass == 0.0f) {
 					const glm::vec3 goal = glm::vec3(pinWorld * glm::vec4(p.PinLocal, 1.0f));
 					p.Position += (goal - p.Position) * (1.0f / static_cast<float>(substeps - s));

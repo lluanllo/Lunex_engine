@@ -1,9 +1,11 @@
 ﻿#include "stpch.h"
 #include "Application.h"
+#include "Assets/Materials/MaterialAsset.h"
 #include "Network/NetSession.h"
 #include "Plugins/PluginManager.h"
 
 #include "Renderer/Renderer.h"
+#include "Renderer/Textures/TextureStreaming.h"
 #include "Core/JobSystem/JobSystem.h"
 #include "RHI/RHI.h"
 #include "RHI/Vulkan/VulkanContext.h"
@@ -16,7 +18,9 @@
 #include "Input.h"
 
 #include <GLFW/glfw3.h>
+#include <chrono>
 #include <filesystem>
+#include <thread>
 
 namespace Lunex{	
 	Application* Application::s_Instance = nullptr;
@@ -133,7 +137,6 @@ namespace Lunex{
 		
 		LNX_PROFILE_FUNCTION();
 		EventDispatcher dispatcher(e);
-		dispatcher.Dispatch<WindowCloseEvent>(LNX_BIND_EVENT_FN(Application::OnWindowClose));
 		dispatcher.Dispatch<WindowResizeEvent>(LNX_BIND_EVENT_FN(Application::OnWindowResize));
 		
 		for (auto it = m_LayerStack.end(); it != m_LayerStack.begin();) {
@@ -141,6 +144,12 @@ namespace Lunex{
 			if (e.m_Handled)
 				break;
 			(*it)->OnEvent(e);
+		}
+
+		// After the layers: one that handles the close request (unsaved changes) keeps it open
+		if (e.GetEventType() == EventType::WindowClose) {
+			if (!e.m_Handled) dispatcher.Dispatch<WindowCloseEvent>(LNX_BIND_EVENT_FN(Application::OnWindowClose));
+			else if (m_Minimized) glfwRestoreWindow(static_cast<GLFWwindow*>(m_Window->GetNativeWindow()));
 		}
 	}
 	
@@ -158,11 +167,13 @@ namespace Lunex{
 			
 			// Update Asset System (hot-reload, async callbacks)
 			AssetManager::Update(timestep.GetSeconds());
+			MaterialAsset::UpdateShaderFiles();
 
 			AudioEngine::Update(timestep.GetSeconds());
 
 			// Vulkan: acquire the swapchain image and open the frame's command buffer before any rendering
 			if (RHI::GetCurrentAPI() == RHI::GraphicsAPI::Vulkan && !m_Minimized) RHI::Vk::VulkanContext::Get().BeginFrame();
+			if (!m_Minimized) TextureStreaming::Update();
 			
 			if (!m_Minimized) {
 				{
@@ -183,6 +194,7 @@ namespace Lunex{
 			}
 			
 			m_Window->OnUpdate();
+			if (m_Minimized) std::this_thread::sleep_for(std::chrono::milliseconds(15));   // (nothing is drawn: it would only spin)
 		}
 	}
 	

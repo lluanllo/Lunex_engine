@@ -15,6 +15,7 @@ namespace Lunex::ComponentSerializers::Entries {
 	ComponentSerializer Transform();
 	ComponentSerializer Group();
 	ComponentSerializer Hidden();
+	ComponentSerializer PrefabLink();
 	ComponentSerializer Relationship();
 
 	// RenderComponentSerializers.cpp
@@ -26,6 +27,11 @@ namespace Lunex::ComponentSerializers::Entries {
 	ComponentSerializer GeometryNodes();
 	ComponentSerializer Terrain();
 	ComponentSerializer Volume();
+	ComponentSerializer GasDomain();
+	ComponentSerializer GasSource();
+	ComponentSerializer Curve();
+	ComponentSerializer Route();
+	ComponentSerializer Footsteps();
 	ComponentSerializer Material();
 	ComponentSerializer Light();
 	ComponentSerializer Texture();
@@ -45,6 +51,12 @@ namespace Lunex::ComponentSerializers::Entries {
 	ComponentSerializer ConeCollider3D();
 	ComponentSerializer CharacterController3D();
 	ComponentSerializer Cloth();
+	ComponentSerializer Destructible();
+	ComponentSerializer SoftBody();
+	ComponentSerializer Water();
+	ComponentSerializer Field();
+	ComponentSerializer LooseGround();
+	ComponentSerializer RenderStyle();
 	ComponentSerializer Ragdoll();
 	ComponentSerializer Joint();
 
@@ -52,6 +64,7 @@ namespace Lunex::ComponentSerializers::Entries {
 	ComponentSerializer Blueprint();
 	ComponentSerializer Script();
 	ComponentSerializer Animator();
+	ComponentSerializer BoneAttachment();
 	ComponentSerializer Rig();
 	ComponentSerializer SkinWeights();
 	ComponentSerializer ShapeKeys();
@@ -72,6 +85,7 @@ namespace Lunex::ComponentSerializers::Entries {
 	ComponentSerializer AudioSource();
 	ComponentSerializer AudioListener();
 	ComponentSerializer AudioReverbZone();
+	ComponentSerializer AudioParameter();
 	ComponentSerializer Music();
 	ComponentSerializer NetworkObject();
 

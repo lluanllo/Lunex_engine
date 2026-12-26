@@ -1,11 +1,14 @@
 #include "stpch.h"
 #include "SceneRenderSystem.h"
+#include "AudioSystem.h"
+#include "Audio/AudioSpace.h"
 #include "ParticleSystem.h"
 #include "Renderer/RenderOptions.h"
 #include "Core/JobSystem/JobSystem.h"
 #include "Core/FrameProfiler.h"
 
 #include "Scene/Components.h"
+#include "Scene/DrawnMesh.h"
 #include "Scene/Entity.h"
 #include "Scene/Scene.h"
 #include "Renderer/Renderer2D.h"
@@ -20,6 +23,8 @@
 #include "Renderer/Vulkan/VulkanSceneRenderer.h"
 
 #include <algorithm>
+#include <functional>
+#include <unordered_set>
 #include <glm/gtc/constants.hpp>
 
 namespace Lunex {
@@ -30,12 +35,52 @@ namespace Lunex {
 
 	void SceneRenderSystem::OnAttach(SceneContext& context) {
 		m_Context = &context;
-		LNX_LOG_INFO("SceneRenderSystem attached");
+		LNX_LOG_TRACE("SceneRenderSystem attached");
 	}
 
 	void SceneRenderSystem::OnDetach() {
 		m_Context = nullptr;
-		LNX_LOG_INFO("SceneRenderSystem detached");
+		LNX_LOG_TRACE("SceneRenderSystem detached");
+	}
+
+	static void ForEachPlacedMesh(entt::registry& registry, const std::function<void(const Ref<Mesh>&)>& fn) {
+		std::unordered_set<const Model*> seen;
+		for (auto e : registry.view<MeshComponent>())
+			if (const auto& model = registry.get<MeshComponent>(e).MeshModel; model && seen.insert(model.get()).second)
+				for (const auto& mesh : model->GetMeshes()) fn(mesh);
+	}
+
+	// (OpenGL has the meshes there since the model was made)
+	PreloadStep SceneRenderSystem::OnPreload() {
+		const bool vulkan = RHI::GetCurrentAPI() == RHI::GraphicsAPI::Vulkan;
+		if (!m_Preloading) {
+			m_Preloading = true;
+			if (vulkan) ForEachPlacedMesh(*m_Context->Registry, [this](const Ref<Mesh>& mesh) { m_ToPreload.push_back(mesh); });
+		}
+		const PreloadStep interface_ = m_Interface.Step(*m_Context->Registry);
+		if (interface_ == PreloadStep::More || !vulkan) return interface_;
+		auto& renderer = VulkanSceneRenderer::Get();
+		if (!m_ToPreload.empty()) {
+			renderer.PrepareMesh(*m_ToPreload.back());
+			m_ToPreload.pop_back();
+			return PreloadStep::More;
+		}
+		// All there: what the rays need of them
+		if (!m_TracedListed) {
+			m_TracedListed = true;
+			for (auto e : m_Context->Registry->view<TransformComponent, MeshComponent>()) m_TracedToPreload.push_back(e);
+		}
+		if (m_TracedToPreload.empty()) return interface_;
+		const entt::entity e = m_TracedToPreload.back();
+		m_TracedToPreload.pop_back();
+		if (!m_Context->Registry->valid(e) || !m_Context->Registry->all_of<TransformComponent, MeshComponent>(e)) return PreloadStep::More;
+		for (const auto& [mesh, glows] : renderer.TracedMeshes(*m_Context->OwningScene, e)) renderer.PrepareTraced(*mesh, glows);
+		return PreloadStep::More;
+	}
+
+	void SceneRenderSystem::KeepPreloaded(Scene& scene) {
+		if (RHI::GetCurrentAPI() != RHI::GraphicsAPI::Vulkan) return;
+		ForEachPlacedMesh(*scene.GetContext().Registry, [](const Ref<Mesh>& mesh) { VulkanSceneRenderer::Get().KeepMesh(*mesh); });
 	}
 
 	void SceneRenderSystem::OnUpdate(Timestep ts, SceneMode mode) {
@@ -153,6 +198,9 @@ namespace Lunex {
 			SkyboxRenderer::RenderGlobalSkybox(camera);
 		}
 
+		// Lakes, rivers and jets
+		{ ProfileScope scope("Water", true); DeferredRenderer::RenderWater(*m_Context->OwningScene); }
+
 		// Glass / transmission / blended materials (they refract the lit scene + sky)
 		{ ProfileScope scope("Transparent / forward", true); DeferredRenderer::RenderForwardPass(); }
 		
@@ -227,6 +275,7 @@ namespace Lunex {
 			SkyboxRenderer::RenderGlobalSkybox(camera, cameraTransform);
 		}
 
+		DeferredRenderer::RenderWater(*m_Context->OwningScene);
 		// Glass / transmission / blended materials
 		DeferredRenderer::RenderForwardPass();
 		
@@ -348,16 +397,12 @@ namespace Lunex {
 			const entt::entity entity = entities[index];
 			Entity e = { entity, m_Context->OwningScene };
 			auto& mesh = view.get<MeshComponent>(entity);
-			const glm::mat4& worldTransform = worldTransforms[index];
+			const glm::mat4& worldTransform = mesh.Pieces ? mesh.Pieces->Transform : worldTransforms[index];
 
-			// Skinning palette from the AnimatorComponent (if any)
-			const std::vector<glm::mat4>* bones = nullptr;
-			int debugBone = -1;
-			if (auto* animator = m_Context->Registry->try_get<AnimatorComponent>(entity)) {
-				if (!animator->BoneMatrices.empty()) bones = &animator->SkinPalette();
-				debugBone = animator->DebugWeightsBone;
-			}
-			SkinningBuffer::SetDebugBone(debugBone);
+			// The bones of its animation or the matrices of its pieces (if any)
+			const auto* animator = m_Context->Registry->try_get<AnimatorComponent>(entity);
+			const std::vector<glm::mat4>* bones = DrawnPalette(mesh, animator);
+			SkinningBuffer::SetDebugBone(animator && !mesh.Pieces ? animator->DebugWeightsBone : -1);
 
 			if (DeferredRenderer::IsEnabled()) {
 				// Deferred path: submit to DeferredRenderer
@@ -394,18 +439,21 @@ namespace Lunex {
 		};
 		
 		std::vector<BillboardData> billboards;
+		// Only editors draw them: a game never loads them
+		if (!m_LightIcon) m_LightIcon = Texture2D::Create("Resources/Icons/EntityIcons/LightIcon.png");
+		if (!m_CameraIcon) m_CameraIcon = Texture2D::Create("Resources/Icons/HierarchyPanel/CameraIcon.png");
 		
 		// Collect light billboards
 		{
 			auto view = m_Context->Registry->view<TransformComponent, LightComponent>();
 			for (auto entity : view) {
-				auto& light = view.get<LightComponent>(entity);
+				if (m_Context->OwningScene->IsHidden(entity)) continue;   // no icon: it cannot be clicked
 				glm::mat4 worldTransform = GetWorldTransform(entity);
 				glm::vec3 worldPos = glm::vec3(worldTransform[3]);
 				
-				if (light.IconTexture && light.IconTexture->IsLoaded()) {
+				if (m_LightIcon->IsLoaded()) {
 					float distance = glm::length(cameraPosition - worldPos);
-					billboards.push_back({ worldPos, light.IconTexture, static_cast<int>(entity), distance, 0.5f, 0 });
+					billboards.push_back({ worldPos, m_LightIcon, static_cast<int>(entity), distance, 0.5f, 0 });
 				}
 			}
 		}
@@ -414,26 +462,32 @@ namespace Lunex {
 		{
 			auto view = m_Context->Registry->view<TransformComponent, CameraComponent>();
 			for (auto entity : view) {
-				auto& cameraComp = view.get<CameraComponent>(entity);
+				if (m_Context->OwningScene->IsHidden(entity)) continue;
 				glm::mat4 worldTransform = GetWorldTransform(entity);
 				glm::vec3 worldPos = glm::vec3(worldTransform[3]);
 				
-				if (cameraComp.IconTexture && cameraComp.IconTexture->IsLoaded()) {
+				if (m_CameraIcon->IsLoaded()) {
 					float distance = glm::length(cameraPosition - worldPos);
 					glm::vec3 toCamera = glm::normalize(cameraPosition - worldPos);
 					glm::vec3 offsetPos = worldPos + toCamera * 0.1f;
-					billboards.push_back({ offsetPos, cameraComp.IconTexture, static_cast<int>(entity), distance, 1.0f, 1 });
+					billboards.push_back({ offsetPos, m_CameraIcon, static_cast<int>(entity), distance, 1.0f, 1 });
 				}
 			}
 		}
 		
-		// Audio sources
-		for (auto entity : m_Context->Registry->view<TransformComponent, AudioSourceComponent>()) {
-			static Ref<Texture2D>& s_Icon = *new Ref<Texture2D>(Texture2D::Create("Resources/Icons/ContentBrowser/AudioIcon.png"));   // leaked: owns a GPU texture
-			if (!s_Icon || !s_Icon->IsLoaded()) break;
-			const glm::vec3 position = glm::vec3(GetWorldTransform(entity)[3]);
-			billboards.push_back({ position, s_Icon, static_cast<int>(entity), glm::length(cameraPosition - position), 0.5f, 0 });
-		}
+		// Sources, music and reverb zones
+		auto heard = [&](auto view) {
+			for (auto entity : view) {
+				static Ref<Texture2D>& s_Icon = *new Ref<Texture2D>(Texture2D::Create("Resources/Icons/ContentBrowser/AudioIcon.png"));   // leaked: owns a GPU texture
+				if (!s_Icon || !s_Icon->IsLoaded()) break;
+				if (m_Context->OwningScene->IsHidden(entity)) continue;
+				const glm::vec3 position = glm::vec3(GetWorldTransform(entity)[3]);
+				billboards.push_back({ position, s_Icon, static_cast<int>(entity), glm::length(cameraPosition - position), 0.5f, 0 });
+			}
+		};
+		heard(m_Context->Registry->view<TransformComponent, AudioSourceComponent>());
+		heard(m_Context->Registry->view<TransformComponent, MusicComponent>(entt::exclude<AudioSourceComponent>));
+		heard(m_Context->Registry->view<TransformComponent, AudioReverbZoneComponent>(entt::exclude<AudioSourceComponent, MusicComponent>));
 
 		// Sort by distance (back to front)
 		std::sort(billboards.begin(), billboards.end(),
@@ -469,6 +523,7 @@ namespace Lunex {
 	void SceneRenderSystem::RenderCameraFrustums(const Camera& camera) {
 		auto view = m_Context->Registry->view<TransformComponent, CameraComponent>();
 		for (auto entity : view) {
+			if (m_Context->OwningScene->IsHidden(entity)) continue;
 			auto& cameraComp = view.get<CameraComponent>(entity);
 			glm::mat4 worldTransform = GetWorldTransform(entity);
 			
@@ -483,6 +538,7 @@ namespace Lunex {
 	void SceneRenderSystem::RenderLightGizmos(const Camera& camera) {
 		auto view = m_Context->Registry->view<TransformComponent, LightComponent>();
 		for (auto entity : view) {
+			if (m_Context->OwningScene->IsHidden(entity)) continue;
 			auto& light = view.get<LightComponent>(entity);
 			glm::mat4 worldTransform = GetWorldTransform(entity);
 			glm::vec3 worldPos = glm::vec3(worldTransform[3]);
@@ -492,6 +548,8 @@ namespace Lunex {
 			glm::vec4 gizmoColor = glm::vec4(glm::mix(glm::vec3(0.15f), lightColor, 0.75f), 0.9f);
 			glm::vec3 forward = -glm::normalize(glm::vec3(worldTransform[2]));
 			
+			// Reaches are as large as the scene: with many lights only the ones asked for
+			if (light.GetType() != LightType::Directional && !ShowsReach(entity)) continue;
 			switch (light.GetType()) {
 				case LightType::Point:
 					Renderer2D::DrawPointLightGizmo(worldPos, light.GetRange(), gizmoColor, static_cast<int>(entity));
@@ -521,14 +579,36 @@ namespace Lunex {
 		};
 		for (auto entity : m_Context->Registry->view<TransformComponent, AudioSourceComponent>()) {
 			const auto& c = m_Context->Registry->get<AudioSourceComponent>(entity);
-			if (!c.Override || !c.Spatial) continue;
+			if (!ShowsReach(entity) || m_Context->OwningScene->IsHidden(entity)) continue;
+			const AudioSpatial reach = AudioSystem::SpatialOf(c);
+			if (!reach.Enabled) continue;
 			const glm::vec3 p = glm::vec3(GetWorldTransform(entity)[3]);
-			for (int axis = 0; axis < 3; axis++) circle(p, c.MinDistance, axis, { 0.96f, 0.50f, 0.56f, 0.8f }, static_cast<int>(entity));
-			circle(p, c.MaxDistance, 1, { 0.96f, 0.50f, 0.56f, 0.35f }, static_cast<int>(entity));
+			for (int axis = 0; axis < 3; axis++) circle(p, reach.MinDistance, axis, { 0.96f, 0.50f, 0.56f, 0.8f }, static_cast<int>(entity));
+			circle(p, reach.MaxDistance, 1, { 0.96f, 0.50f, 0.56f, 0.35f }, static_cast<int>(entity));
 		}
 		for (auto entity : m_Context->Registry->view<TransformComponent, AudioReverbZoneComponent>()) {
+			if (!ShowsReach(entity) || m_Context->OwningScene->IsHidden(entity)) continue;
 			const auto& z = m_Context->Registry->get<AudioReverbZoneComponent>(entity);
 			const glm::vec3 p = glm::vec3(GetWorldTransform(entity)[3]);
+			if (z.Form == static_cast<int>(AudioReverbZoneComponent::Shape::Box)) {
+				const glm::mat4 frame = AudioSpace::Frame(GetWorldTransform(entity));
+				auto box = [&](const glm::vec3& half, const glm::vec4& color) {
+					for (int axis = 0; axis < 3; axis++)
+						for (int side = 0; side < 4; side++) {
+							glm::vec3 a = -half;
+							if (side & 1) a[(axis + 1) % 3] = half[(axis + 1) % 3];
+							if (side & 2) a[(axis + 2) % 3] = half[(axis + 2) % 3];
+							glm::vec3 b = a;
+							b[axis] = half[axis];
+							a = glm::vec3(frame * glm::vec4(a, 1.0f));
+							b = glm::vec3(frame * glm::vec4(b, 1.0f));
+							Renderer2D::DrawLine(a, b, color, static_cast<int>(entity));
+						}
+				};
+				box(z.Size * 0.5f, { 0.55f, 0.75f, 0.96f, 0.8f });
+				box(z.Size * 0.5f + z.Falloff, { 0.55f, 0.75f, 0.96f, 0.25f });
+				continue;
+			}
 			for (int axis = 0; axis < 3; axis++) circle(p, z.Radius, axis, { 0.55f, 0.75f, 0.96f, 0.7f }, static_cast<int>(entity));
 			circle(p, z.Radius + z.Falloff, 1, { 0.55f, 0.75f, 0.96f, 0.3f }, static_cast<int>(entity));
 		}

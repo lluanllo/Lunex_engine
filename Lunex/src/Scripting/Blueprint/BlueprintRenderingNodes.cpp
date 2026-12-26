@@ -2,6 +2,8 @@
 #include "BlueprintExec.h"
 
 #include "Project/Project.h"
+#include "Scene/Systems/BoneAttachmentSystem.h"
+#include "Renderer/Style/StyleControl.h"
 #include "Scene/Lighting/Light.h"
 
 #include <glm/gtc/constants.hpp>
@@ -111,6 +113,26 @@ namespace Lunex::Blueprint::Detail {
 			x.SetF(n, "Tiling", s ? s->TilingFactor : 0.0f);
 		});
 
+		// ================ SHADERS OF THE IMAGE ================
+		action("BP.SetStyleValue", "Set Style Value", "Rendering", 200.0f, { Str("Shader", ""), Str("Name", "Amount"), PF("Value", 1.0f) }, {}, [](Exec& x, const Node& n) {
+			if (auto* style = StyleControl::Find(*x.SceneRef, x.Self)) StyleControl::SetValue(*style, x.S(n, "Shader"), x.S(n, "Name"), glm::vec4(x.F(n, "Value")));
+		}).Description = "A value of the shaders of the image (Render Style), by the name of its uniform. Shader: its file name; empty, every one that has it";
+		action("BP.SetStyleColor", "Set Style Color", "Rendering", 200.0f, { Str("Shader", ""), Str("Name", "Tint"), P("Value", PinType::Color, glm::vec4(1.0f)) }, {}, [](Exec& x, const Node& n) {
+			if (auto* style = StyleControl::Find(*x.SceneRef, x.Self)) StyleControl::SetValue(*style, x.S(n, "Shader"), x.S(n, "Name"), x.C(n, "Value"));
+		}).Description = "The same for a colour, or a vector";
+		pure("BP.GetStyleValue", "Get Style Value", "Rendering", 200.0f, { Str("Shader", ""), Str("Name", "Amount") }, { P("Value", PinType::Float), P("Vector", PinType::Vec3) }, [](Exec& x, const Node& n) {
+			auto* style = StyleControl::Find(*x.SceneRef, x.Self);
+			const glm::vec4 v = style ? StyleControl::GetValue(*style, x.S(n, "Shader"), x.S(n, "Name")) : glm::vec4(0.0f);
+			x.SetF(n, "Value", v.x);
+			x.SetV(n, "Vector", glm::vec3(v));
+		});
+		action("BP.EnableEffect", "Enable Image Effect", "Rendering", 210.0f, { Str("Shader", "Shaders/Outline.lushader"), P("On", PinType::Bool, glm::vec4(1.0f)) }, {}, [](Exec& x, const Node& n) {
+			StyleControl::Enable(StyleControl::FindOrMake(*x.SceneRef, x.Self), x.S(n, "Shader"), x.B(n, "On"));
+		}).Description = "An effect shader over the image. The path of one that is not in the Render Style adds it";
+		action("BP.SetStyleLighting", "Set Style Lighting", "Rendering", 210.0f, { Str("Shader", "Shaders/Cartoon.lushader") }, {}, [](Exec& x, const Node& n) {
+			StyleControl::SetLighting(StyleControl::FindOrMake(*x.SceneRef, x.Self), x.S(n, "Shader"));
+		}).Description = "The lighting shader of the scene. Empty: the light of the engine";
+
 		// ================ MATERIALS ================
 		action("BP.SetMaterial", "Set Material", "Material", 190.0f, { Target(), Str("Material", "Materials/New.lumat") }, {}, [](Exec& x, const Node& n) { if (auto* m = Get<MaterialComponent>(x.E(n))) m->SetMaterialAsset(Project::ResolveAssetPath(x.S(n, "Material"))); });
 		action("BP.SetEmission", "Set Emission", "Material", 180.0f, { Target(), P("Color", PinType::Color, glm::vec4(1.0f)), PF("Strength", 1.0f) }, {}, [](Exec& x, const Node& n) {
@@ -124,6 +146,22 @@ namespace Lunex::Blueprint::Detail {
 
 		// ================ ANIMATION ================
 		action("BP.SetAnimationSpeed", "Set Animation Speed", "Animation", 190.0f, { Target(), PF("Speed", 1.0f) }, {}, [](Exec& x, const Node& n) { if (auto* a = Get<AnimatorComponent>(x.E(n))) a->Speed = x.F(n, "Speed"); });
+		action("BP.HideBone", "Hide Bone", "Animation", 180.0f, { Target(), Str("Bone", "Head"), P("Hide", PinType::Bool, glm::vec4(1.0f)) }, {}, [](Exec& x, const Node& n) { if (auto* a = Get<AnimatorComponent>(x.E(n))) a->HideBone(x.S(n, "Bone"), x.B(n, "Hide")); }).Description =
+			"Stops drawing a bone and all that hangs from it: the skin closes on the joint";
+		action("BP.AttachToBone", "Attach To Bone", "Animation", 200.0f, { Target(), P("To", PinType::Entity), Str("Bone", "hand_r"), P("Offset", PinType::Vec3), P("Rotation", PinType::Vec3), P("Keep Place", PinType::Bool) }, {}, [](Exec& x, const Node& n) {
+			Entity e = x.E(n), to = x.E(n, "To");
+			glm::mat4 at;
+			if (!e || !to || e == to || !BoneAttachmentSystem::BoneInWorld(to, x.S(n, "Bone"), at)) return;
+			auto& c = e.AddOrReplaceComponent<BoneAttachmentComponent>();
+			c.Target = to.GetUUID();
+			c.Bone = x.S(n, "Bone");
+			c.Offset = x.V3(n, "Offset");
+			c.Rotation = glm::radians(x.V3(n, "Rotation"));
+			if (x.B(n, "Keep Place")) BoneAttachmentSystem::KeepPlace(e);
+		}).Description = "Target goes with a bone of To from now on: a weapon in a hand. Rotation in degrees. Keep Place: from where it is now";
+		action("BP.ReleaseFromBone", "Release From Bone", "Animation", 180.0f, { Target() }, {}, [](Exec& x, const Node& n) {
+			if (Entity e = x.E(n); e && e.HasComponent<BoneAttachmentComponent>()) e.RemoveComponent<BoneAttachmentComponent>();
+		}).Description = "It stops going with a bone, and stays where it is";
 		pure("BP.GetAnimation", "Get Animation", "Animation", 160.0f, { Target() }, { P("Playing", PinType::Bool), P("Clip", PinType::Int), P("Time", PinType::Float) }, [](Exec& x, const Node& n) {
 			auto* a = Get<AnimatorComponent>(x.E(n));
 			x.SetB(n, "Playing", a && a->Playing); x.SetF(n, "Clip", a ? static_cast<float>(a->ClipIndex) : -1.0f); x.SetF(n, "Time", a ? a->Time : 0.0f);

@@ -7,6 +7,7 @@
  * interpolations / handles / key types, and the F-curve modifier editor of the sidebar.
  */
 
+#include "UI/Controls/ValueSlider.h"
 #include "Animation/Curves/Action.h"
 #include "Animation/Curves/FCurve.h"
 
@@ -99,7 +100,7 @@ namespace Lunex::AnimEditor {
 		bool changed = false;
 		ImGui::Separator();
 		bool on = !m.Muted;
-		if (ImGui::Checkbox("##on", &on)) { m.Muted = !on; changed = true; }
+		if (UI::Checkbox("##on", &on)) { m.Muted = !on; changed = true; }
 		ImGui::SameLine();
 		const bool open = ImGui::TreeNodeEx(names[int(m.Type)], ImGuiTreeNodeFlags_DefaultOpen);
 		ImGui::SameLine(ImGui::GetContentRegionMax().x - 20.0f);
@@ -107,9 +108,9 @@ namespace Lunex::AnimEditor {
 		if (!open) return changed;
 		switch (m.Type) {
 		case FModifierType::Generator: {
-			changed |= ImGui::Checkbox("Additive", &m.Additive);
-			changed |= ImGui::Checkbox("Factorised", &m.Factorised);
-			if (ImGui::SliderInt("Order", &m.PolyOrder, 1, 6)) {
+			changed |= UI::Checkbox("Additive", &m.Additive);
+			changed |= UI::Checkbox("Factorised", &m.Factorised);
+			if (UI::SliderInt("Order", &m.PolyOrder, 1, 6)) {
 				m.Coefficients.resize(m.Factorised ? size_t(m.PolyOrder) * 2 : size_t(m.PolyOrder) + 1, 0.0f);
 				changed = true;
 			}
@@ -128,7 +129,7 @@ namespace Lunex::AnimEditor {
 		case FModifierType::Function: {
 			int f = int(m.Function);
 			if (ImGui::Combo("Type", &f, "Sine\0Cosine\0Tangent\0Square Root\0Natural Logarithm\0Normalized Sine\0")) { m.Function = FunctionType(f); changed = true; }
-			changed |= ImGui::Checkbox("Additive", &m.Additive);
+			changed |= UI::Checkbox("Additive", &m.Additive);
 			changed |= ImGui::DragFloat("Amplitude", &m.Amplitude, 0.01f);
 			changed |= ImGui::DragFloat("Phase Multiplier", &m.PhaseMultiplier, 0.01f);
 			changed |= ImGui::DragFloat("Phase Offset", &m.PhaseOffset, 0.01f);
@@ -169,34 +170,34 @@ namespace Lunex::AnimEditor {
 			changed |= ImGui::DragFloat("Strength", &m.Strength, 0.01f);
 			changed |= ImGui::DragFloat("Phase", &m.Phase, 0.01f);
 			changed |= ImGui::DragFloat("Offset", &m.Offset, 0.01f);
-			changed |= ImGui::SliderInt("Depth", &m.Depth, 0, 32);
+			changed |= UI::SliderInt("Depth", &m.Depth, 0, 32);
 			changed |= ImGui::DragFloat("Lacunarity", &m.Lacunarity, 0.01f, 0.0f, 100.0f);
 			changed |= ImGui::DragFloat("Roughness", &m.Roughness, 0.01f, 0.0f, 1.0f);
 			break;
 		}
 		case FModifierType::Limits: {
-			changed |= ImGui::Checkbox("Min X", &m.UseMinX); ImGui::SameLine(); changed |= ImGui::DragFloat("##minx", &m.MinX, 0.1f);
-			changed |= ImGui::Checkbox("Max X", &m.UseMaxX); ImGui::SameLine(); changed |= ImGui::DragFloat("##maxx", &m.MaxX, 0.1f);
-			changed |= ImGui::Checkbox("Min Y", &m.UseMinY); ImGui::SameLine(); changed |= ImGui::DragFloat("##miny", &m.MinY, 0.01f);
-			changed |= ImGui::Checkbox("Max Y", &m.UseMaxY); ImGui::SameLine(); changed |= ImGui::DragFloat("##maxy", &m.MaxY, 0.01f);
+			changed |= UI::Checkbox("Min X", &m.UseMinX); ImGui::SameLine(); changed |= ImGui::DragFloat("##minx", &m.MinX, 0.1f);
+			changed |= UI::Checkbox("Max X", &m.UseMaxX); ImGui::SameLine(); changed |= ImGui::DragFloat("##maxx", &m.MaxX, 0.1f);
+			changed |= UI::Checkbox("Min Y", &m.UseMinY); ImGui::SameLine(); changed |= ImGui::DragFloat("##miny", &m.MinY, 0.01f);
+			changed |= UI::Checkbox("Max Y", &m.UseMaxY); ImGui::SameLine(); changed |= ImGui::DragFloat("##maxy", &m.MaxY, 0.01f);
 			break;
 		}
 		case FModifierType::Stepped: {
 			changed |= ImGui::DragFloat("Step Size", &m.StepSize, 0.1f, 0.01f, 1000.0f);
 			changed |= ImGui::DragFloat("Offset", &m.StepOffset, 0.1f);
-			changed |= ImGui::Checkbox("Use Start Frame", &m.UseStepStart); if (m.UseStepStart) changed |= ImGui::DragFloat("Start", &m.StepStart, 0.1f);
-			changed |= ImGui::Checkbox("Use End Frame", &m.UseStepEnd); if (m.UseStepEnd) changed |= ImGui::DragFloat("End", &m.StepEnd, 0.1f);
+			changed |= UI::Checkbox("Use Start Frame", &m.UseStepStart); if (m.UseStepStart) changed |= ImGui::DragFloat("Start", &m.StepStart, 0.1f);
+			changed |= UI::Checkbox("Use End Frame", &m.UseStepEnd); if (m.UseStepEnd) changed |= ImGui::DragFloat("End", &m.StepEnd, 0.1f);
 			break;
 		}
 		}
 		// Range and influence (every modifier)
-		changed |= ImGui::Checkbox("Restrict Frame Range", &m.UseRange);
+		changed |= UI::Checkbox("Restrict Frame Range", &m.UseRange);
 		if (m.UseRange) {
 			changed |= ImGui::DragFloat2("Start / End", &m.FrameStart, 0.1f);
 			changed |= ImGui::DragFloat2("Blend In / Out", &m.BlendIn, 0.1f, 0.0f, 1000.0f);
 		}
-		changed |= ImGui::Checkbox("Influence", &m.UseInfluence);
-		if (m.UseInfluence) { ImGui::SameLine(); changed |= ImGui::SliderFloat("##infl", &m.Influence, 0.0f, 1.0f); }
+		changed |= UI::Checkbox("Influence", &m.UseInfluence);
+		if (m.UseInfluence) { ImGui::SameLine(); changed |= UI::SliderFloat("##infl", &m.Influence, 0.0f, 1.0f); }
 		ImGui::TreePop();
 		return changed;
 	}

@@ -9,6 +9,7 @@
 #include "Physics/PhysicsQuery.h"
 #include "Scene/Components.h"
 #include "Scene/Scene.h"
+#include "Scene/Systems/RouteSystem.h"
 #include "Scene/Systems/UISystem.h"
 
 #include <algorithm>
@@ -134,6 +135,8 @@ namespace Lunex::Interaction {
 		message.Name = t.Event;
 		message.Other = who;
 		const uint64_t to = t.EventTarget;
+		// (before whoever hears it: its script may Resume the route at once)
+		RouteSystem::OnInteract(scene, target, who);
 		Tell(scene, target, GameEvent::Kind::Interact, who);
 		if (message.Name.empty()) return true;
 		if (Entity receiver = to ? scene.GetEntityByUUID(UUID(to)) : target; receiver && scene.IsEntityValid(receiver)) GameEvents::Send(scene, receiver, message);

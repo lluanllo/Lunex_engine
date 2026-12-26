@@ -26,6 +26,8 @@ namespace Lunex::AssetFiles {
 	std::filesystem::path CreateScene(const std::filesystem::path& folder);
 	std::filesystem::path CreateScript(const std::filesystem::path& folder);
 	std::filesystem::path CreateMaterial(const std::filesystem::path& folder);
+	// Next to a surface shader of the project: a material whose node runs it
+	std::filesystem::path CreateMaterialFromShader(const std::filesystem::path& shader);
 	std::filesystem::path CreateBlueprint(const std::filesystem::path& folder);
 	std::filesystem::path CreateGeometryNodes(const std::filesystem::path& folder);
 	std::filesystem::path CreateAudioAsset(const std::filesystem::path& folder);
@@ -34,10 +36,14 @@ namespace Lunex::AssetFiles {
 	bool Delete(const std::filesystem::path& path);
 	// Renames inside the same folder; a material is saved under its new name
 	std::filesystem::path Rename(const std::filesystem::path& path, const std::string& newName);
+	// The first name of one just created: like Rename, and what was written with the old name follows it
+	std::filesystem::path NameNew(const std::filesystem::path& path, const std::string& newName);
+	// Whether the system takes it as the name of a file
+	bool IsValidName(const std::string& name);
 	std::filesystem::path Duplicate(const std::filesystem::path& path);
 
-	// Copies files from outside the project into the folder (OS drag and drop)
-	void Import(const std::vector<std::string>& files, const std::filesystem::path& folder);
+	// Copies files from outside the project into the folder (OS drag and drop). Returns the copies made
+	std::vector<std::filesystem::path> Import(const std::vector<std::string>& files, const std::filesystem::path& folder);
 	// Moves assets into another folder of the project (drag and drop inside the browser)
 	void MoveInto(const std::filesystem::path& folder, const std::vector<std::filesystem::path>& items);
 	// Copies (or moves) items into the folder, renaming them when the name is taken
@@ -47,5 +53,7 @@ namespace Lunex::AssetFiles {
 	void ShowInExplorer(const std::filesystem::path& path, bool selectFile);
 	// Opens a file with the application the system has for it
 	void OpenWithSystem(const std::filesystem::path& path);
+	// A file that a message names (its path, or only its name if it is in the project): shaders in the Shader Editor
+	void OpenSource(const std::string& file, int line);
 
 }

@@ -1,5 +1,6 @@
 #include "stpch.h"
 #include "ScriptBindings.h"
+#include "ScriptWarnings.h"
 
 #include "Input/Gamepad.h"
 #include "Interface/UIText.h"
@@ -11,6 +12,12 @@ namespace Lunex::ScriptBindings {
 
 	namespace {
 		UIElementComponent* ElementOf(const char* name) { return name && CurrentScene() ? UISystem::Find(*CurrentScene(), name) : nullptr; }
+		constexpr const char* kNoElement = "there is no interface element called";
+		UIElementComponent* ElementFor(const char* name, const char* function) {
+			UIElementComponent* u = ElementOf(name);
+			if (!u && name && CurrentScene()) WarnCall(function, kNoElement, name);
+			return u;
+		}
 	}
 
 	void BindInterfaceService() {
@@ -21,21 +28,35 @@ namespace Lunex::ScriptBindings {
 		t.GetNumber = [](const char* name, double fallback) { return name ? UIData::Number(name, fallback) : fallback; };
 		t.GetText = [](const char* name, char* out, int size) { return CopyText(name ? UIData::Text(name) : std::string(), out, size); };
 		t.Animate = [](const char* e, const char* property, float to, float seconds, const char* ease, float delay, int loops, bool pingPong) {
-			return e && property && CurrentScene() && UISystem::Animate(*CurrentScene(), e, property, to, seconds, UIEaseByName(ease ? ease : "Out"), delay, loops, pingPong);
+			if (!e || !property || !CurrentScene()) return false;
+			if (UISystem::Animate(*CurrentScene(), e, property, to, seconds, UIEaseByName(ease ? ease : "Out"), delay, loops, pingPong)) return true;
+			if (ElementFor(e, "ui.Animate")) WarnCall("ui.Animate", "there is no property that can be animated called", property);
+			return false;
 		};
-		t.StopAnimations = [](const char* e, const char* property) { if (e && CurrentScene()) UISystem::StopAnimations(*CurrentScene(), e, property ? property : ""); };
+		t.StopAnimations = [](const char* e, const char* property) {
+			if (ElementFor(e, "ui.StopAnimations")) UISystem::StopAnimations(*CurrentScene(), e, property ? property : "");
+		};
 		t.IsAnimating = [](const char* e) { return e && CurrentScene() && UISystem::IsAnimating(*CurrentScene(), e); };
-		t.Focus = [](const char* e) { if (CurrentScene()) UISystem::Focus(*CurrentScene(), e ? e : ""); };
+		t.Focus = [](const char* e) {
+			if (!CurrentScene()) return;
+			if (e && *e) ElementFor(e, "ui.Focus");   // (empty: no focus)
+			UISystem::Focus(*CurrentScene(), e ? e : "");
+		};
 		t.GetFocused = [](char* out, int size) { return CopyText(CurrentScene() ? UISystem::Focused(*CurrentScene()) : std::string(), out, size); };
 		t.IsTyping = [] { return UISystem::IsTyping(); };
 		t.WasSubmitted = [](const char* e) { auto* u = ElementOf(e); return u && u->Submitted; };
 		t.IsPressed = [](const char* e) { auto* u = ElementOf(e); return u && u->Pressed; };
 		t.GetDropped = [](const char* e, char* out, int size) { auto* u = ElementOf(e); return CopyText(u ? u->Dropped : std::string(), out, size); };
 		t.GetSelected = [](const char* e) { auto* u = ElementOf(e); return u ? u->Selected : 0; };
-		t.SetSelected = [](const char* e, int option) { if (auto* u = ElementOf(e)) u->Selected = option; };
-		t.SetOptions = [](const char* e, const char* options) { if (auto* u = ElementOf(e); u && options) u->Options = options; };
-		t.SetImage = [](const char* e, const char* path) { if (auto* u = ElementOf(e); u && path) u->ImagePath = path; };
-		t.SetLanguage = [](const char* code) { return code && Localization::SetLanguage(code); };
+		t.SetSelected = [](const char* e, int option) { if (auto* u = ElementFor(e, "ui.SetSelected")) u->Selected = option; };
+		t.SetOptions = [](const char* e, const char* options) { if (auto* u = ElementFor(e, "ui.SetOptions"); u && options) u->Options = options; };
+		t.SetImage = [](const char* e, const char* path) { if (auto* u = ElementFor(e, "ui.SetImage"); u && path) u->ImagePath = path; };
+		t.SetLanguage = [](const char* code) {
+			if (!code) return false;
+			if (Localization::SetLanguage(code)) return true;
+			WarnCall("ui.SetLanguage", "there is no language called", code);
+			return false;
+		};
 		t.GetLanguage = [](char* out, int size) { return CopyText(Localization::Language(), out, size); };
 		t.LanguageCount = [] { return static_cast<int>(Localization::Languages().size()); };
 		t.GetLanguageName = [](int i, char* out, int size) {

@@ -1,7 +1,9 @@
 #include "stpch.h"
 #include "ViewportOverlayBar.h"
+#include "UI/Controls/ContextMenu.h"
 
 #include "../UI/Icons/Icons.h"
+#include "RHI/RHI.h"
 
 #include <imgui.h>
 
@@ -12,17 +14,30 @@ namespace Lunex {
 		constexpr float kGap = 2.0f;
 		constexpr float kGroupGap = 10.0f;
 		constexpr float kPadding = 4.0f;
-		constexpr float kRightMargin = 150.0f;   // the navigation gizmo lives there
+		constexpr float kRightMargin = 116.0f;   // the navigation gizmo lives there
 	}
+
+	namespace {
+		// The triangle groups are of the Vulkan renderer only
+		int ShadingModes() { return RHI::GetCurrentAPI() == RHI::GraphicsAPI::Vulkan ? 4 : 3; }
+
+		// Snap toggle + steps | camera to view, lock camera | overlays, gizmos, interface, sound | shading modes
+		float Width() {
+			const int shading = ShadingModes();
+			return kButton * (8 + shading) + kGap * (4 + shading) + kGroupGap * 3 + kPadding * 2;
+		}
+		constexpr float kNeeds = 616.0f;   // narrower viewports go without it
+	}
+
+	float ViewportOverlayBar::ReservedWidth(float viewportWidth) { return viewportWidth < kNeeds ? 0.0f : Width() + kRightMargin; }
 
 	ViewportBarAction ViewportOverlayBar::Draw(ViewportSettings& settings, const ViewportRect& viewport, bool enabled) {
 		using namespace UI;
 		m_Over = false;
 		ViewportBarAction action = ViewportBarAction::None;
-		if (viewport.Size().x < 560.0f || viewport.Size().y < 120.0f) return action;
+		if (viewport.Size().x < kNeeds || viewport.Size().y < 120.0f) return action;
 
-		// Snap toggle + steps | camera to view, lock camera | overlays, gizmos | three shading modes
-		const float width = kButton * 9 + kGap * 5 + kGroupGap * 3 + kPadding * 2;
+		const float width = Width();
 		const ImVec2 origin(viewport.Max.x - kRightMargin - width, viewport.Min.y + 10.0f);
 		const ImVec2 end(origin.x + width, origin.y + kButton + kPadding * 2);
 		ImDrawList* dl = ImGui::GetWindowDrawList();
@@ -61,6 +76,14 @@ namespace Lunex {
 		props.Selected = settings.ShowGizmos;
 		props.Tooltip = "Gizmos: transform and navigation gizmos";
 		if (IconButton("gizmos", Icon::Move, props)) settings.ShowGizmos = !settings.ShowGizmos;
+		ImGui::SameLine(0.0f, kGap);
+		props.Selected = settings.ShowInterface;
+		props.Tooltip = "Game interface: show every canvas over the scene (off: only the canvas of the selected element)";
+		if (IconButton("interface", Icon::Frame, props)) settings.ShowInterface = !settings.ShowInterface;
+		ImGui::SameLine(0.0f, kGap);
+		props.Selected = settings.HearScene;
+		props.Tooltip = "Hear the scene without playing it: what plays on start, the music and the zones, from this view";
+		if (IconButton("hear", Icon::AssetAudio, props)) settings.HearScene = !settings.HearScene;
 
 		ImGui::SameLine(0.0f, kGroupGap);
 		struct Mode { ViewportShading Value; Icon Glyph; const char* Tip; };
@@ -68,8 +91,9 @@ namespace Lunex {
 			{ ViewportShading::Wireframe, Icon::Wireframe, "Wireframe: only the wires, see-through" },
 			{ ViewportShading::RenderedWireframe, Icon::Solid, "Rendered with wireframe on top" },
 			{ ViewportShading::Rendered, Icon::Rendered, "Rendered" },
+			{ ViewportShading::TriangleGroups, Icon::TriangleGroups, "Triangle groups: what is drawn of each mesh. A color for each group of the large ones,\nand for the others one for their level of detail (white: whole; green, yellow, orange, red: coarser)" },
 		};
-		for (int i = 0; i < 3; i++) {
+		for (int i = 0; i < ShadingModes(); i++) {
 			if (i) ImGui::SameLine(0.0f, kGap);
 			props.Selected = settings.Shading == modes[i].Value;
 			props.Tooltip = modes[i].Tip;
@@ -78,16 +102,16 @@ namespace Lunex {
 			ImGui::PopID();
 		}
 
-		if (ImGui::BeginPopup("SnapSteps")) {
+		if (ContextMenu::Begin("SnapSteps")) {
 			m_Over = true;
-			ImGui::TextDisabled("Snap steps");
+			ContextMenu::Section("Snap steps");
 			ImGui::SetNextItemWidth(120.0f);
 			ImGui::DragFloat("Move", &settings.Snap.Translate, 0.01f, 0.001f, 100.0f, "%.3f m");
 			ImGui::SetNextItemWidth(120.0f);
 			ImGui::DragFloat("Rotate", &settings.Snap.Rotate, 0.5f, 0.1f, 180.0f, "%.1f deg");
 			ImGui::SetNextItemWidth(120.0f);
 			ImGui::DragFloat("Scale", &settings.Snap.Scale, 0.01f, 0.001f, 10.0f, "%.3f");
-			ImGui::EndPopup();
+			ContextMenu::End();
 		}
 		ImGui::PopID();
 		return action;

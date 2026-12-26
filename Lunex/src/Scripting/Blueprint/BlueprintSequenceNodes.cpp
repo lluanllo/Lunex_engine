@@ -44,8 +44,7 @@ namespace Lunex::Blueprint::Detail {
 		DefineAction(r, "BP.SetVisible", "Set Visible", "Entity", 180.0f, { target, P("Visible", PinType::Bool, glm::vec4(1.0f)) }, {}, [](Exec& x, const Node& n) {
 			Entity e = x.E(n);
 			if (!e || !x.SceneRef->IsEntityValid(e)) return;
-			if (x.B(n, "Visible")) { if (e.HasComponent<HiddenComponent>()) e.RemoveComponent<HiddenComponent>(); }
-			else if (!e.HasComponent<HiddenComponent>()) e.AddComponent<HiddenComponent>();
+			x.SceneRef->SetHidden(e, !x.B(n, "Visible"));
 		}).Description = "Not drawn, with its children. Its physics and its scripts go on";
 		DefinePure(r, "BP.IsVisible", "Is Visible", "Entity", 160.0f, { target }, { P("Visible", PinType::Bool) }, [](Exec& x, const Node& n) {
 			const Entity e = x.E(n);

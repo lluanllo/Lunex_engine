@@ -24,7 +24,7 @@ namespace Lunex {
 		// CSM (Cascaded Shadow Maps) for directional lights
 		uint32_t CSMCascadeCount = 4;
 		float CSMSplitLambda = 0.75f; // 0 = linear, 1 = logarithmic
-		float MaxShadowDistance = 200.0f;
+		float MaxShadowDistance = 100.0f;
 
 		// Filtering
 		bool EnablePCF = true;

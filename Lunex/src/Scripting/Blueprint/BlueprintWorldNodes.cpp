@@ -1,6 +1,9 @@
 #include "stpch.h"
 #include "BlueprintExec.h"
 
+#include "Assets/Data/DataTableAsset.h"
+#include "Project/Project.h"
+#include "Scripting/Runtime/GameOptions.h"
 #include "Scripting/Runtime/GameSettings.h"
 #include "Scripting/Runtime/GameWorld.h"
 
@@ -13,7 +16,8 @@ namespace Lunex::Blueprint::Detail {
 		// A number option takes Value; a vector option takes Vector (a fourth number stays as it was)
 		bool SetNumbers(const std::string& path, float value, const glm::vec3& vector) {
 			SettingValue v;
-			if (!GameSettings::Get(path, v) || v.Count == 0) return false;
+			if (GameOptions::OwnsUser(path)) v.Count = 1;   // a value of the game's own may not exist yet
+			else if (!GameSettings::Get(path, v) || v.Count == 0) return false;
 			if (v.Count == 1) v.Numbers[0] = value;
 			else for (int i = 0; i < std::min(v.Count, 3); i++) v.Numbers[i] = vector[i];
 			return GameSettings::Set(path, v);
@@ -83,8 +87,35 @@ namespace Lunex::Blueprint::Detail {
 			x.SetC(n, "Color", glm::vec4(GameWorld::GetSkyColor(), 1.0f));
 		});
 
+		// ================ DAY AND NIGHT, CLOUDS ================
+		action("BP.SetTimeOfDay", "Set Time of Day", "World", 170.0f, { PF("Hour", 12.0f, 0.0f, 24.0f) }, {}, [](Exec& x, const Node& n) {
+			GameWorld::SetTimeOfDay(x.F(n, "Hour"));
+		}).Description = "Hour of the World's Day Night Sky; the sun is highest at 12";
+		action("BP.SetDayLength", "Set Day Length", "World", 170.0f, { PF("Minutes", 20.0f, 0.0f, 1440.0f) }, {}, [](Exec& x, const Node& n) {
+			GameWorld::SetDayLength(x.F(n, "Minutes"));
+		}).Description = "Minutes a whole day lasts; 0: the hour stands still";
+		pure("BP.GetTimeOfDay", "Get Time of Day", "World", 170.0f, {}, { P("Hour", PinType::Float), P("Is Night", PinType::Bool), P("Sun Direction", PinType::Vec3), P("Day Length", PinType::Float) }, [](Exec& x, const Node& n) {
+			const glm::vec3 sun = GameWorld::GetSunDirection();
+			x.SetF(n, "Hour", GameWorld::GetTimeOfDay());
+			x.SetB(n, "Is Night", sun.y < 0.0f);
+			x.SetV(n, "Sun Direction", sun);
+			x.SetF(n, "Day Length", GameWorld::GetDayLength());
+		}).Description = "Sun Direction points toward the sun";
+		{
+			const CloudParams d;
+			action("BP.SetClouds", "Set Clouds", "World", 180.0f, { P("Enabled", PinType::Bool, glm::vec4(1.0f)), PF("Coverage", d.Coverage, 0.0f, 1.0f), PF("Cloud Type", d.Type, 0.0f, 1.0f), PF("Density", d.Density, 0.0f, 10.0f), PF("Cirrus", d.Cirrus, 0.0f, 1.0f) }, {}, [](Exec& x, const Node& n) {
+				CloudParams c = GameWorld::GetClouds().Params;   // the rest stays as it is
+				c.Coverage = x.F(n, "Coverage");
+				c.Type = x.F(n, "Cloud Type");
+				c.Density = x.F(n, "Density");
+				c.Cirrus = x.F(n, "Cirrus");
+				GameWorld::SetClouds(x.B(n, "Enabled"), c);
+			}).Description = "The Volumetric Clouds of the World. Cloud Type: 0 stratus, 1 tall cumulus";
+		}
+
 		// ================ PROJECT SETTINGS ================
-		const char* pathHelp = "Path of the option as the project file names it, e.g. PostProcessPreferences.Exposure or Physics.Gravity";
+		const char* pathHelp = "Path of the option as the project file names it, e.g. PostProcessPreferences.Exposure or Physics.Gravity. "
+			"Also Window.Width, .Height, .VSync, .FrameRateLimit, .Mode (text: Windowed or Fullscreen), and User.<name> for values of the game";
 		action("BP.SetSetting", "Set Setting", "Settings", 210.0f, { Str("Path", "PostProcessPreferences.Exposure"), PF("Value", 1.0f), P("Vector", PinType::Vec3) }, { P("Done", PinType::Bool) }, [](Exec& x, const Node& n) {
 			x.SetB(n, "Done", SetNumbers(x.S(n, "Path"), x.F(n, "Value"), x.V3(n, "Vector")));
 		}).Description = pathHelp;
@@ -101,6 +132,35 @@ namespace Lunex::Blueprint::Detail {
 			x.SetS(n, "Text", found ? v.Text : std::string());
 			x.SetB(n, "Found", found);
 		}).Description = pathHelp;
+
+		action("BP.SaveSetting", "Save Setting", "Settings", 210.0f, { Str("Path", "Window.Mode") }, { P("Done", PinType::Bool) }, [](Exec& x, const Node& n) {
+			x.SetB(n, "Done", GameOptions::Save(x.S(n, "Path")));
+		}).Description = "The next run of the game starts with the value this option has now";
+		action("BP.ResetSetting", "Reset Setting", "Settings", 210.0f, { Str("Path") }, {}, [](Exec& x, const Node& n) {
+			const std::string path = x.S(n, "Path");
+			if (path.empty()) GameOptions::ResetAll();
+			else GameOptions::Reset(path);
+		}).Description = "Back to the value the game came with, and no longer saved. No path: every saved option";
+
+		// ================ DATA TABLES ================
+		pure("BP.TableValue", "Table Value", "Data", 210.0f, { Str("Table", "Data/Table.ludata"), Str("Row"), Str("Column") },
+			{ P("Value", PinType::Float), P("Vector", PinType::Vec3), P("Text", PinType::String), P("Found", PinType::Bool) }, [](Exec& x, const Node& n) {
+			const auto table = DataTableAsset::GetOrLoad(Project::ResolveAssetPath(x.S(n, "Table")));
+			const std::string row = x.S(n, "Row"), column = x.S(n, "Column");
+			const std::string* cell = table ? table->Find(row, column) : nullptr;
+			float v[4] = {};
+			if (cell) table->Numbers(row, column, v);
+			x.SetF(n, "Value", v[0]);
+			x.SetV(n, "Vector", glm::vec3(v[0], v[1], v[2]));
+			x.SetS(n, "Text", cell ? *cell : std::string());
+			x.SetB(n, "Found", cell != nullptr);
+		}).Description = "A cell of a data table (.ludata, relative to the assets), by the names of its row and column";
+		pure("BP.TableRow", "Table Row", "Data", 190.0f, { Str("Table", "Data/Table.ludata"), P("Index", PinType::Int) }, { P("Row", PinType::String), P("Count", PinType::Int) }, [](Exec& x, const Node& n) {
+			const auto table = DataTableAsset::GetOrLoad(Project::ResolveAssetPath(x.S(n, "Table")));
+			const int count = table ? static_cast<int>(table->Rows().size()) : 0, index = x.I(n, "Index");
+			x.SetS(n, "Row", index >= 0 && index < count ? table->Rows()[static_cast<size_t>(index)].Name : std::string());
+			x.SetF(n, "Count", static_cast<float>(count));
+		}).Description = "The name of a row by its place (from 0) and how many there are: to go through a table";
 
 		// ================ RENDER ENGINE ================
 		action("BP.SetRenderEngine", "Set Render Engine", "Settings", 190.0f, { P("Path Tracer", PinType::Bool, glm::vec4(1.0f)) }, {}, [](Exec& x, const Node& n) {

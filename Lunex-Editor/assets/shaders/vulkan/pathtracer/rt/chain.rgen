@@ -20,10 +20,15 @@ void body() {
 	vec3 firstO = o, firstD = d, T = vec3(1.0);
 	uint bits = RAY_CAMERA, cones = packHalf2x16(vec2(F.PixelCone.x, F.PixelCone.y * 1000.0)), branches = 0u, lastInst = 0u;
 	float throughDist = 0.0, throughRest = 0.0, throughBend = 0.0, throughId = 0.0, keep = 1.0;
+	vec3 air = vec3(0.0);   // what the air gives from the first surface on (up to it: air.rgen)
 	int guideImg = (F.Counts.w & 1) == 0 ? IMG_GUIDE0 : IMG_GUIDE1;
 	for (int seg = 0; seg < 18; seg++) {
 		vec2 c = unpackHalf2x16(cones);
 		trace(o, d, bits, c.x, c.y * 0.001, seg == 0, false);
+		if (seg > 0 && airOn()) {
+			gPixelSeed = hashU(gPixelSeed + 0x5D588B65u);   // (not the numbers of the paths)
+			air += airSegment(o, d, payload.t < 0.0 ? 1e6 : payload.t, T);
+		}
 		pathSeed(px, 0, false);
 		if (payload.t < 0.0) {
 			if (seg == 0) return;
@@ -44,7 +49,7 @@ void body() {
 			vec3 dAlb = s.diffuse, sAlb = envBRDF(s.F0, s.f90, s.rough, nv) + vec3(s.coat * 0.05) + s.sheen * s.sheenTint * 0.1;
 			bool behind = throughDist > 0.0;
 			float rest = throughRest + payload.t, seemDist = throughDist + rest / (1.0 + 2.0 * throughBend * rest);
-			imageStore(uImg[IMG_DALB], px, vec4(max(dAlb * tint, vec3(0.02)), 0.0));
+			imageStore(uImg[IMG_DALB], px, vec4(max(dAlb * tint, vec3(0.02)), behind && airOn() ? -throughDist : 0.0));   // (distance: for air.rgen, see trace_path.glsl)
 			imageStore(uImg[IMG_SALB], px, vec4(1.0, 1.0, 1.0, s.rough));
 			imageStore(uImg[guideImg], px, !behind ? makeGuide(s.N, 0.12, distance(s.P, F.CamPos.xyz), I[s.inst].Identity)
 				: makeGuide(s.N, through ? 0.12 : max(s.rough, 0.12), seemDist, mod(throughId * 31.0 + I[s.inst].Identity, 1000000.0) + 1.25));
@@ -127,7 +132,7 @@ void body() {
 	uint slot = atomicAdd(QCmd[0].w, 1u);
 	if (slot >= uint(F.Adapt2.w)) return;
 	PathRec r;
-	r.O = d; r.D = floatBitsToUint(T.x); r.TP = uvec2(floatBitsToUint(T.y), floatBitsToUint(T.z)); r.Path = bits; r.Info = branches; r.Cones = cones; r.Hit = 0.0;
+	r.O = d; r.D = floatBitsToUint(T.x); r.TP = uvec2(floatBitsToUint(T.y), floatBitsToUint(T.z)); r.Path = bits; r.Info = branches; r.Cones = cones; r.Hit = packLight(air);
 	PR[chainRecords() + slot] = r;
 	VB[at].behind = slot + 1u;
 	VB[at].t = lastInst != 0u ? payload.t : -1.0;

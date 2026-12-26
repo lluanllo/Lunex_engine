@@ -1,6 +1,7 @@
 #include "stpch.h"
 #include "GodRaysPass.h"
 
+#include "Renderer/Quality.h"
 #include "Log/Log.h"
 
 #include <glad/glad.h>
@@ -57,7 +58,7 @@ namespace Lunex {
 		params.March = glm::vec4(sunUV, std::clamp(config.GodRaysLength, 0.01f, 1.0f), std::clamp(config.GodRaysDecay, 0.5f, 1.0f));
 		params.Light = glm::vec4(in.Sun.Radiance * config.GodRaysIntensity * fade * kScattered, static_cast<float>(W) / H);
 		params.Texel = glm::vec4(1.0f / w, 1.0f / h, 0.0f, 0.0f);
-		params.Samples = std::clamp(config.GodRaysSamples, 8, 128);
+		params.Samples = std::clamp(Quality::Scaled(config.GodRaysSamples, Quality::Get().EffectSamples), 8, 128);
 
 		glBindFramebuffer(GL_FRAMEBUFFER, context.Framebuffer);
 		glNamedFramebufferDrawBuffer(context.Framebuffer, GL_COLOR_ATTACHMENT0);

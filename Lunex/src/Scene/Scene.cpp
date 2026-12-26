@@ -18,16 +18,22 @@
 // Scene systems
 #include "Scene/Systems/PhysicsSystem2D.h"
 #include "Scene/Systems/PhysicsSystem3D.h"
+#include "Scene/Systems/DestructionSystem.h"
+#include "Scene/Systems/SoftBodySystem.h"
+#include "Scene/Systems/WaterSystem.h"
 #include "Scene/Systems/CharacterSystem3D.h"
 #include "Scene/Systems/ScriptSystem.h"
 #include "Scene/Systems/SceneRenderSystem.h"
 #include "Scene/Systems/AnimationSystem.h"
+#include "Scene/Systems/BoneAttachmentSystem.h"
 #include "Scene/Systems/ParticleSystem.h"
 #include "Scene/Systems/BlueprintSystem.h"
 #include "Scene/Systems/GameplaySystem.h"
 #include "Scene/Systems/BehaviorSystem.h"
 #include "Scene/Systems/SequenceSystem.h"
 #include "Scene/Systems/NavigationSystem.h"
+#include "Scene/Systems/RouteSystem.h"
+#include "Scene/Systems/FootstepSystem.h"
 #include "Scene/Systems/NetworkSystem.h"
 #include "Scene/Systems/PluginSystem.h"
 #include "Scene/Systems/PerceptionSystem.h"
@@ -35,6 +41,9 @@
 #include "Scene/Systems/GeometryNodesSystem.h"
 #include "Scene/Systems/TerrainSystem.h"
 #include "Scene/Systems/VolumeSystem.h"
+#include "Scene/Systems/ForceFieldSystem.h"
+#include "Scene/Systems/LooseGroundSystem.h"
+#include "Scene/Systems/GasSystem.h"
 #include "Scene/Systems/RagdollSystem.h"
 #include "Scene/Systems/UISystem.h"
 #include "Scene/Systems/AudioSystem.h"
@@ -52,6 +61,8 @@ namespace Lunex {
 		m_Context.Registry = &m_Registry;
 		m_Context.OwningScene = this;
 		m_Context.Mode = SceneMode::Edit;
+		m_Registry.on_construct<IDComponent>().connect<&Scene::RememberID>(*this);
+		m_Registry.on_destroy<IDComponent>().connect<&Scene::ForgetID>(*this);
 		
 		InitializeSystems();
 	}
@@ -115,6 +126,11 @@ namespace Lunex {
 		networkSend->OnAttach(m_Context);
 		m_Systems.push_back(std::move(networkSend));
 
+		// Routes (priority: 160) - after the scripts, before navigation and characters take what they ask
+		auto routes = std::make_unique<RouteSystem>();
+		routes->OnAttach(m_Context);
+		m_Systems.push_back(std::move(routes));
+
 		// Navigation agents (priority: 170) - after the scripts and trees that send them, before characters and physics
 		auto navigation = std::make_unique<NavigationSystem>();
 		navigation->OnAttach(m_Context);
@@ -140,10 +156,40 @@ namespace Lunex {
 		physics3D->OnAttach(m_Context);
 		m_Systems.push_back(std::move(physics3D));
 		
+		// Destruction (priority: 210) - what broke in the physics step
+		auto destruction = std::make_unique<DestructionSystem>();
+		destruction->OnAttach(m_Context);
+		m_Systems.push_back(std::move(destruction));
+
+		// Soft bodies (priority: 212) - they move inside of the physics step
+		auto softBodies = std::make_unique<SoftBodySystem>();
+		softBodies->OnAttach(m_Context);
+		m_Systems.push_back(std::move(softBodies));
+
+		// Water (priority: 213) - its surface moves inside of the physics step, and pushes what is in it
+		auto water = std::make_unique<WaterSystem>();
+		water->OnAttach(m_Context);
+		m_Systems.push_back(std::move(water));
+
+		// Snow and sand (priority: 214) - inside of the physics step too: what is on it sinks
+		auto loose = std::make_unique<LooseGroundSystem>();
+		loose->OnAttach(m_Context);
+		m_Systems.push_back(std::move(loose));
+
+		// Force fields (priority: 199) - what they push moves in the step that follows
+		auto fields = std::make_unique<ForceFieldSystem>();
+		fields->OnAttach(m_Context);
+		m_Systems.push_back(std::move(fields));
+
 		// Volumes (priority: 300) - the noise of smoke and clouds drifts while playing
 		auto volumes = std::make_unique<VolumeSystem>();
 		volumes->OnAttach(m_Context);
 		m_Systems.push_back(std::move(volumes));
+
+		// Gas (priority: 300) - the time of fire, smoke and explosions
+		auto gas = std::make_unique<GasSystem>();
+		gas->OnAttach(m_Context);
+		m_Systems.push_back(std::move(gas));
 
 		// Animation System (priority: 300) - after scripts/physics, before rendering
 		auto animationSystem = std::make_unique<AnimationSystem>();
@@ -170,6 +216,16 @@ namespace Lunex {
 		ragdollSystem->OnAttach(m_Context);
 		m_Systems.push_back(std::move(ragdollSystem));
 
+		// Bone attachments (priority: 360) - after the pose of the frame is final
+		auto attachments = std::make_unique<BoneAttachmentSystem>();
+		attachments->OnAttach(m_Context);
+		m_Systems.push_back(std::move(attachments));
+
+		// Footsteps (priority: 460) - after the animation and what moves entities, before the sounds
+		auto footsteps = std::make_unique<FootstepSystem>();
+		footsteps->OnAttach(m_Context);
+		m_Systems.push_back(std::move(footsteps));
+
 		auto audioSystem = std::make_unique<AudioSystem>();
 		audioSystem->OnAttach(m_Context);
 		m_Systems.push_back(std::move(audioSystem));
@@ -185,7 +241,7 @@ namespace Lunex {
 				return static_cast<uint32_t>(a->GetPriority()) < static_cast<uint32_t>(b->GetPriority());
 			});
 		
-		LNX_LOG_INFO("Scene systems initialized ({0} systems)", m_Systems.size());
+		LNX_LOG_TRACE("Scene systems initialized ({0} systems)", m_Systems.size());
 	}
 	
 	void Scene::ShutdownSystems() {
@@ -231,8 +287,10 @@ namespace Lunex {
 	static void CopyComponent(entt::registry& dst, entt::registry& src, const std::unordered_map<UUID, entt::entity>& enttMap) {
 		([&]()
 			{
+				// (backwards, like the entities: a view goes from the last one added to the first)
 				auto view = src.view<Component>();
-				for (auto srcEntity : view) {
+				for (auto it = view.rbegin(); it != view.rend(); ++it) {
+					const entt::entity srcEntity = *it;
 					entt::entity dstEntity = enttMap.at(src.get<IDComponent>(srcEntity).ID);
 
 					auto& srcComponent = src.get<Component>(srcEntity);
@@ -262,6 +320,7 @@ namespace Lunex {
 
 	Ref<Scene> Scene::Copy(Ref<Scene> other) {
 		Ref<Scene> newScene = CreateRef<Scene>();
+		newScene->m_World = other->m_World;
 
 		newScene->m_Context.ViewportWidth = other->m_Context.ViewportWidth;
 		newScene->m_Context.ViewportHeight = other->m_Context.ViewportHeight;
@@ -270,9 +329,11 @@ namespace Lunex {
 		auto& dstSceneRegistry = newScene->m_Registry;
 		std::unordered_map<UUID, entt::entity> enttMap;
 
-		// Create entities in new scene
+		// Create entities in new scene, in the order they were created: running, everything goes in the order it
+		// has while editing and in the exported game
 		auto idView = srcSceneRegistry.view<IDComponent>();
-		for (auto e : idView) {
+		for (auto it = idView.rbegin(); it != idView.rend(); ++it) {
+			const entt::entity e = *it;
 			UUID uuid = srcSceneRegistry.get<IDComponent>(e).ID;
 			const auto& name = srcSceneRegistry.get<TagComponent>(e).Tag;
 			Entity newEntity = newScene->CreateEntityWithUUID(uuid, name);
@@ -307,7 +368,31 @@ namespace Lunex {
 		UUID uuid = entity.GetUUID();
 		DispatchEvent(SceneSystemEvent::EntityDestroyed(entity, uuid));
 		
-		m_Registry.destroy(entity);
+		// The OnDestroy of a script may have destroyed it already
+		if (m_Registry.valid(entity)) m_Registry.destroy(entity);
+	}
+
+	bool Scene::DestroySome(std::chrono::steady_clock::time_point until) {
+		auto entities = m_Registry.view<IDComponent>();
+		while (!entities.empty()) {
+			m_Registry.destroy(entities.front());
+			if (std::chrono::steady_clock::now() >= until) return entities.empty();
+		}
+		return true;
+	}
+
+	PreloadStep Scene::PreloadSystems(std::string* who) {
+		m_Preloaded.resize(m_Systems.size(), false);
+		bool waiting = false;
+		for (size_t i = 0; i < m_Systems.size(); i++) {
+			if (m_Preloaded[i] || !m_Systems[i]->IsEnabled()) continue;
+			switch (m_Systems[i]->OnPreload()) {
+				case PreloadStep::Done:    m_Preloaded[i] = true; break;
+				case PreloadStep::More:    if (who) *who = m_Systems[i]->GetName(); return PreloadStep::More;
+				case PreloadStep::Waiting: waiting = true; break;
+			}
+		}
+		return waiting ? PreloadStep::Waiting : PreloadStep::Done;
 	}
 
 	void Scene::OnRuntimeStart() {
@@ -315,6 +400,8 @@ namespace Lunex {
 		s_TimeScale = 1.0f;
 		s_QuitRequested = false;
 		
+		for (auto& system : m_Systems) if (system->IsEnabled()) system->OnRuntimePrepare(SceneMode::Play);
+
 		// Start all systems (Script, Physics2D, Physics3D, Render)
 		for (auto& system : m_Systems) {
 			if (system->IsEnabled()) {
@@ -336,6 +423,8 @@ namespace Lunex {
 	void Scene::OnSimulationStart() {
 		m_Context.Mode = SceneMode::Simulate;
 		
+		for (auto& system : m_Systems) if (system->IsEnabled()) system->OnRuntimePrepare(SceneMode::Simulate);
+
 		// Start all systems
 		for (auto& system : m_Systems) {
 			if (system->IsEnabled()) {
@@ -368,7 +457,7 @@ namespace Lunex {
 
 				if (camera.Primary) {
 					mainCamera = &camera.Camera;
-					cameraTransform = GetWorldTransform(Entity{ entity, this });   // (it may be the child of a character)
+					cameraTransform = GetCameraTransform(Entity{ entity, this });   // (it may be the child of a character)
 					break;
 				}
 			}
@@ -431,10 +520,17 @@ namespace Lunex {
 
 	bool Scene::IsHidden(entt::entity entity) {
 		if (m_Registry.view<HiddenComponent>().empty()) return false;
+		const bool running = m_Context.Mode != SceneMode::Edit;
 		Entity e{ entity, this };
 		for (int depth = 0; e && depth < 64; depth++, e = GetParent(e))
-			if (e.HasComponent<HiddenComponent>()) return true;
+			if (e.HasComponent<HiddenComponent>() && (!running || e.GetComponent<HiddenComponent>().InGame)) return true;
 		return false;
+	}
+
+	void Scene::SetHidden(Entity entity, bool hidden, bool inGame) {
+		if (!entity) return;
+		if (hidden) entity.AddOrReplaceComponent<HiddenComponent>().InGame = inGame;
+		else if (entity.HasComponent<HiddenComponent>()) entity.RemoveComponent<HiddenComponent>();
 	}
 
 	void Scene::SetPrimaryCamera(Entity camera) {
@@ -628,6 +724,10 @@ namespace Lunex {
 	}
 
 	template<>
+	void Scene::OnComponentAdded<BoneAttachmentComponent>(Entity entity, BoneAttachmentComponent& component) {
+	}
+
+	template<>
 	void Scene::OnComponentAdded<RigComponent>(Entity entity, RigComponent& component) {
 		// The rig works on the animator's pose
 		if (!entity.HasComponent<AnimatorComponent>()) entity.AddComponent<AnimatorComponent>();
@@ -674,6 +774,41 @@ namespace Lunex {
 
 	template<>
 	void Scene::OnComponentAdded<VolumeComponent>(Entity entity, VolumeComponent& component) {
+	}
+
+	template<>
+	void Scene::OnComponentAdded<GasDomainComponent>(Entity entity, GasDomainComponent& component) {
+	}
+
+	template<>
+	void Scene::OnComponentAdded<GasSourceComponent>(Entity entity, GasSourceComponent& component) {
+	}
+
+	template<>
+	void Scene::OnComponentAdded<DestructibleComponent>(Entity entity, DestructibleComponent& component) {
+	}
+
+	template<>
+	void Scene::OnComponentAdded<SoftBodyComponent>(Entity entity, SoftBodyComponent& component) {
+	}
+
+	template<>
+	void Scene::OnComponentAdded<RenderStyleComponent>(Entity entity, RenderStyleComponent& component) {
+	}
+
+	template<>
+	void Scene::OnComponentAdded<WaterComponent>(Entity entity, WaterComponent& component) {
+	}
+
+	template<>
+	void Scene::OnComponentAdded<ForceFieldComponent>(Entity entity, ForceFieldComponent& component) {
+	}
+
+	template<>
+	void Scene::OnComponentAdded<LooseGroundComponent>(Entity entity, LooseGroundComponent& component) {
+		// It is seen through the Mesh / Material components
+		if (!entity.HasComponent<MeshComponent>()) entity.AddComponent<MeshComponent>();
+		if (!entity.HasComponent<MaterialComponent>()) entity.AddComponent<MaterialComponent>();
 	}
 
 	template<>
@@ -726,6 +861,10 @@ namespace Lunex {
 	}
 
 	template<>
+	void Scene::OnComponentAdded<PrefabLinkComponent>(Entity entity, PrefabLinkComponent& component) {
+	}
+
+	template<>
 	void Scene::OnComponentAdded<NavMeshVolumeComponent>(Entity entity, NavMeshVolumeComponent& component) {
 	}
 
@@ -746,6 +885,18 @@ namespace Lunex {
 	}
 
 	template<>
+	void Scene::OnComponentAdded<CurveComponent>(Entity entity, CurveComponent& component) {
+	}
+
+	template<>
+	void Scene::OnComponentAdded<FootstepsComponent>(Entity entity, FootstepsComponent& component) {
+	}
+
+	template<>
+	void Scene::OnComponentAdded<RouteComponent>(Entity entity, RouteComponent& component) {
+	}
+
+	template<>
 	void Scene::OnComponentAdded<PerceptionComponent>(Entity entity, PerceptionComponent& component) {
 	}
 
@@ -762,6 +913,10 @@ namespace Lunex {
 	}
 
 	template<>
+	void Scene::OnComponentAdded<AudioParameterComponent>(Entity entity, AudioParameterComponent& component) {
+	}
+
+	template<>
 	void Scene::OnComponentAdded<MusicComponent>(Entity entity, MusicComponent& component) {
 	}
 
@@ -774,13 +929,17 @@ namespace Lunex {
 	// ========================================
 
 	Entity Scene::GetEntityByUUID(UUID uuid) {
-		auto view = m_Registry.view<IDComponent>();
-		for (auto e : view) {
-			if (view.get<IDComponent>(e).ID == uuid) {
-				return Entity{ e, this };
-			}
-		}
-		return Entity{};
+		const auto found = m_ByID.find(uuid);
+		return found == m_ByID.end() ? Entity{} : Entity{ found->second, this };
+	}
+
+	void Scene::RememberID(entt::registry& registry, entt::entity entity) {
+		m_ByID[registry.get<IDComponent>(entity).ID] = entity;
+	}
+
+	void Scene::ForgetID(entt::registry& registry, entt::entity entity) {
+		const auto found = m_ByID.find(registry.get<IDComponent>(entity).ID);
+		if (found != m_ByID.end() && found->second == entity) m_ByID.erase(found);
 	}
 
 	void Scene::SetParent(Entity child, Entity parent) {
@@ -792,11 +951,7 @@ namespace Lunex {
 
 		UUID childUUID = child.GetComponent<IDComponent>().ID;
 
-		// Save child's world position before reparenting
-		glm::vec3 childWorldPos = glm::vec3(0.0f);
-		if (child.HasComponent<TransformComponent>()) {
-			childWorldPos = glm::vec3(GetWorldTransform(child)[3]);
-		}
+		const glm::mat4 childWorld = GetWorldTransform(child);
 
 		RemoveParent(child);
 
@@ -817,11 +972,8 @@ namespace Lunex {
 			auto& parentRel = parent.GetComponent<RelationshipComponent>();
 			parentRel.AddChild(childUUID);
 
-			// Adjust local position to maintain world position
-			if (child.HasComponent<TransformComponent>() && parent.HasComponent<TransformComponent>()) {
-				glm::vec3 parentWorldPos = glm::vec3(GetWorldTransform(parent)[3]);
-				child.GetComponent<TransformComponent>().Translation = childWorldPos - parentWorldPos;
-			}
+			// It stays where it was in the world
+			SetWorldTransform(child, childWorld);
 			
 			// Dispatch hierarchy event
 			DispatchEvent(SceneSystemEvent::ParentChanged(child, parent, childUUID, parentUUID));
@@ -837,11 +989,7 @@ namespace Lunex {
 		if (!childRel.HasParent())
 			return;
 
-		// Save world position before unparenting
-		glm::vec3 childWorldPos = glm::vec3(0.0f);
-		if (child.HasComponent<TransformComponent>()) {
-			childWorldPos = glm::vec3(GetWorldTransform(child)[3]);
-		}
+		const glm::mat4 childWorld = GetWorldTransform(child);
 
 		UUID childUUID = child.GetComponent<IDComponent>().ID;
 		UUID parentUUID = childRel.ParentID;
@@ -853,10 +1001,8 @@ namespace Lunex {
 
 		childRel.ClearParent();
 
-		// Restore world position as local position (no parent now)
-		if (child.HasComponent<TransformComponent>()) {
-			child.GetComponent<TransformComponent>().Translation = childWorldPos;
-		}
+		// It stays where it was in the world
+		SetWorldTransform(child, childWorld);
 	}
 
 	Entity Scene::GetParent(Entity entity) {
@@ -913,29 +1059,77 @@ namespace Lunex {
 		glm::mat4 localTransform = transform.GetTransform();
 		
 		Entity parent = GetParent(entity);
-		if (parent && parent.HasComponent<TransformComponent>()) {
-			// Only inherit parent's position, not rotation/scale
-			glm::vec3 parentWorldPos = glm::vec3(GetWorldTransform(parent)[3]);
-			
-			// Apply parent position offset
-			glm::mat4 parentOffset = glm::translate(glm::mat4(1.0f), parentWorldPos);
-			return parentOffset * localTransform;
-		}
+		if (parent && parent.HasComponent<TransformComponent>())
+			return GetWorldTransform(parent) * localTransform;
 		
 		return localTransform;
 	}
 
+	namespace {
+		// From the world into the space of an entity's parent. False: no parent, or one scaled to nothing
+		bool WorldToParent(Scene& scene, Entity entity, glm::mat4& out) {
+			Entity parent = scene.GetParent(entity);
+			if (!parent || !parent.HasComponent<TransformComponent>()) return false;
+			const glm::mat4 world = scene.GetWorldTransform(parent);
+			if (std::abs(glm::determinant(glm::mat3(world))) < 1e-12f) return false;
+			out = glm::inverse(world);
+			return true;
+		}
+	}
+
 	void Scene::SetWorldTransform(Entity entity, const glm::mat4& world) {
 		if (!entity || !entity.HasComponent<TransformComponent>()) return;
-		glm::vec3 translation, rotation, scale;
-		if (!Math::DecomposeTransform(world, translation, rotation, scale)) return;
-		// Children inherit the position of their parent only (see GetWorldTransform)
-		Entity parent = GetParent(entity);
-		if (parent && parent.HasComponent<TransformComponent>()) translation -= glm::vec3(GetWorldTransform(parent)[3]);
+		glm::mat4 toParent(1.0f);
+		const glm::mat4 local = WorldToParent(*this, entity, toParent) ? toParent * world : world;
 		auto& tc = entity.GetComponent<TransformComponent>();
+
+		// Only moved: its angles and scale stay exactly as they were written
+		const glm::mat4 current = tc.GetTransform();
+		bool turned = false;
+		for (int c = 0; c < 3; c++)
+			for (int r = 0; r < 3; r++) turned |= std::abs(local[c][r] - current[c][r]) > 1e-6f;
+		if (!turned) { tc.Translation = glm::vec3(local[3]); return; }
+
+		// A mirrored entity stays mirrored along the same axes
+		const glm::vec3 sign(tc.Scale.x < 0.0f ? -1.0f : 1.0f, tc.Scale.y < 0.0f ? -1.0f : 1.0f, tc.Scale.z < 0.0f ? -1.0f : 1.0f);
+		glm::vec3 translation, rotation, scale;
+		if (!Math::DecomposeTransform(glm::scale(local, sign), translation, rotation, scale)) return;
 		tc.Translation = translation;
 		tc.Rotation = rotation;
-		tc.Scale = scale;
+		tc.Scale = scale * sign;
+	}
+
+	TransformComponent Scene::GetWorldPose(Entity entity) {
+		if (!entity || !entity.HasComponent<TransformComponent>()) return {};
+		const TransformComponent& local = entity.GetComponent<TransformComponent>();
+		if (!GetParent(entity)) return local;
+		TransformComponent pose;
+		if (!Math::DecomposeTransform(GetWorldTransform(entity), pose.Translation, pose.Rotation, pose.Scale)) return local;
+		return pose;
+	}
+
+	void Scene::SetWorldPosition(Entity entity, const glm::vec3& position) {
+		if (!entity || !entity.HasComponent<TransformComponent>()) return;
+		glm::mat4 toParent(1.0f);
+		entity.GetComponent<TransformComponent>().Translation =
+			WorldToParent(*this, entity, toParent) ? glm::vec3(toParent * glm::vec4(position, 1.0f)) : position;
+	}
+
+	void Scene::SetWorldPose(Entity entity, const glm::vec3& position, const glm::quat& rotation) {
+		if (!entity || !entity.HasComponent<TransformComponent>()) return;
+		SetWorldPosition(entity, position);
+		Entity parent = GetParent(entity);
+		const glm::quat inherited = parent ? glm::quat(GetWorldPose(parent).Rotation) : glm::quat(1.0f, 0.0f, 0.0f, 0.0f);
+		entity.GetComponent<TransformComponent>().Rotation = glm::eulerAngles(glm::normalize(glm::inverse(inherited) * rotation));
+	}
+
+	glm::mat4 Scene::GetCameraTransform(Entity camera) {
+		glm::mat4 world = GetWorldTransform(camera);
+		for (int i = 0; i < 3; i++) {
+			const float length = glm::length(glm::vec3(world[i]));
+			world[i] = length > 1e-6f ? world[i] / length : glm::mat4(1.0f)[i];
+		}
+		return world;
 	}
 
 } // namespace Lunex

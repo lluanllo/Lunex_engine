@@ -33,7 +33,11 @@ namespace Lunex::Inspectors {
 	void DrawMesh(Entity entity, InspectorContext&) {
 		using namespace UI;
 		
-		ComponentDrawer::Draw<MeshComponent>("Mesh Renderer", entity, [](auto& component) {
+		ComponentDrawer::Draw<MeshComponent>("Mesh Renderer", entity, [entity](auto& component) mutable {
+			if (entity.HasComponent<LooseGroundComponent>()) {
+				TextStyled("Loose Ground makes this mesh: its size and look are there", TextVariant::Muted);
+				return;
+			}
 			ComponentDrawer::DrawSectionHeader("", "Model");
 			ComponentDrawer::BeginIndent();
 
@@ -151,7 +155,7 @@ namespace Lunex::Inspectors {
 						std::string ext = data->Extension;
 						
 						if (ext == ".lumesh") {
-							auto meshAsset = MeshAsset::LoadFromFile(data->FilePath);
+							auto meshAsset = MeshAsset::LoadShared(data->FilePath);
 							if (meshAsset) {
 								component.SetMeshAsset(meshAsset);
 								LNX_LOG_INFO("Loaded MeshAsset: {0}", data->FilePath);

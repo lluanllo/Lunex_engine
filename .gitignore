@@ -9,3 +9,6 @@ bin-int/
 # NVIDIA DLSS SDK (downloaded by scripts/DLSS.py, under its own license)
 vendor/DLSS/
 vendor/Streamline/
+
+# Graphify code graph (made with "graphify update .")
+graphify-out/

@@ -4,6 +4,7 @@
 
 #include "Assets/Animation/ActionAsset.h"
 #include "Animation/Curves/Action.h"
+#include "UI/Controls/ContextMenu.h"
 
 #include <algorithm>
 #include <cmath>
@@ -16,6 +17,8 @@ namespace Lunex {
 
 	using namespace Anim;
 	using namespace AnimEditor;
+	namespace Menu = UI::ContextMenu;
+	using UI::Icon;
 
 	namespace {
 		struct KeyRef { int Curve; int Key; };
@@ -185,17 +188,18 @@ namespace Lunex {
 			}
 		}
 		if (inCanvas && ImGui::IsMouseClicked(ImGuiMouseButton_Right) && m_Transform == KeyTransform::None) ImGui::OpenPopup("##DopeContext");
-		if (ImGui::BeginPopup("##DopeContext")) {
-			if (ImGui::MenuItem("Insert Keyframes", "I")) InsertKeys(t);
-			if (ImGui::MenuItem("Copy", "Ctrl+C")) CopySelected(t);
-			if (ImGui::MenuItem("Paste", "Ctrl+V", false, !m_Clipboard.empty())) Paste(t);
-			if (ImGui::MenuItem("Duplicate", "Shift+D")) DuplicateSelected(t);
-			if (ImGui::MenuItem("Delete Keyframes", "X")) DeleteSelected(t);
+		if (Menu::Begin("##DopeContext")) {
+			if (Menu::Item("Insert Keyframes", Icon::Plus, "I")) InsertKeys(t);
+			if (Menu::Item("Copy", Icon::File, "Ctrl+C")) CopySelected(t);
+			if (Menu::Item("Paste", Icon::Paste, "Ctrl+V", !m_Clipboard.empty())) Paste(t);
+			if (Menu::Item("Duplicate", Icon::Duplicate, "Shift+D")) DuplicateSelected(t);
+			Menu::Section("Selected keys");
+			KeySubmenu(t, KeyChoice::Interpolation, "Interpolation Mode");
+			KeySubmenu(t, KeyChoice::Handle, "Handle Type");
+			KeySubmenu(t, KeyChoice::Type, "Keyframe Type");
 			ImGui::Separator();
-			if (ImGui::BeginMenu("Interpolation Mode")) { for (auto i : AllInterpolations()) if (ImGui::MenuItem(InterpolationName(i))) SetInterpolation(t, i); ImGui::EndMenu(); }
-			if (ImGui::BeginMenu("Handle Type")) { for (int i = 0; i < 5; i++) if (ImGui::MenuItem(HandleTypeName(HandleType(i)))) SetHandleType(t, HandleType(i)); ImGui::EndMenu(); }
-			if (ImGui::BeginMenu("Keyframe Type")) { for (int i = 0; i < 6; i++) if (ImGui::MenuItem(KeyTypeName(KeyType(i)))) SetKeyType(t, KeyType(i)); ImGui::EndMenu(); }
-			ImGui::EndPopup();
+			if (Menu::DangerItem("Delete Keyframes", Icon::Trash, "X")) DeleteSelected(t);
+			Menu::End();
 		}
 	}
 

@@ -1,0 +1,20 @@
+shader post;
+// Old Screen: a curved tube with lines, colour that drifts and a dark border
+
+uniform float Curve : range(0, 0.5) = 0.12;
+uniform float ScanLines : range(0, 1) = 0.35;
+uniform float LineHeight : range(2, 8) = 3;  // pixels
+uniform float Drift : range(0, 8) = 1.5;     // pixels between red and blue
+uniform float Noisy : range(0, 0.5) = 0.06;
+
+vec3 post(vec2 uv) {
+	vec2 c = uv * 2.0 - 1.0;
+	c *= 1.0 + Curve * dot(c.yx, c.yx) * 0.5;
+	vec2 at = c * 0.5 + 0.5;
+	if (at.x < 0.0 || at.y < 0.0 || at.x > 1.0 || at.y > 1.0) return vec3(0.0);
+	vec2 off = vec2(Drift * PixelSize.x, 0.0);
+	vec3 color = vec3(SceneColor(at + off).r, SceneColor(at).g, SceneColor(at - off).b);
+	color *= 1.0 - ScanLines * (0.5 + 0.5 * cos(at.y * Resolution.y / LineHeight * 6.2831853));
+	color += (Random(uv * Resolution + fract(Time) * 917.0) - 0.5) * Noisy;
+	return max(color, vec3(0.0)) * (1.0 - 0.35 * pow(length(c) / 1.414, 3.0)) * 1.12;
+}

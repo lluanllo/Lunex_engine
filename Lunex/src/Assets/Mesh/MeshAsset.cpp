@@ -1,11 +1,16 @@
 #include "stpch.h"
 #include "MeshAsset.h"
 #include "Log/Log.h"
+#include "Project/Project.h"
+#include "Core/JobSystem/JobSystem.h"
 
 #include <yaml-cpp/yaml.h>
 #include <glm/gtc/matrix_transform.hpp>
 #include <algorithm>
+#include <chrono>
 #include <fstream>
+#include <map>
+#include <unordered_map>
 
 namespace Lunex {
 
@@ -59,12 +64,20 @@ namespace Lunex {
 			return;
 		}
 		
-		m_Model = CreateRef<Model>(m_SourcePath.string(), m_ImportSettings.ToModelOptions());
+		if (m_Prepared) {
+			m_Model = Model::CreateFromData(m_SourcePath.string(), std::move(*m_Prepared));
+			m_Prepared = nullptr;
+		}
+		else m_Model = CreateRef<Model>(m_SourcePath.string(), m_ImportSettings.ToModelOptions());
 		
 		if (m_Model) {
 			CalculateMetadata();
 			SetLoaded(true);
 		}
+	}
+
+	Ref<Model> MeshAsset::CreateOwnModel() const {
+		return HasValidSource() ? CreateRef<Model>(m_SourcePath.string(), m_ImportSettings.ToModelOptions()) : nullptr;
 	}
 
 	void MeshAsset::UnloadModel() {
@@ -108,7 +121,7 @@ namespace Lunex {
 		out << YAML::BeginMap;
 		out << YAML::Key << "ID" << YAML::Value << (uint64_t)m_ID;
 		out << YAML::Key << "Name" << YAML::Value << m_Name;
-		out << YAML::Key << "SourcePath" << YAML::Value << m_SourcePath.string();
+		out << YAML::Key << "SourcePath" << YAML::Value << Project::StoredAssetPath(m_SourcePath);
 		out << YAML::EndMap;
 		
 		SerializeImportSettings(out);
@@ -149,7 +162,7 @@ namespace Lunex {
 			auto asset = CreateRef<MeshAsset>();
 			asset->m_ID = UUID(meshNode["ID"].as<uint64_t>());
 			asset->m_Name = meshNode["Name"].as<std::string>();
-			asset->m_SourcePath = meshNode["SourcePath"].as<std::string>();
+			asset->m_SourcePath = Project::ResolveAssetPath(meshNode["SourcePath"].as<std::string>());
 			asset->m_FilePath = path;
 			
 			asset->DeserializeImportSettings(data["ImportSettings"]);
@@ -167,7 +180,85 @@ namespace Lunex {
 		}
 	}
 
-	Ref<MeshAsset> MeshAsset::Import(const std::filesystem::path& sourcePath, const MeshImportSettings& settings) {
+	Ref<MeshAsset> MeshAsset::LoadShared(const std::filesystem::path& path) {
+		struct Entry {
+			std::weak_ptr<MeshAsset> Asset;      // the scene that uses it keeps it alive
+			std::filesystem::file_time_type File, Source;
+		};
+		// Leaked on purpose: the last scene may be destroyed after the statics
+		static auto& s_Loaded = *new std::unordered_map<std::string, Entry>();
+
+		std::error_code error;
+		const std::string key = std::filesystem::absolute(path, error).lexically_normal().generic_string();
+		const auto file = std::filesystem::last_write_time(path, error);
+		if (auto it = s_Loaded.find(key); it != s_Loaded.end() && !error) {
+			Ref<MeshAsset> asset = it->second.Asset.lock();
+			if (asset && it->second.File == file) {
+				const auto source = std::filesystem::last_write_time(asset->m_SourcePath, error);
+				if (!error && it->second.Source == source) return asset;
+			}
+		}
+
+		Ref<MeshAsset> asset = LoadFromFile(path);
+		if (!asset) { s_Loaded.erase(key); return nullptr; }
+		s_Loaded[key] = { asset, file, asset->m_SourceLastModified };
+		return asset;
+	}
+
+	std::function<Ref<ModelData>()> MeshAsset::ReadAhead() const {
+		if (m_Model || m_Prepared || !HasValidSource()) return {};
+		return Reader(m_SourcePath, m_ImportSettings);
+	}
+
+	std::function<Ref<ModelData>()> MeshAsset::Reader(const std::filesystem::path& sourcePath, const MeshImportSettings& settings) {
+		if (sourcePath.empty() || !std::filesystem::exists(sourcePath)) return {};
+		const std::filesystem::path cache = Model::CacheDirectory();
+		return [source = sourcePath.string(), options = settings.ToModelOptions(), cache,
+			project = cache.empty() ? std::filesystem::path() : Project::GetActiveProjectDirectory()]() -> Ref<ModelData> {
+			Ref<ModelData> data = CreateRef<ModelData>();
+			return LoadModelData(source, options, cache, project, *data) ? data : nullptr;
+		};
+	}
+
+	void MeshAsset::Accept(Ref<ModelData> data) {
+		if (data && !m_Model) m_Prepared = std::move(data);
+	}
+
+	std::vector<Ref<MeshAsset>> MeshAsset::Preload(const std::vector<std::filesystem::path>& paths) {
+		const auto start = std::chrono::steady_clock::now();
+		std::vector<Ref<MeshAsset>> assets;
+		// One job per source file: two must not write the same cache entry or embedded texture at once
+		std::map<std::string, std::vector<MeshAsset*>> sources;
+		std::error_code error;
+		for (const auto& path : paths) {
+			if (!std::filesystem::exists(path, error)) continue;   // said when the entity asks for it
+			Ref<MeshAsset> asset = LoadShared(path);
+			if (!asset) continue;
+			if (!asset->m_Model && !asset->m_Prepared && asset->HasValidSource())
+				sources[asset->m_SourcePath.lexically_normal().generic_string()].push_back(asset.get());
+			assets.push_back(std::move(asset));
+		}
+
+		std::vector<const std::vector<MeshAsset*>*> work;
+		for (const auto& [source, users] : sources) work.push_back(&users);
+		auto read = [&](uint32_t i) { for (MeshAsset* asset : *work[i]) if (auto reader = asset->ReadAhead()) asset->m_Prepared = reader(); };
+		const uint32_t count = static_cast<uint32_t>(work.size());
+		if (JobSystem::IsInitialized() && count > 1) {
+			auto counter = JobSystem::Get().ParallelFor(0, count, read, 1);
+			JobSystem::Get().Wait(counter);
+		}
+		else {
+			for (uint32_t i = 0; i < count; i++) read(i);
+		}
+
+		if (count > 1) {
+			const double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count();
+			LNX_LOG_INFO("Models: {0} files read ahead in {1:.0f} ms", count, ms);
+		}
+		return assets;
+	}
+
+	Ref<MeshAsset> MeshAsset::Import(const std::filesystem::path& sourcePath, const MeshImportSettings& settings, Ref<ModelData> read) {
 		if (!std::filesystem::exists(sourcePath)) {
 			LNX_LOG_ERROR("Source file not found: {0}", sourcePath.string());
 			return nullptr;
@@ -179,6 +270,7 @@ namespace Lunex {
 		asset->m_SourceLastModified = std::filesystem::last_write_time(sourcePath);
 		
 		// Load the model
+		asset->Accept(std::move(read));
 		asset->ReloadModel();
 		
 		if (!asset->m_Model || asset->m_Model->GetMeshes().empty()) {
@@ -195,6 +287,7 @@ namespace Lunex {
 			return false;
 		}
 		
+		m_Prepared = nullptr;   // read before: the file may have changed
 		ReloadModel();
 		m_SourceLastModified = std::filesystem::last_write_time(m_SourcePath);
 		MarkDirty();

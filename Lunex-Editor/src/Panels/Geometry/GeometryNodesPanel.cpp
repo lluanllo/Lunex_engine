@@ -1,5 +1,6 @@
 #include "stpch.h"
 #include "GeometryNodesPanel.h"
+#include "UI/UILayout.h"
 
 #include "../../Editor/Undo/UndoDocuments.h"
 #include "Geometry/Asset/GeometryNodesAsset.h"
@@ -47,14 +48,20 @@ namespace Lunex {
 		if (s_Instance == this) s_Instance = nullptr;
 	}
 
-	std::filesystem::path GeometryNodesPanel::CreateForEntity(const std::string& entityName) {
+	std::string GeometryNodesPanel::ParticleSummary(const GeometryNodesState& state) {
+		const size_t emitters = state.Particles.Emitters().size();
+		return std::to_string(state.Particles.CountAlive()) + " particles of " + std::to_string(emitters) + (emitters == 1 ? " emitter" : " emitters");
+	}
+
+	std::filesystem::path GeometryNodesPanel::CreateForEntity(const std::string& entityName, const std::function<void(Graph::NodeGraph&)>& build) {
 		const std::filesystem::path dir = Project::GetActive() ? Project::GetActiveAssetDirectory() / "GeometryNodes" : std::filesystem::path("GeometryNodes");
 		std::string base = entityName.empty() ? "GeometryNodes" : entityName;
 		for (char& c : base) if (!std::isalnum(static_cast<unsigned char>(c)) && c != '_' && c != '-') c = '_';
 		const std::string extension = GeometryNodes::kAssetExtension;
 		std::filesystem::path path = dir / (base + extension);
 		for (int i = 1; std::filesystem::exists(path); i++) path = dir / (base + "_" + std::to_string(i) + extension);
-		GeometryNodes::GeometryNodesAsset::CreateNew(path);
+		const auto asset = GeometryNodes::GeometryNodesAsset::CreateNew(path);
+		if (build) { build(*asset->Graph); asset->Save(); }
 		LNX_LOG_INFO("Geometry nodes created: {0}", path.string());
 		return path;
 	}
@@ -101,15 +108,8 @@ namespace Lunex {
 				if (message.Node) m_Errors[message.Node] += (m_Errors.count(message.Node) ? "\n" : "") + message.Text;
 
 		const std::string title = "Geometry Nodes - " + m_Asset->Name + (m_Dirty ? " *" : "") + "###GeometryNodesPanel";
-		const ImGuiViewport* vp = ImGui::GetMainViewport();
-		ImGui::SetNextWindowSize(ImVec2(vp->WorkSize.x * 0.8f, vp->WorkSize.y * 0.75f), ImGuiCond_FirstUseEver);
-		ImGui::SetNextWindowPos(ImVec2(vp->WorkPos.x + vp->WorkSize.x * 0.1f, vp->WorkPos.y + vp->WorkSize.y * 0.12f), ImGuiCond_FirstUseEver);
-		if (m_Focus > 0) { ImGui::SetNextWindowFocus(); m_Focus--; }
-
-		ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(0, 0));
 		bool open = true;
-		const bool visible = ImGui::Begin(title.c_str(), &open, ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse | ImGuiWindowFlags_NoCollapse);
-		ImGui::PopStyleVar();
+		const bool visible = UI::BeginGraphWindow(title.c_str(), open, m_Focus);
 		if (visible) {
 			Shortcuts::ActivateIfFocused(ShortcutScope::GeometryNodesEditor);
 			if (Shortcuts::Pressed("GeometryNodes.Save")) Save();
@@ -139,9 +139,16 @@ namespace Lunex {
 		ImGui::TextDisabled("|");
 		ImGui::SameLine();
 		if (Entity viewed = m_Viewed) {
-			const auto& state = viewed.GetComponent<GeometryNodesComponent>().State;
-			if (!state.Errors.empty()) ImGui::TextColored(ImVec4(0.95f, 0.55f, 0.25f, 1.0f), "%s: %d errors", viewed.GetName().c_str(), static_cast<int>(state.Errors.size()));
-			else ImGui::TextColored(ImVec4(0.45f, 0.85f, 0.45f, 1.0f), "%s: %d triangles", viewed.GetName().c_str(), static_cast<int>(state.Triangles));
+			auto& state = viewed.GetComponent<GeometryNodesComponent>().State;
+			if (!state.Errors.empty()) ImGui::TextColored(UI::Colors::Warning().ToImVec4(), "%s: %d errors", viewed.GetName().c_str(), static_cast<int>(state.Errors.size()));
+			else if (!state.Particles.HasEmitters() || state.Triangles > 0) ImGui::TextColored(UI::Colors::Success().ToImVec4(), "%s: %d triangles", viewed.GetName().c_str(), static_cast<int>(state.Triangles));
+			if (state.Particles.HasEmitters()) {
+				if (state.Triangles > 0 || !state.Errors.empty()) ImGui::SameLine();
+				ImGui::TextColored(UI::Colors::Success().ToImVec4(), "%s", ParticleSummary(state).c_str());
+				ImGui::SameLine();
+				if (ImGui::Button("Restart")) state.Particles.Restart();
+				ImGui::SetItemTooltip("The particles again from the beginning");
+			}
 		}
 		else ImGui::TextDisabled("No entity of the scene uses this graph");
 		ImGui::EndChild();

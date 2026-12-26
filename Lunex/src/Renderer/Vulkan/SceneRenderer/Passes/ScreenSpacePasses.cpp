@@ -2,7 +2,7 @@
 #include "ScenePasses.h"
 
 #include "Renderer/PostProcess/PostProcessRenderer.h"
-#include "Renderer/VolumeMedium.h"
+#include "Renderer/Quality.h"
 
 #include <algorithm>
 
@@ -107,7 +107,7 @@ namespace Lunex::VulkanScene::Passes {
 		PostMatrixPush push{};
 		push.P.A = glm::vec4(std::max(pp.SSGIRadius, 0.1f), pp.SSGIIntensity, static_cast<float>(pc.Resources.FrameCounter & 1023), ClipControl());
 		push.P.B = glm::vec4(1.0f / gw, 1.0f / gh, 1.0f, 0.0f);
-		push.P.Flags = glm::ivec4(0, std::clamp(pp.SSGIRays, 1, 8), vt.GIValid ? 1 : 0, 0);
+		push.P.Flags = glm::ivec4(0, std::clamp(Quality::Scaled(pp.SSGIRays, Quality::Get().EffectSamples), 1, 8), vt.GIValid ? 1 : 0, 0);
 		push.Matrix = vt.GIPrevViewProj;
 		// mode 0 trace, 1 temporal accumulation, 2 a-trous filter step (B.z = step), 3 apply onto the HDR image
 		auto pass = [&](int mode, VulkanTexture2D* dst, VulkanTexture2D* a, VulkanTexture2D* b, bool apply) {
@@ -137,43 +137,6 @@ namespace Lunex::VulkanScene::Passes {
 		vt.Depth->Transition(cmd, VK_IMAGE_LAYOUT_DEPTH_ATTACHMENT_OPTIMAL);
 	}
 
-	void Volume(PassContext& pc, bool pathTrace, bool localVolumes) {
-		const ScenePipelines& pipes = pc.Pipelines();
-		const uint32_t W = pc.Width(), H = pc.Height();
-		const VolumeMedium& medium = WorldVolume::Get();
-		if (pathTrace || !pc.View.PostProcess || (!medium.Enabled && !localVolumes) || !pipes.VolumePipe || !pipes.VolumeApplyPipe || W < 16 || H < 16) return;
-		const VkCommandBuffer cmd = pc.Cmd;
-		ViewTargets& vt = pc.Targets;
-		vt.EnsureVolume();
-		vt.Depth->Transition(cmd, VK_IMAGE_LAYOUT_DEPTH_STENCIL_READ_ONLY_OPTIMAL);
-		vt.NormalRough->Transition(cmd, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
-		const uint32_t vw = vt.Volume[0]->GetWidth(), vh = vt.Volume[0]->GetHeight();
-		PostMatrixPush push{};
-		push.P.A = glm::vec4(32.0f, static_cast<float>(pc.Resources.FrameCounter & 1023), 0.0f, ClipControl());
-		push.P.B = glm::vec4(1.0f / vw, 1.0f / vh, 0.0f, 0.0f);
-		// mode 0 march (A: unused input), 1 blur along B.zw, 2 apply onto the HDR image
-		auto pass = [&](int mode, VulkanTexture2D* dst, VulkanTexture2D* src, const glm::vec2& direction) {
-			if (src) src->Transition(cmd, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
-			VulkanTexture2D* input = src ? src : vt.NormalRough.get();
-			VkDescriptorSet set = ScreenSpaceSet(pc, VK_NULL_HANDLE, input, input);
-			if (!set) return;
-			const bool apply = mode == 2;
-			BeginColorPass(cmd, dst, !apply);
-			BindScreenSpace(pc, apply ? pipes.VolumeApplyPipe : pipes.VolumePipe, set);
-			push.P.Flags.x = mode;
-			push.P.B.z = direction.x; push.P.B.w = direction.y;
-			vkCmdPushConstants(cmd, pipes.SSRLayout, VK_SHADER_STAGE_FRAGMENT_BIT, 0, sizeof(push), &push);
-			DrawFullscreen(cmd);
-			vkCmdEndRendering(cmd);
-			dst->Transition(cmd, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
-		};
-		pass(0, vt.Volume[0].get(), nullptr, glm::vec2(0.0f));
-		pass(1, vt.Volume[1].get(), vt.Volume[0].get(), glm::vec2(1.0f, 0.0f));
-		pass(1, vt.Volume[0].get(), vt.Volume[1].get(), glm::vec2(0.0f, 1.0f));
-		pass(2, vt.HDR.get(), vt.Volume[0].get(), glm::vec2(0.0f));
-		vt.Depth->Transition(cmd, VK_IMAGE_LAYOUT_DEPTH_ATTACHMENT_OPTIMAL);
-	}
-
 	void ScreenSpaceReflections(PassContext& pc, bool pathTrace) {
 		const PostProcessConfig& pp = PostProcessRenderer::GetConfig();
 		const ScenePipelines& pipes = pc.Pipelines();
@@ -194,7 +157,7 @@ namespace Lunex::VulkanScene::Passes {
 			BeginPass(cmd, vt.SSRWidth(), vt.SSRHeight(), &target, 1, nullptr);
 			BindScreenSpace(pc, pipes.SSRPipe, set);
 			const PostPush push{ glm::vec4(std::max(pp.SSRMaxDistance, 0.1f), std::max(pp.SSRThickness, 0.001f), pp.SSRMaxRoughness, pp.SSRIntensity),
-				glm::vec4(0.1f, ClipControl(), 0.0f, 0.0f), {}, glm::ivec4(std::clamp(pp.SSRMaxSteps, 8, 256), 0, 0, 0) };
+				glm::vec4(0.1f, ClipControl(), 0.0f, 0.0f), {}, glm::ivec4(std::clamp(Quality::Scaled(pp.SSRMaxSteps, Quality::Get().EffectSamples), 8, 256), 0, 0, 0) };
 			vkCmdPushConstants(cmd, pipes.SSRLayout, VK_SHADER_STAGE_FRAGMENT_BIT, 0, sizeof(push), &push);
 			DrawFullscreen(cmd);
 			vkCmdEndRendering(cmd);

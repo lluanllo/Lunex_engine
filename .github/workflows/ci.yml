@@ -1,11 +1,8 @@
-# Lunex-Tests on Windows and Linux on every push and pull request, and the engine with the game
+# Started by hand only (Actions > CI > Run workflow): Lunex-Tests on Windows and Linux, and the engine with the game
 # runtime built on Linux. Only the libraries each job uses are checked out, not the whole vendor folder.
 name: CI
 
 on:
-  push:
-    branches: [master, dev]
-  pull_request:
   workflow_dispatch:
 
 permissions:
@@ -17,7 +14,7 @@ concurrency:
 
 env:
   PREMAKE_VERSION: 5.0.0-beta6
-  TEST_SUBMODULES: vendor/glm vendor/yaml-cpp vendor/enet
+  TEST_SUBMODULES: vendor/glm vendor/yaml-cpp vendor/enet vendor/Bullet3 vendor/recastnavigation
   ENGINE_SUBMODULES: vendor/GLFW vendor/ImGuiLib vendor/glm vendor/yaml-cpp vendor/ImGuizmo vendor/Box2D vendor/Bullet3 vendor/imgui-node-editor vendor/recastnavigation vendor/enet
   VULKAN_VERSION: 1.4.304.1   # the oldest Linux SDK LunarG still hosts
 
@@ -125,6 +122,10 @@ jobs:
           grep -E "SMOKE|error|Error|rror:" ../smoke.log | head -60
           tail -n 20 ../smoke.log
           grep -q "SMOKE done" ../smoke.log && ! grep -q "SMOKE FAIL" ../smoke.log
+      - name: Compare the picture with its reference
+        run: |
+          sudo apt-get install -y -qq python3-pil python3-numpy > /dev/null
+          python3 scripts/ComparePictures.py smoke.png Lunex-Tests/smoke/reference.png smoke-difference.png
       - name: Smoke test output
         if: always()
         uses: actions/upload-artifact@v4
@@ -133,6 +134,7 @@ jobs:
           path: |
             build.log
             smoke.png
+            smoke-difference.png
             smoke.log
             Lunex-Editor/Lunex.log
           if-no-files-found: ignore

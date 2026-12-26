@@ -15,6 +15,8 @@
 #include "Scene/Entity.h"
 #include "Scene/Scene.h"
 
+#include <thread>
+#include <chrono>
 #include <glm/gtc/matrix_transform.hpp>
 #include <yaml-cpp/yaml.h>
 
@@ -38,6 +40,7 @@ namespace Lunex {
 			if (root["Width"]) m_Width = root["Width"].as<uint32_t>();
 			if (root["Height"]) m_Height = root["Height"].as<uint32_t>();
 			if (root["Dt"]) m_Dt = root["Dt"].as<float>();
+			if (root["Rest"]) m_Rest = root["Rest"].as<int>();
 			for (const YAML::Node& n : root["Tests"]) {
 				Test t;
 				t.Name = n["Name"].as<std::string>();
@@ -71,6 +74,7 @@ namespace Lunex {
 				if (n["Frames"]) t.Frames = n["Frames"].as<int>();
 				if (n["Warmup"]) t.Warmup = n["Warmup"].as<int>();
 				if (n["Capture"]) t.Capture = n["Capture"].as<std::vector<int>>();
+				if (n["CaptureView"]) t.CaptureView = n["CaptureView"].as<bool>();
 				if (n["Reference"]) t.Reference = n["Reference"].as<std::vector<int>>();
 				if (n["ReferenceSamples"]) t.ReferenceSamples = n["ReferenceSamples"].as<int>();
 				m_Tests.push_back(std::move(t));
@@ -108,9 +112,10 @@ namespace Lunex {
 		// (opening the project chose its own)
 		RenderPipelineRegistry::SetRequested(t.Raster ? RenderEngineType::Rasterizer : RenderEngineType::PathTracer);
 		PostProcessConfig& pp = PostProcessRenderer::GetConfig();
-		if (!m_ProjectPost) m_ProjectPost = std::make_unique<PostProcessConfig>(pp);
+		if (!m_ProjectPost) { m_ProjectPost = std::make_unique<PostProcessConfig>(pp); m_ProjectQuality = Quality::Get(); }
 		pp = *m_ProjectPost;
-		for (const auto& [name, value] : t.Post) if (!SetPostProcessField(pp, name, value)) LNX_LOG_ERROR("Benchmark: unknown post setting {0}", name);
+		Quality::Get() = m_ProjectQuality;
+		for (const auto& [name, value] : t.Post) if (!SetPostProcessField(pp, name, value) && !Quality::SetField(Quality::Get(), name, value)) LNX_LOG_ERROR("Benchmark: unknown post setting {0}", name);
 		PathTracerConfig config;   // defaults, then what the test sets
 		for (const auto& [name, value] : t.Config) if (!SetPathTracerField(config, name, value)) LNX_LOG_ERROR("Benchmark: unknown setting {0}", name);
 		pp.PathTracer = config;
@@ -137,13 +142,15 @@ namespace Lunex {
 			m_Csv += "\n";
 			return;
 		}
-		m_Csv = "frame,frozen,skin_blas_ms,tlas_ms,trace_ms,cache_ms,caustics_ms,temporal_ms,atrous_ms,resolve_ms,total_ms,samples,radiance_rays,shadow_rays,sss_rays,callables,paths,bounces,saved_rays,probe_camera,probe_diffuse,probe_shadow,arm,switches,tlas_skipped,visible_ms,chain_ms,first_ms,shade_ms,rest_ms,bounce_ms,wave_ms,next_ms,sum_ms,batches,path_mb,video_mb,budget_mb,f_detect,f_sums,f_temporal,f_direct,f_a0,f_a1,f_a2,f_a3,f_a4,f_a5,f_comp,f_resolve,more";
+		m_Csv = "frame,frozen,skin_blas_ms,tlas_ms,trace_ms,cache_ms,caustics_ms,temporal_ms,atrous_ms,resolve_ms,total_ms,samples,radiance_rays,shadow_rays,sss_rays,callables,paths,bounces,saved_rays,probe_camera,probe_diffuse,probe_shadow,arm,switches,tlas_skipped,visible_ms,chain_ms,first_ms,shade_ms,rest_ms,bounce_ms,wave_ms,next_ms,sum_ms,batches,path_mb,video_mb,budget_mb,f_detect,f_sums,f_temporal,f_direct,f_a0,f_a1,f_a2,f_a3,f_a4,f_a5,f_comp,f_resolve,more,bvh_mb,triangles";
+		for (const auto& use : FrameProfiler::GetVideoMemoryUses()) m_Csv += std::string(",") + use.Column;
 		if (std::getenv("LUNEX_PT_CLOCK")) for (int i = 0; i < 96; i++) m_Csv += ",t" + std::to_string(i);
 		m_Csv += "\n";
 	}
 
 	float RenderBenchmark::BeginFrame(float ts) {
 		if (!m_Active) return ts;
+		if (m_Rest > 0) std::this_thread::sleep_for(std::chrono::milliseconds(m_Rest));
 		if (m_Delay > 0) {
 			if (--m_Delay == 0) StartTest();
 			return 0.0f;
@@ -162,7 +169,7 @@ namespace Lunex {
 		if (m_Linger == 0 && std::find(t.Capture.begin(), t.Capture.end(), measured) != t.Capture.end()) {
 			const std::string path = (m_Output / (t.Name + "_" + std::to_string(measured) + ".hdr16")).string();
 			if (t.Raster && !IsVulkan()) m_PendingCapture = path;
-			else if (t.Raster) VulkanSceneRenderer::Get().CaptureView(path);
+			else if (t.Raster || t.CaptureView) VulkanSceneRenderer::Get().CaptureView(path);
 			else VulkanSceneRenderer::Get().CapturePathTracer(path);
 		}
 		return m_Dt;
@@ -266,7 +273,8 @@ namespace Lunex {
 			(unsigned long long)p.Paths, (unsigned long long)p.Bounces, (unsigned long long)p.SavedRays, p.Probe[0], p.Probe[1], p.Probe[2], p.Arm, p.Switches, p.TlasSkipped, p.Stage[0], p.Stage[1], p.Stage[2], p.Stage[3], p.Stage[4], p.Stage[5], p.Stage[6], p.Stage[7], p.Stage[8], p.Batches, p.PathMB, p.VideoMB, p.BudgetMB);
 		m_Csv += line;
 		for (const float ms : p.Filter) { snprintf(line, sizeof(line), ",%.4f", ms); m_Csv += line; }
-		m_Csv += "," + std::to_string(p.MoreSamples);
+		m_Csv += "," + std::to_string(p.MoreSamples) + "," + std::to_string(p.StructureMB) + "," + std::to_string(p.Triangles);
+		for (const auto& use : FrameProfiler::GetVideoMemoryUses()) m_Csv += "," + std::to_string(use.Bytes / 1048576);
 		if (std::getenv("LUNEX_PT_CLOCK")) for (const uint32_t ticks : p.Ticks) m_Csv += "," + std::to_string(ticks);
 		m_Csv += "\n";
 	}
@@ -312,7 +320,7 @@ namespace Lunex {
 		std::ofstream(m_Output / "done.txt") << "done";
 		// The editor is left as the project had it: no game running, the project's own settings
 		if (OnStop) OnStop();
-		if (m_ProjectPost) PostProcessRenderer::GetConfig() = *m_ProjectPost;
+		if (m_ProjectPost) { PostProcessRenderer::GetConfig() = *m_ProjectPost; Quality::Get() = m_ProjectQuality; }
 		m_Active = false;
 		if (OnFinished) OnFinished();
 	}

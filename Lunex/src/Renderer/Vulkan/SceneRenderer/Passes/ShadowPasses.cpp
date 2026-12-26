@@ -12,23 +12,37 @@ namespace Lunex::VulkanScene::Passes {
 			BeginPass(pc.Cmd, size, size, nullptr, 0, &depth);
 			BindFrameSet(pc, pc.Pipelines().Layout);
 		}
+
+		// The material of a caster with holes. `push` is that of the cascade or the tile
+		void BindHoles(PassContext& pc, const DrawItem& d, PushData push) {
+			const VkPipelineLayout layout = pc.Pipelines().Layout;
+			vkCmdBindDescriptorSets(pc.Cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, layout, 1, 1, &d.Textures, 0, nullptr);
+			if (pc.Frame.GraphSet) vkCmdBindDescriptorSets(pc.Cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, layout, 2, 1, &pc.Frame.GraphSet, 1, &d.ParamsOffset);
+			push.Entity = d.Material;
+			PushDraw(pc, push);
+		}
 	}
 
-	void SunShadow(PassContext& pc, const std::vector<DrawItem>& casters, const SunShadowFit& sun, bool enabled) {
+	void SunShadow(PassContext& pc, const std::vector<DrawItem>& casters, const DrawLists& lists, const SunShadowFit& sun, bool enabled) {
 		SceneResources& r = pc.Resources;
 		if (enabled) {
-			BeginDepthPass(pc, r.Shadow.get(), kShadowSize, true);
+			BeginDepthPass(pc, r.Shadow.get(), r.Shadow->GetWidth(), true);
+			const uint32_t size = sun.CascadeSize;
 			VkPipeline bound = VK_NULL_HANDLE;
 			for (int c = 0; c < sun.Count; c++) {
 				// Cascade c: tile (c % 2, c / 2) of the atlas
-				SetViewport(pc.Cmd, static_cast<float>((c % 2) * kSunCascadeSize), static_cast<float>((c / 2) * kSunCascadeSize), kSunCascadeSize, kSunCascadeSize);
-				for (const DrawItem& d : casters) {
-					if (!sun.Touches(c, d.BoundsCenter, d.BoundsRadius)) continue;
-					const VkPipeline pipeline = d.Skinned ? r.Pipelines.ShadowSkinnedPipe : r.Pipelines.ShadowPipe;
+				SetViewport(pc.Cmd, static_cast<float>((c % 2) * size), static_cast<float>((c / 2) * size), size, size);
+				PushData push{ glm::mat4(1.0f) };
+				push.Material = c;   // Material = cascade
+				PushDraw(pc, push);
+				for (const DrawBatch& batch : lists.Sun[c]) {
+					const DrawItem& d = casters[batch.Item];
+					const VkPipeline pipeline = d.CutSun ? d.CutSun : d.Skinned ? r.Pipelines.ShadowSkinnedPipe : r.Pipelines.ShadowPipe;
 					if (pipeline != bound) { vkCmdBindPipeline(pc.Cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, pipeline); bound = pipeline; }
-					PushDraw(pc, { d.Model, c, d.Entity, d.BoneOffset, d.Skinned ? 1 : 0 });   // Material = cascade
-					DrawShadowGeometry(pc.Cmd, d, sun.Texel[c]);
+					if (d.CutSun) BindHoles(pc, d, push);
+					DrawShadowGeometry(pc, d, batch);
 					pc.Stats.ShadowDrawCalls++;
+					pc.Stats.ShadowInstances += batch.Count;
 				}
 			}
 			vkCmdEndRendering(pc.Cmd);
@@ -36,20 +50,21 @@ namespace Lunex::VulkanScene::Passes {
 		r.Shadow->Transition(pc.Cmd, VK_IMAGE_LAYOUT_DEPTH_STENCIL_READ_ONLY_OPTIMAL);
 	}
 
-	void LocalShadows(PassContext& pc, const std::vector<DrawItem>& casters, const LocalShadowLayout& layout, const LocalShadowWork& work) {
+	void LocalShadows(PassContext& pc, const std::vector<DrawItem>& casters, const DrawLists& lists, const LocalShadowLayout& layout, const LocalShadowWork& work) {
 		SceneResources& r = pc.Resources;
 		if (layout.Owners.empty() || !r.LocalShadow || !r.LocalShadowStatic) return;
 		if (!r.Pipelines.ShadowLocalPipe) { r.LocalShadowTiles.Invalidate(); return; }
 		const uint32_t tileSize = layout.TileSize;
-		const uint32_t perRow = kLocalShadowSize / tileSize;
+		const uint32_t perRow = layout.AtlasSize / tileSize;
 		auto corner = [&](uint32_t t) { return VkOffset2D{ static_cast<int32_t>((t % perRow) * tileSize), static_cast<int32_t>((t / perRow) * tileSize) }; };
 		// Draws `tiles` into `target`, each cleared first unless it starts from a copy
-		auto drawTiles = [&](VulkanTexture2D* target, const std::vector<LocalShadowWork::Tile>& tiles, bool clear) {
+		auto drawTiles = [&](VulkanTexture2D* target, const std::vector<LocalShadowWork::Tile>& tiles,
+			const std::vector<std::vector<DrawBatch>>& batches, bool clear) {
 			if (tiles.empty()) return;
-			BeginDepthPass(pc, target, kLocalShadowSize, false);
+			BeginDepthPass(pc, target, layout.AtlasSize, false);
 			VkPipeline bound = VK_NULL_HANDLE;
-			for (const LocalShadowWork::Tile& tile : tiles) {
-				const LocalShadowLayout::Owner& owner = layout.Owners[tile.Index];
+			for (size_t t = 0; t < tiles.size(); t++) {
+				const LocalShadowWork::Tile& tile = tiles[t];
 				const VkOffset2D at = corner(tile.Index);
 				SetViewport(pc.Cmd, static_cast<float>(at.x), static_cast<float>(at.y), tileSize, tileSize);
 				if (clear) {
@@ -58,22 +73,24 @@ namespace Lunex::VulkanScene::Passes {
 					const VkClearRect rect{ { at, { tileSize, tileSize } }, 0, 1 };
 					vkCmdClearAttachments(pc.Cmd, 1, &c, 1, &rect);
 				}
-				for (uint32_t i : tile.Casters) {
-					const DrawItem& d = casters[i];
-					const VkPipeline pipeline = d.Skinned ? r.Pipelines.ShadowLocalSkinnedPipe : r.Pipelines.ShadowLocalPipe;
+				PushData push{ glm::mat4(1.0f) };
+				push.Material = static_cast<int>(tile.Index);   // Material = local shadow tile
+				PushDraw(pc, push);
+				for (const DrawBatch& batch : batches[t]) {
+					const DrawItem& d = casters[batch.Item];
+					const VkPipeline pipeline = d.CutLocal ? d.CutLocal : d.Skinned ? r.Pipelines.ShadowLocalSkinnedPipe : r.Pipelines.ShadowLocalPipe;
 					if (pipeline != bound) { vkCmdBindPipeline(pc.Cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, pipeline); bound = pipeline; }
-					PushDraw(pc, { d.Model, static_cast<int>(tile.Index), d.Entity, d.BoneOffset, d.Skinned ? 1 : 0 });
-					// Texels at the caster's nearest side to the light
-					const float distance = std::max(glm::length(d.BoundsCenter - owner.LightPos) - d.BoundsRadius, 0.05f);
-					DrawShadowGeometry(pc.Cmd, d, owner.TexelSlope * distance);
+					if (d.CutLocal) BindHoles(pc, d, push);
+					DrawShadowGeometry(pc, d, batch);
 					pc.Stats.ShadowDrawCalls++;
+					pc.Stats.ShadowInstances += batch.Count;
 				}
 			}
 			vkCmdEndRendering(pc.Cmd);
 		};
 
 		// Still casters into the static atlas, then those tiles into the live one, then what moves over them
-		drawTiles(r.LocalShadowStatic.get(), work.Static, true);
+		drawTiles(r.LocalShadowStatic.get(), work.Static, lists.StaticTiles, true);
 		if (!work.Copies.empty()) {
 			r.LocalShadowStatic->Transition(pc.Cmd, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL);
 			r.LocalShadow->Transition(pc.Cmd, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL);
@@ -91,7 +108,7 @@ namespace Lunex::VulkanScene::Passes {
 			vkCmdCopyImage(pc.Cmd, r.LocalShadowStatic->GetImage(), VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, r.LocalShadow->GetImage(), VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
 				static_cast<uint32_t>(regions.size()), regions.data());
 		}
-		drawTiles(r.LocalShadow.get(), work.Moving, false);
+		drawTiles(r.LocalShadow.get(), work.Moving, lists.MovingTiles, false);
 		r.LocalShadow->Transition(pc.Cmd, VK_IMAGE_LAYOUT_DEPTH_STENCIL_READ_ONLY_OPTIMAL);
 	}
 }

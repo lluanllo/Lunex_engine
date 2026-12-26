@@ -15,22 +15,26 @@ void main() {
 	gPixelSeed = hashU(uint(px.x) + uint(px.y) * 65537u + 0x7F4A7C15u);
 	gIndex = uint(F.Accum.x);
 	gDim = 0u;
-	int count = F.Counts.x, m = min(count, 16), n = 0;
-	float w[16], sum = 0.0;
-	int id[16];
-	uint h = hashCombine(gPixelSeed, gIndex * 977u);
-	for (int k = 0; k < m; k++) {
-		int i = k;
-		if (count > 16) { h = hashU(h + uint(k)); i = int(h % uint(count)); }
+	// The lights that the unshadowed one is made of (with others, this would be the visibility of others)
+	lightSet(px);
+	NearLights near = lightsNear(P, gSetU);
+	int n = 0;
+	float w[LIGHTS_LOOKED], stands[LIGHTS_LOOKED], sum = 0.0;
+	int id[LIGHTS_LOOKED];
+	vec3 num = vec3(0.0), den = vec3(0.0);
+	for (int k = 0; k < near.n; k++) {
 		vec3 d;
-		float dist;
-		float v = luma(punctualLight(L[i], P, d, dist)) * (max(dot(N, d), 0.0) + 0.01);
+		float dist, share;
+		int i = nearLight(near, k, share);
+		vec3 Li = punctualLight(L[i], P, d, dist);
+		float v = luma(Li) * share * (max(dot(N, d), 0.0) + 0.01);
 		if (v <= 1e-6) continue;
-		w[n] = v; id[n] = i; sum += v; n++;
+		// Among many lights, those without shadows (most of the lamps of a street) take none of the few rays
+		if (near.first >= 0 && L[i].Cone.w > 0.5) { Li *= share * (max(dot(N, d), 0.0) + 0.01); num += Li; den += Li; continue; }
+		w[n] = v; stands[n] = share; id[n] = i; sum += v; n++;
 	}
 	const int RAYS = 4;
 	bool every = n <= RAYS;
-	vec3 num = vec3(0.0), den = vec3(0.0);
 	float start = rnd4().x;
 	for (int r = 0; r < (every ? n : RAYS); r++) {
 		int k = r;
@@ -41,8 +45,8 @@ void main() {
 		Light l = L[id[k]];
 		vec3 d;
 		float dist;
-		vec3 Li = punctualLight(l, P, d, dist) * (max(dot(N, d), 0.0) + 0.01);
-		if (!every) Li *= sum / max(w[k], 1e-6);
+		vec3 Li = punctualLight(l, P, d, dist) * stands[k] * (max(dot(N, d), 0.0) + 0.01);
+		if (!every) Li *= sum / max(w[k], 1e-6) / float(RAYS);
 		vec3 vis = vec3(1.0);
 		if (l.Cone.w < 0.5) {
 			softenLight(l, P, rnd4().xy, d, dist);

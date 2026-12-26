@@ -1,78 +1,36 @@
 // Fragment:
-// The media of the scene: the World Volume (fog that thins above a height) and the local volumes (smoke,
-// clouds, particle media: shared/local_volumes.glsl). They scatter the sun, the local lights and the
-// environment, absorb and glow; the local volumes shadow the light that crosses them (themselves, the fog
-// behind them). Marched at half resolution after the opaque lighting, then blurred and laid over the HDR
-// image (transmittance as the premultiplied alpha).
-// PP.Flags.x mode: 0 march, 1 blur along PP.B.zw (texels of the volume image), 2 apply (upsample)
-// PP.A: steps, frame, -, 1 = depth holds GL z. PP.B.xy: texel of the volume image
-// Set 1: tA = volume image (blur, apply), tDepth = scene depth
+// The media of the scene laid over the HDR image (transmittance as the premultiplied alpha): the World Volume
+// (fog that thins above a height), read from its grid (lib/fog_grid.glsl), and the local volumes (smoke, clouds,
+// particle media: shared/local_volumes.glsl), finer than the grid: marched at half resolution and blurred, with
+// the fog in front, inside and behind. They scatter the sun, the local lights and the environment, absorb and
+// glow; the local volumes shadow the light that crosses them (themselves, the fog behind them).
+// PP.Flags.x mode: 0 march, 1 blur along PP.B.zw (texels of the volume image), 2 apply (upsample),
+//   3 apply the fog alone (no local volumes: straight from the grid)
+//   4 the cloud layer over the sky (volume/cloud_resolve.comp; tFog holds it: light, then distance in km)
+//   5 the sun, the moon and the stars (lib/stars.glsl, which says what the constants are then)
+// PP.A: -, frame, -, 1 = depth holds GL z. PP.B.xy: texel of the volume image. PP.C: the fog grid (columns, rows,
+// slices, pixels per column). Set 1: tA = volume image (blur, apply), tDepth = scene depth
 
 #include "../lib/frame.glsl"
 #include "../lib/shading.glsl"
 
 layout(location = 0) in vec2 vNDC;
 layout(location = 0) out vec4 oColor;   // march / blur: in-scattered light, mean transmittance. apply: (light, 1 - transmittance)
-layout(set = 1, binding = 0) uniform sampler2D tNormalRough;
+layout(set = 1, binding = 0) uniform sampler2D tFogReach;
 layout(set = 1, binding = 1) uniform sampler2D tA;
 layout(set = 1, binding = 2) uniform sampler2D tDepth;
-layout(set = 1, binding = 3) uniform sampler2D tB;
-layout(push_constant) uniform Params { vec4 A; vec4 B; vec4 C; ivec4 Flags; mat4 Unused; } PP;
+layout(set = 1, binding = 3) uniform sampler3D tFog;
+layout(push_constant) uniform Params { vec4 A; vec4 B; vec4 C; ivec4 Flags; mat4 M; } PP;
 
-vec3 WorldAt(vec2 uv, float d) {
-	float z = PP.A.w > 0.5 ? d * 2.0 - 1.0 : d;
-	vec4 w = F.InvViewProj * vec4(uv * 2.0 - 1.0, z, 1.0);
-	return w.xyz / w.w;
-}
+#define FOG_GRID ivec4(PP.C)
+#define FOG_GL_DEPTH (PP.A.w > 0.5)
+#define FOG_READ
+#include "../lib/fog_grid.glsl"
+#include "../lib/air_light.glsl"
+#include "../lib/stars.glsl"
+
 // Distance along the view axis (bilateral weights)
 float ViewDepth(vec2 uv) { return -(F.View * vec4(WorldAt(uv, textureLod(tDepth, uv, 0.0).r), 1.0)).z; }
-
-// Henyey-Greenstein: share of the light that turns by acos(c) (c = 1 keeps going forward)
-float Phase(float c, float g) {
-	float g2 = g * g;
-	return (1.0 - g2) / (4.0 * PI * pow(max(1.0 + g2 - 2.0 * g * c, 1e-4), 1.5));
-}
-
-bool FogOn() { return F.VolAbsorb.w > 0.5; }
-float FogDensity(vec3 p) { return min(exp(-F.VolHeight.y * (p.y - F.VolHeight.x)), 1.0); }
-
-// Light arriving at p from the lights (with the phase toward the viewer along rd)
-vec3 LightAt(vec3 p, vec3 rd, float g) {
-	vec3 sum = vec3(0.0);
-	uint firstLight;
-	int lightCount = ClusterLights(p, firstLight);   // p is on the pixel's view ray: on screen
-	for (int k = 0; k < lightCount; k++) {
-		int i = ClusterLight(firstLight, k);
-		Light l = L[i];
-		int type = int(l.DirType.w);
-		vec3 Ld;
-		float att = 1.0, dist = 1e4;
-		if (type == 0) {
-			Ld = normalize(-l.DirType.xyz);
-			if (i == F.Counts.z && F.ShadowParams.x > 0.5) att = SunShadowTap(p);
-		}
-		else {
-			vec3 d = l.PosRange.xyz - p;
-			dist = length(d);
-			float range = max(l.PosRange.w, 1e-3);
-			float x = dist / range;
-			if (x >= 1.0) continue;
-			Ld = d / max(dist, 1e-4);
-			// Same falloff as the surfaces (emissive boxes taken as points at their center)
-			att = clamp(1.0 - x * x * x * x, 0.0, 1.0);
-			att = att * att / (dist * dist + 1e-4) / max(range * range * 0.01, 1.0);
-			if (type == 2) {
-				float k = clamp((dot(-Ld, normalize(l.DirType.xyz)) - l.Cone.y) / max(l.Cone.x - l.Cone.y, 1e-4), 0.0, 1.0);
-				att *= k * k * (3.0 - 2.0 * k);
-			}
-			if (att > 1e-5 && l.Cone.z >= 0.0) att *= LocalShadowTap(int(l.Cone.z), type, p, l.PosRange.xyz);
-		}
-		if (att <= 1e-5) continue;
-		att *= VolumeShadow(p, Ld, dist);
-		sum += l.Color.rgb * l.Color.w * att * Phase(dot(rd, Ld), g);
-	}
-	return sum;
-}
 
 vec4 March(vec2 uv) {
 	float depth = textureLod(tDepth, uv, 0.0).r;
@@ -90,16 +48,13 @@ vec4 March(vec2 uv) {
 	float tEnd = max(fogReach, last);
 
 	vec3 fogS = F.VolScatter.rgb, fogT = F.VolScatter.rgb + F.VolAbsorb.rgb;
-	// The environment seen from inside the media: its blurriest mip (the phase spreads it over every direction)
-	vec3 ambient = Env(vec3(0.0, 1.0, 0.0), F.EnvParams.w);
-	float steps = float(max(int(PP.A.x), 4));
+	vec3 ambient = mask != 0u ? AirAmbient(start + rd * 0.5 * (first + last)) : vec3(0.0);
 	// Interleaved gradient noise, moved every frame (temporal anti-aliasing averages the steps)
 	float jitter = fract(52.9829189 * fract(dot(gl_FragCoord.xy + PP.A.y * 5.588238, vec2(0.06711056, 0.00583715))));
 	vec3 light = vec3(0.0), T = vec3(1.0);
 	float t = fog ? 0.0 : first;
 	for (int it = 0; it < 160 && t < tEnd; it++) {
-		// The step: inside a local volume a share of its span; in the fog shorter near the camera (bounds at
-		// reach (i / steps)^2); never past the start of the next volume; nothing to march: on to it
+		// The step: inside a local volume a share of its span; outside them the fog up to the next one, from the grid
 		float dt = 1e30, next = 1e30;
 		for (int i = 0; i < MAX_VOLUMES; i++) {
 			if ((mask & (1u << uint(i))) == 0u) continue;
@@ -107,8 +62,14 @@ vec4 March(vec2 uv) {
 			else if (va[i] > t) next = min(next, va[i]);
 		}
 		if (dt > 1e29) {
-			if (fog && t < fogReach) dt = max(2.0 * sqrt(t * fogReach) / steps, fogReach / (steps * steps));
-			else { t = next; continue; }
+			float to = min(next, tEnd);
+			if (fog && t < fogReach) {
+				vec4 a = t > 0.0 ? FogTo(uv, t) : vec4(0.0, 0.0, 0.0, 1.0), b = FogTo(uv, min(to, fogReach));
+				light += T * max(b.rgb - a.rgb, vec3(0.0)) / max(a.a, 1e-4);
+				T *= min(b.a / max(a.a, 1e-4), 1.0);
+			}
+			t = to;
+			continue;
 		}
 		dt = min(dt, min(next, tEnd) - t);
 		if (dt <= 1e-5) { t += 1e-4; continue; }
@@ -135,7 +96,7 @@ vec4 March(vec2 uv) {
 		g /= max(gw, 1e-6);
 		// Inside a local volume the sky light comes through the medium above
 		vec3 sky = local > 0.0 ? ambient * VolumeShadow(p, vec3(0.0, 1.0, 0.0), 1e3) : ambient;
-		vec3 S = sigmaS * (LightAt(p, rd, g) + sky) + glow;
+		vec3 S = sigmaS * (LightAt(p, rd, g, vec3(0.0)) + sky) + glow;
 		vec3 Ts = exp(-sigmaT * dt);
 		// Energy-conserving step: the light scattered inside the step is dimmed by the step itself
 		vec3 inside = mix(S * dt, (S - S * Ts) / max(sigmaT, vec3(1e-6)), greaterThan(sigmaT, vec3(1e-6)));
@@ -181,9 +142,28 @@ vec4 Apply(vec2 uv) {
 	return vec4(v.rgb, 1.0 - v.a);
 }
 
+// Full resolution: the fog between the viewer and the pixel's surface
+vec4 ApplyFog(vec2 uv) {
+	float depth = textureLod(tDepth, uv, 0.0).r;
+	vec4 v = FogTo(uv, depth < 1.0 ? length(WorldAt(uv, depth) - WorldAt(uv, 0.0)) : 1e5);
+	return vec4(v.rgb, 1.0 - v.a);
+}
+
+// The clouds, where nothing is in front of them
+vec4 ApplyClouds(vec2 uv) {
+	float depth = textureLod(tDepth, uv, 0.0).r;
+	vec4 v = textureLod(tFog, vec3(uv, 0.25), 0.0);
+	float seen = 1.0;
+	if (depth < 1.0) seen = smoothstep(0.8, 1.2, length(WorldAt(uv, depth) - WorldAt(uv, 0.0)) / max(textureLod(tFog, vec3(uv, 0.75), 0.0).r * 1000.0, 1.0));
+	return vec4(v.rgb, 1.0 - v.a) * seen;
+}
+
 void main() {
 	vec2 uv = vNDC * 0.5 + 0.5;
 	if (PP.Flags.x == 0) oColor = March(uv);
 	else if (PP.Flags.x == 1) oColor = Blur(uv);
-	else oColor = Apply(uv);
+	else if (PP.Flags.x == 2) oColor = Apply(uv);
+	else if (PP.Flags.x == 3) oColor = ApplyFog(uv);
+	else if (PP.Flags.x == 4) oColor = ApplyClouds(uv);
+	else oColor = textureLod(tDepth, uv, 0.0).r < 1.0 ? vec4(0.0) : SkyBodies(uv);
 }

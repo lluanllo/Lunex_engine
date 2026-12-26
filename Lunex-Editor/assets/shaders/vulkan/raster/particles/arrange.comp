@@ -1,0 +1,43 @@
+// Compute:
+// What a view draws of an emitter: the particles alive and on screen, the light on each, and the depth bin it is sorted by
+
+#include "common.glsl"
+#include "../lib/shading.glsl"
+#include "../lib/air_light.glsl"
+layout(local_size_x = 64) in;
+
+void main() {
+	if (gl_GlobalInvocationID.x >= uint(EM.Ring.w)) return;
+	uint slot = SlotOf(gl_GlobalInvocationID.x);
+	Keys[slot] = kNotDrawn;
+	Particle q = Part[slot];
+	if (q.PosAge.w >= q.VelLife.w) return;
+	atomicAdd(W.Alive, 1u);
+	float t = q.PosAge.w / q.VelLife.w;
+	vec3 p = WorldPosition(q);
+	float reach = SizeAt(q, t) + length(WorldVelocity(q)) * EM.Size.w, depth = ViewDepth(p);
+	if (Has(kTrail)) {
+		vec3 end = Path[slot * uint(EM.Trail.x) + uint((TrailHead() + 1) % EM.Trail.x)].xyz;
+		if (EM.Shape.w <= 0.5) end = (EM.World * vec4(end, 1.0)).xyz;
+		reach = max(reach, distance(p, end) + 0.5 * SizeAt(q, t) * max(PG.TrailShape.y, PG.TrailShape.z));
+	}
+	vec4 clip = F.ViewProj * vec4(p, 1.0);
+	// (written so that what is not a number is not drawn either)
+	if (IsOrthographic() ? !(abs(clip.z) <= 1.0) : !(depth + reach > 0.0)) return;
+	if (any(greaterThan(abs(clip.xy), vec2(max(clip.w, 0.0)) + reach * vec2(F.Proj[0][0], F.Proj[1][1])))) return;
+	if (ColorAt(t).a * TintOf(q).a <= 0.004) return;
+
+	if (Has(kLit)) {
+		// A puff seen as a white ball: half of what a flat white surface facing the light would show
+		vec3 direct = LightAt(p, -ViewDir(p), 0.0, vec3(0.0)) * 2.0, light = direct + AirAmbient(p);
+		// Its direction, shorter the more of it comes from everywhere
+		vec3 from = gAirFrom * 2.0 / max(light.r + light.g + light.b, 1e-6);
+		Lit[slot] = vec4(min(light, vec3(6e4)), uintBitsToFloat(packUnorm4x8(vec4(from * 0.5 + 0.5, 0.0))));
+	}
+	if (Has(kAdditive)) { atomicAdd(W.TrailInstances, 1u); Order[atomicAdd(W.Instances, 1u)] = slot; return; }   // (the order does not show)
+	// Bins of the same proportion: 1024 for each doubling of the distance, from a centimetre to 650 m
+	float place = IsOrthographic() ? (clip.z * 0.5 + 0.5) * float(kBins) : log2(max(depth, 0.01) * 100.0) * 1024.0;
+	uint bin = kBins - 1u - uint(clamp(place, 0.0, float(kBins - 1u)));
+	Keys[slot] = bin;
+	atomicAdd(W.Bins[bin], 1u);
+}

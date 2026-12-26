@@ -1,5 +1,8 @@
 #include "stpch.h"
+#include "UI/UICore.h"
+#include "UI/Controls/ValueSlider.h"
 #include "CompileProjectPanel.h"
+#include "UI/Controls/PickerMenu.h"
 
 #include "Project/Project.h"
 #include "Scripting/Runtime/GameSettings.h"
@@ -250,7 +253,7 @@ namespace Lunex {
 			const std::string what = std::string(BuildConfigurationName(profile.Configuration)) + "  " + profile.Platform + "  " + profile.GraphicsApi;
 			ImGui::GetWindowDrawList()->AddText(ImVec2(start.x + 2.0f, start.y + 1.0f), ImGui::GetColorU32(ImGuiCol_Text), profile.Name.c_str());
 			ImGui::GetWindowDrawList()->AddText(ImVec2(start.x + 2.0f, start.y + 19.0f),
-				ImGui::GetColorU32(profile.IsShipping() ? kGreen : ImVec4(0.55f, 0.7f, 0.95f, 1.0f)), what.c_str());
+				ImGui::GetColorU32(profile.IsShipping() ? kGreen : UI::Colors::Info().ToImVec4()), what.c_str());
 			ImGui::PopID();
 		}
 		ImGui::Spacing();
@@ -354,7 +357,7 @@ namespace Lunex {
 
 		ImGui::SeparatorText("Window");
 		Label("Fullscreen");
-		m_Dirty |= ImGui::Checkbox("##fullscreen", &profile.Fullscreen);
+		m_Dirty |= UI::Checkbox("##fullscreen", &profile.Fullscreen);
 		Label("Size");
 		int size[2] = { static_cast<int>(profile.Width), static_cast<int>(profile.Height) };
 		if (ImGui::InputInt2("##size", size)) {
@@ -436,29 +439,27 @@ namespace Lunex {
 		}
 		if (remove >= 0) { profile.ExcludeFolders.erase(profile.ExcludeFolders.begin() + remove); m_Dirty = true; }
 		if (ImGui::Button("+ Folder")) ImGui::OpenPopup("##addfolder");
-		// Upwards from the button: the button sits at the bottom of the window, a list opening down
-		// would leave the editor window
-		if (ImGui::IsPopupOpen("##addfolder")) {
-			ImGui::SetNextWindowPos(ImGui::GetItemRectMin(), ImGuiCond_Appearing, ImVec2(0.0f, 1.0f));
-			ImGui::SetNextWindowSizeConstraints(ImVec2(260.0f, 0.0f), ImVec2(520.0f, 360.0f));
-		}
-		if (ImGui::BeginPopup("##addfolder")) {
+		if (UI::PickerMenu::Begin("##addfolder")) {
 			if (m_Folders.empty()) ImGui::TextDisabled("The assets have no folders");
-			for (const std::string& folder : m_Folders) {
-				const bool already = std::find(profile.ExcludeFolders.begin(), profile.ExcludeFolders.end(), folder) != profile.ExcludeFolders.end();
-				if (ImGui::Selectable(folder.c_str(), already, already ? ImGuiSelectableFlags_Disabled : 0)) {
-					profile.ExcludeFolders.push_back(folder);
-					m_Dirty = true;
+			else {
+				std::vector<UI::PickerItem> items;
+				for (const std::string& folder : m_Folders) {
+					const bool already = std::find(profile.ExcludeFolders.begin(), profile.ExcludeFolders.end(), folder) != profile.ExcludeFolders.end();
+					items.push_back({ "Folders", folder, "", UI::Icon::Folder, IM_COL32(232, 178, 72, 255), [this, &profile, &folder] {
+						profile.ExcludeFolders.push_back(folder);
+						m_Dirty = true;
+					}, already ? "Excluded" : nullptr, !already });
 				}
+				UI::PickerMenu::Draw("AddExcludedFolder", "Which folder is left out?", items);
 			}
-			ImGui::EndPopup();
+			UI::PickerMenu::End();
 		}
 	}
 
 	void CompileProjectPanel::DrawBuildBar(const BuildProfile& profile) {
-		ImGui::Checkbox("Save the scene and the project first", &m_SaveFirst);
+		UI::Checkbox("Save the scene and the project first", &m_SaveFirst);
 		ImGui::SameLine();
-		ImGui::Checkbox("Run the game when it is ready", &m_RunWhenDone);
+		UI::Checkbox("Run the game when it is ready", &m_RunWhenDone);
 		ImGui::SameLine(ImGui::GetContentRegionMax().x - 170.0f);
 		const std::string label = "Build " + profile.Name;
 		ImGui::BeginDisabled(m_Scenes.empty());

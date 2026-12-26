@@ -40,6 +40,8 @@ namespace Lunex::UI {
 	};
 
 	struct NavigationBarCallbacks {
+		std::function<void()> onCreate;   // null: no button
+		std::function<void()> onImport;
 		std::function<void()> onBack;
 		std::function<void()> onForward;
 		std::function<void()> onUp;

@@ -1,6 +1,7 @@
 #include "stpch.h"
 #include "Panels/Properties/Inspectors.h"
 
+#include "UI/Controls/ValueSlider.h"
 #include "UI/LunexUI.h"
 #include "UI/Components/ComponentDrawer.h"
 #include "UI/Controls/UIText.h"
@@ -148,7 +149,7 @@ namespace Lunex::Inspectors {
 					if (!filter.empty() && Lower(name).find(filter) == std::string::npos) continue;
 					ImGui::PushID(g);
 					bool locked = skin.Locked[static_cast<size_t>(g)] != 0;
-					if (ImGui::Checkbox("##Lock", &locked)) skin.Locked[static_cast<size_t>(g)] = locked ? 1 : 0;
+					if (UI::Checkbox("##Lock", &locked)) skin.Locked[static_cast<size_t>(g)] = locked ? 1 : 0;
 					if (ImGui::IsItemHovered()) ImGui::SetTooltip("Lock: painting and normalizing leave this group alone");
 					ImGui::SameLine();
 					if (ImGui::Selectable(name.c_str(), g == skin.ActiveGroup)) skin.ActiveGroup = g;

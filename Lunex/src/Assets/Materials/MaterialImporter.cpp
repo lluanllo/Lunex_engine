@@ -66,6 +66,21 @@ namespace Lunex {
 			std::transform(text.begin(), text.end(), text.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
 			return text;
 		}
+
+		// One name per material of the file, also when names repeat or are missing
+		std::vector<std::string> MaterialNames(const std::vector<ModelMaterialData>& materials) {
+			std::vector<std::string> names;
+			std::unordered_set<std::string> usedFiles;
+			for (size_t i = 0; i < materials.size(); i++) {
+				std::string name = materials[i].Name.empty() ? "Material_" + std::to_string(i) : materials[i].Name;
+				if (!usedFiles.insert(Lower(FileName(name))).second) {
+					name += "_" + std::to_string(i);
+					usedFiles.insert(Lower(FileName(name)));
+				}
+				names.push_back(std::move(name));
+			}
+			return names;
+		}
 	}
 
 	Ref<MaterialAsset> MaterialImporter::CreateFromModelMaterialData(
@@ -102,16 +117,11 @@ namespace Lunex {
 			return materials;
 		}
 
-		// One material per material of the file, also when names repeat or are missing
-		std::unordered_set<std::string> usedFiles;
 		const auto& materialDataList = model->GetMaterialData();
+		const std::vector<std::string> names = MaterialNames(materialDataList);
 		for (size_t i = 0; i < materialDataList.size(); i++) {
 			const ModelMaterialData& matData = materialDataList[i];
-			std::string name = matData.Name.empty() ? "Material_" + std::to_string(i) : matData.Name;
-			if (!usedFiles.insert(Lower(FileName(name))).second) {
-				name += "_" + std::to_string(i);
-				usedFiles.insert(Lower(FileName(name)));
-			}
+			const std::string& name = names[i];
 
 			// A .lumat already there is kept: it may have been edited since the first import
 			const std::filesystem::path existingLumat = outputDir / (FileName(name) + ".lumat");
@@ -131,6 +141,16 @@ namespace Lunex {
 		return materials;
 	}
 	
+	std::vector<Ref<MaterialAsset>> MaterialImporter::CreatePreviewMaterials(const Ref<Model>& model) {
+		std::vector<Ref<MaterialAsset>> materials;
+		if (!model) return materials;
+		const auto& data = model->GetMaterialData();
+		const std::vector<std::string> names = MaterialNames(data);
+		// No output folder: nothing is saved or registered
+		for (size_t i = 0; i < data.size(); i++) materials.push_back(CreateFromModelMaterialData(data[i], {}, names[i]));
+		return materials;
+	}
+
 	std::vector<std::string> MaterialImporter::GetSupportedExtensions() {
 		return { ".lumat", ".mtl", ".gltf", ".glb" };
 	}

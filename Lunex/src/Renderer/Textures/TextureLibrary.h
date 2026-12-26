@@ -14,18 +14,19 @@
  * Without it the bytes are data (normals, roughness, masks). A file used both ways has two textures.
  *
  * Editor icons, sprites and UI images keep using Texture2D::Create: they are small and not shared.
- * Everything here runs on the main thread; the files are prepared on the job workers.
+ * Load runs on the main thread, with the files prepared on the job workers; PrepareFiles, on any.
  */
 
 #include "Core/Core.h"
 #include "Renderer/Texture.h"
 
+#include <filesystem>
 #include <string>
 #include <vector>
 
 namespace Lunex::TextureLibrary {
 
-	// The texture of a file; a texture that is not loaded when the file is missing or unreadable
+	// The texture of a file (relative paths are of the project's Assets); a texture that is not loaded when the file is missing or unreadable
 	Ref<Texture2D> Load(const std::string& path, bool color = false);
 
 	// Same as Load for each path, with the files prepared in parallel. Results follow `paths`
@@ -33,5 +34,13 @@ namespace Lunex::TextureLibrary {
 
 	// One `color` flag per path (missing flags: data)
 	std::vector<Ref<Texture2D>> Load(const std::vector<std::string>& paths, const std::vector<uint8_t>& color);
+
+	// Where the compressed files of the open project are kept (empty: no project). Main thread
+	std::filesystem::path CacheDirectory();
+
+	// Compresses into `cache` the files that are not there yet, so the Load that comes after does not stop the
+	// main thread. Absolute paths, one `color` flag each. For a background thread: it returns when all are ready, and
+	// uses threads of its own (a frame that waits for its jobs must not get one of these, that take long)
+	void PrepareFiles(const std::vector<std::string>& paths, const std::vector<uint8_t>& color, const std::filesystem::path& cache);
 
 }

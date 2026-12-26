@@ -58,6 +58,17 @@ namespace Lunex {
 		bool IsLoaded() const override { return m_IsLoaded; }
 		
 		uint32_t GetMipLevelCount() const override { return m_MipLevels; }
+
+		// ---- Streaming (TextureStreaming): the size of the texture stays; what is in video memory may lack its largest levels ----
+		uint32_t GetDroppedLevels() const { return m_Dropped; }
+		bool DropLevels(uint32_t count);
+		// `image`: the texture without its `dropped` largest levels
+		bool Restore(const BlockCompression::Image& image, uint32_t dropped);
+		// Something draws it now. With NotePixels, a repetition of it covers that many pixels; without, it is needed whole
+		void NoteUse() const { m_Used = true; }
+		void NotePixels(float pixels) const { m_Pixels = pixels > m_Pixels ? pixels : m_Pixels; }
+		// What was noted since the last time (0: nobody used it)
+		float TakePixels() const;
 		
 		RHI::RHITexture2D* GetRHITexture() const override { return m_RHITexture.get(); }
 		
@@ -85,12 +96,13 @@ namespace Lunex {
 		static Ref<Texture2D> CreateFromDecoded(const DecodedImage& image);
 
 		/// Create the GPU texture from a block compressed image and its mips (main thread). When the
-		/// video memory is short, the largest levels are left out
-		static Ref<Texture2D> CreateFromEncoded(const BlockCompression::Image& image, const std::string& path);
+		/// video memory is short, the largest levels are left out. `skip`: how many to leave out anyway
+		static Ref<Texture2D> CreateFromEncoded(const BlockCompression::Image& image, const std::string& path, uint32_t skip = 0);
 		
 	private:
 		void LoadFromFile(const std::string& path);
 		void UploadDecoded(const DecodedImage& image);
+		Ref<RHI::RHITexture2D> MakeImage(const BlockCompression::Image& image) const;
 		bool UploadEncoded(const BlockCompression::Image& image);
 		
 		Ref<RHI::RHITexture2D> m_RHITexture;
@@ -99,6 +111,9 @@ namespace Lunex {
 		uint32_t m_Width = 0;
 		uint32_t m_Height = 0;
 		uint32_t m_MipLevels = 1;
+		uint32_t m_Dropped = 0;
+		mutable bool m_Used = false;
+		mutable float m_Pixels = 0.0f;
 		bool m_IsLoaded = false;
 		bool m_IsCompressed = false;   // block compressed: SetData cannot write raw pixels into it
 	};

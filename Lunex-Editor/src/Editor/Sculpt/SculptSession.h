@@ -15,7 +15,7 @@
 
 namespace Lunex {
 
-	enum class InteractionMode { Object = 0, Sculpt, Pose, WeightPaint, EditArmature, Count };
+	enum class InteractionMode { Object = 0, Sculpt, Pose, WeightPaint, EditArmature, Scatter, Count };
 
 	class SculptSession {
 	public:
@@ -25,6 +25,7 @@ namespace Lunex {
 		bool IsSculpting() const { return m_Mode == InteractionMode::Sculpt; }
 		bool IsPosing() const { return m_Mode == InteractionMode::Pose; }
 		bool IsWeightPainting() const { return m_Mode == InteractionMode::WeightPaint; }
+		bool IsScattering() const { return m_Mode == InteractionMode::Scatter; }
 		// Sculpt only on a terrain, Pose only on a skinned model with an Animator, Weight Paint on a skinned
 		// model (else it stays in Object mode)
 		void SetMode(InteractionMode mode, Entity active);

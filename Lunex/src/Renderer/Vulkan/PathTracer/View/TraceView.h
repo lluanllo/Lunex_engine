@@ -8,12 +8,12 @@
  * structure, timestamps and readbacks.
  */
 
+#include "Renderer/TransformHistory.h"
 #include "Renderer/Vulkan/PathTracer/Acceleration/TopLevelStructure.h"
 #include "Renderer/Vulkan/PathTracer/TraceGpuTypes.h"
 #include "RHI/Vulkan/VulkanTexture.h"
 #include "RHI/Vulkan/Ngx/RayReconstructionFeature.h"
 
-#include <unordered_map>
 #include <vector>
 
 namespace Lunex::PathTrace {
@@ -22,9 +22,10 @@ namespace Lunex::PathTrace {
 		VkDescriptorPool Pool = VK_NULL_HANDLE;
 		VkDescriptorSet Set = VK_NULL_HANDLE;
 		// Written by the CPU...
-		Buf Frame, Instances, Emissive, LightTree, Pairs;
+		Buf Frame, Instances, Emissive, LightTree, LightLists, Pairs;
 		// ...and copied to video memory: reading it over PCIe for every hit is very slow
-		Buf GpuFrame, GpuInstances, GpuEmissive, GpuLightTree, GpuLights, GpuMaterials, GpuParams, GpuPairs, GpuVolumes;
+		Buf GpuFrame, GpuInstances, GpuEmissive, GpuLightTree, GpuLightLists, GpuLights, GpuMaterials, GpuParams, GpuPairs, GpuVolumes;
+		uint32_t LightListsVersion = 0;       // the ones in video memory (LightLists::GetVersion)
 		TopLevelStructure Top;
 		// ---- Timestamps of the frame ----
 		VkQueryPool Times = VK_NULL_HANDLE;
@@ -49,10 +50,11 @@ namespace Lunex::PathTrace {
 
 	struct TraceView {
 		uint32_t Width = 0, Height = 0;       // of the images
+		bool FilterImages = false;            // those of the Lunex filter are whole
 		uint32_t TracedW = 0, TracedH = 0;    // part of them in use
 		Ref<VulkanTexture2D> Images[ImageCount];
 		FrameSlot Slots[kFramesInFlight];
-		std::unordered_map<uint64_t, glm::mat4> Previous, Current;   // instance transforms
+		TransformHistory Models;              // instance transforms
 		glm::mat4 PrevViewProj{ 1.0f };
 		glm::vec4 PrevRay[3] = {};
 		glm::vec3 PrevCamPos{ 0.0f };
@@ -71,11 +73,13 @@ namespace Lunex::PathTrace {
 		// ---- DLSS ray reconstruction (when it denoises) ----
 		RHI::Vk::Ngx::RayReconstructionFeature Reconstruction;
 		bool ReconstructionValid = false;     // it has a history of this view
+		bool ReconstructionFailed = false;    // asked for and could not run: the Lunex filter does it
 
 		// Descriptor pool + set and timestamp queries of every frame slot
 		bool Create(VkDescriptorSetLayout set0Layout);
-		// Images of w x h (a new size forgets every history)
-		void EnsureImages(uint32_t w, uint32_t h);
+		// Images of w x h (a new size forgets every history). `filter`: those that only the Lunex filter and the
+		// accumulation use too; without it they are of one pixel (what a shader writes out of them is dropped)
+		void EnsureImages(uint32_t w, uint32_t h, bool filter);
 		// The next image starts again (histories, accumulation)
 		void ResetHistory();
 	};

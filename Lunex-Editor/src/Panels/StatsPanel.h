@@ -28,6 +28,7 @@ namespace Lunex {
 	private:
 		void DrawFrame();
 		void DrawTimings();
+		void DrawGpuPasses();
 		void DrawRendering();
 		void DrawMemory();
 		void DrawScene();

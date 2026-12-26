@@ -59,14 +59,14 @@ namespace Lunex::ComponentSerializers::Entries {
 		return ComponentSerializer::For<SpriteRendererComponent>("SpriteRendererComponent",
 			[](YAML::Emitter& out, SpriteRendererComponent& c) {
 				out << YAML::Key << "Color" << YAML::Value << c.Color;
-				if (c.Texture) out << YAML::Key << "TexturePath" << YAML::Value << c.Texture->GetPath();
+				if (c.Texture) out << YAML::Key << "TexturePath" << YAML::Value << Project::StoredAssetPath(c.Texture->GetPath());
 				out << YAML::Key << "TilingFactor" << YAML::Value << c.TilingFactor;
 			},
 			[](const YAML::Node& node, Entity entity) {
 				constexpr const char* kName = "SpriteRendererComponent";
 				auto& c = entity.AddComponent<SpriteRendererComponent>();
 				Read(node, "Color", c.Color, kName);
-				ReadInto<std::string>(node, "TexturePath", [&](const std::string& path) { c.Texture = Texture2D::Create(path); });
+				ReadInto<std::string>(node, "TexturePath", [&](const std::string& path) { c.Texture = Texture2D::Create(Project::ResolveAssetPath(path).string()); });
 				Read(node, "TilingFactor", c.TilingFactor, kName);
 			});
 	}
@@ -118,10 +118,9 @@ namespace Lunex::ComponentSerializers::Entries {
 			c.ImportedMaterials.clear();
 			bool allLoaded = true;
 			for (auto pathNode : paths) {
-				const std::string path = pathNode.as<std::string>();
-				Ref<MaterialAsset> material = (!path.empty() && std::filesystem::exists(path)) ? MaterialAsset::LoadFromFile(path) : nullptr;
-				if (material) MaterialRegistry::Get().RegisterMaterial(material);
-				else allLoaded = false;
+				const std::filesystem::path path = Project::ResolveAssetPath(pathNode.as<std::string>());
+				Ref<MaterialAsset> material = path.empty() ? nullptr : MaterialRegistry::Get().LoadCurrent(path);
+				if (!material) allLoaded = false;
 				c.ImportedMaterials.push_back(material);
 			}
 			if (!allLoaded && c.MeshModel && c.MeshModel->HasMaterialData()) {
@@ -145,7 +144,7 @@ namespace Lunex::ComponentSerializers::Entries {
 				if (!c.ImportedMaterials.empty()) {
 					out << YAML::Key << "ImportedMaterialPaths" << YAML::Value << YAML::BeginSeq;
 					for (const auto& material : c.ImportedMaterials)
-						out << ((material && !material->GetPath().empty()) ? material->GetPath().string() : std::string());
+						out << ((material && !material->GetPath().empty()) ? Project::StoredAssetPath(material->GetPath()) : std::string());
 					out << YAML::EndSeq;
 				}
 			},
@@ -160,7 +159,8 @@ namespace Lunex::ComponentSerializers::Entries {
 					const uint64_t id = node["MeshAssetID"].as<uint64_t>();
 					const std::string path = node["MeshAssetPath"].as<std::string>();
 					if (!path.empty()) {
-						if (Ref<MeshAsset> mesh = MeshAsset::LoadFromFile(Project::ResolveAssetPath(path))) c.SetMeshAsset(mesh);
+						const auto materials = node["ImportedMaterialPaths"];      // (they come with the scene, below)
+						if (Ref<MeshAsset> mesh = MeshAsset::LoadShared(Project::ResolveAssetPath(path))) c.SetMeshAsset(mesh, !(materials && materials.IsSequence()));
 						else {
 							// Kept so it can be loaded later
 							LNX_LOG_WARN("MeshAsset with UUID {0} at path '{1}' not found", id, path);
@@ -183,6 +183,7 @@ namespace Lunex::ComponentSerializers::Entries {
 		return ComponentSerializer::For<GeometryNodesComponent>("GeometryNodesComponent",
 			[](YAML::Emitter& out, GeometryNodesComponent& c) {
 				out << YAML::Key << "Graph" << YAML::Value << c.GraphPath;
+				if (!c.PlayParticles) out << YAML::Key << "PlayParticles" << YAML::Value << false;
 				if (!c.Values.empty()) {
 					out << YAML::Key << "Values" << YAML::Value << YAML::BeginMap;
 					for (const auto& [name, value] : c.Values) out << YAML::Key << name << YAML::Value << value;
@@ -197,6 +198,7 @@ namespace Lunex::ComponentSerializers::Entries {
 			[](const YAML::Node& node, Entity entity) {
 				auto& c = entity.AddOrReplaceComponent<GeometryNodesComponent>();
 				Read(node, "Graph", c.GraphPath, "GeometryNodesComponent");
+				c.PlayParticles = node["PlayParticles"].as<bool>(true);
 				for (const auto& value : node["Values"]) c.Values[value.first.as<std::string>()] = value.second.as<glm::vec4>(glm::vec4(0.0f));
 				for (const auto& text : node["Texts"]) c.Texts[text.first.as<std::string>()] = text.second.as<std::string>("");
 			});
@@ -238,11 +240,35 @@ namespace Lunex::ComponentSerializers::Entries {
 			});
 	}
 
+	ComponentSerializer GasDomain() {
+		return ComponentSerializer::For<GasDomainComponent>("GasDomainComponent",
+			[](YAML::Emitter& out, GasDomainComponent& c) { LNX_GAS_DOMAIN_FIELDS(LNX_YAML_WRITE_FIELD) },
+			[](const YAML::Node& node, Entity entity) {
+				constexpr const char* kName = "GasDomainComponent";
+				auto& c = entity.AddOrReplaceComponent<GasDomainComponent>();
+				LNX_GAS_DOMAIN_FIELDS(LNX_YAML_READ_FIELD)
+			});
+	}
+
+	ComponentSerializer GasSource() {
+		return ComponentSerializer::For<GasSourceComponent>("GasSourceComponent",
+			[](YAML::Emitter& out, GasSourceComponent& c) {
+				LNX_GAS_SOURCE_FIELDS(LNX_YAML_WRITE_FIELD)
+				YamlFields::WriteEnum(out, "Shape", c.Shape);
+			},
+			[](const YAML::Node& node, Entity entity) {
+				constexpr const char* kName = "GasSourceComponent";
+				auto& c = entity.AddOrReplaceComponent<GasSourceComponent>();
+				LNX_GAS_SOURCE_FIELDS(LNX_YAML_READ_FIELD)
+				YamlFields::ReadEnum(node, "Shape", c.Shape);
+			});
+	}
+
 	ComponentSerializer Material() {
 		return ComponentSerializer::For<MaterialComponent>("MaterialComponent",
 			[](YAML::Emitter& out, MaterialComponent& c) {
 				out << YAML::Key << "MaterialAssetID" << YAML::Value << static_cast<uint64_t>(c.GetAssetID());
-				out << YAML::Key << "MaterialAssetPath" << YAML::Value << c.GetAssetPath();
+				out << YAML::Key << "MaterialAssetPath" << YAML::Value << Project::StoredAssetPath(c.GetAssetPath());
 				out << YAML::Key << "HasLocalOverrides" << YAML::Value << c.HasLocalOverrides();
 				// Only the overridden values: the file stays small
 				if (c.HasLocalOverrides()) {
@@ -264,10 +290,16 @@ namespace Lunex::ComponentSerializers::Entries {
 					Ref<MaterialAsset> material = registry.GetMaterial(id);
 					if (!material && node["MaterialAssetPath"]) {
 						const std::string path = node["MaterialAssetPath"].as<std::string>();
-						if (!path.empty()) material = registry.LoadMaterial(path);
+						if (!path.empty() && !std::filesystem::exists(Project::ResolveAssetPath(path))) {
+							// Kept, so saving the scene does not lose it
+							LNX_LOG_WARN("Material '{0}' not found, using the default one", path);
+							c.MaterialAssetID = id;
+							c.MaterialAssetPath = path;
+						}
+						else if (!path.empty()) material = registry.LoadMaterial(path);
 					}
 					if (material) c.SetMaterialAsset(material);
-					else LNX_LOG_WARN("MaterialAsset with UUID {0} not found, using default material", static_cast<uint64_t>(id));
+					else if (c.MaterialAssetID != id) LNX_LOG_WARN("MaterialAsset with UUID {0} not found, using default material", static_cast<uint64_t>(id));
 				}
 
 				// Local overrides; files older than material assets (no MaterialAssetID) stored their values the same way
@@ -373,6 +405,55 @@ namespace Lunex::ComponentSerializers::Entries {
 	}
 
 	// Skybox / HDRI / image based lighting of the entity
+	// A shader of the user: only the values that are not those of its file
+	static void WriteShaderUse(YAML::Emitter& out, const ShaderUse& use) {
+		out << YAML::BeginMap;
+		out << YAML::Key << "Shader" << YAML::Value << use.Shader;
+		out << YAML::Key << "Enabled" << YAML::Value << use.Enabled;
+		if (!use.Values.empty()) {
+			out << YAML::Key << "Values" << YAML::Value << YAML::BeginMap;
+			for (const auto& [name, value] : use.Values) out << YAML::Key << name << YAML::Value << value;
+			out << YAML::EndMap;
+		}
+		if (!use.Textures.empty()) {
+			out << YAML::Key << "Textures" << YAML::Value << YAML::BeginMap;
+			for (const auto& [name, path] : use.Textures) out << YAML::Key << name << YAML::Value << path;
+			out << YAML::EndMap;
+		}
+		out << YAML::EndMap;
+	}
+	static ShaderUse ReadShaderUse(const YAML::Node& node) {
+		constexpr const char* kName = "RenderStyleComponent";
+		ShaderUse use;
+		if (!node || !node.IsMap()) return use;
+		Read(node, "Shader", use.Shader, kName);
+		Read(node, "Enabled", use.Enabled, kName);
+		if (const auto values = node["Values"]; values && values.IsMap())
+			for (const auto& v : values) Read(values, v.first.as<std::string>().c_str(), use.Values[v.first.as<std::string>()], kName);
+		if (const auto textures = node["Textures"]; textures && textures.IsMap())
+			for (const auto& t : textures) use.Textures[t.first.as<std::string>()] = t.second.as<std::string>("");
+		return use;
+	}
+
+	ComponentSerializer RenderStyle() {
+		return ComponentSerializer::For<RenderStyleComponent>("RenderStyleComponent",
+			[](YAML::Emitter& out, const RenderStyleComponent& c) {
+				out << YAML::Key << "Enabled" << YAML::Value << c.Enabled;
+				out << YAML::Key << "Lighting" << YAML::Value;
+				WriteShaderUse(out, c.Lighting);
+				out << YAML::Key << "Effects" << YAML::Value << YAML::BeginSeq;
+				for (const ShaderUse& use : c.Effects) WriteShaderUse(out, use);
+				out << YAML::EndSeq;
+			},
+			[](const YAML::Node& node, Entity entity) {
+				auto& c = entity.AddOrReplaceComponent<RenderStyleComponent>();
+				Read(node, "Enabled", c.Enabled, "RenderStyleComponent");
+				c.Lighting = ReadShaderUse(node["Lighting"]);
+				if (const auto effects = node["Effects"]; effects && effects.IsSequence())
+					for (const auto& use : effects) c.Effects.push_back(ReadShaderUse(use));
+			});
+	}
+
 	ComponentSerializer Environment() {
 		return ComponentSerializer::For<EnvironmentComponent>("EnvironmentComponent",
 			[](YAML::Emitter& out, EnvironmentComponent& c) {

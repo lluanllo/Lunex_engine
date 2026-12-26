@@ -56,8 +56,16 @@ namespace Lunex {
 	};
 #define LNX_AUDIO_LISTENER_FIELDS(F) F(Active)
 
-	// Adds reverb to a bus while the listener is inside
+	// A place with a sound of its own ("Audio Zone" in the editor). While the listener is inside, its ambience plays
+	// and the bus gets its reverb. Turned with its entity; its scale does not count
 	struct AudioReverbZoneComponent {
+		enum class Shape { Sphere = 0, Box };
+		int Form = static_cast<int>(Shape::Sphere);
+		glm::vec3 Size{ 10.0f, 4.0f, 10.0f };   // of the box, whole
+		int Priority = 0;                 // a higher one covers the others: the house in the forest
+		std::string Ambience;             // sound that plays inside, without a place and in a loop
+		float AmbienceVolume = 1.0f;
+
 		std::string Bus = "SFX";
 		float Radius = 8.0f;
 		float Falloff = 3.0f;
@@ -65,7 +73,25 @@ namespace Lunex {
 		float Room = 0.75f;
 		float Damp = 0.4f;
 	};
-#define LNX_AUDIO_ZONE_FIELDS(F) F(Bus) F(Radius) F(Falloff) F(Wet) F(Room) F(Damp)
+#define LNX_AUDIO_ZONE_FIELDS(F) F(Form) F(Size) F(Priority) F(Ambience) F(AmbienceVolume) F(Bus) F(Radius) F(Falloff) F(Wet) F(Room) F(Damp)
+
+	// Moves a game parameter with something of the scene, without a script: layers of music, modulations of sounds and
+	// the mixer follow it. From 0 to 1. Several with one global parameter: the highest is used
+	struct AudioParameterComponent {
+		enum class Source { Threat = 0, Distance, Speed, Hour };
+		std::string Parameter = "Intensity";
+		Source From = Source::Threat;     // Threat: how many entities with Perception know about this one
+		float Zero = 0.0f, One = 3.0f;    // what gives 0 and what gives 1 (One can be the lower). Hour: from, to
+		float Rise = 1.0f, Fall = 6.0f;   // seconds from 0 to 1, and back
+		bool Global = true;               // else only for the sounds of this entity
+
+		// Runtime
+		float Raw = 0.0f, Value = 0.0f;
+		float Test = -1.0f;               // the editor tries a value, >= 0
+		glm::vec3 Last{ 0.0f };
+		bool Known = false;
+	};
+#define LNX_AUDIO_PARAMETER_FIELDS(F) F(Parameter) F(Zero) F(One) F(Rise) F(Fall) F(Global)
 
 	// Plays a dynamic music asset (.lumusic) when the game starts. The music is global: one at a time
 	struct MusicComponent {

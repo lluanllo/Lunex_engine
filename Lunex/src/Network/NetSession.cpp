@@ -338,11 +338,8 @@ namespace Lunex::NetSession {
 		}
 
 		Entity Instantiate(Scene& scene, const std::string& prefabPath, const glm::vec3& position) {
-			static std::unordered_map<std::string, Ref<Prefab>> cache;
-			const std::string path = Project::ResolveAssetPath(prefabPath).string();
-			Ref<Prefab>& prefab = cache[path];
-			if (!prefab) prefab = Prefab::LoadFromFile(path);
-			if (!prefab) { cache.erase(path); LNX_LOG_WARN("Network: prefab not found: {0}", prefabPath); return {}; }
+			const Ref<Prefab> prefab = Prefab::Shared(Project::ResolveAssetPath(prefabPath));
+			if (!prefab) { LNX_LOG_WARN("Network: prefab not found: {0}", prefabPath); return {}; }
 			Ref<Scene> ref(&scene, [](Scene*) {});   // not owned
 			Entity e = prefab->Instantiate(ref, position);
 			if (e && !e.HasComponent<NetworkObjectComponent>()) e.AddComponent<NetworkObjectComponent>();

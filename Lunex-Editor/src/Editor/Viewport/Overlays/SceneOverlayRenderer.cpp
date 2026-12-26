@@ -32,6 +32,14 @@ namespace Lunex {
 		DebugGizmos::DrawSkeletons(scene);
 		if (settings.Colliders3D) DebugGizmos::DrawColliders3D(scene, settings.Collider3DColor);
 		if (settings.Navigation) DebugGizmos::DrawNavigation(scene);
+		if (state != SceneMode::Play) DebugGizmos::DrawGas(scene, selection.GetActive());
+		if (state != SceneMode::Play) DebugGizmos::DrawJoints(scene, state == SceneMode::Edit ? selection.GetActive() : Entity{});
+		if (state != SceneMode::Play) DebugGizmos::DrawBoneAttachment(scene, selection.GetActive());
+		if (state != SceneMode::Play) DebugGizmos::DrawForceFields(scene, selection.GetActive());
+		if (state == SceneMode::Edit) DebugGizmos::DrawLooseGround(scene, selection.GetActive());
+		if (state != SceneMode::Play) DebugGizmos::DrawSoftBody(scene, selection.GetActive());
+		if (state != SceneMode::Play) DebugGizmos::DrawWater(scene, selection.GetActive());
+		if (state == SceneMode::Edit) DebugGizmos::DrawCracks(scene, selection.GetActive());
 
 		// Without the outline renderer: a plain rectangle around the active entity
 		if (!outlines.IsInitialized()) {
@@ -58,7 +66,8 @@ namespace Lunex {
 
 	void SceneOverlayRenderer::DrawSelectionOutlines(Scene& scene, const EditorCamera& camera, const EntitySelection& selection,
 		Framebuffer& target, const glm::vec4& singleColor) {
-		const auto& selected = selection.GetAll();
+		std::set<Entity> selected;
+		for (const Entity& e : selection.GetAll()) if (!scene.IsHidden(e)) selected.insert(e);   // no outline of what is not drawn
 		if (!selected.empty() && !PoseSession::Get().IsActive()) {   // Pose mode shows bones, not outlines
 			auto& outlines = OutlineRenderer::Get();
 			const uint64_t fbo = static_cast<uint64_t>(target.GetRendererID());
@@ -68,7 +77,8 @@ namespace Lunex {
 			}
 			else {
 				// Several: the active one light orange, the others dark orange
-				const Entity active = selection.GetActive();
+				Entity active = selection.GetActive();
+				if (!selected.count(active)) active = {};
 				std::set<Entity> others;
 				for (const Entity& e : selected) if (e != active) others.insert(e);
 				if (!others.empty()) outlines.RenderSelectionOutline(&scene, others, viewProjection, fbo, glm::vec4(0.80f, 0.45f, 0.10f, 1.0f));

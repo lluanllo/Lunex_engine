@@ -20,11 +20,13 @@ namespace Lunex {
 	class MusicAsset;
 	class AnimationAsset;
 	namespace AI { class BehaviorTree; }
+	class DataTableAsset;
 	namespace Cinematics { class Sequence; }
 
 	namespace UndoDocuments {
 
 		void TrackGraph(const std::string& name, const std::shared_ptr<Graph::NodeGraph>& graph, std::function<void()> onRestored);
+		void TrackTable(const Ref<DataTableAsset>& table);
 		void TrackBehavior(const Ref<AI::BehaviorTree>& tree, std::function<void()> onRestored);
 		void TrackSequence(const Ref<Cinematics::Sequence>& sequence, std::function<void()> onRestored);
 		void TrackAudio(const Ref<AudioAsset>& asset, std::function<void()> onRestored);

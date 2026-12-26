@@ -66,12 +66,16 @@ namespace Lunex {
 	// SYSTEM
 	// ============================================================================
 
-	void SequenceSystem::OnRuntimeStart(SceneMode mode) {
+	void SequenceSystem::OnRuntimePrepare(SceneMode mode) {
 		if (!IsActiveInMode(mode) || !m_Context || !m_Context->Registry) return;
 		m_Running = true;
 		m_Missing.clear();
 		m_Live.clear();
 		Cinematics::Screen() = {};
+	}
+
+	void SequenceSystem::OnRuntimeStart(SceneMode mode) {
+		if (!m_Running || !IsActiveInMode(mode)) return;
 		for (const auto e : m_Context->Registry->view<SequenceComponent>())
 			if (m_Context->Registry->get<SequenceComponent>(e).PlayOnStart) Play(Entity{ e, m_Context->OwningScene }, true);
 	}

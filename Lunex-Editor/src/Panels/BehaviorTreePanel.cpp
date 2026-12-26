@@ -1,5 +1,8 @@
 #include "stpch.h"
 #include "BehaviorTreePanel.h"
+#include "UI/Controls/ValueSlider.h"
+#include "UI/UILayout.h"
+#include "UI/Controls/ContextMenu.h"
 
 #include "../Editor/Undo/UndoDocuments.h"
 #include "AI/BehaviorRun.h"
@@ -130,14 +133,8 @@ namespace Lunex {
 		if (const Node* root = m_Tree->Graph->FindNodeByType(AI::RootType)) Number(*root);
 
 		const std::string title = "Behavior Tree - " + m_Tree->Path.stem().string() + (m_Dirty ? " *" : "") + "###BehaviorTreePanel";
-		const ImGuiViewport* vp = ImGui::GetMainViewport();
-		ImGui::SetNextWindowSize(ImVec2(vp->WorkSize.x * 0.8f, vp->WorkSize.y * 0.75f), ImGuiCond_FirstUseEver);
-		ImGui::SetNextWindowPos(ImVec2(vp->WorkPos.x + vp->WorkSize.x * 0.1f, vp->WorkPos.y + vp->WorkSize.y * 0.12f), ImGuiCond_FirstUseEver);
-		if (m_Focus > 0) { ImGui::SetNextWindowFocus(); m_Focus--; }
-		ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(0, 0));
 		bool open = true;
-		const bool visible = ImGui::Begin(title.c_str(), &open, ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse | ImGuiWindowFlags_NoCollapse);
-		ImGui::PopStyleVar();
+		const bool visible = UI::BeginGraphWindow(title.c_str(), open, m_Focus);
 		if (visible) {
 			Shortcuts::ActivateIfFocused(ShortcutScope::BehaviorEditor);
 			if (Shortcuts::Pressed("BehaviorTree.Save")) Save();
@@ -223,7 +220,7 @@ namespace Lunex {
 			if (ImGui::SmallButton("x")) remove = static_cast<int>(i);
 			if (ImGui::IsItemHovered()) ImGui::SetTooltip("Remove the key");
 
-			changed |= ImGui::Checkbox("##exposed", &key.Exposed);
+			changed |= UI::Checkbox("##exposed", &key.Exposed);
 			if (ImGui::IsItemHovered()) ImGui::SetTooltip("Exposed: every entity can have its own value (Behavior Tree, in the inspector)");
 			ImGui::SameLine();
 			if (key.Type == "Entity") ImGui::TextDisabled(key.Exposed ? "Picked on each entity" : "Empty at the start");
@@ -244,10 +241,10 @@ namespace Lunex {
 		if (remove >= 0) { keys.erase(keys.begin() + remove); changed = true; }
 
 		if (ImGui::Button("+ Key", ImVec2(width, 0))) ImGui::OpenPopup("##addkey");
-		if (ImGui::BeginPopup("##addkey")) {
+		if (UI::ContextMenu::Begin("##addkey")) {
 			for (const std::string& type : AI::BlackboardTypes())
-				if (ImGui::MenuItem(type.c_str())) { keys.push_back({ BehaviorFields::FreeKeyName(*m_Tree, BehaviorFields::NameFor(type)), type, "", false }); changed = true; }
-			ImGui::EndPopup();
+				if (UI::ContextMenu::Item(type.c_str(), UI::Icon::Plus)) { keys.push_back({ BehaviorFields::FreeKeyName(*m_Tree, BehaviorFields::NameFor(type)), type, "", false }); changed = true; }
+			UI::ContextMenu::End();
 		}
 
 		// What scripts put there without it being declared
@@ -290,7 +287,7 @@ namespace Lunex {
 		ImGui::SameLine(0.0f, 6.0f);
 		const NodeTypeInfo* info = AI::BehaviorRegistry().Get(node.TypeName);
 		const float wrap = (info ? info->Width : 160.0f) - 30.0f - ImGui::CalcTextSize(number.c_str()).x;
-		ImGui::TextColored(ImVec4(0.78f, 0.81f, 0.85f, 1.0f), "%s", UI::FitText(def->Summary(node), wrap).c_str());
+		ImGui::TextColored(UI::Colors::TextSecondary().ToImVec4(), "%s", UI::FitText(def->Summary(node), wrap).c_str());
 		return false;
 	}
 

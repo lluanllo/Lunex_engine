@@ -73,4 +73,24 @@ float volumeTransmit(vec3 o, vec3 d, float tmax, inout vec3 glow) {
 	}
 	return tr;
 }
-float volumeTransmit(vec3 o, vec3 d, float tmax) { vec3 glow = vec3(0.0); return volumeTransmit(o, d, tmax, glow); }
+// The same marched: hardly any noise and a little blurred, for the images that have no time to converge
+// (gSmokeAlbedo > 0: toward a point inside pale smoke, where much of the light arrives after turning several times.
+// The curve was fitted by eye to converged images)
+float gSmokeAlbedo = 0.0;
+float volumeMarch(vec3 o, vec3 d, float tmax) {
+	const int STEPS = 8;
+	float a[MAX_VOLUMES], b[MAX_VOLUMES], start = rnd4().x, depth = 0.0;
+	uint mask = volumeSpans(o, d, tmax, a, b);
+	for (int i = 0; i < MAX_VOLUMES; i++) {
+		if ((mask & (1u << uint(i))) == 0u || volumeMajorant(i) <= 0.0) continue;
+		float dt = (b[i] - a[i]) / float(STEPS);
+		for (int k = 0; k < STEPS && depth < 12.0; k++) depth += volumeSample(i, o + d * (a[i] + (float(k) + start) * dt)).a * dt;
+	}
+	float straight = exp(-depth);
+	return straight + 2.3 * gSmokeAlbedo * gSmokeAlbedo * (1.0 - straight) * exp(-depth * 0.35);
+}
+float volumeTransmit(vec3 o, vec3 d, float tmax) {
+	if (F.Accum.z == 0) return volumeMarch(o, d, tmax);
+	vec3 glow = vec3(0.0);
+	return volumeTransmit(o, d, tmax, glow);
+}

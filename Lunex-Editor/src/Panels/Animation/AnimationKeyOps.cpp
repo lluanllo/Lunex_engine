@@ -4,6 +4,7 @@
 
 #include "Assets/Animation/ActionAsset.h"
 #include "Animation/Curves/Action.h"
+#include "UI/Controls/ContextMenu.h"
 
 #include <algorithm>
 #include <functional>
@@ -16,10 +17,14 @@ namespace Lunex {
 
 	using namespace Anim;
 	using namespace AnimEditor;
+	namespace Menu = UI::ContextMenu;
+	using UI::Icon;
 
 	namespace {
 		bool Selected(const Anim::Keyframe& k) { return (k.Select & KeySelect::Key) != 0; }
 		bool AnyPart(const Anim::Keyframe& k) { return k.Select != 0; }
+		// In the order of KeyChoice
+		constexpr Icon kChoiceIcons[] = { Icon::Timeline, Icon::Chart, Icon::Move, Icon::Record };
 	}
 
 	bool AnimationEditorPanel::AnySelected(const Target& t) const {
@@ -177,34 +182,40 @@ namespace Lunex {
 		Commit(t);
 	}
 
+	void AnimationEditorPanel::KeyItems(Target& t, KeyChoice choice) {
+		const Icon icon = kChoiceIcons[int(choice)];
+		switch (choice) {
+		case KeyChoice::Interpolation: for (auto i : AllInterpolations()) if (Menu::Item(InterpolationName(i), icon)) SetInterpolation(t, i); break;
+		case KeyChoice::Easing: for (int i = 0; i < 4; i++) if (Menu::Item(EasingName(Easing(i)), icon)) SetEasing(t, Easing(i)); break;
+		case KeyChoice::Handle: for (int i = 0; i < 5; i++) if (Menu::Item(HandleTypeName(HandleType(i)), icon)) SetHandleType(t, HandleType(i)); break;
+		case KeyChoice::Type: for (int i = 0; i < 6; i++) if (Menu::Item(KeyTypeName(KeyType(i)), icon)) SetKeyType(t, KeyType(i)); break;
+		}
+	}
+
+	void AnimationEditorPanel::KeySubmenu(Target& t, KeyChoice choice, const char* label) {
+		if (!Menu::BeginSubmenu(label, kChoiceIcons[int(choice)])) return;
+		KeyItems(t, choice);
+		Menu::EndSubmenu();
+	}
+
 	void AnimationEditorPanel::KeyMenus(Target& t) {
-		if (ImGui::BeginPopup("##KeyInterp")) {
-			ImGui::TextDisabled("Interpolation");
-			for (auto i : AllInterpolations()) if (ImGui::MenuItem(InterpolationName(i))) SetInterpolation(t, i);
-			ImGui::EndPopup();
-		}
-		if (ImGui::BeginPopup("##KeyEase")) {
-			ImGui::TextDisabled("Easing");
-			for (int i = 0; i < 4; i++) if (ImGui::MenuItem(EasingName(Easing(i)))) SetEasing(t, Easing(i));
-			ImGui::EndPopup();
-		}
-		if (ImGui::BeginPopup("##KeyHandles")) {
-			ImGui::TextDisabled("Handle Type");
-			for (int i = 0; i < 5; i++) if (ImGui::MenuItem(HandleTypeName(HandleType(i)))) SetHandleType(t, HandleType(i));
-			ImGui::EndPopup();
-		}
-		if (ImGui::BeginPopup("##KeyType")) {
-			ImGui::TextDisabled("Keyframe Type");
-			for (int i = 0; i < 6; i++) if (ImGui::MenuItem(KeyTypeName(KeyType(i)))) SetKeyType(t, KeyType(i));
-			ImGui::EndPopup();
-		}
-		if (ImGui::BeginPopup("##KeyExtrap")) {
-			ImGui::TextDisabled("Extrapolation");
-			if (ImGui::MenuItem("Constant Extrapolation")) SetExtrapolation(t, Extrapolation::Constant, false);
-			if (ImGui::MenuItem("Linear Extrapolation")) SetExtrapolation(t, Extrapolation::Linear, false);
-			if (ImGui::MenuItem("Make Cyclic (F-Modifier)")) SetExtrapolation(t, Extrapolation::Constant, true);
-			if (ImGui::MenuItem("Clear Cyclic (F-Modifier)")) SetExtrapolation(t, Extrapolation::Constant, false);
-			ImGui::EndPopup();
+		const auto menu = [&](const char* id, const char* title, KeyChoice choice) {
+			if (!Menu::Begin(id)) return;
+			Menu::Section(title);
+			KeyItems(t, choice);
+			Menu::End();
+		};
+		menu("##KeyInterp", "Interpolation", KeyChoice::Interpolation);
+		menu("##KeyEase", "Easing", KeyChoice::Easing);
+		menu("##KeyHandles", "Handle Type", KeyChoice::Handle);
+		menu("##KeyType", "Keyframe Type", KeyChoice::Type);
+		if (Menu::Begin("##KeyExtrap")) {
+			Menu::Section("Extrapolation");
+			if (Menu::Item("Constant Extrapolation", Icon::JumpEnd)) SetExtrapolation(t, Extrapolation::Constant, false);
+			if (Menu::Item("Linear Extrapolation", Icon::Forward)) SetExtrapolation(t, Extrapolation::Linear, false);
+			if (Menu::Item("Make Cyclic (F-Modifier)", Icon::Loop)) SetExtrapolation(t, Extrapolation::Constant, true);
+			if (Menu::Item("Clear Cyclic (F-Modifier)", Icon::Close)) SetExtrapolation(t, Extrapolation::Constant, false);
+			Menu::End();
 		}
 	}
 

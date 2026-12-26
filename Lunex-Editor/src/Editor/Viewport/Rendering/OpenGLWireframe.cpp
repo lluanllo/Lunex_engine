@@ -4,6 +4,7 @@
 #include "Editor/Selection/SelectionHierarchy.h"
 #include "Scene/Scene.h"
 #include "Scene/Components.h"
+#include "Scene/DrawnMesh.h"
 #include "Scene/Camera/EditorCamera.h"
 #include "Renderer/Wireframe/WireframeRenderer.h"
 
@@ -22,15 +23,13 @@ namespace Lunex::OpenGLWireframe {
 			auto view = scene.GetAllEntitiesWith<TransformComponent, MeshComponent>();
 			for (const entt::entity id : view) {
 				const MeshComponent& mesh = view.get<MeshComponent>(id);
-				if (!mesh.MeshModel) continue;
+				if (!mesh.MeshModel || scene.IsHidden(id)) continue;
 				Entity entity{ id, &scene };
 				WireframeDraw draw;
-				draw.Mesh = mesh.MeshModel.get();
-				draw.Transform = scene.GetWorldTransform(entity);
-				if (entity.HasComponent<AnimatorComponent>()) {
-					const auto& bones = entity.GetComponent<AnimatorComponent>().SkinPalette();
-					if (!bones.empty()) draw.Bones = &bones;
-				}
+				const DrawnMesh drawn = DrawnMeshOf(scene, entity);
+				draw.Mesh = drawn.Shown;
+				draw.Transform = drawn.World;
+				draw.Bones = drawn.Palette;
 				draw.Selected = highlighted.count(id) != 0;
 				draws.push_back(draw);
 			}
@@ -39,7 +38,7 @@ namespace Lunex::OpenGLWireframe {
 	}
 
 	void Draw(Scene& scene, const EditorCamera& camera, const EntitySelection& selection, ViewportShading shading) {
-		if (shading == ViewportShading::Rendered) return;
+		if (shading == ViewportShading::Rendered || shading == ViewportShading::TriangleGroups) return;
 		const WireframeStyle style = shading == ViewportShading::Wireframe ? WireframeStyle::XRay : WireframeStyle::Overlay;
 		WireframeRenderer::Render(GatherMeshes(scene, selection), camera.GetViewProjection(), style);
 	}

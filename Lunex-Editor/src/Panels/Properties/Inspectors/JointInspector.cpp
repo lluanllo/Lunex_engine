@@ -1,6 +1,7 @@
 #include "stpch.h"
 #include "Panels/Properties/Inspectors.h"
 
+#include "Editor/Entities/JointSetup.h"
 #include "UI/LunexUI.h"
 #include "UI/Components/ComponentDrawer.h"
 #include "UI/Controls/PropertyFields.h"
@@ -36,7 +37,15 @@ namespace Lunex::Inspectors {
 		ComponentDrawer::Draw<JointComponent>("Joint", entity, [entity, scene](auto& c) mutable {
 			using JT = JointComponent::JointType;
 			ComponentDrawer::BeginIndent();
-			if (!entity.HasComponent<Rigidbody3DComponent>()) TextWrapped("Needs a Rigidbody 3D on this entity (and on the connected one).", TextVariant::Warning);
+			Entity other = c.ConnectedEntity ? scene->GetEntityByUUID(c.ConnectedEntity) : Entity{};
+			if (!entity.HasComponent<Rigidbody3DComponent>() || (other && !other.HasComponent<Rigidbody3DComponent>())) {
+				TextWrapped("Both need a Rigidbody 3D and a collider.", TextVariant::Warning);
+				if (Button("Add Them", ButtonVariant::Primary, ButtonSize::Small)) {
+					JointSetup::EnsureBody(entity, true);
+					if (other) JointSetup::EnsureBody(other, false);
+				}
+			}
+			TextWrapped("In the viewport: drag its anchor, the end of its axis and its limits.", TextVariant::Muted);
 			PropertyEnum("Type", c.Type, { "Fixed", "Ball Socket", "Hinge", "Slider", "Spring", "Rope" });
 			PropertyEntity("Connected To", scene, c.ConnectedEntity, "World", true);
 			PropertyVec3("Anchor", c.Anchor, 0.02f, "Local to this entity");

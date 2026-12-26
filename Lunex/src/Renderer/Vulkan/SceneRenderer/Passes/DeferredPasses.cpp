@@ -33,7 +33,7 @@ namespace Lunex::VulkanScene::Passes {
 		}
 	}
 
-	void GBuffer(PassContext& pc, const SceneFrameData& data, bool pathTrace) {
+	void GBuffer(PassContext& pc, const SceneFrameData& data, const DrawLists& lists, bool pathTrace) {
 		const VkCommandBuffer cmd = pc.Cmd;
 		ViewTargets& vt = pc.Targets;
 		VulkanTexture2D* targets[7] = { vt.Emission.get(), vt.Entity.get(), vt.NormalRough.get(), vt.Surface.get(), vt.Albedo.get(), vt.Lobes.get(), vt.Velocity.get() };
@@ -49,8 +49,21 @@ namespace Lunex::VulkanScene::Passes {
 
 		BeginPass(cmd, pc.Width(), pc.Height(), colors, 7, &depth);
 		BindFrameSet(pc, pc.Pipelines().Layout);
-		if (!pathTrace) DrawMaterialMeshes(pc, data.Draws);
+		if (!pathTrace) DrawMaterialMeshes(pc, data.Draws, lists.Opaque);
 		pc.Stats.Meshes = static_cast<uint32_t>(data.Draws.size() + data.Transparent.size());
+		vkCmdEndRendering(cmd);
+		if (pathTrace || !pc.Resources.Clusters.HasCameraWork()) return;
+		// With those depths: the clusters that were hidden in the last frame and are not in this one
+		pc.Resources.Clusters.CullAgain(pc);
+		vt.Depth->Transition(cmd, VK_IMAGE_LAYOUT_DEPTH_ATTACHMENT_OPTIMAL);
+		for (VkRenderingAttachmentInfo& color : colors) color.loadOp = VK_ATTACHMENT_LOAD_OP_LOAD;
+		depth.loadOp = VK_ATTACHMENT_LOAD_OP_LOAD;
+		// (the same images again)
+		GpuBarrier(cmd, VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT, VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT,
+			VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT, VK_ACCESS_2_COLOR_ATTACHMENT_READ_BIT | VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT);
+		BeginPass(cmd, pc.Width(), pc.Height(), colors, 7, &depth);
+		BindFrameSet(pc, pc.Pipelines().Layout);
+		DrawMaterialClustersAgain(pc, data.Draws, lists.Opaque);
 		vkCmdEndRendering(cmd);
 	}
 
@@ -58,7 +71,7 @@ namespace Lunex::VulkanScene::Passes {
 		const VkCommandBuffer cmd = pc.Cmd;
 		ViewTargets& vt = pc.Targets;
 		const VulkanRenderView& view = pc.View;
-		const ScenePipelines& pipes = pc.Pipelines();
+		ScenePipelines& pipes = pc.Pipelines();
 		for (VulkanTexture2D* t : { vt.Emission.get(), vt.NormalRough.get(), vt.Surface.get(), vt.Albedo.get(), vt.Lobes.get(), vt.Occlusion[0].get() })
 			t->Transition(cmd, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
 		vt.Depth->Transition(cmd, VK_IMAGE_LAYOUT_DEPTH_STENCIL_READ_ONLY_OPTIMAL);
@@ -78,7 +91,7 @@ namespace Lunex::VulkanScene::Passes {
 
 		BeginPass(cmd, pc.Width(), pc.Height(), colors, 3, &depth);
 		if (const VkDescriptorSet set = GBufferSet(pc)) {
-			vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, pipes.LightingPipe);
+			vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, pipes.GetLighting());
 			BindFrameSet(pc, pipes.LightingLayout);
 			vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, pipes.LightingLayout, 1, 1, &set, 0, nullptr);
 			DrawFullscreen(cmd);

@@ -135,6 +135,7 @@ namespace Lunex {
 		
 		glfwSetScrollCallback(m_Window, [](GLFWwindow* window, double xOffset, double yOffset) {
 			WindowData& data = *(WindowData*)glfwGetWindowUserPointer(window);
+			Input::AddMouseWheel(-(float)xOffset, (float)yOffset);   // GLFW gives a tilt to the right as negative
 			MouseScrolledEvent event((float)xOffset, (float)yOffset);
 			data.EventCallback(event);
 		});
@@ -186,7 +187,7 @@ namespace Lunex {
 		m_Data.VSync = enabled;
 		
 		
-		LNX_LOG_INFO("VSync is now {0}", enabled ? "enabled" : "enabled");
+		LNX_LOG_INFO("VSync is now {0}", enabled ? "enabled" : "disabled");
 	}
 	
 	bool WindowsWindow::IsVSync() const {
