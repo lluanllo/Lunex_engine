@@ -13,6 +13,7 @@
 #include "Physics/PhysicsExplosion.h"
 #include "Scene/Systems/AudioSystem.h"
 #include "Scene/Systems/DestructionSystem.h"
+#include "Scene/Systems/FootstepSystem.h"
 #include "Scene/Systems/ForceFieldSystem.h"
 #include "Scene/Systems/LooseGroundSystem.h"
 #include "Scene/Systems/SoftBodySystem.h"
@@ -341,7 +342,7 @@ namespace Lunex::Blueprint::Detail {
 
 		// ================ PHYSICS ================
 		def("BP.Raycast", "Raycast", "Physics", 180.0f,
-			[](Node& n) { n.Inputs = { FlowIn(), P("From", PinType::Vec3), P("Direction", PinType::Vec3, glm::vec4(0, -1, 0, 0)), PF("Distance", 10.0f) }; n.Outputs = { FlowOut("Hit"), FlowOut("Miss"), P("Entity", PinType::Entity), P("Point", PinType::Vec3), P("Normal", PinType::Vec3), P("Hit Distance", PinType::Float) }; },
+			[](Node& n) { n.Inputs = { FlowIn(), P("From", PinType::Vec3), P("Direction", PinType::Vec3, glm::vec4(0, -1, 0, 0)), PF("Distance", 10.0f) }; n.Outputs = { FlowOut("Hit"), FlowOut("Miss"), P("Entity", PinType::Entity), P("Point", PinType::Vec3), P("Normal", PinType::Vec3), P("Hit Distance", PinType::Float), P("Surface", PinType::String) }; },
 			[](Exec& x, const Node& n, const std::string&) {
 				PhysicsWorld* world = PhysicsCore::Get().GetWorld();
 				const glm::vec3 from = x.V3(n, "From"), d = x.V3(n, "Direction");
@@ -354,7 +355,7 @@ namespace Lunex::Blueprint::Detail {
 							Entity t{ BodyOwner::Of(hit.HitBody), x.SceneRef };
 							if (x.SceneRef->IsEntityValid(t)) e = t;
 						}
-						x.SetE(n, "Entity", e); x.SetV(n, "Point", hit.HitPoint); x.SetV(n, "Normal", hit.HitNormal); x.SetF(n, "Hit Distance", glm::distance(from, hit.HitPoint));
+						x.SetE(n, "Entity", e); x.SetV(n, "Point", hit.HitPoint); x.SetV(n, "Normal", hit.HitNormal); x.SetF(n, "Hit Distance", glm::distance(from, hit.HitPoint)); x.SetS(n, "Surface", FootstepSystem::SurfaceAt(e, hit.Triangle));
 						x.Then(n, "Hit");
 						return;
 					}

@@ -31,6 +31,9 @@ namespace Lunex {
 
 		// What an entity is made of: the surface of its material, else of the mesh's own materials. Empty: not said
 		static std::string SurfaceOf(Entity entity);
+		// The same where something hit it: the material of that triangle of its mesh collider (-1: not known). A collider
+		// without a mesh of its own is made of what its parents are
+		static std::string SurfaceAt(Entity entity, int triangle);
 
 	private:
 		void Update(Entity entity, FootstepsComponent& steps, float dt);

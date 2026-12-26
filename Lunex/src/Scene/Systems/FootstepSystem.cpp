@@ -47,6 +47,36 @@ namespace Lunex {
 		return {};
 	}
 
+	std::string FootstepSystem::SurfaceAt(Entity entity, int triangle) {
+		if (!entity) return {};
+		if (triangle >= 0 && entity.HasComponent<MeshComponent>() && entity.HasComponent<MeshCollider3DComponent>() && entity.GetComponent<MeshCollider3DComponent>().UseEntityMesh) {
+			const auto& mesh = entity.GetComponent<MeshComponent>();
+			const bool own = entity.HasComponent<MaterialComponent>() && !entity.GetComponent<MaterialComponent>().IsDefaultMaterial();
+			if (mesh.MeshModel && mesh.DrawsSubmeshMaterials(own)) {
+				// The collider has the triangles of its submeshes one after another (MeshShapes)
+				size_t left = static_cast<size_t>(triangle);
+				uint32_t submesh = 0;
+				for (const auto& m : mesh.MeshModel->GetMeshes()) {
+					const size_t count = m->GetIndices().size() / 3;
+					if (left < count) {
+						const auto material = mesh.GetSubmeshMaterial(submesh);
+						if (material && !material->GetSurface().empty()) return material->GetSurface();
+						break;
+					}
+					left -= count;
+					submesh++;
+				}
+			}
+		}
+		std::string surface;
+		for (int i = 0; i < 3 && entity && surface.empty(); i++) {
+			surface = SurfaceOf(entity);
+			entity = entity.HasComponent<RelationshipComponent>() && entity.GetComponent<RelationshipComponent>().HasParent()
+				? entity.GetScene()->GetEntityByUUID(entity.GetComponent<RelationshipComponent>().ParentID) : Entity{};
+		}
+		return surface;
+	}
+
 	void FootstepSystem::OnUpdate(Timestep ts, SceneMode mode) {
 		if (!m_Context || !m_Context->Registry || !IsActiveInMode(mode) || ts <= 0.0f) return;
 		Scene* scene = m_Context->OwningScene;
@@ -134,15 +164,8 @@ namespace Lunex {
 		run.Since = 0.0f;
 		run.Steps++;
 		run.Surface.clear();
-		if (const auto hit = Below(at + glm::vec3(0.0f, 0.4f, 0.0f), 3.0f, entity); hit.HitBody) {
-			// A collider without a mesh of its own is usually the child of what is seen, or its parent
-			Entity ground{ BodyOwner::Of(hit.HitBody), entity.GetScene() };
-			for (int i = 0; i < 3 && ground && run.Surface.empty(); i++) {
-				run.Surface = SurfaceOf(ground);
-				ground = ground.HasComponent<RelationshipComponent>() && ground.GetComponent<RelationshipComponent>().HasParent()
-					? entity.GetScene()->GetEntityByUUID(ground.GetComponent<RelationshipComponent>().ParentID) : Entity{};
-			}
-		}
+		if (const auto hit = Below(at + glm::vec3(0.0f, 0.4f, 0.0f), 3.0f, entity); hit.HitBody)
+			run.Surface = SurfaceAt(Entity{ BodyOwner::Of(hit.HitBody), entity.GetScene() }, hit.Triangle);
 
 		AudioPlayParams params;
 		params.Entity = static_cast<uint64_t>(entity.GetUUID());

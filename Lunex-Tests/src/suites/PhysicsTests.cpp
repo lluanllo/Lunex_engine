@@ -182,6 +182,24 @@ namespace Suite_Physics {
 		Check(alive.expired(), "and goes with the last one");
 	}
 
+	// A ray says which triangle of a mesh it hit: what it is made of there
+	void WhichTriangle() {
+		PhysicsWorld world;
+		ColliderComponent mesh;
+		mesh.UseShape(ColliderComponent::MakeTriangleMesh({ { -5, 0, -5 }, { -5, 0, 5 }, { 5, 0, 5 }, { 5, 0, -5 } }, { 0, 1, 2, 0, 2, 3 }), ColliderComponent::ShapeType::TriangleMesh);
+		PhysicsMaterial still;
+		still.Mass = 0.0f;
+		still.IsStatic = true;
+		RigidBodyComponent floor;
+		floor.Create(&world, &mesh, still, glm::vec3(0.0f), kStraight);
+		Box box(world, glm::vec3(0.5f), {}, { 0, 10, 0 }, kStraight, 0.0f);
+		const auto at = [&world](const glm::vec3& from) { return world.Raycast(from, from - glm::vec3(0, 5, 0)); };
+		const auto first = at({ -3, 2, 3 }), second = at({ 3, 2, -3 }), top = at({ 0, 12, 0 });
+		Check(first.Hit && first.Triangle == 0 && second.Hit && second.Triangle == 1, "which triangle of a mesh a ray hit");
+		Check(top.Hit && top.Triangle == -1, "a box has none");
+		floor.Destroy(&world);
+	}
+
 	void Steps(btDiscreteDynamicsWorld& world, int count, BodyPull* pull = nullptr) {
 		for (int i = 0; i < count; i++) {
 			if (pull) pull->Begin(world, 1.0f / 60.0f);
@@ -274,6 +292,7 @@ namespace Suite_Physics {
 
 	int RunSuite() {
 		SharedShape();
+		WhichTriangle();
 		Held();
 		Carried();
 		Static();

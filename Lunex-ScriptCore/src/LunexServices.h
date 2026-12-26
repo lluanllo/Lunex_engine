@@ -96,6 +96,7 @@ namespace Lunex {
 		void  (*Draw)(int shape, const float* a, const float* b, const float* rotation, const float* color, float seconds);
 		void  (*Label)(const float* at, const char* text, const float* color, float seconds);
 		int   (*GetHitBone)(int hit, char* out, int outSize);                   // of a hit of the last Query; empty: not the hit box of a skeleton
+		int   (*GetHitSurface)(int hit, char* out, int outSize);                // what it is made of there: the Surface of the material
 	};
 
 	// "Lunex.Behavior": BehaviorTreeComponent and its blackboard
@@ -612,7 +613,9 @@ namespace Lunex {
 	class PhysicsAPI {
 	public:
 		// Bone: which one was hit, when it is the hit box of a skeleton (Ragdoll component with Hit Boxes)
-		struct Hit { void* Entity = nullptr; Vec3 Point, Normal; float Distance = 0.0f; bool Trigger = false; std::string Bone; };
+		struct Hit { void* Entity = nullptr; Vec3 Point, Normal; float Distance = 0.0f; bool Trigger = false; std::string Bone;
+			std::string Surface;         // what it is made of there ("Metal", "Wood"...): the Surface of the material of that triangle
+		};
 		struct Filter {
 			std::string Layers;          // collision layers, separated by commas; empty: all
 			std::string Tag;             // gameplay tags, separated by commas; empty: any entity
@@ -663,7 +666,7 @@ namespace Lunex {
 			for (int i = 0; i < count && i < static_cast<int>(raw.size()); i++) {
 				const GameplayHit& h = raw[static_cast<size_t>(i)];
 				hits.push_back({ h.Entity, Vec3(h.Point[0], h.Point[1], h.Point[2]), Vec3(h.Normal[0], h.Normal[1], h.Normal[2]), h.Distance, h.Trigger != 0,
-					ServiceText::Read([&](char* b, int n) { return m_T->GetHitBone(i, b, n); }) });
+					ServiceText::Read([&](char* b, int n) { return m_T->GetHitBone(i, b, n); }), ServiceText::Read([&](char* b, int n) { return m_T->GetHitSurface(i, b, n); }) });
 			}
 			return hits;
 		}
