@@ -290,9 +290,10 @@ namespace Lunex::VulkanScene {
 			else gb.Emission = entityEmission;
 			if (holes) AddCasterWithHoles(d, gb);
 			// (rays also find what the camera does not see)
+			d.Lod = LodOf(d);
 			if (m_Targets.Traced) AddTraced(*mesh, *g, d, static_cast<uint32_t>(i), boneCount, gb, d.Material);
 			if (!visible) { m_Stats.Culled++; continue; }
-			if (m_Targets.Raster) { d.Lod = LodOf(d); AddRasterDraw(d, gb, true); }
+			if (m_Targets.Raster) AddRasterDraw(d, gb, true);
 			else m_Data.Draws.push_back(d);   // path traced: for the overlays
 		}
 	}

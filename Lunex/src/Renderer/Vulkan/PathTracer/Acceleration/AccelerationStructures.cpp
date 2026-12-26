@@ -68,7 +68,7 @@ namespace Lunex::PathTrace {
 		m_Generation++;
 	}
 
-	void AccelerationStructures::BuildMesh(VkCommandBuffer cmd, Blas& blas, VkBuffer vertices, VkBuffer indices, uint32_t vertexCount, uint32_t indexCount, bool dynamic, bool update) {
+	void AccelerationStructures::BuildMesh(VkCommandBuffer cmd, Blas& blas, VkBuffer vertices, VkBuffer indices, uint32_t vertexCount, uint32_t indexCount, bool dynamic, bool update, uint32_t firstIndex) {
 		const VkDevice dev = VulkanContext::Get().GetDevice();
 		VkAccelerationStructureGeometryKHR geometry{ VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_GEOMETRY_KHR };
 		geometry.geometryType = VK_GEOMETRY_TYPE_TRIANGLES_KHR;
@@ -123,7 +123,7 @@ namespace Lunex::PathTrace {
 		}
 		info.dstAccelerationStructure = blas.AS;
 		info.scratchData.deviceAddress = ScratchFor(cmd, scratch);
-		VkAccelerationStructureBuildRangeInfoKHR range{ triangles, 0, 0, 0 };
+		VkAccelerationStructureBuildRangeInfoKHR range{ triangles, firstIndex * static_cast<uint32_t>(sizeof(uint32_t)), 0, 0 };
 		const VkAccelerationStructureBuildRangeInfoKHR* ranges = &range;
 		Ext.CmdBuild(cmd, 1, &info, &ranges);
 		blas.Built = m_Tick;

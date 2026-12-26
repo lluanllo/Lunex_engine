@@ -22,6 +22,7 @@
  * collaborator per concern; Stages/TraceStages.h lists the stages of a frame in order).
  */
 
+#include "Renderer/Lod/MeshLods.h"
 #include "Core/Core.h"
 #include "RHI/Vulkan/VulkanTexture.h"
 #include "Renderer/Pipeline/PathTracerConfig.h"
@@ -51,6 +52,11 @@ namespace Lunex {
 		VkBuffer Vertices = VK_NULL_HANDLE, Indices = VK_NULL_HANDLE, Bones = VK_NULL_HANDLE;
 		VkBuffer PrevVertices = VK_NULL_HANDLE;   // meshes rewritten on the CPU: last frame
 		uint32_t VertexCount = 0, IndexCount = 0;
+		// Levels of detail of the mesh over the same vertices (LodIndices), and the one this view may trace (-1: whole).
+		// They are of the GPU mesh, that lives for the whole frame
+		const MeshLods::Level* Lods = nullptr;
+		int LodCount = 0, Lod = -1;
+		VkBuffer LodIndices = VK_NULL_HANDLE;
 		bool Dynamic = false;
 		uint64_t Version = 0;                 // of the vertices (dynamic meshes)
 		glm::mat4 Model{ 1.0f };

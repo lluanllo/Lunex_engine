@@ -16,6 +16,9 @@ namespace Lunex::PathTrace::Stages {
 
 	namespace {
 
+		// Triangles whose structures are built in a frame: while a scene comes in, and to change the level of what is already seen
+		constexpr uint32_t kLoadTriangles = 4000000, kSwitchTriangles = 500000;
+
 		// What every instance of a material has in common (thousands of objects share a few)
 		struct MaterialFacts {
 			uint32_t Tex[12] = {};
@@ -71,6 +74,40 @@ namespace Lunex::PathTrace::Stages {
 		// (what glows keeps its own triangles: they are numbered in its list of lights)
 		uint64_t StructureKey(const PathTraceItem& item) { return item.Glows ? Hash(Hash(kHashSeed, item.MeshKey), 1u) : item.MeshKey; }
 
+		// What is traced of an item: its structure and which triangles of the mesh it holds
+		struct TracedMesh {
+			Blas* Structure = nullptr;   // null: not there yet
+			int Lod = -1;                // -1: the whole mesh
+		};
+
+		uint32_t TrianglesOf(const PathTraceItem& item, int lod) { return (lod < 0 ? item.IndexCount : item.Lods[lod].Count) / 3; }
+		uint64_t LevelKey(const PathTraceItem& item, int lod) { return Hash(Hash(kHashSeed, item.MeshKey), 0x10D0u + static_cast<uint32_t>(lod)); }
+
+		// The level the view asks for. While it is not built (it takes its turn), the nearest one that is
+		TracedMesh LevelStructure(FrameContext& fc, const PathTraceItem& item, uint32_t& builtTriangles, std::vector<Blas*>& fresh) {
+			TracerState& r = fc.State;
+			const auto keyOf = [&](int lod) { return lod < 0 ? StructureKey(item) : LevelKey(item, lod); };
+			const auto use = [&](Blas& blas, int lod) { blas.LastUsed = r.Tick; return TracedMesh{ &blas, lod }; };
+			if (Blas* there = r.Structures.FindMeshBlas(keyOf(item.Lod)); there && there->AS) return use(*there, item.Lod);
+			Blas* instead = nullptr;
+			int insteadLod = -1;
+			for (int away = 1; away <= item.LodCount && !instead; away++)
+				for (const int lod : { item.Lod - away, item.Lod + away }) {   // (finer first)
+					if (lod < -1 || lod >= item.LodCount) continue;
+					Blas* near_ = r.Structures.FindMeshBlas(keyOf(lod));
+					if (near_ && near_->AS) { instead = near_; insteadLod = lod; break; }
+				}
+			const uint32_t triangles = TrianglesOf(item, item.Lod);
+			if (builtTriangles > 0 && builtTriangles + triangles > (instead ? kSwitchTriangles : kLoadTriangles)) return instead ? use(*instead, insteadLod) : TracedMesh{};
+			builtTriangles += triangles;
+			Blas& blas = r.Structures.MeshBlas(keyOf(item.Lod));
+			blas.FirstUsed = r.Tick;
+			if (item.Lod < 0) BuildStill(fc.Cmd, r, fc.Cfg, item, blas, fc.Stats);
+			else r.Structures.BuildMesh(fc.Cmd, blas, item.Vertices, item.LodIndices, item.VertexCount, item.Lods[item.Lod].Count, false, false, item.Lods[item.Lod].First);
+			fresh.push_back(&blas);
+			return use(blas, item.Lod);
+		}
+
 		// Structure of a mesh that is not skinned; null when it waits for a later frame (big scenes load over several)
 		Blas* MeshStructure(FrameContext& fc, const PathTraceItem& item, bool micromap, uint32_t& builtTriangles, std::vector<Blas*>& fresh) {
 			TracerState& r = fc.State;
@@ -92,7 +129,7 @@ namespace Lunex::PathTrace::Stages {
 				}
 			}
 			else if (!blas->AS) {
-				if (builtTriangles > 4000000) return nullptr;
+				if (builtTriangles > kLoadTriangles) return nullptr;
 				builtTriangles += item.IndexCount / 3;
 				BuildStill(fc.Cmd, r, fc.Cfg, item, *blas, fc.Stats);
 				fresh.push_back(blas);
@@ -216,9 +253,12 @@ namespace Lunex::PathTrace::Stages {
 			if (item.IndexCount < 3 || item.VertexCount < 3) continue;
 			SkinnedMesh* skin = itemSkin[i];
 			const bool micromap = !skin && cfg.OpacityMicromaps && Ext.CmdBuildMicromaps && item.Graph && item.Graph->AlphaByUV && !item.Graph->Transmissive && !item.Graph->UsesTime && item.Source && !item.Dynamic;
-			Blas* blas = skin ? &skin->Bvh : MeshStructure(fc, item, micromap, builtTriangles, scene.Fresh);
+			TracedMesh traced{ skin ? &skin->Bvh : nullptr };
+			if (!skin && item.LodCount > 0 && !micromap) traced = LevelStructure(fc, item, builtTriangles, scene.Fresh);
+			else if (!skin) traced.Structure = MeshStructure(fc, item, micromap, builtTriangles, scene.Fresh);
+			Blas* blas = traced.Structure;
 			if (!blas || !blas->AS) continue;
-			scene.Triangles += item.IndexCount / 3;
+			scene.Triangles += TrianglesOf(item, traced.Lod);
 
 			GPUInstance g{};
 			g.Model = item.Model;
@@ -232,7 +272,8 @@ namespace Lunex::PathTrace::Stages {
 			g.Vertices = skin ? skin->Vertices[skin->Current].Address : address(item.Vertices);
 			if (blas->Vertices.Handle) g.Vertices = blas->Vertices.Address;
 			g.PrevVertices = blas->Vertices.Handle ? g.Vertices : skin ? (skin->HasPrevious ? skin->Vertices[1 - skin->Current].Address : g.Vertices) : (item.PrevVertices ? address(item.PrevVertices) : g.Vertices);
-			g.Indices = blas->Indices.Handle ? blas->Indices.Address : address(item.Indices);
+			g.Indices = traced.Lod >= 0 ? address(item.LodIndices) + item.Lods[traced.Lod].First * sizeof(uint32_t)
+				: blas->Indices.Handle ? blas->Indices.Address : address(item.Indices);
 			g.Params = item.Graph ? paramsAddress + item.ParamsOffset : 0;
 			g.Cdf = zeroCdf;
 			g.Pad = item.Glows ? 1.0f : 0.0f;   // its light is not in the radiance cache

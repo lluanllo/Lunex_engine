@@ -138,7 +138,7 @@ namespace Lunex {
 			m_Csv += "\n";
 			return;
 		}
-		m_Csv = "frame,frozen,skin_blas_ms,tlas_ms,trace_ms,cache_ms,caustics_ms,temporal_ms,atrous_ms,resolve_ms,total_ms,samples,radiance_rays,shadow_rays,sss_rays,callables,paths,bounces,saved_rays,probe_camera,probe_diffuse,probe_shadow,arm,switches,tlas_skipped,visible_ms,chain_ms,first_ms,shade_ms,rest_ms,bounce_ms,wave_ms,next_ms,sum_ms,batches,path_mb,video_mb,budget_mb,f_detect,f_sums,f_temporal,f_direct,f_a0,f_a1,f_a2,f_a3,f_a4,f_a5,f_comp,f_resolve,more";
+		m_Csv = "frame,frozen,skin_blas_ms,tlas_ms,trace_ms,cache_ms,caustics_ms,temporal_ms,atrous_ms,resolve_ms,total_ms,samples,radiance_rays,shadow_rays,sss_rays,callables,paths,bounces,saved_rays,probe_camera,probe_diffuse,probe_shadow,arm,switches,tlas_skipped,visible_ms,chain_ms,first_ms,shade_ms,rest_ms,bounce_ms,wave_ms,next_ms,sum_ms,batches,path_mb,video_mb,budget_mb,f_detect,f_sums,f_temporal,f_direct,f_a0,f_a1,f_a2,f_a3,f_a4,f_a5,f_comp,f_resolve,more,bvh_mb,triangles";
 		if (std::getenv("LUNEX_PT_CLOCK")) for (int i = 0; i < 96; i++) m_Csv += ",t" + std::to_string(i);
 		m_Csv += "\n";
 	}
@@ -267,7 +267,7 @@ namespace Lunex {
 			(unsigned long long)p.Paths, (unsigned long long)p.Bounces, (unsigned long long)p.SavedRays, p.Probe[0], p.Probe[1], p.Probe[2], p.Arm, p.Switches, p.TlasSkipped, p.Stage[0], p.Stage[1], p.Stage[2], p.Stage[3], p.Stage[4], p.Stage[5], p.Stage[6], p.Stage[7], p.Stage[8], p.Batches, p.PathMB, p.VideoMB, p.BudgetMB);
 		m_Csv += line;
 		for (const float ms : p.Filter) { snprintf(line, sizeof(line), ",%.4f", ms); m_Csv += line; }
-		m_Csv += "," + std::to_string(p.MoreSamples);
+		m_Csv += "," + std::to_string(p.MoreSamples) + "," + std::to_string(p.StructureMB) + "," + std::to_string(p.Triangles);
 		if (std::getenv("LUNEX_PT_CLOCK")) for (const uint32_t ticks : p.Ticks) m_Csv += "," + std::to_string(ticks);
 		m_Csv += "\n";
 	}
