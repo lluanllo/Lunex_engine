@@ -103,6 +103,7 @@ namespace Lunex {
 		void RenderVulkanScene(Scene& scene, const std::optional<glm::ivec2>& mouse, const std::optional<glm::ivec4>& boxRequest);
 		void RenderOverlays();          // selection outlines, colliders, skeletons
 		void UpdateCameraLock();
+		void CarrySelection();
 		void ShowOverlays(Scene& scene, bool show);
 		void RenderPreviews(Timestep ts);
 		// Box selection: what the renderer found inside the dragged rectangle

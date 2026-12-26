@@ -15,6 +15,7 @@
 #include "../Viewport/ViewportOverlayBar.h"
 #include "Log/Log.h"
 #include "../UI/Icons/ImageIcon.h"
+#include "UI/Controls/ContextMenu.h"
 
 // Lunex UI Framework
 #include "../UI/UICore.h"
@@ -171,7 +172,7 @@ namespace Lunex {
 		if (ImGui::IsItemHovered()) ImGui::SetTooltip(o.Players > 1 ? "Play options: %d players (this editor hosts)" : "Play options: players, network", o.Players);
 
 		ImGui::SetNextWindowSizeConstraints(ImVec2(300.0f, 0.0f), ImVec2(380.0f, 600.0f));
-		if (!ImGui::BeginPopup("PlayOptions")) return;
+		if (!UI::ContextMenu::Begin("PlayOptions")) return;
 		const bool editing = sceneState != SceneState::Play;
 		ImGui::TextDisabled("Multiplayer");
 		ImGui::BeginDisabled(!editing);
@@ -203,7 +204,7 @@ namespace Lunex {
 				ImGui::BulletText("%u  %s%s  %.0f ms", p.Id, p.Name.c_str(), p.InScene ? "" : " (loading)", p.PingMs);
 		}
 		if (!PlayNetwork::LastError().empty()) ImGui::TextColored(UI::Colors::Danger().ToImVec4(), "%s", PlayNetwork::LastError().c_str());
-		ImGui::EndPopup();
+		UI::ContextMenu::End();
 	}
 
 	// ============================================================================
@@ -216,7 +217,7 @@ namespace Lunex {
 		bool isSimulating = (sceneState == SceneState::Simulate);
 		Ref<Texture2D> icon = isSimulating ? m_IconStop : m_IconSimulate;
 		const char* fallback = isSimulating ? "■" : "🔁";
-		const char* tooltip = isSimulating ? "Stop Simulation" : "Simulate Physics";
+		const char* tooltip = isSimulating ? "Stop simulating" : "Simulate: the physics without the scripts of the game, seen from the editor.\nGrab, push and move what there is";
 		
 		ToolbarButtonProps props;
 		props.Id = "SimulateButton";

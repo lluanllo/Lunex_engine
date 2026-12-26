@@ -41,6 +41,7 @@ namespace Lunex {
 		void SetOnStepCallback(std::function<void()> callback) { m_OnStepCallback = callback; }
 		// Whether Play / Simulate is held (shown on the pause button)
 		void SetIsPausedQuery(std::function<bool()> query) { m_IsPaused = query; }
+		bool IsPaused() const { return m_IsPaused && m_IsPaused(); }
 
 	private:
 		// Render helpers

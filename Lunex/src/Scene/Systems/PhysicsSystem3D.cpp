@@ -88,7 +88,7 @@ namespace Lunex {
 				const auto& ticks = static_cast<PhysicsSystem3D*>(world->getWorldUserInfo())->m_Ticks;
 				if (ticks.empty()) return;
 				FrameProfiler::Begin("After each step");
-				for (PhysicsTick* tick : ticks) tick->AfterStep(*static_cast<btDiscreteDynamicsWorld*>(world), dt);
+				for (auto tick = ticks.rbegin(); tick != ticks.rend(); ++tick) (*tick)->AfterStep(*static_cast<btDiscreteDynamicsWorld*>(world), dt);
 				FrameProfiler::End();
 			}, this, false);
 		CreatePendingJoints();
@@ -193,6 +193,26 @@ namespace Lunex {
 
 	void PhysicsSystem3D::RemoveTick(PhysicsTick* tick) { std::erase(m_Ticks, tick); }
 
+	void PhysicsSystem3D::SetCarried(const std::vector<entt::entity>& entities) {
+		if (!m_Initialized || (m_Carried.empty() && entities.empty())) return;
+		btDiscreteDynamicsWorld& world = *PhysicsCore::Get().GetWorld()->GetDynamicsWorld();
+		entt::registry& registry = *m_Context->Registry;
+		const auto bodyOf = [&registry](entt::entity e) -> btRigidBody* {
+			const auto* rb3d = registry.valid(e) ? registry.try_get<Rigidbody3DComponent>(e) : nullptr;
+			return rb3d && rb3d->RuntimeBody ? static_cast<RigidBodyComponent*>(rb3d->RuntimeBody)->GetRigidBody() : nullptr;
+		};
+		for (auto it = m_Carried.begin(); it != m_Carried.end();) {
+			const bool same = bodyOf(it->first) == it->second.Body();   // (else it is gone: nothing to give back)
+			if (same && std::find(entities.begin(), entities.end(), it->first) != entities.end()) { ++it; continue; }
+			if (same) it->second.Release(world);
+			it = m_Carried.erase(it);
+		}
+		for (entt::entity e : entities) {
+			btRigidBody* body = bodyOf(e);
+			if (body && !body->isKinematicObject() && body->hasContactResponse() && !m_Carried.contains(e)) m_Carried[e].Take(world, *body);
+		}
+	}
+
 	void PhysicsSystem3D::ReplaceBody(entt::entity e) {
 		auto* rb3d = m_Context->Registry->try_get<Rigidbody3DComponent>(e);
 		if (!rb3d) return;
@@ -202,8 +222,10 @@ namespace Lunex {
 	}
 
 	void PhysicsSystem3D::ShutdownPhysics() {
+		m_Carried.clear();
+		const std::vector<PhysicsTick*> ticks = m_Ticks;   // (some leave when it closes)
 		if (PhysicsWorld* world = PhysicsCore::Get().GetWorld(); m_Initialized && world)
-			for (PhysicsTick* tick : m_Ticks) tick->WorldClosing(*world->GetDynamicsWorld());
+			for (PhysicsTick* tick : ticks) tick->WorldClosing(*world->GetDynamicsWorld());
 		PhysicsCore::Get().Shutdown();
 		m_Initialized = false;
 	}

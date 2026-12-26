@@ -127,13 +127,21 @@ namespace Lunex {
 					!m_OverlayBar.IsOver() && !m_NavigationGizmo.IsOver() && !m_ContextMenu.IsOpen() && !m_GameUI.IsEditing() && !m_Gizmo.IsOver() && !m_CurveTool.IsOver() && !m_BoxSelection.IsDragging());
 			else m_AudioReach.Cancel();
 
+			// The mouse in the physics that runs. Asking for a gizmo (1 to 4) leaves it for the selection
+			const bool simulating = sceneState == SceneState::Simulate && m_Scene && sculpt.GetMode() == InteractionMode::Object;
+			if (simulating && gizmoOperation != m_LastGizmo && gizmoOperation != GizmoOperation::None) m_Hand.SetTool(PhysicsHandTool::Tool::Select);
+			m_LastGizmo = gizmoOperation;
+			if (m_Scene) m_Hand.Update(*m_Scene, m_Selection, m_Projection, simulating, toolbarPanel.IsPaused(), m_ViewportHovered && !modalThisFrame && !m_Modal.IsActive() && !m_ModeSelector.IsOver() &&
+				!m_OverlayBar.IsOver() && !m_NavigationGizmo.IsOver() && !m_ContextMenu.IsOpen() && !m_GameUI.IsEditing() && !m_Gizmo.IsOver() && !m_CurveTool.IsOver() &&
+				!m_AudioReach.IsOver() && !m_BoxSelection.IsDragging());
+
 			m_NavigationGizmo.SetLabelTop(m_ModeSelector.GetBottom());
 			if (editing && m_Settings.ShowGizmos) m_NavigationGizmo.Draw(editorCamera, rect, m_ViewportHovered);
 			if (m_OverlayBar.Draw(m_Settings, rect, editing) == ViewportBarAction::CameraToView && m_OnCameraToView) m_OnCameraToView();
 
 			// Box selection: a left press on the image that no tool took
 			const bool canBox = editing && m_ViewportHovered && !modalThisFrame && !m_Modal.IsActive() && !IsOverUI() && sculpt.GetMode() == InteractionMode::Object;
-			m_BoxSelection.Update(rect, canBox);
+			m_BoxSelection.Update(rect, canBox && !m_Hand.TakesDrag());
 
 			Entity active = m_Selection.GetActive();
 			if (cameraPreviewFramebuffer && active && active.HasComponent<CameraComponent>())
@@ -179,7 +187,7 @@ namespace Lunex {
 	}
 
 	bool ViewportPanel::IsOverUI() const {
-		return m_Gizmo.IsOver() || (m_Settings.ShowGizmos && m_NavigationGizmo.IsOver()) || m_OverlayBar.IsOver() || m_ModeSelector.IsOver() || (SculptSession::Get().IsSculpting() && m_SculptTexture.IsOver()) || m_GameUI.IsEditing() || m_CurveTool.IsOver() || m_AudioReach.IsOver() ||
+		return m_Gizmo.IsOver() || (m_Settings.ShowGizmos && m_NavigationGizmo.IsOver()) || m_OverlayBar.IsOver() || m_ModeSelector.IsOver() || (SculptSession::Get().IsSculpting() && m_SculptTexture.IsOver()) || m_GameUI.IsEditing() || m_CurveTool.IsOver() || m_AudioReach.IsOver() || m_Hand.IsOver() || m_Hand.TakesClicks() ||
 			(SculptSession::Get().IsPosing() && (m_PoseBar.IsOver() || m_PoseTool.IsOver())) ||
 			m_ContextMenu.IsOpen();
 	}
@@ -206,7 +214,7 @@ namespace Lunex {
 		Entity active = m_Selection.GetActive();
 		const bool uiElement = active && active.HasComponent<UIElementComponent>();
 		const bool otherMode = SculptSession::Get().GetMode() != InteractionMode::Object;   // Sculpt / Pose have their own tools
-		const GizmoOperation shown = uiElement || state == SceneState::Play || !m_Settings.ShowGizmos || otherMode || m_CurveTool.HasPoint() || m_CurveTool.IsDrawing() ? GizmoOperation::None : operation;
+		const GizmoOperation shown = uiElement || state == SceneState::Play || !m_Settings.ShowGizmos || otherMode || m_CurveTool.HasPoint() || m_CurveTool.IsDrawing() || m_Hand.HidesGizmo() ? GizmoOperation::None : operation;
 		m_Gizmo.Draw(m_Selection, m_Projection, shown, m_Pivot, m_Orientation, m_Settings.Snap);
 	}
 
@@ -235,7 +243,7 @@ namespace Lunex {
 	void ViewportPanel::HandleContextMenu(bool modalThisFrame) {
 		// Right click (short, no drag) on the image; not while a tool owns the mouse
 		if (ImGui::IsMouseClicked(ImGuiMouseButton_Right))
-			m_RightPressHere = m_ViewportHovered && !modalThisFrame && !m_Modal.IsActive() && !IsOverUI();
+			m_RightPressHere = m_ViewportHovered && !modalThisFrame && !m_Modal.IsActive() && (!IsOverUI() || (m_Hand.TakesClicks() && !m_Hand.IsOver())) && !m_Hand.IsHolding();
 		if (m_RightPressHere && ImGui::IsMouseReleased(ImGuiMouseButton_Right)) {
 			const bool click = ImGui::GetIO().MouseDragMaxDistanceSqr[ImGuiMouseButton_Right] <= 4.0f * 4.0f &&
 				ImGui::GetIO().MouseDownDurationPrev[ImGuiMouseButton_Right] < kRightClickMaxSeconds;

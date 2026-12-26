@@ -23,6 +23,8 @@
  *   click-px | rclick-px | hover-px <x> <y>                    pixels of the editor window
  *   drag-at "<window>" <fx0> <fy0> <fx1> <fy1> [left|right|middle] [<steps>]
  *   drag-px <x0> <y0> <x1> <y1> [left|right|middle] [<steps>]
+ *   take-px <x0> <y0> <x1> <y1> [<steps>]                       a left drag that keeps the button down
+ *   carry-px <x> <y> [<steps>] | let-go                        moves on with it; releases it
  *   scroll-px <x> <y> <notches>      mouse wheel there (negative: down)
  *   key <keys>                       Ctrl+Shift+A, Tab, Escape, F5... (pressed and released)
  *   hold <key> | release <key>

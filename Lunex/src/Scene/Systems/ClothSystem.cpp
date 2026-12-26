@@ -20,6 +20,7 @@ namespace Lunex {
 	namespace {
 		// Particles never move faster (m/s)
 		constexpr float kMaxSpeed = 60.0f;
+		constexpr float kHandSpeed = 20.0f;      // m/s: of a hand that holds it
 
 		glm::vec3 FromBt(const btVector3& v) { return { v.x(), v.y(), v.z() }; }
 		btVector3 ToBt(const glm::vec3& v) { return btVector3(v.x, v.y, v.z); }
@@ -232,6 +233,75 @@ namespace Lunex {
 		}
 	}
 
+	// ========================================================================
+	// A HAND ON IT
+	// ========================================================================
+
+	bool ClothSystem::Meets(const ClothComponent& cloth, const glm::vec3& from, const glm::vec3& direction, float& distance, glm::vec3& normal) {
+		const ClothRuntime* rt = cloth.Runtime.get();
+		if (!rt) return false;
+		bool found = false;
+		for (size_t t = 0; t < rt->TriangleAlive.size(); t++) {
+			if (!rt->TriangleAlive[t]) continue;
+			const glm::vec3 a = rt->Particles[rt->Triangles[t * 3]].Position;
+			const glm::vec3 ab = rt->Particles[rt->Triangles[t * 3 + 1]].Position - a, ac = rt->Particles[rt->Triangles[t * 3 + 2]].Position - a;
+			const glm::vec3 p = glm::cross(direction, ac);
+			const float det = glm::dot(ab, p);
+			if (std::abs(det) < 1e-12f) continue;
+			const glm::vec3 s = from - a, q = glm::cross(s, ab);
+			const float u = glm::dot(s, p) / det, v = glm::dot(direction, q) / det, at = glm::dot(ac, q) / det;
+			if (u < 0.0f || v < 0.0f || u + v > 1.0f || at <= 0.0f || at >= distance) continue;
+			distance = at;
+			normal = glm::normalize(glm::cross(ab, ac));
+			if (glm::dot(normal, direction) > 0.0f) normal = -normal;
+			found = true;
+		}
+		return found;
+	}
+
+	bool ClothSystem::Hold(ClothComponent& cloth, const glm::vec3& point) {
+		if (!cloth.Runtime) return false;
+		LetGo(cloth);
+		ClothRuntime& rt = *cloth.Runtime;
+		float nearest = 1e30f, side = 0.0f;
+		for (const auto& p : rt.Particles) if (p.InvMass > 0.0f) nearest = std::min(nearest, glm::distance(p.Position, point));
+		for (const auto& edge : rt.Stretch) side += edge.Rest;
+		if (nearest > 1e29f || rt.Stretch.empty()) return false;
+		const float radius = std::max(nearest * 1.01f, 1.5f * side / static_cast<float>(rt.Stretch.size()));
+		for (uint32_t i = 0; i < rt.Particles.size(); i++) {
+			auto& p = rt.Particles[i];
+			if (p.InvMass == 0.0f || glm::distance(p.Position, point) > radius) continue;
+			rt.Hand.push_back({ i, p.Position - point, p.InvMass });
+			p.InvMass = 0.0f;
+		}
+		rt.HandAt = rt.HandGoal = point;
+		return true;
+	}
+
+	bool ClothSystem::MoveHeld(ClothComponent& cloth, const glm::vec3& point, glm::vec3& at) {
+		if (!cloth.Runtime || cloth.Runtime->Hand.empty()) return false;
+		cloth.Runtime->HandGoal = point;
+		at = cloth.Runtime->HandAt;
+		return true;
+	}
+
+	void ClothSystem::LetGo(ClothComponent& cloth) {
+		if (!cloth.Runtime) return;
+		for (const auto& held : cloth.Runtime->Hand) cloth.Runtime->Particles[held.Particle].InvMass = held.InvMass;
+		cloth.Runtime->Hand.clear();
+	}
+
+	void ClothSystem::Push(ClothComponent& cloth, const glm::vec3& point, const glm::vec3& impulse, float radius) {
+		if (!cloth.Runtime) return;
+		std::vector<ClothRuntime::Particle*> hit;
+		for (auto& p : cloth.Runtime->Particles) if (p.InvMass > 0.0f && glm::distance(p.Position, point) <= radius) hit.push_back(&p);
+		for (auto* p : hit) {
+			const glm::vec3 change = impulse * (p->InvMass / static_cast<float>(hit.size()));
+			const float speed = glm::length(change);
+			p->Velocity += speed > kMaxSpeed ? change * (kMaxSpeed / speed) : change;
+		}
+	}
+
 	void ClothSystem::Prepare(Work& work, float dt) {
 		ClothComponent& cloth = *work.Cloth;
 		auto& particles = cloth.Runtime->Particles;
@@ -242,6 +312,13 @@ namespace Lunex {
 		Entity target;
 		if (cloth.PinTarget != 0) target = m_Context->OwningScene->GetEntityByUUID(cloth.PinTarget);
 		work.PinWorld = m_Context->OwningScene->GetWorldTransform(target ? target : entity);
+		if (ClothRuntime& rt = *cloth.Runtime; !rt.Hand.empty()) {
+			const glm::vec3 way = rt.HandGoal - rt.HandAt;
+			const float length = glm::length(way), most = kHandSpeed * dt;
+			rt.HandAt += length > most ? way * (most / length) : way;
+			const glm::mat4 toPin = glm::inverse(work.PinWorld);
+			for (const auto& held : rt.Hand) particles[held.Particle].PinLocal = glm::vec3(toPin * glm::vec4(rt.HandAt + held.Offset, 1.0f));
+		}
 
 		// Colliders near the cloth
 		btDiscreteDynamicsWorld* world = nullptr;

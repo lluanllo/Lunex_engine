@@ -33,6 +33,8 @@ namespace Lunex::UI {
 		Duplicate, Link, Trash, Pencil, Frame, Hierarchy, Child,
 		// Menus of the editor
 		Save, Undo, Redo, Cut, Paste, Exit, History, Branch, Plugin, Console, Chart, Timeline, Interface, Keyboard, Palette, Package, Info,
+		// Hands in the physics
+		Hand, Punch, Burst,
 	};
 
 	// Draws `icon` in the square [pos, pos + size]
