@@ -1,8 +1,11 @@
 #include "stpch.h"
 #include "MaterialSurfaceUI.h"
 #include "UI/Controls/ValueSlider.h"
+#include "UI/Controls/ContextMenu.h"
+#include "UI/Controls/PickerMenu.h"
 
 #include "NodeGraphEditor.h"
+#include "NodeGraphStyle.h"
 #include "Panels/ContentBrowser/ContentBrowserPayload.h"
 #include "../../Editor/Undo/UndoDocuments.h"
 #include "Assets/Materials/MaterialGraph.h"
@@ -109,12 +112,15 @@ namespace Lunex::UI {
 
 		// Menu of the dot: nodes by category, remove, disconnect
 		void PlugMenu(Context& ctx, const Pin& pin, bool linked) {
-			if (!ImGui::BeginPopup("##plug")) return;
+			if (!PickerMenu::Begin("##plug")) return;
 			const ID pinID = pin.PinID;
+			std::vector<PickerItem> items;
 			if (linked) {
-				if (ImGui::MenuItem("Remove")) ctx.Edit = [pinID](NodeGraph& g) { Unplug(g, pinID, true); };
-				if (ImGui::MenuItem("Disconnect")) ctx.Edit = [pinID](NodeGraph& g) { Unplug(g, pinID, false); };
-				ImGui::Separator();
+				const ImU32 gray = IM_COL32(200, 200, 200, 255);
+				items.push_back({ "Linked", "Remove", "Unplugs the node, and deletes it when nothing else uses it", Icon::Trash, IM_COL32(230, 90, 90, 255),
+					[&ctx, pinID] { ctx.Edit = [pinID](NodeGraph& g) { Unplug(g, pinID, true); }; } });
+				items.push_back({ "Linked", "Disconnect", "Unplugs the link and keeps the node", Icon::Link, gray,
+					[&ctx, pinID] { ctx.Edit = [pinID](NodeGraph& g) { Unplug(g, pinID, false); }; } });
 			}
 			const NodeRegistry& reg = MaterialGraph::GetRegistry();
 			std::vector<std::string> categories;
@@ -127,17 +133,18 @@ namespace Lunex::UI {
 				const NodeTypeInfo* info = reg.Get(t);
 				if (fits(info) && std::find(categories.begin(), categories.end(), info->Category) == categories.end()) categories.push_back(info->Category);
 			}
-			auto items = [&](const std::string& category) {
+			for (const auto& category : categories) {
+				const ImVec4 c = CategoryColor(category);
+				const ImU32 color = ImGui::ColorConvertFloat4ToU32(ImVec4(std::min(1.0f, c.x + 0.45f), std::min(1.0f, c.y + 0.45f), std::min(1.0f, c.z + 0.45f), 1.0f));
 				for (const auto& t : reg.GetOrder()) {
 					const NodeTypeInfo* info = reg.Get(t);
 					if (!fits(info) || info->Category != category) continue;
-					if (ImGui::MenuItem(info->Title.c_str())) ctx.Edit = [pinID, t](NodeGraph& g) { PlugNode(g, pinID, t); };
+					items.push_back({ category, info->Title, info->Description, Icon::AssetShader, color,
+						[&ctx, pinID, t] { ctx.Edit = [pinID, t](NodeGraph& g) { PlugNode(g, pinID, t); }; } });
 				}
-			};
-			if (categories.size() == 1) items(categories[0]);
-			else for (const auto& c : categories)
-				if (ImGui::BeginMenu(c.c_str())) { items(c); ImGui::EndMenu(); }
-			ImGui::EndPopup();
+			}
+			PickerMenu::Draw("MaterialPlug", "Which node?", items);
+			PickerMenu::End();
 		}
 
 		bool ImageRow(Node& node, float labelWidth) {
@@ -233,9 +240,9 @@ namespace Lunex::UI {
 					case PinType::Texture: {
 						if (ImGui::ColorButton("##c", ImVec4(pin.DefaultValue.r, pin.DefaultValue.g, pin.DefaultValue.b, pin.DefaultValue.a), ImGuiColorEditFlags_NoTooltip | ImGuiColorEditFlags_Float, ImVec2(width, h)))
 							ImGui::OpenPopup("##picker");
-						if (ImGui::BeginPopup("##picker")) {
+						if (ContextMenu::Begin("##picker")) {
 							ctx.Changed |= ImGui::ColorPicker4("##p", glm::value_ptr(pin.DefaultValue), ImGuiColorEditFlags_PickerHueWheel | ImGuiColorEditFlags_NoSidePreview | ImGuiColorEditFlags_Float | ImGuiColorEditFlags_HDR);
-							ImGui::EndPopup();
+							ContextMenu::End();
 						}
 						break;
 					}

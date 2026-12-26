@@ -4,6 +4,7 @@
 #include "UI/UILayout.h"
 #include "AudioMixerPanel.h"
 #include "AudioEditorPanel.h"
+#include "UI/Controls/ContextMenu.h"
 
 #include "Audio/AudioWwise.h"
 #include "ImGui/ImGuiLayer.h"
@@ -195,11 +196,11 @@ namespace Lunex {
 			ImGui::SameLine(0.0f, 4.0f);
 			bool fx = HasEffects(bus.Effects);
 			if (ToggleButton("FX", fx, UI::Colors::Info().ToImVec4(), ImVec2(b3, fh), "Effects")) { m_FxBus = i; ImGui::OpenPopup("##fx"); }
-			if (ImGui::BeginPopup("##fx")) {
+			if (UI::ContextMenu::Begin("##fx")) {
 				changed |= DrawEffects(bus.Effects);
 				ImGui::SeparatorText("Game");
 				changed |= UI::Checkbox("Keeps playing while the game is paused", &bus.IgnorePause);
-				ImGui::EndPopup();
+				UI::ContextMenu::End();
 			}
 			if (i > 0) {
 				if (ImGui::Button("Remove", ImVec2(w, fh))) remove = i;

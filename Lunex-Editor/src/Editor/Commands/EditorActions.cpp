@@ -146,10 +146,16 @@ namespace Lunex::EditorActions {
 				});
 			};
 			using Mode = ModalTransform::Mode;
-			viewport("Viewport.Move", "Move the selection with the mouse (X / Y / Z lock an axis, type an amount)", { { Key::G } },
-				[t] { t.Viewport.BeginModalTransform(Mode::Move); });
-			viewport("Viewport.Rotate", "Rotate the selection with the mouse", { { Key::R } }, [t] { t.Viewport.BeginModalTransform(Mode::Rotate); });
-			viewport("Viewport.Scale", "Scale the selection with the mouse", { { Key::S } }, [t] { t.Viewport.BeginModalTransform(Mode::Scale); });
+			// (also while simulating: the bodies go with the hand)
+			auto transform = [t](const char* name, const char* description, KeyCode key, Mode mode) {
+				Add(name, description, ShortcutScope::Viewport, { { key } }, [t, mode] {
+					if ((CanUseViewportShortcut(t) || (t.Scenes.Mode() == SceneMode::Simulate && !t.Camera.IsFlyCameraActive() && !ImGui::GetIO().WantTextInput)) &&
+						!t.Viewport.IsHoldingBody() && SculptSession::Get().GetMode() == InteractionMode::Object) t.Viewport.BeginModalTransform(mode);
+				});
+			};
+			transform("Viewport.Move", "Move the selection with the mouse (X / Y / Z lock an axis, type an amount)", Key::G, Mode::Move);
+			transform("Viewport.Rotate", "Rotate the selection with the mouse", Key::R, Mode::Rotate);
+			transform("Viewport.Scale", "Scale the selection with the mouse", Key::S, Mode::Scale);
 			viewport("Viewport.Duplicate", "Duplicate the selection and move the copies", { { Key::D, Shift } },
 				[t] { if (!t.Entities.DuplicateSelection().empty()) t.Viewport.BeginModalTransform(Mode::Move); });
 			viewport("Viewport.Instance", "Instance the selection (shared materials) and move the copies", { { Key::D, Alt } },

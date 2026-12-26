@@ -13,6 +13,7 @@
 
 #include "UI/UICore.h"
 #include "UI/Icons/Icons.h"
+#include "UI/Controls/ContextMenu.h"
 
 #include <imgui.h>
 
@@ -26,6 +27,7 @@ namespace Lunex {
 
 	using namespace Cinematics;
 	using UI::Icon;
+	namespace Menu = UI::ContextMenu;
 
 	namespace {
 		constexpr float kRow = 23.0f, kSections = 28.0f, kIndent = 18.0f;
@@ -148,10 +150,10 @@ namespace Lunex {
 
 		ImGui::SetCursorScreenPos(ImVec2(p.x + width - 24.0f, p.y + 2.0f));
 		if (SmallIcon("##add", Icon::Plus, "Add a track")) ImGui::OpenPopup("##addtrack");
-		if (ImGui::BeginPopup("##addtrack")) { AddTrackMenu(row.Binding, entity); ImGui::EndPopup(); }
+		if (Menu::Begin("##addtrack")) { AddTrackMenu(row.Binding, entity); Menu::End(); }
 
 		if (menu) ImGui::OpenPopup("##entity");
-		if (ImGui::BeginPopup("##entity")) {
+		if (Menu::Begin("##entity")) {
 			char name[128];
 			strncpy_s(name, binding->Name.c_str(), sizeof(name) - 1);
 			ImGui::SetNextItemWidth(180.0f);
@@ -159,16 +161,16 @@ namespace Lunex {
 			if (ImGui::IsItemHovered()) ImGui::SetTooltip("How scripts call it (sequence.Bind), and how it is found in other scenes");
 			Entity active = m_Selection.GetActive();
 			const std::string use = active ? "Use " + active.GetName() : "Use the selected entity";
-			if (ImGui::MenuItem(use.c_str(), nullptr, false, active && active != entity)) {
+			if (Menu::Item(use.c_str(), Icon::Link, nullptr, active && active != entity)) {
 				EndFrame();   // (the one it had goes back to how it was)
 				binding->Entity = static_cast<uint64_t>(active.GetUUID());
 				binding->Name = active.GetName();
 				Changed();
 			}
-			if (entity && entity.HasComponent<CameraComponent>() && ImGui::MenuItem("Cut to this camera here")) AddCut(entity);
+			if (entity && entity.HasComponent<CameraComponent>() && Menu::Item("Cut to this camera here", Icon::EntityCamera)) AddCut(entity);
 			ImGui::Separator();
-			if (ImGui::MenuItem("Remove it and its tracks")) { m_Sequence->RemoveBinding(row.Binding); Changed(); }
-			ImGui::EndPopup();
+			if (Menu::DangerItem("Remove it and its tracks", Icon::Trash)) { m_Sequence->RemoveBinding(row.Binding); Changed(); }
+			Menu::End();
 		}
 	}
 
@@ -219,20 +221,20 @@ namespace Lunex {
 		else if (track->Type != TrackType::Property) {
 			ImGui::SetCursorScreenPos(ImVec2(p.x + width - 24.0f, p.y + 4.0f));
 			if (SmallIcon("##add", Icon::Plus, "Add one at this frame")) ImGui::OpenPopup("##section");
-			if (ImGui::BeginPopup("##section")) { AddSectionMenu(*track); ImGui::EndPopup(); }
+			if (Menu::Begin("##section")) { AddSectionMenu(*track); Menu::End(); }
 		}
 
 		if (menu) ImGui::OpenPopup("##track");
-		if (ImGui::BeginPopup("##track")) {
-			if (ImGui::MenuItem("Off", nullptr, track->Muted)) { track->Muted = !track->Muted; Changed(); }
-			if (ImGui::MenuItem("Select everything in it")) {
+		if (Menu::Begin("##track")) {
+			if (Menu::CheckItem("Off", Icon::Eye, track->Muted)) { track->Muted = !track->Muted; Changed(); }
+			if (Menu::Item("Select everything in it", Icon::BoxSelect)) {
 				ClearSelection();
 				for (auto& curve : track->Curves) for (auto& k : curve.Keys) k.Select = Anim::KeySelect::All;
 				for (const Section& s : track->Sections) m_Sections.insert(s.ID);
 			}
 			ImGui::Separator();
-			if (ImGui::MenuItem("Remove the track")) { m_Sequence->RemoveTrack(track->ID); Changed(); }
-			ImGui::EndPopup();
+			if (Menu::DangerItem("Remove the track", Icon::Trash)) { m_Sequence->RemoveTrack(track->ID); Changed(); }
+			Menu::End();
 		}
 	}
 
@@ -282,12 +284,12 @@ namespace Lunex {
 	// ============================================================================
 
 	void SequencerPanel::AddMenu() {
-		if (!ImGui::BeginPopup("##add")) return;
+		if (!Menu::Begin("##add")) return;
 		const auto scene = m_Scene.lock();
 		Entity active = m_Selection.GetActive();
 		const std::string selected = active ? "The selected entity: " + active.GetName() : "The selected entity";
-		if (ImGui::MenuItem(selected.c_str(), nullptr, false, static_cast<bool>(active) && m_Editing)) Bind(active);
-		if (ImGui::BeginMenu("Entity", scene != nullptr && m_Editing)) {
+		if (Menu::Item(selected.c_str(), Icon::EntityEmpty, nullptr, static_cast<bool>(active) && m_Editing)) Bind(active);
+		if (Menu::BeginSubmenu("Entity", Icon::Hierarchy, scene != nullptr && m_Editing)) {
 			static char search[64] = "";
 			ImGui::SetNextItemWidth(200.0f);
 			if (ImGui::IsWindowAppearing()) { search[0] = 0; ImGui::SetKeyboardFocusHere(); }
@@ -302,51 +304,51 @@ namespace Lunex {
 				}
 			}
 			ImGui::EndChild();
-			ImGui::EndMenu();
+			Menu::EndSubmenu();
 		}
 		ImGui::Separator();
-		if (ImGui::BeginMenu("Camera cut here")) {
+		if (Menu::BeginSubmenu("Camera cut here", Icon::EntityCamera)) {
 			Track cameras;
 			cameras.Type = TrackType::Camera;
 			AddSectionMenu(cameras);
-			ImGui::EndMenu();
+			Menu::EndSubmenu();
 		}
-		const auto track = [&](const char* label, TrackType type) {
-			if (ImGui::MenuItem(label, nullptr, false, !m_Sequence->FindTrack(0u, type))) { m_Active = m_Sequence->AddTrack(0, type).ID; Changed(); }
+		const auto track = [&](const char* label, Icon icon, TrackType type) {
+			if (Menu::Item(label, icon, nullptr, !m_Sequence->FindTrack(0u, type))) { m_Active = m_Sequence->AddTrack(0, type).ID; Changed(); }
 		};
-		track("Subtitles", TrackType::Subtitle);
-		track("Sound (the same everywhere)", TrackType::Audio);
-		track("Events (to every entity)", TrackType::Event);
+		track("Subtitles", Icon::AssetFont, TrackType::Subtitle);
+		track("Sound (the same everywhere)", Icon::AssetAudio, TrackType::Audio);
+		track("Events (to every entity)", Icon::Record, TrackType::Event);
 		ImGui::Separator();
 		for (const PropertyDef& def : Properties())
-			if (def.OfSequence() && ImGui::MenuItem(def.Name.c_str(), nullptr, false, !m_Sequence->FindTrack(0u, def.Name))) AddProperty(0, def.Name);
-		ImGui::EndPopup();
+			if (def.OfSequence() && Menu::Item(def.Name.c_str(), Icon::Timeline, nullptr, !m_Sequence->FindTrack(0u, def.Name))) AddProperty(0, def.Name);
+		Menu::End();
 	}
 
 	void SequencerPanel::AddTrackMenu(uint32_t binding, Entity entity) {
 		if (!entity) { ImGui::TextDisabled("Its entity is not in this scene"); return; }
-		if (entity.HasComponent<AnimatorComponent>() && ImGui::MenuItem("Animation", nullptr, false, !m_Sequence->FindTrack(binding, TrackType::Animation))) {
+		if (entity.HasComponent<AnimatorComponent>() && Menu::Item("Animation", Icon::AssetAnimation, nullptr, !m_Sequence->FindTrack(binding, TrackType::Animation))) {
 			m_Active = m_Sequence->AddTrack(binding, TrackType::Animation).ID;
 			Changed();
 		}
-		if (ImGui::MenuItem("Sound (from the entity)", nullptr, false, !m_Sequence->FindTrack(binding, TrackType::Audio))) { m_Active = m_Sequence->AddTrack(binding, TrackType::Audio).ID; Changed(); }
-		if (ImGui::MenuItem("Events (to the entity)", nullptr, false, !m_Sequence->FindTrack(binding, TrackType::Event))) { m_Active = m_Sequence->AddTrack(binding, TrackType::Event).ID; Changed(); }
+		if (Menu::Item("Sound (from the entity)", Icon::AssetAudio, nullptr, !m_Sequence->FindTrack(binding, TrackType::Audio))) { m_Active = m_Sequence->AddTrack(binding, TrackType::Audio).ID; Changed(); }
+		if (Menu::Item("Events (to the entity)", Icon::Record, nullptr, !m_Sequence->FindTrack(binding, TrackType::Event))) { m_Active = m_Sequence->AddTrack(binding, TrackType::Event).ID; Changed(); }
 		ImGui::Separator();
 
 		std::vector<std::string> groups;
 		for (const PropertyDef& def : Properties())
 			if (!def.OfSequence() && def.Has(entity) && std::find(groups.begin(), groups.end(), def.Group) == groups.end()) groups.push_back(def.Group);
 		for (const std::string& group : groups) {
-			if (group != "Transform" && !ImGui::BeginMenu(group.c_str())) continue;
+			if (group != "Transform" && !Menu::BeginSubmenu(group.c_str(), Icon::Settings)) continue;
 			for (const PropertyDef& def : Properties()) {
 				if (def.OfSequence() || def.Group != group || !def.Has(entity)) continue;
 				if (!def.NeedsParam) {
-					if (ImGui::MenuItem(def.Name.c_str(), nullptr, false, !m_Sequence->FindTrack(binding, def.Name))) AddProperty(binding, def.Name);
+					if (Menu::Item(def.Name.c_str(), Icon::Timeline, nullptr, !m_Sequence->FindTrack(binding, def.Name))) AddProperty(binding, def.Name);
 					continue;
 				}
-				if (!ImGui::BeginMenu(def.Name.c_str())) continue;
+				if (!Menu::BeginSubmenu(def.Name.c_str(), Icon::Timeline)) continue;
 				const auto names = def.Params(entity);
-				for (const std::string& name : names) if (ImGui::MenuItem(name.c_str(), nullptr, false, !m_Sequence->FindTrack(binding, def.Name, name))) AddProperty(binding, def.Name, name);
+				for (const std::string& name : names) if (Menu::Item(name.c_str(), Icon::Timeline, nullptr, !m_Sequence->FindTrack(binding, def.Name, name))) AddProperty(binding, def.Name, name);
 				static char other[64] = "";
 				ImGui::SetNextItemWidth(160.0f);
 				if (ImGui::InputTextWithHint("##name", "Another name, Enter", other, sizeof(other), ImGuiInputTextFlags_EnterReturnsTrue) && other[0]) {
@@ -354,9 +356,9 @@ namespace Lunex {
 					other[0] = 0;
 					ImGui::CloseCurrentPopup();
 				}
-				ImGui::EndMenu();
+				Menu::EndSubmenu();
 			}
-			if (group != "Transform") ImGui::EndMenu();
+			if (group != "Transform") Menu::EndSubmenu();
 			else ImGui::Separator();
 		}
 	}
@@ -365,12 +367,12 @@ namespace Lunex {
 		const auto scene = m_Scene.lock();
 		switch (track.Type) {
 			case TrackType::Camera:
-				if (ImGui::MenuItem("New camera, from this view", nullptr, false, m_Editing && m_View)) NewCamera();
+				if (Menu::Item("New camera, from this view", Icon::Plus, nullptr, m_Editing && m_View)) NewCamera();
 				ImGui::Separator();
 				if (scene) for (const auto handle : scene->GetAllEntitiesWith<CameraComponent>()) {
 					Entity camera{ handle, scene.get() };
 					ImGui::PushID(static_cast<int>(static_cast<uint32_t>(handle)));
-					if (ImGui::MenuItem(camera.GetName().c_str())) { AddCut(camera); ImGui::PopID(); return; }
+					if (Menu::Item(camera.GetName().c_str(), Icon::EntityCamera)) { AddCut(camera); ImGui::PopID(); return; }
 					ImGui::PopID();
 				}
 				break;
@@ -386,7 +388,7 @@ namespace Lunex {
 					// Of the model by name, the rest by their file
 					const std::string clip = i < own ? AnimatorClips::Resolve(model, animator, i).Name : animator.AnimationAssets[static_cast<size_t>(i - own)];
 					ImGui::PushID(i);
-					if (ImGui::MenuItem(std::filesystem::path(clip).stem().string().c_str())) { AddAnimation(track, clip); ImGui::PopID(); return; }
+					if (Menu::Item(std::filesystem::path(clip).stem().string().c_str(), Icon::AssetAnimation)) { AddAnimation(track, clip); ImGui::PopID(); return; }
 					ImGui::PopID();
 				}
 				break;
@@ -399,10 +401,10 @@ namespace Lunex {
 				break;
 			}
 			case TrackType::Event:
-				if (ImGui::MenuItem("Event here")) { Section& s = NewSection(track, 1.0f); s.End = s.Start; s.Asset = "Event"; }
+				if (Menu::Item("Event here", Icon::Record)) { Section& s = NewSection(track, 1.0f); s.End = s.Start; s.Asset = "Event"; }
 				break;
 			case TrackType::Subtitle:
-				if (ImGui::MenuItem("Subtitle here")) {
+				if (Menu::Item("Subtitle here", Icon::AssetFont)) {
 					Section& s = NewSection(track, m_Sequence->FrameRate * 2.0f);
 					s.Text = "Text";
 					s.BlendIn = s.BlendOut = std::round(m_Sequence->FrameRate * 0.2f);

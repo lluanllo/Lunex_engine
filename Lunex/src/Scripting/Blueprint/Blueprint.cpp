@@ -1,5 +1,6 @@
 #include "stpch.h"
 #include "Blueprint.h"
+#include "Scene/Systems/GasSystem.h"
 #include "BlueprintExec.h"
 
 #include "Gameplay/GameEvents.h"
@@ -259,6 +260,14 @@ namespace Lunex::Blueprint {
 			def("BP.SetParticleRate", "Set Particle Rate", "Particles", 170.0f,
 				[](Node& n) { n.Inputs = { FlowIn(), Target(), P("Rate", PinType::Float, glm::vec4(20.0f)) }; n.Outputs = { FlowOut() }; },
 				[particles](Exec& x, const Node& n, const std::string&) { particles(x.E(n), [&](auto& ps) { ps.SetRate(x.F(n, "Rate")); }); x.Then(n); });
+
+			// (the fire of an entity and of what hangs from it, with its particles)
+			def("BP.StartFire", "Start Fire", "Particles", 170.0f,
+				[](Node& n) { n.Inputs = { FlowIn(), Target() }; n.Outputs = { FlowOut() }; },
+				[](Exec& x, const Node& n, const std::string&) { if (Entity e = x.E(n)) GasSystem::Start(*x.SceneRef, e); x.Then(n); });
+			def("BP.StopFire", "Stop Fire", "Particles", 170.0f,
+				[](Node& n) { n.Inputs = { FlowIn(), Target() }; n.Outputs = { FlowOut() }; },
+				[](Exec& x, const Node& n, const std::string&) { if (Entity e = x.E(n)) GasSystem::Stop(*x.SceneRef, e); x.Then(n); });
 
 			// ---------------- Animation ----------------
 			def("BP.PlayAnimation", "Play Animation", "Animation", 170.0f,

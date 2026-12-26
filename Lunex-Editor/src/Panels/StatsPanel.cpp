@@ -5,6 +5,7 @@
 
 #include "stpch.h"
 #include "UI/UICore.h"
+#include "UI/Controls/EmptyState.h"
 #include "UI/Controls/ValueSlider.h"
 #include "StatsPanel.h"
 #include "Scene/Components.h"
@@ -142,7 +143,7 @@ namespace Lunex {
 		ImGui::TextDisabled("(GPU times are a few frames late)");
 
 		auto sections = FrameProfiler::GetSections();
-		if (sections.empty()) { ImGui::TextDisabled("No data yet"); return; }
+		if (sections.empty()) { UI::EmptyState(UI::Icon::Chart, "Measuring", "The first times arrive in a moment"); return; }
 		if (m_SortByCost)
 			std::sort(sections.begin(), sections.end(), [](auto& a, auto& b) { return std::max(a.CpuMs, a.GpuMs) > std::max(b.CpuMs, b.GpuMs); });
 

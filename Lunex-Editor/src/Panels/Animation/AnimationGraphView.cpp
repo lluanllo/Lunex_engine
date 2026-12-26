@@ -4,6 +4,7 @@
 
 #include "Assets/Animation/ActionAsset.h"
 #include "Animation/Curves/Action.h"
+#include "UI/Controls/ContextMenu.h"
 
 #include <algorithm>
 #include <cmath>
@@ -17,6 +18,8 @@ namespace Lunex {
 
 	using namespace Anim;
 	using namespace AnimEditor;
+	namespace Menu = UI::ContextMenu;
+	using UI::Icon;
 
 	void AnimationEditorPanel::CurveNormalization(const FCurve& c, float& scale, float& offset) const {
 		scale = 1.0f; offset = 0.0f;
@@ -208,19 +211,20 @@ namespace Lunex {
 			}
 		}
 		if (inCanvas && ImGui::IsMouseClicked(ImGuiMouseButton_Right) && m_Transform == KeyTransform::None) ImGui::OpenPopup("##GraphContext");
-		if (ImGui::BeginPopup("##GraphContext")) {
-			if (ImGui::MenuItem("Insert Keyframes", "I")) InsertKeys(t);
-			if (ImGui::MenuItem("Copy", "Ctrl+C")) CopySelected(t);
-			if (ImGui::MenuItem("Paste", "Ctrl+V", false, !m_Clipboard.empty())) Paste(t);
-			if (ImGui::MenuItem("Duplicate", "Shift+D")) DuplicateSelected(t);
-			if (ImGui::MenuItem("Delete Keyframes", "X")) DeleteSelected(t);
+		if (Menu::Begin("##GraphContext")) {
+			if (Menu::Item("Insert Keyframes", Icon::Plus, "I")) InsertKeys(t);
+			if (Menu::Item("Copy", Icon::File, "Ctrl+C")) CopySelected(t);
+			if (Menu::Item("Paste", Icon::Paste, "Ctrl+V", !m_Clipboard.empty())) Paste(t);
+			if (Menu::Item("Duplicate", Icon::Duplicate, "Shift+D")) DuplicateSelected(t);
+			Menu::Section("Selected keys");
+			KeySubmenu(t, KeyChoice::Interpolation, "Interpolation Mode");
+			KeySubmenu(t, KeyChoice::Easing, "Easing");
+			KeySubmenu(t, KeyChoice::Handle, "Handle Type");
 			ImGui::Separator();
-			if (ImGui::BeginMenu("Interpolation Mode")) { for (auto i : AllInterpolations()) if (ImGui::MenuItem(InterpolationName(i))) SetInterpolation(t, i); ImGui::EndMenu(); }
-			if (ImGui::BeginMenu("Easing")) { for (int i = 0; i < 4; i++) if (ImGui::MenuItem(EasingName(Easing(i)))) SetEasing(t, Easing(i)); ImGui::EndMenu(); }
-			if (ImGui::BeginMenu("Handle Type")) { for (int i = 0; i < 5; i++) if (ImGui::MenuItem(HandleTypeName(HandleType(i)))) SetHandleType(t, HandleType(i)); ImGui::EndMenu(); }
+			if (Menu::CheckItem("Show All Handles", Icon::Eye, m_ShowAllHandles)) m_ShowAllHandles = !m_ShowAllHandles;
 			ImGui::Separator();
-			ImGui::MenuItem("Show All Handles", nullptr, &m_ShowAllHandles);
-			ImGui::EndPopup();
+			if (Menu::DangerItem("Delete Keyframes", Icon::Trash, "X")) DeleteSelected(t);
+			Menu::End();
 		}
 	}
 

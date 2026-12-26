@@ -71,6 +71,7 @@ namespace Lunex {
 			ps.GroundHeight = e.GroundHeight; ps.Bounce = e.Bounce; ps.CollisionRadius = e.CollisionRadius;
 			ps.Lit = e.Shading == Geo::ParticleEmitter::Look::Lit;
 			ps.AdditiveBlend = e.Shading == Geo::ParticleEmitter::Look::Additive;
+			ps.CastShadow = e.CastShadow; ps.LightIntensity = e.LightIntensity; ps.LightCount = e.LightCount;
 			ps.TexturePath = e.Image;
 			ps.SheetColumns = e.Columns; ps.SheetRows = e.Rows; ps.SheetCycles = e.Cycles; ps.SheetRandomStart = e.RandomStart;
 			ps.Softness = e.Softness; ps.BreakUp = e.BreakUp; ps.Stretch = e.Stretch;

@@ -1,6 +1,7 @@
 #include "stpch.h"
 #include "AnimGraphPanel.h"
 #include "UI/UILayout.h"
+#include "UI/Controls/ContextMenu.h"
 
 #include "../Editor/Undo/UndoDocuments.h"
 #include "Assets/Animation/AnimGraphAsset.h"
@@ -341,9 +342,9 @@ namespace Lunex {
 		if (remove >= 0) { params.erase(params.begin() + remove); changed = true; }
 
 		if (ImGui::Button("+ Parameter", ImVec2(width, 0))) ImGui::OpenPopup("##addparam");
-		if (ImGui::BeginPopup("##addparam")) {
+		if (UI::ContextMenu::Begin("##addparam")) {
 			for (int t = 0; t < IM_ARRAYSIZE(kParamTypes); t++)
-				if (ImGui::MenuItem(kParamTypes[t])) {
+				if (UI::ContextMenu::Item(kParamTypes[t], UI::Icon::Plus)) {
 					std::string name = Lower(kParamTypes[t]);
 					for (int k = 1; m_Asset->Document().FindParameter(name) >= 0; k++) name = Lower(kParamTypes[t]) + std::to_string(k);
 					Anim::GraphParameter p;
@@ -352,7 +353,7 @@ namespace Lunex {
 					params.push_back(p);
 					changed = true;
 				}
-			ImGui::EndPopup();
+			UI::ContextMenu::End();
 		}
 		if (changed) { m_Asset->Changed(); m_Dirty = true; }
 	}

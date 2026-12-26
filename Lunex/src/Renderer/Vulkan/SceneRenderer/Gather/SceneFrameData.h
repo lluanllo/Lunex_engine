@@ -46,6 +46,7 @@ namespace Lunex::VulkanScene {
 		glm::vec3 BoundsCenter{ 0.0f };         // world bounding sphere (local shadow culling)
 		float BoundsRadius = 0.0f;
 		int8_t Lod = -1;                        // level of detail the camera draws (-1 = the full mesh)
+		int Crowd = -1;                         // many of them, that the GPU places: which of SceneFrameData::Crowds (Model, Entity: not theirs)
 	};
 
 	// Graph material of an asset for one draw (no pipeline and no Compiled = use the classic path)
@@ -65,6 +66,12 @@ namespace Lunex::VulkanScene {
 	// A point / spot light (or emissive box) that wants shadow tiles
 	struct LocalShadowCandidate { int Light; float Distance; float OuterCone; int Entity; };
 
+	// The models of the particles of an emitter: a range of instances that GpuParticles::PlaceMeshes writes
+	struct MeshCrowd {
+		uint64_t Emitter = 0;              // ParticleEmitter::Id
+		uint32_t First = 0, Count = 0;     // after the instances of the objects; the same after their last frame's matrices
+	};
+
 	// An emitter whose particles live on the GPU (Gather/ParticleGatherer, Particles/GpuParticles)
 	struct ParticleEmitter {
 		GPUEmitter Data;                   // (Time, Ring and the previous transform are the renderer's)
@@ -74,6 +81,10 @@ namespace Lunex::VulkanScene {
 		VulkanTexture2D* Sprite = nullptr;
 		std::shared_ptr<const ParticleProgram> Program;   // of one made with nodes
 		uint64_t Gas = 0;                  // the domain that carries them (0: none)
+		bool CastsShadow = false;
+		bool Mesh = false;                 // each particle is a model (MeshCrowd), not a sprite
+		float Reach = 0.0f;                // how far from it they can be, more or less
+		uint32_t Lights = 0;               // how many of them give light
 	};
 
 	struct SceneFrameData {
@@ -92,6 +103,9 @@ namespace Lunex::VulkanScene {
 		std::vector<uint8_t> GraphParams;        // every graph material's params, aligned
 		std::vector<DrawItem> Draws, Transparent, Casters;
 		std::vector<PathTraceItem> Traced;
+		std::vector<MeshCrowd> Crowds;
+		uint32_t CrowdInstances = 0;             // of all of them
+		uint32_t FirstCrowdMatrix = 0;           // in the bones buffer (set by UploadFrame)
 
 		// ---- Local volumes (Gather/VolumeGatherer) ----
 		std::vector<GPUVolume> Volumes;          // smoke, clouds, particle media (at most kMaxVolumes)

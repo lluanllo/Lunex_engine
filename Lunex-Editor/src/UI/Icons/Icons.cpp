@@ -441,6 +441,24 @@ namespace Lunex::UI {
 				p.Disc(0.5f, 0.3f, 0.06f);
 				p.Line(0.5f, 0.45f, 0.5f, 0.72f);
 				break;
+			case Icon::Hand:
+				for (int i = 0; i < 4; i++) { const float x = 0.36f + 0.14f * static_cast<float>(i); p.Line(x, i == 0 || i == 3 ? 0.24f : 0.13f, x, 0.52f); }
+				p.Line(0.36f, 0.62f, 0.17f, 0.45f);
+				p.Line(0.17f, 0.45f, 0.36f, 0.82f);
+				p.Line(0.36f, 0.82f, 0.46f, 0.9f); p.Line(0.46f, 0.9f, 0.68f, 0.9f); p.Line(0.68f, 0.9f, 0.78f, 0.72f); p.Line(0.78f, 0.72f, 0.78f, 0.5f);
+				break;
+			case Icon::Punch:
+				p.Line(0.1f, 0.5f, 0.52f, 0.5f); p.Head(0.62f, 0.5f, 0.0f, 0.22f);
+				p.Line(0.76f, 0.14f, 0.76f, 0.86f);
+				p.Line(0.88f, 0.3f, 0.88f, 0.7f);
+				break;
+			case Icon::Burst:
+				p.Disc(0.5f, 0.5f, 0.1f);
+				for (int i = 0; i < 8; i++) {
+					const float a = kPi * 0.25f * static_cast<float>(i), out = i % 2 ? 0.34f : 0.44f;
+					p.Line(0.5f + std::cos(a) * 0.2f, 0.5f + std::sin(a) * 0.2f, 0.5f + std::cos(a) * out, 0.5f + std::sin(a) * out);
+				}
+				break;
 			case Icon::EntityEmpty:
 			default:
 				p.Line(0.5f, 0.08f, 0.5f, 0.92f);

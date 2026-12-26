@@ -1,7 +1,13 @@
 // Set 0 of every scene pass: frame data, lights, environment and shadow maps.
 // Screen-space passes include it alone (they push their own constants); mesh passes take common.glsl
 
-#version 450
+#version 460
+#ifdef TRACED   // (rays against the scene: shared/traced_scene.glsl)
+#extension GL_EXT_ray_query : require
+#extension GL_EXT_buffer_reference : require
+#extension GL_EXT_buffer_reference2 : require
+#extension GL_EXT_scalar_block_layout : require
+#endif
 #ifdef COMPUTE
 #define PIXEL_POS (vec2(gl_GlobalInvocationID.xy) + 0.5)   // (compute shaders read the same libraries)
 #else
@@ -40,6 +46,9 @@ layout(set = 0, binding = 0) uniform FrameData {
 	vec4 CloudMap;      // xy its center (world xz), z 1 / its size, w height of the clouds' base
 	vec4 CloudSun;      // xyz toward the sun, w strength (0 = no clouds)
 	vec4 CloudInfo;     // x index of the light, y height of the clouds' top
+	// Shadow of the smoke (SmokeShadow, lib/shading.glsl)
+	mat4 SmokeMap;      // world to its map: xy -1..1, z meters along the light
+	vec4 SmokeInfo;     // x index of the light, y 1 = in use, z thinnest smoke it can tell (meters)
 } F;
 struct Light { vec4 PosRange; vec4 DirType; vec4 Color; vec4 Cone; vec4 Axis; };   // area: DirType.xyz / Axis.xyz = box half axes X / Y, Cone.x = half Z
 layout(set = 0, binding = 1, std430) readonly buffer Lights { Light L[]; };

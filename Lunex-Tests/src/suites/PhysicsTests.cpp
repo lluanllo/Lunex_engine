@@ -2,6 +2,7 @@
 // and a dynamic body turns around the center of its collider
 #include "../Suite.h"
 #include "stpch.h"
+#include "Physics/BodyHold.h"
 #include "Physics/BodyOwner.h"
 #include "Physics/CastContact.h"
 #include "Physics/PhysicsWorld.h"
@@ -181,8 +182,100 @@ namespace Suite_Physics {
 		Check(alive.expired(), "and goes with the last one");
 	}
 
+	void Steps(btDiscreteDynamicsWorld& world, int count, BodyPull* pull = nullptr) {
+		for (int i = 0; i < count; i++) {
+			if (pull) pull->Begin(world, 1.0f / 60.0f);
+			world.stepSimulation(1.0f / 60.0f, 0);
+			if (pull) pull->End(world);
+		}
+	}
+
+	void Held() {
+		PhysicsWorld world;
+		auto& bullet = *world.GetDynamicsWorld();
+		Box floor(world, { 20, 0.5f, 20 }, {}, { 0, -0.5f, 0 }, kStraight, 0.0f);
+		for (const float mass : { 0.5f, 20.0f, 900.0f }) {
+			Box box(world, glm::vec3(0.5f), {}, { 0, 0.5f, 0 }, kStraight, mass);
+			Steps(bullet, 30);
+			BodyPull pull;
+			pull.Take(bullet, *box.Body.GetRigidBody(), { 0, 1, 0 });   // by the middle of its top
+			Check(std::abs(pull.Mass() - mass) < mass * 1e-3f, "what is held weighs what it weighs");
+			pull.Target = { 1, 4, 0 };
+			Steps(bullet, 120, &pull);
+			Check(Near(pull.At(), { 1, 4, 0 }, 0.05f), "whatever it weighs, it is lifted to where the hand is");
+			Check(bullet.getNumConstraints() == 0, "nothing of the hand stays in the world between steps");
+			pull.Drop();
+			Steps(bullet, 180);
+			Check(std::abs(box.Body.GetPosition().y - 0.5f) < 0.05f, "let go, it falls to the floor again");
+		}
+		{   // The hand cannot take it through the floor, nor push the floor
+			Box box(world, glm::vec3(0.5f), {}, { 5, 0.5f, 0 }, kStraight, 10.0f);
+			BodyPull pull;
+			pull.Take(bullet, *box.Body.GetRigidBody(), { 5, 1, 0 });
+			pull.Target = { 5, -3, 0 };
+			Steps(bullet, 120, &pull);
+			Check(box.Body.GetPosition().y > 0.4f, "pulled into the floor, it stays on it");
+			pull.Target = { 5, 1, 0 };
+			Steps(bullet, 30, &pull);
+			pull.Target = { 15, 6, 0 };
+			Steps(bullet, 10, &pull);
+			pull.Drop();
+			Check(box.Body.GetLinearVelocity().x > 5.0f, "let go while it moves, it is thrown");
+		}
+		BodyPull pull;
+		{
+			Box box(world, glm::vec3(0.5f), {}, { -5, 0.5f, 0 }, kStraight, 10.0f);
+			pull.Take(bullet, *box.Body.GetRigidBody(), { -5, 1, 0 });
+			Steps(bullet, 2, &pull);
+		}
+		Check(!pull.Begin(bullet, 1.0f / 60.0f) && !pull.IsHolding(), "a body that is gone is dropped");
+		Steps(bullet, 2);
+	}
+
+	void Carried() {
+		PhysicsWorld world;
+		auto& bullet = *world.GetDynamicsWorld();
+		Box floor(world, { 20, 0.5f, 20 }, {}, { 0, -0.5f, 0 }, kStraight, 0.0f);
+		Box moved(world, glm::vec3(0.5f), {}, { 0, 0.5f, 0 }, kStraight, 10.0f), other(world, glm::vec3(0.5f), {}, { 1.5f, 0.5f, 0 }, kStraight, 10.0f);
+		Steps(bullet, 200);
+		btRigidBody& body = *moved.Body.GetRigidBody();
+		const btVector3 inertia = body.getLocalInertia();
+		CarriedBody carried;
+		carried.Take(bullet, body);
+		// (with stepSimulation as the engine calls it: that is where Bullet finds the speed of what is carried)
+		for (int i = 1; i <= 60; i++) {
+			moved.Body.SetTransform({ i * 0.03f, 0.5f, 0 }, kStraight);
+			world.StepSimulation(1.0f / 60.0f);
+		}
+		Check(Near(moved.Body.GetPosition(), { 1.8f, 0.5f, 0 }), "what is carried is exactly where it is put");
+		Check(other.Body.GetPosition().x > 2.6f, "and pushes what it meets");
+		moved.Body.SetTransform({ 1.8f, 3.0f, 0 }, kStraight);
+		for (int i = 0; i < 30; i++) world.StepSimulation(1.0f / 60.0f);
+		Check(Near(moved.Body.GetPosition(), { 1.8f, 3.0f, 0 }), "held up, it does not fall");
+		carried.Release(bullet);
+		Check(!moved.Body.IsKinematic() && !moved.Body.IsStatic() && std::abs(moved.Body.GetMass() - 10.0f) < 1e-3f && (body.getLocalInertia() - inertia).length() < 1e-4f,
+			"let go, it is the body that it was");
+		Check(moved.Body.GetLinearVelocity() == glm::vec3(0.0f), "still");
+		for (int i = 0; i < 180; i++) world.StepSimulation(1.0f / 60.0f);
+		Check(std::abs(moved.Body.GetPosition().y - 0.5f) < 0.1f || std::abs(moved.Body.GetPosition().y - 1.5f) < 0.1f, "and it falls");
+		// The floor itself, up and back
+		CarriedBody ground;
+		ground.Take(bullet, *floor.Body.GetRigidBody());
+		const float before = other.Body.GetPosition().y;
+		for (int i = 1; i <= 60; i++) {
+			floor.Body.SetTransform({ 0, -0.5f + i * 0.02f, 0 }, kStraight);
+			world.StepSimulation(1.0f / 60.0f);
+		}
+		Check(other.Body.GetPosition().y > before + 1.0f, "a floor that is carried lifts what stands on it");
+		ground.Release(bullet);
+		for (int i = 0; i < 60; i++) world.StepSimulation(1.0f / 60.0f);
+		Check(floor.Body.IsStatic() && !floor.Body.IsKinematic() && other.Body.GetPosition().y > before + 1.0f, "let go, it is a floor again");
+	}
+
 	int RunSuite() {
 		SharedShape();
+		Held();
+		Carried();
 		Static();
 		Kinematic();
 		Dynamic();

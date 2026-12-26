@@ -65,9 +65,9 @@ namespace Lunex::UI::ContextMenu {
 		return false;
 	}
 
-	bool BeginForLastItem() {
+	bool BeginForLastItem(const char* id) {
 		PushMenuStyle();
-		if (ImGui::BeginPopupContextItem()) return true;
+		if (ImGui::BeginPopupContextItem(id)) return true;
 		PopMenuStyle();
 		return false;
 	}
@@ -129,12 +129,12 @@ namespace Lunex::UI::ContextMenu {
 		return pressed;
 	}
 
-	bool DangerItem(const char* label, Icon icon, const char* shortcut) {
+	bool DangerItem(const char* label, Icon icon, const char* shortcut, bool enabled) {
 		ImGui::PushStyleColor(ImGuiCol_Text, U32(Colors::Danger()));
 		ImGui::PushStyleColor(ImGuiCol_HeaderHovered, U32(Alpha(Colors::Danger(), 0.2f)));
 		const ImVec2 pos = ImGui::GetCursorScreenPos();
-		const bool pressed = ImGui::MenuItemEx(label, IconSlot(), shortcut, false, true);
-		ItemIcon(pos, icon, U32(Colors::Danger()));
+		const bool pressed = ImGui::MenuItemEx(label, IconSlot(), shortcut, false, enabled);
+		ItemIcon(pos, icon, enabled ? U32(Colors::Danger()) : U32(Alpha(Colors::Danger(), 0.4f)));
 		ImGui::PopStyleColor(2);
 		return pressed;
 	}

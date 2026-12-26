@@ -3,6 +3,16 @@
 
 namespace Lunex::VulkanScene::Passes {
 
+	void SmokeShadows(PassContext& pc, const SceneFrameData& data) {
+		VulkanTexture2D* const map = pc.Resources.Smoke.GetMap();
+		if (!pc.Resources.Smoke.IsInUse()) { map->Transition(pc.Cmd, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL); return; }
+		BeginColorPass(pc.Cmd, map, true);
+		pc.Resources.Gas.DrawShadow(pc, data.Gas);
+		pc.Resources.Particles.DrawShadow(pc, data.Emitters);
+		vkCmdEndRendering(pc.Cmd);
+		map->Transition(pc.Cmd, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
+	}
+
 	void Particles(PassContext& pc, const SceneFrameData& data) {
 		const VkCommandBuffer cmd = pc.Cmd;
 		ViewTargets& vt = pc.Targets;

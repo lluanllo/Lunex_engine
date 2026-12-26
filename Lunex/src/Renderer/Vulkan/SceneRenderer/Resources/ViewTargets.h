@@ -28,7 +28,7 @@ namespace Lunex::VulkanScene {
 	// Per view and frame in flight
 	struct FrameResources {
 		DynamicBuffer Frame, Lights, Bones, Materials, GraphParams, Vertices2D, LocalShadows, LightClusters, Volumes;
-		DynamicBuffer Emitters;                     // of GPU particles
+		DynamicBuffer Emitters, ShadowEmitters, MeshEmitters;   // of GPU particles; as the last frame left them, those that cast a shadow and those of models
 		DynamicBuffer Gas;                          // GPUGasDomain, one every kGasDomainStride
 		DynamicBuffer Style;                        // values of the user's shaders: the lighting, then each effect
 		DynamicBuffer Water;                        // of each: WaterLook, then its WaterVertex

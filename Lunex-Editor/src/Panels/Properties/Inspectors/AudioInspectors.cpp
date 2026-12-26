@@ -1,5 +1,6 @@
 #include "stpch.h"
 #include "Panels/Properties/Inspectors.h"
+#include "UI/Controls/PickerMenu.h"
 
 #include "UI/LunexUI.h"
 #include "UI/Components/ComponentDrawer.h"
@@ -65,12 +66,20 @@ namespace Lunex::Inspectors {
 			}
 			ImGui::SameLine(0.0f, 4.0f);
 			if (ImGui::Button("v##sources", ImVec2(h, h))) ImGui::OpenPopup("##sourcelist");
-			if (ImGui::BeginPopup("##sourcelist")) {
-				const auto events = AudioEngine::GetEventNames();
-				if (events.empty()) ImGui::TextDisabled("No audio assets in the project");
-				for (const std::string& name : events)
-					if (ImGui::MenuItem(name.c_str())) source = AudioAsset::MakeRelative(AudioEngine::FindEvent(name));
-				ImGui::EndPopup();
+			if (PickerMenu::Begin("##sourcelist")) {
+				static std::vector<std::pair<std::string, std::string>> s_Events;   // name and file, read when the popup opens
+				if (ImGui::IsWindowAppearing()) {
+					s_Events.clear();
+					for (const std::string& name : AudioEngine::GetEventNames()) s_Events.emplace_back(name, AudioAsset::MakeRelative(AudioEngine::FindEvent(name)));
+				}
+				if (s_Events.empty()) ImGui::TextDisabled("No audio assets in the project");
+				else {
+					std::vector<PickerItem> items;
+					for (const auto& [name, file] : s_Events)
+						items.push_back({ "Sounds", name, file, Icon::AssetAudio, IM_COL32(150, 190, 255, 255), [&source, &file] { source = file; } });
+					PickerMenu::Draw("AudioSource", "Which sound?", items);
+				}
+				PickerMenu::End();
 			}
 			EndPropertyRow();
 		}

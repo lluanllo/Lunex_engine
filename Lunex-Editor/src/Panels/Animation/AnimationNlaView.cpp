@@ -6,6 +6,8 @@
 #include "Animation/Nla/Nla.h"
 #include "Resources/Mesh/Model.h"
 #include "UI/Input/Shortcuts.h"
+#include "UI/Controls/ContextMenu.h"
+#include "UI/Controls/PickerMenu.h"
 
 #include <algorithm>
 #include <cmath>
@@ -20,6 +22,8 @@ namespace Lunex {
 
 	using namespace Anim;
 	using namespace AnimEditor;
+	namespace Menu = UI::ContextMenu;
+	using UI::Icon;
 
 	namespace {
 		// The name a strip stores for clip `index` of the Animator (model clip name or the stored asset path)
@@ -55,31 +59,37 @@ namespace Lunex {
 	}
 
 	void AnimationEditorPanel::AddStripMenu(Target& t) {
-		if (!ImGui::BeginPopup("##AddStrip")) return;
-		ImGui::TextDisabled("Add Action Strip at frame %.0f", std::round(CurrentFrame(t)));
+		if (!UI::PickerMenu::Begin("##AddStrip")) return;
+		const std::string hint = "Add Action Strip at frame " + std::to_string(int(std::round(CurrentFrame(t)))) + ": which clip?";
 		const int count = AnimatorClips::Count(*t.ModelPtr, *t.Animator);
+		std::vector<UI::PickerItem> items;
 		for (int i = 0; i < count; i++) {
 			const AnimatorClip clip = AnimatorClips::Resolve(*t.ModelPtr, *t.Animator, i);
-			if (!ImGui::MenuItem(clip.Name.c_str())) continue;
-			auto& tracks = t.Animator->NlaTracks;
-			NlaStrip strip;
-			strip.Name = clip.Name;
-			strip.Clip = ClipKey(*t.ModelPtr, *t.Animator, i);
-			strip.Start = std::max(std::round(CurrentFrame(t)), 0.0f) / t.Fps;
-			strip.ClipEnd = std::max(clip.Duration, 1.0f / t.Fps);
-			// On the active track when it has room, else on a new track on top
-			int target = (m_ActiveTrack >= 0 && m_ActiveTrack < int(tracks.size()) && !tracks[m_ActiveTrack].Locked) ? m_ActiveTrack : -1;
-			if (target >= 0)
-				for (const NlaStrip& s : tracks[target].Strips)
-					if (strip.Start < s.End() && strip.End() > s.Start) { target = -1; break; }
-			if (target < 0) { tracks.push_back(NlaTrack{}); target = int(tracks.size()) - 1; tracks[target].Name = "NlaTrack." + std::to_string(target); }
-			for (auto& tr : tracks) for (auto& s : tr.Strips) s.Selected = false;
-			strip.Selected = true;
-			tracks[target].Strips.push_back(strip);
-			tracks[target].SortStrips();
-			m_ActiveTrack = target;
+			char help[64];
+			std::snprintf(help, sizeof(help), "%.2f s%s", clip.Duration, clip.Action ? "" : ", imported");
+			items.push_back({ "Clips", clip.Name, help, Icon::AssetAnimation, IM_COL32(235, 190, 110, 255), [this, &t, i, clip] {
+				auto& tracks = t.Animator->NlaTracks;
+				NlaStrip strip;
+				strip.Name = clip.Name;
+				strip.Clip = ClipKey(*t.ModelPtr, *t.Animator, i);
+				strip.Start = std::max(std::round(CurrentFrame(t)), 0.0f) / t.Fps;
+				strip.ClipEnd = std::max(clip.Duration, 1.0f / t.Fps);
+				// On the active track when it has room, else on a new track on top
+				int target = (m_ActiveTrack >= 0 && m_ActiveTrack < int(tracks.size()) && !tracks[m_ActiveTrack].Locked) ? m_ActiveTrack : -1;
+				if (target >= 0)
+					for (const NlaStrip& s : tracks[target].Strips)
+						if (strip.Start < s.End() && strip.End() > s.Start) { target = -1; break; }
+				if (target < 0) { tracks.push_back(NlaTrack{}); target = int(tracks.size()) - 1; tracks[target].Name = "NlaTrack." + std::to_string(target); }
+				for (auto& tr : tracks) for (auto& s : tr.Strips) s.Selected = false;
+				strip.Selected = true;
+				tracks[target].Strips.push_back(strip);
+				tracks[target].SortStrips();
+				m_ActiveTrack = target;
+			} });
 		}
-		ImGui::EndPopup();
+		if (items.empty()) ImGui::TextDisabled("The Animator has no clips");
+		else UI::PickerMenu::Draw("AddStrip", hint.c_str(), items);
+		UI::PickerMenu::End();
 	}
 
 	void AnimationEditorPanel::DrawNlaChannels(Target& t, const ImVec2& origin, const ImVec2& size) {
@@ -351,13 +361,14 @@ namespace Lunex {
 		}
 		bool openAdd = false;
 		if (inCanvas && ImGui::IsMouseClicked(ImGuiMouseButton_Right)) ImGui::OpenPopup("##NlaContext");
-		if (ImGui::BeginPopup("##NlaContext")) {
-			if (ImGui::MenuItem("Add Action Strip...", "Shift+A")) openAdd = true;
-			if (ImGui::MenuItem("Push Down Active Clip", nullptr, false, bool(t.Clip))) PushDown(t);
-			if (ImGui::MenuItem("Delete Strips", "X"))
+		if (Menu::Begin("##NlaContext")) {
+			if (Menu::Item("Add Action Strip...", Icon::Plus, "Shift+A")) openAdd = true;
+			if (Menu::Item("Push Down Active Clip", Icon::Timeline, nullptr, bool(t.Clip))) PushDown(t);
+			if (Menu::Item("Toggle Muting", Icon::Eye, "H")) for (auto& tr : tracks) for (auto& s : tr.Strips) if (s.Selected) s.Muted = !s.Muted;
+			ImGui::Separator();
+			if (Menu::DangerItem("Delete Strips", Icon::Trash, "X"))
 				for (auto& tr : tracks) if (!tr.Locked) tr.Strips.erase(std::remove_if(tr.Strips.begin(), tr.Strips.end(), [](const NlaStrip& s) { return s.Selected; }), tr.Strips.end());
-			if (ImGui::MenuItem("Toggle Muting", "H")) for (auto& tr : tracks) for (auto& s : tr.Strips) if (s.Selected) s.Muted = !s.Muted;
-			ImGui::EndPopup();
+			Menu::End();
 		}
 		if (openAdd) ImGui::OpenPopup("##AddStrip");
 		AddStripMenu(t);

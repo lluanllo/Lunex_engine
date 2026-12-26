@@ -8,7 +8,9 @@ layout(location = 2) in vec3 vDepth;
 layout(location = 3) in flat vec3 vRandom;
 layout(location = 4) in flat vec3 vLight;
 layout(location = 0) out vec4 oColor;
+#ifndef SHADOW
 layout(location = 1) out int oEntity;
+#endif
 
 vec4 SheetFrame(vec2 uv, float frame, vec2 dx, vec2 dy) {
 	vec2 cells = EM.Sheet.xy;
@@ -50,6 +52,12 @@ void main() {
 		// (and with the relief of the noise: how much it goes down toward the light)
 		if (Has(kLit)) shade += 1.6 * (texture(uNoise, coarse).r - texture(uNoise, coarse + vLight.xy * 0.05).r);
 	}
+#ifdef SHADOW
+	// How much of the sun's light it stops, times 1, its depth and its square. Each stands for as many as were left out
+	float stops = -log(1.0 - min(c.a, 0.97)) * float(PP.Info.y);
+	if (stops < 1e-3) discard;
+	oColor = vec4(stops * vec3(1.0, vDepth.x, vDepth.x * vDepth.x), 1.0);
+#else
 	if (vDepth.y > 0.0) {
 		float d = texelFetch(uDepth, ivec2(gl_FragCoord.xy), 0).r;
 		if (d < 1.0) c.a *= clamp((ViewDepthOf(d) - vDepth.x) * vDepth.y, 0.0, 1.0);
@@ -58,4 +66,5 @@ void main() {
 	c.rgb *= max(shade, 0.05);
 	oColor = Has(kLit) && !Has(kAdditive) ? vec4(c.rgb * c.a, c.a) : c;   // (premultiplied: light on smoke is not a glow)
 	oEntity = EM.Flags.y;
+#endif
 }

@@ -12,6 +12,7 @@
 
 #include "UI/UICore.h"
 #include "UI/Input/Shortcuts.h"
+#include "UI/Controls/ContextMenu.h"
 
 #include <imgui.h>
 #include <imgui_internal.h>
@@ -349,35 +350,38 @@ namespace Lunex {
 	}
 
 	void SequencerPanel::CanvasMenu() {
-		if (ImGui::BeginPopup("##newsection")) {
+		namespace Menu = UI::ContextMenu;
+		using UI::Icon;
+		if (Menu::Begin("##newsection")) {
 			if (Track* track = m_Sequence->FindTrack(m_MenuTrack)) AddSectionMenu(*track);
-			ImGui::EndPopup();
+			Menu::End();
 		}
-		if (!ImGui::BeginPopup("##canvasmenu")) return;
+		if (!Menu::Begin("##canvasmenu")) return;
 		Track* track = m_Sequence->FindTrack(m_MenuTrack);
 		const bool any = AnySelected();
 		bool keys = false;
 		for (const Track& t : m_Sequence->Tracks) for (const auto& c : t.Curves) for (const auto& k : c.Keys) keys |= k.Select != 0;
 		const auto shortcut = [](const char* action) { return Shortcuts::Label(action); };
-		if (track && track->Type == TrackType::Property && ImGui::MenuItem("Key here")) { Seek(m_MenuFrame); KeyTrack(*track); }
-		if (track && track->Type != TrackType::Property && ImGui::BeginMenu("Add here")) {
+		if (track && track->Type == TrackType::Property && Menu::Item("Key here", Icon::Record)) { Seek(m_MenuFrame); KeyTrack(*track); }
+		if (track && track->Type != TrackType::Property && Menu::BeginSubmenu("Add here", Icon::Plus)) {
 			if (ImGui::IsWindowAppearing()) Seek(m_MenuFrame);
 			AddSectionMenu(*track);
-			ImGui::EndMenu();
+			Menu::EndSubmenu();
 		}
-		if (ImGui::MenuItem("Put the playhead here")) Seek(m_MenuFrame);
+		if (Menu::Item("Put the playhead here", Icon::Timeline)) Seek(m_MenuFrame);
 		ImGui::Separator();
-		if (keys && ImGui::BeginMenu("Interpolation")) {
+		if (keys && Menu::BeginSubmenu("Interpolation", Icon::Chart)) {
 			for (const auto i : AnimEditor::AllInterpolations())
-				if (ImGui::MenuItem(AnimEditor::InterpolationName(i))) ForSelectedKeys([i](Anim::FCurve&, Anim::Keyframe& k) { k.Interp = i; });
-			ImGui::EndMenu();
+				if (Menu::Item(AnimEditor::InterpolationName(i), Icon::Chart)) ForSelectedKeys([i](Anim::FCurve&, Anim::Keyframe& k) { k.Interp = i; });
+			Menu::EndSubmenu();
 		}
-		if (!m_Sections.empty() && ImGui::MenuItem("Split at the playhead", shortcut("Sequencer.Split").c_str())) SplitSections();
-		if (ImGui::MenuItem("Copy", shortcut("Sequencer.Copy").c_str(), false, any)) CopySelected();
-		if (ImGui::MenuItem("Paste at the playhead", shortcut("Sequencer.Paste").c_str(), false, !m_Clipboard.empty())) Paste();
-		if (ImGui::MenuItem("Duplicate", shortcut("Sequencer.Duplicate").c_str(), false, any)) DuplicateSelected();
-		if (ImGui::MenuItem("Delete", shortcut("Sequencer.Delete").c_str(), false, any)) DeleteSelected();
-		ImGui::EndPopup();
+		if (!m_Sections.empty() && Menu::Item("Split at the playhead", Icon::Cut, shortcut("Sequencer.Split").c_str())) SplitSections();
+		if (Menu::Item("Copy", Icon::File, shortcut("Sequencer.Copy").c_str(), any)) CopySelected();
+		if (Menu::Item("Paste at the playhead", Icon::Paste, shortcut("Sequencer.Paste").c_str(), !m_Clipboard.empty())) Paste();
+		if (Menu::Item("Duplicate", Icon::Duplicate, shortcut("Sequencer.Duplicate").c_str(), any)) DuplicateSelected();
+		ImGui::Separator();
+		if (Menu::DangerItem("Delete", Icon::Trash, shortcut("Sequencer.Delete").c_str(), any)) DeleteSelected();
+		Menu::End();
 	}
 
 }

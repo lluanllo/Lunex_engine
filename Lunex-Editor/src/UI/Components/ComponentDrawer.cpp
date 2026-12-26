@@ -6,6 +6,7 @@
 #include "stpch.h"
 #include "ComponentDrawer.h"
 #include "PropertyCard.h"
+#include "UI/Controls/ContextMenu.h"
 
 #include "ImGui/ImGuiLayer.h"
 
@@ -218,12 +219,12 @@ namespace Lunex::UI {
 		ImGui::PushID(name.c_str());   // the menu popup lives next to the card
 		const PropertyCardState card = BeginPropertyCard(name.c_str(), options);
 		if (card.MenuClicked) ImGui::OpenPopup("ComponentSettings");
-		if (ImGui::BeginPopup("ComponentSettings")) {
-			if (ImGui::MenuItem("Collapse all")) s_Filter.ForceOpen = 0;
-			if (ImGui::MenuItem("Expand all")) s_Filter.ForceOpen = 1;
+		if (ContextMenu::Begin("ComponentSettings")) {
+			if (ContextMenu::Item("Collapse all", Icon::ChevronRight)) s_Filter.ForceOpen = 0;
+			if (ContextMenu::Item("Expand all", Icon::ChevronDown)) s_Filter.ForceOpen = 1;
 			ImGui::Separator();
-			if (ImGui::MenuItem("Remove component")) result.removeClicked = true;
-			ImGui::EndPopup();
+			if (ContextMenu::DangerItem("Remove component", Icon::Trash)) result.removeClicked = true;
+			ContextMenu::End();
 		}
 		result.isOpen = card.Open;
 		if (!card.Open) ImGui::PopID();

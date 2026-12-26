@@ -2,6 +2,7 @@
 #include "BehaviorTreePanel.h"
 #include "UI/Controls/ValueSlider.h"
 #include "UI/UILayout.h"
+#include "UI/Controls/ContextMenu.h"
 
 #include "../Editor/Undo/UndoDocuments.h"
 #include "AI/BehaviorRun.h"
@@ -240,10 +241,10 @@ namespace Lunex {
 		if (remove >= 0) { keys.erase(keys.begin() + remove); changed = true; }
 
 		if (ImGui::Button("+ Key", ImVec2(width, 0))) ImGui::OpenPopup("##addkey");
-		if (ImGui::BeginPopup("##addkey")) {
+		if (UI::ContextMenu::Begin("##addkey")) {
 			for (const std::string& type : AI::BlackboardTypes())
-				if (ImGui::MenuItem(type.c_str())) { keys.push_back({ BehaviorFields::FreeKeyName(*m_Tree, BehaviorFields::NameFor(type)), type, "", false }); changed = true; }
-			ImGui::EndPopup();
+				if (UI::ContextMenu::Item(type.c_str(), UI::Icon::Plus)) { keys.push_back({ BehaviorFields::FreeKeyName(*m_Tree, BehaviorFields::NameFor(type)), type, "", false }); changed = true; }
+			UI::ContextMenu::End();
 		}
 
 		// What scripts put there without it being declared

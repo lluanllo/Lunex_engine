@@ -1,4 +1,6 @@
 ﻿#include "EditorLayer.h"
+#include "Scene/Systems/PhysicsSystem3D.h"
+#include "Scene/Systems/SoftBodySystem.h"
 
 #include "Editor/WeightPaint/WeightPaintSession.h"
 #include "Editor/Commands/EditorActions.h"
@@ -434,6 +436,7 @@ namespace Lunex {
 		{
 			ProfileScope scope("Scene (systems + geometry)");
 			m_Scenes.SetHeard(m_ViewportPanel.GetSettings().HearScene);
+			CarrySelection();
 			m_Scenes.Update(ts, m_EditorCamera);
 		}
 		ViewportRenderPasses::AfterSceneUpdate(*m_Scenes.Active(), m_Scenes.Mode(), m_EditorCamera, m_Framebuffer,
@@ -484,6 +487,26 @@ namespace Lunex {
 			VulkanSceneRenderer::Get().Render(scene, view);
 		}
 		m_Benchmark.EndFrame();
+	}
+
+	// Simulating, what the gizmo or G / R / S move goes with the hand: its body pushes what it meets, and falls when let go
+	void EditorLayer::CarrySelection() {
+		if (m_Scenes.Mode() != SceneMode::Simulate) return;
+		Scene& scene = *m_Scenes.Active();
+		std::vector<entt::entity> carried;
+		if (m_ViewportPanel.IsMovingSelection())
+			for (Entity chosen : m_Selection.GetAll()) {
+				std::vector<Entity> all{ chosen };
+				for (size_t i = 0; i < all.size(); i++) {
+					Entity entity = all[i];
+					for (Entity child : scene.GetChildren(entity)) all.push_back(child);
+					// (a child that moves by itself is not taken along by its parent)
+					const auto* body = entity.HasComponent<Rigidbody3DComponent>() ? &entity.GetComponent<Rigidbody3DComponent>() : nullptr;
+					if (body && (i == 0 || body->Type != Rigidbody3DComponent::BodyType::Dynamic)) carried.push_back(entity);
+				}
+				if (chosen.HasComponent<SoftBodyComponent>()) SoftBodySystem::SetVelocity(chosen.GetComponent<SoftBodyComponent>(), glm::vec3(0.0f), glm::vec3(0.0f));
+			}
+		if (auto* physics = scene.GetSystem<PhysicsSystem3D>()) physics->SetCarried(carried);
 	}
 
 	// The camera locked to the view follows the editor camera (Blender: Lock Camera to View)
@@ -571,7 +594,7 @@ namespace Lunex {
 				m_WeightPaintToolbar.OnImGuiRender(WeightPaintSession::Get(), m_ViewportPanel.GetViewportBounds()[0], m_ViewportSize,
 					m_ViewportPanel.GetModeHeaderBottom(), m_Scenes.IsEditing());
 			else m_GizmoSettingsPanel.OnImGuiRender(m_ViewportPanel.GetViewportBounds()[0], m_ViewportSize,
-				m_Scenes.IsEditing() && m_Scenes.Active(), SculptSession::Get().IsPosing() ? 96.0f : 60.0f);
+				!m_Scenes.IsPlaying() && m_Scenes.Active(), SculptSession::Get().IsPosing() ? 96.0f : 60.0f);
 		}
 
 		m_SequencerPanel.EndFrame();
@@ -648,7 +671,7 @@ namespace Lunex {
 		// The wheel only zooms the viewport camera while the mouse is over the viewport
 		// (scrolling the node editor, inspector or content browser must not zoom the scene)
 		const bool scrollElsewhere = e.GetEventType() == EventType::MouseScrolled && !m_ViewportPanel.IsViewportHovered();
-		if (!scrollElsewhere && m_Scenes.IsEditing()) m_EditorCamera.OnEvent(e);
+		if (!scrollElsewhere && !m_Scenes.IsPlaying() && !m_ViewportPanel.IsHoldingBody()) m_EditorCamera.OnEvent(e);
 
 		EventDispatcher dispatcher(e);
 		// Files dropped on the window: a plugin is installed wherever it falls, never copied as an asset

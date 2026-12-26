@@ -7,6 +7,7 @@
  * Handles all 3D physics simulation for the scene.
  */
 
+#include "Physics/BodyHold.h"
 #include "Scene/Core/ISceneSystem.h"
 #include "Scene/Core/SceneContext.h"
 #include "Core/Core.h"
@@ -36,11 +37,11 @@ namespace Lunex {
 		float MaxVelocity = 50.0f;
 	};
 
-	// Who else works with the physics world while it moves (DestructionSystem, SoftBodySystem)
+	// Who else works with the physics world while it moves (DestructionSystem, SoftBodySystem, PhysicsGrab)
 	class PhysicsTick {
 	public:
 		virtual ~PhysicsTick() = default;
-		// Every substep. AfterStep: the contacts have their impulses; bodies may be added and removed
+		// Every substep. AfterStep, the last one that came first: the contacts have their impulses; bodies may be added and removed
 		virtual void BeforeStep(btDiscreteDynamicsWorld& world, float dt) {}
 		virtual void AfterStep(btDiscreteDynamicsWorld& world, float dt) {}
 		// The world is about to go: take out what is yours
@@ -104,6 +105,10 @@ namespace Lunex {
 		void RemoveTick(PhysicsTick* tick);
 		// Takes the body of an entity out of the world for the rest of the run: others stand for it now (its pieces)
 		void ReplaceBody(entt::entity e);
+		// The entities that somebody is moving by hand while it runs (the gizmo of the editor), all of them each time. Their
+		// bodies, moving or not, go where the entity is put and push what they meet; the ones left out are let go: they are
+		// what they were, still
+		void SetCarried(const std::vector<entt::entity>& entities);
 		
 	private:
 		// ========== Internal Methods ==========
@@ -147,6 +152,7 @@ void ClampVelocities();
 		std::unordered_map<uint64_t, entt::entity> m_JointLookup;
 		float m_TimeAccumulator = 0.0f;
 		std::vector<PhysicsTick*> m_Ticks;
+		std::unordered_map<entt::entity, CarriedBody> m_Carried;
 	};
 
 } // namespace Lunex

@@ -84,15 +84,6 @@ namespace Lunex {
 			}
 		}
 
-		glm::vec4 ColorAt(const PSC& ps, float t) {
-			if (ps.Program) return ParticleProgram::Sample(ps.Program->Color, t);
-			const float m = ps.MidPoint;
-			glm::vec4 c = m <= 0.0f ? glm::mix(ps.StartColor, ps.EndColor, t)
-				: t < m ? glm::mix(ps.StartColor, ps.MidColor, t / m) : glm::mix(ps.MidColor, ps.EndColor, (t - m) / std::max(1.0f - m, 1e-4f));
-			if (ps.FadeIn > 0.0f) c.a *= glm::smoothstep(0.0f, ps.FadeIn, t);
-			return glm::vec4(glm::vec3(c) * ps.Intensity, c.a);
-		}
-
 		float SizeAt(const PSC& ps, const PSC::Particle& p, float t) {
 			return p.Size * (ps.Program ? ParticleProgram::Sample(ps.Program->Size, t) : glm::mix(1.0f, ps.EndSizeScale, t));
 		}
@@ -196,7 +187,7 @@ namespace Lunex {
 			if (birth) p.Tint = glm::unpackUnorm4x8(birth->Color);
 			p.AngularSpeed = glm::radians(RandRange(s, ps.AngularSpeed));
 			p.Rotation = glm::radians(RandRange(s, ps.StartRotation));
-			p.Color = ColorAt(ps, 0.0f) * p.Tint;
+			p.Color = ParticleSystem::ColorAt(ps, 0.0f) * p.Tint;
 			if (spawnEntities) p.Entity = SpawnEntity(scene, ps, p);
 			ps.Particles.push_back(p);
 		}
@@ -226,8 +217,17 @@ namespace Lunex {
 		}
 	}
 
+	glm::vec4 ParticleSystem::ColorAt(const PSC& ps, float t) {
+		if (ps.Program) return ParticleProgram::Sample(ps.Program->Color, t);
+		const float m = ps.MidPoint;
+		glm::vec4 c = m <= 0.0f ? glm::mix(ps.StartColor, ps.EndColor, t)
+			: t < m ? glm::mix(ps.StartColor, ps.MidColor, t / m) : glm::mix(ps.MidColor, ps.EndColor, (t - m) / std::max(1.0f - m, 1e-4f));
+		if (ps.FadeIn > 0.0f) c.a *= glm::smoothstep(0.0f, ps.FadeIn, t);
+		return glm::vec4(glm::vec3(c) * ps.Intensity, c.a);
+	}
+
 	bool ParticleSystemComponent::UsesGpu() const {
-		return Simulation == SimulationMode::GPU && Mode == RenderMode::Billboard && RHI::GetCurrentAPI() == RHI::GraphicsAPI::Vulkan;
+		return Simulation == SimulationMode::GPU && (Mode == RenderMode::Billboard || Mode == RenderMode::Mesh) && RHI::GetCurrentAPI() == RHI::GraphicsAPI::Vulkan;
 	}
 
 	// ============================================================================

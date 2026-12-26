@@ -158,7 +158,9 @@ namespace Lunex::UI::PickerMenu {
 			ImGui::BeginDisabled(!item.Enabled);
 			ImGui::PushStyleColor(ImGuiCol_Text, IM_COL32_BLACK_TRANS);
 			const std::string label = item.Name + (row.Recent ? "##Recent" : "##" + item.Category);
+			ImGui::PushID(row.Item);   // (two can have the same name)
 			const bool clicked = ImGui::Selectable(label.c_str(), current, ImGuiSelectableFlags_NoAutoClosePopups, ImVec2(0.0f, height));
+			ImGui::PopID();
 			ImGui::PopStyleColor();
 			ImGui::EndDisabled();
 			if (reveal) ImGui::SetScrollHereY(0.5f);

@@ -41,7 +41,7 @@ namespace Lunex {
 		enum class EmitterShape { Point = 0, Sphere, Box, Cone };
 		enum class RenderMode { Billboard = 0, Mesh, Prefab, Volume };
 		enum class SimulationMode { Simple = 0, Physics, GPU };
-		static constexpr int kMaxGpuParticles = 1 << 20, kMaxFallbackParticles = 4000;
+		static constexpr int kMaxGpuParticles = 1 << 20, kMaxGpuModels = 1 << 16, kMaxFallbackParticles = 4000;
 
 		// ---- Emission ----
 		bool PlayOnStart = true;
@@ -83,7 +83,7 @@ namespace Lunex {
 		float GroundHeight = 0.0f;
 		float Bounce = 0.4f;
 
-		bool CollideWithScene = false;   // GPU: with the surfaces the camera sees
+		bool CollideWithScene = false;   // GPU: with the surfaces of the scene (without rays, those the camera sees)
 		float CollisionRadius = 0.25f;   // GPU: of the size
 		float InheritVelocity = 0.0f;    // GPU: share of the emitter's own motion they are born with
 		float Turbulence = 0.0f;         // GPU: acceleration of a flow of swirls
@@ -105,6 +105,9 @@ namespace Lunex {
 		int SheetColumns = 1, SheetRows = 1;   // GPU: frames of the texture, from the top left
 		float SheetCycles = 1.0f;        // times they are played over the life
 		bool SheetRandomStart = false;
+		bool CastShadow = false;         // GPU: they stop the light of the sun (smoke, dust)
+		float LightIntensity = 0.0f;     // light they give to the scene, in their color (0 = none)
+		int LightCount = 8;              // particles that give it, at most
 		float ParticleMass = 0.2f;       // Physics mode
 		// Volume mode: every particle is a puff of medium (smoke, steam, fire) of its size;
 		// its color is the color of the light it scatters, its alpha scales the density
@@ -151,7 +154,7 @@ namespace Lunex {
 		void Emit(int count) { PendingEmit += std::max(count, 0); }
 		void SetRate(float rate) { Rate = std::max(rate, 0.0f); }
 		void Clear() { Particles.clear(); Gpu.Epoch++; Gpu.Born = 0; }
-		// Its particles live on the graphics card (sprites with Simulation = GPU, on Vulkan)
+		// Its particles live on the graphics card (sprites and models with Simulation = GPU, on Vulkan)
 		bool UsesGpu() const;
 		size_t CountAlive() const { return UsesGpu() ? Gpu.Alive : Particles.size(); }
 
@@ -176,7 +179,7 @@ namespace Lunex {
 			MidColor = other.MidColor; MidPoint = other.MidPoint; Intensity = other.Intensity; FadeIn = other.FadeIn; Stretch = other.Stretch;
 			CollideWithScene = other.CollideWithScene; CollisionRadius = other.CollisionRadius; InheritVelocity = other.InheritVelocity;
 			Turbulence = other.Turbulence; TurbulenceSize = other.TurbulenceSize; TurbulenceSpeed = other.TurbulenceSpeed; GasPull = other.GasPull;
-			Lit = other.Lit; Softness = other.Softness; BreakUp = other.BreakUp;
+			Lit = other.Lit; CastShadow = other.CastShadow; LightIntensity = other.LightIntensity; LightCount = other.LightCount; Softness = other.Softness; BreakUp = other.BreakUp;
 			SheetColumns = other.SheetColumns; SheetRows = other.SheetRows; SheetCycles = other.SheetCycles; SheetRandomStart = other.SheetRandomStart;
 			VolumeDensity = other.VolumeDensity; VolumeAnisotropy = other.VolumeAnisotropy; VolumeGlow = other.VolumeGlow; VolumeNoise = other.VolumeNoise;
 			return *this;
@@ -186,6 +189,6 @@ namespace Lunex {
 	// Serialized fields of ParticleSystemComponent (enums are handled separately)
 #define LNX_PARTICLE_FIELDS(F) 	F(PlayOnStart) F(PreviewInEditor) F(Looping) F(Duration) F(Delay) F(Rate) F(Burst) F(MaxParticles) F(WorldSpace) 	F(ShapeRadius) F(BoxSize) F(ConeAngle) F(Lifetime) F(Speed) F(StartSize) F(EndSizeScale) F(StartRotation) F(AngularSpeed) 	F(StartColor) F(EndColor) F(GravityScale) F(Drag) F(CollideWithGround) F(GroundHeight) F(Bounce) 	F(TexturePath) F(MeshPath) F(MaterialPath) F(PrefabPath) F(AdditiveBlend) F(ParticleMass) F(VolumeDensity) F(VolumeAnisotropy) F(VolumeGlow) F(VolumeNoise) \
 	F(MidColor) F(MidPoint) F(Intensity) F(FadeIn) F(Stretch) F(CollideWithScene) F(CollisionRadius) F(InheritVelocity) \
-	F(Turbulence) F(TurbulenceSize) F(TurbulenceSpeed) F(GasPull) F(Lit) F(Softness) F(BreakUp) F(SheetColumns) F(SheetRows) F(SheetCycles) F(SheetRandomStart)
+	F(Turbulence) F(TurbulenceSize) F(TurbulenceSpeed) F(GasPull) F(Lit) F(CastShadow) F(LightIntensity) F(LightCount) F(Softness) F(BreakUp) F(SheetColumns) F(SheetRows) F(SheetCycles) F(SheetRandomStart)
 
 }

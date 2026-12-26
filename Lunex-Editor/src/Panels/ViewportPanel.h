@@ -35,6 +35,7 @@
 #include "../Viewport/SculptTextureBar.h"
 #include "../Viewport/AudioReachTool.h"
 #include "../Viewport/CurveTool.h"
+#include "../Viewport/PhysicsHandTool.h"
 
 #include <glm/glm.hpp>
 #include <functional>
@@ -52,7 +53,7 @@ namespace Lunex {
 		ViewportPanel(EntitySelection& selection, EntityOperations& operations);
 
 		// Scene whose entities and interface are edited here
-		void SetScene(const Ref<Scene>& scene) { m_Scene = scene; }
+		void SetScene(const Ref<Scene>& scene) { m_Hand.Cancel(); m_Scene = scene; }
 
 		void OnImGuiRender(
 			const Ref<Framebuffer>& framebuffer,
@@ -80,6 +81,10 @@ namespace Lunex {
 		bool IsOverUI() const;
 		// The keyboard belongs to the G / R / S transform
 		bool IsModalTransformActive() const { return m_Modal.IsActive(); }
+		// The selection is being moved, by the gizmo or by G / R / S
+		bool IsMovingSelection() const { return m_Modal.IsActive() || m_Gizmo.IsDragging(); }
+		// The mouse holds something of the physics (Simulate): the wheel is its
+		bool IsHoldingBody() const { return m_Hand.IsHolding(); }
 
 		// ---- Tools ----
 		// Blender G / R / S on the selection
@@ -138,6 +143,8 @@ namespace Lunex {
 		ArmatureEditTool m_ArmatureEdit;        // Edit Armature mode: joints dragged
 		AudioReachTool m_AudioReach;            // Object mode: how far the selected sound is heard
 		CurveTool m_CurveTool;                  // Object mode: the curve or the route of the selected entity
+		PhysicsHandTool m_Hand;                 // Simulate: grab, push and blow up what the physics moves
+		GizmoOperation m_LastGizmo = GizmoOperation::None;
 
 		// This frame
 		ViewportProjection m_Projection;

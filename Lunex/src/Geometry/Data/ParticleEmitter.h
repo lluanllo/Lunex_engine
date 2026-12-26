@@ -77,6 +77,9 @@ namespace Lunex::Geo {
 		int Columns = 1, Rows = 1;
 		float Cycles = 1.0f;
 		bool RandomStart = false;
+		bool CastShadow = false;
+		float LightIntensity = 0.0f;         // light they give to the scene (0 = none)
+		int LightCount = 8;
 		float Intensity = 1.0f, Softness = 0.3f, BreakUp = 0.0f, Stretch = 0.0f;
 
 		// ---- Trail ----

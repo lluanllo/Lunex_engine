@@ -4,6 +4,11 @@
 #include "common.glsl"
 layout(local_size_x = 64) in;
 layout(set = 1, binding = 11) uniform sampler3D uGasVelocity;   // of raster/gas: on the lower faces of its cells
+#ifdef TRACED
+#include "../../shared/traced_scene.glsl"
+layout(set = 2, binding = 0) uniform accelerationStructureEXT uScene;
+layout(set = 2, binding = 1, std430) readonly buffer Instances { Instance I[]; };
+#endif
 
 // pcg3d (Jarzynski and Olano, Hash Functions for GPU Rendering)
 uvec3 gRandom;
@@ -128,11 +133,33 @@ void FollowGas(vec3 p, inout vec3 v, float dt) {
 
 vec3 SeenAt(ivec2 pixel) { return WorldOf((vec2(pixel) + 0.5) * F.Viewport.zw, texelFetch(uDepth, pixel, 0).r); }
 
+bool gTouched = false;
 void Bounce(inout vec3 p, inout vec3 v, vec3 surface, vec3 n, float radius) {
+	gTouched = true;
 	p += n * max(0.0, radius - dot(p - surface, n));
 	float into = dot(v, n);
 	if (into < 0.0) v = (v - n * into) * 0.85 - n * into * EM.Forces.z;
 }
+
+#ifdef TRACED
+// Against every surface: a ray along the way it made this step
+void CollideAlong(vec3 from, inout vec3 p, inout vec3 v, float radius) {
+	vec3 way = p - from;
+	float len = length(way);
+	if (len < 1e-6) return;
+	vec3 d = way / len;
+	rayQueryEXT q;
+	rayQueryInitializeEXT(q, uScene, gl_RayFlagsOpaqueEXT, 1u, from, 0.0, d, len + radius);   // (1: the surfaces that are seen)
+	rayQueryProceedEXT(q);
+	if (rayQueryGetIntersectionTypeEXT(q, true) != gl_RayQueryCommittedIntersectionTriangleEXT) return;
+	Instance o = I[rayQueryGetIntersectionInstanceCustomIndexEXT(q, true)];
+	uvec3 t = o.Indices.i[rayQueryGetIntersectionPrimitiveIndexEXT(q, true)];
+	vec3 a = o.Vertices.v[t.x].P, n = cross(mat3(o.Model) * (o.Vertices.v[t.y].P - a), mat3(o.Model) * (o.Vertices.v[t.z].P - a));
+	if (dot(n, n) < 1e-24) return;
+	n = normalize(n);
+	Bounce(p, v, from + d * rayQueryGetIntersectionTEXT(q, true), dot(n, d) > 0.0 ? -n : n, radius);
+}
+#endif
 
 // Against what the view shows: only on screen, and nothing behind the first surface
 void CollideWithScene(inout vec3 p, inout vec3 v, float radius) {
@@ -179,7 +206,11 @@ void main() {
 	p += v * dt;
 	float radius = SizeAt(q, q.PosAge.w / q.VelLife.w) * EM.Spin.w;
 	if (Has(kGround) && p.y - radius < EM.Forces.w) Bounce(p, v, vec3(p.x, EM.Forces.w, p.z), vec3(0.0, 1.0, 0.0), radius);
+#ifdef TRACED
+	if (Has(kScene)) CollideAlong(WorldPosition(q), p, v, radius);
+#else
 	if (Has(kScene)) CollideWithScene(p, v, radius);
+#endif
 	if (EM.Shape.w <= 0.5) { p = (EM.Inverse * vec4(p, 1.0)).xyz; v = mat3(EM.Inverse) * v; }
 	if (Has(kTrail)) {
 		// The newest point goes with it; the ones it leaves behind are on the way it made
@@ -187,6 +218,12 @@ void main() {
 		if (EM.Trail.z == 0) Path[first + uint(EM.Trail.y)] = vec4(p, 1.0);
 		for (int k = 1; k <= EM.Trail.z; k++)
 			Path[first + uint((EM.Trail.y + k) % EM.Trail.x)] = vec4(mix(q.PosAge.xyz, p, float(k) / float(EM.Trail.z)), 1.0);
+	}
+	if (gTouched && Has(kMesh)) {
+		// A piece that touches something turns less and less, until it lies still
+		vec2 turn = unpackHalf2x16(q.Look.y);
+		float spin = turn.y * 0.8;
+		q.Look.y = packHalf2x16(vec2(mod(turn.x + (turn.y - spin) * q.PosAge.w, kTau), spin));
 	}
 	q.PosAge = vec4(p, q.PosAge.w + dt);
 	q.VelLife.xyz = v;

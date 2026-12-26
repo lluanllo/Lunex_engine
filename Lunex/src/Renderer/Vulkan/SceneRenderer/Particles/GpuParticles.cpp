@@ -4,8 +4,11 @@
 #include "Renderer/Vulkan/SceneRenderer/Passes/PassContext.h"
 #include "Renderer/Vulkan/SceneRenderer/Resources/PipelineBuilder.h"
 #include "Renderer/Vulkan/SceneRenderer/Resources/ShaderModules.h"
+#include "Renderer/Vulkan/SceneRenderer/Volumes/SmokeShadowMap.h"
+#include "Renderer/Vulkan/VulkanPathTracer.h"
 #include "Log/Log.h"
 
+#include <glm/gtc/packing.hpp>
 #include <glm/gtc/type_ptr.hpp>
 
 #include <algorithm>
@@ -21,6 +24,8 @@ namespace Lunex::VulkanScene {
 		constexpr VkDeviceSize kTrailDraw = sizeof(VkDrawIndirectCommand), kAliveOffset = 2 * kTrailDraw, kWorkSize = (12 + kBlocks + kBins) * sizeof(uint32_t);
 		constexpr VkDeviceSize kMaxTrailPoints = 4 << 20;   // of an emitter: 64 MB
 		constexpr VkDeviceSize kParticleSize = 3 * sizeof(glm::vec4);
+		constexpr uint32_t kMostShadows = 6000;  // sprites of an emitter in the shadow map: of more, one of each few
+		constexpr uint32_t kMostSeen = 64;       // particles read back
 		constexpr uint64_t kForgetAfter = 300;   // frames without being drawn
 		constexpr float kJump = 150.0f;          // units per second: an emitter that goes faster was put somewhere else
 
@@ -89,6 +94,39 @@ namespace Lunex::VulkanScene {
 			if (cs) { steps[i] = CreateComputePipeline(cs, m_Layout); DestroyModule(cs); }
 			if (!steps[i]) { LNX_LOG_ERROR("GPU particles: no pipeline for {0}, they are not drawn", files[i]); return false; }
 		}
+		{
+			VkDescriptorSetLayoutBinding out[2];
+			for (uint32_t i = 0; i < 2; i++) out[i] = { i, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 1, VK_SHADER_STAGE_COMPUTE_BIT, nullptr };
+			m_PlaceSetLayout = CreateSetLayout(out, 2);
+			m_PlaceLayout = CreatePipelineLayout({ frameLayout, m_SetLayout, m_PlaceSetLayout }, sizeof(glm::ivec4), all);
+			VkShaderModule cs = CompileModule(RasterShaderSource("particles/mesh.comp"), ShaderStage::Compute, "particles/mesh.comp", { "COMPUTE" });
+			if (cs) { m_Place = CreateComputePipeline(cs, m_PlaceLayout); DestroyModule(cs); }
+			if (!m_Place) LNX_LOG_ERROR("GPU particles: no pipeline for particles/mesh.comp, those that are models are not drawn");
+		}
+		if (VulkanContext::Get().HasRayTracing()) {
+			const VkDescriptorSetLayoutBinding traced[2] = { { 0, VK_DESCRIPTOR_TYPE_ACCELERATION_STRUCTURE_KHR, 1, VK_SHADER_STAGE_COMPUTE_BIT, nullptr },
+				{ 1, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 1, VK_SHADER_STAGE_COMPUTE_BIT, nullptr } };
+			m_TracedSetLayout = CreateSetLayout(traced, 2);
+			m_TracedLayout = CreatePipelineLayout({ frameLayout, m_SetLayout, m_TracedSetLayout }, sizeof(glm::ivec4), all);
+			const VkDescriptorPoolSize sizes[2] = { { VK_DESCRIPTOR_TYPE_ACCELERATION_STRUCTURE_KHR, kFramesInFlight }, { VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, kFramesInFlight } };
+			VkDescriptorPoolCreateInfo pool{ VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO };
+			pool.maxSets = kFramesInFlight;
+			pool.poolSizeCount = 2;
+			pool.pPoolSizes = sizes;
+			VkDescriptorSetLayout layouts[kFramesInFlight];
+			std::fill(std::begin(layouts), std::end(layouts), m_TracedSetLayout);
+			VkDescriptorSetAllocateInfo alloc{ VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO };
+			alloc.descriptorSetCount = kFramesInFlight;
+			alloc.pSetLayouts = layouts;
+			const VkDevice device = VulkanContext::Get().GetDevice();
+			VkShaderModule cs = CompileModule(RasterShaderSource(files[Simulate]), ShaderStage::Compute, files[Simulate], { "COMPUTE", "TRACED" });
+			if (cs && vkCreateDescriptorPool(device, &pool, nullptr, &m_TracedPool) == VK_SUCCESS) {
+				alloc.descriptorPool = m_TracedPool;
+				if (vkAllocateDescriptorSets(device, &alloc, m_TracedSets) == VK_SUCCESS) m_TracedStep = CreateComputePipeline(cs, m_TracedLayout);
+			}
+			if (cs) DestroyModule(cs);
+			if (!m_TracedStep) LNX_LOG_WARN("GPU particles: they only collide with what the camera sees");
+		}
 		PipelineDesc d;
 		d.VS = CompileModule(RasterShaderSource("particles/sprite.vert"), ShaderStage::Vertex, "particles/sprite.vert");
 		d.FS = CompileModule(RasterShaderSource("particles/sprite.frag"), ShaderStage::Fragment, "particles/sprite.frag");
@@ -111,6 +149,17 @@ namespace Lunex::VulkanScene {
 		if (d.FS) DestroyModule(d.FS);
 		for (VkPipeline p : trails) if (!p) { LNX_LOG_ERROR("GPU particles: no pipeline for the trails, they are not drawn"); return false; }
 		for (VkPipeline p : looks) if (!p) { LNX_LOG_ERROR("GPU particles: no pipeline for the sprites, they are not drawn"); return false; }
+		PipelineDesc s;
+		s.VS = CompileModule(RasterShaderSource("particles/sprite.vert"), ShaderStage::Vertex, "particles/sprite.vert", { "SHADOW" });
+		s.FS = CompileModule(RasterShaderSource("particles/sprite.frag"), ShaderStage::Fragment, "particles/sprite.frag", { "SHADOW" });
+		s.Topology = VK_PRIMITIVE_TOPOLOGY_TRIANGLE_STRIP;
+		s.Colors = { SmokeShadowMap::kFormat };
+		s.BlendMode = Blend::Additive;
+		s.Layout = m_Layout;
+		if (s.VS && s.FS) m_Shadow = CreatePipeline(s);
+		if (s.VS) DestroyModule(s.VS);
+		if (s.FS) DestroyModule(s.FS);
+		if (!m_Shadow) LNX_LOG_ERROR("GPU particles: no pipeline for their shadow, they cast none");
 		m_Noise = MakeNoise();
 		m_NoGas = Image3D::Create(1, 1, 1);
 		if (!m_NoGas) return false;
@@ -124,6 +173,7 @@ namespace Lunex::VulkanScene {
 	void GpuParticles::Release(Emitter& e) {
 		for (Buffer* b : { &e.Particles, &e.Order, &e.Work, &e.Keys, &e.Light, &e.Program, &e.Trails }) DestroyBuffer(*b);
 		for (Buffer& b : e.AliveReadback) DestroyBuffer(b);
+		for (auto& s : e.Samples) DestroyBuffer(s.Read);
 	}
 
 	void GpuParticles::EnsureBuffers(Emitter& e, uint32_t capacity) {
@@ -139,7 +189,7 @@ namespace Lunex::VulkanScene {
 		uint32_t size = 1024;
 		while (size < capacity) size += size / 4;
 		for (Buffer* b : { &e.Particles, &e.Order, &e.Keys, &e.Light }) DestroyBuffer(*b);
-		const auto make = [&](VkDeviceSize each) { return CreateBuffer(size * each, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT, VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT); };
+		const auto make = [&](VkDeviceSize each) { return CreateBuffer(size * each, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_SRC_BIT, VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT); };
 		e.Particles = make(kParticleSize);
 		e.Order = make(sizeof(uint32_t));
 		e.Keys = make(sizeof(uint32_t));
@@ -193,7 +243,7 @@ namespace Lunex::VulkanScene {
 		if (points > 0) e.Ring.Reset(capacity);   // (those alive have no path)
 	}
 
-	VkDescriptorSet GpuParticles::MakeSet(PassContext& pc, const Emitter& e, const ParticleEmitter& source) const {
+	VkDescriptorSet GpuParticles::MakeSet(PassContext& pc, const Emitter& e, const ParticleEmitter& source, VkBuffer emitters) const {
 		VulkanTexture2D* const sprite = source.Sprite;
 		const Image3D* const gas = source.Gas ? pc.Resources.Gas.GetVelocity(source.Gas) : nullptr;
 		auto& ctx = VulkanContext::Get();
@@ -205,7 +255,7 @@ namespace Lunex::VulkanScene {
 		if (vkAllocateDescriptorSets(ctx.GetDevice(), &alloc, &set) != VK_SUCCESS) return VK_NULL_HANDLE;
 		// (what an emitter does not have is not read either: any buffer will do)
 		const VkDescriptorBufferInfo buffers[8] = {
-			{ pc.Frame.Emitters.Buf.Handle, 0, VK_WHOLE_SIZE }, { e.Particles.Handle, 0, VK_WHOLE_SIZE }, { e.Order.Handle, 0, VK_WHOLE_SIZE },
+			{ emitters, 0, VK_WHOLE_SIZE }, { e.Particles.Handle, 0, VK_WHOLE_SIZE }, { e.Order.Handle, 0, VK_WHOLE_SIZE },
 			{ e.Work.Handle, 0, VK_WHOLE_SIZE }, { e.Keys.Handle, 0, VK_WHOLE_SIZE }, { e.Light.Handle, 0, VK_WHOLE_SIZE },
 			{ e.Program.Handle ? e.Program.Handle : e.Work.Handle, 0, VK_WHOLE_SIZE }, { e.Trails.Handle ? e.Trails.Handle : e.Work.Handle, 0, VK_WHOLE_SIZE } };
 		const VkDescriptorImageInfo images[4] = {
@@ -220,6 +270,69 @@ namespace Lunex::VulkanScene {
 				buffer ? nullptr : &images[i == kGasBinding ? 3 : i - 6], buffer ? &buffers[i < 6 ? i : i - 3] : nullptr, nullptr };
 		}
 		vkUpdateDescriptorSets(ctx.GetDevice(), kBindings, writes, 0, nullptr);
+		return set;
+	}
+
+	void GpuParticles::ReadSample(Emitter& e, uint32_t slot) {
+		Emitter::Sample& s = e.Samples[slot];
+		if (s.Count == 0) return;
+		e.Seen.clear();
+		e.SeenTime = s.Time;
+		const float* v = static_cast<const float*>(s.Read.Memory.Mapped);
+		for (uint32_t i = 0; i < s.Count; i++, v += kParticleSize / sizeof(float)) {   // (Particle of raster/particles/common.glsl)
+			uint32_t tint;
+			std::memcpy(&tint, v + 10, sizeof(tint));
+			if (v[3] < v[7]) e.Seen.push_back({ { v[0], v[1], v[2] }, { v[4], v[5], v[6] }, v[3], v[7], v[8], glm::unpackUnorm4x8(tint) });
+		}
+		s.Count = 0;
+	}
+
+	void GpuParticles::TakeSample(VkCommandBuffer cmd, Emitter& e, uint32_t slot, uint32_t count) {
+		const uint32_t live = e.Ring.GetLive(), capacity = e.Ring.GetCapacity();
+		count = std::min(count, kMostSeen);
+		if (count == 0) { e.Seen.clear(); return; }
+		if (live == 0) return;
+		// One of each `apart` born (a power of two: the same ones go on when there are a few more)
+		uint32_t apart = 1;
+		while (live / apart > count) apart *= 2;
+		const uint32_t oldest = e.Ring.GetBorn() - live;
+		VkBufferCopy regions[kMostSeen];
+		uint32_t n = 0;
+		for (uint32_t birth = (oldest + apart - 1) / apart * apart; birth - oldest < live && n < count; birth += apart, n++)
+			regions[n] = { (e.FirstLiving + (birth - oldest)) % capacity * kParticleSize, n * kParticleSize, kParticleSize };
+		if (n == 0) return;
+		Emitter::Sample& s = e.Samples[slot];
+		if (!s.Read.Handle) s.Read = CreateHostBuffer(kMostSeen * kParticleSize, VK_BUFFER_USAGE_TRANSFER_DST_BIT);
+		vkCmdCopyBuffer(cmd, e.Particles.Handle, s.Read.Handle, n, regions);
+		s.Count = n;
+		s.Time = e.Time;
+	}
+
+	std::vector<GpuParticles::Seen> GpuParticles::GetSeen(uint64_t id) const {
+		const auto it = m_Emitters.find(id);
+		if (it == m_Emitters.end() || !it->second.Ring.IsBusy()) return {};
+		std::vector<Seen> seen = it->second.Seen;
+		const float later = it->second.Time - it->second.SeenTime;
+		for (Seen& s : seen) { s.Position += s.Velocity * later; s.Age += later; }
+		std::erase_if(seen, [](const Seen& s) { return s.Age >= s.Life; });
+		return seen;
+	}
+
+	VkDescriptorSet GpuParticles::MakeTracedSet() {
+		const VulkanPathTracer::TracedScene scene = VulkanPathTracer::Get().GetTracedScene();
+		if (!m_TracedStep || !scene.Top || !scene.Instances) return VK_NULL_HANDLE;
+		auto& ctx = VulkanContext::Get();
+		const VkDescriptorSet set = m_TracedSets[ctx.GetFrameIndex()];
+		if (m_TracedFrame == ctx.GetFrameNumber()) return set;   // (of another view: in use already)
+		m_TracedFrame = ctx.GetFrameNumber();
+		VkWriteDescriptorSetAccelerationStructureKHR top{ VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET_ACCELERATION_STRUCTURE_KHR };
+		top.accelerationStructureCount = 1;
+		top.pAccelerationStructures = &scene.Top;
+		const VkDescriptorBufferInfo instances{ scene.Instances, 0, VK_WHOLE_SIZE };
+		const VkWriteDescriptorSet writes[2] = {
+			{ VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, &top, set, 0, 0, 1, VK_DESCRIPTOR_TYPE_ACCELERATION_STRUCTURE_KHR, nullptr, nullptr, nullptr },
+			{ VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, nullptr, set, 1, 0, 1, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, nullptr, &instances, nullptr } };
+		vkUpdateDescriptorSets(ctx.GetDevice(), 2, writes, 0, nullptr);
 		return set;
 	}
 
@@ -251,6 +364,7 @@ namespace Lunex::VulkanScene {
 				std::memcpy(&e.Alive, e.AliveReadback[slot].Memory.Mapped, sizeof(uint32_t));
 				e.AlivePending[slot] = false;
 			}
+			if (e.LastSeen != frame) ReadSample(e, slot);
 			const bool followed = e.Ring.IsBusy() && frame - e.LastSeen <= 1;
 			e.LastSeen = frame;
 			GPUEmitter data = source.Data;
@@ -293,23 +407,26 @@ namespace Lunex::VulkanScene {
 		if (m_Active.empty()) return false;
 		pc.Frame.Emitters.Ensure(m_Upload.size() * sizeof(GPUEmitter), VK_BUFFER_USAGE_STORAGE_BUFFER_BIT);
 		std::memcpy(pc.Frame.Emitters.Buf.Memory.Mapped, m_Upload.data(), m_Upload.size() * sizeof(GPUEmitter));
-		for (Active& a : m_Active) a.Set = MakeSet(pc, *a.State, *a.Source);
+		for (Active& a : m_Active) a.Set = MakeSet(pc, *a.State, *a.Source, pc.Frame.Emitters.Buf.Handle);
 
 		// ---- Compute ----
+		const VkDescriptorSet traced = MakeTracedSet();
 		const auto each = [&](Step step, int mode, auto&& wants, auto&& groups) {
-			vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, m_Steps[step]);
+			const bool rays = step == Simulate && traced;
+			const VkPipelineLayout layout = rays ? m_TracedLayout : m_Layout;
+			vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, rays ? m_TracedStep : m_Steps[step]);
 			for (size_t i = 0; i < m_Active.size(); i++) {
 				const Active& a = m_Active[i];
 				if (!a.Set || !wants(a)) continue;
-				const VkDescriptorSet sets[2] = { pc.Frame.Set0, a.Set };
-				vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, m_Layout, 0, 2, sets, 0, nullptr);
+				const VkDescriptorSet sets[3] = { pc.Frame.Set0, a.Set, traced };
+				vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, layout, 0, rays ? 3 : 2, sets, 0, nullptr);
 				const glm::ivec4 push(static_cast<int>(i), mode, ctx.HasDepthClipControl() ? 1 : 0, 0);
-				vkCmdPushConstants(cmd, m_Layout, VK_SHADER_STAGE_COMPUTE_BIT | VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT, 0, sizeof(push), &push);
+				vkCmdPushConstants(cmd, layout, VK_SHADER_STAGE_COMPUTE_BIT | VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT, 0, sizeof(push), &push);
 				vkCmdDispatch(cmd, groups(a), 1, 1);
 			}
 		};
 		const auto all = [](const Active&) { return true; };
-		const auto sorted = [](const Active& a) { return !(a.Source->Data.Flags.x & GPUEmitter::kAdditive); };
+		const auto sorted = [](const Active& a) { return !a.Source->Mesh && !(a.Source->Data.Flags.x & GPUEmitter::kAdditive); };
 		const auto particles = [](const Active& a) { return (a.State->Ring.GetLive() + kGroup - 1) / kGroup; };
 		const auto between = [&] { GpuBarrier(cmd, kCompute, kShader, kCompute, kShader); };
 
@@ -336,6 +453,7 @@ namespace Lunex::VulkanScene {
 				const VkBufferCopy copy{ kAliveOffset, 0, sizeof(uint32_t) };
 				vkCmdCopyBuffer(cmd, a.State->Work.Handle, a.State->AliveReadback[slot].Handle, 1, &copy);
 				a.State->AlivePending[slot] = true;
+				TakeSample(cmd, *a.State, slot, a.Source->Lights);
 			}
 			GpuBarrier(cmd, kTransfer, VK_ACCESS_2_TRANSFER_WRITE_BIT, VK_PIPELINE_STAGE_2_HOST_BIT, VK_ACCESS_2_HOST_READ_BIT);
 		}
@@ -346,7 +464,7 @@ namespace Lunex::VulkanScene {
 		const VkCommandBuffer cmd = pc.Cmd;
 		for (size_t i = 0; i < m_Active.size(); i++) {
 			const Active& a = m_Active[i];
-			if (!a.Set) continue;
+			if (!a.Set || a.Source->Mesh) continue;
 			const int flags = a.Source->Data.Flags.x;
 			const Look look = flags & GPUEmitter::kAdditive ? Additive : flags & GPUEmitter::kLit ? Lit : Unlit;
 			const VkDescriptorSet sets[2] = { pc.Frame.Set0, a.Set };
@@ -361,6 +479,100 @@ namespace Lunex::VulkanScene {
 			if (a.State->TrailPoints > 0) draw(m_Trails[look], kTrailDraw);
 			if (!a.Source->Program || a.Source->Program->ShowSprite) draw(m_Looks[look], 0);
 		}
+	}
+
+	void GpuParticles::DrawShadow(PassContext& pc, const std::vector<ParticleEmitter>& emitters) {
+		if (emitters.empty() || !EnsurePipelines(pc.Pipelines().Set0Layout) || !m_Shadow) return;
+		struct Caster { const ParticleEmitter* Source; const Emitter* State; };
+		std::vector<Caster> casters;
+		m_Upload.clear();
+		for (const ParticleEmitter& source : emitters) {
+			const auto it = m_Emitters.find(source.Id);
+			if (!source.CastsShadow || it == m_Emitters.end() || !it->second.Ring.IsBusy() || it->second.Epoch != source.Epoch) continue;
+			const Emitter& e = it->second;
+			if (source.Program && e.Made != source.Program) continue;   // (its new table is copied later in this frame)
+			GPUEmitter data = source.Data;
+			data.Ring = glm::ivec4(e.FirstLiving, e.Ring.GetLive(), e.Ring.GetCapacity(), e.Ring.GetLive());
+			m_Upload.push_back(data);
+			casters.push_back({ &source, &e });
+		}
+		if (casters.empty()) return;
+		pc.Frame.ShadowEmitters.Ensure(m_Upload.size() * sizeof(GPUEmitter), VK_BUFFER_USAGE_STORAGE_BUFFER_BIT);
+		std::memcpy(pc.Frame.ShadowEmitters.Buf.Memory.Mapped, m_Upload.data(), m_Upload.size() * sizeof(GPUEmitter));
+		vkCmdBindPipeline(pc.Cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, m_Shadow);
+		for (size_t i = 0; i < casters.size(); i++) {
+			const VkDescriptorSet set = MakeSet(pc, *casters[i].State, *casters[i].Source, pc.Frame.ShadowEmitters.Buf.Handle);
+			if (!set) continue;
+			const uint32_t live = casters[i].State->Ring.GetLive(), apart = (live + kMostShadows - 1) / kMostShadows;
+			const VkDescriptorSet sets[2] = { pc.Frame.Set0, set };
+			vkCmdBindDescriptorSets(pc.Cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, m_Layout, 0, 2, sets, 0, nullptr);
+			const glm::ivec4 push(static_cast<int>(i), static_cast<int>(apart), 0, 0);
+			vkCmdPushConstants(pc.Cmd, m_Layout, VK_SHADER_STAGE_COMPUTE_BIT | VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT, 0, sizeof(push), &push);
+			vkCmdDraw(pc.Cmd, 4, live / apart, 0, 0);
+			pc.Stats.DrawCalls++;
+		}
+	}
+
+	void GpuParticles::PlaceMeshes(PassContext& pc, const SceneFrameData& data, uint32_t firstInstance) {
+		if (data.Crowds.empty()) return;
+		const bool ready = EnsurePipelines(pc.Pipelines().Set0Layout) && m_Place;
+		m_Upload.clear();
+		struct Placing { const MeshCrowd* Crowd; VkDescriptorSet Set; };
+		std::vector<Placing> placing;
+		std::vector<std::pair<const Emitter*, const ParticleEmitter*>> sources;
+		for (const MeshCrowd& crowd : data.Crowds) {
+			const auto source = std::find_if(data.Emitters.begin(), data.Emitters.end(), [&](const ParticleEmitter& e) { return e.Id == crowd.Emitter; });
+			const auto it = m_Emitters.find(crowd.Emitter);
+			if (!ready || source == data.Emitters.end() || it == m_Emitters.end()) {
+				// Nobody will write them: nothing, instead of what the memory had
+				std::memset(static_cast<GPUInstance*>(pc.Frame.Instances.Buf.Memory.Mapped) + firstInstance + crowd.First, 0, crowd.Count * sizeof(GPUInstance));
+				continue;
+			}
+			const Emitter& e = it->second;
+			GPUEmitter g = source->Data;
+			// (paused, they do not move)
+			g.Time.x = source->Seconds > 0.0f ? e.StepSeconds : 0.0f;
+			g.PrevWorld = source->Seconds > 0.0f ? e.World : g.World;
+			g.Ring = glm::ivec4(e.FirstLiving, crowd.Count, e.Ring.GetCapacity(), crowd.Count);
+			if (!e.Program.Handle) g.Flags.x &= ~GPUEmitter::kProgram;
+			m_Upload.push_back(g);
+			placing.push_back({ &crowd, VK_NULL_HANDLE });
+			sources.push_back({ &e, &*source });
+		}
+		if (placing.empty()) return;
+		pc.Frame.MeshEmitters.Ensure(m_Upload.size() * sizeof(GPUEmitter), VK_BUFFER_USAGE_STORAGE_BUFFER_BIT);
+		std::memcpy(pc.Frame.MeshEmitters.Buf.Memory.Mapped, m_Upload.data(), m_Upload.size() * sizeof(GPUEmitter));
+
+		const VkDevice device = VulkanContext::Get().GetDevice();
+		VkDescriptorSet out = VK_NULL_HANDLE;
+		VkDescriptorSetAllocateInfo alloc{ VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO };
+		alloc.descriptorPool = pc.Frame.Pool;
+		alloc.descriptorSetCount = 1;
+		alloc.pSetLayouts = &m_PlaceSetLayout;
+		if (vkAllocateDescriptorSets(device, &alloc, &out) == VK_SUCCESS) {
+			const VkDescriptorBufferInfo buffers[2] = { { pc.Frame.Instances.Buf.Handle, 0, VK_WHOLE_SIZE }, { pc.Frame.Bones.Buf.Handle, 0, VK_WHOLE_SIZE } };
+			const VkWriteDescriptorSet write{ VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, nullptr, out, 0, 0, 1, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, nullptr, &buffers[0], nullptr };
+			VkWriteDescriptorSet writes[2] = { write, write };
+			writes[1].dstBinding = 1;
+			writes[1].pBufferInfo = &buffers[1];
+			vkUpdateDescriptorSets(device, 2, writes, 0, nullptr);
+			for (size_t i = 0; i < placing.size(); i++) placing[i].Set = MakeSet(pc, *sources[i].first, *sources[i].second, pc.Frame.MeshEmitters.Buf.Handle);
+		}
+		GpuBarrier(pc.Cmd, kCompute, VK_ACCESS_2_SHADER_WRITE_BIT, kCompute, VK_ACCESS_2_SHADER_READ_BIT);
+		vkCmdBindPipeline(pc.Cmd, VK_PIPELINE_BIND_POINT_COMPUTE, m_Place);
+		for (size_t i = 0; i < placing.size(); i++) {
+			const MeshCrowd& crowd = *placing[i].Crowd;
+			if (!placing[i].Set) {
+				std::memset(static_cast<GPUInstance*>(pc.Frame.Instances.Buf.Memory.Mapped) + firstInstance + crowd.First, 0, crowd.Count * sizeof(GPUInstance));
+				continue;
+			}
+			const VkDescriptorSet sets[3] = { pc.Frame.Set0, placing[i].Set, out };
+			vkCmdBindDescriptorSets(pc.Cmd, VK_PIPELINE_BIND_POINT_COMPUTE, m_PlaceLayout, 0, 3, sets, 0, nullptr);
+			const glm::ivec4 push(static_cast<int>(i), static_cast<int>(firstInstance + crowd.First), 0, static_cast<int>(data.FirstCrowdMatrix + crowd.First));
+			vkCmdPushConstants(pc.Cmd, m_PlaceLayout, VK_SHADER_STAGE_COMPUTE_BIT | VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT, 0, sizeof(push), &push);
+			vkCmdDispatch(pc.Cmd, (crowd.Count + kGroup - 1) / kGroup, 1, 1);
+		}
+		GpuBarrier(pc.Cmd, kCompute, VK_ACCESS_2_SHADER_WRITE_BIT, VK_PIPELINE_STAGE_2_VERTEX_SHADER_BIT | VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT, VK_ACCESS_2_SHADER_READ_BIT);
 	}
 
 	GpuParticles::Living GpuParticles::GetLiving(uint64_t id) const {

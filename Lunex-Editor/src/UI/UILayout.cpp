@@ -5,6 +5,7 @@
 
 #include "stpch.h"
 #include "UILayout.h"
+#include "UI/Controls/ContextMenu.h"
 
 namespace Lunex::UI {
 
@@ -216,11 +217,11 @@ namespace Lunex::UI {
 			}
 		}
 		
-		if (canRemove && ImGui::BeginPopup("ComponentSettings")) {
-			if (ImGui::MenuItem("Remove component")) {
+		if (canRemove && ContextMenu::Begin("ComponentSettings")) {
+			if (ContextMenu::DangerItem("Remove component", Icon::Trash)) {
 				result.removeClicked = true;
 			}
-			ImGui::EndPopup();
+			ContextMenu::End();
 		}
 		
 		if (result.isOpen) {

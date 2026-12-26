@@ -78,7 +78,14 @@ namespace Lunex::VulkanScene {
 					}
 					else o.Is = mesh.Type == ModelType::Sphere ? Obstacle::Kind::Sphere : mesh.Type == ModelType::Cylinder ? Obstacle::Kind::Cylinder : Obstacle::Kind::Box;
 				}
-				else o.Source = mesh.MeshModel;
+				else {
+					o.Source = mesh.MeshModel;
+					if (Place(o.World, placed)) {
+						o.Rigid = placed.Rigid;
+						o.Half = (localMax - localMin) * 0.5f * placed.Size;
+						o.Rigid[3] = o.World * glm::vec4((localMin + localMax) * 0.5f, 1.0f);
+					}
+				}
 				out.push_back(std::move(o));
 			}
 			return out;
@@ -138,6 +145,14 @@ namespace Lunex::VulkanScene {
 
 		void AddSolids(const std::vector<Obstacle>& obstacles, const Box& box, GasDomain& out) {
 			uint64_t key = 14695981039346656037ull;
+			const auto add = [&out](const Obstacle& o, GPUGasSolid::Kind kind) {
+				GPUGasSolid& g = out.Data.Solids[out.Solids.size()];
+				g.ToShape = glm::inverse(o.Rigid) * out.Data.ToWorld;
+				g.Shape = glm::vec4(o.Half, static_cast<float>(kind));
+				g.Middle = out.Data.ToGrid * o.Rigid[3];
+				out.Solids.push_back({ o.Entity, o.Rigid });
+			};
+			std::vector<const Obstacle*> meshes;
 			for (const Obstacle& o : obstacles) {
 				if (!Touch(box, o.Min, o.Max)) continue;
 				// (smaller than a cell: it would come and go between them)
@@ -145,11 +160,7 @@ namespace Lunex::VulkanScene {
 				if (std::max(size.x, std::max(size.y, size.z)) < out.Grid.CellSize) continue;
 				if (o.Is != Obstacle::Kind::Mesh) {
 					if (out.Solids.size() >= kMaxGasSolids) continue;
-					GPUGasSolid& g = out.Data.Solids[out.Solids.size()];
-					g.ToShape = glm::inverse(o.Rigid) * out.Data.ToWorld;
-					g.Shape = glm::vec4(o.Half, static_cast<float>(o.Is == Obstacle::Kind::Sphere ? GPUGasSolid::Sphere : o.Is == Obstacle::Kind::Cylinder ? GPUGasSolid::Cylinder : GPUGasSolid::Box));
-					g.Middle = out.Data.ToGrid * o.Rigid[3];
-					out.Solids.push_back({ o.Entity, o.Rigid });
+					add(o, o.Is == Obstacle::Kind::Sphere ? GPUGasSolid::Sphere : o.Is == Obstacle::Kind::Cylinder ? GPUGasSolid::Cylinder : GPUGasSolid::Box);
 					continue;
 				}
 				GasSolidMesh mesh{ o.Source.get(), out.Data.ToGrid * o.World };
@@ -162,9 +173,12 @@ namespace Lunex::VulkanScene {
 				for (int column = 0; column < 4; column++) rounded[column] = glm::round(rounded[column]) + 0.0f;
 				key = Mix(key, &rounded, sizeof(rounded));
 				out.Meshes.push_back(mesh);
+				if (o.Half != glm::vec3(0.0f)) meshes.push_back(&o);
 				out.KeepAlive.push_back(o.Source);
 			}
 			out.MeshKey = out.Meshes.empty() ? 0 : std::max<uint64_t>(key, 1);
+			// (their speed, in the room that is left; the simulation takes out the ones that stand still)
+			for (const Obstacle* o : meshes) if (out.Solids.size() < kMaxGasSolids) add(*o, GPUGasSolid::Motion);
 			out.Data.Counts.y = static_cast<int>(out.Solids.size());
 		}
 
@@ -201,6 +215,7 @@ namespace Lunex::VulkanScene {
 			GasDomain& out = f.Domain;
 			out.Id = c.State.Id;
 			out.Epoch = c.State.Epoch;
+			out.CastsShadow = c.CastShadow;
 			out.Time = c.State.Time;
 			out.Distance = glm::distance(view.CameraPosition, glm::vec3(where.Rigid[3]));
 			out.Grid = GasGrid::Fit(where.Size, Quality::Scaled(c.Resolution, Quality::Get().GasResolution));

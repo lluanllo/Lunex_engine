@@ -79,6 +79,7 @@ namespace Lunex {
 		ScriptBindings::BindRagdollService();
 		ScriptBindings::BindDestructionService();
 		ScriptBindings::BindSoftBodyService();
+		ScriptBindings::BindFireService();
 		ScriptBindings::BindWaterService();
 		ScriptBindings::BindStyleService();
 		ScriptBindings::BindRigService();

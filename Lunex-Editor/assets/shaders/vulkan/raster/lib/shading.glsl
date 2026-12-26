@@ -106,6 +106,18 @@ float CloudShadow(int light, vec3 p) {
 	float over = clamp((p.y - F.CloudMap.w) / max(F.CloudInfo.y - F.CloudMap.w, 1.0), 0.0, 1.0);
 	return mix(1.0, textureLod(uCloudShadow, vec3(uv + 0.5, 0.5), 0.0).r, F.CloudSun.w * inside * (1.0 - over));
 }
+// Sun light that smoke (gas domains, particles) lets reach p. The map holds, along each ray of the light, how much light the
+// smoke stops and where: the sums of its depth and of its square, so that p can be in the middle of it too
+layout(set = 0, binding = 28) uniform sampler2D uSmokeShadow;
+float SmokeShadow(int light, vec3 p) {
+	if (F.SmokeInfo.y < 0.5 || light != int(F.SmokeInfo.x)) return 1.0;
+	vec3 q = (F.SmokeMap * vec4(p, 1.0)).xyz;
+	if (max(abs(q.x), abs(q.y)) >= 1.0) return 1.0;
+	vec3 m = textureLod(uSmokeShadow, q.xy * 0.5 + 0.5, 0.0).rgb;
+	if (m.x < 1e-4) return 1.0;
+	float middle = m.y / m.x, spread = sqrt(max(m.z / m.x - middle * middle, F.SmokeInfo.z * F.SmokeInfo.z));
+	return exp(-m.x / (1.0 + exp(clamp(1.7 * (middle - q.z) / spread, -40.0, 40.0))));
+}
 #include "octahedral.glsl"
 #include "probes.glsl"
 
@@ -340,7 +352,7 @@ vec3 Shade(vec3 P, vec3 N, vec3 V, vec3 albedo, vec3 F0, float metallic, float r
 		if (sun && F.ShadowParams.x > 0.5) { shadow = SunShadow(P, N, Ld) * gSunContact; gSunShadow = shadow; }
 		// (a light too faint here to matter needs no shadow)
 		else if (type != 0 && l.Cone.z >= 0.0 && max(radiance.r, max(radiance.g, radiance.b)) > 1e-4) shadow = LocalShadowAt(int(l.Cone.z), type, P, N, l.PosRange.xyz, 1.0);
-		if (type == 0) shadow *= CloudShadow(i, P);
+		if (type == 0) shadow *= CloudShadow(i, P) * SmokeShadow(i, P);
 		if (volumeCount() > 0) shadow *= VolumeShadow(P, Ld, type == 0 ? 1e4 : length(l.PosRange.xyz - P));
 #ifdef LNX_STYLE_LIGHT
 		Lo += LNX_STYLE_LIGHT(styled, LightRay(Ld, radiance / PI, shadow, type));

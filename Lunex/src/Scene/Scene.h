@@ -42,6 +42,9 @@ namespace Lunex {
 			~Scene();
 			
 			static Ref<Scene> Copy(Ref<Scene> other);
+			// Which world this is: another for every scene, the same for its copies (Play). What is learned about a
+			// world over the frames (bounced light...) is forgotten when it changes
+			UUID GetWorld() const { return m_World; }
 			
 			// ========== ENTITY MANAGEMENT ==========
 			Entity CreateEntity(const std::string& name = std::string());
@@ -182,6 +185,7 @@ namespace Lunex {
 			void ForgetID(entt::registry& registry, entt::entity entity);
 			entt::registry m_Registry;
 			SceneContext m_Context;
+			UUID m_World;
 			bool m_Paused = false;
 			uint32_t m_PendingSteps = 0;
 			

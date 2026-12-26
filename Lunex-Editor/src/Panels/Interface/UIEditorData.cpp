@@ -1,5 +1,6 @@
 #include "stpch.h"
 #include "Panels/UIEditorPanel.h"
+#include "UI/Controls/ContextMenu.h"
 
 #include "Interface/UIText.h"
 #include "Project/Project.h"
@@ -177,10 +178,11 @@ namespace Lunex {
 					if (missing) ImGui::PushStyleColor(ImGuiCol_FrameBg, ImVec4(0.45f, 0.16f, 0.12f, 0.55f));
 					m_TableDirty |= Cell("##cell", row[static_cast<size_t>(c)]);
 					if (missing) ImGui::PopStyleColor();
-					if (c == 0 && ImGui::BeginPopupContextItem("##row")) {
-						if (ImGui::MenuItem("Copy as #key")) ImGui::SetClipboardText(("#" + row[0]).c_str());
-						if (ImGui::MenuItem("Delete row")) remove = static_cast<int>(r);
-						ImGui::EndPopup();
+					if (c == 0 && UI::ContextMenu::BeginForLastItem("##row")) {
+						if (UI::ContextMenu::Item("Copy as #key", UI::Icon::File)) ImGui::SetClipboardText(("#" + row[0]).c_str());
+						ImGui::Separator();
+						if (UI::ContextMenu::DangerItem("Delete row", UI::Icon::Trash)) remove = static_cast<int>(r);
+						UI::ContextMenu::End();
 					}
 					ImGui::PopID();
 				}

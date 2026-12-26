@@ -38,9 +38,61 @@ namespace Lunex::VulkanScene {
 			g.Sheet = glm::vec4(static_cast<float>(std::max(ps.SheetColumns, 1)), static_cast<float>(std::max(ps.SheetRows, 1)), ps.SheetCycles, ps.SheetRandomStart ? 1.0f : 0.0f);
 			g.Time = glm::vec4(0.0f, 0.0f, glm::radians(ps.StartRotation));
 			g.Flags = glm::ivec4((ps.CollideWithGround ? GPUEmitter::kGround : 0) | (ps.CollideWithScene ? GPUEmitter::kScene : 0) |
-				(ps.Lit ? GPUEmitter::kLit : 0) | (ps.AdditiveBlend ? GPUEmitter::kAdditive : 0) | (ps.Program ? GPUEmitter::kProgram : 0), entity, static_cast<int>(ps.Gpu.Id * 2654435761ull & 0x7FFFFFFF), 0);
+				(ps.Lit ? GPUEmitter::kLit : 0) | (ps.AdditiveBlend ? GPUEmitter::kAdditive : 0) | (ps.Program ? GPUEmitter::kProgram : 0) | (ps.Mode == PSC::RenderMode::Mesh ? GPUEmitter::kMesh : 0), entity, static_cast<int>(ps.Gpu.Id * 2654435761ull & 0x7FFFFFFF), 0);
 			return g;
 		}
+
+		constexpr size_t kMostLit = 256;   // lamps of particles in a frame
+	}
+
+	float ParticleReach(const PSC& ps, const glm::mat4& world) {
+		const float life = std::max(ps.Lifetime.x, ps.Lifetime.y), speed = std::max(std::abs(ps.Speed.x), std::abs(ps.Speed.y));
+		// (the drag stops them after a while)
+		const float time = ps.Drag > 0.01f ? (1.0f - std::exp(-ps.Drag * life)) / ps.Drag : life;
+		float reach = ps.Shape == PSC::EmitterShape::Box ? glm::length(ps.BoxSize) * 0.5f : ps.ShapeRadius;
+		if (ps.Program) {
+			reach = 0.0f;
+			for (const ParticleProgram::Birth& b : ps.Program->Births) reach = std::max(reach, glm::length(b.Position));
+			reach += glm::length(ps.Program->Wind) * life + 0.5f * glm::length(ps.Program->Push) * time * time;
+		}
+		reach *= std::max(glm::length(glm::vec3(world[0])), std::max(glm::length(glm::vec3(world[1])), glm::length(glm::vec3(world[2]))));
+		reach += speed * time + 0.5f * 9.81f * std::abs(ps.GravityScale) * time * time;
+		return std::min(reach + std::max(ps.StartSize.x, ps.StartSize.y) * std::max(1.0f, ps.EndSizeScale), 60.0f);
+	}
+
+	void GatherParticleLights(Scene& scene, const VulkanRenderView& view, const GpuParticles& particles, SceneFrameData& data) {
+		if (view.ViewID >= kPreviewFirstView) return;
+		size_t room = kMostLit;
+		ParticleSystem::ForEachEmitter(scene, [&](entt::entity e, PSC& ps) {
+			if (ps.LightIntensity <= 0.0f || ps.LightCount <= 0 || scene.IsHidden(e)) return;
+			const glm::mat4 world = scene.GetWorldTransform(Entity{ e, &scene });
+			const auto add = [&](const glm::vec3& at, float t, float size, const glm::vec4& tint) {
+				if (room == 0) return;
+				// (as bright as they look: they come and go with it)
+				const glm::vec4 look = ParticleSystem::ColorAt(ps, t) * tint;
+				const glm::vec3 color = glm::max(glm::vec3(look), 0.0f) * glm::clamp(look.a, 0.0f, 1.0f) * ps.LightIntensity;
+				const float power = std::max(color.r, std::max(color.g, color.b));
+				if (!(power > 1e-3f)) return;
+				const float range = std::clamp(std::sqrt(power / 0.02f), 0.5f, 40.0f);
+				GPULight l;
+				l.PosRange = glm::vec4(ps.WorldSpace ? at : glm::vec3(world * glm::vec4(at, 1.0f)), range);
+				l.DirType = glm::vec4(0.0f, -1.0f, 0.0f, 1.0f);
+				l.Color = glm::vec4(color / power, power * std::max(range * range * 0.01f, 1.0f));
+				l.Cone = glm::vec4(1.0f, 0.0f, -1.0f, 1.0f);
+				l.Axis = glm::vec4(0.0f, 0.0f, 0.0f, std::min(size * 0.5f, range * 0.25f));
+				data.Lights.push_back(l);
+				room--;
+			};
+			if (ps.UsesGpu()) {
+				for (const GpuParticles::Seen& s : particles.GetSeen(ps.Gpu.Id)) add(s.Position, s.Age / s.Life, s.Size, s.Tint);
+				return;
+			}
+			const size_t apart = (ps.Particles.size() + ps.LightCount - 1) / ps.LightCount;
+			for (size_t i = 0; i < ps.Particles.size(); i += apart) {
+				const PSC::Particle& p = ps.Particles[i];
+				add(p.Position, std::clamp(p.Age / p.Life, 0.0f, 1.0f), p.Size, p.Tint);
+			}
+		});
 	}
 
 	void GatherParticles(Scene& scene, const VulkanRenderView& view, const GpuParticles& particles, SceneFrameData& data) {
@@ -61,6 +113,10 @@ namespace Lunex::VulkanScene {
 			ps.Gpu.Seconds = 0.0f;
 			ps.Gpu.Born = 0;
 			out.Program = ps.Program;
+			out.CastsShadow = ps.CastShadow && !ps.AdditiveBlend && ps.Mode == PSC::RenderMode::Billboard;   // (models: as any mesh)
+			out.Reach = ParticleReach(ps, world);
+			out.Mesh = ps.Mode == PSC::RenderMode::Mesh;
+			out.Lights = ps.LightIntensity > 0.0f ? static_cast<uint32_t>(std::max(ps.LightCount, 0)) : 0;
 			ps.Gpu.Alive = particles.GetAlive(ps.Gpu.Id);
 		});
 		// (stable: the emitters of an effect are drawn in the order they were joined)

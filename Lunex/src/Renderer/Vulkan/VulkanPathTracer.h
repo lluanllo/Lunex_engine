@@ -159,6 +159,10 @@ namespace Lunex {
 		// The light of a raster view with the scene of `input`: probes (rays ready for compute shaders after
 		// it) and caustics (photon map ready for fragment shaders); false while it cannot (materials compiling)
 		bool TraceRasterLight(VkCommandBuffer cmd, const PathTraceInput& input, const RasterLightRequest& request);
+		// The scene as the rays of this frame found it (after Render or TraceRasterLight), for other compute shaders:
+		// shared/traced_scene.glsl. Null handles: nothing was traced
+		struct TracedScene { VkAccelerationStructureKHR Top = VK_NULL_HANDLE; VkBuffer Instances = VK_NULL_HANDLE; };
+		TracedScene GetTracedScene() const;
 		// Where the next TraceRasterLight leaves its photons (descriptor sets are written before it; the
 		// buffers stay until the photon count changes). Invalid until the tracer started
 		CausticMap ReserveRasterCaustics();
@@ -203,10 +207,13 @@ namespace Lunex {
 
 	private:
 		VulkanPathTracer() = default;
+		void KeepScene(const TracedScene& scene);
 		struct Impl;
 		Impl* m = nullptr;
 		Statistics m_Stats;
 		std::string m_Capture;
+		TracedScene m_Scene;
+		uint64_t m_SceneFrame = ~0ull;
 	};
 
 }

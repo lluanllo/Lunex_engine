@@ -122,6 +122,15 @@ namespace Lunex {
 	// FRAME
 	// ============================================================================
 
+	void VulkanPathTracer::KeepScene(const TracedScene& scene) {
+		m_Scene = scene;
+		m_SceneFrame = VulkanContext::Get().GetFrameNumber();
+	}
+
+	VulkanPathTracer::TracedScene VulkanPathTracer::GetTracedScene() const {
+		return m_SceneFrame == VulkanContext::Get().GetFrameNumber() ? m_Scene : TracedScene{};
+	}
+
 	bool VulkanPathTracer::Render(VkCommandBuffer cmd, const PathTraceInput& in) {
 		if (!m || m->Failed || !m->Materials.CanDraw() || in.View >= kMaxViews || !in.Items) return false;
 		RequestMaterials(*in.Items);
@@ -148,6 +157,7 @@ namespace Lunex {
 		GPUFrame frame = Stages::MakeFrameData(fc, scene, plan);
 		CausticPlan caustics = Stages::PlanCaustics(fc, scene, plan, frame);
 		Stages::UploadFrame(fc, scene, frame, caustics);
+		KeepScene(scene.TlasCount > 0 ? TracedScene{ fc.Slot.Top.Handle, fc.Slot.GpuInstances.Handle } : TracedScene{});
 		PrepareMicromapBake(scene.Bake, !plan.Done);
 		Stages::WriteDescriptors(fc, scene.Bake);
 
@@ -210,6 +220,7 @@ namespace Lunex {
 		frame.Accum.x = 0;
 		frame.Counts.w = 0;
 		Stages::UploadFrame(fc, scene, frame, caustics);
+		KeepScene(scene.TlasCount > 0 ? TracedScene{ fc.Slot.Top.Handle, fc.Slot.GpuInstances.Handle } : TracedScene{});
 		Stages::WriteDescriptors(fc, scene.Bake);
 		// The photon map holds while the light, the casters and the radius (a twentieth either way) stay
 		uint64_t photonKey = Hash(Stages::LightingState(fc, scene), caustics.Photons);
