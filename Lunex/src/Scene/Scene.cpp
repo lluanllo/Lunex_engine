@@ -40,6 +40,7 @@
 #include "Scene/Systems/GeometryNodesSystem.h"
 #include "Scene/Systems/TerrainSystem.h"
 #include "Scene/Systems/VolumeSystem.h"
+#include "Scene/Systems/ForceFieldSystem.h"
 #include "Scene/Systems/GasSystem.h"
 #include "Scene/Systems/RagdollSystem.h"
 #include "Scene/Systems/UISystem.h"
@@ -167,6 +168,11 @@ namespace Lunex {
 		auto water = std::make_unique<WaterSystem>();
 		water->OnAttach(m_Context);
 		m_Systems.push_back(std::move(water));
+
+		// Force fields (priority: 199) - what they push moves in the step that follows
+		auto fields = std::make_unique<ForceFieldSystem>();
+		fields->OnAttach(m_Context);
+		m_Systems.push_back(std::move(fields));
 
 		// Volumes (priority: 300) - the noise of smoke and clouds drifts while playing
 		auto volumes = std::make_unique<VolumeSystem>();
@@ -776,6 +782,10 @@ namespace Lunex {
 
 	template<>
 	void Scene::OnComponentAdded<WaterComponent>(Entity entity, WaterComponent& component) {
+	}
+
+	template<>
+	void Scene::OnComponentAdded<ForceFieldComponent>(Entity entity, ForceFieldComponent& component) {
 	}
 
 	template<>

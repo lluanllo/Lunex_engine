@@ -29,7 +29,7 @@ namespace Lunex::VulkanScene {
 	public:
 		// One step of the emitters that have one to do, and what this view draws of each (outside a render pass; the
 		// depth readable by the shaders). False: nothing to draw
-		bool Update(PassContext& pc, const std::vector<ParticleEmitter>& emitters);
+		bool Update(PassContext& pc, const std::vector<ParticleEmitter>& emitters, const ForceFields& forces);
 		// The sprites Update left ready, the farthest emitter first (inside a render pass: HDR, entities, depth read-only)
 		void Draw(PassContext& pc);
 

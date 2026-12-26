@@ -33,6 +33,16 @@ void main() {
 		vec3 p = centre * h * D.Eddies.z;
 		stir = (Stir(p + D.Step.z * D.Eddies.w * vec3(0.3, -1.0, 0.2) + D.Step.w) + 0.5 * Stir(p * 2.1 - D.Step.z * D.Eddies.w * 1.7)) * D.Eddies.y * busy;
 	}
+	// What the fields of the scene do here, in the grid's axes. (Only what is in the air feels a push: all of it would
+	// have nowhere to go)
+	FieldEffect field = kNoEffect;
+	if (D.Own.y > 0) {
+		vec3 at = (D.ToWorld * vec4(centre, 1.0)).xyz;
+		for (int i = 0; i < D.Own.y; i++) AddField(D.Fields[i], at, field);
+		mat3 turn = mat3(D.ToGrid) * h;
+		field.Air = turn * field.Air;
+		field.Push = turn * field.Push * busy;
+	}
 	vec3 u;
 	for (int a = 0; a < 3; a++) {
 		vec3 g = centre;
@@ -47,6 +57,10 @@ void main() {
 		float push = D.Up[a] * 9.81 * (D.Up.w * q.x - D.Wind.w * q.z) + swirl[a] + stir[a];
 		v += push * dt;
 		v = mix(v, D.Wind[a], 1.0 - exp(-D.Grow.w * dt));
+		if (D.Own.y > 0) {
+			v += field.Push[a] * dt;
+			v = mix(v, field.Air[a], 1.0 - exp(-4.0 * field.Blow * dt)) * exp(-field.Thick * dt);
+		}
 		u[a] = abs(v) < 1e4 ? v : 0.0;   // (nor what is not a number)
 	}
 	imageStore(uOut, c, vec4(clamp(u, vec3(-200.0), vec3(200.0)), 0.0));

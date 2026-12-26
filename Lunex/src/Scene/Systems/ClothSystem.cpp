@@ -1,4 +1,5 @@
 #include "stpch.h"
+#include "Scene/Systems/ForceFieldSystem.h"
 #include "ClothSystem.h"
 
 #include "Scene/Components.h"
@@ -190,6 +191,7 @@ namespace Lunex {
 		glm::mat4 PinWorld{ 1.0f };
 		glm::vec3 Gravity{ 0.0f, -9.81f, 0.0f };
 		std::vector<Cloth::Collider> Colliders;
+		ForceFields Fields;
 		struct Push { btRigidBody* Body; btVector3 Impulse, At; };
 		std::vector<Push> Pushes;
 	};
@@ -211,6 +213,7 @@ namespace Lunex {
 		const float dt = std::min(static_cast<float>(ts), 1.0f / 30.0f);
 		if (dt <= 0.0f) return;
 		std::vector<Work> work;
+		const ForceFields fields = ForceFieldSystem::Gather(*m_Context->OwningScene, ForceField::Cloth);
 		for (auto e : m_Context->Registry->view<ClothComponent, TransformComponent, MeshComponent>()) {
 			auto& cloth = m_Context->Registry->get<ClothComponent>(e);
 			if (!cloth.Runtime) Build(e, cloth);   // spawned while running
@@ -218,7 +221,7 @@ namespace Lunex {
 			Work w;
 			w.Entity = e;
 			w.Cloth = &cloth;
-			Prepare(w, dt);
+			Prepare(w, fields, dt);
 			work.push_back(std::move(w));
 		}
 		// Every cloth on its own; what they do to the bodies is applied afterwards, in order
@@ -302,7 +305,7 @@ namespace Lunex {
 		}
 	}
 
-	void ClothSystem::Prepare(Work& work, float dt) {
+	void ClothSystem::Prepare(Work& work, const ForceFields& fields, float dt) {
 		ClothComponent& cloth = *work.Cloth;
 		auto& particles = cloth.Runtime->Particles;
 		const entt::entity e = work.Entity;
@@ -327,6 +330,7 @@ namespace Lunex {
 			work.Gravity = FromBt(world->getGravity());
 			glm::vec3 mn(1e30f), mx(-1e30f);
 			for (const auto& p : particles) { mn = glm::min(mn, p.Position); mx = glm::max(mx, p.Position); }
+			if (!fields.Empty()) work.Fields = ForceFieldSystem::For(fields, ForceField::Cloth, mn, mx, world);
 			const glm::vec3 margin(cloth.Thickness + 0.25f);
 			OverlapCallback overlap;
 			world->getBroadphase()->aabbTest(ToBt(mn - margin), ToBt(mx + margin), overlap);
@@ -375,6 +379,12 @@ namespace Lunex {
 		// Gusts change slowly: once per step for each triangle, not every substep
 		const bool windy = glm::length(windBase) > 1e-4f;
 		const bool aero = windy || cloth.AirDrag > 0.0f;
+		// (the fields too change slowly: once per step, for each particle)
+		std::vector<FieldEffect> effects;
+		if (!work.Fields.Empty()) {
+			effects.reserve(particles.size());
+			for (const auto& p : particles) effects.push_back(work.Fields.At(p.Position));
+		}
 		std::vector<float> gusts;
 		if (windy) {
 			gusts.assign(rt.TriangleAlive.size(), 1.0f);
@@ -394,7 +404,8 @@ namespace Lunex {
 					const glm::vec3 n = glm::cross(b.Position - a.Position, c.Position - a.Position);
 					const float area2 = glm::length(n);
 					if (area2 < 1e-8f) continue;
-					const glm::vec3 wind = windy ? windBase * gusts[t] : glm::vec3(0.0f);
+					glm::vec3 wind = windy ? windBase * gusts[t] : glm::vec3(0.0f);
+					if (!effects.empty()) for (int k = 0; k < 3; k++) wind += effects[rt.Triangles[t * 3 + k]].Air / 3.0f;
 					const glm::vec3 rel = wind - (a.Velocity + b.Velocity + c.Velocity) / 3.0f;
 					const glm::vec3 unit = n / area2;
 					const glm::vec3 force = unit * glm::dot(unit, rel) * (area2 * 0.5f) * cloth.AirDrag;
@@ -405,6 +416,10 @@ namespace Lunex {
 			const float pinT = static_cast<float>(s + 1) / substeps;
 			for (auto& p : particles) {
 				p.Previous = p.Position;
+				if (!effects.empty() && p.InvMass > 0.0f) {
+					const FieldEffect& at = effects[static_cast<size_t>(&p - particles.data())];
+					p.Velocity = (p.Velocity + at.Push * h) * std::exp(-at.Thick * h);
+				}
 				if (p.InvMass == 0.0f) {
 					const glm::vec3 goal = glm::vec3(pinWorld * glm::vec4(p.PinLocal, 1.0f));
 					p.Position += (goal - p.Position) * (1.0f / static_cast<float>(substeps - s));

@@ -459,6 +459,12 @@ namespace Lunex::UI {
 					p.Line(0.5f + std::cos(a) * 0.2f, 0.5f + std::sin(a) * 0.2f, 0.5f + std::cos(a) * out, 0.5f + std::sin(a) * out);
 				}
 				break;
+			case Icon::Wind:
+				// Three lines of air, the ends of two curled
+				p.Line(0.08f, 0.36f, 0.58f, 0.36f); p.Line(0.58f, 0.36f, 0.7f, 0.29f); p.Line(0.7f, 0.29f, 0.7f, 0.18f); p.Line(0.7f, 0.18f, 0.58f, 0.13f); p.Line(0.58f, 0.13f, 0.5f, 0.2f);
+				p.Line(0.08f, 0.53f, 0.92f, 0.53f);
+				p.Line(0.2f, 0.7f, 0.66f, 0.7f); p.Line(0.66f, 0.7f, 0.77f, 0.77f); p.Line(0.77f, 0.77f, 0.75f, 0.88f); p.Line(0.75f, 0.88f, 0.62f, 0.9f);
+				break;
 			case Icon::EntityEmpty:
 			default:
 				p.Line(0.5f, 0.08f, 0.5f, 0.92f);

@@ -97,7 +97,7 @@ namespace Lunex::VulkanScene {
 
 	// An emitter of GPU particles (raster/particles/common.glsl, where each value is explained)
 	struct GPUEmitter {
-		enum Flag { kGround = 1, kScene = 2, kLit = 4, kAdditive = 8, kTexture = 16, kProgram = 32, kTrail = 64, kMesh = 128 };
+		enum Flag { kGround = 1, kScene = 2, kLit = 4, kAdditive = 8, kTexture = 16, kProgram = 32, kTrail = 64, kMesh = 128, kFields = 256 };
 		glm::mat4 World{ 1.0f }, PrevWorld{ 1.0f }, Inverse{ 1.0f };
 		glm::vec4 StartColor{ 1.0f }, MidColor{ 1.0f }, EndColor{ 1.0f };
 		glm::vec4 Life{ 0.0f }, Size{ 0.0f }, Look{ 0.0f }, Spin{ 0.0f }, Shape{ 0.0f }, Box{ 0.0f }, Forces{ 0.0f }, Turbulence{ 0.0f }, Sheet{ 0.0f }, Time{ 0.0f };

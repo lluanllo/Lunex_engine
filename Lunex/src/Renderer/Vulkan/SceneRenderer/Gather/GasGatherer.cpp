@@ -227,6 +227,9 @@ namespace Lunex::VulkanScene {
 			out.Data.ToGrid = glm::inverse(out.Data.ToWorld);
 			Mesh::TransformAABB(out.Data.ToWorld, glm::vec3(0.0f), glm::vec3(out.Grid.Cells), f.Bounds.Min, f.Bounds.Max);
 			AddSources(scene, f.Bounds, out);
+			out.Data.Own.y = 0;
+			for (const ForceField& field : data.Fields.Near(ForceField::Gas, f.Bounds.Min, f.Bounds.Max).Items)
+				if (out.Data.Own.y < kMaxGasFields) out.Data.Fields[out.Data.Own.y++] = field.Data;
 			// (one with no gas and nothing to feed it takes neither time nor memory)
 			if (f.Awake || out.Data.Counts.x > 0) found.push_back(std::move(f));
 		}

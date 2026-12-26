@@ -9,6 +9,7 @@ const float kSplatShare = 1024.0, kSplatSpeed = 256.0;   // what particles leave
 
 // One of particles (Shape.w 3): ToShape from their positions to cells; Shape.x cells of gas around each; Velocity.x share
 // of theirs, y seconds they moved; Noise the first slot, how many, how many there are in all
+#include "../../shared/force_field.glsl"
 struct GasSource {
 	mat4 ToShape;      // from cells to the shape's axes, meters
 	vec4 Shape;        // half size in meters, w 0 sphere, 1 box, 2 disc, 3 particles
@@ -37,9 +38,10 @@ layout(set = 1, binding = 0, std430) readonly buffer DomainData {
 	vec4 Fire;               // tint, brightness
 	vec4 Look;               // kelvin of temperature 1, anisotropy, side of a step (voxels), most steps
 	vec4 Sun;                // toward the sun in the grid's axes, w its light (-1: none)
-	ivec4 Own;               // x the light its fire gives to the scene (-1: none)
+	ivec4 Own;               // x the light its fire gives to the scene (-1: none), y force fields
 	GasSource Sources[kMaxSources];
 	GasSolid Solids[kMaxSolids];
+	ForceField Fields[8];    // Own.y of them, in the world
 } D;
 
 // Which bricks have something: arguments of an indirect dispatch, what the stats step finds, then for each brick the

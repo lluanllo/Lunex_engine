@@ -13,6 +13,7 @@
 #include "Physics/PhysicsExplosion.h"
 #include "Scene/Systems/AudioSystem.h"
 #include "Scene/Systems/DestructionSystem.h"
+#include "Scene/Systems/ForceFieldSystem.h"
 #include "Scene/Systems/SoftBodySystem.h"
 #include "Scene/Systems/WaterSystem.h"
 #include "Scene/Systems/RagdollSystem.h"
@@ -400,6 +401,15 @@ namespace Lunex::Blueprint::Detail {
 		action("BP.SetWater", "Set Water", "Physics", 180.0f, { Target(), PF("Speed", 1.0f), PF("Waves", 0.03f) }, {}, [](Exec& x, const Node& n) {
 			if (auto* w = Get<WaterComponent>(x.E(n))) { w->Speed = x.F(n, "Speed"); w->Waves = x.F(n, "Waves"); }
 		}).Description = "Speed: m/s of a river or a jet. Waves: metres, those of the wind";
+		pure("BP.AirAt", "Air At", "Physics", 170.0f, { P("Point", PinType::Vec3) }, { P("Air", PinType::Vec3), P("Push", PinType::Vec3), P("Any", PinType::Bool) }, [](Exec& x, const Node& n) {
+			const FieldEffect at = ForceFieldSystem::At(*x.SceneRef, x.V3(n, "Point"));
+			x.SetV(n, "Air", at.Air);
+			x.SetV(n, "Push", at.Push);
+			x.SetB(n, "Any", at.Any());
+		}).Description = "What the force fields of the scene do at a point. Air: m/s. Push: m/s2";
+		action("BP.SetForceField", "Set Force Field", "Physics", 190.0f, { Target(), P("Enabled", PinType::Bool, glm::vec4(1.0f)), PF("Strength", 8.0f) }, {}, [](Exec& x, const Node& n) {
+			if (auto* f = Get<ForceFieldComponent>(x.E(n))) { f->Enabled = x.B(n, "Enabled"); f->Strength = x.F(n, "Strength"); }
+		}).Description = "Strength: m/s of the air, or m/s2 of a push or a magnet";
 		action("BP.PushSoftBody", "Push Soft Body", "Physics", 190.0f, { Target(), P("Point", PinType::Vec3), P("Impulse", PinType::Vec3), PF("Radius", 0.2f) }, {}, [](Exec& x, const Node& n) {
 			if (auto* s = Get<SoftBodyComponent>(x.E(n))) SoftBodySystem::Push(*s, x.V3(n, "Point"), x.V3(n, "Impulse"), x.F(n, "Radius"));
 		});

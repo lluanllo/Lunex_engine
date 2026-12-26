@@ -7,6 +7,7 @@
 #include "Scene/Components.h"
 #include "Scene/Entity.h"
 #include "Scene/Scene.h"
+#include "Scene/Systems/ForceFieldSystem.h"
 #include "Scene/Systems/ParticleSystem.h"
 #include "Log/Log.h"
 
@@ -97,6 +98,7 @@ namespace Lunex::VulkanScene {
 
 	void GatherParticles(Scene& scene, const VulkanRenderView& view, const GpuParticles& particles, SceneFrameData& data) {
 		if (view.ViewID >= kPreviewFirstView) return;
+		data.Fields = ForceFieldSystem::Gather(scene, ForceField::Particles | ForceField::Gas);
 		ParticleSystem::ForEachEmitter(scene, [&](entt::entity e, PSC& ps) {
 			if (!ps.UsesGpu() || ps.Gpu.Id == 0 || scene.IsHidden(e)) return;
 			const glm::mat4 world = scene.GetWorldTransform(Entity{ e, &scene });
@@ -115,6 +117,14 @@ namespace Lunex::VulkanScene {
 			out.Program = ps.Program;
 			out.CastsShadow = ps.CastShadow && !ps.AdditiveBlend && ps.Mode == PSC::RenderMode::Billboard;   // (models: as any mesh)
 			out.Reach = ParticleReach(ps, world);
+			const glm::vec3 at(world[3]);
+			for (const ForceField& f : data.Fields.Near(ForceField::Particles, at - out.Reach, at + out.Reach).Items) {
+				out.Data.Flags.x |= GPUEmitter::kFields;
+				// (how far it can take them)
+				const float life = std::max(ps.Lifetime.x, ps.Lifetime.y), strength = std::abs(f.Data.Power.x);
+				const bool pushes = static_cast<int>(f.Data.Axis.w) == static_cast<int>(ForceField::Kind::Push) || static_cast<int>(f.Data.Axis.w) == static_cast<int>(ForceField::Kind::Attract);
+				out.Reach = std::min(out.Reach + (pushes ? 0.5f * strength * life * life : 1.5f * strength * life), 90.0f);
+			}
 			out.Mesh = ps.Mode == PSC::RenderMode::Mesh;
 			out.Lights = ps.LightIntensity > 0.0f ? static_cast<uint32_t>(std::max(ps.LightCount, 0)) : 0;
 			ps.Gpu.Alive = particles.GetAlive(ps.Gpu.Id);

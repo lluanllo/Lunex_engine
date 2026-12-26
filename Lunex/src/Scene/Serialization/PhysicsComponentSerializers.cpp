@@ -304,6 +304,22 @@ namespace Lunex::ComponentSerializers::Entries {
 			});
 	}
 
+	ComponentSerializer Field() {
+		return ComponentSerializer::For<ForceFieldComponent>("ForceFieldComponent",
+			[](YAML::Emitter& out, const ForceFieldComponent& c) {
+				YamlFields::WriteEnum(out, "Kind", c.Kind);
+				YamlFields::WriteEnum(out, "Area", c.Area);
+				LNX_FORCE_FIELD_FIELDS(LNX_YAML_WRITE_FIELD)
+			},
+			[](const YAML::Node& node, Entity entity) {
+				constexpr const char* kName = "ForceFieldComponent";
+				auto& c = entity.AddOrReplaceComponent<ForceFieldComponent>();
+				YamlFields::ReadEnum(node, "Kind", c.Kind);
+				YamlFields::ReadEnum(node, "Area", c.Area);
+				LNX_FORCE_FIELD_FIELDS(LNX_YAML_READ_FIELD)
+			});
+	}
+
 	ComponentSerializer SoftBody() {
 		return ComponentSerializer::For<SoftBodyComponent>("SoftBodyComponent",
 			[](YAML::Emitter& out, const SoftBodyComponent& c) {

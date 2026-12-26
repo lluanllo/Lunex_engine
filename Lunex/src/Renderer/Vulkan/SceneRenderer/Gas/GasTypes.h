@@ -6,6 +6,7 @@
  * where each value is explained).
  */
 
+#include "Physics/Fields/ForceField.h"
 #include "Renderer/Gas/GasGrid.h"
 #include "Renderer/Gas/GasSolids.h"
 
@@ -18,7 +19,7 @@
 namespace Lunex::VulkanScene {
 
 	constexpr int kMaxGasDomains = 8;    // the nearest ones
-	constexpr int kMaxGasSources = 16, kMaxGasSolids = 64;   // of a domain
+	constexpr int kMaxGasSources = 16, kMaxGasSolids = 64, kMaxGasFields = 8;   // of a domain
 
 	struct GPUGasSource {
 		enum Kind { Sphere, Box, Disc, Particles };
@@ -39,8 +40,9 @@ namespace Lunex::VulkanScene {
 		glm::ivec4 Own{ -1 };
 		GPUGasSource Sources[kMaxGasSources];
 		GPUGasSolid Solids[kMaxGasSolids];
+		ForceField::Shape Fields[kMaxGasFields];   // Own.y of them
 	};
-	static_assert(sizeof(GPUGasDomain) == 336 + 128 * (kMaxGasSources + kMaxGasSolids), "std430 layout of raster/gas/gas_common.glsl");
+	static_assert(sizeof(GPUGasDomain) == 336 + 128 * (kMaxGasSources + kMaxGasSolids + kMaxGasFields), "std430 layout of raster/gas/gas_common.glsl");
 	constexpr uint32_t kGasDomainStride = (sizeof(GPUGasDomain) + 255) / 256 * 256;   // (each one is bound alone)
 
 	struct GasDomain {

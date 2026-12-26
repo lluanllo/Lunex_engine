@@ -51,6 +51,8 @@ namespace Lunex {
 		glm::vec3 HandAt{ 0.0f }, HandGoal{ 0.0f };
 	};
 
+	class ForceFields;
+
 	class ClothSystem : public ISceneSystem {
 	public:
 		void OnAttach(SceneContext& context) override;
@@ -83,7 +85,7 @@ namespace Lunex {
 	private:
 		void Build(entt::entity e, ClothComponent& cloth);
 		struct Work;
-		void Prepare(Work& work, float dt);             // what it needs from the scene and the physics world
+		void Prepare(Work& work, const ForceFields& fields, float dt);             // what it needs from the scene and the physics world
 		static void Step(Work& work, float dt);        // any thread
 		void UpdateMesh(entt::entity e, ClothComponent& cloth);
 

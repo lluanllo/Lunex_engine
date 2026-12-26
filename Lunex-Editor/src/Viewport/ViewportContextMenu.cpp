@@ -6,6 +6,7 @@
 #include "Editor/Entities/EntityOperations.h"
 #include "Editor/Entities/EntityCreateMenu.h"
 #include "Editor/Entities/EntityIcons.h"
+#include "Editor/Entities/JointSetup.h"
 #include "UI/Controls/ContextMenu.h"
 #include "UI/Controls/PickerMenu.h"
 #include "UI/UICore.h"
@@ -95,6 +96,27 @@ namespace Lunex {
 			}
 			if (ContextMenu::Item("Clear Parent", Icon::Close)) ops.ParentSelectionTo({});
 			if (ContextMenu::Item("Select Children", Icon::Child)) ops.SelectChildren();
+			ContextMenu::EndSubmenu();
+		}
+		if (ContextMenu::BeginSubmenu(count > 1 ? "Join to Active" : "Join to World", Icon::Link)) {
+			// (what is selected hangs from the active one, that stays where it is)
+			const std::vector<Entity> all = selection.GetTopLevel();
+			for (const JointSetup::Kind& kind : JointSetup::Kinds()) {
+				if (ContextMenu::Item(kind.Name, Icon::Link)) {
+					if (count == 1) JointSetup::Join(*ops.GetContext(), active, {}, kind.Type);
+					else {
+						Entity last;
+						for (Entity e : all) if (e != active) { JointSetup::Join(*ops.GetContext(), e, active, kind.Type); last = e; }
+						if (last) selection.Select(last);
+					}
+				}
+				ImGui::SetItemTooltip("%s", kind.Help);
+			}
+			if (count > 2) {
+				ImGui::Separator();
+				if (ContextMenu::Item("Chain", Icon::Link)) JointSetup::Chain(*ops.GetContext(), all, active);
+				ImGui::SetItemTooltip("Each to the one that is nearest, from the active one on: links, planks of a bridge");
+			}
 			ContextMenu::EndSubmenu();
 		}
 		if (ContextMenu::Item("Group", Icon::EntityGroup, "Ctrl+G")) ops.GroupSelection();

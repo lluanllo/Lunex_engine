@@ -17,7 +17,7 @@ namespace Lunex::VulkanScene::Passes {
 		const VkCommandBuffer cmd = pc.Cmd;
 		ViewTargets& vt = pc.Targets;
 		if (!data.Emitters.empty()) vt.Depth->Transition(cmd, VK_IMAGE_LAYOUT_DEPTH_STENCIL_READ_ONLY_OPTIMAL);
-		if (pc.Resources.Particles.Update(pc, data.Emitters)) {
+		if (pc.Resources.Particles.Update(pc, data.Emitters, data.Fields)) {
 			vt.HDR->Transition(cmd, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL);
 			vt.Entity->Transition(cmd, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL);
 			const VkRenderingAttachmentInfo colors[2] = {
