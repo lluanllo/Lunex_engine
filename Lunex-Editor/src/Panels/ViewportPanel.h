@@ -28,6 +28,7 @@
 #include "../Viewport/ViewportContextMenu.h"
 #include "../Viewport/ViewportModeSelector.h"
 #include "../Viewport/PoseTool.h"
+#include "../Viewport/ViewMenu.h"
 #include "../Viewport/PoseTimelineBar.h"
 #include "../Viewport/TerrainSculptTool.h"
 #include "../Viewport/WeightPaintTool.h"
@@ -46,6 +47,7 @@ namespace Lunex {
 
 	class EntitySelection;
 	class EntityOperations;
+	class SceneViews;
 
 	class ViewportPanel {
 	public:
@@ -66,6 +68,9 @@ namespace Lunex {
 			bool toolbarEnabled,
 			const GizmoSettingsPanel& gizmoSettings
 		);
+
+		// The saved views its menu shows
+		void SetViews(SceneViews& views) { m_Views = &views; }
 
 		// ---- State ----
 		bool IsViewportFocused() const { return m_ViewportFocused; }
@@ -132,6 +137,8 @@ namespace Lunex {
 		ModalTransform m_Modal;
 		BoxSelection m_BoxSelection;
 		NavigationGizmo m_NavigationGizmo;
+		ViewMenu m_ViewMenu;
+		SceneViews* m_Views = nullptr;
 		GameUIOverlay m_GameUI;
 		ViewportOverlayBar m_OverlayBar;
 		ViewportContextMenu m_ContextMenu;

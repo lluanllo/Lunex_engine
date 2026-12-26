@@ -141,8 +141,9 @@ namespace Lunex {
 				!m_OverlayBar.IsOver() && !m_NavigationGizmo.IsOver() && !m_ContextMenu.IsOpen() && !m_GameUI.IsEditing() && !m_Gizmo.IsOver() && !m_CurveTool.IsOver() &&
 				!m_AudioReach.IsOver() && !m_BoxSelection.IsDragging());
 
-			m_NavigationGizmo.SetLabelTop(m_ModeSelector.GetBottom());
 			if (editing && m_Settings.ShowGizmos) m_NavigationGizmo.Draw(editorCamera, rect, m_ViewportHovered);
+			if (editing && m_Settings.ShowGizmos && m_Views) m_ViewMenu.Draw(editorCamera, *m_Views, rect, m_ModeSelector.GetBottom());
+			else m_ViewMenu = {};
 			if (m_OverlayBar.Draw(m_Settings, rect, editing) == ViewportBarAction::CameraToView && m_OnCameraToView) m_OnCameraToView();
 
 			// Box selection: a left press on the image that no tool took
@@ -193,7 +194,7 @@ namespace Lunex {
 	}
 
 	bool ViewportPanel::IsOverUI() const {
-		return m_Gizmo.IsOver() || (m_Settings.ShowGizmos && m_NavigationGizmo.IsOver()) || m_OverlayBar.IsOver() || m_ModeSelector.IsOver() || (SculptSession::Get().IsSculpting() && m_SculptTexture.IsOver()) || m_GameUI.IsEditing() || m_CurveTool.IsOver() || m_AudioReach.IsOver() || m_JointTool.IsOver() || m_Hand.IsOver() || m_Hand.TakesClicks() ||
+		return m_Gizmo.IsOver() || (m_Settings.ShowGizmos && m_NavigationGizmo.IsOver()) || m_ViewMenu.IsOver() || m_OverlayBar.IsOver() || m_ModeSelector.IsOver() || (SculptSession::Get().IsSculpting() && m_SculptTexture.IsOver()) || m_GameUI.IsEditing() || m_CurveTool.IsOver() || m_AudioReach.IsOver() || m_JointTool.IsOver() || m_Hand.IsOver() || m_Hand.TakesClicks() ||
 			(SculptSession::Get().IsPosing() && (m_PoseBar.IsOver() || m_PoseTool.IsOver())) ||
 			m_ContextMenu.IsOpen();
 	}

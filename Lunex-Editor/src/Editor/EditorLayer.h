@@ -29,6 +29,7 @@
 #include "Editor/Scripting/ScriptAutoCompiler.h"
 #include "Editor/Viewport/CameraPreviewRenderer.h"
 #include "Editor/Viewport/CameraViewLock.h"
+#include "Editor/Viewport/SceneViews.h"
 #include "Editor/Viewport/Overlays/SceneOverlayRenderer.h"
 #include "Editor/Layout/EditorDockspace.h"
 
@@ -143,6 +144,7 @@ namespace Lunex {
 		Ref<Framebuffer> m_Framebuffer;
 		glm::vec2 m_ViewportSize{ 0.0f };
 		EditorCamera m_EditorCamera;
+		SceneViews m_SceneViews;               // where each scene is looked at from
 		GizmoOperation m_GizmoOperation = GizmoOperation::None;
 		Entity m_HoveredEntity;
 		bool m_MouseReleased = false;   // the game wants the mouse, Escape gave it back

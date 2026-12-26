@@ -120,6 +120,7 @@ namespace Lunex {
 
 	void EditorLayer::OnDetach() {
 		LNX_PROFILE_FUNCTION();
+		m_SceneViews.Flush();
 		OutlineRenderer::Get().Shutdown();
 
 		JobSystem::Get().WaitForAllJobs();
@@ -144,7 +145,7 @@ namespace Lunex {
 
 	void EditorLayer::RegisterEditorActions() {
 		EditorActions::Register(EditorActionTargets{
-			m_Scenes, m_Projects, m_Selection, m_EntityOperations, m_EditorCamera, m_GizmoOperation,
+			m_Scenes, m_Projects, m_Selection, m_EntityOperations, m_EditorCamera, m_SceneViews, m_GizmoOperation,
 			m_ContentBrowserPanel, m_SceneHierarchyPanel, m_ViewportPanel, m_StatsPanel, m_OutlinePreferencesPanel.GetPreferences(),
 			m_ConsolePanel, m_InputSettingsPanel,
 			[this] { m_ProjectLauncher.OpenCreate(); }, [this] { m_CompileProject.Open(); }, [this] { m_Search.Open(); } });
@@ -182,6 +183,7 @@ namespace Lunex {
 
 	void EditorLayer::ConnectViewport() {
 		using Path = std::filesystem::path;
+		m_ViewportPanel.SetViews(m_SceneViews);
 		m_ViewportPanel.SetOnSceneDropCallback([this](const Path& path) { m_Scenes.RequestOpen(path); });
 		m_ViewportPanel.SetOnModelDropCallback([this](const Path& path) { m_AssetPlacement.DropModel(path); });
 		m_ViewportPanel.SetOnMeshAssetDropCallback([this](const Path& path) { m_AssetPlacement.DropMeshAsset(path); });
@@ -423,6 +425,7 @@ namespace Lunex {
 			m_EditorCamera.SetAllowFlyCamera(m_ViewportPanel.IsViewportHovered() && !m_ViewportPanel.IsTransforming());
 			m_EditorCamera.OnUpdate(ts);
 		}
+		if (m_Scenes.IsEditing()) m_SceneViews.Update(ts.GetSeconds(), m_Scenes.Path(), *m_Scenes.Active(), m_EditorCamera);
 		// The sequence at the playhead, and the view through its cameras (taken out again in EndFrame)
 		m_SequencerPanel.OnUpdate(m_Scenes.Active(), m_Scenes.IsEditing(), ts.GetSeconds(), m_EditorCamera);
 		Plugins::EditorUpdate(ts.GetSeconds());
