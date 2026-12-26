@@ -76,7 +76,7 @@ namespace Suite_PieceGraph {
 			Check(g.CutOverloaded(floor, 1000.0f, 0.0f) == 0, "0: it bears anything");
 			Check(g.CutOverloaded(floor, 1000.0f, 8500.0f) == 5, "the lowest row gives way when it does not");
 
-			Check(std::abs(g.MostCarried(floor, 1000.0f) - 9000.0f) < 1.0f && PieceGraph(Wall(5, 1)).MostCarried(Floor(5, 1), 1000.0f) == 0.0f, "and how much the lowest links carry is known");
+			Check(std::abs(PieceGraph(Wall(5, 10)).MostCarried(floor, 1000.0f) - 9000.0f) < 1.0f && PieceGraph(Wall(5, 1)).MostCarried(Floor(5, 1), 1000.0f) == 0.0f, "and how much the lowest links carry is known");
 
 			// Four of the five of the second row are gone: the one that is left carries everything
 			g = PieceGraph(Wall(5, 10));
