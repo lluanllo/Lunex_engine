@@ -14,6 +14,8 @@
 #include <functional>
 #include <memory>
 #include <string>
+#include <set>
+#include <utility>
 #include <vector>
 
 class dtNavMesh;
@@ -96,10 +98,13 @@ namespace Lunex::Navigation {
 		bool Build(NavInput input, const NavSettings& settings, BuildStats* stats = nullptr);
 		// Makes again the tiles that touch a box, with these holes. On a worker: the mesh changes in the Update after it
 		// ends. Asked for again meanwhile: those come next, with the holes of the last call
-		void RebuildTiles(const glm::vec3& min, const glm::vec3& max, std::vector<NavBox> holes);
+		using Area = std::pair<glm::vec3, glm::vec3>;    // its lowest and its highest corner
+		// Returns how many tiles are asked for
+		size_t RebuildTiles(const std::vector<Area>& areas, std::vector<NavBox> holes);
+		size_t RebuildTiles(const glm::vec3& min, const glm::vec3& max, std::vector<NavBox> holes) { return RebuildTiles(std::vector<Area>{ { min, max } }, std::move(holes)); }
 		// Main thread, every frame. True when tiles changed
 		bool Update();
-		bool IsRebuilding() const { return m_Job != nullptr || m_HasNext; }
+		bool IsRebuilding() const { return m_Job != nullptr || !m_Next.empty(); }
 		void FinishRebuild();            // waits for all of it
 		bool HasInput() const { return m_Source != nullptr || m_MakeInput != nullptr; }
 		// For a loaded mesh, to make tiles again: called on a worker, the first time
@@ -138,7 +143,6 @@ namespace Lunex::Navigation {
 		bool Init(const glm::vec3& origin, int maxTiles, int maxPolys);
 		struct Tile { int X = 0, Y = 0, Size = 0, Polygons = 0; std::unique_ptr<unsigned char, void(*)(unsigned char*)> Data; Tile(); };
 		struct Job;
-		struct Range { int X0 = 0, X1 = -1, Z0 = 0, Z1 = -1; };
 		// Any thread. No data: there is nowhere to stand in it
 		static Tile MakeTile(const NavSource& source, int tx, int ty, const std::vector<NavBox>& holes);
 		void PutTile(Tile& tile);        // instead of the one there
@@ -152,9 +156,8 @@ namespace Lunex::Navigation {
 		std::shared_ptr<const NavSource> m_Source;       // null: a loaded mesh nobody changed yet
 		std::function<NavInput()> m_MakeInput;
 		std::shared_ptr<Job> m_Job;                      // the tiles being made
-		Range m_Next;                                    // the ones after them
+		std::set<int> m_Next;                            // the ones after them (row * tiles across + column)
 		std::vector<NavBox> m_NextHoles;
-		bool m_HasNext = false;
 		float m_MinY = 0.0f, m_MaxY = 0.0f;
 		int m_TilesX = 0, m_TilesY = 0;
 		glm::vec3 m_Origin{ 0.0f };

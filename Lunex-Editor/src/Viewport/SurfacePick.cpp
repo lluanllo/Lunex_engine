@@ -88,6 +88,51 @@ namespace Lunex::SurfacePick {
 		return hit;
 	}
 
+	Patch::Patch(Scene& scene, const glm::vec3& center, float radius, const std::unordered_set<uint32_t>& skip) {
+		const glm::vec3 low = center - radius, high = center + radius;
+		for (auto id : scene.GetAllEntitiesWith<TransformComponent, MeshComponent>()) {
+			Entity entity{ id, &scene };
+			if (skip.count(static_cast<uint32_t>(id)) || scene.IsHidden(id) || entity.HasComponent<AnimatorComponent>()) continue;
+			const auto& mesh = entity.GetComponent<MeshComponent>();
+			if (!mesh.MeshModel) continue;
+			const glm::mat4 world = scene.GetWorldTransform(entity);
+			if (std::abs(glm::determinant(glm::mat3(world))) < 1e-12f) continue;
+			// The box of the patch as the mesh sees it
+			const glm::mat4 local = glm::inverse(world);
+			const glm::vec3 middle(local * glm::vec4(center, 1.0f));
+			glm::vec3 half(0.0f);
+			for (int a = 0; a < 3; a++) half += glm::abs(glm::vec3(local[a])) * radius;
+			for (const Ref<Mesh>& part : mesh.MeshModel->GetMeshes()) {
+				if (!part) continue;
+				const Box& box = BoxOf(part);
+				if (glm::any(glm::lessThan(box.Max, middle - half)) || glm::any(glm::greaterThan(box.Min, middle + half))) continue;
+				const auto& v = part->GetVertices();
+				const auto& indices = part->GetIndices();
+				for (size_t i = 0; i + 2 < indices.size(); i += 3) {
+					const glm::vec3 &a = v[indices[i]].Position, &b = v[indices[i + 1]].Position, &c = v[indices[i + 2]].Position;
+					if (glm::any(glm::lessThan(glm::max(a, glm::max(b, c)), middle - half)) || glm::any(glm::greaterThan(glm::min(a, glm::min(b, c)), middle + half))) continue;
+					const Face face{ glm::vec3(world * glm::vec4(a, 1.0f)), glm::vec3(world * glm::vec4(b, 1.0f)), glm::vec3(world * glm::vec4(c, 1.0f)), entity };
+					if (glm::any(glm::lessThan(glm::max(face.A, glm::max(face.B, face.C)), low)) || glm::any(glm::greaterThan(glm::min(face.A, glm::min(face.B, face.C)), high))) continue;
+					m_Faces.push_back(face);
+				}
+			}
+		}
+	}
+
+	std::optional<Hit> Patch::Cast(const ViewportProjection::Ray& ray, float limit) const {
+		std::optional<Hit> hit;
+		float best = limit;
+		for (const Face& f : m_Faces) {
+			float t = 0.0f;
+			if (!Triangle(ray.Origin, ray.Direction, f.A, f.B, f.C, t) || t >= best) continue;
+			best = t;
+			glm::vec3 normal = glm::cross(f.B - f.A, f.C - f.A);
+			normal = glm::length(normal) > 0.0f ? glm::normalize(normal) : glm::vec3(0.0f, 1.0f, 0.0f);
+			hit = Hit{ ray.Origin + ray.Direction * t, glm::dot(normal, ray.Direction) > 0.0f ? -normal : normal, f.Of };
+		}
+		return hit;
+	}
+
 	glm::vec3 PickOrGround(Scene& scene, const ViewportProjection& projection, const glm::vec2& pixel, float height, const std::unordered_set<uint32_t>& skip) {
 		const ViewportProjection::Ray ray = projection.ScreenToRay(pixel);
 		if (const auto hit = Pick(scene, ray, skip)) return hit->Point;

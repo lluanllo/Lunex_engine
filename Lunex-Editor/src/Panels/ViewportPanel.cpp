@@ -39,7 +39,7 @@ namespace Lunex {
 	}
 
 	ViewportPanel::ViewportPanel(EntitySelection& selection, EntityOperations& operations)
-		: m_Selection(selection), m_Operations(operations) {}
+		: m_Selection(selection), m_Operations(operations), m_Scatter(operations, selection) {}
 
 	// ============================================================================
 	// FRAME
@@ -89,7 +89,7 @@ namespace Lunex {
 			if (editing && m_ViewportHovered && !ImGui::GetIO().WantTextInput && ImGui::GetIO().KeyCtrl && ImGui::IsKeyPressed(ImGuiKey_Tab, false) &&
 				!m_PoseTool.IsBusy() && SculptSession::CanEnter(InteractionMode::Pose, m_Selection.GetActive()))
 				sculpt.SetMode(sculpt.IsPosing() ? InteractionMode::Object : InteractionMode::Pose, m_Selection.GetActive());
-			m_ModeSelector.Draw(sculpt, m_Selection.GetActive(), rect, editing);
+			m_ModeSelector.Draw(sculpt, m_Scatter, m_Selection.GetActive(), rect, editing);
 			if (sculpt.IsPosing()) {
 				PoseSession& pose = PoseSession::Get();
 				pose.Update();
@@ -103,6 +103,13 @@ namespace Lunex {
 			if (sculpt.IsSculpting() && m_Scene)
 				m_Sculpt.Update(*m_Scene, m_Selection.GetActive(), sculpt, m_Projection, m_ViewportHovered && !modalThisFrame && !IsOverUI());
 			else m_Sculpt.Cancel();
+			if (sculpt.IsScattering() && m_Scene) {
+				// (what is painted while the physics runs would be thrown away)
+				const bool paints = sceneState == SceneState::Edit;
+				m_Scatter.Update(*m_Scene, m_Projection, paints && m_ViewportHovered && !modalThisFrame && !IsOverUI());
+				m_Scatter.DrawPalette(*m_Scene, rect, paints);
+			}
+			else m_Scatter.Cancel();
 			if (sculpt.IsWeightPainting()) {
 				WeightPaintSession& weights = WeightPaintSession::Get();
 				weights.Update();
@@ -190,11 +197,11 @@ namespace Lunex {
 	// ============================================================================
 
 	bool ViewportPanel::IsTransforming() const {
-		return m_Modal.IsActive() || m_Gizmo.IsDragging() || m_BoxSelection.IsDragging() || m_Sculpt.IsStroking() || m_PoseTool.IsBusy() || m_WeightPaint.IsStroking() || m_ArmatureEdit.IsDragging() || m_CurveTool.IsDragging() || m_AudioReach.IsDragging() || m_JointTool.IsDragging();
+		return m_Modal.IsActive() || m_Gizmo.IsDragging() || m_BoxSelection.IsDragging() || m_Sculpt.IsStroking() || m_Scatter.IsStroking() || m_PoseTool.IsBusy() || m_WeightPaint.IsStroking() || m_ArmatureEdit.IsDragging() || m_CurveTool.IsDragging() || m_AudioReach.IsDragging() || m_JointTool.IsDragging();
 	}
 
 	bool ViewportPanel::IsOverUI() const {
-		return m_Gizmo.IsOver() || (m_Settings.ShowGizmos && m_NavigationGizmo.IsOver()) || m_ViewMenu.IsOver() || m_OverlayBar.IsOver() || m_ModeSelector.IsOver() || (SculptSession::Get().IsSculpting() && m_SculptTexture.IsOver()) || m_GameUI.IsEditing() || m_CurveTool.IsOver() || m_AudioReach.IsOver() || m_JointTool.IsOver() || m_Hand.IsOver() || m_Hand.TakesClicks() ||
+		return m_Gizmo.IsOver() || (m_Settings.ShowGizmos && m_NavigationGizmo.IsOver()) || m_ViewMenu.IsOver() || m_OverlayBar.IsOver() || m_ModeSelector.IsOver() || (SculptSession::Get().IsSculpting() && m_SculptTexture.IsOver()) || (SculptSession::Get().IsScattering() && m_Scatter.IsOver()) || m_GameUI.IsEditing() || m_CurveTool.IsOver() || m_AudioReach.IsOver() || m_JointTool.IsOver() || m_Hand.IsOver() || m_Hand.TakesClicks() ||
 			(SculptSession::Get().IsPosing() && (m_PoseBar.IsOver() || m_PoseTool.IsOver())) ||
 			m_ContextMenu.IsOpen();
 	}
@@ -284,6 +291,7 @@ namespace Lunex {
 
 			auto call = [&](const PathCallback& callback) { if (callback) callback(filePath); };
 			if (ext == ".lunex") call(m_OnSceneDrop);
+			else if (SculptSession::Get().IsScattering()) m_Scatter.AddFile(filePath);
 			else if (ext == ".lumesh") call(m_OnMeshAssetDrop);
 			else if (ext == ".luprefab") call(m_OnPrefabDrop);
 			else if (ext == ".luaudio" || AudioAsset::IsAudioFile(ext)) {

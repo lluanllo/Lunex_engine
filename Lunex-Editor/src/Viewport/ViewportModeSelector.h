@@ -14,11 +14,12 @@
 
 namespace Lunex {
 
+	class ScatterTool;
 	class SculptSession;
 
 	class ViewportModeSelector {
 	public:
-		void Draw(SculptSession& session, Entity active, const ViewportRect& viewport, bool enabled);
+		void Draw(SculptSession& session, ScatterTool& scatter, Entity active, const ViewportRect& viewport, bool enabled);
 		// Mouse over it or its popup (clicks there are not picks or strokes)
 		bool IsOver() const { return m_Over; }
 		// Bottom of what it drew (the view name goes under it)

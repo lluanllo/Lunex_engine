@@ -47,6 +47,10 @@ namespace Lunex {
 		// New entities (selected), where they were in the world: under the same parent if the
 		// scene has it, else at the root
 		std::vector<Entity> Paste();
+		// The same on a list of the caller. Build: new entities at the root of the scene, one per
+		// copy and in their order (null: it could not be made); the selection is left as it is
+		std::vector<ClipboardEntity> Copy(const std::vector<Entity>& roots) const;
+		std::vector<Entity> Build(const std::vector<ClipboardEntity>& copies, bool renameRoots = false);
 		bool CanPaste() const { return !m_Clipboard.empty(); }
 		void ClearClipboard() { m_Clipboard.clear(); }
 

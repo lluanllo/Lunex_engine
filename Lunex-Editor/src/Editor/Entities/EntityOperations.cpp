@@ -77,10 +77,10 @@ namespace Lunex {
 	// CLIPBOARD
 	// ============================================================================
 
-	void EntityOperations::CopyToClipboard() {
-		if (!m_Scene || m_Selection.IsEmpty()) return;
-		m_Clipboard.clear();
-		auto add = [this](auto& self, Entity entity, int parent) -> void {
+	std::vector<ClipboardEntity> EntityOperations::Copy(const std::vector<Entity>& roots) const {
+		std::vector<ClipboardEntity> copies;
+		if (!m_Scene) return copies;
+		auto add = [&](auto& self, Entity entity, int parent) -> void {
 			ClipboardEntity copy;
 			copy.ID = static_cast<uint64_t>(entity.GetUUID());
 			copy.Parent = parent;
@@ -89,11 +89,17 @@ namespace Lunex {
 			copy.World = m_Scene->GetWorldTransform(entity);
 			copy.Name = entity.GetName();
 			copy.Text = SceneSerializer::EntityToText(entity);
-			const int index = static_cast<int>(m_Clipboard.size());
-			m_Clipboard.push_back(std::move(copy));
+			const int index = static_cast<int>(copies.size());
+			copies.push_back(std::move(copy));
 			for (Entity child : m_Scene->GetChildren(entity)) self(self, child, index);
 		};
-		for (Entity root : m_Selection.GetTopLevel()) add(add, root, -1);
+		for (Entity root : roots) add(add, root, -1);
+		return copies;
+	}
+
+	void EntityOperations::CopyToClipboard() {
+		if (!m_Scene || m_Selection.IsEmpty()) return;
+		m_Clipboard = Copy(m_Selection.GetTopLevel());
 		LNX_LOG_INFO("Copied {0} entity(ies)", m_Clipboard.size());
 	}
 
@@ -103,14 +109,14 @@ namespace Lunex {
 		DeleteSelectionWithChildren();
 	}
 
-	std::vector<Entity> EntityOperations::Paste() {
-		if (!m_Scene || m_Clipboard.empty()) return {};
-		const std::vector<ClipboardEntity> pasted = WithNewIDs(m_Clipboard, [] { return static_cast<uint64_t>(UUID()); });
-		std::vector<Entity> created(pasted.size()), roots;
-		for (size_t i = 0; i < pasted.size(); i++) {
-			const ClipboardEntity& source = pasted[i];
+	std::vector<Entity> EntityOperations::Build(const std::vector<ClipboardEntity>& copies, bool renameRoots) {
+		if (!m_Scene) return {};
+		const std::vector<ClipboardEntity> sources = WithNewIDs(copies, [] { return static_cast<uint64_t>(UUID()); });
+		std::vector<Entity> created(sources.size());
+		for (size_t i = 0; i < sources.size(); i++) {
+			const ClipboardEntity& source = sources[i];
 			// Roots are renamed like duplicates are; asked before the entity is in the scene
-			const std::string name = source.Parent < 0 ? UniqueName(source.Name) : source.Name;
+			const std::string name = source.Parent < 0 && renameRoots ? UniqueName(source.Name) : source.Name;
 			Entity entity = SceneSerializer::DeserializeEntity(m_Scene, source.Text);
 			if (!entity) continue;
 			created[i] = entity;
@@ -118,25 +124,28 @@ namespace Lunex {
 			// The hierarchy of the copy, not the one written in the text
 			if (entity.HasComponent<RelationshipComponent>()) entity.GetComponent<RelationshipComponent>() = RelationshipComponent{};
 		}
-		for (size_t i = 0; i < pasted.size(); i++) {
-			const ClipboardEntity& source = pasted[i];
-			Entity entity = created[i];
-			if (!entity) continue;
-			if (source.Parent >= 0 && created[source.Parent]) {
-				// Written directly: the local transforms of the text are already right
-				Entity parent = created[source.Parent];
-				if (!entity.HasComponent<RelationshipComponent>()) entity.AddComponent<RelationshipComponent>();
-				if (!parent.HasComponent<RelationshipComponent>()) parent.AddComponent<RelationshipComponent>();
-				entity.GetComponent<RelationshipComponent>().SetParent(parent.GetUUID());
-				parent.GetComponent<RelationshipComponent>().AddChild(entity.GetUUID());
-				continue;
-			}
-			roots.push_back(entity);
+		for (size_t i = 0; i < sources.size(); i++) {
+			if (!created[i] || sources[i].Parent < 0 || !created[sources[i].Parent]) continue;
+			// Written directly: the local transforms of the text are already right
+			Entity entity = created[i], parent = created[sources[i].Parent];
+			if (!entity.HasComponent<RelationshipComponent>()) entity.AddComponent<RelationshipComponent>();
+			if (!parent.HasComponent<RelationshipComponent>()) parent.AddComponent<RelationshipComponent>();
+			entity.GetComponent<RelationshipComponent>().SetParent(parent.GetUUID());
+			parent.GetComponent<RelationshipComponent>().AddChild(entity.GetUUID());
 		}
+		return created;
+	}
+
+	std::vector<Entity> EntityOperations::Paste() {
+		if (!m_Scene || m_Clipboard.empty()) return {};
+		const std::vector<Entity> created = Build(m_Clipboard, true);
+		std::vector<Entity> roots;
 		// Once the trees are built: roots go to their place in the world, their children with them
-		for (size_t i = 0; i < pasted.size(); i++) {
-			const ClipboardEntity& source = pasted[i];
-			if (source.Parent >= 0 || !created[i] || !source.OriginalParent) continue;
+		for (size_t i = 0; i < created.size(); i++) {
+			const ClipboardEntity& source = m_Clipboard[i];
+			if (!created[i] || (source.Parent >= 0 && created[source.Parent])) continue;
+			roots.push_back(created[i]);
+			if (source.Parent >= 0 || !source.OriginalParent) continue;
 			m_Scene->SetWorldTransform(created[i], source.World);
 			if (Entity parent = m_Scene->GetEntityByUUID(UUID(source.OriginalParent))) m_Scene->SetParent(created[i], parent);
 		}

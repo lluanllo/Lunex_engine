@@ -30,6 +30,7 @@
 #include "../Viewport/PoseTool.h"
 #include "../Viewport/ViewMenu.h"
 #include "../Viewport/PoseTimelineBar.h"
+#include "../Viewport/ScatterTool.h"
 #include "../Viewport/TerrainSculptTool.h"
 #include "../Viewport/WeightPaintTool.h"
 #include "../Viewport/ArmatureEditTool.h"
@@ -102,6 +103,7 @@ namespace Lunex {
 		const ViewportSettings& GetSettings() const { return m_Settings; }
 		GameUIOverlay& GetGameUI() { return m_GameUI; }
 		CurveTool& GetCurveTool() { return m_CurveTool; }
+		ScatterTool& GetScatter() { return m_Scatter; }
 		// Entity under the mouse (read from the renderer's ID image)
 		void SetHoveredEntity(Entity entity) { m_HoveredEntity = entity; }
 
@@ -147,6 +149,7 @@ namespace Lunex {
 		PoseTimelineBar m_PoseBar;             // Pose mode: the timeline at the bottom
 		SculptTextureBar m_SculptTexture;      // Sculpt mode: the brush texture, at the bottom
 		TerrainSculptTool m_Sculpt;
+		ScatterTool m_Scatter;                  // Scatter mode: objects painted on the surfaces
 		WeightPaintTool m_WeightPaint;          // Weight Paint mode: the brush and the bones
 		ArmatureEditTool m_ArmatureEdit;        // Edit Armature mode: joints dragged
 		AudioReachTool m_AudioReach;            // Object mode: how far the selected sound is heard

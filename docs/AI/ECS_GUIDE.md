@@ -114,7 +114,7 @@ Registered in `Lunex/src/Scene/Scene.cpp` (`Scene::InitializeSystems`), then sor
 | 100 | `BlueprintSystem` | Play | Blueprints |
 | 150 | `SequenceSystem` | Play | Cinematics |
 | 160 | `RouteSystem` | Play | Walks the entities with a Route along their curve |
-| 170 | `NavigationSystem` | Play | Navmesh agents |
+| 170 | `NavigationSystem` | Play | Navmesh agents. An obstacle that appears, goes or stops elsewhere remakes on workers only the tiles it touches (`NavMesh::RebuildTiles`) |
 | 190 | `CharacterSystem3D` | Physics modes | Character controllers |
 | 200 | `PhysicsSystem2D` | Physics modes | Box2D |
 | 200 | `PhysicsSystem3D` | Physics modes | Bullet |

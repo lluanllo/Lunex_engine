@@ -7,8 +7,18 @@ float Phase(float c, float g) {
 	return (1.0 - g2) / (4.0 * PI * pow(max(1.0 + g2 - 2.0 * g * c, 1e-4), 1.5));
 }
 
-// The environment seen from inside the media: its blurriest mip (the phase spreads it over every direction)
-vec3 AirAmbient() { return Env(vec3(0.0, 1.0, 0.0), F.EnvParams.w); }
+// What comes to p from everywhere (the phase spreads it over every direction). From the light probes where they are
+// ready: the sky only through openings, and what the surfaces send; two opposite sides of p add up to all of it. Else
+// the blurriest mip of the environment, indoors too
+vec3 AirAmbient(vec3 p) {
+	vec3 sky = Env(vec3(0.0, 1.0, 0.0), F.EnvParams.w);
+	if (F.ProbeGrid.w < 0.5) return sky;
+	const vec3 axis = vec3(0.57735);   // (as far from up as from the sides: neither counts more)
+	vec3 a, b;
+	vec4 reflected;
+	float ta = ProbeLight(p, axis, vec3(0.0), axis, a, reflected), tb = ProbeLight(p, -axis, vec3(0.0), -axis, b, reflected);
+	return 0.5 * (mix(sky, a, ta) + mix(sky, b, tb));
+}
 
 // Light arriving at p from the lights (with the phase toward the viewer along rd). piece: the piece of view ray p
 // stands for, from p - rd * piece.x to p + rd * piece.y, piece.z the square of its width; 0 for a point.

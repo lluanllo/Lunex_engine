@@ -98,7 +98,7 @@ namespace Lunex::Navigation {
 		std::shared_ptr<const NavSource> Source;
 		std::function<NavInput()> MakeInput;             // when there is no source yet: made from here and `Frame`
 		std::shared_ptr<NavSource> Frame;
-		Range Tiles;
+		std::vector<int> Tiles;
 		std::vector<NavBox> Holes;
 		std::vector<Tile> Done;
 		Ref<JobCounter> Pending;
@@ -109,8 +109,12 @@ namespace Lunex::Navigation {
 				Frame->BucketTriangles();
 				Source = std::move(Frame);
 			}
-			for (int z = Tiles.Z0; z <= Tiles.Z1; z++)
-				for (int x = Tiles.X0; x <= Tiles.X1; x++) if (Source->TileInVolumes(x, z)) Done.push_back(MakeTile(*Source, x, z, Holes));
+			std::erase_if(Tiles, [&](int t) { return !Source->TileInVolumes(t % Source->TilesX, t / Source->TilesX); });
+			Done.resize(Tiles.size());
+			auto make = [this](uint32_t i) { Done[i] = MakeTile(*Source, Tiles[i] % Source->TilesX, Tiles[i] / Source->TilesX, Holes); };
+			const uint32_t count = static_cast<uint32_t>(Tiles.size());
+			if (count > 1 && JobSystem::IsInitialized()) JobSystem::Get().Wait(JobSystem::Get().ParallelFor(0, count, make, 1));
+			else for (uint32_t i = 0; i < count; i++) make(i);
 		}
 	};
 
@@ -186,7 +190,7 @@ namespace Lunex::Navigation {
 		m_Settings.CellHeight = std::max(m_Settings.CellHeight, 0.01f);
 		m_Settings.TileSize = std::clamp(m_Settings.TileSize, 16, 256);
 		m_Job = nullptr;
-		m_HasNext = false;
+		m_Next.clear();
 		auto source = std::make_shared<NavSource>();
 		source->Settings = m_Settings;
 		source->Input = std::move(input);
@@ -237,26 +241,29 @@ namespace Lunex::Navigation {
 		if (tile.Data && dtStatusSucceed(m_Mesh->addTile(tile.Data.get(), tile.Size, DT_TILE_FREE_DATA, 0, nullptr))) tile.Data.release();
 	}
 
-	void NavMesh::RebuildTiles(const glm::vec3& min, const glm::vec3& max, std::vector<NavBox> holes) {
-		if (!m_Mesh || !HasInput()) return;
+	size_t NavMesh::RebuildTiles(const std::vector<Area>& areas, std::vector<NavBox> holes) {
+		if (!m_Mesh || !HasInput()) return 0;
 		const float size = static_cast<float>(m_Settings.TileSize) * m_Settings.CellSize;
-		Range r;
-		r.X0 = std::max(0, static_cast<int>(std::floor((min.x - m_Origin.x) / size)));
-		r.X1 = std::min(m_TilesX - 1, static_cast<int>(std::floor((max.x - m_Origin.x) / size)));
-		r.Z0 = std::max(0, static_cast<int>(std::floor((min.z - m_Origin.z) / size)));
-		r.Z1 = std::min(m_TilesY - 1, static_cast<int>(std::floor((max.z - m_Origin.z) / size)));
-		if (m_HasNext) r = { std::min(r.X0, m_Next.X0), std::max(r.X1, m_Next.X1), std::min(r.Z0, m_Next.Z0), std::max(r.Z1, m_Next.Z1) };
-		m_Next = r;
+		// (only the tiles of each area: two doors at the ends of a map do not remake what is between them)
+		for (const auto& [min, max] : areas) {
+			const int x0 = std::max(0, static_cast<int>(std::floor((min.x - m_Origin.x) / size)));
+			const int x1 = std::min(m_TilesX - 1, static_cast<int>(std::floor((max.x - m_Origin.x) / size)));
+			const int z0 = std::max(0, static_cast<int>(std::floor((min.z - m_Origin.z) / size)));
+			const int z1 = std::min(m_TilesY - 1, static_cast<int>(std::floor((max.z - m_Origin.z) / size)));
+			for (int z = z0; z <= z1; z++)
+				for (int x = x0; x <= x1; x++) m_Next.insert(z * m_TilesX + x);
+		}
 		m_NextHoles = std::move(holes);
-		m_HasNext = true;
-		if (!m_Job) StartNext();
+		const size_t count = m_Next.size();
+		if (!m_Job && count) StartNext();
+		return count;
 	}
 
 	void NavMesh::StartNext() {
-		m_HasNext = false;
 		m_Job = std::make_shared<Job>();
 		m_Job->Source = m_Source;
-		m_Job->Tiles = m_Next;
+		m_Job->Tiles.assign(m_Next.begin(), m_Next.end());
+		m_Next.clear();
 		m_Job->Holes = std::move(m_NextHoles);
 		if (!m_Source) {
 			m_Job->MakeInput = m_MakeInput;
@@ -281,7 +288,7 @@ namespace Lunex::Navigation {
 		const bool changed = !m_Job->Done.empty();
 		if (changed) m_Revision++;
 		m_Job = nullptr;
-		if (m_HasNext) StartNext();
+		if (!m_Next.empty()) StartNext();
 		return changed;
 	}
 
@@ -476,7 +483,7 @@ namespace Lunex::Navigation {
 		m_Source = nullptr;
 		m_MakeInput = nullptr;
 		m_Job = nullptr;
-		m_HasNext = false;
+		m_Next.clear();
 		m_MinY = header.MinY; m_MaxY = header.MaxY;
 		m_AreaCosts.assign(header.Costs, header.Costs + 64);
 		ApplyCosts();

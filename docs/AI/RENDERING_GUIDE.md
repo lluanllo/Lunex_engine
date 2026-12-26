@@ -171,6 +171,8 @@ Cost, `gas` of the GPU timer, median of three runs, RTX 4070 Laptop, 1920x1080: 
 
 `scene/volume.frag` lays it over the HDR image at full resolution (`ApplyFog`). The local volumes are **not** in the grid (their smoke is finer than its cells): with one in the scene, the pass marches them at half resolution as before and reads the grid for the fog in front, between and behind them. The compute steps read set 0, so its bindings 0, 1, 4, 5, 7, 8, 10, 18 and 19 are visible to compute; libraries shared with compute use `PIXEL_POS`, not `gl_FragCoord`.
 
+The ambient light of the air (fog, local volumes, gas, lit particles) comes from the light probes at each point (`AirAmbient(p)`, `raster/lib/air_light.glsl`): the sky counts only where it gets in. Without probes, or out of their grid, it is the blurriest mip of the sky, indoors too: turn the probes on in a scene with fog and rooms.
+
 ### Path traced view
 
 Same function; `WantsPathTracing` requires a viewport or camera preview view (ID < 2), post-processing on, and not wireframe-only.

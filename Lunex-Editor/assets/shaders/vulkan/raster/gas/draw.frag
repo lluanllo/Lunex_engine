@@ -44,7 +44,7 @@ void main() {
 		float c = dot(rd, -normalize(l.DirType.xyz));
 		sunLight = l.Color.rgb * l.Color.w * mix(Phase(c, D.Look.y), 1.0 / (4.0 * kPi), 0.35);
 	}
-	vec3 ambient = AirAmbient();
+	vec3 ambient = AirAmbient(eye + rd * 0.5 * (t + end));
 	vec3 light = vec3(0.0);
 	float T = 1.0;
 	t += jitter * dt;

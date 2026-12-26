@@ -188,6 +188,7 @@ namespace Lunex {
 		m_ViewportPanel.SetOnModelDropCallback([this](const Path& path) { m_AssetPlacement.DropModel(path); });
 		m_ViewportPanel.SetOnMeshAssetDropCallback([this](const Path& path) { m_AssetPlacement.DropMeshAsset(path); });
 		m_ViewportPanel.SetOnPrefabDropCallback([this](const Path& path) { m_AssetPlacement.DropPrefab(path); });
+		m_ViewportPanel.GetScatter().Thumbnail = [this](const Path& path) { return m_ContentBrowserPanel.GetThumbnail(path); };
 		m_ViewportPanel.SetOnFocusCallback([this] { FocusSelectedEntity(); });
 		m_ViewportPanel.SetOnEditMaterialCallback([this](const Path& path) {
 			if (auto material = MaterialRegistry::Get().LoadMaterial(path)) OpenMaterialNodes(material);
@@ -596,7 +597,7 @@ namespace Lunex {
 			else if (SculptSession::Get().IsWeightPainting())
 				m_WeightPaintToolbar.OnImGuiRender(WeightPaintSession::Get(), m_ViewportPanel.GetViewportBounds()[0], m_ViewportSize,
 					m_ViewportPanel.GetModeHeaderBottom(), m_Scenes.IsEditing());
-			else m_GizmoSettingsPanel.OnImGuiRender(m_ViewportPanel.GetViewportBounds()[0], m_ViewportSize,
+			else if (!SculptSession::Get().IsScattering()) m_GizmoSettingsPanel.OnImGuiRender(m_ViewportPanel.GetViewportBounds()[0], m_ViewportSize,
 				!m_Scenes.IsPlaying() && m_Scenes.Active(), SculptSession::Get().IsPosing() ? 96.0f : 60.0f);
 		}
 
@@ -798,6 +799,7 @@ namespace Lunex {
 
 		m_ContentBrowserPanel.SetRootDirectory(project->GetAssetDirectory());
 		m_EntityOperations.ClearClipboard();   // its assets are of the other project
+		m_ViewportPanel.GetScatter().Clear();
 		m_EntityOperations.SetPrefabsDirectory(project->GetAssetDirectory() / "Prefabs");
 		m_ConsolePanel.SetProjectDirectory(project->GetProjectDirectory());
 		m_ProjectAutosave.Reset();   // its options were applied while it loaded

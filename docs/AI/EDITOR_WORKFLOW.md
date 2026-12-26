@@ -68,6 +68,7 @@ Run the editor from `Lunex-Editor/` (see [Build and test](BUILD_AND_TEST.md)). A
 | Sequencer | the asset, or View > Sequencer (cinematics) | cinematics |
 | Animation Editor | a `.luanim`, or View > Animation Editor | keys, curves, NLA strips |
 | UI Editor | View > UI Editor | interface layout, variables, translations |
+| Scatter brush (`Viewport/ScatterTool`) | Mode menu > Scatter Brush | paints objects on the meshes under the mouse. Drop meshes or prefabs on the viewport, or take entities as they are with Add Selection: each is a chip (click: use it or not, wheel: how often, right click: out). Drag paints, Ctrl+drag erases only what is in its group, [ and ] radius, Shift+[ and ] spacing. Radius, Spacing, size range, Align, Turn, Single, One Surface; Tilt, Sink, Max Slope (60: floors only) and From Base under More. The palette lasts until the editor closes; the painted things are ordinary entities under a group |
 | Curve tool (`Viewport/CurveTool`) | select an entity with a Curve, or one with a Route | in the viewport: drag the points over the floor (Shift: up and down) or use the gizmo, click the line for a new point, draw a curve click by click (pencil of its bar, + Create > Path > Curve), Del removes a point, right click for more; the stops of a route slide along it. + Create > Path > Patrol Route for Selection makes the selected characters walk around. The bar over the viewport also previews who walks the route without playing, and puts the character at the start |
 | World Nodes | Settings > World | sky, clouds, fog and environment graph. Settings > World edits the usual without the nodes: the hour of the day, the sun, the moon, the stars, the clouds (with presets), the fog. + Create > Environment turns the sky, the clouds and the fog on and off. A new scene starts with a Day Night Sky, clouds and a sun. In the viewport, Ctrl+L and the mouse move the hour (and, up and down, the north) |
 | History | Edit > History | undo list; click an entry to jump |
@@ -96,6 +97,7 @@ Scoped keys work only while their place is active (mouse over the viewport or no
 | Viewport mouse | click selects (Shift adds, Ctrl toggles); drag box-selects (Shift adds, Ctrl removes) |
 | Pose mode | G, R, S; Alt+G / R / S clear; I key, Alt+I delete key; A select all, Alt+A none; [ and ] parent or child bones |
 | Sculpt, Weight Paint | [ and ] brush radius (Shift: strength) |
+| Scatter brush | [ and ] radius (Shift: spacing); Ctrl erases |
 | Edit Armature | Ctrl+R roll; Shift+N recalculate roll |
 | Viewport or hierarchy, Object mode, editing | H hide the selection while editing; Shift+H isolate; Alt+H show all |
 | Hierarchy focused | Ctrl+G group; Alt+G ungroup |
@@ -104,7 +106,7 @@ Scoped keys work only while their place is active (mouse over the viewport or no
 | Asset editors | Ctrl+S saves the asset (material, blueprint, geometry nodes, anim graph, behavior tree, data table, audio, sequence). Music saves itself |
 | Sequencer, Animation Editor | Space play; arrows step; I insert key; X delete; Shift+D duplicate. Full list in `Lunex-Editor/src/Editor/Input/PanelShortcuts.cpp` |
 
-Viewport buttons: the Mode menu (Object, Sculpt, Pose, Weight Paint, Edit Armature), the pivot and orientation buttons, and the top-right bar (snap, camera to view, lock camera, overlays, gizmos, game interface, hear the scene, shading). **Game interface:** while editing, only the screen canvas of the selected element is drawn over the scene; the button shows them all. Reaches of point and spot lights, sounds and reverb zones are drawn for the selected entities only.
+Viewport buttons: the Mode menu (Object, Sculpt, Pose, Weight Paint, Edit Armature, Scatter Brush), the pivot and orientation buttons, and the top-right bar (snap, camera to view, lock camera, overlays, gizmos, game interface, hear the scene, shading). **Game interface:** while editing, only the screen canvas of the selected element is drawn over the scene; the button shows them all. Reaches of point and spot lights, sounds and reverb zones are drawn for the selected entities only.
 
 ## Undo, and what it does not cover
 
