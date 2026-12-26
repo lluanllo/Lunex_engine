@@ -339,6 +339,18 @@ namespace Lunex {
 		void  (*GetVector)(void* entity, int which, float* xyz);
 	};
 
+	// "Lunex.Forces": Force Field components, and what those of the scene do at a point
+	struct ForceService {
+		enum Value { Strength = 0, Falloff, Gusts, DetailSize, Pull, Lift, Grip };
+		uint32_t Size;
+		bool  (*Has)(void* entity);
+		void  (*SetEnabled)(void* entity, bool enabled);
+		bool  (*IsEnabled)(void* entity);
+		void  (*SetValue)(void* entity, int which, float value);
+		float (*GetValue)(void* entity, int which);
+		bool  (*At)(const float* point, float* air, float* push);   // false: nothing blows nor pushes there
+	};
+
 	// "Lunex.Animators": the Animator and its animation graph
 	struct AnimatorService {
 		uint32_t Size;
@@ -1241,6 +1253,41 @@ namespace Lunex {
 		float Get(int which) const          { return m_T ? m_T->GetValue(m_E, which) : 0.0f; }
 		void Put(int which, const Vec3& v)  { const float a[3] = { v.x, v.y, v.z }; if (m_T) m_T->SetVector(m_E, which, a); }
 		const FireService* m_T;
+		void* m_E;
+	};
+
+	class ForcesAPI {
+	public:
+		ForcesAPI(const ForceService* table = nullptr, void* entity = nullptr) : m_T(table), m_E(entity) {}
+
+		bool Exists() const                 { return m_T && m_T->Has(m_E); }
+		void SetEnabled(bool enabled)       { if (m_T) m_T->SetEnabled(m_E, enabled); }
+		bool IsEnabled() const              { return m_T && m_T->IsEnabled(m_E); }
+		// m/s of the air, or m/s2 of a push or a magnet
+		void SetStrength(float value)       { Set(ForceService::Strength, value); }
+		float GetStrength() const           { return m_T ? m_T->GetValue(m_E, ForceService::Strength) : 0.0f; }
+		void SetFalloff(float value)        { Set(ForceService::Falloff, value); }
+		void SetGusts(float share)          { Set(ForceService::Gusts, share); }
+		void SetDetailSize(float metres)    { Set(ForceService::DetailSize, metres); }
+		void SetPull(float speed)           { Set(ForceService::Pull, speed); }     // of a vortex
+		void SetLift(float speed)           { Set(ForceService::Lift, speed); }
+		void SetGrip(float times)           { Set(ForceService::Grip, times); }
+
+		// ---- All the fields of the scene, at a point: for what moves itself (characters, bullets) ----
+		Vec3 AirAt(const Vec3& point) const { Vec3 air, push; At(point, air, push); return air; }     // m/s
+		Vec3 PushAt(const Vec3& point) const { Vec3 air, push; At(point, air, push); return push; }   // m/s2
+		bool At(const Vec3& point, Vec3& air, Vec3& push) const {
+			const float p[3] = { point.x, point.y, point.z };
+			float a[3] = {}, f[3] = {};
+			const bool any = m_T && m_T->At(p, a, f);
+			air = Vec3(a[0], a[1], a[2]);
+			push = Vec3(f[0], f[1], f[2]);
+			return any;
+		}
+
+	private:
+		void Set(int which, float value)    { if (m_T) m_T->SetValue(m_E, which, value); }
+		const ForceService* m_T;
 		void* m_E;
 	};
 

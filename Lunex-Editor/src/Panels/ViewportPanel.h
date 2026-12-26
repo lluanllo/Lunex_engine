@@ -34,6 +34,7 @@
 #include "../Viewport/ArmatureEditTool.h"
 #include "../Viewport/SculptTextureBar.h"
 #include "../Viewport/AudioReachTool.h"
+#include "../Viewport/JointTool.h"
 #include "../Viewport/CurveTool.h"
 #include "../Viewport/PhysicsHandTool.h"
 
@@ -142,6 +143,7 @@ namespace Lunex {
 		WeightPaintTool m_WeightPaint;          // Weight Paint mode: the brush and the bones
 		ArmatureEditTool m_ArmatureEdit;        // Edit Armature mode: joints dragged
 		AudioReachTool m_AudioReach;            // Object mode: how far the selected sound is heard
+		JointTool m_JointTool;                  // Object mode: anchor, axis and limits of the selected joint
 		CurveTool m_CurveTool;                  // Object mode: the curve or the route of the selected entity
 		PhysicsHandTool m_Hand;                 // Simulate: grab, push and blow up what the physics moves
 		GizmoOperation m_LastGizmo = GizmoOperation::None;

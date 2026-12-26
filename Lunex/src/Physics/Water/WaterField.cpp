@@ -197,6 +197,24 @@ namespace Lunex {
 		carry(m_Foam, nullptr);
 	}
 
+	void WaterField::Blow(const std::vector<Breeze>& breeze, float dt) {
+		if (breeze.size() != m_Depth.size()) return;
+		// (the wind drags the top of it: a tenth of its speed, in a few seconds. Its gusts are what raises waves)
+		constexpr float kDragged = 0.1f, kTakes = 0.7f;
+		bool any = false;
+		for (size_t i = 0; i < breeze.size(); i++) {
+			const Breeze& b = breeze[i];
+			if ((b.Blow <= 0.0f && b.Push == glm::vec2(0.0f)) || !Wet(i)) continue;
+			const float take = 1.0f - std::exp(-kTakes * b.Blow * dt);
+			if (m_OpenU[i] > 0.0f) m_U[i] += b.Push.x * dt + (b.Air.x * kDragged - m_U[i]) * take;
+			if (m_OpenV[i] > 0.0f) m_V[i] += b.Push.y * dt + (b.Air.y * kDragged - m_V[i]) * take;
+			const float speed = glm::length(b.Air) * b.Blow;
+			if (speed > 9.0f) m_Foam[i] = std::min(m_Foam[i] + (speed - 9.0f) * 0.02f * dt, 1.0f);   // white horses
+			any = true;
+		}
+		if (any) m_Quiet = false;
+	}
+
 	void WaterField::Step(float dt, const Settings& s) {
 		if (m_Depth.empty() || !(dt > 0.0f)) return;
 		dt = std::min(dt, 1.0f / 30.0f);

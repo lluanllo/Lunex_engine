@@ -118,6 +118,7 @@ Registered in `Lunex/src/Scene/Scene.cpp` (`Scene::InitializeSystems`), then sor
 | 190 | `CharacterSystem3D` | Physics modes | Character controllers |
 | 200 | `PhysicsSystem2D` | Physics modes | Box2D |
 | 200 | `PhysicsSystem3D` | Physics modes | Bullet |
+| 199 | `ForceFieldSystem` | all | Winds, pushes, magnets, whirlwinds. Pushes the rigid bodies in every physics step, as a `PhysicsTick` of `PhysicsSystem3D`; cloth, soft bodies, water, particles and gas ask it (`Gather`, `For`, `At`) |
 | 210 | `DestructionSystem` | all (editing: the pieces it will have) | Objects that break. Also works inside every physics substep, as a `PhysicsTick` of `PhysicsSystem3D` |
 | 212 | `SoftBodySystem` | all (editing: its cells, when selected) | Meshes that give way. Solved in every physics step, as a `PhysicsTick` of `PhysicsSystem3D`: it pushes rigid bodies and is pushed by them |
 | 213 | `WaterSystem` | all (editing: level water, without waves) | Lakes, rivers and jets. Solved in every physics step, as a `PhysicsTick` of `PhysicsSystem3D`: it holds up and carries rigid bodies, soft bodies and characters, and they move it |
@@ -151,6 +152,7 @@ Headers are in `Lunex/src/Scene/Components/`; `Lunex/src/Scene/Components.h` inc
 | `DestructionComponents.h` | `DestructibleComponent` (breaks where it is hit). A copy starts whole |
 | `SoftBodyComponents.h` | `SoftBodyComponent` (material, air, what holds it, detail). Not together with a `Rigidbody3DComponent`. A copy starts at rest |
 | `WaterComponents.h` | `WaterComponent` (Lake: a rectangle; River: along a `CurveComponent`; Jet). A copy starts still. `CharacterController3DComponent` has `Floats` and `SwimSpeed` |
+| `ForceFieldComponent.h` | `ForceFieldComponent` (wind, push, attract, vortex, turbulence, thick air; everywhere, box, sphere or cone: the scale of the entity is its size). The math is `Physics/Fields/ForceField.h` and, the same, `assets/shaders/vulkan/shared/force_field.glsl` |
 | `StyleComponents.h` | `RenderStyleComponent` (a lighting shader and effects over the image, with their values). The first one that is on and not hidden counts for the scene |
 | `GasComponents.h` | `GasDomainComponent` (box where fire and smoke are simulated: the transform is its size), `GasSourceComponent` (what feeds it). A copy starts empty; a move keeps its fire |
 | `GameplayComponents.h` | `GameplayTagsComponent`, `InteractableComponent`, `InteractorComponent` |

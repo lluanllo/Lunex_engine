@@ -1,4 +1,5 @@
 #include "stpch.h"
+#include "Scene/Systems/ForceFieldSystem.h"
 #include "SoftBodySystem.h"
 
 #include "Core/JobSystem/JobSystem.h"
@@ -285,6 +286,36 @@ namespace Lunex {
 	// A STEP OF THE WORLD
 	// ========================================================================
 
+	namespace {
+		// What the fields do to it: each point as light as its share of all of it
+		void Blow(SoftBodyRuntime& rt, const ForceFields& fields, const glm::vec3& min, const glm::vec3& max, float dt) {
+			if (fields.Empty()) return;
+			SoftBody& body = *rt.Body;
+			const glm::vec3 size = glm::max(max - min, glm::vec3(0.01f));
+			std::vector<glm::vec3> change(body.Position.size());
+			float most = 0.0f;
+			for (size_t i = 0; i < change.size(); i++) {
+				const FieldEffect at = fields.At(body.Position[i]);
+				glm::vec3 to = at.Push * dt;
+				if (at.Blow > 0.0f) {
+					// 1/2 density times the square of the speed, on what it shows to the wind
+					const glm::vec3 against = at.Air - body.Velocity[i];
+					const float speed = glm::length(against);
+					const glm::vec3 way = glm::abs(against) / std::max(speed, 1e-4f);
+					const float shown = way.x * size.y * size.z + way.y * size.x * size.z + way.z * size.x * size.y;
+					to += against * std::min(0.6f * speed * shown * at.Blow * dt / body.Mass(), 0.5f);
+				}
+				if (at.Thick > 0.0f) to -= body.Velocity[i] * (1.0f - std::exp(-at.Thick * dt));
+				change[i] = to;
+				most = std::max(most, glm::length(to));
+			}
+			if (rt.Asleep && most < 0.4f * dt) return;
+			rt.Asleep = false;
+			if (most > 0.4f * dt) body.Still = 0.0f;
+			for (size_t i = 0; i < change.size(); i++) body.Velocity[i] += change[i];
+		}
+	}
+
 	void SoftBodySystem::BeforeStep(btDiscreteDynamicsWorld& world, float dt) {
 		m_Step = dt;
 		m_Ahead -= dt;
@@ -293,6 +324,8 @@ namespace Lunex {
 		auto& registry = *m_Context->Registry;
 		Scene& scene = *m_Context->OwningScene;
 		const glm::vec3 gravity = Glm(world.getGravity());
+
+		const ForceFields fields = ForceFieldSystem::Gather(scene, ForceField::Soft);
 
 		struct Moving { entt::entity Of; SoftBodyComponent* Component; std::vector<btCollisionObject*> Objects; glm::vec3 Min, Max; btRigidBody* Holder = nullptr; int Root = 0; };
 		std::vector<Moving> moving;
@@ -346,6 +379,7 @@ namespace Lunex {
 			}
 
 			body.Bounds(found.Min, found.Max);
+			if (!fields.Empty()) Blow(*rt, ForceFieldSystem::For(fields, ForceField::Soft, found.Min, found.Max, &world), found.Min, found.Max, dt);
 			const glm::vec3 reach(kGap + 0.05f + 2.0f * dt * glm::length(body.LinearVelocity()));
 			found.Min -= reach; found.Max += reach;
 			Nearby nearby;

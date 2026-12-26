@@ -494,7 +494,7 @@ namespace Lunex {
 				case JointComponent::JointType::Slider: {
 					// Slider axis = X of its frames
 					const btTransform rail(btMatrix3x3(axis.x(), side.x(), up.x(), axis.y(), side.y(), up.y(), axis.z(), side.z(), up.z()), anchor);
-					auto* c = new btSliderConstraint(*a, *b, xfA.inverse() * rail, xfB.inverse() * rail, true);
+					auto* c = new btSliderConstraint(*a, *b, xfA.inverse() * rail, xfB.inverse() * rail, false);   // (this body along the axis, not the other one)
 					c->setLowerLinLimit(joint.UseLimits ? joint.LowerLimit : 1.0f);   // lower > upper = free
 					c->setUpperLinLimit(joint.UseLimits ? joint.UpperLimit : -1.0f);
 					c->setLowerAngLimit(0.0f);

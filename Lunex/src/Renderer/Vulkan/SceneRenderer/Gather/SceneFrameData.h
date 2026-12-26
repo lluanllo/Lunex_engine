@@ -111,6 +111,7 @@ namespace Lunex::VulkanScene {
 		std::vector<GPUVolume> Volumes;          // smoke, clouds, particle media (at most kMaxVolumes)
 		std::vector<glm::vec4> VolumeParticles;  // two per puff of the particle volumes: position + radius, color + density
 		std::vector<ParticleEmitter> Emitters;   // the farthest first
+		ForceFields Fields;                       // those that move particles or gas
 		std::vector<GasDomain> Gas;              // fire and smoke (Gather/GasGatherer), the farthest first
 		std::vector<const WaterSurface*> Water;  // those in the view (at most kMaxWaters); the scene owns them
 		int WaterInside = -1;                    // which of them the eye is in

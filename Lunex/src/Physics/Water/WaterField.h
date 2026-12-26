@@ -42,6 +42,9 @@ namespace Lunex {
 		void Displace(const glm::vec2& at, float volume);
 		// A push (N s for each kg/m3 of the water) across and along
 		void Push(const glm::vec2& at, const glm::vec2& impulse);
+		// The air over it and what pushes it, across and along: `air` m/s, `push` m/s2, for each cell (no effect: zeros)
+		struct Breeze { glm::vec2 Air{ 0.0f }, Push{ 0.0f }; float Blow = 0.0f; };
+		void Blow(const std::vector<Breeze>& breeze, float dt);
 		// Raises or lowers it at once, metres, round a place
 		void Splash(const glm::vec2& at, float radius, float height, float foam);
 

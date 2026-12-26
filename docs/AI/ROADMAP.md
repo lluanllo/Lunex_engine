@@ -123,8 +123,8 @@ Lo que hay: simulación en CPU, con cuerpos rígidos o en GPU (`Lunex/src/Scene/
 ## P. Tocar, empujar y unir
 
 - En Simulate se coge, se levanta, se lanza, se golpea y se hace estallar cualquier cosa con física; lo que se mueve remueve el humo. **Hecho (2026-12-26).**
-- Campos de viento y de fuerza (dirección, punto, vórtice, turbulencia, arrastre, explosión) con forma y alcance que se arrastran en la vista. Un mismo campo mueve cuerpos, telas, cuerpos blandos, trozos, partículas, gas y agua.
-- Uniones entre objetos (bisagra, bola, muelle, cuerda, corredera, fija) que se crean eligiendo dos objetos, con límites y motor a la vista, y que se rompen con la fuerza que se diga.
+- **Hecho (2026-12-26).** Campos de viento y de fuerza (dirección, punto, vórtice, turbulencia, arrastre, explosión) con forma y alcance que se arrastran en la vista. Un mismo campo mueve cuerpos, telas, cuerpos blandos, trozos, partículas, gas y agua.
+- **Hecho (2026-12-26).** Uniones entre objetos (bisagra, bola, muelle, cuerda, corredera, fija) que se crean eligiendo dos objetos, con límites y motor a la vista, y que se rompen con la fuerza que se diga.
 
 **Se acepta cuando:** un ventilador colocado en la escena mueve a la vez una bandera, unas cajas, chispas y humo, y una puerta con bisagra se arranca de un golpe, sin escribir código.
 

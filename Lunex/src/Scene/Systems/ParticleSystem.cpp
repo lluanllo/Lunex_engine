@@ -1,4 +1,5 @@
 #include "stpch.h"
+#include "Scene/Systems/ForceFieldSystem.h"
 #include "ParticleSystem.h"
 
 #include "Scene/Scene.h"
@@ -347,6 +348,8 @@ namespace Lunex {
 
 		// ---- Integrate / age ----
 		const glm::vec3 gravity(0.0f, -9.81f * ps.GravityScale, 0.0f);
+		const ForceFields fields = scene && !ps.Particles.empty() ? ForceFieldSystem::Gather(*scene, ForceField::Particles) : ForceFields{};
+		const glm::mat3 toWorld(emitter), toLocal = fields.Empty() || ps.WorldSpace ? glm::mat3(1.0f) : glm::inverse(toWorld);
 		for (auto& p : ps.Particles) {
 			p.Age += dt;
 			const float t = std::clamp(p.Age / p.Life, 0.0f, 1.0f);
@@ -376,6 +379,10 @@ namespace Lunex {
 				p.Velocity += (ps.Program->Push + ForcesAt(ps, emitter, p.Position)) * dt;
 			}
 			p.Velocity = wind + (p.Velocity - wind) * std::max(0.0f, 1.0f - ps.Drag * dt);
+			if (!fields.Empty()) {
+				const FieldEffect at = fields.At(ps.WorldSpace ? p.Position : glm::vec3(emitter * glm::vec4(p.Position, 1.0f)));
+				if (at.Any()) p.Velocity = ps.WorldSpace ? at.Move(p.Velocity, ForceField::kFollow, dt) : toLocal * at.Move(toWorld * p.Velocity, ForceField::kFollow, dt);
+			}
 			p.Position += p.Velocity * dt;
 			p.Rotation += p.AngularSpeed * dt;
 			if (ps.CollideWithGround) {

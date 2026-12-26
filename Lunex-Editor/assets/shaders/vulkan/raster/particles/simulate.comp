@@ -1,6 +1,8 @@
 // Compute:
 // One step of an emitter: the particles born in it and the motion of the rest
 
+#include "../lib/frame.glsl"   // (its #version goes first)
+#define FIELDS
 #include "common.glsl"
 layout(local_size_x = 64) in;
 layout(set = 1, binding = 11) uniform sampler3D uGasVelocity;   // of raster/gas: on the lower faces of its cells
@@ -202,6 +204,11 @@ void main() {
 		v += (PG.Push.xyz + ForcesAt(p)) * dt;
 	}
 	v = wind + (v - wind) * exp(-EM.Forces.y * dt);
+	if (Has(kFields)) {
+		FieldEffect field = kNoEffect;
+		for (int k = 0; k < FF.Count.x; k++) AddField(FF.Items[k], p, field);
+		v = FieldMove(field, v, 2.5, dt);   // (ForceField::kFollow)
+	}
 	if (EM.Gas.x > 0.0) FollowGas(p, v, dt);
 	p += v * dt;
 	float radius = SizeAt(q, q.PosAge.w / q.VelLife.w) * EM.Spin.w;

@@ -42,6 +42,7 @@ namespace Lunex {
 		void DrawVolume(Entity entity, InspectorContext& context);
 		void DrawGasDomain(Entity entity, InspectorContext& context);
 		void DrawGasSource(Entity entity, InspectorContext& context);
+		void DrawForceField(Entity entity, InspectorContext& context);
 		void DrawCurve(Entity entity, InspectorContext& context);
 		void DrawRoute(Entity entity, InspectorContext& context);
 		// Animation

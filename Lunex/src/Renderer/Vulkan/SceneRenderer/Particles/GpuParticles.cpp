@@ -19,7 +19,7 @@ namespace Lunex::VulkanScene {
 
 	namespace {
 		// raster/particles/common.glsl
-		constexpr uint32_t kBins = 16384, kBlocks = kBins / 256, kGroup = 64, kBindings = 12, kGasBinding = 11;
+		constexpr uint32_t kBins = 16384, kBlocks = kBins / 256, kGroup = 64, kBindings = 13, kGasBinding = 11;
 		constexpr uint32_t kBlockGroup = 32;   // blocks a group of prefix.comp adds up
 		constexpr VkDeviceSize kTrailDraw = sizeof(VkDrawIndirectCommand), kAliveOffset = 2 * kTrailDraw, kWorkSize = (12 + kBlocks + kBins) * sizeof(uint32_t);
 		constexpr VkDeviceSize kMaxTrailPoints = 4 << 20;   // of an emitter: 64 MB
@@ -33,7 +33,7 @@ namespace Lunex::VulkanScene {
 		constexpr VkPipelineStageFlags2 kDraw = VK_PIPELINE_STAGE_2_DRAW_INDIRECT_BIT | VK_PIPELINE_STAGE_2_VERTEX_SHADER_BIT;
 		constexpr VkAccessFlags2 kShader = VK_ACCESS_2_SHADER_READ_BIT | VK_ACCESS_2_SHADER_WRITE_BIT;
 
-		bool IsBuffer(uint32_t binding) { return binding < 6 || (binding > 8 && binding < kGasBinding); }
+		bool IsBuffer(uint32_t binding) { return binding < 6 || (binding > 8 && binding != kGasBinding); }
 
 		// The start of the block Program of raster/particles/common.glsl; the births follow
 		struct GPUProgram {
@@ -254,10 +254,11 @@ namespace Lunex::VulkanScene {
 		alloc.pSetLayouts = &m_SetLayout;
 		if (vkAllocateDescriptorSets(ctx.GetDevice(), &alloc, &set) != VK_SUCCESS) return VK_NULL_HANDLE;
 		// (what an emitter does not have is not read either: any buffer will do)
-		const VkDescriptorBufferInfo buffers[8] = {
+		const VkDescriptorBufferInfo buffers[9] = {
 			{ emitters, 0, VK_WHOLE_SIZE }, { e.Particles.Handle, 0, VK_WHOLE_SIZE }, { e.Order.Handle, 0, VK_WHOLE_SIZE },
 			{ e.Work.Handle, 0, VK_WHOLE_SIZE }, { e.Keys.Handle, 0, VK_WHOLE_SIZE }, { e.Light.Handle, 0, VK_WHOLE_SIZE },
-			{ e.Program.Handle ? e.Program.Handle : e.Work.Handle, 0, VK_WHOLE_SIZE }, { e.Trails.Handle ? e.Trails.Handle : e.Work.Handle, 0, VK_WHOLE_SIZE } };
+			{ e.Program.Handle ? e.Program.Handle : e.Work.Handle, 0, VK_WHOLE_SIZE }, { e.Trails.Handle ? e.Trails.Handle : e.Work.Handle, 0, VK_WHOLE_SIZE },
+			{ pc.Frame.ForceFields.Buf.Handle ? pc.Frame.ForceFields.Buf.Handle : e.Work.Handle, 0, VK_WHOLE_SIZE } };
 		const VkDescriptorImageInfo images[4] = {
 			{ ctx.GetSampler(VK_FILTER_NEAREST, VK_SAMPLER_MIPMAP_MODE_NEAREST, VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE), pc.Targets.Depth->GetView(), VK_IMAGE_LAYOUT_DEPTH_STENCIL_READ_ONLY_OPTIMAL },
 			{ ctx.GetSampler(VK_FILTER_LINEAR, VK_SAMPLER_MIPMAP_MODE_LINEAR, VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE), (sprite ? sprite : pc.Resources.White.get())->GetView(), VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL },
@@ -267,7 +268,7 @@ namespace Lunex::VulkanScene {
 		for (uint32_t i = 0; i < kBindings; i++) {
 			const bool buffer = IsBuffer(i);
 			writes[i] = { VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, nullptr, set, i, 0, 1, buffer ? VK_DESCRIPTOR_TYPE_STORAGE_BUFFER : VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER,
-				buffer ? nullptr : &images[i == kGasBinding ? 3 : i - 6], buffer ? &buffers[i < 6 ? i : i - 3] : nullptr, nullptr };
+				buffer ? nullptr : &images[i == kGasBinding ? 3 : i - 6], buffer ? &buffers[i < 6 ? i : i < kGasBinding ? i - 3 : 8] : nullptr, nullptr };
 		}
 		vkUpdateDescriptorSets(ctx.GetDevice(), kBindings, writes, 0, nullptr);
 		return set;
@@ -336,7 +337,7 @@ namespace Lunex::VulkanScene {
 		return set;
 	}
 
-	bool GpuParticles::Update(PassContext& pc, const std::vector<ParticleEmitter>& emitters) {
+	bool GpuParticles::Update(PassContext& pc, const std::vector<ParticleEmitter>& emitters, const ForceFields& forces) {
 		auto& ctx = VulkanContext::Get();
 		const uint64_t frame = ctx.GetFrameNumber();
 		const uint32_t slot = ctx.GetFrameIndex();
@@ -405,6 +406,13 @@ namespace Lunex::VulkanScene {
 			m_Active.push_back({ &source, &e, VK_NULL_HANDLE, steps });
 		}
 		if (m_Active.empty()) return false;
+		{
+			struct { glm::ivec4 Count{ 0 }; ForceField::Shape Items[ForceField::kMaxOnGpu]; } fields;
+			for (const ForceField& f : forces.Items)
+				if ((f.Acts & ForceField::Particles) && fields.Count.x < ForceField::kMaxOnGpu) fields.Items[fields.Count.x++] = f.Data;
+			pc.Frame.ForceFields.Ensure(sizeof(fields), VK_BUFFER_USAGE_STORAGE_BUFFER_BIT);
+			std::memcpy(pc.Frame.ForceFields.Buf.Memory.Mapped, &fields, sizeof(fields));
+		}
 		pc.Frame.Emitters.Ensure(m_Upload.size() * sizeof(GPUEmitter), VK_BUFFER_USAGE_STORAGE_BUFFER_BIT);
 		std::memcpy(pc.Frame.Emitters.Buf.Memory.Mapped, m_Upload.data(), m_Upload.size() * sizeof(GPUEmitter));
 		for (Active& a : m_Active) a.Set = MakeSet(pc, *a.State, *a.Source, pc.Frame.Emitters.Buf.Handle);

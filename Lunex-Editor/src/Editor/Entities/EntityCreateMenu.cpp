@@ -6,6 +6,7 @@
 #include "Editor/Selection/EntitySelection.h"
 
 #include "Scene/Scene.h"
+#include "Editor/Entities/JointSetup.h"
 #include "Scene/Components.h"
 #include "Scene/Components/GasPresets.h"
 #include "Scene/Components/ParticlePresets.h"
@@ -396,6 +397,47 @@ namespace Lunex {
 				c.Created = With<ClothComponent>(c.World, c.Operations, "Cloth");
 				if (!pointed) c.Created.GetComponent<TransformComponent>().Translation = { 0.0f, 2.0f, 0.0f };
 			} });
+			for (const JointSetup::Kind& kind : JointSetup::Kinds())
+				items.push_back({ "Joints", std::string(kind.Name) + " Joint", kind.Help, Icon::Link, kPhysics, [&c, &kind] {
+					// What is selected hangs from the active one, or from the world when it is alone
+					Entity active = c.Selection.GetActive(), last = active;
+					const std::vector<Entity> all = c.Selection.GetTopLevel();
+					if (all.size() < 2) JointSetup::Join(c.World, active, {}, kind.Type);
+					else for (Entity e : all) if (e != active) { JointSetup::Join(c.World, e, active, kind.Type); last = e; }
+					c.Selection.Select(last);
+				}, nullptr, !c.Selection.IsEmpty() });
+			struct Field { const char* Name; const char* Help; ForceFieldComponent::FieldKind Kind; ForceFieldComponent::FieldArea Area; glm::vec3 Size; float Strength, Grip, Falloff, Over; };
+			using FK = ForceFieldComponent::FieldKind;
+			using FA = ForceFieldComponent::FieldArea;
+			static const Field fields[] = {
+				{ "Wind", "Air that blows through a box: flags, smoke, leaves and light things go with it", FK::Wind, FA::Box, { 8.0f, 4.0f, 8.0f }, 9.0f, 1.0f, 0.3f, 2.0f },
+				{ "Wind Everywhere", "The same wind in all the scene, with gusts", FK::Wind, FA::Everywhere, { 1.0f, 1.0f, 1.0f }, 6.0f, 1.0f, 0.0f, 1.0f },
+				{ "Fan", "A cone of air: turn it to where it has to blow", FK::Wind, FA::Cone, { 2.5f, 2.5f, 6.0f }, 18.0f, 2.0f, 0.4f, 1.0f },
+				{ "Tornado", "Air that turns, goes in and lifts what it catches", FK::Vortex, FA::Box, { 10.0f, 14.0f, 10.0f }, 24.0f, 5.0f, 0.4f, 7.0f },
+				{ "Magnet", "Pulls everything to its middle", FK::Attract, FA::Sphere, { 8.0f, 8.0f, 8.0f }, 25.0f, 1.0f, 0.5f, 1.5f },
+				{ "Repeller", "Keeps everything away from its middle", FK::Attract, FA::Sphere, { 6.0f, 6.0f, 6.0f }, -30.0f, 1.0f, 0.6f, 1.0f },
+				{ "Weightless Zone", "Nothing weighs in it", FK::Push, FA::Box, { 6.0f, 4.0f, 6.0f }, 9.81f, 1.0f, 0.0f, 2.0f },
+				{ "Turbulence", "Eddies that shake smoke, particles and cloth", FK::Turbulence, FA::Box, { 8.0f, 5.0f, 8.0f }, 4.0f, 1.0f, 0.4f, 2.5f },
+				{ "Thick Air", "Holds back what goes through it", FK::Thick, FA::Box, { 5.0f, 3.0f, 5.0f }, 3.0f, 1.0f, 0.0f, 1.5f },
+			};
+			for (const Field& f : fields)
+				items.push_back({ "Forces", f.Name, f.Help, Icon::Wind, kPhysics, [&c, &f] {
+					c.Created = With<ForceFieldComponent>(c.World, c.Operations, f.Name);
+					auto& field = c.Created.GetComponent<ForceFieldComponent>();
+					field.Kind = f.Kind;
+					field.Area = f.Area;
+					field.Strength = f.Strength;
+					field.Grip = f.Grip;
+					field.Falloff = f.Falloff;
+					if (f.Kind == FK::Vortex) { field.Pull = 7.0f; field.Lift = 16.0f; }
+					if (f.Kind == FK::Turbulence) field.DetailSize = 2.0f;
+					auto& place = c.Created.GetComponent<TransformComponent>();
+					place.Translation = c.At + glm::vec3(0.0f, f.Over, 0.0f);   // (standing on the floor)
+					place.Scale = f.Size;
+					if (f.Kind == FK::Push) place.Rotation.x = glm::half_pi<float>();   // (its forward axis, up)
+					if (f.Kind == FK::Push) place.Scale = { f.Size.x, f.Size.z, f.Size.y };
+					c.Placed = true;
+				} });
 			items.push_back({ "Audio", "Audio Source", "A sound that comes from a place", Icon::AssetAudio, kAudio, [&c] { c.Created = With<AudioSourceComponent>(c.World, c.Operations, "Audio Source"); } });
 			items.push_back({ "Audio", "Audio Listener", "Where the game hears from, when it is not the camera", Icon::AssetAudio, kAudio, [&c] { c.Created = With<AudioListenerComponent>(c.World, c.Operations, "Audio Listener"); } });
 			items.push_back({ "Audio", "Audio Zone", "Ambience and reverb of a place: a cave, a house, a forest", Icon::AssetAudio, kAudio, [&c] { c.Created = With<AudioReverbZoneComponent>(c.World, c.Operations, "Audio Zone"); } });

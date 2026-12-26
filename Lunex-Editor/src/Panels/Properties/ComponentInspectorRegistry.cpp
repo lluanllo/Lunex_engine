@@ -84,6 +84,7 @@ namespace Lunex {
 				Entry<MeshCollider3DComponent>("Mesh Collider 3D", DrawMeshCollider3D, "Collides with the shape of its mesh"),
 				Entry<CharacterController3DComponent>("Character Controller 3D", DrawCharacterController3D, "Walks, climbs steps and jumps"),
 				Entry<JointComponent>("Joint", DrawJoint, "Ties it to another body: hinge, spring, rope"),
+				Entry<ForceFieldComponent>("Force Field", DrawForceField, "Wind, magnets, whirlwinds and pushes on all that moves"),
 				Entry<DestructibleComponent>("Destructible", DrawDestructible, "Breaks into pieces where it is hit"),
 				Entry<RenderStyleComponent>("Render Style", DrawRenderStyle, "The look of the scene: your own light and effects over the image"),
 				Entry<WaterComponent>("Water", DrawWater, "A lake, a river along a curve or a jet"),

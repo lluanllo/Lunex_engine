@@ -1,4 +1,5 @@
 #include "stpch.h"
+#include "Scene/Systems/ForceFieldSystem.h"
 #include "WaterSystem.h"
 
 #include "Core/JobSystem/JobSystem.h"
@@ -359,6 +360,27 @@ namespace Lunex {
 		}
 		MoveJets(world, dt);
 		if (moving.empty()) return;
+		if (const ForceFields fields = ForceFieldSystem::Gather(*m_Context->OwningScene, ForceField::Water); !fields.Empty())
+			for (WaterRuntime* rt : moving) {
+				glm::vec3 lo, hi;
+				rt->Shape.Bounds(lo, hi);
+				const ForceFields near_ = fields.Near(ForceField::Water, lo, hi + glm::vec3(0.0f, 0.5f, 0.0f));
+				if (near_.Empty()) continue;
+				std::vector<WaterField::Breeze> breeze(static_cast<size_t>(rt->Shape.CellCount()));
+				for (int y = 0; y < rt->Shape.Along(); y++) {
+					const WaterShape::Row row = rt->Shape.RowAt((static_cast<float>(y) + 0.5f) * rt->Shape.Cell().y);
+					for (int x = 0; x < rt->Shape.Across(); x++) {
+						// (a hand over the water: the air does not blow in it)
+						const FieldEffect at = near_.At(rt->Shape.CellCenter(x, y) + row.Up * 0.15f);
+						if (!at.Any()) continue;
+						WaterField::Breeze& b = breeze[static_cast<size_t>(y) * rt->Shape.Across() + x];
+						b.Air = { glm::dot(at.Air, row.Right), glm::dot(at.Air, row.Forward) };
+						b.Push = { glm::dot(at.Push, row.Right), glm::dot(at.Push, row.Forward) };
+						b.Blow = at.Blow;
+					}
+				}
+				rt->Field.Blow(breeze, dt);
+			}
 		MoveBodies(world, dt);
 		MoveSoft(static_cast<float>(world.getGravity().length()), dt);
 		const auto step = [&](uint32_t i) {
