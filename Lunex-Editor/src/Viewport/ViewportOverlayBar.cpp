@@ -18,12 +18,18 @@ namespace Lunex {
 	}
 
 	namespace {
-		// Snap toggle + steps | camera to view, lock camera | overlays, gizmos, interface, sound | four shading modes
-		constexpr float kWidth = kButton * 12 + kGap * 8 + kGroupGap * 3 + kPadding * 2;
+		// The triangle groups are of the Vulkan renderer only
+		int ShadingModes() { return RHI::GetCurrentAPI() == RHI::GraphicsAPI::Vulkan ? 4 : 3; }
+
+		// Snap toggle + steps | camera to view, lock camera | overlays, gizmos, interface, sound | shading modes
+		float Width() {
+			const int shading = ShadingModes();
+			return kButton * (8 + shading) + kGap * (4 + shading) + kGroupGap * 3 + kPadding * 2;
+		}
 		constexpr float kNeeds = 616.0f;   // narrower viewports go without it
 	}
 
-	float ViewportOverlayBar::ReservedWidth(float viewportWidth) { return viewportWidth < kNeeds ? 0.0f : kWidth + kRightMargin; }
+	float ViewportOverlayBar::ReservedWidth(float viewportWidth) { return viewportWidth < kNeeds ? 0.0f : Width() + kRightMargin; }
 
 	ViewportBarAction ViewportOverlayBar::Draw(ViewportSettings& settings, const ViewportRect& viewport, bool enabled) {
 		using namespace UI;
@@ -31,8 +37,9 @@ namespace Lunex {
 		ViewportBarAction action = ViewportBarAction::None;
 		if (viewport.Size().x < kNeeds || viewport.Size().y < 120.0f) return action;
 
-		const ImVec2 origin(viewport.Max.x - kRightMargin - kWidth, viewport.Min.y + 10.0f);
-		const ImVec2 end(origin.x + kWidth, origin.y + kButton + kPadding * 2);
+		const float width = Width();
+		const ImVec2 origin(viewport.Max.x - kRightMargin - width, viewport.Min.y + 10.0f);
+		const ImVec2 end(origin.x + width, origin.y + kButton + kPadding * 2);
 		ImDrawList* dl = ImGui::GetWindowDrawList();
 		dl->AddRectFilled(origin, end, IM_COL32(30, 30, 30, 200), 6.0f);
 		dl->AddRect(origin, end, IM_COL32(70, 70, 70, 160), 6.0f);
@@ -86,7 +93,7 @@ namespace Lunex {
 			{ ViewportShading::Rendered, Icon::Rendered, "Rendered" },
 			{ ViewportShading::TriangleGroups, Icon::TriangleGroups, "Triangle groups: what is drawn of each mesh. A color for each group of the large ones,\nand for the others one for their level of detail (white: whole; green, yellow, orange, red: coarser)" },
 		};
-		for (int i = 0; i < (RHI::GetCurrentAPI() == RHI::GraphicsAPI::Vulkan ? 4 : 3); i++) {
+		for (int i = 0; i < ShadingModes(); i++) {
 			if (i) ImGui::SameLine(0.0f, kGap);
 			props.Selected = settings.Shading == modes[i].Value;
 			props.Tooltip = modes[i].Tip;
