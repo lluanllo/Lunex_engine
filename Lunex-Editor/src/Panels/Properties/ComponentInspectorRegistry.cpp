@@ -8,13 +8,15 @@ namespace Lunex {
 	namespace {
 		using DrawFn = void (*)(Entity, InspectorContext&);
 
+		// Without help it is not in the Add menu
 		template<typename T>
-		ComponentInspector Entry(const char* name, DrawFn draw, bool addable = true) {
+		ComponentInspector Entry(const char* name, DrawFn draw, const char* help) {
 			ComponentInspector inspector;
 			inspector.Name = name;
+			if (help) inspector.Help = help;
 			inspector.Category = UI::ComponentDrawer::CategoryOf(name);
 			inspector.Has = [](Entity e) { return e.HasComponent<T>(); };
-			if (addable) inspector.Add = [](Entity e) { e.AddComponent<T>(); };
+			if (help) inspector.Add = [](Entity e) { e.AddComponent<T>(); };
 			inspector.Draw = draw;
 			return inspector;
 		}
@@ -22,71 +24,71 @@ namespace Lunex {
 		std::vector<ComponentInspector> Build() {
 			using namespace Inspectors;
 			std::vector<ComponentInspector> all = {
-				Entry<TransformComponent>("Transform", DrawTransform, false),
+				Entry<TransformComponent>("Transform", DrawTransform, nullptr),
 				// Rendering
-				Entry<CameraComponent>("Camera", DrawCamera),
-				Entry<MeshComponent>("Mesh Renderer", DrawMesh),
-				Entry<MaterialComponent>("Material", DrawMaterial, false),   // comes with the mesh
-				Entry<LightComponent>("Light", DrawLight),
-				Entry<ParticleSystemComponent>("Particle System", DrawParticleSystem),
-				Entry<SpriteRendererComponent>("Sprite Renderer", DrawSpriteRenderer),
-				Entry<CircleRendererComponent>("Circle Renderer", DrawCircleRenderer),
-				Entry<TextComponent>("Text", DrawTextRenderer),
-				Entry<GeometryNodesComponent>("Geometry Nodes", DrawGeometryNodes),
-				Entry<TerrainComponent>("Terrain", DrawTerrain),
-				Entry<VolumeComponent>("Volume", DrawVolume),
-				Entry<GasDomainComponent>("Gas Domain", DrawGasDomain),
-				Entry<GasSourceComponent>("Gas Source", DrawGasSource),
+				Entry<CameraComponent>("Camera", DrawCamera, "What the game sees through"),
+				Entry<MeshComponent>("Mesh Renderer", DrawMesh, "A 3D model and its material"),
+				Entry<MaterialComponent>("Material", DrawMaterial, nullptr),   // comes with the mesh
+				Entry<LightComponent>("Light", DrawLight, "Sun, bulb or torch"),
+				Entry<ParticleSystemComponent>("Particle System", DrawParticleSystem, "Sparks, dust, rain: one emitter"),
+				Entry<SpriteRendererComponent>("Sprite Renderer", DrawSpriteRenderer, "A picture in the world"),
+				Entry<CircleRendererComponent>("Circle Renderer", DrawCircleRenderer, "A disc or a ring"),
+				Entry<TextComponent>("Text", DrawTextRenderer, "Letters in the world"),
+				Entry<GeometryNodesComponent>("Geometry Nodes", DrawGeometryNodes, "Makes or changes the mesh with nodes"),
+				Entry<TerrainComponent>("Terrain", DrawTerrain, "Ground to sculpt and paint"),
+				Entry<VolumeComponent>("Volume", DrawVolume, "Fog or smoke inside a box"),
+				Entry<GasDomainComponent>("Gas Domain", DrawGasDomain, "The box where fire and smoke are simulated"),
+				Entry<GasSourceComponent>("Gas Source", DrawGasSource, "Feeds fire or smoke to the domains it is in"),
 				// Animation
-				Entry<AnimatorComponent>("Animator", DrawAnimator),
-				Entry<RigComponent>("Rig", DrawRig),
-				Entry<SkinWeightsComponent>("Skin Weights", DrawSkinWeights),
-				Entry<ArmatureComponent>("Armature", DrawArmature),
-				Entry<ShapeKeysComponent>("Shape Keys", DrawShapeKeys),
+				Entry<AnimatorComponent>("Animator", DrawAnimator, "Plays animations, or an animation graph"),
+				Entry<RigComponent>("Rig", DrawRig, "Controls to pose a skeleton"),
+				Entry<SkinWeightsComponent>("Skin Weights", DrawSkinWeights, "How much each bone moves each vertex"),
+				Entry<ArmatureComponent>("Armature", DrawArmature, "The bones to edit"),
+				Entry<ShapeKeysComponent>("Shape Keys", DrawShapeKeys, "Shapes the mesh blends to: faces, muscles"),
 				// Logic
-				Entry<ScriptComponent>("C++ Script", DrawScript),
-				Entry<BlueprintComponent>("Blueprint", DrawBlueprint),
-				Entry<BehaviorTreeComponent>("Behavior Tree", DrawBehaviorTree),
-				Entry<SequenceComponent>("Sequence", DrawSequence),
-				Entry<GameplayTagsComponent>("Gameplay Tags", DrawGameplayTags),
-				Entry<InteractableComponent>("Interactable", DrawInteractable),
-				Entry<CurveComponent>("Curve", DrawCurve),
-				Entry<RouteComponent>("Route", DrawRoute),
-				Entry<InteractorComponent>("Interactor", DrawInteractor),
+				Entry<ScriptComponent>("C++ Script", DrawScript, "Behaviour written in C++"),
+				Entry<BlueprintComponent>("Blueprint", DrawBlueprint, "Behaviour made with nodes"),
+				Entry<BehaviorTreeComponent>("Behavior Tree", DrawBehaviorTree, "What a character decides to do"),
+				Entry<SequenceComponent>("Sequence", DrawSequence, "A cutscene or an animated door"),
+				Entry<GameplayTagsComponent>("Gameplay Tags", DrawGameplayTags, "Labels that scripts and triggers ask for"),
+				Entry<InteractableComponent>("Interactable", DrawInteractable, "The player can use it"),
+				Entry<CurveComponent>("Curve", DrawCurve, "A line drawn in the scene: a road, a rail"),
+				Entry<RouteComponent>("Route", DrawRoute, "Walks along a curve, and leaves it when something happens"),
+				Entry<InteractorComponent>("Interactor", DrawInteractor, "Uses what is interactable in front of it"),
 				// AI
-				Entry<NavAgentComponent>("Nav Agent", DrawNavAgent),
-				Entry<PerceptionComponent>("Perception", DrawPerception),
-				Entry<NavMeshVolumeComponent>("Nav Mesh Volume", DrawNavMeshVolume),
-				Entry<NavModifierComponent>("Nav Modifier", DrawNavModifier),
-				Entry<NavLinkComponent>("Nav Link", DrawNavLink),
-				Entry<NavObstacleComponent>("Nav Obstacle", DrawNavObstacle),
+				Entry<NavAgentComponent>("Nav Agent", DrawNavAgent, "Finds its way around the level"),
+				Entry<PerceptionComponent>("Perception", DrawPerception, "Sees and hears others"),
+				Entry<NavMeshVolumeComponent>("Nav Mesh Volume", DrawNavMeshVolume, "The part of the level that can be walked"),
+				Entry<NavModifierComponent>("Nav Modifier", DrawNavModifier, "A place that is slower, or forbidden"),
+				Entry<NavLinkComponent>("Nav Link", DrawNavLink, "A jump or a ladder between two places"),
+				Entry<NavObstacleComponent>("Nav Obstacle", DrawNavObstacle, "Blocks the way while it is there"),
 				// Audio
-				Entry<AudioSourceComponent>("Audio Source", DrawAudioSource),
-				Entry<AudioListenerComponent>("Audio Listener", DrawAudioListener),
-				Entry<AudioReverbZoneComponent>("Audio Zone", DrawAudioReverbZone),
-				Entry<AudioParameterComponent>("Audio Parameter", DrawAudioParameter),
-				Entry<FootstepsComponent>("Footsteps", DrawFootsteps),
-				Entry<MusicComponent>("Music", DrawMusic),
+				Entry<AudioSourceComponent>("Audio Source", DrawAudioSource, "A sound that comes from here"),
+				Entry<AudioListenerComponent>("Audio Listener", DrawAudioListener, "The game hears from here"),
+				Entry<AudioReverbZoneComponent>("Audio Zone", DrawAudioReverbZone, "Ambience and reverb of a place"),
+				Entry<AudioParameterComponent>("Audio Parameter", DrawAudioParameter, "Changes sounds with the speed, the distance..."),
+				Entry<FootstepsComponent>("Footsteps", DrawFootsteps, "Steps that depend on the ground"),
+				Entry<MusicComponent>("Music", DrawMusic, "Music in layers that follows the game"),
 				// Network
-				Entry<NetworkObjectComponent>("Network Object", DrawNetworkObject),
+				Entry<NetworkObjectComponent>("Network Object", DrawNetworkObject, "The same for every player of the match"),
 				// Interface
-				Entry<UIElementComponent>("UI Element", DrawUIElement),
-				Entry<UICanvasComponent>("UI Canvas", DrawUICanvas),
+				Entry<UIElementComponent>("UI Element", DrawUIElement, "A button, a text, a picture on the screen"),
+				Entry<UICanvasComponent>("UI Canvas", DrawUICanvas, "How a group of elements fits the screen"),
 				// Physics
-				Entry<Rigidbody3DComponent>("Rigidbody 3D", DrawRigidbody3D),
-				Entry<BoxCollider3DComponent>("Box Collider 3D", DrawBoxCollider3D),
-				Entry<SphereCollider3DComponent>("Sphere Collider 3D", DrawSphereCollider3D),
-				Entry<CapsuleCollider3DComponent>("Capsule Collider 3D", DrawCapsuleCollider3D),
-				Entry<CylinderCollider3DComponent>("Cylinder Collider 3D", DrawCylinderCollider3D),
-				Entry<ConeCollider3DComponent>("Cone Collider 3D", DrawConeCollider3D),
-				Entry<MeshCollider3DComponent>("Mesh Collider 3D", DrawMeshCollider3D),
-				Entry<CharacterController3DComponent>("Character Controller 3D", DrawCharacterController3D),
-				Entry<JointComponent>("Joint", DrawJoint),
-				Entry<ClothComponent>("Cloth", DrawCloth),
-				Entry<RagdollComponent>("Ragdoll", DrawRagdoll),
-				Entry<Rigidbody2DComponent>("Rigidbody 2D", DrawRigidbody2D),
-				Entry<BoxCollider2DComponent>("Box Collider 2D", DrawBoxCollider2D),
-				Entry<CircleCollider2DComponent>("Circle Collider 2D", DrawCircleCollider2D),
+				Entry<Rigidbody3DComponent>("Rigidbody 3D", DrawRigidbody3D, "Falls, is pushed and collides"),
+				Entry<BoxCollider3DComponent>("Box Collider 3D", DrawBoxCollider3D, "Collides as a box"),
+				Entry<SphereCollider3DComponent>("Sphere Collider 3D", DrawSphereCollider3D, "Collides as a ball"),
+				Entry<CapsuleCollider3DComponent>("Capsule Collider 3D", DrawCapsuleCollider3D, "Collides as a capsule: characters"),
+				Entry<CylinderCollider3DComponent>("Cylinder Collider 3D", DrawCylinderCollider3D, "Collides as a cylinder"),
+				Entry<ConeCollider3DComponent>("Cone Collider 3D", DrawConeCollider3D, "Collides as a cone"),
+				Entry<MeshCollider3DComponent>("Mesh Collider 3D", DrawMeshCollider3D, "Collides with the shape of its mesh"),
+				Entry<CharacterController3DComponent>("Character Controller 3D", DrawCharacterController3D, "Walks, climbs steps and jumps"),
+				Entry<JointComponent>("Joint", DrawJoint, "Ties it to another body: hinge, spring, rope"),
+				Entry<ClothComponent>("Cloth", DrawCloth, "A flag or a curtain"),
+				Entry<RagdollComponent>("Ragdoll", DrawRagdoll, "The skeleton falls as a body"),
+				Entry<Rigidbody2DComponent>("Rigidbody 2D", DrawRigidbody2D, "Falls and collides in 2D"),
+				Entry<BoxCollider2DComponent>("Box Collider 2D", DrawBoxCollider2D, "Collides as a rectangle"),
+				Entry<CircleCollider2DComponent>("Circle Collider 2D", DrawCircleCollider2D, "Collides as a circle"),
 			};
 			// A mesh added from the UI gets its material slot
 			for (auto& inspector : all) if (inspector.Name == "Mesh Renderer") inspector.Add = [](Entity e) {

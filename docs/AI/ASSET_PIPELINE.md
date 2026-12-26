@@ -51,23 +51,23 @@ Exported games rewrite absolute paths (see [Export](#export)).
 
 | Extension | What | Class | Create | Open | Referred to by |
 |---|---|---|---|---|---|
-| `.lunex` | scene (YAML) | `Lunex/src/Scene/SceneSerializer.h` | Create > Scene | double click | `StartScene`, scripts by path |
-| `.lumat` | material (YAML) | `MaterialAsset` in `Lunex/src/Assets/Materials/MaterialAsset.h` | Create > Material, model import | material graph panel | `MaterialComponent` (ID and path). `Surface` says what it sounds like under a foot (`Footsteps::Surfaces`, or any name) |
+| `.lunex` | scene (YAML) | `Lunex/src/Scene/SceneSerializer.h` | New > Scene | double click | `StartScene`, scripts by path |
+| `.lumat` | material (YAML) | `MaterialAsset` in `Lunex/src/Assets/Materials/MaterialAsset.h` | New > Material, model import | material graph panel | `MaterialComponent` (ID and path). `Surface` says what it sounds like under a foot (`Footsteps::Surfaces`, or any name) |
 | `.lumesh` | mesh asset: import settings and source path, **no geometry** (YAML) | `MeshAsset` in `Lunex/src/Assets/Mesh/MeshAsset.h` | import a model | item menu > Reimport... | `MeshComponent` (ID and path) |
 | `.luprefab` | entity tree (YAML) | `Prefab` in `Lunex/src/Asset/Prefab.h` | from an entity, or "Create Prefab" on a `.lumesh` | drag into the viewport (no editor panel) | particles, network spawns, the blueprint node Spawn Prefab |
 | `.luanim` | keyframe clip by bone name | `AnimationAsset` | Animation Editor | Animation Editor | `AnimatorComponent::AnimationAssets` |
 | `.luaction` | F-curve action | `ActionAsset` | converted from a clip, retargeting | Animation Editor | `AnimatorComponent::AnimationAssets` |
 | `.lurig` | rig: constraints, IK, drivers | `RigAsset` | rig inspector | rig inspector | `RigComponent::RigAsset` |
-| `.luanimgraph` | animation graph | `AnimGraphAsset` | Create > Animation Graph, Animator inspector | graph panel | `AnimatorComponent::Graph` |
-| `.lugeo` | geometry node graph | `Lunex/src/Geometry/Asset/GeometryNodesAsset.h` | Create > Geometry Nodes | node panel | `GeometryNodesComponent::GraphPath` |
-| `.lublueprint` | visual script | `BlueprintAsset` in `Lunex/src/Scripting/Blueprint/Blueprint.h` | Create > Blueprint | blueprint editor | `BlueprintComponent::BlueprintPath` |
-| `.lubehavior` | behavior tree and blackboard | `BehaviorTree` in `Lunex/src/AI/BehaviorTree.h` | Create > Behavior Tree | tree editor | `BehaviorTreeComponent::Tree` |
-| `.lusequence` | cinematic | `Sequence` in `Lunex/src/Cinematics/Sequence.h` | Create > Sequence | sequencer | `SequenceComponent::Sequence` |
-| `.ludata` | data table: rows by name, typed columns (YAML, one value per line) | `DataTableAsset` in `Lunex/src/Assets/Data/DataTableAsset.h` | Create > Data Table | grid editor | scripts (`data.Open`) and blueprints, by path |
-| `.luaudio` | sound event: clips, bus, 3D (YAML) | `AudioAsset` in `Lunex/src/Audio/AudioAsset.h` | Create > Audio Asset | audio editor | `AudioSourceComponent::Source` (also takes a plain audio file), `FootstepsComponent::Sound` (switch group `Surface`) |
-| `.lumusic` | dynamic music | `MusicAsset` in `Lunex/src/Audio/AudioMusic.h` | Create > Music | music editor | `MusicComponent::Music` |
+| `.luanimgraph` | animation graph | `AnimGraphAsset` | New > Animation Graph, Animator inspector | graph panel | `AnimatorComponent::Graph` |
+| `.lugeo` | geometry node graph | `Lunex/src/Geometry/Asset/GeometryNodesAsset.h` | New > Geometry Nodes | node panel | `GeometryNodesComponent::GraphPath` |
+| `.lublueprint` | visual script | `BlueprintAsset` in `Lunex/src/Scripting/Blueprint/Blueprint.h` | New > Blueprint | blueprint editor | `BlueprintComponent::BlueprintPath` |
+| `.lubehavior` | behavior tree and blackboard | `BehaviorTree` in `Lunex/src/AI/BehaviorTree.h` | New > Behavior Tree | tree editor | `BehaviorTreeComponent::Tree` |
+| `.lusequence` | cinematic | `Sequence` in `Lunex/src/Cinematics/Sequence.h` | New > Sequence | sequencer | `SequenceComponent::Sequence` |
+| `.ludata` | data table: rows by name, typed columns (YAML, one value per line) | `DataTableAsset` in `Lunex/src/Assets/Data/DataTableAsset.h` | New > Data Table | grid editor | scripts (`data.Open`) and blueprints, by path |
+| `.luaudio` | sound event: clips, bus, 3D (YAML) | `AudioAsset` in `Lunex/src/Audio/AudioAsset.h` | New > Audio Asset | audio editor | `AudioSourceComponent::Source` (also takes a plain audio file), `FootstepsComponent::Sound` (switch group `Surface`) |
+| `.lumusic` | dynamic music | `MusicAsset` in `Lunex/src/Audio/AudioMusic.h` | New > Music | music editor | `MusicComponent::Music` |
 | `.lunav` | baked navmesh (binary) | `Lunex/src/Navigation/NavMesh.h` | Bake in the navmesh inspector | none | `NavMeshVolumeComponent::Baked`; made at start when empty |
-| `.cpp` | script | `Lunex/src/Scripting/ScriptBuild.h` | Create > Script | the system's editor | `ScriptComponent` |
+| `.cpp` | script | `Lunex/src/Scripting/ScriptBuild.h` | New > Script | the system's editor | `ScriptComponent` |
 | `.lusave` | save game (YAML) in `%APPDATA%/Lunex/Saves/<project>` | `Lunex/src/Scene/SaveGame.h` | `save` in scripts | none | slot name |
 | `Options.yaml` | the player's saved options, in the same folder | `Lunex/src/Scripting/Runtime/GameOptionsFile.h` | `settings.Save` in scripts | none | none; read when the game starts |
 
@@ -75,7 +75,7 @@ Scenes keep linked copies of a prefab as ordinary entities plus `PrefabLinkCompo
 
 `.lutex` and `.lufont` are only names in `Lunex/src/Assets/Core/Asset.h`; `.luskel` and `.luparticle` only in the content browser (`Lunex-Editor/src/Panels/ContentBrowser/AssetFileTypes.cpp`). Nothing reads or writes them. Textures and fonts are used as their source files. The interface has **no asset file**: it is entities with `UICanvasComponent` and `UIElementComponent` in scenes and prefabs.
 
-The Create menu is `ContentBrowserPanel::RenderCreateMenu`, double click is `ContentBrowserPanel::OpenAsset` (`Lunex-Editor/src/Panels/ContentBrowser/ContentBrowserPanel.cpp`).
+The Create menu is `kAssetKinds` (`Lunex-Editor/src/Panels/ContentBrowser/ContentBrowserPanel.cpp`), double click is `ContentBrowserPanel::OpenAsset` (`Lunex-Editor/src/Panels/ContentBrowser/ContentBrowserPanel.cpp`).
 
 ## Loading: two systems
 
@@ -238,7 +238,7 @@ Follow the behavior tree:
 1. Class with `Save`, `Load`, `GetOrLoad`, `CreateNew` and an extension constant: `Lunex/src/AI/BehaviorTree.h`. Check the file time in `GetOrLoad` (or use `FileCache`). Add the files, then run premake.
 2. A component with a path string, its serializer and its system ([ECS guide](ECS_GUIDE.md)). Read the path through `Project::ResolveAssetPath`.
 3. `Lunex-Editor/src/Panels/ContentBrowser/AssetFileTypes.cpp`: a row in `kTypes` (and `kFolderKinds`, `DisplayName` if wanted).
-4. `ContentBrowserPanel.cpp` (same folder): an entry in `ContentBrowserPanel::RenderCreateMenu` and a branch in `ContentBrowserPanel::OpenAsset`.
+4. `ContentBrowserPanel.cpp` (same folder): an entry in `kAssetKinds` (`Lunex-Editor/src/Panels/ContentBrowser/ContentBrowserPanel.cpp`) and a branch in `ContentBrowserPanel::OpenAsset`.
 5. The panel with static `CreateIn` and `Open`: `Lunex-Editor/src/Panels/BehaviorTreePanel.cpp`.
 6. `Lunex-Editor/src/Editor/EditorLayer.h` and `.cpp`: the panel member, `SetContext`, `OnImGuiRender`.
 7. Inspector with a drop target and "new" button: `Lunex-Editor/src/Panels/Properties/Inspectors/BehaviorTreeInspector.cpp`.

@@ -38,6 +38,13 @@ namespace Lunex {
 		std::function<void(std::function<void()> discard)> Guard;
 		// Before the scene is read or replaced (save, Play, open): the Sequencer takes its preview out of it
 		std::function<void()> BeforeUse;
+		// Who asks the user for the file to save to / to open (empty: the system's dialogs).
+		// The answer may come frames later
+		std::function<void(const std::filesystem::path& current, std::function<void(const std::filesystem::path&)> chosen,
+			std::function<void()> cancelled)> OnAskSavePath;
+		std::function<void(const std::filesystem::path& current, std::function<void(const std::filesystem::path&)> chosen)> OnAskOpenPath;
+
+		static constexpr const char* kFileFilter = "Lunex Scene (*.lunex)\0*.lunex\0";
 
 		// The scene shown: the edited one, or its running copy
 		const Ref<Scene>& Active() const { return m_Active; }
@@ -70,8 +77,10 @@ namespace Lunex {
 		Opening UpdateOpen(float milliseconds);
 		// Who opens what the user asks for (empty: Open, at once)
 		std::function<void(const std::filesystem::path&)> OnOpenRequested;
-		bool Save();              // Save As when it has no file yet. False: not saved
-		bool SaveAs();
+		// With a file: written at once. Without: Save As. `then` gets whether it was saved,
+		// after the user chose the file (or cancelled)
+		void Save(std::function<void(bool saved)> then = {});
+		void SaveAs(std::function<void(bool saved)> then = {});
 		bool SaveTo(const std::filesystem::path& path) const;   // a copy, the edited file stays the same
 
 		// ---- Unsaved changes ----

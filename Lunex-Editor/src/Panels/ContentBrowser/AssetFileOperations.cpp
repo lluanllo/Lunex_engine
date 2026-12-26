@@ -174,7 +174,8 @@ namespace Lunex::AssetFiles {
 		if (newName.empty()) return {};
 		const fs::path newPath = path.parent_path() / newName;
 		if (newPath == path) return {};
-		if (fs::exists(newPath)) {
+		std::error_code same;
+		if (fs::exists(newPath) && !fs::equivalent(path, newPath, same)) {   // (only its capitals change)
 			LNX_LOG_WARN("Item with name {0} already exists", newName);
 			return {};
 		}
@@ -206,6 +207,19 @@ namespace Lunex::AssetFiles {
 			LNX_LOG_ERROR("Failed to rename {0}: {1}", path.string(), e.what());
 			return {};
 		}
+	}
+
+	fs::path NameNew(const fs::path& path, const std::string& newName) {
+		const fs::path named = Rename(path, newName);
+		if (named.empty()) return {};
+		const std::string extension = AssetFileTypes::Extension(named);
+		if (extension == ".cpp") WriteText(named, AssetTemplates::Script(named.stem().string()));   // its class
+		else if (extension == ".luaudio") AudioEngine::RefreshEvents();
+		return named;
+	}
+
+	bool IsValidName(const std::string& name) {
+		return !name.empty() && name.find_first_of("\\/:*?\"<>|") == std::string::npos && name.back() != '.' && name.back() != ' ' && name.front() != ' ';
 	}
 
 	fs::path Duplicate(const fs::path& path) {

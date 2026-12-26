@@ -6,6 +6,8 @@
 #include "stpch.h"
 #include "UIText.h"
 
+#include <chrono>
+
 namespace Lunex::UI {
 
 	std::string FitText(const std::string& text, float maxWidth) {
@@ -108,6 +110,21 @@ namespace Lunex::UI {
 	
 	void BulletText(const std::string& text) {
 		ImGui::BulletText("%s", text.c_str());
+	}
+
+	std::string TimeAgo(int64_t elapsedSeconds) {
+		const int64_t s = std::max<int64_t>(0, elapsedSeconds);
+		auto n = [](int64_t v, const char* unit) { return std::to_string(v) + " " + unit + (v == 1 ? "" : "s") + " ago"; };
+		if (s < 60) return "just now";
+		if (s < 3600) return n(s / 60, "minute");
+		if (s < 86400) return n(s / 3600, "hour");
+		if (s < 86400 * 30) return n(s / 86400, "day");
+		if (s < 86400 * 365) return n(s / (86400 * 30), "month");
+		return n(s / (86400 * 365), "year");
+	}
+
+	std::string TimeAgo(std::filesystem::file_time_type time) {
+		return TimeAgo(static_cast<int64_t>(std::chrono::duration_cast<std::chrono::seconds>(std::filesystem::file_time_type::clock::now() - time).count()));
 	}
 
 } // namespace Lunex::UI

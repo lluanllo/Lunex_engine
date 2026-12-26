@@ -5,6 +5,7 @@
 #include "stpch.h"
 #include "NavigationBar.h"
 #include "../Icons/Icons.h"
+#include "../Controls/UIButton.h"
 
 namespace Lunex::UI {
 
@@ -41,6 +42,16 @@ namespace Lunex::UI {
 	}
 
 	void NavigationBar::RenderButtons(const NavigationBarState& state, const NavigationBarCallbacks& callbacks) {
+		if (callbacks.onCreate) {
+			if (Button("+  New", ButtonVariant::Primary)) callbacks.onCreate();
+			ImGui::SetItemTooltip("Create something in this folder");
+			ImGui::SameLine();
+		}
+		if (callbacks.onImport) {
+			if (Button("Import")) callbacks.onImport();
+			ImGui::SetItemTooltip("Bring models, textures, sounds... into this folder. They can be dropped on it too");
+			ImGui::SameLine(0.0f, 12.0f);
+		}
 		IconButtonProps props;
 		props.Size = m_Style.buttonSize;
 		props.Color = m_Style.iconColor.ToImU32();

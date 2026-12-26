@@ -28,7 +28,7 @@ namespace Lunex {
 		// Runs `discard` now, or after the user chose Save or Don't save. Cancel: `cancelled`
 		void Guard(std::function<void()> discard, std::function<void()> cancelled = {});
 		// A question is on screen: editor shortcuts wait
-		bool IsAsking() const { return m_Discard || !m_Autosave.empty(); }
+		bool IsAsking() const { return m_Discard || m_Saving || !m_Autosave.empty(); }
 
 		// ---- What happened to the scene ----
 		void OnSceneOpened() { m_CheckScene = true; }
@@ -54,6 +54,7 @@ namespace Lunex {
 		bool m_Recovers = true;
 
 		std::function<void()> m_Discard, m_Cancelled;   // the question being asked
+		bool m_Saving = false;                          // Save chosen, the file is being asked for
 
 		bool m_CheckScene = false, m_CheckUntitled = false;
 		std::filesystem::path m_Autosave, m_Original;   // the recovery being offered

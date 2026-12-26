@@ -2,10 +2,10 @@
 
 /**
  * @file EntityCreateMenu.h
- * @brief "Add" menu items (empty, group, meshes, lights, camera, UI, audio...) shared by the
- *        hierarchy and the viewport (Shift+A)
+ * @brief What an entity can be created as (shapes, lights, effects, UI, audio...), in the picker shared
+ *        by the hierarchy and the viewport (Shift+A)
  *
- * Draws menu items inside an already open popup/menu. The created entity is selected; with a
+ * Draws it inside a popup opened with UI::PickerMenu::Begin. The created entity is selected; with a
  * placement point it is put there (the viewport puts it where the mouse points).
  */
 

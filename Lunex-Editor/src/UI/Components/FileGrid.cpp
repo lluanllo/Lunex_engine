@@ -54,6 +54,8 @@ namespace Lunex::UI {
 		ImDrawList& dl = *ImGui::GetWindowDrawList();
 		const ImVec2 origin = ImGui::GetCursorScreenPos();
 		float bottom = origin.y;
+		std::optional<std::string> newName;
+		bool named = false, found = false;
 
 		for (size_t i = 0; i < items.size(); i++) {
 			const FileGridItem& item = items[i];
@@ -62,6 +64,17 @@ namespace Lunex::UI {
 			bottom = std::max(bottom, rect.Max.y);
 
 			ImGui::SetCursorScreenPos(rect.Min);
+			if (IsRenaming() && item.path == m_Renamed) {   // only a name for now
+				found = true;
+				FileGridItem unnamed = item;
+				unnamed.name.clear();
+				if (m_Style.view == FileGridView::List) DrawRow(dl, unnamed, rect, i);
+				else if (item.isDirectory) DrawFolderCard(dl, unnamed, rect, false);
+				else DrawCard(dl, unnamed, rect);
+				DrawState(dl, rect, true, false, false);
+				named = RenameField(item, rect, newName);
+				continue;
+			}
 			ImGui::PushID(key.c_str());
 			ImGui::InvisibleButton("##item", rect.GetSize());
 			const bool hovered = ImGui::IsItemHovered();
@@ -111,9 +124,59 @@ namespace Lunex::UI {
 		ImGui::SetCursorScreenPos(ImVec2(origin.x, bottom + m_Style.padding));
 		ImGui::Dummy(ImVec2(0.0f, 0.0f));
 
+		// (a file just created may take a moment to be listed; one that never is, was left)
+		if (IsRenaming() && !found && ++m_RenameFrames > 120) named = true;
+		if (named) {
+			const std::filesystem::path path = std::move(m_Renamed);
+			m_Renamed.clear();
+			if (callbacks.onItemNamed) callbacks.onItemNamed(path, newName);
+		}
+
 		UpdateSelectionRectangle(selectedItems);
 		result.isSelecting = m_IsSelecting;
 		return result;
+	}
+
+	void FileGrid::BeginRename(const std::filesystem::path& path, const std::string& name) {
+		m_Renamed = path;
+		m_RenameFrames = 0;
+		strncpy_s(m_Name, name.c_str(), _TRUNCATE);
+	}
+
+	bool FileGrid::RenameField(const FileGridItem& item, const ImRect& rect, std::optional<std::string>& name) {
+		const float height = ImGui::GetTextLineHeight() + 4.0f;
+		ImVec2 at;
+		float width;
+		if (m_Style.view == FileGridView::List) {
+			at = ImVec2(rect.Min.x + rect.GetHeight() + 4.0f, rect.Min.y + (rect.GetHeight() - height) * 0.5f);
+			width = rect.Min.x + rect.GetWidth() * 0.56f - at.x;
+		}
+		else {
+			at = ImVec2(rect.Min.x + 3.0f, rect.Min.y + m_Style.thumbnailSize - (item.isDirectory ? 1.0f : 4.0f));
+			width = rect.GetWidth() - 6.0f;
+		}
+		// Into view first: a field that is not seen cannot be written in. And after the menu that asked for it closed
+		m_RenameFrames++;
+		if (m_RenameFrames == 1) {
+			ImGui::Dummy(rect.GetSize());
+			ImGui::SetScrollHereY();
+			return false;
+		}
+		ImGui::SetCursorScreenPos(at);
+		ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(4.0f, 2.0f));
+		ImGui::PushStyleVar(ImGuiStyleVar_FrameBorderSize, 1.0f);
+		ImGui::PushStyleColor(ImGuiCol_Border, U32(m_Style.selectedBorderColor));
+		ImGui::PushStyleColor(ImGuiCol_FrameBg, U32(m_Style.pictureBgColor));
+		ImGui::SetNextItemWidth(width);
+		if (m_RenameFrames == 3) ImGui::SetKeyboardFocusHere();
+		const bool enter = ImGui::InputText("##Rename", m_Name, sizeof(m_Name), ImGuiInputTextFlags_AutoSelectAll | ImGuiInputTextFlags_EnterReturnsTrue);
+		const bool left = ImGui::IsItemDeactivated();
+		ImGui::PopStyleColor(2);
+		ImGui::PopStyleVar(2);
+		if (!enter && !left && m_RenameFrames < 10) return false;   // the focus takes a frame
+		if (!enter && !left && ImGui::IsItemActive()) return false;
+		if (!ImGui::IsKeyPressed(ImGuiKey_Escape, false)) name = m_Name;
+		return true;
 	}
 
 	std::vector<ImRect> FileGrid::Layout(const std::vector<FileGridItem>& items) const {

@@ -17,6 +17,7 @@
 #include "Geometry/Asset/ParticleEffectGraphs.h"
 #include "Panels/Geometry/GeometryNodesPanel.h"
 #include "Project/Project.h"
+#include "UI/Controls/PickerMenu.h"
 
 #include <imgui.h>
 
@@ -176,140 +177,149 @@ namespace Lunex {
 		}
 	}
 
-	Entity EntityCreateMenu::Draw(Scene& scene, EntitySelection& selection, EntityOperations& ops, std::optional<glm::vec3> placeAt) {
-		Entity created;
-		bool grouped = false, placed = false;
-		if (ImGui::MenuItem("Empty")) created = Named(scene, ops, "Empty");
-		if (ImGui::MenuItem(selection.IsEmpty() ? "Group" : "Group Selection", "Ctrl+G")) {
-			if (!selection.IsEmpty()) { ops.GroupSelection(); grouped = true; }
-			else { created = Named(scene, ops, "Group"); created.AddComponent<GroupComponent>(); }
+	namespace {
+		using UI::Icon;
+		using UI::PickerItem;
+
+		// What the entries do while the menu is open
+		struct Creation {
+			Scene& World;
+			EntitySelection& Selection;
+			EntityOperations& Operations;
+			glm::vec3 At{ 0.0f };
+			Entity Created;
+			bool Placed = false;   // it is where it goes already
+		};
+
+		// One colour per kind of thing, the same as the icons of the hierarchy where there is one
+		const ImU32 kBasic = IM_COL32(196, 199, 206, 255), kMesh = IM_COL32(108, 176, 232, 255), kLight = IM_COL32(245, 200, 92, 255),
+			kSky = IM_COL32(126, 200, 227, 255), kFire = IM_COL32(240, 128, 64, 255), kPath = IM_COL32(120, 210, 150, 255),
+			kPhysics = IM_COL32(170, 150, 240, 255), kAudio = IM_COL32(92, 208, 196, 255), k2D = IM_COL32(232, 140, 184, 255),
+			kInterface = IM_COL32(150, 170, 245, 255);
+
+		void AddBasics(std::vector<PickerItem>& items, Creation& c) {
+			const char* group = "Basic";
+			items.push_back({ group, "Empty", "Only a place: to group, to mark a point or to add components", Icon::EntityEmpty, kBasic, [&c] { c.Created = Named(c.World, c.Operations, "Empty"); } });
+			if (c.Selection.IsEmpty())
+				items.push_back({ group, "Group", "Holds other entities and moves them together", Icon::EntityGroup, kBasic, [&c] {
+					c.Created = Named(c.World, c.Operations, "Group");
+					c.Created.AddComponent<GroupComponent>();
+				}, "Ctrl+G" });
+			else
+				items.push_back({ group, "Group Selection", "Puts what is selected inside a new group", Icon::EntityGroup, kBasic, [&c] {
+					c.Operations.GroupSelection();
+					c.Created = c.Selection.GetActive();
+					c.Placed = true;
+				}, "Ctrl+G" });
+			items.push_back({ group, "Camera", "What the game sees through", Icon::EntityCamera, kBasic, [&c] { c.Created = With<CameraComponent>(c.World, c.Operations, "Camera"); } });
+			items.push_back({ group, "3D Text", "Letters in the world", Icon::AssetFont, kBasic, [&c] { c.Created = With<TextComponent>(c.World, c.Operations, "Text"); } });
 		}
-		ImGui::Separator();
-		if (ImGui::BeginMenu("Mesh")) {
-			if (ImGui::MenuItem("Cube")) created = MeshEntity(scene, ops, "Cube", ModelType::Cube);
-			if (ImGui::MenuItem("Sphere")) created = MeshEntity(scene, ops, "Sphere", ModelType::Sphere);
-			if (ImGui::MenuItem("Plane")) created = MeshEntity(scene, ops, "Plane", ModelType::Plane);
-			if (ImGui::MenuItem("Cylinder")) created = MeshEntity(scene, ops, "Cylinder", ModelType::Cylinder);
-			ImGui::Separator();
-			if (ImGui::MenuItem("Terrain")) created = TerrainActions::Create(scene, ops.UniqueName("Terrain"));
+
+		void AddMeshes(std::vector<PickerItem>& items, Creation& c) {
+			struct Shape { const char* Name; const char* Help; ModelType Type; };
+			static constexpr Shape shapes[] = {
+				{ "Cube", "A box of one metre", ModelType::Cube },
+				{ "Sphere", "A ball", ModelType::Sphere },
+				{ "Plane", "A flat square, for floors and walls", ModelType::Plane },
+				{ "Cylinder", "A column or a wheel", ModelType::Cylinder },
+			};
+			for (const Shape& shape : shapes)
+				items.push_back({ "Shapes", shape.Name, shape.Help, Icon::EntityMesh, kMesh, [&c, &shape] { c.Created = MeshEntity(c.World, c.Operations, shape.Name, shape.Type); } });
+
+			items.push_back({ "Terrain", "Terrain", "Flat ground to sculpt and paint", Icon::Raster, kPath, [&c] { c.Created = TerrainActions::Create(c.World, c.Operations.UniqueName("Terrain")); } });
 			// Blender's A.N.T. Landscape: a terrain shaped by a preset's geometry nodes
-			if (ImGui::BeginMenu("Landscape")) {
-				for (const Terrain::TerrainPreset& preset : Terrain::Presets::All()) {
-					if (!ImGui::MenuItem(preset.Name)) continue;
-					created = TerrainActions::Create(scene, ops.UniqueName(preset.Name));
-					TerrainActions::ApplyPreset(created, preset.Name);
-				}
-				ImGui::EndMenu();
-			}
-			ImGui::EndMenu();
+			for (const Terrain::TerrainPreset& preset : Terrain::Presets::All())
+				items.push_back({ "Terrain", preset.Name, "A landscape made with nodes, to change and sculpt", Icon::Raster, kPath, [&c, &preset] {
+					c.Created = TerrainActions::Create(c.World, c.Operations.UniqueName(preset.Name));
+					TerrainActions::ApplyPreset(c.Created, preset.Name);
+				} });
 		}
-		if (ImGui::BeginMenu("Light")) {
-			if (ImGui::MenuItem("Directional")) created = LightEntity(scene, ops, "Directional Light", LightType::Directional);
-			if (ImGui::MenuItem("Point")) created = LightEntity(scene, ops, "Point Light", LightType::Point);
-			if (ImGui::MenuItem("Spot")) created = LightEntity(scene, ops, "Spot Light", LightType::Spot);
-			ImGui::EndMenu();
-		}
-		if (ImGui::BeginMenu("Environment")) {
+
+		void AddLights(std::vector<PickerItem>& items, Creation& c) {
+			items.push_back({ "Light", "Directional Light", "The sun or the moon: the same everywhere", Icon::EntitySun, kLight, [&c] { c.Created = LightEntity(c.World, c.Operations, "Directional Light", LightType::Directional); } });
+			items.push_back({ "Light", "Point Light", "A bulb: from a point to every side", Icon::EntityPointLight, kLight, [&c] { c.Created = LightEntity(c.World, c.Operations, "Point Light", LightType::Point); } });
+			items.push_back({ "Light", "Spot Light", "A torch or a lamp: a cone", Icon::EntitySpotLight, kLight, [&c] { c.Created = LightEntity(c.World, c.Operations, "Spot Light", LightType::Spot); } });
+
 			World& world = World::Get();
-			if (ImGui::MenuItem("Day and Night Sky", nullptr, world.FindDaySky() != nullptr)) {
+			items.push_back({ "Environment", "Day and Night Sky", "Sun, moon and stars by the hour. Edited in Settings > World", Icon::EntityEnvironment, kSky, [&c, &world] {
 				const bool add = !world.FindDaySky();
 				world.SetDaySkyEnabled(add);
 				// It needs a light to be the sun
-				if (add && !HasDirectionalLight(scene)) {
-					created = LightEntity(scene, ops, "Sun", LightType::Directional);
-					created.GetComponent<LightComponent>().SetIsSunLight(true);
-					created.GetComponent<LightComponent>().SetLinkToSkyboxRotation(false);
-				}
+				if (!add || HasDirectionalLight(c.World)) return;
+				c.Created = LightEntity(c.World, c.Operations, "Sun", LightType::Directional);
+				c.Created.GetComponent<LightComponent>().SetIsSunLight(true);
+				c.Created.GetComponent<LightComponent>().SetLinkToSkyboxRotation(false);
+			}, nullptr, true, world.FindDaySky() != nullptr });
+			items.push_back({ "Environment", "Volumetric Clouds", "Clouds with shadows, moved by the wind. Edited in Settings > World", Icon::EntityEnvironment, kSky,
+				[&world] { world.SetCloudsEnabled(!world.FindClouds()); }, nullptr, true, world.FindClouds() != nullptr });
+			items.push_back({ "Environment", "Fog", "Air that the lights are seen in. Edited in Settings > World", Icon::EntityEnvironment, kSky,
+				[&world] { world.SetVolumeEnabled(!world.FindVolume()); }, nullptr, true, world.FindVolume() != nullptr });
+		}
+
+		void AddEffects(std::vector<PickerItem>& items, Creation& c) {
+			const char* fire = "Fire And Smoke";
+			for (const auto& preset : GasPresets::All())
+				items.push_back({ fire, preset.Name, preset.Help, Icon::EntityParticles, kFire, [&c, &preset] {
+					GasPresets::Setup setup;
+					preset.Fill(setup);
+					c.Created = GasEffect(c.World, c.Operations, preset.Name, setup, c.At);
+					c.Placed = true;
+				} });
+			Entity active = c.Selection.GetActive();
+			const bool mesh = active && active.HasComponent<MeshComponent>() && active.GetComponent<MeshComponent>().MeshModel;
+			items.push_back({ fire, "Fire On Selection", "The selected mesh in flames", Icon::EntityParticles, kFire, [&c, active] { c.Created = FireOn(c.World, c.Operations, active); c.Placed = true; }, nullptr, mesh });
+			items.push_back({ fire, "Empty Gas Domain", "The box of voxels alone, to put sources in it", Icon::BoxSelect, kFire, [&c] { c.Created = GasEffect(c.World, c.Operations, "Gas Domain", {}, c.At); c.Placed = true; } });
+			items.push_back({ fire, "Gas Source", "Feeds the gas domains it is in", Icon::EntityPointLight, kFire, [&c] { c.Created = With<GasSourceComponent>(c.World, c.Operations, "Gas Source"); } });
+
+			items.push_back({ "Particles", "Particle System", "One emitter, from the start", Icon::EntityParticles, k2D, [&c] { c.Created = With<ParticleSystemComponent>(c.World, c.Operations, "Particle System"); } });
+			for (const auto& preset : ParticlePresets::All())
+				items.push_back({ "Particles", preset.Name, preset.Help, Icon::EntityParticles, k2D, [&c, &preset] {
+					c.Created = With<ParticleSystemComponent>(c.World, c.Operations, preset.Name);
+					ParticlePresets::Apply(c.Created.GetComponent<ParticleSystemComponent>(), preset);
+				} });
+			if (Project::GetActive())
+				for (const auto& effect : GeometryNodes::ParticleEffectGraphs())
+					items.push_back({ "Node Effects", effect.Name, effect.Help, Icon::AssetBlueprint, kPath, [&c, &effect] { c.Created = NodeEffect(c.World, c.Operations, c.Selection, effect, c.Placed); } });
+		}
+
+		void AddTheRest(std::vector<PickerItem>& items, Creation& c, bool pointed) {
+			items.push_back({ "Path", "Curve", "Click on the floor to draw it: roads, rails, routes", Icon::Pencil, kPath, [&c] {
+				c.Created = With<CurveComponent>(c.World, c.Operations, "Curve");
+				c.Created.GetComponent<CurveComponent>().Points.clear();
+				CurveTool::DrawNext();
+			} });
+			items.push_back({ "Path", "Patrol Route for Selection", "A route around what is selected, which walks it", Icon::Loop, kPath, [&c] { c.Created = PatrolRoute(c.World, c.Operations, c.Selection); c.Placed = true; }, nullptr, !c.Selection.IsEmpty() });
+			items.push_back({ "Physics", "Cloth", "A flag or a curtain that the wind and the bodies move", Icon::Physics, kPhysics, [&c, pointed] {
+				c.Created = With<ClothComponent>(c.World, c.Operations, "Cloth");
+				if (!pointed) c.Created.GetComponent<TransformComponent>().Translation = { 0.0f, 2.0f, 0.0f };
+			} });
+			items.push_back({ "Audio", "Audio Source", "A sound that comes from a place", Icon::AssetAudio, kAudio, [&c] { c.Created = With<AudioSourceComponent>(c.World, c.Operations, "Audio Source"); } });
+			items.push_back({ "Audio", "Audio Listener", "Where the game hears from, when it is not the camera", Icon::AssetAudio, kAudio, [&c] { c.Created = With<AudioListenerComponent>(c.World, c.Operations, "Audio Listener"); } });
+			items.push_back({ "Audio", "Audio Zone", "Ambience and reverb of a place: a cave, a house, a forest", Icon::AssetAudio, kAudio, [&c] { c.Created = With<AudioReverbZoneComponent>(c.World, c.Operations, "Audio Zone"); } });
+			items.push_back({ "Audio", "Music", "Music in layers that follows the game", Icon::AssetAudio, kAudio, [&c] { c.Created = With<MusicComponent>(c.World, c.Operations, "Music"); } });
+			items.push_back({ "2D", "Sprite", "A picture", Icon::EntitySprite, k2D, [&c] { c.Created = With<SpriteRendererComponent>(c.World, c.Operations, "Sprite"); } });
+			items.push_back({ "2D", "Circle", "A disc or a ring", Icon::Record, k2D, [&c] { c.Created = With<CircleRendererComponent>(c.World, c.Operations, "Circle"); } });
+			for (size_t i = 0; i < InterfaceElements::Kinds().size(); i++) {
+				const InterfaceElements::Kind& kind = InterfaceElements::Kinds()[i];
+				items.push_back({ "Interface", kind.Name, kind.Description, kind.Template ? Icon::Grid : Icon::BoxSelect, kInterface, [&c, i] { c.Created = InterfaceElements::Create(c.World, c.Operations, i, c.Selection.GetActive()); } });
 			}
-			if (ImGui::MenuItem("Volumetric Clouds", nullptr, world.FindClouds() != nullptr)) world.SetCloudsEnabled(!world.FindClouds());
-			if (ImGui::MenuItem("Fog", nullptr, world.FindVolume() != nullptr)) world.SetVolumeEnabled(!world.FindVolume());
-			ImGui::Separator();
-			ImGui::TextDisabled("Edited in Settings > World");
-			ImGui::EndMenu();
 		}
-		if (ImGui::MenuItem("Camera")) created = With<CameraComponent>(scene, ops, "Camera");
-		if (ImGui::MenuItem("3D Text")) created = With<TextComponent>(scene, ops, "Text");
-		if (ImGui::BeginMenu("2D")) {
-			if (ImGui::MenuItem("Sprite")) created = With<SpriteRendererComponent>(scene, ops, "Sprite");
-			if (ImGui::MenuItem("Circle")) created = With<CircleRendererComponent>(scene, ops, "Circle");
-			ImGui::EndMenu();
-		}
-		if (ImGui::BeginMenu("Path")) {
-			if (ImGui::MenuItem("Curve")) {
-				created = With<CurveComponent>(scene, ops, "Curve");
-				created.GetComponent<CurveComponent>().Points.clear();
-				CurveTool::DrawNext();   // click on the floor to draw it
-			}
-			// The selected characters get a Route along a new one
-			if (ImGui::MenuItem("Patrol Route for Selection", nullptr, false, !selection.IsEmpty())) { created = PatrolRoute(scene, ops, selection); placed = true; }
-			ImGui::EndMenu();
-		}
-		if (ImGui::BeginMenu("Effects")) {
-			if (ImGui::BeginMenu("Fire And Smoke")) {
-				const glm::vec3 at = placeAt ? *placeAt : glm::vec3(0.0f);
-				for (const auto& preset : GasPresets::All()) {
-					if (ImGui::MenuItem(preset.Name)) {
-						GasPresets::Setup setup;
-						preset.Fill(setup);
-						created = GasEffect(scene, ops, preset.Name, setup, at);
-						placed = true;
-					}
-					ImGui::SetItemTooltip("%s", preset.Help);
-				}
-				ImGui::Separator();
-				Entity active = selection.GetActive();
-				if (ImGui::MenuItem("Fire On Selection", nullptr, false, active && active.HasComponent<MeshComponent>() && active.GetComponent<MeshComponent>().MeshModel)) { created = FireOn(scene, ops, active); placed = true; }
-				ImGui::SetItemTooltip("The selected mesh in flames");
-				ImGui::Separator();
-				if (ImGui::MenuItem("Empty Gas Domain")) { created = GasEffect(scene, ops, "Gas Domain", {}, at); placed = true; }
-				if (ImGui::MenuItem("Gas Source")) created = With<GasSourceComponent>(scene, ops, "Gas Source");
-				ImGui::SetItemTooltip("Feeds the gas domains it is in");
-				ImGui::EndMenu();
-			}
-			ImGui::SetItemTooltip("Fire, smoke and explosions simulated in a box of voxels");
-			if (ImGui::MenuItem("Particle System")) created = With<ParticleSystemComponent>(scene, ops, "Particle System");
-			if (ImGui::BeginMenu("Particle Effect")) {
-				for (const auto& preset : ParticlePresets::All()) {
-					if (ImGui::MenuItem(preset.Name)) {
-						created = With<ParticleSystemComponent>(scene, ops, preset.Name);
-						if (created) ParticlePresets::Apply(created.GetComponent<ParticleSystemComponent>(), preset);
-					}
-					ImGui::SetItemTooltip("%s", preset.Help);
-				}
-				ImGui::EndMenu();
-			}
-			if (ImGui::BeginMenu("Node Effect", Project::GetActive() != nullptr)) {
-				for (const auto& effect : GeometryNodes::ParticleEffectGraphs()) {
-					if (ImGui::MenuItem(effect.Name)) created = NodeEffect(scene, ops, selection, effect, placed);
-					ImGui::SetItemTooltip("%s", effect.Help);
-				}
-				ImGui::EndMenu();
-			}
-			ImGui::SetItemTooltip("Several emitters, forces and trails made with Geometry Nodes");
-			ImGui::EndMenu();
-		}
-		if (ImGui::BeginMenu("Physics")) {
-			if (ImGui::MenuItem("Cloth")) {
-				created = With<ClothComponent>(scene, ops, "Cloth");
-				if (!placeAt) created.GetComponent<TransformComponent>().Translation = { 0.0f, 2.0f, 0.0f };
-			}
-			ImGui::EndMenu();
-		}
-		if (ImGui::BeginMenu("Audio")) {
-			if (ImGui::MenuItem("Audio Source")) created = With<AudioSourceComponent>(scene, ops, "Audio Source");
-			if (ImGui::MenuItem("Audio Listener")) created = With<AudioListenerComponent>(scene, ops, "Audio Listener");
-			if (ImGui::MenuItem("Audio Zone")) created = With<AudioReverbZoneComponent>(scene, ops, "Audio Zone");
-			ImGui::SetItemTooltip("Ambience and reverb of a place: a cave, a house, a forest");
-			if (ImGui::MenuItem("Music")) created = With<MusicComponent>(scene, ops, "Music");
-			ImGui::EndMenu();
-		}
-		if (ImGui::BeginMenu("UI")) {
-			created = InterfaceElements::Menu(scene, ops, selection.GetActive());
-			ImGui::EndMenu();
-		}
-		if (grouped) return selection.GetActive();
+	}
+
+	Entity EntityCreateMenu::Draw(Scene& scene, EntitySelection& selection, EntityOperations& ops, std::optional<glm::vec3> placeAt) {
+		Creation creation{ scene, selection, ops, placeAt.value_or(glm::vec3(0.0f)) };
+		std::vector<PickerItem> items;
+		items.reserve(96);
+		AddBasics(items, creation);
+		AddMeshes(items, creation);
+		AddLights(items, creation);
+		AddEffects(items, creation);
+		AddTheRest(items, creation, placeAt.has_value());
+		UI::PickerMenu::Draw("CreateEntity", placeAt ? "Create where the mouse points..." : "What do you want to create?", items);
+
+		Entity created = creation.Created;
 		if (!created) return {};
-		if (placeAt && !InterfaceElements::IsInterface(created) && !placed) created.GetComponent<TransformComponent>().Translation = *placeAt;
+		if (placeAt && !InterfaceElements::IsInterface(created) && !creation.Placed) created.GetComponent<TransformComponent>().Translation = *placeAt;
 		selection.Select(created);
 		return created;
 	}

@@ -20,12 +20,12 @@
 #include "AudioWaveformLoader.h"
 #include "DirectoryListing.h"
 #include "DirectoryNavigator.h"
-#include "NameDialog.h"
 #include "UI/LunexUI.h"
 #include "Audio/AudioEngine.h"
 
 #include <filesystem>
 #include <functional>
+#include <optional>
 #include <vector>
 
 namespace Lunex {
@@ -91,7 +91,11 @@ namespace Lunex {
 		void RenderSidebar();
 		void RenderFileGrid();
 		void RenderBottomBar();
-		void RenderCreateMenu();
+		void RenderFolderMenu();
+		void RenderCreatePicker();
+		void Create(size_t kind);   // of the kinds of the picker, named in place
+		void ImportFiles();
+		void ImportInto(const std::filesystem::path& folder, const std::vector<std::string>& files);
 		void RenderItemMenu(const std::filesystem::path& path);
 
 		// Entries of the current folder that pass the search, in the order shown
@@ -102,6 +106,7 @@ namespace Lunex {
 		void OpenFolder(const std::filesystem::path& directory);
 		void OpenAsset(const std::filesystem::path& path);
 		void BeginRename(const std::filesystem::path& path);
+		void EndRename(const std::filesystem::path& path, const std::optional<std::string>& name);
 		void SetAsStartScene(const std::filesystem::path& path);
 		// Asks once, then moves them to the recycle bin
 		void DeleteItems(const std::vector<std::filesystem::path>& items);
@@ -120,7 +125,8 @@ namespace Lunex {
 		std::filesystem::path m_SoundingPath;
 		bool m_PauseThumbnails = false;
 		AssetClipboard m_Clipboard;
-		NameDialog m_NameDialog;
+		std::filesystem::path m_Created;        // waiting for its first name
+		bool m_OpenCreated = false;             // in its editor, once it has it
 		std::vector<std::filesystem::path> m_PendingDelete;   // waiting for the confirmation
 
 		OpenFn m_OnMaterialOpen;
@@ -132,7 +138,8 @@ namespace Lunex {
 		char m_SearchBuffer[256] = "";
 		std::filesystem::path m_MenuTarget;   // item of the open item menu
 		bool m_OpenItemMenu = false;
-		bool m_OpenCreateMenu = false;
+		bool m_OpenFolderMenu = false;
+		bool m_OpenCreatePicker = false;
 
 		// OS file drops land in the hovered folder card, else in the current folder
 		bool m_IsHovered = false;

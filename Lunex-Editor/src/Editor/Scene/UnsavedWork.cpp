@@ -4,6 +4,9 @@
 #include "SceneSession.h"
 #include "Core/Input.h"
 #include "Project/Project.h"
+#include "Panels/ContentBrowser/AssetFileTypes.h"
+#include "UI/Components/MessageDialog.h"
+#include "UI/Controls/UIText.h"
 
 #include <imgui.h>
 
@@ -19,8 +22,13 @@ namespace Lunex {
 			return scene.empty() ? std::string("Untitled") : scene.stem().string();
 		}
 
-		void CenterNextDialog() {
-			ImGui::SetNextWindowPos(ImGui::GetMainViewport()->GetCenter(), ImGuiCond_Appearing, ImVec2(0.5f, 0.5f));
+		ImU32 SceneColor() { return AssetFileTypes::TypeOf("scene.lunex").Color.ToImU32(); }
+
+		std::string LastSaved(const fs::path& scene) {
+			std::error_code error;
+			const auto time = scene.empty() ? fs::file_time_type{} : fs::last_write_time(scene, error);
+			if (scene.empty() || error) return "Never saved";
+			return "Last saved " + UI::TimeAgo(time);
 		}
 	}
 
@@ -50,7 +58,7 @@ namespace Lunex {
 	// ------------------------------------------------------------------------
 
 	void UnsavedWork::Guard(std::function<void()> discard, std::function<void()> cancelled) {
-		if (m_Discard) {   // one question at a time
+		if (m_Discard || m_Saving) {   // one question at a time
 			if (cancelled) cancelled();
 			return;
 		}
@@ -66,29 +74,30 @@ namespace Lunex {
 
 	void UnsavedWork::DrawUnsavedDialog() {
 		if (!m_Discard) return;
-		if (!ImGui::IsPopupOpen(kUnsavedDialog)) ImGui::OpenPopup(kUnsavedDialog);
-		CenterNextDialog();
-		if (!ImGui::BeginPopupModal(kUnsavedDialog, nullptr, ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoSavedSettings)) return;
-
-		ImGui::Text("The scene \"%s\" has unsaved changes.", SceneName(m_Scenes.Path()).c_str());
-		ImGui::Spacing();
-		const ImVec2 size(110.0f, 0.0f);
-		const bool save = ImGui::Button("Save", size);
-		ImGui::SameLine();
-		const bool discard = ImGui::Button("Don't save", size);
-		ImGui::SameLine();
-		const bool cancel = ImGui::Button("Cancel", size) || ImGui::IsKeyPressed(ImGuiKey_Escape);
-		if (save || discard || cancel) ImGui::CloseCurrentPopup();
-		ImGui::EndPopup();
-		if (!save && !discard && !cancel) return;
+		static constexpr UI::DialogButton kButtons[] = {
+			{ "Save", UI::DialogButton::Primary }, { "Don't save", UI::DialogButton::Danger }, { "Cancel", UI::DialogButton::Plain } };
+		const int pressed = UI::DrawMessageDialog(kUnsavedDialog, UI::Icon::AssetScene, SceneColor(), kUnsavedDialog,
+			"The scene \"" + SceneName(m_Scenes.Path()) + "\" has unsaved changes.", LastSaved(m_Scenes.Path()), kButtons);
+		if (pressed < 0) return;
+		const bool save = pressed == 0, discard = pressed == 1, cancel = pressed == 2;
 
 		// Taken out first: what they do may ask again
 		const std::function<void()> run = std::move(m_Discard), cancelled = std::move(m_Cancelled);
 		m_Discard = {};
 		m_Cancelled = {};
-		// Not saved (Save As cancelled, the file could not be written): nothing is discarded
-		if (cancel || (save && !m_Scenes.Save())) {
+		if (cancel) {
 			if (cancelled) cancelled();
+			return;
+		}
+		if (save) {
+			// A scene without a file asks for one first: nothing else is asked meanwhile
+			m_Saving = true;
+			m_Scenes.Save([this, run, cancelled](bool saved) {
+				m_Saving = false;
+				// Not saved (Save As cancelled, the file could not be written): nothing is discarded
+				if (saved) run();
+				else if (cancelled) cancelled();
+			});
 			return;
 		}
 		if (discard) RemoveAutosave(m_Scenes.Path());
@@ -151,20 +160,12 @@ namespace Lunex {
 
 	void UnsavedWork::DrawRecoveryDialog() {
 		if (m_Autosave.empty()) return;
-		if (!ImGui::IsPopupOpen(kRecoveryDialog)) ImGui::OpenPopup(kRecoveryDialog);
-		CenterNextDialog();
-		if (!ImGui::BeginPopupModal(kRecoveryDialog, nullptr, ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoSavedSettings)) return;
-
-		ImGui::Text("There is an autosave of \"%s\" with changes that were never saved.", SceneName(m_Original).c_str());
-		ImGui::TextDisabled("Recovering does not write the scene until you save it.");
-		ImGui::Spacing();
-		const ImVec2 size(110.0f, 0.0f);
-		const bool recover = ImGui::Button("Recover", size);
-		ImGui::SameLine();
-		const bool discard = ImGui::Button("Discard", size);
-		if (recover || discard) ImGui::CloseCurrentPopup();
-		ImGui::EndPopup();
-		if (!recover && !discard) return;
+		static constexpr UI::DialogButton kButtons[] = { { "Recover", UI::DialogButton::Primary }, { "Discard", UI::DialogButton::Danger } };
+		const int pressed = UI::DrawMessageDialog(kRecoveryDialog, UI::Icon::AssetScene, SceneColor(), kRecoveryDialog,
+			"There is an autosave of \"" + SceneName(m_Original) + "\" with changes that were never saved.",
+			"Recovering does not write the scene until you save it.", kButtons);
+		if (pressed < 0) return;
+		const bool discard = pressed == 1;
 
 		const fs::path autosave = std::move(m_Autosave), original = std::move(m_Original);
 		m_Autosave.clear();

@@ -40,15 +40,12 @@ namespace Lunex {
 		void DrawComponents(Entity entity);
 		void DrawHeader(Entity entity);
 		void DrawAddMenu(Entity entity);
-		void DrawAddEntry(Entity entity, const ComponentInspector& inspector);
 		void DrawEmptyState();
 
 		Ref<Scene> m_Context;
 		Entity m_SelectedEntity;
 		InspectorContext m_Inspector;
 		PrefabCard m_PrefabCard;
-		char m_AddSearch[64] = {};
-		UI::ComponentCategory m_AddCategory = UI::ComponentCategory::All;   // last group drawn in the Add popup
 	};
 
 }

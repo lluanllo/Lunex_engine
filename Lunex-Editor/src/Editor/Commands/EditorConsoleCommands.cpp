@@ -34,7 +34,10 @@ namespace Lunex::EditorConsoleCommands {
 				scenes.RequestOpen(args[0]);
 			});
 			console.RegisterCommand("save_scene", "Save the current scene", "save_scene [path]", [&console, &scenes](const Args& args) {
-				if (args.empty() ? scenes.Save() : scenes.SaveTo(args[0])) console.AddLog("Scene saved successfully", LogLevel::Info, "Scene");
+				// A scene without a file asks for one: the answer comes later
+				auto tell = [&console](bool saved) { if (saved) console.AddLog("Scene saved successfully", LogLevel::Info, "Scene"); };
+				if (args.empty()) scenes.Save(tell);
+				else tell(scenes.SaveTo(args[0]));
 			});
 			console.RegisterCommand("new_scene", "Create a new empty scene", "new_scene", [&console, &scenes](const Args&) {
 				scenes.RequestNew();

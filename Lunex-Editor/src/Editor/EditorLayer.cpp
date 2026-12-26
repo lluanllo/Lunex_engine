@@ -156,6 +156,11 @@ namespace Lunex {
 		};
 		m_Scenes.OnOpened = [this] { m_Unsaved.OnSceneOpened(); };
 		m_Scenes.Guard = [this](std::function<void()> discard) { m_Unsaved.Guard(std::move(discard)); };
+		m_Scenes.OnAskSavePath = [this](const std::filesystem::path& current, std::function<void(const std::filesystem::path&)> chosen,
+			std::function<void()> cancelled) { m_SceneDialog.OpenToSave(current, std::move(chosen), std::move(cancelled)); };
+		m_Scenes.OnAskOpenPath = [this](const std::filesystem::path& current, std::function<void(const std::filesystem::path&)> chosen) {
+			m_SceneDialog.OpenToOpen(current, std::move(chosen));
+		};
 		m_Projects.OnLoaded = [this](const Ref<Project>& project) { OnProjectLoaded(project); };
 		m_Projects.OnMessage = [this](const std::string& message, bool error) {
 			m_ConsolePanel.AddLog(message, error ? LogLevel::Error : LogLevel::Info, "Project");
@@ -559,7 +564,7 @@ namespace Lunex {
 		}
 
 		m_SequencerPanel.EndFrame();
-		UndoShortcuts::Update(m_Scenes, m_ViewportPanel.IsTransforming() || m_Unsaved.IsAsking(), &m_ShowHistory);
+		UndoShortcuts::Update(m_Scenes, m_ViewportPanel.IsTransforming() || m_Unsaved.IsAsking() || m_SceneDialog.IsOpen(), &m_ShowHistory);
 		m_Dockspace.End();
 
 		// Startup project browser: last, so it covers the editor (floating toolbars included)
@@ -571,6 +576,7 @@ namespace Lunex {
 		for (int button = 0; button < ImGuiMouseButton_COUNT; button++) idle = idle && !ImGui::IsMouseDown(button);
 		m_Unsaved.Update(deltaSeconds, idle);
 		m_Unsaved.OnImGuiRender();
+		m_SceneDialog.OnImGuiRender();   // after: its Save may have asked for it
 		m_Loading.OnImGuiRender();
 	}
 
@@ -671,7 +677,7 @@ namespace Lunex {
 	}
 
 	bool EditorLayer::OnKeyPressed(KeyPressedEvent& e) {
-		if (e.GetRepeatCount() > 0 || m_Unsaved.IsAsking() || m_Loading.IsActive()) return false;
+		if (e.GetRepeatCount() > 0 || m_Unsaved.IsAsking() || m_SceneDialog.IsOpen() || m_Loading.IsActive()) return false;
 		// G / R / S running: the keyboard belongs to it (axis locks, typed amounts, Enter / Escape)
 		if (m_ViewportPanel.IsModalTransformActive()) return false;
 
@@ -704,6 +710,7 @@ namespace Lunex {
 
 	// The window's X: closed here, now or once the unsaved changes are answered
 	bool EditorLayer::OnWindowClose(WindowCloseEvent& e) {
+		if (m_SceneDialog.IsOpen()) return true;   // one question at a time: two modals would close each other
 		m_Unsaved.Guard([] { Application::Get().Close(); });
 		return true;
 	}
