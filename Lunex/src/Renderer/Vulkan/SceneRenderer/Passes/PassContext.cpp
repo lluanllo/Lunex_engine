@@ -136,18 +136,22 @@ namespace Lunex::VulkanScene {
 		vkCmdDrawIndexed(cmd, m.Lods.Level[lod].Count, instances, m.Lods.Level[lod].First, 0, firstInstance);
 	}
 
-	void DrawShadowGeometry(VkCommandBuffer cmd, const DrawItem& d, const DrawBatch& batch) {
+	void DrawShadowGeometry(const PassContext& pc, const DrawItem& d, const DrawBatch& batch) {
+		const VkCommandBuffer cmd = pc.Cmd;
+		if (batch.Job >= 0) { pc.Resources.Clusters.Draw(cmd, *d.Mesh, batch.Job, false); return; }
 		if (batch.Lod != kLodCoarse) { DrawGeometry(cmd, d, batch.Count, batch.FirstInstance, batch.Lod); return; }
 		BindGeometry(cmd, d, d.Mesh->CoarseIndices.Handle);
 		vkCmdDrawIndexed(cmd, d.Mesh->CoarseIndexCount, batch.Count, 0, 0, batch.FirstInstance);
 	}
 
-	void DrawMaterialMeshes(const PassContext& pc, const std::vector<DrawItem>& items, const std::vector<DrawBatch>& batches) {
+	namespace {
+	void DrawMaterials(const PassContext& pc, const std::vector<DrawItem>& items, const std::vector<DrawBatch>& batches, bool again) {
 		const VkCommandBuffer cmd = pc.Cmd;
 		const ScenePipelines& pipes = pc.Pipelines();
 		VkPipeline bound = VK_NULL_HANDLE;
 		VkDescriptorSet boundSet = VK_NULL_HANDLE;
 		for (const DrawBatch& batch : batches) {
+			if (again && batch.Job < 0) continue;
 			const DrawItem& d = items[batch.Item];
 			const VkPipeline pipeline = d.Pipeline ? d.Pipeline : (d.Skinned ? pipes.SkinnedPipe : pipes.MeshPipe);
 			if (pipeline != bound) { vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, pipeline); bound = pipeline; }
@@ -157,6 +161,14 @@ namespace Lunex::VulkanScene {
 			PushData push{ glm::mat4(1.0f) };
 			push.Material = d.Material;
 			PushDraw(pc, push);
+			if (batch.Job >= 0) {
+				pc.Resources.Clusters.Draw(cmd, *d.Mesh, batch.Job, again);
+				pc.Stats.DrawCalls++;
+				if (again) continue;
+				pc.Stats.Instances += batch.Count;   // (the triangles: ClusterCulling::ReadStatistics)
+				pc.Stats.FullTriangles += d.Mesh->IndexCount / 3 * batch.Count;
+				continue;
+			}
 			if (d.BackFaces) {
 				// Far side of the glass first, then the near side over it
 				vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, d.BackFaces);
@@ -171,5 +183,9 @@ namespace Lunex::VulkanScene {
 			pc.Stats.FullTriangles += d.Mesh->IndexCount / 3 * batch.Count;
 		}
 	}
+	}
+
+	void DrawMaterialMeshes(const PassContext& pc, const std::vector<DrawItem>& items, const std::vector<DrawBatch>& batches) { DrawMaterials(pc, items, batches, false); }
+	void DrawMaterialClustersAgain(const PassContext& pc, const std::vector<DrawItem>& items, const std::vector<DrawBatch>& batches) { DrawMaterials(pc, items, batches, true); }
 
 }

@@ -18,6 +18,7 @@ namespace Lunex::VulkanScene {
 	// DrawBatch::Lod besides the levels of detail (0..)
 	inline constexpr int kLodFull = -1;
 	inline constexpr int kLodCoarse = 100;   // shadow casters: the mesh's coarse triangles (ShadowLod)
+	inline constexpr int kLodClusters = 101;   // the clusters the GPU chooses (Geometry/ClusterCulling)
 
 	// One vkCmdDrawIndexed: `Count` objects that only differ in their instance
 	struct DrawBatch {
@@ -25,6 +26,7 @@ namespace Lunex::VulkanScene {
 		uint32_t Count = 0;
 		uint32_t FirstInstance = 0;   // into DrawLists::Indices
 		int Lod = kLodFull;           // which triangles of the mesh
+		int Job = -1;                 // kLodClusters: of ClusterCulling
 	};
 
 	struct DrawLists {

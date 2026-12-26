@@ -39,6 +39,7 @@ namespace Lunex {
 			switch (shading) {
 				case ViewportShading::RenderedWireframe: return 1;
 				case ViewportShading::Wireframe:         return 2;
+				case ViewportShading::TriangleGroups:    return 3;
 				default:                                 return 0;
 			}
 		}

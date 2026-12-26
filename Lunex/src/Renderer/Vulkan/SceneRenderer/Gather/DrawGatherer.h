@@ -74,6 +74,7 @@ namespace Lunex::VulkanScene {
 
 		// Level of detail of a draw by what it covers on screen
 		int8_t LodOf(const DrawItem& d) const;
+		bool m_Clusters = false;                                // large meshes go by clusters in this view
 		float m_PixelsPerUnit = 0.0f, m_LodPixels = 0.0f;   // at distance 1; the error a level may show (0 = none)
 
 		const float m_Time;   // the graphs' clock: one for the whole view, or no two draws would have equal params

@@ -93,6 +93,6 @@ namespace Lunex::VulkanScene::Passes {
 	bool SelectionMask(PassContext& pc, const SceneFrameData& data);
 	// 5. Composite to 8 bit (exposure, tone mapping, gamma, vignette, chromatic aberration; FXAA
 	// when chosen), then wireframe, grid, 2D overlays and the selection outline
-	void Composite(PassContext& pc, const BloomResult& bloom, const SceneFrameData& data, bool outline, const Packed2D& batches);
+	void Composite(PassContext& pc, const BloomResult& bloom, const SceneFrameData& data, const DrawLists& lists, bool outline, const Packed2D& batches);
 
 }

@@ -52,6 +52,19 @@ namespace Lunex::VulkanScene::Passes {
 		if (!pathTrace) DrawMaterialMeshes(pc, data.Draws, lists.Opaque);
 		pc.Stats.Meshes = static_cast<uint32_t>(data.Draws.size() + data.Transparent.size());
 		vkCmdEndRendering(cmd);
+		if (pathTrace || !pc.Resources.Clusters.HasCameraWork()) return;
+		// With those depths: the clusters that were hidden in the last frame and are not in this one
+		pc.Resources.Clusters.CullAgain(pc);
+		vt.Depth->Transition(cmd, VK_IMAGE_LAYOUT_DEPTH_ATTACHMENT_OPTIMAL);
+		for (VkRenderingAttachmentInfo& color : colors) color.loadOp = VK_ATTACHMENT_LOAD_OP_LOAD;
+		depth.loadOp = VK_ATTACHMENT_LOAD_OP_LOAD;
+		// (the same images again)
+		GpuBarrier(cmd, VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT, VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT,
+			VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT, VK_ACCESS_2_COLOR_ATTACHMENT_READ_BIT | VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT);
+		BeginPass(cmd, pc.Width(), pc.Height(), colors, 7, &depth);
+		BindFrameSet(pc, pc.Pipelines().Layout);
+		DrawMaterialClustersAgain(pc, data.Draws, lists.Opaque);
+		vkCmdEndRendering(cmd);
 	}
 
 	void Lighting(PassContext& pc) {

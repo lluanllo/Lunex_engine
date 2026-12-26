@@ -4,6 +4,7 @@
 #include "Renderer/PostProcess/PostProcessRenderer.h"
 
 #include <algorithm>
+#include <cstring>
 
 namespace Lunex::VulkanScene::Passes {
 
@@ -32,9 +33,39 @@ namespace Lunex::VulkanScene::Passes {
 		}
 
 		// Wires of every mesh (selected ones highlighted); "only wires" hides the image
-		void Wireframe(PassContext& pc, const SceneFrameData& data) {
+		void Clusters(PassContext& pc, const SceneFrameData& data, const DrawLists& lists, VkPipeline pipeline, bool groups) {
+			const ClusterCulling& clusters = pc.Resources.Clusters;
+			if (!pipeline || !clusters.HasCameraWork()) return;
+			vkCmdBindPipeline(pc.Cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, pipeline);
+			const auto draw = [&](int entity) {
+				for (const DrawBatch& batch : lists.Opaque) {
+					if (batch.Job < 0) continue;
+					for (const bool again : { false, true }) {
+						PushData push{ glm::mat4(0.0f), entity >= 0 ? 1 : 0, entity };
+						if (groups) { const VkDeviceAddress at = clusters.CommandsOf(batch.Job, again); std::memcpy(&push.Model, &at, sizeof(at)); }
+						PushDraw(pc, push);
+						clusters.Draw(pc.Cmd, *data.Draws[batch.Item].Mesh, batch.Job, again);
+					}
+				}
+			};
+			draw(-1);
+			// The selected ones again, highlighted
+			if (!groups) for (size_t i = 0; i < pc.View.Selected.size() && i < 16; i++) draw(pc.View.Selected[i]);
+		}
+
+		void Wireframe(PassContext& pc, const SceneFrameData& data, const DrawLists& lists) {
 			const VulkanRenderView& view = pc.View;
 			const ScenePipelines& pipes = pc.Pipelines();
+			if (view.Wireframe == 3) {
+				ForEachVisible(data, [&](const DrawItem& d) {
+					if (d.Clusters || !pipes.LevelPipes[d.Skinned ? 1 : 0]) return;
+					vkCmdBindPipeline(pc.Cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, pipes.LevelPipes[d.Skinned ? 1 : 0]);
+					PushDraw(pc, { d.Model, d.Lod + 1, d.Entity, d.BoneOffset, d.Skinned ? 1 : 0 });
+					DrawGeometry(pc.Cmd, d, 1, 0, d.Lod);
+				});
+				Clusters(pc, data, lists, pipes.ClusterGroupPipe, true);
+				return;
+			}
 			if (view.Wireframe == 0 || !pipes.WirePipes[0][0]) return;
 			const int xray = view.Wireframe == 2 ? 1 : 0;
 			if (xray) {
@@ -46,11 +77,12 @@ namespace Lunex::VulkanScene::Passes {
 			VkPipeline bound = VK_NULL_HANDLE;
 			ForEachVisible(data, [&](const DrawItem& d) {
 				const VkPipeline pipeline = pipes.WirePipes[d.Skinned ? 1 : 0][xray];
-				if (!pipeline) return;
+				if (!pipeline || (d.Clusters && !xray)) return;
 				if (pipeline != bound) { vkCmdBindPipeline(pc.Cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, pipeline); bound = pipeline; }
 				PushDraw(pc, { d.Model, (IsSelected(view, d.Entity) ? 1 : 0) | (xray ? 2 : 0), d.Entity, d.BoneOffset, d.Skinned ? 1 : 0 });
 				DrawGeometry(pc.Cmd, d, 1, 0, d.Lod);   // (over the depth of the triangles that were drawn)
 			});
+			if (!xray) Clusters(pc, data, lists, pipes.ClusterWirePipe, false);
 		}
 
 		// Weight paint: the painted mesh with the weights of the active bone (Blender's ramp)
@@ -104,7 +136,7 @@ namespace Lunex::VulkanScene::Passes {
 		return true;
 	}
 
-	void Composite(PassContext& pc, const BloomResult& bloom, const SceneFrameData& data, bool outline, const Packed2D& batches) {
+	void Composite(PassContext& pc, const BloomResult& bloom, const SceneFrameData& data, const DrawLists& lists, bool outline, const Packed2D& batches) {
 		ViewTargets& vt = pc.Targets;
 		const ScenePipelines& pipes = pc.Pipelines();
 		// FXAA: tone mapped into its own image first, smoothed into the output under the overlays
@@ -134,7 +166,7 @@ namespace Lunex::VulkanScene::Passes {
 		}
 		else if (!styled) ToneMap(pc, bloom, pipes.CompositePipe);
 		BindFrameSet(pc, pc.Pipelines().Layout);
-		Wireframe(pc, data);
+		Wireframe(pc, data, lists);
 		WeightPaint(pc, data);
 		if (pc.View.DrawGrid) { vkCmdBindPipeline(pc.Cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, pc.Pipelines().GridPipe); DrawFullscreen(pc.Cmd); }
 		if (batches.HasOverlay) Draw2D(pc.Cmd, pc.Resources, pc.Frame, batches, true, nullptr, pc.Stats);

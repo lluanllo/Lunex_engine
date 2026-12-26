@@ -129,6 +129,7 @@ namespace Lunex {
 		const bool mainView = view.ViewID == 0;
 		Statistics stats;
 		r.FrameCounter++;
+		r.Meshes.SetClusters(r.Clusters.IsAvailable());
 		if (mainView) r.Meshes.UploadLods();
 		r.Pipelines.BeginFrame();
 		ViewTargets& vt = r.Views[view.ViewID];
@@ -237,19 +238,29 @@ namespace Lunex {
 		// Which objects each pass draws together, decided before anything is uploaded
 		DrawLists& lists = r.Lists;
 		BuildDrawLists(lists, data, sunShadow ? &sun : nullptr, localShadows, localWork);
+		VkCommandBuffer cmd = ctx.GetCommandBuffer();
+		PassContext pc{ cmd, r, vt, fr, view, stats };
+		ClusterCulling::ReadStatistics(pc);
+		ClusterView seen;
+		seen.Eye = view.CameraPosition;
+		seen.PixelsPerUnit = std::abs(view.Projection[1][1]) * static_cast<float>(res.Height) * 0.5f;
+		seen.MaxPixels = 1.0f / std::max(Quality::Get().Detail, 1e-3f);
+		seen.Orthographic = view.Projection[3][3] != 0.0f;
+		seen.PlaneCount = 6;
+		for (int i = 0; i < 6; i++) seen.Planes[i] = glm::vec4(frustum.Planes[i].Normal, frustum.Planes[i].Distance);
+		r.Clusters.Plan(pc, lists, seen, sunShadow ? &sun : nullptr, localShadows, localWork);
 		UploadFrame(r, fr, ubo, data, localShadows, clusters, batches2D.Vertices, lists, sceneColor);
 		FrameProfiler::End();
 
 		// ---- Record ----
 		FrameProfiler::Begin("Record passes");
-		VkCommandBuffer cmd = ctx.GetCommandBuffer();
 		timer.Begin(cmd);
 		// The media of the local volumes, read by the volume pass and the path tracer
 		r.Volumes.Bake(cmd, fr.Pool, fr.Volumes.Buf.Handle, static_cast<uint32_t>(data.Volumes.size()));
-		PassContext pc{ cmd, r, vt, fr, view, stats };
 		Passes::CloudShadows(pc, data);
 		Passes::SmokeShadows(pc, data);
 		r.Particles.PlaceMeshes(pc, data, lists.FirstCrowd);
+		r.Clusters.Cull(pc);
 		Passes::SunShadow(pc, data.Casters, lists, sun, sunShadow);
 		timer.Mark(cmd, RasterPass::SunShadow);
 		Passes::LocalShadows(pc, data.Casters, lists, localShadows, localWork);
@@ -268,6 +279,7 @@ namespace Lunex {
 		vt.PathTraced = tracedView;
 		if (tracedView) Passes::PresentTraced(pc, traced);
 		else Passes::GBuffer(pc, data, lists, pathTrace);
+		r.Clusters.Finish(pc);
 		timer.Mark(cmd, RasterPass::Scene);
 		const bool probesLit = ubo.ProbeGrid.w > 0.0f;
 		if (!tracedView) Passes::AmbientOcclusion(pc, probesLit);
@@ -301,7 +313,7 @@ namespace Lunex {
 		if (eye) r.Eyes.Count(cmd, vt, fr);
 		timer.Mark(cmd, RasterPass::Bloom);
 		const bool outline = Passes::SelectionMask(pc, data);
-		Passes::Composite(pc, bloom, data, outline, batches2D);
+		Passes::Composite(pc, bloom, data, lists, outline, batches2D);
 
 		if (mainView && !m_CaptureView.empty()) {
 			VulkanScene::ReadbackWhenReady(vt.HDR, 8, [path = m_CaptureView](std::vector<uint8_t>&& pixels, uint32_t w, uint32_t h) {

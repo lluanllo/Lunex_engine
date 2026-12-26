@@ -125,6 +125,8 @@ namespace Lunex::RHI::Vk {
 		bool HasFillModeNonSolid() const { return m_FillModeNonSolid; }
 		// Acceleration structures + ray tracing pipelines + ray queries + bindless textures
 		bool HasRayTracing() const { return m_RayTracing; }
+		// Draws whose number the GPU writes, and shaders that read a buffer by its address (meshes by clusters)
+		bool HasIndirectClusters() const { return m_IndirectClusters; }
 		bool HasShaderClock() const { return m_ShaderClock; }
 		bool HasOpacityMicromaps() const { return m_OpacityMicromaps; }
 		// Video memory of the process and what the system lets it have (VK_EXT_memory_budget; without it, the size of the heap)
@@ -158,7 +160,7 @@ namespace Lunex::RHI::Vk {
 		uint32_t m_QueueFamily = 0;
 		bool m_DepthClipControl = false;
 		bool m_FillModeNonSolid = false;
-		bool m_RayTracing = false, m_InvocationReorder = false, m_TraceIndirect = false, m_MemoryBudget = false, m_OpacityMicromaps = false, m_DeviceAddress = false;
+		bool m_RayTracing = false, m_InvocationReorder = false, m_TraceIndirect = false, m_MemoryBudget = false, m_OpacityMicromaps = false, m_DeviceAddress = false, m_IndirectClusters = false;
 		VkPhysicalDeviceRayTracingPipelinePropertiesKHR m_RTProperties{};
 		VkPhysicalDeviceAccelerationStructurePropertiesKHR m_ASProperties{};
 		bool m_ShaderClock = false;   // LUNEX_PT_CLOCK: the path tracer measures itself

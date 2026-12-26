@@ -141,7 +141,9 @@ Lo que hay: simulación en CPU, con cuerpos rígidos o en GPU (`Lunex/src/Scene/
 
 - Mallas partidas en grupos de triángulos con una jerarquía de detalle continua, sin saltos ni grietas; elección por error en pantalla y descarte de lo tapado, en la GPU.
 - Los rayos usan esa misma jerarquía: la estructura de aceleración se arma con los grupos elegidos.
-- Se activa por malla al importar, con vistas para ver grupos, error y triángulos.
+- Es automática desde 4096 triángulos, sin nada que activar al importar, con una vista para ver los grupos.
+
+**Hecho (2026-12-26), raster:** 144 rocas que suman unos 300 millones de triángulos, de 23,2 ms a 8,6; el mismo campo con 2 millones, 6,3 ms. Falta: los rayos, y leer de disco solo lo que se ve.
 
 **Se acepta cuando:** una escena de decenas de millones de triángulos cuesta casi lo mismo que una de un millón, en raster y con rayos, sin cambios visibles al acercarse.
 

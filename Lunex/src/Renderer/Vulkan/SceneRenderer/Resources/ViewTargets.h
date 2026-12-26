@@ -12,6 +12,7 @@
  * the view's size. Width/Height are always the size of the images in those four now.
  */
 
+#include "Renderer/Vulkan/SceneRenderer/Geometry/ClusterCulling.h"
 #include "Renderer/Vulkan/SceneRenderer/Resources/GpuBuffer.h"
 #include "Renderer/Vulkan/SceneRenderer/Frame/EyeMeter.h"
 #include "Renderer/Vulkan/SceneRenderer/Frame/MotionHistory.h"
@@ -33,6 +34,9 @@ namespace Lunex::VulkanScene {
 		DynamicBuffer Gas;                          // GPUGasDomain, one every kGasDomainStride
 		DynamicBuffer Style;                        // values of the user's shaders: the lighting, then each effect
 		DynamicBuffer Water;                        // of each: WaterLook, then its WaterVertex
+		DynamicBuffer ClusterJobs, ClusterViews, ClusterChunks, ClusterLooks;   // of Geometry/ClusterCulling
+		Buffer ClusterReadback;                     // how many it drew (on demand)
+		bool ClusterPending = false;
 		DynamicBuffer Instances, DrawList;          // GPUInstance per object; indices into it, in draw order
 		VkDescriptorPool Pool = VK_NULL_HANDLE;    // reset at the start of each use of the slot
 		VkDescriptorSet Set0 = VK_NULL_HANDLE, GraphSet = VK_NULL_HANDLE;
@@ -66,6 +70,7 @@ namespace Lunex::VulkanScene {
 		bool TemporalValid = false;
 		Ref<VulkanTexture2D> ToneMapped, Styled;           // 8-bit image FXAA and the user's effects read, and its twin (on demand)
 		std::vector<Ref<VulkanTexture2D>> Bloom;
+		DepthPyramid Pyramid;                              // to leave out the clusters behind something (on demand)
 		ViewEye Eye;                                       // eye adaptation
 		float EyeExposure = 1.0f;                          // what it multiplies the exposure by this frame
 
