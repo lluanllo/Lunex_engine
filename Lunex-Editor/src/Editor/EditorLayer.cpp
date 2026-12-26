@@ -120,6 +120,7 @@ namespace Lunex {
 
 	void EditorLayer::OnDetach() {
 		LNX_PROFILE_FUNCTION();
+		m_SceneViews.Flush();
 		OutlineRenderer::Get().Shutdown();
 
 		JobSystem::Get().WaitForAllJobs();
@@ -144,7 +145,7 @@ namespace Lunex {
 
 	void EditorLayer::RegisterEditorActions() {
 		EditorActions::Register(EditorActionTargets{
-			m_Scenes, m_Projects, m_Selection, m_EntityOperations, m_EditorCamera, m_GizmoOperation,
+			m_Scenes, m_Projects, m_Selection, m_EntityOperations, m_EditorCamera, m_SceneViews, m_GizmoOperation,
 			m_ContentBrowserPanel, m_SceneHierarchyPanel, m_ViewportPanel, m_StatsPanel, m_OutlinePreferencesPanel.GetPreferences(),
 			m_ConsolePanel, m_InputSettingsPanel,
 			[this] { m_ProjectLauncher.OpenCreate(); }, [this] { m_CompileProject.Open(); }, [this] { m_Search.Open(); } });
@@ -182,10 +183,12 @@ namespace Lunex {
 
 	void EditorLayer::ConnectViewport() {
 		using Path = std::filesystem::path;
+		m_ViewportPanel.SetViews(m_SceneViews);
 		m_ViewportPanel.SetOnSceneDropCallback([this](const Path& path) { m_Scenes.RequestOpen(path); });
 		m_ViewportPanel.SetOnModelDropCallback([this](const Path& path) { m_AssetPlacement.DropModel(path); });
 		m_ViewportPanel.SetOnMeshAssetDropCallback([this](const Path& path) { m_AssetPlacement.DropMeshAsset(path); });
 		m_ViewportPanel.SetOnPrefabDropCallback([this](const Path& path) { m_AssetPlacement.DropPrefab(path); });
+		m_ViewportPanel.GetScatter().Thumbnail = [this](const Path& path) { return m_ContentBrowserPanel.GetThumbnail(path); };
 		m_ViewportPanel.SetOnFocusCallback([this] { FocusSelectedEntity(); });
 		m_ViewportPanel.SetOnEditMaterialCallback([this](const Path& path) {
 			if (auto material = MaterialRegistry::Get().LoadMaterial(path)) OpenMaterialNodes(material);
@@ -294,9 +297,10 @@ namespace Lunex {
 	void EditorLayer::ConnectPreferences() {
 		// Saved with the project (ProjectAutosave writes the changes)
 		EditorSettings::RegisterSections({ m_OutlinePreferencesPanel.GetPreferences(), m_GizmoSettingsPanel,
-			m_ContentBrowserPanel.GetPreferences() });
+			m_ContentBrowserPanel.GetPreferences(), m_FramePacing.GetPreferences() });
 		SettingsContext& settings = m_SettingsPanel.GetContext();
 		settings.Overlays = &m_OutlinePreferencesPanel.GetPreferences();
+		settings.Pacing = &m_FramePacing.GetPreferences();
 		settings.OnGraphicsAPISwitch = [this](bool vulkan) { SwitchGraphicsAPI(vulkan); };
 		settings.OnOpenWorldNodes = [this] {
 			if (auto project = ProjectManager::GetActiveProject()) m_WorldNodesPanel.SetProjectAssets(project->GetAssetDirectory());
@@ -376,6 +380,7 @@ namespace Lunex {
 
 	void EditorLayer::OnUpdate(Timestep ts) {
 		LNX_PROFILE_FUNCTION();
+		m_FramePacing.Wait(!m_Scenes.IsEditing() || m_Loading.IsActive() || m_Benchmark.IsActive() || m_Soak.IsActive() || m_UiTest.IsActive());
 		if (m_Soak.IsActive()) m_Soak.Update(ts, m_Scenes.Active().get());
 		ts = m_Benchmark.BeginFrame(ts);
 
@@ -423,6 +428,7 @@ namespace Lunex {
 			m_EditorCamera.SetAllowFlyCamera(m_ViewportPanel.IsViewportHovered() && !m_ViewportPanel.IsTransforming());
 			m_EditorCamera.OnUpdate(ts);
 		}
+		if (m_Scenes.IsEditing()) m_SceneViews.Update(ts.GetSeconds(), m_Scenes.Path(), *m_Scenes.Active(), m_EditorCamera);
 		// The sequence at the playhead, and the view through its cameras (taken out again in EndFrame)
 		m_SequencerPanel.OnUpdate(m_Scenes.Active(), m_Scenes.IsEditing(), ts.GetSeconds(), m_EditorCamera);
 		Plugins::EditorUpdate(ts.GetSeconds());
@@ -593,7 +599,7 @@ namespace Lunex {
 			else if (SculptSession::Get().IsWeightPainting())
 				m_WeightPaintToolbar.OnImGuiRender(WeightPaintSession::Get(), m_ViewportPanel.GetViewportBounds()[0], m_ViewportSize,
 					m_ViewportPanel.GetModeHeaderBottom(), m_Scenes.IsEditing());
-			else m_GizmoSettingsPanel.OnImGuiRender(m_ViewportPanel.GetViewportBounds()[0], m_ViewportSize,
+			else if (!SculptSession::Get().IsScattering()) m_GizmoSettingsPanel.OnImGuiRender(m_ViewportPanel.GetViewportBounds()[0], m_ViewportSize,
 				!m_Scenes.IsPlaying() && m_Scenes.Active(), SculptSession::Get().IsPosing() ? 96.0f : 60.0f);
 		}
 
@@ -795,6 +801,7 @@ namespace Lunex {
 
 		m_ContentBrowserPanel.SetRootDirectory(project->GetAssetDirectory());
 		m_EntityOperations.ClearClipboard();   // its assets are of the other project
+		m_ViewportPanel.GetScatter().Clear();
 		m_EntityOperations.SetPrefabsDirectory(project->GetAssetDirectory() / "Prefabs");
 		m_ConsolePanel.SetProjectDirectory(project->GetProjectDirectory());
 		m_ProjectAutosave.Reset();   // its options were applied while it loaded

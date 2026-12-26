@@ -25,6 +25,7 @@
 #include "Scene/Systems/ScriptSystem.h"
 #include "Scene/Systems/SceneRenderSystem.h"
 #include "Scene/Systems/AnimationSystem.h"
+#include "Scene/Systems/BoneAttachmentSystem.h"
 #include "Scene/Systems/ParticleSystem.h"
 #include "Scene/Systems/BlueprintSystem.h"
 #include "Scene/Systems/GameplaySystem.h"
@@ -214,6 +215,11 @@ namespace Lunex {
 		auto ragdollSystem = std::make_unique<RagdollSystem>();
 		ragdollSystem->OnAttach(m_Context);
 		m_Systems.push_back(std::move(ragdollSystem));
+
+		// Bone attachments (priority: 360) - after the pose of the frame is final
+		auto attachments = std::make_unique<BoneAttachmentSystem>();
+		attachments->OnAttach(m_Context);
+		m_Systems.push_back(std::move(attachments));
 
 		// Footsteps (priority: 460) - after the animation and what moves entities, before the sounds
 		auto footsteps = std::make_unique<FootstepSystem>();
@@ -715,6 +721,10 @@ namespace Lunex {
 
 	template<>
 	void Scene::OnComponentAdded<AnimatorComponent>(Entity entity, AnimatorComponent& component) {
+	}
+
+	template<>
+	void Scene::OnComponentAdded<BoneAttachmentComponent>(Entity entity, BoneAttachmentComponent& component) {
 	}
 
 	template<>

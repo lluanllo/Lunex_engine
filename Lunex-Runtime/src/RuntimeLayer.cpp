@@ -111,10 +111,6 @@ namespace Lunex {
 		m_Dev.Shutdown();
 		m_Session.Stop();
 		NetSession::Shutdown();
-#ifdef _WIN32
-		if (m_FrameTimer) CloseHandle(m_FrameTimer);
-#endif
-		m_FrameTimer = nullptr;
 	}
 
 	void RuntimeLayer::InitEngineServices() {
@@ -195,7 +191,7 @@ namespace Lunex {
 
 	void RuntimeLayer::OnUpdate(Timestep ts) {
 		if (!m_Running) return;
-		LimitFrameRate();
+		m_Limiter.Wait(GameWindow::Current().FrameRateLimit);   // of the profile, or the game's own
 		FrameProfiler::BeginFrame(ts.GetMilliseconds());   // (without it the sections of every frame would pile up)
 		JobSystem::Get().FlushMainThreadCommands(0);
 		InputManager::Get().Update(ts);
@@ -452,34 +448,6 @@ namespace Lunex {
 		}
 		m_Fullscreen = false;
 		LNX_LOG_INFO("Window: {0}x{1}", rect[2], rect[3]);
-	}
-
-	// The frame rate limit of the profile, or the game's own (Window.FrameRateLimit): the frame waits
-	// until its time has passed (a high resolution
-	// timer for most of it, then a short spin for the last half millisecond)
-	void RuntimeLayer::LimitFrameRate() {
-		const int limit = GameWindow::Current().FrameRateLimit;
-		const auto now = std::chrono::steady_clock::now();
-		if (limit <= 0 || m_FrameStart.time_since_epoch().count() == 0) { m_FrameStart = now; return; }
-		const auto period = std::chrono::duration_cast<std::chrono::steady_clock::duration>(std::chrono::duration<double>(1.0 / limit));
-		const auto target = m_FrameStart + period;
-		if (now < target) {
-			const auto wait = std::chrono::duration_cast<std::chrono::microseconds>(target - now) - std::chrono::microseconds(500);
-			if (wait.count() > 0) {
-#ifdef _WIN32
-				if (!m_FrameTimer) m_FrameTimer = CreateWaitableTimerExW(nullptr, nullptr, 0x2 /* HIGH_RESOLUTION */, TIMER_ALL_ACCESS);
-				LARGE_INTEGER due;
-				due.QuadPart = -static_cast<LONGLONG>(wait.count() * 10);   // 100 ns units, relative
-				if (m_FrameTimer && SetWaitableTimer(m_FrameTimer, &due, 0, nullptr, nullptr, FALSE)) WaitForSingleObject(m_FrameTimer, INFINITE);
-				else std::this_thread::sleep_for(wait);
-#else
-				std::this_thread::sleep_for(wait);   // already precise on Linux
-#endif
-			}
-			while (std::chrono::steady_clock::now() < target) std::this_thread::yield();
-		}
-		// Late frames don't pile up: the next one counts from now
-		m_FrameStart = std::max(target, std::chrono::steady_clock::now() - period);
 	}
 
 	// What the window shows (automated runs, --screenshot): the last presented frame

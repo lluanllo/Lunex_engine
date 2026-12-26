@@ -85,6 +85,7 @@ namespace Lunex::Inspectors {
 				PropertyFloat("Wave Length", c.WaveLength, 0.02f, 0.2f, 200.0f, "Metres from one to the next");
 				PropertyFloat("Wind", c.Wind, 0.5f, -360.0f, 360.0f, "Degrees: where it blows to. 0 is north (-Z)");
 				PropertyFloat("Damping", c.Damping, 0.01f, 0.0f, 20.0f, "How soon the waves that things make die");
+				if (!river) PropertyCheckbox("Only Basins", c.OnlyBasins, "Only where something closes round it: a fountain, a bath, a well. Its rectangle has to be larger than that. Otherwise all the ground under it that is lower than the water gets wet");
 				if (!river) PropertyCheckbox("Open Edges", c.OpenEdges, "Waves go on out of it: a piece of the sea. Otherwise they come back, like in a pool");
 			}
 			ComponentDrawer::EndIndent();

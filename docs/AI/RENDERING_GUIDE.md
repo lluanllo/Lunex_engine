@@ -92,9 +92,10 @@ Textures are read with a bias of `log2(drawn width / view width)` (`F.Jitter.z`)
 **Volumetric clouds** (the World node `World.Clouds`, "Volumetric Clouds", into the Clouds of the World Output; `World::EvaluateClouds`, `WorldClouds`; `Volumes/CloudLayer`, `raster/lib/clouds.glsl`, `raster/volume/cloud_*.comp`). A layer between two heights that curves away with the planet, seen from below, inside and above, in raster and path traced views:
 
 1. `cloud_noise.comp`: tiling shape (128^3), fraying (64^3) and weather (512^2) noise, written once; the weather again when `Seed` changes.
-2. `cloud_shadow.comp` (`Passes::CloudShadows`, before the sun shadow): optical depth toward the sun over 16 km around the camera, set 0 binding 22. `CloudShadow` in `lib/shading.glsl` applies it to that sun on surfaces, and `lib/air_light.glsl` to the fog.
-3. `cloud_march.comp` (`Passes::Clouds`, before the volume pass): one ray of every 4 x 4 pixels, another one each frame. Long steps in clear air, short ones inside; light with an approximation of multiple scattering; cirrus as a sheet above.
-4. `cloud_resolve.comp`: half resolution image from this frame's rays and the last ones, moved with the camera and the wind. `scene/volume.frag` (`ApplyClouds`) lays it over the image.
+2. The clouds are lit by the sun of the scene. With a day sky whose "Light the Scene" is off, by the sun of that sky, and then they put no shadow on the scene (`VolumeGatherer.cpp`).
+3. `cloud_shadow.comp` (`Passes::CloudShadows`, before the sun shadow): optical depth toward the sun over 16 km around the camera, set 0 binding 22. `CloudShadow` in `lib/shading.glsl` applies it to that sun on surfaces, and `lib/air_light.glsl` to the fog.
+4. `cloud_march.comp` (`Passes::Clouds`, before the volume pass): one ray of every 4 x 4 pixels, another one each frame. Long steps in clear air, short ones inside; light with an approximation of multiple scattering; cirrus as a sheet above.
+5. `cloud_resolve.comp`: half resolution image from this frame's rays and the last ones, moved with the camera and the wind. `scene/volume.frag` (`ApplyClouds`) lays it over the image.
 
 Rays come from the axes of the camera (`CloudRay`), not from two points of `InvViewProj`: that subtraction loses the direction when the camera is kilometers from the origin. The steps follow `VolumeSteps` of the quality level. Cost at 1080p in High on an RTX 4070 Laptop: 0.7-0.9 ms the clouds, 0.07 ms their shadow.
 
@@ -169,6 +170,8 @@ Cost, `gas` of the GPU timer, median of three runs, RTX 4070 Laptop, 1920x1080: 
 4. `fog_integrate`: light and transmittance from the viewer to the end of each slice, written over the samples of step 2.
 
 `scene/volume.frag` lays it over the HDR image at full resolution (`ApplyFog`). The local volumes are **not** in the grid (their smoke is finer than its cells): with one in the scene, the pass marches them at half resolution as before and reads the grid for the fog in front, between and behind them. The compute steps read set 0, so its bindings 0, 1, 4, 5, 7, 8, 10, 18 and 19 are visible to compute; libraries shared with compute use `PIXEL_POS`, not `gl_FragCoord`.
+
+The ambient light of the air (fog, local volumes, gas, lit particles) comes from the light probes at each point (`AirAmbient(p)`, `raster/lib/air_light.glsl`): the sky counts only where it gets in. Without probes, or out of their grid, it is the blurriest mip of the sky, indoors too: turn the probes on in a scene with fog and rooms.
 
 ### Path traced view
 
@@ -337,6 +340,8 @@ Previews and the sky use `preview_*` and `world_*` pairs in `vulkan/raster/mater
 
 Rules:
 
+- **Video memory**: `VulkanContext::Allocate(requirements, properties, MemoryUse)`: say what it is for, the Stats panel and the `vm_*` columns of a path traced benchmark add it up (`GetVideoMemoryReport`). Empty blocks go back to the driver. Past the budget the card does not fail: it moves memory over the bus and a frame takes seconds, so look at `vm_*` before blaming a shader.
+- **A `Texture2D` may change its image between frames** (`TextureStreaming::Update`, right after `BeginFrame`): take `GetRHITexture()` every frame, key what depends on the image by `GetSerial()` and what depends only on its contents by `GetContentSerial()`. Who draws a texture without `ToVulkan` or `GetRendererID` calls `NoteUse()`, or it counts as hidden.
 - Write only descriptor sets and host buffers of the **current frame slot** (`GetFrameIndex`), or newly allocated ones. Never update a set a frame in flight uses; the bindless set 1 of the tracer is the exception (update-after-bind).
 - `FrameResources::Pool` is reset at each `Render` of its view: do not render the same view ID twice in one frame. Previews take their own slots (`RenderPreview`, `kPreviewSlots` = 12 per frame).
 - Cache sets by `VulkanTexture2D::GetSerial`, not by view handle: drivers reuse handles (`MaterialDescriptorCache::Get`).

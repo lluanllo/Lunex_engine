@@ -39,6 +39,7 @@ namespace Lunex {
 		float Wind = 30.0f;                 // degrees: where it blows to
 		float Damping = 0.25f;              // of the waves that things make, 1/s
 		bool OpenEdges = false;             // Lake: waves go on out of it instead of coming back
+		bool OnlyBasins = false;            // Lake: only where the ground closes round it, like the basin of a fountain; not what would run out of its rectangle
 		// ---- What is in it ----
 		float Density = 1000.0f;            // kg per cubic metre
 		float Drag = 1.0f;                  // how much it holds back what moves in it
@@ -64,7 +65,7 @@ namespace Lunex {
 		WaterComponent& operator=(WaterComponent&&) = default;
 		WaterComponent& operator=(const WaterComponent& o);
 	};
-#define LNX_WATER_FIELDS(F) F(Size) F(Curve) F(Width) F(Radius) F(Reach) F(Depth) F(CellSize) F(Speed) F(Turbulence) F(Waves) F(WaveLength) F(Wind) F(Damping) F(OpenEdges) \
+#define LNX_WATER_FIELDS(F) F(Size) F(Curve) F(Width) F(Radius) F(Reach) F(Depth) F(CellSize) F(Speed) F(Turbulence) F(Waves) F(WaveLength) F(Wind) F(Damping) F(OpenEdges) F(OnlyBasins) \
 	F(Density) F(Drag) F(Floats) F(Color) F(Clarity) F(FoamColor) F(Foam) F(FoamLife) F(Ripples) F(RippleSize) F(Roughness) F(Refraction)
 
 	enum class WaterPreset { Clear = 0, Pond, River, Sea, Mud, Count };

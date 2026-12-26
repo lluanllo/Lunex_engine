@@ -8,7 +8,9 @@
 
 #include <glm/gtc/packing.hpp>
 
+#include <algorithm>
 #include <filesystem>
+#include <limits>
 
 namespace Lunex {
 
@@ -143,41 +145,77 @@ namespace Lunex {
 		return texture;
 	}
 
-	bool Texture2D::UploadEncoded(const BlockCompression::Image& image) {
+	float Texture2D::TakePixels() const {
+		const float pixels = m_Pixels > 0.0f ? m_Pixels : m_Used ? std::numeric_limits<float>::max() : 0.0f;
+		m_Pixels = 0.0f;
+		m_Used = false;
+		return pixels;
+	}
+
+	bool Texture2D::DropLevels(uint32_t count) {
+		if (!m_RHITexture) return false;
+		const Ref<RHI::RHITexture2D> smaller = m_RHITexture->WithoutLargestLevels(count);
+		if (!smaller || !smaller->IsValid()) return false;
+		m_RHITexture = smaller;
+		m_Dropped += count;
+		return true;
+	}
+
+	bool Texture2D::Restore(const BlockCompression::Image& image, uint32_t dropped) {
+		const Ref<RHI::RHITexture2D> made = MakeImage(image);
+		if (!made) return false;
+		if (m_RHITexture) made->TakePlaceOf(*m_RHITexture);
+		m_RHITexture = made;
+		m_Dropped = dropped;
+		return true;
+	}
+
+	Ref<RHI::RHITexture2D> Texture2D::MakeImage(const BlockCompression::Image& image) const {
 		RHI::TextureCreateInfo info;
 		info.Width = image.Width;
 		info.Height = image.Height;
 		info.Format = image.Format;
 		info.MipLevels = static_cast<uint32_t>(image.Levels.size());
-		m_RHITexture = RHI::RHIDevice::Get()->CreateTexture2D(info);
-		if (!m_RHITexture || !m_RHITexture->IsValid()) { m_RHITexture.reset(); return false; }
+		const Ref<RHI::RHITexture2D> made = RHI::RHIDevice::Get()->CreateTexture2D(info);
+		if (!made || !made->IsValid()) return nullptr;
 		for (uint32_t i = 0; i < image.Levels.size(); i++) {
 			const BlockCompression::Level& level = image.Levels[i];
 			RHI::TextureRegion region;
 			region.MipLevel = i;
 			region.Width = level.Width;
 			region.Height = level.Height;
-			m_RHITexture->SetData(image.Data.data() + level.Offset, level.Size, region);
+			made->SetData(image.Data.data() + level.Offset, level.Size, region);
 		}
+		return made;
+	}
+
+	bool Texture2D::UploadEncoded(const BlockCompression::Image& image) {
+		m_RHITexture = MakeImage(image);
+		if (!m_RHITexture) return false;
 		m_Width = image.Width;
 		m_Height = image.Height;
-		m_MipLevels = info.MipLevels;
+		m_MipLevels = static_cast<uint32_t>(image.Levels.size());
 		m_IsCompressed = true;
 		return true;
 	}
 
-	Ref<Texture2D> Texture2D::CreateFromEncoded(const BlockCompression::Image& image, const std::string& path) {
+	Ref<Texture2D> Texture2D::CreateFromEncoded(const BlockCompression::Image& image, const std::string& path, uint32_t skip) {
 		auto texture = CreateRef<Texture2D>();
 		texture->m_Path = path;
 		if (!image.IsValid()) return texture;
 		// Not enough video memory for the whole image: half the size, then a quarter...
-		for (uint32_t dropped = 0; dropped < image.Levels.size(); dropped++) {
-			if (image.Levels[dropped].Width < 64 && image.Levels[dropped].Height < 64 && dropped > 0) break;
+		skip = std::min(skip, static_cast<uint32_t>(image.Levels.size()) - 1);
+		for (uint32_t dropped = skip; dropped < image.Levels.size(); dropped++) {
+			if (image.Levels[dropped].Width < 64 && image.Levels[dropped].Height < 64 && dropped > skip) break;
 			if (texture->UploadEncoded(dropped == 0 ? image : BlockCompression::DropLevels(image, dropped))) {
 				texture->m_IsLoaded = true;
-				if (dropped > 0)
+				if (dropped > skip)
 					LNX_LOG_WARN("Not enough video memory: {0} loaded at {1}x{2} instead of {3}x{4}",
 						std::filesystem::path(path).filename().string(), texture->m_Width, texture->m_Height, image.Width, image.Height);
+				texture->m_Width = image.Width;
+				texture->m_Height = image.Height;
+				texture->m_MipLevels = static_cast<uint32_t>(image.Levels.size());
+				texture->m_Dropped = dropped;
 				return texture;
 			}
 		}
@@ -186,6 +224,7 @@ namespace Lunex {
 	}
 	
 	uint32_t Texture2D::GetRendererID() const {
+		NoteUse();
 		return m_RHITexture ? m_RHITexture->GetRendererID() : 0;
 	}
 	

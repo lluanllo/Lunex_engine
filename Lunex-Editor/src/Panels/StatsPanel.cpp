@@ -11,6 +11,7 @@
 #include "Scene/Components.h"
 #include "Scene/Systems/ParticleSystem.h"
 #include "Core/FrameProfiler.h"
+#include "Renderer/Textures/TextureStreaming.h"
 #include "Core/JobSystem/JobSystem.h"
 #include "RHI/RHI.h"
 #include "RHI/RHIDevice.h"
@@ -254,7 +255,11 @@ namespace Lunex {
 			Row("Process RAM (private)", Bytes(FrameProfiler::GetProcessPrivateBytes()));
 			uint32_t textures = 0; uint64_t textureBytes = 0;
 			FrameProfiler::GetTextureStats(textures, textureBytes);
-			Row("Textures (2D)", Count(textures) + "  /  " + Bytes(textureBytes));
+			if (textures > 0) Row("Textures (2D)", Count(textures) + "  /  " + Bytes(textureBytes));
+			if (const TextureStreaming::Report streamed = TextureStreaming::GetReport(); streamed.Textures > 0) {
+				Row("Scene textures", Count(streamed.Textures) + "  /  " + Bytes(streamed.Bytes));
+				if (streamed.Reduced > 0) Row("  kept smaller for now", Count(streamed.Reduced) + "  (whole: " + Bytes(streamed.WholeBytes) + ")");
+			}
 			if (auto* device = RHI::RHIDevice::Get())
 				Row("GPU resources tracked", Bytes(device->GetAllocatedMemory()));
 			ImGui::EndTable();
@@ -268,6 +273,10 @@ namespace Lunex {
 				ImGui::PushStyleColor(ImGuiCol_PlotHistogram, frac > 0.85f ? UI::Colors::Danger().ToImVec4() : UI::Colors::Primary().ToImVec4());
 				ImGui::ProgressBar(frac, ImVec2(-1, 0), label.c_str());
 				ImGui::PopStyleColor();
+				if (const auto uses = FrameProfiler::GetVideoMemoryUses(); !uses.empty() && BeginRows("##videomemory")) {
+					for (const auto& use : uses) Row(use.Name, Bytes(use.Bytes));
+					ImGui::EndTable();
+				}
 				ImGui::TextDisabled(RHI::GetCurrentAPI() == RHI::GraphicsAPI::Vulkan ? "This editor, of what the system lets it have" : "Whole GPU (includes other applications)");
 			}
 			else {

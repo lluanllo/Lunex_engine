@@ -398,6 +398,7 @@ namespace Lunex {
 			}
 
 			AnimationSampler::ComputePalette(skeleton, pose, animator.BoneMatrices, &animator.NodeTransforms);
+			if (!animator.HiddenBones.empty()) AnimationSampler::HideNodes(skeleton, animator.HiddenBones, animator.NodeTransforms, animator.BoneMatrices);
 			animator.Pose = std::move(pose);
 		}
 

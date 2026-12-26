@@ -49,6 +49,7 @@ namespace Lunex {
 			float Distance = 0.0f;        // that the ray or the shape travelled
 			bool Trigger = false;
 			std::string Bone;             // whose hit box it is (Ragdoll component with Hit Boxes)
+			int Triangle = -1;            // of its mesh collider (casts); what it is made of there: FootstepSystem::SurfaceAt
 		};
 
 		// Along `direction` (any length) up to `distance` meters. `all`: everything on the way, else the first thing.

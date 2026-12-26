@@ -3,6 +3,7 @@
 
 #include "BlockCompression.h"
 #include "TextureDiskCache.h"
+#include "TextureStreaming.h"
 #include "Core/JobSystem/JobSystem.h"
 #include "Project/Project.h"
 #include "Log/Log.h"
@@ -59,8 +60,9 @@ namespace Lunex::TextureLibrary {
 			return result;
 		}
 
-		Ref<Texture2D> Upload(const std::string& path, const Prepared& prepared) {
-			if (prepared.Encoded.IsValid()) return Texture2D::CreateFromEncoded(prepared.Encoded, path);
+		Ref<Texture2D> Upload(const std::string& path, const Prepared& prepared, bool cached) {
+			// (what is left out now comes back from the cache)
+			if (prepared.Encoded.IsValid()) return Texture2D::CreateFromEncoded(prepared.Encoded, path, cached ? TextureStreaming::LevelsToSkip(prepared.Encoded.Width, prepared.Encoded.Height) : 0);
 			if (prepared.Decoded.IsValid()) return Texture2D::CreateFromDecoded(prepared.Decoded);
 			LNX_LOG_ERROR("Texture not loaded: {0}", path);
 			return CreateRef<Texture2D>();
@@ -138,10 +140,11 @@ namespace Lunex::TextureLibrary {
 			}
 			for (size_t i = 0; i < count; i++) {
 				const std::string& path = missing[first + i].Path;
-				Ref<Texture2D> texture = Upload(path, prepared[i]);
+				Ref<Texture2D> texture = Upload(path, prepared[i], !cacheDirectory.empty());
 				fromCache += prepared[i].FromCache ? 1 : 0;
 				const std::string& key = missing[first + i].Key;
 				if (texture->IsLoaded()) { loaded[key] = texture; uploaded++; }
+				if (texture->IsLoaded() && prepared[i].Encoded.IsValid()) TextureStreaming::Add(texture, path, missing[first + i].Color, cacheDirectory, prepared[i].Encoded.Data.size());
 				for (size_t index : waiting[key]) result[index] = texture;
 			}
 		}

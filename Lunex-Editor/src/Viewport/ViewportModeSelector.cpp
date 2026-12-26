@@ -7,6 +7,7 @@
 #include "Editor/Sculpt/SculptSession.h"
 #include "Editor/WeightPaint/WeightPaintSession.h"
 #include "Viewport/ArmatureEditTool.h"
+#include "Viewport/ScatterTool.h"
 #include "Scene/Components.h"
 
 #include <imgui.h>
@@ -33,6 +34,7 @@ namespace Lunex {
 			{ "Pose Mode", "Ctrl+Tab", "Select a rigged model with an Animator to pose it", IM_COL32(80, 160, 255, 255) },
 			{ "Weight Paint", "", "Select a skinned model to paint its weights", IM_COL32(120, 210, 90, 255) },
 			{ "Edit Armature", "", "Select a model with an Armature (add one in the inspector)", IM_COL32(255, 170, 60, 255) },
+			{ "Scatter Brush", "", "", IM_COL32(120, 230, 170, 255) },
 		};
 		static_assert(sizeof(kModes) / sizeof(kModes[0]) == static_cast<size_t>(InteractionMode::Count));
 
@@ -111,6 +113,14 @@ namespace Lunex {
 					dl->AddCircleFilled(b, s * 0.1f, line, 8);
 					break;
 				}
+				case InteractionMode::Scatter: {   // stones laid in a ring
+					const float r = s * 0.44f;
+					dl->AddCircle(c, r, (line & 0x00FFFFFF) | 0x90000000, 22, 1.2f);
+					const ImVec2 at[4] = { ImVec2(-0.35f, 0.2f), ImVec2(0.3f, 0.38f), ImVec2(0.1f, -0.35f), ImVec2(-0.55f, -0.45f) };
+					const float size[4] = { 0.27f, 0.2f, 0.24f, 0.15f };
+					for (int i = 0; i < 4; i++) dl->AddNgonFilled(ImVec2(c.x + at[i].x * r, c.y + at[i].y * r), size[i] * s, line, 5 + i % 2);
+					break;
+				}
 				default: break;
 			}
 		}
@@ -164,7 +174,7 @@ namespace Lunex {
 		}
 	}
 
-	void ViewportModeSelector::Draw(SculptSession& session, Entity active, const ViewportRect& viewport, bool enabled) {
+	void ViewportModeSelector::Draw(SculptSession& session, ScatterTool& scatter, Entity active, const ViewportRect& viewport, bool enabled) {
 		m_Over = false;
 		if (viewport.Size().x < 300.0f || viewport.Size().y < 120.0f) return;
 		m_WrapX = viewport.Max.x - 150.0f;   // the navigation gizmo is on the right
@@ -179,7 +189,7 @@ namespace Lunex {
 		// Row 1: the mode, and what it works on
 		const InteractionMode mode = session.GetMode();
 		if (ModeButton(mode, enabled)) ImGui::OpenPopup("Mode");
-		Tip("Interaction mode: Object, Sculpt (terrains), Pose (rigged models), Weight Paint (skinned models) or Edit Armature");
+		Tip("Interaction mode: Object, Sculpt (terrains), Pose (rigged models), Weight Paint (skinned models), Edit Armature or Scatter Brush (paints objects)");
 		ImVec2 end = ImGui::GetItemRectMax();
 
 		ImGui::BeginDisabled(!enabled);
@@ -214,12 +224,13 @@ namespace Lunex {
 
 		// Row 2: the settings of the brush (Sculpt, like Blender's tool header) or what is posed (Pose)
 		ImVec2 settingsMin(0.0f, 0.0f), settingsMax(0.0f, 0.0f);
-		if (session.IsSculpting() || session.IsPosing() || session.IsWeightPainting()) {
+		if (session.IsSculpting() || session.IsPosing() || session.IsWeightPainting() || session.IsScattering()) {
 			settingsMin = ImVec2(origin.x, end.y + kPadding + 6.0f);
 			ImGui::SetCursorScreenPos(ImVec2(settingsMin.x + kPadding, settingsMin.y + kPadding));
 			ImGui::BeginGroup();
 			if (session.IsSculpting()) DrawBrushSettings(session);
 			else if (session.IsWeightPainting()) DrawWeightSettings();
+			else if (session.IsScattering()) scatter.DrawSettings();
 			else DrawPoseInfo(active);
 			ImGui::EndGroup();
 			settingsMax = ImVec2(ImGui::GetItemRectMax().x + kPadding, ImGui::GetItemRectMax().y + kPadding);

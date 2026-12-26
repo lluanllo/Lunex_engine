@@ -48,7 +48,7 @@ namespace Lunex {
 		CapsuleCollider3DComponent, CylinderCollider3DComponent, ConeCollider3DComponent,
 		MeshCollider3DComponent, CharacterController3DComponent,
 		MeshComponent, MaterialComponent, LightComponent, TextureComponent, ScriptComponent,
-		RelationshipComponent, EnvironmentComponent, AnimatorComponent, RigComponent, SkinWeightsComponent, ShapeKeysComponent, ArmatureComponent, GroupComponent,
+		RelationshipComponent, EnvironmentComponent, AnimatorComponent, BoneAttachmentComponent, RigComponent, SkinWeightsComponent, ShapeKeysComponent, ArmatureComponent, GroupComponent,
 		ParticleSystemComponent, BlueprintComponent, ClothComponent, JointComponent, RagdollComponent, DestructibleComponent, SoftBodyComponent, WaterComponent, ForceFieldComponent, LooseGroundComponent, RenderStyleComponent, UIElementComponent, UICanvasComponent,
 		GameplayTagsComponent, InteractableComponent, InteractorComponent, BehaviorTreeComponent, SequenceComponent, HiddenComponent, PrefabLinkComponent,
 		NavMeshVolumeComponent, NavModifierComponent, NavLinkComponent, NavObstacleComponent, NavAgentComponent, PerceptionComponent,

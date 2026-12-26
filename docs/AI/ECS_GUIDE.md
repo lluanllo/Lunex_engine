@@ -114,7 +114,7 @@ Registered in `Lunex/src/Scene/Scene.cpp` (`Scene::InitializeSystems`), then sor
 | 100 | `BlueprintSystem` | Play | Blueprints |
 | 150 | `SequenceSystem` | Play | Cinematics |
 | 160 | `RouteSystem` | Play | Walks the entities with a Route along their curve |
-| 170 | `NavigationSystem` | Play | Navmesh agents |
+| 170 | `NavigationSystem` | Play | Navmesh agents. An obstacle that appears, goes or stops elsewhere remakes on workers only the tiles it touches (`NavMesh::RebuildTiles`) |
 | 190 | `CharacterSystem3D` | Physics modes | Character controllers |
 | 200 | `PhysicsSystem2D` | Physics modes | Box2D |
 | 200 | `PhysicsSystem3D` | Physics modes | Bullet |
@@ -129,6 +129,7 @@ Registered in `Lunex/src/Scene/Scene.cpp` (`Scene::InitializeSystems`), then sor
 | 300 | `GasSystem` | all but Paused | Time of gas domains and sources |
 | 300 | `ClothSystem` | Edit, Play, Simulate | Cloth |
 | 350 | `RagdollSystem` | Physics modes | Ragdolls |
+| 360 | `BoneAttachmentSystem` | all | Puts what has a `BoneAttachmentComponent` on its bone, after the clip and the ragdoll |
 | 450 | `SequenceCameraSystem` | Play | Cinematic camera, after everything moved |
 | 480 | `NetworkSendSystem` | Play, Paused | Sends changed multiplayer state |
 | 500 | `AudioSystem` | Play, Simulate, Paused | Sources, listener, reverb, music |
@@ -148,11 +149,11 @@ Headers are in `Lunex/src/Scene/Components/`; `Lunex/src/Scene/Components.h` inc
 | `GeometryComponents.h`, `TerrainComponents.h`, `VolumeComponents.h` | `GeometryNodesComponent`, `TerrainComponent`, `VolumeComponent` |
 | `PhysicsComponents.h` | `Rigidbody2DComponent`, `BoxCollider2DComponent`, `CircleCollider2DComponent`, `Rigidbody3DComponent`, `BoxCollider3DComponent`, `SphereCollider3DComponent`, `CapsuleCollider3DComponent`, `CylinderCollider3DComponent`, `ConeCollider3DComponent`, `MeshCollider3DComponent`, `CharacterController3DComponent`, `JointComponent`, `ClothComponent`, `RagdollComponent` |
 | `ScriptComponents.h` | `ScriptComponent` (C++ scripts, several per entity), `BlueprintComponent`, `NativeScriptComponent` (**runtime only**: engine C++ `ScriptableEntity`, not saved) |
-| `AnimationComponents.h` | `AnimatorComponent`, `RigComponent`, `ArmatureComponent` (engine-made skeleton), `SkinWeightsComponent`, `ShapeKeysComponent` |
+| `AnimationComponents.h` | `AnimatorComponent`, `RigComponent`, `ArmatureComponent` (engine-made skeleton), `BoneAttachmentComponent` (goes with a bone of its target, or of the nearest parent with a skeleton; `Offset` and `Rotation` are the data, the transform is worked out from them each frame and the undo history does not count it), `SkinWeightsComponent`, `ShapeKeysComponent` |
 | `ParticleComponents.h`, `InterfaceComponents.h` | `ParticleSystemComponent`, `UICanvasComponent`, `UIElementComponent` |
 | `DestructionComponents.h` | `DestructibleComponent` (breaks where it is hit). A copy starts whole |
 | `SoftBodyComponents.h` | `SoftBodyComponent` (material, air, what holds it, detail). Not together with a `Rigidbody3DComponent`. A copy starts at rest |
-| `WaterComponents.h` | `WaterComponent` (Lake: a rectangle; River: along a `CurveComponent`; Jet). A copy starts still. `CharacterController3DComponent` has `Floats` and `SwimSpeed` |
+| `WaterComponents.h` | `WaterComponent` (Lake: a rectangle, with `OnlyBasins` only where the ground closes round it, as in a fountain; River: along a `CurveComponent`; Jet). A copy starts still. `CharacterController3DComponent` has `Floats` and `SwimSpeed` |
 | `ForceFieldComponent.h` | `ForceFieldComponent` (wind, push, attract, vortex, turbulence, thick air; everywhere, box, sphere or cone: the scale of the entity is its size). The math is `Physics/Fields/ForceField.h` and, the same, `assets/shaders/vulkan/shared/force_field.glsl` |
 | `LooseGroundComponent.h` | `LooseGroundComponent` (Layer or Heap; seven presets with `ApplyLooseGroundPreset`). Its mesh and its material are made by the system: they are not saved. The simulation is `Physics/Loose/LooseField.h` (heights, no engine in it), its mesh `Physics/Loose/LooseMesh.h` |
 | `StyleComponents.h` | `RenderStyleComponent` (a lighting shader and effects over the image, with their values). The first one that is on and not hidden counts for the scene |

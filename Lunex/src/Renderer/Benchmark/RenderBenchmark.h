@@ -26,6 +26,7 @@
  *       Warmup: 30                           frames before measuring (the scene already moves)
  *       Capture: [60, 119]                   image of these frames (PathTracer: what it traced, without the sprites
  *                                            and billboard particles that are drawn over it afterwards)
+ *       CaptureView: true                    PathTracer: the finished view instead, with all that is drawn over it
  *       Reference: [60]                      image of these frames converged (the time stops there)
  *       ReferenceSamples: 2048
  */
@@ -85,6 +86,7 @@ namespace Lunex {
 			std::unordered_map<std::string, float> Config, Post;
 			int Frames = 120, Warmup = 30, ReferenceSamples = 2048;
 			std::vector<int> Capture, Reference;
+			bool CaptureView = false;     // path traced: the finished view, with the water and fire drawn over it
 		};
 		void StartTest();
 		void RecordFrame(const Test& t, int measured);

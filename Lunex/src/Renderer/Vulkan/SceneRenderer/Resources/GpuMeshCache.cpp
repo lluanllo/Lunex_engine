@@ -8,6 +8,7 @@
 #include "Log/Log.h"
 
 #include <algorithm>
+#include <cmath>
 #include <chrono>
 #include <cstddef>
 #include <cstring>
@@ -32,6 +33,21 @@ namespace Lunex::VulkanScene {
 			const double seconds = std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count();
 			if (!clusters.Empty() && seconds > kWorthKeeping && !file.empty() && !SaveMeshClusters(file, clusters)) LNX_LOG_WARN("Clusters: could not write {0}", file.string());
 			return clusters;
+		}
+
+		// Size of a repetition of the UV on the surface: by areas, of some of the triangles
+		float MeasureUv(const Mesh& mesh) {
+			const auto& vertices = mesh.GetVertices();
+			const auto& indices = mesh.GetIndices();
+			const size_t triangles = indices.size() / 3, step = std::max<size_t>(1, triangles / 2048);
+			double surface = 0.0, uv = 0.0;
+			for (size_t t = 0; t < triangles; t += step) {
+				const Vertex& a = vertices[indices[t * 3]], &b = vertices[indices[t * 3 + 1]], &c = vertices[indices[t * 3 + 2]];
+				const glm::vec2 u = b.TexCoords - a.TexCoords, v = c.TexCoords - a.TexCoords;
+				surface += glm::length(glm::cross(b.Position - a.Position, c.Position - a.Position));
+				uv += std::abs(u.x * v.y - u.y * v.x);
+			}
+			return uv > 1e-12 && surface > 0.0 ? static_cast<float>(std::sqrt(surface / uv)) : 0.0f;
 		}
 
 		// Hash of what the GPU copy holds (what an entity writes in its vertices does not count)
@@ -231,6 +247,7 @@ namespace Lunex::VulkanScene {
 			g.Vertices = shared.Vertices; g.Indices = shared.Indices; g.Bones = shared.Bones;
 			g.CoarseIndices = shared.CoarseIndices; g.CoarseIndexCount = shared.CoarseIndexCount; g.CoarseCell = shared.CoarseCell;
 			g.Key = shared.Key;
+			g.UvSize = shared.UvSize;
 			g.LodIndices = shared.LodIndices; g.Lods = shared.Lods;
 			g.Runs = shared.Runs; g.Clusters = shared.Clusters; g.ClusterIndices = shared.ClusterIndices; g.ClusterAddress = shared.ClusterAddress;
 			return &(m_Meshes[&mesh] = g);
@@ -247,6 +264,7 @@ namespace Lunex::VulkanScene {
 		shared.Vertices = g.Vertices; shared.Indices = g.Indices; shared.Bones = g.Bones;
 		shared.CoarseIndices = g.CoarseIndices; shared.CoarseIndexCount = g.CoarseIndexCount; shared.CoarseCell = g.CoarseCell;
 		shared.Key = g.Key;
+		shared.UvSize = g.UvSize = MeasureUv(mesh);
 		ScheduleLods(mesh, g.Share, g.Key);
 		return &(m_Meshes[&mesh] = g);
 	}

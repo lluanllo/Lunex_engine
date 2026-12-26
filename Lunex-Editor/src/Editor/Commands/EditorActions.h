@@ -20,6 +20,7 @@ namespace Lunex {
 	class EntitySelection;
 	class EntityOperations;
 	class EditorCamera;
+	class SceneViews;
 	class ContentBrowserPanel;
 	class SceneHierarchyPanel;
 	class ViewportPanel;
@@ -35,6 +36,7 @@ namespace Lunex {
 		EntitySelection& Selection;
 		EntityOperations& Entities;
 		EditorCamera& Camera;
+		SceneViews& Views;
 		GizmoOperation& Gizmo;
 		ContentBrowserPanel& ContentBrowser;
 		SceneHierarchyPanel& Hierarchy;

@@ -129,6 +129,13 @@ namespace Lunex::VulkanScene {
 			s.Color = glm::clamp(c.Color, glm::vec3(0.0f), glm::vec3(1.0f));
 			s.Wind = -world.Drift;   // (the pattern goes with the wind: it is read upwind)
 			s.Seed = c.Seed;
+			// A sky whose sun does not light the scene (a painted light does): that sun still lights the clouds, and they
+			// put no shadow on the scene
+			if (const DaySkyFrame& sky = WorldDaySky::Get(); sky.Active && !sky.LightsScene && !sky.FollowsLight) {
+				s.ToSun = glm::normalize(sky.State.LightFrom);
+				s.SunColor = sky.State.LightColor * sky.State.LightIntensity;
+				return;
+			}
 			// Their sun: the light with the scene's sun shadow, or the first directional one
 			int sun = data.SunIndex;
 			for (size_t i = 0; sun < 0 && i < data.Lights.size(); i++)

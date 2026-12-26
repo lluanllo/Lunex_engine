@@ -64,6 +64,7 @@ namespace Lunex::ComponentSerializers::Entries {
 	ComponentSerializer Blueprint();
 	ComponentSerializer Script();
 	ComponentSerializer Animator();
+	ComponentSerializer BoneAttachment();
 	ComponentSerializer Rig();
 	ComponentSerializer SkinWeights();
 	ComponentSerializer ShapeKeys();

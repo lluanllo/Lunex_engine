@@ -92,14 +92,15 @@ namespace Lunex::PathTrace::Stages {
 		p.Caustics = cfg.Caustics && fc.IsPerspective();
 		const float quality = Quality::Get().TracedResolution;
 		const float scale = std::clamp(cfg.RenderScale * quality, 0.25f, 1.0f), movingScale = std::clamp(cfg.MovingScale * quality, 0.25f, 1.0f);
-		v.EnsureImages(fc.In.Width, fc.In.Height);
+		p.Reconstruct = UsesRayReconstruction(cfg);
+		if (!p.Reconstruct) v.ReconstructionFailed = false;
+		v.EnsureImages(fc.In.Width, fc.In.Height, !p.Reconstruct || v.ReconstructionFailed);
 		// Fewer rays while something moves; the temporal upsampling brings the resolution back
 		p.LowRes = cfg.Denoise && cfg.DebugView < 9 && movingScale < scale && v.StillFrames < 3;
 		p.TracedScale = p.LowRes ? movingScale : scale;
 		p.W = std::max(1u, static_cast<uint32_t>(fc.In.Width * p.TracedScale + 0.5f));
 		p.H = std::max(1u, static_cast<uint32_t>(fc.In.Height * p.TracedScale + 0.5f));
 		// Ray reconstruction: its quality mode sets the traced size (one size: it does not follow resolution changes)
-		p.Reconstruct = UsesRayReconstruction(cfg);
 		if (p.Reconstruct) {
 			p.DlssMode = Quality::UpscaleMode(cfg.DlssQuality, quality);
 			RHI::Vk::Ngx::GetDlssRenderSize(fc.In.Width, fc.In.Height, static_cast<RHI::Vk::Ngx::DlssQuality>(p.DlssMode), p.W, p.H);

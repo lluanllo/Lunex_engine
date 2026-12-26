@@ -147,6 +147,14 @@ namespace Suite_Background {
 		mesh.FinishRebuild();
 		Check(std::abs(Way(mesh) - open) < 1e-3f, "the last call wins");
 
+		// Two doors at the ends of a map: only their tiles, and not what is between them
+		const glm::vec3 near(-7.5f, -1, -7.5f), far(7.5f, 1, 7.5f), one(0.2f, 1, 0.2f);
+		const size_t ends = mesh.RebuildTiles({ { near, near + one }, { far - one, far } }, {});
+		mesh.FinishRebuild();
+		const size_t all = mesh.RebuildTiles(near, far, {});
+		mesh.FinishRebuild();
+		Check(ends == 2 && all > ends && std::abs(Way(mesh) - open) < 1e-3f, "two far places make only their own tiles");
+
 		// From a file, which does not bring the triangles: they are asked for on a worker, once
 		Check(mesh.Save("background_test.lunav"), "saved");
 		NavMesh loaded;

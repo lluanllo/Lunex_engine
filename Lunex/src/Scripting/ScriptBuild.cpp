@@ -317,7 +317,7 @@ namespace Lunex::ScriptBuild {
 		const fs::path apiCpp = root / "Lunex-ScriptCore" / "src" / "LunexScriptingAPI.cpp";
 #ifdef _WIN32
 		std::string flags = "/LD /EHsc /std:c++20 /utf-8 /nologo /DLUNEX_SCRIPT_EXPORT /DGLM_ENABLE_EXPERIMENTAL";
-		flags += (std::string(Configuration()) == "Debug") ? " /MDd /Zi /Od /DLN_DEBUG" : " /MD /O2 /DLN_RELEASE";
+		flags += (std::string(Configuration()) == "Debug") ? " /MDd /Zi /Od /DLN_DEBUG" : " /MD /O2 /Zi /DLN_RELEASE";   // (the symbols stay with the build: a crash report names the line)
 
 		const fs::path bat = intDir / "compile.bat";
 		{
@@ -334,7 +334,8 @@ namespace Lunex::ScriptBuild {
 			for (const fs::path& extra : extraSources) out << " \"" << extra.string() << "\"";
 			if (fs::exists(apiCpp, ec)) out << " \"" << apiCpp.string() << "\"";
 			out << " /Fe:\"" << made.string() << "\" /Fo:\"" << intDir.string() << "\\\\\""
-				<< " /Fd:\"" << (intDir / (name + ".pdb")).string() << "\"\n";
+				<< " /Fd:\"" << (intDir / (name + ".pdb")).string() << "\""
+				<< " /link /DEBUG /OPT:REF /OPT:ICF /INCREMENTAL:NO /PDB:\"" << (intDir / (name + ".link.pdb")).string() << "\"\n";
 			out << "exit /b %errorlevel%\n";
 		}
 

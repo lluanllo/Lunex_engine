@@ -7,6 +7,7 @@
 #include "Gameplay/GameplayTags.h"
 #include "Gameplay/Interaction.h"
 #include "Physics/PhysicsQuery.h"
+#include "Scene/Systems/FootstepSystem.h"
 
 // "Lunex.Gameplay": physics queries, collision layers, gameplay tags, events, interaction, debug drawing
 
@@ -19,9 +20,11 @@ namespace Lunex::ScriptBindings {
 		const char* Safe(const char* text) { return text ? text : ""; }
 
 		std::vector<std::string> s_HitBones;      // of the last query
+		std::vector<std::pair<Entity, int>> s_HitPlaces;      // what was hit, and which triangle
 
 		int Query(const GameplayQuery* q, GameplayHit* out, int max) {
 			s_HitBones.clear();
+			s_HitPlaces.clear();
 			if (!q || !CurrentScene()) return 0;
 			PhysicsQuery::Filter filter;
 			filter.Layers = PhysicsLayers::MaskOf(Safe(q->Layers));
@@ -43,6 +46,7 @@ namespace Lunex::ScriptBindings {
 				out[i].Distance = h.Distance;
 				out[i].Trigger = h.Trigger ? 1 : 0;
 				s_HitBones.push_back(h.Bone);
+				s_HitPlaces.emplace_back(h.Target, h.Triangle);
 			}
 			return static_cast<int>(hits.size());
 		}
@@ -147,6 +151,11 @@ namespace Lunex::ScriptBindings {
 		t.Label = [](const float* at, const char* text, const float* color, float seconds) { if (at && text && color) DebugDraw::Text(V3(at), text, V3(color), seconds); };
 		t.GetHitBone = [](int hit, char* out, int size) {
 			return CopyText(hit >= 0 && hit < static_cast<int>(s_HitBones.size()) ? s_HitBones[static_cast<size_t>(hit)] : std::string(), out, size);
+		};
+		t.GetHitSurface = [](int hit, char* out, int size) {
+			if (hit < 0 || hit >= static_cast<int>(s_HitPlaces.size())) return CopyText(std::string(), out, size);
+			const auto& [entity, triangle] = s_HitPlaces[static_cast<size_t>(hit)];
+			return CopyText(FootstepSystem::SurfaceAt(entity, triangle), out, size);
 		};
 		RegisterService("Lunex.Gameplay", &t);
 	}

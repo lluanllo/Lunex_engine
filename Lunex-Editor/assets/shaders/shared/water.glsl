@@ -118,6 +118,7 @@ struct WaterPoint {
 
 // Premultiplied by how much there is of it
 vec4 ShadeWater(WaterLook look, WaterPoint w) {
+	if (w.Depth < 0.0) discard;   // (out of the basin that holds it)
 	bool tube = look.Grid.z == 1;
 	vec3 up = normalize(cross(w.Across, w.Along)) * (tube ? -1.0 : 1.0);
 	bool under = !tube && dot(up, w.V) < 0.0;

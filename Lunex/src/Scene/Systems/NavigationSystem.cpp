@@ -255,9 +255,9 @@ namespace Lunex {
 	void NavigationSystem::UpdateObstacles(float dt) {
 		Scene& scene = *m_Context->OwningScene;
 		auto& registry = *m_Context->Registry;
-		glm::vec3 dirtyMin(1e30f), dirtyMax(-1e30f);
-		bool dirty = false;
-		auto grow = [&](const NavBox& box) { glm::vec3 a, b; box.Bounds(a, b); dirtyMin = glm::min(dirtyMin, a); dirtyMax = glm::max(dirtyMax, b); dirty = true; };
+		std::vector<NavMesh::Area> dirty;
+		const float margin = m_Mesh->GetSettings().AgentRadius * 1.5f + m_Mesh->GetSettings().CellSize;
+		auto grow = [&](const NavBox& box) { glm::vec3 a, b; box.Bounds(a, b); dirty.emplace_back(a - glm::vec3(margin), b + glm::vec3(margin)); };
 
 		for (auto it = m_Obstacles.begin(); it != m_Obstacles.end();) {
 			if (!registry.valid(it->first) || !registry.all_of<NavObstacleComponent>(it->first)) {
@@ -286,10 +286,9 @@ namespace Lunex {
 				o.HasHole = true;
 			}
 		}
-		if (!dirty) return;
+		if (dirty.empty()) return;
 		if (!m_Mesh->HasInput()) m_Mesh->SetInput(GatherInputLater(scene));
-		const float margin = m_Mesh->GetSettings().AgentRadius * 1.5f + m_Mesh->GetSettings().CellSize;
-		m_Mesh->RebuildTiles(dirtyMin - glm::vec3(margin), dirtyMax + glm::vec3(margin), GetHoles());
+		m_Mesh->RebuildTiles(dirty, GetHoles());
 	}
 
 	// ============================================================================

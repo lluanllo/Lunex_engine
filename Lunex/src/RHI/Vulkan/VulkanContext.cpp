@@ -830,22 +830,30 @@ namespace Lunex::RHI::Vk {
 		return 0;
 	}
 
-	Allocation VulkanContext::Allocate(const VkMemoryRequirements& req, VkMemoryPropertyFlags props) {
+	VideoMemoryReport VulkanContext::GetVideoMemoryReport() const {
+		std::lock_guard<std::mutex> lock(m_AllocMutex);
+		return m_VideoMemory;
+	}
+
+	Allocation VulkanContext::Allocate(const VkMemoryRequirements& req, VkMemoryPropertyFlags props, MemoryUse use) {
 		std::lock_guard<std::mutex> lock(m_AllocMutex);
 		// Any buffer may be read through its address (ray tracing)
 		VkMemoryAllocateFlagsInfo addressable{ VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_FLAGS_INFO };
 		addressable.flags = VK_MEMORY_ALLOCATE_DEVICE_ADDRESS_BIT;
 		Allocation a;
 		a.MemoryType = FindMemoryType(req.memoryTypeBits, props);
+		a.Use = use;
 		const bool hostVisible = (m_MemoryProperties.memoryTypes[a.MemoryType].propertyFlags & VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT) != 0;
+		uint64_t* used = hostVisible ? nullptr : &m_VideoMemory.Used[static_cast<int>(use)];
 		// Granularity keeps linear (buffers) and optimal (images) resources apart
 		const VkDeviceSize align = std::max<VkDeviceSize>(req.alignment, m_Properties.limits.bufferImageGranularity);
 		const VkDeviceSize size = (req.size + align - 1) / align * align;
 
-		if (size <= kBlockSize / 4) {
+		// (textures come and go by their size, see TextureStreaming: the big ones are not left as holes in blocks)
+		if (size <= (use == MemoryUse::Textures ? kBlockSize / 16 : kBlockSize / 4)) {
 			for (int32_t b = 0; b < static_cast<int32_t>(m_Blocks.size()); b++) {
 				Block& block = m_Blocks[b];
-				if (block.MemoryType != a.MemoryType) continue;
+				if (!block.Memory || block.MemoryType != a.MemoryType) continue;
 				for (size_t f = 0; f < block.Free.size(); f++) {
 					auto& [offset, freeSize] = block.Free[f];
 					const VkDeviceSize aligned = (offset + align - 1) / align * align;
@@ -860,6 +868,7 @@ namespace Lunex::RHI::Vk {
 					if (pad > 0) { freeSize = pad; if (remainSize > 0) block.Free.insert(block.Free.begin() + f + 1, { remainOffset, remainSize }); }
 					else if (remainSize > 0) { offset = remainOffset; freeSize = remainSize; }
 					else block.Free.erase(block.Free.begin() + f);
+					if (used) *used += size;
 					return a;
 				}
 			}
@@ -875,11 +884,14 @@ namespace Lunex::RHI::Vk {
 			if (hostVisible) vkMapMemory(m_Device, block.Memory, 0, VK_WHOLE_SIZE, 0, &block.Mapped);
 			block.Free.push_back({ size, kBlockSize - size });
 			m_AllocatedBytes += kBlockSize;
-			m_Blocks.push_back(block);
+			if (used) { *used += size; m_VideoMemory.Reserved += kBlockSize; }
+			// (the place of a block that was given back, or a new one: the others keep their numbers)
+			const auto place = std::find_if(m_Blocks.begin(), m_Blocks.end(), [](const Block& b) { return !b.Memory; });
+			a.Block = static_cast<int32_t>(place - m_Blocks.begin());
+			if (place != m_Blocks.end()) *place = block; else m_Blocks.push_back(block);
 			a.Memory = block.Memory;
 			a.Offset = 0;
 			a.Size = size;
-			a.Block = static_cast<int32_t>(m_Blocks.size()) - 1;
 			a.Mapped = block.Mapped;
 			return a;
 		}
@@ -892,15 +904,19 @@ namespace Lunex::RHI::Vk {
 		if (hostVisible) vkMapMemory(m_Device, a.Memory, 0, VK_WHOLE_SIZE, 0, &a.Mapped);
 		a.Size = req.size;
 		m_AllocatedBytes += req.size;
+		if (used) { *used += req.size; m_VideoMemory.Reserved += req.size; }
 		return a;
 	}
 
 	void VulkanContext::Free(const Allocation& a) {
 		if (!a.IsValid() || !m_Device) return;
 		std::lock_guard<std::mutex> lock(m_AllocMutex);
+		const bool video = (m_MemoryProperties.memoryTypes[a.MemoryType].propertyFlags & VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT) == 0;
+		if (video) m_VideoMemory.Used[static_cast<int>(a.Use)] -= a.Size;
 		if (a.Block < 0) {
 			vkFreeMemory(m_Device, a.Memory, nullptr);
 			m_AllocatedBytes -= a.Size;
+			if (video) m_VideoMemory.Reserved -= a.Size;
 			return;
 		}
 		Block& block = m_Blocks[a.Block];
@@ -910,6 +926,17 @@ namespace Lunex::RHI::Vk {
 		// Merge with neighbours
 		if (it + 1 != free.end() && it->first + it->second == (it + 1)->first) { it->second += (it + 1)->second; free.erase(it + 1); }
 		if (it != free.begin() && (it - 1)->first + (it - 1)->second == it->first) { (it - 1)->second += it->second; free.erase(it); }
+
+		// An empty block goes back to the driver, once there is another one to spare: what a load took
+		// (scratch of the ray structures, staging) would stay taken for ever
+		auto empty = [](const Block& b) { return b.Memory && b.Free.size() == 1 && b.Free[0].second == b.Size; };
+		if (!empty(block)) return;
+		const bool spare = std::any_of(m_Blocks.begin(), m_Blocks.end(), [&](const Block& b) { return &b != &block && b.MemoryType == block.MemoryType && empty(b); });
+		if (!spare) return;
+		vkFreeMemory(m_Device, block.Memory, nullptr);   // (a mapped one is unmapped by this)
+		m_AllocatedBytes -= block.Size;
+		if (video) m_VideoMemory.Reserved -= block.Size;
+		block = {};
 	}
 
 	// ============================================================================
@@ -1038,7 +1065,7 @@ namespace Lunex::RHI::Vk {
 		DestroySwapchain();
 		// Resources still alive (static textures leaked on purpose) keep their memory: the
 		// process is exiting and the driver reclaims it with the device
-		for (auto& b : m_Blocks) vkFreeMemory(m_Device, b.Memory, nullptr);
+		for (auto& b : m_Blocks) if (b.Memory) vkFreeMemory(m_Device, b.Memory, nullptr);
 		m_Blocks.clear();
 		vkDestroyDevice(m_Device, nullptr);
 		m_Device = VK_NULL_HANDLE;

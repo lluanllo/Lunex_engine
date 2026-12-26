@@ -253,7 +253,12 @@ namespace Lunex {
 
         struct Callback : btCollisionWorld::ClosestRayResultCallback {
             entt::entity Skip;
+            int Triangle = -1;
             Callback(const btVector3& a, const btVector3& b, entt::entity skip) : ClosestRayResultCallback(a, b), Skip(skip) { m_collisionFilterGroup = btBroadphaseProxy::AllFilter; }
+            btScalar addSingleResult(btCollisionWorld::LocalRayResult& r, bool worldNormal) override {
+                Triangle = PhysicsUtils::TriangleOf(r.m_localShapeInfo);
+                return ClosestRayResultCallback::addSingleResult(r, worldNormal);
+            }
             bool needsCollision(btBroadphaseProxy* proxy) const override {
                 if (!ClosestRayResultCallback::needsCollision(proxy)) return false;
                 const auto* object = static_cast<const btCollisionObject*>(proxy->m_clientObject);
@@ -271,6 +276,7 @@ namespace Lunex {
             result.HitNormal = PhysicsUtils::ToGLM(callback.m_hitNormalWorld);
             result.HitBody = const_cast<btRigidBody*>(btRigidBody::upcast(callback.m_collisionObject));
             result.HitFraction = callback.m_closestHitFraction;
+            result.Triangle = callback.Triangle;
         }
         return result;
     }

@@ -204,6 +204,7 @@ namespace Lunex {
 			sun = FitSunShadow(view, viewProj, glm::normalize(glm::vec3(data.Lights[data.SunIndex].DirType)), shadows);
 			r.EnsureSunShadow(sun.CascadeSize);
 		}
+		r.ReleaseIdleShadows();
 
 		Packed2D batches2D;
 		if (view.Draw2D || view.DrawOverlays2D) {

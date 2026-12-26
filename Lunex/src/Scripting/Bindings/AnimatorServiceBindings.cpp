@@ -2,6 +2,7 @@
 #include "ScriptBindings.h"
 #include "ScriptWarnings.h"
 #include "Scene/Components.h"
+#include "Scene/Systems/BoneAttachmentSystem.h"
 
 // "Lunex.Animators": AnimatorComponent and its animation graph
 
@@ -130,6 +131,34 @@ namespace Lunex::ScriptBindings {
 			AnimatorComponent* a = AnimatorOf(e);
 			return a ? CopyText(a->CurrentSection(slot ? slot : ""), out, size) : -1;
 		};
+		t.Attach = [](void* what, void* e, const char* bone, const float* offset, const float* rotation) {
+			Entity target = EntityFor(e, "animator.Attach"), entity = EntityFor(what, "animator.Attach");
+			if (!target || !entity || !bone) return false;
+			glm::mat4 at;
+			if (target == entity || !BoneAttachmentSystem::BoneInWorld(target, bone, at)) { Warn("animator.Attach", e, "has no bone", bone); return false; }
+			auto& c = entity.AddOrReplaceComponent<BoneAttachmentComponent>();
+			c.Target = target.GetUUID();
+			c.Bone = bone;
+			if (offset) c.Offset = glm::vec3(offset[0], offset[1], offset[2]);
+			if (rotation) c.Rotation = glm::vec3(rotation[0], rotation[1], rotation[2]);
+			if (!offset && !rotation) BoneAttachmentSystem::KeepPlace(entity);
+			return true;
+		};
+		t.Release = [](void* what) {
+			Entity entity = EntityOf(what);
+			if (entity && entity.HasComponent<BoneAttachmentComponent>()) entity.RemoveComponent<BoneAttachmentComponent>();
+		};
+		t.HideBone = [](void* e, const char* bone, bool hide) {
+			AnimatorComponent* a = AnimatorFor(e, "animator.HideBone");
+			if (!a || !bone) return false;
+			Entity entity = EntityOf(e);
+			const auto* mesh = entity.HasComponent<MeshComponent>() ? &entity.GetComponent<MeshComponent>() : nullptr;
+			const Skeleton* skeleton = mesh && mesh->MeshModel ? mesh->MeshModel->GetSkeleton().get() : nullptr;
+			if (!skeleton || !skeleton->NodeIndexByName.count(bone)) { Warn("animator.HideBone", e, "has no bone", bone); return false; }
+			a->HideBone(bone, hide);
+			return true;
+		};
+		t.ShowAllBones = [](void* e) { if (AnimatorComponent* a = AnimatorOf(e)) a->HiddenBones.clear(); };
 		RegisterService("Lunex.Animators", &t);
 	}
 

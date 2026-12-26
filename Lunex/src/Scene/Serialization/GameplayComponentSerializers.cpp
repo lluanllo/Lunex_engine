@@ -231,6 +231,16 @@ namespace Lunex::ComponentSerializers::Entries {
 			});
 	}
 
+	ComponentSerializer BoneAttachment() {
+		return ComponentSerializer::For<BoneAttachmentComponent>("BoneAttachmentComponent",
+			[](YAML::Emitter& out, const BoneAttachmentComponent& c) { LNX_BONE_ATTACHMENT_FIELDS(LNX_YAML_WRITE_FIELD) },
+			[](const YAML::Node& node, Entity entity) {
+				constexpr const char* kName = "BoneAttachmentComponent";
+				auto& c = entity.AddOrReplaceComponent<BoneAttachmentComponent>();
+				LNX_BONE_ATTACHMENT_FIELDS(LNX_YAML_READ_FIELD)
+			});
+	}
+
 	ComponentSerializer Rig() {
 		return ComponentSerializer::For<RigComponent>("RigComponent",
 			[](YAML::Emitter& out, const RigComponent& c) {

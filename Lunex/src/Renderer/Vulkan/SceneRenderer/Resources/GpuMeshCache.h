@@ -37,6 +37,7 @@ namespace Lunex::VulkanScene {
 		uint64_t SkinVersion = 0;             // Mesh::GetSkinVersion it was made with (weight paint)
 		uint32_t IndexCount = 0;
 		size_t VertexCount = 0;
+		float UvSize = 0.0f;                  // units of the mesh that one repetition of its UV covers (0: it has none)
 		uint64_t LastUsed = 0;
 		// Meshes rewritten every frame (cloth): one host-visible buffer per frame in flight
 		Buffer Dynamic[kFramesInFlight];
@@ -70,7 +71,7 @@ namespace Lunex::VulkanScene {
 		void UploadLods();
 
 	private:
-		struct SharedMesh { Buffer Vertices, Indices, Bones, CoarseIndices; uint32_t CoarseIndexCount = 0; float CoarseCell = 0.0f; uint64_t Key = 0; uint32_t Users = 0; Buffer LodIndices; LodLevels Lods;
+		struct SharedMesh { Buffer Vertices, Indices, Bones, CoarseIndices; uint32_t CoarseIndexCount = 0; float CoarseCell = 0.0f, UvSize = 0.0f; uint64_t Key = 0; uint32_t Users = 0; Buffer LodIndices; LodLevels Lods;
 			std::shared_ptr<const ClusterRuns> Runs; Buffer Clusters, ClusterIndices; VkDeviceAddress ClusterAddress = 0; };
 		// What the jobs leave for the main thread (theirs too: it outlives the cache while one runs)
 		struct LodResult { uint64_t Share = 0, Key = 0; MeshLods Lods; MeshClusters Clusters; std::shared_ptr<const ClusterRuns> Runs; };

@@ -20,7 +20,7 @@ namespace Lunex::VulkanScene {
 		if (vkCreateImage(dev, &info, nullptr, &image->m_Image) != VK_SUCCESS) return nullptr;
 		VkMemoryRequirements req;
 		vkGetImageMemoryRequirements(dev, image->m_Image, &req);
-		image->m_Memory = ctx.Allocate(req, VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT);
+		image->m_Memory = ctx.Allocate(req, VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT, MemoryUse::Targets);
 		if (!image->m_Memory.IsValid()) return nullptr;   // (its destructor lets go of the image)
 		vkBindImageMemory(dev, image->m_Image, image->m_Memory.Memory, image->m_Memory.Offset);
 		VkImageViewCreateInfo view{ VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO };

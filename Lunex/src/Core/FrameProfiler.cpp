@@ -221,6 +221,25 @@ namespace Lunex {
 		return false;
 	}
 
+	std::vector<FrameProfiler::VideoMemoryUse> FrameProfiler::GetVideoMemoryUses() {
+		if (RHI::GetCurrentAPI() != RHI::GraphicsAPI::Vulkan) return {};
+		using RHI::Vk::MemoryUse;
+		const RHI::Vk::VideoMemoryReport report = RHI::Vk::VulkanContext::Get().GetVideoMemoryReport();
+		auto of = [&](MemoryUse use) { return report.Used[static_cast<int>(use)]; };
+		uint64_t asked = 0, used = 0, budget = 0;
+		for (const uint64_t bytes : report.Used) asked += bytes;
+		RHI::Vk::VulkanContext::Get().GetVideoMemory(used, budget);
+		return {
+			{ "Textures", "vm_textures", of(MemoryUse::Textures) },
+			{ "Geometry", "vm_geometry", of(MemoryUse::Geometry) },
+			{ "Ray structures", "vm_structures", of(MemoryUse::RayStructures) },
+			{ "Images of the frame", "vm_targets", of(MemoryUse::Targets) },
+			{ "Other buffers", "vm_buffers", of(MemoryUse::Buffers) },
+			{ "Reserved, not in use", "vm_spare", report.Reserved > asked ? report.Reserved - asked : 0 },
+			{ "Driver, pipelines, DLSS", "vm_driver", used > report.Reserved ? used - report.Reserved : 0 },
+		};
+	}
+
 	void FrameProfiler::GetTextureStats(uint32_t& count, uint64_t& bytes) {
 		count = RHI::OpenGLRHITexture2D::GetLiveCount();
 		bytes = RHI::OpenGLRHITexture2D::GetLiveBytes();

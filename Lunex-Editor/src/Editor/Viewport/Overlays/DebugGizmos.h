@@ -21,6 +21,8 @@ namespace Lunex {
 
 		// Animator > Show Skeleton: bone segments, the selected / debugged bone highlighted
 		void DrawSkeletons(Scene& scene);
+		// The skeleton that the selected Bone Attachment goes with, its bone highlighted
+		void DrawBoneAttachment(Scene& scene, Entity selected);
 
 		// The navigation mesh (green; dearer areas orange), its volumes, modifiers, links and
 		// obstacles, and the way of each agent while playing

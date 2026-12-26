@@ -5,6 +5,7 @@
 #include "Gameplay/GameplayTags.h"
 #include "Physics/CastContact.h"
 #include "Physics/Physics.h"
+#include "Physics/PhysicsUtils.h"
 #include "Scene/Scene.h"
 #include "Scene/Systems/PhysicsSystem3D.h"
 #include "Scene/Systems/RagdollSystem.h"
@@ -52,7 +53,7 @@ namespace Lunex::PhysicsQuery {
 			}
 		};
 
-		struct Found { const btCollisionObject* Object; float Fraction; glm::vec3 Point, Normal; };
+		struct Found { const btCollisionObject* Object; float Fraction; glm::vec3 Point, Normal; int Triangle = -1; };
 
 		struct RayAll : btCollisionWorld::RayResultCallback {
 			const Accepts& Accept;
@@ -65,7 +66,7 @@ namespace Lunex::PhysicsQuery {
 				const btVector3 n = worldNormal ? r.m_hitNormalLocal : r.m_collisionObject->getWorldTransform().getBasis() * r.m_hitNormalLocal;
 				if (!All) { Hits.clear(); m_closestHitFraction = r.m_hitFraction; }
 				m_collisionObject = r.m_collisionObject;
-				Hits.push_back({ r.m_collisionObject, r.m_hitFraction, Glm(From.lerp(To, r.m_hitFraction)), Glm(n) });
+				Hits.push_back({ r.m_collisionObject, r.m_hitFraction, Glm(From.lerp(To, r.m_hitFraction)), Glm(n), PhysicsUtils::TriangleOf(r.m_localShapeInfo) });
 				return All ? 1.0f : r.m_hitFraction;
 			}
 		};
@@ -81,7 +82,7 @@ namespace Lunex::PhysicsQuery {
 				const btVector3 n = worldNormal ? r.m_hitNormalLocal : r.m_hitCollisionObject->getWorldTransform().getBasis() * r.m_hitNormalLocal;
 				if (!Opposes(Glm(n), Direction)) return m_closestHitFraction;      // it slides along it
 				if (!All) { Hits.clear(); m_closestHitFraction = r.m_hitFraction; }
-				Hits.push_back({ r.m_hitCollisionObject, r.m_hitFraction, Glm(r.m_hitPointLocal), Glm(n) });
+				Hits.push_back({ r.m_hitCollisionObject, r.m_hitFraction, Glm(r.m_hitPointLocal), Glm(n), PhysicsUtils::TriangleOf(r.m_localShapeInfo) });
 				return All ? 1.0f : r.m_hitFraction;
 			}
 		};
@@ -128,7 +129,7 @@ namespace Lunex::PhysicsQuery {
 				const void* key = owner ? reinterpret_cast<const void*>(static_cast<uintptr_t>(static_cast<uint32_t>(owner)) * 2 + 1) : f.Object;
 				if (std::find(seen.begin(), seen.end(), key) != seen.end()) continue;
 				seen.push_back(key);
-				hits.push_back({ owner, f.Point, f.Normal, f.Fraction * distance, !f.Object->hasContactResponse(), RagdollSystem::BoneOf(owner, f.Object) });
+				hits.push_back({ owner, f.Point, f.Normal, f.Fraction * distance, !f.Object->hasContactResponse(), RagdollSystem::BoneOf(owner, f.Object), f.Triangle });
 			}
 			return hits;
 		}

@@ -14,10 +14,12 @@
 namespace Lunex {
 
 	struct OverlayPreferences;
+	struct FramePacingPreferences;
 
 	// What the pages reach outside the engine's own settings
 	struct SettingsContext {
 		OverlayPreferences* Overlays = nullptr;              // collider overlays (Viewport page)
+		FramePacingPreferences* Pacing = nullptr;            // frames per second of the editor (Viewport page)
 		std::function<void(bool)> OnGraphicsAPISwitch;       // true = Vulkan: relaunch on the other API
 		std::function<void()> OnOpenWorldNodes;              // node editor of the World
 	};

@@ -45,6 +45,7 @@ namespace Lunex {
 				Entry<GasSourceComponent>("Gas Source", DrawGasSource, "Feeds fire or smoke to the domains it is in"),
 				// Animation
 				Entry<AnimatorComponent>("Animator", DrawAnimator, "Plays animations, or an animation graph"),
+				Entry<BoneAttachmentComponent>("Bone Attachment", DrawBoneAttachment, "Goes with a bone: a weapon in a hand, a helmet"),
 				Entry<RigComponent>("Rig", DrawRig, "Controls to pose a skeleton"),
 				Entry<SkinWeightsComponent>("Skin Weights", DrawSkinWeights, "How much each bone moves each vertex"),
 				Entry<ArmatureComponent>("Armature", DrawArmature, "The bones to edit"),

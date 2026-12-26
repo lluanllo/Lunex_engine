@@ -18,6 +18,7 @@
 #include "Input/InputManager.h"
 #include "UI/Input/ShortcutScopes.h"
 #include "Editor/Input/PanelShortcuts.h"
+#include "Editor/Viewport/SceneViews.h"
 #include "Editor/Viewport/ViewportNavigation.h"
 
 #include <imgui.h>
@@ -186,6 +187,13 @@ namespace Lunex::EditorActions {
 			view("View.OrbitRight", "Orbit 15 degrees right", { { Key::KP6 } }, orbit(1, 0));
 			view("View.OrbitUp", "Orbit 15 degrees up", { { Key::KP8 } }, orbit(0, -1));
 			view("View.OrbitDown", "Orbit 15 degrees down", { { Key::KP2 } }, orbit(0, 1));
+			// Saved views (Editor/Viewport/SceneViews)
+			for (size_t i = 0; i < 9; i++) {
+				const std::string n = std::to_string(i + 1);
+				const KeyCode key = static_cast<KeyCode>(static_cast<uint16_t>(Key::D1) + i);
+				view(("View.GoTo" + n).c_str(), ("Go to the saved view " + n).c_str(), { { key, Shift } }, [t, i](Scene&) { t.Views.Go(i, t.Camera); });
+				view(("View.Save" + n).c_str(), ("Save this view as number " + n).c_str(), { { key, Ctrl } }, [t, i](Scene&) { t.Views.Save(i, t.Camera); });
+			}
 			view("View.FrameSelected", "Frame the selected entity", { { Key::F }, { Key::KPDecimal } },
 				[t](Scene& scene) { ViewportNavigation::Frame(t.Camera, scene, t.Selection.GetActive()); });
 			view("View.Camera", "Look through the selected camera (else the scene's primary camera)", { { Key::KP0 } },

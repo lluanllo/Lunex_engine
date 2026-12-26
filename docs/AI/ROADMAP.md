@@ -18,10 +18,10 @@ Estados: **hecho**, **en curso**, **pendiente**.
 | N | Fuego, humo y explosiones en un dominio; fluidos como mallas | I, L | hecho en lo principal: fuego, explosiones, lagos, ríos y chorros |
 | O | Shaders propios, también para la iluminación | | hecho |
 | P | Simulate con el que se puede tocar todo; viento, fuerzas y uniones para toda la física | M, N | en curso: hecho el Simulate interactivo |
-| Q | Nieve y arena en tiempo real | P | pendiente |
-| R | Geometría virtual (como Nanite), también para los rayos | B2 | pendiente |
-| S | Trazado de rayos en tiempo real, hasta poder jugar TOLLWORKS con él | R | pendiente |
-| T | TOLLWORKS otra vez, hecho desde el editor: arte, mapa, armas, física nueva y todo el audio | P–S | pendiente |
+| Q | Nieve y arena en tiempo real | P | hecho |
+| R | Geometría virtual (como Nanite), también para los rayos | B2 | hecho |
+| S | Trazado de rayos en tiempo real, hasta poder jugar TOLLWORKS con él | R | en curso |
+| T | TOLLWORKS otra vez, hecho desde el editor: arte, mapa, armas, física nueva y todo el audio | P–S | en curso |
 
 La fase K se reparte: en cada fase se rehacen los paneles que toca, y lo general (tema, launcher, carga) va en la suya.
 
@@ -154,6 +154,10 @@ Lo que hay: simulación en CPU, con cuerpos rígidos o en GPU (`Lunex/src/Scene/
 **Se acepta cuando:** una partida de TOLLWORKS mantiene 60 imágenes por segundo a 1080p en la RTX 4070 Laptop con trazado de rayos y DLSS, medido en rondas altas.
 
 **Medido (2026-12-26), partida de prueba con 50 enemigos vivos, cuadro entero, 1080p, sin generación de imágenes:** DLSS Quality 19,3 ms, Balanced 15,9 ms (62 imágenes por segundo), Performance 13,4 ms. El humo de los volúmenes locales pasó de unos 83 ms a unos 15 en la plaza, porque ya no usa el camino general. Hay que volver a medirlo cuando la fase T cargue más el mapa.
+
+**Con el mapa rehecho (2026-12-26):** la memoria de vídeo se llenaba y la ronda 50 no llegaba a jugarse. Con las texturas que ceden tamaño (`TextureStreaming`) termina: DLSS Quality, 1080p, 23,1 ms de media (p99 27,5) y 6,9 GB. Falta volver a bajar de 16,7 ms.
+
+**Siguiente ahorro posible, sin hacer:** el vértice de la GPU ocupa 84 bytes y la geometría de TOLLWORKS 1,6 GB. Con normal en 16 bits, tangentes en 10-10-10-2 y color en media precisión serían 52. Lo leen una decena de sitios de los shaders de Vulkan (`Vertex` de `Lunex-Editor/assets/shaders/vulkan/shared/traced_scene.glsl`), `PipelineBuilder`, `Lunex/src/Renderer/Vulkan/PathTracer/Stages/SkinningStage.cpp`, `GpuMeshCache` y las dos construcciones de estructuras de rayos.
 
 ## T. TOLLWORKS otra vez
 

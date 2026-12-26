@@ -34,6 +34,24 @@ namespace Lunex {
 		return state;
 	}
 
+	namespace {
+		// What goes with a bone is put in its place by the engine, frame after frame: when only its position or its turn differ,
+		// nobody edited it. (A hand that moves it changes the offset of its attachment, and that does count.)
+		bool OnlyFollowsItsBone(Entity entity, const SceneSnapshot::EntityState& before, const SceneSnapshot::EntityState& now) {
+			if (!entity.HasComponent<BoneAttachmentComponent>() || !entity.GetComponent<BoneAttachmentComponent>().Placed) return false;
+			if (before.Components.size() != now.Components.size()) return false;
+			for (const auto& [name, text] : now.Components) {
+				const auto old = before.Components.find(name);
+				if (old == before.Components.end()) return false;
+				if (old->second == text) continue;
+				if (name != "TransformComponent") return false;
+				const size_t a = text.find("Scale:"), b = old->second.find("Scale:");
+				if (a == std::string::npos || b == std::string::npos || text.compare(a, std::string::npos, old->second, b, std::string::npos) != 0) return false;
+			}
+			return true;
+		}
+	}
+
 	bool SceneSnapshot::CaptureStep(Scene& scene, const SceneSnapshot* previous, Progress& progress, double budgetMs) {
 		const auto start = std::chrono::steady_clock::now();
 		if (!progress.Result) {
@@ -52,12 +70,13 @@ namespace Lunex {
 			if (it == lookup.end()) continue;   // removed meanwhile
 			std::string text = SceneSerializer::EntityToText(Entity{ it->second, &scene });
 			progress.Result->Order.push_back(id);
-			if (previous) {
-				auto old = previous->Entities.find(id);
-				if (old != previous->Entities.end() && old->second->Text == text) { progress.Result->Entities[id] = old->second; continue; }
-			}
+			const auto old = previous ? previous->Entities.find(id) : progress.Result->Entities.end();
+			const bool known = previous && old != previous->Entities.end();
+			if (known && old->second->Text == text) { progress.Result->Entities[id] = old->second; continue; }
 			uint64_t parsed = 0;
-			progress.Result->Entities[id] = ParseEntity(text, parsed);
+			Ref<const EntityState> state = ParseEntity(text, parsed);
+			if (known && OnlyFollowsItsBone(Entity{ it->second, &scene }, *old->second, *state)) state = old->second;
+			progress.Result->Entities[id] = std::move(state);
 		}
 		return true;
 	}

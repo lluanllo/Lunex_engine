@@ -38,6 +38,16 @@ namespace Suite_Water {
 		const glm::vec3 p = lake.PointAt({ 1.5f, 4.0f });
 		Check(lake.Find(p, at) && glm::distance(at, glm::vec2(1.5f, 4.0f)) < 1e-3f, "there and back");
 		Check(std::abs(p.y - 2.0f) < 1e-5f, "a lake is level");
+		{	// a basin with a foot in its middle: the ground around it stays dry
+			std::vector<float> d(static_cast<size_t>(lake.Across()) * lake.Along(), 0.3f);
+			for (int y = 0; y < lake.Along(); y++) for (int x = 0; x < lake.Across(); x++) {
+				const float r = glm::distance(glm::vec2(x + 0.5f, y + 0.5f), glm::vec2(20.0f, 12.0f));
+				if (r < 2.0f || (r > 8.0f && r < 10.0f)) d[static_cast<size_t>(y) * lake.Across() + x] = 0.0f;
+			}
+			const std::vector<float> in = lake.OnlyBasins(d, 0.02f);
+			Check(in[12 * 40 + 25] == 0.3f && in[12 * 40 + 20] == 0.0f && in[0] == 0.0f && in[12 * 40 + 32] == 0.0f, "only what a basin holds");
+			Check(lake.OnlyBasins(std::vector<float>(d.size(), 0.0f), 0.02f) == std::vector<float>(d.size(), 0.0f), "nothing to fill");
+		}
 		Check(WaterShape::Lake(glm::mat4(1.0f), { 400.0f, 400.0f }, 0.1f).CellCount() <= WaterShape::kMaxCells, "a huge one has larger cells");
 
 		// Half a turn of 10 m of radius, going down 2 m

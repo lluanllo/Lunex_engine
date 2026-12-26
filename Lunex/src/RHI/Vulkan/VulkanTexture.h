@@ -40,6 +40,8 @@ namespace Lunex::RHI::Vk {
 		int ReadPixel(int x, int y) const override;
 		void Clear(const ClearValue& value) override;
 		uint32_t GetRendererID() const override;
+		Ref<RHITexture2D> WithoutLargestLevels(uint32_t count) override;
+		void TakePlaceOf(const RHITexture2D& old) override;
 
 		// Vulkan
 		VkImage GetImage() const { return m_Image; }
@@ -54,6 +56,8 @@ namespace Lunex::RHI::Vk {
 		// Unique per created image (changes on Resize): cache key that never aliases a destroyed
 		// view, unlike the VkImageView handle the driver may hand out again
 		uint64_t GetSerial() const { return m_Serial; }
+		// The same for every size a streamed texture is kept in (TakePlaceOf): of what is made from its contents
+		uint64_t GetContentSerial() const { return m_ContentSerial; }
 
 	private:
 		void Create();
@@ -66,7 +70,7 @@ namespace Lunex::RHI::Vk {
 		Allocation m_Memory;
 		mutable VkImageLayout m_Layout = VK_IMAGE_LAYOUT_UNDEFINED;
 		mutable uint32_t m_ImGuiID = 0;
-		uint64_t m_Serial = 0;
+		uint64_t m_Serial = 0, m_ContentSerial = 0;
 	};
 
 	// Image layout barrier covering every mip / layer

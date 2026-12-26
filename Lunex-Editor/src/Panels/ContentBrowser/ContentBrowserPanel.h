@@ -69,6 +69,7 @@ namespace Lunex {
 		void SetOnMeshReimportCallback(const OpenFn& callback) { m_OnMeshReimport = callback; }
 
 		// Thumbnails
+		Ref<Texture2D> GetThumbnail(const std::filesystem::path& path) { return m_Thumbnails.Get(path); }   // null while it is not ready
 		void InvalidateMaterialThumbnail(const std::filesystem::path& materialPath) { m_Thumbnails.InvalidateMaterial(materialPath); }
 		void InvalidateThumbnailDiskCache(const std::filesystem::path& materialPath) { m_Thumbnails.InvalidateMaterialDiskCache(materialPath); }
 		void RefreshAllThumbnails();

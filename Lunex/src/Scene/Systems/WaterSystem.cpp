@@ -87,6 +87,7 @@ namespace Lunex {
 			WaterField Field;
 			std::function<std::vector<glm::vec3>()> Ground;
 			float Depth = 1.0f, Speed = 0.0f;
+			bool OnlyBasins = false;
 			std::vector<glm::vec3> Path;        // of a jet
 			float Stops = 1.0f;                 // where the ground stops it, 0..1
 			uint64_t Key = 0;
@@ -96,7 +97,9 @@ namespace Lunex {
 				const std::vector<glm::vec3> corners = Ground();
 				Ground = nullptr;
 				if (!Path.empty()) { Stops = Stop(corners); return; }
-				Field.Build(Shape.Across(), Shape.Along(), Shape.Cell(), Shape.Depths(corners, Depth));
+				std::vector<float> depths = Shape.Depths(corners, Depth);
+				if (OnlyBasins) depths = Shape.OnlyBasins(std::move(depths), WaterField::kDry);
+				Field.Build(Shape.Across(), Shape.Along(), Shape.Cell(), depths);
 				SetSpeed(Shape, Field, Speed);
 				Field.Calm();
 			}
@@ -257,7 +260,8 @@ namespace Lunex {
 		auto next = std::make_shared<Making>();
 		next->Depth = std::max(c.Depth, 0.05f);
 		Hasher key;
-		key.Add(c.Kind); key.Add(next->Depth);
+		next->OnlyBasins = c.OnlyBasins && c.Kind == WaterComponent::Shape::Lake;
+		key.Add(c.Kind); key.Add(next->Depth); key.Add(next->OnlyBasins);
 		glm::vec3 lo, hi;
 		rt.NoCurve = false;
 		if (c.Kind == WaterComponent::Shape::Jet) {
@@ -603,6 +607,7 @@ namespace Lunex {
 					count += 1.0f;
 				}
 				if (count > 0.0f) { height /= count; foam /= count; depth /= count; flow /= count; }
+				else if (c.OnlyBasins) depth = -0.001f;   // (below 0 it is not drawn: no ground hides it out of its basin)
 				const glm::vec3 on = row.Center + row.Right * ((static_cast<float>(x) - static_cast<float>(w) * 0.5f) * cell.x);
 				WaterVertex& v = out.Vertices[static_cast<size_t>(y) * (w + 1) + x];
 				v.Position = glm::vec4(on + row.Up * (height + rt.Waves.At(on, depth)), foam);

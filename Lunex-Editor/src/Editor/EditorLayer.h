@@ -16,6 +16,7 @@
 #include "Scene/Camera/EditorCamera.h"
 
 #include "Editor/Loading/EditorLoading.h"
+#include "Editor/Preferences/FramePacing.h"
 #include "Editor/Scene/SceneDialog.h"
 #include "Editor/Scene/SceneSession.h"
 #include "Editor/Scene/UnsavedWork.h"
@@ -29,6 +30,7 @@
 #include "Editor/Scripting/ScriptAutoCompiler.h"
 #include "Editor/Viewport/CameraPreviewRenderer.h"
 #include "Editor/Viewport/CameraViewLock.h"
+#include "Editor/Viewport/SceneViews.h"
 #include "Editor/Viewport/Overlays/SceneOverlayRenderer.h"
 #include "Editor/Layout/EditorDockspace.h"
 
@@ -143,6 +145,7 @@ namespace Lunex {
 		Ref<Framebuffer> m_Framebuffer;
 		glm::vec2 m_ViewportSize{ 0.0f };
 		EditorCamera m_EditorCamera;
+		SceneViews m_SceneViews;               // where each scene is looked at from
 		GizmoOperation m_GizmoOperation = GizmoOperation::None;
 		Entity m_HoveredEntity;
 		bool m_MouseReleased = false;   // the game wants the mouse, Escape gave it back
@@ -195,6 +198,7 @@ namespace Lunex {
 		GraphicsAPISwitch m_APISwitch{ m_Scenes, m_EditorCamera, m_Selection };
 		ScriptAutoCompiler m_ScriptCompiler;           // compile-on-save of the scene's scripts
 		ProjectThumbnailCapture m_ThumbnailCapture;    // launcher thumbnail, from the primary camera
+		FramePacing m_FramePacing;
 		RenderBenchmark m_Benchmark;
 		SoakTest m_Soak;
 		UiDriver m_UiTest;

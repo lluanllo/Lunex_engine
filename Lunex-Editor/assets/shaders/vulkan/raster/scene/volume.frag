@@ -48,7 +48,7 @@ vec4 March(vec2 uv) {
 	float tEnd = max(fogReach, last);
 
 	vec3 fogS = F.VolScatter.rgb, fogT = F.VolScatter.rgb + F.VolAbsorb.rgb;
-	vec3 ambient = AirAmbient();
+	vec3 ambient = mask != 0u ? AirAmbient(start + rd * 0.5 * (first + last)) : vec3(0.0);
 	// Interleaved gradient noise, moved every frame (temporal anti-aliasing averages the steps)
 	float jitter = fract(52.9829189 * fract(dot(gl_FragCoord.xy + PP.A.y * 5.588238, vec2(0.06711056, 0.00583715))));
 	vec3 light = vec3(0.0), T = vec3(1.0);
