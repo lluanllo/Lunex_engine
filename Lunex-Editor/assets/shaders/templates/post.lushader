@@ -1,0 +1,11 @@
+shader post;
+// Over the finished image. With "shader post hdr;" it is before the glow and the exposure, where light has no limit
+
+uniform float Amount : range(0, 1) = 1;  // what is written here is its help in the inspector
+
+// The colour of the image at uv (0..1). There are also SceneDepth(uv) in metres, SceneNormal(uv), ScenePosition(uv),
+// Edge(uv, width), IsSky(uv), Resolution, PixelSize, Time and CameraPosition
+vec3 post(vec2 uv) {
+	vec3 color = SceneColor(uv);
+	return mix(color, vec3(Luminance(color)), Amount);
+}

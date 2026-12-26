@@ -1,5 +1,7 @@
 #include "stpch.h"
 #include "MaterialGraphCompiler.h"
+#include "Renderer/PostProcess/StylePass.h"
+#include "Renderer/Style/StyleSource.h"
 #include "Renderer/Sky/DaySky.h"
 #include "Renderer/Shaders/ShaderSource.h"
 #include "Renderer/Textures/TextureLibrary.h"
@@ -470,6 +472,13 @@ namespace Lunex::MaterialGraph {
 
 	Ref<Shader> GraphRuntime::GetOrCreateShader(Mode mode) {
 		const int m = static_cast<int>(mode);
+		// What lights itself has the light of the user in it (Renderer/Style)
+		const ShaderCode* style = mode == Mode::ForwardHDR ? StylePass::Lighting() : nullptr;
+		if (mode == Mode::ForwardHDR && m_Style != (style ? style->Hash : 0)) {
+			m_Style = style ? style->Hash : 0;
+			m_Shaders[m].reset();
+			m_Tried[m] = false;
+		}
 		Ref<Shader>& shader = m_Shaders[m];
 		if (shader || m_Tried[m]) return shader;
 		m_Tried[m] = true;
@@ -477,7 +486,8 @@ namespace Lunex::MaterialGraph {
 		const char* tmpl = mode == Mode::Deferred ? "assets/shaders/opengl/deferred/geometry.glsl" : "assets/shaders/opengl/forward/mesh.glsl";
 		const char* extra = mode == Mode::ForwardHDR ? "LNX_FORWARD_HDR" : nullptr;
 		const std::string vs = BuildShaderSource(tmpl, m_Compiled.Code, "VERTEX", extra);
-		const std::string fs = BuildShaderSource(tmpl, m_Compiled.Code, "FRAGMENT", extra);
+		std::string fs = BuildShaderSource(tmpl, m_Compiled.Code, "FRAGMENT", extra);
+		if (style && !fs.empty()) StyleSource::Insert(fs, *style, StyleSource::Api::OpenGL);
 		if (vs.empty() || fs.empty()) { m_ShaderFailed = true; return nullptr; }
 
 		// Materials whose graphs give the same code share the program: only their parameters and textures differ.

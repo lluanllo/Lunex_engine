@@ -2,6 +2,7 @@
 #include "ScenePipelines.h"
 #include "ShaderModules.h"
 
+#include "Renderer/Style/StyleSource.h"
 #include "Renderer/Shaders/ShaderSource.h"
 #include "Assets/Materials/MaterialGraphCompiler.h"
 
@@ -43,7 +44,7 @@ namespace Lunex::VulkanScene {
 		// meshes and the draw lists that index them, shadow of the clouds
 		const VkShaderStageFlags vf = VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT;
 		const VkShaderStageFlags fc = VK_SHADER_STAGE_FRAGMENT_BIT | VK_SHADER_STAGE_COMPUTE_BIT;   // (compute: the fog grid, Volumes/FroxelFog)
-		const VkDescriptorSetLayoutBinding b0[23] = {
+		const VkDescriptorSetLayoutBinding b0[28] = {
 			{ 0, VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, 1, vf | fc, nullptr },
 			{ 1, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 1, fc, nullptr },
 			{ 2, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 1, VK_SHADER_STAGE_VERTEX_BIT, nullptr },   // bones
@@ -67,8 +68,13 @@ namespace Lunex::VulkanScene {
 			{ 20, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 1, vf, nullptr },   // instances
 			{ 21, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 1, VK_SHADER_STAGE_VERTEX_BIT, nullptr },   // draw lists
 			{ 22, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 1, fc, nullptr },   // shadow of the clouds
+			{ 23, VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, 1, VK_SHADER_STAGE_FRAGMENT_BIT, nullptr },   // lighting of the user: values, 4 textures
+			{ 24, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 1, VK_SHADER_STAGE_FRAGMENT_BIT, nullptr },
+			{ 25, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 1, VK_SHADER_STAGE_FRAGMENT_BIT, nullptr },
+			{ 26, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 1, VK_SHADER_STAGE_FRAGMENT_BIT, nullptr },
+			{ 27, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 1, VK_SHADER_STAGE_FRAGMENT_BIT, nullptr },
 		};
-		Set0Layout = CreateSetLayout(b0, 23);
+		Set0Layout = CreateSetLayout(b0, 28);
 		// Set 1: material textures (classic maps 0-6, graph images 0-11)
 		Set1Layout = SamplerSetLayout(kMaterialTextures, false);
 		// Set 2: graph parameters (dynamic offset per draw)
@@ -85,6 +91,10 @@ namespace Lunex::VulkanScene {
 		SSRLayout = CreatePipelineLayout({ Set0Layout, SSRSetLayout }, sizeof(PostMatrixPush), VK_SHADER_STAGE_FRAGMENT_BIT);
 		MotionSetLayout = SamplerSetLayout(4, false);
 		MotionLayout = CreatePipelineLayout({ MotionSetLayout }, sizeof(PostMatrixPush), VK_SHADER_STAGE_FRAGMENT_BIT);
+		VkDescriptorSetLayoutBinding style[8];
+		for (uint32_t i = 0; i < 8; i++) style[i] = { i, i == 0 ? VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER : VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 1, VK_SHADER_STAGE_FRAGMENT_BIT, nullptr };
+		StyleSetLayout = CreateSetLayout(style, 8);
+		StyleLayout = CreatePipelineLayout({ StyleSetLayout }, 0, VK_SHADER_STAGE_FRAGMENT_BIT);
 	}
 
 	PipelineDesc ScenePipelines::HDRPass(VkShaderModule vs, VkShaderModule fs, VertexInput input) const {
@@ -443,13 +453,50 @@ namespace Lunex::VulkanScene {
 		return m_Pipes2D[index];
 	}
 
+	VkPipeline ScenePipelines::GetLighting() {
+		if (!Style) return LightingPipe;
+		const auto [it, first] = m_Styled.try_emplace(Style->Hash, LightingPipe);
+		if (!first) return it->second;
+		std::string source = RasterShaderSource("scene/lighting.frag");
+		StyleSource::Insert(source, *Style, StyleSource::Api::Vulkan);
+		VkShaderModule fs = CompileModule(source, FS, "lighting.frag", {}, true);
+		VkShaderModule vs = CompileModule(RasterShaderSource("scene/fullscreen.vert"), VS, "fullscreen.vert");
+		if (fs && vs) {
+			PipelineDesc d = LightingPass(fs);
+			d.VS = vs;
+			if (const VkPipeline pipeline = CreatePipeline(d)) it->second = pipeline;
+		}
+		DestroyModule(fs);
+		DestroyModule(vs);
+		return it->second;
+	}
+
+	VkPipeline ScenePipelines::GetEffect(const ShaderCode& code) {
+		const auto [it, first] = m_Styled.try_emplace(code.Hash, VK_NULL_HANDLE);
+		if (!first) return it->second;
+		std::string source = RasterShaderSource("style/post.frag");
+		StyleSource::Insert(source, code, StyleSource::Api::Vulkan);
+		PipelineDesc d;
+		d.VS = CompileModule(RasterShaderSource("post/post.vert"), VS, "post.vert");
+		d.FS = CompileModule(source, FS, "post.frag", {}, true);
+		d.Colors = { code.Hdr ? kHDRFormat : kLDRFormat };
+		d.Layout = StyleLayout;
+		if (d.VS && d.FS) it->second = CreatePipeline(d);
+		DestroyModule(d.VS);
+		DestroyModule(d.FS);
+		return it->second;
+	}
+
 	const GraphPipeline& ScenePipelines::GetGraph(const MaterialGraph::CompiledGraph& compiled, bool forward, bool skinned) {
-		const uint64_t key = compiled.CodeHash * 4 + (forward ? 2 : 0) + (skinned ? 1 : 0);
+		// (opaque ones are lit later: only those that light themselves have the light of the user in them)
+		const ShaderCode* const style = forward ? Style.get() : nullptr;
+		const uint64_t key = (compiled.CodeHash * 4 + (forward ? 2 : 0) + (skinned ? 1 : 0)) ^ (style ? style->Hash * 8 : 0);
 		GraphPipeline& gp = m_GraphPipes[key];
 		if (gp.Pipeline || gp.Failed) return gp;
 		if (GraphBudgetMs >= 0.0f && m_GraphMs > GraphBudgetMs) { m_GraphsWaiting.insert(key); return gp; }
 		const auto began = std::chrono::steady_clock::now();
-		const std::string source = RasterShaderSource("material/graph_begin.glsl") + compiled.Code + RasterShaderSource("material/graph_end.glsl");
+		std::string source = RasterShaderSource("material/graph_begin.glsl") + compiled.Code + RasterShaderSource("material/graph_end.glsl");
+		if (style) StyleSource::Insert(source, *style, StyleSource::Api::Vulkan);
 		char name[64];
 		snprintf(name, sizeof(name), "graph_%016llx_%s.frag", static_cast<unsigned long long>(compiled.CodeHash), forward ? "fwd" : "opq");
 		std::vector<const char*> defines;

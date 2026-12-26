@@ -770,6 +770,10 @@ namespace Lunex {
 	}
 
 	template<>
+	void Scene::OnComponentAdded<RenderStyleComponent>(Entity entity, RenderStyleComponent& component) {
+	}
+
+	template<>
 	void Scene::OnComponentAdded<WaterComponent>(Entity entity, WaterComponent& component) {
 	}
 

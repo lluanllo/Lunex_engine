@@ -92,6 +92,7 @@ namespace Lunex {
 		void DrawDestructible(Entity entity, InspectorContext& context);
 		void DrawSoftBody(Entity entity, InspectorContext& context);
 		void DrawWater(Entity entity, InspectorContext& context);
+		void DrawRenderStyle(Entity entity, InspectorContext& context);
 		// The collision layers of the project that have a name
 		void PropertyLayer(int& layer);
 		void DrawRagdoll(Entity entity, InspectorContext& context);

@@ -58,7 +58,7 @@ namespace Lunex::VulkanScene::Passes {
 		const VkCommandBuffer cmd = pc.Cmd;
 		ViewTargets& vt = pc.Targets;
 		const VulkanRenderView& view = pc.View;
-		const ScenePipelines& pipes = pc.Pipelines();
+		ScenePipelines& pipes = pc.Pipelines();
 		for (VulkanTexture2D* t : { vt.Emission.get(), vt.NormalRough.get(), vt.Surface.get(), vt.Albedo.get(), vt.Lobes.get(), vt.Occlusion[0].get() })
 			t->Transition(cmd, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
 		vt.Depth->Transition(cmd, VK_IMAGE_LAYOUT_DEPTH_STENCIL_READ_ONLY_OPTIMAL);
@@ -78,7 +78,7 @@ namespace Lunex::VulkanScene::Passes {
 
 		BeginPass(cmd, pc.Width(), pc.Height(), colors, 3, &depth);
 		if (const VkDescriptorSet set = GBufferSet(pc)) {
-			vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, pipes.LightingPipe);
+			vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, pipes.GetLighting());
 			BindFrameSet(pc, pipes.LightingLayout);
 			vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, pipes.LightingLayout, 1, 1, &set, 0, nullptr);
 			DrawFullscreen(cmd);

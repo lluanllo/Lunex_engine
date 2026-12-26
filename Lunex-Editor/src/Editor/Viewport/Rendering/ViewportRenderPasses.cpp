@@ -65,7 +65,7 @@ namespace Lunex::ViewportRenderPasses {
 		const bool gpu = !vulkan;
 		SceneRenderSystem* renderSystem = scene.GetSystem<SceneRenderSystem>();
 
-		if (deferred) { ProfileScope scope("Lighting", gpu); DeferredRenderer::ExecuteLightingPass(target); }
+		if (deferred) { ProfileScope scope("Lighting", gpu); DeferredRenderer::ExecuteLightingPass(target, &scene); }
 		if (renderSystem) { ProfileScope scope("Sky, sprites, particles", gpu); DrawPostLighting(*renderSystem, scene, mode, camera); }
 		if (deferred) { ProfileScope scope("Post-processing", gpu); DeferredRenderer::ExecutePostProcessing(target); }
 		if (wires) {

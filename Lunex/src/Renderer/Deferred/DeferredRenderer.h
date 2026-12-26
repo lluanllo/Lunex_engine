@@ -82,7 +82,7 @@ namespace Lunex {
 		 * @brief Execute the lighting pass (reads G-Buffer, writes to target framebuffer)
 		 * @param targetFramebuffer The framebuffer to write the final lit image to (scene FB)
 		 */
-		static void ExecuteLightingPass(const Ref<Framebuffer>& targetFramebuffer);
+		static void ExecuteLightingPass(const Ref<Framebuffer>& targetFramebuffer, Scene* scene = nullptr);   // (the scene: for the shaders of the user)
 
 		/**
 		 * @brief Forward pass after the lighting pass + sky: graph materials with transmission /

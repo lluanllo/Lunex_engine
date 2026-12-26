@@ -130,18 +130,27 @@ void main() {
 		ambient = CalculateFallbackAmbient(N, V, F0, albedo, metallic, roughness, ao);
 	}
 	ambient = LayerAmbient(ambient, N, V, ao);
+#ifdef LNX_STYLE_AMBIENT
+	ambient = StyledAmbient(N, V, F0, albedo, metallic, roughness, ao, fragPos);
+#endif
 	
 	// Emission contribution
 	
 	// Shadow modulation on ambient
+#ifndef LNX_STYLE_AMBIENT
 	if (u_NumShadowLights > 0 && g_DirectionalShadowFactor < 1.0) {
 		float ambientShadow = mix(0.35, 1.0, g_DirectionalShadowFactor);
 		ambient *= ambientShadow;
 	}
+#endif
 	
 	vec3 color = ambient + directLighting + emission;
+#ifdef LNX_STYLE_FINISH
+	color = LNX_STYLE_FINISH(StyledSurface(fragPos, N, V, albedo, F0, metallic, roughness, ao), ambient + directLighting) + emission;
+#endif
 	
 	// Sky tinting
+#ifndef LNX_STYLE   // (a shader of the user says all of it)
 	if (u_SkyTintStrength > 0.0 && u_NumShadowLights > 0) {
 		vec3 skyColor;
 		if (u_UseIBL != 0) {
@@ -154,6 +163,7 @@ void main() {
 		float shadowAmount = 1.0 - clamp(luminanceDirect / max(luminanceAmbient + luminanceDirect, 0.001), 0.0, 1.0);
 		color += skyColor * u_SkyTintStrength * shadowAmount * albedo;
 	}
+#endif
 	
 	// Tone mapping + gamma (skip if post-processing will handle it)
 	if (u_SkipToneMapGamma == 0) {

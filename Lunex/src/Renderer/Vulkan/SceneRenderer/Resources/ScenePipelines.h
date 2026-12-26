@@ -11,11 +11,13 @@
 
 #include "Renderer/Vulkan/SceneRenderer/Resources/PipelineBuilder.h"
 
+#include <memory>
 #include <unordered_map>
 #include <unordered_set>
 
 namespace Lunex {
 	namespace MaterialGraph { struct CompiledGraph; }
+	class ShaderCode;
 }
 
 namespace Lunex::VulkanScene {
@@ -35,6 +37,12 @@ namespace Lunex::VulkanScene {
 		VkPipeline Get2D(Kind2D kind, bool overlay, bool additive, bool depthTest, bool depthWrite);
 		// Node graph material for (code, forward, skinned)
 		const GraphPipeline& GetGraph(const MaterialGraph::CompiledGraph& compiled, bool forward, bool skinned);
+		// The light of what forward materials draw: a shader of the user (Renderer/Style), null: the engine's. Set per view
+		std::shared_ptr<const ShaderCode> Style;
+		// The deferred lighting with it; LightingPipe when there is none or it does not build
+		VkPipeline GetLighting();
+		// An effect of the user over the image, before tone mapping (HDR) or after it. Null when it does not build
+		VkPipeline GetEffect(const ShaderCode& code);
 		// Milliseconds a frame may spend building those (negative: whatever they need). The ones left for the
 		// next frames have no pipeline yet, and are counted
 		float GraphBudgetMs = -1.0f;
@@ -49,6 +57,8 @@ namespace Lunex::VulkanScene {
 		VkPipelineLayout LightingLayout = VK_NULL_HANDLE;           // set 0 = frame (as Layout), set 1 = G-buffer
 		VkDescriptorSetLayout MotionSetLayout = VK_NULL_HANDLE;     // color, velocity, depth, one more (post/motion_vectors.glsl)
 		VkPipelineLayout MotionLayout = VK_NULL_HANDLE;             // motion set + PostMatrixPush
+		VkDescriptorSetLayout StyleSetLayout = VK_NULL_HANDLE;      // effects of the user: values, color, depth, normals, 4 textures
+		VkPipelineLayout StyleLayout = VK_NULL_HANDLE;
 
 		// ---- Meshes (G-buffer) and deferred lighting ----
 		VkPipeline MeshPipe = VK_NULL_HANDLE, SkinnedPipe = VK_NULL_HANDLE;
@@ -94,6 +104,7 @@ namespace Lunex::VulkanScene {
 		VkPipeline m_Pipes2D[kKinds2D * 16] = {};       // per kind: overlay, additive, depth test, depth write
 		std::unordered_map<uint64_t, GraphPipeline> m_GraphPipes;
 		std::unordered_set<uint64_t> m_GraphsWaiting;
+		std::unordered_map<uint64_t, VkPipeline> m_Styled;             // lighting and effects of the user, by their code
 		float m_GraphMs = 0.0f;
 	};
 

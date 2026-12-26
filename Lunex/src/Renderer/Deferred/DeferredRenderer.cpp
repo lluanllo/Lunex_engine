@@ -13,6 +13,7 @@
 #include "Renderer/Renderer3D.h"
 #include "Renderer/SkinningBuffer.h"
 #include "Renderer/Shadows/ShadowSystem.h"
+#include "Renderer/PostProcess/StylePass.h"
 #include "Renderer/PostProcess/PostProcessRenderer.h"
 #include "Assets/Materials/MaterialRegistry.h"
 #include "Assets/Materials/MaterialGraphCompiler.h"
@@ -621,7 +622,7 @@ namespace Lunex {
 		return PostProcessRenderer::IsInitialized();
 	}
 
-	void DeferredRenderer::ExecuteLightingPass(const Ref<Framebuffer>& targetFramebuffer) {
+	void DeferredRenderer::ExecuteLightingPass(const Ref<Framebuffer>& targetFramebuffer, Scene* scene) {
 		LNX_PROFILE_FUNCTION();
 
 		if (!s_Data.LightingShader || !s_Data.LightingShader->IsValid()) {
@@ -660,8 +661,15 @@ namespace Lunex {
 			else Renderer3D::UnbindEnvironment();
 		}
 
-		// Bind the lighting shader
-		s_Data.LightingShader->Bind();
+		// Bind the lighting shader: with the light of the user, if the scene has one
+		StyleView look;
+		look.View = s_Data.ViewMatrix;
+		look.ViewProjection = s_Data.CameraBuffer.ViewProjection;
+		look.Camera = s_Data.CameraPosition;
+		look.Size = { targetFramebuffer->GetSpecification().Width, targetFramebuffer->GetSpecification().Height };
+		StylePass::Begin(scene, look);
+		const Ref<Shader>& lighting = StylePass::LightingShader(s_Data.LightingShader);
+		lighting->Bind();
 
 		// When post-processing is active, output linear HDR (composite pass handles tone mapping)
 		// When inactive, the lighting shader applies tone mapping + gamma itself
@@ -675,11 +683,11 @@ namespace Lunex {
 		s_Data.PostProcessControlUniformBuffer->SetData(&s_Data.PostProcessControlBuffer, sizeof(DeferredRendererData::PostProcessControlData));
 
 		// Bind G-Buffer textures for sampling
-		s_Data.LightingShader->SetInt("gAlbedoMetallic",   0);
-		s_Data.LightingShader->SetInt("gNormalRoughness",  1);
-		s_Data.LightingShader->SetInt("gEmissionAO",       2);
-		s_Data.LightingShader->SetInt("gPositionSpecular", 3);
-		s_Data.LightingShader->SetInt("gDepth",            4);
+		lighting->SetInt("gAlbedoMetallic",   0);
+		lighting->SetInt("gNormalRoughness",  1);
+		lighting->SetInt("gEmissionAO",       2);
+		lighting->SetInt("gPositionSpecular", 3);
+		lighting->SetInt("gDepth",            4);
 
 		// Bind G-Buffer textures to sampler units via RHI
 		auto* rhiFB = s_Data.GBuffer.GetFramebuffer()->GetRHIFramebuffer();

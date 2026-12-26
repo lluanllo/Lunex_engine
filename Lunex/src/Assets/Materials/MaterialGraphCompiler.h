@@ -127,6 +127,7 @@ namespace Lunex {
 			std::vector<Ref<Texture2D>> m_Textures;
 			std::vector<glm::vec4> m_Params;
 			uint64_t m_ParamsVersion = 0;
+			uint64_t m_Style = 0;          // of the light in the ForwardHDR program
 		};
 
 		// Source of the shader templates (relative to the editor working directory)

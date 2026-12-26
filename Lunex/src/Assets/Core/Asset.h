@@ -87,7 +87,7 @@ namespace Lunex {
 			case AssetType::Material:  return ".lumat";
 			case AssetType::Mesh:      return ".lumesh";
 			case AssetType::Texture:   return ".lutex";
-			case AssetType::Shader:    return ".glsl";
+			case AssetType::Shader:    return ".lushader";
 			case AssetType::Audio:     return ".luaudio";
 			case AssetType::Script:    return ".cpp";
 			case AssetType::Prefab:    return ".luprefab";
@@ -106,7 +106,7 @@ namespace Lunex {
 		if (ext == ".lumat")    return AssetType::Material;
 		if (ext == ".lumesh")   return AssetType::Mesh;
 		if (ext == ".lutex")    return AssetType::Texture;
-		if (ext == ".glsl")     return AssetType::Shader;
+		if (ext == ".glsl" || ext == ".lushader") return AssetType::Shader;
 		if (ext == ".luaudio")  return AssetType::Audio;
 		if (ext == ".cpp")      return AssetType::Script;
 		if (ext == ".luprefab") return AssetType::Prefab;

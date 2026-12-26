@@ -54,7 +54,7 @@ int ClusterLight(uint first, int k) { return first == kAllLights ? k : int(u_Clu
 
 // Box area light (emissive meshes). E: irradiance per unit radiance at P (horizon aware); specular through
 // the representative point on the box nearest to the reflection ray (GGX widened to the light's size)
-struct BoxLight { vec3 L; vec3 Ls; float E; float Spec; float SpecRough; float Size; float Distance; };
+struct BoxLight { vec3 L; vec3 Ls; float E; float Solid; float Spec; float SpecRough; float Size; float Distance; };
 BoxLight EvalBoxLight(vec3 P, vec3 N, vec3 V, float roughness, vec3 C, vec3 ax, vec3 ay, float hz, float range) {
 	BoxLight b;
 	float hx = length(ax), hy = length(ay);
@@ -81,7 +81,8 @@ BoxLight EvalBoxLight(vec3 P, vec3 N, vec3 V, float roughness, vec3 C, vec3 ax, 
 	b.Ls = ls / ds;
 	float a = roughness * roughness;
 	float aw = clamp(a + b.Size / (2.0 * ds), 1e-3, 1.0);
-	b.Spec = solid * window * (a / aw) * (a / aw);
+	b.Solid = solid * window;
+	b.Spec = b.Solid * (a / aw) * (a / aw);
 	b.SpecRough = roughness;
 	return b;
 }

@@ -12,6 +12,7 @@
 #include "Renderer/Vulkan/SceneRenderer/Volumes/CloudLayer.h"
 #include "Renderer/Vulkan/VulkanPathTracer.h"
 #include "Assets/Materials/MaterialGraphCompiler.h"
+#include "Renderer/Style/StyleFrame.h"
 
 #include <memory>
 #include <unordered_map>
@@ -99,6 +100,8 @@ namespace Lunex::VulkanScene {
 		std::unordered_map<uint64_t, int> GasLightOf;   // the light that the fire of each gives
 		CloudSettings Clouds;                    // the clouds of the sky (after GatherLights: they need the sun)
 		std::vector<uint8_t> VolumeBytes;        // the buffer of shared/local_volumes.glsl (packed at upload)
+
+		StyleFrame Style;                        // the shaders of the user
 
 		// Empty again, with the memory of the lists that grow with the scene (asking for it every frame is slow)
 		void Clear() {

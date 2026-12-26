@@ -405,6 +405,55 @@ namespace Lunex::ComponentSerializers::Entries {
 	}
 
 	// Skybox / HDRI / image based lighting of the entity
+	// A shader of the user: only the values that are not those of its file
+	static void WriteShaderUse(YAML::Emitter& out, const ShaderUse& use) {
+		out << YAML::BeginMap;
+		out << YAML::Key << "Shader" << YAML::Value << use.Shader;
+		out << YAML::Key << "Enabled" << YAML::Value << use.Enabled;
+		if (!use.Values.empty()) {
+			out << YAML::Key << "Values" << YAML::Value << YAML::BeginMap;
+			for (const auto& [name, value] : use.Values) out << YAML::Key << name << YAML::Value << value;
+			out << YAML::EndMap;
+		}
+		if (!use.Textures.empty()) {
+			out << YAML::Key << "Textures" << YAML::Value << YAML::BeginMap;
+			for (const auto& [name, path] : use.Textures) out << YAML::Key << name << YAML::Value << path;
+			out << YAML::EndMap;
+		}
+		out << YAML::EndMap;
+	}
+	static ShaderUse ReadShaderUse(const YAML::Node& node) {
+		constexpr const char* kName = "RenderStyleComponent";
+		ShaderUse use;
+		if (!node || !node.IsMap()) return use;
+		Read(node, "Shader", use.Shader, kName);
+		Read(node, "Enabled", use.Enabled, kName);
+		if (const auto values = node["Values"]; values && values.IsMap())
+			for (const auto& v : values) Read(values, v.first.as<std::string>().c_str(), use.Values[v.first.as<std::string>()], kName);
+		if (const auto textures = node["Textures"]; textures && textures.IsMap())
+			for (const auto& t : textures) use.Textures[t.first.as<std::string>()] = t.second.as<std::string>("");
+		return use;
+	}
+
+	ComponentSerializer RenderStyle() {
+		return ComponentSerializer::For<RenderStyleComponent>("RenderStyleComponent",
+			[](YAML::Emitter& out, const RenderStyleComponent& c) {
+				out << YAML::Key << "Enabled" << YAML::Value << c.Enabled;
+				out << YAML::Key << "Lighting" << YAML::Value;
+				WriteShaderUse(out, c.Lighting);
+				out << YAML::Key << "Effects" << YAML::Value << YAML::BeginSeq;
+				for (const ShaderUse& use : c.Effects) WriteShaderUse(out, use);
+				out << YAML::EndSeq;
+			},
+			[](const YAML::Node& node, Entity entity) {
+				auto& c = entity.AddOrReplaceComponent<RenderStyleComponent>();
+				Read(node, "Enabled", c.Enabled, "RenderStyleComponent");
+				c.Lighting = ReadShaderUse(node["Lighting"]);
+				if (const auto effects = node["Effects"]; effects && effects.IsSequence())
+					for (const auto& use : effects) c.Effects.push_back(ReadShaderUse(use));
+			});
+	}
+
 	ComponentSerializer Environment() {
 		return ComponentSerializer::For<EnvironmentComponent>("EnvironmentComponent",
 			[](YAML::Emitter& out, EnvironmentComponent& c) {

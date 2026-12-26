@@ -85,6 +85,7 @@ namespace Lunex {
 				Entry<CharacterController3DComponent>("Character Controller 3D", DrawCharacterController3D, "Walks, climbs steps and jumps"),
 				Entry<JointComponent>("Joint", DrawJoint, "Ties it to another body: hinge, spring, rope"),
 				Entry<DestructibleComponent>("Destructible", DrawDestructible, "Breaks into pieces where it is hit"),
+				Entry<RenderStyleComponent>("Render Style", DrawRenderStyle, "The look of the scene: your own light and effects over the image"),
 				Entry<WaterComponent>("Water", DrawWater, "A lake, a river along a curve or a jet"),
 				Entry<SoftBodyComponent>("Soft Body", DrawSoftBody, "Gives way and comes back: jelly, a cushion, a tyre"),
 				Entry<ClothComponent>("Cloth", DrawCloth, "A flag or a curtain"),

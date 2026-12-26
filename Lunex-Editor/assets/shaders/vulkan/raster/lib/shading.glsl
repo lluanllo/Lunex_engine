@@ -262,7 +262,13 @@ vec3 AnisoReflect(vec3 N, vec3 V, float roughness, float aniso, vec3 T) {
 	return reflect(-V, dot(bent, bent) > 1e-6 ? normalize(mix(N, normalize(bent), k)) : N);
 }
 
+// (a lighting shader of the user goes here: Renderer/Style/StyleSource)
+// @LNX_STYLE@
+
 vec3 Shade(vec3 P, vec3 N, vec3 V, vec3 albedo, vec3 F0, float metallic, float roughness, float ao) {
+#ifdef LNX_STYLE
+	Surface styled = Surface(P, N, V, albedo, F0, metallic, roughness, ao, gl_FragCoord.xy * LnxValues[0].w);
+#endif
 	float NdotV = max(dot(N, V), 1e-4);
 	vec3 Lo = vec3(0.0);
 	gSunShadow = 1.0;
@@ -288,6 +294,10 @@ vec3 Shade(vec3 P, vec3 N, vec3 V, vec3 albedo, vec3 F0, float metallic, float r
 				BoxLight b = EvalBoxLight(P, N, V, roughness, l.PosRange.xyz, l.DirType.xyz, l.Axis.xyz, l.Cone.x, range);
 				float shadow = 1.0;
 				if (l.Cone.z >= 0.0 && b.E + b.Spec > 1e-5) shadow = LocalShadowAt(int(l.Cone.z), 3, P, N, l.PosRange.xyz, 2.0 + 14.0 * clamp(b.Size / b.Distance, 0.0, 1.0));
+#ifdef LNX_STYLE_LIGHT
+				Lo += LNX_STYLE_LIGHT(styled, LightRay(b.L, l.Color.rgb * l.Color.w * b.Solid / PI, shadow, AREA));
+				continue;
+#endif
 				vec3 Le = l.Color.rgb * l.Color.w * shadow;
 				vec3 H = normalize(V + b.Ls);
 				float NdotLs = max(dot(N, b.Ls), 0.0);
@@ -322,7 +332,9 @@ vec3 Shade(vec3 P, vec3 N, vec3 V, vec3 albedo, vec3 F0, float metallic, float r
 		bool sun = i == F.Counts.z;
 		// Facing away (and no light through the surface): nothing to light, no shadow to look up. The sun's shadow
 		// still darkens the ambient light where there are no light probes
+#ifndef LNX_STYLE_LIGHT   // (a light of the user may reach them)
 		if (NdotLraw <= 0.0 && gSubsurface.a <= 0.0 && !(sun && F.ProbeGrid.w < 0.5)) continue;
+#endif
 		vec3 radiance = l.Color.rgb * l.Color.w * att;
 		float shadow = 1.0;
 		if (sun && F.ShadowParams.x > 0.5) { shadow = SunShadow(P, N, Ld) * gSunContact; gSunShadow = shadow; }
@@ -330,6 +342,10 @@ vec3 Shade(vec3 P, vec3 N, vec3 V, vec3 albedo, vec3 F0, float metallic, float r
 		else if (type != 0 && l.Cone.z >= 0.0 && max(radiance.r, max(radiance.g, radiance.b)) > 1e-4) shadow = LocalShadowAt(int(l.Cone.z), type, P, N, l.PosRange.xyz, 1.0);
 		if (type == 0) shadow *= CloudShadow(i, P);
 		if (volumeCount() > 0) shadow *= VolumeShadow(P, Ld, type == 0 ? 1e4 : length(l.PosRange.xyz - P));
+#ifdef LNX_STYLE_LIGHT
+		Lo += LNX_STYLE_LIGHT(styled, LightRay(Ld, radiance / PI, shadow, type));
+		continue;
+#endif
 		radiance *= shadow;
 		// Subsurface: wrapped diffuse through the surface
 		if (gSubsurface.a > 0.0) {
@@ -381,6 +397,10 @@ vec3 Shade(vec3 P, vec3 N, vec3 V, vec3 albedo, vec3 F0, float metallic, float r
 	vec3 specIBL = envSpecular * FssEss + FmsEms * irradiance;
 	float specOcclusion = SpecularOcclusion(NdotV, ao, roughness);
 	vec3 ambient = diffuseIBL * ao + specIBL * specOcclusion;
+#ifdef LNX_STYLE_AMBIENT
+	ambient = LNX_STYLE_AMBIENT(styled, irradiance, specIBL);
+	gReflectionWeight = gReflection = vec3(0.0);   // (its reflections are its own: none of the screen)
+#else
 	gReflectionWeight = FssEss * specOcclusion;
 	gReflection = envSpecular * gReflectionWeight;
 	if (gSheen > 0.0) ambient += gSheen * gSheenTint * irradiance * 0.15 * ao;
@@ -400,5 +420,9 @@ vec3 Shade(vec3 P, vec3 N, vec3 V, vec3 albedo, vec3 F0, float metallic, float r
 		gReflectionWeight *= sunSide;
 		gReflection *= sunSide;
 	}
+#endif
+#ifdef LNX_STYLE_FINISH
+	return LNX_STYLE_FINISH(styled, Lo + ambient);
+#endif
 	return Lo + ambient;
 }
