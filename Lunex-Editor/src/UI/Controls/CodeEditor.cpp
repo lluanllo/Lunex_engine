@@ -115,6 +115,11 @@ namespace Lunex::UI {
 		ImGui::PushFont(ImGuiLayer::Fonts().Mono, 0.0f);
 		ImGui::PushID(id);
 		if (text != m_Shown) Read(text);
+		if (m_WantedLine > 0) {
+			m_Wanted = m_Starts[std::min(m_WantedLine, static_cast<int>(m_Starts.size())) - 1];
+			m_WantedLine = 0;
+			m_Focus = true;
+		}
 		const float height = ImGui::GetFontSize(), digit = ImGui::CalcTextSize("0").x;
 		const float gutter = digit * (std::max<int>(3, static_cast<int>(std::to_string(m_Starts.size()).size())) + 2.5f);
 		const ImVec2 corner = ImGui::GetCursorScreenPos();
@@ -131,6 +136,10 @@ namespace Lunex::UI {
 		ImGui::PushStyleVar(ImGuiStyleVar_FrameBorderSize, 0.0f);
 		if (m_Focus) { ImGui::SetKeyboardFocusHere(); m_Focus = false; }
 		if (ImGui::GetActiveID() != ImGui::GetID("##text")) m_Length = -1;
+		if (m_Reload) {
+			if (ImGuiInputTextState* state = ImGui::GetInputTextState(ImGui::GetID("##text"))) state->ReloadUserBufAndKeepSelection();
+			m_Reload = false;
+		}
 		m_Text = &text;
 		const bool changed = ImGui::InputTextMultiline("##text", text.data(), text.capacity() + 1, ImVec2(size.x - gutter, size.y), ImGuiInputTextFlags_AllowTabInput | ImGuiInputTextFlags_CallbackAlways | ImGuiInputTextFlags_CallbackResize, &CodeEditor::OnEdit, this);
 		m_Text = nullptr;
@@ -186,12 +195,6 @@ namespace Lunex::UI {
 		ImGui::PopID();
 		ImGui::PopFont();
 		return changed;
-	}
-
-	void CodeEditor::GoTo(int line) {
-		if (m_Starts.empty()) return;
-		m_Wanted = m_Starts[std::clamp(line, 1, static_cast<int>(m_Starts.size())) - 1];
-		m_Focus = true;
 	}
 
 	void CodeEditor::Insert(std::string& text, const std::string& what) {

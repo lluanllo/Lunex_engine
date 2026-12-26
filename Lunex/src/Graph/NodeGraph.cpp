@@ -635,7 +635,7 @@ namespace Lunex::Graph {
 		fresh.TypeName = node.TypeName;
 		if (info->Build) info->Build(fresh);
 		fresh.Properties = node.Properties;
-		info->Sockets(fresh);
+		if (!info->Sockets(fresh)) return false;   // (not known now: they stay, with their links)
 		const auto same = [](const std::vector<Pin>& a, const std::vector<Pin>& b) {
 			return std::equal(a.begin(), a.end(), b.begin(), b.end(), [](const Pin& x, const Pin& y) { return x.Name == y.Name && x.Type == y.Type && x.Range == y.Range; });
 		};

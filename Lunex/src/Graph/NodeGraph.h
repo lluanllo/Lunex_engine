@@ -142,7 +142,7 @@ namespace Lunex::Graph {
 		bool Unique = false;                         // e.g. the material output node
 		std::function<void(Node&)> Build;            // adds pins + default values
 		// Optional: the pins that depend on the properties of the node (those of the file it uses), added after Build
-		std::function<void(Node&)> Sockets;
+		std::function<bool(Node&)> Sockets;
 		glm::vec4 HeaderColor{ 0.0f };               // 0 = category default of the editor
 		float Width = 0.0f;                          // fixed node width (0 = auto)
 		bool HiddenInMenu = false;                   // legacy types kept only for loading old files

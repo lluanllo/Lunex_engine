@@ -35,14 +35,16 @@ namespace Lunex {
 	}
 
 	void MaterialAsset::UpdateShaderFiles() {
-		std::vector<MaterialAsset*> stale;
+		std::vector<Ref<MaterialAsset>> stale;   // (held: another thread may let go of one meanwhile)
 		{
 			std::scoped_lock lock(s_WithShadersMutex);
 			if (s_WithShaders.empty()) return;
 			ShaderFiles::Update();
-			for (MaterialAsset* m : s_WithShaders) if (m->m_GraphRuntime && m->m_GraphRuntime->IsStale()) stale.push_back(m);
+			for (MaterialAsset* m : s_WithShaders)
+				if (m->m_GraphRuntime && m->m_GraphRuntime->IsStale())
+					if (Ref<MaterialAsset> held = m->weak_from_this().lock()) stale.push_back(std::move(held));
 		}
-		for (MaterialAsset* m : stale) {
+		for (const Ref<MaterialAsset>& m : stale) {
 			m->RebuildGraph();
 			m->m_NodeGraph->Touch();
 		}
@@ -604,14 +606,13 @@ out << YAML::EndMap;
 		m_NodeGraph->SyncSocketsDeep();   // (the inputs of a shader file are those it has now)
 		if (!m_GraphRuntime) m_GraphRuntime = std::make_shared<MaterialGraph::GraphRuntime>();
 		m_GraphRuntime->Update(*m_NodeGraph);
-		{
-			std::scoped_lock lock(s_WithShadersMutex);
-			if (m_GraphRuntime->GetCompiled().ShaderFiles.empty()) s_WithShaders.erase(this);
-			else s_WithShaders.insert(this);
-		}
 		messages = m_GraphRuntime->GetCompiled().Errors;
 		// Fallback parameters (thumbnails of other tools, shader compile failure)
 		MaterialGraph::Apply(*m_NodeGraph, *this);
+		// (last: from here on the main thread may rebuild it, and this may be one that loads it)
+		std::scoped_lock lock(s_WithShadersMutex);
+		if (m_GraphRuntime->GetCompiled().ShaderFiles.empty()) s_WithShaders.erase(this);
+		else s_WithShaders.insert(this);
 		return messages;
 	}
 

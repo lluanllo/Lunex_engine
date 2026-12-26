@@ -463,10 +463,37 @@ namespace Lunex::VulkanScene {
 		return m_Pipes2D[index];
 	}
 
+	void ScenePipelines::BeginFrame() {
+		m_GraphMs = 0.0f;
+		m_GraphsWaiting.clear();
+		if (++m_Frame % 64 == 0) DropStyled();
+	}
+
+	void ScenePipelines::DropStyled() {
+		constexpr size_t kKept = 24;
+		constexpr uint64_t kUnused = 600;   // views drawn
+		if (m_Styled.size() <= kKept) return;
+		const auto drop = [](VkPipeline pipeline) {
+			if (pipeline) VulkanContext::Get().DeferDelete([pipeline] { vkDestroyPipeline(VulkanContext::Get().GetDevice(), pipeline, nullptr); });
+		};
+		std::erase_if(m_Styled, [&](const auto& entry) {
+			if (m_Frame - entry.second.Used < kUnused) return false;
+			if (entry.second.Pipeline != LightingPipe) drop(entry.second.Pipeline);
+			return true;
+		});
+		std::erase_if(m_GraphPipes, [&](const auto& entry) {
+			if (!entry.second.Style || m_Styled.count(entry.second.Style)) return false;
+			drop(entry.second.Pipeline);
+			drop(entry.second.BackFaces);
+			return true;
+		});
+	}
+
 	VkPipeline ScenePipelines::GetLighting() {
 		if (!Style) return LightingPipe;
-		const auto [it, first] = m_Styled.try_emplace(Style->Hash, LightingPipe);
-		if (!first) return it->second;
+		const auto [it, first] = m_Styled.try_emplace(Style->Hash, StyledPipeline{ LightingPipe });
+		it->second.Used = m_Frame;
+		if (!first) return it->second.Pipeline;
 		std::string source = RasterShaderSource("scene/lighting.frag");
 		StyleSource::Insert(source, *Style, StyleSource::Api::Vulkan);
 		VkShaderModule fs = CompileModule(source, FS, "lighting.frag", {}, true);
@@ -474,16 +501,17 @@ namespace Lunex::VulkanScene {
 		if (fs && vs) {
 			PipelineDesc d = LightingPass(fs);
 			d.VS = vs;
-			if (const VkPipeline pipeline = CreatePipeline(d)) it->second = pipeline;
+			if (const VkPipeline pipeline = CreatePipeline(d)) it->second.Pipeline = pipeline;
 		}
 		DestroyModule(fs);
 		DestroyModule(vs);
-		return it->second;
+		return it->second.Pipeline;
 	}
 
 	VkPipeline ScenePipelines::GetEffect(const ShaderCode& code) {
-		const auto [it, first] = m_Styled.try_emplace(code.Hash, VK_NULL_HANDLE);
-		if (!first) return it->second;
+		const auto [it, first] = m_Styled.try_emplace(code.Hash);
+		it->second.Used = m_Frame;
+		if (!first) return it->second.Pipeline;
 		std::string source = RasterShaderSource("style/post.frag");
 		StyleSource::Insert(source, code, StyleSource::Api::Vulkan);
 		PipelineDesc d;
@@ -491,10 +519,10 @@ namespace Lunex::VulkanScene {
 		d.FS = CompileModule(source, FS, "post.frag", {}, true);
 		d.Colors = { code.Hdr ? kHDRFormat : kLDRFormat };
 		d.Layout = StyleLayout;
-		if (d.VS && d.FS) it->second = CreatePipeline(d);
+		if (d.VS && d.FS) it->second.Pipeline = CreatePipeline(d);
 		DestroyModule(d.VS);
 		DestroyModule(d.FS);
-		return it->second;
+		return it->second.Pipeline;
 	}
 
 	const GraphPipeline& ScenePipelines::GetGraph(const MaterialGraph::CompiledGraph& compiled, bool forward, bool skinned) {
@@ -502,6 +530,7 @@ namespace Lunex::VulkanScene {
 		const ShaderCode* const style = forward ? Style.get() : nullptr;
 		const uint64_t key = (compiled.CodeHash * 4 + (forward ? 2 : 0) + (skinned ? 1 : 0)) ^ (style ? style->Hash * 8 : 0);
 		GraphPipeline& gp = m_GraphPipes[key];
+		gp.Style = style ? style->Hash : 0;
 		if (gp.Pipeline || gp.Failed) return gp;
 		if (GraphBudgetMs >= 0.0f && m_GraphMs > GraphBudgetMs) { m_GraphsWaiting.insert(key); return gp; }
 		const auto began = std::chrono::steady_clock::now();

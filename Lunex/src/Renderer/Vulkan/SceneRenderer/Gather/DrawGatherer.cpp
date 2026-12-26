@@ -89,8 +89,8 @@ namespace Lunex::VulkanScene {
 			const GraphPipeline& gp = m_Resources.Pipelines.GetGraph(runtime->GetCompiled(), gb.Forward, skinned);
 			gb.Pipeline = gp.Pipeline;
 			gb.BackFaces = gp.BackFaces;
-			if (runtime->GetCompiled().UsesAlpha && !gb.Forward) gb.Cut = &runtime->GetCompiled();
 			if (!gb.Pipeline) return gb;
+			if (runtime->GetCompiled().UsesAlpha && !gb.Forward) gb.Cut = &runtime->GetCompiled();
 		}
 		const auto* overrides = instance ? &instance->GetGraphParameters() : nullptr;
 		if (m_Targets.Traced) {

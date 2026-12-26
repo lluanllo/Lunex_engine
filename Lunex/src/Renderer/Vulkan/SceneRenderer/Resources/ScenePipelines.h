@@ -23,7 +23,8 @@ namespace Lunex {
 namespace Lunex::VulkanScene {
 
 	// Blended forward materials also get a back-faces pipeline: far side first, then near side
-	struct GraphPipeline { VkPipeline Pipeline = VK_NULL_HANDLE, BackFaces = VK_NULL_HANDLE; bool Failed = false; };
+	// Style: the lighting of the user in it, 0 for the engine's
+	struct GraphPipeline { VkPipeline Pipeline = VK_NULL_HANDLE, BackFaces = VK_NULL_HANDLE; bool Failed = false; uint64_t Style = 0; };
 
 	// Shadow casters with holes: into the cascades of the sun, into the tiles of the other lights
 	struct CutPipeline { VkPipeline Sun = VK_NULL_HANDLE, Local = VK_NULL_HANDLE; bool Failed = false; };
@@ -51,7 +52,7 @@ namespace Lunex::VulkanScene {
 		// Milliseconds a frame may spend building those (negative: whatever they need). The ones left for the
 		// next frames have no pipeline yet, and are counted
 		float GraphBudgetMs = -1.0f;
-		void BeginFrame() { m_GraphMs = 0.0f; m_GraphsWaiting.clear(); }
+		void BeginFrame();
 		uint32_t GetGraphsWaiting() const { return static_cast<uint32_t>(m_GraphsWaiting.size()); }
 
 		// ---- Layouts ----
@@ -113,7 +114,12 @@ namespace Lunex::VulkanScene {
 		std::unordered_map<uint64_t, GraphPipeline> m_GraphPipes;
 		std::unordered_map<uint64_t, CutPipeline> m_CutPipes;
 		std::unordered_set<uint64_t> m_GraphsWaiting;
-		std::unordered_map<uint64_t, VkPipeline> m_Styled;             // lighting and effects of the user, by their code
+		// Lighting and effects of the user, by their code. Each version written while editing is another one:
+		// those out of use for a while go away once there are many
+		struct StyledPipeline { VkPipeline Pipeline = VK_NULL_HANDLE; uint64_t Used = 0; };
+		void DropStyled();
+		std::unordered_map<uint64_t, StyledPipeline> m_Styled;
+		uint64_t m_Frame = 0;
 		float m_GraphMs = 0.0f;
 	};
 

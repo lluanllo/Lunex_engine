@@ -33,6 +33,7 @@ namespace Lunex {
 		struct Document {
 			std::filesystem::path Path;
 			std::string Text, Saved;
+			std::string Shown;                         // the version that is drawn with
 			std::filesystem::file_time_type Time{};
 			UI::CodeEditor Editor;
 			std::vector<UI::CodeMark> Marks;

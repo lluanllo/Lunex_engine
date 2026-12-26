@@ -133,7 +133,8 @@ namespace Lunex {
 		d.Text = text.str();
 		if (d.Text.rfind("\xEF\xBB\xBF", 0) == 0) d.Text.erase(0, 3);
 		std::erase(d.Text, '\r');
-		d.Saved = d.Text;
+		d.Saved = d.Shown = d.Text;
+		d.Editor.Replaced();
 		std::error_code error;
 		d.Time = std::filesystem::last_write_time(d.Path, error);
 		d.Changed = 1e-3;   // (checked at once)
@@ -145,7 +146,7 @@ namespace Lunex {
 		out << d.Text;
 		out.close();
 		if (!out) { LNX_LOG_ERROR("Could not save {0}", d.Path.string()); return; }
-		d.Saved = d.Text;
+		d.Saved = d.Shown = d.Text;
 		std::error_code error;
 		d.Time = std::filesystem::last_write_time(d.Path, error);
 		ShaderFiles::Update(d.Path.string());
@@ -161,7 +162,10 @@ namespace Lunex {
 			d.Kind = result.Code->Kind;
 			for (const ShaderValue& v : result.Code->Values) names.insert(v.Name);
 			if (names != d.Names) { d.Names = std::move(names); d.Editor.Recolor(); }
-			if (m_Live && d.Changed == 0.0 && d.Dirty()) ShaderFiles::Show(d.Path.string(), std::move(result));
+			if (m_Live && d.Changed == 0.0 && d.Text != d.Shown) {
+				d.Shown = d.Text;
+				ShaderFiles::Show(d.Path.string(), std::move(result));
+			}
 		}
 		// A moment after the last key
 		if (d.Changed > 0.0 && !d.Checking && ImGui::GetTime() - d.Changed > 0.25) {
@@ -190,7 +194,7 @@ namespace Lunex {
 		ImGui::SameLine();
 		ImGui::BeginDisabled(!d.Dirty());
 		if (Button("Undo All", ButtonVariant::Default, ButtonSize::Small)) {
-			d.Text = d.Saved;
+			d.Text = d.Shown = d.Saved;
 			d.Changed = ImGui::GetTime();
 			ShaderFiles::Reload(d.Path.string());
 		}
@@ -199,7 +203,10 @@ namespace Lunex {
 		ImGui::SameLine();
 		if (ImGui::Checkbox("Live", &m_Live)) {
 			if (m_Live) d.Changed = ImGui::GetTime();
-			else if (d.Dirty()) ShaderFiles::Reload(d.Path.string());
+			else if (d.Shown != d.Saved) {
+				d.Shown = d.Saved;
+				ShaderFiles::Reload(d.Path.string());
+			}
 		}
 		if (ImGui::IsItemHovered()) ImGui::SetTooltip("The viewport shows what is written, before it is saved");
 		ImGui::SameLine();

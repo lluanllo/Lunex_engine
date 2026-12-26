@@ -292,9 +292,11 @@ namespace Lunex::MaterialGraph {
 				n.Properties["Path"] = "";
 			};
 			info.Sockets = [](Node& n) {
+				if (n.Properties["Path"].empty()) return true;
+				// (the last version without errors: a line half written does not take the links away)
 				const Ref<ShaderFile> file = ShaderFiles::Get(n.Properties["Path"]);
-				const auto code = file ? file->Last() : nullptr;
-				if (!code || code->Kind != ShaderKind::Surface) return;
+				const auto code = file ? file->Good() : nullptr;
+				if (!code || code->Kind != ShaderKind::Surface) return false;
 				constexpr PinType types[] = { PinType::Float, PinType::Float, PinType::Float, PinType::Vec2, PinType::Vec3, PinType::Color };
 				for (const ShaderValue& v : code->Values) {
 					if (v.Kind == ShaderValue::Type::Texture) continue;
@@ -305,6 +307,7 @@ namespace Lunex::MaterialGraph {
 					p.Range = v.Kind == ShaderValue::Type::Bool ? glm::vec2(0.0f, 1.0f) : v.Range;
 					n.Inputs.push_back(p);
 				}
+				return true;
 			};
 			registry.Register(info);
 		}

@@ -394,8 +394,12 @@ namespace Lunex::UI {
 			if (const auto code = file->Last())
 				for (const ShaderValue& v : code->Values)
 					if (v.Kind == ShaderValue::Type::Texture) {
-						std::string& image = node.Properties["Image " + v.Name];
+						// (the property is only made when there is an image: drawing must not change the node)
+						const auto it = node.Properties.find("Image " + v.Name);
+						std::string image = it != node.Properties.end() ? it->second : std::string();
+						const std::string before = image;
 						field(v.Name.c_str(), image, v.Name + ": " + (image.empty() ? std::string("choose...") : std::filesystem::path(image).filename().string()), { ".png", ".jpg", ".jpeg", ".tga", ".bmp" });
+						if (image != before) node.Properties["Image " + v.Name] = image;
 					}
 		}
 		ImGui::Dummy(ImVec2(width, 0.0f));

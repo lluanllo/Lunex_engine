@@ -27,7 +27,8 @@ namespace Lunex::UI {
 		// True when the text has changed
 		bool Draw(const char* id, std::string& text, std::span<const CodeMark> marks, ImVec2 size);
 
-		void GoTo(int line);                                      // and take the keyboard
+		void GoTo(int line) { m_WantedLine = line; }              // and take the keyboard
+		void Replaced() { m_Reload = true; }                      // the text is another one: what the field holds of it is old
 		void Insert(std::string& text, const std::string& what);  // where the cursor was
 		void Recolor() { m_Shown.clear(); }                       // the words mean something else
 		int Line() const { return m_Line; }
@@ -43,7 +44,8 @@ namespace Lunex::UI {
 		std::vector<std::vector<Token>> m_Lines;
 		int m_Cursor = 0, m_Line = 1, m_Column = 1, m_Length = -1;
 		int m_Wanted = -1;                            // where the cursor has to go
-		bool m_Focus = false;
+		int m_WantedLine = 0;
+		bool m_Focus = false, m_Reload = false;
 		std::string* m_Text = nullptr;                // while it is drawn
 	};
 

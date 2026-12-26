@@ -97,7 +97,7 @@ namespace Lunex {
 	 * @class MaterialAsset
 	 * @brief Serializable PBR material definition
 	 */
-	class MaterialAsset : public Asset {
+	class MaterialAsset : public Asset, public std::enable_shared_from_this<MaterialAsset> {
 	public:
 		MaterialAsset();
 		MaterialAsset(const std::string& name);
