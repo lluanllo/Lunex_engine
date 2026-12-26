@@ -3,6 +3,7 @@
 #include "ScriptWarnings.h"
 #include "Physics/Physics.h"
 #include "Scene/Systems/DestructionSystem.h"
+#include "Scene/Systems/SoftBodySystem.h"
 
 // Rigidbody3D (Bullet)
 
@@ -104,6 +105,7 @@ namespace Lunex::ScriptBindings {
 			// (what breaks takes it at that point, body or pieces)
 			if (Entity e = EntityOf(entity); e && e.HasComponent<DestructibleComponent>())
 				if (auto* destruction = e.GetScene()->GetSystem<DestructionSystem>()) destruction->Hit(e, glm::vec3(*point), glm::vec3(*impulse));
+			if (Entity e = EntityOf(entity); e && e.HasComponent<SoftBodyComponent>()) { SoftBodySystem::Push(e.GetComponent<SoftBodyComponent>(), glm::vec3(*point), glm::vec3(*impulse), 0.1f); return; }
 			if (DestructibleReplaced(entity)) return;
 			if (auto* body = BodyFor(entity, "rigidbody3d.ApplyImpulseAtPoint")) body->ApplyImpulse(glm::vec3(*impulse), glm::vec3(*point));
 		};

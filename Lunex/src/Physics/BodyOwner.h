@@ -39,6 +39,11 @@ namespace Lunex::BodyOwner {
 	inline bool IsSettledPiece(const btCollisionObject* object) { return IsPiece(object) && (object->getUserIndex3() & kSettledPiece); }
 	inline void SetSettled(btCollisionObject& piece, bool settled) { piece.setUserIndex3(settled ? piece.getUserIndex3() | kSettledPiece : piece.getUserIndex3() & ~kSettledPiece); }
 
+	// The skin of a soft body (SoftBodySystem): rays and characters find it, and it touches no body of the world by itself
+	inline constexpr int kSoft = 0x534F4654;
+	inline void SetSoft(btCollisionObject& object) { object.setUserIndex3(kSoft); }
+	inline bool IsSoft(const btCollisionObject* object) { return object && object->getUserIndex3() == kSoft; }
+
 	// How far a single piece gets from its origin, kept in its shape in tenths of a millimetre; not known: anywhere
 	inline void SetPieceReach(btCollisionShape& shape, float meters) { shape.setUserIndex(static_cast<int>(meters * 1e4f) + 1); }
 	inline float PieceReach(const btCollisionObject* piece) { const int reach = piece->getCollisionShape()->getUserIndex(); return reach > 0 ? static_cast<float>(reach) * 1e-4f : 1e6f; }

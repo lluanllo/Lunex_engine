@@ -52,6 +52,7 @@ namespace Lunex::ComponentSerializers::Entries {
 	ComponentSerializer CharacterController3D();
 	ComponentSerializer Cloth();
 	ComponentSerializer Destructible();
+	ComponentSerializer SoftBody();
 	ComponentSerializer Ragdoll();
 	ComponentSerializer Joint();
 

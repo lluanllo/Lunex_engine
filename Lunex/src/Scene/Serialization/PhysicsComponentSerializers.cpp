@@ -286,6 +286,20 @@ namespace Lunex::ComponentSerializers::Entries {
 			});
 	}
 
+	ComponentSerializer SoftBody() {
+		return ComponentSerializer::For<SoftBodyComponent>("SoftBodyComponent",
+			[](YAML::Emitter& out, const SoftBodyComponent& c) {
+				LNX_SOFT_BODY_FIELDS(LNX_YAML_WRITE_FIELD)
+				YamlFields::WriteEnum(out, "Attached", c.Attached);
+			},
+			[](const YAML::Node& node, Entity entity) {
+				constexpr const char* kName = "SoftBodyComponent";
+				auto& c = entity.AddOrReplaceComponent<SoftBodyComponent>();
+				LNX_SOFT_BODY_FIELDS(LNX_YAML_READ_FIELD)
+				YamlFields::ReadEnum(node, "Attached", c.Attached);
+			});
+	}
+
 	ComponentSerializer Ragdoll() {
 		return ComponentSerializer::For<RagdollComponent>("RagdollComponent",
 			[](YAML::Emitter& out, const RagdollComponent& c) {

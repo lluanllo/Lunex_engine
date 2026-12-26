@@ -8,6 +8,7 @@
 #include "Scene/Components.h"
 #include "Scene/Entity.h"
 #include "Scene/Scene.h"
+#include "Scene/Systems/SoftBodySystem.h"
 #include "Scripting/Blueprint/Blueprint.h"
 
 namespace Lunex {
@@ -51,6 +52,12 @@ namespace Lunex {
 		if (!world || !world->GetDynamicsWorld()) return;
 
 		std::map<std::pair<uint32_t, uint32_t>, Contact> now;
+		if (const auto* soft = scene->GetSystem<SoftBodySystem>())
+			for (const auto& touch : soft->Contacts()) {
+				if (touch.Of == touch.Other || (!Listens(touch.Of) && !Listens(touch.Other))) continue;
+				const uint32_t of = entt::to_integral(touch.Of), other = entt::to_integral(touch.Other);
+				now.try_emplace({ std::min(of, other), std::max(of, other) }, Contact{ touch.Point, touch.Normal * (of > other ? -1.0f : 1.0f), false });
+			}
 		btDispatcher* dispatcher = world->GetDynamicsWorld()->getDispatcher();
 		for (int i = 0; i < dispatcher->getNumManifolds(); i++) {
 			const btPersistentManifold* m = dispatcher->getManifoldByIndexInternal(i);

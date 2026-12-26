@@ -5,6 +5,7 @@
 #include "Physics/PhysicsLayers.h"
 #include "Scene/Components.h"
 #include "Scene/Entity.h"
+#include "Scene/Systems/SoftBodySystem.h"
 
 #include <algorithm>
 #include <cmath>
@@ -39,6 +40,13 @@ namespace Lunex {
 				callback.m_collisionFilterGroup = proxy->m_collisionFilterGroup;
 				callback.m_collisionFilterMask = proxy->m_collisionFilterMask;
 			}
+		}
+
+		// The soft body whose skin it touched
+		SoftBodyComponent* SoftOf(entt::registry& registry, const btCollisionObject* o) {
+			if (!BodyOwner::IsSoft(o)) return nullptr;
+			const entt::entity owner = BodyOwner::Of(o);
+			return registry.valid(owner) ? registry.try_get<SoftBodyComponent>(owner) : nullptr;
 		}
 
 		struct SweepHit : btCollisionWorld::ClosestConvexResultCallback {
@@ -82,14 +90,14 @@ namespace Lunex {
 		struct Overlap : btCollisionWorld::ContactResultCallback {
 			const btCollisionObject* Self = nullptr;
 			glm::vec3 Push{ 0.0f };
-			float Deepest = 0.0f;
+			float Deepest = 0.0f, Side = 0.0f;   // Side: how far into a wall it may be
 			bool needsCollision(btBroadphaseProxy* proxy) const override {
 				auto* o = static_cast<btCollisionObject*>(proxy->m_clientObject);
 				return Foreign(o, Self) && o->hasContactResponse() && ContactResultCallback::needsCollision(proxy);
 			}
 			btScalar addSingleResult(btManifoldPoint& p, const btCollisionObjectWrapper* a, int, int, const btCollisionObjectWrapper*, int, int) override {
 				const float depth = -p.getDistance();
-				if (depth <= Deepest) return 0.0f;
+				if (depth <= Deepest || (depth <= Side && std::abs(p.m_normalWorldOnB.y()) < 0.7f)) return 0.0f;
 				Deepest = depth;
 				Push = Glm(p.m_normalWorldOnB) * (a->getCollisionObject() == Self ? depth : -depth);
 				return 0.0f;
@@ -216,6 +224,7 @@ namespace Lunex {
 	void CharacterSystem3D::Step(CharacterController3DComponent& c, glm::vec3& position, float dt) {
 		Capsule& r = *Of(c);
 		btDiscreteDynamicsWorld* world = World();
+		entt::registry& registry = *m_Context->Registry;
 		const float skin = std::clamp(c.SkinWidth, 0.005f, c.Radius * 0.5f), walkable = std::cos(glm::radians(std::clamp(c.MaxSlopeAngle, 0.0f, 89.0f)));
 		const glm::vec3 up(0.0f, 1.0f, 0.0f);
 		auto place = [&](const glm::vec3& p) {
@@ -229,10 +238,14 @@ namespace Lunex {
 			place(position);
 			Overlap o;
 			o.Self = r.Body.get();
+			// (what it moves with is thinner by half the skin: pushed back before that touches a step, it would never climb it)
+			o.Side = skin * 0.5f + 0.005f;
 			TakeFilter(o, o.Self);
 			world->contactTest(r.Body.get(), o);
 			if (o.Deepest <= skin * 0.25f) break;
-			position += o.Push * 1.02f;
+			// (out of what it could stand on straight up: along the edge of a step it would go back down)
+			const float tilt = o.Push.y / o.Deepest;
+			position += tilt > 0.7f ? up * (o.Deepest / tilt * 1.02f) : o.Push * 1.02f;
 		}
 
 		// ---- Velocity ----
@@ -257,8 +270,16 @@ namespace Lunex {
 		// ---- Collide and slide ----
 		auto push = [&](const Touch& t) {
 			auto* body = const_cast<btRigidBody*>(btRigidBody::upcast(t.Object));
-			if (!body || body->isStaticOrKinematicObject()) return;
 			const glm::vec3 n = -t.Normal;
+			if (auto* soft = SoftOf(registry, t.Object)) {
+				glm::vec3 moves(0.0f);
+				SoftBodySystem::GetVelocity(*soft, moves);
+				// (no more than somebody of that weight can push without slipping)
+				const float closing = glm::dot(c.Velocity - moves, n), most = 0.6f * world->getGravity().length() * dt;
+				if (closing > 0.0f) SoftBodySystem::Push(*soft, t.Point, n * (std::min(closing, most) * c.PushMass), c.Radius);
+				return;
+			}
+			if (!body || body->isStaticOrKinematicObject()) return;
 			const float closing = glm::dot(c.Velocity - Glm(body->getLinearVelocity()), n);
 			if (closing <= 0.0f) return;
 			// Like somebody of PushMass: light things move at once, heavy ones hardly
@@ -342,6 +363,7 @@ namespace Lunex {
 					const auto* body = btRigidBody::upcast(t.Object);
 					c.GroundObject = t.Object;
 					// Its weight on what it stands on
+					if (auto* soft = SoftOf(registry, t.Object)) SoftBodySystem::Push(*soft, t.Point, Glm(world->getGravity()) * (c.PushMass * dt), c.Radius);
 					if (body && !body->isStaticOrKinematicObject()) {
 						auto* moving = const_cast<btRigidBody*>(body);
 						moving->activate();
