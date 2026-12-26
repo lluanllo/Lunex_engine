@@ -47,11 +47,17 @@ namespace Lunex {
 	}
 
 	void PropertiesPanel::DrawEmptyState() {
-		const float windowWidth = ImGui::GetContentRegionAvail().x;
-		const float windowHeight = ImGui::GetWindowHeight();
-		ImGui::SetCursorPosX((windowWidth - ImGui::CalcTextSize("No entity selected").x) * 0.5f);
-		ImGui::SetCursorPosY(windowHeight * 0.4f);
-		UI::TextStyled("No entity selected", UI::TextVariant::Muted);
+		const float width = ImGui::GetContentRegionAvail().x, size = 44.0f;
+		const auto centered = [&](const char* text) {
+			ImGui::SetCursorPosX(std::max((width - ImGui::CalcTextSize(text).x) * 0.5f, 0.0f) + ImGui::GetStyle().WindowPadding.x);
+			ImGui::TextDisabled("%s", text);
+		};
+		ImGui::SetCursorPosY(ImGui::GetWindowHeight() * 0.34f);
+		const ImVec2 at = ImGui::GetCursorScreenPos();
+		UI::DrawIcon(ImGui::GetWindowDrawList(), UI::Icon::BoxSelect, ImVec2(at.x + (width - size) * 0.5f, at.y), size, ImGui::GetColorU32(ImGuiCol_TextDisabled, 0.5f));
+		ImGui::Dummy(ImVec2(width, size + 8.0f));
+		centered("Nothing selected");
+		centered("Click something in the scene");
 	}
 
 	void PropertiesPanel::DrawComponents(Entity entity) {

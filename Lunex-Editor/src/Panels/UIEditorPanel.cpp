@@ -14,6 +14,7 @@
 #include "UI/UICore.h"
 #include "UI/UILayout.h"
 
+#include "UI/Controls/ContextMenu.h"
 #include <imgui.h>
 
 #include <algorithm>
@@ -327,32 +328,40 @@ namespace Lunex {
 			}
 			ImGui::EndPopup();
 		}
-		if (!ImGui::BeginPopup("##uicontext")) return;
-		if (ImGui::BeginMenu("Add")) {
-			if (Entity created = InterfaceElements::Menu(*m_Scene, m_Operations, active)) m_Selection.Select(created);
-			ImGui::EndMenu();
-		}
-		if (InterfaceElements::IsInterface(active)) {
-			ImGui::Separator();
-			if (ImGui::MenuItem("Duplicate", "Ctrl+D")) m_Operations.DuplicateSelection();
-			if (ImGui::MenuItem("Delete", "Del")) m_Operations.DeleteSelectionWithChildren();
-			if (IsElement(active)) {
-				ImGui::Separator();
-				if (ImGui::MenuItem("Bring forward", "Ctrl+Down")) MoveInOrder(1);
-				if (ImGui::MenuItem("Send backward", "Ctrl+Up")) MoveInOrder(-1);
-				if (ImGui::BeginMenu("Anchor")) {
-					static const char* names[] = { "Top Left", "Top", "Top Right", "Left", "Center", "Right", "Bottom Left", "Bottom", "Bottom Right", "Stretch" };
-					for (int i = 0; i < 10; i++)
-						if (ImGui::MenuItem(names[i], nullptr, static_cast<int>(active.GetComponent<UIElementComponent>().Anchor) == i)) InterfaceGizmo::SetAnchorPreset(active, i, ImGui::GetIO().KeyShift);
-					ImGui::TextDisabled("Shift: also move there");
-					ImGui::EndMenu();
+		namespace Menu = UI::ContextMenu;
+		using UI::Icon;
+		bool add = false;
+		if (Menu::Begin("##uicontext")) {
+			const bool element = InterfaceElements::IsInterface(active);
+			if (element) Menu::Header(Icon::Interface, IM_COL32(120, 180, 240, 255), active.GetComponent<TagComponent>().Tag, InterfaceElements::TypeName(active));
+			if (Menu::Item(element ? "Add Inside..." : "Add...", Icon::Plus)) add = true;
+			if (element) {
+				if (Menu::Item("Duplicate", Icon::Duplicate, "Ctrl+D")) m_Operations.DuplicateSelection();
+				if (IsElement(active)) {
+					Menu::Section("Place");
+					if (Menu::Item("Bring Forward", Icon::Up, "Ctrl+Down")) MoveInOrder(1);
+					if (Menu::Item("Send Backward", Icon::ChevronDown, "Ctrl+Up")) MoveInOrder(-1);
+					if (Menu::BeginSubmenu("Anchor", Icon::Frame)) {
+						static const char* names[] = { "Top Left", "Top", "Top Right", "Left", "Center", "Right", "Bottom Left", "Bottom", "Bottom Right", "Stretch" };
+						for (int i = 0; i < 10; i++)
+							if (ImGui::MenuItem(names[i], nullptr, static_cast<int>(active.GetComponent<UIElementComponent>().Anchor) == i)) InterfaceGizmo::SetAnchorPreset(active, i, ImGui::GetIO().KeyShift);
+						ImGui::TextDisabled("Shift: also move there");
+						Menu::EndSubmenu();
+					}
 				}
+				ImGui::Separator();
+				const bool only = m_Only == static_cast<uint32_t>(active);
+				if (Menu::CheckItem("Show Only This", Icon::Eye, only)) m_Only = only ? 0xFFFFFFFFu : static_cast<uint32_t>(active);
+				if (Menu::DangerItem("Delete", Icon::Trash, "Del")) m_Operations.DeleteSelectionWithChildren();
 			}
-			ImGui::Separator();
-			const bool only = m_Only == static_cast<uint32_t>(active);
-			if (ImGui::MenuItem("Show only this", nullptr, only)) m_Only = only ? 0xFFFFFFFFu : static_cast<uint32_t>(active);
+			Menu::End();
 		}
-		ImGui::EndPopup();
+		if (add) ImGui::OpenPopup("AddInterface");
+		if (UI::PickerMenu::Begin("AddInterface")) {
+			const auto items = InterfaceElements::Items([&](size_t kind) { if (Entity created = InterfaceElements::Create(*m_Scene, m_Operations, kind, active)) m_Selection.Select(created); });
+			UI::PickerMenu::Draw("AddInterface", "Which element?", items);
+			UI::PickerMenu::End();
+		}
 	}
 
 }

@@ -136,7 +136,7 @@ namespace Lunex::UI {
 		style.WindowRounding = k.WindowRounding;
 		style.ChildRounding = k.FrameRounding * 0.5f;
 		style.FrameRounding = k.FrameRounding;
-		style.PopupRounding = k.FrameRounding;
+		style.PopupRounding = 8.0f;   // (as the menus of UI/Controls/ContextMenu)
 		style.GrabRounding = k.GrabRounding;
 		style.TabRounding = k.TabRounding;
 		style.ScrollbarRounding = 9.0f;

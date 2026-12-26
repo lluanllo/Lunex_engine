@@ -261,16 +261,14 @@ namespace Lunex {
 		return {};
 	}
 
-	Entity InterfaceElements::Menu(Scene& scene, EntityOperations& ops, Entity active) {
-		Entity created;
-		bool templates = false;
+	std::vector<UI::PickerItem> InterfaceElements::Items(const std::function<void(size_t)>& pick) {
+		std::vector<UI::PickerItem> items;
 		for (size_t i = 0; i < Kinds().size(); i++) {
-			const Kind& k = Kinds()[i];
-			if (k.Template && !templates) { templates = true; ImGui::SeparatorText("Ready made"); }
-			if (ImGui::MenuItem(k.Name)) created = Create(scene, ops, i, active);
-			if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayNormal)) ImGui::SetTooltip("%s", k.Description);
+			const Kind& kind = Kinds()[i];
+			items.push_back({ kind.Template ? "Ready Made" : "Elements", kind.Name, kind.Description, kind.Template ? UI::Icon::Interface : UI::Icon::BoxSelect,
+				kind.Template ? IM_COL32(242, 153, 74, 255) : IM_COL32(120, 180, 240, 255), [pick, i] { pick(i); } });
 		}
-		return created;
+		return items;
 	}
 
 	bool InterfaceElements::IsInterface(Entity e) { return e && (e.HasComponent<UIElementComponent>() || e.HasComponent<UICanvasComponent>()); }

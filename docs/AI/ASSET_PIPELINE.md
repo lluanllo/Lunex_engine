@@ -84,7 +84,7 @@ The Create menu is `kAssetKinds` (`Lunex-Editor/src/Panels/ContentBrowser/Conten
 |---|---|
 | `Asset` base class (`Lunex/src/Assets/Core/Asset.h`) | **Done**: ID, name, path, dirty flag of materials, meshes, prefabs and the animation assets |
 | `AssetRegistry`, `AssetManager`, `AssetLoader`, `AssetHandle` (`Lunex/src/Assets/Core`) | initialized and updated by `Application`, but **nothing loads through them**. Do not build on them |
-| `AssetDatabase` | only keeps `.lnxast` (opened with the project, rescanned after content browser file operations, listed by a console command). Nothing loads from it |
+| `AssetDatabase` | only keeps `.lnxast` (opened with the project, scanned again after content browser file operations, listed by a console command). A scan reads only the files whose size or time changed since the last one. Nothing loads from it |
 | A cache per type (`GetOrLoad`, or `MaterialRegistry`) | **what the engine uses. Follow this for a new type** |
 
 Reload when the file changes on disk:
