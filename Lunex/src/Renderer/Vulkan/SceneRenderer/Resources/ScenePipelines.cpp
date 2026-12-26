@@ -224,6 +224,16 @@ namespace Lunex::VulkanScene {
 			local.VS = s ? localSkinVS : localVS;
 			(s ? ShadowLocalSkinnedPipe : ShadowLocalPipe) = CreatePipeline(local);
 		}
+		// Casters with holes: without them (they do not build) their shadow is whole
+		const std::string cutVS = RasterShaderSource("mesh/mesh.vert");
+		m_CutVS[0][0] = CompileModule(cutVS, VS, "cut_sun.vert", { "SUN" });
+		m_CutVS[0][1] = CompileModule(cutVS, VS, "cut_local.vert", { "LOCAL" });
+		m_CutVS[1][0] = CompileModule(cutVS, VS, "cut_sun_skinned.vert", { "SKINNED", "SUN" });
+		m_CutVS[1][1] = CompileModule(cutVS, VS, "cut_local_skinned.vert", { "SKINNED", "LOCAL" });
+		if (VkShaderModule cutFS = CompileModule(RasterShaderSource("mesh/mesh.frag"), FS, "cut.frag", { "CUT" })) {
+			for (int s = 0; s < 2; s++) ShadowCut[s] = MakeCut(cutFS, s == 1);
+			DestroyModule(cutFS);
+		}
 		// Weight paint view: over the image, depth tested against the scene and pulled forward
 		if (weightVS && weightFS) {
 			PipelineDesc w = LDRPass(weightVS, weightFS);
@@ -524,6 +534,42 @@ namespace Lunex::VulkanScene {
 		DestroyModule(fs);
 		m_GraphMs += std::chrono::duration<float, std::milli>(std::chrono::steady_clock::now() - began).count();
 		return gp;
+	}
+
+	CutPipeline ScenePipelines::MakeCut(VkShaderModule fs, bool skinned) const {
+		CutPipeline out;
+		PipelineDesc d;
+		d.FS = fs;
+		d.Input = skinned ? VertexInput::MeshSkinned : VertexInput::Mesh;
+		d.Depth = kDepthFormat;
+		d.DepthTest = true; d.DepthWrite = true;
+		d.DepthBias = true;
+		d.ClipControl = true;
+		d.Layout = Layout;
+		for (int local = 0; local < 2; local++) {
+			d.VS = m_CutVS[skinned ? 1 : 0][local];
+			if (d.VS) (local ? out.Local : out.Sun) = CreatePipeline(d);
+		}
+		out.Failed = !out.Sun || !out.Local;
+		return out;
+	}
+
+	const CutPipeline& ScenePipelines::GetGraphCut(const MaterialGraph::CompiledGraph& compiled, bool skinned) {
+		const uint64_t key = compiled.CodeHash * 2 + (skinned ? 1 : 0);
+		CutPipeline& cut = m_CutPipes[key];
+		if (cut.Sun || cut.Failed) return cut;
+		if (GraphBudgetMs >= 0.0f && m_GraphMs > GraphBudgetMs) { m_GraphsWaiting.insert(~key); return cut; }
+		const auto began = std::chrono::steady_clock::now();
+		const std::string source = RasterShaderSource("material/graph_begin.glsl") + compiled.Code + RasterShaderSource("material/graph_end.glsl");
+		char name[64];
+		snprintf(name, sizeof(name), "graph_%016llx_cut.frag", static_cast<unsigned long long>(compiled.CodeHash));
+		if (VkShaderModule fs = CompileModule(source, FS, name, { "CUT" }, true)) {
+			cut = MakeCut(fs, skinned);
+			DestroyModule(fs);
+		}
+		else cut.Failed = true;
+		m_GraphMs += std::chrono::duration<float, std::milli>(std::chrono::steady_clock::now() - began).count();
+		return cut;
 	}
 
 }

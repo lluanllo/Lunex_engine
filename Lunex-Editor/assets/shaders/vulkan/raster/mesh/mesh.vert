@@ -1,5 +1,5 @@
 // Vertex: meshes of the scene
-// Compiled with: SKINNED (bones)
+// Compiled with: SKINNED (bones), SUN or LOCAL (into a shadow map: casters with holes, that look at their material)
 
 #include "../lib/common.glsl"
 
@@ -45,5 +45,11 @@ void main() {
 	vColor = aColor;
 	vClip = F.ViewProj * world;
 	vPrevClip = F.PrevViewProj * (prevModel * vec4(aPos, 1.0));
+#if defined(SUN)
+	gl_Position = F.SunCascades[P.Material] * world;   // Material = cascade
+#elif defined(LOCAL)
+	gl_Position = LS[P.Material].VP * world;           // Material = local shadow tile
+#else
 	gl_Position = vClip + vec4(F.Jitter.xy * vClip.w, 0.0, 0.0);   // motion vectors stay without it
+#endif
 }

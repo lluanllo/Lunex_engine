@@ -14,7 +14,8 @@ namespace Lunex::VulkanScene {
 		// What the draws of one call have in common. The mesh is compared by GPUMesh::Key: entities with
 		// their own copy of the same mesh share its buffers, and the key
 		using MaterialKey = std::tuple<VkPipeline, bool, VkDescriptorSet, int, uint32_t, uint64_t, int>;   // pipeline, skinned, textures, material, params, mesh, lod
-		using CasterKey = std::tuple<bool, uint64_t, int>;                                                 // skinned, mesh, lod
+		// (material, textures and params only of those with holes)
+		using CasterKey = std::tuple<bool, VkPipeline, VkDescriptorSet, int, uint32_t, uint64_t, int>;     // skinned, holes, textures, material, params, mesh, lod
 
 		// Appends the batches of `entries` (key, item of the list whose instances start at `base`): equal keys together
 		template<typename Key, typename Lod>
@@ -37,10 +38,12 @@ namespace Lunex::VulkanScene {
 		CasterKey KeyOfCaster(const DrawItem& d, float texel) {
 			const float scale = ModelScale(d.Model);
 			int lod = kLodFull;
-			if (UseShadowLod(d.Mesh->CoarseCell, scale, texel)) lod = kLodCoarse;
+			// (the coarse triangles do not keep where the image goes)
+			if (!d.CutSun && UseShadowLod(d.Mesh->CoarseCell, scale, texel)) lod = kLodCoarse;
 			// (a level that moves the surface at most half a texel)
 			else if (Quality::Get().Detail > 0.0f) lod = ChooseLod(d.Mesh->Lods.Level, d.Mesh->Lods.Count, scale, 1.0f, 1.0f, 0.5f * texel);
-			return { d.Skinned, d.Mesh->Key, lod };
+			if (!d.CutSun) return { d.Skinned, VK_NULL_HANDLE, VK_NULL_HANDLE, 0, 0u, d.Mesh->Key, lod };
+			return { d.Skinned, d.CutSun, d.Textures, d.Material, d.ParamsOffset, d.Mesh->Key, lod };
 		}
 	}
 
@@ -65,7 +68,7 @@ namespace Lunex::VulkanScene {
 		}
 
 		const uint32_t casters = AddInstances(data.Casters, lists);
-		const auto casterLod = [](const CasterKey& key) { return std::get<2>(key); };
+		const auto casterLod = [](const CasterKey& key) { return std::get<6>(key); };
 		std::vector<std::pair<CasterKey, uint32_t>> entries;
 		entries.reserve(data.Casters.size());
 		if (sun) {

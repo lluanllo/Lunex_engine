@@ -2,6 +2,7 @@
 #include "BlueprintExec.h"
 
 #include "Project/Project.h"
+#include "Renderer/Style/StyleControl.h"
 #include "Scene/Lighting/Light.h"
 
 #include <glm/gtc/constants.hpp>
@@ -110,6 +111,26 @@ namespace Lunex::Blueprint::Detail {
 			x.SetC(n, "Color", s ? s->Color : glm::vec4(0.0f));
 			x.SetF(n, "Tiling", s ? s->TilingFactor : 0.0f);
 		});
+
+		// ================ SHADERS OF THE IMAGE ================
+		action("BP.SetStyleValue", "Set Style Value", "Rendering", 200.0f, { Str("Shader", ""), Str("Name", "Amount"), PF("Value", 1.0f) }, {}, [](Exec& x, const Node& n) {
+			if (auto* style = StyleControl::Find(*x.SceneRef, x.Self)) StyleControl::SetValue(*style, x.S(n, "Shader"), x.S(n, "Name"), glm::vec4(x.F(n, "Value")));
+		}).Description = "A value of the shaders of the image (Render Style), by the name of its uniform. Shader: its file name; empty, every one that has it";
+		action("BP.SetStyleColor", "Set Style Color", "Rendering", 200.0f, { Str("Shader", ""), Str("Name", "Tint"), P("Value", PinType::Color, glm::vec4(1.0f)) }, {}, [](Exec& x, const Node& n) {
+			if (auto* style = StyleControl::Find(*x.SceneRef, x.Self)) StyleControl::SetValue(*style, x.S(n, "Shader"), x.S(n, "Name"), x.C(n, "Value"));
+		}).Description = "The same for a colour, or a vector";
+		pure("BP.GetStyleValue", "Get Style Value", "Rendering", 200.0f, { Str("Shader", ""), Str("Name", "Amount") }, { P("Value", PinType::Float), P("Vector", PinType::Vec3) }, [](Exec& x, const Node& n) {
+			auto* style = StyleControl::Find(*x.SceneRef, x.Self);
+			const glm::vec4 v = style ? StyleControl::GetValue(*style, x.S(n, "Shader"), x.S(n, "Name")) : glm::vec4(0.0f);
+			x.SetF(n, "Value", v.x);
+			x.SetV(n, "Vector", glm::vec3(v));
+		});
+		action("BP.EnableEffect", "Enable Image Effect", "Rendering", 210.0f, { Str("Shader", "Shaders/Outline.lushader"), P("On", PinType::Bool, glm::vec4(1.0f)) }, {}, [](Exec& x, const Node& n) {
+			StyleControl::Enable(StyleControl::FindOrMake(*x.SceneRef, x.Self), x.S(n, "Shader"), x.B(n, "On"));
+		}).Description = "An effect shader over the image. The path of one that is not in the Render Style adds it";
+		action("BP.SetStyleLighting", "Set Style Lighting", "Rendering", 210.0f, { Str("Shader", "Shaders/Cartoon.lushader") }, {}, [](Exec& x, const Node& n) {
+			StyleControl::SetLighting(StyleControl::FindOrMake(*x.SceneRef, x.Self), x.S(n, "Shader"));
+		}).Description = "The lighting shader of the scene. Empty: the light of the engine";
 
 		// ================ MATERIALS ================
 		action("BP.SetMaterial", "Set Material", "Material", 190.0f, { Target(), Str("Material", "Materials/New.lumat") }, {}, [](Exec& x, const Node& n) { if (auto* m = Get<MaterialComponent>(x.E(n))) m->SetMaterialAsset(Project::ResolveAssetPath(x.S(n, "Material"))); });

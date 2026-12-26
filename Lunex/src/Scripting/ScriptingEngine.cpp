@@ -80,6 +80,7 @@ namespace Lunex {
 		ScriptBindings::BindDestructionService();
 		ScriptBindings::BindSoftBodyService();
 		ScriptBindings::BindWaterService();
+		ScriptBindings::BindStyleService();
 		ScriptBindings::BindRigService();
 		ScriptBindings::BindShapeKeyService();
 		ScriptBindings::BindInterfaceService();

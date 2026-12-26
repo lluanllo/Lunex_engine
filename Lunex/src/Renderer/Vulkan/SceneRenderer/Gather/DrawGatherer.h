@@ -16,6 +16,7 @@
 #include <entt.hpp>
 #include <string>
 #include <unordered_map>
+#include <unordered_set>
 #include <vector>
 
 namespace Lunex {
@@ -60,6 +61,8 @@ namespace Lunex::VulkanScene {
 		void AddTraced(const Mesh& mesh, const GPUMesh& g, const DrawItem& d, uint32_t subKey, uint32_t boneCount, const GraphBinding& gb, int material);
 		// Opaque or transparent list (with the graph pipeline when there is one)
 		void AddRasterDraw(DrawItem d, const GraphBinding& gb, bool countGraphDraw);
+		// d: with its material. One that has none after all goes in as the others
+		void AddCasterWithHoles(DrawItem d, const GraphBinding& gb);
 		bool WantsCasters() const;
 
 		SceneResources& m_Resources;
@@ -78,6 +81,7 @@ namespace Lunex::VulkanScene {
 		std::vector<Ref<Texture2D>> m_TexScratch;
 		VulkanTexture2D* m_ClassicScratch[7] = {};
 		std::unordered_map<int, std::vector<VulkanTexture2D*>> m_ClassicTextures;   // by material index (path tracer)
+		std::unordered_set<int> m_ClassicHoles;                                     // material index: its image has alpha
 		// Materials shared by content, so that the draws of their entities can be instanced together.
 		// Keys are the raw bytes (the map compares them whole)
 		std::string m_Key;

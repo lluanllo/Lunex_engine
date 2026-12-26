@@ -12,6 +12,7 @@
 #include "Resources/Mesh/Model.h"
 #include "Renderer/Quality.h"
 #include "Renderer/Shadows/ShadowLod.h"
+#include "Renderer/Shadows/ShadowTileCache.h"
 #include "Resources/Render/MaterialInstance.h"
 #include "Graph/NodeGraph.h"
 #include "Assets/Materials/MaterialEmission.h"
@@ -30,6 +31,22 @@ namespace Lunex::VulkanScene {
 			if (!runtime || !runtime->GetCompiled().IsValid()) return true;
 			const MaterialGraph::CompiledGraph& compiled = runtime->GetCompiled();
 			return !compiled.CastsTintedShadow() && !(compiled.Blended && !compiled.Transmissive);
+		}
+
+		// Leaves, fences, what dissolves: the shadow has to look at the material
+		bool MayHaveHoles(const Ref<MaterialAsset>& asset) {
+			if (!asset) return false;
+			const MaterialGraph::GraphRuntime* runtime = asset->UsesNodeGraph() ? asset->GetGraphRuntime() : nullptr;
+			if (runtime && runtime->GetCompiled().IsValid()) return runtime->GetCompiled().UsesAlpha && !runtime->GetCompiled().Forward;
+			return asset->HasAlbedoMap();
+		}
+
+		// (an image that is opaque is kept in a format without alpha: BlockCompression)
+		bool HasAlpha(const VulkanTexture2D* texture) {
+			if (!texture) return false;
+			const RHI::TextureFormat f = texture->GetFormat();
+			return f == RHI::TextureFormat::RGBA8 || f == RHI::TextureFormat::SRGBA8 || f == RHI::TextureFormat::BC3 || f == RHI::TextureFormat::BC3_SRGB ||
+				f == RHI::TextureFormat::BC7 || f == RHI::TextureFormat::BC7_SRGB;
 		}
 	}
 
@@ -72,6 +89,7 @@ namespace Lunex::VulkanScene {
 			const GraphPipeline& gp = m_Resources.Pipelines.GetGraph(runtime->GetCompiled(), gb.Forward, skinned);
 			gb.Pipeline = gp.Pipeline;
 			gb.BackFaces = gp.BackFaces;
+			if (runtime->GetCompiled().UsesAlpha && !gb.Forward) gb.Cut = &runtime->GetCompiled();
 			if (!gb.Pipeline) return gb;
 		}
 		const auto* overrides = instance ? &instance->GetGraphParameters() : nullptr;
@@ -117,6 +135,7 @@ namespace Lunex::VulkanScene {
 		const auto [entry, added] = m_ClassicIndex.try_emplace(m_Key, static_cast<int>(m_Data.Materials.size()));
 		if (added) {
 			if (m_Targets.Traced) m_ClassicTextures[entry->second].assign(m_ClassicScratch, m_ClassicScratch + 7);
+			if (HasAlpha(m_ClassicScratch[0])) m_ClassicHoles.insert(entry->second);
 			m_Data.Materials.push_back(gm);
 		}
 		return entry->second;
@@ -142,6 +161,29 @@ namespace Lunex::VulkanScene {
 	void DrawGatherer::AddTraced(const Mesh& mesh, const GPUMesh& g, const DrawItem& d, uint32_t subKey, uint32_t boneCount, const GraphBinding& gb, int material) {
 		auto it = m_ClassicTextures.find(material);
 		m_Data.Traced.push_back(MakeTraceItem(mesh, g, d, subKey, boneCount, gb, material, m_Data, it != m_ClassicTextures.end() ? &it->second : nullptr));
+	}
+
+	void DrawGatherer::AddCasterWithHoles(DrawItem d, const GraphBinding& gb) {
+		CutPipeline cut;
+		uint64_t version = ShadowTileCache::kSeed;
+		if (gb.Cut) {
+			cut = m_Resources.Pipelines.GetGraphCut(*gb.Cut, d.Skinned);
+			d.Textures = gb.Textures;
+			d.ParamsOffset = gb.ParamsOffset;
+			// (the first one is the time: only what looks at it changes every frame)
+			const uint32_t skip = gb.Cut->UsesTime ? 0u : static_cast<uint32_t>(sizeof(glm::vec4));
+			version = ShadowTileCache::MixBytes(version, m_Data.GraphParams.data() + gb.ParamsOffset + skip, gb.ParamsSize - skip);
+		}
+		else if (!gb.Pipeline && !gb.Compiled && m_ClassicHoles.count(d.Material)) {
+			cut = m_Resources.Pipelines.ShadowCut[d.Skinned ? 1 : 0];
+			version = ShadowTileCache::MixBytes(version, &m_Data.Materials[d.Material], sizeof(GPUMaterial));
+		}
+		if (cut.Sun && cut.Local) {
+			d.CutSun = cut.Sun;
+			d.CutLocal = cut.Local;
+			d.CutVersion = ShadowTileCache::Mix(version, reinterpret_cast<uint64_t>(d.Textures));
+		}
+		m_Data.Casters.push_back(d);
 	}
 
 	void DrawGatherer::AddRasterDraw(DrawItem d, const GraphBinding& gb, bool countGraphDraw) {
@@ -195,7 +237,7 @@ namespace Lunex::VulkanScene {
 			entityEmission = classic.Emission;
 		}
 		GraphBinding entityGraph[2];   // static / skinned
-		const bool entityCasts = CastsOpaqueShadow(entityAsset);
+		const bool entityCasts = CastsOpaqueShadow(entityAsset), entityHoles = MayHaveHoles(entityAsset);
 
 		const auto& meshes = drawn.Shown->GetMeshes();
 		for (size_t i = 0; i < meshes.size(); i++) {
@@ -216,9 +258,11 @@ namespace Lunex::VulkanScene {
 			d.BoundsRadius = glm::length(mx - mn) * 0.5f;
 			// Off-screen meshes still cast shadows into the view (each submesh by its own material)
 			const Ref<MaterialAsset> sub = perSubmesh ? mc.GetSubmeshMaterial(static_cast<uint32_t>(i)) : nullptr;
-			if (WantsCasters() && (sub ? CastsOpaqueShadow(sub) : entityCasts)) m_Data.Casters.push_back(d);
+			const bool casts = WantsCasters() && (sub ? CastsOpaqueShadow(sub) : entityCasts);
 			const bool visible = (mesh->IsSkinned() && !drawn.Pieces) || frustum.IntersectsAABB(mn, mx);
-			if (!m_Targets.Traced && !visible) { m_Stats.Culled++; continue; }
+			const bool holes = casts && (sub ? MayHaveHoles(sub) : entityHoles);
+			if (casts && !holes) m_Data.Casters.push_back(d);
+			if (!m_Targets.Traced && !visible && !holes) { m_Stats.Culled++; continue; }
 			d.Material = entityMaterial;
 			d.Textures = entitySet;
 			GraphBinding gb;
@@ -236,6 +280,7 @@ namespace Lunex::VulkanScene {
 				gb = cached;
 			}
 			else gb.Emission = entityEmission;
+			if (holes) AddCasterWithHoles(d, gb);
 			// (rays also find what the camera does not see)
 			if (m_Targets.Traced) AddTraced(*mesh, *g, d, static_cast<uint32_t>(i), boneCount, gb, d.Material);
 			if (!visible) { m_Stats.Culled++; continue; }
@@ -282,7 +327,10 @@ namespace Lunex::VulkanScene {
 				d.BoundsCenter = (mn + mx) * 0.5f;
 				d.BoundsRadius = glm::length(mx - mn) * 0.5f;
 				if (m_Targets.Traced) AddTraced(*mesh, *g, d, kParticleSubKey + static_cast<uint32_t>(&mesh - model->GetMeshes().data()), 0, gb, material);
-				if (WantsCasters() && CastsOpaqueShadow(asset)) m_Data.Casters.push_back(d);
+				if (WantsCasters() && CastsOpaqueShadow(asset)) {
+					if (MayHaveHoles(asset)) { DrawItem caster = d; caster.Material = material; caster.Textures = set; AddCasterWithHoles(caster, gb); }
+					else m_Data.Casters.push_back(d);
+				}
 				if (!frustum.IntersectsAABB(mn, mx)) { m_Stats.Culled++; continue; }
 				if (!m_Targets.Raster) { m_Data.Draws.push_back(d); continue; }   // path traced: for the overlays
 				d.Material = material;

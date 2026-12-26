@@ -25,6 +25,9 @@ namespace Lunex::VulkanScene {
 	// Blended forward materials also get a back-faces pipeline: far side first, then near side
 	struct GraphPipeline { VkPipeline Pipeline = VK_NULL_HANDLE, BackFaces = VK_NULL_HANDLE; bool Failed = false; };
 
+	// Shadow casters with holes: into the cascades of the sun, into the tiles of the other lights
+	struct CutPipeline { VkPipeline Sun = VK_NULL_HANDLE, Local = VK_NULL_HANDLE; bool Failed = false; };
+
 	enum class Kind2D { Quad = 0, Circle = 1, Line = 2, Text = 3 };
 	constexpr int kKinds2D = 4;
 
@@ -37,6 +40,8 @@ namespace Lunex::VulkanScene {
 		VkPipeline Get2D(Kind2D kind, bool overlay, bool additive, bool depthTest, bool depthWrite);
 		// Node graph material for (code, forward, skinned)
 		const GraphPipeline& GetGraph(const MaterialGraph::CompiledGraph& compiled, bool forward, bool skinned);
+		// The holes of one in the shadow maps
+		const CutPipeline& GetGraphCut(const MaterialGraph::CompiledGraph& compiled, bool skinned);
 		// The light of what forward materials draw: a shader of the user (Renderer/Style), null: the engine's. Set per view
 		std::shared_ptr<const ShaderCode> Style;
 		// The deferred lighting with it; LightingPipe when there is none or it does not build
@@ -65,6 +70,7 @@ namespace Lunex::VulkanScene {
 		VkPipeline LightingPipe = VK_NULL_HANDLE, SkyPipe = VK_NULL_HANDLE;   // lighting pass: HDR + reflection weight + ambient reflection
 		VkPipeline ShadowPipe = VK_NULL_HANDLE, ShadowSkinnedPipe = VK_NULL_HANDLE;
 		VkPipeline ShadowLocalPipe = VK_NULL_HANDLE, ShadowLocalSkinnedPipe = VK_NULL_HANDLE;
+		CutPipeline ShadowCut[2];   // classic materials with holes [skinned]
 		// ---- Editor ----
 		VkPipeline GridPipe = VK_NULL_HANDLE, OutlinePipe = VK_NULL_HANDLE;
 		VkPipeline MaskPipe = VK_NULL_HANDLE, MaskSkinnedPipe = VK_NULL_HANDLE;
@@ -96,13 +102,16 @@ namespace Lunex::VulkanScene {
 		PipelineDesc HDRPass(VkShaderModule vs, VkShaderModule fs, VertexInput input) const;
 		PipelineDesc GBufferPass(VkShaderModule vs, VkShaderModule fs, VertexInput input) const;
 		PipelineDesc LightingPass(VkShaderModule fs) const;
+		CutPipeline MakeCut(VkShaderModule fs, bool skinned) const;
 		PipelineDesc LDRPass(VkShaderModule vs, VkShaderModule fs) const;
 
 		VkShaderModule m_MeshVS = VK_NULL_HANDLE, m_MeshSkinVS = VK_NULL_HANDLE;   // kept for graph materials
+		VkShaderModule m_CutVS[2][2] = {};              // [skinned][local], too
 		VkShaderModule m_FullscreenVS = VK_NULL_HANDLE, m_PostVS = VK_NULL_HANDLE;
 		VkShaderModule m_Modules2D[kKinds2D * 2] = {};   // per Kind2D: vs, fs
 		VkPipeline m_Pipes2D[kKinds2D * 16] = {};       // per kind: overlay, additive, depth test, depth write
 		std::unordered_map<uint64_t, GraphPipeline> m_GraphPipes;
+		std::unordered_map<uint64_t, CutPipeline> m_CutPipes;
 		std::unordered_set<uint64_t> m_GraphsWaiting;
 		std::unordered_map<uint64_t, VkPipeline> m_Styled;             // lighting and effects of the user, by their code
 		float m_GraphMs = 0.0f;

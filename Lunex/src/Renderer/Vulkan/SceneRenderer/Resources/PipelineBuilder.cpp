@@ -226,7 +226,7 @@ namespace Lunex::VulkanScene {
 		VkPipelineLayoutCreateInfo info{ VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO };
 		info.setLayoutCount = static_cast<uint32_t>(sets.size());
 		info.pSetLayouts = sets.data();
-		info.pushConstantRangeCount = 1;
+		info.pushConstantRangeCount = pushSize ? 1 : 0;
 		info.pPushConstantRanges = &push;
 		VkPipelineLayout layout = VK_NULL_HANDLE;
 		vkCreatePipelineLayout(VulkanContext::Get().GetDevice(), &info, nullptr, &layout);

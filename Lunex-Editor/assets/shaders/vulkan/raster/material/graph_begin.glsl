@@ -36,8 +36,12 @@ layout(set = 1, binding = 11) uniform sampler2D u_GraphTex11;
 
 // Shader to RGB: full lighting of a closure
 vec3 lnx_light(vec3 albedo, float metallic, float roughness, float specular, vec3 N, float ao) {
+#ifdef CUT
+	return vec3(0.0);   // (in a shadow map there is no light yet)
+#else
 	vec3 V = ViewDir(vPos);
 	roughness = max(roughness, 0.045);
 	vec3 F0 = mix(vec3(0.08 * specular), albedo, metallic);
 	return Shade(vPos, N, V, albedo, F0, metallic, roughness, ao);
+#endif
 }

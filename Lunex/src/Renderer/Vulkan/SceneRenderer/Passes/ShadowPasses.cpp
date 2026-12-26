@@ -12,6 +12,15 @@ namespace Lunex::VulkanScene::Passes {
 			BeginPass(pc.Cmd, size, size, nullptr, 0, &depth);
 			BindFrameSet(pc, pc.Pipelines().Layout);
 		}
+
+		// The material of a caster with holes. `push` is that of the cascade or the tile
+		void BindHoles(PassContext& pc, const DrawItem& d, PushData push) {
+			const VkPipelineLayout layout = pc.Pipelines().Layout;
+			vkCmdBindDescriptorSets(pc.Cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, layout, 1, 1, &d.Textures, 0, nullptr);
+			if (pc.Frame.GraphSet) vkCmdBindDescriptorSets(pc.Cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, layout, 2, 1, &pc.Frame.GraphSet, 1, &d.ParamsOffset);
+			push.Entity = d.Material;
+			PushDraw(pc, push);
+		}
 	}
 
 	void SunShadow(PassContext& pc, const std::vector<DrawItem>& casters, const DrawLists& lists, const SunShadowFit& sun, bool enabled) {
@@ -28,8 +37,9 @@ namespace Lunex::VulkanScene::Passes {
 				PushDraw(pc, push);
 				for (const DrawBatch& batch : lists.Sun[c]) {
 					const DrawItem& d = casters[batch.Item];
-					const VkPipeline pipeline = d.Skinned ? r.Pipelines.ShadowSkinnedPipe : r.Pipelines.ShadowPipe;
+					const VkPipeline pipeline = d.CutSun ? d.CutSun : d.Skinned ? r.Pipelines.ShadowSkinnedPipe : r.Pipelines.ShadowPipe;
 					if (pipeline != bound) { vkCmdBindPipeline(pc.Cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, pipeline); bound = pipeline; }
+					if (d.CutSun) BindHoles(pc, d, push);
 					DrawShadowGeometry(pc.Cmd, d, batch);
 					pc.Stats.ShadowDrawCalls++;
 					pc.Stats.ShadowInstances += batch.Count;
@@ -68,8 +78,9 @@ namespace Lunex::VulkanScene::Passes {
 				PushDraw(pc, push);
 				for (const DrawBatch& batch : batches[t]) {
 					const DrawItem& d = casters[batch.Item];
-					const VkPipeline pipeline = d.Skinned ? r.Pipelines.ShadowLocalSkinnedPipe : r.Pipelines.ShadowLocalPipe;
+					const VkPipeline pipeline = d.CutLocal ? d.CutLocal : d.Skinned ? r.Pipelines.ShadowLocalSkinnedPipe : r.Pipelines.ShadowLocalPipe;
 					if (pipeline != bound) { vkCmdBindPipeline(pc.Cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, pipeline); bound = pipeline; }
+					if (d.CutLocal) BindHoles(pc, d, push);
 					DrawShadowGeometry(pc.Cmd, d, batch);
 					pc.Stats.ShadowDrawCalls++;
 					pc.Stats.ShadowInstances += batch.Count;

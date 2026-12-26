@@ -18,6 +18,7 @@ namespace Lunex::VulkanScene {
 			h = H::Mix(h, d.Mesh->IndexCount);
 			h = H::Mix(h, d.PoseVersion);
 			h = H::MixBytes(h, &d.Model, sizeof(glm::mat4));
+			if (d.CutLocal) h = H::Mix(H::Mix(h, reinterpret_cast<uint64_t>(d.CutLocal)), d.CutVersion);
 			return h | 1;
 		}
 	}

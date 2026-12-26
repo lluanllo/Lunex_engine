@@ -40,6 +40,8 @@ namespace Lunex::VulkanScene {
 		VkPipeline Pipeline = VK_NULL_HANDLE;   // graph material pipeline (null = classic)
 		VkPipeline BackFaces = VK_NULL_HANDLE;  // blended graph material: far side, drawn first
 		uint32_t ParamsOffset = 0;              // graph params (dynamic offset)
+		VkPipeline CutSun = VK_NULL_HANDLE, CutLocal = VK_NULL_HANDLE;   // caster with holes: its material says where (null = whole)
+		uint64_t CutVersion = 0;                // changes with what its material looks at
 		float Distance = 0.0f;                  // transparent sorting
 		glm::vec3 BoundsCenter{ 0.0f };         // world bounding sphere (local shadow culling)
 		float BoundsRadius = 0.0f;
@@ -52,6 +54,7 @@ namespace Lunex::VulkanScene {
 		VkDescriptorSet Textures = VK_NULL_HANDLE;
 		uint32_t ParamsOffset = 0;
 		bool Forward = false;
+		const MaterialGraph::CompiledGraph* Cut = nullptr;   // it has holes, that its shadow has too
 		// Path tracer: the compiled graph and its inputs instead of a pipeline
 		const MaterialGraph::CompiledGraph* Compiled = nullptr;
 		uint32_t ParamsSize = 0;
