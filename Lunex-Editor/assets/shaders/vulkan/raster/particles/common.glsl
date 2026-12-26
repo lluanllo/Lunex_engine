@@ -22,6 +22,8 @@ struct Emitter {
 	ivec4 Ring;        // first born, how many, capacity, slots that can hold a living one (the new ones are the last of them)
 	ivec4 Flags;       // 1 ground 2 scene 4 lit 8 additive 16 texture 32 program 64 trail; entity; seed; born before
 	ivec4 Trail;       // points of each one, where the last step began and how many it went on, bits: share of the next
+	mat4 ToGas;        // from the world to the cells of the gas domain they are in
+	vec4 Gas, Pull;    // cells of it (0: none), side of one in meters; x share of the gas's speed they take per second
 };
 const int kGround = 1, kScene = 2, kLit = 4, kAdditive = 8, kTexture = 16, kProgram = 32, kTrail = 64;
 

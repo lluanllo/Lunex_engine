@@ -7,6 +7,7 @@
 
 #include "Scene/Scene.h"
 #include "Scene/Components.h"
+#include "Scene/Components/GasPresets.h"
 #include "Scene/Components/ParticlePresets.h"
 #include "Scene/World/World.h"
 #include "Editor/Sculpt/TerrainActions.h"
@@ -87,6 +88,54 @@ namespace Lunex {
 			if (effect.OnMesh) FitFlames(scene, e, nodes);
 			if (auto* editor = GeometryNodesPanel::Get()) editor->Open(path);
 			return e;
+		}
+
+		// A gas domain with its sources and particles as children, its floor at `at`
+		Entity GasEffect(Scene& scene, EntityOperations& ops, const char* name, const GasPresets::Setup& setup, const glm::vec3& at) {
+			Entity domain = Named(scene, ops, name);
+			domain.AddComponent<GasDomainComponent>(setup.Domain);
+			auto& place = domain.GetComponent<TransformComponent>();
+			place.Scale = setup.Size;
+			place.Translation = at + glm::vec3(0.0f, 0.5f * setup.Size.y, 0.0f);
+			for (const GasPresets::Source& s : setup.Sources) {
+				Entity source = Named(scene, ops, s.Name);
+				source.AddComponent<GasSourceComponent>(s.Settings);
+				auto& t = source.GetComponent<TransformComponent>();
+				t.Translation = at + s.Position;
+				t.Scale = s.Size;
+				ops.Parent({ source }, domain);
+			}
+			for (const GasPresets::Emitter& e : setup.Emitters) {
+				Entity emitter = Named(scene, ops, e.Name);
+				emitter.AddComponent<ParticleSystemComponent>(e.Particles);
+				if (e.Feeds) emitter.AddComponent<GasSourceComponent>(*e.Feeds);
+				emitter.GetComponent<TransformComponent>().Translation = at + e.Position;
+				ops.Parent({ emitter }, domain);
+			}
+			return domain;
+		}
+
+		// The active mesh on fire: a source as large as it, in a box with room for the flames
+		Entity FireOn(Scene& scene, EntityOperations& ops, Entity mesh) {
+			glm::vec3 lo(std::numeric_limits<float>::max()), hi(-lo);
+			const glm::mat4 world = scene.GetWorldTransform(mesh);
+			for (const auto& part : mesh.GetComponent<MeshComponent>().MeshModel->GetMeshes()) {
+				glm::vec3 mn, mx;
+				Mesh::TransformAABB(world, part->GetAABBMin(), part->GetAABBMax(), mn, mx);
+				lo = glm::min(lo, mn);
+				hi = glm::max(hi, mx);
+			}
+			const glm::vec3 size = glm::max(hi - lo, glm::vec3(0.05f));
+			const float wide = std::max(size.x, size.z);
+			GasPresets::Setup setup;
+			setup.Size = { size.x + wide * 1.2f, size.y + std::max(wide, size.y) * 1.6f, size.z + wide * 1.2f };
+			setup.Domain.Resolution = 144;
+			GasPresets::Source fire{ "Flames", { 0.0f, 0.5f * size.y, 0.0f }, size * 1.16f, {} };
+			fire.Settings.Shape = GasSourceComponent::SourceShape::Box;
+			fire.Settings.BreakUp = 0.35f;
+			fire.Settings.BreakUpSize = wide * 0.25f;
+			setup.Sources.push_back(fire);
+			return GasEffect(scene, ops, "Fire", setup, { 0.5f * (lo.x + hi.x), lo.y, 0.5f * (lo.z + hi.z) });
 		}
 
 		bool HasDirectionalLight(Scene& scene) {
@@ -196,6 +245,28 @@ namespace Lunex {
 			ImGui::EndMenu();
 		}
 		if (ImGui::BeginMenu("Effects")) {
+			if (ImGui::BeginMenu("Fire And Smoke")) {
+				const glm::vec3 at = placeAt ? *placeAt : glm::vec3(0.0f);
+				for (const auto& preset : GasPresets::All()) {
+					if (ImGui::MenuItem(preset.Name)) {
+						GasPresets::Setup setup;
+						preset.Fill(setup);
+						created = GasEffect(scene, ops, preset.Name, setup, at);
+						placed = true;
+					}
+					ImGui::SetItemTooltip("%s", preset.Help);
+				}
+				ImGui::Separator();
+				Entity active = selection.GetActive();
+				if (ImGui::MenuItem("Fire On Selection", nullptr, false, active && active.HasComponent<MeshComponent>() && active.GetComponent<MeshComponent>().MeshModel)) { created = FireOn(scene, ops, active); placed = true; }
+				ImGui::SetItemTooltip("The selected mesh in flames");
+				ImGui::Separator();
+				if (ImGui::MenuItem("Empty Gas Domain")) { created = GasEffect(scene, ops, "Gas Domain", {}, at); placed = true; }
+				if (ImGui::MenuItem("Gas Source")) created = With<GasSourceComponent>(scene, ops, "Gas Source");
+				ImGui::SetItemTooltip("Feeds the gas domains it is in");
+				ImGui::EndMenu();
+			}
+			ImGui::SetItemTooltip("Fire, smoke and explosions simulated in a box of voxels");
 			if (ImGui::MenuItem("Particle System")) created = With<ParticleSystemComponent>(scene, ops, "Particle System");
 			if (ImGui::BeginMenu("Particle Effect")) {
 				for (const auto& preset : ParticlePresets::All()) {

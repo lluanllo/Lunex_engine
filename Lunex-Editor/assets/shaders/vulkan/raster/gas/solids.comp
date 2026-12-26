@@ -1,0 +1,32 @@
+// Compute:
+// The solids of the scene in the cells: w 1 inside one, xyz its velocity there
+#version 450
+#define GAS_BRICKS readonly
+#include "gas_common.glsl"
+layout(local_size_x = 4, local_size_y = 4, local_size_z = 4) in;
+layout(set = 1, binding = 7, rgba16f) uniform writeonly image3D uOut;
+layout(set = 1, binding = 9, std430) readonly buffer SolidVoxels { uint Bits[]; };   // of the meshes, one per cell
+
+bool Inside(GasSolid s, vec3 g) {
+	vec3 p = (s.ToShape * vec4(g, 1.0)).xyz;
+	// (thinner than a cell: still a wall)
+	vec3 half_ = max(s.Shape.xyz, vec3(D.Step.y * 0.51));
+	if (s.Shape.w < 0.5) return length(p / half_) < 1.0;
+	if (s.Shape.w < 1.5) return all(lessThan(abs(p), half_));
+	return length(p.xz / half_.xz) < 1.0 && abs(p.y) < half_.y;
+}
+
+void main() {
+	ivec3 c = ivec3(gl_GlobalInvocationID);
+	if (any(greaterThanEqual(c, imageSize(uOut)))) return;
+	vec3 g = vec3(c) + 0.5;
+	vec4 found = vec4(0.0);
+	int cell = (c.z * D.Size.y + c.y) * D.Size.x + c.x;
+	if (D.Counts.w != 0 && (Bits[cell >> 5] >> (cell & 31) & 1u) != 0u) found.w = 1.0;
+	for (int i = 0; i < D.Counts.y; i++) {
+		GasSolid s = D.Solids[i];
+		if (!Inside(s, g)) continue;
+		found = vec4(s.Velocity.xyz + cross(s.Spin.xyz, (g - s.Middle.xyz) * D.Step.y), 1.0);
+	}
+	imageStore(uOut, c, found);
+}

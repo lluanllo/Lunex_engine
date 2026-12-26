@@ -55,7 +55,7 @@ Gather (`GatherLights`, `DrawGatherer::GatherMeshes` / `GatherMeshParticles`, `G
 | 3 | `GBuffer` | `DeferredPasses.cpp` |
 | 4 | `AmbientOcclusion` | `ScreenSpacePasses.cpp` |
 | 5 | `Lighting` (+ sky) | `DeferredPasses.cpp` |
-| 6 | `ScreenSpaceGI` (skipped when probes light the view), `ScreenSpaceReflections`, then `Volume` (below) | `ScreenSpacePasses.cpp`, `VolumePass.cpp` |
+| 6 | `ScreenSpaceGI` (skipped when probes light the view), `ScreenSpaceReflections`, then `Volume` and `Gas` (below) | `ScreenSpacePasses.cpp`, `VolumePass.cpp`, `GasPass.cpp` |
 | 7 | `Transparent` (glass, blended, scene 2D), then `Particles` (GPU emitters, below) | `TransparentPass.cpp`, `ParticlePass.cpp` |
 | 8 | `TemporalAA`, `Upscale` (DLSS or the engine's own) | `TemporalAAPass.cpp`, `UpscalePass.cpp` |
 | 9 | `GodRays`, `DepthOfField`, `MotionBlur`, `Bloom` (+ flare), `EyeMeter::Count` (below) | `GodRaysPass.cpp`, `LensPasses.cpp`, `MotionBlurPass.cpp`, `Frame/EyeMeter.cpp` |
@@ -114,6 +114,19 @@ Cost, `particles` of the GPU timer, median of 120 frames in two runs, RTX 4070 L
 | about 20,000 with trails of 16 points, same setting | 0.18 ms |
 
 These sprites are 4 to 7 cm at 11 m. Large ones that cover the screen in many layers (thick smoke near the camera) cost by the pixels they cover and were not measured.
+
+**Gas domains** (`GasDomainComponent`, `GasSourceComponent`; `SceneRenderer/Gas/GasSimulation`, `Gather/GasGatherer`, `raster/gas`): fire, smoke and explosions solved in a box of voxels and ray marched. Vulkan only.
+
+- **Two grids over one box** (`Renderer/Gas/GasGrid.h`, tested). Velocity and pressure on the faces of `Cells`; the medium (temperature, fuel, smoke, fuel burnt per second; RGBA16F) in voxels of half their side. `Resolution` is that of the medium along the longest side, times `Quality::GasResolution`; 6 million voxels at most.
+- **A step** (1/90 to 1/40 s, two per frame at most, in the first view of the frame; half as often out of the view): list of bricks of 8 voxels with gas; obstacles; curl; velocity (advection, buoyancy, confinement, turbulence, wind); sources; divergence, less where the gas burns (expansion); pressure by a multigrid V cycle that starts from the last one (`pressure.comp`; `faces.comp` says how open each face is at every level); medium by MacCormack with limits, then burning, cooling and fading.
+- **Particles and gas.** A source with Shape = Particles feeds the gas along the way of each particle of its GPU emitter: `splat.comp` adds them up in a buffer of integers per cell, `source.comp` reads it. The other way around, `GasPull` of an emitter makes `simulate.comp` take the speed of the gas. The gas moves before the particles in a frame, so it reads those of the frame before.
+- **Obstacles**: cubes, spheres and cylinders exactly, with their motion; skinned meshes as a cylinder; any other mesh as voxels made in a worker (`Renderer/Gas/GasSolids`), again when it moves. An entity with a Gas Source does not block, nor one with shape keys.
+- **Light.** The gas gives off light by its temperature (Planck) as much as it stops it. `glow.comp` averages it in boxes, `light.comp` gathers fire, sun, sky and lamps per cell. The whole fire is read back as one point light of the scene two frames later (`GatherGasLights`).
+- **When it costs nothing**: a domain without gas nor anything that feeds it is not gathered, and its memory goes away after 300 frames. A view takes the 8 nearest of the others.
+- **Traps.** Expansion times Fuel is an exponent: over 5 the blast fills the box. A source keeps the time (Speed) of the domain it hangs from; the particles keep that of the scene. Each step takes about 63 descriptor sets: a new pass changes `kSetsPerStep`.
+- Design taken from Niagara Fluids (particles that write to the grid), NVIDIA Flow (velocity coarser than density, fuel and burning), Houdini Pyro (order of the solver), GPU Gems 3 chapter 30 (MacCormack) and Dunn, GDC 2015 (bricks and indirect dispatch).
+
+Cost, `gas` of the GPU timer, median of three runs, RTX 4070 Laptop, 1920x1080: explosion of 176 in a room with columns that fills the view, 5.3 ms (the whole frame 10.8); campfire of 144 near the camera, 2.3 ms; the sandbox scene FireAndExplosions (five domains at once), 6.7 to 11 ms by view, whole frame 12.2 to 16.4 (one run).
 
 **Volume pass.** The World Volume is computed in a grid fitted to the view (`Volumes/FroxelFog`, `raster/lib/fog_grid.glsl`): columns of 8 pixels (wider above 1080 rows, never more than 135 rows) and slices that end at `distance * (i / slices)^2` along the ray. Four compute steps, `raster/volume/fog_*.comp`:
 
@@ -195,6 +208,7 @@ The light of a lamp on its way to a surface or to a point of the air is not dimm
 | Skinning | Done | Done | Done (compute) |
 | Wireframe, selection outline, grid | Done (editor) | Done | Done (post passes) |
 | Sprites, circles, world text, billboard particles | Done | Done | Done (raster overlay) |
+| Fire, smoke and explosions (gas domains) | no | Done | drawn over the traced image: not in its light |
 | GPU particles (sprites) | no (the CPU moves 4000 at most) | Done | Done (raster overlay) |
 | Mesh particles | Done | Done | Done |
 | Mesh levels of detail | shadows only (`ShadowLod`) | camera and shadows, automatic | full meshes |
@@ -314,6 +328,7 @@ Rules:
 | `EffectSamples` | `SSRMaxSteps`, `SSGIRays`, `MotionBlurSamples`, `GodRaysSamples` (both APIs) |
 | `TracedResolution` | `RenderScale` and `MovingScale` of the path tracer. With ray reconstruction, `Quality::UpscaleMode` picks a mode of less resolution than `DlssQuality` when the factor asks for it, never one of more |
 | `RasterResolution` | the mode of the raster upscaler (`AntiAliasing` 3 or 4), chosen the same way. Without an upscaler it does nothing |
+| `GasResolution` | voxels along a side of the gas domains (Vulkan): 0.6 Low, 0.8 Medium, 1 High, 1.25 Ultra |
 | `Detail` | the levels of detail of the meshes (Vulkan raster): the error allowed on screen is `1 / Detail` pixels (0.4 Low, 0.7 Medium, 1 High, 2 Ultra). 0 turns them off, for the camera and the shadows |
 
 - Editor: Settings > Render > Quality. Game: `settings.SetText("Quality.Level", "Low")` or the `options` service (saved for the player). Build profile: override `Quality.Level = Low`. Benchmark scripts: `Post: {QualityLevel: 0}` or a factor by name.

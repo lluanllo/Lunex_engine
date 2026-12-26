@@ -1,0 +1,25 @@
+// Compute:
+// How much more gas leaves each cell than enters it, less what grows there because it burns: what the pressure has
+// to take away. tA = medium, tB = velocity, tC = solids
+#version 450
+#define GAS_BRICKS readonly
+#include "gas_common.glsl"
+#include "gas_faces.glsl"
+layout(local_size_x = 4, local_size_y = 4, local_size_z = 4) in;
+layout(set = 1, binding = 7, r32f) uniform writeonly image3D uOut;
+
+void main() {
+	ivec3 c = ivec3(gl_GlobalInvocationID);
+	if (any(greaterThanEqual(c, D.Size.xyz))) return;
+	float d = 0.0;
+	if (texelFetch(tC, c, 0).w <= 0.5) {
+		bool wall;
+		for (int a = 0; a < 3; a++) {
+			ivec3 next = c;
+			next[a]++;
+			d += FaceVelocity(next, a, wall) - FaceVelocity(c, a, wall);
+		}
+		d -= D.Grow.x * texture(tA, (vec3(c) + 0.5) / vec3(D.Size.xyz)).w * D.Step.y;
+	}
+	imageStore(uOut, c, vec4(d));
+}

@@ -37,6 +37,7 @@
 #include "Scene/Systems/GeometryNodesSystem.h"
 #include "Scene/Systems/TerrainSystem.h"
 #include "Scene/Systems/VolumeSystem.h"
+#include "Scene/Systems/GasSystem.h"
 #include "Scene/Systems/RagdollSystem.h"
 #include "Scene/Systems/UISystem.h"
 #include "Scene/Systems/AudioSystem.h"
@@ -153,6 +154,11 @@ namespace Lunex {
 		auto volumes = std::make_unique<VolumeSystem>();
 		volumes->OnAttach(m_Context);
 		m_Systems.push_back(std::move(volumes));
+
+		// Gas (priority: 300) - the time of fire, smoke and explosions
+		auto gas = std::make_unique<GasSystem>();
+		gas->OnAttach(m_Context);
+		m_Systems.push_back(std::move(gas));
 
 		// Animation System (priority: 300) - after scripts/physics, before rendering
 		auto animationSystem = std::make_unique<AnimationSystem>();
@@ -727,6 +733,14 @@ namespace Lunex {
 
 	template<>
 	void Scene::OnComponentAdded<VolumeComponent>(Entity entity, VolumeComponent& component) {
+	}
+
+	template<>
+	void Scene::OnComponentAdded<GasDomainComponent>(Entity entity, GasDomainComponent& component) {
+	}
+
+	template<>
+	void Scene::OnComponentAdded<GasSourceComponent>(Entity entity, GasSourceComponent& component) {
 	}
 
 	template<>

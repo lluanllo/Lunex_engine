@@ -104,6 +104,33 @@ namespace Lunex::DebugGizmos {
 		}
 	}
 
+	void DrawGas(Scene& scene, Entity active) {
+		const auto related = [&](Entity e) {   // it, its parent or one of its children
+			return active && (e == active || scene.GetParent(e) == active || scene.GetParent(active) == e);
+		};
+		for (auto id : scene.GetAllEntitiesWith<GasDomainComponent>()) {
+			Entity e{ id, &scene };
+			if (!scene.IsHidden(id)) Renderer2D::DrawWireBox(scene.GetWorldTransform(e), { 1.0f, 0.62f, 0.25f, related(e) ? 0.9f : 0.18f });
+		}
+		for (auto id : scene.GetAllEntitiesWith<GasSourceComponent>()) {
+			Entity e{ id, &scene };
+			if (scene.IsHidden(id) || !related(e)) continue;
+			const auto& s = e.GetComponent<GasSourceComponent>();
+			if (s.Shape == GasSourceComponent::SourceShape::Particles) continue;   // (the emitter's own gizmo shows where)
+			const glm::mat4 world = scene.GetWorldTransform(e);
+			const glm::vec4 color = s.IsFeeding() ? glm::vec4(1.0f, 0.35f, 0.1f, 1.0f) : glm::vec4(0.75f, 0.5f, 0.4f, 0.7f);
+			if (s.Shape == GasSourceComponent::SourceShape::Sphere) Renderer2D::DrawWireSphere(world, color);
+			else if (s.Shape == GasSourceComponent::SourceShape::Box) Renderer2D::DrawWireBox(world, color);
+			else Renderer2D::DrawWireCylinder(world, color);
+			// Where it blows
+			if (glm::length(s.Velocity) > 0.05f) {
+				const glm::vec3 from(world[3]);
+				glm::vec3 to = from + glm::mat3(glm::normalize(world[0]), glm::normalize(world[1]), glm::normalize(world[2])) * s.Velocity * 0.25f;
+				Renderer2D::DrawLine(from, to, color);
+			}
+		}
+	}
+
 	void DrawNavigation(Scene& scene) {
 		auto box = [](const glm::mat4& world, const glm::vec3& size, const glm::vec4& color) { Renderer2D::DrawWireBox(world * glm::scale(glm::mat4(1.0f), size), color); };
 		for (auto id : scene.GetAllEntitiesWith<NavMeshVolumeComponent>()) {

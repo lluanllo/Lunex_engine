@@ -16,7 +16,7 @@ namespace Lunex::VulkanScene {
 		VkMemoryRequirements req;
 		vkGetBufferMemoryRequirements(ctx.GetDevice(), b.Handle, &req);
 		b.Memory = ctx.Allocate(req, props);
-		vkBindBufferMemory(ctx.GetDevice(), b.Handle, b.Memory.Memory, b.Memory.Offset);
+		if (b.Memory.IsValid()) vkBindBufferMemory(ctx.GetDevice(), b.Handle, b.Memory.Memory, b.Memory.Offset);
 		b.Size = size;
 		return b;
 	}

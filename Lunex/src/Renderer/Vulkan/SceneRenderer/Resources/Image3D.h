@@ -2,7 +2,7 @@
 
 /**
  * @file Image3D.h
- * @brief A 3D RGBA16F image of the scene renderer that compute shaders write and any shader samples: always in
+ * @brief A 3D image of the scene renderer that compute shaders write and any shader samples: always in
  * the GENERAL layout. Destroyed once the frames in flight are done with it.
  */
 
@@ -15,7 +15,7 @@ namespace Lunex::VulkanScene {
 	class Image3D {
 	public:
 		// Null when it cannot be created
-		static std::unique_ptr<Image3D> Create(uint32_t width, uint32_t height, uint32_t depth);
+		static std::unique_ptr<Image3D> Create(uint32_t width, uint32_t height, uint32_t depth, VkFormat format = VK_FORMAT_R16G16B16A16_SFLOAT);
 		~Image3D();
 		Image3D(const Image3D&) = delete;
 		Image3D& operator=(const Image3D&) = delete;

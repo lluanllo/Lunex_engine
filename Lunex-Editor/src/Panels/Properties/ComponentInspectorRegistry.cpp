@@ -35,6 +35,8 @@ namespace Lunex {
 				Entry<GeometryNodesComponent>("Geometry Nodes", DrawGeometryNodes),
 				Entry<TerrainComponent>("Terrain", DrawTerrain),
 				Entry<VolumeComponent>("Volume", DrawVolume),
+				Entry<GasDomainComponent>("Gas Domain", DrawGasDomain),
+				Entry<GasSourceComponent>("Gas Source", DrawGasSource),
 				// Animation
 				Entry<AnimatorComponent>("Animator", DrawAnimator),
 				Entry<RigComponent>("Rig", DrawRig),

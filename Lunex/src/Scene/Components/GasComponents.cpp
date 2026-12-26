@@ -1,0 +1,27 @@
+#include "stpch.h"
+#include "GasComponents.h"
+
+#include <cmath>
+
+namespace Lunex {
+
+	GasDomainComponent& GasDomainComponent::operator=(const GasDomainComponent& other) {
+		if (this == &other) return *this;
+#define LNX_COPY(Field) Field = other.Field;
+		LNX_GAS_DOMAIN_FIELDS(LNX_COPY)
+#undef LNX_COPY
+		State.Epoch++;
+		State.Time = 0.0;
+		return *this;
+	}
+
+	bool GasSourceComponent::IsFeeding() const {
+		if (!Enabled) return false;
+		double t = Age - static_cast<double>(Delay);
+		if (t < 0.0) return false;
+		if (Duration <= 0.0f) return true;
+		if (Repeat > 0.0f) t = std::fmod(t, static_cast<double>(std::max(Repeat, Duration)));
+		return t < static_cast<double>(Duration);
+	}
+
+}

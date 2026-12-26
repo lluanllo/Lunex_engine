@@ -50,6 +50,8 @@ namespace Lunex::VulkanScene::Passes {
 	// 2d. World volume (fog of the World Output's Volume input, Volumes/FroxelFog) and local volumes laid over the
 	// opaque HDR image
 	void Volume(PassContext& pc, const glm::mat4& prevViewProj, bool pathTrace, bool localVolumes);
+	// 2e. Fire, smoke and explosions (Gas/GasSimulation): their step, and themselves over the opaque image
+	void Gas(PassContext& pc, SceneFrameData& data);
 	// 3. Transparent HDR pass: sorted glass / blended graph materials over the refraction copy, 2D scene batches
 	// Glass, then the scene's 2D batches through `viewProjection`
 	void Transparent(PassContext& pc, const std::vector<DrawItem>& transparent, const DrawLists& lists, const Packed2D& batches, const glm::mat4& viewProjection);

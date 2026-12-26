@@ -1,0 +1,48 @@
+// Compute:
+// How open the faces between the cells are, for the pressure solver: xyz the lower faces of the cell along x, y, z (on an
+// open side of the box 2: the air outside is half a cell away), w the sum of the six. PP.P.x 0 from the solids (tA);
+// else from the level with twice the cells (tA): each face is as open as the four it is made of
+#version 450
+#define GAS_BRICKS readonly
+#include "gas_common.glsl"
+layout(local_size_x = 4, local_size_y = 4, local_size_z = 4) in;
+layout(set = 1, binding = 7, rgba16f) uniform writeonly image3D uOut;
+layout(push_constant) uniform Params { ivec4 P; } PP;
+
+float Side(int axis, int side) { return (D.Counts.z & (1 << (2 * axis + side))) != 0 ? 2.0 : 0.0; }
+
+float LowerFace(ivec3 c, int a, ivec3 n) {
+	if (PP.P.x == 0) {
+		if (c[a] < n[a] && texelFetch(tA, c, 0).w > 0.5) return 0.0;
+		if (c[a] == 0) return Side(a, 0);
+		ivec3 before = c;
+		before[a]--;
+		if (texelFetch(tA, before, 0).w > 0.5) return 0.0;
+		return c[a] == n[a] ? Side(a, 1) : 1.0;
+	}
+	int b = (a + 1) % 3, d = (a + 2) % 3;
+	ivec3 m = textureSize(tA, 0);
+	float sum = 0.0;
+	for (int i = 0; i < 4; i++) {
+		ivec3 f = c * 2;
+		f[b] += i & 1;
+		f[d] += i >> 1;
+		if (f[a] < m[a]) sum += texelFetch(tA, f, 0)[a];
+		else { f[a]--; sum += texelFetch(tA, f, 0).w > 0.0 ? Side(a, 1) : 0.0; }
+	}
+	return sum * 0.25;
+}
+
+void main() {
+	ivec3 c = ivec3(gl_GlobalInvocationID), n = imageSize(uOut);
+	if (any(greaterThanEqual(c, n))) return;
+	vec3 lower;
+	float sum = 0.0;
+	for (int a = 0; a < 3; a++) {
+		ivec3 next = c;
+		next[a]++;
+		lower[a] = LowerFace(c, a, n);
+		sum += lower[a] + LowerFace(next, a, n);
+	}
+	imageStore(uOut, c, vec4(lower, sum));
+}
