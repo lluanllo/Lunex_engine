@@ -66,9 +66,7 @@ namespace Lunex::Inspectors {
 				ApplySoftBodyPreset(like, preset);
 				const bool chosen = SameMaterial(like, c);
 				if (i % 3) SameLine();
-				if (chosen) ImGui::PushStyleColor(ImGuiCol_Button, ImGui::GetStyleColorVec4(ImGuiCol_ButtonActive));
-				if (ImGui::Button(SoftBodyPresetName(preset), { width, 0.0f })) ApplySoftBodyPreset(c, preset);
-				if (chosen) ImGui::PopStyleColor();
+				if (Button(SoftBodyPresetName(preset), chosen ? ButtonVariant::Primary : ButtonVariant::Default, ButtonSize::Small, { width, 0.0f })) ApplySoftBodyPreset(c, preset);
 			}
 			PropertyFloat("Stiffness", c.Stiffness, 0.2f, 0.1f, 20000.0f, "kPa. Jelly 8, a cushion 12, flesh 25, rubber 300");
 			PropertySlider("Keeps Volume", c.KeepsVolume, 0.0f, 1.0f, "%.2f", "0: like foam, it gives way without bulging much. 1: like water, what sinks on one side comes out on the others");

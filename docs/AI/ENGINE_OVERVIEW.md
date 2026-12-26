@@ -80,6 +80,7 @@ Everything in `Lunex/src`, `Lunex-Editor/src` and `Lunex-Runtime/src` is interna
 | Character controller (kinematic capsule) | Done | `Lunex/src/Scene/Systems/CharacterSystem3D.h` |
 | Cloth, ragdolls | Done | `Lunex/src/Scene/Systems/ClothSystem.h`, `Lunex/src/Scene/Systems/RagdollSystem.h` |
 | Destruction: Voronoi pieces, links that break by force, wear and weight | Done on Bullet; one level of pieces, 500 at most in one object | `Lunex/src/Scene/Systems/DestructionSystem.h`, `Lunex/src/Physics/Destruction/PieceGraph.h`, `Lunex/src/Geometry/Operations/MeshFracture.h` |
+| Soft bodies: volume, dents, inflation, tied to rigid bodies and bones | Done (CPU, XPBD); no tearing, 4096 cells at most in one | `Lunex/src/Scene/Systems/SoftBodySystem.h`, `Lunex/src/Physics/SoftBody/SoftBodySolver.h`, `Lunex/src/Physics/SoftBody/SoftLattice.h` |
 | 2D physics (Box2D) | Partial: no layers, queries or contact events for scripts | `Lunex/src/Scene/Systems/PhysicsSystem2D.h` |
 
 ### Animation
