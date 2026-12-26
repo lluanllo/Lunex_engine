@@ -147,7 +147,7 @@ namespace Lunex::VulkanScene {
 			const auto it = m_Shared.find(result.Share);
 			if (it == m_Shared.end() || it->second.Key != result.Key) continue;   // freed while its job ran
 			SharedMesh& shared = it->second;
-			if (!result.Lods.Levels.empty()) shared.LodIndices = UploadStatic(result.Lods.Indices.data(), result.Lods.Indices.size() * sizeof(uint32_t), VK_BUFFER_USAGE_INDEX_BUFFER_BIT);
+			if (!result.Lods.Levels.empty()) shared.LodIndices = UploadStatic(result.Lods.Indices.data(), result.Lods.Indices.size() * sizeof(uint32_t), VK_BUFFER_USAGE_INDEX_BUFFER_BIT | RayTracingUsage());
 			if (result.Runs) {
 				const MeshClusters& c = result.Clusters;
 				shared.Clusters = UploadStatic(c.Clusters.data(), c.Clusters.size() * sizeof(MeshCluster), VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT);

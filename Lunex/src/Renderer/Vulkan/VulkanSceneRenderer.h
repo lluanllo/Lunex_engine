@@ -171,6 +171,7 @@ namespace Lunex {
 			uint32_t Ticks[96] = {};
 			float MoreSamples = 0.0f;   // adaptive, per pixel
 			float PathMB = 0.0f, VideoMB = 0.0f, BudgetMB = 0.0f;   // of the split paths, of the process, available to it
+			float StructureMB = 0.0f; uint32_t Triangles = 0;        // bottom level structures; what the instances add up to, at their levels
 		};
 		struct Statistics {
 			uint32_t DrawCalls = 0, ShadowDrawCalls = 0, Triangles = 0, Culled = 0, Meshes = 0, Lights = 0;
