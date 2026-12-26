@@ -909,7 +909,7 @@ project "Lunex-Tests"
         "Lunex/src/Renderer/PostProcess/EyeAdaptation.cpp", "Lunex/src/Renderer/Sky/DaySky.cpp",
         "Lunex/src/Renderer/Lod/MeshLods.cpp", "vendor/meshoptimizer/allocator.cpp", "vendor/meshoptimizer/simplifier.cpp",
         "Lunex/src/Geometry/Data/Attribute.cpp", "Lunex/src/Geometry/Data/GeoMesh.cpp", "Lunex/src/Geometry/Data/GeometrySet.cpp", "Lunex/src/Geometry/Data/ParticleEmitter.cpp",
-        "Lunex/src/Geometry/Fields/Field.cpp", "Lunex/src/Geometry/Operations/CurveOperations.cpp", "Lunex/src/Geometry/Operations/MeshDecimate.cpp", "Lunex/src/Geometry/Operations/MeshFracture.cpp", "Lunex/src/Physics/Destruction/PieceGraph.cpp", "Lunex/src/Geometry/Operations/MeshOperations.cpp",
+        "Lunex/src/Geometry/Fields/Field.cpp", "Lunex/src/Geometry/Operations/CurveOperations.cpp", "Lunex/src/Geometry/Operations/MeshDecimate.cpp", "Lunex/src/Geometry/Operations/MeshFracture.cpp", "Lunex/src/Physics/Destruction/PieceGraph.cpp", "Lunex/src/Physics/SoftBody/SoftLattice.cpp", "Lunex/src/Physics/SoftBody/SoftBodySolver.cpp", "Lunex/src/Geometry/Operations/MeshOperations.cpp",
         "Lunex/src/Geometry/Operations/MeshPrimitives.cpp", "Lunex/src/Geometry/Operations/ParticleOperations.cpp", "Lunex/src/Geometry/Nodes/AttributeNodes.cpp", "Lunex/src/Geometry/Nodes/CurveNodes.cpp",
         "Lunex/src/Geometry/Nodes/GeometryOperationNodes.cpp", "Lunex/src/Geometry/Nodes/InputNodes.cpp", "Lunex/src/Geometry/Nodes/MeshOperationNodes.cpp", "Lunex/src/Geometry/Nodes/MeshPrimitiveNodes.cpp",
         "Lunex/src/Geometry/Nodes/NodeDefinitions.cpp", "Lunex/src/Geometry/Nodes/ParticleNodes.cpp", "Lunex/src/Geometry/Nodes/PointInstanceNodes.cpp", "Lunex/src/Geometry/Nodes/TextureNodes.cpp",

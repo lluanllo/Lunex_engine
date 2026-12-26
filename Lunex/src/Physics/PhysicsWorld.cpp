@@ -34,6 +34,7 @@ namespace Lunex {
                 if (!(a->m_collisionFilterGroup & b->m_collisionFilterMask) || !(b->m_collisionFilterGroup & a->m_collisionFilterMask)) return false;
                 const auto* first = static_cast<const btCollisionObject*>(a->m_clientObject);
                 const auto* second = static_cast<const btCollisionObject*>(b->m_clientObject);
+                if (BodyOwner::IsSoft(first) || BodyOwner::IsSoft(second)) return false;
                 if (BodyOwner::IsLightPiece(first) && BodyOwner::IsLightPiece(second)) return false;
                 const bool one = BodyOwner::IsHitBox(first), other = BodyOwner::IsHitBox(second);
                 return !((one && other) || (one && IsSolidLevel(second)) || (other && IsSolidLevel(first)));

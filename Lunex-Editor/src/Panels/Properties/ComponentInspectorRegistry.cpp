@@ -85,6 +85,7 @@ namespace Lunex {
 				Entry<CharacterController3DComponent>("Character Controller 3D", DrawCharacterController3D, "Walks, climbs steps and jumps"),
 				Entry<JointComponent>("Joint", DrawJoint, "Ties it to another body: hinge, spring, rope"),
 				Entry<DestructibleComponent>("Destructible", DrawDestructible, "Breaks into pieces where it is hit"),
+				Entry<SoftBodyComponent>("Soft Body", DrawSoftBody, "Gives way and comes back: jelly, a cushion, a tyre"),
 				Entry<ClothComponent>("Cloth", DrawCloth, "A flag or a curtain"),
 				Entry<RagdollComponent>("Ragdoll", DrawRagdoll, "The skeleton falls as a body"),
 				Entry<Rigidbody2DComponent>("Rigidbody 2D", DrawRigidbody2D, "Falls and collides in 2D"),

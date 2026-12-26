@@ -8,6 +8,7 @@
 #include "Renderer/Renderer2D.h"
 #include "Physics/Debug/ColliderWireframe.h"
 #include "Scene/Systems/NavigationSystem.h"
+#include "Scene/Systems/SoftBodySystem.h"
 
 #include <glm/gtc/matrix_transform.hpp>
 
@@ -144,6 +145,23 @@ namespace Lunex::DebugGizmos {
 			glm::vec3 to = glm::vec3(world * glm::vec4((*cracks)[i + 1], 1.0f));
 			Renderer2D::DrawLine(glm::vec3(world * glm::vec4((*cracks)[i], 1.0f)), to, { 1.0f, 0.75f, 0.35f, 0.85f });
 		}
+	}
+
+	void DrawSoftBody(Scene& scene, Entity active) {
+		if (!active || !active.HasComponent<SoftBodyComponent>() || scene.IsHidden(active)) return;
+		auto& soft = active.GetComponent<SoftBodyComponent>();
+		soft.Inspected = true;
+		std::vector<glm::vec3> lines, attached;
+		SoftBodySystem::CellsOf(scene, active, lines, attached);
+		if (lines.size() < 60000)
+			for (size_t i = 0; i + 1 < lines.size(); i += 2) {
+				glm::vec3 to = lines[i + 1];
+				Renderer2D::DrawLine(lines[i], to, { 0.45f, 0.85f, 1.0f, 0.55f });
+			}
+		const glm::vec4 held(1.0f, 0.62f, 0.2f, 1.0f);
+		for (const glm::vec3& p : attached) Renderer2D::DrawWireBox(glm::scale(glm::translate(glm::mat4(1.0f), p), glm::vec3(0.03f)), held);
+		if (soft.Attached == SoftBodyComponent::Hold::Around && scene.GetMode() == SceneMode::Edit)
+			Renderer2D::DrawWireSphere(glm::scale(glm::translate(glm::mat4(1.0f), glm::vec3(scene.GetWorldTransform(active) * glm::vec4(soft.AttachPoint, 1.0f))), glm::vec3(soft.AttachRadius)), held);
 	}
 
 	void DrawNavigation(Scene& scene) {

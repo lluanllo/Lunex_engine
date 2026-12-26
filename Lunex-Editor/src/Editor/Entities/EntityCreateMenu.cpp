@@ -315,6 +315,28 @@ namespace Lunex {
 				for (Entity e : c.Selection.GetAll())
 					if (e.HasComponent<MeshComponent>() && !e.HasComponent<DestructibleComponent>()) { ApplyDestructiblePreset(e.AddComponent<DestructibleComponent>(), DestructiblePreset::Concrete); }
 			}, nullptr, mesh });
+			struct Soft { const char* Name; const char* Help; SoftBodyPreset Of; ModelType Shape; glm::vec3 Size; };
+			static const Soft softs[] = {
+				{ "Jelly Cube", "Gives way under what falls on it, and wobbles", SoftBodyPreset::Jelly, ModelType::Cube, glm::vec3(1.0f) },
+				{ "Soft Ball", "A rubber ball that flattens and bounces", SoftBodyPreset::Rubber, ModelType::Sphere, glm::vec3(1.0f) },
+				{ "Cushion", "Foam: what falls on it stops there", SoftBodyPreset::Cushion, ModelType::Cube, { 2.0f, 0.5f, 2.0f } },
+			};
+			for (const Soft& soft : softs)
+				items.push_back({ "Physics", soft.Name, soft.Help, Icon::Physics, kPhysics, [&c, &soft] {
+					c.Created = MeshEntity(c.World, c.Operations, soft.Name, soft.Shape);
+					ApplySoftBodyPreset(c.Created.AddComponent<SoftBodyComponent>(), soft.Of);
+					auto& place = c.Created.GetComponent<TransformComponent>();
+					place.Scale = soft.Size;
+					place.Translation = c.At + glm::vec3(0.0f, 0.5f * soft.Size.y + 0.02f, 0.0f);
+					c.Placed = true;   // (it stands on the floor)
+				} });
+			items.push_back({ "Physics", "Make Selection Soft", "What is selected gives way like jelly", Icon::Physics, kPhysics, [&c] {
+				for (Entity e : c.Selection.GetAll()) {
+					if (!e.HasComponent<MeshComponent>() || e.HasComponent<SoftBodyComponent>()) continue;
+					if (e.HasComponent<Rigidbody3DComponent>()) e.RemoveComponent<Rigidbody3DComponent>();
+					ApplySoftBodyPreset(e.AddComponent<SoftBodyComponent>(), SoftBodyPreset::Jelly);
+				}
+			}, nullptr, mesh });
 			items.push_back({ "Physics", "Cloth", "A flag or a curtain that the wind and the bodies move", Icon::Physics, kPhysics, [&c, pointed] {
 				c.Created = With<ClothComponent>(c.World, c.Operations, "Cloth");
 				if (!pointed) c.Created.GetComponent<TransformComponent>().Translation = { 0.0f, 2.0f, 0.0f };

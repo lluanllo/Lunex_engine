@@ -31,20 +31,17 @@
 
 namespace Lunex::Inspectors {
 
-	namespace {
-		// The collision layers of the project
-		void PropertyLayer(int& layer) {
-			std::vector<std::string> names;
-			std::vector<int> layers;
-			int index = 0;
-			for (int i = 0; i < PhysicsLayers::kCount; i++) {
-				if (PhysicsLayers::Get().Names[i].empty() && i != layer) continue;
-				if (i == layer) index = static_cast<int>(layers.size());
-				names.push_back(PhysicsLayers::Name(i));
-				layers.push_back(i);
-			}
-			if (UI::PropertyDropdown("Layer", index, names, "Collision layer: which ones it collides with is in Project Settings > Physics")) layer = layers[static_cast<size_t>(index)];
+	void PropertyLayer(int& layer) {
+		std::vector<std::string> names;
+		std::vector<int> layers;
+		int index = 0;
+		for (int i = 0; i < PhysicsLayers::kCount; i++) {
+			if (PhysicsLayers::Get().Names[i].empty() && i != layer) continue;
+			if (i == layer) index = static_cast<int>(layers.size());
+			names.push_back(PhysicsLayers::Name(i));
+			layers.push_back(i);
 		}
+		if (UI::PropertyDropdown("Layer", index, names, "Collision layer: which ones it collides with is in Project Settings > Physics")) layer = layers[static_cast<size_t>(index)];
 	}
 
 	void DrawRigidbody3D(Entity entity, InspectorContext&) {

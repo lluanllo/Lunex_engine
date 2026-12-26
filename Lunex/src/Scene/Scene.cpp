@@ -19,6 +19,7 @@
 #include "Scene/Systems/PhysicsSystem2D.h"
 #include "Scene/Systems/PhysicsSystem3D.h"
 #include "Scene/Systems/DestructionSystem.h"
+#include "Scene/Systems/SoftBodySystem.h"
 #include "Scene/Systems/CharacterSystem3D.h"
 #include "Scene/Systems/ScriptSystem.h"
 #include "Scene/Systems/SceneRenderSystem.h"
@@ -155,6 +156,11 @@ namespace Lunex {
 		auto destruction = std::make_unique<DestructionSystem>();
 		destruction->OnAttach(m_Context);
 		m_Systems.push_back(std::move(destruction));
+
+		// Soft bodies (priority: 212) - they move inside of the physics step
+		auto softBodies = std::make_unique<SoftBodySystem>();
+		softBodies->OnAttach(m_Context);
+		m_Systems.push_back(std::move(softBodies));
 
 		// Volumes (priority: 300) - the noise of smoke and clouds drifts while playing
 		auto volumes = std::make_unique<VolumeSystem>();
@@ -751,6 +757,10 @@ namespace Lunex {
 
 	template<>
 	void Scene::OnComponentAdded<DestructibleComponent>(Entity entity, DestructibleComponent& component) {
+	}
+
+	template<>
+	void Scene::OnComponentAdded<SoftBodyComponent>(Entity entity, SoftBodyComponent& component) {
 	}
 
 	template<>

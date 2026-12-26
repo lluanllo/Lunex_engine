@@ -5,6 +5,7 @@
 #include "Physics/PhysicsLayers.h"
 #include "Scene/Components.h"
 #include "Scene/Entity.h"
+#include "Scene/Systems/SoftBodySystem.h"
 
 #include <algorithm>
 #include <cmath>
@@ -39,6 +40,13 @@ namespace Lunex {
 				callback.m_collisionFilterGroup = proxy->m_collisionFilterGroup;
 				callback.m_collisionFilterMask = proxy->m_collisionFilterMask;
 			}
+		}
+
+		// The soft body whose skin it touched
+		SoftBodyComponent* SoftOf(entt::registry& registry, const btCollisionObject* o) {
+			if (!BodyOwner::IsSoft(o)) return nullptr;
+			const entt::entity owner = BodyOwner::Of(o);
+			return registry.valid(owner) ? registry.try_get<SoftBodyComponent>(owner) : nullptr;
 		}
 
 		struct SweepHit : btCollisionWorld::ClosestConvexResultCallback {
@@ -216,6 +224,7 @@ namespace Lunex {
 	void CharacterSystem3D::Step(CharacterController3DComponent& c, glm::vec3& position, float dt) {
 		Capsule& r = *Of(c);
 		btDiscreteDynamicsWorld* world = World();
+		entt::registry& registry = *m_Context->Registry;
 		const float skin = std::clamp(c.SkinWidth, 0.005f, c.Radius * 0.5f), walkable = std::cos(glm::radians(std::clamp(c.MaxSlopeAngle, 0.0f, 89.0f)));
 		const glm::vec3 up(0.0f, 1.0f, 0.0f);
 		auto place = [&](const glm::vec3& p) {
@@ -257,8 +266,14 @@ namespace Lunex {
 		// ---- Collide and slide ----
 		auto push = [&](const Touch& t) {
 			auto* body = const_cast<btRigidBody*>(btRigidBody::upcast(t.Object));
-			if (!body || body->isStaticOrKinematicObject()) return;
 			const glm::vec3 n = -t.Normal;
+			if (auto* soft = SoftOf(registry, t.Object)) {
+				glm::vec3 moves(0.0f);
+				SoftBodySystem::GetVelocity(*soft, moves);
+				if (const float closing = glm::dot(c.Velocity - moves, n); closing > 0.0f) SoftBodySystem::Push(*soft, t.Point, n * (closing * c.PushMass * 0.1f), c.Radius);
+				return;
+			}
+			if (!body || body->isStaticOrKinematicObject()) return;
 			const float closing = glm::dot(c.Velocity - Glm(body->getLinearVelocity()), n);
 			if (closing <= 0.0f) return;
 			// Like somebody of PushMass: light things move at once, heavy ones hardly
@@ -342,6 +357,7 @@ namespace Lunex {
 					const auto* body = btRigidBody::upcast(t.Object);
 					c.GroundObject = t.Object;
 					// Its weight on what it stands on
+					if (auto* soft = SoftOf(registry, t.Object)) SoftBodySystem::Push(*soft, t.Point, Glm(world->getGravity()) * (c.PushMass * dt), c.Radius);
 					if (body && !body->isStaticOrKinematicObject()) {
 						auto* moving = const_cast<btRigidBody*>(body);
 						moving->activate();

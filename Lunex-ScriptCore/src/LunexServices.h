@@ -282,6 +282,19 @@ namespace Lunex {
 		int   (*Explode)(const float* center, float radius, float force, float upwards);
 	};
 
+	// "Lunex.SoftBodies": SoftBodyComponent
+	struct SoftBodyService {
+		enum Value { Stiffness = 0, Inflation, Damping, Friction, GravityScale, Mass, Volume };   // Mass and Volume are only read
+		uint32_t Size;
+		bool  (*Has)(void* entity);
+		bool  (*Push)(void* entity, const float* point, const float* impulse, float radius);   // N s, shared by what is within `radius`
+		bool  (*SetVelocity)(void* entity, const float* velocity, const float* spin);          // spin: radians/s, may be null
+		bool  (*GetVelocity)(void* entity, float* velocity);
+		void  (*SetValue)(void* entity, int which, float value);
+		float (*GetValue)(void* entity, int which);
+		void  (*Attach)(void* entity, int where, void* to, const char* bone);                  // where: 0 nothing, 1 bottom, 2 top, 3 around its point
+	};
+
 	// "Lunex.Animators": the Animator and its animation graph
 	struct AnimatorService {
 		uint32_t Size;
@@ -1018,6 +1031,43 @@ namespace Lunex {
 
 	private:
 		const DestructionService* m_T;
+		void* m_E;
+	};
+
+	// softBody.Push(hitPoint, direction * 30.0f), softBody.SetInflation(1.4f)...
+	class SoftBodyAPI {
+	public:
+		enum class Where { Nothing = 0, Bottom, Top, Around };
+		SoftBodyAPI(const SoftBodyService* table = nullptr, void* entity = nullptr) : m_T(table), m_E(entity) {}
+
+		bool Exists() const                 { return m_T && m_T->Has(m_E); }
+		// An impulse (N s) at a point of the world, shared by what is within `radius`
+		bool Push(const Vec3& point, const Vec3& impulse, float radius = 0.1f) {
+			const float p[3] = { point.x, point.y, point.z }, i[3] = { impulse.x, impulse.y, impulse.z };
+			return m_T && m_T->Push(m_E, p, i, radius);
+		}
+		// Works on one that has just been instantiated
+		bool SetVelocity(const Vec3& velocity) { const float v[3] = { velocity.x, velocity.y, velocity.z }; return m_T && m_T->SetVelocity(m_E, v, nullptr); }
+		Vec3 GetVelocity() const            { float v[3] = { 0.0f, 0.0f, 0.0f }; if (m_T) m_T->GetVelocity(m_E, v); return { v[0], v[1], v[2] }; }
+		// Times its volume at rest: it swells and lifts what is on it, or goes flat
+		void SetInflation(float times)      { Set(SoftBodyService::Inflation, times); }
+		float GetInflation() const          { return Get(SoftBodyService::Inflation); }
+		void SetStiffness(float kPa)        { Set(SoftBodyService::Stiffness, kPa); }
+		float GetStiffness() const          { return Get(SoftBodyService::Stiffness); }
+		void SetDamping(float damping)      { Set(SoftBodyService::Damping, damping); }
+		void SetFriction(float friction)    { Set(SoftBodyService::Friction, friction); }
+		void SetGravityScale(float scale)   { Set(SoftBodyService::GravityScale, scale); }
+		float GetMass() const               { return Get(SoftBodyService::Mass); }
+		// What it takes up now, times the one at rest: less than 1 while something squeezes it
+		float GetVolume() const             { return Get(SoftBodyService::Volume); }
+		// To an entity (and one of its bones), as they are now; null: to its own place
+		void Attach(Where where, void* to = nullptr, const char* bone = nullptr) { if (m_T) m_T->Attach(m_E, static_cast<int>(where), to, bone); }
+		void Release()                      { Attach(Where::Nothing); }
+
+	private:
+		void Set(int which, float value)    { if (m_T) m_T->SetValue(m_E, which, value); }
+		float Get(int which) const          { return m_T ? m_T->GetValue(m_E, which) : 0.0f; }
+		const SoftBodyService* m_T;
 		void* m_E;
 	};
 

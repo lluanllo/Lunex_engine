@@ -13,6 +13,7 @@
 #include "Physics/PhysicsExplosion.h"
 #include "Scene/Systems/AudioSystem.h"
 #include "Scene/Systems/DestructionSystem.h"
+#include "Scene/Systems/SoftBodySystem.h"
 #include "Scene/Systems/RagdollSystem.h"
 #include "Scene/Systems/UISystem.h"
 #include "Interface/UIText.h"
@@ -376,6 +377,15 @@ namespace Lunex::Blueprint::Detail {
 			const auto status = d ? DestructionSystem::StatusOf(*d) : DestructionSystem::Status{};
 			x.SetF(n, "Broken", status.Broken ? 1.0f : 0.0f);
 			x.SetF(n, "In Place", status.Pieces ? static_cast<float>(status.Holding) / static_cast<float>(status.Pieces) : 1.0f);
+		});
+		action("BP.PushSoftBody", "Push Soft Body", "Physics", 190.0f, { Target(), P("Point", PinType::Vec3), P("Impulse", PinType::Vec3), PF("Radius", 0.2f) }, {}, [](Exec& x, const Node& n) {
+			if (auto* s = Get<SoftBodyComponent>(x.E(n))) SoftBodySystem::Push(*s, x.V3(n, "Point"), x.V3(n, "Impulse"), x.F(n, "Radius"));
+		});
+		action("BP.SetSoftBody", "Set Soft Body", "Physics", 190.0f, { Target(), PF("Inflation", 1.0f), PF("Stiffness", 20.0f) }, {}, [](Exec& x, const Node& n) {
+			if (auto* s = Get<SoftBodyComponent>(x.E(n))) { s->Inflation = x.F(n, "Inflation"); s->Stiffness = x.F(n, "Stiffness"); }
+		}).Description = "Inflation: times its volume at rest. Stiffness: kPa";
+		action("BP.ReleaseSoftBody", "Release Soft Body", "Physics", 180.0f, { Target() }, {}, [](Exec& x, const Node& n) {
+			if (auto* s = Get<SoftBodyComponent>(x.E(n))) s->Attached = SoftBodyComponent::Hold::Nothing;
 		});
 		action("BP.Teleport", "Teleport", "Physics", 160.0f, { Target(), P("Position", PinType::Vec3), P("Stop", PinType::Bool, glm::vec4(1.0f)) }, {}, [](Exec& x, const Node& n) {
 			Entity e = x.E(n);

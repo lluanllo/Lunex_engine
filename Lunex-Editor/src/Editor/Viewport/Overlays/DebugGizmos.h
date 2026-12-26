@@ -29,6 +29,8 @@ namespace Lunex {
 		void DrawGas(Scene& scene, Entity active);
 		// Where the active object will break
 		void DrawCracks(Scene& scene, Entity active);
+		// The cells of a soft body, and the points that something holds
+		void DrawSoftBody(Scene& scene, Entity active);
 
 	}
 
