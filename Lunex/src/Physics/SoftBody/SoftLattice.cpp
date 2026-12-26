@@ -5,6 +5,7 @@
 #include <cmath>
 #include <limits>
 #include <unordered_map>
+#include <unordered_set>
 
 namespace Lunex {
 
@@ -99,7 +100,14 @@ namespace Lunex {
 				tetra.InverseRest = glm::inverse(rest);
 				tetra.Volume = glm::determinant(rest) / 6.0f * fill.back();
 				Tetras.push_back(tetra);
+				for (int i = 0; i < 4; i++) for (int k = i + 1; k < 4; k++) Edges.emplace_back(std::min(tetra.P[i], tetra.P[k]), std::max(tetra.P[i], tetra.P[k]));
 			}
+		}
+		// (in the order of the cells, that is how they lie in memory)
+		{
+			std::unordered_set<uint64_t> seen;
+			seen.reserve(Edges.size());
+			std::erase_if(Edges, [&](const glm::uvec2& e) { return !seen.insert(uint64_t(e.x) << 32 | e.y).second; });
 		}
 
 		Share.assign(Points.size(), 0.0f);

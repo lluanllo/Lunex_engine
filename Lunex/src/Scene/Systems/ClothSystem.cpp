@@ -8,6 +8,8 @@
 #include "Resources/Mesh/Model.h"
 #include "Core/JobSystem/JobSystem.h"
 #include "Cloth/ClothColliders.h"
+#include "Physics/SoftBody/SoftBodySolver.h"
+#include "Scene/Systems/SoftBodySystem.h"
 
 #include <algorithm>
 #include <cmath>
@@ -255,6 +257,24 @@ namespace Lunex {
 			// Where the particles can get during this step
 			const glm::vec3 reach(cloth.Thickness + kMaxSpeed * dt);
 			work.Colliders = Cloth::Gather(overlap.Objects, mn - reach, mx + reach, cloth.Thickness);
+
+			// The sweeps of a step are against things that stay where they are. A soft body swells and swings: what it went
+			// through since the last step goes out with it
+			for (btCollisionObject* o : overlap.Objects) {
+				if (!BodyOwner::IsSoft(o)) continue;
+				const entt::entity owner = BodyOwner::Of(o);
+				const auto* soft = m_Context->Registry->valid(owner) ? m_Context->Registry->try_get<SoftBodyComponent>(owner) : nullptr;
+				const SoftBody* body = soft ? SoftBodySystem::BodyIn(*soft) : nullptr;
+				if (!body) continue;
+				const SoftProbe probe(*body, cloth.Thickness);
+				for (auto& p : particles) {
+					glm::vec3 normal;
+					float depth;
+					if (p.InvMass == 0.0f || !probe.Out(p.Position, cloth.Thickness, normal, depth)) continue;
+					p.Position += normal * depth;
+					p.Velocity += normal * std::max(depth / dt - glm::dot(p.Velocity, normal), 0.0f) * 0.5f;
+				}
+			}
 		}
 
 	}

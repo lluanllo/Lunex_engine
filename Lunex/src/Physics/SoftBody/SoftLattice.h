@@ -55,6 +55,7 @@ namespace Lunex {
 		std::vector<std::array<uint32_t, 8>> Cells;
 		std::array<uint32_t, 9> First{};
 		std::vector<SoftTetra> Tetras;                    // five in each cell, in order
+		std::vector<glm::uvec2> Edges;                    // of those tetrahedra, each one once
 		std::vector<SoftBinding> Skin;                    // points all over the surface: what touches
 		float SkinSpacing = 0.1f;
 		glm::vec3 CellSize{ 0.0f }, Center{ 0.0f };       // Center: of mass

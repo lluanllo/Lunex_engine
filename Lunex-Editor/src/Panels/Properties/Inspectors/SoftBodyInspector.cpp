@@ -71,7 +71,7 @@ namespace Lunex::Inspectors {
 				if (chosen) ImGui::PopStyleColor();
 			}
 			PropertyFloat("Stiffness", c.Stiffness, 0.2f, 0.1f, 20000.0f, "kPa. Jelly 8, a cushion 12, flesh 25, rubber 300");
-			PropertySlider("Keeps Volume", c.KeepsVolume, 0.0f, 1.0f, "%.2f", "0: foam, it just shrinks. 1: like water, what sinks on one side comes out on the others");
+			PropertySlider("Keeps Volume", c.KeepsVolume, 0.0f, 1.0f, "%.2f", "0: like foam, it gives way without bulging much. 1: like water, what sinks on one side comes out on the others");
 			PropertyFloat("Damping", c.Damping, 0.05f, 0.0f, 50.0f, "How soon it stops wobbling");
 			PropertyFloat("Density", c.Density, 2.0f, 0.1f, 20000.0f, "kg per cubic metre. Water is 1000");
 			PropertyFloat("Friction", c.Friction, 0.01f, 0.0f, 5.0f);

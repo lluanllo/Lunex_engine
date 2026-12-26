@@ -307,7 +307,7 @@ namespace Lunex {
 			const SoftMaterial old = body.Material;
 			SoftMaterial& m = body.Material;
 			m.Young = std::max(component.Stiffness, 0.01f) * 1000.0f;
-			m.Poisson = std::clamp(component.KeepsVolume, 0.0f, 1.0f) * 0.49f;
+			m.Poisson = glm::mix(SoftMaterial::kLeastPoisson, 0.49f, std::clamp(component.KeepsVolume, 0.0f, 1.0f));
 			m.Damping = std::max(component.Damping, 0.0f);
 			m.Friction = std::max(component.Friction, 0.0f);
 			m.Inflation = std::clamp(component.Inflation, 0.05f, 20.0f);
@@ -442,6 +442,10 @@ namespace Lunex {
 				SoftColliderSet& set = group->Sets.back();
 				for (size_t c = 0; c < set.Colliders.size(); c++) {
 					set.Colliders[c]->Rigid = rigidOf(set.Objects[c]);
+					// (a character leans on it with its weight, CharacterSystem3D: its capsule, that nothing stops, would go
+					// after it down to the floor)
+					const entt::entity owner = BodyOwner::Of(set.Objects[c]);
+					if (const auto* character = registry.valid(owner) ? registry.try_get<CharacterController3DComponent>(owner) : nullptr) set.Colliders[c]->Inset = std::max(character->SkinWidth, 0.02f);
 					member.Colliders.push_back(set.Colliders[c].get());
 				}
 				const int holder = m.Holder ? rigidOf(m.Holder) : -1;
@@ -593,6 +597,8 @@ namespace Lunex {
 	namespace {
 		SoftBody* BodyOf(const SoftBodyComponent& component) { return component.Runtime ? component.Runtime->Body.get() : nullptr; }
 	}
+
+	const SoftBody* SoftBodySystem::BodyIn(const SoftBodyComponent& component) { return BodyOf(component); }
 
 	bool SoftBodySystem::Push(SoftBodyComponent& component, const glm::vec3& point, const glm::vec3& impulse, float radius) {
 		SoftBody* body = BodyOf(component);

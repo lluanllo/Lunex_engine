@@ -26,7 +26,7 @@ namespace Lunex {
 
 		// ---- Material ----
 		float Stiffness = 20.0f;           // kPa (Young's modulus): jelly 5, a cushion 15, a tyre 1000
-		float KeepsVolume = 0.9f;          // 0: like foam; 1: like water, what sinks on one side comes out on the others
+		float KeepsVolume = 0.9f;          // 0: like foam, it hardly bulges; 1: like water, what sinks on one side comes out on the others
 		float Damping = 1.5f;              // of its wobble, 1/s
 		float Dents = 0.0f;                // strain from which it does not come back; 0: it always does
 		float Density = 400.0f;            // kg per cubic metre

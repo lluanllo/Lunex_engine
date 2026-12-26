@@ -26,6 +26,7 @@ class btCollisionObject;
 namespace Lunex {
 
 	class SoftShape;
+	class SoftBody;
 	struct SoftBodyComponent;
 
 	class SoftBodySystem : public ISceneSystem, private PhysicsTick {
@@ -46,6 +47,8 @@ namespace Lunex {
 
 		// ---- While playing. False: it has no body yet ----
 
+		// The moving body itself, for who touches it on its own (cloth). Null: it is not running
+		static const SoftBody* BodyIn(const SoftBodyComponent& component);
 		static bool Push(SoftBodyComponent& component, const glm::vec3& point, const glm::vec3& impulse, float radius);   // N s
 		static bool SetVelocity(SoftBodyComponent& component, const glm::vec3& velocity, const glm::vec3& spin);
 		static bool GetVelocity(const SoftBodyComponent& component, glm::vec3& velocity);

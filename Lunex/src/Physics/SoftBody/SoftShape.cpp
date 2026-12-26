@@ -4,15 +4,61 @@
 #include "Core/JobSystem/JobSystem.h"
 #include "Resources/Mesh/Model.h"
 
+#include <algorithm>
 #include <chrono>
 #include <limits>
 #include <map>
 #include <tuple>
+#include <unordered_map>
 
 namespace Lunex {
 
 	namespace {
 		constexpr size_t kHullTriangles = 1200;
+		constexpr size_t kMostRefined = 60000;   // vertices of a mesh from where it is left as it is
+
+		Vertex Between(const Vertex& a, const Vertex& b) {
+			Vertex v = a;   // (its bones: they do not move it here)
+			const auto unit = [](const glm::vec3& x, const glm::vec3& or_) { const float l = glm::length(x); return l > 1e-6f ? x / l : or_; };
+			v.Position = (a.Position + b.Position) * 0.5f;
+			v.Normal = unit(a.Normal + b.Normal, a.Normal);
+			v.Tangent = unit(a.Tangent + b.Tangent, a.Tangent);
+			v.Bitangent = unit(a.Bitangent + b.Bitangent, a.Bitangent);
+			v.TexCoords = (a.TexCoords + b.TexCoords) * 0.5f;
+			return v;
+		}
+
+		// A flat face of two triangles cannot sink in its middle: edges longer than a cell are cut in two, again and again.
+		// Whether one is cut depends on its ends only, so faces that meet there go on meeting
+		void Refine(std::vector<Vertex>& vertices, std::vector<uint32_t>& indices, const glm::vec3& perCell) {
+			for (int again = 0; again < 8 && vertices.size() < kMostRefined; again++) {
+				std::unordered_map<uint64_t, uint32_t> middles;
+				std::vector<uint32_t> next;
+				next.reserve(indices.size() * 2);
+				const auto middle = [&](uint32_t a, uint32_t b) -> uint32_t {
+					if (glm::length((vertices[a].Position - vertices[b].Position) * perCell) <= 1.3f) return std::numeric_limits<uint32_t>::max();
+					const auto [it, added] = middles.try_emplace(uint64_t(std::min(a, b)) << 32 | std::max(a, b), static_cast<uint32_t>(vertices.size()));
+					if (added) vertices.push_back(Between(vertices[a], vertices[b]));
+					return it->second;
+				};
+				constexpr uint32_t none = std::numeric_limits<uint32_t>::max();
+				for (size_t t = 0; t + 2 < indices.size(); t += 3) {
+					uint32_t v[3] = { indices[t], indices[t + 1], indices[t + 2] };
+					uint32_t m[3] = { middle(v[0], v[1]), middle(v[1], v[2]), middle(v[2], v[0]) };   // m[i]: after v[i]
+					const int cuts = (m[0] != none) + (m[1] != none) + (m[2] != none);
+					const auto add = [&](uint32_t a, uint32_t b, uint32_t c) { next.insert(next.end(), { a, b, c }); };
+					if (cuts == 0) { add(v[0], v[1], v[2]); continue; }
+					if (cuts == 3) { add(v[0], m[0], m[2]); add(m[0], v[1], m[1]); add(m[2], m[1], v[2]); add(m[0], m[1], m[2]); continue; }
+					// (turned until the first side is cut, and with two, the last one is not)
+					while (m[0] == none || (cuts == 2 && m[2] != none)) { std::rotate(v, v + 1, v + 3); std::rotate(m, m + 1, m + 3); }
+					add(m[0], v[1], cuts == 2 ? m[1] : v[2]);
+					if (cuts == 2) add(m[0], m[1], v[2]);
+					add(v[0], m[0], v[2]);
+				}
+				indices.swap(next);
+				if (middles.empty()) break;
+			}
+		}
 	}
 
 	// What the worker writes: it does not touch the shape, which may be gone by then
@@ -42,7 +88,13 @@ namespace Lunex {
 		}
 		auto lattice = std::make_shared<SoftLattice>(positions, indices, Detail);
 		if (!lattice->Empty()) {
+			positions.clear();
+			indices.clear();
 			for (Part& part : Parts) {
+				Refine(part.Vertices, part.Indices, Scale / lattice->CellSize);
+				const uint32_t first = static_cast<uint32_t>(positions.size());
+				for (const Vertex& v : part.Vertices) positions.push_back(v.Position * Scale);
+				for (uint32_t i : part.Indices) indices.push_back(first + i);
 				part.Bindings.reserve(part.Vertices.size());
 				for (const Vertex& v : part.Vertices) part.Bindings.push_back(lattice->Bind(v.Position * Scale));
 			}

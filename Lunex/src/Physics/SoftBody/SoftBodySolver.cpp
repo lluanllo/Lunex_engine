@@ -4,6 +4,7 @@
 #include <algorithm>
 #include <cmath>
 #include <limits>
+#include <optional>
 
 #include <xmmintrin.h>
 
@@ -11,6 +12,8 @@ namespace Lunex {
 
 	namespace {
 		constexpr float kMaxSpeed = 80.0f;       // of a point, m/s
+		constexpr float kRubbing = 0.004f;       // seconds of internal friction for each unit of damping
+		constexpr float kRolling = 0.15f;        // of the size of what it stands on, for each unit of damping: how far off its weight is held
 		constexpr float kPushOut = 3.0f;         // how fast it gets out of what it is already inside of, m/s
 	}
 
@@ -152,7 +155,7 @@ namespace Lunex {
 		// What touches a member, for a whole step: which tetrahedron of the other a point of its skin may enter
 		struct Near { int Of = 0, In = 0; uint32_t Skin = 0, Tetra = 0; glm::vec3 At{ 0.0f }, Normal{ 0.0f }; };   // At, Normal: the surface there, at rest
 		// What touched in this substep
-		struct Touched { int Of = 0, Rigid = -1; uint32_t Skin = 0; const Near* Other = nullptr; glm::vec3 Normal{ 0.0f }; };
+		struct Touched { int Of = 0, Rigid = -1; uint32_t Skin = 0; const Near* Other = nullptr; glm::vec3 Normal{ 0.0f }; float Impulse = 0.0f; };
 
 		// Four at a time, or one
 		struct Four {
@@ -242,10 +245,10 @@ namespace Lunex {
 
 		static void Elastic(SoftBody& body, float h) {
 			const SoftMaterial& m = body.Material;
-			const float young = std::max(m.Young, 1.0f), poisson = std::clamp(m.Poisson, 0.0f, 0.495f);
+			const float young = std::max(m.Young, 1.0f), poisson = std::clamp(m.Poisson, SoftMaterial::kLeastPoisson, 0.495f);
 			Elasticity e;
 			e.Mu = young / (2.0f * (1.0f + poisson));
-			e.Lambda = std::max(young * poisson / ((1.0f + poisson) * (1.0f - 2.0f * poisson)), e.Mu * 0.05f);
+			e.Lambda = young * poisson / ((1.0f + poisson) * (1.0f - 2.0f * poisson));
 			e.RestJ = 1.0f + e.Mu / e.Lambda;
 			e.H2 = h * h;
 			e.Grow = 1.0f / std::cbrt(std::max(m.Inflation, 0.01f));
@@ -291,9 +294,25 @@ namespace Lunex {
 			}
 		}
 
-		// Its points towards moving as one piece. Touching something, that piece turns less and less too: what is soft
-		// does not roll or rock for long
-		static void Damp(SoftBody& body, bool touching, float h) {
+		// What stops it from rolling, N m s: what comes back up behind the middle of what it stands on pushes less than what
+		// goes down before it. Goes with how wide that is
+		static float RollingBrake(const SoftIsland& island, int member, const std::vector<Touched>& touched) {
+			const SoftBody& body = *island.Members[member].Body;
+			float whole = 0.0f, spread = 0.0f;
+			glm::vec3 middle(0.0f);
+			for (const Touched& t : touched) if (t.Of == member && t.Impulse > 0.0f) {
+				const glm::vec3 p = body.SkinPoint(body.m_Rest->Skin[t.Skin]) - body.Position[0];
+				whole += t.Impulse;
+				middle += p * t.Impulse;
+				spread += glm::dot(p, p) * t.Impulse;
+			}
+			if (whole <= 0.0f) return 0.0f;
+			middle /= whole;
+			return whole * std::sqrt(std::max(spread / whole - glm::dot(middle, middle), 0.0f)) * std::min(kRolling * body.Material.Damping, 0.5f);
+		}
+
+		// Its points towards moving as one piece, and that piece turns less when it stands on something (`brake`)
+		static void Damp(SoftBody& body, bool touching, float brake, float h) {
 			if (body.Material.Damping <= 0.0f) return;
 			const float keep = std::exp(-body.Material.Damping * h);
 			const glm::vec3 center = body.Center(), velocity = body.LinearVelocity();
@@ -307,9 +326,32 @@ namespace Lunex {
 			}
 			const float det = glm::determinant(inertia);
 			const glm::vec3 spin = det > 1e-20f ? glm::inverse(inertia) * momentum : glm::vec3(0.0f);
+			glm::vec3 turning = touching ? spin * keep : spin;
+			if (const float speed = glm::length(turning); speed > 1e-6f && brake > 0.0f) {
+				const glm::vec3 axis = turning / speed;
+				turning = axis * std::max(speed - brake / std::max(glm::dot(axis, inertia * axis) * body.m_Mass, 1e-9f), 0.0f);
+			}
 			for (size_t i = 0; i < body.Position.size(); i++) {
-				const glm::vec3 whole = velocity + glm::cross(touching ? spin * keep : spin, body.Position[i] - center);
-				body.Velocity[i] = whole + (body.Velocity[i] - whole) * keep;
+				const glm::vec3 r = body.Position[i] - center, was = velocity + glm::cross(spin, r);
+				body.Velocity[i] = velocity + glm::cross(turning, r) + (body.Velocity[i] - was) * keep;
+			}
+		}
+
+		// What rubs inside it: two neighbours lose the speed at which they come together or part. Its finest shakes stop
+		// first, and what friction against a floor would keep feeding does not grow
+		static void Rub(SoftBody& body, float dt) {
+			const float seconds = body.Material.Damping * kRubbing;
+			if (seconds <= 0.0f || body.m_Rest->Volume <= 0.0f) return;
+			const float pull = body.Material.Young * seconds * body.m_Rest->Volume / body.m_Mass;
+			for (const glm::uvec2& edge : body.m_Rest->Edges) {
+				const float wa = body.m_InvMass[edge.x], wb = body.m_InvMass[edge.y];
+				const glm::vec3 d = body.Position[edge.y] - body.Position[edge.x];
+				const float l2 = glm::dot(d, d);
+				if (wa + wb <= 0.0f || l2 < 1e-10f) continue;
+				const float lost = pull * dt / l2;
+				const glm::vec3 impulse = d * (glm::dot(body.Velocity[edge.y] - body.Velocity[edge.x], d) / l2 * lost / ((1.0f + lost) * (wa + wb)));
+				body.Velocity[edge.x] += impulse * wa;
+				body.Velocity[edge.y] -= impulse * wb;
 			}
 		}
 
@@ -370,7 +412,7 @@ namespace Lunex {
 				for (int c = 0; c < 8; c++) slide -= body.m_Previous[cell[c]] * weights[c];
 				glm::vec3 normal;
 				float depth;
-				if (!collider->Touch(rigid.ToStart(at - slide), now, body.Material.Thickness, normal, depth) || depth <= 0.0f) continue;
+				if (!collider->Touch(rigid.ToStart(at - slide), now, body.Material.Thickness - collider->Inset, normal, depth) || depth <= 0.0f) continue;
 				normal = rigid.Rotation * (glm::conjugate(rigid.StartRotation) * normal);
 				// What it came in by goes at once; what was already in, little by little
 				depth = std::min(depth, std::max(-glm::dot(slide, normal), 0.0f) + kPushOut * h);
@@ -387,7 +429,7 @@ namespace Lunex {
 				}
 				MoveSkin(body, skin, weights, push);
 				rigid.Push(at, -push, h);
-				touched.push_back({ reach.Of, collider->Rigid, index, nullptr, normal });
+				touched.push_back({ reach.Of, collider->Rigid, index, nullptr, normal, glm::dot(push, normal) / h });
 				Report(island, reach.Of, collider, -1, at, normal, push / h);
 			}
 		}
@@ -398,51 +440,18 @@ namespace Lunex {
 			const int count = static_cast<int>(island.Members.size());
 			std::vector<glm::vec3> lo(count), hi(count);
 			for (int i = 0; i < count; i++) island.Members[i].Body->Bounds(lo[i], hi[i]);
-			std::vector<std::vector<uint32_t>> grid;
 			for (int b = 0; b < count; b++) {
 				const SoftBody& in = *island.Members[b].Body;
-				bool made = false;
-				glm::ivec3 cells(0);
-				glm::vec3 step(1.0f);
 				const float margin = in.Material.Thickness + 4.0f * dt;
 				const glm::vec3 from = lo[b] - margin, to = hi[b] + margin;
+				std::optional<SoftProbe> probe;
 				for (int a = 0; a < count; a++) {
 					if (a == b || glm::any(glm::greaterThan(lo[a], to)) || glm::any(glm::lessThan(hi[a], from))) continue;
-					if (!made) {
-						// Its cells in a grid of its own size
-						made = true;
-						const float side = std::max({ in.m_Rest->CellSize.x, in.m_Rest->CellSize.y, in.m_Rest->CellSize.z });
-						cells = glm::clamp(glm::ivec3(glm::ceil((to - from) / side)), glm::ivec3(1), glm::ivec3(40));
-						step = (to - from) / glm::vec3(cells);
-						grid.assign(static_cast<size_t>(cells.x) * cells.y * cells.z, {});
-						for (uint32_t c = 0; c < in.m_Rest->Cells.size(); c++) {
-							glm::vec3 cl(std::numeric_limits<float>::max()), ch(-cl);
-							for (uint32_t p : in.m_Rest->Cells[c]) { cl = glm::min(cl, in.Position[p]); ch = glm::max(ch, in.Position[p]); }
-							const glm::ivec3 g0 = glm::clamp(glm::ivec3((cl - margin - from) / step), glm::ivec3(0), cells - 1), g1 = glm::clamp(glm::ivec3((ch + margin - from) / step), glm::ivec3(0), cells - 1);
-							for (int z = g0.z; z <= g1.z; z++) for (int y = g0.y; y <= g1.y; y++) for (int x = g0.x; x <= g1.x; x++)
-								grid[(static_cast<size_t>(z) * cells.y + y) * cells.x + x].push_back(c);
-						}
-					}
+					if (!probe) probe.emplace(in, margin);
 					const SoftBody& of = *island.Members[a].Body;
 					for (uint32_t s = 0; s < of.m_Rest->Skin.size(); s++) {
-						const glm::vec3 p = of.SkinPoint(of.m_Rest->Skin[s]);
-						if (glm::any(glm::lessThan(p, from)) || glm::any(glm::greaterThan(p, to))) continue;
-						const glm::ivec3 g = glm::clamp(glm::ivec3((p - from) / step), glm::ivec3(0), cells - 1);
-						// The one it is in, or the one it is least out of
-						float best = -0.75f;
-						uint32_t chosen = std::numeric_limits<uint32_t>::max();
-						for (uint32_t c : grid[(static_cast<size_t>(g.z) * cells.y + g.y) * cells.x + g.x])
-							for (uint32_t t = c * 5; t < c * 5 + 5; t++) {
-								const glm::vec4 w = Inside(in, in.m_Rest->Tetras[t], p);
-								if (const float least = std::min({ w.x, w.y, w.z, w.w }); least > best) { best = least; chosen = t; }
-							}
-						if (chosen == std::numeric_limits<uint32_t>::max()) continue;
-						const SoftTetra& t = in.m_Rest->Tetras[chosen];
-						Near found{ a, b, s, chosen };
-						const glm::vec3 there = AtRest(*in.m_Rest, t, Inside(in, t, p));
-						in.m_Rest->Surface(there, found.At, found.Normal);
-						// (far from its surface and out of it: it cannot get there in this step)
-						if (glm::dot(there - found.At, found.Normal) < margin * 2.0f) meets.push_back(found);
+						Near found{ a, b, s, 0 };
+						if (probe->Find(of.SkinPoint(of.m_Rest->Skin[s]), found.Tetra, found.At, found.Normal)) meets.push_back(found);
 					}
 				}
 			}
@@ -462,6 +471,20 @@ namespace Lunex {
 			return rest.Points[t.P[0]] * w.x + rest.Points[t.P[1]] * w.y + rest.Points[t.P[2]] * w.z + rest.Points[t.P[3]] * w.w;
 		}
 
+		// How deep the point `w` of a tetrahedron is under the surface that at rest is at `at`. `normal`: the one there at
+		// rest, and then the one it has now
+		static float Depth(const SoftBody& body, const SoftTetra& t, const glm::vec4& w, const glm::vec3& at, float thickness, glm::vec3& normal) {
+			const float d = glm::dot(AtRest(*body.m_Rest, t, w) - at, normal);
+			const glm::vec3 o = body.Position[t.P[0]];
+			const glm::mat3 f = glm::mat3(body.Position[t.P[1]] - o, body.Position[t.P[2]] - o, body.Position[t.P[3]] - o) * t.InverseRest;
+			if (std::abs(glm::determinant(f)) < 1e-6f) return 0.0f;
+			normal = glm::transpose(glm::inverse(f)) * normal;
+			const float steep = glm::length(normal);
+			if (steep < 1e-6f) return 0.0f;
+			normal /= steep;
+			return thickness - d / steep;
+		}
+
 		static void Meet(SoftIsland& island, const std::vector<Near>& meets, std::vector<Touched>& touched, float h) {
 			for (const Near& n : meets) {
 				SoftBody& of = *island.Members[n.Of].Body;
@@ -471,17 +494,8 @@ namespace Lunex {
 				const glm::vec3 p = of.SkinPoint(skin);
 				const glm::vec4 w = Inside(in, t, p);
 				if (std::min({ w.x, w.y, w.z, w.w }) < -1.5f) continue;
-				const float d = glm::dot(AtRest(*in.m_Rest, t, w) - n.At, n.Normal);
-				// From the shape at rest to the one it has now
-				const glm::vec3 o = in.Position[t.P[0]];
-				const glm::mat3 f = glm::mat3(in.Position[t.P[1]] - o, in.Position[t.P[2]] - o, in.Position[t.P[3]] - o) * t.InverseRest;
-				if (std::abs(glm::determinant(f)) < 1e-6f) continue;
-				glm::vec3 normal = glm::transpose(glm::inverse(f)) * n.Normal;
-				const float steep = glm::length(normal);
-				if (steep < 1e-6f) continue;
-				normal /= steep;
-				const float thickness = std::max(of.Material.Thickness, in.Material.Thickness);
-				float depth = thickness - d / steep;
+				glm::vec3 normal = n.Normal;
+				float depth = Depth(in, t, w, n.At, std::max(of.Material.Thickness, in.Material.Thickness), normal);
 				if (depth <= 0.0f) continue;
 
 				const std::array<float, 8> weights = SoftLattice::Weights(skin.At);
@@ -504,7 +518,7 @@ namespace Lunex {
 				push /= ease + other;
 				MoveSkin(of, skin, weights, push);
 				for (int c = 0; c < 4; c++) in.Position[t.P[c]] -= push * (w[c] * in.m_InvMass[t.P[c]]);
-				touched.push_back({ n.Of, -1, n.Skin, &n, normal });
+				touched.push_back({ n.Of, -1, n.Skin, &n, normal, glm::dot(push, normal) / h });
 				Report(island, n.Of, nullptr, n.In, p, normal, push / h);
 			}
 		}
@@ -553,6 +567,53 @@ namespace Lunex {
 		}
 	};
 
+	SoftProbe::SoftProbe(const SoftBody& body, float margin) : m_Body(body), m_Margin(margin) {
+		const SoftLattice& rest = *body.m_Rest;
+		body.Bounds(m_From, m_To);
+		m_From -= margin;
+		m_To += margin;
+		const float side = std::max({ rest.CellSize.x, rest.CellSize.y, rest.CellSize.z });
+		m_Cells = glm::clamp(glm::ivec3(glm::ceil((m_To - m_From) / side)), glm::ivec3(1), glm::ivec3(40));
+		m_Step = (m_To - m_From) / glm::vec3(m_Cells);
+		m_Grid.resize(static_cast<size_t>(m_Cells.x) * m_Cells.y * m_Cells.z);
+		for (uint32_t c = 0; c < rest.Cells.size(); c++) {
+			glm::vec3 lo(std::numeric_limits<float>::max()), hi(-lo);
+			for (uint32_t p : rest.Cells[c]) { lo = glm::min(lo, body.Position[p]); hi = glm::max(hi, body.Position[p]); }
+			const glm::ivec3 g0 = glm::clamp(glm::ivec3((lo - margin - m_From) / m_Step), glm::ivec3(0), m_Cells - 1), g1 = glm::clamp(glm::ivec3((hi + margin - m_From) / m_Step), glm::ivec3(0), m_Cells - 1);
+			for (int z = g0.z; z <= g1.z; z++) for (int y = g0.y; y <= g1.y; y++) for (int x = g0.x; x <= g1.x; x++)
+				m_Grid[(static_cast<size_t>(z) * m_Cells.y + y) * m_Cells.x + x].push_back(c);
+		}
+	}
+
+	bool SoftProbe::Find(const glm::vec3& p, uint32_t& tetra, glm::vec3& at, glm::vec3& normal) const {
+		if (glm::any(glm::lessThan(p, m_From)) || glm::any(glm::greaterThan(p, m_To))) return false;
+		const SoftLattice& rest = *m_Body.m_Rest;
+		const glm::ivec3 g = glm::clamp(glm::ivec3((p - m_From) / m_Step), glm::ivec3(0), m_Cells - 1);
+		// The one it is in, or the one it is least out of
+		float best = -0.75f;
+		bool any = false;
+		for (uint32_t c : m_Grid[(static_cast<size_t>(g.z) * m_Cells.y + g.y) * m_Cells.x + g.x])
+			for (uint32_t t = c * 5; t < c * 5 + 5; t++) {
+				const glm::vec4 w = SoftSolver::Inside(m_Body, rest.Tetras[t], p);
+				if (const float least = std::min({ w.x, w.y, w.z, w.w }); least > best) { best = least; tetra = t; any = true; }
+			}
+		if (!any) return false;
+		const SoftTetra& t = rest.Tetras[tetra];
+		const glm::vec3 there = SoftSolver::AtRest(rest, t, SoftSolver::Inside(m_Body, t, p));
+		rest.Surface(there, at, normal);
+		// (far from its surface and out of it: it cannot get there in this step)
+		return glm::dot(there - at, normal) < m_Margin * 2.0f;
+	}
+
+	bool SoftProbe::Out(const glm::vec3& p, float thickness, glm::vec3& normal, float& depth) const {
+		uint32_t tetra = 0;
+		glm::vec3 at;
+		if (!Find(p, tetra, at, normal)) return false;
+		const SoftTetra& t = m_Body.m_Rest->Tetras[tetra];
+		depth = SoftSolver::Depth(m_Body, t, SoftSolver::Inside(m_Body, t, p), at, thickness, normal);
+		return depth > 0.0f;
+	}
+
 	void SoftIsland::Step(const glm::vec3& gravity, float dt) {
 		Contacts.clear();
 		if (Members.empty() || dt <= 0.0f) return;
@@ -598,10 +659,10 @@ namespace Lunex {
 			SoftSolver::Calm(*this, touched);
 			for (int m = 0; m < static_cast<int>(Members.size()); m++) {
 				const bool touching = std::any_of(touched.begin(), touched.end(), [&](const auto& t) { return t.Of == m || (t.Other && t.Other->In == m); });
-				SoftSolver::Damp(*Members[m].Body, touching, h);
+				SoftSolver::Damp(*Members[m].Body, touching, touching ? SoftSolver::RollingBrake(*this, m, touched) : 0.0f, h);
 			}
 		}
-		for (Member& m : Members) SoftSolver::Dent(*m.Body, dt);
+		for (Member& m : Members) { SoftSolver::Rub(*m.Body, dt); SoftSolver::Dent(*m.Body, dt); }
 	}
 
 }

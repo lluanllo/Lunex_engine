@@ -297,7 +297,7 @@ namespace Suite_SoftBody {
 		island.Rigids.emplace_back();
 		island.Members.push_back({ &low, { &floor } });
 		island.Members.push_back({ &high, { &floor } });
-		for (int i = 0; i < 600; i++) island.Step(kGravity, kStep);
+		for (int i = 0; i < 1200; i++) island.Step(kGravity, kStep);   // (let go at once it jumps like a spring)
 		Within(high.Center().y - low.Center().y, 0.9f, 1.05f, "two soft cubes stack");
 		Within(low.Speed() + high.Speed(), 0.0f, 0.15f, "and hardly sway");
 		Check(std::any_of(island.Contacts.begin(), island.Contacts.end(), [](const auto& c) { return !c.Collider && c.Most > 0.0f; }), "and it is known that they touch");
@@ -347,7 +347,39 @@ namespace Suite_SoftBody {
 		}
 	}
 
+	// Foam pressed flat, or stood on by far more than it holds, comes back when it is let go
+	static void Foam() {
+		for (float poisson : { 0.0f, 0.4f }) for (float most : { 0.3f, 0.02f }) {
+			SoftBody b(Lattice(Box({ 2.0f, 0.6f, 2.0f }), 8), 60.0f, { 0, 0.32f, 0 }, glm::quat(1, 0, 0, 0));
+			b.Material.Young = 12000.0f; b.Material.Poisson = poisson; b.Material.Damping = 8.0f; b.Material.Friction = 0.9f;
+			Floor floor;
+			SoftIsland island;
+			island.Rigids.emplace_back();
+			island.Members.push_back({ &b, { &floor } });
+			for (int i = 0; i < 60; i++) { for (glm::vec3& p : b.Position) p = glm::vec3(p.x * 0.99f, std::min(p.y, most), p.z * 0.99f); island.Step(kGravity, kStep); }
+			for (int i = 0; i < 1200; i++) island.Step(kGravity, kStep);   // (let go at once it jumps like a spring)
+			Within(Highest(b) - Lowest(b), 0.5f, 0.7f, "foam comes back from being crushed");
+			Within(b.Volume(), 0.85f, 1.1f, "with all its volume");
+		}
+	}
+
+	// A stiff ball left on a floor stays there: nothing in how it is solved sets it rolling
+	static void Rest() {
+		SoftBody b(Lattice(Ball(0.5f), 7), 900.0f, { 0, 0.51f, 0 }, glm::quat(1, 0, 0, 0));
+		b.Material.Young = 300000.0f; b.Material.Poisson = 0.95f * 0.49f; b.Material.Damping = 1.0f; b.Material.Friction = 1.2f;
+		Floor floor;
+		SoftIsland island;
+		island.Rigids.emplace_back();
+		island.Members.push_back({ &b, { &floor } });
+		float furthest = 0.0f;
+		for (int i = 0; i < 900; i++) { island.Step(kGravity, kStep); furthest = std::max(furthest, glm::length(glm::vec2(b.Center().x, b.Center().z))); }
+		Within(furthest, 0.0f, 0.05f, "a ball left on a floor does not start to roll");
+		Within(b.Speed(), 0.0f, 0.02f, "and it stops");
+	}
+
 	static int Run() {
+		Foam();
+		Rest();
 		Lattices();
 		Free();
 		Elastic();

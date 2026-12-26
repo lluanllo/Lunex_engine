@@ -17,7 +17,9 @@ namespace Lunex {
 
 	struct SoftMaterial {
 		float Young = 20000.0f;        // Pa
-		float Poisson = 0.45f;         // 0: squashing it does not widen it; 0.49: it keeps its volume
+		// Below it (0.25 in theory) being a crumb takes less energy than its own shape: pressed hard it would stay crushed
+		static constexpr float kLeastPoisson = 0.35f;
+		float Poisson = 0.45f;         // the less, the less it widens when squashed; 0.49: it keeps its volume
 		float Damping = 1.0f;          // 1/s, of its wobble: not of its flight or its spin
 		float Friction = 0.6f;
 		float Inflation = 1.0f;        // of its volume at rest
@@ -60,6 +62,7 @@ namespace Lunex {
 		glm::vec3 Min{ 0.0f }, Max{ 0.0f };   // of what it can touch
 		int Rigid = 0;                        // in SoftIsland::Rigids
 		float Friction = 1.0f;                // times the one of the soft body
+		float Inset = 0.0f;            // metres it counts as thinner than it is
 	};
 
 	struct SoftIsland;
@@ -100,6 +103,7 @@ namespace Lunex {
 	private:
 		friend struct SoftSolver;
 		friend struct SoftIsland;
+		friend class SoftProbe;
 		std::shared_ptr<const SoftLattice> m_Rest;
 		float m_Mass = 1.0f;
 		std::vector<float> m_InvMass;
@@ -110,6 +114,24 @@ namespace Lunex {
 		std::vector<glm::vec4> m_Work;               // positions and 1 / mass, while it is being solved
 		glm::quat m_Turn{ 1.0f, 0.0f, 0.0f, 0.0f };
 		bool m_Backwards = false;
+	};
+
+	// Asks a soft body, as it is now, where its surface is. Good until it moves
+	class SoftProbe {
+	public:
+		// `margin`: how far out of it a point may be and still be answered, metres
+		SoftProbe(const SoftBody& body, float margin);
+		// The tetrahedron a point is in, or the nearest one; and the surface near it, at rest
+		bool Find(const glm::vec3& point, uint32_t& tetra, glm::vec3& at, glm::vec3& normal) const;
+		// How far a point has to go, and which way, to be `thickness` out of it. False: it already is
+		bool Out(const glm::vec3& point, float thickness, glm::vec3& normal, float& depth) const;
+
+	private:
+		const SoftBody& m_Body;
+		float m_Margin = 0.0f;
+		glm::vec3 m_From{ 0.0f }, m_To{ 0.0f }, m_Step{ 1.0f };
+		glm::ivec3 m_Cells{ 1 };
+		std::vector<std::vector<uint32_t>> m_Grid;   // cells of the lattice in each cell of a grid of the same size
 	};
 
 	// Soft bodies that may meet each other or the same rigid bodies: they move together
