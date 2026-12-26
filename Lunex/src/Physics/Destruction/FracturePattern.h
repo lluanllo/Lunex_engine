@@ -51,6 +51,7 @@ namespace Lunex {
 		const std::vector<glm::vec3>& Cracks() const;
 		// One submesh for each of the source, and the cut faces last. In the space of the source. Main thread
 		const Ref<Model>& PiecesModel();
+		bool HasModel() const { return m_Model != nullptr; }
 
 	private:
 		struct Making;

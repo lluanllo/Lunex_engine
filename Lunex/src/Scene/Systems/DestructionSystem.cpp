@@ -214,6 +214,7 @@ namespace Lunex {
 		auto& registry = *m_Context->Registry;
 		const bool playing = m_Running && IsPhysicsActiveInMode(mode);
 		btDiscreteDynamicsWorld* world = playing ? World() : nullptr;
+		bool warmed = false;
 
 		for (auto e : registry.view<DestructibleComponent>()) {
 			auto& component = registry.get<DestructibleComponent>(e);
@@ -221,6 +222,8 @@ namespace Lunex {
 			DestructionRuntime* rt = Prepare(e, component);
 			if (!rt) continue;
 			rt->SinceEffect += ts;
+			// The meshes of its pieces, before the hit that needs them: one object in each frame
+			if (!warmed && rt->Pattern->Ready() && !rt->Pattern->HasModel()) { rt->Pattern->PiecesModel(); warmed = true; }
 			// Without a body of its own its pieces are its collider, from the first moment
 			if (!rt->Open && !registry.all_of<Rigidbody3DComponent>(e) && rt->Pattern->Ready()) Open(e, component, *world);
 			if (rt->Open) { Retire(component, *world, ts); Show(e, component, false); }
