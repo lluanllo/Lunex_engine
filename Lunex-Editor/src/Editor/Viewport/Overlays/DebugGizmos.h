@@ -29,6 +29,7 @@ namespace Lunex {
 		void DrawGas(Scene& scene, Entity active);
 		// The areas of the force fields, and the way the air goes in the active one
 		void DrawForceFields(Scene& scene, Entity active);
+		void DrawLooseGround(Scene& scene, Entity active);
 		// What each joint ties, from its anchor. (The handles of the active one are of JointTool)
 		void DrawJoints(Scene& scene, Entity active);
 		// Where the active object will break

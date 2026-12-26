@@ -39,7 +39,7 @@ namespace Lunex {
 			int Group = 1, Mask = -1;
 			bool process(const btBroadphaseProxy* proxy) override {
 				auto* o = static_cast<btCollisionObject*>(proxy->m_clientObject);
-				if (o && o->hasContactResponse() && !BodyOwner::IsSoft(o) && !BodyOwner::IsHitBox(o) && (proxy->m_collisionFilterGroup & Mask) && (proxy->m_collisionFilterMask & Group)) Objects.push_back(o);
+				if (o && o->hasContactResponse() && !BodyOwner::IsSoft(o) && !BodyOwner::IsHitBox(o) && !BodyOwner::IsLooseFirm(o) && (proxy->m_collisionFilterGroup & Mask) && (proxy->m_collisionFilterMask & Group)) Objects.push_back(o);
 				return true;
 			}
 		};

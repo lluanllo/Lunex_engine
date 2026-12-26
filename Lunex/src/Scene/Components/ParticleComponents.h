@@ -142,6 +142,8 @@ namespace Lunex {
 		float EmitAccumulator = 0.0f;
 		bool BurstPending = true;
 		int PendingEmit = 0;             // Emit(n) requests from scripts/blueprints
+		struct Spray { glm::vec3 At, Velocity; float Radius; int Count; };
+		std::vector<Spray> PendingAt;    // EmitAt
 		uint32_t RandomState = 0x9E3779B9u;
 		std::string LoadedMeshPath, LoadedMaterialPath, LoadedTexturePath, LoadedPrefabPath;
 		Ref<Model> RuntimeMesh;
@@ -152,6 +154,8 @@ namespace Lunex {
 		void Play() { Playing = true; CycleTime = -std::max(Delay, 0.0f); BurstPending = true; }
 		void Stop() { Playing = false; }
 		void Emit(int count) { PendingEmit += std::max(count, 0); }
+		// Particles in the world round a point, wherever the emitter is. (One on the graphics card emits them at its own place)
+		void EmitAt(const glm::vec3& at, const glm::vec3& velocity, float radius, int count) { if (count > 0 && PendingAt.size() < 256) PendingAt.push_back({ at, velocity, radius, count }); }
 		void SetRate(float rate) { Rate = std::max(rate, 0.0f); }
 		void Clear() { Particles.clear(); Gpu.Epoch++; Gpu.Born = 0; }
 		// Its particles live on the graphics card (sprites and models with Simulation = GPU, on Vulkan)

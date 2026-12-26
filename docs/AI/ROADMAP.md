@@ -133,6 +133,8 @@ Lo que hay: simulación en CPU, con cuerpos rígidos o en GPU (`Lunex/src/Scene/
 - Superficie que se hunde, se acumula y conserva huellas, con el material que toque; arena que forma montones con su ángulo de reposo; nieve que cae y cuaja. Granos sueltos solo donde se ven.
 - Se dice con números hasta dónde llega en tiempo real.
 
+**Hecho (2026-12-26):** componente Loose Ground (nieve, arena, ceniza, barro, grava), en capa o en montón, que se posa sobre el terreno, los escalones y los tejados; huellas, surcos, cráteres, nevada y deshielo; en Vulkan, OpenGL, el trazador y el juego exportado. Los números están en KNOWN_LIMITATIONS. Falta: que el viento la arrastre y que baje su coste de dibujo en superficies grandes (con la fase R).
+
 **Se acepta cuando:** un personaje y una caja dejan huella en la nieve, y un montón de arena se derrumba al quitarle el apoyo, con su coste medido.
 
 ## R. Geometría virtual

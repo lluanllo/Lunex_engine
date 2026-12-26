@@ -320,6 +320,20 @@ namespace Lunex::ComponentSerializers::Entries {
 			});
 	}
 
+	ComponentSerializer LooseGround() {
+		return ComponentSerializer::For<LooseGroundComponent>("LooseGroundComponent",
+			[](YAML::Emitter& out, const LooseGroundComponent& c) {
+				YamlFields::WriteEnum(out, "Kind", c.Kind);
+				LNX_LOOSE_GROUND_FIELDS(LNX_YAML_WRITE_FIELD)
+			},
+			[](const YAML::Node& node, Entity entity) {
+				constexpr const char* kName = "LooseGroundComponent";
+				auto& c = entity.AddOrReplaceComponent<LooseGroundComponent>();
+				YamlFields::ReadEnum(node, "Kind", c.Kind);
+				LNX_LOOSE_GROUND_FIELDS(LNX_YAML_READ_FIELD)
+			});
+	}
+
 	ComponentSerializer SoftBody() {
 		return ComponentSerializer::For<SoftBodyComponent>("SoftBodyComponent",
 			[](YAML::Emitter& out, const SoftBodyComponent& c) {

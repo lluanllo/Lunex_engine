@@ -351,6 +351,15 @@ namespace Lunex {
 		bool  (*At)(const float* point, float* air, float* push);   // false: nothing blows nor pushes there
 	};
 
+	// "Lunex.LooseGround": snow, sand, ash and mud on the ground
+	struct LooseGroundService {
+		uint32_t Size;
+		bool  (*At)(const float* point, float* surface, float* thick, float* firm);   // false: none there
+		float (*Dig)(const float* point, float radius, float depth);                  // cubic metres that came out
+		bool  (*Pour)(const float* point, float radius, float volume);
+		void  (*SetFalls)(void* entity, float centimetres);                           // each minute
+	};
+
 	// "Lunex.Animators": the Animator and its animation graph
 	struct AnimatorService {
 		uint32_t Size;
@@ -1253,6 +1262,33 @@ namespace Lunex {
 		float Get(int which) const          { return m_T ? m_T->GetValue(m_E, which) : 0.0f; }
 		void Put(int which, const Vec3& v)  { const float a[3] = { v.x, v.y, v.z }; if (m_T) m_T->SetVector(m_E, which, a); }
 		const FireService* m_T;
+		void* m_E;
+	};
+
+	class LooseGroundAPI {
+	public:
+		LooseGroundAPI(const LooseGroundService* table = nullptr, void* entity = nullptr) : m_T(table), m_E(entity) {}
+
+		// Metres of snow or sand under (or over) a point; 0: there is none
+		float ThickAt(const Vec3& point) const { Vec3 surface; float thick = 0.0f, firm; return At(point, surface, thick, firm) ? thick : 0.0f; }
+		// Its surface, its thickness, and the height at which it holds a person
+		bool At(const Vec3& point, Vec3& surface, float& thick, float& firm) const {
+			const float p[3] = { point.x, point.y, point.z };
+			float s[3] = {};
+			thick = firm = 0.0f;
+			const bool any = m_T && m_T->At(p, s, &thick, &firm);
+			surface = Vec3(s[0], s[1], s[2]);
+			return any;
+		}
+		// A hole with its rim. Returns the cubic metres that came out
+		float Dig(const Vec3& point, float radius, float depth) { const float p[3] = { point.x, point.y, point.z }; return m_T ? m_T->Dig(p, radius, depth) : 0.0f; }
+		// Adds cubic metres (negative: takes them away), that slide until they stand
+		bool Pour(const Vec3& point, float radius, float volume) { const float p[3] = { point.x, point.y, point.z }; return m_T && m_T->Pour(p, radius, volume); }
+		// Of this entity: centimetres that fall on it each minute; negative, it melts
+		void SetFalls(float centimetres) { if (m_T) m_T->SetFalls(m_E, centimetres); }
+
+	private:
+		const LooseGroundService* m_T;
 		void* m_E;
 	};
 

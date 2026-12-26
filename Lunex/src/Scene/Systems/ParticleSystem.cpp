@@ -1,5 +1,6 @@
 #include "stpch.h"
 #include "Scene/Systems/ForceFieldSystem.h"
+#include "Scene/Systems/LooseGroundSystem.h"
 #include "ParticleSystem.h"
 
 #include "Scene/Scene.h"
@@ -261,6 +262,8 @@ namespace Lunex {
 		auto nodes = scene.GetAllEntitiesWith<GeometryNodesComponent>();
 		for (auto e : nodes)
 			for (const auto& ps : nodes.get<GeometryNodesComponent>(e).State.Particles.Emitters()) fn(e, *ps);
+		for (auto e : scene.GetAllEntitiesWith<LooseGroundComponent>())
+			if (PSC* dust = LooseGroundSystem::DustOf(Entity{ e, &scene }.GetComponent<LooseGroundComponent>())) fn(e, *dust);
 	}
 
 	// ============================================================================
@@ -308,6 +311,9 @@ namespace Lunex {
 			}
 			for (const auto& ps : effect.Emitters()) Update(scene, handle, *ps, dt, runtime);
 		}
+		if (runtime)
+			for (auto handle : m_Context->Registry->view<LooseGroundComponent>())
+				if (PSC* dust = LooseGroundSystem::DustOf(m_Context->Registry->get<LooseGroundComponent>(handle)); dust && (!dust->Particles.empty() || !dust->PendingAt.empty())) Update(scene, handle, *dust, dt, runtime);
 	}
 
 	void ParticleSystem::Update(Scene* scene, entt::entity handle, PSC& ps, float dt, bool runtime) {
@@ -321,6 +327,8 @@ namespace Lunex {
 		// ---- Emission ----
 		int toEmit = ps.PendingEmit;
 		ps.PendingEmit = 0;
+		const auto sprays = std::exchange(ps.PendingAt, {});
+		if (ps.UsesGpu()) for (const auto& spray : sprays) toEmit += spray.Count;
 		if (ps.Playing && ps.CycleTime < 0.0f) ps.CycleTime = std::min(ps.CycleTime + dt, 0.0f);   // waiting to start
 		else if (ps.Playing) {
 			const float share = ps.UsesGpu() ? 1.0f : FallbackShare(ps);
@@ -345,6 +353,18 @@ namespace Lunex {
 			return;
 		}
 		for (int i = 0; i < toEmit; i++) Spawn(scene, ps, emitter, spawnEntities);
+		for (const auto& spray : sprays) for (int i = 0; i < spray.Count; i++) {
+			const size_t before = ps.Particles.size();
+			Spawn(scene, ps, emitter, false);
+			if (ps.Particles.size() == before) break;    // (there is no place for more)
+			auto& p = ps.Particles.back();
+			const glm::vec3 way = RandomUnitVector(ps.RandomState);
+			const float out = std::sqrt(Rand01(ps.RandomState));
+			const glm::vec3 at = spray.At + glm::vec3(way.x, 0.0f, way.z) * spray.Radius * out;
+			const glm::vec3 velocity = spray.Velocity * (0.4f + 0.8f * Rand01(ps.RandomState)) + glm::vec3(way.x, 0.35f * std::abs(way.y), way.z) * (0.3f + 0.35f * glm::length(spray.Velocity));
+			if (ps.WorldSpace) { p.Position = at; p.Velocity = velocity; }
+			else { const glm::mat4 in = glm::inverse(emitter); p.Position = glm::vec3(in * glm::vec4(at, 1.0f)); p.Velocity = glm::mat3(in) * velocity; }
+		}
 
 		// ---- Integrate / age ----
 		const glm::vec3 gravity(0.0f, -9.81f * ps.GravityScale, 0.0f);

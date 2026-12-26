@@ -35,6 +35,8 @@ namespace Lunex {
                 const auto* first = static_cast<const btCollisionObject*>(a->m_clientObject);
                 const auto* second = static_cast<const btCollisionObject*>(b->m_clientObject);
                 if (BodyOwner::IsSoft(first) || BodyOwner::IsSoft(second)) return false;
+                // Snow and sand hold what is on them in their own way: their surfaces are for rays, feet and cloth
+                if (BodyOwner::IsLoose(first) || BodyOwner::IsLoose(second)) return false;
                 if (BodyOwner::IsLightPiece(first) && BodyOwner::IsLightPiece(second)) return false;
                 const bool one = BodyOwner::IsHitBox(first), other = BodyOwner::IsHitBox(second);
                 return !((one && other) || (one && IsSolidLevel(second)) || (other && IsSolidLevel(first)));

@@ -17,6 +17,7 @@ namespace Lunex::EntityIcons {
 				default: return Icon::EntityPointLight;
 			}
 		}
+		if (entity.HasComponent<LooseGroundComponent>()) return Icon::Raster;
 		if (entity.HasComponent<AnimatorComponent>()) return Icon::EntitySkinnedMesh;
 		if (entity.HasComponent<MeshComponent>()) return Icon::EntityMesh;
 		if (entity.HasComponent<ParticleSystemComponent>() || entity.HasComponent<GasDomainComponent>() || entity.HasComponent<GasSourceComponent>()) return Icon::EntityParticles;

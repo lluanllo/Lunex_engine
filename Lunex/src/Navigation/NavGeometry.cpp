@@ -138,6 +138,7 @@ namespace Lunex::Navigation {
 	}
 
 	bool IsStaticGeometry(Entity e) {
+		if (e.HasComponent<LooseGroundComponent>()) return false;   // (it lies on the ground)
 		if (e.HasComponent<CharacterController3DComponent>() || e.HasComponent<NavAgentComponent>() || e.HasComponent<NavObstacleComponent>()) return false;
 		if (e.HasComponent<Rigidbody3DComponent>()) {
 			const auto& rb = e.GetComponent<Rigidbody3DComponent>();

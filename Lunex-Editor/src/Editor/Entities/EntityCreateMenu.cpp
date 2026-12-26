@@ -345,6 +345,25 @@ namespace Lunex {
 				place.Rotation.x = glm::radians(35.0f);
 				c.Placed = true;
 			} });
+			struct Ground { const char* Name; const char* Help; LooseGroundPreset Of; bool Heap; glm::vec2 Size; float Thickness; };
+			static const Ground grounds[] = {
+				{ "Snow Layer", "A layer on the ground that keeps the prints of feet and things", LooseGroundPreset::Snow, false, { 10.0f, 10.0f }, 0.25f },
+				{ "Sand Layer", "Things sink a little in it and it makes room round them", LooseGroundPreset::Sand, false, { 10.0f, 10.0f }, 0.2f },
+				{ "Heap Of Sand", "It stands at its angle, and falls when what holds it goes away", LooseGroundPreset::Sand, true, { 5.0f, 5.0f }, 1.2f },
+				{ "Heap Of Snow", "A drift to go through", LooseGroundPreset::Snow, true, { 4.0f, 4.0f }, 1.0f },
+				{ "Ash Layer", "Light and dark, it flies when something moves in it", LooseGroundPreset::Ash, false, { 10.0f, 10.0f }, 0.08f },
+				{ "Mud Layer", "It holds the feet back, and fills their prints little by little", LooseGroundPreset::Mud, false, { 6.0f, 6.0f }, 0.18f },
+				{ "Gravel Layer", "Small stones that hold most things", LooseGroundPreset::Gravel, false, { 8.0f, 8.0f }, 0.12f },
+			};
+			for (const Ground& g : grounds)
+				items.push_back({ "Snow And Sand", g.Name, g.Help, Icon::Raster, kPath, [&c, &g] {
+					c.Created = With<LooseGroundComponent>(c.World, c.Operations, g.Name);
+					auto& ground = c.Created.GetComponent<LooseGroundComponent>();
+					ApplyLooseGroundPreset(ground, g.Of);
+					ground.Kind = g.Heap ? LooseGroundComponent::Shape::Heap : LooseGroundComponent::Shape::Layer;
+					ground.Size = g.Size;
+					ground.Thickness = g.Thickness;
+				} });
 			struct Breakable { const char* Name; const char* Help; DestructiblePreset Of; glm::vec3 Size; float Moves; };
 			static const Breakable breakables[] = {
 				{ "Breakable Wall", "Concrete that opens where it is hit and falls where nothing holds it", DestructiblePreset::Concrete, { 4.0f, 3.0f, 0.25f }, 0.0f },

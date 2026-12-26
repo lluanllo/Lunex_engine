@@ -5,6 +5,7 @@
 #include "Scene/Components.h"
 #include "Scene/Entity.h"
 #include "Scene/Scene.h"
+#include "Physics/BodyOwner.h"
 #include "Physics/Physics.h"
 #include "Resources/Mesh/Model.h"
 #include "Core/JobSystem/JobSystem.h"
@@ -36,7 +37,7 @@ namespace Lunex {
 			std::vector<btCollisionObject*> Objects;
 			bool process(const btBroadphaseProxy* proxy) override {
 				auto* obj = static_cast<btCollisionObject*>(proxy->m_clientObject);
-				if (obj && obj->hasContactResponse()) Objects.push_back(obj);
+				if (obj && obj->hasContactResponse() && !BodyOwner::IsLooseFirm(obj)) Objects.push_back(obj);
 				return true;
 			}
 		};

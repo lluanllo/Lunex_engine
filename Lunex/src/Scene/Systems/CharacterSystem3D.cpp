@@ -7,6 +7,7 @@
 #include "Scene/Entity.h"
 #include "Scene/Systems/SoftBodySystem.h"
 #include "Scene/Systems/WaterSystem.h"
+#include "Scene/Systems/LooseGroundSystem.h"
 
 #include <algorithm>
 #include <cmath>
@@ -31,7 +32,7 @@ namespace Lunex {
 		// What the capsule meets: neither itself, nor the other parts of its entity, nor what said it does not
 		// collide with it (the bones of a ragdoll on the character or below it)
 		bool Foreign(const btCollisionObject* o, const btCollisionObject* self) {
-			return o != self && !BodyOwner::Same(o, self) && o->checkCollideWith(self) && self->checkCollideWith(o);
+			return o != self && !BodyOwner::Same(o, self) && !BodyOwner::IsLooseTop(o) && o->checkCollideWith(self) && self->checkCollideWith(o);
 		}
 
 		// The layers the capsule collides with
@@ -416,6 +417,7 @@ namespace Lunex {
 				World()->updateSingleAabb(body);
 			}
 		WaterSystem* const water = registry.view<WaterComponent>().size() > 0 ? m_Context->OwningScene->GetSystem<WaterSystem>() : nullptr;
+		LooseGroundSystem* const loose = registry.view<LooseGroundComponent>().size() > 0 ? m_Context->OwningScene->GetSystem<LooseGroundSystem>() : nullptr;
 		for (auto e : registry.view<TransformComponent, CharacterController3DComponent>()) {
 			auto& c = registry.get<CharacterController3DComponent>(e);
 			if (!c.RuntimeController) Create(e);
@@ -456,6 +458,11 @@ namespace Lunex {
 				c.WaterVelocity = in ? place.Velocity : glm::vec3(0.0f);
 				if (!in) c.Swimming = false;
 				if (in && was <= 0.0f && c.Velocity.y < -1.5f) water->Splash(place.Surface, c.Radius * 2.0f, std::min(-c.Velocity.y * 0.03f, 0.3f), std::min(-c.Velocity.y * 0.15f, 1.0f));
+				// Snow and sand hold its legs back, the deeper it is in them
+				if (LooseGroundSystem::Place on; loose && c.IsGrounded && loose->Find(feet, on)) {
+					const float deep = std::clamp((on.Surface.y - feet.y) / (0.3f * height), 0.0f, 1.0f);
+					c.MoveInput *= 1.0f - std::clamp(on.Of.GetComponent<LooseGroundComponent>().Slows, 0.0f, 1.0f) * deep;
+				}
 				// The same movement at any frame rate
 				float left = std::min(dt, 0.1f);
 				glm::vec3 p = at;

@@ -44,6 +44,14 @@ namespace Lunex::BodyOwner {
 	inline void SetSoft(btCollisionObject& object) { object.setUserIndex3(kSoft); }
 	inline bool IsSoft(const btCollisionObject* object) { return object && object->getUserIndex3() == kSoft; }
 
+	// The surface of snow or sand (LooseGroundSystem), that touches no body of the world by itself. Its top is what rays
+	// and cloths find; the other one is what is hard enough to walk on, only for characters
+	inline constexpr int kLooseTop = 0x4C4F4F30, kLooseFirm = 0x4C4F4F31;
+	inline void SetLoose(btCollisionObject& object, bool firm) { object.setUserIndex3(firm ? kLooseFirm : kLooseTop); }
+	inline bool IsLooseTop(const btCollisionObject* object) { return object && object->getUserIndex3() == kLooseTop; }
+	inline bool IsLooseFirm(const btCollisionObject* object) { return object && object->getUserIndex3() == kLooseFirm; }
+	inline bool IsLoose(const btCollisionObject* object) { return IsLooseTop(object) || IsLooseFirm(object); }
+
 	// How far a single piece gets from its origin, kept in its shape in tenths of a millimetre; not known: anywhere
 	inline void SetPieceReach(btCollisionShape& shape, float meters) { shape.setUserIndex(static_cast<int>(meters * 1e4f) + 1); }
 	inline float PieceReach(const btCollisionObject* piece) { const int reach = piece->getCollisionShape()->getUserIndex(); return reach > 0 ? static_cast<float>(reach) * 1e-4f : 1e6f; }
