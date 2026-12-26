@@ -17,6 +17,7 @@ namespace Lunex {
 
 	struct ComponentInspector {
 		std::string Name;                                  // Add menu entry
+		std::string Help;                                  // what it is for, in that menu
 		UI::ComponentCategory Category = UI::ComponentCategory::All;
 		bool (*Has)(Entity) = nullptr;
 		void (*Add)(Entity) = nullptr;                     // nullptr: not in the Add menu (Transform, Material)

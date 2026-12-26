@@ -25,10 +25,6 @@
 
 namespace Lunex {
 
-	namespace {
-		constexpr const char* kSceneFilter = "Lunex Scene (*.lunex)\0*.lunex\0";
-	}
-
 	// ------------------------------------------------------------------------
 	// Edited scene
 	// ------------------------------------------------------------------------
@@ -128,20 +124,38 @@ namespace Lunex {
 
 	// The file first: cancelling the dialog must not have discarded anything
 	void SceneSession::RequestOpenWithDialog() {
-		const std::string path = FileDialogs::OpenFile(kSceneFilter);
+		if (OnAskOpenPath) {
+			OnAskOpenPath(m_Path, [this](const std::filesystem::path& path) { RequestOpen(path); });
+			return;
+		}
+		const std::string path = FileDialogs::OpenFile(kFileFilter);
 		if (!path.empty()) RequestOpen(path);
 	}
 
-	bool SceneSession::Save() {
-		return m_Path.empty() ? SaveAs() : SaveFile(m_Path);
+	void SceneSession::Save(std::function<void(bool saved)> then) {
+		if (m_Path.empty()) {
+			SaveAs(std::move(then));
+			return;
+		}
+		const bool saved = SaveFile(m_Path);
+		if (then) then(saved);
 	}
 
-	bool SceneSession::SaveAs() {
-		const std::string chosen = FileDialogs::SaveFile(kSceneFilter);
-		if (chosen.empty()) return false;
-		std::filesystem::path path(chosen);
-		if (path.extension() != ".lunex") path += ".lunex";   // else it could not be opened again
-		return SaveFile(path);
+	void SceneSession::SaveAs(std::function<void(bool saved)> then) {
+		auto write = [this, then](const std::filesystem::path& chosen) {
+			std::filesystem::path path = chosen;
+			if (path.extension() != ".lunex") path += ".lunex";   // else it could not be opened again
+			const bool saved = SaveFile(path);
+			if (then) then(saved);
+		};
+		auto cancelled = [then] { if (then) then(false); };
+		if (OnAskSavePath) {
+			OnAskSavePath(m_Path, write, cancelled);
+			return;
+		}
+		const std::string chosen = FileDialogs::SaveFile(kFileFilter);
+		if (chosen.empty()) cancelled();
+		else write(chosen);
 	}
 
 	bool SceneSession::SaveFile(const std::filesystem::path& path) {

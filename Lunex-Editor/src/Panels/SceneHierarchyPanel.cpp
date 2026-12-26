@@ -7,6 +7,7 @@
 #include "Editor/Entities/EntityCreateMenu.h"
 #include "Editor/Entities/EntityIcons.h"
 #include "UI/Controls/ContextMenu.h"
+#include "UI/Controls/PickerMenu.h"
 
 #include "Asset/PrefabLinks.h"
 #include "Scene/Components.h"
@@ -92,10 +93,6 @@ namespace Lunex {
 			{ ImGuiCol_ButtonActive, Color(0.851f, 0.510f, 0.169f, 0.6f) }
 		});
 		if (Button("+ Create")) OpenPopup("CreateEntityPopup");
-		if (BeginPopup("CreateEntityPopup")) {
-			EntityCreateMenu::Draw(*m_Context, m_Selection, m_Operations);
-			EndPopup();
-		}
 
 		// What was put out of the way, so that it is not forgotten
 		const int hidden = Running(*m_Context) ? 0 : m_Operations.CountHiddenWhileEditing();
@@ -180,10 +177,12 @@ namespace Lunex {
 
 	void SceneHierarchyPanel::RenderContextMenu() {
 		if (!m_Context) return;
-		if (ImGui::BeginPopupContextWindow(nullptr, ImGuiPopupFlags_MouseButtonRight | ImGuiPopupFlags_NoOpenOverItems)) {
-			ImGui::SeparatorText("Add");
+		// A right click where there is no entity: the same as "+ Create"
+		if (ImGui::IsWindowHovered(ImGuiHoveredFlags_ChildWindows) && !ImGui::IsAnyItemHovered() && ImGui::IsMouseReleased(ImGuiMouseButton_Right))
+			ImGui::OpenPopup("CreateEntityPopup");
+		if (UI::PickerMenu::Begin("CreateEntityPopup")) {
 			EntityCreateMenu::Draw(*m_Context, m_Selection, m_Operations);
-			ImGui::EndPopup();
+			UI::PickerMenu::End();
 		}
 	}
 

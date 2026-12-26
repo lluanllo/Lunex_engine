@@ -7,6 +7,7 @@
 #include "Editor/Entities/EntityCreateMenu.h"
 #include "Editor/Entities/EntityIcons.h"
 #include "UI/Controls/ContextMenu.h"
+#include "UI/Controls/PickerMenu.h"
 #include "UI/UICore.h"
 
 #include "Scene/Scene.h"
@@ -46,11 +47,10 @@ namespace Lunex {
 		m_Open = false;
 		if (!scene) return command;
 
-		if (ContextMenu::Begin(kAddMenu)) {
+		if (UI::PickerMenu::Begin(kAddMenu)) {
 			m_Open = true;
-			ContextMenu::Header(UI::Icon::Plus, UI::Colors::Primary().ToImU32(), "Add", "At the mouse position");
 			EntityCreateMenu::Draw(*scene, selection, ops, m_PlaceAt);
-			ContextMenu::End();
+			UI::PickerMenu::End();
 		}
 
 		if (!ContextMenu::Begin(kEntityMenu)) return command;

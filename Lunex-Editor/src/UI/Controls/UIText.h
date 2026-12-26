@@ -7,6 +7,9 @@
 
 #include "../UICore.h"
 
+#include <cstdint>
+#include <filesystem>
+
 namespace Lunex::UI {
 
 	// ============================================================================
@@ -25,6 +28,10 @@ namespace Lunex::UI {
 
 	// `text` cut with "..." to fit `maxWidth` pixels of the current font
 	std::string FitText(const std::string& text, float maxWidth);
+
+	// "just now", "5 minutes ago", "3 days ago": of seconds gone by, or since a file was written
+	std::string TimeAgo(int64_t elapsedSeconds);
+	std::string TimeAgo(std::filesystem::file_time_type time);
 	
 	/**
 	 * @brief Text with specific color

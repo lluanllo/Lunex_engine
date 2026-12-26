@@ -5,6 +5,7 @@
 #include "ImGui/ImGuiLayer.h"
 #include "../UICore.h"
 #include "../Controls/UIButton.h"
+#include "../Controls/UIText.h"
 
 #include <imgui_internal.h>
 
@@ -43,16 +44,7 @@ namespace Lunex::UI {
 			std::strftime(b, sizeof(b), "%d %b %Y  %H:%M", &tm);
 			return b;
 		}
-		std::string Ago(int64_t t) {
-			const int64_t s = std::max<int64_t>(0, static_cast<int64_t>(std::time(nullptr)) - t);
-			auto n = [](int64_t v, const char* unit) { return std::to_string(v) + " " + unit + (v == 1 ? "" : "s") + " ago"; };
-			if (s < 60) return "just now";
-			if (s < 3600) return n(s / 60, "minute");
-			if (s < 86400) return n(s / 3600, "hour");
-			if (s < 86400 * 30) return n(s / 86400, "day");
-			if (s < 86400 * 365) return n(s / (86400 * 30), "month");
-			return n(s / (86400 * 365), "year");
-		}
+		std::string Ago(int64_t t) { return TimeAgo(static_cast<int64_t>(std::time(nullptr)) - t); }
 
 		ImVec4 StatusColor(char s) {
 			switch (s) {
