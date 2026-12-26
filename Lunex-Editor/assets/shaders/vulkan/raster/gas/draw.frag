@@ -14,7 +14,7 @@ layout(set = 1, binding = 10) uniform sampler2D tDepth;
 layout(push_constant) uniform Params { ivec4 P; } PP;   // frame, 1 = depth holds GL z
 
 vec3 At(vec2 uv, float d) {
-	vec4 w = F.InvViewProj * vec4(uv * 2.0 - 1.0, PP.P.y != 0 ? d : d * 2.0 - 1.0, 1.0);
+	vec4 w = F.InvViewProj * vec4(uv * 2.0 - 1.0, PP.P.y != 0 ? d * 2.0 - 1.0 : d, 1.0);
 	return w.xyz / w.w;
 }
 
