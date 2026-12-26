@@ -16,7 +16,7 @@ Estados: **hecho**, **en curso**, **pendiente**.
 | L | Partículas nuevas, en la GPU | B1 | pendiente |
 | M | Destrucción y cuerpos blandos | B1 | hecho |
 | N | Fuego, humo y explosiones en un dominio; fluidos como mallas | I, L | hecho en lo principal: fuego, explosiones, lagos, ríos y chorros |
-| O | Shaders propios, también para la iluminación | | pendiente |
+| O | Shaders propios, también para la iluminación | | hecho |
 
 La fase K se reparte: en cada fase se rehacen los paneles que toca, y lo general (tema, launcher, carga) va en la suya.
 
@@ -111,3 +111,5 @@ Lo que hay: simulación en CPU, con cuerpos rígidos o en GPU (`Lunex/src/Scene/
 - El mismo archivo en Vulkan y OpenGL; lo que el trazador no pueda seguir se dice, no se imita.
 
 **Se acepta cuando:** un estilo de dibujo animado (luz por escalones, borde y tramado) se hace sin tocar el código del motor y se ve igual en las dos API.
+
+**Hecho (2026-12-26):** archivos `.lushader` de luz, de efectos y de superficie, con editor dentro de Lunex, vista en vivo, errores en su línea y valores en el inspector; estilos listos en + Create > Look; control desde scripts y blueprints; juego exportado comprobado. El trazador usa superficies y efectos, no la luz propia. Además, en Vulkan las sombras respetan los agujeros del material. Queda: que el agua, el gas y las partículas sigan el estilo.

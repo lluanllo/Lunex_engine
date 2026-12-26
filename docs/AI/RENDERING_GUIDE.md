@@ -123,6 +123,16 @@ These sprites are 4 to 7 cm at 11 m. Large ones that cover the screen in many la
 - With the eye under water a full screen pass (`INSIDE` in `water.frag`) tints what is seen.
 - Cost of the pass, RTX 4070 Laptop, 1920x1080, two runs of 200 frames: 0.8 ms with a river in view, 1.15 ms with a lake that fills it, 1.1 ms under water. The simulation is CPU work (KNOWN_LIMITATIONS).
 
+**Shaders of the user** (`.lushader`; `Renderer/Style/`). One GLSL file for both APIs. Its first statement says what it is: `shader lighting;`, `shader post;` (`post hdr`: before tone mapping), `shader surface;` (`surface cutout`: its Alpha is all or nothing, so it is drawn as a solid and has shadows). Values: `uniform float Steps : range(1, 8) = 3;  // help`, `: color` for colours and sRGB images; at most 48 values and 4 textures.
+
+- `ShaderCode` reads the text (kind, values, errors with their line) and gives the GLSL with the names of the user prefixed. `ShaderFiles` keeps the files in use: it reads them again when they change and keeps the last version that compiled. `StyleSource` puts them in the shaders of each API at the marks of the lighting (`shared/style/lighting.glsl`). What a user can call is in `assets/shaders/shared/style/` (`tools.glsl`, `names.glsl`).
+- `StyleOf(scene)` gives the renderers a `StyleFrame` with the values packed as `LnxValues[64]` (0 to 15 are of the engine: time, sizes, matrices). Vulkan: bindings 23 to 27 of set 0 and `Passes/StyleEffectPass.cpp`; OpenGL: UBO 12, samplers 20 to 23 and `PostProcess/StylePass.cpp`.
+- Light: `light(s, l)` for each light, `ambient(s, around, reflected)`, `finish(s, color)`. It also lights blended materials. Water, gas, particles and fog keep the light of the engine.
+- A surface is a node of a material (`Mat.ShaderFile`, `Codegen/Nodes/CustomNodes.cpp`), so it goes wherever a graph goes, path tracer included. `MaterialAsset::UpdateShaderFiles` makes again, each frame, the materials whose file changed.
+- Cost, RTX 4070 Laptop, 1920x1080, three runs of 200 frames: lighting 0.77 ms with the light of the engine, 0.56 with Cartoon; effects 0.04 (Pixel Art, Old Screen), 0.12 (Outline), 0.16 (Comic Dots + Outline), 0.35 (Watercolour).
+
+**Shadows of materials with holes** (Vulkan). A caster whose material uses alpha without blending (`DrawGatherer::AddCasterWithHoles`) goes into the shadow maps with a pipeline that evaluates it (`ScenePipelines::GetGraphCut`, `CUT` in `material/graph_end.glsl`). It does not use the coarse shadow triangles. Its values are part of the key of the cached tiles of local lights.
+
 **Gas domains** (`GasDomainComponent`, `GasSourceComponent`; `SceneRenderer/Gas/GasSimulation`, `Gather/GasGatherer`, `raster/gas`): fire, smoke and explosions solved in a box of voxels and ray marched. Vulkan only.
 
 - **Two grids over one box** (`Renderer/Gas/GasGrid.h`, tested). Velocity and pressure on the faces of `Cells`; the medium (temperature, fuel, smoke, fuel burnt per second; RGBA16F) in voxels of half their side. `Resolution` is that of the medium along the longest side, times `Quality::GasResolution`; 6 million voxels at most.
@@ -218,6 +228,10 @@ The light of a lamp on its way to a surface or to a point of the air is not dimm
 | Sprites, circles, world text, billboard particles | Done | Done | Done (raster overlay) |
 | Fire, smoke and explosions (gas domains) | no | Done | drawn over the traced image: not in its light |
 | Water (lakes, rivers, jets) | Done | Done | drawn over the traced image: not in its light |
+| Lighting shader of the user (`RenderStyleComponent`) | Done | Done | no: it keeps its own light |
+| Effects of the user over the image | Done | Done | Done |
+| Surface shaders of the user (Shader File node) | Done | Done | Done |
+| Shadows with the holes of the material (alpha cut) | no: whole triangles | Done | Done |
 | GPU particles (sprites) | no (the CPU moves 4000 at most) | Done | Done (raster overlay) |
 | Mesh particles | Done | Done | Done |
 | Mesh levels of detail | shadows only (`ShadowLod`) | camera and shadows, automatic | full meshes |

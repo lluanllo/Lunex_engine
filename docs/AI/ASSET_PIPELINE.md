@@ -53,6 +53,7 @@ Exported games rewrite absolute paths (see [Export](#export)).
 |---|---|---|---|---|---|
 | `.lunex` | scene (YAML) | `Lunex/src/Scene/SceneSerializer.h` | New > Scene | double click | `StartScene`, scripts by path |
 | `.lumat` | material (YAML) | `MaterialAsset` in `Lunex/src/Assets/Materials/MaterialAsset.h` | New > Material, model import | material graph panel | `MaterialComponent` (ID and path). `Surface` says what it sounds like under a foot (`Footsteps::Surfaces`, or any name) |
+| `.lushader` | shader of the user (GLSL text) | `ShaderFile` in `Lunex/src/Renderer/Style/ShaderFiles.h` | New > Look, + Create > Look | Shader Editor | `RenderStyleComponent` (light and effects), Shader File node of a material (surfaces). Kept by path |
 | `.lumesh` | mesh asset: import settings and source path, **no geometry** (YAML) | `MeshAsset` in `Lunex/src/Assets/Mesh/MeshAsset.h` | import a model | item menu > Reimport... | `MeshComponent` (ID and path) |
 | `.luprefab` | entity tree (YAML) | `Prefab` in `Lunex/src/Asset/Prefab.h` | from an entity, or "Create Prefab" on a `.lumesh` | drag into the viewport (no editor panel) | particles, network spawns, the blueprint node Spawn Prefab |
 | `.luanim` | keyframe clip by bone name | `AnimationAsset` | Animation Editor | Animation Editor | `AnimatorComponent::AnimationAssets` |
