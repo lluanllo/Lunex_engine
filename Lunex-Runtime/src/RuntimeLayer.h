@@ -6,6 +6,7 @@
  * with the game UI on top. No editor: no panels, gizmos, grid or icons.
  */
 
+#include "Core/FrameLimiter.h"
 #include "DevTools.h"
 #include "GameBoot.h"
 #include "GameSession.h"
@@ -41,7 +42,6 @@ namespace Lunex {
 		void RenderVulkan(Scene& scene);
 		bool OnKeyPressed(KeyPressedEvent& e);
 		void TakeScreenshot();
-		void LimitFrameRate();
 
 		GameBoot m_Boot;
 		GameSession m_Session;
@@ -57,8 +57,7 @@ namespace Lunex {
 		DevTools m_Dev;                   // Development builds only
 		bool m_WasOnline = false;         // --quit-on-disconnect
 		bool m_JoinFirstPending = false;  // --join-first: waiting for a game
-		std::chrono::steady_clock::time_point m_FrameStart{};
-		void* m_FrameTimer = nullptr;     // waitable timer for the frame rate limit
+		FrameLimiter m_Limiter;
 	};
 
 }

@@ -33,6 +33,15 @@ namespace Lunex::RHI::Vk {
 
 	constexpr uint32_t kFramesInFlight = 2;
 
+	// What video memory is taken for (statistics)
+	enum class MemoryUse : uint8_t { Buffers, Geometry, RayStructures, Textures, Targets, Count };
+
+	struct VideoMemoryReport {
+		uint64_t Used[static_cast<int>(MemoryUse::Count)] = {};   // asked for, by use
+		uint64_t Reserved = 0;                                    // taken from the driver by this allocator (the rest up to
+		                                                          // GetVideoMemory: swapchain, pipelines, DLSS)
+	};
+
 	struct Allocation {
 		VkDeviceMemory Memory = VK_NULL_HANDLE;
 		VkDeviceSize Offset = 0;
@@ -40,6 +49,7 @@ namespace Lunex::RHI::Vk {
 		void* Mapped = nullptr;          // host-visible memory: pointer at Offset
 		uint32_t MemoryType = 0;
 		int32_t Block = -1;              // -1 = dedicated allocation
+		MemoryUse Use = MemoryUse::Buffers;
 		bool IsValid() const { return Memory != VK_NULL_HANDLE; }
 	};
 
@@ -91,9 +101,11 @@ namespace Lunex::RHI::Vk {
 
 		// ---- Memory ----
 		uint32_t FindMemoryType(uint32_t typeBits, VkMemoryPropertyFlags props) const;
-		Allocation Allocate(const VkMemoryRequirements& req, VkMemoryPropertyFlags props);
+		Allocation Allocate(const VkMemoryRequirements& req, VkMemoryPropertyFlags props, MemoryUse use = MemoryUse::Buffers);
 		void Free(const Allocation& alloc);
 		uint64_t GetAllocatedBytes() const { return m_AllocatedBytes; }
+		// Video memory only (not what the CPU sees)
+		VideoMemoryReport GetVideoMemoryReport() const;
 
 		// ---- Samplers (cached) ----
 		VkSampler GetSampler(VkFilter filter, VkSamplerMipmapMode mip, VkSamplerAddressMode address, bool compare = false, float anisotropy = 1.0f);
@@ -205,7 +217,7 @@ namespace Lunex::RHI::Vk {
 
 		// Block allocator
 		struct Block {
-			VkDeviceMemory Memory = VK_NULL_HANDLE;
+			VkDeviceMemory Memory = VK_NULL_HANDLE;   // null: given back, its place can be taken
 			uint32_t MemoryType = 0;
 			VkDeviceSize Size = 0;
 			void* Mapped = nullptr;
@@ -213,7 +225,8 @@ namespace Lunex::RHI::Vk {
 		};
 		std::vector<Block> m_Blocks;
 		uint64_t m_AllocatedBytes = 0;
-		std::mutex m_AllocMutex;
+		VideoMemoryReport m_VideoMemory;
+		mutable std::mutex m_AllocMutex;
 
 		std::unordered_map<uint64_t, VkSampler> m_Samplers;
 

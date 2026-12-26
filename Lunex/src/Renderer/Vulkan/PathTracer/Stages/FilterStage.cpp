@@ -160,6 +160,7 @@ namespace Lunex::PathTrace::Stages {
 		if (p.Reconstruct && Reconstruct(fc, p, f, pass, parity)) return 0.0f;
 		// (the Lunex filter: ray reconstruction starts again when it is back)
 		v.ReconstructionValid = false;
+		if (p.Reconstruct) v.ReconstructionFailed = true;   // (its images are there from the next frame on)
 		if (!p.Reconstruct) v.Reconstruction.Release();
 		// (also under the converged image: the filter has its history ready when something moves)
 		const bool denoise = cfg.Denoise && !p.Debug && !frozen;

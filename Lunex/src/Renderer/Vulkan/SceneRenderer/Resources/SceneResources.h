@@ -39,6 +39,7 @@ namespace Lunex::VulkanScene {
 		Ref<VulkanTexture2D> Shadow;                // sun
 		Ref<VulkanTexture2D> LocalShadow;           // point / spot tiles (created with the first such light)
 		Ref<VulkanTexture2D> LocalShadowStatic;     // the same tiles with only the casters that keep still
+		uint64_t SunShadowFrame = 0, LocalShadowFrame = 0;   // FrameCounter when a view last asked for them
 		LocalShadowCache LocalShadowTiles;          // what each tile of both holds
 		Buffer QuadIndices;                         // shared by every 2D batch (quads and circles)
 		Ref<VulkanTexture2D> White, FlatNormal, Black;
@@ -62,6 +63,8 @@ namespace Lunex::VulkanScene {
 
 		void EnsureSunShadow(uint32_t cascadeSize);   // 2 x 2 cascades
 		void EnsureLocalShadowAtlas(uint32_t size);
+		// Shadow maps nothing has used for a while (every view is path traced) give their memory back. Once a view
+		void ReleaseIdleShadows();
 	};
 
 	SceneResources& Resources();

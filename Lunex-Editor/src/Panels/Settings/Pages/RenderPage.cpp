@@ -99,6 +99,10 @@ namespace Lunex {
 			bool culling = DeferredRenderer::IsFrustumCullingEnabled();
 			if (PropertyCheckbox("Frustum Culling", culling, "Skip submeshes outside the camera view"))
 				DeferredRenderer::SetFrustumCullingEnabled(culling);
+			PropertyCheckbox("Texture Streaming", RenderOptions::Get().TextureStreaming,
+				"When the video memory runs out, textures that are far away or hidden are kept smaller, and come back when they are needed (Vulkan). A scene that fits is never touched.");
+			if (RenderOptions::Get().TextureStreaming)
+				PropertySlider("Video Memory Limit", RenderOptions::Get().VideoMemoryLimit, 0.3f, 1.0f, "%.2f", "How much of the video memory the system gives may be taken before textures start to shrink");
 			Settings::EndSection();
 		}
 

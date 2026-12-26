@@ -46,6 +46,8 @@ namespace Lunex::EngineSettings {
 		// Only the options the settings panel edits (the rest of the struct is runtime state)
 		void RenderingFields(RenderOptions& c, SettingsFieldVisitor& v) {
 			v.Field("ParallelDrawCollection", c.ParallelDrawCollection);
+			v.Field("TextureStreaming", c.TextureStreaming);
+			v.Field("VideoMemoryLimit", c.VideoMemoryLimit);
 			bool culling = DeferredRenderer::IsFrustumCullingEnabled();
 			if (v.Field("FrustumCulling", culling) && v.IsReading()) DeferredRenderer::SetFrustumCullingEnabled(culling);
 		}

@@ -50,6 +50,7 @@ namespace Lunex::PathTrace {
 
 	struct TraceView {
 		uint32_t Width = 0, Height = 0;       // of the images
+		bool FilterImages = false;            // those of the Lunex filter are whole
 		uint32_t TracedW = 0, TracedH = 0;    // part of them in use
 		Ref<VulkanTexture2D> Images[ImageCount];
 		FrameSlot Slots[kFramesInFlight];
@@ -72,11 +73,13 @@ namespace Lunex::PathTrace {
 		// ---- DLSS ray reconstruction (when it denoises) ----
 		RHI::Vk::Ngx::RayReconstructionFeature Reconstruction;
 		bool ReconstructionValid = false;     // it has a history of this view
+		bool ReconstructionFailed = false;    // asked for and could not run: the Lunex filter does it
 
 		// Descriptor pool + set and timestamp queries of every frame slot
 		bool Create(VkDescriptorSetLayout set0Layout);
-		// Images of w x h (a new size forgets every history)
-		void EnsureImages(uint32_t w, uint32_t h);
+		// Images of w x h (a new size forgets every history). `filter`: those that only the Lunex filter and the
+		// accumulation use too; without it they are of one pixel (what a shader writes out of them is dropped)
+		void EnsureImages(uint32_t w, uint32_t h, bool filter);
 		// The next image starts again (histories, accumulation)
 		void ResetHistory();
 	};

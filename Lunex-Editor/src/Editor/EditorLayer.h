@@ -16,6 +16,7 @@
 #include "Scene/Camera/EditorCamera.h"
 
 #include "Editor/Loading/EditorLoading.h"
+#include "Editor/Preferences/FramePacing.h"
 #include "Editor/Scene/SceneDialog.h"
 #include "Editor/Scene/SceneSession.h"
 #include "Editor/Scene/UnsavedWork.h"
@@ -197,6 +198,7 @@ namespace Lunex {
 		GraphicsAPISwitch m_APISwitch{ m_Scenes, m_EditorCamera, m_Selection };
 		ScriptAutoCompiler m_ScriptCompiler;           // compile-on-save of the scene's scripts
 		ProjectThumbnailCapture m_ThumbnailCapture;    // launcher thumbnail, from the primary camera
+		FramePacing m_FramePacing;
 		RenderBenchmark m_Benchmark;
 		SoakTest m_Soak;
 		UiDriver m_UiTest;

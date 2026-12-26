@@ -116,7 +116,7 @@ namespace Lunex::PathTrace::Stages {
 			if (micromap) {
 				key = Hash(Hash(kHashSeed, item.MeshKey), item.Graph->CodeHash);
 				if (fc.In.GraphParamsData && item.ParamsSize > sizeof(glm::vec4)) key = Hash(key, fc.In.GraphParamsData + item.ParamsOffset + sizeof(glm::vec4), item.ParamsSize - sizeof(glm::vec4));
-				for (VulkanTexture2D* t : item.Textures) key = Hash(key, t ? t->GetSerial() : 0ull);
+				for (VulkanTexture2D* t : item.Textures) key = Hash(key, t ? t->GetContentSerial() : 0ull);
 			}
 			Blas* blas = &r.Structures.MeshBlas(key);
 			blas->LastUsed = r.Tick;

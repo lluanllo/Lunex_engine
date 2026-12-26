@@ -131,6 +131,7 @@ The import dialog (`Lunex-Editor/src/Panels/MeshImportModal.cpp`) takes one or s
 | Colour space | decided by the use: colour maps and sRGB image nodes are sRGB, data maps linear |
 | Compression | BC4 (one channel), BC1 (opaque), BC3 (alpha), mips made on the CPU (`Lunex/src/Renderer/Textures/BlockCompression.h`); HDR stays RGBA16F |
 | Cache | `Cache/Textures` in the project, keyed by path, checked against file size and time (`TextureDiskCache::Read`) |
+| Video memory | whole while it fits. Past Settings > Rendering > Performance > Video Memory Limit (0.9 of what the system gives), textures that are far away or hidden lose their largest levels and get them back from the cache when they are needed (`Lunex/src/Renderer/Textures/TextureStreaming.h`, what to take out and bring back in `TexturePlan.h`; Vulkan, and only what has its compressed copy in the project cache). `Texture2D::GetWidth` stays the size of the file |
 | HDR environment | the world's node graph, edited from the World settings page |
 | Fonts | `.ttf`, `.otf`; an empty or unreadable path gives the engine font (`Lunex/src/Renderer/Text/FontLibrary.h`) |
 | Audio | WAV, MP3, FLAC, OGG, AIFF, AU through miniaudio; AAC, M4A, WMA, Opus and others through Windows Media Foundation (`Lunex/src/Audio/AudioAsset.h`, `AudioAsset::Extensions`). Wwise is optional |

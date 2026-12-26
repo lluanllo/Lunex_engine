@@ -340,6 +340,8 @@ Previews and the sky use `preview_*` and `world_*` pairs in `vulkan/raster/mater
 
 Rules:
 
+- **Video memory**: `VulkanContext::Allocate(requirements, properties, MemoryUse)`: say what it is for, the Stats panel and the `vm_*` columns of a path traced benchmark add it up (`GetVideoMemoryReport`). Empty blocks go back to the driver. Past the budget the card does not fail: it moves memory over the bus and a frame takes seconds, so look at `vm_*` before blaming a shader.
+- **A `Texture2D` may change its image between frames** (`TextureStreaming::Update`, right after `BeginFrame`): take `GetRHITexture()` every frame, key what depends on the image by `GetSerial()` and what depends only on its contents by `GetContentSerial()`. Who draws a texture without `ToVulkan` or `GetRendererID` calls `NoteUse()`, or it counts as hidden.
 - Write only descriptor sets and host buffers of the **current frame slot** (`GetFrameIndex`), or newly allocated ones. Never update a set a frame in flight uses; the bindless set 1 of the tracer is the exception (update-after-bind).
 - `FrameResources::Pool` is reset at each `Render` of its view: do not render the same view ID twice in one frame. Previews take their own slots (`RenderPreview`, `kPreviewSlots` = 12 per frame).
 - Cache sets by `VulkanTexture2D::GetSerial`, not by view handle: drivers reuse handles (`MaterialDescriptorCache::Get`).

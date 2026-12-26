@@ -297,9 +297,10 @@ namespace Lunex {
 	void EditorLayer::ConnectPreferences() {
 		// Saved with the project (ProjectAutosave writes the changes)
 		EditorSettings::RegisterSections({ m_OutlinePreferencesPanel.GetPreferences(), m_GizmoSettingsPanel,
-			m_ContentBrowserPanel.GetPreferences() });
+			m_ContentBrowserPanel.GetPreferences(), m_FramePacing.GetPreferences() });
 		SettingsContext& settings = m_SettingsPanel.GetContext();
 		settings.Overlays = &m_OutlinePreferencesPanel.GetPreferences();
+		settings.Pacing = &m_FramePacing.GetPreferences();
 		settings.OnGraphicsAPISwitch = [this](bool vulkan) { SwitchGraphicsAPI(vulkan); };
 		settings.OnOpenWorldNodes = [this] {
 			if (auto project = ProjectManager::GetActiveProject()) m_WorldNodesPanel.SetProjectAssets(project->GetAssetDirectory());
@@ -379,6 +380,7 @@ namespace Lunex {
 
 	void EditorLayer::OnUpdate(Timestep ts) {
 		LNX_PROFILE_FUNCTION();
+		m_FramePacing.Wait(!m_Scenes.IsEditing() || m_Loading.IsActive() || m_Benchmark.IsActive() || m_Soak.IsActive() || m_UiTest.IsActive());
 		if (m_Soak.IsActive()) m_Soak.Update(ts, m_Scenes.Active().get());
 		ts = m_Benchmark.BeginFrame(ts);
 

@@ -58,6 +58,7 @@ namespace Lunex::VulkanScene {
 		m_DefaultSet = m_Resources.MaterialSets.Get(nullptr, 0, true);
 		const float detail = Quality::Get().Detail;
 		m_PixelsPerUnit = std::abs(view.Projection[1][1]) * static_cast<float>(targets.RasterHeight) * 0.5f;
+		m_ShownPixelsPerUnit = std::abs(view.Projection[1][1]) * static_cast<float>(std::max(targets.RasterHeight, view.Height)) * 0.5f;
 		m_LodPixels = detail > 0.0f && targets.RasterHeight ? 1.0f / detail : 0.0f;
 		// (see-through wires show what is hidden too, and previews are of one thing)
 		m_Clusters = m_LodPixels > 0.0f && view.Wireframe != 2 && view.ViewID < kPreviewFirstView && m_Resources.Clusters.IsAvailable();
@@ -72,6 +73,24 @@ namespace Lunex::VulkanScene {
 		if (d.Crowd >= 0 && m_View.Projection[3][3] == 0.0f)
 			distance = std::max(glm::length(glm::vec3(d.Model[3]) - m_View.CameraPosition), 0.5f);
 		return static_cast<int8_t>(ChooseLod(d.Mesh->Lods.Level, d.Mesh->Lods.Count, ModelScale(d.Model), distance, m_PixelsPerUnit, m_LodPixels));
+	}
+
+	void DrawGatherer::NoteTextures(const Ref<MaterialAsset>& asset, const GPUMesh& g, const DrawItem& d, const glm::vec3& mn, const glm::vec3& mx) {
+		if (!asset) return;
+		// Pixels a repetition of the UV covers at the nearest point, seen from the front. (Rays and shadows look behind
+		// the camera too: where it looks does not count)
+		constexpr float kNearest = 0.25f;
+		float pixels = std::numeric_limits<float>::max();
+		if (g.UvSize > 0.0f && m_View.Projection[3][3] == 0.0f) {
+			const glm::vec3 nearest = glm::clamp(m_View.CameraPosition, mn, mx);
+			pixels = g.UvSize * ModelScale(d.Model) * m_ShownPixelsPerUnit / std::max(glm::length(nearest - m_View.CameraPosition), kNearest);
+		}
+		const auto note = [&](const Ref<Texture2D>& texture) { if (texture) texture->NotePixels(pixels); };
+		if (asset->UsesNodeGraph()) {
+			if (const MaterialGraph::GraphRuntime* runtime = asset->GetGraphRuntime()) for (const Ref<Texture2D>& texture : runtime->GetTextures()) note(texture);
+			return;
+		}
+		for (const Ref<Texture2D>& texture : { asset->GetAlbedoMap(), asset->GetNormalMap(), asset->GetMetallicMap(), asset->GetRoughnessMap(), asset->GetAOMap(), asset->GetEmissionMap() }) note(texture);
 	}
 
 	bool DrawGatherer::WantsCasters() const {
@@ -266,6 +285,7 @@ namespace Lunex::VulkanScene {
 			d.BoundsRadius = glm::length(mx - mn) * 0.5f;
 			// Off-screen meshes still cast shadows into the view (each submesh by its own material)
 			const Ref<MaterialAsset> sub = perSubmesh ? mc.GetSubmeshMaterial(static_cast<uint32_t>(i)) : nullptr;
+			NoteTextures(sub ? sub : entityAsset, *g, d, mn, mx);
 			const bool casts = WantsCasters() && (sub ? CastsOpaqueShadow(sub) : entityCasts);
 			const bool visible = (mesh->IsSkinned() && !drawn.Pieces) || frustum.IntersectsAABB(mn, mx);
 			const bool holes = casts && (sub ? MayHaveHoles(sub) : entityHoles);

@@ -5,6 +5,7 @@
 #include "Plugins/PluginManager.h"
 
 #include "Renderer/Renderer.h"
+#include "Renderer/Textures/TextureStreaming.h"
 #include "Core/JobSystem/JobSystem.h"
 #include "RHI/RHI.h"
 #include "RHI/Vulkan/VulkanContext.h"
@@ -17,7 +18,9 @@
 #include "Input.h"
 
 #include <GLFW/glfw3.h>
+#include <chrono>
 #include <filesystem>
+#include <thread>
 
 namespace Lunex{	
 	Application* Application::s_Instance = nullptr;
@@ -170,6 +173,7 @@ namespace Lunex{
 
 			// Vulkan: acquire the swapchain image and open the frame's command buffer before any rendering
 			if (RHI::GetCurrentAPI() == RHI::GraphicsAPI::Vulkan && !m_Minimized) RHI::Vk::VulkanContext::Get().BeginFrame();
+			if (!m_Minimized) TextureStreaming::Update();
 			
 			if (!m_Minimized) {
 				{
@@ -190,6 +194,7 @@ namespace Lunex{
 			}
 			
 			m_Window->OnUpdate();
+			if (m_Minimized) std::this_thread::sleep_for(std::chrono::milliseconds(15));   // (nothing is drawn: it would only spin)
 		}
 	}
 	

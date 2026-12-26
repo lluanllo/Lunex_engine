@@ -1,6 +1,7 @@
 #include "stpch.h"
 #include "EditorSettings.h"
 
+#include "Editor/Preferences/FramePacing.h"
 #include "Editor/Preferences/OverlayPreferences.h"
 #include "Panels/ContentBrowser/ContentBrowserPanel.h"
 #include "Panels/GizmoSettingsPanel.h"
@@ -63,6 +64,13 @@ namespace Lunex::EditorSettings {
 				v.Field("View", p.View);
 				v.Field("ThumbnailSize", p.ThumbnailSize);
 				v.Field("SidebarWidth", p.SidebarWidth);
+			}));
+
+		ProjectSettings::Register(SettingsSection::ForConfig<FramePacingPreferences>("EditorPerformance",
+			[&pacing = targets.Pacing]() -> FramePacingPreferences& { return pacing; },
+			[](FramePacingPreferences& p, SettingsFieldVisitor& v) {
+				v.Field("FrameRateLimit", p.FrameRateLimit);
+				v.Field("SlowInBackground", p.SlowInBackground);
 			}));
 
 		ProjectSettings::Register(SettingsSection("ViewportOverlays",

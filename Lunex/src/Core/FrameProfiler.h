@@ -68,6 +68,9 @@ namespace Lunex {
 		static uint64_t GetProcessPrivateBytes(); // bytes
 		// OpenGL: of the whole GPU. Vulkan: what the system lets this process have, and what is left of it
 		static bool GetVideoMemory(uint64_t& totalBytes, uint64_t& availableBytes);
+		// Where the video memory of this process goes (Vulkan; empty on OpenGL)
+		struct VideoMemoryUse { const char* Name; const char* Column; uint64_t Bytes; };
+		static std::vector<VideoMemoryUse> GetVideoMemoryUses();
 		static const char* GetGpuName();
 		static void GetTextureStats(uint32_t& count, uint64_t& bytes);   // live 2D textures
 

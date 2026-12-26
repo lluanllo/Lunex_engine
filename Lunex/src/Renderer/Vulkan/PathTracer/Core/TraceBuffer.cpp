@@ -22,7 +22,7 @@ namespace Lunex::PathTrace {
 		VkMemoryRequirements req;
 		vkGetBufferMemoryRequirements(ctx.GetDevice(), b.Handle, &req);
 		req.alignment = std::max<VkDeviceSize>(req.alignment, 256);
-		b.Memory = ctx.Allocate(req, props);
+		b.Memory = ctx.Allocate(req, props, usage & VK_BUFFER_USAGE_ACCELERATION_STRUCTURE_STORAGE_BIT_KHR ? MemoryUse::RayStructures : MemoryUse::Buffers);
 		vkBindBufferMemory(ctx.GetDevice(), b.Handle, b.Memory.Memory, b.Memory.Offset);
 		b.Size = info.size;
 		b.Address = AddressOf(b.Handle);
