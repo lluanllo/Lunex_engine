@@ -86,6 +86,7 @@ Call in `Start`. The value set in the inspector replaces the code default at reg
 
 - `void* FindEntity(const std::string& name)` (first match), `void* Self() const`.
 - Other entities: `TransformOf`, `RigidbodyOf`, `Rigidbody3DOf`, `MaterialOf`, `CharacterOf`, `ParticlesOf`, `LightOf`, `CameraOf`, `TextOf`, `SpriteOf`, `RagdollOf`, `RigOf`, `ShapeKeysOf`, `AnimatorOf` (all take `void* entity`).
+- Bones: `animator.Attach(what, "hand_r", offset, rotation)` makes an entity go with a bone (it adds a `BoneAttachmentComponent`; without offset, from where it is now), `animator.Release(what)` leaves it where it is; `animator.HideBone("calf_l")` hides a bone and all that hangs from it, skin included (`HideBone(bone, false)`, `ShowAllBones()`). The blueprint nodes are `BP.AttachToBone`, `BP.ReleaseFromBone`, `BP.HideBone`.
 - `PreloadScene(const std::string& path)`: gets a scene ready while this one goes on, a little every frame; `LoadScene` of the same path then changes to it with most of the work done. One at a time: another path replaces it, an empty one forgets it. `float GetPreloadProgress()`: 0 to 1 (ready), -1 when none was asked for or it could not be read. Blueprint nodes: `Preload Scene`, `Get Preload Progress`. What it covers: [Changing scenes](ECS_GUIDE.md#changing-scenes).
 - `LoadScene(const std::string& path)` (relative to assets, applied at end of frame), `QuitGame()`, `SetTimeScale(float)`, `GetTimeScale()`, `Pause()`, `Resume()`.
 - `LockMouse(bool locked = true)`, `IsMouseLocked()`, `Vec2 GetMouseDelta()` (0 while the mouse is not locked).

@@ -460,7 +460,10 @@ namespace Lunex {
 				// Many at once (a scene that starts, a wave of enemies): some every frame. One that has to fall cannot wait
 				const auto now = std::chrono::steady_clock::now();
 				if (!ragdoll.Active && building > std::chrono::milliseconds(4)) continue;
-				ragdoll.Runtime = Build(e, ragdoll, skeleton, *mesh.MeshModel, animated, animator.BoneMatrices, world, *physics->GetDynamicsWorld(), family);
+				// (its shapes are taken from the whole body, with the bones that are not drawn)
+				std::vector<glm::mat4> whole;
+				if (!animator.HiddenBones.empty()) AnimationSampler::ComputePalette(skeleton, animator.Pose, whole);
+				ragdoll.Runtime = Build(e, ragdoll, skeleton, *mesh.MeshModel, animated, whole.empty() ? animator.BoneMatrices : whole, world, *physics->GetDynamicsWorld(), family);
 				building += std::chrono::steady_clock::now() - now;
 			}
 			ragdoll.Runtime->Layer = PhysicsLayers::Of(Entity{ e, scene });
@@ -494,6 +497,7 @@ namespace Lunex {
 				rt.LastPose = animator.Pose;
 			}
 			AnimationSampler::ComputePalette(skeleton, animator.Pose, animator.BoneMatrices, &animator.NodeTransforms);
+			if (!animator.HiddenBones.empty()) AnimationSampler::HideNodes(skeleton, animator.HiddenBones, animator.NodeTransforms, animator.BoneMatrices);
 		}
 	}
 

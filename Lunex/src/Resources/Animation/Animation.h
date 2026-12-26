@@ -133,6 +133,11 @@ namespace Lunex {
 		void ComputePalette(const Skeleton& skeleton, const std::vector<NodeTRS>& local,
 			std::vector<glm::mat4>& outBoneMatrices, std::vector<glm::mat4>* outNodeModelSpace = nullptr);
 
+		// What hangs from these nodes, drawn as nothing: it shrinks into the joint of the node (a head
+		// that is gone, a lost arm). The transforms of the nodes stay as they are
+		void HideNodes(const Skeleton& skeleton, const std::vector<std::string>& names,
+			const std::vector<glm::mat4>& nodeModelSpace, std::vector<glm::mat4>& boneMatrices);
+
 		// Model-space transform of every node (GlobalInverse applied)
 		void NodeModelSpace(const Skeleton& skeleton, const std::vector<NodeTRS>& local, std::vector<glm::mat4>& outModelSpace);
 

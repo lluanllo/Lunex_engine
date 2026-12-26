@@ -126,7 +126,7 @@ Both run in the editor. Compare GPU numbers only within one session: another pro
 | `LUNEX_DUMP_GRAPH_CODE` | dumps the GLSL generated for material graph previews (`Lunex/src/Assets/Materials/MaterialGraphPreview.cpp`) |
 | `LUNEX_NGX_LOG`, `LUNEX_SL_LOG`, `LUNEX_SL_VERBOSE` | logs of DLSS and Streamline |
 
-Crashes on Windows write a minidump to `Crashes` in the working folder (`Lunex/src/Core/CrashHandler.cpp`); on Linux the crash handler does nothing.
+Crashes on Windows write to `Crashes` in the working folder a minidump and, next to it, a text file with the calls that led there, with file and line where the program database is at hand: the engine's, and that of the scripts of the project, built with symbols in Release too (`Lunex/src/Core/CrashHandler.cpp`, `Lunex/src/Scripting/ScriptBuild.cpp`); on Linux the crash handler does nothing.
 
 ### Shaders
 

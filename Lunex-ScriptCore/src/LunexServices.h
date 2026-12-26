@@ -386,6 +386,12 @@ namespace Lunex {
 		bool  (*JumpToSection)(void* entity, const char* section, const char* slot);
 		bool  (*SetNextSection)(void* entity, const char* section, const char* next, const char* slot);
 		int   (*GetSection)(void* entity, const char* slot, char* out, int outSize);
+		// Bones that are not drawn, with all that hangs from them
+		bool  (*HideBone)(void* entity, const char* bone, bool hide);          // false: it has no such bone
+		void  (*ShowAllBones)(void* entity);
+		// An entity that goes with a bone of another. offset and rotation null: it stays as it is now from the bone
+		bool  (*Attach)(void* what, void* entity, const char* bone, const float* offset, const float* rotation);   // false: no such bone
+		void  (*Release)(void* what);
 	};
 
 	// "Lunex.Rigs": the Rig component (custom properties drive its drivers and constraints)
@@ -1419,6 +1425,18 @@ namespace Lunex {
 		std::string GetSection(const char* slot = "") const {
 			return Has(&AnimatorService::GetSection) ? ServiceText::Read([&](char* b, int n) { return m_T->GetSection(m_E, slot, b, n); }) : std::string();
 		}
+		// Stops drawing a bone and all that hangs from it (a head that is gone, a lost arm): the skin
+		// closes on the joint. It still moves, and GetBonePosition still says where it would be
+		bool HideBone(const char* bone, bool hide = true) { return Has(&AnimatorService::HideBone) && m_T->HideBone(m_E, bone, hide); }
+		void ShowAllBones() { if (Has(&AnimatorService::ShowAllBones)) m_T->ShowAllBones(m_E); }
+		// `what` goes with a bone of this one from now on, in the pose of each frame (a Bone Attachment component): in
+		// the bone's space, or, without them, from where it is now. Release: it stays where it is
+		bool Attach(void* what, const char* bone, const Vec3& offset, const Vec3& rotation = Vec3(0, 0, 0)) {
+			const float o[3] = { offset.x, offset.y, offset.z }, r[3] = { rotation.x, rotation.y, rotation.z };
+			return Has(&AnimatorService::Attach) && m_T->Attach(what, m_E, bone, o, r);
+		}
+		bool Attach(void* what, const char* bone) { return Has(&AnimatorService::Attach) && m_T->Attach(what, m_E, bone, nullptr, nullptr); }
+		void Release(void* what) { if (Has(&AnimatorService::Release)) m_T->Release(what); }
 
 	private:
 		// Fields added after the first version: older engines have a smaller table

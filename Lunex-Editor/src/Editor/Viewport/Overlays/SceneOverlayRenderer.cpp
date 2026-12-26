@@ -34,6 +34,7 @@ namespace Lunex {
 		if (settings.Navigation) DebugGizmos::DrawNavigation(scene);
 		if (state != SceneMode::Play) DebugGizmos::DrawGas(scene, selection.GetActive());
 		if (state != SceneMode::Play) DebugGizmos::DrawJoints(scene, state == SceneMode::Edit ? selection.GetActive() : Entity{});
+		if (state != SceneMode::Play) DebugGizmos::DrawBoneAttachment(scene, selection.GetActive());
 		if (state != SceneMode::Play) DebugGizmos::DrawForceFields(scene, selection.GetActive());
 		if (state == SceneMode::Edit) DebugGizmos::DrawLooseGround(scene, selection.GetActive());
 		if (state != SceneMode::Play) DebugGizmos::DrawSoftBody(scene, selection.GetActive());

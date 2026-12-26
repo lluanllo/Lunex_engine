@@ -57,6 +57,18 @@ namespace Lunex {
 		}
 
 		LONG WINAPI OnUnhandledException(EXCEPTION_POINTERS* info) {
+			// The same, in a file one finds next to the minidump: an editor has no console
+			std::error_code ec;
+			std::filesystem::create_directories("Crashes", ec);
+			const long long now = static_cast<long long>(time(nullptr));
+			char path[128];
+			snprintf(path, sizeof(path), "Crashes/Lunex_%lld.txt", now);
+			FILE* report = fopen(path, "w");
+			auto say = [report](const char* format, auto... values) {
+				fprintf(stderr, format, values...);
+				if (report) { fprintf(report, format, values...); fflush(report); }
+			};
+
 			fprintf(stderr, "\n==== LUNEX CRASH (raw): exception 0x%08lX ====\n", info->ExceptionRecord->ExceptionCode);
 			PrintRawStack(*info->ContextRecord);
 			HANDLE process = GetCurrentProcess();
@@ -64,7 +76,7 @@ namespace Lunex {
 			SymSetOptions(SYMOPT_LOAD_LINES | SYMOPT_UNDNAME | SYMOPT_DEFERRED_LOADS);
 			SymInitialize(process, nullptr, TRUE);
 
-			fprintf(stderr, "\n==== LUNEX CRASH: exception 0x%08lX at %p ====\n",
+			say("\n==== LUNEX CRASH: exception 0x%08lX at %p ====\n",
 				info->ExceptionRecord->ExceptionCode, info->ExceptionRecord->ExceptionAddress);
 
 			CONTEXT ctx = *info->ContextRecord;
@@ -89,25 +101,23 @@ namespace Lunex {
 				line.SizeOfStruct = sizeof(line);
 				DWORD lineDisp = 0;
 				if (SymGetLineFromAddr64(process, frame.AddrPC.Offset, &lineDisp, &line))
-					fprintf(stderr, "  #%02d %s  (%s:%lu)\n", i, name, line.FileName, line.LineNumber);
+					say("  #%02d %s  (%s:%lu)\n", i, name, line.FileName, line.LineNumber);
 				else
-					fprintf(stderr, "  #%02d %s\n", i, name);
+					say("  #%02d %s\n", i, name);
 			}
 			fflush(stderr);
 
 			// Minidump next to the executable's working directory
-			std::error_code ec;
-			std::filesystem::create_directories("Crashes", ec);
-			char path[128];
-			snprintf(path, sizeof(path), "Crashes/Lunex_%lld.dmp", static_cast<long long>(time(nullptr)));
+			snprintf(path, sizeof(path), "Crashes/Lunex_%lld.dmp", now);
 			HANDLE file = CreateFileA(path, GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
 			if (file != INVALID_HANDLE_VALUE) {
 				MINIDUMP_EXCEPTION_INFORMATION mei{ GetCurrentThreadId(), info, FALSE };
 				MiniDumpWriteDump(process, GetCurrentProcessId(), file, MiniDumpNormal, &mei, nullptr, nullptr);
 				CloseHandle(file);
-				fprintf(stderr, "Minidump written to %s\n", path);
+				say("Minidump written to %s\n", path);
 			}
 
+			if (report) fclose(report);
 			SymCleanup(process);
 			return EXCEPTION_EXECUTE_HANDLER;
 		}

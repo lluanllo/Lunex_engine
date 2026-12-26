@@ -2,6 +2,7 @@
 #include "BlueprintExec.h"
 
 #include "Project/Project.h"
+#include "Scene/Systems/BoneAttachmentSystem.h"
 #include "Renderer/Style/StyleControl.h"
 #include "Scene/Lighting/Light.h"
 
@@ -145,6 +146,22 @@ namespace Lunex::Blueprint::Detail {
 
 		// ================ ANIMATION ================
 		action("BP.SetAnimationSpeed", "Set Animation Speed", "Animation", 190.0f, { Target(), PF("Speed", 1.0f) }, {}, [](Exec& x, const Node& n) { if (auto* a = Get<AnimatorComponent>(x.E(n))) a->Speed = x.F(n, "Speed"); });
+		action("BP.HideBone", "Hide Bone", "Animation", 180.0f, { Target(), Str("Bone", "Head"), P("Hide", PinType::Bool, glm::vec4(1.0f)) }, {}, [](Exec& x, const Node& n) { if (auto* a = Get<AnimatorComponent>(x.E(n))) a->HideBone(x.S(n, "Bone"), x.B(n, "Hide")); }).Description =
+			"Stops drawing a bone and all that hangs from it: the skin closes on the joint";
+		action("BP.AttachToBone", "Attach To Bone", "Animation", 200.0f, { Target(), P("To", PinType::Entity), Str("Bone", "hand_r"), P("Offset", PinType::Vec3), P("Rotation", PinType::Vec3), P("Keep Place", PinType::Bool) }, {}, [](Exec& x, const Node& n) {
+			Entity e = x.E(n), to = x.E(n, "To");
+			glm::mat4 at;
+			if (!e || !to || e == to || !BoneAttachmentSystem::BoneInWorld(to, x.S(n, "Bone"), at)) return;
+			auto& c = e.AddOrReplaceComponent<BoneAttachmentComponent>();
+			c.Target = to.GetUUID();
+			c.Bone = x.S(n, "Bone");
+			c.Offset = x.V3(n, "Offset");
+			c.Rotation = glm::radians(x.V3(n, "Rotation"));
+			if (x.B(n, "Keep Place")) BoneAttachmentSystem::KeepPlace(e);
+		}).Description = "Target goes with a bone of To from now on: a weapon in a hand. Rotation in degrees. Keep Place: from where it is now";
+		action("BP.ReleaseFromBone", "Release From Bone", "Animation", 180.0f, { Target() }, {}, [](Exec& x, const Node& n) {
+			if (Entity e = x.E(n); e && e.HasComponent<BoneAttachmentComponent>()) e.RemoveComponent<BoneAttachmentComponent>();
+		}).Description = "It stops going with a bone, and stays where it is";
 		pure("BP.GetAnimation", "Get Animation", "Animation", 160.0f, { Target() }, { P("Playing", PinType::Bool), P("Clip", PinType::Int), P("Time", PinType::Float) }, [](Exec& x, const Node& n) {
 			auto* a = Get<AnimatorComponent>(x.E(n));
 			x.SetB(n, "Playing", a && a->Playing); x.SetF(n, "Clip", a ? static_cast<float>(a->ClipIndex) : -1.0f); x.SetF(n, "Time", a ? a->Time : 0.0f);

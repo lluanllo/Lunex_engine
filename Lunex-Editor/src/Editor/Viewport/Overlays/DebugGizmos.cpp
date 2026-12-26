@@ -5,6 +5,7 @@
 #include "Scene/Systems/ForceFieldSystem.h"
 #include "Scene/Scene.h"
 #include "Scene/Entity.h"
+#include "Scene/Systems/BoneAttachmentSystem.h"
 #include "Scene/Components.h"
 #include "Scene/Systems/DestructionSystem.h"
 #include "Renderer/Renderer2D.h"
@@ -385,6 +386,39 @@ namespace Lunex::DebugGizmos {
 				glm::vec3 to = glm::vec3(world * pose[i][3]);
 				Renderer2D::DrawLine(from, to, color);
 			}
+		}
+		Renderer2D::SetLineWidth(previousWidth);
+	}
+
+	void DrawBoneAttachment(Scene& scene, Entity selected) {
+		if (!selected || !selected.HasComponent<BoneAttachmentComponent>()) return;
+		const auto& c = selected.GetComponent<BoneAttachmentComponent>();
+		Entity target = BoneAttachmentSystem::TargetOf(selected, c);
+		if (!target || !target.HasComponent<MeshComponent>()) return;
+		const auto& mesh = target.GetComponent<MeshComponent>();
+		if (!mesh.MeshModel || !mesh.MeshModel->GetSkeleton()) return;
+		const float previousWidth = Renderer2D::GetLineWidth();
+		Renderer2D::SetLineWidth(2.0f);
+		const auto& nodes = mesh.MeshModel->GetSkeleton()->Nodes;
+		std::vector<glm::mat4> at(nodes.size());
+		for (size_t i = 0; i < nodes.size(); i++) if (!BoneAttachmentSystem::BoneInWorld(target, nodes[i].Name, at[i])) at[i] = glm::mat4(1.0f);
+		for (size_t i = 0; i < nodes.size(); i++) {
+			const int parent = nodes[i].Parent;
+			if (parent < 0 || nodes[i].BoneIndex < 0 || nodes[parent].BoneIndex < 0) continue;
+			const bool mine = nodes[parent].Name == c.Bone;
+			glm::vec3 to(at[i][3]);
+			Renderer2D::DrawLine(glm::vec3(at[parent][3]), to, mine ? glm::vec4(0.2f, 0.85f, 1.0f, 1.0f) : glm::vec4(1.0f, 0.85f, 0.2f, 0.55f));
+		}
+		// The axes of the bone, and the way from it to what goes with it
+		for (size_t i = 0; i < nodes.size(); i++) if (nodes[i].Name == c.Bone) {
+			const glm::vec3 joint(at[i][3]);
+			for (int k = 0; k < 3; k++) {
+				glm::vec3 end = joint + glm::vec3(at[i][k]) * 0.12f;
+				Renderer2D::DrawLine(joint, end, glm::vec4(k == 0 ? 1.0f : 0.25f, k == 1 ? 0.9f : 0.25f, k == 2 ? 1.0f : 0.25f, 1.0f));
+			}
+			glm::vec3 there(scene.GetWorldTransform(selected)[3]);
+			Renderer2D::DrawLine(joint, there, glm::vec4(0.2f, 0.85f, 1.0f, 0.8f));
+			break;
 		}
 		Renderer2D::SetLineWidth(previousWidth);
 	}

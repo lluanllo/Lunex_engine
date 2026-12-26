@@ -125,6 +125,24 @@ namespace Lunex {
 			}
 		}
 
+		void HideNodes(const Skeleton& skeleton, const std::vector<std::string>& names,
+			const std::vector<glm::mat4>& nodeModelSpace, std::vector<glm::mat4>& boneMatrices)
+		{
+			const size_t count = std::min(skeleton.Nodes.size(), nodeModelSpace.size());
+			std::vector<int> into(count, -1);   // the joint each node goes to
+			for (const std::string& name : names)
+				if (auto it = skeleton.NodeIndexByName.find(name); it != skeleton.NodeIndexByName.end() && it->second < static_cast<int>(count)) into[it->second] = it->second;
+			for (size_t i = 0; i < count; i++) {
+				const int parent = skeleton.Nodes[i].Parent;
+				if (parent >= 0 && into[parent] >= 0) into[i] = into[parent];   // (parents come first)
+				const int bone = skeleton.Nodes[i].BoneIndex;
+				if (into[i] < 0 || bone < 0 || bone >= static_cast<int>(boneMatrices.size())) continue;
+				// Not to zero: the normals and the dual quaternions still need its turn
+				const glm::vec3 joint(nodeModelSpace[into[i]][3]);
+				boneMatrices[bone] = glm::translate(glm::mat4(1.0f), joint) * glm::scale(glm::mat4(1.0f), glm::vec3(1e-3f)) * glm::translate(glm::mat4(1.0f), -joint) * boneMatrices[bone];
+			}
+		}
+
 		static glm::mat4 ToMatrix(const NodeTRS& n) {
 			return glm::translate(glm::mat4(1.0f), n.Translation) * glm::toMat4(n.Rotation) * glm::scale(glm::mat4(1.0f), n.Scale);
 		}

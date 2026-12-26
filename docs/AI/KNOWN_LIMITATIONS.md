@@ -24,6 +24,7 @@ Checked against commit `aea176a` (2026-12-22). Every entry was confirmed in the 
 | Save Project As copies no assets | The new folder has empty standard folders and a sample scene | `ProjectController::SaveAs` in `Lunex-Editor/src/Editor/Project/ProjectController.cpp` |
 | A scene without a sky is lit differently by each API: an object the light barely reaches is much darker in Vulkan (run 2026-12-22) | Run a new project with `--vulkan` and with `--opengl` | not investigated; the ambient light without an environment differs |
 | A chain of an armature whose bones stretch can shear between two stretched, bent bones | Stretch two bones in a row with the rig solver and look at the skin between them | a pose keeps position, rotation and scale per bone (`Lunex/src/Animation/Rig/IKSolver.cpp`), which cannot hold a shear |
+| Cloth, particles and other systems that run before 360 see what goes with a bone where it was the frame before; a dynamic body with a Bone Attachment fights with it | Hang a cloth from a hand | `BoneAttachmentSystem` runs after the clip and the ragdoll (`Lunex/src/Scene/Systems/BoneAttachmentSystem.h`). Use a kinematic body or none |
 | Materials with cut-out transparency (alpha mask) cast the shadow of the whole triangle under OpenGL | A leaf or fence texture in the sun; Vulkan and the path tracer are right | the shadow pass does not look at the material (`Lunex-Editor/assets/shaders/opengl/shadow/depth.glsl`) |
 
 The ones without a date were found by reading the code.

@@ -86,6 +86,13 @@ namespace Lunex {
 		int EditorSelectedNode = -1;    // bone highlighted in the skeleton overlay (not serialized)
 		bool EditorPoseMode = false;    // the viewport is in Pose mode on it: NodeTransforms are kept (not serialized)
 
+		// Nodes that are not drawn, with all that hangs from them (runtime, from scripts and blueprints)
+		std::vector<std::string> HiddenBones;
+		void HideBone(const std::string& name, bool hide) {
+			std::erase(HiddenBones, name);
+			if (hide) HiddenBones.push_back(name);
+		}
+
 		// Clips a sequence plays over everything else (runtime, by order)
 		struct CinematicClip { const void* Owner = nullptr; std::string Clip; float Time = 0.0f; bool Loop = false; float Weight = 1.0f; };
 		std::vector<CinematicClip> Cinematic;
@@ -198,6 +205,21 @@ namespace Lunex {
 		AnimatorComponent() = default;
 		AnimatorComponent(const AnimatorComponent&) = default;
 	};
+
+	// Goes with a bone of a skeleton: a weapon in a hand, a helmet, a lamp on a belt. Its transform is written every
+	// frame, once the pose is final (BoneAttachmentSystem); its size stays its own
+	struct BoneAttachmentComponent {
+		uint64_t Target = 0;                      // whose skeleton. 0: the nearest of its parents that has one
+		std::string Bone;
+		glm::vec3 Offset{ 0.0f };                 // in the space of the bone
+		glm::vec3 Rotation{ 0.0f };               // radians
+		bool Enabled = true;
+
+		// Where it was put the last time (not serialized): what the editor moves by hand changes the offset
+		bool Placed = false;
+		glm::mat4 LastBone{ 1.0f }, LastWorld{ 1.0f };
+	};
+#define LNX_BONE_ATTACHMENT_FIELDS(F) F(Target) F(Bone) F(Offset) F(Rotation) F(Enabled)
 
 	/**
 	 * @struct RigComponent
