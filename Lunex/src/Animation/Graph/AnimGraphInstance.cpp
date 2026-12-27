@@ -620,12 +620,29 @@ namespace Lunex::Anim {
 			FloatFn Alpha;
 			BoneMask Mask;
 			Pose Add, Ref;
+			bool RootChecked = false;
 			void Initialize(Context& c) override { Base->Initialize(c); Additive->Initialize(c); if (Reference) Reference->Initialize(c); }
 			void DoUpdate(Context& c, const UpdateArgs& a) override {
 				const float w = std::clamp(Alpha(c), 0.0f, 1.0f);
 				Base->Update(c, a);
 				Additive->Update(c, { a.Dt, a.Weight * w, a.Active && w > kEps });
 				if (Reference) Reference->Update(c, { a.Dt, 0.0f, false });
+			}
+			// A clip whose root faces another way than the reference turns the whole body, more with more weight.
+			// It is hard to find by looking: told once, in the first pose
+			void CheckRoot(Context& c, const Pose& ref, bool masked) {
+				RootChecked = true;
+				for (size_t n = 0; n < Add.size(); n++) {
+					if (!masked || (n < Mask.W.size() && Mask.W[n] > 0.0f)) {
+						const float degrees = glm::degrees(2.0f * std::acos(std::min(1.0f, std::fabs(glm::dot(glm::normalize(ref[n].Rotation), glm::normalize(Add[n].Rotation))))));
+						if (degrees > 45.0f) {
+							c.Messages->push_back({ Id, "'" + c.Skel->Nodes[n].Name + "' (the root) is turned " + std::to_string(static_cast<int>(degrees + 0.5f)) +
+								" degrees from the reference: it turns the whole body. Link a Reference pose, or name the Bones it acts on" });
+							return;
+						}
+					}
+					if (c.Skel->Nodes[n].BoneIndex >= 0) return;   // the first bone: below it, turns are the pose
+				}
 			}
 			void Evaluate(Context& c, Pose& out) override {
 				Base->Evaluate(c, out);
@@ -638,6 +655,7 @@ namespace Lunex::Anim {
 				const bool masked = !Mask.Bones.empty() && c.Skel;
 				if (masked && Mask.Build(*c.Skel))
 					for (const auto& m : Mask.Missing) c.Messages->push_back({ Id, "No bone named '" + m + "'" });
+				if (!RootChecked && c.Skel && c.Skel->Nodes.size() == out.size()) CheckRoot(c, ref, masked);
 				for (size_t n = 0; n < out.size(); n++) {
 					const float f = masked ? w * (n < Mask.W.size() ? Mask.W[n] : 0.0f) : w;
 					if (f <= 0.0f) continue;

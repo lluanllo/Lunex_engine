@@ -923,7 +923,7 @@ project "Lunex-Tests"
         "Lunex/src/Renderer/Vulkan/PathTracer/Lights/LightLists.cpp",
         "Lunex/src/Renderer/Gas/GasSolids.cpp", "Lunex/src/Scene/Components/GasComponents.cpp",
         "Lunex/src/Renderer/PostProcess/EyeAdaptation.cpp", "Lunex/src/Renderer/PostProcess/PostProcessZones.cpp", "Lunex/src/Renderer/PostProcess/ColorGrade.cpp", "Lunex/src/Renderer/Sky/DaySky.cpp",
-        "Lunex/src/Renderer/Textures/TexturePlan.cpp", "Lunex/src/Renderer/Textures/TextureDiskCache.cpp", "Lunex/src/Renderer/Lod/MeshLods.cpp", "Lunex/src/Renderer/Lod/MeshClusters.cpp", "vendor/meshoptimizer/allocator.cpp", "vendor/meshoptimizer/simplifier.cpp",
+        "Lunex/src/Renderer/Textures/TexturePlan.cpp", "Lunex/src/Renderer/Textures/TextureDiskCache.cpp", "Lunex/src/Renderer/Textures/BlockCompression.cpp", "Lunex/src/Renderer/Lod/MeshLods.cpp", "Lunex/src/Renderer/Lod/MeshClusters.cpp", "vendor/meshoptimizer/allocator.cpp", "vendor/meshoptimizer/simplifier.cpp",
         "vendor/meshoptimizer/clusterizer.cpp", "vendor/meshoptimizer/partition.cpp", "vendor/meshoptimizer/spatialorder.cpp", "vendor/meshoptimizer/meshletutils.cpp", "vendor/meshoptimizer/indexgenerator.cpp",
         "vendor/meshoptimizer/vcacheoptimizer.cpp", "vendor/meshoptimizer/vfetchoptimizer.cpp", "Lunex/src/Resources/Mesh/VertexWeld.cpp",
         "Lunex/src/Geometry/Data/Attribute.cpp", "Lunex/src/Geometry/Data/GeoMesh.cpp", "Lunex/src/Geometry/Data/GeometrySet.cpp", "Lunex/src/Geometry/Data/ParticleEmitter.cpp", "Lunex/src/Geometry/Data/MeshSearch.cpp",

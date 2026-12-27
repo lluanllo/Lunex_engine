@@ -218,8 +218,8 @@ namespace Lunex::AssetPack {
 		return m_Names.size() - 1;
 	}
 
-	void Writer::AddFile(size_t mount, const fs::path& file) {
-		m_Files.push_back({ mount, file });
+	void Writer::AddFile(size_t mount, const fs::path& file, const std::string& instead) {
+		m_Files.push_back({ mount, file, instead });
 	}
 
 	void Writer::AddText(const std::string& packPath, const std::string& text) {
@@ -264,14 +264,15 @@ namespace Lunex::AssetPack {
 					std::error_code timeError;
 					const auto time = fs::last_write_time(file.Source, timeError);
 					if (!timeError) p.Info.Time = time.time_since_epoch().count();
-					if (!ReadFile(file.Source, data)) { p.Error = "Could not read " + file.Source.string(); return; }
+					if (!file.Instead.empty()) data = file.Instead;
+					else if (!ReadFile(file.Source, data)) { p.Error = "Could not read " + file.Source.string(); return; }
 					// By the text of the paths first: fs::relative follows linked folders, which may lead out of the mount
 					fs::path relative = file.Source.lexically_relative(m_Sources[file.Mount]);
 					std::error_code relativeError;
 					if (relative.empty() || *relative.begin() == "..") relative = fs::relative(file.Source, m_Sources[file.Mount], relativeError);
 					if (relative.empty() || *relative.begin() == "..") { p.Error = "Outside the folder it is packed from: " + file.Source.string(); return; }
 					p.Info.Path = m_Names[file.Mount] + "/" + relative.generic_string();
-					if (IsTextFile(file.Source, data) && ReplacePaths(data, m_Sources, tokens) > 0)
+					if (file.Instead.empty() && IsTextFile(file.Source, data) && ReplacePaths(data, m_Sources, tokens) > 0)
 						p.Info.Flags |= HasMountTokens;
 				}
 				else {

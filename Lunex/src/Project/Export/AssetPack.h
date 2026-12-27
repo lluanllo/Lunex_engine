@@ -66,7 +66,8 @@ namespace Lunex {
 		public:
 			// A folder of the pack: its files go under name/, paths into it become tokens
 			size_t AddMount(const std::string& name, const std::filesystem::path& source);
-			void AddFile(size_t mount, const std::filesystem::path& file);
+			// `instead`: what the pack holds in its place, with its name and write time (empty: the file)
+			void AddFile(size_t mount, const std::filesystem::path& file, const std::string& instead = {});
 			void AddText(const std::string& packPath, const std::string& text);
 
 			const std::vector<std::filesystem::path>& MountSources() const { return m_Sources; }
@@ -77,7 +78,7 @@ namespace Lunex {
 				const Progress& progress = {}) const;
 
 		private:
-			struct File { size_t Mount; std::filesystem::path Source; };
+			struct File { size_t Mount; std::filesystem::path Source; std::string Instead; };
 			std::vector<std::string> m_Names;
 			std::vector<std::filesystem::path> m_Sources;
 			std::vector<File> m_Files;

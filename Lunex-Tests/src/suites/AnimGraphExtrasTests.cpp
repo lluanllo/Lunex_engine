@@ -54,6 +54,7 @@ struct Src : MotionSource {
 			out[1].Translation += glm::vec3(0.1f, 0, 0.05f);
 			out[2].Rotation = glm::angleAxis(0.3f, glm::vec3(0, 1, 0));
 		}
+		else if (n == "turned") out[1].Rotation = glm::angleAxis(3.0f, glm::vec3(0, 1, 0));
 		else if (n.rfind("aim_", 0) == 0) {
 			float yaw = 0, pitch = 0;
 			if (n == "aim_l") yaw = 0.8f; if (n == "aim_r") yaw = -0.8f; if (n == "aim_u") pitch = 0.5f; if (n == "aim_d") pitch = -0.5f;
@@ -86,6 +87,23 @@ int RunSuite() {
 	Skeleton sk = MakeSkel();
 	sk.GlobalInverse = glm::mat4(1.0f);
 	std::vector<NodeTRS> pose;
+
+	// ================================================================== Additive with a turned root
+	for (const bool turned : { false, true }) {
+		auto d = std::make_shared<AnimGraphDocument>(NewDocument());
+		G g{ *d->Root };
+		for (auto& n : std::vector<Graph::Node>(g.g.GetNodes())) if (n.TypeName != Nodes::Output) g.g.RemoveNode(n.NodeID);
+		auto base = g.Add(Nodes::BindPose);
+		auto clip = g.Add(Nodes::Clip, { { "Clip", turned ? "turned" : "pose" } });
+		auto add = g.Add(Nodes::ApplyAdditive);
+		g.L(base, "Pose", add, "Base"); g.L(clip, "Pose", add, "Additive"); g.L(add, "Pose", g.Out(), "Pose");
+		AnimGraphInstance inst; inst.Bind(d);
+		Skeleton bones = sk;
+		for (int i = 1; i < 7; i++) bones.Nodes[i].BoneIndex = i - 1;
+		Src src; src.Sync(inst.ClipNames());
+		for (int frame = 0; frame < 3; frame++) { inst.Update(0.1f, src); inst.Evaluate(bones, src, pose); }
+		CHECK(inst.Messages().size() == (turned ? 1u : 0u), "an additive clip with its root turned is told once: %d messages", int(inst.Messages().size()));
+	}
 
 	// ================================================================== Mirror Pose
 	{

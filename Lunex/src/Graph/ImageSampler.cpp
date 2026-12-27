@@ -2,9 +2,12 @@
 #include "ImageSampler.h"
 
 #include "Project/Project.h"
+#include "Renderer/Textures/TextureDiskCache.h"
+#include "Renderer/Textures/TextureLibrary.h"
 
 #include <stb_image.h>
 
+#include <cstring>
 #include <filesystem>
 #include <map>
 #include <mutex>
@@ -55,8 +58,21 @@ namespace Lunex::Graph::ImageSampler {
 		if (auto it = s_Cache.find(key); it != s_Cache.end() && it->second.Time == time) return it->second.Data;
 
 		int w = 0, h = 0, channels = 0;
+		if (TextureDiskCache::IsStandIn(path)) {
+			const std::vector<float> pixels = TextureLibrary::LinearPixels(key, true, w, h);
+			if (pixels.empty()) return nullptr;
+			auto image = std::make_shared<Image>();
+			image->Width = w;
+			image->Height = h;
+			image->Pixels.resize(pixels.size() / 4);
+			std::memcpy(image->Pixels.data(), pixels.data(), pixels.size() * sizeof(float));
+			s_Cache[key] = { time, image };
+			return image;
+		}
 		// stbi_loadf gives linear light: LDR files are converted from sRGB-like gamma 2.2
+		stbi_set_flip_vertically_on_load_thread(0);   // (Texel counts the rows from the top)
 		float* data = stbi_loadf(key.c_str(), &w, &h, &channels, 4);
+		stbi_set_flip_vertically_on_load_thread(1);
 		if (!data) return nullptr;
 		auto image = std::make_shared<Image>();
 		image->Width = w;

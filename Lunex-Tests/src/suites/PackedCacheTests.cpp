@@ -77,6 +77,53 @@ namespace Suite_PackedCache {
 		Check(ModelCache::Read(there / "Cache/Models", there, there / "Assets/Wall.fbx", {}, 1, data), "and the imported model");
 	}
 
+	// The pixels of a block come back as they went in, up to what the format loses
+	void Decoded() {
+		const uint32_t w = 10, h = 6;   // (not whole blocks)
+		std::vector<uint8_t> opaque, clear, gray;
+		for (uint32_t y = 0; y < h; y++)
+			for (uint32_t x = 0; x < w; x++) {
+				const uint8_t v = static_cast<uint8_t>(x * 20 + y * 4);
+				for (uint8_t c : { v, static_cast<uint8_t>(v / 2), static_cast<uint8_t>(40) }) { opaque.push_back(c); clear.push_back(c); }
+				opaque.push_back(255); clear.push_back(static_cast<uint8_t>(y * 40)); gray.push_back(v);
+			}
+		auto apart = [](const std::vector<uint8_t>& a, const std::vector<uint8_t>& b) {
+			if (a.size() != b.size()) return 255;
+			int most = 0;
+			for (size_t i = 0; i < a.size(); i++) most = std::max(most, std::abs(int(a[i]) - int(b[i])));
+			return most;
+		};
+		using namespace BlockCompression;
+		Check(apart(Decode(Encode(opaque.data(), w, h, 4)), opaque) <= 12, "an opaque image (BC1)");
+		Check(apart(Decode(Encode(clear.data(), w, h, 4, true)), clear) <= 12, "one with transparency (BC3)");
+		Check(apart(Decode(Encode(gray.data(), w, h, 1)), gray) <= 6, "one of a channel (BC4)");
+		Check(Decode(Image()).empty(), "and nothing of none");
+	}
+
+	// The pack without the images whose prepared texture goes
+	void StandIns() {
+		Made m;
+		Put(m.Image, std::string(5000, 'x'));
+		TextureDiskCache::Write(m.Textures, m.Image, true, Picture());
+		const std::string standIn = TextureDiskCache::StandInFor(m.Image);
+		AssetPack::Writer writer;
+		const size_t mount = writer.AddMount("Project", m.Root);
+		writer.AddFile(mount, m.Image, standIn);
+		writer.AddFile(mount, TextureDiskCache::Find(m.Textures, m.Image, true));
+		std::string error;
+		Check(writer.Write("packed/small.lnxpak", 8, error) && AssetPack::Extract("packed/small.lnxpak", fs::absolute("packed/small"), error), "a pack with a stand-in");
+		const fs::path there = fs::absolute("packed/small/Project"), image = there / "Assets/Wall.png";
+		Check(fs::file_size(image) < 64 && TextureDiskCache::IsStandIn(image) && !TextureDiskCache::IsStandIn(m.Image), "the image is not in it");
+		Check(fs::last_write_time(image) == fs::last_write_time(m.Image), "but its time is");
+		BlockCompression::Image read;
+		Check(TextureDiskCache::Read(there / "Cache/Textures", image, true, read) && read.Data == Picture().Data, "its texture is read");
+		Check(TextureDiskCache::Read(there / "Cache/Textures", image, false, read) && read.Data == Picture().Data, "also asked for as data");
+		Check(!TextureDiskCache::Read(m.Textures, m.Image, false, read), "which with the image there is another entry");
+		Check(TextureDiskCache::StandInFor(image) == standIn, "a stand-in of a stand-in is the same");
+		fs::remove(TextureDiskCache::Find(there / "Cache/Textures", image, true));
+		Check(!TextureDiskCache::Read(there / "Cache/Textures", image, true, read), "without the entry there is nothing");
+	}
+
 	// Entries named after the absolute path (before the exported games took them)
 	void OldNames() {
 		Made m;
@@ -97,6 +144,8 @@ namespace Suite_PackedCache {
 		g_Pass = g_Fail = 0;
 		Entries();
 		Extracted();
+		Decoded();
+		StandIns();
 		OldNames();
 		printf("%d passed, %d failed\n", g_Pass, g_Fail);
 		return g_Fail;

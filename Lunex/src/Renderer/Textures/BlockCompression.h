@@ -41,6 +41,9 @@ namespace Lunex::BlockCompression {
 	// `pixels`: rows of `width` pixels with 1 or 4 channels. `color`: the bytes are sRGB colors
 	Image Encode(const uint8_t* pixels, uint32_t width, uint32_t height, uint32_t channels, bool color = false);
 
+	// Level 0 as pixels again: 1 channel for BC4, 4 for the others. Empty when the format is another
+	std::vector<uint8_t> Decode(const Image& image);
+
 	// The same image without its `count` largest levels (when the full size does not fit in memory)
 	Image DropLevels(const Image& image, uint32_t count);
 

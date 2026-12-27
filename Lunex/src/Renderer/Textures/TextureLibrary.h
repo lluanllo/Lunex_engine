@@ -35,6 +35,10 @@ namespace Lunex::TextureLibrary {
 	// One `color` flag per path (missing flags: data)
 	std::vector<Ref<Texture2D>> Load(const std::vector<std::string>& paths, const std::vector<uint8_t>& color);
 
+	// The pixels of an 8 bit image as linear light (RGBA), also when an exported game has only its prepared
+	// texture. Rows from the top or from the bottom. Empty when it cannot be read
+	std::vector<float> LinearPixels(const std::string& path, bool topFirst, int& width, int& height);
+
 	// Where the compressed files of the open project are kept (empty: no project). Main thread
 	std::filesystem::path CacheDirectory();
 

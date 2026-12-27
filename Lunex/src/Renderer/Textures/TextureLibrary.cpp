@@ -12,6 +12,8 @@
 #include <atomic>
 #include <cctype>
 #include <chrono>
+#include <array>
+#include <cmath>
 #include <filesystem>
 #include <thread>
 #include <unordered_map>
@@ -73,6 +75,24 @@ namespace Lunex::TextureLibrary {
 	std::filesystem::path CacheDirectory() {
 		if (!Project::GetActive()) return {};
 		return Project::GetActiveProjectDirectory() / "Cache" / "Textures";
+	}
+
+	std::vector<float> LinearPixels(const std::string& path, bool topFirst, int& width, int& height) {
+		std::vector<float> pixels;
+		const Texture2D::DecodedImage image = Texture2D::DecodeFromFile(path);
+		if (!image.IsValid() || image.HighDynamicRange) return pixels;
+		width = static_cast<int>(image.Width);
+		height = static_cast<int>(image.Height);
+		static const std::array<float, 256> kLinear = [] { std::array<float, 256> t{}; for (int i = 0; i < 256; i++) t[i] = std::pow(static_cast<float>(i) / 255.0f, 2.2f); return t; }();
+		pixels.resize(static_cast<size_t>(image.Width) * image.Height * 4);
+		for (uint32_t y = 0; y < image.Height; y++)
+			for (uint32_t x = 0; x < image.Width; x++) {
+				const uint8_t* from = image.Pixels.data() + (static_cast<size_t>(topFirst ? image.Height - 1 - y : y) * image.Width + x) * image.Channels;
+				float* to = pixels.data() + (static_cast<size_t>(y) * image.Width + x) * 4;
+				for (int k = 0; k < 3; k++) to[k] = kLinear[from[image.Channels == 1 ? 0 : k]];
+				to[3] = image.Channels == 4 ? from[3] / 255.0f : 1.0f;
+			}
+		return pixels;
 	}
 
 	void PrepareFiles(const std::vector<std::string>& paths, const std::vector<uint8_t>& colors, const std::filesystem::path& cache) {

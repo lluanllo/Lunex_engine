@@ -60,6 +60,7 @@ namespace Lunex {
 		int VSync = -1;                         // -1: the project's, 0 off, 1 on
 		int FrameRateLimit = 0;                 // frames per second, 0: no limit
 		bool IncludeCache = true;               // the textures and models already prepared: a bigger game, a much shorter first start
+		bool KeepImages = false;                // also the images whose prepared texture goes (with IncludeCache): only for scripts that read the files
 		std::vector<BuildSettingOverride> Overrides;
 		std::vector<std::string> ExcludeFolders;   // relative to the assets
 

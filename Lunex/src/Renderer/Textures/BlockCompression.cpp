@@ -111,6 +111,64 @@ namespace Lunex::BlockCompression {
 		}
 	}
 
+	namespace {
+		// The 16 values of a block of one channel (BC4, and the alpha of BC3)
+		void DecodeChannel(const uint8_t* block, uint8_t* out, size_t stride) {
+			const int a = block[0], b = block[1];
+			uint8_t table[8] = { block[0], block[1] };
+			for (int i = 1; i < 7; i++)
+				table[i + 1] = static_cast<uint8_t>(a > b ? ((7 - i) * a + i * b) / 7 : i < 5 ? ((5 - i) * a + i * b) / 5 : i == 5 ? 0 : 255);
+			uint64_t bits = 0;
+			for (int i = 0; i < 6; i++) bits |= static_cast<uint64_t>(block[2 + i]) << (8 * i);
+			for (int i = 0; i < 16; i++) out[i * stride] = table[(bits >> (3 * i)) & 7];
+		}
+
+		// `opaque`: BC1, whose blocks may have three colors and black (the ones of BC3 always have four)
+		void DecodeColors(const uint8_t* block, uint8_t* rgba, bool bc1) {
+			const uint32_t c[2] = { block[0] | (static_cast<uint32_t>(block[1]) << 8), block[2] | (static_cast<uint32_t>(block[3]) << 8) };
+			int table[4][3] = {};
+			for (int i = 0; i < 2; i++) {
+				const int r = (c[i] >> 11) & 31, g = (c[i] >> 5) & 63, b = c[i] & 31;
+				table[i][0] = (r << 3) | (r >> 2); table[i][1] = (g << 2) | (g >> 4); table[i][2] = (b << 3) | (b >> 2);
+			}
+			const bool four = !bc1 || c[0] > c[1];
+			for (int k = 0; k < 3; k++) {
+				table[2][k] = four ? (2 * table[0][k] + table[1][k]) / 3 : (table[0][k] + table[1][k]) / 2;
+				table[3][k] = four ? (table[0][k] + 2 * table[1][k]) / 3 : 0;
+			}
+			for (int i = 0; i < 16; i++) {
+				const int* color = table[(block[4 + i / 4] >> (2 * (i % 4))) & 3];
+				for (int k = 0; k < 3; k++) rgba[i * 4 + k] = static_cast<uint8_t>(color[k]);
+			}
+		}
+	}
+
+	std::vector<uint8_t> Decode(const Image& image) {
+		const bool one = image.Format == RHI::TextureFormat::BC4, alpha = IsBC3(image.Format);
+		if (!image.IsValid() || (!one && !alpha && image.Format != RHI::TextureFormat::BC1 && image.Format != RHI::TextureFormat::BC1_SRGB)) return {};
+		const Level& level = image.Levels.front();
+		const uint32_t across = (level.Width + 3) / 4, down = (level.Height + 3) / 4, bytes = BlockBytes(image.Format), channels = one ? 1 : 4;
+		if (level.Offset + static_cast<size_t>(across) * down * bytes > image.Data.size()) return {};
+
+		std::vector<uint8_t> pixels(static_cast<size_t>(level.Width) * level.Height * channels);
+		uint8_t texels[16 * 4];
+		for (uint32_t by = 0; by < down; by++)
+			for (uint32_t bx = 0; bx < across; bx++) {
+				const uint8_t* block = image.Data.data() + level.Offset + (static_cast<size_t>(by) * across + bx) * bytes;
+				if (one) DecodeChannel(block, texels, 1);
+				else {
+					for (int i = 0; i < 16; i++) texels[i * 4 + 3] = 255;
+					if (alpha) DecodeChannel(block, texels + 3, 4);
+					DecodeColors(alpha ? block + 8 : block, texels, !alpha);
+				}
+				for (uint32_t y = 0; y < std::min(4u, level.Height - by * 4); y++) {
+					const uint32_t width = std::min(4u, level.Width - bx * 4);
+					std::copy_n(texels + y * 4 * channels, width * channels, pixels.data() + ((static_cast<size_t>(by) * 4 + y) * level.Width + bx * 4) * channels);
+				}
+			}
+		return pixels;
+	}
+
 	Image Encode(const uint8_t* pixels, uint32_t width, uint32_t height, uint32_t channels, bool color) {
 		Image image;
 		if (!pixels || width == 0 || height == 0 || (channels != 1 && channels != 4)) return image;
