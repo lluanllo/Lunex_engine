@@ -71,10 +71,10 @@ namespace Lunex::VulkanScene {
 		if (m_NoisePipeline) return true;
 		if (m_Failed) return false;
 		m_Failed = true;   // until everything below exists
-		VkDescriptorSetLayoutBinding b[7];
-		for (uint32_t i = 0; i < 7; i++)
-			b[i] = { i, i < 6 ? VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER : VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, 1, VK_SHADER_STAGE_COMPUTE_BIT, nullptr };
-		m_SetLayout = CreateSetLayout(b, 7);
+		VkDescriptorSetLayoutBinding b[8];
+		for (uint32_t i = 0; i < 8; i++)
+			b[i] = { i, i != 6 ? VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER : VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, 1, VK_SHADER_STAGE_COMPUTE_BIT, nullptr };
+		m_SetLayout = CreateSetLayout(b, 8);
 		m_Layout = CreatePipelineLayout({ frameLayout, m_SetLayout }, sizeof(Push), VK_SHADER_STAGE_COMPUTE_BIT);
 		const VkDescriptorSetLayoutBinding out{ 0, VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, 1, VK_SHADER_STAGE_COMPUTE_BIT, nullptr };
 		m_NoiseSetLayout = CreateSetLayout(&out, 1);
@@ -123,6 +123,19 @@ namespace Lunex::VulkanScene {
 		return true;
 	}
 
+	void CloudLayer::EnsureMap(const CloudSettings& c) {
+		const uint64_t version = c.Map ? c.Map->Version : 0;
+		if (m_Painted && version == m_PaintedVersion) return;
+		// (without a map any image serves: nobody reads it)
+		const CloudMap none;
+		const CloudMap& map = c.Map ? *c.Map : none;
+		std::vector<uint8_t> pixels(map.Pixels.size() * 4, 255);
+		for (size_t i = 0; i < map.Pixels.size(); i++) { pixels[i * 4] = map.Pixels[i].r; pixels[i * 4 + 1] = map.Pixels[i].g; }
+		if (!m_Painted) m_Painted = std::make_unique<VulkanTexture2D>(RHI::TextureDesc(CloudMap::kSize, CloudMap::kSize), pixels.data(), pixels.size());
+		else m_Painted->SetData(pixels.data(), pixels.size(), RHI::TextureRegion{});
+		m_PaintedVersion = version;
+	}
+
 	CloudLayer::Push CloudLayer::MakePush(const CloudSettings& c, const glm::vec3& camera) {
 		Push p{};
 		p.Layer = glm::vec4(c.Base, c.Thickness, c.Coverage, c.Type);
@@ -143,7 +156,7 @@ namespace Lunex::VulkanScene {
 		const VkSampler clamp = ctx.GetSampler(VK_FILTER_LINEAR, VK_SAMPLER_MIPMAP_MODE_NEAREST, VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE);
 		const VkSampler nearest = ctx.GetSampler(VK_FILTER_NEAREST, VK_SAMPLER_MIPMAP_MODE_NEAREST, VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE);
 		// (a step that does not read the traced rays or the history gets any image of the kind)
-		const VkDescriptorImageInfo images[7] = {
+		const VkDescriptorImageInfo images[8] = {
 			{ repeat, m_Shape->GetView(), VK_IMAGE_LAYOUT_GENERAL },
 			{ repeat, m_Detail->GetView(), VK_IMAGE_LAYOUT_GENERAL },
 			{ repeat, m_Weather->GetView(), VK_IMAGE_LAYOUT_GENERAL },
@@ -151,12 +164,13 @@ namespace Lunex::VulkanScene {
 			{ clamp, (traced ? traced : m_Shape.get())->GetView(), VK_IMAGE_LAYOUT_GENERAL },
 			{ clamp, (history ? history : m_Shape.get())->GetView(), VK_IMAGE_LAYOUT_GENERAL },
 			{ VK_NULL_HANDLE, out.GetView(), VK_IMAGE_LAYOUT_GENERAL },
+			{ clamp, m_Painted->GetView(), VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL },
 		};
-		VkWriteDescriptorSet writes[7];
-		for (uint32_t i = 0; i < 7; i++)
+		VkWriteDescriptorSet writes[8];
+		for (uint32_t i = 0; i < 8; i++)
 			writes[i] = { VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, nullptr, set, i, 0, 1,
-				i < 6 ? VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER : VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, &images[i], nullptr, nullptr };
-		vkUpdateDescriptorSets(ctx.GetDevice(), 7, writes, 0, nullptr);
+				i != 6 ? VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER : VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, &images[i], nullptr, nullptr };
+		vkUpdateDescriptorSets(ctx.GetDevice(), 8, writes, 0, nullptr);
 		return set;
 	}
 
@@ -171,6 +185,7 @@ namespace Lunex::VulkanScene {
 
 	void CloudLayer::Place(const CloudSettings& c, const glm::vec3& camera, FrameUBO& frame) const {
 		frame.CloudInfo.z = c.Enabled && m_DomeFilled ? 1.0f : 0.0f;
+		if (c.Enabled && c.Map) frame.CloudPainted = glm::vec4(c.MapCenter, 1.0f / c.MapSize, 1.0f);
 		if (!c.Enabled || c.SunLight < 0 || c.ToSun.y <= 0.02f || c.Shadow <= 0.0f || m_Failed || !m_Shadow) return;
 		frame.CloudMap = glm::vec4(ShadowCenter(camera), 1.0f / kShadowReach, c.Base);
 		// (a sun on the horizon: its light goes under the clouds)
@@ -181,6 +196,8 @@ namespace Lunex::VulkanScene {
 	void CloudLayer::UpdateShadow(VkCommandBuffer cmd, VkDescriptorSetLayout frameLayout, const CloudSettings& c, const glm::vec3& camera, const CloudInput& in) {
 		for (Image3D* image : { m_Shadow.get(), m_Dome.get(), m_Ambient.get() }) image->Begin(cmd);   // (in every frame's descriptors, clouds or not)
 		if (!c.Enabled || !EnsurePipelines(frameLayout) || !EnsureNoise(cmd, in.Pool, c.Seed)) return;
+		EnsureMap(c);   // (first of the steps of a frame)
+		m_Painted->Transition(cmd, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
 		const VkDescriptorSet set = MakeSet(in, nullptr, nullptr, *m_Shadow);
 		if (!set) return;
 		GpuBarrier(cmd, Readers(), kRead | kWrite, kCompute, kWrite);

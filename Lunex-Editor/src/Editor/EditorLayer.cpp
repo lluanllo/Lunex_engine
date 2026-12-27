@@ -684,6 +684,7 @@ namespace Lunex {
 		m_BehaviorTreePanel.SetContext(m_Scenes.Active());
 		m_BehaviorTreePanel.OnImGuiRender();
 		m_DataTablePanel.OnImGuiRender();
+		m_CloudMapPanel.OnImGuiRender();
 		m_SequencerPanel.OnImGuiRender();
 		m_PluginManagerPanel.OnImGuiRender();
 		m_AudioMixerPanel.OnImGuiRender();

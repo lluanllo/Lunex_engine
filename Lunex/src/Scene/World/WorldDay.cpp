@@ -165,6 +165,8 @@ namespace Lunex {
 		c.Lightning = FloatOf(*n, "Lightning", c.Lightning);
 		c.LightningPower = FloatOf(*n, "Lightning Power", c.LightningPower);
 		c.Thunder = FloatOf(*n, "Thunder", c.Thunder);
+		c.MapSize = FloatOf(*n, "Map Size", c.MapSize);
+		c.MapCenter = { FloatOf(*n, "Map X", c.MapCenter.x), FloatOf(*n, "Map Z", c.MapCenter.y) };
 		return c;
 	}
 

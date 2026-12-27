@@ -1,13 +1,16 @@
 #include "stpch.h"
 #include "WorldPage.h"
 
+#include "Panels/ContentBrowser/ContentBrowserPayload.h"
 #include "Panels/Settings/SettingsSection.h"
+#include "Panels/World/CloudMapPanel.h"
 #include "UI/LunexUI.h"
 #include "UI/UIDragDrop.h"
 
 #include "Renderer/Sky/Lightning.h"
 #include "Renderer/SkyboxRenderer.h"
 #include "Scene/Lighting/LightSystem.h"
+#include "Project/Project.h"
 #include "Scene/World/World.h"
 #include "Assets/Materials/NodeTypes/WorldNodeTypes.h"
 
@@ -370,6 +373,8 @@ namespace Lunex {
 		fields.Number("Ground Height", 1.0f, -10000.0f, 10000.0f, "Height of the land the altitude is measured from");
 		fields.Slider("Seed", 0.0f, 100.0f, "%.0f", "Another sky with the same weather");
 		AddSpacing(SpacingValues::XS);
+		DrawCloudMap();
+		AddSpacing(SpacingValues::XS);
 		fields.Slider("Lightning", 0.0f, Lightning::kMostPerMinute, "%.0f /min", "Strikes per minute while the game runs, inside the clouds and down to the ground");
 		fields.Slider("Lightning Power", 0.0f, 5.0f, "%.2f", "How bright they are, and how much they light the scene");
 		fields.Slider("Thunder", 0.0f, 2.0f, "%.2f", "How loud it is. It comes as late as the lightning is far");
@@ -381,6 +386,29 @@ namespace Lunex {
 		}
 		if (ImGui::IsItemHovered()) ImGui::SetTooltip("A lightning in front of the camera, to see it without playing");
 		Settings::EndSection();
+	}
+
+	void WorldPage::DrawCloudMap() {
+		World& world = World::Get();
+		const std::string path = world.GetCloudMapPath();
+		const float gap = ImGui::GetStyle().ItemSpacing.x, whole = ImGui::GetContentRegionAvail().x;
+		if (Button(path.empty() ? "Paint Where They Are" : "Paint Cloud Map", ButtonVariant::Default, ButtonSize::Medium, Size(path.empty() ? whole : (whole - gap) * 0.7f, 0)))
+			CloudMapPanel::Open();
+		if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", path.empty() ? "A map of the world seen from above, to say where there are clouds and how tall.\nAn image can be dropped here too (white: many and tall, black: none)" : path.c_str());
+		if (ImGui::BeginDragDropTarget()) {
+			if (const ImGuiPayload* payload = ImGui::AcceptDragDropPayload("CONTENT_BROWSER_ITEM")) {
+				const auto* data = static_cast<const ContentBrowserPayload*>(payload->Data);
+				std::string extension = data->Extension;
+				std::transform(extension.begin(), extension.end(), extension.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+				for (const char* image : { ".png", ".jpg", ".jpeg", ".tga", ".bmp" })
+					if (!data->IsDirectory && extension == image) world.SetCloudMapPath(Project::StoredAssetPath(data->FilePath));
+			}
+			ImGui::EndDragDropTarget();
+		}
+		if (path.empty()) return;
+		ImGui::SameLine();
+		if (Button("Remove", ButtonVariant::Default, ButtonSize::Medium, Size((whole - gap) * 0.3f, 0))) world.SetCloudMapPath("");
+		if (ImGui::IsItemHovered()) ImGui::SetTooltip("The clouds follow the settings again. The image stays in the project");
 	}
 
 	void WorldPage::DrawVolume() {

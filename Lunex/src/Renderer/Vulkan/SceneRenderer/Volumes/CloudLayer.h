@@ -13,7 +13,10 @@
  */
 
 #include "Renderer/Vulkan/SceneRenderer/Resources/Image3D.h"
+#include "Renderer/Sky/CloudWeather.h"
 #include "RHI/Vulkan/VulkanTexture.h"
+
+#include <memory>
 
 namespace Lunex::VulkanScene {
 
@@ -30,6 +33,9 @@ namespace Lunex::VulkanScene {
 		float Absorption = 0.0f, Variation = 0.0f;
 		glm::vec2 Wind{ 0.0f };          // how far it took them
 		int Seed = 0;
+		std::shared_ptr<const CloudMap> Map;   // painted (null: none)
+		glm::vec2 MapCenter{ 0.0f };
+		float MapSize = 20000.0f;
 		uint64_t Flash = 0;              // the lightning whose light they get ready (0 = none)
 		int SunLight = -1;               // index in the frame's lights (-1 = no sun)
 		glm::vec3 ToSun{ 0.0f, 1.0f, 0.0f }, SunColor{ 0.0f };
@@ -76,12 +82,15 @@ namespace Lunex::VulkanScene {
 
 		bool EnsurePipelines(VkDescriptorSetLayout frameLayout);
 		bool EnsureNoise(VkCommandBuffer cmd, VkDescriptorPool pool, int seed);
+		void EnsureMap(const CloudSettings& clouds);
 		void Noise(VkCommandBuffer cmd, VkDescriptorPool pool, Image3D& image, int kind, int seed);
 		static Push MakePush(const CloudSettings& clouds, const glm::vec3& camera);
 		VkDescriptorSet MakeSet(const CloudInput& in, const Image3D* traced, const Image3D* history, const Image3D& out) const;
 		void Run(VkCommandBuffer cmd, Step step, const CloudInput& in, VkDescriptorSet set, const Push& push, uint32_t width, uint32_t height) const;
 
 		std::unique_ptr<Image3D> m_Shape, m_Detail, m_Weather, m_Shadow, m_Dome, m_Ambient;
+		std::unique_ptr<VulkanTexture2D> m_Painted;   // CloudSettings::Map
+		uint64_t m_PaintedVersion = 0;
 		int m_Seed = 0;
 		uint32_t m_DomeFrame = 0;
 		bool m_DomeFilled = false, m_DomeRays = false;   // (its last step was that of the rays)

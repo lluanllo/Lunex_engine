@@ -7,48 +7,6 @@
 namespace Lunex {
 
 	namespace {
-		// ---- The noise of raster/volume/cloud_noise.comp, the same bits ----
-		glm::vec3 Hash01(glm::ivec3 c, int period, uint32_t seed) {
-			const auto wrap = [period](int v) { return static_cast<uint32_t>(((v % period) + period) % period); };
-			glm::uvec3 v = glm::uvec3(wrap(c.x), wrap(c.y), wrap(c.z)) + glm::uvec3(seed, seed * 7u, seed * 13u);
-			v = v * 1664525u + 1013904223u;
-			v.x += v.y * v.z; v.y += v.z * v.x; v.z += v.x * v.y;
-			v ^= v >> 16u;
-			v.x += v.y * v.z; v.y += v.z * v.x; v.z += v.x * v.y;
-			return glm::vec3(v) * (1.0f / 4294967295.0f);
-		}
-
-		float Worley(glm::vec3 p, int freq, uint32_t seed) {
-			p *= static_cast<float>(freq);
-			const glm::ivec3 cell(glm::floor(p));
-			const glm::vec3 f = p - glm::vec3(cell);
-			float d2 = 1.0f;
-			for (int z = -1; z <= 1; z++) for (int y = -1; y <= 1; y++) for (int x = -1; x <= 1; x++) {
-				const glm::ivec3 o(x, y, z);
-				const glm::vec3 d = glm::vec3(o) + Hash01(cell + o, freq, seed) - f;
-				d2 = std::min(d2, glm::dot(d, d));
-			}
-			return 1.0f - std::sqrt(d2);
-		}
-
-		float Perlin(glm::vec3 p, int freq, uint32_t seed) {
-			p *= static_cast<float>(freq);
-			const glm::ivec3 c(glm::floor(p));
-			const glm::vec3 f = p - glm::vec3(c), u = f * f * f * (f * (f * 6.0f - 15.0f) + 10.0f);
-			float v[8];
-			for (int i = 0; i < 8; i++) {
-				const glm::ivec3 o(i & 1, (i >> 1) & 1, i >> 2);
-				v[i] = glm::dot(Hash01(c + o, freq, seed) * 2.0f - 1.0f, f - glm::vec3(o));
-			}
-			return glm::mix(glm::mix(glm::mix(v[0], v[1], u.x), glm::mix(v[2], v[3], u.x), u.y), glm::mix(glm::mix(v[4], v[5], u.x), glm::mix(v[6], v[7], u.x), u.y), u.z);
-		}
-
-		float PerlinFbm(const glm::vec3& p, int freq, int octaves, uint32_t seed) {
-			float sum = 0.0f, amp = 1.0f, norm = 0.0f;
-			for (int i = 0; i < octaves; i++) { sum += amp * Perlin(p, freq, seed + static_cast<uint32_t>(i) * 17u); norm += amp; amp *= 0.55f; freq *= 2; }
-			return sum / norm;
-		}
-
 		// Numbers of a strike, 0 to 1
 		struct Dice {
 			uint64_t State;
@@ -85,16 +43,7 @@ namespace Lunex {
 
 	namespace Lightning {
 
-		float CloudCover(const CloudParams& c, const glm::vec2& drift, const glm::vec2& at) {
-			const glm::vec2 uv = (at - drift) / (std::max(c.WeatherScale, 1.0f) * 1000.0f);
-			const glm::vec3 p(uv - glm::floor(uv), 0.137f);
-			const uint32_t seed = static_cast<uint32_t>(c.Seed) * 101u;
-			const float weather = glm::clamp(0.5f + 1.3f * PerlinFbm(p, 5, 3, seed + 41u) + 0.5f * (Worley(p, 11, seed + 43u) - 0.45f), 0.0f, 1.0f);
-			const float from = 1.0f - glm::clamp(c.Coverage, 0.0f, 1.0f) * 1.2f;
-			return glm::smoothstep(from, from + 0.5f, weather);
-		}
-
-		std::optional<LightningStrike> Plan(const CloudParams& c, const glm::vec2& drift, uint64_t slot, const glm::vec3& eye) {
+		std::optional<LightningStrike> Plan(const CloudParams& c, const glm::vec2& drift, const CloudMap* map, uint64_t slot, const glm::vec3& eye) {
 			Dice dice{ slot * 0x2545F4914F6CDD1Dull + static_cast<uint64_t>(static_cast<uint32_t>(c.Seed)) };
 			LightningStrike s;
 			s.ID = slot + 1;
@@ -103,10 +52,10 @@ namespace Lunex {
 			s.Bolt = dice() < 0.55f;
 			const float height = 0.1f + 0.2f * dice(), aside = dice() * 6.2831853f, reach = dice() * 0.35f * std::max(c.Altitude, 50.0f);
 			// Where the clouds are thick, if a few tries find it
-			for (int i = 0; i < 12; i++) {
+			for (int i = 0; i < 24; i++) {
 				glm::vec2 at = glm::vec2(dice(), dice()) * kRepeat;
 				at += glm::round((glm::vec2(eye.x, eye.z) - at) / kRepeat) * kRepeat;
-				if (CloudCover(c, drift, at) < 0.45f) continue;
+				if (CloudWeather::At(c, drift, map, at) < 0.45f) continue;
 				s.At = InTheClouds(c, at, s.Bolt ? 0.06f : height);
 				s.Foot = { at.x + std::cos(aside) * reach, c.Ground, at.y + std::sin(aside) * reach };
 				return s;
@@ -132,7 +81,7 @@ namespace Lunex {
 		const uint64_t slot = static_cast<uint64_t>(std::max(s.Phase, 0.0));
 		if (slot != s.Slot) {
 			s.Slot = slot;
-			s.Next = Lightning::Plan(clouds.Params, clouds.Drift, slot, s.Eye);
+			s.Next = Lightning::Plan(clouds.Params, clouds.Drift, clouds.Map.get(), slot, s.Eye);
 		}
 		if (!s.Next) return;
 		// Not at an even beat: at any moment of its slot that lets it end
