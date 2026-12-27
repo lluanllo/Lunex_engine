@@ -483,7 +483,7 @@ namespace Lunex::MaterialGraph {
 		const bool texturesChanged = compiled.TexturePaths != m_Compiled.TexturePaths || compiled.TextureColors != m_Compiled.TextureColors;
 		m_Compiled = std::move(compiled);
 		if (codeChanged) {
-			for (int i = 0; i < 3; i++) { m_Shaders[i].reset(); m_Tried[i] = false; }
+			for (int i = 0; i < kModes; i++) { m_Shaders[i].reset(); m_Tried[i] = false; }
 			m_ShaderFailed = false;
 		}
 		if (texturesChanged) m_Textures.clear();
@@ -504,8 +504,9 @@ namespace Lunex::MaterialGraph {
 		if (shader || m_Tried[m]) return shader;
 		m_Tried[m] = true;
 
-		const char* tmpl = mode == Mode::Deferred ? "assets/shaders/opengl/deferred/geometry.glsl" : "assets/shaders/opengl/forward/mesh.glsl";
-		const char* extra = mode == Mode::ForwardHDR ? "LNX_FORWARD_HDR" : nullptr;
+		const bool shadow = mode == Mode::Shadow || mode == Mode::PointShadow;
+		const char* tmpl = shadow ? "assets/shaders/opengl/shadow/cutout.glsl" : mode == Mode::Deferred ? "assets/shaders/opengl/deferred/geometry.glsl" : "assets/shaders/opengl/forward/mesh.glsl";
+		const char* extra = mode == Mode::ForwardHDR ? "LNX_FORWARD_HDR" : mode == Mode::PointShadow ? "LNX_POINT" : nullptr;
 		const std::string vs = BuildShaderSource(tmpl, m_Compiled.ScreenCode(), "VERTEX", extra);
 		std::string fs = BuildShaderSource(tmpl, m_Compiled.ScreenCode(), "FRAGMENT", extra);
 		if (style && !fs.empty()) StyleSource::Insert(fs, *style, StyleSource::Api::OpenGL);
@@ -517,7 +518,7 @@ namespace Lunex::MaterialGraph {
 		const std::string key = std::to_string(m) + vs + fs;
 		if (auto it = s_Programs.find(key); it != s_Programs.end() && (shader = it->second.lock())) return shader;
 
-		static const char* suffix[] = { "D", "F", "H" };
+		static const char* suffix[kModes] = { "D", "F", "H", "S", "P" };
 		char name[64];
 		snprintf(name, sizeof(name), "MaterialGraph_%016llx_%s", static_cast<unsigned long long>(m_Compiled.CodeHash), suffix[m]);
 		shader = Shader::Create(name, vs, fs);
@@ -563,6 +564,7 @@ namespace Lunex::MaterialGraph {
 		if (m_Prepared || !m_Compiled.IsValid()) return;
 		m_Prepared = true;
 		GetOrCreateShader(IsForward() ? Mode::ForwardHDR : Mode::Deferred);
+		if (HasHoles()) GetOrCreateShader(Mode::Shadow);
 		RefreshTextures();
 	}
 
