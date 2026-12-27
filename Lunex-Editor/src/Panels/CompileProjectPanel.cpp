@@ -381,6 +381,11 @@ namespace Lunex {
 			ImGui::TextDisabled("0: no limit");
 			ImGui::Unindent(kLabelWidth);
 		}
+		Label("Prepared assets");
+		if (ImGui::Checkbox("##cache", &profile.IncludeCache)) m_Dirty = true;
+		if (ImGui::IsItemHovered()) ImGui::SetTooltip("Packs the textures already compressed and the models already imported.\nThe game is bigger, and its first start does not have to make them again.");
+		ImGui::SameLine();
+		ImGui::TextDisabled(profile.IncludeCache ? "Bigger game, short first start" : "Smaller game, the first start prepares everything");
 
 		DrawOverrides(profile);
 		DrawExcluded(profile);

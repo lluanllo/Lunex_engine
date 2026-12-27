@@ -3,6 +3,8 @@
 
 #include "Scripting/ScriptBuild.h"
 #include "Plugins/PluginManager.h"
+#include "Renderer/Textures/TextureDiskCache.h"
+#include "Resources/Mesh/ModelCache.h"
 #include "Log/Log.h"
 
 #include <yaml-cpp/yaml.h>
@@ -246,6 +248,29 @@ namespace Lunex::GameExporter {
 			}
 		}
 
+		// What the engine made from the files that go in (Cache/): the game does not make it again on its first start
+		void AddCache(Collection& files, size_t mount, const fs::path& projectDir) {
+			static const std::set<std::string> images = { ".png", ".jpg", ".jpeg", ".tga", ".bmp", ".psd" };
+			const fs::path cache = projectDir / "Cache";
+			const size_t count = files.Files.size();
+			size_t textures = 0, missing = 0, models = 0;
+			for (size_t i = 0; i < count; ++i) {
+				if (files.FileMounts[i] != mount || !images.count(Lower(files.Files[i].extension().string()))) continue;
+				bool found = false;
+				for (const bool color : { false, true }) {
+					const fs::path entry = TextureDiskCache::Find(cache / "Textures", files.Files[i], color);
+					if (!entry.empty()) { files.Add(mount, entry); textures++; found = true; }
+				}
+				if (!found) missing++;
+			}
+			for (const ModelCache::Entry& entry : ModelCache::Current(cache / "Models", projectDir))
+				if (files.Known.count(Key(entry.Source))) { files.Add(mount, entry.File); models++; }
+			std::error_code ec;
+			for (fs::directory_iterator it(cache / "Geometry", ec), end; !ec && it != end; it.increment(ec))
+				if (Lower(it->path().extension().string()) == ".lcl") files.Add(mount, it->path());
+			LNX_LOG_INFO("Compile Project: {0} textures and {1} models go already prepared; {2} images were never loaded here", textures, models, missing);
+		}
+
 		bool CopyInto(const fs::path& from, const fs::path& to, std::string& error) {
 			std::error_code ec;
 			fs::copy_file(from, to, fs::copy_options::overwrite_existing, ec);
@@ -479,6 +504,8 @@ namespace Lunex::GameExporter {
 				if (fs::is_regular_file(path, ec)) files.Add(engineMount, path);
 			}
 		}
+
+		if (profile.IncludeCache) AddCache(files, projectMount, projectDir);   // (after the scan: they point nowhere)
 
 		// ---- Manifest
 		YAML::Emitter manifest;

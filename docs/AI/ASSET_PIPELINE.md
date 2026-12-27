@@ -250,7 +250,7 @@ No value in `AssetType` is needed (the behavior tree has none).
 
 ## Export
 
-`Cache/` is not packed: an exported game imports each model and compresses each texture the first time it loads them, and keeps them in the `Cache` of its extracted `Project` folder (a new build extracts again, without it).
+An exported game carries what `Cache/` already has for the files it packs: the textures compressed, the models imported and their triangle groups (`AddCache` in `GameExporter.cpp`, the profile's `IncludeCache`, "Prepared assets" in Build Profiles). The pack keeps write times (`AssetPack::Entry::Time`, format version 2; version 1 is still read) and the entries are named from the project folder, so `TextureDiskCache` and `ModelCache` take them as good where the game unpacks. What was never loaded in this project (the export log says how many images) is made on the player's first start. **[run]** 2026-12-27, TOLLWORKS, first start of a new player: 193 s without, 68 s with (24 of them unpacking; the driver had part of its own shader cache in the second case), second start 17 s; the pack grows from 2.5 to 5.1 GB because the source images go too.
 
 Commands and output: [Build and test](BUILD_AND_TEST.md). What goes in (`Lunex/src/Project/Export/GameExporter.cpp`, `GameExporter::Export`):
 

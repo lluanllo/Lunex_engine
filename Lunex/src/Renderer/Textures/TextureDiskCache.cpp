@@ -28,17 +28,35 @@ namespace Lunex::TextureDiskCache {
 
 		struct StoredLevel { uint32_t Width, Height; uint64_t Offset, Size; };
 
-		std::filesystem::path EntryOf(const std::filesystem::path& directory, const std::filesystem::path& source, bool color) {
-			// FNV-1a of the normalized absolute path (and of the sRGB mark: its own entry)
-			std::error_code ec;
-			std::string key = std::filesystem::absolute(source, ec).lexically_normal().generic_string();
-			std::transform(key.begin(), key.end(), key.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+		std::string Lower(std::string text) {
+			std::transform(text.begin(), text.end(), text.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+			return text;
+		}
+
+		// FNV-1a of the path (and of the sRGB mark: its own entry)
+		std::filesystem::path EntryFor(const std::filesystem::path& directory, const std::filesystem::path& path, bool color) {
+			std::string key = Lower(path.generic_string());
 			if (color) key += "|srgb";
 			uint64_t hash = 1469598103934665603ull;
 			for (unsigned char c : key) { hash ^= c; hash *= 1099511628211ull; }
 			char name[32];
 			std::snprintf(name, sizeof(name), "%016llx.lxbc", static_cast<unsigned long long>(hash));
 			return directory / name;
+		}
+
+		std::filesystem::path EntryOf(const std::filesystem::path& directory, const std::filesystem::path& source, bool color) {
+			std::error_code ec;
+			const std::filesystem::path path = std::filesystem::absolute(source, ec).lexically_normal();
+			const std::filesystem::path project = std::filesystem::absolute(directory, ec).lexically_normal().parent_path().parent_path();
+			const std::filesystem::path inside = std::filesystem::path(Lower(path.generic_string())).lexically_relative(Lower(project.generic_string()));
+			if (inside.empty() || *inside.begin() == "..") return EntryFor(directory, path, color);
+			const std::filesystem::path entry = EntryFor(directory, inside, color);
+			// Entries were named after the absolute path: they are renamed, not made again
+			if (!std::filesystem::exists(entry, ec)) {
+				const std::filesystem::path old = EntryFor(directory, path, color);
+				if (std::filesystem::exists(old, ec)) std::filesystem::rename(old, entry, ec);
+			}
+			return entry;
 		}
 
 		bool Stamp(const std::filesystem::path& source, uint64_t& size, int64_t& time) {
@@ -48,18 +66,31 @@ namespace Lunex::TextureDiskCache {
 			time = std::filesystem::last_write_time(source, ec).time_since_epoch().count();
 			return !ec;
 		}
+
+		// The header of the entry, when it was made from the source as it is now
+		bool Open(const std::filesystem::path& entry, const std::filesystem::path& source, std::ifstream& file, Header& h) {
+			uint64_t size = 0;
+			int64_t time = 0;
+			if (!Stamp(source, size, time)) return false;
+			file.open(entry, std::ios::binary);
+			if (!file || !file.read(reinterpret_cast<char*>(&h), sizeof(h))) return false;
+			return h.Magic == kMagic && h.Version == kVersion && h.SourceSize == size && h.SourceTime == time && h.LevelCount > 0 && h.LevelCount <= 32;
+		}
+	}
+
+	std::filesystem::path Find(const std::filesystem::path& directory, const std::filesystem::path& source, bool color) {
+		if (directory.empty()) return {};
+		const std::filesystem::path entry = EntryOf(directory, source, color);
+		std::ifstream file;
+		Header h;
+		return Open(entry, source, file, h) ? entry : std::filesystem::path();
 	}
 
 	bool Read(const std::filesystem::path& directory, const std::filesystem::path& source, bool color, BlockCompression::Image& out) {
 		if (directory.empty()) return false;
-		uint64_t size = 0;
-		int64_t time = 0;
-		if (!Stamp(source, size, time)) return false;
-		std::ifstream file(EntryOf(directory, source, color), std::ios::binary);
-		if (!file) return false;
+		std::ifstream file;
 		Header h;
-		if (!file.read(reinterpret_cast<char*>(&h), sizeof(h))) return false;
-		if (h.Magic != kMagic || h.Version != kVersion || h.SourceSize != size || h.SourceTime != time || h.LevelCount == 0 || h.LevelCount > 32) return false;
+		if (!Open(EntryOf(directory, source, color), source, file, h)) return false;
 
 		BlockCompression::Image image;
 		image.Width = h.Width;
