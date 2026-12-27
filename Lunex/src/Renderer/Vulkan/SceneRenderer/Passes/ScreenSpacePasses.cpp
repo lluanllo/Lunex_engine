@@ -44,7 +44,7 @@ namespace Lunex::VulkanScene::Passes {
 	}
 
 	void AmbientOcclusion(PassContext& pc, bool tracedLight) {
-		const PostProcessConfig& pp = PostProcessRenderer::GetConfig();
+		const PostProcessConfig& pp = PostProcessRenderer::ForView();
 		const ScenePipelines& pipes = pc.Pipelines();
 		ViewTargets& vt = pc.Targets;
 		const VkCommandBuffer cmd = pc.Cmd;
@@ -89,7 +89,7 @@ namespace Lunex::VulkanScene::Passes {
 	}
 
 	void ScreenSpaceGI(PassContext& pc, const glm::mat4& viewProj, bool tracedLight) {
-		const PostProcessConfig& pp = PostProcessRenderer::GetConfig();
+		const PostProcessConfig& pp = PostProcessRenderer::ForView();
 		const ScenePipelines& pipes = pc.Pipelines();
 		ViewTargets& vt = pc.Targets;
 		const uint32_t W = pc.Width(), H = pc.Height();
@@ -138,7 +138,7 @@ namespace Lunex::VulkanScene::Passes {
 	}
 
 	void ScreenSpaceReflections(PassContext& pc, bool pathTrace) {
-		const PostProcessConfig& pp = PostProcessRenderer::GetConfig();
+		const PostProcessConfig& pp = PostProcessRenderer::ForView();
 		const ScenePipelines& pipes = pc.Pipelines();
 		const uint32_t W = pc.Width(), H = pc.Height();
 		if (pathTrace || !pc.View.PostProcess || !pp.EnableSSR || !pipes.SSRPipe || !pipes.SSRResolvePipe || W < 16 || H < 16) return;

@@ -288,7 +288,7 @@ namespace Lunex {
 	// ============================================================================
 
 	// Meshes are recorded for the motion blur only while it is on
-	static bool TracksMotion() { return PostProcessRenderer::GetConfig().EnableMotionBlur; }
+	static bool TracksMotion() { return PostProcessRenderer::ForView().EnableMotionBlur; }
 
 	// The light the shafts come from: the directional light marked as sun, else the first active one
 	static PostProcessFrameInputs::SunLight FindSun() {
@@ -675,7 +675,7 @@ namespace Lunex {
 		// When inactive, the lighting shader applies tone mapping + gamma itself
 		bool postProcessActive = IsPostProcessingActive();
 		s_Data.PostProcessControlBuffer.SkipToneMapGamma = postProcessActive ? 1 : 0;
-		const PostProcessConfig& pp = PostProcessRenderer::GetConfig();
+		const PostProcessConfig& pp = PostProcessRenderer::ForView();
 		const bool contact = postProcessActive && pp.EnableContactShadows;
 		s_Data.PostProcessControlBuffer.ContactLength = contact ? pp.ContactShadowLength : 0.0f;
 		s_Data.PostProcessControlBuffer.ContactThickness = pp.ContactShadowThickness;

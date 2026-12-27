@@ -1,9 +1,10 @@
 // Fragment:
 // HDR -> 8 bit. A: bloom intensity, exposure, gamma, CA intensity. B: vignette intensity, roundness, smoothness.
 // Flags: bloom, vignette, chromatic aberration, tone map operator
-// Compiled with: TONEMAP_ONLY (no entity output)
+// White, Shadows, Mids, Highlights: the colour grading. Compiled with: TONEMAP_ONLY (no entity output)
 
 #include "common.glsl"
+#include "../../../shared/color_grade.glsl"
 
 #ifndef TONEMAP_ONLY   // the FXAA path tone maps into an image of its own
 layout(location = 1) out int oEntity;
@@ -24,7 +25,7 @@ void main() {
 	vec3 color = PP.Flags.z != 0 ? SampleCA(uv, PP.A.w) : texture(tSrc, uv).rgb;
 	if ((PP.Flags.x & 1) != 0) color += texture(tSrc2, uv).rgb * PP.A.x;
 	if ((PP.Flags.x & 2) != 0) color += texture(tSrc3, uv).rgb * PP.B.w;   // lens flare
-	color *= PP.A.y;
+	color = GradeColor(color * PP.A.y, PP.White, PP.Shadows, PP.Mids, PP.Highlights);
 	if (PP.Flags.w == 0) color = ACESFilm(color);
 	else if (PP.Flags.w == 1) color = color / (color + 1.0);
 	else if (PP.Flags.w == 2) color = U2(color * 2.0) / U2(vec3(11.2));

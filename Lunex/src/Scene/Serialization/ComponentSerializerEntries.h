@@ -58,6 +58,7 @@ namespace Lunex::ComponentSerializers::Entries {
 	ComponentSerializer Decal();
 	ComponentSerializer LooseGround();
 	ComponentSerializer RenderStyle();
+	ComponentSerializer PostProcessZone();
 	ComponentSerializer Ragdoll();
 	ComponentSerializer Joint();
 

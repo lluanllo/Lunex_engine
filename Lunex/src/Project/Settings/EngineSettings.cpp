@@ -39,6 +39,7 @@ namespace Lunex::EngineSettings {
 		void PostProcessFields(PostProcessConfig& c, SettingsFieldVisitor& v) {
 			#define LNX_X(f) v.Field(#f, c.f);
 			LNX_POST_PROCESS_FIELDS(LNX_X)
+			LNX_POST_PROCESS_COLORS(LNX_X)
 			#undef LNX_X
 			v.Group("PathTracer", [&c](SettingsFieldVisitor& g) { PathTracerFields(c.PathTracer, g); });
 		}

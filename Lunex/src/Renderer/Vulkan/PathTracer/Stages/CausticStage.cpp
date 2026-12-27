@@ -23,7 +23,7 @@ namespace Lunex::PathTrace::Stages {
 			const std::vector<float>& emissivePower = scene.Emissive.Power;
 			const LightRecord* lightRecords = fc.LightRecords();
 			const bool env = in.Environment != nullptr;
-			const float limit = std::max(cfg.CausticLimit, 0.01f) / std::clamp(PostProcessRenderer::GetConfig().Exposure, 1e-6f, 1e6f);
+			const float limit = std::max(cfg.CausticLimit, 0.01f) / std::clamp(PostProcessRenderer::ForView().Exposure, 1e-6f, 1e6f);
 			std::vector<float> weights;
 			float finest = 1e9f, spread = 0.0f, best = 0.0f;
 			const float skyExcess = env && in.EnvIntensity > 0.0f && f.EnvDist.z > 0.0f ? fc.State.Environment.Excess(limit / in.EnvIntensity) * in.EnvIntensity : 0.0f;

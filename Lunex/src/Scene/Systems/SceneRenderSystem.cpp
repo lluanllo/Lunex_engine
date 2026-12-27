@@ -11,6 +11,7 @@
 #include "Scene/DrawnMesh.h"
 #include "Scene/Entity.h"
 #include "Scene/Scene.h"
+#include "Renderer/PostProcess/SceneLook.h"
 #include "Renderer/Renderer2D.h"
 #include "Renderer/Text/FontLibrary.h"
 #include "Project/Project.h"
@@ -117,6 +118,7 @@ namespace Lunex {
 			// the lighting pass via RenderPostLighting().
 			// ========================================
 			ProfileScope scope("Geometry (G-Buffer)", true);
+			PostProcessRenderer::SetView(LookFrom(*m_Context->OwningScene, camera.GetPosition()));
 			DeferredRenderer::BeginScene(camera);
 			DeferredRenderer::BeginGeometryPass();
 			RenderMeshes(camera, camera.GetViewMatrix());
@@ -299,6 +301,7 @@ namespace Lunex {
 		if (DeferredRenderer::IsEnabled()) {
 			// Deferred path: only geometry pass here
 			ProfileScope scope("Geometry (G-Buffer)", true);
+			PostProcessRenderer::SetView(LookFrom(*m_Context->OwningScene, glm::vec3(cameraTransform[3])));
 			DeferredRenderer::BeginScene(camera, cameraTransform);
 			DeferredRenderer::BeginGeometryPass();
 			RenderMeshes(camera, cameraTransform);

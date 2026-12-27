@@ -19,7 +19,7 @@ namespace Lunex::VulkanScene {
 		RenderResolution res;
 		res.Width = view.Width;
 		res.Height = view.Height;
-		const PostProcessConfig& pp = PostProcessRenderer::GetConfig();
+		const PostProcessConfig& pp = PostProcessRenderer::ForView();
 		// Path traced views accumulate on their own; previews stay simple
 		const bool wanted = view.PostProcess && (pp.AntiAliasing == kAntiAliasingDlss || pp.AntiAliasing == kAntiAliasingUpscaler) &&
 			!pathTrace && view.ViewID < kPreviewFirstView && view.Width >= kMinUpscaledSize && view.Height >= kMinUpscaledSize;

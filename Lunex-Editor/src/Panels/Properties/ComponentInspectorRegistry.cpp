@@ -92,6 +92,7 @@ namespace Lunex {
 				Entry<JointComponent>("Joint", DrawJoint, "Ties it to another body: hinge, spring, rope"),
 				Entry<ForceFieldComponent>("Force Field", DrawForceField, "Wind, magnets, whirlwinds and pushes on all that moves"),
 				Entry<DestructibleComponent>("Destructible", DrawDestructible, "Breaks into pieces where it is hit"),
+				Entry<PostProcessZoneComponent>("Post Process Zone", DrawPostProcessZone, "Exposure, colour and effects of the image in a place"),
 				Entry<RenderStyleComponent>("Render Style", DrawRenderStyle, "The look of the scene: your own light and effects over the image"),
 				Entry<SoftBodyComponent>("Soft Body", DrawSoftBody, "Gives way and comes back: jelly, a cushion, a tyre"),
 				Entry<RagdollComponent>("Ragdoll", DrawRagdoll, "The skeleton falls as a body"),

@@ -49,11 +49,11 @@ namespace Lunex::UI {
 
 		ImVec4 StatusColor(char s) {
 			switch (s) {
-				case 'A': case '?': return ImVec4(0.45f, 0.85f, 0.50f, 1.0f);
-				case 'D': return ImVec4(0.95f, 0.45f, 0.42f, 1.0f);
-				case 'R': return ImVec4(0.55f, 0.72f, 0.98f, 1.0f);
+				case 'A': case '?': return Colors::Success().Lighter(0.15f).ToImVec4();
+				case 'D': return Colors::Danger().Lighter(0.1f).ToImVec4();
+				case 'R': return Colors::Info().Lighter(0.2f).ToImVec4();
 				case 'U': return ImVec4(1.00f, 0.55f, 0.20f, 1.0f);
-				default: return ImVec4(0.96f, 0.80f, 0.40f, 1.0f);
+				default: return Colors::Warning().Lighter(0.1f).ToImVec4();
 			}
 		}
 
@@ -65,9 +65,9 @@ namespace Lunex::UI {
 
 		void BeginGlass(const char* id, const ImVec2& pos, const ImVec2& size) {
 			ImGui::SetCursorScreenPos(pos);
-			ImGui::PushStyleColor(ImGuiCol_ChildBg, ImVec4(0.045f, 0.055f, 0.085f, 0.86f));
-			ImGui::PushStyleColor(ImGuiCol_Border, ImVec4(0.45f, 0.60f, 0.95f, 0.22f));
-			ImGui::PushStyleColor(ImGuiCol_FrameBg, ImVec4(0.02f, 0.03f, 0.05f, 0.85f));
+			ImGui::PushStyleColor(ImGuiCol_ChildBg, Colors::BgDark().Darker(0.03f).WithAlpha(0.86f).ToImVec4());
+			ImGui::PushStyleColor(ImGuiCol_Border, Colors::Info().WithAlpha(0.22f).ToImVec4());
+			ImGui::PushStyleColor(ImGuiCol_FrameBg, Colors::BgDark().Darker(0.05f).WithAlpha(0.85f).ToImVec4());
 			ImGui::PushStyleVar(ImGuiStyleVar_ChildRounding, 10.0f);
 			ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(14.0f, 12.0f));
 			ImGui::BeginChild(id, size, ImGuiChildFlags_Borders | ImGuiChildFlags_AlwaysUseWindowPadding);
@@ -568,8 +568,8 @@ namespace Lunex::UI {
 		// Plate: the bough passes behind the text
 		const float pw = std::max(std::min(ts.x, wrap), mt.x) * 0.5f + 12.0f * z;
 		dl->AddRectFilled(ImVec2(s.x - pw, b.y + 8.0f * z), ImVec2(s.x + pw, tp.y + ts.y + ms + 9.0f * z), IM_COL32(7, 9, 20, 205), 8.0f * z);
-		Text(dl, bold, size, tp, IM_COL32(246, 248, 255, 255), subject.c_str(), wrap);
-		Text(dl, font, ms, ImVec2(s.x - mt.x * 0.5f, tp.y + ts.y + 3.0f * z), U32(ImVec4(0.70f, 0.76f, 0.90f, 0.9f)), meta.c_str());
+		Text(dl, bold, size, tp, Colors::TextPrimary().ToImU32(), subject.c_str(), wrap);
+		Text(dl, font, ms, ImVec2(s.x - mt.x * 0.5f, tp.y + ts.y + 3.0f * z), Colors::TextSecondary().WithAlpha(0.9f).ToImU32(), meta.c_str());
 	}
 
 	// ============================================================================
@@ -644,7 +644,7 @@ namespace Lunex::UI {
 			}
 			ImGui::SameLine(0.0f, 10.0f);
 			ImGui::AlignTextToFramePadding();
-			ImGui::TextColored(ImVec4(0.62f, 0.70f, 0.88f, 0.8f), "Drag: move   Wheel: zoom   Double click: come closer   Right click: actions");
+			ImGui::TextColored(Colors::TextSecondary().WithAlpha(0.8f).ToImVec4(), "Drag: move   Wheel: zoom   Double click: come closer   Right click: actions");
 		}
 
 		// Working / result
@@ -653,7 +653,7 @@ namespace Lunex::UI {
 			const float t = m_Time * 5.0f;
 			dl->PathArcTo(c, 12.0f, t, t + 4.4f, 24);
 			dl->PathStroke(U32(Colors::Primary().ToImVec4()), 0, 3.0f);
-			if (m_Task) dl->AddText(ImVec2(c.x + 22.0f, c.y - 8.0f), IM_COL32(235, 240, 255, 255), (m_Task->Label + "...").c_str());
+			if (m_Task) dl->AddText(ImVec2(c.x + 22.0f, c.y - 8.0f), Colors::TextPrimary().ToImU32(), (m_Task->Label + "...").c_str());
 		}
 		else if (!m_Status.empty()) {
 			std::string text = m_Status.size() > 220 ? m_Status.substr(0, 217) + "..." : m_Status;
@@ -662,7 +662,7 @@ namespace Lunex::UI {
 			const ImVec2 ts = ImGui::CalcTextSize(text.c_str(), nullptr, false, wrap);
 			const ImVec2 p(m_Center.x - ts.x * 0.5f, mn.y + 26.0f);
 			dl->AddRectFilled(ImVec2(p.x - 14, p.y - 8), ImVec2(p.x + ts.x + 14, p.y + ts.y + 8), IM_COL32(8, 10, 20, 225), 8.0f);
-			dl->AddText(nullptr, 0.0f, p, m_StatusError ? IM_COL32(255, 140, 120, 255) : IM_COL32(140, 235, 160, 255), text.c_str(), nullptr, wrap);
+			dl->AddText(nullptr, 0.0f, p, m_StatusError ? Colors::Danger().Lighter(0.2f).ToImU32() : Colors::Success().Lighter(0.25f).ToImU32(), text.c_str(), nullptr, wrap);
 		}
 		DrawDialogs();
 	}
@@ -773,7 +773,7 @@ namespace Lunex::UI {
 		ImGui::EndChild();
 
 		// ---- Commit ----
-		if (!UnsavedHint.empty()) ImGui::TextColored(ImVec4(0.96f, 0.80f, 0.40f, 1.0f), "%s", UnsavedHint.c_str());
+		if (!UnsavedHint.empty()) ImGui::TextColored(Colors::Warning().Lighter(0.1f).ToImVec4(), "%s", UnsavedHint.c_str());
 		ImGui::InputTextMultiline("##message", m_Message, sizeof(m_Message), ImVec2(-FLT_MIN, 70.0f));
 		if (!m_Message[0] && !ImGui::IsItemActive()) {
 			const ImVec2 p = ImGui::GetItemRectMin();
@@ -888,7 +888,7 @@ namespace Lunex::UI {
 			case Dialog::Rename: Title(("Rename " + m_DialogName).c_str()); input("new name"); label = "Rename"; break;
 			case Dialog::Tag: Title("New tag"); input("name, for example: v1.0"); label = "Create"; break;
 			case Dialog::DeleteBranch: Title(("Delete the branch " + m_DialogName + "?").c_str()); ImGui::TextDisabled("Its commits have to be in another branch, or git refuses."); label = "Delete"; break;
-			case Dialog::Discard: Title("Discard this change?"); ImGui::TextUnformatted(m_DialogName.c_str()); ImGui::TextColored(ImVec4(0.95f, 0.55f, 0.45f, 1.0f), "The file goes back to the last commit. This can not be undone."); label = "Discard"; break;
+			case Dialog::Discard: Title("Discard this change?"); ImGui::TextUnformatted(m_DialogName.c_str()); ImGui::TextColored(Colors::Danger().Lighter(0.15f).ToImVec4(), "The file goes back to the last commit. This can not be undone."); label = "Discard"; break;
 			case Dialog::Remote:
 				Title("Server of the project");
 				ImGui::SetNextItemWidth(460.0f);

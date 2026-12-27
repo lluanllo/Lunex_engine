@@ -133,6 +133,8 @@ namespace Lunex::VulkanScene {
 	// PrevBones: last frame's skinning matrices in the bones buffer (-1 = same as this frame)
 	struct PushData { glm::mat4 Model; int Material = 0; int Entity = -1; int BoneOffset = 0; int Skinned = 0; int PrevModel = -1; int PrevBones = -1; int Pad[2] = {}; };
 	struct PostPush { glm::vec4 A, B, C; glm::ivec4 Flags; };
+	// The tone mapping: with the colour grading after it (ColorGrade)
+	struct PostGradePush { PostPush P; glm::vec4 White, Shadows, Mids, Highlights; };
 	// Screen-space GI: last frame's view-projection. Motion blur: this frame's clip space to last frame's
 	struct PostMatrixPush { PostPush P; glm::mat4 Matrix; };
 

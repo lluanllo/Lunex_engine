@@ -1,6 +1,7 @@
 #include "stpch.h"
 #include "ScenePasses.h"
 
+#include "Renderer/PostProcess/ColorGrade.h"
 #include "Renderer/PostProcess/PostProcessRenderer.h"
 
 #include <algorithm>
@@ -20,15 +21,18 @@ namespace Lunex::VulkanScene::Passes {
 		}
 
 		void ToneMap(PassContext& pc, const BloomResult& bloom, VkPipeline pipeline) {
-			const PostProcessConfig& pp = PostProcessRenderer::GetConfig();
+			const PostProcessConfig& pp = PostProcessRenderer::ForView();
 			const ViewTargets& vt = pc.Targets;
 			const bool post = pc.View.PostProcess;
 			vkCmdBindPipeline(pc.Cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, pipeline);
 			BindPostSet(pc, PostSet(pc, vt.HDR.get(), bloom.Chain ? vt.Bloom[0].get() : nullptr, bloom.Flare ? vt.Flare.get() : nullptr));
-			PushPost(pc, {
+			const ColorGrade grade = post ? ColorGrade::Of(pp) : ColorGrade();
+			const PostGradePush push{ {
 				glm::vec4(pp.BloomIntensity, post ? pp.Exposure * vt.EyeExposure : 1.0f, post ? pp.Gamma : 2.2f, pp.ChromaticAberrationIntensity),
 				glm::vec4(pp.VignetteIntensity, pp.VignetteRoundness, pp.VignetteSmoothness, pp.LensFlareIntensity), {},
-				glm::ivec4((bloom.Visible ? 1 : 0) | (bloom.Flare ? 2 : 0), post && pp.EnableVignette ? 1 : 0, post && pp.EnableChromaticAberration ? 1 : 0, post ? pp.ToneMapOperator : 0) });
+				glm::ivec4((bloom.Visible ? 1 : 0) | (bloom.Flare ? 2 : 0), post && pp.EnableVignette ? 1 : 0, post && pp.EnableChromaticAberration ? 1 : 0, post ? pp.ToneMapOperator : 0) },
+				grade.White, grade.Shadows, glm::vec4(glm::vec3(grade.Mids), post ? grade.Mids.w : 0.0f), grade.Highlights };
+			vkCmdPushConstants(pc.Cmd, pc.Pipelines().PostLayout, VK_SHADER_STAGE_FRAGMENT_BIT, 0, sizeof(push), &push);
 			DrawFullscreen(pc.Cmd);
 		}
 
@@ -140,7 +144,7 @@ namespace Lunex::VulkanScene::Passes {
 		ViewTargets& vt = pc.Targets;
 		const ScenePipelines& pipes = pc.Pipelines();
 		// FXAA: tone mapped into its own image first, smoothed into the output under the overlays
-		const bool fxaa = pc.View.PostProcess && PostProcessRenderer::GetConfig().AntiAliasing == 1 && pipes.FxaaPipe && pipes.ToneMapPipe;
+		const bool fxaa = pc.View.PostProcess && PostProcessRenderer::ForView().AntiAliasing == 1 && pipes.FxaaPipe && pipes.ToneMapPipe;
 		const bool styled = pc.View.PostProcess && data.Style.Has(false) && pipes.ToneMapPipe;
 		if (fxaa || styled) {
 			if (!vt.ToneMapped) vt.ToneMapped = CreateRef<VulkanTexture2D>(RHI::TextureDesc::RenderTarget(pc.Width(), pc.Height(), RHI::TextureFormat::RGBA8));

@@ -50,7 +50,16 @@ namespace Lunex {
 		float Exposure = 1.0f;
 		float Gamma = 2.2f;
 
-		// Eye adaptation (Vulkan): Exposure follows how bright the image is, a while after it changes (EyeAdaptation.h)
+		// ========== COLOR GRADING ==========
+		// Of the linear image, before the tone mapping (ColorGrade.h)
+		float WhiteTemperature = 6500.0f;   // kelvin of the light taken as white: under 6500 the image turns blue, over it orange
+		float WhiteTint = 0.0f;             // -1 green, 1 magenta
+		float Contrast = 1.0f;
+		float Saturation = 1.0f;
+		glm::vec3 ShadowColor{ 1.0f }, MidColor{ 1.0f }, HighlightColor{ 1.0f };   // tints of the dark, middle and bright tones
+		float ShadowLevel = 1.0f, MidLevel = 1.0f, HighlightLevel = 1.0f;           // how bright each one is
+
+		// Eye adaptation: Exposure follows how bright the image is, a while after it changes (EyeAdaptation.h)
 		bool  EnableEyeAdaptation = false;
 		float EyeAmount = 0.6f;         // how much of the difference is made up for (1: day and night end up equally bright)
 		float EyeDarkStops = 3.0f;      // the most it opens in the dark (each stop doubles the light)
@@ -135,7 +144,7 @@ namespace Lunex {
 		PathTracerConfig PathTracer;
 	};
 
-	// Every field but PathTracer by name (project files)
+	// Every field but PathTracer by name (project files): numbers, and then colours
 	#define LNX_POST_PROCESS_FIELDS(X) \
 		X(EnableBloom) X(BloomThreshold) X(BloomIntensity) X(BloomRadius) X(BloomMipLevels) X(EnableVignette) X(VignetteIntensity) \
 		X(VignetteRoundness) X(VignetteSmoothness) X(EnableChromaticAberration) X(ChromaticAberrationIntensity) X(ToneMapOperator) \
@@ -143,7 +152,9 @@ namespace Lunex {
 		X(EmissiveLighting) X(EmissiveLightIntensity) X(EmissiveShadows) X(EnableAO) X(AORadius) X(AOIntensity) X(EnableContactShadows) X(ContactShadowLength) X(ContactShadowThickness) X(EnableSSGI) X(SSGIIntensity) X(SSGIRadius) X(SSGIRays) X(ProbeGI) X(ProbeSpacing) X(ProbeRays) X(ProbeBudget) X(TracedCaustics) X(BloomSource) \
 		X(EnableLensFlare) X(LensFlareIntensity) X(LensFlareGhosts) X(LensFlareHalo) X(LensFlareDistortion) X(LensFlareStreaks) \
 		X(EnableMotionBlur) X(MotionBlurShutter) X(MotionBlurSamples) X(EnableGodRays) X(GodRaysIntensity) X(GodRaysLength) \
-		X(GodRaysDecay) X(GodRaysSamples) X(AntiAliasing) X(TemporalBlend) X(DlssQuality) X(DlssModel) X(FrameGeneration)
+		X(GodRaysDecay) X(GodRaysSamples) X(AntiAliasing) X(TemporalBlend) X(DlssQuality) X(DlssModel) X(FrameGeneration) \
+		X(WhiteTemperature) X(WhiteTint) X(Contrast) X(Saturation) X(ShadowLevel) X(MidLevel) X(HighlightLevel)
+	#define LNX_POST_PROCESS_COLORS(X) X(ShadowColor) X(MidColor) X(HighlightColor)
 
 	// A field by name (benchmark scripts); false when there is none
 	inline bool SetPostProcessField(PostProcessConfig& c, const std::string& name, float value) {
@@ -210,6 +221,13 @@ namespace Lunex {
 		 * @brief Access configuration
 		 */
 		static PostProcessConfig& GetConfig();
+
+		/**
+		 * @brief The settings of the view that is being drawn: those of the project with the Post Process Zones the
+		 * camera is in over them (SceneLook.h). Renderers read this; panels, files and scripts, GetConfig
+		 */
+		static const PostProcessConfig& ForView();
+		static void SetView(const PostProcessConfig& look);
 
 		/**
 		 * @brief Check if system is ready

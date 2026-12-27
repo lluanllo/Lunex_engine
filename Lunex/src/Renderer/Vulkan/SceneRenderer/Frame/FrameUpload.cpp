@@ -139,20 +139,20 @@ namespace Lunex::VulkanScene {
 		frame.EnvParams = glm::vec4(envMap ? envMap->GetIntensity() : 1.0f, envMap ? glm::radians(envMap->GetRotation()) : 0.0f,
 			r.Environment.GetTexture() ? 1.0f : 0.0f, r.Environment.GetMipCount());
 		frame.Counts = glm::ivec4(static_cast<int>(data.Lights.size()), view.DrawSky ? 0 : 1, sunShadow ? data.SunIndex : -1,
-			view.PostProcess && PostProcessRenderer::GetConfig().EnableSSR ? 1 : 0);
+			view.PostProcess && PostProcessRenderer::ForView().EnableSSR ? 1 : 0);
 		for (int i = 0; i < kSunCascades; i++) frame.SunCascades[i] = sun.ViewProj[i];
 		frame.CascadeFar = sun.Far;
 		frame.CascadeTexel = sun.Texel;
 		frame.CascadeDepth = sun.Depth;
 		// The sun's size softens its shadows: the same angle the path tracer uses
-		const float sunRadius = std::tan(glm::radians(PostProcessRenderer::GetConfig().PathTracer.SunAngle) * 0.5f);
+		const float sunRadius = std::tan(glm::radians(PostProcessRenderer::ForView().PathTracer.SunAngle) * 0.5f);
 		frame.ShadowParams = glm::vec4(sunShadow ? static_cast<float>(sun.Count) : 0.0f, 1.0f / static_cast<float>(r.Shadow->GetWidth()), 1.0f, sunRadius);
 		frame.OutlineColor = glm::vec4(1.0f, 0.55f, 0.1f, 1.0f);
 		frame.Viewport = glm::vec4(static_cast<float>(view.Width), static_cast<float>(view.Height), 1.0f / view.Width, 1.0f / view.Height);
 		frame.PrevViewProj = prevViewProj;
 		const IrradianceSH& sh = r.Environment.GetIrradiance();
 		for (int i = 0; i < 9; i++) frame.EnvSH[i] = glm::vec4(sh.Coefficients[i], 0.0f);
-		const PostProcessConfig& pp = PostProcessRenderer::GetConfig();
+		const PostProcessConfig& pp = PostProcessRenderer::ForView();
 		if (view.PostProcess && pp.EnableContactShadows)
 			frame.ContactShadow = glm::vec4(pp.ContactShadowLength, pp.ContactShadowThickness, 1.0f, 0.0f);
 		const VolumeMedium& volume = WorldVolume::Get();

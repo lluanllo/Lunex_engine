@@ -1087,6 +1087,7 @@ namespace Lunex {
             softBody = SoftBodyOf(m_Self);
             fire = FireOf(m_Self);
             forces = ForcesOf(m_Self);
+            postZone = PostZoneOf(m_Self);
             terrain = TerrainAPI(Service<TerrainService>("Lunex.Terrain"));
             decals = DecalsAPI(Service<DecalService>("Lunex.Decals"), m_Self);
             looseGround = LooseGroundAPI(Service<LooseGroundService>("Lunex.LooseGround"), m_Self);
@@ -1169,6 +1170,7 @@ namespace Lunex {
         TerrainAPI terrain;      // the sculpted ground: its height at a point, holes, mounds
         DecalsAPI decals;        // marks on what is hit: bullet holes, blood, scorches; and the Decal of this entity
         LooseGroundAPI looseGround;   // snow, sand and mud: how deep it is, holes, heaps
+        PostZoneAPI postZone;    // the Post Process Zone of this entity
         ForcesAPI forces;        // the Force Field of this entity, and the wind and the pushes at a point
         WaterAPI water;          // the water at a point, splashes, and the Water component of this entity
         StyleAPI style;          // the shaders of the image: the Render Style of this entity, or that of the scene
@@ -1241,6 +1243,7 @@ namespace Lunex {
         SoftBodyAPI SoftBodyOf(void* entity) { return SoftBodyAPI(Service<SoftBodyService>("Lunex.SoftBodies"), entity); }
         FireAPI FireOf(void* entity) { return FireAPI(Service<FireService>("Lunex.Fire"), entity); }
         DecalsAPI DecalsOf(void* entity) { return DecalsAPI(Service<DecalService>("Lunex.Decals"), entity); }
+        PostZoneAPI PostZoneOf(void* entity) { return PostZoneAPI(Service<PostZoneService>("Lunex.PostZones"), entity); }
         ForcesAPI ForcesOf(void* entity) { return ForcesAPI(Service<ForceService>("Lunex.Forces"), entity); }
         WaterAPI WaterOf(void* entity) { return WaterAPI(Service<WaterService>("Lunex.Water"), entity); }
         StyleAPI StyleOf(void* entity) { return StyleAPI(Service<StyleService>("Lunex.Style"), entity); }

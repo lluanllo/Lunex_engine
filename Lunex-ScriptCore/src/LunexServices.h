@@ -356,6 +356,18 @@ namespace Lunex {
 		bool  (*At)(const float* point, float* air, float* push);   // false: nothing blows nor pushes there
 	};
 
+	// "Lunex.PostZones": Post Process Zone components, the image settings of a place
+	struct PostZoneService {
+		uint32_t Size;
+		bool  (*Has)(void* entity);
+		void  (*SetEnabled)(void* entity, bool enabled);
+		bool  (*IsEnabled)(void* entity);
+		void  (*SetWeight)(void* entity, float weight);
+		float (*GetWeight)(void* entity);
+		bool  (*SetValue)(void* entity, const char* setting, const float* value);   // three numbers; false: no such setting
+		bool  (*Clear)(void* entity, const char* setting);                          // back to that of the project
+	};
+
 	// "Lunex.Decals": marks left on what is hit (bullet holes, blood, scorches), and Decal components
 	struct DecalService {
 		struct Mark {
@@ -1432,6 +1444,27 @@ namespace Lunex {
 	private:
 		bool Tint(float* c) const { if (!Exists()) return false; m_T->GetTint(m_E, c); return true; }
 		const DecalService* m_T;
+		void* m_E;
+	};
+
+	// postZone.SetWeight(hurt), postZone.Set("Saturation", 0.2f)
+	class PostZoneAPI {
+	public:
+		PostZoneAPI(const PostZoneService* table = nullptr, void* entity = nullptr) : m_T(table), m_E(entity) {}
+
+		bool Exists() const             { return m_T && m_T->Has(m_E); }
+		void SetEnabled(bool enabled)   { if (m_T) m_T->SetEnabled(m_E, enabled); }
+		bool IsEnabled() const          { return m_T && m_T->IsEnabled(m_E); }
+		void SetWeight(float weight)    { if (m_T) m_T->SetWeight(m_E, weight); }   // how much of it the image takes, 0 to 1
+		float GetWeight() const         { return m_T ? m_T->GetWeight(m_E) : 0.0f; }
+		// By the name in the project settings: Exposure, Saturation, BloomIntensity, EnableVignette (0 or 1)...
+		bool Set(const char* setting, float value)       { return Put(setting, value, value, value); }
+		bool Set(const char* setting, const Vec3& color) { return Put(setting, color.x, color.y, color.z); }
+		bool Clear(const char* setting)                  { return m_T && m_T->Clear(m_E, setting); }
+
+	private:
+		bool Put(const char* setting, float x, float y, float z) { const float v[3] = { x, y, z }; return m_T && m_T->SetValue(m_E, setting, v); }
+		const PostZoneService* m_T;
 		void* m_E;
 	};
 

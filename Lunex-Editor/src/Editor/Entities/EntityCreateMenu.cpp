@@ -18,6 +18,7 @@
 #include "Panels/ContentBrowser/DecalMaterials.h"
 #include "Renderer/Decals/DecalList.h"
 #include "Viewport/CurveTool.h"
+#include "Editor/Entities/PostProcessLooks.h"
 #include "Viewport/DecalTool.h"
 #include "Geometry/Asset/CurveGraphs.h"
 #include "Geometry/Asset/ParticleEffectGraphs.h"
@@ -517,6 +518,18 @@ namespace Lunex {
 					else for (Entity e : all) if (e != active) { JointSetup::Join(c.World, e, active, kind.Type); last = e; }
 					c.Selection.Select(last);
 				}, nullptr, !c.Selection.IsEmpty() });
+			// The image settings of a place, empty or with a look to start from
+			const auto zone = [&c](const char* name, const std::vector<PostProcessOverride>& values) {
+				c.Created = With<PostProcessZoneComponent>(c.World, c.Operations, name);
+				c.Created.GetComponent<PostProcessZoneComponent>().Values = values;
+				auto& place = c.Created.GetComponent<TransformComponent>();
+				place.Scale = { 10.0f, 5.0f, 10.0f };
+				place.Translation = c.At + glm::vec3(0.0f, place.Scale.y * 0.5f, 0.0f);   // (standing on the floor)
+				c.Placed = true;
+			};
+			items.push_back({ "Post Process", "Post Process Zone", "Exposure, colour and effects of the image where the camera enters", Icon::Palette, kSky, [zone] { zone("Post Process Zone", {}); } });
+			for (const PostProcessLooks::Look& look : PostProcessLooks::All())
+				items.push_back({ "Post Process", std::string(look.Name) + " Look", look.Help, Icon::Palette, kSky, [zone, &look] { zone(look.Name, look.Values); } });
 			struct Field { const char* Name; const char* Help; ForceFieldComponent::FieldKind Kind; ForceFieldComponent::FieldArea Area; glm::vec3 Size; float Strength, Grip, Falloff, Over; };
 			using FK = ForceFieldComponent::FieldKind;
 			using FA = ForceFieldComponent::FieldArea;

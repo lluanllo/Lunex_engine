@@ -811,6 +811,10 @@ namespace Lunex {
 	}
 
 	template<>
+	void Scene::OnComponentAdded<PostProcessZoneComponent>(Entity entity, PostProcessZoneComponent& component) {
+	}
+
+	template<>
 	void Scene::OnComponentAdded<ForceFieldComponent>(Entity entity, ForceFieldComponent& component) {
 	}
 

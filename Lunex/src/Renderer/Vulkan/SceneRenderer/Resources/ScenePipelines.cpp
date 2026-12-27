@@ -93,7 +93,7 @@ namespace Lunex::VulkanScene {
 		DecalSetLayout = CreateSetLayout(decal, 5);
 		DecalLayout = CreatePipelineLayout({ Set0Layout, Set1Layout, GraphSetLayout, DecalSetLayout }, sizeof(PushData), vf);
 		PostSetLayout = SamplerSetLayout(3, false);
-		PostLayout = CreatePipelineLayout({ PostSetLayout }, sizeof(PostPush), VK_SHADER_STAGE_FRAGMENT_BIT);
+		PostLayout = CreatePipelineLayout({ PostSetLayout }, sizeof(PostGradePush), VK_SHADER_STAGE_FRAGMENT_BIT);
 		Set2DLayout = SamplerSetLayout(32, true);
 		Layout2D = CreatePipelineLayout({ Set2DLayout }, sizeof(glm::mat4), VK_SHADER_STAGE_VERTEX_BIT);
 		GBufferSetLayout = SamplerSetLayout(7, false);   // (+ the ambient occlusion)

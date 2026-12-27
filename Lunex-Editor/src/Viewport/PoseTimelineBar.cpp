@@ -2,6 +2,7 @@
 #include "PoseTimelineBar.h"
 
 #include "Editor/Pose/PoseSession.h"
+#include "UI/UICore.h"
 
 #include <imgui.h>
 
@@ -13,12 +14,12 @@ namespace Lunex {
 
 	namespace {
 		constexpr float kHeight = 58.0f;
-		constexpr ImU32 kBack = IM_COL32(28, 28, 30, 225);
-		constexpr ImU32 kBorder = IM_COL32(70, 70, 74, 170);
-		constexpr ImU32 kRuler = IM_COL32(45, 45, 48, 255);
-		constexpr ImU32 kTick = IM_COL32(95, 95, 100, 255);
+		ImU32 kBack() { return UI::Colors::BgMedium().WithAlpha(225.0f / 255.0f).ToImU32(); }
+		ImU32 kBorder() { return UI::Colors::BorderLight().WithAlpha(170.0f / 255.0f).ToImU32(); }
+		ImU32 kRuler() { return UI::Colors::BgHover().ToImU32(); }
+		ImU32 kTick() { return UI::Colors::TextDisabled().Lighter(0.07f).ToImU32(); }
 		constexpr ImU32 kKey = IM_COL32(230, 190, 60, 255);
-		constexpr ImU32 kCursor = IM_COL32(70, 140, 255, 255);
+		ImU32 kCursor() { return UI::Colors::Info().ToImU32(); }
 
 		void Tip(const char* text) { if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) ImGui::SetTooltip("%s", text); }
 
@@ -36,8 +37,8 @@ namespace Lunex {
 		const ImVec2 min(viewport.Min.x + margin, viewport.Max.y - margin - kHeight);
 		const ImVec2 max(viewport.Max.x - margin, viewport.Max.y - margin);
 		ImDrawList* dl = ImGui::GetWindowDrawList();
-		dl->AddRectFilled(min, max, kBack, 6.0f);
-		dl->AddRect(min, max, kBorder, 6.0f);
+		dl->AddRectFilled(min, max, kBack(), 6.0f);
+		dl->AddRect(min, max, kBorder(), 6.0f);
 
 		const float fps = session.GetFrameRate();
 		const float duration = std::max(session.GetDuration(), 1.0f / fps);
@@ -96,7 +97,7 @@ namespace Lunex {
 		Tip("Remove the keys of the selected bones at this frame (Alt+I)");
 		ImGui::SameLine(0.0f, 6.0f);
 		const bool autoKey = session.AutoKey;
-		if (autoKey) ImGui::PushStyleColor(ImGuiCol_Button, IM_COL32(170, 45, 45, 255));
+		if (autoKey) ImGui::PushStyleColor(ImGuiCol_Button, UI::Colors::Danger().Darker(0.25f).ToImU32());
 		if (ImGui::Button(" o Auto ")) session.AutoKey = !session.AutoKey;
 		if (autoKey) ImGui::PopStyleColor();
 		Tip("Auto Keying: every pose change is keyed at the current frame");
@@ -108,21 +109,21 @@ namespace Lunex {
 
 		// Row 2: frame ruler with the keys of the selection
 		const ImVec2 rulerMin(min.x + 8.0f, min.y + 34.0f), rulerMax(max.x - 8.0f, max.y - 6.0f);
-		dl->AddRectFilled(rulerMin, rulerMax, kRuler, 3.0f);
+		dl->AddRectFilled(rulerMin, rulerMax, kRuler(), 3.0f);
 		const float width = rulerMax.x - rulerMin.x;
 		auto xOf = [&](float f) { return rulerMin.x + width * (f / lastFrame); };
 		const int tickStep = std::max(1, int(std::ceil(lastFrame / (width / 40.0f))));
 		char text[16];
 		for (int f = 0; f <= lastFrame; f += tickStep) {
 			const float x = xOf(float(f));
-			dl->AddLine(ImVec2(x, rulerMin.y), ImVec2(x, rulerMin.y + 4.0f), kTick);
+			dl->AddLine(ImVec2(x, rulerMin.y), ImVec2(x, rulerMin.y + 4.0f), kTick());
 			snprintf(text, sizeof(text), "%d", f);
-			dl->AddText(ImVec2(x + 2.0f, rulerMin.y), kTick, text);
+			dl->AddText(ImVec2(x + 2.0f, rulerMin.y), kTick(), text);
 		}
 		const float keyY = (rulerMin.y + rulerMax.y) * 0.5f + 3.0f;
 		for (float t : session.GetKeyTimes()) Diamond(dl, ImVec2(xOf(t * fps), keyY), 4.0f, kKey);
 		const float cursor = xOf(float(frame));
-		dl->AddLine(ImVec2(cursor, rulerMin.y), ImVec2(cursor, rulerMax.y), kCursor, 2.0f);
+		dl->AddLine(ImVec2(cursor, rulerMin.y), ImVec2(cursor, rulerMax.y), kCursor(), 2.0f);
 
 		ImGui::SetCursorScreenPos(rulerMin);
 		ImGui::InvisibleButton("##Ruler", ImVec2(width, rulerMax.y - rulerMin.y));

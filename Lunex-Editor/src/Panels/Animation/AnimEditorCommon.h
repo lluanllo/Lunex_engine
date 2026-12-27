@@ -7,6 +7,7 @@
  * interpolations / handles / key types, and the F-curve modifier editor of the sidebar.
  */
 
+#include "UI/UICore.h"
 #include "UI/Controls/ValueSlider.h"
 #include "Animation/Curves/Action.h"
 #include "Animation/Curves/FCurve.h"
@@ -82,7 +83,7 @@ namespace Lunex::AnimEditor {
 		case Anim::KeyType::Extreme: return selected ? IM_COL32(255, 150, 170, 255) : IM_COL32(200, 90, 110, 255);
 		case Anim::KeyType::Jitter: return selected ? IM_COL32(150, 240, 150, 255) : IM_COL32(90, 170, 90, 255);
 		case Anim::KeyType::Generated: return selected ? IM_COL32(190, 190, 240, 255) : IM_COL32(130, 130, 170, 255);
-		default: return selected ? IM_COL32(255, 190, 60, 255) : IM_COL32(220, 220, 220, 255);
+		default: return selected ? UI::Colors::PrimaryHover().ToImU32() : UI::Colors::TextPrimary().ToImU32();
 		}
 	}
 	inline float KeySize(Anim::KeyType type) {
@@ -216,7 +217,7 @@ namespace Lunex::AnimEditor {
 		else dl->AddTriangleFilled(ImVec2(c.x - 2, c.y - 4), ImVec2(c.x - 2, c.y + 4), ImVec2(c.x + 3, c.y), col);
 	}
 	inline void DrawEye(ImDrawList* dl, ImVec2 c, bool visible) {
-		const ImU32 col = visible ? IM_COL32(210, 210, 210, 255) : IM_COL32(100, 100, 100, 255);
+		const ImU32 col = visible ? UI::Colors::TextPrimary().ToImU32() : UI::Colors::TextDisabled().ToImU32();
 		// An almond outline with a pupil; closed: a single lid line
 		if (visible) {
 			dl->AddBezierQuadratic(ImVec2(c.x - 6, c.y), ImVec2(c.x, c.y - 6), ImVec2(c.x + 6, c.y), col, 1.2f);
@@ -227,16 +228,16 @@ namespace Lunex::AnimEditor {
 	}
 	inline void DrawMuteBox(ImDrawList* dl, ImVec2 c, bool enabled) {
 		const ImVec2 a(c.x - 5, c.y - 5), b(c.x + 5, c.y + 5);
-		dl->AddRect(a, b, IM_COL32(150, 150, 150, 255), 2.0f);
+		dl->AddRect(a, b, UI::Colors::TextSecondary().ToImU32(), 2.0f);
 		if (enabled) {
-			dl->AddRectFilled(a, b, IM_COL32(70, 110, 190, 255), 2.0f);
+			dl->AddRectFilled(a, b, UI::Colors::Info().Darker(0.2f).ToImU32(), 2.0f);
 			dl->AddPolyline(std::array<ImVec2, 3>{ ImVec2(c.x - 3, c.y), ImVec2(c.x - 1, c.y + 3), ImVec2(c.x + 3, c.y - 3) }.data(), 3, IM_COL32(255, 255, 255, 255), 0, 1.5f);
 		}
 	}
 
 	// NLA track toggles: padlock (Locked) and star (Solo)
 	inline void DrawLock(ImDrawList* dl, ImVec2 c, bool locked) {
-		const ImU32 col = locked ? IM_COL32(230, 200, 90, 255) : IM_COL32(110, 110, 110, 255);
+		const ImU32 col = locked ? IM_COL32(230, 200, 90, 255) : UI::Colors::TextMuted().ToImU32();
 		dl->AddRectFilled(ImVec2(c.x - 5, c.y - 1), ImVec2(c.x + 5, c.y + 6), col, 1.5f);
 		// Shackle: closed, or swung open to the right
 		const float shift = locked ? 0.0f : 3.0f;
@@ -253,6 +254,6 @@ namespace Lunex::AnimEditor {
 			pts[i] = ImVec2(c.x + std::cos(a) * r, c.y + std::sin(a) * r);
 		}
 		if (on) dl->AddConcavePolyFilled(pts, 10, IM_COL32(255, 210, 80, 255));
-		else dl->AddPolyline(pts, 10, IM_COL32(120, 120, 120, 255), ImDrawFlags_Closed, 1.2f);
+		else dl->AddPolyline(pts, 10, UI::Colors::TextMuted().ToImU32(), ImDrawFlags_Closed, 1.2f);
 	}
 }

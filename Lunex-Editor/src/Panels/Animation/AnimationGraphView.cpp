@@ -49,7 +49,7 @@ namespace Lunex {
 		DrawChannelList(t, origin, size);
 
 		const ImVec2 c0(m_CanvasX, m_CanvasY), c1(m_CanvasX + m_CanvasW, m_CanvasY + m_CanvasH);
-		dl->AddRectFilled(c0, c1, IM_COL32(40, 40, 43, 255));
+		dl->AddRectFilled(c0, c1, UI::Colors::BgLight().Lighter(0.015f).ToImU32());
 		dl->PushClipRect(c0, c1, true);
 
 		// Grid: frames and values
@@ -57,15 +57,15 @@ namespace Lunex {
 		float fstep = 1000.0f;
 		for (float s : frameSteps) if (s * m_PixelsPerFrame >= 50.0f) { fstep = s; break; }
 		for (float f = std::floor(m_ViewStart / fstep) * fstep; FrameToX(f) < c1.x; f += fstep)
-			dl->AddLine(ImVec2(FrameToX(f), c0.y), ImVec2(FrameToX(f), c1.y), IM_COL32(255, 255, 255, 14));
+			dl->AddLine(ImVec2(FrameToX(f), c0.y), ImVec2(FrameToX(f), c1.y), UI::Colors::TextPrimary().WithAlpha(14.0f / 255.0f).ToImU32());
 		float vstep = std::pow(10.0f, std::floor(std::log10(40.0f / m_PixelsPerValue)));
 		while (vstep * m_PixelsPerValue < 40.0f) vstep *= (vstep * 2.0f * m_PixelsPerValue >= 40.0f) ? 2.0f : 5.0f;
 		const float vTop = YToValue(c0.y), vBottom = YToValue(c1.y);
 		for (float v = std::floor(vBottom / vstep) * vstep; v <= vTop; v += vstep) {
 			const float y = ValueToY(v);
-			dl->AddLine(ImVec2(c0.x, y), ImVec2(c1.x, y), std::abs(v) < vstep * 0.01f ? IM_COL32(255, 255, 255, 40) : IM_COL32(255, 255, 255, 12));
+			dl->AddLine(ImVec2(c0.x, y), ImVec2(c1.x, y), std::abs(v) < vstep * 0.01f ? UI::Colors::TextPrimary().WithAlpha(40.0f / 255.0f).ToImU32() : UI::Colors::TextPrimary().WithAlpha(12.0f / 255.0f).ToImU32());
 			char label[24]; std::snprintf(label, sizeof(label), "%g", std::abs(v) < vstep * 1e-3f ? 0.0f : v);
-			dl->AddText(ImVec2(c0.x + 4, y - 14), IM_COL32(150, 150, 150, 255), label);
+			dl->AddText(ImVec2(c0.x + 4, y - 14), UI::Colors::TextMuted().ToImU32(), label);
 		}
 		const glm::vec2 range = action.Range();
 		dl->AddRectFilled(c0, ImVec2(std::max(c0.x, FrameToX(range.x)), c1.y), IM_COL32(0, 0, 0, 40));
@@ -77,7 +77,7 @@ namespace Lunex {
 		for (const Row& row : m_Rows) {
 			if (row.Type != Row::ChannelRow || !CurveVisible(row.Curve)) continue;
 			const FCurve& curve = action.Curves[row.Curve];
-			ImU32 color = IM_COL32(200, 200, 200, 255);
+			ImU32 color = UI::Colors::TextPrimary().ToImU32();
 			for (const Channel& ch : m_Groups[row.GroupIndex].Channels) if (ch.Curve == row.Curve) color = ch.Color;
 			const bool active = row.Curve == m_ActiveCurve;
 			if (!active) color = (color & 0x00FFFFFF) | (curve.Muted ? 0x50000000 : 0xB0000000);
@@ -107,9 +107,9 @@ namespace Lunex {
 						if (!shown) return;
 						const ImVec2 hp(FrameToX(h.x), ValueToY(h.y * scale + offset));
 						const bool sel = (k.Select & (part == 1 ? KeySelect::Left : KeySelect::Right)) != 0;
-						dl->AddLine(p, hp, sel ? IM_COL32(255, 200, 120, 220) : IM_COL32(150, 150, 150, 200));
-						dl->AddCircleFilled(hp, 3.5f, sel ? IM_COL32(255, 200, 120, 255) : IM_COL32(20, 20, 20, 255));
-						dl->AddCircle(hp, 3.5f, IM_COL32(220, 220, 220, 255));
+						dl->AddLine(p, hp, sel ? UI::Colors::PrimaryHover().WithAlpha(220.0f / 255.0f).ToImU32() : UI::Colors::TextSecondary().WithAlpha(200.0f / 255.0f).ToImU32());
+						dl->AddCircleFilled(hp, 3.5f, sel ? UI::Colors::PrimaryHover().ToImU32() : UI::Colors::Border().ToImU32());
+						dl->AddCircle(hp, 3.5f, UI::Colors::TextPrimary().ToImU32());
 						hits.push_back({ row.Curve, i, part, hp.x, hp.y });
 					};
 					handle(k.HandleLeft, 1, i > 0 && prevBezier);
@@ -121,24 +121,24 @@ namespace Lunex {
 					hits.push_back({ row.Curve, i, 0, p.x, p.y });
 					continue;
 				}
-				dl->AddRectFilled(ImVec2(p.x - 3.5f, p.y - 3.5f), ImVec2(p.x + 3.5f, p.y + 3.5f), sel ? IM_COL32(255, 190, 60, 255) : IM_COL32(20, 20, 20, 255));
+				dl->AddRectFilled(ImVec2(p.x - 3.5f, p.y - 3.5f), ImVec2(p.x + 3.5f, p.y + 3.5f), sel ? UI::Colors::PrimaryHover().ToImU32() : UI::Colors::Border().ToImU32());
 				dl->AddRect(ImVec2(p.x - 3.5f, p.y - 3.5f), ImVec2(p.x + 3.5f, p.y + 3.5f), sel ? IM_COL32(255, 255, 255, 255) : color);
 				hits.push_back({ row.Curve, i, 0, p.x, p.y });
 			}
 		}
 
 		const float cx = FrameToX(CurrentFrame(t));
-		dl->AddLine(ImVec2(cx, c0.y), ImVec2(cx, c1.y), IM_COL32(70, 120, 220, 255), 2.0f);
+		dl->AddLine(ImVec2(cx, c0.y), ImVec2(cx, c1.y), UI::Colors::Info().ToImU32(), 2.0f);
 		if (m_Transform != KeyTransform::None && m_AxisLock && m_TransformModal) {
 			const char* lock = m_AxisLock == 1 ? "Time only (X)" : "Value only (Y)";
-			dl->AddText(ImVec2(c0.x + 8, c1.y - 20), IM_COL32(255, 220, 120, 255), lock);
+			dl->AddText(ImVec2(c0.x + 8, c1.y - 20), UI::Colors::Warning().Lighter(0.15f).ToImU32(), lock);
 		}
 
 		const ImVec2 mouse = io.MousePos;
 		if (m_BoxSelecting) {
 			const ImVec2 a(std::min(m_BoxStart.x, mouse.x), std::min(m_BoxStart.y, mouse.y)), b(std::max(m_BoxStart.x, mouse.x), std::max(m_BoxStart.y, mouse.y));
-			dl->AddRectFilled(a, b, IM_COL32(255, 255, 255, 25));
-			dl->AddRect(a, b, IM_COL32(255, 255, 255, 120));
+			dl->AddRectFilled(a, b, UI::Colors::TextPrimary().WithAlpha(25.0f / 255.0f).ToImU32());
+			dl->AddRect(a, b, UI::Colors::TextPrimary().WithAlpha(120.0f / 255.0f).ToImU32());
 			if (!ImGui::IsMouseDown(ImGuiMouseButton_Left)) {
 				m_BoxSelecting = false;
 				const bool tiny = std::abs(b.x - a.x) < 3.0f && std::abs(b.y - a.y) < 3.0f;

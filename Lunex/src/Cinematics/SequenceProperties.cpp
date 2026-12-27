@@ -229,6 +229,8 @@ namespace Lunex::Cinematics {
 			all.push_back(Color(Vector<DecalComponent>("Decal Color", "Rendering", rgb, [](DecalComponent& c) { return &c.Tint.x; })));
 
 			// ---- Wind, snow, what is soft
+			all.push_back(Switch<PostProcessZoneComponent>("Post Process On", "Rendering", [](PostProcessZoneComponent& c) { return &c.Enabled; }));
+			all.push_back(Number<PostProcessZoneComponent>("Post Process Weight", "Rendering", [](PostProcessZoneComponent& c) { return &c.Weight; }, 0.01f, 0.0f, 1.0f));
 			all.push_back(Switch<ForceFieldComponent>("Force Field On", "Physics", [](ForceFieldComponent& c) { return &c.Enabled; }));
 			all.push_back(Number<ForceFieldComponent>("Force Field Strength", "Physics", [](ForceFieldComponent& c) { return &c.Strength; }, 0.1f, 0.0f, 0.0f));
 			all.push_back(Number<LooseGroundComponent>("Snowfall", "Physics", [](LooseGroundComponent& c) { return &c.Falls; }, 0.05f, -1000.0f, 1000.0f));
