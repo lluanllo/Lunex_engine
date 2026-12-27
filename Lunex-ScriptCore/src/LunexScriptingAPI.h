@@ -1097,6 +1097,9 @@ namespace Lunex {
             shapes = ShapeKeysOf(m_Self);
             animator = AnimatorOf(m_Self);
 
+            // Those registered in the constructor, when there was no entity to ask
+            for (const VarMetadata& meta : m_PublicVariables) TakeSavedValue(meta);
+
             // Start runs at load so RegisterVar() calls are visible in the inspector.
             // The m_Started guard makes sure it runs only once per play session
             // (the engine calls OnLoad and OnPlayModeEnter back to back).
@@ -1412,11 +1415,16 @@ namespace Lunex {
 
         // Re-registering a name (Start runs again on every Play) replaces the entry
         void AddVar(const VarMetadata& meta) {
-            if (!m_Reload || !m_Reload->Restore(meta.Name.c_str(), static_cast<int>(meta.Type), meta.DataPtr)) ApplyInspectorOverride(meta);
+            TakeSavedValue(meta);
             for (auto& existing : m_PublicVariables) {
                 if (existing.Name == meta.Name) { existing = meta; return; }
             }
             m_PublicVariables.push_back(meta);
+        }
+
+        // The one of the version before (reloaded while the game runs), or the inspector's
+        void TakeSavedValue(const VarMetadata& meta) {
+            if (!m_Reload || !m_Reload->Restore(meta.Name.c_str(), static_cast<int>(meta.Type), meta.DataPtr)) ApplyInspectorOverride(meta);
         }
 
         // Value edited in the inspector wins over the default in code (applied at registration,

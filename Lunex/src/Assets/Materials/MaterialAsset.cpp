@@ -26,7 +26,8 @@ namespace Lunex {
 	namespace {
 		// Those with shader files of the user, to be made again when one changes. (Materials are also loaded on workers)
 		std::mutex s_WithShadersMutex;
-		std::unordered_set<MaterialAsset*> s_WithShaders;
+		// (never destroyed: renderers let go of materials when the program ends, in any order)
+		std::unordered_set<MaterialAsset*>& s_WithShaders = *new std::unordered_set<MaterialAsset*>();
 	}
 
 	MaterialAsset::~MaterialAsset() {

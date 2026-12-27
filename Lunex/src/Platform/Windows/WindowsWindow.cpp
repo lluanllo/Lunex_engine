@@ -11,7 +11,10 @@
 #include "Events/MouseEvent.h"
 #include "Events/FileDropEvent.h"
 
+#define GLFW_EXPOSE_NATIVE_WIN32
 #include <glad/glad.h>
+#include <GLFW/glfw3.h>
+#include <GLFW/glfw3native.h>
 #include <stb_image.h>
 
 namespace Lunex {
@@ -56,6 +59,13 @@ namespace Lunex {
 			m_Window = glfwCreateWindow((int)m_Data.Width, (int)m_Data.Height, m_Data.Title.c_str(), nullptr, nullptr);
 			++s_GLFWInitialized;
 			LNX_CORE_ASSERT(m_Window, "Could not create GLFW window!");
+			// Black, not white, until the first frame
+			if (const HWND window = glfwGetWin32Window(m_Window)) {
+				RECT area;
+				const HDC dc = GetDC(window);
+				if (GetClientRect(window, &area)) FillRect(dc, &area, static_cast<HBRUSH>(GetStockObject(BLACK_BRUSH)));
+				ReleaseDC(window, dc);
+			}
 		}
 		
 		// Set window icon

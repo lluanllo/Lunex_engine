@@ -196,7 +196,7 @@ Ordenado por área. **Peso** dice cuánto estorba a un juego como el que se ha h
 |---|---|---|
 | Compartir modelos y materiales ya cargados | Medido y código: `MeshAsset::LoadFromFile` y `MaterialAsset::LoadFromFile` se llaman por entidad en `Lunex/src/Scene/Serialization/RenderComponentSerializers.cpp`. La malla de la GPU sí se comparte | **Alto** |
 | Cargar una escena sin parar el juego | **Resuelto en D1** (`PreloadScene`). Antes, el cambio de escena se hacía entero en un fotograma | **Alto** |
-| Pantalla de carga con progreso | Ejecutado: el juego baja un telón antes de congelarse, porque no puede animar nada durante la carga | Medio |
+| Pantalla de carga con progreso | **Resuelto** (`Lunex/src/Scene/SceneChange.h`). Antes: el juego baja un telón antes de congelarse, porque no puede animar nada durante la carga | Medio |
 | Cargar una escena dentro de otra, o descargar un trozo | Código: no existe. El campanario del jefe tuvo que ser otra escena, y la partida se pasa a mano de una a otra | Medio |
 | Una caché de modelos ya procesados | Medido: 1528 procesados de malla en cada carga | Alto |
 | Hornear la malla de navegación fuera del editor | Medido: de 276 a 380 ms en cada arranque. Solo se hornea con un botón del editor | Bajo |

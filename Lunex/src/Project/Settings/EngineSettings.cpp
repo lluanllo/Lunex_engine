@@ -2,6 +2,7 @@
 #include "EngineSettings.h"
 
 #include "ProjectSettings.h"
+#include "Interface/LoadingView.h"
 #include "Renderer/PostProcess/PostProcessRenderer.h"
 #include "Renderer/Deferred/DeferredRenderer.h"
 #include "Renderer/Quality.h"
@@ -63,6 +64,28 @@ namespace Lunex::EngineSettings {
 			#undef LNX_X
 		}
 
+		void LoadingScreenFields(LoadingScreenConfig& c, SettingsFieldVisitor& v) {
+			v.Field("Enabled", c.Enabled);
+			v.Field("Style", c.Style);
+			v.Field("Picture", c.Picture);
+			v.Field("PictureBrightness", c.PictureBrightness);
+			v.Field("PictureMoves", c.PictureMoves);
+			v.Field("Title", c.Title);
+			v.Field("Tips", c.Tips);
+			v.Field("TipSeconds", c.TipSeconds);
+			v.Field("ShowStage", c.ShowStage);
+			v.Field("ShowPercent", c.ShowPercent);
+			v.Field("ShowDetail", c.ShowDetail);
+			v.Field("Background", c.Background);
+			v.Field("TextColor", c.TextColor);
+			v.Field("BarColor", c.BarColor);
+			v.Field("MinimumSeconds", c.MinimumSeconds);
+			v.Field("FadeSeconds", c.FadeSeconds);
+			v.Field("WaitForKey", c.WaitForKey);
+			v.Field("WaitText", c.WaitText);
+			v.Field("Interface", c.Interface);
+		}
+
 		void PhysicsFields(PhysicsConfig& c, SettingsFieldVisitor& v) {
 			v.Field("Gravity", c.Gravity);
 			v.Field("FixedTimestep", c.FixedTimestep);
@@ -102,6 +125,9 @@ namespace Lunex::EngineSettings {
 
 		ProjectSettings::Register(SettingsSection::ForConfig<PhysicsLayers::Config>("CollisionLayers",
 			[]() -> PhysicsLayers::Config& { return PhysicsLayers::Get(); }, PhysicsLayers::Fields));
+
+		ProjectSettings::Register(SettingsSection::ForConfig<LoadingScreenConfig>("LoadingScreen",
+			[]() -> LoadingScreenConfig& { return LoadingScreenConfig::Get(); }, LoadingScreenFields));
 	}
 
 }

@@ -13,6 +13,7 @@
 #include "Core/Core.h"
 #include "Core/Timestep.h"
 #include "Scene/Core/SceneMode.h"
+#include "Scene/SceneChange.h"
 
 #include <filesystem>
 #include <functional>
@@ -107,6 +108,8 @@ namespace Lunex {
 		void SetHeard(bool heard) { m_Hear = heard; }
 		// While playing: apply the scene changes the game asked for this frame
 		void ProcessRuntimeRequests();
+		// The loading screen of the game that plays
+		SceneChange& Loading() { return m_Change; }
 
 	private:
 		void SetActive(const Ref<Scene>& scene);
@@ -120,6 +123,9 @@ namespace Lunex {
 		Ref<Scene> LoadScene(const std::filesystem::path& path) const;
 		// Replaces only the running scene: Stop still returns to the edited one
 		void SwapRuntimeScene(const LoadedScene& loaded, const std::string& loadedSlot = "");
+		// Behind the loading screen, or at once. False: there is no such scene
+		bool GoTo(const std::string& scene, const std::string& loadedSlot = {});
+		bool ChangeTo(const std::string& scene, const std::string& loadedSlot);
 		void ProcessScriptRequests();
 		void ProcessInterfaceRequests();
 		void RestoreEditedSettings();
@@ -131,6 +137,8 @@ namespace Lunex {
 		std::filesystem::path m_Path;
 		std::filesystem::path m_Opening;   // BeginOpen
 		SceneMode m_Mode = SceneMode::Edit;
+		SceneChange m_Change;
+		float m_FrameSeconds = 0.0f;
 		uint32_t m_ViewportWidth = 0;
 		uint32_t m_ViewportHeight = 0;
 

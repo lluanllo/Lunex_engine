@@ -226,6 +226,7 @@ namespace Lunex {
 	void DeferredRenderer::Shutdown() {
 		LNX_PROFILE_FUNCTION();
 		PostProcessRenderer::Shutdown();
+		s_Data.ForwardQueue.clear();   // (holds materials)
 		s_Data.Initialized = false;
 		LNX_LOG_INFO("DeferredRenderer shutdown");
 	}

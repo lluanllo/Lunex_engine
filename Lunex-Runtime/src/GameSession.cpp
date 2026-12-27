@@ -12,20 +12,14 @@ namespace Lunex {
 
 	bool GameSession::Start(const std::string& scene) {
 		m_StartScene = scene;
-		const LoadedScene loaded = SceneLoader::Get().Take(scene);
-		if (!loaded) return false;
-		loaded.ApplySettings();
-		const Ref<Scene>& first = loaded.World;
-		SaveGame::SetCurrentScene(scene);
 		SaveGame::ClearValues();
 		UISystem::Reset();
-		first->OnViewportResize(m_Width, m_Height);
-		first->OnRuntimeStart();
-		m_Active = first;
-		return true;
+		if (m_Change.Begin(scene, {}, true)) return true;
+		return ChangeScene(scene);
 	}
 
 	void GameSession::Stop() {
+		m_Change.Cancel();
 		SceneLoader::Get().Cancel();
 		if (!m_Active) return;
 		m_Active->OnRuntimeStop();
@@ -33,7 +27,9 @@ namespace Lunex {
 	}
 
 	void GameSession::Update(Timestep ts) {
-		if (m_Active) m_Active->OnUpdateRuntime(ts);
+		m_FrameSeconds = ts.GetSeconds();
+		// (behind an opaque screen nothing of the scene that leaves is needed)
+		if (m_Active && !m_Change.Covers()) m_Active->OnUpdateRuntime(ts);
 	}
 
 	void GameSession::SetViewportSize(uint32_t width, uint32_t height) {
@@ -44,11 +40,20 @@ namespace Lunex {
 	}
 
 	bool GameSession::ProcessRequests() {
-		if (!m_Active) return false;
+		const bool starting = !m_Active;
+		if (m_Change.Update(m_FrameSeconds)) {
+			const std::string scene = m_Change.GetScene();
+			const bool changed = ChangeScene(scene, m_Change.GetSlot());
+			if (!changed) LNX_LOG_ERROR("Could not load the scene {0}", scene);
+			m_Change.Taken(changed);
+			if (!changed && starting) return false;
+		}
+		if (!m_Active) return true;
+		m_Change.HoldStill(*m_Active);
 
 		std::string requested;
 		if (ScriptingEngine::ConsumePendingSceneLoad(requested)) {
-			if (!ChangeScene(requested)) LNX_LOG_ERROR("LoadScene: scene not found: {0}", requested);
+			if (!GoTo(requested)) LNX_LOG_ERROR("LoadScene: scene not found: {0}", requested);
 		}
 
 		using ClickAction = UIElementComponent::ClickAction;
@@ -56,7 +61,7 @@ namespace Lunex {
 			bool swapped = false;
 			switch (action.Type) {
 				case ClickAction::LoadScene: {
-					swapped = ChangeScene(action.Target);
+					swapped = GoTo(action.Target);
 					if (!swapped) LNX_LOG_ERROR("UI: scene not found: {0}", action.Target);
 					break;
 				}
@@ -72,14 +77,20 @@ namespace Lunex {
 
 		std::string slot, scene;
 		if (SaveGame::ConsumePendingLoad(slot, scene)) {
-			ChangeScene(scene.empty() ? m_StartScene : scene, slot);
+			GoTo(scene.empty() ? m_StartScene : scene, slot);
 		}
 
 		if (Scene::ConsumeQuitRequest()) {
 			Stop();
 			return false;
 		}
-		SceneLoader::Get().Update();
+		if (!m_Change.IsLoading()) SceneLoader::Get().Update();   // (the change does it)
+		return true;
+	}
+
+	bool GameSession::GoTo(const std::string& path, const std::string& loadedSlot) {
+		if (!m_Change.Begin(path, loadedSlot)) return ChangeScene(path, loadedSlot);
+		m_Change.HoldStill(*m_Active);
 		return true;
 	}
 
@@ -88,13 +99,13 @@ namespace Lunex {
 		if (!loaded) return false;
 		const Ref<Scene>& next = loaded.World;
 		SaveGame::SetCurrentScene(path);
-		m_Active->OnRuntimeStop();
+		if (m_Active) m_Active->OnRuntimeStop();
 		loaded.ApplySettings();
 		next->OnViewportResize(m_Width, m_Height);
 		if (!loadedSlot.empty()) SaveGame::Restore(*next, loadedSlot);
 		next->OnRuntimeStart();
 		if (!loadedSlot.empty()) SaveGame::RestoreVelocities(*next, loadedSlot);
-		SceneLoader::Get().LetGo(std::move(m_Active));
+		if (m_Active) SceneLoader::Get().LetGo(std::move(m_Active));
 		m_Active = next;
 		return true;
 	}

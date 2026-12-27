@@ -15,6 +15,7 @@ namespace Lunex {
 
 	class Scene;
 	class EntitySelection;
+	class SceneChange;
 
 	class GameUIOverlay {
 	public:
@@ -22,10 +23,13 @@ namespace Lunex {
 		void Draw(Scene* scene, EntitySelection& selection, const ViewportProjection& projection, SceneMode mode, bool showInterface, bool hovered, bool focused);
 		// The mouse is working on a UI element (clicks must not pick entities)
 		bool IsEditing() const { return m_Editing; }
+		// The loading screen of the game, over its interface
+		void SetLoading(SceneChange& loading) { m_Loading = &loading; }
 
 	private:
 		InterfaceGizmo m_Gizmo;
 		bool m_Editing = false;
+		SceneChange* m_Loading = nullptr;
 	};
 
 }
