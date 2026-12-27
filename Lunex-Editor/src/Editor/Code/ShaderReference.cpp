@@ -12,6 +12,8 @@ namespace Lunex::ShaderReference {
 			{ "What You Write", "light(s, l)", "What one light adds to a surface", "vec3 light(Surface s, LightRay l) {\n\treturn StandardLight(s, l);\n}\n", 1 },
 			{ "What You Write", "ambient(s, around, reflected)", "What comes from everywhere else", "vec3 ambient(Surface s, vec3 around, vec3 reflected) {\n\treturn s.Color * (1.0 - s.Metallic) * around * s.Occlusion + reflected;\n}\n", 1 },
 			{ "What You Write", "finish(s, color)", "The last word on the colour, after every light", "vec3 finish(Surface s, vec3 color) {\n\treturn color;\n}\n", 1 },
+			{ "What You Write", "water(w)", "How water looks. Without it, the water of the engine under your light", "vec3 water(Water w) {\n\treturn StandardWater(w);\n}\n", 1 },
+			{ "What You Write", "smoke(s)", "Smoke, fire and particles (Vulkan): their colour and how solid they are", "vec4 smoke(Smoke s) {\n\treturn vec4(s.Color, s.Opacity);\n}\n", 1 },
 			{ "What You Write", "surface(m)", "What each point of a material is like", "void surface(inout Material m) {\n\tm.Color = vec3(0.8, 0.3, 0.2);\n}\n", 4 },
 			{ "What You Write", "post(uv)", "The colour of the image at uv (0..1)", "vec3 post(vec2 uv) {\n\treturn SceneColor(uv);\n}\n", 2 },
 			{ "Values For The Inspector", "Number", "With its range, its default and its help after //", "uniform float Amount : range(0, 1) = 0.5;  // what it does\n", 7 },
@@ -44,6 +46,29 @@ namespace Lunex::ShaderReference {
 			{ "LightRay l", "l.Shadow", "0 = in the shadow, 1 = lit", "l.Shadow", 1 },
 			{ "LightRay l", "l.Type", "SUN, POINT, SPOT or AREA", "l.Type == SUN", 1 },
 			{ "LightRay l", "StandardLight(s, l)", "The light of the engine, to change or to add to", "StandardLight(s, l)", 1 },
+			{ "Water w", "w.Position", "Where it is in the world", "w.Position", 1 },
+			{ "Water w", "w.Normal", "Which way it faces, with its small waves", "w.Normal", 1 },
+			{ "Water w", "w.Up", "And without them", "w.Up", 1 },
+			{ "Water w", "w.View", "Towards the camera", "w.View", 1 },
+			{ "Water w", "w.Color", "Of what floats in it", "w.Color", 1 },
+			{ "Water w", "w.Lit", "What a white surface there gives back, with every light", "w.Lit", 1 },
+			{ "Water w", "w.Behind", "What is seen through it", "w.Behind", 1 },
+			{ "Water w", "w.Through", "How much of that gets here: 1 = clear or thin, 0 = deep", "w.Through", 1 },
+			{ "Water w", "w.Reflected", "What it mirrors", "w.Reflected", 1 },
+			{ "Water w", "w.Fresnel", "How much of a mirror it is seen from here", "w.Fresnel", 1 },
+			{ "Water w", "w.Foam", "0 = none, 1 = nothing but foam", "w.Foam", 1 },
+			{ "Water w", "w.FoamColor", "Its colour", "w.FoamColor", 1 },
+			{ "Water w", "w.Depth", "Metres to the bottom", "w.Depth", 1 },
+			{ "Water w", "w.At", "Metres across and along it", "w.At", 1 },
+			{ "Water w", "w.Flow", "Metres per second across and along", "w.Flow", 1 },
+			{ "Water w", "w.Pixel", "Of the image: for Lines and Dots", "w.Pixel", 1 },
+			{ "Water w", "StandardWater(w)", "How the engine puts it together, to change or to add to", "StandardWater(w)", 1 },
+			{ "Smoke s (of smoke)", "s.Position", "Where it is in the world", "s.Position", 1 },
+			{ "Smoke s (of smoke)", "s.View", "Towards the camera", "s.View", 1 },
+			{ "Smoke s (of smoke)", "s.Color", "Lit", "s.Color", 1 },
+			{ "Smoke s (of smoke)", "s.Opacity", "0 = nothing, 1 = solid", "s.Opacity", 1 },
+			{ "Smoke s (of smoke)", "s.Fire", "How much of it is light of its own: 1 = a flame, a spark", "s.Fire", 1 },
+			{ "Smoke s (of smoke)", "s.Pixel", "Of the image: for Lines and Dots", "s.Pixel", 1 },
 			{ "The Image", "SceneColor(uv)", "Its colour, before this effect", "SceneColor(uv)", 2 },
 			{ "The Image", "SceneDepth(uv)", "Metres in front of the camera", "SceneDepth(uv)", 2 },
 			{ "The Image", "SceneNormal(uv)", "Which way the surface faces", "SceneNormal(uv)", 2 },
@@ -71,8 +96,8 @@ namespace Lunex::ShaderReference {
 
 		constexpr const char* kKeywords[] = { "shader", "lighting", "post", "surface", "hdr", "uniform", "const", "in", "out", "inout", "struct", "range", "color", "true", "false" };
 		constexpr const char* kFlow[] = { "if", "else", "for", "while", "do", "return", "break", "continue", "discard", "switch", "case", "default" };
-		constexpr const char* kTypes[] = { "void", "float", "int", "uint", "bool", "vec2", "vec3", "vec4", "ivec2", "ivec3", "ivec4", "uvec2", "uvec3", "uvec4", "mat2", "mat3", "mat4", "sampler2D", "Surface", "LightRay", "Material" };
-		constexpr const char* kFunctions[] = { "light", "ambient", "finish", "abs", "sign", "floor", "ceil", "round", "fract", "mod", "min", "max", "clamp", "mix", "step", "smoothstep", "length", "distance", "dot", "cross", "normalize",
+		constexpr const char* kTypes[] = { "void", "float", "int", "uint", "bool", "vec2", "vec3", "vec4", "ivec2", "ivec3", "ivec4", "uvec2", "uvec3", "uvec4", "mat2", "mat3", "mat4", "sampler2D", "Surface", "LightRay", "Water", "Smoke", "Material" };
+		constexpr const char* kFunctions[] = { "light", "ambient", "finish", "water", "smoke", "abs", "sign", "floor", "ceil", "round", "fract", "mod", "min", "max", "clamp", "mix", "step", "smoothstep", "length", "distance", "dot", "cross", "normalize",
 			"reflect", "refract", "pow", "exp", "log", "exp2", "log2", "sqrt", "sin", "cos", "tan", "asin", "acos", "atan", "radians", "degrees", "texture", "textureLod", "textureSize", "dFdx", "dFdy", "fwidth" };
 		constexpr const char* kConstants[] = { "SUN", "POINT", "SPOT", "AREA", "PI", "Time", "Resolution", "PixelSize", "CameraPosition", "ViewProjection" };
 

@@ -814,7 +814,7 @@ namespace Lunex {
 			if (environment && environment->IsLoaded()) Renderer3D::BindEnvironment(environment);
 			else Renderer3D::UnbindEnvironment();
 		}
-		s_Data.WaterShader->Bind();
+		StylePass::WaterShader(s_Data.WaterShader)->Bind();
 		glBindTextureUnit(16, s_Data.SceneCopyTex);
 		// (the depth of the opaque scene is still in the G-buffer)
 		glBindTextureUnit(0, s_Data.GBuffer.GetDepthAttachmentRendererID());

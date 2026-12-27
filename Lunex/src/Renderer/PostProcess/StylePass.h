@@ -21,6 +21,8 @@ namespace Lunex {
 		const ShaderCode* Lighting();
 		// The deferred lighting with it; `engine` when there is none or it does not build
 		const Ref<Shader>& LightingShader(const Ref<Shader>& engine);
+		// The same for the water
+		const Ref<Shader>& WaterShader(const Ref<Shader>& engine);
 
 		// Effects before tone mapping: from `scene` to the image that is returned (it, when there are none)
 		uint32_t BeforeToneMapping(const PostPassContext& context, uint32_t scene);

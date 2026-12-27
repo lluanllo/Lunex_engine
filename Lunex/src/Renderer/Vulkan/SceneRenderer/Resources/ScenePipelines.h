@@ -11,6 +11,7 @@
 
 #include "Renderer/Vulkan/SceneRenderer/Resources/PipelineBuilder.h"
 
+#include <functional>
 #include <memory>
 #include <unordered_map>
 #include <unordered_set>
@@ -52,6 +53,10 @@ namespace Lunex::VulkanScene {
 		std::shared_ptr<const ShaderCode> Style;
 		// The deferred lighting with it; LightingPipe when there is none or it does not build
 		VkPipeline GetLighting();
+		// `engine`, a pipeline of another pass, with the code of the user in it. `part`: which one, `build`: makes it (null: it
+		// does not build). `engine` when there is no code
+		enum StyledPart : uint32_t { kWaterSurface = 1, kWaterInside, kGas, kSprites, kTrails = kSprites + 3 };   // (three of each: how they are blended)
+		VkPipeline GetStyled(uint32_t part, const ShaderCode* code, VkPipeline engine, const std::function<VkPipeline(const ShaderCode&)>& build);
 		// An effect of the user over the image, before tone mapping (HDR) or after it. Null when it does not build
 		VkPipeline GetEffect(const ShaderCode& code);
 		// Milliseconds a frame may spend building those (negative: whatever they need). The ones left for the
@@ -125,7 +130,7 @@ namespace Lunex::VulkanScene {
 		std::unordered_set<uint64_t> m_GraphsWaiting;
 		// Lighting and effects of the user, by their code. Each version written while editing is another one:
 		// those out of use for a while go away once there are many
-		struct StyledPipeline { VkPipeline Pipeline = VK_NULL_HANDLE; uint64_t Used = 0; };
+		struct StyledPipeline { VkPipeline Pipeline = VK_NULL_HANDLE; uint64_t Used = 0; bool Own = true; };   // Own: not the engine's
 		void DropStyled();
 		std::unordered_map<uint64_t, StyledPipeline> m_Styled;
 		uint64_t m_Frame = 0;

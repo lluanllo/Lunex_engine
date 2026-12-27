@@ -244,14 +244,41 @@ vec4 ShadeWater(WaterLook look, WaterPoint w) {
 	vec3 albedo = mix(look.Color.rgb * (1.0 - through), look.Foam.rgb * 0.75, foam);
 	float rough = mix(WaterRoughness(look, footprint), 0.9, foam);
 	vec3 mirror, weight;
+	float f = 0.02 + 0.98 * pow(1.0 - clamp(dot(N, w.V), 0.0, 1.0), 5.0);
+#ifdef LNX_STYLE_WATER
+	// (a shader of the user puts it together)
+	Water mine;
+	mine.Lit = waterLit(w.P, N, w.V, vec3(1.0), WaterRoughness(look, footprint), mirror, weight) - mirror;
+	mine.Reflected = mirror / max(weight, vec3(1e-4));
+	if (look.More.w > 0.0) {
+		vec4 seen = waterTraced(w.UV, here);
+		if (seen.a < 0.0) seen = WaterReflect(w.P + up * 0.02, WaterMirror(sheet, w.V));
+		mine.Reflected = mix(mine.Reflected, seen.rgb, seen.a * min(look.More.w, 1.0));
+	}
+	mine.Position = w.P;
+	mine.Normal = N;
+	mine.Up = up;
+	mine.View = w.V;
+	mine.Color = look.Color.rgb;
+	mine.Behind = behind;
+	mine.Through = through;
+	mine.Fresnel = f;
+	mine.FoamColor = look.Foam.rgb;
+	mine.Foam = clamp(foam, 0.0, 1.0);
+	mine.Depth = w.Depth;
+	mine.At = w.At;
+	mine.Flow = w.Flow;
+	mine.Pixel = gl_FragCoord.xy * LnxValues[0].w;
+	vec3 color = LNX_STYLE_WATER(mine);
+#else
 	vec3 color = waterLit(w.P, N, w.V, albedo, rough, mirror, weight);
 	if (look.More.w > 0.0 && foam < 0.9) {
 		vec4 seen = waterTraced(w.UV, here);
 		if (seen.a < 0.0) seen = WaterReflect(w.P + up * 0.02, WaterMirror(sheet, w.V));
 		color += (seen.rgb * weight - mirror) * seen.a * look.More.w * (1.0 - foam);
 	}
-	float f = 0.02 + 0.98 * pow(1.0 - clamp(dot(N, w.V), 0.0, 1.0), 5.0);
 	color += behind * through * (1.0 - f) * (1.0 - foam);
+#endif
 	// It ends without a line where the ground comes out
 	float there = smoothstep(0.0, 1.5, w.Ends);
 	return vec4(tube ? color : mix(straight, color, smoothstep(0.0, 0.03, thick)), 1.0) * there;

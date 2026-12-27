@@ -3,6 +3,7 @@
 
 #include "Core/JobSystem/JobSystem.h"
 #include "Log/Log.h"
+#include "Renderer/Style/StyleSource.h"
 #include "Renderer/Vulkan/SceneRenderer/Passes/PassContext.h"
 #include "Renderer/Vulkan/SceneRenderer/Volumes/SmokeShadowMap.h"
 #include "Renderer/Vulkan/SceneRenderer/Resources/PipelineBuilder.h"
@@ -485,7 +486,21 @@ namespace Lunex::VulkanScene {
 
 	void GasSimulation::Draw(PassContext& pc) {
 		const VkCommandBuffer cmd = pc.Cmd;
-		vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, m_Draw);
+		const ShaderCode* const style = pc.Style();
+		vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, pc.Pipelines().GetStyled(ScenePipelines::kGas, style && style->Has("smoke") ? style : nullptr, m_Draw, [&](const ShaderCode& code) {
+			std::string source = RasterShaderSource("gas/draw.frag");
+			StyleSource::Insert(source, code, StyleSource::Api::Vulkan);
+			PipelineDesc d;
+			d.VS = CompileModule(RasterShaderSource("gas/draw.vert"), ShaderStage::Vertex, "gas/draw.vert");
+			d.FS = CompileModule(source, ShaderStage::Fragment, "gas/draw.frag", {}, true);
+			d.Colors = { kHDRFormat };
+			d.BlendMode = Blend::Premultiplied;
+			d.Layout = m_Layout;
+			const VkPipeline pipeline = d.VS && d.FS ? CreatePipeline(d) : VK_NULL_HANDLE;
+			if (d.VS) DestroyModule(d.VS);
+			if (d.FS) DestroyModule(d.FS);
+			return pipeline;
+		}));
 		for (const Active& a : m_Active) {
 			if (!a.Source->Visible) continue;
 			const Volume& v = *a.State;

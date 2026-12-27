@@ -2,6 +2,7 @@
 // the normals its reflections are traced from (Lighting/TracedReflections)
 
 #include "../lib/frame.glsl"
+#define LNX_MIRROR_APART
 #include "../lib/shading.glsl"
 layout(set = 0, binding = 6) uniform sampler2D uSceneColor;
 layout(set = 1, binding = 1) uniform sampler2D tDepth;   // of the opaque scene
@@ -48,12 +49,12 @@ vec3 waterLit(vec3 P, vec3 N, vec3 V, vec3 albedo, float roughness, out vec3 mir
 	vec3 lit = Shade(P, N, V, albedo, vec3(0.02), 0.0, max(roughness, 0.045), 1.0);
 	mirror = gReflection;
 	weight = gReflectionWeight;
-	return lit;
+	return lit + mirror;
 }
 
 #define WATER_FRAGMENT
 #include "../../../shared/water.glsl"
-layout(set = 1, binding = 0, std430) readonly buffer Water { WaterLook Look; WaterVertex Vert[]; };
+layout(set = 1, binding = 0, std430) readonly buffer WaterSheetData { WaterLook Look; WaterVertex Vert[]; };
 layout(location = 0) out vec4 oColor;
 
 #ifdef INSIDE

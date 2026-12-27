@@ -17,3 +17,10 @@ vec3 light(Surface s, LightRay l) {
 
 // After all of it
 //vec3 finish(Surface s, vec3 color) { return color; }
+
+// How water looks. w: Position, Normal, Up, View, Color, Lit (what a white surface there gives back), Behind (seen through
+// it), Through (how much of it gets here), Reflected, Fresnel, Foam, FoamColor, Depth, At, Flow, Pixel
+//vec3 water(Water w) { return StandardWater(w); }
+
+// Smoke, fire and particles. s: Position, View, Color (lit), Opacity, Fire (1 = light of its own), Pixel
+//vec4 smoke(Smoke s) { return vec4(s.Color, s.Opacity); }

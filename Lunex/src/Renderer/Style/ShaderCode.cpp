@@ -234,8 +234,8 @@ namespace Lunex {
 		out.m_Body = std::move(renamed);
 
 		if (told && out.Errors.empty()) {
-			if (out.Kind == ShaderKind::Lighting && !out.Has("light") && !out.Has("ambient") && !out.Has("finish"))
-				out.Errors.push_back({ 1, "It has none of the functions of a lighting shader: vec3 light(Surface s, LightRay l), vec3 ambient(Surface s, vec3 around, vec3 reflected) or vec3 finish(Surface s, vec3 color)" });
+			if (out.Kind == ShaderKind::Lighting && !out.Has("light") && !out.Has("ambient") && !out.Has("finish") && !out.Has("water") && !out.Has("smoke"))
+				out.Errors.push_back({ 1, "It has none of the functions of a lighting shader: vec3 light(Surface s, LightRay l), vec3 ambient(Surface s, vec3 around, vec3 reflected), vec3 finish(Surface s, vec3 color), vec3 water(Water w) or vec4 smoke(Smoke s)" });
 			if (out.Kind == ShaderKind::Post && !out.Has("post")) out.Errors.push_back({ 1, "Its function is missing: vec3 post(vec2 uv)" });
 			if (out.Kind == ShaderKind::Surface && !out.Has("surface")) out.Errors.push_back({ 1, "Its function is missing: void surface(inout Material m)" });
 		}
@@ -291,6 +291,8 @@ namespace Lunex {
 		if (Has("light")) s += "#define LNX_STYLE_LIGHT my_light\n";
 		if (Has("ambient")) s += "#define LNX_STYLE_AMBIENT my_ambient\n";
 		if (Has("finish")) s += "#define LNX_STYLE_FINISH my_finish\n";
+		if (Has("water")) s += "#define LNX_STYLE_WATER my_water\n";
+		if (Has("smoke")) s += "#define LNX_STYLE_SMOKE my_smoke\n";
 		return s;
 	}
 

@@ -517,7 +517,7 @@ namespace Lunex::VulkanScene {
 		};
 		std::erase_if(m_Styled, [&](const auto& entry) {
 			if (m_Frame - entry.second.Used < kUnused) return false;
-			if (entry.second.Pipeline != LightingPipe) drop(entry.second.Pipeline);
+			if (entry.second.Own && entry.second.Pipeline != LightingPipe) drop(entry.second.Pipeline);
 			return true;
 		});
 		std::erase_if(m_GraphPipes, [&](const auto& entry) {
@@ -544,6 +544,14 @@ namespace Lunex::VulkanScene {
 		}
 		DestroyModule(fs);
 		DestroyModule(vs);
+		return it->second.Pipeline;
+	}
+
+	VkPipeline ScenePipelines::GetStyled(uint32_t part, const ShaderCode* code, VkPipeline engine, const std::function<VkPipeline(const ShaderCode&)>& build) {
+		if (!code) return engine;
+		const auto [it, first] = m_Styled.try_emplace(code->Hash ^ (static_cast<uint64_t>(part) * 0x9E3779B97F4A7C15ull), StyledPipeline{ engine, 0, false });
+		it->second.Used = m_Frame;
+		if (first) if (const VkPipeline pipeline = build(*code)) it->second = { pipeline, m_Frame, true };
 		return it->second.Pipeline;
 	}
 
