@@ -1,20 +1,14 @@
 // Material graph library: Noise, Voronoi, wave, checker and gradient textures (first versions)
 
-// Three random numbers of a cell. fract(sin(x) * 43758) with nothing left to the card: far from the origin its own sin()
-// gave another number in each stage, and in each of the eight calls of a noise (cut cells, other patterns in the path
-// tracer). `precise`: every compiler has to round the angle in the same places
+// Three random numbers of a cell. `precise`: every compiler has to round the angle in the same places. Without it, far from
+// the origin, a cell had other numbers in each stage and in each of the eight calls of a noise (cut cells, other patterns
+// in the path tracer). The sin() is that of the card: one made of products took 4 ms of a path traced frame of 22, because
+// every ray that finds a node material asks for dozens
 vec3 lnx_hash33(vec3 p) {
 	precise vec3 x = p.x * vec3(127.1, 269.5, 113.5);
 	x = x + p.y * vec3(311.7, 183.3, 271.9);
 	x = x + p.z * vec3(74.7, 246.1, 124.6);
-	// To half a turn around 0, 2 pi in two pieces: the first one has few bits, so its products are exact
-	precise vec3 turns = floor(x * 0.15915494 + 0.5);
-	precise vec3 a = x - turns * 6.28125;
-	a = a - turns * 0.0019353072;
-	a = mix(a, sign(a) * 3.14159265 - a, greaterThan(abs(a), vec3(1.57079633)));
-	vec3 s = a * a;
-	s = a + a * s * (-0.16666667 + s * (0.0083333310 + s * (-0.00019840874 + s * (0.0000027525562 - s * 0.000000023889859))));
-	return fract(s * 43758.5453123);
+	return fract(sin(x) * 43758.5453123);
 }
 
 float lnx_gnoise(vec3 p) {

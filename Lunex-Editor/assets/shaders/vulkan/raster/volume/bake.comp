@@ -1,10 +1,10 @@
 #version 460
 // Compute:
-// The medium of every local volume into its brick of the atlas (rgb scattering per unit, a extinction per unit)
-// and the densest voxel of each (the majorant the path tracer's tracking needs). Boxes and spheres fade at
+// The medium of one local volume into its brick of the atlas (rgb scattering per unit, a extinction per unit)
+// and its densest voxel (the majorant the path tracer's tracking needs). Boxes and spheres fade at
 // their edges and are broken up by drifting noise; particle volumes add a puff per particle (each workgroup
 // first keeps the particles that reach its block of voxels).
-// Dispatch: (64 / 4, 64 / 4, 64 / 4 * volumes). Push: x volumes
+// Dispatch: (64 / 4, 64 / 4, 64 / 4). Push: x the volume
 
 #define VOLUME_WRITE
 #include "../../shared/local_volumes.glsl"
@@ -13,7 +13,7 @@ layout(local_size_x = 4, local_size_y = 4, local_size_z = 4) in;
 layout(set = 0, binding = 0, std430) readonly buffer LocalVolumes { ivec4 VolHeader; uint VolUnused[MAX_VOLUMES]; LocalVolume LV[MAX_VOLUMES]; vec4 VolParticle[]; };
 layout(set = 0, binding = 1, rgba16f) uniform writeonly image3D uAtlas;
 layout(set = 0, binding = 2, std430) buffer Majorants { uint VolMajorant[MAX_VOLUMES]; };
-layout(push_constant) uniform Push { ivec4 Count; } PC;
+layout(push_constant) uniform Push { ivec4 Volume; } PC;
 
 shared vec4 sPuff[64];
 shared vec4 sColor[64];
@@ -51,9 +51,8 @@ float cloudNoise(vec3 p, uint seed) {
 }
 
 void main() {
-	int vol = int(gl_WorkGroupID.z) / (VOLUME_BRICK / 4);
-	if (vol >= PC.Count.x) return;   // (the whole workgroup: it is inside one brick)
-	ivec3 vox = ivec3(gl_GlobalInvocationID.xy, int(gl_GlobalInvocationID.z) - vol * VOLUME_BRICK);
+	int vol = PC.Volume.x;
+	ivec3 vox = ivec3(gl_GlobalInvocationID);
 	uint idx = gl_LocalInvocationIndex;
 	if (idx == 0u) sMax = 0u;
 

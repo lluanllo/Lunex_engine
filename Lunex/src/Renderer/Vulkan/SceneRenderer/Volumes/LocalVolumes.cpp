@@ -5,6 +5,8 @@
 #include "Renderer/Vulkan/SceneRenderer/Resources/PipelineBuilder.h"
 #include "Log/Log.h"
 
+#include <algorithm>
+
 namespace Lunex::VulkanScene {
 
 	VkSampler LocalVolumes::GetSampler() const {
@@ -15,6 +17,7 @@ namespace Lunex::VulkanScene {
 		const uint32_t side = depth > 1 ? kVolumeBrick : 1;   // (a single voxel while unused)
 		m_Atlas = Image3D::Create(side, side, depth);
 		m_Cleared = false;
+		for (Brick& brick : m_Bricks) brick.Baked = false;
 		return m_Atlas != nullptr;
 	}
 
@@ -46,8 +49,24 @@ namespace Lunex::VulkanScene {
 		if (!CreateAtlas(kVolumeBrick * kMaxVolumes)) { m_Failed = true; m_Pipeline = VK_NULL_HANDLE; LNX_LOG_ERROR("Local volumes: no atlas"); }
 	}
 
-	void LocalVolumes::Bake(VkCommandBuffer cmd, VkDescriptorPool pool, VkBuffer volumes, uint32_t count) {
+	// Whether the brick already holds this medium. The noise that drifts is baked again once it moved a quarter of a
+	// voxel; particles move every frame
+	bool LocalVolumes::IsBaked(size_t brick, const GPUVolume& volume) const {
+		const Brick& b = m_Bricks[brick];
+		const GPUVolume& old = b.Volume;
+		constexpr float kParticles = 2.0f;   // (GPUVolume::BoundsMin.w)
+		if (!b.Baked || volume.BoundsMin.w == kParticles || volume.LocalToWorld != old.LocalToWorld || volume.BoundsMin.w != old.BoundsMin.w ||
+			volume.BoundsMax.w != old.BoundsMax.w || volume.Scatter != old.Scatter || volume.Params != old.Params || volume.Noise.w != old.Noise.w) return false;
+		if (volume.Noise.w <= 0.0f || volume.Params.x <= 0.0f) return true;   // no noise
+		const glm::mat4& box = volume.LocalToWorld;
+		const float side = 2.0f * std::min({ glm::length(glm::vec3(box[0])), glm::length(glm::vec3(box[1])), glm::length(glm::vec3(box[2])) });
+		const float moved = glm::length(glm::vec3(volume.Noise) - glm::vec3(old.Noise)) / volume.Noise.w;
+		return moved < 0.25f * side / static_cast<float>(kVolumeBrick);
+	}
+
+	void LocalVolumes::Bake(VkCommandBuffer cmd, VkDescriptorPool pool, VkBuffer buffer, const std::vector<GPUVolume>& volumes) {
 		if (!EnsureResources()) return;
+		const uint32_t count = std::min(static_cast<uint32_t>(volumes.size()), static_cast<uint32_t>(kMaxVolumes));
 		const VkPipelineStageFlags2 readers = VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT | VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT |
 			VK_PIPELINE_STAGE_2_RAY_TRACING_SHADER_BIT_KHR | VK_PIPELINE_STAGE_2_TRANSFER_BIT;
 		if (count == 0) {
@@ -61,17 +80,22 @@ namespace Lunex::VulkanScene {
 				vkCmdFillBuffer(cmd, m_Majorants.Handle, 0, VK_WHOLE_SIZE, 0);
 				GpuBarrier(cmd, VK_PIPELINE_STAGE_2_TRANSFER_BIT, VK_ACCESS_2_TRANSFER_WRITE_BIT, readers, VK_ACCESS_2_SHADER_READ_BIT | VK_ACCESS_2_TRANSFER_READ_BIT);
 				m_Cleared = true;
+				for (Brick& brick : m_Bricks) brick.Baked = false;
 			}
 			return;
 		}
-		count = std::min<uint32_t>(count, kMaxVolumes);
 		if (m_Atlas->GetDepth() < kVolumeBrick * kMaxVolumes) return;   // (Prepare was not called)
+		std::array<uint32_t, kMaxVolumes> stale;
+		uint32_t staleCount = 0;
+		for (uint32_t i = 0; i < count; i++)
+			if (!IsBaked(i, volumes[i])) stale[staleCount++] = i;
+		if (staleCount == 0) return;
 		if (!m_Atlas->Begin(cmd)) {
 			// The last readers (an earlier view or frame) are done before it is written again
 			GpuBarrier(cmd, readers, VK_ACCESS_2_SHADER_READ_BIT | VK_ACCESS_2_TRANSFER_READ_BIT,
 				VK_PIPELINE_STAGE_2_TRANSFER_BIT | VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT, VK_ACCESS_2_TRANSFER_WRITE_BIT | VK_ACCESS_2_SHADER_WRITE_BIT);
 		}
-		vkCmdFillBuffer(cmd, m_Majorants.Handle, 0, VK_WHOLE_SIZE, 0);
+		for (uint32_t i = 0; i < staleCount; i++) vkCmdFillBuffer(cmd, m_Majorants.Handle, stale[i] * sizeof(uint32_t), sizeof(uint32_t), 0);
 		GpuBarrier(cmd, VK_PIPELINE_STAGE_2_TRANSFER_BIT, VK_ACCESS_2_TRANSFER_WRITE_BIT, VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT,
 			VK_ACCESS_2_SHADER_READ_BIT | VK_ACCESS_2_SHADER_WRITE_BIT);
 
@@ -81,7 +105,7 @@ namespace Lunex::VulkanScene {
 		alloc.descriptorSetCount = 1;
 		alloc.pSetLayouts = &m_SetLayout;
 		if (vkAllocateDescriptorSets(VulkanContext::Get().GetDevice(), &alloc, &set) != VK_SUCCESS) return;
-		const VkDescriptorBufferInfo source{ volumes, 0, VK_WHOLE_SIZE }, majorants{ m_Majorants.Handle, 0, VK_WHOLE_SIZE };
+		const VkDescriptorBufferInfo source{ buffer, 0, VK_WHOLE_SIZE }, majorants{ m_Majorants.Handle, 0, VK_WHOLE_SIZE };
 		const VkDescriptorImageInfo atlas{ VK_NULL_HANDLE, m_Atlas->GetView(), VK_IMAGE_LAYOUT_GENERAL };
 		const VkWriteDescriptorSet writes[3] = {
 			{ VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, nullptr, set, 0, 0, 1, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, nullptr, &source, nullptr },
@@ -91,10 +115,13 @@ namespace Lunex::VulkanScene {
 		vkUpdateDescriptorSets(VulkanContext::Get().GetDevice(), 3, writes, 0, nullptr);
 		vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, m_Pipeline);
 		vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, m_Layout, 0, 1, &set, 0, nullptr);
-		const glm::ivec4 push(static_cast<int>(count), 0, 0, 0);
-		vkCmdPushConstants(cmd, m_Layout, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(push), &push);
 		const uint32_t groups = kVolumeBrick / 4;
-		vkCmdDispatch(cmd, groups, groups, groups * count);
+		for (uint32_t i = 0; i < staleCount; i++) {
+			const glm::ivec4 push(static_cast<int>(stale[i]), 0, 0, 0);
+			vkCmdPushConstants(cmd, m_Layout, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(push), &push);
+			vkCmdDispatch(cmd, groups, groups, groups);
+			m_Bricks[stale[i]] = { volumes[stale[i]], true };
+		}
 		GpuBarrier(cmd, VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT, VK_ACCESS_2_SHADER_WRITE_BIT, readers, VK_ACCESS_2_SHADER_READ_BIT | VK_ACCESS_2_TRANSFER_READ_BIT);
 		m_Cleared = false;   // (the full atlas: a placeholder is never needed again)
 	}
