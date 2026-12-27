@@ -75,13 +75,16 @@ Run the editor from `Lunex-Editor/` (see [Build and test](BUILD_AND_TEST.md)). A
 | Scatter brush (`Viewport/ScatterTool`) | Mode menu > Scatter Brush | paints objects on the meshes under the mouse. Drop meshes or prefabs on the viewport, or take entities as they are with Add Selection: each is a chip (click: use it or not, wheel: how often, right click: out). Drag paints, Ctrl+drag erases only what is in its group, [ and ] radius, Shift+[ and ] spacing. Radius, Spacing, size range, Align, Turn, Single, One Surface; Tilt, Sink, Max Slope (60: floors only) and From Base under More. The palette lasts until the editor closes; the painted things are ordinary entities under a group |
 | Curve tool (`Viewport/CurveTool`) | select an entity with a Curve, or one with a Route | in the viewport: drag the points over the floor (Shift: up and down) or use the gizmo, click the line for a new point, draw a curve click by click (pencil of its bar, + Create > Path > Curve), Del removes a point, right click for more; the stops of a route slide along it, and so does the pin of where it starts (or is held). + Create > Path > Patrol Route for Selection makes the selected characters walk around. The bar over the viewport also previews who walks the route without playing, and puts the character at the start |
 | World Nodes | Settings > World | sky, clouds, fog and environment graph. Settings > World edits the usual without the nodes: the hour of the day, the sun, the moon, the stars, the clouds (with presets), the fog. + Create > Environment turns the sky, the clouds and the fog on and off. A new scene starts with a Day Night Sky, clouds and a sun. In the viewport, Ctrl+L and the mouse move the hour (and, up and down, the north) |
-| History | Edit > History | undo list; click an entry to jump |
-| Build Profiles | Build menu | export |
-| Plugins | Plugins > Plugin Manager... | plugins |
+| History | Edit > History | timeline of the changes; click one to jump to it |
+| Multiplayer | View > Multiplayer | how many players Play starts, a worse network to try (None, Cable, Wi-Fi, Mobile, Terrible) and, while playing, traffic, players and what costs most |
+| Build Profiles | Build menu | export: what it builds, window, contents and the settings it changes |
+| Plugins | Plugins > Plugin Manager... | plugins of the project: new, import, export |
 | Audio (tabs Mixer, Events, ..., Wwise) | View > Audio | sound. Voices: what sounds, how loud it is heard, and what did not play or was cut, with the reason |
 | Input Settings, Outline Preferences, Job System Monitor | Preferences menu (Input Settings also Ctrl+K) | editor options |
 
-View lists every panel: the ones that are always there come to the front, the others open and close. Asset editors open as a tab next to the viewport the first time; `Lunex-Editor/imgui.ini` keeps where they are put.
+View lists every panel: the ones that are always there come to the front, the others open and close. Every panel has a place of its own the first time it opens (a tab beside a related one, not a loose window); `Lunex-Editor/imgui.ini` keeps where it is put afterwards.
+
+**Layouts** (View > Layout, `Lunex-Editor/src/Editor/Layout/EditorLayouts.h`): Lunex, Unreal, Wide View and Animation come with the editor; "Keep this one as..." saves the current arrangement for every project, in `Lunex/Layouts/<name>.ini` of the roaming app data. "Dock the Loose Windows" puts each floating panel back in its place. While another tab covers the viewport, Vulkan does not draw the scene (`EditorLayer::RenderVulkanScene`).
 
 **Data tables** (`Lunex-Editor/src/Panels/DataTablePanel.cpp`): right click on a header for its name, type, default and place; on the name of a row to duplicate, insert, move or delete it. **Copy All** and **Paste** exchange cells with a spreadsheet: column names in the first line, row names in the first column; what exists is changed and the rest is added. Drop a file on an Asset cell. Closing the tab saves.
 
@@ -160,6 +163,7 @@ New files: add the file, then run premake.
 1. Class in `Lunex-Editor/src/Panels` with `OnImGuiRender` and `Toggle`. Use `UI::BeginPanel(title, &open)` and always `UI::EndPanel()` (`Lunex-Editor/src/UI/UILayout.h`). Return early when closed.
 2. Member in `EditorLayer`, call it from `EditorLayer::RenderPanels`, set callbacks in a `Connect...` function.
 3. Give it a menu entry (below), or a closed panel cannot be reopened.
+   Add its title to `kWindows` in `Lunex-Editor/src/Editor/Layout/EditorLayouts.cpp` and call `EditorLayouts::Place(title)` before it begins, so it opens docked.
 4. Sliders and checkboxes are `UI::SliderFloat`, `UI::SliderInt` and `UI::Checkbox` (`Lunex-Editor/src/UI/Controls/ValueSlider.h`), not the ones of ImGui; colors come from `UI::Colors`, so the themes reach them.
 
 **Component inspector:** [ECS guide](ECS_GUIDE.md), "Add a component type". The draw function is `void Draw...(Entity, InspectorContext&)`, declared in `Lunex-Editor/src/Panels/Properties/Inspectors.h`.
@@ -185,6 +189,7 @@ New files: add the file, then run premake.
 | Per user (theme, graphics API, recent projects) | own file, as in `Lunex-Editor/src/UI/Lunexi/Theme.cpp` | "Lunex" folder of roaming app data |
 | Key bindings | `InputManager` | "assets/InputConfigs/EditorInputBindings.yaml" under the working folder, shared by all projects |
 | Window layout | ImGui | "imgui.ini" in the working folder |
+| Layouts the user keeps | `EditorLayouts::Save` | "Lunex/Layouts" folder of roaming app data |
 
 `ProjectAutosave` writes the project file whenever its serialized text changes (checked every 0.5 s, not while playing): no save code is needed. Snap, shading and gizmo visibility are not saved. The `InputBindings` list of the project file is read and written but nothing in the editor uses it.
 
@@ -226,5 +231,5 @@ $env:LUNEX_UITEST = "C:\tests\play.txt"; $env:LUNEX_UITEST_OUT = "C:\tests\out"
 ## Rules
 
 - The runtime does not link the editor. Anything a game needs goes in `Lunex`; anything that needs ImGui panels, undo or selection stays in `Lunex-Editor`. See [Architecture](ARCHITECTURE.md).
-- Reuse before writing widgets: `Lunex-Editor/src/UI/UILayout.h` (panels), `UI/Controls` (buttons, inputs, `PropertyFields`, `ContextMenu`), `UI/Components` (`ComponentDrawer`, `FileGrid`, dialogs), `UI/Graph` (`NodeGraphEditor`, `GraphWorkspace`), `UI/Icons`, `UI/Lunexi/Theme.h` (colours).
+- Reuse before writing widgets: `Lunex-Editor/src/UI/UILayout.h` (panels), `UI/Controls` (buttons, inputs, `PropertyFields`, `ContextMenu`), `UI/Components` (`ComponentDrawer`, `FileGrid`, dialogs; `Readouts.h`: tiles with a figure, plots, bar rows, pills, notes), `UI/Graph` (`NodeGraphEditor`, `GraphWorkspace`), `UI/Icons`, `UI/Lunexi/Theme.h` (colours).
 - Editor changes have no unit tests: build `Lunex-Editor`, then try it or write a UI test script.

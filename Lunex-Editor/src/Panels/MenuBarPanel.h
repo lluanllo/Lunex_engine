@@ -91,10 +91,13 @@ void SetOnOpenOutlinePreferencesCallback(const std::function<void()>& callback) 
 		// Render helpers
 		void RenderLogo();
 		void RenderMenu(const char* menu);
+		void RenderLayouts();
 		void RenderPluginsMenu();
 		void RenderStatusInfo();
 
 	private:
+		char m_LayoutName[64] = {};       // being typed in View > Layout
+		std::string m_LayoutError;
 		// Project callbacks
 		std::function<void()> m_OnNewProject;
 		std::function<void()> m_OnOpenProject;

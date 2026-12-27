@@ -1,5 +1,8 @@
 #include "stpch.h"
 #include "MusicEditorPanel.h"
+#include "UI/Controls/UIText.h"
+#include "UI/Icons/Icons.h"
+#include "Editor/Layout/EditorLayouts.h"
 #include "UI/Controls/ValueSlider.h"
 #include "Panels/ContentBrowser/ContentBrowserPayload.h"
 #include "UI/Controls/ContextMenu.h"
@@ -116,6 +119,7 @@ namespace Lunex {
 		const std::string title = "Music - " + m_Asset->Name + (m_Dirty ? " *" : "") + "###MusicEditor";
 		bool open = true;
 		UndoDocuments::TrackMusic(m_Asset, [this] { m_Asset->Save(); m_Dirty = false; });
+		EditorLayouts::Place("###MusicEditor");
 		if (ImGui::Begin(title.c_str(), &open)) {
 			if (ImGui::IsWindowFocused(ImGuiFocusedFlags_RootAndChildWindows) && ImGui::GetIO().KeyCtrl && ImGui::IsKeyPressed(ImGuiKey_S, false)) { m_Asset->Save(); m_Dirty = false; }
 			DrawToolbar();
@@ -307,7 +311,7 @@ namespace Lunex {
 				ImGui::EndDisabled();
 				if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) ImGui::SetTooltip("Silent at the first value of the parameter, full at the second");
 				ImGui::TableNextColumn(); ImGui::SetNextItemWidth(-1.0f); changed |= ImGui::DragFloat("##f", &l.Fade, 0.01f, 0.0f, 30.0f, "%.2f s");
-				ImGui::TableNextColumn(); if (ImGui::SmallButton("x")) removeLayer = i;
+				ImGui::TableNextColumn(); if (UI::RemoveButton()) removeLayer = i;
 				ImGui::PopID();
 			}
 			ImGui::EndTable();
@@ -315,13 +319,13 @@ namespace Lunex {
 		}
 		if (ImGui::Button("+ Layer")) { MusicLayer l; l.Name = s.Layers.empty() ? "Base" : "Layer " + std::to_string(s.Layers.size() + 1); s.Layers.push_back(l); changed = true; }
 		ImGui::SameLine();
-		ImGui::TextDisabled("Layers start together and loop together. Drop audio files on the Clip column");
+		UI::TextWrapped("Layers start together and loop together. Drop audio files on the Clip column", UI::TextVariant::Muted);
 	}
 
 	void MusicEditorPanel::DrawTransitions(bool& changed) {
 		MusicAsset& m = *m_Asset;
 		UI::ComponentDrawer::DrawSectionHeader("", "Transitions");
-		ImGui::TextDisabled("The first row that matches is used; without one: next bar, 1 s crossfade");
+		UI::TextWrapped("The first row that matches is used; without one: next bar, 1 s crossfade", UI::TextVariant::Muted);
 		if (ImGui::BeginTable("##transitions", 6, ImGuiTableFlags_SizingStretchProp | ImGuiTableFlags_RowBg | ImGuiTableFlags_BordersInnerV)) {
 			ImGui::TableSetupColumn("From", ImGuiTableColumnFlags_WidthStretch, 1.0f);
 			ImGui::TableSetupColumn("To", ImGuiTableColumnFlags_WidthStretch, 1.0f);
@@ -340,7 +344,7 @@ namespace Lunex {
 				ImGui::TableNextColumn(); changed |= SyncCombo("##sync", t.Sync, -1.0f);
 				ImGui::TableNextColumn(); ImGui::SetNextItemWidth(-1.0f); changed |= ImGui::DragFloat("##fade", &t.Fade, 0.01f, 0.0f, 30.0f, "%.2f s");
 				ImGui::TableNextColumn(); changed |= ClipSlot("bridge", t.Clip, -1.0f);
-				ImGui::TableNextColumn(); if (ImGui::SmallButton("x")) remove = i;
+				ImGui::TableNextColumn(); if (UI::RemoveButton()) remove = i;
 				ImGui::PopID();
 			}
 			ImGui::EndTable();
@@ -374,7 +378,7 @@ namespace Lunex {
 				if (ImGui::SmallButton("Play")) AudioMusic::PlayStinger(s.Name);
 				ImGui::EndDisabled();
 				ImGui::SameLine();
-				if (ImGui::SmallButton("x")) remove = i;
+				if (UI::RemoveButton()) remove = i;
 				ImGui::PopID();
 			}
 			ImGui::EndTable();
@@ -404,7 +408,7 @@ namespace Lunex {
 			}
 			EndPropertyRow();
 		}
-		ImGui::TextDisabled("Values set here stay until the game starts or stops");
+		UI::TextWrapped("Values set here stay until the game starts or stops", UI::TextVariant::Muted);
 	}
 
 }

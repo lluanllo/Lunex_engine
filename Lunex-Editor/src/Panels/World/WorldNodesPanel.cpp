@@ -1,5 +1,6 @@
 #include "stpch.h"
 #include "WorldNodesPanel.h"
+#include "Editor/Layout/EditorLayouts.h"
 
 #include "Scene/World/World.h"
 #include "Assets/Materials/NodeTypes/WorldNodeTypes.h"
@@ -43,6 +44,7 @@ namespace Lunex {
 
 		ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(0, 0));
 		bool open = true;
+		EditorLayouts::Place("###WorldNodesPanel");
 		const bool visible = ImGui::Begin("World Nodes###WorldNodesPanel", &open,
 			ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse | ImGuiWindowFlags_NoCollapse);
 		ImGui::PopStyleVar();

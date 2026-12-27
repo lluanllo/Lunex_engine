@@ -1,5 +1,6 @@
 #include "stpch.h"
 #include "SequencerPanel.h"
+#include "Editor/Layout/EditorLayouts.h"
 #include "UI/Controls/EmptyState.h"
 
 #include "Cinematics/SequenceScreen.h"
@@ -171,11 +172,7 @@ namespace Lunex {
 		if (!m_Open) return;
 		if (m_Sequence) UndoDocuments::TrackSequence(m_Sequence, [this] { m_Dirty = true; });
 
-		if (!m_DockChecked) {
-			m_DockChecked = true;
-			if (!ImGui::FindWindowSettingsByID(ImHashStr("###SequencerPanel")))
-				if (ImGuiWindow* browser = ImGui::FindWindowByName("Content Browser"); browser && browser->DockId != 0) ImGui::SetNextWindowDockID(browser->DockId, ImGuiCond_Always);
-		}
+		EditorLayouts::Place("###SequencerPanel");
 		if (m_Focus > 0) { ImGui::SetNextWindowFocus(); m_Focus--; }
 		ImGui::SetNextWindowSize(ImVec2(1200, 420), ImGuiCond_FirstUseEver);
 		const std::string title = "Sequencer" + (m_Sequence ? " - " + m_Sequence->Path.stem().string() + (m_Dirty ? " *" : "") : std::string()) + "###SequencerPanel";

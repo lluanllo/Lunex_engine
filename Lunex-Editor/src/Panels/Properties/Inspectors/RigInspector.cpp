@@ -1,5 +1,6 @@
 #include "stpch.h"
 #include "Panels/Properties/Inspectors.h"
+#include "UI/Icons/Icons.h"
 
 #include "UI/Controls/ValueSlider.h"
 #include "UI/LunexUI.h"
@@ -399,7 +400,7 @@ namespace Lunex::Inspectors {
 					ImGui::SameLine();
 					if (i > 0 && ImGui::SmallButton("^")) moveUp = int(i);
 					ImGui::SameLine();
-					if (ImGui::SmallButton("x")) remove = int(i);
+					if (UI::RemoveButton()) remove = int(i);
 					if (open) {
 						boneChanged |= PropertyText("Name", c.Name);
 						boneChanged |= ConstraintFields(c, scene, bones);

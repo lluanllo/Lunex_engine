@@ -241,7 +241,7 @@ namespace Lunex {
 		const float reach = spatial.Enabled ? spatial.MaxDistance * 1.1f : 100.0f;
 		if (UI::ValueSlider("##distance", "Distance (m)", &m_Distance, 0.0f, reach, width)) AudioEngine::SetPreviewDistance(m_Distance);
 		if (ImGui::IsItemHovered()) ImGui::SetTooltip("From how far it is heard here. The volume follows the distance of the asset");
-		if (!spatial.Enabled) ImGui::TextDisabled("Not 3D: only the nodes hear it");
+		if (!spatial.Enabled) UI::TextWrapped("Not 3D: only the nodes hear it", UI::TextVariant::Muted);
 
 		for (const std::string& name : program->Parameters) {
 			ImGui::PushID(name.c_str());
@@ -271,7 +271,7 @@ namespace Lunex {
 			}
 			ImGui::PopID();
 		}
-		if (program->Parameters.empty() && program->Switches.empty()) ImGui::TextDisabled("The parameters and switches it uses appear here");
+		if (program->Parameters.empty() && program->Switches.empty()) UI::TextWrapped("The parameters and switches it uses appear here", UI::TextVariant::Muted);
 		ImGui::Spacing();
 	}
 

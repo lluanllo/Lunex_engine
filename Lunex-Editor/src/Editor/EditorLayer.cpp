@@ -235,11 +235,11 @@ namespace Lunex {
 		m_MenuBarPanel.OnPaste = [this] { m_EntityOperations.Paste(); };
 		m_MenuBarPanel.CanCopy = [this] { return m_Scenes.IsEditing() && !m_Selection.IsEmpty(); };
 		m_MenuBarPanel.CanPaste = [this] { return m_Scenes.IsEditing() && m_EntityOperations.CanPaste(); };
-		m_MenuBarPanel.OnToggleStats = [this] { m_StatsPanel.Toggle(); };
-		m_MenuBarPanel.OnToggleSceneCost = [this] { m_SceneCostPanel.Toggle(); };
+		m_MenuBarPanel.OnToggleStats = [this] { if (!EditorLayouts::BringForward("Stats")) m_StatsPanel.Toggle(); };
+		m_MenuBarPanel.OnToggleSceneCost = [this] { if (!EditorLayouts::BringForward("Scene Cost")) m_SceneCostPanel.Toggle(); };
 		m_MenuBarPanel.IsSceneCostOpen = [this] { return m_SceneCostPanel.IsOpen(); };
 		m_SceneCostPanel.OnSelect = [this](const std::vector<Entity>& entities) { m_Selection.Set(entities); };
-		m_MenuBarPanel.OnToggleConsole = [this] { m_ConsolePanel.Toggle(); };
+		m_MenuBarPanel.OnToggleConsole = [this] { if (!EditorLayouts::BringForward("Console")) m_ConsolePanel.Toggle(); };
 		m_MenuBarPanel.IsConsoleOpen = [this] { return m_ConsolePanel.IsOpen(); };
 		m_MenuBarPanel.IsStatsOpen = [this] { return m_StatsPanel.IsOpen(); };
 		m_MenuBarPanel.OnToggleTimeline = [this] { m_TimelinePanel.SetOpen(!m_TimelinePanel.IsOpen()); };
@@ -247,16 +247,16 @@ namespace Lunex {
 
 		// Windows
 		m_MenuBarPanel.SetOnOpenInputSettingsCallback([this] { m_InputSettingsPanel.Open(); });
-		m_MenuBarPanel.SetOnOpenJobSystemPanelCallback([this] { m_JobSystemPanel.Toggle(); });
-		m_MenuBarPanel.SetOnOpenAnimationEditorCallback([this] { m_AnimationEditorPanel.Toggle(); });
-		m_MenuBarPanel.SetOnOpenOutlinePreferencesCallback([this] { m_OutlinePreferencesPanel.Toggle(); });
-		m_MenuBarPanel.OnOpenAudio = [this] { m_AudioMixerPanel.Toggle(); };
+		m_MenuBarPanel.SetOnOpenJobSystemPanelCallback([this] { if (!EditorLayouts::BringForward("Job System Monitor")) m_JobSystemPanel.Toggle(); });
+		m_MenuBarPanel.SetOnOpenAnimationEditorCallback([this] { if (!EditorLayouts::BringForward("Animation Editor")) m_AnimationEditorPanel.Toggle(); });
+		m_MenuBarPanel.SetOnOpenOutlinePreferencesCallback([this] { if (!EditorLayouts::BringForward("Outline Preferences")) m_OutlinePreferencesPanel.Toggle(); });
+		m_MenuBarPanel.OnOpenAudio = [this] { if (!EditorLayouts::BringForward("Audio")) m_AudioMixerPanel.Toggle(); };
 		m_MenuBarPanel.OnTakePicture = [this] { m_Picture.Open(); };
-		m_MenuBarPanel.OnOpenMultiplayer = [this] { m_MultiplayerPanel.Toggle(); };
+		m_MenuBarPanel.OnOpenMultiplayer = [this] { if (!EditorLayouts::BringForward("Multiplayer")) m_MultiplayerPanel.Toggle(); };
 		m_MultiplayerPanel.OnSelect = [this](Entity entity) { m_Selection.Select(entity); };
-		m_MenuBarPanel.OnOpenUIEditor = [this] { m_UIEditorPanel.Toggle(); };
-		m_MenuBarPanel.OnOpenSequencer = [this] { m_SequencerPanel.Toggle(); };
-		m_MenuBarPanel.OnOpenPlugins = [this] { m_PluginManagerPanel.Toggle(); };
+		m_MenuBarPanel.OnOpenUIEditor = [this] { if (!EditorLayouts::BringForward("UI Editor")) m_UIEditorPanel.Toggle(); };
+		m_MenuBarPanel.OnOpenSequencer = [this] { if (!EditorLayouts::BringForward("###SequencerPanel")) m_SequencerPanel.Toggle(); };
+		m_MenuBarPanel.OnOpenPlugins = [this] { if (!EditorLayouts::BringForward("Plugins")) m_PluginManagerPanel.Toggle(); };
 		m_UIEditorPanel.GameImage = [this]() -> uint64_t {
 			return RHI::GetCurrentAPI() == RHI::GraphicsAPI::Vulkan ? VulkanSceneRenderer::Get().GetOutputTextureID() : m_Framebuffer->GetColorAttachmentRendererID();
 		};
@@ -402,6 +402,7 @@ namespace Lunex {
 		FrameProfiler::BeginFrame(ts.GetMilliseconds());
 		JobSystem::Get().FlushMainThreadCommands(0);   // results of worker jobs for the main thread
 
+		m_Dockspace.Update();
 		m_Loading.Update();
 		if (m_Loading.HoldsViewport()) return;
 
@@ -488,6 +489,8 @@ namespace Lunex {
 
 	void EditorLayer::RenderVulkanScene(Scene& scene, const std::optional<glm::ivec2>& mouse, const std::optional<glm::ivec4>& boxRequest) {
 		if (m_ViewportSize.x <= 0.0f || m_ViewportSize.y <= 0.0f) return;
+		// Editing behind another tab (a blueprint, a material) nobody sees it, and it is most of the frame
+		if (!m_ViewportPanel.IsVisible() && m_Scenes.IsEditing() && !m_Loading.IsActive() && !m_Picture.IsActive() && !m_Benchmark.IsActive() && !m_Soak.IsActive()) return;
 
 		ViewportViewRequest request;
 		request.Mode = m_Scenes.Mode();

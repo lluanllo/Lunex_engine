@@ -1,5 +1,7 @@
 #include "stpch.h"
 #include "NodeWidgets.h"
+#include "UI/Controls/UIText.h"
+#include "UI/Icons/Icons.h"
 #include "UI/Controls/ValueSlider.h"
 
 #include "Assets/Materials/MaterialGraph.h"
@@ -239,7 +241,7 @@ namespace Lunex::UI {
 					ImGui::EndCombo();
 				}
 				ImGui::SameLine();
-				if (ImGui::SmallButton("x")) remove = static_cast<int>(i);
+				if (UI::RemoveButton()) remove = static_cast<int>(i);
 				if (inputs && sock.Type == PinType::Float)
 					ifaceChanged |= ValueSlider("##def", "Default", &sock.Default.x, sock.Range.x, sock.Range.y, ImGui::GetContentRegionAvail().x);
 				else if (inputs && sock.Type == PinType::Color)
@@ -252,7 +254,7 @@ namespace Lunex::UI {
 		socketList(true);
 		ImGui::Spacing();
 		socketList(false);
-		ImGui::TextDisabled("Tip: drag a link onto the empty socket of Group Input/Output.");
+		UI::TextWrapped("Tip: drag a link onto the empty socket of Group Input/Output.", UI::TextVariant::Muted);
 		return ifaceChanged;
 	}
 

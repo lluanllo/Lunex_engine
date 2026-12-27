@@ -5,6 +5,7 @@
 
 #include "stpch.h"
 #include "OutlinePreferencesPanel.h"
+#include "Editor/Layout/EditorLayouts.h"
 
 #include "Renderer/Outline/OutlineRenderer.h"
 
@@ -19,6 +20,7 @@ namespace Lunex {
 
 		ImGui::SetNextWindowSize(ImVec2(420, 520), ImGuiCond_FirstUseEver);
 
+		EditorLayouts::Place("Outline Preferences");
 		if (BeginPanel("Outline Preferences", &m_Open)) {
 			DrawSelectionOutlineSection();
 

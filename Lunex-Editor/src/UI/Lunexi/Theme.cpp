@@ -147,6 +147,8 @@ namespace Lunex::UI {
 		style.TabBorderSize = 0.0f;
 		style.TabBarOverlineSize = 2.0f;   // accent line over the selected tab (Unreal-like)
 		style.SeparatorTextBorderSize = 1.0f;
+		style.SeparatorTextAlign = ImVec2(0.0f, 0.5f);
+		style.SeparatorTextPadding = ImVec2(0.0f, 4.0f);   // the name at the edge, as the headers of the properties
 
 		// Backgrounds
 		c[ImGuiCol_WindowBg] = v(k.BgMedium);

@@ -1,5 +1,6 @@
 #include "stpch.h"
 #include "AttenuationEditor.h"
+#include "UI/Controls/UIText.h"
 
 #include "UI/Controls/PropertyFields.h"
 #include "UI/LunexUI.h"
@@ -170,7 +171,7 @@ namespace Lunex::UI {
 			ImGui::PopID();
 			return changed;
 		}
-		ImGui::TextDisabled("Shared: it changes for every sound that uses it");
+		UI::TextWrapped("Shared: it changes for every sound that uses it", UI::TextVariant::Muted);
 		static bool s_Unsaved = false;
 		s_Unsaved |= AttenuationEditor(current->Spatial);
 		if (s_Unsaved && !ImGui::IsAnyItemActive()) { AudioEngine::SaveMixer(); s_Unsaved = false; }

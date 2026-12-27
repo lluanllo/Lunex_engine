@@ -1,5 +1,6 @@
 #include "stpch.h"
 #include "SequencerPanel.h"
+#include "UI/Controls/UIText.h"
 
 #include "UI/Controls/ValueSlider.h"
 #include "Cinematics/SequenceProperties.h"
@@ -72,9 +73,9 @@ namespace Lunex {
 		if (changed) Changed();
 		ImGui::Spacing();
 		ImGui::PushTextWrapPos(0.0f);
-		ImGui::TextDisabled("Play it in the game with a Sequence component, or from a script: sequence.PlayFile(\"...\").");
+		UI::TextWrapped("Play it in the game with a Sequence component, or from a script: sequence.PlayFile(\"...\").", UI::TextVariant::Muted);
 		ImGui::Spacing();
-		ImGui::TextDisabled("Wheel: zoom. Middle button: move the view. Double click on a track: a key or a section there. Drag the ends of a section to trim it and its upper corners to blend it.");
+		UI::TextWrapped("Wheel: zoom. Middle button: move the view. Double click on a track: a key or a section there. Drag the ends of a section to trim it and its upper corners to blend it.", UI::TextVariant::Muted);
 		ImGui::PopTextWrapPos();
 	}
 
@@ -143,7 +144,7 @@ namespace Lunex {
 				changed |= Text("Speaker", s.Speaker, "Nobody");
 				changed |= Text("Text", s.Text, "", true);
 				ImGui::PushTextWrapPos(0.0f);
-				ImGui::TextDisabled("#key takes it from the translations, {name} from the variables of the interface.");
+				UI::TextWrapped("#key takes it from the translations, {name} from the variables of the interface.", UI::TextVariant::Muted);
 				ImGui::PopTextWrapPos();
 				break;
 			default: break;

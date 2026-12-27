@@ -3,6 +3,7 @@
 #include "UI/Controls/EmptyState.h"
 #include "UI/Controls/ValueSlider.h"
 #include "AnimationEditorPanel.h"
+#include "Editor/Layout/EditorLayouts.h"
 
 #include "Panels/Animation/AnimEditorCommon.h"
 #include "Editor/Pose/PoseSession.h"
@@ -249,14 +250,7 @@ namespace Lunex {
 	void AnimationEditorPanel::OnImGuiRender() {
 		if (!m_IsOpen) return;
 		ImGui::SetNextWindowSize(ImVec2(1100, 420), ImGuiCond_FirstUseEver);
-		// The first time it ever opens: a tab of the bottom area, as Blender's Dope Sheet
-		// (afterwards imgui.ini keeps wherever it was put)
-		if (!m_DockChecked) {
-			m_DockChecked = true;
-			if (!ImGui::FindWindowSettingsByID(ImHashStr("Animation Editor")))
-				if (ImGuiWindow* browser = ImGui::FindWindowByName("Content Browser"); browser && browser->DockId != 0)
-					ImGui::SetNextWindowDockID(browser->DockId, ImGuiCond_Always);
-		}
+		EditorLayouts::Place("Animation Editor");
 		if (m_Focus) { ImGui::SetNextWindowFocus(); m_Focus = false; }
 		if (!ImGui::Begin("Animation Editor", &m_IsOpen)) { ImGui::End(); return; }
 

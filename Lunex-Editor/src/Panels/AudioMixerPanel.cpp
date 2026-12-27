@@ -1,5 +1,8 @@
 #include "stpch.h"
 #include "UI/UICore.h"
+#include "UI/Controls/UIText.h"
+#include "UI/Icons/Icons.h"
+#include "Editor/Layout/EditorLayouts.h"
 #include "UI/Controls/ValueSlider.h"
 #include "UI/UILayout.h"
 #include "AudioMixerPanel.h"
@@ -90,6 +93,7 @@ namespace Lunex {
 		if (!m_Open) return;
 		AudioEngine::Init();
 		ImGui::SetNextWindowSize(ImVec2(900.0f, 520.0f), ImGuiCond_FirstUseEver);
+		EditorLayouts::Place("Audio");
 		if (ImGui::Begin("Audio", &m_Open)) {
 			if (UI::BeginTabBar("##audiotabs")) {
 				if (ImGui::BeginTabItem("Mixer")) { DrawMixer(); ImGui::EndTabItem(); }
@@ -111,11 +115,16 @@ namespace Lunex {
 		AudioMixer& mixer = AudioEngine::GetMixer();
 		bool changed = false;
 
-		if (AudioEngine::IsReady()) ImGui::TextDisabled("%s  |  %u Hz  |  %d / %d voices", AudioEngine::GetDeviceName(), AudioEngine::GetSampleRate(), static_cast<int>(AudioEngine::GetVoices().size()), mixer.MaxVoices);
-		else ImGui::TextColored(UI::Colors::Danger().ToImVec4(), "No sound device");
+		ImGui::AlignTextToFramePadding();
+		if (AudioEngine::IsReady()) ImGui::TextDisabled("%s, %u Hz.  %d voices of", AudioEngine::GetDeviceName(), AudioEngine::GetSampleRate(), static_cast<int>(AudioEngine::GetVoices().size()));
+		else ImGui::TextColored(UI::Colors::Danger().ToImVec4(), "No sound device.  Voices");
+		ImGui::SameLine();
+		ImGui::SetNextItemWidth(56.0f);
+		changed |= ImGui::DragInt("##voices", &mixer.MaxVoices, 1.0f, 8, 512, "%d");
+		if (ImGui::IsItemHovered()) ImGui::SetTooltip("Sounds that can play at once; the least important one stops");
 
 		ImGui::BeginChild("##strips", ImVec2(0, 0), ImGuiChildFlags_None, ImGuiWindowFlags_HorizontalScrollbar);
-		const float stripW = 112.0f, height = std::max(260.0f, ImGui::GetContentRegionAvail().y - 14.0f);
+		const float stripW = 112.0f, height = std::max(190.0f, ImGui::GetContentRegionAvail().y - 14.0f);
 		int remove = -1;
 		for (int i = 0; i < static_cast<int>(mixer.Buses.size()); i++) {
 			AudioBusInfo& bus = mixer.Buses[i];
@@ -133,7 +142,7 @@ namespace Lunex {
 			if (i == 0) ImGui::TextUnformatted("Master");
 			else {
 				std::string name = bus.Name;
-				ImGui::SetNextItemWidth(w);
+				ImGui::SetNextItemWidth(w - ImGui::GetFrameHeight() - 2.0f);
 				char buffer[48];
 				strncpy_s(buffer, name.c_str(), sizeof(buffer) - 1);
 				if (ImGui::InputText("##name", buffer, sizeof(buffer), ImGuiInputTextFlags_EnterReturnsTrue) && buffer[0]) {
@@ -153,6 +162,8 @@ namespace Lunex {
 			}
 			ImGui::PopFont();
 			if (i > 0) {
+				ImGui::SameLine(0.0f, 2.0f);
+				if (UI::RemoveButton("Remove this bus: what goes into it goes into the master")) remove = i;
 				ImGui::SetNextItemWidth(w);
 				std::string parent = bus.Parent.empty() ? "Master" : bus.Parent;
 				if (BusCombo("##parent", parent) && parent != bus.Name) { bus.Parent = parent; AudioEngine::ApplyMixer(); changed = true; }
@@ -161,7 +172,7 @@ namespace Lunex {
 			else ImGui::TextDisabled("Output");
 
 			// Meters + fader
-			const float bottom = ImGui::GetFrameHeight() * 3.0f + ImGui::GetStyle().ItemSpacing.y * 3.0f;
+			const float bottom = ImGui::GetFrameHeight() * 2.0f + ImGui::GetStyle().ItemSpacing.y * 2.0f;
 			const float meterH = std::max(60.0f, ImGui::GetContentRegionAvail().y - bottom);
 			const ImVec2 p = ImGui::GetCursorScreenPos();
 			const glm::vec2 level = AudioEngine::GetBusLevel(bus.Name);
@@ -174,9 +185,9 @@ namespace Lunex {
 				const float t = std::clamp((db + 60.0f) / 66.0f, 0.0f, 1.0f), y = p.y + meterH * (1.0f - t);
 				if (t > 0.0f) {
 					const float yellow = p.y + meterH * (1.0f - 54.0f / 66.0f), red = p.y + meterH * (1.0f - 60.0f / 66.0f);
-					dl->AddRectFilled(ImVec2(x0, std::max(y, yellow)), ImVec2(x1, p.y + meterH), IM_COL32(86, 190, 110, 255), 2.0f);
-					if (y < yellow) dl->AddRectFilled(ImVec2(x0, std::max(y, red)), ImVec2(x1, yellow), IM_COL32(232, 196, 78, 255));
-					if (y < red) dl->AddRectFilled(ImVec2(x0, y), ImVec2(x1, red), IM_COL32(232, 88, 78, 255));
+					dl->AddRectFilled(ImVec2(x0, std::max(y, yellow)), ImVec2(x1, p.y + meterH), U32(UI::Colors::Success()), 2.0f);
+					if (y < yellow) dl->AddRectFilled(ImVec2(x0, std::max(y, red)), ImVec2(x1, yellow), U32(UI::Colors::Warning()));
+					if (y < red) dl->AddRectFilled(ImVec2(x0, y), ImVec2(x1, red), U32(UI::Colors::Danger()));
 				}
 			}
 			for (int db = 0; db >= -48; db -= 12) {
@@ -193,23 +204,15 @@ namespace Lunex {
 			const float b3 = (w - 8.0f) / 3.0f, fh = ImGui::GetFrameHeight();
 			changed |= ToggleButton("M", bus.Mute, UI::Colors::Danger().ToImVec4(), ImVec2(b3, fh), "Mute");
 			ImGui::SameLine(0.0f, 4.0f);
-			ToggleButton("S", bus.Solo, ImVec4(0.95f, 0.80f, 0.34f, 1.0f), ImVec2(b3, fh), "Solo (only while editing)");
+			ToggleButton("S", bus.Solo, UI::Colors::Warning().ToImVec4(), ImVec2(b3, fh), "Solo (only while editing)");
 			ImGui::SameLine(0.0f, 4.0f);
 			bool fx = HasEffects(bus.Effects);
-			if (ToggleButton("FX", fx, UI::Colors::Info().ToImVec4(), ImVec2(b3, fh), "Effects")) { m_FxBus = i; ImGui::OpenPopup("##fx"); }
+			if (ToggleButton("FX", fx, UI::Colors::Primary().ToImVec4(), ImVec2(b3, fh), "Effects")) { m_FxBus = i; ImGui::OpenPopup("##fx"); }
 			if (UI::ContextMenu::Begin("##fx")) {
 				changed |= DrawEffects(bus.Effects);
 				ImGui::SeparatorText("Game");
 				changed |= UI::Checkbox("Keeps playing while the game is paused", &bus.IgnorePause);
 				UI::ContextMenu::End();
-			}
-			if (i > 0) {
-				if (ImGui::Button("Remove", ImVec2(w, fh))) remove = i;
-			}
-			else {
-				ImGui::SetNextItemWidth(w);
-				changed |= ImGui::DragInt("##voices", &mixer.MaxVoices, 1.0f, 8, 512, "%d voices");
-				if (ImGui::IsItemHovered()) ImGui::SetTooltip("Sounds that can play at once; the least important one stops");
 			}
 			ImGui::EndChild();
 			ImGui::PopID();
@@ -317,7 +320,7 @@ namespace Lunex {
 		ImGui::BeginChild("##routing");
 
 		ImGui::SeparatorText("Game parameters");
-		ImGui::TextDisabled("Values sent by the game (audio.SetParameter). Bindings drive the mixer with them; Wwise gets them as RTPCs.");
+		UI::TextWrapped("Values sent by the game (audio.SetParameter). Bindings drive the mixer with them; Wwise gets them as RTPCs.", UI::TextVariant::Muted);
 		for (const auto& [name, value] : AudioEngine::GetParameters()) {
 			float v = value;
 			ImGui::SetNextItemWidth(220.0f);
@@ -358,7 +361,7 @@ namespace Lunex {
 			ImGui::SetNextItemWidth(150.0f);
 			changed |= ImGui::DragFloatRange2("##out", &b.OutMin, &b.OutMax, what == 1 ? 20.0f : 0.05f, 0.0f, 0.0f, "%.2f");
 			ImGui::SameLine();
-			if (ImGui::SmallButton("x")) remove = i;
+			if (UI::RemoveButton()) remove = i;
 			ImGui::PopID();
 		}
 		if (remove >= 0) { mixer.Bindings.erase(mixer.Bindings.begin() + remove); changed = true; }
@@ -389,7 +392,7 @@ namespace Lunex {
 			ImGui::SetNextItemWidth(130.0f);
 			changed |= ImGui::DragFloatRange2("##times", &d.Attack, &d.Release, 0.01f, 0.0f, 10.0f, "in %.2fs", "out %.2fs");
 			ImGui::SameLine();
-			if (ImGui::SmallButton("x")) remove = i;
+			if (UI::RemoveButton()) remove = i;
 			ImGui::PopID();
 		}
 		if (remove >= 0) { mixer.Ducks.erase(mixer.Ducks.begin() + remove); changed = true; }
@@ -397,7 +400,7 @@ namespace Lunex {
 
 		ImGui::Spacing();
 		ImGui::SeparatorText("Snapshots");
-		ImGui::TextDisabled("States of the mixer (underwater, menu, combat...). audio.SetSnapshot(\"name\", seconds) blends to one; \"\" goes back.");
+		UI::TextWrapped("States of the mixer (underwater, menu, combat...). audio.SetSnapshot(\"name\", seconds) blends to one; \"\" goes back.", UI::TextVariant::Muted);
 		remove = -1;
 		for (int i = 0; i < static_cast<int>(mixer.Snapshots.size()); i++) {
 			AudioSnapshot& s = mixer.Snapshots[i];

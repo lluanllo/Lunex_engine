@@ -1,5 +1,6 @@
 #include "stpch.h"
 #include "Panels/Properties/Inspectors.h"
+#include "UI/Icons/Icons.h"
 #include "UI/Controls/PickerMenu.h"
 
 #include "UI/LunexUI.h"
@@ -117,7 +118,7 @@ namespace Lunex::Inspectors {
 				if (ImGui::IsItemHovered()) ImGui::SetTooltip("Make a copy for this object (edits stop affecting the others)");
 				ImGui::SameLine(0.0f, 2.0f);
 				if (!perSubmesh) {
-					if (ImGui::Button("x##unlink", ImVec2(h, h))) component.SetMaterialAsset(MaterialRegistry::Get().GetDefaultMaterial());
+					if (UI::RemoveButton()) component.SetMaterialAsset(MaterialRegistry::Get().GetDefaultMaterial());
 					if (ImGui::IsItemHovered()) ImGui::SetTooltip("Unlink the material");
 					ImGui::SameLine(0.0f, 2.0f);
 				}
