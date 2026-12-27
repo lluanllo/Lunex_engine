@@ -13,6 +13,7 @@
 #include "Scene/Core/ISceneSystem.h"
 #include "Scene/Core/SceneContext.h"
 #include "Scene/Entity.h"
+#include "Scene/Systems/ForceFieldSystem.h"
 #include "Scene/Systems/PhysicsSystem3D.h"
 
 #include <glm/glm.hpp>
@@ -84,6 +85,7 @@ namespace Lunex {
 
 		void Prepare(entt::entity e, LooseGroundComponent& component, bool wait);
 		void MoveBodies(btDiscreteDynamicsWorld& world, entt::entity e, LooseGroundComponent& component, float dt);
+		void Drift(btDiscreteDynamicsWorld& world, const LooseGroundComponent& component, const ForceFields& winds, float dt);
 		void Walk(float dt);
 		void Show(entt::entity e, LooseGroundComponent& component);
 		void LetGo();

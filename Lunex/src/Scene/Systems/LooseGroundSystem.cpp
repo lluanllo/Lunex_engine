@@ -62,7 +62,7 @@ namespace Lunex {
 		}
 
 		LooseField::Material MaterialOf(const LooseGroundComponent& c) {
-			return { std::clamp(c.Repose, 1.0f, 85.0f), std::clamp(c.PackedRepose, 1.0f, 85.0f), std::clamp(c.Packs, 0.0f, 0.95f), std::max(c.Strength, 1.0f), std::clamp(c.ToSides, 0.0f, 1.0f), 1000.0f, std::clamp(c.Flow, 0.02f, 1.0f), std::clamp(c.Lumps, 0.0f, 1.0f) };
+			return { std::clamp(c.Repose, 1.0f, 85.0f), std::clamp(c.PackedRepose, 1.0f, 85.0f), std::clamp(c.Packs, 0.0f, 0.95f), std::max(c.Strength, 1.0f), std::clamp(c.ToSides, 0.0f, 1.0f), 1000.0f, std::clamp(c.Flow, 0.02f, 1.0f), std::clamp(c.Lumps, 0.0f, 1.0f), std::max(c.WindFrom, 0.5f), std::clamp(c.Drifts, 0.0f, 20.0f) };
 		}
 		LooseGrains::Kind KindOf(const LooseGroundComponent& c) {
 			// (what does not pack bounces: gravel and dry sand)
@@ -110,6 +110,7 @@ namespace Lunex {
 				}
 				if (OnlyBed) return;
 				Field.Make(Across, Along, Cell, Bed, std::move(thick), Of);
+				Field.SetNoGround(-Reach);
 				Field.Settle(240);
 			}
 		};
@@ -467,6 +468,7 @@ namespace Lunex {
 	// ========================================================================
 
 	void LooseGroundSystem::BeforeStep(btDiscreteDynamicsWorld& world, float dt) {
+		const ForceFields winds = m_Context->Registry->view<LooseGroundComponent>().empty() ? ForceFields() : ForceFieldSystem::Gather(*m_Context->OwningScene, ForceField::Ground);
 		for (auto e : m_Context->Registry->view<LooseGroundComponent>()) {
 			auto& c = m_Context->Registry->get<LooseGroundComponent>(e);
 			LooseGroundRuntime* rt = c.Runtime.get();
@@ -485,9 +487,32 @@ namespace Lunex {
 			MoveBodies(world, e, c, dt);
 			rt->Grains.Step(rt->Field, dt, static_cast<float>(world.getGravity().length()));
 			rt->Grains.Bury(rt->Field, c.Falls / 6000.0f * dt);
+			if (!winds.Empty()) Drift(world, c, winds, dt);
 			rt->Field.Step(dt, c.Falls / 6000.0f);
 			rt->Field.ClearBlocked();
 			rt->Milliseconds = std::chrono::duration<double, std::milli>(std::chrono::high_resolution_clock::now() - start).count();
+		}
+	}
+
+	// What the wind carries
+	void LooseGroundSystem::Drift(btDiscreteDynamicsWorld& world, const LooseGroundComponent& c, const ForceFields& winds, float dt) {
+		LooseGroundRuntime& rt = *c.Runtime;
+		if (rt.Field.GetMaterial().Drifts <= 0.0f) return;
+		const float half = 0.5f * static_cast<float>(LooseField::kTile) * rt.Field.Cell();
+		std::vector<LooseField::Blown> blown;
+		rt.Field.Blow(dt, [&](const glm::vec2& at) {
+			float height = 0.0f, thick = 0.0f;
+			rt.Field.TopAt(at, height, thick);
+			const glm::vec3 p(rt.Place * glm::vec4(at.x, height + 0.5f, at.y, 1.0f));
+			const FieldEffect air = ForceFieldSystem::For(winds, ForceField::Ground, p - glm::vec3(half, 0.3f, half), p + glm::vec3(half, 0.3f, half), &world).At(p);
+			const glm::vec3 wind(rt.FromWorld * glm::vec4(air.Air * air.Blow, 0.0f));
+			return glm::vec2(wind.x, wind.z);
+		}, c.Kind == LooseGroundComponent::Shape::Layer, &blown);
+		for (const LooseField::Blown& b : blown) {
+			float height = 0.0f, thick = 0.0f;
+			rt.Field.TopAt(b.At, height, thick);
+			const glm::vec3 wind(rt.Place * glm::vec4(b.Wind.x, 0.0f, b.Wind.y, 0.0f));
+			rt.Fly(glm::vec3(rt.Place * glm::vec4(b.At.x, height + 0.05f, b.At.y, 1.0f)), wind * 0.6f + glm::vec3(0.0f, 0.25f, 0.0f), half, c.Dust * std::min(b.Volume * 4000.0f, 6.0f));
 		}
 	}
 
