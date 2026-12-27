@@ -13,6 +13,8 @@
  * the token becomes the folder where that mount was extracted. So the loaders read
  * the game from any folder, on any machine, without knowing about the pack.
  *
+ * Files keep their write time, so what was made from them (Cache/) is still good where they are extracted.
+ *
  * Layout: header, file data, table of entries at the end (offset in the header).
  */
 
@@ -52,6 +54,7 @@ namespace Lunex {
 			uint64_t PackedSize = 0;
 			uint64_t Size = 0;
 			uint32_t Flags = 0;
+			int64_t Time = 0;          // when the file was written; 0: not known (texts, packs of version 1)
 		};
 
 		enum EntryFlags : uint32_t {

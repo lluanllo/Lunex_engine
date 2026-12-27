@@ -59,6 +59,7 @@ namespace Lunex {
 		uint32_t Width = 0, Height = 0;         // window; 0: the project's resolution
 		int VSync = -1;                         // -1: the project's, 0 off, 1 on
 		int FrameRateLimit = 0;                 // frames per second, 0: no limit
+		bool IncludeCache = true;               // the textures and models already prepared: a bigger game, a much shorter first start
 		std::vector<BuildSettingOverride> Overrides;
 		std::vector<std::string> ExcludeFolders;   // relative to the assets
 

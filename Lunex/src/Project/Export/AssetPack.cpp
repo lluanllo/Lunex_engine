@@ -24,7 +24,7 @@ namespace Lunex::AssetPack {
 
 	namespace {
 		constexpr char kMagic[8] = { 'L', 'N', 'X', 'P', 'A', 'K', '0', '1' };
-		constexpr uint32_t kVersion = 1;
+		constexpr uint32_t kVersion = 2;   // 2: write times. Version 1 is still read (plugin packages)
 		constexpr const char* kBuildStamp = ".lnxpak-build";
 		constexpr uint64_t kMaxCompressed = 1ull << 30;   // stb works with int sizes
 
@@ -261,6 +261,9 @@ namespace Lunex::AssetPack {
 				if (index < m_Files.size()) {
 					const File& file = m_Files[index];
 					source = file.Source;
+					std::error_code timeError;
+					const auto time = fs::last_write_time(file.Source, timeError);
+					if (!timeError) p.Info.Time = time.time_since_epoch().count();
 					if (!ReadFile(file.Source, data)) { p.Error = "Could not read " + file.Source.string(); return; }
 					// By the text of the paths first: fs::relative follows linked folders, which may lead out of the mount
 					fs::path relative = file.Source.lexically_relative(m_Sources[file.Mount]);
@@ -312,6 +315,7 @@ namespace Lunex::AssetPack {
 			Put<uint64_t>(table, e.PackedSize);
 			Put<uint64_t>(table, e.Size);
 			Put<uint32_t>(table, e.Flags);
+			Put<int64_t>(table, e.Time);
 		}
 		out.write(table.data(), static_cast<std::streamsize>(table.size()));
 		out.seekp(sizeof(kMagic) + sizeof(uint32_t) + sizeof(uint64_t));
@@ -339,7 +343,7 @@ namespace Lunex::AssetPack {
 		const uint32_t version = h.Get<uint32_t>();
 		contents.BuildId = h.Get<uint64_t>();
 		const uint64_t tableOffset = h.Get<uint64_t>();
-		if (version != kVersion) { error = "Asset pack version " + std::to_string(version) + " is not supported"; return false; }
+		if (version < 1 || version > kVersion) { error = "Asset pack version " + std::to_string(version) + " is not supported"; return false; }
 
 		in.seekg(0, std::ios::end);
 		const uint64_t size = static_cast<uint64_t>(in.tellg());
@@ -359,6 +363,7 @@ namespace Lunex::AssetPack {
 			e.PackedSize = t.Get<uint64_t>();
 			e.Size = t.Get<uint64_t>();
 			e.Flags = t.Get<uint32_t>();
+			if (version >= 2) e.Time = t.Get<int64_t>();
 			if (e.Offset + e.PackedSize > tableOffset) t.Ok = false;
 			// Only paths below the destination folder
 			const fs::path relative = fs::u8path(e.Path);
@@ -453,6 +458,10 @@ namespace Lunex::AssetPack {
 					}
 					const fs::path target = destination / fs::u8path(entry.Path);
 					if (ok && !WriteFile(target, data)) { ok = false; problem = "Could not write " + target.string(); }
+					if (ok && entry.Time != 0) {
+						std::error_code timeError;   // (without its time what was made from it is only made again)
+						fs::last_write_time(target, fs::file_time_type(fs::file_time_type::duration(entry.Time)), timeError);
+					}
 					if (!ok) {
 						std::scoped_lock lock(errorLock);
 						if (!failed.exchange(true)) error = problem.empty() ? "Could not read " + pack.string() : problem;
