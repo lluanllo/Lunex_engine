@@ -3,13 +3,18 @@
 
 #include "NetBuffer.h"
 #include "NetRawProtocol.h"
+#include "NetReplication.h"
+#include "NetState.h"
 #include "NetTransport.h"
 
 #include "Asset/Prefab.h"
 #include "Core/UUID.h"
 #include "Gameplay/GameEvents.h"
 #include "Log/Log.h"
+#include "Physics/BodyOwner.h"
 #include "Physics/Components/RigidBodyComponent.h"
+#include "Physics/Physics.h"
+#include "Physics/PhysicsExplosion.h"
 #include "Project/Project.h"
 #include "Scene/Components.h"
 #include "Scene/SaveGame.h"
@@ -30,13 +35,13 @@ namespace Lunex::NetSession {
 	using namespace Lunex::Net;
 
 	namespace {
-		constexpr uint32_t kProtocol = 2;
+		constexpr uint32_t kProtocol = 3;
 		constexpr size_t kSnapshotBytes = 1100;   // under the usual UDP payload
 
 		enum Msg : uint8_t {
 			Hello = 1, Welcome, Reject, PlayerJoined, PlayerLeft, LoadSceneMsg, SceneReady, Synced,
-			SpawnMsg, DespawnMsg, OwnerMsg, VarMsg, EventMsg, Snapshot, ClientMove, SpawnRequest,
-			PlayerProp, ReadyMsg, SessionProp, Correction
+			SpawnMsg, DespawnMsg, OwnerMsg, VarMsg, EventMsg, StateMsg, NumbersMsg, SpawnRequest,
+			PlayerProp, ReadyMsg, SessionProp, Correction, ExplosionMsg
 		};
 
 		entt::registry& Reg(Scene& scene) { return *scene.GetContext().Registry; }
@@ -45,7 +50,7 @@ namespace Lunex::NetSession {
 			return std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count();
 		}
 
-		struct Sample { double Time; glm::vec3 P; glm::quat R; glm::vec3 S; };
+		struct Sample { double Time; glm::vec3 P; glm::quat R; glm::vec3 S; bool Rest = false; };
 
 		struct Shared {
 			entt::entity Handle = entt::null;
@@ -56,12 +61,41 @@ namespace Lunex::NetSession {
 			glm::vec3 Velocity{ 0.0f };     // of the last two samples: late snapshots keep it moving
 			glm::vec3 LastAccepted{ 0.0f }; // server: the last move of its client that passed Max Speed
 			double LastClientTime = -1.0;
+			uint16_t Index = 0;             // its number in the states; 0: it has none yet
+			// What arrived of it
+			Sample Latest{ 0.0, glm::vec3(0.0f), glm::quat(1.0f, 0.0f, 0.0f, 0.0f), glm::vec3(1.0f), false };
+			bool HasP = false;
+			uint32_t SeqP = 0, SeqR = 0, SeqS = 0, SeqAny = 0;
+			std::map<uint8_t, NetReplication::Track> Tracks;
+			float Gap = 0.0f;               // seconds between its states while it moves: rare ones are shown later
+			// What goes out
+			NetReplication::Slots Slots;
+			std::deque<Sample> History;     // server: the last second, for BeginRewind
+			uint64_t LastBits = 0;
+			float KBs = 0.0f;
+		};
+
+		// The states between this machine and another one
+		struct Channels {
+			StateSender Sender;
+			AckTracker Acks;
+			uint32_t AckSent = 0;
+			bool AckPending = false;
+			double ClockOffset = 0.0;       // the clock of the server minus the one of the other side
+			bool ClockSet = false;
+			void Reset() { *this = Channels(); }
 		};
 
 		struct SceneLink {
 			Scene* Active = nullptr;
 			std::string Path;
 			std::unordered_map<uint64_t, Shared> Objects;
+			std::unordered_map<uint16_t, uint64_t> ByIndex;
+			std::set<uint16_t> Gone;                    // client: numbers whose object is not here any more, or never could be
+			uint16_t NextIndex = 1;
+			NetReplication::Slots Sky;                  // server
+			std::map<uint8_t, NetReplication::Track> SkyTracks;   // client
+			uint32_t Tick = 0;
 			std::set<uint64_t> DespawnedSceneObjects;   // server: entities of the scene file it destroyed
 			std::set<uint64_t> Warned;
 		};
@@ -71,6 +105,7 @@ namespace Lunex::NetSession {
 			uint32_t PlayerId = 0;       // 0 until it said Hello
 			bool InScene = false;
 			std::string Name;
+			Channels States;
 		};
 
 		struct Pending {
@@ -96,13 +131,14 @@ namespace Lunex::NetSession {
 			bool ReadySent = false;
 			bool Rejected = false;             // client: the server said no (its Disconnect needs no other status)
 			double Started = 0.0;              // server: its clock starts at Host
-			double ClockOffset = 0.0;          // client: server time - local time
-			bool ClockSet = false;
 			double NextTick = 0.0;
 			double ConnectStarted = 0.0;
 			std::deque<Pending> Events;        // for the scripts, once a scene is there
 			std::map<std::string, std::string> SessionProps;
 			uint32_t Corrections = 0;
+			Channels States;                   // client
+			struct Moved { btCollisionObject* Body; btTransform Was; };
+			std::vector<Moved> Rewound;        // bodies that BeginRewind took to the past
 
 			// Finding games
 			Datagram Discovery;                // server: answers LAN searches
@@ -230,10 +266,19 @@ namespace Lunex::NetSession {
 
 		void PushSample(Shared& shared, const Sample& sample) {
 			auto& samples = shared.Samples;
+			const double tick = 1.0 / std::max(1.0f, S().Config.TickRate);
 			if (!samples.empty()) {
+				// It was at rest and nothing came: it was still there until one tick ago
+				if (samples.back().Rest && sample.Time - samples.back().Time > tick * 1.5) {
+					Sample still = samples.back();
+					still.Time = sample.Time - tick;
+					samples.push_back(still);
+				}
 				const double dt = sample.Time - samples.back().Time;
 				if (dt > 1e-4) shared.Velocity = (sample.P - samples.back().P) / static_cast<float>(dt);
+				if (!samples.back().Rest) shared.Gap += (static_cast<float>(std::min(dt, 1.0)) - shared.Gap) * 0.2f;
 			}
+			if (sample.Rest) shared.Velocity = glm::vec3(0.0f);
 			samples.push_back(sample);
 			while (samples.size() > 64) samples.pop_front();
 		}
@@ -299,6 +344,7 @@ namespace Lunex::NetSession {
 			const auto& t = e.GetComponent<TransformComponent>();
 			w.U8(SpawnMsg);
 			w.U64(id);
+			w.U16(S().Link.Objects[id].Index);
 			w.Str(c.Prefab);
 			w.U32(c.Owner);
 			w.Vec3(t.Translation);
@@ -322,6 +368,36 @@ namespace Lunex::NetSession {
 			Shared& shared = S().Link.Objects[id];
 			shared.Handle = static_cast<entt::entity>(e);
 			shared.Order = ++s_Order;
+		}
+
+		void SetIndex(uint64_t id, uint16_t index) {
+			SceneLink& link = S().Link;
+			auto it = link.Objects.find(id);
+			if (it == link.Objects.end()) return;
+			it->second.Index = index;
+			link.ByIndex[index] = id;
+			link.Gone.erase(index);
+		}
+
+		// Server: the next number that is free
+		void GiveIndex(uint64_t id) {
+			SceneLink& link = S().Link;
+			for (int tries = 0; tries < 0xFFFF; ++tries) {
+				const uint16_t index = link.NextIndex++;
+				if (link.NextIndex == 0) link.NextIndex = 1;
+				if (index == 0 || link.ByIndex.count(index)) continue;
+				SetIndex(id, index);
+				return;
+			}
+		}
+
+		void ForgetIndex(uint16_t index) {
+			Session& s = S();
+			if (!index) return;
+			s.Link.ByIndex.erase(index);
+			for (Peer& p : s.Peers) p.States.Sender.Forget(index);
+			s.States.Sender.Forget(index);
+			if (s.CurrentRole == Role::Client) s.Link.Gone.insert(index);
 		}
 
 		// Moved by the network on this machine: its body follows the transform, its character waits
@@ -349,8 +425,122 @@ namespace Lunex::NetSession {
 		void DestroyShared(uint64_t id) {
 			SceneLink& link = S().Link;
 			Entity e = EntityOf(id);
+			if (auto it = link.Objects.find(id); it != link.Objects.end()) ForgetIndex(it->second.Index);
 			link.Objects.erase(id);
 			if (e) link.Active->DestroyEntity(e);
+		}
+
+		// ---- States ----
+
+		double Seconds(uint32_t ticks) { return ticks / 10000.0; }
+
+		// Server: a move of a client that is faster than it can be goes back where it was (a cheat or a glitch)
+		bool Accept(Shared& shared, const NetworkObjectComponent& c, uint64_t id, uint32_t player, const glm::vec3& p, double clientTime) {
+			if (c.MaxSpeed > 0.0f && shared.LastClientTime >= 0.0) {
+				const double dt = std::max(0.0, clientTime - shared.LastClientTime);
+				const float allowed = c.MaxSpeed * static_cast<float>(dt) * 1.25f + 0.25f;
+				if (glm::length(p - shared.LastAccepted) > allowed) {
+					++S().Corrections;
+					Writer w;
+					w.U8(Correction);
+					w.U64(id);
+					w.Vec3(shared.LastAccepted);
+					if (const Peer* peer = PeerOfPlayer(player)) SendTo(peer->Transport, Channel::Reliable, w);
+					return false;
+				}
+			}
+			shared.LastAccepted = p;
+			shared.LastClientTime = clientTime;
+			return true;
+		}
+
+		// A packet of states: from the server (`player` 0), or from a player with what it moves
+		void ReceiveStates(Channels& channels, uint32_t player, Reader& r, const std::vector<uint8_t>& data) {
+			Session& s = S();
+			const uint8_t scene = r.U8();
+			const uint32_t sequence = r.U32();
+			const double sent = Seconds(r.U32());
+			const bool answers = r.U8() != 0;
+			uint32_t latest = 0;
+			uint64_t before = 0;
+			if (answers) { latest = r.U32(); before = r.U64(); }
+			if (!r.Ok() || scene != static_cast<uint8_t>(s.SceneSerial) || !s.Link.Active) return;   // of the scene before
+			if (player == 0 && !s.ReadySent) return;
+			if (answers) channels.Sender.Acked(latest, before);
+
+			// The clock of the server as seen here: the fastest packet tells it best. On the server, its own from the one of the player
+			const double now = player ? Now() - s.Started : Now();
+			const double offset = player ? now - sent : sent - now;
+			const bool better = player ? offset < channels.ClockOffset : offset > channels.ClockOffset;
+			if (!channels.ClockSet || better) channels.ClockOffset = offset;
+			else channels.ClockOffset += (offset - channels.ClockOffset) * 0.02;
+			channels.ClockSet = true;
+			const double time = player ? sent + channels.ClockOffset : sent;
+			if (!sequence) return;   // only the answer
+
+			constexpr size_t kHeader = 1 + 1 + 4 + 4 + 1;
+			const size_t at = kHeader + (answers ? 12 : 0);
+			bool everything = true;
+			ReadStates(data.data() + at, data.size() - at, [&](const StateUpdate& u) {
+				if (u.Index == 0) {   // the scene
+					if (player == 0 && s.Config.SyncSky) for (const auto& [slot, blob] : u.Slots) s.Link.SkyTracks[slot].Push(time, sequence, blob);
+					return;
+				}
+				auto number = s.Link.ByIndex.find(u.Index);
+				if (number == s.Link.ByIndex.end()) { everything &= s.Link.Gone.count(u.Index) != 0; return; }
+				const uint64_t id = number->second;
+				Entity e = EntityOf(id);
+				NetworkObjectComponent* c = ObjectOf(e);
+				if (!c) return;
+				const bool ownedByIt = c->ClientAuthority && c->Owner == player;
+				if (player ? !ownedByIt : (c->ClientAuthority && c->Owner == s.Local)) return;
+				Shared& shared = s.Link.Objects[id];
+				for (const auto& [slot, blob] : u.Slots) shared.Tracks[slot].Push(time, sequence, blob);
+				Sample& last = shared.Latest;
+				bool changed = false;
+				if (u.HasP && sequence > shared.SeqP) {
+					shared.SeqP = sequence;
+					if (player && !Accept(shared, *c, id, player, u.P, sent)) return;
+					last.P = u.P;
+					shared.HasP = changed = true;
+				}
+				if (u.HasR && sequence > shared.SeqR) { shared.SeqR = sequence; last.R = u.R; changed = true; }
+				if (u.HasS && sequence > shared.SeqS) { shared.SeqS = sequence; last.S = u.S; changed = true; }
+				if (sequence > shared.SeqAny) {
+					shared.SeqAny = sequence;
+					changed |= u.Rest && !last.Rest;
+					last.Rest = u.Rest;
+				}
+				if (!changed || !shared.HasP || (!shared.Samples.empty() && shared.Samples.back().Time >= time)) return;
+				last.Time = time;
+				PushSample(shared, last);
+			});
+			// With an object that is not here yet it is not answered: it comes again, when it is
+			if (everything && channels.Acks.Receive(sequence)) channels.AckPending = true;
+		}
+
+		// The states of this tick to the other side, and what arrived of its own
+		void SendStates(Channels& channels, uint32_t transport, double time, const std::vector<StateItem>& items) {
+			Session& s = S();
+			const size_t budget = s.Config.MaxKBs > 0.0f ? static_cast<size_t>(s.Config.MaxKBs * 1024.0f / std::max(1.0f, s.Config.TickRate)) : size_t(1) << 30;
+			const int resend = static_cast<int>(std::ceil(s.Net.RoundTrip(transport) * 0.001f * 1.25f * s.Config.TickRate)) + 1;
+			bool sent = false;
+			const auto packet = [&](uint32_t sequence, const Blob& data) {
+				Writer w;
+				w.U8(StateMsg);
+				w.U8(static_cast<uint8_t>(s.SceneSerial));
+				w.U32(sequence);
+				w.U32(static_cast<uint32_t>(std::max(0.0, time) * 10000.0));
+				const bool answer = !sent && channels.Acks.Any();
+				w.U8(answer ? 1 : 0);
+				if (answer) { w.U32(channels.Acks.Latest()); w.U64(channels.Acks.Before()); }
+				w.Raw(data.data(), data.size());
+				SendTo(transport, Channel::Unreliable, w);
+				sent = true;
+			};
+			channels.Sender.Write(items, budget, kSnapshotBytes, resend, packet);
+			if (!sent && channels.AckPending) packet(0, {});
+			channels.AckPending = false;
 		}
 
 		// ---- Server ----
@@ -358,6 +548,7 @@ namespace Lunex::NetSession {
 		void SendFullState(Peer& peer) {
 			SceneLink& link = S().Link;
 			Writer w;
+			peer.States.Reset();
 			for (uint64_t id : link.DespawnedSceneObjects) {
 				w.Clear(); w.U8(DespawnMsg); w.U64(id);
 				SendTo(peer.Transport, Channel::Reliable, w);
@@ -376,6 +567,11 @@ namespace Lunex::NetSession {
 					SendTo(peer.Transport, Channel::Reliable, w);
 				}
 			}
+			// The numbers of the objects of the scene file (the spawned ones came with theirs)
+			w.Clear();
+			w.U8(NumbersMsg);
+			for (const auto& [id, shared] : link.Objects) if ((id >> 63) == 0) { w.U64(id); w.U16(shared.Index); }
+			SendTo(peer.Transport, Channel::Reliable, w);
 			w.Clear();
 			w.U8(Synced);
 			SendTo(peer.Transport, Channel::Reliable, w);
@@ -452,6 +648,7 @@ namespace Lunex::NetSession {
 			e.GetComponent<TransformComponent>().Rotation += glm::radians(rotationDegrees);
 			const uint64_t id = static_cast<uint64_t>(UUID()) | (1ull << 63);
 			Track(e, id);
+			GiveIndex(id);
 			Writer w;
 			WriteSpawn(w, id, e);
 			SendToPlayers(w);
@@ -461,7 +658,9 @@ namespace Lunex::NetSession {
 		void HandleServer(const TransportEvent& event) {
 			Session& s = S();
 			if (event.What == TransportEvent::Type::Connected) {
-				s.Peers.push_back({ event.Peer, 0, false, {} });
+				Peer added;
+				added.Transport = event.Peer;
+				s.Peers.push_back(std::move(added));
 				return;
 			}
 			Peer* peer = PeerOfTransport(event.Peer);
@@ -522,38 +721,8 @@ namespace Lunex::NetSession {
 					if (r.Ok() && serial == s.SceneSerial && s.Link.Active) SendFullState(*peer);
 					break;
 				}
-				case ClientMove: {
-					const double clientTime = r.F64();
-					const uint16_t n = r.U16();
-					const double now = Now();
-					for (uint16_t i = 0; i < n && r.Ok(); ++i) {
-						const uint64_t id = r.U64();
-						Sample sample{ now, r.Vec3(), r.Quat(), r.Vec3() };
-						if (!r.Ok()) break;
-						Entity e = EntityOf(id);
-						NetworkObjectComponent* c = ObjectOf(e);
-						if (!c || !c->ClientAuthority || c->Owner != sender) continue;
-						// Max Speed: a move faster than it can be goes back where it was (a cheat or a glitch)
-						Shared& shared = s.Link.Objects[id];
-						if (c->MaxSpeed > 0.0f && shared.LastClientTime >= 0.0) {
-							const double dt = std::max(0.0, clientTime - shared.LastClientTime);
-							const float allowed = c->MaxSpeed * static_cast<float>(dt) * 1.25f + 0.25f;
-							if (glm::length(sample.P - shared.LastAccepted) > allowed) {
-								++s.Corrections;
-								w.Clear();
-								w.U8(Correction);
-								w.U64(id);
-								w.Vec3(shared.LastAccepted);
-								SendTo(peer->Transport, Channel::Reliable, w);
-								continue;
-							}
-						}
-						shared.LastAccepted = sample.P;
-						shared.LastClientTime = clientTime;
-						PushSample(shared, sample);
-					}
-					break;
-				}
+				case StateMsg: ReceiveStates(peer->States, sender, r, event.Data); break;
+				case NumbersMsg: break;
 				case PlayerProp: {
 					const std::string key = r.Str(), value = r.Str();
 					Player* p = FindPlayerMutable(sender);
@@ -618,6 +787,7 @@ namespace Lunex::NetSession {
 			Session& s = S();
 			if (s.ReadySent || s.CurrentState != State::Connected || !s.Link.Active) return;
 			if (NetworkScenePath(s.Link.Path) != NetworkScenePath(s.SceneOfServer)) return;
+			s.States.Reset();
 			Writer w;
 			w.U8(SceneReady);
 			w.U32(s.SceneSerial);
@@ -630,6 +800,7 @@ namespace Lunex::NetSession {
 			s.SceneOfServer = scene;
 			s.SceneSerial = serial;
 			s.ReadySent = false;
+			s.States.Reset();
 			// Always loaded again: a fresh copy of the server's level, whatever this machine did in it
 			ScriptingEngine::RequestSceneLoad(scene);
 		}
@@ -745,12 +916,13 @@ namespace Lunex::NetSession {
 				}
 				case SpawnMsg: {
 					const uint64_t id = r.U64();
+					const uint16_t index = r.U16();
 					const std::string prefab = r.Str();
 					const uint32_t owner = r.U32();
 					const glm::vec3 p = r.Vec3(), rot = r.Vec3(), scale = r.Vec3();
 					if (!r.Ok() || !s.Link.Active || EntityOf(id)) break;
 					Entity e = Instantiate(*s.Link.Active, prefab, p);
-					if (!e) break;
+					if (!e) { s.Link.Gone.insert(index); break; }
 					auto& c = e.GetComponent<NetworkObjectComponent>();
 					c.Prefab = prefab;
 					c.Owner = owner;
@@ -758,6 +930,23 @@ namespace Lunex::NetSession {
 					t.Rotation = rot;
 					t.Scale = scale;
 					Track(e, id);
+					SetIndex(id, index);
+					break;
+				}
+				case NumbersMsg: {
+					while (!r.AtEnd()) {
+						const uint64_t id = r.U64();
+						const uint16_t index = r.U16();
+						if (!r.Ok()) break;
+						if (s.Link.Objects.count(id)) SetIndex(id, index);
+						else s.Link.Gone.insert(index);
+					}
+					break;
+				}
+				case ExplosionMsg: {
+					const glm::vec3 center = r.Vec3();
+					const float radius = r.F32(), force = r.F32(), upwards = r.F32();
+					if (r.Ok() && s.Link.Active) PhysicsExplosion::Push(*s.Link.Active, center, radius, force, upwards);
 					break;
 				}
 				case DespawnMsg: {
@@ -768,7 +957,10 @@ namespace Lunex::NetSession {
 				case OwnerMsg: {
 					const uint64_t id = r.U64();
 					const uint32_t owner = r.U32();
-					if (NetworkObjectComponent* c = ObjectOf(EntityOf(id)); c && r.Ok()) c->Owner = owner;
+					if (NetworkObjectComponent* c = ObjectOf(EntityOf(id)); c && r.Ok()) {
+						c->Owner = owner;
+						s.States.Sender.Forget(s.Link.Objects[id].Index);   // (if it is ours now, the server has nothing of it from here)
+					}
 					break;
 				}
 				case VarMsg: {
@@ -790,51 +982,47 @@ namespace Lunex::NetSession {
 					if (r.Ok()) s.Events.push_back(p);
 					break;
 				}
-				case Snapshot: {
-					const double serverTime = r.F64();
-					const uint16_t n = r.U16();
-					if (!r.Ok()) break;
-					// The clock of the server as seen here: the fastest packet tells it best
-					const double offset = serverTime - Now();
-					if (!s.ClockSet || offset > s.ClockOffset) s.ClockOffset = offset;
-					else s.ClockOffset += (offset - s.ClockOffset) * 0.02;
-					s.ClockSet = true;
-					for (uint16_t i = 0; i < n && r.Ok(); ++i) {
-						const uint64_t id = r.U64();
-						Sample sample{ serverTime, r.Vec3(), r.Quat(), r.Vec3() };
-						if (!r.Ok()) break;
-						Entity e = EntityOf(id);
-						NetworkObjectComponent* c = ObjectOf(e);
-						if (!c || (c->ClientAuthority && c->Owner == s.Local)) continue;
-						auto& samples = s.Link.Objects[id].Samples;
-						if (!samples.empty() && samples.back().Time >= serverTime) continue;   // late, or the same
-						PushSample(s.Link.Objects[id], sample);
-					}
-					break;
-				}
+				case StateMsg: ReceiveStates(s.States, 0, r, event.Data); break;
 				default: break;
 			}
+		}
+
+		// How far in the past an object is shown: more when it does not come every tick
+		double ShownLate(const Shared& shared) {
+			const float delay = S().Config.InterpolationDelay;
+			return shared.Gap > delay * 0.8f ? std::min(1.0f, shared.Gap * 1.3f) : delay;
 		}
 
 		// Shows what the network moves a little in the past, between the two samples around that time
 		void Interpolate(Scene& scene) {
 			Session& s = S();
-			const double now = Now();
+			if (s.CurrentRole == Role::Offline && s.Link.Objects.empty()) return;
+			const double tick = 1.0 / std::max(1.0f, s.Config.TickRate);
+			const double server = s.CurrentRole == Role::Client ? Now() + s.States.ClockOffset : Now() - s.Started;
+			if (s.CurrentRole == Role::Client && s.States.ClockSet && s.Config.SyncSky) NetReplication::ApplyScene(s.Link.SkyTracks, server - s.Config.InterpolationDelay);
 			for (auto& [id, shared] : s.Link.Objects) {
 				Entity e = EntityOf(id);
 				NetworkObjectComponent* c = ObjectOf(e);
 				if (!c) continue;
-				const bool driven = c->SyncTransform && !HasAuthority(e);
+				const bool follows = !HasAuthority(e);
+				if (e.HasComponent<DestructibleComponent>()) e.GetComponent<DestructibleComponent>().Follows = follows;
+				if (e.HasComponent<TerrainComponent>()) e.GetComponent<TerrainComponent>().Follows = follows;
+				const bool driven = c->SyncTransform && follows;
 				Drive(e, shared, driven);
+				if (!follows) continue;
+				const double at = server - ShownLate(shared);
+				if (!shared.Tracks.empty()) NetReplication::Apply(e, shared.Tracks, at, tick);
 				if (!driven || shared.Samples.empty()) continue;
-				const double at = (s.CurrentRole == Role::Client ? now + s.ClockOffset : now) - s.Config.InterpolationDelay;
 				auto& samples = shared.Samples;
 				while (samples.size() >= 2 && samples[1].Time <= at) samples.pop_front();
 				auto& t = e.GetComponent<TransformComponent>();
 				const Sample& a = samples.front();
+				// (still, and already there as far as a packet can tell: what the scene file says is more exact)
+				if (a.Rest && samples.size() == 1 && t.Scale == a.S && Net::PackPosition(t.Translation) == Net::PackPosition(a.P)
+					&& Net::PackRotation(glm::quat(t.Rotation)) == Net::PackRotation(a.R)) continue;
 				if (samples.size() == 1 || at <= a.Time) {
-					// Snapshots late: on its last speed for a moment, then it waits
-					const float ahead = samples.size() == 1 && at > a.Time ? static_cast<float>(std::min(at - a.Time, 0.25)) : 0.0f;
+					// States late: on its last speed for a moment, then it waits
+					const float ahead = samples.size() == 1 && at > a.Time && !a.Rest ? static_cast<float>(std::min(at - a.Time, 0.25)) : 0.0f;
 					t.Translation = a.P + shared.Velocity * ahead;
 					t.Rotation = glm::eulerAngles(a.R);
 					t.Scale = a.S;
@@ -845,31 +1033,6 @@ namespace Lunex::NetSession {
 				t.Translation = glm::mix(a.P, b.P, k);
 				t.Rotation = glm::eulerAngles(glm::slerp(a.R, b.R, k));
 				t.Scale = glm::mix(a.S, b.S, k);
-			}
-		}
-
-		void WriteTransform(Writer& w, uint64_t id, const glm::vec3& p, const glm::quat& r, const glm::vec3& scale) {
-			w.U64(id);
-			w.Vec3(p);
-			w.Quat(r);
-			w.Vec3(scale);
-		}
-
-		// Snapshots in packets that fit a datagram
-		void SendSnapshots(uint32_t transport, uint8_t type, double time, const std::vector<std::pair<uint64_t, Sample>>& objects) {
-			size_t at = 0;
-			while (at < objects.size()) {
-				Writer w;
-				w.U8(type);
-				w.F64(time);
-				const size_t count = std::min<size_t>(objects.size() - at, (kSnapshotBytes - 11) / 48);
-				w.U16(static_cast<uint16_t>(count));
-				for (size_t i = 0; i < count; ++i) {
-					const auto& [id, sample] = objects[at + i];
-					WriteTransform(w, id, sample.P, sample.R, sample.S);
-				}
-				SendTo(transport, Channel::Unreliable, w);
-				at += count;
 			}
 		}
 
@@ -885,8 +1048,16 @@ namespace Lunex::NetSession {
 			s.RateSent = t.BytesSent;
 			s.RateReceived = t.BytesReceived;
 			s.RateStarted = now;
+			for (auto& [id, shared] : s.Link.Objects) {
+				uint64_t bits = s.States.Sender.BitsOf(shared.Index);
+				for (const Peer& p : s.Peers) bits += p.States.Sender.BitsOf(shared.Index);
+				shared.KBs = bits >= shared.LastBits ? static_cast<float>((bits - shared.LastBits) / 8.0 / 1024.0 / seconds) : 0.0f;
+				shared.LastBits = bits;
+			}
 			for (Player& p : s.Players) {
-				if (s.CurrentRole == Role::Server) { if (const Peer* peer = PeerOfPlayer(p.Id)) p.PingMs = s.Net.RoundTrip(peer->Transport); }
+				if (s.CurrentRole == Role::Server) {
+					if (const Peer* peer = PeerOfPlayer(p.Id)) { p.PingMs = s.Net.RoundTrip(peer->Transport); p.LossPercent = peer->States.Sender.Loss() * 100.0f; }
+				}
 				else if (p.Id == 1) p.PingMs = s.Net.RoundTrip(1);
 			}
 		}
@@ -992,8 +1163,8 @@ namespace Lunex::NetSession {
 			s.CurrentState = State::Connecting;
 			s.Port = port;
 			s.Local = 0;
-			s.ClockSet = false;
 			s.ReadySent = false;
+			s.States.Reset();
 			s.Rejected = false;
 			s.ConnectStarted = Now();
 			s.Error.clear();
@@ -1112,6 +1283,9 @@ namespace Lunex::NetSession {
 		out.Objects = static_cast<uint32_t>(s.Link.Objects.size());
 		out.PingMs = s.CurrentRole == Role::Client ? s.Net.RoundTrip(1) : 0.0f;
 		out.Corrections = s.Corrections;
+		const auto add = [&](const StateSender& sender) { out.Sent += sender.Written(); out.Waiting += sender.Waiting(); out.LossPercent = std::max(out.LossPercent, sender.Loss() * 100.0f); };
+		if (s.CurrentRole == Role::Client) add(s.States.Sender);
+		for (const Peer& p : s.Peers) add(p.States.Sender);
 		return out;
 	}
 
@@ -1139,6 +1313,87 @@ namespace Lunex::NetSession {
 			return e;
 		}
 		return ServerSpawn(prefab, position, rotationDegrees, owner);
+	}
+
+	std::vector<ObjectInfo> GetObjects() {
+		std::vector<ObjectInfo> out;
+		for (const auto& [id, shared] : S().Link.Objects) {
+			Entity e = EntityOf(id);
+			const NetworkObjectComponent* c = ObjectOf(e);
+			if (c) out.push_back({ e, c->Owner, shared.KBs, shared.KBs <= 0.0f });
+		}
+		return out;
+	}
+
+	void Explode(const glm::vec3& center, float radius, float force, float upwards) {
+		Session& s = S();
+		if (!s.Link.Active || s.CurrentRole == Role::Client) return;
+		PhysicsExplosion::Push(*s.Link.Active, center, radius, force, upwards);
+		if (s.CurrentRole != Role::Server) return;
+		Writer w;
+		w.U8(ExplosionMsg);
+		w.Vec3(center);
+		w.F32(radius);
+		w.F32(force);
+		w.F32(upwards);
+		SendToPlayers(w);
+	}
+
+	float BeginRewind(uint32_t player) {
+		Session& s = S();
+		EndRewind();
+		const Peer* peer = s.CurrentRole == Role::Server ? PeerOfPlayer(player) : nullptr;
+		PhysicsWorld* physics = PhysicsCore::Get().GetWorld();
+		if (!peer || !s.Link.Active || !physics || !physics->GetDynamicsWorld()) return 0.0f;
+		const double now = Now() - s.Started;
+		const double trip = s.Net.RoundTrip(peer->Transport) * 0.001;
+		// From where they are to where they were
+		std::unordered_map<entt::entity, btTransform> moves;
+		for (auto& [id, shared] : s.Link.Objects) {
+			Entity e = EntityOf(id);
+			const NetworkObjectComponent* c = ObjectOf(e);
+			if (!c || c->Owner == player || shared.History.empty()) continue;
+			const double at = now - std::min(1.0, trip + ShownLate(shared));
+			const auto& history = shared.History;
+			size_t i = 0;
+			while (i + 1 < history.size() && history[i + 1].Time <= at) ++i;
+			const Sample& a = history[i];
+			const Sample& b = history[std::min(i + 1, history.size() - 1)];
+			const float k = static_cast<float>(std::clamp((at - a.Time) / std::max(1e-6, b.Time - a.Time), 0.0, 1.0));
+			const glm::vec3 p = glm::mix(a.P, b.P, k);
+			const glm::quat r = glm::slerp(a.R, b.R, k);
+			const auto& t = e.GetComponent<TransformComponent>();
+			const glm::quat turn = r * glm::inverse(glm::quat(t.Rotation));
+			const glm::vec3 shift = p - turn * t.Translation;
+			moves[static_cast<entt::entity>(e)] = btTransform(btQuaternion(turn.x, turn.y, turn.z, turn.w), btVector3(shift.x, shift.y, shift.z));
+		}
+		btDiscreteDynamicsWorld* world = physics->GetDynamicsWorld();
+		btCollisionObjectArray& bodies = world->getCollisionObjectArray();
+		for (int i = 0; i < bodies.size(); ++i) {
+			auto move = moves.find(BodyOwner::Of(bodies[i]));
+			if (move == moves.end()) continue;
+			s.Rewound.push_back({ bodies[i], bodies[i]->getWorldTransform() });
+			bodies[i]->setWorldTransform(move->second * bodies[i]->getWorldTransform());
+			world->updateSingleAabb(bodies[i]);
+		}
+		return static_cast<float>(std::min(1.0, trip + s.Config.InterpolationDelay));
+	}
+
+	void EndRewind() {
+		Session& s = S();
+		if (s.Rewound.empty()) return;
+		PhysicsWorld* physics = PhysicsCore::Get().GetWorld();
+		btDiscreteDynamicsWorld* world = physics ? physics->GetDynamicsWorld() : nullptr;
+		if (world) {
+			// A body that was taken away meanwhile is not in the world any more
+			const btCollisionObjectArray& bodies = world->getCollisionObjectArray();
+			for (const Session::Moved& m : s.Rewound) {
+				if (bodies.findLinearSearch(m.Body) >= bodies.size()) continue;
+				m.Body->setWorldTransform(m.Was);
+				world->updateSingleAabb(m.Body);
+			}
+		}
+		s.Rewound.clear();
 	}
 
 	bool Despawn(Entity entity) {
@@ -1172,7 +1427,14 @@ namespace Lunex::NetSession {
 		NetworkObjectComponent* c = ObjectOf(entity);
 		if (!c || S().CurrentRole == Role::Client) return false;
 		c->Owner = owner;
-		S().Link.Objects[c->NetID].Samples.clear();
+		// It comes from another machine now: what the one before sent does not count, and everybody gets it whole
+		Shared& shared = S().Link.Objects[c->NetID];
+		shared.Samples.clear();
+		shared.Tracks.clear();
+		shared.SeqP = shared.SeqR = shared.SeqS = shared.SeqAny = 0;
+		shared.HasP = false;
+		shared.LastClientTime = -1.0;
+		for (Peer& p : S().Peers) p.States.Sender.Forget(shared.Index);
 		Writer w;
 		w.U8(OwnerMsg);
 		w.U64(c->NetID);
@@ -1284,6 +1546,12 @@ namespace Lunex::NetSession {
 		s.Link.Active = &scene;
 		s.Link.Path = path;
 		s.Link.Objects.clear();
+		s.Link.ByIndex.clear();
+		s.Link.Gone.clear();
+		s.Link.NextIndex = 1;
+		s.Link.Sky.clear();
+		s.Link.SkyTracks.clear();
+		s.Rewound.clear();
 		s.Link.Warned.clear();
 		s.Link.DespawnedSceneObjects.clear();   // a scene loaded again is whole again
 		// The entities of the scene file: shared by their ID
@@ -1293,7 +1561,9 @@ namespace Lunex::NetSession {
 			auto& c = view.get<NetworkObjectComponent>(handle);
 			c.Prefab.clear();
 			c.Owner = 0;
-			Track(e, static_cast<uint64_t>(view.get<IDComponent>(handle).ID));
+			const uint64_t id = static_cast<uint64_t>(view.get<IDComponent>(handle).ID);
+			Track(e, id);
+			if (s.CurrentRole != Role::Client) GiveIndex(id);   // (offline too: it can become a server)
 		}
 		if (s.CurrentRole == Role::Server) {
 			// A new scene on the server: every player goes there
@@ -1315,6 +1585,8 @@ namespace Lunex::NetSession {
 		if (link.Active != &scene) return;
 		link.Active = nullptr;
 		link.Objects.clear();
+		link.ByIndex.clear();
+		S().Rewound.clear();
 	}
 
 	void Receive(Scene& scene) {
@@ -1322,6 +1594,7 @@ namespace Lunex::NetSession {
 		if (s.Link.Active != &scene) return;
 		if (s.CurrentRole != Role::Offline || s.Net.IsOpen()) {
 			std::vector<TransportEvent> events;
+			s.Net.Simulated = { s.Config.SimulatedLatencyMs, s.Config.SimulatedJitterMs, s.Config.SimulatedLossPercent };   // (they change while it runs)
 			s.Net.Poll(events);
 			for (const TransportEvent& event : events) {
 				if (event.What == TransportEvent::Type::Raw) HandleRaw(event);
@@ -1345,6 +1618,7 @@ namespace Lunex::NetSession {
 	void Send(Scene& scene) {
 		Session& s = S();
 		if (s.Link.Active != &scene || s.CurrentRole == Role::Offline) return;
+		EndRewind();
 		auto& registry = Reg(scene);
 
 		if (s.CurrentRole == Role::Server) {
@@ -1354,6 +1628,7 @@ namespace Lunex::NetSession {
 				if (!StillThere(registry, shared.Handle, id)) gone.push_back(id);
 			for (uint64_t id : gone) {
 				const bool fromScene = (id >> 63) == 0;
+				ForgetIndex(s.Link.Objects[id].Index);
 				s.Link.Objects.erase(id);
 				if (fromScene) s.Link.DespawnedSceneObjects.insert(id);
 				Writer w;
@@ -1376,37 +1651,83 @@ namespace Lunex::NetSession {
 		if (now < s.NextTick) { s.Net.Flush(); return; }
 		s.NextTick = std::max(s.NextTick + 1.0 / s.Config.TickRate, now - 0.5 / s.Config.TickRate);
 
+		++s.Link.Tick;
+		const double time = now - s.Started;
 		if (s.CurrentRole == Role::Server) {
-			const double time = now - s.Started;
-			for (const Peer& peer : s.Peers) {
-				if (!peer.InScene) continue;
-				std::vector<std::pair<uint64_t, Sample>> objects;
-				for (auto& [id, shared] : s.Link.Objects) {
-					Entity e = EntityOf(id);
-					const NetworkObjectComponent* c = ObjectOf(e);
-					if (!c || !c->SyncTransform) continue;
-					if (c->ClientAuthority && c->Owner == peer.PlayerId) continue;   // they move it
-					// Moved by a client: the newest it sent, not the delayed view of the server
-					if (OwnedRemotely(*c) && !shared.Samples.empty()) {
-						objects.push_back({ id, shared.Samples.back() });
-						continue;
-					}
-					const auto& t = e.GetComponent<TransformComponent>();
-					objects.push_back({ id, { 0.0, t.Translation, glm::quat(t.Rotation), t.Scale } });
-				}
-				SendSnapshots(peer.Transport, Snapshot, time, objects);
-			}
-		}
-		else if (s.CurrentState == State::Connected && s.ReadySent) {
-			std::vector<std::pair<uint64_t, Sample>> mine;
+			// The state of everything once; then to each player what it lacks
+			struct Out { StateItem Item; const NetworkObjectComponent* Object; };
+			std::vector<Out> all;
+			all.reserve(s.Link.Objects.size() + 1);
 			for (auto& [id, shared] : s.Link.Objects) {
 				Entity e = EntityOf(id);
 				const NetworkObjectComponent* c = ObjectOf(e);
-				if (!c || !c->SyncTransform || !c->ClientAuthority || c->Owner != s.Local) continue;
+				if (!c || !shared.Index) continue;
 				const auto& t = e.GetComponent<TransformComponent>();
-				mine.push_back({ id, { 0.0, t.Translation, glm::quat(t.Rotation), t.Scale } });
+				StateItem item;
+				item.Index = shared.Index;
+				item.HasTransform = c->SyncTransform;
+				item.P = t.Translation;
+				item.R = glm::quat(t.Rotation);
+				item.S = t.Scale;
+				if (OwnedRemotely(*c)) {
+					// Decided by a client: the newest it sent, not the delayed view of the server
+					if (shared.HasP) { item.P = shared.Latest.P; item.R = shared.Latest.R; item.S = shared.Latest.S; }
+					for (const auto& [slot, track] : shared.Tracks) if (!track.Keys.empty()) shared.Slots[slot] = track.Keys.back().Value;
+				}
+				else NetReplication::Gather(e, shared.Slots);
+				item.Slots = &shared.Slots;
+				if (c->SyncTransform) {
+					shared.History.push_back({ time, item.P, item.R, item.S });
+					while (shared.History.size() > 2 && shared.History[1].Time < time - 1.1) shared.History.pop_front();
+				}
+				all.push_back({ item, c });
 			}
-			if (!mine.empty()) SendSnapshots(1, ClientMove, now, mine);
+			if (s.Config.SyncSky) {
+				NetReplication::GatherScene(time, s.Link.Sky);
+				StateItem sky;
+				sky.HasTransform = false;
+				sky.Slots = &s.Link.Sky;
+				all.push_back({ sky, nullptr });
+			}
+			constexpr uint32_t kFarEach = 6;   // ticks between two states of something beyond its detail distance
+			std::vector<StateItem> items;
+			for (Peer& peer : s.Peers) {
+				if (!peer.InScene) continue;
+				Entity body = FindPlayerObject(peer.PlayerId);
+				const bool sees = static_cast<bool>(body);
+				const glm::vec3 eye = sees ? body.GetComponent<TransformComponent>().Translation : glm::vec3(0.0f);
+				items.clear();
+				for (const Out& out : all) {
+					StateItem item = out.Item;
+					if (const NetworkObjectComponent* c = out.Object) {
+						if (c->ClientAuthority && c->Owner == peer.PlayerId) continue;   // they move it
+						const float distance = sees ? glm::length(item.P - eye) : 0.0f;
+						if (c->DetailDistance > 0.0f && distance > c->DetailDistance && (s.Link.Tick + item.Index) % kFarEach != 0) continue;
+						item.Importance = std::max(0.01f, c->Priority) / (1.0f + distance / 20.0f) * (c->Owner == peer.PlayerId ? 4.0f : 1.0f);
+					}
+					items.push_back(item);
+				}
+				SendStates(peer.States, peer.Transport, time, items);
+			}
+		}
+		else if (s.CurrentState == State::Connected && s.ReadySent) {
+			std::vector<StateItem> mine;
+			for (auto& [id, shared] : s.Link.Objects) {
+				Entity e = EntityOf(id);
+				const NetworkObjectComponent* c = ObjectOf(e);
+				if (!c || !shared.Index || !c->ClientAuthority || c->Owner != s.Local) continue;
+				NetReplication::Gather(e, shared.Slots);
+				const auto& t = e.GetComponent<TransformComponent>();
+				StateItem item;
+				item.Index = shared.Index;
+				item.HasTransform = c->SyncTransform;
+				item.P = t.Translation;
+				item.R = glm::quat(t.Rotation);
+				item.S = t.Scale;
+				item.Slots = &shared.Slots;
+				mine.push_back(item);
+			}
+			SendStates(s.States, 1, now - s.ConnectStarted, mine);
 		}
 		s.Net.Flush();
 	}

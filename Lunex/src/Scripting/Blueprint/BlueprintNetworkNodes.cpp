@@ -167,6 +167,17 @@ namespace Lunex::Blueprint::Detail {
 				x.SetS(n, "Text", v.Text);
 			});
 
+		// ---- Physics ----
+		DefineAction(r, "BP.NetExplode", "Network Explosion", "Network", 200.0f,
+			{ P("Center", PinType::Vec3), PF("Radius", 5.0f), PF("Force", 800.0f), PF("Upwards", 0.3f) }, {}, [](Exec& x, const Node& n) {
+				NetSession::Explode(x.V3(n, "Center"), x.F(n, "Radius"), x.F(n, "Force"), x.F(n, "Upwards"));
+			}).Description = "An explosion on the machine of every player: bodies, things that break, soft bodies, water and snow. Only the server (or offline)";
+		DefineAction(r, "BP.NetBeginRewind", "Begin Rewind", "Network", 180.0f, { Int("Player", 2.0f) }, { P("Seconds", PinType::Float) }, [](Exec& x, const Node& n) {
+			x.SetF(n, "Seconds", NetSession::BeginRewind(Player(x, n, "Player")));
+		}).Description = "On the server: the shared objects back to where that player saw them when they shot. Do the Raycast after it, and then End Rewind";
+		DefineAction(r, "BP.NetEndRewind", "End Rewind", "Network", 160.0f, {}, {}, [](Exec&, const Node&) { NetSession::EndRewind(); })
+			.Description = "The shared objects back to where they are";
+
 		// ---- Events ----
 		NodeTypeInfo& send = DefineAction(r, "BP.NetSendEvent", "Send Network Event", "Network", 210.0f,
 			{ target, Str("Name", "Hello"), PF("Value"), Str("Text"), Int("Player", 1.0f) }, {}, [](Exec& x, const Node& n) {

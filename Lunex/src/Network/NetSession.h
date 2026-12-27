@@ -9,9 +9,13 @@
  *
  * The server owns the truth and sends it:
  *   - its scene: clients load the scene the server is in, and the next one when it changes
- *   - objects (NetworkObjectComponent): spawns from prefabs, despawns, owners, and snapshots
- *     of where they are (Tick Rate a second, unreliable); clients show them a little in the
- *     past (Interpolation Delay) between two snapshots, so they move smoothly
+ *   - objects (NetworkObjectComponent): spawns from prefabs, despawns, owners, and their state
+ *     (Tick Rate a second, unreliable): where they are, their animator, the properties they
+ *     synchronize, what broke of them (NetReplication.h). Only what changed goes, until the other
+ *     side says it has it (NetState.h); the important and near objects first when the bandwidth of a
+ *     player (MaxKBs) is not enough. Clients show them a little in the past (Interpolation Delay)
+ *     between two states, so they move smoothly
+ *   - the sky of its scene: the hour, the clouds and the fog
  *   - network variables of objects (reliable, on change; late joiners get them all)
  * Clients send what they own with Client Authority (their character), their spawn requests and
  * their network events. Network events go to everyone, the server, the others or one player,
@@ -29,6 +33,9 @@
  * Objects a client moves (Client Authority) move at once on its machine: the server checks them
  * (Max Speed) and sends back a correction when a move was impossible. Remote objects keep moving
  * on their last speed for a moment when snapshots are late.
+ *
+ * What a player aims at is where it was on its screen, a moment ago. BeginRewind(player) puts the bodies of
+ * the shared objects back there for the queries of the server, until EndRewind.
  */
 
 #include "Scene/Entity.h"
@@ -56,6 +63,7 @@ namespace Lunex {
 			uint32_t Id = 0;
 			std::string Name;
 			float PingMs = 0.0f;
+			float LossPercent = 0.0f;    // of the states the server sends to it
 			bool InScene = false;    // loaded the server's scene and got its objects
 			bool Ready = false;      // lobby
 			std::map<std::string, std::string> Properties;
@@ -80,6 +88,8 @@ namespace Lunex {
 			uint32_t MaxPlayers = 8;
 			float TickRate = 30.0f;              // snapshots a second
 			float InterpolationDelay = 0.1f;     // seconds clients show objects in the past
+			float MaxKBs = 256.0f;               // of states to each player, in a second (0: no limit)
+			bool SyncSky = true;                 // the hour, the clouds and the fog of the server
 			float TimeoutSeconds = 5.0f;         // a join that gets no answer fails
 			float SimulatedLatencyMs = 0.0f;     // testing: a worse network than the real one
 			float SimulatedJitterMs = 0.0f;
@@ -98,7 +108,18 @@ namespace Lunex {
 			uint32_t Objects = 0;                        // shared objects of the scene
 			float PingMs = 0.0f;                         // client: to the server
 			uint32_t Corrections = 0;                    // moves of clients the server refused (Max Speed)
+			uint32_t Sent = 0, Waiting = 0;              // objects of the last tick: sent, and left for the next ones
+			float LossPercent = 0.0f;                    // of the states sent
 		};
+
+		// What a shared object costs (editor, developer tools)
+		struct ObjectInfo {
+			Entity Object;
+			uint32_t Owner = 0;
+			float KBs = 0.0f;                            // sent of it, to every player
+			bool Rest = false;                           // nothing of it is being sent
+		};
+		std::vector<ObjectInfo> GetObjects();
 
 		Settings& GetSettings();
 
@@ -140,6 +161,16 @@ namespace Lunex {
 
 		// entity empty: to every entity with a script or a blueprint
 		void SendEvent(Entity entity, const std::string& name, float value, const std::string& text, int target);
+
+		// With authority (offline: here): an explosion on every machine. Bodies, destructibles, soft bodies, water and
+		// snow (PhysicsExplosion)
+		void Explode(const glm::vec3& center, float radius, float force, float upwards = 0.0f);
+
+		// Server: the shared objects back to where that player saw them when what it did was sent (its ping and the
+		// interpolation), for physics queries. How many seconds back; 0: nothing to do (the host, offline). One second
+		// is kept. Always followed by EndRewind (the end of the frame does it too)
+		float BeginRewind(uint32_t player);
+		void EndRewind();
 
 		// Server: every player goes to this scene
 		bool LoadScene(const std::string& scene);
