@@ -451,7 +451,7 @@ void body() {
 					uvec3 idx = I[s.inst].Indices.i[s.prim];
 					Vertex a = I[s.inst].Vertices.v[idx.x], b = I[s.inst].Vertices.v[idx.y];
 					vec3 edge = (I[s.inst].Model * vec4(a.P - b.P, 0.0)).xyz;
-					throughBend = length(normalize(a.N) - normalize(b.N)) / max(length(edge), 1e-5);
+					throughBend = length(normalize(NormalOf(a)) - normalize(NormalOf(b))) / max(length(edge), 1e-5);
 				}
 				throughId = mod(throughId * 31.0 + I[s.inst].Identity, 1000000.0);
 			}

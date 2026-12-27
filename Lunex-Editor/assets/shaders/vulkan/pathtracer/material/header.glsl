@@ -43,14 +43,15 @@ void lnxSetup(int inst, int prim) {
 	for (int k = 0; k < 3; k++) {
 		Vertex v = gI.Vertices.v[idx[k]];
 		gP[k] = (gI.Model * vec4(v.P, 1.0)).xyz;
-		vec3 n = nm * v.N, t = nm * v.T, b = nm * v.B;
+		vec3 vn = NormalOf(v), vt = UnpackTangent(v.PackedT), vb = UnpackTangent(v.PackedB);
+		vec3 n = nm * vn, t = nm * vt, b = nm * vb;
 		// (as long as in the mesh: the middle points of cut edges are shorter than 1, the interpolation does not notice them)
-		gN[k] = n * (length(v.N) / max(length(n), 1e-12));
-		gT[k] = t * (length(v.T) / max(length(t), 1e-12));
-		gB[k] = b * (length(v.B) / max(length(b), 1e-12));
+		gN[k] = n * (length(vn) / max(length(n), 1e-12));
+		gT[k] = t * (length(vt) / max(length(t), 1e-12));
+		gB[k] = b * (length(vb) / max(length(b), 1e-12));
 		gUV3[k] = v.UV;
 		gUV13[k] = v.UV1;
-		gColor3[k] = v.C;
+		gColor3[k] = ColorOf(v);
 	}
 	gE1 = gP[1] - gP[0];
 	gE2 = gP[2] - gP[0];

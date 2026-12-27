@@ -74,7 +74,7 @@ void lnxQueryHit(int inst, int prim, vec2 b, out vec3 p, out vec3 n) {
 	vec3 w = vec3(1.0 - b.x - b.y, b);
 	Vertex v0 = o.Vertices.v[idx.x], v1 = o.Vertices.v[idx.y], v2 = o.Vertices.v[idx.z];
 	p = (o.Model * vec4(v0.P * w.x + v1.P * w.y + v2.P * w.z, 1.0)).xyz;
-	n = transpose(mat3(o.ModelInv)) * (v0.N * w.x + v1.N * w.y + v2.N * w.z);
+	n = transpose(mat3(o.ModelInv)) * (NormalOf(v0) * w.x + NormalOf(v1) * w.y + NormalOf(v2) * w.z);
 	n /= max(length(n), 1e-12);
 }
 

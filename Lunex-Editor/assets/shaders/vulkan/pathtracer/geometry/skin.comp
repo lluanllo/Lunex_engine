@@ -6,7 +6,7 @@
 #extension GL_EXT_scalar_block_layout : require
 #extension GL_EXT_shader_explicit_arithmetic_types_int64 : require
 layout(local_size_x = 64) in;
-struct Vertex { vec3 P; vec3 N; vec2 UV; vec3 T; vec3 B; int E; vec2 UV1; vec4 C; };   // = Vertex of Mesh.h
+#include "../../shared/vertex.glsl"
 struct BoneVertex { ivec4 ID; vec4 W; ivec4 ID2; vec4 W2; };   // 8 influences (= GpuMeshCache)
 layout(buffer_reference, scalar, buffer_reference_align = 4) readonly buffer Src { Vertex v[]; };
 layout(buffer_reference, scalar, buffer_reference_align = 4) writeonly buffer Dst { Vertex v[]; };
@@ -30,7 +30,12 @@ void main() {
 		}
 		mat3 nm = transpose(inverse(mat3(m)));
 		v.P = (m * vec4(v.P, 1.0)).xyz;
-		v.N = nm * v.N; v.T = nm * v.T; v.B = nm * v.B;
+		// (as long as they were: what is packed cannot be longer than 1)
+		vec3 n = NormalOf(v), t = UnpackTangent(v.PackedT), bt = UnpackTangent(v.PackedB);
+		vec3 n1 = nm * n, t1 = nm * t, bt1 = nm * bt;
+		v.PackedN = PackNormal(n1 * (length(n) / max(length(n1), 1e-12)));
+		v.PackedT = PackTangent(t1 * (length(t) / max(length(t1), 1e-12)));
+		v.PackedB = PackTangent(bt1 * (length(bt) / max(length(bt1), 1e-12)));
 	}
 	P.dst.v[i] = v;
 }
