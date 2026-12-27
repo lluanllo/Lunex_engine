@@ -59,6 +59,9 @@ namespace Lunex {
 		// Sends the description to the sky renderer when the graph changed since the last time
 		void ApplyIfChanged();
 		void Apply();
+		// The file of an image has changed, and its texture (TextureLibrary) already has what it has now: the sky that shows
+		// it is made again. False when it does not
+		bool ReloadImage(const std::string& path);
 
 		// ---- Day and night (WorldDay.cpp) ----
 		// The Day Night Sky feeding the Color of the Background, or null

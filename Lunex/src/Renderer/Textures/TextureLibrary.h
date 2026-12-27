@@ -43,6 +43,12 @@ namespace Lunex::TextureLibrary {
 	// holds it or it cannot be read (they stay as they were). Before anything of the frame is drawn
 	bool Reload(const std::string& path);
 
+	// Textures of a file that whoever made them keeps (sprites, particles, the interface: Texture2D::Create), so they can
+	// be read again too. ReloadTracked: those of this image take it; false when nothing holds one. Main thread
+	void Track(const Ref<Texture2D>& texture);
+	std::vector<std::string> TrackedFiles();
+	bool ReloadTracked(const Texture2D::DecodedImage& image);
+
 	// The pixels of an 8 bit image as linear light (RGBA), also when an exported game has only its prepared
 	// texture. Rows from the top or from the bottom. Empty when it cannot be read
 	std::vector<float> LinearPixels(const std::string& path, bool topFirst, int& width, int& height);

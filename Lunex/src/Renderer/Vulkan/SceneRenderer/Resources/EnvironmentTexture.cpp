@@ -34,8 +34,10 @@ namespace Lunex::VulkanScene {
 		if (m_Baked) { Clear(); m_BakedVersion = m_RequestedVersion = 0; }
 		Ref<EnvironmentMap> env = SkyboxRenderer::GetGlobalEnvironment();
 		const std::string path = env ? env->GetPath() : std::string();
-		if (path == m_Path) return;
+		const uint32_t version = env ? env->GetVersion() : 0;
+		if (path == m_Path && version == m_FileVersion) return;
 		m_Path = path;
+		m_FileVersion = version;
 		Clear();
 		if (!path.empty()) LoadFile(path);
 	}

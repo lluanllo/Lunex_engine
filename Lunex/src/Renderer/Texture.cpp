@@ -291,6 +291,8 @@ namespace Lunex {
 	}
 
 	Ref<Texture2D> Texture2D::Create(const std::string& path) {
-		return CreateRef<Texture2D>(path);
+		const Ref<Texture2D> texture = CreateRef<Texture2D>(path);
+		TextureLibrary::Track(texture);
+		return texture;
 	}
 }

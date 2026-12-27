@@ -5,12 +5,16 @@
 #include "Assets/Materials/MaterialGraph.h"
 #include "Assets/Materials/MaterialGraphCompiler.h"
 #include "Assets/Materials/NodeTypes/WorldNodeTypes.h"
+#include "Renderer/EnvironmentMap.h"
 #include "Renderer/SkyboxRenderer.h"
+#include "Renderer/Texture.h"
 #include "Renderer/WorldSky.h"
 #include "Serialization/YamlMath.h"
 #include "Log/Log.h"
 
 #include <yaml-cpp/yaml.h>
+
+#include <filesystem>
 
 
 namespace Lunex {
@@ -148,6 +152,20 @@ namespace Lunex {
 		sky.Animated = compiled.UsesTime;
 		m_SkyRuntime->GatherData(graph, nullptr, sky.Params, sky.Textures);
 		WorldSky::Set(std::move(sky));
+	}
+
+	bool World::ReloadImage(const std::string& path) {
+		const auto same = [name = std::filesystem::path(path).lexically_normal()](const std::string& other) {
+			return !other.empty() && std::filesystem::path(other).lexically_normal() == name;
+		};
+		bool any = false;
+		if (const Ref<EnvironmentMap> file = SkyboxRenderer::GetGlobalEnvironment(); file && same(file->GetPath())) {
+			file->Reload();
+			any = true;
+		}
+		for (const Ref<Texture2D>& texture : WorldSky::Get().Textures)
+			if (texture && same(texture->GetPath())) { PublishSky(); return true; }
+		return any;
 	}
 
 	void World::Apply() {
