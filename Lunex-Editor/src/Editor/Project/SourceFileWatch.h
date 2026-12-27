@@ -2,16 +2,18 @@
 
 /**
  * @file SourceFileWatch.h
- * @brief Images, materials and models that another program changes (a painting or modeling program, git, a text editor)
+ * @brief Images (of materials, skies, sprites, particles and the interface), materials and models that another program changes (a painting or modeling program, git, a text editor)
  * are read again while the editor runs: everything that uses them shows the change. The files are looked at on another
  * thread, once a second.
  */
 
 #include "Core/Core.h"
+#include "Renderer/Texture.h"
 
 #include <filesystem>
 #include <functional>
 #include <future>
+#include <memory>
 #include <string>
 #include <unordered_map>
 #include <vector>
@@ -38,7 +40,9 @@ namespace Lunex {
 		struct File {
 			std::string Path;
 			Kind What = Kind::Texture;
-			bool Data = false, Color = false;   // of a texture: the ways it is used
+			bool Data = false, Color = false;   // of a texture: the ways it is used in materials
+			bool Whole = false;                 // of a texture: also as it is (sprites, particles, the interface, the sky)
+			std::shared_ptr<Texture2D::DecodedImage> Image;   // of those, once it has changed
 			std::string Asset;                  // of a model: its .lumesh
 			std::filesystem::file_time_type Time{};
 		};

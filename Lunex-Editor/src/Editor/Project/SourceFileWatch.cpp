@@ -9,11 +9,14 @@
 #include "Graph/ImageSampler.h"
 #include "Graph/NodeGraph.h"
 #include "Project/Project.h"
+#include "Renderer/EnvironmentMap.h"
+#include "Renderer/SkyboxRenderer.h"
 #include "Renderer/Textures/TextureLibrary.h"
 #include "Resources/Mesh/ModelData.h"
 #include "Scene/Components/GeometryComponents.h"
 #include "Scene/Components/MeshComponents.h"
 #include "Scene/Scene.h"
+#include "Scene/World/World.h"
 
 #include <chrono>
 #include <fstream>
@@ -33,16 +36,18 @@ namespace Lunex {
 
 	std::vector<SourceFileWatch::File> SourceFileWatch::InUse(Scene* scene) {
 		std::unordered_map<std::string, File> textures;
-		for (const TextureLibrary::LoadedFile& texture : TextureLibrary::LoadedFiles()) {
-			File& file = textures[texture.Path];
-			file.Path = texture.Path;
-			(texture.Color ? file.Color : file.Data) = true;
-		}
-		std::unordered_map<std::string, const File*> known;   // (each part writes the same path its way)
-		for (const auto& [path, file] : textures) known[fs::path(path).generic_string()] = &file;
-		std::vector<std::string> sampled;
-		for (const std::string& path : Graph::ImageSampler::LoadedFiles()) if (!known.contains(fs::path(path).generic_string())) sampled.push_back(path);
-		for (const std::string& path : sampled) textures[path].Path = path;
+		const auto entry = [&textures](const std::string& path) -> File& {
+			File& file = textures[fs::path(path).lexically_normal().generic_string()];   // (each part writes the same path its way)
+			if (file.Path.empty()) file.Path = path;
+			return file;
+		};
+		for (const TextureLibrary::LoadedFile& texture : TextureLibrary::LoadedFiles()) (texture.Color ? entry(texture.Path).Color : entry(texture.Path).Data) = true;
+		// (of the project: icons and thumbnails are the editor's)
+		const std::string assets = Project::GetActive() ? Project::GetActive()->GetAssetDirectory().lexically_normal().generic_string() : std::string();
+		for (const std::string& path : TextureLibrary::TrackedFiles())
+			if (!assets.empty() && fs::path(path).lexically_normal().generic_string().starts_with(assets)) entry(path).Whole = true;
+		if (const Ref<EnvironmentMap> sky = SkyboxRenderer::GetGlobalEnvironment(); sky && !sky->GetPath().empty()) entry(sky->GetPath()).Whole = true;
+		for (const std::string& path : Graph::ImageSampler::LoadedFiles()) entry(path);
 		std::vector<File> files;
 		files.reserve(textures.size());
 		for (auto& [path, file] : textures) files.push_back(std::move(file));
@@ -81,7 +86,7 @@ namespace Lunex {
 
 		if (!m_Changed.empty() && !m_Preparing.valid()) {
 			// Compressing a big image takes a second: here only what is ready is taken
-			m_Preparing = std::async(std::launch::async, [files = std::move(m_Changed), cache = TextureLibrary::CacheDirectory()] {
+			m_Preparing = std::async(std::launch::async, [files = std::move(m_Changed), cache = TextureLibrary::CacheDirectory()]() mutable {
 				std::vector<std::string> paths;
 				std::vector<uint8_t> colors;
 				for (const File& file : files) {
@@ -89,7 +94,9 @@ namespace Lunex {
 					if (file.Color) { paths.push_back(file.Path); colors.push_back(1); }
 				}
 				TextureLibrary::PrepareFiles(paths, colors, cache);
-				return files;
+				for (File& file : files)
+					if (file.Whole) file.Image = std::make_shared<Texture2D::DecodedImage>(Texture2D::DecodeFromFile(file.Path));
+				return std::move(files);
 			});
 			m_Changed.clear();
 		}
@@ -173,8 +180,12 @@ namespace Lunex {
 	}
 
 	void SourceFileWatch::ReadTexture(const File& file, Scene* scene) {
-		const bool sampled = ReadInGeometry(file.Path, scene);
-		if (!TextureLibrary::Reload(file.Path) && !sampled) return;
+		if (file.Image && !file.Image->IsValid()) return;   // (the log says why): what is loaded stays
+		bool shown = ReadInGeometry(file.Path, scene);
+		shown |= TextureLibrary::Reload(file.Path);
+		if (file.Image) shown |= TextureLibrary::ReloadTracked(*file.Image);
+		shown |= World::Get().ReloadImage(file.Path);
+		if (!shown) return;
 		LNX_LOG_INFO("Image read again: {0}", fs::path(file.Path).filename().string());
 		// What was made from its pixels (the light of a material that glows) is made again
 		for (const Ref<MaterialAsset>& material : MaterialRegistry::Get().GetAllMaterials()) {

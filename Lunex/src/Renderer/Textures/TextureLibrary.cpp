@@ -36,6 +36,11 @@ namespace Lunex::TextureLibrary {
 			return s_Loaded;
 		}
 
+		std::vector<std::weak_ptr<Texture2D>>& Tracked() {
+			static std::vector<std::weak_ptr<Texture2D>> s_Tracked;
+			return s_Tracked;
+		}
+
 		// One key per file, however the path is written
 		std::string KeyOf(const std::string& path) {
 			std::error_code error;
@@ -135,6 +140,37 @@ namespace Lunex::TextureLibrary {
 			changed = true;
 		}
 		return changed;
+	}
+
+	void Track(const Ref<Texture2D>& texture) {
+		static size_t s_CleanAt = 64;
+		auto& tracked = Tracked();
+		if (tracked.size() >= s_CleanAt) {
+			std::erase_if(tracked, [](const std::weak_ptr<Texture2D>& held) { return held.expired(); });
+			s_CleanAt = std::max<size_t>(64, tracked.size() * 2);
+		}
+		tracked.push_back(texture);
+	}
+
+	std::vector<std::string> TrackedFiles() {
+		std::vector<std::string> files;
+		for (const auto& held : Tracked())
+			if (const Ref<Texture2D> texture = held.lock()) files.push_back(texture->GetPath());
+		return files;
+	}
+
+	bool ReloadTracked(const Texture2D::DecodedImage& image) {
+		if (!image.IsValid()) return false;
+		const std::string key = KeyOf(image.Path);
+		Ref<Texture2D> now;   // one image for all of them
+		for (const auto& held : Tracked()) {
+			const Ref<Texture2D> texture = held.lock();
+			if (!texture || KeyOf(texture->GetPath()) != key) continue;
+			if (!now) now = Texture2D::CreateFromDecoded(image);
+			if (!now->IsLoaded()) return false;
+			texture->TakeFrom(*now);
+		}
+		return now != nullptr;
 	}
 
 	Ref<Texture2D> Load(const std::string& path, bool color) {

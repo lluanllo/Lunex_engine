@@ -4,6 +4,7 @@
 #include "Core/JobSystem/JobSystem.h"
 #include "Interface/UIItems.h"
 #include "Project/Project.h"
+#include "Renderer/Textures/TextureLibrary.h"
 
 #include <unordered_map>
 
@@ -50,6 +51,7 @@ namespace Lunex {
 			m_Images.erase(m_Images.begin() + i);
 			if (!image.Data->IsValid()) return PreloadStep::More;   // (the log says why)
 			const Ref<Texture2D> texture = Texture2D::CreateFromDecoded(*image.Data);
+			TextureLibrary::Track(texture);
 			for (const entt::entity e : image.Users) {
 				auto* element = elementOf(e);
 				if (!element || element->ImagePath != image.Path) continue;
