@@ -260,6 +260,18 @@ float gCoat = 0.0, gCoatRough = 0.03; vec3 gCoatTint = vec3(1.0);
 float gSheen = 0.0, gSheenRough = 0.5; vec3 gSheenTint = vec3(1.0);
 vec4 gSubsurface = vec4(0.0);
 float gSunShadow = 1.0;
+// Normal of the face itself, without smoothing nor relief: how the light meets what is in the shadow maps
+// (0: not known, the shading normal is used)
+vec3 gFaceN = vec3(0.0);
+vec3 FaceNormal(vec3 N) { return dot(gFaceN, gFaceN) > 0.5 ? gFaceN : N; }
+// A face that is edge-on to the sun or looks away from it is in its own shadow, and there the shadow map only has
+// stripes. It shows where the smoothed normal says otherwise by far (elsewhere the light is as good as gone, and this
+// would show the faces of a round object). Light that goes through the surface does reach the other side
+float FaceShadow(vec3 N, vec3 L) {
+	if (dot(gFaceN, gFaceN) < 0.5 || gSubsurface.a > 0.0) return 1.0;
+	float face = dot(gFaceN, L);
+	return mix(1.0, smoothstep(0.0, 0.06, face), smoothstep(0.1, 0.3, dot(N, L) - face));
+}
 // Contact shadow towards the sun (deferred lighting: lib/contact_shadow.glsl; 1 elsewhere)
 float gSunContact = 1.0;
 // Screen-space ambient occlusion (deferred lighting; 1 elsewhere): besides the ambient light, it darkens the
@@ -299,6 +311,7 @@ vec3 Shade(vec3 P, vec3 N, vec3 V, vec3 albedo, vec3 F0, float metallic, float r
 	Surface styled = Surface(P, N, V, albedo, F0, metallic, roughness, ao, gl_FragCoord.xy * LnxValues[0].w);
 #endif
 	float NdotV = max(dot(N, V), 1e-4);
+	vec3 faceN = FaceNormal(N);
 	vec3 Lo = vec3(0.0);
 	gSunShadow = 1.0;
 	vec3 energy = SpecularEnergy(F0, roughness, NdotV);
@@ -322,7 +335,7 @@ vec3 Shade(vec3 P, vec3 N, vec3 V, vec3 albedo, vec3 F0, float metallic, float r
 				if (x >= 1.0) continue;
 				BoxLight b = EvalBoxLight(P, N, V, roughness, l.PosRange.xyz, l.DirType.xyz, l.Axis.xyz, l.Cone.x, range);
 				float shadow = 1.0;
-				if (l.Cone.z >= 0.0 && b.E + b.Spec > 1e-5) shadow = LocalShadowAt(int(l.Cone.z), 3, P, N, l.PosRange.xyz, 2.0 + 14.0 * clamp(b.Size / b.Distance, 0.0, 1.0));
+				if (l.Cone.z >= 0.0 && b.E + b.Spec > 1e-5) shadow = LocalShadowAt(int(l.Cone.z), 3, P, faceN, l.PosRange.xyz, 2.0 + 14.0 * clamp(b.Size / b.Distance, 0.0, 1.0));
 #ifdef LNX_STYLE_LIGHT
 				Lo += LNX_STYLE_LIGHT(styled, LightRay(b.L, l.Color.rgb * l.Color.w * b.Solid / PI, shadow, AREA));
 				continue;
@@ -366,9 +379,9 @@ vec3 Shade(vec3 P, vec3 N, vec3 V, vec3 albedo, vec3 F0, float metallic, float r
 #endif
 		vec3 radiance = l.Color.rgb * l.Color.w * att;
 		float shadow = 1.0;
-		if (sun && F.ShadowParams.x > 0.5) { shadow = SunShadow(P, N, Ld) * gSunContact; gSunShadow = shadow; }
+		if (sun && F.ShadowParams.x > 0.5) { shadow = FaceShadow(N, Ld); if (shadow > 0.0) shadow *= SunShadow(P, faceN, Ld) * gSunContact; gSunShadow = shadow; }
 		// (a light too faint here to matter needs no shadow)
-		else if (type != 0 && l.Cone.z >= 0.0 && max(radiance.r, max(radiance.g, radiance.b)) > 1e-4) shadow = LocalShadowAt(int(l.Cone.z), type, P, N, l.PosRange.xyz, 1.0);
+		else if (type != 0 && l.Cone.z >= 0.0 && max(radiance.r, max(radiance.g, radiance.b)) > 1e-4) shadow = LocalShadowAt(int(l.Cone.z), type, P, faceN, l.PosRange.xyz, 1.0);
 		if (type == 0) shadow *= CloudShadow(i, P) * SmokeShadow(i, P);
 		if (volumeCount() > 0) shadow *= VolumeShadow(P, Ld, type == 0 ? 1e4 : length(l.PosRange.xyz - P));
 #ifdef LNX_STYLE_LIGHT

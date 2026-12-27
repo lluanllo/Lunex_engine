@@ -165,6 +165,10 @@ These sprites are 4 to 7 cm at 11 m. Large ones that cover the screen in many la
 - A surface is a node of a material (`Mat.ShaderFile`, `Codegen/Nodes/CustomNodes.cpp`), so it goes wherever a graph goes, path tracer included. `MaterialAsset::UpdateShaderFiles` makes again, each frame, the materials whose file changed.
 - Cost, RTX 4070 Laptop, 1920x1080, three runs of 200 frames: lighting 0.77 ms with the light of the engine, 0.56 with Cartoon; effects 0.04 (Pixel Art, Old Screen), 0.12 (Outline), 0.16 (Comic Dots + Outline), 0.35 (Watercolour).
 
+**Two normals in a shadow** (Vulkan raster). The shadow maps are read with the normal of the face, not with the smoothed one nor that of the relief: `scene/lighting.frag` works it out from the depth (`FaceNormalAt`), blended materials from `dFdx` (`SetFaceNormal`), and `Shade` takes it in `gFaceN`. Where the smoothed normal looks at the sun and the face does not, `FaceShadow` darkens it: the map has only stripes there.
+
+**Relief of node materials.** Nothing in a material graph may use the derivatives of the card directly for a shape: they compare the pixels of a 2x2 block, and an edge comes out dotted. A graph with `UsesDerivatives` runs three times, at the pixel and one to each side, in every renderer (`material_graph/derivatives.glsl`; the raster ones wrap the code with `CompiledGraph::ScreenCode`). What does not feed a derivative is left out by the shader compiler: a wall of bricks that fills 1080p costs 0.003 ms more on an RTX 4070 Laptop.
+
 **Shadows of materials with holes** (Vulkan). A caster whose material uses alpha without blending (`DrawGatherer::AddCasterWithHoles`) goes into the shadow maps with a pipeline that evaluates it (`ScenePipelines::GetGraphCut`, `CUT` in `material/graph_end.glsl`). It does not use the coarse shadow triangles. Its values are part of the key of the cached tiles of local lights.
 
 **Gas domains** (`GasDomainComponent`, `GasSourceComponent`; `SceneRenderer/Gas/GasSimulation`, `Gather/GasGatherer`, `raster/gas`): fire, smoke and explosions solved in a box of voxels and ray marched. Vulkan only.
