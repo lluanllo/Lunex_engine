@@ -84,7 +84,7 @@ namespace Lunex::VulkanScene {
 
 	PathTraceInput MakeTraceInput(const VulkanRenderView& view, const SceneFrameData& data, uint32_t lightCount, const FrameResources& frame,
 		const FrameUBO& ubo, const EnvironmentTexture& environment) {
-		const PostProcessConfig& settings = PostProcessRenderer::GetConfig();
+		const PostProcessConfig& settings = PostProcessRenderer::ForView();
 		PathTraceInput in;
 		in.View = view.ViewID;
 		in.Width = view.Width;

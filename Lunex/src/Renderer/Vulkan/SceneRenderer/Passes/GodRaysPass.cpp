@@ -21,7 +21,7 @@ namespace Lunex::VulkanScene::Passes {
 	}
 
 	void GodRays(PassContext& pc, const SceneFrameData& data, const glm::mat4& viewProj) {
-		const PostProcessConfig& pp = PostProcessRenderer::GetConfig();
+		const PostProcessConfig& pp = PostProcessRenderer::ForView();
 		const ScenePipelines& pipes = pc.Pipelines();
 		const uint32_t W = pc.Width(), H = pc.Height();
 		if (!pc.View.PostProcess || !pp.EnableGodRays || pp.GodRaysIntensity <= 0.0f || !pipes.GodRaysPipe || !pipes.AddFilteredPipe || W < 32 || H < 32) return;

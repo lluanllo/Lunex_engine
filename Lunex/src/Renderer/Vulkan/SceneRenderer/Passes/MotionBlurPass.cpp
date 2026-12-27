@@ -13,7 +13,7 @@ namespace Lunex::VulkanScene::Passes {
 	}
 
 	void MotionBlur(PassContext& pc, const glm::mat4& viewProj, const glm::mat4& prevViewProj, bool meshMotion) {
-		const PostProcessConfig& pp = PostProcessRenderer::GetConfig();
+		const PostProcessConfig& pp = PostProcessRenderer::ForView();
 		const ScenePipelines& pipes = pc.Pipelines();
 		const uint32_t W = pc.Width(), H = pc.Height();
 		if (!pc.View.PostProcess || !pp.EnableMotionBlur || pp.MotionBlurShutter <= 0.0f || !pipes.MotionBlurPipe || W < 16 || H < 16) return;

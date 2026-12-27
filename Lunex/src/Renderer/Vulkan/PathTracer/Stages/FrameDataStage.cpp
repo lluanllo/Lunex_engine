@@ -29,7 +29,7 @@ namespace Lunex::PathTrace::Stages {
 		const TracerState& r = fc.State;
 		TraceView& v = fc.View;
 		const uint32_t W = p.W, H = p.H;
-		const float exposure = std::clamp(PostProcessRenderer::GetConfig().Exposure, 1e-6f, 1e6f);
+		const float exposure = std::clamp(PostProcessRenderer::ForView().Exposure, 1e-6f, 1e6f);
 		const glm::mat4 viewProj = in.Projection * in.ViewMatrix;
 
 		GPUFrame f{};

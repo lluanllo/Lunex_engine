@@ -28,6 +28,7 @@
 
 #include "Renderer/Pipeline/RenderPipeline.h"
 #include "Renderer/PostProcess/PostProcessRenderer.h"
+#include "Renderer/PostProcess/SceneLook.h"
 #include "Renderer/Texture.h"
 #include "Scene/Camera/CameraData.h"
 #include "Scene/Scene.h"
@@ -127,6 +128,7 @@ namespace Lunex {
 		SceneResources& r = Resources();
 		const auto t0 = std::chrono::high_resolution_clock::now();
 		const bool mainView = view.ViewID == 0;
+		PostProcessRenderer::SetView(view.ViewID < kPreviewFirstView ? LookFrom(scene, view.CameraPosition) : PostProcessRenderer::GetConfig());
 		Statistics stats;
 		r.FrameCounter++;
 		r.Meshes.SetClusters(r.Clusters.IsAvailable());
@@ -140,7 +142,7 @@ namespace Lunex {
 		stats.GpuMs = timer.ReadPrevious(stats.PassMs);
 		const PickResults picks{ &m_PickedEntity, &m_PickedRegion, &m_PickedRegionReady };
 		CollectPicks(fr, mainView, picks);
-		const bool eye = PostProcessRenderer::GetConfig().EnableEyeAdaptation && view.PostProcess && view.ViewID < kPreviewFirstView;
+		const bool eye = PostProcessRenderer::ForView().EnableEyeAdaptation && view.PostProcess && view.ViewID < kPreviewFirstView;
 		vt.EyeExposure = EyeMeter::Look(vt, fr, &scene, eye);
 
 		VulkanPathTracer& tracer = VulkanPathTracer::Get();
@@ -162,7 +164,7 @@ namespace Lunex {
 		FrameProfiler::Begin("Gather objects");
 		SceneFrameData& data = r.Gathered;
 		data.Clear();
-		const PostProcessConfig& pp = PostProcessRenderer::GetConfig();
+		const PostProcessConfig& pp = PostProcessRenderer::ForView();
 		GatherLights(scene, view, pathTrace || tracedLight, { pp.EmissiveLightIntensity, pp.EmissiveShadows }, r.Gas, r.Particles, data);
 		stats.Lights = static_cast<uint32_t>(data.Lights.size());
 		const glm::mat4 viewProj = view.Projection * view.View;
@@ -217,7 +219,7 @@ namespace Lunex {
 		FrameUBO ubo = MakeFrameUBO(view, viewProj, r, data, sunShadow, sun, prevViewProj);
 		ubo.Viewport = glm::vec4(static_cast<float>(res.Width), static_cast<float>(res.Height), 1.0f / res.Width, 1.0f / res.Height);
 		// Temporal anti-aliasing / upscaling: raster views of the editor (path traced ones accumulate on their own)
-		const bool temporalAA = view.PostProcess && PostProcessRenderer::GetConfig().AntiAliasing == 2 && !pathTrace && view.ViewID < kPreviewFirstView;
+		const bool temporalAA = view.PostProcess && PostProcessRenderer::ForView().AntiAliasing == 2 && !pathTrace && view.ViewID < kPreviewFirstView;
 		const glm::vec2 jitter = temporalAA || res.Method != Upscaler::None ? TemporalJitter(r.FrameCounter, res.Width, res.Height, res.JitterPhases) : glm::vec2(0.0f);
 		// (an image that is upscaled reads its textures as sharp as the size it is shown at)
 		ubo.Jitter = glm::vec4(jitter, std::log2(static_cast<float>(res.Width) / static_cast<float>(view.Width)), 0.0f);

@@ -15,6 +15,7 @@
 #include "Scene/Systems/WaterSystem.h"
 
 #include <glm/gtc/matrix_transform.hpp>
+#include <glm/gtx/component_wise.hpp>
 
 namespace Lunex::DebugGizmos {
 
@@ -159,6 +160,25 @@ namespace Lunex::DebugGizmos {
 				glm::vec3 to = joint.Created ? joint.RuntimeAnchorB : anchor + glm::vec3(0.0f, joint.RopeLength, 0.0f);
 				Renderer2D::DrawLine(anchor, to, color);
 			}
+		}
+	}
+
+	void DrawPostProcessZones(Scene& scene, Entity active) {
+		using Area = PostProcessZones::Area;
+		for (auto id : scene.GetAllEntitiesWith<PostProcessZoneComponent>()) {
+			Entity e{ id, &scene };
+			const auto& zone = e.GetComponent<PostProcessZoneComponent>();
+			if (scene.IsHidden(id) || zone.Area == Area::Everywhere) continue;
+			const auto draw = [&](const glm::mat4& world, const glm::vec4& color) {
+				if (zone.Area == Area::Box) Renderer2D::DrawWireBox(world, color);
+				else Renderer2D::DrawWireSphere(world, color);
+			};
+			const glm::vec4 color = zone.Enabled ? glm::vec4(1.0f, 0.62f, 0.25f, e == active ? 0.95f : 0.3f) : glm::vec4(0.6f, 0.6f, 0.6f, 0.35f);
+			const glm::mat4 world = scene.GetWorldTransform(e);
+			draw(world, color);
+			if (e != active || zone.FadeDistance <= 0.0f) continue;
+			const glm::vec3 size(glm::length(glm::vec3(world[0])), glm::length(glm::vec3(world[1])), glm::length(glm::vec3(world[2])));
+			if (glm::compMin(size) > 1e-4f) draw(world * glm::scale(glm::mat4(1.0f), 1.0f + 2.0f * zone.FadeDistance / size), glm::vec4(glm::vec3(color), 0.35f));
 		}
 	}
 

@@ -414,6 +414,13 @@ namespace Lunex::Blueprint::Detail {
 		action("BP.SetForceField", "Set Force Field", "Physics", 190.0f, { Target(), P("Enabled", PinType::Bool, glm::vec4(1.0f)), PF("Strength", 8.0f) }, {}, [](Exec& x, const Node& n) {
 			if (auto* f = Get<ForceFieldComponent>(x.E(n))) { f->Enabled = x.B(n, "Enabled"); f->Strength = x.F(n, "Strength"); }
 		}).Description = "Strength: m/s of the air, or m/s2 of a push or a magnet";
+		action("BP.SetPostZone", "Set Post Process Zone", "Rendering", 210.0f, { Target(), P("Enabled", PinType::Bool, glm::vec4(1.0f)), PF("Weight", 1.0f) }, {}, [](Exec& x, const Node& n) {
+			if (auto* zone = Get<PostProcessZoneComponent>(x.E(n))) { zone->Enabled = x.B(n, "Enabled"); zone->Weight = glm::clamp(x.F(n, "Weight"), 0.0f, 1.0f); }
+		}).Description = "Weight: how much of its settings the image takes, 0 to 1";
+		action("BP.SetPostValue", "Set Post Process Value", "Rendering", 220.0f, { Target(), Str("Setting", "Saturation"), P("Value", PinType::Vec3) }, {}, [](Exec& x, const Node& n) {
+			auto* zone = Get<PostProcessZoneComponent>(x.E(n));
+			if (zone && !zone->Set(x.S(n, "Setting"), x.V3(n, "Value"))) LNX_LOG_WARN("Set Post Process Value: there is no setting '{0}'", x.S(n, "Setting"));
+		}).Description = "A setting of a Post Process Zone by its name (Exposure, Saturation, BloomIntensity...). X alone but for a colour";
 		action("BP.LeaveDecal", "Leave Decal", "Rendering", 210.0f, { Str("Material", "Materials/Decals/BulletHole.lumat"), P("Point", PinType::Vec3), P("Normal", PinType::Vec3, glm::vec4(0, 1, 0, 0)), PF("Size", 0.2f), PF("Turn", 0.0f), PF("Life", 0.0f), P("On", PinType::Entity) }, { P("Mark", PinType::Int) }, [](Exec& x, const Node& n) {
 			auto* decals = x.SceneRef->GetSystem<DecalSystem>();
 			if (!decals) return;

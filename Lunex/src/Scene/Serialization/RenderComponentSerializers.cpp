@@ -504,6 +504,29 @@ namespace Lunex::ComponentSerializers::Entries {
 		return use;
 	}
 
+	ComponentSerializer PostProcessZone() {
+		return ComponentSerializer::For<PostProcessZoneComponent>("PostProcessZoneComponent",
+			[](YAML::Emitter& out, const PostProcessZoneComponent& c) {
+				YamlFields::WriteEnum(out, "Area", c.Area);
+				LNX_POST_ZONE_FIELDS(LNX_YAML_WRITE_FIELD)
+				out << YAML::Key << "Values" << YAML::Value << YAML::BeginMap;
+				for (const PostProcessOverride& v : c.Values) out << YAML::Key << v.Name << YAML::Value << v.Value;
+				out << YAML::EndMap;
+			},
+			[](const YAML::Node& node, Entity entity) {
+				constexpr const char* kName = "PostProcessZoneComponent";
+				auto& c = entity.AddOrReplaceComponent<PostProcessZoneComponent>();
+				YamlFields::ReadEnum(node, "Area", c.Area);
+				LNX_POST_ZONE_FIELDS(LNX_YAML_READ_FIELD)
+				if (const YAML::Node values = node["Values"]; values && values.IsMap())
+					for (const auto& value : values) {
+						PostProcessOverride own{ value.first.as<std::string>() };
+						YamlFields::Read(values, own.Name.c_str(), own.Value, kName);
+						c.Values.push_back(std::move(own));   // (one this version does not know is kept)
+					}
+			});
+	}
+
 	ComponentSerializer RenderStyle() {
 		return ComponentSerializer::For<RenderStyleComponent>("RenderStyleComponent",
 			[](YAML::Emitter& out, const RenderStyleComponent& c) {

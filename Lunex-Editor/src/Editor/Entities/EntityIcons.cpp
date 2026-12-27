@@ -23,6 +23,7 @@ namespace Lunex::EntityIcons {
 		if (entity.HasComponent<ParticleSystemComponent>() || entity.HasComponent<GasDomainComponent>() || entity.HasComponent<GasSourceComponent>()) return Icon::EntityParticles;
 		if (entity.HasComponent<ForceFieldComponent>()) return Icon::Wind;
 		if (entity.HasComponent<DecalComponent>()) return Icon::AssetMaterial;
+		if (entity.HasComponent<PostProcessZoneComponent>()) return Icon::Palette;
 		if (entity.HasComponent<SpriteRendererComponent>() || entity.HasComponent<CircleRendererComponent>()) return Icon::EntitySprite;
 		if (entity.HasComponent<TextComponent>()) return Icon::AssetFont;
 		if (entity.HasComponent<EnvironmentComponent>()) return Icon::EntityEnvironment;
@@ -41,6 +42,7 @@ namespace Lunex::EntityIcons {
 			case Icon::EntitySprite:      return IM_COL32(110, 210, 150, 255);
 			case Icon::EntityParticles:   return IM_COL32(240, 120, 220, 255);
 			case Icon::Wind:
+			case Icon::Palette:
 			case Icon::EntityEnvironment: return IM_COL32(120, 200, 230, 255);
 			case Icon::AssetFont:         return IM_COL32(225, 225, 232, 255);
 			case Icon::AssetPrefab:       return IM_COL32(64, 189, 235, 255);
@@ -51,6 +53,7 @@ namespace Lunex::EntityIcons {
 	const char* KindOf(Entity entity) {
 		switch (IconOf(entity)) {
 			case Icon::EntityGroup:       return "Group";
+			case Icon::Palette:           return "Post Process Zone";
 			case Icon::EntityCamera:      return "Camera";
 			case Icon::EntitySun:         return "Directional Light";
 			case Icon::EntitySpotLight:   return "Spot Light";

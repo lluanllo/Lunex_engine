@@ -53,7 +53,14 @@ layout(std140, binding = 0) uniform CompositeParams {
 	float u_CompPad0;
 	float u_CompPad1;
 	float u_CompPad2;
+	// Colour grading (ColorGrade.h)
+	vec4  u_GradeWhite;
+	vec4  u_GradeShadows;
+	vec4  u_GradeMids;
+	vec4  u_GradeHighlights;
 };
+
+#include "../../shared/color_grade.glsl"
 
 // ============ TONE MAP FUNCTIONS ============
 
@@ -168,7 +175,7 @@ void main() {
 	if (u_FlareIntensity > 0.0) color += texture(u_FlareTexture, v_TexCoords).rgb * u_FlareIntensity;
 
 	// Exposure
-	color *= u_Exposure;
+	color = GradeColor(color * u_Exposure, u_GradeWhite, u_GradeShadows, u_GradeMids, u_GradeHighlights);
 
 	// Tone mapping
 	if (u_ToneMapOperator == 0) {
