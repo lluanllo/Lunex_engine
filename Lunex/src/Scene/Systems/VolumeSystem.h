@@ -24,6 +24,7 @@ namespace Lunex {
 
 	private:
 		SceneContext* m_Context = nullptr;
+		uint64_t m_Thundered = 0;   // the last lightning whose thunder is on its way
 		static inline std::string s_Name = "VolumeSystem";
 	};
 

@@ -28,6 +28,7 @@
 #include "Scene/Lighting/LightSystem.h"
 #include "Scene/Systems/UISystem.h"
 #include "Scene/Systems/SceneRenderSystem.h"
+#include "Renderer/Sky/Lightning.h"
 #include "Scene/World/World.h"
 #include "Renderer/Outline/OutlineRenderer.h"
 #include "Renderer/Deferred/DeferredRenderer.h"
@@ -433,6 +434,11 @@ namespace Lunex {
 		if (m_Scenes.IsEditing() || m_Scenes.IsPlaying()) m_ScriptCompiler.Update(ts, m_Scenes.Active().get(), m_Scenes.IsPlaying());
 		InputManager::Get().Update(ts);
 
+		if (m_Scenes.IsEditing()) {   // (the lightning that the World page tries; a running scene moves its own)
+			WorldLightning::Get().Eye = m_EditorCamera.GetPosition();
+			WorldLightning::Get().Ahead = m_EditorCamera.GetForwardDirection();
+			WorldLightning::AdvanceCalled(ts);
+		}
 		World::Get().ApplyIfChanged();   // the World graph (Settings > World, World Nodes, undo) into the sky
 		ResizeViewport();
 		RenderViewport(ts);

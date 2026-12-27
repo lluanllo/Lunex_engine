@@ -24,11 +24,19 @@ float ToSky(vec3 p, float h) {
 	return (min(a * 3.0, 1.0) * 0.16 + min(b * 3.0, 1.0) * 0.22) * C.Layer.y * C.Medium.x;
 }
 
+// Light of a lightning of brightness 1 that gets to p through the cloud: it scatters so many times that it goes everywhere
+float FlashReaching(vec3 p) {
+	vec3 d = p - F.FlashAt.xyz;
+	float r2 = dot(d, d);
+	return 90000.0 / (r2 + 90000.0) * exp(-sqrt(r2) / 1400.0);
+}
+
 // rgb light toward `origin`, a transmittance; up to `surface` (meters). seen: how far the clouds are, 0 without any.
-// `noise` (0..1) moves the steps
-vec4 CloudsAlong(vec3 origin, vec3 rd, float surface, float noise, out float seen) {
+// flash: what they send of a lightning of brightness 1 (F.FlashAt). `noise` (0..1) moves the steps
+vec4 CloudsAlong(vec3 origin, vec3 rd, float surface, float noise, out float seen, out float flash) {
 	vec4 light = vec4(0.0, 0.0, 0.0, 1.0);
-	seen = 0.0;
+	seen = flash = 0.0;
+	bool storm = F.Flash.w > 0.5;
 	RayHeight ray = HeightAlong(origin, rd);
 	float t0, t1, reach = C.Sun.w * 2.5;
 	bool sunUp = C.Sun.y > -0.05;
@@ -89,6 +97,7 @@ vec4 CloudsAlong(vec3 origin, vec3 rd, float surface, float noise, out float see
 			float Ts = exp(-sigma * dt);
 			float gathered = T * (1.0 - Ts);
 			L_ += S * gathered;
+			if (storm) flash += FlashReaching(p) * gathered * (1.0 - 0.5 * crease);
 			far += (t - dt) * gathered; weight += gathered;
 			T *= Ts;
 			if (T < 0.01) { T = 0.0; break; }
@@ -98,6 +107,7 @@ vec4 CloudsAlong(vec3 origin, vec3 rd, float surface, float noise, out float see
 			// Air in front of them: they fade into the sky that is behind
 			float clear = exp(-pow(seen / C.Sun.w, 1.5));
 			light = vec4(L_ * clear, 1.0 - (1.0 - T) * clear);
+			flash *= clear;
 		}
 	}
 	// Ice clouds: a sheet high above

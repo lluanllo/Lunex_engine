@@ -16,7 +16,7 @@ layout(push_constant) uniform CloudParams {
 	vec4 Sun;        // xyz toward the sun, w distance (m) at which they fade into the sky
 	vec4 SunLight;   // rgb, w ground (world y)
 	vec4 Wind;       // xy offset (m), zw how far it moved since the last frame
-	ivec4 Info;      // frame, 1 = depth holds GL z | 2 = the history can be used, steps of the view ray, of the light ray
+	ivec4 Info;      // frame, 1 = depth holds GL z | 2 = the history can be used | frames the lightning has been the same << 8, steps of the view ray, of the light ray
 	vec4 Shadow;     // the shadow map: xy its center (world xz), z its size. The march: rgb light lost at each scattering, w variation
 } C;
 

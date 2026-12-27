@@ -1,6 +1,7 @@
 #include "stpch.h"
 #include "VolumeGatherer.h"
 
+#include "Renderer/Sky/Lightning.h"
 #include "Renderer/Sky/SkyState.h"
 #include "Renderer/Vulkan/VulkanSceneRenderer.h"
 #include "Scene/Scene.h"
@@ -149,11 +150,39 @@ namespace Lunex::VulkanScene {
 			s.ToSun = -glm::normalize(glm::vec3(light.DirType));
 			s.SunColor = glm::vec3(light.Color) * light.Color.w;
 		}
+
+		// The lightning of the clouds. While it shines more than the sun of the scene, that light is the lightning's: with its
+		// shadows, and the clouds under it hide nothing
+		void GatherLightning(const VulkanRenderView& view, SceneFrameData& data) {
+			const LightningStrike* strike = data.Clouds.Enabled && view.DrawSky && view.ViewID < kPreviewFirstView ? WorldLightning::Now() : nullptr;
+			if (!strike) return;
+			const float power = strike->Brightness() * strike->Power * std::max(WorldClouds::Get().Params.LightningPower, 0.0f);
+			const glm::vec3 color(0.72f, 0.82f, 1.0f);
+			data.Clouds.Flash = strike->ID;
+			data.Flash = glm::vec4(color * power * 5.0f, 1.0f);
+			data.FlashAt = glm::vec4(strike->At, 0.0f);
+			data.FlashFoot = glm::vec4(strike->Foot, strike->Bolt ? static_cast<float>(strike->Seed % 65536u) : -1.0f);
+			int sun = data.SunIndex;
+			for (size_t i = 0; sun < 0 && i < data.Lights.size(); i++)
+				if (static_cast<int>(data.Lights[i].DirType.w) == 0) sun = static_cast<int>(i);
+			if (sun < 0 || power <= 0.0f) return;
+			GPULight& light = data.Lights[sun];
+			glm::vec3 to = view.CameraPosition - strike->At;
+			const float away = std::max(glm::length(to) / 1500.0f, 0.6f), given = 4.5f * power / (away * away);
+			const float had = light.Color.w * std::max(light.Color.r, std::max(light.Color.g, light.Color.b)) * (1.0f - data.Clouds.Coverage * data.Clouds.Shadow * 0.8f);
+			if (given <= had) return;
+			// (never so low that its shadows go on for ever)
+			to.y = std::min(to.y, -0.2f * glm::length(glm::vec2(to.x, to.z)) - 1.0f);
+			light.DirType = glm::vec4(glm::normalize(to), light.DirType.w);
+			light.Color = glm::vec4(color, given + had);
+			data.Clouds.SunLight = -1;
+		}
 	}
 
 	void GatherVolumes(Scene& scene, const VulkanRenderView& view, SceneFrameData& data) {
 		if (!view.PostProcess) return;   // previews: clear air, as with the World Volume
 		GatherClouds(data);
+		GatherLightning(view, data);
 		std::vector<Candidate> found;
 		AddComponentVolumes(scene, view.CameraPosition, found);
 		AddParticleVolumes(scene, view.CameraPosition, found, data.VolumeParticles);

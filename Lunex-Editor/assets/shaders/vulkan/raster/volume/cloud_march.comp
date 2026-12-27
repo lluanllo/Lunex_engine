@@ -21,9 +21,9 @@ void main() {
 	float surface = CloudSurface(uv, origin, rd, depth);
 
 	float noise = fract(52.9829189 * fract(dot(vec2(at), vec2(0.06711056, 0.00583715))) + float(C.Info.x >> 2) * 0.61803399);
-	float seen;
-	vec4 light = CloudsAlong(origin, rd, surface, noise, seen);
+	float seen, flash;
+	vec4 light = CloudsAlong(origin, rd, surface, noise, seen, flash);
 	bool hidden = seen <= 0.0 && surface < 1e8;   // a surface was in front of whatever there is
 	imageStore(uOut, ivec3(at, 0), light);
-	imageStore(uOut, ivec3(at, 1), vec4(seen * 0.001, hidden ? 1.0 : 0.0, 0.0, 0.0));
+	imageStore(uOut, ivec3(at, 1), vec4(seen * 0.001, hidden ? 1.0 : 0.0, flash, 0.0));
 }

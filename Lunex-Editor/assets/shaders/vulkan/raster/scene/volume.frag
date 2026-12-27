@@ -6,7 +6,7 @@
 // glow; the local volumes shadow the light that crosses them (themselves, the fog behind them).
 // PP.Flags.x mode: 0 march, 1 blur along PP.B.zw (texels of the volume image), 2 apply (upsample),
 //   3 apply the fog alone (no local volumes: straight from the grid)
-//   4 the cloud layer over the sky (volume/cloud_resolve.comp; tFog holds it: light, then distance in km)
+//   4 the cloud layer over the sky (volume/cloud_resolve.comp; tFog holds it: light, then distance in km), with its lightning
 //   5 the sun, the moon and the stars (lib/stars.glsl, which says what the constants are then)
 // PP.A: -, frame, -, 1 = depth holds GL z. PP.B.xy: texel of the volume image. PP.C: the fog grid (columns, rows,
 // slices, pixels per column). Set 1: tA = volume image (blur, apply), tDepth = scene depth
@@ -28,6 +28,7 @@ layout(push_constant) uniform Params { vec4 A; vec4 B; vec4 C; ivec4 Flags; mat4
 #include "../lib/fog_grid.glsl"
 #include "../lib/air_light.glsl"
 #include "../lib/stars.glsl"
+#include "../lib/bolt.glsl"
 
 // Distance along the view axis (bilateral weights)
 float ViewDepth(vec2 uv) { return -(F.View * vec4(WorldAt(uv, textureLod(tDepth, uv, 0.0).r), 1.0)).z; }
@@ -159,7 +160,19 @@ vec4 ApplyClouds(vec2 uv) {
 		float far = textureLod(tFog, vec3(uv, 0.75), 0.0).r * 1000.0;
 		seen = far > 0.0 ? smoothstep(0.8, 1.2, length(WorldAt(uv, depth) - WorldAt(uv, 0.0)) / max(far, 1.0)) : 0.0;
 	}
-	return vec4(v.rgb, 1.0 - v.a) * seen;
+	vec4 clouds = vec4(v.rgb, 1.0 - v.a) * seen;
+	if (F.Flash.r <= 0.0) return clouds;
+	// The clouds lit from inside, and the bolt under them (over what is behind it, under what is in front)
+	vec2 where = textureLod(tFog, vec3(uv, 0.75), 0.0).ra;
+	clouds.rgb += F.Flash.rgb * where.y * seen;
+	if (F.FlashFoot.w >= 0.0) {
+		vec3 from = WorldAt(uv, 0.0), rd = normalize(WorldAt(uv, 1.0) - from);
+		float far;
+		float bolt = Bolt(from, rd, far);
+		if (bolt > 0.0 && (depth >= 1.0 || length(WorldAt(uv, depth) - from) > far))
+			clouds.rgb += F.Flash.rgb * bolt * (where.x > 0.0 && where.x * 1000.0 < far ? v.a : 1.0);
+	}
+	return clouds;
 }
 
 void main() {

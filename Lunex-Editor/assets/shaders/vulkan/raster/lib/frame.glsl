@@ -53,6 +53,10 @@ layout(set = 0, binding = 0) uniform FrameData {
 	// Shadow of the smoke (SmokeShadow, lib/shading.glsl)
 	mat4 SmokeMap;      // world to its map: xy -1..1, z meters along the light
 	vec4 SmokeInfo;     // x index of the light, y 1 = in use, z thinnest smoke it can tell (meters)
+	// Lightning in the clouds (Sky/Lightning)
+	vec4 Flash;         // rgb its light now, w 1 = there is one, maybe about to begin
+	vec4 FlashAt;       // xyz where it is
+	vec4 FlashFoot;     // xyz where its bolt ends, w its seed (below 0: no bolt)
 } F;
 struct Light { vec4 PosRange; vec4 DirType; vec4 Color; vec4 Cone; vec4 Axis; };   // area: DirType.xyz / Axis.xyz = box half axes X / Y, Cone.x = half Z
 layout(set = 0, binding = 1, std430) readonly buffer Lights { Light L[]; };

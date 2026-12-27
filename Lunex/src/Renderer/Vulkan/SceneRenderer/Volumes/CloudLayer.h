@@ -30,18 +30,21 @@ namespace Lunex::VulkanScene {
 		float Absorption = 0.0f, Variation = 0.0f;
 		glm::vec2 Wind{ 0.0f };          // how far it took them
 		int Seed = 0;
+		uint64_t Flash = 0;              // the lightning whose light they get ready (0 = none)
 		int SunLight = -1;               // index in the frame's lights (-1 = no sun)
 		glm::vec3 ToSun{ 0.0f, 1.0f, 0.0f }, SunColor{ 0.0f };
 	};
 
 	// The clouds of one view (images of two slices: light + transmittance; distance in km, hidden by a surface,
-	// frames seen)
+	// frames seen, light of a lightning of brightness 1)
 	struct CloudView {
 		std::unique_ptr<Image3D> Traced;       // this frame's rays: a quarter of the view's size
 		std::unique_ptr<Image3D> History[2];   // half its size, [0] = newest
 		bool Valid = false;                    // History[0] is last frame's
 		glm::vec2 Wind{ 0.0f };
 		uint32_t Frame = 0;
+		uint64_t Flash = 0;                    // CloudSettings::Flash of the last frame, and for how many
+		int FlashFrames = 0;
 	};
 
 	struct CloudInput {

@@ -234,7 +234,9 @@ namespace Lunex::VulkanScene {
 		// (a jump of the wind is another sky)
 		const bool history = in.KeepHistory && view.Valid && glm::length(moved) < 500.0f;
 		push.Shadow = MarchShadow(c);
-		push.Info = glm::ivec4(static_cast<int>(view.Frame++ & 1023), (VulkanContext::Get().HasDepthClipControl() ? 1 : 0) | (history ? 2 : 0),
+		view.FlashFrames = c.Flash == view.Flash ? std::min(view.FlashFrames + 1, 255) : 0;
+		view.Flash = c.Flash;
+		push.Info = glm::ivec4(static_cast<int>(view.Frame++ & 1023), (VulkanContext::Get().HasDepthClipControl() ? 1 : 0) | (history ? 2 : 0) | view.FlashFrames << 8,
 			std::clamp(Quality::Scaled(kViewSteps, Quality::Get().VolumeSteps), 16, 160), kLightSteps);
 		Run(cmd, March, in, march, push, w, h);
 		Run(cmd, Resolve, in, resolve, push, w * 2, h * 2);

@@ -542,6 +542,12 @@ namespace Lunex {
 		float Variation = 0.4f;                                                 // from one cloud to another
 	};
 
+	// The lightning of the clouds
+	struct StormValues {
+		float Lightning = 0.0f;                                                 // strikes per minute, 0 to 40
+		float Power = 1.0f, Thunder = 1.0f;                                     // how bright, how loud
+	};
+
 	// "Lunex.World": the sky and the fog while the game runs (the scene's World is back when it stops)
 	struct WorldService {
 		uint32_t Size;
@@ -562,6 +568,9 @@ namespace Lunex {
 		void  (*SetClouds)(const CloudValues* clouds);
 		void  (*GetCloudLook)(CloudLook* out);
 		void  (*SetCloudLook)(const CloudLook* look);
+		void  (*GetStorm)(StormValues* out);
+		void  (*SetStorm)(const StormValues* storm);
+		void  (*StrikeLightning)(const float* xyz, float power);                // ends there; seen on this machine
 	};
 
 	// "Lunex.Settings": any option of the project settings by its path ("Section.Field",
@@ -1790,6 +1799,11 @@ namespace Lunex {
 		void SetClouds(const CloudValues& c) { if (m_T) m_T->SetClouds(&c); }
 		CloudLook GetCloudLook() const      { CloudLook c; if (m_T) m_T->GetCloudLook(&c); return c; }
 		void SetCloudLook(const CloudLook& c) { if (m_T) m_T->SetCloudLook(&c); }
+		// The storm of the clouds, and one lightning that ends at a point, whatever the storm does. The thunder comes by itself,
+		// as late as it is far. They need the Volumetric Clouds of the World (Vulkan)
+		StormValues GetStorm() const        { StormValues s; if (m_T) m_T->GetStorm(&s); return s; }
+		void SetStorm(const StormValues& s) { if (m_T) m_T->SetStorm(&s); }
+		void StrikeLightning(const Vec3& at, float power = 1.0f) { const float p[3] = { at.x, at.y, at.z }; if (m_T) m_T->StrikeLightning(p, power); }
 
 	private:
 		const WorldService* m_T;
