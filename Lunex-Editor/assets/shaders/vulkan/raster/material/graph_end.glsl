@@ -30,6 +30,7 @@ void main() {
 	gSheen = clamp(gm.Sheen, 0.0, 1.0); gSheenRough = gm.SheenRoughness; gSheenTint = gm.SheenTint;
 	gAniso = clamp(gm.Anisotropy, 0.0, 1.0); gTangent = tangent;
 	vec3 V = ViewDir(vPos);
+	SetFaceNormal(V);
 	vec3 color = Shade(vPos, N, V, albedo, F0, metallic, roughness, ao) + max(gm.Emission, vec3(0.0));
 	// Transmission: the opaque scene seen through the surface (refracted), blurred by roughness
 	if (transmission > 0.0) {

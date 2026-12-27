@@ -573,7 +573,7 @@ namespace Lunex::VulkanScene {
 		if (gp.Pipeline || gp.Failed) return gp;
 		if (GraphBudgetMs >= 0.0f && m_GraphMs > GraphBudgetMs) { m_GraphsWaiting.insert(key); return gp; }
 		const auto began = std::chrono::steady_clock::now();
-		std::string source = RasterShaderSource("material/graph_begin.glsl") + compiled.Code + RasterShaderSource("material/graph_end.glsl");
+		std::string source = RasterShaderSource("material/graph_begin.glsl") + compiled.ScreenCode() + RasterShaderSource("material/graph_end.glsl");
 		if (style) StyleSource::Insert(source, *style, StyleSource::Api::Vulkan);
 		char name[64];
 		snprintf(name, sizeof(name), "graph_%016llx_%s.frag", static_cast<unsigned long long>(compiled.CodeHash), forward ? "fwd" : "opq");
@@ -611,7 +611,7 @@ namespace Lunex::VulkanScene {
 		if (compiled && GraphBudgetMs >= 0.0f && m_GraphMs > GraphBudgetMs) { m_GraphsWaiting.insert(key ^ 0x5DECA1ull); return decal; }
 		const auto began = std::chrono::steady_clock::now();
 		char name[64] = "decal.frag";
-		std::string source = compiled ? RasterShaderSource("material/graph_begin.glsl") + compiled->Code + RasterShaderSource("material/graph_end.glsl") : RasterShaderSource("mesh/mesh.frag");
+		std::string source = compiled ? RasterShaderSource("material/graph_begin.glsl") + compiled->ScreenCode() + RasterShaderSource("material/graph_end.glsl") : RasterShaderSource("mesh/mesh.frag");
 		if (compiled) snprintf(name, sizeof(name), "graph_%016llx_decal.frag", static_cast<unsigned long long>(compiled->CodeHash));
 		PipelineDesc d;
 		d.VS = CompileModule(RasterShaderSource("decal/decal.vert"), VS, "decal.vert");

@@ -72,6 +72,9 @@ namespace Lunex {
 			bool UsesTime = false;         // animated
 			bool CastsTintedShadow() const { return ShadowTint.x + ShadowTint.y + ShadowTint.z > 0.003f; }
 			bool IsValid() const { return Errors.empty() && !Code.empty(); }
+			// Code for a fragment stage of the raster renderers: with relief, the graph also runs at the pixels next to
+			// this one (shift_begin.glsl). It goes after the LNX_ inputs and lnx_light, and before the main()
+			std::string ScreenCode() const;
 		};
 
 		CompiledGraph Compile(const Graph::NodeGraph& graph);

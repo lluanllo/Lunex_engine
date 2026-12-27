@@ -383,6 +383,10 @@ namespace Lunex::MaterialGraph {
 		return out;
 	}
 
+	std::string CompiledGraph::ScreenCode() const {
+		return UsesDerivatives ? ShaderSource::Load("material_graph/shift_begin.glsl") + Code + ShaderSource::Load("material_graph/shift_end.glsl") : Code;
+	}
+
 	CompiledGraph CompilePreviews(const NodeGraph& graph, std::vector<ID>& order) {
 		CompiledGraph out;
 		GlslGenerator gen(graph, out);
@@ -502,8 +506,8 @@ namespace Lunex::MaterialGraph {
 
 		const char* tmpl = mode == Mode::Deferred ? "assets/shaders/opengl/deferred/geometry.glsl" : "assets/shaders/opengl/forward/mesh.glsl";
 		const char* extra = mode == Mode::ForwardHDR ? "LNX_FORWARD_HDR" : nullptr;
-		const std::string vs = BuildShaderSource(tmpl, m_Compiled.Code, "VERTEX", extra);
-		std::string fs = BuildShaderSource(tmpl, m_Compiled.Code, "FRAGMENT", extra);
+		const std::string vs = BuildShaderSource(tmpl, m_Compiled.ScreenCode(), "VERTEX", extra);
+		std::string fs = BuildShaderSource(tmpl, m_Compiled.ScreenCode(), "FRAGMENT", extra);
 		if (style && !fs.empty()) StyleSource::Insert(fs, *style, StyleSource::Api::OpenGL);
 		if (vs.empty() || fs.empty()) { m_ShaderFailed = true; return nullptr; }
 

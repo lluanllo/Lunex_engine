@@ -58,7 +58,7 @@ float SunShadowReach(vec3 p, int c) {
 	return 1.0 - smoothstep(0.85 * far, far, d);
 }
 
-// Sun light reaching P (surface of normal N, Ld towards the sun): 1 lit, 0 in shadow
+// Sun light reaching P (on a face of normal N: not the smoothed one; Ld towards the sun): 1 lit, 0 in shadow
 float SunShadow(vec3 P, vec3 N, vec3 Ld) {
 	float noise = SunShadowNoise();
 	int c = SunCascadeOf(P, noise);
@@ -72,7 +72,7 @@ float SunShadow(vec3 P, vec3 N, vec3 Ld) {
 	if (!SunCascadeCoord(c, p, uv, depth)) return 1.0;
 	float tileTexel = 2.0 * F.ShadowParams.y;            // a texel in tile uv
 	float sunRadius = F.ShadowParams.w;                  // tan of the sun's angular radius
-	float slope = min(sqrt(max(1.0 - NdotL * NdotL, 0.0)) / max(NdotL, 0.05), 3.0);   // tan of the light's angle
+	float slope = min(sqrt(max(1.0 - NdotL * NdotL, 0.0)) / max(NdotL, 0.05), 8.0);   // tan of the light's angle
 	float phi = noise * 6.2831853;
 
 	// ---- What blocks the light, on average (depths in world units from the light) ----

@@ -44,6 +44,15 @@ layout(set = 1, binding = 9) uniform sampler2D u_GraphTex9;
 layout(set = 1, binding = 10) uniform sampler2D u_GraphTex10;
 layout(set = 1, binding = 11) uniform sampler2D u_GraphTex11;
 
+#ifndef CUT
+// (lib/shading.glsl) The face that is seen, toward the camera like the normal of the material
+void SetFaceNormal(vec3 V) {
+	vec3 n = cross(dFdx(vPos), dFdy(vPos));
+	float l = length(n);
+	gFaceN = l > 1e-20 ? n * ((dot(n, V) < 0.0 ? -1.0 : 1.0) / l) : vec3(0.0);
+}
+#endif
+
 // Shader to RGB: full lighting of a closure
 vec3 lnx_light(vec3 albedo, float metallic, float roughness, float specular, vec3 N, float ao) {
 #ifdef CUT
@@ -52,6 +61,7 @@ vec3 lnx_light(vec3 albedo, float metallic, float roughness, float specular, vec
 	vec3 V = ViewDir(vPos);
 	roughness = max(roughness, 0.045);
 	vec3 F0 = mix(vec3(0.08 * specular), albedo, metallic);
+	SetFaceNormal(V);
 	return Shade(vPos, N, V, albedo, F0, metallic, roughness, ao);
 #endif
 }
