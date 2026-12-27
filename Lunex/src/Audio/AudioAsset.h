@@ -142,6 +142,8 @@ namespace Lunex {
 
 		// .luaudio or any audio file (an asset with that only clip). Cached, reloaded when the file changes.
 		static Ref<AudioAsset> GetOrLoad(const std::filesystem::path& path);
+		// The changes made here are thrown away: the next GetOrLoad reads the file
+		void Forget() { m_Time = {}; }
 		static Ref<AudioAsset> CreateNew(const std::filesystem::path& path, const std::vector<std::string>& clips = {});
 		// Absolute path of a stored one (relative to the active project)
 		static std::filesystem::path Resolve(const std::string& stored);

@@ -76,6 +76,8 @@ namespace Lunex {
 		bool Save();
 		static Ref<DataTableAsset> Load(const std::filesystem::path& path);
 		static Ref<DataTableAsset> GetOrLoad(const std::filesystem::path& path);   // shared; reloads a file that changed on disk
+		// The changes made here are thrown away: the next GetOrLoad reads the file
+		void Forget();
 		static Ref<DataTableAsset> CreateNew(const std::filesystem::path& path);
 
 	private:

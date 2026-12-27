@@ -129,7 +129,7 @@ namespace Lunex::AI {
 			const YAML::Node data = YAML::LoadFile(path.string());
 			auto tree = CreateRef<BehaviorTree>();
 			tree->Path = path;
-			tree->Name = data["BehaviorTree"].as<std::string>(path.stem().string());
+			tree->Name = path.stem().string();   // the one inside is old in a copied or renamed file
 			tree->Keys = ReadKeys(data["Blackboard"]);
 			tree->Graph = std::make_shared<NodeGraph>(&BehaviorRegistry());
 			if (data["Graph"]) tree->Graph->Deserialize(data["Graph"]);

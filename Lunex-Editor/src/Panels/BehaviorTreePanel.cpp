@@ -122,6 +122,15 @@ namespace Lunex {
 		}
 	}
 
+	void BehaviorTreePanel::CollectDocuments(OpenDocuments& out) {
+		if (!m_Tree) return;
+		out.push_back({ m_Tree->Path, m_Dirty, [this] { Save(); return !m_Dirty; }, [this] {
+			m_Tree->Forget();
+			m_Tree = nullptr;
+			m_Open = m_Dirty = false;
+		} });
+	}
+
 	void BehaviorTreePanel::OnImGuiRender() {
 		if (!m_Open || !m_Tree || !m_Tree->Graph) return;
 		UndoDocuments::TrackBehavior(m_Tree, [this] { m_Dirty = true; });

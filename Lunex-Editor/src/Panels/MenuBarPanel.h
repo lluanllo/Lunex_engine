@@ -66,7 +66,7 @@ namespace Lunex {
 		
 		// Other callbacks
 		void SetOnExitCallback(const std::function<void()>& callback) { m_OnExit = callback; }
-		std::function<void()> OnUndo, OnRedo, OnOpenHistory, OnOpenAudio, OnOpenVersionControl, OnOpenMultiplayer, OnTakePicture;
+		std::function<void()> OnUndo, OnRedo, OnOpenHistory, OnOpenAudio, OnOpenVersionControl, OnOpenMultiplayer, OnTakePicture, OnSaveAll;
 		std::function<void()> OnOpenUIEditor, OnOpenSequencer;
 		std::function<void()> OnCompileProject;   // Build > Compile Project
 		std::function<void()> OnOpenPlugins;      // Plugins > Plugin Manager

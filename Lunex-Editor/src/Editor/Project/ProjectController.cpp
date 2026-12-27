@@ -65,14 +65,14 @@ namespace Lunex {
 	}
 
 	void ProjectController::RequestCreate(const std::string& name, const std::filesystem::path& location, ProjectTemplate start) {
-		m_Scenes.Confirm([this, name, location, start] { Create(name, location, start); });
+		m_Scenes.Confirm([this, name, location, start] { Create(name, location, start); }, true);
 	}
 
 	void ProjectController::RequestOpen(const std::filesystem::path& projectFile) {
 		m_Scenes.Confirm([this, projectFile] {
 			if (Present) Present(projectFile, [this, projectFile] { return Open(projectFile); }, {});
 			else Open(projectFile);
-		});
+		}, true);
 	}
 
 	void ProjectController::RequestOpenWithDialog() {

@@ -564,7 +564,7 @@ namespace Lunex::Blueprint {
 		}
 		auto asset = CreateRef<BlueprintAsset>();
 		asset->Path = path;
-		asset->Name = data["Blueprint"] ? data["Blueprint"].as<std::string>() : path.stem().string();
+		asset->Name = path.stem().string();   // the one inside is old in a copied or renamed file
 		for (const auto& v : data["Variables"])
 			asset->Variables.push_back({ v["Name"].as<std::string>(""), v["Type"].as<std::string>("Float"), v["Default"].as<std::string>(""), v["Exposed"].as<bool>(false) });
 		asset->Graph = std::make_shared<NodeGraph>(&GetRegistry());

@@ -8,6 +8,7 @@
  */
 
 #include "Audio/AudioEngine.h"
+#include "Editor/Scene/OpenDocument.h"
 #include "Panels/ContentBrowser/AudioWaveformLoader.h"
 #include "UI/Graph/GraphWorkspace.h"
 
@@ -29,6 +30,8 @@ namespace Lunex {
 		static std::filesystem::path CreateIn(const std::filesystem::path& folder);
 
 		void OnImGuiRender();
+		// Its document, when there is one
+		void CollectDocuments(OpenDocuments& out);
 
 	private:
 		void OpenFile(const std::filesystem::path& path);

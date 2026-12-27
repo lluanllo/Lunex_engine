@@ -48,6 +48,13 @@ namespace Lunex {
 			e.Time = std::filesystem::last_write_time(path, ec);
 		}
 
+		// Its edits are thrown away: the next Get reads the file (whoever holds the asset keeps it as it is)
+		void Forget(const std::filesystem::path& path) {
+			std::scoped_lock lock(m_Mutex);
+			const auto it = m_Entries.find(Key(path));
+			if (it != m_Entries.end()) it->second = {};
+		}
+
 		// After an asset saved itself: when it is the cached one, the new file time is its own write
 		// (so the next Get keeps that object instead of loading a copy of what it just wrote)
 		void SavedInPlace(const std::filesystem::path& path, const T* value) {

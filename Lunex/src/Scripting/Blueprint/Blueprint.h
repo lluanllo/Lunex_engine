@@ -63,6 +63,8 @@ namespace Lunex {
 			static Ref<BlueprintAsset> Load(const std::filesystem::path& path);
 			// Cached by path, reloaded when the file changes on disk
 			static Ref<BlueprintAsset> GetOrLoad(const std::filesystem::path& path);
+			// The changes made here are thrown away: the next GetOrLoad reads the file
+			void Forget() { m_LoadedTime = {}; }
 			static Ref<BlueprintAsset> CreateNew(const std::filesystem::path& path);
 
 		private:

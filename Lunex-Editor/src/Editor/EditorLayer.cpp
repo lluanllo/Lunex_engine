@@ -151,7 +151,7 @@ namespace Lunex {
 			m_Scenes, m_Projects, m_Selection, m_EntityOperations, m_EditorCamera, m_SceneViews, m_GizmoOperation,
 			m_ContentBrowserPanel, m_SceneHierarchyPanel, m_ViewportPanel, m_StatsPanel, m_OutlinePreferencesPanel.GetPreferences(),
 			m_ConsolePanel, m_InputSettingsPanel,
-			[this] { m_ProjectLauncher.OpenCreate(); }, [this] { m_CompileProject.Open(); }, [this] { m_Search.Open(); } });
+			[this] { m_ProjectLauncher.OpenCreate(); }, [this] { m_CompileProject.Open(); }, [this] { m_Search.Open(); }, [this] { SaveAll(); } });
 	}
 
 	void EditorLayer::ConnectSessions() {
@@ -163,13 +163,30 @@ namespace Lunex {
 			m_Unsaved.OnSceneSaved(previous);
 		};
 		m_Scenes.OnOpened = [this] { m_Unsaved.OnSceneOpened(); };
-		m_Scenes.Guard = [this](std::function<void()> discard) { m_Unsaved.Guard(std::move(discard)); };
+		m_Scenes.Guard = [this](std::function<void()> discard, bool project) {
+			m_Unsaved.Guard(std::move(discard), {}, project ? UnsavedWork::Scope::Everything : UnsavedWork::Scope::Scene);
+		};
+		m_Unsaved.Documents = [this] {
+			OpenDocuments documents;
+			m_MaterialGraphPanel.CollectDocuments(documents);
+			m_BlueprintEditorPanel.CollectDocuments(documents);
+			m_GeometryNodesPanel.CollectDocuments(documents);
+			m_AnimGraphPanel.CollectDocuments(documents);
+			m_BehaviorTreePanel.CollectDocuments(documents);
+			m_SoundGraphPanel.CollectDocuments(documents);
+			m_SequencerPanel.CollectDocuments(documents);
+			m_DataTablePanel.CollectDocuments(documents);
+			return documents;
+		};
 		m_Scenes.OnAskSavePath = [this](const std::filesystem::path& current, std::function<void(const std::filesystem::path&)> chosen,
 			std::function<void()> cancelled) { m_SceneDialog.OpenToSave(current, std::move(chosen), std::move(cancelled)); };
 		m_Scenes.OnAskOpenPath = [this](const std::filesystem::path& current, std::function<void(const std::filesystem::path&)> chosen) {
 			m_SceneDialog.OpenToOpen(current, std::move(chosen));
 		};
-		m_Projects.OnLoaded = [this](const Ref<Project>& project) { OnProjectLoaded(project); };
+		m_Projects.OnLoaded = [this](const Ref<Project>& project) {
+			m_Unsaved.CloseDocuments();
+			OnProjectLoaded(project);
+		};
 		m_Projects.OnMessage = [this](const std::string& message, bool error) {
 			m_ConsolePanel.AddLog(message, error ? LogLevel::Error : LogLevel::Info, "Project");
 		};
@@ -211,6 +228,7 @@ namespace Lunex {
 		m_MenuBarPanel.SetOnNewProjectCallback([this] { m_ProjectLauncher.OpenCreate(); });
 		m_MenuBarPanel.SetOnOpenProjectCallback([this] { m_Projects.RequestOpenWithDialog(); });
 		m_MenuBarPanel.SetOnSaveProjectCallback([this] { m_Projects.Save(); });
+		m_MenuBarPanel.OnSaveAll = [this] { SaveAll(); };
 		m_MenuBarPanel.SetOnSaveProjectAsCallback([this] { m_Projects.SaveAs(); ShowProjectName(); });
 		m_MenuBarPanel.SetOnNewSceneCallback([this] { m_Scenes.RequestNew(); });
 		m_MenuBarPanel.SetOnOpenSceneCallback([this] { m_Scenes.RequestOpenWithDialog(); });
@@ -871,6 +889,11 @@ namespace Lunex {
 		std::string name = path.empty() ? "Untitled" : path.stem().string();
 		if (m_Scenes.IsModified()) name += " *";
 		m_MenuBarPanel.SetSceneName(name);
+	}
+
+	void EditorLayer::SaveAll() {
+		m_Projects.Save();
+		m_Unsaved.SaveAll();
 	}
 
 	// The relaunched editor gets the scene as it is: saved, or back to its file (Don't save)

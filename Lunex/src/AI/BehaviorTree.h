@@ -101,6 +101,8 @@ namespace Lunex::AI {
 		static Ref<BehaviorTree> Load(const std::filesystem::path& path);
 		// Cached by path, read again when the file changes
 		static Ref<BehaviorTree> GetOrLoad(const std::filesystem::path& path);
+		// The changes made here are thrown away: the next GetOrLoad reads the file
+		void Forget() { m_LoadedTime = {}; }
 		// A tree that wanders around, ready to be changed
 		static Ref<BehaviorTree> CreateNew(const std::filesystem::path& path);
 

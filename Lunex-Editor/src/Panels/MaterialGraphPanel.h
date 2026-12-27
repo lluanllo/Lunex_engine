@@ -13,6 +13,7 @@
 
 #include "Core/Core.h"
 #include "Assets/Materials/MaterialAsset.h"
+#include "Editor/Scene/OpenDocument.h"
 #include "../UI/Graph/ShadingGraphEditor.h"
 
 #include <filesystem>
@@ -36,6 +37,8 @@ namespace Lunex {
 
 		void OnUpdate(float deltaTime);
 		void OnImGuiRender();
+		// Its document, when there is one
+		void CollectDocuments(OpenDocuments& out);
 
 		using SavedCallback = std::function<void(const std::filesystem::path&)>;
 		void SetOnSavedCallback(SavedCallback cb) { m_OnSaved = std::move(cb); }

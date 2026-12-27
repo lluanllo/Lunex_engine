@@ -13,6 +13,7 @@
 
 #include "Core/Core.h"
 #include "Core/UUID.h"
+#include "Editor/Scene/OpenDocument.h"
 #include "Scene/Scene.h"
 #include "Scene/Entity.h"
 #include "UI/Graph/GraphWorkspace.h"
@@ -38,6 +39,8 @@ namespace Lunex {
 		static std::filesystem::path CreateIn(const std::filesystem::path& folder, const std::string& name = "AnimGraph");
 
 		void OnImGuiRender();
+		// Its document, when there is one
+		void CollectDocuments(OpenDocuments& out);
 		void SetContext(const Ref<Scene>& scene) { m_Scene = scene; }
 		static AnimGraphPanel* Get() { return s_Instance; }
 
