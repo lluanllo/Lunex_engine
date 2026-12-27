@@ -8,6 +8,7 @@
 
 #include <filesystem>
 #include <functional>
+#include <string>
 #include <vector>
 
 namespace Lunex {
@@ -16,6 +17,7 @@ namespace Lunex {
 		std::filesystem::path File;
 		bool Changed = false;   // there are changes that are not in the file
 		std::function<bool()> Save;
+		std::function<std::string()> Text;   // what Save would write
 		// What was changed is forgotten: the file is read again when it is needed
 		std::function<void()> Close;
 	};

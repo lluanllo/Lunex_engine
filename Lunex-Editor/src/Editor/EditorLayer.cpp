@@ -173,6 +173,12 @@ namespace Lunex {
 			m_DataTablePanel.CollectDocuments(documents);
 			return documents;
 		};
+		m_Unsaved.OnRecovered = [this](const std::vector<std::filesystem::path>& files) {
+			for (const std::filesystem::path& file : files)
+				if (file.extension() == ".lumat") MaterialRegistry::Get().ReloadMaterialByPath(file);
+			// The open scene holds what these files had before
+			if (!m_Scenes.Path().empty() && m_Scenes.IsEditing() && !m_Scenes.IsModified()) m_Scenes.Open(std::filesystem::path(m_Scenes.Path()));
+		};
 		m_Scenes.OnAskSavePath = [this](const std::filesystem::path& current, std::function<void(const std::filesystem::path&)> chosen,
 			std::function<void()> cancelled) { m_SceneDialog.OpenToSave(current, std::move(chosen), std::move(cancelled)); };
 		m_Scenes.OnAskOpenPath = [this](const std::filesystem::path& current, std::function<void(const std::filesystem::path&)> chosen) {

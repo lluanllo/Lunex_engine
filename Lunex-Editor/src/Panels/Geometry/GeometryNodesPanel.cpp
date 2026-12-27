@@ -99,7 +99,7 @@ namespace Lunex {
 
 	void GeometryNodesPanel::CollectDocuments(OpenDocuments& out) {
 		if (!m_Asset) return;
-		out.push_back({ m_Asset->Path, m_Dirty, [this] { Save(); return !m_Dirty; }, [this] {
+		out.push_back({ m_Asset->Path, m_Dirty, [this] { Save(); return !m_Dirty; }, [this] { return m_Asset->FileText(); }, [this] {
 			m_Asset->Forget();
 			m_Asset = nullptr;
 			m_Open = m_Dirty = false;

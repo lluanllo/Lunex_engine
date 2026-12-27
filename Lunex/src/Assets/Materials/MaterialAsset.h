@@ -268,6 +268,7 @@ namespace Lunex {
 		// ========== SERIALIZATION ==========
 		
 		bool SaveToFile(const std::filesystem::path& path) override;
+		std::string FileText() const;   // what SaveToFile writes
 		static Ref<MaterialAsset> LoadFromFile(const std::filesystem::path& path);
 
 		// ========== UTILITIES ==========

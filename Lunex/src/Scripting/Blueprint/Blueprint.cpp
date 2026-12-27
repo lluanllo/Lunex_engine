@@ -534,8 +534,8 @@ namespace Lunex::Blueprint {
 	// ASSET
 	// ============================================================================
 
-	bool BlueprintAsset::Save() const {
-		if (!Graph) return false;
+	std::string BlueprintAsset::FileText() const {
+		if (!Graph) return {};
 		YAML::Emitter out;
 		out << YAML::BeginMap;
 		out << YAML::Key << "Blueprint" << YAML::Value << Name;
@@ -547,11 +547,16 @@ namespace Lunex::Blueprint {
 		out << YAML::Key << "Graph" << YAML::Value;
 		Graph->Serialize(out);
 		out << YAML::EndMap;
+		return out.c_str();
+	}
+
+	bool BlueprintAsset::Save() const {
+		if (!Graph) return false;
 		std::error_code ec;
 		std::filesystem::create_directories(Path.parent_path(), ec);
 		std::ofstream file(Path);
 		if (!file) return false;
-		file << out.c_str();
+		file << FileText();
 		return true;
 	}
 

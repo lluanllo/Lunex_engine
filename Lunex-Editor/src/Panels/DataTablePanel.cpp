@@ -108,7 +108,7 @@ namespace Lunex {
 
 	void DataTablePanel::CollectDocuments(OpenDocuments& out) {
 		if (!m_Table) return;
-		out.push_back({ m_Table->Path, m_Table->IsDirty(), [this] { Save(); return !m_Table->IsDirty(); }, [this] {
+		out.push_back({ m_Table->Path, m_Table->IsDirty(), [this] { Save(); return !m_Table->IsDirty(); }, [this] { return m_Table->ToText(); }, [this] {
 			m_Table->Forget();
 			m_Table = nullptr;
 			m_Open = false;

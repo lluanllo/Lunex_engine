@@ -60,6 +60,7 @@ namespace Lunex {
 			std::shared_ptr<Graph::NodeGraph> Graph;
 
 			bool Save() const;
+			std::string FileText() const;   // what Save writes
 			static Ref<BlueprintAsset> Load(const std::filesystem::path& path);
 			// Cached by path, reloaded when the file changes on disk
 			static Ref<BlueprintAsset> GetOrLoad(const std::filesystem::path& path);

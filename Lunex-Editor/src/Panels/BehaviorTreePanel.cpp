@@ -124,7 +124,7 @@ namespace Lunex {
 
 	void BehaviorTreePanel::CollectDocuments(OpenDocuments& out) {
 		if (!m_Tree) return;
-		out.push_back({ m_Tree->Path, m_Dirty, [this] { Save(); return !m_Dirty; }, [this] {
+		out.push_back({ m_Tree->Path, m_Dirty, [this] { Save(); return !m_Dirty; }, [this] { return m_Tree->FileText(); }, [this] {
 			m_Tree->Forget();
 			m_Tree = nullptr;
 			m_Open = m_Dirty = false;
