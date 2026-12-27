@@ -95,6 +95,7 @@ namespace Lunex::AI {
 		void RenameKey(const std::string& name, const std::string& to);
 
 		bool Save();
+		std::string FileText() const;   // what Save writes
 		// Keys and graph, and back into this same object (undo history)
 		std::string ToText() const;
 		void FromText(const std::string& text);

@@ -168,6 +168,21 @@ namespace Lunex {
 			return false;
 		}
 
+		std::ofstream fout(m_FilePath);
+		if (!fout.is_open()) {
+			LNX_LOG_ERROR("MaterialAsset::SaveToFile - Failed to open file: {0}", m_FilePath.string());
+			return false;
+		}
+
+		fout << FileText();
+		fout.close();
+
+		ClearDirty();
+		LNX_LOG_INFO("Material saved: {0}", m_FilePath.string());
+		return true;
+	}
+
+	std::string MaterialAsset::FileText() const {
 		YAML::Emitter out;
 		out << YAML::BeginMap;
 
@@ -275,19 +290,7 @@ out << YAML::EndMap;
 		}
 
 		out << YAML::EndMap;
-
-		std::ofstream fout(m_FilePath);
-		if (!fout.is_open()) {
-			LNX_LOG_ERROR("MaterialAsset::SaveToFile - Failed to open file: {0}", m_FilePath.string());
-			return false;
-		}
-
-		fout << out.c_str();
-		fout.close();
-
-		ClearDirty();
-		LNX_LOG_INFO("Material saved: {0}", m_FilePath.string());
-		return true;
+		return out.c_str();
 	}
 
 	Ref<MaterialAsset> MaterialAsset::LoadFromFile(const std::filesystem::path& stored) {

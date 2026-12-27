@@ -169,7 +169,7 @@ namespace Lunex {
 
 	void SequencerPanel::CollectDocuments(OpenDocuments& out) {
 		if (!m_Sequence) return;
-		out.push_back({ m_Sequence->Path, m_Dirty, [this] { Save(); return !m_Dirty; }, [this] {
+		out.push_back({ m_Sequence->Path, m_Dirty, [this] { Save(); return !m_Dirty; }, [this] { return m_Sequence->ToText(); }, [this] {
 			EndFrame();
 			StopPreview();
 			m_Player.reset();

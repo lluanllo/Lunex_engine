@@ -3,11 +3,12 @@
 /**
  * @file UnsavedWork.h
  * @brief Keeps the user from losing the edited scene and the documents of the asset editors: the Save /
- * Don't save / Cancel question before they are thrown away, a periodic autosave of a modified scene into the project's
- * Cache/Autosave folder, and the offer to recover it. The user's scene file is only written
+ * Don't save / Cancel question before they are thrown away, a periodic autosave of what is modified into the project's
+ * Cache folder (Autosave, AutosaveDocuments), and the offer to recover it. The user's files are only written
  * when the user says so.
  */
 
+#include "DocumentRecovery.h"
 #include "OpenDocument.h"
 
 #include <filesystem>
@@ -29,6 +30,8 @@ namespace Lunex {
 
 		// The documents of the asset editors
 		std::function<OpenDocuments()> Documents;
+		// Files that were written with what was recovered: who has them in memory reads them again
+		std::function<void(const std::vector<std::filesystem::path>&)> OnRecovered;
 		// What is lost: a scene is replaced, or the project (or the editor) closes, with its documents
 		enum class Scope { Scene, Everything };
 		// Runs `discard` now, or after the user chose Save or Don't save. Cancel: `cancelled`
@@ -38,11 +41,11 @@ namespace Lunex {
 		// Another project: the documents of the one before go away, except what was not saved
 		void CloseDocuments();
 		// A question is on screen: editor shortcuts wait
-		bool IsAsking() const { return m_Discard || m_Saving || !m_Autosave.empty(); }
+		bool IsAsking() const { return m_Discard || m_Saving || !m_Autosave.empty() || !m_Lost.empty(); }
 
 		// ---- What happened to the scene ----
 		void OnSceneOpened() { m_CheckScene = true; }
-		void OnProjectLoaded() { m_CheckScene = m_CheckUntitled = true; }
+		void OnProjectLoaded() { m_CheckScene = m_CheckUntitled = m_CheckDocuments = true; }
 		void OnSceneSaved(const std::filesystem::path& previous);
 
 		// Once per frame. `idle`: no interaction is in progress
@@ -60,6 +63,8 @@ namespace Lunex {
 		// Saves the ones chosen; true when all of them could be written
 		bool SaveDocuments();
 		void DrawRecoveryDialog();
+		void DrawLostDocumentsDialog();
+		void KeepDocuments();
 		void RemoveAutosave(const std::filesystem::path& scene) const;
 
 		SceneSession& m_Scenes;
@@ -75,7 +80,11 @@ namespace Lunex {
 		bool m_CheckScene = false, m_CheckUntitled = false;
 		std::filesystem::path m_Autosave, m_Original;   // the recovery being offered
 
-		float m_Timer = 0.0f;
+		bool m_CheckDocuments = false;
+		struct LostFile { DocumentRecovery::Lost Document; bool Chosen = true; };
+		std::vector<LostFile> m_Lost;                   // of the question about the documents of last time
+
+		float m_Timer = 0.0f, m_DocumentsTimer = 0.0f;
 		float m_AutosaveSeconds = 120.0f;
 	};
 

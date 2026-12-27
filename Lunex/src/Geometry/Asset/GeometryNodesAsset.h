@@ -24,6 +24,7 @@ namespace Lunex::GeometryNodes {
 		std::shared_ptr<Graph::NodeGraph> Graph;
 
 		bool Save();
+		std::string FileText() const;   // what Save writes
 		static Ref<GeometryNodesAsset> Load(const std::filesystem::path& path);
 		// Shared by path: the editor and every entity see the same graph; reloaded when the file
 		// changes on disk and nobody edited it here
