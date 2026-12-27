@@ -77,6 +77,7 @@ namespace Lunex {
 				// Network
 				Entry<NetworkObjectComponent>("Network Object", DrawNetworkObject, "The same for every player of the match"),
 				// Interface
+				Entry<DecalComponent>("Decal", DrawDecal, "A material painted over what is there: stains, cracks, signs"),
 				Entry<UIElementComponent>("UI Element", DrawUIElement, "A button, a text, a picture on the screen"),
 				Entry<UICanvasComponent>("UI Canvas", DrawUICanvas, "How a group of elements fits the screen"),
 				// Physics

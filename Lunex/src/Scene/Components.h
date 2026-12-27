@@ -20,6 +20,7 @@
 #include "Scene/Components/DestructionComponents.h"
 #include "Scene/Components/SoftBodyComponents.h"
 #include "Scene/Components/WaterComponents.h"
+#include "Scene/Components/DecalComponent.h"
 #include "Scene/Components/ForceFieldComponent.h"
 #include "Scene/Components/LooseGroundComponent.h"
 #include "Scene/Components/StyleComponents.h"
@@ -49,7 +50,7 @@ namespace Lunex {
 		MeshCollider3DComponent, CharacterController3DComponent,
 		MeshComponent, MaterialComponent, LightComponent, TextureComponent, ScriptComponent,
 		RelationshipComponent, EnvironmentComponent, AnimatorComponent, BoneAttachmentComponent, RigComponent, SkinWeightsComponent, ShapeKeysComponent, ArmatureComponent, GroupComponent,
-		ParticleSystemComponent, BlueprintComponent, ClothComponent, JointComponent, RagdollComponent, DestructibleComponent, SoftBodyComponent, WaterComponent, ForceFieldComponent, LooseGroundComponent, RenderStyleComponent, UIElementComponent, UICanvasComponent,
+		ParticleSystemComponent, BlueprintComponent, ClothComponent, JointComponent, RagdollComponent, DestructibleComponent, SoftBodyComponent, WaterComponent, ForceFieldComponent, LooseGroundComponent, DecalComponent, RenderStyleComponent, UIElementComponent, UICanvasComponent,
 		GameplayTagsComponent, InteractableComponent, InteractorComponent, BehaviorTreeComponent, SequenceComponent, HiddenComponent, PrefabLinkComponent,
 		NavMeshVolumeComponent, NavModifierComponent, NavLinkComponent, NavObstacleComponent, NavAgentComponent, PerceptionComponent,
 		AudioSourceComponent, AudioListenerComponent, AudioReverbZoneComponent, AudioParameterComponent, MusicComponent, NetworkObjectComponent, TextComponent, GeometryNodesComponent, TerrainComponent, VolumeComponent, GasDomainComponent, GasSourceComponent, CurveComponent, RouteComponent, FootstepsComponent>;

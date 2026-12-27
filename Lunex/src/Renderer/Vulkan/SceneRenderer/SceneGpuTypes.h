@@ -120,6 +120,10 @@ namespace Lunex::VulkanScene {
 		glm::vec4 Extra;       // x = subsurface amount
 	};
 
+	// A decal (raster/lib/decal.glsl, where each value is explained)
+	struct GPUDecal { glm::mat4 World, Inverse; glm::vec4 Tint, Fade; glm::ivec4 Ids; };
+	static_assert(sizeof(GPUDecal) == 176, "std430 layout of raster/lib/decal.glsl");
+
 	// One object of a frame's draws (raster/lib/common.glsl). Ids: entity, bone offset, then PrevModel and
 	// PrevBones as in PushData. The mesh passes find theirs through the draw list: gl_InstanceIndex -> index here
 	struct GPUInstance { glm::mat4 Model; glm::ivec4 Ids; };

@@ -31,6 +31,8 @@ namespace Lunex {
 		void DrawGas(Scene& scene, Entity active);
 		// The areas of the force fields, and the way the air goes in the active one
 		void DrawForceFields(Scene& scene, Entity active);
+		// The box that the active decal is projected in. (Its outline and pins are of DecalTool)
+		void DrawDecal(Scene& scene, Entity active);
 		void DrawLooseGround(Scene& scene, Entity active);
 		// A red veil where the mask of a terrain protects it
 		void DrawTerrainMask(Scene& scene, Entity terrain);

@@ -234,6 +234,15 @@ namespace Lunex::DebugGizmos {
 		}
 	}
 
+	void DrawDecal(Scene& scene, Entity active) {
+		if (!active || !active.HasComponent<DecalComponent>() || scene.IsHidden(active)) return;
+		const glm::mat4 world = scene.GetWorldTransform(active);
+		const glm::vec4 color(0.47f, 0.84f, 0.75f, 0.55f);
+		Renderer2D::DrawWireBox(world, color);
+		glm::vec3 from(world * glm::vec4(0.0f, 0.5f, 0.0f, 1.0f)), to(world[3]);
+		Renderer2D::DrawLine(from, to, color);
+	}
+
 	void DrawCracks(Scene& scene, Entity active) {
 		if (!active || !active.HasComponent<DestructibleComponent>() || scene.IsHidden(active)) return;
 		auto& destructible = active.GetComponent<DestructibleComponent>();

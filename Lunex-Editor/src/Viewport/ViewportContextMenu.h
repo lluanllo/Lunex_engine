@@ -35,7 +35,9 @@ namespace Lunex {
 
 		bool m_OnEntity = false;
 		bool m_Open = false;
+		bool m_CreateHere = false;
 		glm::vec3 m_PlaceAt{ 0.0f };
+		std::optional<glm::vec3> m_PlaceFacing;   // the normal there, when it is on something
 	};
 
 }

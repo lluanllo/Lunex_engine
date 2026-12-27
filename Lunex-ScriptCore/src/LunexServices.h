@@ -356,6 +356,27 @@ namespace Lunex {
 		bool  (*At)(const float* point, float* air, float* push);   // false: nothing blows nor pushes there
 	};
 
+	// "Lunex.Decals": marks left on what is hit (bullet holes, blood, scorches), and Decal components
+	struct DecalService {
+		struct Mark {
+			const char* Material;                       // .lumat
+			float Point[3], Normal[3], Size[3];         // metres: width, depth, length
+			float Tint[4];                              // a: opacity
+			float Turn, Life, FadeOut;                  // radians; seconds (life 0: until there are too many)
+			int Order;
+			void* On;                                   // it goes with it; null: on what is still
+		};
+		uint32_t Size;
+		uint32_t (*Spawn)(const Mark* mark);           // a number for Remove; 0: no such material
+		void  (*Remove)(uint32_t id);
+		void  (*Clear)();
+		bool  (*Prepare)(const char* material);
+		bool  (*Has)(void* entity);
+		void  (*SetMaterial)(void* entity, const char* material);
+		void  (*SetTint)(void* entity, const float* rgba);
+		void  (*GetTint)(void* entity, float* rgba);
+	};
+
 	// "Lunex.LooseGround": snow, sand, ash and mud on the ground
 	struct LooseGroundService {
 		uint32_t Size;
@@ -1367,6 +1388,50 @@ namespace Lunex {
 
 	private:
 		const LooseGroundService* m_T;
+		void* m_E;
+	};
+
+	// How a mark is left. What is not said: turned at random, forever, on whatever is still
+	struct DecalMark {
+		void* On = nullptr;            // what was hit, if it moves: the mark goes with it, and nothing else gets it
+		float Length = 0.0f, Depth = 0.0f;   // metres; 0: as long as wide, and as deep as half of that
+		float Turn = -1000.0f;         // degrees around the normal; not said: any
+		float Life = 0.0f;             // seconds; 0: until there are more than 1024 marks
+		float FadeOut = 1.0f;          // the last of those seconds
+		Vec3 Color{ 1.0f, 1.0f, 1.0f };
+		float Opacity = 1.0f;
+		int Order = 0;                 // the higher ones over the others
+	};
+
+	class DecalsAPI {
+	public:
+		DecalsAPI(const DecalService* table = nullptr, void* entity = nullptr) : m_T(table), m_E(entity) {}
+
+		// decals.Spawn("Materials/Decals/BulletHole.lumat", hit.Point, hit.Normal, 0.14f). Returns a number for Remove (0: no such material)
+		uint32_t Spawn(const std::string& material, const Vec3& point, const Vec3& normal, float width, const DecalMark& how = {}) {
+			if (!m_T) return 0;
+			static uint32_t s_Seed = 1;
+			s_Seed = s_Seed * 1664525u + 1013904223u;
+			DecalService::Mark m{ material.c_str(), { point.x, point.y, point.z }, { normal.x, normal.y, normal.z },
+				{ width, how.Depth > 0.0f ? how.Depth : width * 0.5f, how.Length > 0.0f ? how.Length : width }, { how.Color.x, how.Color.y, how.Color.z, how.Opacity },
+				how.Turn > -999.0f ? how.Turn * 0.01745329f : static_cast<float>(s_Seed >> 8) * 3.745e-7f, how.Life, how.FadeOut, how.Order, how.On };
+			return m_T->Spawn(&m);
+		}
+		void Remove(uint32_t mark)                       { if (m_T) m_T->Remove(mark); }
+		void Clear()                                     { if (m_T) m_T->Clear(); }
+		// Loads a material before the first mark that needs it (in Start)
+		bool Prepare(const std::string& material)        { return m_T && m_T->Prepare(material.c_str()); }
+
+		// The Decal component of this entity
+		bool Exists() const                              { return m_T && m_T->Has(m_E); }
+		void SetMaterial(const std::string& path)        { if (m_T) m_T->SetMaterial(m_E, path.c_str()); }
+		void SetColor(const Vec3& color)                 { float c[4]; if (Tint(c)) { c[0] = color.x; c[1] = color.y; c[2] = color.z; m_T->SetTint(m_E, c); } }
+		void SetOpacity(float opacity)                   { float c[4]; if (Tint(c)) { c[3] = opacity; m_T->SetTint(m_E, c); } }
+		float GetOpacity() const                         { float c[4]; return Tint(c) ? c[3] : 0.0f; }
+
+	private:
+		bool Tint(float* c) const { if (!Exists()) return false; m_T->GetTint(m_E, c); return true; }
+		const DecalService* m_T;
 		void* m_E;
 	};
 

@@ -11,6 +11,7 @@
 #include "Scene/Camera/CameraData.h"
 #include "Scene/Systems/ParticleSystem.h"
 #include "Resources/Mesh/Model.h"
+#include "Renderer/Decals/DecalList.h"
 #include "Renderer/Quality.h"
 #include "Renderer/Shadows/ShadowLod.h"
 #include "Renderer/Shadows/ShadowTileCache.h"
@@ -126,7 +127,12 @@ namespace Lunex::VulkanScene {
 			if (gb.Compiled->Emissive) MaterialGraph::EvaluateEmission(*asset->GetNodeGraph(), overrides, exact);
 			if (!exact) gb.Emission = MaterialEmission::Get(asset, overrides);
 		}
-		runtime->GatherData(*asset->GetNodeGraph(), overrides, m_ParamScratch, m_TexScratch);
+		BindGraphInputs(gb, asset, instance);
+		return gb;
+	}
+
+	void DrawGatherer::BindGraphInputs(GraphBinding& gb, const Ref<MaterialAsset>& asset, const MaterialInstance* instance) {
+		asset->GetGraphRuntime()->GatherData(*asset->GetNodeGraph(), instance ? &instance->GetGraphParameters() : nullptr, m_ParamScratch, m_TexScratch);
 		m_ParamScratch[0].x = m_Time;
 		VulkanTexture2D* tex[MaterialGraph::kMaxGraphTextures] = {};
 		for (size_t i = 0; i < m_TexScratch.size() && i < MaterialGraph::kMaxGraphTextures; i++) tex[i] = ToVulkan(m_TexScratch[i]);
@@ -149,7 +155,6 @@ namespace Lunex::VulkanScene {
 		if (m_Targets.Traced)
 			for (int i = 0; i < MaterialGraph::kMaxGraphTextures; i++) gb.Tex[i] = tex[i];
 		if (m_Targets.Raster) gb.Textures = m_Resources.MaterialSets.Get(tex, MaterialGraph::kMaxGraphTextures, false);
-		return gb;
 	}
 
 	int DrawGatherer::AddClassicMaterial(const MaterialAsset::MaterialUniformData& u, const Ref<MaterialAsset>& asset, VkDescriptorSet& set) {
@@ -315,6 +320,58 @@ namespace Lunex::VulkanScene {
 			if (!visible) { m_Stats.Culled++; continue; }
 			if (m_Targets.Raster) AddRasterDraw(d, gb, true);
 			else m_Data.Draws.push_back(d);   // path traced: for the overlays
+		}
+	}
+
+	void DrawGatherer::GatherDecals(Scene& scene, const ViewFrustum& frustum) {
+		if (!m_Targets.Raster || m_View.ViewID >= kPreviewFirstView) return;
+		bool onlyStill = false;
+		for (const DecalDraw& decal : DecalList::Gather(scene, m_View.CameraPosition, frustum)) {
+			DecalItem item;
+			const MaterialGraph::CompiledGraph* compiled = nullptr;
+			int material = 0;
+			item.Textures = m_DefaultSet;
+			const Ref<MaterialAsset> asset = decal.Material ? decal.Material->GetBaseAsset() : nullptr;
+			const MaterialGraph::GraphRuntime* runtime = asset && asset->UsesNodeGraph() && asset->GetNodeGraph() ? asset->GetGraphRuntime() : nullptr;
+			if (runtime && runtime->GetCompiled().IsValid()) {
+				compiled = &runtime->GetCompiled();
+				GraphBinding gb;
+				BindGraphInputs(gb, asset, decal.Material.get());
+				item.Textures = gb.Textures;
+				item.ParamsOffset = gb.ParamsOffset;
+			}
+			else if (decal.Material) {
+				const ClassicBinding classic = BindClassic(*decal.Material);
+				material = classic.Material;
+				item.Textures = classic.Textures;
+			}
+			const int channels = (decal.Color ? 1 : 0) | (decal.Normal ? 2 : 0) | (decal.Surface ? 4 : 0);
+			const DecalPipeline& pipeline = m_Resources.Pipelines.GetDecal(compiled, channels);
+			if (!pipeline.Cover) continue;
+			item.Cover = pipeline.Cover;
+			item.Add = pipeline.Add;
+			item.Data = { decal.World, glm::inverse(decal.World), decal.Tint, glm::vec4(decal.FadeAngle, decal.MaxAngle, decal.SoftDepth, static_cast<float>(channels)),
+				glm::ivec4(decal.Entity, decal.Receiver, material, decal.OnlyStill ? 1 : 0) };
+			if (asset) {
+				const float size = std::max(glm::length(glm::vec3(decal.World[0])), glm::length(glm::vec3(decal.World[2])));
+				const float away = std::max(glm::length(glm::vec3(decal.World[3]) - m_View.CameraPosition) - 0.5f * size, 0.25f);
+				const float pixels = m_View.Projection[3][3] == 0.0f ? size * m_ShownPixelsPerUnit / away : std::numeric_limits<float>::max();
+				if (runtime) for (const Ref<Texture2D>& texture : runtime->GetTextures()) { if (texture) texture->NotePixels(pixels); }
+				else for (const Ref<Texture2D>& texture : { asset->GetAlbedoMap(), asset->GetNormalMap(), asset->GetMetallicMap(), asset->GetRoughnessMap(), asset->GetAOMap(), asset->GetEmissionMap() })
+					if (texture) texture->NotePixels(pixels);
+			}
+			onlyStill |= decal.OnlyStill;
+			m_Data.Decals.push_back(item);
+		}
+		if (!onlyStill) return;
+		int last = -1;
+		for (const DrawItem& d : m_Data.Draws) {
+			if (d.Entity < 0 || d.Entity == last) continue;
+			last = d.Entity;
+			if (!DecalList::MovesAround(scene, static_cast<entt::entity>(d.Entity))) continue;
+			const uint32_t index = static_cast<uint32_t>(d.Entity) & 0xFFFFFu;
+			if (m_Data.DecalMovers.size() <= index / 32) m_Data.DecalMovers.resize(index / 32 + 1, 0u);
+			m_Data.DecalMovers[index / 32] |= 1u << (index % 32);
 		}
 	}
 

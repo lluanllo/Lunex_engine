@@ -91,6 +91,7 @@ namespace Lunex::VulkanScene {
 		UpscaleValid = false;
 		SceneColor.reset();
 		SceneDepth.reset();
+		DecalNormals.reset();
 		Bloom.clear();
 		Flare.reset();
 		Blur.reset();
@@ -157,6 +158,10 @@ namespace Lunex::VulkanScene {
 	void ViewTargets::EnsureOcclusion() {
 		if (Occlusion[0]) return;
 		for (auto& t : Occlusion) t = Target(Width, Height, RHI::TextureFormat::R16F);
+	}
+
+	void ViewTargets::EnsureDecalNormals() {
+		if (!DecalNormals) DecalNormals = Target(Width, Height, RHI::TextureFormat::RGBA16F);
 	}
 
 	void ViewTargets::CopyDepthToSceneDepth(VkCommandBuffer cmd) {

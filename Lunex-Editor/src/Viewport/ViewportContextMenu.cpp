@@ -29,6 +29,16 @@ namespace Lunex {
 	}
 
 	void ViewportContextMenu::Open(Entity hovered, EntitySelection& selection, const ViewportProjection& projection, Scene* scene) {
+		// New entities land on what is under the mouse, else on the ground (or in front of the camera)
+		m_PlaceFacing.reset();
+		if (scene) {
+			const auto ray = projection.ScreenToRay(ToVec2(ImGui::GetMousePos()));
+			if (const auto hit = SurfacePick::Pick(*scene, ray)) {
+				m_PlaceAt = hit->Point;
+				m_PlaceFacing = glm::dot(hit->Normal, ray.Direction) > 0.0f ? -hit->Normal : hit->Normal;
+			}
+			else m_PlaceAt = SurfacePick::PickOrGround(*scene, projection, ToVec2(ImGui::GetMousePos()), 0.0f);
+		}
 		m_OnEntity = static_cast<bool>(hovered);
 		if (m_OnEntity) {
 			// The menu works on the selection; right-clicking outside of it selects the entity
@@ -37,8 +47,6 @@ namespace Lunex {
 			m_Open = true;
 			return;
 		}
-		// New entities land on what is under the mouse, else on the ground (or in front of the camera)
-		if (scene) m_PlaceAt = SurfacePick::PickOrGround(*scene, projection, ToVec2(ImGui::GetMousePos()), 0.0f);
 		ImGui::OpenPopup(kAddMenu);
 		m_Open = true;
 	}
@@ -50,7 +58,7 @@ namespace Lunex {
 
 		if (UI::PickerMenu::Begin(kAddMenu)) {
 			m_Open = true;
-			EntityCreateMenu::Draw(*scene, selection, ops, m_PlaceAt);
+			EntityCreateMenu::Draw(*scene, selection, ops, m_PlaceAt, m_PlaceFacing);
 			UI::PickerMenu::End();
 		}
 
@@ -60,6 +68,7 @@ namespace Lunex {
 		if (selection.IsEmpty()) { ImGui::CloseCurrentPopup(); ContextMenu::End(); return command; }
 		command = DrawEntityMenu(selection, ops);
 		ContextMenu::End();
+		if (m_CreateHere) { m_CreateHere = false; ImGui::OpenPopup(kAddMenu); }
 		return command;
 	}
 
@@ -86,6 +95,8 @@ namespace Lunex {
 		if (ContextMenu::Item("Instance", Icon::Link, "Alt+D")) { ops.InstanceSelection(); command = ViewportCommand::Move; }
 		if (ContextMenu::Item("Duplicate in Place", Icon::Duplicate, "Ctrl+D")) ops.DuplicateSelection();
 		if (ContextMenu::Item("Create Prefab", Icon::AssetPrefab)) ops.CreatePrefab(active);
+		if (ContextMenu::Item("Create Here...", Icon::Plus)) m_CreateHere = true;
+		ImGui::SetItemTooltip("Something new where the mouse was, on this surface: a decal, a light, another object");
 
 		ContextMenu::Section("ORGANIZE");
 		if (ContextMenu::BeginSubmenu("Parent", Icon::Hierarchy)) {

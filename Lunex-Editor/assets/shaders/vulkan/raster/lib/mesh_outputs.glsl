@@ -1,6 +1,13 @@
 // Inputs from mesh.vert and outputs of a material's fragment stage.
 // Opaque materials fill the G-buffer (gbuffer.glsl), lit later by scene/lighting.frag;
-// FORWARD ones (glass, blended graph materials) shade themselves into the HDR image.
+// FORWARD ones (glass, blended graph materials) shade themselves into the HDR image. DECAL ones paint over the G-buffer (decal.glsl).
+
+#ifndef FORWARD
+#include "gbuffer.glsl"
+#endif
+#ifdef DECAL
+#include "decal.glsl"
+#else
 
 layout(location = 0) in vec3 vPos;
 layout(location = 1) in vec3 vNormal;
@@ -15,7 +22,6 @@ layout(location = 9) flat in int vInstance;   // into Inst (common.glsl)
 layout(location = 0) out vec4 oColor;
 layout(location = 1) out int oEntity;
 #else
-#include "gbuffer.glsl"
 layout(location = 0) out vec4 oEmission;
 layout(location = 1) out int oEntity;
 layout(location = 2) out vec4 oNormalRough;
@@ -33,4 +39,5 @@ void WriteGBuffer(GSurface s) {
 	oLobes = PackLobes(s);
 	oVelocity = (vClip.xy / vClip.w - vPrevClip.xy / vPrevClip.w) * 0.5;   // screen uv moved since last frame
 }
+#endif
 #endif

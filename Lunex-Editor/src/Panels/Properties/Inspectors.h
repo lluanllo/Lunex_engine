@@ -43,6 +43,7 @@ namespace Lunex {
 		void DrawGasDomain(Entity entity, InspectorContext& context);
 		void DrawGasSource(Entity entity, InspectorContext& context);
 		void DrawForceField(Entity entity, InspectorContext& context);
+		void DrawDecal(Entity entity, InspectorContext& context);
 		void DrawLooseGround(Entity entity, InspectorContext& context);
 		void DrawCurve(Entity entity, InspectorContext& context);
 		void DrawRoute(Entity entity, InspectorContext& context);

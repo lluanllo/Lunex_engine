@@ -44,6 +44,7 @@ namespace Lunex::VulkanScene {
 		void GatherMeshes(Scene& scene, const ViewFrustum& frustum);
 		void GatherMesh(Scene& scene, entt::entity entity, const ViewFrustum& frustum);   // one of them (with a transform and a mesh)
 		void GatherMeshParticles(Scene& scene, const ViewFrustum& frustum);
+		void GatherDecals(Scene& scene, const ViewFrustum& frustum);   // (after the meshes)
 		// Fewer state changes: opaque by pipeline then texture set, transparent back to front
 		void Sort();
 
@@ -51,6 +52,8 @@ namespace Lunex::VulkanScene {
 		// Graph material of `asset` (its params in the frame's params), made once a frame when the instance changes nothing
 		GraphBinding BindGraph(const Ref<MaterialAsset>& asset, const MaterialInstance* instance, bool skinned);
 		GraphBinding MakeGraphBinding(const Ref<MaterialAsset>& asset, const MaterialInstance* instance, bool skinned);
+		// Its params in those of the frame, and its images
+		void BindGraphInputs(GraphBinding& gb, const Ref<MaterialAsset>& asset, const MaterialInstance* instance);
 		// Classic material: index in the materials buffer, its texture set into `set`
 		int AddClassicMaterial(const MaterialAsset::MaterialUniformData& u, const Ref<MaterialAsset>& asset, VkDescriptorSet& set);
 		// The same for an instance, made once a frame when it changes nothing of its asset

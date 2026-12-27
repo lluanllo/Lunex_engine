@@ -174,6 +174,7 @@ namespace Lunex {
 		DrawGatherer draws(r, view, { !pathTrace, pathTrace || tracedLight || tracerWaits, res.Height }, data, stats);
 		draws.GatherMeshes(scene, frustum);
 		draws.GatherMeshParticles(scene, frustum);
+		if (!pathTrace) draws.GatherDecals(scene, frustum);
 		stats.ShadersWaiting = r.Pipelines.GetGraphsWaiting();
 		if (tracerWaits) { tracer.RequestMaterials(data.Traced); stats.PathCompiling = tracer.GetCompiling(); }
 		GatherVolumes(scene, view, data);
@@ -281,6 +282,7 @@ namespace Lunex {
 		if (tracedView) Passes::PresentTraced(pc, traced);
 		else Passes::GBuffer(pc, data, lists, pathTrace);
 		r.Clusters.Finish(pc);
+		if (!tracedView) Passes::Decals(pc, data);
 		timer.Mark(cmd, RasterPass::Scene);
 		const bool probesLit = ubo.ProbeGrid.w > 0.0f;
 		if (!tracedView) Passes::AmbientOcclusion(pc, probesLit);
