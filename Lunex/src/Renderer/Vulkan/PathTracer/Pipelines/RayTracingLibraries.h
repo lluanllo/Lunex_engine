@@ -26,6 +26,8 @@ namespace Lunex::PathTrace {
 		uint64_t Key = 0;                    // 0 = classic materials
 		std::string Source;
 		bool AnyHit = false, ShadowHit = false, Blended = false, Derivatives = false;
+		bool Decal = false;                  // its callable answers for decals too
+		bool OnlyCallable = false;           // no surface has it (decals)
 	};
 
 	// Null on errors. reorder: kind of invocation reordering (0 = none); count: count the rays

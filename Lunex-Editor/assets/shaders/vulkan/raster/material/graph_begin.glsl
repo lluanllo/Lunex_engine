@@ -6,20 +6,30 @@
 #include "../lib/shading.glsl"
 #include "../lib/mesh_outputs.glsl"
 
-#define LNX_TEXTURE(s, uv) texture(s, uv, F.Jitter.z)
 #define LNX_UV vUV
 #define LNX_UV1 vUV1
 #define LNX_COLOR vColor
 #define LNX_POS vPos
+#ifdef DECAL
+#define LNX_TEXTURE(s, uv) DecalTexture(s, uv)
+#define LNX_NORMAL vNormal
+#define LNX_MODEL D[vDecal].World
+#define LNX_MODEL_INV D[vDecal].Inverse
+#define LNX_OBJECT_ID float(D[vDecal].Ids.x)
+// (its picture is in X and Y, as on a wall: what is made from the position, bricks or stripes, is seen as it is)
+#define LNX_OBJPOS vec3(LNX_UV - 0.5, (LNX_MODEL_INV * vec4(LNX_POS, 1.0)).y)
+#else
+#define LNX_TEXTURE(s, uv) texture(s, uv, F.Jitter.z)
 #define LNX_NORMAL ((gl_FrontFacing ? 1.0 : -1.0) * normalize(vNormal))
-#define LNX_TBN mat3(normalize(vTangent), normalize(vBitangent), LNX_NORMAL)
-#define LNX_VIEWPOS F.CamPos.xyz
-#define LNX_VIEW F.View
-#define LNX_VIEWPROJ F.ViewProj
 #define LNX_MODEL Inst[vInstance].Model
 #define LNX_MODEL_INV inverse(Inst[vInstance].Model)
 #define LNX_OBJECT_ID float(Inst[vInstance].Ids.x)
 #define LNX_OBJPOS (LNX_MODEL_INV * vec4(LNX_POS, 1.0)).xyz
+#endif
+#define LNX_TBN mat3(normalize(vTangent), normalize(vBitangent), LNX_NORMAL)
+#define LNX_VIEWPOS F.CamPos.xyz
+#define LNX_VIEW F.View
+#define LNX_VIEWPROJ F.ViewProj
 layout(set = 2, binding = 0, std430) readonly buffer GraphParams { vec4 u_GraphParams[]; };
 layout(set = 1, binding = 0) uniform sampler2D u_GraphTex0;
 layout(set = 1, binding = 1) uniform sampler2D u_GraphTex1;

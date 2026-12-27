@@ -71,10 +71,20 @@ namespace Lunex {
 		bool ClassicAlpha = false;
 		RHI::Vk::VulkanTexture2D* Textures[12] = {};
 		bool Glows = false;                   // the material may emit
+		bool Moves = false;                   // some decals do not go on it (only known when there are such)
 		glm::vec3 EmissionColor{ 0.0f };      // when it is the same everywhere
 		bool UniformEmission = false;
 		std::shared_ptr<const EmissionMap> Emission;   // otherwise, the bake of what it emits (null: not known, triangles by area)
 		float Radiance = 0.0f;                // average emitted light (0 = not sampled as a light)
+	};
+
+	// A decal: a box over the surfaces, and of an item only its material (Graph, Params*, Material, Textures)
+	struct PathTraceDecal {
+		PathTraceItem Look;
+		glm::mat4 World{ 1.0f };
+		glm::vec4 Tint{ 1.0f }, Fade{ 0.0f };   // (as GPUDecal of the raster)
+		int Entity = -1, Receiver = -1;
+		bool OnlyStill = false;
 	};
 
 	struct PathTraceInput {
@@ -97,6 +107,7 @@ namespace Lunex {
 		int Blades = 0;
 
 		const std::vector<PathTraceItem>* Items = nullptr;
+		const std::vector<PathTraceDecal>* Decals = nullptr;   // in the order they are painted
 		// Buffers of the frame (shared with the raster engine)
 		VkBuffer Lights = VK_NULL_HANDLE, Materials = VK_NULL_HANDLE, GraphParams = VK_NULL_HANDLE, Bones = VK_NULL_HANDLE;
 		const uint8_t* GraphParamsData = nullptr;
@@ -151,7 +162,7 @@ namespace Lunex {
 		bool IsStarting() const;
 		// It could draw, but not this scene yet: whoever draws meanwhile gives it the scene (RequestMaterials)
 		bool WantsMaterials() const;
-		void RequestMaterials(const std::vector<PathTraceItem>& items);
+		void RequestMaterials(const std::vector<PathTraceItem>& items, const std::vector<PathTraceDecal>* decals = nullptr);
 		uint32_t GetCompiling() const;   // materials
 		// What the rays need of a mesh of a scene that is not shown yet (what does not move; nothing until it can trace)
 		void PrepareMesh(VkCommandBuffer cmd, const PathTraceItem& item);

@@ -131,6 +131,7 @@ Registered in `Lunex/src/Scene/Scene.cpp` (`Scene::InitializeSystems`), then sor
 | 350 | `RagdollSystem` | Physics modes | Ragdolls |
 | 360 | `BoneAttachmentSystem` | all | Puts what has a `BoneAttachmentComponent` on its bone, after the clip and the ragdoll |
 | 450 | `SequenceCameraSystem` | Play | Cinematic camera, after everything moved |
+| 470 | `DecalSystem` | all | Materials of the decals, and the marks that the game leaves (`Spawn`: they follow what they are on, grow old and go) |
 | 480 | `NetworkSendSystem` | Play, Paused | Sends changed multiplayer state |
 | 500 | `AudioSystem` | Play, Simulate, Paused | Sources, listener, reverb, music |
 | 1000 | `SceneRenderSystem` | all | Rendering, see [Rendering guide](RENDERING_GUIDE.md) |
@@ -154,6 +155,7 @@ Headers are in `Lunex/src/Scene/Components/`; `Lunex/src/Scene/Components.h` inc
 | `DestructionComponents.h` | `DestructibleComponent` (breaks where it is hit). A copy starts whole |
 | `SoftBodyComponents.h` | `SoftBodyComponent` (material, air, what holds it, detail). Not together with a `Rigidbody3DComponent`. A copy starts at rest |
 | `WaterComponents.h` | `WaterComponent` (Lake: a rectangle, with `OnlyBasins` only where the ground closes round it, as in a fountain; River: along a `CurveComponent`; Jet). A copy starts still. `CharacterController3DComponent` has `Floats` and `SwimSpeed` |
+| `DecalComponent.h` | `DecalComponent`: a material painted over what is in its box (the scale of the entity is its size, Y its depth); on what is still, on everything, or only on its parent |
 | `ForceFieldComponent.h` | `ForceFieldComponent` (wind, push, attract, vortex, turbulence, thick air; everywhere, box, sphere or cone: the scale of the entity is its size). The math is `Physics/Fields/ForceField.h` and, the same, `assets/shaders/vulkan/shared/force_field.glsl` |
 | `LooseGroundComponent.h` | `LooseGroundComponent` (Layer or Heap; seven presets with `ApplyLooseGroundPreset`). Its mesh and its material are made by the system: they are not saved. The simulation is `Physics/Loose/LooseField.h` (heights, no engine in it), its mesh `Physics/Loose/LooseMesh.h` |
 | `StyleComponents.h` | `RenderStyleComponent` (a lighting shader and effects over the image, with their values). The first one that is on and not hidden counts for the scene |

@@ -30,6 +30,8 @@ namespace Lunex::VulkanScene::Passes {
 	// 2. Raster views, deferred: the opaque meshes into the G-buffer (+ entity IDs, depth; none
 	// drawn when `pathTrace`), then the lighting pass shades it into the HDR image and draws the sky
 	void GBuffer(PassContext& pc, const SceneFrameData& data, const DrawLists& lists, bool pathTrace);
+	// 2+. The decals over what the meshes left in the G-buffer
+	void Decals(PassContext& pc, const SceneFrameData& data);
 	// 2'a. Ambient occlusion of the G-buffer (Occlusion[0]; all open when it is off), read by the lighting pass;
 	// weaker under `tracedLight` (the light probes)
 	void AmbientOcclusion(PassContext& pc, bool tracedLight);

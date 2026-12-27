@@ -29,6 +29,9 @@ namespace Lunex::VulkanScene {
 	// Shadow casters with holes: into the cascades of the sun, into the tiles of the other lights
 	struct CutPipeline { VkPipeline Sun = VK_NULL_HANDLE, Local = VK_NULL_HANDLE; bool Failed = false; };
 
+	// A decal over the G-buffer: takes its share from what is there, then adds the values that are in alphas
+	struct DecalPipeline { VkPipeline Cover = VK_NULL_HANDLE, Add = VK_NULL_HANDLE; bool Failed = false; };
+
 	enum class Kind2D { Quad = 0, Circle = 1, Line = 2, Text = 3 };
 	constexpr int kKinds2D = 4;
 
@@ -43,6 +46,8 @@ namespace Lunex::VulkanScene {
 		const GraphPipeline& GetGraph(const MaterialGraph::CompiledGraph& compiled, bool forward, bool skinned);
 		// The holes of one in the shadow maps
 		const CutPipeline& GetGraphCut(const MaterialGraph::CompiledGraph& compiled, bool skinned);
+		// `compiled`: null, the classic material. `channels`: 1 color, 2 normal, 4 surface
+		const DecalPipeline& GetDecal(const MaterialGraph::CompiledGraph* compiled, int channels);
 		// The light of what forward materials draw: a shader of the user (Renderer/Style), null: the engine's. Set per view
 		std::shared_ptr<const ShaderCode> Style;
 		// The deferred lighting with it; LightingPipe when there is none or it does not build
@@ -61,6 +66,8 @@ namespace Lunex::VulkanScene {
 		VkDescriptorSetLayout GBufferSetLayout = VK_NULL_HANDLE;   // the G-buffer images read by the lighting pass
 		VkPipelineLayout Layout = VK_NULL_HANDLE, PostLayout = VK_NULL_HANDLE, Layout2D = VK_NULL_HANDLE, SSRLayout = VK_NULL_HANDLE;
 		VkPipelineLayout LightingLayout = VK_NULL_HANDLE;           // set 0 = frame (as Layout), set 1 = G-buffer
+		VkDescriptorSetLayout DecalSetLayout = VK_NULL_HANDLE;      // depth, entities, normals before them, decals, what moves around
+		VkPipelineLayout DecalLayout = VK_NULL_HANDLE;              // as Layout, and that set
 		VkDescriptorSetLayout MotionSetLayout = VK_NULL_HANDLE;     // color, velocity, depth, one more (post/motion_vectors.glsl)
 		VkPipelineLayout MotionLayout = VK_NULL_HANDLE;             // motion set + PostMatrixPush
 		VkDescriptorSetLayout StyleSetLayout = VK_NULL_HANDLE;      // effects of the user: values, color, depth, normals, 4 textures
@@ -114,6 +121,7 @@ namespace Lunex::VulkanScene {
 		VkPipeline m_Pipes2D[kKinds2D * 16] = {};       // per kind: overlay, additive, depth test, depth write
 		std::unordered_map<uint64_t, GraphPipeline> m_GraphPipes;
 		std::unordered_map<uint64_t, CutPipeline> m_CutPipes;
+		std::unordered_map<uint64_t, DecalPipeline> m_DecalPipes;
 		std::unordered_set<uint64_t> m_GraphsWaiting;
 		// Lighting and effects of the user, by their code. Each version written while editing is another one:
 		// those out of use for a while go away once there are many

@@ -753,7 +753,7 @@ namespace Lunex {
 		if (m_Scenes.IsEditing() && modifiers == 0 && (m_ViewportPanel.IsViewportHovered() || m_ViewportPanel.IsViewportFocused())) {
 			CurveTool& curve = m_ViewportPanel.GetCurveTool();
 			if ((key == Key::Delete || key == Key::X) && curve.OnDelete()) return true;
-			if ((key == Key::Enter || key == Key::Escape) && curve.OnFinish()) return true;
+			if ((key == Key::Enter || key == Key::Escape) && (curve.OnFinish() || m_ViewportPanel.GetDecalTool().OnFinish())) return true;
 		}
 		InputManager::Get().OnKeyPressed(key, modifiers);
 		return false;

@@ -31,15 +31,16 @@ namespace Lunex::PathTrace::Stages {
 			uint32_t Index;                              // offset of the params, or the classic material
 			bool operator==(const MaterialKey&) const = default;
 		};
+		constexpr uint32_t kDecalMask = 0x4;   // MASK_DECAL of lib/common.glsl
 		struct MaterialKeyHash {
 			size_t operator()(const MaterialKey& k) const { return (reinterpret_cast<size_t>(k.Graph) >> 4) * 0x9E3779B97F4A7C15ull ^ k.Index; }
 		};
 
-		MaterialFacts FactsOf(FrameContext& fc, const PathTraceItem& item) {
+		MaterialFacts FactsOf(FrameContext& fc, const PathTraceItem& item, bool decal = false) {
 			TracerState& r = fc.State;
 			MaterialFacts facts;
 			if (item.Graph) {
-				const int group = r.Materials.GroupOf(r.Materials.MaterialKey(*item.Graph));
+				const int group = r.Materials.GroupOf(r.Materials.MaterialKey(*item.Graph, decal));
 				facts.Known = group >= 0;
 				facts.Group = std::max(group, 0);
 			}
@@ -199,6 +200,41 @@ namespace Lunex::PathTrace::Stages {
 			scene.Tlas.push_back(t);
 		}
 
+		// Decals (material/decals.glsl): boxes that only who asks for them finds, after every instance that has a mesh
+		void AddDecals(FrameContext& fc, SceneInstances& scene, VkDeviceAddress params, VkDeviceAddress nothing) {
+			const std::vector<PathTraceDecal>& decals = *fc.In.Decals;
+			const VkDeviceAddress box = fc.State.Structures.UnitBox(fc.Cmd).Address;
+			for (const PathTraceDecal& decal : decals) {
+				const MaterialFacts material = FactsOf(fc, decal.Look, true);
+				if (decal.Look.Graph && !material.Known) continue;   // its shaders are still being made
+				GPUInstance g{};
+				g.Model = decal.World;
+				g.ModelInv = glm::inverse(decal.World);
+				g.PrevModel[0] = decal.Tint;
+				g.PrevModel[1] = decal.Fade;
+				g.PrevModel[2].x = decal.OnlyStill ? 1.0f : 0.0f;
+				g.Vertices = g.Indices = g.PrevVertices = g.Cdf = nothing;
+				g.Params = decal.Look.Graph ? params + decal.Look.ParamsOffset : 0;
+				g.Material = decal.Look.Material;
+				g.Entity = decal.Entity;
+				g.Light = decal.Receiver;
+				g.Group = material.Group;
+				std::memcpy(g.Tex, material.Tex, sizeof(g.Tex));
+
+				VkAccelerationStructureInstanceKHR t{};
+				const glm::mat4 rows = glm::transpose(decal.World);
+				std::memcpy(&t.transform, &rows, sizeof(t.transform));
+				t.instanceCustomIndex = static_cast<uint32_t>(scene.Instances.size()) & 0xFFFFFF;
+				t.mask = kDecalMask;
+				t.accelerationStructureReference = box;
+				scene.Tlas.push_back(t);
+				scene.Instances.push_back(g);
+				scene.Decals++;
+				for (const glm::vec4& v : { decal.Tint, decal.Fade, glm::vec4(g.PrevModel[2].x, 0.0f, 0.0f, 0.0f) }) scene.State = Hash(scene.State, v);
+				scene.State = Hash(Hash(Hash(scene.State, decal.World), decal.Receiver), material.State);
+			}
+		}
+
 	}
 
 	void PrepareStructure(VkCommandBuffer cmd, TracerState& r, const PathTracerConfig& cfg, const PathTraceItem& item, VulkanPathTracer::Statistics& stats) {
@@ -306,9 +342,11 @@ namespace Lunex::PathTrace::Stages {
 
 			if (item.Radiance > 0.0f && !item.Dynamic && item.Source) AddEmissive(fc, scene, item, g);
 			AddTlasInstances(fc, scene, item, g, *blas, opaque);
+			if (item.Moves) { g.Pad += 4.0f; state = Hash(state, 1); }   // (after what looks at it on this side)
 			scene.Instances.push_back(g);
 			scene.Ids.push_back(id);
 		}
+		if (in.Decals && !in.Decals->empty() && !scene.Tlas.empty()) AddDecals(fc, scene, paramsAddress, zeroCdf);
 		return scene;
 	}
 

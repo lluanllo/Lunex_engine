@@ -36,6 +36,7 @@
 #include "../Viewport/ArmatureEditTool.h"
 #include "../Viewport/SculptTextureBar.h"
 #include "../Viewport/AudioReachTool.h"
+#include "../Viewport/DecalTool.h"
 #include "../Viewport/JointTool.h"
 #include "../Viewport/CurveTool.h"
 #include "../Viewport/PhysicsHandTool.h"
@@ -103,6 +104,7 @@ namespace Lunex {
 		const ViewportSettings& GetSettings() const { return m_Settings; }
 		GameUIOverlay& GetGameUI() { return m_GameUI; }
 		CurveTool& GetCurveTool() { return m_CurveTool; }
+		DecalTool& GetDecalTool() { return m_DecalTool; }
 		ScatterTool& GetScatter() { return m_Scatter; }
 		// Entity under the mouse (read from the renderer's ID image)
 		void SetHoveredEntity(Entity entity) { m_HoveredEntity = entity; }
@@ -153,6 +155,7 @@ namespace Lunex {
 		WeightPaintTool m_WeightPaint;          // Weight Paint mode: the brush and the bones
 		ArmatureEditTool m_ArmatureEdit;        // Edit Armature mode: joints dragged
 		AudioReachTool m_AudioReach;            // Object mode: how far the selected sound is heard
+		DecalTool m_DecalTool;                  // Object mode: the pins of the decals
 		JointTool m_JointTool;                  // Object mode: anchor, axis and limits of the selected joint
 		CurveTool m_CurveTool;                  // Object mode: the curve or the route of the selected entity
 		PhysicsHandTool m_Hand;                 // Simulate: grab, push and blow up what the physics moves

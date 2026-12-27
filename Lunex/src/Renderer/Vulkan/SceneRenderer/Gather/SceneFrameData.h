@@ -64,6 +64,14 @@ namespace Lunex::VulkanScene {
 		std::shared_ptr<const EmissionMap> Emission;   // bake of the light it gives, when it is not the same everywhere
 	};
 
+	// What a decal is painted with: its surface over the one there is, in two draws (raster/lib/decal.glsl)
+	struct DecalItem {
+		GPUDecal Data;
+		VkDescriptorSet Textures = VK_NULL_HANDLE;
+		uint32_t ParamsOffset = 0;
+		VkPipeline Cover = VK_NULL_HANDLE, Add = VK_NULL_HANDLE;
+	};
+
 	// A point / spot light (or emissive box) that wants shadow tiles
 	struct LocalShadowCandidate { int Light; float Distance; float OuterCone; int Entity; };
 
@@ -104,6 +112,9 @@ namespace Lunex::VulkanScene {
 		std::vector<uint8_t> GraphParams;        // every graph material's params, aligned
 		std::vector<DrawItem> Draws, Transparent, Casters;
 		std::vector<PathTraceItem> Traced;
+		std::vector<PathTraceDecal> TracedDecals;
+		std::vector<DecalItem> Decals;           // in the order they are painted
+		std::vector<uint32_t> DecalMovers;       // a bit for each entity of Draws that moves around (when there are decals)
 		std::vector<MeshCrowd> Crowds;
 		uint32_t CrowdInstances = 0;             // of all of them
 		uint32_t FirstCrowdMatrix = 0;           // in the bones buffer (set by UploadFrame)

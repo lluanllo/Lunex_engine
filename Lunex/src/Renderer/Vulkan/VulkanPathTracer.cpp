@@ -56,16 +56,18 @@ namespace Lunex {
 
 	bool VulkanPathTracer::WantsMaterials() const { return m && m->HasPipeline() && !m->HasMaterials(); }
 
-	void VulkanPathTracer::RequestMaterials(const std::vector<PathTraceItem>& items) {
+	void VulkanPathTracer::RequestMaterials(const std::vector<PathTraceItem>& items, const std::vector<PathTraceDecal>* decals) {
 		if (!m || m->Failed) return;
 		std::unordered_set<uint64_t> missing;
-		for (const PathTraceItem& item : items) {
-			if (!item.Graph) continue;
-			const uint64_t key = m->Materials.MaterialKey(*item.Graph);
-			if (m->Materials.GroupOf(key) >= 0 || !missing.insert(key).second) continue;
-			m->Materials.Request(*item.Graph, key);
+		const auto request = [&](const PathTraceItem& item, bool decal) {
+			if (!item.Graph) return;
+			const uint64_t key = m->Materials.MaterialKey(*item.Graph, decal);
+			if (m->Materials.GroupOf(key) >= 0 || !missing.insert(key).second) return;
+			m->Materials.Request(*item.Graph, key, decal);
 			if (m->Materials.HasGivenUp(key)) missing.erase(key);
-		}
+		};
+		for (const PathTraceItem& item : items) request(item, false);
+		if (decals) for (const PathTraceDecal& decal : *decals) request(decal.Look, true);
 		m->MissingMaterials = static_cast<uint32_t>(missing.size());
 	}
 
@@ -134,7 +136,7 @@ namespace Lunex {
 
 	bool VulkanPathTracer::Render(VkCommandBuffer cmd, const PathTraceInput& in) {
 		if (!m || m->Failed || !m->Materials.CanDraw() || in.View >= kMaxViews || !in.Items) return false;
-		{ ProfileScope scope("Materials"); RequestMaterials(*in.Items); }
+		{ ProfileScope scope("Materials"); RequestMaterials(*in.Items, in.Decals); }
 		TracerState& r = *m;
 		TraceView& v = r.Views[in.View];
 		FrameContext fc{ cmd, r, v, v.Slots[VulkanContext::Get().GetFrameIndex()], in, PostProcessRenderer::GetConfig().PathTracer, m_Stats };
@@ -196,7 +198,7 @@ namespace Lunex {
 		const ProbeTraceRequest& probes = request.Probes;
 		const bool probing = probes.Points && probes.Rays && probes.PointCount > 0;
 		if (!m || m->Failed || !m->Materials.CanDraw() || !in.Items || (!probing && !request.Caustics)) return false;
-		RequestMaterials(*in.Items);
+		RequestMaterials(*in.Items, in.Decals);
 		TracerState& r = *m;
 		TraceView& v = r.ProbeView;
 		// Its own view: a pixel, no lens, nothing of the main view's statistics

@@ -12,6 +12,7 @@
 #include "Scene/SaveGame.h"
 #include "Physics/PhysicsExplosion.h"
 #include "Scene/Systems/AudioSystem.h"
+#include "Scene/Systems/DecalSystem.h"
 #include "Scene/Systems/DestructionSystem.h"
 #include "Scene/Systems/FootstepSystem.h"
 #include "Scene/Systems/ForceFieldSystem.h"
@@ -413,6 +414,28 @@ namespace Lunex::Blueprint::Detail {
 		action("BP.SetForceField", "Set Force Field", "Physics", 190.0f, { Target(), P("Enabled", PinType::Bool, glm::vec4(1.0f)), PF("Strength", 8.0f) }, {}, [](Exec& x, const Node& n) {
 			if (auto* f = Get<ForceFieldComponent>(x.E(n))) { f->Enabled = x.B(n, "Enabled"); f->Strength = x.F(n, "Strength"); }
 		}).Description = "Strength: m/s of the air, or m/s2 of a push or a magnet";
+		action("BP.LeaveDecal", "Leave Decal", "Rendering", 210.0f, { Str("Material", "Materials/Decals/BulletHole.lumat"), P("Point", PinType::Vec3), P("Normal", PinType::Vec3, glm::vec4(0, 1, 0, 0)), PF("Size", 0.2f), PF("Turn", 0.0f), PF("Life", 0.0f), P("On", PinType::Entity) }, { P("Mark", PinType::Int) }, [](Exec& x, const Node& n) {
+			auto* decals = x.SceneRef->GetSystem<DecalSystem>();
+			if (!decals) return;
+			DecalSystem::Request request;
+			request.Material = x.S(n, "Material");
+			request.Point = x.V3(n, "Point");
+			request.Normal = x.V3(n, "Normal");
+			const float size = x.F(n, "Size");
+			request.Size = { size, size * 0.5f, size };
+			request.Turn = glm::radians(x.F(n, "Turn"));
+			request.Life = x.F(n, "Life");
+			if (x.Linked(n, "On")) if (Entity on = x.E(n, "On")) request.On = on;   // (nothing there would be this entity)
+			x.SetF(n, "Mark", static_cast<float>(decals->Spawn(request)));
+		}).Description = "A mark on what is there: a bullet hole, blood, a scorch. Size: metres. Turn: degrees. Life: seconds, 0 for ever. On: what it goes with, if it moves";
+		action("BP.RemoveDecal", "Remove Decal", "Rendering", 170.0f, { P("Mark", PinType::Int), P("All", PinType::Bool) }, {}, [](Exec& x, const Node& n) {
+			auto* decals = x.SceneRef->GetSystem<DecalSystem>();
+			if (!decals) return;
+			if (x.B(n, "All")) decals->Clear(); else decals->Remove(static_cast<uint32_t>(x.F(n, "Mark")));
+		}).Description = "Takes away a mark of Leave Decal, or all of them";
+		action("BP.SetDecal", "Set Decal", "Rendering", 180.0f, { Target(), P("Color", PinType::Color, glm::vec4(1.0f)), PF("Opacity", 1.0f) }, {}, [](Exec& x, const Node& n) {
+			if (auto* d = Get<DecalComponent>(x.E(n))) d->Tint = glm::vec4(x.V3(n, "Color"), x.F(n, "Opacity"));
+		});
 		pure("BP.LooseGroundAt", "Snow Or Sand At", "Physics", 190.0f, { P("Point", PinType::Vec3) }, { P("Any", PinType::Bool), P("Thickness", PinType::Float), P("Surface", PinType::Vec3), P("Of", PinType::Entity) }, [](Exec& x, const Node& n) {
 			LooseGroundSystem::Place place;
 			auto* loose = x.SceneRef->GetSystem<LooseGroundSystem>();

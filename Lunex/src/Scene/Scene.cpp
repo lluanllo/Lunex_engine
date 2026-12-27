@@ -41,6 +41,7 @@
 #include "Scene/Systems/GeometryNodesSystem.h"
 #include "Scene/Systems/TerrainSystem.h"
 #include "Scene/Systems/VolumeSystem.h"
+#include "Scene/Systems/DecalSystem.h"
 #include "Scene/Systems/ForceFieldSystem.h"
 #include "Scene/Systems/LooseGroundSystem.h"
 #include "Scene/Systems/GasSystem.h"
@@ -225,6 +226,11 @@ namespace Lunex {
 		auto footsteps = std::make_unique<FootstepSystem>();
 		footsteps->OnAttach(m_Context);
 		m_Systems.push_back(std::move(footsteps));
+
+		// Decals (priority: 470) - their materials, and the marks that the game leaves
+		auto decals = std::make_unique<DecalSystem>();
+		decals->OnAttach(m_Context);
+		m_Systems.push_back(std::move(decals));
 
 		auto audioSystem = std::make_unique<AudioSystem>();
 		audioSystem->OnAttach(m_Context);
@@ -798,6 +804,10 @@ namespace Lunex {
 
 	template<>
 	void Scene::OnComponentAdded<WaterComponent>(Entity entity, WaterComponent& component) {
+	}
+
+	template<>
+	void Scene::OnComponentAdded<DecalComponent>(Entity entity, DecalComponent& component) {
 	}
 
 	template<>

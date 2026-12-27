@@ -159,6 +159,7 @@ namespace Lunex::VulkanScene {
 
 		std::vector<VkPipelineColorBlendAttachmentState> blend(d.Colors.size());
 		for (size_t i = 0; i < blend.size(); i++) blend[i] = BlendState(d.BlendMode, d.Colors[i] == kEntityFormat, d.WriteEntity);
+		if (d.Blends.size() == blend.size()) blend = d.Blends;
 		VkPipelineColorBlendStateCreateInfo cb{ VK_STRUCTURE_TYPE_PIPELINE_COLOR_BLEND_STATE_CREATE_INFO };
 		cb.attachmentCount = static_cast<uint32_t>(blend.size());
 		cb.pAttachments = blend.data();

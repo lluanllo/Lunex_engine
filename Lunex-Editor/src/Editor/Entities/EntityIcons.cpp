@@ -22,6 +22,7 @@ namespace Lunex::EntityIcons {
 		if (entity.HasComponent<MeshComponent>()) return Icon::EntityMesh;
 		if (entity.HasComponent<ParticleSystemComponent>() || entity.HasComponent<GasDomainComponent>() || entity.HasComponent<GasSourceComponent>()) return Icon::EntityParticles;
 		if (entity.HasComponent<ForceFieldComponent>()) return Icon::Wind;
+		if (entity.HasComponent<DecalComponent>()) return Icon::AssetMaterial;
 		if (entity.HasComponent<SpriteRendererComponent>() || entity.HasComponent<CircleRendererComponent>()) return Icon::EntitySprite;
 		if (entity.HasComponent<TextComponent>()) return Icon::AssetFont;
 		if (entity.HasComponent<EnvironmentComponent>()) return Icon::EntityEnvironment;

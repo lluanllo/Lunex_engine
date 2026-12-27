@@ -56,6 +56,7 @@ namespace Lunex::PathTrace {
 		uint32_t Triangles = 0;
 		uint64_t State = kHashSeed;               // of everything that changes the image
 		// Counted before the placeholders (the buffers are never empty)
+		uint32_t Decals = 0;                      // the last ones of Instances: boxes with a material, of no mesh
 		uint32_t InstanceCount = 0, EmissiveCount = 0, TlasCount = 0;
 		LightTree Tree;
 		bool UseTree = false;

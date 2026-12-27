@@ -15,7 +15,10 @@
 #include "Terrain/TerrainPresets.h"
 #include "Scene/Systems/RouteSystem.h"
 #include "Scene/Systems/TerrainSystem.h"
+#include "Panels/ContentBrowser/DecalMaterials.h"
+#include "Renderer/Decals/DecalList.h"
 #include "Viewport/CurveTool.h"
+#include "Viewport/DecalTool.h"
 #include "Geometry/Asset/CurveGraphs.h"
 #include "Geometry/Asset/ParticleEffectGraphs.h"
 #include "Panels/Geometry/GeometryNodesPanel.h"
@@ -252,6 +255,7 @@ namespace Lunex {
 			EntitySelection& Selection;
 			EntityOperations& Operations;
 			glm::vec3 At{ 0.0f };
+			std::optional<glm::vec3> Facing;   // the surface that the mouse pointed at
 			Entity Created;
 			bool Placed = false;   // it is where it goes already
 		};
@@ -345,6 +349,21 @@ namespace Lunex {
 			if (Project::GetActive())
 				for (const auto& effect : GeometryNodes::ParticleEffectGraphs())
 					items.push_back({ "Node Effects", effect.Name, effect.Help, Icon::AssetBlueprint, kPath, [&c, &effect] { c.Created = NodeEffect(c.World, c.Operations, c.Selection, effect, c.Placed); } });
+		}
+
+		// On the surface that was pointed at; else it goes with the mouse until a click
+		void AddDecals(std::vector<PickerItem>& items, Creation& c) {
+			const auto make = [&c](const char* name, const glm::vec3& size) -> DecalComponent& {
+				c.Created = With<DecalComponent>(c.World, c.Operations, name);
+				c.World.SetWorldTransform(c.Created, DecalList::OnSurface(c.At, c.Facing.value_or(glm::vec3(0.0f, 1.0f, 0.0f)), size, 0.0f));
+				if (!c.Facing) DecalTool::PlaceNext();
+				c.Placed = true;
+				return c.Created.GetComponent<DecalComponent>();
+			};
+			items.push_back({ "Decals", "Decal", "Any material painted over what is there: signs, stains, cracks", Icon::AssetMaterial, kMesh, [make] { make("Decal", glm::vec3(1.0f, 0.5f, 1.0f)); } });
+			if (Project::GetActive())
+				for (const DecalLooks::Look& look : DecalLooks::All())
+					items.push_back({ "Decals", look.Name, look.Help, Icon::AssetMaterial, kMesh, [make, &look] { make(look.Name, look.Size).Material = DecalMaterials::OfProject(look); } });
 		}
 
 		// The look of the whole scene, with shaders of the project: added to the one that is there
@@ -543,14 +562,15 @@ namespace Lunex {
 		}
 	}
 
-	Entity EntityCreateMenu::Draw(Scene& scene, EntitySelection& selection, EntityOperations& ops, std::optional<glm::vec3> placeAt) {
-		Creation creation{ scene, selection, ops, placeAt.value_or(glm::vec3(0.0f)) };
+	Entity EntityCreateMenu::Draw(Scene& scene, EntitySelection& selection, EntityOperations& ops, std::optional<glm::vec3> placeAt, std::optional<glm::vec3> facing) {
+		Creation creation{ scene, selection, ops, placeAt.value_or(glm::vec3(0.0f)), facing };
 		std::vector<PickerItem> items;
 		items.reserve(96);
 		AddBasics(items, creation);
 		AddMeshes(items, creation);
 		AddLights(items, creation);
 		AddEffects(items, creation);
+		AddDecals(items, creation);
 		AddLooks(items, creation);
 		AddTheRest(items, creation, placeAt.has_value());
 		UI::PickerMenu::Draw("CreateEntity", placeAt ? "Create where the mouse points..." : "What do you want to create?", items);

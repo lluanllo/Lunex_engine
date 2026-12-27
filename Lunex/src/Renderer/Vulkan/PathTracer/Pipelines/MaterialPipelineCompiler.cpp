@@ -40,20 +40,22 @@ namespace Lunex::PathTrace {
 		}
 		m_Signal.notify_all();
 		m_Worker.join();
+		if (m_LateBase.valid()) m_LateBase.wait();
 	}
 
-	uint64_t MaterialPipelineCompiler::MaterialKey(const MaterialGraph::CompiledGraph& g) const {
-		return g.CodeHash * 32 + (g.Forward ? 1 : 0) + (g.UsesAlpha ? 2 : 0) + (g.Transmissive ? 4 : 0) + 8;
+	uint64_t MaterialPipelineCompiler::MaterialKey(const MaterialGraph::CompiledGraph& g, bool decal) const {
+		return g.CodeHash * 32 + (decal ? 16 : 0) + (g.Forward ? 1 : 0) + (g.UsesAlpha ? 2 : 0) + (g.Transmissive ? 4 : 0) + 8;
 	}
 
-	void MaterialPipelineCompiler::Request(const MaterialGraph::CompiledGraph& g, uint64_t key) {
+	void MaterialPipelineCompiler::Request(const MaterialGraph::CompiledGraph& g, uint64_t key, bool decal) {
 		if (!m_Requested.insert(key).second) return;
 		MaterialJob job;
 		job.Key = key;
 		std::string code = ReplaceAll(ReplaceAll(g.Code, "gl_FrontFacing", "gFront"), "gl_FragCoord", "gFragCoord");
 		job.Source = TracerSource("material/graph_begin.glsl") + code + TracerSource("material/hit_main.glsl");
-		job.AnyHit = g.UsesAlpha;
-		job.ShadowHit = g.UsesAlpha || g.Transmissive;
+		job.AnyHit = !decal && g.UsesAlpha;
+		job.ShadowHit = !decal && (g.UsesAlpha || g.Transmissive);
+		job.Decal = job.OnlyCallable = decal;
 		job.Blended = g.Forward;
 		job.Derivatives = g.UsesDerivatives;
 		m_Pending++;
@@ -98,17 +100,22 @@ namespace Lunex::PathTrace {
 	}
 
 	void MaterialPipelineCompiler::Link() {
-		const int mode = m_WantReorder;
+		const int mode = m_NoReorder ? 0 : m_WantReorder.load();
 		const bool count = m_WantCount;
-		// The base library with invocation reordering takes the driver many seconds (16 s on an RTX 4070, and its
-		// own cache does not keep it): the path tracer draws without reordering until it is built
+		// The base library with invocation reordering takes the driver many seconds (16 to 43 s on an RTX 4070, and its
+		// own cache does not keep it): on a thread of its own. The path tracer draws without reordering until it is
+		// built, and the materials of the scene do not wait for it
 		const auto built = [&] { size_t n = 0; for (const auto& [kind, b] : m_BaseLibraries) n += b != VK_NULL_HANDLE; return n; };
 		const size_t before = built();
-		if (mode > 0 && !m_BaseLibraries[mode + (count ? 8 : 0)]) {
+		const int kind = mode + (count ? 8 : 0);
+		if (mode > 0 && !m_BaseLibraries[kind]) {
+			if (!m_LateBase.valid()) {
+				m_LateKind = kind;
+				m_LateBase = std::async(std::launch::async, [mode, count, layout = m_Layout] { LowerThisThread(); return BuildBaseLibrary(mode, count, layout); });
+			}
 			LinkMode(0, count);
-			if (m_BaseFailed) return;
 		}
-		LinkMode(mode, count);
+		else LinkMode(mode, count);
 		if (built() != before) SavePipelineCache();   // a new base library: the slow part of the next start
 	}
 
@@ -138,7 +145,7 @@ namespace Lunex::PathTrace {
 		{
 			MaterialJob classic;
 			classic.Source = TracerSource("material/classic.glsl");
-			classic.AnyHit = classic.ShadowHit = true;   // used by those with transparent textures
+			classic.AnyHit = classic.ShadowHit = classic.Decal = true;   // used by those with transparent textures
 			if (VkPipeline lib = BuildMaterialLibrary(classic, m_Layout)) m_Libraries.emplace_back(0, lib);
 			Link();
 			m_Pending--;
@@ -168,6 +175,12 @@ namespace Lunex::PathTrace {
 				}
 				const float seconds = std::chrono::duration<float>(std::chrono::steady_clock::now() - start).count();
 				if (seconds > 1.0f) LNX_LOG_INFO("Path tracer: {0} new materials compiled in {1:.1f} s", jobs.size(), seconds);
+			}
+			if (m_LateBase.valid() && m_LateBase.wait_for(std::chrono::seconds(0)) == std::future_status::ready) {
+				const VkPipeline base = m_LateBase.get();
+				if (!base) { m_NoReorder = true; LNX_LOG_WARN("Path tracer: no invocation reordering, its pipeline could not be built"); }
+				else { m_BaseLibraries[m_LateKind] = base; SavePipelineCache(); }
+				relink = true;
 			}
 			if (relink) { linkedReorder = m_WantReorder; linkedCount = m_WantCount; Link(); }
 			if (!queue.empty()) m_Pending--;
@@ -199,7 +212,7 @@ namespace Lunex::PathTrace {
 			}
 			a.Pipeline = VK_NULL_HANDLE;
 			if (!pipeline) continue;
-			if (!a.MakeTable(pipeline, materials)) return false;
+			if (!a.MakeTable(pipeline, ready->Keys)) return false;
 			a.Pipeline = pipeline;
 		}
 		m_ActiveReorder = ready->Mode;

@@ -22,6 +22,7 @@
 #include <memory>
 #include <mutex>
 #include <thread>
+#include <future>
 #include <unordered_map>
 #include <unordered_set>
 #include <utility>
@@ -41,9 +42,10 @@ namespace Lunex::PathTrace {
 		bool IsRunning() const { return m_Worker.joinable(); }
 
 		// ---- Main thread ----
-		uint64_t MaterialKey(const MaterialGraph::CompiledGraph& g) const;
+		uint64_t MaterialKey(const MaterialGraph::CompiledGraph& g, bool decal = false) const;   // `decal`: only its callable, that answers for decals
+		static bool IsDecal(uint64_t key) { return (key & 16) != 0; }
 		// Queued once per key
-		void Request(const MaterialGraph::CompiledGraph& g, uint64_t key);
+		void Request(const MaterialGraph::CompiledGraph& g, uint64_t key, bool decal = false);
 		// Hit group of a material key, -1 while it is not linked
 		int GroupOf(uint64_t key) const;
 		// Its shader does not compile: it will never have a group
@@ -91,6 +93,9 @@ namespace Lunex::PathTrace {
 		std::unordered_set<uint64_t> m_Requested;                  // main thread
 		// Worker only
 		std::unordered_map<int, VkPipeline> m_BaseLibraries;      // kind of reordering + 8 counting rays
+		std::future<VkPipeline> m_LateBase;                        // the one with reordering, while it is being built
+		int m_LateKind = 0;
+		bool m_NoReorder = false;                                  // it could not be built
 		std::vector<std::pair<uint64_t, VkPipeline>> m_Libraries;  // [0] = classic materials
 
 		PipelineVariant m_Variants[2];
