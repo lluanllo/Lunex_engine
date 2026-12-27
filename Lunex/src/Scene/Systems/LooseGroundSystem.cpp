@@ -8,6 +8,7 @@
 #include "Physics/BodyOwner.h"
 #include "Physics/Loose/BodyTriangles.h"
 #include "Physics/Loose/LooseField.h"
+#include "Physics/Loose/LooseGrains.h"
 #include "Physics/Loose/LooseMesh.h"
 #include "Physics/Physics.h"
 #include "Resources/Mesh/Model.h"
@@ -61,8 +62,13 @@ namespace Lunex {
 		}
 
 		LooseField::Material MaterialOf(const LooseGroundComponent& c) {
-			return { std::clamp(c.Repose, 1.0f, 85.0f), std::clamp(c.PackedRepose, 1.0f, 85.0f), std::clamp(c.Packs, 0.0f, 0.95f), std::max(c.Strength, 1.0f), std::clamp(c.ToSides, 0.0f, 1.0f), 1000.0f, std::clamp(c.Flow, 0.02f, 1.0f) };
+			return { std::clamp(c.Repose, 1.0f, 85.0f), std::clamp(c.PackedRepose, 1.0f, 85.0f), std::clamp(c.Packs, 0.0f, 0.95f), std::max(c.Strength, 1.0f), std::clamp(c.ToSides, 0.0f, 1.0f), 1000.0f, std::clamp(c.Flow, 0.02f, 1.0f), std::clamp(c.Lumps, 0.0f, 1.0f) };
 		}
+		LooseGrains::Kind KindOf(const LooseGroundComponent& c) {
+			// (what does not pack bounces: gravel and dry sand)
+			return { std::clamp(c.LumpSize, 0.002f, 0.5f), std::clamp(c.LumpsStay, 0.0f, 1.0f), 0.35f * (1.0f - std::clamp(c.Packs * 4.0f, 0.0f, 1.0f)), 0.3f + 1.2f * std::clamp(c.Packs, 0.0f, 1.0f) };
+		}
+		bool AreStones(const LooseGroundComponent& c) { return c.Strength > 40000.0f && c.LumpSize > 0.012f; }
 
 		// What a worker finds out: how the ground is under it, and how it lies there
 		struct Making {
@@ -133,6 +139,7 @@ namespace Lunex {
 	struct LooseGroundRuntime {
 		std::shared_ptr<Making> Next;            // being found out
 		LooseField Field, AtRest;                // AtRest: as it was before it was played with
+		LooseGrains Grains;                      // that came off it
 		glm::mat4 Place{ 1.0f }, FromWorld{ 1.0f };
 		uint64_t Key = 0, ShapeKey = 0;
 		bool Ready = false, NoGround = false;
@@ -142,6 +149,10 @@ namespace Lunex {
 		// What is seen
 		std::vector<Ref<Mesh>> Tiles;            // null: nothing in it
 		std::vector<Ref<Mesh>> Together;         // groups of tiles that have not changed: theirs are empty
+		Ref<Mesh> Flying;
+		int FlyingRoom = 0;                      // lumps that fit in it
+		float LumpsShown = 0.0f;
+		bool StonesShown = false;
 		Ref<Model> Seen;
 		Ref<MaterialAsset> Material;
 		GroundLook Look;
@@ -178,6 +189,10 @@ namespace Lunex {
 				Top.Heights[i] = std::clamp(any ? Field.Top(x, z) : Field.Bed(x, z) - 0.05f, Low, High);
 				Firm.Heights[i] = std::clamp(any ? Field.HoldsAt(x, z, kFoot) : Field.Bed(x, z) - 0.05f, Low, High);
 			}
+		}
+		// What broke off goes flying from round the place, or back to it
+		void Throw(const glm::vec2& at, const glm::vec2& half, const glm::vec2& velocity, float up, float volume) {
+			if (volume > 0.0f) Field.Drop(at, Grains.Throw(Field, at, half, velocity, up, volume));
 		}
 		void Fly(const glm::vec3& at, const glm::vec3& velocity, float radius, float grains) {
 			Owed += grains;
@@ -344,6 +359,7 @@ namespace Lunex {
 			rt->Next.reset();
 			rt->Key = 0;                         // (the ground may have been left another way)
 			rt->Dust.Clear();
+			rt->Grains.Clear();
 			rt->Puffs.clear();
 			rt->Bodies = 0;
 			rt->Milliseconds = 0.0;
@@ -375,6 +391,7 @@ namespace Lunex {
 			else {
 				rt.TakeOut();
 				rt.Field = std::move(made.Field);
+				rt.Grains.Clear();
 				rt.Field.SetFallShare(std::move(made.Share));
 				rt.FromWorld = made.FromWorld;
 				rt.Place = glm::inverse(made.FromWorld);
@@ -456,6 +473,7 @@ namespace Lunex {
 			if (!rt || !rt->Ready) continue;
 			const auto start = std::chrono::high_resolution_clock::now();
 			rt->Field.SetMaterial(MaterialOf(c));
+			rt->Grains.SetKind(KindOf(c));
 			if (!rt->World) {
 				rt->Top.Make(rt->Field, rt->Place, rt->Low, rt->High, e, false);
 				rt->Firm.Make(rt->Field, rt->Place, rt->Low, rt->High, e, true);
@@ -465,6 +483,8 @@ namespace Lunex {
 				world.addRigidBody(rt->Firm.Body.get());
 			}
 			MoveBodies(world, e, c, dt);
+			rt->Grains.Step(rt->Field, dt, static_cast<float>(world.getGravity().length()));
+			rt->Grains.Bury(rt->Field, c.Falls / 6000.0f * dt);
 			rt->Field.Step(dt, c.Falls / 6000.0f);
 			rt->Field.ClearBlocked();
 			rt->Milliseconds = std::chrono::duration<double, std::milli>(std::chrono::high_resolution_clock::now() - start).count();
@@ -535,6 +555,8 @@ namespace Lunex {
 				const glm::vec2 level(velocity.x, velocity.z);
 				const LooseField::Pressed pressed = rt.Field.Press(print, level);
 				const float speed = glm::length(velocity);
+				rt.Throw((glm::vec2(at.Print.From) + 0.5f * glm::vec2(at.Print.Size)) * rt.Field.Cell(), 0.5f * glm::vec2(at.Print.Size) * rt.Field.Cell(), level, std::min(0.25f * speed, 1.8f), pressed.Broken);
+				rt.Grains.Meet(rt.Field, at.Print, velocity);
 				if (pressed.Volume > 0.0f && speed > 0.6f) {
 					const glm::vec3 where(0.5f * (min.x() + max.x()), 0.0f, 0.5f * (min.z() + max.z()));
 					float height, thick, unused;
@@ -609,6 +631,8 @@ namespace Lunex {
 				if (!rt->Field.TopAt(at, top, thick) || thick < 0.003f || height > top + 0.005f || height < top - thick - 0.5f) continue;
 				const glm::vec3 f = glm::mat3(rt->FromWorld) * forward;
 				const LooseField::Pressed pressed = rt->Field.Step(at, { f.x, f.z }, { 0.055f, 0.145f }, height, kFoot);
+				rt->Throw(at, glm::vec2(0.1f), glm::vec2(f.x, f.z) * std::min(speed, 6.0f) * 0.4f, std::min(0.15f * speed, 1.2f), pressed.Broken);
+				if (pressed.Volume > 1e-6f) rt->Grains.Crush(rt->Field, at, 0.09f);
 				if (pressed.Volume > 1e-5f) rt->Fly({ sole.x, glm::vec3(rt->Place * glm::vec4(at.x, top, at.y, 1.0f)).y, sole.z }, forward * speed * 0.3f + glm::vec3(0.0f, 0.4f + 0.12f * speed, 0.0f), 0.08f, c.Dust * pressed.Volume * 3000.0f * (0.5f + std::min(speed, 6.0f)));
 			}
 		};
@@ -702,7 +726,9 @@ namespace Lunex {
 		if (!registry.all_of<MeshComponent>(e)) registry.emplace<MeshComponent>(e);
 		auto& mesh = registry.get<MeshComponent>(e);
 
-		const GroundLook look{ c.Color, c.PackedColor, c.Roughness, c.Glow, c.Sparkle, c.Grain };
+		const GroundLook look{ c.Color, c.PackedColor, c.Roughness, c.Glow, c.Sparkle, c.Grain, c.LumpSize * std::min(c.Lumps * 2.0f, 1.0f) };
+		const LooseLook shape{ &rt.Grains, 0.6f * look.Lumps, AreStones(c) };
+		if (shape.Lumps != rt.LumpsShown || shape.Stones != rt.StonesShown) { rt.LumpsShown = shape.Lumps; rt.StonesShown = shape.Stones; rt.ShowAll = true; rt.Flying = nullptr; }
 		if (!rt.Material || !(rt.Look == look) || rt.Surface != c.Surface) {
 			rt.Look = look;
 			rt.Surface = c.Surface;
@@ -745,7 +771,7 @@ namespace Lunex {
 			if (!changed.empty()) {
 				const glm::mat4 toModel = glm::inverse(world) * rt.Place;
 				std::vector<LooseTileMesh> made(changed.size());
-				const auto build = [&](uint32_t i) { made[i] = BuildLooseTile(rt.Field, changed[i], toModel); };
+				const auto build = [&](uint32_t i) { made[i] = BuildLooseTile(rt.Field, changed[i], toModel, shape); };
 				if (changed.size() > 2 && JobSystem::IsInitialized()) JobSystem::Get().Wait(JobSystem::Get().ParallelFor(0, static_cast<uint32_t>(changed.size()), build, 1, JobPriority::High));
 				else for (uint32_t i = 0; i < changed.size(); i++) build(i);
 				for (int tile : changed) rt.Measure(tile);
@@ -775,10 +801,21 @@ namespace Lunex {
 				}
 			}
 			rt.ShowAll = false;
+			// Those that fly: a mesh of its own that is made again only when it is too small
+			const int flying = static_cast<int>(rt.Grains.Flying().size());
+			if (!flying) { others |= rt.Flying != nullptr; rt.Flying = nullptr; }
+			else {
+				const bool larger = !rt.Flying || flying > rt.FlyingRoom;
+				if (larger) for (rt.FlyingRoom = 64; rt.FlyingRoom < flying;) rt.FlyingRoom *= 2;
+				LooseTileMesh made = BuildLooseFlying(rt.Grains, rt.FlyingRoom, glm::inverse(world) * rt.Place, shape.Stones);
+				if (larger) { rt.Flying = CreateRef<Mesh>(made.Vertices, made.Indices); rt.Flying->SetDynamic(); others = true; }
+				else rt.Flying->UpdateVertices(std::move(made.Vertices));
+			}
 			if (others) {
 				std::vector<Ref<Mesh>> seen;
 				rt.Triangles = 0;
 				for (const auto* list : { &rt.Together, &rt.Tiles }) for (const auto& tile : *list) if (tile) { seen.push_back(tile); rt.Triangles += static_cast<int>(tile->GetIndices().size() / 3); }
+				if (rt.Flying) seen.push_back(rt.Flying);
 				std::vector<uint32_t> material(seen.size(), 0);
 				rt.Seen = Model::CreateFromMeshes(std::move(seen), std::move(material));
 			}
@@ -827,7 +864,10 @@ namespace Lunex {
 		auto& c = place.Of.GetComponent<LooseGroundComponent>();
 		LooseGroundRuntime& rt = *c.Runtime;
 		float height;
-		const float out = rt.Field.Dig(rt.In(point, height), radius, depth);
+		float broken = 0.0f;
+		const glm::vec2 at = rt.In(point, height);
+		const float out = rt.Field.Dig(at, radius, depth, &broken);
+		rt.Throw(at, glm::vec2(radius * 0.8f), glm::vec2(0.0f), 1.2f + 2.0f * std::sqrt(std::max(depth, 0.0f)), broken);
 		rt.Fly(place.Surface, glm::vec3(0.0f, 1.5f + 2.0f * std::sqrt(std::max(depth, 0.0f)), 0.0f), radius * 0.6f, c.Dust * std::min(out * 4000.0f, 120.0f));
 		return out;
 	}
@@ -868,6 +908,8 @@ namespace Lunex {
 		s.Cell = rt->Field.Cell();
 		s.Triangles = rt->Triangles;
 		s.Bodies = rt->Bodies;
+		s.Flying = rt->Grains.FlyingCount();
+		s.Lying = rt->Grains.RestingCount();
 		s.Awake = rt->Field.AwakeTiles();
 		s.Tiles = rt->Field.TilesAcross() * rt->Field.TilesAlong();
 		s.Milliseconds = rt->Milliseconds;

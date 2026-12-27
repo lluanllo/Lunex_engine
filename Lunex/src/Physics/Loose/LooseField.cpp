@@ -11,6 +11,8 @@ namespace Lunex {
 		constexpr float kThin = 1e-4f;               // metres: less than this is nothing
 		constexpr float kSlack = 0.02f;              // of a cell: a slope this much over its angle stays
 
+		constexpr float kStirs = 0.025f;             // metres that arrive in a cell and leave it all lumps
+
 		float Fract(float v) { return v - std::floor(v); }
 	}
 
@@ -27,6 +29,7 @@ namespace Lunex {
 		for (float& t : m_Thick) t = std::max(t, 0.0f);
 		m_Mass = m_Thick;
 		m_Roof.assign(count, kNothing);
+		m_Stirred.assign(count, 0.0f);
 		m_Blocked.clear();
 		m_Tiles = (glm::ivec2(m_Across, m_Along) + kTile - 1) / kTile;
 		m_Awake.assign(static_cast<size_t>(m_Tiles.x) * m_Tiles.y, 0);
@@ -74,6 +77,9 @@ namespace Lunex {
 		const int tx = x / kTile, tz = z / kTile, ox = x % kTile, oz = z % kTile;
 		m_Changed[static_cast<size_t>(tz) * m_Tiles.x + tx] = 1;
 		m_Awake[static_cast<size_t>(tz) * m_Tiles.x + tx] = kAwakeSteps;
+		// (the edge that the next ones share is smoothed with this cell)
+		const int sx = ox >= kTile - 2 && tx + 1 < m_Tiles.x ? 1 : 0, sz = oz >= kTile - 2 && tz + 1 < m_Tiles.y ? 1 : 0;
+		for (int dz = 0; dz <= sz; dz++) for (int dx = 0; dx <= sx; dx++) m_Changed[static_cast<size_t>(tz + dz) * m_Tiles.x + tx + dx] = 1;
 		// (those next to it draw this cell too, and take what slides)
 		const int fx = ox == 0 ? -1 : 0, lx = ox == kTile - 1 ? 1 : 0, fz = oz == 0 ? -1 : 0, lz = oz == kTile - 1 ? 1 : 0;
 		if (!(fx | lx | fz | lz)) return;
@@ -187,15 +193,16 @@ namespace Lunex {
 		const float ratio = m_Mass[i] > kThin ? 0.5f + 0.5f * m_Thick[i] / m_Mass[i] : 1.0f;
 		m_Mass[i] += mass;
 		m_Thick[i] += mass * ratio;
+		m_Stirred[i] = std::min(m_Stirred[i] + mass / kStirs, 1.0f);
 	}
 
 	// Takes it down to `thick`. What it cannot pack, and the share that goes to the sides, has to go somewhere else
-	float LooseField::Lower(size_t i, float thick) {
+	float LooseField::Lower(size_t i, float thick, float toSides) {
 		thick = std::max(thick, 0.0f);
 		const float before = m_Thick[i];
 		if (thick >= before) return 0.0f;
 		const float ratio = m_Mass[i] > kThin ? before / m_Mass[i] : 1.0f;
-		float out = (before - thick) * m_Of.ToSides / std::max(ratio, 1e-3f);
+		float out = (before - thick) * toSides / std::max(ratio, 1e-3f);
 		out = std::max(out, m_Mass[i] - thick / std::max(1.0f - m_Of.Packs, 1e-3f));
 		out = std::clamp(out, 0.0f, m_Mass[i]);
 		m_Mass[i] -= out;
@@ -251,6 +258,9 @@ namespace Lunex {
 		if (print.Empty()) return done;
 		float out = 0.0f;
 		const float area = m_Cell * m_Cell;
+		// What goes through it throws it aside, more the faster it goes: a foot packs the snow, a ski ploughs it
+		constexpr float kPloughed = 0.7f, kPloughs = 2.5f;   // share of it; metres per second
+		const float toSides = std::max(m_Of.ToSides, glm::mix(m_Of.ToSides, kPloughed, std::min(glm::length(velocity) / kPloughs, 1.0f)));
 		for (int z = 0; z < print.Size.y; z++) for (int x = 0; x < print.Size.x; x++) {
 			const size_t p = static_cast<size_t>(z) * print.Size.x + x;
 			if (print.Under[p] == kNothing) continue;
@@ -260,13 +270,15 @@ namespace Lunex {
 			// (buried: what is over it stays there)
 			if (print.Under[p] >= top - 1e-5f || print.Over[p] < top - 0.02f || m_Thick[i] <= 0.0f) continue;
 			const float before = m_Thick[i], held = HoldsNow(i);
-			out += Lower(i, print.Under[p] - m_Bed[i]);
+			out += Lower(i, print.Under[p] - m_Bed[i], toSides);
 			const float gone = before - m_Thick[i];
 			done.Volume += gone * area;
 			done.Work += gone * area * held;
-			if (gone > kThin) Touch(cx, cz);
+			if (gone > kThin) { Touch(cx, cz); m_Stirred[i] *= 0.5f; }   // (what pressed it leaves it smooth)
 		}
-		Spread(print, out, velocity);
+		const float broken = out * std::clamp(m_Of.Breaks, 0.0f, 1.0f);
+		done.Broken = broken * area;
+		Spread(print, out - broken, velocity);
 		return done;
 	}
 
@@ -326,7 +338,22 @@ namespace Lunex {
 		return Press(print, glm::vec2(0.0f));
 	}
 
-	float LooseField::Dig(const glm::vec2& at, float radius, float depth) {
+	void LooseField::Drop(const glm::vec2& at, float volume) {
+		if (Empty() || volume <= 0.0f) return;
+		// (between the four cells that are nearest: no steps)
+		const glm::vec2 p = at / m_Cell - 0.5f;
+		const glm::ivec2 a(glm::floor(p));
+		const glm::vec2 f = p - glm::vec2(a);
+		for (int k = 0; k < 4; k++) {
+			const int x = std::clamp(a.x + (k & 1), 0, m_Across - 1), z = std::clamp(a.y + (k >> 1), 0, m_Along - 1);
+			const float share = ((k & 1) ? f.x : 1.0f - f.x) * ((k >> 1) ? f.y : 1.0f - f.y);
+			if (share <= 0.0f) continue;
+			Add(Index(x, z), volume * share / (m_Cell * m_Cell));
+			Touch(x, z);
+		}
+	}
+
+	float LooseField::Dig(const glm::vec2& at, float radius, float depth, float* broken) {
 		if (Empty() || radius <= 0.0f || depth <= 0.0f) return 0.0f;
 		const float reach = radius * 1.8f;
 		const glm::ivec2 from = glm::max(glm::ivec2(glm::floor((at - reach) / m_Cell)), glm::ivec2(0)), to = glm::min(glm::ivec2(glm::ceil((at + reach) / m_Cell)), glm::ivec2(m_Across, m_Along) - 1);
@@ -352,7 +379,9 @@ namespace Lunex {
 			}
 		}
 		// Not all of it falls so near
-		if (sum > 0.0f) for (const auto& [p, share] : rim) if (const float mass = 0.75f * out * share / sum; mass > 0.0f) { Add(Index(p.x, p.y), mass); Touch(p.x, p.y); }
+		const float breaks = broken ? std::clamp(m_Of.Breaks, 0.0f, 1.0f) : 0.0f;
+		if (broken) *broken = 0.75f * out * breaks * m_Cell * m_Cell;
+		if (sum > 0.0f) for (const auto& [p, share] : rim) if (const float mass = 0.75f * out * (1.0f - breaks) * share / sum; mass > 0.0f) { Add(Index(p.x, p.y), mass); Touch(p.x, p.y); }
 		return out * m_Cell * m_Cell;
 	}
 
@@ -427,6 +456,7 @@ namespace Lunex {
 				if (m_Thick[high] < kThin * 0.1f) { m_Mass[low] += m_Mass[high]; m_Mass[high] = m_Thick[high] = 0.0f; }
 				m_Mass[low] += mass;
 				m_Thick[low] += t;
+				m_Stirred[low] = std::min(std::max(m_Stirred[low], 0.7f * m_Stirred[high]) + 0.3f * t / kStirs, 1.0f);
 				moved = true;
 				Touch(x, z);
 				Touch(ox, oz);
@@ -451,6 +481,7 @@ namespace Lunex {
 						const float some = m_FallShare.size() == m_Mass.size() ? each * m_FallShare[i] : each;
 						m_Mass[i] += some;
 						m_Thick[i] += some;
+						m_Stirred[i] = std::max(m_Stirred[i] - some / 0.03f, 0.0f);
 					}
 					else if (m_Mass[i] > 0.0f) { const float left = std::max(m_Mass[i] + each, 0.0f) / m_Mass[i]; m_Mass[i] *= left; m_Thick[i] *= left; }
 				}
@@ -475,6 +506,7 @@ namespace Lunex {
 	void LooseField::Settle(int steps) {
 		WakeAll();
 		for (int i = 0; i < steps; i++) { Step(1.0f / 60.0f); if (!m_AwakeCount) break; }
+		std::fill(m_Stirred.begin(), m_Stirred.end(), 0.0f);   // (it has been lying there)
 	}
 
 }
