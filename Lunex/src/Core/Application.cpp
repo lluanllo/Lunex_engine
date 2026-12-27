@@ -16,6 +16,7 @@
 #include "Audio/AudioEngine.h"
 
 #include "Input.h"
+#include "Utils/PlatformUtils.h"
 
 #include <GLFW/glfw3.h>
 #include <chrono>
@@ -33,6 +34,7 @@ namespace Lunex{
 		
 		LNX_CORE_ASSERT(s_Instance == nullptr, "Application already exists!");
 		s_Instance = this;
+		KeepFullSpeedInBackground();
 		
 		// ========================================
 		// CREATE WINDOW FIRST (will create OpenGL context via GLFW)

@@ -53,7 +53,7 @@ Rules that hold today, and that a change should keep:
 2. The executable defines `CreateApplication`:
    - editor: `Lunex-Editor/src/Editor/LunexEditorApp.cpp`, which pushes `EditorLayer`;
    - runtime: `Lunex-Runtime/src/RuntimeApp.cpp`. `GameBoot::Prepare` finds and unpacks the game **before** the window opens; then it pushes `RuntimeLayer`.
-3. The `Application` constructor (`Lunex/src/Core/Application.cpp`): graphics API (`RHI::ResolveStartupAPI`), window, `RHI::Initialize` (Vulkan falls back to OpenGL), `Renderer::Init`, `AssetManager::Initialize`, `MaterialRegistry`, ImGui layer.
+3. The `Application` constructor (`Lunex/src/Core/Application.cpp`): `KeepFullSpeedInBackground` (Windows 11 moves a program whose window is behind others to slow cores), graphics API (`RHI::ResolveStartupAPI`), window, `RHI::Initialize` (Vulkan falls back to OpenGL), `Renderer::Init`, `AssetManager::Initialize`, `MaterialRegistry`, ImGui layer.
 4. The layer starts the job system, the input manager and the settings sections (`InitEngineServices` in `EditorLayer` and in `RuntimeLayer`). **The job system does not exist before that**, so code that runs in the `Application` constructor cannot use it.
 
 ## Frame
