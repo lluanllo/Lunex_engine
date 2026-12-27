@@ -321,6 +321,11 @@ namespace Lunex {
 			matComp.MaterialAssetID = material->GetID();
 		}
 
+		if (!m_Bones.empty() || entity.HasComponent<AnimatorComponent>()) {
+			if (!entity.HasComponent<AnimatorComponent>()) entity.AddComponent<AnimatorComponent>();
+			entity.GetComponent<AnimatorComponent>().BoneMatrices = m_Bones;
+		}
+
 		// Same transform as the GL path: auto-rotation around Y, then the framing transform
 		glm::mat4 transform = glm::mat4(1.0f);
 		if (m_AutoRotate) transform = glm::rotate(transform, glm::radians(m_CurrentRotation), glm::vec3(0.0f, 1.0f, 0.0f));
@@ -338,6 +343,7 @@ namespace Lunex {
 		view.DrawSky = false;
 		view.Shadows = false;
 		view.PostProcess = false;
+		view.Wireframe = m_Wireframe ? 1 : 0;
 		// Background is tone mapped + gamma corrected like the rest: approximate the display color
 		view.Background = glm::vec4(glm::pow(glm::vec3(m_BackgroundColor), glm::vec3(2.2f)), 1.0f);
 		return VulkanSceneRenderer::Get().RenderPreview(*m_PreviewScene, view, target);
@@ -460,7 +466,7 @@ namespace Lunex {
 
 		// Render the mesh with material
 		if (meshComp.MeshModel) {
-			Renderer3D::DrawMesh(transform, meshComp, matComp, -1);
+			Renderer3D::DrawMesh(transform, meshComp, matComp, -1, m_Bones.empty() ? nullptr : &m_Bones);
 		} else {
 			LNX_LOG_WARN("MaterialPreviewRenderer::RenderInternal - Preview model is null");
 		}

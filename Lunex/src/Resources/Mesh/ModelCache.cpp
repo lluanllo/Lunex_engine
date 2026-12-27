@@ -302,6 +302,7 @@ namespace Lunex::ModelCache {
 			key += options.GenerateNormals ? '1' : '0';
 			key += options.GenerateTangents ? '1' : '0';
 			key += options.Optimize ? '1' : '0';
+			if (options.Weld) key += 'w';
 			const auto* bytes = reinterpret_cast<const unsigned char*>(&options.Transform);
 			for (size_t i = 0; i < sizeof(options.Transform); ++i) {
 				char hex[3];

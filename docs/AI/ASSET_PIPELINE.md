@@ -106,12 +106,13 @@ Extensions (`Lunex/src/Assets/Mesh/MeshImporter.cpp`): `.obj .fbx .gltf .glb .da
 
 **Model cache** (`Cache/Models` in the project, `ModelCache.h`): one `.lxmd` per source file (path from the project folder) and import options. Used only while the size and write time of the source, of the `.bin` buffers of a glTF and of the `.mtl` of an OBJ are those it was made from, and the format and Assimp versions match; a damaged or cut entry (checksum, counts and indices are checked) is imported again. Textures are kept as the model writes them, so a moved project keeps its cache. No project: no cache. Deleting the folder is safe. A change to what the importer makes must bump `kVersion` in `ModelCache.cpp`. Entries of files or options no longer used are not removed.
 
-The import dialog (`Lunex-Editor/src/Panels/MeshImportModal.cpp`) takes one or several files and shows each model in 3D with its size, a person next to it, its contents and its own settings (`ModelPreview.h`). Files are read on a worker (`MeshAsset::Reader`, then `MeshImporter::Import` with what it read, on the main thread); after Import the dialog closes and a note in the corner says how far it is. It writes only the `.lumesh`: the model file is read when the first entity that uses it loads, so **keep it in the project**. For a file from outside, "Copy into the project" (on by default) copies it with its buffers, materials and images to `Models/<name>` (`Lunex/src/Resources/Mesh/ModelFiles.h`). Entities share it: `MeshAsset::LoadShared` and `MaterialRegistry::LoadCurrent` return the one in memory until its file changes; who is going to change a mesh asks for its own copy (`MeshComponent::OwnModel`).
+The import dialog (`Lunex-Editor/src/Panels/MeshImportModal.cpp`) takes one or several files and shows each model in 3D with its size, a person next to it, its contents and its own settings (`ModelPreview.h`). Its clips play from the Animations tab (shape keys do not move there); in Vulkan, Triangles draws its edges and Distance shows it with the triangles it has from that far on a screen of 1080 lines (`ModelDetail.h`). Files are read on a worker (`MeshAsset::Reader`, then `MeshImporter::Import` with what it read, on the main thread); after Import the dialog closes and a note in the corner says how far it is. It writes only the `.lumesh`: the model file is read when the first entity that uses it loads, so **keep it in the project**. For a file from outside, "Copy into the project" (on by default) copies it with its buffers, materials and images to `Models/<name>` (`Lunex/src/Resources/Mesh/ModelFiles.h`). Entities share it: `MeshAsset::LoadShared` and `MaterialRegistry::LoadCurrent` return the one in memory until its file changes; who is going to change a mesh asks for its own copy (`MeshComponent::OwnModel`).
 
 | Option (`MeshImportSettings`) | Default |
 |---|---|
 | `Scale`, `Rotation` (degrees), `Translation`, baked into vertices. The dialog has unit presets | 1, 0, 0 |
 | `GenerateNormals`, `GenerateTangents`, `OptimizeMesh`, `FlipUVs` | true, true, true, false |
+| `WeldVertices`: joins vertices that are the same (`Lunex/src/Resources/Mesh/VertexWeld.h`). Some FBX repeat them for each triangle and could not be simplified. It changes the number of each vertex, so an asset without the key reads false and stays as it was until it is reimported with it | true |
 | `ImportMaterials`, `ImportLights` | true, true |
 | `Collision`: none, static triangle mesh, dynamic convex hull | none |
 
@@ -189,7 +190,7 @@ Follow Decimate (`Geo.Decimate`): in the category's Register function (`Lunex/sr
 From FBX or glTF to a driven character:
 
 1. Put the model and its textures in the project; import it (double click) and add it to the scene.
-2. Add the Animator component to the entity (import does not add it).
+2. The entity of a model with bones is created with an Animator; add one to an entity that was there from before (without it, the scale and rotation of the import do not reach the model).
 3. In its inspector press "Graph From Clips": one state per clip and an Int parameter `clip`. "New Graph" makes a Locomotion state machine to build yourself; add parameters in the graph panel.
 4. Set the parameters from a script (`animator`, see [API reference](API_REFERENCE.md)): `animator.SetInt("clip", 1);`. Play one-off clips with `animator.PlayMontage`.
 5. Press Play, or enable Preview In Editor.

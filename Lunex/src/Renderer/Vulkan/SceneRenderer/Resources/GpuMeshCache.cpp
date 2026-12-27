@@ -2,6 +2,7 @@
 #include "GpuMeshCache.h"
 
 #include "Resources/Mesh/Model.h"
+#include "Renderer/Lod/MeshLodSource.h"
 #include "Renderer/Shadows/ShadowLod.h"
 #include "Core/JobSystem/JobSystem.h"
 #include "Project/Project.h"
@@ -119,21 +120,7 @@ namespace Lunex::VulkanScene {
 	// Simplifying takes long: a job makes the levels from a copy of the mesh
 	void GpuMeshCache::ScheduleLods(const Mesh& mesh, uint64_t share, uint64_t key) {
 		if (!JobSystem::IsInitialized() || mesh.GetIndices().size() / 3 < kMinLodTriangles) return;
-		auto source = std::make_shared<LodSource>();
-		const std::vector<Vertex>& vertices = mesh.GetVertices();
-		source->Positions.reserve(vertices.size());
-		source->Normals.reserve(vertices.size());
-		source->UVs.reserve(vertices.size());
-		for (const Vertex& v : vertices) {
-			source->Positions.push_back(v.Position);
-			source->Normals.push_back(v.Normal);
-			source->UVs.push_back(v.TexCoords);
-		}
-		if (mesh.IsSkinned()) {
-			source->BoneIDs = mesh.GetBoneIDs(); source->BoneWeights = mesh.GetBoneWeights();
-			source->BoneIDs2 = mesh.GetBoneIDs2(); source->BoneWeights2 = mesh.GetBoneWeights2();
-		}
-		source->Indices = mesh.GetIndices();
+		auto source = std::make_shared<LodSource>(LodSourceOf(mesh));
 		std::filesystem::path file;
 		const bool clusters = m_WithClusters && !mesh.IsSkinned() && source->Indices.size() / 3 >= kMinClusterMeshTriangles;
 		if (clusters && Project::GetActive()) file = Project::GetActiveProjectDirectory() / "Cache" / "Geometry" / std::format("{:016x}.lcl", share);

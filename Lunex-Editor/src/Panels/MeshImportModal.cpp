@@ -72,7 +72,7 @@ namespace Lunex {
 		}
 
 		bool SameReading(const MeshImportSettings& a, const MeshImportSettings& b) {
-			return a.FlipUVs == b.FlipUVs && a.GenerateNormals == b.GenerateNormals && a.GenerateTangents == b.GenerateTangents && a.OptimizeMesh == b.OptimizeMesh;
+			return a.FlipUVs == b.FlipUVs && a.GenerateNormals == b.GenerateNormals && a.GenerateTangents == b.GenerateTangents && a.OptimizeMesh == b.OptimizeMesh && a.WeldVertices == b.WeldVertices;
 		}
 
 		// A number over its name
@@ -380,7 +380,13 @@ namespace Lunex {
 		const ModelSummary& summary = file->Summary;
 
 		Figure("triangles", Count(summary.Triangles));
-		Figure("vertices", Count(summary.Vertices));
+		// Of the model as it will be, once it is read (the file may repeat them)
+		size_t vertices = summary.Vertices;
+		if (m_Previewed == file && m_Preview.HasModel()) {
+			vertices = 0;
+			for (const auto& mesh : m_Preview.GetModel()->GetMeshes()) vertices += mesh->GetVertices().size();
+		}
+		Figure("vertices", Count(vertices));
 		Figure("meshes", Count(summary.Meshes));
 		if (summary.Bones > 0) Figure("bones", Count(summary.Bones));
 		if (!summary.Animations.empty()) Figure("animations", Count(summary.Animations.size()));
@@ -405,7 +411,20 @@ namespace Lunex {
 			ImGui::EndTabItem();
 		}
 		if (!summary.Animations.empty() && ImGui::BeginTabItem(("Animations (" + std::to_string(summary.Animations.size()) + ")###animations").c_str())) {
-			for (const auto& animation : summary.Animations) BulletText(animation.empty() ? std::string("(no name)") : animation);
+			// The ones of the model once it is read: they play
+			const Ref<Model> model = m_Previewed == file ? m_Preview.GetModel() : nullptr;
+			if (!model || !model->IsSkinned()) for (const auto& animation : summary.Animations) BulletText(animation.empty() ? std::string("(no name)") : animation);
+			else for (int i = 0; i < static_cast<int>(model->GetAnimations().size()); i++) {
+				const AnimationClip& clip = *model->GetAnimations()[i];
+				ImGui::PushID(i);
+				const bool playing = m_Preview.GetClip() == i;
+				const std::string name = clip.Name.empty() ? std::string("(no name)") : clip.Name;
+				if (ImGui::Selectable((name + "##clip").c_str(), playing)) m_Preview.PlayClip(playing ? -1 : i);
+				if (ImGui::IsItemHovered()) ImGui::SetTooltip(playing ? "Stop it" : "Play it in the picture");
+				ImGui::SameLine(ImGui::GetContentRegionAvail().x - 60.0f);
+				ImGui::TextDisabled("%.2f s", clip.GetDurationSeconds());
+				ImGui::PopID();
+			}
 			ImGui::EndTabItem();
 		}
 		ImGui::EndTabBar();
@@ -486,6 +505,8 @@ namespace Lunex {
 			PropertyCheckbox("Generate Normals", settings.GenerateNormals, "Smooth normals for meshes the file gives none");
 			PropertyCheckbox("Generate Tangents", settings.GenerateTangents, "Needed by normal maps");
 			PropertyCheckbox("Optimize", settings.OptimizeMesh, "Merges meshes that share a material and reorders triangles for the GPU");
+			PropertyCheckbox("Weld Vertices", settings.WeldVertices, m_Reimport ? "Joins the vertices that are the same: less memory, and it can be simplified from far away. Weights and shapes painted on this mesh have to be made again" :
+				"Joins the vertices that are the same: less memory, and it can be simplified from far away");
 			PropertyCheckbox("Flip UVs", settings.FlipUVs, "For files whose textures show upside down");
 			EndSection();
 		}

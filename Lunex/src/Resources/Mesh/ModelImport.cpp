@@ -1,5 +1,6 @@
 #include "stpch.h"
 #include "ModelData.h"
+#include "VertexWeld.h"
 #include "ModelCache.h"
 #include "AssimpMaterialReader.h"
 
@@ -623,6 +624,15 @@ namespace Lunex {
 		}
 
 		ProcessNode(data, scene->mRootNode, scene, options.Transform);
+		if (options.Weld) {
+			size_t before = 0, after = 0;
+			for (ModelMeshData& mesh : data.Meshes) {
+				before += mesh.Vertices.size();
+				if (WeldVertices(mesh) && options.Optimize) OptimizeVertexOrder(mesh);
+				after += mesh.Vertices.size();
+			}
+			if (after < before) LNX_LOG_INFO("{0}: {1} vertices joined into {2}", stem, before, after);
+		}
 		LoadAnimations(data, scene);
 		LoadLights(data, scene, options.Transform);
 		return true;

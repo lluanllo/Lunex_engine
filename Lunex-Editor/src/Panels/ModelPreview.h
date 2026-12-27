@@ -3,10 +3,12 @@
 /**
  * @file ModelPreview.h
  * @brief A model in a box of the interface: turn it, move it and zoom with the mouse. Over it, its
- * size in meters and a person of 1.80 m next to it, to see at a glance if the scale is right.
+ * size in meters and a person of 1.80 m next to it, to see at a glance if the scale is right. Its
+ * clips play, and it can be shown with the triangles it has from a distance.
  */
 
 #include "Core/Core.h"
+#include "ModelDetail.h"
 
 #include <glm/glm.hpp>
 #include <imgui.h>
@@ -18,6 +20,7 @@ namespace Lunex {
 	class MaterialAsset;
 	class MaterialPreviewRenderer;
 	class Model;
+	struct AnimationClip;
 
 	class ModelPreview {
 	public:
@@ -28,11 +31,22 @@ namespace Lunex {
 		void SetModel(Ref<Model> model, std::vector<Ref<MaterialAsset>> materials);
 		void Clear();
 		bool HasModel() const { return m_Model != nullptr; }
+		const Ref<Model>& GetModel() const { return m_Model; }
+
+		// A clip of the model, playing in a loop (-1: none)
+		void PlayClip(int index);
+		int GetClip() const { return m_Clip; }
 
 		// `transform`: what is done to the model as its file has it. `useMaterials` false: plain gray
 		void Draw(const glm::mat4& transform, const ImVec2& size, bool useMaterials);
 
 	private:
+		const AnimationClip* Clip() const;
+		// Where the clip has taken it from its pose at rest, in the space of the file
+		glm::vec3 UpdatePose();
+		// Rows of controls at the bottom of the image, from the last one up
+		void DrawDetailBar(float scale, float& bottom);
+		void DrawClipBar(float& bottom);
 		void HandleMouse(float distance);
 		void DrawSize(ImDrawList* dl) const;
 		void DrawPerson(ImDrawList* dl) const;
@@ -49,7 +63,14 @@ namespace Lunex {
 
 		float m_Yaw = 0.6f, m_Pitch = 0.35f, m_Zoom = 1.0f;
 		glm::vec2 m_Pan{ 0.0f };   // in radii of the model
-		bool m_ShowMaterials = true, m_ShowSize = true, m_ShowPerson = true;
+		bool m_ShowMaterials = true, m_ShowSize = true, m_ShowPerson = true, m_ShowTriangles = false, m_ShowDetail = false;
+
+		ModelDetail m_Detail;       // made the first time it is asked for
+		float m_Distance = 0.0f;    // it is seen from, in meters
+
+		int m_Clip = -1;
+		bool m_Playing = false;
+		float m_Time = 0.0f;        // seconds
 
 		// Of the frame being drawn
 		glm::vec3 m_Min{ 0.0f }, m_Max{ 0.0f };
