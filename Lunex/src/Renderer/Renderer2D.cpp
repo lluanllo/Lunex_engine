@@ -213,6 +213,7 @@ namespace Lunex {
 		LNX_PROFILE_FUNCTION();
 		
 		Flush();
+		StartBatch();   // nothing of it is left for an EndScene without its own BeginScene (the editor's overlays in Play)
 	}
 	
 	void Renderer2D::StartBatch() {
