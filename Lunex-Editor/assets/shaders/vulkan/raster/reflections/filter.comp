@@ -14,7 +14,10 @@ void main() {
 	// Width of the lobe where the reflection is, in texels
 	float far = info.x > 0.0 ? info.x : info.z;
 	float wide = rough * rough * 1.3 * far / (far + info.z) * abs(F.Proj[1][1]) * 0.5 * float(C.Size.y);
-	wide = clamp(wide, 0.7, 9.0) * mix(1.0, 0.6, clamp(info.y / 30.0, 0.0, 1.0));
+	// (rays that went straight, those of water, brought no noise)
+	bool clean = C.Info.x == 2;
+	if (clean && wide < 0.5) { imageStore(uColor, at, color); return; }
+	wide = clean ? min(wide, 9.0) : clamp(wide, 0.7, 9.0) * mix(1.0, 0.6, clamp(info.y / 30.0, 0.0, 1.0));
 	ivec2 px = FullPixel(at);
 	vec3 N = normalize(texelFetch(tNormalRough, px, 0).xyz), P = WorldOf(px, texelFetch(tDepth, px, 0).r);
 	float sharp = mix(400.0, 24.0, smoothstep(0.05, 0.5, rough));

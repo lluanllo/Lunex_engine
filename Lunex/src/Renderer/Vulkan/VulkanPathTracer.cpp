@@ -19,7 +19,8 @@ namespace Lunex {
 		// With more than these missing the raster engine draws: a scene of plain white surfaces is no use. One or two
 		// (a material being edited) are drawn plain meanwhile
 		static constexpr uint32_t kMostMissing = 2;
-		uint64_t ReflectionFrame = 0;   // Tick of the last TraceRasterLight that can be followed by reflections
+		uint64_t ReflectionFrame = 0;   // Tick of the last trace that can be followed by reflections, and its set
+		VkDescriptorSet ReflectionSet = VK_NULL_HANDLE;
 
 		bool HasPipeline() const { return !Failed && !Materials.HasFailed() && Materials.CanDraw(); }
 		bool HasMaterials() const { return MissingMaterials <= kMostMissing; }
@@ -135,7 +136,7 @@ namespace Lunex {
 		return m_SceneFrame == VulkanContext::Get().GetFrameNumber() ? m_Scene : TracedScene{};
 	}
 
-	bool VulkanPathTracer::Render(VkCommandBuffer cmd, const PathTraceInput& in) {
+	bool VulkanPathTracer::Render(VkCommandBuffer cmd, const PathTraceInput& in, const ReflectionTraceRequest& reflections) {
 		if (!m || m->Failed || !m->Materials.CanDraw() || in.View >= kMaxViews || !in.Items) return false;
 		{ ProfileScope scope("Materials"); RequestMaterials(*in.Items, in.Decals); }
 		TracerState& r = *m;
@@ -143,6 +144,8 @@ namespace Lunex {
 		FrameContext fc{ cmd, r, v, v.Slots[VulkanContext::Get().GetFrameIndex()], in, PostProcessRenderer::GetConfig().PathTracer, m_Stats };
 		fc.Sets[0] = fc.Slot.Set;
 		fc.Sets[1] = r.Textures.GetSet();
+		fc.ReflectRays = reflections.Rays;
+		fc.ReflectHits = reflections.Hits;
 		r.Tick++;
 		FinishCaptures(false);
 		r.Structures.BeginFrame(r.Tick);
@@ -185,6 +188,7 @@ namespace Lunex {
 			m_Capture.clear();
 		}
 		Stages::FinishFrame(fc, scene, plan, frame, blend);
+		if (reflections.Rays && reflections.Hits) { m->ReflectionFrame = r.Tick; m->ReflectionSet = fc.Slot.Set; }
 		return true;
 	}
 
@@ -245,7 +249,7 @@ namespace Lunex {
 		for (const GPUCausticPair& pair : caustics.Pairs) photonKey = Hash(Hash(photonKey, pair.Sphere), pair.Ids);
 		photonKey = Hash(photonKey, static_cast<int>(std::floor(std::log(std::max(frame.Caustic.x, 1e-6f)) * 20.0f)));
 		Stages::TraceRasterLight(fc, scene, plan, frame, caustics, photonKey, probing ? probes.RaysPerPoint : 0, probing ? probes.PointCount : 0);
-		if (reflecting) m->ReflectionFrame = r.Tick;
+		if (reflecting) { m->ReflectionFrame = r.Tick; m->ReflectionSet = fc.Slot.Set; }
 		r.Purge();
 		return true;
 	}
@@ -254,7 +258,7 @@ namespace Lunex {
 		if (!m || m->Failed || m->ReflectionFrame == 0 || m->ReflectionFrame != m->Tick) return false;
 		TracerState& r = *m;
 		// The sets and the pipeline of the trace that built the scene
-		const VkDescriptorSet sets[2] = { r.ProbeView.Slots[VulkanContext::Get().GetFrameIndex()].Set, r.Textures.GetSet() };
+		const VkDescriptorSet sets[2] = { m->ReflectionSet, r.Textures.GetSet() };
 		const PipelineVariant& a = r.Materials.GetVariant(r.Materials.GetVariant(1).Pipeline ? 1 : 0);
 		vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_RAY_TRACING_KHR, a.Pipeline);
 		vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_RAY_TRACING_KHR, r.Pipelines.Layout, 0, 2, sets, 0, nullptr);

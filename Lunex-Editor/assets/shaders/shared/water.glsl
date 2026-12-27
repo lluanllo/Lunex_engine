@@ -32,6 +32,8 @@ float waterAway(vec3 p);                // distance in front of the camera plane
 // Toward the sun, and which share of the light of what is at p comes from it (0: it is in the shade, or there is none)
 vec4 waterSun(vec3 p);
 vec3 waterNear(vec2 uv);                // a point of the near plane of the image
+// What rays found in the mirror of the water that is `away` at uv: color, how sure it is. a < 0: no rays there, look for it in the image
+vec4 waterTraced(vec2 uv, float away);
 // A lit surface with the reflectance of water. mirror: the part of it that reflects the surroundings, weight: how much of
 // them it reflects
 vec3 waterLit(vec3 P, vec3 N, vec3 V, vec3 albedo, float roughness, out vec3 mirror, out vec3 weight);
@@ -142,18 +144,51 @@ struct WaterPoint {
 	vec2 UV;               // of the pixel
 };
 
+struct WaterSheet {
+	vec3 Up, N, Detail;    // of the sheet, with its ripples; slope across and along, pattern of the foam
+	float Footprint;       // metres of a pixel
+	bool Under;            // seen from below
+};
+WaterSheet WaterSheetAt(WaterLook look, WaterPoint w) {
+	WaterSheet s;
+	bool tube = look.Grid.z == 1;
+	s.Up = normalize(cross(w.Across, w.Along)) * (tube ? -1.0 : 1.0);
+	s.Under = !tube && dot(s.Up, w.V) < 0.0;
+	s.Footprint = max(length(dFdx(w.At)), length(dFdy(w.At)));
+	s.Detail = WaterFlowing(w.At, w.Flow, look.More.x, look.Ripples, s.Footprint);
+	// Faster water is rougher; on the shore it calms down
+	s.Detail.xy *= clamp(0.6 + 0.4 * length(w.Flow), 0.6, 2.2) * (tube ? 0.5 : mix(0.25, 1.0, clamp(w.Depth * 3.0, 0.0, 1.0)));
+	s.N = normalize(s.Up - w.Across * s.Detail.x - w.Along * s.Detail.y);
+	if (dot(s.N, w.V) < 0.0 && !s.Under) s.N = normalize(s.N - w.V * (dot(s.N, w.V) - 0.02));
+	return s;
+}
+// Where the water sends the eye: never under itself
+vec3 WaterMirror(WaterSheet s, vec3 V) {
+	vec3 R = reflect(-V, s.N);
+	float over = dot(R, s.Up);
+	return over < 0.02 ? normalize(R + s.Up * (0.04 - over)) : R;
+}
+// (ripples too small for a pixel are roughness)
+float WaterRoughness(WaterLook look, float footprint) {
+	return clamp(look.Ripples.w + look.Ripples.x * 0.25 * smoothstep(0.1, 1.0, footprint / look.Ripples.y), 0.02, 1.0);
+}
+
+// For the rays of its reflections: the normal that sends the eye there, and the roughness. 0: there is none
+vec4 WaterReflector(WaterLook look, WaterPoint w) {
+	if (w.Depth < 0.0) discard;
+	WaterSheet s = WaterSheetAt(look, w);
+	if (s.Under || look.More.w <= 0.0) return vec4(0.0);
+	return vec4(normalize(w.V + WaterMirror(s, w.V)), WaterRoughness(look, s.Footprint));
+}
+
 // Premultiplied by how much there is of it
 vec4 ShadeWater(WaterLook look, WaterPoint w) {
 	if (w.Depth < 0.0) discard;   // (out of the basin that holds it)
 	bool tube = look.Grid.z == 1;
-	vec3 up = normalize(cross(w.Across, w.Along)) * (tube ? -1.0 : 1.0);
-	bool under = !tube && dot(up, w.V) < 0.0;
-	float footprint = max(length(dFdx(w.At)), length(dFdy(w.At)));
-	vec3 detail = WaterFlowing(w.At, w.Flow, look.More.x, look.Ripples, footprint);
-	// Faster water is rougher; on the shore it calms down
-	detail.xy *= clamp(0.6 + 0.4 * length(w.Flow), 0.6, 2.2) * (tube ? 0.5 : mix(0.25, 1.0, clamp(w.Depth * 3.0, 0.0, 1.0)));
-	vec3 N = normalize(up - w.Across * detail.x - w.Along * detail.y);
-	if (dot(N, w.V) < 0.0 && !under) N = normalize(N - w.V * (dot(N, w.V) - 0.02));
+	WaterSheet sheet = WaterSheetAt(look, w);
+	vec3 up = sheet.Up, N = sheet.N, detail = sheet.Detail;
+	bool under = sheet.Under;
+	float footprint = sheet.Footprint;
 
 	vec3 straight = waterBehind(w.UV, 0.0);
 	float here = waterAway(w.P);
@@ -207,14 +242,12 @@ vec4 ShadeWater(WaterLook look, WaterPoint w) {
 
 	// ---- Light ----
 	vec3 albedo = mix(look.Color.rgb * (1.0 - through), look.Foam.rgb * 0.75, foam);
-	// (ripples too small for a pixel are roughness)
-	float rough = mix(clamp(look.Ripples.w + look.Ripples.x * 0.25 * smoothstep(0.1, 1.0, footprint / look.Ripples.y), 0.02, 1.0), 0.9, foam);
+	float rough = mix(WaterRoughness(look, footprint), 0.9, foam);
 	vec3 mirror, weight;
 	vec3 color = waterLit(w.P, N, w.V, albedo, rough, mirror, weight);
 	if (look.More.w > 0.0 && foam < 0.9) {
-		vec3 R = reflect(-w.V, N);
-		if (dot(R, up) < 0.02) R = normalize(R + up * (0.04 - dot(R, up)));
-		vec4 seen = WaterReflect(w.P + up * 0.02, R);
+		vec4 seen = waterTraced(w.UV, here);
+		if (seen.a < 0.0) seen = WaterReflect(w.P + up * 0.02, WaterMirror(sheet, w.V));
 		color += (seen.rgb * weight - mirror) * seen.a * look.More.w * (1.0 - foam);
 	}
 	float f = 0.02 + 0.98 * pow(1.0 - clamp(dot(N, w.V), 0.0, 1.0), 5.0);

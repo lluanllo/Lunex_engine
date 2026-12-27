@@ -26,6 +26,8 @@ namespace Lunex::VulkanScene {
 		float MaxRoughness = 0.6f;      // rougher surfaces keep the light probes' reflection
 		float Intensity = 1.0f;
 	};
+	// Of the view that is being drawn, with its quality level
+	ReflectionSettings ReflectionSettingsOfView();
 
 	class TracedReflections {
 	public:
@@ -34,16 +36,27 @@ namespace Lunex::VulkanScene {
 		// Outside rendering, after the lighting and the screen-space reflections (`screen`: they are in ViewTargets::SSR). The
 		// tracer built the scene of this frame with the request of Reserve
 		void Draw(PassContext& pc, VulkanPathTracer& tracer, const ReflectionSettings& settings, bool screen);
+		// Size of the images above
+		uint32_t GetWidth() const { return m_Width; }
+		uint32_t GetHeight() const { return m_Height; }
+
+		// The same rays for a smooth surface that is drawn over the lit image (water), after Draw: from images of the size of
+		// these reflections with its normals (w: roughness; 0: nothing there) and its depth. Color * share, share and, in z, the
+		// distance of the surface: readable by fragment shaders until the next frame. Empty: nothing was traced
+		struct Mirror { const VulkanTexture2D* Color = nullptr; const VulkanTexture2D* Info = nullptr; };
+		Mirror Follow(PassContext& pc, VulkanPathTracer& tracer, const ReflectionSettings& settings, VulkanTexture2D& normals, VulkanTexture2D& depth);
+
 		// The next frame starts without a past
 		void Forget() { m_Valid = false; }
 
 	private:
-		enum Step { Rays, Shade, Temporal, Filter, Apply, kSteps };
+		enum Step { Rays, MirrorRays, Shade, Temporal, Filter, Apply, kSteps };
 		struct Push { glm::ivec4 Size; glm::vec4 Look; glm::ivec4 Info; };
 
 		bool EnsurePipelines(VkDescriptorSetLayout frameLayout);
 		void EnsureImages();
-		VkDescriptorSet MakeSet(const PassContext& pc, const VulkanTexture2D& color, const VulkanTexture2D& info, const VulkanTexture2D& outColor, const VulkanTexture2D& outInfo) const;
+		VkDescriptorSet MakeSet(const PassContext& pc, const VulkanTexture2D& color, const VulkanTexture2D& info, const VulkanTexture2D& outColor, const VulkanTexture2D& outInfo,
+			const VulkanTexture2D* normals = nullptr, const VulkanTexture2D* depth = nullptr) const;   // (instead of those of the view)
 		void Run(const PassContext& pc, Step step, VkDescriptorSet set, const Push& push, uint32_t width, uint32_t height) const;
 
 		uint32_t m_Width = 0, m_Height = 0;

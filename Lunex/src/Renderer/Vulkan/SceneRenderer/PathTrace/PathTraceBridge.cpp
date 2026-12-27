@@ -147,8 +147,8 @@ namespace Lunex::VulkanScene {
 	}
 
 	bool TraceView(VkCommandBuffer cmd, VulkanPathTracer& tracer, const VulkanRenderView& view, const SceneFrameData& data,
-		uint32_t lightCount, const FrameResources& frame, const FrameUBO& ubo, const EnvironmentTexture& environment) {
-		return tracer.Render(cmd, MakeTraceInput(view, data, lightCount, frame, ubo, environment));
+		uint32_t lightCount, const FrameResources& frame, const FrameUBO& ubo, const EnvironmentTexture& environment, const ReflectionTraceRequest& reflections) {
+		return tracer.Render(cmd, MakeTraceInput(view, data, lightCount, frame, ubo, environment), reflections);
 	}
 
 	void CopyPathTracerStatistics(const VulkanPathTracer::Statistics& ts, VulkanSceneRenderer::Statistics& stats) {

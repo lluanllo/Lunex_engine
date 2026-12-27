@@ -22,7 +22,7 @@ layout(set = 1, binding = 13, scalar) buffer ReflectHitB { ReflectHit RH[]; };
 layout(push_constant) uniform ReflectParams {
 	ivec4 Size;    // xy of the reflections, z pixels of the view per texel (1, 2), w frame
 	vec4 Look;     // x roughest surface, y strength, z 1 = depth holds GL z, w 1 = there are screen-space reflections
-	ivec4 Info;    // x 1 = the last frame can be used, y step of the filter, zw the pixel of each block
+	ivec4 Info;    // x 1 = the last frame can be used, 2 = rays without noise (rays.comp, MIRROR), y step of the filter, zw the pixel of each block
 } C;
 
 ivec2 FullPixel(ivec2 at) { return min(at * C.Size.z + C.Info.zw, textureSize(tDepth, 0) - 1); }

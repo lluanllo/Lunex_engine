@@ -33,7 +33,7 @@ namespace Lunex::VulkanScene {
 
 	// Traces the view into the path tracer's images; false while it cannot (still compiling...)
 	bool TraceView(VkCommandBuffer cmd, VulkanPathTracer& tracer, const VulkanRenderView& view, const SceneFrameData& data,
-		uint32_t lightCount, const FrameResources& frame, const FrameUBO& ubo, const EnvironmentTexture& environment);
+		uint32_t lightCount, const FrameResources& frame, const FrameUBO& ubo, const EnvironmentTexture& environment, const ReflectionTraceRequest& reflections = {});
 
 	void CopyPathTracerStatistics(const VulkanPathTracer::Statistics& from, VulkanSceneRenderer::Statistics& to);
 

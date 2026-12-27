@@ -1,6 +1,8 @@
 #include "stpch.h"
 #include "TracedReflections.h"
 
+#include "Renderer/PostProcess/PostProcessRenderer.h"
+#include "Renderer/Quality.h"
 #include "Renderer/Vulkan/SceneRenderer/Passes/PassContext.h"
 #include "Renderer/Vulkan/SceneRenderer/Resources/PipelineBuilder.h"
 #include "Renderer/Vulkan/SceneRenderer/Resources/ShaderModules.h"
@@ -23,6 +25,12 @@ namespace Lunex::VulkanScene {
 		}
 	}
 
+	ReflectionSettings ReflectionSettingsOfView() {
+		const PostProcessConfig& pp = PostProcessRenderer::ForView();
+		// (a small card traces only what is sharper)
+		return { pp.TracedReflectionsFullSize, pp.TracedReflectionRoughness * std::clamp(Quality::Get().EffectSamples, 0.4f, 1.0f), pp.TracedReflectionIntensity };
+	}
+
 	bool TracedReflections::EnsurePipelines(VkDescriptorSetLayout frameLayout) {
 		if (m_Pipelines[Apply]) return true;
 		if (m_Failed) return false;
@@ -31,9 +39,11 @@ namespace Lunex::VulkanScene {
 		for (uint32_t i = 0; i < kBindings; i++) b[i] = { i, TypeOf(i), 1, VK_SHADER_STAGE_COMPUTE_BIT, nullptr };
 		m_SetLayout = CreateSetLayout(b, kBindings);
 		m_Layout = CreatePipelineLayout({ frameLayout, m_SetLayout }, sizeof(Push), VK_SHADER_STAGE_COMPUTE_BIT);
-		const char* files[kSteps] = { "reflections/rays.comp", "reflections/shade.comp", "reflections/temporal.comp", "reflections/filter.comp", "reflections/apply.comp" };
+		const char* files[kSteps] = { "reflections/rays.comp", "reflections/rays.comp", "reflections/shade.comp", "reflections/temporal.comp", "reflections/filter.comp", "reflections/apply.comp" };
 		for (int i = 0; i < kSteps; i++) {
-			VkShaderModule cs = CompileModule(RasterShaderSource(files[i]), ShaderStage::Compute, files[i], { "TRACED", "COMPUTE" });
+			std::vector<const char*> defines = { "TRACED", "COMPUTE" };
+			if (i == MirrorRays) defines.push_back("MIRROR");
+			VkShaderModule cs = CompileModule(RasterShaderSource(files[i]), ShaderStage::Compute, files[i], defines);
 			m_Pipelines[i] = cs ? CreateComputePipeline(cs, m_Layout) : VK_NULL_HANDLE;
 			if (cs) DestroyModule(cs);
 			if (!m_Pipelines[i]) { m_Pipelines[Apply] = VK_NULL_HANDLE; LNX_LOG_ERROR("Traced reflections: no pipeline for {0}, they are not drawn", files[i]); return false; }
@@ -68,7 +78,8 @@ namespace Lunex::VulkanScene {
 		m_Valid = false;
 	}
 
-	VkDescriptorSet TracedReflections::MakeSet(const PassContext& pc, const VulkanTexture2D& color, const VulkanTexture2D& info, const VulkanTexture2D& outColor, const VulkanTexture2D& outInfo) const {
+	VkDescriptorSet TracedReflections::MakeSet(const PassContext& pc, const VulkanTexture2D& color, const VulkanTexture2D& info, const VulkanTexture2D& outColor, const VulkanTexture2D& outInfo,
+		const VulkanTexture2D* normals, const VulkanTexture2D* depth) const {
 		auto& ctx = VulkanContext::Get();
 		const ViewTargets& vt = pc.Targets;
 		VkDescriptorSet set = VK_NULL_HANDLE;
@@ -77,14 +88,16 @@ namespace Lunex::VulkanScene {
 		alloc.descriptorSetCount = 1;
 		alloc.pSetLayouts = &m_SetLayout;
 		if (vkAllocateDescriptorSets(ctx.GetDevice(), &alloc, &set) != VK_SUCCESS) return VK_NULL_HANDLE;
+		// (what goes straight reads nothing else of the view)
+		const auto of = [&](const Ref<VulkanTexture2D>& t) { return (normals ? normals : t.get())->GetView(); };
 		const VkSampler nearest = ctx.GetSampler(VK_FILTER_NEAREST, VK_SAMPLER_MIPMAP_MODE_NEAREST, VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE);
 		const VkSampler linear = ctx.GetSampler(VK_FILTER_LINEAR, VK_SAMPLER_MIPMAP_MODE_NEAREST, VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE);
 		constexpr VkImageLayout kReadable = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, kGeneral = VK_IMAGE_LAYOUT_GENERAL;
 		const int old = 1 - m_Newest;
 		const VkDescriptorImageInfo images[kSamplers + kImages] = {
-			{ nearest, vt.NormalRough->GetView(), kReadable }, { nearest, vt.Specular->GetView(), kReadable },
-			{ nearest, vt.Depth->GetView(), VK_IMAGE_LAYOUT_DEPTH_STENCIL_READ_ONLY_OPTIMAL },
-			{ nearest, vt.Velocity->GetView(), kReadable }, { nearest, vt.Reflection->GetView(), kReadable }, { linear, vt.SSR->GetView(), kReadable },
+			{ nearest, of(vt.NormalRough), kReadable }, { nearest, of(vt.Specular), kReadable },
+			{ nearest, (depth ? depth : vt.Depth.get())->GetView(), VK_IMAGE_LAYOUT_DEPTH_STENCIL_READ_ONLY_OPTIMAL },
+			{ nearest, of(vt.Velocity), kReadable }, { nearest, of(vt.Reflection), kReadable }, { linear, of(vt.SSR), kReadable },
 			{ nearest, color.GetView(), kGeneral }, { nearest, info.GetView(), kGeneral },
 			{ nearest, m_OldColor[old]->GetView(), kGeneral }, { nearest, m_OldInfo[old]->GetView(), kGeneral },
 			{ VK_NULL_HANDLE, outColor.GetView(), kGeneral }, { VK_NULL_HANDLE, outInfo.GetView(), kGeneral },
@@ -152,6 +165,34 @@ namespace Lunex::VulkanScene {
 		m_Valid = traced;
 		GpuBarrier(cmd, kCompute, kWrite, kCompute | VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT, kRead);
 		vt.Depth->Transition(cmd, VK_IMAGE_LAYOUT_DEPTH_ATTACHMENT_OPTIMAL);
+	}
+
+	TracedReflections::Mirror TracedReflections::Follow(PassContext& pc, VulkanPathTracer& tracer, const ReflectionSettings& settings, VulkanTexture2D& normals, VulkanTexture2D& depth) {
+		if (!m_Rays.Handle || !EnsurePipelines(pc.Pipelines().Set0Layout)) return {};
+		EnsureImages();
+		const VkCommandBuffer cmd = pc.Cmd;
+		normals.Transition(cmd, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
+		depth.Transition(cmd, VK_IMAGE_LAYOUT_DEPTH_STENCIL_READ_ONLY_OPTIMAL);
+		// (the images of this frame: Draw is done with them. Its past stays as it is)
+		for (VulkanTexture2D* t : { m_Color[0].get(), m_Color[1].get(), m_Info.get(), m_OldColor[0].get(), m_OldColor[1].get(), m_OldInfo[0].get(), m_OldInfo[1].get() }) t->Transition(cmd, VK_IMAGE_LAYOUT_GENERAL);
+		const VkDescriptorSet first = MakeSet(pc, *m_Info, *m_Info, *m_Color[0], *m_Info, &normals, &depth), smooth = MakeSet(pc, *m_Color[0], *m_Info, *m_Color[1], *m_Info, &normals, &depth);
+		if (!first || !smooth) return {};
+
+		Push push{};
+		push.Size = glm::ivec4(m_Width, m_Height, 1, static_cast<int>(VulkanContext::Get().GetFrameNumber() & 0xFFFFF));
+		push.Look = glm::vec4(std::clamp(settings.MaxRoughness, 0.05f, 1.0f), settings.Intensity, VulkanContext::Get().HasDepthClipControl() ? 1.0f : 0.0f, 0.0f);
+		push.Info = glm::ivec4(2, 1, 0, 0);
+		GpuBarrier(cmd, kCompute | kTrace, kRead | kWrite, kCompute, kRead | kWrite);
+		Run(pc, MirrorRays, first, push, m_Width, m_Height);
+		GpuBarrier(cmd, kCompute, kWrite, kTrace, kRead);
+		if (!tracer.TraceRasterReflections(cmd, m_Width, m_Height)) return {};
+		GpuBarrier(cmd, kTrace, kWrite, kCompute, kRead);
+		Run(pc, Shade, first, push, m_Width, m_Height);
+		GpuBarrier(cmd, kCompute, kWrite, kCompute, kRead | kWrite);
+		Run(pc, Filter, smooth, push, m_Width, m_Height);
+		m_Color[1]->Transition(cmd, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
+		m_Info->Transition(cmd, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
+		return { m_Color[1].get(), m_Info.get() };
 	}
 
 }

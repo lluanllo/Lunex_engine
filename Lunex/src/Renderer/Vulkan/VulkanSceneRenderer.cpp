@@ -273,12 +273,13 @@ namespace Lunex {
 		Passes::LocalShadows(pc, data.Casters, lists, localShadows, localWork);
 		timer.Mark(cmd, RasterPass::LocalShadows);
 		// Traced light (probes, caustic photons), read by the lighting below
-		const ReflectionTraceRequest reflections = tracedLight && pp.TracedReflections ? r.Reflections.Reserve(res.Width, res.Height, pp.TracedReflectionsFullSize) : ReflectionTraceRequest{};
+		// (over a path traced image, those of the water)
+		const ReflectionTraceRequest reflections = (tracedLight || (pathTrace && mainView && !data.Water.empty())) && pp.TracedReflections ? r.Reflections.Reserve(res.Width, res.Height, pp.TracedReflectionsFullSize) : ReflectionTraceRequest{};
 		const bool lightTraced = tracedLight && r.Traced.Update(cmd, tracer, MakeTraceInput(view, data, stats.Lights, fr, ubo, r.Environment), reflections);
 		timer.Mark(cmd, RasterPass::TracedLight);
 
 		// Lighting by rays: fills the HDR image, the entities and the depth
-		const bool tracedView = pathTrace && TraceView(cmd, tracer, view, data, stats.Lights, fr, ubo, r.Environment);
+		const bool tracedView = pathTrace && TraceView(cmd, tracer, view, data, stats.Lights, fr, ubo, r.Environment, reflections);
 		Passes::TracedImage traced;
 		if (tracedView) {
 			if (mainView) CopyPathTracerStatistics(tracer.GetStatistics(), stats);
@@ -299,7 +300,7 @@ namespace Lunex {
 		Passes::Reflections(pc, pathTrace, lightTraced && reflections.Rays);
 		if (mainView && !(lightTraced && reflections.Rays)) r.Reflections.Forget();
 		timer.Mark(cmd, RasterPass::ScreenSpace);
-		Passes::Water(pc, data);
+		Passes::Water(pc, data, (tracedView || lightTraced) && reflections.Rays);
 		timer.Mark(cmd, RasterPass::Water);
 		Passes::Stars(pc);
 		Passes::Clouds(pc, data);

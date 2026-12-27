@@ -52,6 +52,7 @@ layout(std140, binding = 0) uniform Camera { mat4 u_ViewProjection; mat4 u_View;
 layout(binding = 16) uniform sampler2D u_SceneColor;
 layout(binding = 0) uniform sampler2D u_Depth;   // of what it is drawn over
 
+vec4 waterTraced(vec2 uv, float away) { return vec4(-1.0); }
 vec3 waterBehind(vec2 uv, float lod) { return textureLod(u_SceneColor, uv, lod).rgb; }
 mat4 gFromClip;
 vec4 waterGround(vec2 uv) {
