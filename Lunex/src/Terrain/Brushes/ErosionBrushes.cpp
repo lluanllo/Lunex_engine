@@ -87,6 +87,7 @@ namespace Lunex::Terrain::BrushKernels {
 			// A random point of the brush's disc
 			const float angle = Random(d.Seed, drop, 0) * 6.2831853f, radius = std::sqrt(Random(d.Seed, drop, 1));
 			glm::vec2 p = center + glm::vec2(std::cos(angle), std::sin(angle)) * halfSize * radius;
+			if (d.Everywhere) p = glm::vec2(f.Rect.Min) + glm::vec2(Random(d.Seed, drop, 0), Random(d.Seed, drop, 1)) * halfSize * 2.0f;
 			glm::vec2 dir(0.0f);
 			float speed = 1.0f, water = 1.0f, sediment = 0.0f;
 

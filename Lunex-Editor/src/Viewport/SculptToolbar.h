@@ -3,7 +3,8 @@
 /**
  * @file SculptToolbar.h
  * @brief Left side of the viewport in Sculpt mode (where Object mode shows the pivot and
- * orientation buttons): one button with its picture per brush, like Blender's sculpt toolbar.
+ * orientation buttons): one button with its picture per brush, group by group, in as many columns as the height of
+ * the viewport asks for.
  */
 
 #include "Core/Core.h"
