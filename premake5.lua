@@ -920,7 +920,7 @@ project "Lunex-Tests"
         "Lunex/src/Physics/CustomMotionState.cpp", "Lunex/src/Physics/PhysicsWorld.cpp", "Lunex/src/Physics/BodyHold.cpp", "Lunex/src/Physics/Debug/PhysicsDebugDrawer.cpp",
         "Lunex/src/Physics/Components/ColliderComponent.cpp", "Lunex/src/Physics/Components/RigidBodyComponent.cpp",
         "Lunex/src/Core/JobSystem/JobSystem.cpp", "Lunex/src/Core/JobSystem/JobCounter.cpp", "Lunex/src/Navigation/NavMesh.cpp",
-        "Lunex/src/Renderer/Vulkan/PathTracer/Lights/LightLists.cpp",
+        "Lunex/src/Renderer/Vulkan/PathTracer/Lights/LightLists.cpp", "Lunex/src/Renderer/Vulkan/GpuVertex.cpp",
         "Lunex/src/Renderer/Gas/GasSolids.cpp", "Lunex/src/Scene/Components/GasComponents.cpp",
         "Lunex/src/Renderer/PostProcess/EyeAdaptation.cpp", "Lunex/src/Renderer/PostProcess/PostProcessZones.cpp", "Lunex/src/Renderer/PostProcess/ColorGrade.cpp", "Lunex/src/Renderer/Sky/DaySky.cpp",
         "Lunex/src/Renderer/Textures/TexturePlan.cpp", "Lunex/src/Renderer/Textures/TextureDiskCache.cpp", "Lunex/src/Renderer/Textures/BlockCompression.cpp", "Lunex/src/Renderer/Lod/MeshLods.cpp", "Lunex/src/Renderer/Lod/MeshClusters.cpp", "vendor/meshoptimizer/allocator.cpp", "vendor/meshoptimizer/simplifier.cpp",

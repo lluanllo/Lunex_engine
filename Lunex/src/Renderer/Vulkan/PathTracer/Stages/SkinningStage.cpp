@@ -2,6 +2,7 @@
 #include "TraceStages.h"
 
 #include "Resources/Mesh/Mesh.h"
+#include "Renderer/Vulkan/GpuVertex.h"
 
 #include <algorithm>
 
@@ -84,7 +85,7 @@ namespace Lunex::PathTrace::Stages {
 				s.Bvh.LastUsed = r.Tick;
 				for (Buf& b : s.Vertices) {
 					Drop(b);
-					b = MakeBuffer(static_cast<VkDeviceSize>(item.VertexCount) * sizeof(Vertex), VK_BUFFER_USAGE_STORAGE_BUFFER_BIT |
+					b = MakeBuffer(static_cast<VkDeviceSize>(item.VertexCount) * sizeof(GpuVertex), VK_BUFFER_USAGE_STORAGE_BUFFER_BIT |
 						VK_BUFFER_USAGE_ACCELERATION_STRUCTURE_BUILD_INPUT_READ_ONLY_BIT_KHR, VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT);
 				}
 				s.VertexCount = item.VertexCount;

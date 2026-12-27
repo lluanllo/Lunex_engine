@@ -7,6 +7,7 @@
 #include "Renderer/Vulkan/VulkanPathTracer.h"
 #include "Assets/Materials/MaterialGraphCompiler.h"
 #include "Resources/Mesh/Mesh.h"
+#include "Renderer/Vulkan/GpuVertex.h"
 #include "Log/Log.h"
 
 #include <algorithm>
@@ -107,7 +108,7 @@ namespace Lunex::PathTrace {
 		tri.pNext = &opacity;
 		tri.vertexFormat = VK_FORMAT_R32G32B32_SFLOAT;
 		tri.vertexData.deviceAddress = AddressOf(item->Vertices);
-		tri.vertexStride = sizeof(Vertex);
+		tri.vertexStride = sizeof(GpuVertex);
 		tri.maxVertex = item->VertexCount - 1;
 		tri.indexType = VK_INDEX_TYPE_UINT32;
 		tri.indexData.deviceAddress = AddressOf(item->Indices);

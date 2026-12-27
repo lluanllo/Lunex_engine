@@ -2,6 +2,7 @@
 #include "GpuMeshCache.h"
 
 #include "Resources/Mesh/Model.h"
+#include "Renderer/Vulkan/GpuVertex.h"
 #include "Renderer/Lod/MeshLodSource.h"
 #include "Renderer/Shadows/ShadowLod.h"
 #include "Core/JobSystem/JobSystem.h"
@@ -178,7 +179,7 @@ namespace Lunex::VulkanScene {
 		GPUMesh& g = m_Meshes[&mesh];
 		g.MeshID = mesh.GetUniqueID();
 		const uint32_t slot = VulkanContext::Get().GetFrameIndex();
-		const VkDeviceSize size = mesh.GetVertices().size() * sizeof(Vertex);
+		const VkDeviceSize size = mesh.GetVertices().size() * sizeof(GpuVertex);
 		Buffer& b = g.Dynamic[slot];
 		if (b.Size < size || g.VertexCount != mesh.GetVertices().size()) {
 			DestroyBuffer(b);
@@ -186,7 +187,7 @@ namespace Lunex::VulkanScene {
 			g.DynamicVersion[slot] = 0;
 		}
 		if (g.DynamicVersion[slot] != mesh.GetVertexVersion()) {
-			std::memcpy(b.Memory.Mapped, mesh.GetVertices().data(), size);
+			PackVertices(mesh.GetVertices().data(), mesh.GetVertices().size(), static_cast<GpuVertex*>(b.Memory.Mapped));
 			g.DynamicVersion[slot] = mesh.GetVertexVersion();
 		}
 		if (g.IndexVersion != mesh.GetIndexVersion() || g.IndexCount != mesh.GetIndices().size()) {
@@ -239,7 +240,7 @@ namespace Lunex::VulkanScene {
 			g.Runs = shared.Runs; g.Clusters = shared.Clusters; g.ClusterIndices = shared.ClusterIndices; g.ClusterAddress = shared.ClusterAddress;
 			return &(m_Meshes[&mesh] = g);
 		}
-		g.Vertices = UploadStatic(mesh.GetVertices().data(), mesh.GetVertices().size() * sizeof(Vertex), VK_BUFFER_USAGE_VERTEX_BUFFER_BIT | RayTracingUsage());
+		g.Vertices = UploadStatic(PackVertices(mesh.GetVertices()).data(), mesh.GetVertices().size() * sizeof(GpuVertex), VK_BUFFER_USAGE_VERTEX_BUFFER_BIT | RayTracingUsage());
 		g.Indices = UploadStatic(mesh.GetIndices().data(), mesh.GetIndices().size() * sizeof(uint32_t), VK_BUFFER_USAGE_INDEX_BUFFER_BIT | RayTracingUsage());
 		if (mesh.IsSkinned() && mesh.GetBoneIDs().size() == mesh.GetVertices().size()) g.Bones = UploadBones(mesh);
 		const ShadowLod lod = BuildShadowLod(mesh.GetVertices(), mesh.GetIndices());

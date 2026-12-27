@@ -5,6 +5,7 @@
 #include "Renderer/Vulkan/PathTracer/Core/RayTracingFunctions.h"
 #include "Assets/Materials/MaterialGraphCompiler.h"
 #include "Resources/Mesh/Mesh.h"
+#include "Renderer/Vulkan/GpuVertex.h"
 #include "Log/Log.h"
 
 #include <algorithm>
@@ -61,14 +62,14 @@ namespace Lunex::PathTrace::Stages {
 				std::vector<uint32_t> ri;
 				if (RefineSlivers(*item.Source, rv, ri)) {
 					const VkBufferUsageFlags usage = VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_ACCELERATION_STRUCTURE_BUILD_INPUT_READ_ONLY_BIT_KHR;
-					blas.Vertices = Upload(rv.data(), rv.size() * sizeof(Vertex), usage);
+					blas.Vertices = Upload(PackVertices(rv).data(), rv.size() * sizeof(GpuVertex), usage);
 					blas.Indices = Upload(ri.data(), ri.size() * sizeof(uint32_t), usage);
 					stats.RefinedTriangles += static_cast<uint32_t>((ri.size() - item.IndexCount) / 3);
 					LNX_LOG_TRACE("Path tracer: {0} thin triangles of a mesh of {1} cut for the rays", (ri.size() - item.IndexCount) / 3, item.IndexCount / 3);
 				}
 				blas.Refined = true;
 			}
-			if (blas.Vertices.Handle) r.Structures.BuildMesh(cmd, blas, blas.Vertices.Handle, blas.Indices.Handle, static_cast<uint32_t>(blas.Vertices.Size / sizeof(Vertex)), static_cast<uint32_t>(blas.Indices.Size / 4), false, false);
+			if (blas.Vertices.Handle) r.Structures.BuildMesh(cmd, blas, blas.Vertices.Handle, blas.Indices.Handle, static_cast<uint32_t>(blas.Vertices.Size / sizeof(GpuVertex)), static_cast<uint32_t>(blas.Indices.Size / 4), false, false);
 			else r.Structures.BuildMesh(cmd, blas, item.Vertices, item.Indices, item.VertexCount, item.IndexCount, false, false);
 		}
 

@@ -8,6 +8,7 @@
 #include "Renderer/PostProcess/PostProcessRenderer.h"
 #include "Renderer/VolumeMedium.h"
 #include "Resources/Mesh/Model.h"
+#include "Renderer/Vulkan/GpuVertex.h"
 
 #include <algorithm>
 #include <iterator>
@@ -49,7 +50,7 @@ namespace Lunex::VulkanScene {
 			t.Dynamic = true;
 			t.Version = mesh.GetVertexVersion();
 			const uint32_t other = (VulkanContext::Get().GetFrameIndex() + 1) % kFramesInFlight;
-			if (g.Dynamic[other].Handle && g.Dynamic[other].Size >= g.VertexCount * sizeof(Vertex) && g.DynamicVersion[other] != 0) t.PrevVertices = g.Dynamic[other].Handle;
+			if (g.Dynamic[other].Handle && g.Dynamic[other].Size >= g.VertexCount * sizeof(GpuVertex) && g.DynamicVersion[other] != 0) t.PrevVertices = g.Dynamic[other].Handle;
 		}
 		t.Model = d.Model;
 		t.Entity = d.Entity;

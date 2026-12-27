@@ -162,7 +162,7 @@ Lo que hay: simulación en CPU, con cuerpos rígidos o en GPU (`Lunex/src/Scene/
 
 **Después (2026-12-27, una medición por modo):** DLSS Performance 15,5 ms de media (p99 20,9), Balanced 18,9 (p99 22,4). El límite era la CPU, unos 19 ms por cuadro en el editor, y no la tarjeta. Ahora son unos 13: las listas de luces ya no se rehacen cada vez que una lámpara parpadea o se mueve un poco, y las telas lejanas dan menos pasos. En la GPU, los personajes lejanos y los fuegos pequeños se actualizan en cuadros alternos. En Balanced el límite es la GPU: 8,6 ms de trazado y 3 de reconstrucción de DLSS.
 
-**Siguiente ahorro posible, sin hacer:** el vértice de la GPU ocupa 84 bytes y la geometría de TOLLWORKS 1,6 GB. Con normal en 16 bits, tangentes en 10-10-10-2 y color en media precisión serían 52. Lo leen una decena de sitios de los shaders de Vulkan (`Vertex` de `Lunex-Editor/assets/shaders/vulkan/shared/traced_scene.glsl`), `PipelineBuilder`, `Lunex/src/Renderer/Vulkan/PathTracer/Stages/SkinningStage.cpp`, `GpuMeshCache` y las dos construcciones de estructuras de rayos.
+**Vértice compacto (hecho, 2026-12-27):** el vértice de la GPU de Vulkan ocupa 52 bytes en vez de 84 (`GpuVertex` en `Lunex/src/Renderer/Vulkan/GpuVertex.h`, y su lectura en `Lunex-Editor/assets/shaders/vulkan/shared/vertex.glsl`): normal en 16 bits, tangentes en 10 bits y color en media precisión. En el mapa Belfry de TOLLWORKS, con las mallas que carga el editor sin Play, la geometría baja de 519 a 376 MB (path tracer) y de 522 a 366-378 MB (raster); el tiempo por fotograma no cambia más que el ruido. OpenGL y la malla de la CPU siguen con 84.
 
 ## T. TOLLWORKS otra vez
 

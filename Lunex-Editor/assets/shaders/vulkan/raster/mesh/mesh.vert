@@ -2,12 +2,13 @@
 // Compiled with: SKINNED (bones), SUN or LOCAL (into a shadow map: casters with holes, that look at their material)
 
 #include "../lib/common.glsl"
+#include "../../shared/vertex.glsl"
 
 layout(location = 0) in vec3 aPos;
 layout(location = 1) in vec3 aNormal;
 layout(location = 2) in vec2 aUV;
-layout(location = 3) in vec3 aTangent;
-layout(location = 4) in vec3 aBitangent;
+layout(location = 3) in uint aTangent;         // packed (GpuVertex)
+layout(location = 4) in uint aBitangent;
 layout(location = 8) in vec2 aUV1;         // second UV set
 layout(location = 9) in vec4 aColor;       // vertex color
 #include "../lib/skin.glsl"
@@ -38,8 +39,8 @@ void main() {
 	mat3 nm = transpose(inverse(mat3(model)));
 	vPos = world.xyz;
 	vNormal = normalize(nm * aNormal);
-	vTangent = normalize(nm * aTangent);
-	vBitangent = normalize(nm * aBitangent);
+	vTangent = normalize(nm * UnpackTangent(aTangent));
+	vBitangent = normalize(nm * UnpackTangent(aBitangent));
 	vUV = aUV;
 	vUV1 = aUV1;
 	vColor = aColor;
