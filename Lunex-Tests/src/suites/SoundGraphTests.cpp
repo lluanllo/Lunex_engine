@@ -75,6 +75,16 @@ namespace Suite_SoundGraph {
 			const auto s = Play(run, game, 10.0);
 			Check(s.size() == 3 && Near(s[1].At, 0.75) && Near(s[2].At, 2.5), "overlap");
 		}
+		// Only a stretch of the second one
+		{
+			Set(*g, after, "Overlap", 0.0f);
+			g->FindNode(b)->Properties["From"] = "0.5";
+			g->FindNode(b)->Properties["To"] = "1.25";
+			Sound::Run run(Sound::Compile(*g), 1);
+			const auto s = Play(run, game, 10.0);
+			Check(s.size() == 3 && Near(s[1].At, 1.0) && Near(s[2].At, 1.75), "a stretch of a file lasts what the stretch does");
+			g->FindNode(b)->Properties["From"] = g->FindNode(b)->Properties["To"] = "0";
+		}
 		// The engine knows better when a clip ends: the pitch went up halfway
 		{
 			Set(*g, after, "Overlap", 0.0f);

@@ -929,7 +929,7 @@ project "Lunex-Tests"
         "Lunex/src/Geometry/Nodes/GeometryOperationNodes.cpp", "Lunex/src/Geometry/Nodes/InputNodes.cpp", "Lunex/src/Geometry/Nodes/MeshOperationNodes.cpp", "Lunex/src/Geometry/Nodes/MeshPrimitiveNodes.cpp",
         "Lunex/src/Geometry/Nodes/NodeDefinitions.cpp", "Lunex/src/Geometry/Nodes/ParticleNodes.cpp", "Lunex/src/Geometry/Nodes/SurroundingNodes.cpp", "Lunex/src/Geometry/Nodes/PointInstanceNodes.cpp", "Lunex/src/Geometry/Nodes/TextureNodes.cpp",
         "Lunex/src/Geometry/Nodes/UtilityNodes.cpp", "Lunex/src/Geometry/Evaluation/GeometryEvaluator.cpp", "Lunex/src/Geometry/Asset/ParticleEffectGraphs.cpp", "Lunex/src/Geometry/Asset/CurveGraphs.cpp",
-        "Lunex/src/Audio/SoundGraph.cpp", "Lunex/src/Audio/SoundNodes.cpp", "Lunex/src/Audio/SoundTemplates.cpp",
+        "Lunex/src/Audio/SoundGraph.cpp", "Lunex/src/Audio/SoundNodes.cpp", "Lunex/src/Audio/SoundTemplates.cpp", "Lunex/src/Audio/Loudness.cpp",
         "Lunex/src/Graph/MathOperations.cpp", "Lunex/src/Graph/Procedural.cpp", "Lunex/src/Graph/RampCurve.cpp",
         "Lunex/src/Plugins/PluginPackage.cpp", "Lunex/src/Plugins/PluginDescriptor.cpp",
         "Lunex/src/Project/Export/AssetPack.cpp", "Lunex/src/Project/GitRepository.cpp", "Lunex/src/Core/Platform.cpp"

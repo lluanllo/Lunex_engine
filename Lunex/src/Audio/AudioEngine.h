@@ -26,6 +26,7 @@ namespace Lunex {
 	using AudioVoice = uint64_t;   // 0 = none
 
 	struct AudioPlayParams {
+		std::optional<AudioSlice> Slice;          // instead of that of the clip
 		uint64_t Entity = 0;                      // for per entity stops and Wwise game objects
 		glm::vec3 Position{ 0.0f };
 		glm::vec3 Direction{ 0.0f, 0.0f, -1.0f };

@@ -15,6 +15,7 @@
  */
 
 #include "Core/Core.h"
+#include "AudioSlice.h"
 
 #include <glm/glm.hpp>
 
@@ -89,7 +90,7 @@ namespace Lunex {
 	class AudioAsset {
 	public:
 		enum class PlayMode { Random = 0, Shuffle, Sequence };
-		struct Clip { std::string Path; float Weight = 1.0f; float Volume = 1.0f; std::string Switch; };
+		struct Clip { std::string Path; float Weight = 1.0f; float Volume = 1.0f; std::string Switch; AudioSlice Slice; };
 		std::vector<Clip> Clips;          // relative to the project assets, or absolute
 		// Clips are picked among those whose Switch is the value of this group for the entity that
 		// plays it (else the state of that name). Clips without a switch are the fallback.

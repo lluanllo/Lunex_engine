@@ -35,13 +35,13 @@ namespace Lunex::NetSession {
 	using namespace Lunex::Net;
 
 	namespace {
-		constexpr uint32_t kProtocol = 3;
+		constexpr uint32_t kProtocol = 4;
 		constexpr size_t kSnapshotBytes = 1100;   // under the usual UDP payload
 
 		enum Msg : uint8_t {
 			Hello = 1, Welcome, Reject, PlayerJoined, PlayerLeft, LoadSceneMsg, SceneReady, Synced,
 			SpawnMsg, DespawnMsg, OwnerMsg, VarMsg, EventMsg, StateMsg, NumbersMsg, SpawnRequest,
-			PlayerProp, ReadyMsg, SessionProp, Correction, ExplosionMsg
+			PlayerProp, ReadyMsg, SessionProp, Correction, ExplosionMsg, GroundMsg
 		};
 
 		entt::registry& Reg(Scene& scene) { return *scene.GetContext().Registry; }
@@ -57,6 +57,7 @@ namespace Lunex::NetSession {
 			std::map<std::string, Value> Vars;
 			std::deque<Sample> Samples;     // what arrived, to show between two of them
 			bool Driven = false;            // moved by the network here (kinematic body, character left alone)
+			size_t GroundSent = 0;          // changes of its terrain that went out
 			uint64_t Order = 0;             // when it became shared here (FindPlayerObject: the first one)
 			glm::vec3 Velocity{ 0.0f };     // of the last two samples: late snapshots keep it moving
 			glm::vec3 LastAccepted{ 0.0f }; // server: the last move of its client that passed Max Speed
@@ -359,6 +360,28 @@ namespace Lunex::NetSession {
 			WriteValue(w, v);
 		}
 
+		// The changes of its terrain from the number `from` on, in as many messages as they take
+		template<typename Send>
+		void SendGround(uint64_t id, Entity e, size_t from, Send&& send) {
+			if (!e.HasComponent<TerrainComponent>()) return;
+			const auto& terrain = e.GetComponent<TerrainComponent>();
+			for (; from < terrain.Edits.size(); from += NetReplication::kMostEdits) {
+				Writer w;
+				w.U8(GroundMsg);
+				w.U64(id);
+				NetReplication::GatherGround(terrain, from, w);
+				send(w);
+			}
+		}
+		// What was dug since the last tick
+		template<typename Send>
+		void SendNewGround(uint64_t id, Entity e, Shared& shared, Send&& send) {
+			if (!e.HasComponent<TerrainComponent>()) return;
+			const size_t now = e.GetComponent<TerrainComponent>().Edits.size();
+			if (shared.GroundSent < now) SendGround(id, e, shared.GroundSent, send);
+			shared.GroundSent = now;
+		}
+
 		// ---- Objects ----
 
 		void Track(Entity e, uint64_t id) {
@@ -493,7 +516,12 @@ namespace Lunex::NetSession {
 				NetworkObjectComponent* c = ObjectOf(e);
 				if (!c) return;
 				const bool ownedByIt = c->ClientAuthority && c->Owner == player;
-				if (player ? !ownedByIt : (c->ClientAuthority && c->Owner == s.Local)) return;
+				if (player) { if (!ownedByIt) return; }
+				else if (c->ClientAuthority && c->Owner == s.Local) {
+					// Ours, unless the news that it is not are still on their way: not answered, and it comes again
+					everything = false;
+					return;
+				}
 				Shared& shared = s.Link.Objects[id];
 				for (const auto& [slot, blob] : u.Slots) shared.Tracks[slot].Push(time, sequence, blob);
 				Sample& last = shared.Latest;
@@ -539,6 +567,13 @@ namespace Lunex::NetSession {
 				sent = true;
 			};
 			channels.Sender.Write(items, budget, kSnapshotBytes, resend, packet);
+			for (const auto& [index, slot] : channels.Sender.TakeTooLong()) {
+				if (!s.Link.Warned.insert((1ull << 63) | (static_cast<uint64_t>(index) << 8) | slot).second) continue;
+				const auto number = s.Link.ByIndex.find(index);
+				Entity e = number == s.Link.ByIndex.end() ? Entity{} : EntityOf(number->second);
+				LNX_LOG_WARN("Network: {0} of '{1}' takes more than {2} bytes and is not sent: the other players don't see it",
+					slot == NetReplication::kMontage ? "the montage (its clip, slot and sections: use shorter names)" : "a value", e ? e.GetName() : std::string("?"), StateSender::kMostSlotBytes);
+			}
 			if (!sent && channels.AckPending) packet(0, {});
 			channels.AckPending = false;
 		}
@@ -566,6 +601,7 @@ namespace Lunex::NetSession {
 					WriteVar(w, id, name, value);
 					SendTo(peer.Transport, Channel::Reliable, w);
 				}
+				SendGround(id, e, 0, [&](const Writer& ground) { SendTo(peer.Transport, Channel::Reliable, ground); });
 			}
 			// The numbers of the objects of the scene file (the spawned ones came with theirs)
 			w.Clear();
@@ -722,6 +758,14 @@ namespace Lunex::NetSession {
 					break;
 				}
 				case StateMsg: ReceiveStates(peer->States, sender, r, event.Data); break;
+				case GroundMsg: {   // (it goes to the others in the next tick)
+					const uint64_t id = r.U64();
+					Entity e = EntityOf(id);
+					const NetworkObjectComponent* c = ObjectOf(e);
+					if (r.Ok() && c && c->ClientAuthority && c->Owner == sender && e.HasComponent<TerrainComponent>())
+						NetReplication::ApplyGround(e.GetComponent<TerrainComponent>(), r);
+					break;
+				}
 				case NumbersMsg: break;
 				case PlayerProp: {
 					const std::string key = r.Str(), value = r.Str();
@@ -968,6 +1012,11 @@ namespace Lunex::NetSession {
 					const std::string name = r.Str();
 					const Value value = ReadValue(r);
 					if (r.Ok() && EntityOf(id)) s.Link.Objects[id].Vars[name] = value;
+					break;
+				}
+				case GroundMsg: {
+					const uint64_t id = r.U64();
+					if (Entity e = EntityOf(id); r.Ok() && e && e.HasComponent<TerrainComponent>()) NetReplication::ApplyGround(e.GetComponent<TerrainComponent>(), r);
 					break;
 				}
 				case EventMsg: {
@@ -1662,6 +1711,7 @@ namespace Lunex::NetSession {
 				Entity e = EntityOf(id);
 				const NetworkObjectComponent* c = ObjectOf(e);
 				if (!c || !shared.Index) continue;
+				SendNewGround(id, e, shared, [](const Writer& ground) { SendToPlayers(ground); });
 				const auto& t = e.GetComponent<TransformComponent>();
 				StateItem item;
 				item.Index = shared.Index;
@@ -1716,6 +1766,7 @@ namespace Lunex::NetSession {
 				Entity e = EntityOf(id);
 				const NetworkObjectComponent* c = ObjectOf(e);
 				if (!c || !shared.Index || !c->ClientAuthority || c->Owner != s.Local) continue;
+				SendNewGround(id, e, shared, [](const Writer& ground) { SendTo(1, Channel::Reliable, ground); });
 				NetReplication::Gather(e, shared.Slots);
 				const auto& t = e.GetComponent<TransformComponent>();
 				StateItem item;

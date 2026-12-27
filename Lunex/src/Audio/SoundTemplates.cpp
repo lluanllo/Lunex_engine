@@ -29,7 +29,7 @@ namespace Lunex::Sound {
 			// A Random with that many clips
 			ID Some(int count, float x, float y) {
 				const ID random = Add("Sound.Random", x + 260.0f, y, { { "Inputs", std::to_string(count) } });
-				for (int i = 0; i < count; i++) Link(Add(ClipType, x, y + static_cast<float>(i) * 250.0f), random, "Sound " + std::to_string(i + 1));
+				for (int i = 0; i < count; i++) Link(Add(ClipType, x, y + static_cast<float>(i) * 300.0f), random, "Sound " + std::to_string(i + 1));
 				return random;
 			}
 		};
@@ -48,7 +48,7 @@ namespace Lunex::Sound {
 			b.Link(distance, blend, "Value");
 			const float at[] = { 5.0f, 40.0f, 120.0f };
 			for (int i = 0; i < 3; i++) {
-				b.Link(b.Add(ClipType, -260.0f, static_cast<float>(i) * 250.0f), blend, "Sound " + std::to_string(i + 1));
+				b.Link(b.Add(ClipType, -260.0f, static_cast<float>(i) * 300.0f), blend, "Sound " + std::to_string(i + 1));
 				b.Set(blend, "At " + std::to_string(i + 1), at[i]);
 			}
 			b.Link(blend, vary);
@@ -63,7 +63,7 @@ namespace Lunex::Sound {
 			b.Link(revs, blend, "Value");
 			const float at[] = { 1000.0f, 3500.0f, 7000.0f };
 			for (int i = 0; i < 3; i++) {
-				b.Link(b.Add(ClipType, -320.0f, static_cast<float>(i) * 250.0f, { { "Loop", "1" } }), blend, "Sound " + std::to_string(i + 1));
+				b.Link(b.Add(ClipType, -320.0f, static_cast<float>(i) * 300.0f, { { "Loop", "1" } }), blend, "Sound " + std::to_string(i + 1));
 				b.Set(blend, "At " + std::to_string(i + 1), at[i]);
 			}
 			const ID map = b.Add("Sound.MapRange", 0.0f, -300.0f), adjust = b.Add("Sound.Adjust", 280.0f, 0.0f);

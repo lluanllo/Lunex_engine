@@ -4,6 +4,7 @@
 #include "Terrain/Brushes/BrushKernels.h"
 
 #include <algorithm>
+#include <atomic>
 #include <cmath>
 
 namespace Lunex::Terrain {
@@ -27,6 +28,11 @@ namespace Lunex::Terrain {
 			s.Heights = values;
 			return std::move(BrushKernels::Blurred(s, std::max(samples, 1)).Heights);
 		}
+	}
+
+	void TerrainMask::Touch() {
+		static std::atomic<uint64_t> s_Next{ 1 };
+		m_Revision = s_Next++;
 	}
 
 	std::vector<float> ResampleGrid(const std::vector<float>& values, int from, int to) {

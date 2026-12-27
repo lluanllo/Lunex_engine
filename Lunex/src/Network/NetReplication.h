@@ -10,6 +10,7 @@
  * lights up when it reaches the switch and not before.
  */
 
+#include "NetBuffer.h"
 #include "NetState.h"
 #include "Scene/Entity.h"
 
@@ -21,6 +22,7 @@
 
 namespace Lunex {
 	class Scene;
+	struct TerrainComponent;
 }
 
 namespace Lunex::NetReplication {
@@ -30,7 +32,7 @@ namespace Lunex::NetReplication {
 	// Numbers of the slots. Properties and parameters by their place in the list, the same on every machine
 	inline constexpr uint8_t kProperties = 0, kMostProperties = 64;
 	inline constexpr uint8_t kParameters = 64, kMostParameters = 120;
-	inline constexpr uint8_t kTriggers = 192, kMontage = 193, kClip = 194, kHidden = 195, kHit = 199, kCuts = 200, kMostCuts = 40, kGround = 240, kMostGrounds = 15;
+	inline constexpr uint8_t kTriggers = 192, kMontage = 193, kClip = 194, kHidden = 195, kHit = 199, kCuts = 200, kMostCuts = 40;
 	// Of the scene (the object number 0)
 	inline constexpr uint8_t kTime = 0, kClouds = 1, kFog = 2;
 
@@ -48,6 +50,11 @@ namespace Lunex::NetReplication {
 	void Gather(Entity entity, Slots& out);
 	// `at`: the moment that is shown; `tick`: seconds between two states
 	void Apply(Entity entity, std::map<uint8_t, Track>& tracks, double at, double tick);
+
+	// What was dug since the edit number `from`, up to kMostEdits; and on the other side, what is not there yet
+	inline constexpr size_t kMostEdits = 60;
+	void GatherGround(const TerrainComponent& terrain, size_t from, Net::Writer& w);
+	void ApplyGround(TerrainComponent& terrain, Net::Reader& r);
 
 	void GatherScene(double serverTime, Slots& out);
 	void ApplyScene(std::map<uint8_t, Track>& tracks, double at);

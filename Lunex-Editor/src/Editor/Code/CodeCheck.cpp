@@ -25,6 +25,11 @@ namespace Lunex::CodeCheck {
 			return text.str();
 		}
 
+		std::string Utf8(const fs::path& path) {
+			const auto text = path.u8string();
+			return std::string(text.begin(), text.end());
+		}
+
 		// (with the macro, or with the three functions written out)
 		bool IsScript(const std::string& code) { return code.find("LUNEX_REGISTER_SCRIPT") != std::string::npos || code.find("Lunex_CreateModule") != std::string::npos; }
 
@@ -35,12 +40,12 @@ namespace Lunex::CodeCheck {
 			Sources found;
 			std::error_code error;
 			for (fs::recursive_directory_iterator it(assets, fs::directory_options::skip_permission_denied, error), end; it != end && !error; it.increment(error)) {
-				const std::string name = it->path().filename().string();
+				const std::string name = Utf8(it->path().filename());
 				if (it->is_directory(error)) {
 					if (name == "bin" || name == "bin-int" || (name == "Plugins" && it.depth() == 0)) it.disable_recursion_pending();
 					continue;
 				}
-				const std::string extension = it->path().extension().string();
+				const std::string extension = Utf8(it->path().extension());
 				if (extension == ".lushader") found.Shaders.push_back(it->path());
 				else if (extension == ".cpp" && IsScript(Read(it->path()))) found.Scripts.push_back(it->path());
 			}
@@ -72,7 +77,7 @@ namespace Lunex::CodeCheck {
 		// (the log would tell the same with other words before the file, which the Error List does not understand)
 		Log::GetCoreLogger()->set_level(spdlog::level::off);
 		const Ref<Project> project = ProjectManager::Load(fs::absolute(file));
-		if (!project) { std::printf("%s: error: it is not a project\n", file.string().c_str()); return 1; }
+		if (!project) { std::printf("%s: error: it is not a project\n", Utf8(file).c_str()); return 1; }
 		const fs::path assets = project->GetAssetDirectory();
 		const Sources sources = Gather(assets);
 
@@ -90,7 +95,7 @@ namespace Lunex::CodeCheck {
 		int wrong = 0;
 		for (const fs::path& script : work) {
 			const ScriptBuildStatus status = ScriptBuild::GetStatus(script);
-			std::printf("%s\n", script.filename().string().c_str());
+			std::printf("%s\n", Utf8(script.filename()).c_str());
 			wrong += Print(status.Errors, status.Warnings);
 		}
 		for (const Plugins::PluginInfo& plugin : Plugins::CompileAll(assets)) {
@@ -99,7 +104,7 @@ namespace Lunex::CodeCheck {
 		}
 		for (const fs::path& shader : sources.Shaders) {
 			for (const ShaderMessage& e : ShaderFiles::Check(Read(shader)).Errors) {
-				std::printf("%s(%d): error: %s\n", shader.string().c_str(), std::max(e.Line, 1), e.Text.c_str());
+				std::printf("%s(%d): error: %s\n", Utf8(shader).c_str(), std::max(e.Line, 1), e.Text.c_str());
 				wrong++;
 			}
 		}

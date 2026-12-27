@@ -155,6 +155,11 @@ namespace Suite_TerrainSculpt {
 			g.Mask.Invert(g.Heights);
 			g.Mask.Invert(g.Heights);
 			Check(g.Mask.IsEmpty(), "nothing, all, nothing");
+			// What an undo puts back is made anew: it must not look like the one that was there
+			TerrainMask a, b;
+			a.Assign(g.Heights, std::vector<float>(129 * 129, 0.5f));
+			b.Assign(g.Heights, std::vector<float>(129 * 129, 1.0f));
+			Check(a.Revision() != b.Revision() && a.Revision() != TerrainMask{}.Revision(), "two masks never have the same revision");
 			g.Shape([](float x, float) { return x > 0.0f ? x * 2.0f : 0.0f; });
 			g.Mask.FromSlope(g.Heights, 40.0f, 90.0f, 5.0f);
 			Check((*g.Mask.Get())[g.Heights.Index(100, 64)] > 0.99f && (*g.Mask.Get())[g.Heights.Index(20, 64)] < 0.01f, "a mask of the steep side");

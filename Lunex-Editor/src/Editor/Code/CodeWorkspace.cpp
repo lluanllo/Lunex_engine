@@ -25,6 +25,8 @@ namespace Lunex::CodeWorkspace {
 			return text.str();
 		}
 
+		std::string Utf8(const fs::path& path);
+
 		// Visual Studio asks to load a project again when its file is touched: only when it changes
 		bool WriteChanged(const fs::path& path, std::string text) {
 			std::string lines;
@@ -36,7 +38,7 @@ namespace Lunex::CodeWorkspace {
 			std::ofstream out(path, std::ios::binary | std::ios::trunc);
 			out << lines;
 			out.close();
-			if (!out) LNX_LOG_ERROR("Could not write {0}", path.string());
+			if (!out) LNX_LOG_ERROR("Could not write {0}", Utf8(path));
 			return static_cast<bool>(out);
 		}
 
@@ -68,9 +70,9 @@ namespace Lunex::CodeWorkspace {
 		void Gather(const fs::path& assets, std::vector<Item>& items) {
 			std::error_code error;
 			for (fs::recursive_directory_iterator it(assets, fs::directory_options::skip_permission_denied, error), end; it != end && !error; it.increment(error)) {
-				const std::string name = it->path().filename().string();
+				const std::string name = Utf8(it->path().filename());   // (.string() throws with a name that Windows cannot write in its code page)
 				if (it->is_directory(error) && (name == "bin" || name == "bin-int")) { it.disable_recursion_pending(); continue; }
-				std::string extension = it->path().extension().string();
+				std::string extension = Utf8(it->path().extension());
 				std::transform(extension.begin(), extension.end(), extension.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
 				const char* kind = extension == ".cpp" ? "ClCompile" : extension == ".h" || extension == ".hpp" || extension == ".inl" ? "ClInclude" :
 					extension == ".lushader" || extension == ".glsl" || extension == ".luplugin" ? "None" : nullptr;

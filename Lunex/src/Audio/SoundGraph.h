@@ -10,6 +10,7 @@
  * (Parts). There is no audio device here: AudioEngine gives the clock and plays the parts.
  */
 
+#include "AudioSlice.h"
 #include "Graph/NodeGraph.h"
 #include "Graph/RampCurve.h"
 
@@ -61,6 +62,7 @@ namespace Lunex::Sound {
 		std::string Text;                                   // file of the Clip, group of the Switch
 		int Option = 0;                                     // order of the Random
 		bool Loop = false;
+		AudioSlice Slice;                                   // of the file of the Clip
 	};
 
 	struct Program {
@@ -94,6 +96,7 @@ namespace Lunex::Sound {
 		int Op = 0;
 		Graph::ID Node = 0;
 		std::string File;
+		AudioSlice Slice;
 		bool Loop = false;
 		double Start = 0.0, End = 0.0;                      // End is corrected by who plays it (the pitch can move)
 		std::vector<Change> Changes;

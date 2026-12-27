@@ -6,6 +6,8 @@
  * one at a time: a long music file takes a lot of memory while it is decoded.
  */
 
+#include "Audio/Loudness.h"
+
 #include <glm/glm.hpp>
 
 #include <atomic>
@@ -21,6 +23,7 @@ namespace Lunex {
 	struct Waveform {
 		std::vector<glm::vec2> Columns;   // min / max, normalised to the peak
 		float Seconds = 0.0f;
+		Loudness Loud;
 	};
 
 	class AudioWaveformLoader {

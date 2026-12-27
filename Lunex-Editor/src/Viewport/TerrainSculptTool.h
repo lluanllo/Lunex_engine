@@ -33,8 +33,8 @@ namespace Lunex {
 		// and nothing else takes the click
 		void Update(Scene& scene, Entity terrain, SculptSession& session, const ViewportProjection& projection, bool canStart);
 		bool IsStroking() const { return m_Stroke.IsActive() || m_Sizing; }
-		// The mode ended: the stroke is over, what it did stays
-		void Cancel() { m_Stroke = {}; m_Sizing = false; }
+		// The mode ended, or it is another terrain: the stroke is over, what it did stays (in its layer too)
+		void Finish(Scene* scene, SculptSession& session);
 
 	private:
 		struct Frame {
@@ -52,6 +52,7 @@ namespace Lunex {
 		float PixelsPerUnit(const Frame& frame, const ViewportProjection& projection, const glm::vec3& local) const;
 
 		Terrain::SculptStroke m_Stroke;
+		UUID m_On{ 0 };                   // the terrain of the stroke
 		glm::vec2 m_Pulled{ 0.0f };       // steady stroke: the brush, on a string behind the mouse
 		glm::vec2 m_LastMouse{ 0.0f };
 		glm::vec2 m_SizeAt{ 0.0f };       // where the brush stays while it is sized (local XZ)

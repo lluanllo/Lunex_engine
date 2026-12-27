@@ -152,6 +152,7 @@ namespace Lunex::Sound {
 					case Op::Kind::Clip:
 						op.Text = Prop(node, "File");
 						op.Loop = Prop(node, "Loop") == "1";
+						op.Slice = { static_cast<float>(std::atof(Prop(node, "From").c_str())), static_cast<float>(std::atof(Prop(node, "To").c_str())) };
 						take({ "Volume", "Pitch" });
 						if (op.Text.empty()) Problem(node, "no file");
 						else Once(Out->Files, op.Text);
@@ -219,7 +220,7 @@ namespace Lunex::Sound {
 		if (Root != o.Root || Ops.size() != o.Ops.size() || Values.size() != o.Values.size()) return false;
 		for (size_t i = 0; i < Ops.size(); i++) {
 			const Op& a = Ops[i], & b = o.Ops[i];
-			if (a.What != b.What || a.Node != b.Node || a.Sounds != b.Sounds || a.Values != b.Values || a.Cases != b.Cases || a.Text != b.Text || a.Loop != b.Loop) return false;
+			if (a.What != b.What || a.Node != b.Node || a.Sounds != b.Sounds || a.Values != b.Values || a.Cases != b.Cases || a.Text != b.Text || a.Loop != b.Loop || !(a.Slice == b.Slice)) return false;
 		}
 		for (size_t i = 0; i < Values.size(); i++)
 			if (Values[i].What != o.Values[i].What || !std::equal(std::begin(Values[i].In), std::end(Values[i].In), std::begin(o.Values[i].In))) return false;
@@ -300,13 +301,14 @@ namespace Lunex::Sound {
 		};
 		switch (op.What) {
 			case Op::Kind::Clip: {
-				const double seconds = op.Text.empty() || !in.Length ? 0.0 : in.Length(op.Text);
+				const double seconds = op.Text.empty() || !in.Length ? 0.0 : op.Slice.Length(in.Length(op.Text));
 				if (seconds <= 0.0) break;
 				Part p;
 				p.ID = f.Part = m_NextPart++;
 				p.Op = f.Op;
 				p.Node = op.Node;
 				p.File = op.Text;
+				p.Slice = op.Slice;
 				p.Loop = op.Loop;
 				p.Start = f.Start;
 				p.Changes = f.Changes;

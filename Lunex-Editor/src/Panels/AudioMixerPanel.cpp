@@ -250,20 +250,21 @@ namespace Lunex {
 	// ============================================================================
 
 	void AudioMixerPanel::DrawEvents() {
-		ImGui::SetNextItemWidth(260.0f);
+		const float buttons = ImGui::CalcTextSize("RefreshStop all").x + ImGui::GetStyle().FramePadding.x * 4.0f + ImGui::GetStyle().ItemSpacing.x * 2.0f;
+		ImGui::SetNextItemWidth(std::clamp(ImGui::GetContentRegionAvail().x - buttons, 60.0f, 260.0f));
 		ImGui::InputTextWithHint("##filter", "Search", m_Filter, sizeof(m_Filter));
+		ImGui::SetItemTooltip("Every .luaudio asset is an event: PostEvent(\"name\") from scripts and blueprints");
 		ImGui::SameLine();
 		if (ImGui::Button("Refresh")) AudioEngine::RefreshEvents();
 		ImGui::SameLine();
 		if (ImGui::Button("Stop all")) AudioEngine::StopAll(true);
-		ImGui::SameLine();
-		ImGui::TextDisabled("Every .luaudio asset is an event: PostEvent(\"name\") from scripts and blueprints");
-		if (!ImGui::BeginTable("##events", 4, ImGuiTableFlags_RowBg | ImGuiTableFlags_ScrollY | ImGuiTableFlags_SizingStretchProp)) return;
+		if (!ImGui::BeginTable("##events", 5, ImGuiTableFlags_RowBg | ImGuiTableFlags_ScrollY | ImGuiTableFlags_SizingStretchProp)) return;
 		ImGui::TableSetupScrollFreeze(0, 1);
-		ImGui::TableSetupColumn("", ImGuiTableColumnFlags_WidthFixed, 110.0f);
-		ImGui::TableSetupColumn("Event");
-		ImGui::TableSetupColumn("Bus");
-		ImGui::TableSetupColumn("Clips");
+		ImGui::TableSetupColumn("", ImGuiTableColumnFlags_WidthFixed, 84.0f);
+		ImGui::TableSetupColumn("Event", 0, 3.0f);
+		ImGui::TableSetupColumn("Bus", 0, 1.2f);
+		ImGui::TableSetupColumn("Clips", 0, 1.6f);
+		ImGui::TableSetupColumn("LUFS", ImGuiTableColumnFlags_WidthFixed, 56.0f);
 		ImGui::TableHeadersRow();
 		std::string filter = m_Filter;
 		for (char& c : filter) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
@@ -281,11 +282,26 @@ namespace Lunex {
 			if (ImGui::SmallButton("Edit")) if (auto* editor = AudioEditorPanel::Get()) editor->Open(file);
 			ImGui::TableNextColumn();
 			ImGui::TextUnformatted(name.c_str());
+			ImGui::SetItemTooltip("%s", name.c_str());
 			ImGui::TableNextColumn();
 			ImGui::TextDisabled("%s", asset ? asset->Bus.c_str() : "");
 			ImGui::TableNextColumn();
 			const auto program = asset ? asset->GetProgram() : nullptr;
 			ImGui::TextDisabled("%d%s%s", program ? static_cast<int>(program->Files.size()) : asset ? static_cast<int>(asset->Clips.size()) : 0, program ? "  graph" : "", asset && AudioEngine::SpatialOf(*asset).Enabled ? "  3D" : "");
+			// To see at a glance which one stands out (measured only while its row is on screen)
+			ImGui::TableNextColumn();
+			ImGui::Dummy(ImVec2(1.0f, ImGui::GetTextLineHeight()));
+			if (const bool seen = ImGui::IsItemVisible(); seen && asset && !asset->FirstFile().empty()) {
+				ImGui::SameLine(0.0f, 0.0f);
+				if (const auto wave = m_Waves.Get(file); wave && wave->Loud.Loudest > Loudness::kSilence) {
+					const float volume = asset->Volume * (program || asset->Clips.empty() ? 1.0f : asset->Clips.front().Volume), loud = wave->Loud.Loudest + 20.0f * std::log10(std::max(volume, 0.0001f));
+					char text[24];
+					snprintf(text, sizeof(text), "%.0f", loud);
+					ImGui::ProgressBar(std::clamp((loud + 50.0f) / 50.0f, 0.0f, 1.0f), ImVec2(-FLT_MIN, ImGui::GetTextLineHeight()), text);
+					ImGui::SetItemTooltip("How loud its first file is heard, with the volume of the asset, up close: its loudest 400 ms.\nWithout its bus, its distance or what a graph does to it");
+				}
+				else ImGui::TextDisabled("...");
+			}
 			ImGui::PopID();
 		}
 		ImGui::EndTable();

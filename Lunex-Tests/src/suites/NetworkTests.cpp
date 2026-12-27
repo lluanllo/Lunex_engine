@@ -61,6 +61,10 @@ namespace Suite_Network {
 		Writer big;
 		big.Str(std::string(70000, 'x'));
 		big.U8(9);
+		Writer bad;
+		bad.F32(NAN); bad.F32(INFINITY); bad.F64(NAN); bad.F32(2.5f);
+		Reader rn(bad.Data());
+		CHECK(rn.F32() == 0.0f && rn.F32() == 0.0f && rn.F64() == 0.0 && rn.F32() == 2.5f && rn.Ok(), "what is not a number does not come in");
 		Reader rb(big.Data());
 		CHECK(rb.Str().size() == 0xFFFF && rb.U8() == 9 && rb.Ok(), "long text is cut to 65535");
 	}

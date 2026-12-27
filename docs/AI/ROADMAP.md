@@ -51,7 +51,9 @@ Lo que hay: `Geometry::Curves` solo vive dentro de un grafo de geometría; `BT.P
 
 **Hecho (parte de ejecución):** componentes Curve y Route (editables en el inspector, línea en la vista al seleccionar), paradas con espera, animación, evento y velocidad, los tres modos, reparto con Start, interacción que manda sobre la ruta, servicio `route` en scripts y nodos Pause / Resume / Get Route State.
 
-**Falta:** editar los puntos arrastrando en la vista (y ajustar al suelo), nodos de behavior tree, lectura desde nodos de geometría y cinemáticas, muestreo de curvas en blueprints, y un comportamiento "ya hecho que se abre y cambia" (hoy son ajustes del componente Route). Las partidas guardadas no conservan el punto de la ruta.
+**Hecho después:** los puntos se arrastran en la vista, pegados a lo que hay debajo (`Lunex-Editor/src/Viewport/CurveTool.h`), y los nodos de geometría leen curvas de la escena.
+
+**Falta:** nodos de ruta en los behavior trees, mover cosas por una curva en las cinemáticas, muestrear curvas en scripts y blueprints, y que las partidas guardadas conserven el punto de la ruta.
 
 ## J. Audio
 

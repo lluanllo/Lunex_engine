@@ -26,6 +26,8 @@
 #include <functional>
 #include <map>
 #include <unordered_map>
+#include <set>
+#include <utility>
 #include <vector>
 
 namespace Lunex::Net {
@@ -121,6 +123,8 @@ namespace Lunex::Net {
 		uint32_t Written() const { return m_Written; }      // objects of the last tick
 		uint64_t BitsOf(uint16_t index) const;              // sent of it since the beginning
 		float Loss() const { return m_Loss; }               // of the packets, 0 to 1 (smoothed)
+		// Objects and slots with a value over kMostSlotBytes, which is not sent. Each one comes out once
+		std::vector<std::pair<uint16_t, uint8_t>> TakeTooLong() { return std::exchange(m_TooLong, {}); }
 
 	private:
 		enum : uint16_t { Position = 0, Rotation, Scale, Resting, FirstSlot = 16 };
@@ -135,6 +139,7 @@ namespace Lunex::Net {
 			bool Rest = false;
 			Field Fields[4];
 			std::map<uint8_t, Slot> Slots;
+			std::set<uint8_t> TooLong;                  // slots already told
 			float Priority = 0.0f;
 			uint32_t LastTick = 0;
 			uint32_t Repeats = 0;                       // times sent since the last change
@@ -147,6 +152,7 @@ namespace Lunex::Net {
 		void Confirm(uint32_t sequence);
 
 		std::unordered_map<uint16_t, Tracked> m_Objects;
+		std::vector<std::pair<uint16_t, uint8_t>> m_TooLong;
 		std::deque<Record> m_Records;
 		uint32_t m_Sequence = 0;
 		uint32_t m_Generation = 0;

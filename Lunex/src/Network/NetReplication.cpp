@@ -40,7 +40,7 @@ namespace Lunex::NetReplication {
 		}
 
 		void WriteHalf(Writer& w, float v) { w.U16(glm::packHalf1x16(std::isfinite(v) ? v : 0.0f)); }
-		float ReadHalf(Reader& r) { return glm::unpackHalf1x16(r.U16()); }
+		float ReadHalf(Reader& r) { const float v = glm::unpackHalf1x16(r.U16()); return std::isfinite(v) ? v : 0.0f; }
 
 		const Anim::AnimGraphDocument* GraphOf(const AnimatorComponent& a) {
 			return a.GraphRun.Instance && a.GraphRun.Instance->Document() ? a.GraphRun.Instance->Document().get() : nullptr;
@@ -74,7 +74,8 @@ namespace Lunex::NetReplication {
 				WriteHalf(w, a.Speed);
 				out[kClip] = w.Data();
 			}
-			if (a.Montages.Count) {
+			// (also when there was none yet: the others must know it, or the first one would look to them like an old one)
+			{
 				const auto& m = a.Montages;
 				Writer w;
 				w.U8(m.Count);
@@ -119,7 +120,7 @@ namespace Lunex::NetReplication {
 
 		void ApplyMontage(AnimatorComponent& a, const Blob& now, bool any) {
 			Reader r(now);
-			r.U8();
+			if (r.U8() == 0) return;   // none yet
 			const uint8_t flags = r.U8();
 			Anim::MontageSettings m;
 			const std::string clip = r.Str();
@@ -168,42 +169,6 @@ namespace Lunex::NetReplication {
 			system->SetDamage(entity, damage);
 		}
 
-		// ---- How the ground changed: a list that only grows, so only its last piece is sent again ----
-
-		constexpr size_t kEditBytes = 1 + 4 * 4, kEditsInSlot = 14;
-
-		void GatherGround(const TerrainComponent& terrain, Slots& out) {
-			for (size_t at = 0, slot = 0; at < terrain.Edits.size() && slot < kMostGrounds; at += kEditsInSlot, ++slot) {
-				Writer w;
-				for (size_t i = at; i < std::min(at + kEditsInSlot, terrain.Edits.size()); ++i) {
-					const Terrain::TerrainEdit& edit = terrain.Edits[i];
-					w.U8(static_cast<uint8_t>(edit.What));
-					w.F32(edit.At.x); w.F32(edit.At.y); w.F32(edit.Radius); w.F32(edit.Amount);
-				}
-				out[static_cast<uint8_t>(kGround + slot)] = w.Data();
-			}
-		}
-
-		void ApplyGround(TerrainComponent& terrain, std::map<uint8_t, Track>& tracks) {
-			size_t index = 0;
-			for (uint8_t slot = 0; slot < kMostGrounds; ++slot) {
-				auto it = tracks.find(static_cast<uint8_t>(kGround + slot));
-				if (it == tracks.end()) return;
-				Reader r(it->second.Applied);
-				const size_t count = it->second.Applied.size() / kEditBytes;
-				for (size_t i = 0; i < count; ++i, ++index) {
-					Terrain::TerrainEdit edit;
-					edit.What = static_cast<Terrain::TerrainEdit::Kind>(std::min<uint8_t>(r.U8(), 2));
-					edit.At.x = r.F32(); edit.At.y = r.F32(); edit.Radius = r.F32(); edit.Amount = r.F32();
-					if (!r.Ok()) return;
-					if (index < terrain.Edits.size()) continue;   // done already
-					Terrain::ApplyEdit(terrain.Heights, edit);
-					terrain.Edits.push_back(edit);
-				}
-				if (count < kEditsInSlot) return;   // (the next piece may have come before the rest of this one)
-			}
-		}
-
 		// ---- Whole structures: the same program on both sides (NetSession compares its version) ----
 
 		template<typename T>
@@ -236,12 +201,11 @@ namespace Lunex::NetReplication {
 		if (object.SyncAnimator && entity.HasComponent<AnimatorComponent>()) GatherAnimator(entity.GetComponent<AnimatorComponent>(), out);
 		out[kHidden] = Blob{ static_cast<uint8_t>(entity.HasComponent<HiddenComponent>() ? 1 : 0) };
 		if (entity.HasComponent<DestructibleComponent>()) GatherCuts(entity, out);
-		if (entity.HasComponent<TerrainComponent>()) GatherGround(entity.GetComponent<TerrainComponent>(), out);
 	}
 
 	void Apply(Entity entity, std::map<uint8_t, Track>& tracks, double at, double tick) {
 		const auto& object = entity.GetComponent<NetworkObjectComponent>();
-		bool cuts = false, ground = false;
+		bool cuts = false;
 		for (auto& [slot, track] : tracks) {
 			auto& keys = track.Keys;
 			while (keys.size() >= 2 && keys[1].Time <= at) keys.pop_front();
@@ -296,12 +260,39 @@ namespace Lunex::NetReplication {
 				if (hidden && !entity.HasComponent<HiddenComponent>()) entity.AddComponent<HiddenComponent>();
 				else if (!hidden && entity.HasComponent<HiddenComponent>()) entity.RemoveComponent<HiddenComponent>();
 			}
-			else if (slot >= kGround) ground |= changed;
 			else if (slot >= kHit) cuts |= changed;
 			if (changed) { track.Applied = now; track.Any = true; }
 		}
 		if (cuts && entity.HasComponent<DestructibleComponent>()) ApplyCuts(entity, tracks);
-		if (ground && entity.HasComponent<TerrainComponent>()) ApplyGround(entity.GetComponent<TerrainComponent>(), tracks);
+	}
+
+	// ========================================================================
+	// How the ground changed: a list that only grows, sent once and in order
+	// ========================================================================
+
+	void GatherGround(const TerrainComponent& terrain, size_t from, Writer& w) {
+		const size_t count = std::min(terrain.Edits.size() - std::min(from, terrain.Edits.size()), kMostEdits);
+		w.U32(static_cast<uint32_t>(from));
+		w.U8(static_cast<uint8_t>(count));
+		for (size_t i = from; i < from + count; ++i) {
+			const Terrain::TerrainEdit& edit = terrain.Edits[i];
+			w.U8(static_cast<uint8_t>(edit.What));
+			w.F32(edit.At.x); w.F32(edit.At.y); w.F32(edit.Radius); w.F32(edit.Amount);
+		}
+	}
+
+	void ApplyGround(TerrainComponent& terrain, Reader& r) {
+		const size_t from = r.U32(), count = r.U8();
+		if (!r.Ok() || from > terrain.Edits.size()) return;
+		for (size_t i = from; i < from + count; ++i) {
+			Terrain::TerrainEdit edit;
+			edit.What = static_cast<Terrain::TerrainEdit::Kind>(std::min<uint8_t>(r.U8(), 2));
+			edit.At.x = r.F32(); edit.At.y = r.F32(); edit.Radius = r.F32(); edit.Amount = r.F32();
+			if (!r.Ok()) return;
+			if (i < terrain.Edits.size()) continue;   // done already
+			Terrain::ApplyEdit(terrain.Heights, edit);
+			terrain.Edits.push_back(edit);
+		}
 	}
 
 	// ========================================================================

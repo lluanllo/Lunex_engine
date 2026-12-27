@@ -6,6 +6,7 @@
  */
 
 #include "Audio/AudioEngine.h"
+#include "Audio/Loudness.h"
 
 #include <filesystem>
 #include <future>
@@ -30,8 +31,13 @@ namespace Lunex {
 
 	private:
 		struct Wave { std::vector<glm::vec2> Columns; float Seconds = 0.0f; std::string Info; std::future<std::shared_ptr<AudioPcm>> Loading; bool Started = false, Failed = false; };
+		// How loud each stretch of a file is, measured apart
+		struct Level { Loudness Is; std::future<Loudness> Measuring; bool Known = false; };
+		const Level& GetLevel(const std::filesystem::path& file, const AudioSlice& slice);
+		bool MatchLevels();
 		Wave& GetWave(const std::filesystem::path& file);
-		void DrawWave(const std::filesystem::path& file, float height);
+		// The ends of the slice are dragged on it. True when they were
+		bool DrawWave(const std::filesystem::path& file, float height, AudioSlice* slice, float volume);
 		void DrawProperties();
 		bool DrawClips();
 		bool DrawModulations();
@@ -39,6 +45,8 @@ namespace Lunex {
 		Ref<AudioAsset> m_Asset;
 		std::filesystem::path m_Path;
 		std::unordered_map<std::string, Wave> m_Waves;
+		std::unordered_map<std::string, Level> m_Levels;
+		int m_Dragging = 0;                                 // 1: the start of the slice, 2: its end
 		AudioVoice m_Voice = 0;
 		int m_Selected = 0;
 		bool m_Open = false, m_Dirty = false, m_IsAsset = false;

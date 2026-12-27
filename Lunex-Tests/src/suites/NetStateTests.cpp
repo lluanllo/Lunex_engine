@@ -204,6 +204,26 @@ namespace Suite_NetState {
 		CHECK(net.Objects.count(9) == 1, "a number used again is sent again");
 	}
 
+	void TooLong() {
+		StateSender sender;
+		std::map<uint8_t, Blob> slots{ { 1, Blob(10, 1) }, { 2, Blob(StateSender::kMostSlotBytes + 1, 2) } };
+		std::vector<StateItem> one(1);
+		one[0].Index = 4;
+		one[0].Slots = &slots;
+		std::set<uint8_t> arrived;
+		const auto send = [&] {
+			sender.Write(one, 1 << 20, 1100, 3, [&](uint32_t, const Blob& data) {
+				ReadStates(data.data(), data.size(), [&](const StateUpdate& u) { for (const auto& [slot, value] : u.Slots) arrived.insert(slot); });
+			});
+		};
+		send();
+		const auto told = sender.TakeTooLong();
+		CHECK(told.size() == 1 && told[0] == std::make_pair(uint16_t(4), uint8_t(2)), "a value that is too long is told");
+		CHECK(arrived == std::set<uint8_t>{ 1 }, "and the others go");
+		for (int i = 0; i < 5; ++i) send();
+		CHECK(sender.TakeTooLong().empty(), "only once");
+	}
+
 	int Run() {
 		Bits();
 		Numbers();
@@ -211,6 +231,7 @@ namespace Suite_NetState {
 		BadNetwork();
 		Budget();
 		Damage();
+		TooLong();
 		std::printf("%d ok, %d failed\n", g_Pass, g_Fail);
 		return g_Fail;
 	}

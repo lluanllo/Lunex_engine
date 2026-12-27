@@ -262,6 +262,7 @@ namespace Lunex {
 			if (!shape->Update(heights, changed)) {
 				DestroyJointsOf(e);
 				DestroyBody(*rb3d);
+				m_Terrains.erase(e);   // (when it gets no other shape, the old one must not be tried again)
 				CreateBodyFor(e);
 				changed = heights.All();
 				it = m_Terrains.begin();   // (it changed; the ones already done are up to date)

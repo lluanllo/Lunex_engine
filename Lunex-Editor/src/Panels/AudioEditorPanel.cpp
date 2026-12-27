@@ -16,6 +16,10 @@
 
 #include <imgui.h>
 #include <imgui_internal.h>
+
+#include <algorithm>
+#include <chrono>
+#include <cmath>
 #include "UI/Controls/AttenuationEditor.h"
 #include "Audio/SoundGraph.h"
 #include "UI/Controls/SurfaceField.h"
@@ -69,6 +73,22 @@ namespace Lunex {
 		m_Focus = 3;
 	}
 
+	namespace {
+		// Where the wave goes through zero upwards or downwards, 5 ms away at most
+		float NearestCrossing(const AudioPcm& pcm, float seconds) {
+			const auto at = static_cast<int64_t>(seconds * pcm.SampleRate), reach = static_cast<int64_t>(pcm.SampleRate / 200);
+			const auto value = [&](int64_t i) {
+				float sum = 0.0f;
+				for (uint32_t c = 0; c < pcm.Channels; c++) sum += pcm.Samples[static_cast<size_t>(i) * pcm.Channels + c];
+				return sum;
+			};
+			for (int64_t d = 0; d <= reach; d++)
+				for (const int64_t i : { at - d, at + d })
+					if (i > 0 && i < static_cast<int64_t>(pcm.Frames) && (value(i - 1) <= 0.0f) != (value(i) <= 0.0f)) return static_cast<float>(static_cast<double>(i) / pcm.SampleRate);
+			return seconds;
+		}
+	}
+
 	AudioEditorPanel::Wave& AudioEditorPanel::GetWave(const std::filesystem::path& file) {
 		Wave& w = m_Waves[file.string()];
 		if (!w.Started) {
@@ -88,23 +108,63 @@ namespace Lunex {
 		return w;
 	}
 
-	void AudioEditorPanel::DrawWave(const std::filesystem::path& file, float height) {
+	const AudioEditorPanel::Level& AudioEditorPanel::GetLevel(const std::filesystem::path& file, const AudioSlice& slice) {
+		char range[48];
+		snprintf(range, sizeof(range), "|%.4f|%.4f", slice.From, slice.To);
+		Level& level = m_Levels[file.string() + range];
+		if (!level.Known && !level.Measuring.valid())
+			level.Measuring = std::async(std::launch::async, [file, slice] {
+				const auto pcm = AudioDecoder::Get(file);
+				if (!pcm) return Loudness{};
+				const AudioSlice::Range part = slice.In(pcm->Frames, pcm->SampleRate);
+				return Loudness::Measure(pcm->Samples.data() + part.First * pcm->Channels, part.Count, pcm->Channels, pcm->SampleRate);
+			});
+		if (level.Measuring.valid() && level.Measuring.wait_for(std::chrono::seconds(0)) == std::future_status::ready) {
+			level.Is = level.Measuring.get();
+			level.Known = true;
+		}
+		return level;
+	}
+
+	// Every clip as loud as the one in the middle of them
+	bool AudioEditorPanel::MatchLevels() {
+		std::vector<std::pair<AudioAsset::Clip*, float>> heard;
+		std::vector<float> levels;
+		for (AudioAsset::Clip& c : m_Asset->Clips) {
+			const Level& level = GetLevel(AudioAsset::Resolve(c.Path), c.Slice);
+			if (!level.Known || level.Is.Loudest <= Loudness::kSilence) continue;
+			heard.push_back({ &c, level.Is.Loudest });
+			levels.push_back(level.Is.Loudest + 20.0f * std::log10(std::max(c.Volume, 0.001f)));
+		}
+		if (heard.size() < 2) return false;
+		std::nth_element(levels.begin(), levels.begin() + levels.size() / 2, levels.end());
+		const float wanted = levels[levels.size() / 2];
+		for (auto& [clip, loud] : heard) clip->Volume = std::clamp(std::pow(10.0f, (wanted - loud) / 20.0f), 0.0f, 4.0f);
+		return true;
+	}
+
+	bool AudioEditorPanel::DrawWave(const std::filesystem::path& file, float height, AudioSlice* slice, float volume) {
 		Wave& w = GetWave(file);
+		bool changed = false;
 		const ImVec2 p = ImGui::GetCursorScreenPos();
 		const float width = ImGui::GetContentRegionAvail().x;
 		ImDrawList* dl = ImGui::GetWindowDrawList();
 		dl->AddRectFilled(p, ImVec2(p.x + width, p.y + height), ImGui::ColorConvertFloat4ToU32(UI::Colors::BgDark().ToImVec4()), 5.0f);
 		const float mid = p.y + height * 0.5f;
 		const ImVec4 tint(0.96f, 0.50f, 0.56f, 1.0f);
+		// The stretch that is played, in parts of the file
+		const float total = w.Seconds, length = slice && total > 0.0f ? static_cast<float>(slice->Length(total)) : total;
+		const float from = slice && length < total ? std::clamp(slice->From / total, 0.0f, 1.0f) : 0.0f, to = total > 0.0f ? std::min(from + length / total, 1.0f) : 1.0f;
 		const bool playing = AudioEngine::IsPlaying(m_Voice);
-		const float progress = playing && w.Seconds > 0.0f ? AudioEngine::GetTime(m_Voice) / w.Seconds : 0.0f;
+		const float progress = playing && length > 0.0f ? from + AudioEngine::GetTime(m_Voice) / total : 0.0f;
 		if (!w.Columns.empty()) {
 			const int columns = std::max(1, static_cast<int>(width / 2.0f));
 			for (int i = 0; i < columns; i++) {
 				const glm::vec2 c = w.Columns[static_cast<size_t>(i) * w.Columns.size() / columns];
 				const float x = p.x + i * 2.0f, t = static_cast<float>(i) / columns;
 				const float y0 = mid - c.y * (height * 0.46f), y1 = mid - c.x * (height * 0.46f);
-				dl->AddLine(ImVec2(x, y0), ImVec2(x, std::max(y1, y0 + 1.0f)), ImGui::ColorConvertFloat4ToU32(playing && t < progress ? tint : ImVec4(tint.x, tint.y, tint.z, 0.45f)), 1.4f);
+				const float alpha = t < from || t > to ? 0.14f : playing && t < progress ? 1.0f : 0.45f;
+				dl->AddLine(ImVec2(x, y0), ImVec2(x, std::max(y1, y0 + 1.0f)), ImGui::ColorConvertFloat4ToU32(ImVec4(tint.x, tint.y, tint.z, alpha)), 1.4f);
 			}
 		}
 		else {
@@ -113,9 +173,60 @@ namespace Lunex {
 		}
 		if (playing) dl->AddLine(ImVec2(p.x + width * progress, p.y), ImVec2(p.x + width * progress, p.y + height), IM_COL32(255, 255, 255, 220), 1.5f);
 		ImGui::InvisibleButton("##wave", ImVec2(width, height));
-		if (ImGui::IsItemActive() && playing && w.Seconds > 0.0f)
-			AudioEngine::Seek(m_Voice, std::clamp((ImGui::GetIO().MousePos.x - p.x) / width, 0.0f, 0.999f) * w.Seconds);
-		ImGui::TextDisabled("%s   %s", file.filename().string().c_str(), w.Info.c_str());
+
+		// Its ends: a line with a tab, dragged. Let go, they go to where the wave crosses zero, so that it does not click
+		const float mouse = ImGui::GetIO().MousePos.x, x0 = p.x + from * width, x1 = p.x + to * width;
+		int near_ = 0;
+		if (slice && total > 0.0f) {
+			if (ImGui::IsItemHovered() && !m_Dragging) near_ = std::abs(mouse - x1) < 7.0f && (std::abs(mouse - x1) <= std::abs(mouse - x0) || x0 <= p.x) ? 2 : std::abs(mouse - x0) < 7.0f ? 1 : 0;
+			if (ImGui::IsItemActivated()) m_Dragging = near_;
+			const int lit = m_Dragging ? m_Dragging : near_;
+			for (int side = 1; side <= 2; side++) {
+				const float x = side == 1 ? x0 : x1, in = side == 1 ? 7.0f : -7.0f;
+				const ImU32 color = lit == side ? IM_COL32(255, 255, 255, 255) : UI::Colors::Primary().ToImU32();
+				dl->AddLine(ImVec2(x, p.y), ImVec2(x, p.y + height), color, lit == side ? 2.5f : 1.5f);
+				dl->AddTriangleFilled(ImVec2(x, p.y), ImVec2(x + in, p.y), ImVec2(x, p.y + 9.0f), color);
+			}
+			if (lit) ImGui::SetMouseCursor(ImGuiMouseCursor_ResizeEW);
+			if (ImGui::IsItemHovered() && ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left)) { *slice = {}; m_Dragging = 0; changed = true; }
+			else if (m_Dragging && ImGui::IsItemActive() && ImGui::IsMouseDragging(ImGuiMouseButton_Left, 1.0f)) {
+				const float t = std::clamp((mouse - p.x) / width, 0.0f, 1.0f) * total;
+				const float end = slice->To > 0.0f ? std::min(slice->To, total) : total;
+				if (m_Dragging == 1) slice->From = std::clamp(t, 0.0f, std::max(end - 0.01f, 0.0f));
+				else slice->To = t >= total - total / width ? 0.0f : std::max(t, slice->From + 0.01f);
+			}
+			if (m_Dragging && ImGui::IsItemDeactivated()) {
+				if (const auto pcm = AudioDecoder::Get(file)) {
+					if (m_Dragging == 1 && slice->From > 0.0f) slice->From = NearestCrossing(*pcm, slice->From);
+					if (m_Dragging == 2 && slice->To > 0.0f) slice->To = NearestCrossing(*pcm, slice->To);
+				}
+				m_Dragging = 0;
+				changed = true;
+			}
+		}
+		if (ImGui::IsItemActive() && !m_Dragging && playing && length > 0.0f)
+			AudioEngine::Seek(m_Voice, std::clamp((mouse - x0) / std::max(x1 - x0, 1.0f), 0.0f, 0.999f) * length);
+		if (!m_Dragging && !near_ && slice && total > 0.0f) ImGui::SetItemTooltip("Drag the two ends to play only a stretch of the file, which is not touched. Double click: all of it");
+
+		char part[48] = "";
+		if (length < total) snprintf(part, sizeof(part), "%.2f of ", length);
+		ImGui::TextDisabled("%s   %s%s", file.filename().string().c_str(), part, w.Info.c_str());
+		if (w.Seconds > 0.0f && !m_Dragging) {
+			const Level& level = GetLevel(file, slice ? *slice : AudioSlice{});
+			ImGui::SameLine(0.0f, 18.0f);
+			if (!level.Known) ImGui::TextDisabled("measuring...");
+			else {
+				const float gain = 20.0f * std::log10(std::max(volume, 0.0001f));
+				const bool cut = level.Is.Peak + gain > 0.05f;
+				ImGui::Text("%.1f LUFS", level.Is.Loudest + gain);
+				ImGui::SetItemTooltip("How loud it is heard, with its volume: its loudest 400 ms (%.1f LUFS for all of it).\nTwo sounds with the same number are heard as equally loud; 10 less is about half", level.Is.Whole + gain);
+				ImGui::SameLine(0.0f, 12.0f);
+				if (cut) ImGui::TextColored(UI::Colors::Warning().ToImVec4(), "peak +%.1f dB", level.Is.Peak + gain);
+				else ImGui::TextDisabled("peak %.1f dB", level.Is.Peak + gain);
+				if (cut) ImGui::SetItemTooltip("Over 0 dB: alone at full volume it would distort");
+			}
+		}
+		return changed;
 	}
 
 	void AudioEditorPanel::OnImGuiRender() {
@@ -154,7 +265,10 @@ namespace Lunex {
 			}
 			ImGui::Spacing();
 			m_Selected = std::clamp(m_Selected, 0, std::max(0, static_cast<int>(m_Asset->Clips.size()) - 1));
-			if (!m_Asset->Clips.empty() && !m_Asset->Nodes) DrawWave(AudioAsset::Resolve(m_Asset->Clips[m_Selected].Path), 130.0f);
+			if (!m_Asset->Clips.empty() && !m_Asset->Nodes) {
+				AudioAsset::Clip& clip = m_Asset->Clips[m_Selected];
+				if (DrawWave(AudioAsset::Resolve(clip.Path), 130.0f, m_IsAsset ? &clip.Slice : nullptr, clip.Volume * m_Asset->Volume)) { m_Asset->Save(); m_Dirty = false; }
+			}
 			if (m_IsAsset) DrawProperties();
 		}
 		ImGui::End();
@@ -213,6 +327,12 @@ namespace Lunex {
 		}
 		ImGui::SameLine();
 		ImGui::TextDisabled("or drop them here");
+		if (a.Clips.size() > 1) {
+			ImGui::SameLine();
+			if (ImGui::Button("Same Loudness")) changed |= MatchLevels();
+			ImGui::SetItemTooltip("Sets the volume of each clip so that all are heard as equally loud");
+			for (const auto& c : a.Clips) GetLevel(AudioAsset::Resolve(c.Path), c.Slice);
+		}
 		if (a.SwitchGroup.empty()) {
 			ImGui::SameLine();
 			if (ImGui::Button("By Surface")) {

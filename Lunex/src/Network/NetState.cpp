@@ -241,7 +241,10 @@ namespace Lunex::Net {
 			}
 			else for (Field& f : t.Fields) f.Confirmed = true;
 			if (item.Slots) for (const auto& [number, value] : *item.Slots) {
-				if (value.size() > kMostSlotBytes) continue;
+				if (value.size() > kMostSlotBytes) {
+					if (t.TooLong.insert(number).second) m_TooLong.push_back({ item.Index, number });
+					continue;
+				}
 				auto [it, added] = t.Slots.try_emplace(number);
 				if (!added && it->second.Value == value) continue;
 				it->second.Value = value;

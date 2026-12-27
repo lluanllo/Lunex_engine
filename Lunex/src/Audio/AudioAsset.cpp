@@ -169,8 +169,10 @@ namespace Lunex {
 		const auto choose = [&](const std::vector<const Clip*>& clips, float y) -> ID {
 			std::vector<ID> nodes;
 			for (size_t i = 0; i < clips.size() && i < 12; i++) {
-				Node* n = g.AddNode(Sound::ClipType, { -420.0f, y + static_cast<float>(i) * 150.0f });
+				Node* n = g.AddNode(Sound::ClipType, { -420.0f, y + static_cast<float>(i) * 300.0f });
 				n->Properties["File"] = clips[i]->Path;
+				n->Properties["From"] = std::to_string(clips[i]->Slice.From);
+				n->Properties["To"] = std::to_string(clips[i]->Slice.To);
 				nodes.push_back(n->NodeID);
 				number(nodes.back(), "Volume", clips[i]->Volume);
 			}
@@ -206,7 +208,7 @@ namespace Lunex {
 				std::vector<const Clip*> some;
 				for (const Clip& c : Clips) if (c.Switch == name) some.push_back(&c);
 				const ID from = choose(some, y);
-				y += static_cast<float>(some.size()) * 150.0f;
+				y += static_cast<float>(some.size()) * 300.0f;
 				if (!from) continue;
 				if (i) g.FindNode(last)->FindInput("Case " + std::to_string(i))->StringValue = name;
 				link(from, last, i ? "Sound " + std::to_string(i) : "Any other");
@@ -244,6 +246,7 @@ namespace Lunex {
 		for (const Clip& c : Clips) {
 			out << YAML::Flow << YAML::BeginMap << YAML::Key << "Path" << YAML::Value << c.Path << YAML::Key << "Weight" << YAML::Value << c.Weight << YAML::Key << "Volume" << YAML::Value << c.Volume;
 			if (!c.Switch.empty()) out << YAML::Key << "Switch" << YAML::Value << c.Switch;
+			if (!c.Slice.IsWhole()) out << YAML::Key << "From" << YAML::Value << c.Slice.From << YAML::Key << "To" << YAML::Value << c.Slice.To;
 			out << YAML::EndMap;
 		}
 		out << YAML::EndSeq;
@@ -276,7 +279,7 @@ namespace Lunex {
 #undef LNX_READ
 			SwitchGroup = root["SwitchGroup"].as<std::string>("");
 			Clips.clear();
-			for (const auto& c : root["Clips"]) Clips.push_back({ c["Path"].as<std::string>(""), c["Weight"].as<float>(1.0f), c["Volume"].as<float>(1.0f), c["Switch"].as<std::string>("") });
+			for (const auto& c : root["Clips"]) Clips.push_back({ c["Path"].as<std::string>(""), c["Weight"].as<float>(1.0f), c["Volume"].as<float>(1.0f), c["Switch"].as<std::string>(""), { c["From"].as<float>(0.0f), c["To"].as<float>(0.0f) } });
 			Modulations.clear();
 			for (const auto& m : root["Modulations"]) {
 				Modulation mod;

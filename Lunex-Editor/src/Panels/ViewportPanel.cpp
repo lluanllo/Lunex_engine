@@ -102,7 +102,7 @@ namespace Lunex {
 			if (sculpt.IsSculpting()) m_SculptTexture.Draw(sculpt, rect, editing);
 			if (sculpt.IsSculpting() && m_Scene)
 				m_Sculpt.Update(*m_Scene, m_Selection.GetActive(), sculpt, m_Projection, m_ViewportHovered && !modalThisFrame && !IsOverUI());
-			else m_Sculpt.Cancel();
+			else m_Sculpt.Finish(m_Scene.get(), sculpt);
 			if (sculpt.IsScattering() && m_Scene) {
 				// (what is painted while the physics runs would be thrown away)
 				const bool paints = sceneState == SceneState::Edit;

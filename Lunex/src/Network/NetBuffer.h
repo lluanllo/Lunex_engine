@@ -10,6 +10,7 @@
 #include <glm/gtc/quaternion.hpp>
 
 #include <algorithm>
+#include <cmath>
 #include <cstdint>
 #include <cstring>
 #include <string>
@@ -56,8 +57,9 @@ namespace Lunex::Net {
 		uint16_t U16() { uint16_t v = 0; Raw(&v, 2); return v; }
 		uint32_t U32() { uint32_t v = 0; Raw(&v, 4); return v; }
 		uint64_t U64() { uint64_t v = 0; Raw(&v, 8); return v; }
-		float F32() { float v = 0.0f; Raw(&v, 4); return v; }
-		double F64() { double v = 0.0; Raw(&v, 8); return v; }
+		// (what is not a number does not come in: one would spoil the position, the body or the clock it reached)
+		float F32() { float v = 0.0f; Raw(&v, 4); return std::isfinite(v) ? v : 0.0f; }
+		double F64() { double v = 0.0; Raw(&v, 8); return std::isfinite(v) ? v : 0.0; }
 		glm::vec3 Vec3() { const float x = F32(), y = F32(), z = F32(); return { x, y, z }; }
 		glm::quat Quat() { const float x = F32(), y = F32(), z = F32(), w = F32(); return glm::quat(w, x, y, z); }
 		std::string Str() {

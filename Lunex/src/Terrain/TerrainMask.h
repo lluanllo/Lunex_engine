@@ -20,6 +20,7 @@ namespace Lunex::Terrain {
 		// (null when there is none: what the brushes take)
 		const std::vector<float>* Get() const { return m_Values.empty() ? nullptr : &m_Values; }
 		const std::vector<float>& Values() const { return m_Values; }
+		// Another number with every change, never one that another mask has: an undo puts back a mask made anew
 		uint64_t Revision() const { return m_Revision; }
 
 		void Clear();
@@ -27,7 +28,7 @@ namespace Lunex::Terrain {
 		void Assign(const Heightfield& heights, std::vector<float> values);
 		// The values to write in, all 0 at first. Call Touch when done
 		std::vector<float>& Edit(const Heightfield& heights);
-		void Touch() { m_Revision++; }
+		void Touch();
 
 		void Invert(const Heightfield& heights);
 		void Blur(const Heightfield& heights, int samples);
@@ -46,7 +47,7 @@ namespace Lunex::Terrain {
 
 	private:
 		std::vector<float> m_Values;
-		uint64_t m_Revision = 1;
+		uint64_t m_Revision = 0;
 	};
 
 	// A value per sample moved to another grid of the same terrain (bilinear)

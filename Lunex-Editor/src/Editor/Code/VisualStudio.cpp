@@ -27,6 +27,12 @@ namespace Lunex::VisualStudio {
 		namespace fs = std::filesystem;
 		using Microsoft::WRL::ComPtr;
 
+		// (.string() throws with a name that Windows cannot write in its code page)
+		std::string Utf8(const fs::path& path) {
+			const auto text = path.u8string();
+			return std::string(text.begin(), text.end());
+		}
+
 		// ---- Which one ----
 		fs::path ChoiceFile() { return Platform::RoamingDataDir() / "Lunex" / "VisualStudio.txt"; }
 
@@ -206,7 +212,7 @@ namespace Lunex::VisualStudio {
 			static void Do(const Request& request, const std::stop_token& stop) {
 				Running there = WithSolution(request.Solution);
 				if (!there.Dte) {
-					LNX_LOG_INFO("Opening {0} in {1}...", request.Solution.filename().string(), request.Name);
+					LNX_LOG_INFO("Opening {0} in {1}...", Utf8(request.Solution.filename()), request.Name);
 					std::wstring command = L"\"" + request.Program.wstring() + L"\" \"" + request.Solution.wstring() + L"\"";
 					STARTUPINFOW start{ sizeof(start) };
 					PROCESS_INFORMATION process{};
@@ -229,7 +235,7 @@ namespace Lunex::VisualStudio {
 					file.bstrVal = SysAllocString(fs::path(request.File).make_preferred().c_str());
 					const Object window = there.Dte.Get(L"ItemOperations").Take(L"OpenFile", DISPATCH_METHOD, { file });
 					VariantClear(&file);
-					if (!window) LNX_LOG_WARN("Visual Studio could not open {0}", request.File.filename().string());
+					if (!window) LNX_LOG_WARN("Visual Studio could not open {0}", Utf8(request.File.filename()));
 					else if (request.Line > 0) there.Dte.Get(L"ActiveDocument").Get(L"Selection").Call(L"GotoLine", DISPATCH_METHOD, { Of(static_cast<long>(request.Line)), Of(false) });
 				}
 				if (request.Debug) Attach(there.Dte);

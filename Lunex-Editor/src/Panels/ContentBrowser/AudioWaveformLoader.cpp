@@ -18,6 +18,7 @@ namespace Lunex {
 			auto wave = std::make_shared<Waveform>();
 			wave->Seconds = pcm->Seconds();
 			wave->Columns = AudioDecoder::Waveform(*pcm, AudioWaveformLoader::Columns);
+			wave->Loud = Loudness::Measure(pcm->Samples.data(), pcm->Frames, pcm->Channels, pcm->SampleRate);
 
 			float peak = 0.0f;
 			for (const glm::vec2& c : wave->Columns) peak = std::max({ peak, std::abs(c.x), std::abs(c.y) });

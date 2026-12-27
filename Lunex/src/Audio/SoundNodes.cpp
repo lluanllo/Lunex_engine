@@ -55,13 +55,16 @@ namespace Lunex::Sound {
 
 			// ---- Sounds ----
 			{
-				NodeTypeInfo info = Make(ClipType, "Clip", "Sounds", kSounds, "An audio file. Loop: over and over, without a gap", [](Node& n) {
+				NodeTypeInfo info = Make(ClipType, "Clip", "Sounds", kSounds, "An audio file, or a stretch of it (From, To: seconds; To 0 is its end). Loop: over and over, without a gap", [](Node& n) {
 					n.Outputs = { Sound() };
 					n.Inputs = { F("Volume", 1.0f, 0.0f, 2.0f), F("Pitch", 1.0f, 0.25f, 4.0f) };
 					n.Properties["File"] = "";
 					n.Properties["Loop"] = "0";
+					n.Properties["From"] = "0";
+					n.Properties["To"] = "0";
 				}, 210.0f);
 				info.Toggles = { "Loop" };
+				info.Numbers = { { "From", 0.0f, 3600.0f, false }, { "To", 0.0f, 3600.0f, false } };
 				r.Register(info);
 			}
 

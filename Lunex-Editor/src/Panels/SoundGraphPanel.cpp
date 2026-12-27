@@ -299,6 +299,8 @@ namespace Lunex {
 		const auto found = node.Properties.find("File");
 		const std::string stored = found != node.Properties.end() ? found->second : std::string();
 		const std::filesystem::path file = stored.empty() ? std::filesystem::path() : AudioAsset::Resolve(stored);
+		const auto number = [&](const char* name) { const auto it = node.Properties.find(name); return it != node.Properties.end() ? static_cast<float>(std::atof(it->second.c_str())) : 0.0f; };
+		const AudioSlice slice{ number("From"), number("To") };
 		const float width = ImGui::CalcItemWidth(), height = 46.0f;
 		const ImVec2 p = ImGui::GetCursorScreenPos(), end(p.x + width, p.y + height);
 		const bool pressed = ImGui::InvisibleButton("##wave", ImVec2(width, height));
@@ -313,16 +315,18 @@ namespace Lunex {
 		const auto wave = file.empty() ? nullptr : m_Waves.Get(file);
 		if (wave && !wave->Columns.empty()) {
 			const auto progress = m_Active.count(node.NodeID) ? m_Progress.find(file.filename().string()) : m_Progress.end();
-			const float played = progress != m_Progress.end() ? progress->second : 0.0f, middle = (p.y + end.y) * 0.5f;
+			const float total = std::max(wave->Seconds, 0.001f), length = static_cast<float>(slice.Length(total));
+			const float from = length < total ? std::clamp(slice.From / total, 0.0f, 1.0f) : 0.0f, to = std::min(from + length / total, 1.0f);
+			const float played = progress != m_Progress.end() ? from + progress->second * (to - from) : 0.0f, middle = (p.y + end.y) * 0.5f;
 			const int count = static_cast<int>(width / 3.0f);
 			for (int i = 0; i < count; i++) {
 				const float t = (static_cast<float>(i) + 0.5f) / static_cast<float>(count);
 				const glm::vec2& c = wave->Columns[std::min(static_cast<size_t>(t * static_cast<float>(wave->Columns.size())), wave->Columns.size() - 1)];
 				const float half = std::max(std::max(c.y, -c.x) * height * 0.44f, 0.6f), x = p.x + t * width;
-				dl->AddLine(ImVec2(x, middle - half), ImVec2(x, middle + half), t < played ? IM_COL32(255, 235, 240, 255) : IM_COL32(245, 128, 168, 170), 1.6f);
+				dl->AddLine(ImVec2(x, middle - half), ImVec2(x, middle + half), t < from || t > to ? IM_COL32(245, 128, 168, 45) : t < played ? IM_COL32(255, 235, 240, 255) : IM_COL32(245, 128, 168, 170), 1.6f);
 			}
 			char seconds[24];
-			snprintf(seconds, sizeof(seconds), "%.2f s", wave->Seconds);
+			snprintf(seconds, sizeof(seconds), "%.2f s", length);
 			dl->AddText(ImVec2(end.x - ImGui::CalcTextSize(seconds).x - 5.0f, end.y - ImGui::GetTextLineHeight() - 1.0f), UI::Colors::TextMuted().ToImU32(), seconds);
 		}
 		else {
@@ -335,6 +339,7 @@ namespace Lunex {
 			else {
 				AudioPlayParams params;
 				params.Preview = true;
+				params.Slice = slice;
 				AudioEngine::StopPreviews();
 				AudioEngine::Play(file.string(), params);
 			}

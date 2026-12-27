@@ -250,6 +250,7 @@ namespace Lunex {
 			AudioSpatial Spatial;
 			glm::vec3 Position{ 0.0f }, Direction{ 0.0f, 0.0f, -1.0f }, Velocity{ 0.0f };
 			std::filesystem::path File;
+			AudioSlice Slice;                          // what is played of it
 			std::future<std::shared_ptr<AudioPcm>> Loading;
 			std::shared_ptr<AudioPcm> Pcm;
 			ma_audio_buffer_ref Buffer{};
@@ -434,13 +435,24 @@ namespace Lunex {
 			if (v.Streaming) result = LNX_MA_SOUND_INIT_FROM_FILE(&s.Engine, v.File.c_str(), flags | MA_SOUND_FLAG_STREAM, &bus->Group, nullptr, &v.Sound);
 			else {
 				if (!v.Pcm || v.Pcm->Frames == 0) return false;
-				if (ma_audio_buffer_ref_init(ma_format_f32, v.Pcm->Channels, v.Pcm->Samples.data(), v.Pcm->Frames, &v.Buffer) != MA_SUCCESS) return false;
+				const AudioSlice::Range range = v.Slice.In(v.Pcm->Frames, v.Pcm->SampleRate);
+				if (ma_audio_buffer_ref_init(ma_format_f32, v.Pcm->Channels, v.Pcm->Samples.data() + range.First * v.Pcm->Channels, range.Count, &v.Buffer) != MA_SUCCESS) return false;
 				v.Buffer.sampleRate = v.Pcm->SampleRate;
 				v.BufferReady = true;
 				result = ma_sound_init_from_data_source(&s.Engine, &v.Buffer, flags, &bus->Group, &v.Sound);
 			}
 			if (result != MA_SUCCESS) return false;
 			v.SoundReady = true;
+			if (v.Streaming && !v.Slice.IsWhole()) {
+				ma_uint64 frames = 0;
+				ma_uint32 rate = 0;
+				ma_data_source* source = ma_sound_get_data_source(&v.Sound);
+				if (ma_data_source_get_length_in_pcm_frames(source, &frames) == MA_SUCCESS && ma_sound_get_data_format(&v.Sound, nullptr, nullptr, &rate, nullptr, 0) == MA_SUCCESS) {
+					const AudioSlice::Range range = v.Slice.In(frames, rate);
+					ma_data_source_set_range_in_pcm_frames(source, range.First, range.First + range.Count);
+					ma_data_source_seek_to_pcm_frame(source, 0);
+				}
+			}
 			if (v.Filtered || (v.Spatial.Enabled && v.Spatial.Occlusion)) {
 				v.Occluder = std::make_unique<FxNode>();
 				if (v.Occluder->Init(&s.Engine, false)) {
@@ -775,6 +787,7 @@ namespace Lunex {
 			const double wait = part.Start - c.Time;
 			if (wait > 0.0005) v.StartAt = clock + static_cast<uint64_t>(wait * ma_engine_get_sample_rate(&s.Engine));
 			v.File = AudioAsset::Resolve(part.File);
+			v.Slice = part.Slice;
 			v.Streaming = c.Asset->Stream || LengthOf(part.File) > 30.0;
 			part.Voice = Launch(std::move(voice), part.File);
 			if (!part.Voice) part.End = c.Time;
@@ -997,6 +1010,7 @@ namespace Lunex {
 		v.Direction = params.Direction;
 		v.StartAt = params.StartAt;
 		v.File = AudioAsset::Resolve(clip.Path);
+		v.Slice = params.Slice.value_or(clip.Slice);
 		v.Streaming = asset->Stream;
 		return Launch(std::move(voice), clip.Path);
 	}
@@ -1078,7 +1092,7 @@ namespace Lunex {
 	double AudioEngine::GetLength(AudioVoice id) {
 		Voice* v = Find(id);
 		if (!v) return 0.0;
-		if (!v->SoundReady) return v->Pcm ? static_cast<double>(v->Pcm->Frames) / std::max(v->Pcm->SampleRate, 1u) : 0.0;
+		if (!v->SoundReady) return v->Pcm ? v->Slice.Length(static_cast<double>(v->Pcm->Frames) / std::max(v->Pcm->SampleRate, 1u)) : 0.0;
 		ma_uint64 length = 0;
 		ma_uint32 rate = 0;
 		ma_sound_get_length_in_pcm_frames(&v->Sound, &length);

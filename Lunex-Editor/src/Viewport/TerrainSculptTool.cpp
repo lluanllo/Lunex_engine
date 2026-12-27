@@ -20,7 +20,19 @@ namespace Lunex {
 		constexpr double kAirbrushInterval = 1.0 / 20.0;   // seconds between dabs while the mouse holds still
 	}
 
+	void TerrainSculptTool::Finish(Scene* scene, SculptSession& session) {
+		if (m_Stroke.IsActive() && scene)
+			if (Entity on = scene->GetEntityByUUID(m_On); on && on.HasComponent<TerrainComponent>()) {
+				auto& component = on.GetComponent<TerrainComponent>();
+				m_Stroke.End({ component.Heights, component.Mask, component.Layers, session.StoredShape(on) });
+			}
+		m_Stroke = {};
+		m_Sizing = false;
+	}
+
 	void TerrainSculptTool::Update(Scene& scene, Entity terrain, SculptSession& session, const ViewportProjection& projection, bool canStart) {
+		if (m_Stroke.IsActive() && terrain.GetUUID() != m_On) Finish(&scene, session);
+		m_On = terrain.GetUUID();
 		auto& component = terrain.GetComponent<TerrainComponent>();
 		Terrain::Heightfield& heights = component.Heights;
 		const Terrain::SculptTarget target{ heights, component.Mask, component.Layers, session.StoredShape(terrain) };
