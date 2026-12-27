@@ -17,7 +17,7 @@ namespace Lunex::PathTrace::Stages {
 			uint64_t state = LightingState(fc, scene);
 			state = Hash(state, in.Projection * in.ViewMatrix);
 			for (float f : { in.LensRadius, in.FocusDistance, static_cast<float>(in.Blades), caustics ? 1.0f : 0.0f }) state = Hash(state, f);
-			return state;
+			return Hash(state, in.GasState);
 		}
 
 		// Reservoirs of the reused direct light: one per pixel, valid while the instances stay in their places of the list

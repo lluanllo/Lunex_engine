@@ -237,10 +237,19 @@ void body() {
 			rayQueryEXT q;
 			rayQueryInitializeEXT(q, uScene, gl_RayFlagsNoneEXT, MASK_RADIANCE, bo, 0.0, bd, 1e7);
 			while (rayQueryProceedEXT(q)) { plain = false; break; }
-			if (plain && mediaOn()) {
-				vec3 through = T;
+			if (plain && crossingOn()) {
+				vec3 through = T, lit = vec3(0.0);
+				float reach = rayQueryGetIntersectionTypeEXT(q, true) == gl_RayQueryCommittedIntersectionNoneEXT ? 1e6 : rayQueryGetIntersectionTEXT(q, true);
+				if (gasOn()) {
+					float thin;
+					lit = clampLuma(safe(T * gasSegment(bo, bd, reach, gasFire(lastPdf), lastPdf <= 0.0 ? GAS_SHARP : GAS_BLURRED, thin)), F.Params.x);
+					through *= thin;
+				}
 				dim = gDim;
-				if (airCrossed(bo, bd, rayQueryGetIntersectionTypeEXT(q, true) == gl_RayQueryCommittedIntersectionNoneEXT ? 1e6 : rayQueryGetIntersectionTEXT(q, true), through)) { T = through; dim = gDim; }
+				if (airCrossed(bo, bd, reach, through)) {
+					T = through; dim = gDim;
+					if ((flags & CH_DIFFUSE) != 0u) farD.rgb += lit; else farS.rgb += lit;
+				}
 				else { plain = false; turned |= 1u << going; }
 			}
 			if (plain && rayQueryGetIntersectionTypeEXT(q, true) == gl_RayQueryCommittedIntersectionNoneEXT) {

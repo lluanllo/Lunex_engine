@@ -231,7 +231,7 @@ namespace Lunex {
 		ubo.ClusterDepth = clusters.Depth;
 		if (tracedLight) r.Traced.SetWorld(scene.GetWorld());
 		if (tracedLight) r.Traced.Place(view.CameraPosition, -glm::vec3(view.View[0][2], view.View[1][2], view.View[2][2]), TracedLightSettingsOf(pp), tracer, ubo);
-		r.Smoke.Place(shadowsOn && !pathTrace ? &data : nullptr, view.CameraPosition, ubo);
+		r.Smoke.Place(shadowsOn ? &data : nullptr, view.CameraPosition, ubo);
 		LocalShadowLayout localShadows;
 		LocalShadowWork localWork;
 		if (shadowsOn && !data.LocalCandidates.empty() && !data.Casters.empty()) {

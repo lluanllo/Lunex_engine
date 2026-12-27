@@ -66,6 +66,8 @@ layout(set = 0, binding = 1, std430) readonly buffer FrameData {
 	vec4 CloudMap;     // their shadow: xy its center (world xz), z 1 / its size, w height of their base
 	vec4 CloudSun;     // xyz toward the sun, w strength (0 = none)
 	vec4 CloudInfo;    // x index of the light, y height of their top, z 1 = uCloudDome holds them
+	// Smoke (gas domains, particles): its shadow, as in the raster's frame.glsl. SmokeInfo.w: gas domains the paths cross (lib/gas.glsl)
+	mat4 SmokeMap; vec4 SmokeInfo;
 } F;
 vec3 pixelRay(vec2 p) { return normalize(F.Ray0.xyz + F.RayDX.xyz * p.x + F.RayDY.xyz * p.y); }
 vec3 prevPixelRay(vec2 p) { return normalize(F.PrevRay0.xyz + F.PrevRayDX.xyz * p.x + F.PrevRayDY.xyz * p.y); }
@@ -164,6 +166,9 @@ float cloudShadow(int light, vec3 p) {
 	float over = clamp((p.y - F.CloudMap.w) / max(F.CloudInfo.y - F.CloudMap.w, 1.0), 0.0, 1.0);
 	return mix(1.0, textureLod(uCloudShadow, vec3(uv + 0.5, 0.5), 0.0).r, F.CloudSun.w * inside * (1.0 - over));
 }
+
+layout(set = 0, binding = 34) uniform sampler2D uSmokeShadow;
+#include "../../shared/smoke_shadow.glsl"
 
 // What a ray brings back: the surface packed (material stages write it, raygen reads it)
 // In: d[0] ray kind + depth, d[1] cone width, d[2] cone spread, d[3] seed

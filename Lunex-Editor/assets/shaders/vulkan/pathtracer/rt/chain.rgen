@@ -29,6 +29,12 @@ void body() {
 			gPixelSeed = hashU(gPixelSeed + 0x5D588B65u);   // (not the numbers of the paths)
 			air += airSegment(o, d, payload.t < 0.0 ? 1e6 : payload.t, T);
 		}
+		if (seg > 0 && gasOn()) {
+			gPixelSeed = hashU(gPixelSeed + 0x3C6EF372u);
+			float thin;
+			air += T * gasSegment(o, d, payload.t < 0.0 ? 1e6 : payload.t, 1.0, GAS_SHARP, thin);
+			T *= thin;
+		}
 		pathSeed(px, 0, false);
 		if (payload.t < 0.0) {
 			if (seg == 0) return;

@@ -11,6 +11,7 @@
 #include "Renderer/Vulkan/GpuVertex.h"
 
 #include <algorithm>
+#include <cstring>
 #include <iterator>
 
 namespace Lunex::VulkanScene {
@@ -107,6 +108,16 @@ namespace Lunex::VulkanScene {
 		in.CloudMap = ubo.CloudMap; in.CloudSun = ubo.CloudSun; in.CloudInfo = ubo.CloudInfo;
 		in.CloudShadow = clouds.GetShadowView();
 		in.CloudDome = clouds.GetDomeView();
+		in.SmokeMap = ubo.SmokeMap; in.SmokeInfo = ubo.SmokeInfo;
+		in.SmokeShadow = Resources().Smoke.GetView();
+		if (view.ViewID < kPreviewFirstView) {
+			TracedGas gas = Resources().Gas.GetTraced(data.Gas);
+			in.GasCount = static_cast<uint32_t>(gas.Domains.size());
+			in.GasData.resize(gas.Domains.size() * sizeof(GPUTracedGas));
+			if (in.GasCount > 0) std::memcpy(in.GasData.data(), gas.Domains.data(), in.GasData.size());
+			in.GasImages = std::move(gas.Images);
+			in.GasState = gas.State;
+		}
 		in.LensRadius = view.LensRadius;
 		in.FocusDistance = view.LensFocus;
 		in.Blades = view.LensBlades;

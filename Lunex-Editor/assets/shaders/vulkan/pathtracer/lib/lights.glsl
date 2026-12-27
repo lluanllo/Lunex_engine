@@ -53,8 +53,8 @@ vec3 punctualLight(Light l, vec3 P, out vec3 d, out float dist) {
 	}
 	return l.Color.rgb * (l.Color.w * att);
 }
-// The same of light i of the scene: the clouds dim the sun
-vec3 lightAt(int i, vec3 P, out vec3 d, out float dist) { vec3 Li = punctualLight(L[i], P, d, dist); return Li * cloudShadow(i, P); }
+// The same of light i of the scene: clouds and smoke dim the sun
+vec3 lightAt(int i, vec3 P, out vec3 d, out float dist) { vec3 Li = punctualLight(L[i], P, d, dist); return Li * cloudShadow(i, P) * SmokeShadow(i, P); }
 // Soft shadows: the light is a small sphere, the sun a disk
 void softenLight(Light l, vec3 P, vec2 u, inout vec3 d, inout float dist) {
 	vec3 t, b;

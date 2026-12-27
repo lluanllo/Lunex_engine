@@ -11,6 +11,7 @@
 #include "Renderer/Gas/GasSolids.h"
 
 #include <glm/glm.hpp>
+#include <vulkan/vulkan.h>
 
 #include <cstdint>
 #include <memory>
@@ -44,6 +45,23 @@ namespace Lunex::VulkanScene {
 	};
 	static_assert(sizeof(GPUGasDomain) == 336 + 128 * (kMaxGasSources + kMaxGasSolids + kMaxGasFields), "std430 layout of raster/gas/gas_common.glsl");
 	constexpr uint32_t kGasDomainStride = (sizeof(GPUGasDomain) + 255) / 256 * 256;   // (each one is bound alone)
+
+	// What the path tracer takes of a domain (pathtracer/lib/gas.glsl)
+	struct GPUTracedGas {
+		glm::mat4 ToGrid{ 1.0f };
+		glm::ivec4 Size{ 0 };
+		glm::vec4 Step{ 0.0f };
+		glm::ivec4 Counts{ 0 };
+		glm::vec4 Smoke{ 0.0f }, Fire{ 0.0f }, Look{ 0.0f }, Sun{ 0.0f };
+		glm::ivec4 Own{ -1 };
+		VkDeviceAddress Bricks = 0, Pad = 0;
+	};
+	static_assert(sizeof(GPUTracedGas) == 208);
+	struct TracedGas {
+		std::vector<GPUTracedGas> Domains;
+		std::vector<VkImageView> Images;   // three of each one: medium, light, share of the sky
+		uint64_t State = 0;                // another when any of them moved
+	};
 
 	struct GasDomain {
 		// What moves: its place (meters, no scale), so that the simulation finds how fast it goes
