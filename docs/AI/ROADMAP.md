@@ -53,7 +53,7 @@ Lo que hay: `Geometry::Curves` solo vive dentro de un grafo de geometría; `BT.P
 
 **Hecho después:** los puntos se arrastran en la vista, pegados a lo que hay debajo (`Lunex-Editor/src/Viewport/CurveTool.h`), y los nodos de geometría leen curvas de la escena.
 
-**Falta:** nodos de ruta en los behavior trees, mover cosas por una curva en las cinemáticas, muestrear curvas en scripts y blueprints, y que las partidas guardadas conserven el punto de la ruta.
+**Hecho (2026-12-27):** nodo Follow Route y patrulla por los puntos de una curva; modo Held (cámara en un raíl, tren, ascensor) con su pasador en la vista y su pista en el Sequencer; curvas leídas desde scripts y blueprints; las partidas guardadas siguen donde estaban.
 
 ## J. Audio
 

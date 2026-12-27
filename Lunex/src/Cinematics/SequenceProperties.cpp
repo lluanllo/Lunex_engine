@@ -103,6 +103,10 @@ namespace Lunex::Cinematics {
 				all.push_back(d);
 			}
 
+			// (with its Mode in Held: a camera on a rail, a train, a lift)
+			all.push_back(Number<RouteComponent>("Place on Curve", "Route", [](RouteComponent& c) { return &c.Start; }, 0.005f, 0.0f, 1.0f));
+			all.push_back(Number<RouteComponent>("Route Speed", "Route", [](RouteComponent& c) { return &c.Speed; }, 0.05f, 0.0f, 1000.0f));
+
 			// ---- Camera
 			using Cam = CameraComponent;
 			all.push_back(Range(Custom<Cam>("Field of View", "Camera", { "Degrees" },

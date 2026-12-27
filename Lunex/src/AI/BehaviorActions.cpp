@@ -12,6 +12,7 @@
 #include "Scene/Systems/AnimatorClips.h"
 #include "Scene/Systems/NavigationSystem.h"
 #include "Scene/Systems/PerceptionSystem.h"
+#include "Scene/Systems/RouteSystem.h"
 
 #include <glm/gtc/constants.hpp>
 
@@ -317,8 +318,13 @@ namespace Lunex::AI::Actions {
 	}
 
 	Status NextPatrolPoint(Step& s) {
-		const Entity route = s.Board.EntityOf(s.World, s.Text("Route"));
-		const std::vector<Entity> points = route ? s.World.GetChildren(route) : std::vector<Entity>{};
+		Entity route = s.Board.EntityOf(s.World, s.Text("Route"));
+		std::vector<glm::vec3> points;
+		if (route && route.HasComponent<CurveComponent>()) {
+			const glm::mat4 world = s.World.GetWorldTransform(route);
+			for (const auto& p : route.GetComponent<CurveComponent>().Points) points.push_back(glm::vec3(world * glm::vec4(p.Position, 1.0f)));
+		}
+		else if (route) for (const Entity& e : s.World.GetChildren(route)) points.push_back(Steering::PositionOf(s.World, e));
 		const int count = static_cast<int>(points.size());
 		if (!count) return Status::Failure;
 		const std::string order = s.Text("Order");
@@ -328,7 +334,7 @@ namespace Lunex::AI::Actions {
 			const glm::vec3 at = Steering::PositionOf(s.World, s.Self);
 			float best = 1e30f;
 			for (int k = 0; k < count; k++)
-				if (const float d = glm::length(Steering::PositionOf(s.World, points[static_cast<size_t>(k)]) - at); d < best) { best = d; i = k; }
+				if (const float d = glm::length(points[static_cast<size_t>(k)] - at); d < best) { best = d; i = k; }
 		}
 		else if (order == "Random") { if (count > 1) i = (i + 1 + RandomIndex(count - 1)) % count; }
 		else if (order == "Back and forth") {
@@ -336,7 +342,16 @@ namespace Lunex::AI::Actions {
 			i = std::clamp(i + s.M.Direction, 0, count - 1);
 		}
 		else i = (i + 1) % count;
-		return Done(s.Board.SetVector(s.Text("Save In"), Steering::PositionOf(s.World, points[static_cast<size_t>(i)])));
+		return Done(s.Board.SetVector(s.Text("Save In"), points[static_cast<size_t>(i)]));
+	}
+
+	Status FollowRoute(Step& s) {
+		if (!s.Self.HasComponent<RouteComponent>() || !RouteSystem::CurveEntity(s.World, s.Self)) return Status::Failure;
+		const auto& route = s.Self.GetComponent<RouteComponent>();
+		if (!route.Enabled || route.Mode == Route::Mode::Held) return Status::Failure;
+		if (route.Run.Now == Route::Status::Finished) return Status::Success;
+		const bool there = static_cast<uint32_t>(s.M.Count) != route.Run.Reached && (route.Run.Now == Route::Status::Walking || route.Run.Now == Route::Status::Returning);
+		return there && s.Text("Until") == "It leaves a stop" ? Status::Success : Status::Running;
 	}
 
 	// ============================================================================

@@ -50,6 +50,24 @@ namespace Lunex::ScriptBindings {
 			out[0] = p.x; out[1] = p.y; out[2] = p.z;
 			return true;
 		};
+		t.DirectionAt = [](void* e, float at, float* out) {
+			const Math::Spline curve = CurveFor(e);
+			if (curve.Empty() || !out) { Warn("route.DirectionAt", e, "has no curve"); return false; }
+			const glm::vec3 d = curve.TangentAt(std::clamp(at, 0.0f, 1.0f) * curve.Length());
+			out[0] = d.x; out[1] = d.y; out[2] = d.z;
+			return true;
+		};
+		t.Closest = [](void* e, const float* to, float* at, float* point) {
+			const Math::Spline curve = CurveFor(e);
+			if (curve.Empty() || !to || !at || !point) { Warn("route.Closest", e, "has no curve"); return false; }
+			const float along = curve.Closest({ to[0], to[1], to[2] });
+			const glm::vec3 p = curve.PositionAt(along);
+			*at = curve.Length() > 0.0f ? along / curve.Length() : 0.0f;
+			point[0] = p.x; point[1] = p.y; point[2] = p.z;
+			return true;
+		};
+		t.Length = [](void* e) { return CurveFor(e).Length(); };
+		t.SetPlace = [](void* e, float at) { if (auto* c = RouteFor(e, "route.SetPlace")) c->Start = std::isfinite(at) ? std::clamp(at, 0.0f, 1.0f) : 0.0f; };
 		RegisterService("Lunex.Route", &t);
 	}
 

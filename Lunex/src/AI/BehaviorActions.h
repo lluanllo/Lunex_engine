@@ -34,6 +34,7 @@ namespace Lunex::AI::Actions {
 	void AnimateMove(Step& s, bool moving);
 	Status RandomPoint(Step& s);
 	Status NextPatrolPoint(Step& s);
+	Status FollowRoute(Step& s);
 
 	// ---- Animation, events, scripts ----
 	// Clip or montage of an entity (also for the stops of a Route). `duration` only without a graph

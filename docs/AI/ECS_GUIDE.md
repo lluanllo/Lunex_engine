@@ -113,7 +113,7 @@ Registered in `Lunex/src/Scene/Scene.cpp` (`Scene::InitializeSystems`), then sor
 | 100 | `ScriptSystem` | Play | C++ scripts, `NativeScriptComponent` |
 | 100 | `BlueprintSystem` | Play | Blueprints |
 | 150 | `SequenceSystem` | Play | Cinematics |
-| 160 | `RouteSystem` | Play | Walks the entities with a Route along their curve |
+| 160 | `RouteSystem` | all | Walks the entities with a Route along their curve (Play); keeps those in the mode Held in their place on it (always) |
 | 170 | `NavigationSystem` | Play | Navmesh agents. An obstacle that appears, goes or stops elsewhere remakes on workers only the tiles it touches (`NavMesh::RebuildTiles`) |
 | 190 | `CharacterSystem3D` | Physics modes | Character controllers |
 | 200 | `PhysicsSystem2D` | Physics modes | Box2D |
@@ -212,8 +212,8 @@ While a `RagdollComponent` with `HitBoxes` is at rest, its limbs are bodies that
 - Maths: `Lunex/src/Math/Spline.h` (`Math::Spline`): Catmull-Rom (centripetal), Bezier or linear, open or closed, measured by distance. Logic without the scene: `Lunex/src/Gameplay/RouteFollower.h` (both tested by `Route` in `Lunex-Tests`). Scene side: `RouteSystem`.
 - A Route moves a wanted point along the curve and the entity goes after it: through its Nav Agent when it has one (and there is a navigation mesh), else by its Character Controller or dynamic body, else by its transform. The point waits while the entity is further than a lead distance behind, so a blocked one is not left behind.
 - Interaction: `Interaction::Use` (the one path of the player key, `interaction.Use` and the blueprint node) calls `RouteSystem::OnInteract` on the used entity or its closest parent with a Route. It attends for `InteractTime` and goes back to the closest point of the curve, in the same direction.
-- A behavior tree of the same entity wins while a `Move To` of it is running (`AI::BehaviorShared::Moving`). Only that: a tree that turns or animates, a script that calls `nav.MoveTo` or `transform`, or a cinematic do not hold the route; call `route.Pause` for them.
-- The place on the route (`RouteComponent::Run`) is runtime state: a copy starts again, and saved games do not keep it.
+- A behavior tree of the same entity wins while a `Move To` of it is running (`AI::BehaviorShared::Moving`). A tree with a `Follow Route` node also says when the route walks (`Route::Release`, `Route::Hold`): who is being attended is not left halfway. Only that: a tree that turns or animates, a script that calls `nav.MoveTo` or `transform`, or a cinematic do not hold the route; call `route.Pause` for them.
+- The place on the route (`RouteComponent::Run`) is runtime state: a copy starts again. A saved game writes it apart (`RouteComponent::Saved`) and `RouteSystem::OnRuntimePrepare` takes it.
 
 ## Scene files
 

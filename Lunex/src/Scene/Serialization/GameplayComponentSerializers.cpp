@@ -569,12 +569,35 @@ namespace Lunex::ComponentSerializers::Entries {
 					out << YAML::EndMap;
 				}
 				out << YAML::EndSeq;
+				// Only in a saved game: how far it got
+				if (const auto& run = c.Run; run.Started) {
+					const bool paused = run.Now == Lunex::Route::Status::Paused || run.Held;
+					out << YAML::Key << "Run" << YAML::Value << YAML::Flow << YAML::BeginMap << YAML::Key << "Distance" << YAML::Value << run.Distance << YAML::Key << "Direction" << YAML::Value << run.Direction
+						<< YAML::Key << "Left" << YAML::Value << run.Left << YAML::Key << "StopSpeed" << YAML::Value << run.StopSpeed << YAML::Key << "SpeedOverride" << YAML::Value << run.SpeedOverride
+						<< YAML::Key << "Reached" << YAML::Value << run.Reached << YAML::Key << "Paused" << YAML::Value << paused << YAML::Key << "Finished" << YAML::Value << (run.Now == Lunex::Route::Status::Finished) << YAML::EndMap;
+				}
 			},
 			[](const YAML::Node& node, Entity entity) {
 				constexpr const char* kName = "RouteComponent";
 				auto& c = entity.AddOrReplaceComponent<RouteComponent>();
 				LNX_ROUTE_FIELDS(LNX_YAML_READ_FIELD)
 				YamlFields::ReadEnum(node, "Mode", c.Mode);
+				if (const auto saved = node["Run"]; saved && saved.IsMap()) {
+					using Status = Lunex::Route::Status;
+					auto& run = c.Saved.emplace();
+					run.Started = true;
+					YamlFields::Read(saved, "Distance", run.Distance, kName);
+					YamlFields::Read(saved, "Direction", run.Direction, kName);
+					YamlFields::Read(saved, "Left", run.Left, kName);
+					YamlFields::Read(saved, "StopSpeed", run.StopSpeed, kName);
+					YamlFields::Read(saved, "SpeedOverride", run.SpeedOverride, kName);
+					YamlFields::Read(saved, "Reached", run.Reached, kName);
+					run.Direction = run.Direction < 0 ? -1 : 1;
+					bool paused = false, finished = false;
+					YamlFields::Read(saved, "Paused", paused, kName);
+					YamlFields::Read(saved, "Finished", finished, kName);
+					run.Now = finished ? Status::Finished : paused ? Status::Paused : run.Left > 0.0f ? Status::Waiting : Status::Walking;
+				}
 				c.Stops.clear();
 				if (!node["Stops"] || !node["Stops"].IsSequence()) return;
 				for (const auto& item : node["Stops"]) {

@@ -9,6 +9,7 @@
 #include "Math/Spline.h"
 
 #include <cstdint>
+#include <optional>
 #include <vector>
 
 namespace Lunex {
@@ -34,6 +35,9 @@ namespace Lunex {
 		bool FaceInteractor = true;
 		std::vector<Route::Stop> Stops;
 
+		// Of a saved game: how far it got. It is taken when the scene starts
+		std::optional<Route::State> Saved;
+
 		// Runtime (RouteSystem)
 		Route::State Run;
 		glm::vec3 LastPosition{ 0.0f };        // to notice that it is blocked
@@ -47,7 +51,7 @@ namespace Lunex {
 		RouteComponent& operator=(RouteComponent&&) = default;
 		RouteComponent& operator=(const RouteComponent& o) {
 			Enabled = o.Enabled; Curve = o.Curve; Speed = o.Speed; Mode = o.Mode; Start = o.Start; FaceMovement = o.FaceMovement;
-			PauseOnInteract = o.PauseOnInteract; InteractTime = o.InteractTime; FaceInteractor = o.FaceInteractor; Stops = o.Stops;
+			PauseOnInteract = o.PauseOnInteract; InteractTime = o.InteractTime; FaceInteractor = o.FaceInteractor; Stops = o.Stops; Saved = o.Saved;
 			Run = {}; LastPosition = glm::vec3(0.0f); Still = 0.0f; ClipBefore = -1;
 			return *this;
 		}

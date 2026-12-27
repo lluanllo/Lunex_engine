@@ -4,6 +4,7 @@
 #include "Scene/Components.h"
 #include "Scene/Systems/NavigationSystem.h"
 #include "Scene/Systems/PerceptionSystem.h"
+#include "Scene/Systems/RouteSystem.h"
 
 // Blueprint nodes of navigation (paths, Nav Agents) and perception
 
@@ -12,6 +13,12 @@ namespace Lunex::Blueprint::Detail {
 	namespace {
 		NavigationSystem* Nav(Exec& x) { return x.SceneRef ? NavigationSystem::Of(*x.SceneRef) : nullptr; }
 		Navigation::NavMesh* Mesh(Exec& x) { NavigationSystem* nav = Nav(x); return nav ? nav->GetNavMesh() : nullptr; }
+		// Of the pin "Curve" (nothing linked: this entity), or the one that its Route follows
+		Math::Spline CurveOf(Exec& x, const Node& n) {
+			Entity e = x.E(n, "Curve");
+			if (!e || !x.SceneRef) return {};
+			return RouteSystem::CurveOf(*x.SceneRef, e.HasComponent<RouteComponent>() && !e.HasComponent<CurveComponent>() ? RouteSystem::CurveEntity(*x.SceneRef, e) : e);
+		}
 		PerceptionSystem* Perception(Exec& x) { return x.SceneRef ? PerceptionSystem::Of(*x.SceneRef) : nullptr; }
 	}
 
@@ -98,6 +105,32 @@ namespace Lunex::Blueprint::Detail {
 				x.SetB(n, "Attending", run.Now == Route::Status::Attending);
 				x.SetB(n, "Finished", run.Now == Route::Status::Finished);
 			});
+		DefineAction(r, "BP.SetRouteSpeed", "Set Route Speed", "Navigation", 180.0f, { target, PF("Speed", 1.5f, 0.0f, 1000.0f) }, {}, [](Exec& x, const Node& n) {
+			if (Entity e = x.E(n); e && e.HasComponent<RouteComponent>()) e.GetComponent<RouteComponent>().Run.SpeedOverride = std::max(x.F(n, "Speed"), 0.0f);
+		}).Description = "Meters per second. 0: the speeds of the component and its stops";
+		DefineAction(r, "BP.PlaceOnCurve", "Place on Curve", "Navigation", 180.0f, { target, PF("At", 0.0f, 0.0f, 1.0f) }, {}, [](Exec& x, const Node& n) {
+			if (Entity e = x.E(n); e && e.HasComponent<RouteComponent>()) e.GetComponent<RouteComponent>().Start = std::clamp(x.F(n, "At"), 0.0f, 1.0f);
+		}).Description = "Where a Route in the mode Held keeps this entity, 0 to 1 of the curve";
+		DefinePure(r, "BP.PointOnCurve", "Get Point on Curve", "Navigation", 200.0f, { P("Curve", PinType::Entity), PF("At", 0.5f, 0.0f, 1.0f) },
+			{ P("Found", PinType::Bool), P("Point", PinType::Vec3), P("Direction", PinType::Vec3), P("Length", PinType::Float) }, [](Exec& x, const Node& n) {
+				const Math::Spline curve = CurveOf(x, n);
+				const float at = std::clamp(x.F(n, "At"), 0.0f, 1.0f) * curve.Length();
+				x.SetB(n, "Found", !curve.Empty());
+				x.SetV(n, "Point", curve.Empty() ? glm::vec3(0.0f) : curve.PositionAt(at));
+				x.SetV(n, "Direction", curve.Empty() ? glm::vec3(0.0f) : curve.TangentAt(at));
+				x.SetF(n, "Length", curve.Length());
+			}).Description = "Of an entity with a Curve, or of the curve that a Route follows. At: 0 to 1 of its length";
+		DefinePure(r, "BP.ClosestOnCurve", "Get Closest Point on Curve", "Navigation", 220.0f, { P("Curve", PinType::Entity), P("To", PinType::Vec3) },
+			{ P("Found", PinType::Bool), P("Point", PinType::Vec3), P("At", PinType::Float), P("Distance", PinType::Float) }, [](Exec& x, const Node& n) {
+				const Math::Spline curve = CurveOf(x, n);
+				const glm::vec3 to = x.V3(n, "To");
+				const float along = curve.Empty() ? 0.0f : curve.Closest(to);
+				const glm::vec3 point = curve.Empty() ? to : curve.PositionAt(along);
+				x.SetB(n, "Found", !curve.Empty());
+				x.SetV(n, "Point", point);
+				x.SetF(n, "At", curve.Length() > 0.0f ? along / curve.Length() : 0.0f);
+				x.SetF(n, "Distance", glm::length(point - to));
+			}).Description = "At: 0 to 1 of its length. Distance: from the point given to the curve";
 
 		// ---- Perception ----
 		DefineAction(r, "BP.MakeNoise", "Make Noise", "Perception", 180.0f, { P("Where", PinType::Vec3), PF("Loudness", 1.0f, 0.0f, 100.0f), P("Who", PinType::Entity) }, {}, [](Exec& x, const Node& n) {

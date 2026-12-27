@@ -170,6 +170,10 @@ namespace Lunex {
 		float (*GetDistance)(void* entity);                     // meters along the curve
 		float (*GetProgress)(void* entity);                     // 0..1
 		bool  (*PositionAt)(void* entity, float at, float* out);   // of its curve, or of the one of its route; at 0..1
+		bool  (*DirectionAt)(void* entity, float at, float* out);
+		bool  (*Closest)(void* entity, const float* to, float* at, float* point);
+		float (*Length)(void* entity);
+		void  (*SetPlace)(void* entity, float at);              // of a route in the mode Held
 	};
 
 	// "Lunex.Perception": what the Perception components see and hear
@@ -893,6 +897,24 @@ namespace Lunex {
 			out = Vec3(o[0], o[1], o[2]);
 			return true;
 		}
+		// Which way it goes there (length 1)
+		bool DirectionAt(float at, Vec3& out, void* entity = nullptr) const {
+			float o[3] = {};
+			if (!m_T || !m_T->DirectionAt(Who(entity), at, o)) return false;
+			out = Vec3(o[0], o[1], o[2]);
+			return true;
+		}
+		// The point of the curve closest to `to`, and where it is (0..1)
+		bool Closest(const Vec3& to, float& at, Vec3& point, void* entity = nullptr) const {
+			const float i[3] = { to.x, to.y, to.z };
+			float o[3] = {};
+			if (!m_T || !m_T->Closest(Who(entity), i, &at, o)) return false;
+			point = Vec3(o[0], o[1], o[2]);
+			return true;
+		}
+		float GetLength(void* entity = nullptr) const               { return m_T ? m_T->Length(Who(entity)) : 0.0f; }   // meters
+		// Where a route in the mode Held keeps it: a lift, a train, a camera on a rail
+		void SetPlace(float at, void* entity = nullptr)             { if (m_T) m_T->SetPlace(Who(entity), at); }
 
 	private:
 		void* Who(void* entity) const { return entity ? entity : m_Self; }
