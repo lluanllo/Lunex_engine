@@ -260,6 +260,21 @@ namespace Lunex::GeometryNodes {
 		setPointValue("Geo.SetCurveRadius", "Set Curve Radius", "radius", F("Radius", 1.0f, 0.0f), "Thickness of Curve to Mesh at each point");
 		setPointValue("Geo.SetCurveTilt", "Set Curve Tilt", "tilt", F("Tilt", 0.0f), "Turns the normal around the curve (radians)");
 
+		auto& normal = defs.Add("Geo.SetCurveNormal", "Set Curve Normal", category, kGeometryColor, 170.0f, [](Node& n) {
+			n.Inputs = { Implicit("Curve", PinType::Geometry), SelectionPin() };
+			n.Outputs = { Out("Curve", PinType::Geometry) };
+			n.Properties["Mode"] = "Upright";
+		}, [](ExecContext& c) {
+			const bool upright = c.Prop("Mode", "Upright") == "Upright";
+			ModifyCurves(c, "Curve", "Curve", [&](GeometrySet& g) {
+				const Array values = MakeArray(DT::Bool, g.CurvesData()->CurveCount()), on = FilledArray(Scalar::Bool(upright), g.CurvesData()->CurveCount());
+				const Array mask = NodeHelpers::Mask(c, g, Component::Curves, Domain::Curve);
+				NodeHelpers::SetMasked(g.CurvesForWrite().CurveAttributes, "upright", on, mask, SizeOf(values));
+			});
+		});
+		normal.Enums = { { "Mode", { "Upright", "Minimum Twist" } } };
+		normal.Description = "How what follows the curve is turned. Upright: level from side to side whatever the slope (roads, fences). Minimum Twist: turning as little as possible (cables)";
+
 		defs.Add("Geo.SetSplineCyclic", "Set Spline Cyclic", category, kGeometryColor, 150.0f, [](Node& n) {
 			n.Inputs = { Implicit("Geometry", PinType::Geometry), SelectionPin(), B("Cyclic", false) };
 			n.Outputs = { Out("Geometry", PinType::Geometry) };

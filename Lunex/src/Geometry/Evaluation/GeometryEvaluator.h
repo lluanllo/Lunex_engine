@@ -12,8 +12,11 @@
 
 #include <functional>
 #include <map>
+#include <memory>
 #include <string>
 #include <vector>
+
+namespace Lunex::Terrain { class Heightfield; }
 
 namespace Lunex::GeometryNodes {
 
@@ -25,11 +28,19 @@ namespace Lunex::GeometryNodes {
 		std::string Text;
 	};
 
+	// The ground of a terrain of the scene
+	struct TerrainOfScene {
+		std::shared_ptr<const Terrain::Heightfield> Heights;
+		glm::mat4 Transform{ 1.0f };                    // to the space of the entity of the graph
+	};
+
 	struct EvaluationSettings {
 		float Time = 0.0f;                                  // Scene Time, seconds
 		std::map<std::string, SocketValue> Inputs;          // root Group Input sockets by name (missing: their default)
 		// Geometry of another entity, by name (Object Info); null = not available
 		std::function<bool(const std::string& entity, Geo::GeometrySet& geometry, glm::mat4& transform)> ObjectGeometry;
+		// The terrain of an entity (Sample Terrain); no name = the entity of the graph
+		std::function<bool(const std::string& entity, TerrainOfScene& terrain)> ObjectTerrain;
 	};
 
 	struct NodeMessage {

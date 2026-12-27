@@ -225,6 +225,22 @@ namespace Lunex::GeometryNodes {
 		sprite.Enums = { { "Shading", { "Unlit", "Lit", "Additive" } } };
 		sprite.Description = "The image of each particle (a soft disc when empty) and how it is drawn: Lit takes the light of the scene (smoke), Additive only adds (fire, sparks). Cast Shadow: they darken what is behind them from the sun. Light: Lights of them light the scene in their color";
 
+		defs.Add("Geo.ParticleGas", "Particles Feed Gas", kCategory, kParticleColor, 190.0f, [](Node& n) {
+			n.Inputs = { ParticlesIn(), F("Fuel", 1.0f, 0.0f, 10.0f), F("Temperature", 1.0f, 0.0f, 10.0f), F("Smoke", 0.0f, 0.0f, 10.0f), F("Flow", 12.0f, 0.0f, 100.0f),
+				F("Radius", 0.1f, 0.001f, 10.0f), F("Inherit Velocity", 1.0f, 0.0f, 10.0f), B("Show Sprite", false) };
+			n.Outputs = { ParticlesOut() };
+		}, [](ExecContext& c) {
+			ParticleEmitter::GasFeed gas;
+			gas.Fuel = std::max(c.Float("Fuel"), 0.0f);
+			gas.Temperature = std::max(c.Float("Temperature"), 0.0f);
+			gas.Smoke = std::max(c.Float("Smoke"), 0.0f);
+			gas.Flow = std::max(c.Float("Flow"), 0.0f);
+			gas.Radius = std::max(c.Float("Radius"), 0.001f);
+			gas.InheritVelocity = std::max(c.Float("Inherit Velocity"), 0.0f);
+			const bool show = c.Bool("Show Sprite");
+			ForEachEmitter(c, [&](ParticleEmitter& e) { e.Gas = gas; e.ShowSprite = show; });
+		}).Description = "Each particle leaves fire or smoke along its way in the Gas Domain it crosses (Vulkan): fire along a curve or over a mesh, burning debris. Fuel burns, Smoke is only smoke";
+
 		defs.Add("Geo.ParticleTrail", "Particle Trail", kCategory, kParticleColor, 180.0f, [](Node& n) {
 			n.Inputs = { ParticlesIn(), F("Length", 0.4f, 0.0f, 60.0f), F("Width", 0.5f, 0.0f, 100.0f), F("End Width", 0.0f, 0.0f, 100.0f),
 				I("Points", 12, 3, ParticleEmitter::kMaxTrailPoints), B("Show Sprite", true) };
