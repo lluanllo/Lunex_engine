@@ -155,7 +155,7 @@ Lunex-Editor.exe --compile-project <project.lunex> [--profile <name>] [--out <fo
 **[run]** Code: `CompileProjectPanel::RunFromCommandLine`, `GameExporter::Export` (`Lunex/src/Project/Export/GameExporter.cpp`).
 
 - Needs a built `Lunex-Runtime.exe`: next to the editor's, or in the `--runtime` folder.
-- The result is `<Game>.exe`, `<Game>.lnxpak` and DLLs. On its first run the game unpacks to `%LOCALAPPDATA%/Lunex/Games/<Game>`.
+- The result is `<Game>.exe`, `<Game>.lnxpak` and DLLs. On its first run the game unpacks to `%LOCALAPPDATA%/Lunex/Games/<Game>`. A path there longer than 260 characters cannot be written on Windows and the game does not start (`Could not write ...` in its log): keep the paths of assets short.
 - Exported games never compile scripts: they carry the DLLs built during the export.
 - "Prepared assets" (`IncludeCache`, on) packs the compressed textures and imported models of `Cache/`, and leaves out the images that they replace ("Original images" keeps them): a first start about three times shorter ([Asset pipeline](ASSET_PIPELINE.md)). Open the scenes of the game once before exporting: only what was loaded is there.
 - Profiles are saved in `BuildProfiles.yaml` next to `project.lunex` (`Lunex/src/Project/Export/BuildProfile.h`).

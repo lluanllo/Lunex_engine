@@ -263,7 +263,7 @@ namespace Lunex {
 		FrameProfiler::Begin("Record passes");
 		timer.Begin(cmd);
 		// The media of the local volumes, read by the volume pass and the path tracer
-		r.Volumes.Bake(cmd, fr.Pool, fr.Volumes.Buf.Handle, static_cast<uint32_t>(data.Volumes.size()));
+		r.Volumes.Bake(cmd, fr.Pool, fr.Volumes.Buf.Handle, data.Volumes);
 		Passes::CloudShadows(pc, data);
 		Passes::SmokeShadows(pc, data);
 		r.Particles.PlaceMeshes(pc, data, lists.FirstCrowd);

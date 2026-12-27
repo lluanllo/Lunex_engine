@@ -199,7 +199,11 @@ namespace Lunex::VulkanScene {
 			Run(cmd, Dome, in, set, push, size, size);
 		};
 		GpuBarrier(cmd, Readers(), kRead | kWrite, kCompute, kRead | kWrite);
-		step(0, 0, dome, all ? kDomeSize : (kDomeSize + 3) / 4);
+		// A frame for the rays, the next one for what comes out of them: clouds are slow
+		const bool rays = all || !m_DomeRays;
+		m_DomeRays = rays;
+		if (rays) step(0, 0, dome, all ? kDomeSize : (kDomeSize + 3) / 4);
+		if (rays && !all) return;
 		// (a slice a frame: they follow each other)
 		for (int slice = 1; slice < static_cast<int>(kDomeSlices); slice++)
 			if (all || static_cast<int>(m_DomeFrame % (kDomeSlices - 1)) == slice - 1) step(1, slice, dome, all ? kDomeSize : (kDomeSize + 1) / 2);

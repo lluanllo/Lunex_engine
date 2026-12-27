@@ -81,7 +81,7 @@ namespace Lunex::VulkanScene {
 		std::unique_ptr<Image3D> m_Shape, m_Detail, m_Weather, m_Shadow, m_Dome, m_Ambient;
 		int m_Seed = 0;
 		uint32_t m_DomeFrame = 0;
-		bool m_DomeFilled = false;
+		bool m_DomeFilled = false, m_DomeRays = false;   // (its last step was that of the rays)
 		VkDescriptorSetLayout m_SetLayout = VK_NULL_HANDLE, m_NoiseSetLayout = VK_NULL_HANDLE;
 		VkPipelineLayout m_Layout = VK_NULL_HANDLE, m_NoiseLayout = VK_NULL_HANDLE;
 		VkPipeline m_Pipelines[kSteps] = {}, m_NoisePipeline = VK_NULL_HANDLE;
