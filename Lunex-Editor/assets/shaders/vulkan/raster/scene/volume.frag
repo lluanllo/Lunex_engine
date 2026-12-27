@@ -154,7 +154,11 @@ vec4 ApplyClouds(vec2 uv) {
 	float depth = textureLod(tDepth, uv, 0.0).r;
 	vec4 v = textureLod(tFog, vec3(uv, 0.25), 0.0);
 	float seen = 1.0;
-	if (depth < 1.0) seen = smoothstep(0.8, 1.2, length(WorldAt(uv, depth) - WorldAt(uv, 0.0)) / max(textureLod(tFog, vec3(uv, 0.75), 0.0).r * 1000.0, 1.0));
+	if (depth < 1.0) {
+		// (0: no cloud before the surface)
+		float far = textureLod(tFog, vec3(uv, 0.75), 0.0).r * 1000.0;
+		seen = far > 0.0 ? smoothstep(0.8, 1.2, length(WorldAt(uv, depth) - WorldAt(uv, 0.0)) / max(far, 1.0)) : 0.0;
+	}
 	return vec4(v.rgb, 1.0 - v.a) * seen;
 }
 
