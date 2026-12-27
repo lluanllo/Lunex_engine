@@ -74,6 +74,7 @@ namespace Lunex::PathTrace::Stages {
 		}
 		f.VolHeight.z = in.Volumes && in.VolumeAtlas ? static_cast<float>(in.VolumeCount) : 0.0f;   // local volumes
 		f.VolHeight.w = static_cast<float>(scene.Decals);
+		if (in.CloudShadow && in.CloudDome) { f.CloudMap = in.CloudMap; f.CloudSun = in.CloudSun; f.CloudInfo = in.CloudInfo; }
 		const uint32_t sampleIndex = p.Accumulate ? v.Accumulated : static_cast<uint32_t>(v.FrameIndex * p.Spp);
 		f.Accum = glm::ivec4(static_cast<int>(sampleIndex & 0xFFFF), static_cast<int>(v.Accumulated), p.Accumulate ? 1 : 0, p.LensTrace ? 1 : 0);
 		f.Adapt = glm::vec4(v.AdaptScale, p.Adaptive ? static_cast<float>(p.MostMore) : 0.0f, static_cast<float>((v.FrameIndex * 3) % 65520), v.HistoryValid ? 1.0f : 0.0f);
@@ -181,7 +182,7 @@ namespace Lunex::PathTrace::Stages {
 		// Unused bindings point at the photons (never read then)
 		const VkBuffer photons = r.Caustics.GetPhotons().Handle;
 		const VkBuffer probePoints = fc.ProbePoints ? fc.ProbePoints : photons, probeRays = fc.ProbeRays ? fc.ProbeRays : photons;
-		VkDescriptorBufferInfo bufs[25] = {
+		VkDescriptorBufferInfo bufs[27] = {
 			{ slot.GpuFrame.Handle, 0, VK_WHOLE_SIZE }, { slot.GpuLights.Handle, 0, VK_WHOLE_SIZE }, { slot.GpuInstances.Handle, 0, VK_WHOLE_SIZE },
 			{ slot.GpuMaterials.Handle, 0, VK_WHOLE_SIZE }, { slot.GpuEmissive.Handle, 0, VK_WHOLE_SIZE }, { r.Environment.GetBuffer().Handle, 0, VK_WHOLE_SIZE }, { slot.Counters.Handle, 0, VK_WHOLE_SIZE },
 			{ r.Cache.GetKeys().Handle, 0, VK_WHOLE_SIZE }, { r.Cache.GetAccumulated().Handle, 0, VK_WHOLE_SIZE }, { r.Cache.GetData().Handle, 0, VK_WHOLE_SIZE },
@@ -189,8 +190,9 @@ namespace Lunex::PathTrace::Stages {
 			{ v.Reservoirs.Handle ? v.Reservoirs.Handle : photons, 0, VK_WHOLE_SIZE },
 			{ r.Paths.GetRecords().Handle, 0, VK_WHOLE_SIZE }, { r.Paths.GetQueue().Handle, 0, VK_WHOLE_SIZE }, { r.Paths.GetVisible().Handle, 0, VK_WHOLE_SIZE }, { slot.GpuLightTree.Handle, 0, VK_WHOLE_SIZE },
 			{ baking.Data.Handle ? baking.Data.Handle : photons, 0, VK_WHOLE_SIZE }, { baking.Params.Handle ? baking.Params.Handle : photons, 0, VK_WHOLE_SIZE },
-			{ probePoints, 0, VK_WHOLE_SIZE }, { probeRays, 0, VK_WHOLE_SIZE }, { slot.GpuVolumes.Handle, 0, VK_WHOLE_SIZE }, { slot.GpuLightLists.Handle, 0, VK_WHOLE_SIZE } };
-		const uint32_t bindings[25] = { 1, 2, 3, 4, 5, 7, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 23, 24, 21, 22, 25, 26, 27, 29 };
+			{ probePoints, 0, VK_WHOLE_SIZE }, { probeRays, 0, VK_WHOLE_SIZE }, { slot.GpuVolumes.Handle, 0, VK_WHOLE_SIZE }, { slot.GpuLightLists.Handle, 0, VK_WHOLE_SIZE },
+			{ fc.ReflectRays ? fc.ReflectRays : photons, 0, VK_WHOLE_SIZE }, { fc.ReflectHits ? fc.ReflectHits : photons, 0, VK_WHOLE_SIZE } };
+		const uint32_t bindings[27] = { 1, 2, 3, 4, 5, 7, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 23, 24, 21, 22, 25, 26, 27, 29, 32, 33 };
 		// Buffers of passes this tracer never ran (probes of a raster view: no split paths, cache or photons yet)
 		for (VkDescriptorBufferInfo& b : bufs) if (!b.buffer) b.buffer = slot.GpuFrame.Handle;
 		VulkanTexture2D* envTex = fc.In.Environment ? fc.In.Environment : r.Textures.GetBlack();
@@ -204,14 +206,17 @@ namespace Lunex::PathTrace::Stages {
 		}
 		// Local volumes: the atlas (the shaders only read it when the frame says there are volumes)
 		const VkDescriptorImageInfo volumeInfo{ fc.In.VolumeSampler ? fc.In.VolumeSampler : linear, fc.In.VolumeAtlas, VK_IMAGE_LAYOUT_GENERAL };
-		VkWriteDescriptorSet writes[32];
+		const VkDescriptorImageInfo clouds[2] = { { linear, fc.In.CloudDome, VK_IMAGE_LAYOUT_GENERAL }, { linear, fc.In.CloudShadow, VK_IMAGE_LAYOUT_GENERAL } };
+		VkWriteDescriptorSet writes[36];
 		uint32_t n = 0;
 		writes[n++] = { VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, &as, slot.Set, 0, 0, 1, VK_DESCRIPTOR_TYPE_ACCELERATION_STRUCTURE_KHR, nullptr, nullptr, nullptr };
-		for (int i = 0; i < 25; i++) writes[n++] = { VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, nullptr, slot.Set, bindings[i], 0, 1, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, nullptr, &bufs[i], nullptr };
+		for (int i = 0; i < 27; i++) writes[n++] = { VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, nullptr, slot.Set, bindings[i], 0, 1, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, nullptr, &bufs[i], nullptr };
 		writes[n++] = { VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, nullptr, slot.Set, 6, 0, 1, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, &envInfo, nullptr, nullptr };
 		writes[n++] = { VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, nullptr, slot.Set, 8, 0, kImageSlots, VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, storage, nullptr, nullptr };
 		writes[n++] = { VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, nullptr, slot.Set, 9, 0, kImageSlots, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, sampled, nullptr, nullptr };
 		if (fc.In.VolumeAtlas) writes[n++] = { VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, nullptr, slot.Set, 28, 0, 1, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, &volumeInfo, nullptr, nullptr };
+		if (fc.In.CloudShadow && fc.In.CloudDome)
+			for (uint32_t i = 0; i < 2; i++) writes[n++] = { VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, nullptr, slot.Set, 30 + i, 0, 1, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, &clouds[i], nullptr, nullptr };
 		vkUpdateDescriptorSets(ctx.GetDevice(), n, writes, 0, nullptr);
 		for (auto& image : v.Images) image->Transition(fc.Cmd, VK_IMAGE_LAYOUT_GENERAL);
 	}

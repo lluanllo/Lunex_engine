@@ -1,0 +1,39 @@
+// Compute:
+// The reflections into the lit image, in place of the ambient reflection that is there: each pixel takes the four
+// texels around it that are of its surface
+#include "../lib/frame.glsl"
+#include "common.glsl"
+layout(local_size_x = 8, local_size_y = 8) in;
+
+void main() {
+	ivec2 px = ivec2(gl_GlobalInvocationID.xy), size = textureSize(tDepth, 0);
+	if (any(greaterThanEqual(px, size))) return;
+	float depth = texelFetch(tDepth, px, 0).r;
+	if (depth >= 1.0) return;
+	vec4 nr = texelFetch(tNormalRough, px, 0);
+	if (dot(nr.xyz, nr.xyz) < 0.01) return;
+	vec4 found = vec4(0.0);
+	if (C.Size.z == 1) found = texelFetch(tColor, px, 0);
+	else {
+		vec3 N = normalize(nr.xyz);
+		float away = ViewDistance(WorldOf(px, depth));
+		vec2 p = (vec2(px) - 0.5 * float(C.Size.z - 1)) / float(C.Size.z), f = fract(p);
+		ivec2 base = ivec2(floor(p));
+		float total = 0.0;
+		for (int k = 0; k < 4; k++) {
+			ivec2 o = ivec2(k & 1, k >> 1), t = clamp(base + o, ivec2(0), C.Size.xy - 1);
+			vec4 info = texelFetch(tInfo, t, 0);
+			if (info.z <= 0.0) continue;
+			float w = ((o.x == 1 ? f.x : 1.0 - f.x) * (o.y == 1 ? f.y : 1.0 - f.y) + 1e-3) * exp(-abs(info.z - away) / (0.02 * away + 1e-3));
+			w *= pow(max(dot(N, normalize(texelFetch(tNormalRough, FullPixel(t), 0).xyz)), 0.0), 16.0) * exp(-abs(info.w - nr.a) * 8.0) + 1e-6;
+			found += w * texelFetch(tColor, t, 0);
+			total += w;
+		}
+		if (total <= 1e-9) return;
+		found /= total;
+	}
+	if (found.a <= 0.0) return;
+	vec4 lit = imageLoad(uColor, px);
+	lit.rgb += texelFetch(tSpecular, px, 0).rgb * found.rgb - texelFetch(tAmbient, px, 0).rgb * min(found.a, 1.0);
+	imageStore(uColor, px, vec4(max(lit.rgb, vec3(0.0)), lit.a));
+}

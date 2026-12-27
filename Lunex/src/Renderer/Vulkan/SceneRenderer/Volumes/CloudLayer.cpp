@@ -13,18 +13,26 @@
 namespace Lunex::VulkanScene {
 
 	namespace {
-		constexpr uint32_t kShapeSize = 128, kDetailSize = 64, kWeatherSize = 512, kShadowSize = 640, kGroup = 8, kNoiseGroup = 4;
+		constexpr uint32_t kShapeSize = 128, kDetailSize = 64, kWeatherSize = 512, kShadowSize = 640, kDomeSize = 642, kDomeSlices = 4, kAmbientSize = 18, kGroup = 8, kNoiseGroup = 4;
 		constexpr float kShadowReach = 16000.0f;     // side of the shadow map, meters
 		constexpr float kExtinction = 0.035f;        // per meter where a cloud of density 1 is full
-		constexpr int kViewSteps = 96, kLightSteps = 6;
+		constexpr int kViewSteps = 96, kDomeSteps = 32, kLightSteps = 6;
 		constexpr VkPipelineStageFlags2 kCompute = VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT;
 		constexpr VkAccessFlags2 kRead = VK_ACCESS_2_SHADER_READ_BIT, kWrite = VK_ACCESS_2_SHADER_WRITE_BIT;
+
+		// Who reads the images: the path tracer too
+		VkPipelineStageFlags2 Readers() {
+			return kCompute | VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT | (VulkanContext::Get().HasRayTracing() ? VK_PIPELINE_STAGE_2_RAY_TRACING_SHADER_BIT_KHR : 0);
+		}
 
 		// The map moves in whole texels: its shadows do not swim
 		glm::vec2 ShadowCenter(const glm::vec3& camera) {
 			const float texel = kShadowReach / kShadowSize;
 			return glm::floor(glm::vec2(camera.x, camera.z) / texel) * texel;
 		}
+
+		// The marches have no use for the place of the shadow map (Push::Shadow): what is lost at each scattering, and the variation
+		glm::vec4 MarchShadow(const CloudSettings& c) { return glm::vec4(c.Absorption * c.Absorption * 0.06f * (glm::vec3(1.0f) - c.AbsorptionColor), c.Variation); }
 
 		VkDescriptorSet Allocate(VkDescriptorPool pool, VkDescriptorSetLayout layout) {
 			VkDescriptorSet set = VK_NULL_HANDLE;
@@ -53,7 +61,9 @@ namespace Lunex::VulkanScene {
 
 	bool CloudLayer::EnsureResources() {
 		if (!m_Shadow) m_Shadow = Image3D::Create(kShadowSize, kShadowSize, 1);
-		return m_Shadow != nullptr;
+		if (!m_Dome) m_Dome = Image3D::Create(kDomeSize, kDomeSize, kDomeSlices);
+		if (!m_Ambient) m_Ambient = Image3D::Create(kAmbientSize, kAmbientSize, 1);
+		return m_Shadow && m_Dome && m_Ambient;
 	}
 
 	bool CloudLayer::EnsurePipelines(VkDescriptorSetLayout frameLayout) {
@@ -69,7 +79,7 @@ namespace Lunex::VulkanScene {
 		const VkDescriptorSetLayoutBinding out{ 0, VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, 1, VK_SHADER_STAGE_COMPUTE_BIT, nullptr };
 		m_NoiseSetLayout = CreateSetLayout(&out, 1);
 		m_NoiseLayout = CreatePipelineLayout({ m_NoiseSetLayout }, sizeof(glm::ivec4), VK_SHADER_STAGE_COMPUTE_BIT);
-		const char* files[kSteps] = { "volume/cloud_march.comp", "volume/cloud_resolve.comp", "volume/cloud_shadow.comp" };
+		const char* files[kSteps] = { "volume/cloud_march.comp", "volume/cloud_resolve.comp", "volume/cloud_shadow.comp", "volume/cloud_dome.comp" };
 		for (int i = 0; i < kSteps; i++) if (!(m_Pipelines[i] = ComputePipeline(files[i], m_Layout))) return false;
 		if (!(m_NoisePipeline = ComputePipeline("volume/cloud_noise.comp", m_NoiseLayout))) return false;
 		m_Failed = false;
@@ -150,30 +160,52 @@ namespace Lunex::VulkanScene {
 		return set;
 	}
 
-	void CloudLayer::Run(VkCommandBuffer cmd, Step step, const CloudInput& in, VkDescriptorSet set, const Push& push, const Image3D& out) const {
+	void CloudLayer::Run(VkCommandBuffer cmd, Step step, const CloudInput& in, VkDescriptorSet set, const Push& push, uint32_t width, uint32_t height) const {
 		const VkDescriptorSet sets[2] = { in.FrameSet, set };
 		vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, m_Pipelines[step]);
 		vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, m_Layout, 0, 2, sets, 0, nullptr);
 		vkCmdPushConstants(cmd, m_Layout, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(push), &push);
-		vkCmdDispatch(cmd, (out.GetWidth() + kGroup - 1) / kGroup, (out.GetHeight() + kGroup - 1) / kGroup, 1);
-		GpuBarrier(cmd, kCompute, kWrite, kCompute | VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT, kRead | kWrite);
+		vkCmdDispatch(cmd, (width + kGroup - 1) / kGroup, (height + kGroup - 1) / kGroup, 1);
+		GpuBarrier(cmd, kCompute, kWrite, Readers(), kRead | kWrite);
 	}
 
 	void CloudLayer::Place(const CloudSettings& c, const glm::vec3& camera, FrameUBO& frame) const {
+		frame.CloudInfo.z = c.Enabled && m_DomeFilled ? 1.0f : 0.0f;
 		if (!c.Enabled || c.SunLight < 0 || c.ToSun.y <= 0.02f || c.Shadow <= 0.0f || m_Failed || !m_Shadow) return;
 		frame.CloudMap = glm::vec4(ShadowCenter(camera), 1.0f / kShadowReach, c.Base);
 		// (a sun on the horizon: its light goes under the clouds)
 		frame.CloudSun = glm::vec4(c.ToSun, c.Shadow * glm::smoothstep(0.02f, 0.12f, c.ToSun.y));
-		frame.CloudInfo = glm::vec4(static_cast<float>(c.SunLight), c.Base + c.Thickness, 0.0f, 0.0f);
+		frame.CloudInfo = glm::vec4(static_cast<float>(c.SunLight), c.Base + c.Thickness, frame.CloudInfo.z, 0.0f);
 	}
 
 	void CloudLayer::UpdateShadow(VkCommandBuffer cmd, VkDescriptorSetLayout frameLayout, const CloudSettings& c, const glm::vec3& camera, const CloudInput& in) {
-		m_Shadow->Begin(cmd);   // (in every frame's descriptors, clouds or not)
+		for (Image3D* image : { m_Shadow.get(), m_Dome.get(), m_Ambient.get() }) image->Begin(cmd);   // (in every frame's descriptors, clouds or not)
 		if (!c.Enabled || !EnsurePipelines(frameLayout) || !EnsureNoise(cmd, in.Pool, c.Seed)) return;
 		const VkDescriptorSet set = MakeSet(in, nullptr, nullptr, *m_Shadow);
 		if (!set) return;
-		GpuBarrier(cmd, kCompute | VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT, kRead | kWrite, kCompute, kWrite);
-		Run(cmd, Shadow, in, set, MakePush(c, camera), *m_Shadow);
+		GpuBarrier(cmd, Readers(), kRead | kWrite, kCompute, kWrite);
+		Run(cmd, Shadow, in, set, MakePush(c, camera), kShadowSize, kShadowSize);
+	}
+
+	void CloudLayer::UpdateDome(VkCommandBuffer cmd, VkDescriptorSetLayout frameLayout, const CloudSettings& c, const glm::vec3& camera, const CloudInput& in) {
+		if (!c.Enabled || !EnsurePipelines(frameLayout) || !EnsureNoise(cmd, in.Pool, c.Seed)) { m_DomeFilled = false; return; }
+		const VkDescriptorSet dome = MakeSet(in, nullptr, m_Dome.get(), *m_Dome), ambient = MakeSet(in, nullptr, m_Dome.get(), *m_Ambient);
+		if (!dome || !ambient) return;
+		Push push = MakePush(c, camera);
+		push.Shadow = MarchShadow(c);
+		const bool all = !m_DomeFilled;
+		const auto step = [&](int kind, int slice, VkDescriptorSet set, uint32_t size) {
+			push.Info = glm::ivec4(static_cast<int>(m_DomeFrame % 3072), all ? 4 : 0, std::clamp(Quality::Scaled(kDomeSteps, Quality::Get().VolumeSteps), 16, 96), kind == 0 ? kLightSteps : slice | kind << 8);
+			Run(cmd, Dome, in, set, push, size, size);
+		};
+		GpuBarrier(cmd, Readers(), kRead | kWrite, kCompute, kRead | kWrite);
+		step(0, 0, dome, all ? kDomeSize : (kDomeSize + 3) / 4);
+		// (a slice a frame: they follow each other)
+		for (int slice = 1; slice < static_cast<int>(kDomeSlices); slice++)
+			if (all || static_cast<int>(m_DomeFrame % (kDomeSlices - 1)) == slice - 1) step(1, slice, dome, all ? kDomeSize : (kDomeSize + 1) / 2);
+		step(2, 0, ambient, kAmbientSize);
+		m_DomeFrame++;
+		m_DomeFilled = true;
 	}
 
 	bool CloudLayer::Update(VkCommandBuffer cmd, VkDescriptorSetLayout frameLayout, CloudView& view, const CloudSettings& c, uint32_t width, uint32_t height, const CloudInput& in) {
@@ -197,12 +229,11 @@ namespace Lunex::VulkanScene {
 		push.Wind.z = moved.x; push.Wind.w = moved.y;
 		// (a jump of the wind is another sky)
 		const bool history = in.KeepHistory && view.Valid && glm::length(moved) < 500.0f;
-		// (the march has no use for the place of the shadow map: what is lost at each scattering, and the variation)
-		push.Shadow = glm::vec4(c.Absorption * c.Absorption * 0.06f * (glm::vec3(1.0f) - c.AbsorptionColor), c.Variation);
+		push.Shadow = MarchShadow(c);
 		push.Info = glm::ivec4(static_cast<int>(view.Frame++ & 1023), (VulkanContext::Get().HasDepthClipControl() ? 1 : 0) | (history ? 2 : 0),
 			std::clamp(Quality::Scaled(kViewSteps, Quality::Get().VolumeSteps), 16, 160), kLightSteps);
-		Run(cmd, March, in, march, push, *view.Traced);
-		Run(cmd, Resolve, in, resolve, push, *view.History[0]);
+		Run(cmd, March, in, march, push, w, h);
+		Run(cmd, Resolve, in, resolve, push, w * 2, h * 2);
 		view.Valid = true;
 		view.Wind = c.Wind;
 		return true;

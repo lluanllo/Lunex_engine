@@ -106,6 +106,12 @@ namespace Lunex {
 		// With the probes: light focused by glass and polished metal (the path tracer's caustic photons and their settings)
 		bool  TracedCaustics = true;
 
+		// Reflections by rays (raster view 0, ray tracing GPUs): what the screen does not show too. SSR, when on, keeps what it finds
+		bool  TracedReflections = true;
+		float TracedReflectionRoughness = 0.6f;    // rougher surfaces reflect the light probes
+		float TracedReflectionIntensity = 1.0f;
+		bool  TracedReflectionsFullSize = false;   // a ray per pixel, not one for every four
+
 		// Bloom source: 0 = everything bright, 1 = only lights (emission, bright sky, particles)
 		int   BloomSource = 1;
 
@@ -149,7 +155,7 @@ namespace Lunex {
 		X(EnableBloom) X(BloomThreshold) X(BloomIntensity) X(BloomRadius) X(BloomMipLevels) X(EnableVignette) X(VignetteIntensity) \
 		X(VignetteRoundness) X(VignetteSmoothness) X(EnableChromaticAberration) X(ChromaticAberrationIntensity) X(ToneMapOperator) \
 		X(Exposure) X(Gamma) X(EnableEyeAdaptation) X(EyeAmount) X(EyeDarkStops) X(EyeBrightStops) X(EyeSpeedToLight) X(EyeSpeedToDark) X(EnableSSR) X(SSRIntensity) X(SSRMaxDistance) X(SSRThickness) X(SSRMaxSteps) X(SSRMaxRoughness) \
-		X(EmissiveLighting) X(EmissiveLightIntensity) X(EmissiveShadows) X(EnableAO) X(AORadius) X(AOIntensity) X(EnableContactShadows) X(ContactShadowLength) X(ContactShadowThickness) X(EnableSSGI) X(SSGIIntensity) X(SSGIRadius) X(SSGIRays) X(ProbeGI) X(ProbeSpacing) X(ProbeRays) X(ProbeBudget) X(TracedCaustics) X(BloomSource) \
+		X(EmissiveLighting) X(EmissiveLightIntensity) X(EmissiveShadows) X(EnableAO) X(AORadius) X(AOIntensity) X(EnableContactShadows) X(ContactShadowLength) X(ContactShadowThickness) X(EnableSSGI) X(SSGIIntensity) X(SSGIRadius) X(SSGIRays) X(ProbeGI) X(ProbeSpacing) X(ProbeRays) X(ProbeBudget) X(TracedCaustics) X(TracedReflections) X(TracedReflectionRoughness) X(TracedReflectionIntensity) X(TracedReflectionsFullSize) X(BloomSource) \
 		X(EnableLensFlare) X(LensFlareIntensity) X(LensFlareGhosts) X(LensFlareHalo) X(LensFlareDistortion) X(LensFlareStreaks) \
 		X(EnableMotionBlur) X(MotionBlurShutter) X(MotionBlurSamples) X(EnableGodRays) X(GodRaysIntensity) X(GodRaysLength) \
 		X(GodRaysDecay) X(GodRaysSamples) X(AntiAliasing) X(TemporalBlend) X(DlssQuality) X(DlssModel) X(FrameGeneration) \

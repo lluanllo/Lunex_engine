@@ -38,6 +38,7 @@ namespace Lunex::PathTrace {
 		glm::vec4 Ray0, RayDX, RayDY, PrevRay0, PrevRayDX, PrevRayDY;
 		glm::vec4 Filter, Cache, Out, Caustic, Caustic2, Adapt, Adapt2, Adapt3;
 		glm::vec4 VolScatter, VolAbsorb, VolEmission, VolHeight;   // air of the scene (lib/common.glsl)
+		glm::vec4 CloudMap, CloudSun, CloudInfo;
 	};
 	struct GPUCausticPair { glm::vec4 Sphere; glm::ivec4 Ids; glm::vec4 Pick; };
 	struct LightRecord { glm::vec4 PosRange, DirType, Color, Cone, Axis; };   // of the lights buffer
@@ -57,7 +58,7 @@ namespace Lunex::PathTrace {
 	constexpr uint32_t kMaxTextures = 4096;
 	constexpr uint32_t kMaxViews = 2;
 	constexpr uint32_t kPayloadSize = 128;
-	constexpr uint32_t kBaseGroups = 19;                    // raygens and misses of the base library (see RayTracingLibraries)
+	constexpr uint32_t kBaseGroups = 20;                    // raygens and misses of the base library (see RayTracingLibraries)
 
 	// ---- Timestamps ----
 	constexpr uint32_t kStageTimes = 13;                    // split paths: their start, then nine per batch

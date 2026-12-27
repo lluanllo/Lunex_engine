@@ -253,7 +253,7 @@ void body() {
 			if (payload.t < 0.0) {
 				if (counted) break;
 				if (primary) {
-					vec3 c = F.Background.a > 0.5 ? envSky(d, 0.0) : F.Background.rgb;
+					vec3 c = F.Background.a > 0.5 ? (throughDist > 0.0 ? envSeen(d, 0.0) : envSky(d, 0.0)) : F.Background.rgb;
 					addImage(IMG_EMIT, px, vec4(T * c, F.Background.a > 0.5 ? max3(T * c) * smoothstep(6.0, 16.0, max3(c)) : 0.0));
 					if (smp == 0 && depth == 0u && throughDist <= 0.0) {
 						vec4 pc = F.PrevViewProj * vec4(d, 0.0), cc = F.ViewProj * vec4(d, 0.0);
@@ -261,7 +261,7 @@ void body() {
 					}
 				}
 				else if ((flags & SUPPRESS) == 0u) {
-					vec3 c = envSky(d, 0.0) * F.EnvDist.w;
+					vec3 c = envSeen(d, 0.0) * F.EnvDist.w;
 					float w = 1.0;
 					if ((flags & FOCUSED) != 0u && F.EnvDist.z > 0.0) w = causticLimit(c);
 					if (lastPdf > 0.0 && F.EnvDist.z > 0.0) w *= powerHeuristic(lastPdf, envPdf(d) * categoryOf(depth));

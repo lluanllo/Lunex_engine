@@ -81,6 +81,7 @@ namespace Lunex::VulkanScene {
 			const VkDescriptorBufferInfo drawListBuf{ fr.DrawList.Buf.Handle, 0, VK_WHOLE_SIZE };
 			const VkDescriptorImageInfo smokeShadow{ probeSampler, r.Smoke.GetView(), VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL };
 			const VkDescriptorImageInfo cloudShadow{ probeSampler, r.Clouds.GetShadowView(), VK_IMAGE_LAYOUT_GENERAL };
+			const VkDescriptorImageInfo cloudDome{ probeSampler, r.Clouds.GetDomeView(), VK_IMAGE_LAYOUT_GENERAL }, cloudAmbient{ probeSampler, r.Clouds.GetAmbientView(), VK_IMAGE_LAYOUT_GENERAL };
 			auto buffer = [](VkDescriptorSet set, uint32_t binding, VkDescriptorType type, const VkDescriptorBufferInfo* info) {
 				return VkWriteDescriptorSet{ VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, nullptr, set, binding, 0, 1, type, nullptr, info, nullptr };
 			};
@@ -90,7 +91,7 @@ namespace Lunex::VulkanScene {
 			const VkDescriptorBufferInfo styleValues{ fr.Style.Buf.Handle, 0, sizeof(StyleStage::Values) };
 			VkDescriptorImageInfo styleTextures[ShaderCode::kMaxTextures];
 			for (int i = 0; i < ShaderCode::kMaxTextures; i++) styleTextures[i] = StyleTexture(r, lighting, i);
-			const VkWriteDescriptorSet writes[30] = {
+			const VkWriteDescriptorSet writes[32] = {
 				buffer(fr.Set0, 0, VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, &bufs[0]),
 				buffer(fr.Set0, 1, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, &bufs[1]),
 				buffer(fr.Set0, 2, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, &bufs[2]),
@@ -121,13 +122,15 @@ namespace Lunex::VulkanScene {
 				image(fr.Set0, 26, &styleTextures[2]),
 				image(fr.Set0, 27, &styleTextures[3]),
 				image(fr.Set0, 28, &smokeShadow),
+				image(fr.Set0, 29, &cloudDome),
+				image(fr.Set0, 30, &cloudAmbient),
 			};
-			vkUpdateDescriptorSets(dev, 30, writes, 0, nullptr);
+			vkUpdateDescriptorSets(dev, 32, writes, 0, nullptr);
 		}
 	}
 
 	FrameUBO MakeFrameUBO(const VulkanRenderView& view, const glm::mat4& viewProj, const SceneResources& r,
-		const SceneFrameData& data, bool sunShadow, const SunShadowFit& sun, const glm::mat4& prevViewProj) {
+		const SceneFrameData& data, bool sunShadow, const SunShadowFit& sun, const glm::mat4& prevViewProj, bool reflections) {
 		FrameUBO frame{};
 		frame.View = view.View;
 		frame.Proj = view.Projection;
@@ -139,7 +142,7 @@ namespace Lunex::VulkanScene {
 		frame.EnvParams = glm::vec4(envMap ? envMap->GetIntensity() : 1.0f, envMap ? glm::radians(envMap->GetRotation()) : 0.0f,
 			r.Environment.GetTexture() ? 1.0f : 0.0f, r.Environment.GetMipCount());
 		frame.Counts = glm::ivec4(static_cast<int>(data.Lights.size()), view.DrawSky ? 0 : 1, sunShadow ? data.SunIndex : -1,
-			view.PostProcess && PostProcessRenderer::ForView().EnableSSR ? 1 : 0);
+			view.PostProcess && (PostProcessRenderer::ForView().EnableSSR || reflections) ? 1 : 0);
 		for (int i = 0; i < kSunCascades; i++) frame.SunCascades[i] = sun.ViewProj[i];
 		frame.CascadeFar = sun.Far;
 		frame.CascadeTexel = sun.Texel;

@@ -30,6 +30,8 @@ namespace Lunex::PathTrace {
 		VkDescriptorSet Sets[2] = {};
 		// Light probes of the raster (TraceRasterLight): their points and the rays written back
 		VkBuffer ProbePoints = VK_NULL_HANDLE, ProbeRays = VK_NULL_HANDLE;
+		// Its reflections (TraceRasterReflections): their rays and what they find
+		VkBuffer ReflectRays = VK_NULL_HANDLE, ReflectHits = VK_NULL_HANDLE;
 
 		bool IsMainView() const { return In.View == 0; }
 		bool IsPerspective() const { return In.Projection[3][3] < 0.5f; }

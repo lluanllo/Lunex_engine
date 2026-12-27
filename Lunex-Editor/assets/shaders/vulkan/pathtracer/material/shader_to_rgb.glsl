@@ -60,6 +60,6 @@ vec3 lnx_light(vec3 albedo, float metallic, float roughness, float specular, vec
 		Lo += f * l.Color.rgb * l.Color.w * att * NdotL * s;
 	}
 	vec3 Fa = F0 + (max(vec3(1.0 - roughness), F0) * f90 - F0 * f90) * pow(clamp(1.0 - NdotV, 0.0, 1.0), 5.0);
-	vec3 amb = envSky(N, max(F.Env.w - 1.0, 0.0)) * albedo * (1.0 - Fa) * (1.0 - metallic) + envSky(reflect(-V, N), roughness * F.Env.w) * Fa;
+	vec3 amb = envSeen(N, max(F.Env.w - 1.0, 0.0)) * albedo * (1.0 - Fa) * (1.0 - metallic) + envSeen(reflect(-V, N), roughness * F.Env.w) * Fa;
 	return Lo + amb * F.EnvDist.w * ao;
 }

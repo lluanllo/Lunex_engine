@@ -104,7 +104,7 @@ void body() {
 	float n = float(samples);
 	if (v.t < 0.0) {
 		if (behind) d = way.O;
-		vec3 c = F.Background.a > 0.5 ? envSky(d, 0.0) : F.Background.rgb;
+		vec3 c = F.Background.a > 0.5 ? (behind ? envSeen(d, 0.0) : envSky(d, 0.0)) : F.Background.rgb;
 		float glow = F.Background.a > 0.5 ? max3(tint * c) * smoothstep(6.0, 16.0, max3(c)) : 0.0;
 		put(IMG_EMIT, px, vec4(tint * c + (behind ? unpackLight(way.Hit) : vec3(0.0)), glow) * n);
 		if (first && !behind) {
@@ -245,7 +245,7 @@ void body() {
 			}
 			if (plain && rayQueryGetIntersectionTypeEXT(q, true) == gl_RayQueryCommittedIntersectionNoneEXT) {
 				ended = true;
-				vec3 c = envSky(bd, 0.0) * F.EnvDist.w;
+				vec3 c = envSeen(bd, 0.0) * F.EnvDist.w;
 				float w = 1.0;
 				if (lastPdf > 0.0 && F.EnvDist.z > 0.0) w *= powerHeuristic(lastPdf, envPdf(bd) * categoryOf(1u));
 				found = clampLuma(safe(T * c * (F.EnvDist.z > 0.0 ? w * share : w)), F.Params.x);

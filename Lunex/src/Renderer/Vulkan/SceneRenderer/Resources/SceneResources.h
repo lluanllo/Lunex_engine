@@ -16,6 +16,7 @@
 #include "Renderer/Vulkan/SceneRenderer/Passes/DrawBatches.h"
 #include "Renderer/Vulkan/SceneRenderer/Shadows/LocalShadowCache.h"
 #include "Renderer/Vulkan/SceneRenderer/Lighting/TracedLight.h"
+#include "Renderer/Vulkan/SceneRenderer/Lighting/TracedReflections.h"
 #include "Renderer/Vulkan/SceneRenderer/Gas/GasSimulation.h"
 #include "Renderer/Vulkan/SceneRenderer/Water/WaterRenderer.h"
 #include "Renderer/Vulkan/SceneRenderer/Particles/GpuParticles.h"
@@ -46,6 +47,7 @@ namespace Lunex::VulkanScene {
 
 		EnvironmentTexture Environment;
 		TracedLight Traced;                         // traced light of the editor view (raster): probes, caustics
+		TracedReflections Reflections;              // of the same view
 		LocalVolumes Volumes;                       // the media of smoke, clouds and particle volumes (3D atlas)
 		FroxelFog Fog;                              // fills the fog grid of each view (ViewTargets::Fog)
 		CloudLayer Clouds;                          // the clouds of the sky (ViewTargets::Clouds) and their shadow

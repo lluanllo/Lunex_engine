@@ -18,7 +18,7 @@ namespace Lunex::PathTrace {
 		VkPipeline Pipeline = VK_NULL_HANDLE;
 		Buf SBT;
 		VkStridedDeviceAddressRegionKHR Raygen{}, RaygenCache{}, RaygenCaustics{}, RaygenDirect{}, RaygenReuse{}, RaygenFirst{}, RaygenNext{}, RaygenOpacity{},
-			RaygenVisible{}, RaygenRest{}, RaygenChain{}, RaygenJobs{}, RaygenOne{}, RaygenHit{}, RaygenWaveJobs{}, RaygenProbe{}, RaygenAir{}, Miss{}, Hit{}, Callable{};
+			RaygenVisible{}, RaygenRest{}, RaygenChain{}, RaygenJobs{}, RaygenOne{}, RaygenHit{}, RaygenWaveJobs{}, RaygenProbe{}, RaygenAir{}, RaygenReflection{}, Miss{}, Hit{}, Callable{};
 
 		// New table for `pipeline` (base library + a library for each material of `keys`); false when its handles cannot be read
 		bool MakeTable(VkPipeline pipeline, const std::vector<uint64_t>& keys);

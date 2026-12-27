@@ -8,7 +8,8 @@
  * Each frame traces one ray of every 4 x 4 pixels (raster/volume/cloud_march.comp); cloud_resolve.comp puts four
  * frames together at half resolution, moved with the camera and the wind, and the volume pass lays the result over
  * the sky. Their shadow on the scene is a map of the plane of their base around the camera (cloud_shadow.comp), in
- * set 0 of the frame.
+ * set 0 of the frame, with the clouds in every direction (cloud_dome.comp, shared/cloud_dome.glsl): what surfaces
+ * reflect and the light of an overcast sky, also for the path tracer.
  */
 
 #include "Renderer/Vulkan/SceneRenderer/Resources/Image3D.h"
@@ -52,18 +53,22 @@ namespace Lunex::VulkanScene {
 
 	class CloudLayer {
 	public:
-		// The shadow map exists from the start (set 0 of every frame has it)
+		// The images of set 0 (every frame has them) exist from the start
 		bool EnsureResources();
 		VkImageView GetShadowView() const { return m_Shadow ? m_Shadow->GetView() : VK_NULL_HANDLE; }
+		VkImageView GetDomeView() const { return m_Dome ? m_Dome->GetView() : VK_NULL_HANDLE; }
+		VkImageView GetAmbientView() const { return m_Ambient ? m_Ambient->GetView() : VK_NULL_HANDLE; }
 		// The constants of the shadow in the frame (none without clouds)
 		void Place(const CloudSettings& clouds, const glm::vec3& camera, FrameUBO& frame) const;
 		// Fills the shadow map, before the passes that light the scene. `depth`: any depth image in its read-only layout
 		void UpdateShadow(VkCommandBuffer cmd, VkDescriptorSetLayout frameLayout, const CloudSettings& clouds, const glm::vec3& camera, const CloudInput& in);
+		// The clouds all around the camera, a part of them each frame (the main view's: every view reads them)
+		void UpdateDome(VkCommandBuffer cmd, VkDescriptorSetLayout frameLayout, const CloudSettings& clouds, const glm::vec3& camera, const CloudInput& in);
 		// Leaves view.History[0] readable by the fragment shaders; false when there is nothing to draw
 		bool Update(VkCommandBuffer cmd, VkDescriptorSetLayout frameLayout, CloudView& view, const CloudSettings& clouds, uint32_t width, uint32_t height, const CloudInput& in);
 
 	private:
-		enum Step { March, Resolve, Shadow, kSteps };
+		enum Step { March, Resolve, Shadow, Dome, kSteps };
 		struct Push;
 
 		bool EnsurePipelines(VkDescriptorSetLayout frameLayout);
@@ -71,10 +76,12 @@ namespace Lunex::VulkanScene {
 		void Noise(VkCommandBuffer cmd, VkDescriptorPool pool, Image3D& image, int kind, int seed);
 		static Push MakePush(const CloudSettings& clouds, const glm::vec3& camera);
 		VkDescriptorSet MakeSet(const CloudInput& in, const Image3D* traced, const Image3D* history, const Image3D& out) const;
-		void Run(VkCommandBuffer cmd, Step step, const CloudInput& in, VkDescriptorSet set, const Push& push, const Image3D& out) const;
+		void Run(VkCommandBuffer cmd, Step step, const CloudInput& in, VkDescriptorSet set, const Push& push, uint32_t width, uint32_t height) const;
 
-		std::unique_ptr<Image3D> m_Shape, m_Detail, m_Weather, m_Shadow;
+		std::unique_ptr<Image3D> m_Shape, m_Detail, m_Weather, m_Shadow, m_Dome, m_Ambient;
 		int m_Seed = 0;
+		uint32_t m_DomeFrame = 0;
+		bool m_DomeFilled = false;
 		VkDescriptorSetLayout m_SetLayout = VK_NULL_HANDLE, m_NoiseSetLayout = VK_NULL_HANDLE;
 		VkPipelineLayout m_Layout = VK_NULL_HANDLE, m_NoiseLayout = VK_NULL_HANDLE;
 		VkPipeline m_Pipelines[kSteps] = {}, m_NoisePipeline = VK_NULL_HANDLE;

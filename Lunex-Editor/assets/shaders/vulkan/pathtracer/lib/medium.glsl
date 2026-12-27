@@ -145,7 +145,7 @@ vec3 mediumLight(vec3 p, vec3 d, float g) {
 	float ldist, share;
 	for (int k = 0; k < near.n; k++) {
 		int i = nearLight(near, k, share);
-		Li = punctualLight(L[i], p, ld, ldist) * share;
+		Li = lightAt(i, p, ld, ldist) * share;
 		float w = luma(Li) * hgPhase(dot(d, ld), g);
 		if (w <= 0.0) continue;
 		sum += w;
@@ -154,7 +154,7 @@ vec3 mediumLight(vec3 p, vec3 d, float g) {
 		else x = (x - q) / max(1.0 - q, 1e-6);
 	}
 	if (chosen < 0) return vec3(0.0);
-	Li = punctualLight(L[chosen], p, ld, ldist);
+	Li = lightAt(chosen, p, ld, ldist);
 	softenLight(L[chosen], p, ul.yz, ld, ldist);
 	// (a light without shadows lights the air through what is around it too, as it does the surfaces)
 	vec3 vis = L[chosen].Cone.w > 0.5 ? vec3(1.0) : visibility(p, ld, ld, ldist);
@@ -172,7 +172,7 @@ vec3 airScatter(vec3 o, vec3 d, float seg, float depthSeg, vec3 trSeg, vec4 u) {
 	vec3 pdf = airDepthPdf(sigmaT, tr, trSeg, depthSeg);
 	vec3 w = sigmaS * tr / max((pdf.r + pdf.g + pdf.b) / 3.0, 1e-8);   // (the density cancels)
 	vec3 sd = hgSample(d, g, u.zw);
-	vec3 sky = envSky(sd, 0.0) * F.EnvDist.w * visibility(p, sd, sd, 1e6);   // (phase over its own pdf: 1)
+	vec3 sky = envSeen(sd, 0.0) * F.EnvDist.w * visibility(p, sd, sd, 1e6);   // (phase over its own pdf: 1)
 	return w * (mediumLight(p, d, g) + sky);
 }
 
@@ -236,7 +236,7 @@ vec3 volumeSegment(vec3 o, vec3 d, float t, out float T, out float mean) {
 		if (where[k] < 0.0) continue;
 		vec3 p = o + d * where[k], sd = hgSample(d, turn[k], rnd4().xy);
 		gSmokeAlbedo = min(pale[k], 1.0);
-		vec3 sky = envSky(sd, 0.0) * F.EnvDist.w * visibility(p, sd, sd, 1e6);
+		vec3 sky = envSeen(sd, 0.0) * F.EnvDist.w * visibility(p, sd, sd, 1e6);
 		glow += clampLuma(safe(worth[k] * (sum[k] / float(POINTS)) * (mediumLight(p, d, turn[k]) + sky)), F.Params.x);
 		gSmokeAlbedo = 0.0;
 	}

@@ -15,6 +15,7 @@
 namespace Lunex::VulkanScene {
 
 	struct TracedLightSettings {
+		bool UseProbes = true;       // (else only the reflections are traced)
 		ProbeSettings Probes;
 		bool Caustics = true;
 	};
@@ -27,10 +28,10 @@ namespace Lunex::VulkanScene {
 			m_World = world;
 		}
 		// Before the upload: the probes' grid and batch, the photon map's buffers (set 0); the frame constants
-		void Place(const glm::vec3& camera, const TracedLightSettings& settings, VulkanPathTracer& tracer, FrameUBO& ubo);
+		void Place(const glm::vec3& camera, const glm::vec3& forward, const TracedLightSettings& settings, VulkanPathTracer& tracer, FrameUBO& ubo);
 		// Outside rendering, before the lighting: probes and photons traced. False when the tracer
-		// cannot trace yet (the probes keep their light, the caustics are left out)
-		bool Update(VkCommandBuffer cmd, VulkanPathTracer& tracer, const PathTraceInput& in);
+		// cannot trace yet (the probes keep their light, the caustics are left out). `reflections`: Lighting/TracedReflections, traced later
+		bool Update(VkCommandBuffer cmd, VulkanPathTracer& tracer, const PathTraceInput& in, const ReflectionTraceRequest& reflections);
 
 		const ProbeVolume& GetProbes() const { return m_Probes; }
 		// Invalid when the caustics are off (the frame constants leave them off then)
@@ -38,6 +39,7 @@ namespace Lunex::VulkanScene {
 
 	private:
 		ProbeVolume m_Probes;
+		bool m_UseProbes = true;
 		uint64_t m_World = 0;
 		CausticMap m_Caustics;
 	};

@@ -23,7 +23,7 @@ namespace Lunex::VulkanScene {
 	struct FrameResources;
 
 	FrameUBO MakeFrameUBO(const VulkanRenderView& view, const glm::mat4& viewProj, const SceneResources& resources,
-		const SceneFrameData& data, bool sunShadow, const SunShadowFit& sun, const glm::mat4& prevViewProj);
+		const SceneFrameData& data, bool sunShadow, const SunShadowFit& sun, const glm::mat4& prevViewProj, bool reflections);   // `reflections`: traced ones will be drawn
 
 	// The user's shaders (Passes/StylePass): their values into frame.Style, and what a texture of one reads (white: none)
 	void UploadStyle(SceneResources& resources, FrameResources& frame, const StyleFrame& style);
