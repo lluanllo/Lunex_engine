@@ -39,7 +39,7 @@ Scene update (`SceneRenderSystem::RenderScene` or `RenderSceneRuntime`), then th
 2. G-buffer: `DeferredRenderer::BeginScene`, `BeginGeometryPass`, `SubmitMesh`, `EndGeometryPass`, `EndScene`. Forward materials (glass, blended, Shader to RGB) are queued.
 3. `DeferredRenderer::ExecuteLightingPass` (`opengl/deferred/lighting.glsl`).
 4. `SceneRenderSystem::RenderPostLighting` / `RenderPostLightingRuntime`: skybox, `DeferredRenderer::RenderForwardPass`, sprites, circles, text, billboard particles.
-5. `DeferredRenderer::ExecutePostProcessing` -> `PostProcessRenderer::Execute`: SSGI, god rays, SSR, motion blur, bloom + lens flare, composite (tone map, gamma, vignette, chromatic aberration).
+5. `DeferredRenderer::ExecutePostProcessing` -> `PostProcessRenderer::Execute`: SSGI, god rays, SSR, motion blur, bloom + lens flare, composite (tone map, gamma, vignette, chromatic aberration). The G-buffer keeps world positions in 32 bits (`GBuffer.cpp`): half floats moved the shadows by half a meter 700 m from the origin. Rays of SSGI and SSR compare against the depth buffer (`ViewZ`), which is cheaper to read.
 6. Editor only: wireframe, `RenderPostLightingOverlays` (grid, billboards, gizmos), selection outline (`OutlineRenderer`).
 
 ### Vulkan raster

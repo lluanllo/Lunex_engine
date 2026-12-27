@@ -8,7 +8,7 @@
  *   RT0 (RGBA16F): Albedo.rgb   + Metallic    (a)
  *   RT1 (RGBA16F): Normal.xyz   + Roughness   (a) [world-space normals, octahedral-encoded or raw]
  *   RT2 (RGBA16F): Emission.rgb + AO          (a)
- *   RT3 (RGBA16F): Position.xyz + Specular    (a) [world-space position]
+ *   RT3 (RGBA32F): Position.xyz + Specular    (a) [world-space position]
  *   RT4 (R32I):    EntityID                        [for editor picking]
  *   Depth:         Depth24Stencil8
  * 

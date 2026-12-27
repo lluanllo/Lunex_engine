@@ -15,7 +15,7 @@ namespace Lunex {
 			FramebufferTextureFormat::RGBA16F,      // RT0: Albedo.rgb + Metallic
 			FramebufferTextureFormat::RGBA16F,      // RT1: Normal.xyz + Roughness
 			FramebufferTextureFormat::RGBA16F,      // RT2: Emission.rgb + AO
-			FramebufferTextureFormat::RGBA16F,      // RT3: Position.xyz + Specular
+			FramebufferTextureFormat::RGBA32F,      // RT3: Position.xyz + Specular (half floats round a world position to 3 cm at 40 m, 0.5 m at 700 m)
 			FramebufferTextureFormat::RED_INTEGER,  // RT4: EntityID
 			FramebufferTextureFormat::RGBA8,        // RT5: Subsurface color + amount
 			FramebufferTextureFormat::RGBA8,        // RT6: Coat / sheen

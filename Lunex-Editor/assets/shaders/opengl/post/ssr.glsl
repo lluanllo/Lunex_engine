@@ -58,9 +58,11 @@ float InterleavedGradientNoise(vec2 pixel) {
 	return fract(52.9829189 * fract(dot(pixel, vec2(0.06711056, 0.00583715))));
 }
 
-vec3 ViewPosAt(vec2 uv) {
-	vec3 world = texture(gPositionSpecular, uv).xyz;
-	return (u_View * vec4(world, 1.0)).xyz;
+// Depth along the view of a depth buffer value (perspective and orthographic). The rays read it at every step
+// instead of the position, which takes four times the memory
+float ViewZ(float depth) {
+	float ndc = depth * 2.0 - 1.0;
+	return (ndc * u_Projection[3][3] - u_Projection[3][2]) / (u_Projection[2][2] - ndc * u_Projection[2][3]);
 }
 
 vec2 ProjectToUV(vec3 viewPos) {
@@ -106,9 +108,10 @@ void main() {
 		if (any(lessThan(uv, vec2(0.0))) || any(greaterThan(uv, vec2(1.0)))) break;
 		if (p.z > -0.01) break; // behind the camera
 
-		if (texture(gDepth, uv).r >= 1.0) { prevP = p; continue; } // sky: keep going
+		float sceneDepth = texture(gDepth, uv).r;
+		if (sceneDepth >= 1.0) { prevP = p; continue; } // sky: keep going
 
-		float sceneZ = ViewPosAt(uv).z;
+		float sceneZ = ViewZ(sceneDepth);
 		float delta = sceneZ - p.z; // > 0 when the ray is behind the surface
 		if (delta > 0.0 && delta < u_Thickness + stepLen) {
 			hit = true;
@@ -125,7 +128,7 @@ void main() {
 	vec3 b = hitP;
 	for (int i = 0; i < BINARY_STEPS; i++) {
 		vec3 mid = (a + b) * 0.5;
-		float sceneZ = ViewPosAt(ProjectToUV(mid)).z;
+		float sceneZ = ViewZ(texture(gDepth, ProjectToUV(mid)).r);
 		if (sceneZ - mid.z > 0.0) b = mid; else a = mid;
 	}
 	vec2 hitUV = ProjectToUV(b);
@@ -133,7 +136,7 @@ void main() {
 	// Verify the refined hit with the real thickness. The coarse test above accepts up to
 	// thickness + stepLen, which lets rays passing *behind* an object count as hits
 	// (stretched reflections).
-	float hitDelta = ViewPosAt(hitUV).z - b.z;
+	float hitDelta = ViewZ(texture(gDepth, hitUV).r) - b.z;
 	if (hitDelta > u_Thickness) { FragColor = vec4(0.0); return; }
 	// Marginal hits (close to the thickness limit) fade out instead of popping on/off
 	float hitFade = 1.0 - smoothstep(u_Thickness * 0.35, u_Thickness, hitDelta);
