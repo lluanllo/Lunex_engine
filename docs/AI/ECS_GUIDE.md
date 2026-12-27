@@ -78,6 +78,19 @@ operator bool() const;                         // only "not null": see traps
 
 `Lunex/src/Scene/SceneLoader.h` (`SceneLoader`) gives the next scene to whoever changes it (`GameSession::ChangeScene`, `SceneSession::SwapRuntimeScene`): ready, half ready, or read at once when nobody asked for it before. `PreloadScene(path)` in a script asks for it.
 
+### Loading screen
+
+`Lunex/src/Scene/SceneChange.h` (`SceneChange`) carries a running game to its first scene and to any other: `GameSession` and `SceneSession` own one each, so the editor's Play shows what the game will. A change asked for with `LoadScene`, a button of the interface or a saved game goes through it unless the scene is ready (`PreloadScene`) or `Enabled` is off.
+
+1. The scene that plays is paused (`Scene::SetPaused`) and the screen comes in. A scene that is ready within 0.12 s is changed without one.
+2. `SceneLoader` works 14 ms a frame. In the exported game the old scene is not drawn once nothing of it is seen.
+3. The scene is changed. The new one is drawn, paused, until its shaders are compiled (Vulkan: materials, and the path tracer's), 120 s at most.
+4. The screen goes away, at once or after a key (`WaitForKey`), and the game goes on. `--host`, `--join`, `--exec` and `--frames` of the exported game count from here.
+
+In a multiplayer game nothing is paused, and no key is waited for: the connection has to be attended.
+
+How it looks: `LoadingScreenConfig` (`Lunex/src/Interface/LoadingView.h`), section `LoadingScreen` of the project file, edited in Settings > Project > Loading Screen. `Interface` is a scene whose canvases replace the built-in look; these variables of the interface are for it: `loading.progress` (0 to 1), `loading.percent`, `loading.stage`, `loading.detail`, `loading.scene`, `loading.tip`. The stages are translated with keys such as `loading.loading_models` and `loading.compiling_shaders`.
+
 | Stage | Where | What |
 |---|---|---|
 | Reading | IO worker | The file into YAML (`SceneReader::Parse`, `Lunex/src/Scene/Serialization/SceneReader.h`) |

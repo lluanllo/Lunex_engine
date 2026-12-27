@@ -62,7 +62,7 @@ Run the editor from `Lunex-Editor/` (see [Build and test](BUILD_AND_TEST.md)). A
 
 | Panel title | Opens with | For |
 |---|---|---|
-| Scene Hierarchy, Properties, Content Browser, Viewport, Settings | always shown | Settings pages: Render, Path Tracing, Raster, World (opens World Nodes), Physics, Viewport, Project (start scene) |
+| Scene Hierarchy, Properties, Content Browser, Viewport, Settings | always shown | Settings pages: Render, Path Tracing, Raster, World (opens World Nodes), Physics, Viewport, Project (start scene, loading screen of the game) |
 | Console | shown at start; the grave accent key | log and commands. One row: search, a switch per kind of message with its count (Trace starts hidden; Script and Compile appear when there are any), clear, and a menu (follow, copy or export what is shown, only one category, new log, PowerShell and CMD tabs). Equal lines in a row count as one; a double click on a line that names a file (`name.cpp(12)`) opens it, shaders at their line. Tab completes a command and what is written shows the ones that match; `script <file>` runs the commands of a text file of the assets folder |
 | Stats | shown at start; F1 or View > Stats | frame time and its breakdown, triangles drawn. On Vulkan raster also the time of each GPU pass, what the levels of detail save, the triangle groups drawn (Triangle groups, the last shading button of the viewport, paints each one). On Vulkan also the video memory by use (textures, geometry, ray structures, images of the frame...) and how many scene textures are kept smaller for lack of room |
 | Settings > Viewport > Editor Performance | Settings panel | frames per second of the editor while you edit (120; 0: no limit) and 10 while another program has the focus (`Lunex-Editor/src/Editor/Preferences/FramePacing.h`). Nothing is held back while a game runs, a scene loads or a test measures |
@@ -133,6 +133,7 @@ Not covered: file operations (create, delete, rename, move, import), anything do
 | Owner of everything, wiring (the `Connect...` functions), frame | `Lunex-Editor/src/Editor/EditorLayer.h`, `.cpp` |
 | Edited and running scene | `Lunex-Editor/src/Editor/Scene/SceneSession.h` (`Edited` is what you edit, `Active` what is shown) |
 | Loading screens | `Lunex-Editor/src/Editor/Loading/EditorLoading.h` (the stages of opening a project or a scene, a piece per frame), `LoadingScreen.h` (what is drawn). A scene is read through `SceneSession::BeginOpen` and `UpdateOpen`; if it fails, the scene that was open stays |
+| Loading screen of the game | `Lunex-Editor/src/Panels/Settings/Pages/LoadingScreenSection.h`: a preview that moves, three layouts, picture, texts, tips, colours, and "Make One to Edit", which writes `Scenes/LoadingScreen.lunex` with the same look to change in the UI Editor. How it works: [Loading screen](ECS_GUIDE.md#loading-screen) |
 | Thumbnails | `Lunex-Editor/src/Panels/ContentBrowser/AssetThumbnailProvider.h`: a mesh is read on a worker, one at a time, and its picture is kept in `Cache/Thumbnails` |
 | Project create, open, save | `Lunex-Editor/src/Editor/Project/ProjectController.h`; `ProjectAutosave` |
 | Selection, entity operations | `Lunex-Editor/src/Editor/Selection/EntitySelection.h`, `Lunex-Editor/src/Editor/Entities/EntityOperations.h` |

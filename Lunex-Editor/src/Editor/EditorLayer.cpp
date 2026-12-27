@@ -187,6 +187,7 @@ namespace Lunex {
 	void EditorLayer::ConnectViewport() {
 		using Path = std::filesystem::path;
 		m_ViewportPanel.SetViews(m_SceneViews);
+		m_ViewportPanel.GetGameUI().SetLoading(m_Scenes.Loading());
 		m_ViewportPanel.SetOnSceneDropCallback([this](const Path& path) { m_Scenes.RequestOpen(path); });
 		m_ViewportPanel.SetOnModelDropCallback([this](const Path& path) { m_AssetPlacement.DropModel(path); });
 		m_ViewportPanel.SetOnMeshAssetDropCallback([this](const Path& path) { m_AssetPlacement.DropMeshAsset(path); });
@@ -304,6 +305,7 @@ namespace Lunex {
 		EditorSettings::RegisterSections({ m_OutlinePreferencesPanel.GetPreferences(), m_GizmoSettingsPanel,
 			m_ContentBrowserPanel.GetPreferences(), m_FramePacing.GetPreferences() });
 		SettingsContext& settings = m_SettingsPanel.GetContext();
+		settings.OnOpenScene = [this](const std::filesystem::path& path) { m_Scenes.RequestOpen(path); };
 		settings.Overlays = &m_OutlinePreferencesPanel.GetPreferences();
 		settings.Pacing = &m_FramePacing.GetPreferences();
 		settings.OnGraphicsAPISwitch = [this](bool vulkan) { SwitchGraphicsAPI(vulkan); };
