@@ -43,6 +43,7 @@ namespace Lunex::UI {
 			{ "Color",     ImVec4(0.427f, 0.412f, 0.153f, 1.0f) },
 			{ "Vector",    ImVec4(0.235f, 0.235f, 0.514f, 1.0f) },
 			{ "Converter", ImVec4(0.141f, 0.384f, 0.514f, 1.0f) },
+			{ "Nature",    ImVec4(0.16f, 0.36f, 0.22f, 1.0f) },
 			{ "Utilities", ImVec4(0.141f, 0.384f, 0.514f, 1.0f) },
 			{ "Displacement", ImVec4(0.235f, 0.235f, 0.514f, 1.0f) },
 			{ "Group",     ImVec4(0.161f, 0.380f, 0.322f, 1.0f) },

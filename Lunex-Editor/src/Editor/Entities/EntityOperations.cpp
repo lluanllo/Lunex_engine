@@ -1,4 +1,5 @@
 #include "stpch.h"
+#include "Nature/Grown.h"
 #include "EntityOperations.h"
 
 #include "Editor/Selection/EntitySelection.h"
@@ -414,6 +415,29 @@ namespace Lunex {
 			entity.AddComponent<MeshCollider3DComponent>().Type = dynamic ? MeshCollider3DComponent::CollisionType::Convex : MeshCollider3DComponent::CollisionType::Concave;
 		}
 		if (mesh->GetImportSettings().ImportLights) AddModelLights(entity, mesh);
+		m_Selection.Select(entity);
+		return entity;
+	}
+
+	Entity EntityOperations::CreateNatureEntity(const std::filesystem::path& path) {
+		if (!m_Scene) return {};
+		bool failed = false;
+		const std::string stored = Project::StoredAssetPath(path.generic_string());
+		const auto grown = Nature::Garden::Get().Find(stored, 0, true, failed);
+		if (!grown) return {};
+		Entity entity = m_Scene->CreateEntity(UniqueName(path.stem().string()));
+		auto& nature = entity.AddComponent<NatureComponent>();
+		nature.Recipe = stored;
+		nature.Shown = grown;
+		auto& mesh = entity.GetComponent<MeshComponent>();
+		mesh.Generated = true;
+		mesh.GeneratedMaterials = grown->Materials;
+		if (grown->Shown) mesh.MeshModel = grown->Shown;
+		if (!entity.HasComponent<MaterialComponent>()) entity.AddComponent<MaterialComponent>();
+		if (!grown->SolidIndices.empty()) {
+			entity.AddComponent<Rigidbody3DComponent>().Type = Rigidbody3DComponent::BodyType::Static;
+			entity.AddComponent<MeshCollider3DComponent>().Type = MeshCollider3DComponent::CollisionType::Concave;
+		}
 		m_Selection.Select(entity);
 		return entity;
 	}

@@ -39,6 +39,7 @@ namespace Lunex {
 		void ReimportMesh(const std::filesystem::path& path);    // .lumesh: import dialog with its settings
 		void DropMeshAsset(const std::filesystem::path& path);   // .lumesh
 		void DropPrefab(const std::filesystem::path& path);      // .luprefab, at the origin
+		void DropNature(const std::filesystem::path& path);      // .lunature
 		Entity PlaceMesh(const Ref<MeshAsset>& mesh);
 		// What the import dialog produced: entities using a replaced asset take it; placed if asked
 		void OnImported(const MeshImportResult& result, bool place);

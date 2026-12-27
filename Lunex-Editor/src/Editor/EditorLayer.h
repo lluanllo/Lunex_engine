@@ -46,6 +46,7 @@
 #include "Panels/Geometry/GeometryNodesPanel.h"
 #include "Panels/AnimGraphPanel.h"
 #include "Panels/BehaviorTreePanel.h"
+#include "Panels/Nature/NaturePanel.h"
 #include "Panels/DataTablePanel.h"
 #include "Panels/World/CloudMapPanel.h"
 #include "Panels/Sequencer/SequencerPanel.h"
@@ -173,6 +174,7 @@ namespace Lunex {
 		GeometryNodesPanel m_GeometryNodesPanel;
 		AnimGraphPanel m_AnimGraphPanel;
 		BehaviorTreePanel m_BehaviorTreePanel;
+		NaturePanel m_NaturePanel;
 		DataTablePanel m_DataTablePanel;
 		CloudMapPanel m_CloudMapPanel;
 		SequencerPanel m_SequencerPanel{ m_Selection };

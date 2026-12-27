@@ -132,11 +132,11 @@ namespace Lunex {
 	void ScatterTool::AddFile(const std::filesystem::path& file) {
 		std::filesystem::path path = file;
 		std::string extension = ExtensionOf(path);
-		if (extension != ".lumesh" && extension != ".luprefab") {
+		if (extension != ".lumesh" && extension != ".luprefab" && extension != ".lunature") {
 			std::error_code ec;
 			path.replace_extension(".lumesh");
 			if (!std::filesystem::exists(path, ec)) {
-				LNX_LOG_WARN("Scatter: {0} can't be painted (meshes and prefabs can; import the model first)", file.filename().string());
+				LNX_LOG_WARN("Scatter: {0} can't be painted (meshes, prefabs and nature can; import the model first)", file.filename().string());
 				return;
 			}
 		}
@@ -177,6 +177,7 @@ namespace Lunex {
 		const std::vector<Entity> selected(m_Selection.GetAll().begin(), m_Selection.GetAll().end());
 		Entity first;
 		if (ExtensionOf(brush.File) == ".luprefab") first = m_Operations.InstantiatePrefab(brush.File, glm::vec3(0.0f));
+		else if (ExtensionOf(brush.File) == ".lunature") first = m_Operations.CreateNatureEntity(brush.File);
 		else if (Ref<MeshAsset> mesh = MeshAsset::LoadShared(brush.File)) first = m_Operations.CreateMeshEntity(mesh);
 		if (first) {
 			brush.Copy = m_Operations.Copy({ first });

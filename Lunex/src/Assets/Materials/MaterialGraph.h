@@ -49,6 +49,9 @@ namespace Lunex {
 		inline constexpr const char* TimeNode       = "Mat.Time";
 
 		// ---- Texture ----
+		inline constexpr const char* NatureSurfaceNode = "Mat.NatureSurface";   // (Nature: bark, leaves, stone...)
+		inline constexpr const char* NatureGrowthNode  = "Mat.NatureGrowth";
+		inline constexpr const char* NatureGlowNode    = "Mat.NatureGlow";
 		inline constexpr const char* ImageTexture   = "Mat.ImageTexture";
 		inline constexpr const char* NoiseTexture   = "Mat.NoiseTexture";
 		inline constexpr const char* VoronoiTexture = "Mat.VoronoiTexture";

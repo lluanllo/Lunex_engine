@@ -73,6 +73,7 @@ Run the editor from `Lunex-Editor/` (see [Build and test](BUILD_AND_TEST.md)). A
 | Take a Picture | View > Take a Picture | the scene as the viewport shows it, without the editor over it, in a PNG of the size you want (up to 4K) in `<project>/Pictures`. Frames: how many are drawn before it; with the path tracer each one adds samples. Vulkan (`Lunex-Editor/src/Editor/Viewport/ScenePicture.h`) |
 | Timeline | shown at start; View > Timeline | playback bar |
 | Node Editor, Blueprint, Geometry Nodes, Animation Graph, Behavior Tree, Data Table, Audio, Music | double-click the asset (or create it) | asset editors; `*` in the title means unsaved |
+| Nature | double-click a `.lunature`, or "Edit In Nature" in Properties | plants, rocks and crystals: parts on the left, live preview in the middle (click a piece to choose its part; drag the green point for the length, the orange one for the width), values on the right. Variations shows others of its kind; Place In Scene puts it in front of the camera |
 | Sequencer | the asset, or View > Sequencer (cinematics) | cinematics |
 | Animation Editor | a `.luanim`, or View > Animation Editor | keys, curves, NLA strips |
 | UI Editor | View > UI Editor | interface layout, variables, translations |

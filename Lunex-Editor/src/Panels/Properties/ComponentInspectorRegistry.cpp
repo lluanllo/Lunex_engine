@@ -40,6 +40,7 @@ namespace Lunex {
 				Entry<SpriteRendererComponent>("Sprite Renderer", DrawSpriteRenderer, "A picture in the world"),
 				Entry<CircleRendererComponent>("Circle Renderer", DrawCircleRenderer, "A disc or a ring"),
 				Entry<TextComponent>("Text", DrawTextRenderer, "Letters in the world"),
+				Entry<NatureComponent>("Nature", DrawNature, "A plant, a rock or a crystal made in the Nature panel"),
 				Entry<GeometryNodesComponent>("Geometry Nodes", DrawGeometryNodes, "Makes or changes the mesh with nodes"),
 				Entry<VolumeComponent>("Volume", DrawVolume, "Fog or smoke inside a box"),
 				Entry<GasDomainComponent>("Gas Domain", DrawGasDomain, "The box where fire and smoke are simulated"),

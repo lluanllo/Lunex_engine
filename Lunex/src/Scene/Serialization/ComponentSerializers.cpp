@@ -13,7 +13,7 @@ namespace Lunex::ComponentSerializers {
 			Rigidbody3D(), BoxCollider3D(), SphereCollider3D(), CapsuleCollider3D(), MeshCollider3D(),
 			CylinderCollider3D(), ConeCollider3D(), CharacterController3D(),
 			Mesh(), Material(), Light(), Texture(), Script(), Relationship(), Environment(), Text(),
-			GeometryNodes(), Terrain(), Volume(), GasDomain(), GasSource(), BoneAttachment(), Rig(), Armature(), SkinWeights(), ShapeKeys(),
+			GeometryNodes(), Nature(), Terrain(), Volume(), GasDomain(), GasSource(), BoneAttachment(), Rig(), Armature(), SkinWeights(), ShapeKeys(),
 			GameplayTags(), Interactable(), Interactor(), BehaviorTree(), Sequence(), Hidden(), PrefabLink(),
 			NavMeshVolume(), NavModifier(), NavLink(), NavObstacle(), NavAgent(), Perception(),
 			Curve(), Route(), Footsteps(),

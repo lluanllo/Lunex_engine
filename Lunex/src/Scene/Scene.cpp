@@ -40,6 +40,7 @@
 #include "Scene/Systems/ClothSystem.h"
 #include "Scene/Systems/CableSystem.h"
 #include "Scene/Systems/GeometryNodesSystem.h"
+#include "Scene/Systems/NatureSystem.h"
 #include "Scene/Systems/TerrainSystem.h"
 #include "Scene/Systems/VolumeSystem.h"
 #include "Scene/Systems/DecalSystem.h"
@@ -86,6 +87,11 @@ namespace Lunex {
 		auto terrain = std::make_unique<TerrainSystem>();
 		terrain->OnAttach(m_Context);
 		m_Systems.push_back(std::move(terrain));
+
+		// Nature (priority: 50) - plants and rocks, before the geometry nodes that may take them
+		auto nature = std::make_unique<NatureSystem>();
+		nature->OnAttach(m_Context);
+		m_Systems.push_back(std::move(nature));
 
 		// Geometry Nodes (priority: 50) - procedural meshes, before physics and rendering read them
 		auto geometryNodes = std::make_unique<GeometryNodesSystem>();
@@ -769,6 +775,12 @@ namespace Lunex {
 
 	template<>
 	void Scene::OnComponentAdded<BlueprintComponent>(Entity entity, BlueprintComponent& component) {
+	}
+
+	template<>
+	void Scene::OnComponentAdded<NatureComponent>(Entity entity, NatureComponent& component) {
+		// What it shows goes through the mesh component
+		if (!entity.HasComponent<MeshComponent>()) entity.AddComponent<MeshComponent>();
 	}
 
 	template<>

@@ -22,7 +22,7 @@ Estados: **hecho**, **en curso**, **pendiente**.
 | R | Geometría virtual (como Nanite), también para los rayos | B2 | hecho |
 | S | Trazado de rayos en tiempo real, hasta poder jugar TOLLWORKS con él | R | en curso |
 | T | TOLLWORKS otra vez, hecho desde el editor: arte, mapa, armas, física nueva y todo el audio | P–S | hecho |
-| U | Vegetación procedural: un panel propio, de una brizna de hierba a una secuoya | I, R | pendiente, la siguiente |
+| U | Naturaleza procedural: un panel propio para plantas, flores, rocas, acantilados y cristales | I, R | en curso: panel, 46 recetas, materiales, niveles y colisión hechos; faltan viento y nodos de geometría |
 
 La fase K se reparte: en cada fase se rehacen los paneles que toca, y lo general (tema, launcher, carga) va en la suya.
 
@@ -175,14 +175,17 @@ Lo que hay: simulación en CPU, con cuerpos rígidos o en GPU (`Lunex/src/Scene/
 
 **Se acepta cuando:** se juega una partida entera en la versión exportada con todo lo anterior y cada recurso tiene su origen y licencia apuntados.
 
-## U. Vegetación procedural
+## U. Naturaleza procedural: plantas, rocas y cristales
 
 Pedido el 2026-12-27: crear dentro de Lunex cualquier planta y lo que deja en el suelo, sin salir a otro programa.
 
 - **Un panel solo para esto**, con vista propia: se parte de una especie o de cero, se mueven sus valores y la planta cambia al momento. Lo importante se arrastra en la vista (altura, copa, inclinación, dónde empiezan las ramas).
 - **De todo**: hierba, helechos, flores, arbustos, trepadoras; árboles de todo tipo hasta una secuoya; ramas sueltas, troncos caídos, tocones, raíces a la vista. Con corteza de verdad: grietas, placas, corteza que se suelta, musgo, hongos, cortes y nudos.
+- **Rocas** (ampliado el mismo día): cantos, piedras rotas, bloques, paredes de acantilado, estratos, columnas de basalto, grava. **Cristales y minerales**: racimos de cuarzo, geodas, vetas que brillan dentro de la roca con cristales que salen de ellas.
+- **De otro mundo**: bulbos, tentáculos, espirales, membranas, vainas y venas, puntas o manchas con luz propia.
+- **Materiales propios**: corteza, hoja, pétalo, roca, cristal y veta, hechos con nodos y con sus colores en el mismo panel.
 - **Por niveles** (tronco, ramas, ramitas, hojas), cada uno con su reparto, su ángulo, su curva y su grosor; la planta busca la luz, cede a su peso y rodea lo que tiene al lado. Cada semilla da un ejemplar distinto de la misma especie.
 - **Es un asset** y también nodos de geometría: el panel y los nodos usan el mismo generador, y el resultado se puede seguir trabajando con el resto de nodos.
 - **Se usa como lo demás**: el pincel de dispersión, las instancias, los niveles de detalle (con una imagen de lejos), el viento de los Force Field, la colisión del tronco, la destrucción, scripts, blueprints y el juego exportado.
 
-**Se acepta cuando:** en el panel se hacen, sin tocar código ni importar nada, una brizna de hierba, un helecho, un roble, una secuoya y un tronco caído con la corteza suelta; se pinta un bosque con ellos y se mueve con el viento, con su coste medido en Vulkan y visto en OpenGL y en el trazador.
+**Se acepta cuando:** en el panel se hacen, sin tocar código ni importar nada, una brizna de hierba, un helecho, una flor, un roble, una secuoya, un tronco caído con la corteza suelta, una roca, una pared de acantilado, un racimo de cuarzo, una veta que brilla y una planta alienígena; se pinta un bosque con ellos y se mueve con el viento, con su coste medido en Vulkan y visto en OpenGL y en el trazador.

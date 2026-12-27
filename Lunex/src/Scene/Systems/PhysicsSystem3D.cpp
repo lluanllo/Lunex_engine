@@ -1,4 +1,5 @@
 #include "stpch.h"
+#include "Nature/Grown.h"
 #include "PhysicsSystem3D.h"
 #include "Physics/Cable/RopeLimit.h"
 #include "Core/FrameProfiler.h"
@@ -380,6 +381,16 @@ namespace Lunex {
 						collider->SetOffset({ 0.0f, ground->GetMiddle(), 0.0f });
 						m_Terrains[e] = std::move(ground);
 						created = true;
+					}
+					else if (const auto* nature = m_Context->Registry->try_get<NatureComponent>(e); nature && nature->Shown) {
+						// (only its trunks and its stone: nobody bumps into a leaf)
+						std::vector<glm::vec3> points = nature->Shown->SolidPoints;
+						for (glm::vec3& p : points) p *= transform.Scale;
+						if (!points.empty()) {
+							if (mc3d.Type == MeshCollider3DComponent::CollisionType::Convex) collider->CreateConvexHullShape(points);
+							else collider->CreateTriangleMeshShape(points, nature->Shown->SolidIndices);
+							created = true;
+						}
 					}
 					else if (auto shape = MeshShapeOf(e, key) ? MeshShapes::Get(key) : nullptr) {
 						collider->UseShape(std::move(shape), mc3d.Type == MeshCollider3DComponent::CollisionType::Convex

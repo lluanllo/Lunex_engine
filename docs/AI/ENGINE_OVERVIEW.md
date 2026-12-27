@@ -87,6 +87,7 @@ Everything in `Lunex/src`, `Lunex-Editor/src` and `Lunex-Runtime/src` is interna
 | Snow, sand, ash, mud: prints, heaps, craters, snowfall | Done on the CPU, drawn by every renderer as a mesh; one height per place (no caves, no loose grains but the dust), 61 x 61 m at 6 cm in one | `Lunex/src/Scene/Systems/LooseGroundSystem.h`, `Lunex/src/Physics/Loose/LooseField.h` |
 | Decals: any material painted over the surfaces, placed by hand or left by the game | Done on Vulkan (raster and path tracer); not on OpenGL | `Lunex/src/Renderer/Decals/DecalList.h`, `Lunex/src/Scene/Systems/DecalSystem.h`, `Lunex-Editor/src/Viewport/DecalTool.h` |
 | Shaders of the user (`.lushader`): light, effects over the image, surfaces | Done on both raster APIs; the path tracer has surfaces and effects, with its own light | `Lunex/src/Renderer/Style/ShaderCode.h`, `ShaderFiles.h`, `StyleFrame.h`, `Lunex-Editor/src/Editor/Code/CodeWorkspace.h` |
+| Nature: plants, trees, flowers, rocks, cliffs, crystals from a recipe | Done on both raster APIs and the path tracer | `Lunex/src/Nature/`, `Lunex-Editor/src/Panels/Nature/NaturePanel.h` |
 | 2D physics (Box2D) | Partial: no layers, queries or contact events for scripts | `Lunex/src/Scene/Systems/PhysicsSystem2D.h` |
 
 ### Animation

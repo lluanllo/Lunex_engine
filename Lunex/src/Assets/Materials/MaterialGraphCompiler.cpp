@@ -331,6 +331,11 @@ namespace Lunex::MaterialGraph {
 		return true;
 	}
 
+	// (apart from the library: the materials without these nodes keep their code, and what was compiled of it)
+	static std::string NatureLibrary(const std::string& body) {
+		return body.find("lnx_nature_") != std::string::npos ? ShaderSource::Load("material_graph/nature.glsl") : std::string();
+	}
+
 	CompiledGraph Compile(const NodeGraph& graph) {
 		CompiledGraph out;
 		GlslGenerator gen(graph, out);
@@ -373,6 +378,7 @@ namespace Lunex::MaterialGraph {
 		code.reserve(32 * 1024);
 		code += ShaderSource::Load("material_graph/library.glsl");
 		code += GetExpressionLibrary();
+		code += NatureLibrary(gen.Body());
 		code += out.Functions;
 		code += "\nLnxBSDF lnx_evaluate_graph() {\n";
 		code += gen.Body();
@@ -402,6 +408,7 @@ namespace Lunex::MaterialGraph {
 		code.reserve(32 * 1024);
 		code += ShaderSource::Load("material_graph/library.glsl");
 		code += GetExpressionLibrary();
+		code += NatureLibrary(gen.Body());
 		code += out.Functions;
 		code += "\nvec4 lnx_preview(int target) {\n";
 		code += gen.Body();

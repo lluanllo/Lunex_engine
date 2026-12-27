@@ -60,6 +60,7 @@ namespace Lunex::MaterialGraph {
 			NodeTypes::RegisterColorNodeTypes(reg);
 			NodeTypes::RegisterVectorNodeTypes(reg);
 			NodeTypes::RegisterConverterNodeTypes(reg);
+			NodeTypes::RegisterNatureNodeTypes(reg);
 			RegisterExpressionNodes(r);
 			NodeTypes::RegisterLegacyNodeTypes(reg);
 			return r;

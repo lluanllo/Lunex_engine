@@ -55,6 +55,7 @@ namespace Lunex::EditorLayouts {
 			{ "###AnimGraphPanel", Area::Center, "Viewport" },
 			{ "###BehaviorTreePanel", Area::Center, "Viewport" },
 			{ "###GeometryNodesPanel", Area::Center, "Viewport" },
+			{ "###NaturePanel", Area::Center, "Viewport" },
 			{ "###SoundGraphPanel", Area::Center, "Viewport" },
 			{ "###DataTablePanel", Area::Center, "Viewport" },
 			{ "###AudioEditor", Area::Center, "Viewport" },

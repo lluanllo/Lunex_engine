@@ -114,6 +114,7 @@ namespace Lunex {
 		// ---- Callbacks ----
 		void SetOnSceneDropCallback(PathCallback callback) { m_OnSceneDrop = std::move(callback); }
 		void SetOnModelDropCallback(PathCallback callback) { m_OnModelDrop = std::move(callback); }
+		void SetOnNatureDropCallback(PathCallback callback) { m_OnNatureDrop = std::move(callback); }
 		void SetOnMeshAssetDropCallback(PathCallback callback) { m_OnMeshAssetDrop = std::move(callback); }
 		void SetOnPrefabDropCallback(PathCallback callback) { m_OnPrefabDrop = std::move(callback); }
 		// "Frame Selected" from the context menu
@@ -177,7 +178,7 @@ namespace Lunex {
 		glm::vec2 m_ViewportSize = { 0.0f, 0.0f };
 		glm::vec2 m_ViewportBounds[2] = { glm::vec2(0.0f), glm::vec2(0.0f) };
 
-		PathCallback m_OnSceneDrop, m_OnModelDrop, m_OnMeshAssetDrop, m_OnPrefabDrop;
+		PathCallback m_OnSceneDrop, m_OnModelDrop, m_OnMeshAssetDrop, m_OnPrefabDrop, m_OnNatureDrop;
 		std::function<void()> m_OnFocus, m_OnCameraToView;
 	};
 

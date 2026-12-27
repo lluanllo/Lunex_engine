@@ -1,4 +1,6 @@
 #include "stpch.h"
+#include "Nature/Presets.h"
+#include "Panels/Nature/NaturePanel.h"
 #include "EntityCreateMenu.h"
 #include "InterfaceElements.h"
 
@@ -296,6 +298,15 @@ namespace Lunex {
 			};
 			for (const Shape& shape : shapes)
 				items.push_back({ "Shapes", shape.Name, shape.Help, Icon::EntityMesh, kMesh, [&c, &shape] { c.Created = MeshEntity(c.World, c.Operations, shape.Name, shape.Type); } });
+
+			// (one file of each preset: the next ones are more of the same)
+			for (const Nature::Preset& preset : Nature::Presets())
+				items.push_back({ "Nature", preset.Name, preset.Help, Icon::Child, kPath, [&c, &preset] {
+					const std::filesystem::path folder = Project::GetActiveAssetDirectory() / "Nature";
+					std::filesystem::path path = folder / (std::string(preset.Name) + Nature::kAssetExtension);
+					if (!std::filesystem::exists(path)) { const Nature::Recipe recipe = preset.Make(); path = NaturePanel::CreateIn(folder, preset.Name, &recipe); }
+					if (!path.empty()) c.Created = c.Operations.CreateNatureEntity(path);
+				} });
 
 			items.push_back({ "Terrain", "Terrain", "Flat ground to sculpt and paint", Icon::Raster, kPath, [&c] { c.Created = TerrainActions::Create(c.World, c.Operations.UniqueName("Terrain")); } });
 			// Blender's A.N.T. Landscape: a terrain shaped by a preset's geometry nodes

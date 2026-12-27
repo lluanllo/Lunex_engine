@@ -61,6 +61,7 @@ Exported games rewrite absolute paths (see [Export](#export)).
 | `.lurig` | rig: constraints, IK, drivers | `RigAsset` | rig inspector | rig inspector | `RigComponent::RigAsset` |
 | `.luanimgraph` | animation graph | `AnimGraphAsset` | New > Animation Graph, Animator inspector | graph panel | `AnimatorComponent::Graph` |
 | `.lugeo` | geometry node graph | `Lunex/src/Geometry/Asset/GeometryNodesAsset.h` | New > Geometry Nodes | node panel | `GeometryNodesComponent::GraphPath` |
+| `.lunature` | recipe of a plant, a rock or a crystal | `Lunex/src/Nature/NatureAsset.h` | New > Nature, + Create > Nature (46 made) | Nature panel | `NatureComponent::Recipe`, scatter brush |
 | `.lublueprint` | visual script | `BlueprintAsset` in `Lunex/src/Scripting/Blueprint/Blueprint.h` | New > Blueprint | blueprint editor | `BlueprintComponent::BlueprintPath` |
 | `.lubehavior` | behavior tree and blackboard | `BehaviorTree` in `Lunex/src/AI/BehaviorTree.h` | New > Behavior Tree | tree editor | `BehaviorTreeComponent::Tree` |
 | `.lusequence` | cinematic | `Sequence` in `Lunex/src/Cinematics/Sequence.h` | New > Sequence | sequencer | `SequenceComponent::Sequence` |
@@ -183,6 +184,16 @@ Follow Checker Texture (`CheckerTexture`):
 ### Add a geometry node
 
 Follow Decimate (`Geo.Decimate`): in the category's Register function (`Lunex/src/Geometry/Nodes/MeshOperationNodes.cpp`), call `defs.Add` with type name, title, category, colour, width, a build lambda (sockets) and an exec lambda (`ExecContext`: `Geometry`, `Int`, `Float`, `Output`). The algorithm goes in `Lunex/src/Geometry/Operations`. A new category file needs its Register function declared in `Lunex/src/Geometry/Nodes/NodeDefinitions.h` and called in `NodeDefinitions.cpp`; add the file, then run premake.
+
+## Nature: plants, rocks and crystals
+
+A `.lunature` is a `Nature::Recipe` (`Lunex/src/Nature/Recipe.h`): a tree of parts, each of a kind (`Kind`: Stem, Leaf, Body, Plate, Rock, Crystal) that puts its pieces on the ground or on the pieces of another part. A grass blade is one part; the oak is trunk, limbs, branches, twigs and leaves.
+
+- **Values.** `Lunex/src/Nature/Params.cpp` describes every one (name, group, limits, usual value, the kinds that have it). The panel, the file and the builder read that table: a new value is one line there and its use in `Lunex/src/Nature/Parts/`. The file has only what differs from the usual value.
+- **Building.** `Nature::Build` (`Lunex/src/Nature/Builder.h`) has no state and no GPU: it runs on a worker (`Nature::Growing`), can be stopped, and the same recipe and seed give the same shape. `Nature::Finish` makes the model on the graphics thread. `Nature::Garden` shares one result between all the entities with the same file and variation.
+- **Triangles.** They follow the real thickness of each stem and the Detail of each part, more than `kMaxTriangles` are not made, and what is far has its own levels (`Lunex/src/Nature/Parts/Far.cpp`): fewer and larger leaves that cover the same area, because a simplifier deletes loose leaves. They reach the renderer through `Mesh::SetLods`.
+- **Looks.** Each part has a material made of nodes (`Lunex/src/Nature/Looks.h`) with the nodes Nature Surface, Nature Growth and Nature Glow (category Nature, `Lunex-Editor/assets/shaders/material_graph/nature.glsl`). "Edit As Nodes" writes it to a `.lumat` that the part uses from then on. Vertex colour and the second UV carry what those nodes need: do not overwrite them.
+- **A new species** is a function in `Lunex/src/Nature/Presets.cpp`; `Lunex-Tests/src/suites/NatureTests.cpp` builds them all. With `NATURE_OBJ=<folder>` the suite also writes each one as OBJ.
 
 ## Animation
 

@@ -243,7 +243,7 @@ namespace Lunex::VulkanScene {
 		g.Vertices = UploadStatic(PackVertices(mesh.GetVertices()).data(), mesh.GetVertices().size() * sizeof(GpuVertex), VK_BUFFER_USAGE_VERTEX_BUFFER_BIT | RayTracingUsage());
 		g.Indices = UploadStatic(mesh.GetIndices().data(), mesh.GetIndices().size() * sizeof(uint32_t), VK_BUFFER_USAGE_INDEX_BUFFER_BIT | RayTracingUsage());
 		if (mesh.IsSkinned() && mesh.GetBoneIDs().size() == mesh.GetVertices().size()) g.Bones = UploadBones(mesh);
-		const ShadowLod lod = BuildShadowLod(mesh.GetVertices(), mesh.GetIndices());
+		const ShadowLod lod = mesh.GetLods() ? ShadowLod{} : BuildShadowLod(mesh.GetVertices(), mesh.GetIndices());
 		if (!lod.Indices.empty()) {
 			g.CoarseIndices = UploadStatic(lod.Indices.data(), lod.Indices.size() * sizeof(uint32_t), VK_BUFFER_USAGE_INDEX_BUFFER_BIT);
 			g.CoarseIndexCount = static_cast<uint32_t>(lod.Indices.size());
@@ -253,7 +253,13 @@ namespace Lunex::VulkanScene {
 		shared.CoarseIndices = g.CoarseIndices; shared.CoarseIndexCount = g.CoarseIndexCount; shared.CoarseCell = g.CoarseCell;
 		shared.Key = g.Key;
 		shared.UvSize = g.UvSize = MeasureUv(mesh);
-		ScheduleLods(mesh, g.Share, g.Key);
+		if (const Ref<const MeshLods>& own = mesh.GetLods()) {
+			g.LodIndices = shared.LodIndices = UploadStatic(own->Indices.data(), own->Indices.size() * sizeof(uint32_t), VK_BUFFER_USAGE_INDEX_BUFFER_BIT | RayTracingUsage());
+			shared.Lods.Count = static_cast<int>(std::min<size_t>(own->Levels.size(), kMaxMeshLods));
+			std::copy_n(own->Levels.begin(), shared.Lods.Count, shared.Lods.Level);
+			g.Lods = shared.Lods;
+		}
+		else ScheduleLods(mesh, g.Share, g.Key);
 		return &(m_Meshes[&mesh] = g);
 	}
 
