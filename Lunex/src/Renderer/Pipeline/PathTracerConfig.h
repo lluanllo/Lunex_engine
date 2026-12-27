@@ -42,6 +42,7 @@ namespace Lunex {
 		bool  SplitShare = true;          // samples traced at once share the surface they see
 		bool  RefineSlivers = true;       // long thin triangles are cut for the rays (same surface); when a mesh is loaded
 		int   RefitLimit = -1;            // structures of skinned meshes: built again when the updates cost more than that (-1), or after so many
+		bool  SlowFarPoses = true;           // skinned meshes that look small, or are out of the picture, are not posed every frame
 		bool  OpacityMicromaps = true;    // alpha tested surfaces: the opacity goes into the structure (VK_EXT_opacity_micromap)
 		bool  SkipStillTlas = true;       // the top level structure is not built again when nothing in it changed
 		bool  TraversalProbe = false;     // GPU time of the traversal alone (costs three more rays per pixel)
@@ -89,7 +90,7 @@ namespace Lunex {
 	// Every field by name (project files, experiments)
 	#define LNX_PATH_TRACER_FIELDS(X) \
 		X(MaxBounces) X(RealtimeBounces) X(SamplesPerPixel) X(AdaptiveSamples) X(AdaptiveMax) X(MaxSamples) X(RenderScale) X(MovingScale) X(Denoise) X(Denoiser) X(DlssQuality) X(DenoiseGuides) X(Progressive) X(ClampIndirect) \
-		X(TintedShadows) X(SunAngle) X(LightRadius) X(InvocationReorder) X(ReorderPolicy) X(SkipStillTlas) X(OpacityMicromaps) X(RefitLimit) X(RefineSlivers) X(SplitPaths) X(SplitBatch) X(SplitShare) X(SplitSeconds) X(SplitChain) X(SplitJobs) X(SplitOne) X(SplitWaves) X(SplitInline) X(TraversalProbe) X(DebugView) \
+		X(TintedShadows) X(SunAngle) X(LightRadius) X(InvocationReorder) X(ReorderPolicy) X(SkipStillTlas) X(OpacityMicromaps) X(RefitLimit) X(SlowFarPoses) X(RefineSlivers) X(SplitPaths) X(SplitBatch) X(SplitShare) X(SplitSeconds) X(SplitChain) X(SplitJobs) X(SplitOne) X(SplitWaves) X(SplitInline) X(TraversalProbe) X(DebugView) \
 		X(FilterTemporal) X(FilterReproject) X(FilterReject) X(FilterSpatial) X(FilterVariance) X(FilterTaa) X(FilterThrough) X(FilterDirect) X(CountRays) X(FilterDetail) \
 		X(FilterVersion) X(FilterWide) X(FilterPasses) X(StrictHistory) X(AntiLag) X(AntiLagThreshold) X(HistoryFrames) \
 		X(LightTree) X(OneShadowRay) X(ReuseDirect) X(Caustics) X(CausticPhotons) X(CausticRadius) X(CausticLimit) X(RadianceCache) X(CacheWhenStill) X(CacheAuto) X(CacheSkipShading) X(CacheVoxelPixels) X(CacheMinSamples) X(CacheHistory)

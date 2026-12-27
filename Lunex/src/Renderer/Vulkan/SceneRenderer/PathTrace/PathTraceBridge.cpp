@@ -68,7 +68,7 @@ namespace Lunex::VulkanScene {
 		if (glows && !t.UniformEmission) t.Emission = gb.Emission;
 		// (not what is known by the numbers of its triangles: lights, cut-outs with their opacity in the structure)
 		const bool wholeOnly = glows || (gb.Compiled && gb.Compiled->AlphaByUV);
-		if (!wholeOnly && !t.Dynamic && !t.Skinned && g.Lods.Count > 0 && g.LodIndices.Handle) {
+		if (!wholeOnly && !t.Dynamic && g.Lods.Count > 0 && g.LodIndices.Handle) {
 			t.Lods = g.Lods.Level;
 			t.LodCount = g.Lods.Count;
 			t.LodIndices = g.LodIndices.Handle;

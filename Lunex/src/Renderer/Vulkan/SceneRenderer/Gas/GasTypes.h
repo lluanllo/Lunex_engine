@@ -55,6 +55,7 @@ namespace Lunex::VulkanScene {
 		uint32_t Epoch = 0;
 		double Time = 0.0;
 		float Distance = 0.0f;
+		float Size = 1.0f;                 // on screen, of half the picture
 		bool Visible = true, CastsShadow = true;
 		std::vector<Mover> Sources, Solids;   // of Data.Sources and Data.Solids
 		std::vector<float> Inherit;           // share of its own speed each source gives to the gas

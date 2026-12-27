@@ -25,6 +25,9 @@ namespace Lunex::VulkanScene {
 		constexpr uint64_t kForgetAfter = 300;   // frames without being gathered
 		constexpr float kShortest = 1.0f / 90.0f, kLongest = 1.0f / 40.0f;   // seconds of a step
 		constexpr float kUnseen = 1.0f / 33.0f;  // of one that is out of the view: about half as many
+		// What looks small burns as well with half the steps. They take turns, so that they do not all fall in the same frame
+		constexpr float kSmall = 0.3f, kSmallPace = 1.0f / 50.0f;
+		constexpr uint64_t kRelight = 8;         // frames without a step until its light is worked out again
 		constexpr float kJump = 60.0f;           // m/s: what goes faster was put somewhere else
 		constexpr int kSmooth = 2, kSmoothCoarsest = 10;
 
@@ -413,6 +416,8 @@ namespace Lunex::VulkanScene {
 			GasDomain& domain = domains[i];
 			Volume& v = m_Volumes[domain.Id];
 			const bool moves = v.LastFrame != frame;   // (the other views show what the first one did)
+			const bool small = domain.Size < kSmall;
+			const double first = 1.01 * (small ? kUnseen : kShortest);   // a new one steps at once: what lights it now can be over in a few frames
 			v.LastSeen = frame;
 			if (!v.Medium[0] || !(v.Grid == domain.Grid)) {
 				if (v.NoMemory && v.Grid == domain.Grid) continue;
@@ -421,10 +426,10 @@ namespace Lunex::VulkanScene {
 				v.LastSeen = frame;
 				if (!made) continue;
 				v.Epoch = domain.Epoch;
-				v.Time = domain.Time - 1.01 * kShortest;   // (what lights it now can be over in a few frames)
+				v.Time = domain.Time - first;
 			}
 			v.Grid.CellSize = domain.Grid.CellSize;
-			if (v.Fresh || v.Epoch != domain.Epoch) { v.Epoch = domain.Epoch; v.Time = domain.Time - 1.01 * kShortest; Clear(cmd, v); }
+			if (v.Fresh || v.Epoch != domain.Epoch) { v.Epoch = domain.Epoch; v.Time = domain.Time - first; Clear(cmd, v); }
 			if (moves) {
 				// (where things were a while ago says nothing of how fast they go now)
 				if (frame - v.LastFrame > 1 || v.Asleep) v.Placed.clear();
@@ -436,9 +441,10 @@ namespace Lunex::VulkanScene {
 			const double pending = domain.Time - v.Time;
 			int steps = 0;
 			float seconds = 0.0f;
-			if (moves && pending >= (domain.Visible ? kShortest : kUnseen)) {
-				steps = domain.Visible && pending > kLongest ? 2 : 1;
-				seconds = std::min(static_cast<float>(pending) / static_cast<float>(steps), domain.Visible ? kLongest : 1.3f * kUnseen);
+			const bool turn = !small || pending > 1.3 * kUnseen || ((frame + domain.Id) & 1) == 0;
+			if (moves && turn && pending >= (!domain.Visible ? kUnseen : small ? kSmallPace : kShortest)) {
+				steps = domain.Visible && pending > (small ? 1.3f * kUnseen : kLongest) ? 2 : 1;
+				seconds = std::min(static_cast<float>(pending) / static_cast<float>(steps), domain.Visible && !small ? kLongest : 1.3f * kUnseen);
 				v.Time = domain.Time;
 			}
 			else if (pending < 0.0) v.Time = domain.Time;
@@ -458,7 +464,7 @@ namespace Lunex::VulkanScene {
 				if (fed) v.LastFed = v.Steps;
 				Step(pc, active, s == 0);
 			}
-			if (moves) LightUp(pc, active, slot);
+			if (moves && (steps > 0 || frame - v.Lit >= kRelight)) { v.Lit = frame; LightUp(pc, active, slot); }
 			m_Active.push_back(active);
 			draws = draws || domain.Visible;
 		}

@@ -253,7 +253,7 @@ namespace Lunex::PathTrace::Stages {
 			if (item.IndexCount < 3 || item.VertexCount < 3) continue;
 			SkinnedMesh* skin = itemSkin[i];
 			const bool micromap = !skin && cfg.OpacityMicromaps && Ext.CmdBuildMicromaps && item.Graph && item.Graph->AlphaByUV && !item.Graph->Transmissive && !item.Graph->UsesTime && item.Source && !item.Dynamic;
-			TracedMesh traced{ skin ? &skin->Bvh : nullptr };
+			TracedMesh traced{ skin ? &skin->Bvh : nullptr, skin ? skin->Lod : -1 };
 			if (!skin && item.LodCount > 0 && !micromap) traced = LevelStructure(fc, item, builtTriangles, scene.Fresh);
 			else if (!skin) traced.Structure = MeshStructure(fc, item, micromap, builtTriangles, scene.Fresh);
 			Blas* blas = traced.Structure;

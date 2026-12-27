@@ -43,6 +43,8 @@ namespace Lunex::PathTrace {
 		uint32_t VertexCount = 0;
 		uint64_t PoseHash = 0;
 		bool HasPrevious = false;
+		int Lod = -1;                         // level of the mesh in its structure (-1: whole)
+		uint32_t Waited = 0;                  // frames a coarser level has been enough
 		// Traversal Quality Debt: what the updates since the last build are thought to have cost the rays (ms)
 		float Debt = 0.0f;
 		std::vector<glm::vec3> Built;         // the middle of the mesh in every bone, in the pose of the last build

@@ -72,7 +72,7 @@ namespace Lunex::VulkanScene {
 			double Time = 0.0;                               // simulated up to here
 			uint64_t Steps = 0, LastFed = 0;
 			uint64_t LastFrame = ~0ull;                      // moved in
-			uint64_t LastSeen = 0;
+			uint64_t LastSeen = 0, Lit = 0;
 			uint32_t Busy = 0;                               // bricks, when they were last read
 			GasGlow Fire;
 			bool Fresh = true, Asleep = true;
