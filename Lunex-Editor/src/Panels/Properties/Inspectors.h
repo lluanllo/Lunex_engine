@@ -91,6 +91,7 @@ namespace Lunex {
 		void DrawConeCollider3D(Entity entity, InspectorContext& context);
 		void DrawMeshCollider3D(Entity entity, InspectorContext& context);
 		void DrawCharacterController3D(Entity entity, InspectorContext& context);
+		void DrawCable(Entity entity, InspectorContext& context);
 		void DrawJoint(Entity entity, InspectorContext& context);
 		void DrawBoneAttachment(Entity entity, InspectorContext& context);
 		void DrawCloth(Entity entity, InspectorContext& context);

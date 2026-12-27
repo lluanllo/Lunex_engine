@@ -6,6 +6,7 @@
 #include "Physics/SoftBody/SoftBodySolver.h"
 #include "Scene/Components.h"
 #include "Scene/Scene.h"
+#include "Scene/Systems/CableSystem.h"
 #include "Scene/Systems/ClothSystem.h"
 #include "Scene/Systems/DestructionSystem.h"
 #include "Scene/Systems/SoftBodySystem.h"
@@ -71,6 +72,19 @@ namespace Lunex {
 			hit.Distance = at;
 			hit.Moves = true;
 		}
+		for (auto e : scene.GetAllEntitiesWith<CableComponent>()) {
+			Entity entity{ e, &scene };
+			float at = hit.Is == Hit::Kind::Nothing ? distance : hit.Distance, along = 0.0f;
+			if (scene.IsHidden(e) || !CableSystem::Meets(entity.GetComponent<CableComponent>(), from, direction, at, along)) continue;
+			hit = {};
+			hit.Is = Hit::Kind::Cable;
+			hit.Of = entity;
+			hit.Point = from + direction * at;
+			hit.Normal = -direction;
+			hit.Distance = at;
+			hit.Along = along;
+			hit.Moves = true;
+		}
 		return hit;
 	}
 
@@ -103,6 +117,9 @@ namespace Lunex {
 			case Hit::Kind::Cloth:
 				if (!ClothSystem::Hold(of.GetComponent<ClothComponent>(), hit.Point)) return false;
 				break;
+			case Hit::Kind::Cable:
+				if (!CableSystem::Hold(of.GetComponent<CableComponent>(), hit.Point)) return false;
+				break;
 			case Hit::Kind::Nothing: return false;
 		}
 		m_Kind = hit.Is;
@@ -116,6 +133,10 @@ namespace Lunex {
 	void PhysicsGrab::MoveTo(const glm::vec3& point) {
 		m_Target = m_Pull.Target = point;
 		if (m_Kind == Hit::Kind::Soft && !m_Scene->IsEntityValid(m_Held)) Drop();
+		if (m_Kind == Hit::Kind::Cable) {
+			if (!m_Scene->IsEntityValid(m_Held) || !m_Held.HasComponent<CableComponent>() || !CableSystem::MoveHeld(m_Held.GetComponent<CableComponent>(), point, m_At)) Drop();
+			return;
+		}
 		if (m_Kind != Hit::Kind::Cloth) return;
 		if (!m_Scene->IsEntityValid(m_Held) || !m_Held.HasComponent<ClothComponent>() || !ClothSystem::MoveHeld(m_Held.GetComponent<ClothComponent>(), point, m_At)) Drop();
 	}
@@ -125,6 +146,7 @@ namespace Lunex {
 	void PhysicsGrab::Drop() {
 		if (!m_Scene) return;
 		if (m_Kind == Hit::Kind::Cloth && m_Scene->IsEntityValid(m_Held) && m_Held.HasComponent<ClothComponent>()) ClothSystem::LetGo(m_Held.GetComponent<ClothComponent>());
+		if (m_Kind == Hit::Kind::Cable && m_Scene->IsEntityValid(m_Held) && m_Held.HasComponent<CableComponent>()) CableSystem::LetGo(m_Held.GetComponent<CableComponent>());
 		m_Pull.Drop();
 		if (auto* physics = m_Scene->GetSystem<PhysicsSystem3D>()) physics->RemoveTick(this);
 		m_Kind = Hit::Kind::Nothing;
@@ -161,6 +183,8 @@ namespace Lunex {
 		Entity entity = hit.Of;
 		if (hit.Is == Hit::Kind::Soft) return entity && entity.HasComponent<SoftBodyComponent>() && SoftBodySystem::Push(entity.GetComponent<SoftBodyComponent>(), hit.Point, impulse, 0.3f);
 		if (hit.Is == Hit::Kind::Cloth) { ClothSystem::Push(entity.GetComponent<ClothComponent>(), hit.Point, impulse, 0.3f); return true; }
+		// (a rope weighs little: it goes at the speed of the blow)
+		if (hit.Is == Hit::Kind::Cable) { CableSystem::Push(entity.GetComponent<CableComponent>(), hit.Point, Shorten(impulse, speed), 0.4f); return true; }
 		if (hit.Is != Hit::Kind::Body || !hit.Body) return false;
 		const bool breaks = entity && entity.HasComponent<DestructibleComponent>();
 		const bool inPieces = breaks && DestructionSystem::StatusOf(entity.GetComponent<DestructibleComponent>()).Broken;

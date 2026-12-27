@@ -3,7 +3,7 @@
 /**
  * @file PhysicsGrab.h
  * @brief A hand in the physics world of a running scene: it takes what a ray meets (rigid bodies, pieces, ragdolls, soft
- * bodies and cloth), pulls it towards a point until it is dropped, and gives blows. The editor's Simulate mode uses it.
+ * bodies, cloth and cables), pulls it towards a point until it is dropped, and gives blows. The editor's Simulate mode uses it.
  */
 
 #include "Physics/BodyHold.h"
@@ -28,12 +28,13 @@ namespace Lunex {
 
 		// What a ray meets first. `direction`: of length 1
 		struct Hit {
-			enum class Kind { Nothing, Body, Soft, Cloth } Is = Kind::Nothing;
+			enum class Kind { Nothing, Body, Soft, Cloth, Cable } Is = Kind::Nothing;
 			Entity Of;                       // empty: a body that belongs to nobody
 			glm::vec3 Point{ 0.0f }, Normal{ 0.0f, 1.0f, 0.0f };
 			float Distance = 0.0f;
 			bool Moves = false;              // it can be taken
 			btRigidBody* Body = nullptr;     // good until the next step
+			float Along = 0.0f;              // Cable: the part of its length, 0 to 1
 		};
 		static Hit Look(Scene& scene, const glm::vec3& from, const glm::vec3& direction, float distance);
 

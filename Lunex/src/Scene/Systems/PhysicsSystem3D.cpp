@@ -1,5 +1,6 @@
 #include "stpch.h"
 #include "PhysicsSystem3D.h"
+#include "Physics/Cable/RopeLimit.h"
 #include "Core/FrameProfiler.h"
 
 #include "Scene/Components.h"
@@ -493,6 +494,14 @@ namespace Lunex {
 		return RawBody(*m_Context->Registry, it->second);
 	}
 
+	btRigidBody* PhysicsSystem3D::BodyOf(entt::entity e, btTransform& place) const {
+		auto& registry = *m_Context->Registry;
+		if (!registry.valid(e) || !registry.all_of<Rigidbody3DComponent>(e)) return nullptr;
+		btRigidBody* body = RawBody(registry, e);
+		if (body) place = EntityFrame(registry, e);
+		return body;
+	}
+
 	void PhysicsSystem3D::CreatePendingJoints() {
 		auto& registry = *m_Context->Registry;
 		auto view = registry.view<JointComponent, TransformComponent>();
@@ -597,22 +606,8 @@ namespace Lunex {
 			const btVector3 pa = EntityFrame(registry, e) * btVector3(joint.Anchor.x * scale.x, joint.Anchor.y * scale.y, joint.Anchor.z * scale.z);
 			const btVector3 local(joint.RuntimeAnchorB.x, joint.RuntimeAnchorB.y, joint.RuntimeAnchorB.z);
 			const btVector3 pb = b ? EntityFrame(registry, m_JointLookup[joint.ConnectedEntity]) * local : local;
-			btVector3 dir = pb - pa;
-			const float length = dir.length();
-			if (length <= joint.RuntimeLength || length < 1e-5f) continue;
-			dir /= length;
-			const btVector3 ra = pa - a->getWorldTransform().getOrigin();
-			const btVector3 rb = b ? pb - b->getWorldTransform().getOrigin() : btVector3(0, 0, 0);
-			const btVector3 velocity = (b ? b->getVelocityInLocalPoint(rb) : btVector3(0, 0, 0)) - a->getVelocityInLocalPoint(ra);
-			const float separating = velocity.dot(dir) + 0.2f * (length - joint.RuntimeLength) / dt;
-			if (separating <= 0.0f) continue;
-			const float invMass = a->computeImpulseDenominator(pa, dir) + (b ? b->computeImpulseDenominator(pb, dir) : 0.0f);
-			if (invMass <= 0.0f) continue;
-			const float impulse = separating / invMass;
-			if (joint.Breakable && impulse > joint.BreakForce * dt) { joint.Broken = joint.BrokeThisFrame = true; continue; }
-			a->activate();
-			a->applyImpulse(dir * impulse, ra);
-			if (b) { b->activate(); b->applyImpulse(dir * -impulse, rb); }
+			const float most = joint.Breakable ? std::max(joint.BreakForce * dt, 1e-6f) : 0.0f;
+			if (HoldWithRope(a, pa, b, pb, joint.RuntimeLength, dt, most) > most && joint.Breakable) joint.Broken = joint.BrokeThisFrame = true;
 		}
 	}
 

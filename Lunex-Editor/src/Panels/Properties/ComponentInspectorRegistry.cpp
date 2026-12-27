@@ -32,6 +32,7 @@ namespace Lunex {
 				Entry<LooseGroundComponent>("Loose Ground", DrawLooseGround, "Snow, sand, ash or mud that keeps the prints of what touches it"),
 				Entry<WaterComponent>("Water", DrawWater, "A lake, a river, a jet, or a spill along a curve"),
 				Entry<ClothComponent>("Cloth", DrawCloth, "A flag or a curtain"),
+				Entry<CableComponent>("Cable", DrawCable, "A rope or a wire that hangs between two things and can hold them"),
 				Entry<MeshComponent>("Mesh Renderer", DrawMesh, "A 3D model and its material"),
 				Entry<MaterialComponent>("Material", DrawMaterial, nullptr),   // comes with the mesh
 				Entry<LightComponent>("Light", DrawLight, "Sun, bulb or torch"),

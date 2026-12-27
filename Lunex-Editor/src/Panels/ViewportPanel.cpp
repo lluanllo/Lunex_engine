@@ -145,6 +145,11 @@ namespace Lunex {
 					!m_OverlayBar.IsOver() && !m_NavigationGizmo.IsOver() && !m_ContextMenu.IsOpen() && !m_GameUI.IsEditing() && !m_Gizmo.IsDragging() && !m_CurveTool.IsOver() && !m_AudioReach.IsOver() && !m_JointTool.IsOver() && !m_BoxSelection.IsDragging());
 			else m_DecalTool.Cancel();
 
+			if (editing && sceneState != SceneState::Simulate && m_Scene && m_Settings.ShowGizmos && sculpt.GetMode() == InteractionMode::Object && !m_Modal.IsActive())
+				m_CableTool.Update(*m_Scene, m_Selection, m_Projection, m_ViewportHovered && !modalThisFrame && !m_ModeSelector.IsOver() &&
+					!m_OverlayBar.IsOver() && !m_NavigationGizmo.IsOver() && !m_ContextMenu.IsOpen() && !m_GameUI.IsEditing() && !m_Gizmo.IsDragging() && !m_CurveTool.IsOver() && !m_AudioReach.IsOver() && !m_BoxSelection.IsDragging());
+			else m_CableTool.Cancel();
+
 			// The mouse in the physics that runs. Asking for a gizmo (1 to 4) leaves it for the selection
 			const bool simulating = sceneState == SceneState::Simulate && m_Scene && sculpt.GetMode() == InteractionMode::Object;
 			if (simulating && gizmoOperation != m_LastGizmo && gizmoOperation != GizmoOperation::None) m_Hand.SetTool(PhysicsHandTool::Tool::Select);
@@ -202,11 +207,11 @@ namespace Lunex {
 	// ============================================================================
 
 	bool ViewportPanel::IsTransforming() const {
-		return m_Modal.IsActive() || m_Gizmo.IsDragging() || m_BoxSelection.IsDragging() || m_Sculpt.IsStroking() || m_Scatter.IsStroking() || m_PoseTool.IsBusy() || m_WeightPaint.IsStroking() || m_ArmatureEdit.IsDragging() || m_CurveTool.IsDragging() || m_AudioReach.IsDragging() || m_JointTool.IsDragging() || m_DecalTool.IsDragging();
+		return m_Modal.IsActive() || m_Gizmo.IsDragging() || m_BoxSelection.IsDragging() || m_Sculpt.IsStroking() || m_Scatter.IsStroking() || m_PoseTool.IsBusy() || m_WeightPaint.IsStroking() || m_ArmatureEdit.IsDragging() || m_CurveTool.IsDragging() || m_AudioReach.IsDragging() || m_JointTool.IsDragging() || m_CableTool.IsDragging() || m_DecalTool.IsDragging();
 	}
 
 	bool ViewportPanel::IsOverUI() const {
-		return m_Gizmo.IsOver() || (m_Settings.ShowGizmos && m_NavigationGizmo.IsOver()) || m_ViewMenu.IsOver() || m_OverlayBar.IsOver() || m_ModeSelector.IsOver() || (SculptSession::Get().IsSculpting() && m_SculptTexture.IsOver()) || (SculptSession::Get().IsScattering() && m_Scatter.IsOver()) || m_GameUI.IsEditing() || m_CurveTool.IsOver() || m_AudioReach.IsOver() || m_JointTool.IsOver() || m_DecalTool.IsOver() || m_Hand.IsOver() || m_Hand.TakesClicks() ||
+		return m_Gizmo.IsOver() || (m_Settings.ShowGizmos && m_NavigationGizmo.IsOver()) || m_ViewMenu.IsOver() || m_OverlayBar.IsOver() || m_ModeSelector.IsOver() || (SculptSession::Get().IsSculpting() && m_SculptTexture.IsOver()) || (SculptSession::Get().IsScattering() && m_Scatter.IsOver()) || m_GameUI.IsEditing() || m_CurveTool.IsOver() || m_AudioReach.IsOver() || m_JointTool.IsOver() || m_CableTool.IsOver() || m_DecalTool.IsOver() || m_Hand.IsOver() || m_Hand.TakesClicks() ||
 			(SculptSession::Get().IsPosing() && (m_PoseBar.IsOver() || m_PoseTool.IsOver())) ||
 			m_ContextMenu.IsOpen();
 	}
@@ -233,7 +238,7 @@ namespace Lunex {
 		Entity active = m_Selection.GetActive();
 		const bool uiElement = active && active.HasComponent<UIElementComponent>();
 		const bool otherMode = SculptSession::Get().GetMode() != InteractionMode::Object;   // Sculpt / Pose have their own tools
-		const GizmoOperation shown = uiElement || state == SceneState::Play || !m_Settings.ShowGizmos || otherMode || m_CurveTool.HasPoint() || m_CurveTool.IsDrawing() || m_DecalTool.HidesGizmo() || m_Hand.HidesGizmo() ? GizmoOperation::None : operation;
+		const GizmoOperation shown = uiElement || state == SceneState::Play || !m_Settings.ShowGizmos || otherMode || m_CurveTool.HasPoint() || m_CurveTool.IsDrawing() || m_DecalTool.HidesGizmo() || m_CableTool.IsDragging() || m_Hand.HidesGizmo() ? GizmoOperation::None : operation;
 		m_Gizmo.Draw(m_Selection, m_Projection, shown, m_Pivot, m_Orientation, m_Settings.Snap);
 	}
 

@@ -38,6 +38,7 @@
 #include "Scene/Systems/PluginSystem.h"
 #include "Scene/Systems/PerceptionSystem.h"
 #include "Scene/Systems/ClothSystem.h"
+#include "Scene/Systems/CableSystem.h"
 #include "Scene/Systems/GeometryNodesSystem.h"
 #include "Scene/Systems/TerrainSystem.h"
 #include "Scene/Systems/VolumeSystem.h"
@@ -211,6 +212,11 @@ namespace Lunex {
 		auto clothSystem = std::make_unique<ClothSystem>();
 		clothSystem->OnAttach(m_Context);
 		m_Systems.push_back(std::move(clothSystem));
+
+		// Cable System (priority: 300) - after physics: hangs from the stepped bodies
+		auto cableSystem = std::make_unique<CableSystem>();
+		cableSystem->OnAttach(m_Context);
+		m_Systems.push_back(std::move(cableSystem));
 
 		// Ragdoll System (priority: 350) - after the animation has sampled the pose of the frame
 		auto ragdollSystem = std::make_unique<RagdollSystem>();
@@ -834,6 +840,13 @@ namespace Lunex {
 	template<>
 	void Scene::OnComponentAdded<ClothComponent>(Entity entity, ClothComponent& component) {
 		// The simulated mesh is shown through the Mesh / Material components
+		if (!entity.HasComponent<MeshComponent>()) entity.AddComponent<MeshComponent>();
+		if (!entity.HasComponent<MaterialComponent>()) entity.AddComponent<MaterialComponent>();
+	}
+
+	template<>
+	void Scene::OnComponentAdded<CableComponent>(Entity entity, CableComponent& component) {
+		// Its tube is shown through the Mesh / Material components
 		if (!entity.HasComponent<MeshComponent>()) entity.AddComponent<MeshComponent>();
 		if (!entity.HasComponent<MaterialComponent>()) entity.AddComponent<MaterialComponent>();
 	}
