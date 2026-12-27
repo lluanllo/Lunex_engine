@@ -852,7 +852,7 @@ namespace Lunex::Graph {
 		return { n[0].as<float>(), n[1].as<float>(), n[2].as<float>(), n[3].as<float>() };
 	}
 
-	void NodeGraph::Serialize(YAML::Emitter& out) const {
+	void NodeGraph::Serialize(YAML::Emitter& out, PropertyText property) const {
 		out << YAML::BeginMap;
 		out << YAML::Key << "NextID" << YAML::Value << (m_Counter ? *m_Counter : 1);
 
@@ -889,7 +889,7 @@ namespace Lunex::Graph {
 			out << YAML::Key << "Value" << YAML::Value; EmitVec4(out, n.Value);
 			if (!n.Properties.empty()) {
 				out << YAML::Key << "Properties" << YAML::Value << YAML::BeginMap;
-				for (const auto& [k, v] : n.Properties) out << YAML::Key << k << YAML::Value << v;
+				for (const auto& [k, v] : n.Properties) out << YAML::Key << k << YAML::Value << (property ? property(k, v) : v);
 				out << YAML::EndMap;
 			}
 			out << YAML::Key << "Pins" << YAML::Value << YAML::BeginSeq;
@@ -910,7 +910,7 @@ namespace Lunex::Graph {
 			out << YAML::EndSeq;
 			if (n.Subgraph) {
 				out << YAML::Key << "Subgraph" << YAML::Value;
-				n.Subgraph->Serialize(out);
+				n.Subgraph->Serialize(out, property);
 			}
 			out << YAML::EndMap;
 		}

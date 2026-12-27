@@ -31,19 +31,7 @@ namespace Lunex {
 	Ref<MaterialInstance> MaterialInstance::Clone() const {
 		auto clone = CreateRef<MaterialInstance>(m_BaseAsset);
 		
-		clone->m_HasLocalOverrides = m_HasLocalOverrides;
-		clone->m_AlbedoOverride = m_AlbedoOverride;
-		clone->m_MetallicOverride = m_MetallicOverride;
-		clone->m_RoughnessOverride = m_RoughnessOverride;
-		clone->m_SpecularOverride = m_SpecularOverride;
-		clone->m_EmissionColorOverride = m_EmissionColorOverride;
-		clone->m_EmissionIntensityOverride = m_EmissionIntensityOverride;
-		clone->m_NormalIntensityOverride = m_NormalIntensityOverride;
-		clone->m_MetallicMultiplierOverride = m_MetallicMultiplierOverride;
-		clone->m_RoughnessMultiplierOverride = m_RoughnessMultiplierOverride;
-		clone->m_SpecularMultiplierOverride = m_SpecularMultiplierOverride;
-		clone->m_AOMultiplierOverride = m_AOMultiplierOverride;
-		clone->m_GraphParams = m_GraphParams;
+		clone->m_Own = m_Own;
 		
 		return clone;
 	}
@@ -55,165 +43,158 @@ namespace Lunex {
 	}
 
 	void MaterialInstance::ResetOverrides() {
-		m_HasLocalOverrides = false;
-		m_GraphParams.clear();
-		m_AlbedoOverride.reset();
-		m_MetallicOverride.reset();
-		m_RoughnessOverride.reset();
-		m_SpecularOverride.reset();
-		m_EmissionColorOverride.reset();
-		m_EmissionIntensityOverride.reset();
-		m_NormalIntensityOverride.reset();
-		m_MetallicMultiplierOverride.reset();
-		m_RoughnessMultiplierOverride.reset();
-		m_SpecularMultiplierOverride.reset();
-		m_AOMultiplierOverride.reset();
+		m_Own = {};
+	}
+
+	bool MaterialInstance::Values::Any() const {
+		return Albedo || Metallic || Roughness || Specular || EmissionColor || EmissionIntensity || NormalIntensity ||
+			MetallicMultiplier || RoughnessMultiplier || SpecularMultiplier || AOMultiplier || !Parameters.empty();
+	}
+
+	void MaterialInstance::ClearGraphParameter(const std::string& name) {
+		m_Own.Parameters.erase(name);
+		// The sockets that the setters below write in both places
+		if (name == "Base Color") m_Own.Albedo.reset();
+		else if (name == "Metallic") m_Own.Metallic.reset();
+		else if (name == "Roughness") m_Own.Roughness.reset();
+		else if (name == "Specular") m_Own.Specular.reset();
+		else if (name == "Emission Color") m_Own.EmissionColor.reset();
+		else if (name == "Emission Strength") m_Own.EmissionIntensity.reset();
 	}
 
 	glm::vec4 MaterialInstance::GetAlbedo() const {
-		return m_AlbedoOverride.value_or(m_BaseAsset->GetAlbedo());
+		return m_Own.Albedo.value_or(m_BaseAsset->GetAlbedo());
 	}
 
 	void MaterialInstance::SetAlbedo(const glm::vec4& color, bool asOverride) {
 		if (asOverride) {
-			m_AlbedoOverride = color;
-			m_GraphParams["Base Color"] = color;   // node materials: Principled socket override
-			MarkAsOverridden();
+			m_Own.Albedo = color;
+			m_Own.Parameters["Base Color"] = color;   // node materials: Principled socket override
 		} else {
 			m_BaseAsset->SetAlbedo(color);
 		}
 	}
 
 	float MaterialInstance::GetMetallic() const {
-		return m_MetallicOverride.value_or(m_BaseAsset->GetMetallic());
+		return m_Own.Metallic.value_or(m_BaseAsset->GetMetallic());
 	}
 
 	void MaterialInstance::SetMetallic(float metallic, bool asOverride) {
 		if (asOverride) {
-			m_MetallicOverride = metallic;
-			m_GraphParams["Metallic"] = glm::vec4(metallic);
-			MarkAsOverridden();
+			m_Own.Metallic = metallic;
+			m_Own.Parameters["Metallic"] = glm::vec4(metallic);
 		} else {
 			m_BaseAsset->SetMetallic(metallic);
 		}
 	}
 
 	float MaterialInstance::GetRoughness() const {
-		return m_RoughnessOverride.value_or(m_BaseAsset->GetRoughness());
+		return m_Own.Roughness.value_or(m_BaseAsset->GetRoughness());
 	}
 
 	void MaterialInstance::SetRoughness(float roughness, bool asOverride) {
 		if (asOverride) {
-			m_RoughnessOverride = roughness;
-			m_GraphParams["Roughness"] = glm::vec4(roughness);
-			MarkAsOverridden();
+			m_Own.Roughness = roughness;
+			m_Own.Parameters["Roughness"] = glm::vec4(roughness);
 		} else {
 			m_BaseAsset->SetRoughness(roughness);
 		}
 	}
 
 	float MaterialInstance::GetSpecular() const {
-		return m_SpecularOverride.value_or(m_BaseAsset->GetSpecular());
+		return m_Own.Specular.value_or(m_BaseAsset->GetSpecular());
 	}
 
 	void MaterialInstance::SetSpecular(float specular, bool asOverride) {
 		if (asOverride) {
-			m_SpecularOverride = specular;
-			m_GraphParams["Specular"] = glm::vec4(specular);
-			MarkAsOverridden();
+			m_Own.Specular = specular;
+			m_Own.Parameters["Specular"] = glm::vec4(specular);
 		} else {
 			m_BaseAsset->SetSpecular(specular);
 		}
 	}
 
 	glm::vec3 MaterialInstance::GetEmissionColor() const {
-		return m_EmissionColorOverride.value_or(m_BaseAsset->GetEmissionColor());
+		return m_Own.EmissionColor.value_or(m_BaseAsset->GetEmissionColor());
 	}
 
 	void MaterialInstance::SetEmissionColor(const glm::vec3& color, bool asOverride) {
 		if (asOverride) {
-			m_EmissionColorOverride = color;
-			m_GraphParams["Emission Color"] = glm::vec4(color, 1.0f);
-			MarkAsOverridden();
+			m_Own.EmissionColor = color;
+			m_Own.Parameters["Emission Color"] = glm::vec4(color, 1.0f);
 		} else {
 			m_BaseAsset->SetEmissionColor(color);
 		}
 	}
 
 	float MaterialInstance::GetEmissionIntensity() const {
-		return m_EmissionIntensityOverride.value_or(m_BaseAsset->GetEmissionIntensity());
+		return m_Own.EmissionIntensity.value_or(m_BaseAsset->GetEmissionIntensity());
 	}
 
 	void MaterialInstance::SetEmissionIntensity(float intensity, bool asOverride) {
 		if (asOverride) {
-			m_EmissionIntensityOverride = intensity;
-			m_GraphParams["Emission Strength"] = glm::vec4(intensity);
-			MarkAsOverridden();
+			m_Own.EmissionIntensity = intensity;
+			m_Own.Parameters["Emission Strength"] = glm::vec4(intensity);
 		} else {
 			m_BaseAsset->SetEmissionIntensity(intensity);
 		}
 	}
 
 	float MaterialInstance::GetNormalIntensity() const {
-		return m_NormalIntensityOverride.value_or(m_BaseAsset->GetNormalIntensity());
+		return m_Own.NormalIntensity.value_or(m_BaseAsset->GetNormalIntensity());
 	}
 
 	void MaterialInstance::SetNormalIntensity(float intensity, bool asOverride) {
 		if (asOverride) {
-			m_NormalIntensityOverride = intensity;
-			MarkAsOverridden();
+			m_Own.NormalIntensity = intensity;
 		} else {
 			m_BaseAsset->SetNormalIntensity(intensity);
 		}
 	}
 
 	float MaterialInstance::GetMetallicMultiplier() const {
-		return m_MetallicMultiplierOverride.value_or(m_BaseAsset->GetMetallicMultiplier());
+		return m_Own.MetallicMultiplier.value_or(m_BaseAsset->GetMetallicMultiplier());
 	}
 
 	void MaterialInstance::SetMetallicMultiplier(float multiplier, bool asOverride) {
 		if (asOverride) {
-			m_MetallicMultiplierOverride = multiplier;
-			MarkAsOverridden();
+			m_Own.MetallicMultiplier = multiplier;
 		} else {
 			m_BaseAsset->SetMetallicMultiplier(multiplier);
 		}
 	}
 
 	float MaterialInstance::GetRoughnessMultiplier() const {
-		return m_RoughnessMultiplierOverride.value_or(m_BaseAsset->GetRoughnessMultiplier());
+		return m_Own.RoughnessMultiplier.value_or(m_BaseAsset->GetRoughnessMultiplier());
 	}
 
 	void MaterialInstance::SetRoughnessMultiplier(float multiplier, bool asOverride) {
 		if (asOverride) {
-			m_RoughnessMultiplierOverride = multiplier;
-			MarkAsOverridden();
+			m_Own.RoughnessMultiplier = multiplier;
 		} else {
 			m_BaseAsset->SetRoughnessMultiplier(multiplier);
 		}
 	}
 
 	float MaterialInstance::GetSpecularMultiplier() const {
-		return m_SpecularMultiplierOverride.value_or(m_BaseAsset->GetSpecularMultiplier());
+		return m_Own.SpecularMultiplier.value_or(m_BaseAsset->GetSpecularMultiplier());
 	}
 
 	void MaterialInstance::SetSpecularMultiplier(float multiplier, bool asOverride) {
 		if (asOverride) {
-			m_SpecularMultiplierOverride = multiplier;
-			MarkAsOverridden();
+			m_Own.SpecularMultiplier = multiplier;
 		} else {
 			m_BaseAsset->SetSpecularMultiplier(multiplier);
 		}
 	}
 
 	float MaterialInstance::GetAOMultiplier() const {
-		return m_AOMultiplierOverride.value_or(m_BaseAsset->GetAOMultiplier());
+		return m_Own.AOMultiplier.value_or(m_BaseAsset->GetAOMultiplier());
 	}
 
 	void MaterialInstance::SetAOMultiplier(float multiplier, bool asOverride) {
 		if (asOverride) {
-			m_AOMultiplierOverride = multiplier;
-			MarkAsOverridden();
+			m_Own.AOMultiplier = multiplier;
 		} else {
 			m_BaseAsset->SetAOMultiplier(multiplier);
 		}

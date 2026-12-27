@@ -22,7 +22,7 @@ MyGame/
     Scripts/ Textures/ Models/ Materials/ MeshAssets/ Shaders/ Audio/ Prefabs/
 ```
 
-`.lunex` is the extension of both the project file and scenes. Every save of the project recreates missing standard folders; if `Scenes/SampleScene.lunex` is missing, it writes it again **and makes it the start scene** (`ProjectManager::SaveActive`, `ProjectManager::CreateDefaultScene`).
+`.lunex` is the extension of both the project file and scenes. Every save of the project recreates missing standard folders; only a new project that brings no scene gets `Scenes/SampleScene.lunex` (`ProjectManager::SaveActive`).
 
 `project.lunex` (`Lunex/src/Project/ProjectSerializer.cpp`), everything under a root `Project:` map:
 
@@ -41,7 +41,7 @@ Version history: local snapshots of the project in `.lunex/versions` (`Lunex/src
 
 The process working folder is the **engine's** folder, not the project. `Lunex/src/Project/Project.cpp` (`Project::ResolveAssetPath`) resolves a stored path: relative to the assets; an absolute path that no longer exists is found by its part after the last `Assets` folder.
 
-Scenes, prefabs, `.lumat` textures, the `SourcePath` of a `.lumesh` and the HDRI of a sky (`EnvironmentMap::LoadFromHDRI`) are read through it, so write paths relative to the assets (`Materials/Red.lumat`). The `FilePath` of a `MeshComponent` (a model placed without a `.lumesh`, the old way) too. What is saved goes through `Project::StoredAssetPath`: relative for scene materials, sprite textures, the maps of a `.lumat` and mesh sources. Image nodes of a material graph still keep the path they were given: an absolute one is found after the project moves, but a copied project keeps using the file of the original while it exists.
+Scenes, prefabs, `.lumat` textures, the `SourcePath` of a `.lumesh` and the HDRI of a sky (`EnvironmentMap::LoadFromHDRI`) are read through it, so write paths relative to the assets (`Materials/Red.lumat`). The `FilePath` of a `MeshComponent` (a model placed without a `.lumesh`, the old way) too. What the editor writes inside the assets folder goes that way by itself (`Project::StoredAssetPath`: meshes, materials, fonts, images of node materials and of the World); older files change when they are saved.
 
 A material that is not found shows the default one, with a warning; its path is kept when the scene is saved.
 
@@ -152,7 +152,7 @@ MaterialRegistry::Get().RegisterMaterial(material);
 entity.GetComponent<MaterialComponent>().SetMaterialAsset(material);
 ```
 
-Per-entity values go to the component's instance (`Lunex/src/Resources/Render/MaterialInstance.h`), not to the asset. Scripts use `material.SetColor`, `SetRoughness`... and `material.SetParameter("Wetness", 1.0f)`. A parameter name is the `Name` of a Value or RGB node, or the name of an unlinked Principled BSDF input. The scene saves the six flat overrides (colour, metallic, roughness, specular, emission colour and intensity); **graph parameter overrides are not saved**.
+Per-entity values go to the component's instance (`Lunex/src/Resources/Render/MaterialInstance.h`), not to the asset. Scripts use `material.SetColor`, `SetRoughness`... and `material.SetParameter("Wetness", 1.0f)`. A parameter name is the `Name` of a Value or RGB node, or the name of an unlinked Principled BSDF input. In the editor: Material > **Only This Object** lists the named Value and RGB nodes, and "+ Change a Value" any socket of the surface; the rest keeps following the material. What an entity changes, and nothing else, is saved with the scene (`Parameters` and the flat values of `MaterialComponent`).
 
 ### Add a material node type
 

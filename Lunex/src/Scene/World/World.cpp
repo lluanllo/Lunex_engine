@@ -242,7 +242,7 @@ namespace Lunex {
 		out << YAML::BeginMap;
 		out << YAML::Key << "Enabled" << YAML::Value << m_Enabled;
 		out << YAML::Key << "Graph" << YAML::Value;
-		m_Graph->Serialize(out);
+		m_Graph->Serialize(out, MaterialGraph::StoredProperty);
 		out << YAML::EndMap;
 	}
 

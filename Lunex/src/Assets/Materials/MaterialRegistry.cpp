@@ -226,6 +226,12 @@ namespace Lunex {
 		}
 	}
 
+	void MaterialRegistry::ForgetProject() {
+		m_MaterialCache.clear();
+		m_PathToUUID.clear();
+		m_FileWatchers.clear();
+	}
+
 	void MaterialRegistry::ClearAll() {
 		m_MaterialCache.clear();
 		m_PathToUUID.clear();

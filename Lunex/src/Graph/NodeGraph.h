@@ -272,7 +272,9 @@ namespace Lunex::Graph {
 		uint64_t GetRevision() const { return m_Revision; }
 
 		// ---- Serialization ----
-		void Serialize(YAML::Emitter& out) const;
+		// `property`: how the value of a property is written in a file, when it is not as it is (paths of assets)
+		using PropertyText = std::string (*)(const std::string& name, const std::string& value);
+		void Serialize(YAML::Emitter& out, PropertyText property = nullptr) const;
 		bool Deserialize(const YAML::Node& node);
 
 	private:

@@ -19,9 +19,6 @@ Checked against commit `aea176a` (2026-12-22). Every entry was confirmed in the 
 
 | Defect | How to see it | Cause |
 |---|---|---|
-| **Saving a project without `Assets/Scenes/SampleScene.lunex` creates it again and makes it the start scene** | Delete or rename that scene, choose another start scene, save the project | `ProjectManager::CreateDefaultScene` in `Lunex/src/Project/ProjectManager.cpp`, called on every save |
-| Values given to a node material of one entity (`material.SetParameter`, graph overrides) are not in the saved scene | Save and open it again | the `MaterialComponent` serializer in `Lunex/src/Scene/Serialization/RenderComponentSerializers.cpp` writes six flat values only |
-| Save Project As copies no assets | The new folder has empty standard folders and a sample scene | `ProjectController::SaveAs` in `Lunex-Editor/src/Editor/Project/ProjectController.cpp` |
 | A scene without a sky is lit differently by each API: an object the light barely reaches is much darker in Vulkan (run 2026-12-22) | Run a new project with `--vulkan` and with `--opengl` | not investigated; the ambient light without an environment differs |
 | A chain of an armature whose bones stretch can shear between two stretched, bent bones | Stretch two bones in a row with the rig solver and look at the skin between them | a pose keeps position, rotation and scale per bone (`Lunex/src/Animation/Rig/IKSolver.cpp`), which cannot hold a shear |
 | Cloth, particles and other systems that run before 360 see what goes with a bone where it was the frame before; a dynamic body with a Bone Attachment fights with it | Hang a cloth from a hand | `BoneAttachmentSystem` runs after the clip and the ragdoll (`Lunex/src/Scene/Systems/BoneAttachmentSystem.h`). Use a kinematic body or none |

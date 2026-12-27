@@ -15,6 +15,7 @@
 #include "Renderer/Texture.h"
 #include "Renderer/UniformBuffer.h"
 #include "Log/Log.h"
+#include "Project/Project.h"
 
 #include <stb_image.h>
 
@@ -88,14 +89,15 @@ namespace Lunex::MaterialGraph {
 
 	glm::vec3 AverageImageColor(const std::string& path, bool sRGB) {
 		static std::unordered_map<std::string, glm::vec3> s_Cache;
-		const std::string key = path + (sRGB ? "|s" : "|l");
+		const std::string file = Project::ResolveAssetPath(path).string();
+		const std::string key = file + (sRGB ? "|s" : "|l");
 		auto it = s_Cache.find(key);
 		if (it != s_Cache.end()) return it->second;
 		glm::vec3 average(0.0f);
 		int w = 0, h = 0, c = 0;
-		if (stbi_is_hdr(path.c_str())) {
+		if (stbi_is_hdr(file.c_str())) {
 			// Linear light, above 1 too
-			if (float* data = stbi_loadf(path.c_str(), &w, &h, &c, 4)) {
+			if (float* data = stbi_loadf(file.c_str(), &w, &h, &c, 4)) {
 				const int sx = std::max(1, w / 64), sy = std::max(1, h / 64);
 				int count = 0;
 				for (int y = 0; y < h; y += sy)
@@ -109,7 +111,7 @@ namespace Lunex::MaterialGraph {
 			}
 			return s_Cache[key] = average;
 		}
-		if (stbi_uc* data = stbi_load(path.c_str(), &w, &h, &c, 4)) {
+		if (stbi_uc* data = stbi_load(file.c_str(), &w, &h, &c, 4)) {
 			// Up to ~64x64 samples are enough for an average
 			const int sx = std::max(1, w / 64), sy = std::max(1, h / 64);
 			int count = 0;
@@ -157,7 +159,7 @@ namespace Lunex::MaterialGraph {
 				t_Varies = true;
 				const Pin* tint = n->FindInput("Tint");
 				const glm::vec4 tintValue = tint ? ConstantOf(graph, *tint, overrides, glm::vec4(1.0f), depth + 1) : glm::vec4(1.0f);
-				return glm::vec4(AverageImageColor(path->second, !stbi_is_hdr(path->second.c_str())) * glm::vec3(tintValue), 1.0f);
+				return glm::vec4(AverageImageColor(path->second, !stbi_is_hdr(Project::ResolveAssetPath(path->second).string().c_str())) * glm::vec3(tintValue), 1.0f);
 			}
 			if (t == WorldNodes::DaySky) {
 				t_Varies = true;
