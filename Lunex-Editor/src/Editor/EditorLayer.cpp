@@ -124,13 +124,8 @@ namespace Lunex {
 		LNX_PROFILE_FUNCTION();
 		VisualStudio::Shutdown();
 		m_SceneViews.Flush();
+		m_ViewportPanel.GetScatter().Save();
 		OutlineRenderer::Get().Shutdown();
-
-		JobSystem::Get().WaitForAllJobs();
-		JobSystem::Shutdown();
-		LNX_LOG_INFO("JobSystem shut down");
-
-		InputManager::Get().Shutdown();
 	}
 
 	void EditorLayer::InitEngineServices() {
@@ -842,7 +837,7 @@ namespace Lunex {
 
 		m_ContentBrowserPanel.SetRootDirectory(project->GetAssetDirectory());
 		m_EntityOperations.ClearClipboard();   // its assets are of the other project
-		m_ViewportPanel.GetScatter().Clear();
+		m_ViewportPanel.GetScatter().Open(project->GetProjectDirectory());
 		m_EntityOperations.SetPrefabsDirectory(project->GetAssetDirectory() / "Prefabs");
 		m_ConsolePanel.SetProjectDirectory(project->GetProjectDirectory());
 		m_ProjectAutosave.Reset();   // its options were applied while it loaded
