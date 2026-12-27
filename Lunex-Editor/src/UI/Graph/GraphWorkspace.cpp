@@ -40,8 +40,9 @@ namespace Lunex::UI {
 		slots.Named["Left"] = [&] {
 			ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(8, 8));
 			ImGui::BeginChild("##sidebar", ImVec2(0, 0), ImGuiChildFlags_AlwaysUseWindowPadding);
+			if (sidebarExtra && m_Config.ExtraFirst) sidebarExtra();
 			DrawDetails();
-			if (sidebarExtra) sidebarExtra();
+			if (sidebarExtra && !m_Config.ExtraFirst) sidebarExtra();
 			ImGui::EndChild();
 			ImGui::PopStyleVar();
 		};

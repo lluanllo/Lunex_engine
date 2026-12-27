@@ -6,7 +6,7 @@
 #include "Assets/Materials/MaterialExpressionNodes.h"
 #include "Assets/Materials/NodeTypes/WorldNodeTypes.h"
 #include "Panels/ContentBrowser/ContentBrowserPayload.h"
-#include "Panels/ShaderEditorPanel.h"
+#include "Panels/ContentBrowser/AssetFileOperations.h"
 #include "Renderer/Style/ShaderFiles.h"
 #include "UI/Controls/PropertyFields.h"
 #include "Renderer/Texture.h"
@@ -382,7 +382,7 @@ namespace Lunex::UI {
 		field("file", path, path.empty() ? std::string("Choose a shader...") : std::filesystem::path(path).stem().string(), { ".lushader" });
 		const Ref<ShaderFile> file = ShaderFiles::Get(path);
 		if (file) {
-			if (ImGui::Button("Edit Code", ImVec2(width, 0.0f))) ShaderEditorPanel::Open(file->Path(), file->Errors().empty() ? 0 : file->Errors().front().Line);
+			if (ImGui::Button("Edit Code", ImVec2(width, 0.0f))) AssetFiles::OpenCode(file->Path(), file->Errors().empty() ? 0 : file->Errors().front().Line);
 			std::string wrong;
 			if (!file->Errors().empty()) wrong = (file->Errors().front().Line > 0 ? "Line " + std::to_string(file->Errors().front().Line) + ": " : std::string()) + file->Errors().front().Text;
 			else if (file->Good()->Kind != ShaderKind::Surface) wrong = "It is not a surface shader: it has to start by \"shader surface;\"";

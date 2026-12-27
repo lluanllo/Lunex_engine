@@ -2,7 +2,7 @@
 
 /**
  * @file PhysicsExplosion.h
- * @brief A push outwards from a point: rigid bodies, ragdolls and objects that break. One function for scripts,
+ * @brief A push outwards from a point: rigid bodies, ragdolls, objects that break and the ground (Craters of a terrain). One function for scripts,
  * blueprints and the gas explosions.
  */
 

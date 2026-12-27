@@ -85,6 +85,20 @@ namespace Suite_Physics {
 		Check(Near(PhysicsUtils::GetPosition(frame), { 1, 0, 0 }, 1e-4f), "the entity can be found from the body");
 	}
 
+	void Platform() {
+		PhysicsWorld world;
+		Box platform(world, { 1.5f, 0.1f, 1.5f }, { 0, 0, 0 }, { 0, 0, 0 }, kStraight, 0.0f, true);
+		Box crate(world, { 0.2f, 0.2f, 0.2f }, { 0, 0, 0 }, { 0, 0.3f, 0 }, kStraight, 5.0f);
+		for (int i = 1; i <= 180; i++) {
+			platform.Body.SetPosition({ 0.6f * static_cast<float>(std::max(i - 60, 0)) / 60.0f, 0, 0 });
+			world.StepSimulation(1.0f / 60.0f, 1, 1.0f / 60.0f);
+		}
+		Check(std::abs(platform.Body.GetRigidBody()->getLinearVelocity().x() - 0.6f) < 0.02f, "a platform that is moved has a velocity");
+		Check(std::abs(crate.Body.GetPosition().x - 1.2f) < 0.15f, "and carries what is on it");
+		for (int i = 0; i < 300; i++) world.StepSimulation(1.0f / 60.0f, 1, 1.0f / 60.0f);
+		Check(!platform.Body.GetRigidBody()->isActive() && !crate.Body.GetRigidBody()->isActive(), "still for a while, both sleep");
+	}
+
 	void Dynamic() {
 		PhysicsWorld world;
 		Box ground(world, { 20, 0.5f, 20 }, { 0, -0.5f, 0 }, { 0, 0, 0 }, kStraight, 0.0f);   // its top at 0
@@ -296,7 +310,7 @@ namespace Suite_Physics {
 		Held();
 		Carried();
 		Static();
-		Kinematic();
+		Kinematic(); Platform();
 		Dynamic();
 		HitBoxes();
 		Casts();

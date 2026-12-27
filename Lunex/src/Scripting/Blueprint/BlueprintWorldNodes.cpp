@@ -103,12 +103,13 @@ namespace Lunex::Blueprint::Detail {
 		}).Description = "Sun Direction points toward the sun";
 		{
 			const CloudParams d;
-			action("BP.SetClouds", "Set Clouds", "World", 180.0f, { P("Enabled", PinType::Bool, glm::vec4(1.0f)), PF("Coverage", d.Coverage, 0.0f, 1.0f), PF("Cloud Type", d.Type, 0.0f, 1.0f), PF("Density", d.Density, 0.0f, 10.0f), PF("Cirrus", d.Cirrus, 0.0f, 1.0f) }, {}, [](Exec& x, const Node& n) {
+			action("BP.SetClouds", "Set Clouds", "World", 180.0f, { P("Enabled", PinType::Bool, glm::vec4(1.0f)), PF("Coverage", d.Coverage, 0.0f, 1.0f), PF("Cloud Type", d.Type, 0.0f, 1.0f), PF("Density", d.Density, 0.0f, 10.0f), PF("Cirrus", d.Cirrus, 0.0f, 1.0f), PF("Absorption", d.Absorption, 0.0f, 1.0f) }, {}, [](Exec& x, const Node& n) {
 				CloudParams c = GameWorld::GetClouds().Params;   // the rest stays as it is
 				c.Coverage = x.F(n, "Coverage");
 				c.Type = x.F(n, "Cloud Type");
 				c.Density = x.F(n, "Density");
 				c.Cirrus = x.F(n, "Cirrus");
+				c.Absorption = x.F(n, "Absorption");
 				GameWorld::SetClouds(x.B(n, "Enabled"), c);
 			}).Description = "The Volumetric Clouds of the World. Cloud Type: 0 stratus, 1 tall cumulus";
 		}

@@ -6,7 +6,6 @@
 #include "stpch.h"
 #include "ContentBrowserPanel.h"
 #include "ShaderTemplates.h"
-#include "Panels/ShaderEditorPanel.h"
 #include "UI/Controls/ValueSlider.h"
 #include "UI/Controls/ContextMenu.h"
 #include "UI/Controls/PickerMenu.h"
@@ -25,6 +24,7 @@
 #include "Panels/DataTablePanel.h"
 #include "Panels/Sequencer/SequencerPanel.h"
 #include "Panels/AudioEditorPanel.h"
+#include "Panels/SoundGraphPanel.h"
 #include "Panels/MusicEditorPanel.h"
 #include "Events/Event.h"
 #include "Events/FileDropEvent.h"
@@ -397,6 +397,7 @@ namespace Lunex {
 			{ "Animation", "Animation Graph", "Which animation plays, and how it passes to the next", "a.luanimgraph", UI::Icon::AssetAnimation, [](const std::filesystem::path& folder) { return AnimGraphPanel::CreateIn(folder); }, true },
 			{ "Animation", "Sequence", "A cutscene on a timeline", "a.lusequence", UI::Icon::Play, [](const std::filesystem::path& folder) { return SequencerPanel::CreateIn(folder); }, true },
 			{ "Audio", "Audio Asset", "Sounds that vary every time they play", "a.luaudio", UI::Icon::AssetAudio, AssetFiles::CreateAudioAsset, true },
+			{ "Audio", "Sound Graph", "Which sounds play, when and how, made with nodes", "a.luaudio", UI::Icon::AssetAudio, [](const std::filesystem::path& folder) { return SoundGraphPanel::CreateIn(folder); }, true },
 			{ "Audio", "Music", "Music in layers that follows the game", "a.lumusic", UI::Icon::AssetAudio, [](const std::filesystem::path& folder) { return MusicEditorPanel::CreateIn(folder); }, true },
 		};
 		constexpr size_t kInFolderMenu = 5;   // the first ones, without opening the picker
@@ -539,8 +540,8 @@ namespace Lunex {
 		else if (ext == ".luaudio" || AudioAsset::IsAudioFile(ext)) {
 			if (auto* editor = AudioEditorPanel::Get()) editor->Open(path);
 		}
-		else if (ext == ".lushader") {
-			ShaderEditorPanel::Open(path);
+		else if (ext == ".cpp" || ext == ".h" || ext == ".hpp" || ext == ".inl" || ext == ".lushader" || ext == ".glsl") {
+			AssetFiles::OpenCode(path);
 		}
 		else if (ext == ".lumusic") {
 			if (auto* editor = MusicEditorPanel::Get()) editor->Open(path);
@@ -557,7 +558,7 @@ namespace Lunex {
 			m_OnModelImport({ path });
 		}
 		else {
-			AssetFiles::OpenWithSystem(path);   // scripts open in the code editor of the system
+			AssetFiles::OpenWithSystem(path);
 		}
 	}
 

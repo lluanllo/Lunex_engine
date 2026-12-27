@@ -60,6 +60,9 @@ namespace Lunex {
 		float Detail = 0.35f;
 		float Cirrus = 0.3f;
 		glm::vec3 Color{ 1.0f };
+		float Absorption = 0.35f;     // light lost inside: 0 none (snow white), 1 dark hearts and bases
+		glm::vec3 AbsorptionColor{ 0.62f, 0.7f, 0.82f };   // of the light that is left
+		float Variation = 0.4f;       // how much tone and thickness change from one cloud to another
 		glm::vec2 Wind{ 12.0f, 4.0f };   // meters per second on X and Z
 		float Shadow = 0.8f;
 		float Haze = 60.0f;              // where most of a cloud has faded into the sky

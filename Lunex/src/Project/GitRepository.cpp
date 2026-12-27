@@ -269,7 +269,7 @@ namespace Lunex {
 		if (!std::filesystem::exists(m_Dir / ".gitignore", ec))
 			std::ofstream(m_Dir / ".gitignore", std::ios::binary) <<
 				"# Lunex: generated files, they are made again when the project opens\n"
-				"/.lunex/*\n!/.lunex/cover.png\n/Cache/\n/Crashes/\n*.log\n.vs/\n"
+				"/.lunex/*\n!/.lunex/cover.png\n/Cache/\n/Crashes/\n*.log\n.vs/\n/*.sln\n/*.vcxproj\n/*.vcxproj.*\n"
 				"/Assets/Scripts/**/bin/\n/Assets/Scripts/**/obj/\n/Assets/Scripts/**/*.dll\n/Assets/Scripts/**/*.pdb\n/Assets/Scripts/**/*.obj\n/Assets/Scripts/**/*.ilk\n/Assets/Scripts/**/*.exp\n/Assets/Scripts/**/*.lib\n"
 				"/Assets/Plugins/**/bin/\n/Assets/Plugins/**/bin-int/\n";
 		if (!std::filesystem::exists(m_Dir / ".gitattributes", ec)) {

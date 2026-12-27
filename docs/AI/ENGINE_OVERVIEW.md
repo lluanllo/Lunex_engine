@@ -70,7 +70,7 @@ Everything in `Lunex/src`, `Lunex-Editor/src` and `Lunex-Runtime/src` is interna
 | Navigation mesh, crowd agents, links, obstacles, perception | Done | `Lunex/src/Navigation/NavMesh.h`, `Lunex/src/Scene/Systems/NavigationSystem.h`, `Lunex/src/Scene/Systems/PerceptionSystem.h` |
 | Cinematic sequences | Done | `Lunex/src/Cinematics/Sequence.h` |
 | Game interface (canvas, widgets, layout, tweens, localization) | Done | `Lunex/src/Interface`, `Lunex/src/Scene/Systems/UISystem.h` |
-| Multiplayer (server authority, replication, events, lobby, LAN and master server search, NAT punch-through) | Partial: no client prediction with input replay, no relay | `Lunex/src/Network/NetSession.h` |
+| Multiplayer (server authority, compact states with priorities, animator and property replication, lag compensation, events, lobby, LAN and master server search, NAT punch-through) | Partial: no client prediction with input replay, no relay | `Lunex/src/Network/NetSession.h` |
 
 ### Physics
 
@@ -84,7 +84,7 @@ Everything in `Lunex/src`, `Lunex-Editor/src` and `Lunex-Runtime/src` is interna
 | Large meshes by triangle groups, at the detail that can be told | Done on Vulkan raster for static meshes, automatic from 4096 triangles on; whole levels elsewhere | `Lunex/src/Renderer/Lod/MeshClusters.h`, `Lunex/src/Renderer/Vulkan/SceneRenderer/Geometry/ClusterCulling.h` |
 | Water: lakes, rivers along a curve, jets, floating bodies, swimming characters | Done on the CPU, drawn on both APIs; one height per place (no waves that break), 40,000 cells at most in one | `Lunex/src/Scene/Systems/WaterSystem.h`, `Lunex/src/Physics/Water/WaterField.h`, `Lunex/src/Renderer/Water/WaterSurface.h` |
 | Snow, sand, ash, mud: prints, heaps, craters, snowfall | Done on the CPU, drawn by every renderer as a mesh; one height per place (no caves, no loose grains but the dust), 61 x 61 m at 6 cm in one | `Lunex/src/Scene/Systems/LooseGroundSystem.h`, `Lunex/src/Physics/Loose/LooseField.h` |
-| Shaders of the user (`.lushader`): light, effects over the image, surfaces | Done on both raster APIs; the path tracer has surfaces and effects, with its own light | `Lunex/src/Renderer/Style/ShaderCode.h`, `ShaderFiles.h`, `StyleFrame.h`, `Lunex-Editor/src/Panels/ShaderEditorPanel.h` |
+| Shaders of the user (`.lushader`): light, effects over the image, surfaces | Done on both raster APIs; the path tracer has surfaces and effects, with its own light | `Lunex/src/Renderer/Style/ShaderCode.h`, `ShaderFiles.h`, `StyleFrame.h`, `Lunex-Editor/src/Editor/Code/CodeWorkspace.h` |
 | 2D physics (Box2D) | Partial: no layers, queries or contact events for scripts | `Lunex/src/Scene/Systems/PhysicsSystem2D.h` |
 
 ### Animation

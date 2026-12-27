@@ -58,8 +58,9 @@ namespace Lunex::PanelShortcuts {
 			Add("AnimGraph.Save", "Save the animation graph", ShortcutScope::AnimGraphEditor, { { Key::S, Ctrl } });
 			Add("BehaviorTree.Save", "Save the behavior tree", ShortcutScope::BehaviorEditor, { { Key::S, Ctrl } });
 			Add("DataTable.Save", "Save the data table", ShortcutScope::DataTableEditor, { { Key::S, Ctrl } });
-			Add("ShaderEditor.Save", "Save the shader", ShortcutScope::ShaderEditor, { { Key::S, Ctrl } });
 			Add("AudioEditor.Save", "Save the audio asset", ShortcutScope::AudioEditor, { { Key::S, Ctrl } });
+			Add("SoundGraph.Save", "Save the sound graph", ShortcutScope::SoundEditor, { { Key::S, Ctrl } });
+			Add("SoundGraph.Play", "Hear the sound graph, or stop it", ShortcutScope::SoundEditor, { { Key::Space } });
 		}
 
 		void RegisterSequencer() {

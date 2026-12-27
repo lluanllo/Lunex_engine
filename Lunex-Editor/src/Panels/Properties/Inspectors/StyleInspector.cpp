@@ -2,7 +2,7 @@
 #include "Panels/Properties/Inspectors.h"
 
 #include "Panels/ContentBrowser/ShaderTemplates.h"
-#include "Panels/ShaderEditorPanel.h"
+#include "Panels/ContentBrowser/AssetFileOperations.h"
 #include "Project/Project.h"
 #include "Renderer/Pipeline/RenderPipeline.h"
 #include "Renderer/Style/ShaderFiles.h"
@@ -128,13 +128,13 @@ namespace Lunex::Inspectors {
 			PickerMenu::End();
 			if (chosen.empty()) return false;
 			path = chosen;
-			if (open) ShaderEditorPanel::Open(Project::ResolveAssetPath(chosen));
+			if (open) AssetFiles::OpenCode(Project::ResolveAssetPath(chosen));
 			return true;
 		}
 
 		void EditCode(const ShaderUse& use) {
 			const Ref<ShaderFile> file = ShaderFiles::Get(use.Shader);
-			if (file) ShaderEditorPanel::Open(file->Path(), file->Errors().empty() ? 0 : file->Errors().front().Line);
+			if (file) AssetFiles::OpenCode(file->Path(), file->Errors().empty() ? 0 : file->Errors().front().Line);
 		}
 	}
 

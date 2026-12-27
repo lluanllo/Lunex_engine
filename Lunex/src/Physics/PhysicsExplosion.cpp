@@ -10,6 +10,7 @@
 #include "Scene/Systems/SoftBodySystem.h"
 #include "Scene/Systems/WaterSystem.h"
 #include "Scene/Systems/LooseGroundSystem.h"
+#include "Scene/Systems/TerrainSystem.h"
 
 #include <algorithm>
 
@@ -23,6 +24,7 @@ namespace Lunex::PhysicsExplosion {
 		if (auto* soft = scene.GetSystem<SoftBodySystem>()) count += soft->Blast(center, radius, force, upwards);
 		if (auto* water = scene.GetSystem<WaterSystem>()) water->Blast(center, radius, force);
 		if (auto* loose = scene.GetSystem<LooseGroundSystem>()) loose->Blast(center, radius, force);
+		TerrainSystem::Blast(scene, center, radius);
 		// The impulse on something at `position`; false: too far
 		const auto impulseAt = [&](const glm::vec3& position, glm::vec3& impulse) {
 			glm::vec3 d = position - center;

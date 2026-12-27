@@ -159,6 +159,8 @@ namespace Lunex::ScriptBindings {
 			return true;
 		};
 		t.ShowAllBones = [](void* e) { if (AnimatorComponent* a = AnimatorOf(e)) a->HiddenBones.clear(); };
+		t.SetSpeed = [](void* e, float speed) { if (AnimatorComponent* a = AnimatorFor(e, "animator.SetSpeed")) a->Speed = speed; };
+		t.GetSpeed = [](void* e) { const AnimatorComponent* a = AnimatorOf(e); return a ? a->Speed : 0.0f; };
 		RegisterService("Lunex.Animators", &t);
 	}
 

@@ -41,7 +41,7 @@ namespace Lunex {
 		else Take({ nullptr, { { 0, "The file is not there" } } });
 	}
 
-	void ShaderFile::Take(Checked&& result, bool tell) {
+	void ShaderFile::Take(Checked&& result) {
 		m_Errors = std::move(result.Errors);
 		if (result.Code) {
 			std::scoped_lock lock(m_Mutex);
@@ -49,7 +49,7 @@ namespace Lunex {
 			if (m_Errors.empty()) m_Good = m_Last;
 		}
 		m_Version++;
-		if (tell) for (const ShaderMessage& e : m_Errors) LNX_LOG_WARN("{0}({1}): {2}", m_Path.filename().string(), e.Line, e.Text);
+		for (const ShaderMessage& e : m_Errors) LNX_LOG_WARN("{0}({1}): {2}", m_Path.filename().string(), e.Line, e.Text);
 	}
 
 	void ShaderFile::Look() {
@@ -111,19 +111,6 @@ namespace Lunex {
 	void ShaderFiles::Update(const std::string& path) {
 		std::scoped_lock lock(s_Mutex);
 		if (const auto it = s_Files.find(KeyOf(path)); it != s_Files.end()) it->second->Look();
-	}
-
-	void ShaderFiles::Show(const std::string& path, ShaderFile::Checked&& unsaved) {
-		std::scoped_lock lock(s_Mutex);
-		if (const auto it = s_Files.find(KeyOf(path)); it != s_Files.end()) it->second->Take(std::move(unsaved), false);
-	}
-
-	void ShaderFiles::Reload(const std::string& path) {
-		std::scoped_lock lock(s_Mutex);
-		if (const auto it = s_Files.find(KeyOf(path)); it != s_Files.end()) {
-			it->second->m_Time = {};
-			it->second->Look();
-		}
 	}
 
 	void ShaderFiles::Clear() {

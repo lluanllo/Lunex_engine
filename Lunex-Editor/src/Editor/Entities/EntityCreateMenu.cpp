@@ -14,7 +14,9 @@
 #include "Editor/Sculpt/TerrainActions.h"
 #include "Terrain/TerrainPresets.h"
 #include "Scene/Systems/RouteSystem.h"
+#include "Scene/Systems/TerrainSystem.h"
 #include "Viewport/CurveTool.h"
+#include "Geometry/Asset/CurveGraphs.h"
 #include "Geometry/Asset/ParticleEffectGraphs.h"
 #include "Panels/Geometry/GeometryNodesPanel.h"
 #include "Project/Project.h"
@@ -93,6 +95,34 @@ namespace Lunex {
 			return e;
 		}
 
+		// Curves with nothing made along them yet
+		bool CanGoAlong(Entity e) { return e && e.HasComponent<CurveComponent>() && !e.HasComponent<GeometryNodesComponent>() && !e.HasComponent<WaterComponent>(); }
+
+		void GiveGraph(Entity e, const std::function<void(Graph::NodeGraph&)>& build) {
+			const std::filesystem::path path = GeometryNodesPanel::CreateForEntity(e.GetComponent<TagComponent>().Tag, build);
+			std::error_code ec;
+			const std::filesystem::path stored = std::filesystem::relative(path, Project::GetActiveAssetDirectory(), ec);
+			e.AddComponent<GeometryNodesComponent>().GraphPath = (ec ? path : stored).generic_string();
+		}
+
+		// Along the active curve, or along a new one that is drawn next. On the terrain when the scene has one
+		Entity AlongCurve(Scene& scene, EntityOperations& ops, EntitySelection& selection, const GeometryNodes::CurveGraph& made, bool& placed) {
+			Entity e = selection.GetActive();
+			placed = CanGoAlong(e);
+			if (!placed) {
+				e = Named(scene, ops, made.Name);
+				e.AddComponent<CurveComponent>().Points.clear();
+				CurveTool::DrawNext();
+			}
+			if (!e.HasComponent<MeshComponent>()) e.AddComponent<MeshComponent>();
+			if (!made.Burns && !e.HasComponent<MaterialComponent>()) e.AddComponent<MaterialComponent>();
+			const auto terrains = scene.GetAllEntitiesWith<TerrainComponent>();
+			const bool onTerrain = !terrains.empty();
+			GiveGraph(e, [&](Graph::NodeGraph& graph) { made.Build(graph, onTerrain); });
+			if (onTerrain) e.GetComponent<GeometryNodesComponent>().Texts["Terrain"] = Entity{ *terrains.begin(), &scene }.GetName();
+			return e;
+		}
+
 		// A gas domain with its sources and particles as children, its floor at `at`
 		Entity GasEffect(Scene& scene, EntityOperations& ops, const char* name, const GasPresets::Setup& setup, const glm::vec3& at) {
 			Entity domain = Named(scene, ops, name);
@@ -139,6 +169,28 @@ namespace Lunex {
 			fire.Settings.BreakUpSize = wide * 0.25f;
 			setup.Sources.push_back(fire);
 			return GasEffect(scene, ops, "Fire", setup, { 0.5f * (lo.x + hi.x), lo.y, 0.5f * (lo.z + hi.z) });
+		}
+
+		// The selected curve in flames, in a box with room for them
+		Entity FireAlong(Scene& scene, EntityOperations& ops, EntitySelection& selection, const GeometryNodes::CurveGraph& made) {
+			Entity curve = selection.GetActive();
+			const Math::Spline spline = RouteSystem::CurveOf(scene, curve);
+			if (spline.Empty()) return curve;
+			glm::vec3 lo(std::numeric_limits<float>::max()), hi(-lo);
+			constexpr int kSteps = 200;
+			for (int i = 0; i <= kSteps; i++) {
+				glm::vec3 p = spline.PositionAt(spline.Length() * static_cast<float>(i) / static_cast<float>(kSteps));
+				if (TerrainSystem::Place ground; TerrainSystem::Find(scene, p, ground)) p.y = ground.Surface.y;   // (it is laid there)
+				lo = glm::min(lo, p);
+				hi = glm::max(hi, p);
+			}
+			bool placed = false;
+			AlongCurve(scene, ops, selection, made, placed);
+			curve.GetComponent<GeometryNodesComponent>().Values["Amount"] = glm::vec4(glm::clamp(spline.Length() * 60.0f, 60.0f, 8000.0f));
+			GasPresets::Setup setup;
+			setup.Size = hi - lo + glm::vec3(1.6f, 2.6f, 1.6f);
+			setup.Domain.Resolution = 192;
+			return GasEffect(scene, ops, "Fire", setup, { 0.5f * (lo.x + hi.x), lo.y - 0.2f, 0.5f * (lo.z + hi.z) });
 		}
 
 		bool HasDirectionalLight(Scene& scene) {
@@ -319,6 +371,14 @@ namespace Lunex {
 				c.Created.GetComponent<CurveComponent>().Points.clear();
 				CurveTool::DrawNext();
 			} });
+			if (Project::GetActive())
+				for (const auto& made : GeometryNodes::CurveGraphs()) {
+					if (made.Burns)
+						items.push_back({ "Path", "Fire Along Selected Curve", "The selected curve in flames, in a Gas Domain as large as it", Icon::EntityParticles, kFire,
+							[&c, &made] { c.Created = FireAlong(c.World, c.Operations, c.Selection, made); c.Placed = true; }, nullptr, CanGoAlong(c.Selection.GetActive()) });
+					else
+						items.push_back({ "Path", made.Name, made.Help, Icon::AssetBlueprint, kPath, [&c, &made] { c.Created = AlongCurve(c.World, c.Operations, c.Selection, made, c.Placed); } });
+				}
 			items.push_back({ "Path", "Patrol Route for Selection", "A route around what is selected, which walks it", Icon::Loop, kPath, [&c] { c.Created = PatrolRoute(c.World, c.Operations, c.Selection); c.Placed = true; }, nullptr, !c.Selection.IsEmpty() });
 			items.push_back({ "Water", "Lake", "Still water in a rectangle: the ground gives it its shore, and light things float", Icon::Physics, kPhysics, [&c] {
 				c.Created = With<WaterComponent>(c.World, c.Operations, "Lake");

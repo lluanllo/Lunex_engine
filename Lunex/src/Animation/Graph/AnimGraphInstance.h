@@ -73,6 +73,8 @@ namespace Lunex::Anim {
 		// By index of Document()->Parameters
 		glm::vec3& ValueAt(size_t parameter) { return m_Values[parameter]; }
 		const std::vector<glm::vec3>& Values() const { return m_Values; }
+		// How many times a trigger was set (it wraps around): the graph takes it back when it uses it
+		uint8_t TimesFired(size_t parameter) const { return parameter < m_Fired.size() ? m_Fired[parameter] : 0; }
 
 		// ---- montages
 		bool PlayMontage(const std::string& clip, const MontageSettings& settings = {});
@@ -137,6 +139,7 @@ namespace Lunex::Anim {
 		std::vector<std::string> m_ClipNames;
 		std::vector<GraphMessage> m_Messages;
 		std::vector<glm::vec3> m_Values;
+		std::vector<uint8_t> m_Fired;
 		std::vector<std::string> m_Events;
 		std::unordered_map<std::string, float> m_Curves;
 		std::unordered_map<Graph::ID, float> m_NodeWeights;

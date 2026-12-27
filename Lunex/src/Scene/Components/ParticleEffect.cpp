@@ -47,7 +47,8 @@ namespace Lunex {
 				program->TrailEnd = e.TrailEnd;
 				program->TrailPoints = e.TrailPoints;
 			}
-			program->ShowSprite = e.ShowSprite || program->TrailPoints == 0;
+			program->Gas = { e.Gas.Fuel, e.Gas.Temperature, e.Gas.Smoke, e.Gas.Flow, e.Gas.Radius, e.Gas.InheritVelocity };
+			program->ShowSprite = e.ShowSprite || (program->TrailPoints == 0 && e.Gas.Flow <= 0.0f);
 			ps.Program = std::move(program);
 
 			ps.Mode = PSC::RenderMode::Billboard;

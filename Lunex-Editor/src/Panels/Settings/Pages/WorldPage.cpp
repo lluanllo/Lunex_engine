@@ -339,12 +339,12 @@ namespace Lunex {
 		if (!clouds) { Settings::EndSection(); return; }
 
 		NodeFields fields(*world.GetGraph(), *clouds);
-		// coverage, type, density, cirrus, altitude, thickness
-		static constexpr float kWeathers[4][6] = { { 0.25f, 0.8f, 1.0f, 0.4f, 1500.0f, 1800.0f }, { 0.45f, 0.6f, 1.0f, 0.3f, 1500.0f, 2500.0f },
-			{ 0.95f, 0.15f, 1.0f, 0.0f, 900.0f, 1200.0f }, { 0.8f, 1.0f, 2.0f, 0.2f, 700.0f, 6000.0f } };
+		// coverage, type, density, cirrus, altitude, thickness, absorption
+		static constexpr float kWeathers[4][7] = { { 0.25f, 0.8f, 1.0f, 0.4f, 1500.0f, 1800.0f, 0.2f }, { 0.45f, 0.6f, 1.0f, 0.3f, 1500.0f, 2500.0f, 0.35f },
+			{ 0.95f, 0.15f, 1.0f, 0.0f, 900.0f, 1200.0f, 0.5f }, { 0.8f, 1.0f, 2.0f, 0.2f, 700.0f, 6000.0f, 0.9f } };
 		if (const int weather = Choices("Weather", { "Fair", "Cloudy", "Overcast", "Storm" }); weather >= 0) {
-			static constexpr const char* kNames[6] = { "Coverage", "Cloud Type", "Density", "Cirrus", "Altitude", "Thickness" };
-			for (int i = 0; i < 6; i++) fields.Set(kNames[i], kWeathers[weather][i]);
+			static constexpr const char* kNames[7] = { "Coverage", "Cloud Type", "Density", "Cirrus", "Altitude", "Thickness", "Absorption" };
+			for (int i = 0; i < 7; i++) fields.Set(kNames[i], kWeathers[weather][i]);
 		}
 		fields.Slider("Coverage", 0.0f, 1.0f, "%.2f", "How much of the sky they cover");
 		fields.Slider("Cloud Type", 0.0f, 1.0f, "%.2f", "0 a flat layer (stratus), 1 tall towers (cumulus)");
@@ -361,6 +361,9 @@ namespace Lunex {
 		fields.Number("Wind Z", 0.5f, -200.0f, 200.0f, "Meters per second, while the game runs");
 		AddSpacing(SpacingValues::XS);
 		fields.Color("Color", "Color of the clouds");
+		fields.Slider("Absorption", 0.0f, 1.0f, "%.2f", "Light lost inside them: 0 white all through, 1 dark hearts and bases");
+		fields.Color("Absorption Color", "Of the light that is left after crossing them");
+		fields.Slider("Variation", 0.0f, 1.0f, "%.2f", "How much tone and thickness change from one cloud to another");
 		fields.Slider("Shadow", 0.0f, 1.0f, "%.2f", "How dark their shadow on the ground is");
 		fields.Number("Haze", 1.0f, 1.0f, 500.0f, "Kilometers at which they fade into the sky");
 		fields.Number("Ground Height", 1.0f, -10000.0f, 10000.0f, "Height of the land the altitude is measured from");

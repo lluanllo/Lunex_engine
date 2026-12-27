@@ -127,6 +127,9 @@ namespace Lunex::VulkanScene {
 			s.Haze = std::max(c.Haze, 1.0f) * 1000.0f;
 			s.Shadow = glm::clamp(c.Shadow, 0.0f, 1.0f);
 			s.Color = glm::clamp(c.Color, glm::vec3(0.0f), glm::vec3(1.0f));
+			s.Absorption = glm::clamp(c.Absorption, 0.0f, 1.0f);
+			s.AbsorptionColor = glm::clamp(c.AbsorptionColor, glm::vec3(0.0f), glm::vec3(1.0f));
+			s.Variation = glm::clamp(c.Variation, 0.0f, 1.0f);
 			s.Wind = -world.Drift;   // (the pattern goes with the wind: it is read upwind)
 			s.Seed = c.Seed;
 			// A sky whose sun does not light the scene (a painted light does): that sun still lights the clouds, and they

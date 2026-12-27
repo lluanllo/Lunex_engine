@@ -143,7 +143,7 @@ namespace Lunex {
 		ImGuiTreeNodeFlags flags = ImGuiTreeNodeFlags_OpenOnArrow | ImGuiTreeNodeFlags_SpanAvailWidth | ImGuiTreeNodeFlags_DefaultOpen | ImGuiTreeNodeFlags_AllowOverlap | ImGuiTreeNodeFlags_FramePadding;
 		if (children.empty()) flags |= ImGuiTreeNodeFlags_Leaf;
 		if (m_Selection.Contains(entity)) flags |= ImGuiTreeNodeFlags_Selected;
-		const bool dim = !visible || (m_Only != 0xFFFFFFFFu && m_Only != static_cast<uint32_t>(entity));
+		const bool dim = !visible || m_Scene->IsHidden(entity) || (m_Only != 0xFFFFFFFFu && m_Only != static_cast<uint32_t>(entity));
 		if (dim) ImGui::PushStyleColor(ImGuiCol_Text, ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled));
 		const bool open = ImGui::TreeNodeEx("##node", flags, "%s", entity.GetComponent<TagComponent>().Tag.c_str());
 		if (dim) ImGui::PopStyleColor();

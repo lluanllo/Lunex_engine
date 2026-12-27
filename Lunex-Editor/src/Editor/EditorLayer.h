@@ -17,6 +17,7 @@
 
 #include "Editor/Loading/EditorLoading.h"
 #include "Editor/Preferences/FramePacing.h"
+#include "Editor/Viewport/ScenePicture.h"
 #include "Editor/Scene/SceneDialog.h"
 #include "Editor/Scene/SceneSession.h"
 #include "Editor/Scene/UnsavedWork.h"
@@ -50,7 +51,7 @@
 #include "Panels/AudioMixerPanel.h"
 #include "Panels/CompileProjectPanel.h"
 #include "Panels/AudioEditorPanel.h"
-#include "Panels/ShaderEditorPanel.h"
+#include "Panels/SoundGraphPanel.h"
 #include "Panels/MusicEditorPanel.h"
 #include "Panels/AnimationEditorPanel.h"
 #include "Panels/UIEditorPanel.h"
@@ -65,6 +66,7 @@
 #include "Panels/InputSettingsPanel.h"
 #include "Panels/GizmoSettingsPanel.h"
 #include "Panels/JobSystemPanel.h"
+#include "Panels/MultiplayerPanel.h"
 #include "Panels/SceneCostPanel.h"
 #include "Panels/MeshImportModal.h"
 #include "Panels/OutlinePreferencesPanel.h"
@@ -178,7 +180,7 @@ namespace Lunex {
 		UIEditorPanel m_UIEditorPanel{ m_Selection, m_EntityOperations };
 		CompileProjectPanel m_CompileProject;
 		AudioEditorPanel m_AudioEditorPanel;
-		ShaderEditorPanel m_ShaderEditorPanel;
+		SoundGraphPanel m_SoundGraphPanel;
 		MusicEditorPanel m_MusicEditorPanel;
 		StatsPanel m_StatsPanel;
 		SceneCostPanel m_SceneCostPanel;
@@ -187,6 +189,7 @@ namespace Lunex {
 		ConsolePanel m_ConsolePanel;
 		InputSettingsPanel m_InputSettingsPanel;
 		JobSystemPanel m_JobSystemPanel;
+		MultiplayerPanel m_MultiplayerPanel;
 		MeshImportModal m_MeshImportModal;
 		OutlinePreferencesPanel m_OutlinePreferencesPanel;
 		ProjectLauncherPanel m_ProjectLauncher;
@@ -198,6 +201,7 @@ namespace Lunex {
 		GraphicsAPISwitch m_APISwitch{ m_Scenes, m_EditorCamera, m_Selection };
 		ScriptAutoCompiler m_ScriptCompiler;           // compile-on-save of the scene's scripts
 		ProjectThumbnailCapture m_ThumbnailCapture;    // launcher thumbnail, from the primary camera
+		ScenePicture m_Picture;
 		FramePacing m_FramePacing;
 		RenderBenchmark m_Benchmark;
 		SoakTest m_Soak;

@@ -25,7 +25,7 @@ namespace Lunex {
 			using ClosestRayResultCallback::ClosestRayResultCallback;
 			bool needsCollision(btBroadphaseProxy* proxy) const override {
 				const auto* object = static_cast<const btCollisionObject*>(proxy->m_clientObject);
-				return object->isStaticObject() && object->hasContactResponse();
+				return object->isStaticOrKinematicObject() && object->hasContactResponse();
 			}
 		};
 

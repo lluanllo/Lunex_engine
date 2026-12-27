@@ -339,6 +339,27 @@ namespace Lunex {
 			indices.push_back(bottomCurrent);
 		}
 
+		// The caps, with their texture laid flat (as wide as the cylinder)
+		for (float side : { 1.0f, -1.0f })
+		{
+			const uint32_t center = static_cast<uint32_t>(vertices.size());
+			const glm::vec3 normal(0.0f, side, 0.0f), tangent(1.0f, 0.0f, 0.0f), bitangent(0.0f, 0.0f, -side);
+			vertices.push_back({ {0.0f, side * halfHeight, 0.0f}, normal, {0.5f, 0.5f}, tangent, bitangent });
+			for (uint32_t i = 0; i <= segments; i++)
+			{
+				const float angle = (float)i / (float)segments * glm::two_pi<float>();
+				const float x = cos(angle) * radius, z = sin(angle) * radius;
+				vertices.push_back({ {x, side * halfHeight, z}, normal, {0.5f + x, 0.5f - z * side}, tangent, bitangent });
+			}
+			for (uint32_t i = 0; i < segments; i++)
+			{
+				const uint32_t current = center + 1 + i, next = current + 1;
+				indices.push_back(center);
+				indices.push_back(side > 0.0f ? next : current);
+				indices.push_back(side > 0.0f ? current : next);
+			}
+		}
+
 		model->m_Meshes.push_back(CreateRef<Mesh>(vertices, indices, std::vector<MeshTexture>()));
 		return model;
 	}

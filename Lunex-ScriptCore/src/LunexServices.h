@@ -361,6 +361,15 @@ namespace Lunex {
 		void  (*SetFalls)(void* entity, float centimetres);                           // each minute
 	};
 
+	// "Lunex.Terrain": the sculpted ground
+	struct TerrainService {
+		uint32_t Size;
+		bool (*At)(const float* point, float* surface, float* normal, void** entity);   // false: no terrain under or over it
+		bool (*Dig)(const float* point, float radius, float depth);                     // these three: false, nothing changed
+		bool (*Smooth)(const float* point, float radius, float strength);
+		bool (*Level)(const float* point, float radius);
+	};
+
 	// "Lunex.Animators": the Animator and its animation graph
 	struct AnimatorService {
 		uint32_t Size;
@@ -392,6 +401,8 @@ namespace Lunex {
 		// An entity that goes with a bone of another. offset and rotation null: it stays as it is now from the bone
 		bool  (*Attach)(void* what, void* entity, const char* bone, const float* offset, const float* rotation);   // false: no such bone
 		void  (*Release)(void* what);
+		void  (*SetSpeed)(void* entity, float speed);                          // 1: as it was made
+		float (*GetSpeed)(void* entity);
 	};
 
 	// "Lunex.Rigs": the Rig component (custom properties drive its drivers and constraints)
@@ -472,6 +483,13 @@ namespace Lunex {
 		float Wind[2] = { 12.0f, 4.0f };                                        // X and Z
 		float Shadow = 0.8f;
 	};
+	// Their color, and the light that is lost inside them
+	struct CloudLook {
+		float Color[3] = { 1.0f, 1.0f, 1.0f };
+		float Absorption = 0.35f;                                               // 0 snow white, 1 dark hearts and bases
+		float AbsorptionColor[3] = { 0.62f, 0.7f, 0.82f };                      // of the light that is left
+		float Variation = 0.4f;                                                 // from one cloud to another
+	};
 
 	// "Lunex.World": the sky and the fog while the game runs (the scene's World is back when it stops)
 	struct WorldService {
@@ -491,6 +509,8 @@ namespace Lunex {
 		void  (*GetSunDirection)(float* xyz);                                   // toward the sun
 		void  (*GetClouds)(CloudValues* out);
 		void  (*SetClouds)(const CloudValues* clouds);
+		void  (*GetCloudLook)(CloudLook* out);
+		void  (*SetCloudLook)(const CloudLook* look);
 	};
 
 	// "Lunex.Settings": any option of the project settings by its path ("Section.Field",
@@ -1274,6 +1294,33 @@ namespace Lunex {
 		void* m_E;
 	};
 
+	class TerrainAPI {
+	public:
+		TerrainAPI(const TerrainService* table = nullptr) : m_T(table) {}
+
+		// The height of the ground at a point (its Y in the world); `none` where there is no terrain
+		float HeightAt(const Vec3& point, float none = 0.0f) const { Vec3 surface, normal; return At(point, surface, normal) ? surface.y : none; }
+		// Its surface under or over a point, where it faces, and which terrain it is
+		bool At(const Vec3& point, Vec3& surface, Vec3& normal, void** entity = nullptr) const {
+			const float p[3] = { point.x, point.y, point.z };
+			float s[3] = {}, n[3] = { 0.0f, 1.0f, 0.0f };
+			const bool any = m_T && m_T->At(p, s, n, entity);
+			surface = Vec3(s[0], s[1], s[2]);
+			normal = Vec3(n[0], n[1], n[2]);
+			return any;
+		}
+		// While the game runs. In a multiplayer game the server does it, on a terrain with a Network Object, and everybody
+		// sees it. False: there is no terrain there, or another machine decides
+		// A hole with its rim; a negative depth, a mound
+		bool Dig(const Vec3& point, float radius, float depth) { const float p[3] = { point.x, point.y, point.z }; return m_T && m_T->Dig(p, radius, depth); }
+		bool Smooth(const Vec3& point, float radius, float strength = 0.5f) { const float p[3] = { point.x, point.y, point.z }; return m_T && m_T->Smooth(p, radius, strength); }
+		// Flat, at the height of the point
+		bool Level(const Vec3& point, float radius) { const float p[3] = { point.x, point.y, point.z }; return m_T && m_T->Level(p, radius); }
+
+	private:
+		const TerrainService* m_T;
+	};
+
 	class LooseGroundAPI {
 	public:
 		LooseGroundAPI(const LooseGroundService* table = nullptr, void* entity = nullptr) : m_T(table), m_E(entity) {}
@@ -1437,6 +1484,9 @@ namespace Lunex {
 		}
 		bool Attach(void* what, const char* bone) { return Has(&AnimatorService::Attach) && m_T->Attach(what, m_E, bone, nullptr, nullptr); }
 		void Release(void* what) { if (Has(&AnimatorService::Release)) m_T->Release(what); }
+		// Of all it plays. 1: as it was made
+		void SetSpeed(float speed) { if (Has(&AnimatorService::SetSpeed)) m_T->SetSpeed(m_E, speed); }
+		float GetSpeed() const { return Has(&AnimatorService::GetSpeed) ? m_T->GetSpeed(m_E) : 1.0f; }
 
 	private:
 		// Fields added after the first version: older engines have a smaller table
@@ -1568,6 +1618,8 @@ namespace Lunex {
 		bool IsNight() const                { return GetSunDirection().y < 0.0f; }
 		CloudValues GetClouds() const       { CloudValues c; if (m_T) m_T->GetClouds(&c); return c; }
 		void SetClouds(const CloudValues& c) { if (m_T) m_T->SetClouds(&c); }
+		CloudLook GetCloudLook() const      { CloudLook c; if (m_T) m_T->GetCloudLook(&c); return c; }
+		void SetCloudLook(const CloudLook& c) { if (m_T) m_T->SetCloudLook(&c); }
 
 	private:
 		const WorldService* m_T;
@@ -1787,6 +1839,10 @@ namespace Lunex {
 		int   (*GetFoundGames)(NetworkGameDesc* out, int max);  // how many there are
 		bool  (*JoinFoundGame)(int index);
 		uint32_t (*GetCorrections)();
+		// An explosion on every machine; the past of a player for the queries of the server
+		void  (*Explode)(const float* center, float radius, float force, float upwards);
+		float (*BeginRewind)(uint32_t player);
+		void  (*EndRewind)();
 	};
 
 	// net.Host(7777), net.Join("192.168.1.20"), net.Spawn("Prefabs/Player.luprefab", where, player)...
@@ -1898,6 +1954,26 @@ namespace Lunex {
 		// Moves of this machine's objects the server refused (Max Speed) and put back
 		uint32_t GetCorrections() const       { return m_T ? m_T->GetCorrections() : 0; }
 
+		// With authority: bodies, destructibles, soft bodies, water and snow, on every machine
+		void Explode(const Vec3& center, float radius, float force, float upwards = 0.0f) {
+			const float c[3] = { center.x, center.y, center.z };
+			if (Has(&NetworkService::Explode)) m_T->Explode(c, radius, force, upwards);
+		}
+		// Server: the shared objects back to where that player saw them when it shot (its ping and the
+		// interpolation), while this lives. auto past = net.Rewind(shooter); if (Raycast(...)) ...
+		class Past {
+		public:
+			Past(const NetworkService* table, uint32_t player) : m_T(table), Seconds(table ? table->BeginRewind(player) : 0.0f) {}
+			~Past() { if (m_T) m_T->EndRewind(); }
+			Past(const Past&) = delete;
+			Past& operator=(const Past&) = delete;
+		private:
+			const NetworkService* m_T;
+		public:
+			const float Seconds;
+		};
+		Past Rewind(uint32_t player) const { return Past(Has(&NetworkService::BeginRewind) ? m_T : nullptr, player); }
+
 		struct Stats { float SentKBs = 0, ReceivedKBs = 0, PingMs = 0; int Objects = 0, Dropped = 0, Players = 0; };
 		Stats GetStats() const {
 			Stats s;
@@ -1910,6 +1986,10 @@ namespace Lunex {
 		}
 
 	private:
+		// Fields added after the first version: older engines have a smaller table
+		template<typename F> bool Has(F NetworkService::* field) const {
+			return m_T && reinterpret_cast<const char*>(&(m_T->*field)) + sizeof(F) <= reinterpret_cast<const char*>(m_T) + m_T->Size && m_T->*field;
+		}
 		const NetworkService* m_T;
 		void* m_Self;
 	};

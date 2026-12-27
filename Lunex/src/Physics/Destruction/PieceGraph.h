@@ -40,6 +40,7 @@ namespace Lunex {
 		// Cuts every link where `impulse` per square metre, less with the distance, is more than it bears
 		Outcome Blast(const glm::vec3& center, float radius, float impulse, float strength, bool wearsOut);
 		void CutAll();
+		int Cut(const std::vector<uint8_t>& links);   // those with their bit set; how many were not cut yet
 
 		// The number of the group of each piece: those that are still joined
 		int Groups(std::vector<int>& group) const;

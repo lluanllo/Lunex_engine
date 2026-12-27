@@ -2642,6 +2642,10 @@ namespace Lunex::Anim {
 		if (t == ParamType::Bool || t == ParamType::Trigger) value = value != 0.0f ? 1.0f : 0.0f;
 		if (t == ParamType::Vector) m_Values[i] = glm::vec3(value);
 		else m_Values[i].x = value;
+		if (t == ParamType::Trigger && value != 0.0f) {
+			m_Fired.resize(m_Values.size());
+			m_Fired[i]++;
+		}
 		return true;
 	}
 	bool AnimGraphInstance::SetVector(const std::string& name, const glm::vec3& value) {

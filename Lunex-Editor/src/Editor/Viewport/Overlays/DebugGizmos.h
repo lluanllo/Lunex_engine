@@ -32,6 +32,8 @@ namespace Lunex {
 		// The areas of the force fields, and the way the air goes in the active one
 		void DrawForceFields(Scene& scene, Entity active);
 		void DrawLooseGround(Scene& scene, Entity active);
+		// A red veil where the mask of a terrain protects it
+		void DrawTerrainMask(Scene& scene, Entity terrain);
 		// What each joint ties, from its anchor. (The handles of the active one are of JointTool)
 		void DrawJoints(Scene& scene, Entity active);
 		// Where the active object will break

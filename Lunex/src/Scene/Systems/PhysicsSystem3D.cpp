@@ -7,6 +7,8 @@
 #include "Physics/Physics.h"
 #include "Physics/PhysicsLayers.h"
 #include "Physics/MeshShapes.h"
+#include "Physics/PhysicsUtils.h"
+#include "Physics/TerrainShape.h"
 #include "Core/JobSystem/JobSystem.h"
 
 #include <set>
@@ -114,6 +116,7 @@ namespace Lunex {
 
 		CreatePendingBodies();
 		CreatePendingJoints();
+		FollowTerrains();
 
 		// Apply transform edits made by scripts / editor since the last step
 		PushTransformsToPhysics();
@@ -222,6 +225,7 @@ namespace Lunex {
 	}
 
 	void PhysicsSystem3D::ShutdownPhysics() {
+		m_Terrains.clear();
 		m_Carried.clear();
 		const std::vector<PhysicsTick*> ticks = m_Ticks;   // (some leave when it closes)
 		if (PhysicsWorld* world = PhysicsCore::Get().GetWorld(); m_Initialized && world)
@@ -242,6 +246,46 @@ namespace Lunex {
 		auto view = m_Context->Registry->view<TransformComponent, Rigidbody3DComponent>();
 		for (auto e : view)
 			if (const auto& rb3d = view.get<Rigidbody3DComponent>(e); !rb3d.RuntimeBody && !rb3d.Replaced) CreateBodyFor(e);
+	}
+
+	void PhysicsSystem3D::FollowTerrains() {
+		for (auto it = m_Terrains.begin(); it != m_Terrains.end();) {
+			const entt::entity e = it->first;
+			auto* terrain = m_Context->Registry->valid(e) ? m_Context->Registry->try_get<TerrainComponent>(e) : nullptr;
+			auto* rb3d = terrain ? m_Context->Registry->try_get<Rigidbody3DComponent>(e) : nullptr;
+			if (!rb3d || !rb3d->RuntimeBody) { it = m_Terrains.erase(it); continue; }
+			const std::shared_ptr<TerrainShape> shape = it->second;
+			++it;
+			if (shape->GetRevision() == terrain->Heights.GetRevision()) continue;
+			const Terrain::Heightfield& heights = terrain->Heights;
+			Terrain::SampleRect changed;
+			if (!shape->Update(heights, changed)) {
+				DestroyJointsOf(e);
+				DestroyBody(*rb3d);
+				CreateBodyFor(e);
+				changed = heights.All();
+				it = m_Terrains.begin();   // (it changed; the ones already done are up to date)
+			}
+			if (changed.IsEmpty()) continue;
+			// What is over the place that changed: awake, and never under the ground that came up
+			const glm::mat4 world = m_Context->OwningScene->GetWorldTransform({ e, m_Context->OwningScene }), inverse = glm::inverse(world);
+			const glm::vec2 lo = heights.SampleToLocal(static_cast<float>(changed.Min.x), static_cast<float>(changed.Min.y)), hi = heights.SampleToLocal(static_cast<float>(changed.Max.x), static_cast<float>(changed.Max.y));
+			for (auto other : m_Context->Registry->view<Rigidbody3DComponent>()) {
+				auto& body3d = m_Context->Registry->get<Rigidbody3DComponent>(other);
+				btRigidBody* body = body3d.RuntimeBody ? static_cast<RigidBodyComponent*>(body3d.RuntimeBody)->GetRigidBody() : nullptr;
+				if (!body || body->isStaticOrKinematicObject()) continue;
+				btVector3 low, high;
+				body->getAabb(low, high);
+				const glm::vec3 middle = PhysicsUtils::ToGLM((low + high) * 0.5f);
+				const glm::vec3 local(inverse * glm::vec4(middle, 1.0f));
+				const float reach = 0.5f * (high - low).length();
+				if (local.x < glm::min(lo.x, hi.x) - reach || local.x > glm::max(lo.x, hi.x) + reach || local.z < glm::min(lo.y, hi.y) - reach || local.z > glm::max(lo.y, hi.y) + reach) continue;
+				const float ground = (world * glm::vec4(local.x, heights.HeightAt({ local.x, local.z }), local.z, 1.0f)).y;
+				// (its middle was over the ground, and now it is not)
+				if (middle.y < ground && middle.y > ground - 4.0f) body->translate({ 0.0f, ground - static_cast<float>(low.y()), 0.0f });
+				body->activate(true);
+			}
+		}
 	}
 
 	void PhysicsSystem3D::DestroyBody(Rigidbody3DComponent& rb3d) {
@@ -328,7 +372,14 @@ namespace Lunex {
 				if (mc3d.UseEntityMesh && m_Context->Registry->all_of<MeshComponent>(e)) {
 					auto& meshComp = m_Context->Registry->get<MeshComponent>(e);
 					MeshShapes::Key key;
-					if (auto shape = MeshShapeOf(e, key) ? MeshShapes::Get(key) : nullptr) {
+					const auto* terrain = m_Context->Registry->try_get<TerrainComponent>(e);
+					if (auto ground = terrain && !meshComp.Generated && mc3d.Type == MeshCollider3DComponent::CollisionType::Concave ? TerrainShape::Make(terrain->Heights, transform.Scale) : nullptr) {
+						collider->UseShape({ ground, ground->GetShape() }, ColliderComponent::ShapeType::TriangleMesh);
+						collider->SetOffset({ 0.0f, ground->GetMiddle(), 0.0f });
+						m_Terrains[e] = std::move(ground);
+						created = true;
+					}
+					else if (auto shape = MeshShapeOf(e, key) ? MeshShapes::Get(key) : nullptr) {
 						collider->UseShape(std::move(shape), mc3d.Type == MeshCollider3DComponent::CollisionType::Convex
 							? ColliderComponent::ShapeType::ConvexHull : ColliderComponent::ShapeType::TriangleMesh);
 						created = true;

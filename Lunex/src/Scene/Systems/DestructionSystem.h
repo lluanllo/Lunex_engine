@@ -55,6 +55,16 @@ namespace Lunex {
 		// All its links at once
 		bool Shatter(Entity entity);
 
+		// What broke of it, to take it to another machine: a bit for each link that was cut, and the last hit. Both cut
+		// it in the same pieces (the same mesh, number of pieces and seed)
+		struct Damage {
+			std::vector<uint8_t> Cut;
+			glm::vec3 Point{ 0.0f }, Impulse{ 0.0f };
+			float Radius = 0.0f;
+		};
+		bool GetDamage(Entity entity, Damage& out) const;   // false: it is whole
+		void SetDamage(Entity entity, const Damage& damage);
+
 		struct Status {
 			bool Ready = false;         // its pieces are made
 			bool Broken = false;

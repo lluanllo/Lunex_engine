@@ -383,6 +383,13 @@ namespace Lunex::Plugins {
 
 	void EditorUpdate(float deltaTime) { ForEachLoaded([deltaTime](Lunex::Plugin& p) { p.OnEditorUpdate(deltaTime); }); }
 
+	std::vector<PluginInfo> CompileAll(const fs::path& assetDirectory) {
+		std::vector<PluginInfo> plugins = Discover(assetDirectory);
+		std::string dll;
+		for (PluginInfo& info : plugins) Compile(info, dll);
+		return plugins;
+	}
+
 	bool CompileForGame(const fs::path& assetDirectory, std::vector<fs::path>& dlls, std::vector<fs::path>& leftOut, std::string& error) {
 		for (PluginInfo info : Discover(assetDirectory)) {
 			if (!info.Enabled || info.EditorOnly) { leftOut.push_back(info.Folder); continue; }
