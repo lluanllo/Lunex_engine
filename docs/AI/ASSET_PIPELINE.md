@@ -92,9 +92,9 @@ Reload when the file changes on disk:
 
 | Reloads | Does not |
 |---|---|
-| Blueprint, behavior tree, sequence, geometry graph, audio, music, `.luanim`, and `.luaction` / `.lurig` / `.luanimgraph` (`Lunex/src/Assets/Animation/FileCache.h`). The geometry graph, `.luanim` and `FileCache` types keep unsaved editor changes | models. In a game: materials and textures while something holds them (the editor reads them again, see below) |
+| Blueprint, behavior tree, sequence, geometry graph, audio, music, `.luanim`, and `.luaction` / `.lurig` / `.luanimgraph` (`Lunex/src/Assets/Animation/FileCache.h`). The geometry graph, `.luanim` and `FileCache` types keep unsaved editor changes | In a game: materials, textures and models while something holds them (the editor reads them again, see below) |
 
-In the editor, `SourceFileWatch` (`Lunex-Editor/src/Editor/Project/SourceFileWatch.h`) looks once a second, on another thread, at the files of the materials and of the scene textures in use, also while the game plays. One that another program changed is read once its time stays the same twice, in the same object: `MaterialAsset::Reload` and `TextureLibrary::Reload`, so entities, models and node graphs show it without opening the scene again. A material with changes that were not saved keeps them, with a warning in the console. An image that cannot be read leaves the texture as it was.
+In the editor, `SourceFileWatch` (`Lunex-Editor/src/Editor/Project/SourceFileWatch.h`) looks once a second, on another thread, at the files of the materials and of the scene textures in use, also while the game plays. One that another program changed is read once its time stays the same twice, in the same object: `MaterialAsset::Reload` and `TextureLibrary::Reload`, so entities, models and node graphs show it without opening the scene again. A material with changes that were not saved keeps them, with a warning in the console. An image that cannot be read leaves the texture as it was. The model files of the mesh assets in the scene are looked at as well: one that changed is read on another thread with the settings of its `.lumesh` (that is not written), and the entities take it, once the scene is in Edit mode. Materials follow the rule of a reimport: an existing `.lumat` of the same name is kept.
 
 ## Importing
 

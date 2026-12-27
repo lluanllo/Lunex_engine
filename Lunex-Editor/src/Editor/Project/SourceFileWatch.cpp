@@ -4,17 +4,21 @@
 #include "Assets/Materials/MaterialAsset.h"
 #include "Assets/Materials/MaterialGraphCompiler.h"
 #include "Assets/Materials/MaterialRegistry.h"
+#include "Assets/Mesh/MeshAsset.h"
 #include "Geometry/Asset/GeometryNodesAsset.h"
 #include "Graph/ImageSampler.h"
 #include "Graph/NodeGraph.h"
 #include "Project/Project.h"
 #include "Renderer/Textures/TextureLibrary.h"
+#include "Resources/Mesh/ModelData.h"
 #include "Scene/Components/GeometryComponents.h"
+#include "Scene/Components/MeshComponents.h"
 #include "Scene/Scene.h"
 
 #include <chrono>
 #include <fstream>
 #include <sstream>
+#include <unordered_set>
 
 namespace Lunex {
 
@@ -27,7 +31,7 @@ namespace Lunex {
 		bool IsReady(const std::future<T>& result) { return result.valid() && result.wait_for(std::chrono::seconds(0)) == std::future_status::ready; }
 	}
 
-	std::vector<SourceFileWatch::File> SourceFileWatch::InUse() {
+	std::vector<SourceFileWatch::File> SourceFileWatch::InUse(Scene* scene) {
 		std::unordered_map<std::string, File> textures;
 		for (const TextureLibrary::LoadedFile& texture : TextureLibrary::LoadedFiles()) {
 			File& file = textures[texture.Path];
@@ -44,6 +48,16 @@ namespace Lunex {
 		for (auto& [path, file] : textures) files.push_back(std::move(file));
 		for (const Ref<MaterialAsset>& material : MaterialRegistry::Get().GetAllMaterials())
 			if (!material->GetPath().empty()) files.push_back({ material->GetPath().string(), Kind::Material });
+		if (!scene) return files;
+		std::unordered_set<const MeshAsset*> meshes;
+		auto view = scene->GetAllEntitiesWith<MeshComponent>();
+		for (auto e : view) {
+			const Ref<MeshAsset>& mesh = view.get<MeshComponent>(e).Asset;
+			if (!mesh || mesh->GetPath().empty() || mesh->GetSourcePath().empty() || !meshes.insert(mesh.get()).second) continue;
+			File file{ mesh->GetSourcePath().string(), Kind::Model };
+			file.Asset = mesh->GetPath().string();
+			files.push_back(std::move(file));
+		}
 		return files;
 	}
 
@@ -52,12 +66,18 @@ namespace Lunex {
 		m_Changed.clear();
 		m_Looking = {};
 		m_Preparing = {};
+		m_ChangedModels.clear();
+		m_Reading = {};
 	}
 
-	void SourceFileWatch::Update(float deltaSeconds, Scene* scene) {
+	void SourceFileWatch::Update(float deltaSeconds, Scene* scene, bool editing) {
 		m_Timer += deltaSeconds;
 		if (IsReady(m_Looking)) Compare(m_Looking.get());
 		if (IsReady(m_Preparing)) for (const File& file : m_Preparing.get()) ReadTexture(file, scene);
+		if (editing) {
+			if (IsReady(m_Reading)) for (ReadModel& read : m_Reading.get()) TakeModel(read);
+			ReadModels();
+		}
 
 		if (!m_Changed.empty() && !m_Preparing.valid()) {
 			// Compressing a big image takes a second: here only what is ready is taken
@@ -76,7 +96,7 @@ namespace Lunex {
 
 		if (m_Timer < kPeriod || m_Looking.valid()) return;
 		m_Timer = 0.0f;
-		m_Looking = std::async(std::launch::async, [files = InUse()]() mutable {
+		m_Looking = std::async(std::launch::async, [files = InUse(scene)]() mutable {
 			std::error_code error;
 			for (File& file : files) {
 				file.Time = fs::last_write_time(file.Path, error);
@@ -89,15 +109,46 @@ namespace Lunex {
 	void SourceFileWatch::Compare(const std::vector<File>& files) {
 		for (const File& file : files) {
 			if (file.Time == fs::file_time_type{}) continue;   // not there now: what is loaded stays
-			const auto [it, isNew] = m_Seen.try_emplace(file.Path, Seen{ file.Time, file.Time });
+			const auto [it, isNew] = m_Seen.try_emplace(file.Path + '|' + file.Asset, Seen{ file.Time, file.Time });
 			Seen& seen = it->second;
 			if (isNew || file.Time == seen.Time) { seen.Changed = file.Time; continue; }
 			// Programs write in several goes: once it is the same twice
 			if (file.Time != seen.Changed) { seen.Changed = file.Time; continue; }
 			seen.Time = file.Time;
 			if (file.What == Kind::Material) ReadMaterial(file);
+			else if (file.What == Kind::Model) m_ChangedModels.push_back(file);
 			else m_Changed.push_back(file);
 		}
+	}
+
+	void SourceFileWatch::ReadModels() {
+		if (m_ChangedModels.empty() || m_Reading.valid()) return;
+		std::vector<std::pair<File, std::function<Ref<ModelData>()>>> work;
+		for (File& file : m_ChangedModels)
+			if (const Ref<MeshAsset> mesh = MeshAsset::LoadFromFile(file.Asset)) work.emplace_back(file, MeshAsset::Reader(file.Path, mesh->GetImportSettings()));
+		m_ChangedModels.clear();
+		if (work.empty()) return;
+		// (one after the other: two assets of the same file write the same entry of the cache)
+		m_Reading = std::async(std::launch::async, [work = std::move(work)] {
+			std::vector<ReadModel> read;
+			for (const auto& [file, reader] : work) read.push_back({ file, reader ? reader() : nullptr });
+			return read;
+		});
+	}
+
+	void SourceFileWatch::TakeModel(ReadModel& read) {
+		const std::string name = fs::path(read.Source.Path).filename().string();
+		if (!read.Data || read.Data->Meshes.empty()) {
+			LNX_LOG_WARN("{0} has changed, but it could not be read: the model stays as it was", name);
+			return;
+		}
+		// Another object: who loads it from now on gets this one too
+		const Ref<MeshAsset> mesh = MeshAsset::LoadShared(read.Source.Asset);
+		if (!mesh) return;
+		mesh->Accept(std::move(read.Data));
+		if (!mesh->GetModel()) return;
+		LNX_LOG_INFO("Model read again: {0}", name);
+		if (OnModel) OnModel(mesh);
 	}
 
 	bool SourceFileWatch::ReadInGeometry(const std::string& path, Scene* scene) {

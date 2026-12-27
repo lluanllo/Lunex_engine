@@ -173,6 +173,7 @@ namespace Lunex {
 			m_DataTablePanel.CollectDocuments(documents);
 			return documents;
 		};
+		m_SourceFiles.OnModel = [this](const Ref<MeshAsset>& mesh) { m_EntityOperations.ReplaceMeshAsset(mesh); };
 		m_Unsaved.OnRecovered = [this](const std::vector<std::filesystem::path>& files) {
 			for (const std::filesystem::path& file : files)
 				if (file.extension() == ".lumat") MaterialRegistry::Get().ReloadMaterialByPath(file);
@@ -427,7 +428,7 @@ namespace Lunex {
 		m_Dockspace.Update();
 		m_Loading.Update();
 		if (m_Loading.HoldsViewport()) return;
-		if (!m_Loading.IsActive() && !m_Benchmark.IsActive() && !m_Soak.IsActive()) m_SourceFiles.Update(ts, m_Scenes.Active().get());
+		if (!m_Loading.IsActive() && !m_Benchmark.IsActive() && !m_Soak.IsActive()) m_SourceFiles.Update(ts, m_Scenes.Active().get(), m_Scenes.IsEditing());
 
 		if (m_Scenes.IsEditing() || m_Scenes.IsPlaying()) m_ScriptCompiler.Update(ts, m_Scenes.Active().get(), m_Scenes.IsPlaying());
 		InputManager::Get().Update(ts);
