@@ -7,10 +7,12 @@
 #include "../Icons/Icons.h"
 #include "../Controls/UIButton.h"
 
+#include <algorithm>
+
 namespace Lunex::UI {
 
 	namespace {
-		constexpr float kGap = 4.0f;
+		constexpr float kGap = 4.0f, kNarrow = 400.0f, kPath = 170.0f, kSearch = 90.0f;
 	}
 
 	void NavigationBar::Render(const NavigationBarState& state, const NavigationBarCallbacks& callbacks) {
@@ -22,15 +24,23 @@ namespace Lunex::UI {
 		ImGui::BeginChild("##NavigationBar", ImVec2(0.0f, m_Style.height), ImGuiChildFlags_AlwaysUseWindowPadding,
 			ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse);
 
-		RenderButtons(state, callbacks);
+		// In a narrow panel the search shrinks first, then the path goes, and then what can be done in another way
+		const bool narrow = ImGui::GetContentRegionAvail().x < kNarrow;
+		RenderButtons(state, callbacks, narrow);
 		ImGui::SameLine(0.0f, 10.0f);
 
-		const float right = m_Style.searchWidth + m_Style.buttonSize * 2.0f + kGap * 4.0f + 8.0f;
-		RenderPath(state, callbacks, ImGui::GetContentRegionAvail().x - right);
-		ImGui::SameLine(0.0f, 8.0f);
-		RenderSearch(state);
-		ImGui::SameLine(0.0f, 8.0f);
-		RenderViewSwitch(state);
+		const float room = ImGui::GetContentRegionAvail().x, views = narrow ? 0.0f : m_Style.buttonSize * 2.0f + kGap * 2.0f + 8.0f;
+		float search = std::clamp(room - views - kPath - 8.0f, kSearch, std::max(m_Style.searchWidth, kSearch));
+		if (const float path = room - views - search - 8.0f; path >= kPath * 0.6f) {
+			RenderPath(state, callbacks, path);
+			ImGui::SameLine(0.0f, 8.0f);
+		}
+		else search = std::clamp(room - views, 40.0f, std::max(m_Style.searchWidth, 40.0f));
+		RenderSearch(state, search);
+		if (!narrow) {
+			ImGui::SameLine(0.0f, 8.0f);
+			RenderViewSwitch(state);
+		}
 
 		ImGui::EndChild();
 		ImGui::PopStyleVar(4);
@@ -41,13 +51,13 @@ namespace Lunex::UI {
 		ImGui::GetWindowDrawList()->AddLine(ImVec2(min.x, max.y - 0.5f), ImVec2(max.x, max.y - 0.5f), IM_COL32(0, 0, 0, 160));
 	}
 
-	void NavigationBar::RenderButtons(const NavigationBarState& state, const NavigationBarCallbacks& callbacks) {
+	void NavigationBar::RenderButtons(const NavigationBarState& state, const NavigationBarCallbacks& callbacks, bool narrow) {
 		if (callbacks.onCreate) {
 			if (Button("+  New", ButtonVariant::Primary)) callbacks.onCreate();
 			ImGui::SetItemTooltip("Create something in this folder");
 			ImGui::SameLine();
 		}
-		if (callbacks.onImport) {
+		if (callbacks.onImport && !narrow) {
 			if (Button("Import")) callbacks.onImport();
 			ImGui::SetItemTooltip("Bring models, textures, sounds... into this folder. They can be dropped on it too");
 			ImGui::SameLine(0.0f, 12.0f);
@@ -63,10 +73,10 @@ namespace Lunex::UI {
 			ImGui::SameLine();
 		};
 		button("##Back", Icon::Back, "Back", state.canGoBack, callbacks.onBack);
-		button("##Forward", Icon::Forward, "Forward", state.canGoForward, callbacks.onForward);
+		if (!narrow) button("##Forward", Icon::Forward, "Forward", state.canGoForward, callbacks.onForward);
 		button("##Up", Icon::Up, "Parent folder", state.current != state.root, callbacks.onUp);
 		props.Padding = 0.22f;
-		button("##Refresh", Icon::Refresh, "Refresh thumbnails", true, callbacks.onRefresh);
+		if (!narrow) button("##Refresh", Icon::Refresh, "Refresh thumbnails", true, callbacks.onRefresh);
 	}
 
 	void NavigationBar::RenderPath(const NavigationBarState& state, const NavigationBarCallbacks& callbacks, float width) {
@@ -99,7 +109,7 @@ namespace Lunex::UI {
 		if (used < width) ImGui::Dummy(ImVec2(width - used, height));
 	}
 
-	void NavigationBar::RenderSearch(const NavigationBarState& state) {
+	void NavigationBar::RenderSearch(const NavigationBarState& state, float width) {
 		if (!state.searchBuffer) return;
 		ImGui::PushStyleColor(ImGuiCol_FrameBg, m_Style.searchBgColor.ToImVec4());
 		ImGui::PushStyleColor(ImGuiCol_FrameBgHovered, m_Style.searchHoverColor.ToImVec4());
@@ -107,7 +117,7 @@ namespace Lunex::UI {
 		const ImVec2 pos = ImGui::GetCursorScreenPos();
 		const float height = ImGui::GetFrameHeight();
 		ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(26.0f, ImGui::GetStyle().FramePadding.y));
-		ImGui::SetNextItemWidth(m_Style.searchWidth);
+		ImGui::SetNextItemWidth(width);
 		ImGui::InputTextWithHint("##Search", "Search", state.searchBuffer, state.searchBufferSize);
 		ImGui::PopStyleVar();
 		ImGui::PopStyleColor(3);
@@ -116,13 +126,13 @@ namespace Lunex::UI {
 		// Clear button inside the field
 		if (state.searchBuffer[0]) {
 			const float side = height - 8.0f;
-			ImGui::SetCursorScreenPos(ImVec2(pos.x + m_Style.searchWidth - side - 4.0f, pos.y + 4.0f));
+			ImGui::SetCursorScreenPos(ImVec2(pos.x + width - side - 4.0f, pos.y + 4.0f));
 			IconButtonProps clear;
 			clear.Size = side;
 			clear.Color = m_Style.mutedColor.ToImU32();
 			clear.Tooltip = "Clear search";
 			if (IconButton("##ClearSearch", Icon::Close, clear)) state.searchBuffer[0] = '\0';
-			ImGui::SetCursorScreenPos(ImVec2(pos.x + m_Style.searchWidth, pos.y));
+			ImGui::SetCursorScreenPos(ImVec2(pos.x + width, pos.y));
 			ImGui::Dummy(ImVec2(0.0f, height));
 		}
 	}

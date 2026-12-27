@@ -32,11 +32,15 @@
  *   type "<text>"
  *   expect | expect-not "<label>" [in "<window>"]
  *   shot <name>                      picture of the editor window (<name>.bmp)
+ *   picture <name> [w h] [frames]    picture of the scene alone (<name>.png)
+ *   camera ex ey ez tx ty tz [fov]   puts the camera of the editor at e, looking at t
  *   log "<text>"
  *   quit
  */
 
 #include "Core/Core.h"
+
+#include <glm/glm.hpp>
 
 #include <filesystem>
 #include <fstream>
@@ -54,6 +58,9 @@ namespace Lunex {
 		std::function<void(const std::filesystem::path&)> OnOpenScene;
 		std::function<void(const std::vector<std::filesystem::path>&)> OnImport;
 		std::function<bool(const std::string&)> OnSelect;   // false: no entity with that name
+		std::function<void(const std::filesystem::path&, const glm::ivec2&, int)> OnPicture;
+		std::function<bool()> IsTakingPicture;
+		std::function<void(const glm::vec3&, const glm::vec3&, float)> OnCamera;   // eye, target, field of view (0: as it is)
 		std::function<void()> OnPlay, OnSimulate, OnStop, OnPause, OnFinished;
 		std::function<bool()> IsReady;                       // the project is open
 
@@ -75,6 +82,7 @@ namespace Lunex {
 		std::vector<Command> m_Commands;
 		size_t m_Next = 0;
 		int m_Phase = 0, m_Frames = 0, m_Passed = 0, m_Failed = 0;
+		bool m_InPicture = false;
 		float m_Wait = 0.0f;
 		double m_Last = 0.0;
 		float m_X = 0.0f, m_Y = 0.0f;              // cursor, screen pixels
