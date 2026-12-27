@@ -6,9 +6,12 @@
 #define WATER_VERTEX
 #else
 #define WATER_FRAGMENT
+// (first: a shader of the user in it may say how water looks)
+#include "../lib/direct_lighting.glsl"
+#include "../lib/ibl.glsl"
 #endif
 #include "../../shared/water.glsl"
-layout(std430, binding = 7) readonly buffer Water { WaterLook Look; WaterVertex Vert[]; };
+layout(std430, binding = 7) readonly buffer WaterSheetData { WaterLook Look; WaterVertex Vert[]; };
 
 #ifdef VERTEX
 
@@ -46,8 +49,6 @@ void main() {
 
 #elif defined(FRAGMENT)
 
-#include "../lib/direct_lighting.glsl"
-#include "../lib/ibl.glsl"
 layout(std140, binding = 0) uniform Camera { mat4 u_ViewProjection; mat4 u_View; mat4 u_Projection; vec3 u_ViewPos; float _cameraPad; } lnx_cam;
 layout(binding = 16) uniform sampler2D u_SceneColor;
 layout(binding = 0) uniform sampler2D u_Depth;   // of what it is drawn over
@@ -83,9 +84,16 @@ vec3 waterLit(vec3 P, vec3 N, vec3 V, vec3 albedo, float roughness, out vec3 mir
 	// (what it adds for the reflection is what it adds to black)
 	bool sky = u_UseIBL != 0;
 	mirror = sky ? CalculateIBLAmbient(N, V, F0, vec3(0.0), 0.0, roughness, 1.0) : CalculateFallbackAmbient(N, V, F0, vec3(0.0), 0.0, roughness, 1.0);
-	lit += sky ? CalculateIBLAmbient(N, V, F0, albedo, 0.0, roughness, 1.0) : CalculateFallbackAmbient(N, V, F0, albedo, 0.0, roughness, 1.0);
+#ifdef LNX_STYLE_AMBIENT
+	lit += StyledAmbient(N, V, F0, albedo, 0.0, roughness, 1.0, P);
+#else
+	lit += (sky ? CalculateIBLAmbient(N, V, F0, albedo, 0.0, roughness, 1.0) : CalculateFallbackAmbient(N, V, F0, albedo, 0.0, roughness, 1.0)) - mirror;
+#endif
+#ifdef LNX_STYLE_FINISH
+	lit = LNX_STYLE_FINISH(StyledSurface(P, N, V, albedo, F0, 0.0, roughness, 1.0), lit);
+#endif
 	weight = F_SchlickRoughness(max(dot(N, V), 0.0), F0, roughness);
-	return lit;
+	return lit + mirror;
 }
 
 layout(location = 0) in vec3 vPos;

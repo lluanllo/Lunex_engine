@@ -1,5 +1,6 @@
 shader lighting;
-// Cartoon: flat tones, coloured shadows, a hard highlight, a light edge and lines in the shade
+// Cartoon: flat tones, coloured shadows, a hard highlight, a light edge and lines in the shade. Water in bands with a
+// clean line of foam; smoke, fire and sparks with an edge
 
 uniform float Tones : range(1, 6) = 3;                // how many flat tones the light has
 uniform float Softness : range(0, 1) = 0.08;          // of the edges between them
@@ -34,4 +35,21 @@ vec3 finish(Surface s, vec3 color) {
 	float ink = Lines(s.Pixel, 45.0, Spacing, dark * 0.45);
 	ink = max(ink, Lines(s.Pixel, -45.0, Spacing, max(dark - 0.5, 0.0) * 0.6));
 	return color * (1.0 - ink * Hatching);
+}
+
+// How water looks: bands that get deeper, a mirror only where it is seen from the side, foam that is there or is not
+vec3 water(Water w) {
+	float deep = Steps(1.0 - Luminance(w.Through), Tones, Softness);
+	vec3 color = mix(w.Behind, w.Color * w.Lit, mix(0.25, 0.95, deep));
+	color = mix(color, w.Reflected, smoothstep(0.12, 0.14 + Softness, w.Fresnel) * 0.5);
+	return mix(color, w.FoamColor * w.Lit, smoothstep(0.35, 0.37 + Softness, w.Foam));
+}
+
+// Smoke, fire and particles: it is there or it is not, and its light has the flat tones
+vec4 smoke(Smoke s) {
+	float bright = max(Luminance(s.Color), 1e-4);
+	float tone = log2(bright) * Tones / 3.0;   // each one is so many times as bright as the last, for smoke and for fire
+	float flat_ = floor(tone) + smoothstep(1.0 - max(Softness, 0.02), 1.0, fract(tone));
+	s.Color *= exp2(flat_ * 3.0 / Tones) / bright;
+	return vec4(s.Color, smoothstep(0.25, 0.27 + Softness, s.Opacity) * mix(0.9, 1.0, s.Fire));
 }

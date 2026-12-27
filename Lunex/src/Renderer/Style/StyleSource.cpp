@@ -39,10 +39,24 @@ namespace Lunex::StyleSource {
 		const char* host = lighting ? "vulkan/raster/scene/lighting.frag" : code.Kind == ShaderKind::Post ? "vulkan/raster/style/post.frag" : "shared/style/surface_check.frag";
 		std::string source = ShaderSource::Load(host);
 		if (!Insert(source, code, Api::Vulkan)) return { { 0, "The shaders of the engine are not there" } };
+		// (that shader does not call these two: are they as they should be?)
+		if (code.Has("water") || code.Has("smoke")) {
+			source += "\nvoid LnxCheck() {\n";
+			if (code.Has("water")) source += "	Water w; vec3 a = LNX_STYLE_WATER(w);\n";
+			if (code.Has("smoke")) source += "	Smoke s; vec4 b = LNX_STYLE_SMOKE(s);\n";
+			source += "}\n";
+		}
 		std::vector<uint32_t> spirv;
 		std::string log;
 		if (GlslCompiler::ToSpirv(source, GlslCompiler::Stage::Fragment, std::filesystem::path(host).filename().string().c_str(), {}, spirv, log)) return {};
-		return ShaderCode::ReadLog(log);
+		std::vector<ShaderMessage> errors = ShaderCode::ReadLog(log);
+		// (the engine calls it and it is not what it expects: say what that is)
+		constexpr const char* kCalled[][2] = { { "light", "vec3 light(Surface s, LightRay l)" }, { "ambient", "vec3 ambient(Surface s, vec3 around, vec3 reflected)" },
+			{ "finish", "vec3 finish(Surface s, vec3 color)" }, { "water", "vec3 water(Water w)" }, { "smoke", "vec4 smoke(Smoke s)" }, { "post", "vec3 post(vec2 uv)" } };
+		for (ShaderMessage& e : errors)
+			for (const auto& [name, whole] : kCalled)
+				if (e.Line == 0 && e.Text.find("'" + std::string(name) + "' : no matching") != std::string::npos) e.Text = std::string("It has to be written like this: ") + whole;
+		return errors;
 	}
 
 }

@@ -433,7 +433,12 @@ vec3 Shade(vec3 P, vec3 N, vec3 V, vec3 albedo, vec3 F0, float metallic, float r
 	vec3 ambient = diffuseIBL * ao + specIBL * specOcclusion;
 #ifdef LNX_STYLE_AMBIENT
 	ambient = LNX_STYLE_AMBIENT(styled, irradiance, specIBL);
+#ifdef LNX_MIRROR_APART
+	gReflectionWeight = FssEss * specOcclusion;
+	gReflection = envSpecular * gReflectionWeight;
+#else
 	gReflectionWeight = gReflection = vec3(0.0);   // (its reflections are its own: none of the screen)
+#endif
 #else
 	gReflectionWeight = FssEss * specOcclusion;
 	gReflection = envSpecular * gReflectionWeight;
@@ -454,6 +459,9 @@ vec3 Shade(vec3 P, vec3 N, vec3 V, vec3 albedo, vec3 F0, float metallic, float r
 		gReflectionWeight *= sunSide;
 		gReflection *= sunSide;
 	}
+#ifdef LNX_MIRROR_APART   // (whoever asked for it adds gReflection)
+	ambient -= gReflection;
+#endif
 #endif
 #ifdef LNX_STYLE_FINISH
 	return LNX_STYLE_FINISH(styled, Lo + ambient);

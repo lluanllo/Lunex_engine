@@ -5,6 +5,7 @@
 #include "Renderer/Vulkan/SceneRenderer/Passes/PassContext.h"
 #include "Renderer/Vulkan/SceneRenderer/Resources/PipelineBuilder.h"
 #include "Renderer/Vulkan/SceneRenderer/Resources/ShaderModules.h"
+#include "Renderer/Style/StyleSource.h"
 #include "Renderer/Water/WaterSurface.h"
 #include "RHI/Vulkan/VulkanContext.h"
 
@@ -13,6 +14,34 @@ namespace Lunex::VulkanScene {
 	namespace {
 		constexpr VkShaderStageFlags kStages = VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT;
 		constexpr uint32_t kBindings = 4;   // vertices, depth of the scene, traced reflections and their distances
+
+		PipelineDesc InsidePass() {
+			PipelineDesc d;
+			d.Colors = { kHDRFormat };
+			d.BlendMode = Blend::Premultiplied;
+			return d;
+		}
+		PipelineDesc SurfacePass() {
+			PipelineDesc d;
+			d.Colors = { kHDRFormat, kEntityFormat };
+			d.WriteEntity = true;
+			d.BlendMode = Blend::Premultiplied;
+			d.Depth = kDepthFormat;
+			d.DepthTest = d.DepthWrite = true;
+			d.ClipControl = true;
+			return d;
+		}
+		VkPipeline Build(PipelineDesc d, VkPipelineLayout layout, const char* vertex, const std::vector<const char*>& defines, const ShaderCode* style = nullptr) {
+			std::string source = RasterShaderSource("water/water.frag");
+			if (style) StyleSource::Insert(source, *style, StyleSource::Api::Vulkan);
+			d.VS = CompileModule(RasterShaderSource(vertex), ShaderStage::Vertex, vertex);
+			d.FS = CompileModule(source, ShaderStage::Fragment, "water/water.frag", defines, style != nullptr);
+			d.Layout = layout;
+			const VkPipeline pipeline = d.VS && d.FS ? CreatePipeline(d) : VK_NULL_HANDLE;
+			if (d.VS) DestroyModule(d.VS);
+			if (d.FS) DestroyModule(d.FS);
+			return pipeline;
+		}
 	}
 
 	bool WaterRenderer::EnsurePipelines(VkDescriptorSetLayout frameLayout) {
@@ -23,32 +52,13 @@ namespace Lunex::VulkanScene {
 		for (uint32_t i = 1; i < kBindings; i++) bindings[i] = { i, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 1, VK_SHADER_STAGE_FRAGMENT_BIT, nullptr };
 		m_SetLayout = CreateSetLayout(bindings, kBindings);
 		m_Layout = CreatePipelineLayout({ frameLayout, m_SetLayout }, sizeof(glm::ivec4), kStages);
-		const auto build = [&](const char* vertex, const std::vector<const char*>& defines, PipelineDesc d) {
-			d.VS = CompileModule(RasterShaderSource(vertex), ShaderStage::Vertex, vertex);
-			d.FS = CompileModule(RasterShaderSource("water/water.frag"), ShaderStage::Fragment, "water/water.frag", defines);
-			d.Layout = m_Layout;
-			const VkPipeline pipeline = d.VS && d.FS ? CreatePipeline(d) : VK_NULL_HANDLE;
-			if (d.VS) DestroyModule(d.VS);
-			if (d.FS) DestroyModule(d.FS);
-			return pipeline;
-		};
-		PipelineDesc inside;
-		inside.Colors = { kHDRFormat };
-		inside.BlendMode = Blend::Premultiplied;
-		m_Inside = build("scene/fullscreen.vert", { "INSIDE" }, inside);
-		PipelineDesc surface;
-		surface.Colors = { kHDRFormat, kEntityFormat };
-		surface.WriteEntity = true;
-		surface.BlendMode = Blend::Premultiplied;
-		surface.Depth = kDepthFormat;
-		surface.DepthTest = surface.DepthWrite = true;
-		surface.ClipControl = true;
-		PipelineDesc reflector = surface;
+		m_Inside = Build(InsidePass(), m_Layout, "scene/fullscreen.vert", { "INSIDE" });
+		PipelineDesc reflector = SurfacePass();
 		reflector.Colors = { kHDRFormat };
 		reflector.WriteEntity = false;
 		reflector.BlendMode = Blend::None;
-		if (m_Inside) m_Reflector = build("water/water.vert", { "REFLECTOR" }, reflector);
-		if (m_Reflector) m_Surface = build("water/water.vert", {}, surface);
+		if (m_Inside) m_Reflector = Build(reflector, m_Layout, "water/water.vert", { "REFLECTOR" });
+		if (m_Reflector) m_Surface = Build(SurfacePass(), m_Layout, "water/water.vert", {});
 		if (!m_Surface) { LNX_LOG_ERROR("Water: no pipeline, it is not drawn"); return false; }
 		m_Failed = false;
 		return true;
@@ -142,11 +152,14 @@ namespace Lunex::VulkanScene {
 			Attachment(vt.Entity.get(), VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, false),
 		};
 		const VkRenderingAttachmentInfo depth = Attachment(vt.Depth.get(), VK_IMAGE_LAYOUT_DEPTH_ATTACHMENT_OPTIMAL, false);
+		// (with the light of the user, when the scene has one)
+		const VkPipeline surface = pc.Pipelines().GetStyled(ScenePipelines::kWaterSurface, pc.Style(), m_Surface,
+			[&](const ShaderCode& code) { return Build(SurfacePass(), m_Layout, "water/water.vert", {}, &code); });
 		BeginPass(cmd, pc.Width(), pc.Height(), colors, 2, &depth);
 		for (size_t i = 0; i < data.Water.size(); i++) {
 			const VkDescriptorSet set = makeSet(i, *vt.SceneDepth, mirror);
 			if (!set) break;
-			bind(m_Surface, set, pc.Width(), pc.Height(), mirror.Color != nullptr);
+			bind(surface, set, pc.Width(), pc.Height(), mirror.Color != nullptr);
 			vkCmdDraw(cmd, data.Water[i]->DrawCount(), 1, 0, 0);
 			pc.Stats.DrawCalls++;
 		}
@@ -157,7 +170,9 @@ namespace Lunex::VulkanScene {
 			vt.Depth->Transition(cmd, VK_IMAGE_LAYOUT_DEPTH_STENCIL_READ_ONLY_OPTIMAL);
 			if (const VkDescriptorSet set = makeSet(static_cast<size_t>(data.WaterInside), *vt.Depth, {})) {
 				BeginColorPass(cmd, vt.HDR.get(), false);
-				bind(m_Inside, set, pc.Width(), pc.Height(), false);
+				const VkPipeline inside = pc.Pipelines().GetStyled(ScenePipelines::kWaterInside, pc.Style(), m_Inside,
+					[&](const ShaderCode& code) { return Build(InsidePass(), m_Layout, "scene/fullscreen.vert", { "INSIDE" }, &code); });
+				bind(inside, set, pc.Width(), pc.Height(), false);
 				DrawFullscreen(cmd);
 				vkCmdEndRendering(cmd);
 			}

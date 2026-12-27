@@ -27,6 +27,9 @@ namespace Lunex::VulkanScene {
 		uint32_t Width() const { return Targets.Width; }
 		uint32_t Height() const { return Targets.Height; }
 		ScenePipelines& Pipelines() const { return Resources.Pipelines; }
+		// The light of the user for what is drawn over the scene. Null: the engine's. (The path tracer keeps its own: so does
+		// what is drawn over its image)
+		const ShaderCode* Style() const { return Targets.PathTraced ? nullptr : Resources.Pipelines.Style.get(); }
 	};
 
 	// ---- Rendering ----

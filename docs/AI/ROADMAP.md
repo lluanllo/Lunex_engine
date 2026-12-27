@@ -22,6 +22,7 @@ Estados: **hecho**, **en curso**, **pendiente**.
 | R | Geometría virtual (como Nanite), también para los rayos | B2 | hecho |
 | S | Trazado de rayos en tiempo real, hasta poder jugar TOLLWORKS con él | R | en curso |
 | T | TOLLWORKS otra vez, hecho desde el editor: arte, mapa, armas, física nueva y todo el audio | P–S | hecho |
+| U | Vegetación procedural: un panel propio, de una brizna de hierba a una secuoya | I, R | pendiente, la siguiente |
 
 La fase K se reparte: en cada fase se rehacen los paneles que toca, y lo general (tema, launcher, carga) va en la suya.
 
@@ -121,7 +122,7 @@ Lo que hay: simulación en CPU, con cuerpos rígidos o en GPU (`Lunex/src/Scene/
 
 **Se acepta cuando:** un estilo de dibujo animado (luz por escalones, borde y tramado) se hace sin tocar el código del motor y se ve igual en las dos API.
 
-**Hecho (2026-12-26):** archivos `.lushader` de luz, de efectos y de superficie, con editor dentro de Lunex, vista en vivo, errores en su línea y valores en el inspector; estilos listos en + Create > Look; control desde scripts y blueprints; juego exportado comprobado. El trazador usa superficies y efectos, no la luz propia. Además, en Vulkan las sombras respetan los agujeros del material. Queda: que el agua, el gas y las partículas sigan el estilo.
+**Hecho (2026-12-26):** archivos `.lushader` de luz, de efectos y de superficie, con editor dentro de Lunex, vista en vivo, errores en su línea y valores en el inspector; estilos listos en + Create > Look; control desde scripts y blueprints; juego exportado comprobado. El trazador usa superficies y efectos, no la luz propia. Además, las sombras respetan los agujeros del material. **2026-12-27:** el agua, el humo, el fuego y las partículas de la GPU también siguen el estilo (funciones `water` y `smoke`), y las sombras con agujeros llegan a OpenGL. Queda: la niebla, las nubes y las partículas de la CPU.
 
 ## P. Tocar, empujar y unir
 
@@ -173,3 +174,15 @@ Lo que hay: simulación en CPU, con cuerpos rígidos o en GPU (`Lunex/src/Scene/
 - Todo el audio: voces de los personajes, zombis, armas, máquinas, ambiente y música.
 
 **Se acepta cuando:** se juega una partida entera en la versión exportada con todo lo anterior y cada recurso tiene su origen y licencia apuntados.
+
+## U. Vegetación procedural
+
+Pedido el 2026-12-27: crear dentro de Lunex cualquier planta y lo que deja en el suelo, sin salir a otro programa.
+
+- **Un panel solo para esto**, con vista propia: se parte de una especie o de cero, se mueven sus valores y la planta cambia al momento. Lo importante se arrastra en la vista (altura, copa, inclinación, dónde empiezan las ramas).
+- **De todo**: hierba, helechos, flores, arbustos, trepadoras; árboles de todo tipo hasta una secuoya; ramas sueltas, troncos caídos, tocones, raíces a la vista. Con corteza de verdad: grietas, placas, corteza que se suelta, musgo, hongos, cortes y nudos.
+- **Por niveles** (tronco, ramas, ramitas, hojas), cada uno con su reparto, su ángulo, su curva y su grosor; la planta busca la luz, cede a su peso y rodea lo que tiene al lado. Cada semilla da un ejemplar distinto de la misma especie.
+- **Es un asset** y también nodos de geometría: el panel y los nodos usan el mismo generador, y el resultado se puede seguir trabajando con el resto de nodos.
+- **Se usa como lo demás**: el pincel de dispersión, las instancias, los niveles de detalle (con una imagen de lejos), el viento de los Force Field, la colisión del tronco, la destrucción, scripts, blueprints y el juego exportado.
+
+**Se acepta cuando:** en el panel se hacen, sin tocar código ni importar nada, una brizna de hierba, un helecho, un roble, una secuoya y un tronco caído con la corteza suelta; se pinta un bosque con ellos y se mueve con el viento, con su coste medido en Vulkan y visto en OpenGL y en el trazador.

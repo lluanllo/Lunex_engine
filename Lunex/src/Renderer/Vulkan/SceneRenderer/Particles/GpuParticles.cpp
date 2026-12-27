@@ -5,6 +5,7 @@
 #include "Renderer/Vulkan/SceneRenderer/Resources/PipelineBuilder.h"
 #include "Renderer/Vulkan/SceneRenderer/Resources/ShaderModules.h"
 #include "Renderer/Vulkan/SceneRenderer/Volumes/SmokeShadowMap.h"
+#include "Renderer/Style/StyleSource.h"
 #include "Renderer/Vulkan/VulkanPathTracer.h"
 #include "Log/Log.h"
 
@@ -74,6 +75,30 @@ namespace Lunex::VulkanScene {
 			desc.GenerateMipmaps = true;
 			return CreateRef<VulkanTexture2D>(desc, pixels.data(), pixels.size() * sizeof(uint32_t));
 		}
+
+		// Sprites or trails, blended as one of the looks. style: with the code of the user in it
+		VkPipeline Build(int look, const char* file, VkPipelineLayout layout, const ShaderCode* style = nullptr) {
+			constexpr Blend blends[] = { Blend::Alpha, Blend::Premultiplied, Blend::AdditiveAlpha };
+			const std::string vertex = std::string("particles/") + file + ".vert", fragment = std::string("particles/") + file + ".frag";
+			std::string source = RasterShaderSource(fragment.c_str());
+			if (style) StyleSource::Insert(source, *style, StyleSource::Api::Vulkan);
+			PipelineDesc d;
+			d.VS = CompileModule(RasterShaderSource(vertex.c_str()), ShaderStage::Vertex, vertex.c_str());
+			d.FS = CompileModule(source, ShaderStage::Fragment, fragment.c_str(), style ? std::vector<const char*>{ "STYLED" } : std::vector<const char*>{}, style != nullptr);
+			d.Topology = VK_PRIMITIVE_TOPOLOGY_TRIANGLE_STRIP;
+			d.Colors = { kHDRFormat, kEntityFormat };
+			d.WriteEntity = true;
+			d.Depth = kDepthFormat;
+			d.DepthTest = true;
+			d.DepthCompare = VK_COMPARE_OP_LESS_OR_EQUAL;
+			d.ClipControl = true;
+			d.Layout = layout;
+			d.BlendMode = blends[look];
+			const VkPipeline pipeline = d.VS && d.FS ? CreatePipeline(d) : VK_NULL_HANDLE;
+			if (d.VS) DestroyModule(d.VS);
+			if (d.FS) DestroyModule(d.FS);
+			return pipeline;
+		}
 	}
 
 	bool GpuParticles::EnsurePipelines(VkDescriptorSetLayout frameLayout) {
@@ -127,26 +152,10 @@ namespace Lunex::VulkanScene {
 			if (cs) DestroyModule(cs);
 			if (!m_TracedStep) LNX_LOG_WARN("GPU particles: they only collide with what the camera sees");
 		}
-		PipelineDesc d;
-		d.VS = CompileModule(RasterShaderSource("particles/sprite.vert"), ShaderStage::Vertex, "particles/sprite.vert");
-		d.FS = CompileModule(RasterShaderSource("particles/sprite.frag"), ShaderStage::Fragment, "particles/sprite.frag");
-		d.Topology = VK_PRIMITIVE_TOPOLOGY_TRIANGLE_STRIP;
-		d.Colors = { kHDRFormat, kEntityFormat };
-		d.WriteEntity = true;
-		d.Depth = kDepthFormat;
-		d.DepthTest = true;
-		d.DepthCompare = VK_COMPARE_OP_LESS_OR_EQUAL;
-		d.ClipControl = true;
-		d.Layout = m_Layout;
-		constexpr Blend blends[kLooks] = { Blend::Alpha, Blend::Premultiplied, Blend::AdditiveAlpha };
-		for (int i = 0; i < kLooks && d.VS && d.FS; i++) { d.BlendMode = blends[i]; looks[i] = CreatePipeline(d); }
-		if (d.VS) DestroyModule(d.VS);
-		if (d.FS) DestroyModule(d.FS);
-		d.VS = CompileModule(RasterShaderSource("particles/trail.vert"), ShaderStage::Vertex, "particles/trail.vert");
-		d.FS = CompileModule(RasterShaderSource("particles/trail.frag"), ShaderStage::Fragment, "particles/trail.frag");
-		for (int i = 0; i < kLooks && d.VS && d.FS; i++) { d.BlendMode = blends[i]; trails[i] = CreatePipeline(d); }
-		if (d.VS) DestroyModule(d.VS);
-		if (d.FS) DestroyModule(d.FS);
+		for (int i = 0; i < kLooks; i++) {
+			looks[i] = Build(i, "sprite", m_Layout);
+			trails[i] = Build(i, "trail", m_Layout);
+		}
 		for (VkPipeline p : trails) if (!p) { LNX_LOG_ERROR("GPU particles: no pipeline for the trails, they are not drawn"); return false; }
 		for (VkPipeline p : looks) if (!p) { LNX_LOG_ERROR("GPU particles: no pipeline for the sprites, they are not drawn"); return false; }
 		PipelineDesc s;
@@ -470,6 +479,7 @@ namespace Lunex::VulkanScene {
 
 	void GpuParticles::Draw(PassContext& pc) {
 		const VkCommandBuffer cmd = pc.Cmd;
+		const ShaderCode* const style = pc.Style() && pc.Style()->Has("smoke") ? pc.Style() : nullptr;
 		for (size_t i = 0; i < m_Active.size(); i++) {
 			const Active& a = m_Active[i];
 			if (!a.Set || a.Source->Mesh) continue;
@@ -484,8 +494,11 @@ namespace Lunex::VulkanScene {
 				vkCmdDrawIndirect(cmd, a.State->Work.Handle, command, 1, sizeof(VkDrawIndirectCommand));
 				pc.Stats.DrawCalls++;
 			};
-			if (a.State->TrailPoints > 0) draw(m_Trails[look], kTrailDraw);
-			if (!a.Source->Program || a.Source->Program->ShowSprite) draw(m_Looks[look], 0);
+			const auto styled = [&](uint32_t part, const char* file, VkPipeline engine) {
+				return pc.Pipelines().GetStyled(part + look, style, engine, [&](const ShaderCode& code) { return Build(look, file, m_Layout, &code); });
+			};
+			if (a.State->TrailPoints > 0) draw(styled(ScenePipelines::kTrails, "trail", m_Trails[look]), kTrailDraw);
+			if (!a.Source->Program || a.Source->Program->ShowSprite) draw(styled(ScenePipelines::kSprites, "sprite", m_Looks[look]), 0);
 		}
 	}
 

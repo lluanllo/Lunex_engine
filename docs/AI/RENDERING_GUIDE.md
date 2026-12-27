@@ -166,7 +166,7 @@ These sprites are 4 to 7 cm at 11 m. Large ones that cover the screen in many la
 
 - `ShaderCode` reads the text (kind, values, errors with their line) and gives the GLSL with the names of the user prefixed. `ShaderFiles` keeps the files in use: it reads them again when they change and keeps the last version that compiled. `StyleSource` puts them in the shaders of each API at the marks of the lighting (`shared/style/lighting.glsl`). What a user can call is in `assets/shaders/shared/style/` (`tools.glsl`, `names.glsl`).
 - `StyleOf(scene)` gives the renderers a `StyleFrame` with the values packed as `LnxValues[64]` (0 to 15 are of the engine: time, sizes, matrices). Vulkan: bindings 23 to 27 of set 0 and `Passes/StyleEffectPass.cpp`; OpenGL: UBO 12, samplers 20 to 23 and `PostProcess/StylePass.cpp`.
-- Light: `light(s, l)` for each light, `ambient(s, around, reflected)`, `finish(s, color)`. It also lights blended materials. Water, gas, particles and fog keep the light of the engine.
+- Light: `light(s, l)` for each light, `ambient(s, around, reflected)`, `finish(s, color)`. It also lights blended materials and water. Two more say how a thing looks once it is lit: `water(w)` puts water together (its light, what is seen through it, what it mirrors, its foam), and `smoke(s)` gives the color and the opacity of gas domains and GPU particles. Under Vulkan the pipelines with the code of the user come from `ScenePipelines::GetStyled`, by part; `PassContext::Style` gives none over a path traced image. Under OpenGL, `StylePass::WaterShader`. Fog, clouds and the particles that the CPU moves keep the light of the engine.
 - A surface is a node of a material (`Mat.ShaderFile`, `Codegen/Nodes/CustomNodes.cpp`), so it goes wherever a graph goes, path tracer included. `MaterialAsset::UpdateShaderFiles` makes again, each frame, the materials whose file changed.
 - Cost, RTX 4070 Laptop, 1920x1080, three runs of 200 frames: lighting 0.77 ms with the light of the engine, 0.56 with Cartoon; effects 0.04 (Pixel Art, Old Screen), 0.12 (Outline), 0.16 (Comic Dots + Outline), 0.35 (Watercolour).
 
@@ -285,7 +285,7 @@ Surfaces rougher than `TracedReflectionRoughness` keep the reflection of the pro
 | Sprites, circles, world text, billboard particles | Done | Done | Done (raster overlay) |
 | Fire, smoke and explosions (gas domains) | no | Done | Done: drawn over the traced image, and crossed by its rays (mirrors, reflections, bounces, shadow of the sun) |
 | Water (lakes, rivers, jets) | Done | Done | drawn over the traced image: not in its light |
-| Lighting shader of the user (`RenderStyleComponent`) | Done | Done | no: it keeps its own light |
+| Lighting shader of the user (`RenderStyleComponent`) | Done (no gas nor GPU particles there) | Done | no: it keeps its own light, also what is drawn over it |
 | Effects of the user over the image | Done | Done | Done |
 | Surface shaders of the user (Shader File node) | Done | Done | Done |
 | Shadows with the holes of the material (alpha cut) | Done | Done | Done |
