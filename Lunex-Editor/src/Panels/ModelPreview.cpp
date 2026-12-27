@@ -46,7 +46,22 @@ namespace Lunex {
 		m_Materials = std::move(materials);
 		m_Detail.Clear();
 		PlayClip(-1);
-		if (m_Model) MaterialPreviewRenderer::ComputeModelBounds(m_Model, m_FileMin, m_FileMax);
+		if (m_Model && !m_Held) MaterialPreviewRenderer::ComputeModelBounds(m_Model, m_FileMin, m_FileMax);
+	}
+
+	void ModelPreview::Hold(bool hold) {
+		if (m_Held && !hold && m_Model) MaterialPreviewRenderer::ComputeModelBounds(m_Model, m_FileMin, m_FileMax);
+		m_Held = hold;
+	}
+
+	bool ModelPreview::RayAt(const ImVec2& mouse, glm::vec3& from, glm::vec3& along) const {
+		if (!m_Drawn) return false;
+		const glm::vec2 at((mouse.x - m_Origin.x) / m_Size.x * 2.0f - 1.0f, 1.0f - (mouse.y - m_Origin.y) / m_Size.y * 2.0f);
+		const glm::mat4 back = glm::inverse(m_ViewProjection);
+		const glm::vec4 a = back * glm::vec4(at, -1.0f, 1.0f), b = back * glm::vec4(at, 1.0f, 1.0f);
+		from = glm::vec3(a) / a.w;
+		along = glm::normalize(glm::vec3(b) / b.w - from);
+		return true;
 	}
 
 	void ModelPreview::Clear() {
@@ -55,6 +70,7 @@ namespace Lunex {
 		m_Detail.Clear();
 		PlayClip(-1);
 		m_Distance = 0.0f;
+		m_Drawn = false;
 		if (m_Renderer) { m_Renderer->SetPreviewModel(Model::CreateSphere(4)); m_Renderer->SetSubmeshMaterials({}); }
 		m_Yaw = 0.6f; m_Pitch = 0.35f; m_Zoom = 1.0f;
 		m_Pan = glm::vec2(0.0f);
@@ -121,6 +137,9 @@ namespace Lunex {
 			dl->AddImageRounded((ImTextureID)(intptr_t)image, m_Origin, end, ImVec2(0, 1), ImVec2(1, 0), IM_COL32_WHITE, 4.0f);
 
 		dl->PushClipRect(m_Origin, end, true);
+		for (const auto& draw : m_After) draw(dl);
+		m_After.clear();
+		m_Drawn = true;
 		if (m_ShowPerson) DrawPerson(dl);
 		if (m_ShowSize) DrawSize(dl);
 		dl->PopClipRect();
@@ -220,7 +239,10 @@ namespace Lunex {
 		ImGui::SetNextItemAllowOverlap();
 		ImGui::InvisibleButton("##ModelPreview", m_Size, ImGuiButtonFlags_MouseButtonLeft | ImGuiButtonFlags_MouseButtonRight | ImGuiButtonFlags_MouseButtonMiddle);
 		const ImGuiIO& io = ImGui::GetIO();
-		if (ImGui::IsItemActive()) {
+		const bool grabbed = Grab && Grab();
+		if (ImGui::IsItemActivated()) m_Taken = grabbed;
+		m_Clicked = ImGui::IsItemDeactivated() && !m_Taken && io.MouseDragMaxDistanceSqr[0] < 16.0f && ImGui::IsMouseReleased(ImGuiMouseButton_Left);
+		if (ImGui::IsItemActive() && !m_Taken) {
 			if (ImGui::IsMouseDragging(ImGuiMouseButton_Left, 0.0f) && !io.KeyShift) {
 				m_Yaw -= io.MouseDelta.x * 0.01f;
 				m_Pitch = std::clamp(m_Pitch + io.MouseDelta.y * 0.01f, -1.55f, 1.55f);

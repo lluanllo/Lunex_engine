@@ -118,6 +118,7 @@ Registered in `Lunex/src/Scene/Scene.cpp` (`Scene::InitializeSystems`), then sor
 |---|---|---|---|
 | 45 | `TerrainSystem` | all | Terrain heights into meshes |
 | 50 | `GeometryNodesSystem` | all | Geometry node graphs |
+| 50 | `NatureSystem` | all | Builds the `.lunature` of each `NatureComponent` on a worker and shows it through the entity's mesh |
 | 90 | `NetworkReceiveSystem` | Play, Paused | Applies received multiplayer state |
 | 95 | `GameplaySystem` | Play | Contacts, interaction |
 | 96 | `PerceptionSystem` | Play | AI sight and hearing |
@@ -162,6 +163,7 @@ Headers are in `Lunex/src/Scene/Components/`; `Lunex/src/Scene/Components.h` inc
 | `RenderComponents.h` | `CameraComponent`, `LightComponent`, `EnvironmentComponent` (image lighting), `SpriteRendererComponent` (quad), `CircleRendererComponent`, `TextComponent` (world text) |
 | `MeshComponents.h` | `MeshComponent` (model), `MaterialComponent`, `TextureComponent` (**deprecated**, kept for old scenes) |
 | `GeometryComponents.h`, `TerrainComponents.h`, `VolumeComponents.h` | `GeometryNodesComponent`, `TerrainComponent`, `VolumeComponent` |
+| `NatureComponents.h` | `NatureComponent` (`Recipe`, `Variation`): owns the model of the entity's `MeshComponent`. A `MeshCollider3DComponent` of that entity uses its trunks and rocks, never its leaves |
 | `CableComponent.h` | `CableComponent` |
 | `PhysicsComponents.h` | `Rigidbody2DComponent`, `BoxCollider2DComponent`, `CircleCollider2DComponent`, `Rigidbody3DComponent`, `BoxCollider3DComponent`, `SphereCollider3DComponent`, `CapsuleCollider3DComponent`, `CylinderCollider3DComponent`, `ConeCollider3DComponent`, `MeshCollider3DComponent`, `CharacterController3DComponent`, `JointComponent`, `ClothComponent`, `RagdollComponent` |
 | `ScriptComponents.h` | `ScriptComponent` (C++ scripts, several per entity), `BlueprintComponent`, `NativeScriptComponent` (**runtime only**: engine C++ `ScriptableEntity`, not saved) |

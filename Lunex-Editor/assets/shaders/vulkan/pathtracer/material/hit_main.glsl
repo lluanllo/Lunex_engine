@@ -62,7 +62,7 @@ void main() {
 	payload.d[5] = packHalf2x16(b.SpecularTint.rg);
 	payload.d[6] = packHalf2x16(vec2(b.SpecularTint.b, clamp(b.Anisotropy, 0.0, 1.0)));
 	payload.d[7] = packHalf2x16(b.SubsurfaceAlbedo.rg);
-	payload.d[8] = packHalf2x16(vec2(b.SubsurfaceAlbedo.b, clamp(b.Subsurface.a, 0.0, 1.0)));
+	payload.d[8] = packHalf2x16(vec2(b.SubsurfaceAlbedo.b, clamp(b.Subsurface.a - b.Translucent, 0.0, 1.0)));   // (a translucent sheet has no inside: its light goes through)
 	payload.d[9] = packHalf2x16(b.SubsurfaceRadius.rg);
 	payload.d[10] = packHalf2x16(vec2(b.SubsurfaceRadius.b, clamp(b.Translucent, 0.0, 1.0)));
 	payload.d[11] = packHalf2x16(vec2(max(b.IOR, 1.0), clamp(b.Transmission, 0.0, 1.0)));

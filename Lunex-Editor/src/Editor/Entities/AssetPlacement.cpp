@@ -81,6 +81,12 @@ namespace Lunex {
 		return entity;
 	}
 
+	void AssetPlacement::DropNature(const std::filesystem::path& path) {
+		if (!CanPlace()) return;
+		if (Entity entity = m_Entities.CreateNatureEntity(path)) Report("Scene", "Planted: " + entity.GetName());
+		else Report("Nature", "Failed to load " + path.filename().string(), true);
+	}
+
 	void AssetPlacement::DropPrefab(const std::filesystem::path& path) {
 		if (!CanPlace()) return;
 		if (m_Entities.InstantiatePrefab(path, glm::vec3(0.0f)))

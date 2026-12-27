@@ -304,6 +304,7 @@ namespace Lunex {
 			else if (SculptSession::Get().IsScattering()) m_Scatter.AddFile(filePath);
 			else if (ext == ".lumesh") call(m_OnMeshAssetDrop);
 			else if (ext == ".luprefab") call(m_OnPrefabDrop);
+			else if (ext == ".lunature") call(m_OnNatureDrop);
 			else if (ext == ".luaudio" || AudioAsset::IsAudioFile(ext)) {
 				if (m_Scene) {
 					Entity source = m_Scene->CreateEntity(filePath.stem().string());

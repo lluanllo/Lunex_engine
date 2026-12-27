@@ -1,0 +1,195 @@
+// What things of nature are covered with: bark, wood, leaves, petals, flesh, stone, crystal... (the nodes "Nature Surface",
+// "Nature Growth" and "Nature Glow"). They read what Nature::Build leaves in the vertices (Lunex/src/Nature/Builder.h):
+//   uv    leaves: 0..1 across and along. stems: turns around, meters along
+//   uv1   x: one number per piece. y: 0 at the base, 1 at the tip (stems: the radius)
+//   data  plants: sway, moment, trembling (stems: minus how far along they are), light. rocks and crystals: hollow 0 to
+//         edge 1, meters across the layers, vein, light
+// Little noise on purpose: every ray that finds a leaf asks for this. Heights are in meters
+
+struct LnxNature { vec3 Color; float Height; float Roughness; float Alpha; float Marks; float Edge; float Light; };
+
+LnxNature lnx_nature(vec3 color, float roughness, vec4 data) {
+	return LnxNature(color, 0.0, roughness, 1.0, 0.0, 0.0, mix(0.3, 1.0, clamp(data.w, 0.0, 1.0)));
+}
+// Around a stem without a seam: the circle it goes around, and along it
+vec3 lnx_nature_round(vec2 uv, vec2 uv1) {
+	float a = uv.x * 6.2831853;
+	return vec3(vec2(cos(a), sin(a)) * uv1.y + uv1.x * 17.0, uv.y);
+}
+
+LnxNature lnx_nature_bark(vec2 uv, vec2 uv1, vec4 data, vec3 color, vec3 inside, float size, float roughness) {
+	LnxNature s = lnx_nature(color, roughness, data);
+	vec3 p = lnx_nature_round(uv, uv1) / size;
+	vec3 q = vec3(p.xy * 11.0, p.z * 2.2);
+	q.xy += lnx_gnoise(p * 4.0) * 0.9;
+	float ridge = smoothstep(0.0, 0.34, abs(lnx_gnoise(q))), minor = smoothstep(0.0, 0.3, abs(lnx_gnoise(q * vec3(2.3, 2.3, 3.4) + 7.0)));
+	float fine = lnx_gnoise(q * vec3(7.0, 7.0, 9.0)), plate = smoothstep(0.0, 0.1, abs(lnx_gnoise(vec3(p.xy * 6.0, p.z * 9.0) + 3.0)));
+	float h = ridge * (0.62 + 0.38 * minor) * (0.78 + 0.22 * plate);
+	s.Color = mix(color * 0.24, mix(color, inside, 0.22 * (1.0 - minor)), h) * (1.0 + 0.34 * fine);
+	s.Height = (h + fine * 0.13) * min(0.022 * size, uv1.y * 0.22);
+	s.Light *= mix(0.55, 1.0, h);
+	s.Marks = 1.0 - ridge;
+	return s;
+}
+
+LnxNature lnx_nature_smooth_bark(vec2 uv, vec2 uv1, vec4 data, vec3 color, vec3 inside, float size, float roughness) {
+	LnxNature s = lnx_nature(color, roughness, data);
+	vec3 p = lnx_nature_round(uv, uv1) / size;
+	float lines = smoothstep(0.24, 0.42, lnx_gnoise(vec3(p.xy * 7.0, p.z * 46.0))), scar = smoothstep(0.3, 0.44, lnx_gnoise(vec3(p.xy * 5.0, p.z * 3.4) + 5.0));
+	float tone = lnx_gnoise(vec3(p.xy * 3.0, p.z * 1.1) + 11.0), old = max(lines * 0.75, scar);
+	s.Color = mix(color * (1.0 + 0.22 * tone), mix(inside, color, 0.25) * 0.16, old * smoothstep(0.004, 0.02, uv1.y));
+	s.Height = (scar * 0.7 - lines * 0.5 + tone * 0.2) * min(0.005 * size, uv1.y * 0.08);
+	s.Roughness = clamp(roughness + old * 0.25, 0.0, 1.0);
+	s.Marks = old;
+	return s;
+}
+
+// Without its bark: the fibres
+LnxNature lnx_nature_wood(vec2 uv, vec2 uv1, vec4 data, vec3 color, vec3 inside, float size, float roughness) {
+	LnxNature s = lnx_nature(color, roughness, data);
+	vec3 p = lnx_nature_round(uv, uv1) / size;
+	p.xy += lnx_gnoise(vec3(p.xy * 2.0, p.z * 1.4)) * 0.03;
+	float fibre = lnx_gnoise(vec3(p.xy * 42.0, p.z * 2.0)), crack = 1.0 - smoothstep(0.0, 0.06, abs(lnx_gnoise(vec3(p.xy * 13.0, p.z * 0.9) + 3.0)));
+	s.Color = mix(mix(color, inside, 0.5 + 0.5 * fibre), color * 0.13, crack * 0.85);
+	s.Height = (fibre * 0.25 - crack) * min(0.008 * size, uv1.y * 0.15);
+	s.Light *= 1.0 - crack * 0.4;
+	s.Marks = crack;
+	return s;
+}
+
+// Where it was sawn or broken: its rings
+LnxNature lnx_nature_cut(vec2 uv, vec2 uv1, vec4 data, vec3 color, vec3 inside, float size, float roughness) {
+	LnxNature s = lnx_nature(inside, roughness, data);
+	float r = length(uv), warp = lnx_gnoise(vec3(uv * 2.2, uv1.x * 31.0)), d = r + warp * 0.07;
+	float ring = 0.5 + 0.5 * sin(d * 62.0 / size + warp * 2.0), check = 1.0 - smoothstep(0.0, 0.05, abs(lnx_gnoise(vec3(normalize(uv + 1e-5) * 2.6, uv1.x * 13.0))) * (0.4 + r));
+	float saw = lnx_gnoise(vec3(uv.x * 3.0, uv.y * 60.0, uv1.x));
+	s.Color = mix(inside * 0.62, inside, ring) * mix(0.72, 1.0, smoothstep(0.1, 0.65, d)) * (1.0 + 0.12 * saw);
+	s.Color = mix(s.Color, color * 0.5, max(smoothstep(0.92, 0.98, d), check * 0.8));
+	s.Height = (ring * 0.2 - check) * 0.003 * size;
+	s.Marks = check;
+	return s;
+}
+
+LnxNature lnx_nature_leaf(vec2 uv, vec2 uv1, vec4 data, vec3 color, vec3 second, float size, float roughness) {
+	LnxNature s = lnx_nature(color, roughness, data);
+	float x = abs(uv.x * 2.0 - 1.0), n = 8.0 / size;
+	float middle = 1.0 - smoothstep(0.02, 0.075, x * (0.6 + uv.y)), at = abs(fract((uv.y - x * 0.36 + x * x * 0.1) * n) - 0.5);
+	float side = (1.0 - smoothstep(0.03, 0.13, at)) * (1.0 - smoothstep(0.55, 0.98, x)) * 0.75, vein = max(middle, side);
+	color = mix(color, second, clamp(uv1.x * 0.75 + uv.y * 0.3 - 0.2, 0.0, 1.0)) * (0.82 + 0.36 * fract(uv1.x * 7.31));
+	// (between the veins it is a little swollen)
+	s.Color = mix(color * (0.9 + 0.2 * at * 2.0), color * 1.35 + second * 0.12, vein * 0.55);
+	s.Height = (at * 0.5 - vein * 0.35) * 0.0012 * size;
+	s.Roughness = clamp(roughness + vein * 0.1, 0.0, 1.0);
+	s.Marks = vein;
+	s.Edge = smoothstep(0.55, 0.95, x);
+	return s;
+}
+
+LnxNature lnx_nature_petal(vec2 uv, vec2 uv1, vec4 data, vec3 color, vec3 second, float size, float roughness) {
+	LnxNature s = lnx_nature(color, roughness, data);
+	float x = uv.x * 2.0 - 1.0, line = 0.5 + 0.5 * sin(x * 34.0 / size + sin(uv.y * 9.0 + uv1.x * 6.0) * 0.7);
+	s.Color = mix(second, color * (0.9 + 0.2 * uv1.x), smoothstep(0.04, 0.5, uv.y + line * 0.1)) * (0.86 + 0.16 * line);
+	s.Height = line * 0.00025 * size;
+	s.Marks = smoothstep(0.75, 0.95, line);
+	s.Edge = smoothstep(0.6, 0.95, abs(x));
+	return s;
+}
+
+// A twig of a conifer in one sheet: the needles are cut out of it
+LnxNature lnx_nature_needles(vec2 uv, vec2 uv1, vec4 data, vec3 color, vec3 second, float size, float count, float roughness) {
+	LnxNature s = lnx_nature(color, roughness, data);
+	float x = uv.x * 2.0 - 1.0, a = abs(x), at = (uv.y - a * 0.17) * count + (x > 0.0 ? 0.5 : 0.0), d = abs(fract(at) - 0.5) * 2.0;
+	float lit = 1.0 - d, twig = 1.0 - smoothstep(0.03, 0.045, a);
+	s.Alpha = max(twig * step(uv.y, 0.97), step(d, 0.62 * (1.0 - a * a * a)) * step(0.0, at)) > 0.5 ? 1.0 : 0.0;
+	s.Color = mix(color, second, clamp(a * 0.6 + uv1.x * 0.5 - 0.15, 0.0, 1.0)) * (0.62 + 0.55 * lit);
+	s.Color = mix(s.Color, vec3(0.12, 0.075, 0.045), twig);
+	s.Edge = smoothstep(0.7, 0.95, a);
+	return s;
+}
+
+LnxNature lnx_nature_flesh(vec3 position, vec2 uv, vec2 uv1, vec4 data, vec3 color, vec3 second, float size, float roughness) {
+	LnxNature s = lnx_nature(color, roughness, data);
+	vec3 p = position / size;
+	float spot = smoothstep(0.12, 0.34, lnx_gnoise(p * 22.0 + uv1.x * 19.0)), tone = lnx_gnoise(p * 6.0), pore = lnx_gnoise(p * 130.0);
+	s.Color = mix(color * (1.0 + 0.25 * tone), second, spot * 0.8) * (1.0 + 0.1 * pore);
+	s.Height = (spot * 0.8 + pore * 0.12) * 0.002 * size;
+	s.Marks = spot;
+	return s;
+}
+
+// Under the cap of a mushroom
+LnxNature lnx_nature_gills(vec2 uv, vec2 uv1, vec4 data, vec3 color, vec3 inside, float size, float roughness) {
+	LnxNature s = lnx_nature(inside, roughness, data);
+	float line = abs(fract(uv.x * floor(56.0 / size)) - 0.5) * 2.0;
+	s.Color = mix(inside * 0.38, inside, smoothstep(0.1, 0.8, line));
+	s.Light *= mix(0.5, 1.0, line);
+	s.Marks = line;
+	return s;
+}
+
+LnxNature lnx_nature_stone(vec3 position, vec2 uv1, vec4 data, vec3 color, vec3 inside, vec3 vein, float size, float roughness, bool layers) {
+	LnxNature s = lnx_nature(color, roughness, data);
+	vec3 p = position / size + uv1.x * 23.0;
+	float large = lnx_gnoise(p * 1.9) * 0.6 + lnx_gnoise(p * 4.7) * 0.4, grain = lnx_gnoise(p * 26.0), speck = lnx_gnoise(p * 95.0);
+	s.Color = mix(color, inside, clamp(0.42 - large * 1.1, 0.0, 0.85));
+	s.Height = (grain * 0.55 + speck * 0.2) * 0.009 * size;
+	if (layers) {
+		float h = data.y / size + large * 0.05, band = lnx_gnoise(vec3(h * 5.0, uv1.x * 9.0, 0.5)), thin = lnx_gnoise(vec3(h * 31.0, 0.5, uv1.x * 5.0));
+		s.Color = mix(s.Color, inside, smoothstep(-0.05, 0.35, band) * 0.65) * (1.0 + thin * 0.42);
+		s.Height += thin * 0.007 * size;
+	}
+	s.Color *= 1.0 + grain * 0.24 + speck * 0.26;
+	// Dust in the hollows, bare stone in the edges
+	s.Color *= mix(0.5, 1.0, smoothstep(0.18, 0.5, data.x));
+	s.Edge = smoothstep(0.58, 0.85, data.x + grain * 0.1);
+	s.Color = mix(s.Color, color * 1.4 + 0.02, s.Edge * 0.5);
+	s.Marks = smoothstep(0.55, 0.85, data.z + grain * 0.16);
+	s.Color = mix(s.Color, vein * (0.75 + 0.35 * speck), s.Marks);
+	s.Roughness = clamp(roughness - s.Marks * 0.35 + grain * 0.1, 0.05, 1.0);
+	return s;
+}
+
+// Light goes into it: what is seen are the veils and cracks inside, that move as one walks around it
+LnxNature lnx_nature_crystal(vec3 position, vec3 view, vec3 normal, vec2 uv1, vec4 data, vec3 color, vec3 second, float size, float roughness) {
+	LnxNature s = lnx_nature(color, roughness, data);
+	vec3 into = refract(-view, normal, 0.645), a = (position + into * 0.02 * size) / size + uv1.x * 9.0, b = (position + into * 0.06 * size) / size + uv1.x * 9.0;
+	float cloud = 0.5 + 0.5 * lnx_gnoise(b * 9.0), veil = 1.0 - smoothstep(0.0, 0.05, abs(lnx_gnoise(a * vec3(15.0, 6.0, 15.0)))), root = 1.0 - smoothstep(0.0, 0.75, uv1.y + (cloud - 0.5) * 0.7);
+	float facing = 1.0 - clamp(dot(view, normal), 0.0, 1.0);
+	s.Color = mix(color * (0.45 + 0.75 * cloud), second, root * 0.8);
+	s.Color = mix(s.Color, second, veil * 0.35 + facing * facing * 0.35);
+	s.Edge = smoothstep(0.6, 0.95, data.x);
+	s.Color = mix(s.Color, second * 1.1, s.Edge * 0.5);
+	s.Marks = max(veil, root * 0.6);
+	return s;
+}
+
+LnxNature lnx_nature_ore(vec3 position, vec2 uv1, vec4 data, vec3 color, vec3 inside, float size, float roughness) {
+	LnxNature s = lnx_nature(color, roughness, data);
+	vec3 p = position / size + uv1.x * 11.0;
+	float line = lnx_gnoise(vec3(p.x * 3.0, p.y * 90.0, p.z * 3.0)), tarnish = smoothstep(0.1, 0.5, lnx_gnoise(p * 14.0));
+	s.Color = mix(color, inside, tarnish * 0.55) * (1.0 + line * 0.12);
+	s.Roughness = clamp(roughness + tarnish * 0.3 + line * 0.06, 0.03, 1.0);
+	s.Height = line * 0.0007 * size;
+	s.Edge = smoothstep(0.6, 0.95, data.x);
+	s.Marks = tarnish;
+	return s;
+}
+
+// Moss, lichen or snow where it looks at the sky and in the hollows. `amount` 0..1
+vec4 lnx_nature_growth(vec3 position, vec3 normal, float hollow, float amount, float size) {
+	vec3 p = position / size;
+	float large = lnx_gnoise(p * 2.6) * 0.65 + lnx_gnoise(p * 8.0) * 0.35, small = lnx_gnoise(p * 70.0);
+	float there = smoothstep(0.0, 0.22, normal.y * 0.75 + (0.5 - hollow) * 0.7 + large * 0.9 + small * 0.2 - 1.35 + amount * 2.1) * step(1e-4, amount);
+	return vec4(there, 0.62 + 0.55 * (small * 0.5 + 0.5) + large * 0.3, there * (0.006 + 0.005 * small) * size, 0.0);
+}
+
+// How much of its light each place gives. where: 0 all, 1 tips, 2 veins, 3 spots, 4 edges
+float lnx_nature_glow(int where, vec3 position, float along, float marks, float edge, float random, float size, float pulse, float time) {
+	float there = 1.0;
+	if (where == 1) there = smoothstep(0.55, 1.0, along);
+	else if (where == 2) there = marks >= 0.0 ? marks : 1.0 - smoothstep(0.03, 0.12, abs(lnx_gnoise(position / size * 14.0 + random * 13.0)));
+	else if (where == 3) there = smoothstep(0.3, 0.42, lnx_gnoise(position / size * 24.0 + random * 13.0));
+	else if (where == 4) there = edge;
+	// (a wave that goes from the base to the tip)
+	return there * mix(1.0, 0.36 + 0.64 * pow(0.5 + 0.5 * sin(along * 7.0 - time * 2.6 * pulse + random * 6.2831853), 2.0), step(1e-3, pulse));
+}

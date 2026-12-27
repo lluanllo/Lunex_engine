@@ -205,6 +205,19 @@ namespace Lunex::ComponentSerializers::Entries {
 			});
 	}
 
+	ComponentSerializer Nature() {
+		return ComponentSerializer::For<NatureComponent>("NatureComponent",
+			[](YAML::Emitter& out, NatureComponent& c) {
+				out << YAML::Key << "Recipe" << YAML::Value << Project::StoredAssetPath(c.Recipe);
+				if (c.Variation) out << YAML::Key << "Variation" << YAML::Value << c.Variation;
+			},
+			[](const YAML::Node& node, Entity entity) {
+				auto& c = entity.AddOrReplaceComponent<NatureComponent>();
+				Read(node, "Recipe", c.Recipe, "NatureComponent");
+				c.Variation = node["Variation"].as<int>(0);
+			});
+	}
+
 	ComponentSerializer Terrain() {
 		namespace Codec = ::Lunex::Terrain::HeightfieldCodec;
 		return ComponentSerializer::For<TerrainComponent>("TerrainComponent",

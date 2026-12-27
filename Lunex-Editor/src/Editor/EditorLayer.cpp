@@ -169,6 +169,7 @@ namespace Lunex {
 			m_GeometryNodesPanel.CollectDocuments(documents);
 			m_AnimGraphPanel.CollectDocuments(documents);
 			m_BehaviorTreePanel.CollectDocuments(documents);
+			m_NaturePanel.CollectDocuments(documents);
 			m_SoundGraphPanel.CollectDocuments(documents);
 			m_SequencerPanel.CollectDocuments(documents);
 			m_DataTablePanel.CollectDocuments(documents);
@@ -212,6 +213,9 @@ namespace Lunex {
 		m_ViewportPanel.SetOnSceneDropCallback([this](const Path& path) { m_Scenes.RequestOpen(path); });
 		m_ViewportPanel.SetOnModelDropCallback([this](const Path& path) { m_AssetPlacement.DropModel(path); });
 		m_ViewportPanel.SetOnMeshAssetDropCallback([this](const Path& path) { m_AssetPlacement.DropMeshAsset(path); });
+		m_ViewportPanel.SetOnNatureDropCallback([this](const Path& path) { m_AssetPlacement.DropNature(path); });
+		m_NaturePanel.OnPlace = [this](const Path& path) { m_AssetPlacement.DropNature(path); };
+		m_NaturePanel.OnEditMaterial = [this](const Path& path) { if (auto material = MaterialRegistry::Get().LoadMaterial(path)) OpenMaterialNodes(material); };
 		m_ViewportPanel.SetOnPrefabDropCallback([this](const Path& path) { m_AssetPlacement.DropPrefab(path); });
 		m_ViewportPanel.GetScatter().Thumbnail = [this](const Path& path) { return m_ContentBrowserPanel.GetThumbnail(path); };
 		m_ViewportPanel.SetOnFocusCallback([this] { FocusSelectedEntity(); });
@@ -683,6 +687,7 @@ namespace Lunex {
 		m_AnimGraphPanel.OnImGuiRender();
 		m_BehaviorTreePanel.SetContext(m_Scenes.Active());
 		m_BehaviorTreePanel.OnImGuiRender();
+		m_NaturePanel.OnImGuiRender();
 		m_DataTablePanel.OnImGuiRender();
 		m_CloudMapPanel.OnImGuiRender();
 		m_SequencerPanel.OnImGuiRender();

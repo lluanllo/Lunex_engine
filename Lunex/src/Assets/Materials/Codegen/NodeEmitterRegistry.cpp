@@ -12,6 +12,7 @@ namespace Lunex::MaterialGraph::Codegen {
 			RegisterColorNodes(r);
 			RegisterVectorNodes(r);
 			RegisterConverterNodes(r);
+			RegisterNatureNodes(r);
 			RegisterCustomNodes(r);
 			RegisterWorldNodes(r);
 			return r;

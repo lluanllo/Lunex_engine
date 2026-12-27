@@ -30,6 +30,8 @@ namespace Lunex {
 		std::string Path;
 	};
 
+	struct MeshLods;
+
 	/**
 	 * @class Mesh
 	 * @brief GPU-ready mesh with vertex/index buffers
@@ -54,6 +56,11 @@ namespace Lunex {
 		// Local-space bounding box (computed once at creation)
 		const glm::vec3& GetAABBMin() const { return m_AABBMin; }
 		const glm::vec3& GetAABBMax() const { return m_AABBMax; }
+
+		// Levels of detail that whoever made it gives (trees: Nature), in place of those that come from simplifying it. Their
+		// triangles use its vertices, which may have some only for them. Before it is drawn for the first time
+		void SetLods(Ref<const MeshLods> lods) { m_Lods = std::move(lods); }
+		const Ref<const MeshLods>& GetLods() const { return m_Lods; }
 
 		// Meshes rewritten every frame (cloth). Vertex / index counts stay the same
 		void SetDynamic() { m_Dynamic = true; }
@@ -108,6 +115,7 @@ namespace Lunex {
 		std::vector<Vertex> m_Vertices;
 		std::vector<uint32_t> m_Indices;
 		std::vector<MeshTexture> m_Textures;
+		Ref<const MeshLods> m_Lods;
 
 		Ref<VertexArray> m_VertexArray;
 		Ref<VertexBuffer> m_VertexBuffer;

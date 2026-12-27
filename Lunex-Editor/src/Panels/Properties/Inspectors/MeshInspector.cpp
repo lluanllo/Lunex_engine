@@ -38,6 +38,10 @@ namespace Lunex::Inspectors {
 				TextStyled("Loose Ground makes this mesh: its size and look are there", TextVariant::Muted);
 				return;
 			}
+			if (component.Generated && entity.HasComponent<NatureComponent>() && !entity.HasComponent<GeometryNodesComponent>()) {
+				TextStyled("Nature makes this mesh, and its materials", TextVariant::Muted);
+				return;
+			}
 			ComponentDrawer::DrawSectionHeader("", "Model");
 			ComponentDrawer::BeginIndent();
 
