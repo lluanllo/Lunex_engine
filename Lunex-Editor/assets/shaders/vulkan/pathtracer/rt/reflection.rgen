@@ -25,8 +25,16 @@ void main() {
 	const int kMost = 5;
 	for (int seg = 0; seg < kMost; seg++) {
 		trace(o, d, RAY_REFLECTION | RAY_GLOSSY | (uint(seg) << 8), cone, spread, false, false);
+		bool gas = false;
+		if (gasOn()) {
+			float thin;
+			vec3 k = gasSegment(o, d, payload.t < 0.0 ? 1e6 : payload.t, (1.0 - r.Rough) * (1.0 - r.Rough), r.Rough < 0.15 ? GAS_SHARP : GAS_BLURRED, thin);
+			light += clampLuma(safe(weight * k), most);
+			weight *= thin;
+			gas = thin < 0.999 || max3(k) > 1e-4;
+		}
 		if (payload.t < 0.0) {
-			if (seg == 0) h.T = REFLECT_SKY;   // (the raster's sky, as blurred as its surface)
+			if (seg == 0 && !gas) h.T = REFLECT_SKY;   // (the raster's sky, as blurred as its surface)
 			else { light += clampLuma(safe(weight * envSeen(d, 0.0) * F.EnvDist.w), most); h.T = max(h.T, 0.0) + 1000.0; }
 			break;
 		}

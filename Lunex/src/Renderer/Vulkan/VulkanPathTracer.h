@@ -104,6 +104,15 @@ namespace Lunex {
 		// Clouds of the sky: the constants of FrameUBO (all 0 = none), their shadow and what is seen of them all around
 		glm::vec4 CloudMap{ 0.0f }, CloudSun{ 0.0f }, CloudInfo{ 0.0f };
 		VkImageView CloudShadow = VK_NULL_HANDLE, CloudDome = VK_NULL_HANDLE;
+		// Smoke: its shadow (constants of FrameUBO and its map), and the gas domains the paths cross: their data as the
+		// shaders read it (lib/gas.glsl), three images of each one (GENERAL layout), and what tells that they moved
+		glm::mat4 SmokeMap{ 1.0f };
+		glm::vec4 SmokeInfo{ 0.0f };
+		VkImageView SmokeShadow = VK_NULL_HANDLE;
+		uint32_t GasCount = 0;
+		std::vector<uint8_t> GasData;
+		std::vector<VkImageView> GasImages;
+		uint64_t GasState = 0;
 		float Seconds = 0.0f;
 		// Lens (radius 0 = pinhole)
 		float LensRadius = 0.0f, FocusDistance = 10.0f;

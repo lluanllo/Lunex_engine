@@ -150,6 +150,15 @@ void body() {
 			// ---- Medium between surfaces: inside a volumetric object, else the local volumes and the air of the world ----
 			bool counted = primary && (flags & EXTRA) != 0u;   // already in the other path
 			bool inObject = (flags & IN_VOLUME) != 0u;
+			// (what the camera sees straight of the gas is drawn over the image. Its fire lights rough surfaces as a light of the scene)
+			if (gasOn() && media && !inObject && !(primary && throughDist <= 0.0)) {
+				float thin;
+				vec3 k = safe(T * gasSegment(o, d, tHit, gasFire(lastPdf), lastPdf <= 0.0 ? GAS_SHARP : GAS_BLURRED, thin));
+				T *= thin;
+				if (!counted && max3(k) > 0.0) {
+					if (primary) addImage(IMG_EMIT, px, vec4(k, max3(k))); else Lo += depth > 0u ? clampLuma(k, F.Params.x) : k;
+				}
+			}
 			bool local = volumesOn() && media && !inObject;
 			if (inObject || air || local) {
 				float dist = 1e30;       // where the path scatters (>= tHit: it goes on to the surface or the sky)

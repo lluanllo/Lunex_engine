@@ -34,6 +34,9 @@ namespace Lunex::VulkanScene {
 		// Their shadow as the last frame left them, seen from the sun (inside a render pass over the map of Volumes/SmokeShadowMap)
 		void DrawShadow(PassContext& pc, const std::vector<GasDomain>& domains);
 
+		// The same gas for the path tracer. Empty on a GPU without ray tracing
+		TracedGas GetTraced(const std::vector<GasDomain>& domains);
+
 		// Null when the domain has no fire
 		const GasGlow* GetGlow(uint64_t id) const;
 		// Of its gas now, on the lower faces of its cells (GENERAL layout). Null when it is empty
@@ -88,6 +91,8 @@ namespace Lunex::VulkanScene {
 		void Release(Volume& v);
 		void Clear(VkCommandBuffer cmd, Volume& v);
 		void ReadBack(Volume& v, uint32_t slot);
+		// Its gas can be read as the last frame left it. Null: there is none
+		Volume* Settled(const GasDomain& domain);
 		void UpdateSolidVoxels(Volume& v, GasDomain& domain);
 		// The particles of its sources, as they are now. False: nothing feeds it
 		bool FindParticles(PassContext& pc, Volume& v, GasDomain& domain);

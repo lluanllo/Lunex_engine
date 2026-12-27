@@ -21,6 +21,8 @@ vec3 hgSample(vec3 d, float g, vec2 u) {
 	return normalize(t * (s * cos(a)) + b * (s * sin(a)) + d * c);
 }
 
+#include "gas.glsl"
+
 // Emission `e` per unit of density gathered over `depth` (density integrated along the segment),
 // dimmed by the medium between each point and the start of the segment
 vec3 mediumGlow(vec3 e, vec3 sigmaT, float depth) {
@@ -119,14 +121,15 @@ bool airTurns(vec3 o, vec3 d, float t, vec4 u, inout vec3 T, out float dist) {
 // The same for the split passes, that know nothing but surfaces, with the local volumes. False: the path is for the
 // loop (rt/split_path.rgen), that decides the same again (the numbers are the same) and goes on from there
 bool mediaOn() { return airOn() || volumesOn(); }
+bool crossingOn() { return mediaOn() || gasOn(); }
 bool airCrossed(vec3 o, vec3 d, float t, inout vec3 T) {
 	if (volumesOn()) {
 		float tc;
 		MediumPoint mp;
 		vec3 glow = vec3(0.0);
 		if (volumeCollide(o, d, t, tc, mp, glow) || max3(glow) > 0.0) return false;
-		if (!airOn()) return true;
 	}
+	if (!airOn()) return true;
 	float dist;
 	return max3(F.VolEmission.rgb) <= 0.0 && !airTurns(o, d, t, rnd4(), T, dist);
 }
