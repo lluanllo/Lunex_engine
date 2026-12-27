@@ -67,7 +67,9 @@ namespace Lunex::VulkanScene {
 		uint8_t* const mapped = static_cast<uint8_t*>(pc.Frame.Water.Buf.Memory.Mapped);
 		for (size_t i = 0; i < data.Water.size(); i++) {
 			const WaterSurface& w = *data.Water[i];
-			std::memcpy(mapped + offsets[i], &w.Look, sizeof(WaterLook));
+			WaterLook look = w.Look;
+			look.Eye = data.WaterPlane;
+			std::memcpy(mapped + offsets[i], &look, sizeof(WaterLook));
 			std::memcpy(mapped + offsets[i] + sizeof(WaterLook), w.Vertices.data(), w.Vertices.size() * sizeof(WaterVertex));
 		}
 

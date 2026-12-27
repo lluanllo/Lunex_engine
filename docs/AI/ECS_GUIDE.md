@@ -134,7 +134,7 @@ Registered in `Lunex/src/Scene/Scene.cpp` (`Scene::InitializeSystems`), then sor
 | 199 | `ForceFieldSystem` | all | Winds, pushes, magnets, whirlwinds. Pushes the rigid bodies in every physics step, as a `PhysicsTick` of `PhysicsSystem3D`; cloth, soft bodies, water, particles and gas ask it (`Gather`, `For`, `At`) |
 | 210 | `DestructionSystem` | all (editing: the pieces it will have) | Objects that break. Also works inside every physics substep, as a `PhysicsTick` of `PhysicsSystem3D` |
 | 212 | `SoftBodySystem` | all (editing: its cells, when selected) | Meshes that give way. Solved in every physics step, as a `PhysicsTick` of `PhysicsSystem3D`: it pushes rigid bodies and is pushed by them |
-| 213 | `WaterSystem` | all (editing: level water, without waves) | Lakes, rivers and jets. Solved in every physics step, as a `PhysicsTick` of `PhysicsSystem3D`: it holds up and carries rigid bodies, soft bodies and characters, and they move it |
+| 213 | `WaterSystem` | all (editing: level water, without waves) | Lakes, rivers, jets and spills. Solved in every physics step, as a `PhysicsTick` of `PhysicsSystem3D`: it holds up and carries rigid bodies, soft bodies and characters, and they move it |
 | 214 | `LooseGroundSystem` | all (editing: it lies on the ground, still) | Snow, sand, ash and mud. Finds the ground on a worker (`Navigation::GroundLater`; again every 0.4 s), solves in every physics step as a `PhysicsTick` of `PhysicsSystem3D`: bodies sink in it and are held by a constraint of its own (`Holding`), feet of humanoid skeletons and capsules leave prints. `Find`, `Dig`, `Pour`, `Blast`. Stopping puts it back |
 | 300 | `AnimationSystem` | all | Animators, skinning |
 | 300 | `VolumeSystem` | Play, Simulate | Volume noise drift |
@@ -146,7 +146,7 @@ Registered in `Lunex/src/Scene/Scene.cpp` (`Scene::InitializeSystems`), then sor
 | 450 | `SequenceCameraSystem` | Play | Cinematic camera, after everything moved |
 | 470 | `DecalSystem` | all | Materials of the decals, and the marks that the game leaves (`Spawn`: they follow what they are on, grow old and go) |
 | 480 | `NetworkSendSystem` | Play, Paused | Sends changed multiplayer state |
-| 500 | `AudioSystem` | Play, Simulate, Paused | Sources, listener, reverb, music |
+| 500 | `AudioSystem` | Play, Simulate, Paused | Sources, listener, reverb, music, and what is heard of fire, blasts and water without any source (`NatureSounds`) |
 | 1000 | `SceneRenderSystem` | all | Rendering, see [Rendering guide](RENDERING_GUIDE.md) |
 
 `Lunex/src/Scene/Systems/UISystem.h` (`UISystem`) is **not** a scene system. It is a static helper that lays out and draws the game interface, called by `Lunex-Runtime/src/RuntimeLayer.cpp`, `Lunex-Editor/src/Viewport/GameUIOverlay.cpp` and `Lunex-Editor/src/Panels/UIEditorPanel.cpp`.
@@ -167,13 +167,13 @@ Headers are in `Lunex/src/Scene/Components/`; `Lunex/src/Scene/Components.h` inc
 | `ParticleComponents.h`, `InterfaceComponents.h` | `ParticleSystemComponent`, `UICanvasComponent`, `UIElementComponent` |
 | `DestructionComponents.h` | `DestructibleComponent` (breaks where it is hit). A copy starts whole |
 | `SoftBodyComponents.h` | `SoftBodyComponent` (material, air, what holds it, detail). Not together with a `Rigidbody3DComponent`. A copy starts at rest |
-| `WaterComponents.h` | `WaterComponent` (Lake: a rectangle, with `OnlyBasins` only where the ground closes round it, as in a fountain; River: along a `CurveComponent`; Jet). A copy starts still. `CharacterController3DComponent` has `Floats` and `SwimSpeed` |
+| `WaterComponents.h` | `WaterComponent` (Lake: a rectangle, with `OnlyBasins` only where the ground closes round it, as in a fountain; River: along a `CurveComponent`; Jet; Spill: a thread along a curve, `Width` and `Radius` (its thickness)). `Flowing` and `StartsEmpty`: the tap of a jet or a spill. A copy starts still. `CharacterController3DComponent` has `Floats` and `SwimSpeed` |
 | `DecalComponent.h` | `DecalComponent`: a material painted over what is in its box (the scale of the entity is its size, Y its depth); on what is still, on everything, or only on its parent |
 | `PostProcessZoneComponent.h` | `PostProcessZoneComponent`: image settings of a place (everywhere, box or sphere: the scale of the entity is its size), with a fade distance, a weight and a priority |
 | `ForceFieldComponent.h` | `ForceFieldComponent` (wind, push, attract, vortex, turbulence, thick air; everywhere, box, sphere or cone: the scale of the entity is its size). The math is `Physics/Fields/ForceField.h` and, the same, `assets/shaders/vulkan/shared/force_field.glsl` |
 | `LooseGroundComponent.h` | `LooseGroundComponent` (Layer or Heap; seven presets with `ApplyLooseGroundPreset`). Its mesh and its material are made by the system: they are not saved. The simulation is `Physics/Loose/LooseField.h` (heights, no engine in it), its mesh `Physics/Loose/LooseMesh.h` |
 | `StyleComponents.h` | `RenderStyleComponent` (a lighting shader and effects over the image, with their values). The first one that is on and not hidden counts for the scene |
-| `GasComponents.h` | `GasDomainComponent` (box where fire and smoke are simulated: the transform is its size), `GasSourceComponent` (what feeds it). A copy starts empty; a move keeps its fire |
+| `GasComponents.h` | `GasDomainComponent` (box where fire and smoke are simulated: the transform is its size), `GasSourceComponent` (what feeds it; `Sound`: how loud its fire or its bang is). A copy starts empty; a move keeps its fire |
 | `GameplayComponents.h` | `GameplayTagsComponent`, `InteractableComponent`, `InteractorComponent` |
 | `AIComponents.h`, `CinematicComponents.h`, `NetworkComponents.h` | `BehaviorTreeComponent`, `SequenceComponent`, `NetworkObjectComponent` |
 | `NavigationComponents.h` | `NavMeshVolumeComponent`, `NavModifierComponent`, `NavLinkComponent`, `NavObstacleComponent`, `NavAgentComponent`, `PerceptionComponent` |

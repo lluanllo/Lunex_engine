@@ -454,7 +454,7 @@ namespace Lunex {
 				m_Route.GetComponent<RouteComponent>().Stops.push_back(stop);
 			}
 		}
-		if (!m_Drawing && c.Points.size() > 1 && m_Curve.HasComponent<WaterComponent>() && m_Curve.GetScene()->GetAllEntitiesWith<TerrainComponent>().size() > 0) {
+		if (!m_Drawing && c.Points.size() > 1 && m_Curve.HasComponent<WaterComponent>() && m_Curve.GetComponent<WaterComponent>().Kind == WaterComponent::Shape::River && m_Curve.GetScene()->GetAllEntitiesWith<TerrainComponent>().size() > 0) {
 			ImGui::SameLine(0.0f, 4.0f);
 			if (UI::Button("Dig Its Bed", UI::ButtonVariant::Primary, UI::ButtonSize::Small)) TerrainActions::DigWaterBed(m_Curve);
 			if (ImGui::IsItemHovered()) ImGui::SetTooltip("Makes the terrain fit the river: a bed as deep as its Depth, with banks round it");

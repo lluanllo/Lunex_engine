@@ -289,7 +289,7 @@ namespace Lunex {
 
 	// "Lunex.Water": WaterComponent, and the water of the scene at a point
 	struct WaterService {
-		enum Value { Speed = 0, Waves, WaveLength, Wind, Depth, Clarity, Turbulence, Radius, Density, Drag };
+		enum Value { Speed = 0, Waves, WaveLength, Wind, Depth, Clarity, Turbulence, Radius, Density, Drag, Sound, Flowing };   // Flowing: 0 or 1
 		struct Place { void* Entity; float Surface[3], Normal[3], Velocity[3]; float Under, Depth; };
 		uint32_t Size;
 		bool  (*Find)(const float* point, Place* place);
@@ -330,7 +330,7 @@ namespace Lunex {
 
 	// "Lunex.Fire": GasDomainComponent, GasSourceComponent and the particles that go with them
 	struct FireService {
-		enum Value { Brightness = 0, Light, SmokeDensity, Speed, Fuel, Smoke, Flow, Force };   // up to Speed, of the domain; the others, of the source of the entity
+		enum Value { Brightness = 0, Light, SmokeDensity, Speed, Fuel, Smoke, Flow, Force, Sound };   // up to Speed, of the domain; the others, of the source of the entity
 		enum Vector { Wind = 0, Tint, SmokeColor, Velocity };                                  // the same: Velocity is the source's
 		uint32_t Size;
 		bool  (*Has)(void* entity);
@@ -1233,7 +1233,11 @@ namespace Lunex {
 		void SetWind(float degrees)      { Set(WaterService::Wind, degrees); }
 		void SetClarity(float metres)    { Set(WaterService::Clarity, metres); }
 		void SetTurbulence(float amount) { Set(WaterService::Turbulence, amount); }
-		void SetRadius(float metres)     { Set(WaterService::Radius, metres); }      // of a jet
+		void SetRadius(float metres)     { Set(WaterService::Radius, metres); }      // of a jet; how thick a spill is
+		// The tap of a jet or of a spill. What already came out goes on
+		void SetFlowing(bool open)       { Set(WaterService::Flowing, open ? 1.0f : 0.0f); }
+		bool IsFlowing() const           { return Get(WaterService::Flowing) > 0.5f; }
+		void SetSound(float volume)      { Set(WaterService::Sound, volume); }      // 0 silent, 1 as it is
 		void SetDensity(float density)   { Set(WaterService::Density, density); }
 		void SetColor(const Vec3& color) { const float c[3] = { color.x, color.y, color.z }; if (m_T) m_T->SetColor(m_E, c); }
 
@@ -1339,6 +1343,8 @@ namespace Lunex {
 		void SetFlow(float value)           { Set(FireService::Flow, value); }
 		// N s that it pushes bodies with each time it starts
 		void SetForce(float value)          { Set(FireService::Force, value); }
+		// How loud its fire, or its bang, is: 0 silent, 1 as it is
+		void SetSound(float volume)         { Set(FireService::Sound, volume); }
 		void SetVelocity(const Vec3& speed) { Put(FireService::Velocity, speed); }
 
 	private:

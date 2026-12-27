@@ -427,6 +427,16 @@ namespace Lunex {
 				ApplyWaterPreset(water, WaterPreset::River);
 				CurveTool::DrawNext();
 			} });
+			items.push_back({ "Water", "Spill", "Click where it goes: a thread of water that lies on the ground and falls where there is none", Icon::Physics, kPhysics, [&c] {
+				c.Created = With<CurveComponent>(c.World, c.Operations, "Spill");
+				c.Created.GetComponent<CurveComponent>().Points.clear();
+				auto& water = c.Created.AddComponent<WaterComponent>();
+				water.Kind = WaterComponent::Shape::Spill;
+				water.Width = 0.6f;
+				water.Radius = 0.04f;
+				ApplyWaterPreset(water, WaterPreset::Clear);
+				CurveTool::DrawNext();
+			} });
 			items.push_back({ "Water", "Water Jet", "A pipe or a fountain: it pushes what it hits and falls into the water below", Icon::Physics, kPhysics, [&c] {
 				c.Created = With<WaterComponent>(c.World, c.Operations, "Water Jet");
 				auto& water = c.Created.GetComponent<WaterComponent>();

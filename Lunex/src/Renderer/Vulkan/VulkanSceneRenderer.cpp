@@ -184,7 +184,9 @@ namespace Lunex {
 		GatherParticles(scene, view, r.Particles, data);
 		GatherGas(scene, view, frustum, r.Gas, data);
 		if (view.ViewID < kPreviewFirstView) {
-			const WaterSurface* const around = WaterSurfaceAround(scene, view.CameraPosition);
+			const WaterEye eye = WaterAroundEye(scene, view.CameraPosition, view.Projection * view.View);
+			const WaterSurface* const around = eye.Of;
+			data.WaterPlane = eye.Plane;
 			for (const WaterSurface* water : WaterSurfacesOf(scene)) {
 				if (data.Water.size() == kMaxWaters || (water != around && !frustum.IntersectsAABB(water->Min, water->Max))) continue;
 				if (water == around) data.WaterInside = static_cast<int>(data.Water.size());

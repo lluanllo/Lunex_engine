@@ -405,6 +405,9 @@ namespace Lunex::Blueprint::Detail {
 		action("BP.SetWater", "Set Water", "Physics", 180.0f, { Target(), PF("Speed", 1.0f), PF("Waves", 0.03f) }, {}, [](Exec& x, const Node& n) {
 			if (auto* w = Get<WaterComponent>(x.E(n))) { w->Speed = x.F(n, "Speed"); w->Waves = x.F(n, "Waves"); }
 		}).Description = "Speed: m/s of a river or a jet. Waves: metres, those of the wind";
+		action("BP.OpenWaterTap", "Open Water Tap", "Physics", 180.0f, { Target(), P("Open", PinType::Bool, glm::vec4(1.0f)) }, {}, [](Exec& x, const Node& n) {
+			if (auto* w = Get<WaterComponent>(x.E(n))) w->Flowing = x.B(n, "Open");
+		}).Description = "Opens or closes a jet or a spill. What already came out goes on";
 		pure("BP.AirAt", "Air At", "Physics", 170.0f, { P("Point", PinType::Vec3) }, { P("Air", PinType::Vec3), P("Push", PinType::Vec3), P("Any", PinType::Bool) }, [](Exec& x, const Node& n) {
 			const FieldEffect at = ForceFieldSystem::At(*x.SceneRef, x.V3(n, "Point"));
 			x.SetV(n, "Air", at.Air);

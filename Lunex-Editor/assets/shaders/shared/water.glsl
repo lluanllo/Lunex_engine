@@ -7,6 +7,8 @@ struct WaterLook {
 	vec4 Ripples;   // slope, size, speed, roughness
 	vec4 More;      // seconds, refraction, metres of a cell across, reflections
 	ivec4 Grid;     // vertices in a line, lines, 1 = tube 3 = river, entity
+	vec4 Light;     // x how much light its waves gather on what is under it
+	vec4 Eye;       // from inside: the plane of its surface at the eye (up, how high along it)
 };
 struct WaterVertex { vec4 Position; vec4 Flow; };   // world, foam; m/s across and along, metres along, depth
 
@@ -27,6 +29,9 @@ vec3 waterBehind(vec2 uv, float lod);   // the opaque scene, lit
 vec4 waterGround(vec2 uv);              // where the opaque scene is in the world; w 0 = nothing there
 vec2 waterProject(vec3 p);              // world -> uv of the image
 float waterAway(vec3 p);                // distance in front of the camera plane
+// Toward the sun, and which share of the light of what is at p comes from it (0: it is in the shade, or there is none)
+vec4 waterSun(vec3 p);
+vec3 waterNear(vec2 uv);                // a point of the near plane of the image
 // A lit surface with the reflectance of water. mirror: the part of it that reflects the surroundings, weight: how much of
 // them it reflects
 vec3 waterLit(vec3 P, vec3 N, vec3 V, vec3 albedo, float roughness, out vec3 mirror, out vec3 weight);
@@ -108,6 +113,27 @@ vec4 WaterReflect(vec3 P, vec3 R) {
 	return vec4(0.0);
 }
 
+// The light that waves gather in lines on what is `under` metres below them: how many times brighter than still water leaves it.
+// p: a point down there, up: of the surface. The lines are where neighbouring waves send their light to the same place
+float WaterCaustics(WaterLook look, vec3 p, vec3 up, float under) {
+	if (look.Light.x <= 0.0 || under <= 0.0) return 1.0;
+	vec4 sun = waterSun(p);
+	if (sun.w <= 0.0 || dot(sun.xyz, up) <= 0.05) return 1.0;
+	// Back along the light, bent as it came in, to the wave it came through
+	vec3 way = refract(-sun.xyz, up, 0.75);
+	vec3 from = p - way * (under / max(-dot(way, up), 0.2));
+	float size = max(look.Ripples.y, 0.1) * 0.75, seconds = look.More.x * 0.55 / sqrt(size);
+	vec2 at = from.xz / size;
+	vec2 bend = vec2(WaterNoise(at * 0.7 + seconds * vec2(0.31, 0.17)).x, WaterNoise(at * 0.7 + vec2(11.3, 4.1) - seconds * vec2(0.13, 0.29)).x) * 1.4;
+	float a = 1.0 - abs(WaterNoise(at + bend + seconds * vec2(0.23, -0.19)).x * 2.0 - 1.0);
+	float b = 1.0 - abs(WaterNoise(at * 1.37 - bend * 0.8 + vec2(5.7, 8.3) - seconds * vec2(0.21, 0.11)).x * 2.0 - 1.0);
+	float lines = pow(a, 9.0) * 1.7 + pow(b, 9.0) * 1.7 + pow(a * b, 4.0) * 5.0;
+	// Not in focus right under the surface, nor deep down
+	float sharp = smoothstep(0.0, 0.35 * size + 0.05, under) * exp(-under / (6.0 * size + 2.0)) * smoothstep(0.0, 0.12, look.Ripples.x);
+	float seen = 1.0 - smoothstep(0.15, 0.5, max(length(dFdx(at)), length(dFdy(at))));
+	return 1.0 + (lines * 1.15 - 0.55) * sharp * seen * look.Light.x * sun.w;
+}
+
 struct WaterPoint {
 	vec3 P, V;             // world, toward the eye
 	vec3 Across, Along;    // the sheet, unit length
@@ -158,6 +184,12 @@ vec4 ShadeWater(WaterLook look, WaterPoint w) {
 		ground = g;
 		thick = g.w > 0.5 ? min(distance(g.xyz, w.P), most) : most;
 	}
+	if (ground.w > 0.5) {
+		float over = dot(w.P - ground.xyz, up);
+		if (!tube) behind *= WaterCaustics(look, ground.xyz, up, over);
+		// What is wet is darker: part of its light does not get out of the water. (Not what is behind a fall, in the air)
+		behind *= mix(1.0, 0.6, smoothstep(0.0, 0.004, over) * (tube ? 1.0 - smoothstep(1.0, 2.0, over / max(w.Depth, 0.01)) : 1.0));
+	}
 	// Its own color goes through it further
 	float strongest = max(max(look.Color.r, look.Color.g), max(look.Color.b, 1e-4));
 	vec3 through = exp(-thick * 3.0 / look.Color.w * (1.3 - 0.8 * look.Color.rgb / strongest));
@@ -192,11 +224,30 @@ vec4 ShadeWater(WaterLook look, WaterPoint w) {
 	return vec4(tube ? color : mix(straight, color, smoothstep(0.0, 0.03, thick)), 1.0) * there;
 }
 
-// The view from inside of it, over what is `away` metres from the eye: color, and how much it covers
-vec4 WaterInside(WaterLook look, vec3 eye, vec3 ray, float away) {
+// What the water does to a pixel of the view of an eye that is in it, or at its surface: premultiplied, over the image.
+// ground: what the pixel shows, w 0 = the sky
+vec4 WaterInside(WaterLook look, vec3 eye, vec4 ground, vec2 uv) {
+	// The surface crosses the image where it crosses the near plane
+	vec3 nearest = waterNear(uv);
+	float over = dot(look.Eye.xyz, nearest) - look.Eye.w;
+	float pixel = max(length(vec2(dFdx(over), dFdy(over))), 1e-7);
+	float in_ = clamp(0.5 - over / pixel, 0.0, 1.0);
+	// The water climbs the glass a little: a line that bends the light away
+	float line = exp(-pow((over / pixel - 2.0) / 5.0, 2.0)) * (1.0 - smoothstep(0.25, 0.6, abs(over) / 0.2));
+	if (in_ <= 0.0 && line < 0.01) return vec4(0.0);
+
+	vec3 way = ground.xyz - eye;
+	float away = ground.w > 0.5 ? length(way) : 1e4;
+	vec3 ray = way / max(length(way), 1e-4);
 	vec3 m, k;
 	vec3 lit = waterLit(eye, vec3(0.0, 1.0, 0.0), vec3(0.0, 1.0, 0.0), look.Color.rgb, 1.0, m, k) - m;
 	float cover = 1.0 - exp(-away * 2.5 / look.Color.w);
-	return vec4(lit * (0.75 + 0.5 * clamp(ray.y, -1.0, 1.0)), cover);
+	vec3 color = lit * (0.75 + 0.5 * clamp(ray.y, -1.0, 1.0)) * cover;
+	if (ground.w > 0.5) {
+		float under = look.Eye.w - dot(look.Eye.xyz, ground.xyz);
+		color += waterBehind(uv, 0.0) * (WaterCaustics(look, ground.xyz, look.Eye.xyz, under) - 1.0) * (1.0 - cover);
+	}
+	vec4 result = vec4(color, cover) * in_;
+	return vec4(mix(result.rgb, lit * 0.35, line * 0.8), mix(result.a, 1.0, line * 0.8));
 }
 #endif

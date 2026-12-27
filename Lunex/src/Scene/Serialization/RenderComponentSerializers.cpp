@@ -307,6 +307,7 @@ namespace Lunex::ComponentSerializers::Entries {
 			[](const YAML::Node& node, Entity entity) {
 				constexpr const char* kName = "GasSourceComponent";
 				auto& c = entity.AddOrReplaceComponent<GasSourceComponent>();
+				c.Sound = 0.0f;   // (scenes from before it had one sound as they did)
 				LNX_GAS_SOURCE_FIELDS(LNX_YAML_READ_FIELD)
 				YamlFields::ReadEnum(node, "Shape", c.Shape);
 			});

@@ -24,4 +24,12 @@ namespace Lunex {
 		return t < static_cast<double>(Duration);
 	}
 
+	bool GasSourceComponent::StartedSince(double before) const {
+		const double first = Delay;
+		if (Age < first) return false;
+		if (before < first || before == 0.0) return true;
+		const double every = Duration > 0.0f ? Repeat : 0.0f;
+		return every > 0.0 && std::floor((Age - first) / every) > std::floor((before - first) / every);
+	}
+
 }

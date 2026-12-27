@@ -1,5 +1,6 @@
 #include "stpch.h"
 #include "AudioEngine.h"
+#include "SynthSounds.h"
 #include "AudioWwise.h"
 #include "AudioMusic.h"
 #include "SoundGraph.h"
@@ -670,7 +671,7 @@ namespace Lunex {
 			State& s = S();
 			Voice& v = *voice;
 			std::error_code ec;
-			if (!std::filesystem::exists(v.File, ec)) {
+			if (!SynthSounds::IsOne(v.File) && !std::filesystem::exists(v.File, ec)) {
 				LNX_LOG_WARN("Audio: {0} does not exist", v.File.string());
 				Dropped(v.Name, "its file does not exist: " + written);
 				return 0;
@@ -1019,7 +1020,7 @@ namespace Lunex {
 		if (source.empty()) return 0;
 		const std::filesystem::path path = AudioAsset::Resolve(source);
 		std::error_code ec;
-		if (path.has_extension() && std::filesystem::exists(path, ec)) return Play(AudioAsset::GetOrLoad(path), params);
+		if (path.has_extension() && (SynthSounds::IsOne(path) || std::filesystem::exists(path, ec))) return Play(AudioAsset::GetOrLoad(path), params);
 		return PostEvent(source, params);
 	}
 

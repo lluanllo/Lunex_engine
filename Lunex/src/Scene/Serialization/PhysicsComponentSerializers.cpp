@@ -299,6 +299,7 @@ namespace Lunex::ComponentSerializers::Entries {
 			[](const YAML::Node& node, Entity entity) {
 				constexpr const char* kName = "WaterComponent";
 				auto& c = entity.AddOrReplaceComponent<WaterComponent>();
+				c.Sound = 0.0f;   // (scenes from before it had one sound as they did)
 				YamlFields::ReadEnum(node, "Kind", c.Kind);
 				LNX_WATER_FIELDS(LNX_YAML_READ_FIELD)
 			});

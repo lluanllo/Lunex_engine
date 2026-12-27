@@ -27,6 +27,8 @@ namespace Lunex {
 		glm::vec4 Ripples{ 0.0f };    // how steep, their size in metres, how fast they change, roughness
 		glm::vec4 More{ 0.0f };       // seconds, refraction, metres of a cell across, reflections
 		glm::ivec4 Grid{ 0 };         // vertices in a line, lines, 1 = a tube 3 = a river, entity
+		glm::vec4 Light{ 0.0f };      // how much light its waves gather on what is under it
+		glm::vec4 Eye{ 0.0f };        // seen from inside: the plane of its surface at the eye (up, and how high along it)
 	};
 
 	struct WaterSurface {
@@ -41,7 +43,13 @@ namespace Lunex {
 
 	// Those of a scene that are seen
 	std::vector<const WaterSurface*> WaterSurfacesOf(Scene& scene);
-	// The one that a point is under, null if it is out of all of them
-	const WaterSurface* WaterSurfaceAround(Scene& scene, const glm::vec3& point);
+	// The one that an eye is in, or so near that its surface crosses the image. reach: metres to a corner of the near plane
+	struct WaterEye {
+		const WaterSurface* Of = nullptr;   // null: it is out of all of them
+		glm::vec4 Plane{ 0.0f };            // WaterLook::Eye
+	};
+	WaterEye WaterAroundEye(Scene& scene, const glm::vec3& eye, float reach);
+	// The same with the camera: its position, and its matrix with depths from -1 to 1
+	WaterEye WaterAroundEye(Scene& scene, const glm::vec3& eye, const glm::mat4& viewProjection);
 
 }

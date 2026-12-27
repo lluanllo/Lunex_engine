@@ -828,9 +828,11 @@ namespace Lunex {
 		glDepthMask(GL_TRUE);
 
 		std::vector<uint8_t> bytes;
+		const WaterEye eye = WaterAroundEye(scene, s_Data.CameraBuffer.ViewPos, s_Data.CameraBuffer.ViewProjection);
 		const auto draw = [&](const WaterSurface& water, bool inside) {
 			WaterLook look = water.Look;
 			if (inside) look.Grid.z = 2;
+			look.Eye = eye.Plane;
 			const size_t vertices = inside ? sizeof(WaterVertex) : water.Vertices.size() * sizeof(WaterVertex);
 			bytes.resize(sizeof(look) + vertices);
 			std::memcpy(bytes.data(), &look, sizeof(look));
@@ -849,7 +851,7 @@ namespace Lunex {
 		glNamedFramebufferDrawBuffers(fbo, 1, color);
 		for (const WaterSurface* water : seen) draw(*water, false);
 
-		if (const WaterSurface* around = WaterSurfaceAround(scene, s_Data.CameraBuffer.ViewPos)) {
+		if (const WaterSurface* around = eye.Of) {
 			// (with the water in it, seen from below; nothing writes it while it is read)
 			glDepthMask(GL_FALSE);
 			glDisable(GL_DEPTH_TEST);

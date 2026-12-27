@@ -157,6 +157,7 @@ namespace Lunex {
 
 	void AudioSystem::Begin() {
 		m_Tracked.clear();
+		m_Nature.Clear();
 		m_ZoneBuses.clear();
 		m_Ambiences.clear();
 		m_Driven.clear();
@@ -190,6 +191,7 @@ namespace Lunex {
 		AudioEngine::StopAll();
 		AudioEngine::ResetGameState();
 		m_Tracked.clear();
+		m_Nature.Clear();
 		m_MusicOwner = entt::null;
 		if (m_Context && m_Context->Registry) {
 			auto view = m_Context->Registry->view<AudioSourceComponent>();
@@ -218,6 +220,7 @@ namespace Lunex {
 		if (listener != entt::null) ear = Listen(scene->GetWorldTransform(Entity{ listener, scene }), dt);
 
 		UpdateSources(dt);
+		m_Nature.Update(*m_Context->OwningScene, ear, dt);
 		UpdateParameters(ear, dt);
 		UpdateMusic();
 		UpdateZones(ear, dt);
@@ -236,6 +239,7 @@ namespace Lunex {
 		const glm::vec3 ear = Listen(listener, dt);
 		RestartChanged();
 		UpdateSources(dt);
+		m_Nature.Update(*m_Context->OwningScene, ear, dt);
 		UpdateParameters(ear, dt);
 		UpdateMusic();
 		UpdateZones(ear, dt);
@@ -248,6 +252,7 @@ namespace Lunex {
 		ClearPlace();
 		AudioEngine::StopAll();
 		m_Tracked.clear();
+		m_Nature.Clear();
 		m_MusicOwner = entt::null;
 		if (!m_Context || !m_Context->Registry) return;
 		for (auto e : m_Context->Registry->view<AudioSourceComponent>()) {
