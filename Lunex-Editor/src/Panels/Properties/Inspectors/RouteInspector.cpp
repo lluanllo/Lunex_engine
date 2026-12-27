@@ -57,7 +57,7 @@ namespace Lunex::Inspectors {
 
 	void DrawRoute(Entity entity, InspectorContext&) {
 		using namespace UI;
-		ComponentDrawer::Draw<RouteComponent>("Route", entity, [entity](RouteComponent& c) {
+		ComponentDrawer::Draw<RouteComponent>("Route", entity, [entity](RouteComponent& c) mutable {
 			ComponentDrawer::BeginIndent();
 			PropertyCheckbox("Enabled", c.Enabled);
 			PropertyEntity("Curve", entity.GetScene(), c.Curve, "This entity", false);
@@ -75,8 +75,16 @@ namespace Lunex::Inspectors {
 					return;
 				}
 			}
+			PropertyEnum("Mode", c.Mode, { "Loop", "Ping Pong", "Once", "Held" });
+			if (c.Mode == Route::Mode::Held) {
+				PropertySlider("Place", c.Start, 0.0f, 1.0f, "%.3f", "Where on the curve it is kept, also while editing. Key it in the Sequencer (Place on Curve), or set it from a script or a blueprint:\na camera on a rail, a train, a lift");
+				PropertyCheckbox("Look Along", c.FaceMovement, "It looks where the curve goes. Off: it keeps its own rotation, which can be keyed too");
+				if (entity.HasComponent<CharacterController3DComponent>() || entity.HasComponent<NavAgentComponent>())
+					TextColored(Colors::Warning(), "One that walks by itself cannot be held: use another mode");
+				ComponentDrawer::EndIndent();
+				return;
+			}
 			PropertyFloat("Speed", c.Speed, 0.05f, 0.0f, 1000.0f, "Meters per second");
-			PropertyEnum("Mode", c.Mode, { "Loop", "Ping Pong", "Once" });
 			PropertySlider("Start", c.Start, 0.0f, 1.0f, "%.2f", "Where on the curve it starts: several characters spread over one");
 			PropertyCheckbox("Face Movement", c.FaceMovement, "A Nav Agent turns as its own setting says");
 			ComponentDrawer::EndIndent();

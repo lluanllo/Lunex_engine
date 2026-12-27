@@ -223,6 +223,17 @@ namespace Lunex {
 			return curve;
 		}
 
+		// On the selected curve, which it travels as its Place says
+		Entity CameraOnRail(Scene& scene, EntityOperations& ops, EntitySelection& selection) {
+			Entity curve = selection.GetActive();
+			Entity camera = scene.CreateEntity(ops.UniqueName("Rail Camera"));
+			camera.AddComponent<CameraComponent>().Primary = false;
+			auto& route = camera.AddComponent<RouteComponent>();
+			route.Curve = curve.GetUUID();
+			route.Mode = Route::Mode::Held;
+			return camera;
+		}
+
 		template<typename T>
 		Entity With(Scene& scene, EntityOperations& ops, const char* name) {
 			Entity e = Named(scene, ops, name);
@@ -380,6 +391,8 @@ namespace Lunex {
 						items.push_back({ "Path", made.Name, made.Help, Icon::AssetBlueprint, kPath, [&c, &made] { c.Created = AlongCurve(c.World, c.Operations, c.Selection, made, c.Placed); } });
 				}
 			items.push_back({ "Path", "Patrol Route for Selection", "A route around what is selected, which walks it", Icon::Loop, kPath, [&c] { c.Created = PatrolRoute(c.World, c.Operations, c.Selection); c.Placed = true; }, nullptr, !c.Selection.IsEmpty() });
+			items.push_back({ "Path", "Camera on Selected Curve", "A camera on a rail: key its Place on Curve in the Sequencer", Icon::EntityCamera, kPath, [&c] { c.Created = CameraOnRail(c.World, c.Operations, c.Selection); c.Placed = true; }, nullptr,
+				c.Selection.GetActive() && c.Selection.GetActive().HasComponent<CurveComponent>() });
 			items.push_back({ "Water", "Lake", "Still water in a rectangle: the ground gives it its shore, and light things float", Icon::Physics, kPhysics, [&c] {
 				c.Created = With<WaterComponent>(c.World, c.Operations, "Lake");
 				ApplyWaterPreset(c.Created.GetComponent<WaterComponent>(), WaterPreset::Clear);

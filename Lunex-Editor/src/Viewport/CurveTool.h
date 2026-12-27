@@ -52,7 +52,7 @@ namespace Lunex {
 		bool OnFinish();
 
 	private:
-		enum class Part { None, Point, TangentIn, TangentOut, Stop, Line };
+		enum class Part { None, Point, TangentIn, TangentOut, Stop, Line, Place };
 		struct Spot { Part What = Part::None; int Index = -1; float At = 0.0f; };   // At: 0..1 of the curve
 
 		void DrawBar(const ViewportRect& rect, const Math::Spline& curve);

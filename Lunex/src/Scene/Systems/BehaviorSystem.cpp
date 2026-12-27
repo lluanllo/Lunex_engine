@@ -42,6 +42,8 @@ namespace Lunex {
 				else fresh->Run.Board().Set(name, key->Type, Blueprint::ParseValue(key->Type, text));
 			}
 		c.Runtime = fresh;
+		// A tree that says when it follows its route: until then it does not walk
+		if (tree->Graph && tree->Graph->FindNodeByType("BT.FollowRoute") && m_Context->Registry->all_of<RouteComponent>(entity)) Route::Hold(m_Context->Registry->get<RouteComponent>(entity).Run);
 	}
 
 	void BehaviorSystem::OnRuntimeStart(SceneMode mode) {

@@ -135,6 +135,33 @@ namespace Suite_Route {
 		met.Run(3);
 		Check(met.State.Now == Status::Walking, "resumed");
 
+		// A behavior tree that decides when it walks
+		Walker led;
+		led.Run(20);
+		Hold(led.State);
+		led.Run(10);
+		Check(led.State.Now == Status::Paused, "held");
+		Attend(led.State, 1.0f, 7);
+		led.Run(15);
+		Check(led.State.Now == Status::Paused && led.State.Interactor == 0, "used while held: attends, and is held again");
+		Release(led.State);
+		led.Run(3);
+		Check(IsWalking(led.State), "released");
+		Attend(led.State, 1.0f, 7);
+		Hold(led.State);
+		Check(led.State.Now == Status::Attending, "who is being attended is not left halfway");
+		Release(led.State);
+		led.Run(15);
+		Check(IsWalking(led.State), "and released meanwhile, it goes on");
+		Walker ended;
+		ended.In.How = Mode::Once;
+		ended.Stops = { { 0.5f, 0.5f } };
+		ended.Run(200);
+		Check(ended.State.Now == Status::Finished && ended.State.Reached == 1, "it ended, with one stop");
+		Release(ended.State);
+		ended.Run(5);
+		Check(IsWalking(ended.State) && ended.State.Distance < 5.0f, "released after the end, from the start");
+
 		Walker waiting;
 		waiting.Stops = { { 0.2f, 2.0f } };
 		waiting.Run(14);

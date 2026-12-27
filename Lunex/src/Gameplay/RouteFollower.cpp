@@ -57,7 +57,11 @@ namespace Lunex::Route {
 		case Status::Finished:
 			return -1;
 		case Status::Attending:
-			if (s.AttendLeft > 0.0f && (s.AttendLeft -= in.Dt) <= 0.0f) { s.AttendLeft = 0.0f; s.Rejoin = true; }
+			if (s.AttendLeft > 0.0f && (s.AttendLeft -= in.Dt) <= 0.0f) {
+				s.AttendLeft = 0.0f;
+				if (s.Held) { s.Held = false; s.Interactor = 0; s.Now = Status::Paused; }
+				else s.Rejoin = true;
+			}
 			return -1;
 		case Status::Returning:
 			if (in.Gap <= in.Arrive || (in.Stalled && in.Gap <= in.Lead)) s.Now = s.Left > 0.0f ? Status::Waiting : Status::Walking;
@@ -74,6 +78,7 @@ namespace Lunex::Route {
 			if (!(in.Gap <= in.Arrive || (in.Stalled && in.Gap <= in.Lead))) return -1;
 			const int reached = s.Pending;
 			s.Pending = -1;
+			s.Reached++;
 			if (reached >= static_cast<int>(stops.size())) return -1;   // (the list changed)
 			const Stop& stop = stops[static_cast<size_t>(reached)];
 			if (stop.Speed > 0.0f) s.StopSpeed = stop.Speed;
@@ -92,6 +97,7 @@ namespace Lunex::Route {
 	}
 
 	void Attend(State& s, float seconds, uint64_t who) {
+		s.Held = s.Now == Status::Paused || (s.Now == Status::Attending && s.Held);
 		s.Now = Status::Attending;
 		s.AttendLeft = std::max(seconds, 0.0f);
 		s.Interactor = who;
@@ -99,12 +105,25 @@ namespace Lunex::Route {
 	}
 
 	void Pause(State& s) {
+		s.Held = false;
 		s.Now = Status::Paused;
 		s.Rejoin = false;
 	}
 
 	void Resume(State& s) {
+		s.Held = false;
 		if (s.Now == Status::Paused || s.Now == Status::Attending) s.Rejoin = true;
+	}
+
+	void Release(State& s) {
+		if (s.Now == Status::Attending) s.Held = false;
+		else if (s.Now == Status::Finished) Return(s, 0.0f);
+		else Resume(s);
+	}
+
+	void Hold(State& s) {
+		if (s.Now == Status::Attending) s.Held = true;
+		else if (s.Now != Status::Finished) Pause(s);
 	}
 
 	void Return(State& s, float distance) {

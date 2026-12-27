@@ -46,15 +46,18 @@ namespace Lunex {
 		const auto& c = entity.GetComponent<RouteComponent>();
 		const float at = std::clamp(c.Start, 0.0f, 1.0f) * curve.Length();
 		const glm::mat4 now = scene.GetWorldTransform(entity);
+		const bool held = c.Mode == Route::Mode::Held;
 		glm::vec3 position = curve.PositionAt(at), way = curve.TangentAt(at);
-		if (entity.HasComponent<CharacterController3DComponent>() || entity.HasComponent<Rigidbody3DComponent>() || entity.HasComponent<NavAgentComponent>()) position.y = now[3].y;
-		way.y = 0.0f;
+		if (!held && (entity.HasComponent<CharacterController3DComponent>() || entity.HasComponent<Rigidbody3DComponent>() || entity.HasComponent<NavAgentComponent>())) position.y = now[3].y;
+		if (!held) way.y = 0.0f;
 		world = now;
 		if (c.FaceMovement && glm::length(way) > 1e-4f) {
 			const glm::vec3 scale(glm::length(glm::vec3(now[0])), glm::length(glm::vec3(now[1])), glm::length(glm::vec3(now[2])));
 			const glm::vec3 back = -glm::normalize(way), up(0.0f, 1.0f, 0.0f);
-			world[0] = glm::vec4(glm::cross(up, back) * scale.x, 0.0f);
-			world[1] = glm::vec4(up * scale.y, 0.0f);
+			glm::vec3 right = glm::cross(up, back);   // (straight up, it keeps the side it had)
+			right = glm::normalize(glm::length(right) > 1e-3f ? right : glm::cross(glm::vec3(now[1]), back) + glm::vec3(1e-5f, 0.0f, 0.0f));
+			world[0] = glm::vec4(right * scale.x, 0.0f);
+			world[1] = glm::vec4(glm::cross(back, right) * scale.y, 0.0f);
 			world[2] = glm::vec4(back * scale.z, 0.0f);
 		}
 		world[3] = glm::vec4(position, 1.0f);
@@ -93,16 +96,34 @@ namespace Lunex {
 		AI::Steering::Halt(entity);
 	}
 
+	void RouteSystem::OnRuntimePrepare(SceneMode) {
+		if (!m_Context || !m_Context->Registry) return;
+		for (const auto e : m_Context->Registry->view<RouteComponent>())
+			if (auto& c = m_Context->Registry->get<RouteComponent>(e); c.Saved) { c.Run = *c.Saved; c.Saved.reset(); }
+	}
+
 	void RouteSystem::OnUpdate(Timestep ts, SceneMode mode) {
-		if (!IsActiveInMode(mode) || !m_Context || !m_Context->Registry) return;
-		const float dt = static_cast<float>(ts);
-		if (dt <= 0.0f) return;
+		if (!m_Context || !m_Context->Registry) return;
 		auto& registry = *m_Context->Registry;
+		for (const auto e : registry.view<RouteComponent>())
+			if (const auto& c = registry.get<RouteComponent>(e); c.Mode == Route::Mode::Held && c.Enabled) Hold(Entity{ e, m_Context->OwningScene });
+		const float dt = static_cast<float>(ts);
+		if (mode != SceneMode::Play || dt <= 0.0f) return;
 		// Collected first: what a stop sends may create and destroy entities
 		std::vector<entt::entity> all;
 		for (const auto e : registry.view<RouteComponent>()) all.push_back(e);
 		for (const auto e : all)
-			if (registry.valid(e) && registry.all_of<RouteComponent>(e)) Update(Entity{ e, m_Context->OwningScene }, dt);
+			if (registry.valid(e) && registry.all_of<RouteComponent>(e) && registry.get<RouteComponent>(e).Mode != Route::Mode::Held) Update(Entity{ e, m_Context->OwningScene }, dt);
+	}
+
+	void RouteSystem::Hold(Entity entity) {
+		Scene& scene = *m_Context->OwningScene;
+		glm::mat4 to;
+		if (!StartOf(scene, entity, to)) return;
+		const glm::mat4 now = scene.GetWorldTransform(entity);
+		float off = 0.0f;
+		for (int i = 0; i < 4; i++) off = std::max(off, glm::length(to[i] - now[i]));
+		if (off > 1e-4f) scene.SetWorldTransform(entity, to);
 	}
 
 	void RouteSystem::Update(Entity entity, float dt) {
