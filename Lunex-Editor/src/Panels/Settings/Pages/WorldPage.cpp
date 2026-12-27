@@ -115,7 +115,7 @@ namespace Lunex {
 			const float left = sun.x + 14.0f + t.x < end.x ? sun.x + 10.0f : sun.x - 10.0f - t.x;
 			dl->AddRectFilled(ImVec2(left - 4.0f, at.y + 3.0f), ImVec2(left + t.x + 4.0f, at.y + 5.0f + t.y), IM_COL32(15, 15, 18, 190), 3.0f);
 			dl->AddText(ImVec2(left, at.y + 4.0f), IM_COL32(255, 255, 255, 255), text.c_str());
-			dl->AddRect(at, end, hovered || held ? IM_COL32(217, 130, 43, 255) : IM_COL32(70, 70, 70, 255), 3.0f);
+			dl->AddRect(at, end, hovered || held ? UI::Colors::Primary().ToImU32() : UI::Colors::BorderLight().ToImU32(), 3.0f);
 			if (hovered && !held) ImGui::SetTooltip("Drag to change the hour. In the viewport: hold Ctrl+L and move the mouse");
 			ImGui::Dummy(ImVec2(0.0f, 2.0f));
 			return changed;

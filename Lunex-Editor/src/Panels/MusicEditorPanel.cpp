@@ -161,7 +161,7 @@ namespace Lunex {
 		if (playing) {
 			ImGui::AlignTextToFramePadding();
 			ImGui::Text("'%s'  bar %d  beat %d", status.Section.c_str(), status.Bar + 1, status.Beat + 1);
-			if (!status.Next.empty()) { ImGui::SameLine(); ImGui::TextColored(ImVec4(0.96f, 0.72f, 0.36f, 1.0f), "-> %s", status.Next.c_str()); }
+			if (!status.Next.empty()) { ImGui::SameLine(); ImGui::TextColored(UI::Colors::Warning().ToImVec4(), "-> %s", status.Next.c_str()); }
 		}
 		else if (status.Playing) {
 			ImGui::AlignTextToFramePadding();
@@ -187,18 +187,18 @@ namespace Lunex {
 		dl->AddRectFilled(p, ImVec2(p.x + width, p.y + height), ImGui::ColorConvertFloat4ToU32(UI::Colors::BgDark().ToImVec4()), 5.0f);
 		const auto x = [&](double t) { return p.x + static_cast<float>(t / length) * width; };
 		if (beat * width / length > 4.0f)
-			for (double t = beat; t < length; t += beat) dl->AddLine(ImVec2(x(t), p.y + height * 0.65f), ImVec2(x(t), p.y + height), IM_COL32(255, 255, 255, 40));
+			for (double t = beat; t < length; t += beat) dl->AddLine(ImVec2(x(t), p.y + height * 0.65f), ImVec2(x(t), p.y + height), UI::Colors::TextPrimary().WithAlpha(40.0f / 255.0f).ToImU32());
 		int n = 1;
 		for (double t = 0.0; t < length - 1e-3; t += bar, n++) {
-			dl->AddLine(ImVec2(x(t), p.y), ImVec2(x(t), p.y + height), IM_COL32(255, 255, 255, 90));
-			if (bar * width / length > 18.0f) dl->AddText(ImVec2(x(t) + 3.0f, p.y + 2.0f), IM_COL32(255, 255, 255, 120), std::to_string(n).c_str());
+			dl->AddLine(ImVec2(x(t), p.y), ImVec2(x(t), p.y + height), UI::Colors::TextPrimary().WithAlpha(90.0f / 255.0f).ToImU32());
+			if (bar * width / length > 18.0f) dl->AddText(ImVec2(x(t) + 3.0f, p.y + 2.0f), UI::Colors::TextPrimary().WithAlpha(120.0f / 255.0f).ToImU32(), std::to_string(n).c_str());
 		}
 		char label[128];
 		snprintf(label, sizeof(label), "%s  %.2f s  %d bars%s", s.Name.c_str(), length, static_cast<int>(std::round(length / bar)), s.Loop ? "  loop" : "");
-		dl->AddText(ImVec2(p.x + 8.0f, p.y + height - 18.0f), IM_COL32(255, 255, 255, 170), label);
+		dl->AddText(ImVec2(p.x + 8.0f, p.y + height - 18.0f), UI::Colors::TextPrimary().WithAlpha(170.0f / 255.0f).ToImU32(), label);
 		if (playing && length > 0.0f) {
 			const double t = std::fmod(status.Position, static_cast<double>(length));
-			dl->AddLine(ImVec2(x(t), p.y), ImVec2(x(t), p.y + height), IM_COL32(245, 128, 143, 255), 2.0f);
+			dl->AddLine(ImVec2(x(t), p.y), ImVec2(x(t), p.y + height), UI::Colors::Danger().Lighter(0.18f).ToImU32(), 2.0f);
 		}
 		ImGui::Dummy(ImVec2(width, height));
 		ImGui::Spacing();
@@ -236,7 +236,7 @@ namespace Lunex {
 			ImGui::PushID(i);
 			if (i > 0) ImGui::SameLine();
 			const bool current = playing && status.Section == m.Sections[i].Name;
-			if (current) ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(0.96f, 0.55f, 0.6f, 1.0f));
+			if (current) ImGui::PushStyleColor(ImGuiCol_Text, UI::Colors::Danger().Lighter(0.18f).ToImVec4());
 			if (ImGui::RadioButton(m.Sections[i].Name.c_str(), m_Section == i)) m_Section = i;
 			if (current) ImGui::PopStyleColor();
 			if (UI::ContextMenu::BeginForLastItem()) {
