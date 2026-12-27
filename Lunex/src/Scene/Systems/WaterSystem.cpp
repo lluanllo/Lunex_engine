@@ -7,6 +7,7 @@
 #include "Physics/BodyOwner.h"
 #include "Physics/Physics.h"
 #include "Physics/SoftBody/SoftColliders.h"
+#include "Physics/Water/SpillShape.h"
 #include "Physics/Water/WaterField.h"
 #include "Physics/Water/WaterShape.h"
 #include "Scene/Components.h"
@@ -32,6 +33,8 @@ namespace Lunex {
 
 		btVector3 Bt(const glm::vec3& v) { return { v.x, v.y, v.z }; }
 		glm::vec3 Glm(const btVector3& v) { return { v.x(), v.y(), v.z() }; }
+		// (jets and spills have no surface to be under)
+		bool IsSheet(const WaterComponent& c) { return c.Kind == WaterComponent::Shape::Lake || c.Kind == WaterComponent::Shape::River; }
 		uint64_t NextId() { static uint64_t s_Next = 0; return ++s_Next; }
 
 		struct Hasher {
@@ -50,7 +53,7 @@ namespace Lunex {
 
 			WindWaves() = default;
 			WindWaves(const WaterComponent& c, double time) {
-				if (!(c.Waves > 1e-4f) || c.Kind == WaterComponent::Shape::Jet) return;
+				if (!(c.Waves > 1e-4f) || !IsSheet(c)) return;
 				Any = true;
 				static constexpr float kLength[kCount] = { 1.0f, 0.71f, 0.53f, 0.37f, 0.29f, 0.19f }, kTurn[kCount] = { 0.0f, 0.55f, -0.42f, 0.95f, -0.8f, 0.25f };
 				float sum = 0.0f;
@@ -90,6 +93,8 @@ namespace Lunex {
 			bool OnlyBasins = false;
 			std::vector<glm::vec3> Path;        // of a jet
 			float Stops = 1.0f;                 // where the ground stops it, 0..1
+			bool Spills = false;
+			std::vector<float> Low;             // of a spill: how far under its sheet the ground is
 			uint64_t Key = 0;
 			Ref<JobCounter> Pending;
 
@@ -98,6 +103,7 @@ namespace Lunex {
 				Ground = nullptr;
 				if (!Path.empty()) { Stops = Stop(corners); return; }
 				std::vector<float> depths = Shape.Depths(corners, Depth);
+				if (Spills) { Low = std::move(depths); return; }
 				if (OnlyBasins) depths = Shape.OnlyBasins(std::move(depths), WaterField::kDry);
 				Field.Build(Shape.Across(), Shape.Along(), Shape.Cell(), depths);
 				SetSpeed(Shape, Field, Speed);
@@ -145,6 +151,25 @@ namespace Lunex {
 		double Milliseconds = 0.0;
 		// A jet
 		float Stops = 1.0f;
+		// A spill: its sheet is only where the ground was looked for
+		std::vector<float> Low;
+		SpillShape Spill;
+		glm::vec3 MadeWith{ 0.0f };              // its width, thickness and speed
+		int End = 0;                             // the line where it goes into other water, or its last one
+		float LookForEnd = 0.0f;                 // seconds
+		// Both
+		WaterTap Tap;
+		// What is heard
+		std::vector<WaterSystem::Dive> Dives;
+
+		void MakeSpill(const WaterComponent& c) {
+			const glm::vec3 with(c.Width, c.Radius, c.Speed);
+			if (with == MadeWith && !Spill.Empty()) return;
+			MadeWith = with;
+			Spill = SpillShape::Make(Shape, Low, c.Width, c.Radius, c.Speed);
+			End = std::max(static_cast<int>(Spill.Rows().size()) - 1, 0);
+			LookForEnd = 0.0f;
+		}
 
 		glm::vec3 Up(float along) const { return Shape.IsRiver() ? Shape.RowAt(along).Up : glm::vec3(0.0f, 1.0f, 0.0f); }
 		float Height(const glm::vec2& at, const glm::vec3& on) const { return Field.Height(at) + Waves.At(on, Field.Depth(at)); }
@@ -169,6 +194,7 @@ namespace Lunex {
 		glm::vec3 Size{ 0.0f };                  // of its box: a shape can be made again in the same place
 		std::vector<glm::vec3> At;               // in its space
 		float Volume = 0.0f, Side = 0.1f;        // of each
+		mutable double Wet = -1e9;               // when it was last in water
 	};
 
 	// ========================================================================
@@ -212,7 +238,14 @@ namespace Lunex {
 		physics->AddTick(this);
 		m_Running = true;
 		// (bodies fall through water that is not there yet)
-		for (auto e : m_Context->Registry->view<WaterComponent>()) Prepare(e, m_Context->Registry->get<WaterComponent>(e), true);
+		for (auto e : m_Context->Registry->view<WaterComponent>()) {
+			auto& c = m_Context->Registry->get<WaterComponent>(e);
+			Prepare(e, c, true);
+			if (!c.Runtime) continue;
+			c.Runtime->Dives.clear();
+			c.Runtime->Tap.Reset(c.Flowing && !c.StartsEmpty);
+			c.Runtime->Tap.Set(c.Flowing, m_Time, 1.0);
+		}
 	}
 
 	void WaterSystem::OnRuntimeStop() {
@@ -230,7 +263,7 @@ namespace Lunex {
 	void WaterSystem::Prepare(entt::entity e, WaterComponent& c, bool wait) {
 		Scene& scene = *m_Context->OwningScene;
 		const Entity entity{ e, &scene };
-		if (!c.Runtime) { c.Runtime = std::make_shared<WaterRuntime>(); c.Runtime->Surface.Id = NextId(); }
+		if (!c.Runtime) { c.Runtime = std::make_shared<WaterRuntime>(); c.Runtime->Surface.Id = NextId(); if (m_Running) c.Runtime->Tap.Reset(c.Flowing && !c.StartsEmpty); }
 		WaterRuntime& rt = *c.Runtime;
 		const auto arrived = [&] {
 			if (!rt.Next || (rt.Next->Pending && !JobSystem::Get().Poll(rt.Next->Pending))) return;
@@ -240,6 +273,8 @@ namespace Lunex {
 				// (the ground moved, or the water did: what was moving on it goes on)
 				if (m_Running && rt.Ready) made.Field.TakeWaves(rt.Field);
 				rt.Shape = std::move(made.Shape);
+				rt.Low = std::move(made.Low);
+				rt.Spill = SpillShape();
 				rt.Field = std::move(made.Field);
 				rt.Speed = made.Speed;
 			}
@@ -270,7 +305,7 @@ namespace Lunex {
 			lo = hi = next->Path.front();
 			for (const glm::vec3& p : next->Path) { lo = glm::min(lo, p); hi = glm::max(hi, p); key.Add(p); }
 		}
-		else if (c.Kind == WaterComponent::Shape::River) {
+		else if (c.Kind == WaterComponent::Shape::River || c.Kind == WaterComponent::Shape::Spill) {
 			const Entity curve = c.Curve ? scene.GetEntityByUUID(c.Curve) : entity;
 			if (!curve || !Entity(curve).HasComponent<CurveComponent>()) { rt.NoCurve = true; rt.Ready = false; rt.Key = 0; rt.Surface.Look.Grid = glm::ivec4(0); return; }
 			const Math::Spline line = RouteSystem::CurveOf(scene, curve);
@@ -279,8 +314,14 @@ namespace Lunex {
 			for (float at = 0.0f; at < line.Length(); at += step) points.push_back(line.PositionAt(at));
 			points.push_back(line.PositionAt(line.Length()));
 			for (const glm::vec3& p : points) key.Add(p);
-			key.Add(c.Width); key.Add(c.CellSize);
-			if (key.Value != rt.ShapeKey || rt.Built.Empty()) { rt.Built = WaterShape::River(points, c.Width, c.CellSize); rt.ShapeKey = key.Value; }
+			key.Add(c.Width);
+			next->Spills = c.Kind == WaterComponent::Shape::Spill;
+			if (next->Spills) { next->Depth = SpillShape::Reach(c.Radius) * 2.0f; key.Add(next->Depth); }
+			else key.Add(c.CellSize);
+			if (key.Value != rt.ShapeKey || rt.Built.Empty()) {
+				rt.Built = next->Spills ? SpillShape::Sheet(points, c.Width, c.Radius) : WaterShape::River(points, c.Width, c.CellSize);
+				rt.ShapeKey = key.Value;
+			}
 			next->Speed = c.Speed;
 		}
 		else {
@@ -355,7 +396,8 @@ namespace Lunex {
 		for (auto e : m_Context->Registry->view<WaterComponent>()) {
 			auto& c = m_Context->Registry->get<WaterComponent>(e);
 			WaterRuntime* rt = c.Runtime.get();
-			if (!rt || !rt->Ready || c.Kind == WaterComponent::Shape::Jet) continue;
+			if (rt && !IsSheet(c)) rt->Tap.Set(c.Flowing, m_Time, std::max(c.Reach, rt->Spill.Seconds()) + 2.0);
+			if (!rt || !rt->Ready || !IsSheet(c)) continue;
 			rt->Bodies = 0;
 			rt->Waves = WindWaves(c, m_Time);
 			if (c.Kind == WaterComponent::Shape::River && c.Speed != rt->Speed) { rt->Speed = c.Speed; Making::SetSpeed(rt->Shape, rt->Field, c.Speed); }
@@ -363,6 +405,7 @@ namespace Lunex {
 			how.push_back({ static_cast<float>(world.getGravity().length()), std::max(c.Damping, 0.0f), c.FoamLife, c.Turbulence, c.Kind == WaterComponent::Shape::River, c.Kind == WaterComponent::Shape::Lake && c.OpenEdges });
 		}
 		MoveJets(world, dt);
+		MoveSpills(world, dt);
 		if (moving.empty()) return;
 		if (const ForceFields fields = ForceFieldSystem::Gather(*m_Context->OwningScene, ForceField::Water); !fields.Empty())
 			for (WaterRuntime* rt : moving) {
@@ -406,7 +449,7 @@ namespace Lunex {
 		for (auto e : m_Context->Registry->view<WaterComponent>()) {
 			auto& c = m_Context->Registry->get<WaterComponent>(e);
 			WaterRuntime* rt = c.Runtime.get();
-			if (!rt || !rt->Ready || !c.Floats || c.Kind == WaterComponent::Shape::Jet) continue;
+			if (!rt || !rt->Ready || !c.Floats || !IsSheet(c)) continue;
 			glm::vec3 lo, hi;
 			rt->Shape.Bounds(lo, hi);
 			lo.y -= c.Depth;
@@ -434,6 +477,12 @@ namespace Lunex {
 				}
 				if (wet.empty()) continue;
 				rt->Bodies++;
+				if (m_Time - points.Wet > 0.4 && rt->Dives.size() < 16) {
+					// It has just fallen in
+					const float falls = -glm::dot(Glm(body->getLinearVelocity()), rt->Up(wet.front().In.y));
+					if (falls > 1.0f) rt->Dives.push_back({ wet.front().At, std::min(falls / 7.0f, 1.0f) * std::clamp(std::cbrt(volume) * 2.5f, 0.15f, 1.0f) });
+				}
+				points.Wet = m_Time;
 				for (const Wet& w : wet) rt->Field.Displace(w.In, w.Volume);
 				if (body->isStaticOrKinematicObject()) continue;
 				if (!body->isActive()) {
@@ -479,7 +528,7 @@ namespace Lunex {
 			for (auto w : m_Context->Registry->view<WaterComponent>()) {
 				auto& c = m_Context->Registry->get<WaterComponent>(w);
 				WaterRuntime* rt = c.Runtime.get();
-				if (!rt || !rt->Ready || !c.Floats || c.Kind == WaterComponent::Shape::Jet) continue;
+				if (!rt || !rt->Ready || !c.Floats || !IsSheet(c)) continue;
 				glm::vec3 from, to;
 				rt->Shape.Bounds(from, to);
 				if (hi.x < from.x || hi.z < from.z || lo.x > to.x || lo.z > to.z || lo.y > to.y + 1.0f || hi.y < from.y - c.Depth) continue;
@@ -516,6 +565,7 @@ namespace Lunex {
 			const std::vector<glm::vec3> path = JetPath(c, place, kJetLines);
 			c.Runtime->Stops = 1.0f;
 			c.Runtime->Ready = true;
+			const auto flows = [&](size_t i) { return c.Runtime->Tap.At(m_Time - c.Reach * static_cast<double>(i) / static_cast<double>(path.size() - 1), 0.05f) > 0.0f; };
 			for (size_t i = 0; i + 1 < path.size(); i++) {
 				btCollisionWorld::ClosestRayResultCallback hit(Bt(path[i]), Bt(path[i + 1]));
 				world.rayTest(hit.m_rayFromWorld, hit.m_rayToWorld, hit);
@@ -527,15 +577,15 @@ namespace Lunex {
 					const float over = std::max(glm::dot(path[i] - in.Surface, in.Normal), 0.0f);
 					if (const float t = over / (over + in.Under); t < ends) {
 						ends = t;
+						hit.m_collisionObject = nullptr;
 						// What falls into it pushes it down and breaks
 						const float flow = 3.14159265f * c.Radius * c.Radius * std::max(c.Speed, 0.0f);
-						Splash(in.Surface, std::max(c.Radius * 3.0f, 0.15f), -std::min(flow * dt * speed / std::max(c.Radius * c.Radius * 40.0f, 0.02f), 0.05f), std::min(speed * 0.5f, 4.0f) * dt);
-						hit.m_collisionObject = nullptr;
+						if (flows(i)) Splash(in.Surface, std::max(c.Radius * 3.0f, 0.15f), -std::min(flow * dt * speed / std::max(c.Radius * c.Radius * 40.0f, 0.02f), 0.05f), std::min(speed * 0.5f, 4.0f) * dt);
 					}
 				}
 				if (ends > 1.0f) continue;
 				c.Runtime->Stops = (static_cast<float>(i) + ends) / static_cast<float>(path.size() - 1);
-				if (hit.m_collisionObject && c.Floats)
+				if (hit.m_collisionObject && c.Floats && flows(i))
 					if (auto* body = const_cast<btRigidBody*>(btRigidBody::upcast(hit.m_collisionObject)); body && !body->isStaticOrKinematicObject()) {
 						// What was moving stops there
 						body->activate(true);
@@ -544,6 +594,71 @@ namespace Lunex {
 						body->applyImpulse(Bt(way * (force * dt)), hit.m_hitPointWorld - body->getCenterOfMassPosition());
 					}
 				break;
+			}
+		}
+	}
+
+	void WaterSystem::MoveSpills(btDiscreteDynamicsWorld& world, float dt) {
+		auto& bodies = world.getNonStaticRigidBodies();
+		for (auto e : m_Context->Registry->view<WaterComponent>()) {
+			auto& c = m_Context->Registry->get<WaterComponent>(e);
+			WaterRuntime* rt = c.Runtime.get();
+			if (c.Kind != WaterComponent::Shape::Spill || !rt || !rt->Ready) continue;
+			rt->Bodies = 0;
+			rt->MakeSpill(c);
+			const auto& rows = rt->Spill.Rows();
+			if (rows.size() < 2) continue;
+			// ---- Where it goes into other water ----
+			if ((rt->LookForEnd -= dt) <= 0.0f) {
+				rt->LookForEnd = 0.25f;
+				rt->End = static_cast<int>(rows.size()) - 1;
+				Place in;
+				for (int y = 1; y < static_cast<int>(rows.size()); y++)
+					if (Find(rows[y].Center, in) && in.Under > rows[y].Thick) { rt->End = y; break; }
+			}
+			const auto flows = [&](int row) { return rt->Tap.At(m_Time - rows[row].Time, 0.05f); };
+			const auto& last = rows[rt->End];
+			if (rt->End > 0 && flows(rt->End) > 0.0f) {
+				const float flow = 2.0f * last.Half * last.Thick * last.Speed, radius = std::max(last.Half * 1.2f, 0.15f);
+				Splash(last.Center, radius, -std::min(flow * dt * last.Speed / std::max(radius * radius * 12.0f, 0.02f), 0.05f), std::min(last.Speed * 0.4f, 4.0f) * dt);
+			}
+			if (!c.Floats) continue;
+			// ---- What is in its way goes with it ----
+			glm::vec3 lo, hi;
+			rt->Shape.Bounds(lo, hi);
+			lo.y -= SpillShape::Reach(c.Radius) * 2.0f;
+			for (int b = 0; b < bodies.size(); b++) {
+				btRigidBody* body = bodies[b];
+				if (BodyOwner::IsSoft(body) || BodyOwner::IsHitBox(body) || !body->hasContactResponse() || body->isStaticOrKinematicObject()) continue;
+				btVector3 min, max;
+				body->getAabb(min, max);
+				if (glm::any(glm::greaterThan(Glm(min), hi)) || glm::any(glm::lessThan(Glm(max), lo))) continue;
+				const Points& points = PointsOf(*body);
+				bool any = false;
+				for (const glm::vec3& local : points.At) {
+					const glm::vec3 p = Glm(body->getWorldTransform() * Bt(local));
+					glm::vec2 at;
+					if (!rt->Shape.Find(p, at)) continue;
+					const int y = std::min(static_cast<int>(at.y / rt->Shape.Cell().y + 0.5f), static_cast<int>(rows.size()) - 1);
+					const SpillShape::Row& row = rows[y];
+					const float side = (at.x - rt->Shape.Size().x * 0.5f) / row.Half;
+					if (y > rt->End || std::abs(side) >= 1.0f || flows(y) <= 0.0f) continue;
+					const glm::vec2 water = rt->Spill.Between(y, side);
+					const float height = glm::dot(p - row.Center, glm::normalize(glm::mix(glm::vec3(0.0f, 1.0f, 0.0f), row.Up, row.Free))), half = points.Side * 0.5f;
+					const float in = std::min(height + half, water.y) - std::max(height - half, water.x);
+					if (in <= 0.0f) continue;
+					any = true;
+					const btVector3 arm = Bt(p) - body->getCenterOfMassPosition();
+					const glm::vec3 slip = row.Forward * row.Speed - Glm(body->getVelocityInLocalPoint(arm));
+					const float speed = glm::length(slip);
+					if (speed < 1e-3f) continue;
+					// The push of a flow on what is in it, never more than what makes it go along
+					const float force = 0.5f * DensityOf(c) * 1.2f * std::max(c.Drag, 0.0f) * points.Side * in * speed * speed;
+					const float most = speed / std::max(static_cast<float>(body->computeImpulseDenominator(Bt(p), Bt(slip / speed))), 1e-9f) / static_cast<float>(points.At.size());
+					body->activate(true);
+					body->applyImpulse(Bt(slip / speed * std::min(force * dt, most)), arm);
+				}
+				if (any) rt->Bodies++;
 			}
 		}
 	}
@@ -578,7 +693,9 @@ namespace Lunex {
 		look.Foam = glm::vec4(glm::max(c.FoamColor, glm::vec3(0.0f)), std::max(c.Foam, 0.0f));
 		look.Ripples = { std::max(c.Ripples, 0.0f), std::max(c.RippleSize, 0.02f), 1.0f, std::clamp(c.Roughness, 0.02f, 1.0f) };
 		look.More = { static_cast<float>(std::fmod(m_Time, 3600.0)), std::clamp(c.Refraction, 0.0f, 2.0f), 0.0f, 1.0f };
+		look.Light.x = std::clamp(c.Caustics, 0.0f, 4.0f);
 		if (c.Kind == WaterComponent::Shape::Jet) { ShowJet(e, c); return; }
+		if (c.Kind == WaterComponent::Shape::Spill) { ShowSpill(e, c); return; }
 
 		if (!m_Running) rt.Waves = WindWaves(c, m_Time);
 		const WaterField& field = rt.Field;
@@ -652,7 +769,8 @@ namespace Lunex {
 			before = center;
 			// It gets thinner as it goes faster, and it breaks with time
 			const float broken = std::clamp(age / 1.2f, 0.0f, 1.0f);
-			const float radius = c.Radius * std::sqrt(std::clamp(std::max(c.Speed, 0.05f) / speed, 0.15f, 2.0f)) * (1.0f + 0.8f * broken);
+			const float there = m_Running ? c.Runtime->Tap.At(m_Time - age, 0.12f) : 1.0f;
+			const float radius = there * c.Radius * std::sqrt(std::clamp(std::max(c.Speed, 0.05f) / speed, 0.15f, 2.0f)) * (1.0f + 0.8f * broken);
 			for (int x = 0; x <= kJetSides; x++) {
 				const float a = 6.2831853f * static_cast<float>(x) / static_cast<float>(kJetSides);
 				const float s = age - time;   // (its bumps travel with the water)
@@ -660,7 +778,48 @@ namespace Lunex {
 				WaterVertex& v = out.Vertices[static_cast<size_t>(y) * (kJetSides + 1) + x];
 				const glm::vec3 p = center + (right * std::cos(a) + up * std::sin(a)) * (radius * bump);
 				v.Position = glm::vec4(p, broken * 0.9f);
-				v.Flow = { 0.0f, speed, gone, radius * 2.0f };
+				v.Flow = { 0.0f, speed, gone, there > 0.0f ? radius * 2.0f : -1.0f };   // (below 0 it is not drawn)
+				out.Min = glm::min(out.Min, p);
+				out.Max = glm::max(out.Max, p);
+			}
+		}
+	}
+
+	void WaterSystem::ShowSpill(entt::entity e, WaterComponent& c) {
+		constexpr int kAcross = 10, kSides = kAcross * 2;   // over it, and the same under it
+		WaterRuntime& rt = *c.Runtime;
+		WaterSurface& out = rt.Surface;
+		rt.MakeSpill(c);
+		const SpillShape& spill = rt.Spill;
+		if (spill.Empty()) { out.Look.Grid = glm::ivec4(0); return; }
+		const int lines = (m_Running ? rt.End : static_cast<int>(spill.Rows().size()) - 1) + 1;
+		out.Look.Grid = { kSides + 1, lines, 1, static_cast<int>(e) };
+		out.Look.More.z = 4.0f * spill.Rows().front().Half / static_cast<float>(kSides);
+		out.Vertices.resize(static_cast<size_t>(kSides + 1) * lines);
+		out.Min = glm::vec3(std::numeric_limits<float>::max());
+		out.Max = -out.Min;
+		static const std::array<float, kSides + 1> kSide = [] { std::array<float, kSides + 1> s{}; for (int i = 0; i <= kSides; i++) s[i] = std::cos(3.14159265f * static_cast<float>(i) / kAcross); return s; }();
+		const float time = static_cast<float>(std::fmod(m_Time, 1000.0));
+		for (int y = 0; y < lines; y++) {
+			const SpillShape::Row& row = spill.Rows()[y];
+			const float there = m_Running ? rt.Tap.At(m_Time - row.Time, std::clamp(row.Half * 1.5f / row.Speed, 0.05f, 0.8f)) : 1.0f;
+			const float s = row.Time - time;   // (its bumps travel with the water)
+			const float broken = std::clamp(row.Fallen / 0.9f, 0.0f, 1.0f), fast = glm::smoothstep(1.5f, 5.0f, row.Speed);
+			// On the ground its edges are where the ground leaves them, more or less
+			const float edge = 1.0f + (1.0f - row.Free) * (0.10f * std::sin(row.Along * 2.9f / std::max(c.Width, 0.2f)) + 0.07f * std::sin(row.Along * 7.3f / std::max(c.Width, 0.2f) + 1.0f)) +
+				0.04f * std::sin(s * 7.0f) + 0.15f * broken * std::sin(s * 19.0f);
+			const glm::vec3 up = glm::normalize(glm::mix(glm::vec3(0.0f, 1.0f, 0.0f), row.Up, row.Free));
+			const float foam = std::max({ broken * 0.9f, fast * 0.6f * (1.0f - row.Free), there < 1.0f ? 0.5f * (1.0f - there) : 0.0f });
+			for (int x = 0; x <= kSides; x++) {
+				const float side = kSide[x];
+				const glm::vec2 water = spill.Between(y, side);
+				const float middle = glm::mix(water.x, (water.x + water.y) * 0.5f, row.Free);
+				const float bump = 1.0f + (0.12f + 0.5f * broken + 0.2f * fast) * (std::sin(s * 9.0f + side * 2.0f) * 0.5f + std::sin(s * 23.0f - side * 3.0f + 1.3f) * 0.35f + std::sin(s * 5.0f + side) * 0.4f);
+				const float height = middle + ((x <= kAcross ? water.y : water.x) - middle) * there * bump;
+				const glm::vec3 p = row.Center + row.Right * (side * row.Half * edge * there) + up * height;
+				WaterVertex& v = out.Vertices[static_cast<size_t>(y) * (kSides + 1) + x];
+				v.Position = glm::vec4(p, foam);
+				v.Flow = { 0.0f, row.Speed, row.Along, there > 0.0f ? std::max((water.y - water.x) * there, 0.002f) : -1.0f };
 				out.Min = glm::min(out.Min, p);
 				out.Max = glm::max(out.Max, p);
 			}
@@ -679,15 +838,21 @@ namespace Lunex {
 		return out;
 	}
 
-	const WaterSurface* WaterSurfaceAround(Scene& scene, const glm::vec3& point) {
+	WaterEye WaterAroundEye(Scene& scene, const glm::vec3& eye, float reach) {
 		for (auto e : scene.GetAllEntitiesWith<WaterComponent>()) {
 			const auto& c = Entity{ e, &scene }.GetComponent<WaterComponent>();
 			glm::vec2 at;
 			float under, depth;
-			if (c.Kind != WaterComponent::Shape::Jet && c.Runtime && c.Runtime->Ready && !scene.IsHidden(e) && c.Runtime->Under(point, at, under, depth) &&
-				under > 0.0f && under < depth) return &c.Runtime->Surface;
+			if (!IsSheet(c) || !c.Runtime || !c.Runtime->Ready || scene.IsHidden(e) || !c.Runtime->Under(eye, at, under, depth) || under < -reach || under > depth) continue;
+			const glm::vec3 up = c.Runtime->Up(at.y);
+			return { &c.Runtime->Surface, glm::vec4(up, glm::dot(up, eye) + under) };
 		}
-		return nullptr;
+		return {};
+	}
+
+	WaterEye WaterAroundEye(Scene& scene, const glm::vec3& eye, const glm::mat4& viewProjection) {
+		const glm::vec4 corner = glm::inverse(viewProjection) * glm::vec4(1.0f, 1.0f, -1.0f, 1.0f);
+		return WaterAroundEye(scene, eye, std::min(glm::distance(glm::vec3(corner) / corner.w, eye) * 1.2f, 2.0f));
 	}
 
 	// ========================================================================
@@ -702,7 +867,7 @@ namespace Lunex {
 			const WaterRuntime* rt = c.Runtime.get();
 			glm::vec2 at;
 			float under, depth;
-			if (!rt || !rt->Ready || c.Kind == WaterComponent::Shape::Jet || !rt->Under(point, at, under, depth)) continue;
+			if (!rt || !rt->Ready || !IsSheet(c) || !rt->Under(point, at, under, depth)) continue;
 			const glm::vec3 up = rt->Up(at.y), surface = point + up * under;
 			if (found && surface.y <= place.Surface.y) continue;
 			found = true;
@@ -733,16 +898,67 @@ namespace Lunex {
 			WaterRuntime* rt = c.Runtime.get();
 			glm::vec2 at;
 			float under, depth;
-			if (!rt || !rt->Ready || c.Kind == WaterComponent::Shape::Jet || !rt->Under(center, at, under, depth) || std::abs(under) > radius) continue;
+			if (!rt || !rt->Ready || !IsSheet(c) || !rt->Under(center, at, under, depth) || std::abs(under) > radius) continue;
 			// A hole that closes: what is left of it on the surface
 			const float reach = std::sqrt(radius * radius - under * under) * 0.6f;
 			rt->Field.Splash(at, reach, -std::min(depth * 0.8f, force * 0.002f * (1.0f - std::abs(under) / radius) + 0.1f), 1.0f);
 		}
 	}
 
+	WaterSystem::Sounding WaterSystem::SoundOf(const WaterComponent& c, const glm::vec3& ear) {
+		Sounding out;
+		WaterRuntime* rt = c.Runtime.get();
+		if (!rt || !rt->Ready || c.Kind == WaterComponent::Shape::Lake) return out;
+		// Of the places of it, the one that is heard most: how much it carries, how fast it goes, and how near it is
+		float most = 0.0f;
+		const auto place = [&](const glm::vec3& at, float width, float thick, float speed, float falls) {
+			const float flow = width * std::min(thick, 0.4f) * speed;   // m3/s
+			const float power = std::min(std::sqrt(flow * speed) * 0.55f, 1.0f);
+			const glm::vec3 d = at - ear;
+			const float heard = power / (1.0f + glm::dot(d, d) * 0.05f);
+			if (heard <= most) return;
+			most = heard;
+			out.At = at;
+			const float breaks = std::max(glm::smoothstep(1.6f, 4.0f, speed), falls);
+			out.Rush = power * breaks;
+			out.Stream = std::min(power * 1.6f, 1.0f) * glm::smoothstep(0.1f, 0.6f, speed) * (1.0f - 0.75f * out.Rush);
+		};
+		if (c.Kind == WaterComponent::Shape::River) {
+			const int along = rt->Field.Along(), step = std::max(along / 64, 1), x = rt->Field.Across() / 2;
+			const glm::vec2 cell = rt->Shape.Cell();
+			for (int y = 0; y < along; y += step) {
+				const glm::vec2 at = (glm::vec2(x, y) + 0.5f) * cell;
+				if (const float depth = rt->Field.Depth(at); depth > 0.0f) place(rt->Shape.PointAt(at), rt->Shape.Size().x, depth, glm::length(rt->Field.Velocity(at)), 0.0f);
+			}
+		}
+		else if (c.Kind == WaterComponent::Shape::Jet) {
+			// (where it breaks)
+			const auto& s = rt->Surface;
+			const int row = s.Look.Grid.x;
+			if (row < 2 || s.Vertices.size() < static_cast<size_t>(row)) return out;
+			const WaterVertex& end = s.Vertices[s.Vertices.size() - 1];
+			if (end.Flow.w > 0.0f) place(glm::vec3(end.Position), c.Radius * 2.0f, c.Radius * 2.0f, end.Flow.y, 0.5f);
+		}
+		else {
+			const auto& rows = rt->Spill.Rows();
+			const auto& s = rt->Surface;
+			const int across = s.Look.Grid.x, lines = std::min(s.Look.Grid.y, static_cast<int>(rows.size())), step = std::max(lines / 64, 1);
+			if (across < 2 || s.Vertices.size() < static_cast<size_t>(across) * std::max(lines, 0)) return out;
+			for (int y = 0; y < lines; y += step)
+				if (s.Vertices[static_cast<size_t>(y) * across].Flow.w > 0.0f) place(rows[y].Center, rows[y].Half * 2.0f, rows[y].Thick, rows[y].Speed, 0.6f * rows[y].Free);
+		}
+		return out;
+	}
+
+	std::vector<WaterSystem::Dive> WaterSystem::TakeDives(const WaterComponent& c) {
+		std::vector<Dive> out;
+		if (c.Runtime) out.swap(c.Runtime->Dives);
+		return out;
+	}
+
 	const WaterShape* WaterSystem::ShapeOf(const WaterComponent& component) {
 		const WaterRuntime* rt = component.Runtime.get();
-		return rt && rt->Ready && component.Kind != WaterComponent::Shape::Jet && !rt->Shape.Empty() ? &rt->Shape : nullptr;
+		return rt && rt->Ready && IsSheet(component) && !rt->Shape.Empty() ? &rt->Shape : nullptr;
 	}
 
 	WaterSystem::Status WaterSystem::StatusOf(const WaterComponent& component) {
@@ -752,6 +968,12 @@ namespace Lunex {
 		s.Curve = !rt->NoCurve;
 		s.Ready = rt->Ready;
 		if (!rt->Ready || component.Kind == WaterComponent::Shape::Jet) return s;
+		if (component.Kind == WaterComponent::Shape::Spill) {
+			s.Length = rt->Spill.Length();
+			s.Seconds = rt->Spill.Seconds();
+			s.Bodies = rt->Bodies;
+			return s;
+		}
 		s.Folds = rt->Shape.Folds();
 		s.Climbs = rt->Shape.Rises();
 		s.Cells = rt->Shape.CellCount();
@@ -764,7 +986,7 @@ namespace Lunex {
 
 	void WaterSystem::LinesOf(const WaterComponent& component, std::vector<glm::vec3>& outline, std::vector<glm::vec3>& current) {
 		const WaterRuntime* rt = component.Runtime.get();
-		if (!rt || !rt->Ready || component.Kind == WaterComponent::Shape::Jet) return;
+		if (!rt || !rt->Ready || !IsSheet(component)) return;
 		const auto& rows = rt->Shape.Rows();
 		if (rows.empty()) return;   // it was a jet a moment ago
 		const glm::vec2 size = rt->Shape.Size(), cell = rt->Shape.Cell();

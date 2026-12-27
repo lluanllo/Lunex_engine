@@ -86,11 +86,16 @@ namespace Lunex {
 		float Repeat = 0.0f;                  // seconds from one start to the next (0 = once)
 		bool Enabled = true;
 		float Force = 0.0f, ForceRadius = 5.0f;   // N s that it pushes bodies with each time it starts, and how far (metres)
+		float Sound = 1.0f;                   // how loud its fire is, and the bang of a blast (0 = silent)
 
 		// ---- Runtime (not serialized) ----
 		double Age = 0.0;
 		// Feeding at its present age
 		bool IsFeeding() const;
+		// It began to feed between that age and its present one
+		bool StartedSince(double before) const;
+		// It feeds for a moment: a blast, not a fire
+		bool IsBlast() const { return Force > 0.0f || (Burst >= 2.0f && Duration > 0.0f && Duration <= 0.6f); }
 	};
 
 	// Serialized fields (the enums are handled separately)
@@ -99,6 +104,6 @@ namespace Lunex {
 	F(Wind) F(AirDrag) F(SmokeFade) F(SmokeColor) F(SmokeDensity) F(Anisotropy) F(FlameTemperature) F(FireTint) F(FireIntensity) \
 	F(LightIntensity) F(LightShadows) F(CastShadow)
 #define LNX_GAS_SOURCE_FIELDS(F) F(Fuel) F(Temperature) F(Smoke) F(Flow) F(Velocity) F(Burst) F(InheritVelocity) F(ParticleRadius) F(BreakUp) \
-	F(BreakUpSize) F(Delay) F(Duration) F(Repeat) F(Enabled) F(Force) F(ForceRadius)
+	F(BreakUpSize) F(Delay) F(Duration) F(Repeat) F(Enabled) F(Force) F(ForceRadius) F(Sound)
 
 }

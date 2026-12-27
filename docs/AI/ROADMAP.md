@@ -107,9 +107,9 @@ Lo que hay: simulación en CPU, con cuerpos rígidos o en GPU (`Lunex/src/Scene/
 - **Fluidos como mallas, no como partículas**: ríos sobre curvas con corriente, superficies de altura con ondas que responden a los cuerpos, flotación, orillas y espuma; chorros y derrames como mallas a lo largo de curvas.
 - Fuentes, obstáculos y campos, también como nodos de geometría.
 
-**Hecho (2026-12-26):** el dominio con sus emisores y partículas, y la explosión en una habitación con columnas a 1080p (10,8 ms de GPU el frame entero, RTX 4070 de portátil). Después: sombra del humo, empuje a los cuerpos y control desde scripts y blueprints. Falta: sonido y trazador.
+**Hecho (2026-12-26):** el dominio con sus emisores y partículas, y la explosión en una habitación con columnas a 1080p (10,8 ms de GPU el frame entero, RTX 4070 de portátil). Después: sombra del humo, empuje a los cuerpos y control desde scripts y blueprints. Sonido del fuego y de las explosiones, hecho por el motor (2026-12-27). Falta: el trazador.
 
-**Hecho (2026-12-26), agua:** lagos, ríos sobre curvas y chorros, con corriente, ondas, espuma, flotación, personajes que nadan y cauce excavado en el terreno; en Vulkan y OpenGL. El río de la escena WaterDemo arrastra cajas y troncos desde su nacimiento hasta el lago. Falta: derrames que sigan una curva, fuentes y obstáculos como nodos de geometría, cáusticas y la vista partida en la superficie.
+**Hecho (2026-12-26), agua:** lagos, ríos sobre curvas y chorros, con corriente, ondas, espuma, flotación, personajes que nadan y cauce excavado en el terreno; en Vulkan y OpenGL. El río de la escena WaterDemo arrastra cajas y troncos desde su nacimiento hasta el lago. **2026-12-27:** derrames que siguen una curva con su grifo, vista partida en la línea del agua, cáusticas y sonido propio. Falta: fuentes y obstáculos como nodos de geometría.
 
 **Se acepta cuando:** una explosión en una habitación rodea las columnas a 60 FPS, y un río sobre una curva arrastra cajas y se deforma con ellas.
 

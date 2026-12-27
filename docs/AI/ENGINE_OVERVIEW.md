@@ -82,7 +82,7 @@ Everything in `Lunex/src`, `Lunex-Editor/src` and `Lunex-Runtime/src` is interna
 | Destruction: Voronoi pieces, links that break by force, wear and weight | Done on Bullet; one level of pieces, 500 at most in one object | `Lunex/src/Scene/Systems/DestructionSystem.h`, `Lunex/src/Physics/Destruction/PieceGraph.h`, `Lunex/src/Geometry/Operations/MeshFracture.h` |
 | Soft bodies: volume, dents, inflation, tied to rigid bodies and bones | Done (CPU, XPBD); no tearing, 4096 cells at most in one | `Lunex/src/Scene/Systems/SoftBodySystem.h`, `Lunex/src/Physics/SoftBody/SoftBodySolver.h`, `Lunex/src/Physics/SoftBody/SoftLattice.h` |
 | Large meshes by triangle groups, at the detail that can be told | Done on Vulkan raster for static meshes, automatic from 4096 triangles on; whole levels elsewhere | `Lunex/src/Renderer/Lod/MeshClusters.h`, `Lunex/src/Renderer/Vulkan/SceneRenderer/Geometry/ClusterCulling.h` |
-| Water: lakes, rivers along a curve, jets, floating bodies, swimming characters | Done on the CPU, drawn on both APIs; one height per place (no waves that break), 40,000 cells at most in one | `Lunex/src/Scene/Systems/WaterSystem.h`, `Lunex/src/Physics/Water/WaterField.h`, `Lunex/src/Renderer/Water/WaterSurface.h` |
+| Water: lakes, rivers and spills along a curve, jets, floating bodies, swimming characters | Done on the CPU, drawn on both APIs; one height per place (no waves that break), 40,000 cells at most in one | `Lunex/src/Scene/Systems/WaterSystem.h`, `Lunex/src/Physics/Water/WaterField.h`, `Lunex/src/Renderer/Water/WaterSurface.h` |
 | Snow, sand, ash, mud: prints, heaps, craters, snowfall | Done on the CPU, drawn by every renderer as a mesh; one height per place (no caves, no loose grains but the dust), 61 x 61 m at 6 cm in one | `Lunex/src/Scene/Systems/LooseGroundSystem.h`, `Lunex/src/Physics/Loose/LooseField.h` |
 | Decals: any material painted over the surfaces, placed by hand or left by the game | Done on Vulkan (raster and path tracer); not on OpenGL | `Lunex/src/Renderer/Decals/DecalList.h`, `Lunex/src/Scene/Systems/DecalSystem.h`, `Lunex-Editor/src/Viewport/DecalTool.h` |
 | Shaders of the user (`.lushader`): light, effects over the image, surfaces | Done on both raster APIs; the path tracer has surfaces and effects, with its own light | `Lunex/src/Renderer/Style/ShaderCode.h`, `ShaderFiles.h`, `StyleFrame.h`, `Lunex-Editor/src/Editor/Code/CodeWorkspace.h` |
@@ -117,7 +117,7 @@ Everything in `Lunex/src`, `Lunex-Editor/src` and `Lunex-Runtime/src` is interna
 | Material node graphs | Done | `Lunex/src/Assets/Materials/MaterialGraph.h` |
 | World (sky) node graph | Done | `Lunex/src/Scene/World/World.h` |
 | Geometry nodes, evaluated at run time | Done | `Lunex/src/Geometry` |
-| Audio: 3D sources, buses, reverb zones, occlusion, dynamic music | Done | `Lunex/src/Audio/AudioEngine.h`, `Lunex/src/Audio/AudioMusic.h` |
+| Audio: 3D sources, buses, reverb zones, occlusion, dynamic music, sounds made by the engine for fire and water | Done | `Lunex/src/Audio/AudioEngine.h`, `Lunex/src/Audio/SynthSounds.h`, `Lunex/src/Audio/AudioMusic.h` |
 | Wwise | Unverified: compiled only with the Wwise SDK, which is not installed on the development machine | `Lunex/src/Audio/AudioWwise.cpp` |
 
 ## Terms

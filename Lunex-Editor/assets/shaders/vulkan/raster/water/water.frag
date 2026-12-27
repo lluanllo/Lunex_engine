@@ -14,6 +14,14 @@ vec4 waterGround(vec2 uv) {
 }
 vec2 waterProject(vec3 p) { vec4 c = F.ViewProj * vec4(p, 1.0); return c.xy / max(c.w, 1e-4) * 0.5 + 0.5; }
 float waterAway(vec3 p) { return -(F.View * vec4(p, 1.0)).z; }
+vec3 waterNear(vec2 uv) { vec4 w = F.InvViewProj * vec4(uv * 2.0 - 1.0, PP.P.x != 0 ? -1.0 : 0.0, 1.0); return w.xyz / w.w; }
+vec4 waterSun(vec3 p) {
+	int i = F.Counts.z;
+	if (i < 0) return vec4(0.0);
+	vec3 way = normalize(-L[i].DirType.xyz);
+	float seen = (F.ShadowParams.x > 0.5 ? SunShadowTap(p) : 1.0) * CloudShadow(i, p);
+	return vec4(way, seen);
+}
 vec3 waterLit(vec3 P, vec3 N, vec3 V, vec3 albedo, float roughness, out vec3 mirror, out vec3 weight) {
 	vec3 lit = Shade(P, N, V, albedo, vec3(0.02), 0.0, max(roughness, 0.045), 1.0);
 	mirror = gReflection;
@@ -29,11 +37,7 @@ layout(location = 0) out vec4 oColor;
 #ifdef INSIDE
 void main() {
 	vec2 uv = gl_FragCoord.xy * F.Viewport.zw;
-	vec4 ground = waterGround(uv);
-	vec3 way = ground.xyz - F.CamPos.xyz;
-	float away = length(way);
-	vec4 inside = WaterInside(Look, F.CamPos.xyz, way / max(away, 1e-4), ground.w > 0.5 ? away : 1e4);
-	oColor = vec4(inside.rgb * inside.a, inside.a);
+	oColor = WaterInside(Look, F.CamPos.xyz, waterGround(uv), uv);
 }
 #else
 layout(location = 0) in vec3 vPos;

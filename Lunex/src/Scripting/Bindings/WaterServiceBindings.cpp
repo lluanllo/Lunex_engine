@@ -32,6 +32,7 @@ namespace Lunex::ScriptBindings {
 				case WaterService::Radius: return &c.Radius;
 				case WaterService::Density: return &c.Density;
 				case WaterService::Drag: return &c.Drag;
+				case WaterService::Sound: return &c.Sound;
 				default: return nullptr;
 			}
 		}
@@ -55,10 +56,12 @@ namespace Lunex::ScriptBindings {
 		t.Has = [](void* e) { return WaterOf(e) != nullptr; };
 		t.SetValue = [](void* e, int which, float value) {
 			auto* c = ComponentFor<WaterComponent>(e, "water", "has no Water component");
-			if (float* v = c ? ValueOf(*c, which) : nullptr) *v = value;
+			if (c && which == WaterService::Flowing) c->Flowing = value > 0.5f;
+			else if (float* v = c ? ValueOf(*c, which) : nullptr) *v = value;
 		};
 		t.GetValue = [](void* e, int which) {
 			auto* c = WaterOf(e);
+			if (c && which == WaterService::Flowing) return c->Flowing ? 1.0f : 0.0f;
 			const float* v = c ? ValueOf(*c, which) : nullptr;
 			return v ? *v : 0.0f;
 		};

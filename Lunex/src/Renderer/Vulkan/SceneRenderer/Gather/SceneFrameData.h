@@ -126,7 +126,8 @@ namespace Lunex::VulkanScene {
 		ForceFields Fields;                       // those that move particles or gas
 		std::vector<GasDomain> Gas;              // fire and smoke (Gather/GasGatherer), the farthest first
 		std::vector<const WaterSurface*> Water;  // those in the view (at most kMaxWaters); the scene owns them
-		int WaterInside = -1;                    // which of them the eye is in
+		int WaterInside = -1;                    // which of them the eye is in, or at the surface of
+		glm::vec4 WaterPlane{ 0.0f };            // its surface there (WaterLook::Eye)
 		std::unordered_map<uint64_t, int> GasLightOf;   // the light that the fire of each gives
 		CloudSettings Clouds;                    // the clouds of the sky (after GatherLights: they need the sun)
 		std::vector<uint8_t> VolumeBytes;        // the buffer of shared/local_volumes.glsl (packed at upload)

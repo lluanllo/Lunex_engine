@@ -1,5 +1,6 @@
 #include "stpch.h"
 #include "AudioAsset.h"
+#include "SynthSounds.h"
 #include "SoundGraph.h"
 
 #include "Project/Project.h"
@@ -315,9 +316,16 @@ namespace Lunex {
 		return true;
 	}
 
+	// (the sounds that the engine makes have no file: they never change)
+	static std::filesystem::file_time_type WhenWritten(const std::filesystem::path& path, std::error_code& ec) {
+		if (!SynthSounds::IsOne(path)) return std::filesystem::last_write_time(path, ec);
+		ec.clear();
+		return std::filesystem::file_time_type(std::chrono::seconds(1));
+	}
+
 	bool AudioAsset::Load() {
 		std::error_code ec;
-		m_Time = std::filesystem::last_write_time(Path, ec);
+		m_Time = WhenWritten(Path, ec);
 		if (ec) return false;
 		Name = Path.stem().string();
 		if (Lower(Path.extension().string()) != ".luaudio") {
@@ -335,7 +343,7 @@ namespace Lunex {
 		static std::unordered_map<std::string, Ref<AudioAsset>> s_Cache;
 		auto& cached = s_Cache[path.lexically_normal().generic_string()];
 		std::error_code ec;
-		const auto time = std::filesystem::last_write_time(path, ec);
+		const auto time = WhenWritten(path, ec);
 		if (ec) { cached.reset(); return nullptr; }
 		if (cached && cached->m_Time == time) return cached;
 		// Edited outside: the same object is refreshed (whoever holds it sees the change)
@@ -632,7 +640,11 @@ namespace Lunex {
 			std::shared_ptr<AudioPcm> pcm;
 			const std::string ext = Lower(path.extension().string());
 
-			if (ext == ".aif" || ext == ".aiff" || ext == ".aifc" || ext == ".au" || ext == ".snd") {
+			if (SynthSounds::IsOne(path)) {
+				pcm = SynthSounds::Make(path.stem().string());
+				if (!pcm) error = "the engine makes no sound with that name";
+			}
+			else if (ext == ".aif" || ext == ".aiff" || ext == ".aifc" || ext == ".au" || ext == ".snd") {
 				std::ifstream in(path, std::ios::binary);
 				const std::vector<uint8_t> data((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
 				pcm = ext[1] == 'a' && ext[2] == 'i' ? DecodeAiff(data) : DecodeAu(data);
@@ -668,7 +680,7 @@ namespace Lunex {
 
 		std::shared_ptr<AudioPcm> Get(const std::filesystem::path& path) {
 			std::error_code ec;
-			const auto time = std::filesystem::last_write_time(path, ec);
+			const auto time = WhenWritten(path, ec);
 			if (ec) return nullptr;
 			const std::string key = KeyOf(path);
 			{
@@ -686,7 +698,7 @@ namespace Lunex {
 
 		bool IsCached(const std::filesystem::path& path) {
 			std::error_code ec;
-			const auto time = std::filesystem::last_write_time(path, ec);
+			const auto time = WhenWritten(path, ec);
 			std::lock_guard lock(s_Mutex);
 			auto it = Cache().find(KeyOf(path));
 			return !ec && it != Cache().end() && it->second.Time == time;

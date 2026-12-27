@@ -2,8 +2,8 @@
 
 /**
  * @file WaterComponents.h
- * @brief Water: a lake, a river along a curve or a jet. Its surface is a mesh that moves with what touches it, and what
- * is lighter than it floats (WaterSystem).
+ * @brief Water: a lake, a river along a curve, a jet, or a spill: a thread of it that follows a curve. Its surface is a
+ * mesh that moves with what touches it, and what is lighter than it floats (WaterSystem).
  */
 
 #include <glm/glm.hpp>
@@ -19,20 +19,23 @@ namespace Lunex {
 		enum class Shape {
 			Lake = 0,    // a rectangle: the ground gives it its outline
 			River,       // along a curve
-			Jet          // it comes out of the entity, forwards, and falls
+			Jet,         // it comes out of the entity, forwards, and falls
+			Spill        // a thread along a curve: it lies on the ground where there is some, and falls where there is none
 		};
 
 		Shape Kind = Shape::Lake;
 		// ---- Where ----
 		glm::vec2 Size{ 10.0f, 10.0f };     // Lake: metres
-		uint64_t Curve = 0;                 // River: entity with a Curve; 0: this one
-		float Width = 4.0f;                 // River
-		float Radius = 0.08f;               // Jet
+		uint64_t Curve = 0;                 // River, Spill: entity with a Curve; 0: this one
+		float Width = 4.0f;                 // River, Spill
+		float Radius = 0.08f;               // Jet. Spill: how thick it is
 		float Reach = 3.0f;                 // Jet: seconds that its water flies at most
 		float Depth = 1.5f;                 // metres at most: the ground may leave it less
 		float CellSize = 0.25f;             // of its simulation and its mesh
 		// ---- Movement ----
-		float Speed = 1.0f;                 // m/s. River: on average, where it is level. Jet: as it comes out
+		float Speed = 1.0f;                 // m/s. River: on average, where it is level. Jet, Spill: as it comes out
+		bool Flowing = true;                // Jet, Spill: its tap is open. What already came out goes on
+		bool StartsEmpty = false;           // Jet, Spill: when the game starts there is no water yet: it comes
 		float Turbulence = 1.0f;            // how much the current ruffles it
 		float Waves = 0.03f;                // metres, those of the wind
 		float WaveLength = 2.5f;            // and how long they are
@@ -54,6 +57,8 @@ namespace Lunex {
 		float RippleSize = 0.7f;            // metres
 		float Roughness = 0.05f;
 		float Refraction = 1.0f;
+		float Caustics = 1.0f;              // the light that its waves gather on what is under it
+		float Sound = 1.0f;                 // how loud its current, its fall and what falls into it are (0 = silent)
 
 		// ---- Not saved ----
 		std::shared_ptr<WaterRuntime> Runtime;   // not copied
@@ -66,7 +71,7 @@ namespace Lunex {
 		WaterComponent& operator=(const WaterComponent& o);
 	};
 #define LNX_WATER_FIELDS(F) F(Size) F(Curve) F(Width) F(Radius) F(Reach) F(Depth) F(CellSize) F(Speed) F(Turbulence) F(Waves) F(WaveLength) F(Wind) F(Damping) F(OpenEdges) F(OnlyBasins) \
-	F(Density) F(Drag) F(Floats) F(Color) F(Clarity) F(FoamColor) F(Foam) F(FoamLife) F(Ripples) F(RippleSize) F(Roughness) F(Refraction)
+	F(Density) F(Drag) F(Floats) F(Color) F(Clarity) F(FoamColor) F(Foam) F(FoamLife) F(Ripples) F(RippleSize) F(Roughness) F(Refraction) F(Flowing) F(StartsEmpty) F(Caustics) F(Sound)
 
 	enum class WaterPreset { Clear = 0, Pond, River, Sea, Mud, Count };
 	const char* WaterPresetName(WaterPreset preset);

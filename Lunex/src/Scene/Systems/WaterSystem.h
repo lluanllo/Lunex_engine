@@ -2,7 +2,7 @@
 
 /**
  * @file WaterSystem.h
- * @brief Lakes, rivers and jets (WaterComponent).
+ * @brief Lakes, rivers, jets and spills (WaterComponent).
  *
  * Its ground is measured on a worker, again when it changes while editing. While playing, its surface moves in every
  * step of the physics world, before it: each body in it is a cloud of points, those under the surface are pushed up and
@@ -71,14 +71,25 @@ namespace Lunex {
 			float Climbs = 0.0f;            // metres that it goes up
 			bool Dry = false;               // the ground covers all of it
 			int Cells = 0, Bodies = 0;
-			float Length = 0.0f;            // metres, of a river
+			float Length = 0.0f;            // metres, of a river or a spill
+			float Seconds = 0.0f;           // that a spill takes to get to its end
 			double Milliseconds = 0.0;      // of its last step
 		};
 		static Status StatusOf(const WaterComponent& component);
-		// The sheet it is, null for a jet or while its ground is measured
+		// The sheet it is, null for a jet, a spill or while its ground is measured
 		static const WaterShape* ShapeOf(const WaterComponent& component);
 		// Its outline and its current, in pairs of points of the world
 		static void LinesOf(const WaterComponent& component, std::vector<glm::vec3>& outline, std::vector<glm::vec3>& current);
+
+		// ---- What is heard of it ----
+		struct Sounding {
+			glm::vec3 At{ 0.0f };           // the place of it that is heard most
+			float Stream = 0.0f, Rush = 0.0f;   // how much it babbles and how much it roars, 0..1
+		};
+		static Sounding SoundOf(const WaterComponent& component, const glm::vec3& ear);
+		struct Dive { glm::vec3 At{ 0.0f }; float Loud = 0.0f; };
+		// What fell into it since the last time
+		static std::vector<Dive> TakeDives(const WaterComponent& component);
 
 	private:
 		struct Points;
@@ -90,8 +101,10 @@ namespace Lunex {
 		void MoveBodies(btDiscreteDynamicsWorld& world, float dt);
 		void MoveSoft(float gravity, float dt);
 		void MoveJets(btDiscreteDynamicsWorld& world, float dt);
+		void MoveSpills(btDiscreteDynamicsWorld& world, float dt);
 		void Show(entt::entity e, WaterComponent& component);
 		void ShowJet(entt::entity e, WaterComponent& component);
+		void ShowSpill(entt::entity e, WaterComponent& component);
 		void OnRemoved(entt::registry& registry, entt::entity e);
 		const Points& PointsOf(btRigidBody& body);
 
