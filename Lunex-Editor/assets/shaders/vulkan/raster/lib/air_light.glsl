@@ -11,7 +11,7 @@ float Phase(float c, float g) {
 // ready: the sky only through openings, and what the surfaces send; two opposite sides of p add up to all of it. Else
 // the blurriest mip of the environment, indoors too
 vec3 AirAmbient(vec3 p) {
-	vec3 sky = Env(vec3(0.0, 1.0, 0.0), F.EnvParams.w);
+	vec3 sky = SkySeen(vec3(0.0, 1.0, 0.0), F.EnvParams.w);
 	if (F.ProbeGrid.w < 0.5) return sky;
 	const vec3 axis = vec3(0.57735);   // (as far from up as from the sides: neither counts more)
 	vec3 a, b;

@@ -137,41 +137,57 @@ namespace Lunex::VulkanScene::Passes {
 		vt.Depth->Transition(cmd, VK_IMAGE_LAYOUT_DEPTH_ATTACHMENT_OPTIMAL);
 	}
 
-	void ScreenSpaceReflections(PassContext& pc, bool pathTrace) {
-		const PostProcessConfig& pp = PostProcessRenderer::ForView();
-		const ScenePipelines& pipes = pc.Pipelines();
-		const uint32_t W = pc.Width(), H = pc.Height();
-		if (pathTrace || !pc.View.PostProcess || !pp.EnableSSR || !pipes.SSRPipe || !pipes.SSRResolvePipe || W < 16 || H < 16) return;
-		const VkCommandBuffer cmd = pc.Cmd;
-		ViewTargets& vt = pc.Targets;
-		vt.CopyHDRToSceneColor(cmd);
-		vt.NormalRough->Transition(cmd, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
-		vt.Specular->Transition(cmd, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
-		vt.Depth->Transition(cmd, VK_IMAGE_LAYOUT_DEPTH_STENCIL_READ_ONLY_OPTIMAL);
-		const VkSampler nearest = VulkanContext::Get().GetSampler(VK_FILTER_NEAREST, VK_SAMPLER_MIPMAP_MODE_NEAREST, VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE);
-		if (VkDescriptorSet set = ScreenSpaceSet(pc, nearest, vt.Specular.get(), vt.GetSceneColor().get())) {
-			// March into the reflection image
+	namespace {
+		// March through the depth into the reflection image. `traced`: rays follow for what it does not find
+		bool MarchReflections(PassContext& pc, bool traced) {
+			const PostProcessConfig& pp = PostProcessRenderer::ForView();
+			const ScenePipelines& pipes = pc.Pipelines();
+			const VkCommandBuffer cmd = pc.Cmd;
+			ViewTargets& vt = pc.Targets;
+			vt.CopyHDRToSceneColor(cmd);
+			vt.NormalRough->Transition(cmd, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
+			vt.Specular->Transition(cmd, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
+			vt.Depth->Transition(cmd, VK_IMAGE_LAYOUT_DEPTH_STENCIL_READ_ONLY_OPTIMAL);
+			const VkSampler nearest = VulkanContext::Get().GetSampler(VK_FILTER_NEAREST, VK_SAMPLER_MIPMAP_MODE_NEAREST, VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE);
+			const VkDescriptorSet set = ScreenSpaceSet(pc, nearest, vt.Specular.get(), vt.GetSceneColor().get());
+			if (!set) return false;
 			vt.SSR->Transition(cmd, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL);
 			VkRenderingAttachmentInfo target = Attachment(vt.SSR.get(), VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, true);
 			target.clearValue.color = { { 0.0f, 0.0f, 0.0f, 0.0f } };
 			BeginPass(cmd, vt.SSRWidth(), vt.SSRHeight(), &target, 1, nullptr);
 			BindScreenSpace(pc, pipes.SSRPipe, set);
 			const PostPush push{ glm::vec4(std::max(pp.SSRMaxDistance, 0.1f), std::max(pp.SSRThickness, 0.001f), pp.SSRMaxRoughness, pp.SSRIntensity),
-				glm::vec4(0.1f, ClipControl(), 0.0f, 0.0f), {}, glm::ivec4(std::clamp(Quality::Scaled(pp.SSRMaxSteps, Quality::Get().EffectSamples), 8, 256), 0, 0, 0) };
+				glm::vec4(0.1f, ClipControl(), traced ? 1.0f : 0.0f, 0.0f), {}, glm::ivec4(std::clamp(Quality::Scaled(pp.SSRMaxSteps, Quality::Get().EffectSamples), 8, 256), 0, 0, 0) };
 			vkCmdPushConstants(cmd, pipes.SSRLayout, VK_SHADER_STAGE_FRAGMENT_BIT, 0, sizeof(push), &push);
 			DrawFullscreen(cmd);
 			vkCmdEndRendering(cmd);
-
-			// Filtered, in place of the ambient reflection in the opaque HDR image
 			vt.SSR->Transition(cmd, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
-			vt.Reflection->Transition(cmd, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
-			BeginColorPass(cmd, vt.HDR.get(), false);
-			vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, pipes.SSRResolvePipe);
-			BindPostSet(pc, PostSet(pc, vt.SSR.get(), vt.Specular.get(), vt.Reflection.get()));
-			PushPost(pc, { glm::vec4(1.0f / vt.SSRWidth(), 1.0f / vt.SSRHeight(), 0.0f, 0.0f), {}, {}, {} });
-			DrawFullscreen(cmd);
-			vkCmdEndRendering(cmd);
+			return true;
 		}
+	}
+
+	void Reflections(PassContext& pc, bool pathTrace, bool traced) {
+		const PostProcessConfig& pp = PostProcessRenderer::ForView();
+		const ScenePipelines& pipes = pc.Pipelines();
+		if (pathTrace || !pc.View.PostProcess || pc.Width() < 16 || pc.Height() < 16) return;
+		const bool screen = pp.EnableSSR && pipes.SSRPipe && pipes.SSRResolvePipe && MarchReflections(pc, traced);
+		const VkCommandBuffer cmd = pc.Cmd;
+		ViewTargets& vt = pc.Targets;
+		if (traced) {
+			// (a small card traces only what is sharper)
+			const float roughest = pp.TracedReflectionRoughness * std::clamp(Quality::Get().EffectSamples, 0.4f, 1.0f);
+			pc.Resources.Reflections.Draw(pc, VulkanPathTracer::Get(), { pp.TracedReflectionsFullSize, roughest, pp.TracedReflectionIntensity }, screen);
+			return;
+		}
+		if (!screen) return;
+		// Filtered, in place of the ambient reflection in the opaque HDR image
+		vt.Reflection->Transition(cmd, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
+		BeginColorPass(cmd, vt.HDR.get(), false);
+		vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, pipes.SSRResolvePipe);
+		BindPostSet(pc, PostSet(pc, vt.SSR.get(), vt.Specular.get(), vt.Reflection.get()));
+		PushPost(pc, { glm::vec4(1.0f / vt.SSRWidth(), 1.0f / vt.SSRHeight(), 0.0f, 0.0f), {}, {}, {} });
+		DrawFullscreen(cmd);
+		vkCmdEndRendering(cmd);
 		vt.Depth->Transition(cmd, VK_IMAGE_LAYOUT_DEPTH_ATTACHMENT_OPTIMAL);
 	}
 

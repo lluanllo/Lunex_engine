@@ -55,7 +55,7 @@ Gather (`GatherLights`, `DrawGatherer::GatherMeshes` / `GatherMeshParticles`, `G
 | 3 | `GBuffer`, then `Decals` (below) | `DeferredPasses.cpp`, `DecalPass.cpp` |
 | 4 | `AmbientOcclusion` | `ScreenSpacePasses.cpp` |
 | 5 | `Lighting` (+ sky) | `DeferredPasses.cpp` |
-| 6 | `ScreenSpaceGI` (skipped when probes light the view), `ScreenSpaceReflections`, `Water`, then `Volume` and `Gas` (below) | `ScreenSpacePasses.cpp`, `GasPass.cpp` (`Water`, `Gas`), `VolumePass.cpp` |
+| 6 | `ScreenSpaceGI` (skipped when probes light the view), `Reflections` (screen and traced, below), `Water`, then `Volume` and `Gas` (below) | `ScreenSpacePasses.cpp`, `Lighting/TracedReflections.cpp`, `GasPass.cpp` (`Water`, `Gas`), `VolumePass.cpp` |
 | 7 | `Transparent` (glass, blended, scene 2D), then `Particles` (GPU emitters, below) | `TransparentPass.cpp`, `ParticlePass.cpp` |
 | 8 | `TemporalAA`, `Upscale` (DLSS or the engine's own) | `TemporalAAPass.cpp`, `UpscalePass.cpp` |
 | 9 | `GodRays`, `DepthOfField`, `MotionBlur`, `Bloom` (+ flare), `EyeMeter::Count` (below) | `GodRaysPass.cpp`, `LensPasses.cpp`, `MotionBlurPass.cpp`, `Frame/EyeMeter.cpp` |
@@ -110,8 +110,9 @@ Textures are read with a bias of `log2(drawn width / view width)` (`F.Jitter.z`)
 3. `cloud_shadow.comp` (`Passes::CloudShadows`, before the sun shadow): optical depth toward the sun over 16 km around the camera, set 0 binding 22. `CloudShadow` in `lib/shading.glsl` applies it to that sun on surfaces, and `lib/air_light.glsl` to the fog.
 4. `cloud_march.comp` (`Passes::Clouds`, before the volume pass): one ray of every 4 x 4 pixels, another one each frame. Long steps in clear air, short ones inside; light with an approximation of multiple scattering; cirrus as a sheet above. The light lost inside (`Absorption`, `Absorption Color`) darkens and tints the hearts and the bases, and `Variation` changes tone and thickness from one cloud to another.
 5. `cloud_resolve.comp`: half resolution image from this frame's rays and the last ones, moved with the camera and the wind. `scene/volume.frag` (`ApplyClouds`) lays it over the image. A pixel whose past belongs to something nearer than the clouds does not take it: a model that crosses the sky leaves no trail.
+6. `cloud_dome.comp` (`CloudLayer::UpdateDome`, main view, with the shadow): the clouds in every direction, an octahedral map with four slices, each more blurred (`shared/cloud_dome.glsl`), and what they add to the ambient light. One of every 16 directions is marched each frame. `SkySeen` and `SkyIrradiance` (`raster/lib/shading.glsl`) and `envSeen` (`pathtracer/lib/common.glsl`) lay it over the sky: use them, not `Env`, for anything that reflects the sky or is lit by it. The tracer reads the shadow map too (`cloudShadow`).
 
-Rays come from the axes of the camera (`CloudRay`), not from two points of `InvViewProj`: that subtraction loses the direction when the camera is kilometers from the origin. The steps follow `VolumeSteps` of the quality level. Cost on an RTX 4070 Laptop, the whole volume pass at 1600 x 900 in High: 0.6 ms with a clear noon to 1.15 ms with near clouds that fill the view; the shadow 0.07 ms.
+Rays come from the axes of the camera (`CloudRay`), not from two points of `InvViewProj`: that subtraction loses the direction when the camera is kilometers from the origin. The steps follow `VolumeSteps` of the quality level. Cost on an RTX 4070 Laptop, the whole volume pass at 1600 x 900 in High: 0.6 ms with a clear noon to 1.15 ms with near clouds that fill the view; the shadow 0.07 ms, the dome about 0.5 ms.
 
 **GPU particles** (`ParticleSystemComponent` with Simulation = GPU, `UsesGpu`; `SceneRenderer/Particles/GpuParticles`, `raster/particles`). Sprites and models:
 
@@ -230,7 +231,16 @@ The air of the World Volume in the split passes, by segment of the path:
 
 The light of a lamp on its way to a surface or to a point of the air is not dimmed by the air in any of the paths. Emissive air sends every bounce to the loop.
 
-`VulkanPathTracer::TraceRasterLight` is a shorter run of the same stages that lights the **raster** view (main view only): light probes and caustic photons. Its condition (`WantsTracedLight`: view 0, `ProbeGI`, ray tracing) also holds in a running game. The probes forget their light when the view shows another world (`Scene::GetWorld`, the same for the copy that Play makes).
+`VulkanPathTracer::TraceRasterLight` is a shorter run of the same stages that lights the **raster** view (main view only): light probes and caustic photons, and it leaves the scene ready for the reflections. Its condition (`WantsTracedLight`: view 0, `ProbeGI` or `TracedReflections`, ray tracing) also holds in a running game. The probes forget their light when the view shows another world (`Scene::GetWorld`, the same for the copy that Play makes).
+
+**Traced reflections of the raster** (`TracedReflections` in `PostProcessConfig`, on by default; `Lighting/TracedReflections`, `raster/reflections/*.comp`, `pathtracer/rt/reflection.rgen`, records in `shared/reflection_rays.glsl`). After the lighting of the main view:
+
+1. `rays.comp`: a ray for each 2 x 2 pixels (each pixel of the block in turn), or for each pixel (`TracedReflectionsFullSize`), in the lobe of its surface. None where the screen-space reflections, when `EnableSSR` is on, already found something sharp and sure.
+2. `VulkanPathTracer::TraceRasterReflections` follows them with the sets and the pipeline of `TraceRasterLight` of the same frame, through clear glass and mirrors (5 surfaces at most), and lights what they find with the lights of the scene.
+3. `shade.comp` adds the ambient light of the light probes there, or the sky with its clouds.
+4. `temporal.comp` blends the last frames in, moved as the surface or as what is seen behind it, whichever fits better; `filter.comp` (twice) smooths by roughness; `apply.comp` puts the result in place of the ambient reflection of the lighting pass.
+
+Surfaces rougher than `TracedReflectionRoughness` keep the reflection of the probes. Water, glass and particles do not use them. Cost at 1920 x 1080 on an RTX 4070 Laptop (medians, `ScreenSpace` pass): 2.0 to 2.8 ms in a room of metal balls, a mirror and a glossy floor, 6 to 8.5 ms with a ray per pixel; 2.3 ms in the town of TOLLWORKS; 1.0 to 1.4 ms with DLSS Quality.
 
 ## Features by backend
 
@@ -246,6 +256,7 @@ The light of a lamp on its way to a surface or to a point of the air is not dimm
 | World volume, local volumes | no | Done | Done (participating media) |
 | Light probes GI, caustics | no | Done with ray tracing hardware | own GI and caustics |
 | SSR, SSGI | Done | Done | traced |
+| Traced reflections | no | Done with ray tracing hardware (main view) | traced |
 | Blended / transmissive materials | Done (forward pass) | Done | Done |
 | Bloom, lens flare, vignette, chromatic aberration | Done | Done | Done (post passes) |
 | Eye adaptation, colour grading, post process zones | Done | Done | Done |
@@ -386,7 +397,7 @@ Rules:
 | `ShadowResolution`, `ShadowDistance` | shadow maps and the reach of the sun's (`Quality::Shadows`, both APIs) |
 | `VolumeSteps` | slices of the raster fog grid (`FroxelFog::kSlices` = 64, Vulkan); the smoke of local volumes does not change |
 | `LightProbes` | `ProbeRays` and `ProbeBudget` (Vulkan) |
-| `EffectSamples` | `SSRMaxSteps`, `SSGIRays`, `MotionBlurSamples`, `GodRaysSamples` (both APIs) |
+| `EffectSamples` | `SSRMaxSteps`, `SSGIRays`, `MotionBlurSamples`, `GodRaysSamples` (both APIs); under 1, also how rough a surface can be to send traced reflections |
 | `TracedResolution` | `RenderScale` and `MovingScale` of the path tracer. With ray reconstruction, `Quality::UpscaleMode` picks a mode of less resolution than `DlssQuality` when the factor asks for it, never one of more |
 | `RasterResolution` | the mode of the raster upscaler (`AntiAliasing` 3 or 4), chosen the same way. Without an upscaler it does nothing |
 | `GasResolution` | voxels along a side of the gas domains (Vulkan): 0.6 Low, 0.8 Medium, 1 High, 1.25 Ultra |

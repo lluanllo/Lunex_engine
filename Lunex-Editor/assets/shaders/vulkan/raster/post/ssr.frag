@@ -10,7 +10,8 @@ layout(set = 1, binding = 0) uniform sampler2D tNormalRough;
 layout(set = 1, binding = 1) uniform sampler2D tSpecular;
 layout(set = 1, binding = 2) uniform sampler2D tDepth;
 layout(set = 1, binding = 3) uniform sampler2D tColor;
-// A: max distance, thickness, max roughness, intensity. B: x edge fade, y 1 = depth holds GL z (clip control). Flags.x steps
+// A: max distance, thickness, max roughness, intensity. B: x edge fade, y 1 = depth holds GL z (clip control),
+// z 1 = traced reflections follow: only what is sharp and sure is taken. Flags.x steps
 layout(push_constant) uniform SSRParams { vec4 A; vec4 B; vec4 C; ivec4 Flags; } PP;
 float IGN(vec2 p) { return fract(52.9829189 * fract(dot(p, vec2(0.06711056, 0.00583715)))); }
 vec3 ViewPosAt(vec2 uv, float d) {
@@ -67,6 +68,7 @@ void main() {
 	vec2 edge = smoothstep(vec2(0.0), vec2(PP.B.x), hitUV) * smoothstep(vec2(0.0), vec2(PP.B.x), 1.0 - hitUV);
 	float confidence = edge.x * edge.y * (1.0 - smoothstep(0.6, 1.0, traveled / PP.A.x)) *
 		(1.0 - smoothstep(PP.A.z * 0.5, PP.A.z, roughness)) * facingFade * hitFade;
-	float blend = clamp(confidence * specular.a * PP.A.w, 0.0, 1.0);
+	float gloss = PP.B.z > 0.5 ? 1.0 - smoothstep(0.08, 0.25, roughness) : specular.a;
+	float blend = clamp(confidence * gloss * PP.A.w, 0.0, 1.0);
 	oColor = vec4(textureLod(tColor, hitUV, 0.0).rgb * blend, blend);
 }

@@ -7,8 +7,8 @@
  * The base library holds the kBaseGroups general groups, in this order: path raygen, miss, shadow
  * miss, then the raygens of the radiance cache, caustics, direct light, reservoirs, split paths
  * (first, next), opacity micromaps, visible surfaces, what is left, ways through glass, light
- * jobs, one sample per thread, hits of the waves, the wave jobs, the light probes of the raster and
- * the air in front of the visible surfaces.
+ * jobs, one sample per thread, hits of the waves, the wave jobs, the light probes of the raster,
+ * the air in front of the visible surfaces and the reflections of the raster.
  * A material library holds three groups: hit group (closest hit + any hit for alpha), shadow hit
  * group (any hit) and the callable of its emission.
  */

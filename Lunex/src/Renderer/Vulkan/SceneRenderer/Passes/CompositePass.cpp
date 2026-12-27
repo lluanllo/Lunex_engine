@@ -155,6 +155,7 @@ namespace Lunex::VulkanScene::Passes {
 			if (styled) StyleAfterToneMapping(pc, data.Style, !fxaa);
 		}
 		vt.Output->Transition(pc.Cmd, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL);
+		vt.Depth->Transition(pc.Cmd, VK_IMAGE_LAYOUT_DEPTH_ATTACHMENT_OPTIMAL);   // (a pass that gave up may have left it for reading)
 		VkRenderingAttachmentInfo colors[2] = {
 			Attachment(vt.Output.get(), VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, false),
 			Attachment(vt.Entity.get(), VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, false),

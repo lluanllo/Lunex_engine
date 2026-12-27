@@ -102,6 +102,10 @@ namespace Lunex::VulkanScene {
 		in.VolumeMajorants = volumes.GetMajorants();
 		in.VolumeAtlas = volumes.GetAtlasView();
 		in.VolumeSampler = volumes.GetSampler();
+		const CloudLayer& clouds = Resources().Clouds;
+		in.CloudMap = ubo.CloudMap; in.CloudSun = ubo.CloudSun; in.CloudInfo = ubo.CloudInfo;
+		in.CloudShadow = clouds.GetShadowView();
+		in.CloudDome = clouds.GetDomeView();
 		in.LensRadius = view.LensRadius;
 		in.FocusDistance = view.LensFocus;
 		in.Blades = view.LensBlades;

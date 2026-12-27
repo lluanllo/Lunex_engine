@@ -15,16 +15,18 @@ namespace Lunex::PathTrace {
 		const VkShaderStageFlags stages = VK_SHADER_STAGE_RAYGEN_BIT_KHR | VK_SHADER_STAGE_MISS_BIT_KHR | VK_SHADER_STAGE_CLOSEST_HIT_BIT_KHR |
 			VK_SHADER_STAGE_ANY_HIT_BIT_KHR | VK_SHADER_STAGE_CALLABLE_BIT_KHR | VK_SHADER_STAGE_COMPUTE_BIT;
 		{
-			VkDescriptorSetLayoutBinding b[30] = {};
+			VkDescriptorSetLayoutBinding b[34] = {};
 			auto set = [&](uint32_t i, VkDescriptorType type, uint32_t count = 1) { b[i].binding = i; b[i].descriptorType = type; b[i].descriptorCount = count; b[i].stageFlags = stages; };
 			set(0, VK_DESCRIPTOR_TYPE_ACCELERATION_STRUCTURE_KHR);
-			for (uint32_t i : { 1u, 2u, 3u, 4u, 5u, 7u, 10u, 11u, 12u, 13u, 14u, 15u, 16u, 17u, 18u, 19u, 20u, 21u, 22u, 23u, 24u, 25u, 26u, 27u, 29u }) set(i, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER);
+			for (uint32_t i : { 1u, 2u, 3u, 4u, 5u, 7u, 10u, 11u, 12u, 13u, 14u, 15u, 16u, 17u, 18u, 19u, 20u, 21u, 22u, 23u, 24u, 25u, 26u, 27u, 29u, 32u, 33u }) set(i, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER);
 			set(6, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER);
 			set(8, VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, kImageSlots);
 			set(9, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, kImageSlots);
 			set(28, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER);   // local volumes: the 3D atlas of their media
+			set(30, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER);   // clouds: all around, and their shadow
+			set(31, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER);
 			VkDescriptorSetLayoutCreateInfo info{ VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO };
-			info.bindingCount = 30;
+			info.bindingCount = 34;
 			info.pBindings = b;
 			vkCreateDescriptorSetLayout(dev, &info, nullptr, &Set0Layout);
 		}

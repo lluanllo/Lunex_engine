@@ -66,7 +66,7 @@ namespace Lunex::VulkanScene {
 		glm::vec4 ProbeParams{ 0.0f };
 		// Caustics (Lighting/TracedLight, raster/lib/caustics.glsl): x 1 = the photon map is bound
 		glm::vec4 Caustics{ 0.0f };
-		// Shadow of the clouds (Volumes/CloudLayer): center xz, 1 / size, base; toward the sun, strength; light, top
+		// Shadow of the clouds (Volumes/CloudLayer): center xz, 1 / size, base; toward the sun, strength; light, top, 1 = the map of them all around is filled
 		glm::vec4 CloudMap{ 0.0f }, CloudSun{ 0.0f }, CloudInfo{ 0.0f };
 		// Shadow of the smoke (Volumes/SmokeShadowMap): world to its map; light, 1 = in use, thinnest smoke
 		glm::mat4 SmokeMap{ 1.0f };

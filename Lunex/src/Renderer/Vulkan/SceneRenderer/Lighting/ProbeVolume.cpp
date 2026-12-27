@@ -23,7 +23,9 @@ namespace Lunex::VulkanScene {
 		constexpr int kSlots = kCascadeSlots * ProbeVolume::kCascades;   // cascade c: slots [c, c + 1) * kCascadeSlots
 		const glm::ivec3 kGrid{ ProbeVolume::kGridX, ProbeVolume::kGridY, ProbeVolume::kGridZ };
 		const glm::ivec3 kNoCell{ INT_MIN };
-		const glm::ivec3 kNear{ 12, 6, 12 };   // probes around the camera updated more often
+		constexpr uint8_t kSettled = 32;       // updates that leave no noise to see
+		const glm::ivec3 kNear{ 12, 6, 12 };   // probes in front of the camera updated more often
+		constexpr float kAhead = 4.0f;         // how far its middle is from the camera, in cells
 
 		struct UpdatePush { glm::vec4 A; glm::ivec4 Grid; };
 
@@ -51,7 +53,7 @@ namespace Lunex::VulkanScene {
 		return m_Settings.Spacing * static_cast<float>(1 << (slot / kCascadeSlots));
 	}
 
-	void ProbeVolume::Place(const glm::vec3& camera, const ProbeSettings& settings, FrameUBO& ubo) {
+	void ProbeVolume::Place(const glm::vec3& camera, const glm::vec3& forward, const ProbeSettings& settings, FrameUBO& ubo) {
 		ProbeSettings s = settings;
 		s.Spacing = std::max(s.Spacing, 0.1f);
 		s.Rays = std::clamp(s.Rays, 32u, kMaxRays);
@@ -61,41 +63,45 @@ namespace Lunex::VulkanScene {
 		if (s.Spacing != m_Settings.Spacing || m_SlotCell.empty()) {
 			// Other cells: everything the probes hold is wrong
 			m_SlotCell.assign(kSlots, kNoCell);
+			m_Updates.assign(kSlots, 0);
 			m_StatesCleared = false;
 			m_Updated = false;
 		}
 		m_Settings = s;
 		for (int c = 0; c < kCascades; c++) m_First[c] = FloorDiv(camera, s.Spacing * static_cast<float>(1 << c)) - kGrid / 2;
-		PickBatch(camera);
+		PickBatch(camera, forward);
 		if (!m_Updated) return;
 		ubo.ProbeGrid = glm::vec4(glm::vec3(kGrid), 1.0f);
 		for (int c = 0; c < kCascades; c++) ubo.ProbeOrigin[c] = glm::vec4(glm::vec3(m_First[c]), s.Spacing * static_cast<float>(1 << c));
 		ubo.ProbeParams = glm::vec4(static_cast<float>(kAtlasColumns), 0.2f, 0.3f, 0.0f);
 	}
 
-	void ProbeVolume::PickBatch(const glm::vec3& camera) {
+	void ProbeVolume::PickBatch(const glm::vec3& camera, const glm::vec3& forward) {
 		m_Batch.clear();
 		const size_t budget = std::min<size_t>(m_Settings.Budget, kSlots);
 		std::vector<bool> picked(kSlots, false);
 		// Slots that hold another cell than the grid wants there: nearest the camera first (in cells of their
 		// cascade: a coarse cascade's probes count as near as fine ones at the same place in their grid)
-		std::vector<std::pair<float, int>> stale;
+		std::vector<std::pair<float, int>> stale, young;
 		for (int slot = 0; slot < kSlots; slot++) {
 			const glm::ivec3 cell = CellOfSlot(slot);
-			if (m_SlotCell[slot] == cell) continue;
+			const bool holds = m_SlotCell[slot] == cell;
+			if (holds && m_Updates[slot] >= kSettled) continue;
 			const float spacing = SpacingOf(slot);
-			const glm::vec3 d = ((glm::vec3(cell) + 0.5f) * spacing - camera) / spacing;
-			stale.push_back({ glm::dot(d, d), slot });
+			const glm::vec3 d = ((glm::vec3(cell) + 0.5f) * spacing - camera) / spacing - forward * kAhead;
+			(holds ? young : stale).push_back({ glm::dot(d, d), slot });
 		}
-		if (stale.size() > budget) {
-			std::nth_element(stale.begin(), stale.begin() + budget, stale.end());
-			stale.resize(budget);
-		}
+		const auto nearest = [](std::vector<std::pair<float, int>>& list, size_t count) {
+			if (list.size() <= count) return;
+			std::nth_element(list.begin(), list.begin() + count, list.end());
+			list.resize(count);
+		};
+		nearest(stale, budget);
 		for (const auto& s : stale) { m_Batch.push_back(s.second); picked[s.second] = true; }
-		// Then the light changes: half of the rest for the box around the camera (finest cascade), half for every
-		// slot in turn
+		// Then the light changes: half of the rest for the box in front of the camera (finest cascade), a quarter for the probes
+		// that are still noisy, what is left for every slot in turn
 		const int nearCount = kNear.x * kNear.y * kNear.z;
-		const glm::ivec3 nearFirst = FloorDiv(camera, m_Settings.Spacing) - kNear / 2;
+		const glm::ivec3 nearFirst = FloorDiv(camera + forward * (kAhead * m_Settings.Spacing), m_Settings.Spacing) - kNear / 2;
 		const size_t nearBudget = m_Batch.size() + (budget - m_Batch.size()) / 2;
 		for (int tries = 0; m_Batch.size() < nearBudget && tries < nearCount; tries++) {
 			const int i = static_cast<int>(m_NearCursor);
@@ -105,6 +111,8 @@ namespace Lunex::VulkanScene {
 			const int slot = s.x + kGrid.x * (s.y + kGrid.y * s.z);
 			if (!picked[slot]) { m_Batch.push_back(slot); picked[slot] = true; }
 		}
+		nearest(young, (budget - m_Batch.size()) / 2);
+		for (const auto& s : young) if (!picked[s.second]) { m_Batch.push_back(s.second); picked[s.second] = true; }
 		for (int tries = 0; m_Batch.size() < budget && tries < kSlots; tries++) {
 			const int slot = static_cast<int>(m_Cursor);
 			m_Cursor = (m_Cursor + 1) % kSlots;
@@ -230,7 +238,11 @@ namespace Lunex::VulkanScene {
 	void ProbeVolume::EndTrace(VkCommandBuffer cmd, bool traced) {
 		if (!m_TraceSet) return;
 		if (traced) {
-			for (int slot : m_Batch) m_SlotCell[slot] = CellOfSlot(slot);
+			for (int slot : m_Batch) {
+				const glm::ivec3 cell = CellOfSlot(slot);
+				m_Updates[slot] = m_SlotCell[slot] == cell ? static_cast<uint8_t>(std::min<int>(m_Updates[slot] + 1, kSettled)) : 1;
+				m_SlotCell[slot] = cell;
+			}
 			// Rays into the tiles (the tracer left its own pipeline bound)
 			vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, m_Pipeline);
 			vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, m_Layout, 0, 1, &m_TraceSet, 0, nullptr);

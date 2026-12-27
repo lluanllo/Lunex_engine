@@ -1,0 +1,83 @@
+// Compute:
+// The reflections of the last frames under those of this one. What a mirror shows does not move as its surface does but as if it
+// were behind it, as far as the ray went; what a rough surface shows moves with the surface. Whichever of the two looks
+// more like this frame is taken, limited to what is around the texel now
+#include "../lib/frame.glsl"
+#include "common.glsl"
+layout(local_size_x = 8, local_size_y = 8) in;
+
+// `moved`: how far it was from where it is now, in uv
+bool Old(ivec2 at, vec2 uv, vec2 moved, float expected, out vec4 color, out float frames) {
+	color = vec4(0.0); frames = 0.0;
+	if (any(lessThan(uv + moved, vec2(0.0))) || any(greaterThan(uv + moved, vec2(1.0)))) return false;
+	// The four texels around it that were of the same surface
+	vec2 p = vec2(at) + moved * vec2(textureSize(tDepth, 0)) / float(C.Size.z), f = fract(p);
+	ivec2 base = ivec2(floor(p));
+	float total = 0.0;
+	for (int k = 0; k < 4; k++) {
+		ivec2 o = ivec2(k & 1, k >> 1), t = base + o;
+		if (any(lessThan(t, ivec2(0))) || any(greaterThanEqual(t, C.Size.xy))) continue;
+		vec4 info = texelFetch(tOldInfo, t, 0);
+		if (info.z <= 0.0 || abs(info.z - expected) > 0.1 * expected + 0.02) continue;
+		float w = (o.x == 1 ? f.x : 1.0 - f.x) * (o.y == 1 ? f.y : 1.0 - f.y);
+		color += w * texelFetch(tOldColor, t, 0);
+		frames += w * info.y;
+		total += w;
+	}
+	if (total < 0.05) return false;
+	color /= total; frames /= total;
+	return true;
+}
+
+void main() {
+	ivec2 at = ivec2(gl_GlobalInvocationID.xy);
+	if (any(greaterThanEqual(at, C.Size.xy))) return;
+	vec4 now = texelFetch(tColor, at, 0), info = texelFetch(tInfo, at, 0);
+	if (info.z <= 0.0) { imageStore(uColor, at, vec4(0.0)); imageStore(uInfo, at, vec4(0.0)); return; }
+	float rough = info.w;
+	vec4 m1 = vec4(0.0), m2 = vec4(0.0);
+	float n = 0.0, far = 0.0, farWeight = 0.0;
+	const int reach = 2;
+	for (int y = -reach; y <= reach; y++) for (int x = -reach; x <= reach; x++) {
+		ivec2 t = clamp(at + ivec2(x, y), ivec2(0), C.Size.xy - 1);
+		vec4 i = texelFetch(tInfo, t, 0);
+		if (i.z <= 0.0 || abs(i.z - info.z) > 0.1 * info.z || abs(i.w - rough) > 0.15) continue;
+		vec4 c = texelFetch(tColor, t, 0);
+		m1 += c; m2 += c * c; n += 1.0;
+		if (i.x > 0.0) { far += 1.0 / i.x; farWeight += 1.0; }
+	}
+	m1 /= n;
+	vec4 sigma = sqrt(max(m2 / n - m1 * m1, vec4(0.0)));
+	far = info.x > 0.0 && rough < 0.1 ? info.x : farWeight > 0.0 ? farWeight / far : 0.0;
+
+	vec4 result = now;
+	float frames = 1.0;
+	if (C.Info.x != 0) {
+		ivec2 px = FullPixel(at);
+		vec2 uv = (vec2(px) + 0.5) / vec2(textureSize(tDepth, 0));
+		vec3 P = WorldAt(uv, texelFetch(tDepth, px, 0).r);
+		vec4 before = F.PrevViewProj * vec4(P, 1.0);
+		float expected = F.Proj[3][3] > 0.5 ? info.z : before.w;   // (orthographic: w says nothing)
+		vec4 a, b;
+		float fa, fb;
+		vec2 moved = texelFetch(tVelocity, px, 0).rg;
+		bool surface = Old(at, uv, -moved, expected, a, fa), behind = false;
+		// Nothing moves on the screen here: what differs is noise, and nothing is blurred by moving it
+		float still = 1.0 - smoothstep(0.02, 0.4, length(moved * vec2(C.Size.xy)));
+		if (far > 0.0 && rough < 0.6) {
+			vec4 seen = F.PrevViewProj * vec4(P - ViewDir(P) * far, 1.0);
+			if (seen.w > 0.0) behind = Old(at, uv, seen.xy / seen.w * 0.5 + 0.5 - uv, expected, b, fb);
+		}
+		if (behind && (!surface || dot(abs(b - m1), vec4(1.0)) <= dot(abs(a - m1), vec4(1.0)))) { a = b; fa = fb; surface = true; }
+		if (surface) {
+			vec4 slack = sigma * mix(mix(1.25, 3.0, smoothstep(0.05, 0.4, rough)), 4.0, still) + mix(0.005, 0.05, still) * m1;
+			vec4 kept = clamp(a, m1 - slack, m1 + slack);
+			// What had to be changed a lot is another thing: it starts again
+			float off = dot(abs(kept - a), vec4(1.0)) / max(dot(abs(a) + abs(m1), vec4(1.0)), 1e-5);
+			frames = min(mix(fa, min(fa, 3.0), clamp(off * 4.0, 0.0, 1.0)) + 1.0, mix(mix(8.0, 40.0, smoothstep(0.02, 0.35, rough)), 64.0, still));
+			result = mix(kept, now, 1.0 / frames);
+		}
+	}
+	imageStore(uColor, at, max(result, vec4(0.0)));
+	imageStore(uInfo, at, vec4(info.x, frames, info.z, rough));
+}

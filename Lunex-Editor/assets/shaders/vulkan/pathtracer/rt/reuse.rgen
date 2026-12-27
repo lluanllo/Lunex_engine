@@ -19,7 +19,7 @@ vec3 target(Res r, vec3 P, vec3 N, out vec3 d, out float dist) {
 	dist = 1e7;
 	if ((r.Sel & RES_SKY) != 0u) {
 		d = unpackDir(r.UV);
-		return envSky(d, 0.0) * max(dot(N, d), 0.0);
+		return envSeen(d, 0.0) * max(dot(N, d), 0.0);
 	}
 	Instance o = I[r.Sel & 0xFFFFFFu];
 	d = N;

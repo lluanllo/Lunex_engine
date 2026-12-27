@@ -1,0 +1,49 @@
+// Compute:
+// What each ray brings back: the light of the surface it found and the ambient light that surface reflects (from the light
+// probes, as every surface: lib/shading.glsl), or the sky with its clouds. Over it, the screen-space reflections
+#include "../lib/frame.glsl"
+#include "../lib/shading.glsl"
+#include "common.glsl"
+layout(local_size_x = 8, local_size_y = 8) in;
+
+void main() {
+	ivec2 at = ivec2(gl_GlobalInvocationID.xy);
+	if (any(greaterThanEqual(at, C.Size.xy))) return;
+	int i = at.y * C.Size.x + at.x;
+	ReflectRay r = RR[i];
+	ReflectHit h = RH[i];
+	ivec2 px = FullPixel(at);
+	vec4 nr = texelFetch(tNormalRough, px, 0);
+	float depth = texelFetch(tDepth, px, 0).r, rough = nr.a;
+	// (0, what has no normal too: the next steps leave the texel out)
+	float away = depth < 1.0 && dot(nr.xyz, nr.xyz) >= 0.01 ? ViewDistance(WorldOf(px, depth)) : 0.0;
+	vec4 screen = C.Look.w > 0.5 ? textureLod(tScreen, (vec2(px) + 0.5) / vec2(textureSize(tDepth, 0)), 0.0) : vec4(0.0);
+	vec4 traced = vec4(0.0);
+	float far = 0.0;   // (0: not known)
+	if (r.Rough >= 0.0 && h.T > REFLECT_NOTHING + 0.5) {
+		float share = TracedShare(r.Rough);
+		vec3 light;
+		if (h.T < 0.0) {
+			far = 3e4;
+			light = SkySeen(Unoct(r.D), r.Rough * r.Rough * F.EnvParams.w * 0.5);
+		}
+		else {
+			far = min(h.T, 3e4);
+			light = vec3(unpackHalf2x16(h.Light.x), unpackHalf2x16(h.Light.y).x);
+			if ((h.Diffuse | h.Specular) != 0u) {
+				vec3 N = Unoct(h.N), R = Unoct(h.R), V = -normalize(R - 2.0 * dot(R, N) * N);
+				vec4 specular = unpackUnorm4x8(h.Specular);
+				vec3 irradiance; vec4 reflected;
+				float probes = ProbeLight(h.P, N, V, R, irradiance, reflected);
+				vec3 sky = SkySeen(R, specular.a * F.EnvParams.w);
+				irradiance = mix(SkyIrradiance(N), irradiance, probes);
+				light += unpackUnorm4x8(h.Diffuse).rgb * irradiance + specular.rgb * mix(sky, mix(reflected.rgb + reflected.a * sky, irradiance, smoothstep(0.45, 0.85, specular.a)), probes);
+			}
+		}
+		traced = vec4(light, 1.0) * share;
+	}
+	vec4 color = screen + traced * (1.0 - min(screen.a, 1.0));
+	if (any(isnan(color)) || any(isinf(color))) color = vec4(0.0);
+	imageStore(uColor, at, color);
+	imageStore(uInfo, at, vec4(far, 0.0, away, rough));
+}

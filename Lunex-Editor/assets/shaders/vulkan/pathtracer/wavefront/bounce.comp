@@ -65,7 +65,7 @@ void body() {
 		if (rayQueryGetIntersectionTypeEXT(q, true) == gl_RayQueryCommittedIntersectionNoneEXT) {
 			done = true;
 			if ((flags & SUPPRESS) == 0u) {
-				vec3 c = envSky(d, 0.0) * F.EnvDist.w;
+				vec3 c = envSeen(d, 0.0) * F.EnvDist.w;
 				float w = 1.0, lastPdf = tp.w;
 				if ((flags & FOCUSED) != 0u && F.EnvDist.z > 0.0) w = causticLimit(c);
 				if (lastPdf > 0.0 && F.EnvDist.z > 0.0) w *= powerHeuristic(lastPdf, envPdf(d) * categoryOf(((r.Info >> 10) & 15u) + 1u));

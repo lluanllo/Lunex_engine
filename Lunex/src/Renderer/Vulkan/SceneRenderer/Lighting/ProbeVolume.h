@@ -11,8 +11,8 @@
  * the open sky. Every grid moves with the camera a cell at a time; its slots are toroidal (a cell keeps the slot
  * mod(cell, grid)), so moving only refreshes the probes that came in. Each frame a batch of
  * probes is traced: the slots that hold the wrong cell first (nearest the camera first), then
- * half of what is left for the probes around the camera (they light what is seen most), half for
- * all of them in turn. gi/probe_update.comp blends the rays into each probe's tiles of three atlases
+ * half of what is left for the probes in front of the camera (they light what is seen), a quarter for
+ * those that were traced few times (nearest first: their light is still noise), the rest for all of them in turn. gi/probe_update.comp blends the rays into each probe's tiles of three atlases
  * (irradiance, reflected light + sky share, distances) and records which cell the slot holds.
  * Sampling ignores slots that hold another cell, were never updated or sit inside an object.
  */
@@ -52,7 +52,7 @@ namespace Lunex::VulkanScene {
 
 		// Centres the grid on the camera and picks this frame's batch; fills the frame constants
 		// (left off until the probes were updated once)
-		void Place(const glm::vec3& camera, const ProbeSettings& settings, FrameUBO& ubo);
+		void Place(const glm::vec3& camera, const glm::vec3& forward, const ProbeSettings& settings, FrameUBO& ubo);
 		// Outside rendering, around the trace of the batch (Lighting/TracedLight): the points the
 		// slots' probes moved to (empty: nothing to trace); then the rays blended into the atlases
 		// (when traced: else the probes keep their light) and the atlases left readable
@@ -68,7 +68,7 @@ namespace Lunex::VulkanScene {
 
 	private:
 		bool EnsureResources();
-		void PickBatch(const glm::vec3& camera);
+		void PickBatch(const glm::vec3& camera, const glm::vec3& forward);
 		glm::ivec3 CellOfSlot(int slot) const;   // in the slot's cascade
 		float SpacingOf(int slot) const;
 		VkDescriptorSet WriteSet(uint32_t frame);
@@ -76,9 +76,10 @@ namespace Lunex::VulkanScene {
 		ProbeSettings m_Settings;
 		glm::ivec3 m_First[kCascades]{};         // first cell of each cascade's grid
 		std::vector<glm::ivec3> m_SlotCell;      // cell each slot was last traced for
+		std::vector<uint8_t> m_Updates;          // times each slot was traced for its cell (up to kSettled)
 		std::vector<int> m_Batch;                // slots traced this frame
 		uint32_t m_Cursor = 0;                   // round-robin position over every slot
-		uint32_t m_NearCursor = 0;               // and over the box around the camera
+		uint32_t m_NearCursor = 0;               // and over the box in front of the camera
 		uint64_t m_Frame = 0;
 		bool m_Updated = false;
 		bool m_Failed = false;

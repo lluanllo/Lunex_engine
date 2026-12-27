@@ -1,7 +1,7 @@
 // Compute:
 // Light probes of the raster engine (Renderer/Vulkan/SceneRenderer/Lighting/ProbeVolume): the rays the path tracer
 // just followed from each probe of the batch (pathtracer/rt/probe.rgen) blended into the probe's tiles
-// (lib/octahedral.glsl). One workgroup per probe:
+// (shared/octahedral.glsl). One workgroup per probe:
 //  irradiance  8 x 8   cosine-weighted mean of the light around each direction (what a white matte surface reflects)
 //  radiance    8 x 8   rgb: light of the surfaces the rays hit in a narrow lobe around each direction; a: the share
 //                      of the lobe that sees the sky (the sampling reads the sharp sky there)
@@ -16,7 +16,7 @@
 #version 450
 layout(local_size_x = 256) in;
 
-#include "../lib/octahedral.glsl"
+#include "../../shared/octahedral.glsl"
 
 const uint kMaxRays = 256u;
 const float kSky = 1e5;            // distance of rays that left the scene (rt/probe.rgen)

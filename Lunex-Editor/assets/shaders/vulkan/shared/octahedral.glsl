@@ -1,7 +1,8 @@
 // Octahedral map of directions onto the square [-1, 1]^2, and the tiles of the light probe atlases built on it
 // (Renderer/Vulkan/SceneRenderer/Lighting/ProbeVolume). A tile is `size` texels wide: the map inside, a border of one
 // texel around it that repeats the texels across each edge, so bilinear reads never cross into the next probe.
-// Shared by gi/probe_update.comp (writes the tiles), lib/probes.glsl (reads them) and gbuffer.glsl (tangents)
+// Shared by raster/gi/probe_update.comp (writes the tiles), raster/lib/probes.glsl (reads them), gbuffer.glsl (tangents) and
+// cloud_dome.glsl (the clouds all around)
 
 #ifndef LNX_OCTAHEDRAL
 #define LNX_OCTAHEDRAL

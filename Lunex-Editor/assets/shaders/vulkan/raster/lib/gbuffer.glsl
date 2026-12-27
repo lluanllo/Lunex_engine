@@ -19,7 +19,7 @@ struct GSurface {
 	vec4 Subsurface;   // color, amount
 };
 
-#include "octahedral.glsl"
+#include "../../shared/octahedral.glsl"
 
 ivec4 PackLobes(GSurface s) {
 	vec2 t = OctEncode(s.Tangent) * 0.5 + 0.5;

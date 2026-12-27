@@ -44,6 +44,8 @@ namespace Lunex::VulkanScene::Passes {
 	void CloudShadows(PassContext& pc, const SceneFrameData& data) {
 		pc.Targets.Depth->Transition(pc.Cmd, VK_IMAGE_LAYOUT_DEPTH_STENCIL_READ_ONLY_OPTIMAL);
 		pc.Resources.Clouds.UpdateShadow(pc.Cmd, pc.Pipelines().Set0Layout, data.Clouds, pc.View.CameraPosition, { pc.Frame.Pool, pc.Frame.Set0, pc.Targets.Depth.get() });
+		if (pc.View.ViewID == 0)
+			pc.Resources.Clouds.UpdateDome(pc.Cmd, pc.Pipelines().Set0Layout, data.Clouds, pc.View.CameraPosition, { pc.Frame.Pool, pc.Frame.Set0, pc.Targets.Depth.get() });
 		pc.Targets.Depth->Transition(pc.Cmd, VK_IMAGE_LAYOUT_DEPTH_ATTACHMENT_OPTIMAL);
 	}
 

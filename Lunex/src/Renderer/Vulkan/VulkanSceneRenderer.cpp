@@ -52,18 +52,19 @@ namespace Lunex {
 				RenderPipelineRegistry::GetActive()->GetType() == RenderEngineType::PathTracer && view.Wireframe != 2 && tracer.Prepare();
 		}
 
-		// Raster editor view lit by the path tracer (Lighting/TracedLight: probes, caustics), once it can trace
+		// Raster main view with light of the path tracer (Lighting/TracedLight: probes, caustics; TracedReflections), once it can trace
 		bool WantsTracedLight(const VulkanRenderView& view) {
-			return view.ViewID == 0 && view.PostProcess && view.Wireframe != 2 && PostProcessRenderer::GetConfig().ProbeGI && VulkanPathTracer::IsSupported();
+			return view.ViewID == 0 && view.PostProcess && view.Wireframe != 2 && (PostProcessRenderer::GetConfig().ProbeGI || PostProcessRenderer::GetConfig().TracedReflections) && VulkanPathTracer::IsSupported();
 		}
 
 		TracedLightSettings TracedLightSettingsOf(const PostProcessConfig& pp) {
 			TracedLightSettings s;
+			s.UseProbes = pp.ProbeGI;
 			s.Probes.Spacing = pp.ProbeSpacing;
 			s.Probes.Rays = static_cast<uint32_t>(Quality::Scaled(pp.ProbeRays, Quality::Get().LightProbes));
 			s.Probes.Budget = static_cast<uint32_t>(Quality::Scaled(pp.ProbeBudget, Quality::Get().LightProbes));
 			s.Probes.Bounces = static_cast<uint32_t>(std::clamp(pp.PathTracer.MaxBounces, 1, 4));
-			s.Caustics = pp.TracedCaustics;
+			s.Caustics = pp.ProbeGI && pp.TracedCaustics;
 			return s;
 		}
 	}
@@ -92,7 +93,7 @@ namespace Lunex {
 	std::vector<VulkanSceneRenderer::TracedMesh> VulkanSceneRenderer::TracedMeshes(Scene& scene, entt::entity entity) {
 		std::vector<TracedMesh> meshes;
 		if (Resources().Failed || !VulkanPathTracer::IsSupported() || !EnsureResources()) return meshes;
-		if (!PostProcessRenderer::GetConfig().ProbeGI && RenderPipelineRegistry::GetActive()->GetType() != RenderEngineType::PathTracer) return meshes;
+		if (!PostProcessRenderer::GetConfig().ProbeGI && !PostProcessRenderer::GetConfig().TracedReflections && RenderPipelineRegistry::GetActive()->GetType() != RenderEngineType::PathTracer) return meshes;
 		VulkanRenderView view;
 		SceneFrameData data;
 		Statistics stats;
@@ -216,7 +217,7 @@ namespace Lunex {
 		}
 
 		// ---- Upload ----
-		FrameUBO ubo = MakeFrameUBO(view, viewProj, r, data, sunShadow, sun, prevViewProj);
+		FrameUBO ubo = MakeFrameUBO(view, viewProj, r, data, sunShadow, sun, prevViewProj, tracedLight && pp.TracedReflections);
 		ubo.Viewport = glm::vec4(static_cast<float>(res.Width), static_cast<float>(res.Height), 1.0f / res.Width, 1.0f / res.Height);
 		// Temporal anti-aliasing / upscaling: raster views of the editor (path traced ones accumulate on their own)
 		const bool temporalAA = view.PostProcess && PostProcessRenderer::ForView().AntiAliasing == 2 && !pathTrace && view.ViewID < kPreviewFirstView;
@@ -227,7 +228,7 @@ namespace Lunex {
 		ubo.Clusters = clusters.Grid;
 		ubo.ClusterDepth = clusters.Depth;
 		if (tracedLight) r.Traced.SetWorld(scene.GetWorld());
-		if (tracedLight) r.Traced.Place(view.CameraPosition, TracedLightSettingsOf(pp), tracer, ubo);
+		if (tracedLight) r.Traced.Place(view.CameraPosition, -glm::vec3(view.View[0][2], view.View[1][2], view.View[2][2]), TracedLightSettingsOf(pp), tracer, ubo);
 		r.Smoke.Place(shadowsOn && !pathTrace ? &data : nullptr, view.CameraPosition, ubo);
 		LocalShadowLayout localShadows;
 		LocalShadowWork localWork;
@@ -270,7 +271,8 @@ namespace Lunex {
 		Passes::LocalShadows(pc, data.Casters, lists, localShadows, localWork);
 		timer.Mark(cmd, RasterPass::LocalShadows);
 		// Traced light (probes, caustic photons), read by the lighting below
-		if (tracedLight) r.Traced.Update(cmd, tracer, MakeTraceInput(view, data, stats.Lights, fr, ubo, r.Environment));
+		const ReflectionTraceRequest reflections = tracedLight && pp.TracedReflections ? r.Reflections.Reserve(res.Width, res.Height, pp.TracedReflectionsFullSize) : ReflectionTraceRequest{};
+		const bool lightTraced = tracedLight && r.Traced.Update(cmd, tracer, MakeTraceInput(view, data, stats.Lights, fr, ubo, r.Environment), reflections);
 		timer.Mark(cmd, RasterPass::TracedLight);
 
 		// Lighting by rays: fills the HDR image, the entities and the depth
@@ -292,7 +294,8 @@ namespace Lunex {
 		if (!tracedView) Passes::Lighting(pc);
 		timer.Mark(cmd, RasterPass::Lighting);
 		Passes::ScreenSpaceGI(pc, viewProj, pathTrace || probesLit);
-		Passes::ScreenSpaceReflections(pc, pathTrace);
+		Passes::Reflections(pc, pathTrace, lightTraced && reflections.Rays);
+		if (mainView && !(lightTraced && reflections.Rays)) r.Reflections.Forget();
 		timer.Mark(cmd, RasterPass::ScreenSpace);
 		Passes::Water(pc, data);
 		timer.Mark(cmd, RasterPass::Water);

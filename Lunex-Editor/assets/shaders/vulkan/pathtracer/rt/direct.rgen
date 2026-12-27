@@ -26,7 +26,7 @@ void main() {
 		vec3 d;
 		float dist, share;
 		int i = nearLight(near, k, share);
-		vec3 Li = punctualLight(L[i], P, d, dist);
+		vec3 Li = lightAt(i, P, d, dist);
 		float v = luma(Li) * share * (max(dot(N, d), 0.0) + 0.01);
 		if (v <= 1e-6) continue;
 		// Among many lights, those without shadows (most of the lamps of a street) take none of the few rays
@@ -45,7 +45,7 @@ void main() {
 		Light l = L[id[k]];
 		vec3 d;
 		float dist;
-		vec3 Li = punctualLight(l, P, d, dist) * stands[k] * (max(dot(N, d), 0.0) + 0.01);
+		vec3 Li = lightAt(id[k], P, d, dist) * stands[k] * (max(dot(N, d), 0.0) + 0.01);
 		if (!every) Li *= sum / max(w[k], 1e-6) / float(RAYS);
 		vec3 vis = vec3(1.0);
 		if (l.Cone.w < 0.5) {

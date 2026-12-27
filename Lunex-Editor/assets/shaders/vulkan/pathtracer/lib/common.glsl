@@ -62,6 +62,10 @@ layout(set = 0, binding = 1, std430) readonly buffer FrameData {
 	vec4 VolAbsorb;    // rgb absorption per unit, w 1 = enabled
 	vec4 VolEmission;  // rgb emission per unit, w distance it reaches
 	vec4 VolHeight;    // x full density below it, y falloff above it (per unit), z local volumes, w decals
+	// Clouds of the sky (the raster's frame.glsl has the same three)
+	vec4 CloudMap;     // their shadow: xy its center (world xz), z 1 / its size, w height of their base
+	vec4 CloudSun;     // xyz toward the sun, w strength (0 = none)
+	vec4 CloudInfo;    // x index of the light, y height of their top, z 1 = uCloudDome holds them
 } F;
 vec3 pixelRay(vec2 p) { return normalize(F.Ray0.xyz + F.RayDX.xyz * p.x + F.RayDY.xyz * p.y); }
 vec3 prevPixelRay(vec2 p) { return normalize(F.PrevRay0.xyz + F.PrevRayDX.xyz * p.x + F.PrevRayDY.xyz * p.y); }
@@ -139,6 +143,26 @@ vec2 envUV(vec3 d) { vec3 r = envRotate(d); return vec2(atan(r.z, r.x) / (2.0 * 
 vec3 envSky(vec3 d, float lod) {
 	if (F.Env.z < 0.5) return mix(vec3(0.25, 0.22, 0.2), vec3(0.45, 0.6, 0.85), clamp(d.y * 0.5 + 0.5, 0.0, 1.0));
 	return textureLod(uEnv, envUV(d), lod).rgb * F.Env.x;
+}
+
+// The sky with its clouds over it: what lights and what is reflected. The camera sees envSky, and the clouds are laid over the image
+#include "../../shared/cloud_dome.glsl"
+layout(set = 0, binding = 30) uniform sampler3D uCloudDome;
+layout(set = 0, binding = 31) uniform sampler3D uCloudShadow;
+vec3 envSeen(vec3 d, float lod) {
+	vec3 sky = envSky(d, lod);
+	if (F.CloudInfo.z < 0.5) return sky;
+	vec4 clouds = DomeClouds(uCloudDome, d, F.Env.z < 0.5 ? 0.0 : PI * exp2(lod) / float(textureSize(uEnv, 0).x));
+	return sky * clouds.a + clouds.rgb / max(F.EnvDist.w, 1e-3);   // (who reads it multiplies by the scale of the sky)
+}
+// Light of the sun that the clouds let through to p (CloudShadow of raster/lib/shading.glsl)
+float cloudShadow(int light, vec3 p) {
+	if (F.CloudSun.w <= 0.0 || light != int(F.CloudInfo.x) || p.y >= F.CloudInfo.y) return 1.0;
+	vec2 at = p.xz + F.CloudSun.xz * (F.CloudMap.w - p.y) / max(F.CloudSun.y, 0.08);
+	vec2 uv = (at - F.CloudMap.xy) * F.CloudMap.z;
+	float inside = 1.0 - smoothstep(0.4, 0.5, max(abs(uv.x), abs(uv.y)));
+	float over = clamp((p.y - F.CloudMap.w) / max(F.CloudInfo.y - F.CloudMap.w, 1.0), 0.0, 1.0);
+	return mix(1.0, textureLod(uCloudShadow, vec3(uv + 0.5, 0.5), 0.0).r, F.CloudSun.w * inside * (1.0 - over));
 }
 
 // What a ray brings back: the surface packed (material stages write it, raygen reads it)

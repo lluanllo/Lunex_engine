@@ -101,6 +101,9 @@ namespace Lunex {
 		size_t VolumesSize = 0;
 		VkImageView VolumeAtlas = VK_NULL_HANDLE;
 		VkSampler VolumeSampler = VK_NULL_HANDLE;
+		// Clouds of the sky: the constants of FrameUBO (all 0 = none), their shadow and what is seen of them all around
+		glm::vec4 CloudMap{ 0.0f }, CloudSun{ 0.0f }, CloudInfo{ 0.0f };
+		VkImageView CloudShadow = VK_NULL_HANDLE, CloudDome = VK_NULL_HANDLE;
 		float Seconds = 0.0f;
 		// Lens (radius 0 = pinhole)
 		float LensRadius = 0.0f, FocusDistance = 10.0f;
@@ -135,11 +138,19 @@ namespace Lunex {
 		uint32_t PointCount = 0, RaysPerPoint = 0;
 	};
 
+	// Reflections of the raster engine (shared/reflection_rays.glsl), a record for each of their pixels
+	struct ReflectionTraceRequest {
+		VkBuffer Rays = VK_NULL_HANDLE;   // ReflectRay
+		VkBuffer Hits = VK_NULL_HANDLE;   // ReflectHit
+	};
+
 	// Light of the raster engine traced in one go (one scene build): light probes, caustic photons
 	struct RasterLightRequest {
 		ProbeTraceRequest Probes;
 		// Photons for the objects the probes' paths found able to focus light (CausticMap)
 		bool Caustics = false;
+		// Traced later in the frame (TraceRasterReflections): the scene is made ready for them
+		ReflectionTraceRequest Reflections;
 	};
 
 	// Caustic photons of the last TraceRasterLight, for raster/lib/caustics.glsl (the lookup of pathtracer/lib/caustics.glsl)
@@ -176,6 +187,9 @@ namespace Lunex {
 		// The light of a raster view with the scene of `input`: probes (rays ready for compute shaders after
 		// it) and caustics (photon map ready for fragment shaders); false while it cannot (materials compiling)
 		bool TraceRasterLight(VkCommandBuffer cmd, const PathTraceInput& input, const RasterLightRequest& request);
+		// Follows the rays of the request's Reflections (width x height of them, written after TraceRasterLight), in the same frame; what
+		// they find is ready for the caller's barrier. False when that trace did not happen
+		bool TraceRasterReflections(VkCommandBuffer cmd, uint32_t width, uint32_t height);
 		// The scene as the rays of this frame found it (after Render or TraceRasterLight), for other compute shaders:
 		// shared/traced_scene.glsl. Null handles: nothing was traced
 		struct TracedScene { VkAccelerationStructureKHR Top = VK_NULL_HANDLE; VkBuffer Instances = VK_NULL_HANDLE; };
