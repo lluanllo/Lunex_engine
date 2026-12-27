@@ -935,7 +935,7 @@ project "Lunex-Tests"
         "Lunex/src/Audio/SoundGraph.cpp", "Lunex/src/Audio/SoundNodes.cpp", "Lunex/src/Audio/SoundTemplates.cpp", "Lunex/src/Audio/Loudness.cpp",
         "Lunex/src/Graph/MathOperations.cpp", "Lunex/src/Graph/Procedural.cpp", "Lunex/src/Graph/RampCurve.cpp",
         "Lunex/src/Plugins/PluginPackage.cpp", "Lunex/src/Plugins/PluginDescriptor.cpp",
-        "Lunex/src/Project/Export/AssetPack.cpp", "Lunex/src/Project/GitRepository.cpp", "Lunex/src/Core/Platform.cpp"
+        "Lunex/src/Project/Export/AssetPack.cpp", "Lunex/src/Project/GitRepository.cpp", "Lunex/src/Core/Platform.cpp", "Lunex-Editor/src/Viewport/ScatterPalette.cpp"
     }
 
     -- The stub first: its stpch.h, Core/Core.h and Log/Log.h stand in for the engine's

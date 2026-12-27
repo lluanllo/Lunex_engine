@@ -88,6 +88,11 @@ namespace Lunex{
 	Application::~Application() {
 		LNX_PROFILE_FUNCTION();
 
+		// The layers save what they keep and stop their scenes while the whole engine is still there. (Not the one of
+		// ImGui: the panels, that go later with their layer, still hold textures of its)
+		for (auto it = m_LayerStack.end(); it != m_LayerStack.begin();)
+			if (Layer* layer = *--it; layer != m_ImGuiLayer) layer->OnDetach();
+
 		// A multiplayer session says goodbye: the other players learn it now, not after a timeout
 		NetSession::Shutdown();
 		// Plugins go while the engine they use is still there

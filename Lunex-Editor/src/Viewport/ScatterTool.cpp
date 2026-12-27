@@ -5,6 +5,7 @@
 #include "Editor/Selection/EntitySelection.h"
 #include "UI/Controls/UIText.h"
 #include "UI/Controls/ValueSlider.h"
+#include "UI/Icons/Icons.h"
 
 #include "Assets/Mesh/MeshAsset.h"
 #include "Renderer/Texture.h"
@@ -19,7 +20,9 @@
 #include <algorithm>
 #include <cctype>
 #include <cmath>
+#include <fstream>
 #include <limits>
+#include <sstream>
 
 namespace Lunex {
 
@@ -29,6 +32,7 @@ namespace Lunex {
 		constexpr int kMaxDabsPerFrame = 4;
 		constexpr float kChip = 56.0f;
 		constexpr float kPadding = 6.0f;
+		constexpr const char* kFile = "EditorScatter.txt";
 
 		void Tip(const char* text) {
 			if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) ImGui::SetTooltip("%s", text);
@@ -64,6 +68,35 @@ namespace Lunex {
 	// ============================================================================
 	// PALETTE
 	// ============================================================================
+
+	void ScatterTool::Open(const std::filesystem::path& project) {
+		Save();
+		m_Stroking = m_Active = false;
+		m_Group = 0;
+		m_Project = project;
+		std::ifstream file(m_Project / kFile, std::ios::binary);
+		std::ostringstream text;
+		if (file) text << file.rdbuf();
+		ScatterPalette palette = ScatterPalette::FromText(text.str(), m_Project);
+		m_Settings = palette.Settings;
+		m_Brushes = std::move(palette.Brushes);
+		m_GroupName = palette.Group;
+		m_Saved = ScatterPalette{ m_Settings, m_Brushes, m_GroupName }.ToText(m_Project);
+	}
+
+	void ScatterTool::Save() {
+		if (m_Project.empty()) return;
+		std::string text = ScatterPalette{ m_Settings, m_Brushes, m_GroupName }.ToText(m_Project);
+		if (text == m_Saved) return;
+		std::ofstream file(m_Project / kFile, std::ios::binary | std::ios::trunc);
+		if (!(file << text)) { LNX_LOG_WARN("Scatter: its palette could not be saved in {0}", m_Project.string()); return; }
+		m_Saved = std::move(text);
+	}
+
+	void ScatterTool::Cancel() {
+		m_Stroking = false;
+		if (std::exchange(m_Active, false)) Save();
+	}
 
 	void ScatterTool::Measure(Scene& scene, Entity entity, Brush& brush) const {
 		glm::vec3 low(std::numeric_limits<float>::max()), high(std::numeric_limits<float>::lowest());
@@ -194,6 +227,7 @@ namespace Lunex {
 
 	void ScatterTool::Update(Scene& scene, const ViewportProjection& projection, bool canStart) {
 		const ImGuiIO& io = ImGui::GetIO();
+		m_Active = true;
 		if (m_Stroking && !ImGui::IsMouseDown(ImGuiMouseButton_Left)) m_Stroking = false;
 		if (!canStart && !m_Stroking) return;
 		if (!io.WantTextInput) HandleKeys();
@@ -268,6 +302,8 @@ namespace Lunex {
 		for (const glm::vec3& p : m_Taken) if (glm::length(p - at.Point) < m_Settings.Spacing) return false;
 		Brush* brush = Choose();
 		if (!brush) return false;
+		// (one of the last time is made when it is first painted)
+		if (brush->Copy.empty() && !Prepare(scene, *brush)) { brush->Use = false; return false; }
 
 		const glm::vec3 world(0.0f, 1.0f, 0.0f);
 		const glm::vec3 leaning = glm::mix(world, at.Normal, m_Settings.Align);
@@ -444,6 +480,7 @@ namespace Lunex {
 			const Ref<Texture2D> picture = Thumbnail && !brush.Picture.empty() ? Thumbnail(brush.Picture) : nullptr;
 			const ImU32 tint = brush.Use ? IM_COL32_WHITE : IM_COL32(255, 255, 255, 70);
 			if (picture) draw->AddImageRounded((ImTextureID)(intptr_t)picture->GetRendererID(), p, q, ImVec2(0, 1), ImVec2(1, 0), tint, 5.0f);
+			else UI::DrawIcon(draw, UI::Icon::EntityMesh, ImVec2(p.x + kChip * 0.25f, p.y + kChip * 0.25f), kChip * 0.5f, brush.Use ? IM_COL32(200, 200, 205, 255) : IM_COL32(200, 200, 205, 80));
 			draw->AddRect(p, q, brush.Use ? IM_COL32(120, 230, 170, 255) : hovered ? IM_COL32(150, 150, 150, 255) : IM_COL32(80, 80, 84, 255), 5.0f, 0, brush.Use ? 2.0f : 1.0f);
 			if (std::abs(brush.Weight - 1.0f) > 0.04f) {
 				char text[16];
