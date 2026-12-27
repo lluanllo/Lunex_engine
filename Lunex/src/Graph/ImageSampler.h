@@ -25,6 +25,8 @@ namespace Lunex::Graph::ImageSampler {
 
 	// Null when the file can't be read. `path` absolute or relative to the project assets
 	std::shared_ptr<const Image> Load(const std::string& path);
+	// The files read until now
+	std::vector<std::string> LoadedFiles();
 	glm::vec4 Sample(const Image& image, const glm::vec2& uv, Interpolation interpolation, Extension extension);
 
 }

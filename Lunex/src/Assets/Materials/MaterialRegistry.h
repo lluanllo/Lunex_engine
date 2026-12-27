@@ -61,8 +61,6 @@ namespace Lunex {
 
 		void ReloadMaterial(UUID id);
 		void ReloadMaterialByPath(const std::filesystem::path& path);
-		void ReloadModifiedMaterials();
-		void Update();
 
 		// ========== SEARCH AND LISTING ==========
 
@@ -95,7 +93,6 @@ namespace Lunex {
 
 		void AddFileWatcher(const std::filesystem::path& path, UUID materialID);
 		void RemoveFileWatcher(const std::filesystem::path& path);
-		void UpdateFileTimestamps();
 		Ref<MaterialAsset> CreateDefaultMaterial();
 		std::string NormalizePath(const std::filesystem::path& path) const;
 	};

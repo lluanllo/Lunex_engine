@@ -115,6 +115,10 @@ namespace Lunex::TextureStreaming {
 		Get().Entries.push_back(std::move(entry));
 	}
 
+	void Remove(const Texture2D& texture) {
+		std::erase_if(Get().Entries, [&](const Entry& entry) { return entry.Texture.lock().get() == &texture; });
+	}
+
 	uint32_t LevelsToSkip(uint32_t width, uint32_t height) {
 		if (!IsOn()) return 0;
 		uint64_t budget = 0, left = 0;

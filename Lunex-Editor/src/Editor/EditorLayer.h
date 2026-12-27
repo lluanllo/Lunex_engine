@@ -23,6 +23,7 @@
 #include "Editor/Scene/UnsavedWork.h"
 #include "Editor/Project/ProjectController.h"
 #include "Editor/Project/ProjectAutosave.h"
+#include "Editor/Project/SourceFileWatch.h"
 #include "Editor/Project/ProjectThumbnailCapture.h"
 #include "Editor/Selection/EntitySelection.h"
 #include "Editor/Entities/EntityOperations.h"
@@ -141,6 +142,7 @@ namespace Lunex {
 		ProjectController m_Projects{ m_Scenes };
 		EditorLoading m_Loading{ m_Scenes };
 		ProjectAutosave m_ProjectAutosave;
+		SourceFileWatch m_SourceFiles;
 		EntitySelection m_Selection;
 		EntityOperations m_EntityOperations{ m_Selection };
 

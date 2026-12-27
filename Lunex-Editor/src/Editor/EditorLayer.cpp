@@ -176,7 +176,7 @@ namespace Lunex {
 		m_Unsaved.OnRecovered = [this](const std::vector<std::filesystem::path>& files) {
 			for (const std::filesystem::path& file : files)
 				if (file.extension() == ".lumat") MaterialRegistry::Get().ReloadMaterialByPath(file);
-			// The open scene holds what these files had before
+			// The scene may hold what the other files had before
 			if (!m_Scenes.Path().empty() && m_Scenes.IsEditing() && !m_Scenes.IsModified()) m_Scenes.Open(std::filesystem::path(m_Scenes.Path()));
 		};
 		m_Scenes.OnAskSavePath = [this](const std::filesystem::path& current, std::function<void(const std::filesystem::path&)> chosen,
@@ -186,6 +186,7 @@ namespace Lunex {
 		};
 		m_Projects.OnLoaded = [this](const Ref<Project>& project) {
 			m_Unsaved.CloseDocuments();
+			m_SourceFiles.Reset();
 			OnProjectLoaded(project);
 		};
 		m_Projects.OnMessage = [this](const std::string& message, bool error) {
@@ -426,6 +427,7 @@ namespace Lunex {
 		m_Dockspace.Update();
 		m_Loading.Update();
 		if (m_Loading.HoldsViewport()) return;
+		if (!m_Loading.IsActive() && !m_Benchmark.IsActive() && !m_Soak.IsActive()) m_SourceFiles.Update(ts, m_Scenes.Active().get());
 
 		if (m_Scenes.IsEditing() || m_Scenes.IsPlaying()) m_ScriptCompiler.Update(ts, m_Scenes.Active().get(), m_Scenes.IsPlaying());
 		InputManager::Get().Update(ts);

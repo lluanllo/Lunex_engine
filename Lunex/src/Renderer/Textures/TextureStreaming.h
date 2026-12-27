@@ -28,6 +28,7 @@ namespace Lunex::TextureStreaming {
 	// ---- The textures of the scene ----
 	// `cache`: where its compressed file is (TextureDiskCache), `bytes`: of the whole texture
 	void Add(const Ref<Texture2D>& texture, const std::string& path, bool color, const std::filesystem::path& cache, uint64_t bytes);
+	void Remove(const Texture2D& texture);
 	// Levels to leave out of a texture that is loaded now: none unless the memory is nearly full
 	uint32_t LevelsToSkip(uint32_t width, uint32_t height);
 	// Once a frame, before anything is drawn

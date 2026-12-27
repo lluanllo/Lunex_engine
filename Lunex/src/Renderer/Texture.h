@@ -64,6 +64,8 @@ namespace Lunex {
 		bool DropLevels(uint32_t count);
 		// `image`: the texture without its `dropped` largest levels
 		bool Restore(const BlockCompression::Image& image, uint32_t dropped);
+		// This texture is from now on what `other` is (its file has changed)
+		void TakeFrom(const Texture2D& other);
 		// Something draws it now. With NotePixels, a repetition of it covers that many pixels; without, it is needed whole
 		void NoteUse() const { m_Used = true; }
 		void NotePixels(float pixels) const { m_Pixels = pixels > m_Pixels ? pixels : m_Pixels; }
