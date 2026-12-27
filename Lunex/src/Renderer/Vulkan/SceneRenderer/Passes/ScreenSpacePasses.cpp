@@ -174,9 +174,7 @@ namespace Lunex::VulkanScene::Passes {
 		const VkCommandBuffer cmd = pc.Cmd;
 		ViewTargets& vt = pc.Targets;
 		if (traced) {
-			// (a small card traces only what is sharper)
-			const float roughest = pp.TracedReflectionRoughness * std::clamp(Quality::Get().EffectSamples, 0.4f, 1.0f);
-			pc.Resources.Reflections.Draw(pc, VulkanPathTracer::Get(), { pp.TracedReflectionsFullSize, roughest, pp.TracedReflectionIntensity }, screen);
+			pc.Resources.Reflections.Draw(pc, VulkanPathTracer::Get(), ReflectionSettingsOfView(), screen);
 			return;
 		}
 		if (!screen) return;

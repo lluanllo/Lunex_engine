@@ -45,7 +45,8 @@ namespace Lunex::VulkanScene::Passes {
 	// rays for the rest (Lighting/TracedReflections)
 	void Reflections(PassContext& pc, bool pathTrace, bool traced);
 	// 2b'. Lakes, rivers and jets over the opaque scene, and the view from inside of them (Water/WaterRenderer)
-	void Water(PassContext& pc, const SceneFrameData& data);
+	// traced: its reflections too, with the rays of Reflections
+	void Water(PassContext& pc, const SceneFrameData& data, bool traced);
 	// 2c. The clouds of the sky (Volumes/CloudLayer), rasterized or path traced: their shadow before the lighting, then
 	// themselves where nothing is in front of them
 	void CloudShadows(PassContext& pc, const SceneFrameData& data);

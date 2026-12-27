@@ -12,15 +12,16 @@ namespace Lunex::VulkanScene {
 
 	namespace {
 		constexpr VkShaderStageFlags kStages = VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT;
+		constexpr uint32_t kBindings = 4;   // vertices, depth of the scene, traced reflections and their distances
 	}
 
 	bool WaterRenderer::EnsurePipelines(VkDescriptorSetLayout frameLayout) {
 		if (m_Surface) return true;
 		if (m_Failed) return false;
 		m_Failed = true;   // until everything below exists
-		const VkDescriptorSetLayoutBinding bindings[2] = { { 0, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 1, kStages, nullptr },
-			{ 1, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 1, VK_SHADER_STAGE_FRAGMENT_BIT, nullptr } };
-		m_SetLayout = CreateSetLayout(bindings, 2);
+		VkDescriptorSetLayoutBinding bindings[kBindings] = { { 0, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 1, kStages, nullptr } };
+		for (uint32_t i = 1; i < kBindings; i++) bindings[i] = { i, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 1, VK_SHADER_STAGE_FRAGMENT_BIT, nullptr };
+		m_SetLayout = CreateSetLayout(bindings, kBindings);
 		m_Layout = CreatePipelineLayout({ frameLayout, m_SetLayout }, sizeof(glm::ivec4), kStages);
 		const auto build = [&](const char* vertex, const std::vector<const char*>& defines, PipelineDesc d) {
 			d.VS = CompileModule(RasterShaderSource(vertex), ShaderStage::Vertex, vertex);
@@ -42,13 +43,18 @@ namespace Lunex::VulkanScene {
 		surface.Depth = kDepthFormat;
 		surface.DepthTest = surface.DepthWrite = true;
 		surface.ClipControl = true;
-		if (m_Inside) m_Surface = build("water/water.vert", {}, surface);
+		PipelineDesc reflector = surface;
+		reflector.Colors = { kHDRFormat };
+		reflector.WriteEntity = false;
+		reflector.BlendMode = Blend::None;
+		if (m_Inside) m_Reflector = build("water/water.vert", { "REFLECTOR" }, reflector);
+		if (m_Reflector) m_Surface = build("water/water.vert", {}, surface);
 		if (!m_Surface) { LNX_LOG_ERROR("Water: no pipeline, it is not drawn"); return false; }
 		m_Failed = false;
 		return true;
 	}
 
-	void WaterRenderer::Draw(PassContext& pc, const SceneFrameData& data) {
+	void WaterRenderer::Draw(PassContext& pc, const SceneFrameData& data, bool traced) {
 		if (data.Water.empty() || pc.Width() < 16 || pc.Height() < 16 || !EnsurePipelines(pc.Pipelines().Set0Layout)) return;
 		auto& ctx = VulkanContext::Get();
 		const VkCommandBuffer cmd = pc.Cmd;
@@ -73,7 +79,7 @@ namespace Lunex::VulkanScene {
 			std::memcpy(mapped + offsets[i] + sizeof(WaterLook), w.Vertices.data(), w.Vertices.size() * sizeof(WaterVertex));
 		}
 
-		const auto makeSet = [&](size_t i, VulkanTexture2D& depth) {
+		const auto makeSet = [&](size_t i, const VulkanTexture2D& depth, const TracedReflections::Mirror& mirror) {
 			VkDescriptorSet set = VK_NULL_HANDLE;
 			VkDescriptorSetAllocateInfo alloc{ VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO };
 			alloc.descriptorPool = pc.Frame.Pool;
@@ -81,25 +87,52 @@ namespace Lunex::VulkanScene {
 			alloc.pSetLayouts = &m_SetLayout;
 			if (vkAllocateDescriptorSets(ctx.GetDevice(), &alloc, &set) != VK_SUCCESS) return VkDescriptorSet(VK_NULL_HANDLE);
 			const VkDescriptorBufferInfo buffer{ pc.Frame.Water.Buf.Handle, offsets[i], bytes(*data.Water[i]) };
-			const VkDescriptorImageInfo image{ ctx.GetSampler(VK_FILTER_NEAREST, VK_SAMPLER_MIPMAP_MODE_NEAREST, VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE),
-				depth.GetView(), VK_IMAGE_LAYOUT_DEPTH_STENCIL_READ_ONLY_OPTIMAL };
+			const VkSampler nearest = ctx.GetSampler(VK_FILTER_NEAREST, VK_SAMPLER_MIPMAP_MODE_NEAREST, VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE);
+			const VkDescriptorImageInfo behind{ nearest, depth.GetView(), VK_IMAGE_LAYOUT_DEPTH_STENCIL_READ_ONLY_OPTIMAL };
+			const auto image = [&](const VulkanTexture2D* t) { return t ? VkDescriptorImageInfo{ nearest, t->GetView(), VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL } : behind; };   // (not read)
+			const VkDescriptorImageInfo images[kBindings - 1] = { behind, image(mirror.Color), image(mirror.Info) };
 			const VkWriteDescriptorSet writes[2] = {
 				{ VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, nullptr, set, 0, 0, 1, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, nullptr, &buffer, nullptr },
-				{ VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, nullptr, set, 1, 0, 1, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, &image, nullptr, nullptr } };
+				{ VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, nullptr, set, 1, 0, kBindings - 1, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, images, nullptr, nullptr } };
 			vkUpdateDescriptorSets(ctx.GetDevice(), 2, writes, 0, nullptr);
 			return set;
 		};
-		const auto bind = [&](VkPipeline pipeline, VkDescriptorSet set) {
+		const auto bind = [&](VkPipeline pipeline, VkDescriptorSet set, uint32_t width, uint32_t height, bool mirrored) {
 			vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, pipeline);
 			const VkDescriptorSet sets[2] = { pc.Frame.Set0, set };
 			vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, m_Layout, 0, 2, sets, 0, nullptr);
-			const glm::ivec4 push(ctx.HasDepthClipControl() ? 1 : 0, 0, 0, 0);
+			const glm::ivec4 push(ctx.HasDepthClipControl() ? 1 : 0, mirrored ? 1 : 0, width, height);
 			vkCmdPushConstants(cmd, m_Layout, kStages, 0, sizeof(push), &push);
 		};
 
 		// ---- What is behind it ----
 		vt.CopyHDRToSceneColor(cmd);
 		vt.CopyDepthToSceneDepth(cmd);
+
+		// ---- What it reflects ----
+		TracedReflections::Mirror mirror;
+		TracedReflections& reflections = pc.Resources.Reflections;
+		if (const uint32_t w = reflections.GetWidth(), h = reflections.GetHeight(); traced && w && h) {
+			if (!m_Normals || m_Normals->GetWidth() != w || m_Normals->GetHeight() != h) {
+				m_Normals = CreateRef<VulkanTexture2D>(RHI::TextureDesc::RenderTarget(w, h, RHI::TextureFormat::RGBA16F));
+				m_Depth = CreateRef<VulkanTexture2D>(RHI::TextureDesc::RenderTarget(w, h, RHI::TextureFormat::Depth32F));
+			}
+			m_Normals->Transition(cmd, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL);
+			m_Depth->Transition(cmd, VK_IMAGE_LAYOUT_DEPTH_ATTACHMENT_OPTIMAL);
+			const VkRenderingAttachmentInfo normals = Attachment(m_Normals.get(), VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, true);
+			VkRenderingAttachmentInfo nearest = Attachment(m_Depth.get(), VK_IMAGE_LAYOUT_DEPTH_ATTACHMENT_OPTIMAL, true);
+			nearest.clearValue.depthStencil = { 1.0f, 0 };
+			BeginPass(cmd, w, h, &normals, 1, &nearest);
+			for (size_t i = 0; i < data.Water.size(); i++) {
+				const VkDescriptorSet set = makeSet(i, *vt.SceneDepth, {});
+				if (!set) break;
+				bind(m_Reflector, set, w, h, false);
+				vkCmdDraw(cmd, data.Water[i]->DrawCount(), 1, 0, 0);
+				pc.Stats.DrawCalls++;
+			}
+			vkCmdEndRendering(cmd);
+			mirror = reflections.Follow(pc, VulkanPathTracer::Get(), ReflectionSettingsOfView(), *m_Normals, *m_Depth);
+		}
 
 		vt.HDR->Transition(cmd, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL);
 		vt.Entity->Transition(cmd, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL);
@@ -111,9 +144,9 @@ namespace Lunex::VulkanScene {
 		const VkRenderingAttachmentInfo depth = Attachment(vt.Depth.get(), VK_IMAGE_LAYOUT_DEPTH_ATTACHMENT_OPTIMAL, false);
 		BeginPass(cmd, pc.Width(), pc.Height(), colors, 2, &depth);
 		for (size_t i = 0; i < data.Water.size(); i++) {
-			const VkDescriptorSet set = makeSet(i, *vt.SceneDepth);
+			const VkDescriptorSet set = makeSet(i, *vt.SceneDepth, mirror);
 			if (!set) break;
-			bind(m_Surface, set);
+			bind(m_Surface, set, pc.Width(), pc.Height(), mirror.Color != nullptr);
 			vkCmdDraw(cmd, data.Water[i]->DrawCount(), 1, 0, 0);
 			pc.Stats.DrawCalls++;
 		}
@@ -122,9 +155,9 @@ namespace Lunex::VulkanScene {
 		// ---- The eye is in it ----
 		if (data.WaterInside >= 0) {
 			vt.Depth->Transition(cmd, VK_IMAGE_LAYOUT_DEPTH_STENCIL_READ_ONLY_OPTIMAL);
-			if (const VkDescriptorSet set = makeSet(static_cast<size_t>(data.WaterInside), *vt.Depth)) {
+			if (const VkDescriptorSet set = makeSet(static_cast<size_t>(data.WaterInside), *vt.Depth, {})) {
 				BeginColorPass(cmd, vt.HDR.get(), false);
-				bind(m_Inside, set);
+				bind(m_Inside, set, pc.Width(), pc.Height(), false);
 				DrawFullscreen(cmd);
 				vkCmdEndRendering(cmd);
 			}

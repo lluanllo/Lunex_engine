@@ -192,7 +192,8 @@ namespace Lunex {
 		void SetEnvironment(PathTrace::EnvironmentTables&& tables);
 
 		// Traces the view. Afterwards: GetColor (HDR, alpha = emitted fraction) and GetAux (depth, entity bits)
-		bool Render(VkCommandBuffer cmd, const PathTraceInput& input);
+		// (reflections: buffers for a TraceRasterReflections over its image, of what the raster draws there)
+		bool Render(VkCommandBuffer cmd, const PathTraceInput& input, const ReflectionTraceRequest& reflections = {});
 		// The light of a raster view with the scene of `input`: probes (rays ready for compute shaders after
 		// it) and caustics (photon map ready for fragment shaders); false while it cannot (materials compiling)
 		bool TraceRasterLight(VkCommandBuffer cmd, const PathTraceInput& input, const RasterLightRequest& request);
