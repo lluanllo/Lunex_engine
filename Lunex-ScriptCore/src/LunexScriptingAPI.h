@@ -1085,6 +1085,7 @@ namespace Lunex {
             ragdoll = RagdollOf(m_Self);
             destructible = DestructibleOf(m_Self);
             softBody = SoftBodyOf(m_Self);
+            cable = CableOf(m_Self);
             fire = FireOf(m_Self);
             forces = ForcesOf(m_Self);
             postZone = PostZoneOf(m_Self);
@@ -1169,6 +1170,7 @@ namespace Lunex {
         RagdollAPI ragdoll;
         DestructibleAPI destructible;   // breaking it, and explosions
         SoftBodyAPI softBody;    // pushing it, blowing it up, attaching it
+        CableAPI cable;          // tying it, cutting it, winding it in
         FireAPI fire;            // lighting it, putting it out, explosions of gas
         TerrainAPI terrain;      // the sculpted ground: its height at a point, holes, mounds
         DecalsAPI decals;        // marks on what is hit: bullet holes, blood, scorches; and the Decal of this entity
@@ -1243,6 +1245,7 @@ namespace Lunex {
         TextAPI TextOf(void* entity) { return TextAPI(Service<TextService>("Lunex.Text"), entity); }
         SpriteAPI SpriteOf(void* entity) { return SpriteAPI(Service<SpriteService>("Lunex.Sprites"), entity); }
         DestructibleAPI DestructibleOf(void* entity) { return DestructibleAPI(Service<DestructionService>("Lunex.Destruction"), entity); }
+        CableAPI CableOf(void* entity) { return CableAPI(Service<CableService>("Lunex.Cables"), entity); }
         SoftBodyAPI SoftBodyOf(void* entity) { return SoftBodyAPI(Service<SoftBodyService>("Lunex.SoftBodies"), entity); }
         FireAPI FireOf(void* entity) { return FireAPI(Service<FireService>("Lunex.Fire"), entity); }
         DecalsAPI DecalsOf(void* entity) { return DecalsAPI(Service<DecalService>("Lunex.Decals"), entity); }

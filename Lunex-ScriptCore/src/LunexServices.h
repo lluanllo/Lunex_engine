@@ -328,6 +328,20 @@ namespace Lunex {
 		void  (*Attach)(void* entity, int where, void* to, const char* bone);                  // where: 0 nothing, 1 bottom, 2 top, 3 around its point
 	};
 
+	// "Lunex.Cables": CableComponent
+	struct CableService {
+		uint32_t Size;
+		bool  (*Has)(void* entity);
+		void  (*Tie)(void* entity, bool end, void* to, const float* point);   // to: null, its own entity; point: in the space of `to`, null: the one it had
+		void  (*SetLoose)(void* entity, bool loose);
+		void  (*Cut)(void* entity, float at);                                 // 0..1 of its length
+		bool  (*IsCut)(void* entity);
+		bool  (*Point)(void* entity, float at, float* point);
+		void  (*SetLength)(void* entity, float metres);
+		float (*GetLength)(void* entity);
+		void  (*Push)(void* entity, const float* point, const float* speed, float radius);
+	};
+
 	// "Lunex.Fire": GasDomainComponent, GasSourceComponent and the particles that go with them
 	struct FireService {
 		enum Value { Brightness = 0, Light, SmokeDensity, Speed, Fuel, Smoke, Flow, Force, Sound };   // up to Speed, of the domain; the others, of the source of the entity
@@ -1309,6 +1323,36 @@ namespace Lunex {
 		void Set(int which, float value)    { if (m_T) m_T->SetValue(m_E, which, value); }
 		float Get(int which) const          { return m_T ? m_T->GetValue(m_E, which) : 0.0f; }
 		const SoftBodyService* m_T;
+		void* m_E;
+	};
+
+	// cable.Cut(0.5f), cable.TieEnd(crate), cable.SetLength(cable.GetLength() - 0.5f * dt)...
+	class CableAPI {
+	public:
+		CableAPI(const CableService* table = nullptr, void* entity = nullptr) : m_T(table), m_E(entity) {}
+
+		bool Exists() const                 { return m_T && m_T->Has(m_E); }
+		// Its beginning and its end to an entity, at a point in the space of that one; null: to its own entity
+		void TieStart(void* to, const Vec3& point = {}) { const float p[3] = { point.x, point.y, point.z }; if (m_T) m_T->Tie(m_E, false, to, p); }
+		void TieEnd(void* to, const Vec3& point = {})   { const float p[3] = { point.x, point.y, point.z }; if (m_T) m_T->Tie(m_E, true, to, p); }
+		// Nothing holds its end any more
+		void LetGo()                        { if (m_T) m_T->SetLoose(m_E, true); }
+		// In two, at a part of its length (0 to 1): each hangs from its end, and what it held falls
+		void Cut(float at = 0.5f)           { if (m_T) m_T->Cut(m_E, at); }
+		bool IsCut() const                  { return m_T && m_T->IsCut(m_E); }
+		// Where it is, at a part of its length
+		Vec3 PointAt(float at) const        { float p[3] = { 0.0f, 0.0f, 0.0f }; if (m_T) m_T->Point(m_E, at, p); return { p[0], p[1], p[2] }; }
+		// Winds it in or lets it out: a crane, a grappling hook
+		void SetLength(float metres)        { if (m_T) m_T->SetLength(m_E, metres); }
+		float GetLength() const             { return m_T ? m_T->GetLength(m_E) : 0.0f; }
+		// Speed (m/s) for the rope near a point of the world
+		void Push(const Vec3& point, const Vec3& speed, float radius = 0.3f) {
+			const float p[3] = { point.x, point.y, point.z }, v[3] = { speed.x, speed.y, speed.z };
+			if (m_T) m_T->Push(m_E, p, v, radius);
+		}
+
+	private:
+		const CableService* m_T;
 		void* m_E;
 	};
 

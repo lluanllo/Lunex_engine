@@ -141,6 +141,7 @@ Registered in `Lunex/src/Scene/Scene.cpp` (`Scene::InitializeSystems`), then sor
 | 300 | `ParticleSystem` | all but Paused | Particles |
 | 300 | `GasSystem` | all but Paused | Time of gas domains and sources |
 | 300 | `ClothSystem` | Edit, Play, Simulate | Cloth. In Play, cloth that looks small or is behind the camera takes a step every 2 to 4 frames |
+| 300 | `CableSystem` | Edit, Play, Simulate | Ropes and wires between two entities (`CableComponent`). Editing, they hang as they rest (a catenary, `Physics/Cable/CableRope`); running, they swing, lie on things and feel the fields of the cloth. One that Holds limits how far its two bodies get, in every physics step (`PhysicsTick`, `HoldWithRope`, the same as a Rope joint). `Ends`, `LineOf`, `LengthOf`, `SetLength`, `Push`, `Blast` |
 | 350 | `RagdollSystem` | Physics modes | Ragdolls |
 | 360 | `BoneAttachmentSystem` | all | Puts what has a `BoneAttachmentComponent` on its bone, after the clip and the ragdoll |
 | 450 | `SequenceCameraSystem` | Play | Cinematic camera, after everything moved |
@@ -161,6 +162,7 @@ Headers are in `Lunex/src/Scene/Components/`; `Lunex/src/Scene/Components.h` inc
 | `RenderComponents.h` | `CameraComponent`, `LightComponent`, `EnvironmentComponent` (image lighting), `SpriteRendererComponent` (quad), `CircleRendererComponent`, `TextComponent` (world text) |
 | `MeshComponents.h` | `MeshComponent` (model), `MaterialComponent`, `TextureComponent` (**deprecated**, kept for old scenes) |
 | `GeometryComponents.h`, `TerrainComponents.h`, `VolumeComponents.h` | `GeometryNodesComponent`, `TerrainComponent`, `VolumeComponent` |
+| `CableComponent.h` | `CableComponent` |
 | `PhysicsComponents.h` | `Rigidbody2DComponent`, `BoxCollider2DComponent`, `CircleCollider2DComponent`, `Rigidbody3DComponent`, `BoxCollider3DComponent`, `SphereCollider3DComponent`, `CapsuleCollider3DComponent`, `CylinderCollider3DComponent`, `ConeCollider3DComponent`, `MeshCollider3DComponent`, `CharacterController3DComponent`, `JointComponent`, `ClothComponent`, `RagdollComponent` |
 | `ScriptComponents.h` | `ScriptComponent` (C++ scripts, several per entity), `BlueprintComponent`, `NativeScriptComponent` (**runtime only**: engine C++ `ScriptableEntity`, not saved) |
 | `AnimationComponents.h` | `AnimatorComponent`, `RigComponent`, `ArmatureComponent` (engine-made skeleton), `BoneAttachmentComponent` (goes with a bone of its target, or of the nearest parent with a skeleton; `Offset` and `Rotation` are the data, the transform is worked out from them each frame and the undo history does not count it), `SkinWeightsComponent`, `ShapeKeysComponent` |

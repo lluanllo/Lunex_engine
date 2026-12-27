@@ -29,6 +29,7 @@ namespace Lunex {
 				case PhysicsHandTool::Tool::Grab:   return "Drag to grab and throw   |   Wheel: nearer, farther   |   Shift + wheel: turn";
 				case PhysicsHandTool::Tool::Push:   return "Click to hit";
 				case PhysicsHandTool::Tool::Blast:  return "Click to blow up";
+				case PhysicsHandTool::Tool::Cut:    return "Click a cable to cut it there";
 			}
 			return "";
 		}
@@ -137,6 +138,12 @@ namespace Lunex {
 			if (click) PhysicsGrab::Strike(scene, hit, ray.Direction * m_Blow, kBlowSpeed);
 			return;
 		}
+		if (m_Tool == Tool::Cut) {
+			const bool rope = hit.Is == PhysicsGrab::Hit::Kind::Cable;
+			if (at) for (float side : { -1.0f, 1.0f }) dl->AddLine(ImVec2(at->x - 8.0f, at->y - 8.0f * side), ImVec2(at->x + 8.0f, at->y + 8.0f * side), rope ? kAccent : kQuiet, 2.0f);
+			if (rope && click) hit.Of.GetComponent<CableComponent>().CutRequested = hit.Along;
+			return;
+		}
 		// What the blast reaches: three rings around the point
 		for (int axis = 0; axis < 3; axis++) {
 			glm::vec3 a(0.0f), b(0.0f);
@@ -174,13 +181,14 @@ namespace Lunex {
 		struct Entry { Tool Is; Icon Glyph; const char* Tip; };
 		const Entry entries[] = {
 			{ Tool::Select, Icon::BoxSelect, "Select: choose entities, and move them with the gizmo (1 to 4) or G, R, S.\nThey push the bodies, the smoke and the water they meet" },
-			{ Tool::Grab, Icon::Hand, "Grab: drag anything that moves (bodies, pieces, characters, soft bodies, cloth) and throw it" },
+			{ Tool::Grab, Icon::Hand, "Grab: drag anything that moves (bodies, pieces, characters, soft bodies, cloth, cables) and throw it" },
 			{ Tool::Push, Icon::Punch, "Push: a blow where you click. It breaks what can break" },
 			{ Tool::Blast, Icon::Burst, "Blast: an explosion where you click" },
+			{ Tool::Cut, Icon::Cut, "Cut: a cable, where you click. What it held falls" },
 		};
 		const char* hint = paused ? "Paused: it moves when it goes on" : HintOf(m_Tool);
 		// (as wide with every tool: the buttons stay where they are)
-		const float fixed = kPadding * 2.0f + kButton * 4.0f + kGap * 3.0f;
+		const float fixed = kPadding * 2.0f + kButton * 5.0f + kGap * 4.0f;
 		float width = fixed + (kSlider + 10.0f) * 2.0f + ImGui::CalcTextSize(HintOf(Tool::Blast)).x;
 		for (const Entry& entry : entries) width = std::max(width, fixed + ImGui::CalcTextSize(HintOf(entry.Is)).x);
 		width += 20.0f;
@@ -196,7 +204,7 @@ namespace Lunex {
 		const ImVec2 cursor = ImGui::GetCursorScreenPos();
 		ImGui::PushID("##PhysicsHand");
 		ImGui::SetCursorScreenPos(ImVec2(from.x + kPadding, from.y + kPadding));
-		for (int i = 0; i < 4; i++) {
+		for (int i = 0; i < 5; i++) {
 			if (i) ImGui::SameLine(0.0f, kGap);
 			IconButtonProps props;
 			props.Size = kButton;
@@ -207,7 +215,7 @@ namespace Lunex {
 			ImGui::PopID();
 		}
 		const float line = from.y + (to.y - from.y - ImGui::GetFrameHeight()) * 0.5f;
-		float x = from.x + kPadding + kButton * 4.0f + kGap * 3.0f + 10.0f;
+		float x = from.x + kPadding + kButton * 5.0f + kGap * 4.0f + 10.0f;
 		const auto slider = [&](const char* id, float* value, float least, float most, const char* format, const char* tip) {
 			ImGui::SetCursorScreenPos(ImVec2(x, line));
 			ImGui::SetNextItemWidth(kSlider);

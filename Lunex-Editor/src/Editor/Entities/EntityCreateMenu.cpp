@@ -17,6 +17,7 @@
 #include "Scene/Systems/TerrainSystem.h"
 #include "Panels/ContentBrowser/DecalMaterials.h"
 #include "Renderer/Decals/DecalList.h"
+#include "Viewport/CableTool.h"
 #include "Viewport/CurveTool.h"
 #include "Editor/Entities/PostProcessLooks.h"
 #include "Viewport/DecalTool.h"
@@ -519,6 +520,24 @@ namespace Lunex {
 				c.Created = With<ClothComponent>(c.World, c.Operations, "Cloth");
 				if (!pointed) c.Created.GetComponent<TransformComponent>().Translation = { 0.0f, 2.0f, 0.0f };
 			} });
+			struct Rope { const char* Name; const char* Help; float Radius, Slack, Stiffness; glm::vec3 Color; };
+			static const Rope ropes[] = {
+				{ "Rope", "Click where it begins and where it ends: it hangs between them and holds what is tied to it", 0.025f, 0.1f, 0.0f, { 0.45f, 0.34f, 0.2f } },
+				{ "Electric Cable", "Thick and stiff, along walls and between poles", 0.02f, 0.15f, 0.35f, { 0.02f, 0.02f, 0.022f } },
+				{ "Steel Cable", "Nearly tight: cranes, lifts, bridges", 0.015f, 0.02f, 0.2f, { 0.35f, 0.36f, 0.38f } },
+			};
+			for (const Rope& rope : ropes)
+				items.push_back({ "Physics", rope.Name, rope.Help, Icon::Link, kPhysics, [&c, &rope] {
+					c.Created = With<CableComponent>(c.World, c.Operations, rope.Name);
+					auto& cable = c.Created.GetComponent<CableComponent>();
+					cable.Radius = rope.Radius;
+					cable.Slack = rope.Slack;
+					cable.Stiffness = rope.Stiffness;
+					auto& material = c.Created.GetComponent<MaterialComponent>();
+					material.SetAlbedo(glm::vec4(rope.Color, 1.0f));
+					material.SetRoughness(rope.Color.r > 0.4f ? 0.95f : 0.45f);
+					CableTool::PlaceNext();
+				} });
 			for (const JointSetup::Kind& kind : JointSetup::Kinds())
 				items.push_back({ "Joints", std::string(kind.Name) + " Joint", kind.Help, Icon::Link, kPhysics, [&c, &kind] {
 					// What is selected hangs from the active one, or from the world when it is alone

@@ -274,6 +274,16 @@ namespace Lunex::ComponentSerializers::Entries {
 			});
 	}
 
+	ComponentSerializer Cable() {
+		return ComponentSerializer::For<CableComponent>("CableComponent",
+			[](YAML::Emitter& out, const CableComponent& c) { LNX_CABLE_FIELDS(LNX_YAML_WRITE_FIELD) },
+			[](const YAML::Node& node, Entity entity) {
+				constexpr const char* kName = "CableComponent";
+				auto& c = entity.AddOrReplaceComponent<CableComponent>();
+				LNX_CABLE_FIELDS(LNX_YAML_READ_FIELD)
+			});
+	}
+
 	ComponentSerializer Destructible() {
 		return ComponentSerializer::For<DestructibleComponent>("DestructibleComponent",
 			[](YAML::Emitter& out, const DestructibleComponent& c) {

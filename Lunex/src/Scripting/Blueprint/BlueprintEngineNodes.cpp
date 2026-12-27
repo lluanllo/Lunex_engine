@@ -19,6 +19,7 @@
 #include "Scene/Systems/LooseGroundSystem.h"
 #include "Scene/Systems/TerrainSystem.h"
 #include "Scene/Systems/SoftBodySystem.h"
+#include "Scene/Systems/CableSystem.h"
 #include "Scene/Systems/WaterSystem.h"
 #include "Scene/Systems/RagdollSystem.h"
 #include "Scene/Systems/UISystem.h"
@@ -480,6 +481,12 @@ namespace Lunex::Blueprint::Detail {
 		action("BP.PushSoftBody", "Push Soft Body", "Physics", 190.0f, { Target(), P("Point", PinType::Vec3), P("Impulse", PinType::Vec3), PF("Radius", 0.2f) }, {}, [](Exec& x, const Node& n) {
 			if (auto* s = Get<SoftBodyComponent>(x.E(n))) SoftBodySystem::Push(*s, x.V3(n, "Point"), x.V3(n, "Impulse"), x.F(n, "Radius"));
 		});
+		action("BP.CutCable", "Cut Cable", "Physics", 160.0f, { Target(), PF("At", 0.5f) }, {}, [](Exec& x, const Node& n) {
+			if (auto* c = Get<CableComponent>(x.E(n))) c->CutRequested = std::clamp(x.F(n, "At"), 0.0f, 1.0f);
+		}).Description = "In two, at a part of its length (0 to 1). What it held falls";
+		action("BP.SetCableLength", "Set Cable Length", "Physics", 180.0f, { Target(), PF("Metres", 2.0f) }, {}, [](Exec& x, const Node& n) {
+			if (auto* c = Get<CableComponent>(x.E(n))) CableSystem::SetLength(*c, x.F(n, "Metres"));
+		}).Description = "Winds it in or lets it out";
 		action("BP.SetSoftBody", "Set Soft Body", "Physics", 190.0f, { Target(), PF("Inflation", 1.0f), PF("Stiffness", 20.0f) }, {}, [](Exec& x, const Node& n) {
 			if (auto* s = Get<SoftBodyComponent>(x.E(n))) { s->Inflation = x.F(n, "Inflation"); s->Stiffness = x.F(n, "Stiffness"); }
 		}).Description = "Inflation: times its volume at rest. Stiffness: kPa";

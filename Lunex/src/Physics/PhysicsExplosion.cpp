@@ -8,6 +8,7 @@
 #include "Scene/Systems/DestructionSystem.h"
 #include "Scene/Systems/RagdollSystem.h"
 #include "Scene/Systems/SoftBodySystem.h"
+#include "Scene/Systems/CableSystem.h"
 #include "Scene/Systems/WaterSystem.h"
 #include "Scene/Systems/LooseGroundSystem.h"
 #include "Scene/Systems/TerrainSystem.h"
@@ -35,6 +36,8 @@ namespace Lunex::PhysicsExplosion {
 			impulse = d * force * (1.0f - l / radius);
 			return true;
 		};
+		// (a rope weighs little: it goes with the air, whatever the force is)
+		for (auto e : scene.GetAllEntitiesWith<CableComponent>()) CableSystem::Blast(Entity{ e, &scene }.GetComponent<CableComponent>(), center, radius, std::min(force * 0.05f, 25.0f));
 		glm::vec3 impulse;
 		for (auto e : scene.GetAllEntitiesWith<Rigidbody3DComponent, TransformComponent>()) {
 			auto* body = static_cast<RigidBodyComponent*>(Entity{ e, &scene }.GetComponent<Rigidbody3DComponent>().RuntimeBody);

@@ -19,6 +19,8 @@
 
 #include "Physics/MeshShapes.h"
 
+class btRigidBody;
+class btTransform;
 class btDiscreteDynamicsWorld;
 
 namespace Lunex {
@@ -113,6 +115,10 @@ namespace Lunex {
 		// what they were, still
 		void SetCarried(const std::vector<entt::entity>& entities);
 		
+		// The body of an entity while the physics run, and where the entity is by it (the body is at the center of its
+		// collider). Null: it has none
+		btRigidBody* BodyOf(entt::entity e, btTransform& place) const;
+
 	private:
 		// ========== Internal Methods ==========
 		
