@@ -14,6 +14,8 @@ namespace Lunex {
 		constexpr float kStirs = 0.025f;             // metres that arrive in a cell and leave it all lumps
 
 		float Fract(float v) { return v - std::floor(v); }
+		// The nearest whole number, of small ones (lround is a call, and the wind asks for millions)
+		int Near(float v) { return static_cast<int>(v + 4096.5f) - 4096; }
 	}
 
 	void LooseField::Make(int across, int along, float cell, std::vector<float> bed, std::vector<float> thick, const Material& material) {
@@ -29,13 +31,15 @@ namespace Lunex {
 		for (float& t : m_Thick) t = std::max(t, 0.0f);
 		m_Mass = m_Thick;
 		m_Roof.assign(count, kNothing);
+		m_Tall.assign(count, -kNothing);
 		m_Stirred.assign(count, 0.0f);
 		m_Blocked.clear();
 		m_Tiles = (glm::ivec2(m_Across, m_Along) + kTile - 1) / kTile;
 		m_Awake.assign(static_cast<size_t>(m_Tiles.x) * m_Tiles.y, 0);
 		m_Changed.assign(m_Awake.size(), 1);
 		m_AwakeCount = 0;
-		m_NextFall = 0;
+		m_NextFall = m_NextBlown = 0;
+		m_NoGround = -kNothing;
 		m_FallShare.clear();
 	}
 
@@ -73,10 +77,11 @@ namespace Lunex {
 
 	void LooseField::WakeAll() { std::fill(m_Awake.begin(), m_Awake.end(), kAwakeSteps); }
 
-	void LooseField::Touch(int x, int z) {
+	void LooseField::Touch(int x, int z, uint8_t steps) {
 		const int tx = x / kTile, tz = z / kTile, ox = x % kTile, oz = z % kTile;
 		m_Changed[static_cast<size_t>(tz) * m_Tiles.x + tx] = 1;
-		m_Awake[static_cast<size_t>(tz) * m_Tiles.x + tx] = kAwakeSteps;
+		uint8_t& awake = m_Awake[static_cast<size_t>(tz) * m_Tiles.x + tx];
+		awake = std::max(awake, steps);
 		// (the edge that the next ones share is smoothed with this cell)
 		const int sx = ox >= kTile - 2 && tx + 1 < m_Tiles.x ? 1 : 0, sz = oz >= kTile - 2 && tz + 1 < m_Tiles.y ? 1 : 0;
 		for (int dz = 0; dz <= sz; dz++) for (int dx = 0; dx <= sx; dx++) m_Changed[static_cast<size_t>(tz + dz) * m_Tiles.x + tx + dx] = 1;
@@ -87,7 +92,8 @@ namespace Lunex {
 			const int nx = tx + dx, nz = tz + dz;
 			if (nx < 0 || nz < 0 || nx >= m_Tiles.x || nz >= m_Tiles.y) continue;
 			m_Changed[static_cast<size_t>(nz) * m_Tiles.x + nx] = 1;
-			m_Awake[static_cast<size_t>(nz) * m_Tiles.x + nx] = kAwakeSteps;
+			uint8_t& next = m_Awake[static_cast<size_t>(nz) * m_Tiles.x + nx];
+			next = std::max(next, steps);
 		}
 	}
 
@@ -413,11 +419,12 @@ namespace Lunex {
 			if (over < m_Bed[i] + m_Thick[i] - 0.02f) continue;   // buried
 			if (m_Roof[i] == kNothing) m_Blocked.push_back(static_cast<uint32_t>(i));
 			m_Roof[i] = std::min(m_Roof[i], under);
+			m_Tall[i] = std::max(m_Tall[i], over);
 		}
 	}
 
 	void LooseField::ClearBlocked() {
-		for (uint32_t i : m_Blocked) m_Roof[i] = kNothing;
+		for (uint32_t i : m_Blocked) { m_Roof[i] = kNothing; m_Tall[i] = -kNothing; }
 		m_Blocked.clear();
 	}
 
@@ -500,6 +507,105 @@ namespace Lunex {
 			m_AwakeCount++;
 			m_Awake[tile]--;
 			Relax(tile, m_Backwards);   // (what moves wakes it up again)
+		}
+	}
+
+	// ========================================================================
+	// THE WIND
+	// ========================================================================
+
+	float LooseField::InTheWay(size_t i) const { return std::max(m_Bed[i] + m_Thick[i], m_Tall[i]); }
+
+	float LooseField::Shade(int x, int z, const glm::vec2& way) const {
+		// (the air comes down again behind a thing at some 15 degrees)
+		constexpr float kDown = 0.27f, kFull = 0.03f;
+		static constexpr float kAway[] = { 1.0f, 2.0f, 3.0f, 5.0f, 8.0f, 12.0f, 18.0f, 27.0f, 40.0f };
+		const float here = InTheWay(Index(x, z));
+		float over = 0.0f;
+		for (float d : kAway) {
+			const int ox = Near((static_cast<float>(x) - way.x * d)), oz = Near((static_cast<float>(z) - way.y * d));
+			if (ox < 0 || oz < 0 || ox >= m_Across || oz >= m_Along) break;
+			over = std::max(over, InTheWay(Index(ox, oz)) - d * m_Cell * kDown - here);
+		}
+		return std::min(over / kFull, 1.0f);
+	}
+
+	void LooseField::Blow(float dt, const std::function<glm::vec2(const glm::vec2&)>& windAt, bool round, std::vector<Blown>* blown) {
+		if (Empty() || dt <= 0.0f || m_Of.Drifts <= 0.0f || !windAt) return;
+		constexpr int kRound = 30;                   // steps in which every tile has its turn, when there are not too many
+		constexpr int kMostTiles = 4;                // in a step
+		constexpr float kCarries = 1.5e-6f;          // square metres a second for each (m/s)^3 over what it needs: some fifty times what a real wind does
+		constexpr float kMostTaken = 0.004f;         // metres of a cell in one turn
+		constexpr float kStep = 0.25f;               // metres that it climbs at most in a hop: higher, it stays in front
+		const int count = static_cast<int>(m_Awake.size()), now = std::clamp((count + kRound - 1) / kRound, 1, kMostTiles);
+		const float turn = dt * static_cast<float>(count) / static_cast<float>(now);
+		for (int k = 0; k < now; k++) {
+			const int tile = m_NextBlown;
+			m_NextBlown = (m_NextBlown + 1) % count;
+			const int x0 = tile % m_Tiles.x * kTile, z0 = tile / m_Tiles.x * kTile, x1 = std::min(x0 + kTile, m_Across), z1 = std::min(z0 + kTile, m_Along);
+			const glm::vec2 middle = 0.5f * m_Cell * glm::vec2(x0 + x1, z0 + z1), wind = windAt(middle);
+			const float speed = glm::length(wind);
+			if (!(speed > m_Of.WindFrom)) continue;
+			const glm::vec2 way = wind / speed;
+			const float hop = std::clamp(0.05f * speed / m_Cell, 2.0f, 16.0f);   // cells
+			float taken = 0.0f;
+			for (int z = z0; z < z1; z++) for (int x = x0; x < x1; x++) {
+				const size_t i = Index(x, z);
+				if (m_Thick[i] < 1e-3f || m_Roof[i] != kNothing) continue;
+				const float needs = std::max(m_Of.WindFrom, 0.5f) * (1.0f + 1.5f * PackedOf(i));
+				if (speed <= needs) continue;
+				// Slopes that face it lose more, and what is behind something nothing
+				const int bx = std::clamp(Near((static_cast<float>(x) - 2.0f * way.x)), 0, m_Across - 1), bz = std::clamp(Near((static_cast<float>(z) - 2.0f * way.y)), 0, m_Along - 1);
+				const float slope = (m_Bed[i] + m_Thick[i] - m_Bed[Index(bx, bz)] - m_Thick[Index(bx, bz)]) / (2.0f * m_Cell);
+				const float open = std::clamp(1.0f + 3.0f * slope, 0.0f, 2.5f) * (1.0f - Shade(x, z, way));
+				if (open <= 0.0f) continue;
+				const float carried = kCarries * m_Of.Drifts * (speed - needs) * (speed + needs) * (speed + needs) * open;
+				const float mass = m_Mass[i] * std::min({ carried * turn / (hop * m_Cell), kMostTaken, 0.5f * m_Thick[i] }) / m_Thick[i];
+				if (mass < 1e-7f) continue;
+				m_Thick[i] -= m_Thick[i] * mass / m_Mass[i];
+				m_Mass[i] -= mass;
+				taken += mass;
+				Touch(x, z, 2);
+
+				// Its hops: over half of it stays where each ends, all of it where the air is still or something is in its way
+				m_Gust = m_Gust * 1664525u + 1013904223u;
+				const float reach = hop * (0.6f + 0.8f * static_cast<float>(m_Gust >> 16) / 65536.0f);
+				glm::vec2 at(x, z);
+				size_t last = i;                         // the last place where it could lie
+				float left = mass;
+				bool outside = false;
+				for (int h = 0; h < 4 && left > 0.0f; h++) {
+					bool stays = h == 3;
+					float height = InTheWay(last);
+					for (float gone = 0.0f; gone < reach;) {
+						const float d = std::min(2.0f, reach - gone);
+						gone += d;
+						glm::vec2 p = at + way * d;
+						glm::ivec2 c(Near((p.x)), Near((p.y)));
+						if (c.x < 0 || c.y < 0 || c.x >= m_Across || c.y >= m_Along) {
+							if (!round) { outside = true; break; }
+							const glm::vec2 size(m_Across, m_Along);
+							p -= glm::floor((p + 0.5f) / size) * size;
+							c = glm::clamp(glm::ivec2(Near((p.x)), Near((p.y))), glm::ivec2(0), glm::ivec2(m_Across, m_Along) - 1);
+							height = kNothing;           // (it begins again there, as high as it is)
+						}
+						const size_t to = Index(c.x, c.y);
+						if (InTheWay(to) - height > kStep) { stays = true; break; }
+						at = p;
+						height = InTheWay(to);
+						if (m_Bed[to] > m_NoGround && m_Roof[to] == kNothing) last = to;
+					}
+					if (outside) { left = 0.0f; break; }
+					const int lx = static_cast<int>(last % static_cast<size_t>(m_Across)), lz = static_cast<int>(last / static_cast<size_t>(m_Across));
+					const float lies = stays ? left : left * std::max(0.6f, Shade(lx, lz, way));
+					left -= lies;
+					m_Thick[last] += lies * (m_Mass[last] > kThin ? 0.5f + 0.5f * m_Thick[last] / m_Mass[last] : 1.0f);
+					m_Mass[last] += lies;
+					m_Stirred[last] = std::max(m_Stirred[last] - lies / 0.03f, 0.0f);   // (it leaves it smooth)
+					Touch(lx, lz, 2);
+				}
+			}
+			if (blown && taken > 0.0f) blown->push_back({ middle, wind, taken * m_Cell * m_Cell });
 		}
 	}
 

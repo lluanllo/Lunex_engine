@@ -40,6 +40,8 @@ namespace Lunex {
 		float Friction = 0.35f;             // of what lies on it
 		float Slows = 0.6f;                 // how much it slows characters down when it is knee deep
 		float Falls = 0.0f;                 // centimetres that fall on it each minute while playing; negative: it melts
+		float WindFrom = 5.0f;              // m/s of a force field's air that begins to carry it
+		float Drifts = 1.0f;                // how fast it carries it; 0: never
 		// ---- What breaks off it ----
 		float Lumps = 0.6f;                 // of what is pushed aside, how much flies as lumps and grains, 0..1
 		float LumpSize = 0.032f;            // metres across, of a common one
@@ -63,7 +65,7 @@ namespace Lunex {
 		LooseGroundComponent& operator=(LooseGroundComponent&&) = default;
 		LooseGroundComponent& operator=(const LooseGroundComponent& o);
 	};
-#define LNX_LOOSE_GROUND_FIELDS(F) F(Size) F(Thickness) F(Uneven) F(Edge) F(Reach) F(CellSize) F(Repose) F(PackedRepose) F(Packs) F(Strength) F(ToSides) F(Flow) F(Friction) F(Slows) F(Falls) F(Lumps) F(LumpSize) F(LumpsStay) \
+#define LNX_LOOSE_GROUND_FIELDS(F) F(Size) F(Thickness) F(Uneven) F(Edge) F(Reach) F(CellSize) F(Repose) F(PackedRepose) F(Packs) F(Strength) F(ToSides) F(Flow) F(Friction) F(Slows) F(Falls) F(WindFrom) F(Drifts) F(Lumps) F(LumpSize) F(LumpsStay) \
 	F(Color) F(PackedColor) F(Roughness) F(Glow) F(Sparkle) F(Grain) F(Dust) F(Surface)
 
 	enum class LooseGroundPreset { Snow = 0, OldSnow, Sand, WetSand, Ash, Mud, Gravel, Count };

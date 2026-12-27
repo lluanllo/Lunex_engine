@@ -14,6 +14,7 @@
 #include <glm/glm.hpp>
 
 #include <cstdint>
+#include <functional>
 #include <limits>
 #include <vector>
 
@@ -34,6 +35,8 @@ namespace Lunex {
 			float Density = 1500.0f;                 // kg per cubic metre, loose
 			float Flow = 0.5f;                       // how fast it slides, 0..1
 			float Breaks = 0.0f;                     // of what goes to the sides, how much comes off it as lumps (LooseGrains)
+			float WindFrom = 6.0f;                   // m/s of the air that begins to carry it, loose
+			float Drifts = 0.0f;                     // how fast the wind carries it; 0: never
 		};
 
 		// What a thing covers, seen from above
@@ -90,6 +93,13 @@ namespace Lunex {
 		// ---- Time ----
 		// `falls`: loose metres that fall per second (negative: it melts)
 		void Step(float dt, float falls = 0.0f);
+		// What the wind took from a tile: metres from the first corner, cubic metres
+		struct Blown { glm::vec2 At{ 0.0f }, Wind{ 0.0f }; float Volume = 0.0f; };
+		// The wind (x, z, in m/s) carries what is loose in hops, more where it faces it, and leaves it behind what stands in
+		// its way: drifts and ripples. Some tiles in each step. `round`: what leaves by one side comes in by the other
+		void Blow(float dt, const std::function<glm::vec2(const glm::vec2&)>& windAt, bool round, std::vector<Blown>* blown = nullptr);
+		// Cells as low as this have no ground: nothing lands there
+		void SetNoGround(float height) { m_NoGround = height; }
 		// Until nothing slides, `steps` at most
 		void Settle(int steps);
 		void WakeAll();
@@ -121,7 +131,9 @@ namespace Lunex {
 		float HoldsNow(size_t i) const;              // Pa
 		float ThickUnder(size_t i, float pressure) const;
 		void Add(size_t i, float mass);
-		void Touch(int x, int z);                    // its tile and those next to it wake up
+		void Touch(int x, int z, uint8_t steps = 12);   // its tile and those next to it wake up
+		float InTheWay(size_t i) const;              // height that the wind meets there
+		float Shade(int x, int z, const glm::vec2& way) const;   // 0 in the open .. 1 behind something
 		float Lower(size_t i, float thick, float toSides);   // mass that has no place left
 		void Spread(const Print& print, float mass, const glm::vec2& velocity);
 		bool Relax(int tile, bool backwards);
@@ -130,11 +142,13 @@ namespace Lunex {
 		float m_Cell = 0.1f;
 		glm::ivec2 m_Tiles{ 0 };
 		Material m_Of;
-		std::vector<float> m_Bed, m_Thick, m_Mass, m_Roof, m_FallShare, m_Stirred;
+		std::vector<float> m_Bed, m_Thick, m_Mass, m_Roof, m_Tall, m_FallShare, m_Stirred;
 		std::vector<uint32_t> m_Blocked;
 		std::vector<uint8_t> m_Awake, m_Changed;     // of each tile: steps left until it sleeps
 		int m_AwakeCount = 0;
-		int m_NextFall = 0;
+		int m_NextFall = 0, m_NextBlown = 0;
+		float m_NoGround = -kNothing;
+		uint32_t m_Gust = 1;
 		bool m_Backwards = false;
 	};
 

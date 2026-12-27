@@ -349,6 +349,12 @@ namespace Lunex::ComponentSerializers::Entries {
 					c.LumpSize = like.LumpSize;
 					c.LumpsStay = like.LumpsStay;
 				}
+				if (!node["Drifts"]) {
+					LooseGroundComponent like;
+					ApplyLooseGroundPreset(like, LooseGroundPresetLike(c));
+					c.WindFrom = like.WindFrom;
+					c.Drifts = like.Drifts;
+				}
 			});
 	}
 

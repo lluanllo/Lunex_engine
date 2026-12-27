@@ -288,6 +288,46 @@ namespace Suite_LooseField {
 			Check(triangles < 90000, "and the flat ones are coarse");   // (131,000 with every cell)
 			printf("  tiles that meet: %zu triangles\n", triangles);
 		}
+		{
+			// A wind over a layer with a wall across it: a drift grows behind it, and nothing is lost
+			LooseField::Material of = Sand();
+			of.Drifts = 1.0f;
+			const int side = 128;
+			const float cell = 0.06f;
+			std::vector<float> bed(side * side, 0.0f), thick(side * side, 0.1f);
+			for (int z = 40; z < 88; z++) for (int x = 60; x < 63; x++) { bed[z * side + x] = 0.6f; thick[z * side + x] = 0.0f; }
+			LooseField f;
+			f.Make(side, side, cell, bed, thick, of);
+			const double before = f.Mass();
+			const auto wind = [](float speed) { return [speed](const glm::vec2&) { return glm::vec2(speed, 0.0f); }; };
+			for (int i = 0; i < 120; i++) { f.Blow(1.0f / 60.0f, wind(4.0f), true); f.Step(1.0f / 60.0f); }
+			Check(std::abs(f.Thick(100, 20) - 0.1f) < 1e-5f, "a light wind moves nothing");
+			std::vector<LooseField::Blown> blown;
+			double blows = 0.0, slides = 0.0, awake = 0.0;
+			for (int i = 0; i < 3600; i++) {
+				const auto start = std::chrono::steady_clock::now();
+				f.Blow(1.0f / 60.0f, wind(12.0f), true, &blown);
+				const auto then = std::chrono::steady_clock::now();
+				f.Step(1.0f / 60.0f);
+				blows += std::chrono::duration<double, std::milli>(then - start).count() / 3600.0;
+				slides += std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - then).count() / 3600.0;
+				awake += f.AwakeTiles() / 3600.0;
+			}
+			Check(!blown.empty(), "a strong one says what it takes");
+			Check(std::abs(f.Mass() - before) < 0.002 * before, "what the wind carries is still there");
+			const auto mean = [&](int x0, int x1, int z0, int z1) { float s = 0.0f; for (int z = z0; z < z1; z++) for (int x = x0; x < x1; x++) s += f.Thick(x, z); return s / static_cast<float>((x1 - x0) * (z1 - z0)); };
+			const float behind = mean(64, 80, 50, 78), open = mean(64, 80, 4, 24);
+			Check(behind > 1.3f * open, "a drift grows behind a wall");
+			bool fine = true;
+			for (int z = 0; z < side; z++) for (int x = 0; x < side; x++) fine = fine && std::isfinite(f.Thick(x, z)) && f.Thick(x, z) >= 0.0f;
+			Check(fine, "no cell is left without sense");
+			printf("  one minute of wind: %.0f cm behind the wall, %.0f in the open; %.3f ms a step to blow, %.3f to slide, %.1f tiles of 16 awake\n", behind * 100.0f, open * 100.0f, blows, slides, awake);
+			// Blown off a place that does not go round, it is gone
+			LooseField g = Flat(64, 0.06f, 0.05f, of);
+			const double all = g.Mass();
+			for (int i = 0; i < 1800; i++) g.Blow(1.0f / 60.0f, wind(14.0f), false);
+			Check(g.Mass() < all, "it leaves by the edge");
+		}
 		printf("LooseField: %d passed, %d failed\n", g_Pass, g_Fail);
 		return g_Fail;
 	}

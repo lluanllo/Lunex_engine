@@ -63,6 +63,7 @@ namespace Lunex::Inspectors {
 			PropertyCheckbox("Particles", f.OnParticles);
 			PropertyCheckbox("Fire And Smoke", f.OnGas);
 			PropertyCheckbox("Water", f.OnWater, "Lakes and rivers");
+			PropertyCheckbox("Snow And Sand", f.OnGround, "Loose Ground: it carries it, and drifts grow behind what stands in its way");
 			PropertyCheckbox("Stopped By Walls", f.StoppedByWalls, "Something still and solid in between shelters bodies, cloth and soft bodies. Not particles nor gas");
 			ComponentDrawer::EndIndent();
 		});

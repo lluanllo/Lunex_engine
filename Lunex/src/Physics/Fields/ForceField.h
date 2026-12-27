@@ -18,7 +18,7 @@ namespace Lunex {
 		enum class Kind { Wind = 0, Push, Attract, Vortex, Turbulence, Thick };
 		enum class Area { Everywhere = 0, Box, Sphere, Cone };
 		// What it acts on
-		enum : uint32_t { Bodies = 1, Cloth = 2, Soft = 4, Particles = 8, Gas = 16, Water = 32, All = 63 };
+		enum : uint32_t { Bodies = 1, Cloth = 2, Soft = 4, Particles = 8, Gas = 16, Water = 32, Ground = 64, All = 127 };
 		static constexpr int kMaxOnGpu = 16;
 		static constexpr float kFollow = 2.5f;   // 1/s: how fast a particle takes the speed of the air (and simulate.comp)
 

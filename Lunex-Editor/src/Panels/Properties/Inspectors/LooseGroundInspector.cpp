@@ -72,6 +72,8 @@ namespace Lunex::Inspectors {
 			PropertyFloat("Friction", c.Friction, 0.005f, 0.0f, 3.0f, "Of what lies on it");
 			PropertySlider("Slows", c.Slows, 0.0f, 1.0f, "%.2f", "How much it slows down characters that are knee deep in it");
 			PropertyFloat("Falls", c.Falls, 0.05f, -1000.0f, 1000.0f, "Centimetres that fall on it each minute while playing, but under a roof or a thing. Below 0 it melts");
+			PropertySlider("Drifts", c.Drifts, 0.0f, 4.0f, "%.2f", "How fast the wind of a Force Field carries it. It takes it from what faces the wind and leaves it behind walls and things");
+			if (c.Drifts > 0.0f) PropertyFloat("Wind To Move", c.WindFrom, 0.1f, 0.5f, 100.0f, "m/s of the wind that begins to carry it. Fresh snow 5, dry sand 6, wet sand 18");
 			ComponentDrawer::EndIndent();
 
 			ComponentDrawer::DrawSectionHeader("", "Lumps");
