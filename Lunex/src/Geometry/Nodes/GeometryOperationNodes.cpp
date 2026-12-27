@@ -284,6 +284,10 @@ namespace Lunex::GeometryNodes {
 				const Array mask = NodeHelpers::Mask(c, g, Component::Mesh, Domain::Face);
 				GeoMesh& mesh = g.MeshForWrite();
 				NodeHelpers::SetMasked(mesh.FaceAttributes, "smooth", values, mask, mesh.FaceCount());
+				// Its shading is the one asked for here, not the one the model came with
+				for (const auto& [name, type] : { std::pair{ "normal_group", DT::Float }, std::pair{ "normal_offset", DT::Vector } })
+					if (mesh.CornerAttributes.Has(name))
+						NodeHelpers::SetMasked(mesh.CornerAttributes, name, MakeArray(type, mesh.CornerCount()), mesh.Adapt(mask, Domain::Face, Domain::Corner), mesh.CornerCount());
 			});
 		});
 	}

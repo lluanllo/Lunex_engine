@@ -5,7 +5,8 @@
  * @brief Geometry to the engine's models and back. The renderers (OpenGL, Vulkan, path tracer)
  * and the physics read Models, so geometry nodes hand them one: a submesh per material slot,
  * normals from the "smooth" face attribute (smooth faces average their normals, flat ones keep
- * the face normal: sharp edges between them), UVs from "uv_map", tangents from the UVs.
+ * the face normal: sharp edges between them) and the ones an imported model came with ("normal_group",
+ * "normal_offset": see GeoMesh.h), UVs from "uv_map", tangents from the UVs.
  *
  * Turning geometry into a model has two steps: the vertices and triangles (BuildModelData, plain
  * CPU work, any thread) and the GPU buffers (CreateModel, the thread that owns the graphics API).

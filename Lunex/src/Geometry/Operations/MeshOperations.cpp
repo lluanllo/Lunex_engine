@@ -401,6 +401,12 @@ namespace Lunex::Geo::MeshOperations {
 		for (size_t i = 0; i < order.size(); i++) points[i] = mesh.CornerPoints[order[i]];
 		mesh.CornerPoints = std::move(points);
 		mesh.CornerAttributes = mesh.CornerAttributes.Gather(order);
+		// The next corner is another one: the axes its normal was kept in are gone
+		if (Array* stored = mesh.CornerAttributes.Find("normal_offset"); stored && TypeOf(*stored) == DataType::Vector) {
+			auto& offsets = Values<DataType::Vector>(*stored);
+			for (size_t f = 0; f < mesh.FaceCount(); f++)
+				if (faces[f]) std::fill_n(offsets.begin() + mesh.FaceStart(f), mesh.FaceSize(f), glm::vec3(0.0f));
+		}
 	}
 
 	GeoMesh Subdivide(const GeoMesh& mesh, int levels, bool smooth) {

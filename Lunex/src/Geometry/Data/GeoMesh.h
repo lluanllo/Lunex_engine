@@ -9,6 +9,12 @@
  *   face   "material_index" (Int)   slot in Materials
  *   face   "smooth" (Bool)          shaded smooth (normals averaged at the points)
  *   corner "uv_map" (Vector)        texture coordinates (z unused)
+ * and, in the smooth faces of an imported model, so that its normals are kept (as Blender does, they are
+ * relative to the surface: they follow it when it is deformed):
+ *   corner "normal_group" (Float)   only corners of one point with the same number average their normals
+ *                                   (0 where there is one group; else 1 to 2, a different one per group)
+ *   corner "normal_offset" (Vector) what its normal differs from that average, in the axes of the corner
+ *                                   (x: along the edge to the next one, z: the average normal)
  */
 
 #include "Attribute.h"
