@@ -16,6 +16,7 @@
 #include "Scene/Systems/FootstepSystem.h"
 #include "Scene/Systems/ForceFieldSystem.h"
 #include "Scene/Systems/LooseGroundSystem.h"
+#include "Scene/Systems/TerrainSystem.h"
 #include "Scene/Systems/SoftBodySystem.h"
 #include "Scene/Systems/WaterSystem.h"
 #include "Scene/Systems/RagdollSystem.h"
@@ -426,6 +427,23 @@ namespace Lunex::Blueprint::Detail {
 		action("BP.PourLooseGround", "Pour Snow Or Sand", "Physics", 190.0f, { P("Point", PinType::Vec3), PF("Radius", 0.3f), PF("Volume", 0.05f) }, {}, [](Exec& x, const Node& n) {
 			if (auto* loose = x.SceneRef->GetSystem<LooseGroundSystem>()) loose->Pour(x.V3(n, "Point"), x.F(n, "Radius"), x.F(n, "Volume"));
 		}).Description = "Volume: cubic metres that are added, and slide until they stand; negative, they are taken away";
+		pure("BP.TerrainAt", "Terrain At", "Physics", 180.0f, { P("Point", PinType::Vec3) }, { P("Any", PinType::Bool), P("Surface", PinType::Vec3), P("Height", PinType::Float), P("Normal", PinType::Vec3), P("Of", PinType::Entity) }, [](Exec& x, const Node& n) {
+			TerrainSystem::Place place;
+			x.SetB(n, "Any", TerrainSystem::Find(*x.SceneRef, x.V3(n, "Point"), place));
+			x.SetV(n, "Surface", place.Surface);
+			x.SetF(n, "Height", place.Surface.y);
+			x.SetV(n, "Normal", place.Normal);
+			x.SetE(n, "Of", Entity{ place.Of, x.SceneRef });
+		}).Description = "The sculpted ground under or over a point";
+		action("BP.DigTerrain", "Dig Terrain", "Physics", 180.0f, { P("Point", PinType::Vec3), PF("Radius", 2.0f), PF("Depth", 0.8f) }, {}, [](Exec& x, const Node& n) {
+			TerrainSystem::Dig(*x.SceneRef, x.V3(n, "Point"), x.F(n, "Radius"), x.F(n, "Depth"));
+		}).Description = "A hole with its rim; a negative depth, a mound. Metres. In multiplayer, on the server";
+		action("BP.SmoothTerrain", "Smooth Terrain", "Physics", 180.0f, { P("Point", PinType::Vec3), PF("Radius", 2.0f), PF("Strength", 0.5f) }, {}, [](Exec& x, const Node& n) {
+			TerrainSystem::Smooth(*x.SceneRef, x.V3(n, "Point"), x.F(n, "Radius"), x.F(n, "Strength"));
+		});
+		action("BP.LevelTerrain", "Level Terrain", "Physics", 180.0f, { P("Point", PinType::Vec3), PF("Radius", 3.0f) }, {}, [](Exec& x, const Node& n) {
+			TerrainSystem::Level(*x.SceneRef, x.V3(n, "Point"), x.F(n, "Radius"));
+		}).Description = "Flat, at the height of the point";
 		action("BP.PushSoftBody", "Push Soft Body", "Physics", 190.0f, { Target(), P("Point", PinType::Vec3), P("Impulse", PinType::Vec3), PF("Radius", 0.2f) }, {}, [](Exec& x, const Node& n) {
 			if (auto* s = Get<SoftBodyComponent>(x.E(n))) SoftBodySystem::Push(*s, x.V3(n, "Point"), x.V3(n, "Impulse"), x.F(n, "Radius"));
 		});
@@ -472,7 +490,7 @@ namespace Lunex::Blueprint::Detail {
 					AudioPlayParams p;
 					const std::string source = x.S(n, "Sound");
 					Ref<AudioAsset> asset = AudioAsset::GetOrLoad(AudioAsset::Resolve(source));
-					AudioSpatial s = asset ? asset->Spatial : AudioSpatial{};
+					AudioSpatial s = asset ? AudioEngine::SpatialOf(*asset) : AudioSpatial{};
 					s.Enabled = true;
 					s.MaxDistance = x.F(n, "Max Distance");
 					p.Spatial = s;

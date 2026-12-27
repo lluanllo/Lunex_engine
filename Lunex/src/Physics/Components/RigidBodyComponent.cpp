@@ -65,7 +65,9 @@ namespace Lunex {
         }
         else if (material.IsKinematic)
         {
-            m_RigidBody->setCollisionFlags(m_RigidBody->getCollisionFlags() | btCollisionObject::CF_KINEMATIC_OBJECT);
+            // Without mass Bullet takes it for a static one, that sleeps and has no velocity: it would neither carry what is
+            // on it nor push snow and water
+            m_RigidBody->setCollisionFlags((m_RigidBody->getCollisionFlags() & ~btCollisionObject::CF_STATIC_OBJECT) | btCollisionObject::CF_KINEMATIC_OBJECT);
         }
 
         if (material.IsTrigger)
@@ -258,7 +260,14 @@ namespace Lunex {
             btTransform transform;
             m_MotionState->getWorldTransform(transform);
             m_RigidBody->setWorldTransform(transform);
-            m_RigidBody->activate();
+            // (activate() does nothing to a kinematic one. Still for a while it sleeps again: what is on it may too)
+            if (m_RigidBody->isKinematicObject() && m_RigidBody->getActivationState() != DISABLE_DEACTIVATION)
+            {
+                m_RigidBody->forceActivationState(ACTIVE_TAG);
+                m_RigidBody->setDeactivationTime(0.0f);
+            }
+            else
+                m_RigidBody->activate();
         }
     }
 

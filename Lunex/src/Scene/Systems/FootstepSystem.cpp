@@ -177,7 +177,7 @@ namespace Lunex {
 		const Ref<AudioAsset> asset = file.has_extension() && std::filesystem::exists(file, ec) ? AudioAsset::GetOrLoad(file) : nullptr;
 		if (!asset) { AudioEngine::Play(steps.Sound, params); return; }   // an event, or it says what is missing
 		// A plain file, or an asset nobody gave a place to: a step is always heard from the foot
-		if (!asset->Spatial.Enabled) {
+		if (!AudioEngine::SpatialOf(*asset).Enabled) {
 			AudioSpatial close;
 			close.Enabled = true;
 			close.MaxDistance = 20.0f;

@@ -75,7 +75,7 @@ namespace Lunex {
 	void AudioSystem::TakeOwnSettings(AudioSourceComponent& c) {
 		if (c.Override) return;
 		if (const Ref<AudioAsset> asset = AssetOf(c.Source)) {
-			SetSpatial(c, asset->Spatial);
+			SetSpatial(c, AudioEngine::SpatialOf(*asset));
 			c.Bus = asset->Bus;
 			c.Loop = asset->Loop;
 		}
@@ -85,7 +85,7 @@ namespace Lunex {
 	AudioSpatial AudioSystem::SpatialOf(const AudioSourceComponent& c) {
 		if (!c.Override) {
 			const Ref<AudioAsset> asset = AssetOf(c.Source);
-			return asset ? asset->Spatial : AudioSpatial{};
+			return asset ? AudioEngine::SpatialOf(*asset) : AudioSpatial{};
 		}
 		AudioSpatial s;
 		s.Enabled = c.Spatial;

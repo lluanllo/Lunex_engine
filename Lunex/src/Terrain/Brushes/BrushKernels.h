@@ -47,5 +47,15 @@ namespace Lunex::Terrain::BrushKernels {
 	SampleRect Grab(Heightfield& h, const Footprint& f, const BrushSettings& s, const BrushDab& d);
 	SampleRect ThermalErosion(Heightfield& h, const Footprint& f, const BrushSettings& s, const BrushDab& d);
 	SampleRect HydraulicErosion(Heightfield& h, const Footprint& f, const BrushSettings& s, const BrushDab& d);
+	// (SculptBrushes.cpp)
+	SampleRect Clay(Heightfield& h, const Footprint& f, const BrushSettings& s, const BrushDab& d);
+	SampleRect Layer(Heightfield& h, const Footprint& f, const BrushSettings& s, const BrushDab& d);
+	SampleRect Crease(Heightfield& h, const Footprint& f, const BrushSettings& s, const BrushDab& d);
+	SampleRect Pinch(Heightfield& h, const Footprint& f, const BrushSettings& s, const BrushDab& d);
+	SampleRect Polish(Heightfield& h, const Footprint& f, const BrushSettings& s, const BrushDab& d);
+	SampleRect Smudge(Heightfield& h, const Footprint& f, const BrushSettings& s, const BrushDab& d);
+	SampleRect Ramp(Heightfield& h, const Footprint& f, const BrushSettings& s, const BrushDab& d);
+	SampleRect Stamp(Heightfield& h, const Footprint& f, const BrushSettings& s, const BrushDab& d);
+	SampleRect Restore(Heightfield& h, const Footprint& f, const BrushSettings& s, const BrushDab& d);
 
 }

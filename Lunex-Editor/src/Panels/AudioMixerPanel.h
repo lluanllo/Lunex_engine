@@ -6,6 +6,7 @@
  */
 
 #include "Audio/AudioEngine.h"
+#include "Panels/ContentBrowser/AudioWaveformLoader.h"
 
 #include <string>
 
@@ -24,6 +25,7 @@ namespace Lunex {
 		void DrawVoices();
 		void DrawWwise();
 
+		AudioWaveformLoader m_Waves;
 		bool m_Open = false;
 		bool m_Dirty = false;
 		float m_SaveTimer = 0.0f;

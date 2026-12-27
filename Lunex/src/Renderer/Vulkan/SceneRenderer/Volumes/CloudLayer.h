@@ -25,14 +25,16 @@ namespace Lunex::VulkanScene {
 		float Coverage = 0.5f, Type = 0.6f, Density = 1.0f, Detail = 0.35f, Cirrus = 0.3f;
 		float ShapeSize = 6000.0f, WeatherSize = 40000.0f, Haze = 60000.0f;
 		float Shadow = 0.8f;
-		glm::vec3 Color{ 1.0f };
+		glm::vec3 Color{ 1.0f }, AbsorptionColor{ 1.0f };
+		float Absorption = 0.0f, Variation = 0.0f;
 		glm::vec2 Wind{ 0.0f };          // how far it took them
 		int Seed = 0;
 		int SunLight = -1;               // index in the frame's lights (-1 = no sun)
 		glm::vec3 ToSun{ 0.0f, 1.0f, 0.0f }, SunColor{ 0.0f };
 	};
 
-	// The clouds of one view (images of two slices: light + transmittance, distance in km)
+	// The clouds of one view (images of two slices: light + transmittance; distance in km, hidden by a surface,
+	// frames seen)
 	struct CloudView {
 		std::unique_ptr<Image3D> Traced;       // this frame's rays: a quarter of the view's size
 		std::unique_ptr<Image3D> History[2];   // half its size, [0] = newest

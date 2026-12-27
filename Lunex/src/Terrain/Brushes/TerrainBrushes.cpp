@@ -16,16 +16,26 @@ namespace Lunex::Terrain {
 		const std::vector<Entry>& Table() {
 			using namespace BrushKernels;
 			static const std::vector<Entry> table = {
-				{ { BrushType::Draw, "Draw", "Raises the ground (Ctrl: lowers it)", true, true }, &Draw },
-				{ { BrushType::Smooth, "Smooth", "Softens bumps and edges (Shift with any brush)", false, true }, &Smooth },
-				{ { BrushType::Flatten, "Flatten", "Pulls the ground towards its mean height under the brush (Ctrl: away from it)", true, true }, &Flatten },
-				{ { BrushType::Level, "Level", "Pulls the ground towards the height where the stroke started: roads, plateaus", false, true }, &Level },
-				{ { BrushType::Sharpen, "Sharpen", "Crisper ridges and valleys (Ctrl: smooths)", true, true }, &Sharpen },
-				{ { BrushType::Noise, "Noise", "Adds fractal bumps (Ctrl: carves them)", true, true }, &Noise },
-				{ { BrushType::Terrace, "Terrace", "Steps of a fixed height, like farmed hillsides", false, true }, &Terrace },
-				{ { BrushType::Grab, "Grab", "The ground under the cursor follows the mouse up and down", false, false }, &Grab },
-				{ { BrushType::ThermalErosion, "Thermal Erosion", "Material slides down slopes steeper than the talus angle: screes", false, true }, &ThermalErosion },
-				{ { BrushType::HydraulicErosion, "Hydraulic Erosion", "Rain drops carve channels and leave sediment in the valleys", false, true }, &HydraulicErosion },
+				{ { BrushType::Draw, "Draw", "Raises the ground", BrushGroup::Sculpt, true, StrokeKind::Path, false }, &Draw },
+				{ { BrushType::Clay, "Clay", "Builds up in flat strips: hollows fill first", BrushGroup::Sculpt, true, StrokeKind::Path, false }, &Clay },
+				{ { BrushType::Layer, "Layer", "One even thickness, however often the stroke goes over", BrushGroup::Sculpt, true, StrokeKind::Path, false }, &Layer },
+				{ { BrushType::Crease, "Crease", "A narrow cut with its sides drawn together: gullies, cracks (inverse: ridges)", BrushGroup::Sculpt, true, StrokeKind::Path, false }, &Crease },
+				{ { BrushType::Pinch, "Pinch", "Draws the ground together: sharper ridges (inverse: spreads it)", BrushGroup::Sculpt, true, StrokeKind::Path, false }, &Pinch },
+				{ { BrushType::Noise, "Noise", "Adds fractal bumps", BrushGroup::Sculpt, true, StrokeKind::Path, false }, &Noise },
+				{ { BrushType::Smooth, "Smooth", "Softens bumps and edges (Ctrl with any brush)", BrushGroup::Surface, false, StrokeKind::Path, true }, &Smooth },
+				{ { BrushType::Flatten, "Flatten", "Pulls the ground towards its mean height under the brush (inverse: away from it)", BrushGroup::Surface, true, StrokeKind::Path, true }, &Flatten },
+				{ { BrushType::Level, "Level", "Pulls the ground towards the height where the stroke started: roads, plateaus", BrushGroup::Surface, false, StrokeKind::Path, true }, &Level },
+				{ { BrushType::Polish, "Polish", "Takes off only what stands out (inverse: fills only what is sunk)", BrushGroup::Surface, true, StrokeKind::Path, true }, &Polish },
+				{ { BrushType::Sharpen, "Sharpen", "Crisper ridges and valleys (inverse: smooths)", BrushGroup::Surface, true, StrokeKind::Path, false }, &Sharpen },
+				{ { BrushType::Terrace, "Terrace", "Steps of a fixed height, like farmed hillsides", BrushGroup::Surface, false, StrokeKind::Path, true }, &Terrace },
+				{ { BrushType::Grab, "Grab", "The ground under the cursor follows the mouse up and down", BrushGroup::Shape, false, StrokeKind::Lift, false }, &Grab },
+				{ { BrushType::Smudge, "Smudge", "Drags the ground along the stroke", BrushGroup::Shape, false, StrokeKind::Path, false }, &Smudge },
+				{ { BrushType::Ramp, "Ramp", "An even slope: press where it starts, release where it ends", BrushGroup::Shape, false, StrokeKind::Line, false }, &Ramp },
+				{ { BrushType::Stamp, "Stamp", "The texture of the brush once: drag its size and its turn", BrushGroup::Shape, true, StrokeKind::Stamp, false }, &Stamp },
+				{ { BrushType::Restore, "Restore", "Back to the stored shape, where it is painted", BrushGroup::Shape, false, StrokeKind::Path, true }, &Restore },
+				{ { BrushType::ThermalErosion, "Thermal Erosion", "Material slides down slopes steeper than the talus angle: screes", BrushGroup::Erosion, false, StrokeKind::Path, true }, &ThermalErosion },
+				{ { BrushType::HydraulicErosion, "Hydraulic Erosion", "Rain drops carve channels and leave sediment in the valleys", BrushGroup::Erosion, false, StrokeKind::Path, true }, &HydraulicErosion },
+				{ { BrushType::Mask, "Mask", "Protects the ground from every other brush (inverse: frees it)", BrushGroup::Mask, true, StrokeKind::Path, false }, &Draw },
 			};
 			return table;
 		}
@@ -45,6 +55,17 @@ namespace Lunex::Terrain {
 		const BrushInfo& Info(BrushType type) {
 			for (const Entry& e : Table()) if (e.Info.Type == type) return e.Info;
 			return Table().front().Info;
+		}
+
+		const char* GroupName(BrushGroup group) {
+			switch (group) {
+				case BrushGroup::Sculpt: return "Sculpt";
+				case BrushGroup::Surface: return "Surface";
+				case BrushGroup::Shape: return "Shape";
+				case BrushGroup::Erosion: return "Erosion";
+				case BrushGroup::Mask: return "Mask";
+				default: return "?";
+			}
 		}
 
 		const char* FalloffName(BrushFalloff falloff) {
@@ -81,28 +102,103 @@ namespace Lunex::Terrain {
 			return changed;
 		}
 
+		SampleRect PaintMask(const Heightfield& heights, std::vector<float>& mask, const BrushSettings& settings, const BrushDab& dab) {
+			if (mask.size() != heights.GetHeights().size()) return {};
+			const BrushKernels::Footprint f = BrushKernels::MakeFootprint(heights, settings, dab);
+			for (int z = f.Rect.Min.y; z <= f.Rect.Max.y; z++)
+				for (int x = f.Rect.Min.x; x <= f.Rect.Max.x; x++) {
+					float& v = mask[heights.Index(x, z)];
+					v += ((dab.Invert ? 0.0f : 1.0f) - v) * std::min(f.At(x, z) * settings.Strength, 1.0f);
+				}
+			return f.Rect;
+		}
+
+		const std::vector<BrushPreset>& Presets() {
+			static const std::vector<BrushPreset> presets = [] {
+				const auto make = [](BrushType type, float radius, float strength, BrushFalloff falloff) {
+					BrushSettings s;
+					s.Type = type; s.Radius = radius; s.Strength = strength; s.Falloff = falloff;
+					return s;
+				};
+				const auto pattern = [](BrushSettings& s, BrushTextureType type, BrushTextureMapping mapping, float scale, float tile) {
+					s.Texture.Type = type; s.Texture.Mapping = mapping; s.Texture.Scale = scale; s.Texture.TileSize = tile;
+				};
+				std::vector<BrushPreset> list;
+				BrushSettings s = make(BrushType::Stamp, 20.0f, 1.0f, BrushFalloff::Smooth);
+				s.Height = 18.0f;
+				pattern(s, BrushTextureType::Noise, BrushTextureMapping::Brush, 1.6f, 20.0f);
+				s.Texture.Detail = 7.0f; s.Texture.Roughness = 0.55f; s.Texture.Contrast = 1.7f; s.Texture.Amount = 0.8f;
+				list.push_back({ "Mountain", "Drag a mountain as large as you want it", s });
+				s = make(BrushType::Stamp, 20.0f, 1.0f, BrushFalloff::Sharp);
+				s.Height = 14.0f;
+				pattern(s, BrushTextureType::Voronoi, BrushTextureMapping::Brush, 2.2f, 20.0f);
+				s.Texture.Amount = 0.7f; s.Texture.Contrast = 1.4f;
+				list.push_back({ "Peaks", "Drag a group of sharp peaks", s });
+				s = make(BrushType::Crease, 6.0f, 1.0f, BrushFalloff::Smooth);
+				pattern(s, BrushTextureType::Noise, BrushTextureMapping::World, 3.0f, 14.0f);
+				s.Texture.Amount = 0.5f;
+				list.push_back({ "Canyon", "Cuts a rough gorge (inverse: a ridge)", s });
+				s = make(BrushType::Draw, 12.0f, 0.4f, BrushFalloff::Smooth);
+				pattern(s, BrushTextureType::Noise, BrushTextureMapping::World, 2.0f, 16.0f);
+				s.Texture.Detail = 0.6f; s.Texture.Contrast = 1.6f;
+				list.push_back({ "Dunes", "Long soft waves", s });
+				s = make(BrushType::Clay, 8.0f, 0.7f, BrushFalloff::Sphere);
+				pattern(s, BrushTextureType::Voronoi, BrushTextureMapping::World, 5.0f, 12.0f);
+				s.Texture.Contrast = 1.5f;
+				list.push_back({ "Rocky", "Boulders and outcrops", s });
+				s = make(BrushType::Draw, 8.0f, 0.35f, BrushFalloff::Smooth);
+				pattern(s, BrushTextureType::Voronoi, BrushTextureMapping::World, 5.0f, 12.0f);
+				s.Texture.VoronoiFeature = 1; s.Texture.Contrast = 2.0f;
+				list.push_back({ "Cracked", "Dry plates with cracks between them", s });
+				s = make(BrushType::Level, 5.0f, 0.6f, BrushFalloff::Smooth);
+				s.Hardness = 0.55f;
+				list.push_back({ "Road", "A level path at the height where it starts", s });
+				s = make(BrushType::HydraulicErosion, 14.0f, 0.9f, BrushFalloff::Smooth);
+				s.ErosionDrops = 140;
+				list.push_back({ "Weathering", "Years of rain on a slope", s });
+				return list;
+			}();
+			return presets;
+		}
+
 	}
 
 	namespace BrushKernels {
 
 		Footprint MakeFootprint(const Heightfield& heights, const BrushSettings& settings, const BrushDab& dab) {
 			Footprint f;
+			const std::vector<float>* const mask = dab.Mask && dab.Mask->size() == heights.GetHeights().size() ? dab.Mask : nullptr;
 			const float radius = std::max(settings.Radius, 1e-3f);
 			const float spacing = heights.GetSpacing();
 			const glm::vec2 center = heights.LocalToSample(dab.Center);
 			const float r = radius / spacing;
 			const int last = static_cast<int>(heights.GetResolution()) - 1;
-			f.Rect.Min = glm::max(glm::ivec2(glm::floor(center - r)), glm::ivec2(0));
-			f.Rect.Max = glm::min(glm::ivec2(glm::ceil(center + r)), glm::ivec2(last));
+			// A ramp covers the way from where it starts
+			const bool line = Brushes::Info(settings.Type).Stroke == StrokeKind::Line;
+			const glm::vec2 from = line ? heights.LocalToSample(dab.From) : center, along = center - from;
+			const float length2 = glm::dot(along, along);
+			if (dab.Everywhere) f.Rect = heights.All();
+			else {
+				f.Rect.Min = glm::max(glm::ivec2(glm::floor(glm::min(center, from) - r)), glm::ivec2(0));
+				f.Rect.Max = glm::min(glm::ivec2(glm::ceil(glm::max(center, from) + r)), glm::ivec2(last));
+			}
 			if (f.Rect.IsEmpty()) return f;
+			const float hard = std::clamp(settings.Hardness, 0.0f, 0.98f);
 			const std::shared_ptr<const BrushTextures::Sampler> texture = BrushTextures::Prepare(settings.Texture);
 			f.Width = f.Rect.Max.x - f.Rect.Min.x + 1;
 			f.Weights.assign(static_cast<size_t>(f.Width) * (f.Rect.Max.y - f.Rect.Min.y + 1), 0.0f);
 			for (int z = f.Rect.Min.y; z <= f.Rect.Max.y; z++)
 				for (int x = f.Rect.Min.x; x <= f.Rect.Max.x; x++) {
-					const float d = glm::length(glm::vec2(x, z) - center) / r;
-					if (d >= 1.0f) continue;
-					float w = Brushes::FalloffAt(settings.Falloff, d) * dab.Pressure;
+					float w = dab.Pressure;
+					if (!dab.Everywhere) {
+						const glm::vec2 p(x, z);
+						const float t = length2 > 1e-6f ? std::clamp(glm::dot(p - from, along) / length2, 0.0f, 1.0f) : 1.0f;
+						const float d = glm::length(p - (from + along * t)) / r;
+						if (d >= 1.0f) continue;
+						w *= Brushes::FalloffAt(settings.Falloff, d <= hard ? 0.0f : (d - hard) / (1.0f - hard));
+					}
+					if (mask) w *= 1.0f - (*mask)[heights.Index(x, z)];
+					if (w <= 0.0f) continue;
 					if (texture) w *= texture->At(heights.SampleToLocal(static_cast<float>(x), static_cast<float>(z)), dab.Center, radius);
 					f.Weights[static_cast<size_t>(z - f.Rect.Min.y) * f.Width + (x - f.Rect.Min.x)] = w;
 				}

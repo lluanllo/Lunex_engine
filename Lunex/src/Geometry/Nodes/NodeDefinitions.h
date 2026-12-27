@@ -54,6 +54,7 @@ namespace Lunex::GeometryNodes {
 	void RegisterMeshOperationNodes(NodeDefinitions& defs);
 	void RegisterPointInstanceNodes(NodeDefinitions& defs);
 	void RegisterParticleNodes(NodeDefinitions& defs);
+	void RegisterSurroundingNodes(NodeDefinitions& defs);
 	void RegisterAttributeNodes(NodeDefinitions& defs);
 	void RegisterFieldInputNodes(NodeDefinitions& defs);
 	void RegisterUtilityNodes(NodeDefinitions& defs);

@@ -17,7 +17,7 @@ layout(push_constant) uniform CloudParams {
 	vec4 SunLight;   // rgb, w ground (world y)
 	vec4 Wind;       // xy offset (m), zw how far it moved since the last frame
 	ivec4 Info;      // frame, 1 = depth holds GL z | 2 = the history can be used, steps of the view ray, of the light ray
-	vec4 Shadow;     // xy center of the shadow map (world xz), z its size
+	vec4 Shadow;     // the shadow map: xy its center (world xz), z its size. The march: rgb light lost at each scattering, w variation
 } C;
 
 const float kPlanetRadius = 6.36e6;
@@ -36,6 +36,7 @@ float HeightShape(float h, float type) {
 float CloudShape(vec3 p, float h) {
 	if (h <= 0.0 || h >= 1.0) return 0.0;
 	p.xz += C.Wind.xy;
+	p.xz += vec2(0.95, 0.31) * h * h * C.Layer.y * 0.25;   // the wind is stronger above: they lean
 	vec3 weather = textureLod(uWeather, vec3(p.xz * C.Medium.z, 0.5), 0.0).rgb;
 	float from = 1.0 - C.Layer.z * 1.2;
 	float cover = smoothstep(from, from + 0.5, weather.r);
@@ -44,26 +45,41 @@ float CloudShape(vec3 p, float h) {
 	vec4 n = textureLod(uShape, p * C.Medium.y, 0.0);
 	float shape = n.r + (n.b - 0.5) * 0.45 + (n.a - 0.5) * 0.2;   // lumps on lumps
 	// Tall in the middle, low at the edges: round heads over a flat base
-	float there = cover * HeightShape(h / mix(0.35, 1.0, cover), type);
+	// (the base hangs lower under the lumps)
+	float hung = h + (n.b - 0.47) * 0.27 * (1.0 - smoothstep(0.1, 0.35, h));
+	float there = cover * HeightShape(hung / mix(0.35, 1.0, cover), type);
 	return Remap01(shape, 1.0 - there, 1.0) * smoothstep(0.0, 0.3, there);
 }
+
+// From how deep inside a cloud a point is to its density: hard, billowing heads above, softer wisps under them; thicker
+// the higher (drops grow as they rise)
+float Body(float d, float h) { return min(d * (1.0 + mix(8.0, 45.0, smoothstep(0.02, 0.2, h)) * d), 1.0) * mix(1.1, 2.6, smoothstep(0.0, 0.8, h)); }
+
+float gCrease = 0.0;   // of the last density with its edges: how far into the folds between the heads the point is (0..1)
 
 // Density at p (0..1), h its height in the layer. `fine`: 0 without the frayed edges but about as much, 1 with them,
 // 2 with the small ones that are seen from near as well (a texture more each)
 float CloudDensity(vec3 p, float h, int fine) {
 	float d = CloudShape(p, h);
 	if (d <= 0.0) return 0.0;
-	if (fine == 0) return min(max(d - 0.7 * C.Medium.w, 0.0) * 3.0, 1.0);
+	if (fine == 0) return Body(max(d - 0.55 * C.Medium.w, 0.0), h);
 	vec3 q = vec3(p.x + C.Wind.x, p.y, p.z + C.Wind.y) * C.Medium.y;
-	vec3 w = textureLod(uDetail, q * 9.0, 0.0).rgb;
-	float fray = 1.0 - (w.r * 0.45 + w.g * 0.35 + w.b * 0.2);   // round heads, creases between them
-	fray = mix(1.0 - fray, fray, clamp(h * 8.0, 0.0, 1.0));     // wisps under them
+	// The air turns: the wisps are bent, the more the lower
+	vec3 turn = textureLod(uDetail, q * 2.3 + 0.17, 0.0).gbr - 0.5;
+	q += turn * mix(0.06, 0.012, clamp(h * 4.0, 0.0, 1.0));
+	vec3 w = textureLod(uDetail, q * 7.0, 0.0).rgb;
+	float heads = w.r * 0.5 + w.g * 0.32 + w.b * 0.18, small = heads;
 	if (fine > 1) {
-		vec3 v = textureLod(uDetail, q.zxy * 41.0 + 0.3, 0.0).rgb;
-		fray = mix(fray, 1.0 - (v.r * 0.5 + v.g * 0.35 + v.b * 0.15), 0.35);
+		vec3 v = textureLod(uDetail, q.zxy * 31.0 + 0.3, 0.0).rgb;
+		small = v.r * 0.42 + v.g * 0.33 + v.b * 0.25;
 	}
-	fray = Remap01(fray, 0.25, 0.75);
-	return min(Remap01(d, fray * C.Medium.w * 1.4, 1.0) * 3.0, 1.0);
+	// Cauliflower: heads on heads, narrow folds between them
+	float fold = 1.0 - Remap01(heads, 0.36, 0.60), foldSmall = 1.0 - Remap01(small, 0.36, 0.60);   // (the range they really use)
+	float bite = fold * 0.55 + foldSmall * 0.45;
+	gCrease = bite;
+	// The edge is eaten, the heart stays
+	float edge = 1.0 - smoothstep(0.0, 0.75, d);
+	return Body(max(d - bite * C.Medium.w * mix(0.4, 1.5, edge), 0.0), h);
 }
 
 // Height over the ground t meters along a ray from height c: c + b t + k t^2 (k: the curve of the planet)

@@ -21,6 +21,14 @@
         buildoptions { "-Wno-changes-meaning" }
     filter {}
 
+-- The toolset of the Visual Studio that opens the solution: v143 in 2022, v145 in 2026
+if _ACTION and _ACTION:sub(1, 2) == "vs" then
+    require "vstudio"
+    premake.override(premake.vstudio.vc2010, "platformToolset", function(base, cfg)
+        premake.w("<PlatformToolset>$(DefaultPlatformToolset)</PlatformToolset>")
+    end)
+end
+
 outputdir = "%{cfg.buildcfg}-%{cfg.system}-%{cfg.architecture}"
 
 VULKAN_SDK = os.getenv("VULKAN_SDK")
@@ -900,6 +908,7 @@ project "Lunex-Tests"
         "Lunex/src/Resources/Animation/Animation.cpp",
         "Lunex/src/Resources/Mesh/ModelCache.cpp", "Lunex/src/Resources/Mesh/ModelFiles.cpp", "Lunex/src/Resources/Mesh/TextureReference.cpp",
         "Lunex/src/Network/NetTransport.cpp",
+        "Lunex/src/Network/NetState.cpp",
         "Lunex/src/Scripting/Runtime/GameWindow.cpp", "Lunex/src/Scripting/Runtime/GameOptionsFile.cpp",
         "Lunex/src/Scripting/Bindings/ScriptWarningLog.cpp",
         "Lunex/src/Math/Math.cpp", "Lunex/src/Math/Spline.cpp", "Lunex/src/Gameplay/RouteFollower.cpp", "Lunex/src/Gameplay/Footsteps.cpp", "Lunex/src/Renderer/Quality.cpp", "Lunex/src/Assets/Data/DataTableAsset.cpp",
@@ -914,12 +923,13 @@ project "Lunex-Tests"
         "Lunex/src/Renderer/PostProcess/EyeAdaptation.cpp", "Lunex/src/Renderer/Sky/DaySky.cpp",
         "Lunex/src/Renderer/Textures/TexturePlan.cpp", "Lunex/src/Renderer/Textures/TextureDiskCache.cpp", "Lunex/src/Renderer/Lod/MeshLods.cpp", "Lunex/src/Renderer/Lod/MeshClusters.cpp", "vendor/meshoptimizer/allocator.cpp", "vendor/meshoptimizer/simplifier.cpp",
         "vendor/meshoptimizer/clusterizer.cpp", "vendor/meshoptimizer/partition.cpp", "vendor/meshoptimizer/spatialorder.cpp", "vendor/meshoptimizer/meshletutils.cpp", "vendor/meshoptimizer/indexgenerator.cpp",
-        "Lunex/src/Geometry/Data/Attribute.cpp", "Lunex/src/Geometry/Data/GeoMesh.cpp", "Lunex/src/Geometry/Data/GeometrySet.cpp", "Lunex/src/Geometry/Data/ParticleEmitter.cpp",
-        "Lunex/src/Geometry/Fields/Field.cpp", "Lunex/src/Geometry/Operations/CurveOperations.cpp", "Lunex/src/Geometry/Operations/MeshDecimate.cpp", "Lunex/src/Geometry/Operations/MeshFracture.cpp", "Lunex/src/Physics/Destruction/PieceGraph.cpp", "Lunex/src/Physics/SoftBody/SoftLattice.cpp", "Lunex/src/Physics/SoftBody/SoftBodySolver.cpp", "Lunex/src/Terrain/WaterBed.cpp", "Lunex/src/Renderer/Style/ShaderCode.cpp", "Lunex/src/Terrain/Heightfield.cpp", "Lunex/src/Physics/Water/WaterShape.cpp", "Lunex/src/Physics/Water/WaterField.cpp", "Lunex/src/Physics/Fields/ForceField.cpp", "Lunex/src/Physics/Loose/LooseField.cpp", "Lunex/src/Geometry/Operations/MeshOperations.cpp",
+        "Lunex/src/Geometry/Data/Attribute.cpp", "Lunex/src/Geometry/Data/GeoMesh.cpp", "Lunex/src/Geometry/Data/GeometrySet.cpp", "Lunex/src/Geometry/Data/ParticleEmitter.cpp", "Lunex/src/Geometry/Data/MeshSearch.cpp",
+        "Lunex/src/Geometry/Fields/Field.cpp", "Lunex/src/Geometry/Operations/CurveOperations.cpp", "Lunex/src/Geometry/Operations/MeshDecimate.cpp", "Lunex/src/Geometry/Operations/MeshFracture.cpp", "Lunex/src/Physics/Destruction/PieceGraph.cpp", "Lunex/src/Physics/SoftBody/SoftLattice.cpp", "Lunex/src/Physics/SoftBody/SoftBodySolver.cpp", "Lunex/src/Terrain/WaterBed.cpp", "Lunex/src/Renderer/Style/ShaderCode.cpp", "Lunex/src/Terrain/Heightfield.cpp", "Lunex/src/Terrain/HeightfieldCodec.cpp", "Lunex/src/Terrain/TerrainMask.cpp", "Lunex/src/Terrain/TerrainLayers.cpp", "Lunex/src/Terrain/TerrainEdit.cpp", "Lunex/src/Physics/TerrainShape.cpp", "Lunex/src/Terrain/Brushes/TerrainBrushes.cpp", "Lunex/src/Terrain/Brushes/ShapeBrushes.cpp", "Lunex/src/Terrain/Brushes/SculptBrushes.cpp", "Lunex/src/Terrain/Brushes/ErosionBrushes.cpp", "Lunex/src/Terrain/Brushes/SculptStroke.cpp", "Lunex/src/Physics/Water/WaterShape.cpp", "Lunex/src/Physics/Water/WaterField.cpp", "Lunex/src/Physics/Fields/ForceField.cpp", "Lunex/src/Physics/Loose/LooseField.cpp", "Lunex/src/Physics/Loose/LooseGrains.cpp", "Lunex/src/Physics/Loose/LooseMesh.cpp", "Lunex/src/Geometry/Operations/MeshOperations.cpp",
         "Lunex/src/Geometry/Operations/MeshPrimitives.cpp", "Lunex/src/Geometry/Operations/ParticleOperations.cpp", "Lunex/src/Geometry/Nodes/AttributeNodes.cpp", "Lunex/src/Geometry/Nodes/CurveNodes.cpp",
         "Lunex/src/Geometry/Nodes/GeometryOperationNodes.cpp", "Lunex/src/Geometry/Nodes/InputNodes.cpp", "Lunex/src/Geometry/Nodes/MeshOperationNodes.cpp", "Lunex/src/Geometry/Nodes/MeshPrimitiveNodes.cpp",
-        "Lunex/src/Geometry/Nodes/NodeDefinitions.cpp", "Lunex/src/Geometry/Nodes/ParticleNodes.cpp", "Lunex/src/Geometry/Nodes/PointInstanceNodes.cpp", "Lunex/src/Geometry/Nodes/TextureNodes.cpp",
-        "Lunex/src/Geometry/Nodes/UtilityNodes.cpp", "Lunex/src/Geometry/Evaluation/GeometryEvaluator.cpp", "Lunex/src/Geometry/Asset/ParticleEffectGraphs.cpp",
+        "Lunex/src/Geometry/Nodes/NodeDefinitions.cpp", "Lunex/src/Geometry/Nodes/ParticleNodes.cpp", "Lunex/src/Geometry/Nodes/SurroundingNodes.cpp", "Lunex/src/Geometry/Nodes/PointInstanceNodes.cpp", "Lunex/src/Geometry/Nodes/TextureNodes.cpp",
+        "Lunex/src/Geometry/Nodes/UtilityNodes.cpp", "Lunex/src/Geometry/Evaluation/GeometryEvaluator.cpp", "Lunex/src/Geometry/Asset/ParticleEffectGraphs.cpp", "Lunex/src/Geometry/Asset/CurveGraphs.cpp",
+        "Lunex/src/Audio/SoundGraph.cpp", "Lunex/src/Audio/SoundNodes.cpp", "Lunex/src/Audio/SoundTemplates.cpp", "Lunex/src/Audio/Loudness.cpp",
         "Lunex/src/Graph/MathOperations.cpp", "Lunex/src/Graph/Procedural.cpp", "Lunex/src/Graph/RampCurve.cpp",
         "Lunex/src/Plugins/PluginPackage.cpp", "Lunex/src/Plugins/PluginDescriptor.cpp",
         "Lunex/src/Project/Export/AssetPack.cpp", "Lunex/src/Project/GitRepository.cpp", "Lunex/src/Core/Platform.cpp"

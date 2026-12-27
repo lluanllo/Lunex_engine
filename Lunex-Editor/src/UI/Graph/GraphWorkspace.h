@@ -32,6 +32,7 @@ namespace Lunex::UI {
 			std::string Hints;                            // status bar below the canvas
 			// Socket types of a group interface
 			std::vector<std::pair<const char*, Graph::PinType>> InterfaceTypes;
+			bool ExtraFirst = false;                      // `sidebarExtra` above the details
 			bool RootInterface = false;                   // the root graph has an interface too (its parameters)
 			std::function<std::shared_ptr<Graph::NodeGraph>()> Root;   // graph being edited (null = none)
 			std::function<void()> OnChanged;              // an edit was committed to the graph
@@ -44,7 +45,7 @@ namespace Lunex::UI {
 		explicit GraphWorkspace(Config config);
 		~GraphWorkspace();
 
-		// Details on the left (then `sidebarExtra`), the canvas on the right, the shortcut hints below;
+		// Details on the left (and `sidebarExtra`), the canvas on the right, the shortcut hints below;
 		// true when the graph changed in the canvas
 		bool Draw(Graph::NodeGraph& graph, const char* emptyHint, float& sidebarRatio, const std::function<void()>& sidebarExtra = {});
 		// The selected node (or the group interface) of the graph shown in the canvas

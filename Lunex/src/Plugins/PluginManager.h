@@ -77,6 +77,9 @@ namespace Lunex::Plugins {
 	bool CompileForGame(const std::filesystem::path& assetDirectory, std::vector<std::filesystem::path>& dlls,
 		std::vector<std::filesystem::path>& leftOut, std::string& error);
 
+	// Every plugin of a project compiled (what has changed), loaded or not: with what is wrong in each one
+	std::vector<PluginInfo> CompileAll(const std::filesystem::path& assetDirectory);
+
 	// The sources of a plugin folder: the module first
 	std::vector<std::filesystem::path> SourcesOf(const PluginInfo& plugin);
 

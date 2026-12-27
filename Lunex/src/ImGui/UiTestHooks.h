@@ -35,7 +35,7 @@ namespace Lunex::UiTest {
 	void SetBeforeNewFrame(std::function<void()> callback);
 	void BeforeNewFrame();
 
-	// Picture of the main window as it is on screen (.bmp)
-	bool CaptureWindow(const std::filesystem::path& path);
+	// Picture of the frame that is being made, with the editor (.bmp): it is there when the frame ends
+	void CaptureFrame(const std::filesystem::path& path);
 
 }

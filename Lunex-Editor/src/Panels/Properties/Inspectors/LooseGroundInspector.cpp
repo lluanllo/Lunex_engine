@@ -38,6 +38,7 @@ namespace Lunex::Inspectors {
 				if (s.Milliseconds > 0.0) std::snprintf(text, sizeof(text), "%.2f ms a step, %d of %d tiles moving, %d things on it", s.Milliseconds, s.Awake, s.Tiles, s.Bodies);
 				else std::snprintf(text, sizeof(text), "%d cells of %.1f cm, %d triangles", s.Cells, s.Cell * 100.0f, s.Triangles);
 				TextStyled(text, TextVariant::Muted);
+				if (s.Flying || s.Lying) { std::snprintf(text, sizeof(text), "%d lumps flying, %d lying on it", s.Flying, s.Lying); TextStyled(text, TextVariant::Muted); }
 				if (s.NoGround) TextWrapped("There is no ground under it: put it on something, or give it more Reach.", TextVariant::Warning);
 				else if (s.Cell > c.CellSize * 1.05f) TextWrapped("It is too large for cells as small as asked for. Several smaller ones side by side can have them.", TextVariant::Muted);
 			}
@@ -73,6 +74,14 @@ namespace Lunex::Inspectors {
 			PropertyFloat("Falls", c.Falls, 0.05f, -1000.0f, 1000.0f, "Centimetres that fall on it each minute while playing, but under a roof or a thing. Below 0 it melts");
 			ComponentDrawer::EndIndent();
 
+			ComponentDrawer::DrawSectionHeader("", "Lumps");
+			ComponentDrawer::BeginIndent();
+			PropertySlider("Lumps", c.Lumps, 0.0f, 1.0f, "%.2f", "Of what is pushed aside, how much breaks off and flies. Where it lands it is ground again");
+			float lump = c.LumpSize * 100.0f;
+			if (PropertyFloat("Lump Size", lump, 0.05f, 0.2f, 50.0f, "Centimetres across, of a common one: there are smaller and larger ones")) c.LumpSize = lump * 0.01f;
+			PropertySlider("Stay", c.LumpsStay, 0.0f, 1.0f, "%.2f", "How many of them are still seen once they lie there: snow and gravel nearly all, dry sand few");
+			ComponentDrawer::EndIndent();
+
 			ComponentDrawer::DrawSectionHeader("", "Look");
 			ComponentDrawer::BeginIndent();
 			PropertyColor("Color", c.Color);
@@ -83,7 +92,7 @@ namespace Lunex::Inspectors {
 			float grain = c.Grain * 100.0f;
 			if (PropertyFloat("Grain", grain, 0.01f, 0.1f, 50.0f, "Centimetres, of the small bumps that are only drawn")) c.Grain = grain * 0.01f;
 			PropertySlider("Dust", c.Dust, 0.0f, 4.0f, "%.2f", "How much flies when something moves in it");
-			if (ImGui::IsItemHovered()) ImGui::SetTooltip("A material of your own on this entity is used instead of these.\nIts Color Attribute node says how packed it is (red), its thickness (green) and how deep the print is (blue)");
+			if (ImGui::IsItemHovered()) ImGui::SetTooltip("A material of your own on this entity is used instead of these.\nIts Color Attribute node says how packed it is (red), its thickness (green) how deep the print is (blue)\nand how stirred up it is (alpha)");
 			const auto& surfaces = Footsteps::Surfaces();
 			int at = 0;
 			std::vector<const char*> names;

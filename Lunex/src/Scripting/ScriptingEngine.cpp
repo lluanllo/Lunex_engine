@@ -82,6 +82,7 @@ namespace Lunex {
 		ScriptBindings::BindFireService();
 		ScriptBindings::BindForceService();
 		ScriptBindings::BindLooseGroundService();
+		ScriptBindings::BindTerrainService();
 		ScriptBindings::BindWaterService();
 		ScriptBindings::BindStyleService();
 		ScriptBindings::BindRigService();

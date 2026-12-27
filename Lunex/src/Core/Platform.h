@@ -35,4 +35,16 @@ namespace Lunex::Platform {
 	void FreeSharedLibrary(void* library);
 	std::string LastLibraryError();
 
+	// Held by one process at a time (the editor and a build from Visual Studio, over the same files). Waits for it.
+	// Linux: nothing, there is only one
+	class SharedLock {
+	public:
+		explicit SharedLock(const std::string& name);
+		~SharedLock();
+		SharedLock(const SharedLock&) = delete;
+		SharedLock& operator=(const SharedLock&) = delete;
+	private:
+		void* m_Handle = nullptr;
+	};
+
 }

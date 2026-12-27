@@ -7,6 +7,7 @@
 #include "Resources/Mesh/Model.h"
 #include "Geometry/Asset/GeometryNodesAsset.h"
 #include "Geometry/Conversion/ModelConversion.h"
+#include "Math/Spline.h"
 
 #include <algorithm>
 #include <set>
@@ -37,13 +38,22 @@ namespace Lunex::GeometryEvaluation {
 			return entt::null;
 		}
 
-		// Entity names Object Info nodes have written in, in the graph and its groups
-		void NamesInGraph(const Graph::NodeGraph& graph, std::set<std::string>& names) {
+		// Entity names written in the nodes that ask for one, in the graph and its groups. `ownTerrain`: a Sample
+		// Terrain may ask for the one of the entity
+		void NamesInGraph(const Graph::NodeGraph& graph, std::set<std::string>& names, bool& ownTerrain) {
 			for (const Graph::Node& node : graph.GetNodes()) {
-				if (node.Subgraph) NamesInGraph(*node.Subgraph, names);
-				if (node.TypeName != "Geo.ObjectInfo") continue;
-				if (const Graph::Pin* pin = node.FindInput("Object"); pin && !pin->StringValue.empty()) names.insert(pin->StringValue);
+				if (node.Subgraph) NamesInGraph(*node.Subgraph, names, ownTerrain);
+				const bool terrain = node.TypeName == "Geo.SampleTerrain";
+				if (!terrain && node.TypeName != "Geo.ObjectInfo") continue;
+				const Graph::Pin* pin = node.FindInput("Object");
+				if (pin && !pin->StringValue.empty()) names.insert(pin->StringValue);
+				else ownTerrain = ownTerrain || terrain;
 			}
+		}
+
+		std::shared_ptr<const Terrain::Heightfield> HeightsOf(entt::registry& registry, entt::entity e) {
+			const auto* terrain = registry.try_get<TerrainComponent>(e);
+			return terrain ? std::make_shared<const Terrain::Heightfield>(terrain->Heights) : nullptr;
 		}
 
 		GeometryObject ObjectNamed(Scene& scene, entt::registry& registry, entt::entity self, const std::string& selfName, const std::string& name, bool withGeometry) {
@@ -53,13 +63,26 @@ namespace Lunex::GeometryEvaluation {
 			object.Transform = scene.GetWorldTransform(Entity{ object.Entity, &scene });
 			const auto* mesh = registry.try_get<MeshComponent>(object.Entity);
 			object.MeshIdentity = mesh ? mesh->MeshModel.get() : nullptr;
-			if (!withGeometry || object.Entity == self) return object;
+			const auto* curve = registry.try_get<CurveComponent>(object.Entity);
+			Hasher version;
+			version.Add(VersionOf(curve));
+			if (const auto* terrain = registry.try_get<TerrainComponent>(object.Entity)) version.Add(terrain->Heights.GetRevision());
+			object.Version = version.Value;
+			if (!withGeometry) return object;
+			object.Heights = HeightsOf(registry, object.Entity);
+			if (object.Entity == self) return object;
 			// Two graphs reading each other would evaluate forever
 			if (const auto* nodes = registry.try_get<GeometryNodesComponent>(object.Entity)) {
 				const auto& deps = nodes->State.Dependencies;
 				object.ReadsBack = std::find(deps.begin(), deps.end(), selfName) != deps.end();
 			}
-			if (!object.ReadsBack && mesh && mesh->MeshModel) object.Geometry = GeometryOf(mesh->MeshModel, mesh->SubmeshMaterials());
+			if (object.ReadsBack) return object;
+			if (mesh && mesh->MeshModel) object.Geometry = GeometryOf(mesh->MeshModel, mesh->SubmeshMaterials());
+			if (curve) {
+				auto set = object.Geometry ? std::make_shared<Geo::GeometrySet>(*object.Geometry) : std::make_shared<Geo::GeometrySet>();
+				set->SetCurves(CurvesOf(*curve));
+				object.Geometry = std::move(set);
+			}
 			return object;
 		}
 	}
@@ -70,6 +93,29 @@ namespace Lunex::GeometryEvaluation {
 		return set;
 	}
 
+	Geo::Curves CurvesOf(const CurveComponent& curve) {
+		Geo::Curves out;
+		std::vector<glm::vec3> points;
+		if (curve.Kind == Math::SplineKind::Linear) for (const Math::SplinePoint& p : curve.Points) points.push_back(p.Position);
+		else if (const Math::Spline spline(curve.Points, curve.Kind, curve.Closed); !spline.Empty()) {
+			constexpr int kPerPoint = 16;
+			const int count = std::max(static_cast<int>(curve.Points.size()) * kPerPoint, 2);
+			// (closed: the last point would be the first one again)
+			for (int i = 0; i < count; i++) points.push_back(spline.PositionAt(spline.Length() * static_cast<float>(i) / static_cast<float>(curve.Closed ? count : count - 1)));
+		}
+		if (!points.empty()) out.AddCurve(points, curve.Closed);
+		return out;
+	}
+
+	uint64_t VersionOf(const CurveComponent* curve) {
+		if (!curve) return 0;
+		Hasher h;
+		for (const Math::SplinePoint& p : curve->Points) h.Add(p);
+		h.Add(curve->Kind);
+		h.Add(curve->Closed);
+		return h.Value;
+	}
+
 	GeometryEvaluationInputs Gather(Scene& scene, entt::registry& registry, entt::entity entity, const GeometryNodesComponent& component,
 		const GeometryNodes::GeometryNodesAsset& asset, const std::vector<std::string>& dependencies, bool forRun) {
 		const GeometryNodesState& state = component.State;
@@ -77,6 +123,7 @@ namespace Lunex::GeometryEvaluation {
 		in.GraphIdentity = asset.Graph.get();
 		in.GraphVersion = asset.Graph->GetVersion();
 		in.Source = state.Source.get();
+		in.SourceVersion = VersionOf(registry.try_get<CurveComponent>(entity));
 		in.Values = component.Values;
 		in.Texts = component.Texts;
 		in.Time = state.Time;
@@ -86,8 +133,15 @@ namespace Lunex::GeometryEvaluation {
 		if (forRun) {
 			in.Graph = std::make_shared<const Graph::NodeGraph>(*asset.Graph);
 			in.SourceGeometry = state.SourceGeometry;
+			if (const auto* curve = registry.try_get<CurveComponent>(entity)) {
+				auto set = in.SourceGeometry ? std::make_shared<Geo::GeometrySet>(*in.SourceGeometry) : std::make_shared<Geo::GeometrySet>();
+				set->SetCurves(CurvesOf(*curve));
+				in.SourceGeometry = std::move(set);
+			}
 			// Names that may reach Object Info: written in the graph, or given as the entity's text values
-			NamesInGraph(*in.Graph, names);
+			bool ownTerrain = false;
+			NamesInGraph(*in.Graph, names, ownTerrain);
+			if (ownTerrain) in.Heights = HeightsOf(registry, entity);
 			for (const auto& [socket, text] : component.Texts) if (!text.empty()) names.insert(text);
 		}
 		const auto* tag = registry.try_get<TagComponent>(entity);
@@ -106,6 +160,7 @@ namespace Lunex::GeometryEvaluation {
 		h.Add(in.GraphIdentity);
 		h.Add(in.GraphVersion);
 		h.Add(in.Source);
+		h.Add(in.SourceVersion);
 		for (const auto& [name, value] : in.Values) { h.Add(name); h.Add(value); }
 		for (const auto& [name, text] : in.Texts) { h.Add(name); h.Add(text); }
 		if (usesTime) h.Add(in.Time);
@@ -119,6 +174,7 @@ namespace Lunex::GeometryEvaluation {
 				if (object.Entity == entt::null) continue;
 				h.Add(object.Transform);
 				h.Add(object.MeshIdentity);
+				h.Add(object.Version);
 			}
 		}
 		return h.Value;

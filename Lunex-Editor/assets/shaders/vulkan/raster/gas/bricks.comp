@@ -29,6 +29,7 @@ void main() {
 		if (all(greaterThanEqual(q, ivec3(0))) && all(lessThan(q, n))) busy = B.W[D.Size.w + BrickOf(q)] != 0u;
 	}
 	for (int s = 0; s < D.Counts.x && !busy; s++) {
+		if (D.Sources[s].Shape.w > 2.5) continue;   // (particles: splat.comp adds theirs)
 		// (the box around the source, in bricks)
 		mat4 toGrid = inverse(D.Sources[s].ToShape);
 		vec3 middle = toGrid[3].xyz, reach = abs(toGrid[0].xyz) * D.Sources[s].Shape.x + abs(toGrid[1].xyz) * D.Sources[s].Shape.y + abs(toGrid[2].xyz) * D.Sources[s].Shape.z + 1.0;

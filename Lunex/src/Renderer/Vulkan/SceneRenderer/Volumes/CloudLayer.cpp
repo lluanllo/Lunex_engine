@@ -197,6 +197,8 @@ namespace Lunex::VulkanScene {
 		push.Wind.z = moved.x; push.Wind.w = moved.y;
 		// (a jump of the wind is another sky)
 		const bool history = in.KeepHistory && view.Valid && glm::length(moved) < 500.0f;
+		// (the march has no use for the place of the shadow map: what is lost at each scattering, and the variation)
+		push.Shadow = glm::vec4(c.Absorption * c.Absorption * 0.06f * (glm::vec3(1.0f) - c.AbsorptionColor), c.Variation);
 		push.Info = glm::ivec4(static_cast<int>(view.Frame++ & 1023), (VulkanContext::Get().HasDepthClipControl() ? 1 : 0) | (history ? 2 : 0),
 			std::clamp(Quality::Scaled(kViewSteps, Quality::Get().VolumeSteps), 16, 160), kLightSteps);
 		Run(cmd, March, in, march, push, *view.Traced);

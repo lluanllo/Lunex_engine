@@ -211,6 +211,21 @@ namespace Lunex::ComponentSerializers::Entries {
 				out << YAML::Key << "Resolution" << YAML::Value << c.Heights.GetResolution();
 				out << YAML::Key << "Size" << YAML::Value << c.Heights.GetSize();
 				out << YAML::Key << "Heights" << YAML::Value << Codec::Encode(c.Heights.GetHeights());
+				if (c.Craters > 0.0f) out << YAML::Key << "Craters" << YAML::Value << c.Craters;
+				if (!c.Mask.IsEmpty()) out << YAML::Key << "Mask" << YAML::Value << Codec::Encode(c.Mask.Values());
+				if (c.Layers.List.empty()) return;
+				out << YAML::Key << "ActiveLayer" << YAML::Value << c.Layers.Active;
+				out << YAML::Key << "Layers" << YAML::Value << YAML::BeginSeq;
+				for (const ::Lunex::Terrain::SculptLayer& layer : c.Layers.List) {
+					out << YAML::BeginMap;
+					out << YAML::Key << "Name" << YAML::Value << layer.Name;
+					out << YAML::Key << "Visible" << YAML::Value << layer.Visible;
+					out << YAML::Key << "Locked" << YAML::Value << layer.Locked;
+					out << YAML::Key << "Strength" << YAML::Value << layer.Strength;
+					out << YAML::Key << "Offsets" << YAML::Value << Codec::Encode(layer.Offsets);
+					out << YAML::EndMap;
+				}
+				out << YAML::EndSeq;
 			},
 			[](const YAML::Node& node, Entity entity) {
 				auto& c = entity.AddOrReplaceComponent<TerrainComponent>();
@@ -223,6 +238,24 @@ namespace Lunex::ComponentSerializers::Entries {
 					heights.clear();
 				}
 				c.Heights.Assign(resolution, size, std::move(heights));
+				c.Craters = node["Craters"].as<float>(0.0f);
+				const size_t count = static_cast<size_t>(resolution) * resolution;
+				std::vector<float> values;
+				if (const YAML::Node mask = node["Mask"]; mask && Codec::Decode(mask.as<std::string>(""), count, values)) c.Mask.Assign(c.Heights, std::move(values));
+				for (const YAML::Node& entry : node["Layers"]) {
+					::Lunex::Terrain::SculptLayer layer;
+					layer.Name = entry["Name"].as<std::string>("Layer");
+					layer.Visible = entry["Visible"].as<bool>(true);
+					layer.Locked = entry["Locked"].as<bool>(false);
+					layer.Strength = entry["Strength"].as<float>(1.0f);
+					if (!Codec::Decode(entry["Offsets"].as<std::string>(""), count, layer.Offsets)) {
+						LNX_LOG_WARN("TerrainComponent: the layer {0} could not be read, what it did stays in the ground", layer.Name);
+						continue;
+					}
+					c.Layers.List.push_back(std::move(layer));
+				}
+				const int active = node["ActiveLayer"].as<int>(-1);
+				c.Layers.Active = active < static_cast<int>(c.Layers.List.size()) ? active : -1;
 			});
 	}
 

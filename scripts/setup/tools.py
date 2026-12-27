@@ -1,4 +1,4 @@
-"""The programs the engine is built with: Git, Visual Studio 2022 (C++), CMake and the Vulkan SDK.
+"""The programs the engine is built with: Git, Visual Studio 2022 or 2026 (C++), CMake and the Vulkan SDK.
 What is missing is installed without questions (winget, or the official installer), then found again."""
 import glob
 import os
@@ -36,37 +36,43 @@ def ensure_git():
     return git
 
 
-# ---- Visual Studio 2022 with C++ ----
+# ---- Visual Studio 2022 or 2026 with C++ ----
 def visual_studio(require_cpp=True):
-    """Install path of the newest Visual Studio 2022 (with the C++ tools when require_cpp), or None."""
+    """Install path of the newest Visual Studio from 2022 on (with the C++ tools when require_cpp), or None."""
     if not os.path.isfile(VSWHERE):
         return None
-    args = [VSWHERE, "-latest", "-products", "*", "-version", "[17.0,18.0)", "-property", "installationPath"]
+    args = [VSWHERE, "-latest", "-products", "*", "-version", "[17.0,", "-property", "installationPath"]
     if require_cpp:
         args[1:1] = ["-requires", VS_CPP]
     path = shell.output(args).splitlines()
     return path[0] if path else None
 
 
+def major_version(vs_path):
+    """17 for Visual Studio 2022, 18 for 2026."""
+    text = shell.output([VSWHERE, "-path", vs_path, "-property", "installationVersion"])
+    return int(text.split(".")[0]) if text[:1].isdigit() else 17
+
+
 def ensure_visual_studio():
     path = visual_studio()
     if path:
-        console.ok(f"Visual Studio 2022 con C++: {path}")
+        console.ok(f"Visual Studio con C++: {path}")
         return path
     existing = visual_studio(require_cpp=False)
     if existing:
         # Visual Studio is there without the C++ desktop workload: the installer adds it
-        console.info("Visual Studio 2022 no tiene 'Desarrollo para el escritorio con C++': se anade...")
+        console.info("Visual Studio no tiene 'Desarrollo para el escritorio con C++': se anade...")
         installer = os.path.join(PROGRAM_FILES_X86, r"Microsoft Visual Studio\Installer\setup.exe")
         shell.run([installer, "modify", "--installPath", existing, "--add", VS_WORKLOAD, "--includeRecommended", "--passive", "--norestart"], check=False)
     else:
-        console.info("no hay Visual Studio 2022: se instala Community con C++ (varios GB, puede tardar mucho)...")
+        console.info("no hay Visual Studio 2022 ni 2026: se instala Community 2022 con C++ (varios GB, puede tardar mucho)...")
         winget_install("Microsoft.VisualStudio.2022.Community",
                        ["--override", f"--wait --passive --norestart --add {VS_WORKLOAD} --includeRecommended"])
     path = visual_studio()
     if not path:
-        console.fail("no se pudo instalar Visual Studio 2022 con C++: instalalo a mano (carga de trabajo 'Desarrollo para el escritorio con C++') y vuelve a ejecutar Setup.bat")
-    console.ok(f"Visual Studio 2022 con C++: {path}")
+        console.fail("no se pudo instalar Visual Studio con C++: instala 2022 o 2026 a mano (carga de trabajo 'Desarrollo para el escritorio con C++') y vuelve a ejecutar Setup.bat")
+    console.ok(f"Visual Studio con C++: {path}")
     return path
 
 
@@ -80,6 +86,8 @@ def ensure_cmake(vs_path):
     # Visual Studio brings one with its C++ tools for CMake
     bundled = os.path.join(vs_path, r"Common7\IDE\CommonExtensions\Microsoft\CMake\CMake\bin")
     cmake = shell.which("cmake", [bundled, os.path.join(PROGRAM_FILES, r"CMake\bin")])
+    if major_version(vs_path) >= 18 and os.path.isfile(os.path.join(bundled, "cmake.exe")):
+        cmake = os.path.join(bundled, "cmake.exe")   # (one on the PATH may be too old to know Visual Studio 2026)
     if not cmake:
         winget_install("Kitware.CMake")
         cmake = shell.which("cmake", [os.path.join(PROGRAM_FILES, r"CMake\bin")])

@@ -205,8 +205,8 @@ namespace Lunex::GameUI {
 					c.Unit = UILayout::CanvasScale(UILayout::ScaleMode::Fit, reference, V.Size, 0.0f);
 					if (!c.C) continue;
 					c.Opacity = c.C->Opacity;
-					c.Drawn = (c.C->Visible && c.Opacity > 0.0f) || IsOnly(c.Handle);
-					if (V.ScreenOf && c.C->Space == UICanvasComponent::SpaceType::Screen) c.Drawn = Holds(c.Handle, *V.ScreenOf);
+					c.Drawn = (c.C->Visible && c.Opacity > 0.0f && !S.IsHidden(c.Handle)) || IsOnly(c.Handle);
+					if (V.ScreenOf && c.C->Space == UICanvasComponent::SpaceType::Screen) c.Drawn = Holds(c.Handle, *V.ScreenOf) && !S.IsHidden(c.Handle);
 					if (c.C->Space == UICanvasComponent::SpaceType::Screen) {
 						const glm::vec2 margin = V.Size * std::clamp(c.C->SafeArea, 0.0f, 0.4f);
 						c.Rect = { V.Min.x + margin.x, V.Min.y + margin.y, V.Size.x - margin.x * 2.0f, V.Size.y - margin.y * 2.0f };
@@ -257,7 +257,7 @@ namespace Lunex::GameUI {
 				Entity entity{ h, &S };
 				Element& e = entity.GetComponent<Element>();
 				if (V.Running) ApplyBinding(e);
-				const bool visible = (e.Visible || IsOnly(h)) && (!V.Running || e.VisibleBinding.empty() || Condition(e.VisibleBinding));
+				const bool visible = ((e.Visible && !S.IsHidden(h)) || IsOnly(h)) && (!V.Running || e.VisibleBinding.empty() || Condition(e.VisibleBinding));
 				const bool effect = e.Effect != Element::ShowEffect::None && e.EffectTime > 0.0f;
 				if (!V.Running) e.Shown = 1.0f;
 				else {

@@ -512,7 +512,8 @@ namespace Lunex::RHI::Vk {
 		info.imageColorSpace = chosen.colorSpace;
 		info.imageExtent = extent;
 		info.imageArrayLayers = 1;
-		info.imageUsage = VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT;
+		m_SwapchainCanBeRead = (caps.supportedUsageFlags & VK_IMAGE_USAGE_TRANSFER_SRC_BIT) != 0;
+		info.imageUsage = VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT | (m_SwapchainCanBeRead ? VK_IMAGE_USAGE_TRANSFER_SRC_BIT : 0);
 		info.imageSharingMode = VK_SHARING_MODE_EXCLUSIVE;
 		info.preTransform = caps.currentTransform;
 		info.compositeAlpha = VK_COMPOSITE_ALPHA_OPAQUE_BIT_KHR;
@@ -631,6 +632,13 @@ namespace Lunex::RHI::Vk {
 		vkCmdPipelineBarrier2(cmd, &dep);
 	}
 
+	bool VulkanContext::CaptureNextFrame(std::function<void(int, int, std::vector<uint8_t>&&)> done) {
+		const bool known = m_SwapchainFormat == VK_FORMAT_B8G8R8A8_UNORM || m_SwapchainFormat == VK_FORMAT_R8G8B8A8_UNORM;
+		if (!m_SwapchainCanBeRead || !known) return false;
+		m_CaptureFrame = std::move(done);
+		return true;
+	}
+
 	void VulkanContext::EndFrame(const std::function<void(VkCommandBuffer)>& renderUI) {
 		if (!m_FrameActive) return;
 		FrameData& frame = m_Frames[m_FrameIndex];
@@ -655,7 +663,41 @@ namespace Lunex::RHI::Vk {
 		if (renderUI) renderUI(cmd);
 		vkCmdEndRendering(cmd);
 
-		ImageBarrier(cmd, image, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, VK_IMAGE_LAYOUT_PRESENT_SRC_KHR,
+		const auto capture = std::exchange(m_CaptureFrame, nullptr);
+		const VkExtent2D captured = m_SwapchainExtent;
+		const VkDeviceSize captureBytes = static_cast<VkDeviceSize>(captured.width) * captured.height * 4;
+		VkBuffer readback = VK_NULL_HANDLE;
+		Allocation readbackMemory;
+		if (capture) {
+			VkBufferCreateInfo info{ VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO };
+			info.size = captureBytes;
+			info.usage = VK_BUFFER_USAGE_TRANSFER_DST_BIT;
+			LNX_VK_CHECK(vkCreateBuffer(m_Device, &info, nullptr, &readback));
+			VkMemoryRequirements needs;
+			vkGetBufferMemoryRequirements(m_Device, readback, &needs);
+			readbackMemory = Allocate(needs, VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT | VK_MEMORY_PROPERTY_HOST_CACHED_BIT);
+			vkBindBufferMemory(m_Device, readback, readbackMemory.Memory, readbackMemory.Offset);
+			ImageBarrier(cmd, image, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
+				VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT, VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT, VK_PIPELINE_STAGE_2_COPY_BIT, VK_ACCESS_2_TRANSFER_READ_BIT);
+			VkBufferImageCopy copy{};
+			copy.imageSubresource = { VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1 };
+			copy.imageExtent = { captured.width, captured.height, 1 };
+			vkCmdCopyImageToBuffer(cmd, image, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, readback, 1, &copy);
+			VkBufferMemoryBarrier2 toHost{ VK_STRUCTURE_TYPE_BUFFER_MEMORY_BARRIER_2 };
+			toHost.srcStageMask = VK_PIPELINE_STAGE_2_COPY_BIT;
+			toHost.srcAccessMask = VK_ACCESS_2_TRANSFER_WRITE_BIT;
+			toHost.dstStageMask = VK_PIPELINE_STAGE_2_HOST_BIT;
+			toHost.dstAccessMask = VK_ACCESS_2_HOST_READ_BIT;
+			toHost.srcQueueFamilyIndex = toHost.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+			toHost.buffer = readback;
+			toHost.size = VK_WHOLE_SIZE;
+			VkDependencyInfo dependency{ VK_STRUCTURE_TYPE_DEPENDENCY_INFO };
+			dependency.bufferMemoryBarrierCount = 1;
+			dependency.pBufferMemoryBarriers = &toHost;
+			vkCmdPipelineBarrier2(cmd, &dependency);
+			ImageBarrier(cmd, image, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, VK_IMAGE_LAYOUT_PRESENT_SRC_KHR, VK_PIPELINE_STAGE_2_COPY_BIT, 0, VK_PIPELINE_STAGE_2_BOTTOM_OF_PIPE_BIT, 0);
+		}
+		else ImageBarrier(cmd, image, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, VK_IMAGE_LAYOUT_PRESENT_SRC_KHR,
 			VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT, VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT, VK_PIPELINE_STAGE_2_BOTTOM_OF_PIPE_BIT, 0);
 		vkEndCommandBuffer(cmd);
 
@@ -709,6 +751,19 @@ namespace Lunex::RHI::Vk {
 			FrameGeneration::Mark(FrameGeneration::Marker::PresentEnd);
 			m_Times.Present = static_cast<float>(Now() - t1);
 			if (r == VK_ERROR_OUT_OF_DATE_KHR || r == VK_SUBOPTIMAL_KHR) m_SwapchainDirty = true;
+		}
+		if (capture) {
+			LNX_VK_CHECK(vkWaitForFences(m_Device, 1, &frame.InFlight, VK_TRUE, UINT64_MAX));
+			std::vector<uint8_t> pixels(static_cast<size_t>(captureBytes));
+			std::memcpy(pixels.data(), readbackMemory.Mapped, pixels.size());
+			vkDestroyBuffer(m_Device, readback, nullptr);
+			Free(readbackMemory);
+			const bool swapped = m_SwapchainFormat == VK_FORMAT_B8G8R8A8_UNORM;
+			for (size_t i = 0; i < pixels.size(); i += 4) {
+				if (swapped) std::swap(pixels[i], pixels[i + 2]);
+				pixels[i + 3] = 255;
+			}
+			capture(static_cast<int>(captured.width), static_cast<int>(captured.height), std::move(pixels));
 		}
 		m_FrameActive = false;
 		m_FrameIndex = (m_FrameIndex + 1) % kFramesInFlight;

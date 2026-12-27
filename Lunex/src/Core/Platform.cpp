@@ -172,4 +172,19 @@ namespace Lunex::Platform {
 #endif
 	}
 
+	SharedLock::SharedLock([[maybe_unused]] const std::string& name) {
+#ifdef _WIN32
+		m_Handle = CreateMutexA(nullptr, FALSE, ("Local\\" + name).c_str());
+		if (m_Handle) WaitForSingleObject(m_Handle, INFINITE);
+#endif
+	}
+
+	SharedLock::~SharedLock() {
+#ifdef _WIN32
+		if (!m_Handle) return;
+		ReleaseMutex(m_Handle);
+		CloseHandle(m_Handle);
+#endif
+	}
+
 }

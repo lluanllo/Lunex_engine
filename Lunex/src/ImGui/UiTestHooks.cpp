@@ -39,10 +39,7 @@ namespace Lunex::UiTest {
 		if (s_BeforeNewFrame) s_BeforeNewFrame();
 	}
 
-	bool CaptureWindow(const std::filesystem::path& path) {
-		int width = 0, height = 0;
-		std::vector<uint8_t> rgba;
-		if (!Lunex::CaptureWindow(static_cast<GLFWwindow*>(Application::Get().GetWindow().GetNativeWindow()), width, height, rgba)) return false;
+	static void WriteBitmap(const std::filesystem::path& path, int width, int height, const std::vector<uint8_t>& rgba) {
 
 		// 24-bit BMP, bottom-up rows padded to 4 bytes
 		const uint32_t stride = (static_cast<uint32_t>(width) * 3 + 3) & ~3u;
@@ -60,7 +57,14 @@ namespace Lunex::UiTest {
 		put32(out, 40); put32(out, static_cast<uint32_t>(width)); put32(out, static_cast<uint32_t>(height));  // info header
 		put16(out, 1); put16(out, 24); put32(out, 0); put32(out, imageBytes); put32(out, 2835); put32(out, 2835); put32(out, 0); put32(out, 0);
 		out.write(reinterpret_cast<const char*>(pixels.data()), static_cast<std::streamsize>(pixels.size()));
-		return out.good();
+		if (!out.good()) LNX_LOG_ERROR("UI test: {0} could not be written", path.string());
+	}
+
+	void CaptureFrame(const std::filesystem::path& path) {
+		Lunex::CaptureFrame(static_cast<GLFWwindow*>(Application::Get().GetWindow().GetNativeWindow()), [path](int width, int height, std::vector<uint8_t>&& rgba) {
+			if (rgba.empty()) LNX_LOG_ERROR("UI test: the window could not be read for {0}", path.string());
+			else WriteBitmap(path, width, height, rgba);
+		});
 	}
 
 	void OnItemAdd(ImGuiContext* ctx, ImGuiID id, const ImRect& bb) {

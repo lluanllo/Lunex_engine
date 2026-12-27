@@ -273,6 +273,75 @@ namespace Lunex::DebugGizmos {
 		Renderer2D::DrawWireBox(place * glm::scale(glm::mat4(1.0f), glm::vec3(c.Size.x, 2.0f * c.Reach, c.Size.y)), { 0.95f, 0.85f, 0.55f, 0.25f });
 	}
 
+	namespace {
+		// The mask as few flat squares: large ones where it is the same all over, small ones at its edges
+		struct MaskVeil {
+			struct Square { int X, Z, Side; float Value, Lift; };   // Lift: how far the ground bulges over it
+			uint64_t Of = 0, Revision = 0, Ground = 0;
+			std::vector<Square> Squares;
+
+			void Build(const Terrain::Heightfield& heights, const std::vector<float>& mask, int smallest) {
+				Squares.clear();
+				const int cells = static_cast<int>(heights.GetResolution()) - 1;
+				int side = smallest;
+				while (side < cells) side *= 2;
+				Split(heights, mask, 0, 0, std::min(side, 1 << 12), smallest, cells);
+			}
+			static float Bulge(const Terrain::Heightfield& h, int x, int z, int x1, int z1) {
+				const float a = h.At(x, z), b = h.At(x1, z), d = h.At(x, z1), e = h.At(x1, z1);
+				float most = 0.0f;
+				for (int j = z; j <= z1; j++) for (int i = x; i <= x1; i++) {
+					// (the two triangles it is drawn with)
+					const float u = static_cast<float>(i - x) / static_cast<float>(x1 - x), v = static_cast<float>(j - z) / static_cast<float>(z1 - z);
+					const float flat = u + v <= 1.0f ? a + (b - a) * u + (d - a) * v : e + (d - e) * (1.0f - u) + (b - e) * (1.0f - v);
+					most = std::max(most, h.At(i, j) - flat);
+				}
+				return most;
+			}
+			void Split(const Terrain::Heightfield& h, const std::vector<float>& mask, int x, int z, int side, int smallest, int cells) {
+				if (x >= cells || z >= cells) return;
+				const int x1 = std::min(x + side, cells), z1 = std::min(z + side, cells);
+				float lo = 1.0f, hi = 0.0f, sum = 0.0f;
+				int count = 0;
+				for (int j = z; j <= z1; j++) for (int i = x; i <= x1; i++) { const float v = mask[h.Index(i, j)]; lo = std::min(lo, v); hi = std::max(hi, v); sum += v; count++; }
+				if (hi < 0.02f) return;
+				// (not too large either: it lies on the ground, which is not flat)
+				if (side <= smallest || (hi - lo < 0.08f && side <= smallest * 4)) { Squares.push_back({ x, z, side, sum / static_cast<float>(count), Bulge(h, x, z, x1, z1) }); return; }
+				const int half = side / 2;
+				for (int j = 0; j < 2; j++) for (int i = 0; i < 2; i++) Split(h, mask, x + i * half, z + j * half, half, smallest, cells);
+			}
+		};
+	}
+
+	void DrawTerrainMask(Scene& scene, Entity terrain) {
+		if (!terrain || !terrain.HasComponent<TerrainComponent>() || scene.IsHidden(terrain)) return;
+		const auto& c = terrain.GetComponent<TerrainComponent>();
+		if (c.Mask.IsEmpty()) return;
+		const Terrain::Heightfield& h = c.Heights;
+		const int cells = static_cast<int>(h.GetResolution()) - 1;
+		static MaskVeil s_Veil;
+		const uint64_t of = static_cast<uint64_t>(terrain.GetUUID());
+		if (s_Veil.Of != of || s_Veil.Revision != c.Mask.Revision() || s_Veil.Ground != h.GetRevision()) {
+			s_Veil.Of = of;
+			s_Veil.Revision = c.Mask.Revision();
+			s_Veil.Ground = h.GetRevision();
+			s_Veil.Build(h, c.Mask.Values(), std::max(cells / 128, 1));
+		}
+		const glm::mat4 world = scene.GetWorldTransform(terrain);
+		const float over = h.GetSpacing() * 0.12f + 0.01f;
+		const auto at = [&](int x, int z, float lift) {
+			x = std::min(x, cells); z = std::min(z, cells);
+			const glm::vec2 xz = h.SampleToLocal(static_cast<float>(x), static_cast<float>(z));
+			return glm::vec3(world * glm::vec4(xz.x, h.At(x, z) + over + lift, xz.y, 1.0f));
+		};
+		for (const MaskVeil::Square& s : s_Veil.Squares) {
+			const glm::vec3 a = at(s.X, s.Z, s.Lift), b = at(s.X + s.Side, s.Z, s.Lift), d = at(s.X, s.Z + s.Side, s.Lift), e = at(s.X + s.Side, s.Z + s.Side, s.Lift);
+			const glm::vec4 color(0.75f, 0.08f, 0.10f, 0.5f * s.Value);
+			Renderer2D::DrawTriangle(a, d, b, color);
+			Renderer2D::DrawTriangle(b, d, e, color);
+		}
+	}
+
 	void DrawSoftBody(Scene& scene, Entity active) {
 		if (!active || !active.HasComponent<SoftBodyComponent>() || scene.IsHidden(active)) return;
 		auto& soft = active.GetComponent<SoftBodyComponent>();

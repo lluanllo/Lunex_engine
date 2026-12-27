@@ -9,6 +9,7 @@ SOLUTION = "Lunex-Engine.sln"
 
 
 def generate():
+    # (also for Visual Studio 2026: the projects use the toolset of the one that opens them)
     shell.run([PREMAKE, "vs2022"], quiet=True)
     if not os.path.isfile(SOLUTION):
         console.fail("premake no genero Lunex-Engine.sln")
@@ -17,7 +18,7 @@ def generate():
 
 def build(msbuild, config):
     if not msbuild:
-        console.fail("no se encontro MSBuild de Visual Studio 2022")
+        console.fail("no se encontro MSBuild de Visual Studio")
     console.info(f"compilando {config} (la primera vez tarda varios minutos)...")
     code = shell.run([msbuild, SOLUTION, "/m", "/nologo", "/v:minimal", f"/p:Configuration={config}", "/p:Platform=x64"], check=False)
     if code != 0:

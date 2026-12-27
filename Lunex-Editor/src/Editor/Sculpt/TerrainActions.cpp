@@ -74,7 +74,11 @@ namespace Lunex::TerrainActions {
 
 	void SetResolution(Entity terrain, uint32_t resolution) {
 		if (!terrain || !terrain.HasComponent<TerrainComponent>()) return;
-		terrain.GetComponent<TerrainComponent>().Heights.Resample(resolution);
+		auto& c = terrain.GetComponent<TerrainComponent>();
+		const Terrain::Heightfield before(c.Heights.GetResolution(), c.Heights.GetSize());   // (its grid is all the mask asks for)
+		c.Heights.Resample(resolution);
+		c.Mask.Resample(before, c.Heights);
+		c.Layers.Resample(static_cast<int>(before.GetResolution()), static_cast<int>(c.Heights.GetResolution()));
 	}
 
 }

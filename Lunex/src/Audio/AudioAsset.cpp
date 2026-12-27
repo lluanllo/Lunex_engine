@@ -1,5 +1,6 @@
 #include "stpch.h"
 #include "AudioAsset.h"
+#include "SoundGraph.h"
 
 #include "Project/Project.h"
 #include "Log/Log.h"
@@ -122,6 +123,116 @@ namespace Lunex {
 #define LNX_AUDIO_FIELDS(F) F(Volume) F(VolumeRandom) F(Pitch) F(PitchRandom) F(Loop) F(Stream) F(FadeIn) F(FadeOut) F(Delay) F(Priority) F(MaxInstances) F(Bus)
 #define LNX_AUDIO_SPATIAL(F) F(Enabled) F(MinDistance) F(MaxDistance) F(RolloffFactor) F(Doppler) F(ConeInner) F(ConeOuter) F(ConeOuterGain) F(Occlusion)
 
+	void WriteSpatial(YAML::Emitter& out, const AudioSpatial& spatial) {
+		out << YAML::Key << "Rolloff" << YAML::Value << static_cast<int>(spatial.Rolloff);
+#define LNX_EMIT(name) out << YAML::Key << #name << YAML::Value << spatial.name;
+		LNX_AUDIO_SPATIAL(LNX_EMIT)
+#undef LNX_EMIT
+	}
+
+	void ReadSpatial(const YAML::Node& node, AudioSpatial& spatial) {
+		spatial.Rolloff = static_cast<AudioRolloff>(node["Rolloff"].as<int>(0));
+#define LNX_READ(name) if (node[#name]) spatial.name = node[#name].as<std::decay_t<decltype(spatial.name)>>(spatial.name);
+		LNX_AUDIO_SPATIAL(LNX_READ)
+#undef LNX_READ
+	}
+
+	std::shared_ptr<Sound::Program> AudioAsset::GetProgram() const {
+		if (!Nodes) return nullptr;
+		if (!m_Program || m_ProgramVersion != Nodes->GetVersion()) {
+			auto program = Sound::Compile(*Nodes);
+			// Whose turn it is goes on
+			if (m_Program && m_Program->SameShape(*program)) program->Turns = m_Program->Turns;
+			m_Program = std::move(program);
+			m_ProgramVersion = Nodes->GetVersion();
+		}
+		return m_Program;
+	}
+
+	std::string AudioAsset::FirstFile() const {
+		if (const auto program = GetProgram()) return program->Files.empty() ? std::string() : program->Files.front();
+		return Clips.empty() ? std::string() : Clips.front().Path;
+	}
+
+	void AudioAsset::MakeGraph() {
+		using namespace Graph;
+		Nodes = Sound::CreateGraph();
+		NodeGraph& g = *Nodes;
+		const auto link = [&g](ID from, ID to, const std::string& input) {
+			const Node* a = g.FindNode(from);
+			const Node* b = g.FindNode(to);
+			const Pin* pin = b ? b->FindInput(input) : nullptr;
+			if (a && pin) g.Connect(a->Outputs[0].PinID, pin->PinID);
+		};
+		const auto number = [&g](ID node, const char* input, float value) { if (Pin* p = g.FindNode(node)->FindInput(input)) p->DefaultValue.x = value; };
+		// One of these clips, in the order of the asset
+		const auto choose = [&](const std::vector<const Clip*>& clips, float y) -> ID {
+			std::vector<ID> nodes;
+			for (size_t i = 0; i < clips.size() && i < 12; i++) {
+				Node* n = g.AddNode(Sound::ClipType, { -420.0f, y + static_cast<float>(i) * 300.0f });
+				n->Properties["File"] = clips[i]->Path;
+				n->Properties["From"] = std::to_string(clips[i]->Slice.From);
+				n->Properties["To"] = std::to_string(clips[i]->Slice.To);
+				nodes.push_back(n->NodeID);
+				number(nodes.back(), "Volume", clips[i]->Volume);
+			}
+			if (nodes.size() < 2) return nodes.empty() ? 0 : nodes[0];
+			Node* random = g.AddNode("Sound.Random", { -140.0f, y });
+			const ID id = random->NodeID;
+			random->Properties["Order"] = Mode == PlayMode::Shuffle ? "No repeats" : Mode == PlayMode::Sequence ? "In order" : "Random";
+			random->Properties["Inputs"] = std::to_string(nodes.size());
+			g.SyncSockets(*random);
+			for (size_t i = 0; i < nodes.size(); i++) {
+				link(nodes[i], id, "Sound " + std::to_string(i + 1));
+				number(id, ("Chance " + std::to_string(i + 1)).c_str(), std::clamp(clips[i]->Weight, 0.0f, 1.0f));
+			}
+			return id;
+		};
+		ID last = 0;
+		if (SwitchGroup.empty()) {
+			std::vector<const Clip*> all;
+			for (const Clip& c : Clips) all.push_back(&c);
+			last = choose(all, 0.0f);
+		}
+		else {
+			std::vector<std::string> cases;
+			for (const Clip& c : Clips) if (!c.Switch.empty() && std::find(cases.begin(), cases.end(), c.Switch) == cases.end()) cases.push_back(c.Switch);
+			Node* sw = g.AddNode("Sound.Switch", { 80.0f, 0.0f });
+			last = sw->NodeID;
+			sw->Properties["Inputs"] = std::to_string(std::clamp<size_t>(cases.size(), 2, 12));
+			g.SyncSockets(*sw);
+			g.FindNode(last)->FindInput("Group")->StringValue = SwitchGroup;
+			float y = 0.0f;
+			for (size_t i = 0; i <= cases.size() && i <= 12; i++) {
+				const std::string name = i ? cases[i - 1] : std::string();
+				std::vector<const Clip*> some;
+				for (const Clip& c : Clips) if (c.Switch == name) some.push_back(&c);
+				const ID from = choose(some, y);
+				y += static_cast<float>(some.size()) * 300.0f;
+				if (!from) continue;
+				if (i) g.FindNode(last)->FindInput("Case " + std::to_string(i))->StringValue = name;
+				link(from, last, i ? "Sound " + std::to_string(i) : "Any other");
+			}
+		}
+		// What followed a game parameter
+		float x = 300.0f;
+		for (const Modulation& m : Modulations) {
+			const ID parameter = g.AddNode("Sound.Parameter", { x - 380.0f, -330.0f })->NodeID, map = g.AddNode("Sound.MapRange", { x - 190.0f, -330.0f })->NodeID, adjust = g.AddNode("Sound.Adjust", { x, 0.0f })->NodeID;
+			g.FindNode(parameter)->FindInput("Name")->StringValue = m.Parameter;
+			number(map, "From Min", m.InMin); number(map, "From Max", m.InMax); number(map, "To Min", m.OutMin); number(map, "To Max", m.OutMax);
+			link(parameter, map, "Value");
+			link(map, adjust, m.What == Modulation::Target::Pitch ? "Pitch" : "Volume");
+			if (last) link(last, adjust, "Sound");
+			last = adjust;
+			x += 240.0f;
+		}
+		Node* output = g.FindNodeByType(Sound::OutputType);
+		output->Position = { x, 0.0f };
+		if (last) link(last, output->NodeID, "Sound");
+		Modulations.clear();
+		g.Touch();
+	}
+
 	std::string AudioAsset::ToText() const {
 		YAML::Emitter out;
 		out << YAML::BeginMap << YAML::Key << "Audio" << YAML::BeginMap;
@@ -135,6 +246,7 @@ namespace Lunex {
 		for (const Clip& c : Clips) {
 			out << YAML::Flow << YAML::BeginMap << YAML::Key << "Path" << YAML::Value << c.Path << YAML::Key << "Weight" << YAML::Value << c.Weight << YAML::Key << "Volume" << YAML::Value << c.Volume;
 			if (!c.Switch.empty()) out << YAML::Key << "Switch" << YAML::Value << c.Switch;
+			if (!c.Slice.IsWhole()) out << YAML::Key << "From" << YAML::Value << c.Slice.From << YAML::Key << "To" << YAML::Value << c.Slice.To;
 			out << YAML::EndMap;
 		}
 		out << YAML::EndSeq;
@@ -145,12 +257,15 @@ namespace Lunex {
 					<< YAML::Key << "InMin" << YAML::Value << m.InMin << YAML::Key << "InMax" << YAML::Value << m.InMax << YAML::Key << "OutMin" << YAML::Value << m.OutMin << YAML::Key << "OutMax" << YAML::Value << m.OutMax << YAML::EndMap;
 			out << YAML::EndSeq;
 		}
+		if (!Attenuation.empty()) out << YAML::Key << "Attenuation" << YAML::Value << Attenuation;
 		out << YAML::Key << "Spatial" << YAML::BeginMap;
-		out << YAML::Key << "Rolloff" << YAML::Value << static_cast<int>(Spatial.Rolloff);
-#define LNX_EMIT(name) out << YAML::Key << #name << YAML::Value << Spatial.name;
-		LNX_AUDIO_SPATIAL(LNX_EMIT)
-#undef LNX_EMIT
-		out << YAML::EndMap << YAML::EndMap << YAML::EndMap;
+		WriteSpatial(out, Spatial);
+		out << YAML::EndMap;
+		if (Nodes) {
+			out << YAML::Key << "NodeGraph" << YAML::Value;
+			Nodes->Serialize(out);
+		}
+		out << YAML::EndMap << YAML::EndMap;
 		return out.c_str();
 	}
 
@@ -164,7 +279,7 @@ namespace Lunex {
 #undef LNX_READ
 			SwitchGroup = root["SwitchGroup"].as<std::string>("");
 			Clips.clear();
-			for (const auto& c : root["Clips"]) Clips.push_back({ c["Path"].as<std::string>(""), c["Weight"].as<float>(1.0f), c["Volume"].as<float>(1.0f), c["Switch"].as<std::string>("") });
+			for (const auto& c : root["Clips"]) Clips.push_back({ c["Path"].as<std::string>(""), c["Weight"].as<float>(1.0f), c["Volume"].as<float>(1.0f), c["Switch"].as<std::string>(""), { c["From"].as<float>(0.0f), c["To"].as<float>(0.0f) } });
 			Modulations.clear();
 			for (const auto& m : root["Modulations"]) {
 				Modulation mod;
@@ -174,12 +289,14 @@ namespace Lunex {
 				mod.OutMin = m["OutMin"].as<float>(1.0f); mod.OutMax = m["OutMax"].as<float>(1.0f);
 				if (!mod.Parameter.empty()) Modulations.push_back(mod);
 			}
-			if (const YAML::Node s = root["Spatial"]) {
-				Spatial.Rolloff = static_cast<AudioRolloff>(s["Rolloff"].as<int>(0));
-#define LNX_READ(name) if (s[#name]) Spatial.name = s[#name].as<std::decay_t<decltype(Spatial.name)>>(Spatial.name);
-				LNX_AUDIO_SPATIAL(LNX_READ)
-#undef LNX_READ
+			if (const YAML::Node s = root["Spatial"]) ReadSpatial(s, Spatial);
+			Attenuation = root["Attenuation"].as<std::string>("");
+			// (the same object stays: the editor has it open)
+			if (const YAML::Node graph = root["NodeGraph"]) {
+				if (!Nodes) Nodes = std::make_shared<Graph::NodeGraph>(&Sound::Registry());
+				if (Nodes->Deserialize(graph)) Nodes->SyncSocketsDeep();
 			}
+			else Nodes.reset();
 			return true;
 		}
 		catch (const YAML::Exception& e) {
@@ -192,7 +309,10 @@ namespace Lunex {
 		std::error_code ec;
 		std::filesystem::create_directories(Path.parent_path(), ec);
 		std::ofstream file(Path, std::ios::trunc);
-		return static_cast<bool>(file << ToText());
+		if (!(file << ToText())) return false;
+		file.close();
+		m_Time = std::filesystem::last_write_time(Path, ec);   // what is here is what is there: it is not read again
+		return true;
 	}
 
 	bool AudioAsset::Load() {

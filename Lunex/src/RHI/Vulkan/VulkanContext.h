@@ -79,6 +79,9 @@ namespace Lunex::RHI::Vk {
 		bool BeginFrame();
 		// Records `renderUI` into the swapchain image, submits and presents.
 		void EndFrame(const std::function<void(VkCommandBuffer)>& renderUI);
+		// The next frame as it is given to the window (RGBA, rows from the top): without what other programs draw over it.
+		// `done` is called when its commands are finished, inside EndFrame. False: this surface does not allow it
+		bool CaptureNextFrame(std::function<void(int width, int height, std::vector<uint8_t>&& rgba)> done);
 		const FrameTimes& GetFrameTimes() const { return m_LastTimes; }   // of the last frame
 		bool IsFrameActive() const { return m_FrameActive; }
 		VkCommandBuffer GetCommandBuffer() const { return m_Frames[m_FrameIndex].Cmd; }
@@ -209,6 +212,8 @@ namespace Lunex::RHI::Vk {
 		uint32_t m_FrameIndex = 0;
 		uint64_t m_FrameNumber = 0;
 		uint32_t m_ImageIndex = 0;
+		std::function<void(int, int, std::vector<uint8_t>&&)> m_CaptureFrame;
+		bool m_SwapchainCanBeRead = false;
 		bool m_FrameActive = false;
 
 		VkCommandPool m_UploadPool = VK_NULL_HANDLE;

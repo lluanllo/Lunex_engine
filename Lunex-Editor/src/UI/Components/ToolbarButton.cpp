@@ -17,22 +17,26 @@ namespace Lunex::UI {
 		// adds frame padding, text buttons don't: mixed toolbars used to look uneven)
 		const ImVec2 p = ImGui::GetCursorScreenPos();
 		const ImVec2 size(props.Size, props.Size);
-		bool clicked = ImGui::InvisibleButton("##tb", size);
+		bool clicked = ImGui::InvisibleButton(props.Id.empty() ? "##tb" : props.Id.c_str(), size);
 		const bool hovered = ImGui::IsItemHovered();
 		const bool held = ImGui::IsItemActive();
 
-		Color bg = props.IsSelected
+		Color bg = props.IsSelected && !props.OutlineSelected
 			? (hovered ? ToolbarButtonColors::ButtonSelectedHover() : ToolbarButtonColors::ButtonSelected())
 			: (held ? ToolbarButtonColors::ButtonActive() : hovered ? ToolbarButtonColors::ButtonHover() : ToolbarButtonColors::ButtonBg());
 		ImDrawList* dl = ImGui::GetWindowDrawList();
 		const ImVec2 q(p.x + size.x, p.y + size.y);
 		dl->AddRectFilled(p, q, ImGui::GetColorU32(bg.ToImVec4()), ToolbarButtonSizing::ButtonRounding);
+		if (props.IsSelected && props.OutlineSelected) {
+			dl->AddRectFilled(p, q, ImGui::GetColorU32(Colors::Primary().WithAlpha(0.22f).ToImVec4()), ToolbarButtonSizing::ButtonRounding);
+			dl->AddRect(p, q, ImGui::GetColorU32(Colors::Primary().ToImVec4()), ToolbarButtonSizing::ButtonRounding, 0, 2.0f);
+		}
 
 		const Color tint = props.IsEnabled ? props.Tint : props.Tint.WithAlpha(0.4f);
 		if (props.Icon && props.Icon->GetRendererID() != 0) {
-			const float pad = std::round(props.Size * 0.18f);
+			const float pad = std::round(props.Size * props.IconPadding);
 			dl->AddImage((ImTextureID)(intptr_t)props.Icon->GetRendererID(), ImVec2(p.x + pad, p.y + pad), ImVec2(q.x - pad, q.y - pad),
-				ImVec2(0, 0), ImVec2(1, 1), ImGui::GetColorU32(tint.ToImVec4()));
+				ImVec2(0, 1), ImVec2(1, 0), ImGui::GetColorU32(tint.ToImVec4()));   // (textures keep their first row at the bottom)
 		}
 		else if (props.FallbackText) {
 			const ImVec2 ts = ImGui::CalcTextSize(props.FallbackText);

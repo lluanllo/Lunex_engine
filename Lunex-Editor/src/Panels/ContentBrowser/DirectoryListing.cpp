@@ -17,6 +17,13 @@ namespace Lunex {
 			return text;
 		}
 
+		// What the compiler leaves beside the scripts (bin/Release, bin/Debug): not something to work with
+		bool IsBuildOutput(const std::filesystem::path& path) {
+			if (path.filename() != "bin" && path.filename() != "bin-int") return false;
+			std::error_code error;
+			return std::filesystem::is_directory(path / "Release", error) || std::filesystem::is_directory(path / "Debug", error);
+		}
+
 		DirectoryEntry Describe(const std::filesystem::directory_entry& entry) {
 			std::error_code error;
 			DirectoryEntry item;
@@ -24,7 +31,7 @@ namespace Lunex {
 			item.IsDirectory = entry.is_directory(error);
 			if (item.IsDirectory) {
 				for (auto it = std::filesystem::directory_iterator(item.Path, error); !error && it != std::filesystem::directory_iterator(); it.increment(error))
-					item.ChildCount++;
+					if (!IsBuildOutput(it->path())) item.ChildCount++;
 			}
 			else {
 				item.Size = entry.file_size(error);
@@ -42,7 +49,7 @@ namespace Lunex {
 		bool HasFolders(const std::filesystem::path& directory) {
 			std::error_code error;
 			for (auto it = std::filesystem::directory_iterator(directory, error); !error && it != std::filesystem::directory_iterator(); it.increment(error))
-				if (it->is_directory(error)) return true;
+				if (it->is_directory(error) && !IsBuildOutput(it->path())) return true;
 			return false;
 		}
 	}
@@ -64,7 +71,7 @@ namespace Lunex {
 		list.Generation = m_Generation;
 		std::error_code error;
 		for (auto it = std::filesystem::directory_iterator(directory, error); !error && it != std::filesystem::directory_iterator(); it.increment(error))
-			if (it->is_directory(error)) list.Folders.push_back({ it->path(), HasFolders(it->path()) });
+			if (it->is_directory(error) && !IsBuildOutput(it->path())) list.Folders.push_back({ it->path(), HasFolders(it->path()) });
 		std::sort(list.Folders.begin(), list.Folders.end(), [](const FolderEntry& a, const FolderEntry& b) {
 			return Lower(a.Path.filename().string()) < Lower(b.Path.filename().string());
 		});
@@ -81,8 +88,10 @@ namespace Lunex {
 		const std::string wanted = Lower(text);
 		std::error_code error;
 		for (auto it = std::filesystem::recursive_directory_iterator(directory, std::filesystem::directory_options::skip_permission_denied, error);
-			!error && it != std::filesystem::recursive_directory_iterator() && m_Found.size() < kMostFound; it.increment(error))
+			!error && it != std::filesystem::recursive_directory_iterator() && m_Found.size() < kMostFound; it.increment(error)) {
+			if (IsBuildOutput(it->path())) { it.disable_recursion_pending(); continue; }
 			if (Lower(it->path().filename().string()).find(wanted) != std::string::npos) m_Found.push_back(Describe(*it));
+		}
 		Sort(m_Found);
 		return m_Found;
 	}
@@ -90,7 +99,7 @@ namespace Lunex {
 	std::vector<DirectoryEntry> DirectoryListing::Read(const std::filesystem::path& directory) {
 		std::vector<DirectoryEntry> entries;
 		std::error_code error;
-		for (const auto& entry : std::filesystem::directory_iterator(directory, error)) entries.push_back(Describe(entry));
+		for (const auto& entry : std::filesystem::directory_iterator(directory, error)) if (!IsBuildOutput(entry.path())) entries.push_back(Describe(entry));
 		Sort(entries);
 		return entries;
 	}

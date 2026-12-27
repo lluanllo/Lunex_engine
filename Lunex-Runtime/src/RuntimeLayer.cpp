@@ -450,17 +450,15 @@ namespace Lunex {
 		LNX_LOG_INFO("Window: {0}x{1}", rect[2], rect[3]);
 	}
 
-	// What the window shows (automated runs, --screenshot): the last presented frame
+	// The frame that is being made (automated runs, --screenshot)
 	void RuntimeLayer::TakeScreenshot() {
-		int width = 0, height = 0;
-		std::vector<uint8_t> pixels;
-		if (!CaptureWindow(NativeWindow(), width, height, pixels)) { LNX_LOG_ERROR("Runtime: could not read the window for the screenshot"); return; }
-
-		std::error_code ec;
-		std::filesystem::create_directories(m_Boot.Screenshot.parent_path(), ec);
-		if (stbi_write_png(m_Boot.Screenshot.string().c_str(), width, height, 4, pixels.data(), width * 4))
-			LNX_LOG_INFO("Runtime: screenshot {0}", m_Boot.Screenshot.string());
-		else LNX_LOG_ERROR("Runtime: could not write {0}", m_Boot.Screenshot.string());
+		CaptureFrame(NativeWindow(), [file = m_Boot.Screenshot](int width, int height, std::vector<uint8_t>&& pixels) {
+			if (pixels.empty()) { LNX_LOG_ERROR("Runtime: could not read the window for the screenshot"); return; }
+			std::error_code ec;
+			std::filesystem::create_directories(file.parent_path(), ec);
+			if (stbi_write_png(file.string().c_str(), width, height, 4, pixels.data(), width * 4)) LNX_LOG_INFO("Runtime: screenshot {0}", file.string());
+			else LNX_LOG_ERROR("Runtime: could not write {0}", file.string());
+		});
 	}
 
 }

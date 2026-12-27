@@ -1,6 +1,7 @@
 #include "stpch.h"
 #include "TerrainMesh.h"
 
+#include "Core/JobSystem/JobSystem.h"
 #include "Resources/Mesh/Mesh.h"
 #include "Resources/Mesh/Model.h"
 
@@ -24,23 +25,30 @@ namespace Lunex::Terrain {
 		const SampleRect touched = layout ? heights.All() : dirty.Grown(1, static_cast<int>(m_Resolution));
 		const glm::ivec2 first = glm::max((touched.Min - 1) / kChunkCells, glm::ivec2(0));
 		const glm::ivec2 last = glm::min(touched.Max / kChunkCells, glm::ivec2(perSide - 1));
-		for (int cz = first.y; cz <= last.y; cz++)
-			for (int cx = first.x; cx <= last.x; cx++)
-				m_Chunks[static_cast<size_t>(cz) * perSide + cx] = BuildChunk(heights, cx, cz);
+		// The vertices on every core; the meshes, which go to the GPU, here
+		struct Chunk { std::vector<Vertex> Vertices; std::vector<uint32_t> Indices; };
+		const int wide = last.x - first.x + 1, count = wide * (last.y - first.y + 1);
+		std::vector<Chunk> chunks(static_cast<size_t>(count));
+		const auto build = [&](uint32_t i) { BuildChunk(heights, first.x + static_cast<int>(i) % wide, first.y + static_cast<int>(i) / wide, chunks[i].Vertices, chunks[i].Indices); };
+		if (count > 3 && JobSystem::IsInitialized()) JobSystem::Get().Wait(JobSystem::Get().ParallelFor(0, static_cast<uint32_t>(count), build, 1));
+		else for (int i = 0; i < count; i++) build(static_cast<uint32_t>(i));
+		for (int i = 0; i < count; i++) {
+			m_Chunks[static_cast<size_t>(first.y + i / wide) * perSide + first.x + i % wide] = CreateRef<Mesh>(chunks[i].Vertices, chunks[i].Indices);
+			chunks[i] = {};
+		}
 
 		// A new model: whoever holds the old one (geometry nodes reading it) sees the change
 		m_Model = Model::CreateFromMeshes(m_Chunks);
 		return true;
 	}
 
-	Ref<Mesh> TerrainMesh::BuildChunk(const Heightfield& heights, int cx, int cz) const {
+	void TerrainMesh::BuildChunk(const Heightfield& heights, int cx, int cz, std::vector<Vertex>& vertices, std::vector<uint32_t>& indices) {
 		const int last = static_cast<int>(heights.GetResolution()) - 1;
 		const int x0 = cx * kChunkCells, z0 = cz * kChunkCells;
 		const int x1 = std::min(x0 + kChunkCells, last), z1 = std::min(z0 + kChunkCells, last);
 		const int width = x1 - x0 + 1, depth = z1 - z0 + 1;
 		const float inv = 1.0f / static_cast<float>(last);
 
-		std::vector<Vertex> vertices;
 		vertices.reserve(static_cast<size_t>(width) * depth);
 		for (int z = z0; z <= z1; z++)
 			for (int x = x0; x <= x1; x++) {
@@ -55,7 +63,6 @@ namespace Lunex::Terrain {
 				vertices.push_back(v);
 			}
 
-		std::vector<uint32_t> indices;
 		indices.reserve(static_cast<size_t>(width - 1) * (depth - 1) * 6);
 		for (int z = 0; z + 1 < depth; z++)
 			for (int x = 0; x + 1 < width; x++) {
@@ -63,7 +70,6 @@ namespace Lunex::Terrain {
 				// Counter-clockwise seen from above
 				indices.insert(indices.end(), { d, c, b, b, a, d });
 			}
-		return CreateRef<Mesh>(vertices, indices);
 	}
 
 }

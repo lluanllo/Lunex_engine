@@ -286,10 +286,13 @@ namespace Lunex {
 
 		ImGui::SetNextItemWidth(100.0f);
 		ImGui::DragFloat("##Radius", &brush.Radius, 0.05f, 0.05f, 10000.0f, "Radius %.2f");
-		Tip("Radius in terrain units ([ and ])");
+		Tip("Radius in terrain units ([ and ], or hold F and move the mouse sideways)");
 		next(120.0f);
 		UI::SliderFloat("##Strength", &brush.Strength, 0.0f, 1.0f, "Strength %.2f");
-		Tip("Strength (Shift+[ and ])");
+		Tip("Strength (Shift+[ and ], or hold F and move the mouse up and down)");
+		next(115.0f);
+		UI::SliderFloat("##Hardness", &brush.Hardness, 0.0f, 0.95f, "Hardness %.2f");
+		Tip("How much of the brush has the full effect before it fades: the inner ring");
 		next(110.0f);
 		if (ImGui::BeginCombo("##Falloff", Brushes::FalloffName(brush.Falloff))) {
 			for (int i = 0; i < static_cast<int>(BrushFalloff::Count); i++) {
@@ -299,15 +302,18 @@ namespace Lunex {
 			ImGui::EndCombo();
 		}
 		Tip("How the effect fades towards the edge of the brush");
-		next(110.0f);
-		UI::SliderFloat("##Spacing", &brush.Spacing, 0.02f, 1.0f, "Spacing %.2f");
-		Tip("Distance between dabs, as a fraction of the radius");
 
 		switch (brush.Type) {
 			case BrushType::Noise:
 				next(120.0f);
 				ImGui::DragFloat("##NoiseScale", &brush.NoiseScale, 0.001f, 0.001f, 10.0f, "Noise Scale %.3f");
 				Tip("Bumps per unit: small values, big bumps");
+				break;
+			case BrushType::Layer:
+			case BrushType::Stamp:
+				next(110.0f);
+				ImGui::DragFloat("##Height", &brush.Height, 0.05f, 0.01f, 10000.0f, "Height %.2f");
+				Tip(brush.Type == BrushType::Layer ? "How thick the layer is" : "How high the white of the texture stands");
 				break;
 			case BrushType::Terrace:
 				next(110.0f);
@@ -330,6 +336,15 @@ namespace Lunex {
 			default:
 				break;
 		}
+		// What is on besides the brush
+		auto mark = [](const char* text, const char* about) {
+			ImGui::SameLine(0.0f, 10.0f);
+			ImGui::AlignTextToFramePadding();
+			ImGui::TextColored(ImVec4(1.0f, 0.62f, 0.22f, 1.0f), "%s", text);
+			Tip(about);
+		};
+		if (session.Symmetry.Count() > 1) mark("Mirror", "Every stroke is copied (X, or Symmetry in the properties of the terrain)");
+		if (session.Steady) mark("Steady", "The brush follows the mouse on a string");
 	}
 
 

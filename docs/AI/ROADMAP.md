@@ -11,9 +11,9 @@ Estados: **hecho**, **en curso**, **pendiente**.
 | B1–B3 | Instancias (hecho), niveles de detalle (hecho), descartar lo tapado | | en curso |
 | H | Luz: el ojo que se adapta (hecho en Vulkan), nubes volumétricas (primera parte hecha), cielo físico con día, noche, luna y estrellas (hecho en Vulkan), profundidad invertida y un raster más real | | en curso |
 | I | Curvas en la escena, rutas de personajes | | hecho |
-| J | Audio: otra forma de trabajar | I (sonidos a lo largo de una curva) | en curso: hechos las formas de onda, el alcance arrastrable, oír sin Play, la lista de voces, los pasos por superficie, las zonas de ambiente, las paredes por material y los parámetros sin código; falta el grafo de sonido y compartir la atenuación |
+| J | Audio: otra forma de trabajar | I (sonidos a lo largo de una curva) | hecho: formas de onda, alcance arrastrable, oír sin Play, lista de voces, pasos por superficie, zonas de ambiente, paredes por material, parámetros sin código, grafo de sonido y atenuación compartida |
 | K | Interfaz del editor, launcher y pantallas de carga | D1 | en curso (hechos el buscador general con Ctrl+Espacio, los menús, la consola, los menús de crear, las pantallas de carga del editor, las pasadas de GPU en Stats, la ventana de importar modelos y el launcher con Git, plantillas y plugins) |
-| L | Partículas nuevas, en la GPU | B1 | en curso (hechas las de GPU, los efectos con nodos, sombra del humo, luces, choques con toda la escena y modelos; falta rehacer con ellas los efectos de TOLLWORKS) |
+| L | Partículas nuevas, en la GPU | B1 | en curso (hechas las de GPU, los efectos con nodos, sombra del humo, luces, choques con toda la escena y modelos) |
 | M | Destrucción y cuerpos blandos | B1 | hecho |
 | N | Fuego, humo y explosiones en un dominio; fluidos como mallas | I, L | hecho en lo principal: fuego, explosiones, lagos, ríos y chorros |
 | O | Shaders propios, también para la iluminación | | hecho |
@@ -21,7 +21,7 @@ Estados: **hecho**, **en curso**, **pendiente**.
 | Q | Nieve y arena en tiempo real | P | hecho |
 | R | Geometría virtual (como Nanite), también para los rayos | B2 | hecho |
 | S | Trazado de rayos en tiempo real, hasta poder jugar TOLLWORKS con él | R | en curso |
-| T | TOLLWORKS otra vez, hecho desde el editor: arte, mapa, armas, física nueva y todo el audio | P–S | en curso |
+| T | TOLLWORKS otra vez, hecho desde el editor: arte, mapa, armas, física nueva y todo el audio | P–S | hecho |
 
 La fase K se reparte: en cada fase se rehacen los paneles que toca, y lo general (tema, launcher, carga) va en la suya.
 
@@ -51,7 +51,9 @@ Lo que hay: `Geometry::Curves` solo vive dentro de un grafo de geometría; `BT.P
 
 **Hecho (parte de ejecución):** componentes Curve y Route (editables en el inspector, línea en la vista al seleccionar), paradas con espera, animación, evento y velocidad, los tres modos, reparto con Start, interacción que manda sobre la ruta, servicio `route` en scripts y nodos Pause / Resume / Get Route State.
 
-**Falta:** editar los puntos arrastrando en la vista (y ajustar al suelo), nodos de behavior tree, lectura desde nodos de geometría y cinemáticas, muestreo de curvas en blueprints, y un comportamiento "ya hecho que se abre y cambia" (hoy son ajustes del componente Route). Las partidas guardadas no conservan el punto de la ruta.
+**Hecho después:** los puntos se arrastran en la vista, pegados a lo que hay debajo (`Lunex-Editor/src/Viewport/CurveTool.h`), y los nodos de geometría leen curvas de la escena.
+
+**Falta:** nodos de ruta en los behavior trees, mover cosas por una curva en las cinemáticas, muestrear curvas en scripts y blueprints, y que las partidas guardadas conserven el punto de la ruta.
 
 ## J. Audio
 

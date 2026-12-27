@@ -42,7 +42,7 @@ namespace Lunex::ScriptBindings {
 				p.Position = { position[0], position[1], position[2] };
 				// Played at a place: spatial even when the asset is not
 				Ref<AudioAsset> asset = AudioAsset::GetOrLoad(AudioAsset::Resolve(source));
-				AudioSpatial s = asset ? asset->Spatial : AudioSpatial{};
+				AudioSpatial s = asset ? AudioEngine::SpatialOf(*asset) : AudioSpatial{};
 				s.Enabled = true;
 				if (asset) p.Spatial = s;
 			}

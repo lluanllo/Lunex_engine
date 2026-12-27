@@ -66,6 +66,7 @@ namespace Lunex {
 			bool Ready = false;             // its ground is measured
 			bool NoGround = false;          // there is none within its reach
 			int Cells = 0, Triangles = 0, Bodies = 0, Awake = 0, Tiles = 0;
+			int Flying = 0, Lying = 0;      // lumps
 			float Cell = 0.0f;              // metres: a large one uses larger cells than asked for
 			double Milliseconds = 0.0;      // of its last step
 		};

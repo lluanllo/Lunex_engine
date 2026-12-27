@@ -94,7 +94,7 @@ namespace Lunex {
 		if (it == m_Waveforms.end()) {
 			std::filesystem::path file = AudioAsset::Resolve(s.Asset);
 			if (AssetFileTypes::Extension(file) == ".luaudio")
-				if (const auto asset = AudioAsset::GetOrLoad(file); asset && !asset->Clips.empty()) file = AudioAsset::Resolve(asset->Clips.front().Path);
+				if (const auto asset = AudioAsset::GetOrLoad(file); asset && !asset->FirstFile().empty()) file = AudioAsset::Resolve(asset->FirstFile());
 			std::vector<glm::vec2> columns;
 			std::error_code ec;
 			if (std::filesystem::is_regular_file(file, ec))

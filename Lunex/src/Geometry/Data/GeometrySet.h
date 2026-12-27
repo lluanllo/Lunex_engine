@@ -7,7 +7,7 @@
  * passing geometry between nodes costs nothing.
  *
  *   PointCloud  points with attributes ("radius" Float)
- *   Curves      poly curves: points (attributes "radius", "tilt") and curves ("cyclic" Bool)
+ *   Curves      poly curves: points (attributes "radius", "tilt") and curves ("cyclic", "upright" Bool)
  *   Instances   transforms + the geometry each one shows (trees, buildings...): drawn by realizing
  *   Emitters    particle emitters (ParticleEmitter.h): run by the entity, not drawn as geometry
  */
@@ -37,7 +37,7 @@ namespace Lunex::Geo {
 		int CurveSize(size_t c) const { return CurveOffsets[c + 1] - CurveOffsets[c]; }
 		bool Cyclic(size_t c) const;
 		void AddCurve(const std::vector<glm::vec3>& points, bool cyclic);
-		// Point tangents (direction along the curve) and normals (minimum twist frame)
+		// Point tangents (direction along the curve) and normals (minimum twist frame, or level where the curve is "upright")
 		std::vector<glm::vec3> Tangents() const;
 		std::vector<glm::vec3> Normals() const;
 		std::vector<float> Lengths() const;

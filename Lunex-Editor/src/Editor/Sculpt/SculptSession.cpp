@@ -25,6 +25,54 @@ namespace Lunex {
 		Settings(BrushType::ThermalErosion).Strength = 0.7f;
 		Settings(BrushType::HydraulicErosion).Strength = 0.8f;
 		Settings(BrushType::HydraulicErosion).Radius = 12.0f;
+		Settings(BrushType::Clay).Strength = 0.6f;
+		Settings(BrushType::Clay).Hardness = 0.4f;
+		Settings(BrushType::Layer).Strength = 1.0f;
+		Settings(BrushType::Layer).Hardness = 0.7f;
+		Settings(BrushType::Crease).Radius = 4.0f;
+		Settings(BrushType::Crease).Spacing = 0.1f;
+		Settings(BrushType::Pinch).Spacing = 0.1f;
+		Settings(BrushType::Polish).Strength = 0.6f;
+		Settings(BrushType::Polish).Hardness = 0.4f;
+		Settings(BrushType::Smudge).Strength = 0.8f;
+		Settings(BrushType::Smudge).Spacing = 0.06f;
+		Settings(BrushType::Ramp).Strength = 1.0f;
+		Settings(BrushType::Ramp).Radius = 5.0f;
+		Settings(BrushType::Ramp).Hardness = 0.6f;
+		Settings(BrushType::Stamp).Strength = 1.0f;
+		Settings(BrushType::Stamp).Height = 10.0f;
+		Settings(BrushType::Mask).Strength = 0.8f;
+		Settings(BrushType::Mask).Hardness = 0.5f;
+	}
+
+	void SculptSession::SwitchToMask() {
+		if (m_Current == Terrain::BrushType::Mask) { m_Current = m_BeforeMask; return; }
+		m_BeforeMask = m_Current;
+		SelectBrush(Terrain::BrushType::Mask);
+	}
+
+	void SculptSession::UsePreset(int index, float terrainSize) {
+		const auto& presets = Terrain::Brushes::Presets();
+		if (index < 0 || index >= static_cast<int>(presets.size())) return;
+		Terrain::BrushSettings settings = presets[static_cast<size_t>(index)].Settings;
+		// They are made for 200 m: smaller on a small ground, so that a mountain does not cover it
+		const float scale = std::clamp(terrainSize / 200.0f, 0.1f, 4.0f);
+		settings.Radius *= scale;
+		settings.Height *= scale;
+		settings.Texture.TileSize *= scale;
+		Settings(settings.Type) = settings;
+		m_Current = settings.Type;
+		m_Preset = index;
+	}
+
+	void SculptSession::KeepShape(Entity terrain) {
+		if (!CanSculpt(terrain)) return;
+		m_Stored = terrain.GetComponent<TerrainComponent>().Heights.GetHeights();
+		m_StoredOf = static_cast<uint64_t>(terrain.GetUUID());
+	}
+
+	const std::vector<float>* SculptSession::StoredShape(Entity terrain) const {
+		return !m_Stored.empty() && terrain && static_cast<uint64_t>(terrain.GetUUID()) == m_StoredOf ? &m_Stored : nullptr;
 	}
 
 	bool SculptSession::CanSculpt(Entity entity) {
@@ -49,12 +97,14 @@ namespace Lunex {
 		WeightPaintSession& weights = WeightPaintSession::Get();
 		if (mode == InteractionMode::WeightPaint) { if (weights.GetEntity() != active) weights.Begin(active); }
 		else if (weights.IsActive()) weights.End();
+		if (mode == InteractionMode::Sculpt && !StoredShape(active)) KeepShape(active);
 		m_Mode = mode;
 	}
 
 	void SculptSession::Validate(bool editing, Entity active) {
 		if (m_Mode == InteractionMode::Object) return;
 		if (!editing || !CanEnter(m_Mode, active)) { SetMode(InteractionMode::Object, active); return; }
+		if (m_Mode == InteractionMode::Sculpt && !StoredShape(active)) KeepShape(active);
 		// Pose mode follows the active entity (another rigged model picked in the hierarchy)
 		if (m_Mode == InteractionMode::Pose && PoseSession::Get().GetEntity() != active) PoseSession::Get().Begin(active);
 		if (m_Mode == InteractionMode::WeightPaint && WeightPaintSession::Get().GetEntity() != active) WeightPaintSession::Get().Begin(active);

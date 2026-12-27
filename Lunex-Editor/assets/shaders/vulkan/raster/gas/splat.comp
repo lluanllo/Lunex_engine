@@ -1,7 +1,7 @@
 // Compute:
 // What the particles of a source leave in the cells they went through in this step (integers: many can meet in a cell)
 #version 450
-#define GAS_BRICKS readonly
+#define GAS_BRICKS
 #include "gas_common.glsl"
 layout(local_size_x = 64) in;
 struct Particle { vec4 PosAge, VelLife; uvec4 Look; };                            // raster/particles/common.glsl
@@ -24,6 +24,12 @@ void main() {
 	vec3 from = to - way;
 	float r = s.Shape.x, along2 = max(dot(way, way), 1e-6);
 	ivec3 lo = max(ivec3(floor(min(from, to) - r)), ivec3(0)), hi = min(ivec3(floor(max(from, to) + r)), D.Size.xyz - 1);
+	// (the bricks it is in have work from this step on)
+	ivec3 bricks = BrickGrid() - 1, first = min(lo * 2 / kBrick, bricks), last = min(hi * 2 / kBrick, bricks);
+	for (int z = first.z; z <= last.z; z++) for (int y = first.y; y <= last.y; y++) for (int x = first.x; x <= last.x; x++) {
+		int b = BrickOf(ivec3(x, y, z));
+		if (atomicMax(B.W[b], 5u) == 0u) B.W[2 * D.Size.w + int(atomicAdd(B.Args[0], 1u))] = uint(b);
+	}
 	vec3 speed = clamp(v * D.Step.y, vec3(-200.0), vec3(200.0));
 	for (int z = lo.z; z <= hi.z; z++) for (int y = lo.y; y <= hi.y; y++) for (int x = lo.x; x <= hi.x; x++) {
 		vec3 g = vec3(x, y, z) + 0.5;

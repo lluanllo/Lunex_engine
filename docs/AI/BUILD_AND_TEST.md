@@ -23,7 +23,7 @@ Third-party projects: GLFW, Glad, ImGui, yaml-cpp, ENet, Recast, Box2D, Bullet3,
 ## Setup on Windows
 
 - `Setup.bat [--config Debug|Release|Dist] [--no-build] [--no-dlss]` runs `scripts/setup/setup.py`: installs missing tools, updates the submodules, applies `scripts/setup/patches`, builds assimp, downloads the optional NVIDIA SDKs, runs premake and does a first build. **[code]**
-- Needs Visual Studio 2022 with C++, CMake, Python 3.8 or later and the Vulkan SDK (`VULKAN_SDK` must be set).
+- Needs Visual Studio 2022 or 2026 with C++, CMake, Python 3.8 or later and the Vulkan SDK (`VULKAN_SDK` must be set).
 - Optional SDKs, found by `premake5.lua` when it runs:
 
 | SDK | Found when | Define | Without it |
@@ -82,7 +82,7 @@ CI does **not** build the engine, the editor or the runtime on Windows, and does
 bin\Release-windows-x86_64\Lunex-Tests\Lunex-Tests.exe [filter...] [--list]
 ```
 
-**[run]** 2026-12-27: 46 suites, 0 failed. Among them: AnimGraphExtras, AnimProcedural, Audio, AudioSpace, Background, DataTable, DaySky, DualQuaternion, EditorSafety, EyeAdaptation, Footsteps, GameOptions, Git, IKSolver, Interface, LightLists, MeshLod, Metarigs, ModelCache, Network, Nla, Physics, PluginPackage, PrefabMerge, PackedCache, Quality, Route, ScriptReload, ScriptWarning, SkinWeights, Transform, TransformHistory. The exit code is the number of failed suites. A filter runs the suites whose name contains it.
+**[run]** 2026-12-27: 51 suites, 0 failed. Among them: AnimGraphExtras, AnimProcedural, Audio, AudioSpace, Background, DataTable, DaySky, DualQuaternion, EditorSafety, EyeAdaptation, Footsteps, GameOptions, Git, IKSolver, Interface, LightLists, LooseField, Loudness, MeshLod, Metarigs, ModelCache, Network, Nla, Physics, PluginPackage, PrefabMerge, PackedCache, Quality, Route, ScriptReload, ScriptWarning, SkinWeights, SoundGraph, SurroundingNodes, TerrainSculpt, Transform, TransformHistory. The exit code is the number of failed suites. A filter runs the suites whose name contains it.
 
 Add a suite: a new file in `Lunex-Tests/src/suites` with a function `int Run()` and a static `LunexTests::Registrar` (`Lunex-Tests/src/Suite.h`), plus the engine files it tests in the `Lunex-Tests` project of `premake5.lua`. The project does not link the engine: `Lunex-Tests/stub` stands in for `stpch.h`, `Core/Core.h` and `Log/Log.h`, so only code without a GPU, a window or a scene can be tested this way.
 
@@ -106,7 +106,7 @@ It passes when the log has `SMOKE done` and no `SMOKE FAIL`. **[run]** on Window
 
 ### UI tests of the editor
 
-`LUNEX_UITEST=<script>` and `LUNEX_UITEST_OUT=<folder>` make the editor play a script of clicks, keys, checks and screenshots. The commands are in the header comment of `Lunex-Editor/src/Editor/UiTest/UiDriver.h`. The input is simulated inside the editor. **[run]**
+`LUNEX_UITEST=<script>` and `LUNEX_UITEST_OUT=<folder>` make the editor play a script of clicks, keys, checks and screenshots. The commands are in the header comment of `Lunex-Editor/src/Editor/UiTest/UiDriver.h`. The input is simulated inside the editor. `camera` places the view and `picture` saves the scene alone, so a view can be compared with itself later. **[run]**
 
 ### Benchmarks and long runs
 
@@ -125,6 +125,7 @@ Both run in the editor. Compare GPU numbers only within one session: another pro
 | `LUNEX_LOG_FILE=<path>` | another log file (`Lunex/src/Log/Log.cpp`); the default is `Lunex.log` in the working folder |
 | `LUNEX_DUMP_GRAPH_CODE` | dumps the GLSL generated for material graph previews (`Lunex/src/Assets/Materials/MaterialGraphPreview.cpp`) |
 | `LUNEX_NGX_LOG`, `LUNEX_SL_LOG`, `LUNEX_SL_VERBOSE` | logs of DLSS and Streamline |
+| `LUNEX_SILENT=1` | everything about sound works but nothing is heard: no audio device is opened (`Lunex/src/Audio/AudioEngine.cpp`) |
 
 Crashes on Windows write to `Crashes` in the working folder a minidump and, next to it, a text file with the calls that led there, with file and line where the program database is at hand: the engine's, and that of the scripts of the project, built with symbols in Release too (`Lunex/src/Core/CrashHandler.cpp`, `Lunex/src/Scripting/ScriptBuild.cpp`); on Linux the crash handler does nothing.
 
@@ -138,7 +139,7 @@ The engine reads its shaders and fonts relative to the working folder: **start t
 
 - Editor: `Lunex-Editor.exe [project.lunex] [--vulkan|--opengl]`. With a project it skips the launcher.
 - Graphics API at start: the command line first, then the saved preference (`RHI::ResolveStartupAPI`).
-- Runtime from a project folder: `Lunex-Runtime.exe --project <project.lunex> [--profile <name>] [--scene Scenes/X.lunex] [--frames n --screenshot out.png]`. It compiles out-of-date scripts and plugins. The options a player saved apply here too: add `--default-options` for a run that must not depend on them. `--fullscreen` and `--windowed` win over a saved window mode.
+- Runtime from a project folder: `Lunex-Runtime.exe --project <project.lunex> [--profile <name>] [--scene Scenes/X.lunex] [--frames n --screenshot out.png]`. On Vulkan the picture is the frame of the engine, without what other programs draw over the window. It compiles out-of-date scripts and plugins. The options a player saved apply here too: add `--default-options` for a run that must not depend on them. `--fullscreen` and `--windowed` win over a saved window mode.
 - Every option of the runtime is listed in the header comment of `Lunex-Runtime/src/GameBoot.h`. Shipping builds ignore the ones marked `(dev)`.
 - Master server: `Lunex-MasterServer [--port n] [--bind address] [--timeout seconds] [--quiet]`.
 

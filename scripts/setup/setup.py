@@ -1,6 +1,6 @@
 """Lunex Engine setup: everything a new machine needs, without questions.
   Setup.bat [--config Debug|Release|Dist] [--no-build] [--no-dlss]
- 1. Tools: Git, Visual Studio 2022 with C++, CMake, Vulkan SDK (installed when missing)
+ 1. Tools: Git, Visual Studio 2022 or 2026 with C++, CMake, Vulkan SDK (installed when missing)
  2. Libraries: the submodules of vendor/ at their pinned commits, and the engine's patches on them
  3. Assimp built with CMake
  4. NVIDIA DLSS SDK and NVIDIA Streamline / DLSS Frame Generation (optional: the engine builds without them)
@@ -46,7 +46,7 @@ def main():
         dependencies.verify()
 
         console.step("Assimp")
-        assimp.build(cmake)
+        assimp.build(cmake, tools.major_version(vs))
 
         console.step("NVIDIA DLSS SDK (opcional)")
         if args.no_dlss:
@@ -76,7 +76,7 @@ def main():
         return 1
 
     console.banner("Listo")
-    print("  Abre Lunex-Engine.sln en Visual Studio 2022 (proyecto de inicio: Lunex-Editor)")
+    print("  Abre Lunex-Engine.sln en Visual Studio 2022 o 2026 (proyecto de inicio: Lunex-Editor)")
     if not args.no_build:
         print(f"  o ejecuta bin\\{args.config}-windows-x86_64\\Lunex-Editor\\Lunex-Editor.exe desde Lunex-Editor\\")
     return 0

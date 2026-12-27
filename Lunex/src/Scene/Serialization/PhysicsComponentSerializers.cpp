@@ -331,6 +331,13 @@ namespace Lunex::ComponentSerializers::Entries {
 				auto& c = entity.AddOrReplaceComponent<LooseGroundComponent>();
 				YamlFields::ReadEnum(node, "Kind", c.Kind);
 				LNX_LOOSE_GROUND_FIELDS(LNX_YAML_READ_FIELD)
+				if (!node["Lumps"]) {   // (saved before it had them)
+					LooseGroundComponent like;
+					ApplyLooseGroundPreset(like, LooseGroundPresetLike(c));
+					c.Lumps = like.Lumps;
+					c.LumpSize = like.LumpSize;
+					c.LumpsStay = like.LumpsStay;
+				}
 			});
 	}
 

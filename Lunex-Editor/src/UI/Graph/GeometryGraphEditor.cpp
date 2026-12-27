@@ -21,6 +21,7 @@ namespace Lunex::UI {
 		constexpr const char* kSetMaterial = "Geo.SetMaterial";
 		constexpr const char* kImageTexture = "Geo.ImageTexture";
 		constexpr const char* kObjectInfo = "Geo.ObjectInfo";
+		constexpr const char* kSampleTerrain = "Geo.SampleTerrain";
 
 		std::string Lower(std::string s) { for (char& c : s) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c))); return s; }
 		bool IsImage(const std::string& ext) { return ext == ".png" || ext == ".jpg" || ext == ".jpeg" || ext == ".tga" || ext == ".hdr" || ext == ".bmp" || ext == ".exr"; }
@@ -100,7 +101,7 @@ namespace Lunex::UI {
 		if (pin.Type == PinType::Material) { changed = MaterialField(pin, width); return true; }
 		if (pin.Type != PinType::String) return false;
 		if (pin.Name == "Image") { changed = ImageField(pin, width); return true; }
-		if (node.TypeName == kObjectInfo && pin.Name == "Object") { changed = EntityField(pin, width); return true; }
+		if ((node.TypeName == kObjectInfo || node.TypeName == kSampleTerrain) && pin.Name == "Object") { changed = EntityField(pin, width); return true; }
 		return false;
 	}
 

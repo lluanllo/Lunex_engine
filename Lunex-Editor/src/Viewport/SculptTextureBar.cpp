@@ -29,7 +29,7 @@ namespace Lunex {
 		constexpr const char* kImageFilter = "Images (*.png;*.jpg;*.tga;*.bmp;*.hdr;*.exr)\0*.png;*.jpg;*.jpeg;*.tga;*.bmp;*.hdr;*.exr\0";
 		constexpr const char* kMaterialFilter = "Materials (*.lumat)\0*.lumat\0";
 		const char* kFeatures[] = { "Cells", "Cracks", "Second Cells" };
-		const char* kKeys = "Left drag: sculpt   Ctrl: inverted   Shift: smooth   [ ]: radius   Shift+[ ]: strength";
+		const char* kKeys = "Drag: sculpt   Shift: opposite   Ctrl: smooth   F + mouse: size   M: mask   X: mirror";
 
 		void Tip(const char* text) {
 			if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", text);
@@ -244,7 +244,7 @@ namespace Lunex {
 			}
 			default:
 				ImGui::AlignTextToFramePadding();
-				ImGui::TextDisabled("Shape the brush with a pattern: noise, cells, an image or shading nodes");
+				ImGui::TextDisabled("No pattern");
 				break;
 		}
 	}

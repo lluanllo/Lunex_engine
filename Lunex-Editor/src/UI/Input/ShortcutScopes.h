@@ -26,7 +26,7 @@ namespace Lunex::ShortcutScope {
 	inline const std::string BehaviorEditor = "Behavior Tree Editor";
 	inline const std::string DataTableEditor = "Data Table Editor";
 	inline const std::string AudioEditor = "Audio Editor";
-	inline const std::string ShaderEditor = "Shader Editor";
+	inline const std::string SoundEditor = "Sound Graph Editor";
 	inline const std::string AnimationEditor = "Animation Editor";
 	inline const std::string Timeline = "Timeline";
 	inline const std::string InterfaceEditor = "UI Editor";

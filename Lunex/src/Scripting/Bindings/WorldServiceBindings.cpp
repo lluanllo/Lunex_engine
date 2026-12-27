@@ -75,6 +75,22 @@ namespace Lunex::ScriptBindings {
 			c.Shadow = in->Shadow;
 			GameWorld::SetClouds(in->Enabled != 0, c);
 		};
+		t.GetCloudLook = [](CloudLook* out) {
+			if (!out) return;
+			const CloudParams c = GameWorld::GetClouds().Params;
+			for (int i = 0; i < 3; i++) { out->Color[i] = c.Color[i]; out->AbsorptionColor[i] = c.AbsorptionColor[i]; }
+			out->Absorption = c.Absorption;
+			out->Variation = c.Variation;
+		};
+		t.SetCloudLook = [](const CloudLook* in) {
+			if (!in) return;
+			const auto state = GameWorld::GetClouds();
+			CloudParams c = state.Params;
+			for (int i = 0; i < 3; i++) { c.Color[i] = std::max(in->Color[i], 0.0f); c.AbsorptionColor[i] = std::clamp(in->AbsorptionColor[i], 0.0f, 1.0f); }
+			c.Absorption = std::clamp(in->Absorption, 0.0f, 1.0f);
+			c.Variation = std::clamp(in->Variation, 0.0f, 1.0f);
+			GameWorld::SetClouds(state.Enabled, c);
+		};
 		RegisterService("Lunex.World", &t);
 	}
 

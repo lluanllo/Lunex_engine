@@ -14,36 +14,52 @@ void main() {
 	ivec2 last = textureSize(uTraced, 0).xy - 1;
 	vec2 uv = (vec2(at) + 0.5) / vec2(size.xy);
 	bool fresh = at - block * 2 == offset;
-	// (the rays are at another place of their block every frame)
-	vec2 tuv = ((vec2(at) - vec2(offset)) * 0.5 + 0.5) / vec2(last + 1);
-	vec4 now = fresh ? texelFetch(uTraced, ivec3(min(block, last), 0), 0) : textureLod(uTraced, vec3(tuv, 0.25), 0.0);
-	// What is around here this frame; the distance is that of a cloud when any texel has one (no mix with "nothing")
-	vec4 lo = now, hi = now;
-	float dist = 0.0;
+	// What is around here this frame; the distance is that of a cloud when any texel has one (no mix with "nothing").
+	// Rays that a surface stopped know nothing of the sky next to it: they do not count while there is another
+	vec4 lo = vec4(1e9), hi = vec4(-1e9), sum = vec4(0.0);
+	float dist = 0.0, weight = 0.0;
 	for (int y = -1; y <= 1; y++) for (int x = -1; x <= 1; x++) {
 		ivec2 t = clamp(block + ivec2(x, y), ivec2(0), last);
 		vec4 v = texelFetch(uTraced, ivec3(t, 0), 0);
-		lo = min(lo, v); hi = max(hi, v);
-		dist = max(dist, texelFetch(uTraced, ivec3(t, 1), 0).r);
+		vec2 what = texelFetch(uTraced, ivec3(t, 1), 0).rg;
+		// (the rays are at another place of their block every frame)
+		vec2 off = vec2(t * 2 + offset - at);
+		float w = exp(-dot(off, off) * 0.6) * (what.g > 0.5 ? 1e-4 : 1.0);
+		sum += v * w; weight += w;
+		if (what.g < 0.5) { lo = min(lo, v); hi = max(hi, v); }
+		dist = max(dist, what.r);
 	}
+	vec4 now = fresh ? texelFetch(uTraced, ivec3(min(block, last), 0), 0) : sum / weight;
+	if (lo.x > hi.x) lo = hi = now;
+
+	vec3 origin, rd;
+	CloudRay(uv, origin, rd);
+	// Behind a surface: what is kept there is only for the edges of the sky around it
+	float depth = textureLod(uDepth, uv, 0.0).r;
+	bool hidden = depth < 1.0 && (dist <= 0.0 || CloudSurface(uv, origin, rd, depth) < dist * 1000.0);
 
 	vec4 result = now;
-	if ((C.Info.y & 2) != 0) {
-		vec3 origin, rd;
-		CloudRay(uv, origin, rd);
+	float frames = 0.0;   // that this bit of sky has been seen
+	if ((C.Info.y & 2) != 0 && !hidden) {
 		vec3 p = origin + rd * (dist > 0.0 ? dist : 40.0) * 1000.0;
 		p.xz += C.Wind.zw;   // where that bit of cloud was
 		vec4 clip = F.PrevViewProj * vec4(p, 1.0);
 		vec2 before = clip.xy / clip.w * 0.5 + 0.5;
 		if (clip.w > 0.0 && all(greaterThanEqual(before, vec2(0.0))) && all(lessThanEqual(before, vec2(1.0)))) {
-			vec4 old = textureLod(uHistory, vec3(before, 0.25), 0.0);
-			// What was not around here this frame is a trail: kept only while the view is still
-			vec4 slack = (hi - lo) * 0.25 + 0.01 * hi;
-			float moved = length((before - uv) * vec2(size.xy));
-			old = mix(old, clamp(old, lo - slack, hi + slack), smoothstep(0.05, 0.6, moved));
-			result = mix(old, now, fresh ? 0.2 : 0.02);
+			vec4 was = textureLod(uHistory, vec3(before, 0.75), 0.0);
+			// (a surface was there: nothing is known of what it hid)
+			if (was.g < 0.25) {
+				vec4 old = textureLod(uHistory, vec3(before, 0.25), 0.0);
+				// What was not around here this frame is a trail: kept only while the view is still
+				vec4 slack = (hi - lo) * 0.25 + 0.01 * hi;
+				float moved = length((before - uv) * vec2(size.xy));
+				old = mix(old, clamp(old, lo - slack, hi + slack), smoothstep(0.05, 0.6, moved));
+				frames = min(was.b + 1.0, 64.0);
+				// The first frames count the same, then little by little
+				result = mix(old, now, max(fresh ? 0.2 : 0.02, (fresh ? 1.0 : 0.35) / (frames + 1.0)));
+			}
 		}
 	}
 	imageStore(uOut, ivec3(at, 0), max(result, vec4(0.0)));
-	imageStore(uOut, ivec3(at, 1), vec4(dist, 0.0, 0.0, 0.0));
+	imageStore(uOut, ivec3(at, 1), vec4(dist, hidden ? 1.0 : 0.0, frames, 0.0));
 }

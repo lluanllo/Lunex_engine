@@ -47,7 +47,8 @@ namespace Lunex::Graph {
 		Material,   // a material asset: path in Pin::StringValue (geometry nodes)
 		Pose,       // a skeleton pose (animation graphs)
 		Transition, // state machine wiring: state -> transition -> state (animation graphs)
-		Behavior    // a node and its children (behavior trees)
+		Behavior,   // a node and its children (behavior trees)
+		Sound       // what is heard (sound graphs)
 	};
 
 	enum class PinKind : uint8_t { Input = 0, Output };

@@ -152,6 +152,9 @@ namespace Lunex {
 		c.Detail = FloatOf(*n, "Detail", c.Detail);
 		c.Wind = { FloatOf(*n, "Wind X", c.Wind.x), FloatOf(*n, "Wind Z", c.Wind.y) };
 		c.Color = ColorOf(*m_Graph, *n, "Color", c.Color);
+		c.Absorption = FloatOf(*n, "Absorption", c.Absorption);
+		c.AbsorptionColor = ColorOf(*m_Graph, *n, "Absorption Color", c.AbsorptionColor);
+		c.Variation = FloatOf(*n, "Variation", c.Variation);
 		c.Shadow = FloatOf(*n, "Shadow", c.Shadow);
 		c.Haze = FloatOf(*n, "Haze", c.Haze);
 		c.Ground = FloatOf(*n, "Ground Height", c.Ground);

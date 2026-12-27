@@ -1087,6 +1087,7 @@ namespace Lunex {
             softBody = SoftBodyOf(m_Self);
             fire = FireOf(m_Self);
             forces = ForcesOf(m_Self);
+            terrain = TerrainAPI(Service<TerrainService>("Lunex.Terrain"));
             looseGround = LooseGroundAPI(Service<LooseGroundService>("Lunex.LooseGround"), m_Self);
             water = WaterOf(m_Self);
             style = StyleOf(m_Self);
@@ -1164,6 +1165,7 @@ namespace Lunex {
         DestructibleAPI destructible;   // breaking it, and explosions
         SoftBodyAPI softBody;    // pushing it, blowing it up, attaching it
         FireAPI fire;            // lighting it, putting it out, explosions of gas
+        TerrainAPI terrain;      // the sculpted ground: its height at a point, holes, mounds
         LooseGroundAPI looseGround;   // snow, sand and mud: how deep it is, holes, heaps
         ForcesAPI forces;        // the Force Field of this entity, and the wind and the pushes at a point
         WaterAPI water;          // the water at a point, splashes, and the Water component of this entity

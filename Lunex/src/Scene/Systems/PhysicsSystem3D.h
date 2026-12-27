@@ -14,6 +14,7 @@
 
 #include <glm/glm.hpp>
 #include <memory>
+#include <unordered_map>
 #include <vector>
 
 #include "Physics/MeshShapes.h"
@@ -22,6 +23,7 @@ class btDiscreteDynamicsWorld;
 
 namespace Lunex {
 
+	class TerrainShape;
 	struct TransformComponent;
 	struct Rigidbody3DComponent;
 
@@ -88,6 +90,7 @@ namespace Lunex {
 		std::shared_ptr<Making> m_Making;                              // the shapes a worker is making (OnPreload)
 		std::vector<std::shared_ptr<btCollisionShape>> m_Shapes;      // made by OnPreload, until the bodies take them
 		bool m_Preloaded = false;
+		std::unordered_map<entt::entity, std::shared_ptr<TerrainShape>> m_Terrains;   // of the bodies that are one
 		
 		/**
 		 * @brief Update physics settings
@@ -121,6 +124,8 @@ namespace Lunex {
 		// What the shape of a body made from a model asset is made from. False: another kind of collider
 		bool MeshShapeOf(entt::entity e, MeshShapes::Key& key);
 		void CreatePendingBodies();
+		// The colliders of the terrains whose ground changed; what lay on it moves again
+		void FollowTerrains();
 		static void DestroyBody(struct Rigidbody3DComponent& rb3d);
 		void OnRigidbodyDestroyed(entt::registry& registry, entt::entity e);
 		// Joints (JointComponent): created when both bodies exist, removed when they break

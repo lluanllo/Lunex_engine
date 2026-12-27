@@ -3,6 +3,7 @@
 #include "UI/Controls/ValueSlider.h"
 #include "PluginManagerPanel.h"
 
+#include "Panels/ContentBrowser/AssetFileOperations.h"
 #include "Plugins/PluginManager.h"
 #include "Project/Project.h"
 #include "Utils/PlatformUtils.h"
@@ -126,8 +127,11 @@ namespace Lunex {
 			ImGui::SameLine();
 			const bool open = ImGui::TreeNodeEx("##plugin", ImGuiTreeNodeFlags_DefaultOpen | ImGuiTreeNodeFlags_SpanAvailWidth | ImGuiTreeNodeFlags_AllowOverlap, "%s  %s", p.Name.c_str(), p.Version.c_str());
 			const ImVec4 color = !p.Errors.empty() ? UI::Colors::Danger().ToImVec4() : p.Loaded ? UI::Colors::Success().ToImVec4() : UI::Colors::TextSecondary().ToImVec4();
-			ImGui::SameLine(ImGui::GetWindowContentRegionMax().x - 230.0f);
+			ImGui::SameLine(ImGui::GetWindowContentRegionMax().x - 280.0f);
 			ImGui::TextColored(color, "%s", !p.Errors.empty() ? "Errors" : p.Loaded ? "Loaded" : p.Enabled ? "Not loaded" : "Disabled");
+			ImGui::SameLine(ImGui::GetWindowContentRegionMax().x - 175.0f);
+			if (ImGui::SmallButton("Edit")) AssetFiles::OpenCode(p.Module);
+			if (ImGui::IsItemHovered()) ImGui::SetTooltip("Its code, in Visual Studio with the solution of the project");
 			ImGui::SameLine(ImGui::GetWindowContentRegionMax().x - 130.0f);
 			if (ImGui::SmallButton("Export...")) exportName = p.Name, exportFolder = p.Folder;
 			if (ImGui::IsItemHovered()) ImGui::SetTooltip("Pack it in one file to import it in another project");

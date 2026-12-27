@@ -1,4 +1,6 @@
 ﻿#include "EditorLayer.h"
+
+#include "Editor/Code/VisualStudio.h"
 #include "Scene/Systems/PhysicsSystem3D.h"
 #include "Scene/Systems/SoftBodySystem.h"
 
@@ -120,6 +122,7 @@ namespace Lunex {
 
 	void EditorLayer::OnDetach() {
 		LNX_PROFILE_FUNCTION();
+		VisualStudio::Shutdown();
 		m_SceneViews.Flush();
 		OutlineRenderer::Get().Shutdown();
 
@@ -248,6 +251,9 @@ namespace Lunex {
 		m_MenuBarPanel.SetOnOpenAnimationEditorCallback([this] { m_AnimationEditorPanel.Toggle(); });
 		m_MenuBarPanel.SetOnOpenOutlinePreferencesCallback([this] { m_OutlinePreferencesPanel.Toggle(); });
 		m_MenuBarPanel.OnOpenAudio = [this] { m_AudioMixerPanel.Toggle(); };
+		m_MenuBarPanel.OnTakePicture = [this] { m_Picture.Open(); };
+		m_MenuBarPanel.OnOpenMultiplayer = [this] { m_MultiplayerPanel.Toggle(); };
+		m_MultiplayerPanel.OnSelect = [this](Entity entity) { m_Selection.Select(entity); };
 		m_MenuBarPanel.OnOpenUIEditor = [this] { m_UIEditorPanel.Toggle(); };
 		m_MenuBarPanel.OnOpenSequencer = [this] { m_SequencerPanel.Toggle(); };
 		m_MenuBarPanel.OnOpenPlugins = [this] { m_PluginManagerPanel.Toggle(); };
@@ -275,7 +281,6 @@ namespace Lunex {
 			if (auto material = MaterialRegistry::Get().LoadMaterial(path)) OpenMaterialNodes(material);
 		});
 		m_PropertiesPanel.SetOnRevealAssetCallback([this](const std::filesystem::path& path) { m_ContentBrowserPanel.Reveal(path); });
-		m_ShaderEditorPanel.SetOnMaterialMade([this](const std::filesystem::path& path) { m_ContentBrowserPanel.Reveal(path); });
 		m_PropertiesPanel.SetOnMaterialEditCallback([this](Ref<MaterialAsset> material) { OpenMaterialNodes(material); });
 		// A saved material gets a new thumbnail (memory and disk cache)
 		m_MaterialGraphPanel.SetOnSavedCallback([this](const std::filesystem::path& path) {
@@ -353,6 +358,13 @@ namespace Lunex {
 			m_UiTest.OnPlay = [this] { m_Scenes.Play(); };
 			m_UiTest.OnSimulate = [this] { m_Scenes.Simulate(); };
 			m_UiTest.OnStop = [this] { m_Scenes.Stop(); };
+			m_UiTest.OnPicture = [this](const std::filesystem::path& file, const glm::ivec2& size, int frames) { m_Picture.Take(file, size, frames); };
+			m_UiTest.OnCamera = [this](const glm::vec3& eye, const glm::vec3& target, float fov) {
+				if (fov > 0.0f) m_EditorCamera.SetFieldOfView(fov);
+				m_EditorCamera.SetPosition(eye);
+				m_EditorCamera.LookAt(target);
+			};
+			m_UiTest.IsTakingPicture = [this] { return m_Picture.IsActive(); };
 			m_UiTest.OnPause = [this] { m_Scenes.TogglePause(); };
 			m_UiTest.OnFinished = [] { Application::Get().Close(); };
 			m_UiTest.OnSelect = [this](const std::string& name) {
@@ -380,7 +392,7 @@ namespace Lunex {
 
 	void EditorLayer::OnUpdate(Timestep ts) {
 		LNX_PROFILE_FUNCTION();
-		m_FramePacing.Wait(!m_Scenes.IsEditing() || m_Loading.IsActive() || m_Benchmark.IsActive() || m_Soak.IsActive() || m_UiTest.IsActive());
+		m_FramePacing.Wait(!m_Scenes.IsEditing() || m_Loading.IsActive() || m_Benchmark.IsActive() || m_Soak.IsActive() || m_UiTest.IsActive() || m_Picture.IsActive());
 		if (m_Soak.IsActive()) m_Soak.Update(ts, m_Scenes.Active().get());
 		ts = m_Benchmark.BeginFrame(ts);
 
@@ -406,7 +418,7 @@ namespace Lunex {
 	}
 
 	void EditorLayer::ResizeViewport() {
-		m_ViewportSize = m_ViewportPanel.GetViewportSize();
+		m_ViewportSize = m_Picture.SizeOr(m_ViewportPanel.GetViewportSize());
 		if (!IsVulkan()) m_Benchmark.OverrideViewportSize(m_ViewportSize);   // (Vulkan: its view is overridden)
 		const uint32_t width = static_cast<uint32_t>(m_ViewportSize.x);
 		const uint32_t height = static_cast<uint32_t>(m_ViewportSize.y);
@@ -433,7 +445,7 @@ namespace Lunex {
 		m_SequencerPanel.OnUpdate(m_Scenes.Active(), m_Scenes.IsEditing(), ts.GetSeconds(), m_EditorCamera);
 		Plugins::EditorUpdate(ts.GetSeconds());
 		UpdateCameraLock();
-		ShowOverlays(*m_Scenes.Active(), m_ViewportPanel.GetSettings().ShowOverlays && !m_Scenes.IsPlaying());
+		ShowOverlays(*m_Scenes.Active(), m_ViewportPanel.GetSettings().ShowOverlays && !m_Scenes.IsPlaying() && !m_Picture.HidesOverlays());
 		if (!IsVulkan()) {   // OpenGL draws through the editor camera
 			m_Benchmark.Animate(*m_Scenes.Active());
 			m_Benchmark.OverrideCamera(m_EditorCamera);
@@ -478,7 +490,7 @@ namespace Lunex {
 		request.Mode = m_Scenes.Mode();
 		request.Size = m_ViewportSize;
 		request.Shading = m_ViewportPanel.GetSettings().Shading;
-		request.Overlays = m_ViewportPanel.GetSettings().ShowOverlays;
+		request.Overlays = m_ViewportPanel.GetSettings().ShowOverlays && !m_Picture.HidesOverlays();
 		request.Mouse = mouse;
 		request.PickRect = boxRequest;
 		VulkanRenderView view = BuildVulkanViewportView(scene, m_EditorCamera, m_Selection, request);
@@ -492,6 +504,7 @@ namespace Lunex {
 			ProfileScope scope("Vulkan scene");
 			VulkanSceneRenderer::Get().Render(scene, view);
 		}
+		m_Picture.AfterRender();
 		m_Benchmark.EndFrame();
 	}
 
@@ -550,7 +563,7 @@ namespace Lunex {
 		settings.OutlineColor = preferences.OutlineColor;
 		settings.ColliderLineWidth = preferences.ColliderLineWidth;
 		settings.GizmoLineWidth = preferences.GizmoLineWidth;
-		settings.Visible = m_ViewportPanel.GetSettings().ShowOverlays;
+		settings.Visible = m_ViewportPanel.GetSettings().ShowOverlays && !m_Picture.HidesOverlays();
 		m_OverlayRenderer.Render(*m_Scenes.Active(), m_Scenes.Mode(), m_EditorCamera, m_Selection, *m_Framebuffer, settings);
 	}
 
@@ -642,7 +655,7 @@ namespace Lunex {
 		m_UIEditorPanel.OnImGuiRender();
 		m_CompileProject.OnImGuiRender();
 		m_AudioEditorPanel.OnImGuiRender();
-		m_ShaderEditorPanel.OnImGuiRender();
+		m_SoundGraphPanel.OnImGuiRender();
 		m_MusicEditorPanel.OnImGuiRender();
 
 		// The animation editor follows the selection (only rigged entities retarget it)
@@ -665,6 +678,8 @@ namespace Lunex {
 		{ ProfileScope scope("Console"); m_ConsolePanel.OnImGuiRender(); }
 		m_InputSettingsPanel.OnImGuiRender();
 		{ ProfileScope scope("JobSystem"); m_JobSystemPanel.OnImGuiRender(); }
+		m_MultiplayerPanel.OnImGuiRender();
+		m_Picture.OnImGuiRender();
 		m_MeshImportModal.OnImGuiRender();
 		m_OutlinePreferencesPanel.OnImGuiRender();
 	}
