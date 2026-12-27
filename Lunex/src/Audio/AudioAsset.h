@@ -8,6 +8,7 @@
  * (random, shuffle or sequence, only among the clips of the current switch when it has a switch
  * group), varies volume and pitch, follows game parameters (modulations) and knows its bus,
  * spatialization and instance limits. Plain audio files can be used everywhere an asset is expected.
+ * With a sound graph (SoundGraph.h) the graph decides what plays instead of the list of clips.
  *
  * Formats: WAV, MP3, FLAC, OGG Vorbis (built in, can be streamed), AIFF / AIFC, AU (built in) and
  * everything Windows Media Foundation opens: AAC, M4A, MP4, WMA, OPUS, AC3, 3GP, WEBM...
@@ -24,7 +25,15 @@
 #include <string>
 #include <vector>
 
+namespace YAML {
+	class Emitter;
+	class Node;
+}
+
 namespace Lunex {
+
+	namespace Graph { class NodeGraph; }
+	namespace Sound { struct Program; }
 
 	// Decoded samples, interleaved 32 bit float
 	struct AudioPcm {
@@ -73,6 +82,10 @@ namespace Lunex {
 		return std::clamp(gain, 0.0f, 1.0f) * EdgeFade(distance);
 	}
 
+	// As they are written in the files that have one (a map with its keys)
+	void WriteSpatial(YAML::Emitter& out, const AudioSpatial& spatial);
+	void ReadSpatial(const YAML::Node& node, AudioSpatial& spatial);
+
 	class AudioAsset {
 	public:
 		enum class PlayMode { Random = 0, Shuffle, Sequence };
@@ -93,6 +106,9 @@ namespace Lunex {
 		};
 		std::vector<Modulation> Modulations;
 
+		// The sound graph (nodes of SoundGraph.h). Null: the clips above
+		std::shared_ptr<Graph::NodeGraph> Nodes;
+
 		PlayMode Mode = PlayMode::Random;
 		float Volume = 1.0f, VolumeRandom = 0.0f;
 		float Pitch = 1.0f, PitchRandom = 0.0f;
@@ -104,12 +120,20 @@ namespace Lunex {
 		int MaxInstances = 16;
 		std::string Bus = "SFX";
 		AudioSpatial Spatial;
+		// Name of a distance of the project (AudioMixer::Attenuations), instead of Spatial. Ask AudioEngine::SpatialOf
+		std::string Attenuation;
 
 		std::string Name;
 		std::filesystem::path Path;
 
 		// Index of the next clip (-1 = none)
 		int PickClip(const std::string& switchValue = {});
+		// The graph ready to run (null without one). Compiled again when the graph changes
+		std::shared_ptr<Sound::Program> GetProgram() const;
+		// The same as the list of clips, made with nodes: to go on from there
+		void MakeGraph();
+		// A file that stands for it (its waveform, its length). Empty: it has none
+		std::string FirstFile() const;
 		bool Save() const;
 		// The settings as saved in the file (undo, comparisons); FromText keeps Path and Name
 		std::string ToText() const;
@@ -127,9 +151,11 @@ namespace Lunex {
 
 	private:
 		bool Load();
-		std::filesystem::file_time_type m_Time{};
+		mutable std::filesystem::file_time_type m_Time{};   // of the file when it was read or saved
 		int m_Last = -1;
 		std::vector<int> m_Bag;
+		mutable std::shared_ptr<Sound::Program> m_Program;
+		mutable uint64_t m_ProgramVersion = 0;
 	};
 
 	namespace AudioDecoder {

@@ -54,7 +54,7 @@ namespace Lunex {
 			if (ec || time != entry.FileTime) {
 				entry.FileTime = time;
 				const Ref<AudioAsset> asset = AudioAsset::GetOrLoad(path);
-				source = asset && !asset->Clips.empty() ? AudioAsset::Resolve(asset->Clips.front().Path) : std::filesystem::path();
+				source = asset && !asset->FirstFile().empty() ? AudioAsset::Resolve(asset->FirstFile()) : std::filesystem::path();
 			}
 		}
 

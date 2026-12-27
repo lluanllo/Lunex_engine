@@ -1,5 +1,6 @@
 #include "stpch.h"
 #include "AudioEditorPanel.h"
+#include "SoundGraphPanel.h"
 #include "Panels/ContentBrowser/ContentBrowserPayload.h"
 
 #include "Project/Project.h"
@@ -16,6 +17,7 @@
 #include <imgui.h>
 #include <imgui_internal.h>
 #include "UI/Controls/AttenuationEditor.h"
+#include "Audio/SoundGraph.h"
 #include "UI/Controls/SurfaceField.h"
 #include "Gameplay/Footsteps.h"
 #include "UI/Input/Shortcuts.h"
@@ -52,7 +54,9 @@ namespace Lunex {
 		return path;
 	}
 
-	void AudioEditorPanel::Open(const std::filesystem::path& path) {
+	void AudioEditorPanel::Open(const std::filesystem::path& path, bool settings) {
+		if (!settings)
+			if (const Ref<AudioAsset> asset = AudioAsset::GetOrLoad(path); asset && asset->Nodes) { SoundGraphPanel::Open(path); return; }
 		if (m_Dirty && m_Asset && m_IsAsset) m_Asset->Save();
 		AudioEngine::StopPreviews();
 		m_Asset = AudioAsset::GetOrLoad(path);
@@ -150,7 +154,7 @@ namespace Lunex {
 			}
 			ImGui::Spacing();
 			m_Selected = std::clamp(m_Selected, 0, std::max(0, static_cast<int>(m_Asset->Clips.size()) - 1));
-			if (!m_Asset->Clips.empty()) DrawWave(AudioAsset::Resolve(m_Asset->Clips[m_Selected].Path), 130.0f);
+			if (!m_Asset->Clips.empty() && !m_Asset->Nodes) DrawWave(AudioAsset::Resolve(m_Asset->Clips[m_Selected].Path), 130.0f);
 			if (m_IsAsset) DrawProperties();
 		}
 		ImGui::End();
@@ -162,19 +166,16 @@ namespace Lunex {
 		}
 	}
 
-	void AudioEditorPanel::DrawProperties() {
+	bool AudioEditorPanel::DrawClips() {
 		using namespace UI;
 		AudioAsset& a = *m_Asset;
 		bool changed = false;
-		ImGui::BeginChild("##audioprops");
-
 		// Sorted by surface, the name of the file usually says which one
 		auto addClip = [&a](const std::string& path) {
 			a.Clips.push_back({ AudioAsset::MakeRelative(path), 1.0f, 1.0f });
 			if (a.SwitchGroup == Footsteps::kSwitch) a.Clips.back().Switch = Footsteps::GuessSurface(std::filesystem::path(path).stem().string());
 		};
 
-		// ---- Clips ----
 		ComponentDrawer::DrawSectionHeader("", "Clips");
 		int remove = -1;
 		for (int i = 0; i < static_cast<int>(a.Clips.size()); i++) {
@@ -235,8 +236,17 @@ namespace Lunex {
 			changed |= PropertyText("Switch group", a.SwitchGroup);
 			if (ImGui::IsItemHovered()) ImGui::SetTooltip("Each clip can belong to a value of this switch (\"Surface\": Grass, Stone...).\nSet it per entity with Set Audio Switch, or for everyone with a state of that name");
 		}
+		if (!a.Clips.empty()) {
+			if (UI::Button("Make it a graph")) SoundGraphPanel::Open(m_Path);
+			ImGui::SetItemTooltip("The same sound made with nodes, to go further: one after another, layers by distance, numbers of the game...");
+		}
+		return changed;
+	}
 
-		// ---- Game parameters ----
+	bool AudioEditorPanel::DrawModulations() {
+		using namespace UI;
+		AudioAsset& a = *m_Asset;
+		bool changed = false;
 		ComponentDrawer::DrawSectionHeader("", "Game parameters");
 		int removeMod = -1;
 		for (int i = 0; i < static_cast<int>(a.Modulations.size()); i++) {
@@ -266,6 +276,29 @@ namespace Lunex {
 		if (ImGui::Button("+ Parameter")) { a.Modulations.push_back({ "RPM", AudioAsset::Modulation::Target::Pitch, 0.0f, 1.0f, 1.0f, 2.0f }); changed = true; }
 		ImGui::SameLine();
 		ImGui::TextDisabled("scales volume or pitch: the entity's parameter, else the global one");
+		return changed;
+	}
+
+	void AudioEditorPanel::DrawProperties() {
+		using namespace UI;
+		AudioAsset& a = *m_Asset;
+		bool changed = false;
+		ImGui::BeginChild("##audioprops");
+
+		// ---- What plays ----
+		if (a.Nodes) {
+			ComponentDrawer::DrawSectionHeader("", "Sound graph");
+			const auto program = a.GetProgram();
+			ImGui::TextDisabled("%d files, %d nodes", static_cast<int>(program->Files.size()), static_cast<int>(program->Ops.size()));
+			if (UI::Button("Open the graph", UI::ButtonVariant::Primary)) SoundGraphPanel::Open(m_Path);
+			ImGui::SameLine();
+			if (UI::Button("Back to a list of clips")) { a.Nodes.reset(); changed = true; }
+			ImGui::SetItemTooltip("Without the graph. Ctrl+Z brings it back");
+		}
+		else {
+			changed |= DrawClips();
+			changed |= DrawModulations();
+		}
 
 		// ---- Playback ----
 		ComponentDrawer::DrawSectionHeader("", "Playback");
@@ -291,7 +324,7 @@ namespace Lunex {
 		ComponentDrawer::DrawSectionHeader("", "3D");
 		AudioSpatial& s = a.Spatial;
 		changed |= PropertyCheckbox("Spatial", s.Enabled, "Heard from a place of the scene");
-		if (s.Enabled) changed |= AttenuationEditor(s);
+		if (s.Enabled) changed |= SharedAttenuation(a.Attenuation, s);
 		ImGui::EndChild();
 		if (changed) m_Dirty = true;
 		if (m_Dirty && !ImGui::IsAnyItemActive() && changed) { m_Asset->Save(); m_Dirty = false; AudioAsset::GetOrLoad(m_Path); }

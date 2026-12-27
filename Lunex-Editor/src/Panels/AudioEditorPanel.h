@@ -20,7 +20,8 @@ namespace Lunex {
 		AudioEditorPanel() { s_Instance = this; }
 		~AudioEditorPanel() { if (s_Instance == this) s_Instance = nullptr; }
 
-		void Open(const std::filesystem::path& path);
+		// An asset with a sound graph opens in its editor. `settings`: here in any case (volume, bus, distance)
+		void Open(const std::filesystem::path& path, bool settings = false);
 		void OnImGuiRender();
 
 		static AudioEditorPanel* Get() { return s_Instance; }
@@ -32,6 +33,8 @@ namespace Lunex {
 		Wave& GetWave(const std::filesystem::path& file);
 		void DrawWave(const std::filesystem::path& file, float height);
 		void DrawProperties();
+		bool DrawClips();
+		bool DrawModulations();
 
 		Ref<AudioAsset> m_Asset;
 		std::filesystem::path m_Path;

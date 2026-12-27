@@ -26,6 +26,7 @@
 #include "Scene/Systems/AudioSystem.h"
 #include "Audio/AudioEngine.h"
 #include "Audio/AudioMusic.h"
+#include "Audio/SoundGraph.h"
 
 #include <glm/gtc/type_ptr.hpp>
 #include <imgui.h>
@@ -165,6 +166,10 @@ namespace Lunex::Inspectors {
 				if (asset->SwitchGroup == Footsteps::kSwitch)
 					for (const auto& clip : asset->Clips)
 						if (std::find(surfaces.begin(), surfaces.end(), clip.Switch) == surfaces.end()) surfaces.push_back(clip.Switch);
+				if (const auto program = asset->GetProgram()) {
+					surfaces.clear();
+					for (const Sound::Op& op : program->Ops) if (op.What == Sound::Op::Kind::Switch && op.Text == Footsteps::kSwitch) surfaces = op.Cases;
+				}
 				if (surfaces.empty()) surfaces.push_back("");
 				float used = 0.0f;
 				const float avail = ImGui::GetContentRegionAvail().x;

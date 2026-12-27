@@ -87,11 +87,18 @@ namespace Lunex {
 		std::vector<Bus> Buses;
 	};
 
+	// A distance with a name, for many sounds: changing it changes all of them
+	struct AudioAttenuation {
+		std::string Name;
+		AudioSpatial Spatial;
+	};
+
 	struct AudioMixer {
 		std::vector<AudioBusInfo> Buses;         // [0] = Master
 		std::vector<AudioBinding> Bindings;
 		std::vector<AudioDuck> Ducks;
 		std::vector<AudioSnapshot> Snapshots;
+		std::vector<AudioAttenuation> Attenuations;
 		int MaxVoices = 128;
 		float DopplerFactor = 1.0f;
 		// Wwise
@@ -152,6 +159,14 @@ namespace Lunex {
 		// Exact cursor and length in seconds
 		static double GetPosition(AudioVoice voice);
 		static double GetLength(AudioVoice voice);
+
+		// How a sound is heard by distance: its own settings, or those of the attenuation it names
+		static AudioSpatial SpatialOf(const AudioAsset& asset);
+		// The metres from which previews are heard (< 0: next to the listener)
+		static void SetPreviewDistance(float metres);
+		static float GetPreviewDistance();
+		// The nodes of a sound graph that are doing something, of the last voice of that asset (for the editor)
+		static std::vector<uint64_t> GetActiveNodes(const AudioAsset& asset);
 
 		// Frames the device has played: the clock of StartAt / StopAt
 		static uint64_t GetClock();

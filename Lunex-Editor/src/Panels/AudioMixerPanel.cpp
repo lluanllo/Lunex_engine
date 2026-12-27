@@ -4,6 +4,7 @@
 #include "UI/UILayout.h"
 #include "AudioMixerPanel.h"
 #include "AudioEditorPanel.h"
+#include "Audio/SoundGraph.h"
 #include "UI/Controls/ContextMenu.h"
 
 #include "Audio/AudioWwise.h"
@@ -283,7 +284,8 @@ namespace Lunex {
 			ImGui::TableNextColumn();
 			ImGui::TextDisabled("%s", asset ? asset->Bus.c_str() : "");
 			ImGui::TableNextColumn();
-			ImGui::TextDisabled("%d%s", asset ? static_cast<int>(asset->Clips.size()) : 0, asset && asset->Spatial.Enabled ? "  3D" : "");
+			const auto program = asset ? asset->GetProgram() : nullptr;
+			ImGui::TextDisabled("%d%s%s", program ? static_cast<int>(program->Files.size()) : asset ? static_cast<int>(asset->Clips.size()) : 0, program ? "  graph" : "", asset && AudioEngine::SpatialOf(*asset).Enabled ? "  3D" : "");
 			ImGui::PopID();
 		}
 		ImGui::EndTable();
