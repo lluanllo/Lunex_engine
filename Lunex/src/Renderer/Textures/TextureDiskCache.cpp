@@ -4,6 +4,7 @@
 #include <algorithm>
 #include <cctype>
 #include <cstdio>
+#include <cstring>
 #include <fstream>
 #include <functional>
 #include <string>
@@ -59,10 +60,23 @@ namespace Lunex::TextureDiskCache {
 			return entry;
 		}
 
+		struct StandIn { char Mark[8] = { 'L', 'X', 'I', 'M', 'A', 'G', 'E', 0 }; uint64_t Size = 0; };
+
+		// `size`: the bytes of the file, and of the image when it is a stand-in
+		bool OpenStandIn(const std::filesystem::path& source, uint64_t& size) {
+			if (size != sizeof(StandIn)) return false;
+			StandIn read;
+			std::ifstream file(source, std::ios::binary);
+			if (!file.read(reinterpret_cast<char*>(&read), sizeof(read)) || std::memcmp(read.Mark, StandIn().Mark, sizeof(read.Mark)) != 0) return false;
+			size = read.Size;
+			return true;
+		}
+
 		bool Stamp(const std::filesystem::path& source, uint64_t& size, int64_t& time) {
 			std::error_code ec;
 			size = std::filesystem::file_size(source, ec);
 			if (ec) return false;
+			OpenStandIn(source, size);
 			time = std::filesystem::last_write_time(source, ec).time_since_epoch().count();
 			return !ec;
 		}
@@ -90,12 +104,24 @@ namespace Lunex::TextureDiskCache {
 		if (directory.empty()) return false;
 		std::ifstream file;
 		Header h;
-		if (!Open(EntryOf(directory, source, color), source, file, h)) return false;
+		bool other = false;
+		if (!Open(EntryOf(directory, source, color), source, file, h)) {
+			// Without the image nothing can be encoded: the entry of the other kind has the same texels
+			if (!IsStandIn(source)) return false;
+			file = std::ifstream();
+			if (!Open(EntryOf(directory, source, !color), source, file, h)) return false;
+			other = true;
+		}
 
 		BlockCompression::Image image;
 		image.Width = h.Width;
 		image.Height = h.Height;
 		image.Format = static_cast<RHI::TextureFormat>(h.Format);
+		if (other) {
+			using F = RHI::TextureFormat;
+			if (color) image.Format = image.Format == F::BC1 ? F::BC1_SRGB : image.Format == F::BC3 ? F::BC3_SRGB : image.Format;
+			else image.Format = image.Format == F::BC1_SRGB ? F::BC1 : image.Format == F::BC3_SRGB ? F::BC3 : image.Format;
+		}
 		for (uint32_t i = 0; i < h.LevelCount; i++) {
 			StoredLevel l{};
 			if (!file.read(reinterpret_cast<char*>(&l), sizeof(l)) || l.Offset + l.Size > h.DataSize) return false;
@@ -105,6 +131,19 @@ namespace Lunex::TextureDiskCache {
 		if (!file.read(reinterpret_cast<char*>(image.Data.data()), static_cast<std::streamsize>(h.DataSize))) return false;
 		out = std::move(image);
 		return true;
+	}
+
+	std::string StandInFor(const std::filesystem::path& source) {
+		StandIn made;
+		int64_t time = 0;
+		if (!Stamp(source, made.Size, time)) return {};
+		return std::string(reinterpret_cast<const char*>(&made), sizeof(made));
+	}
+
+	bool IsStandIn(const std::filesystem::path& source) {
+		std::error_code ec;
+		uint64_t size = std::filesystem::file_size(source, ec);
+		return !ec && OpenStandIn(source, size);
 	}
 
 	void Write(const std::filesystem::path& directory, const std::filesystem::path& source, bool color, const BlockCompression::Image& image) {

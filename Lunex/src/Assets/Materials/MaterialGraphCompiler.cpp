@@ -5,6 +5,7 @@
 #include "Renderer/Style/StyleSource.h"
 #include "Renderer/Sky/DaySky.h"
 #include "Renderer/Shaders/ShaderSource.h"
+#include "Renderer/Textures/TextureDiskCache.h"
 #include "Renderer/Textures/TextureLibrary.h"
 
 #include "MaterialGraph.h"
@@ -111,21 +112,30 @@ namespace Lunex::MaterialGraph {
 			}
 			return s_Cache[key] = average;
 		}
-		if (stbi_uc* data = stbi_load(file.c_str(), &w, &h, &c, 4)) {
-			// Up to ~64x64 samples are enough for an average
+		// Up to ~64x64 samples are enough for an average
+		const auto sample = [&](const uint8_t* data, int channels) {
 			const int sx = std::max(1, w / 64), sy = std::max(1, h / 64);
 			int count = 0;
 			for (int y = 0; y < h; y += sy)
 				for (int x = 0; x < w; x += sx) {
-					const stbi_uc* p = data + (static_cast<size_t>(y) * w + x) * 4;
-					glm::vec3 v(p[0] / 255.0f, p[1] / 255.0f, p[2] / 255.0f);
-					if (sRGB) v = glm::pow(v, glm::vec3(2.2f));
-					average += v;
+					const uint8_t* p = data + (static_cast<size_t>(y) * w + x) * channels;
+					const glm::vec3 v = (channels < 3 ? glm::vec3(p[0]) : glm::vec3(p[0], p[1], p[2])) / 255.0f;
+					average += sRGB ? glm::pow(v, glm::vec3(2.2f)) : v;
 					count++;
 				}
 			if (count > 0) average /= static_cast<float>(count);
+		};
+		if (TextureDiskCache::IsStandIn(file)) {   // an exported game: only the prepared texture is there
+			const Texture2D::DecodedImage image = Texture2D::DecodeFromFile(file);
+			w = static_cast<int>(image.Width);
+			h = static_cast<int>(image.Height);
+			if (image.IsValid() && !image.HighDynamicRange) sample(image.Pixels.data(), static_cast<int>(image.Channels));
+		}
+		else if (stbi_uc* data = stbi_load(file.c_str(), &w, &h, &c, 4)) {
+			sample(data, 4);
 			stbi_image_free(data);
 		}
+
 		return s_Cache[key] = average;
 	}
 

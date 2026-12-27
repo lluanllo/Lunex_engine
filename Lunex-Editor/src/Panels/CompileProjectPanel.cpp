@@ -399,6 +399,13 @@ namespace Lunex {
 			if (ImGui::IsItemHovered()) ImGui::SetTooltip("Packs the textures already compressed and the models already imported.\nThe game is bigger, and its first start does not have to make them again.");
 			ImGui::SameLine();
 			ImGui::TextDisabled(profile.IncludeCache ? "Bigger game, short first start" : "Smaller game, the first start prepares everything");
+			ImGui::BeginDisabled(!profile.IncludeCache);
+			Label("Original images");
+			if (ImGui::Checkbox("##images", &profile.KeepImages)) m_Dirty = true;
+			if (ImGui::IsItemHovered()) ImGui::SetTooltip("Packs also the image files of the textures that go prepared.\nOnly for a game whose scripts open those files themselves.");
+			ImGui::SameLine();
+			ImGui::TextDisabled(profile.KeepImages ? "Every texture goes twice" : "Prepared textures go without their image");
+			ImGui::EndDisabled();
 
 			DrawExcluded(profile);
 			UI::EndPropertyCard();

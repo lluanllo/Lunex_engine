@@ -4,6 +4,8 @@
 #include "Renderer/Vulkan/VulkanPathTracer.h"
 #include "Renderer/EnvironmentMap.h"
 #include "Renderer/SkyboxRenderer.h"
+#include "Renderer/Textures/TextureDiskCache.h"
+#include "Renderer/Textures/TextureLibrary.h"
 #include "Renderer/WorldSky.h"
 #include "Assets/Materials/MaterialGraphCompiler.h"
 #include "Core/JobSystem/JobSystem.h"
@@ -91,7 +93,9 @@ namespace Lunex::VulkanScene {
 	void EnvironmentTexture::LoadFile(const std::string& path) {
 		int w = 0, h = 0, c = 0;
 		stbi_set_flip_vertically_on_load_thread(0);
-		float* data = stbi_loadf(path.c_str(), &w, &h, &c, 4);
+		std::vector<float> prepared;   // (an exported game without the image)
+		if (TextureDiskCache::IsStandIn(path)) prepared = TextureLibrary::LinearPixels(path, true, w, h);
+		float* data = prepared.empty() ? stbi_loadf(path.c_str(), &w, &h, &c, 4) : prepared.data();
 		stbi_set_flip_vertically_on_load_thread(1);
 		if (!data) { LNX_LOG_WARN("Vulkan: could not load HDRI {0}", path); return; }
 
@@ -111,7 +115,7 @@ namespace Lunex::VulkanScene {
 				sum /= static_cast<float>(step * step);
 				for (int k = 0; k < 4; k++) half[(static_cast<size_t>(y) * dw + x) * 4 + k] = glm::packHalf1x16(std::min(sum[k], 60000.0f));
 			}
-		stbi_image_free(data);
+		if (prepared.empty()) stbi_image_free(data);
 		Upload(half.data(), static_cast<uint32_t>(dw), static_cast<uint32_t>(dh), Analyze(half.data(), static_cast<uint32_t>(dw), static_cast<uint32_t>(dh)));
 	}
 

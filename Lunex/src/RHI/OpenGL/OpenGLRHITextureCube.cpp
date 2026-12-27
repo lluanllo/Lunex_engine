@@ -5,6 +5,8 @@
 #include "Renderer/Buffer.h"
 #include "Renderer/FrameBuffer.h"
 #include "Renderer/Shaders/ShaderSource.h"
+#include "Renderer/Textures/TextureDiskCache.h"
+#include "Renderer/Textures/TextureLibrary.h"
 
 #include "stb_image.h"
 
@@ -245,7 +247,10 @@ namespace Lunex {
 		// Load HDRI as 2D equirectangular texture
 		int width, height, channels;
 		stbi_set_flip_vertically_on_load(true);
-		float* hdrData = stbi_loadf(hdriPath.c_str(), &width, &height, &channels, 0);
+		std::vector<float> prepared;   // (an exported game without the image)
+		if (TextureDiskCache::IsStandIn(hdriPath)) prepared = TextureLibrary::LinearPixels(hdriPath, false, width, height);
+		channels = 4;
+		float* hdrData = prepared.empty() ? stbi_loadf(hdriPath.c_str(), &width, &height, &channels, 4) : prepared.data();
 		
 		if (!hdrData) {
 			LNX_LOG_ERROR("Failed to load HDRI: {0}", hdriPath);
@@ -259,13 +264,13 @@ namespace Lunex {
 		GLuint hdrTexture;
 		glGenTextures(1, &hdrTexture);
 		glBindTexture(GL_TEXTURE_2D, hdrTexture);
-		glTexImage2D(GL_TEXTURE_2D, 0, GL_RGB16F, width, height, 0, GL_RGB, GL_FLOAT, hdrData);
+		glTexImage2D(GL_TEXTURE_2D, 0, GL_RGB16F, width, height, 0, GL_RGBA, GL_FLOAT, hdrData);
 		glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
 		glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
 		glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
 		glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
 		
-		stbi_image_free(hdrData);
+		if (prepared.empty()) stbi_image_free(hdrData);
 		
 		// Create output cubemap
 		Ref<OpenGLTextureCube> cubemap = CreateRef<OpenGLTextureCube>(resolution, true, 0);
