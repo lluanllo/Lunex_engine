@@ -26,6 +26,7 @@ void lnxBegin(int inst, int prim, vec2 bary, vec3 o, vec3 d, float t, uint kind,
 }
 
 #if defined(STAGE_CHIT)
+#include "decals.glsl"
 void main() {
 #ifdef PT_CLOCK
 	uint t0 = TNOW();
@@ -79,6 +80,7 @@ void main() {
 	payload.d[23] = packHalf2x16(b.VolEmission.rg);
 	payload.d[24] = packHalf2x16(vec2(b.VolEmission.b, b.VolG));
 	payload.d[25] = packDir(gNormal);
+	paintDecals(gRayO, gRayD, cone, (gRayKind & RAY_DIFFUSE) == 0u);
 #ifdef PT_CLOCK
 	payload.d[26] = TNOW() - t0;
 #endif
@@ -117,7 +119,7 @@ void main() {
 	// Glass: tinted shadow without refraction. (Off: only straight-through surfaces let light pass)
 	if (b.Refract > 0.5) {
 		// (its caustics arrive as photons)
-		if ((F.Quality.z & FLAG_TINTED_SHADOWS) == 0 || gI.Pad > 1.5) trans = 0.0;
+		if ((F.Quality.z & FLAG_TINTED_SHADOWS) == 0 || mod(gI.Pad, 4.0) > 1.5) trans = 0.0;
 		float f0 = min(0.08 * max(b.Specular, 0.0), 1.0);
 		trans *= 1.0 - (f0 + (1.0 - f0) * pow(1.0 - min(abs(dot(normalize(b.Normal), gRayD)), 1.0), 5.0));
 	}
@@ -128,7 +130,62 @@ void main() {
 	if (max3(shadow.T) > 0.004) ignoreIntersectionEXT;
 }
 #elif defined(STAGE_CALL)
+#ifdef DECAL
+// The material of a decal on a surface that is not its own (decals.glsl).
+// In: value the point, from where it is seen from, bary the normal there, cone the width of the ray.
+// Out: value color, from emission, bary the new normal, cone alpha, prim metallic and roughness
+void lnxDecalAt(vec3 p) {
+	gPos = p;
+	vec3 local = (gI.ModelInv * vec4(p, 1.0)).xyz;
+	gUV = gUV1 = vec2(local.x + 0.5, 0.5 - local.z);
+}
+void lnxDecal() {
+	gInst = query.inst;
+	gI = I[gInst];
+	const vec3 P = query.value;
+	gCone = query.cone; gRayKind = RAY_DIFFUSE; gRayO = query.from;
+	gRayT = max(distance(P, query.from), 1e-6);
+	gRayD = (P - query.from) / gRayT;
+	gFront = true;
+	gFragCoord = vec4(0.5);
+	gColor = vec4(1.0);
+	gNormal = octDecode(query.bary);
+	gNg = gNormal;
+	const vec3 side = gI.Model[0].xyz, up = -gI.Model[2].xyz;
+	vec3 t = normalize(side - gNormal * dot(side, gNormal) + 1e-6), b = cross(gNormal, t);
+	gTBN = mat3(t, dot(b, up) < 0.0 ? -b : b, gNormal);
+	const float facing = dot(gNormal, gRayD), slope = abs(facing) < 0.05 ? (facing < 0.0 ? -0.05 : 0.05) : facing;
+	const float lod = log2(max(gCone / sqrt(max(abs(facing), 0.05)), 1e-9)) - 0.5 * log2(max(length(side) * length(up), 1e-12));
+	gLod = lod;
+#ifdef DERIVATIVES
+	vec3 ax, ay;
+	basis(gRayD, ax, ay);
+	const bool relief = query.prim == -1;
+	if (relief) {
+		gPass = 0; gSlot = 0; lnxDecalAt(P + (ax - gRayD * (dot(ax, gNormal) / slope)) * gCone);
+		// (most of a decal is empty: known a pixel away)
+		if (!(lnx_evaluate_graph().Alpha > 0.0)) { query.cone = 0.0; return; }
+		gPass = 1; gSlot = 0; gLod = lod; lnxDecalAt(P + (ay - gRayD * (dot(ay, gNormal) / slope)) * gCone); lnx_evaluate_graph();
+		gSlot = 0; gLod = lod;
+	}
+	gPass = relief ? 2 : 1;   // (1: every difference is 0)
+#else
+	gPass = 2;
+#endif
+	lnxDecalAt(P);
+	LnxBSDF s = lnx_evaluate_graph();
+	vec3 N = finite(s.Normal);
+	query.value = max(finite(s.BaseColor), vec3(0.0));
+	query.from = clamp(finite(s.Emission), vec3(0.0), vec3(60000.0));
+	query.bary = octEncode(dot(N, N) > 1e-8 ? normalize(N) : gNormal);
+	query.cone = clamp(finite(s.Alpha), 0.0, 1.0);
+	query.prim = int(packUnorm2x16(clamp(vec2(finite(s.Metallic), finite(s.Roughness)), 0.0, 1.0)));
+}
+#endif
 void main() {
+#ifdef DECAL
+	if (query.prim < 0) { lnxDecal(); return; }
+#endif
 	gSeed = 1u;
 	gPass = 1;
 	vec3 w = vec3(1.0 - query.bary.x - query.bary.y, query.bary);

@@ -69,7 +69,6 @@ namespace Lunex::PathTrace {
 	}
 
 	void AccelerationStructures::BuildMesh(VkCommandBuffer cmd, Blas& blas, VkBuffer vertices, VkBuffer indices, uint32_t vertexCount, uint32_t indexCount, bool dynamic, bool update, uint32_t firstIndex) {
-		const VkDevice dev = VulkanContext::Get().GetDevice();
 		VkAccelerationStructureGeometryKHR geometry{ VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_GEOMETRY_KHR };
 		geometry.geometryType = VK_GEOMETRY_TYPE_TRIANGLES_KHR;
 		geometry.flags = VK_GEOMETRY_NO_DUPLICATE_ANY_HIT_INVOCATION_BIT_KHR;   // opaque or not: per instance
@@ -81,8 +80,29 @@ namespace Lunex::PathTrace {
 		tri.maxVertex = vertexCount - 1;
 		tri.indexType = VK_INDEX_TYPE_UINT32;
 		tri.indexData.deviceAddress = AddressOf(indices);
-		const uint32_t triangles = indexCount / 3;
+		Build(cmd, blas, geometry, indexCount / 3, firstIndex * static_cast<uint32_t>(sizeof(uint32_t)), dynamic, update);
+	}
 
+	const Blas& AccelerationStructures::UnitBox(VkCommandBuffer cmd) {
+		constexpr uint64_t kKey = 0xB0Cull;
+		Blas& box = m_Meshes[kKey];
+		box.LastUsed = m_Tick;
+		if (box.AS) return box;
+		if (!box.Vertices.Handle) {
+			const VkAabbPositionsKHR bounds{ -0.5f, -0.5f, -0.5f, 0.5f, 0.5f, 0.5f };
+			box.Vertices = Upload(&bounds, sizeof(bounds), VK_BUFFER_USAGE_ACCELERATION_STRUCTURE_BUILD_INPUT_READ_ONLY_BIT_KHR);
+		}
+		VkAccelerationStructureGeometryKHR geometry{ VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_GEOMETRY_KHR };
+		geometry.geometryType = VK_GEOMETRY_TYPE_AABBS_KHR;
+		geometry.geometry.aabbs = { VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_GEOMETRY_AABBS_DATA_KHR };
+		geometry.geometry.aabbs.data.deviceAddress = box.Vertices.Address;
+		geometry.geometry.aabbs.stride = sizeof(VkAabbPositionsKHR);
+		Build(cmd, box, geometry, 1, 0, false, false);
+		return box;
+	}
+
+	void AccelerationStructures::Build(VkCommandBuffer cmd, Blas& blas, const VkAccelerationStructureGeometryKHR& geometry, uint32_t triangles, uint32_t offset, bool dynamic, bool update) {
+		const VkDevice dev = VulkanContext::Get().GetDevice();
 		VkAccelerationStructureBuildGeometryInfoKHR info{ VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_BUILD_GEOMETRY_INFO_KHR };
 		info.type = VK_ACCELERATION_STRUCTURE_TYPE_BOTTOM_LEVEL_KHR;
 		info.flags = dynamic ? VK_BUILD_ACCELERATION_STRUCTURE_PREFER_FAST_BUILD_BIT_KHR | VK_BUILD_ACCELERATION_STRUCTURE_ALLOW_UPDATE_BIT_KHR
@@ -123,7 +143,7 @@ namespace Lunex::PathTrace {
 		}
 		info.dstAccelerationStructure = blas.AS;
 		info.scratchData.deviceAddress = ScratchFor(cmd, scratch);
-		VkAccelerationStructureBuildRangeInfoKHR range{ triangles, firstIndex * static_cast<uint32_t>(sizeof(uint32_t)), 0, 0 };
+		VkAccelerationStructureBuildRangeInfoKHR range{ triangles, offset, 0, 0 };
 		const VkAccelerationStructureBuildRangeInfoKHR* ranges = &range;
 		Ext.CmdBuild(cmd, 1, &info, &ranges);
 		blas.Built = m_Tick;

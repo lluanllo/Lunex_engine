@@ -16,7 +16,11 @@
 #define LNX_MODEL gI.Model
 #define LNX_MODEL_INV gI.ModelInv
 #define LNX_OBJECT_ID float(gI.Entity)
+#ifdef DECAL
+#define LNX_OBJPOS vec3(gUV - 0.5, (gI.ModelInv * vec4(gPos, 1.0)).y)   // (as in the raster: flat over its image)
+#else
 #define LNX_OBJPOS (gI.ModelInv * vec4(gPos, 1.0)).xyz
+#endif
 #define u_GraphParams gI.Params.v
 
 // Screen derivatives: the graph runs shifted one pixel in x and in y, then at the point itself

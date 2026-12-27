@@ -52,7 +52,7 @@ Gather (`GatherLights`, `DrawGatherer::GatherMeshes` / `GatherMeshParticles`, `G
 |---|---|---|
 | 1 | `CloudShadows`, `SmokeShadows` (gas and particles, below), `GpuParticles::PlaceMeshes`, `SunShadow`, `LocalShadows` | `ParticlePass.cpp` (`SmokeShadows`), `ShadowPasses.cpp` |
 | 2 | `TracedLight::Update` (probes, caustics) | `Lighting/TracedLight.cpp` |
-| 3 | `GBuffer` | `DeferredPasses.cpp` |
+| 3 | `GBuffer`, then `Decals` (below) | `DeferredPasses.cpp`, `DecalPass.cpp` |
 | 4 | `AmbientOcclusion` | `ScreenSpacePasses.cpp` |
 | 5 | `Lighting` (+ sky) | `DeferredPasses.cpp` |
 | 6 | `ScreenSpaceGI` (skipped when probes light the view), `ScreenSpaceReflections`, `Water`, then `Volume` and `Gas` (below) | `ScreenSpacePasses.cpp`, `GasPass.cpp` (`Water`, `Gas`), `VolumePass.cpp` |
@@ -62,6 +62,12 @@ Gather (`GatherLights`, `DrawGatherer::GatherMeshes` / `GatherMeshParticles`, `G
 | 10 | `SelectionMask`, `Composite` (tone map, FXAA, wireframe, weight paint, grid, overlay 2D, outline) | `CompositePass.cpp` |
 
 After `Upscale`, the view targets are at output size (`ViewTargets::SwapToOutput`).
+
+**Decals** (`DecalComponent`, and the marks of `DecalSystem::Spawn`). `DecalList::Gather` (`Renderer/Decals`, no graphics API in it) lists what a view shows, in the order it is painted. A decal is a box from -0.5 to 0.5 that looks down its Y axis; its material is any classic or node material, whose alpha says where there is paint.
+
+- Raster: `Passes::Decals` draws the far faces of each box over the G-buffer, before occlusion and light. `lib/decal.glsl` takes the place of `mesh.vert` for the material (`DECAL` in `mesh.frag`, `graph_begin.glsl`, `graph_end.glsl`). Two draws for each one, because roughness, metallic and occlusion live in alpha: the first leaves its share free, the second adds. `Channels` (color 1, relief 2, surface 4) are color masks (`ScenePipelines::GetDecal`).
+- Path tracer: `material/decals.glsl`, the last thing every closest hit does, so split paths, cache, caustics and guides read a painted surface. The boxes are in the scene's structure with a mask of their own (`MASK_DECAL`, `AccelerationStructures::UnitBox`), found with a ray of no length; each is a `GPUInstance` of no mesh after all the others (`AddDecals` in `InstanceStage.cpp`), and its material a callable (`STAGE_CALL` with `DECAL`; a node graph gets a group of its own the first time a decal has it). Eight over one point at most. In real time a diffuse bounce only looks at decals larger than a third of the length of the ray, and the next bounces at none; a still image looks at all.
+- Measured at 1920x1080 on an RTX 4070 Laptop, two runs each. Raster, whole frame: none 4.49 ms, 400 bullet holes 4.97, 15 varied ones 4.97, two that fill the picture 5.6. Path tracer with the camera moving: none 5.4 ms of tracing, 15 varied ones 5.6, 400 holes 5.4; a still image that gathers samples pays more for each (11.2 and 17.3).
 
 **Eye adaptation** (`EnableEyeAdaptation`, off by default; raster and path traced views, not the previews). `EyeMeter` (`SceneRenderer/Frame/EyeMeter.cpp`) counts the HDR image into a histogram of stops (`raster/post/eye_histogram.comp`) and reads it back when the frame slot comes round again; `EyeAdaptation` (`Renderer/PostProcess/EyeAdaptation.h`, no graphics API, tested) turns it into what multiplies `Exposure` in `Composite`. It measures the image before the exposure, so it does not feed on itself. A view that changes scene is seen adapted from its first measured frame; a camera cut is not, it takes the configured time. The path tracer's firefly limit and the bloom threshold keep using the fixed `Exposure`.
 
@@ -260,7 +266,8 @@ The light of a lamp on its way to a surface or to a point of the air is not dimm
 | Mesh levels of detail | shadows only (`ShadowLod`) | camera and shadows, automatic; within the mesh from 4096 triangles on | a whole level for each object |
 | Occlusion culling | none | triangle groups only | - |
 | GPU instancing | none (one draw per mesh) | equal mesh + material in one draw (cameras and shadows) | meshes share a BLAS |
-| Decals, MSAA under Vulkan, render graph | none | none | none |
+| Decals | no | Done | Done |
+| MSAA under Vulkan, render graph | none | none | none |
 
 **2D scene geometry under Vulkan** (sprites, circles, `TextComponent`, billboard particles) is submitted by `SceneRenderSystem::RenderPostLightingRuntime`, which the host must call before `VulkanSceneRenderer::Render`: the editor does it in `ViewportRenderPasses.cpp`, the game in `RuntimeLayer::RenderVulkan`.
 
@@ -271,7 +278,8 @@ Layout: `Lunex-Editor/assets/shaders/README.md`. One error there: OpenGL files h
 - `#include "file"` is relative to the including file; each file goes in once per load; a missing one becomes `#error` (`ShaderSource`, `Lunex/src/Renderer/Shaders/ShaderSource.h`). `ShaderSource::Load` caches text (`ClearCache` forgets it).
 - **OpenGL**: one `.glsl` with both stages. The engine inserts `#define VERTEX` or `#define FRAGMENT` (`COMPUTE` for `Shader::CreateCompute`) after `#version`, compiles with shaderc to Vulkan 1.2 SPIR-V, converts back to GLSL with spirv-cross and links (`Lunex/src/RHI/OpenGL/OpenGLRHIShader.cpp`). So the code must be valid Vulkan-style GLSL: explicit `binding` and `location`. SPIR-V cache: `assets/cache/shader/rhi`, keyed by stage source.
 - **Vulkan**: one file per stage (`.vert .frag .comp .rgen .rmiss`), shaderc to Vulkan 1.3 (`SceneRenderer/Resources/ShaderModules.cpp`, `PathTracer/Core/TraceShaders.cpp`). Variants are defines. Cache: `assets/cache/spirv`, keyed by expanded source, stage, defines (`SpirvCache.h`). An exported game takes the folder with it (`GameExporter.cpp`), so its players only wait for the driver if the project was path traced once in the editor.
-- **Path tracer materials**: every node graph is a hit group compiled by `MaterialPipelineCompiler` on up to six low priority threads. The first time a graph is seen its translation to SPIR-V takes up to five seconds (the driver, tenths). The raster engine draws until the scene has its materials (`VulkanPathTracer::WantsMaterials`, at most two missing); one or two missing are drawn plain. TOLLWORKS' square, 25 graphs never compiled: 13 s (i9-13900H); already compiled: 0.1 s.
+- **Path tracer materials**: every node graph is a hit group compiled by `MaterialPipelineCompiler` on up to six low priority threads. The first time a graph is seen its translation to SPIR-V takes up to five seconds (the driver, tenths). The raster engine draws until the scene has its materials (`VulkanPathTracer::WantsMaterials`, at most two missing); one or two missing are drawn plain. TOLLWORKS' square, 25 graphs never compiled: 13 s (i9-13900H); already compiled: 0.1 s. The base library with invocation reordering (16 to 100 s the first time, or after a change of the shaders of `rt/` and `lib/`) is built on a thread of its own: neither the materials nor the picture wait for it.
+- **Noise of the materials**: `lnx_hash33` (`material_graph/noise.glsl`) computes its own sine from exact products (`precise`). With the `sin()` of the card, coordinates far from the origin gave another pattern in each stage and API. Do not go back to `fract(sin(x) * 43758.5)`.
 - Shaders compile at run time; errors go to the log. An exported game packs the shader folder and both caches.
 
 ### Add an OpenGL shader

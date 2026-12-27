@@ -22,6 +22,19 @@ namespace Lunex::VulkanScene {
 		}
 	}
 
+	void SetTraceMaterial(PathTraceItem& t, const GraphBinding& gb, int material, const std::vector<VulkanTexture2D*>* classicTextures) {
+		if (gb.Compiled) {
+			t.Graph = gb.Compiled;
+			t.ParamsOffset = gb.ParamsOffset;
+			t.ParamsSize = gb.ParamsSize;
+			for (int i = 0; i < MaterialGraph::kMaxGraphTextures && i < 12; i++) t.Textures[i] = gb.Tex[i];
+			return;
+		}
+		t.Material = material;
+		if (classicTextures)
+			for (size_t i = 0; i < classicTextures->size() && i < 12; i++) t.Textures[i] = (*classicTextures)[i];
+	}
+
 	PathTraceItem MakeTraceItem(const Mesh& mesh, const GPUMesh& g, const DrawItem& d, uint32_t subKey, uint32_t boneCount,
 		const GraphBinding& gb, int material, const SceneFrameData& data, const std::vector<VulkanTexture2D*>* classicTextures) {
 		PathTraceItem t;
@@ -45,19 +58,11 @@ namespace Lunex::VulkanScene {
 		t.Bones = d.Skinned ? g.Bones.Handle : VK_NULL_HANDLE;
 		t.BoneOffset = static_cast<uint32_t>(d.BoneOffset);
 		t.BoneCount = boneCount;
+		SetTraceMaterial(t, gb, material, classicTextures);
 		bool glows = false;
-		if (gb.Compiled) {
-			t.Graph = gb.Compiled;
-			t.ParamsOffset = gb.ParamsOffset;
-			t.ParamsSize = gb.ParamsSize;
-			for (int i = 0; i < MaterialGraph::kMaxGraphTextures && i < 12; i++) t.Textures[i] = gb.Tex[i];
-			glows = gb.Compiled->Emissive;
-		}
+		if (gb.Compiled) glows = gb.Compiled->Emissive;
 		else {
 			const GPUMaterial& gm = data.Materials[material];
-			t.Material = material;
-			if (classicTextures)
-				for (size_t i = 0; i < classicTextures->size() && i < 12; i++) t.Textures[i] = (*classicTextures)[i];
 			t.ClassicAlpha = gm.Albedo.a < 0.999f;
 			if (t.Textures[0]) t.ClassicAlpha |= HasAlpha(t.Textures[0]->GetFormat());
 			glows = gm.Emission.r + gm.Emission.g + gm.Emission.b > 0.0f;
@@ -101,6 +106,7 @@ namespace Lunex::VulkanScene {
 		in.FocusDistance = view.LensFocus;
 		in.Blades = view.LensBlades;
 		in.Items = &data.Traced;
+		in.Decals = &data.TracedDecals;
 		in.Lights = frame.Lights.Buf.Handle;
 		in.Materials = frame.Materials.Buf.Handle;
 		in.GraphParams = frame.GraphParams.Buf.Handle;

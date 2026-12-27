@@ -62,6 +62,8 @@ namespace Lunex::PathTrace {
 
 		// Builds (or refits, when `update` and it can) the structure of a triangle mesh
 		void BuildMesh(VkCommandBuffer cmd, Blas& blas, VkBuffer vertices, VkBuffer indices, uint32_t vertexCount, uint32_t indexCount, bool dynamic, bool update, uint32_t firstIndex = 0);
+		// A box from -0.5 to 0.5, that no ray hits by itself: shaders look for those around a point (decals)
+		const Blas& UnitBox(VkCommandBuffer cmd);
 		// Frees the structure (its own vertices stay)
 		void DropBlas(Blas& b);
 		// `target` becomes `made` (built elsewhere, e.g. with an opacity micromap)
@@ -81,6 +83,8 @@ namespace Lunex::PathTrace {
 		uint64_t GetBytes() const { return m_BlasBytes; }
 
 	private:
+		void Build(VkCommandBuffer cmd, Blas& blas, const VkAccelerationStructureGeometryKHR& geometry, uint32_t primitives, uint32_t offset, bool dynamic, bool update);
+
 		std::unordered_map<uint64_t, Blas> m_Meshes;
 		std::unordered_map<uint64_t, SkinnedMesh> m_Skins;
 		VkQueryPool m_CompactQueries = VK_NULL_HANDLE;

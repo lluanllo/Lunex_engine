@@ -61,7 +61,7 @@ layout(set = 0, binding = 1, std430) readonly buffer FrameData {
 	vec4 VolScatter;   // rgb scattering per unit, w anisotropy
 	vec4 VolAbsorb;    // rgb absorption per unit, w 1 = enabled
 	vec4 VolEmission;  // rgb emission per unit, w distance it reaches
-	vec4 VolHeight;    // x full density below it, y falloff above it (per unit)
+	vec4 VolHeight;    // x full density below it, y falloff above it (per unit), z local volumes, w decals
 } F;
 vec3 pixelRay(vec2 p) { return normalize(F.Ray0.xyz + F.RayDX.xyz * p.x + F.RayDY.xyz * p.y); }
 vec3 prevPixelRay(vec2 p) { return normalize(F.PrevRay0.xyz + F.PrevRayDX.xyz * p.x + F.PrevRayDY.xyz * p.y); }
@@ -150,5 +150,6 @@ struct ShadowPayload { vec3 T; int hit; uint seed;
 #endif
 };
 struct EmissionQuery { vec3 value; int inst; vec3 from; int prim; vec2 bary; float cone; };   // out: light, and the alpha in `from`
-const uint MASK_RADIANCE = 1u, MASK_SHADOW = 2u;   // glass is there twice: opaque for the rays that look for surfaces, not for those that look for light
+// (prim -1, or -2 without its bumps: the material of a decal at the point `value`, see STAGE_CALL of material/hit_main.glsl)
+const uint MASK_RADIANCE = 1u, MASK_SHADOW = 2u, MASK_DECAL = 4u;   // glass is there twice: opaque for the rays that look for surfaces, not for those that look for light
 const uint RAY_CAMERA = 1u, RAY_DIFFUSE = 2u, RAY_GLOSSY = 4u, RAY_SINGULAR = 8u, RAY_REFLECTION = 16u, RAY_TRANSMISSION = 32u, RAY_SHADOW = 64u;

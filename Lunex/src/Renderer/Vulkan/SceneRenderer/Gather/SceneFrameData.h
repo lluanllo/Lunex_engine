@@ -112,6 +112,7 @@ namespace Lunex::VulkanScene {
 		std::vector<uint8_t> GraphParams;        // every graph material's params, aligned
 		std::vector<DrawItem> Draws, Transparent, Casters;
 		std::vector<PathTraceItem> Traced;
+		std::vector<PathTraceDecal> TracedDecals;
 		std::vector<DecalItem> Decals;           // in the order they are painted
 		std::vector<uint32_t> DecalMovers;       // a bit for each entity of Draws that moves around (when there are decals)
 		std::vector<MeshCrowd> Crowds;

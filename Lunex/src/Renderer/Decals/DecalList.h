@@ -35,8 +35,8 @@ namespace Lunex {
 	};
 
 	namespace DecalList {
-		// Those in `frustum`, seen from `eye`
-		std::vector<DecalDraw> Gather(Scene& scene, const glm::vec3& eye, const ViewFrustum& frustum);
+		// Those in `frustum` (null: everywhere), seen from `eye`
+		std::vector<DecalDraw> Gather(Scene& scene, const glm::vec3& eye, const ViewFrustum* frustum);
 		// A character, a body that falls or is carried, or something that hangs from one
 		bool MovesAround(Scene& scene, entt::entity entity);
 	}

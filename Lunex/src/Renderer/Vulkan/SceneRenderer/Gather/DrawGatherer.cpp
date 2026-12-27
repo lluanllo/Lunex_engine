@@ -323,19 +323,36 @@ namespace Lunex::VulkanScene {
 		}
 	}
 
+	// How big its images are seen: their streaming
+	void DrawGatherer::NoteDecalPixels(const DecalDraw& decal) const {
+		const Ref<MaterialAsset> asset = decal.Material ? decal.Material->GetBaseAsset() : nullptr;
+		if (!asset) return;
+		const float size = std::max(glm::length(glm::vec3(decal.World[0])), glm::length(glm::vec3(decal.World[2])));
+		const float away = std::max(glm::length(glm::vec3(decal.World[3]) - m_View.CameraPosition) - 0.5f * size, 0.25f);
+		const float pixels = m_View.Projection[3][3] == 0.0f ? size * m_ShownPixelsPerUnit / away : std::numeric_limits<float>::max();
+		if (asset->UsesNodeGraph() && asset->GetNodeGraph() && asset->GetGraphRuntime()) {
+			for (const Ref<Texture2D>& texture : asset->GetGraphRuntime()->GetTextures()) if (texture) texture->NotePixels(pixels);
+			return;
+		}
+		for (const Ref<Texture2D>& texture : { asset->GetAlbedoMap(), asset->GetNormalMap(), asset->GetMetallicMap(), asset->GetRoughnessMap(), asset->GetAOMap(), asset->GetEmissionMap() })
+			if (texture) texture->NotePixels(pixels);
+	}
+
 	void DrawGatherer::GatherDecals(Scene& scene, const ViewFrustum& frustum) {
-		if (!m_Targets.Raster || m_View.ViewID >= kPreviewFirstView) return;
+		if (m_View.ViewID >= kPreviewFirstView) return;
 		bool onlyStill = false;
-		for (const DecalDraw& decal : DecalList::Gather(scene, m_View.CameraPosition, frustum)) {
+		// (rays find those that are not in view too)
+		for (const DecalDraw& decal : DecalList::Gather(scene, m_View.CameraPosition, m_Targets.Traced ? nullptr : &frustum)) {
 			DecalItem item;
 			const MaterialGraph::CompiledGraph* compiled = nullptr;
 			int material = 0;
+			GraphBinding gb;
 			item.Textures = m_DefaultSet;
 			const Ref<MaterialAsset> asset = decal.Material ? decal.Material->GetBaseAsset() : nullptr;
 			const MaterialGraph::GraphRuntime* runtime = asset && asset->UsesNodeGraph() && asset->GetNodeGraph() ? asset->GetGraphRuntime() : nullptr;
 			if (runtime && runtime->GetCompiled().IsValid()) {
 				compiled = &runtime->GetCompiled();
-				GraphBinding gb;
+				gb.Compiled = compiled;
 				BindGraphInputs(gb, asset, decal.Material.get());
 				item.Textures = gb.Textures;
 				item.ParamsOffset = gb.ParamsOffset;
@@ -346,24 +363,40 @@ namespace Lunex::VulkanScene {
 				item.Textures = classic.Textures;
 			}
 			const int channels = (decal.Color ? 1 : 0) | (decal.Normal ? 2 : 0) | (decal.Surface ? 4 : 0);
+			const glm::vec4 fade(decal.FadeAngle, decal.MaxAngle, decal.SoftDepth, static_cast<float>(channels));
+			onlyStill |= decal.OnlyStill;
+			if (m_Targets.Traced) {
+				PathTraceDecal& traced = m_Data.TracedDecals.emplace_back();
+				const auto images = m_ClassicTextures.find(material);
+				SetTraceMaterial(traced.Look, gb, material, images != m_ClassicTextures.end() ? &images->second : nullptr);
+				traced.World = decal.World;
+				traced.Tint = decal.Tint;
+				traced.Fade = fade;
+				traced.Entity = decal.Entity;
+				traced.Receiver = decal.Receiver;
+				traced.OnlyStill = decal.OnlyStill;
+			}
+			NoteDecalPixels(decal);
+			if (!m_Targets.Raster) continue;
 			const DecalPipeline& pipeline = m_Resources.Pipelines.GetDecal(compiled, channels);
 			if (!pipeline.Cover) continue;
 			item.Cover = pipeline.Cover;
 			item.Add = pipeline.Add;
-			item.Data = { decal.World, glm::inverse(decal.World), decal.Tint, glm::vec4(decal.FadeAngle, decal.MaxAngle, decal.SoftDepth, static_cast<float>(channels)),
+			item.Data = { decal.World, glm::inverse(decal.World), decal.Tint, fade,
 				glm::ivec4(decal.Entity, decal.Receiver, material, decal.OnlyStill ? 1 : 0) };
-			if (asset) {
-				const float size = std::max(glm::length(glm::vec3(decal.World[0])), glm::length(glm::vec3(decal.World[2])));
-				const float away = std::max(glm::length(glm::vec3(decal.World[3]) - m_View.CameraPosition) - 0.5f * size, 0.25f);
-				const float pixels = m_View.Projection[3][3] == 0.0f ? size * m_ShownPixelsPerUnit / away : std::numeric_limits<float>::max();
-				if (runtime) for (const Ref<Texture2D>& texture : runtime->GetTextures()) { if (texture) texture->NotePixels(pixels); }
-				else for (const Ref<Texture2D>& texture : { asset->GetAlbedoMap(), asset->GetNormalMap(), asset->GetMetallicMap(), asset->GetRoughnessMap(), asset->GetAOMap(), asset->GetEmissionMap() })
-					if (texture) texture->NotePixels(pixels);
-			}
-			onlyStill |= decal.OnlyStill;
 			m_Data.Decals.push_back(item);
 		}
 		if (!onlyStill) return;
+		int known = -1;
+		bool moves = false;
+		for (PathTraceItem& item : m_Data.Traced) {
+			if (item.Entity != known) {
+				known = item.Entity;
+				moves = known >= 0 && DecalList::MovesAround(scene, static_cast<entt::entity>(known));
+			}
+			item.Moves = moves;
+		}
+		if (!m_Targets.Raster) return;
 		int last = -1;
 		for (const DrawItem& d : m_Data.Draws) {
 			if (d.Entity < 0 || d.Entity == last) continue;

@@ -18,10 +18,11 @@ namespace Lunex::DecalList {
 		constexpr float kFadeShare = 0.2f;    // of the view distance, at its end
 		constexpr float kFadeAngle = 0.75f;   // of the largest angle: whole up to there
 
-		bool InView(const glm::mat4& world, const ViewFrustum& frustum) {
+		bool InView(const glm::mat4& world, const ViewFrustum* frustum) {
+			if (!frustum) return true;
 			const glm::vec3 half = 0.5f * (glm::abs(glm::vec3(world[0])) + glm::abs(glm::vec3(world[1])) + glm::abs(glm::vec3(world[2])));
 			const glm::vec3 middle(world[3]);
-			return frustum.IntersectsAABB(middle - half, middle + half);
+			return frustum->IntersectsAABB(middle - half, middle + half);
 		}
 		float SeenFrom(const glm::vec3& eye, const glm::mat4& world, float distance) {
 			if (distance <= 0.0f) return 1.0f;
@@ -44,7 +45,7 @@ namespace Lunex::DecalList {
 		return false;
 	}
 
-	std::vector<DecalDraw> Gather(Scene& scene, const glm::vec3& eye, const ViewFrustum& frustum) {
+	std::vector<DecalDraw> Gather(Scene& scene, const glm::vec3& eye, const ViewFrustum* frustum) {
 		std::vector<DecalDraw> list;
 		for (auto id : scene.GetAllEntitiesWith<TransformComponent, DecalComponent>()) {
 			if (scene.IsHidden(id)) continue;

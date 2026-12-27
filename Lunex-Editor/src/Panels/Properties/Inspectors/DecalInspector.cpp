@@ -2,6 +2,7 @@
 #include "Panels/Properties/Inspectors.h"
 
 #include "Panels/ContentBrowser/DecalMaterials.h"
+#include "RHI/RHI.h"
 #include "Scene/Components.h"
 #include "UI/Components/ComponentDrawer.h"
 #include "UI/Controls/PropertyFields.h"
@@ -17,6 +18,7 @@ namespace Lunex::Inspectors {
 		using namespace UI;
 		ComponentDrawer::Draw<DecalComponent>("Decal", entity, [&](DecalComponent& d) {
 			ComponentDrawer::BeginIndent();
+			if (RHI::GetCurrentAPI() != RHI::GraphicsAPI::Vulkan) TextWrapped("Decals are drawn on Vulkan only: OpenGL does not show them.", TextVariant::Warning);
 			PropertyAssetPath("Material", d.Material, { ".lumat" });
 			if (d.Material.empty()) {
 				TextWrapped("Any material: its alpha says where there is paint. Or one that is ready:", TextVariant::Muted);

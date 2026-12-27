@@ -13,5 +13,5 @@ struct Instance {
 	VertexRef Vertices; IndexRef Indices; VertexRef PrevVertices; ParamRef Params; CdfRef Cdf;
 	int Material; int Entity; int Light; int Group;
 	uint Tex[12];
-	float Identity; float Pad;   // the same on every frame (history of other objects is not reused) | 1 = may emit, 2 = focuses light
+	float Identity; float Pad;   // the same on every frame (history of other objects is not reused) | 1 = may emit, 2 = focuses light, 4 = moves around
 };

@@ -73,6 +73,7 @@ namespace Lunex::PathTrace::Stages {
 			f.VolHeight = glm::vec4(m.Height, m.Falloff, 0.0f, 0.0f);
 		}
 		f.VolHeight.z = in.Volumes && in.VolumeAtlas ? static_cast<float>(in.VolumeCount) : 0.0f;   // local volumes
+		f.VolHeight.w = static_cast<float>(scene.Decals);
 		const uint32_t sampleIndex = p.Accumulate ? v.Accumulated : static_cast<uint32_t>(v.FrameIndex * p.Spp);
 		f.Accum = glm::ivec4(static_cast<int>(sampleIndex & 0xFFFF), static_cast<int>(v.Accumulated), p.Accumulate ? 1 : 0, p.LensTrace ? 1 : 0);
 		f.Adapt = glm::vec4(v.AdaptScale, p.Adaptive ? static_cast<float>(p.MostMore) : 0.0f, static_cast<float>((v.FrameIndex * 3) % 65520), v.HistoryValid ? 1.0f : 0.0f);

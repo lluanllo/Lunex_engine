@@ -24,6 +24,7 @@ namespace Lunex {
 	class Mesh;
 	class MaterialInstance;
 	struct ViewFrustum;
+	struct DecalDraw;
 }
 
 namespace Lunex::VulkanScene {
@@ -49,6 +50,7 @@ namespace Lunex::VulkanScene {
 		void Sort();
 
 	private:
+		void NoteDecalPixels(const DecalDraw& decal) const;
 		// Graph material of `asset` (its params in the frame's params), made once a frame when the instance changes nothing
 		GraphBinding BindGraph(const Ref<MaterialAsset>& asset, const MaterialInstance* instance, bool skinned);
 		GraphBinding MakeGraphBinding(const Ref<MaterialAsset>& asset, const MaterialInstance* instance, bool skinned);

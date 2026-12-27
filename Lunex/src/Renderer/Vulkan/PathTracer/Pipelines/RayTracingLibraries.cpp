@@ -89,7 +89,9 @@ namespace Lunex::PathTrace {
 		auto add = [&](shaderc_shader_kind kind, VkShaderStageFlagBits stage, const char* define, const char* suffix) -> uint32_t {
 			std::vector<const char*> defines = { "PT_TRACE", define };
 			if (job.Blended) defines.push_back("BLENDED");
-			if (job.Derivatives && stage == VK_SHADER_STAGE_CLOSEST_HIT_BIT_KHR) defines.push_back("DERIVATIVES");
+			const bool decal = job.Decal && stage == VK_SHADER_STAGE_CALLABLE_BIT_KHR;
+			if (decal) defines.push_back("DECAL");
+			if (job.Derivatives && (decal || stage == VK_SHADER_STAGE_CLOSEST_HIT_BIT_KHR)) defines.push_back("DERIVATIVES");
 			VkShaderModule mod = MakeModule(CompileStage(job.Source, kind, std::string(name) + suffix, defines));
 			if (!mod) return VK_SHADER_UNUSED_KHR;
 			stages.push_back({ VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO, nullptr, 0, stage, mod, "main" });
@@ -102,11 +104,11 @@ namespace Lunex::PathTrace {
 			g.generalShader = g.closestHitShader = g.anyHitShader = g.intersectionShader = VK_SHADER_UNUSED_KHR;
 		}
 		groups[2].type = VK_RAY_TRACING_SHADER_GROUP_TYPE_GENERAL_KHR;
-		groups[0].closestHitShader = add(shaderc_closesthit_shader, VK_SHADER_STAGE_CLOSEST_HIT_BIT_KHR, "STAGE_CHIT", ".rchit");
+		if (!job.OnlyCallable) groups[0].closestHitShader = add(shaderc_closesthit_shader, VK_SHADER_STAGE_CLOSEST_HIT_BIT_KHR, "STAGE_CHIT", ".rchit");
 		if (job.AnyHit) groups[0].anyHitShader = add(shaderc_anyhit_shader, VK_SHADER_STAGE_ANY_HIT_BIT_KHR, "STAGE_AHIT", ".rahit");
 		if (job.ShadowHit) groups[1].anyHitShader = add(shaderc_anyhit_shader, VK_SHADER_STAGE_ANY_HIT_BIT_KHR, "STAGE_SHADOW", ".shadow.rahit");
 		groups[2].generalShader = add(shaderc_callable_shader, VK_SHADER_STAGE_CALLABLE_BIT_KHR, "STAGE_CALL", ".rcall");
-		const bool ok = groups[0].closestHitShader != VK_SHADER_UNUSED_KHR && groups[2].generalShader != VK_SHADER_UNUSED_KHR;
+		const bool ok = (job.OnlyCallable || groups[0].closestHitShader != VK_SHADER_UNUSED_KHR) && groups[2].generalShader != VK_SHADER_UNUSED_KHR;
 
 		VkPipeline pipeline = VK_NULL_HANDLE;
 		if (ok) {

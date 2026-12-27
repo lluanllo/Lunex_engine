@@ -19,7 +19,7 @@ uint photonCell(ivec3 c) {
 uint photonBlock(ivec3 b) { return photonCell(b ^ ivec3(0x2F61, 0x5A13, 0x39C7)); }
 bool photonsNear(vec3 P) { uint b = photonBlock(ivec3(floor(P * F.Caustic.y * 0.125))); return (PH[PHOTON_CELLS * 2u + 4u + (b >> 5)] & (1u << (b & 31u))) != 0u; }
 bool causticsOn() { return (F.Quality.z & FLAG_CAUSTICS) != 0; }
-bool isCaster(int inst) { return I[inst].Pad > 1.5; }
+bool isCaster(int inst) { return mod(I[inst].Pad, 4.0) > 1.5; }
 // Able to focus light: what its polished lobes send on is the business of the photons
 bool focuses(Surf s) { return (s.trans > 0.5 && s.refr) || (s.metallic > 0.7 && s.rough < 0.2); }
 // Light as paths see it behind such a surface: up to a limit. What exceeds it arrives as photons

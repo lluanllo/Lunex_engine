@@ -174,9 +174,9 @@ namespace Lunex {
 		DrawGatherer draws(r, view, { !pathTrace, pathTrace || tracedLight || tracerWaits, res.Height }, data, stats);
 		draws.GatherMeshes(scene, frustum);
 		draws.GatherMeshParticles(scene, frustum);
-		if (!pathTrace) draws.GatherDecals(scene, frustum);
+		draws.GatherDecals(scene, frustum);
 		stats.ShadersWaiting = r.Pipelines.GetGraphsWaiting();
-		if (tracerWaits) { tracer.RequestMaterials(data.Traced); stats.PathCompiling = tracer.GetCompiling(); }
+		if (tracerWaits) { tracer.RequestMaterials(data.Traced, &data.TracedDecals); stats.PathCompiling = tracer.GetCompiling(); }
 		GatherVolumes(scene, view, data);
 		GatherParticles(scene, view, r.Particles, data);
 		GatherGas(scene, view, frustum, r.Gas, data);
