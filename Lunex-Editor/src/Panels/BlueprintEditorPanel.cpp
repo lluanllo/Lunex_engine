@@ -161,6 +161,15 @@ namespace Lunex {
 		else LNX_LOG_ERROR("Failed to save blueprint {0}", m_Asset->Path.string());
 	}
 
+	void BlueprintEditorPanel::CollectDocuments(OpenDocuments& out) {
+		if (!m_Asset) return;
+		out.push_back({ m_Asset->Path, m_Dirty, [this] { Save(); return !m_Dirty; }, [this] {
+			m_Asset->Forget();
+			m_Asset = nullptr;
+			m_Open = m_Dirty = false;
+		} });
+	}
+
 	void BlueprintEditorPanel::OnImGuiRender() {
 		m_Live = nullptr;
 		if (!m_Open || !m_Asset || !m_Asset->Graph) return;

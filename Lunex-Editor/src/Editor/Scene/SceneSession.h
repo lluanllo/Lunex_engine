@@ -35,8 +35,8 @@ namespace Lunex {
 		// A scene file was opened
 		std::function<void()> OnOpened;
 		// Asks before the edited scene is thrown away (unsaved changes), then runs `discard`
-		// or not. Empty: it runs at once
-		std::function<void(std::function<void()> discard)> Guard;
+		// or not. Empty: it runs at once. `project`: the documents of the asset editors go too
+		std::function<void(std::function<void()> discard, bool project)> Guard;
 		// Before the scene is read or replaced (save, Play, open): the Sequencer takes its preview out of it
 		std::function<void()> BeforeUse;
 		// Who asks the user for the file to save to / to open (empty: the system's dialogs).
@@ -66,7 +66,7 @@ namespace Lunex {
 		void RequestNew();
 		void RequestOpen(const std::filesystem::path& path);
 		void RequestOpenWithDialog();
-		void Confirm(std::function<void()> discard) { if (Guard) Guard(std::move(discard)); else discard(); }
+		void Confirm(std::function<void()> discard, bool project = false) { if (Guard) Guard(std::move(discard), project); else discard(); }
 		void New();
 		// What a new scene has in it: a camera and a sun, so the first object added is seen
 		static Ref<Scene> MakeStarter();

@@ -138,6 +138,7 @@ namespace Lunex {
 			{ "Scene", "Open Scene...", Icon::AssetScene, m_OnOpenScene, "Choose a scene of the project", KeysOf("Editor.OpenScene") },
 			{ "Scene", "Save Scene", Icon::Save, m_OnSaveScene, "Write the scene to its file", KeysOf("Editor.SaveScene") },
 			{ "Scene", "Save Scene As...", Icon::Duplicate, m_OnSaveSceneAs, "Write the scene to another file", KeysOf("Editor.SaveSceneAs") },
+			{ "Scene", "Save All", Icon::Save, OnSaveAll, "The scene, everything open in an asset editor and the settings of the project", KeysOf("Editor.SaveAll") },
 			{ "Project", "New Project...", Icon::Plus, m_OnNewProject, "Create a game or a plugin", KeysOf("Editor.NewProject") },
 			{ "Project", "Open Project...", Icon::FolderOpen, m_OnOpenProject, "Open the project of another folder", KeysOf("Editor.OpenProject") },
 			{ "Project", "Save Project", Icon::Save, m_OnSaveProject, "Write the settings of the project", KeysOf("Editor.SaveProject") },

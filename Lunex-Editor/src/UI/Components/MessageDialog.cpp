@@ -13,7 +13,7 @@
 namespace Lunex::UI {
 
 	int DrawMessageDialog(const char* id, Icon icon, ImU32 color, const std::string& title, const std::string& text,
-		const std::string& detail, std::span<const DialogButton> buttons) {
+		const std::string& detail, std::span<const DialogButton> buttons, const std::function<void()>& more) {
 		if (!ImGui::IsPopupOpen(id)) ImGui::OpenPopup(id);
 		const float unit = ImGui::GetFontSize() / 15.0f;
 		ImGui::SetNextWindowPos(ImGui::GetMainViewport()->GetCenter(), ImGuiCond_Appearing, ImVec2(0.5f, 0.5f));
@@ -50,6 +50,7 @@ namespace Lunex::UI {
 		TextWrapped(text);
 		if (!detail.empty()) TextWrapped(detail, TextVariant::Muted);
 		ImGui::EndGroup();
+		if (more) { ImGui::Dummy(ImVec2(0.0f, 4.0f * unit)); more(); }
 		ImGui::Dummy(ImVec2(0.0f, 10.0f * unit));
 
 		std::vector<float> widths;

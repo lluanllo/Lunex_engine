@@ -147,6 +147,15 @@ namespace Lunex {
 
 	// ------------------------------------------------------------------ frame
 
+	void SoundGraphPanel::CollectDocuments(OpenDocuments& out) {
+		if (!m_Asset) return;
+		out.push_back({ m_Asset->Path, m_Dirty, [this] { Save(); return !m_Dirty; }, [this] {
+			m_Asset->Forget();
+			m_Asset = nullptr;
+			m_Open = m_Dirty = false;
+		} });
+	}
+
 	void SoundGraphPanel::OnImGuiRender() {
 		if (!m_Open || !m_Asset || !m_Asset->Nodes) return;
 		UndoDocuments::TrackAudio(m_Asset, [this] { m_Dirty = true; });

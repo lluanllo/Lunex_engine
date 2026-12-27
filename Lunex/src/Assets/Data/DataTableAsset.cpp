@@ -346,6 +346,11 @@ namespace Lunex {
 		return s_Cache.Get(path, [](const std::filesystem::path& p) { return Load(p); }, [](const DataTableAsset& t) { return t.IsDirty(); });
 	}
 
+	void DataTableAsset::Forget() {
+		m_Dirty = false;
+		s_Cache.Forget(Path);
+	}
+
 	Ref<DataTableAsset> DataTableAsset::CreateNew(const std::filesystem::path& path) {
 		auto table = CreateRef<DataTableAsset>();
 		table->Path = path;

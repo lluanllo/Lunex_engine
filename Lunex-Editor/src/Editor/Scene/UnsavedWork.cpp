@@ -6,6 +6,7 @@
 #include "Project/Project.h"
 #include "Panels/ContentBrowser/AssetFileTypes.h"
 #include "UI/Components/MessageDialog.h"
+#include "UI/Controls/UIInput.h"
 #include "UI/Controls/UIText.h"
 
 #include <imgui.h>
@@ -57,13 +58,19 @@ namespace Lunex {
 	// Before the scene is thrown away
 	// ------------------------------------------------------------------------
 
-	void UnsavedWork::Guard(std::function<void()> discard, std::function<void()> cancelled) {
+	void UnsavedWork::Guard(std::function<void()> discard, std::function<void()> cancelled, Scope scope) {
 		if (m_Discard || m_Saving) {   // one question at a time
 			if (cancelled) cancelled();
 			return;
 		}
-		if (m_Asks) m_Scenes.FlushChanges();
-		if (!m_Asks || !m_Scenes.IsModified()) {
+		m_Files.clear();
+		if (m_Asks) {
+			m_Scenes.FlushChanges();
+			if (scope == Scope::Everything && Documents)
+				for (OpenDocument& document : Documents()) if (document.Changed) m_Files.push_back({ std::move(document) });
+		}
+		m_AboutScene = m_SaveScene = m_Asks && m_Scenes.IsModified();
+		if (!m_AboutScene && m_Files.empty()) {
 			discard();
 			return;
 		}
@@ -72,36 +79,111 @@ namespace Lunex {
 		Input::SetCursorLocked(false);   // a running game may hold it
 	}
 
+	void UnsavedWork::SaveAll() {
+		if (Documents)
+			for (const OpenDocument& document : Documents())
+				if (document.Changed && !document.Save()) LNX_LOG_ERROR("Could not save {0}", document.File.string());
+		m_Scenes.FlushChanges();
+		if (m_Scenes.IsModified()) m_Scenes.Save();
+	}
+
+	void UnsavedWork::CloseDocuments() {
+		if (!Documents) return;
+		for (const OpenDocument& document : Documents())
+			if (!document.Changed) document.Close();
+	}
+
+	bool UnsavedWork::SaveDocuments() {
+		bool saved = true;
+		for (const File& file : m_Files) {
+			if (!file.Chosen || file.Document.Save()) continue;
+			LNX_LOG_ERROR("Could not save {0}", file.Document.File.string());
+			saved = false;
+		}
+		return saved;
+	}
+
+	// A row for each file, with a box: what is written if the answer is Save
+	void UnsavedWork::DrawFiles() {
+		const float line = ImGui::GetFrameHeight() + 2.0f;
+		const size_t count = m_Files.size() + (m_AboutScene ? 1 : 0);
+		const float height = line * static_cast<float>(std::min<size_t>(count, 8)) + 10.0f;
+		ImGui::PushStyleColor(ImGuiCol_ChildBg, UI::Colors::BgDark().ToImVec4());
+		ImGui::PushStyleVar(ImGuiStyleVar_ChildRounding, 5.0f);
+		ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(8.0f, 6.0f));
+		ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(8.0f, 2.0f));
+		ImGui::BeginChild("##Files", ImVec2(0.0f, height), ImGuiChildFlags_AlwaysUseWindowPadding);
+		const auto row = [&](int id, const fs::path& file, const std::string& name, bool& chosen) {
+			const AssetFileTypes::AssetType& type = AssetFileTypes::TypeOf(file.empty() ? fs::path("scene.lunex") : file);
+			ImGui::PushID(id);
+			UI::Checkbox("##chosen", chosen);
+			ImGui::SameLine(0.0f, 10.0f);
+			const float size = ImGui::GetTextLineHeight();
+			const ImVec2 at = ImGui::GetCursorScreenPos();
+			UI::DrawIcon(ImGui::GetWindowDrawList(), type.Icon, ImVec2(at.x, at.y + (ImGui::GetFrameHeight() - size) * 0.5f), size, type.Color.ToImU32());
+			ImGui::Dummy(ImVec2(size, size));
+			ImGui::SameLine(0.0f, 8.0f);
+			ImGui::AlignTextToFramePadding();
+			if (ImGui::Selectable(name.c_str(), false, ImGuiSelectableFlags_NoAutoClosePopups)) chosen = !chosen;
+			if (ImGui::IsItemHovered() && !file.empty()) ImGui::SetTooltip("%s", file.string().c_str());
+			const float width = ImGui::CalcTextSize(type.Label).x;
+			ImGui::SameLine(ImGui::GetWindowContentRegionMax().x - width);
+			ImGui::TextDisabled("%s", type.Label);
+			ImGui::PopID();
+		};
+		if (m_AboutScene) row(-1, m_Scenes.Path(), SceneName(m_Scenes.Path()), m_SaveScene);
+		for (size_t i = 0; i < m_Files.size(); i++)
+			row(static_cast<int>(i), m_Files[i].Document.File, m_Files[i].Document.File.stem().string(), m_Files[i].Chosen);
+		ImGui::EndChild();
+		ImGui::PopStyleVar(3);
+		ImGui::PopStyleColor();
+	}
+
 	void UnsavedWork::DrawUnsavedDialog() {
 		if (!m_Discard) return;
 		static constexpr UI::DialogButton kButtons[] = {
 			{ "Save", UI::DialogButton::Primary }, { "Don't save", UI::DialogButton::Danger }, { "Cancel", UI::DialogButton::Plain } };
-		const int pressed = UI::DrawMessageDialog(kUnsavedDialog, UI::Icon::AssetScene, SceneColor(), kUnsavedDialog,
-			"The scene \"" + SceneName(m_Scenes.Path()) + "\" has unsaved changes.", LastSaved(m_Scenes.Path()), kButtons);
+		int pressed = -1;
+		if (m_Files.empty())
+			pressed = UI::DrawMessageDialog(kUnsavedDialog, UI::Icon::AssetScene, SceneColor(), kUnsavedDialog,
+				"The scene \"" + SceneName(m_Scenes.Path()) + "\" has unsaved changes.", LastSaved(m_Scenes.Path()), kButtons);
+		else {
+			const size_t count = m_Files.size() + (m_AboutScene ? 1 : 0);
+			pressed = UI::DrawMessageDialog(kUnsavedDialog, UI::Icon::Save, UI::Colors::Primary().ToImU32(), kUnsavedDialog,
+				count == 1 ? "A file has changes that are not saved." : std::to_string(count) + " files have changes that are not saved.",
+				"Save writes the ones with a mark. The changes of the others are lost.", kButtons, [this] { DrawFiles(); });
+		}
 		if (pressed < 0) return;
-		const bool save = pressed == 0, discard = pressed == 1, cancel = pressed == 2;
+		const bool save = pressed == 0, cancel = pressed == 2;
 
 		// Taken out first: what they do may ask again
 		const std::function<void()> run = std::move(m_Discard), cancelled = std::move(m_Cancelled);
 		m_Discard = {};
 		m_Cancelled = {};
-		if (cancel) {
+		// Not saved (Save As cancelled, a file could not be written): nothing is discarded
+		if (cancel || (save && !SaveDocuments())) {
+			m_Files.clear();
 			if (cancelled) cancelled();
 			return;
 		}
-		if (save) {
+		if (!save) for (File& file : m_Files) file.Chosen = false;
+		const auto finish = [this, run](bool sceneSaved) {
+			for (const File& file : m_Files) if (!file.Chosen) file.Document.Close();
+			m_Files.clear();
+			if (m_AboutScene && !sceneSaved) RemoveAutosave(m_Scenes.Path());
+			run();
+		};
+		if (save && m_AboutScene && m_SaveScene) {
 			// A scene without a file asks for one first: nothing else is asked meanwhile
 			m_Saving = true;
-			m_Scenes.Save([this, run, cancelled](bool saved) {
+			m_Scenes.Save([this, finish, cancelled](bool saved) {
 				m_Saving = false;
-				// Not saved (Save As cancelled, the file could not be written): nothing is discarded
-				if (saved) run();
-				else if (cancelled) cancelled();
+				if (saved) finish(true);
+				else { m_Files.clear(); if (cancelled) cancelled(); }
 			});
 			return;
 		}
-		if (discard) RemoveAutosave(m_Scenes.Path());
-		run();
+		finish(false);
 	}
 
 	// ------------------------------------------------------------------------

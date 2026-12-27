@@ -167,6 +167,18 @@ namespace Lunex {
 	// PANEL
 	// ============================================================================
 
+	void SequencerPanel::CollectDocuments(OpenDocuments& out) {
+		if (!m_Sequence) return;
+		out.push_back({ m_Sequence->Path, m_Dirty, [this] { Save(); return !m_Dirty; }, [this] {
+			EndFrame();
+			StopPreview();
+			m_Player.reset();
+			m_Sequence->Forget();
+			m_Sequence = nullptr;
+			m_Open = m_Dirty = false;
+		} });
+	}
+
 	void SequencerPanel::OnImGuiRender() {
 		m_Visible = false;
 		if (!m_Open) return;

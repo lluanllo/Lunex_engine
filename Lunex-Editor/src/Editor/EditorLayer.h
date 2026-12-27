@@ -132,6 +132,7 @@ namespace Lunex {
 		void ShowProjectName();
 		void ShowSceneName();           // in the menu bar, with * when it has unsaved changes
 		void SwitchGraphicsAPI(bool vulkan);
+		void SaveAll();
 
 		// ---- Scene, project, selection ----
 		SceneSession m_Scenes;

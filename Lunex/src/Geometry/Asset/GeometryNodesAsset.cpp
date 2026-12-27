@@ -50,7 +50,7 @@ namespace Lunex::GeometryNodes {
 		}
 		auto asset = CreateRef<GeometryNodesAsset>();
 		asset->Path = path;
-		asset->Name = data["GeometryNodes"] ? data["GeometryNodes"].as<std::string>() : path.stem().string();
+		asset->Name = path.stem().string();   // the one inside is old in a copied or renamed file
 		asset->Graph = std::make_shared<Graph::NodeGraph>(&Registry());
 		if (data["Graph"]) asset->Graph->Deserialize(data["Graph"]);
 		std::error_code ec;

@@ -11,6 +11,7 @@
 #include "AI/BehaviorTree.h"
 #include "Core/Core.h"
 #include "Core/UUID.h"
+#include "Editor/Scene/OpenDocument.h"
 #include "Scene/Entity.h"
 #include "Scene/Scene.h"
 #include "UI/Graph/GraphWorkspace.h"
@@ -36,6 +37,8 @@ namespace Lunex {
 		static std::string Stored(const std::filesystem::path& path);
 
 		void OnImGuiRender();
+		// Its document, when there is one
+		void CollectDocuments(OpenDocuments& out);
 		void SetContext(const Ref<Scene>& scene) { m_Scene = scene; }
 
 	private:

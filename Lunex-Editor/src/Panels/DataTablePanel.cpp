@@ -106,6 +106,15 @@ namespace Lunex {
 
 	// ------------------------------------------------------------------ frame
 
+	void DataTablePanel::CollectDocuments(OpenDocuments& out) {
+		if (!m_Table) return;
+		out.push_back({ m_Table->Path, m_Table->IsDirty(), [this] { Save(); return !m_Table->IsDirty(); }, [this] {
+			m_Table->Forget();
+			m_Table = nullptr;
+			m_Open = false;
+		} });
+	}
+
 	void DataTablePanel::OnImGuiRender() {
 		if (!m_Open || !m_Table) return;
 		UndoDocuments::TrackTable(m_Table);

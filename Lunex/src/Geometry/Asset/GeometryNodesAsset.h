@@ -28,6 +28,8 @@ namespace Lunex::GeometryNodes {
 		// Shared by path: the editor and every entity see the same graph; reloaded when the file
 		// changes on disk and nobody edited it here
 		static Ref<GeometryNodesAsset> GetOrLoad(const std::filesystem::path& path);
+		// The changes made here are thrown away: the next GetOrLoad reads the file
+		void Forget() { m_LoadedTime = {}; if (Graph) m_SavedVersion = Graph->GetVersion(); }
 		// A graph that passes its input geometry through (Group Input -> Group Output)
 		static Ref<GeometryNodesAsset> CreateNew(const std::filesystem::path& path);
 

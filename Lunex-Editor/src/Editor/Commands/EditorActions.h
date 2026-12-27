@@ -48,6 +48,7 @@ namespace Lunex {
 		std::function<void()> NewProject;   // the launcher's create page
 		std::function<void()> CompileProject;   // Build > Compile Project
 		std::function<void()> Search;           // the box that finds everything
+		std::function<void()> SaveAll;
 	};
 
 	namespace EditorActions {

@@ -8,6 +8,7 @@
  */
 
 #include "Core/Core.h"
+#include "Editor/Scene/OpenDocument.h"
 #include "Scene/Scene.h"
 #include "Scene/Entity.h"
 #include "UI/Graph/GeometryGraphEditor.h"
@@ -29,6 +30,8 @@ namespace Lunex {
 
 		void Open(const std::filesystem::path& path);
 		void OnImGuiRender();
+		// Its document, when there is one
+		void CollectDocuments(OpenDocuments& out);
 		void SetContext(const Ref<Scene>& scene) { m_Scene = scene; }
 
 		// Global access for the inspector and the Content Browser

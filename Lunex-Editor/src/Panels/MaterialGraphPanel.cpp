@@ -2,6 +2,8 @@
 #include "UI/UICore.h"
 #include "UI/Components/Readouts.h"
 #include "MaterialGraphPanel.h"
+
+#include "Assets/Materials/MaterialRegistry.h"
 #include "UI/UILayout.h"
 #include "UI/Controls/ValueSlider.h"
 
@@ -94,6 +96,16 @@ namespace Lunex {
 	// ============================================================================
 	// WINDOW
 	// ============================================================================
+
+	void MaterialGraphPanel::CollectDocuments(OpenDocuments& out) {
+		if (!m_Material) return;
+		out.push_back({ m_Material->GetPath(), m_Dirty, [this] { Save(); return !m_Dirty; }, [this] {
+			const std::filesystem::path file = m_Dirty ? m_Material->GetPath() : std::filesystem::path();
+			m_Dirty = false;
+			Close();
+			if (!file.empty()) MaterialRegistry::Get().ReloadMaterialByPath(file);
+		} });
+	}
 
 	void MaterialGraphPanel::OnImGuiRender() {
 		if (!IsOpen()) return;

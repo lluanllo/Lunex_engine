@@ -2,11 +2,13 @@
 
 /**
  * @file UnsavedWork.h
- * @brief Keeps the user from losing the edited scene: the Save / Don't save / Cancel question
- * before it is thrown away, a periodic autosave of a modified scene into the project's
+ * @brief Keeps the user from losing the edited scene and the documents of the asset editors: the Save /
+ * Don't save / Cancel question before they are thrown away, a periodic autosave of a modified scene into the project's
  * Cache/Autosave folder, and the offer to recover it. The user's scene file is only written
  * when the user says so.
  */
+
+#include "OpenDocument.h"
 
 #include <filesystem>
 #include <functional>
@@ -25,8 +27,16 @@ namespace Lunex {
 		// Automated runs (also UI tests): no autosave and no recovery offer
 		void SetRecovers(bool recovers, float autosaveSeconds = 120.0f) { m_Recovers = recovers; m_AutosaveSeconds = autosaveSeconds; }
 
+		// The documents of the asset editors
+		std::function<OpenDocuments()> Documents;
+		// What is lost: a scene is replaced, or the project (or the editor) closes, with its documents
+		enum class Scope { Scene, Everything };
 		// Runs `discard` now, or after the user chose Save or Don't save. Cancel: `cancelled`
-		void Guard(std::function<void()> discard, std::function<void()> cancelled = {});
+		void Guard(std::function<void()> discard, std::function<void()> cancelled = {}, Scope scope = Scope::Everything);
+		// The scene and every document that has changes
+		void SaveAll();
+		// Another project: the documents of the one before go away, except what was not saved
+		void CloseDocuments();
 		// A question is on screen: editor shortcuts wait
 		bool IsAsking() const { return m_Discard || m_Saving || !m_Autosave.empty(); }
 
@@ -46,6 +56,9 @@ namespace Lunex {
 	private:
 		void OfferRecovery();
 		void DrawUnsavedDialog();
+		void DrawFiles();
+		// Saves the ones chosen; true when all of them could be written
+		bool SaveDocuments();
 		void DrawRecoveryDialog();
 		void RemoveAutosave(const std::filesystem::path& scene) const;
 
@@ -54,6 +67,9 @@ namespace Lunex {
 		bool m_Recovers = true;
 
 		std::function<void()> m_Discard, m_Cancelled;   // the question being asked
+		struct File { OpenDocument Document; bool Chosen = true; };
+		std::vector<File> m_Files;                      // of the question, besides the scene
+		bool m_AboutScene = false, m_SaveScene = true;
 		bool m_Saving = false;                          // Save chosen, the file is being asked for
 
 		bool m_CheckScene = false, m_CheckUntitled = false;

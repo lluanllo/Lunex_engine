@@ -16,6 +16,7 @@
 #include "Cinematics/Sequence.h"
 #include "Cinematics/SequencePlayer.h"
 #include "Core/Core.h"
+#include "Editor/Scene/OpenDocument.h"
 #include "Scene/Entity.h"
 #include "Scene/Scene.h"
 
@@ -50,6 +51,8 @@ namespace Lunex {
 		// After the panels, and before anyone reads the scene (save, Play, undo): its own values back
 		void EndFrame();
 		void OnImGuiRender();
+		// Its document, when there is one
+		void CollectDocuments(OpenDocuments& out);
 
 	private:
 		using Track = Cinematics::Track;
