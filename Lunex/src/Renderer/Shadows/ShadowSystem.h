@@ -27,6 +27,9 @@ namespace Lunex {
 	class Scene;
 	class EditorCamera;
 	class Camera;
+	class MaterialAsset;
+	class MaterialInstance;
+	class Shader;
 	class VertexArray;
 	struct LightEntry;
 
@@ -110,6 +113,9 @@ namespace Lunex {
 			bool Skinned = false;
 			glm::vec3 Tint{ 0.0f };               // color a transmissive caster lets through (zero = opaque)
 			uint64_t Identity = 0, Signature = 0; // ShadowTileCache
+			// The material of what has holes (null: solid), and what the entity changes in it (null: nothing)
+			MaterialAsset* Cut = nullptr;
+			const MaterialInstance* CutInstance = nullptr;
 		};
 		void GatherCasters(Scene* scene);
 		std::vector<Caster> m_Casters;
@@ -120,8 +126,10 @@ namespace Lunex {
 		// tinted = false: opaque casters only (transmissive ones cast tinted shadows instead);
 		// tinted = true: transmissive casters only, with their tint in the UBO
 		void RenderShadowCasters(const glm::mat4& lightVP, bool cullNearPlane, bool tinted = false, uint32_t ignoredEntity = 0xFFFFFFFFu);
-		// One caster with the light matrix already in m_DepthUBOData
-		void DrawCaster(const Caster& caster);
+		// One caster with the light matrix already in m_DepthUBOData. solid: the program that is bound, and stays so
+		void DrawCaster(const Caster& caster, Shader& solid, bool point);
+		// Binds the program that leaves its holes out; false: it has none, or its shader does not work
+		bool BindCut(const Caster& caster, bool point);
 
 		// ----- Tinted shadows (glass / transmission), OpenGL only -----
 		// Depth + color texture arrays with the same layers as the atlas (half resolution):
@@ -180,7 +188,8 @@ namespace Lunex {
 			glm::mat4 Model;                       // 64 bytes
 			glm::vec4 LightPosAndRange;            // 16 bytes (xyz = pos, w = range)
 			int Skinned = 0;                       // 1 = apply bone palette (SSBO binding 4)
-			int _pad[3] = { 0, 0, 0 };
+			float Entity = 0.0f;                   // opengl/shadow/cutout.glsl: Object Info
+			int _pad[2] = { 0, 0 };
 			glm::vec4 Tint{ 1.0f };                // opengl/shadow/tint.glsl: color let through by the caster
 		};
 

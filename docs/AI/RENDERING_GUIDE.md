@@ -174,7 +174,7 @@ These sprites are 4 to 7 cm at 11 m. Large ones that cover the screen in many la
 
 **Relief of node materials.** Nothing in a material graph may use the derivatives of the card directly for a shape: they compare the pixels of a 2x2 block, and an edge comes out dotted. A graph with `UsesDerivatives` runs three times, at the pixel and one to each side, in every renderer (`material_graph/derivatives.glsl`; the raster ones wrap the code with `CompiledGraph::ScreenCode`). What does not feed a derivative is left out by the shader compiler: a wall of bricks that fills 1080p costs 0.003 ms more on an RTX 4070 Laptop.
 
-**Shadows of materials with holes** (Vulkan). A caster whose material uses alpha without blending (`DrawGatherer::AddCasterWithHoles`) goes into the shadow maps with a pipeline that evaluates it (`ScenePipelines::GetGraphCut`, `CUT` in `material/graph_end.glsl`). It does not use the coarse shadow triangles. Its values are part of the key of the cached tiles of local lights.
+**Shadows of materials with holes.** Vulkan: a caster whose material uses alpha without blending (`DrawGatherer::AddCasterWithHoles`) goes into the shadow maps with a pipeline that evaluates it (`ScenePipelines::GetGraphCut`, `CUT` in `material/graph_end.glsl`). It does not use the coarse shadow triangles. Its values are part of the key of the cached tiles of local lights. OpenGL: `ShadowSystem` binds the program of the material for them (`GraphRuntime::Mode::Shadow` and `PointShadow`, `opengl/shadow/cutout.glsl`), a draw each; a material that uses the time makes its shadow again each frame, and one that is blended casts none.
 
 **Gas domains** (`GasDomainComponent`, `GasSourceComponent`; `SceneRenderer/Gas/GasSimulation`, `Gather/GasGatherer`, `raster/gas`): fire, smoke and explosions solved in a box of voxels and ray marched. Vulkan only.
 
@@ -288,7 +288,7 @@ Surfaces rougher than `TracedReflectionRoughness` keep the reflection of the pro
 | Lighting shader of the user (`RenderStyleComponent`) | Done | Done | no: it keeps its own light |
 | Effects of the user over the image | Done | Done | Done |
 | Surface shaders of the user (Shader File node) | Done | Done | Done |
-| Shadows with the holes of the material (alpha cut) | no: whole triangles | Done | Done |
+| Shadows with the holes of the material (alpha cut) | Done | Done | Done |
 | GPU particles (sprites) | no (the CPU moves 4000 at most) | Done | Done (raster overlay) |
 | Mesh particles | Done | Done | Done |
 | Mesh levels of detail | shadows only (`ShadowLod`) | camera and shadows, automatic; within the mesh from 4096 triangles on | a whole level for each object |

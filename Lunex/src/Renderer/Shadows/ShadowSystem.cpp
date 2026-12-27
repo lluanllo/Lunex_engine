@@ -13,6 +13,7 @@
 #include "Renderer/PostProcess/PostProcessRenderer.h"
 #include "Assets/Materials/MaterialAsset.h"
 #include "Assets/Materials/MaterialGraphCompiler.h"
+#include "Resources/Render/MaterialInstance.h"
 #include "Log/Log.h"
 #include "RHI/RHI.h"
 
@@ -86,6 +87,7 @@ namespace Lunex {
 		if (RHI::GetCurrentAPI() == RHI::GraphicsAPI::OpenGL) {
 			m_TintShader = Shader::Create("assets/shaders/opengl/shadow/tint.glsl");
 			EnsureTintTargets(1, 1);   // "nothing tinted" until a transmissive caster shows up
+
 		}
 
 		m_Initialized = true;
@@ -682,6 +684,29 @@ namespace Lunex {
 		return runtime->GetCompiled().ShadowTint;
 	}
 
+	namespace {
+		// What fades (blended, without transmission) casts none, as under Vulkan
+		bool CastsNothing(const Ref<MaterialAsset>& asset) {
+			const MaterialGraph::GraphRuntime* runtime = asset && asset->UsesNodeGraph() ? asset->GetGraphRuntime() : nullptr;
+			return runtime && runtime->IsBlended() && !runtime->GetCompiled().Transmissive;
+		}
+
+		bool HasHoles(const Ref<MaterialAsset>& asset) {
+			const MaterialGraph::GraphRuntime* runtime = asset && asset->UsesNodeGraph() ? asset->GetGraphRuntime() : nullptr;
+			return runtime && runtime->HasHoles();
+		}
+
+		// Its holes are the same as long as this is (0: they move, a new shadow each frame)
+		uint64_t CutSignature(const MaterialAsset& asset, const MaterialInstance* instance, uint64_t h) {
+			using H = ShadowTileCache;
+			const auto& compiled = asset.GetGraphRuntime()->GetCompiled();
+			if (compiled.UsesTime) return 0;
+			h = H::Mix(H::Mix(H::Mix(h, reinterpret_cast<uint64_t>(&asset)), compiled.CodeHash), asset.GetNodeGraph()->GetVersion());
+			if (instance) for (const auto& [name, value] : instance->GetGraphParameters()) h = H::MixBytes(H::Mix(h, std::hash<std::string>{}(name)), &value, sizeof(value));
+			return h | 1;
+		}
+	}
+
 	void ShadowSystem::GatherCasters(Scene* scene) {
 		using H = ShadowTileCache;
 		m_Casters.clear();
@@ -696,10 +721,21 @@ namespace Lunex {
 			const glm::vec3 tint = m_TintShader ? ShadowTintOf(entity) : glm::vec3(0.0f);
 			// Animated meshes cast shadows with their current pose
 			const std::vector<glm::mat4>* bones = drawn.Shown->IsSkinned() ? drawn.Palette : nullptr;
+			const MaterialComponent* material = m_TintShader && entity.HasComponent<MaterialComponent>() ? &entity.GetComponent<MaterialComponent>() : nullptr;
+			const Ref<MaterialAsset> own = material && material->Instance ? material->Instance->GetBaseAsset() : nullptr;
+			const bool each = m_TintShader && mesh.DrawsSubmeshMaterials(material && !material->IsDefaultMaterial());
+			uint32_t index = 0;
 			for (const auto& submesh : drawn.Shown->GetMeshes()) {
+				const Ref<MaterialAsset> imported = each ? mesh.GetSubmeshMaterial(index) : nullptr;
+				const Ref<MaterialAsset>& look = imported ? imported : own;
+				index++;
 				VertexArray* va = submesh->GetVertexArray().get();
-				if (!va) continue;
+				if (!va || CastsNothing(look)) continue;
 				Caster c;
+				if (HasHoles(look)) {
+					c.Cut = look.get();
+					c.CutInstance = imported ? nullptr : material->Instance.get();
+				}
 				c.Geometry = va;
 				c.IndexCount = static_cast<uint32_t>(submesh->GetIndices().size());
 				c.Model = world;
@@ -723,13 +759,22 @@ namespace Lunex {
 					h = H::Mix(H::Mix(h, submesh->GetVertexVersion()), submesh->GetIndexVersion());
 					if (drawn.Pieces) h = H::Mix(h, drawn.Pieces->Version);
 					c.Signature = H::MixBytes(h, &world, sizeof(glm::mat4)) | 1;
+					if (c.Cut) c.Signature = CutSignature(*c.Cut, c.CutInstance, c.Signature);
 				}
 				m_Casters.push_back(c);
 			}
 		}
 	}
 
-	void ShadowSystem::DrawCaster(const Caster& c) {
+	bool ShadowSystem::BindCut(const Caster& c, bool point) {
+		using Mode = MaterialGraph::GraphRuntime::Mode;
+		return c.Cut->GetGraphRuntime()->Bind(point ? Mode::PointShadow : Mode::Shadow, *c.Cut->GetNodeGraph(),
+			c.CutInstance ? &c.CutInstance->GetGraphParameters() : nullptr) != nullptr;
+	}
+
+	void ShadowSystem::DrawCaster(const Caster& c, Shader& solid, bool point) {
+		const bool cut = c.Cut && BindCut(c, point);
+		m_DepthUBOData.Entity = static_cast<float>(c.Entity);
 		m_DepthUBOData.Model = c.Model;
 		m_DepthUBOData.Tint = glm::vec4(c.Tint, 1.0f);
 		m_DepthUBOData.Skinned = SkinningBuffer::Upload(c.Bones);
@@ -737,6 +782,7 @@ namespace Lunex {
 		c.Geometry->Bind();
 		RHI::GetImmediateCommandList()->DrawIndexed(c.IndexCount);
 		m_Stats.ShadowDrawCalls++;
+		if (cut) solid.Bind();
 	}
 
 	void ShadowSystem::RenderShadowCasters(const glm::mat4& lightVP, bool cullNearPlane, bool tinted, uint32_t ignoredEntity) {
@@ -756,7 +802,7 @@ namespace Lunex {
 				if (plane.DistanceToPoint(positive) < 0.0f) visible = false;
 			}
 			if (!visible) { m_Stats.ShadowCulled++; continue; }
-			DrawCaster(c);
+			DrawCaster(c, tinted ? *m_TintShader : *m_DepthShader, false);
 		}
 	}
 
@@ -819,7 +865,7 @@ namespace Lunex {
 			cmd->SetPolygonOffset(true, face.Light->Bias * 4.0f, face.Light->Bias * 4.0f);
 			m_DepthUBOData.LightVP = face.Light->ViewProjections[face.Index];
 			m_DepthUBOData.LightPosAndRange = glm::vec4(face.Light->Position, face.Light->Range);
-			for (uint32_t k : tile.Casters) DrawCaster(m_Casters[opaque[k]]);
+			for (uint32_t k : tile.Casters) DrawCaster(m_Casters[opaque[k]], *m_DepthPointShader, true);
 		};
 		// Still casters into the static tiles that changed, those tiles into the atlas, then what moves over them
 		for (const ShadowTilePlan::Tile& tile : plan.Static) drawTile(tile, true);

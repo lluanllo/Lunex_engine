@@ -94,7 +94,9 @@ namespace Lunex {
 		// GPU side of a graph material: GL programs (deferred + forward), textures and params
 		class GraphRuntime {
 		public:
-			enum class Mode { Deferred = 0, Forward = 1, ForwardHDR = 2 };
+			// (Shadow, PointShadow: only the depth, with the holes that the alpha makes: opengl/shadow/cutout.glsl)
+			enum class Mode { Deferred = 0, Forward = 1, ForwardHDR = 2, Shadow = 3, PointShadow = 4 };
+			static constexpr int kModes = 5;
 			// OpenGL: compiles the program and loads the textures the deferred renderer will ask for, before the
 			// material is seen for the first time (once; nothing to do afterwards)
 			void Prepare();
@@ -119,6 +121,8 @@ namespace Lunex {
 			const std::vector<Ref<Texture2D>>& GetTextures() const { return m_Textures; }
 			bool IsForward() const { return m_Compiled.IsValid() && m_Compiled.Forward; }
 			bool IsBlended() const { return m_Compiled.IsValid() && m_Compiled.Blended; }
+			// Leaves, fences, what dissolves: its shadow has to look at the material
+			bool HasHoles() const { return m_Compiled.IsValid() && m_Compiled.UsesAlpha && !m_Compiled.Forward; }
 
 			bool HasShaderError() const { return m_ShaderFailed; }
 
@@ -128,8 +132,8 @@ namespace Lunex {
 			void RefreshTextures();
 
 			CompiledGraph m_Compiled;
-			Ref<Shader> m_Shaders[3];
-			bool m_Tried[3] = { false, false, false };
+			Ref<Shader> m_Shaders[kModes];
+			bool m_Tried[kModes] = {};
 			bool m_ShaderFailed = false, m_Prepared = false;
 			std::vector<Ref<Texture2D>> m_Textures;
 			std::vector<glm::vec4> m_Params;
