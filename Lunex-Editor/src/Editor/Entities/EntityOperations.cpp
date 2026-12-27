@@ -405,6 +405,8 @@ namespace Lunex {
 		Entity entity = m_Scene->CreateEntity(UniqueName(mesh->GetName().empty() ? "Mesh" : mesh->GetName()));
 		entity.AddComponent<MeshComponent>().SetMeshAsset(mesh);
 		if (!entity.HasComponent<MaterialComponent>()) entity.AddComponent<MaterialComponent>();
+		// The scale and rotation of the import reach a model with bones through its pose
+		if (const Ref<Model> model = mesh->GetModel(); model && model->IsSkinned()) entity.AddComponent<AnimatorComponent>();
 		const MeshCollision collision = mesh->GetImportSettings().Collision;
 		if (collision != MeshCollision::None) {
 			const bool dynamic = collision == MeshCollision::Dynamic;

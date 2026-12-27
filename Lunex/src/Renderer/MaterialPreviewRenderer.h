@@ -58,6 +58,10 @@ namespace Lunex {
 		static constexpr float kFieldOfView = 45.0f;
 		// A material for each one the model's submeshes index; empty: the one RenderPreview is given
 		void SetSubmeshMaterials(std::vector<Ref<MaterialAsset>> materials) { m_SubmeshMaterials = std::move(materials); }
+		// The bones of a skinned model (AnimationSampler::SamplePose); empty: as its vertices are
+		void SetPose(std::vector<glm::mat4> bones) { m_Bones = std::move(bones); }
+		// The edges of its triangles over it (Vulkan)
+		void SetWireframe(bool wires) { m_Wireframe = wires; }
 		// Back to the default material-sphere framing
 		void ResetFraming();
 
@@ -122,6 +126,8 @@ namespace Lunex {
 		// Modelo de preview (por defecto esfera)
 		Ref<Model> m_PreviewModel;
 		std::vector<Ref<MaterialAsset>> m_SubmeshMaterials;
+		std::vector<glm::mat4> m_Bones;
+		bool m_Wireframe = false;
 
 		// Escena temporal para preview (contiene luces)
 		Ref<Scene> m_PreviewScene;

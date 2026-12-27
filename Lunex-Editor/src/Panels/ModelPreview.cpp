@@ -2,8 +2,11 @@
 #include "ModelPreview.h"
 
 #include "Assets/Materials/MaterialAsset.h"
+#include "RHI/RHI.h"
 #include "Renderer/MaterialPreviewRenderer.h"
 #include "Resources/Mesh/Model.h"
+#include "UI/Controls/ValueSlider.h"
+#include "UI/Icons/Icons.h"
 #include "UI/UICore.h"
 
 #include <glm/gtc/matrix_transform.hpp>
@@ -41,12 +44,17 @@ namespace Lunex {
 	void ModelPreview::SetModel(Ref<Model> model, std::vector<Ref<MaterialAsset>> materials) {
 		m_Model = std::move(model);
 		m_Materials = std::move(materials);
+		m_Detail.Clear();
+		PlayClip(-1);
 		if (m_Model) MaterialPreviewRenderer::ComputeModelBounds(m_Model, m_FileMin, m_FileMax);
 	}
 
 	void ModelPreview::Clear() {
 		m_Model = nullptr;
 		m_Materials.clear();
+		m_Detail.Clear();
+		PlayClip(-1);
+		m_Distance = 0.0f;
 		if (m_Renderer) { m_Renderer->SetPreviewModel(Model::CreateSphere(4)); m_Renderer->SetSubmeshMaterials({}); }
 		m_Yaw = 0.6f; m_Pitch = 0.35f; m_Zoom = 1.0f;
 		m_Pan = glm::vec2(0.0f);
@@ -100,9 +108,14 @@ namespace Lunex {
 
 		const bool colored = useMaterials && m_ShowMaterials && !m_Materials.empty();
 		m_Renderer->SetResolution(static_cast<uint32_t>(m_Size.x), static_cast<uint32_t>(m_Size.y));
-		m_Renderer->SetPreviewModel(m_Model);
+		const float scale = std::cbrt(std::abs(glm::determinant(glm::mat3(transform))));
+		if (m_ShowDetail && !m_Detail.HasModel()) m_Detail.Start(m_Model);
+		m_Renderer->SetPreviewModel(m_ShowDetail ? m_Detail.At(m_Distance, scale) : m_Model);
+		glm::vec3 walked = glm::mat3(transform) * UpdatePose();
+		walked.y = 0.0f;   // it stays in the picture, but it jumps
+		m_Renderer->SetWireframe(m_ShowTriangles);
 		m_Renderer->SetSubmeshMaterials(colored ? m_Materials : std::vector<Ref<MaterialAsset>>{});
-		m_Renderer->SetView(place * transform, distance, nearClip, farClip);
+		m_Renderer->SetView(place * glm::translate(glm::mat4(1.0f), -walked) * transform, distance, nearClip, farClip);
 		m_Renderer->RenderPreview(m_Gray);
 		if (const uint32_t image = m_Renderer->GetPreviewTextureID())
 			dl->AddImageRounded((ImTextureID)(intptr_t)image, m_Origin, end, ImVec2(0, 1), ImVec2(1, 0), IM_COL32_WHITE, 4.0f);
@@ -122,8 +135,84 @@ namespace Lunex {
 		Toggle("Size", m_ShowSize, "The size it will have in the scene");
 		ImGui::SameLine(0, 4);
 		Toggle("Person", m_ShowPerson, "Someone 1.80 m tall next to it");
+		if (RHI::GetCurrentAPI() == RHI::GraphicsAPI::Vulkan) {   // (OpenGL draws every triangle at any distance)
+			ImGui::SameLine(0, 4);
+			Toggle("Triangles", m_ShowTriangles, "The edges of its triangles");
+			ImGui::SameLine(0, 4);
+			Toggle("Distance", m_ShowDetail, "How it is drawn from far away: with fewer triangles, where the difference is less than a pixel");
+		}
+		float bottom = m_Origin.y + m_Size.y - ImGui::GetTextLineHeight() - 14.0f;   // (over the line of help)
+		if (m_ShowDetail) DrawDetailBar(scale, bottom);
+		if (Clip()) DrawClipBar(bottom);
 		ImGui::SetCursorScreenPos(after);
 		ImGui::Dummy(ImVec2(0, 0));
+	}
+
+	// ============================================================================
+	// CLIPS AND DISTANCE
+	// ============================================================================
+
+	const AnimationClip* ModelPreview::Clip() const {
+		return m_Model && m_Clip >= 0 && m_Clip < static_cast<int>(m_Model->GetAnimations().size()) ? m_Model->GetAnimations()[m_Clip].get() : nullptr;
+	}
+
+	void ModelPreview::PlayClip(int index) {
+		m_Clip = index;
+		m_Playing = index >= 0;
+		m_Time = 0.0f;
+	}
+
+	glm::vec3 ModelPreview::UpdatePose() {
+		std::vector<glm::mat4> bones;
+		glm::vec3 moved(0.0f);
+		const AnimationClip* clip = Clip();
+		if (clip && m_Model->IsSkinned()) {
+			const float length = clip->GetDurationSeconds();
+			if (m_Playing) m_Time += ImGui::GetIO().DeltaTime;
+			if (m_Playing && length > 0.0f) m_Time = std::fmod(m_Time, length);
+			const Skeleton& skeleton = *m_Model->GetSkeleton();
+			std::vector<NodeTRS> local;
+			std::vector<glm::mat4> nodes;
+			AnimationSampler::SampleLocalPose(skeleton, clip, m_Time, false, local);
+			AnimationSampler::ComputePalette(skeleton, local, bones, &nodes);
+			for (size_t i = 0; i < nodes.size(); i++)
+				if (const int bone = skeleton.Nodes[i].BoneIndex; bone >= 0)
+					moved += glm::vec3(nodes[i][3]) - glm::vec3(glm::inverse(skeleton.BoneOffsets[bone])[3]);
+			moved /= static_cast<float>(skeleton.GetBoneCount());
+		}
+		m_Renderer->SetPose(std::move(bones));
+		return moved;
+	}
+
+	void ModelPreview::DrawClipBar(float& bottom) {
+		const AnimationClip& clip = *Clip();
+		const float height = ImGui::GetFrameHeight(), length = std::max(clip.GetDurationSeconds(), 0.001f);
+		bottom -= height + 4.0f;
+		ImGui::SetCursorScreenPos(ImVec2(m_Origin.x + 8.0f, bottom));
+		if (UI::IconButton("##clip", m_Playing ? UI::Icon::Pause : UI::Icon::Play, { .Size = height, .Tooltip = m_Playing ? "Pause" : "Play" })) m_Playing = !m_Playing;
+		ImGui::SameLine(0, 6);
+		ImGui::SetNextItemWidth(m_Size.x - height - 22.0f);
+		char text[160];
+		snprintf(text, sizeof(text), "%s   %%.2f / %.2f s", clip.Name.size() < 80 && clip.Name.find('%') == std::string::npos ? clip.Name.c_str() : "Clip", length);
+		if (UI::SliderFloat("##time", &m_Time, 0.0f, length, text)) m_Playing = false;
+	}
+
+	void ModelPreview::DrawDetailBar(float scale, float& bottom) {
+		const float height = ImGui::GetFrameHeight();
+		bottom -= height + 4.0f;
+		ImGui::SetCursorScreenPos(ImVec2(m_Origin.x + 8.0f, bottom));
+		if (!m_Detail.IsReady()) { ImGui::TextDisabled("Making the levels of detail..."); return; }
+		const float last = m_Detail.LastChange(scale);
+		if (last <= 0.0f) { ImGui::TextDisabled("It cannot be simplified, or it is too small to be worth it: it is always drawn whole"); return; }
+		char text[128];
+		const size_t full = std::max<size_t>(m_Detail.GetFullTriangles(), 1);
+		snprintf(text, sizeof(text), "%zu triangles (%.0f%%)", m_Detail.GetTriangles(), 100.0 * m_Detail.GetTriangles() / full);
+		const float room = ImGui::CalcTextSize("00000000 triangles (100%)").x;
+		ImGui::SetNextItemWidth(m_Size.x - room - 28.0f);
+		UI::SliderFloat("##distance", &m_Distance, 0.0f, last * 1.25f, "Seen from %.1f m", ImGuiSliderFlags_Logarithmic);
+		if (ImGui::IsItemHovered()) ImGui::SetTooltip("On a screen of 1080 lines. It is kept large here to see what is lost");
+		ImGui::SameLine(0, 8);
+		ImGui::TextUnformatted(text);
 	}
 
 	void ModelPreview::HandleMouse(float distance) {

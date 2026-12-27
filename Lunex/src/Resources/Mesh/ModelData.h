@@ -31,6 +31,7 @@ namespace Lunex {
 		bool GenerateNormals = true;    // smooth normals for meshes that have none
 		bool GenerateTangents = true;   // needed by normal maps
 		bool Optimize = true;           // merges meshes and reorders triangles for the vertex cache
+		bool Weld = false;              // joins vertices that are the same (VertexWeld): their numbers change
 	};
 
 	/// A light of the model file (glTF KHR_lights_punctual, FBX, Collada...), in model space
