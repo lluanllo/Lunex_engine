@@ -7,6 +7,7 @@
 #include "Scene/Components.h"
 #include "Scene/Scene.h"
 #include "Scene/Systems/DestructionSystem.h"
+#include "Renderer/Sky/Lightning.h"
 #include "Scripting/Runtime/GameWorld.h"
 
 #include <glm/gtc/packing.hpp>
@@ -302,6 +303,7 @@ namespace Lunex::NetReplication {
 	namespace {
 		double Wrapped(double hours) { hours = std::fmod(hours, 24.0); return hours < 0.0 ? hours + 24.0 : hours; }
 		// Hours of the game in a second
+		double StrikesPerSecond(const CloudParams& c) { return std::clamp(c.Lightning, 0.0f, Lightning::kMostPerMinute) / 60.0; }
 		double Pace(float minutes) { return minutes > 0.0f ? 24.0 / (static_cast<double>(minutes) * 60.0) : 0.0; }
 	}
 
@@ -327,6 +329,18 @@ namespace Lunex::NetReplication {
 		Blob cloud = Bytes(clouds.Params);
 		cloud.push_back(clouds.Enabled ? 1 : 0);
 		out[kClouds] = std::move(cloud);
+		// How far the wind took the clouds and how many lightnings there were when the clock of the server was zero, for the same reason
+		const double from[3] = { clouds.Drift.x - static_cast<double>(clouds.Params.Wind.x) * serverTime, clouds.Drift.y - static_cast<double>(clouds.Params.Wind.y) * serverTime,
+			WorldLightning::Get().Phase - StrikesPerSecond(clouds.Params) * serverTime };
+		constexpr double kSlack[3] = { 40.0, 40.0, 0.02 };
+		Blob& storm = out[kStorm];
+		bool still = storm.size() == 3 * sizeof(float);
+		if (still) { Reader old(storm); for (int i = 0; i < 3; i++) still &= std::abs(old.F32() - from[i]) <= kSlack[i]; }
+		if (!still) {
+			Writer s;
+			for (double v : from) s.F32(static_cast<float>(v));
+			storm = s.Data();
+		}
 		const GameWorld::Fog fog = GameWorld::GetFog();
 		Blob air = Bytes(fog.Params);
 		air.push_back(fog.Enabled ? 1 : 0);
@@ -349,6 +363,16 @@ namespace Lunex::NetReplication {
 				double apart = std::abs(GameWorld::GetTimeOfDay() - hour);
 				apart = std::min(apart, 24.0 - apart);
 				if (apart > std::max(0.02, Pace(minutes) * 0.5)) GameWorld::SetTimeOfDay(static_cast<float>(hour));
+			}
+			else if (slot == kStorm) {
+				Reader r(now);
+				const float x = r.F32(), z = r.F32(), phase = r.F32();
+				if (!r.Ok()) continue;
+				WorldClouds::State& clouds = WorldClouds::Get();
+				const glm::vec2 drift(x + clouds.Params.Wind.x * at, z + clouds.Params.Wind.y * at);
+				if (glm::length(drift - clouds.Drift) > 100.0f) clouds.Drift = drift;
+				const double strikes = phase + StrikesPerSecond(clouds.Params) * at;
+				if (std::abs(WorldLightning::Get().Phase - strikes) > 0.05) WorldLightning::Get().Phase = std::max(strikes, 0.0);
 			}
 			else if (changed && now.size() > 1) {
 				const bool enabled = now.back() != 0;

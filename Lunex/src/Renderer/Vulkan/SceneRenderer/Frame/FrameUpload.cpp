@@ -167,6 +167,7 @@ namespace Lunex::VulkanScene {
 		}
 		frame.VolHeight.z = static_cast<float>(data.Volumes.size());   // local volumes
 		r.Clouds.Place(data.Clouds, view.CameraPosition, frame);
+		frame.Flash = data.Flash; frame.FlashAt = data.FlashAt; frame.FlashFoot = data.FlashFoot;
 		return frame;
 	}
 

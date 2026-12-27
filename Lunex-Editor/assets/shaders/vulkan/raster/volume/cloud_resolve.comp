@@ -17,20 +17,22 @@ void main() {
 	// What is around here this frame; the distance is that of a cloud when any texel has one (no mix with "nothing").
 	// Rays that a surface stopped know nothing of the sky next to it: they do not count while there is another
 	vec4 lo = vec4(1e9), hi = vec4(-1e9), sum = vec4(0.0);
+	vec3 flash = vec3(1e9, -1e9, 0.0);   // of a lightning (cloud_light.glsl): least, most, sum
 	float dist = 0.0, weight = 0.0;
 	for (int y = -1; y <= 1; y++) for (int x = -1; x <= 1; x++) {
 		ivec2 t = clamp(block + ivec2(x, y), ivec2(0), last);
 		vec4 v = texelFetch(uTraced, ivec3(t, 0), 0);
-		vec2 what = texelFetch(uTraced, ivec3(t, 1), 0).rg;
+		vec3 what = texelFetch(uTraced, ivec3(t, 1), 0).rgb;
 		// (the rays are at another place of their block every frame)
 		vec2 off = vec2(t * 2 + offset - at);
 		float w = exp(-dot(off, off) * 0.6) * (what.g > 0.5 ? 1e-4 : 1.0);
-		sum += v * w; weight += w;
-		if (what.g < 0.5) { lo = min(lo, v); hi = max(hi, v); }
+		sum += v * w; flash.z += what.b * w; weight += w;
+		if (what.g < 0.5) { lo = min(lo, v); hi = max(hi, v); flash.xy = vec2(min(flash.x, what.b), max(flash.y, what.b)); }
 		dist = max(dist, what.r);
 	}
 	vec4 now = fresh ? texelFetch(uTraced, ivec3(min(block, last), 0), 0) : sum / weight;
-	if (lo.x > hi.x) lo = hi = now;
+	float flashNow = fresh ? texelFetch(uTraced, ivec3(min(block, last), 1), 0).b : flash.z / weight;
+	if (lo.x > hi.x) { lo = hi = now; flash.xy = vec2(flashNow); }
 
 	vec3 origin, rd;
 	CloudRay(uv, origin, rd);
@@ -39,6 +41,7 @@ void main() {
 	bool hidden = depth < 1.0 && (dist <= 0.0 || CloudSurface(uv, origin, rd, depth) < dist * 1000.0);
 
 	vec4 result = now;
+	float flashResult = flashNow;
 	float frames = 0.0;   // that this bit of sky has been seen
 	if ((C.Info.y & 2) != 0 && !hidden) {
 		vec3 p = origin + rd * (dist > 0.0 ? dist : 40.0) * 1000.0;
@@ -57,9 +60,12 @@ void main() {
 				frames = min(was.b + 1.0, 64.0);
 				// The first frames count the same, then little by little
 				result = mix(old, now, max(fresh ? 0.2 : 0.02, (fresh ? 1.0 : 0.35) / (frames + 1.0)));
+				// (another lightning is another light: it counts from its own first frame)
+				float lit = min(frames, float(C.Info.y >> 8));
+				flashResult = mix(clamp(was.a, flash.x * 0.75, flash.y * 1.25 + 1e-3), flashNow, max(fresh ? 0.2 : 0.02, (fresh ? 1.0 : 0.35) / (lit + 1.0)));
 			}
 		}
 	}
 	imageStore(uOut, ivec3(at, 0), max(result, vec4(0.0)));
-	imageStore(uOut, ivec3(at, 1), vec4(dist, hidden ? 1.0 : 0.0, frames, 0.0));
+	imageStore(uOut, ivec3(at, 1), vec4(dist, hidden ? 1.0 : 0.0, frames, max(flashResult, 0.0)));
 }

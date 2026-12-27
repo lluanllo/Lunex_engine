@@ -71,6 +71,8 @@ namespace Lunex::VulkanScene {
 		// Shadow of the smoke (Volumes/SmokeShadowMap): world to its map; light, 1 = in use, thinnest smoke
 		glm::mat4 SmokeMap{ 1.0f };
 		glm::vec4 SmokeInfo{ 0.0f };
+		// Lightning in the clouds (Sky/Lightning): its light now, 1 = there is one (it may be about to begin); where; the end of its bolt, seed (below 0: no bolt)
+		glm::vec4 Flash{ 0.0f }, FlashAt{ 0.0f }, FlashFoot{ 0.0f, 0.0f, 0.0f, -1.0f };
 	};
 
 	struct GPULight { glm::vec4 PosRange, DirType, Color, Cone, Axis{ 0.0f }; };   // Cone.z: first local shadow tile (-1 none)

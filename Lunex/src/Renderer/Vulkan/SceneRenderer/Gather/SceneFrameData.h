@@ -102,6 +102,7 @@ namespace Lunex::VulkanScene {
 		uint32_t PunctualCount = 0;
 		int SunIndex = -1;                       // the shadowed directional light
 		std::vector<LocalShadowCandidate> LocalCandidates;
+		glm::vec4 Flash{ 0.0f }, FlashAt{ 0.0f }, FlashFoot{ 0.0f, 0.0f, 0.0f, -1.0f };   // lightning (FrameUBO)
 		// Emissive entities (path tracer): average emitted light, and its color when uniform
 		std::unordered_map<int, float> RadianceOf;
 		std::unordered_map<int, glm::vec3> UniformEmissionOf;

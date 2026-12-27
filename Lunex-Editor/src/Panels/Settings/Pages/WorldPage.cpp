@@ -5,6 +5,7 @@
 #include "UI/LunexUI.h"
 #include "UI/UIDragDrop.h"
 
+#include "Renderer/Sky/Lightning.h"
 #include "Renderer/SkyboxRenderer.h"
 #include "Scene/Lighting/LightSystem.h"
 #include "Scene/World/World.h"
@@ -339,12 +340,12 @@ namespace Lunex {
 		if (!clouds) { Settings::EndSection(); return; }
 
 		NodeFields fields(*world.GetGraph(), *clouds);
-		// coverage, type, density, cirrus, altitude, thickness, absorption
-		static constexpr float kWeathers[4][7] = { { 0.25f, 0.8f, 1.0f, 0.4f, 1500.0f, 1800.0f, 0.2f }, { 0.45f, 0.6f, 1.0f, 0.3f, 1500.0f, 2500.0f, 0.35f },
-			{ 0.95f, 0.15f, 1.0f, 0.0f, 900.0f, 1200.0f, 0.5f }, { 0.8f, 1.0f, 2.0f, 0.2f, 700.0f, 6000.0f, 0.9f } };
+		// coverage, type, density, cirrus, altitude, thickness, absorption, lightning
+		static constexpr float kWeathers[4][8] = { { 0.25f, 0.8f, 1.0f, 0.4f, 1500.0f, 1800.0f, 0.2f, 0.0f }, { 0.45f, 0.6f, 1.0f, 0.3f, 1500.0f, 2500.0f, 0.35f, 0.0f },
+			{ 0.95f, 0.15f, 1.0f, 0.0f, 900.0f, 1200.0f, 0.5f, 0.0f }, { 0.8f, 1.0f, 2.0f, 0.2f, 700.0f, 6000.0f, 0.9f, 12.0f } };
 		if (const int weather = Choices("Weather", { "Fair", "Cloudy", "Overcast", "Storm" }); weather >= 0) {
-			static constexpr const char* kNames[7] = { "Coverage", "Cloud Type", "Density", "Cirrus", "Altitude", "Thickness", "Absorption" };
-			for (int i = 0; i < 7; i++) fields.Set(kNames[i], kWeathers[weather][i]);
+			static constexpr const char* kNames[8] = { "Coverage", "Cloud Type", "Density", "Cirrus", "Altitude", "Thickness", "Absorption", "Lightning" };
+			for (int i = 0; i < 8; i++) fields.Set(kNames[i], kWeathers[weather][i]);
 		}
 		fields.Slider("Coverage", 0.0f, 1.0f, "%.2f", "How much of the sky they cover");
 		fields.Slider("Cloud Type", 0.0f, 1.0f, "%.2f", "0 a flat layer (stratus), 1 tall towers (cumulus)");
@@ -368,6 +369,17 @@ namespace Lunex {
 		fields.Number("Haze", 1.0f, 1.0f, 500.0f, "Kilometers at which they fade into the sky");
 		fields.Number("Ground Height", 1.0f, -10000.0f, 10000.0f, "Height of the land the altitude is measured from");
 		fields.Slider("Seed", 0.0f, 100.0f, "%.0f", "Another sky with the same weather");
+		AddSpacing(SpacingValues::XS);
+		fields.Slider("Lightning", 0.0f, Lightning::kMostPerMinute, "%.0f /min", "Strikes per minute while the game runs, inside the clouds and down to the ground");
+		fields.Slider("Lightning Power", 0.0f, 5.0f, "%.2f", "How bright they are, and how much they light the scene");
+		fields.Slider("Thunder", 0.0f, 2.0f, "%.2f", "How loud it is. It comes as late as the lightning is far");
+		if (Button("Strike One", ButtonVariant::Default, ButtonSize::Medium, Size(-1, 0))) {
+			const WorldLightning::State& seen = WorldLightning::Get();
+			const glm::vec2 ahead(seen.Ahead.x, seen.Ahead.z);
+			const glm::vec2 way = glm::length(ahead) > 1e-3f ? glm::normalize(ahead) : glm::vec2(0.0f, -1.0f);
+			WorldLightning::Strike({ seen.Eye.x + way.x * 1800.0f, WorldClouds::Get().Params.Ground, seen.Eye.z + way.y * 1800.0f });
+		}
+		if (ImGui::IsItemHovered()) ImGui::SetTooltip("A lightning in front of the camera, to see it without playing");
 		Settings::EndSection();
 	}
 

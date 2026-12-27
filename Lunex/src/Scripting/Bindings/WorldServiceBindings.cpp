@@ -91,6 +91,21 @@ namespace Lunex::ScriptBindings {
 			c.Variation = std::clamp(in->Variation, 0.0f, 1.0f);
 			GameWorld::SetClouds(state.Enabled, c);
 		};
+		t.GetStorm = [](StormValues* out) {
+			if (!out) return;
+			const CloudParams c = GameWorld::GetClouds().Params;
+			*out = { c.Lightning, c.LightningPower, c.Thunder };
+		};
+		t.SetStorm = [](const StormValues* in) {
+			if (!in) return;
+			const auto state = GameWorld::GetClouds();
+			CloudParams c = state.Params;
+			c.Lightning = std::max(in->Lightning, 0.0f);
+			c.LightningPower = std::max(in->Power, 0.0f);
+			c.Thunder = std::max(in->Thunder, 0.0f);
+			GameWorld::SetClouds(state.Enabled, c);
+		};
+		t.StrikeLightning = [](const float* xyz, float power) { if (xyz) GameWorld::StrikeLightning(Vec3Of(xyz), power); };
 		RegisterService("Lunex.World", &t);
 	}
 

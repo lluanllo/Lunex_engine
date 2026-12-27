@@ -33,7 +33,7 @@ int RunSuite() {
 		printf("%-10s %.1f s, peak %.2f, rms %.3f, mean %.4f\n", name.c_str(), pcm->Seconds(), peak, rms, mean);
 		CHECK(sane && peak <= 1.0f && peak > 0.3f, "%s: peak %g", name.c_str(), peak);
 		CHECK(std::abs(mean) < 0.01, "%s: it is not centred: %g", name.c_str(), mean);
-		if (name == "Explosion" || name == "Splash") CHECK(std::abs(pcm->Samples.back()) < 0.01f && std::abs(pcm->Samples.front()) < 0.05f, "%s: it begins and ends in silence", name.c_str());
+		if (name == "Explosion" || name == "Splash" || name.find("Thunder") != std::string::npos) CHECK(std::abs(pcm->Samples.back()) < 0.01f && std::abs(pcm->Samples.front()) < 0.05f, "%s: it begins and ends in silence", name.c_str());
 		else {
 			CHECK(rms > 0.08 && rms < 0.15, "%s: level %g", name.c_str(), rms);
 			CHECK(std::abs(pcm->Samples.front() - pcm->Samples.back()) <= step, "%s: a seam", name.c_str());

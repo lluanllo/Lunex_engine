@@ -241,8 +241,45 @@ namespace Lunex::SynthSounds {
 			return t;
 		}
 
+		// Thunder is the sound of a channel kilometers long: its parts arrive one after another, each in its own time. `close`: the
+		// torn crack of the closest ones; without it only what the air lets through from far
+		Track Roll(uint32_t seed, float seconds, bool close) {
+			Random random(seed);
+			Track t(static_cast<size_t>(seconds * kRate));
+			std::vector<float> loud(t.size(), 0.0f);
+			// Claps: many at the start, then fewer and softer
+			for (float at = close ? 0.0f : 0.15f; at < seconds * 0.8f; at += random.Wait(close ? 7.0f * std::exp(-at / 0.7f) + 1.5f : 2.4f)) {
+				const float rise = close ? random.Octaves(0.001f, 0.01f) + at * 0.02f : random.Between(0.08f, 0.35f), fades = random.Between(0.15f, 0.7f) * (close ? 1.0f : 1.5f);
+				const float height = random.Between(0.3f, 1.0f) * std::exp(-at / (seconds * 0.3f));
+				const size_t from = static_cast<size_t>(at * kRate);
+				for (size_t i = from; i < t.size(); i++) {
+					const float s = static_cast<float>(i - from) / kRate;
+					if (s > fades * 7.0f) break;
+					loud[i] += height * std::min(s / rise, 1.0f) * std::exp(-s / fades);
+				}
+			}
+			Filter body(Kind::Low, 200.0f, 0.6f), deep(Kind::Low, 70.0f, 0.8f), tear(Kind::High, 1200.0f, 0.6f), floor(Kind::High, 22.0f, 0.7f);
+			Pink pink;
+			for (size_t i = 0; i < t.size(); i++) {
+				const float s = static_cast<float>(i) / kRate, w = random.Noise(), p = pink(w);
+				if (i % 32 == 0) body.Set(Kind::Low, close ? 160.0f + 4200.0f * std::exp(-s / 0.35f) + 500.0f * std::exp(-s / 1.8f) : 110.0f + 160.0f * std::exp(-s / 2.5f), 0.6f);
+				float v = body(p) * 2.2f + deep(w) * 2.4f;
+				if (close) v += tear(w) * std::exp(-s / 0.22f) * 1.1f;
+				t[i] = floor(v * loud[i]);
+			}
+			float peak = 1e-6f;
+			for (float v : t) peak = std::max(peak, std::abs(v));
+			for (size_t i = 0; i < t.size(); i++) {
+				const float s = static_cast<float>(i) / kRate;
+				t[i] = std::tanh(t[i] / peak * (close ? 2.4f : 1.6f)) * 0.95f * std::min(s / 0.001f, 1.0f) * std::min((seconds - s) / 1.5f, 1.0f);
+			}
+			return t;
+		}
+		Track Thunder() { return Roll(89, 8.0f, true); }
+		Track DistantThunder() { return Roll(97, 11.0f, false); }
+
 		struct Entry { const char* Name; Track (*Make)(); };
-		constexpr Entry kSounds[] = { { "Fire", Fire }, { "Explosion", Explosion }, { "Stream", Stream }, { "Rush", Rush }, { "Splash", Splash } };
+		constexpr Entry kSounds[] = { { "Fire", Fire }, { "Explosion", Explosion }, { "Stream", Stream }, { "Rush", Rush }, { "Splash", Splash }, { "Thunder", Thunder }, { "DistantThunder", DistantThunder } };
 	}
 
 	const std::vector<std::string>& Names() {

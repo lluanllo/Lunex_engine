@@ -67,6 +67,8 @@ namespace Lunex {
 		float Shadow = 0.8f;
 		float Haze = 60.0f;              // where most of a cloud has faded into the sky
 		float Ground = 0.0f;
+		float Lightning = 0.0f;          // strikes per minute (Sky/Lightning)
+		float LightningPower = 1.0f, Thunder = 1.0f;
 		int Seed = 0;
 	};
 

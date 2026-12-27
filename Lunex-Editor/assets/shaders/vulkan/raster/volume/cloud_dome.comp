@@ -17,8 +17,8 @@ void Rays(ivec2 at, int size) {
 	ivec2 t = at;
 	if ((C.Info.y & 4) == 0) t = at * 4 + kOrder[C.Info.x & 3] * 2 + kOrder[(C.Info.x >> 2) & 3];
 	if (any(greaterThanEqual(t, ivec2(size)))) return;
-	float seen;
-	vec4 clouds = CloudsAlong(F.CamPos.xyz, DomeDirection(t, size), 1e9, Noise(t), seen);
+	float seen, flash;
+	vec4 clouds = CloudsAlong(F.CamPos.xyz, DomeDirection(t, size), 1e9, Noise(t), seen, flash);
 	// (the noise of the steps goes away over a few turns)
 	if ((C.Info.y & 4) == 0) clouds = mix(texelFetch(uHistory, ivec3(t, 0), 0), clouds, 0.4);
 	imageStore(uOut, ivec3(t, 0), clouds);

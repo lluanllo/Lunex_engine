@@ -112,6 +112,17 @@ namespace Lunex::Blueprint::Detail {
 				c.Absorption = x.F(n, "Absorption");
 				GameWorld::SetClouds(x.B(n, "Enabled"), c);
 			}).Description = "The Volumetric Clouds of the World. Cloud Type: 0 stratus, 1 tall cumulus";
+			action("BP.SetStorm", "Set Storm", "World", 180.0f, { PF("Lightning", 10.0f, 0.0f, 40.0f), PF("Power", d.LightningPower, 0.0f, 10.0f), PF("Thunder", d.Thunder, 0.0f, 4.0f) }, {}, [](Exec& x, const Node& n) {
+				const auto state = GameWorld::GetClouds();
+				CloudParams c = state.Params;
+				c.Lightning = std::max(x.F(n, "Lightning"), 0.0f);
+				c.LightningPower = std::max(x.F(n, "Power"), 0.0f);
+				c.Thunder = std::max(x.F(n, "Thunder"), 0.0f);
+				GameWorld::SetClouds(state.Enabled, c);
+			}).Description = "The lightning of the Volumetric Clouds. Lightning: strikes per minute (0: none)";
+			action("BP.StrikeLightning", "Strike Lightning", "World", 180.0f, { P("Position", PinType::Vec3), PF("Power", 1.0f, 0.0f, 10.0f) }, {}, [](Exec& x, const Node& n) {
+				GameWorld::StrikeLightning(x.V3(n, "Position"), x.F(n, "Power"));
+			}).Description = "One lightning that ends at Position, with its thunder. It needs Volumetric Clouds; seen on this machine only";
 		}
 
 		// ================ PROJECT SETTINGS ================

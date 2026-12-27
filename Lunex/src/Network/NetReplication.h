@@ -34,7 +34,7 @@ namespace Lunex::NetReplication {
 	inline constexpr uint8_t kParameters = 64, kMostParameters = 120;
 	inline constexpr uint8_t kTriggers = 192, kMontage = 193, kClip = 194, kHidden = 195, kHit = 199, kCuts = 200, kMostCuts = 40;
 	// Of the scene (the object number 0)
-	inline constexpr uint8_t kTime = 0, kClouds = 1, kFog = 2;
+	inline constexpr uint8_t kTime = 0, kClouds = 1, kFog = 2, kStorm = 3;
 
 	// The values of one slot as they arrived, until it is their moment
 	struct Track {

@@ -1,6 +1,7 @@
 #include "stpch.h"
 #include "GameWorld.h"
 
+#include "Renderer/Sky/Lightning.h"
 #include "Renderer/SkyboxRenderer.h"
 #include "Scene/World/World.h"
 
@@ -61,6 +62,8 @@ namespace Lunex::GameWorld {
 		WorldClouds::Get().Params = clouds;
 		State().Touched = true;
 	}
+
+	void StrikeLightning(const glm::vec3& foot, float power) { WorldLightning::Strike(foot, power); }
 
 	void Undo() {
 		World::Get().ResetTime();
