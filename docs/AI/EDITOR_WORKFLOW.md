@@ -18,7 +18,7 @@ Checked against commit `aea176a` (2026-12-22). Read from the source; most steps 
 | **Naming assets** | In place, on the card (`FileGrid::BeginRename`): F2, Rename, and every new asset, which opens in its editor once named. The extension is kept |
 | **Autosave** | Every 2 minutes, a modified scene in Edit mode is copied to `Cache/Autosave` of the project, never over the scene. Saving or "Don't save" removes it. Opening a scene with a newer autosave offers Recover or Discard. Off in automated runs |
 | **Delete in the Content Browser** | Asks once, then moves files and folders to the recycle bin (Linux: the freedesktop trash). What cannot go there is left where it is, with an error. No undo in the editor |
-| **Save Project As** | Writes the project file and creates empty folders and a sample scene at the new place. **Assets are not copied**, and the Content Browser and the open scene still point to the old folder. To copy a project, copy its folder |
+| **Save Project As** | Copies the project with its assets, with the loading screen, and goes on in the copy, in the scene that was open. What was not saved goes to the copy only: the first project stays as it was. A folder with other things in it gets a new one for the project. Not copied: `Cache`, Visual Studio files, logs and the history of Git (`Lunex-Editor/src/Editor/Project/ProjectCopy.h`). Another name in the same folder only writes another project file |
 
 ## Step by step
 
@@ -211,6 +211,7 @@ play
 wait 1
 shot playing
 stop
+save-project-as C:/tests/copy/Copy.lunex
 quit
 ```
 

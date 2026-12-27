@@ -5,6 +5,7 @@
 
 #include "Log/Log.h"
 #include "Assets/Core/AssetDatabase.h"
+#include "Assets/Materials/MaterialRegistry.h"
 #include "Plugins/PluginManager.h"
 #include <filesystem>
 
@@ -33,12 +34,20 @@ namespace Lunex {
 		LNX_LOG_INFO("AssetDatabase initialized with {0} assets", s_AssetDatabase.GetAssetCount());
 	}
 	
+	static bool HasScenes(const std::filesystem::path& assets) {
+		std::error_code error;
+		for (std::filesystem::recursive_directory_iterator it(assets, error), end; !error && it != end; it.increment(error))
+			if (it->path().extension() == ".lunex") return true;
+		return false;
+	}
+
 	// ============================================================================
 	// PROJECT MANAGEMENT
 	// ============================================================================
 	
 	Ref<Project> ProjectManager::New() {
 		Plugins::UnloadAll();
+		MaterialRegistry::Get().ForgetProject();
 		Project::s_ActiveProject = CreateRef<Project>();
 		ProjectSettings::LoadDefaults();
 		return Project::s_ActiveProject;
@@ -66,6 +75,7 @@ namespace Lunex {
 		// ? Initialize AssetDatabase (auto-creates if missing, loads if exists)
 		InitializeAssetDatabase(project);
 		
+		MaterialRegistry::Get().ForgetProject();
 		Project::s_ActiveProject = project;
 		LNX_LOG_INFO("Project loaded: {0}", project->m_Config.Name);
 		LNX_LOG_INFO("  Project Directory: {0}", project->m_ProjectDirectory.string());
@@ -82,6 +92,8 @@ namespace Lunex {
 			return false;
 		}
 		
+		const bool isNew = !std::filesystem::exists(path);
+		
 		// Update project paths
 		Project::s_ActiveProject->m_ProjectPath = path;
 		Project::s_ActiveProject->m_ProjectDirectory = path.parent_path();
@@ -93,8 +105,8 @@ namespace Lunex {
 		Project::s_ActiveProject->m_AssetDirectory = 
 			Project::s_ActiveProject->m_ProjectDirectory / Project::s_ActiveProject->m_Config.AssetDirectory;
 		
-		// Create default scene if it doesn't exist
-		CreateDefaultScene(Project::s_ActiveProject->m_ProjectDirectory);
+		// A project that starts, and brings no scene, gets one to start from. Never again: whoever deletes it wants it gone
+		if (isNew && !HasScenes(Project::s_ActiveProject->m_AssetDirectory)) CreateDefaultScene(Project::s_ActiveProject->m_ProjectDirectory);
 		
 		ProjectSerializer serializer(Project::s_ActiveProject);
 		if (!serializer.Serialize(path)) {

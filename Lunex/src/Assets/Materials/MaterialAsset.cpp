@@ -242,7 +242,7 @@ out << YAML::EndMap;
 			out << YAML::BeginSeq;
 			for (const auto& detail : m_DetailNormalMaps) {
 				out << YAML::BeginMap;
-				out << YAML::Key << "Path" << YAML::Value << detail.Path;
+				out << YAML::Key << "Path" << YAML::Value << Project::StoredAssetPath(detail.Path);
 				out << YAML::Key << "Intensity" << YAML::Value << detail.Intensity;
 				out << YAML::Key << "TilingX" << YAML::Value << detail.TilingX;
 				out << YAML::Key << "TilingY" << YAML::Value << detail.TilingY;
@@ -257,7 +257,7 @@ out << YAML::EndMap;
 		if (m_LayeredConfig.Enabled) {
 			out << YAML::Key << "LayeredTexture" << YAML::Value;
 			out << YAML::BeginMap;
-			out << YAML::Key << "Path" << YAML::Value << m_LayeredConfig.Path;
+			out << YAML::Key << "Path" << YAML::Value << Project::StoredAssetPath(m_LayeredConfig.Path);
 			out << YAML::Key << "MetallicChannel" << YAML::Value << static_cast<int>(m_LayeredConfig.MetallicChannel);
 			out << YAML::Key << "RoughnessChannel" << YAML::Value << static_cast<int>(m_LayeredConfig.RoughnessChannel);
 			out << YAML::Key << "AOChannel" << YAML::Value << static_cast<int>(m_LayeredConfig.AOChannel);
@@ -270,7 +270,7 @@ out << YAML::EndMap;
 		if (m_NodeGraph) {
 			out << YAML::Key << "UseNodeGraph" << YAML::Value << m_UseNodeGraph;
 			out << YAML::Key << "NodeGraph" << YAML::Value;
-			m_NodeGraph->Serialize(out);
+			m_NodeGraph->Serialize(out, MaterialGraph::StoredProperty);
 		}
 
 		out << YAML::EndMap;

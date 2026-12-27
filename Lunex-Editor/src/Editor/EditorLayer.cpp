@@ -333,7 +333,9 @@ namespace Lunex {
 		connect(m_Soak);
 		// What is measured starts from everything loaded: those open projects and scenes at once
 		if (!m_Benchmark.IsActive() && !m_Soak.IsActive()) {
-			m_Projects.Present = [this](const std::filesystem::path& file, std::function<bool()> open) { m_Loading.OpenProject(file, std::move(open)); };
+			m_Projects.Present = [this](const std::filesystem::path& file, std::function<bool()> open, ProjectController::Work work) {
+				m_Loading.OpenProject(file, std::move(open), std::move(work));
+			};
 			m_Scenes.OnOpenRequested = [this](const std::filesystem::path& file) { m_Loading.OpenScene(file); };
 		}
 
@@ -355,6 +357,7 @@ namespace Lunex {
 				else m_AssetPlacement.ImportModels(files, true);
 			};
 			m_UiTest.OnOpenScene = [this](const std::filesystem::path& path) { m_Loading.OpenScene(Project::GetActiveAssetDirectory() / path); };
+			m_UiTest.OnSaveProjectAs = [this](const std::filesystem::path& file) { m_Projects.SaveAs(file); };
 			m_UiTest.OnPlay = [this] { m_Scenes.Play(); };
 			m_UiTest.OnSimulate = [this] { m_Scenes.Simulate(); };
 			m_UiTest.OnStop = [this] { m_Scenes.Stop(); };
@@ -821,7 +824,8 @@ namespace Lunex {
 		m_ConsolePanel.SetProjectDirectory(project->GetProjectDirectory());
 		m_ProjectAutosave.Reset();   // its options were applied while it loaded
 
-		const std::filesystem::path startScene = project->GetConfig().StartScene;
+		std::filesystem::path startScene = m_Projects.TakeSceneToShow();
+		if (startScene.empty()) startScene = project->GetConfig().StartScene;
 		const std::filesystem::path startScenePath = startScene.empty() ? std::filesystem::path() : project->GetAssetFileSystemPath(startScene);
 		ShowProjectName();
 		auto opened = [this, startScenePath](bool found) {

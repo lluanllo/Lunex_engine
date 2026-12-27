@@ -74,6 +74,8 @@ namespace Lunex {
 
 		void ClearUnusedMaterials();
 		void ClearAll();
+		// Another project opens: a copy of this one has materials with the same IDs, in other files
+		void ForgetProject();
 
 	private:
 		MaterialRegistry();

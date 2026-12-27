@@ -140,7 +140,7 @@ namespace Lunex {
 			{ "Project", "New Project...", Icon::Plus, m_OnNewProject, "Create a game or a plugin", KeysOf("Editor.NewProject") },
 			{ "Project", "Open Project...", Icon::FolderOpen, m_OnOpenProject, "Open the project of another folder", KeysOf("Editor.OpenProject") },
 			{ "Project", "Save Project", Icon::Save, m_OnSaveProject, "Write the settings of the project", KeysOf("Editor.SaveProject") },
-			{ "Project", "Save Project As...", Icon::Duplicate, m_OnSaveProjectAs, "Write the project to another file" },
+			{ "Project", "Save Project As...", Icon::Duplicate, m_OnSaveProjectAs, "Copy the project, with its assets, to another folder and go on in the copy" },
 			{ "Project", "Version Control...", Icon::Branch, OnOpenVersionControl, "Commits, branches and what has changed, with git" },
 			{ "", "Exit", Icon::Exit, m_OnExit, "Close the editor" },
 		};

@@ -56,6 +56,7 @@ namespace Lunex {
 		bool IsActive() const { return m_Active; }
 
 		std::function<void(const std::filesystem::path&)> OnOpenScene;
+		std::function<void(const std::filesystem::path&)> OnSaveProjectAs;   // where the dialog of the system would ask
 		std::function<void(const std::vector<std::filesystem::path>&)> OnImport;
 		std::function<bool(const std::string&)> OnSelect;   // false: no entity with that name
 		std::function<void(const std::filesystem::path&, const glm::ivec2&, int)> OnPicture;

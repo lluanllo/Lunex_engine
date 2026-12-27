@@ -29,6 +29,9 @@ namespace Lunex {
 
 	namespace MaterialGraph {
 
+		// How the images and shader files of the nodes are written: from the asset folder (Graph::NodeGraph::Serialize)
+		std::string StoredProperty(const std::string& name, const std::string& value);
+
 		// ---- Output / shaders ----
 		inline constexpr const char* MaterialOutput = "Mat.Output";
 		inline constexpr const char* PrincipledBSDF = "Mat.PrincipledBSDF";
