@@ -293,6 +293,22 @@ out << YAML::EndMap;
 		return out.c_str();
 	}
 
+	bool MaterialAsset::Reload() {
+		const Ref<MaterialAsset> read = LoadFromFile(m_FilePath);
+		if (!read) return false;
+		const UUID id = m_ID;   // (it is registered with it)
+		const uint64_t version = m_NodeGraph ? m_NodeGraph->GetVersion() : 0;
+		*this = *read;
+		m_ID = id;
+		if (!m_NodeGraph) return true;
+		// What is made from a graph is kept by its version: a graph just read has a low one
+		while (m_NodeGraph->GetVersion() <= version) m_NodeGraph->Touch();
+		std::scoped_lock lock(s_WithShadersMutex);
+		if (m_GraphRuntime && !m_GraphRuntime->GetCompiled().ShaderFiles.empty()) s_WithShaders.insert(this);
+		else s_WithShaders.erase(this);
+		return true;
+	}
+
 	Ref<MaterialAsset> MaterialAsset::LoadFromFile(const std::filesystem::path& stored) {
 		const std::filesystem::path path = Project::ResolveAssetPath(stored);
 		if (!std::filesystem::exists(path)) {

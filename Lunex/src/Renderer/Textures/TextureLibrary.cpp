@@ -22,6 +22,8 @@ namespace Lunex::TextureLibrary {
 
 	namespace {
 
+		constexpr const char* kColorKey = "|srgb";   // after the key of a file, for its color texture
+
 		// A file ready to go to the GPU: compressed, or decoded when it is HDR
 		struct Prepared {
 			BlockCompression::Image Encoded;
@@ -109,6 +111,32 @@ namespace Lunex::TextureLibrary {
 		for (std::thread& helper : helpers) helper.join();
 	}
 
+	std::vector<LoadedFile> LoadedFiles() {
+		std::vector<LoadedFile> files;
+		for (const auto& [key, held] : Loaded())
+			if (const Ref<Texture2D> texture = held.lock()) files.push_back({ texture->GetPath(), key.ends_with(kColorKey) });
+		return files;
+	}
+
+	bool Reload(const std::string& path) {
+		const std::filesystem::path cache = CacheDirectory();
+		bool changed = false;
+		for (const bool color : { false, true }) {
+			const auto it = Loaded().find(KeyOf(path) + (color ? kColorKey : ""));
+			const Ref<Texture2D> texture = it != Loaded().end() ? it->second.lock() : nullptr;
+			if (!texture) continue;
+			const Prepared prepared = Prepare(path, color, cache);
+			if (!prepared.Encoded.IsValid() && !prepared.Decoded.IsValid()) continue;
+			const Ref<Texture2D> now = Upload(path, prepared, !cache.empty());
+			if (!now->IsLoaded()) continue;
+			TextureStreaming::Remove(*texture);
+			texture->TakeFrom(*now);
+			if (prepared.Encoded.IsValid()) TextureStreaming::Add(texture, path, color, cache, prepared.Encoded.Data.size());
+			changed = true;
+		}
+		return changed;
+	}
+
 	Ref<Texture2D> Load(const std::string& path, bool color) {
 		return Load(std::vector<std::string>{ path }, color).front();
 	}
@@ -132,7 +160,7 @@ namespace Lunex::TextureLibrary {
 		std::unordered_map<std::string, std::vector<size_t>> waiting;
 		for (size_t i = 0; i < paths.size(); i++) {
 			if (paths[i].empty()) { result[i] = CreateRef<Texture2D>(); continue; }
-			const std::string key = KeyOf(paths[i]) + (isColor(i) ? "|srgb" : "");
+			const std::string key = KeyOf(paths[i]) + (isColor(i) ? kColorKey : "");
 			if (auto it = loaded.find(key); it != loaded.end())
 				if (Ref<Texture2D> texture = it->second.lock()) { result[i] = texture; continue; }
 			auto& indices = waiting[key];

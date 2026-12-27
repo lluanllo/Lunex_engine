@@ -183,6 +183,17 @@ namespace Lunex {
 		return true;
 	}
 
+	void Texture2D::TakeFrom(const Texture2D& other) {
+		m_RHITexture = other.m_RHITexture;   // (a new serial: what was made from the old contents is made again)
+		m_Path = other.m_Path;
+		m_Width = other.m_Width;
+		m_Height = other.m_Height;
+		m_MipLevels = other.m_MipLevels;
+		m_Dropped = other.m_Dropped;
+		m_IsLoaded = other.m_IsLoaded;
+		m_IsCompressed = other.m_IsCompressed;
+	}
+
 	Ref<RHI::RHITexture2D> Texture2D::MakeImage(const BlockCompression::Image& image) const {
 		RHI::TextureCreateInfo info;
 		info.Width = image.Width;

@@ -19,6 +19,11 @@ namespace Lunex::Graph::ImageSampler {
 			std::filesystem::file_time_type Time;
 			std::shared_ptr<const Image> Data;
 		};
+		std::mutex s_Mutex;
+		std::map<std::string, Entry>& Cache() {
+			static std::map<std::string, Entry> s_Cache;
+			return s_Cache;
+		}
 
 		// Texel (x, y) with the extension mode; y counted from the bottom (UV space)
 		bool Texel(const Image& image, int x, int y, Extension extension, glm::vec4& out) {
@@ -45,8 +50,6 @@ namespace Lunex::Graph::ImageSampler {
 	}
 
 	std::shared_ptr<const Image> Load(const std::string& stored) {
-		static std::mutex s_Mutex;
-		static std::map<std::string, Entry> s_Cache;
 		if (stored.empty()) return nullptr;
 		const std::filesystem::path path = Project::ResolveAssetPath(stored);
 		std::error_code error;
@@ -54,8 +57,9 @@ namespace Lunex::Graph::ImageSampler {
 		if (error) return nullptr;
 
 		std::lock_guard lock(s_Mutex);
+		auto& cache = Cache();
 		const std::string key = path.generic_string();
-		if (auto it = s_Cache.find(key); it != s_Cache.end() && it->second.Time == time) return it->second.Data;
+		if (auto it = cache.find(key); it != cache.end() && it->second.Time == time) return it->second.Data;
 
 		int w = 0, h = 0, channels = 0;
 		if (TextureDiskCache::IsStandIn(path)) {
@@ -66,7 +70,7 @@ namespace Lunex::Graph::ImageSampler {
 			image->Height = h;
 			image->Pixels.resize(pixels.size() / 4);
 			std::memcpy(image->Pixels.data(), pixels.data(), pixels.size() * sizeof(float));
-			s_Cache[key] = { time, image };
+			cache[key] = { time, image };
 			return image;
 		}
 		// stbi_loadf gives linear light: LDR files are converted from sRGB-like gamma 2.2
@@ -81,8 +85,15 @@ namespace Lunex::Graph::ImageSampler {
 		for (size_t i = 0; i < image->Pixels.size(); i++)
 			image->Pixels[i] = { data[i * 4], data[i * 4 + 1], data[i * 4 + 2], data[i * 4 + 3] };
 		stbi_image_free(data);
-		s_Cache[key] = { time, image };
+		cache[key] = { time, image };
 		return image;
+	}
+
+	std::vector<std::string> LoadedFiles() {
+		std::lock_guard lock(s_Mutex);
+		std::vector<std::string> files;
+		for (const auto& [path, entry] : Cache()) files.push_back(path);
+		return files;
 	}
 
 	glm::vec4 Sample(const Image& image, const glm::vec2& uv, Interpolation interpolation, Extension extension) {

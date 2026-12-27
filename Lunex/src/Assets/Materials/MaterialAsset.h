@@ -269,6 +269,8 @@ namespace Lunex {
 		
 		bool SaveToFile(const std::filesystem::path& path) override;
 		std::string FileText() const;   // what SaveToFile writes
+		// Takes what its file has now, in this same object: who holds it sees the change. False: it stays as it was
+		bool Reload();
 		static Ref<MaterialAsset> LoadFromFile(const std::filesystem::path& path);
 
 		// ========== UTILITIES ==========
