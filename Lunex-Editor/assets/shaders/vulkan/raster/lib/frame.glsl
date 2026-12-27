@@ -57,6 +57,7 @@ layout(set = 0, binding = 0) uniform FrameData {
 	vec4 Flash;         // rgb its light now, w 1 = there is one, maybe about to begin
 	vec4 FlashAt;       // xyz where it is
 	vec4 FlashFoot;     // xyz where its bolt ends, w its seed (below 0: no bolt)
+	vec4 CloudPainted;  // the painted map of the clouds (lib/clouds.glsl): xy its center (world xz), z 1 / its size, w 1 = there is one
 } F;
 struct Light { vec4 PosRange; vec4 DirType; vec4 Color; vec4 Cone; vec4 Axis; };   // area: DirType.xyz / Axis.xyz = box half axes X / Y, Cone.x = half Z
 layout(set = 0, binding = 1, std430) readonly buffer Lights { Light L[]; };

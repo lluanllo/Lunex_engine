@@ -46,7 +46,7 @@ namespace Suite_Lightning {
 			seen.insert(s->ID);
 			sudden += announced.count(s->ID) ? 0 : 1;
 			bolts += s->Bolt;
-			covered &= Lightning::CloudCover(clouds.Params, clouds.Drift, { s->At.x, s->At.z }) >= 0.45f;
+			covered &= CloudWeather::At(clouds.Params, clouds.Drift, nullptr, { s->At.x, s->At.z }) >= 0.45f;
 			around &= std::abs(s->At.x) <= 8000.0f && std::abs(s->At.z) <= 8000.0f && s->At.y > 1500.0f && s->At.y < 4000.0f;
 			LightningStrike end = *s;
 			end.Age = Lightning::kLongest;
@@ -61,12 +61,32 @@ namespace Suite_Lightning {
 		Check(ends, "they are dark at the end");
 
 		// The same storm on two machines
-		const auto a = Lightning::Plan(clouds.Params, clouds.Drift, 77, { 0.0f, 0.0f, 0.0f }), b = Lightning::Plan(clouds.Params, clouds.Drift, 77, { 30.0f, 0.0f, -20.0f });
+		const auto a = Lightning::Plan(clouds.Params, clouds.Drift, nullptr, 77, { 0.0f, 0.0f, 0.0f }), b = Lightning::Plan(clouds.Params, clouds.Drift, nullptr, 77, { 30.0f, 0.0f, -20.0f });
 		Check(a && b && a->At == b->At && a->Seed == b->Seed, "two players side by side see the same one");
-		const auto there = Lightning::Plan(clouds.Params, clouds.Drift, 77, { 160000.0f, 0.0f, 0.0f });
+		const auto there = Lightning::Plan(clouds.Params, clouds.Drift, nullptr, 77, { 160000.0f, 0.0f, 0.0f });
 		Check(!there || std::abs(there->At.x - 160000.0f) <= 8001.0f, "it goes where the player goes");
 		clouds.Params.Coverage = 0.0f;
-		Check(!Lightning::Plan(clouds.Params, clouds.Drift, 77, glm::vec3(0.0f)), "none in a clear sky");
+		Check(!Lightning::Plan(clouds.Params, clouds.Drift, nullptr, 77, glm::vec3(0.0f)), "none in a clear sky");
+
+		// The painted map: a clear sky with clouds only in the north west
+		auto map = std::make_shared<CloudMap>();
+		for (int y = 0; y < CloudMap::kSize; y++)
+			for (int x = 0; x < CloudMap::kSize; x++) map->Pixels[y * CloudMap::kSize + x] = glm::u8vec2(x < 128 && y < 128 ? 255 : 0, 128);
+		const auto cover = [&](float x, float z) { return CloudWeather::At(clouds.Params, clouds.Drift, map.get(), { x, z }); };
+		Check(cover(-5000.0f, -5000.0f) > 0.99f, "painted clouds are there though the settings say none");
+		Check(cover(5000.0f, -5000.0f) < 0.01f && cover(-5000.0f, 5000.0f) < 0.01f, "and nowhere else: x to the east, z to the south");
+		clouds.Params.Coverage = 1.0f;
+		Check(cover(5000.0f, 5000.0f) < 0.01f, "a painted clear sky is clear though the settings say covered");
+		Check(std::abs(cover(30000.0f, 0.0f) - CloudWeather::At(clouds.Params, clouds.Drift, nullptr, { 30000.0f, 0.0f })) < 1e-4f, "out of the map the settings rule");
+		clouds.Params.MapCenter = { 10000.0f, 10000.0f };
+		Check(cover(5000.0f, 5000.0f) > 0.99f, "the map is where its center says");
+		clouds.Params.MapCenter = glm::vec2(0.0f);
+		bool inside = true;
+		int found = 0;
+		for (uint64_t slot = 0; slot < 200; slot++)
+			if (const auto s = Lightning::Plan(clouds.Params, clouds.Drift, map.get(), slot, glm::vec3(0.0f))) { found++; inside &= s->At.x < 400.0f && s->At.z < 400.0f; }
+		Check(found > 150 && inside, "lightning only where clouds are painted");
+		clouds.Params.Coverage = 0.0f;
 
 		// Called ones, one after another, also without a storm
 		clouds.Params.Lightning = 0.0f;

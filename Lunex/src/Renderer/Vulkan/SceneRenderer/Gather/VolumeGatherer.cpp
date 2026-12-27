@@ -112,7 +112,7 @@ namespace Lunex::VulkanScene {
 		void GatherClouds(SceneFrameData& data) {
 			const WorldClouds::State& world = WorldClouds::Get();
 			const CloudParams& c = world.Params;
-			if (!world.Enabled || (c.Coverage <= 0.0f && c.Cirrus <= 0.0f)) return;
+			if (!world.Enabled || (c.Coverage <= 0.0f && c.Cirrus <= 0.0f && !world.Map)) return;
 			CloudSettings& s = data.Clouds;
 			s.Enabled = true;
 			s.Ground = c.Ground;
@@ -133,6 +133,9 @@ namespace Lunex::VulkanScene {
 			s.Variation = glm::clamp(c.Variation, 0.0f, 1.0f);
 			s.Wind = -world.Drift;   // (the pattern goes with the wind: it is read upwind)
 			s.Seed = c.Seed;
+			s.Map = world.Map;
+			s.MapCenter = c.MapCenter;
+			s.MapSize = std::max(c.MapSize, 0.1f) * 1000.0f;
 			// A sky whose sun does not light the scene (a painted light does): that sun still lights the clouds, and they
 			// put no shadow on the scene
 			if (const DaySkyFrame& sky = WorldDaySky::Get(); sky.Active && !sky.LightsScene && !sky.FollowsLight) {

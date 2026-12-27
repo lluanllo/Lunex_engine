@@ -1,5 +1,6 @@
 #include "stpch.h"
 #include "World.h"
+#include "Project/Project.h"
 #include "WorldInputs.h"
 
 #include "Assets/Materials/MaterialGraph.h"
@@ -158,7 +159,7 @@ namespace Lunex {
 		const auto same = [name = std::filesystem::path(path).lexically_normal()](const std::string& other) {
 			return !other.empty() && std::filesystem::path(other).lexically_normal() == name;
 		};
-		bool any = false;
+		bool any = same(Project::ResolveAssetPath(m_CloudMapPath).string()) && LoadCloudMap(true);
 		if (const Ref<EnvironmentMap> file = SkyboxRenderer::GetGlobalEnvironment(); file && same(file->GetPath())) {
 			file->Reload();
 			any = true;
@@ -177,6 +178,7 @@ namespace Lunex {
 		const std::optional<CloudParams> clouds = EvaluateClouds();
 		WorldClouds::Get().Enabled = clouds.has_value();
 		if (clouds) WorldClouds::Get().Params = *clouds;
+		LoadCloudMap(false);
 		// The compiled graph goes along whenever the file alone does not say the whole sky (tint, blur):
 		// renderers that bake prefer it, the others draw the file with its tint and blur
 		const bool fileSaysAll = !world.HDRIPath.empty() && world.Tint == glm::vec3(1.0f) && world.Blur <= 0.0f;

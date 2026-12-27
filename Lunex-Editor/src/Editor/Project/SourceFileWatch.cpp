@@ -48,6 +48,7 @@ namespace Lunex {
 			if (!assets.empty() && fs::path(path).lexically_normal().generic_string().starts_with(assets)) entry(path).Whole = true;
 		if (const Ref<EnvironmentMap> sky = SkyboxRenderer::GetGlobalEnvironment(); sky && !sky->GetPath().empty()) entry(sky->GetPath()).Whole = true;
 		for (const std::string& path : Graph::ImageSampler::LoadedFiles()) entry(path);
+		if (const std::string clouds = World::Get().GetCloudMapPath(); !clouds.empty()) entry(Project::ResolveAssetPath(clouds).string());
 		std::vector<File> files;
 		files.reserve(textures.size());
 		for (auto& [path, file] : textures) files.push_back(std::move(file));

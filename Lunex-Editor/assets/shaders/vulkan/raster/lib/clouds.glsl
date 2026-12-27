@@ -9,6 +9,7 @@ layout(set = 1, binding = 3) uniform sampler2D uDepth;
 layout(set = 1, binding = 4) uniform sampler3D uTraced;    // two slices: light + transmittance; distance (km), sampled
 layout(set = 1, binding = 5) uniform sampler3D uHistory;   // the same, of the last frame
 layout(set = 1, binding = 6, rgba16f) uniform writeonly image3D uOut;
+layout(set = 1, binding = 7) uniform sampler2D uPainted;   // CloudMap (Renderer/Sky/CloudWeather.h): r how much cloud, g how tall; 0.5 as the settings say
 layout(push_constant) uniform CloudParams {
 	vec4 Layer;      // base (world y), thickness, coverage, type
 	vec4 Medium;     // extinction per meter, 1 / size of the shapes, 1 / size of the weather, fraying
@@ -35,13 +36,22 @@ float HeightShape(float h, float type) {
 // The clouds without their frayed edges
 float CloudShape(vec3 p, float h) {
 	if (h <= 0.0 || h >= 1.0) return 0.0;
+	vec2 painted = vec2(0.5);
+	if (F.CloudPainted.w > 0.5) {
+		vec2 at = (p.xz - F.CloudPainted.xy) * F.CloudPainted.z + 0.5, border = min(at, 1.0 - at);
+		float inside = smoothstep(0.0, 0.05, min(border.x, border.y));
+		if (inside > 0.0) painted = mix(painted, textureLod(uPainted, at, 0.0).rg, inside);
+		if (painted.r <= 0.01) return 0.0;
+	}
 	p.xz += C.Wind.xy;
 	p.xz += vec2(0.95, 0.31) * h * h * C.Layer.y * 0.25;   // the wind is stronger above: they lean
 	vec3 weather = textureLod(uWeather, vec3(p.xz * C.Medium.z, 0.5), 0.0).rgb;
 	float from = 1.0 - C.Layer.z * 1.2;
 	float cover = smoothstep(from, from + 0.5, weather.r);
+	cover = painted.r < 0.5 ? cover * painted.r * 2.0 : mix(cover, 1.0, painted.r * 2.0 - 1.0);
 	if (cover <= 0.01) return 0.0;
 	float type = clamp(C.Layer.w + (weather.g - 0.5) * 0.35, 0.0, 1.0);
+	type = painted.g < 0.5 ? type * painted.g * 2.0 : mix(type, 1.0, painted.g * 2.0 - 1.0);
 	vec4 n = textureLod(uShape, p * C.Medium.y, 0.0);
 	float shape = n.r + (n.b - 0.5) * 0.45 + (n.a - 0.5) * 0.2;   // lumps on lumps
 	// Tall in the middle, low at the edges: round heads over a flat base

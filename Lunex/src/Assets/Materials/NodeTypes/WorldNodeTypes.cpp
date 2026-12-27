@@ -76,7 +76,9 @@ namespace Lunex::WorldNodes {
 					P(F("Wind X", 12.0f, -200.0f, 200.0f), "Wind"), P(F("Wind Z", 4.0f, -200.0f, 200.0f), "Wind"), C("Color", glm::vec4(1.0f)),
 					P(F("Absorption", 0.35f, 0.0f, 1.0f), "Light"), P(C("Absorption Color", glm::vec4(0.62f, 0.7f, 0.82f, 1.0f)), "Light"), P(F("Variation", 0.4f, 0.0f, 1.0f), "Light"),
 					P(F("Shadow", 0.8f, 0.0f, 1.0f), "Light"), P(F("Haze", 60.0f, 1.0f, 500.0f), "Light"), P(F("Ground Height", 0.0f, -10000.0f, 10000.0f), "Place"), P(F("Seed", 0.0f, 0.0f, 10000.0f), "Place"),
-					P(F("Lightning", 0.0f, 0.0f, 40.0f), "Storm"), P(F("Lightning Power", 1.0f, 0.0f, 10.0f), "Storm"), P(F("Thunder", 1.0f, 0.0f, 4.0f), "Storm") };
+					P(F("Lightning", 0.0f, 0.0f, 40.0f), "Storm"), P(F("Lightning Power", 1.0f, 0.0f, 10.0f), "Storm"), P(F("Thunder", 1.0f, 0.0f, 4.0f), "Storm"),
+					P(F("Map Size", 20.0f, 0.1f, 500.0f), "Map"), P(F("Map X", 0.0f, -1000000.0f, 1000000.0f), "Map"), P(F("Map Z", 0.0f, -1000000.0f, 1000000.0f), "Map") };
+				n.Properties[ImageProperty] = "";   // the painted map (Scene/World/WorldCloudMap.cpp)
 			});
 			clouds.Unique = true;
 			clouds.Description = "A layer of clouds over the world, to look at from the ground, fly through or see from above. Cloud Type: 0 stratus, 1 tall "

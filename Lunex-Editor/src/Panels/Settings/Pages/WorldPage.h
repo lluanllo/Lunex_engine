@@ -27,6 +27,7 @@ namespace Lunex {
 		bool DrawEnvironment(Graph::NodeGraph& graph, Graph::Node& environment);
 		void DrawDaySky();
 		void DrawClouds();
+		void DrawCloudMap();
 		void DrawVolume();
 		void DrawSunLink();
 	};

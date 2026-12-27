@@ -84,6 +84,14 @@ namespace Lunex {
 		Graph::Node* FindClouds();
 		void SetCloudsEnabled(bool enabled);
 		std::optional<CloudParams> EvaluateClouds() const;
+		// ---- The map that says where the clouds are (WorldCloudMap.cpp): an image of the project, or painted ----
+		std::string GetCloudMapPath() const;     // as the node keeps it; empty: none
+		void SetCloudMapPath(const std::string& path);
+		// A new file where nothing is painted, and the clouds with it
+		bool CreateCloudMap(const std::string& path);
+		// What the sky shows from now on, before it is written to its file
+		void PaintCloudMap(std::shared_ptr<const CloudMap> map);
+		bool SaveCloudMap();
 
 		// The sky of a new scene: day and night, with clouds
 		void SetStarterSky();
@@ -128,7 +136,11 @@ namespace Lunex {
 		glm::vec3 m_BakedSun{ 0.0f };                    // where the sun was in the last sky sent to bake
 		float m_HoursPassed = 0.0f;
 		std::optional<float> m_DayLength;                // the game's, instead of the node's
-		std::string m_AppliedHDRI;
+		// Reads the file of the clouds' map when it is another one (or `again`). False when what it holds is already there
+		bool LoadCloudMap(bool again);
+
+		std::string m_AppliedHDRI, m_CloudMapPath;
+		std::shared_ptr<const CloudMap> m_CloudMapFile;   // as its file was last read or written
 		std::unique_ptr<MaterialGraph::GraphRuntime> m_SkyRuntime;
 	};
 

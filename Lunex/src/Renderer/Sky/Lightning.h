@@ -35,10 +35,8 @@ namespace Lunex {
 		constexpr float kMostPerMinute = 40.0f;
 		constexpr float kSpeedOfSound = 343.0f;
 
-		// How much of the sky the clouds cover at a point of the world (0 to 1): the weather of raster/volume/cloud_noise.comp
-		float CloudCover(const CloudParams& clouds, const glm::vec2& drift, const glm::vec2& at);
 		// The strike number `slot` of a storm, the copy of it that is nearest to `eye`. None where there is no cloud
-		std::optional<LightningStrike> Plan(const CloudParams& clouds, const glm::vec2& drift, uint64_t slot, const glm::vec3& eye);
+		std::optional<LightningStrike> Plan(const CloudParams& clouds, const glm::vec2& drift, const CloudMap* map, uint64_t slot, const glm::vec3& eye);
 	}
 
 	class WorldLightning {
