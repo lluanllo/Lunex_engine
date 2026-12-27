@@ -1,5 +1,6 @@
 #include "stpch.h"
 #include "PropertyFields.h"
+#include "UI/Icons/Icons.h"
 
 #include "PickerMenu.h"
 #include "UIText.h"
@@ -93,7 +94,7 @@ namespace Lunex::UI {
 		}
 		if (!path.empty()) {
 			ImGui::SameLine(0, 4);
-			if (ImGui::Button("x", ImVec2(clearW, 0))) { path.clear(); changed = true; }
+			if (UI::RemoveButton()) { path.clear(); changed = true; }
 		}
 		changed |= PickAsset(extensions, path);
 		ImGui::PopID();

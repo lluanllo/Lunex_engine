@@ -15,6 +15,7 @@
 
 #include "stpch.h"
 #include "MenuBarPanel.h"
+#include "Editor/Layout/EditorLayouts.h"
 
 #include "Editor/Code/VisualStudio.h"
 #include "Plugins/PluginManager.h"
@@ -233,12 +234,51 @@ namespace Lunex {
 				Menu::EndSubmenu();
 			}
 		}
+		else if (kind == "View") RenderLayouts();
 		else if (kind == "Help") {
 			ImGui::TextDisabled("Lunex Editor, built %s", __DATE__);
 			ImGui::TextDisabled("%s", GraphicsText().c_str());
 		}
 		Menu::EndInBar();
 		if (run) run();   // (after the menu: it may open a window or change what the menu shows)
+	}
+
+	void MenuBarPanel::RenderLayouts() {
+		namespace Menu = UI::ContextMenu;
+		ImGui::Separator();
+		if (!Menu::BeginSubmenu("Layout", UI::Icon::Interface)) return;
+		Menu::Section("Made for You");
+		for (const EditorLayouts::Builtin& b : EditorLayouts::GetBuiltins()) {
+			if (Menu::Item(b.Name, UI::Icon::Grid)) EditorLayouts::Use(b.Name);
+			if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", b.About);
+		}
+		const std::vector<std::string> saved = EditorLayouts::GetSaved();
+		if (!saved.empty()) {
+			ImGui::Separator();
+			Menu::Section("Yours");
+			for (const std::string& name : saved) {
+				ImGui::PushID(name.c_str());
+				if (Menu::BeginSubmenu(name.c_str(), UI::Icon::Interface)) {
+					if (Menu::Item("Use It", UI::Icon::Grid)) EditorLayouts::Use(name);
+					if (Menu::DangerItem("Delete", UI::Icon::Trash)) EditorLayouts::Remove(name);
+					Menu::EndSubmenu();
+				}
+				ImGui::PopID();
+			}
+		}
+		ImGui::Separator();
+		Menu::Section("Now");
+		if (Menu::Item("Dock the Loose Windows", UI::Icon::BoxSelect)) EditorLayouts::DockLoose();
+		if (ImGui::IsItemHovered()) ImGui::SetTooltip("Every window that floats goes to its place, the rest stays as it is");
+		ImGui::SetNextItemWidth(ImGui::GetFontSize() * 11.0f);
+		const bool enter = ImGui::InputTextWithHint("##LayoutName", "Keep this one as...", m_LayoutName, sizeof(m_LayoutName), ImGuiInputTextFlags_EnterReturnsTrue);
+		ImGui::SameLine();
+		if ((ImGui::Button("Save##Layout") || enter) && EditorLayouts::Save(m_LayoutName, m_LayoutError)) {
+			m_LayoutName[0] = '\0';
+			m_LayoutError.clear();
+		}
+		if (!m_LayoutError.empty()) UI::TextColored(UI::Colors::Danger(), "%s", m_LayoutError.c_str());
+		Menu::EndSubmenu();
 	}
 
 	void MenuBarPanel::RenderPluginsMenu() {

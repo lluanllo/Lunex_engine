@@ -1,7 +1,9 @@
 #include "stpch.h"
 #include "SceneCostPanel.h"
+#include "Editor/Layout/EditorLayouts.h"
 
 #include "Scene/Components.h"
+#include "UI/Components/Readouts.h"
 #include "UI/UIComponents.h"
 #include "UI/UICore.h"
 #include "UI/UILayout.h"
@@ -38,9 +40,16 @@ namespace Lunex {
 			constexpr ImGuiTableFlags flags = ImGuiTableFlags_Sortable | ImGuiTableFlags_RowBg | ImGuiTableFlags_ScrollY | ImGuiTableFlags_Resizable | ImGuiTableFlags_BordersInnerV;
 			if (!ImGui::BeginTable(id, static_cast<int>(columns.size()), flags)) return false;
 			ImGui::TableSetupScrollFreeze(0, 1);
-			for (const Column& c : columns)
-				ImGui::TableSetupColumn(c.Name, (c.Width > 0.0f ? ImGuiTableColumnFlags_WidthFixed : ImGuiTableColumnFlags_WidthStretch) |
-					(c.Descending ? ImGuiTableColumnFlags_PreferSortDescending : 0) | (c.First ? ImGuiTableColumnFlags_DefaultSort : 0), c.Width > 0.0f ? c.Width * ImGui::GetFontSize() : 1.0f);
+			// The name keeps room to be read: in a narrow panel the last columns are the ones that go, never the one of the order
+			const float em = ImGui::GetFontSize(), padding = ImGui::GetStyle().CellPadding.x * 2.0f + 1.0f;
+			float room = ImGui::GetContentRegionAvail().x - 9.0f * em;
+			for (const Column& c : columns) if (c.First) room -= c.Width * em + padding;
+			for (const Column& c : columns) {
+				bool fits = true;
+				if (c.Width > 0.0f && !c.First) { room -= c.Width * em + padding; fits = room >= 0.0f; }
+				ImGui::TableSetupColumn(c.Name, (fits ? 0 : ImGuiTableColumnFlags_Disabled) | (c.Width > 0.0f ? ImGuiTableColumnFlags_WidthFixed : ImGuiTableColumnFlags_WidthStretch) |
+					(c.Descending ? ImGuiTableColumnFlags_PreferSortDescending : 0) | (c.First ? ImGuiTableColumnFlags_DefaultSort : 0), c.Width > 0.0f ? c.Width * em : 1.0f);
+			}
 			ImGui::TableHeadersRow();
 			return true;
 		}
@@ -91,9 +100,8 @@ namespace Lunex {
 
 	void SceneCostPanel::OnImGuiRender() {
 		if (!m_Open) return;
-		const ImGuiViewport* screen = ImGui::GetMainViewport();
-		ImGui::SetNextWindowPos(ImVec2(screen->Pos.x + screen->Size.x * 0.5f, screen->Pos.y + screen->Size.y * 0.5f), ImGuiCond_FirstUseEver, ImVec2(0.5f, 0.5f));
 		ImGui::SetNextWindowSize(ImVec2(760, 460), ImGuiCond_FirstUseEver);
+		EditorLayouts::Place("Scene Cost");
 		if (UI::BeginPanel("Scene Cost", &m_Open)) {
 			const double now = ImGui::GetTime();
 			if (m_Scene && (m_Stale || now - m_CountedAt > kRecount)) {
@@ -101,14 +109,16 @@ namespace Lunex {
 				m_CountedAt = now;
 				m_Stale = true;   // the lists sort again
 			}
-			ImGui::Text("%s triangles   %s draw calls   models %s   textures %s", Number(m_Cost.Triangles).c_str(), Number(m_Cost.Draws).c_str(),
-				Bytes(m_Cost.ModelBytes).c_str(), Bytes(m_Cost.ImageBytes).c_str());
-			if (ImGui::IsItemHovered()) ImGui::SetTooltip("Everything in the scene, seen or not. What a frame draws and how long it takes is in the Stats panel (F1)");
-			for (const std::string& advice : m_Cost.Advice) {
-				ImGui::Bullet();
-				ImGui::SameLine();
-				ImGui::TextWrapped("%s", advice.c_str());
-			}
+			constexpr const char* kAll = "Everything in the scene, seen or not. What a frame draws and how long it takes is in the Stats panel (F1)";
+			UI::Tiles({
+				{ "Triangles", Number(m_Cost.Triangles), UI::Colors::TextPrimary(), kAll },
+				{ "Draw Calls", Number(m_Cost.Draws), UI::Colors::TextPrimary(), kAll },
+				{ "Models", Bytes(m_Cost.ModelBytes), UI::Colors::TextPrimary(), "Memory of the models" },
+				{ "Textures", Bytes(m_Cost.ImageBytes), UI::Colors::TextPrimary(), "Memory of the textures" },
+			});
+			ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(4.0f, 4.0f));
+			for (const std::string& advice : m_Cost.Advice) UI::Note(UI::Icon::Info, UI::Colors::Warning(), advice);
+			ImGui::PopStyleVar();
 			if (UI::BeginTabBar("##SceneCost")) {
 				if (ImGui::BeginTabItem("Models")) { DrawModels(); ImGui::EndTabItem(); }
 				if (ImGui::BeginTabItem("Textures")) { DrawImages(); ImGui::EndTabItem(); }

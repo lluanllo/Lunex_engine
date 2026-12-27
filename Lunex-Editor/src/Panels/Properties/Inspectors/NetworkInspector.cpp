@@ -1,5 +1,7 @@
 #include "stpch.h"
 #include "Panels/Properties/Inspectors.h"
+#include "UI/Controls/UIText.h"
+#include "UI/Icons/Icons.h"
 
 #include "Network/NetReplication.h"
 #include "Network/NetSession.h"
@@ -32,7 +34,7 @@ namespace Lunex::Inspectors {
 			int removed = -1;
 			for (int i = 0; i < static_cast<int>(c.SyncProperties.size()); i++) {
 				ImGui::PushID(i);
-				if (Button("x", ButtonVariant::Default, ButtonSize::Small)) removed = i;
+				if (UI::RemoveButton()) removed = i;
 				ImGui::SameLine();
 				ImGui::AlignTextToFramePadding();
 				if (NetReplication::HasProperty(entity, c.SyncProperties[i])) ImGui::TextUnformatted(c.SyncProperties[i].c_str());
@@ -52,7 +54,7 @@ namespace Lunex::Inspectors {
 					any = true;
 					if (ImGui::MenuItem(name.c_str())) c.SyncProperties.push_back(name);
 				}
-				if (!any) ImGui::TextDisabled("Nothing else of this entity can be synchronized");
+				if (!any) UI::TextWrapped("Nothing else of this entity can be synchronized", UI::TextVariant::Muted);
 				ContextMenu::End();
 			}
 			ComponentDrawer::DrawSectionHeader("", "Bandwidth");

@@ -180,6 +180,27 @@ namespace Lunex {
 		ImGuizmo::BeginFrame();
 	}
 	
+	// The windows out of the main one: a tooltip past its edge, a panel taken to another screen. Presenting them waits
+	// for the GPU to finish what it has, the scene of this frame included, and the processor would stand still meanwhile:
+	// they are drawn in their frame and shown at the end of the next one, when it has finished
+	void ImGuiLayer::DrawOtherWindows() {
+		const ImGuiPlatformIO& platform = ImGui::GetPlatformIO();
+		for (int i = 1; i < platform.Viewports.Size; i++) {
+			ImGuiViewport* const window = platform.Viewports[i];
+			if (window->Flags & ImGuiViewportFlags_IsMinimized) continue;
+			platform.Renderer_RenderWindow(window, nullptr);
+			m_DrawnWindows.push_back(window->ID);
+		}
+	}
+
+	void ImGuiLayer::ShowOtherWindows() {
+		const ImGuiPlatformIO& platform = ImGui::GetPlatformIO();
+		for (int i = 1; i < platform.Viewports.Size; i++)
+			if (std::find(m_DrawnWindows.begin(), m_DrawnWindows.end(), platform.Viewports[i]->ID) != m_DrawnWindows.end())
+				platform.Renderer_SwapBuffers(platform.Viewports[i], nullptr);
+		m_DrawnWindows.clear();
+	}
+
 	void ImGuiLayer::End() {
 		LNX_PROFILE_FUNCTION();
 		ImGuiIO& io = ImGui::GetIO();
@@ -187,6 +208,7 @@ namespace Lunex {
 		io.DisplaySize = ImVec2(app.GetWindow().GetWidth(), app.GetWindow().GetHeight());
 		
 		// Rendering
+		if (IsVulkan()) ShowOtherWindows();   // (before anything can close or resize them)
 		ImGui::Render();
 		if (IsVulkan()) {
 			TranslateTextures(ImGui::GetDrawData());
@@ -198,7 +220,7 @@ namespace Lunex {
 			RHI::Vk::VulkanContext::Get().EndFrame([](VkCommandBuffer cmd) {
 				ImGui_ImplVulkan_RenderDrawData(ImGui::GetDrawData(), cmd);
 			});
-			if (io.ConfigFlags & ImGuiConfigFlags_ViewportsEnable) ImGui::RenderPlatformWindowsDefault();
+			if (io.ConfigFlags & ImGuiConfigFlags_ViewportsEnable) DrawOtherWindows();
 			return;
 		}
 		ImGui_ImplOpenGL3_RenderDrawData(ImGui::GetDrawData());

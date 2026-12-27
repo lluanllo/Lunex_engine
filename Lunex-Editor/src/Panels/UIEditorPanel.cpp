@@ -1,5 +1,6 @@
 #include "stpch.h"
 #include "UIEditorPanel.h"
+#include "Editor/Layout/EditorLayouts.h"
 
 #include "Editor/Entities/EntityOperations.h"
 #include "Editor/Selection/EntitySelection.h"
@@ -68,10 +69,11 @@ namespace Lunex {
 		const ImGuiViewport* screen = ImGui::GetMainViewport();
 		ImGui::SetNextWindowPos(ImVec2(screen->WorkPos.x + screen->WorkSize.x * 0.235f, screen->WorkPos.y + 60.0f), ImGuiCond_FirstUseEver);
 		ImGui::SetNextWindowSize(ImVec2(screen->WorkSize.x * 0.755f, screen->WorkSize.y * 0.78f), ImGuiCond_FirstUseEver);
+		EditorLayouts::Place("UI Editor");
 		if (ImGui::Begin("UI Editor", &m_Open) && m_Scene) {
 			if (ImGui::IsWindowFocused(ImGuiFocusedFlags_ChildWindows)) Shortcuts::Activate(ShortcutScope::InterfaceEditor);
 			DrawToolbar();
-			const float side = 250.0f, below = 190.0f;
+			const float side = 280.0f, below = 190.0f;
 			ImGui::BeginChild("##side", ImVec2(side, 0.0f), ImGuiChildFlags_None);
 			if (ImGui::CollapsingHeader("Add", ImGuiTreeNodeFlags_DefaultOpen)) DrawPalette();
 			if (ImGui::CollapsingHeader("Elements", ImGuiTreeNodeFlags_DefaultOpen)) DrawTree();

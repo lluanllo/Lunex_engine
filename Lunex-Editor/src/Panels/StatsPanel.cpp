@@ -5,9 +5,11 @@
 
 #include "stpch.h"
 #include "UI/UICore.h"
+#include "UI/Controls/UIText.h"
 #include "UI/Controls/EmptyState.h"
 #include "UI/Controls/ValueSlider.h"
 #include "StatsPanel.h"
+#include "Editor/Layout/EditorLayouts.h"
 #include "Scene/Components.h"
 #include "Scene/Systems/ParticleSystem.h"
 #include "Core/FrameProfiler.h"
@@ -75,6 +77,7 @@ namespace Lunex {
 		if (!m_IsOpen) return;
 		using namespace UI;
 
+		EditorLayouts::Place("Stats");
 		if (BeginPanel("Stats", &m_IsOpen)) {
 			DrawFrame();
 			DrawTimings();
@@ -141,12 +144,16 @@ namespace Lunex {
 		if (!Header("Frame breakdown (ms)")) return;
 		UI::Checkbox("Sort by cost", &m_SortByCost);
 		ImGui::SameLine();
-		ImGui::TextDisabled("(GPU times are a few frames late)");
+		UI::TextWrapped("(GPU times are a few frames late)", UI::TextVariant::Muted);
 
 		auto sections = FrameProfiler::GetSections();
 		if (sections.empty()) { UI::EmptyState(UI::Icon::Chart, "Measuring", "The first times arrive in a moment"); return; }
 		if (m_SortByCost)
 			std::sort(sections.begin(), sections.end(), [](auto& a, auto& b) { return std::max(a.CpuMs, a.GpuMs) > std::max(b.CpuMs, b.GpuMs); });
+
+		// What costs nothing in this scene (a system without entities) is only counted
+		const size_t all = sections.size();
+		std::erase_if(sections, [](const auto& s) { return std::max(s.CpuMs, s.GpuMs) < 0.005f; });
 
 		const float frame = std::max(FrameProfiler::GetAverageMs(), 0.001f);
 		float worst = 0.0f;
@@ -179,6 +186,7 @@ namespace Lunex {
 			}
 			ImGui::EndTable();
 		}
+		if (all > sections.size()) ImGui::TextDisabled("%zu more under 0.01 ms", all - sections.size());
 	}
 
 	// ============================================================================
@@ -284,7 +292,7 @@ namespace Lunex {
 			}
 		}
 		else {
-			ImGui::TextDisabled("VRAM: driver does not report it (needs NVX/ATI memory info)");
+			UI::TextWrapped("VRAM: driver does not report it (needs NVX/ATI memory info)", UI::TextVariant::Muted);
 		}
 	}
 

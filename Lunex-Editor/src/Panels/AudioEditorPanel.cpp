@@ -1,5 +1,8 @@
 #include "stpch.h"
 #include "AudioEditorPanel.h"
+#include "UI/Controls/UIText.h"
+#include "UI/Icons/Icons.h"
+#include "Editor/Layout/EditorLayouts.h"
 #include "SoundGraphPanel.h"
 #include "Panels/ContentBrowser/ContentBrowserPayload.h"
 
@@ -239,6 +242,7 @@ namespace Lunex {
 			if (m_IsAsset) m_Asset->Save();
 			m_Dirty = false;
 		});
+		EditorLayouts::Place("###AudioEditor");
 		if (ImGui::Begin(title.c_str(), &open)) {
 			Shortcuts::ActivateIfFocused(ShortcutScope::AudioEditor);
 			if (Shortcuts::Pressed("AudioEditor.Save") && m_IsAsset) { m_Asset->Save(); m_Dirty = false; }
@@ -296,7 +300,9 @@ namespace Lunex {
 			ImGui::PushID(i);
 			const float w = ImGui::GetContentRegionAvail().x;
 			const float extra = a.SwitchGroup.empty() ? 0.0f : 110.0f;
-			if (ImGui::Selectable(std::filesystem::path(a.Clips[i].Path).filename().string().c_str(), m_Selected == i, ImGuiSelectableFlags_AllowOverlap, ImVec2(w - 250.0f - extra, 0.0f))) m_Selected = i;
+			const ImVec2 at = ImGui::GetCursorScreenPos();
+			if (ImGui::Selectable("##clip", m_Selected == i, ImGuiSelectableFlags_AllowOverlap, ImVec2(w - 250.0f - extra, ImGui::GetFrameHeight()))) m_Selected = i;
+			ImGui::GetWindowDrawList()->AddText(ImVec2(at.x + 4.0f, at.y + ImGui::GetStyle().FramePadding.y), ImGui::GetColorU32(ImGuiCol_Text), std::filesystem::path(a.Clips[i].Path).filename().string().c_str());
 			if (!a.SwitchGroup.empty()) {
 				ImGui::SameLine(w - 240.0f - extra);
 				if (a.SwitchGroup == Footsteps::kSwitch) changed |= SurfaceField("##sw", a.Clips[i].Switch, "Any other", 100.0f);
@@ -315,7 +321,7 @@ namespace Lunex {
 			ImGui::SetNextItemWidth(100.0f);
 			changed |= ImGui::DragFloat("##w", &a.Clips[i].Weight, 0.01f, 0.0f, 100.0f, "chance %.2f");
 			ImGui::SameLine();
-			if (ImGui::SmallButton("x")) remove = i;
+			if (UI::RemoveButton()) remove = i;
 			ImGui::PopID();
 		}
 		if (remove >= 0) { a.Clips.erase(a.Clips.begin() + remove); changed = true; }
@@ -389,13 +395,13 @@ namespace Lunex {
 			ImGui::SameLine();
 			ImGui::TextDisabled("now x%.2f", m.Map(AudioEngine::GetParameter(m.Parameter)));
 			ImGui::SameLine();
-			if (ImGui::SmallButton("x")) removeMod = i;
+			if (UI::RemoveButton()) removeMod = i;
 			ImGui::PopID();
 		}
 		if (removeMod >= 0) { a.Modulations.erase(a.Modulations.begin() + removeMod); changed = true; }
 		if (ImGui::Button("+ Parameter")) { a.Modulations.push_back({ "RPM", AudioAsset::Modulation::Target::Pitch, 0.0f, 1.0f, 1.0f, 2.0f }); changed = true; }
 		ImGui::SameLine();
-		ImGui::TextDisabled("scales volume or pitch: the entity's parameter, else the global one");
+		UI::TextWrapped("scales volume or pitch: the entity's parameter, else the global one", UI::TextVariant::Muted);
 		return changed;
 	}
 

@@ -1,5 +1,6 @@
 #include "stpch.h"
 #include "ShadingGraphEditor.h"
+#include "UI/Icons/Icons.h"
 
 #include "Assets/Materials/MaterialGraph.h"
 #include "Assets/Materials/MaterialGraphCompiler.h"
@@ -447,7 +448,7 @@ namespace Lunex::UI {
 		}
 		if (!path.empty()) {
 			ImGui::SameLine();
-			if (ImGui::Button("X")) { path.clear(); changed = true; }
+			if (UI::RemoveButton()) { path.clear(); changed = true; }
 		}
 		ImGui::EndGroup();
 		ImGui::SetCursorScreenPos(ImVec2(p.x, p.y + size + 4.0f));

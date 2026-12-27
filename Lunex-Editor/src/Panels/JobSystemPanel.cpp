@@ -11,6 +11,9 @@
  */
 
 #include "JobSystemPanel.h"
+#include "Editor/Layout/EditorLayouts.h"
+#include "UI/Components/PropertyCard.h"
+#include "UI/Components/Readouts.h"
 #include "Log/Log.h"
 
 // Lunex UI Framework
@@ -42,19 +45,13 @@ namespace Lunex {
 
 		using namespace UI;
 
+		EditorLayouts::Place("Job System Monitor");
 		if (BeginPanel("Job System Monitor", &m_IsOpen)) {
 			// Get current metrics
 			JobMetricsSnapshot metrics = JobSystem::Get().GetMetrics();
 
 			// Draw sections
 			DrawOverview(metrics);
-			Separator();
-			DrawWorkerStatus(metrics);
-			Separator();
-			DrawQueueStatus(metrics);
-			Separator();
-			DrawPerformanceGraphs();
-			Separator();
 			DrawTestControls();
 		}
 		EndPanel();
@@ -66,179 +63,38 @@ namespace Lunex {
 
 	void JobSystemPanel::DrawOverview(const JobMetricsSnapshot& metrics) {
 		using namespace UI;
+		const auto keep = [this](std::vector<float>& values, float now) {
+			if (values.size() >= m_HistorySize) values.erase(values.begin());
+			values.push_back(now);
+		};
+		keep(m_ThroughputHistory, metrics.Throughput);
+		keep(m_LatencyHistory, metrics.AvgJobLatencyMs);
 
-		if (BeginSection("Overview", true)) {
-			Indent();
+		const uint32_t threads = metrics.ActiveWorkers + metrics.IdleWorkers;
+		const uint64_t done = metrics.TotalJobsCompleted, waiting = metrics.TotalJobsScheduled - std::min<uint64_t>(done, metrics.TotalJobsScheduled);
+		const auto text = [](const char* format, float value) { char t[32]; snprintf(t, sizeof(t), format, value); return std::string(t); };
+		Tiles({
+			{ "Working", std::to_string(metrics.ActiveWorkers) + " of " + std::to_string(threads), metrics.ActiveWorkers ? Colors::Success() : Colors::TextPrimary(), "Threads with a job now" },
+			{ "Jobs", text("%.0f /s", metrics.Throughput) },
+			{ "Each Takes", text("%.2f ms", metrics.AvgJobLatencyMs), Colors::TextPrimary(), "From the moment it is asked for until it is done" },
+			{ "Not Done", std::to_string(waiting), Colors::TextPrimary(), "Asked for and still waiting or running" },
+			{ "Done", std::to_string(done) },
+			{ "Stolen", done ? text("%.0f %%", 100.0f * static_cast<float>(metrics.TotalJobsStolen) / static_cast<float>(done)) : "-", Colors::TextPrimary(),
+				"Jobs a thread with nothing to do took from the queue of another" },
+		});
+		Plot("##Throughput", { { "Jobs", m_ThroughputHistory, Colors::Info() } }, m_HistorySize, "%.0f /s", 10.0f, 70.0f);
+		Plot("##Latency", { { "Time of a job", m_LatencyHistory, Colors::Warning() } }, m_HistorySize, "%.2f ms", 1.0f, 70.0f);
 
-			// Job counts
-			uint64_t scheduled = metrics.TotalJobsScheduled;
-			uint64_t completed = metrics.TotalJobsCompleted;
-			uint64_t stolen = metrics.TotalJobsStolen;
-
-			StatItem("Total Jobs Scheduled", static_cast<uint32_t>(scheduled));
-			StatItem("Total Jobs Completed", static_cast<uint32_t>(completed));
-			StatItem("Total Jobs Stolen", static_cast<uint32_t>(stolen));
-
-			// Progress bar
-			float progress = scheduled > 0 ? (float)completed / (float)scheduled : 1.0f;
-			ImGui::ProgressBar(progress, ImVec2(-1, 0), "");
-
-			AddSpacing(SpacingValues::SM);
-
-			// Throughput
-			float throughput = metrics.Throughput;
-			StatItem("Throughput", throughput, "%.1f jobs/sec");
-
-			// Update throughput history
-			if (m_ThroughputHistory.size() >= m_HistorySize) {
-				m_ThroughputHistory.erase(m_ThroughputHistory.begin());
-			}
-			m_ThroughputHistory.push_back(throughput);
-
-			// Latency
-			float latency = metrics.AvgJobLatencyMs;
-			StatItem("Avg Latency", latency, "%.2f ms");
-
-			// Update latency history
-			if (m_LatencyHistory.size() >= m_HistorySize) {
-				m_LatencyHistory.erase(m_LatencyHistory.begin());
-			}
-			m_LatencyHistory.push_back(latency);
-
-			// Work stealing efficiency
-			if (completed > 0) {
-				float stealRate = (float)stolen / (float)completed * 100.0f;
-				StatItem("Work Steal Rate", stealRate, "%.1f%%");
-			}
-
-			Unindent();
-			EndSection();
-		}
-	}
-
-	// ============================================================================
-	// WORKER STATUS SECTION
-	// ============================================================================
-
-	void JobSystemPanel::DrawWorkerStatus(const JobMetricsSnapshot& metrics) {
-		using namespace UI;
-
-		if (BeginSection("Worker Threads", true)) {
-			Indent();
-
-			uint32_t active = metrics.ActiveWorkers;
-			uint32_t idle = metrics.IdleWorkers;
-			uint32_t total = active + idle;
-
-			StatItem("Active Workers", static_cast<int>(active));
-			StatItem("Idle Workers", static_cast<int>(idle));
-
-			// Worker utilization bar
-			if (total > 0) {
-				float utilization = (float)active / (float)total;
-				ImGui::ProgressBar(utilization, ImVec2(-1, 0), "");
-				SameLine();
-				
-				char utilText[32];
-				snprintf(utilText, sizeof(utilText), "%.0f%% Utilization", utilization * 100.0f);
-				TextStyled(utilText, TextVariant::Muted);
-			}
-
-			AddSpacing(SpacingValues::SM);
-
-			// Per-worker queue sizes
-			TextStyled("Per-Worker Queue Sizes:", TextVariant::Secondary);
-			for (size_t i = 0; i < 16; ++i) {
-				uint32_t size = metrics.WorkerQueueSizes[i];
-				if (size > 0 || i < 8) {
-					char label[32];
-					snprintf(label, sizeof(label), "Worker %zu", i);
-					StatItem(label, static_cast<int>(size));
-				}
-			}
-
-			Unindent();
-			EndSection();
-		}
-	}
-
-	// ============================================================================
-	// QUEUE STATUS SECTION
-	// ============================================================================
-
-	void JobSystemPanel::DrawQueueStatus(const JobMetricsSnapshot& metrics) {
-		using namespace UI;
-
-		if (BeginSection("Queues", true)) {
-			Indent();
-
-			uint32_t globalSize = metrics.GlobalQueueSize;
-			uint32_t commandSize = metrics.CommandBufferSize;
-
-			StatItem("Global Queue", static_cast<int>(globalSize));
-			StatItem("Main-Thread Commands", static_cast<int>(commandSize));
-
-			AddSpacing(SpacingValues::SM);
-
-			// Global queue bar
-			TextStyled("Global Queue:", TextVariant::Secondary);
-			float globalProgress = std::min(1.0f, (float)globalSize / 100.0f);
-			ImGui::ProgressBar(globalProgress, ImVec2(-1, 0), "");
-
-			// Command buffer bar
-			TextStyled("Command Buffer:", TextVariant::Secondary);
-			float commandProgress = std::min(1.0f, (float)commandSize / 50.0f);
-			ImGui::ProgressBar(commandProgress, ImVec2(-1, 0), "");
-
-			Unindent();
-			EndSection();
-		}
-	}
-
-	// ============================================================================
-	// PERFORMANCE GRAPHS SECTION
-	// ============================================================================
-
-	void JobSystemPanel::DrawPerformanceGraphs() {
-		using namespace UI;
-
-		if (BeginSection("Performance History", true)) {
-			Indent();
-
-			// Throughput graph
-			TextStyled("Throughput (jobs/sec):", TextVariant::Secondary);
-			if (!m_ThroughputHistory.empty()) {
-				ImGui::PlotLines(
-					"##Throughput",
-					m_ThroughputHistory.data(),
-					static_cast<int>(m_ThroughputHistory.size()),
-					0,
-					nullptr,
-					0.0f,
-					FLT_MAX,
-					ImVec2(0, 80)
-				);
-			}
-
-			AddSpacing(SpacingValues::SM);
-
-			// Latency graph
-			TextStyled("Latency (ms):", TextVariant::Secondary);
-			if (!m_LatencyHistory.empty()) {
-				ImGui::PlotLines(
-					"##Latency",
-					m_LatencyHistory.data(),
-					static_cast<int>(m_LatencyHistory.size()),
-					0,
-					nullptr,
-					0.0f,
-					FLT_MAX,
-					ImVec2(0, 80)
-				);
-			}
-
-			Unindent();
-			EndSection();
+		if (BeginPropertyCard("Queues", { .Symbol = Icon::List })) {
+			ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(4.0f, 2.0f));
+			const auto queue = [](const std::string& name, uint32_t size, float most) {
+				BarRow(("##" + name).c_str(), name, "", std::to_string(size), static_cast<float>(size) / most, Colors::Info());
+			};
+			queue("For Any Thread", metrics.GlobalQueueSize, 100.0f);
+			queue("For the Main Thread", metrics.CommandBufferSize, 50.0f);
+			for (size_t i = 0; i < std::min<size_t>(threads, metrics.WorkerQueueSizes.size()); ++i) queue("Thread " + std::to_string(i + 1), metrics.WorkerQueueSizes[i], 32.0f);
+			ImGui::PopStyleVar();
+			EndPropertyCard();
 		}
 	}
 
@@ -249,14 +105,9 @@ namespace Lunex {
 	void JobSystemPanel::DrawTestControls() {
 		using namespace UI;
 
-		if (BeginSection("Test Controls", false)) {
-			Indent();
-
-			TextStyled("Stress Test:", TextVariant::Secondary);
-			SliderInt("##TestJobCount", m_TestJobCount, 10, 10000);
-			SliderInt("##TestJobDuration", m_TestJobDuration, 0, 100);
-
-			AddSpacing(SpacingValues::SM);
+		if (BeginPropertyCard("Stress Test", { .Symbol = Icon::Burst, .DefaultOpen = false })) {
+			PropertyInt("Jobs", m_TestJobCount, 10, 10, 10000);
+			PropertyInt("Each One Sleeps (ms)", m_TestJobDuration, 1, 0, 100);
 
 			if (Button("Run Test Jobs", ButtonVariant::Primary, ButtonSize::Medium, Size(-1, 0))) {
 				LNX_LOG_INFO("Running {0} test jobs...", m_TestJobCount);
@@ -288,8 +139,6 @@ namespace Lunex {
 				LNX_LOG_INFO("Test jobs scheduled. Check metrics for results.");
 			}
 
-			AddSpacing(SpacingValues::SM);
-
 			if (Button("Reset Metrics", ButtonVariant::Warning, ButtonSize::Medium, Size(-1, 0))) {
 				JobSystem::Get().ResetMetrics();
 				m_ThroughputHistory.clear();
@@ -297,8 +146,7 @@ namespace Lunex {
 				LNX_LOG_INFO("Metrics reset");
 			}
 
-			Unindent();
-			EndSection();
+			EndPropertyCard();
 		}
 	}
 

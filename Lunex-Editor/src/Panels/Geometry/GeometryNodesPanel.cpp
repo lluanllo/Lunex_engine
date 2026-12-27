@@ -1,5 +1,6 @@
 #include "stpch.h"
 #include "GeometryNodesPanel.h"
+#include "UI/Components/Readouts.h"
 #include "UI/UILayout.h"
 
 #include "../../Editor/Undo/UndoDocuments.h"
@@ -162,7 +163,7 @@ namespace Lunex {
 		if (errors.empty()) return;
 		ImGui::Spacing();
 		ImGui::SeparatorText("Messages");
-		for (const auto& m : errors) ImGui::TextWrapped("! %s", m.Text.c_str());
+		for (const auto& m : errors) UI::Note(UI::Icon::Info, UI::Colors::Warning(), m.Text);
 	}
 
 }

@@ -1,5 +1,7 @@
 #include "stpch.h"
 #include "UI/UICore.h"
+#include "UI/Controls/UIText.h"
+#include "UI/Icons/Icons.h"
 #include "UI/Controls/ValueSlider.h"
 #include "BlueprintEditorPanel.h"
 #include "UI/UILayout.h"
@@ -294,7 +296,7 @@ namespace Lunex {
 				}
 			}
 		}
-		else ImGui::TextDisabled("Select a node to edit it here.");
+		else UI::TextWrapped("Select a node to edit it here.", UI::TextVariant::Muted);
 
 		// ---- Variables ----
 		ImGui::Spacing();
@@ -335,7 +337,7 @@ namespace Lunex {
 				ImGui::EndCombo();
 			}
 			ImGui::SameLine(0.0f, 4.0f);
-			if (ImGui::Button("x", ImVec2(h, h))) remove = i;
+			if (UI::RemoveButton()) remove = i;
 			ImGui::SetNextItemWidth(w - 92.0f);
 			if (UI::VariableField("##default", v.Type, v.Default)) m_Dirty = true;
 			ImGui::SameLine(0.0f, 4.0f);

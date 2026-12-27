@@ -1,5 +1,6 @@
 #include "stpch.h"
 #include "GraphWorkspace.h"
+#include "UI/Controls/UIText.h"
 
 #include "UI/UICore.h"
 #include "UI/Controls/ValueSlider.h"
@@ -86,11 +87,11 @@ namespace Lunex::UI {
 		ImGui::SeparatorText("Node");
 		Node* node = graph.FindNode(m_Editor->GetSelectedNode());
 		if (!node) {
-			ImGui::TextDisabled("Select a node to edit it here.");
+			UI::TextWrapped("Select a node to edit it here.", UI::TextVariant::Muted);
 			ImGui::Spacing();
 			ImGui::SeparatorText(m_Config.RootName.c_str());
 			ImGui::TextDisabled("Nodes: %d   Links: %d", static_cast<int>(graph.GetNodes().size()), static_cast<int>(graph.GetLinks().size()));
-			if (!m_Config.Tip.empty()) ImGui::TextWrapped("%s", m_Config.Tip.c_str());
+			if (!m_Config.Tip.empty()) UI::TextWrapped(m_Config.Tip, UI::TextVariant::Muted);
 			return;
 		}
 
@@ -100,7 +101,7 @@ namespace Lunex::UI {
 			strncpy_s(buf, node->Title.c_str(), sizeof(buf) - 1);
 			ImGui::SetNextItemWidth(ImGui::GetContentRegionAvail().x);
 			if (ImGui::InputText("##groupname", buf, sizeof(buf)) && buf[0]) { node->Title = buf; commit(); }
-			ImGui::TextDisabled("Tab: edit the group   Ctrl+Alt+G: ungroup");
+			UI::TextWrapped("Tab: edit the group   Ctrl+Alt+G: ungroup", UI::TextVariant::Muted);
 			if (ImGui::Button("Open group")) m_Editor->EnterGroup(node->NodeID);
 			ImGui::SameLine();
 			if (ImGui::Button("Save group...")) m_Library->RequestSave(graph, node->NodeID);

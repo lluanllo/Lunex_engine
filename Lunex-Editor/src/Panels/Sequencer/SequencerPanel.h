@@ -153,7 +153,7 @@ namespace Lunex {
 		struct SavedView { glm::vec3 Position, Forward; float FieldOfView; };
 		std::optional<SavedView> m_SavedView;
 
-		bool m_Open = false, m_Dirty = false, m_Editing = false, m_Visible = false, m_DockChecked = false;
+		bool m_Open = false, m_Dirty = false, m_Editing = false, m_Visible = false;
 		int m_Focus = 0;
 		uint64_t m_Watched = 0;
 		bool m_AutoKey = false, m_ThroughCameras = true, m_Snap = true, m_Loop = false, m_Curves = false, m_Seconds = false;

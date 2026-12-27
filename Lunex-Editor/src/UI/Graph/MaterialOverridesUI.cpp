@@ -1,5 +1,6 @@
 #include "stpch.h"
 #include "MaterialOverridesUI.h"
+#include "UI/Icons/Icons.h"
 
 #include "Assets/Materials/MaterialGraph.h"
 #include "Assets/Materials/MaterialGraphCompiler.h"
@@ -88,7 +89,7 @@ namespace Lunex::UI {
 			BeginPropertyRow(p.Name, own ? "Of this object only" : "Of the material. Change it here and only this object changes");
 			ImGui::BeginDisabled(!own);
 			// (the button keeps its place, so that the fields are in line)
-			if (ImGui::Button("x", ImVec2(h, h))) { instance.ClearGraphParameter(p.Name); changed = true; }
+			if (UI::RemoveButton()) { instance.ClearGraphParameter(p.Name); changed = true; }
 			ImGui::EndDisabled();
 			if (own && ImGui::IsItemHovered()) ImGui::SetTooltip("Back to the value of the material");
 			ImGui::SameLine(0.0f, 4.0f);

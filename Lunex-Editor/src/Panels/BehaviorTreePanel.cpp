@@ -1,5 +1,6 @@
 #include "stpch.h"
 #include "BehaviorTreePanel.h"
+#include "UI/Icons/Icons.h"
 #include "UI/Controls/ValueSlider.h"
 #include "UI/UILayout.h"
 #include "UI/Controls/ContextMenu.h"
@@ -217,7 +218,7 @@ namespace Lunex {
 				ImGui::EndCombo();
 			}
 			ImGui::SameLine();
-			if (ImGui::SmallButton("x")) remove = static_cast<int>(i);
+			if (UI::RemoveButton()) remove = static_cast<int>(i);
 			if (ImGui::IsItemHovered()) ImGui::SetTooltip("Remove the key");
 
 			changed |= UI::Checkbox("##exposed", &key.Exposed);

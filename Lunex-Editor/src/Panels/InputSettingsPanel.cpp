@@ -7,6 +7,7 @@
 
 #include "stpch.h"
 #include "InputSettingsPanel.h"
+#include "Editor/Layout/EditorLayouts.h"
 #include "Core/Input.h"
 #include "Log/Log.h"
 #include "UI/Input/ImGuiKeyCodes.h"
@@ -61,6 +62,7 @@ namespace Lunex {
 			{ImGuiStyleVar_GrabRounding, 4.0f}
 		});
 		
+		EditorLayouts::Place("Input Settings");
 		if (BeginPanel("Input Settings", &m_Open, ImGuiWindowFlags_NoCollapse)) {
 			// Header
 			Heading("Keyboard Shortcuts Configuration", 1);

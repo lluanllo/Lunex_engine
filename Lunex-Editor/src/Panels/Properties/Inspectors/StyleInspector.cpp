@@ -1,5 +1,6 @@
 #include "stpch.h"
 #include "Panels/Properties/Inspectors.h"
+#include "UI/Icons/Icons.h"
 
 #include "Panels/ContentBrowser/ShaderTemplates.h"
 #include "Panels/ContentBrowser/AssetFileOperations.h"
@@ -187,7 +188,7 @@ namespace Lunex::Inspectors {
 				ImGui::EndDisabled();
 				if (ImGui::IsItemHovered()) ImGui::SetTooltip("Before the one above: each one is drawn over the result of the one before");
 				ImGui::SameLine(0.0f, 4.0f);
-				if (ImGui::Button("x", ImVec2(ImGui::GetFrameHeight(), 0.0f))) remove = static_cast<int>(i);
+				if (UI::RemoveButton()) remove = static_cast<int>(i);
 				if (ImGui::IsItemHovered()) ImGui::SetTooltip("Take it away");
 				if (open) {
 					ImGui::BeginDisabled(!use.Enabled);

@@ -1,5 +1,6 @@
 #include "stpch.h"
 #include "UI/UICore.h"
+#include "UI/Components/Readouts.h"
 #include "MaterialGraphPanel.h"
 #include "UI/UILayout.h"
 #include "UI/Controls/ValueSlider.h"
@@ -169,7 +170,7 @@ namespace Lunex {
 		if (m_Messages.empty()) return;
 		ImGui::Spacing();
 		ImGui::SeparatorText("Messages");
-		for (const auto& m : m_Messages) ImGui::TextWrapped("! %s", m.c_str());
+		for (const auto& m : m_Messages) UI::Note(UI::Icon::Info, UI::Colors::Warning(), m);
 	}
 
 } // namespace Lunex

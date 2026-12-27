@@ -1,5 +1,6 @@
 #include "stpch.h"
 #include "Panels/Properties/Inspectors.h"
+#include "UI/Controls/UIText.h"
 
 #include "UI/LunexUI.h"
 #include "UI/Components/ComponentDrawer.h"
@@ -71,7 +72,7 @@ namespace Lunex::Inspectors {
 			using namespace UI;
 			Scene* scene = entity.GetScene();
 			const bool flow = scene && InterfaceGizmo::IsInContainer(*scene, entity);
-			if (flow) ImGui::TextDisabled("Placed by the layout of its parent");
+			if (flow) UI::TextWrapped("Placed by the layout of its parent", UI::TextVariant::Muted);
 			const int anchor = AnchorPad("Anchor", static_cast<int>(c.Anchor), true, "The point of the parent it keeps its distance to. Shift: also move there");
 			if (anchor >= 0) InterfaceGizmo::SetAnchorPreset(entity, anchor, ImGui::GetIO().KeyShift);
 			bool custom = c.Anchor == UE::AnchorPreset::Custom;
@@ -234,7 +235,7 @@ namespace Lunex::Inspectors {
 			PropertyText("Value", c.ValueBinding);
 			PropertyText("Visible If", c.VisibleBinding);
 			PropertyText("Enabled If", c.EnabledBinding);
-			ImGui::TextDisabled("Expressions: health / max_health, coins >= 10");
+			UI::TextWrapped("Expressions: health / max_health, coins >= 10", UI::TextVariant::Muted);
 		}
 
 		void DrawNavigation(UE& c) {
@@ -244,7 +245,7 @@ namespace Lunex::Inspectors {
 			PropertyText("Down", c.NavDown);
 			PropertyText("Left", c.NavLeft);
 			PropertyText("Right", c.NavRight);
-			ImGui::TextDisabled("Names of elements. Empty: the nearest one");
+			UI::TextWrapped("Names of elements. Empty: the nearest one", UI::TextVariant::Muted);
 		}
 	}
 

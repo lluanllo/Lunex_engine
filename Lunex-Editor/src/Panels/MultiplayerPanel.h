@@ -9,8 +9,8 @@
 
 #include "Scene/Entity.h"
 
-#include <deque>
 #include <functional>
+#include <vector>
 
 namespace Lunex {
 
@@ -30,8 +30,7 @@ namespace Lunex {
 		void DrawObjects();
 		void DrawNetwork();
 
-		struct Moment { float Sent = 0.0f, Received = 0.0f; };
-		std::deque<Moment> m_History;      // one a second
+		std::vector<float> m_Sent, m_Received;   // KB/s, one a second
 		double m_LastMoment = 0.0;
 		bool m_IsOpen = false;
 	};

@@ -7,10 +7,13 @@
  * saved theme.
  */
 
+#include "EditorLayouts.h"
+
 namespace Lunex {
 
 	class EditorDockspace {
 	public:
+		void Update() { EditorLayouts::LoadPending(); }   // out of the frame of Dear ImGui
 		void Begin();
 		void End();
 
