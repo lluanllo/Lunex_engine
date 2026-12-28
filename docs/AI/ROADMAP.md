@@ -22,7 +22,7 @@ Estados: **hecho**, **en curso**, **pendiente**.
 | R | Geometría virtual (como Nanite), también para los rayos | B2 | hecho |
 | S | Trazado de rayos en tiempo real, hasta poder jugar TOLLWORKS con él | R | en curso |
 | T | TOLLWORKS otra vez, hecho desde el editor: arte, mapa, armas, física nueva y todo el audio | P–S | hecho |
-| U | Naturaleza procedural: un panel propio para plantas, flores, rocas, acantilados y cristales | I, R | en curso: panel, 46 recetas, materiales, niveles y colisión hechos; faltan viento y nodos de geometría |
+| U | Naturaleza procedural: un panel propio para plantas, flores, rocas, acantilados y cristales | I, R | hecho: panel, 53 recetas con fotografías, materiales, niveles, vóxeles, viento, nodo de geometría y colisión |
 
 La fase K se reparte: en cada fase se rehacen los paneles que toca, y lo general (tema, launcher, carga) va en la suya.
 
@@ -189,3 +189,5 @@ Pedido el 2026-12-27: crear dentro de Lunex cualquier planta y lo que deja en el
 - **Se usa como lo demás**: el pincel de dispersión, las instancias, los niveles de detalle (con una imagen de lejos), el viento de los Force Field, la colisión del tronco, la destrucción, scripts, blueprints y el juego exportado.
 
 **Se acepta cuando:** en el panel se hacen, sin tocar código ni importar nada, una brizna de hierba, un helecho, una flor, un roble, una secuoya, un tronco caído con la corteza suelta, una roca, una pared de acantilado, un racimo de cuarzo, una veta que brilla y una planta alienígena; se pinta un bosque con ellos y se mueve con el viento, con su coste medido en Vulkan y visto en OpenGL y en el trazador.
+
+**2026-12-28:** el desarrollo queda en pausa a petición de quien desarrolla Lunex, mientras lo prueba todo.

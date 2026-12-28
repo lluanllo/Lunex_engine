@@ -82,7 +82,7 @@ CI does **not** build the engine, the editor or the runtime on Windows, and does
 bin\Release-windows-x86_64\Lunex-Tests\Lunex-Tests.exe [filter...] [--list]
 ```
 
-**[run]** 2026-12-27: 61 suites, 0 failed. Among them: AnimGraphExtras, AnimProcedural, Audio, AudioSpace, Background, Cable, DataTable, DaySky, DocumentRecovery, DualQuaternion, EditorSafety, EyeAdaptation, Footsteps, GameOptions, GpuVertex, Git, IKSolver, Interface, LightLists, LooseField, Loudness, MeshLod, ModelNormals, Metarigs, ModelCache, Network, Nla, Physics, PluginPackage, PrefabMerge, PackedCache, Quality, Route, ScatterPalette, ScriptReload, ScriptWarning, SkinWeights, SoundGraph, Spill, SurroundingNodes, SynthSounds, TerrainSculpt, Transform, TransformHistory. The exit code is the number of failed suites. A filter runs the suites whose name contains it.
+**[run]** 2026-12-28: 64 suites, 0 failed. Among them: AnimGraphExtras, AnimProcedural, Audio, AudioSpace, Background, Cable, DataTable, DaySky, DocumentRecovery, DualQuaternion, EditorSafety, EyeAdaptation, Footsteps, GameOptions, GpuVertex, Git, IKSolver, Interface, LightLists, LooseField, Loudness, MeshLod, MeshVoxels, ModelNormals, Metarigs, ModelCache, Nature, Network, Nla, Physics, PluginPackage, PrefabMerge, PackedCache, Quality, Route, ScatterPalette, ScriptReload, ScriptWarning, SkinWeights, SoundGraph, Spill, SurroundingNodes, SynthSounds, TerrainSculpt, Transform, TransformHistory. The exit code is the number of failed suites. A filter runs the suites whose name contains it.
 
 Add a suite: a new file in `Lunex-Tests/src/suites` with a function `int Run()` and a static `LunexTests::Registrar` (`Lunex-Tests/src/Suite.h`), plus the engine files it tests in the `Lunex-Tests` project of `premake5.lua`. The project does not link the engine: `Lunex-Tests/stub` stands in for `stpch.h`, `Core/Core.h` and `Log/Log.h`, so only code without a GPU, a window or a scene can be tested this way.
 
@@ -155,7 +155,7 @@ Lunex-Editor.exe --compile-project <project.lunex> [--profile <name>] [--out <fo
 **[run]** Code: `CompileProjectPanel::RunFromCommandLine`, `GameExporter::Export` (`Lunex/src/Project/Export/GameExporter.cpp`).
 
 - Needs a built `Lunex-Runtime.exe`: next to the editor's, or in the `--runtime` folder.
-- The result is `<Game>.exe`, `<Game>.lnxpak` and DLLs. On its first run the game unpacks to `%LOCALAPPDATA%/Lunex/Games/<Game>`. A path there longer than 260 characters cannot be written on Windows and the game does not start (`Could not write ...` in its log): keep the paths of assets short.
+- The result is `<Game>.exe`, `<Game>.lnxpak` and DLLs. On its first run the game unpacks to `%LOCALAPPDATA%/Lunex/Games/<Game>`. A path there longer than 260 characters cannot be written on Windows and the game does not start (`Could not write ...` in its log): keep the paths of assets short. A game opened twice at once waits for the first one to finish unpacking (`FolderLock` in `Lunex/src/Project/Export/AssetPack.cpp`).
 - Exported games never compile scripts: they carry the DLLs built during the export.
 - "Prepared assets" (`IncludeCache`, on) packs the compressed textures and imported models of `Cache/`, and leaves out the images that they replace ("Original images" keeps them): a first start about three times shorter ([Asset pipeline](ASSET_PIPELINE.md)). Open the scenes of the game once before exporting: only what was loaded is there.
 - Profiles are saved in `BuildProfiles.yaml` next to `project.lunex` (`Lunex/src/Project/Export/BuildProfile.h`).
