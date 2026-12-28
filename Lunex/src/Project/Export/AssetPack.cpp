@@ -15,6 +15,14 @@
 #include <thread>
 #include <unordered_set>
 
+#ifdef _WIN32
+	#include <Windows.h>
+#else
+	#include <fcntl.h>
+	#include <sys/file.h>
+	#include <unistd.h>
+#endif
+
 // stb_image_write.cpp builds it; the header only declares it inside the implementation
 extern "C" unsigned char* stbi_zlib_compress(unsigned char* data, int data_len, int* out_len, int quality);
 
@@ -26,7 +34,36 @@ namespace Lunex::AssetPack {
 		constexpr char kMagic[8] = { 'L', 'N', 'X', 'P', 'A', 'K', '0', '1' };
 		constexpr uint32_t kVersion = 2;   // 2: write times. Version 1 is still read (plugin packages)
 		constexpr const char* kBuildStamp = ".lnxpak-build";
+		constexpr const char* kLockName = ".lnxpak-lock";
 		constexpr uint64_t kMaxCompressed = 1ull << 30;   // stb works with int sizes
+
+		// One process at a time unpacks into a folder: the system lets go of it when that process ends, however it does
+		class FolderLock {
+		public:
+			explicit FolderLock(const fs::path& folder) : m_Path(folder / kLockName) {}
+			FolderLock(const FolderLock&) = delete;
+			FolderLock& operator=(const FolderLock&) = delete;
+#ifdef _WIN32
+			~FolderLock() { if (m_File != INVALID_HANDLE_VALUE) CloseHandle(m_File); }
+			// False: another one has it. (Any other trouble is not told here: what is written next will)
+			bool Take() {
+				m_File = CreateFileW(m_Path.c_str(), GENERIC_WRITE, 0, nullptr, OPEN_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
+				return m_File != INVALID_HANDLE_VALUE || GetLastError() != ERROR_SHARING_VIOLATION;
+			}
+		private:
+			fs::path m_Path;
+			HANDLE m_File = INVALID_HANDLE_VALUE;
+#else
+			~FolderLock() { if (m_File >= 0) close(m_File); }
+			bool Take() {
+				if (m_File < 0) m_File = open(m_Path.c_str(), O_CREAT | O_RDWR | O_CLOEXEC, 0644);
+				return m_File < 0 || flock(m_File, LOCK_EX | LOCK_NB) == 0;
+			}
+		private:
+			fs::path m_Path;
+			int m_File = -1;
+#endif
+		};
 
 		// Already compressed: zlib would only spend time
 		bool IsCompressedFormat(const fs::path& path) {
@@ -401,15 +438,25 @@ namespace Lunex::AssetPack {
 		if (!ReadTable(pack, contents, error)) return false;
 
 		const fs::path stamp = destination / kBuildStamp;
-		std::string current;
-		if (ReadFile(stamp, current) && current == ToHex(contents.BuildId)) {
-			bool complete = true;
-			for (const std::string& mount : contents.Mounts) complete = complete && fs::exists(destination / mount);
-			if (complete) return true;
+		const auto isThere = [&] {
+			std::string current;
+			if (!ReadFile(stamp, current) || current != ToHex(contents.BuildId)) return false;
+			return std::all_of(contents.Mounts.begin(), contents.Mounts.end(), [&](const std::string& mount) { return fs::exists(destination / mount); });
+		};
+		if (isThere()) return true;
+
+		// The game opened twice: the second one waits for what the first unpacks, they would delete each other's files
+		std::error_code ec;
+		fs::create_directories(destination, ec);
+		FolderLock lock(destination);
+		while (!lock.Take()) {
+			if (progress) progress(0.0f, "Waiting");
+			std::this_thread::sleep_for(std::chrono::milliseconds(100));
 		}
+		if (isThere()) return true;
+		if (progress) progress(0.0f, "Unpacking");
 
 		// Room on the disk, counting what the old build frees: a full disk otherwise fails half way
-		std::error_code ec;
 		uint64_t needed = 0, freed = 0;
 		for (const Entry& entry : contents.Entries) needed += entry.Size;
 		for (const std::string& mount : contents.Mounts) {
@@ -431,7 +478,17 @@ namespace Lunex::AssetPack {
 
 		// Another build: its folders go, the new ones come (saved games live elsewhere)
 		fs::remove(stamp, ec);
-		for (const std::string& mount : contents.Mounts) fs::remove_all(destination / mount, ec);
+		std::atomic<bool> removed{ false };
+		std::thread removing([&] {   // (thousands of files: whoever shows the progress stays awake)
+			std::error_code ignored;
+			for (const std::string& mount : contents.Mounts) fs::remove_all(destination / mount, ignored);
+			removed = true;
+		});
+		while (progress && !removed) {
+			progress(0.0f, "Unpacking");
+			std::this_thread::sleep_for(std::chrono::milliseconds(50));
+		}
+		removing.join();
 
 		std::vector<std::string> folders;
 		for (const std::string& mount : contents.Mounts) folders.push_back((destination / mount).lexically_normal().generic_string());
