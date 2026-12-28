@@ -6,6 +6,7 @@
 #include "Looks.h"
 #include "NatureAsset.h"
 #include "Project/Project.h"
+#include "Scan.h"
 
 #include <charconv>
 #include <filesystem>
@@ -45,6 +46,7 @@ namespace Lunex::Nature {
 		recipe.Seed += static_cast<uint32_t>(variation) * 7919u;   // (as the Garden)
 		recipe.Size *= std::max(size, 0.01f);
 		recipe.Detail *= std::max(detail, 0.05f);
+		for (const Part& part : recipe.Parts) if (!part.Scan.empty()) OpenScan(part.Scan, Project::ResolveAssetPath(part.Scan));
 		const Shape shape = Build(recipe, {});
 		std::vector<Geo::ModelConversion::Triangles> parts;
 		std::vector<std::string> materials;

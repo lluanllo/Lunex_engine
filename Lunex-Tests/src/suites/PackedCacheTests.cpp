@@ -98,6 +98,25 @@ namespace Suite_PackedCache {
 		}
 	}
 
+	// Another build does not take the files of a game that is running
+	void Running() {
+		Made m;
+		std::string error;
+		const auto pack = [&](uint64_t build) {
+			AssetPack::Writer writer;
+			writer.AddFile(writer.AddMount("Project", m.Root), m.Image);
+			return writer.Write("packed/open.lnxpak", build, error);
+		};
+		const fs::path there = fs::absolute("packed/open");
+		std::shared_ptr<void> first, second;
+		Check(pack(30) && AssetPack::Extract("packed/open.lnxpak", there, error, {}, &first) && first, "a game runs from its folder");
+		Check(AssetPack::Extract("packed/open.lnxpak", there, error, {}, &second) && second, "and the same one again");
+		Check(pack(31) && !AssetPack::Extract("packed/open.lnxpak", there, error) && !error.empty() && fs::exists(there / "Project/Assets/Wall.png"), "another build leaves its files alone and says why");
+		first.reset();
+		second.reset();
+		Check(AssetPack::Extract("packed/open.lnxpak", there, error), "and comes in once it is closed");
+	}
+
 	// The pixels of a block come back as they went in, up to what the format loses
 	void Decoded() {
 		const uint32_t w = 10, h = 6;   // (not whole blocks)
@@ -166,6 +185,7 @@ namespace Suite_PackedCache {
 		Entries();
 		Extracted();
 		Together();
+		Running();
 		Decoded();
 		StandIns();
 		OldNames();

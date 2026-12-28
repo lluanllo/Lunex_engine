@@ -6,6 +6,7 @@
 #include "clusterlod.h"
 
 #include <algorithm>
+#include <bit>
 #include <cfloat>
 #include <cmath>
 #include <fstream>
@@ -274,7 +275,8 @@ namespace Lunex {
 		clusters.TriangleClusters = h.Triangles;
 		clusters.FinestCount = h.Finest;
 		clusters.Levels = static_cast<int>(h.Levels);
-		bool good = static_cast<bool>(file);
+		bool good = static_cast<bool>(file) && h.Triangles <= h.Clusters && h.Finest <= h.Clusters;
+		for (const VoxelBrick& b : clusters.Bricks) good &= uint64_t{ b.First } + std::popcount(b.Mask[0]) + std::popcount(b.Mask[1]) <= h.Voxels;
 		for (const MeshCluster& c : clusters.Clusters) good &= uint64_t{ c.FirstIndex } + c.IndexCount <= h.Indices;
 		if (!good) clusters = {};
 		return good;

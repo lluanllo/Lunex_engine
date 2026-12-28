@@ -6,6 +6,7 @@
 #include <algorithm>
 #include <atomic>
 #include <cctype>
+#include <cerrno>
 #include <chrono>
 #include <cstdio>
 #include <cstdlib>
@@ -35,32 +36,35 @@ namespace Lunex::AssetPack {
 		constexpr uint32_t kVersion = 2;   // 2: write times. Version 1 is still read (plugin packages)
 		constexpr const char* kBuildStamp = ".lnxpak-build";
 		constexpr const char* kLockName = ".lnxpak-lock";
+		constexpr const char* kOpenName = ".lnxpak-open";   // the games that run from this folder
 		constexpr uint64_t kMaxCompressed = 1ull << 30;   // stb works with int sizes
 
-		// One process at a time unpacks into a folder: the system lets go of it when that process ends, however it does
+		// A file that one process has for itself, or several share: the system lets go of it when they end, however they do
 		class FolderLock {
 		public:
-			explicit FolderLock(const fs::path& folder) : m_Path(folder / kLockName) {}
+			FolderLock(const fs::path& file, bool shared) : m_Path(file), m_Shared(shared) {}
 			FolderLock(const FolderLock&) = delete;
 			FolderLock& operator=(const FolderLock&) = delete;
 #ifdef _WIN32
 			~FolderLock() { if (m_File != INVALID_HANDLE_VALUE) CloseHandle(m_File); }
 			// False: another one has it. (Any other trouble is not told here: what is written next will)
 			bool Take() {
-				m_File = CreateFileW(m_Path.c_str(), GENERIC_WRITE, 0, nullptr, OPEN_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
+				m_File = CreateFileW(m_Path.c_str(), m_Shared ? GENERIC_READ : GENERIC_WRITE, m_Shared ? FILE_SHARE_READ : 0, nullptr, OPEN_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
 				return m_File != INVALID_HANDLE_VALUE || GetLastError() != ERROR_SHARING_VIOLATION;
 			}
 		private:
 			fs::path m_Path;
+			bool m_Shared;
 			HANDLE m_File = INVALID_HANDLE_VALUE;
 #else
 			~FolderLock() { if (m_File >= 0) close(m_File); }
 			bool Take() {
 				if (m_File < 0) m_File = open(m_Path.c_str(), O_CREAT | O_RDWR | O_CLOEXEC, 0644);
-				return m_File < 0 || flock(m_File, LOCK_EX | LOCK_NB) == 0;
+				return m_File < 0 || flock(m_File, (m_Shared ? LOCK_SH : LOCK_EX) | LOCK_NB) == 0 || errno != EWOULDBLOCK;
 			}
 		private:
 			fs::path m_Path;
+			bool m_Shared;
 			int m_File = -1;
 #endif
 		};
@@ -103,7 +107,8 @@ namespace Lunex::AssetPack {
 			std::ofstream out(path, std::ios::binary | std::ios::trunc);
 			if (!out) return false;
 			out.write(data.data(), static_cast<std::streamsize>(data.size()));
-			return static_cast<bool>(out);
+			out.close();   // (a full disk may only be told here)
+			return !out.fail();
 		}
 
 		template<typename T> void Put(std::string& out, T value) {
@@ -433,7 +438,7 @@ namespace Lunex::AssetPack {
 		return ReadEntryFrom(in, entry, data, error);
 	}
 
-	bool Extract(const fs::path& pack, const fs::path& destination, std::string& error, const Progress& progress) {
+	bool Extract(const fs::path& pack, const fs::path& destination, std::string& error, const Progress& progress, std::shared_ptr<void>* inUse) {
 		Contents contents;
 		if (!ReadTable(pack, contents, error)) return false;
 
@@ -443,17 +448,32 @@ namespace Lunex::AssetPack {
 			if (!ReadFile(stamp, current) || current != ToHex(contents.BuildId)) return false;
 			return std::all_of(contents.Mounts.begin(), contents.Mounts.end(), [&](const std::string& mount) { return fs::exists(destination / mount); });
 		};
-		if (isThere()) return true;
+		const auto use = [&] {
+			if (!inUse) return true;
+			auto open = std::make_shared<FolderLock>(destination / kOpenName, true);
+			if (!open->Take()) return false;
+			*inUse = std::move(open);
+			return true;
+		};
+		if (isThere() && use()) {
+			if (isThere()) return true;   // (nobody took it away in between)
+			inUse->reset();
+		}
 
 		// The game opened twice: the second one waits for what the first unpacks, they would delete each other's files
 		std::error_code ec;
 		fs::create_directories(destination, ec);
-		FolderLock lock(destination);
+		FolderLock lock(destination / kLockName, false);
 		while (!lock.Take()) {
 			if (progress) progress(0.0f, "Waiting");
 			std::this_thread::sleep_for(std::chrono::milliseconds(100));
 		}
-		if (isThere()) return true;
+		if (isThere()) { use(); return true; }
+		// Another build of it that is running keeps its files
+		{
+			FolderLock open(destination / kOpenName, false);
+			if (!open.Take()) { error = "Another version of this game is open: close it and try again"; return false; }
+		}
 		if (progress) progress(0.0f, "Unpacking");
 
 		// Room on the disk, counting what the old build frees: a full disk otherwise fails half way
@@ -539,6 +559,7 @@ namespace Lunex::AssetPack {
 		auto discard = [&] { for (const std::string& mount : contents.Mounts) fs::remove_all(destination / mount, ec); };
 		if (failed) { discard(); return false; }
 		if (!WriteFile(stamp, ToHex(contents.BuildId))) { discard(); error = "Could not write " + stamp.string(); return false; }
+		use();
 		if (progress) progress(1.0f, "Unpacking");
 		return true;
 	}

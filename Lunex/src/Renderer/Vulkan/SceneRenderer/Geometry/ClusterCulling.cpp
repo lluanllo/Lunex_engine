@@ -33,7 +33,7 @@ namespace Lunex::VulkanScene {
 		constexpr VkAccessFlags2 kShader = VK_ACCESS_2_SHADER_READ_BIT | VK_ACCESS_2_SHADER_WRITE_BIT;
 
 		void Room(Buffer& b, VkDeviceSize size, VkBufferUsageFlags usage) {
-			if (b.Handle && b.Size >= size) return;
+			if (b.Handle && b.Memory.IsValid() && b.Size >= size) return;
 			DestroyBuffer(b);
 			b = CreateBuffer(std::max<VkDeviceSize>(size + size / 2, 65536), usage | VK_BUFFER_USAGE_STORAGE_BUFFER_BIT, VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT);
 		}
@@ -189,7 +189,21 @@ namespace Lunex::VulkanScene {
 		if (m_Chunks.empty()) m_Chunks.push_back({ 0, 0, 0, 0 });
 
 		ViewTargets& vt = pc.Targets;
-		if (!PreparePyramid(vt.Pyramid, vt.Width, vt.Height) || !m_Commands.Memory.IsValid() || !m_Counters.Memory.IsValid() || !m_Hidden.Memory.IsValid()) { m_Jobs.clear(); m_CameraJobs = 0; return; }
+		if (!PreparePyramid(vt.Pyramid, vt.Width, vt.Height) || !m_Commands.Memory.IsValid() || !m_Counters.Memory.IsValid() || !m_Hidden.Memory.IsValid()) {
+			// (no memory: everything goes back to its levels)
+			const auto back = [](std::vector<DrawBatch>& batches, const std::vector<DrawItem>& items) {
+				for (DrawBatch& b : batches) {
+					if (b.Lod == kLodClusters) b.Lod = items[b.Item].Mesh->Lods.Count > 0 ? 0 : kLodFull;
+					b.Job = b.VoxelJob = -1;
+				}
+			};
+			back(lists.Opaque, data.Draws);
+			for (auto& cascade : lists.Sun) back(cascade, data.Casters);
+			for (auto* tiled : { &lists.StaticTiles, &lists.MovingTiles }) for (auto& tile : *tiled) back(tile, data.Casters);
+			m_Jobs.clear();
+			m_CameraJobs = 0;
+			return;
+		}
 		const DepthPyramid& p = vt.Pyramid;
 		Look looks[2]{};
 		for (int i = 0; i < 2; i++) {

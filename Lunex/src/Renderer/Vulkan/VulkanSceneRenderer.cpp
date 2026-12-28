@@ -80,9 +80,18 @@ namespace Lunex {
 		return t.Output ? t.Output->GetRendererID() : 0;
 	}
 
+	namespace {
+		// The meshes, knowing whether they get triangle groups: it is decided when each one is uploaded, and a game uploads those of its first scene before any image
+		GpuMeshCache& WithClusters() {
+			SceneResources& r = Resources();
+			r.Meshes.SetClusters(r.Clusters.IsAvailable());
+			return r.Meshes;
+		}
+	}
+
 	void VulkanSceneRenderer::PrepareMesh(const Mesh& mesh) {
 		if (Resources().Failed || !EnsureResources() || mesh.IsDynamic()) return;
-		Resources().Meshes.Get(mesh, Resources().FrameCounter);
+		WithClusters().Get(mesh, Resources().FrameCounter);
 	}
 
 	void VulkanSceneRenderer::KeepMesh(const Mesh& mesh) {
@@ -94,6 +103,7 @@ namespace Lunex {
 		std::vector<TracedMesh> meshes;
 		if (Resources().Failed || !VulkanPathTracer::IsSupported() || !EnsureResources()) return meshes;
 		if (!PostProcessRenderer::GetConfig().ProbeGI && !PostProcessRenderer::GetConfig().TracedReflections && RenderPipelineRegistry::GetActive()->GetType() != RenderEngineType::PathTracer) return meshes;
+		WithClusters();
 		VulkanRenderView view;
 		SceneFrameData data;
 		Statistics stats;
@@ -107,7 +117,7 @@ namespace Lunex {
 	void VulkanSceneRenderer::PrepareTraced(const Mesh& mesh, bool glows) {
 		auto& ctx = VulkanContext::Get();
 		if (!ctx.IsFrameActive() || Resources().Failed || !EnsureResources() || mesh.IsDynamic()) return;
-		const GPUMesh* g = Resources().Meshes.Get(mesh, Resources().FrameCounter);
+		const GPUMesh* g = WithClusters().Get(mesh, Resources().FrameCounter);
 		if (!g) return;
 		PathTraceItem item;
 		item.Source = &mesh;
@@ -132,7 +142,7 @@ namespace Lunex {
 		PostProcessRenderer::SetView(view.ViewID < kPreviewFirstView ? LookFrom(scene, view.CameraPosition) : PostProcessRenderer::GetConfig());
 		Statistics stats;
 		r.FrameCounter++;
-		r.Meshes.SetClusters(r.Clusters.IsAvailable());
+		WithClusters();
 		if (mainView) r.Meshes.UploadLods();
 		r.Pipelines.BeginFrame();
 		ViewTargets& vt = r.Views[view.ViewID];

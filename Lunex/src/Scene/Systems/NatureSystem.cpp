@@ -70,7 +70,7 @@ namespace Lunex {
 		step(m_Breeze, kBreeze);
 		const ForceFields fields = ForceFieldSystem::Gather(scene, ForceField::Plants);
 		for (auto [e, nature, mesh] : m_Context->Registry->view<NatureComponent, MeshComponent>().each()) {
-			if (!nature.Shown || !nature.Shown->Sways || nature.Wind <= 0.0f) { mesh.Wind = nullptr; continue; }
+			if (!nature.Shown || !nature.Shown->Sways || nature.Wind <= 0.0f || mesh.MeshModel != nature.Shown->Shown) { mesh.Wind = nullptr; continue; }
 			glm::vec3 speed = kBreeze;
 			if (!fields.Empty()) {
 				const glm::mat4 world = scene.GetWorldTransform(Entity{ e, &scene });
@@ -97,7 +97,9 @@ namespace Lunex {
 			const Ref<Nature::Grown> grown = Nature::Garden::Get().Find(nature.Recipe, static_cast<uint32_t>(nature.Variation), wait, nature.Missing);
 			const Ref<Model>& model = grown && grown->Shown ? grown->Shown : Nothing();
 			busy |= !grown && !nature.Missing && !nature.Recipe.empty();
-			if (grown == nature.Shown && mesh.MeshModel == model) continue;
+			const auto* nodes = registry.try_get<GeometryNodesComponent>(e);
+			const bool taken = nodes && nodes->State.Result && mesh.MeshModel == nodes->State.Result;
+			if (grown == nature.Shown && (mesh.MeshModel == model || taken)) continue;
 			nature.Shown = grown;
 			mesh.MeshModel = model;
 			mesh.Generated = true;

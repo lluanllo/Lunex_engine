@@ -21,6 +21,7 @@
 #include <cstdint>
 #include <filesystem>
 #include <functional>
+#include <memory>
 #include <string>
 #include <vector>
 
@@ -96,8 +97,9 @@ namespace Lunex {
 
 		// Writes the files under destination/<mount>/, tokens replaced by those folders.
 		// Does nothing if destination already holds this build of the pack.
+		// inUse: while it is kept, no other build is unpacked over this one, in any process.
 		bool Extract(const std::filesystem::path& pack, const std::filesystem::path& destination, std::string& error,
-			const Progress& progress = {});
+			const Progress& progress = {}, std::shared_ptr<void>* inUse = nullptr);
 
 	}
 
