@@ -89,12 +89,18 @@ namespace Lunex {
 		void SetSways() { m_Sways = true; }
 		bool Sways() const { return m_Sways; }
 
+		// Strands of hair: thousands of thin triangles that are not worth cutting for the rays
+		void SetStrands() { m_Strands = true; }
+		bool IsStrands() const { return m_Strands; }
+
 		// Meshes rewritten every frame (cloth). Vertex / index counts stay the same
 		void SetDynamic() { m_Dynamic = true; }
 		bool IsDynamic() const { return m_Dynamic; }
 		// Never the same for two meshes, even when one takes the memory of another that was freed:
 		// what caches of GPU copies are keyed by
 		uint64_t GetUniqueID() const { return m_UniqueID; }
+		// Expires with the mesh: a cache lets go of its copies then
+		std::weak_ptr<const void> GetLife() const { return m_Life; }
 		void UpdateVertices(std::vector<Vertex>&& vertices);
 		void UpdateIndices(std::vector<uint32_t>&& indices);
 		uint64_t GetVertexVersion() const { return m_VertexVersion; }
@@ -142,6 +148,7 @@ namespace Lunex {
 		static uint64_t NextUniqueID();
 
 		uint64_t m_UniqueID = NextUniqueID();
+		std::shared_ptr<const void> m_Life = std::make_shared<char>();
 		std::vector<Vertex> m_Vertices;
 		std::vector<uint32_t> m_Indices;
 		std::vector<MeshTexture> m_Textures;
@@ -169,6 +176,7 @@ namespace Lunex {
 		bool m_Skinned = false;
 		bool m_Dynamic = false;
 		bool m_Sways = false;
+		bool m_Strands = false;
 		uint64_t m_VertexVersion = 1, m_IndexVersion = 1;
 
 		glm::vec3 m_AABBMin = glm::vec3(0.0f);

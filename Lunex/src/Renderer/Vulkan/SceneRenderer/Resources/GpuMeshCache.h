@@ -34,6 +34,7 @@ namespace Lunex::VulkanScene {
 		Buffer Vertices, Indices, Bones;
 		uint64_t Key = NextMeshKey();
 		uint64_t MeshID = 0;                  // Mesh::GetUniqueID of the mesh it was made from
+		std::weak_ptr<const void> Life;       // of that mesh
 		uint64_t SkinVersion = 0;             // Mesh::GetSkinVersion it was made with (weight paint)
 		uint32_t IndexCount = 0;
 		size_t VertexCount = 0;
@@ -67,6 +68,11 @@ namespace Lunex::VulkanScene {
 		const GPUMesh* Keep(const Mesh& mesh, uint64_t frame);
 		// Frees the meshes not drawn in the last `maxAge` frames
 		void EvictUnused(uint64_t frame, uint64_t maxAge);
+		// Frees the copies of the meshes that do not exist any more. It looks when there are new ones: what is made again with
+		// every move of a slider would fill the memory before EvictUnused comes
+		void EvictGone();
+		// Keys of the copies freed since the last call
+		std::vector<uint64_t> TakeFreed() { return std::exchange(m_Freed, {}); }
 		// Large static meshes are made into clusters from now on (the device can draw them)
 		// From `least` triangles: when that changes, every mesh is made again
 		void SetClusters(bool on, size_t least);
@@ -92,6 +98,8 @@ namespace Lunex::VulkanScene {
 		std::unordered_map<const Mesh*, GPUMesh> m_Meshes;
 		std::unordered_map<uint64_t, SharedMesh> m_Shared;   // by contents
 		std::shared_ptr<LodInbox> m_LodInbox = std::make_shared<LodInbox>();
+		std::vector<uint64_t> m_Freed;
+		bool m_Added = false;
 		bool m_WithClusters = false;
 		size_t m_LeastTriangles = kMinClusterMeshTriangles;
 	};

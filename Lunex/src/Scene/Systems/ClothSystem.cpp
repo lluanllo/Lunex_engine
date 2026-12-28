@@ -325,7 +325,7 @@ namespace Lunex {
 		for (uint32_t i = 0; i < rt.Particles.size(); i++) {
 			auto& p = rt.Particles[i];
 			if (p.InvMass == 0.0f || glm::distance(p.Position, point) > radius) continue;
-			rt.Hand.push_back({ i, p.Position - point, p.InvMass });
+			rt.Hand.push_back({ i, p.Position - point, p.InvMass, p.PinLocal });
 			p.InvMass = 0.0f;
 		}
 		rt.HandAt = rt.HandGoal = point;
@@ -341,7 +341,11 @@ namespace Lunex {
 
 	void ClothSystem::LetGo(ClothComponent& cloth) {
 		if (!cloth.Runtime) return;
-		for (const auto& held : cloth.Runtime->Hand) cloth.Runtime->Particles[held.Particle].InvMass = held.InvMass;
+		for (const auto& held : cloth.Runtime->Hand) {
+			auto& particle = cloth.Runtime->Particles[held.Particle];
+			particle.InvMass = held.InvMass;
+			particle.PinLocal = held.Pin;   // (a pin group goes on drawing it to its own place)
+		}
 		cloth.Runtime->Hand.clear();
 	}
 

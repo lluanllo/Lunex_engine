@@ -68,9 +68,9 @@ namespace Lunex::Nature {
 			link(surface, "Color", last, "Base"); link(surface, "Roughness", last, "Base Roughness"); link(surface, "Height", last, "Base Height");
 			color(last, "Color", part.Colors[1]);
 			// (moss of a photograph over the photograph of a bark or a stone)
-			if (constexpr const char* moss = "assets/nature/Moss"; photo && OpenScan(moss, Project::ResolveAssetPath(moss))) {
+			if (photo && OpenScan(kMossScan, Project::ResolveAssetPath(kMossScan))) {
 				const ID green = add(NatureScanNode, -500.0f, 420.0f);
-				get(green).Properties["Scan"] = moss;
+				get(green).Properties["Scan"] = kMossScan;
 				get(green).Properties["Mapping"] = "From Three Sides";
 				color(green, "Color", part.Colors[1]); color(green, "Second", part.Colors[1]);
 				number(green, "Tint", 0.7f);

@@ -83,6 +83,7 @@ namespace Lunex::Nature {
 			const Part* part = recipe.Find(s.Part);
 			if (!part || s.Indices.empty()) continue;
 			meshes.push_back(CreateRef<Mesh>(s.Vertices, s.Indices));
+			if (s.Thin) meshes.back()->SetStrands();
 			if (!s.Far.Levels.empty()) {
 				meshes.back()->SetLods(CreateRef<MeshLods>(s.Far));
 				// (its first level says how large its pieces are)

@@ -83,6 +83,10 @@ namespace Lunex {
 		if (m && !m->Failed) Stages::KeepStructure(*m, meshKey);
 	}
 
+	void VulkanPathTracer::ForgetMeshes(const std::vector<uint64_t>& meshKeys) {
+		if (m && !m->Failed && !meshKeys.empty()) m->Structures.Forget(meshKeys);
+	}
+
 	void VulkanPathTracer::FinishCaptures(bool wait) {
 		if (m) m->Captures.Finish(wait);
 	}

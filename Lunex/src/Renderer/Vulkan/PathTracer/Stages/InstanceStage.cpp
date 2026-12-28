@@ -57,7 +57,7 @@ namespace Lunex::PathTrace::Stages {
 
 		// Structure of a mesh that is not skinned and does not move, built from its refined triangles when that is worth it
 		void BuildStill(VkCommandBuffer cmd, TracerState& r, const PathTracerConfig& cfg, const PathTraceItem& item, Blas& blas, VulkanPathTracer::Statistics& stats) {
-			if (cfg.RefineSlivers && item.Source && !item.Glows && !blas.Refined) {
+			if (cfg.RefineSlivers && item.Source && !item.Source->IsStrands() && !item.Glows && !blas.Refined) {
 				std::vector<Vertex> rv;
 				std::vector<uint32_t> ri;
 				if (RefineSlivers(*item.Source, rv, ri)) {
@@ -104,6 +104,7 @@ namespace Lunex::PathTrace::Stages {
 			builtTriangles += triangles;
 			Blas& blas = r.Structures.MeshBlas(keyOf(item.Lod));
 			blas.FirstUsed = r.Tick;
+			blas.Mesh = item.MeshKey;
 			if (item.Lod < 0) BuildStill(fc.Cmd, r, fc.Cfg, item, blas, fc.Stats);
 			else r.Structures.BuildMesh(fc.Cmd, blas, item.Vertices, item.LodIndices, item.VertexCount, item.Lods[item.Lod].Count, false, false, item.Lods[item.Lod].First);
 			fresh.push_back(&blas);
@@ -122,6 +123,7 @@ namespace Lunex::PathTrace::Stages {
 			}
 			Blas* blas = &r.Structures.MeshBlas(key);
 			blas->LastUsed = r.Tick;
+			blas->Mesh = item.MeshKey;
 			if (blas->FirstUsed == 0) blas->FirstUsed = r.Tick;
 			if (item.Dynamic) {
 				if (!blas->AS || blas->Version != item.Version) {
@@ -242,6 +244,7 @@ namespace Lunex::PathTrace::Stages {
 		if (item.Dynamic || item.Skinned || item.IndexCount < 3 || item.VertexCount < 3) return;
 		Blas& blas = r.Structures.MeshBlas(StructureKey(item));
 		blas.LastUsed = r.Tick;
+		blas.Mesh = item.MeshKey;
 		if (blas.FirstUsed == 0) blas.FirstUsed = r.Tick;
 		if (blas.AS) return;
 		BuildStill(cmd, r, cfg, item, blas, stats);

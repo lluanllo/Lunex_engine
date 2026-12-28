@@ -44,6 +44,8 @@ namespace Lunex::GeometryEvaluation {
 		void NamesInGraph(const Graph::NodeGraph& graph, std::set<std::string>& names, bool& ownTerrain) {
 			for (const Graph::Node& node : graph.GetNodes()) {
 				if (node.Subgraph) NamesInGraph(*node.Subgraph, names, ownTerrain);
+				if (node.TypeName == "Geo.Nature")
+					if (const Graph::Pin* recipe = node.FindInput("Recipe"); recipe && !recipe->StringValue.empty()) names.insert(recipe->StringValue);
 				const bool terrain = node.TypeName == "Geo.SampleTerrain";
 				if (!terrain && node.TypeName != "Geo.ObjectInfo") continue;
 				const Graph::Pin* pin = node.FindInput("Object");
@@ -153,7 +155,10 @@ namespace Lunex::GeometryEvaluation {
 		const std::string selfName = tag ? tag->Tag : std::string();
 		for (const std::string& name : names) {
 			GeometryObject object;
-			if (Nature::IsRecipe(name)) object.Version = Nature::VersionOf(name);
+			if (Nature::IsRecipe(name)) {
+				object.Version = Nature::VersionOf(name);
+				if (forRun) Nature::OpenModelsOf(name);   // (the worker cannot)
+			}
 			else object = ObjectNamed(scene, registry, entity, selfName, name, forRun);
 			// Text values that name no entity are not objects (they are strings, material paths...)
 			if (object.Entity == entt::null && std::find(dependencies.begin(), dependencies.end(), name) == dependencies.end()) continue;

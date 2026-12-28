@@ -189,6 +189,8 @@ namespace Lunex {
 		void PrepareMesh(VkCommandBuffer cmd, const PathTraceItem& item);
 		// A mesh that waits to be shown is not forgotten
 		void KeepMesh(uint64_t meshKey);
+		// Those of these meshes are freed now (after the frames that use them)
+		void ForgetMeshes(const std::vector<uint64_t>& meshKeys);
 		// Luminance of the environment (w x h, equirectangular) for importance sampling
 		void SetEnvironment(PathTrace::EnvironmentTables&& tables);
 

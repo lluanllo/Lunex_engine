@@ -49,7 +49,7 @@ namespace Lunex {
 		bool IndicesDirty = false;
 
 		// What a hand holds of it (ClothSystem::Hold): like pinned ones, to a point of the world
-		struct Held { uint32_t Particle = 0; glm::vec3 Offset{ 0.0f }; float InvMass = 1.0f; };
+		struct Held { uint32_t Particle = 0; glm::vec3 Offset{ 0.0f }; float InvMass = 1.0f; glm::vec3 Pin{ 0.0f }; };
 		std::vector<Held> Hand;
 		glm::vec3 HandAt{ 0.0f }, HandGoal{ 0.0f };
 	};

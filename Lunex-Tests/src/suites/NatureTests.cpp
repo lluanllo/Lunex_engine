@@ -307,7 +307,12 @@ namespace Suite_Nature {
 			const HairGrowth boned = grow(style);
 			Check(boned.Bones.size() == 1 && boned.Bones[0].size() == boned.Made.Surfaces[0].Vertices.size() && boned.Bones[0].back()[0].x == 3 && std::abs(boned.Weights[0].back()[0].x - 0.75f) < 1e-4f, "hair: bones");
 			style.Is = HairShape::Cards; style.Source = "assets/nature/GrassBlade"; style.Width = 1;
-			sound(grow(style), "cards without their picture");
+			// (from a folder without the assets there is no picture: then it says so, and grows nothing)
+			if (const HairGrowth cards = grow(style); cards.Made.Triangles) sound(cards, "cards");
+			else Check(!cards.Made.Warning.empty(), "hair: cards without their picture say it");
+			style.Source.clear();
+			const HairGrowth bare = grow(style);
+			Check(bare.Made.Triangles == 0 && !bare.Made.Warning.empty(), "hair: cards without an atlas ask for it");
 			style.Is = HairShape::Models; style.Source = "cube"; style.Count = 40;
 			const HairGrowth models = grow(style);
 			sound(models, "models");

@@ -132,6 +132,7 @@ namespace Lunex::VulkanScene {
 				DestroyBuffer(it->second.Clusters);
 				DestroyBuffer(it->second.ClusterIndices);
 				DestroyBuffer(it->second.Voxels);
+				m_Freed.push_back(it->second.Key);
 				m_Shared.erase(it);
 			}
 			g.Vertices = {}; g.Indices = {}; g.Bones = {}; g.CoarseIndices = {};
@@ -141,6 +142,7 @@ namespace Lunex::VulkanScene {
 			g.Share = 0;
 			return;
 		}
+		m_Freed.push_back(g.Key);
 		bool dynamic = false;
 		for (Buffer& b : g.Dynamic) { dynamic |= b.Handle != VK_NULL_HANDLE; DestroyBuffer(b); }
 		if (!dynamic) DestroyBuffer(g.Vertices);   // (dynamic meshes: alias of one of the buffers above)
@@ -296,8 +298,10 @@ namespace Lunex::VulkanScene {
 		if (mesh.IsDynamic()) return mesh.GetVertices().empty() || mesh.GetIndices().empty() ? nullptr : GetDynamic(mesh, frame);
 		if (it != m_Meshes.end()) { it->second.LastUsed = frame; return &it->second; }
 		if (mesh.GetVertices().empty() || mesh.GetIndices().empty()) return nullptr;
+		m_Added = true;
 		GPUMesh g;
 		g.MeshID = mesh.GetUniqueID();
+		g.Life = mesh.GetLife();
 		g.SkinVersion = mesh.GetSkinVersion();
 		// The same mesh in many entities: one copy (and one BVH)
 		g.Share = ContentHash(mesh);
@@ -356,6 +360,17 @@ namespace Lunex::VulkanScene {
 
 	uint32_t GpuMeshCache::CountClustered() const {
 		return static_cast<uint32_t>(std::count_if(m_Shared.begin(), m_Shared.end(), [](const auto& s) { return s.second.Runs != nullptr; }));
+	}
+
+	void GpuMeshCache::EvictGone() {
+		if (!std::exchange(m_Added, false)) return;
+		for (auto it = m_Meshes.begin(); it != m_Meshes.end();) {
+			if (it->second.IndexVersion == 0 && it->second.Life.expired()) {   // (dynamic ones are told apart by GetDynamic)
+				Destroy(it->second);
+				it = m_Meshes.erase(it);
+			}
+			else ++it;
+		}
 	}
 
 	void GpuMeshCache::EvictUnused(uint64_t frame, uint64_t maxAge) {

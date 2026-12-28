@@ -134,8 +134,10 @@ namespace Lunex {
 
 		// The input as geometry: once per input, when it is first evaluated
 		// (that of a plant knows its materials, its mesh does not)
-		if (const auto* nature = registry.try_get<NatureComponent>(e); !state.SourceGeometry && nature && nature->Shown && nature->Shown->Shown == state.Source)
+		if (const auto* nature = registry.try_get<NatureComponent>(e); !state.SourceGeometry && nature && nature->Shown && nature->Shown->Shown == state.Source) {
+			Nature::OpenModelsOf(nature->Recipe);
 			state.SourceGeometry = Nature::GeometryOf(nature->Recipe, nature->Variation, 1.0f, 1.0f);
+		}
 		if (!state.SourceGeometry) state.SourceGeometry = GeometryEvaluation::GeometryOf(state.Source, mesh.ImportedMaterials, groups ? &groups->Weights : nullptr);
 		// The first result is waited for: the entity never shows its bare mesh
 		const bool wait = !state.Result;

@@ -8,6 +8,7 @@
 #include "NatureAsset.h"
 #include "Project/Project.h"
 #include "Scan.h"
+#include "Solid.h"
 
 #include <charconv>
 #include <filesystem>
@@ -33,6 +34,13 @@ namespace Lunex::Nature {
 		return ec ? 0 : static_cast<uint64_t>(time.time_since_epoch().count());
 	}
 
+	void OpenModelsOf(const std::string& path) {
+		if (!IsRecipe(path) || !VersionOf(path)) return;
+		const Ref<NatureAsset> asset = NatureAsset::GetOrLoad(Project::ResolveAssetPath(path));
+		if (!asset) return;
+		for (const Part& part : asset->Of.Parts) if (part.Is == Kind::Model && !part.Mesh.empty()) OpenSolid(part.Mesh);
+	}
+
 	std::shared_ptr<const Geo::GeometrySet> GeometryOf(const std::string& path, int variation, float size, float detail) {
 		const uint64_t version = IsRecipe(path) ? VersionOf(path) : 0;
 		if (!version) return nullptr;
@@ -47,7 +55,11 @@ namespace Lunex::Nature {
 		recipe.Seed += static_cast<uint32_t>(variation) * 7919u;   // (as the Garden)
 		recipe.Size *= std::max(size, 0.01f);
 		recipe.Detail *= std::max(detail, 0.05f);
-		OpenAll(recipe);
+		bool whole = true;
+		for (const Part& part : recipe.Parts) {
+			if (!part.Scan.empty()) OpenScan(part.Scan, Project::ResolveAssetPath(part.Scan));
+			whole &= part.Is != Kind::Model || part.Mesh.empty() || FindSolid(part.Mesh);
+		}
 		const Shape shape = Build(recipe, {});
 		std::vector<Geo::ModelConversion::Triangles> parts;
 		std::vector<std::string> materials;
@@ -60,6 +72,7 @@ namespace Lunex::Nature {
 		}
 		auto set = std::make_shared<Geo::GeometrySet>();
 		if (!parts.empty()) set->SetMesh(Geo::ModelConversion::FromTriangles(parts, materials));
+		if (!whole) return set;   // (its models may be open the next time)
 
 		std::lock_guard lock(s_Mutex);
 		if (s_Made.size() >= kKept) s_Made.erase(std::min_element(s_Made.begin(), s_Made.end(), [](const auto& a, const auto& b) { return a.second.Used < b.second.Used; }));

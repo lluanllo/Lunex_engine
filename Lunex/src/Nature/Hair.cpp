@@ -257,6 +257,7 @@ namespace Lunex::Nature {
 			if (maker.Boned) { maker.Out.Bones.emplace_back(); maker.Out.Weights.emplace_back(); }
 			const std::shared_ptr<const Scan> scan = style.Is == HairShape::Cards ? FindScan(style.Source) : nullptr;
 			const bool cards = scan && !scan->Cuts.empty();
+			if (style.Is == HairShape::Cards && !cards) { out.Warning = style.Source.empty() ? "Choose the atlas of its cards" : "That atlas has no cuts for its cards"; return; }
 			const int around = std::max(style.Children, 0);
 			struct Far { int Every, Times; float Wider; };
 			constexpr Far kFar[] = { { 1, 1, 1.0f }, { 3, 2, 2.2f }, { 9, 3, 5.0f }, { 30, 4, 13.0f } };

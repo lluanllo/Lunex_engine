@@ -80,6 +80,7 @@ namespace Lunex {
 		std::string Material;
 		const Model* Skin = nullptr;
 		uint64_t Version = 0, Groups = 0, File = 0;
+		uint64_t Seen = 0;                     // the version of the mesh in the last frame
 		std::shared_ptr<Growing> Job;
 		std::shared_ptr<MeshPieces> Posed;     // on a skinned mesh
 		float Meter = 1.0f;
@@ -160,42 +161,11 @@ namespace Lunex {
 			};
 			if (!skin) { nothing("It grows on the mesh of its parent: put it under an entity with one"); continue; }
 
-			// Does it have to grow again?
-			const auto* groups = host.HasComponent<SkinWeightsComponent>() ? &host.GetComponent<SkinWeightsComponent>() : nullptr;
-			const bool grouped = !hair.Style.DensityGroup.empty() || !hair.Style.LengthGroup.empty();
-			const bool boned = host.HasComponent<AnimatorComponent>() && std::any_of(skin->GetMeshes().begin(), skin->GetMeshes().end(), [](const Ref<Mesh>& m) { return m->IsSkinned(); });
-			uint64_t version = 0;
-			for (const auto& mesh : skin->GetMeshes()) version = Nature::Mix(version, Nature::Mix(mesh->GetUniqueID(), mesh->GetVertexVersion()));
-			// (painted bones change what it follows, a painted group where it grows)
-			const uint64_t revision = groups && (grouped || boned) ? groups->Revision : 0;
-			const uint64_t file = hair.Style.Is == Nature::HairShape::Nature && !hair.Style.Source.empty() ? Nature::VersionOf(hair.Style.Source) : 0;
-			const glm::mat4 at = scene.GetWorldTransform(host);
-			const float size = (glm::length(glm::vec3(at[0])) + glm::length(glm::vec3(at[1])) + glm::length(glm::vec3(at[2]))) / 3.0f, meter = size > 1e-6f ? 1.0f / size : 1.0f;
-			const bool same = rt.Started && std::abs(meter / rt.Meter - 1.0f) < 0.02f && rt.Style == hair.Style && rt.Material == hair.Material && rt.Skin == skin.get() && rt.Version == version && rt.Groups == revision && rt.File == file && rt.Boned == boned;
-			if (!same && (!rt.Job || rt.Job->Done || wait)) {   // (one at a time: while a slider moves, the last ones shown are never far behind)
-				if (rt.Job) rt.Job->Stop = true;
-				rt.Job = nullptr;
-				rt.Style = hair.Style; rt.Material = hair.Material; rt.Skin = skin.get(); rt.Version = version; rt.Groups = revision; rt.File = file; rt.Boned = boned; rt.Meter = meter;
-				rt.Started = true;
-				Ref<Nature::NatureAsset> plant;
-				if (hair.Style.Is == Nature::HairShape::Nature) {
-					plant = hair.Style.Source.empty() ? nullptr : Nature::NatureAsset::GetOrLoad(Project::ResolveAssetPath(hair.Style.Source));
-					if (!plant) { nothing("Choose the thing of nature that grows"); rt.Started = true; continue; }
-				}
-				if (hair.Style.Is == Nature::HairShape::Models && hair.Style.Source.empty()) { nothing("Choose the model that grows"); rt.Started = true; continue; }
-				auto job = std::make_shared<Growing>();
-				job->Style = hair.Style;
-				job->Skin = MakeSkin(*skin, hair.Style, groups, boned);
-				job->Skin.Meter = meter;
-				job->Of = Nature::HairRecipe(hair.Style, plant ? &plant->Of : nullptr);
-				if (!hair.Material.empty()) for (Nature::Part& part : job->Of.Parts) part.Material = hair.Material;
-				Nature::OpenAll(job->Of);
-				rt.Job = Growing::Start(std::move(job));
-			}
-			if (rt.Job && wait) rt.Job->Wait();
-			if (rt.Job && rt.Job->Done) {
+			const auto take = [&] {
+				if (!rt.Job || !rt.Job->Done) return;
 				const std::shared_ptr<Growing> job = std::move(rt.Job);
 				rt.Job = nullptr;
+				if (rt.Skin != skin.get()) return;   // (its bones are those of another mesh)
 				auto bones = std::move(job->Result.Bones);
 				auto weights = std::move(job->Result.Weights);
 				std::vector<std::pair<uint32_t, Nature::Skin>> surfaces;
@@ -216,7 +186,46 @@ namespace Lunex {
 						meshes[m]->SetBoneData(ids[0], shares[0], ids[1], shares[1]);
 					}
 				}
+			};
+			take();   // (also when something changed meanwhile: it is newer than what is seen)
+
+			// Does it have to grow again?
+			const auto* groups = host.HasComponent<SkinWeightsComponent>() ? &host.GetComponent<SkinWeightsComponent>() : nullptr;
+			const bool grouped = !hair.Style.DensityGroup.empty() || !hair.Style.LengthGroup.empty();
+			const bool boned = host.HasComponent<AnimatorComponent>() && std::any_of(skin->GetMeshes().begin(), skin->GetMeshes().end(), [](const Ref<Mesh>& m) { return m->IsSkinned(); });
+			uint64_t version = 0;
+			for (const auto& mesh : skin->GetMeshes()) version = Nature::Mix(version, Nature::Mix(mesh->GetUniqueID(), mesh->GetVertexVersion()));
+			// (a mesh that something deforms every frame: once it is still)
+			const bool deforming = version != rt.Seen && hair.Shown && !wait;
+			rt.Seen = version;
+			// (painted bones change what it follows, a painted group where it grows)
+			const uint64_t revision = groups && (grouped || boned) ? groups->Revision : 0;
+			const uint64_t file = hair.Style.Is == Nature::HairShape::Nature && !hair.Style.Source.empty() ? Nature::VersionOf(hair.Style.Source) : 0;
+			const glm::mat4 at = scene.GetWorldTransform(host);
+			const float size = (glm::length(glm::vec3(at[0])) + glm::length(glm::vec3(at[1])) + glm::length(glm::vec3(at[2]))) / 3.0f, meter = size > 1e-6f ? 1.0f / size : 1.0f;
+			const bool same = rt.Started && std::abs(meter / rt.Meter - 1.0f) < 0.02f && rt.Style == hair.Style && rt.Material == hair.Material && rt.Skin == skin.get() && (rt.Version == version || deforming) && rt.Groups == revision && rt.File == file && rt.Boned == boned;
+			if (!same && (!rt.Job || wait)) {   // (one at a time: while a slider moves, the last ones shown are never far behind)
+				if (rt.Job) rt.Job->Stop = true;
+				rt.Job = nullptr;
+				rt.Style = hair.Style; rt.Material = hair.Material; rt.Skin = skin.get(); rt.Version = version; rt.Groups = revision; rt.File = file; rt.Boned = boned; rt.Meter = meter;
+				rt.Started = true;
+				Ref<Nature::NatureAsset> plant;
+				if (hair.Style.Is == Nature::HairShape::Nature) {
+					plant = hair.Style.Source.empty() ? nullptr : Nature::NatureAsset::GetOrLoad(Project::ResolveAssetPath(hair.Style.Source));
+					if (!plant) { nothing("Choose the thing of nature that grows"); rt.Started = true; continue; }
+				}
+				if (hair.Style.Is == Nature::HairShape::Models && hair.Style.Source.empty()) { nothing("Choose the model that grows"); rt.Started = true; continue; }
+				auto job = std::make_shared<Growing>();
+				job->Style = hair.Style;
+				job->Skin = MakeSkin(*skin, hair.Style, groups, boned);
+				job->Skin.Meter = meter;
+				job->Of = Nature::HairRecipe(hair.Style, plant ? &plant->Of : nullptr);
+				if (!hair.Material.empty()) for (Nature::Part& part : job->Of.Parts) part.Material = hair.Material;
+				Nature::OpenAll(job->Of);
+				rt.Job = Growing::Start(std::move(job));
 			}
+			if (rt.Job && wait) rt.Job->Wait();
+			take();
 			busy |= rt.Job != nullptr;
 
 			auto& mesh = registry.get<MeshComponent>(e);

@@ -357,8 +357,10 @@ namespace Lunex {
 		FrameProfiler::End();
 		if (view.Draw2D) m_2DBatches.clear();
 
-		// Free geometry nobody drew for a while
+		// Free geometry that is gone, or that nobody drew for a while
+		r.Meshes.EvictGone();
 		if ((r.FrameCounter & (kMeshEvictionPeriod - 1)) == 0) r.Meshes.EvictUnused(r.FrameCounter, kMeshMaxAge);
+		tracer.ForgetMeshes(r.Meshes.TakeFreed());
 		stats.CpuMs = std::chrono::duration<float, std::milli>(std::chrono::high_resolution_clock::now() - t0).count();
 		if (mainView) { stats.ClusteredMeshes = r.Meshes.CountClustered(); m_Stats = stats; }
 	}
