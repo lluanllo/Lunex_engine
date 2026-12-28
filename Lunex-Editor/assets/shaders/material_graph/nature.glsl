@@ -60,11 +60,18 @@ LnxNature lnx_nature_wood(vec2 uv, vec2 uv1, vec4 data, vec3 color, vec3 inside,
 // Where it was sawn or broken: its rings
 LnxNature lnx_nature_cut(vec2 uv, vec2 uv1, vec4 data, vec3 color, vec3 inside, float size, float roughness) {
 	LnxNature s = lnx_nature(inside, roughness, data);
-	float r = length(uv), warp = lnx_gnoise(vec3(uv * 2.2, uv1.x * 31.0)), d = r + warp * 0.07;
-	float ring = 0.5 + 0.5 * sin(d * 62.0 / size + warp * 2.0), check = 1.0 - smoothstep(0.0, 0.05, abs(lnx_gnoise(vec3(normalize(uv + 1e-5) * 2.6, uv1.x * 13.0))) * (0.4 + r));
-	float saw = lnx_gnoise(vec3(uv.x * 3.0, uv.y * 60.0, uv1.x));
-	s.Color = mix(inside * 0.62, inside, ring) * mix(0.72, 1.0, smoothstep(0.1, 0.65, d)) * (1.0 + 0.12 * saw);
-	s.Color = mix(s.Color, color * 0.5, max(smoothstep(0.92, 0.98, d), check * 0.8));
+	// Its heart is never in the middle, good years are wide, and it cracks from the heart out, some cracks further than others
+	vec2 off = 0.16 * (vec2(fract(uv1.x * 17.31), fract(uv1.x * 41.77)) - 0.5);
+	float edge = length(uv), r = length(uv - off * (1.0 - edge)), warp = lnx_gnoise(vec3(uv * 2.2, uv1.x * 31.0)), wave = lnx_gnoise(vec3(uv * 8.0, uv1.x * 9.0)), d = r + warp * 0.09 + wave * 0.018;
+	float year = (d + 0.055 * lnx_gnoise(vec3(d * 6.0, uv1.x * 19.0, 2.0)) + 0.02 * lnx_gnoise(vec3(d * 21.0, uv1.x * 7.0, 5.0))) * 17.0 / size, in_year = fract(year);
+	float ring = 1.0 - smoothstep(0.25, 0.9, in_year) * (1.0 - smoothstep(0.92, 1.0, in_year));   // slowly darker, light at once
+	vec2 way = (uv - off) / max(r, 1e-4);
+	float reach = 0.45 + 0.9 * lnx_gnoise(vec3(way * 1.7, uv1.x * 5.0 + 3.0)), bent = lnx_gnoise(vec3(way * 2.6 + wave * 0.12, uv1.x * 13.0));
+	float check = (1.0 - smoothstep(0.0, 0.02 + 0.03 * r, abs(bent) * (0.35 + r))) * (1.0 - smoothstep(reach, reach + 0.12, r));
+	float saw = lnx_gnoise(vec3(uv.x * 3.0, uv.y * 60.0, uv1.x)), pores = lnx_gnoise(vec3(uv * 90.0, uv1.x)), stain = smoothstep(0.05, 0.45, lnx_gnoise(vec3(uv * 1.5, uv1.x * 53.0)));
+	s.Color = mix(inside * 0.55, inside, 0.25 + 0.75 * ring) * mix(vec3(0.66, 0.56, 0.5), vec3(1.0), smoothstep(0.3, 0.62, d + wave * 0.06)) * (1.0 + 0.14 * saw + 0.14 * pores);
+	s.Color = mix(s.Color, vec3(dot(s.Color, vec3(0.3, 0.5, 0.2))) * vec3(0.78, 0.76, 0.72), 0.55 * stain);   // (the rain turns it grey)
+	s.Color = mix(s.Color, color * 0.5, smoothstep(0.92, 0.95, edge + warp * 0.03)) * (1.0 - 0.85 * check);
 	s.Height = (ring * 0.2 - check) * 0.003 * size;
 	s.Marks = check;
 	return s;
@@ -114,6 +121,19 @@ LnxNature lnx_nature_flesh(vec3 position, vec2 uv, vec2 uv1, vec4 data, vec3 col
 	s.Color = mix(color * (1.0 + 0.25 * tone), second, spot * 0.8) * (1.0 + 0.1 * pore);
 	s.Height = (spot * 0.8 + pore * 0.12) * 0.002 * size;
 	s.Marks = spot;
+	return s;
+}
+
+// A ring for each season, from where it was born to its edge: shelves of a trunk, shells
+LnxNature lnx_nature_bands(vec3 position, vec2 uv, vec2 uv1, vec4 data, vec3 color, vec3 second, vec3 inside, float size, float roughness) {
+	LnxNature s = lnx_nature(color, roughness, data);
+	vec3 p = position / size;
+	float warp = lnx_gnoise(p * 9.0), t = uv.y + warp * 0.05, tone = lnx_gnoise(vec3(t * 7.0, uv1.x * 23.0, 1.0)), fine = lnx_gnoise(vec3(t * 34.0, uv1.x * 11.0, 4.0)), hair = lnx_gnoise(p * 120.0);
+	s.Color = mix(color, second, clamp(0.35 + tone * 1.5 + fine * 0.5, 0.0, 1.0)) * (1.0 + 0.16 * hair + 0.12 * warp);
+	s.Color = mix(s.Color, inside, smoothstep(0.84, 0.97, t));   // what grew last is pale
+	s.Height = (tone * 0.5 + fine * 0.35 + hair * 0.08) * 0.004 * size;
+	s.Marks = smoothstep(0.1, 0.4, fine);
+	s.Edge = smoothstep(0.8, 0.96, t);
 	return s;
 }
 

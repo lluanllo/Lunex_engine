@@ -9,6 +9,7 @@
 #include "Core/Core.h"
 #include "Renderer/Texture.h"
 
+#include <functional>
 #include <string>
 #include <unordered_map>
 #include <vector>
@@ -17,6 +18,9 @@ namespace Lunex {
 
 	class ScanPicker {
 	public:
+		// "New From Texture..." was chosen; `skins`: bark or stone
+		std::function<void(bool skins)> OnNew;
+
 		// A row of properties. True: `scan` is another one (empty: drawn by the engine)
 		bool Row(const char* label, std::string& scan, bool skins, const char* help);
 

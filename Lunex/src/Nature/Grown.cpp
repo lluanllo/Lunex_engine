@@ -7,6 +7,7 @@
 #include "Looks.h"
 #include "NatureAsset.h"
 #include "Scan.h"
+#include "Solid.h"
 #include "Project/Project.h"
 #include "Renderer/Lod/MeshVoxels.h"
 #include "Resources/Mesh/Model.h"
@@ -23,6 +24,7 @@ namespace Lunex::Nature {
 		constexpr float kThin = 0.04f;   // meters: what is thinner gives way
 		constexpr int kSides = 7;
 		for (const Segment& s : shape.Trunks) {
+			if (const Part* part = recipe.Find(s.Part); !shape.Walls.empty() && part && IsOpen(*part)) continue;   // (its walls)
 			if (std::max(s.RadiusFrom, s.RadiusTo) < kThin || glm::distance(s.From, s.To) < 1e-4f) continue;
 			const glm::vec3 along = glm::normalize(s.To - s.From), side = glm::normalize(std::abs(along.y) > 0.9f ? glm::cross(along, glm::vec3(1, 0, 0)) : glm::cross(along, glm::vec3(0, 1, 0))), other = glm::cross(along, side);
 			const uint32_t first = static_cast<uint32_t>(points.size());
@@ -38,13 +40,31 @@ namespace Lunex::Nature {
 			}
 			for (uint32_t i = 1; i + 1 < kSides; i++) { indices.insert(indices.end(), { first, first + (i + 1) * 2, first + i * 2 }); indices.insert(indices.end(), { first + 1, first + i * 2 + 1, first + (i + 1) * 2 + 1 }); }
 		}
+		for (const glm::vec3& p : shape.Walls) { indices.push_back(static_cast<uint32_t>(points.size())); points.push_back(p); }
 		for (const Surface& s : shape.Surfaces) {
 			const Part* part = recipe.Find(s.Part);
-			if (!part || part->Is != Kind::Rock || part->Get(P::Length) * recipe.Size < 0.12f) continue;
+			if (!part || part->Is != Kind::Rock && part->Is != Kind::Model || part->Is == Kind::Model && part->On != 0 || part->Get(P::Length) * recipe.Size < 0.12f) continue;
 			const uint32_t first = static_cast<uint32_t>(points.size());
 			for (const Vertex& v : s.Vertices) points.push_back(v.Position);
 			for (uint32_t i : s.Indices) indices.push_back(first + i);
 		}
+	}
+
+	void OpenAll(const Recipe& recipe) {
+		for (const Part& part : recipe.Parts) {
+			if (!part.Scan.empty()) OpenScan(part.Scan, Project::ResolveAssetPath(part.Scan));
+			if (part.Is == Kind::Model && !part.Mesh.empty()) OpenSolid(part.Mesh);
+		}
+	}
+
+	// Bare wood is seen against the sky, twig by twig: as voxels it would be rows of dots
+	static bool HasLeaves(const Recipe& recipe, uint32_t stem) {
+		for (const Part& leaf : recipe.Parts) {
+			if (leaf.Is != Kind::Leaf || leaf.As<Place>(P::Place) == Place::Surface) continue;
+			const Part* on = recipe.Find(leaf.On);
+			for (size_t i = 0; on && i < recipe.Parts.size(); i++) { if (on->Id == stem) return true; on = recipe.Find(on->On); }
+		}
+		return false;
 	}
 
 	Ref<Grown> Finish(const Recipe& recipe, Shape&& shape, const Grown* before) {
@@ -68,7 +88,7 @@ namespace Lunex::Nature {
 				// (its first level says how large its pieces are)
 				const std::shared_ptr<const Scan> scan = FindScan(part->Scan);
 				const bool stem = part->Is == Kind::Stem;
-				meshes.back()->SetFoliage(CreateRef<Foliage>(Foliage{ s.Far.Levels.front().Error * (stem ? 4.0f : 2.5f), scan && scan->Mask ? scan->Cover : 1.0f }));
+				if (!s.Thin && (!stem || HasLeaves(recipe, part->Id))) meshes.back()->SetFoliage(CreateRef<Foliage>(Foliage{ s.Far.Levels.front().Error * (stem ? 6.0f : 2.5f), scan && scan->Mask ? scan->Cover : 1.0f, stem ? 1.6f : 1.0f }));
 			}
 			slots.push_back(static_cast<uint32_t>(slots.size()));
 			// (the colors of rocks and crystals say something else)
@@ -78,7 +98,7 @@ namespace Lunex::Nature {
 			}
 			grown->Parts.push_back({ s.Part, s.Of });
 			Ref<MaterialAsset> material;
-			if (before && part->Material.empty())
+			if (before && part->Material.empty() && part->Is != Kind::Model)
 				for (size_t i = 0; i < before->Parts.size(); i++)
 					if (before->Parts[i] == grown->Parts.back() && before->Materials[i] && before->Materials[i]->GetPath().empty()) { material = before->Materials[i]; SetLook(*material, *part, s.Of); }
 			grown->Materials.push_back(material ? material : MaterialOf(*part, s.Of));
@@ -88,7 +108,7 @@ namespace Lunex::Nature {
 	}
 
 	std::shared_ptr<Growing> Growing::Start(Recipe recipe) {
-		for (const Part& part : recipe.Parts) if (!part.Scan.empty()) OpenScan(part.Scan, Project::ResolveAssetPath(part.Scan));
+		OpenAll(recipe);
 		std::shared_ptr<Growing> job(new Growing(std::move(recipe)));
 		// (it holds itself alive until it ends, even when nobody waits for it any more)
 		if (JobSystem::IsInitialized()) JobSystem::Get().Schedule([job] { job->Run(); }, nullptr, nullptr, JobPriority::Normal);

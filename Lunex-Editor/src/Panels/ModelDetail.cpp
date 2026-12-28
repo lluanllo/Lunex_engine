@@ -3,6 +3,7 @@
 
 #include "Core/JobSystem/JobSystem.h"
 #include "Renderer/Lod/MeshClusters.h"
+#include "Renderer/RenderOptions.h"
 #include "Renderer/Lod/MeshLodSource.h"
 #include "Resources/Mesh/Model.h"
 
@@ -52,7 +53,8 @@ namespace Lunex {
 			for (const LodSource& source : work->Sources) {
 				const size_t triangles = source.Indices.size() / 3;
 				MeshLods lods;
-				if (triangles >= kMinClusterMeshTriangles && source.BoneIDs.empty()) lods = LodsOfClusters(BuildMeshClusters(source), triangles);
+				const size_t least = static_cast<size_t>(RenderOptions::Get().ClusterMinTriangles);
+				if (triangles >= least && source.BoneIDs.empty()) lods = LodsOfClusters(BuildMeshClusters(source, least), triangles);
 				else if (triangles >= kMinLodTriangles) lods = BuildMeshLods(source);
 				work->Levels.push_back(std::move(lods));
 			}

@@ -38,7 +38,7 @@ layout(set = 0, binding = 0) uniform FrameData {
 	vec4 VolEmission;  // rgb emission per unit, w distance it reaches
 	vec4 VolHeight;    // x full density below it, y falloff above it (per unit)
 	vec4 EnvSH[9];      // diffuse light of the environment (Renderer/Lighting/IrradianceSH), lib/shading.glsl EnvIrradiance
-	vec4 ContactShadow; // x length (world, 0 = off), y thickness, z strength (lib/contact_shadow.glsl)
+	vec4 ContactShadow; // x length (world, 0 = off), y thickness, z strength, w 1 = thin things are thin (lib/contact_shadow.glsl)
 	vec4 Clusters;      // lights per cluster of the view: cols, rows, slices, w 1 = in use (ClusterLights)
 	vec4 ClusterDepth;  // x near, y slices / log(far / near)
 	// Light probes around the camera (lib/probes.glsl)

@@ -30,6 +30,7 @@ namespace Lunex {
 		m_Framebuffer.reset();
 		m_PreviewModel.reset();
 		m_MainLight.reset();
+		m_FillLight.reset();
 		m_PreviewScene.reset();
 	}
 
@@ -294,9 +295,39 @@ namespace Lunex {
 		fillLightTransform.Translation = glm::vec3(-2.0f, 1.0f, -2.0f);
 		fillLightTransform.Rotation = glm::vec3(glm::radians(-30.0f), glm::radians(-45.0f), 0.0f);
 		fillLightComp.SetColor(glm::vec3(0.4f, 0.4f, 0.5f));
-		fillLightComp.SetIntensity(0.5f);
+		fillLightComp.SetIntensity(kFillLight);
 
 		m_MainLight = lightComp.LightInstance;
+		m_FillLight = fillLightComp.LightInstance;
+	}
+
+	namespace {
+		// Level in the middle, and it rolls towards the horizon. Its colors say "a plain stone" to the materials of Nature
+		Ref<Model> MakeGround(float size) {
+			constexpr int kSide = 72;
+			std::vector<Vertex> vertices;
+			std::vector<uint32_t> indices;
+			const auto height = [&](float x, float z) {
+				const float away = glm::smoothstep(0.1f, 0.5f, std::sqrt(x * x + z * z));
+				return away * 0.03f * size * (0.5f * std::sin(x * 9.0f + 1.3f) * std::cos(z * 7.0f) + 0.3f * std::sin(x * 17.0f + z * 13.0f) - 0.15f);
+			};
+			for (int j = 0; j <= kSide; j++) for (int i = 0; i <= kSide; i++) {
+				const float x = static_cast<float>(i) / kSide - 0.5f, z = static_cast<float>(j) / kSide - 0.5f, e = 1.0f / kSide;
+				Vertex v{};
+				v.Position = { x * size, height(x, z), z * size };
+				v.Normal = glm::normalize(glm::vec3(height(x - e, z) - height(x + e, z), 2.0f * e * size, height(x, z - e) - height(x, z + e)));
+				v.Tangent = glm::normalize(glm::vec3(1, 0, 0) - v.Normal * v.Normal.x);
+				v.Bitangent = glm::cross(v.Normal, v.Tangent);
+				v.TexCoords = { v.Position.x, v.Position.z };
+				v.Color = { 0.5f, 0.0f, 0.0f, 1.0f };
+				vertices.push_back(v);
+			}
+			for (uint32_t j = 0; j < kSide; j++) for (uint32_t i = 0; i < kSide; i++) {
+				const uint32_t a = j * (kSide + 1) + i, b = a + kSide + 1;
+				indices.insert(indices.end(), { a, b, a + 1, a + 1, b, b + 1 });
+			}
+			return Model::CreateFromMeshes({ CreateRef<Mesh>(std::move(vertices), std::move(indices)) }, { 0u });
+		}
 	}
 
 	bool MaterialPreviewRenderer::RenderVulkan(const Ref<MaterialAsset>& material, Texture2D& target) {
@@ -333,6 +364,34 @@ namespace Lunex {
 		auto& tc = entity.GetComponent<TransformComponent>();
 		Math::DecomposeTransform(transform, tc.Translation, tc.Rotation, tc.Scale);
 
+		mesh.Wind = m_Stage ? m_Stage->Wind : nullptr;
+		if (m_Stage || m_GroundEntity != 0xFFFFFFFFu) {
+			Entity ground{ static_cast<entt::entity>(m_GroundEntity), m_PreviewScene.get() };
+			if (m_GroundEntity == 0xFFFFFFFFu) {
+				ground = m_PreviewScene->CreateEntity("Preview Ground");
+				ground.AddComponent<MeshComponent>();
+				ground.AddComponent<MaterialComponent>();
+				m_GroundEntity = static_cast<uint32_t>(static_cast<entt::entity>(ground));
+			}
+			const bool shown = m_Stage && m_Stage->Ground;
+			auto& place = ground.GetComponent<TransformComponent>();
+			place.Translation = { 0.0f, shown ? m_Stage->GroundHeight : 0.0f, 0.0f };
+			auto& look = ground.GetComponent<MaterialComponent>();
+			if (shown && (!look.Instance || look.Instance->GetBaseAsset() != m_Stage->Ground)) {
+				look.Instance = MaterialInstance::Create(m_Stage->Ground);
+				look.MaterialAssetID = m_Stage->Ground->GetID();
+			}
+			if (auto& plane = ground.GetComponent<MeshComponent>(); !shown) plane.MeshModel = nullptr;
+			else {
+				// (in meters: its material is as large as in the scene. It is made again when what stands on it is another size)
+				if (!m_StageGround || m_StageGroundSize < m_Stage->GroundSize * 0.8f || m_StageGroundSize > m_Stage->GroundSize * 1.6f) {
+					m_StageGroundSize = m_Stage->GroundSize;
+					m_StageGround = MakeGround(m_StageGroundSize);
+				}
+				plane.MeshModel = m_StageGround;
+			}
+		}
+
 		m_Camera.SetViewportSize(static_cast<float>(m_Width), static_cast<float>(m_Height));
 		VulkanRenderView view;
 		view.Width = m_Width;
@@ -344,6 +403,21 @@ namespace Lunex {
 		view.Shadows = false;
 		view.PostProcess = false;
 		view.Wireframe = m_Wireframe ? 1 : 0;
+		// Outdoors one sun, as strong as the one of a new scene (where the sky has its own hour, it goes there); in the studio two lamps
+		if (m_MainLight) {
+			m_MainLight->SetIntensity(m_Stage ? 3.0f : m_LightIntensity);
+			m_MainLight->SetCastShadows(m_Stage.has_value());
+		}
+		if (m_FillLight) {
+			m_FillLight->SetIntensity(m_Stage ? 0.0f : kFillLight);
+			m_FillLight->SetCastShadows(false);   // (it would be taken for the sun)
+		}
+		if (m_Stage) {
+			view.View = m_Stage->View;
+			view.Projection = glm::perspective(glm::radians(kFieldOfView), static_cast<float>(m_Width) / m_Height, m_Stage->Near, m_Stage->Far);
+			view.CameraPosition = glm::vec3(glm::inverse(m_Stage->View)[3]);
+			view.DrawSky = view.Shadows = true;
+		}
 		// Background is tone mapped + gamma corrected like the rest: approximate the display color
 		view.Background = glm::vec4(glm::pow(glm::vec3(m_BackgroundColor), glm::vec3(2.2f)), 1.0f);
 		return VulkanSceneRenderer::Get().RenderPreview(*m_PreviewScene, view, target);
@@ -420,6 +494,7 @@ namespace Lunex {
 
 		// Begin scene with our isolated preview camera
 		Renderer3D::BeginScene(m_Camera);
+		Renderer3D::DrawWholeMeshes();
 
 		// Disable IBL to prevent main scene's environment map from contaminating the preview
 		Renderer3D::UnbindEnvironment();

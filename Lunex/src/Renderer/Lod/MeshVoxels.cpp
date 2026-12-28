@@ -175,11 +175,11 @@ namespace Lunex {
 		}
 	}
 
-	MeshClusters BuildVoxelClusters(const FoliageSource& source) {
+	MeshClusters BuildVoxelClusters(const FoliageSource& source, size_t least) {
 		MeshClusters out;
 		const LodSource& mesh = source.Mesh;
 		const size_t vertices = mesh.Positions.size(), triangles = mesh.Indices.size() / 3;
-		if (triangles < kMinClusterMeshTriangles || vertices == 0) return out;
+		if (triangles < least || vertices == 0) return out;
 		for (const std::vector<uint32_t>* list : { &mesh.Indices, &source.Middle }) for (uint32_t i : *list) if (i >= vertices) return out;
 		if ((!mesh.Normals.empty() && mesh.Normals.size() != vertices) || (!mesh.UVs.empty() && mesh.UVs.size() != vertices)
 			|| (!source.UV1s.empty() && source.UV1s.size() != vertices) || (!source.Colors.empty() && source.Colors.size() != vertices)) return out;
@@ -196,7 +196,7 @@ namespace Lunex {
 		if (!(widest > 0.0f) || !(area > 0.0) || !std::isfinite(widest)) return out;
 		float size = source.Of.Voxel > 0.0f ? source.Of.Voxel : 0.35f * static_cast<float>(std::sqrt(2.0 * area / static_cast<double>(triangles)));
 		size = std::max(size, widest / 4096.0f);
-		const float cover = std::clamp(source.Of.Cover, 0.01f, 1.0f);
+		const float cover = std::clamp(source.Of.Cover, 0.01f, 1.0f), wrong = kError * std::clamp(source.Of.Fine, 0.25f, 4.0f);
 
 		// ---- The cells of the smallest voxels, with the triangles in each ----
 		const auto fine = ByCell(mesh, mesh.Indices, all.Min, size * kCellVoxels), middle = ByCell(mesh, source.Middle, all.Min, size * kCellVoxels);
@@ -221,10 +221,10 @@ namespace Lunex {
 			ranges.push_back(r);
 		}
 
-		const bool between = !source.Middle.empty() && source.MiddleError > 0.0f && source.MiddleError < size * kError;
-		for (size_t i = 0; i < cells.size(); i++) AddTriangles(out, mesh, mesh.Indices, fine.data() + ranges[i].First, ranges[i].Count, { cells[i].Sphere, cells[i].Sphere, 0.0f, between ? source.MiddleError : size * kError });
+		const bool between = !source.Middle.empty() && source.MiddleError > 0.0f && source.MiddleError < size * wrong;
+		for (size_t i = 0; i < cells.size(); i++) AddTriangles(out, mesh, mesh.Indices, fine.data() + ranges[i].First, ranges[i].Count, { cells[i].Sphere, cells[i].Sphere, 0.0f, between ? source.MiddleError : size * wrong });
 		out.FinestCount = static_cast<uint32_t>(out.Clusters.size());
-		if (between) for (size_t i = 0; i < cells.size(); i++) AddTriangles(out, mesh, source.Middle, middle.data() + ranges[i].MiddleFirst, ranges[i].MiddleCount, { cells[i].Sphere, cells[i].Sphere, source.MiddleError, size * kError });
+		if (between) for (size_t i = 0; i < cells.size(); i++) AddTriangles(out, mesh, source.Middle, middle.data() + ranges[i].MiddleFirst, ranges[i].MiddleCount, { cells[i].Sphere, cells[i].Sphere, source.MiddleError, size * wrong });
 		out.TriangleClusters = static_cast<uint32_t>(out.Clusters.size());
 		out.Levels = between ? 2 : 1;
 
@@ -244,7 +244,7 @@ namespace Lunex {
 			}
 			for (Cell& cell : next) { Merge(cell.Voxels, static_cast<uint64_t>(level) + 2); cell.Sphere = cell.Around.Sphere(); }
 			for (size_t i = 0; i < cells.size(); i++)
-				AddBricks(out, cells[i].Voxels, all.Min, size, cover, level, last ? Change{ cells[i].Sphere, cells[i].Sphere, size * kError, FLT_MAX } : Change{ cells[i].Sphere, next[in[i]].Sphere, size * kError, size * 2.0f * kError });
+				AddBricks(out, cells[i].Voxels, all.Min, size, cover, level, last ? Change{ cells[i].Sphere, cells[i].Sphere, size * wrong, FLT_MAX } : Change{ cells[i].Sphere, next[in[i]].Sphere, size * wrong, size * 2.0f * wrong });
 			out.Levels++;
 			if (last) break;
 			cells = std::move(next);

@@ -263,6 +263,9 @@ namespace Lunex {
 		if (m_DrawnQuality != Quality::Get()) {
 			m_DrawnQuality = Quality::Get();
 			UseConfig(Quality::Shadows(m_Authored));
+			// (the maps that are kept may hold other levels of detail)
+			for (auto& valid : m_CascadeCacheValid) valid = false;
+			m_PointTiles.Invalidate();
 		}
 		m_Stats = {};
 		m_ViewFrustum = ViewFrustum::FromViewProjection(cameraProj * cameraView);
@@ -573,7 +576,7 @@ namespace Lunex {
 			if (m_TintCastersPresent) EnsureTintTargets(std::max(256u, m_AtlasResolution / 2), m_AtlasMaxLayers);
 			else if (m_TintLayers > 1) EnsureTintTargets(1, 1);   // drop the big targets: nothing tinted
 		}
-		struct TintLayer { glm::mat4 VP; int Layer; };
+		struct TintLayer { glm::mat4 VP; int Layer; LodView Lod; };
 		std::vector<TintLayer> tintLayers;
 		GatherCasters(scene);
 
@@ -621,10 +624,13 @@ namespace Lunex {
 					cmd->SetPolygonOffset(true, caster.Bias * 2.0f, caster.Bias * 2.0f);
 
 					m_DepthUBOData.LightVP = caster.ViewProjections[m];
+					// (the sun's texels are those of DirectionalResolution, over a layer that may be larger)
+					m_Lod = isSun ? LodView::ForShadow(glm::vec3(0.0f), res / (caster.CascadeTexelSizes[m] * m_Config.DirectionalResolution), true)
+						: LodView::ForShadow(caster.Position, 0.5f * res / std::tan(glm::radians(glm::clamp(caster.OuterCone, 0.5f, 89.5f))), false);
 					RenderShadowCasters(caster.ViewProjections[m], false, false, caster.Type == ShadowType::Spot ? caster.Owner : 0xFFFFFFFFu);
 
 					cmd->SetPolygonOffset(false);
-					if (m_TintCastersPresent) tintLayers.push_back({ caster.ViewProjections[m], layer });
+					if (m_TintCastersPresent) tintLayers.push_back({ caster.ViewProjections[m], layer, m_Lod });
 
 					if (caster.Type == ShadowType::Directional_CSM) {
 						m_Stats.CascadesRendered++;
@@ -640,7 +646,7 @@ namespace Lunex {
 		RenderPointTiles();
 
 		// Tinted shadows of transmissive casters (raw GL: OpenGL renderer only)
-		for (const auto& t : tintLayers) RenderTintLayer(t.VP, t.Layer);
+		for (const auto& t : tintLayers) { m_Lod = t.Lod; RenderTintLayer(t.VP, t.Layer); }
 		if (!tintLayers.empty()) {
 			cmd->BindFramebufferByHandle(fboHandle);
 			glColorMask(GL_FALSE, GL_FALSE, GL_FALSE, GL_FALSE);   // what the command list expects
@@ -741,9 +747,11 @@ namespace Lunex {
 				c.Model = world;
 				Mesh::TransformAABB(world, submesh->GetAABBMin(), submesh->GetAABBMax(), c.Min, c.Max);
 				c.Skinned = submesh->IsSkinned();
+				c.Source = submesh.get();
+				if (mesh.Wind && drawn.Shown->Sways() && !drawn.Shown->IsSkinned()) c.Wind = mesh.Wind.get();
 				if (drawn.Pieces) { c.Min = drawn.Pieces->Min; c.Max = drawn.Pieces->Max; }
-				else if (c.Skinned) {
-					// The bounds are of the rest pose: a moving pose reaches a little further
+				else if (c.Skinned || c.Wind) {
+					// The bounds are of the rest pose: a moving pose (or the wind) reaches a little further
 					const glm::vec3 grow = (c.Max - c.Min) * 0.25f + glm::vec3(0.25f);
 					c.Min -= grow;
 					c.Max += grow;
@@ -754,7 +762,7 @@ namespace Lunex {
 				c.Bones = bones;
 				c.Tint = tint;
 				c.Identity = H::Mix(H::Mix(H::kSeed, c.Entity), reinterpret_cast<uint64_t>(submesh.get()));
-				if (!(c.Skinned && bones) || drawn.Pieces) {
+				if (!c.Wind && (!(c.Skinned && bones) || drawn.Pieces)) {   // (what sways never keeps still)
 					uint64_t h = H::Mix(H::Mix(H::kSeed, reinterpret_cast<uint64_t>(va)), c.IndexCount);
 					h = H::Mix(H::Mix(h, submesh->GetVertexVersion()), submesh->GetIndexVersion());
 					if (drawn.Pieces) h = H::Mix(h, drawn.Pieces->Version);
@@ -777,10 +785,9 @@ namespace Lunex {
 		m_DepthUBOData.Entity = static_cast<float>(c.Entity);
 		m_DepthUBOData.Model = c.Model;
 		m_DepthUBOData.Tint = glm::vec4(c.Tint, 1.0f);
-		m_DepthUBOData.Skinned = SkinningBuffer::Upload(c.Bones);
+		m_DepthUBOData.Skinned = c.Wind ? (SkinningBuffer::Upload(c.Wind) ? 2 : 0) : SkinningBuffer::Upload(c.Bones);
 		m_DepthShaderUBO->SetData(&m_DepthUBOData, sizeof(DepthShaderUBOData));
-		c.Geometry->Bind();
-		RHI::GetImmediateCommandList()->DrawIndexed(c.IndexCount);
+		c.Source->DrawGeometry(c.Source->LevelFor(c.Model, m_Lod));
 		m_Stats.ShadowDrawCalls++;
 		if (cut) solid.Bind();
 	}
@@ -865,6 +872,7 @@ namespace Lunex {
 			cmd->SetPolygonOffset(true, face.Light->Bias * 4.0f, face.Light->Bias * 4.0f);
 			m_DepthUBOData.LightVP = face.Light->ViewProjections[face.Index];
 			m_DepthUBOData.LightPosAndRange = glm::vec4(face.Light->Position, face.Light->Range);
+			m_Lod = LodView::ForShadow(face.Light->Position, 0.5f * size / (1.0f + 16.0f / static_cast<float>(std::max(m_PointTileSize, 64u))), false);
 			for (uint32_t k : tile.Casters) DrawCaster(m_Casters[opaque[k]], *m_DepthPointShader, true);
 		};
 		// Still casters into the static tiles that changed, those tiles into the atlas, then what moves over them

@@ -115,7 +115,7 @@ namespace Lunex::Nature {
 
 		void OnSurface(Workshop& w, const Part& part, const Piece& host, uint64_t seed, std::vector<Site>& sites) {
 			const Surface& surface = w.Out.Surfaces[host.Surface];
-			const bool plant = host.Of->Is != Kind::Rock;
+			const bool plant = host.Of->Is != Kind::Rock && host.Of->Is != Kind::Model;
 			const bool vein = !plant && host.Of->Get(P::Veins) > 0.0f && part.Is == Kind::Crystal;   // (crystals come out of the veins)
 			float low = FLT_MAX, high = -FLT_MAX;
 			for (size_t i = host.FirstIndex; i < host.FirstIndex + host.IndexCount; i++) {
@@ -156,7 +156,11 @@ namespace Lunex::Nature {
 				s.Direction = Unit(n * std::cos(open) + side * std::sin(open));
 				s.Face = Unit(n * std::sin(open) - side * std::cos(open));
 				if (part.Is == Kind::Plate) {
-					const Station line = host.At(glm::clamp((p.y - low) / std::max(high - low, 1e-6f), 0.0f, 1.0f));
+					// (the nearest one: a trunk that lies has all of them at one height)
+					const Station& line = *std::min_element(host.Line.begin(), host.Line.end(), [&](const Station& l, const Station& r) {
+						const glm::vec3 x = l.Position - p, y = r.Position - p;
+						return glm::dot(x, x) < glm::dot(y, y);
+					});
 					s.Direction = Unit(line.Along - n * glm::dot(line.Along, n), side);
 					s.Face = n;
 					s.HostRadius = std::max(glm::length(p - line.Position - line.Along * glm::dot(p - line.Position, line.Along)), 0.01f);
@@ -252,7 +256,7 @@ namespace Lunex::Nature {
 				const auto host = std::find_if(recipe.Parts.begin(), recipe.Parts.end(), [&](const Part& one) { return one.Id == part.On; }) - recipe.Parts.begin();
 				if (host >= static_cast<ptrdiff_t>(p)) continue;
 				hidden[p] = hidden[host];
-				const bool surface = part.As<Place>(P::Place) == Place::Surface || recipe.Parts[host].Is == Kind::Rock;
+				const bool surface = part.As<Place>(P::Place) == Place::Surface || recipe.Parts[host].Is == Kind::Rock || recipe.Parts[host].Is == Kind::Model;
 				float longest = 0.0f;
 				for (const Piece& one : pieces[host]) longest = std::max(longest, one.Length);
 				for (const Piece& one : pieces[host]) {
@@ -274,7 +278,15 @@ namespace Lunex::Nature {
 				}
 				switch (part.Is) {
 					case Kind::Stem: MakeStem(w, part, site, pieces[p]); break;
-					case Kind::Leaf: MakeLeaf(w, part, site, pieces[p]); break;
+					case Kind::Leaf:
+						// (crossed: the same one, through itself)
+						for (int i = 0, many = std::max(1, part.Int(P::Cross)); i < many; i++) {
+							Site turned = site;
+							turned.Face = Turned(site.Face, site.Direction, kPi * i / many);
+							MakeLeaf(w, part, turned, pieces[p]);
+						}
+						break;
+					case Kind::Model: MakeModel(w, part, site, pieces[p]); break;
 					case Kind::Body: MakeBody(w, part, site, pieces[p]); break;
 					case Kind::Plate: MakePlate(w, part, site, pieces[p]); break;
 					case Kind::Rock: MakeRock(w, part, site, pieces[p]); break;
@@ -324,6 +336,7 @@ namespace Lunex::Nature {
 			Tangents(s);
 			out.Triangles += s.Indices.size() / 3;
 		}
+		for (glm::vec3& p : out.Walls) p *= recipe.Size;
 		if (out.Surfaces.empty()) out.Min = out.Max = glm::vec3(0.0f);
 		return out;
 	}

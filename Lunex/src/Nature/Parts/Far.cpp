@@ -110,6 +110,7 @@ namespace Lunex::Nature {
 	void MakeFar(const Part& part, Surface& s, size_t index, const std::vector<Piece>& pieces) {
 		s.Near = s.Vertices.size();
 		if (part.Is != Kind::Leaf && part.Is != Kind::Body && !(part.Is == Kind::Stem && part.On)) return;
+		if (part.Is == Kind::Stem && (part.Get(P::Bare) > 0.0f || IsOpen(part))) return;   // (its bark is not all of its skin)
 		std::vector<const Piece*> mine;
 		double size = 0.0;
 		for (const Piece& one : pieces) {

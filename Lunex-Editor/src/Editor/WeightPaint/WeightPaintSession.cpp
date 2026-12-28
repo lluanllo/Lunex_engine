@@ -1,6 +1,8 @@
 #include "stpch.h"
 #include "WeightPaintSession.h"
 
+#include "Animation/Skin/VertexGroups.h"
+
 #include "Animation/Rig/BoneNames.h"
 #include "Animation/Skin/SkinBinding.h"
 #include "Resources/Mesh/Mesh.h"
@@ -61,7 +63,32 @@ namespace Lunex {
 	bool WeightPaintSession::CanPaint(Entity entity) {
 		if (!entity || !entity.HasComponent<MeshComponent>()) return false;
 		const auto& mesh = entity.GetComponent<MeshComponent>();
-		return mesh.MeshModel && mesh.MeshModel->IsSkinned();
+		if (!mesh.MeshModel) return false;
+		if (!mesh.MeshModel->IsSkinned()) {
+			// (what these show is made again and again: nothing painted on it would stay)
+			if (mesh.Generated || entity.HasComponent<TerrainComponent>() || entity.HasComponent<NatureComponent>() || entity.HasComponent<HairComponent>()) return false;
+			if (entity.HasComponent<ClothComponent>() && entity.GetComponent<ClothComponent>().GenerateGrid) return false;
+			const auto& meshes = mesh.MeshModel->GetMeshes();
+			if (meshes.empty() || meshes.front()->GetVertices().empty()) return false;
+		}
+		if (entity.HasComponent<SkinWeightsComponent>()) {
+			const Anim::SkinWeights& weights = entity.GetComponent<SkinWeightsComponent>().Weights;
+			if (!weights.Meshes.empty() && !Anim::Fits(weights, *mesh.MeshModel)) return false;   // made for another mesh
+		}
+		return true;
+	}
+
+	std::shared_ptr<const std::vector<std::pair<uint64_t, std::vector<float>>>> WeightPaintSession::StaticValues() const {
+		const SkinWeightsComponent* skin = Weights();
+		if (!skin || !m_Model || m_Model->IsSkinned()) return nullptr;
+		auto out = std::make_shared<std::vector<std::pair<uint64_t, std::vector<float>>>>();
+		const std::string group = GroupName(skin->ActiveGroup);
+		const auto& meshes = m_Model->GetMeshes();
+		for (size_t m = 0; m < meshes.size(); m++) {
+			const size_t count = meshes[m]->GetVertices().size();
+			out->emplace_back(meshes[m]->GetUniqueID(), group.empty() ? std::vector<float>(count, 0.0f) : Anim::GroupValues(skin->Weights, m, group, false, count));
+		}
+		return out;
 	}
 
 	// ============================================================================
@@ -76,7 +103,15 @@ namespace Lunex {
 		if (!entity.HasComponent<SkinWeightsComponent>()) entity.AddComponent<SkinWeightsComponent>();
 		auto& skin = entity.GetComponent<SkinWeightsComponent>();
 		const auto& model = entity.GetComponent<MeshComponent>().MeshModel;
-		if (skin.Weights.Groups.empty() && skin.Weights.Meshes.empty()) {
+		if (!model->IsSkinned()) {
+			Anim::Shape(skin.Weights, Anim::VertexCounts(*model));
+			if (skin.Weights.Groups.empty()) {
+				skin.ActiveGroup = skin.Weights.AddGroup("Group");
+				skin.Locked.assign(1, 0);
+				skin.Changed();
+			}
+		}
+		else if (skin.Weights.Groups.empty() && skin.Weights.Meshes.empty()) {
 			// Right away (not on the system's next update): the groups are listed on entering
 			skin.Weights = Anim::ReadSkinWeights(*model);
 			skin.Locked.assign(skin.Weights.Groups.size(), 0);
@@ -153,6 +188,9 @@ namespace Lunex {
 		if (!e.HasComponent<SkinWeightsComponent>()) e.AddComponent<SkinWeightsComponent>();   // removed by undo: back (the system fills it)
 		const auto& model = e.GetComponent<MeshComponent>().MeshModel;
 		if (model.get() != m_Model) Rebuild();
+		// (undo can leave no lists; a skinned model's are filled by the AnimationSystem)
+		if (auto& skin = e.GetComponent<SkinWeightsComponent>(); !model->IsSkinned() && !skin.Weights.Groups.empty())
+			Anim::Shape(skin.Weights, Anim::VertexCounts(*model));
 
 		// The mesh as shown: the Animator's palette (or the rest pose) and the entity's transform
 		const std::vector<glm::mat4>* bones = nullptr;
@@ -289,7 +327,7 @@ namespace Lunex {
 		if (!skin || !m_Model || hit.Mesh >= m_Model->GetMeshes().size()) return -1;
 		const auto& indices = m_Model->GetMeshes()[hit.Mesh]->GetIndices();
 		const size_t base = static_cast<size_t>(hit.Triangle) * 3;
-		if (base + 2 >= indices.size()) return -1;
+		if (base + 2 >= indices.size() || !Anim::Fits(skin->Weights, *m_Model)) return -1;
 		// The vertex nearest to the point, its largest group
 		int corner = 0;
 		for (int k = 1; k < 3; k++) if (hit.Barycentric[k] > hit.Barycentric[corner]) corner = k;
@@ -334,6 +372,13 @@ namespace Lunex {
 	void WeightPaintSession::BeginStroke() {
 		m_Stroking = true;
 		m_StrokeStart.assign(m_World.size(), {});
+		// Painting a mesh without groups makes one (Blender)
+		if (SkinWeightsComponent* skin = Weights(); skin && m_Model && !m_Model->IsSkinned() && skin->Weights.Groups.empty()) {
+			Anim::Shape(skin->Weights, Anim::VertexCounts(*m_Model));
+			skin->ActiveGroup = skin->Weights.AddGroup("Group");
+			skin->Locked.assign(1, 0);
+			skin->Changed();
+		}
 	}
 
 	void WeightPaintSession::EndStroke() {
@@ -345,7 +390,7 @@ namespace Lunex {
 	void WeightPaintSession::Changed(size_t mesh, size_t vertex, int group) {
 		SkinWeightsComponent* skin = Weights();
 		if (!skin) return;
-		if (AutoNormalize) {
+		if (AutoNormalize && m_Model && m_Model->IsSkinned()) {   // (only groups that deform are normalized)
 			const std::vector<bool> locks = skin->LockMask();
 			skin->Weights.Normalize(mesh, vertex, &locks, group);
 		}

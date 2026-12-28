@@ -41,6 +41,19 @@ namespace Lunex::Nature {
 			return std::max(wall, 0.0f);
 		}
 
+		// A stone that breaks in blocks: each cell of chance came off a little more or a little less. 0..1, steep where two meet
+		float Ledges(const glm::vec3& p, uint32_t seed) {
+			const glm::vec3 cell = glm::floor(p), f = p - cell;
+			const int x = static_cast<int>(cell.x), y = static_cast<int>(cell.y), z = static_cast<int>(cell.z);
+			float a = FLT_MAX, b = FLT_MAX, of = 0.0f, other = 0.0f;
+			for (int k = -1; k <= 1; k++) for (int j = -1; j <= 1; j++) for (int i = -1; i <= 1; i++) {
+				const glm::vec3 r = glm::vec3(i, j, k) + glm::vec3(LatticeValue(x + i, y + j, z + k, seed), LatticeValue(x + i, y + j, z + k, seed + 1u), LatticeValue(x + i, y + j, z + k, seed + 2u)) - f;
+				const float d = glm::length(r), v = LatticeValue(x + i, y + j, z + k, seed + 3u);
+				if (d < a) { b = a; other = of; a = d; of = v; } else if (d < b) { b = d; other = v; }
+			}
+			return glm::mix((of + other) * 0.5f, of, Smooth(0.0f, 0.09f, b - a));
+		}
+
 		struct Field {
 			const Part& Of;
 			glm::vec3 Half;
@@ -50,6 +63,9 @@ namespace Lunex::Nature {
 			std::vector<Cut> Cuts;
 			struct Column { glm::vec2 At; float Top; };
 			std::vector<Column> Columns;
+			struct Mass { glm::vec3 Middle; glm::mat3 Turn; float Size; };   // the stones that grew into one
+			std::vector<Mass> Masses;
+			glm::mat3 Joints;                  // the directions it breaks along
 			RockForm Form;
 			float Soft, Warp, Rough, RoughScale;
 			glm::vec3 Bed;                     // up, across the layers
@@ -75,6 +91,19 @@ namespace Lunex::Nature {
 					const float deep = Form == RockForm::Shard ? 0.12f + 0.42f * Chance(key, 7400 + i) : Form == RockForm::Cliff ? 0.02f + 0.16f * Chance(key, 7400 + i) : 0.03f + 0.25f * Chance(key, 7400 + i);
 					if (Form == RockForm::Cliff && n.z < -0.3f) continue;
 					Cuts.push_back({ n, reach * (1.0f - deep) });
+				}
+				const glm::vec3 across = Across(Bed);
+				Joints = glm::transpose(glm::mat3(Turned(across, Bed, around * 3.0f), Bed, Turned(glm::cross(across, Bed), Bed, around * 3.0f)));
+				if (const int fused = part.Int(P::Fused); fused > 1 && Form != RockForm::Cliff && Form != RockForm::Column) {
+					for (int i = 0; i < fused; i++) {
+						const float size = i == 0 ? 0.8f : 0.34f + 0.34f * Chance(key, 7500 + i * 5), a = i * 2.39996f + around + Either(key, 7501 + i * 5) * 0.5f, away = i == 0 ? 0.1f : 0.8f + 0.2f * Chance(key, 7502 + i * 5);
+						const glm::vec3 room = Half * (1.0f - size);
+						// (the smaller ones lean on the first, most of them on the ground)
+						const glm::vec3 middle(std::cos(a) * room.x * away, i == 0 ? room.y * 0.6f : glm::mix(-room.y, room.y * 0.2f, std::pow(Chance(key, 7503 + i * 5), 1.6f)), std::sin(a) * room.z * away);
+						const glm::vec3 axis = Unit(glm::vec3(Either(key, 7504 + i * 5) * 0.4f, 1.0f, Either(key, 7600 + i) * 0.4f));
+						const float turn = Chance(key, 7650 + i) * kTau * (i == 0 ? 0.0f : 1.0f);
+						Masses.push_back({ middle, glm::transpose(glm::mat3(Turned({ 1, 0, 0 }, axis, turn), Turned({ 0, 1, 0 }, axis, turn), Turned({ 0, 0, 1 }, axis, turn))), size });
+					}
 				}
 				if (Form == RockForm::Column) {
 					// Hexagons that are not quite that, each one broken at its own height
@@ -134,6 +163,29 @@ namespace Lunex::Nature {
 				}
 			}
 
+			// `edge`: how near it is to where two faces meet, 0..1
+			float Broken(const glm::vec3& p, float* edge = nullptr) const {
+				float d = Base(p), first = d, second = -FLT_MAX;
+				for (const Cut& c : Cuts) {
+					const float one = glm::dot(p, c.Normal) - c.Distance;
+					if (edge) { if (one > first) { second = first; first = one; } else second = std::max(second, one); }
+					d = SmoothMax(d, one, Soft);
+				}
+				if (edge) *edge = std::exp(-std::pow((first - second) / (Size * 0.055f), 2.0f));
+				return d;
+			}
+			float Body(const glm::vec3& p, float* edge = nullptr) const {
+				if (Masses.empty()) return Broken(p, edge);
+				float d = FLT_MAX;
+				for (const Mass& m : Masses) {
+					float rim = 0.0f;
+					const float one = Broken(m.Turn * (p - m.Middle) / m.Size, edge ? &rim : nullptr) * m.Size;
+					if (edge && one < d) *edge = rim;
+					d = d == FLT_MAX ? one : -SmoothMax(-d, -one, Size * (0.02f + 0.1f * Of.Get(P::Edge)));
+				}
+				return d;
+			}
+
 			// `vein`: 1 inside of one, falling to 0 around it
 			float At(const glm::vec3& at, float* vein = nullptr) const {
 				glm::vec3 p = at;
@@ -141,8 +193,14 @@ namespace Lunex::Nature {
 					const glm::vec3 q = at * (1.6f / Size);
 					p += Warp * glm::vec3(Noise(q, Seed), Noise(q + 31.7f, Seed + 1u), Noise(q + 71.3f, Seed + 2u));
 				}
-				float d = Base(p);
-				for (const Cut& c : Cuts) d = SmoothMax(d, glm::dot(p, c.Normal) - c.Distance, Soft);
+				const float flakes = Of.Get(P::Flakes), chips = Of.Get(P::Chips);
+				float edge = 0.0f, d = Body(p, chips > 0.0f ? &edge : nullptr);
+				if (flakes > 0.0f) {
+					const float cell = Size * Of.Get(P::FlakeSize);
+					const glm::vec3 q = Joints * (p + cell * 0.12f * glm::vec3(Noise(p * (1.7f / cell), Seed + 120u), Noise(p * (1.7f / cell) + 5.0f, Seed + 121u), Noise(p * (1.7f / cell) + 13.0f, Seed + 122u))) / cell * glm::vec3(1.0f, 1.9f, 1.25f);
+					d += flakes * std::min(cell * 0.34f, Size * 0.12f) * (Ledges(q, Seed + 123u) + 0.42f * Ledges(q * 2.3f + 7.0f, Seed + 127u) + 0.16f * Ledges(q * 5.1f + 3.0f, Seed + 131u));
+				}
+				if (chips > 0.0f && edge > 0.01f) d += chips * edge * Size * 0.06f * std::max(0.0f, Ledges(p * (7.0f / Size), Seed + 135u) + 0.6f * Ledges(p * (17.0f / Size), Seed + 139u) - 0.45f);
 
 				if (const float layers = Of.Get(P::Strata); layers > 0.5f) {
 					const float thick = 2.0f * Half.y / layers, y = glm::dot(p, Bed) / thick + 0.35f * Noise(at * (1.3f / Size), Seed + 50u) + 100.0f;
@@ -196,7 +254,7 @@ namespace Lunex::Nature {
 				return d;
 			}
 			// The most that all that can move the skin of the base from where it is
-			float Reach() const { return Warp * 1.8f + Size * (0.2f * Rough + 0.16f * Of.Get(P::StrataDepth) * (Of.Get(P::Strata) > 0.5f) + 0.08f * Of.Get(P::Erosion) + 0.2f * std::abs(Of.Get(P::VeinWidth))); }
+			float Reach() const { return Warp * 1.8f + Size * (0.2f * Rough + 0.16f * Of.Get(P::StrataDepth) * (Of.Get(P::Strata) > 0.5f) + 0.08f * Of.Get(P::Erosion) + 0.2f * std::abs(Of.Get(P::VeinWidth)) + 0.19f * Of.Get(P::Flakes) + 0.07f * Of.Get(P::Chips)); }
 		};
 
 		// Slices of the work, each one for whoever is free
@@ -229,8 +287,7 @@ namespace Lunex::Nature {
 				const int bz = row / blocks.y, by = row % blocks.y;
 				for (int bx = 0; bx < blocks.x; bx++) {
 					const glm::vec3 middle = where(bx * kBlock, by * kBlock, bz * kBlock) + step * (kBlock - 1) * 0.5f;
-					float base = field.Base(middle);
-					for (const Field::Cut& c : field.Cuts) base = SmoothMax(base, glm::dot(middle, c.Normal) - c.Distance, field.Soft);
+					const float base = field.Body(middle);
 					const bool skip = !fine && std::abs(base) > reachAway * 1.35f && !(base < 0.0f && (part.Get(P::Cracks) > 0.05f || part.Get(P::Holes) > 0.0f) && -base < reachAway * 1.35f + field.Size * 0.3f);
 					for (int z = bz * kBlock; z < std::min(n.z, (bz + 1) * kBlock); z++) for (int y = by * kBlock; y < std::min(n.y, (by + 1) * kBlock); y++) for (int x = bx * kBlock; x < std::min(n.x, (bx + 1) * kBlock); x++)
 						value[at(x, y, z)] = x == 0 || y == 0 || z == 0 || x == n.x - 1 || y == n.y - 1 || z == n.z - 1 ? step : skip ? base : field.At(where(x, y, z));
@@ -275,6 +332,24 @@ namespace Lunex::Nature {
 				}
 			}
 			if (points.empty()) return stone;
+			if (!fine) {	// What the cuts and the wear left loose does not stay in the air: only the largest piece is the stone
+				std::vector<uint32_t> of(points.size());
+				for (uint32_t i = 0; i < of.size(); i++) of[i] = i;
+				const auto root = [&](uint32_t i) { while (of[i] != i) i = of[i] = of[of[i]]; return i; };
+				for (size_t i = 0; i < indices.size(); i += 3) for (int k = 1; k < 3; k++) if (const uint32_t a = root(indices[i]), b = root(indices[i + k]); a != b) of[std::max(a, b)] = std::min(a, b);
+				std::vector<uint32_t> many(points.size(), 0);
+				for (uint32_t i = 0; i < of.size(); i++) many[root(i)]++;
+				const uint32_t largest = static_cast<uint32_t>(std::max_element(many.begin(), many.end()) - many.begin());
+				if (many[largest] < points.size()) {
+					std::vector<uint32_t> now(points.size(), UINT32_MAX);
+					uint32_t kept = 0;
+					for (uint32_t i = 0; i < of.size(); i++) if (root(i) == largest) { points[kept] = points[i]; now[i] = kept++; }
+					points.resize(kept);
+					size_t to = 0;
+					for (size_t i = 0; i < indices.size(); i += 3) if (now[indices[i]] != UINT32_MAX) for (int k = 0; k < 3; k++) indices[to++] = now[indices[i + k]];
+					indices.resize(to);
+				}
+			}
 
 			const int count = static_cast<int>(points.size()), slices = (count + 255) / 256;
 			std::vector<glm::vec3> normals(count);

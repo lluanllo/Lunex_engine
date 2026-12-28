@@ -4,6 +4,7 @@
 #include "UI/LunexUI.h"
 #include "UI/Components/ComponentDrawer.h"
 #include "UI/Controls/PropertyFields.h"
+#include "UI/Controls/VertexGroupField.h"
 #include "UI/Graph/MaterialSurfaceUI.h"
 #include "UI/Graph/NodeWidgets.h"
 #include "Panels/ContentBrowser/ContentBrowserPayload.h"
@@ -41,7 +42,11 @@ namespace Lunex::Inspectors {
 				PropertyDragInt("Segments X", c.SegmentsX, 1, 128);
 				PropertyDragInt("Segments Y", c.SegmentsY, 1, 128);
 			}
-			PropertyEnum("Pins", c.Pins, { "None", "Top Edge", "Top Corners", "Left Edge", "Four Corners", "All Edges" });
+			PropertyEnum("Pins", c.Pins, { "None", "Top Edge", "Top Corners", "Left Edge", "Four Corners", "All Edges", "Vertex Group" });
+			if (c.Pins == ClothComponent::PinMode::Group) {
+				if (c.GenerateGrid) TextWrapped("A vertex group pins the mesh of the Mesh component: turn Generate Grid off.", TextVariant::Warning);
+				else VertexGroupField("Pin Group", c.PinGroup, nullptr, entity, "Weight 1 is pinned, less is held softly");
+			}
 			if (c.Pins != ClothComponent::PinMode::None) PropertyEntity("Pinned To", scene, c.PinTarget, "This entity", false);
 			Separator();
 			PropertyFloat("Mass", c.Mass, 0.05f, 0.01f, 1000.0f, "Whole cloth, kg");

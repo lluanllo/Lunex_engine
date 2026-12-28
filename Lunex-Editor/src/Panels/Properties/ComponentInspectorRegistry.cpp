@@ -2,6 +2,7 @@
 #include "ComponentInspectorRegistry.h"
 
 #include "Scene/Components.h"
+#include "Scene/Scene.h"
 
 namespace Lunex {
 
@@ -28,6 +29,8 @@ namespace Lunex {
 				// Rendering
 				Entry<CameraComponent>("Camera", DrawCamera, "What the game sees through"),
 				// (what makes its own mesh goes over it)
+				Entry<NatureComponent>("Nature", DrawNature, "A plant, a rock or a crystal made in the Nature panel"),
+				Entry<HairComponent>("Hair", DrawHair, "Hair, fur, feathers or grass that grows on the mesh, where its vertex groups say"),
 				Entry<TerrainComponent>("Terrain", DrawTerrain, "Ground to sculpt and paint"),
 				Entry<LooseGroundComponent>("Loose Ground", DrawLooseGround, "Snow, sand, ash or mud that keeps the prints of what touches it"),
 				Entry<WaterComponent>("Water", DrawWater, "A lake, a river, a jet, or a spill along a curve"),
@@ -40,7 +43,6 @@ namespace Lunex {
 				Entry<SpriteRendererComponent>("Sprite Renderer", DrawSpriteRenderer, "A picture in the world"),
 				Entry<CircleRendererComponent>("Circle Renderer", DrawCircleRenderer, "A disc or a ring"),
 				Entry<TextComponent>("Text", DrawTextRenderer, "Letters in the world"),
-				Entry<NatureComponent>("Nature", DrawNature, "A plant, a rock or a crystal made in the Nature panel"),
 				Entry<GeometryNodesComponent>("Geometry Nodes", DrawGeometryNodes, "Makes or changes the mesh with nodes"),
 				Entry<VolumeComponent>("Volume", DrawVolume, "Fog or smoke inside a box"),
 				Entry<GasDomainComponent>("Gas Domain", DrawGasDomain, "The box where fire and smoke are simulated"),
@@ -49,7 +51,7 @@ namespace Lunex {
 				Entry<AnimatorComponent>("Animator", DrawAnimator, "Plays animations, or an animation graph"),
 				Entry<BoneAttachmentComponent>("Bone Attachment", DrawBoneAttachment, "Goes with a bone: a weapon in a hand, a helmet"),
 				Entry<RigComponent>("Rig", DrawRig, "Controls to pose a skeleton"),
-				Entry<SkinWeightsComponent>("Skin Weights", DrawSkinWeights, "How much each bone moves each vertex"),
+				Entry<SkinWeightsComponent>("Vertex Groups", DrawSkinWeights, "Painted weights of the vertices: bones, hair, particles, cloth, nodes"),
 				Entry<ArmatureComponent>("Armature", DrawArmature, "The bones to edit"),
 				Entry<ShapeKeysComponent>("Shape Keys", DrawShapeKeys, "Shapes the mesh blends to: faces, muscles"),
 				// Logic
@@ -106,6 +108,15 @@ namespace Lunex {
 			for (auto& inspector : all) if (inspector.Name == "Mesh Renderer") inspector.Add = [](Entity e) {
 				e.AddComponent<MeshComponent>();
 				if (!e.HasComponent<MaterialComponent>()) e.AddComponent<MaterialComponent>();
+			};
+			// Hair is a child of the mesh it grows on: there may be several
+			for (auto& inspector : all) if (inspector.Name == "Hair") inspector.Add = [](Entity e) {
+				Scene* scene = e.GetScene();
+				if (!e.HasComponent<MeshComponent>() || e.GetComponent<MeshComponent>().Generated && !e.HasComponent<GeometryNodesComponent>()) { e.AddComponent<HairComponent>(); return; }
+				Entity hair = scene->CreateEntity("Hair");
+				scene->SetParent(hair, e);
+				hair.GetComponent<TransformComponent>() = TransformComponent();
+				hair.AddComponent<HairComponent>();
 			};
 			return all;
 		}

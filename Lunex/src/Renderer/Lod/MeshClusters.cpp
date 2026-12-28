@@ -28,10 +28,10 @@ namespace Lunex {
 		}
 	}
 
-	MeshClusters BuildMeshClusters(const LodSource& source) {
+	MeshClusters BuildMeshClusters(const LodSource& source, size_t least) {
 		MeshClusters out;
 		const size_t vertices = source.Positions.size(), indices = source.Indices.size() / 3 * 3;
-		if (indices / 3 < kMinClusterMeshTriangles || vertices == 0) return out;
+		if (indices / 3 < least || vertices == 0) return out;
 		for (uint32_t i : source.Indices) if (i >= vertices) return out;
 
 		constexpr size_t kAttributes = 5;
@@ -252,6 +252,27 @@ namespace Lunex {
 		std::filesystem::rename(part, path, ec);
 		if (ec) std::filesystem::remove(part, ec);
 		return std::filesystem::exists(path, ec);
+	}
+
+	size_t TrimMeshClusters(const std::filesystem::path& folder, uint64_t most) {
+		struct Kept { std::filesystem::path Path; std::filesystem::file_time_type Used; uint64_t Size; };
+		std::vector<Kept> files;
+		uint64_t all = 0;
+		std::error_code ec;
+		for (std::filesystem::directory_iterator it(folder, ec), end; !ec && it != end; it.increment(ec)) {
+			if (it->path().extension() != ".lcl") continue;
+			std::error_code one;
+			Kept k{ it->path(), it->last_write_time(one), 0 };
+			k.Size = one ? 0 : it->file_size(one);
+			if (one) continue;
+			all += k.Size;
+			files.push_back(std::move(k));
+		}
+		std::sort(files.begin(), files.end(), [](const Kept& a, const Kept& b) { return a.Used < b.Used; });
+		size_t gone = 0;
+		for (size_t i = 0; i < files.size() && all > most; i++)
+			if (std::filesystem::remove(files[i].Path, ec)) { all -= files[i].Size; gone++; }
+		return gone;
 	}
 
 	bool LoadMeshClusters(const std::filesystem::path& path, MeshClusters& clusters) {

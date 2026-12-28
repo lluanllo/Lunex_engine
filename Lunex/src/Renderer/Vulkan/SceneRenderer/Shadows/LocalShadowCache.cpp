@@ -37,7 +37,8 @@ namespace Lunex::VulkanScene {
 			// (what chooses the detail turned off or on: the tiles are drawn again)
 			const RenderOptions& options = RenderOptions::Get();
 			const uint64_t size = H::Mix(H::Mix(H::kSeed, layout.TileSize), (Quality::Get().Detail > 0.0f ? 1u : 0u) | (options.VirtualGeometry ? 2u : 0u) | (options.VoxelFoliage ? 4u : 0u));
-			const uint64_t place = H::MixBytes(size, &layout.Tiles[t].Rect, sizeof(glm::vec4));
+			const float errors[2] = { options.ShadowError, options.FoliageShadowError };
+			const uint64_t place = H::MixBytes(H::MixBytes(size, errors, sizeof(errors)), &layout.Tiles[t].Rect, sizeof(glm::vec4));
 			tiles[t] = { layout.Tiles[t].VP, o.LightPos, o.Range, o.Entity, o.Visible, place };
 		}
 		return m_Tiles.Plan(tiles, keys);

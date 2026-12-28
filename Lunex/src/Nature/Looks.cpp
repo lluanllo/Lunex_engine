@@ -6,6 +6,7 @@
 #include "Assets/Materials/MaterialRegistry.h"
 #include "Project/Project.h"
 #include "Scan.h"
+#include "Solid.h"
 
 namespace Lunex::Nature {
 
@@ -14,6 +15,7 @@ namespace Lunex::Nature {
 
 	namespace {
 		const char* PatternName(Pattern pattern, Skin skin, Kind kind) {
+			if (skin == Skin::Bare) return "Wood";
 			if (skin == Skin::Inside) return kind == Kind::Stem ? "Cut Wood" : kind == Kind::Plate ? "Wood" : "Gills";
 			switch (pattern) {
 				case Pattern::Bark: return "Bark";
@@ -26,6 +28,7 @@ namespace Lunex::Nature {
 				case Pattern::Layers: return "Layered Stone";
 				case Pattern::Crystal: return "Crystal";
 				case Pattern::Ore: return "Ore";
+				case Pattern::Bands: return "Bands";
 				default: return "Needles";
 			}
 		}
@@ -40,13 +43,13 @@ namespace Lunex::Nature {
 		const auto color = [&](ID node, const char* input, const glm::vec3& c) { get(node).FindInput(input)->DefaultValue = glm::vec4(c, 1.0f); };
 
 		const Pattern pattern = part.As<Pattern>(P::Pattern);
-		const bool inside = skin == Skin::Inside, thin = part.Is == Kind::Leaf || part.Is == Kind::Body;
+		const bool inside = skin != Skin::Outside, thin = part.Is == Kind::Leaf || part.Is == Kind::Body;
 		const std::shared_ptr<const Scan> scan = inside || part.Scan.empty() ? nullptr : OpenScan(part.Scan, Project::ResolveAssetPath(part.Scan));
 		const bool photo = scan && (part.Is != Kind::Crystal) && scan->Skin != (part.Is == Kind::Leaf), needles = photo ? scan->Mask : pattern == Pattern::Needles && !inside;
 		const float size = part.Get(P::PatternSize), rough = part.Get(P::Roughness), translucent = inside && part.Is == Kind::Stem ? 0.0f : part.Get(P::Translucent);
 
 		const ID output = add(MaterialOutput, 900.0f, 0.0f), bsdf = add(PrincipledBSDF, 380.0f, 0.0f), surface = add(photo ? NatureScanNode : NatureSurfaceNode, -500.0f, 0.0f);
-		color(surface, "Color", part.Colors[0]); color(surface, "Second", part.Colors[1]); color(surface, "Vein", part.Colors[3]);
+		color(surface, "Color", skin == Skin::Bare ? part.Colors[2] * 0.42f : part.Colors[0]); color(surface, "Second", part.Colors[1]); color(surface, "Vein", part.Colors[3]);
 		if (photo) {
 			get(surface).Properties["Scan"] = part.Scan;
 			get(surface).Properties["Mapping"] = part.Is == Kind::Stem || part.Is == Kind::Leaf ? "Around" : "From Three Sides";
@@ -121,12 +124,17 @@ namespace Lunex::Nature {
 	}
 
 	Ref<MaterialAsset> MaterialOf(const Part& part, Skin skin) {
-		if (!part.Material.empty() && skin == Skin::Outside) {
+		if (part.Is == Kind::Model && part.Material.empty()) {
+			const std::shared_ptr<const Solid> solid = FindSolid(part.Mesh);
+			const size_t slot = static_cast<size_t>(SlotOf(skin));
+			return solid && slot < solid->Slots.size() ? solid->Slots[slot].Material : nullptr;
+		}
+		if (!part.Material.empty() && (skin == Skin::Outside || skin >= Skin::Slots)) {
 			std::error_code ec;
 			if (const auto path = Project::ResolveAssetPath(part.Material); std::filesystem::is_regular_file(path, ec))
 				if (auto material = MaterialRegistry::Get().LoadMaterial(path)) return material;
 		}
-		auto material = CreateRef<MaterialAsset>(part.Name + (skin == Skin::Inside ? " Inside" : ""));
+		auto material = CreateRef<MaterialAsset>(part.Name + (skin == Skin::Inside ? " Inside" : skin == Skin::Bare ? " Wood" : ""));
 		SetLook(*material, part, skin);
 		return material;
 	}

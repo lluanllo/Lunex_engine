@@ -1,6 +1,8 @@
 #include "stpch.h"
 #include "ScenePasses.h"
 
+#include "Renderer/RenderOptions.h"
+
 namespace Lunex::VulkanScene::Passes {
 
 	namespace {
@@ -53,7 +55,7 @@ namespace Lunex::VulkanScene::Passes {
 		pc.Stats.Meshes = static_cast<uint32_t>(data.Draws.size() + data.Transparent.size());
 		vkCmdEndRendering(cmd);
 		if (pathTrace) vt.Pyramid.Valid = false;   // (no depths of this frame: the next one hides nothing by those of an old one)
-		if (pathTrace || !pc.Resources.Clusters.HasCameraWork()) return;
+		if (pathTrace || !pc.Resources.Clusters.HasCameraWork() || !RenderOptions::Get().ClusterOcclusion) return;
 		// With those depths: the clusters that were hidden in the last frame and are not in this one
 		pc.Resources.Clusters.CullAgain(pc);
 		vt.Depth->Transition(cmd, VK_IMAGE_LAYOUT_DEPTH_ATTACHMENT_OPTIMAL);

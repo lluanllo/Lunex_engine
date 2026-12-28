@@ -30,6 +30,7 @@ namespace Lunex::VulkanScene {
 	struct FrameResources {
 		DynamicBuffer Frame, Lights, Bones, Materials, GraphParams, Vertices2D, LocalShadows, LightClusters, Volumes;
 		DynamicBuffer ForceFields;   // (of the particles)
+		DynamicBuffer PaintWeights;  // weight paint of a mesh without skeleton: a float per vertex
 		DynamicBuffer Emitters, ShadowEmitters, MeshEmitters;   // of GPU particles; as the last frame left them, those that cast a shadow and those of models
 		DynamicBuffer Gas;                          // GPUGasDomain, one every kGasDomainStride
 		DynamicBuffer Style;                        // values of the user's shaders: the lighting, then each effect

@@ -19,6 +19,7 @@ namespace Lunex {
 	class Model;
 	class MaterialInstance;
 	struct ParticleProgram;
+	struct SurfaceEmission;
 
 	// ========================================================================
 	// PARTICLE SYSTEM
@@ -38,7 +39,7 @@ namespace Lunex {
 	 * Scripts/blueprints drive it with Emit / Play / Stop / SetRate.
 	 */
 	struct ParticleSystemComponent {
-		enum class EmitterShape { Point = 0, Sphere, Box, Cone };
+		enum class EmitterShape { Point = 0, Sphere, Box, Cone, Surface };
 		enum class RenderMode { Billboard = 0, Mesh, Prefab, Volume };
 		enum class SimulationMode { Simple = 0, Physics, GPU };
 		static constexpr int kMaxGpuParticles = 1 << 20, kMaxGpuModels = 1 << 16, kMaxFallbackParticles = 4000;
@@ -58,7 +59,12 @@ namespace Lunex {
 		EmitterShape Shape = EmitterShape::Cone;
 		float ShapeRadius = 0.25f;
 		glm::vec3 BoxSize{ 1.0f };
-		float ConeAngle = 25.0f;         // degrees around the emitter's +Y
+		float ConeAngle = 25.0f;         // degrees around the emitter's +Y (Surface: around the normal)
+		// Surface: born on the mesh of SurfaceEntity (0 = this entity, or its parent when it has none)
+		uint64_t SurfaceEntity = 0;
+		std::string DensityGroup;        // vertex group: how many are born where (empty = evenly by area)
+		bool DensityInvert = false;
+		std::string SizeGroup;           // vertex group: scales the size at birth
 
 		// ---- Particle (min/max ranges) ----
 		glm::vec2 Lifetime{ 1.5f, 2.5f };
@@ -129,7 +135,8 @@ namespace Lunex {
 			uint64_t Entity = 0;         // spawned entity UUID (Physics / Prefab modes)
 		};
 		std::vector<Particle> Particles;
-		std::shared_ptr<const ParticleProgram> Program;   // of an emitter made with nodes (ParticleEffect)
+		std::shared_ptr<const ParticleProgram> Program;   // of an emitter made with nodes (ParticleEffect), or the points of Surface
+		std::shared_ptr<SurfaceEmission> Surface;         // of Surface (ParticleSystem)
 		// What the renderer keeps of a GPU emitter, and what waits for its next step
 		struct GpuState {
 			uint64_t Id = 0;
@@ -173,7 +180,8 @@ namespace Lunex {
 			PlayOnStart = other.PlayOnStart; PreviewInEditor = other.PreviewInEditor; Looping = other.Looping;
 			Duration = other.Duration; Delay = other.Delay; Rate = other.Rate; Burst = other.Burst; MaxParticles = other.MaxParticles;
 			WorldSpace = other.WorldSpace; Shape = other.Shape; ShapeRadius = other.ShapeRadius; BoxSize = other.BoxSize;
-			ConeAngle = other.ConeAngle; Lifetime = other.Lifetime; Speed = other.Speed; StartSize = other.StartSize;
+			ConeAngle = other.ConeAngle; SurfaceEntity = other.SurfaceEntity; DensityGroup = other.DensityGroup; DensityInvert = other.DensityInvert;
+			SizeGroup = other.SizeGroup; if (Surface) Program.reset(); Surface.reset(); Lifetime = other.Lifetime; Speed = other.Speed; StartSize = other.StartSize;
 			EndSizeScale = other.EndSizeScale; StartRotation = other.StartRotation; AngularSpeed = other.AngularSpeed; StartColor = other.StartColor;
 			EndColor = other.EndColor; GravityScale = other.GravityScale; Drag = other.Drag;
 			CollideWithGround = other.CollideWithGround; GroundHeight = other.GroundHeight; Bounce = other.Bounce;
@@ -193,6 +201,6 @@ namespace Lunex {
 	// Serialized fields of ParticleSystemComponent (enums are handled separately)
 #define LNX_PARTICLE_FIELDS(F) 	F(PlayOnStart) F(PreviewInEditor) F(Looping) F(Duration) F(Delay) F(Rate) F(Burst) F(MaxParticles) F(WorldSpace) 	F(ShapeRadius) F(BoxSize) F(ConeAngle) F(Lifetime) F(Speed) F(StartSize) F(EndSizeScale) F(StartRotation) F(AngularSpeed) 	F(StartColor) F(EndColor) F(GravityScale) F(Drag) F(CollideWithGround) F(GroundHeight) F(Bounce) 	F(TexturePath) F(MeshPath) F(MaterialPath) F(PrefabPath) F(AdditiveBlend) F(ParticleMass) F(VolumeDensity) F(VolumeAnisotropy) F(VolumeGlow) F(VolumeNoise) \
 	F(MidColor) F(MidPoint) F(Intensity) F(FadeIn) F(Stretch) F(CollideWithScene) F(CollisionRadius) F(InheritVelocity) \
-	F(Turbulence) F(TurbulenceSize) F(TurbulenceSpeed) F(GasPull) F(Lit) F(CastShadow) F(LightIntensity) F(LightCount) F(Softness) F(BreakUp) F(SheetColumns) F(SheetRows) F(SheetCycles) F(SheetRandomStart)
+	F(Turbulence) F(TurbulenceSize) F(TurbulenceSpeed) F(GasPull) F(Lit) F(CastShadow) F(LightIntensity) F(LightCount) F(Softness) F(BreakUp) F(SheetColumns) F(SheetRows) F(SheetCycles) F(SheetRandomStart) F(SurfaceEntity) F(DensityGroup) F(DensityInvert) F(SizeGroup)
 
 }

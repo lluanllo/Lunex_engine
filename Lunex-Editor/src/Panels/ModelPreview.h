@@ -32,6 +32,17 @@ namespace Lunex {
 		void SetModel(Ref<Model> model, std::vector<Ref<MaterialAsset>> materials);
 		void ShowPerson(bool show) { m_ShowPerson = show; }
 		void SetMaterials(std::vector<Ref<MaterialAsset>> materials) { m_Materials = std::move(materials); }
+		// Outdoors, with the sky and the sun of the scene (Vulkan). `ground`: what it stands on, null for none. `wind`: m/s
+		struct Outdoors { bool On = false; Ref<MaterialAsset> Ground; glm::vec3 Wind{ 0.0f }; };
+		void SetOutdoors(Outdoors outdoors) { m_Outdoors = std::move(outdoors); }
+		void ShowButtons(bool show) { m_ShowButtons = show; }   // the row at the top left: for panels that have their own
+		bool &Materials() { return m_ShowMaterials; }
+		bool &Size() { return m_ShowSize; }
+		bool &Person() { return m_ShowPerson; }
+		bool &Triangles() { return m_ShowTriangles; }
+		bool &Distance() { return m_ShowDetail; }
+		// Goes around by itself, in degrees each second (0: no)
+		void Spin(float speed) { m_Spin = speed; }
 		void Clear();
 		bool HasModel() const { return m_Model != nullptr; }
 		const Ref<Model>& GetModel() const { return m_Model; }
@@ -75,6 +86,8 @@ namespace Lunex {
 		std::vector<Ref<MaterialAsset>> m_Materials;
 		glm::vec3 m_FileMin{ 0.0f }, m_FileMax{ 0.0f };
 
+		// (outdoors from the height of a person: the horizon is seen)
+		void LookAgain() { m_Yaw = 0.6f; m_Pitch = m_Outdoors.On ? 0.14f : 0.35f; m_Zoom = 1.0f; m_Pan = glm::vec2(0.0f); }
 		float m_Yaw = 0.6f, m_Pitch = 0.35f, m_Zoom = 1.0f;
 		glm::vec2 m_Pan{ 0.0f };   // in radii of the model
 		bool m_ShowMaterials = true, m_ShowSize = true, m_ShowPerson = true, m_ShowTriangles = false, m_ShowDetail = false;
@@ -85,6 +98,12 @@ namespace Lunex {
 		int m_Clip = -1;
 		bool m_Playing = false;
 		float m_Time = 0.0f;        // seconds
+
+		Outdoors m_Outdoors;
+		std::shared_ptr<std::vector<glm::mat4>> m_Air;   // as MeshComponent::Wind
+		double m_AirTime = 0.0;
+		bool m_ShowButtons = true;
+		float m_Spin = 0.0f;
 
 		// Of the frame being drawn
 		glm::vec3 m_Min{ 0.0f }, m_Max{ 0.0f };

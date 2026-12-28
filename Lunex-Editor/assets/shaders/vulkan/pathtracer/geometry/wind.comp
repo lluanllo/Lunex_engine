@@ -1,0 +1,23 @@
+// Compute:
+// Plants: their vertices as the wind bends them now, to a vertex buffer
+
+#version 460
+#extension GL_EXT_buffer_reference : require
+#extension GL_EXT_scalar_block_layout : require
+#extension GL_EXT_shader_explicit_arithmetic_types_int64 : require
+layout(local_size_x = 64) in;
+#include "../../shared/vertex.glsl"
+#include "../../../shared/nature_wind.glsl"
+layout(buffer_reference, scalar, buffer_reference_align = 4) readonly buffer Src { Vertex v[]; };
+layout(buffer_reference, scalar, buffer_reference_align = 4) writeonly buffer Dst { Vertex v[]; };
+layout(buffer_reference, scalar, buffer_reference_align = 4) readonly buffer Wind { vec4 now; };
+layout(push_constant, scalar) uniform Push { Src src; Dst dst; Wind wind; uint count; uint pad; mat4 model; } P;
+void main() {
+	uint i = gl_GlobalInvocationID.x;
+	if (i >= P.count) return;
+	Vertex v = P.src.v[i];
+	vec3 world = (P.model * vec4(v.P, 1.0)).xyz;
+	vec3 shift = PlantWind(P.wind.now, world, P.model[3].xyz, length(P.model[1].xyz), ColorOf(v));
+	if (dot(shift, shift) > 0.0) v.P += inverse(mat3(P.model)) * shift;
+	P.dst.v[i] = v;
+}

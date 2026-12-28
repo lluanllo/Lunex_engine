@@ -1,6 +1,7 @@
 #include "stpch.h"
 #include "ClusterCulling.h"
 
+#include "Renderer/RenderOptions.h"
 #include "Renderer/Shadows/ShadowLod.h"
 #include "Renderer/Vulkan/SceneRenderer/Passes/PassContext.h"
 #include "Renderer/Vulkan/SceneRenderer/Resources/PipelineBuilder.h"
@@ -23,11 +24,6 @@ namespace Lunex::VulkanScene {
 		struct CullPush { uint32_t FirstChunk, JobCount, HiddenRoom, Pad; };
 		struct PyramidPush { glm::ivec2 Size, From; uint32_t At, FromAt; };
 		constexpr uint32_t kBindings = 10;
-		// Texels of error a caster may show. Twice as much as with whole levels (KeyOfCaster): the error counts what happens to
-		// the normals too, that a shadow map does not see. 0.5 took 10 ms where this takes 3, and no difference was seen
-		constexpr float kShadowError = 1.5f;
-		constexpr float kFoliageShadowError = 4.0f;   // (what goes through a crown is soft, and it is most of what a wood costs)
-
 		constexpr VkPipelineStageFlags2 kCompute = VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT, kTransfer = VK_PIPELINE_STAGE_2_ALL_TRANSFER_BIT,
 			kIndirect = VK_PIPELINE_STAGE_2_DRAW_INDIRECT_BIT, kVertex = VK_PIPELINE_STAGE_2_VERTEX_SHADER_BIT;
 		constexpr VkAccessFlags2 kShader = VK_ACCESS_2_SHADER_READ_BIT | VK_ACCESS_2_SHADER_WRITE_BIT;
@@ -147,10 +143,19 @@ namespace Lunex::VulkanScene {
 		m_CameraJobs = m_CameraRoom = m_Room = 0;
 		m_Set = VK_NULL_HANDLE;
 		const SceneFrameData& data = pc.Resources.Gathered;
+		// (ShadowError, 1.5 texels: twice as much as with whole levels (KeyOfCaster), the error counts what happens to the normals
+		// too, that a shadow map does not see. 0.5 took 10 ms where this takes 3, and no difference was seen. Foliage more: what
+		// goes through a crown is soft, and it is most of what a wood costs)
+		const RenderOptions& options = RenderOptions::Get();
+		if (!options.ClusterOcclusion) pc.Targets.Pyramid.Valid = false;   // (nothing is hidden by it, now or when it is turned on again)
 		const auto any = [](const std::vector<DrawBatch>& batches) { return std::any_of(batches.begin(), batches.end(), [](const DrawBatch& b) { return b.Lod == kLodClusters; }); };
 		if (any(lists.Opaque)) {
-			const uint32_t view = AddView(camera, true);
-			AddJobs(lists.Opaque, data.Draws, lists, view, view);
+			// (a mesh of foliage takes one error for its triangles and its bricks: the cut through its hierarchy has to be one)
+			ClusterView v = camera;
+			v.MaxPixels = camera.MaxPixels * options.ClusterError;
+			const uint32_t view = AddView(v, true);
+			v.MaxPixels = camera.MaxPixels * options.VoxelError;
+			AddJobs(lists.Opaque, data.Draws, lists, view, options.VoxelError != options.ClusterError ? AddView(v, true) : view);
 			m_CameraJobs = static_cast<uint32_t>(m_Jobs.size());
 			m_CameraRoom = m_Room / 2;
 		}
@@ -158,10 +163,10 @@ namespace Lunex::VulkanScene {
 			if (!any(lists.Sun[c])) continue;
 			ClusterView v;
 			v.Orthographic = true;
-			v.MaxPixels = kShadowError * sun->Texel[c];
+			v.MaxPixels = options.ShadowError * sun->Texel[c];
 			SetPlanes(v, sun->ViewProj[c], 4);
 			const uint32_t view = AddView(v, false);
-			v.MaxPixels = kFoliageShadowError * sun->Texel[c];
+			v.MaxPixels = options.FoliageShadowError * sun->Texel[c];
 			AddJobs(lists.Sun[c], data.Casters, lists, view, AddView(v, false));
 		}
 		const auto tiles = [&](const std::vector<LocalShadowWork::Tile>& planned, std::vector<std::vector<DrawBatch>>& batches) {
@@ -171,10 +176,10 @@ namespace Lunex::VulkanScene {
 				ClusterView v;
 				v.Eye = owner.LightPos;
 				v.PixelsPerUnit = 1.0f / std::max(owner.TexelSlope, 1e-6f);
-				v.MaxPixels = kShadowError;
+				v.MaxPixels = options.ShadowError;
 				SetPlanes(v, layout.Tiles[planned[t].Index].VP, 4);
 				const uint32_t view = AddView(v, false);
-				v.MaxPixels = kFoliageShadowError;
+				v.MaxPixels = options.FoliageShadowError;
 				AddJobs(batches[t], data.Casters, lists, view, AddView(v, false));
 			}
 		};

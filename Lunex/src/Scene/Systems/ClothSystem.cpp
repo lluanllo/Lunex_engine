@@ -3,6 +3,7 @@
 #include "ClothSystem.h"
 
 #include "Scene/Components.h"
+#include "Animation/Skin/VertexGroups.h"
 #include "Scene/Entity.h"
 #include "Scene/Scene.h"
 #include "Physics/BodyOwner.h"
@@ -176,11 +177,31 @@ namespace Lunex {
 				case ClothComponent::PinMode::LeftEdge: pinned = left; break;
 				case ClothComponent::PinMode::FourCorners: pinned = (top || bottom) && (left || right); break;
 				case ClothComponent::PinMode::AllEdges: pinned = top || bottom || left || right; break;
+				case ClothComponent::PinMode::Group: break;
 			}
 			if (!pinned) continue;
 			auto& p = rt->Particles[rt->VertexParticle[i]];
 			p.InvMass = 0.0f;
 			p.PinLocal = glm::vec3(pinWorld * glm::vec4(p.Position, 1.0f));
+		}
+
+		// Pins from a vertex group of the entity's mesh: the largest weight of the vertices of each particle
+		if (cloth.Pins == ClothComponent::PinMode::Group && !cloth.GenerateGrid && !cloth.PinGroup.empty() && entity.HasComponent<SkinWeightsComponent>()) {
+			const Anim::SkinWeights& weights = entity.GetComponent<SkinWeightsComponent>().Weights;
+			const auto counts = Anim::VertexCounts(*base);
+			if (Anim::Fits(weights, counts)) {
+				std::vector<float> hold(count, 0.0f);
+				size_t i = 0;
+				for (const auto& layer : Anim::GroupValues(weights, counts, cloth.PinGroup, false))
+					for (const float w : layer) { float& held = hold[rt->VertexParticle[i++]]; held = std::max(held, w); }
+				for (size_t p = 0; p < count; p++) {
+					if (hold[p] <= 0.0f) continue;
+					auto& particle = rt->Particles[p];
+					particle.PinLocal = glm::vec3(pinWorld * glm::vec4(particle.Position, 1.0f));
+					if (hold[p] >= 0.999f) particle.InvMass = 0.0f;
+					else particle.Hold = hold[p];
+				}
+			}
 		}
 
 		rt->Reach = 0.5f * glm::length(glm::vec3(world * glm::vec4(size, 0.0f)));
@@ -460,6 +481,8 @@ namespace Lunex {
 				const float speed = glm::length(p.Velocity);
 				if (speed > kMaxSpeed) p.Velocity *= kMaxSpeed / speed;
 				p.Position += p.Velocity * h;
+				// (half a pin group's weight is far softer than half way: by its square, the same at any frame rate)
+				if (p.Hold > 0.0f) p.Position += (glm::vec3(pinWorld * glm::vec4(p.PinLocal, 1.0f)) - p.Position) * (1.0f - std::pow(1.0f - p.Hold * p.Hold, h * 60.0f));
 			}
 			// Distance constraints (XPBD)
 			auto solve = [&](std::vector<ClothRuntime::Edge>& edges, float alpha, bool tear) {

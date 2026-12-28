@@ -68,7 +68,10 @@ namespace Lunex::VulkanScene {
 		// Frees the meshes not drawn in the last `maxAge` frames
 		void EvictUnused(uint64_t frame, uint64_t maxAge);
 		// Large static meshes are made into clusters from now on (the device can draw them)
-		void SetClusters(bool on) { m_WithClusters = on; }
+		// From `least` triangles: when that changes, every mesh is made again
+		void SetClusters(bool on, size_t least);
+		// Meshes (by contents) drawn by groups
+		uint32_t CountClustered() const;
 		// Uploads a few of the levels of detail the jobs have finished
 		void UploadLods();
 
@@ -90,6 +93,7 @@ namespace Lunex::VulkanScene {
 		std::unordered_map<uint64_t, SharedMesh> m_Shared;   // by contents
 		std::shared_ptr<LodInbox> m_LodInbox = std::make_shared<LodInbox>();
 		bool m_WithClusters = false;
+		size_t m_LeastTriangles = kMinClusterMeshTriangles;
 	};
 
 }

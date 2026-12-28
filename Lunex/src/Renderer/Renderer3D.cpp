@@ -136,11 +136,26 @@ namespace Lunex {
 		glm::vec3 CameraPosition = { 0.0f, 0.0f, 0.0f };
 
 		Ref<EnvironmentMap> CurrentEnvironment;
+		LodView Lod;   // of the camera
 
 		Renderer3D::Statistics Stats;
 	};
 
 	static Renderer3DData s_Data;
+
+	static void BeginLods(const glm::mat4& projection) {
+		int viewport[4] = {};
+		if (auto* cmdList = RHI::GetImmediateCommandList()) cmdList->GetViewport(viewport);
+		Mesh::NewFrame();
+		s_Data.Lod = LodView::ForCamera(projection, s_Data.CameraPosition, static_cast<float>(viewport[3]));
+	}
+
+	// Every submesh at its level; returns the triangles drawn
+	static uint32_t DrawLeveled(const Model& model, const glm::mat4& transform, const Ref<Shader>& shader) {
+		uint32_t indices = 0;
+		for (const auto& mesh : model.GetMeshes()) indices += mesh->Draw(shader, mesh->LevelFor(transform, s_Data.Lod));
+		return indices / 3;
+	}
 
 	void Renderer3D::Init() {
 		LNX_PROFILE_FUNCTION();
@@ -192,6 +207,7 @@ namespace Lunex {
 		s_Data.CameraPosition = glm::vec3(0.0f);
 		s_Data.CameraUniformBuffer->SetData(&s_Data.CameraBuffer, sizeof(Renderer3DData::CameraData));
 		s_Data.LightClusters.Disable();
+		s_Data.Lod = {};
 
 		auto globalEnv = SkyboxRenderer::GetGlobalEnvironment();
 		if (globalEnv && globalEnv->IsLoaded()) {
@@ -212,6 +228,7 @@ namespace Lunex {
 		s_Data.CameraPosition = glm::vec3(transform[3]);
 		s_Data.CameraUniformBuffer->SetData(&s_Data.CameraBuffer, sizeof(Renderer3DData::CameraData));
 		s_Data.LightClusters.Upload(s_Data.LightReaches, viewMatrix, camera.GetProjection());
+		BeginLods(camera.GetProjection());
 
 		auto globalEnv = SkyboxRenderer::GetGlobalEnvironment();
 		if (globalEnv && globalEnv->IsLoaded()) {
@@ -234,6 +251,7 @@ namespace Lunex {
 		s_Data.CameraPosition = camera.GetPosition();
 		s_Data.CameraUniformBuffer->SetData(&s_Data.CameraBuffer, sizeof(Renderer3DData::CameraData));
 		s_Data.LightClusters.Upload(s_Data.LightReaches, camera.GetViewMatrix(), camera.GetProjection());
+		BeginLods(camera.GetProjection());
 
 		auto globalEnv = SkyboxRenderer::GetGlobalEnvironment();
 		if (globalEnv && globalEnv->IsLoaded()) {
@@ -246,6 +264,8 @@ namespace Lunex {
 		// Bind shadow atlas for reading during scene rendering
 		ShadowSystem::Get().BindForSceneRendering();
 	}
+
+	void Renderer3D::DrawWholeMeshes() { s_Data.Lod = {}; }
 
 	void Renderer3D::EndScene() {
 		LNX_PROFILE_FUNCTION();
@@ -437,10 +457,10 @@ namespace Lunex {
 					for (uint32_t slot = 0; slot <= 7; ++slot) Texture2D::UnbindSlot(slot);
 				}
 				
-				meshes[i]->Draw(s_Data.MeshShader);
+				const uint32_t drawn = meshes[i]->Draw(s_Data.MeshShader, meshes[i]->LevelFor(transform, s_Data.Lod));
 				
 				s_Data.Stats.DrawCalls++;
-				s_Data.Stats.TriangleCount += (uint32_t)meshes[i]->GetIndices().size() / 3;
+				s_Data.Stats.TriangleCount += drawn / 3;
 			}
 			
 			s_Data.Stats.MeshCount += (uint32_t)meshes.size();
@@ -611,10 +631,10 @@ namespace Lunex {
 				}
 				
 				// Draw only this submesh
-				meshes[i]->Draw(s_Data.MeshShader);
+				const uint32_t drawn = meshes[i]->Draw(s_Data.MeshShader, meshes[i]->LevelFor(transform, s_Data.Lod));
 				
 				s_Data.Stats.DrawCalls++;
-				s_Data.Stats.TriangleCount += (uint32_t)meshes[i]->GetIndices().size() / 3;
+				s_Data.Stats.TriangleCount += drawn / 3;
 			}
 			
 		 s_Data.Stats.MeshCount += (uint32_t)meshes.size();
@@ -679,8 +699,9 @@ namespace Lunex {
 				graphShader = runtime->Bind(false, *base->GetNodeGraph(), &materialComponent.Instance->GetGraphParameters());
 		}
 
+		uint32_t indices = 0;
 		if (graphShader) {
-			for (const auto& mesh : meshComponent.DrawnModel()->GetMeshes()) mesh->DrawGeometry();
+			for (const auto& mesh : meshComponent.DrawnModel()->GetMeshes()) indices += mesh->DrawGeometry(mesh->LevelFor(transform, s_Data.Lod));
 			s_Data.MeshShader->Bind();
 		}
 		else {
@@ -689,15 +710,13 @@ namespace Lunex {
 			materialComponent.Instance->BindTextures();
 
 			// Draw the model
-			meshComponent.DrawnModel()->Draw(s_Data.MeshShader);
+			indices = DrawLeveled(*meshComponent.DrawnModel(), transform, s_Data.MeshShader) * 3;
 		}
 
 		s_Data.Stats.DrawCalls++;
 		s_Data.Stats.MeshCount += (uint32_t)meshComponent.DrawnModel()->GetMeshes().size();
 
-		for (const auto& mesh : meshComponent.DrawnModel()->GetMeshes()) {
-		 s_Data.Stats.TriangleCount += (uint32_t)mesh->GetIndices().size() / 3;
-		}
+		s_Data.Stats.TriangleCount += indices / 3;
 	}
 
 	// DEPRECATED: Este método mantiene compatibilidad con TextureComponent legacy
@@ -754,14 +773,12 @@ namespace Lunex {
 		}
 
 		// Draw the model
-		model->Draw(s_Data.MeshShader);
+		const uint32_t triangles = DrawLeveled(*model, transform, s_Data.MeshShader);
 
 		s_Data.Stats.DrawCalls++;
 		s_Data.Stats.MeshCount += (uint32_t)model->GetMeshes().size();
 
-		for (const auto& mesh : model->GetMeshes()) {
-		    s_Data.Stats.TriangleCount += (uint32_t)mesh->GetIndices().size() / 3;
-		}
+		s_Data.Stats.TriangleCount += triangles;
 	}
 
 	void Renderer3D::DrawModel(const glm::mat4& transform, const Ref<Model>& model, MaterialComponent& materialComponent, int entityID) {
@@ -826,14 +843,12 @@ namespace Lunex {
 		materialComponent.Instance->BindTextures();
 
 		// Draw the model
-		model->Draw(s_Data.MeshShader);
+		const uint32_t triangles = DrawLeveled(*model, transform, s_Data.MeshShader);
 
 		s_Data.Stats.DrawCalls++;
 		s_Data.Stats.MeshCount += (uint32_t)model->GetMeshes().size();
 
-		for (const auto& mesh : model->GetMeshes()) {
-		    s_Data.Stats.TriangleCount += (uint32_t)mesh->GetIndices().size() / 3;
-		}
+		s_Data.Stats.TriangleCount += triangles;
 	}
 
 	// DEPRECATED: Para compatibilidad con TextureComponent legacy
@@ -886,14 +901,12 @@ namespace Lunex {
 		}
 
 		// Draw the model
-		model->Draw(s_Data.MeshShader);
+		const uint32_t triangles = DrawLeveled(*model, transform, s_Data.MeshShader);
 
 		s_Data.Stats.DrawCalls++;
 		s_Data.Stats.MeshCount += (uint32_t)model->GetMeshes().size();
 
-		for (const auto& mesh : model->GetMeshes()) {
-		    s_Data.Stats.TriangleCount += (uint32_t)mesh->GetIndices().size() / 3;
-		}
+		s_Data.Stats.TriangleCount += triangles;
 	}
 
 	void Renderer3D::ResetStats() {

@@ -247,7 +247,7 @@ namespace Lunex {
 
 	// Simulated cloth (ClothSystem). Generates its own grid or simulates the entity's mesh.
 	struct ClothComponent {
-		enum class PinMode { None = 0, TopEdge, TopCorners, LeftEdge, FourCorners, AllEdges };
+		enum class PinMode { None = 0, TopEdge, TopCorners, LeftEdge, FourCorners, AllEdges, Group };
 
 		// ---- Shape ----
 		bool GenerateGrid = true;          // false: simulate the mesh of the Mesh component
@@ -255,6 +255,7 @@ namespace Lunex {
 		int SegmentsX = 32, SegmentsY = 32;
 		// ---- Pins ----
 		PinMode Pins = PinMode::TopEdge;
+		std::string PinGroup;              // Pins = Group (the entity's mesh only): weight 1 pinned, less held softly
 		uint64_t PinTarget = 0;            // pinned points follow this entity (0 = this one)
 		// ---- Material ----
 		float Mass = 1.0f;                 // whole cloth, kg
@@ -287,7 +288,7 @@ namespace Lunex {
 		ClothComponent(ClothComponent&&) = default;
 		ClothComponent& operator=(ClothComponent&&) = default;
 		ClothComponent& operator=(const ClothComponent& o) {
-			GenerateGrid = o.GenerateGrid; Size = o.Size; SegmentsX = o.SegmentsX; SegmentsY = o.SegmentsY; Pins = o.Pins; PinTarget = o.PinTarget;
+			GenerateGrid = o.GenerateGrid; Size = o.Size; SegmentsX = o.SegmentsX; SegmentsY = o.SegmentsY; Pins = o.Pins; PinGroup = o.PinGroup; PinTarget = o.PinTarget;
 			Mass = o.Mass; StretchCompliance = o.StretchCompliance; BendCompliance = o.BendCompliance; Damping = o.Damping; Thickness = o.Thickness;
 			Friction = o.Friction; GravityScale = o.GravityScale; Wind = o.Wind; WindTurbulence = o.WindTurbulence; AirDrag = o.AirDrag;
 			PushBodies = o.PushBodies; SelfCollision = o.SelfCollision; Tearable = o.Tearable; TearStretch = o.TearStretch; Substeps = o.Substeps;
@@ -295,7 +296,7 @@ namespace Lunex {
 			return *this;
 		}
 	};
-#define LNX_CLOTH_FIELDS(F) F(GenerateGrid) F(Size) F(SegmentsX) F(SegmentsY) F(PinTarget) F(Mass) F(StretchCompliance) F(BendCompliance) F(Damping) F(Thickness) F(Friction) \
+#define LNX_CLOTH_FIELDS(F) F(GenerateGrid) F(Size) F(SegmentsX) F(SegmentsY) F(PinGroup) F(PinTarget) F(Mass) F(StretchCompliance) F(BendCompliance) F(Damping) F(Thickness) F(Friction) \
 	F(GravityScale) F(Wind) F(WindTurbulence) F(AirDrag) F(PushBodies) F(SelfCollision) F(Tearable) F(TearStretch) F(Substeps)
 
 	// ========================================================================

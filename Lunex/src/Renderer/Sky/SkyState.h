@@ -29,11 +29,13 @@ namespace Lunex {
 		static const DaySkyFrame& Get() { return Current(); }
 
 		// The sun light of the scene as it is drawn. `direction`: the way the light goes
-		static void ApplyToSun(glm::vec3& direction, glm::vec3& color, float& intensity) {
+		static void ApplyToSun(glm::vec3& direction, glm::vec3& color, float& intensity, bool preview = false) {
 			const DaySkyFrame& f = Current();
 			if (!f.Active) return;
 			if (f.FollowsLight) {
-				SceneSun() = -direction;
+				// (the picture of an asset has the sun of the scene: it does not move it)
+				if (!preview) SceneSun() = -direction;
+				else if (glm::length(SceneSun()) > 0.5f) direction = -SceneSun();
 				if (!f.LightsScene) return;
 				const glm::vec3 left = DaySky::Transmittance(-direction, f.Settings.Air) * glm::smoothstep(-0.015f, 0.01f, -direction.y);
 				const float most = glm::max(left.r, glm::max(left.g, left.b));
