@@ -13,6 +13,7 @@
 #include "Resources/Mesh/Model.h"
 #include "Renderer/Decals/DecalList.h"
 #include "Renderer/Quality.h"
+#include "Renderer/RenderOptions.h"
 #include "Renderer/Shadows/ShadowLod.h"
 #include "Renderer/Shadows/ShadowTileCache.h"
 #include "Resources/Render/MaterialInstance.h"
@@ -94,6 +95,12 @@ namespace Lunex::VulkanScene {
 		for (const Ref<Texture2D>& texture : { asset->GetAlbedoMap(), asset->GetNormalMap(), asset->GetMetallicMap(), asset->GetRoughnessMap(), asset->GetAOMap(), asset->GetEmissionMap() }) note(texture);
 	}
 
+	bool DrawGatherer::DrawsClusters(const GPUMesh& g) const {
+		const ScenePipelines& pipes = m_Resources.Pipelines;
+		if (!m_Clusters || !g.Runs) return false;
+		return g.BrickAddress ? RenderOptions::Get().VoxelFoliage && pipes.ShadowVoxelPipe && pipes.ShadowVoxelLocalPipe : RenderOptions::Get().VirtualGeometry;
+	}
+
 	bool DrawGatherer::WantsCasters() const {
 		return m_Targets.Raster && (m_Data.SunIndex >= 0 || !m_Data.LocalCandidates.empty()) && m_View.Shadows;
 	}
@@ -117,6 +124,7 @@ namespace Lunex::VulkanScene {
 			gb.Pipeline = gp.Pipeline;
 			gb.BackFaces = gp.BackFaces;
 			if (!gb.Pipeline) return gb;
+			if (!gb.Forward) gb.Opaque = &runtime->GetCompiled();
 			if (runtime->GetCompiled().UsesAlpha && !gb.Forward) gb.Cut = &runtime->GetCompiled();
 		}
 		const auto* overrides = instance ? &instance->GetGraphParameters() : nullptr;
@@ -225,6 +233,10 @@ namespace Lunex::VulkanScene {
 			d.ParamsOffset = gb.ParamsOffset;
 			if (countGraphDraw) m_Stats.GraphDraws++;
 		}
+		if (d.Clusters && d.Mesh->BrickAddress && !(gb.Pipeline && gb.Forward)) {   // (until its pipeline is ready, one of its levels)
+			d.Voxels = gb.Opaque ? m_Resources.Pipelines.GetGraphVoxels(*gb.Opaque) : m_Resources.Pipelines.VoxelPipe;
+			if (!d.Voxels) { d.Clusters = false; d.Lod = LodOf(d); }
+		}
 		if (gb.Pipeline && gb.Forward) {
 			d.Distance = glm::length(d.BoundsCenter - m_View.CameraPosition);
 			m_Data.Transparent.push_back(d);
@@ -251,6 +263,17 @@ namespace Lunex::VulkanScene {
 			m_Data.Bones.insert(m_Data.Bones.end(), drawn.Palette->begin(), drawn.Palette->end());
 			boneCount = drawn.Bones;
 			hasBones = true;
+		}
+
+		// (what the rays see is still: the outline of what is selected must be where they see it)
+		int wind = -1;
+		if (mc.Wind && !hasBones && m_Targets.Raster) {
+			if (mc.Wind.get() != m_LastWind) {   // (without force fields all the plants have the same)
+				m_LastWind = mc.Wind.get();
+				m_WindAt = static_cast<int>(m_Data.Bones.size());
+				m_Data.Bones.insert(m_Data.Bones.end(), mc.Wind->begin(), mc.Wind->end());
+			}
+			wind = m_WindAt;
 		}
 
 		// Entity material (or per-submesh imported materials while the default one is assigned)
@@ -281,8 +304,9 @@ namespace Lunex::VulkanScene {
 			d.Entity = static_cast<int>(e);
 			d.Skinned = hasBones && mesh->IsSkinned() && g->Bones.Handle;
 			d.BoneOffset = boneOffset;
+			d.PrevBones = mesh->Sways() ? wind : -1;
 			d.BoneCount = d.Skinned ? boneCount : 0;
-			d.Clusters = m_Clusters && g->Runs && !d.Skinned;
+			d.Clusters = DrawsClusters(*g) && !d.Skinned;
 			glm::vec3 mn, mx;
 			Mesh::TransformAABB(world, mesh->GetAABBMin(), mesh->GetAABBMax(), mn, mx);
 			if (drawn.Pieces) { mn = drawn.Pieces->Min; mx = drawn.Pieces->Max; d.PoseVersion = drawn.Pieces->Version; }
@@ -444,7 +468,7 @@ namespace Lunex::VulkanScene {
 				d.Model = world;
 				d.Entity = entityID;
 				d.TrackMotion = false;
-				d.Clusters = m_Clusters && g->Runs && crowd < 0;
+				d.Clusters = DrawsClusters(*g) && crowd < 0;
 				if (crowd >= 0) {
 					const float reach = around.w + glm::length(mx - mn);
 					mn = glm::vec3(around) - reach;

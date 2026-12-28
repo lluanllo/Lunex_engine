@@ -175,6 +175,39 @@ LnxNature lnx_nature_ore(vec3 position, vec2 uv1, vec4 data, vec3 color, vec3 in
 	return s;
 }
 
+// ---- Photographs (Lunex/src/Nature/Scan.h). `s`: ambient occlusion, roughness, height (or the mask of what has holes)
+
+// From three sides, in meters: up in the picture is up in the stone. `tile`: pictures in a meter
+vec3 lnx_nature_sides(vec3 o) { vec3 w = o * o; w *= w; return w / max(w.x + w.y + w.z, 1e-5); }
+vec4 lnx_nature_box(sampler2D t, vec3 p, vec3 o, vec2 tile) {
+	vec3 w = lnx_nature_sides(o);
+	return LNX_TEXTURE(t, p.zy * tile) * w.x + LNX_TEXTURE(t, p.xz * tile) * w.y + LNX_TEXTURE(t, p.xy * tile) * w.z;
+}
+vec3 lnx_nature_box_normal(sampler2D t, vec3 p, vec3 o, vec2 tile, float relief) {
+	vec3 w = lnx_nature_sides(o);
+	vec2 a = LNX_TEXTURE(t, p.zy * tile).xy * 2.0 - 1.0, b = LNX_TEXTURE(t, p.xz * tile).xy * 2.0 - 1.0, c = LNX_TEXTURE(t, p.xy * tile).xy * 2.0 - 1.0;
+	return normalize(o + relief * (vec3(0.0, a.y, a.x) * w.x + vec3(b.x, 0.0, b.y) * w.y + vec3(c.x, c.y, 0.0) * w.z));
+}
+LnxNature lnx_nature_scan(vec3 photo, vec3 s, vec3 position, vec2 uv1, vec4 data, vec3 color, vec3 second, vec3 vein, float mean, float tint, float roughness, float deep, bool stone, bool holes) {
+	LnxNature n = lnx_nature(color, clamp(s.y * roughness, 0.03, 1.0), data);
+	float light = dot(photo, vec3(0.2126, 0.7152, 0.0722)) / max(mean, 1e-3), own = fract(uv1.x * 7.31);
+	n.Color = mix(photo, mix(color, second, clamp(uv1.x * 1.3 - 0.3, 0.0, 1.0)) * light, clamp(tint, 0.0, 1.0));
+	n.Light *= s.x;
+	if (stone) {
+		// Dust in the hollows and bare edges, and a tone that changes from place to place: the picture is not seen to repeat
+		float wide = lnx_gnoise(position * 0.45 + uv1.x * 9.0);
+		n.Edge = smoothstep(0.58, 0.85, data.x);
+		n.Color *= mix(0.55, 1.0, smoothstep(0.15, 0.5, data.x)) * (1.0 + 0.3 * wide) * (1.0 + 0.25 * n.Edge);
+		n.Marks = smoothstep(0.55, 0.85, data.z);
+		n.Color = mix(n.Color, vein * (0.7 + 0.3 * light), n.Marks);
+		n.Roughness = clamp(n.Roughness - n.Marks * 0.35, 0.05, 1.0);
+	}
+	else n.Color *= 0.84 + 0.32 * own;
+	n.Height = holes ? 0.0 : (s.z - 0.5) * deep;
+	n.Alpha = holes ? smoothstep(0.3, 0.6, s.z) : 1.0;
+	return n;
+}
+
 // Moss, lichen or snow where it looks at the sky and in the hollows. `amount` 0..1
 vec4 lnx_nature_growth(vec3 position, vec3 normal, float hollow, float amount, float size) {
 	vec3 p = position / size;

@@ -55,6 +55,8 @@ namespace Lunex::VulkanScene {
 		std::shared_ptr<const ClusterRuns> Runs;
 		Buffer Clusters, ClusterIndices;
 		VkDeviceAddress ClusterAddress = 0;
+		Buffer Voxels;                                    // foliage: the bricks its coarser clusters are made of, then their voxels
+		VkDeviceAddress BrickAddress = 0, VoxelAddress = 0;
 	};
 
 	class GpuMeshCache {
@@ -72,13 +74,15 @@ namespace Lunex::VulkanScene {
 
 	private:
 		struct SharedMesh { Buffer Vertices, Indices, Bones, CoarseIndices; uint32_t CoarseIndexCount = 0; float CoarseCell = 0.0f, UvSize = 0.0f; uint64_t Key = 0; uint32_t Users = 0; Buffer LodIndices; LodLevels Lods;
-			std::shared_ptr<const ClusterRuns> Runs; Buffer Clusters, ClusterIndices; VkDeviceAddress ClusterAddress = 0; };
+			std::shared_ptr<const ClusterRuns> Runs; Buffer Clusters, ClusterIndices; VkDeviceAddress ClusterAddress = 0;
+			Buffer Voxels; VkDeviceAddress BrickAddress = 0, VoxelAddress = 0; };
 		// What the jobs leave for the main thread (theirs too: it outlives the cache while one runs)
 		struct LodResult { uint64_t Share = 0, Key = 0; MeshLods Lods; MeshClusters Clusters; std::shared_ptr<const ClusterRuns> Runs; };
 		struct LodInbox { std::mutex Mutex; std::deque<LodResult> Results; };
 
 		GPUMesh* GetDynamic(const Mesh& mesh, uint64_t frame);
 		Buffer UploadBones(const Mesh& mesh);
+		void ScheduleFoliage(const Mesh& mesh, uint64_t share, uint64_t key);
 		void ScheduleLods(const Mesh& mesh, uint64_t share, uint64_t key);
 		void Destroy(GPUMesh& g);
 

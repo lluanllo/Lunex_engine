@@ -27,6 +27,7 @@ namespace Lunex::VulkanScene {
 		uint32_t FirstInstance = 0;   // into DrawLists::Indices
 		int Lod = kLodFull;           // which triangles of the mesh
 		int Job = -1;                 // kLodClusters: of ClusterCulling
+		int VoxelJob = -1;            // the clusters that are bricks (foliage), with a pipeline of their own
 	};
 
 	struct DrawLists {

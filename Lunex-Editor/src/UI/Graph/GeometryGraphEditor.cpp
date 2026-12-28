@@ -100,6 +100,7 @@ namespace Lunex::UI {
 	bool GeometryGraphEditor::AssetField(Node& node, Pin& pin, float width, bool& changed) {
 		if (pin.Type == PinType::Material) { changed = MaterialField(pin, width); return true; }
 		if (pin.Type != PinType::String) return false;
+		if (node.TypeName == "Geo.Nature") { changed = NatureField(pin, width); return true; }
 		if (pin.Name == "Image") { changed = ImageField(pin, width); return true; }
 		if ((node.TypeName == kObjectInfo || node.TypeName == kSampleTerrain) && pin.Name == "Object") { changed = EntityField(pin, width); return true; }
 		return false;
@@ -124,6 +125,17 @@ namespace Lunex::UI {
 		}
 		if (ImGui::IsItemClicked(ImGuiMouseButton_Right) && !pin.StringValue.empty()) { pin.StringValue.clear(); changed = true; }
 		changed |= AcceptFile(IsImage, pin.StringValue);
+		return changed;
+	}
+
+	bool GeometryGraphEditor::NatureField(Pin& pin, float width) {
+		bool changed = false;
+		if (FileButton(pin.DisplayName().c_str(), pin.StringValue, "Choose or drop", width)) {
+			const std::string file = FileDialogs::OpenFile("Nature (*.lunature)\0*.lunature\0");
+			if (!file.empty()) { pin.StringValue = Stored(file); changed = true; }
+		}
+		if (ImGui::IsItemClicked(ImGuiMouseButton_Right) && !pin.StringValue.empty()) { pin.StringValue.clear(); changed = true; }
+		changed |= AcceptFile([](const std::string& ext) { return ext == ".lunature"; }, pin.StringValue);
 		return changed;
 	}
 

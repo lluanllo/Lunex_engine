@@ -68,6 +68,7 @@ namespace Lunex::VulkanScene {
 		void AddRasterDraw(DrawItem d, const GraphBinding& gb, bool countGraphDraw);
 		// d: with its material. One that has none after all goes in as the others
 		void AddCasterWithHoles(DrawItem d, const GraphBinding& gb);
+		bool DrawsClusters(const GPUMesh& mesh) const;
 		bool WantsCasters() const;
 		// How big the textures of a material are seen on a mesh with these bounds (TextureStreaming)
 		void NoteTextures(const Ref<MaterialAsset>& asset, const GPUMesh& g, const DrawItem& d, const glm::vec3& mn, const glm::vec3& mx);
@@ -85,6 +86,8 @@ namespace Lunex::VulkanScene {
 		float m_ShownPixelsPerUnit = 0.0f;                      // of the image as it is shown, at distance 1
 		float m_PixelsPerUnit = 0.0f, m_LodPixels = 0.0f;   // at distance 1; the error a level may show (0 = none)
 
+		const void* m_LastWind = nullptr;                       // the last record of the wind written, and where
+		int m_WindAt = -1;
 		const float m_Time;   // the graphs' clock: one for the whole view, or no two draws would have equal params
 		std::vector<glm::vec4> m_ParamScratch;
 		std::vector<Ref<Texture2D>> m_TexScratch;

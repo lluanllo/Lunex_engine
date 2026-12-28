@@ -29,6 +29,7 @@ namespace Lunex::VulkanScene {
 				case VertexInput::PositionSkinned:
 					bindings.push_back({ 0, sizeof(GpuVertex), VK_VERTEX_INPUT_RATE_VERTEX });
 					attrs.push_back({ 0, 0, VK_FORMAT_R32G32B32_SFLOAT, offsetof(GpuVertex, Position) });
+					if (input == VertexInput::Position) attrs.push_back({ 9, 0, VK_FORMAT_R16G16B16A16_SFLOAT, offsetof(GpuVertex, Color) });   // (what the wind does to a plant)
 					break;
 				case VertexInput::Quad:
 					bindings.push_back({ 0, sizeof(QuadVertex), VK_VERTEX_INPUT_RATE_VERTEX });

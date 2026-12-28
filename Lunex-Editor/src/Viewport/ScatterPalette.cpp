@@ -32,7 +32,7 @@ namespace Lunex {
 		out << std::setprecision(std::numeric_limits<float>::max_digits10);
 		const ScatterSettings& s = Settings;
 		out << "scatter 1\ngroup " << Group << "\nradius " << s.Radius << "\nspacing " << s.Spacing << "\nscale " << s.Scale.x << ' ' << s.Scale.y
-			<< "\nturn " << s.Turn << "\ntilt " << s.Tilt << "\nalign " << s.Align << "\nsink " << s.Sink << "\nslope " << s.MaxSlope
+			<< "\nturn " << s.Turn << "\ntilt " << s.Tilt << "\nalign " << s.Align << "\nsink " << s.Sink << "\nslope " << s.MaxSlope << "\nkinds " << s.Kinds
 			<< "\nbase " << s.FromBase << "\none " << s.OneSurface << "\nsingle " << s.Single << '\n';
 		for (const ScatterBrush& b : Brushes) {
 			out << "brush " << b.Name << "\nuse " << b.Use << "\nweight " << b.Weight << '\n';
@@ -74,6 +74,7 @@ namespace Lunex {
 			else if (what == "align") number(s.Align, 0.0f, 1.0f);
 			else if (what == "sink") number(s.Sink, -100.0f, 100.0f);
 			else if (what == "slope") number(s.MaxSlope, 0.0f, 180.0f);
+			else if (what == "kinds") number(s.Kinds, 1.0f, 16.0f);
 			else if (what == "base") yes(s.FromBase);
 			else if (what == "one") yes(s.OneSurface);
 			else if (what == "single") yes(s.Single);

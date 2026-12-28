@@ -5,6 +5,7 @@
 #include "Assets/Materials/MaterialGraph.h"
 #include "Assets/Materials/MaterialRegistry.h"
 #include "Project/Project.h"
+#include "Scan.h"
 
 namespace Lunex::Nature {
 
@@ -13,7 +14,7 @@ namespace Lunex::Nature {
 
 	namespace {
 		const char* PatternName(Pattern pattern, Skin skin, Kind kind) {
-			if (skin == Skin::Inside) return kind == Kind::Stem ? "Cut Wood" : "Gills";
+			if (skin == Skin::Inside) return kind == Kind::Stem ? "Cut Wood" : kind == Kind::Plate ? "Wood" : "Gills";
 			switch (pattern) {
 				case Pattern::Bark: return "Bark";
 				case Pattern::SmoothBark: return "Smooth Bark";
@@ -39,34 +40,56 @@ namespace Lunex::Nature {
 		const auto color = [&](ID node, const char* input, const glm::vec3& c) { get(node).FindInput(input)->DefaultValue = glm::vec4(c, 1.0f); };
 
 		const Pattern pattern = part.As<Pattern>(P::Pattern);
-		const bool inside = skin == Skin::Inside, thin = part.Is == Kind::Leaf || part.Is == Kind::Body, needles = pattern == Pattern::Needles && !inside;
+		const bool inside = skin == Skin::Inside, thin = part.Is == Kind::Leaf || part.Is == Kind::Body;
+		const std::shared_ptr<const Scan> scan = inside || part.Scan.empty() ? nullptr : OpenScan(part.Scan, Project::ResolveAssetPath(part.Scan));
+		const bool photo = scan && (part.Is != Kind::Crystal) && scan->Skin != (part.Is == Kind::Leaf), needles = photo ? scan->Mask : pattern == Pattern::Needles && !inside;
 		const float size = part.Get(P::PatternSize), rough = part.Get(P::Roughness), translucent = inside && part.Is == Kind::Stem ? 0.0f : part.Get(P::Translucent);
 
-		const ID output = add(MaterialOutput, 900.0f, 0.0f), bsdf = add(PrincipledBSDF, 380.0f, 0.0f), surface = add(NatureSurfaceNode, -500.0f, 0.0f);
-		get(surface).Properties["Pattern"] = PatternName(pattern, skin, part.Is);
-		color(surface, "Color", part.Colors[0]); color(surface, "Second", part.Colors[1]); color(surface, "Inside", part.Colors[2]); color(surface, "Vein", part.Colors[3]);
-		number(surface, "Size", size); number(surface, "Roughness", rough); number(surface, "Needles", part.Get(P::Lobes));
+		const ID output = add(MaterialOutput, 900.0f, 0.0f), bsdf = add(PrincipledBSDF, 380.0f, 0.0f), surface = add(photo ? NatureScanNode : NatureSurfaceNode, -500.0f, 0.0f);
+		color(surface, "Color", part.Colors[0]); color(surface, "Second", part.Colors[1]); color(surface, "Vein", part.Colors[3]);
+		if (photo) {
+			get(surface).Properties["Scan"] = part.Scan;
+			get(surface).Properties["Mapping"] = part.Is == Kind::Stem || part.Is == Kind::Leaf ? "Around" : "From Three Sides";
+			number(surface, "Tint", part.Get(P::Tint)); number(surface, "Size", size); number(surface, "Relief", part.Get(P::Relief));
+			number(surface, "Roughness", rough / Info(P::Roughness).Default);   // (what the part usually has leaves the photograph as it is)
+		}
+		else {
+			get(surface).Properties["Pattern"] = PatternName(pattern, skin, part.Is);
+			color(surface, "Inside", part.Colors[2]);
+			number(surface, "Size", size); number(surface, "Roughness", rough); number(surface, "Needles", part.Get(P::Lobes));
+		}
 
 		ID last = surface;
 		if (part.Get(P::Growth) > 0.0f && Info(P::Growth).For(part.Is) && !inside) {
 			last = add(NatureGrowthNode, -240.0f, 0.0f);
 			link(surface, "Color", last, "Base"); link(surface, "Roughness", last, "Base Roughness"); link(surface, "Height", last, "Base Height");
 			color(last, "Color", part.Colors[1]);
+			// (moss of a photograph over the photograph of a bark or a stone)
+			if (constexpr const char* moss = "assets/nature/Moss"; photo && OpenScan(moss, Project::ResolveAssetPath(moss))) {
+				const ID green = add(NatureScanNode, -500.0f, 420.0f);
+				get(green).Properties["Scan"] = moss;
+				get(green).Properties["Mapping"] = "From Three Sides";
+				color(green, "Color", part.Colors[1]); color(green, "Second", part.Colors[1]);
+				number(green, "Tint", 0.7f);
+				link(green, "Color", last, "Color");
+			}
 			number(last, "Amount", part.Get(P::Growth)); number(last, "Size", size);
 		}
 		link(last, "Color", bsdf, "Base Color");
 		link(last, "Roughness", bsdf, "Roughness");
 		link(surface, "Light", bsdf, "Ambient Occlusion");
-		if (part.Get(P::Relief) > 0.0f && !needles && pattern != Pattern::Crystal) {
+		if (photo && last == surface) link(surface, "Normal", bsdf, "Normal");
+		else if (part.Get(P::Relief) > 0.0f && !needles && (photo || pattern != Pattern::Crystal)) {
 			const ID bump = add(BumpNode, 80.0f, 320.0f);
 			link(last, "Height", bump, "Height");
 			number(bump, "Strength", 1.0f); number(bump, "Distance", part.Get(P::Relief));
+			if (photo) { link(surface, "Normal", bump, "Normal"); number(bump, "Strength", 0.5f); }
 			link(bump, "Normal", bsdf, "Normal");
 		}
 		// (light goes through: what is behind is seen in it, more at its tip than at its milky root)
-		if (pattern == Pattern::Crystal && translucent > 0.0f) { number(bsdf, "Transmission Weight", translucent); number(bsdf, "IOR", 1.55f); }
-		if (pattern == Pattern::Ore && !inside) number(bsdf, "Metallic", 1.0f);
-		if (pattern == Pattern::Flesh || pattern == Pattern::Crystal) { number(bsdf, "Coat Weight", pattern == Pattern::Crystal ? 0.6f : 0.25f); number(bsdf, "Coat Roughness", 0.12f); }
+		if (!photo && pattern == Pattern::Crystal && translucent > 0.0f) { number(bsdf, "Transmission Weight", translucent); number(bsdf, "IOR", 1.55f); }
+		if (!photo && pattern == Pattern::Ore && !inside) number(bsdf, "Metallic", 1.0f);
+		if (!photo && (pattern == Pattern::Flesh || pattern == Pattern::Crystal)) { number(bsdf, "Coat Weight", pattern == Pattern::Crystal ? 0.6f : 0.25f); number(bsdf, "Coat Roughness", 0.12f); }
 		if (needles) { link(surface, "Alpha", bsdf, "Alpha"); get(output).Properties["Render Method"] = "Dithered"; }
 
 		if (part.Get(P::Glow) > 0.0f && !(inside && part.Is == Kind::Stem)) {
@@ -78,7 +101,7 @@ namespace Lunex::Nature {
 			color(glow, "Color", part.Colors[3]);
 			number(glow, "Strength", part.Get(P::Glow)); number(glow, "Pulse", part.Get(P::Pulse)); number(glow, "Size", size);
 			// (the veins of leaves, rocks and gills are where they are drawn; on the rest they are lines of their own)
-			if (at == GlowAt::Veins && (part.Is == Kind::Leaf || part.Is == Kind::Rock || inside || pattern == Pattern::Crystal)) link(surface, "Marks", glow, "Marks");
+			if (at == GlowAt::Veins && (part.Is == Kind::Leaf && !photo || part.Is == Kind::Rock || inside || !photo && pattern == Pattern::Crystal)) link(surface, "Marks", glow, "Marks");
 			if (at == GlowAt::Edges) link(surface, "Edge", glow, "Edge");
 			link(glow, "Color", bsdf, "Emission Color");
 			link(glow, "Strength", bsdf, "Emission Strength");

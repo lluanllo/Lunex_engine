@@ -509,6 +509,8 @@ namespace Lunex::GameExporter {
 			for (const std::string& relative : EngineRelativePaths(text)) {
 				const fs::path path = (engineDir / relative).lexically_normal();
 				if (fs::is_regular_file(path, ec)) files.Add(engineMount, path);
+				// (a scan of the Nature tool is its folder)
+				else if (fs::is_regular_file(path / "scan.yaml", ec)) for (const auto& entry : fs::directory_iterator(path, ec)) if (entry.is_regular_file(ec)) files.Add(engineMount, entry.path());
 			}
 		}
 

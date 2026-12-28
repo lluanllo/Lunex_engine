@@ -1,5 +1,6 @@
 #include "stpch.h"
 #include "Pieces.h"
+#include "Nature/Scan.h"
 
 #include <algorithm>
 #include <atomic>
@@ -374,6 +375,8 @@ namespace Lunex::Nature {
 		for (const Vertex& v : stone->Vertices) foot = std::min(foot, v.Position.y);
 		const glm::vec3 middle = site.Position - y * ((foot + 2.0f * half * part.Get(P::Sink)) * site.Scale);
 		const float random = Chance(site.Key, 7900);
+		const std::shared_ptr<const Scan> scan = FindScan(part.Scan);
+		const float deep = scan && scan->Skin && !scan->Relief.empty() ? std::min(scan->Depth * part.Get(P::Relief) * part.Get(P::PatternSize) / w.Of.Size, half * site.Scale * 0.2f) : 0.0f;
 		const size_t index = w.SurfaceOf(part, Skin::Outside);
 		Surface& s = w.Out.Surfaces[index];
 		Piece piece;
@@ -389,6 +392,15 @@ namespace Lunex::Nature {
 			const glm::vec3 p = v.Position * site.Scale, n = v.Normal;
 			v.Position = middle + x * p.x + y * p.y + z * p.z;
 			v.Normal = x * n.x + y * n.y + z * n.z;
+			// (the picture falls on it from three sides, as in lnx_nature_box)
+			if (deep > 0.0f) {
+				const glm::vec3 at = v.Position * w.Of.Size / part.Get(P::PatternSize);
+				glm::vec3 side = glm::abs(v.Normal);
+				side = side * side * side * side; side /= side.x + side.y + side.z;
+				const glm::vec2 meters = scan->Meters;
+				const float h = side.x * scan->ReliefAt(glm::vec2(at.z, at.y) / meters) + side.y * scan->ReliefAt(glm::vec2(at.x, at.z) / meters) + side.z * scan->ReliefAt(glm::vec2(at.x, at.y) / meters);
+				v.Position += v.Normal * (h * deep);
+			}
 			v.TexCoords *= site.Scale;
 			v.Color.g *= site.Scale;
 			v.TexCoords1.x = random;

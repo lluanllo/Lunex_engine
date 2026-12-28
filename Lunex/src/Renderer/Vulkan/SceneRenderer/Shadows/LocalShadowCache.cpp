@@ -3,6 +3,7 @@
 
 #include "Renderer/Vulkan/SceneRenderer/Resources/GpuMeshCache.h"
 #include "Renderer/Quality.h"
+#include "Renderer/RenderOptions.h"
 
 namespace Lunex::VulkanScene {
 
@@ -33,8 +34,9 @@ namespace Lunex::VulkanScene {
 		std::vector<ShadowTileKey> tiles(layout.Tiles.size());
 		for (size_t t = 0; t < tiles.size(); t++) {
 			const LocalShadowLayout::Owner& o = layout.Owners[t];
-			// (levels of detail turned off or on: the tiles are drawn again)
-			const uint64_t size = H::Mix(H::Mix(H::kSeed, layout.TileSize), Quality::Get().Detail > 0.0f);
+			// (what chooses the detail turned off or on: the tiles are drawn again)
+			const RenderOptions& options = RenderOptions::Get();
+			const uint64_t size = H::Mix(H::Mix(H::kSeed, layout.TileSize), (Quality::Get().Detail > 0.0f ? 1u : 0u) | (options.VirtualGeometry ? 2u : 0u) | (options.VoxelFoliage ? 4u : 0u));
 			const uint64_t place = H::MixBytes(size, &layout.Tiles[t].Rect, sizeof(glm::vec4));
 			tiles[t] = { layout.Tiles[t].VP, o.LightPos, o.Range, o.Entity, o.Visible, place };
 		}

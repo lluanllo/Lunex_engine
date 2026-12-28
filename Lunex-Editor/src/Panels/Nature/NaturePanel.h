@@ -9,6 +9,7 @@
  * It grows on a worker, with less detail while something is being dragged.
  */
 
+#include "ScanPicker.h"
 #include "Editor/Scene/OpenDocument.h"
 #include "Nature/Grown.h"
 #include "Nature/NatureAsset.h"
@@ -96,6 +97,7 @@ namespace Lunex {
 		std::vector<Other> m_Others;
 		std::optional<Nature::Recipe> m_OthersOf;
 		Scope<class MaterialPreviewRenderer> m_Painter;
+		ScanPicker m_Photos;
 
 		static inline NaturePanel* s_Instance = nullptr;
 	};

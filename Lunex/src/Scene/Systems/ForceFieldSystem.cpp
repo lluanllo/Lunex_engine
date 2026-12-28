@@ -40,7 +40,8 @@ namespace Lunex {
 
 		uint32_t ActsOf(const ForceFieldComponent& c) {
 			return (c.OnBodies ? ForceField::Bodies : 0u) | (c.OnCloth ? ForceField::Cloth : 0u) | (c.OnSoft ? ForceField::Soft : 0u)
-				| (c.OnParticles ? ForceField::Particles : 0u) | (c.OnGas ? ForceField::Gas : 0u) | (c.OnWater ? ForceField::Water : 0u) | (c.OnGround ? ForceField::Ground : 0u);
+				| (c.OnParticles ? ForceField::Particles : 0u) | (c.OnGas ? ForceField::Gas : 0u) | (c.OnWater ? ForceField::Water : 0u) | (c.OnGround ? ForceField::Ground : 0u)
+				| (c.OnPlants ? ForceField::Plants : 0u);
 		}
 	}
 

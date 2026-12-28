@@ -45,13 +45,14 @@ layout(std140, binding = 1) uniform Transform {
 	mat4 u_Transform;
 	mat4 u_NormalMatrix;   // transpose(inverse(u_Transform)), computed on CPU
 	int  u_EntityID;
-	int  u_Skinned;
+	int  u_Skinned;        // 1: bones; 2: a plant in the wind, whose record is u_Bones[0]
 	int  u_DebugBone;      // >= 0: visualize this bone's weights
 };
 
+#include "../../shared/nature_wind.glsl"
 #include "../lib/dualquat.glsl"
 mat4 GetSkinMatrix() {
-	if (u_Skinned == 0) return mat4(1.0);
+	if (u_Skinned != 1) return mat4(1.0);
 	if (dot(a_BoneWeights, vec4(1.0)) + dot(a_BoneWeights2, vec4(1.0)) <= 0.0) return mat4(1.0);   // unweighted: rigid
 	if (IsDualQuat(u_Bones[a_BoneIDs.x])) {   // Preserve Volume
 		DualBlend o = DualStart();
@@ -81,10 +82,10 @@ layout (location = 11) out vec4 v_Color;   // < 0 = debug view off
 void main() {
 	mat4 skin = GetSkinMatrix();
 	vec4 worldPos = u_Transform * (skin * vec4(a_Position, 1.0));
-	Output.FragPos = worldPos.xyz;
-	
 	mat3 normalMatrix = mat3(u_NormalMatrix);
 	vec3 N = normalize(normalMatrix * (mat3(skin) * a_Normal));
+	if (u_Skinned == 2) worldPos.xyz += PlantWind(u_Bones[0][0], worldPos.xyz, u_Transform[3].xyz, length(u_Transform[1].xyz), a_Color);
+	Output.FragPos = worldPos.xyz;
 	Output.Normal = N;
 	Output.TexCoords = a_TexCoords;
 	v_TexCoords1 = a_TexCoords1;

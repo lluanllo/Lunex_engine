@@ -16,6 +16,7 @@
 #include "Renderer/Texture.h"
 #include "Renderer/UniformBuffer.h"
 #include "Log/Log.h"
+#include "Nature/Scan.h"
 #include "Project/Project.h"
 
 #include <stb_image.h>
@@ -187,6 +188,16 @@ namespace Lunex::MaterialGraph {
 				t_Varies = true;
 				auto space = n->Properties.find("Color Space");
 				return glm::vec4(AverageImageColor(path->second, space == n->Properties.end() || space->second != "Non-Color"), 1.0f);
+			}
+			if (t == NatureScanNode) {   // what it looks like on the whole
+				const auto folder = n->Properties.find("Scan");
+				const auto scan = folder == n->Properties.end() ? nullptr : Nature::OpenScan(folder->second, Project::ResolveAssetPath(folder->second));
+				if (!scan) return fallback;
+				t_Varies = true;
+				const Pin* color = n->FindInput("Color");
+				const Pin* tint = n->FindInput("Tint");
+				const float much = tint ? glm::clamp(ConstantOf(graph, *tint, overrides, glm::vec4(0.0f), depth + 1).x, 0.0f, 1.0f) : 0.0f;
+				return glm::vec4(glm::mix(scan->Mean, color ? glm::vec3(ConstantOf(graph, *color, overrides, glm::vec4(scan->Mean, 1.0f), depth + 1)) : scan->Mean, much), 1.0f);
 			}
 			if (t == BlackbodyNode) {
 				const Pin* k = n->FindInput("Temperature");

@@ -42,6 +42,8 @@ namespace Lunex::Nature {
 		float T0 = 0.0f, T1 = 1.0f, Length = 0.0f;   // Length: of the whole stem
 		size_t Surface = 0, FirstIndex = 0, IndexCount = 0;   // its triangles
 		float Sway = 0.0f, Moment = 0.0f;      // of its base (see Builder.h)
+		float Bend = 0.0f;                     // meters its tip goes beyond its base
+		float SwayAt(float t) const { return Sway + Bend * t * t; }   // (T of the whole stem: its forks go with it)
 		float Scale = 1.0f;
 
 		Station At(float t) const;

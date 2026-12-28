@@ -64,12 +64,6 @@ namespace Lunex::Nature {
 			}
 		}
 
-		// Meters the wind takes a point of a stem beyond what it takes its base
-		float SwayAt(const Piece& host, float t) {
-			const float along = (t - host.T0) / std::max(host.T1 - host.T0, 1e-6f);
-			return host.Sway + (host.Of->On == 0 ? 0.0f : 0.05f * host.Length * along * along);
-		}
-
 		void OnStem(const Part& part, const Piece& host, uint64_t seed, float longest, std::vector<Site>& sites) {
 			const bool tip = part.As<Place>(P::Place) == Place::Tip;
 			if (tip && host.T1 < 0.999f) return;
@@ -113,7 +107,7 @@ namespace Lunex::Nature {
 				s.HostRadius = at.Radius;
 				s.HostLength = host.Length;
 				s.Scale = SizeOf(part, key, spread) * host.Scale;
-				s.Sway = SwayAt(host, t);
+				s.Sway = host.SwayAt(t);
 				s.Moment = host.Of->On == 0 ? Chance(key, Spin) : host.Moment + Either(key, Spin) * 0.06f;
 				sites.push_back(s);
 			}
@@ -191,6 +185,39 @@ namespace Lunex::Nature {
 			}
 		}
 
+		// What is born under others does not get to grow. The light comes from above and a little from the sides: each layer
+		// of the crown leaves the ones under it with less
+		void FightForLight(const Part& part, uint64_t seed, std::vector<Site>& sites) {
+			const float shade = part.Get(P::Shade);
+			if (shade <= 0.0f || sites.size() < 40) return;
+			constexpr int kSide = 22;
+			glm::vec3 low(FLT_MAX), high(-FLT_MAX);
+			for (const Site& s : sites) { low = glm::min(low, s.Position); high = glm::max(high, s.Position); }
+			const glm::vec3 size = glm::max(high - low, glm::vec3(1e-3f)) * 1.001f;
+			const auto cell = [&](const glm::vec3& p) { return glm::clamp(glm::ivec3((p - low) / size * static_cast<float>(kSide)), glm::ivec3(0), glm::ivec3(kSide - 1)); };
+			std::vector<float> many(kSide * kSide * kSide, 0.0f), over(kSide * kSide * kSide, 0.0f);
+			const auto at = [](int x, int y, int z) { return (y * kSide + z) * kSide + x; };
+			for (const Site& s : sites) { const glm::ivec3 c = cell(s.Position); many[at(c.x, c.y, c.z)] += s.Scale * s.Scale; }
+			double sum = 0.0;
+			for (int y = kSide - 2; y >= 0; y--) for (int z = 0; z < kSide; z++) for (int x = 0; x < kSide; x++) {
+				float covered = 0.0f, weight = 0.0f;
+				for (int j = -1; j <= 1; j++) for (int i = -1; i <= 1; i++) {
+					const float share = i == 0 && j == 0 ? 2.0f : 1.0f;
+					weight += share;
+					if (x + i < 0 || z + j < 0 || x + i >= kSide || z + j >= kSide) continue;   // (open sky)
+					covered += share * (over[at(x + i, y + 1, z + j)] + many[at(x + i, y + 1, z + j)]);
+				}
+				over[at(x, y, z)] = covered / weight;
+			}
+			for (const Site& s : sites) { const glm::ivec3 c = cell(s.Position); sum += over[at(c.x, c.y, c.z)]; }
+			const float usual = static_cast<float>(sum / sites.size());
+			if (usual <= 0.0f) return;
+			std::erase_if(sites, [&](const Site& s) {
+				const glm::ivec3 c = cell(s.Position);
+				return over[at(c.x, c.y, c.z)] / usual > glm::mix(3.2f, 0.55f, shade) * (0.75f + 0.5f * Chance(Mix(seed, s.Key), 1100));
+			});
+		}
+
 		void Tangents(Surface& s) {
 			std::vector<glm::vec3> along(s.Vertices.size(), glm::vec3(0.0f));
 			for (const std::vector<uint32_t>* list : { &s.Indices, &s.Far.Indices }) for (size_t i = 0; i + 2 < list->size(); i += 3) {
@@ -233,6 +260,7 @@ namespace Lunex::Nature {
 					else OnStem(part, one, Mix(chance, one.Key), longest, sites);
 				}
 			}
+			if (part.On && (part.Is == Kind::Stem || part.Is == Kind::Leaf)) FightForLight(part, chance, sites);
 			hidden[p] = hidden[p] || part.Hidden;
 			const size_t surfaces = out.Surfaces.size();
 			size_t made = 0;

@@ -27,11 +27,11 @@ namespace Lunex {
 		float Pull = 2.0f, Lift = 3.0f;      // Vortex, m/s: inwards and along its axis
 		float Grip = 1.0f;                   // times what the air really pushes a body with
 		bool StoppedByWalls = true;          // something solid and still in between shelters bodies, cloth and soft bodies
-		bool OnBodies = true, OnCloth = true, OnSoft = true, OnParticles = true, OnGas = true, OnWater = true, OnGround = true;
+		bool OnBodies = true, OnCloth = true, OnSoft = true, OnParticles = true, OnGas = true, OnWater = true, OnGround = true, OnPlants = true;
 
 		double Time = 0.0;                   // seconds it has blown (not saved)
 	};
 #define LNX_FORCE_FIELD_FIELDS(F) F(Enabled) F(Strength) F(Falloff) F(Gusts) F(DetailSize) F(Pull) F(Lift) F(Grip) F(StoppedByWalls) \
-	F(OnBodies) F(OnCloth) F(OnSoft) F(OnParticles) F(OnGas) F(OnWater) F(OnGround)
+	F(OnBodies) F(OnCloth) F(OnSoft) F(OnParticles) F(OnGas) F(OnWater) F(OnGround) F(OnPlants)
 
 }

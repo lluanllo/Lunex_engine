@@ -142,6 +142,7 @@ namespace Lunex::Nature {
 			out << YAML::Key << "Colors" << YAML::Value << YAML::BeginSeq;
 			for (const glm::vec3& c : p.Colors) Colour(out, c);
 			out << YAML::EndSeq;
+			if (!p.Scan.empty()) out << YAML::Key << "Scan" << YAML::Value << p.Scan;
 			if (!p.Material.empty()) out << YAML::Key << "Material" << YAML::Value << p.Material;
 			out << YAML::EndMap;
 		}
@@ -168,6 +169,7 @@ namespace Lunex::Nature {
 			p.On = one["On"].as<uint32_t>(0u);
 			p.Name = one["Name"].as<std::string>(p.Name);
 			p.Hidden = one["Hidden"].as<bool>(false);
+			p.Scan = one["Scan"].as<std::string>("");
 			p.Material = one["Material"].as<std::string>("");
 			if (const YAML::Node values = one["Values"]; values && values.IsMap()) for (const auto& v : values)
 				if (const ParamInfo* info = FindParam(v.first.as<std::string>("")))

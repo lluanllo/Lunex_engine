@@ -6,11 +6,14 @@
 #include "Log/Log.h"
 #include "Looks.h"
 #include "NatureAsset.h"
+#include "Scan.h"
 #include "Project/Project.h"
+#include "Renderer/Lod/MeshVoxels.h"
 #include "Resources/Mesh/Model.h"
 
 #include <glm/gtc/constants.hpp>
 
+#include <algorithm>
 #include <chrono>
 #include <cmath>
 
@@ -60,8 +63,19 @@ namespace Lunex::Nature {
 			const Part* part = recipe.Find(s.Part);
 			if (!part || s.Indices.empty()) continue;
 			meshes.push_back(CreateRef<Mesh>(s.Vertices, s.Indices));
-			if (!s.Far.Levels.empty()) meshes.back()->SetLods(CreateRef<MeshLods>(s.Far));
+			if (!s.Far.Levels.empty()) {
+				meshes.back()->SetLods(CreateRef<MeshLods>(s.Far));
+				// (its first level says how large its pieces are)
+				const std::shared_ptr<const Scan> scan = FindScan(part->Scan);
+				const bool stem = part->Is == Kind::Stem;
+				meshes.back()->SetFoliage(CreateRef<Foliage>(Foliage{ s.Far.Levels.front().Error * (stem ? 4.0f : 2.5f), scan && scan->Mask ? scan->Cover : 1.0f }));
+			}
 			slots.push_back(static_cast<uint32_t>(slots.size()));
+			// (the colors of rocks and crystals say something else)
+			if (part->Is != Kind::Rock && part->Is != Kind::Crystal && std::any_of(s.Vertices.begin(), s.Vertices.end(), [](const Vertex& v) { return v.Color.r > 1e-4f || v.Color.b > 1e-4f; })) {
+				meshes.back()->SetSways();
+				grown->Sways = true;
+			}
 			grown->Parts.push_back({ s.Part, s.Of });
 			Ref<MaterialAsset> material;
 			if (before && part->Material.empty())
@@ -74,6 +88,7 @@ namespace Lunex::Nature {
 	}
 
 	std::shared_ptr<Growing> Growing::Start(Recipe recipe) {
+		for (const Part& part : recipe.Parts) if (!part.Scan.empty()) OpenScan(part.Scan, Project::ResolveAssetPath(part.Scan));
 		std::shared_ptr<Growing> job(new Growing(std::move(recipe)));
 		// (it holds itself alive until it ends, even when nobody waits for it any more)
 		if (JobSystem::IsInitialized()) JobSystem::Get().Schedule([job] { job->Run(); }, nullptr, nullptr, JobPriority::Normal);

@@ -53,6 +53,11 @@ namespace Lunex {
 		void SetEntityID(int entityID);
 
 		const std::vector<Ref<Mesh>>& GetMeshes() const { return m_Meshes; }
+		// The wind moves all of it: what the renderers that go model by model can do
+		bool Sways() const {
+			for (const Ref<Mesh>& mesh : m_Meshes) if (!mesh->Sways()) return false;
+			return !m_Meshes.empty();
+		}
 		const std::string& GetDirectory() const { return m_Directory; }
 
 		// Skeletal animation (null / empty for static models)

@@ -41,6 +41,8 @@ namespace Lunex::GeometryNodes {
 		std::function<bool(const std::string& entity, Geo::GeometrySet& geometry, glm::mat4& transform)> ObjectGeometry;
 		// The terrain of an entity (Sample Terrain); no name = the entity of the graph
 		std::function<bool(const std::string& entity, TerrainOfScene& terrain)> ObjectTerrain;
+		// What a .lunature makes (Nature); null = not available
+		std::function<bool(const std::string& recipe, int variation, float size, float detail, Geo::GeometrySet& geometry)> Nature;
 	};
 
 	struct NodeMessage {

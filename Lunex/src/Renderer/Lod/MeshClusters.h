@@ -33,9 +33,26 @@ namespace Lunex {
 	};
 	static_assert(sizeof(MeshCluster) == 64);
 
+	// Foliage seen from far (MeshVoxels.h): 4 x 4 x 4 voxels, those there are. As the GPU reads it (raster/voxel/voxel.glsl)
+	struct VoxelBrick {
+		glm::vec3 Min{ 0.0f };
+		float Size = 0.0f;                // of a voxel
+		uint32_t Mask[2]{};               // bit x + 4 y + 16 z
+		uint32_t First = 0;               // of its voxels, one for each bit that is set
+		float Sway = 0.0f;                // meters a wind of 12 m/s takes it (Nature/Builder.h)
+	};
+	static_assert(sizeof(VoxelBrick) == 32);
+	// A point of the surface that is in it
+	struct MeshVoxel { uint32_t Normal = 0, UV = 0, UV1 = 0, Color[2]{}; };   // octahedral, then half floats
+	static_assert(sizeof(MeshVoxel) == 20);
+
 	struct MeshClusters {
 		std::vector<MeshCluster> Clusters;
 		std::vector<uint32_t> Indices;    // of the mesh's vertices, cluster by cluster
+		// Foliage: from this cluster on they are bricks, and their indices the four corners of each one
+		uint32_t TriangleClusters = 0;
+		std::vector<VoxelBrick> Bricks;
+		std::vector<MeshVoxel> Voxels;
 		uint32_t FinestCount = 0;         // clusters of the mesh's own triangles: no cut has more
 		int Levels = 0;
 
@@ -75,6 +92,7 @@ namespace Lunex {
 
 	struct ClusterRuns {
 		std::vector<ClusterRun> Runs;
+		size_t VoxelRuns = 0;                 // the first one of bricks (none: how many there are)
 		glm::vec4 Bounds{ 0.0f };             // around them all
 		float Errors[kClusterCounts]{};       // Counts[i]: the most clusters of a cut whose error is Errors[i] or more
 		uint32_t Counts[kClusterCounts]{};

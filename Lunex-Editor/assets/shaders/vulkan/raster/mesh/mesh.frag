@@ -1,6 +1,6 @@
 // Fragment:
 // Classic PBR material (maps + parameters from the material asset) into the G-buffer
-// Compiled with: CUT (into a shadow map: only where there is something), DECAL (over what is there)
+// Compiled with: CUT (into a shadow map: only where there is something), DECAL (over what is there), VOXEL (bricks of voxels: foliage from far)
 
 #include "../lib/common.glsl"
 #include "../lib/shading.glsl"
@@ -16,6 +16,8 @@ layout(set = 1, binding = 6) uniform sampler2D tLayered;
 
 #ifdef DECAL
 #define MAP(image) DecalTexture(image, uv)
+#elif defined(VOXEL)
+#define MAP(image) VoxelTexture(image, uv)
 #else
 #define MAP(image) texture(image, uv, F.Jitter.z)
 #endif
@@ -30,11 +32,14 @@ void main() {
 #ifdef DECAL
 	DecalBegin();
 #endif
+#ifdef VOXEL
+	VoxelBegin();
+#endif
 	Material m = M[P.Material];
 	vec2 uv = vUV * m.UV.xy + m.UV.zw;
 	vec4 albedo = m.Albedo;
 	if (m.Maps.x != 0) { vec4 t = MAP(tAlbedo); albedo.rgb *= t.rgb; albedo.a *= t.a; }   // sRGB texture: linear already
-#ifndef DECAL
+#if !defined(DECAL) && !defined(VOXEL)
 	if (albedo.a < 0.5) discard;
 #endif
 
@@ -44,7 +49,7 @@ void main() {
 		n.xy *= m.Params.z;
 		N = normalize(mat3(normalize(vTangent), normalize(vBitangent), N) * normalize(n));
 	}
-#ifndef DECAL
+#if !defined(DECAL) && !defined(VOXEL)
 	if (!gl_FrontFacing) N = -N;
 #endif
 

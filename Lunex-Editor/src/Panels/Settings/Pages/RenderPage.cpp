@@ -89,6 +89,12 @@ namespace Lunex {
 			PropertySlider("Traced Resolution", quality.TracedResolution, 0.25f, 1.0f, "x %.2f", "Resolution of the path traced image (with DLSS ray reconstruction, a mode of less resolution when this asks for it)");
 			PropertySlider("Raster Resolution", quality.RasterResolution, 0.25f, 1.0f, "x %.2f", "Resolution of the rasterized image when Anti-Aliasing is DLSS or the Lunex upscaler: a mode of less resolution when this asks for it");
 			PropertySlider("Mesh Detail", quality.Detail, 0.0f, 4.0f, "x %.2f", "Levels of detail of the meshes far away (rasterizer on Vulkan): 1 swaps them when the difference is under a pixel, more is finer, 0 always draws them whole");
+			PropertyCheckbox("Virtual Geometry", RenderOptions::Get().VirtualGeometry,
+				"Meshes of thousands of triangles are drawn by groups, each with the triangles its size on screen needs, and those hidden are left out (rasterizer on Vulkan). "
+				"Off: one level of detail for the whole mesh. The view \"Triangle groups\" shows them. Saved with the project");
+			PropertyCheckbox("Voxel Foliage", RenderOptions::Get().VoxelFoliage,
+				"The leaves and twigs of the plants made in Nature turn into voxels from afar: they keep the volume of the crown and cost less (rasterizer on Vulkan). "
+				"Off: fewer and larger leaves. Saved with the project");
 			PropertySlider("Gas Resolution", quality.GasResolution, 0.3f, 1.5f, "x %.2f", "Voxels of fires, smokes and explosions along a side (Vulkan): half of them cost an eighth");
 			bool vsync = Application::Get().GetWindow().IsVSync();
 			if (PropertyCheckbox("VSync", vsync, "Enable vertical synchronization"))

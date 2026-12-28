@@ -15,6 +15,11 @@ namespace Lunex {
 		bool TextureStreaming = true;
 		float VideoMemoryLimit = 0.9f;   // of what the system lets the process have
 
+		// Vulkan rasterizer: large meshes drawn by groups of triangles, each at the detail its size on screen needs
+		// (Lod/MeshClusters.h), and foliage as voxels from afar (Lod/MeshVoxels.h). Without them, whole levels of detail
+		bool VirtualGeometry = true;
+		bool VoxelFoliage = true;
+
 		static RenderOptions& Get() {
 			static RenderOptions s_Options;
 			return s_Options;
