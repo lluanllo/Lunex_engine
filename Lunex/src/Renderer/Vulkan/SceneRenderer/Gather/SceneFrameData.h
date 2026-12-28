@@ -34,10 +34,11 @@ namespace Lunex::VulkanScene {
 		bool Skinned = false;
 		uint64_t PoseVersion = 0;               // changes with the pose (0 = not known: it may be another every frame)
 		int PrevModel = -1;                     // last frame's model in the bones buffer (-1 = did not move)
-		int PrevBones = -1;                     // last frame's skinning matrices in it (-1 = same pose)
+		int PrevBones = -1;                     // last frame's skinning matrices in it (-1 = same pose). Without bones: the wind of a plant (-1 = none)
 		bool TrackMotion = true;                // false: no motion vectors (mesh particles: no identity across frames)
 		VkDescriptorSet Textures = VK_NULL_HANDLE;
 		VkPipeline Pipeline = VK_NULL_HANDLE;   // graph material pipeline (null = classic)
+		VkPipeline Voxels = VK_NULL_HANDLE;     // the same material for the clusters that are bricks (foliage)
 		VkPipeline BackFaces = VK_NULL_HANDLE;  // blended graph material: far side, drawn first
 		uint32_t ParamsOffset = 0;              // graph params (dynamic offset)
 		VkPipeline CutSun = VK_NULL_HANDLE, CutLocal = VK_NULL_HANDLE;   // caster with holes: its material says where (null = whole)
@@ -53,6 +54,7 @@ namespace Lunex::VulkanScene {
 	// Graph material of an asset for one draw (no pipeline and no Compiled = use the classic path)
 	struct GraphBinding {
 		VkPipeline Pipeline = VK_NULL_HANDLE, BackFaces = VK_NULL_HANDLE;
+		const MaterialGraph::CompiledGraph* Opaque = nullptr;   // raster: what Pipeline was made from, if it goes to the G-buffer
 		VkDescriptorSet Textures = VK_NULL_HANDLE;
 		uint32_t ParamsOffset = 0;
 		bool Forward = false;

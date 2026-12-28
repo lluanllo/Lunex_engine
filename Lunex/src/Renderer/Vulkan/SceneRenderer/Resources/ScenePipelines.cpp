@@ -263,6 +263,7 @@ namespace Lunex::VulkanScene {
 			local.VS = s ? localSkinVS : localVS;
 			(s ? ShadowLocalSkinnedPipe : ShadowLocalPipe) = CreatePipeline(local);
 		}
+		if (VulkanContext::Get().HasIndirectClusters()) CreateVoxelPipelines();
 		// Casters with holes: without them (they do not build) their shadow is whole
 		const std::string cutVS = RasterShaderSource("mesh/mesh.vert");
 		m_CutVS[0][0] = CompileModule(cutVS, VS, "cut_sun.vert", { "SUN" });
@@ -289,6 +290,33 @@ namespace Lunex::VulkanScene {
 		for (VkShaderModule m : { meshFS, skyFS, lightingFS, gridFS, shadowVS, shadowSkinVS, outlineFS, maskVS, maskSkinVS, maskFS, wireFS, localVS, localSkinVS, weightVS, weightFS })
 			DestroyModule(m);
 		return true;
+	}
+
+	// Optional: without them foliage is drawn at the levels of its mesh
+	void ScenePipelines::CreateVoxelPipelines() {
+		const std::string vert = RasterShaderSource("voxel/voxel.vert");
+		m_VoxelVS = CompileModule(vert, VS, "voxel.vert", { "ADDRESSES" });
+		const VkShaderModule fs = CompileModule(RasterShaderSource("mesh/mesh.frag"), FS, "mesh_voxel.frag", { "VOXEL" }), depth = CompileModule(RasterShaderSource("voxel/voxel_depth.frag"), FS, "voxel_depth.frag", { "ADDRESSES" }),
+			groups = CompileModule(RasterShaderSource("voxel/voxel_groups.frag"), FS, "voxel_groups.frag", { "ADDRESSES" }), sun = CompileModule(vert, VS, "voxel_sun.vert", { "SUN", "ADDRESSES" }), local = CompileModule(vert, VS, "voxel_local.vert", { "LOCAL", "ADDRESSES" });
+		if (m_VoxelVS && fs) VoxelPipe = CreatePipeline(GBufferPass(m_VoxelVS, fs, VertexInput::None));
+		for (const bool isLocal : { false, true }) {
+			PipelineDesc d;
+			d.VS = isLocal ? local : sun; d.FS = depth;
+			d.Depth = kDepthFormat;
+			d.DepthTest = true; d.DepthWrite = true;
+			d.ClipControl = true;
+			d.Layout = Layout;
+			if (d.VS && d.FS) (isLocal ? ShadowVoxelLocalPipe : ShadowVoxelPipe) = CreatePipeline(d);
+		}
+		if (m_VoxelVS && groups) {
+			PipelineDesc d = LDRPass(m_VoxelVS, groups);
+			d.BlendMode = Blend::Alpha;
+			d.DepthTest = true;
+			d.DepthCompare = VK_COMPARE_OP_LESS_OR_EQUAL;
+			d.ClipControl = true;
+			VoxelGroupPipe = CreatePipeline(d);
+		}
+		for (VkShaderModule m : { fs, depth, groups, sun, local }) DestroyModule(m);
 	}
 
 	bool ScenePipelines::CreatePostPipelines() {
@@ -610,6 +638,24 @@ namespace Lunex::VulkanScene {
 		DestroyModule(fs);
 		m_GraphMs += std::chrono::duration<float, std::milli>(std::chrono::steady_clock::now() - began).count();
 		return gp;
+	}
+
+	VkPipeline ScenePipelines::GetGraphVoxels(const MaterialGraph::CompiledGraph& compiled) {
+		if (!m_VoxelVS || !ShadowVoxelPipe || !ShadowVoxelLocalPipe) return VK_NULL_HANDLE;
+		const uint64_t key = compiled.CodeHash * 4 ^ 0x566F78656C735Full;
+		GraphPipeline& gp = m_GraphPipes[key];
+		if (gp.Pipeline || gp.Failed) return gp.Pipeline;
+		if (GraphBudgetMs >= 0.0f && m_GraphMs > GraphBudgetMs) { m_GraphsWaiting.insert(key); return VK_NULL_HANDLE; }
+		const auto began = std::chrono::steady_clock::now();
+		char name[64];
+		snprintf(name, sizeof(name), "graph_%016llx_vox.frag", static_cast<unsigned long long>(compiled.CodeHash));
+		if (const VkShaderModule fs = CompileModule(RasterShaderSource("material/graph_begin.glsl") + compiled.ScreenCode() + RasterShaderSource("material/graph_end.glsl"), FS, name, { "VOXEL" }, true)) {
+			gp.Pipeline = CreatePipeline(GBufferPass(m_VoxelVS, fs, VertexInput::None));
+			DestroyModule(fs);
+		}
+		gp.Failed = !gp.Pipeline;
+		m_GraphMs += std::chrono::duration<float, std::milli>(std::chrono::steady_clock::now() - began).count();
+		return gp.Pipeline;
 	}
 
 	const DecalPipeline& ScenePipelines::GetDecal(const MaterialGraph::CompiledGraph* compiled, int channels) {

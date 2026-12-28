@@ -19,8 +19,13 @@
 // (its picture is in X and Y, as on a wall: what is made from the position, bricks or stripes, is seen as it is)
 #define LNX_OBJPOS vec3(LNX_UV - 0.5, (LNX_MODEL_INV * vec4(LNX_POS, 1.0)).y)
 #else
+#ifdef VOXEL
+#define LNX_TEXTURE(s, uv) VoxelTexture(s, uv)
+#define LNX_NORMAL vNormal
+#else
 #define LNX_TEXTURE(s, uv) texture(s, uv, F.Jitter.z)
 #define LNX_NORMAL ((gl_FrontFacing ? 1.0 : -1.0) * normalize(vNormal))
+#endif
 #define LNX_MODEL Inst[vInstance].Model
 #define LNX_MODEL_INV inverse(Inst[vInstance].Model)
 #define LNX_OBJECT_ID float(Inst[vInstance].Ids.x)

@@ -62,6 +62,9 @@ namespace Lunex {
 		bool Generated = false;
 		std::vector<Ref<MaterialAsset>> GeneratedMaterials;
 
+		// Runtime: the air around a plant, now and one frame ago (one matrix: shaders/shared/nature_wind.glsl). Null: still
+		std::shared_ptr<const std::vector<glm::mat4>> Wind;
+
 		// Runtime: drawn instead of MeshModel while it is broken (neither saved nor copied)
 		std::shared_ptr<const MeshPieces> Pieces;
 		const Ref<Model>& DrawnModel() const { return Pieces ? Pieces->Shown : MeshModel; }

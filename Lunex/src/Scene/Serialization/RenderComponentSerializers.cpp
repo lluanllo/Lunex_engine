@@ -210,11 +210,13 @@ namespace Lunex::ComponentSerializers::Entries {
 			[](YAML::Emitter& out, NatureComponent& c) {
 				out << YAML::Key << "Recipe" << YAML::Value << Project::StoredAssetPath(c.Recipe);
 				if (c.Variation) out << YAML::Key << "Variation" << YAML::Value << c.Variation;
+				if (c.Wind != 1.0f) out << YAML::Key << "Wind" << YAML::Value << c.Wind;
 			},
 			[](const YAML::Node& node, Entity entity) {
 				auto& c = entity.AddOrReplaceComponent<NatureComponent>();
 				Read(node, "Recipe", c.Recipe, "NatureComponent");
 				c.Variation = node["Variation"].as<int>(0);
+				c.Wind = node["Wind"].as<float>(1.0f);
 			});
 	}
 

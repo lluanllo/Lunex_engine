@@ -146,6 +146,16 @@ namespace Lunex::Geo::ModelConversion {
 	}
 
 	GeoMesh FromModel(const Model& model, const std::vector<std::string>& materials) {
+		std::vector<Triangles> parts;
+		const auto& slots = model.GetSubmeshMaterialIndices();
+		for (size_t m = 0; m < model.GetMeshes().size(); m++) {
+			const Mesh& source = *model.GetMeshes()[m];
+			parts.push_back({ source.GetVertices().data(), source.GetVertices().size(), &source.GetIndices(), m < slots.size() ? slots[m] : 0 });
+		}
+		return FromTriangles(parts, materials);
+	}
+
+	GeoMesh FromTriangles(const std::vector<Triangles>& parts, const std::vector<std::string>& materials) {
 		GeoMesh mesh;
 		std::vector<glm::vec3> normals;
 		std::map<std::tuple<float, float, float>, int> welded;
@@ -154,14 +164,11 @@ namespace Lunex::Geo::ModelConversion {
 		bool hasUV1 = false, hasColor = false;
 		std::vector<uint8_t> smooth;
 		std::vector<int32_t> materialIndex;
-		const auto& submeshMaterials = model.GetSubmeshMaterialIndices();
-		for (size_t m = 0; m < model.GetMeshes().size(); m++) {
-			const Mesh& source = *model.GetMeshes()[m];
-			const auto& vertices = source.GetVertices();
-			const auto& indices = source.GetIndices();
-			const uint32_t materialSlot = m < submeshMaterials.size() ? submeshMaterials[m] : 0;
-			std::vector<int> point(vertices.size());
-			for (size_t v = 0; v < vertices.size(); v++) {
+		for (const Triangles& part : parts) {
+			const Vertex* vertices = part.Vertices;
+			const auto& indices = *part.Indices;
+			std::vector<int> point(part.VertexCount);
+			for (size_t v = 0; v < part.VertexCount; v++) {
 				const glm::vec3& p = vertices[v].Position;
 				auto [it, added] = welded.try_emplace({ p.x, p.y, p.z }, 0);
 				if (added) it->second = mesh.AddPoint(p);
@@ -185,7 +192,7 @@ namespace Lunex::Geo::ModelConversion {
 					if (l > 1e-20f && glm::dot(vertices[k].Normal, n / l) < 0.9998f) isSmooth = true;
 				}
 				smooth.push_back(isSmooth ? 1 : 0);
-				materialIndex.push_back(static_cast<int32_t>(materialSlot));
+				materialIndex.push_back(static_cast<int32_t>(part.Slot));
 			}
 		}
 		ModelNormals::Keep(mesh, normals, smooth);

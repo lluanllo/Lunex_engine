@@ -23,6 +23,7 @@ namespace Lunex::Inspectors {
 			ComponentDrawer::BeginIndent();
 			PropertyAssetPath("Recipe", c.Recipe, { Nature::kAssetExtension });
 			PropertyInt("Variation", c.Variation, 0.05f, 0, 9999, "Another one of its kind. Those with the same number share their mesh: a forest needs few");
+			PropertySlider("Wind", c.Wind, 0.0f, 3.0f, "%.2f", "How much the air moves it. There is always a breeze; a Force Field of wind gives it more");
 			if (c.Missing) TextWrapped("There is no such file.", TextVariant::Muted);
 			if (!c.Recipe.empty() && !c.Missing) {
 				if (ButtonBlock("Edit In Nature", ButtonVariant::Primary)) NaturePanel::Open(Project::ResolveAssetPath(c.Recipe));

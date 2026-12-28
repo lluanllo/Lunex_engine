@@ -86,6 +86,18 @@ After `Upscale`, the view targets are at output size (`ViewTargets::SwapToOutput
 - Needs `VulkanContext::HasIndirectClusters`; without it, or with `LUNEX_NO_CLUSTERS=1`, large meshes go back to whole levels (`LodsOfClusters`).
 - Measured (RTX 4070 Laptop, i9-13900H, 1920x1080, medians of 120 frames, 144 rocks that add up to about 300 million triangles): 160 ms of GPU without levels, 23.2 with whole levels, 8.6 with groups (2.8 million triangles drawn); CPU 1.35 and 1.3 ms. The same field with rocks of 14 thousand triangles (2 million in all): 6.3 ms.
 
+**Voxel foliage (Vulkan raster).**
+
+- Problem: leaves are loose pieces. A simplifier can only delete them, so crowns empty from afar. A mesh with `Mesh::SetFoliage` (`Nature/Grown.cpp` sets it on the leaves and stems of a plant) gets, beyond its near triangles, bricks of 4x4x4 voxels (`Renderer/Lod/MeshVoxels.{h,cpp}`, `BuildVoxelClusters`): triangles, a middle level, then levels of voxels of doubling size, in the same hierarchy as the groups, at most `kClusterBricks` = 128 bricks each.
+- A voxel holds how much of it is covered, its normal and what its material needs. Its error is `kError` = 0.7 of its size, so with one pixel allowed voxels are about 0.7 to 1.4 pixels of the internal image.
+- Each brick is drawn as the rectangle that covers it: every pixel follows its ray to the first voxel it meets and writes that depth (`voxel/voxel.vert`, `voxel/voxel.glsl`, `lib/voxel_inputs.glsl`).
+- Same culling as the groups (`ClusterCulling::AddJobs`). Shadows of foliage use `kFoliageShadowError` = 4 texels, all others `kShadowError` = 1.5. Shaders: `assets/shaders/vulkan/raster/voxel/` and `lib/voxel_inputs.glsl`. The material graph of the leaf runs on voxels too. The cache is in the same `.lcl` files (now `4LCL`; older ones are made again).
+- Switches: Settings > Render > Quality, "Virtual Geometry" (triangle groups) and "Voxel Foliage" (`RenderOptions::VirtualGeometry`, `VoxelFoliage`, saved in the project). They act at once. Without them the mesh goes back to its whole levels.
+- Limits: Vulkan raster only (the path tracer uses the levels of `Nature/Parts/Far.cpp`; OpenGL draws the whole mesh). Only plants of the Nature tool (imported meshes have no such option). Alpha dissolve is ignored on voxels.
+- Measured (RTX 4070 Laptop, i9-13900H, 1920x1080 with DLSS, medians of 200 frames, forest of 400 plants), without -> with voxels: GPU 31.7 -> 21.9 ms from near and 8.8 -> 7.1 ms from far; sun shadow 19.5 -> 9.9 and 3.3 -> 1.1; triangles 17.5 -> 3.5 million and 2.9 -> 0.8 million. CPU goes up: 3.1 -> 4.6 and 2.75 -> 3.6 ms.
+
+**Wind on plants.** `PlantWind` (`assets/shaders/shared/nature_wind.glsl`) moves vertices in the G-buffer, shadow and voxel vertex shaders of the Vulkan raster and in the OpenGL raster. `NatureSystem` sets `MeshComponent::Wind`: a light breeze, changed by the force fields that act on plants, times `NatureComponent::Wind`. The vertex color says how much it moves: red how far it leans, green its phase, blue the trembling of a leaf. It is not in the path tracer, nor in the OpenGL shadows.
+
 **Levels for the rays.** Every object is traced at the whole level its view would draw (`PathTraceItem::Lod`, `LevelStructure` in `PathTracer/Stages/InstanceStage.cpp`): a bottom level structure for each level in use, over the same vertices, so the shaders know nothing of it. While the wanted one waits for its turn to be built (`kSwitchTriangles` in a frame), the nearest one that is there is used. What glows, cut-outs with an opacity micromap and dynamic meshes are traced whole. Skinned meshes have one structure each, built again when their level changes: finer at once, coarser after 20 frames (`ChangeLevel` in `Stages/SkinningStage.cpp`).
 
 **Poses of what is far.** A skinned mesh that looks small, or is out of the picture, is posed and refitted every 2, 3 or 4 frames (`FramesPerPose`, option `PathTracer.SlowFarPoses`). Its transform still moves every frame. Each entity has its own turn, so the cost is spread. Measured with 50 characters near the camera, path traced at 1080p with DLSS Balanced on an RTX 4070 Laptop: 2.11 to 1.71 ms (one run each).
@@ -297,6 +309,8 @@ Surfaces rougher than `TracedReflectionRoughness` keep the reflection of the pro
 | Decals | no | Done | Done |
 | MSAA under Vulkan, render graph | none | none | none |
 
+**Contact shadows and thin things.** Something is taken to be at most as deep as it is seen wide (`IsDeep` in `vulkan/raster/lib/contact_shadow.glsl`, `ContactIsDeep` in `opengl/lib/contact_shadow.glsl`), so leaves and grass blades cast no thick patches.
+
 **2D scene geometry under Vulkan** (sprites, circles, `TextComponent`, billboard particles) is submitted by `SceneRenderSystem::RenderPostLightingRuntime`, which the host must call before `VulkanSceneRenderer::Render`: the editor does it in `ViewportRenderPasses.cpp`, the game in `RuntimeLayer::RenderVulkan`.
 
 ## Shaders
@@ -393,7 +407,7 @@ Rules:
 |---|---|---|
 | `PostProcessConfig` (used by both APIs) | `PostProcessPreferences` | |
 | `PathTracerConfig` inside it | `PostProcessPreferences.PathTracer` | versioned (`kVersion` = 2); a file without `Version` gets old defaults upgraded; `DebugView` is not restored |
-| `RenderOptions`, frustum culling (OpenGL) | `Rendering` | |
+| `RenderOptions` (with `VirtualGeometry`, `VoxelFoliage`), frustum culling (OpenGL) | `Rendering` | |
 | `QualityConfig` (used by both APIs) | `Quality` | factors over the values of the others: see below |
 | `ShadowConfig` (`ShadowSystem::GetConfig`) | saved in the **scene** file, `GlobalShadows` | `SceneSettingsSerializer.cpp`, versioned: without `Version` the old default distance (200) becomes 100 |
 

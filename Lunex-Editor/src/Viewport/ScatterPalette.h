@@ -25,6 +25,7 @@ namespace Lunex {
 		float Align = 1.0f;              // 0: upright, 1: as the surface
 		float Sink = 0.0f;               // m into the surface
 		float MaxSlope = 60.0f;          // degrees from the horizontal; steeper surfaces take none
+		float Kinds = 4.0f;              // Nature: how many different ones of each plant (each is a mesh of its own)
 		bool FromBase = true;            // the lowest point of the object on the surface, else its origin
 		bool OneSurface = false;         // a stroke stays on the object it began on
 		bool Single = false;             // one per click, exactly under the mouse

@@ -8,7 +8,7 @@
  * What the vertices carry besides their position, normal and image coordinates (NatureLooks and the wind read it):
  *   TexCoords    leaves: 0..1 across and along; stems: turns around, and meters along; rocks: meters from two sides
  *   TexCoords1   x: a number of its own for each piece, 0..1. y: 0 at its base, 1 at its tip (stems: their radius)
- *   Color        plants: how far the wind takes it (meters, by its branch), the moment of its branch, how much it
+ *   Color        plants: how far a wind of 12 m/s takes it (meters), the moment of its leaf, how much it
  *                trembles (meters; stems do not, and have there how far along they are, 0 to -1), and the light that
  *                gets there (0..1).
  *                rocks and crystals: hollow (0) to edge (1), meters across its layers (crystals: height 0..1), how near

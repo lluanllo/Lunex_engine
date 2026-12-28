@@ -194,6 +194,24 @@ namespace {
 		Check(emitters.size() == 1 && emitters[0].Gas.Flow > 0.0f && Near(emitters[0].Gas.Smoke, 0.5f) && !emitters[0].ShowSprite, "an emitter that feeds the gas and is not drawn");
 	}
 
+	// The Nature node: what the scene makes of its recipe, whole or as an instance to put on points
+	void TestNature() {
+		TestGraph g;
+		const ID nature = g.Add("Geo.Nature");
+		g.Graph.FindNode(nature)->FindInput("Recipe")->StringValue = "Nature/Oak.lunature";
+		g.Set(nature, "Variation", 3.0f);
+		g.Run(nature);
+		Check(!g.Result.Errors.empty(), "without a scene to make it, it says so");
+		std::string asked;
+		int variation = 0;
+		g.Settings.Nature = [&](const std::string& recipe, int which, float, float, GeometrySet& made) { asked = recipe; variation = which; made.SetMesh(MeshPrimitives::Cube(glm::vec3(1.0f), 2, 2, 2)); return true; };
+		g.Run(nature);
+		Check(g.Result.Errors.empty() && asked == "Nature/Oak.lunature" && variation == 3 && g.Result.Geometry.HasMesh() && g.Result.Geometry.Mesh()->Positions.size() == 8, "the plant comes out as a mesh");
+		g.Set(nature, "As Instance", 1.0f);
+		g.Run(nature);
+		Check(g.Result.Errors.empty() && !g.Result.Geometry.HasMesh() && g.Result.Geometry.HasInstances() && g.Result.Geometry.InstancesData()->Count() == 1, "or as one instance");
+	}
+
 	// What the starters for curves make, on flat ground and on a slope
 	void TestCurveGraphs() {
 		auto heights = std::make_shared<Terrain::Heightfield>(33, 64.0f);
@@ -233,6 +251,7 @@ namespace {
 
 	int Run() {
 		TestCurveGraphs();
+		TestNature();
 		TestSearch();
 		TestRaycast();
 		TestProximityAndSample();

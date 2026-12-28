@@ -27,7 +27,7 @@ namespace Lunex::Nature {
 	// Every number a part may have. Which ones mean something for a kind, their limits and their names: Params()
 	enum class P : uint8_t {
 		// Where its pieces go
-		Place, Amount, Group, Arrange, Turn, From, To, Area, FacingUp, Angle, AngleEnd, AngleVary, SizeVary, Sink,
+		Place, Amount, Group, Arrange, Turn, From, To, Area, FacingUp, Angle, AngleEnd, AngleVary, SizeVary, Sink, Shade,
 		// Size
 		Length, Radius, Width, Depth, Thick,
 		// Stems
@@ -44,7 +44,7 @@ namespace Lunex::Nature {
 		// Crystals
 		Habit, Sides, TipLength, Uneven, Steps,
 		// How it looks
-		Pattern, PatternSize, Relief, Roughness, Translucent, Glow, GlowAt, Pulse, Growth,
+		Tint, Pattern, PatternSize, Relief, Roughness, Translucent, Glow, GlowAt, Pulse, Growth,
 		Detail,
 		Count
 	};
@@ -97,6 +97,7 @@ namespace Lunex::Nature {
 		Curve Sizes;                     // how large each piece is by its place on what it grows on
 		Curve Profile;                   // how thick a piece is along itself
 		std::array<glm::vec3, 4> Colors{};   // main, second, inside (cuts, undersides), glow
+		std::string Scan;                // folder of a photograph it is made of (Scan.h); "" = drawn by its Pattern
 		std::string Material;            // a .lumat instead of the look made here ("" = the look)
 
 		float Get(P id) const { return Values[static_cast<size_t>(id)]; }

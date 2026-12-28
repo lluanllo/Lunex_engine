@@ -46,6 +46,7 @@ namespace Lunex::UI {
 		bool AssetField(Graph::Node& node, Graph::Pin& pin, float width, bool& changed);
 		bool MaterialField(Graph::Pin& pin, float width);
 		bool ImageField(Graph::Pin& pin, float width);
+		bool NatureField(Graph::Pin& pin, float width);
 		bool EntityField(Graph::Pin& pin, float width);
 		bool CanvasDrop(Graph::NodeGraph& graph, const ImGuiPayload& payload, const glm::vec2& at);
 

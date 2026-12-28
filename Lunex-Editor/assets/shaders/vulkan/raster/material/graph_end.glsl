@@ -5,11 +5,14 @@ void main() {
 #ifdef DECAL
 	DecalBegin();
 #endif
+#ifdef VOXEL
+	VoxelBegin();
+#endif
 	LnxBSDF gm = lnx_evaluate_graph();
 #ifdef CUT
 	if (gm.Alpha < 0.5) discard;
 #else
-#if !defined(FORWARD) && !defined(DECAL)
+#if !defined(FORWARD) && !defined(DECAL) && !defined(VOXEL)   // (what a voxel has of holes, it was made with)
 	if (gm.Alpha < 0.5) discard;
 #endif
 	float metallic = clamp(gm.Metallic, 0.0, 1.0);

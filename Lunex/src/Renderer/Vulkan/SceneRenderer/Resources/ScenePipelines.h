@@ -46,6 +46,8 @@ namespace Lunex::VulkanScene {
 		// Node graph material for (code, forward, skinned)
 		const GraphPipeline& GetGraph(const MaterialGraph::CompiledGraph& compiled, bool forward, bool skinned);
 		// The holes of one in the shadow maps
+		// The same material over bricks of voxels, into the G-buffer (null: it is not ready)
+		VkPipeline GetGraphVoxels(const MaterialGraph::CompiledGraph& compiled);
 		const CutPipeline& GetGraphCut(const MaterialGraph::CompiledGraph& compiled, bool skinned);
 		// `compiled`: null, the classic material. `channels`: 1 color, 2 normal, 4 surface
 		const DecalPipeline& GetDecal(const MaterialGraph::CompiledGraph* compiled, int channels);
@@ -80,6 +82,7 @@ namespace Lunex::VulkanScene {
 
 		// ---- Meshes (G-buffer) and deferred lighting ----
 		VkPipeline MeshPipe = VK_NULL_HANDLE, SkinnedPipe = VK_NULL_HANDLE;
+		VkPipeline VoxelPipe = VK_NULL_HANDLE, ShadowVoxelPipe = VK_NULL_HANDLE, ShadowVoxelLocalPipe = VK_NULL_HANDLE, VoxelGroupPipe = VK_NULL_HANDLE;   // foliage from far
 		VkPipeline LightingPipe = VK_NULL_HANDLE, SkyPipe = VK_NULL_HANDLE;   // lighting pass: HDR + reflection weight + ambient reflection
 		VkPipeline ShadowPipe = VK_NULL_HANDLE, ShadowSkinnedPipe = VK_NULL_HANDLE;
 		VkPipeline ShadowLocalPipe = VK_NULL_HANDLE, ShadowLocalSkinnedPipe = VK_NULL_HANDLE;
@@ -116,10 +119,12 @@ namespace Lunex::VulkanScene {
 		PipelineDesc HDRPass(VkShaderModule vs, VkShaderModule fs, VertexInput input) const;
 		PipelineDesc GBufferPass(VkShaderModule vs, VkShaderModule fs, VertexInput input) const;
 		PipelineDesc LightingPass(VkShaderModule fs) const;
+		void CreateVoxelPipelines();
 		CutPipeline MakeCut(VkShaderModule fs, bool skinned) const;
 		PipelineDesc LDRPass(VkShaderModule vs, VkShaderModule fs) const;
 
 		VkShaderModule m_MeshVS = VK_NULL_HANDLE, m_MeshSkinVS = VK_NULL_HANDLE;   // kept for graph materials
+		VkShaderModule m_VoxelVS = VK_NULL_HANDLE;
 		VkShaderModule m_CutVS[2][2] = {};              // [skinned][local], too
 		VkShaderModule m_FullscreenVS = VK_NULL_HANDLE, m_PostVS = VK_NULL_HANDLE;
 		VkShaderModule m_Modules2D[kKinds2D * 2] = {};   // per Kind2D: vs, fs

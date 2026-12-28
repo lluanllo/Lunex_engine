@@ -8,7 +8,7 @@
 #extension GL_EXT_buffer_reference2 : require
 #extension GL_EXT_scalar_block_layout : require
 #endif
-#ifdef ADDRESSES   // (buffers by their address)
+#if defined(ADDRESSES) || defined(VOXEL)   // (buffers by their address)
 #extension GL_EXT_buffer_reference : require
 #extension GL_EXT_buffer_reference_uvec2 : require
 #endif

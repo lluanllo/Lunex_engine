@@ -1,5 +1,6 @@
 #include "stpch.h"
 #include "Pieces.h"
+#include "Nature/Scan.h"
 
 #include <algorithm>
 #include <cmath>
@@ -40,11 +41,28 @@ namespace Lunex::Nature {
 			const Station middle = piece.At((piece.T0 + piece.T1) * 0.5f);
 			const auto at = [&](const glm::vec3& p) { return middle.Position + (p - middle.Position) * grow; };
 			const glm::vec3 base = at(piece.Line.front().Position), tip = at(piece.Line.back().Position), normal = Unit(c.Normal);
-			const bool sprig = part.As<Pattern>(P::Pattern) == Pattern::Needles;   // (its shape is cut out of the whole of it)
-			const float length = glm::distance(base, middle.Position) + glm::distance(middle.Position, tip);
-			const float half = c.Area * grow * grow / std::max(length, 1e-6f) * (sprig ? 0.5f : 1.0f);
-			const auto add = [&](const glm::vec3& p, float x, float y) { return AddVertex(s, p, normal, { x, y }, { c.Random, y }, { c.Color.r, c.Color.g, c.Flutter * y * y, c.Color.a }); };
 			std::vector<uint32_t>& to = s.Far.Indices;
+			// (one of a photograph keeps its outline while it can be told, and then the middle of its picture)
+			const std::shared_ptr<const Scan> scan = FindScan(part.Scan);
+			const Cut* cut = scan && !scan->Cuts.empty() ? &scan->Cuts[std::min(static_cast<size_t>(Chance(piece.Key, 3011) * scan->Cuts.size()), scan->Cuts.size() - 1)] : nullptr;
+			if (cut && grow < 2.0f) {
+				const Cut::Level& level = cut->Levels.back();
+				const float wide = part.Get(P::Width) / scan->Wide * piece.Length * grow;
+				const uint32_t first = static_cast<uint32_t>(s.Vertices.size());
+				for (const glm::vec4& p : level.Points) {
+					const float y = glm::clamp(p.y, 0.0f, 1.0f);
+					const Station st = piece.At(piece.T0 + (piece.T1 - piece.T0) * y);
+					AddVertex(s, at(st.Position) + st.Side * (p.x * wide), normal, { p.z, p.w }, { c.Random, y }, { piece.SwayAt(y), c.Color.g, c.Flutter * y * y, c.Color.a });
+				}
+				for (size_t i = 0; i + 2 < level.Indices.size(); i += 3) Triangle(to, first + level.Indices[i], first + level.Indices[i + 2], first + level.Indices[i + 1]);
+				return;
+			}
+			const bool sprig = scan && scan->Mask || part.As<Pattern>(P::Pattern) == Pattern::Needles;   // (its shape is cut out of the whole of it)
+			const float length = glm::distance(base, middle.Position) + glm::distance(middle.Position, tip);
+			const float half = cut && sprig ? 0.5f * part.Get(P::Width) * piece.Length * grow : c.Area * grow * grow / std::max(length, 1e-6f) * (sprig ? 0.5f : 1.0f);
+			const float left = cut ? cut->Left * (sprig ? 1.0f : 0.5f) : 0.0f, right = cut ? cut->Right * (sprig ? 1.0f : 0.5f) : 1.0f;
+			const auto image = [&](float x, float y) { const float across = glm::mix(left, right, x); return cut ? glm::vec2(cut->Map.x + cut->Map.y * across, cut->Map.z + cut->Map.w * glm::clamp(y, 0.06f, 0.94f)) : glm::vec2(x, y); };
+			const auto add = [&](const glm::vec3& p, float x, float y) { return AddVertex(s, p, normal, image(x, y), { c.Random, y }, { piece.SwayAt(y), c.Color.g, c.Flutter * y * y, c.Color.a }); };
 			if (sprig) {
 				uint32_t row[3][2];
 				const Station* line[3] = { &piece.Line.front(), &middle, &piece.Line.back() };
@@ -52,8 +70,8 @@ namespace Lunex::Nature {
 				for (int i = 0; i < 2; i++) { Triangle(to, row[i][0], row[i][1], row[i + 1][1]); Triangle(to, row[i][0], row[i + 1][1], row[i + 1][0]); }
 				return;
 			}
-			const uint32_t a = add(base, 0.5f, 0.0f), left = add(middle.Position - middle.Side * half, 0.0f, 0.5f), right = add(middle.Position + middle.Side * half, 1.0f, 0.5f), b = add(tip, 0.5f, 1.0f);
-			Triangle(to, a, right, left); Triangle(to, left, right, b);
+			const uint32_t a = add(base, 0.5f, 0.0f), l = add(middle.Position - middle.Side * half, 0.0f, 0.5f), r = add(middle.Position + middle.Side * half, 1.0f, 0.5f), b = add(tip, 0.5f, 1.0f);
+			Triangle(to, a, r, l); Triangle(to, l, r, b);
 		}
 
 		// Two pyramids
@@ -68,7 +86,9 @@ namespace Lunex::Nature {
 		}
 
 		// A tube of three sides. `grow`: how much thicker
-		void Stem(Surface& s, const Piece& piece, const Common& c, float grow) {
+		void Stem(Surface& s, const Part& part, const Piece& piece, const Common& c, float grow) {
+			const std::shared_ptr<const Scan> scan = FindScan(part.Scan);
+			const float picture = scan ? 1.0f / (scan->Meters.y * part.Get(P::PatternSize)) : 1.0f, turn = scan ? 0.2f : 1.0f;
 			uint32_t last[3]{};
 			const Station line[3] = { piece.Line.front(), piece.At((piece.T0 + piece.T1) * 0.5f), piece.Line.back() };
 			for (int i = 0; i < 3; i++) {
@@ -76,7 +96,7 @@ namespace Lunex::Nature {
 				uint32_t ring[3];
 				for (int k = 0; k < 3; k++) {
 					const glm::vec3 away = line[i].Side * std::cos(k * kTau / 3.0f) + other * std::sin(k * kTau / 3.0f);
-					ring[k] = AddVertex(s, line[i].Position + away * (line[i].Radius * grow * 1.2f), away, { k / 3.0f, line[i].Distance }, { c.Random, line[i].Radius }, { c.Color.r, c.Color.g, -i * 0.5f, c.Color.a });
+					ring[k] = AddVertex(s, line[i].Position + away * (line[i].Radius * grow * 1.2f), away, { k / 3.0f * turn, line[i].Distance * picture }, { c.Random, line[i].Radius }, { piece.SwayAt(line[i].T), c.Color.g, -i * 0.5f, c.Color.a });
 				}
 				if (i > 0) for (int k = 0; k < 3; k++) {
 					const int n = (k + 1) % 3;
@@ -111,7 +131,7 @@ namespace Lunex::Nature {
 				const Common common = CommonOf(s, *piece);
 				if (part.Is == Kind::Leaf) Leaf(s, part, *piece, common, 1.0f / std::sqrt(level.Kept));
 				else if (part.Is == Kind::Body) Body(s, part, *piece, common, 1.0f / std::sqrt(level.Kept));
-				else Stem(s, *piece, common, 1.0f / level.Kept);
+				else Stem(s, part, *piece, common, 1.0f / level.Kept);
 			}
 			s.Far.Levels.push_back({ first, static_cast<uint32_t>(s.Far.Indices.size()) - first, static_cast<float>(size) * level.Error });
 		}

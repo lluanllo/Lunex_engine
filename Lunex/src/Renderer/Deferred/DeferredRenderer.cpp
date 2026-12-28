@@ -426,11 +426,11 @@ namespace Lunex {
 		s_Data.MaterialUniformBuffer->SetData(&s_Data.MaterialBuffer, sizeof(DeferredRendererData::MaterialUniformData));
 	}
 
-	static void UploadTransform(const glm::mat4& transform, const Model& model, int entityID, const std::vector<glm::mat4>* bones) {
+	static void UploadTransform(const glm::mat4& transform, const MeshComponent& mesh, int entityID, const std::vector<glm::mat4>* bones) {
 		s_Data.TransformBuffer.Transform = transform;
 		s_Data.TransformBuffer.NormalMatrix = glm::transpose(glm::inverse(transform));
 		s_Data.TransformBuffer.EntityID = entityID;
-		s_Data.TransformBuffer.Skinned = model.IsSkinned() ? SkinningBuffer::Upload(bones) : 0;
+		s_Data.TransformBuffer.Skinned = mesh.DrawnModel()->IsSkinned() ? SkinningBuffer::Upload(bones) : SkinningBuffer::UploadWind(mesh);
 		s_Data.TransformBuffer.DebugBone = s_Data.TransformBuffer.Skinned ? SkinningBuffer::GetDebugBone() : -1;
 		s_Data.TransformUniformBuffer->SetData(&s_Data.TransformBuffer, sizeof(DeferredRendererData::TransformData));
 	}
@@ -553,7 +553,7 @@ namespace Lunex {
 		if (!IsModelVisible(*meshComponent.DrawnModel(), transform))
 			return;
 
-		UploadTransform(transform, *meshComponent.DrawnModel(), entityID, bones);
+		UploadTransform(transform, meshComponent, entityID, bones);
 
 		// Imported per-submesh materials only while no material was assigned to the entity
 		if (meshComponent.DrawsSubmeshMaterials(!materialComponent.IsDefaultMaterial())) {
@@ -588,7 +588,7 @@ namespace Lunex {
 		if (!IsModelVisible(*meshComponent.DrawnModel(), transform))
 			return;
 
-		UploadTransform(transform, *meshComponent.DrawnModel(), entityID, bones);
+		UploadTransform(transform, meshComponent, entityID, bones);
 
 		// Default material (also the fallback for submeshes without an imported material)
 		memset(&s_Data.MaterialBuffer, 0, sizeof(DeferredRendererData::MaterialUniformData));
@@ -951,7 +951,7 @@ namespace Lunex {
 				glDisable(GL_BLEND);
 				glDepthMask(GL_TRUE);
 			}
-			UploadTransform(item.Transform, *item.Mesh->DrawnModel(), item.EntityID, item.HasBones ? &item.Bones : nullptr);
+			UploadTransform(item.Transform, *item.Mesh, item.EntityID, item.HasBones ? &item.Bones : nullptr);
 			if (item.Instance) FillMaterialBuffer(item.Instance->GetUniformData());
 			else FillMaterialBuffer(item.Asset->GetUniformData());
 			Ref<Shader> shader = runtime->Bind(MaterialGraph::GraphRuntime::Mode::ForwardHDR, *item.Asset->GetNodeGraph(),
@@ -996,7 +996,7 @@ namespace Lunex {
 			for (int slot = 0; slot < 8; slot++) Texture2D::UnbindSlot(slot);
 			for (const auto& item : queue) {
 				if (!item.Mesh || !item.Mesh->DrawnModel()) continue;
-				UploadTransform(item.Transform, *item.Mesh->DrawnModel(), item.EntityID, item.HasBones ? &item.Bones : nullptr);
+				UploadTransform(item.Transform, *item.Mesh, item.EntityID, item.HasBones ? &item.Bones : nullptr);
 				const auto& meshes = item.Mesh->DrawnModel()->GetMeshes();
 				if (item.Submesh >= 0) { if (item.Submesh < static_cast<int>(meshes.size())) meshes[item.Submesh]->DrawGeometry(); }
 				else for (const auto& mesh : meshes) mesh->DrawGeometry();

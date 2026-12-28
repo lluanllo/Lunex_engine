@@ -1,6 +1,7 @@
 #include "stpch.h"
 #include "NodeTypes.h"
 #include "NodeTypeHelpers.h"
+#include "Nature/Scan.h"
 
 // What things of nature are covered with. They read what the Nature tool leaves in the vertices, and work on any mesh with
 // its UVs across and along (Lunex-Editor/assets/shaders/material_graph/nature.glsl)
@@ -28,6 +29,23 @@ namespace Lunex::MaterialGraph::NodeTypes {
 			return true;
 		};
 		surface.Description = "Bark, leaves, stone, crystal... Height is in meters (a Bump with Distance 1). Marks: its veins, cracks or spots. Light: how much light gets there, for Ambient Occlusion";
+
+		auto& scan = reg(NatureScanNode, "Nature Scan", "Nature", kNature, 230.0f, [](Node& n) {
+			n.Outputs = { Out("Color", PinType::Color), Out("Roughness", PinType::Float), Out("Normal", PinType::Vec3), Out("Height", PinType::Float), Out("Alpha", PinType::Float),
+				Out("Marks", PinType::Float), Out("Edge", PinType::Float), Out("Light", PinType::Float) };
+			n.Inputs = { C("Color", glm::vec4(0.16f, 0.12f, 0.08f, 1.0f)), C("Second", glm::vec4(0.2f, 0.16f, 0.1f, 1.0f)), C("Vein", glm::vec4(0.25f, 0.75f, 1.0f, 1.0f)),
+				F("Tint", 0.0f, 0.0f, 1.0f), F("Size", 1.0f, 0.05f, 10.0f), F("Relief", 1.0f, 0.0f, 3.0f), F("Roughness", 1.0f, 0.0f, 2.0f) };
+			n.Properties["Scan"] = "assets/nature/OakBark";
+			n.Properties["Mapping"] = "Around";
+		});
+		std::vector<std::string> scans = Nature::EngineScans(true);
+		for (std::string& one : Nature::EngineScans(false)) scans.push_back(std::move(one));
+		scan.Enums = { { "Scan", std::move(scans) }, { "Mapping", { "Around", "From Three Sides" } } };
+		scan.PinVisible = [](const Node& n, const Pin& p) {
+			const bool sides = Prop(n, "Mapping", "Around") == "From Three Sides";
+			return p.Name == "Size" || p.Name == "Vein" ? sides : true;
+		};
+		scan.Description = "A photograph of bark, stone, leaves or petals with its relief. Tint: from its own colours to the ones given, with its light and dark. Around: by the image coordinates, as the Nature tool leaves them; From Three Sides: in meters, for rocks";
 
 		reg(NatureGrowthNode, "Nature Growth", "Nature", kNature, 180.0f, [](Node& n) {
 			n.Outputs = { Out("Color", PinType::Color), Out("Roughness", PinType::Float), Out("Height", PinType::Float), Out("Amount", PinType::Float) };

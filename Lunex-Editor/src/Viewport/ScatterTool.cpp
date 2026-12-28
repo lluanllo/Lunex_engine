@@ -322,6 +322,7 @@ namespace Lunex {
 		const std::vector<Entity> made = m_Operations.Build(brush->Copy);
 		if (made.empty() || !made.front()) return false;
 		Entity root = made.front();
+		if (root.HasComponent<NatureComponent>()) root.GetComponent<NatureComponent>().Variation += static_cast<int>(Random(0.0f, std::max(m_Settings.Kinds, 1.0f) - 0.001f));
 		scene.SetWorldTransform(root, glm::translate(glm::mat4(1.0f), at.Point + up * lift) * glm::toMat4(turn) *
 			glm::scale(glm::mat4(1.0f), glm::vec3(scale)) * WithoutPlace(brush->Copy.front().World));
 		scene.SetParent(root, group);
@@ -414,6 +415,8 @@ namespace Lunex {
 			Tip("How far it goes into the surface");
 			UI::SliderFloat("Max Slope", &m_Settings.MaxSlope, 0.0f, 180.0f, "%.0f deg");
 			Tip("Steeper surfaces take none: 40 keeps to floors, 180 takes walls and ceilings too");
+			UI::SliderFloat("Kinds", &m_Settings.Kinds, 1.0f, 16.0f, "%.0f");
+			Tip("Of a plant or a rock made with Nature: how many different ones are painted. Each one is a mesh more to draw");
 			UI::Checkbox("From Base", &m_Settings.FromBase);
 			Tip("Its lowest point is on the surface; else its origin");
 			ImGui::PopItemWidth();

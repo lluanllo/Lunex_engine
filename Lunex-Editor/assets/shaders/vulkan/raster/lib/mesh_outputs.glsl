@@ -9,6 +9,9 @@
 #include "decal.glsl"
 #else
 
+#ifdef VOXEL
+#include "voxel_inputs.glsl"
+#else
 layout(location = 0) in vec3 vPos;
 layout(location = 1) in vec3 vNormal;
 layout(location = 2) in vec2 vUV;
@@ -17,6 +20,7 @@ layout(location = 4) in vec3 vBitangent;
 layout(location = 7) in vec2 vUV1;        // second UV set
 layout(location = 8) in vec4 vColor;      // vertex color
 layout(location = 9) flat in int vInstance;   // into Inst (common.glsl)
+#endif
 
 #ifdef FORWARD
 layout(location = 0) out vec4 oColor;

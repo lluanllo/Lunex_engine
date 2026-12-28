@@ -19,6 +19,18 @@ namespace Lunex::Nature {
 			p.Profile = profile;
 			return p.Id;
 		}
+		// The parts of that name are made of a photograph (Scan.h). `width`: of a leaf, in lengths (0: as it was)
+		void Photo(Recipe& r, const char* name, const char* scan, float tint = 0.0f, float width = 0.0f, Values more = {}, std::initializer_list<glm::vec3> colors = {}) {
+			for (Part& p : r.Parts) {
+				if (p.Name != name) continue;
+				p.Scan = std::string("assets/nature/") + scan;
+				p.Set(P::Tint, tint).Set(P::Roughness, Info(P::Roughness).Default);
+				if (width > 0.0f) p.Set(P::Width, width).Set(P::Stalk, 0.0f);
+				for (const auto& [id, value] : more) p.Set(id, value);
+				size_t i = 0;
+				for (const glm::vec3& c : colors) p.Colors[i++] = c;
+			}
+		}
 		constexpr float kGround = N(Place::Ground), kAlong = N(Place::Along), kTip = N(Place::Tip), kSkin = N(Place::Surface);
 
 		// ------------------------------------------------------------------ grass and low plants
@@ -26,25 +38,28 @@ namespace Lunex::Nature {
 		void GrassBlade(Recipe& r) {
 			Add(r, Kind::Leaf, "Blade", 0, { { P::Length, 0.32f }, { P::Width, 0.028f }, { P::Outline, N(Outline::Strip) }, { P::Angle, 8 }, { P::AngleEnd, 8 }, { P::Weight, 0.45f }, { P::Fold, 18 }, { P::Curl, 25 }, { P::Stalk, 0 }, { P::FaceLight, 0 } },
 				{ { 0.07f, 0.16f, 0.022f }, { 0.2f, 0.25f, 0.05f } });
+			Photo(r, "Blade", "GrassBlade", 0.65f, 0.045f);
 		}
 		void GrassTuft(Recipe& r) {
 			Add(r, Kind::Leaf, "Blades", 0, { { P::Amount, 90 }, { P::Area, 0.11f }, { P::Length, 0.34f }, { P::Width, 0.024f }, { P::Outline, N(Outline::Strip) }, { P::Angle, 6 }, { P::AngleEnd, 42 }, { P::AngleVary, 14 }, { P::SizeVary, 0.45f }, { P::Weight, 0.5f }, { P::Fold, 18 }, { P::Curl, 20 }, { P::Stalk, 0 }, { P::FaceLight, 0 } },
 				{ { 0.07f, 0.16f, 0.022f }, { 0.2f, 0.25f, 0.05f } }, { { 1, 1, 0.95f, 0.8f, 0.6f } });
+			Photo(r, "Blades", "GrassBlade", 0.65f, 0.045f, { { P::Amount, 120 } });
 		}
 		void TallGrass(Recipe& r) {
 			Add(r, Kind::Leaf, "Blades", 0, { { P::Amount, 60 }, { P::Area, 0.12f }, { P::Length, 0.7f }, { P::Width, 0.014f }, { P::Outline, N(Outline::Strip) }, { P::Angle, 5 }, { P::AngleEnd, 32 }, { P::AngleVary, 10 }, { P::SizeVary, 0.4f }, { P::Weight, 0.6f }, { P::Stalk, 0 }, { P::FaceLight, 0 } },
 				{ { 0.17f, 0.2f, 0.05f }, { 0.4f, 0.33f, 0.13f } });
 			const auto stalk = Add(r, Kind::Stem, "Stalks", 0, { { P::Amount, 14 }, { P::Area, 0.09f }, { P::Length, 0.95f }, { P::Radius, 0.0016f }, { P::TipRadius, 0.5f }, { P::Angle, 4 }, { P::AngleEnd, 18 }, { P::Weight, 0.18f }, { P::SizeVary, 0.25f }, { P::Pattern, N(Pattern::Flesh) } }, { { 0.4f, 0.34f, 0.14f }, { 0.3f, 0.28f, 0.1f } });
 			Add(r, Kind::Leaf, "Seeds", stalk, { { P::Amount, 46 }, { P::Group, 2 }, { P::From, 0.76f }, { P::To, 1 }, { P::Length, 0.013f }, { P::Width, 0.35f }, { P::Outline, N(Outline::Drop) }, { P::Angle, 28 }, { P::AngleEnd, 15 }, { P::Thick, 0.6f }, { P::Stalk, 0 } }, { { 0.5f, 0.38f, 0.18f }, { 0.42f, 0.3f, 0.13f } }, { { 0.5f, 1, 1, 0.8f, 0.5f } });
+			Photo(r, "Blades", "GrassBlade", 0.5f, 0.03f, { { P::Amount, 90 } });
 		}
 		void Clover(Recipe& r) {
 			const auto stalk = Add(r, Kind::Stem, "Stalks", 0, { { P::Amount, 26 }, { P::Area, 0.13f }, { P::Length, 0.09f }, { P::Radius, 0.0009f }, { P::TipRadius, 0.8f }, { P::Angle, 5 }, { P::AngleEnd, 45 }, { P::Light, 0.4f }, { P::SizeVary, 0.35f }, { P::Pattern, N(Pattern::Flesh) } }, { { 0.15f, 0.23f, 0.06f } });
 			Add(r, Kind::Leaf, "Leaves", stalk, { { P::Place, kTip }, { P::Amount, 3 }, { P::Group, 3 }, { P::Turn, 120 }, { P::Length, 0.021f }, { P::Width, 0.95f }, { P::Outline, N(Outline::Petal) }, { P::Angle, 78 }, { P::AngleEnd, 78 }, { P::Fold, 14 }, { P::Stalk, 0.04f }, { P::Round, 0 } }, { { 0.05f, 0.15f, 0.03f }, { 0.13f, 0.24f, 0.07f } });
 		}
 		void Fern(Recipe& r) {
-			const auto rachis = Add(r, Kind::Stem, "Fronds", 0, { { P::Amount, 13 }, { P::Area, 0.03f }, { P::Length, 0.75f }, { P::Radius, 0.0035f }, { P::TipRadius, 0.15f }, { P::Angle, 18 }, { P::AngleEnd, 62 }, { P::AngleVary, 9 }, { P::Weight, 0.5f }, { P::Curl, 30 }, { P::Wander, 6 }, { P::SizeVary, 0.22f }, { P::Pattern, N(Pattern::Flesh) } }, { { 0.13f, 0.14f, 0.045f } });
-			const auto pinna = Add(r, Kind::Stem, "Side ribs", rachis, { { P::Amount, 58 }, { P::Group, 2 }, { P::Arrange, N(Arrange::TwoRows) }, { P::From, 0.14f }, { P::To, 0.99f }, { P::Length, 0.24f }, { P::Radius, 0.42f }, { P::TipRadius, 0.3f }, { P::Angle, 72 }, { P::AngleEnd, 50 }, { P::AngleVary, 3 }, { P::Wander, 0 }, { P::Weight, 0.12f }, { P::SizeVary, 0.05f }, { P::Pattern, N(Pattern::Flesh) } }, { { 0.13f, 0.16f, 0.045f } }, { { 0.55f, 1, 0.9f, 0.55f, 0.08f } });
-			Add(r, Kind::Leaf, "Leaflets", pinna, { { P::Amount, 24 }, { P::Group, 2 }, { P::Arrange, N(Arrange::TwoRows) }, { P::From, 0.03f }, { P::To, 1 }, { P::Length, 0.026f }, { P::Width, 0.42f }, { P::Outline, N(Outline::Oval) }, { P::Angle, 68 }, { P::AngleEnd, 45 }, { P::AngleVary, 3 }, { P::Fold, 6 }, { P::Stalk, 0 }, { P::FaceLight, 0.65f }, { P::SizeVary, 0.05f }, { P::Round, 0.15f }, { P::Detail, 0.15f } }, { { 0.055f, 0.15f, 0.025f }, { 0.14f, 0.24f, 0.05f } }, { { 1, 0.95f, 0.8f, 0.55f, 0.25f } });
+			const auto frond = Add(r, Kind::Stem, "Fronds", 0, { { P::Amount, 15 }, { P::Area, 0.04f }, { P::Length, 0.9f }, { P::Radius, 0.0042f }, { P::TipRadius, 0.12f }, { P::Angle, 16 }, { P::AngleEnd, 58 }, { P::AngleVary, 9 }, { P::Weight, 0.55f }, { P::Wander, 5 }, { P::SizeVary, 0.25f }, { P::Pattern, N(Pattern::Flesh) } }, { { 0.14f, 0.13f, 0.045f }, { 0.12f, 0.07f, 0.03f } });
+			Add(r, Kind::Leaf, "Leaflets", frond, { { P::Amount, 64 }, { P::Group, 2 }, { P::Arrange, N(Arrange::TwoRows) }, { P::From, 0.14f }, { P::To, 1 }, { P::Length, 0.2f }, { P::Angle, 78 }, { P::AngleEnd, 42 }, { P::AngleVary, 5 }, { P::Weight, 0.12f }, { P::Curl, 14 }, { P::Fold, 8 }, { P::FaceLight, 0.35f }, { P::SizeVary, 0.07f }, { P::Round, 0.1f }, { P::Translucent, 0.5f } }, { { 0.075f, 0.17f, 0.028f }, { 0.14f, 0.22f, 0.04f } }, { { 0.45f, 1, 0.9f, 0.55f, 0.12f } });
+			Photo(r, "Leaflets", "FernFrond", 0.45f, 0.21f, { { P::Detail, 0.4f } });
 			Add(r, Kind::Stem, "Young ones", 0, { { P::Amount, 3 }, { P::Area, 0.03f }, { P::Length, 0.34f }, { P::Radius, 0.005f }, { P::TipRadius, 0.4f }, { P::Angle, 6 }, { P::AngleEnd, 12 }, { P::Curl, 620 }, { P::Wander, 0 }, { P::Pattern, N(Pattern::Flesh) } }, { { 0.17f, 0.2f, 0.06f }, { 0.2f, 0.12f, 0.05f } });
 		}
 		void Agave(Recipe& r) {
@@ -60,7 +75,7 @@ namespace Lunex::Nature {
 		void Mushrooms(Recipe& r) {
 			const auto foot = Add(r, Kind::Stem, "Feet", 0, { { P::Amount, 5 }, { P::Area, 0.07f }, { P::Length, 0.11f }, { P::Radius, 0.012f }, { P::TipRadius, 0.65f }, { P::Angle, 4 }, { P::AngleEnd, 26 }, { P::Light, 0.5f }, { P::Flare, 0.35f }, { P::Wander, 12 }, { P::SizeVary, 0.5f }, { P::End, N(StemEnd::Round) }, { P::Pattern, N(Pattern::Flesh) }, { P::Translucent, 0.2f } }, { { 0.62f, 0.55f, 0.43f }, { 0.4f, 0.31f, 0.2f } });
 			const auto cap = Add(r, Kind::Body, "Caps", foot, { { P::Place, kTip }, { P::Form, N(BodyForm::Cap) }, { P::Length, 0.045f }, { P::Width, 0.11f }, { P::Ribs, 36 }, { P::RibDepth, 0.16f }, { P::AngleVary, 7 }, { P::Roughness, 0.3f }, { P::SizeVary, 0.1f } }, { { 0.42f, 0.03f, 0.015f }, { 0.55f, 0.16f, 0.03f }, { 0.66f, 0.58f, 0.44f } });
-			Add(r, Kind::Body, "Warts", cap, { { P::Place, kSkin }, { P::Amount, 26 }, { P::Length, 0.004f }, { P::Width, 0.009f }, { P::Sink, 0.3f }, { P::FacingUp, 0.1f }, { P::SizeVary, 0.6f }, { P::Detail, 0.4f } }, { { 0.75f, 0.7f, 0.6f }, { 0.7f, 0.64f, 0.52f } });
+			Add(r, Kind::Body, "Warts", cap, { { P::Place, kSkin }, { P::Amount, 26 }, { P::Length, 0.004f }, { P::Width, 0.009f }, { P::Sink, 0.3f }, { P::FacingUp, 0.1f }, { P::SizeVary, 0.6f }, { P::Detail, 1.1f } }, { { 0.75f, 0.7f, 0.6f }, { 0.7f, 0.64f, 0.52f } });
 		}
 		void Bamboo(Recipe& r) {
 			const auto cane = Add(r, Kind::Stem, "Canes", 0, { { P::Amount, 11 }, { P::Area, 0.7f }, { P::Length, 7 }, { P::Radius, 0.045f }, { P::TipRadius, 0.18f }, { P::Angle, 1 }, { P::AngleEnd, 7 }, { P::Wander, 5 }, { P::Weight, 0.1f }, { P::SizeVary, 0.25f }, { P::Pattern, N(Pattern::Flesh) }, { P::Roughness, 0.35f }, { P::Translucent, 0 } }, { { 0.2f, 0.27f, 0.07f }, { 0.36f, 0.34f, 0.13f } });
@@ -71,11 +86,49 @@ namespace Lunex::Nature {
 		void Ivy(Recipe& r) {
 			const auto vine = Add(r, Kind::Stem, "Vines", 0, { { P::Amount, 9 }, { P::Area, 0.15f }, { P::Length, 1.7f }, { P::Radius, 0.005f }, { P::TipRadius, 0.25f }, { P::Angle, 70 }, { P::AngleEnd, 88 }, { P::Creep, 1 }, { P::Wander, 75 }, { P::WanderSize, 4 }, { P::SizeVary, 0.4f } }, { { 0.14f, 0.1f, 0.06f }, { 0.13f, 0.17f, 0.05f } });
 			Add(r, Kind::Leaf, "Leaves", vine, { { P::Amount, 44 }, { P::Arrange, N(Arrange::TwoRows) }, { P::Length, 0.09f }, { P::Width, 0.95f }, { P::Outline, N(Outline::Hand) }, { P::Lobes, 3 }, { P::LobeDepth, 0.32f }, { P::Stalk, 0.25f }, { P::Angle, 60 }, { P::AngleEnd, 50 }, { P::AngleVary, 20 }, { P::FaceLight, 0.8f }, { P::SizeVary, 0.35f }, { P::Roughness, 0.36f }, { P::Translucent, 0.25f } }, { { 0.035f, 0.1f, 0.022f }, { 0.13f, 0.22f, 0.06f } }, { { 1, 1, 0.95f, 0.75f, 0.4f } });
+			Photo(r, "Leaves", "IvyLeaf", 0.6f, 1.1f, { { P::Detail, 0.5f } });
+			Photo(r, "Vines", "AshBark");
+		}
+		void Nettle(Recipe& r) {
+			const auto stem = Add(r, Kind::Stem, "Stems", 0, { { P::Amount, 9 }, { P::Area, 0.22f }, { P::Length, 0.75f }, { P::Radius, 0.0035f }, { P::TipRadius, 0.5f }, { P::Angle, 3 }, { P::AngleEnd, 16 }, { P::Light, 0.4f }, { P::Wander, 9 }, { P::SizeVary, 0.35f }, { P::Pattern, N(Pattern::Flesh) } }, { { 0.13f, 0.17f, 0.06f }, { 0.2f, 0.13f, 0.08f } });
+			Add(r, Kind::Leaf, "Leaves", stem, { { P::Amount, 24 }, { P::Group, 2 }, { P::Turn, 90 }, { P::From, 0.15f }, { P::Length, 0.13f }, { P::Angle, 62 }, { P::AngleEnd, 30 }, { P::Weight, 0.35f }, { P::Fold, 14 }, { P::Curl, 20 }, { P::SizeVary, 0.15f }, { P::Round, 0 } }, { { 0.045f, 0.12f, 0.022f }, { 0.1f, 0.18f, 0.035f } }, { { 0.75f, 1, 1, 0.8f, 0.35f } });
+			Photo(r, "Leaves", "NettleLeaf", 0.6f, 0.62f);
+		}
+		void Dandelion(Recipe& r) {
+			Add(r, Kind::Leaf, "Leaves", 0, { { P::Amount, 18 }, { P::Area, 0.02f }, { P::Length, 0.17f }, { P::Angle, 52 }, { P::AngleEnd, 82 }, { P::AngleVary, 7 }, { P::Curl, 26 }, { P::Fold, 12 }, { P::FaceLight, 0 }, { P::SizeVary, 0.25f }, { P::Round, 0 } }, { { 0.065f, 0.15f, 0.025f }, { 0.13f, 0.21f, 0.04f } });
+			Photo(r, "Leaves", "DandelionLeaf", 0.65f, 0.33f);
+			const auto stalk = Add(r, Kind::Stem, "Stalks", 0, { { P::Amount, 4 }, { P::Area, 0.015f }, { P::Length, 0.2f }, { P::Radius, 0.0022f }, { P::TipRadius, 0.85f }, { P::Angle, 5 }, { P::AngleEnd, 22 }, { P::Light, 0.4f }, { P::Wander, 14 }, { P::SizeVary, 0.3f }, { P::End, N(StemEnd::Round) }, { P::Pattern, N(Pattern::Flesh) } }, { { 0.2f, 0.17f, 0.09f }, { 0.25f, 0.12f, 0.08f } });
+			const auto head = Add(r, Kind::Body, "Heads", stalk, { { P::Place, kTip }, { P::Length, 0.012f }, { P::Width, 0.013f }, { P::Sink, 0.3f }, { P::AngleVary, 10 } }, { { 0.1f, 0.17f, 0.05f }, { 0.12f, 0.2f, 0.06f } });
+			Add(r, Kind::Leaf, "Petals", head, { { P::Amount, 130 }, { P::Group, 26 }, { P::From, 0.55f }, { P::To, 0.95f }, { P::Turn, 7.4f }, { P::Length, 0.019f }, { P::Angle, 82 }, { P::AngleEnd, 22 }, { P::AngleVary, 9 }, { P::Curl, 24 }, { P::FaceLight, 0 }, { P::Round, 0 }, { P::SizeVary, 0.2f }, { P::Pattern, N(Pattern::Petal) }, { P::Translucent, 0.4f } }, { { 0.86f, 0.55f, 0.012f }, { 0.8f, 0.42f, 0.01f } });
+			Photo(r, "Petals", "NarrowPetal", 1, 0.15f, { { P::Detail, 0.2f } });
+		}
+		void Periwinkle(Recipe& r) {
+			const auto stem = Add(r, Kind::Stem, "Stems", 0, { { P::Amount, 16 }, { P::Area, 0.16f }, { P::Length, 0.4f }, { P::Radius, 0.0022f }, { P::TipRadius, 0.5f }, { P::Angle, 20 }, { P::AngleEnd, 68 }, { P::Light, 0.35f }, { P::Wander, 25 }, { P::SizeVary, 0.3f }, { P::End, N(StemEnd::Round) }, { P::Pattern, N(Pattern::Flesh) } }, { { 0.13f, 0.17f, 0.05f }, { 0.2f, 0.12f, 0.07f } });
+			Add(r, Kind::Leaf, "Leaves", stem, { { P::Amount, 18 }, { P::Group, 2 }, { P::Turn, 90 }, { P::From, 0.1f }, { P::Length, 0.055f }, { P::Angle, 60 }, { P::AngleEnd, 40 }, { P::Fold, 14 }, { P::Curl, 16 }, { P::SizeVary, 0.2f }, { P::Round, 0 }, { P::FaceLight, 0.5f } }, { { 0.075f, 0.18f, 0.035f }, { 0.15f, 0.25f, 0.05f } });
+			Photo(r, "Leaves", "GlossyLeaf", 0.5f, 0.5f, { { P::Roughness, 0.36f } });
+			const auto tube = Add(r, Kind::Stem, "Flower stalks", stem, { { P::Place, kTip }, { P::Length, 0.09f }, { P::Radius, 0.6f }, { P::TipRadius, 1 }, { P::End, N(StemEnd::Round) }, { P::Angle, 10 }, { P::Light, 0.6f }, { P::Pattern, N(Pattern::Flesh) } }, { { 0.18f, 0.24f, 0.08f } });
+			Add(r, Kind::Leaf, "Petals", tube, { { P::Place, kTip }, { P::Amount, 5 }, { P::Group, 5 }, { P::Turn, 72 }, { P::Length, 0.021f }, { P::Angle, 74 }, { P::AngleEnd, 74 }, { P::AngleVary, 5 }, { P::Curl, 14 }, { P::FaceLight, 0 }, { P::Round, 0 }, { P::SizeVary, 0.04f }, { P::Pattern, N(Pattern::Petal) }, { P::Translucent, 0.45f } }, { { 0.3f, 0.2f, 0.72f }, { 0.36f, 0.24f, 0.78f } });
+			Photo(r, "Petals", "BroadPetal", 0.9f, 0.85f);
+		}
+		void FallenLeaves(Recipe& r) {
+			Add(r, Kind::Leaf, "Oak leaves", 0, { { P::Amount, 150 }, { P::Area, 0.85f }, { P::Arrange, N(Arrange::Random) }, { P::Length, 0.13f }, { P::Angle, 78 }, { P::AngleEnd, 88 }, { P::AngleVary, 8 }, { P::Curl, 22 }, { P::Fold, 10 }, { P::Ruffle, 0.25f }, { P::Ruffles, 2 }, { P::FaceLight, 0 }, { P::SizeVary, 0.3f }, { P::Round, 0 }, { P::Translucent, 0.2f } });
+			Photo(r, "Oak leaves", "OakLeafAutumn", 0, 0.52f, { { P::Detail, 0.4f } });
+			Add(r, Kind::Leaf, "Maple leaves", 0, { { P::Amount, 55 }, { P::Area, 0.85f }, { P::Arrange, N(Arrange::Random) }, { P::Length, 0.14f }, { P::Angle, 78 }, { P::AngleEnd, 88 }, { P::AngleVary, 8 }, { P::Curl, 18 }, { P::Ruffle, 0.2f }, { P::Ruffles, 2 }, { P::FaceLight, 0 }, { P::SizeVary, 0.3f }, { P::Round, 0 }, { P::Translucent, 0.2f } });
+			Photo(r, "Maple leaves", "MapleLeafAutumn", 0, 0.68f, { { P::Detail, 0.4f } });
+			Add(r, Kind::Stem, "Twigs", 0, { { P::Amount, 9 }, { P::Area, 0.75f }, { P::Length, 0.28f }, { P::Radius, 0.004f }, { P::Angle, 88 }, { P::AngleEnd, 88 }, { P::Creep, 0.4f }, { P::Wander, 45 }, { P::SizeVary, 0.5f }, { P::End, N(StemEnd::Broken) } });
+			Photo(r, "Twigs", "AshBark");
+		}
+		void MossPatch(Recipe& r) {
+			Add(r, Kind::Leaf, "Moss", 0, { { P::Amount, 380 }, { P::Area, 0.22f }, { P::Length, 0.05f }, { P::Angle, 4 }, { P::AngleEnd, 48 }, { P::AngleVary, 16 }, { P::SizeVary, 0.4f }, { P::FaceLight, 0 }, { P::Round, 0 }, { P::Curl, 20 }, { P::Translucent, 0.4f } }, { { 0.1f, 0.17f, 0.02f }, { 0.19f, 0.23f, 0.03f } }, { { 1.1f, 1, 0.9f, 0.7f, 0.5f } });
+			Photo(r, "Moss", "MossSprig", 0.4f, 0.5f, { { P::Detail, 0.4f } });
 		}
 		void Shrub(Recipe& r) {
 			const auto stem = Add(r, Kind::Stem, "Stems", 0, { { P::Amount, 9 }, { P::Area, 0.1f }, { P::Length, 0.8f }, { P::Radius, 0.012f }, { P::Angle, 12 }, { P::AngleEnd, 48 }, { P::Light, 0.35f }, { P::Forks, 2 }, { P::Wander, 25 }, { P::SizeVary, 0.25f } });
 			const auto twig = Add(r, Kind::Stem, "Twigs", stem, { { P::Amount, 16 }, { P::From, 0.25f }, { P::Length, 0.32f }, { P::Radius, 0.45f }, { P::Angle, 50 }, { P::AngleEnd, 35 }, { P::Light, 0.2f }, { P::SizeVary, 0.3f } });
-			Add(r, Kind::Leaf, "Leaves", twig, { { P::Amount, 18 }, { P::Group, 2 }, { P::Turn, 90 }, { P::From, 0.12f }, { P::Length, 0.042f }, { P::Width, 0.52f }, { P::Roughness, 0.4f }, { P::Detail, 0.25f } }, { { 0.05f, 0.13f, 0.025f }, { 0.15f, 0.23f, 0.05f } });
+			Add(r, Kind::Leaf, "Leaves", twig, { { P::Amount, 18 }, { P::Group, 2 }, { P::Turn, 90 }, { P::From, 0.12f }, { P::Length, 0.042f }, { P::Width, 0.52f }, { P::Roughness, 0.4f }, { P::Detail, 0.25f }, { P::Translucent, 0.5f } }, { { 0.085f, 0.19f, 0.035f }, { 0.2f, 0.3f, 0.07f } });
+			Photo(r, "Leaves", "GlossyLeaf", 0.55f, 0.52f, { { P::Detail, 0.4f }, { P::Amount, 24 }, { P::Length, 0.05f } });
+			Photo(r, "Stems", "CherryBark");
+			Photo(r, "Twigs", "CherryBark");
 		}
 
 		// ------------------------------------------------------------------ flowers
@@ -91,6 +144,8 @@ namespace Lunex::Nature {
 			const auto disc = Add(r, Kind::Body, "Middle", stalk, { { P::Place, kTip }, { P::Length, 0.008f }, { P::Width, 0.016f }, { P::Sink, 0.35f }, { P::Lumps, 0.25f }, { P::LumpSize, 0.25f }, { P::AngleVary, 14 }, { P::Detail, 2 } }, { { 0.75f, 0.42f, 0.02f }, { 0.55f, 0.32f, 0.02f } });
 			Add(r, Kind::Leaf, "Petals", disc, { { P::Amount, 42 }, { P::Group, 21 }, { P::From, 0.3f }, { P::To, 0.42f }, { P::Turn, 8.6f }, { P::Length, 0.021f }, { P::Width, 0.2f }, { P::Outline, N(Outline::Petal) }, { P::Angle, 82 }, { P::AngleEnd, 76 }, { P::AngleVary, 5 }, { P::Curl, 22 }, { P::Cup, 0.2f }, { P::Stalk, 0 }, { P::FaceLight, 0 }, { P::Round, 0 }, { P::Pattern, N(Pattern::Petal) }, { P::Translucent, 0.4f } }, { { 0.86f, 0.86f, 0.84f }, { 0.8f, 0.72f, 0.6f } });
 			Add(r, Kind::Leaf, "Florets", disc, { { P::Place, kSkin }, { P::Amount, 150 }, { P::FacingUp, 0 }, { P::Length, 0.0022f }, { P::Width, 0.4f }, { P::Outline, N(Outline::Needle) }, { P::Angle, 12 }, { P::Stalk, 0 }, { P::Pattern, N(Pattern::Petal) }, { P::Round, 0 } }, { { 0.85f, 0.52f, 0.03f }, { 0.7f, 0.35f, 0.02f } });
+			Photo(r, "Leaves", "DandelionLeaf", 0.6f, 0.3f);
+			Photo(r, "Petals", "NarrowPetal", 1, 0.24f, { { P::Detail, 0.5f } });
 		}
 		void Sunflower(Recipe& r) {
 			const auto stalk = Add(r, Kind::Stem, "Stalk", 0, { { P::Length, 1.75f }, { P::Radius, 0.014f }, { P::TipRadius, 0.8f }, { P::Angle, 0 }, { P::Wander, 5 }, { P::Curl, 48 }, { P::Pattern, N(Pattern::Flesh) } }, { { 0.13f, 0.2f, 0.05f }, { 0.2f, 0.23f, 0.08f } });
@@ -99,6 +154,8 @@ namespace Lunex::Nature {
 			Add(r, Kind::Body, "Seeds", disc, { { P::Place, kSkin }, { P::Amount, 380 }, { P::From, 0.45f }, { P::Length, 0.008f }, { P::Width, 0.007f }, { P::Sink, 0.3f }, { P::AngleVary, 6 }, { P::Detail, 0.3f }, { P::Angle, 0 } }, { { 0.11f, 0.05f, 0.015f }, { 0.35f, 0.2f, 0.03f } });
 			Add(r, Kind::Leaf, "Petals", disc, { { P::Amount, 55 }, { P::Group, 11 }, { P::From, 0.38f }, { P::To, 0.55f }, { P::Turn, 13 }, { P::Length, 0.115f }, { P::Width, 0.27f }, { P::Outline, N(Outline::Lance) }, { P::Angle, 85 }, { P::AngleEnd, 62 }, { P::AngleVary, 12 }, { P::Curl, 24 }, { P::Fold, 16 }, { P::Stalk, 0 }, { P::FaceLight, 0 }, { P::Round, 0 }, { P::Pattern, N(Pattern::Petal) } }, { { 0.9f, 0.5f, 0.008f }, { 0.75f, 0.28f, 0.005f } });
 			Add(r, Kind::Leaf, "Sepals", disc, { { P::Amount, 26 }, { P::Group, 13 }, { P::From, 0.12f }, { P::To, 0.25f }, { P::Turn, 14 }, { P::Length, 0.06f }, { P::Width, 0.4f }, { P::Outline, N(Outline::Lance) }, { P::Angle, 95 }, { P::AngleEnd, 85 }, { P::Curl, 30 }, { P::Stalk, 0 }, { P::FaceLight, 0 }, { P::Round, 0 } }, { { 0.1f, 0.18f, 0.04f } });
+			Photo(r, "Leaves", "LindenLeaf", 0.5f, 0.6f);
+			Photo(r, "Petals", "NarrowPetal", 0.75f, 0.27f, { { P::Detail, 0.5f } });
 		}
 		void Rose(Recipe& r) {
 			const auto stalk = Stalk(r, 0.5f, 0.0035f);
@@ -108,6 +165,8 @@ namespace Lunex::Nature {
 			const auto heart = Add(r, Kind::Body, "Heart", stalk, { { P::Place, kTip }, { P::Length, 0.022f }, { P::Width, 0.013f }, { P::Pattern, N(Pattern::Petal) } }, { { 0.42f, 0.008f, 0.014f }, { 0.3f, 0.004f, 0.01f } });
 			Add(r, Kind::Leaf, "Petals", heart, { { P::Amount, 34 }, { P::From, 0.05f }, { P::To, 0.4f }, { P::Length, 0.046f }, { P::Width, 1.02f }, { P::Outline, N(Outline::Petal) }, { P::Angle, 62 }, { P::AngleEnd, 4 }, { P::AngleVary, 5 }, { P::Cup, 0.85f }, { P::Curl, 26 }, { P::Ruffle, 0.14f }, { P::Ruffles, 2 }, { P::Stalk, 0 }, { P::Fold, 0 }, { P::FaceLight, 0 }, { P::Round, 0 }, { P::Pattern, N(Pattern::Petal) }, { P::Roughness, 0.55f }, { P::Translucent, 0.3f }, { P::Detail, 1.6f } }, { { 0.5f, 0.008f, 0.016f }, { 0.28f, 0.003f, 0.008f } }, { { 1, 0.97f, 0.88f, 0.75f, 0.6f } });
 			Add(r, Kind::Leaf, "Sepals", heart, { { P::Amount, 5 }, { P::Group, 5 }, { P::From, 0 }, { P::To, 0.04f }, { P::Turn, 72 }, { P::Length, 0.028f }, { P::Width, 0.3f }, { P::Outline, N(Outline::Lance) }, { P::Angle, 100 }, { P::AngleEnd, 100 }, { P::Curl, 45 }, { P::Stalk, 0 }, { P::FaceLight, 0 }, { P::Round, 0 } }, { { 0.09f, 0.17f, 0.04f } });
+			Photo(r, "Leaves", "BirchLeaf", 0.75f, 0.52f);
+			Photo(r, "Petals", "BroadPetal", 1, 1.0f, { { P::Roughness, 0.8f } });
 		}
 		void Tulip(Recipe& r) {
 			const auto stalk = Stalk(r, 0.36f, 0.004f);
@@ -115,6 +174,7 @@ namespace Lunex::Nature {
 			const auto heart = Add(r, Kind::Body, "Pistil", stalk, { { P::Place, kTip }, { P::Length, 0.022f }, { P::Width, 0.008f } }, { { 0.45f, 0.5f, 0.16f } });
 			Add(r, Kind::Leaf, "Petals", heart, { { P::Amount, 6 }, { P::Group, 3 }, { P::Turn, 60 }, { P::From, 0 }, { P::To, 0.12f }, { P::Length, 0.066f }, { P::Width, 0.72f }, { P::Outline, N(Outline::Oval) }, { P::Angle, 36 }, { P::AngleEnd, 28 }, { P::Cup, 0.95f }, { P::Curl, -52 }, { P::Stalk, 0 }, { P::Fold, 0 }, { P::FaceLight, 0 }, { P::Round, 0 }, { P::SizeVary, 0.05f }, { P::Pattern, N(Pattern::Petal) }, { P::Translucent, 0.45f }, { P::Detail, 2 } }, { { 0.75f, 0.06f, 0.012f }, { 0.85f, 0.36f, 0.02f } });
 			Add(r, Kind::Stem, "Stamens", heart, { { P::Amount, 6 }, { P::Group, 6 }, { P::From, 0.05f }, { P::To, 0.1f }, { P::Length, 0.02f }, { P::Radius, 0.0008f }, { P::TipRadius, 1 }, { P::End, N(StemEnd::Round) }, { P::Angle, 24 }, { P::AngleEnd, 24 }, { P::Pattern, N(Pattern::Flesh) } }, { { 0.05f, 0.02f, 0.04f } });
+			Photo(r, "Petals", "BroadPetal", 1, 0.72f, { { P::Roughness, 0.7f } });
 		}
 		void Lavender(Recipe& r) {
 			const auto stalk = Stalk(r, 0.42f, 0.0013f, 30);
@@ -131,41 +191,78 @@ namespace Lunex::Nature {
 			const auto branch = Add(r, Kind::Stem, "Branches", limb, { { P::Amount, 13 }, { P::From, 0.22f }, { P::Length, 0.36f }, { P::Radius, 0.45f }, { P::Angle, 55 }, { P::AngleEnd, 36 }, { P::AngleVary, 14 }, { P::Light, 0.28f }, { P::Wander, 38 }, { P::WanderSize, 3 }, { P::SizeVary, 0.25f } }, {}, { { 0.8f, 1, 1, 0.85f, 0.6f } });
 			const auto twig = Add(r, Kind::Stem, "Twigs", branch, { { P::Amount, 7 }, { P::From, 0.25f }, { P::Length, 0.42f }, { P::Radius, 0.45f }, { P::Angle, 50 }, { P::AngleEnd, 30 }, { P::AngleVary, 15 }, { P::Light, 0.2f }, { P::Wander, 25 }, { P::SizeVary, 0.25f }, { P::Detail, 0.5f } });
 			Add(r, Kind::Leaf, "Leaves", twig, { { P::Amount, 9 }, { P::From, 0.25f }, { P::Length, 0.2f }, { P::Width, 0.6f }, { P::Outline, N(Outline::Lobed) }, { P::Lobes, 4 }, { P::LobeDepth, 0.5f }, { P::Angle, 58 }, { P::AngleEnd, 30 }, { P::AngleVary, 22 }, { P::SizeVary, 0.25f }, { P::Round, 0.55f }, { P::Detail, 0.16f } }, { { 0.055f, 0.13f, 0.022f }, { 0.17f, 0.22f, 0.045f } });
+			Photo(r, "Trunk", "OakBark");
+			Photo(r, "Limbs", "OakBark");
+			Photo(r, "Branches", "OakBark");
+			Photo(r, "Twigs", "CherryBark", 0.5f, 0, { { P::Shade, 0.3f }, { P::Amount, 10 } });
+			Photo(r, "Leaves", "OakLeaf", 0.75f, 0.62f, { { P::Detail, 0.35f }, { P::Length, 0.17f }, { P::Amount, 15 }, { P::Shade, 0.2f } });
+		}
+		void Maple(Recipe& r) {
+			const auto trunk = Add(r, Kind::Stem, "Trunk", 0, { { P::Length, 11 }, { P::Radius, 0.3f }, { P::TipRadius, 0.12f }, { P::Flare, 0.6f }, { P::FlareHeight, 1.8f }, { P::Lumps, 0.1f }, { P::Forks, 1 }, { P::ForkAngle, 34 }, { P::Wander, 16 }, { P::Angle, 0 }, { P::AngleEnd, 0 }, { P::AngleVary, 3 }, { P::Growth, 0.15f } });
+			const auto limb = Add(r, Kind::Stem, "Limbs", trunk, { { P::Amount, 26 }, { P::From, 0.24f }, { P::To, 0.98f }, { P::Length, 0.42f }, { P::Radius, 0.42f }, { P::TipRadius, 0.14f }, { P::Angle, 62 }, { P::AngleEnd, 30 }, { P::AngleVary, 10 }, { P::Light, 0.3f }, { P::Forks, 1 }, { P::ForkAngle, 40 }, { P::Wander, 28 }, { P::SizeVary, 0.18f } }, {}, { { 0.95f, 1.1f, 1, 0.75f, 0.4f } });
+			const auto twig = Add(r, Kind::Stem, "Twigs", limb, { { P::Amount, 24 }, { P::Group, 2 }, { P::Turn, 90 }, { P::From, 0.2f }, { P::Length, 0.3f }, { P::Radius, 0.4f }, { P::Angle, 52 }, { P::AngleEnd, 34 }, { P::Light, 0.3f }, { P::Wander, 20 }, { P::SizeVary, 0.25f }, { P::Detail, 0.5f } });
+			Add(r, Kind::Leaf, "Leaves", twig, { { P::Amount, 16 }, { P::Group, 2 }, { P::Turn, 90 }, { P::From, 0.15f }, { P::Length, 0.2f }, { P::Angle, 62 }, { P::AngleEnd, 40 }, { P::AngleVary, 22 }, { P::Weight, 0.25f }, { P::SizeVary, 0.25f }, { P::Round, 0.5f }, { P::FaceLight, 0.55f } }, { { 0.07f, 0.17f, 0.025f }, { 0.18f, 0.24f, 0.04f } });
+			Photo(r, "Trunk", "AshBark");
+			Photo(r, "Limbs", "AshBark");
+			Photo(r, "Twigs", "CherryBark", 0.4f, 0, { { P::Shade, 0.35f } });
+			Photo(r, "Leaves", "MapleLeaf", 0.65f, 0.78f, { { P::Detail, 0.35f }, { P::Amount, 22 }, { P::Shade, 0.15f } });
 		}
 		void Birch(Recipe& r) {
 			const auto trunk = Add(r, Kind::Stem, "Trunk", 0, { { P::Length, 13 }, { P::Radius, 0.15f }, { P::TipRadius, 0.08f }, { P::Flare, 0.35f }, { P::Wander, 14 }, { P::Angle, 0 }, { P::AngleEnd, 0 }, { P::AngleVary, 3 }, { P::Pattern, N(Pattern::SmoothBark) }, { P::Roughness, 0.6f } }, { { 0.66f, 0.63f, 0.57f }, { 0.2f, 0.2f, 0.1f }, { 0.035f, 0.03f, 0.026f } });
 			const auto limb = Add(r, Kind::Stem, "Limbs", trunk, { { P::Amount, 34 }, { P::From, 0.28f }, { P::To, 0.99f }, { P::Length, 0.25f }, { P::Radius, 0.34f }, { P::Angle, 48 }, { P::AngleEnd, 30 }, { P::Weight, 0.35f }, { P::Wander, 18 }, { P::SizeVary, 0.2f }, { P::Pattern, N(Pattern::SmoothBark) } }, { { 0.3f, 0.26f, 0.22f }, { 0.2f, 0.2f, 0.1f }, { 0.05f, 0.04f, 0.035f } }, { { 0.85f, 1.1f, 1, 0.7f, 0.3f } });
 			const auto twig = Add(r, Kind::Stem, "Twigs", limb, { { P::Amount, 17 }, { P::From, 0.2f }, { P::Length, 0.42f }, { P::Radius, 0.35f }, { P::Angle, 55 }, { P::AngleEnd, 40 }, { P::Weight, 0.85f }, { P::Wander, 10 }, { P::SizeVary, 0.3f }, { P::Detail, 0.5f } }, { { 0.1f, 0.06f, 0.04f } });
 			Add(r, Kind::Leaf, "Leaves", twig, { { P::Amount, 26 }, { P::From, 0.1f }, { P::Length, 0.115f }, { P::Width, 0.75f }, { P::Outline, N(Outline::Drop) }, { P::Stalk, 0.25f }, { P::Angle, 60 }, { P::AngleEnd, 50 }, { P::AngleVary, 30 }, { P::Weight, 0.4f }, { P::Detail, 0.15f }, { P::Translucent, 0.55f } }, { { 0.1f, 0.2f, 0.03f }, { 0.28f, 0.3f, 0.05f } });
+			Photo(r, "Trunk", "BirchBark");
+			Photo(r, "Limbs", "BirchBark", 0.4f);
+			Photo(r, "Twigs", "CherryBark", 0.6f, 0, { { P::Amount, 22 } });
+			Photo(r, "Leaves", "BirchLeaf", 0.6f, 0.5f, { { P::Detail, 0.35f }, { P::Length, 0.11f }, { P::Amount, 40 } });
 		}
 		void Pine(Recipe& r) {
 			const auto trunk = Add(r, Kind::Stem, "Trunk", 0, { { P::Length, 17 }, { P::Radius, 0.27f }, { P::TipRadius, 0.04f }, { P::Flare, 0.35f }, { P::Lumps, 0.06f }, { P::Wander, 5 }, { P::Angle, 0 }, { P::AngleEnd, 0 }, { P::AngleVary, 1 } }, { { 0.2f, 0.115f, 0.07f } });
 			const auto limb = Add(r, Kind::Stem, "Limbs", trunk, { { P::Amount, 100 }, { P::Group, 5 }, { P::Turn, 36 }, { P::From, 0.13f }, { P::To, 0.995f }, { P::Length, 0.27f }, { P::Radius, 0.27f }, { P::Angle, 98 }, { P::AngleEnd, 42 }, { P::AngleVary, 7 }, { P::Weight, 0.12f }, { P::Light, 0.16f }, { P::Wander, 10 }, { P::SizeVary, 0.16f } }, { { 0.16f, 0.1f, 0.065f } }, { { 1, 0.86f, 0.62f, 0.36f, 0.05f } });
 			const auto twig = Add(r, Kind::Stem, "Twigs", limb, { { P::Amount, 22 }, { P::Group, 2 }, { P::Arrange, N(Arrange::TwoRows) }, { P::From, 0.12f }, { P::Length, 0.27f }, { P::Radius, 0.34f }, { P::Angle, 58 }, { P::AngleEnd, 40 }, { P::Weight, 0.12f }, { P::SizeVary, 0.2f }, { P::Detail, 0.4f } }, { { 0.13f, 0.085f, 0.05f } }, { { 0.8f, 1, 0.85f, 0.6f, 0.25f } });
 			Add(r, Kind::Leaf, "Needles", twig, { { P::Amount, 13 }, { P::Length, 0.42f }, { P::Width, 0.55f }, { P::Outline, N(Outline::Strip) }, { P::Pattern, N(Pattern::Needles) }, { P::Lobes, 26 }, { P::Angle, 42 }, { P::AngleEnd, 12 }, { P::AngleVary, 12 }, { P::Stalk, 0 }, { P::Fold, 14 }, { P::Curl, 12 }, { P::FaceLight, 0.25f }, { P::Round, 0.4f }, { P::SizeVary, 0.2f }, { P::Translucent, 0.15f }, { P::Detail, 0.4f } }, { { 0.022f, 0.07f, 0.028f }, { 0.07f, 0.13f, 0.042f } });
+			Photo(r, "Trunk", "PineBark");
+			Photo(r, "Limbs", "FirBark");
+			Photo(r, "Twigs", "FirBark");
+			Photo(r, "Needles", "FirTwig", 0.35f, 0.95f, { { P::Detail, 0.4f }, { P::Length, 0.55f }, { P::Amount, 11 }, { P::AngleVary, 18 }, { P::Shade, 0.25f } });
 		}
 		void Sequoia(Recipe& r) {
 			const auto trunk = Add(r, Kind::Stem, "Trunk", 0, { { P::Length, 78 }, { P::Radius, 3.1f }, { P::TipRadius, 0.06f }, { P::Flare, 0.85f }, { P::FlareHeight, 1.5f }, { P::Ridges, 19 }, { P::RidgeDepth, 0.13f }, { P::RidgeRise, 0.9f }, { P::Lumps, 0.09f }, { P::LumpSize, 1.8f }, { P::Wander, 3 }, { P::Angle, 0 }, { P::AngleEnd, 0 }, { P::AngleVary, 0.5f }, { P::Growth, 0.2f }, { P::Detail, 1.6f }, { P::PatternSize, 2.4f } }, { { 0.25f, 0.105f, 0.055f }, { 0.075f, 0.11f, 0.03f }, { 0.4f, 0.17f, 0.08f } }, {}, { { 1, 0.84f, 0.8f, 0.78f, 0.7f } });
 			const auto limb = Add(r, Kind::Stem, "Limbs", trunk, { { P::Amount, 74 }, { P::From, 0.42f }, { P::To, 0.99f }, { P::Length, 0.115f }, { P::Radius, 0.2f }, { P::Angle, 95 }, { P::AngleEnd, 55 }, { P::AngleVary, 12 }, { P::Light, 0.3f }, { P::Weight, 0.25f }, { P::Forks, 1 }, { P::Wander, 45 }, { P::WanderSize, 3 }, { P::SizeVary, 0.35f } }, { { 0.2f, 0.09f, 0.05f } }, { { 0.85f, 1, 0.95f, 0.75f, 0.35f } });
 			const auto twig = Add(r, Kind::Stem, "Twigs", limb, { { P::Amount, 15 }, { P::From, 0.35f }, { P::Length, 0.23f }, { P::Radius, 0.3f }, { P::Angle, 60 }, { P::AngleEnd, 35 }, { P::Weight, 0.2f }, { P::Wander, 25 }, { P::SizeVary, 0.3f }, { P::Detail, 0.4f } }, { { 0.17f, 0.09f, 0.05f } });
 			Add(r, Kind::Leaf, "Sprays", twig, { { P::Amount, 17 }, { P::From, 0.1f }, { P::Length, 0.8f }, { P::Width, 0.42f }, { P::Outline, N(Outline::Strip) }, { P::Pattern, N(Pattern::Needles) }, { P::Lobes, 18 }, { P::Angle, 55 }, { P::AngleEnd, 30 }, { P::AngleVary, 25 }, { P::Stalk, 0 }, { P::Fold, 16 }, { P::Weight, 0.35f }, { P::SizeVary, 0.3f }, { P::Round, 0.6f }, { P::Detail, 0.3f }, { P::Translucent, 0.2f } }, { { 0.035f, 0.095f, 0.026f }, { 0.11f, 0.165f, 0.045f } });
+			Photo(r, "Trunk", "SequoiaBark", 0, 0, { { P::PatternSize, 1.6f }, { P::RidgeDepth, 0.1f } });
+			Photo(r, "Limbs", "SequoiaBark");
+			Photo(r, "Twigs", "SequoiaBark");
+			Photo(r, "Sprays", "FirTwig", 0.45f, 0.85f, { { P::Length, 1.0f }, { P::Shade, 0.3f } });
 		}
 		void Palm(Recipe& r) {
 			const auto trunk = Add(r, Kind::Stem, "Trunk", 0, { { P::Length, 7.5f }, { P::Radius, 0.17f }, { P::TipRadius, 0.75f }, { P::Flare, 0.7f }, { P::FlareHeight, 1.6f }, { P::Bend, 24 }, { P::Wander, 9 }, { P::Angle, 9 }, { P::AngleEnd, 9 }, { P::AngleVary, 4 }, { P::End, N(StemEnd::Round) } }, { { 0.24f, 0.19f, 0.14f }, { 0.1f, 0.13f, 0.05f } });
 			Add(r, Kind::Plate, "Old leaf feet", trunk, { { P::Amount, 90 }, { P::From, 0.03f }, { P::To, 0.99f }, { P::Length, 0.13f }, { P::Width, 0.2f }, { P::Lift, 26 }, { P::Thick, 0.6f }, { P::Ragged, 0.35f }, { P::Detail, 0.4f } }, { { 0.25f, 0.19f, 0.13f }, { 0.1f, 0.13f, 0.05f }, { 0.3f, 0.22f, 0.14f } });
 			const auto frond = Add(r, Kind::Stem, "Fronds", trunk, { { P::Amount, 24 }, { P::From, 0.965f }, { P::To, 1 }, { P::Length, 0.42f }, { P::Radius, 0.17f }, { P::TipRadius, 0.15f }, { P::Angle, 118 }, { P::AngleEnd, 12 }, { P::AngleVary, 7 }, { P::Weight, 0.62f }, { P::Wander, 4 }, { P::SizeVary, 0.12f }, { P::Flat, 0.4f }, { P::Pattern, N(Pattern::Flesh) } }, { { 0.17f, 0.2f, 0.06f } });
 			Add(r, Kind::Leaf, "Leaflets", frond, { { P::Amount, 110 }, { P::Group, 2 }, { P::Arrange, N(Arrange::TwoRows) }, { P::From, 0.12f }, { P::Length, 0.62f }, { P::Width, 0.055f }, { P::Outline, N(Outline::Lance) }, { P::Angle, 66 }, { P::AngleEnd, 22 }, { P::AngleVary, 5 }, { P::Fold, 28 }, { P::Weight, 0.32f }, { P::Stalk, 0 }, { P::FaceLight, 0.5f }, { P::SizeVary, 0.08f }, { P::Round, 0.15f }, { P::Roughness, 0.38f }, { P::Detail, 0.6f } }, { { 0.075f, 0.16f, 0.03f }, { 0.24f, 0.27f, 0.07f } }, { { 0.55f, 1, 1, 0.75f, 0.35f } });
+			Photo(r, "Trunk", "PalmBark");
+			Photo(r, "Old leaf feet", "PalmBark", 0.5f);
+			Photo(r, "Leaflets", "GrassBlade", 0.7f, 0.06f, { { P::Detail, 0.5f } });
 		}
 		void Willow(Recipe& r) {
 			const auto trunk = Add(r, Kind::Stem, "Trunk", 0, { { P::Length, 7.5f }, { P::Radius, 0.36f }, { P::TipRadius, 0.25f }, { P::Flare, 0.5f }, { P::Forks, 2 }, { P::ForkAngle, 58 }, { P::Wander, 25 }, { P::Lumps, 0.14f }, { P::Angle, 0 }, { P::AngleEnd, 0 } });
 			const auto limb = Add(r, Kind::Stem, "Limbs", trunk, { { P::Amount, 13 }, { P::From, 0.35f }, { P::Length, 0.48f }, { P::Radius, 0.42f }, { P::Angle, 52 }, { P::AngleEnd, 30 }, { P::Light, 0.2f }, { P::Wander, 25 }, { P::SizeVary, 0.2f } });
 			const auto whip = Add(r, Kind::Stem, "Whips", limb, { { P::Amount, 17 }, { P::From, 0.25f }, { P::Length, 1.05f }, { P::Radius, 0.14f }, { P::TipRadius, 0.3f }, { P::Angle, 60 }, { P::AngleEnd, 45 }, { P::Weight, 1 }, { P::Creep, 0.05f }, { P::Wander, 12 }, { P::SizeVary, 0.3f }, { P::Detail, 0.5f } }, { { 0.2f, 0.2f, 0.07f } });
 			Add(r, Kind::Leaf, "Leaves", whip, { { P::Amount, 60 }, { P::From, 0.08f }, { P::Length, 0.2f }, { P::Width, 0.15f }, { P::Outline, N(Outline::Lance) }, { P::Angle, 38 }, { P::AngleEnd, 25 }, { P::Weight, 0.5f }, { P::AngleVary, 15 }, { P::Detail, 0.12f } }, { { 0.12f, 0.2f, 0.045f }, { 0.25f, 0.3f, 0.09f } });
+			Photo(r, "Trunk", "WillowBark");
+			Photo(r, "Limbs", "WillowBark");
+			Photo(r, "Whips", "CherryBark", 0.7f, 0, { { P::Amount, 22 } });
+			Photo(r, "Leaves", "WillowLeaf", 0.75f, 0.2f, { { P::Detail, 0.2f }, { P::Length, 0.17f }, { P::Amount, 90 } });
 		}
 		void Sapling(Recipe& r) {
 			const auto trunk = Add(r, Kind::Stem, "Trunk", 0, { { P::Length, 2.4f }, { P::Radius, 0.022f }, { P::Wander, 14 }, { P::Angle, 0 }, { P::AngleEnd, 0 }, { P::Pattern, N(Pattern::SmoothBark) } }, { { 0.2f, 0.16f, 0.11f }, { 0.1f, 0.14f, 0.05f }, { 0.08f, 0.06f, 0.04f } });
 			const auto limb = Add(r, Kind::Stem, "Branches", trunk, { { P::Amount, 17 }, { P::From, 0.28f }, { P::Length, 0.34f }, { P::Radius, 0.45f }, { P::Angle, 55 }, { P::AngleEnd, 35 }, { P::Light, 0.3f }, { P::SizeVary, 0.2f } }, { { 0.2f, 0.16f, 0.11f } }, { { 1, 1, 0.85f, 0.6f, 0.35f } });
 			Add(r, Kind::Leaf, "Leaves", limb, { { P::Amount, 10 }, { P::Arrange, N(Arrange::TwoRows) }, { P::From, 0.15f }, { P::Length, 0.1f }, { P::Width, 0.95f }, { P::Outline, N(Outline::Hand) }, { P::Lobes, 5 }, { P::LobeDepth, 0.5f }, { P::Stalk, 0.3f }, { P::Angle, 60 }, { P::AngleEnd, 35 }, { P::AngleVary, 25 }, { P::FaceLight, 0.55f } }, { { 0.4f, 0.07f, 0.012f }, { 0.5f, 0.24f, 0.02f } });
+			Photo(r, "Trunk", "CherryBark");
+			Photo(r, "Branches", "CherryBark");
+			Photo(r, "Leaves", "MapleLeafAutumn", 0, 0.68f, { { P::Length, 0.13f } });
 		}
 
 		// ------------------------------------------------------------------ dead wood
@@ -177,23 +274,35 @@ namespace Lunex::Nature {
 			Add(r, Kind::Body, "Shelf mushrooms", trunk, { { P::Place, kSkin }, { P::Amount, 24 }, { P::FacingUp, -0.35f }, { P::From, 0.35f }, { P::To, 0.8f }, { P::Form, N(BodyForm::Cap) }, { P::Length, 0.035f }, { P::Width, 0.15f }, { P::Sink, 0 }, { P::SizeVary, 0.5f }, { P::Angle, 60 } }, { { 0.4f, 0.25f, 0.12f }, { 0.58f, 0.44f, 0.27f }, { 0.65f, 0.58f, 0.45f } });
 			Add(r, Kind::Leaf, "Moss", trunk, { { P::Place, kSkin }, { P::Amount, 400 }, { P::FacingUp, 0.55f }, { P::Length, 0.028f }, { P::Width, 0.16f }, { P::Outline, N(Outline::Needle) }, { P::Angle, 38 }, { P::SizeVary, 0.5f }, { P::Stalk, 0 }, { P::Round, 0 } }, { { 0.06f, 0.13f, 0.02f }, { 0.16f, 0.22f, 0.04f } });
 			Add(r, Kind::Plate, "Bark on the ground", 0, { { P::Amount, 9 }, { P::Area, 1.5f }, { P::Radius, 0.3f }, { P::Length, 0.34f }, { P::Width, 0.2f }, { P::Lift, 6 }, { P::Curl, 20 }, { P::Ragged, 0.8f }, { P::SizeVary, 0.5f } });
+			Photo(r, "Trunk", "MossyBark");
+			Photo(r, "Loose bark", "OakBark");
+			Photo(r, "Bark on the ground", "OakBark");
+			Photo(r, "Broken branches", "AshBark");
+			Photo(r, "Moss", "MossSprig", 0.3f, 0.5f, { { P::Length, 0.05f }, { P::Detail, 0.4f } });
 		}
 		void Stump(Recipe& r) {
 			const auto trunk = Add(r, Kind::Stem, "Stump", 0, { { P::Length, 0.55f }, { P::Radius, 0.36f }, { P::TipRadius, 0.92f }, { P::Flare, 0.75f }, { P::FlareHeight, 0.7f }, { P::Ridges, 7 }, { P::RidgeDepth, 0.13f }, { P::Lumps, 0.12f }, { P::End, N(StemEnd::Sawn) }, { P::Angle, 0 }, { P::AngleEnd, 0 }, { P::AngleVary, 2 }, { P::Growth, 0.4f }, { P::Detail, 1.5f } });
 			Add(r, Kind::Stem, "Roots", trunk, { { P::Amount, 7 }, { P::Group, 7 }, { P::From, 0.02f }, { P::To, 0.08f }, { P::Length, 2.1f }, { P::Radius, 0.34f }, { P::TipRadius, 0.12f }, { P::Angle, 96 }, { P::AngleEnd, 96 }, { P::Creep, 0.75f }, { P::Wander, 45 }, { P::WanderSize, 3 }, { P::SizeVary, 0.35f }, { P::Forks, 1 }, { P::Growth, 0.35f } });
 			Add(r, Kind::Leaf, "Moss", trunk, { { P::Place, kSkin }, { P::Amount, 260 }, { P::FacingUp, 0.15f }, { P::Length, 0.022f }, { P::Width, 0.16f }, { P::Outline, N(Outline::Needle) }, { P::Angle, 35 }, { P::Stalk, 0 }, { P::Round, 0 }, { P::To, 0.7f } }, { { 0.06f, 0.13f, 0.02f }, { 0.16f, 0.22f, 0.04f } });
+			Photo(r, "Stump", "OakBark");
+			Photo(r, "Roots", "OakBark");
+			Photo(r, "Moss", "MossSprig", 0.3f, 0.5f, { { P::Length, 0.045f }, { P::Detail, 0.4f } });
 		}
 		void DeadTree(Recipe& r) {
 			const auto trunk = Add(r, Kind::Stem, "Trunk", 0, { { P::Length, 7 }, { P::Radius, 0.3f }, { P::TipRadius, 0.12f }, { P::Flare, 0.8f }, { P::Ridges, 6 }, { P::RidgeDepth, 0.12f }, { P::Lumps, 0.2f }, { P::Forks, 2 }, { P::ForkAngle, 60 }, { P::Wander, 45 }, { P::WanderSize, 4 }, { P::Angle, 3 }, { P::Pattern, N(Pattern::Wood) } }, { { 0.3f, 0.265f, 0.22f }, { 0.1f, 0.12f, 0.05f }, { 0.25f, 0.18f, 0.12f } });
 			const auto limb = Add(r, Kind::Stem, "Limbs", trunk, { { P::Amount, 10 }, { P::From, 0.3f }, { P::Length, 0.42f }, { P::Radius, 0.45f }, { P::Angle, 68 }, { P::AngleEnd, 42 }, { P::Wander, 70 }, { P::WanderSize, 4 }, { P::SizeVary, 0.4f }, { P::Pattern, N(Pattern::Wood) } }, { { 0.32f, 0.28f, 0.23f } });
 			Add(r, Kind::Stem, "Twigs", limb, { { P::Amount, 9 }, { P::From, 0.2f }, { P::Length, 0.36f }, { P::Radius, 0.42f }, { P::Angle, 55 }, { P::AngleEnd, 40 }, { P::Wander, 60 }, { P::WanderSize, 3 }, { P::SizeVary, 0.4f }, { P::Pattern, N(Pattern::Wood) }, { P::Detail, 0.6f } }, { { 0.32f, 0.28f, 0.23f } });
+			for (const char* part : { "Trunk", "Limbs", "Twigs" }) Photo(r, part, "AshBark", 0.7f, 0, {}, { { 0.27f, 0.245f, 0.21f }, { 0.22f, 0.2f, 0.17f } });
 		}
 		void Branch(Recipe& r) {
 			const auto stick = Add(r, Kind::Stem, "Branch", 0, { { P::Length, 1.3f }, { P::Radius, 0.022f }, { P::TipRadius, 0.25f }, { P::Angle, 90 }, { P::AngleEnd, 90 }, { P::AngleVary, 0 }, { P::Wander, 38 }, { P::Lumps, 0.15f }, { P::End, N(StemEnd::Broken) } });
 			Add(r, Kind::Stem, "Twigs", stick, { { P::Amount, 7 }, { P::From, 0.25f }, { P::Length, 0.33f }, { P::Radius, 0.5f }, { P::Angle, 45 }, { P::AngleEnd, 35 }, { P::Arrange, N(Arrange::TwoRows) }, { P::Wander, 45 }, { P::SizeVary, 0.4f }, { P::Weight, 0.12f } });
+			Photo(r, "Branch", "AshBark");
+			Photo(r, "Twigs", "AshBark");
 		}
 		void BarkPieces(Recipe& r) {
 			Add(r, Kind::Plate, "Bark", 0, { { P::Amount, 7 }, { P::Area, 0.45f }, { P::Radius, 0.22f }, { P::Length, 0.42f }, { P::Width, 0.24f }, { P::Lift, 5 }, { P::Curl, 26 }, { P::Ragged, 0.7f }, { P::Thick, 0.4f }, { P::SizeVary, 0.45f }, { P::Growth, 0.25f }, { P::Detail, 1.5f } });
+			Photo(r, "Bark", "PineBark");
 		}
 
 		// ------------------------------------------------------------------ from another world
@@ -226,31 +335,47 @@ namespace Lunex::Nature {
 
 		void Boulder(Recipe& r) {
 			Add(r, Kind::Rock, "Boulder", 0, { { P::Width, 1.8f }, { P::Length, 1.25f }, { P::Depth, 1.5f }, { P::Cuts, 22 }, { P::Edge, 0.22f }, { P::Rough, 0.4f }, { P::Strata, 6 }, { P::StrataDepth, 0.18f }, { P::Tilt, 25 }, { P::Growth, 0.3f } });
+			Photo(r, "Boulder", "Granite");
+		}
+		void MossyBoulder(Recipe& r) {
+			const auto rock = Add(r, Kind::Rock, "Boulder", 0, { { P::Width, 2.1f }, { P::Length, 1.3f }, { P::Depth, 1.7f }, { P::Cuts, 14 }, { P::Edge, 0.45f }, { P::Rough, 0.45f }, { P::Cracks, 1.2f }, { P::CrackDepth, 0.3f }, { P::Sink, 0.22f }, { P::Growth, 0.62f }, { P::Detail, 1.4f } }, { { 0.23f, 0.22f, 0.2f }, { 0.11f, 0.17f, 0.025f } });
+			Photo(r, "Boulder", "MossyRock");
+			Add(r, Kind::Leaf, "Moss", rock, { { P::Amount, 400 }, { P::FacingUp, 0.45f }, { P::Length, 0.045f }, { P::Angle, 34 }, { P::SizeVary, 0.4f }, { P::FaceLight, 0 }, { P::Round, 0 } }, { { 0.1f, 0.17f, 0.02f }, { 0.19f, 0.23f, 0.03f } });
+			Photo(r, "Moss", "MossSprig", 0.4f, 0.5f, { { P::Detail, 0.4f } });
 		}
 		void Pebbles(Recipe& r) {
 			Add(r, Kind::Rock, "Pebbles", 0, { { P::Amount, 60 }, { P::Area, 0.55f }, { P::RockForm, N(RockForm::Pebble) }, { P::Width, 0.13f }, { P::Length, 0.06f }, { P::Depth, 0.1f }, { P::Cuts, 4 }, { P::Edge, 1 }, { P::Rough, 0.12f }, { P::SizeVary, 0.6f }, { P::AngleVary, 14 }, { P::Sink, 0.25f }, { P::Roughness, 0.45f }, { P::Detail, 0.8f } }, { { 0.27f, 0.25f, 0.23f }, { 0.13f, 0.14f, 0.13f }, { 0.4f, 0.36f, 0.31f } });
+			Photo(r, "Pebbles", "Granite", 0.35f, 0, { { P::PatternSize, 0.5f }, { P::Roughness, 0.5f } });
 		}
 		void SharpRock(Recipe& r) {
 			Add(r, Kind::Rock, "Rock", 0, { { P::RockForm, N(RockForm::Shard) }, { P::Width, 1.1f }, { P::Length, 1.5f }, { P::Depth, 0.9f }, { P::Cuts, 24 }, { P::Edge, 0 }, { P::Rough, 0.22f }, { P::RoughSize, 0.35f }, { P::Sink, 0.2f }, { P::Strata, 9 }, { P::StrataDepth, 0.14f }, { P::Tilt, 55 }, { P::Detail, 1.5f } }, { { 0.15f, 0.15f, 0.16f }, { 0.12f, 0.14f, 0.06f }, { 0.06f, 0.06f, 0.065f } });
+			Photo(r, "Rock", "DarkRock", 0.75f);
 		}
 		void Slate(Recipe& r) {
 			Add(r, Kind::Rock, "Slate", 0, { { P::RockForm, N(RockForm::Slab) }, { P::Width, 2.4f }, { P::Length, 1.1f }, { P::Depth, 1.6f }, { P::Cuts, 13 }, { P::Edge, 0.08f }, { P::Strata, 11 }, { P::StrataDepth, 0.75f }, { P::Tilt, 14 }, { P::Rough, 0.22f }, { P::Cracks, 1.8f }, { P::CrackDepth, 0.25f }, { P::Pattern, N(Pattern::Layers) }, { P::Detail, 1.4f } }, { { 0.17f, 0.175f, 0.19f }, { 0.13f, 0.15f, 0.07f }, { 0.28f, 0.25f, 0.2f } });
+			Photo(r, "Slate", "DarkRock", 0.8f);
 		}
 		void Cliff(Recipe& r) {
 			Add(r, Kind::Rock, "Cliff", 0, { { P::RockForm, N(RockForm::Cliff) }, { P::Width, 16 }, { P::Length, 12 }, { P::Depth, 6 }, { P::Cuts, 18 }, { P::Edge, 0.12f }, { P::Strata, 9 }, { P::StrataDepth, 0.55f }, { P::Tilt, 6 }, { P::Rough, 0.5f }, { P::RoughSize, 0.35f }, { P::Cracks, 3.4f }, { P::CrackDepth, 0.55f }, { P::Erosion, 0.4f }, { P::Sink, 0.06f }, { P::Growth, 0.35f }, { P::PatternSize, 3 }, { P::Detail, 3 } }, { { 0.27f, 0.235f, 0.195f }, { 0.08f, 0.12f, 0.035f }, { 0.13f, 0.11f, 0.095f } });
 			Add(r, Kind::Rock, "Fallen stones", 0, { { P::Amount, 26 }, { P::Area, 8 }, { P::Width, 1.1f }, { P::Length, 0.8f }, { P::Depth, 0.9f }, { P::Cuts, 10 }, { P::Edge, 0.15f }, { P::Rough, 0.35f }, { P::SizeVary, 0.7f }, { P::AngleVary, 40 }, { P::Sink, 0.25f }, { P::Growth, 0.3f } }, { { 0.27f, 0.235f, 0.195f }, { 0.08f, 0.12f, 0.035f }, { 0.13f, 0.11f, 0.095f } }, { { 0.4f, 0.6f, 0.9f, 1, 0.8f } });
+			Photo(r, "Cliff", "RockFace", 0.35f, 0, { { P::PatternSize, 2 } });
+			Photo(r, "Fallen stones", "RockFace", 0.35f);
 		}
 		void Basalt(Recipe& r) {
 			Add(r, Kind::Rock, "Columns", 0, { { P::RockForm, N(RockForm::Column) }, { P::Width, 3.6f }, { P::Length, 4 }, { P::Depth, 3 }, { P::Cuts, 0 }, { P::Edge, 0.1f }, { P::Rough, 0.12f }, { P::RoughSize, 0.2f }, { P::Sink, 0.08f }, { P::Growth, 0.3f }, { P::Detail, 3 } }, { { 0.085f, 0.085f, 0.09f }, { 0.12f, 0.15f, 0.05f }, { 0.04f, 0.04f, 0.04f } });
+			Photo(r, "Columns", "DarkRock", 0.5f);
 		}
 		void Spire(Recipe& r) {
 			Add(r, Kind::Rock, "Spire", 0, { { P::RockForm, N(RockForm::Spire) }, { P::Width, 3.4f }, { P::Length, 9 }, { P::Depth, 3 }, { P::Cuts, 8 }, { P::Edge, 0.5f }, { P::Strata, 15 }, { P::StrataDepth, 0.85f }, { P::Tilt, 3 }, { P::Rough, 0.4f }, { P::Erosion, 0.3f }, { P::Sink, 0.04f }, { P::Pattern, N(Pattern::Layers) }, { P::PatternSize, 2 }, { P::Detail, 2 } }, { { 0.42f, 0.2f, 0.1f }, { 0.2f, 0.17f, 0.08f }, { 0.6f, 0.4f, 0.25f } }, {}, { { 1, 0.72f, 0.7f, 0.85f, 1.7f } });
+			Photo(r, "Spire", "Sandstone", 0, 0, { { P::PatternSize, 1.5f } });
 		}
 		void Lava(Recipe& r) {
 			Add(r, Kind::Rock, "Lava rock", 0, { { P::Width, 1.2f }, { P::Length, 0.8f }, { P::Depth, 1 }, { P::Cuts, 7 }, { P::Edge, 0.5f }, { P::Rough, 0.7f }, { P::RoughSize, 0.35f }, { P::Holes, 0.75f }, { P::HoleSize, 0.12f }, { P::Veins, 2.2f }, { P::VeinWidth, 0.028f }, { P::VeinDepth, -0.8f }, { P::Pattern, N(Pattern::Ore) }, { P::Glow, 14 }, { P::GlowAt, N(GlowAt::Veins) }, { P::Pulse, 0.25f }, { P::Detail, 1.8f } }, { { 0.035f, 0.03f, 0.03f }, { 0.05f, 0.04f, 0.035f }, { 0.02f, 0.015f, 0.015f }, { 1, 0.22f, 0.02f } });
+			Photo(r, "Lava rock", "DarkRock", 0.5f);
 		}
 		void Gravel(Recipe& r) {
 			Add(r, Kind::Rock, "Gravel", 0, { { P::Amount, 160 }, { P::Area, 0.6f }, { P::RockForm, N(RockForm::Shard) }, { P::Width, 0.07f }, { P::Length, 0.05f }, { P::Depth, 0.06f }, { P::Cuts, 9 }, { P::Edge, 0.1f }, { P::Rough, 0.2f }, { P::SizeVary, 0.75f }, { P::AngleVary, 80 }, { P::Sink, 0.2f }, { P::Detail, 0.5f } });
+			Photo(r, "Gravel", "Granite", 0.3f, 0, { { P::PatternSize, 0.4f } });
 		}
 
 		// ------------------------------------------------------------------ crystals and ores
@@ -259,10 +384,12 @@ namespace Lunex::Nature {
 			Add(r, Kind::Rock, "Rock", 0, { { P::Width, 0.6f }, { P::Length, 0.22f }, { P::Depth, 0.5f }, { P::Cuts, 10 }, { P::Rough, 0.5f }, { P::Sink, 0.2f } }, { { 0.3f, 0.28f, 0.25f }, { 0.12f, 0.13f, 0.06f }, { 0.18f, 0.16f, 0.14f } });
 			Add(r, Kind::Crystal, "Large ones", 0, { { P::Amount, 13 }, { P::Area, 0.13f }, { P::Length, 0.42f }, { P::Radius, 0.042f }, { P::Angle, 6 }, { P::AngleEnd, 48 }, { P::AngleVary, 12 }, { P::SizeVary, 0.35f }, { P::Sink, 0 }, { P::Uneven, 0.45f } }, {}, { { 1.15f, 1, 0.8f, 0.6f, 0.45f } });
 			Add(r, Kind::Crystal, "Small ones", 0, { { P::Amount, 70 }, { P::Area, 0.22f }, { P::Length, 0.2f }, { P::Radius, 0.017f }, { P::Angle, 10 }, { P::AngleEnd, 62 }, { P::AngleVary, 18 }, { P::SizeVary, 0.5f }, { P::Sink, 0 } }, {}, { { 1.2f, 1, 0.85f, 0.7f, 0.6f } });
+			Photo(r, "Rock", "Granite", 0.4f);
 		}
 		void Amethyst(Recipe& r) {
 			const auto bowl = Add(r, Kind::Body, "Geode", 0, { { P::Form, N(BodyForm::Cup) }, { P::Length, 0.42f }, { P::Width, 0.8f }, { P::Thick, 0.3f }, { P::Lumps, 0.25f }, { P::LumpSize, 0.7f }, { P::Sink, 0.12f }, { P::Pattern, N(Pattern::Stone) }, { P::Roughness, 0.85f }, { P::Translucent, 0 }, { P::Detail, 2 } }, { { 0.2f, 0.19f, 0.17f }, { 0.12f, 0.12f, 0.1f }, { 0.5f, 0.46f, 0.5f } }, {}, { { 0.35f, 0.75f, 0.95f, 1.02f, 1 } });
 			Add(r, Kind::Crystal, "Points", bowl, { { P::Place, kSkin }, { P::Amount, 400 }, { P::FacingUp, -0.2f }, { P::To, 0.93f }, { P::Length, 0.085f }, { P::Radius, 0.02f }, { P::TipLength, 0.5f }, { P::Angle, 18 }, { P::AngleVary, 12 }, { P::SizeVary, 0.45f }, { P::Sink, 0.15f }, { P::Translucent, 0.65f } }, { { 0.33f, 0.09f, 0.6f }, { 0.7f, 0.6f, 0.8f }, { 0.85f, 0.8f, 0.9f } });
+			Photo(r, "Geode", "Granite", 0.6f);
 		}
 		void Selenite(Recipe& r) {
 			Add(r, Kind::Crystal, "Blades", 0, { { P::Amount, 24 }, { P::Area, 0.3f }, { P::Habit, N(Habit::Blade) }, { P::Length, 1.5f }, { P::Radius, 0.1f }, { P::TipLength, 0.12f }, { P::Angle, 6 }, { P::AngleEnd, 75 }, { P::AngleVary, 14 }, { P::SizeVary, 0.4f }, { P::Translucent, 0.6f }, { P::Roughness, 0.16f } }, { { 0.85f, 0.8f, 0.7f }, { 0.8f, 0.72f, 0.6f } });
@@ -270,10 +397,12 @@ namespace Lunex::Nature {
 		void Pyrite(Recipe& r) {
 			const auto rock = Add(r, Kind::Rock, "Rock", 0, { { P::Width, 0.4f }, { P::Length, 0.24f }, { P::Depth, 0.34f }, { P::Cuts, 9 }, { P::Rough, 0.35f } }, { { 0.36f, 0.34f, 0.31f } });
 			Add(r, Kind::Crystal, "Cubes", rock, { { P::Amount, 26 }, { P::Habit, N(Habit::Cube) }, { P::FacingUp, -0.1f }, { P::Length, 0.05f }, { P::Radius, 0.025f }, { P::Sink, 0.45f }, { P::Angle, 25 }, { P::AngleVary, 25 }, { P::SizeVary, 0.6f }, { P::Translucent, 0 }, { P::Pattern, N(Pattern::Stone) }, { P::Roughness, 0.22f } }, { { 0.75f, 0.55f, 0.2f }, { 0.6f, 0.42f, 0.14f }, { 0.4f, 0.28f, 0.1f } });
+			Photo(r, "Rock", "Granite", 0.3f);
 		}
 		void GlowingVein(Recipe& r) {
 			const auto rock = Add(r, Kind::Rock, "Rock", 0, { { P::Width, 1.7f }, { P::Length, 1.5f }, { P::Depth, 1.4f }, { P::RockForm, N(RockForm::Shard) }, { P::Cuts, 14 }, { P::Edge, 0.05f }, { P::Rough, 0.35f }, { P::Veins, 2.4f }, { P::VeinWidth, 0.032f }, { P::VeinDepth, -0.55f }, { P::Pattern, N(Pattern::Ore) }, { P::Glow, 9 }, { P::GlowAt, N(GlowAt::Veins) }, { P::Pulse, 0.45f }, { P::Detail, 1.8f } }, { { 0.04f, 0.038f, 0.05f }, { 0.07f, 0.06f, 0.09f }, { 0.02f, 0.02f, 0.028f }, { 0.42f, 0.12f, 1 } });
 			Add(r, Kind::Crystal, "Shards", rock, { { P::Amount, 34 }, { P::Habit, N(Habit::Shard) }, { P::Sides, 5 }, { P::Length, 0.3f }, { P::Radius, 0.04f }, { P::Uneven, 0.7f }, { P::Sink, 0.2f }, { P::Angle, 34 }, { P::AngleVary, 12 }, { P::SizeVary, 0.65f }, { P::Translucent, 0.6f }, { P::Glow, 5 }, { P::GlowAt, N(GlowAt::Tips) }, { P::Pulse, 0.45f }, { P::Roughness, 0.1f } }, { { 0.3f, 0.08f, 0.75f }, { 0.12f, 0.1f, 0.5f }, { 0.4f, 0.2f, 0.8f }, { 0.45f, 0.16f, 1 } });
+			Photo(r, "Rock", "DarkRock", 0.5f);
 		}
 
 		const Preset kPresets[] = {
@@ -282,6 +411,9 @@ namespace Lunex::Nature {
 			{ "Low Plants", "Tall Grass", "Dry, with its seeds", TallGrass },
 			{ "Low Plants", "Clover", "Three leaves on each stalk", Clover },
 			{ "Low Plants", "Fern", "Fronds, and young ones still rolled up", Fern },
+			{ "Low Plants", "Nettles", "Toothed leaves, two by two", Nettle },
+			{ "Low Plants", "Moss Patch", "A cushion of moss", MossPatch },
+			{ "Low Plants", "Fallen Leaves", "What autumn leaves on the ground", FallenLeaves },
 			{ "Low Plants", "Ivy", "It creeps on the ground", Ivy },
 			{ "Low Plants", "Shrub", "Low, dense, with small leaves", Shrub },
 			{ "Low Plants", "Agave", "Thick leaves around its heart", Agave },
@@ -289,11 +421,14 @@ namespace Lunex::Nature {
 			{ "Low Plants", "Mushrooms", "Red caps with their gills", Mushrooms },
 			{ "Low Plants", "Bamboo", "A clump of canes", Bamboo },
 			{ "Flowers", "Daisies", "White petals around a yellow middle", Daisy },
+			{ "Flowers", "Dandelions", "Yellow heads over a rosette", Dandelion },
+			{ "Flowers", "Periwinkles", "Five petals on shining leaves", Periwinkle },
 			{ "Flowers", "Sunflower", "It looks to one side, full of seeds", Sunflower },
 			{ "Flowers", "Rose", "Petals in a spiral, with thorns", Rose },
 			{ "Flowers", "Tulip", "A closed cup", Tulip },
 			{ "Flowers", "Lavender", "Spikes of small flowers", Lavender },
 			{ "Trees", "Oak", "Wide crown, crooked limbs", Oak },
+			{ "Trees", "Maple", "A round, full crown", Maple },
 			{ "Trees", "Birch", "White bark, twigs that hang", Birch },
 			{ "Trees", "Pine", "Whorls of branches with needles", Pine },
 			{ "Trees", "Sequoia", "Eighty meters, with a fluted trunk", Sequoia },
@@ -310,6 +445,7 @@ namespace Lunex::Nature {
 			{ "Other Worlds", "Spirals", "Rolled membranes and lanterns", SpiralPlant },
 			{ "Other Worlds", "Pod Tree", "Twisted, with pods that beat", PodTree },
 			{ "Rocks", "Boulder", "Worn, with some cracks", Boulder },
+			{ "Rocks", "Mossy Boulder", "From a damp forest", MossyBoulder },
 			{ "Rocks", "Sharp Rock", "Just broken", SharpRock },
 			{ "Rocks", "Pebbles", "Round, from a river", Pebbles },
 			{ "Rocks", "Gravel", "A handful of broken stone", Gravel },

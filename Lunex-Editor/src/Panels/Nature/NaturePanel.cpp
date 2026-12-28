@@ -5,6 +5,7 @@
 #include "Editor/Undo/UndoDocuments.h"
 #include "Nature/Looks.h"
 #include "Nature/Presets.h"
+#include "Nature/Scan.h"
 #include "Project/Project.h"
 #include "Renderer/MaterialPreviewRenderer.h"
 #include "Resources/Mesh/Model.h"
@@ -79,7 +80,12 @@ namespace Lunex {
 			const Outline outline = part.As<Outline>(P::Outline);
 			const Pattern pattern = part.As<Pattern>(P::Pattern);
 			const bool surface = host && (place == Place::Surface || host->Is == Kind::Rock);
+			if (!part.Scan.empty()) switch (id) {   // (what the photograph says already)
+				case P::Outline: case P::Lobes: case P::LobeDepth: case P::Pattern: case P::Stalk: return false;
+				default: break;
+			}
 			switch (id) {
+				case P::Tint: return !part.Scan.empty();
 				case P::Place: return host != nullptr;
 				case P::Group: case P::Turn: case P::Arrange: return host && !surface;
 				case P::From: case P::To: return host && place != Place::Tip;
@@ -700,6 +706,11 @@ namespace Lunex {
 			UI::Color3 c(part.Colors[which]);
 			if (UI::PropertyColor(label, c, help)) { part.Colors[which] = c; Changed(); }
 		};
+		if (part.Material.empty() && part.Is != Kind::Crystal && m_Photos.Row("Photo", part.Scan, part.Is != Kind::Leaf, "A real leaf, bark or stone, with its outline and its relief. None: the engine draws it")) {
+			// (a leaf has the shape of the one it was cut from)
+			if (const auto scan = Nature::FindScan(part.Scan); scan && !scan->Skin) part.Set(P::Width, scan->Wide).Set(P::Stalk, 0.0f);
+			Changed();
+		}
 		if (part.Material.empty()) {
 			const Pattern pattern = part.As<Pattern>(P::Pattern);
 			const bool plant = pattern == Pattern::Leaf || pattern == Pattern::Petal || pattern == Pattern::Needles || pattern == Pattern::Flesh || pattern == Pattern::Crystal;

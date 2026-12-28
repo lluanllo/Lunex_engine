@@ -6,6 +6,7 @@
 #include "clusterlod.h"
 
 #include <algorithm>
+#include <bit>
 #include <cfloat>
 #include <cmath>
 #include <fstream>
@@ -14,7 +15,7 @@ namespace Lunex {
 
 	namespace {
 		constexpr float kNormalWeight = 0.5f, kUVWeight = 0.5f;
-		constexpr uint32_t kMagic = 0x4C434C31u;   // "1LCL": changes with what is in the file
+		constexpr uint32_t kMagic = 0x4C434C34u;   // "4LCL": changes with what is in the file
 
 		glm::vec4 SphereOf(const clodBounds& b) { return { b.center[0], b.center[1], b.center[2], b.radius }; }
 
@@ -141,10 +142,12 @@ namespace Lunex {
 		ClusterRuns out;
 		std::vector<std::pair<float, int>> changes;
 		float largest = 0.0f, least = FLT_MAX;
-		for (size_t first = 0; first < m.Clusters.size(); first += kClusterRun) {
+		const size_t triangles = m.Bricks.empty() ? m.Clusters.size() : m.TriangleClusters;
+		for (size_t first = 0; first < m.Clusters.size(); first += out.Runs.back().Count) {
+			if (first == triangles) out.VoxelRuns = out.Runs.size();
 			ClusterRun run;
 			run.First = static_cast<uint32_t>(first);
-			run.Count = static_cast<uint32_t>(std::min<size_t>(kClusterRun, m.Clusters.size() - first));
+			run.Count = static_cast<uint32_t>(std::min<size_t>(kClusterRun, (first < triangles ? triangles : m.Clusters.size()) - first));   // (none has both)
 			run.MinError = FLT_MAX;
 			run.Bounds = m.Clusters[first].Bounds;
 			for (uint32_t i = 0; i < run.Count; i++) {
@@ -159,6 +162,7 @@ namespace Lunex {
 			out.Bounds = first == 0 ? run.Bounds : Around(out.Bounds, run.Bounds);
 			out.Runs.push_back(run);
 		}
+		if (triangles == m.Clusters.size()) out.VoxelRuns = out.Runs.size();
 		std::sort(changes.begin(), changes.end(), [](const auto& a, const auto& b) { return a.first < b.first; });
 		// Clusters of the cut at each step of the error, then the most from there on
 		int count = static_cast<int>(m.FinestCount);
@@ -226,7 +230,7 @@ namespace Lunex {
 	}
 
 	namespace {
-		struct Header { uint32_t Magic = kMagic, Clusters = 0, Finest = 0, Levels = 0; uint64_t Indices = 0; };
+		struct Header { uint32_t Magic = kMagic, Clusters = 0, Finest = 0, Levels = 0; uint64_t Indices = 0, Bricks = 0, Voxels = 0; uint32_t Triangles = 0, Pad = 0; };
 	}
 
 	bool SaveMeshClusters(const std::filesystem::path& path, const MeshClusters& clusters) {
@@ -236,10 +240,13 @@ namespace Lunex {
 		const std::filesystem::path part = path.string() + ".part";
 		{
 			std::ofstream file(part, std::ios::binary);
-			const Header h{ kMagic, static_cast<uint32_t>(clusters.Clusters.size()), clusters.FinestCount, static_cast<uint32_t>(clusters.Levels), clusters.Indices.size() };
+			const Header h{ kMagic, static_cast<uint32_t>(clusters.Clusters.size()), clusters.FinestCount, static_cast<uint32_t>(clusters.Levels), clusters.Indices.size(),
+				clusters.Bricks.size(), clusters.Voxels.size(), clusters.TriangleClusters, 0 };
 			file.write(reinterpret_cast<const char*>(&h), sizeof(h));
 			file.write(reinterpret_cast<const char*>(clusters.Clusters.data()), static_cast<std::streamsize>(clusters.Clusters.size() * sizeof(MeshCluster)));
 			file.write(reinterpret_cast<const char*>(clusters.Indices.data()), static_cast<std::streamsize>(clusters.Indices.size() * sizeof(uint32_t)));
+			file.write(reinterpret_cast<const char*>(clusters.Bricks.data()), static_cast<std::streamsize>(clusters.Bricks.size() * sizeof(VoxelBrick)));
+			file.write(reinterpret_cast<const char*>(clusters.Voxels.data()), static_cast<std::streamsize>(clusters.Voxels.size() * sizeof(MeshVoxel)));
 			if (!file) { file.close(); std::filesystem::remove(part, ec); return false; }
 		}
 		std::filesystem::rename(part, path, ec);
@@ -255,14 +262,21 @@ namespace Lunex {
 		std::ifstream file(path, std::ios::binary);
 		Header h{};
 		file.read(reinterpret_cast<char*>(&h), sizeof(h));
-		if (!file || h.Magic != kMagic || size != sizeof(Header) + uint64_t{ h.Clusters } * sizeof(MeshCluster) + h.Indices * sizeof(uint32_t)) return false;
+		if (!file || h.Magic != kMagic || size != sizeof(Header) + uint64_t{ h.Clusters } * sizeof(MeshCluster) + h.Indices * sizeof(uint32_t)
+			+ h.Bricks * sizeof(VoxelBrick) + h.Voxels * sizeof(MeshVoxel)) return false;
 		clusters.Clusters.resize(h.Clusters);
 		clusters.Indices.resize(static_cast<size_t>(h.Indices));
 		file.read(reinterpret_cast<char*>(clusters.Clusters.data()), static_cast<std::streamsize>(clusters.Clusters.size() * sizeof(MeshCluster)));
 		file.read(reinterpret_cast<char*>(clusters.Indices.data()), static_cast<std::streamsize>(clusters.Indices.size() * sizeof(uint32_t)));
+		clusters.Bricks.resize(static_cast<size_t>(h.Bricks));
+		clusters.Voxels.resize(static_cast<size_t>(h.Voxels));
+		file.read(reinterpret_cast<char*>(clusters.Bricks.data()), static_cast<std::streamsize>(clusters.Bricks.size() * sizeof(VoxelBrick)));
+		file.read(reinterpret_cast<char*>(clusters.Voxels.data()), static_cast<std::streamsize>(clusters.Voxels.size() * sizeof(MeshVoxel)));
+		clusters.TriangleClusters = h.Triangles;
 		clusters.FinestCount = h.Finest;
 		clusters.Levels = static_cast<int>(h.Levels);
-		bool good = static_cast<bool>(file);
+		bool good = static_cast<bool>(file) && h.Triangles <= h.Clusters && h.Finest <= h.Clusters;
+		for (const VoxelBrick& b : clusters.Bricks) good &= uint64_t{ b.First } + std::popcount(b.Mask[0]) + std::popcount(b.Mask[1]) <= h.Voxels;
 		for (const MeshCluster& c : clusters.Clusters) good &= uint64_t{ c.FirstIndex } + c.IndexCount <= h.Indices;
 		if (!good) clusters = {};
 		return good;

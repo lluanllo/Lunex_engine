@@ -3,6 +3,7 @@
 
 #include "../lib/common.glsl"
 #include "../../shared/vertex.glsl"
+#include "../../../shared/nature_wind.glsl"
 
 layout(location = 0) in vec3 aPos;
 layout(location = 1) in vec3 aNormal;
@@ -35,17 +36,24 @@ void main() {
 		prevModel = prevModel * prevSkin;
 	}
 #endif
-	vec4 world = model * vec4(aPos, 1.0);
+	vec4 world = model * vec4(aPos, 1.0), before = prevModel * vec4(aPos, 1.0);
 	mat3 nm = transpose(inverse(mat3(model)));
-	vPos = world.xyz;
 	vNormal = normalize(nm * aNormal);
+#ifndef SKINNED
+	if (inst.Ids.w >= 0) {   // a plant: what the wind does to it
+		float scale = length(model[1].xyz);
+		before.xyz += PlantWind(B[inst.Ids.w][1], before.xyz, prevModel[3].xyz, scale, aColor);
+		world.xyz += PlantWind(B[inst.Ids.w][0], world.xyz, model[3].xyz, scale, aColor);
+	}
+#endif
 	vTangent = normalize(nm * UnpackTangent(aTangent));
 	vBitangent = normalize(nm * UnpackTangent(aBitangent));
+	vPos = world.xyz;
 	vUV = aUV;
 	vUV1 = aUV1;
 	vColor = aColor;
 	vClip = F.ViewProj * world;
-	vPrevClip = F.PrevViewProj * (prevModel * vec4(aPos, 1.0));
+	vPrevClip = F.PrevViewProj * before;
 #if defined(SUN)
 	gl_Position = F.SunCascades[P.Material] * world;   // Material = cascade
 #elif defined(LOCAL)

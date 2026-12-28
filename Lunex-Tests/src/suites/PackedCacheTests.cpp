@@ -10,6 +10,9 @@
 #include <cstdio>
 #include <filesystem>
 #include <fstream>
+#include <string>
+#include <thread>
+#include <vector>
 
 namespace Suite_PackedCache {
 
@@ -75,6 +78,43 @@ namespace Suite_PackedCache {
 		Check(TextureDiskCache::Read(there / "Cache/Textures", there / "Assets/Wall.png", true, image) && image.Data == Picture().Data, "the game reads the compressed texture");
 		ModelData data;
 		Check(ModelCache::Read(there / "Cache/Models", there, there / "Assets/Wall.fbx", {}, 1, data), "and the imported model");
+	}
+
+	// The game opened twice at once, over an older build: both find it whole
+	void Together() {
+		Made m;
+		std::string error;
+		for (const uint64_t build : { 20, 21 }) {
+			AssetPack::Writer writer;
+			const size_t mount = writer.AddMount("Project", m.Root);
+			for (const fs::path& file : { m.Image, m.Model }) writer.AddFile(mount, file);
+			Check(writer.Write("packed/twice.lnxpak", build, error), "a pack to open twice");
+			bool ok[4]{};
+			std::string errors[4];
+			std::vector<std::thread> games;
+			for (int i = 0; i < 4; i++) games.emplace_back([&, i] { ok[i] = AssetPack::Extract("packed/twice.lnxpak", fs::absolute("packed/twice"), errors[i], [](float, const std::string&) {}) && fs::exists("packed/twice/Project/Assets/Wall.png") && fs::exists("packed/twice/Project/Assets/Wall.fbx"); });
+			for (std::thread& t : games) t.join();
+			Check(ok[0] && ok[1] && ok[2] && ok[3], "opened four times at once, all of them find it whole");
+		}
+	}
+
+	// Another build does not take the files of a game that is running
+	void Running() {
+		Made m;
+		std::string error;
+		const auto pack = [&](uint64_t build) {
+			AssetPack::Writer writer;
+			writer.AddFile(writer.AddMount("Project", m.Root), m.Image);
+			return writer.Write("packed/open.lnxpak", build, error);
+		};
+		const fs::path there = fs::absolute("packed/open");
+		std::shared_ptr<void> first, second;
+		Check(pack(30) && AssetPack::Extract("packed/open.lnxpak", there, error, {}, &first) && first, "a game runs from its folder");
+		Check(AssetPack::Extract("packed/open.lnxpak", there, error, {}, &second) && second, "and the same one again");
+		Check(pack(31) && !AssetPack::Extract("packed/open.lnxpak", there, error) && !error.empty() && fs::exists(there / "Project/Assets/Wall.png"), "another build leaves its files alone and says why");
+		first.reset();
+		second.reset();
+		Check(AssetPack::Extract("packed/open.lnxpak", there, error), "and comes in once it is closed");
 	}
 
 	// The pixels of a block come back as they went in, up to what the format loses
@@ -144,6 +184,8 @@ namespace Suite_PackedCache {
 		g_Pass = g_Fail = 0;
 		Entries();
 		Extracted();
+		Together();
+		Running();
 		Decoded();
 		StandIns();
 		OldNames();

@@ -29,6 +29,7 @@ namespace Lunex::Nature {
 		std::vector<std::pair<uint32_t, uint32_t>> Pieces;
 		glm::vec3 Min{ 0.0f }, Max{ 0.0f };
 		size_t Triangles = 0;
+		bool Sways = false;                             // the wind moves some of it
 		std::string Warning;
 		std::vector<glm::vec3> SolidPoints;             // see SolidOf
 		std::vector<uint32_t> SolidIndices;

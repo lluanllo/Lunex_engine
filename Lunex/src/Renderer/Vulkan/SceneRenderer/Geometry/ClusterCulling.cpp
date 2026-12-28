@@ -26,13 +26,14 @@ namespace Lunex::VulkanScene {
 		// Texels of error a caster may show. Twice as much as with whole levels (KeyOfCaster): the error counts what happens to
 		// the normals too, that a shadow map does not see. 0.5 took 10 ms where this takes 3, and no difference was seen
 		constexpr float kShadowError = 1.5f;
+		constexpr float kFoliageShadowError = 4.0f;   // (what goes through a crown is soft, and it is most of what a wood costs)
 
 		constexpr VkPipelineStageFlags2 kCompute = VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT, kTransfer = VK_PIPELINE_STAGE_2_ALL_TRANSFER_BIT,
 			kIndirect = VK_PIPELINE_STAGE_2_DRAW_INDIRECT_BIT, kVertex = VK_PIPELINE_STAGE_2_VERTEX_SHADER_BIT;
 		constexpr VkAccessFlags2 kShader = VK_ACCESS_2_SHADER_READ_BIT | VK_ACCESS_2_SHADER_WRITE_BIT;
 
 		void Room(Buffer& b, VkDeviceSize size, VkBufferUsageFlags usage) {
-			if (b.Handle && b.Size >= size) return;
+			if (b.Handle && b.Memory.IsValid() && b.Size >= size) return;
 			DestroyBuffer(b);
 			b = CreateBuffer(std::max<VkDeviceSize>(size + size / 2, 65536), usage | VK_BUFFER_USAGE_STORAGE_BUFFER_BIT, VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT);
 		}
@@ -94,23 +95,32 @@ namespace Lunex::VulkanScene {
 		return static_cast<uint32_t>(m_Views.size()) - 1;
 	}
 
-	void ClusterCulling::AddJobs(std::vector<DrawBatch>& batches, const std::vector<DrawItem>& items, const DrawLists& lists, uint32_t view) {
-		const ClusterView& v = m_Seen[view];
+	void ClusterCulling::AddJobs(std::vector<DrawBatch>& batches, const std::vector<DrawItem>& items, const DrawLists& lists, uint32_t shapes, uint32_t foliage) {
 		for (DrawBatch& batch : batches) {
 			if (batch.Lod != kLodClusters) continue;
 			const GPUMesh& mesh = *items[batch.Item].Mesh;
+			const uint32_t view = mesh.BrickAddress ? foliage : shapes;
+			const ClusterView& v = m_Seen[view];
+			// (a job for its triangles and, if it has them, another for its bricks)
 			const uint32_t job = static_cast<uint32_t>(m_Jobs.size());
+			const int parts = mesh.BrickAddress ? 2 : 1;
 			const size_t before = m_Chunks.size();
-			uint64_t room = 0;
+			uint64_t rooms[2]{};
 			for (uint32_t i = 0; i < batch.Count; i++) {
 				const uint32_t slot = batch.FirstInstance + i;
 				const glm::mat4& model = lists.Instances[lists.Indices[slot]].Model;
 				const float scale = ModelScale(model);
 				m_Picked.clear();
-				room += RunsInView(*mesh.Runs, model, scale, v, m_Picked);
-				for (uint32_t run : m_Picked) m_Chunks.push_back({ slot, mesh.Runs->Runs[run].First, mesh.Runs->Runs[run].Count, job });
+				const uint32_t most = RunsInView(*mesh.Runs, model, scale, v, m_Picked);
+				uint32_t tested[2]{};
+				for (uint32_t run : m_Picked) {
+					const uint32_t part = run >= mesh.Runs->VoxelRuns ? 1 : 0;
+					tested[part] += mesh.Runs->Runs[run].Count;
+					m_Chunks.push_back({ slot, mesh.Runs->Runs[run].First, mesh.Runs->Runs[run].Count, job + part });
+				}
+				for (int part = 0; part < 2; part++) rooms[part] += std::min(tested[part], most);
 			}
-			const uint64_t all = room * (m_Views[view].Info.z ? 2 : 1);
+			const uint64_t all = (rooms[0] + rooms[1]) * (m_Views[view].Info.z ? 2 : 1);
 			if (m_Room + all > kMostCommands) {
 				m_Chunks.resize(before);
 				batch.Lod = mesh.Lods.Count > 0 ? 0 : kLodFull;
@@ -118,15 +128,17 @@ namespace Lunex::VulkanScene {
 				m_Full = true;
 				continue;
 			}
-			Job j;
-			j.Clusters = mesh.ClusterAddress;
-			j.First = m_Room;
-			j.Capacity = static_cast<uint32_t>(room);
-			j.FirstAgain = j.First + (m_Views[view].Info.z ? j.Capacity : 0);
-			j.View = view;
-			m_Room += static_cast<uint32_t>(all);
-			batch.Job = static_cast<int>(job);
-			m_Jobs.push_back(j);
+			for (int part = 0; part < parts; part++) {
+				Job j;
+				j.Clusters = mesh.ClusterAddress;
+				j.First = m_Room;
+				j.Capacity = static_cast<uint32_t>(rooms[part]);
+				j.FirstAgain = j.First + (m_Views[view].Info.z ? j.Capacity : 0);
+				j.View = view;
+				m_Room += j.Capacity * (m_Views[view].Info.z ? 2 : 1);
+				(part ? batch.VoxelJob : batch.Job) = static_cast<int>(m_Jobs.size());
+				m_Jobs.push_back(j);
+			}
 		}
 	}
 
@@ -137,7 +149,8 @@ namespace Lunex::VulkanScene {
 		const SceneFrameData& data = pc.Resources.Gathered;
 		const auto any = [](const std::vector<DrawBatch>& batches) { return std::any_of(batches.begin(), batches.end(), [](const DrawBatch& b) { return b.Lod == kLodClusters; }); };
 		if (any(lists.Opaque)) {
-			AddJobs(lists.Opaque, data.Draws, lists, AddView(camera, true));
+			const uint32_t view = AddView(camera, true);
+			AddJobs(lists.Opaque, data.Draws, lists, view, view);
 			m_CameraJobs = static_cast<uint32_t>(m_Jobs.size());
 			m_CameraRoom = m_Room / 2;
 		}
@@ -147,7 +160,9 @@ namespace Lunex::VulkanScene {
 			v.Orthographic = true;
 			v.MaxPixels = kShadowError * sun->Texel[c];
 			SetPlanes(v, sun->ViewProj[c], 4);
-			AddJobs(lists.Sun[c], data.Casters, lists, AddView(v, false));
+			const uint32_t view = AddView(v, false);
+			v.MaxPixels = kFoliageShadowError * sun->Texel[c];
+			AddJobs(lists.Sun[c], data.Casters, lists, view, AddView(v, false));
 		}
 		const auto tiles = [&](const std::vector<LocalShadowWork::Tile>& planned, std::vector<std::vector<DrawBatch>>& batches) {
 			for (size_t t = 0; t < planned.size(); t++) {
@@ -158,7 +173,9 @@ namespace Lunex::VulkanScene {
 				v.PixelsPerUnit = 1.0f / std::max(owner.TexelSlope, 1e-6f);
 				v.MaxPixels = kShadowError;
 				SetPlanes(v, layout.Tiles[planned[t].Index].VP, 4);
-				AddJobs(batches[t], data.Casters, lists, AddView(v, false));
+				const uint32_t view = AddView(v, false);
+				v.MaxPixels = kFoliageShadowError;
+				AddJobs(batches[t], data.Casters, lists, view, AddView(v, false));
 			}
 		};
 		tiles(work.Static, lists.StaticTiles);
@@ -172,7 +189,21 @@ namespace Lunex::VulkanScene {
 		if (m_Chunks.empty()) m_Chunks.push_back({ 0, 0, 0, 0 });
 
 		ViewTargets& vt = pc.Targets;
-		if (!PreparePyramid(vt.Pyramid, vt.Width, vt.Height) || !m_Commands.Memory.IsValid() || !m_Counters.Memory.IsValid() || !m_Hidden.Memory.IsValid()) { m_Jobs.clear(); m_CameraJobs = 0; return; }
+		if (!PreparePyramid(vt.Pyramid, vt.Width, vt.Height) || !m_Commands.Memory.IsValid() || !m_Counters.Memory.IsValid() || !m_Hidden.Memory.IsValid()) {
+			// (no memory: everything goes back to its levels)
+			const auto back = [](std::vector<DrawBatch>& batches, const std::vector<DrawItem>& items) {
+				for (DrawBatch& b : batches) {
+					if (b.Lod == kLodClusters) b.Lod = items[b.Item].Mesh->Lods.Count > 0 ? 0 : kLodFull;
+					b.Job = b.VoxelJob = -1;
+				}
+			};
+			back(lists.Opaque, data.Draws);
+			for (auto& cascade : lists.Sun) back(cascade, data.Casters);
+			for (auto* tiled : { &lists.StaticTiles, &lists.MovingTiles }) for (auto& tile : *tiled) back(tile, data.Casters);
+			m_Jobs.clear();
+			m_CameraJobs = 0;
+			return;
+		}
 		const DepthPyramid& p = vt.Pyramid;
 		Look looks[2]{};
 		for (int i = 0; i < 2; i++) {
@@ -331,6 +362,14 @@ namespace Lunex::VulkanScene {
 		vkCmdBindIndexBuffer(cmd, mesh.ClusterIndices.Handle, 0, VK_INDEX_TYPE_UINT32);
 		const VkDeviceSize count = kCounters + (static_cast<VkDeviceSize>(job) + (again ? m_Jobs.size() : 0)) * sizeof(uint32_t);
 		vkCmdDrawIndexedIndirectCount(cmd, m_Commands.Handle, (again ? j.FirstAgain : j.First) * kCommand, m_Counters.Handle, count, j.Capacity, static_cast<uint32_t>(kCommand));
+	}
+
+	void ClusterCulling::PushVoxels(const PassContext& pc, const GPUMesh& mesh, PushData push) {
+		const VkDeviceAddress at[2] = { mesh.BrickAddress, mesh.VoxelAddress };
+		push.Model = glm::mat4(0.0f);
+		std::memcpy(&push.Model, at, sizeof(at));
+		push.Skinned = VulkanContext::Get().HasDepthClipControl() ? 1 : 0;
+		PushDraw(pc, push);
 	}
 
 	VkDeviceAddress ClusterCulling::CommandsOf(int job, bool again) const {

@@ -2,6 +2,8 @@
 #include "Assets/Materials/Codegen/GlslGenerator.h"
 #include "Assets/Materials/Codegen/NodeEmitterRegistry.h"
 #include "Assets/Materials/MaterialGraph.h"
+#include "Nature/Scan.h"
+#include "Project/Project.h"
 
 // Nature: surfaces, what grows on them and their light (material_graph/nature.glsl)
 
@@ -36,6 +38,36 @@ namespace Lunex::MaterialGraph::Codegen {
 			for (const char* name : { "Roughness", "Height", "Alpha", "Marks", "Edge", "Light" }) g.Decl(n, name, T::Float, s + "." + name);
 		}
 
+		void EmitNatureScan(GlslGenerator& g, const Node& n) {
+			const std::string id = "n" + std::to_string(n.NodeID), folder = g.Prop(n, "Scan");
+			const auto scan = Nature::OpenScan(folder, Project::ResolveAssetPath(folder));
+			const int color = scan ? g.AddTexture(folder + "/color.jpg", true) : -1, normal = scan ? g.AddTexture(folder + "/normal.jpg") : -1, surface = scan ? g.AddTexture(folder + "/surface.jpg") : -1;
+			if (color < 0 || normal < 0 || surface < 0) {   // missing: magenta, like an image
+				g.Decl(n, "Color", T::Vec4, "vec4(1.0, 0.0, 1.0, 1.0)");
+				g.Decl(n, "Normal", T::Vec3, "LNX_NORMAL");
+				for (const char* name : { "Roughness", "Alpha", "Light" }) g.Decl(n, name, T::Float, "1.0");
+				for (const char* name : { "Height", "Marks", "Edge" }) g.Decl(n, name, T::Float, "0.0");
+				return;
+			}
+			const std::string c = "u_GraphTex" + std::to_string(color), m = "u_GraphTex" + std::to_string(normal), s = "u_GraphTex" + std::to_string(surface), relief = g.In(n, "Relief", T::Float);
+			const bool sides = g.Op(n, "Mapping") == 1;
+			if (sides) {
+				g.Line("vec3 " + id + "_o = normalize(transpose(mat3(LNX_MODEL)) * LNX_NORMAL), " + id + "_p = LNX_OBJPOS / max(" + g.In(n, "Size", T::Float) + ", 0.01);");
+				const std::string at = ", " + id + "_p, " + id + "_o, vec2(" + Lit(1.0f / scan->Meters.x) + ", " + Lit(1.0f / scan->Meters.y) + ")";
+				g.Line("vec3 " + id + "_c = lnx_nature_box(" + c + at + ").rgb, " + id + "_s = lnx_nature_box(" + s + at + ").rgb;");
+				g.Decl(n, "Normal", T::Vec3, "normalize(mat3(LNX_MODEL) * lnx_nature_box_normal(" + m + at + ", " + relief + "))");
+			}
+			else {
+				g.Line("vec3 " + id + "_c = LNX_TEXTURE(" + c + ", LNX_UV).rgb, " + id + "_s = LNX_TEXTURE(" + s + ", LNX_UV).rgb;");
+				g.Decl(n, "Normal", T::Vec3, "lnx_normal_map(LNX_TEXTURE(" + m + ", LNX_UV), " + relief + ")");
+			}
+			const float mean = glm::dot(scan->Mean, glm::vec3(0.2126f, 0.7152f, 0.0722f));
+			g.Line("LnxNature " + id + "_n = lnx_nature_scan(" + id + "_c, " + id + "_s, LNX_OBJPOS, LNX_UV1, LNX_COLOR, " + g.In(n, "Color", T::Vec3) + ", " + g.In(n, "Second", T::Vec3) + ", " + (sides ? g.In(n, "Vein", T::Vec3) : std::string("vec3(0.0)")) + ", " +
+				Lit(mean) + ", " + g.In(n, "Tint", T::Float) + ", " + g.In(n, "Roughness", T::Float) + ", " + Lit(scan->Depth) + ", " + (sides ? "true" : "false") + ", " + (scan->Mask ? "true" : "false") + ");");
+			g.Decl(n, "Color", T::Vec4, "vec4(max(" + id + "_n.Color, vec3(0.0)), 1.0)");
+			for (const char* name : { "Roughness", "Height", "Alpha", "Marks", "Edge", "Light" }) g.Decl(n, name, T::Float, id + "_n." + name);
+		}
+
 		void EmitNatureGrowth(GlslGenerator& g, const Node& n) {
 			const std::string id = "n" + std::to_string(n.NodeID) + "_g";
 			g.Line("vec4 " + id + " = lnx_nature_growth(LNX_OBJPOS, LNX_NORMAL, 0.5, " + g.In(n, "Amount", T::Float) + ", max(" + g.In(n, "Size", T::Float) + ", 0.01));");
@@ -60,6 +92,7 @@ namespace Lunex::MaterialGraph::Codegen {
 
 	void RegisterNatureNodes(NodeEmitterRegistry& registry) {
 		registry.Add({ NatureSurfaceNode }, EmitNatureSurface);
+		registry.Add({ NatureScanNode }, EmitNatureScan);
 		registry.Add({ NatureGrowthNode }, EmitNatureGrowth);
 		registry.Add({ NatureGlowNode }, EmitNatureGlow);
 	}

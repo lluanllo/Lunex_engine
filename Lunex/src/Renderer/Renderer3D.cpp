@@ -357,7 +357,7 @@ namespace Lunex {
 				s_Data.TransformBuffer.Transform = transform;
 				s_Data.TransformBuffer.NormalMatrix = glm::transpose(glm::inverse(transform));
 				s_Data.TransformBuffer.EntityID = entityID;
-				s_Data.TransformBuffer.Skinned = meshComponent.DrawnModel()->IsSkinned() ? SkinningBuffer::Upload(bones) : 0;
+				s_Data.TransformBuffer.Skinned = meshComponent.DrawnModel()->IsSkinned() ? SkinningBuffer::Upload(bones) : SkinningBuffer::UploadWind(meshComponent);
 				s_Data.TransformBuffer.DebugBone = s_Data.TransformBuffer.Skinned ? SkinningBuffer::GetDebugBone() : -1;
 				s_Data.TransformUniformBuffer->SetData(&s_Data.TransformBuffer, sizeof(Renderer3DData::TransformData));
 				
@@ -470,7 +470,7 @@ namespace Lunex {
 				s_Data.TransformBuffer.Transform = transform;
 				s_Data.TransformBuffer.NormalMatrix = glm::transpose(glm::inverse(transform));
 				s_Data.TransformBuffer.EntityID = entityID;
-				s_Data.TransformBuffer.Skinned = meshComponent.DrawnModel()->IsSkinned() ? SkinningBuffer::Upload(bones) : 0;
+				s_Data.TransformBuffer.Skinned = meshComponent.DrawnModel()->IsSkinned() ? SkinningBuffer::Upload(bones) : SkinningBuffer::UploadWind(meshComponent);
 				s_Data.TransformBuffer.DebugBone = s_Data.TransformBuffer.Skinned ? SkinningBuffer::GetDebugBone() : -1;
 				s_Data.TransformUniformBuffer->SetData(&s_Data.TransformBuffer, sizeof(Renderer3DData::TransformData));
 				
@@ -626,7 +626,7 @@ namespace Lunex {
 		s_Data.TransformBuffer.Transform = transform;
 		s_Data.TransformBuffer.NormalMatrix = glm::transpose(glm::inverse(transform));
 		s_Data.TransformBuffer.EntityID = entityID;
-		s_Data.TransformBuffer.Skinned = meshComponent.DrawnModel()->IsSkinned() ? SkinningBuffer::Upload(bones) : 0;
+		s_Data.TransformBuffer.Skinned = meshComponent.DrawnModel()->IsSkinned() ? SkinningBuffer::Upload(bones) : SkinningBuffer::UploadWind(meshComponent);
 		s_Data.TransformBuffer.DebugBone = s_Data.TransformBuffer.Skinned ? SkinningBuffer::GetDebugBone() : -1;
 		s_Data.TransformUniformBuffer->SetData(&s_Data.TransformBuffer, sizeof(Renderer3DData::TransformData));
 

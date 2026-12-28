@@ -295,7 +295,7 @@ namespace Lunex {
 		bool unpacked;
 		{
 			UnpackWindow window(game);
-			unpacked = AssetPack::Extract(pack, destination, error, [&](float fraction, const std::string&) { window.Update(fraction); });
+			unpacked = AssetPack::Extract(pack, destination, error, [&](float fraction, const std::string&) { window.Update(fraction); }, &boot.InUse);
 		}
 		if (!unpacked) return false;
 		LNX_LOG_INFO("Game '{0}' ready in {1} ({2:.2f} s)", game, destination.string(),

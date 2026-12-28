@@ -31,6 +31,7 @@ namespace Lunex {
 	};
 
 	struct MeshLods;
+	struct Foliage;
 
 	/**
 	 * @class Mesh
@@ -61,6 +62,14 @@ namespace Lunex {
 		// triangles use its vertices, which may have some only for them. Before it is drawn for the first time
 		void SetLods(Ref<const MeshLods> lods) { m_Lods = std::move(lods); }
 		const Ref<const MeshLods>& GetLods() const { return m_Lods; }
+
+		// Loose leaves, needles, blades: from far they are drawn as voxels (Renderer/Lod/MeshVoxels.h). Before it is drawn for the first time
+		void SetFoliage(Ref<const Foliage> foliage) { m_Foliage = std::move(foliage); }
+		const Foliage* GetFoliage() const { return m_Foliage.get(); }
+
+		// Its colors say how the wind moves it (Nature/Builder.h)
+		void SetSways() { m_Sways = true; }
+		bool Sways() const { return m_Sways; }
 
 		// Meshes rewritten every frame (cloth). Vertex / index counts stay the same
 		void SetDynamic() { m_Dynamic = true; }
@@ -116,6 +125,7 @@ namespace Lunex {
 		std::vector<uint32_t> m_Indices;
 		std::vector<MeshTexture> m_Textures;
 		Ref<const MeshLods> m_Lods;
+		Ref<const Foliage> m_Foliage;
 
 		Ref<VertexArray> m_VertexArray;
 		Ref<VertexBuffer> m_VertexBuffer;
@@ -131,6 +141,7 @@ namespace Lunex {
 		uint64_t m_SkinVersion = 0;
 		bool m_Skinned = false;
 		bool m_Dynamic = false;
+		bool m_Sways = false;
 		uint64_t m_VertexVersion = 1, m_IndexVersion = 1;
 
 		glm::vec3 m_AABBMin = glm::vec3(0.0f);

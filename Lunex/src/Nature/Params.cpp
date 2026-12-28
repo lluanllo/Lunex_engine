@@ -39,6 +39,8 @@ namespace Lunex::Nature {
 			{ P::SizeVary, "SizeVary", "Variety", "Place", "How different they are from one another", 0, 1, 0.15f, All },
 			{ P::Sink, "Sink", "Sunk", "Place", "How much of it is inside what it grows on", 0, 1, 0, B | T | R | C | S },
 
+			{ P::Shade, "Shade", "Fight for light", "Place", "Those that others cover do not grow: bare inside, full where the light is", 0, 1, 0, S | L },
+
 			{ P::Length, "Length", "Length", "Shape", "How long it is. A stem on another stem: times the length of that one", 0.001f, 100, 1, All, "%.3f" },
 			{ P::Radius, "Radius", "Radius", "Shape", "At its base. A stem on another stem: times the radius that one has there", 0.0002f, 10, 0.05f, S | C | T, "%.4f" },
 			{ P::Width, "Width", "Width", "Shape", "Across. A leaf: times its length", 0.002f, 60, 0.5f, L | B | T | R, "%.3f" },
@@ -110,6 +112,7 @@ namespace Lunex::Nature {
 			{ P::Uneven, "Uneven", "Uneven faces", "Shape", "No two faces grew the same", 0, 1, 0.35f, C },
 			{ P::Steps, "Steps", "Growth lines", "Relief", "Lines across its sides", 0, 1, 0.3f, C },
 
+			{ P::Tint, "Tint", "Its own colour", "Look", "Over a scan: 0 the photograph as it is, 1 the colours below with its light and dark", 0, 1, 0, All },
 			{ P::Pattern, "Pattern", "Surface", "Look", "What it is made of. Needles: a whole twig of a conifer cut out of one leaf", 0, 10, 0, All, "%.0f", kPatterns, true },
 			{ P::PatternSize, "PatternSize", "Grain", "Look", "Size of its drawing", 0.05f, 10, 1, All },
 			{ P::Relief, "Relief", "Fine relief", "Look", "", 0, 3, 1, All },

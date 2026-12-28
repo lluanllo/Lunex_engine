@@ -53,6 +53,16 @@ namespace Lunex::VulkanScene::Passes {
 				}
 			};
 			draw(-1);
+			// (bricks: a color for each voxel)
+			if (groups && pc.Pipelines().VoxelGroupPipe) {
+				vkCmdBindPipeline(pc.Cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, pc.Pipelines().VoxelGroupPipe);
+				for (const DrawBatch& batch : lists.Opaque) {
+					if (batch.VoxelJob < 0) continue;
+					const GPUMesh& mesh = *data.Draws[batch.Item].Mesh;
+					ClusterCulling::PushVoxels(pc, mesh, PushData{});
+					for (const bool again : { false, true }) clusters.Draw(pc.Cmd, mesh, batch.VoxelJob, again);
+				}
+			}
 			// The selected ones again, highlighted
 			if (!groups) for (size_t i = 0; i < pc.View.Selected.size() && i < 16; i++) draw(pc.View.Selected[i]);
 		}
@@ -64,7 +74,7 @@ namespace Lunex::VulkanScene::Passes {
 				ForEachVisible(data, [&](const DrawItem& d) {
 					if (d.Clusters || !pipes.LevelPipes[d.Skinned ? 1 : 0]) return;
 					vkCmdBindPipeline(pc.Cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, pipes.LevelPipes[d.Skinned ? 1 : 0]);
-					PushDraw(pc, { d.Model, d.Lod + 1, d.Entity, d.BoneOffset, d.Skinned ? 1 : 0 });
+					PushDraw(pc, { d.Model, d.Lod + 1, d.Entity, d.BoneOffset, d.Skinned ? 1 : 0, -1, d.PrevBones });
 					DrawGeometry(pc.Cmd, d, 1, 0, d.Lod);
 				});
 				Clusters(pc, data, lists, pipes.ClusterGroupPipe, true);
@@ -83,7 +93,7 @@ namespace Lunex::VulkanScene::Passes {
 				const VkPipeline pipeline = pipes.WirePipes[d.Skinned ? 1 : 0][xray];
 				if (!pipeline || (d.Clusters && !xray)) return;
 				if (pipeline != bound) { vkCmdBindPipeline(pc.Cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, pipeline); bound = pipeline; }
-				PushDraw(pc, { d.Model, (IsSelected(view, d.Entity) ? 1 : 0) | (xray ? 2 : 0), d.Entity, d.BoneOffset, d.Skinned ? 1 : 0 });
+				PushDraw(pc, { d.Model, (IsSelected(view, d.Entity) ? 1 : 0) | (xray ? 2 : 0), d.Entity, d.BoneOffset, d.Skinned ? 1 : 0, -1, d.PrevBones });
 				DrawGeometry(pc.Cmd, d, 1, 0, d.Lod);   // (over the depth of the triangles that were drawn)
 			});
 			if (!xray) Clusters(pc, data, lists, pipes.ClusterWirePipe, false);
@@ -132,7 +142,7 @@ namespace Lunex::VulkanScene::Passes {
 				BindFrameSet(pc, pipes.Layout);
 				bound = pipeline;
 			}
-			PushDraw(pc, { d.Model, 0, d.Entity, d.BoneOffset, d.Skinned ? 1 : 0 });
+			PushDraw(pc, { d.Model, 0, d.Entity, d.BoneOffset, d.Skinned ? 1 : 0, -1, d.PrevBones });
 			DrawGeometry(pc.Cmd, d, 1, 0, d.Lod);   // (over the depth of the triangles that were drawn)
 		});
 		vkCmdEndRendering(pc.Cmd);

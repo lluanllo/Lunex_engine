@@ -1,5 +1,6 @@
 #include "stpch.h"
 #include "Pieces.h"
+#include "Nature/Scan.h"
 
 #include <algorithm>
 #include <cmath>
@@ -27,6 +28,8 @@ namespace Lunex::Nature {
 			float Length, Radius, Detail;
 			uint32_t Seed;
 			int Sides, Steps;
+			std::shared_ptr<const Scan> Bark;     // the photograph of its skin, if it has one
+			float Deep = 0.0f;                    // meters of its relief that the mesh has
 			glm::vec3 BendAxis;
 
 			float RadiusAt(float t) const {
@@ -147,6 +150,12 @@ namespace Lunex::Nature {
 			const float random = Chance(stem.At.Key, 77);
 			const float flat = 1.0f - part.Get(P::Flat);
 			const bool relief = part.Get(P::Lumps) > 0.0f || part.Get(P::Flare) > 0.0f || part.Int(P::Ridges) > 0;
+			// How its photograph goes around it: whole times, or there and back when it is too thin for one
+			const float girth = kTau * (root ? stem.Radius : piece.Line.front().Radius) * w.Of.Size, picture = stem.Bark ? stem.Bark->Meters.x * part.Get(P::PatternSize) : 1.0f;
+			const float times = girth / picture > 0.7f ? std::max(1.0f, std::round(girth / picture)) : std::max(girth / picture, 0.12f);
+			const bool mirrored = girth / picture <= 0.7f;
+			const glm::vec2 begin(Chance(piece.Key, 79), Chance(piece.Key, 80));
+			const auto image = [&](float around, float along) { return begin + glm::vec2(times * (mirrored ? std::min(around, 1.0f - around) : around), along); };
 			// The stations that are needed: where it turns or its thickness changes
 			// (what is thin may turn more between two of them: nobody sees it)
 			const float thin = std::exp(-25.0f * stem.Radius * w.Of.Size), slack = (0.16f + 0.2f * thin) / stem.Detail, longest = (14.0f + 50.0f * thin) / stem.Detail;
@@ -157,6 +166,20 @@ namespace Lunex::Nature {
 				if (turned < std::cos(std::min(slack, 1.2f)) || std::abs(a.Radius - c.Radius) > slack * std::max(stem.Radius * 0.6f, a.Radius) || (relief && run > 1.1f / stem.Detail) || run > longest) kept.push_back(i);
 			}
 			kept.push_back(piece.Line.size() - 1);
+			std::vector<Station> line;
+			for (size_t k : kept) line.push_back(piece.Line[k]);
+			if (stem.Deep > 0.0f) {   // (its relief needs them all)
+				const float whole = piece.Line.back().Distance, gap = girth / w.Of.Size / stem.Sides;
+				const int many = std::clamp(static_cast<int>(whole / std::max(gap, 1e-5f)), 4, 1200);
+				line.clear();
+				for (int i = 0; i <= many; i++) line.push_back(piece.At(glm::mix(piece.T0, piece.T1, static_cast<float>(i) / many)));
+				line.front() = piece.Line.front(); line.back() = piece.Line.back();
+			}
+			std::vector<float> along(line.size(), 0.0f);   // of the picture
+			if (stem.Bark) for (size_t i = 1; i < line.size(); i++) {
+				const float r = std::max((line[i].Radius + line[i - 1].Radius) * 0.5f, line.front().Radius * 0.35f);
+				along[i] = along[i - 1] + (line[i].Distance - line[i - 1].Distance) * times * stem.Bark->Meters.x / (kTau * std::max(r, 1e-5f) * stem.Bark->Meters.y);
+			}
 
 			const size_t index = w.SurfaceOf(part, Skin::Outside);
 			Surface& s = w.Out.Surfaces[index];
@@ -165,29 +188,30 @@ namespace Lunex::Nature {
 			const int sides = stem.Sides, columns = sides + 1;
 			const uint32_t first = static_cast<uint32_t>(s.Vertices.size());
 			std::vector<std::vector<glm::vec3>> rings;
-			for (size_t k : kept) {
-				const Station& at = piece.Line[k];
+			for (size_t k = 0; k < line.size(); k++) {
+				const Station& at = line[k];
 				const glm::vec3 other = glm::cross(at.Along, at.Side);
 				std::vector<glm::vec3> ring(sides);
 				for (int a = 0; a < sides; a++) {
 					const float around = kTau * a / sides;
 					const glm::vec3 away = at.Side * std::cos(around) + other * (std::sin(around) * flat);
-					ring[a] = at.Position + away * (at.Radius * (relief ? stem.Skin(around, at.T, at.Position + away * at.Radius) : 1.0f));
+					float reach = at.Radius * (relief ? stem.Skin(around, at.T, at.Position + away * at.Radius) : 1.0f);
+					if (stem.Deep > 0.0f) reach += stem.Bark->ReliefAt(image(static_cast<float>(a) / sides, along[k])) * std::min(stem.Deep, at.Radius * 0.3f);
+					ring[a] = at.Position + away * reach;
 				}
 				rings.push_back(std::move(ring));
 			}
 			const int count = static_cast<int>(rings.size());
 			for (int i = 0; i < count; i++) {
-				const Station& at = piece.Line[kept[i]];
-				const float along = (at.T - piece.T0) / std::max(piece.T1 - piece.T0, 1e-6f);
-				const float sway = piece.Sway + (part.On == 0 ? 0.0f : 0.05f * piece.Length * along * along);
+				const Station& at = line[i];
+				const float sway = piece.SwayAt(at.T);
 				for (int a = 0; a < columns; a++) {
 					const int here = a % sides, next = (a + 1) % sides, before = (a + sides - 1) % sides;
 					const glm::vec3 round = rings[i][next] - rings[i][before], up = rings[std::min(i + 1, count - 1)][here] - rings[std::max(i - 1, 0)][here];
 					const glm::vec3 n = Unit(glm::cross(round, up), Unit(rings[i][here] - at.Position));
 					// (what is in a groove gets less light)
 					const float light = relief ? glm::clamp(glm::length(rings[i][here] - at.Position) / std::max(at.Radius * (1.0f + part.Get(P::Flare) * 0.5f), 1e-5f), 0.35f, 1.0f) : 1.0f;
-					AddVertex(s, rings[i][here], n, { static_cast<float>(a) / sides, at.Distance + piece.T0 * piece.Length }, { random, at.Radius }, { sway, piece.Moment, -at.T, light });
+					AddVertex(s, rings[i][here], n, stem.Bark ? image(static_cast<float>(a) / sides, along[i]) : glm::vec2(static_cast<float>(a) / sides, at.Distance + piece.T0 * piece.Length), { random, at.Radius }, { sway, piece.Moment, -at.T, light });
 				}
 			}
 			for (int i = 0; i + 1 < count; i++) for (int a = 0; a < sides; a++) {
@@ -198,7 +222,7 @@ namespace Lunex::Nature {
 			// Its ends
 			const Station& tip = piece.Line.back();
 			const StemEnd end = part.As<StemEnd>(P::End);
-			const glm::vec4 color(piece.Sway, piece.Moment, 0.0f, 1.0f);
+			const glm::vec4 color(piece.SwayAt(tip.T), piece.Moment, 0.0f, 1.0f), rootColor(piece.SwayAt(piece.T0), piece.Moment, 0.0f, 1.0f);
 			if (end == StemEnd::Round) {
 				Surface& skin = w.Out.Surfaces[index];
 				const uint32_t rim = first + (count - 1) * columns;
@@ -209,7 +233,7 @@ namespace Lunex::Nature {
 					for (int a = 0; a < columns; a++) {
 						const glm::vec3 away = rings.back()[a % sides] - tip.Position;
 						const glm::vec3 p = tip.Position + away * std::cos(lift) + tip.Along * (tip.Radius * std::sin(lift));
-						AddVertex(skin, p, Unit(away * std::cos(lift) + tip.Along * (glm::length(away) * std::sin(lift))), { static_cast<float>(a) / sides, tip.Distance + tip.Radius * lift }, { random, tip.Radius }, skin.Vertices[rim + a].Color);
+						AddVertex(skin, p, Unit(away * std::cos(lift) + tip.Along * (glm::length(away) * std::sin(lift))), stem.Bark ? image(static_cast<float>(a) / sides, along.back() + lift * 0.1f) : glm::vec2(static_cast<float>(a) / sides, tip.Distance + tip.Radius * lift), { random, tip.Radius }, skin.Vertices[rim + a].Color);
 					}
 					for (int a = 0; a < sides; a++) skin.Indices.insert(skin.Indices.end(), { last + a, last + a + 1, now + a, last + a + 1, now + a + 1, now + a });
 					last = now;
@@ -218,7 +242,7 @@ namespace Lunex::Nature {
 			}
 			else if (end != StemEnd::Point && piece.T1 > 0.999f) Cap(w, stem, rings.back(), tip, part.Get(P::Hollow), false, color, random);
 			// (a fallen trunk shows its other end too)
-			if (root && part.On == 0 && end != StemEnd::Point && stem.At.Direction.y < 0.8f) Cap(w, stem, rings.front(), piece.Line.front(), part.Get(P::Hollow), true, color, random);
+			if (root && part.On == 0 && end != StemEnd::Point && stem.At.Direction.y < 0.8f) Cap(w, stem, rings.front(), piece.Line.front(), part.Get(P::Hollow), true, rootColor, random);
 		}
 	}
 
@@ -236,9 +260,20 @@ namespace Lunex::Nature {
 		stem.Sides = static_cast<int>(std::round((3.0f + 17.0f * std::pow(stem.Radius * w.Of.Size * 2.4f, 0.8f)) * std::sqrt(stem.Detail)));
 		if (ridges > 0 || part.Get(P::Lumps) > 0.0f) stem.Sides = std::max(stem.Sides, static_cast<int>(std::min(ridges, 24) * 5 * std::sqrt(stem.Detail)));
 		stem.Sides = std::clamp(stem.Sides, 3, 160);
+		stem.Bark = FindScan(part.Scan);
+		if (stem.Bark && !stem.Bark->Skin) stem.Bark = nullptr;
+		if (const float girth = kTau * stem.Radius * w.Of.Size; stem.Bark && !stem.Bark->Relief.empty() && part.Get(P::Relief) > 0.0f && girth > 0.35f) {
+			stem.Deep = stem.Bark->Depth * part.Get(P::Relief) * part.Get(P::PatternSize) / w.Of.Size;
+			stem.Sides = std::clamp(static_cast<int>(girth * (1.0f + part.Get(P::Flare) * 0.5f) / 0.03f * std::sqrt(stem.Detail)), stem.Sides, 260);
+		}
 		const float turns = (std::abs(part.Get(P::Bend)) + std::abs(part.Get(P::Curl)) * 2.0f + part.Get(P::Wander) * part.Get(P::WanderSize) + std::abs(part.Get(P::Coil)) * 360.0f * std::sin(glm::radians(part.Get(P::CoilWidth)))) / 9.0f;
 		stem.Steps = std::clamp(static_cast<int>((6.0f + turns + stem.Length / (stem.Radius * 5.0f)) * std::sqrt(stem.Detail)), 5, 240);
 		stem.BendAxis = Unit(glm::cross(site.Direction, site.Face), Across(site.Direction));
+
+		// What is slender gives way: a flower and a birch do, an oak does not. What lies on the ground cannot
+		const float slender = std::max(stem.Length / stem.Radius - 20.0f, 0.0f);
+		float bend = stem.Length * std::clamp(1e-5f * slender * slender, onStem ? 0.03f : 0.0f, 0.35f) * (1.0f - part.Get(P::Creep));
+		if (!child) bend *= glm::smoothstep(0.1f, 0.5f, site.Direction.y);
 
 		const int forks = part.Int(P::Forks);
 		// The first fork leaves some trunk
@@ -265,6 +300,7 @@ namespace Lunex::Nature {
 			piece.T0 = g.T;
 			piece.Length = stem.Length;
 			piece.Sway = site.Sway;
+			piece.Bend = bend;
 			piece.Moment = site.Moment;
 			piece.Scale = onStem ? 1.0f : site.Scale;
 			g.Now.Distance = 0.0f;

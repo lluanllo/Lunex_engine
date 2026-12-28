@@ -7,6 +7,7 @@
 #include "Resources/Mesh/Model.h"
 #include "Geometry/Asset/GeometryNodesAsset.h"
 #include "Geometry/Conversion/ModelConversion.h"
+#include "Nature/NatureGeometry.h"
 #include "Math/Spline.h"
 
 #include <algorithm>
@@ -147,7 +148,9 @@ namespace Lunex::GeometryEvaluation {
 		const auto* tag = registry.try_get<TagComponent>(entity);
 		const std::string selfName = tag ? tag->Tag : std::string();
 		for (const std::string& name : names) {
-			GeometryObject object = ObjectNamed(scene, registry, entity, selfName, name, forRun);
+			GeometryObject object;
+			if (Nature::IsRecipe(name)) object.Version = Nature::VersionOf(name);
+			else object = ObjectNamed(scene, registry, entity, selfName, name, forRun);
 			// Text values that name no entity are not objects (they are strings, material paths...)
 			if (object.Entity == entt::null && std::find(dependencies.begin(), dependencies.end(), name) == dependencies.end()) continue;
 			in.Objects.emplace(name, std::move(object));
@@ -171,10 +174,10 @@ namespace Lunex::GeometryEvaluation {
 				const GeometryObject missing;
 				const GeometryObject& object = it != in.Objects.end() ? it->second : missing;
 				h.Add(object.Entity);
+				h.Add(object.Version);
 				if (object.Entity == entt::null) continue;
 				h.Add(object.Transform);
 				h.Add(object.MeshIdentity);
-				h.Add(object.Version);
 			}
 		}
 		return h.Value;

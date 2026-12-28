@@ -3,6 +3,7 @@
 
 #include "Core/JobSystem/JobSystem.h"
 #include "Geometry/Evaluation/GeometryEvaluator.h"
+#include "Nature/NatureGeometry.h"
 
 #include <algorithm>
 
@@ -69,6 +70,13 @@ namespace Lunex {
 			terrain.Heights = it->second.Heights;
 			terrain.Transform = selfInverse * it->second.Transform;
 			return true;
+		};
+
+		settings.Nature = [&](const std::string& recipe, int variation, float size, float detail, Geo::GeometrySet& geometry) {
+			dependsOn(recipe);   // (made again when its file changes)
+			const auto made = Nature::GeometryOf(recipe, variation, size, detail);
+			if (made) geometry = *made;
+			return static_cast<bool>(made);
 		};
 
 		EvaluationResult result = Evaluate(*in.Graph, settings);

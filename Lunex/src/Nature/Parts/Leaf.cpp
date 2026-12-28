@@ -1,5 +1,6 @@
 #include "stpch.h"
 #include "Pieces.h"
+#include "Nature/Scan.h"
 
 #include <algorithm>
 #include <cmath>
@@ -57,12 +58,20 @@ namespace Lunex::Nature {
 					p += d * (Length / rows);
 				}
 			}
-			glm::vec3 Point(int row, int rows, float across, float half) const {
-				const float u = static_cast<float>(row) / rows, a = std::abs(across);
+			glm::vec3 Point(int row, int rows, float across, float half) const { return Point(Middle[row], Ahead[row], Up[row], static_cast<float>(row) / rows, across, half); }
+			// Anywhere along it
+			glm::vec3 Point(float u, float across, float half) const {
+				const float at = glm::clamp(u, 0.0f, 1.0f) * (Middle.size() - 1);
+				const size_t i = std::min(static_cast<size_t>(at), Middle.size() - 2);
+				const float f = at - i;
+				return Point(glm::mix(Middle[i], Middle[i + 1], f), Unit(glm::mix(Ahead[i], Ahead[i + 1], f)), Unit(glm::mix(Up[i], Up[i + 1], f)), u, across, half);
+			}
+			glm::vec3 Point(const glm::vec3& middle, const glm::vec3& ahead, const glm::vec3& up, float u, float across, float half) const {
+				const float a = std::abs(across);
 				const float fold = glm::radians(Of.Get(P::Fold)), out = across * half * std::cos(fold);
 				float rise = a * half * std::sin(fold) + Of.Get(P::Cup) * across * across * half * 0.9f;
 				if (const float ruffle = Of.Get(P::Ruffle); ruffle > 0.0f) rise += ruffle * a * a * Half * 0.55f * std::sin(u * Of.Get(P::Ruffles) * kTau + Phase + (across > 0 ? 1.3f : 0.0f));
-				return Middle[row] + glm::normalize(glm::cross(Ahead[row], Up[row])) * out + Up[row] * rise;
+				return middle + glm::normalize(glm::cross(ahead, up)) * out + up * rise;
 			}
 		};
 
@@ -77,6 +86,17 @@ namespace Lunex::Nature {
 				a.Normal += n; b.Normal += n; c.Normal += n;
 			}
 			for (uint32_t i = firstVertex; i < s.Vertices.size(); i++) s.Vertices[i].Normal = Unit(s.Vertices[i].Normal);
+		}
+
+		// One of the leaves of a photograph, laid on the sheet
+		void Photographed(Surface& s, const Sheet& leaf, const Cut& cut, float wide, float detail, const Piece& piece, const glm::vec2& uv1, const glm::vec4& color) {
+			const Cut::Level& level = cut.Levels[std::min<size_t>(detail >= 0.9f ? 0 : detail >= 0.3f ? 1 : 2, cut.Levels.size() - 1)];
+			const uint32_t first = static_cast<uint32_t>(s.Vertices.size());
+			for (const glm::vec4& p : level.Points) {
+				const float x = p.x * wide * leaf.Length / std::max(leaf.Half, 1e-6f), u = glm::clamp(p.y, 0.0f, 1.0f);
+				AddVertex(s, leaf.Point(u, x, leaf.Half), leaf.Z, { p.z, p.w }, { uv1.x, u }, { piece.SwayAt(u), color.g, color.b * u * u, color.a });
+			}
+			for (size_t i = 0; i + 2 < level.Indices.size(); i += 3) Triangle(s, first + level.Indices[i], first + level.Indices[i + 2], first + level.Indices[i + 1]);   // (its pictures count down)
 		}
 
 		// Fingers from one point: maple, palm, a star
@@ -157,10 +177,16 @@ namespace Lunex::Nature {
 		piece.FirstIndex = s.Indices.size();
 		const uint32_t first = static_cast<uint32_t>(s.Vertices.size());
 		const glm::vec2 uv1(Chance(site.Key, 3007), 0.0f);
+		// (a leaf that comes out of the ground is a blade: all of it leans)
+		if (part.On == 0) piece.Bend = 0.3f * leaf.Length * std::pow(1.0f - 0.8f * part.Get(P::Thick), 2.0f);
 		const glm::vec4 color(site.Sway, site.Moment, 0.22f * leaf.Length * (1.0f - part.Get(P::Thick) * 0.8f), 1.0f);
 
+		const std::shared_ptr<const Scan> scan = FindScan(part.Scan);
+		const Cut* cut = scan && !scan->Cuts.empty() ? &scan->Cuts[std::min(static_cast<size_t>(Chance(site.Key, 3011) * scan->Cuts.size()), scan->Cuts.size() - 1)] : nullptr;
+		if (cut) rows = std::clamp(rows, bent ? 6 : 3, 24);
 		leaf.Bow(rows);
-		if (outline == Outline::Hand) Hand(s, leaf, detail, uv1, color);
+		if (cut) Photographed(s, leaf, *cut, part.Get(P::Width) / scan->Wide, detail, piece, uv1, color);
+		else if (outline == Outline::Hand) Hand(s, leaf, detail, uv1, color);
 		else {
 			const float stalk = part.Get(P::Stalk);
 			const int columns = half == 0 ? 2 : half * 2 + 1, sheets = leaf.Thick > 0.0f ? 2 : 1;
@@ -174,7 +200,7 @@ namespace Lunex::Nature {
 						glm::vec3 p = leaf.Point(i, rows, x, wide);
 						// (a fleshy leaf is thick in its middle and thin at its edges and its tip)
 						if (sheets == 2) p += leaf.Up[i] * ((side ? -1.0f : 0.35f) * leaf.Thick * std::sqrt(std::max(0.0f, 1.0f - x * x)) * std::min(1.0f, wide / leaf.Half * 1.6f));
-						AddVertex(s, p, leaf.Z, { 0.5f + 0.5f * x * (wide / std::max(leaf.Half, 1e-6f)), u }, { uv1.x, u }, { color.r, color.g, color.b * u * u, color.a });
+						AddVertex(s, p, leaf.Z, { 0.5f + 0.5f * x * (wide / std::max(leaf.Half, 1e-6f)), u }, { uv1.x, u }, { piece.SwayAt(u), color.g, color.b * u * u, color.a });
 					}
 				}
 				for (int i = 0; i < rows; i++) for (int c = 0; c + 1 < columns; c++) {

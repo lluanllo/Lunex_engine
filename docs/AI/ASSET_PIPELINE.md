@@ -61,7 +61,7 @@ Exported games rewrite absolute paths (see [Export](#export)).
 | `.lurig` | rig: constraints, IK, drivers | `RigAsset` | rig inspector | rig inspector | `RigComponent::RigAsset` |
 | `.luanimgraph` | animation graph | `AnimGraphAsset` | New > Animation Graph, Animator inspector | graph panel | `AnimatorComponent::Graph` |
 | `.lugeo` | geometry node graph | `Lunex/src/Geometry/Asset/GeometryNodesAsset.h` | New > Geometry Nodes | node panel | `GeometryNodesComponent::GraphPath` |
-| `.lunature` | recipe of a plant, a rock or a crystal | `Lunex/src/Nature/NatureAsset.h` | New > Nature, + Create > Nature (46 made) | Nature panel | `NatureComponent::Recipe`, scatter brush |
+| `.lunature` | recipe of a plant, a rock or a crystal | `Lunex/src/Nature/NatureAsset.h` | New > Nature, + Create > Nature (53 made) | Nature panel | `NatureComponent::Recipe`, scatter brush |
 | `.lublueprint` | visual script | `BlueprintAsset` in `Lunex/src/Scripting/Blueprint/Blueprint.h` | New > Blueprint | blueprint editor | `BlueprintComponent::BlueprintPath` |
 | `.lubehavior` | behavior tree and blackboard | `BehaviorTree` in `Lunex/src/AI/BehaviorTree.h` | New > Behavior Tree | tree editor | `BehaviorTreeComponent::Tree` |
 | `.lusequence` | cinematic | `Sequence` in `Lunex/src/Cinematics/Sequence.h` | New > Sequence | sequencer | `SequenceComponent::Sequence` |
@@ -194,6 +194,11 @@ A `.lunature` is a `Nature::Recipe` (`Lunex/src/Nature/Recipe.h`): a tree of par
 - **Triangles.** They follow the real thickness of each stem and the Detail of each part, more than `kMaxTriangles` are not made, and what is far has its own levels (`Lunex/src/Nature/Parts/Far.cpp`): fewer and larger leaves that cover the same area, because a simplifier deletes loose leaves. They reach the renderer through `Mesh::SetLods`.
 - **Looks.** Each part has a material made of nodes (`Lunex/src/Nature/Looks.h`) with the nodes Nature Surface, Nature Growth and Nature Glow (category Nature, `Lunex-Editor/assets/shaders/material_graph/nature.glsl`). "Edit As Nodes" writes it to a `.lumat` that the part uses from then on. Vertex colour and the second UV carry what those nodes need: do not overwrite them.
 - **A new species** is a function in `Lunex/src/Nature/Presets.cpp`; `Lunex-Tests/src/suites/NatureTests.cpp` builds them all. With `NATURE_OBJ=<folder>` the suite also writes each one as OBJ.
+- **Scans.** 44 folders `Lunex-Editor/assets/nature/<Name>/`, about 69 MB, all CC0 from ambientCG and Poly Haven, listed in `SOURCES.md`; `scan.yaml` says what each one is. 19 are skins (bark and stone): a repeating photograph with its `relief.pgm`, whose height shapes the mesh itself (`Parts/Stem.cpp`, `Parts/Rock.cpp`). 25 are cuts (leaves, petals, grass, twigs): their outlines in `cuts.txt` are real triangles in three levels, not cards.
+- **Photo of a part.** A part names its scan in `Part::Scan` (`Recipe.h`), chosen with Photo in the panel. "Its own colour" (`P::Tint`) goes from the photograph to the colors of the part. "None: drawn" uses the drawn `Pattern`.
+- **Your own scan.** A folder with those files anywhere in the assets of the project shows up in the picker (`ScanPicker::Look`). `scripts/nature/make_scans.py <downloads> <output> [name...]` made the built-in ones and documents the files. The export packs the folder of each scan in use (`GameExporter.cpp`).
+- **Geometry nodes.** The node Nature (`Geo.Nature`, category Input: Recipe, Variation, Size, Detail, As Instance) gives the mesh of a recipe with its materials (`Lunex/src/Nature/NatureGeometry.h`); As Instance gives one instance to put on points. The result is one realized mesh, without wind and without the plant's own levels or voxels, so many copies weigh a lot: for a forest use the scatter brush.
+- **Foliage.** The leaves and stems of a plant are marked with `Mesh::SetFoliage`: see voxel foliage in the [Rendering guide](RENDERING_GUIDE.md).
 
 ## Animation
 
